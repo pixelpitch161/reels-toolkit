@@ -156,7 +156,8 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         if act.drawn() {
             fx.out.turns.push(k);
             // (HP coming back is part of the turn, nothing a ball wears after it)
-            let healed = (turn.status.iter()).filter(|st| matches!(st.what, StatusKind::Healed(_)));
+            let given = |what| matches!(what, StatusKind::Healed(_) | StatusKind::Returned(_));
+            let healed = (turn.status.iter()).filter(|st| given(st.what));
             fx.out.worn.extend(healed.map(|st| (st.ball, st.t)));
             if b >= 0.0 {
                 // (its target ring has done its work: on the one the hit has the place to itself)
@@ -200,7 +201,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
         }
         if let Some(wears) = show.wears.filter(|_| act.drawn()) {
-            for (w, t0) in scene::worn(d, now, k, u) {
+            for (w, t0) in scene::worn(d, now, k, level, u) {
                 fx.out.worn.push((w.ball, t0));
                 wears(&mut fx, &w);
             }

@@ -10,7 +10,7 @@ use bf_barfight::page::BALL_R;
 use bf_core::dmath::{PI, TAU, cos, sin};
 
 use super::air::{INK, WHITE, mix};
-use super::geom::{angle, polar, rnd};
+use super::geom::{angle, len, polar, rnd};
 use super::hit::DOME;
 use super::plot::{self, Mask, S};
 use super::show;
@@ -256,7 +256,7 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
                     high,
                     1.08 * one.r * scale.rp,
                     way,
-                    1.0 + 0.54 * vx.hypot(vy),
+                    1.0 + 0.54 * len(vx, vy),
                     wet,
                     scale,
                 );

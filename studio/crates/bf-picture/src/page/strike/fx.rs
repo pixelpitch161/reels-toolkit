@@ -399,10 +399,11 @@ impl Fx {
         }
     }
 
-    /// The frame of ink a special's star stands in, `r` out round `at`, its `n` rays from `from` out.
-    pub(super) fn night(&mut self, at: P, r: f64, from: f64, n: u32, heat: &[V3; 3], seed: u64) {
+    /// The frame of ink a special's star stands in, `px` pixels of the screen out round `at`, its `n` rays from `from`
+    /// out.
+    pub(super) fn night(&mut self, at: P, (px, n): (f64, u32), from: f64, heat: &[V3; 3], seed: u64) {
         let (c, rp) = (self.eye.at(at), self.eye.rp);
-        burst::night(self.behind(), c, r * rp, from * rp, n, heat, seed);
+        burst::night(self.behind(), c, px, from * rp, n, heat, seed);
     }
 
     /// The impact star `star` on the paper, behind the note that takes the blow.

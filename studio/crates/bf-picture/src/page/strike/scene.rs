@@ -232,6 +232,8 @@ pub struct Given {
     pub what: Wear,
     /// Seconds since it was given (negative before: a wind-up can already build it).
     pub age: f64,
+    /// Seconds since it ended ([`Worn::ended`]): none before, so that what its end leaves on the page can be marked.
+    pub ended: Option<f64>,
 }
 
 /// A wall the turn writes on the page (it rises out of the paper by itself).
@@ -353,6 +355,8 @@ impl Strike {
 pub struct Worn {
     /// What it wears.
     pub what: Wear,
+    /// Which special of the show gave it; none for the ordinary attack.
+    pub level: Option<Level>,
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
@@ -362,6 +366,11 @@ pub struct Worn {
     pub ended: Option<f64>,
     /// The way the blow that ended it drove (a dome's), if one did.
     pub blow: Option<f64>,
+    /// Seconds until it ends, where the record says when; none once it ended, or for one that lasts to the end.
+    pub left: Option<f64>,
+    /// The middles of the balls that stood when it was given, and how big the page is: where there is room beside it.
+    pub balls: Vec<P>,
+    pub page: P,
     /// The video's time, a beat's length, and beats since the turn's one.
     pub t: f64,
     pub beat: f64,
@@ -370,6 +379,8 @@ pub struct Worn {
     /// The colour of the side that gave it.
     pub col: V3,
     pub dark: V3,
+    /// That side: 0 on the left, which looks right, or 1 on the right.
+    pub side: usize,
 }
 
 /// How long after a state ended its show still draws it, seconds.
@@ -430,7 +441,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
     let standing = |mine: bool| -> Vec<Stand> {
         (m.balls.iter().enumerate())
             .filter(|(i, b)| {
-                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i).is_none_or(|t| d.p < t || t >= turn.t_one)
+                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one)
             })
             .map(|(i, _)| Stand {
                 ball: i,
@@ -464,11 +475,15 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         marks,
         given: (turn.status.iter())
             .filter_map(|st| {
+                let what = wear(st.what)?;
                 Some(Given {
                     ball: st.ball,
                     at: ball(st.ball),
-                    what: wear(st.what)?,
+                    what,
                     age: d.p - st.t,
+                    ended: (ends(m, d, k, st.ball, what, st.t))
+                        .map(|(t, _)| d.p - t)
+                        .filter(|&s| s >= 0.0),
                 })
             })
             .collect(),
@@ -657,9 +672,9 @@ fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64,
     }
 }
 
-/// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
-/// given it.
-pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
+/// What balls wear that the turn `k` gave them (by the show's special `level`, if by one), from when it was given to
+/// [`ENDS_S`] after it ended, with when each was given it.
+pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -> Vec<(Worn, f64)> {
     let m = d.m();
     let turn = &m.turns[k];
     let (beat, side) = (d.bar() / 4.0, turn.side);
@@ -675,17 +690,25 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
             let b = &m.balls[st.ball];
             let w = Worn {
                 what,
+                level,
                 ball: st.ball,
                 at: (b.x / u, b.y / u),
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
+                left: end.map(|(t, _)| t - d.p).filter(|&s| s > 0.0),
+                balls: (m.balls.iter().enumerate())
+                    .filter(|(i, _)| d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one))
+                    .map(|(_, b)| (b.x / u, b.y / u))
+                    .collect(),
+                page: (PAGE_W / u, PAGE_H / u),
                 t: now,
                 beat,
                 b: (d.p - turn.t_one) / beat,
                 seed: (m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64)) & 0xFFFF_FFFF,
                 col: lifted(d.color(side)),
                 dark: d.pic.art.darks[side.index()].map(f64::from),
+                side: side.index(),
             };
             Some((w, st.t))
         })
@@ -720,7 +743,7 @@ fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Opti
         Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
         _ => by_status.map(|t| (t, None)),
     };
-    let popped = (d.pic.scene.lives.popped(ball)).filter(|&t| t >= t0);
+    let popped = hit(&|h| h.popped).map(|h| h.t);
     match (end, popped) {
         (Some((t, _)), Some(pop)) if pop < t => Some((pop, None)),
         (None, Some(pop)) => Some((pop, None)),

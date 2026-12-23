@@ -25,7 +25,7 @@ use bf_core::dmath::{PI, TAU, atan2, cos, sin};
 use super::air::{INK, WHITE, heats, mix, puff};
 use super::burst::{self, Star};
 use super::fx::{DUST, Fx};
-use super::geom::{eo, polar, rnd};
+use super::geom::{eo, len, polar, rnd};
 use super::hit::DOME;
 use super::litter::{Scale, drop};
 use super::plot::{self, Mask, S};
@@ -323,7 +323,7 @@ fn clink(arr: &mut Img<f32>, w: &World, all: &[Of]) {
     for (i, a) in won.iter().enumerate() {
         for b in &won[i + 1..] {
             let (p, q) = (a.c, b.c);
-            if (p.0 - q.0).hypot(p.1 - q.1) > 2.0 * (1.0 + pose::LEANS) * a.scale.rp {
+            if len(p.0 - q.0, p.1 - q.1) > 2.0 * (1.0 + pose::LEANS) * a.scale.rp {
                 continue;
             }
             let m = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
@@ -422,7 +422,7 @@ fn crazed(arr: &mut Img<f32>, c: S, rad: f64, line: f64, way: f64, seed: u64) {
             an += 1.1 * (r(8 + j) - 0.5);
         }
     }
-    let inside = |x: i32, y: i32| (f64::from(x) + 0.5 - c.0).hypot(f64::from(y) + 0.5 - c.1) < rad - 2.4 * line;
+    let inside = |x: i32, y: i32| len(f64::from(x) + 0.5 - c.0, f64::from(y) + 0.5 - c.1) < rad - 2.4 * line;
     on.paint(arr, |on, x, y| {
         if !inside(x, y) {
             None
@@ -472,7 +472,7 @@ fn block(arr: &mut Img<f32>, of: &Of, shown: f64) {
     on.tint(arr, [222.0, 244.0, 255.0].map(|c| c * room), |x, y| {
         let (dx, dy) = ((f64::from(x) + 0.5 - c.0) / of.scale.rp, (f64::from(y) + 0.5 - c.1) / of.scale.rp);
         let lit = if dx + dy < -0.7 { 0.22 } else { 0.0 };
-        (0.20 + 0.16 * ss(0.3, 1.0, dx.hypot(dy)) + lit) * shown
+        (0.20 + 0.16 * ss(0.3, 1.0, len(dx, dy)) + lit) * shown
     });
     on.paint(arr, |on, x, y| {
         let tone = if on.has(x, y) {

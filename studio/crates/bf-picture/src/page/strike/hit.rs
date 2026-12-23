@@ -113,8 +113,14 @@ const TINT: (f64, f64, f64) = (0.62, 0.05, 0.45);
 /// How long the ball that struck its own side's and the one it struck are ringed in red, seconds, and how long the ring
 /// is there and gone.
 const BLINKS: (f64, f64) = (0.62, 0.0834);
-/// The frame of ink behind a special's star: how long, seconds, how far out, how many rays; and the last pop's rays.
-const NIGHT: (f64, f64, u32, u32) = (0.034, 5.0, 22, 24);
+/// The frame of ink behind a special's star and behind the last pop's: how long, seconds; and for each how far out, in
+/// pixels of the screen, and how many rays. It goes by the screen, not by the ball: however near the camera is, the
+/// whole picture darkens by less than what would be a flash (8 levels, the last pop's 18).
+const NIGHT_S: f64 = 0.034;
+const NIGHT: (f64, u32) = (84.0, 22);
+const LAST_NIGHT: (f64, u32) = (118.0, 24);
+/// From where on, of the star's radius, its rays show.
+const NIGHT_FROM: f64 = 0.7;
 /// The heats of the match's last pop: the winners' gold.
 const GOLD: [V3; 3] = [[206.0, 120.0, 8.0], [255.0, 206.0, 70.0], WHITE];
 /// The heats of a blow on a dome: ice.
@@ -156,9 +162,9 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     };
     let first = b.i == 0 && b.held > 0.0;
     if hit.star > 0.0 {
-        if first && b.now < NIGHT.0 && (s.level.is_some() || b.last) {
-            let rays = if b.last { NIGHT.3 } else { NIGHT.2 };
-            fx.night(touch, NIGHT.1, 1.15 * star, rays, &heat, seed + 40);
+        if first && b.now < NIGHT_S && (s.level.is_some() || b.last) {
+            let night = if b.last { LAST_NIGHT } else { NIGHT };
+            fx.night(touch, night, NIGHT_FROM * star, &heat, seed + 40);
         }
         fx.burst(
             LOW,
@@ -218,20 +224,31 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
 }
 
+/// How far out the ring of a blow of the size `size` runs, balls: that of one that pops its ball, or that is the match's
+/// last, runs farther.
+pub(crate) fn ring_reach(size: Size, popped: bool, last: bool) -> f64 {
+    match (popped, last) {
+        (true, true) => POP_RINGS.1,
+        (true, false) => POP_RINGS.0,
+        _ => RINGS[size as usize],
+    }
+}
+
 /// The ring that runs out over the page from the ball the blow `b` struck, `free` seconds after it was let go, `k`
 /// times as far as the blow's size says; a big blow's has a second one in it, a popped ball's is its own colour, and the
 /// paper shivers under it.
 fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let own = heats(b.glass);
+    let reach = ring_reach(b.size, b.popped, b.last);
     let (runs, reach, wide, heat, inner) = match (b.popped, b.last) {
-        (true, true) => (RUNS.2, POP_RINGS.1, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
-        (true, false) => (RUNS.1, POP_RINGS.0, (1.6, 5.0), &own, Some((0.60, 0.10, 3.4))),
+        (true, true) => (RUNS.2, reach, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
+        (true, false) => (RUNS.1, reach, (1.6, 5.0), &own, Some((0.60, 0.10, 3.4))),
         _ => {
             let big = b.size == Size::Big;
             let wide = (1.4, if big { 5.75 } else { 4.6 });
             (
                 RUNS.0,
-                RINGS[b.size as usize] * k,
+                reach * k,
                 wide,
                 heat,
                 big.then_some((0.62, 0.12, 3.0)),

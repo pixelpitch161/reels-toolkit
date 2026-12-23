@@ -12,7 +12,7 @@ use super::fx::Warp;
 use super::geom::{P, dist};
 use super::scene::{self, On, Shot, Strike};
 use super::*;
-use crate::page::camera::{lands, picture_time};
+use crate::page::camera::lands;
 use crate::page::lit::World;
 use crate::page::shots::trick_of;
 use crate::page::tests::{MATCHES, art, name, on_every_core, picture_of};
@@ -37,7 +37,7 @@ fn shown(m: &Match) -> BarPicture {
 }
 
 /// The page seen whole.
-const WHOLE: (f64, f64, f64) = (360.0, 320.0, 0.5);
+const WHOLE: (f64, f64, f64) = (360.0, 196.0, 0.5);
 
 /// Every turn of the sample somebody shot in, at the picture's time `at(its one, a beat)`, as its show is told it.
 fn told(m: &Match, pic: &BarPicture, at: impl Fn(f64, f64) -> f64) -> Vec<(usize, f64, Strike)> {
@@ -150,13 +150,13 @@ fn a_shot_is_there_on_the_one() {
     });
 }
 
-/// With shows in it the picture stands still from the one for a sixteenth, runs at twice its pace for the next one and
-/// is the video again from the next eighth; without any its clock is what it was.
+/// The picture stands still from the one for a sixteenth, runs at twice its pace for the next one and is the video again
+/// from the next eighth.
 #[test]
 fn the_picture_catches_up_after_a_hit() {
     let mut stops = 0;
     for m in MATCHES.iter().step_by(7) {
-        let (pic, old) = (shown(m), picture_of(Arc::new(m.clone()), art(30)));
+        let pic = picture_of(Arc::new(m.clone()), art(30));
         let stop = m.clock.bar / 16.0;
         for turn in m.turns.iter().filter(|t| lands(t)) {
             let at = |u: f64| pic.clock(turn.t_one + u * stop) - turn.t_one;
@@ -171,14 +171,14 @@ fn the_picture_catches_up_after_a_hit() {
             let t = f as f64 / 30.0;
             let p = pic.clock(t);
             assert!(p >= last && p <= t, "{}: {p} at {t}", name(m));
-            assert_eq!(old.clock(t), picture_time(m, t));
             last = p;
         }
     }
     assert!(stops > 40, "{stops} stops in the sample");
 }
 
-/// The shared hit is there from the frame of the hit on and not before; a shot that a note stops bursts the note.
+/// The shared hit is there from the frame of the hit on and not before; a shot that a note stops has its star behind the
+/// note.
 #[test]
 fn a_hit_shows_on_its_hit() {
     let mut found = (0, 0);
@@ -192,7 +192,10 @@ fn a_hit_shows_on_its_hit() {
             };
             let things = |p: f64| {
                 let out = gather(&d(p), p, (0.0, 0.0));
-                (out.air.len(), out.lamps.len())
+                (
+                    out.air.len() + usize::from(out.behind.is_some()),
+                    out.lamps.len(),
+                )
             };
             // (what stands from the turns before is on both sides of the one)
             let first = turn.hits.iter().find(|h| h.from_turn == turn.n && h.t == turn.t_one);

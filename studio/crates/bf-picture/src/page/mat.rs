@@ -13,6 +13,7 @@ use super::Draw;
 use super::balls::drawn_r;
 use super::glass::{FADED, LOST, NOMINAL};
 use super::lit::{World, glass_lamp};
+use super::strike::geom::len;
 use super::strike::{INK, WHITE, mix};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
@@ -102,7 +103,7 @@ fn spot((x, y): (f64, f64), c: (f64, f64), s: f64, (cos, sin): (f64, f64)) -> Sp
     let (a, b) = (dx * cos + dy * sin, dy * cos - dx * sin);
     let corner = ROUND * s;
     let (qx, qy) = (a.abs() - (s - corner), b.abs() - (s - corner));
-    let off = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
+    let off = len(qx.max(0.0), qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
     let round = match (a.abs() > b.abs(), a > 0.0, b > 0.0) {
         (true, true, _) => 0.25 + b / s / 8.0,
         (true, false, _) => 0.75 - b / s / 8.0,
@@ -207,7 +208,7 @@ fn near(pts: &[(f64, f64)], p: (f64, f64)) -> f64 {
             let (a, b) = (w[0], w[1]);
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
             let u = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
-            (p.0 - a.0 - u * dx).hypot(p.1 - a.1 - u * dy)
+            len(p.0 - a.0 - u * dx, p.1 - a.1 - u * dy)
         })
         .fold(f64::INFINITY, f64::min)
 }
@@ -224,12 +225,12 @@ pub(crate) fn lit(w: &World, x: f64, y: f64, alb: V3) -> V3 {
             continue;
         }
         let (kx, ky) = (b.at.0 - w.key[0], b.at.1 - w.key[1]);
-        let long = kx.hypot(ky).max(1e-6);
+        let long = len(kx, ky).max(1e-6);
         // (straight down the page where the lamp hangs right over it)
         let off = r * (UNDER.0 + UNDER.1 * b.lift);
         let (sx, sy) = (dx - (0.6 * kx / long + 0.2) * off, dy - (0.4 * ky / long + 0.75) * off);
         let soft = r * UNDER.2 * (1.0 + 3.0 * b.lift);
-        let k = ss(r + soft, r - soft, sx.hypot(sy)) * UNDER.3 / (1.0 + 0.6 * b.lift);
+        let k = ss(r + soft, r - soft, len(sx, sy)) * UNDER.3 / (1.0 + 0.6 * b.lift);
         dark = dark.max(k);
     }
     let room = glass_lamp(w.dim);

@@ -11,7 +11,7 @@ use bf_core::dmath;
 
 use super::balls::Took;
 use super::lit::{lifted, luma};
-use super::strike::geom::{TAU, rnd};
+use super::strike::geom::{TAU, len, rnd};
 use super::strike::{INK, WHITE, mix};
 use crate::boxlook::BallArt;
 use crate::camera::V3;
@@ -105,7 +105,7 @@ impl Drawn {
             Drawn {
                 img,
                 mid: ((x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0),
-                per_r: (w.max(h) / FIT.0).max(w.hypot(h) / FIT.1),
+                per_r: (w.max(h) / FIT.0).max(len(w, h) / FIT.1),
             }
         })
     }
@@ -342,7 +342,7 @@ pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
         for i in 0..nx {
             let (x, y) = mid(i, j);
             let (ex, ey) = plain(x, y);
-            let far = ex.hypot(ey);
+            let far = len(ex, ey);
             if far > 1.0 {
                 // one line of ink round it
                 if (far - 1.0) * thin <= px.max(1.0) {

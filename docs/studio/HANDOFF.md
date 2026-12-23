@@ -1195,10 +1195,10 @@ Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B
 `docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 50 attacks and 150 specials), plan
 `docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
 a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
-lands on the one of the second. Each side has 1000 HP split over its balls; every fighter shoots its own attack and
-fires its own three specials (LV2 from 0:12, LV3 from 0:24, the low special once its side is under 250); the notes
-printed on the page are cover that shots bite away, and nobody moves. The last ball to pop loses: the search keeps the
-matches whose K.O. lands between 0:49 and 0:53 of the 61 s video. A follow cam glides with every shot, and Composer 2
+lands on the one of the second, its later hits on that bar's eighths. Each side has 1000 HP split over its balls; every
+fighter shoots its own attack and fires its own three specials (LV2 from 0:08, LV3 from 0:24, twice a match each; the
+low special once its side is under 250); the notes printed on the page are cover, and nobody moves. The last ball to pop
+loses: the search keeps the matches whose K.O. lands between 0:48.5 and 0:53.5 of the 61 s video. A follow cam glides with every shot, and Composer 2
 writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
 
 **Bar Fight is outside the every-arena rule** (the section above): it has one look, paper and ink, and no arenas
@@ -1216,20 +1216,32 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   for now."). A pair that has one is never changed: it stays, says why it cannot be played (`wording::no_moves`), and
   nothing is searched, balanced or rendered for it. A new game answers in the `match` of `has_moves` and with its words
   in the two `no_moves` (`moves.rs` and the app's `wording.rs`); nothing builds until it does.
+- **The rules since Dec 23** (the design's sections 5 to 9 but for these; the module notes of `bf-barfight` say each in
+  full). Nothing is swallowed: a note in a shot's way is torn and takes half of it, a dome throws half the blow back at
+  the shooter, what is left of a blow that popped a ball flies on to the nearest other one, and every special reaches
+  somebody. A side's shots in a row on one ball make a chord (the second rings after it by a quarter, the third by half
+  and closes it). Ice steals the enemy's next turn, so a side can shoot twice in a row. Shots hit harder from 0:34 and
+  again from 0:42. A match in which a dome threw the last blow back is won by the side that did not shoot. The sides aim
+  from the first bar on (no lead-in), and a bar count at which only one side could land the K.O. is played one bar
+  longer or shorter (`time.rs`, `fit_bars`). `cargo run --release -p bf-barfight --example tune -- --table` prints how
+  the rules play (empty turns, wasted specials, who wins) beside their aims: judge a change of the rules by it.
 - **Giving a fighter its moves here,** only when Aedan asks for it. The Voice's commit, `8ac7c0e4d`, is the example.
   1. Its rows: its attack at the end of `docs/studio/bar-fight/attacks.csv`, and its LV2, LV3 and LOW, in that order, at
-     the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms. Its name
+     the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms, with
+     when they hit in `beats` (`0:0.5 2:0.5`: the eighth of the hit bar, and what share of the attack's number lands on
+     it; an LV2's and LV3's shares add up to the form's worth) and what it does otherwise than its form in `how`. Its name
      there is its roster key in any capitals (only HORN goes by another, "French Horn"). The design's text and its
      Appendices A and B get the same rows and the new counts.
   2. The counts of kits: in `studio/tools/bar_fight/make_table.py` (50 in the table's heading, 50 and 150 in `main`),
      `bf-barfight/src/kit.rs` (`KITS`, `powered`, the test `form_counts`), the tests of `bf-barfight/examples/tune.rs`
      (350 is 7 times the kits) and `LOOKS` in `bf-picture/src/page/looks.rs`.
-  3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the hits, the
-     counts and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
+  3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the
+     tricks and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
      script's `HAND`.
-  4. Its power, from `studio/`: `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write` (about a
-     minute) writes its line in `bf-barfight/data/power.json`. The win share it prints last is to be between 0.47 and
-     0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without `--only` tunes
+  4. Its four numbers, from `studio/`: `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write`
+     (about a minute) writes its line in `bf-barfight/data/power.json`: the fighter's power, then what its LV2, LV3 and
+     low special are times the table's. The win share it prints last is to be about a half, unless its power stands at an
+     end of its range (0.8 to 1.25: what is left then is its character). Every other power stays as it is, so no other Bar Fight match changes; `--write` without `--only` tunes
      every fighter again, which changes them all.
   5. Its shots' look: a row in `LOOKS`, with a `Glyph` that says its attack (a new one if none does) and as many shots
      as the attack has hits. What a trap leaves on a ball and what a crash drops, where its words name a thing, are in
@@ -1250,8 +1262,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   search key adds its game and settings (`fightfile/key.rs`). The sample is `studio/fights/bar/trumpet_vs_tuba.toml`.
 - **Where the code lives.**
   - `bf-core`: the two keys (`fightfile/`) and `turns.rs`, the two-bar clock any turn game can share (`Clock`, the
-    K.O. window `KO_WINDOW`, and `fit_bars`, which moves a video of 25 bars, where no turn's hit lands in the
-    window, to 24 or 26; the desk plays 25 at 26, `model/draft.rs` `played_bars`).
+    K.O. window `KO_WINDOW` and `fit_bars` for a game that starts in the video's second bar; Bar Fight, which starts in
+    the first, has its own of both in `bf_barfight::time`; the desk shows the bars it plays, `model/draft.rs`
+    `played_bars`).
   - `bf-barfight`, the engine (like `bf-sim` it depends only on `bf-core`, and `bf-core/tests/no_std_maths.rs` scans
     it): `Setup::from_fight_file` (`setup.rs`; `BarError` says in plain words why a file cannot be a Bar Fight),
     `run` (`play.rs`: the match of a seed), `Match` (`record.rs`: the turn log the story, the picture and the music
@@ -1350,7 +1363,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line. A
   file of a fighter its game has no moves for is refused in one line too, by all of them (`check_moves`).
   `frame` takes `--t SECONDS` as well as `--frame N` (the frame showing then, in either game): `ballfight frame
-  fights/bar/trumpet_vs_tuba.toml --t 52.9 --out ko.png`.
+  fights/bar/trumpet_vs_tuba.toml --t 49.5 --out ko.png`.
 - **Tuning** (where the numbers live). Every one of them is part of every match: changing one changes the match a
   Bar Fight file and seed make.
   - The kits: `docs/studio/bar-fight/attacks.csv` and `specials.csv`, written into `bf-barfight/src/table.rs` by
@@ -1358,15 +1371,16 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `kit::base_damage`, `shot.rs` and `special.rs` (shares of a plain hit's 130). Each fighter's power is in
     `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
     numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
-    them, and its `--write` tunes every fighter's power again. `-- --only <FIGHTER>` plays that fighter's pairs
+    them, and its `--write` tunes every fighter's four numbers again. `-- --only <FIGHTER>` plays that fighter's pairs
     alone, and with `--write` tunes its power alone: no match without it changes.
   - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
     pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
     to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
     bar of the mean of the K.O. turns' ones.
-  - The clock and the K.O. window: `bf_core::turns` (`KO_WINDOW`, 49 to 53 s; `Clock::ko_turns`; `fit_bars`) and
-    `bf_barfight::time` (`LV2_AT` 12 s, `LV3_AT` 24 s, `LOW_UNDER` 250, `HP_SIDE` 1000, the opening bar's timing,
-    the victory bars). The team brain's weights are the constants at the top of `brain.rs`.
+  - The clock and the K.O. window: `bf_barfight::time` (`KO_WINDOW` 48.5 to 53.5 s, `fit_bars`, `LV2_AT` 8 s, `LV3_AT`
+    24 s, `LOUDER_AT` 34 and 42 s, `LOW_UNDER` 250, `HP_SIDE` 1000, the opening bar's timing, the victory bars) over the
+    two-bar clock of `bf_core::turns`. How loud each step is, and how often a special can be fired: `LOUD` and `CHARGES`
+    (`play.rs`). The team brain's weights are the constants at the top of `brain.rs`.
   - The story tags: `bf-app/src/model/story.rs`. Photo finish is 12 shown HP or less in a Bar Fight
     (`BAR_PHOTO_FINISH`; boxing keeps 10) and Stomp 275 or more (`STOMP`), each set to mark about as many fits as
     boxing's Photo finish does (9.9 and 9.8 % of 1,261 fits over 12 balanced pairs, boxing's 9.0 %); the design's

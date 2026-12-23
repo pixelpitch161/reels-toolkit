@@ -13,7 +13,7 @@ use bf_barfight::{Play, Turn, flight};
 use bf_core::dmath;
 
 use super::balls::{self, PageBall, Took, drawn_r};
-use super::strike::geom::{P, PI, TAU, angle, bump, rnd};
+use super::strike::geom::{P, PI, TAU, angle, bump, len, rnd};
 use super::strike::signs::GOING;
 use super::strike::{MID, Pose, Struck, grow};
 use super::{Draw, Leaves};
@@ -58,6 +58,15 @@ impl Stance {
         lit: 0.0,
     };
 
+    /// How long its glass is along the angle [`Stance::way`] and across it, shares of its radius: what is pressed one way
+    /// bulges the other.
+    pub(crate) fn sides(&self) -> (f64, f64) {
+        (
+            (1.0 + self.squash).clamp(0.5, 1.6),
+            (1.0 - 0.55 * self.squash).clamp(0.6, 1.4),
+        )
+    }
+
     /// `k` balls farther along the angle `way`.
     fn go(&mut self, way: f64, k: f64) {
         self.off.0 += k * dmath::cos(way);
@@ -98,6 +107,8 @@ const CHEER: (f64, f64, f64) = (0.35, 0.19, 0.23);
 const HOP_S: f64 = 0.32;
 /// How far the struck ball's mates start.
 const START: f64 = 0.19;
+/// A ball that a note has saved from the shot meant for it hops: so long after, seconds, so high, for so long.
+const PHEW: (f64, f64, f64) = (0.20, 0.25, 0.26);
 /// How long before a blow a ball stands still, seconds, how long it takes to come to rest after it, and how far it
 /// draws back from it just before.
 const STILL: (f64, f64) = (0.12, 0.7);
@@ -213,7 +224,7 @@ fn toasts(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
     let me = &m.balls[ball];
     let mates: Vec<(f64, f64)> = (m.balls.iter().enumerate())
         .filter(|&(i, b)| i != ball && b.side == me.side && d.pic.scene.lives.stands(i, d.p))
-        .map(|(_, b)| ((b.x - me.x).hypot(b.y - me.y), angle((me.x, me.y), (b.x, b.y))))
+        .map(|(_, b)| (len(b.x - me.x, b.y - me.y), angle((me.x, me.y), (b.x, b.y))))
         .collect();
     if n.rem_euclid(2.0) >= 1.0 && (1..=2).contains(&mates.len()) {
         if let Some(&(far, way)) = mates.iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -247,7 +258,7 @@ pub(crate) fn clinks(d: &Draw, now: f64) -> Option<f64> {
 
 /// How much a show itself moves a ball by the pose `p`, 0 to 1: so much less of its own lean and kick it has.
 fn moved(p: &Pose) -> f64 {
-    let off = p.off.0.hypot(p.off.1) / 0.12;
+    let off = len(p.off.0, p.off.1) / 0.12;
     (off + p.squash.abs() / 0.10 + p.lift.abs() / 0.2 + (p.size - 1.0).abs() / 0.1 + p.roll.abs() / 10.0).min(1.0)
 }
 
@@ -275,12 +286,12 @@ pub(crate) fn shot_way(d: &Draw, k: usize) -> f64 {
     let pts = turn.traces.first().map_or(&[][..], |tr| &tr.path.pts);
     if let Some((p, q)) = pts.first().zip(pts.iter().find(|q| {
         let p = pts[0];
-        (q[0] - p[0]).hypot(q[1] - p[1]) > 4.0
+        len(q[0] - p[0], q[1] - p[1]) > 4.0
     })) {
         return angle((p[0], p[1]), (q[0], q[1]));
     }
     match &turn.aim {
-        Some(aim) if (aim.x - me.x).hypot(aim.y - me.y) > 1.0 => angle((me.x, me.y), (aim.x, aim.y)),
+        Some(aim) if len(aim.x - me.x, aim.y - me.y) > 1.0 => angle((me.x, me.y), (aim.x, aim.y)),
         _ if turn.side.index() == 0 => 0.0,
         _ => PI,
     }
@@ -327,6 +338,14 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         let near = ss(turn.t_one - beat, turn.t_one, now);
         s.wave += 1.2 * near;
         s.off.0 += 0.03 * near * dmath::sin(TAU * now * 11.0);
+    }
+    // a note took the shot that was meant for it, and it breathes out
+    if turn.aim.as_ref().is_some_and(|a| a.ball == ball)
+        && now >= turn.t_one
+        && !turn.bites.is_empty()
+        && !turn.hits.iter().any(|h| h.ball == ball)
+    {
+        s.hop(hop(now - turn.t_one - PHEW.0, PHEW.1, PHEW.2));
     }
     // called to shoot next: a hop on the last beat before its aim, its band pale
     if turn.ball == Some(ball) && !matches!(turn.play, Play::Lost) && now < turn.t_aim && turn.n > 1 {
