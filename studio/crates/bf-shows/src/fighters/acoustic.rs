@@ -1,14 +1,1153 @@
-//! ACOUSTIC's show ([`Show`]): its four attacks as Bar Fight's page draws them.
+//! ACOUSTIC's show ([`Show`]): that guy with the guitar has lost his pick. He looks for it everywhere; it is red, it is big,
+//! and it sticks on top of his own ball the whole time. SMASH HIT, JUST TUNING and LOST PICK come from his new world in
+//! Boxing; its giant hand has no place in the bar, so there is WRONG PICK instead.
 //!
-//! - Ordinary, Six-string rake (straight, split): six lines.
-//! - LV2, CAPO (2 shots): the capo clamps on: two rakes.
-//! - LV3, FINGERPICK (fan): six single strings flick out like whips.
-//! - LOW, BIG STRUM (wave): all six strings sweep the enemy side.
-//!
-//! Not drawn yet: each attack is drawn by its form, as before there were shows. How one is written, with a picture of
-//! every verb: `docs/studio/bar-fight/shows.md`; `trumpet.rs` and `tuba.rs` are the pattern.
+//! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy to look inside: the ball bursts up through its belly and
+//!   wears it, what was in it flies on (a sock, the keys, a comb), and out of the sound hole comes the lodger and moves out:
+//!   a mouse with its bundle, a dust bunny, or, very slowly, a snail.
+//! - LV2 [`just_tuning`]: a tuning peg goes into the enemy's side like the key of a wind-up toy. Creak, creak, creak; let
+//!   go, and it whirrs round its mat till it has run down.
+//! - LV3 [`wrong_pick`]: he needs a pick. He gets a toothpick (with cheese), a pickaxe, and a pickup truck, which picks the
+//!   enemy up.
+//! - LOW [`lost_pick`]: a guitar as big as the page is shaken out: a coin, the other sock, and then every pick there is, but
+//!   for the red one. That one slides off his own head.
 
-use bf_picture::page::strike::Show;
+use bf_picture::page::strike::geom::{
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
+};
+use bf_picture::page::strike::{
+    Act, Blow, Col, Fx, Hit, HitKind, INK, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, hex, jagged, mix, up,
+};
 
 /// The show.
-pub const SHOW: Show = Show::STUB;
+pub const SHOW: Show = Show {
+    ordinary: Act::new(smash_hit).hit(Hit {
+        star: 0.0,
+        dust: 1.2,
+        ..Hit::FULL
+    }),
+    lv2: Act::new(just_tuning),
+    lv3: Act::new(wrong_pick),
+    low: Act::new(lost_pick).marks(litter).hit(Hit {
+        star: 0.0,
+        light: 0.4,
+        ..Hit::FULL
+    }),
+    wears: None,
+};
+
+/// The one thing he owns that is red.
+const RED: Col = hex(0xe5283a);
+const CHROME: Col = hex(0xc3cede);
+const CHROME_LO: Col = hex(0x7b879e);
+const EBONY: Col = hex(0x4a2c25);
+const BONE: Col = hex(0xf5ecd8);
+const GOLD: Col = hex(0xf2bd3c);
+const TEAL: Col = hex(0x2aa198);
+const WOOD: Col = hex(0xc8894a);
+
+// ---- The man
+
+/// A pick's outline round `c`, its tip down (its own page looks up), about `r` from its middle to its corners.
+fn plectrum(c: P, r: f64, roll: f64, n: u32) -> Vec<P> {
+    let fourth = |x: f64| {
+        let x = x.max(0.0) * x.max(0.0);
+        x * x
+    };
+    (0..n)
+        .map(|i| {
+            let a = f64::from(i) * TAU / f64::from(n);
+            let sum = fourth(cos(a - 0.5 * PI)) + fourth(cos(a + PI / 6.0)) + fourth(cos(a + 5.0 * PI / 6.0));
+            let out = r / (1.45 * sum.sqrt().sqrt());
+            let y = out * sin(a);
+            let (x, y) = (out * cos(a), if y < 0.0 { 1.2 * y } else { 0.95 * y });
+            (c.0 + x * cos(roll) - y * sin(roll), c.1 + x * sin(roll) + y * cos(roll))
+        })
+        .collect()
+}
+
+/// One pick, big enough to be looked at.
+fn pick(fx: &mut Fx, at: P3, r: f64, roll: f64, col: Col) {
+    let mut t = Tool::new(Place::facing(at, roll));
+    t.slab(&plectrum((0.0, 0.0), r, 0.0, 30), col)
+        .oval((-0.28 * r, 0.42 * r), 0.34 * r, 0.12 * r, mix(col, WHITE, 0.8))
+        .flat();
+    fx.tool(t);
+}
+
+/// Where the pick sits on him while he stands as `pose` has him, and how crooked.
+fn seat(s: &Strike, pose: Pose) -> (P3, f64) {
+    let out = 1.02 * pose.size;
+    let lean = -0.42 * s.dir();
+    let at = (s.me.0 + pose.off.0 + out * sin(lean), s.me.1 + pose.off.1 - out * cos(lean));
+    (up(at, MID + 1.2 + pose.lift), lean - 0.15 * s.dir())
+}
+
+/// Him, as he moves now, with the pick on his head.
+fn man(fx: &mut Fx, s: &Strike, pose: Pose) {
+    fx.pose(s.who, pose);
+    let (at, roll) = seat(s, pose);
+    pick(fx, at, 0.62, roll + 0.12 * sin(s.t * 3.0), RED);
+}
+
+/// How he stands when nothing else is said: he looks about for it, left, right, on every other beat.
+fn looking(s: &Strike) -> Pose {
+    let half = (s.b * 0.5).floor();
+    let to = if half % 2.0 == 0.0 { 1.0 } else { -1.0 };
+    let u = eio(seg(0.5 * s.b - half, 0.0, 0.25));
+    let x = lerp(-to, to, u);
+    Pose {
+        off: (0.16 * x, 0.0),
+        roll: 16.0 * x,
+        way: 0.0,
+        ..Pose::REST
+    }
+}
+
+// ---- The guitar
+
+/// What a guitar is made of.
+#[derive(Clone, Copy)]
+struct Skin {
+    top: Col,
+    edge: Col,
+    guard: Col,
+}
+
+/// The three he can spare, and the one he cannot.
+const SKINS: [Skin; 3] = [
+    Skin {
+        top: hex(0xeebd72),
+        edge: hex(0x9c5a2c),
+        guard: hex(0x7a3b22),
+    },
+    Skin {
+        top: hex(0x3d4260),
+        edge: hex(0x23253a),
+        guard: hex(0xf2ead8),
+    },
+    Skin {
+        top: hex(0x4fb3a5),
+        edge: hex(0x23655f),
+        guard: hex(0xf6e6b8),
+    },
+];
+const BIGGEST: Skin = Skin {
+    top: hex(0xf0a94a),
+    edge: hex(0x8e4422),
+    guard: hex(0x6b2c1c),
+};
+
+/// Half its outline, from its end to where the neck goes in: its middle is that of its lower half, its neck runs along x.
+const SIDE: [P; 10] = [
+    (-1.66, 0.0),
+    (-1.56, 0.78),
+    (-1.1, 1.42),
+    (-0.2, 1.72),
+    (0.66, 1.5),
+    (1.34, 1.08),
+    (1.95, 1.02),
+    (2.6, 1.16),
+    (3.08, 0.9),
+    (3.24, 0.36),
+];
+/// Where its sound hole is, where its neck ends and where its head does.
+const HOLE: f64 = 1.62;
+const NUT: f64 = 5.2;
+const HEAD: f64 = 6.35;
+
+/// Its outline, all round.
+fn outline(k: f64) -> Vec<P> {
+    let half = smooth(&SIDE, 4);
+    let mid = 0.8;
+    let out = |&(x, y): &P| (mid + (x - mid) * k, y * k);
+    let mut pts: Vec<P> = half.iter().map(out).collect();
+    pts.extend(half.iter().rev().map(|p| out(&(p.0, -p.1))));
+    pts
+}
+
+/// Its head, with the six pegs.
+fn head(t: &mut Tool, at: &impl Fn(f64, f64) -> P) {
+    for i in 0..3 {
+        for up_side in [-1.0, 1.0] {
+            let c = (5.5 + 0.3 * f64::from(i), 0.62 * up_side);
+            let peg: Vec<P> = (0..12)
+                .map(|j| polar(c, f64::from(j) * TAU / 12.0, 0.14))
+                .map(|p| at(p.0, p.1))
+                .collect();
+            t.slab(&peg, CHROME);
+        }
+    }
+    let head = [(NUT, -0.27), (5.4, -0.44), (HEAD, -0.5), (6.2, 0.0), (HEAD, 0.5), (5.4, 0.44), (NUT, 0.27)];
+    t.slab(&head.map(|p| at(p.0, p.1)), EBONY);
+}
+
+/// Its neck, over the body, with its frets.
+fn neck(t: &mut Tool, at: &impl Fn(f64, f64) -> P) {
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+    t.slab(&bar(2.3, -0.27, NUT + 0.05, 0.27), EBONY);
+    for x in [2.8, 3.35, 3.85, 4.3, 4.72] {
+        t.slab(&bar(x, -0.27, x + 0.07, 0.27), CHROME).flat();
+    }
+    t.slab(&bar(NUT - 0.05, -0.29, NUT + 0.08, 0.29), BONE).flat();
+}
+
+/// Draws a guitar into `t`; `turn` takes a point of its page (the neck along x) to the tool's, `k` times as big.
+fn guitar(t: &mut Tool, skin: Skin, k: f64, whole: bool, turn: impl Fn(P) -> P) {
+    let at = |x: f64, y: f64| turn((k * x, k * y));
+    let poly = |pts: &[P]| -> Vec<P> { pts.iter().map(|&(x, y)| at(x, y)).collect() };
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+    let round = |x: f64, y: f64, r: f64| -> Vec<P> {
+        poly(
+            &(0..24)
+                .map(|i| polar((x, y), f64::from(i) * TAU / 24.0, r))
+                .collect::<Vec<_>>(),
+        )
+    };
+    head(t, &at);
+    t.slab(&poly(&outline(1.0)), skin.edge);
+    t.slab(&poly(&outline(0.92)), skin.top);
+    t.slab(&poly(&[(0.75, -0.6), (1.5, -0.62), (2.2, -0.36), (2.1, -0.9), (1.3, -0.92), (0.5, -1.15), (0.35, -0.85)]), skin.guard)
+        .flat();
+    t.slab(&round(HOLE, 0.0, 0.68), skin.guard).flat();
+    t.slab(&round(HOLE, 0.0, 0.54), hex(0x1d1420)).flat();
+    if whole {
+        t.slab(&bar(-0.35, -0.72, -0.05, 0.72), EBONY);
+    }
+    neck(t, &at);
+    if whole {
+        for i in 0..4 {
+            let y = 0.12 * (f64::from(i) - 1.5);
+            t.slab(&bar(-0.2, y - 0.02, 5.6, y + 0.02), BONE).flat();
+        }
+    }
+}
+
+// ---- What is in a guitar
+
+/// A striped sock, its toe to the right.
+fn sock(t: &mut Tool, col: Col) {
+    t.taper(&[(0.0, 0.75), (0.0, 0.0), (0.12, -0.2), (0.6, -0.3)], 0.27, 0.27, BONE)
+        .bar(-0.3, 0.72, 0.3, 0.98, col)
+        .bar(-0.27, 0.36, 0.27, 0.54, col)
+        .dot((0.68, -0.31), 0.25, col);
+}
+
+/// A bunch of keys on a ring.
+fn keys(t: &mut Tool) {
+    for (roll, col) in [(-0.5, GOLD), (0.35, CHROME)] {
+        let at = |x: f64, y: f64| {
+            let (x, y) = (x, y - 0.35);
+            (x * cos(roll) - y * sin(roll), 0.35 + x * sin(roll) + y * cos(roll))
+        };
+        t.rod(at(0.0, 0.0), at(0.0, -0.95), 0.09, col)
+            .slab(&[at(0.0, -0.9), at(0.32, -0.9), at(0.32, -0.7), at(0.0, -0.7)], col)
+            .dot(at(0.0, -0.05), 0.26, col)
+            .dot(at(0.0, -0.05), 0.1, INK)
+            .flat();
+    }
+    t.dot((0.0, 0.5), 0.24, CHROME_LO).dot((0.0, 0.5), 0.12, BONE).flat();
+}
+
+/// A comb.
+fn comb(t: &mut Tool) {
+    t.bar(-0.75, 0.05, 0.75, 0.36, TEAL);
+    for i in 0..7 {
+        let x = -0.7 + 0.21 * f64::from(i);
+        t.bar(x, -0.4, x + 0.12, 0.1, TEAL);
+    }
+}
+
+/// Something small that lived in it, `x` going the way `to` (1 or -1), `step` seconds into its walk.
+fn lodger(fx: &mut Fx, at: P3, to: f64, which: u64, step: f64) {
+    let hop = bump((step * 3.4).fract());
+    let mut t = Tool::new(Place::facing((at.0, at.1 - 0.16 * hop, at.2), 0.0).scaled(1.15 * to, 1.15));
+    match which {
+        0 => {
+            let grey = hex(0x9a94a6);
+            let pink = hex(0xf2a9b0);
+            let leg = 0.16 * sin(step * 21.0);
+            t.taper(&[(-0.4, -0.2), (-0.8, -0.24), (-1.05, 0.02)], 0.07, 0.03, pink)
+                .rod((-0.2, -0.3), (-0.2 + leg, -0.56), 0.07, pink)
+                .rod((0.18, -0.3), (0.18 - leg, -0.56), 0.07, pink)
+                .oval((0.0, -0.08), 0.52, 0.4, grey)
+                .dot((0.14, 0.44), 0.25, grey)
+                .dot((0.14, 0.44), 0.14, pink)
+                .flat()
+                .oval((0.48, 0.14), 0.36, 0.27, grey)
+                .dot((0.84, 0.1), 0.08, pink)
+                .dot((0.56, 0.22), 0.06, INK)
+                .flat()
+                .rod((0.42, -0.2), (-0.78, 0.66), 0.05, WOOD)
+                .dot((-0.86, 0.6), 0.36, hex(0x3f74c9))
+                .dot((-0.98, 0.7), 0.06, WHITE)
+                .flat()
+                .dot((-0.76, 0.52), 0.06, WHITE)
+                .flat();
+        }
+        1 => {
+            let fluff = hex(0xb9b4c6);
+            let pts: Vec<P> = (0..22)
+                .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 22.0, if i % 2 == 0 { 0.62 } else { 0.48 }))
+                .collect();
+            t.oval((-0.2, 0.72), 0.13, 0.4, fluff)
+                .oval((0.18, 0.72), 0.13, 0.4, fluff)
+                .slab(&pts, fluff)
+                .dot((0.02, 0.12), 0.08, INK)
+                .flat()
+                .dot((0.36, 0.12), 0.08, INK)
+                .flat()
+                .dot((0.2, -0.04), 0.06, hex(0xf2a9b0))
+                .flat();
+        }
+        _ => {
+            let skin = hex(0xc9b25e);
+            let shell = hex(0xb06a3c);
+            t.taper(&[(-0.75, -0.42), (0.3, -0.42), (0.62, -0.2), (0.74, 0.12)], 0.12, 0.17, skin)
+                .rod((0.72, 0.2), (0.62, 0.56), 0.045, skin)
+                .rod((0.82, 0.2), (0.96, 0.52), 0.045, skin)
+                .dot((0.62, 0.58), 0.08, INK)
+                .dot((0.96, 0.54), 0.08, INK)
+                .dot((-0.12, 0.02), 0.52, shell)
+                .dot((-0.06, 0.0), 0.33, mix(shell, WHITE, 0.45))
+                .flat()
+                .dot((-0.02, -0.02), 0.17, shell)
+                .flat();
+        }
+    }
+    fx.tool(t);
+}
+
+// ---- SMASH HIT
+
+/// From here on it is the hit's own frame.
+const EVE: f64 = -0.017;
+
+/// Beats from the hit on the video's clock, which runs on while the picture stands still on the one.
+fn clock(s: &Strike) -> f64 {
+    s.now / s.beat
+}
+
+/// Above this row of the page the picture ends before one could hold a guitar up.
+const TOP: f64 = 9.0;
+
+/// The splinters that stand up round a ball that came through a guitar.
+fn splinters(fx: &mut Fx, c: P, out: f64, seed: u64) {
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.1), 0.0));
+    for i in 0..11_u64 {
+        let a = (i as f64 + 0.4 * rnd2(seed, i)) * TAU / 11.0;
+        let long = 1.0 + out * (0.34 + 0.3 * rnd(seed + 3, i));
+        t.slab(
+            &[polar((0.0, 0.0), a - 0.17, 0.98), polar((0.0, 0.0), a + 0.05 * rnd2(seed, i + 40), long), polar((0.0, 0.0), a + 0.17, 0.98)],
+            if i % 3 == 0 { hex(0xe2a765) } else { hex(0xf8dca6) },
+        );
+    }
+    fx.tool(t);
+}
+
+fn smash_hit(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let which = s.seed % 3;
+    let skin = SKINS[which as usize];
+    let blow = s.blows.first();
+    let c = blow.map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let dome = blow.is_some_and(|b| b.shielded);
+    // body first, its neck trailing back to him, and always a little up the page
+    let lies = angle(c, s.me) - 0.35 * s.dir();
+    let n = clock(s);
+    let held = s.on(-3.6, -3.1);
+    // he takes one out from behind his back, swings it back, and lets it go
+    let mut pose = looking(s);
+    if s.b < -2.0 {
+        let lift = eo(s.on(-3.1, -2.7));
+        let back = ei(s.on(-2.5, -2.05));
+        // over his head; in the top row it hangs under him, or the picture's edge has it
+        let over = if s.me.1 < TOP { 0.5 * PI } else { -0.5 * PI };
+        let swing = if s.me.1 < TOP { -s.dir() } else { s.dir() };
+        let way = over + swing * (0.75 - 0.6 * lift - 1.0 * back + 0.08 * ring(s.since(-2.7).max(0.0), 4.0, 0.4));
+        let hand = polar(s.me, way, 0.5 + 0.4 * lift);
+        let k = 0.95 * pop(held);
+        let mut t = Tool::new(Place::page(1.2 + 3.0 * lift));
+        guitar(&mut t, skin, k, true, |p| off(hand, way, (NUT - 0.4) * k - p.0, p.1));
+        fx.tool(t);
+        pose = Pose {
+            off: polar((0.0, 0.0), s.way, 0.25 * lift - 0.5 * back),
+            squash: 0.12 * bump(held) - 0.12 * back,
+            way: s.way,
+            ..Pose::REST
+        };
+    } else if s.b < 0.0 {
+        pose = Pose {
+            off: polar((0.0, 0.0), s.way, 0.6 * fade(shot.gone, 0.4)),
+            ..Pose::REST
+        };
+    }
+    man(fx, s, pose);
+    if shot.flies() && s.now < EVE {
+        // over the page, end over end
+        let u = ei(shot.u).max(0.55 * shot.u);
+        let at = along(s.me, c, u);
+        let spin = lies + s.dir() * TAU * 1.5 * (1.0 - u);
+        fx.streaks(up(at, MID), angle(s.me, c), 2.6, 1.3, WHITE, 0.6);
+        let mut t = Tool::new(Place::page(MID + 0.6 + 4.0 * bump(u)));
+        let mid = polar(at, lies, 1.4 * bump(u));
+        let turn = |p: P| off(mid, spin, p.0 - 1.4 * bump(u), p.1);
+        guitar(&mut t, skin, 1.0, true, turn);
+        fx.tool(t);
+    }
+    if s.now >= EVE {
+        worn(fx, s, c, lies, skin, which, n, dome);
+    }
+    // what was in it flies on, and hangs there
+    for (i, piece) in s.shots.iter().filter(|p| p.from_hit).enumerate() {
+        if piece.gone < 0.0 {
+            continue;
+        }
+        let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
+        let (at, h, roll) = if piece.flies() {
+            (piece.head, MID + 1.0 + 3.0 * bump(u), 9.0 * piece.gone)
+        } else {
+            let slip = ei(seg(piece.age / s.beat, 1.6, 2.2));
+            let rest = off(piece.at(1.0).0, piece.way, 0.25, 0.0);
+            ((rest.0, rest.1 + 1.6 * slip), MID + 0.6, 0.35 * ring(piece.age, 5.0, 0.8) + 0.3)
+        };
+        let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(1.1, 1.1));
+        match (i as u64 + s.seed) % 3 {
+            0 => sock(&mut t, TEAL),
+            1 => keys(&mut t),
+            _ => comb(&mut t),
+        }
+        fx.tool(t);
+    }
+}
+
+/// The ball looks out of the guitar it wears; its lodger moves out.
+#[allow(clippy::too_many_arguments)]
+fn worn(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, which: u64, n: f64, dome: bool) {
+    let popped = s.blows.first().is_some_and(|b| b.popped);
+    let on = s.blows.first().filter(|b| b.landed() && !b.popped && !b.shielded && b.kind == HitKind::Own);
+    // it rocks on him, and falls in two in the end
+    let rock = 0.16 * ring(s.now, 3.0 / s.beat / 2.0, 1.6 * s.beat);
+    let apart = ei(s.on(3.3, 4.0)) + if dome { 1.4 * eo(s.on(0.0, 1.0)) } else { 0.0 };
+    let way = lies + rock;
+    let h = 1.25;
+    let jolt = 1.0 + 0.1 * fade(s.now, 0.12);
+    for up_side in [1.0, -1.0] {
+        let mut t = Tool::new(Place::page(h));
+        let slip = 0.9 * apart * up_side;
+        let turn = |p: P| off(c, way + 0.1 * apart * up_side, p.0, p.1 + slip);
+        if apart == 0.0 {
+            if up_side < 0.0 {
+                break;
+            }
+            guitar(&mut t, skin, jolt, false, turn);
+        } else {
+            half(&mut t, skin, up_side, turn);
+        }
+        if on.is_some() || popped {
+            t.slab(&jagged((c.0, c.1 + 0.02), 1.32, 11, 0.86, 0.1, 0.0, s.seed), hex(0x24161c)).flat();
+        }
+        fx.tool(t);
+    }
+    if let Some(b) = on {
+        fx.pose(
+            b.ball,
+            Pose {
+                roll: -40.0 * ring(s.now, 1.5 / s.beat, 1.6 * s.beat),
+                ..Pose::REST
+            },
+        );
+        if apart < 0.5 {
+            splinters(fx, c, pop(seg(s.now, 0.0, 0.1)), s.seed);
+        }
+    }
+    let chips = polar(c, lies, 0.4);
+    fx.chips(up(chips, MID + 1.0), None, s.age, 0.9, 12, 7.0, hex(0xf8dca6), s.seed);
+    fx.chips(up(chips, MID + 1.0), None, s.age, 0.8, 7, 5.5, skin.top, s.seed + 9);
+    // a string or two let go
+    for i in 0..3_u64 {
+        let out = eo(seg(s.age, 0.0, 0.18));
+        let curl: Vec<(P, f64)> = (0..9)
+            .map(|j| {
+                let u = f64::from(j) / 8.0;
+                let swing = 0.35 * sin(5.0 * u + s.t * 9.0 * fade(s.age, 1.5 * s.beat) + i as f64);
+                (off(c, way + 0.3 * rnd2(s.seed, i), 1.0 + out * (0.3 + 1.6 * u), 0.5 * (i as f64 - 1.0) + swing), 0.05)
+            })
+            .collect();
+        if n < 3.4 {
+            fx.band(MID + 0.4, curl, BONE, 0.7, true, 1.0);
+        }
+    }
+    // out of the sound hole comes who lived there, goes down the neck and hops off its end
+    if (1.2..4.5).contains(&n) && !dome {
+        let slow = if which == 2 { 0.3 } else { 1.0 };
+        let rise = pop(seg(n, 1.2, 1.6));
+        let walk = slow * seg(n, 1.7, 3.6);
+        let leap = if which == 2 { 0.0 } else { seg(n, 3.5, 3.9) };
+        let on_it = off(c, way, lerp(HOLE, HEAD, walk) + 1.3 * leap, 0.0);
+        let to = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+        let at = (on_it.0, on_it.1 - 0.45 * rise + 0.45 * leap);
+        let going = (n > 1.7 && which != 2) as u8 as f64;
+        let mut p = up(at, MID + 0.8 + 1.4 * bump(leap));
+        p.1 += 0.5 * (1.0 - rise);
+        if rise > 0.05 {
+            lodger(fx, p, to, which, going * (s.now - 1.7 * s.beat));
+        }
+    }
+}
+
+/// One half of a guitar that has come apart along its middle.
+fn half(t: &mut Tool, skin: Skin, up_side: f64, turn: impl Fn(P) -> P) {
+    let edge = |k: f64| -> Vec<P> {
+        let mut pts: Vec<P> = smooth(&SIDE, 4).iter().map(|&(x, y)| turn((0.8 + (x - 0.8) * k, up_side * y * k))).collect();
+        for i in 0..12 {
+            let x = 3.2 - 0.4 * f64::from(i);
+            pts.push(turn((0.8 + (x - 0.8) * k, up_side * if i % 2 == 0 { 0.16 } else { -0.1 })));
+        }
+        pts
+    };
+    let at = |x: f64, y: f64| turn((x, y));
+    if up_side > 0.0 {
+        head(t, &at);
+    }
+    t.slab(&edge(1.0), skin.edge).slab(&edge(0.92), skin.top);
+    if up_side > 0.0 {
+        neck(t, &at);
+    }
+}
+
+// ---- JUST TUNING
+
+/// A tuning peg, its shaft along x to its end at the origin; `face` is how much of its button looks at us, -1 to 1.
+fn peg(fx: &mut Fx, at: P3, way: f64, face: f64, k: f64) {
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    // its button from the side is as wide as a finger, from the front two round wings with a hole each
+    let wide = face.abs().max(0.14);
+    t.rod((-1.2, 0.0), (0.0, 0.0), 0.15, CHROME)
+        .metal()
+        .bar(-0.6, -0.34, -0.3, 0.34, GOLD)
+        .metal();
+    let wings: Vec<P> = smooth(
+        &[
+            (-1.02, 0.0),
+            (-1.02, 0.42),
+            (-1.2, 1.06),
+            (-1.66, 1.3),
+            (-2.12, 1.02),
+            (-2.14, 0.48),
+            (-1.9, 0.0),
+            (-2.14, -0.48),
+            (-2.12, -1.02),
+            (-1.66, -1.3),
+            (-1.2, -1.06),
+            (-1.02, -0.42),
+            (-1.02, 0.0),
+        ],
+        3,
+    );
+    let wings: Vec<P> = wings.iter().map(|&(x, y)| (x, y * wide)).collect();
+    let inner: Vec<P> = wings.iter().map(|&(x, y)| (-1.6 + 0.78 * (x + 1.6), 0.8 * y)).collect();
+    t.slab(&wings, GOLD).metal().slab(&inner, hex(0xffd766)).flat();
+    if face.abs() > 0.3 {
+        for up_side in [1.0, -1.0] {
+            t.oval((-1.62, up_side * 0.78 * wide), 0.2, 0.24 * wide, hex(0x5a3a1a)).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// A string laid across a ball, `up_to` how far round it is by now.
+fn loops(fx: &mut Fx, c: P, way: f64, on: f64, up_to: f64) {
+    if up_to <= 0.0 {
+        return;
+    }
+    let half = (1.0 - on * on).max(0.0).sqrt();
+    let string: Vec<(P, f64)> = (0..=10)
+        .map(|i| {
+            let x = lerp(-1.0, 1.0, up_to * f64::from(i) / 10.0);
+            let round = (1.0 - x * x).max(0.0).sqrt();
+            (off(c, way, on + 0.2 * round * half, 1.02 * half * x), 0.09)
+        })
+        .collect();
+    fx.band(MID + 0.4, string, GOLD, 0.55, true, 1.0);
+}
+
+fn just_tuning(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let n = clock(s);
+    let first = s.blows.first();
+    let c = first.map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let way = angle(s.me, c);
+    let rim = polar(c, way, -0.72);
+    // he holds it before him and turns it, a quarter on every eighth: is that it? is that it?
+    let mut tries = 0.0;
+    for k in [-3.5, -3.0, -2.5] {
+        tries += eo(s.on(k, k + 0.2));
+    }
+    let mut pose = looking(s);
+    if s.b < -2.0 {
+        let out = pop(s.on(-4.0, -3.7));
+        let kick = fade(s.since(((s.b * 2.0).floor() * 0.5).max(-3.5)), 0.16);
+        pose = Pose {
+            off: polar((0.0, 0.0), way, -0.12 + 0.12 * kick),
+            roll: 9.0 * kick * s.dir(),
+            way,
+            ..Pose::REST
+        };
+        peg(fx, up(polar(s.me, way, 1.35 + 1.5 * out), MID + 0.8), way, cos(0.5 * PI * tries), 1.15 * out);
+        if s.b >= -3.5 {
+            let at = up(polar(s.me, way, 0.9), MID + 1.0);
+            fx.arc3(at, 1.0 + 0.8 * (1.0 - kick), way - 0.5, way + 0.5, 0.1, WHITE, 0.8 * kick);
+        }
+    }
+    man(fx, s, pose);
+    if shot.flies() && s.now < EVE {
+        let u = ei(shot.u).max(0.5 * shot.u);
+        let at = along(polar(s.me, way, 2.85), rim, u);
+        fx.streaks(up(off(at, way, -2.2, 0.0), MID), way, 2.6, 0.9, WHITE, 0.8);
+        peg(fx, up(at, MID + 0.8 + 1.6 * bump(u)), way, cos(TAU * 2.5 * u), 1.2);
+        return;
+    }
+    if s.now < EVE {
+        return;
+    }
+    if first.is_some_and(|b| b.shielded) || first.is_none() {
+        // it clanks off and lies there
+        let u = seg(s.age, 0.0, 0.6);
+        let at = off(polar(c, way, -1.9), way, -1.8 * eo(u), 1.0 * u);
+        peg(fx, up(at, 0.5 + 3.0 * bump(u) + 0.8 * (1.0 - u)), way + 6.0 * eo(u), cos(9.0 * eo(u)), 1.2);
+        return;
+    }
+    let ball = first.map_or(0, |b| b.ball);
+    let gone = |b: &Blow| b.popped && b.landed();
+    let popped = s.blows.iter().any(gone);
+    // wound up, creak by creak, tighter and tighter
+    let mut wound = 0.0;
+    for k in [0.5, 1.0, 1.5] {
+        wound += eo(seg(n, k, k + 0.28));
+    }
+    let go = seg(n, 2.0, 3.55);
+    if go <= 0.0 {
+        let creak = fade(s.now - s.beat * 0.5 * (n * 2.0).floor(), 0.3) * f64::from(u8::from(n >= 0.5));
+        let shake = 0.045 * wound * sin(s.t * 75.0);
+        if !popped {
+            fx.pose(
+                ball,
+                Pose {
+                    off: polar((0.0, 0.0), way + 0.5 * PI, shake),
+                    size: 1.0 - 0.055 * wound,
+                    squash: -0.07 * wound,
+                    way,
+                    roll: -52.0 * wound * s.dir(),
+                    ..Pose::REST
+                },
+            );
+        }
+        peg(fx, up(polar(rim, way + 0.5 * PI, shake), MID + 0.5), way, cos(PI * wound), 1.3);
+        // a string goes round it with every turn
+        if !popped {
+            for j in 0..3_u8 {
+                let laid = (wound - f64::from(j)).clamp(0.0, 1.0);
+                loops(fx, off(c, way + 0.5 * PI, shake, 0.0), way, 0.42 * (f64::from(j) - 1.0), laid);
+            }
+        }
+        if creak > 0.0 {
+            // the turn of it, and how tight it is
+            for side in [0.0, PI] {
+                let a = way + side + 0.4 + 1.2 * (1.0 - creak);
+                fx.arc3(up(c, MID + 0.9), 1.45 + 0.1 * wound, a, a + 1.5, 0.13 + 0.03 * wound, GOLD, creak);
+            }
+        }
+        return;
+    }
+    // the string comes off in curls
+    for i in 0..3_u64 {
+        let u = seg(n, 2.0, 2.9);
+        if u > 0.0 && u < 1.0 {
+            let a = way + PI + 1.1 * (i as f64 - 1.0) + 0.4 * rnd2(s.seed, i);
+            let from = polar(c, a, 1.0 + 3.2 * eo(u));
+            let curl: Vec<(P, f64)> = (0..14)
+                .map(|j| {
+                    let v = f64::from(j) / 13.0;
+                    (off(from, a + 3.0 * u, 1.9 * v, 0.42 * sin(9.0 * v + 7.0 * u)), 0.085 * (1.0 - u))
+                })
+                .collect();
+            fx.band(MID + 1.2, curl, GOLD, 0.6, true, 1.0);
+        }
+    }
+    // let go: it runs round its mat like a toy, its key whirling on its back, and runs down
+    let run = 1.0 - (1.0 - go) * (1.0 - go);
+    let turned = way - 0.5 * PI + s.dir() * TAU * 2.25 * run;
+    let r = 1.75 * bump(go.sqrt()).sqrt();
+    let here = polar(c, turned, r);
+    let nose = turned + s.dir() * 0.5 * PI;
+    let down = ei(seg(n, 3.6, 3.9));
+    if popped {
+        // the key whirrs on without it
+        let at = polar(c, turned, 1.3 * r);
+        peg(fx, up(at, MID + 1.0 - down), nose, cos(46.0 * run), 1.3);
+        return;
+    }
+    let trot = bump((s.now * 9.0).fract()) * (1.0 - go);
+    fx.pose(
+        ball,
+        Pose {
+            off: (here.0 - c.0, here.1 - c.1 - 0.12 * trot),
+            lift: 0.25 * trot,
+            size: lerp(0.9, 1.0, go),
+            squash: 0.16 * (1.0 - go),
+            way: nose,
+            roll: 57.3 * (nose - way) - 156.0 * s.dir() * (1.0 - go) + 14.0 * ring(s.now - 3.6 * s.beat, 5.0, 0.6),
+            ..Pose::REST
+        },
+    );
+    for i in 0..5_u64 {
+        let ago = 0.055 * (i as f64 + 1.0);
+        let was = seg(n - ago / s.beat, 2.0, 3.55);
+        if was <= 0.0 || go >= 1.0 {
+            continue;
+        }
+        let back = 1.0 - (1.0 - was) * (1.0 - was);
+        let a = way - 0.5 * PI + s.dir() * TAU * 2.25 * back;
+        let at = polar(c, a, 1.75 * bump(was.sqrt()).sqrt() + 0.5);
+        fx.puff(up(at, 1.0), 0.42, hex(0xe9dfc9), 0.2 * (i as f64 + 1.0), s.seed + i);
+    }
+    // in the end the key drops out of its back
+    let back = polar(here, nose, -0.72 - 0.9 * down);
+    let fallen = (back.0, back.1 + 0.7 * down);
+    peg(fx, up(fallen, lerp(MID + 0.5, 0.6, down)), nose + 0.9 * down, cos(46.0 * run + PI), 1.3);
+}
+
+// ---- WRONG PICK
+
+/// A cocktail stick with a cube of cheese and a grape; its point is the origin, it flies along x.
+fn toothpick(t: &mut Tool) {
+    t.taper(&[(-3.3, 0.0), (-0.5, 0.0), (0.0, 0.0)], 0.11, 0.03, hex(0xe9c88f));
+    for i in 0..5 {
+        let a = 0.5 * (f64::from(i) - 2.0);
+        t.taper(&[(-3.2, 0.0), (-3.2 - 0.62 * cos(a), 0.62 * sin(a))], 0.05, 0.13, if i % 2 == 0 { TEAL } else { GOLD });
+    }
+    t.dot((-2.2, 0.0), 0.44, hex(0x6fb043))
+        .dot((-2.32, 0.16), 0.11, hex(0xd9f0b0))
+        .flat()
+        .slab(&[(-1.72, -0.5), (-0.74, -0.44), (-0.8, 0.5), (-1.68, 0.46)], hex(0xf7c83a))
+        .dot((-1.42, 0.16), 0.13, hex(0xc98f1c))
+        .flat()
+        .dot((-1.04, -0.14), 0.1, hex(0xc98f1c))
+        .flat();
+}
+
+/// A pickaxe, its handle back along x from its head at the origin; the point that strikes is [`TIP`].
+fn pickaxe(t: &mut Tool) {
+    t.rod((-3.1, 0.0), (0.1, 0.0), 0.17, WOOD).bar(-3.2, -0.2, -2.7, 0.2, hex(0x8c5a2e));
+    let arc = |out: f64| -> Vec<P> {
+        (0..=12)
+            .map(|i| {
+                let y = -1.0 + f64::from(i) / 6.0;
+                (0.22 - 0.72 * y * y + out * (1.0 - 0.92 * y * y), 1.7 * y)
+            })
+            .collect()
+    };
+    let mut head = arc(0.3);
+    head.extend(arc(-0.3).into_iter().rev());
+    t.slab(&head, hex(0x8d97ab)).metal().bar(-0.22, -0.32, 0.6, 0.32, CHROME_LO).metal();
+}
+const TIP: P = (-0.5, -1.7);
+
+const PAINT: Col = hex(0x3aa6d6);
+const PAINT_LO: Col = hex(0x1f6d9c);
+const TYRE: Col = hex(0x2b2836);
+/// How big the truck is; where a ball sits in it, from its bumper.
+const TRUCK: f64 = 1.16;
+const BED: P = (-4.12, 0.62);
+
+/// A pickup truck from the side, its bumper at the origin, driving along x; `near` only its near side wall, which stands
+/// before what it carries. `lamp` is how bright it looks, `bob` how far its springs are down.
+fn pickup(t: &mut Tool, near: bool, bob: f64, roll: f64) {
+    let y = |v: f64| v - bob;
+    if near {
+        t.bar(-5.55, y(-0.5), -2.78, y(0.36), PAINT)
+            .bar(-5.4, y(-0.12), -2.95, y(0.06), PAINT_LO)
+            .flat()
+            .bar(-5.62, y(0.3), -2.74, y(0.46), mix(PAINT, WHITE, 0.35));
+        return;
+    }
+    // what is behind the ball: the far side wall
+    t.bar(-5.5, y(0.2), -2.8, y(0.72), PAINT_LO)
+        .slab(
+            &[
+                (-2.9, y(-0.55)),
+                (-2.9, y(0.5)),
+                (-2.62, y(1.5)),
+                (-1.7, y(1.52)),
+                (-1.22, y(0.56)),
+                (-0.32, y(0.44)),
+                (0.0, y(0.1)),
+                (0.0, y(-0.55)),
+            ],
+            PAINT,
+        )
+        .slab(&[(-2.56, y(0.55)), (-2.42, y(1.3)), (-1.8, y(1.32)), (-1.42, y(0.55))], hex(0xd8f1f8))
+        .flat()
+        .dot((-2.28, y(1.08)), 0.2, hex(0x9a94a6))
+        .oval((-2.06, y(0.8)), 0.3, 0.24, hex(0x9a94a6))
+        .dot((-1.76, y(0.76)), 0.07, hex(0xf2a9b0))
+        .dot((-2.0, y(0.88)), 0.06, INK)
+        .flat()
+        .bar(-2.86, y(-0.1), -0.02, y(0.02), PAINT_LO)
+        .flat()
+        .bar(-5.7, y(-0.62), 0.16, y(-0.4), CHROME)
+        .metal()
+        .dot((-0.14, y(0.2)), 0.2, hex(0xfff1b0))
+        .hot();
+    for x in [-1.15, -4.35] {
+        t.dot((x, -0.72), 0.62, TYRE).dot((x, -0.72), 0.3, BONE);
+        for i in 0..3 {
+            let a = roll + f64::from(i) * TAU / 3.0;
+            t.dot(polar((x, -0.72), a, 0.17), 0.06, CHROME_LO).flat();
+        }
+    }
+}
+
+fn wrong_pick(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let n = clock(s);
+    let dir = s.dir();
+    let c = s.blows.first().map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let way = angle(s.me, c);
+    let hit = |i: usize| s.blows.iter().filter(|b| b.kind == HitKind::Own).nth(i);
+    // he digs about behind him; what he does not want goes over his shoulder
+    let mut pose = looking(s);
+    if s.b < -2.0 {
+        let kick = fade(s.since(((s.b * 2.0).floor() * 0.5).max(-3.5)), 0.2);
+        pose = Pose {
+            off: polar((0.0, 0.0), way, -0.2 - 0.12 * kick),
+            roll: -14.0 * kick * dir,
+            way,
+            ..Pose::REST
+        };
+    }
+    for (i, k) in [-3.5, -3.0, -2.5].into_iter().enumerate() {
+        let u = s.on(k, k + 1.6);
+        if u <= 0.0 || u >= 1.0 {
+            continue;
+        }
+        let at = (s.me.0 - dir * (0.6 + 3.4 * u), s.me.1 - 4.4 * u * (1.0 - u) * 1.3 + (1.6 + 0.5 * i as f64) * u * u);
+        let mut t = Tool::new(Place::facing(up(at, MID + 1.0 + 2.0 * bump(u)), -7.0 * u * dir).scaled(1.0 - 0.6 * ei(u), 1.0 - 0.6 * ei(u)));
+        match i {
+            0 => sock(&mut t, TEAL),
+            1 => keys(&mut t),
+            _ => comb(&mut t),
+        }
+        fx.tool(t);
+    }
+    man(fx, s, pose);
+    let bumped = seg(n, 2.0, 2.75);
+    // a toothpick
+    let stuck = polar(c, way + PI + 0.3 * dir, 0.86);
+    if shot.flies() && s.now < EVE {
+        let u = ei(shot.u).max(0.6 * shot.u);
+        let at = along(polar(s.me, way, 1.5), stuck, u);
+        fx.streaks(up(off(at, way, -3.4, 0.0), MID), way, 2.4, 0.5, WHITE, 0.8);
+        let mut t = Tool::new(Place::along(up(at, MID + 1.0 + 1.5 * bump(u)), way));
+        toothpick(&mut t);
+        fx.tool(t);
+    } else if s.now >= EVE && bumped < 1.0 {
+        let quiver = 0.16 * ring(s.now, 9.0, 0.7);
+        let fly = eo(bumped);
+        let at = off(stuck, way, -2.6 * fly, -1.2 * bump(bumped));
+        let mut t = Tool::new(Place::along(up(at, MID + 0.6 + 2.0 * bump(bumped)), way + 0.12 * dir + quiver - 5.0 * fly * dir).scaled(1.0 - 0.5 * ei(bumped), 1.0 - 0.5 * ei(bumped)));
+        toothpick(&mut t);
+        fx.tool(t);
+    }
+    // a pickaxe
+    if let Some(_second) = s.shots.iter().filter(|x| !x.from_hit).nth(1).filter(|x| x.gone >= 0.0) {
+        let bite = (c.0 - 0.34 * dir, c.1 - 0.8);
+        let u = seg(n, 1.0 - 2.0, 1.0);
+        let done = n >= 1.0;
+        let sink = if done { 0.0 } else { 1.0 };
+        let rush = ei(u).max(0.5 * u);
+        let spin = if done { 0.05 * ring(s.now - s.beat, 7.0, 0.4) } else { -dir * (1.0 - rush) * TAU * 1.5 };
+        // its point is where it strikes; it flies turning about its middle
+        let tip = |roll: f64| {
+            let (x, y) = (TIP.0 * dir, -TIP.1);
+            (x * cos(roll) - y * sin(roll), x * sin(roll) + y * cos(roll))
+        };
+        let k = 1.12;
+        let goal = {
+            let p = tip(spin);
+            (bite.0 - k * p.0, bite.1 - k * p.1)
+        };
+        let fly = eo(bumped);
+        let at = along(polar(s.me, way, 1.0), goal, rush);
+        let at = (at.0 - 3.0 * dir * fly, at.1 - 1.6 * bump(bumped));
+        if bumped < 1.0 {
+            let shrink = 1.0 - 0.5 * ei(bumped);
+            let mut t = Tool::new(
+                Place::facing(up(at, MID + 0.7 + 3.0 * bump(rush) * sink + 2.0 * bump(bumped)), spin - 6.0 * fly * dir)
+                    .scaled(k * dir * shrink, k * shrink),
+            );
+            pickaxe(&mut t);
+            fx.tool(t);
+        }
+        if done {
+            fx.cracks(c, 3.0, 7, eo(seg(n, 1.0, 1.15)), 0.8 * (1.0 - s.on(3.4, 4.2)), s.seed);
+            fx.embers(up(bite, MID + 1.0), None, s.now - s.beat, 0.5, 12, 7.0, GOLD, s.seed);
+        }
+    }
+    // and a pickup truck, which picks it up
+    if n > 0.0 {
+        let on = hit(2).or(hit(1)).or(hit(0)).filter(|b| !b.shielded && !s.blows.iter().any(|x| x.popped && x.landed()));
+        let under = -BED.0 * TRUCK;
+        let comes = ei(seg(n, 0.6, 2.0));
+        let through = eio(seg(n, 2.0, 2.6));
+        let leaves = ei(seg(n, 3.15, 4.3));
+        let front = -1.0 - (dist(s.me, c) + 7.0) * (1.0 - comes) + (1.0 + under) * through + 16.0 * leaves;
+        let bob = 0.2 * ring(s.now - 2.75 * s.beat, 3.2, 0.7) + 0.08 * bump((s.now * 7.0).fract()) * f64::from(u8::from(comes < 1.0 || leaves > 0.0));
+        let at = off(c, way, front, BED.1 * TRUCK * if cos(way) >= 0.0 { 1.0 } else { -1.0 });
+        let roll = -front / 0.72;
+        for near in [false, true] {
+            let mut t = Tool::new(Place::along(up(at, if near { MID + 0.5 } else { 1.3 }), way).scaled(TRUCK, TRUCK));
+            pickup(&mut t, near, bob, roll);
+            fx.tool(t);
+        }
+        if comes < 1.0 || leaves > 0.0 {
+            let tail = off(at, way, -6.0 * TRUCK, 0.6);
+            fx.streaks(up(tail, 1.0), way, 3.0, 1.2, WHITE, 0.7);
+            for i in 0..3_u64 {
+                let u = (s.now * 3.0 + i as f64 / 3.0).fract();
+                fx.puff(up(off(tail, way, -1.6 * u, 0.5 * rnd2(s.seed, i)), 0.9), 0.55, hex(0xd9cfc0), u, s.seed + i);
+            }
+        }
+        if let Some(b) = on.filter(|_| n >= 2.0) {
+            // up over its bonnet, plump into its bed, and down again as it drives away
+            let toss = bump(seg(n, 2.0, 2.75));
+            let drop = seg(n, 3.3, 3.62);
+            let sits = seg(n, 2.7, 2.75) * (1.0 - drop);
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (0.0, -1.7 * toss - 0.5 * bump(drop) + bob * 0.8 * sits),
+                    lift: 4.0 * toss + 0.5 * sits + 0.8 * bump(drop),
+                    roll: dir * (360.0 * eo(seg(n, 2.0, 2.75)) + 20.0 * ring(s.now - 2.75 * s.beat, 3.0, 0.8)),
+                    squash: -0.16 * fade(s.now - 3.62 * s.beat, 0.2) - 0.14 * fade((s.now - 2.75 * s.beat).max(0.0), 0.2) * sits,
+                    way: 0.5 * PI,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+}
+
+// ---- LOST PICK
+
+/// Every colour a pick comes in, but one.
+const PICKS: [Col; 7] = [
+    hex(0x2aa198),
+    hex(0x3f74c9),
+    hex(0xf4c531),
+    hex(0x5cb84a),
+    hex(0x8b5fc9),
+    hex(0xf5ecd8),
+    hex(0x35344a),
+];
+
+/// How big the biggest one is.
+const GIANT: f64 = 2.7;
+
+/// Where the giant guitar's sound hole is when it hangs over the page.
+fn mouth(s: &Strike) -> P {
+    (0.5 * s.page.0 - 1.9 * s.dir(), 8.2)
+}
+
+/// One more pick in a heap, in ink and in its colour.
+fn heap(t: &mut Tool, c: P, r: f64, roll: f64, thin: f64, col: Col) {
+    let flat = |r: f64| -> Vec<P> { plectrum((0.0, 0.0), r, roll, 14).iter().map(|&(x, y)| (c.0 + x * thin, c.1 + y)).collect() };
+    t.slab(&flat(1.22 * r), INK).flat().slab(&flat(r), col);
+}
+
+fn lost_pick(fx: &mut Fx, s: &Strike) {
+    let n = clock(s);
+    let dir = s.dir();
+    let hole = mouth(s);
+    // -- the guitar: down out of the dark, shaken, slapped, tipped out, gone
+    let comes = eo(s.on(-4.0, -3.2));
+    let goes = ei(seg(n, 1.3, 2.4));
+    let mut shake = 0.0;
+    for k in [-3.0, -2.5, -2.0, -1.5] {
+        if s.b >= k {
+            shake += ring(s.now - k * s.beat, 1.0 / s.beat * 1.5, 0.45 * s.beat);
+        }
+    }
+    let slap = fade((s.now + s.beat).max(0.0), 0.25) * f64::from(u8::from(s.b >= -1.0));
+    let tip = eio(s.on(-0.9, -0.45)) * (1.0 - seg(n, 1.2, 2.0));
+    let roll = dir * (-0.12 + 0.13 * shake - 0.42 * tip);
+    let high = 26.0 * (1.0 - comes + goes);
+    let at = (hole.0 + 0.9 * shake * dir, hole.1 - high - 1.3 * slap);
+    if high < 25.0 {
+        let mut t = Tool::new(Place::facing(up(at, 5.0 + slap), roll));
+        guitar(&mut t, BIGGEST, GIANT / 1.35, true, |p| (-p.1, p.0 - HOLE * GIANT / 1.35));
+        fx.tool(t);
+    }
+    // -- a coin; nothing; the other sock; nothing
+    for (k, i) in [(-3.0, 0), (-2.0, 1)] {
+        let u = s.on(k, k + 0.7);
+        if u <= 0.0 || n > 0.4 {
+            continue;
+        }
+        let to = (hole.0 + dir * (4.2 + 0.8 * f64::from(i)), hole.1 + 5.2 + 1.8 * f64::from(i));
+        let hop = bump(seg(u, 0.7, 1.0));
+        let at = along(hole, to, ei(seg(u, 0.0, 0.7)));
+        let mut t = Tool::new(Place::facing(up(at, 0.6 + 5.0 * (1.0 - u) + 0.8 * hop), 6.0 * (1.0 - u)).scaled(1.3, 1.3));
+        if i == 0 {
+            t.dot((0.0, 0.0), 0.5, GOLD).metal().dot((0.0, 0.0), 0.3, mix(GOLD, WHITE, 0.4)).flat();
+        } else {
+            sock(&mut t, TEAL);
+        }
+        fx.tool(t);
+    }
+    // -- the avalanche: it pours out of the hole, fans out, and every pick lies down where the front has passed
+    avalanche(fx, s, n, hole);
+    // -- and the red one
+    found(fx, s, n);
+}
+
+fn avalanche(fx: &mut Fx, s: &Strike, n: f64, hole: P) {
+    if n < -0.6 {
+        return;
+    }
+    let dir = s.dir();
+    let sinks = s.on(3.4, 4.2);
+    let edge = if dir > 0.0 { s.page.0 } else { 0.0 };
+    let hop = bump(seg(n, 3.0, 3.3));
+    let mut low = Tool::new(Place::page(0.5 + 1.6 * hop));
+    let mut top = Tool::new(Place::page(MID + 0.6));
+    let hurry = 9.0;
+    for i in 0..150_u64 {
+        let y = lerp(0.8, s.page.1 - 0.8, rnd(s.seed, 5 * i));
+        let rest = (lerp(hole.0 + 1.5 * dir, edge - 1.0 * dir, rnd(s.seed, 5 * i + 1)), y);
+        let lag = 2.6 * rnd(s.seed, 5 * i + 2);
+        let rides = s.front(y, hurry) - lag * dir;
+        let there = (rides - rest.0) * dir >= 0.0;
+        let x = if there { rest.0 } else { rides };
+        let far = (x - hole.0) * dir;
+        if far <= 0.0 {
+            continue;
+        }
+        let u = (far / ((rest.0 - hole.0) * dir)).min(1.0);
+        let fan = lerp(hole.1, y, eo(u.min(1.0)));
+        let col = PICKS[(rnd(s.seed, 5 * i + 3) * 7.0) as usize % 7];
+        let r = 0.52 + 0.16 * rnd(s.seed, 5 * i + 4);
+        if there {
+            let k = r * (1.0 - sinks);
+            if k > 0.05 {
+                heap(&mut low, (x, y), k, 6.0 * rnd(s.seed, 7 * i + 900), 1.0, col);
+            }
+        } else {
+            let turn = 6.0 * rnd(s.seed, 7 * i + 900) + 2.2 * (rest.0 - x);
+            heap(&mut top, (x, fan), 1.15 * r, turn, 0.35 + 0.65 * cos(1.7 * x + i as f64).abs(), col);
+        }
+    }
+    fx.tool(low);
+    fx.tool(top);
+    // each of them up to its neck in them
+    for foe in &s.foes {
+        let Some(b) = s.blows.iter().find(|b| b.ball == foe.ball && b.landed()) else { continue };
+        let k = pop(seg(b.age, 0.0, 0.2)) * (1.0 - sinks);
+        if k <= 0.0 {
+            continue;
+        }
+        let mut t = Tool::new(Place::facing(up((foe.at.0, foe.at.1 - 0.25 * hop), MID + 0.5), 0.0));
+        for i in 0..15_u64 {
+            let a = 1.06 * PI + 0.88 * PI * (i as f64 + 0.5) / 15.0 + 0.1 * rnd2(s.seed + 5, i);
+            let out = if i % 2 == 0 { 1.5 } else { 1.16 };
+            let p = polar((0.0, 0.0), a, out * lerp(1.3, 1.0, k));
+            let col = PICKS[((i + foe.ball as u64) % 7) as usize];
+            heap(&mut t, p, 0.6 * k, 6.0 * rnd(s.seed + 6, i), 1.0, col);
+        }
+        fx.tool(t);
+    }
+}
+
+/// The red one slides off his head before his eyes. He looks at it. Then he plays.
+fn found(fx: &mut Fx, s: &Strike, n: f64) {
+    let dir = s.dir();
+    let falls = seg(n, 1.9, 2.3);
+    let hits = seg(n, 3.0, 3.35);
+    let mut pose = if s.b < 0.0 { looking(s) } else { Pose::REST };
+    if s.b < -0.9 && s.b > -3.1 {
+        // he shakes it with all he has
+        let half = (s.b * 2.0).floor() * 0.5;
+        let tug = fade(s.since(half), 0.2);
+        pose = Pose {
+            off: (0.0, -0.45 * bump(1.0 - tug) - 0.1),
+            squash: 0.14 * tug,
+            way: 0.5 * PI,
+            ..Pose::REST
+        };
+    }
+    if n < 1.9 {
+        man(fx, s, pose);
+        return;
+    }
+    let looks = eo(seg(n, 2.35, 2.6)) * (1.0 - seg(n, 3.0, 3.1));
+    let pose = Pose {
+        off: (0.35 * looks * dir, 0.2 * looks - 0.7 * bump(hits)),
+        lift: 1.6 * bump(hits),
+        roll: 34.0 * looks * dir + dir * 360.0 * eo(hits),
+        size: 1.0 + 0.1 * fade((n - 3.0).max(0.0), 0.6) * f64::from(u8::from(n >= 3.0)),
+        ..Pose::REST
+    };
+    fx.pose(s.who, pose);
+    let (from, lean) = seat(s, Pose::REST);
+    let lies = (s.me.0 + 1.55 * dir, s.me.1 + 1.35);
+    let hop = bump(seg(n, 2.3, 2.5));
+    let (at, h, roll) = if n < 3.0 {
+        let u = ei(falls);
+        (
+            (lerp(from.0, lies.0, falls), lerp(from.1, lies.1, u) - 0.5 * hop),
+            lerp(from.2, MID, u) + 0.8 * hop,
+            lean + dir * 5.6 * eo(falls),
+        )
+    } else {
+        (off(s.me, 0.0, 1.5 * dir, -0.7 * bump(hits) + 0.5 * sin(24.0 * hits)), MID + 1.4, lean + 1.1 * dir)
+    };
+    pick(fx, up(at, h), 0.7, roll, RED);
+    if n >= 2.5 && n < 3.0 {
+        // so that is where it was
+        let k = bump(seg(n, 2.5, 3.0));
+        let mut t = Tool::new(Place::facing(up((at.0 + 0.45, at.1 - 0.45), h + 1.0), 0.4 * n));
+        t.slab(&jagged((0.0, 0.0), 0.75 * k, 4, 0.24, 0.0, 0.0, 0), WHITE).flat();
+        fx.tool(t);
+    }
+    if n >= 3.0 {
+        // one real chord
+        for i in 0..3 {
+            let u = seg(n - 0.16 * f64::from(i), 3.0, 3.9);
+            if u > 0.0 && u < 1.0 {
+                fx.ring3(up(s.me, MID - 0.4), 1.2 + 6.5 * eo(u), 0.2 * (1.0 - u) + 0.05, GOLD, 1.0 - u);
+            }
+        }
+    }
+}
+
+/// Some of them are found again years later.
+fn litter(fx: &mut Fx, s: &Strike) {
+    let k = pop(seg(s.age / s.beat, 3.2, 3.8));
+    if k <= 0.0 {
+        return;
+    }
+    let dir = s.dir();
+    let hole = mouth(s);
+    let edge = if dir > 0.0 { s.page.0 } else { 0.0 };
+    for i in 0..16_u64 {
+        let c = (
+            lerp(hole.0 + 2.0 * dir, edge - 1.5 * dir, rnd(s.seed + 77, 2 * i)),
+            lerp(1.2, s.page.1 - 1.2, rnd(s.seed + 77, 2 * i + 1)),
+        );
+        let (roll, r) = (6.0 * rnd(s.seed + 78, i), 0.5 * k);
+        fx.paper()
+            .poly(&plectrum(c, 1.24 * r, roll, 16), INK, 0.9)
+            .poly(&plectrum(c, r, roll, 16), PICKS[(i % 7) as usize], 1.0);
+    }
+}

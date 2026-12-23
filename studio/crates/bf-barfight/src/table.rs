@@ -1873,7 +1873,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FACEPALM: a bent palm tree slaps, and its coconuts come down all round, one on the slapped ball too
+            // FACEPALM: a bent palm tree slaps, its coconuts come down all round
             Special {
                 level: Level::Lv2,
                 name: "FACEPALM",
@@ -1886,7 +1886,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FLOOR IS LAVA: it jumps on the enemy, and a beat later it has ridden it over the lava like a surfboard
+            // FLOOR IS LAVA: it jumps on the enemy and rides it over the lava
             Special {
                 level: Level::Lv3,
                 name: "FLOOR IS LAVA",
@@ -1915,30 +1915,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Acoustic (Plucked): Six-string rake, six lines
+    // Acoustic (Plucked): Smash hit, breaks a guitar open over the enemy to look for its pick; what was in it flies on
     Kit {
         fighter: "ACOUSTIC",
         attack: Attack {
-            name: "Six-string rake",
+            name: "Smash hit",
             flight: Flight::Straight,
             landing: Landing::Split,
-            beats: &[
-                (0, 0.1917),
-                (1, 0.1917),
-                (2, 0.1917),
-                (3, 0.1917),
-                (4, 0.1917),
-                (5, 0.1917),
-            ],
+            beats: &[(0, 1.15)],
             lobs: false,
         },
         specials: [
-            // CAPO: the capo clamps on: two rakes
+            // JUST TUNING: a tuning peg goes into the enemy like the key of a wind-up toy on the one; wound up, it is let go on three
             Special {
                 level: Level::Lv2,
-                name: "CAPO",
+                name: "JUST TUNING",
                 form: Form::TwoShots,
-                beats: &[(0, 0.9), (2, 0.9)],
+                beats: &[(0, 0.6), (4, 1.2)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1946,12 +1939,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FINGERPICK: six single strings flick out like whips
+            // WRONG PICK: a toothpick, a pickaxe, a pickup truck: one a beat
             Special {
                 level: Level::Lv3,
-                name: "FINGERPICK",
-                form: Form::Fan,
-                beats: &[(0, 0.8)],
+                name: "WRONG PICK",
+                form: Form::ThreeShots,
+                beats: &[(0, 0.4), (2, 0.6), (4, 1.1)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1959,10 +1952,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BIG STRUM: all six strings sweep the enemy side
+            // LOST PICK: shakes out its biggest guitar: hundreds of picks bury the enemy side
             Special {
                 level: Level::Low,
-                name: "BIG STRUM",
+                name: "LOST PICK",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.25,
