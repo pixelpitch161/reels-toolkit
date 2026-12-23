@@ -418,7 +418,13 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         way: roll,
         side: d,
         open,
-        k: 0.86 * (1.0 - ei(s.on(3.5, 3.85))),
+        k: 0.86
+            * (1.0
+                - if tag(s) == 1 {
+                    ei(s.on(3.5, 3.85))
+                } else {
+                    s.on(1.0, 1.2)
+                }),
     }
     .draw(fx);
     if (-3.7..-1.8).contains(&s.b) {
@@ -1404,11 +1410,9 @@ fn royal_flush(fx: &mut Fx, s: &Strike) {
     fx.tool(t);
     let hits: Vec<_> = s.blows.iter().filter(|b| b.kind == HitKind::Own).collect();
     let n = s.foes.len().max(1);
-    let mut gone = 0;
-    for foe in &s.foes {
+    for (gone, foe) in s.foes.iter().enumerate() {
         let own = hits.iter().find(|b| b.ball == foe.ball);
         let i = own.map_or(gone, |b| b.slot.min(n - 1));
-        gone += 1;
         let falls = own.map_or(0.0, |b| s.age - b.age);
         let down = glug(i, n);
         let (dx, dy) = ((foe.at.0 - mid.0) / rx, (foe.at.1 - mid.1) / ry);
