@@ -80,7 +80,11 @@ fn controls(ui: &mut Ui, vm: &ViewModel, b: &Builder, out: &mut Vec<Action>) {
     heading(ui, "Islands");
     for dial in Dial::ALL {
         let idle = b.dials.islands == 1 && matches!(dial, Dial::Gap | Dial::Bridges);
-        let value = if idle { "–".to_string() } else { b.dials.get(dial).to_string() };
+        let value = if idle {
+            "–".to_string()
+        } else {
+            b.dials.get(dial).to_string()
+        };
         let can = |more: bool| b.dials.step(dial, more).is_some();
         if let Some(more) = stepper(ui, dial.name(), &value, can(false), can(true)) {
             build(out, BuildAction::Step { dial, more });

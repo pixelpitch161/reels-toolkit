@@ -405,9 +405,8 @@ impl Worker {
                 None => {}
             }
         }
-        let shown = |candidates: &[bf_story::Candidate]| {
-            rows(candidates, filters, t_fight, hp_x, game, told.as_deref())
-        };
+        let shown =
+            |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game, told.as_deref());
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);

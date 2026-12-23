@@ -505,35 +505,39 @@ fn episodes_filter_by_game() {
     assert_eq!(s.vm.draft.game, Game::Boxing);
 }
 
-/// Task 23c: two Stage Dive videos beside the fixture's: Tuba vs Euphonium as squads of 3 a side (uploaded) and
-/// Flute vs Tuba as a Free For All of 5. Returns their ids.
+/// Two Stage Dive videos beside the fixture's: Tuba vs Euphonium as teams of 3 on the pit (uploaded) and Flute vs Tuba as
+/// a Free For All of 5 on a stage the user has deleted since. Returns their ids.
 fn with_stage_dives(vm: &mut ViewModel, ids: &drawers::EpisodeIds) -> (u64, u64) {
     use crate::model::draft::Kind;
     use crate::model::history::{DiveMatch, FightDetails};
-    let dive = |kind: Kind, heads: Vec<u8>| FightDetails {
+    let dive = |kind: Kind, heads: Vec<u8>, stage: &str| FightDetails {
         tempo_bpm: 120.0,
         theme: "big_top".to_string(),
         handicap: vec![1.0, 1.0],
         game: Game::StageDive,
-        dive: Some(DiveMatch { kind, heads }),
+        dive: Some(DiveMatch {
+            kind,
+            heads,
+            stage: stage.to_string(),
+        }),
     };
     let made = vm.history.fight(ids.flute_tuba).unwrap().made;
-    let squads = vm.history.record_with(
+    let teams = vm.history.record_with(
         ["TUBA".to_string(), "EUPHONIUM".to_string()],
         31,
-        Some(dive(Kind::Squads, vec![3, 3])),
+        Some(dive(Kind::Teams, vec![3, 3], "The pit")),
         Some("TUBA".to_string()),
         made + 10,
     );
-    vm.history.set_uploaded(squads, true);
+    vm.history.set_uploaded(teams, true);
     let free_for_all = vm.history.record_with(
         ["FLUTE".to_string(), "TUBA".to_string()],
         32,
-        Some(dive(Kind::FreeForAll, vec![1; 5])),
+        Some(dive(Kind::FreeForAll, vec![1; 5], "Two rooms")),
         Some("OBOE".to_string()),
         made + 20,
     );
-    (squads, free_for_all)
+    (teams, free_for_all)
 }
 
 #[test]
@@ -541,12 +545,12 @@ fn episodes_filter_by_game_and_match() {
     use crate::model::draft::Kind;
     use crate::model::episodes::{EpisodeFilter, EpisodeKey, ModeFilter, episodes, listed};
     let (mut vm, ids) = drawers::episodes();
-    let (squads, free_for_all) = with_stage_dives(&mut vm, &ids);
+    let (teams, free_for_all) = with_stage_dives(&mut vm, &ids);
     let rows = episodes(&vm.history, &vm.library.entries);
     let row = |id: u64| rows.iter().find(|r| r.id == Some(id)).unwrap();
     // the Mode column: the game, and a Stage Dive's match after it
-    assert_eq!(row(squads).mode_words(), "Stage Dive · Squads 3 v 3");
-    assert_eq!(row(free_for_all).mode_words(), "Stage Dive · Free for all of 5");
+    assert_eq!(row(teams).mode_words(), "Stage Dive · Teams 3 v 3");
+    assert_eq!(row(free_for_all).mode_words(), "Stage Dive · Free For All of 5");
     assert_eq!(row(ids.flute_tuba).mode_words(), "Boxing");
     let ids_in = |game: Option<Game>, kind: Option<Kind>| -> Vec<Option<u64>> {
         let shown = listed(
@@ -559,8 +563,8 @@ fn episodes_filter_by_game_and_match() {
         );
         shown.iter().map(|r| r.id).collect()
     };
-    assert_eq!(ids_in(Some(Game::StageDive), None), [Some(free_for_all), Some(squads)]);
-    assert_eq!(ids_in(Some(Game::StageDive), Some(Kind::Squads)), [Some(squads)]);
+    assert_eq!(ids_in(Some(Game::StageDive), None), [Some(free_for_all), Some(teams)]);
+    assert_eq!(ids_in(Some(Game::StageDive), Some(Kind::Teams)), [Some(teams)]);
     assert_eq!(
         ids_in(Some(Game::StageDive), Some(Kind::FreeForAll)),
         [Some(free_for_all)]
@@ -571,7 +575,7 @@ fn episodes_filter_by_game_and_match() {
     // The chips: a match chip only with Stage Dive on; another game clears it; a selection it hides closes.
     let mut s = AppState::showing(vm);
     s.set_clock(crate::state::requests::Clock::new(|| drawers::NOW));
-    s.dispatch(Action::FilterEpisodeKind(Some(Kind::Squads)));
+    s.dispatch(Action::FilterEpisodeKind(Some(Kind::Teams)));
     assert_eq!(s.vm.episodes.kind, None, "no match chips without Stage Dive");
     s.dispatch(Action::SelectEpisode(EpisodeKey::Fight(free_for_all)));
     s.dispatch(Action::FilterEpisodeGame(Some(Game::StageDive)));
@@ -586,42 +590,51 @@ fn episodes_filter_by_game_and_match() {
             Some(EpisodeKey::Fight(free_for_all))
         )
     );
-    s.dispatch(Action::FilterEpisodeKind(Some(Kind::Squads)));
+    s.dispatch(Action::FilterEpisodeKind(Some(Kind::Teams)));
     assert_eq!(s.vm.episodes.selected, None);
     s.dispatch(Action::FilterEpisodeGame(Some(Game::Boxing)));
     assert_eq!(s.vm.episodes.kind, None, "another game clears the match chip");
 }
 
+/// A rematch is the same pair, game and kind with its numbers, on the stage of the video it rematches while there still is
+/// one of that name.
 #[test]
-fn rematch_same_game_and_kind() {
+fn rematch_same_game_kind_and_stage() {
     use crate::model::draft::Kind;
     use crate::model::episodes::EpisodeKey;
+    use crate::model::stages::StageChoice;
     let (mut vm, ids) = drawers::episodes();
-    let (squads, free_for_all) = with_stage_dives(&mut vm, &ids);
+    let (teams, free_for_all) = with_stage_dives(&mut vm, &ids);
     let mut s = AppState::showing(vm);
     s.set_clock(crate::state::requests::Clock::new(|| drawers::NOW));
-    // the same pair, the same game and the same kind (with its head count)
+    s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(teams)));
+    let d = s.vm.draft.clone();
+    assert_eq!(d.fighters, ["TUBA".to_string(), "EUPHONIUM".to_string()]);
+    assert_eq!(
+        (d.game, d.dive.kind, d.dive.a_side, d.dive.stage.clone()),
+        (Game::StageDive, Kind::Teams, 3, StageChoice::of_key("pit"))
+    );
+    assert!([0, 1].iter().all(|&side| d.dive.is_one(&d.fighters, side)));
     s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(free_for_all)));
     let d = s.vm.draft.clone();
-    assert_eq!(d.fighters, ["FLUTE".to_string(), "TUBA".to_string()]);
     assert_eq!(
         (d.game, d.dive.kind, d.dive.players),
         (Game::StageDive, Kind::FreeForAll, 5)
     );
-    assert!(
-        d.dive.places_in_use().iter().all(Option::is_none),
-        "its places start empty"
-    );
-    s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(squads)));
-    let d = s.vm.draft.clone();
     assert_eq!(
-        (d.game, d.dive.kind, d.dive.counts),
-        (Game::StageDive, Kind::Squads, [3, 3])
+        d.dive.stage,
+        StageChoice::of_key("pit"),
+        "that stage is gone: the desk's own stays"
     );
-    // A rematch is the same kind: the uploaded squads make Tuba vs Euphonium squads a rematch, not a one on one.
+    let everyone = d.dive.everyone(&d.fighters);
+    assert!(
+        everyone[..2] == ["FLUTE", "TUBA"] && everyone.iter().all(|name| !name.is_empty()),
+        "{everyone:?}"
+    );
+    // A rematch is the same kind: the uploaded teams make Tuba vs Euphonium in teams a rematch, not a one on one.
     let h = &s.vm.history;
     let pair = ["EUPHONIUM".to_string(), "TUBA".to_string()];
-    assert!(h.has_uploaded(&pair, Game::StageDive, Some(Kind::Squads)));
+    assert!(h.has_uploaded(&pair, Game::StageDive, Some(Kind::Teams)));
     assert!(!h.has_uploaded(&pair, Game::StageDive, Some(Kind::Duel)));
     assert!(!h.has_uploaded(&pair, Game::Boxing, None));
     let details = |kind| crate::model::history::FightDetails {
@@ -632,8 +645,9 @@ fn rematch_same_game_and_kind() {
         dive: Some(crate::model::history::DiveMatch {
             kind,
             heads: vec![1, 1],
+            stage: String::new(),
         }),
     };
-    assert!(h.is_rematch(&pair, 99, Some(&details(Kind::Squads))));
+    assert!(h.is_rematch(&pair, 99, Some(&details(Kind::Teams))));
     assert!(!h.is_rematch(&pair, 99, Some(&details(Kind::Duel))));
 }

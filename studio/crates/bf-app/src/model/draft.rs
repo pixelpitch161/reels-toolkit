@@ -266,7 +266,9 @@ impl DiveDraft {
             Kind::Teams => (pair.iter().zip(&self.mates))
                 .map(|(lead, mates)| {
                     let mate = |i: usize| mates.get(i).filter(|m| !m.is_empty()).unwrap_or(lead).clone();
-                    std::iter::once(lead.clone()).chain((0..counts[0] - 1).map(mate)).collect()
+                    std::iter::once(lead.clone())
+                        .chain((0..counts[0] - 1).map(mate))
+                        .collect()
                 })
                 .collect(),
             Kind::FreeForAll => (pair.iter().cloned())
@@ -286,7 +288,9 @@ impl DiveDraft {
     /// takes it, another one of a mixed team goes first. `false`, and nothing changes, when both teams would be all one
     /// and the same instrument.
     pub fn put(&mut self, pair: &mut [String; 2], spot: usize, name: &str) -> bool {
-        self.sides_with(pair, spot, name).map(|sides| self.take_sides(pair, &sides)).is_some()
+        self.sides_with(pair, spot, name)
+            .map(|sides| self.take_sides(pair, &sides))
+            .is_some()
     }
 
     /// Everyone's side with `name` on `spot` ([`DiveDraft::put`]).
@@ -320,9 +324,8 @@ impl DiveDraft {
             Kind::Duel => {}
             Kind::Teams => {
                 for (mates, side) in self.mates.iter_mut().zip(sides) {
-                    let mate = |n: &String| if *n == side[0] { String::new() } else { n.clone() };
                     let more = mates.split_off((side.len() - 1).min(mates.len()));
-                    *mates = side[1..].iter().map(mate).chain(more).collect();
+                    *mates = mates_of(side, more);
                 }
             }
             Kind::FreeForAll => {
@@ -430,11 +433,7 @@ impl DiveDraft {
             Kind::Teams => {
                 d.a_side = settings.sides.first().map_or(d.a_side, |s| count(s.len()));
                 for (mates, side) in d.mates.iter_mut().zip(&settings.sides) {
-                    let mate = |name: &String| if *name == side[0] { String::new() } else { name.clone() };
-                    *mates = side.iter().skip(1).map(mate).collect();
-                    while mates.last().is_some_and(String::is_empty) {
-                        mates.pop();
-                    }
+                    *mates = mates_of(side, Vec::new());
                 }
             }
             Kind::FreeForAll => {
@@ -464,7 +463,9 @@ impl DiveDraft {
         self.squares = match start {
             Start::Dice => {
                 let stage = self.map().map(Stage::new);
-                let rolled = stage.ok().and_then(|s| dice(&s, &self.counts(), &mut Generator::new(roll)));
+                let rolled = stage
+                    .ok()
+                    .and_then(|s| dice(&s, &self.counts(), &mut Generator::new(roll)));
                 rolled.map_or_else(Vec::new, |s| of_squares(&s))
             }
             Start::Hand => self.places().unwrap_or_default(),
@@ -549,7 +550,11 @@ impl DiveDraft {
 
     /// The kind of fight and how many: "One on one", "Teams 3 v 3", "Free For All of 4".
     pub fn words(&self) -> String {
-        let heads: Vec<u8> = self.counts().iter().map(|&n| u8::try_from(n).unwrap_or(u8::MAX)).collect();
+        let heads: Vec<u8> = self
+            .counts()
+            .iter()
+            .map(|&n| u8::try_from(n).unwrap_or(u8::MAX))
+            .collect();
         match_words(self.kind, &heads)
     }
 
@@ -580,6 +585,17 @@ impl DiveDraft {
             Kind::FreeForAll => format!("a Free For All of {}", self.heads()),
         }
     }
+}
+
+/// The fighters of `side` behind its first one as [`DiveDraft::mates`] has them, with `more` beyond the team's number: one
+/// that is another of the first is an empty name, and there are none at the end.
+fn mates_of(side: &[String], more: Vec<String>) -> Vec<String> {
+    let mate = |name: &String| if *name == side[0] { String::new() } else { name.clone() };
+    let mut mates: Vec<String> = side.iter().skip(1).map(mate).chain(more).collect();
+    while mates.last().is_some_and(String::is_empty) {
+        mates.pop();
+    }
+    mates
 }
 
 /// Squares as a fight file has them.
@@ -834,13 +850,15 @@ mod tests {
             for kind in Kind::ALL {
                 let mut d = DiveDraft {
                     kind,
-                    a_side: 2,
                     stage: stage.clone(),
                     ..DiveDraft::default()
                 };
                 match kind {
                     Kind::Duel => {}
-                    Kind::Teams => assert!(d.put(&mut leads, 1, "OBOE")),
+                    Kind::Teams => {
+                        d.a_side = 2;
+                        assert!(d.put(&mut leads, 1, "OBOE"));
+                    }
                     Kind::FreeForAll => d.others = names(&["OBOE", "HARP"]),
                 }
                 d.settle(5);
@@ -880,11 +898,17 @@ mod tests {
         assert_eq!(d.lineup(&leads), [names(&["FLUTE"; 3]), names(&["TUBA"; 3])]);
         d.put(&mut leads, 2, "HARP");
         d.put(&mut leads, 5, "TUBA");
-        assert_eq!(d.lineup(&leads), [names(&["FLUTE", "FLUTE", "HARP"]), names(&["TUBA"; 3])]);
+        assert_eq!(
+            d.lineup(&leads),
+            [names(&["FLUTE", "FLUTE", "HARP"]), names(&["TUBA"; 3])]
+        );
         assert!(!d.is_one(&leads, 0) && d.is_one(&leads, 1));
         // another first fighter: whoever was not picked by hand goes with it
         let leads = pair("OBOE", "CELLO");
-        assert_eq!(d.lineup(&leads), [names(&["OBOE", "OBOE", "HARP"]), names(&["CELLO"; 3])]);
+        assert_eq!(
+            d.lineup(&leads),
+            [names(&["OBOE", "OBOE", "HARP"]), names(&["CELLO"; 3])]
+        );
         d.all_one(0);
         assert!(d.is_one(&leads, 0));
         assert_eq!([0, 1, 3, 5].map(|s| d.lead_at(s)), [Some(0), None, Some(1), None]);
@@ -906,7 +930,11 @@ mod tests {
         d.settle(3);
         let all = d.everyone(&leads);
         assert_eq!(all[..4], names(&["FLUTE", "TUBA", "HARP", "CELLO"]));
-        assert_eq!(all.iter().collect::<std::collections::BTreeSet<_>>().len(), 6, "nobody twice: {all:?}");
+        assert_eq!(
+            all.iter().collect::<std::collections::BTreeSet<_>>().len(),
+            6,
+            "nobody twice: {all:?}"
+        );
         assert_eq!(d.start, Start::Apart);
         d.kind = Kind::Teams;
         d.settle(3);
@@ -925,10 +953,16 @@ mod tests {
         let mut d = DiveDraft::default();
         // the first one of a team alone: the others stay
         assert!(d.put(&mut leads, 0, "OBOE"));
-        assert_eq!(d.lineup(&leads), [names(&["OBOE", "FLUTE", "FLUTE"]), names(&["TUBA"; 3])]);
+        assert_eq!(
+            d.lineup(&leads),
+            [names(&["OBOE", "FLUTE", "FLUTE"]), names(&["TUBA"; 3])]
+        );
         // the other team's instrument as the first: one who differs goes before it
         assert!(d.put(&mut leads, 0, "TUBA"));
-        assert_eq!(d.lineup(&leads), [names(&["FLUTE", "TUBA", "FLUTE"]), names(&["TUBA"; 3])]);
+        assert_eq!(
+            d.lineup(&leads),
+            [names(&["FLUTE", "TUBA", "FLUTE"]), names(&["TUBA"; 3])]
+        );
         d.all_one(0);
         let mut both = pair("FLUTE", "TUBA");
         d.a_side = 2;
@@ -971,7 +1005,11 @@ mod tests {
         for off in [gap, [map.w(), 0], [255, 255]] {
             assert!(!d.move_to(0, off), "{off:?}");
         }
-        assert_eq!((d.start, d.places()), (Start::Line, Some(start.clone())), "nothing moved");
+        assert_eq!(
+            (d.start, d.places()),
+            (Start::Line, Some(start.clone())),
+            "nothing moved"
+        );
         d.pace = 1.4;
         // onto the other's square: they change places, and the dials are set again
         assert!(d.move_to(0, start[1]));
@@ -994,17 +1032,25 @@ mod tests {
             stage: StageChoice::of_key("field"),
             ..DiveDraft::default()
         };
-        assert!(d.summary(&leads).starts_with("Teams 3 v 3 · The big field"), "{}", d.summary(&leads));
+        assert!(
+            d.summary(&leads).starts_with("Teams 3 v 3 · The big field"),
+            "{}",
+            d.summary(&leads)
+        );
         let liked = stages::liked(&d.stage)[0];
         let leads = pair(liked, "KAZOO");
         assert!(
-            d.summary(&leads).ends_with(&format!("likes {}", crate::wording::display_name(liked))),
+            d.summary(&leads)
+                .ends_with(&format!("likes {}", crate::wording::display_name(liked))),
             "{}",
             d.summary(&leads)
         );
         d.kind = Kind::Duel;
         d.stage = StageChoice::Plain;
-        assert!(d.summary(&pair("NOBODY", "NONE")).ends_with("One on one · The plain square"));
+        assert!(
+            d.summary(&pair("NOBODY", "NONE"))
+                .ends_with("One on one · The plain square")
+        );
         d.kind = Kind::FreeForAll;
         assert_eq!(d.words(), "Free For All of 4");
     }
@@ -1017,11 +1063,17 @@ mod tests {
             stage: StageChoice::of_key("club"),
             ..DiveDraft::default()
         };
-        assert_eq!(d.trouble(&leads).as_deref(), Some("This stage is too small for a 4 v 4."));
+        assert_eq!(
+            d.trouble(&leads).as_deref(),
+            Some("This stage is too small for a 4 v 4.")
+        );
         d.a_side = 3;
         assert_eq!(d.trouble(&leads), None);
         d.stage = StageChoice::of_key("volcano");
-        assert_eq!(d.trouble(&leads).as_deref(), Some("There is no stage called \"volcano\"."));
+        assert_eq!(
+            d.trouble(&leads).as_deref(),
+            Some("There is no stage called \"volcano\".")
+        );
         d.stage = StageChoice::Own(OwnStage {
             name: "Apart".to_string(),
             rows: names(&["####", "####", "....", "####", "####"]),

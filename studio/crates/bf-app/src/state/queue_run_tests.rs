@@ -1500,7 +1500,7 @@ fn a_free_for_all_won_on_side_two_or_more_records_its_winner() {
     let free_for_all = crate::model::draft::Kind::FreeForAll;
     assert_eq!(
         (dive.kind, dive.words()),
-        (free_for_all, "Free for all of 4".to_string())
+        (free_for_all, "Free For All of 4".to_string())
     );
     // the side it won on, mapped through the fight file's sides
     let ff = bf_core::fightfile::FightFile::parse(FREE_FOR_ALL).unwrap();

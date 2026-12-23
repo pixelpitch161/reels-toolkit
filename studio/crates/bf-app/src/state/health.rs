@@ -39,7 +39,7 @@ use super::{AppState, Effect};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{DiveDraft, Draft};
 use crate::model::health::{Health, HealthBook, HealthRow, checked_game, dive_key, health_in};
-use crate::model::requests::{Extra, Pair, RequestRow};
+use crate::model::requests::{Extra, Pair, RequestRow, can_start, dive_refusal};
 use crate::model::shortlist::SearchState;
 use crate::seam::Command;
 
@@ -145,8 +145,8 @@ impl AppState {
     /// Bar Fight; then the listed requests whose pairs are in the app (two different fighters), in the list's order:
     /// a pair's request its pair in the desk's game, the one a request starts in (ruling R52; boxing on a Stage Dive
     /// desk, `checked_game`), a Stage Dive request its pair and match; then, when the desk is in Bar Fight, the listed
-    /// pairs in boxing too. A pair, or a Stage Dive request's match, is left out of a game that has no moves for
-    /// everyone in it.
+    /// pairs in boxing too. A pair is left out of a game that has no moves for both, and a Stage Dive request that can't
+    /// be started (`dive_refusal`) needs no check.
     fn wanted_checks(&self) -> Vec<Check> {
         let mut checks: Vec<Check> = (self.plan_pairs_in(Game::BarFight).into_iter())
             .filter(|p| p[0] != p[1])
@@ -161,7 +161,7 @@ impl AppState {
                 let Pair::Fighters(pair) = &row.pair else {
                     continue;
                 };
-                if pair[0] == pair[1] {
+                if !can_start(row, self.vm.roster.as_ref()) {
                     continue;
                 }
                 let check = if row.extra.is_none() {
@@ -357,8 +357,8 @@ impl super::ViewModel {
         self.health_in(row, checked_game(game))
     }
 
-    /// Who a request names that has no moves where it is made (`Self::left_out`): in `game`, or in Stage Dive for one
-    /// that asks for a Stage Dive, whatever the game.
+    /// Why a request can't be made whatever its check says: who of its pair has no moves in `game` (`Self::left_out`), or
+    /// what is wrong with the Stage Dive it asks for (`dive_refusal`), whatever the game.
     fn request_left_out(&self, row: &RequestRow, game: Game) -> Option<String> {
         let Pair::Fighters(pair) = &row.pair else {
             return None;
@@ -366,13 +366,13 @@ impl super::ViewModel {
         if row.extra.is_none() {
             self.left_out(pair, game)
         } else {
-            self.left_out(&[pair, row.extra.names().as_slice()].concat(), Game::StageDive)
+            dive_refusal(row, self.roster.as_ref())
         }
     }
 
     /// A request's health in `game`: Can't make, and who is left out, when the game has no moves for its pair (a Stage
-    /// Dive request: when Stage Dive has none for someone it names); else this version's check of the pair in that game
-    /// (a Stage Dive request's, of its match), Checking while it runs.
+    /// Dive request: what is wrong with it); else this version's check of the pair in that game (a Stage Dive request's,
+    /// of its match), Checking while it runs.
     pub fn health_in(&self, row: &RequestRow, game: Game) -> Health {
         if let Some(reason) = self.request_left_out(row, game) {
             return Health::CantMake { reason };

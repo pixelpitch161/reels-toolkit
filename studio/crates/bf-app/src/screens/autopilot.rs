@@ -1089,7 +1089,11 @@ fn fight_stage(
     out: &mut Vec<Action>,
 ) {
     let own = vm.stages.stages.iter().cloned().map(StageChoice::Own);
-    let stages: Vec<StageChoice> = MENU.iter().map(|&(key, _)| StageChoice::of_key(key)).chain(own).collect();
+    let stages: Vec<StageChoice> = MENU
+        .iter()
+        .map(|&(key, _)| StageChoice::of_key(key))
+        .chain(own)
+        .collect();
     let heads = of_kind(chip.kind).heads();
     let items: Vec<(String, bool)> = std::iter::once((ANY_STAGE.to_string(), true))
         .chain(stages.iter().map(|s| (s.name().to_string(), s.takes(heads))))

@@ -55,7 +55,8 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
 /// What is missing while a Stage Dive has a spot that nobody has yet.
 pub const EVERY_SPOT: &str = "Pick a fighter for every spot.";
 /// What a fight file of the first Stage Dive is answered with.
-pub const FIRST_DIVE: &str = "This is a fight of the old Stage Dive. Its rules are gone, so it can't be played any more.";
+pub const FIRST_DIVE: &str =
+    "This is a fight of the old Stage Dive. Its rules are gone, so it can't be played any more.";
 
 /// More than one of the instrument with this roster name: "Flutes", "Bari saxes", "Drums".
 pub fn several(name: &str) -> String {
@@ -187,6 +188,24 @@ mod tests {
             "bass_clarinet_vs_bassoon"
         );
         assert_eq!(versus(&pair("FLUTE", "TROMBONE")), "Flute vs Trombone");
+        assert_eq!(sentence("9 squares are too few"), "9 squares are too few.");
+        assert_eq!(list(&["Flute", "Tuba", "Harp"]), "Flute, Tuba and Harp");
+    }
+
+    /// A Stage Dive's sides by name: one of them, a team of one instrument, a mixed team.
+    #[test]
+    fn a_side_has_a_name() {
+        for (one, more) in [
+            ("FLUTE", "Flutes"),
+            ("BARI SAX", "Bari saxes"),
+            ("DRUMS", "Drums"),
+            ("CONTRABASS", "Contrabasses"),
+            ("BAGPIPES", "Bagpipes"),
+        ] {
+            assert_eq!(side_name(&[one, one, one]), more);
+            assert_eq!(side_name(&[one]), display_name(one));
+        }
+        assert_eq!(side_name(&["FLUTE", "FLUTE", "TUBA"]), "Flute's team");
     }
 
     /// A game that has no moves for a fighter: why, with the two ways out, and the short lines of the lists. The owner's

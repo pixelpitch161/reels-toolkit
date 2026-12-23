@@ -78,7 +78,9 @@ pub fn stage_paint(ui: &mut Ui, b: &Builder, size: Vec2) -> Option<Stroked> {
     }
     let p = response.interact_pointer_pos().filter(|_| response.dragged())?;
     // a brush that rests on its square has nothing new to paint
-    let was = (!response.drag_started()).then(|| at.at(p - ui.input(|i| i.pointer.delta()))).flatten();
+    let was = (!response.drag_started())
+        .then(|| at.at(p - ui.input(|i| i.pointer.delta())))
+        .flatten();
     at.at(p).filter(|&now| was != Some(now)).map(Stroked::Over)
 }
 

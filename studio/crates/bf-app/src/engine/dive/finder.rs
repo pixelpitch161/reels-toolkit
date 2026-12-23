@@ -79,7 +79,10 @@ mod tests {
                 Event::Found { .. } | Event::FindFailed { .. } | Event::FindStopped { .. }
             )
         });
-        let Event::Found { dive: Some(dive), fits, .. } = end else {
+        let Event::Found {
+            dive: Some(dive), fits, ..
+        } = end
+        else {
             panic!("found: {end:?}");
         };
         assert_ne!(dive.stage, draft.dive.stage);

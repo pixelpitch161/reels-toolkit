@@ -52,8 +52,6 @@ pub(super) fn makes_work(c: &Command) -> bool {
             | Command::FindFights { .. }
             | Command::PlanCard { .. }
             | Command::WallTakes { .. }
-            | Command::FillPlaces { .. }
-            | Command::TestMatch { .. }
     )
 }
 

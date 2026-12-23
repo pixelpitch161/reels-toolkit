@@ -40,8 +40,8 @@ use bf_core::fightfile::Game;
 use bf_dive::record::Play;
 use bf_story::stage_dive::Mark;
 use egui::{
-    Align, Color32, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText, Sense,
-    Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText,
+    Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use crate::model::desk::RecipeRow;
@@ -399,10 +399,10 @@ fn story_lanes(
         }
     }
     if let Some(told) = told
-        && let Some(m) = (response.hover_pos().filter(|p| ribbon_rect.contains(*p)))
-            .and_then(|p| told.turn_at(ribbon::t_of(p.x, lanes.min.x, lanes.width()).into()))
+        && let Some(now) = (response.hover_pos().filter(|p| ribbon_rect.contains(*p)))
+            .and_then(|p| told.words_at(ribbon::t_of(p.x, lanes.min.x, lanes.width()).into()))
     {
-        response.clone().on_hover_text_at_pointer(told.turn_words(m));
+        response.clone().on_hover_text_at_pointer(now);
     }
 
     // The playhead, over everything in the lanes.

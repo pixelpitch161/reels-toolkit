@@ -100,8 +100,14 @@ fn of_dials(draft: &Draft, setup: &Setup, dials: Dials) -> DiveBalance {
                 (100.0 * wins).round() as u32
             )
         }
-        Trouble::TooSlow => format!("This stage is too slow for {}: hardly any ends in time.", draft.dive.fight_words()),
-        Trouble::TooFast => format!("This stage is too tight for {}: it is over too soon.", draft.dive.fight_words()),
+        Trouble::TooSlow => format!(
+            "This stage is too slow for {}: hardly any ends in time.",
+            draft.dive.fight_words()
+        ),
+        Trouble::TooFast => format!(
+            "This stage is too tight for {}: it is over too soon.",
+            draft.dive.fight_words()
+        ),
     });
     DiveBalance {
         pace: dials.pace,
@@ -167,7 +173,10 @@ mod tests {
         let b = judge(&draft, Ask::Dial, &|| false).expect("dials");
         assert_eq!((b.trouble.as_deref(), &b.offer), (None, &None), "{b:?}");
         assert!(b.pace > 0.0 && b.home.len() == 2 && b.shares.len() == 2, "{b:?}");
-        assert!(b.on_time > 0.3 && b.shares.iter().all(|s| (0.3..=0.7).contains(s)), "{b:?}");
+        assert!(
+            b.on_time > 0.3 && b.shares.iter().all(|s| (0.3..=0.7).contains(s)),
+            "{b:?}"
+        );
 
         draft.dive = with_dials(&draft.dive, &b);
         let kept = judge(&draft, Ask::Keep, &|| false).expect("measured");
@@ -176,8 +185,20 @@ mod tests {
 
         let (engine, root) = test_engine();
         for (generation, ask) in [
-            (3, Command::AutoBalance { r#gen: 3, draft: draft.clone() }),
-            (4, Command::Measure { r#gen: 4, draft: draft.clone() }),
+            (
+                3,
+                Command::AutoBalance {
+                    r#gen: 3,
+                    draft: draft.clone(),
+                },
+            ),
+            (
+                4,
+                Command::Measure {
+                    r#gen: 4,
+                    draft: draft.clone(),
+                },
+            ),
         ] {
             engine.send(ask);
             let answer = wait_for(&engine, 60.0, |e| {
@@ -208,7 +229,9 @@ mod tests {
         // one of the user's own in pieces, the same
         draft.dive.stage = StageChoice::Own(OwnStage {
             name: "Apart".to_string(),
-            rows: ["######", "######", "......", "######", "######"].map(String::from).to_vec(),
+            rows: ["######", "######", "......", "######", "######"]
+                .map(String::from)
+                .to_vec(),
         });
         let b = judge(&draft, Ask::Dial, &|| false).expect("an answer");
         assert!(b.trouble.is_some_and(|t| t.contains("reach everyone")), "said in words");

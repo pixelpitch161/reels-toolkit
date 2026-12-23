@@ -247,11 +247,7 @@ impl Dials {
             (n, true) => (1, n),
             (n, false) => (n, 1),
         };
-        let (width, depth, gap) = (
-            usize::from(self.width),
-            usize::from(self.depth),
-            usize::from(self.gap),
-        );
+        let (width, depth, gap) = (usize::from(self.width), usize::from(self.depth), usize::from(self.gap));
         for (i, j) in (0..usize::from(nx)).flat_map(|i| (0..usize::from(ny)).map(move |j| (i, j))) {
             let (x, y) = (i * (width + gap), j * (depth + gap));
             g.fill(x, y, width, depth, FLOOR);
@@ -281,7 +277,11 @@ impl Dials {
 
 /// Where `bridges` bridges leave a side `n` squares long: its middle, its two ends, or both.
 fn crossings(n: usize, bridges: u8) -> Vec<usize> {
-    let middle = if n % 2 == 1 { vec![n / 2] } else { vec![n / 2 - 1, n / 2] };
+    let middle = if n % 2 == 1 {
+        vec![n / 2]
+    } else {
+        vec![n / 2 - 1, n / 2]
+    };
     match bridges {
         0 => Vec::new(),
         1 => middle,
@@ -397,19 +397,20 @@ impl Grid {
         StageMap::parse(&rows).ok()
     }
 
-    /// The groups of squares `counts` takes that touch side by side, row by row from the back.
+    /// The groups of squares `counts` takes that touch side by side, row by row from the back; a gap is in none.
     fn groups(&self, counts: impl Fn(u8) -> bool) -> Vec<Vec<(usize, usize)>> {
+        let takes = |c: usize, r: usize| Some(self.get(c, r)).is_some_and(|cell| cell != GAP && counts(cell));
         let mut seen = vec![false; self.cells.len()];
         let mut all = Vec::new();
         for (c, r) in self.on() {
-            if seen[r * self.w + c] || !counts(self.get(c, r)) {
+            if seen[r * self.w + c] || !takes(c, r) {
                 continue;
             }
             seen[r * self.w + c] = true;
             let (mut group, mut i) = (vec![(c, r)], 0);
             while i < group.len() {
                 for (c, r) in self.beside(group[i]) {
-                    if !seen[r * self.w + c] && counts(self.get(c, r)) {
+                    if !seen[r * self.w + c] && takes(c, r) {
                         seen[r * self.w + c] = true;
                         group.push((c, r));
                     }
@@ -429,7 +430,8 @@ impl Grid {
             (Some(c), r.checked_sub(1)),
             (c.checked_sub(1), Some(r)),
         ];
-        let on_sheet = |(c, r): (Option<usize>, Option<usize>)| Some((c?, r?)).filter(|&(c, r)| c < self.w && r < self.h);
+        let on_sheet =
+            |(c, r): (Option<usize>, Option<usize>)| Some((c?, r?)).filter(|&(c, r)| c < self.w && r < self.h);
         around.into_iter().filter_map(on_sheet).collect()
     }
 
@@ -528,11 +530,7 @@ pub fn surprise(seed: u64, last: Option<&StageMap>) -> StageMap {
 
 /// Whether a rolled stage is worth fighting on: not a plain block, with room to start for every kind of fight.
 fn good_surprise(map: &StageMap) -> bool {
-    let (w, h, n) = (
-        usize::from(map.w()),
-        usize::from(map.h()),
-        map.squares().len(),
-    );
+    let (w, h, n) = (usize::from(map.w()), usize::from(map.h()), map.squares().len());
     let stage = Stage::new(map.clone());
     let starts = |start: Start| formation(&stage, &[4, 4], start).is_some();
     within(w, h)
@@ -934,8 +932,14 @@ impl Builder {
             let before = self.kept();
             self.remember(before);
             for s in (b.c..b.c + b.w).flat_map(|c| (b.r..b.r + b.h).map(move |r| (c, r))) {
-                let Some(twin) = b.twin(s, m, (COLS, ROWS)) else { continue };
-                let first = if m == Mirror::Across { s.0 < twin.0 } else { (s.1, s.0) < (twin.1, twin.0) };
+                let Some(twin) = b.twin(s, m, (COLS, ROWS)) else {
+                    continue;
+                };
+                let first = if m == Mirror::Across {
+                    s.0 < twin.0
+                } else {
+                    (s.1, s.0) < (twin.1, twin.0)
+                };
                 if first {
                     let cell = self.sheet.get(s.0, s.1);
                     self.sheet.set(twin.0, twin.1, cell);
@@ -1052,7 +1056,9 @@ mod tests {
         let mut dials = Dials::default();
         assert_eq!(
             dials.map(),
-            map(&["####", "####", "####", "####", "=..=", "=..=", "####", "####", "####", "####"])
+            map(&[
+                "####", "####", "####", "####", "=..=", "=..=", "####", "####", "####", "####"
+            ])
         );
         for _ in 0..400 {
             let to = if dice.happens(0.1) {
@@ -1100,13 +1106,13 @@ mod tests {
         // without a mirror only where it is painted
         b.mirror_by(None);
         b.brush = Brush::Bridge;
-        b.paint((3, 6));
+        b.paint((3, 5));
         b.lift();
-        assert_eq!(b.map(), map(&[".####", "=####", ".####"]));
+        assert_eq!(b.map(), map(&["=####", ".####", ".####"]));
         assert!(!b.equal());
         // the left half counts when the mirror comes back
         b.mirror_by(Some(Mirror::Across));
-        assert_eq!(b.map(), map(&[".###.", "=###=", ".###."]));
+        assert_eq!(b.map(), map(&["=###=", ".###.", ".###."]));
     }
 
     #[test]
@@ -1143,7 +1149,10 @@ mod tests {
         // too small for a big fight is said with the numbers
         let small = Builder::of("Small", &map(&["###", "###", "###"]));
         assert_eq!(small.problem(2), None);
-        assert_eq!(small.problem(8).as_deref(), Some("9 squares are too few for 8 fighters."));
+        assert_eq!(
+            small.problem(8).as_deref(),
+            Some("9 squares are too few for 8 fighters.")
+        );
     }
 
     #[test]

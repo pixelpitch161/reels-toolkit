@@ -1916,7 +1916,9 @@ mod tests {
             (mixed, vec![names(&[f, "CLARINET"]), names(&[t, "TUBA"])], "twin"),
             (
                 all,
-                [f, t, "CLARINET", "TUBA", "VIOLIN"].map(|n| vec![n.to_string()]).to_vec(),
+                [f, t, "CLARINET", "TUBA", "VIOLIN"]
+                    .map(|n| vec![n.to_string()])
+                    .to_vec(),
                 "corners",
             ),
         ];

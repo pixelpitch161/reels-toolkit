@@ -53,7 +53,12 @@ impl Tellings {
 
     /// What the fight of `seed` tells: it is played again (a millisecond or two) when that isn't kept.
     pub(crate) fn of(&self, seed: u64) -> Arc<Told> {
-        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner).get(&seed).cloned();
+        let kept = self
+            .kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&seed)
+            .cloned();
         kept.unwrap_or_else(|| {
             let told = Arc::new(Told::of(&run(&self.setup.with_seed(seed))));
             self.keep(seed, told.clone());
@@ -115,7 +120,12 @@ mod tests {
     fn the_search_key_holds_the_game_and_the_match() {
         let teams = dive(Kind::Teams);
         assert_eq!(key(&teams), key(&teams.clone()));
-        let mut keys = vec![key(&starting_draft()), key(&teams), key(&dive(Kind::Duel)), key(&dive(Kind::FreeForAll))];
+        let mut keys = vec![
+            key(&starting_draft()),
+            key(&teams),
+            key(&dive(Kind::Duel)),
+            key(&dive(Kind::FreeForAll)),
+        ];
         let mut other = |change: &dyn Fn(&mut Draft)| {
             let mut d = teams.clone();
             change(&mut d);

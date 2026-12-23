@@ -89,7 +89,10 @@ mod tests {
         let (got, notice) = load_stages(&paths.stages());
         assert_eq!(got, StageBook::default());
         let text = notice.unwrap().text;
-        assert!(text.starts_with(UNREADABLE) && text.contains("stages.unread-1.toml"), "{text}");
+        assert!(
+            text.starts_with(UNREADABLE) && text.contains("stages.unread-1.toml"),
+            "{text}"
+        );
         let writer = crate::store::Writer::start(paths.clone());
         writer.stages(&book());
         writer.flush();

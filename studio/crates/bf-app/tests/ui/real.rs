@@ -223,6 +223,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
                 requests: None,
                 health: Default::default(),
                 autopilot: Default::default(),
+                stages: Default::default(),
                 engine,
                 writer: Some(Writer::start(paths)),
                 audio: Box::new(NoAudio::new("No sound device in tests.")),

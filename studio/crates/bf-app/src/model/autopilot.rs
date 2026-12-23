@@ -271,7 +271,10 @@ pub fn any_stage(kind: Kind, last: Option<&str>, roll: u32) -> StageChoice {
 
 /// The name of the stage the newest Stage Dive was on, when the history knows it.
 pub fn last_stage(history: &History) -> Option<String> {
-    let dives = history.fights.iter().filter_map(|f| Some((f.made, f.details.as_ref()?.dive.as_ref()?)));
+    let dives = history
+        .fights
+        .iter()
+        .filter_map(|f| Some((f.made, f.details.as_ref()?.dive.as_ref()?)));
     let (_, newest) = dives.max_by_key(|(made, _)| *made)?;
     Some(newest.stage.clone()).filter(|name| !name.is_empty())
 }
@@ -508,9 +511,7 @@ pub fn plan_rows(
     rows.iter()
         .enumerate()
         .filter(|(_, row)| {
-            row.kind != RequestKind::OtherIdea
-                && row.extra.is_none()
-                && state_of(row, history) == RequestState::Open
+            row.kind != RequestKind::OtherIdea && row.extra.is_none() && state_of(row, history) == RequestState::Open
         })
         .map(|(index, row)| {
             let fighters = match &row.pair {
@@ -1046,7 +1047,7 @@ mod tests {
             fight: s(fight),
             kind,
             pair,
-            extra: Extra::None,
+            extra: Extra::default(),
             people: 2,
             asks: Vec::new(),
             last_asked: String::new(),

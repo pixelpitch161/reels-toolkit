@@ -110,7 +110,10 @@ impl Squares {
 
     /// The square at column `c` and row `r`.
     pub(crate) fn square(&self, c: usize, r: usize) -> Rect {
-        Rect::from_min_size(self.origin + vec2(c as f32, r as f32) * self.cell, Vec2::splat(self.cell))
+        Rect::from_min_size(
+            self.origin + vec2(c as f32, r as f32) * self.cell,
+            Vec2::splat(self.cell),
+        )
     }
 
     /// The square under `p`, if it is on the sheet.
@@ -180,7 +183,10 @@ pub(crate) fn paint_wall(painter: &Painter, wall: Rect) {
 
 /// The crowd: rows of heads in `rect`, wherever no square of the stage lies over them.
 pub(crate) fn paint_crowd(painter: &Painter, rect: Rect) {
-    let (across, down) = ((rect.width() / HEAD).floor().max(1.0), (rect.height() / HEAD).floor().max(1.0));
+    let (across, down) = (
+        (rect.width() / HEAD).floor().max(1.0),
+        (rect.height() / HEAD).floor().max(1.0),
+    );
     let (dx, dy) = (rect.width() / across, rect.height() / down);
     for (row, i) in (0..down as usize).flat_map(|row| (0..across as usize).map(move |i| (row, i))) {
         let shift = if row % 2 == 1 { 0.75 } else { 0.25 };
@@ -193,18 +199,22 @@ pub(crate) fn paint_crowd(painter: &Painter, rect: Rect) {
 /// floor this frame.
 pub fn stage_map(ui: &mut Ui, view: &MapView, size: Vec2) -> Option<Moved> {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let label = format!("The stage, {} by {}: drag a fighter to move it", view.stage.w(), view.stage.h());
+    let label = format!(
+        "The stage, {} by {}: drag a fighter to move it",
+        view.stage.w(),
+        view.stage.h()
+    );
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, RADIUS, GROUND);
-    let room = Rect::from_min_max(
-        rect.min + vec2(PAD, 2.0 * PAD + WALL_H),
-        rect.max - vec2(PAD, CROWD_H),
-    );
+    let room = Rect::from_min_max(rect.min + vec2(PAD, 2.0 * PAD + WALL_H), rect.max - vec2(PAD, CROWD_H));
     let at = Squares::within(room, view.stage.w().into(), view.stage.h().into(), CELL_MOST);
     // (the stage stands against the wall, the crowd has the rest)
     let at = Squares {
-        origin: pos2(at.origin.x, room.min.y.max(at.origin.y.min(room.min.y + 2.0 * HEAD)).round()),
+        origin: pos2(
+            at.origin.x,
+            room.min.y.max(at.origin.y.min(room.min.y + 2.0 * HEAD)).round(),
+        ),
         ..at
     };
     let stage = at.rect();
@@ -284,7 +294,12 @@ fn disc(painter: &Painter, centre: Pos2, cell: f32, f: &MapFighter, lifted: bool
 /// Draws `stage` small in the middle of `rect`: floor light, bridges darker. Every stage's squares are the same size (a
 /// twelfth of the height), so a large stage looks large, except one too wide for `rect`.
 pub fn thumb(painter: &Painter, rect: Rect, stage: &StageMap, on: bool) {
-    let at = Squares::within(rect, stage.w().into(), stage.h().into(), (rect.height() / THUMB_ROWS).max(1.0));
+    let at = Squares::within(
+        rect,
+        stage.w().into(),
+        stage.h().into(),
+        (rect.height() / THUMB_ROWS).max(1.0),
+    );
     let floor = if on { MUTED } else { LINE };
     let bridge = if on { FAINT } else { SELECTED };
     for (c, r) in (0..at.rows).flat_map(|r| (0..at.cols).map(move |c| (c, r))) {
@@ -333,7 +348,9 @@ mod tests {
     #[test]
     fn squares_are_found_under_the_pointer() {
         let at = Squares::within(Rect::from_min_size(pos2(10.0, 20.0), vec2(100.0, 40.0)), 5, 2, 15.0);
-        assert_eq!((at.cell, at.rect().center()), (15.0, pos2(60.0, 40.0)));
+        // (whole pixels, so its middle may be half a pixel off)
+        assert_eq!((at.cell, at.rect().size()), (15.0, vec2(75.0, 30.0)));
+        assert!((at.rect().center() - pos2(60.0, 40.0)).length() < 1.0);
         let corner = at.origin;
         assert_eq!(at.at(corner + vec2(1.0, 1.0)), Some((0, 0)));
         assert_eq!(at.at(corner + vec2(74.0, 29.0)), Some((4, 1)));
@@ -355,7 +372,10 @@ mod tests {
                 .filter(|&(c, r)| cell(c, r) == Cell::Bridge)
                 .map(|(c, r)| sideways(cell, c, r))
                 .collect();
-            assert!(!bridges.is_empty() && bridges.iter().all(|&s| s == want), "{key}: {bridges:?}");
+            assert!(
+                !bridges.is_empty() && bridges.iter().all(|&s| s == want),
+                "{key}: {bridges:?}"
+            );
         }
     }
 }

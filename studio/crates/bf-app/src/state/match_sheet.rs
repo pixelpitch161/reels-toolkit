@@ -339,8 +339,9 @@ impl AppState {
             }
             StageAction::Edit(name) => {
                 let builder = match name {
-                    Some(name) => (self.vm.stages.get(&name))
-                        .and_then(|own| Some(Builder::of(&own.name, &own.map().ok()?))),
+                    Some(name) => {
+                        (self.vm.stages.get(&name)).and_then(|own| Some(Builder::of(&own.name, &own.map().ok()?)))
+                    }
                     None => self.vm.draft.dive.map().ok().map(|map| self.builder_of_fight(&map)),
                 };
                 if let Some(builder) = builder {

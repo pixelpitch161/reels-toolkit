@@ -68,7 +68,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, menu: &StageMenu, inner: Rect, out: &mu
             });
         });
     });
-    let area = ScrollArea::vertical().id_salt("stage menu scroll").auto_shrink([false, false]);
+    let area = ScrollArea::vertical()
+        .id_salt("stage menu scroll")
+        .auto_shrink([false, false]);
     buttons::scrolled(ui, area, |ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         let width = |ui: &Ui, n: usize| ((ui.available_width() - (n - 1) as f32 * GAP) / n as f32).floor();
@@ -260,7 +262,11 @@ fn yours(ui: &mut Ui, vm: &ViewModel, menu: &StageMenu, own: &OwnStage, width: f
         own.name.clone()
     };
     let color = if fits || asked { TEXT } else { FAINT };
-    ui.add(egui::Label::new(RichText::new(line).font(strong()).color(color)).selectable(false).truncate());
+    ui.add(
+        egui::Label::new(RichText::new(line).font(strong()).color(color))
+            .selectable(false)
+            .truncate(),
+    );
     if asked {
         ui.horizontal(|ui| {
             if buttons::primary(ui, "Delete").clicked() {
@@ -274,7 +280,11 @@ fn yours(ui: &mut Ui, vm: &ViewModel, menu: &StageMenu, own: &OwnStage, width: f
     }
     if !fits {
         let why = format!("Too small for {}", there.fight_words());
-        ui.add(egui::Label::new(RichText::new(why).font(small()).color(FAINT)).selectable(false).truncate());
+        ui.add(
+            egui::Label::new(RichText::new(why).font(small()).color(FAINT))
+                .selectable(false)
+                .truncate(),
+        );
     } else {
         ui.add(egui::Label::new(RichText::new(size_words(own)).font(small()).color(MUTED)).selectable(false));
     }

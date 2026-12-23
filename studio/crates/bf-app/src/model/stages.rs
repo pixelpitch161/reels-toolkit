@@ -31,16 +31,27 @@ pub const MENU: [(&str, &str); 13] = [
 /// What people call the ready stages in a comment, in lower case and without "the": a request that names one is fought on
 /// it ([`spoken`]).
 pub const SPOKEN: [(&str, &[&str]); 13] = [
-    (PLAIN_STAGE, &["plain square", "plain stage", "square", "normal stage", "flat stage"]),
+    (
+        PLAIN_STAGE,
+        &["plain square", "plain stage", "square", "normal stage", "flat stage"],
+    ),
     ("twin", &["twin islands", "two islands", "islands", "twins"]),
     (
         "wide",
-        &["twin islands side by side", "islands side by side", "side by side islands", "wide islands"],
+        &[
+            "twin islands side by side",
+            "islands side by side",
+            "side by side islands",
+            "wide islands",
+        ],
     ),
     ("club", &["club", "small stage", "little stage"]),
     ("catwalk", &["catwalk", "cat walk", "runway"]),
     ("pit", &["pit", "mosh pit", "hole"]),
-    ("corners", &["four corners", "4 corners", "corners", "four islands", "4 islands"]),
+    (
+        "corners",
+        &["four corners", "4 corners", "corners", "four islands", "4 islands"],
+    ),
     ("bridge", &["one bridge", "1 bridge", "bridge", "single bridge"]),
     ("lookouts", &["four lookouts", "4 lookouts", "lookouts", "balconies"]),
     ("sbend", &["s bend", "sbend", "s curve", "s shape"]),
@@ -52,11 +63,17 @@ pub const SPOKEN: [(&str, &[&str]); 13] = [
 /// The key of the ready stage that `words` (in any case, with or without "the" and "stage") are the name of.
 pub fn spoken(words: &str) -> Option<&'static str> {
     let bare = words.to_lowercase().replace(['-', ','], " ");
-    let bare: Vec<&str> = bare.split_whitespace().skip_while(|w| matches!(*w, "the" | "a")).collect();
+    let bare: Vec<&str> = bare
+        .split_whitespace()
+        .skip_while(|w| matches!(*w, "the" | "a"))
+        .collect();
     let whole = bare.join(" ");
     let less = whole.strip_suffix(" stage").unwrap_or(&whole);
     let is = |name: &&str| *name == whole || *name == less;
-    SPOKEN.iter().find(|(_, names)| names.iter().any(is)).map(|&(key, _)| key)
+    SPOKEN
+        .iter()
+        .find(|(_, names)| names.iter().any(is))
+        .map(|&(key, _)| key)
 }
 
 /// A ready stage's name, "plain" too; `None` for a key no stage has.
@@ -213,7 +230,10 @@ impl StageBook {
             Some("This name is too long.")
         } else if self.stages.iter().any(taken) {
             Some("You already have a stage with this name.")
-        } else if MENU.iter().any(|&(key, _)| ready_name(key).is_some_and(|n| same(n, name))) {
+        } else if MENU
+            .iter()
+            .any(|&(key, _)| ready_name(key).is_some_and(|n| same(n, name)))
+        {
             Some("One of the ready stages has this name.")
         } else {
             None
@@ -223,7 +243,13 @@ impl StageBook {
     /// A name nothing has yet: "My stage", then "My stage 2".
     pub fn free_name(&self) -> String {
         (1..)
-            .map(|n| if n == 1 { "My stage".to_string() } else { format!("My stage {n}") })
+            .map(|n| {
+                if n == 1 {
+                    "My stage".to_string()
+                } else {
+                    format!("My stage {n}")
+                }
+            })
             .find(|name| self.refused(name, None).is_none())
             .expect("there is always a next number")
     }
@@ -267,7 +293,10 @@ mod tests {
             assert_eq!(StageChoice::of_key(r.key).map(6).unwrap(), r.map());
         }
         assert_eq!(StageChoice::of_key("plain"), StageChoice::Plain);
-        assert_eq!(StageChoice::Plain.map(6).unwrap().w(), 6);
+        assert_eq!(
+            [2, 4, 6].map(|heads| StageChoice::Plain.map(heads).unwrap().w()),
+            [5, 6, 7]
+        );
         assert_eq!(liked(&StageChoice::Plain).len(), 3);
         assert_eq!(liked(&StageChoice::of_key("field")).len(), 3);
     }

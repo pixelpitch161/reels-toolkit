@@ -507,7 +507,12 @@ pub fn dive_story(seed: u64) -> StoryView {
             friendly: 0.0,
             pops: outs.len() as u8,
             own_pops: 0,
-            special: special.map(|s| (if s == Slot::Low { 0 } else { s as u8 + 1 }, name.unwrap_or("").to_string())),
+            special: special.map(|s| {
+                (
+                    if s == Slot::Low { 0 } else { s as u8 + 1 },
+                    name.unwrap_or("").to_string(),
+                )
+            }),
             ko,
             cover_only: false,
             through_hole: false,
@@ -561,7 +566,11 @@ pub fn dive_story(seed: u64) -> StoryView {
         },
         marks,
         bar: clock.bar,
-        fighters: fighters.iter().enumerate().map(|(f, name)| (name.to_string(), side(f))).collect(),
+        fighters: fighters
+            .iter()
+            .enumerate()
+            .map(|(f, name)| (name.to_string(), side(f)))
+            .collect(),
     };
     StoryView {
         seed,

@@ -213,16 +213,28 @@ fn bar_blocks(story: &StoryView, strip: Strip, colors: &[Color32]) -> Vec<Block>
     out
 }
 
-/// A Stage Dive's blocks: one for each turn, a bar long.
+/// A Stage Dive's blocks: one for each bar, its turn.
 fn dive_blocks(told: &Told, strip: Strip, colors: &[Color32]) -> Vec<Block> {
     let color = |f: usize| colors.get(f).copied().unwrap_or(MUTED);
     let mut out = Vec::with_capacity(told.marks.len());
-    for m in &told.marks {
+    let mut before = 0;
+    for (i, m) in told.marks.iter().enumerate() {
+        // nobody waits for a missed turn: the next one is on the same bar, and shows who went out on both
+        if told.marks.get(i + 1).is_some_and(|next| next.from == m.from) {
+            before += m.outs.len();
+            continue;
+        }
+        let gone = std::mem::take(&mut before) + m.outs.len();
         let Some(sides) = strip.sides(m.from as f32, (m.from + told.bar) as f32) else {
             continue;
         };
         let middle = (sides.0 + sides.1) / 2.0;
-        let its: Vec<usize> = m.hurt.iter().filter(|h| h.2 == Some(m.who) && h.0 != m.who).map(|h| h.0).collect();
+        let its: Vec<usize> = m
+            .hurt
+            .iter()
+            .filter(|h| h.2 == Some(m.who) && h.0 != m.who)
+            .map(|h| h.0)
+            .collect();
         let (rect, fill) = if its.is_empty() && !m.ko {
             (strip.outline(sides), None)
         } else {
@@ -241,7 +253,7 @@ fn dive_blocks(told: &Told, strip: Strip, colors: &[Color32]) -> Vec<Block> {
             fill,
             star: special.map(|c| (strip.star(middle), c)),
             rings: Vec::new(),
-            outs: strip.stack(middle, m.outs.len()),
+            outs: strip.stack(middle, gone),
             // too small to tell apart on a card
             hits: match strip.size {
                 Size::Small => Vec::new(),
@@ -546,7 +558,9 @@ mod tests {
         let told = s.dive.as_ref().expect("facts");
         let roster = crate::seam::sample::roster();
         let colour = |name: &str| rgb(roster.fighters.iter().find(|f| f.name == name).unwrap().color);
-        let colors: Vec<Color32> = (turn_colors(&s, [[1, 2, 3]; 2], Some(&roster)).iter()).map(|&c| rgb(c)).collect();
+        let colors: Vec<Color32> = (turn_colors(&s, [[1, 2, 3]; 2], Some(&roster)).iter())
+            .map(|&c| rgb(c))
+            .collect();
         assert_eq!(colors.len(), 6);
         assert_eq!((colors[2], colors[3]), (colour("FLUTE"), colour("EUPHONIUM")));
 
@@ -556,7 +570,11 @@ mod tests {
         for (block, m) in b.iter().zip(&told.marks) {
             // 10 px a second, a pixel left at each side
             let (from, to) = (10.0 * m.from as f32 + GAP, 10.0 * (m.from + told.bar) as f32 - GAP);
-            assert!(near(block.rect.min.x, from) && near(block.rect.max.x, to), "{:?}", block.rect);
+            assert!(
+                near(block.rect.min.x, from) && near(block.rect.max.x, to),
+                "{:?}",
+                block.rect
+            );
             assert!(rect.contains_rect(block.rect) && block.rings.is_empty());
             assert_eq!(block.outs.len(), m.outs.len());
             if m.hurt.is_empty() {
@@ -569,7 +587,12 @@ mod tests {
             let hit: Vec<Color32> = block.hits.iter().map(|h| h.1).collect();
             let want: Vec<Color32> = m.hurt.iter().map(|h| colors[h.0]).collect();
             assert_eq!(hit, want);
-            assert!(block.hits.iter().all(|h| (block.rect.min.x..=block.rect.max.x).contains(&h.0.x)));
+            assert!(
+                block
+                    .hits
+                    .iter()
+                    .all(|h| (block.rect.min.x..=block.rect.max.x).contains(&h.0.x))
+            );
             let special = matches!(m.play, Play::Move(slot) if slot.special());
             assert_eq!(block.star.is_some(), special);
         }
@@ -578,9 +601,23 @@ mod tests {
         // on a card the dots would run into each other
         assert!(blocks(&s, rect, &colors, Size::Small).iter().all(|b| b.hits.is_empty()));
 
+        // a missed turn is on the next one's bar, which shows who went out on it
+        let mut missed = s.clone();
+        let marks = &mut std::sync::Arc::make_mut(missed.dive.as_mut().expect("facts")).marks;
+        (marks[2].play, marks[2].from) = (Play::Missed, marks[3].from);
+        (marks[2].outs, marks[3].outs) = (vec![4], vec![5]);
+        let with = blocks(&missed, rect, &colors, Size::Lane);
+        assert_eq!(
+            (with.len(), with[2].rect, with[2].outs.len()),
+            (b.len() - 1, b[3].rect, 2)
+        );
+
         // a fighter the roster does not know is grey; boxing and Bar Fight keep the pair's two colours
         assert_eq!(turn_colors(&s, [[1, 2, 3]; 2], None)[5], NO_COLOR);
-        assert_eq!(turn_colors(&story(), [[1, 2, 3], [4, 5, 6]], Some(&roster)), [[1, 2, 3], [4, 5, 6]]);
+        assert_eq!(
+            turn_colors(&story(), [[1, 2, 3], [4, 5, 6]], Some(&roster)),
+            [[1, 2, 3], [4, 5, 6]]
+        );
         // without its facts there is nothing to draw
         let bare = StoryView { dive: None, ..s };
         assert!(blocks(&bare, rect, &colors, Size::Lane).is_empty());

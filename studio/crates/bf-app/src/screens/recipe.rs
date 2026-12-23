@@ -200,6 +200,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
             )
         }
         RecipeRow::Match => vm.draft.dive.summary(&vm.draft.fighters),
+        RecipeRow::Balance if vm.draft.game == Game::StageDive => match_sheet::verdict(vm).words,
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
@@ -239,12 +240,9 @@ fn dive_sides(vm: &ViewModel) -> String {
     format!("{} vs {}{more}", name(0), name(1))
 }
 
-/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"). A Stage Dive's as the setup sheet has it ("Fair ·
-/// Flutes 48%", "This stage is too small for a 4 v 4.").
+/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"); a Stage Dive's is the setup sheet's own
+/// ([`match_sheet::verdict`]).
 fn health_line(vm: &ViewModel) -> String {
-    if vm.draft.game == Game::StageDive && (vm.balance.dive.is_some() || match_sheet::verdict(vm).wrong) {
-        return match_sheet::verdict(vm).words;
-    }
     let names = vm.names();
     health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
 }
@@ -1069,7 +1067,7 @@ fn share_slider(
 /// The health line and the win split. A Stage Dive has no win split: its line says who wins how often, or what is wrong,
 /// with a stage where it works.
 fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    if vm.draft.game == Game::StageDive && vm.balance.running.is_none() {
+    if vm.draft.game == Game::StageDive {
         match_sheet::verdict_line(ui, vm, out);
         return;
     }
@@ -1079,9 +1077,6 @@ fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
-    if vm.draft.game == Game::StageDive {
-        return;
-    }
     let w = ui.available_width();
     ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
@@ -1349,16 +1344,19 @@ mod tests {
         let lines = |vm: &ViewModel| [RecipeRow::Fighters, RecipeRow::Match].map(|row| summary(vm, row));
         assert_eq!(lines(&vm)[0], "Flutes vs Trombones");
         assert!(lines(&vm)[1].starts_with("Teams 3 v 3 · The plain square"));
-        vm.draft.fighters[1] = "EUPHONIUM".to_string();
+        let field = StageChoice::of_key("field");
+        let liked = crate::model::stages::liked(&field)[0];
+        vm.draft.fighters[1] = liked.to_string();
         vm.draft.dive.mates[0] = vec!["CLARINET".to_string()];
-        vm.draft.dive.stage = StageChoice::of_key("field");
+        vm.draft.dive.stage = field;
         assert_eq!(
             lines(&vm),
             [
-                "Flute's team vs Euphoniums",
-                "Teams 3 v 3 · The big field · likes Euphonium"
+                format!("Flute's team vs {}", wording::several(liked)),
+                format!("Teams 3 v 3 · The big field · likes {}", wording::display_name(liked)),
             ]
         );
+        vm.draft.fighters[1] = "EUPHONIUM".to_string();
         vm.draft.dive.kind = Kind::FreeForAll;
         vm.draft.dive.stage = StageChoice::of_key("corners");
         assert_eq!(lines(&vm)[0], "Flute vs Euphonium +2");

@@ -82,9 +82,12 @@ impl Told {
         words
     }
 
-    /// The turn that is played at `t` seconds of the video.
-    pub fn turn_at(&self, t: f64) -> Option<&Mark> {
-        self.marks.iter().find(|m| (m.from..m.from + self.bar).contains(&t))
+    /// What is played at `t` seconds of the video, in words; `None` before the first turn and after the last. Nobody
+    /// waits for a missed turn, so it is told with the one after it, on the same bar.
+    pub fn words_at(&self, t: f64) -> Option<String> {
+        let now = self.marks.iter().filter(|m| (m.from..m.from + self.bar).contains(&t));
+        let words: Vec<String> = now.map(|m| self.turn_words(m)).collect();
+        (!words.is_empty()).then(|| words.join(" "))
     }
 
     /// How many of `side`'s fighters are still in at the end.
@@ -247,7 +250,10 @@ pub fn tags(s: &StoryView) -> Vec<StoryTag> {
 /// a Stage Dive's story has read its own ([`Facts::tags`]).
 fn earns(s: &StoryView, tag: StoryTag) -> bool {
     if s.game == Game::StageDive {
-        return s.dive.as_ref().is_some_and(|d| d.facts.tags.iter().any(|&t| tag_of(t) == tag));
+        return s
+            .dive
+            .as_ref()
+            .is_some_and(|d| d.facts.tags.iter().any(|&t| tag_of(t) == tag));
     }
     let won = s.winner.is_some();
     match tag {
@@ -544,6 +550,42 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() <= 0.001
+    }
+
+    /// A Stage Dive as the timeline tells it: every turn in a sentence, each fighter by a name of its own, and what is
+    /// played at any moment.
+    #[test]
+    fn a_stage_dive_is_told_turn_by_turn() {
+        let ff =
+            bf_core::fightfile::FightFile::parse(include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml"))
+                .expect("the sample");
+        let m = crate::engine::dive::fight_of(&ff, 3).expect("a fight");
+        let told = Told::of(&m);
+        assert_eq!(told.marks.len(), m.turns.len());
+        let names: Vec<String> = (0..m.fighters.len()).map(|f| told.name_of(f)).collect();
+        assert_eq!(names[..3], ["Flute 1", "Flute 2", "Flute 3"]);
+        assert!(names[3..].iter().all(|n| n.starts_with("Euphonium ")), "{names:?}");
+        assert_eq!(told.name_of(99), "");
+        for mark in &told.marks {
+            let words = told.turn_words(mark);
+            assert!(words.starts_with(&names[mark.who]) && words.ends_with('.'), "{words}");
+            for (_, dmg, _) in &mark.hurt {
+                assert!(words.contains(&dmg.to_string()), "{words}: {dmg}");
+            }
+            assert_eq!(!mark.outs.is_empty(), words.contains(" out."), "{words}");
+            assert!(
+                told.words_at(mark.from + 0.01).is_some_and(|now| now.contains(&words)),
+                "{words}"
+            );
+        }
+        assert!(
+            told.marks.windows(2).any(|w| w[0].from == w[1].from),
+            "a missed turn takes no bar"
+        );
+        assert_eq!(told.words_at(-1.0), None);
+        let standing: usize = (0..2).map(|side| told.standing(side)).sum();
+        let outs: usize = told.marks.iter().map(|m| m.outs.len()).sum();
+        assert_eq!(standing + outs, m.fighters.len());
     }
 
     /// A ranked story won by `winner` with a deficit of `behind` shown HP at worst and `hp` shown HP left.

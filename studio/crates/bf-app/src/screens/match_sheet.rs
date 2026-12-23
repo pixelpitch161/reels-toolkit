@@ -331,17 +331,13 @@ pub(super) fn shown(vm: &ViewModel, name: &str) -> String {
 }
 
 /// One spot of the match: its fighter's colour and name; a click opens the roster to put another one there, or closes it.
-fn spot(
-    ui: &mut Ui,
-    vm: &ViewModel,
-    i: usize,
-    name: &str,
-    picking: Option<usize>,
-    width: f32,
-    out: &mut Vec<Action>,
-) {
+fn spot(ui: &mut Ui, vm: &ViewModel, i: usize, name: &str, picking: Option<usize>, width: f32, out: &mut Vec<Action>) {
     let on = picking == Some(i);
-    let words = if name.is_empty() { "Pick one".to_string() } else { shown(vm, name) };
+    let words = if name.is_empty() {
+        "Pick one".to_string()
+    } else {
+        shown(vm, name)
+    };
     let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
     let label = format!("Fighter {}: {words}", i + 1);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
@@ -375,7 +371,10 @@ fn picker(ui: &mut Ui, vm: &ViewModel, spot: usize, out: &mut Vec<Action>) {
     let now = (vm.draft.dive.everyone(&vm.draft.fighters).get(spot))
         .filter(|name| !name.is_empty())
         .map(|name| shown(vm, name));
-    let name = now.map_or_else(|| "Pick a fighter".to_string(), |now| format!("Pick a fighter for {now}'s spot"));
+    let name = now.map_or_else(
+        || "Pick a fighter".to_string(),
+        |now| format!("Pick a fighter for {now}'s spot"),
+    );
     if title(ui, &name, |ui| buttons::boxed(ui, "Cancel")) {
         push(out, MatchAction::Pick(None));
     }
@@ -553,7 +552,11 @@ fn map_of(vm: &ViewModel) -> Option<MapView> {
         .map(|(i, (name, square))| {
             let lead = &sides[d.side_of(i)][0];
             MapFighter {
-                name: if name.is_empty() { "Pick one".to_string() } else { shown(vm, name) },
+                name: if name.is_empty() {
+                    "Pick one".to_string()
+                } else {
+                    shown(vm, name)
+                },
                 color: color(vm, name).unwrap_or(NOBODY),
                 team: (d.kind == Kind::Teams).then(|| color(vm, lead).unwrap_or(NOBODY)),
                 square,
@@ -644,7 +647,10 @@ mod tests {
         v.draft.dive.settle(1);
         let view = map_of(&v).unwrap();
         assert!(view.fighters.iter().all(|f| f.team.is_none()));
-        assert_eq!((view.fighters[3].name.as_str(), view.fighters[3].color), ("Pick one", NOBODY));
+        assert_eq!(
+            (view.fighters[3].name.as_str(), view.fighters[3].color),
+            ("Pick one", NOBODY)
+        );
         // a stage that is gone has no map, and nothing breaks
         v.draft.dive.stage = StageChoice::of_key("volcano");
         assert_eq!(map_of(&v), None);

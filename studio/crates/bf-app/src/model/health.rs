@@ -194,7 +194,10 @@ pub fn dive_key(extra: &Extra) -> Option<String> {
         }
         AskedKind::FreeForAll(others) => Some(format!("free_for_all: {}", others.join(", "))),
     };
-    let words: Vec<String> = fight.into_iter().chain(extra.stage.map(|key| format!("on {key}"))).collect();
+    let words: Vec<String> = fight
+        .into_iter()
+        .chain(extra.stage.map(|key| format!("on {key}")))
+        .collect();
     (!words.is_empty()).then(|| words.join(" "))
 }
 

@@ -78,7 +78,9 @@ impl Asked {
     /// Its two sides when it is two teams, or two fighters with a number a side.
     fn teams(&self) -> Option<[&[String]; 2]> {
         match self.sides.as_slice() {
-            [a, b] if a.len() == b.len() && !self.free_for_all && (a.len() > 1 || self.a_side.is_some()) => Some([a, b]),
+            [a, b] if a.len() == b.len() && !self.free_for_all && (a.len() > 1 || self.a_side.is_some()) => {
+                Some([a, b])
+            }
             [both] if both.len() == 2 && !self.free_for_all && self.a_side.is_some() => Some([&both[..1], &both[1..]]),
             _ => None,
         }
@@ -412,13 +414,18 @@ fn take_counts(words: &mut Vec<&str>) -> Option<u8> {
 fn take_free_for_all(words: &mut Vec<&str>) -> bool {
     let low: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
     let found = EVERYONE_ALONE.iter().find_map(|phrase| {
-        let at = low.windows(phrase.len()).position(|w| w.iter().zip(*phrase).all(|(w, p)| w == p))?;
+        let at = low
+            .windows(phrase.len())
+            .position(|w| w.iter().zip(*phrase).all(|(w, p)| w == p))?;
         Some((at, at + phrase.len()))
     });
     let Some((from, mut to)) = found else {
         return false;
     };
-    to += usize::from(low.get(to).is_some_and(|w| matches!(w.as_str(), "with" | "between" | "of")));
+    to += usize::from(
+        low.get(to)
+            .is_some_and(|w| matches!(w.as_str(), "with" | "between" | "of")),
+    );
     words.drain(from..to);
     true
 }
@@ -427,7 +434,9 @@ fn take_free_for_all(words: &mut Vec<&str>) -> bool {
 fn take_stage(words: &mut Vec<&str>) -> Option<&'static str> {
     let place = |w: &str| matches!(w.to_lowercase().as_str(), "on" | "in" | "at" | "over");
     let (from, to, key) = (0..words.len()).filter(|&i| place(words[i])).find_map(|i| {
-        (i + 2..=words.len()).rev().find_map(|end| Some((i, end, spoken(&words[i + 1..end].join(" "))?)))
+        (i + 2..=words.len())
+            .rev()
+            .find_map(|end| Some((i, end, spoken(&words[i + 1..end].join(" "))?)))
     })?;
     words.drain(from..to);
     Some(key)
@@ -435,7 +444,9 @@ fn take_stage(words: &mut Vec<&str>) -> Option<&'static str> {
 
 /// "3 Tubas" -> 3 and "Tubas": a name with how many of it.
 fn counted(name: &str) -> (Option<u8>, &str) {
-    let split = name.split_once(' ').and_then(|(n, rest)| Some((n.parse().ok().filter(|n| *n > 1)?, rest)));
+    let split = name
+        .split_once(' ')
+        .and_then(|(n, rest)| Some((n.parse().ok().filter(|n| *n > 1)?, rest)));
     split.map_or((None, name), |(n, rest)| (Some(n), rest))
 }
 
@@ -502,7 +513,9 @@ pub fn dive_refusal(row: &RequestRow, roster: Option<&Roster>) -> Option<String>
         AskedKind::Teams { a_side, .. } => {
             let most = bf_core::fightfile::TEAM.1;
             if usize::from(*a_side) > most {
-                return Some(format!("A team has {most} fighters at most, and this request wants {a_side}."));
+                return Some(format!(
+                    "A team has {most} fighters at most, and this request wants {a_side}."
+                ));
             }
             if pair[0] == pair[1] {
                 return Some("Both teams would be the same instrument.".to_string());
@@ -516,7 +529,12 @@ pub fn dive_refusal(row: &RequestRow, roster: Option<&Roster>) -> Option<String>
                     names.len()
                 ));
             }
-            if let Some(twice) = names.iter().enumerate().find(|(i, n)| names[..*i].contains(n)).map(|(_, n)| n) {
+            if let Some(twice) = names
+                .iter()
+                .enumerate()
+                .find(|(i, n)| names[..*i].contains(n))
+                .map(|(_, n)| n)
+            {
                 let who = crate::wording::display_name(twice);
                 return Some(format!("{who} is in this Free For All twice."));
             }
@@ -837,7 +855,13 @@ mod tests {
     #[test]
     fn split_match_reads_the_sides() {
         // Every separator reads as today's splitter reads "vs", in any case and spacing.
-        for text in ["Flute vs Tuba", "Flute VS. Tuba", "Flute v Tuba", "Flute V. Tuba", "  Flute   vs  Tuba "] {
+        for text in [
+            "Flute vs Tuba",
+            "Flute VS. Tuba",
+            "Flute v Tuba",
+            "Flute V. Tuba",
+            "  Flute   vs  Tuba ",
+        ] {
             assert_eq!(split_match(text), Some(asked(&[&["Flute"], &["Tuba"]])), "{text}");
         }
         for text in [
@@ -928,7 +952,10 @@ mod tests {
         for (fight, extra) in [
             ("Flute vs Tuba", Extra::default()),
             ("Flute vs Tuba on the twin islands", on("twin", AskedKind::Any)),
-            ("Flute vs Tuba on Twin Islands, side by side", on("wide", AskedKind::Any)),
+            (
+                "Flute vs Tuba on Twin Islands, side by side",
+                on("wide", AskedKind::Any),
+            ),
             ("Flute vs Tuba in the pit", on("pit", AskedKind::Any)),
             ("Flute vs Tuba (at the club)", on("club", AskedKind::Any)),
             ("Flute on the S-bend vs Tuba", on("sbend", AskedKind::Any)),
@@ -936,12 +963,18 @@ mod tests {
             ("Flute vs Tuba 4v4 on the big field", on("field", teams(4, [&[], &[]]))),
             ("2 vs 2: Flute vs Tuba", off(teams(2, [&[], &[]]))),
             ("3 flutes vs 3 tubas", off(teams(3, [&[], &[]]))),
-            ("3 flutes vs 3 tubas on the catwalk stage", on("catwalk", teams(3, [&[], &[]]))),
+            (
+                "3 flutes vs 3 tubas on the catwalk stage",
+                on("catwalk", teams(3, [&[], &[]])),
+            ),
             ("Flute vs Tuba 1 v 1", off(AskedKind::Duel)),
             ("Flute vs Tuba free for all", off(alone(&[]))),
             ("Flute, Tuba and Horn", off(alone(&["HORN"]))),
             ("Free for all: Flute, Tuba, Horn, Oboe", off(alone(&["HORN", "OBOE"]))),
-            ("FFA with Flute, Tuba and Horn in the mosh pit", on("pit", alone(&["HORN"]))),
+            (
+                "FFA with Flute, Tuba and Horn in the mosh pit",
+                on("pit", alone(&["HORN"])),
+            ),
             ("Flute vs Tuba vs Horn battle royale", off(alone(&["HORN"]))),
             ("Flute and Tuba free for all", off(alone(&[]))),
             // uneven sides are out: everyone fights alone
@@ -954,13 +987,19 @@ mod tests {
         assert_eq!(read("Flute, Tuba, Horn, Oboe").1, off(alone(&["HORN", "OBOE"])));
         assert_eq!(
             read("Flute, Oboe and Harp vs Tuba, Horn and Cello on the alley"),
-            (flute_tuba, on("alley", teams(3, [&["OBOE", "HARP"], &["HORN", "CELLO"]])))
+            (
+                flute_tuba,
+                on("alley", teams(3, [&["OBOE", "HARP"], &["HORN", "CELLO"]]))
+            )
         );
         // a place nobody knows stays in the name, so the row says what it could not read
         let json = r#"{"requests":[{"fight":"Flute vs Tuba on the moon"}]}"#;
         let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
         assert_eq!(rows[0].pair, Pair::Missing(s("Tuba on the moon")));
-        assert_eq!(as_shown("Voice vs Horn on the twin islands"), "Mic vs French Horn on the twin islands");
+        assert_eq!(
+            as_shown("Voice vs Horn on the twin islands"),
+            "Mic vs French Horn on the twin islands"
+        );
     }
 
     #[test]
@@ -1035,7 +1074,10 @@ mod tests {
             ),
             ("Flute and Flute vs Tuba and Horn", None),
             // in the words of its health, whoever it is on the team
-            ("Flute and Kazoo vs Horn and Tuba", Some("Kazoo has no Stage Dive moves yet.")),
+            (
+                "Flute and Kazoo vs Horn and Tuba",
+                Some("Kazoo has no Stage Dive moves yet."),
+            ),
             ("Flute vs Kazoo in the pit", Some("Kazoo has no Stage Dive moves yet.")),
             // a plain pair is no Stage Dive request
             ("Flute vs Kazoo", None),
