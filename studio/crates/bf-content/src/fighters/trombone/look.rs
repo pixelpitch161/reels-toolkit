@@ -427,12 +427,12 @@ pub struct TromboneLook {
     solo_lo: i32,
     /// `solo_hi`: the solo's highest note (1 without a solo).
     solo_hi: i32,
-    /// `self.cfg['abilities']['low']['radius']`: PEDAL TONE's radius, `None` for a low ability without one.
-    low_radius: Option<f64>,
     /// Its second form, THE ARTIST, when the recording is one of its: it draws everything then.
     artist: Artist,
     /// Whether this fight has it in that form (the VS card is drawn before there is a fight).
     second: bool,
+    /// `self.cfg['abilities']['low']['radius']`: PEDAL TONE's radius, `None` for a low ability without one.
+    low_radius: Option<f64>,
 }
 
 impl TromboneLook {

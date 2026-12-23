@@ -157,8 +157,8 @@ pub(super) fn sticker(own: usize, card: &Layout) -> Sticker {
     let pics = (0..PICS)
         .map(|i| {
             let mut arr = Img::<f32>::new(W, H, 3);
-            for p in arr.data.chunks_exact_mut(3) {
-                p.copy_from_slice(&empty);
+            for p in arr.data.as_chunks_mut::<3>().0 {
+                *p = empty;
             }
             let c = (HALF as f64, HALF as f64);
             let r = 0.72 * ball.r;
@@ -183,8 +183,8 @@ pub(super) fn sticker(own: usize, card: &Layout) -> Sticker {
             brush(&mut arr, tip, th, 0.92);
             let mut out = Img::<u8>::new(2 * HALF, 2 * HALF, 4);
             // (the kit draws on a whole frame; the picture is its top)
-            for (a, b) in arr.data.chunks_exact(3).zip(out.data.chunks_exact_mut(4)) {
-                if a != empty {
+            for (a, b) in arr.data.as_chunks::<3>().0.iter().zip(out.data.as_chunks_mut::<4>().0) {
+                if *a != empty {
                     for (d, &s) in b.iter_mut().zip(a) {
                         *d = s as u8;
                     }

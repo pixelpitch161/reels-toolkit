@@ -352,7 +352,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     }
 
     // ------------------------------------------------ the rails, and the train
-    if b >= DOT && b < LOCK {
+    if (DOT..LOCK).contains(&b) {
         let u = clamp((b - DOT) / 0.5, 0.0, 1.0);
         let (x, s) = (foe[1 - c.ax], foe[c.ax] + a);
         let go = BENDS * u * dt;

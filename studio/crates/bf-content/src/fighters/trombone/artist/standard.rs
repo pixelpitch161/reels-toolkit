@@ -277,6 +277,7 @@ pub(super) fn splash(
 
 /// Paint on the ball with its middle at `c`, `r` pixels: `much` of it (0 to 1) from the side `from` (a way on the
 /// picture), with drops hanging off it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn coat(arr: &mut Img<f32>, c: P2, r: f64, from: P2, much: f64, col: V3, t: f64, seed: u64) {
     if much <= 0.02 {
         return;

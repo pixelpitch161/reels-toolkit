@@ -2,6 +2,7 @@
 //! Trombone is left alone.
 use std::collections::BTreeMap;
 
+use bf_core::dmath;
 use bf_core::event::Event;
 
 use super::*;
@@ -236,7 +237,7 @@ fn it_only_falls_once_it_has_looked_down() {
         assert!(thud.f(3).abs() < 3.0 && thud.f(4).abs() < 3.0);
         // the hole is still there, beside it
         let hole = of(&events, "tbb_at").into_iter().rfind(|e| e.t < thud.t).unwrap();
-        let far = (hole.f(3) - thud.f(3)).hypot(hole.f(4) - thud.f(4));
+        let far = dmath::hypot(hole.f(3) - thud.f(3), hole.f(4) - thud.f(4));
         assert!(far > hole::WIDE, "the hole is {far} from where it lands");
     }
 }

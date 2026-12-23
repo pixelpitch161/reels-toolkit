@@ -331,7 +331,8 @@ impl Act for Hole {
             let mut now = ROCK[0];
             let n = ROCK.len();
             let mut inside = true;
-            for i in 1..=n {
+            for (i, next) in ROCK.iter().copied().skip(1).chain([DEEP]).enumerate() {
+                let i = i + 1;
                 let u = i as f64 / n as f64 * open;
                 let (rr, down) = (1.0 - 0.68 * u, DOWN * u);
                 let (dx, dy) = (x, y - down);
@@ -351,7 +352,7 @@ impl Act for Hole {
                     inside = false;
                     break;
                 }
-                now = if i < n { ROCK[i] } else { DEEP };
+                now = next;
             }
             if inside {
                 // the river

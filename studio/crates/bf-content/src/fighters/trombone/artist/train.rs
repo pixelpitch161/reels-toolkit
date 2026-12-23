@@ -520,7 +520,7 @@ impl Train {
             m.face(&[tip, r, ru, up], RED, Kind::Gloss, true);
             m.face(&[lu, up, ru], RED, Kind::Gloss, true);
             for x in [-0.4, 0.0, 0.4] {
-                let u = 1.0 - (x as f64).abs() / 0.62;
+                let u = 1.0 - f64::abs(x) / 0.62;
                 m.tube(
                     &[at(x, 0.06, -0.1 + 0.52 * u), at(x, 0.47, -0.1 + 0.24 * u)],
                     0.045,
