@@ -187,7 +187,7 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
         let from = t + from * beat;
         let x = upto(x, cut.min(d.t_ko) - from, super::desk::CHOP);
         let pan = [0.0, -0.4, 0.4][j];
-        d.fx_at(x, from, [0.7, 0.45, 0.5][j], pan);
+        d.fx_at(x, from, [1.0, 0.65, 0.75][j], pan);
     }
     let mut notes = Vec::new();
     for bar in 0..2 {
@@ -213,10 +213,10 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
             ..light(technique, m, dur, vel)
         };
         let x = d.cello(&short(Martele, m), dur + 0.12)?;
-        d.beside_until(x.clone(), from, 0.8 * loud, d.pan, cut);
+        d.beside_until(x.clone(), from, 1.15 * loud, d.pan, cut);
         d.own_until(x, from, 0.45 * loud, cut);
         let x = d.cello(&short(Martele, m + 12.0), dur + 0.12)?;
-        d.beside_until(x, from, 0.8 * loud, -0.35, cut);
+        d.beside_until(x, from, 1.1 * loud, -0.35, cut);
         let x = d.cello(&dead(light(Pizzicato, m + 24.0, dur, vel)), dur + 0.12)?;
         d.beside_until(x, from, 0.45 * loud, 0.35, cut);
         // the horse
@@ -236,10 +236,10 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
             let m = if climbs { h - 12.0 } else { (h - 17.0).max(36.0) };
             let m = if !climbs && h - 17.0 < 36.0 { h - 5.0 } else { m };
             let x = d.cello(&dead(hard(Pizzicato, m, 0.3 * beat)), 0.35 * beat)?;
-            d.beside_until(x, from, 0.36, 0.1, cut);
+            d.beside_until(x, from, 0.46, 0.1, cut);
             d.fx_until(body::boom(0.16, 130.0, 55.0, seed_at(from)), from, 0.42, cut);
             if j >= 2 {
-                d.fx_until(claps(j as u64), from, 0.36, cut);
+                d.fx_until(claps(j as u64), from, 0.5, cut);
             }
         } else {
             for m in [h + 4.0, h + 7.0] {

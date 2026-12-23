@@ -353,9 +353,10 @@ impl<'a, 'b> Desk<'a, 'b> {
         self.fx_at(ramp(x, 0.0, 1.0), t, loud, to);
     }
 
-    /// Everything goes down to `to` from `a` to `z`, and is back at once.
+    /// Everything is down to `to` from `a` to `z`, and back at once. (It has gone down by `a`, before whatever gave way
+    /// up to there comes back: else the band would be heard for a moment in the very cut.)
     pub(super) fn dip(&mut self, a: f64, z: f64, to: f64) {
-        self.dip_slow(a, z, to, CHOP, 0.004);
+        self.dip_slow(a - 0.022, z, to, CHOP, 0.004);
     }
 
     pub(super) fn dip_slow(&mut self, a: f64, z: f64, to: f64, go: f64, back: f64) {
