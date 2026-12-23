@@ -23,6 +23,8 @@ const SIDE: f64 = 1.2;
 const STEP_MOST: f64 = 1.25;
 /// How far from the middle of the ring the enemy may hang, along the gap.
 const ALONG: f64 = 2.0;
+/// How far to the Electric's own side of the middle it may.
+const NEAREST: f64 = -0.1;
 /// How high it is over the gap, and thrown out of it.
 const HANGS_AT: f64 = 0.35;
 const OUT_AT: f64 = 2.7;
@@ -159,8 +161,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         q.stage = 3;
         let foe = f.balls[o].p;
         q.from = foe;
-        // the nearest place on the line from post to post
-        let x = clamp(geom::dot(foe, U2), -ALONG, ALONG);
+        // the nearest place on the line from post to post that is not right under it
+        let side = if geom::dot(q.stand, U2) < 0.0 { -1.0 } else { 1.0 };
+        let x = side * clamp(side * geom::dot(foe, U2), -ALONG, NEAREST);
         q.over = geom::scale(U2, x);
         f.ev(
             "elc_smash",

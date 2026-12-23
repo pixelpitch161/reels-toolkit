@@ -272,9 +272,91 @@ pub mod smash {
     }
 }
 
+/// After the K.O., in seconds: `hs` the end of its freeze, `till` when the loser is put together again (the picture's grid).
+pub mod ends {
+    use super::clamp;
+
+    /// The first beat at `t` or just after it.
+    fn on(t: f64, beat: f64) -> f64 {
+        (t / beat - 0.1).ceil() * beat
+    }
+
+    /// It won: four steps toward us, and behind it what is left of the enemy goes up. It does not look.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Won {
+        /// Its four steps, a beat each, from here.
+        pub walks: f64,
+        pub boom: f64,
+        /// It thinks that nobody sees it, and looks over its shoulder; looks at us again; and one last piece comes down on its head.
+        /// (Only if there is time for all three.)
+        pub looks: Option<[f64; 3]>,
+    }
+
+    pub const STEPS: i64 = 4;
+
+    impl Won {
+        pub fn of(hs: f64, beat: f64, till: f64) -> Won {
+            let walks = on(hs, beat);
+            // (a fight that is over late: fewer beats of fuse)
+            let boom = walks + beat * clamp(((till - walks) / beat).floor() - 2.0, 2.0, 4.0);
+            let looks = [boom + 3.0 * beat, boom + 4.0 * beat, boom + 5.0 * beat];
+            Won {
+                walks,
+                boom,
+                looks: (looks[2] + beat < till).then_some(looks),
+            }
+        }
+    }
+
+    /// It lost: its glasses go up out of the picture and come down on the winner's nose. Far away there is a flash; four beats
+    /// later, softly, the thunder.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Lost {
+        pub up: f64,
+        /// They are out of sight; they come back; they are on.
+        pub gone: f64,
+        pub back: f64,
+        pub lands: f64,
+        pub flash: f64,
+        pub roll: f64,
+    }
+
+    impl Lost {
+        pub fn of(hs: f64, beat: f64, till: f64) -> Lost {
+            let b0 = on(hs, beat);
+            let room = ((till - b0) / beat).floor();
+            let lands = b0 + beat * clamp(room - 6.0, 3.0, 4.0);
+            let flash = lands + beat * clamp(room - 9.0, 1.0, 2.0);
+            Lost {
+                up: hs,
+                gone: hs + 1.1 * beat,
+                back: lands - 0.9 * beat,
+                lands,
+                flash,
+                roll: flash + 4.0 * beat,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_ends_fit_before_the_loser_is_put_together_again() {
+        let beat = 60.0 / 141.0;
+        for late in 0..60 {
+            let hs = 48.0 + 0.1 * f64::from(late);
+            let till = 58.4;
+            let w = ends::Won::of(hs, beat, till);
+            assert!(w.walks >= hs - 0.1 * beat - 1e-9 && w.boom > w.walks + 1.9 * beat && w.boom < till, "{hs}");
+            assert!(w.looks.is_none_or(|l| l[2] < till - beat));
+            let l = ends::Lost::of(hs, beat, till);
+            assert!(l.gone < l.back && l.back < l.lands && l.lands < l.flash && l.flash < till, "{hs}: {l:?}");
+        }
+        assert!(ends::Won::of(48.0, beat, 58.4).looks.is_some());
+    }
 
     #[test]
     fn four_edges_cross_the_ring_and_the_last_is_down_on_the_one() {
