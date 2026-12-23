@@ -508,6 +508,12 @@ impl PictureCtx {
         let (dx, dy) = self.shk.offset(t);
         cam.cx += dx;
         cam.cy += dy;
+        // (opt-in) a look tips the whole picture
+        for (k, look) in self.looks.iter().enumerate() {
+            if let Some(tip) = look.tip(self, t).filter(|_| !self.fx_muted[k]) {
+                cam = cam.tipped(&tip);
+            }
+        }
         cam
     }
 
