@@ -15,7 +15,8 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 mod amber;
-mod canvas;
+/// Its little pixel canvas (TENOR SAX's second form draws its goose on it too).
+pub(crate) mod canvas;
 pub mod card;
 mod hatch;
 pub mod look;
