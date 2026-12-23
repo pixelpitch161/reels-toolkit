@@ -1563,4 +1563,3 @@ fn no_ko_of_the_sample_flashes() {
         assert!(worst(by) <= 8.0 && by.iter().all(|b| b.3 < 0.25), "{what}: {by:.2?}");
     }
 }
-
