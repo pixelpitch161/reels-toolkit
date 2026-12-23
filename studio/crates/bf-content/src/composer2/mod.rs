@@ -38,6 +38,12 @@ use crate::personality::personality;
 /// The longest victory solo the composer writes, bars.
 const SOLO_BARS: usize = 4;
 
+/// How many bars a winner's written solo waits, because the winner has notes of its own there: TROMBONE's second form is
+/// still on the last of its four sad notes (`fighters/trombone/artist_sound.rs`).
+fn solo_waits(name: &str, form: i64) -> usize {
+    usize::from(name == "TROMBONE" && form == 2)
+}
+
 /// The idiom sheet fighter `name` is written from in a fight of `ff`: its instrument's, unless the fight file pins
 /// the fighter (it then keeps the fight file's own line and solo) or the instrument has no sheet yet.
 pub fn sheet_of(ff: &FightFile, name: &str) -> Option<&'static Idiom> {
@@ -176,11 +182,16 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)
             let solo = if k == win && sheet.kit().is_none_or(|kit| kit.solo) {
-                let bar = round_half_even(t_solo / grid.bar) as i64;
+                let wait = solo_waits(&names[k], ctx.rec.form(k));
+                let bar = round_half_even(t_solo / grid.bar) as i64 + wait as i64;
                 let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;
-                let bars = room
-                    .clamp(1, SOLO_BARS)
-                    .min(grid.n_bars.saturating_sub(bar as usize).max(1));
+                let bars = if wait > 0 && room <= wait {
+                    0
+                } else {
+                    (room - wait)
+                        .clamp(1, SOLO_BARS)
+                        .min(grid.n_bars.saturating_sub(bar as usize).max(1))
+                };
                 let written = writer::write_solo(&brief, k, bar * 16, bars);
                 performer::perform_solo(&written, sheet, guide, &clock)
             } else {

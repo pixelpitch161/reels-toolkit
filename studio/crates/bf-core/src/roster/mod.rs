@@ -525,6 +525,17 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
+/// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
+pub const JUST_TUNING: &str = "JUST TUNING";
+pub const PRESS_F: &str = "PRESS F";
+pub const LOST_PICK: &str = "LOST PICK";
+
+/// The names two of the TROMBONE's specials are shown by from its second form on (its rework, Dec 23, 2026): the painted
+/// hole and the painted tunnel took the places of POWER SLIDE and PEDAL TONE. SAD TROMBONE kept its name: it draws a sad
+/// face now.
+pub const LOOK_DOWN: &str = "LOOK DOWN";
+pub const JUST_PAINT: &str = "JUST PAINT";
 
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
@@ -553,6 +564,11 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
+        ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
+        ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
+        ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
+        ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
         _ => name,
     }
 }
