@@ -382,9 +382,11 @@ const CLOSING: (f64, f64, f64) = (1.1, 2.1, 0.8);
 /// How dark a lights-out has the room at the picture's time, 0 to 1 (the darkest of those still on the page): coming
 /// in over the three beats from its aim and going out over the three from two beats after its one, each eased (no
 /// step steeper than an ease's), so the dark never flashes. The world dims its lights by it ([`super::lit::lamp`]).
-pub(crate) fn dim(d: &Draw) -> f64 {
+/// (the turns `shown` have a show: how dark it is in them is the show's to say)
+pub(crate) fn dim(d: &Draw, shown: &[usize]) -> f64 {
     let (m, p, beat) = (d.m(), d.p, d.bar() / 4.0);
     d.turns()
+        .filter(|k| !shown.contains(k))
         .map(|k| &m.turns[k])
         .filter(|turn| trick_of(m, turn) == Some(Trick::LightsOut))
         .map(|turn| comes(d, turn) * (1.0 - ease((p - (turn.t_one + 2.0 * beat)) / (3.0 * beat))))

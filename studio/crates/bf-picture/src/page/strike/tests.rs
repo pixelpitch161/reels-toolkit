@@ -4,7 +4,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bf_barfight::kit::Form;
+use bf_barfight::kit::{Form, Trick};
+use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play};
 
 use super::fx::Warp;
@@ -12,6 +13,8 @@ use super::geom::{P, dist};
 use super::scene::{self, On, Shot, Strike};
 use super::*;
 use crate::page::camera::{lands, picture_time};
+use crate::page::lit::World;
+use crate::page::shots::trick_of;
 use crate::page::tests::{MATCHES, art, name, on_every_core, picture_of};
 use crate::page::{BarPicture, Draw};
 
@@ -210,6 +213,62 @@ fn a_hit_shows_on_its_hit() {
         }
     }
     assert!(found.0 > 60 && found.1 > 5, "{found:?} in the sample");
+}
+
+/// How dark a lights-out has the room is its show's to say: the old drawing's dark is a stub's alone.
+#[test]
+fn a_lights_outs_dark_is_its_shows() {
+    static DARK: Show = Show {
+        low: Act::new(|fx, _| fx.dim(1.0)),
+        ..Show::STUB
+    };
+    let (m, k) = (MATCHES.iter())
+        .find_map(|m| {
+            let k = (m.turns.iter()).position(|turn| trick_of(m, turn) == Some(Trick::LightsOut))?;
+            Some((m, k))
+        })
+        .expect("a lights-out in the sample");
+    let dark = |show: &'static Show| {
+        let mut art = art(30);
+        art.shows = Shows([show, show]);
+        let pic = picture_of(Arc::new(m.clone()), art);
+        let d = Draw {
+            pic: &pic,
+            p: m.turns[k].t_one,
+            view: WHOLE,
+        };
+        World::new(&d, None).dim
+    };
+    assert_eq!([&Show::STUB, &BARE, &DARK].map(dark), [1.0, 0.0, 1.0]);
+}
+
+/// HP that comes back in a turn a show draws is the show's to draw: it is told of it, and the old drawing leaves it out.
+#[test]
+fn a_heal_is_its_shows() {
+    let mut heals = 0;
+    for m in MATCHES.iter() {
+        let (pic, old) = (shown(m), picture_of(Arc::new(m.clone()), art(30)));
+        for (k, turn) in m.turns.iter().enumerate() {
+            for st in (turn.status.iter()).filter(|st| matches!(st.what, StatusKind::Healed(_))) {
+                let p = st.t + 0.01;
+                let draws = |pic: &BarPicture| {
+                    let d = Draw { pic, p, view: WHOLE };
+                    gather(&d, p, (0.0, 0.0)).wears(st.ball, st.t)
+                };
+                assert_eq!([draws(&pic), draws(&old)], [true, false], "{}, turn {k}", name(m));
+                let d = Draw {
+                    pic: &pic,
+                    p,
+                    view: WHOLE,
+                };
+                let s = scene::strike(&d, p, k, scene::unit(&d)).expect("a turn with a shooter");
+                let given = |g: &scene::Given| g.ball == st.ball && g.what == Wear::Healed && g.age > 0.0;
+                assert!(s.given.iter().any(given), "{}, turn {k}", name(m));
+                heals += 1;
+            }
+        }
+    }
+    assert!(heals > 0, "no heal in the sample");
 }
 
 fn eye() -> Eye {

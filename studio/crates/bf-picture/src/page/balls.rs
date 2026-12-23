@@ -445,7 +445,7 @@ pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
                 dome_shards(arr, c, DOME * r, col, room, u, d.m().seed ^ b.ball as u64);
             }
         }
-        for &(t, _) in lives.heals.iter().filter(|&&(_, i)| i == b.ball) {
+        for &(t, _) in lives.heals.iter().filter(|&&(t, i)| i == b.ball && old(t)) {
             let u = (p - t) / (bar / 4.0);
             if (0.0..1.0).contains(&u) {
                 light_ring(

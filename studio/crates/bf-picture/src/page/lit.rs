@@ -217,7 +217,7 @@ impl<'a> World<'a> {
         let screen = &d.pic.screen;
         let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
         let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
-        let dim = specials::dim(d).max(struck.dim) * (1.0 - sheet);
+        let dim = specials::dim(d, &struck.turns).max(struck.dim) * (1.0 - sheet);
         let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
         let shine = mood.glow_k * (1.0 - sheet);
         for e in emitters.iter_mut().chain(&mut heads) {

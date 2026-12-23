@@ -1762,11 +1762,12 @@ fn lights_out_dims_without_a_flash() {
         let dims: Vec<f64> = (((turn.t_aim - beat) * fps) as usize..=((gone + beat) * fps) as usize)
             .map(|f| {
                 let p = picture_time(&m, f as f64 / fps);
-                specials::dim(&Draw {
+                let d = Draw {
                     pic: &pic,
                     p,
                     view: WHOLE,
-                })
+                };
+                specials::dim(&d, &[])
             })
             .collect();
         assert!(

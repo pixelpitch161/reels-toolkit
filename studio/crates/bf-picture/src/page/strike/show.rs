@@ -1,6 +1,7 @@
 //! A fighter's show ([`Show`]): how its four attacks are drawn, and which show draws which turn.
 
 use bf_barfight::kit::{Level, Trick};
+use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Turn};
 
 use super::fx::Fx;
@@ -175,6 +176,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         let marks = act.marks.filter(|_| b >= 0.0);
         if act.drawn() {
             fx.out.turns.push(k);
+            // (HP coming back is part of the turn, nothing a ball wears after it)
+            let healed = (turn.status.iter()).filter(|st| matches!(st.what, StatusKind::Healed(_)));
+            fx.out.worn.extend(healed.map(|st| (st.ball, st.t)));
             if b >= 0.0 {
                 // (its target ring has done its work: on the one the hit has the place to itself)
                 fx.out.unringed.push(k);

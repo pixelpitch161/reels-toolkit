@@ -144,7 +144,7 @@ pub(crate) struct Struck {
     pub(crate) turns: Vec<usize>,
     /// The turns whose mark on the page a show draws.
     pub(crate) marks: Vec<usize>,
-    /// The balls whose dome, ice or charge a show draws (the ball, and when it was given it).
+    /// The balls whose dome, ice or charge a show draws, or whose HP coming back (the ball, and when it was given it).
     pub(crate) worn: Vec<(usize, f64)>,
     /// The turns whose target ring a show does without.
     pub(crate) unringed: Vec<usize>,
@@ -1061,9 +1061,10 @@ impl Fx {
         }
     }
 
-    /// The lamp goes down by `k` (0 to 0.7), so what glows stands out: for a special, slowly, never as a flicker.
+    /// The lamp goes down by `k`, so what glows stands out: for a special, slowly, never as a flicker. 0.5 is plenty;
+    /// 1, where of the page only a quarter of its light is left, is for LIGHTS OUT alone.
     pub fn dim(&mut self, k: f64) {
-        self.out.dim = self.out.dim.max(k.clamp(0.0, 0.7));
+        self.out.dim = self.out.dim.max(k.clamp(0.0, 1.0));
     }
 
     // ---- the balls
