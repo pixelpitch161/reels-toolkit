@@ -198,7 +198,9 @@ fn checked(name: &str) -> Result<(), String> {
     }
     if let Some((step, at)) = &found.step {
         say(format!(
-            "the whole picture gets brighter or darker by at most {step:.1} levels of 255 from one frame to the next ({at})"
+            "the whole picture gets brighter or darker by at most {:.1} levels of 255 from one frame to the next, where {} \
+             are allowed ({at})",
+            step.by, step.most
         ));
     }
     for fault in &found.faults {

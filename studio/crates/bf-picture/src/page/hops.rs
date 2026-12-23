@@ -144,7 +144,7 @@ impl Blow {
             at,
             free,
             high: if last { LAST } else { HOPS[b.size as usize] } * BALL_R,
-            reach: (ring_reach(b.size, b.popped, last) + PAST) * BALL_R,
+            reach: (ring_reach(b.size, b.bursts(), last) + PAST) * BALL_R,
             flies: if last { LAST_FLIES } else { FLIES },
         }
     }

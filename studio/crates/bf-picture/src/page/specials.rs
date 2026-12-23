@@ -743,7 +743,7 @@ fn swell(arr: &mut Img<f32>, c: (f64, f64), rad: f64, w: f64, col: V3, k: f64) {
 
 /// The balls standing on the page ([`balls::on_page`]) that the turn puts the status `what` on, and when it does.
 fn given(d: &Draw, turn: &Turn, what: StatusKind) -> Vec<(PageBall, f64)> {
-    let standing = balls::on_page(d);
+    let standing = balls::on_page(d, d.p);
     (turn.status.iter())
         .filter(|st| st.what == what)
         .filter_map(|st| {
