@@ -666,11 +666,16 @@ fn feather_shower(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Where the feather of `shot` settles: on top of a ball, or on the page.
-fn seat(shot: &Shot) -> (P, bool) {
+/// Where the feather of `shot` settles: on top of a ball, or on the page (never beside it: the wood does not crack).
+fn seat(s: &Strike, shot: &Shot) -> (P, bool) {
+    const EDGE: f64 = 1.6;
     let (touch, end) = shot.at(1.0);
     let hits = matches!(shot.on, On::Ball | On::Dome);
-    (if hits { off(touch, end, 1.0, 0.0) } else { touch }, hits)
+    let page = (
+        touch.0.clamp(EDGE, s.page.0 - EDGE),
+        touch.1.clamp(EDGE, s.page.1 - EDGE),
+    );
+    (if hits { off(touch, end, 1.0, 0.0) } else { page }, hits)
 }
 
 /// Which way the `i`th feather lies, and leaves: to the right (1) or to the left (-1).
@@ -689,7 +694,7 @@ fn drifts(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, over: P) {
     let lands = s.b - shot.age / s.beat;
     let born = -3.5 + 1.5 * (i_ / (n - 1.0).max(1.0) * 3.0).round() / 3.0;
     let rise = eo(s.on(born, born + 0.8));
-    let (c, hits) = seat(shot);
+    let (c, hits) = seat(s, shot);
     if rise <= 0.0 || (!hits && !fx.seen(c, 3.0) && s.b > lands - 0.4) {
         return;
     }
@@ -715,7 +720,7 @@ fn drifts(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, over: P) {
 /// The `i`th feather has touched. It weighs a ton: the page cracks, whoever stands near is thrown up, and what is under it
 /// is flat, trembles, and tries to lift it: once, twice. Then a breath of air takes it.
 fn settles(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
-    let (c, hits) = seat(shot);
+    let (c, hits) = seat(s, shot);
     if !hits && !fx.seen(c, 3.0) {
         return;
     }
@@ -801,7 +806,7 @@ fn settles(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
 /// What so heavy a feather leaves: the cracks.
 fn sunk(fx: &mut Fx, s: &Strike) {
     for (i, shot) in s.shots.iter().enumerate() {
-        let (c, hits) = seat(shot);
+        let (c, hits) = seat(s, shot);
         if hits && s.b - shot.age / s.beat + 3.0 < s.b && fx.seen(c, 4.0) {
             fx.cracks(c, 2.6, 7, 1.0, 0.5, s.seed + 17 * i as u64);
         }
