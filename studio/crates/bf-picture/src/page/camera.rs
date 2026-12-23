@@ -97,8 +97,8 @@ const CREEP: f64 = 0.006;
 /// and in along a shot.
 const AWAY: f64 = 6.5;
 const LEAN: f64 = 7.5;
-/// Past this many a glide that is tied to the music's beats (off a side whose domes went up, from the K.O. to the winner)
-/// takes half a beat or a beat longer.
+/// Past this many a glide that is tied to something else (to the last beat, off a side whose domes went up; to a shot whose
+/// head the camera keeps up with; to the beats after the K.O., on the way to the winner) takes half a beat or a beat longer.
 const HURRIED: (f64, f64) = (15.0, 22.0);
 
 /// How far round a ball a picture keeps clear, in page units: round the shooter and every ball struck,
@@ -760,10 +760,12 @@ impl<'m> Plan<'m> {
             };
             let want = self.eighths(d2, LEAN);
             let want = if away + want > room { want.min(most) } else { want };
-            // (never so early that the shot's head is left behind: a bank shot is followed from about its bounce on)
+            // (never so early that the shot's head is left behind, if that needs no rush: a bank shot is followed from about
+            // its bounce on)
             let mut lean = want.max(2.0);
+            let least = self.eighths(d2, HURRIED.0).max(2.0);
             let one_shot = Filmed::of(&turn.play) != Filmed::Wide;
-            while one_shot && lean > 2.0 && !self.keeps_up(turn, aim, short, (first - lean * eighth, first)) {
+            while one_shot && lean > least && !self.keeps_up(turn, aim, short, (first - lean * eighth, first)) {
                 lean -= 1.0;
             }
             lean
@@ -1106,13 +1108,17 @@ impl<'m> Plan<'m> {
         (self.framed.iter().find(|f| self.m.turns[f.turn].n == turn.n)).map_or(f64::NEG_INFINITY, |f| f.hit)
     }
 
-    /// When the camera goes back to the opening picture, and when it is there: over the last bar's first three beats; after a
-    /// K.O. in that bar two beats later, and in the time that is left.
+    /// When the camera goes back to the opening picture, and when it is there: over the last bar's first three beats. After a
+    /// K.O. in that bar it stays two beats where there is the time, but goes as soon as the blow has landed where the end is
+    /// two beats away.
     fn back(&self) -> (f64, f64) {
-        let end = f64::from(self.m.clock.bars) * self.bar;
-        let leave = self.m.t_ko.map_or(0.0, |t| self.eighth(t + 2.0 * self.beat));
-        let leave = leave.max(end - self.bar).min(end - 1.5 * self.beat);
-        (leave, (leave + 3.0 * self.beat).min(end - self.beat / 2.0))
+        let (end, beat) = (f64::from(self.m.clock.bars) * self.bar, self.beat);
+        let ko = self.m.t_ko.unwrap_or(0.0);
+        let leave = (self.eighth(ko + 2.0 * beat).max(end - self.bar))
+            .min(end - 2.0 * beat)
+            .max(self.eighth(ko + beat / 4.0));
+        let there = (leave + 3.0 * beat).min(end - beat / 2.0).max(leave + beat / 2.0);
+        (leave, there)
     }
 
     /// A match that ends without a K.O. shows everybody who still stands; the last bar goes back to the opening.

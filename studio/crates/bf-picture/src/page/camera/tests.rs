@@ -3,27 +3,38 @@
 //! what it measured.
 
 use bf_barfight::kit::KITS;
+use bf_barfight::time::clock_at;
+use bf_barfight::{Setup, run};
+use bf_core::fightfile::BarSettings;
 
 use super::*;
-use crate::page::tests::{MATCHES, name, play};
+use crate::page::tests::name;
 
 /// The middle of the free part of the screen, left of the buttons.
 const CENTRE: (f64, f64) = (180.0, 334.0);
 
-/// The matches the camera is measured on: the sample's, and for every number of balls some at the slowest and the
-/// fastest tempo.
+/// The matches the camera is measured on: every kit at least twice, one to four a side, at the slowest tempo a theme
+/// has, the fastest and some between, on Bar Fight's own clock.
 fn many() -> Vec<Match> {
-    let more = (0..40).map(|i| {
-        let (a, b) = (&KITS[(3 * i + 5) % KITS.len()], &KITS[(11 * i + 30) % KITS.len()]);
-        play(
-            a,
-            b,
-            (i % 4) as u8 + 1,
-            [118.0, 76.0, 176.0][i / 4 % 3],
-            7000 + i as u64,
-        )
-    });
-    MATCHES.iter().cloned().chain(more).collect()
+    let n = KITS.len();
+    let bpm = [118.0, 96.0, 172.0, 132.0, 150.0, 104.0, 140.0];
+    let fight = |i: usize| {
+        let kits = [&KITS[i % n], &KITS[(7 * i + 11 + i / n) % n]];
+        let setup = Setup {
+            names: kits.map(|kit| kit.fighter.to_string()),
+            kits,
+            bar: BarSettings {
+                balls: (i % 4) as u8 + 1,
+                ..BarSettings::DEFAULT
+            },
+            clock: clock_at(bpm[i % bpm.len()]),
+            handicap: [1.0, 1.0],
+            dmg_scale: 1.0,
+            seed: 1000 + i as u64,
+        };
+        run(&setup, true)
+    };
+    (0..120).map(fight).collect()
 }
 
 /// Each frame of the match at 30 a second from `from` to `to`: its time and its view.
@@ -266,9 +277,13 @@ fn it_glides_on_the_grid_and_comes_home() {
                 assert!(on_grid(a.t) && (on_grid(b.t) || punch), "{} is off the grid", what());
             }
         }
-        for w in frames(&keys, 0.0, 60.99).collect::<Vec<_>>().windows(2) {
-            let by = way_px(w[0].1, w[1].1);
-            assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
+        // (a K.O. in the last bar leaves no time to go home gently)
+        let end = f64::from(m.clock.bars) * m.clock.bar;
+        if m.t_ko.is_none_or(|t| t < end - m.clock.bar) {
+            for w in frames(&keys, 0.0, 60.99).collect::<Vec<_>>().windows(2) {
+                let by = way_px(w[0].1, w[1].1);
+                assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
+            }
         }
         assert_eq!(cam_at(&keys, 0.0), cam_at(&keys, 60.99), "{}: the loop", name(&m));
     }
