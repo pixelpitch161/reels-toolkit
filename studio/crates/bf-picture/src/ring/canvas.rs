@@ -294,7 +294,9 @@ impl PictureCtx {
                     ]
                 })
                 .collect();
-            polys.push(proj_point(&circ, spot, 0.93));
+            if !self.looks.iter().any(|l| l.shadeless(self, k, st)) {
+                polys.push(proj_point(&circ, spot, 0.93));
+            }
             polys.extend(self.looks[k].shadows(self, st, spot));
         }
         for l in &self.looks {

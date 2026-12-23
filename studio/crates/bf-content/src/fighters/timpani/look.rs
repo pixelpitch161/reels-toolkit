@@ -12,13 +12,16 @@ use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::fx::Emit;
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Fx, Look, Phase, Spark};
+use bf_picture::look::{DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Spark};
 use bf_picture::np;
+use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::ui::DrawLog;
 
+use super::saucer::Saucer;
 use super::state::{self, Boom, Hop};
 
 /// The same moves with the bold effects.
@@ -146,6 +149,8 @@ pub struct TimpaniLook {
     booms: Vec<Boom>,
     slides: Vec<(f64, f64)>,
     full: Option<f64>,
+    /// The second form ([`super::saucer`]), when it fights in it: everything is its then.
+    saucer: Option<Saucer>,
 }
 
 impl std::fmt::Debug for TimpaniLook {
@@ -203,9 +208,14 @@ impl TimpaniLook {
 }
 
 impl Look for TimpaniLook {
-    /// Its own panel on the VS card ([`crate::fighters::shared::panels::timpani`]).
+    /// Its own panel on the VS card: the second form's night over a field, the first's hammered copper
+    /// ([`crate::fighters::shared::panels::timpani`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::timpani(base);
+        if self.saucer.is_some() {
+            super::saucer::panel::paint(base);
+        } else {
+            crate::fighters::shared::panels::timpani(base);
+        }
     }
 
     fn shards(&self) -> Vec<String> {
@@ -234,9 +244,13 @@ impl Look for TimpaniLook {
         self.booms = state::booms(ev, k);
         self.slides = state::slides(ev, k);
         self.full = state::full_set(ev, k);
+        self.saucer = Saucer::of(p, k);
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(q) = &self.saucer {
+            return q.state(p, kk, st, t, phase);
+        }
         if p.bold {
             return self.bold_state(p, kk, st, t, phase);
         }
@@ -263,6 +277,9 @@ impl Look for TimpaniLook {
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(q) = &self.saucer {
+            return q.shake(e);
+        }
         match (e.kind.as_str(), how(e)) {
             ("hit", "kettle") if owner(e) == self.k => Some(0.3),
             ("hit", "interval") if owner(e) == self.k => Some(0.7),
@@ -373,6 +390,9 @@ impl Look for TimpaniLook {
 
     /// The kettles and their rings, on the floor under the balls.
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(q) = &self.saucer {
+            return q.canvas_overlay(p, f, arr);
+        }
         if p.bold {
             return self.bold_canvas_overlay(p, f, arr);
         }
@@ -396,7 +416,7 @@ impl Look for TimpaniLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+        if p.bold && self.saucer.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
@@ -408,7 +428,7 @@ impl Look for TimpaniLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if p.bold && self.saucer.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -419,7 +439,59 @@ impl Look for TimpaniLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if let Some(q) = &self.saucer {
+            return q.bold_hit_size(e, by_damage);
+        }
         Self::bold_hit(e, by_damage)
+    }
+
+    // ---------------------------------------------------------------- the second form's own
+
+    fn teleports(&self) -> bool {
+        self.saucer.is_some()
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.saucer.as_ref().is_some_and(|q| q.hides_hp(p, kk, t))
+    }
+
+    fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        self.saucer.as_ref().is_some_and(|q| q.hides_shard(p, cam, at, t))
+    }
+
+    fn ball_late(&self, p: &PictureCtx, kk: usize, f: &FrameCtx<'_>, st: &BallState) -> bool {
+        self.saucer.as_ref().is_some_and(|q| q.ball_late(p, kk, f, st))
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.saucer {
+            Some(q) => q.rope(e),
+            None => DefaultLook.rope(p, e),
+        }
+    }
+
+    fn hit_name(&self, _p: &PictureCtx, e: &Event) -> Option<&'static str> {
+        self.saucer.as_ref().and_then(|q| q.hit_name(e))
+    }
+
+    fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        self.saucer.as_ref().map_or_else(Vec::new, |q| q.items_ball(p, f, st))
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.saucer.as_ref().map_or_else(Vec::new, |q| q.items_free(p, f))
+    }
+
+    fn draw_item(&self, _p: &PictureCtx, _f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(q) = &self.saucer {
+            q.draw_item(fr, payload);
+        }
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(q) = &self.saucer {
+            q.after_post(p, img, f, drawn);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

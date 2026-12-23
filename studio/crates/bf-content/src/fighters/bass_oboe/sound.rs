@@ -33,7 +33,7 @@ use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique};
 
 use super::voice::{self, Art};
 
-mod foley;
+pub(crate) mod foley;
 
 /// The name the part's errors carry.
 const H: &str = "BASS OBOE";

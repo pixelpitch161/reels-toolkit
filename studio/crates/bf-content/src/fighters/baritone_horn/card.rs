@@ -1,24 +1,24 @@
-//! BARITONE HORN's card: what the Match-up corner card and the Music screen say about it. Written for the Studio
-//! (design `docs/superpowers/specs/2026-12-02-baritone-horn-fighter-design.md`).
+//! BARITONE HORN's card: what the Match-up corner card and the Music screen say about it. The weapon and its abilities
+//! are the reworked Baritone Horn's (its second form, `docs/studio/2026-12-23-baritone-horn-rework-design.md`), the one a
+//! new fight gets; the rest is as it was written for its first form.
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "Triad",
-    text: "Every bar its three silver valve caps pop off one beat at a time and land round the enemy: root, third, \
-           fifth. On beat four the chord sounds and the triangle between the caps hits whatever is inside. Every \
-           chord that lands makes the next triangle wider.",
+    weapon: "The cape",
+    text: "A bullfighter who never lifts a finger, and it is the enemy that wears the horns. It shakes its cape, the \
+           enemy gallops into it and crashes into the ropes all by itself, right on the note the horn left out. Every \
+           clean pass is ruder than the one before, until the twelfth, when the enemy tosses it into the air.",
     abilities: [
-        "Inversion: the caps land at once, fire through the middle one by one, and the flipped triangle rings",
-        "Suspension: strings from the caps hold the enemy still for two beats, then the chord resolves",
-        "A rope of notes, one for every hit it has taken, when its name is got wrong below 250 HP",
+        "Point taken: a fence stands behind the cape; the enemy's horns stick in it, and it takes off with a plank",
+        "Love at first sight: a real bull climbs into the ring, falls in love with the enemy, and sits on it",
+        "The rose: it pulls the ring's canvas out from under the enemy and folds it into a giant rose, below 250 HP",
     ],
     colour: "Band-jacket wine",
     usually_plays: "Harmony",
-    music_title: "Baritone horn, the inner voice",
-    music_text: "It fills in the chord: each cap that lands plays its note of the harmony, root, third, fifth, and \
-                 beat four is the whole chord.",
+    music_title: "Baritone horn, the toreador",
+    music_text: "It plays the bullfighter's song from Carmen and stops one note short; the enemy's crash is that note.",
     can_play_bass: false,
     // There is no baritone horn emoji: the trumpet, its brass cousin.
     emoji: "\u{1F3BA}",

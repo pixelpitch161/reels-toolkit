@@ -192,10 +192,23 @@ static TIMPANI: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["kettle"],
         lights: &["kettle_boom"],
-        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes
-        moves: &[("PEDAL SLIDE", 1.2), ("FULL SET", 0.0), ("CROSS-STICKING", 0.0)],
+        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes. The second form's
+        // specials are scenes of their own, with their own strokes: it rests through them
+        moves: &[
+            ("PEDAL SLIDE", 1.2),
+            ("FULL SET", 0.0),
+            ("CROSS-STICKING", 0.0),
+            ("HOLY COW", 0.0),
+            ("CROP CIRCLE", 0.0),
+            ("MOTHERSHIP", 0.0),
+        ],
         sounds: &[("pedal_slide", 1.2)],
-        beats: &[("full_set", 1.25)],
+        beats: &[
+            ("full_set", 1.25),
+            ("tkb_start", 8.0),
+            ("tkc_start", 8.0),
+            ("tkd_start", 14.0),
+        ],
     },
     aside: &[
         (
@@ -481,12 +494,27 @@ static BASS_DRUM: Idiom = Idiom {
     heavy_hit: &[],
     restrike: 0.8,
     reads: Reads {
-        plain_hits: &["roll"],
+        plain_hits: &["roll", "trap", "kick", "net", "post", "wide", "bicycle", "bonk"],
         lights: &[],
-        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn
-        moves: &[("HEARTBEAT", 0.6), ("DRUM ROLL", 2.0), ("1812 OVERTURE", 3.0)],
+        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn. (Its second form: how
+        // long FOUL PLAY, DRUM HEAD and SUDDEN DEATH last is in beats, below)
+        moves: &[
+            ("HEARTBEAT", 0.6),
+            ("DRUM ROLL", 2.0),
+            ("1812 OVERTURE", 3.0),
+            ("FOUL PLAY", 0.0),
+            ("DRUM HEAD", 0.0),
+            ("SUDDEN DEATH", 0.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // the second form is the groove itself: tip-tap, DOOM, the KICK, and what comes of it
+        beats: &[
+            ("bd_tap", 3.0),
+            ("bd_slide", 3.0),
+            ("bdf_start", 7.0),
+            ("bdh_start", 8.0),
+            ("bds_start", 15.0),
+        ],
     },
     aside: &[
         (

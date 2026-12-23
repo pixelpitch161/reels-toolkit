@@ -15,16 +15,20 @@
 
 pub mod alto;
 pub mod alto_clarinet;
+pub mod baritone;
+pub mod bdrum;
 pub mod bflute;
 pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cello;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
 pub mod flute;
 pub mod glockenspiel;
+pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -35,8 +39,10 @@ pub mod soprillo;
 pub mod starter;
 pub mod subsax;
 pub mod tells;
+pub mod tenor;
 #[cfg(test)]
 mod tests;
+pub mod timpani;
 pub mod tuba;
 pub mod ukulele;
 pub mod vibraphone;
@@ -201,8 +207,20 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What a UKULELE in its second form remembers, per fighter, with its specials.
     pub ukulele: [ukulele::State; 2],
+    /// What a CELLO in its second form remembers, per fighter, with its specials.
+    pub cello: [cello::State; 2],
+    /// What each BARITONE HORN of the second form remembers ([`baritone`]).
+    pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// The second form's TENOR SAX ([`tenor`]).
+    pub tenor: [tenor::State; 2],
+    /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
+    pub bdrum: [bdrum::State; 2],
+    /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
+    pub timpani: [timpani::State; 2],
+    /// What a HARP in its second form remembers, per fighter, with its specials.
+    pub harp: [harp::State; 2],
 }
 
 impl State {
@@ -238,7 +256,13 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             ukulele: [ukulele::State::default(), ukulele::State::default()],
+            cello: [cello::State::default(), cello::State::default()],
+            baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            tenor: [tenor::State::default(), tenor::State::default()],
+            bdrum: [bdrum::State::default(), bdrum::State::default()],
+            timpani: [timpani::State::default(), timpani::State::default()],
+            harp: [harp::State::default(), harp::State::default()],
         }
     }
 }

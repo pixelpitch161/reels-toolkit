@@ -550,7 +550,9 @@ impl TitleCard {
             let flare = py_min(1.0, (t - ts) / 0.06) * dmath::exp(-py_max(0.0, t - ts - 0.06) / 0.2);
             let glow = 0.25 + 0.5 * flare;
             let (glass, col) = (self.glass[side], self.colors[side]);
+            self.wear(side, 0, &mut layer, &mut alpha, (cx, cy, r));
             panels::draw_big_ball(&mut layer, &mut alpha, &self.sprites[side], glass, cx, cy, r, glow, col);
+            self.wear(side, 1, &mut layer, &mut alpha, (cx, cy, r));
         }
         if side == 0 {
             self.tag(&mut layer, &mut alpha);
@@ -726,6 +728,7 @@ impl TitleCard {
             let n = ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1);
             let small = resized(spr, n);
             let mut alpha: Img<f64> = Img::new(W, H, 1);
+            self.wear(side, 0, out, &mut alpha, (cx, cy, r));
             panels::draw_big_ball(
                 out,
                 &mut alpha,
@@ -737,6 +740,34 @@ impl TitleCard {
                 0.25,
                 self.colors[side],
             );
+            self.wear(side, 1, out, &mut alpha, (cx, cy, r));
+        }
+    }
+
+    /// What the ball of `side` wears behind it (`n` 0) or in front of it (1), if its look gives it something, for a ball
+    /// at `(cx, cy)` of radius `r`.
+    fn wear(&self, side: usize, n: usize, layer: &mut RgbF, alpha: &mut Img<f64>, (cx, cy, r): (f64, f64, f64)) {
+        let Some(worn) = &self.worn[side] else { return };
+        let pic = &worn[n];
+        let k = r / self.layout.balls[side].r;
+        let half = pic.w as f64 / 2.0;
+        let far = (half * k).ceil() as i32 + 1;
+        let (mx, my) = (cx.round() as i32, cy.round() as i32);
+        for y in (my - far).max(0)..(my + far).min(layer.h as i32) {
+            for x in (mx - far).max(0)..(mx + far).min(layer.w as i32) {
+                let u = (f64::from(x) + 0.5 - cx.round()) / k + half;
+                let v = (f64::from(y) + 0.5 - cy.round()) / k + half;
+                if u < 0.0 || v < 0.0 || u >= pic.w as f64 || v >= pic.h as f64 {
+                    continue;
+                }
+                let c = pic.px(u as usize, v as usize);
+                if c[3] > 0 {
+                    for (d, &s) in layer.px_mut(x as usize, y as usize).iter_mut().zip(&c[..3]) {
+                        *d = f64::from(s);
+                    }
+                    alpha.px_mut(x as usize, y as usize)[0] = 1.0;
+                }
+            }
         }
     }
 }

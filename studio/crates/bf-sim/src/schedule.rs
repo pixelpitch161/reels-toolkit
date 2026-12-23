@@ -320,7 +320,7 @@ impl Schedule {
         }
         // 5894 to 5899: crowd
         fight.socket("setup.crowd");
-        for k in which(fight, crowd::is) {
+        for k in which(fight, crowd::plays) {
             crowd::setup(fight, k);
         }
         // 5900 to 5905: drill
@@ -508,6 +508,18 @@ impl Schedule {
                 if crate::brain::ukulele::on(fight, k) {
                     crate::brain::ukulele::beat(fight, k, self.kb);
                 }
+                if crate::brain::cello::on(fight, k) {
+                    crate::brain::cello::beat(fight, k, self.kb);
+                }
+                if crate::brain::bdrum::on(fight, k) {
+                    crate::brain::bdrum::beat(fight, k, self.kb);
+                }
+                if crate::brain::baritone::on(fight, k) {
+                    crate::brain::baritone::beat(fight, k, self.kb);
+                }
+                if crate::brain::harp::on(fight, k) {
+                    crate::brain::harp::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -532,7 +544,10 @@ impl Schedule {
                 if line::is(fight, k) {
                     line::beat(fight, k, self.kb);
                 } else if trap::is(fight, k) {
-                    trap::beat(fight, k, self.kb);
+                    // the second form's HARP is a seal and lays no strings (`brain::harp`)
+                    if !crate::brain::harp::on(fight, k) {
+                        trap::beat(fight, k, self.kb);
+                    }
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -705,7 +720,17 @@ impl Schedule {
         self.counter(fight, tiptoe::is, |s| &mut s.n16h, tiptoe::tick);
         // 6060 to 6064: grapple
         fight.socket("tick.grapple");
-        self.counter(fight, grapple::is, |s| &mut s.n16g, grapple::tick);
+        self.counter(
+            fight,
+            grapple::is,
+            |s| &mut s.n16g,
+            |f, k, k16| {
+                // the second form's CELLO is an archer: no rush, no hold
+                if !crate::brain::cello::on(f, k) {
+                    grapple::tick(f, k, k16);
+                }
+            },
+        );
         // 6065 to 6069: walk
         fight.socket("tick.walk");
         self.counter(fight, walk::is, |s| &mut s.n16k, walk::tick);
@@ -726,13 +751,19 @@ impl Schedule {
         self.counter(fight, spotlight::is, |s| &mut s.n16s, spotlight::tick);
         // 6081 to 6085: crowd
         fight.socket("tick.crowd");
-        self.counter(fight, crowd::is, |s| &mut s.n16c, crowd::tick);
+        self.counter(fight, crowd::plays, |s| &mut s.n16c, crowd::tick);
         // 6086 to 6090: drill
         fight.socket("tick.drill");
         self.counter(fight, drill::is, |s| &mut s.n16d, drill::tick);
         // 6091 to 6095: roll_charge (on `n16r`, the counter the older `rattle` shares)
         fight.socket("tick.roll_charge");
-        self.counter(fight, roll_charge::is, |s| &mut s.n16r, roll_charge::tick);
+        self.counter(
+            fight,
+            // (the second form's BASS DRUM kicks: `brain::bdrum`)
+            |f, k| roll_charge::is(f, k) && !crate::brain::bdrum::on(f, k),
+            |s| &mut s.n16r,
+            roll_charge::tick,
+        );
         // CORNET's plunger (`n16p`, a from-scratch fighter)
         fight.socket("tick.plunger");
         self.counter(fight, plunger::is, |s| &mut s.n16p, plunger::tick);
@@ -759,8 +790,13 @@ impl Schedule {
         self.counter(fight, serpent::is, |s| &mut s.n16op, serpent::tick);
         // BASS GUITAR's picks (a Studio kind, no socket)
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
-        // BARITONE HORN's triads (a Studio kind, no socket)
-        self.counter(fight, triad::is, |s| &mut s.n16bh, triad::tick);
+        // BARITONE HORN's triads (a Studio kind, no socket; its second form has none)
+        self.counter(
+            fight,
+            |f, k| triad::is(f, k) && !crate::brain::baritone::on(f, k),
+            |s| &mut s.n16bh,
+            triad::tick,
+        );
         // BASS SAX's pads (a Studio kind, no socket)
         self.counter(fight, bumpers::is, |s| &mut s.n16bs, bumpers::tick);
         // ENGLISH HORN's swans (a Studio kind, no socket)
@@ -900,6 +936,21 @@ impl Schedule {
             if crate::brain::ukulele::on(fight, k) {
                 crate::brain::ukulele::step(fight, k, dt);
             }
+            if crate::brain::tenor::on(fight, k) {
+                crate::brain::tenor::step(fight, k, dt);
+            }
+            if crate::brain::cello::on(fight, k) {
+                crate::brain::cello::step(fight, k, dt);
+            }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
+            if crate::brain::baritone::on(fight, k) {
+                crate::brain::baritone::step(fight, k, dt);
+            }
+            if crate::brain::harp::on(fight, k) {
+                crate::brain::harp::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1032,7 +1083,7 @@ impl Schedule {
         }
         // 6175 to 6176
         fight.socket("later.grapple");
-        for k in which(fight, grapple::is) {
+        for k in which(fight, |f, k| grapple::is(f, k) && !crate::brain::cello::on(f, k)) {
             grapple::step(fight, k, dt);
         }
         // 6177 to 6178
@@ -1060,7 +1111,7 @@ impl Schedule {
         }
         // 6185 to 6186
         fight.socket("later.crowd");
-        for k in which(fight, crowd::is) {
+        for k in which(fight, crowd::plays) {
             crowd::step(fight, k, dt);
         }
         // 6187 to 6188
@@ -1071,7 +1122,11 @@ impl Schedule {
         // 6189 to 6190
         fight.socket("later.roll_charge");
         for k in which(fight, roll_charge::is) {
-            roll_charge::step(fight, k, dt);
+            if crate::brain::bdrum::on(fight, k) {
+                crate::brain::bdrum::step(fight, k, dt);
+            } else {
+                roll_charge::step(fight, k, dt);
+            }
         }
         // 6191 to 6192: `if getattr(self, 'notes', None)` (VIOLA's whole notes, milestone 4)
         fight.socket("later.notes");
@@ -1160,9 +1215,20 @@ impl Schedule {
         crate::brain::vibraphone::hold(fight);
         // and whoever a UKULELE carries: the enemy on its way, itself on the enemy's back
         crate::brain::ukulele::hold(fight);
+        // and whoever a CELLO has on its arrow or in a special
+        crate::brain::cello::hold(fight);
+        // and whoever a BASS DRUM of the second form has at its boot
+        crate::brain::bdrum::hold(fight);
+        // and so with whoever runs after a BARITONE HORN's cape
+        crate::brain::baritone::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
+
+        // the same for a HARP's (form 2), and for the seal itself in a special of its own
+        crate::brain::harp::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

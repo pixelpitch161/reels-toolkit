@@ -20,7 +20,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{CanvasCtx, FrameCtx, Fx, Look, Phase, Pic, Spark};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
@@ -28,7 +28,9 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::title::layout;
+use bf_picture::ui::{DrawLog, HudPart, HudSide};
 
+use super::form2::GooseLook;
 use super::state;
 use crate::fighters::shared::reeds::{self, INK, Num};
 
@@ -185,6 +187,8 @@ pub struct TenorSaxLook {
     n0: Option<f64>,
     /// `self.cfg['weapon']['n_max']`: the pips of the hype meter.
     n_max: Option<f64>,
+    /// Its second form's look, in a fight that gives it that form: every hook below is that one's then.
+    goose: Option<GooseLook>,
 }
 
 impl TenorSaxLook {
@@ -260,6 +264,9 @@ fn lerp3(w0: V3, w1: V3, u: f64) -> V3 {
 impl Look for TenorSaxLook {
     /// `['brass'] * 6 + ['key'] * 4 + ['pearl'] * 3`.
     fn shards(&self) -> Vec<String> {
+        if let Some(g) = &self.goose {
+            return g.shards();
+        }
         [("brass", 6), ("key", 4), ("pearl", 3)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -267,34 +274,59 @@ impl Look for TenorSaxLook {
     }
 
     fn spark_big(&self) -> &[&str] {
+        if let Some(g) = &self.goose {
+            return g.spark_big();
+        }
         &["throw", "dive", "strut"]
     }
 
     fn spark_flash(&self) -> &[&str] {
+        if let Some(g) = &self.goose {
+            return g.spark_flash();
+        }
         &["dive"]
     }
 
     fn flash_hits(&self) -> &[&str] {
+        if let Some(g) = &self.goose {
+            return g.flash_hits();
+        }
         &["throw", "dive"]
     }
 
     fn fringe_hits(&self) -> &[&str] {
+        if let Some(g) = &self.goose {
+            return g.fringe_hits();
+        }
         &["dive"]
     }
 
     fn quiet_hits(&self) -> &[&str] {
+        if let Some(g) = &self.goose {
+            return g.quiet_hits();
+        }
         &[]
     }
 
     fn rope_kinds(&self) -> &[(&str, f64)] {
+        if let Some(g) = &self.goose {
+            return g.rope_kinds();
+        }
         &[("stagedive", 1.0)]
     }
 
     fn sprite_k(&self) -> f64 {
+        if let Some(g) = &self.goose {
+            return g.sprite_k();
+        }
         0.86
     }
 
     fn title_pattern(&self, base: &mut RgbF) {
+        if let Some(g) = &self.goose {
+            g.title_pattern(base);
+            return;
+        }
         title_pattern(base);
     }
 
@@ -311,6 +343,7 @@ impl Look for TenorSaxLook {
     /// `k`. For its own side `cfg` is `p.cfg[k]`, and this is `setup`.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.goose = GooseLook::of(p, k);
         (self.n0, self.n_max) = match &cfg.weapon {
             WeaponCfg::Crowd(w) => (Some(w.n0), Some(w.n_max)),
             _ => (None, None),
@@ -368,7 +401,11 @@ impl Look for TenorSaxLook {
     }
 
     // ------------------------------------------------------------ state: the pose hop, the dive's flight path
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(g) = &self.goose {
+            g.state(p, kk, st, t, phase, gl);
+            return;
+        }
         if p.bold {
             // the strut's bounce and the pose's stretch first; the rest is the same
             self.bold_state(p, kk, st, t, phase);
@@ -418,11 +455,17 @@ impl Look for TenorSaxLook {
     }
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        if let Some(g) = &self.goose {
+            return g.hides_hp(p, kk, t);
+        }
         kk == self.k && self.dive_at(self.ta(p, t)).is_some()
     }
 
     // ------------------------------------------------------------ events -> camera, sparks
-    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(g) = &self.goose {
+            return g.shake(p, e);
+        }
         match e.kind.as_str() {
             "dive_land" => Some(2.2),
             "dive_hit" => Some(2.0),
@@ -432,7 +475,10 @@ impl Look for TenorSaxLook {
         }
     }
 
-    fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(g) = &self.goose {
+            return g.rope(p, e);
+        }
         if e.kind != "ability" {
             return None;
         }
@@ -443,7 +489,10 @@ impl Look for TenorSaxLook {
         }
     }
 
-    fn spark(&self, _p: &PictureCtx, e: &Event) -> Spark {
+    fn spark(&self, p: &PictureCtx, e: &Event) -> Spark {
+        if let Some(g) = &self.goose {
+            return g.spark(p, e);
+        }
         match how(e) {
             "throw" => ([255.0, 140.0, 100.0], 10, 2.2, 0.28),
             "dive" => ([255.0, 190.0, 120.0], 18, 3.6, 0.36),
@@ -451,7 +500,10 @@ impl Look for TenorSaxLook {
         }
     }
 
-    fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
+    fn hit_glow(&self, p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
+        if let Some(g) = &self.goose {
+            return g.hit_glow(p, e);
+        }
         match how(e) {
             "dive" | "strut" => Some((16.0, 0.4)),
             "throw" => Some((9.0, 0.3)),
@@ -461,6 +513,10 @@ impl Look for TenorSaxLook {
 
     // ------------------------------------------------------------ effects
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
+        if let Some(g) = &self.goose {
+            g.fx_setup(p, fx);
+            return;
+        }
         let k = self.k;
         let col = p.fl_col[k];
         for th in &self.throws {
@@ -581,6 +637,10 @@ impl Look for TenorSaxLook {
     }
 
     fn fx_event(&self, p: &PictureCtx, fx: &mut Fx, e: &Event) {
+        if let Some(g) = &self.goose {
+            g.fx_event(p, fx, e);
+            return;
+        }
         if how(e) == "strut" {
             let who = bf_picture::ring::owner(e).unwrap_or(0);
             fx.bu
@@ -589,6 +649,10 @@ impl Look for TenorSaxLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        if let Some(g) = &self.goose {
+            g.ko_fx(p, fx, pos);
+            return;
+        }
         let brass = Emit {
             n: Some(18),
             col: Some(vec![AMBER, KEYG, [255.0, 230.0, 180.0]]),
@@ -607,6 +671,10 @@ impl Look for TenorSaxLook {
 
     // ------------------------------------------------------------ the canvas: the catwalk, the throws' shadows
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if let Some(g) = &self.goose {
+            g.canvas(p, ic, c);
+            return;
+        }
         if p.bold {
             return self.bold_canvas(p, ic, c);
         }
@@ -658,6 +726,10 @@ impl Look for TenorSaxLook {
     }
 
     fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if let Some(g) = &self.goose {
+            g.canvas_after(p, ic, c);
+            return;
+        }
         if p.bold {
             return self.bold_canvas_after(p, ic, c);
         }
@@ -682,6 +754,10 @@ impl Look for TenorSaxLook {
     }
 
     fn canvas_wave(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, w: &Wave) {
+        if let Some(g) = &self.goose {
+            g.canvas_wave(p, ic, c, w);
+            return;
+        }
         if p.bold {
             return self.bold_canvas_wave(p, ic, c, w);
         }
@@ -708,7 +784,11 @@ impl Look for TenorSaxLook {
 
     // ------------------------------------------------------------ over the ring: the throws in flight, honk
     // lines, the hype pips, the crowd's hands under a stage diver
-    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if let Some(g) = &self.goose {
+            g.over_ring(p, f, fr, arr, depth);
+            return;
+        }
         if p.bold {
             return self.bold_over_ring(p, f, arr);
         }
@@ -856,26 +936,40 @@ impl Look for TenorSaxLook {
         }
     }
 
-    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
+    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(g) = &self.goose {
+            g.after_grade(p, img, f, drawn);
+            return;
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
 
     fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        if let Some(g) = &self.goose {
+            return g.crowd_laugh(p, t);
+        }
         if p.bold { self.bold_crowd(p, t) } else { None }
     }
 
     fn bold_hit_size(
         &self,
-        _p: &PictureCtx,
+        p: &PictureCtx,
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if let Some(g) = &self.goose {
+            return g.bold_hit_size(p, e, by_damage);
+        }
         Self::bold_hit(e, by_damage)
     }
 
-    fn shimmer(&self, _p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64, w: &Wave) {
+    fn shimmer(&self, p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64, w: &Wave) {
+        if let Some(g) = &self.goose {
+            g.shimmer(p, img, cam, t, w);
+            return;
+        }
         if w.kind == "dive" && w.owner == self.k {
             let c = scene::to_world(w.cx, w.cz, 0.05);
             img.shimmer_world(cam, c, w.r, 0.4, 2.2, t, 1.0 - w.r / w.rmax, w.owner as f64);
@@ -885,7 +979,7 @@ impl Look for TenorSaxLook {
     // ------------------------------------------------------------ its parts (K.O. shatter)
     fn draw_shard(
         &self,
-        _p: &PictureCtx,
+        p: &PictureCtx,
         arr: &mut Img<f32>,
         cam: &Cam,
         kind: &str,
@@ -894,6 +988,10 @@ impl Look for TenorSaxLook {
         size: f64,
         curl: f64,
     ) {
+        if let Some(g) = &self.goose {
+            g.draw_shard(p, arr, cam, kind, pos, rot, size, curl);
+            return;
+        }
         let d = [dmath::cos(rot), dmath::sin(rot)];
         let nn = [-d[1], d[0]];
         let c = [pos[0], pos[2]];
@@ -956,6 +1054,77 @@ impl Look for TenorSaxLook {
                 reeds::blend(arr, &reeds::mask(&[], &[sp], 3), AMBER.map(|v| v * shade), Num::Py(1.0));
             }
         }
+    }
+
+    // ------------------------------------------------------------ the second form's own hooks
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(g) = &self.goose {
+            g.canvas_overlay(p, f, arr);
+        }
+    }
+
+    fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        self.goose.as_ref().map_or_else(Vec::new, |g| g.items_ball(p, f, st))
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.goose.as_ref().map_or_else(Vec::new, |g| g.items_free(p, f))
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(g) = &self.goose {
+            g.draw_item(p, f, fr, payload);
+        }
+    }
+
+    fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, drawn: &[DrawnBall]) {
+        if let Some(g) = &self.goose {
+            g.glows(p, f, fr, drawn);
+        }
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if let Some(g) = &self.goose {
+            g.rope_give(p, s, y, t, u, disp);
+        }
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        self.goose
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.before_rings(p, f, depth))
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(g) = &self.goose {
+            g.after_post(p, img, log, f, drawn);
+        }
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.goose.as_ref()?.title_worn(side, r)
+    }
+
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(g) = &self.goose {
+            g.over_ui(p, img, log, f, drawn);
+        }
+    }
+
+    fn word_gap(&self, p: &PictureCtx, word: &str, t: f64) -> Option<usize> {
+        self.goose.as_ref()?.word_gap(p, word, t)
+    }
+
+    fn foe_hud(&self, p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        self.goose.as_ref().is_some_and(|g| g.foe_hud(p, img, part, at, t))
+    }
+
+    fn foe_bar_off(&self, p: &PictureCtx, t: f64) -> bool {
+        self.goose.as_ref().is_some_and(|g| g.foe_bar_off(p, t))
+    }
+
+    fn ends_number(&self, p: &PictureCtx, t0: f64) -> Option<f64> {
+        self.goose.as_ref()?.ends_number(p, t0)
     }
 }
 

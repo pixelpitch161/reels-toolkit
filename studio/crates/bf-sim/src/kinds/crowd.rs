@@ -188,6 +188,11 @@ pub fn is(f: &Fight, k: usize) -> bool {
     matches!(f.balls[k].cfg.weapon, WeaponCfg::Crowd(_))
 }
 
+/// Whether fighter `k` really fights with its crowd: the second form's TENOR SAX (`brain::tenor`) does not.
+pub fn plays(f: &Fight, k: usize) -> bool {
+    is(f, k) && !crate::brain::tenor::on(f, k)
+}
+
 /// The crowd pleaser's weapon settings (`B.w`).
 ///
 /// # Panics
