@@ -239,9 +239,10 @@ fn it_gets_its_wrench_round_everybody() {
         let t0 = f.rules.t_fight;
         while f.t < t0 + 48.0 && f.winner.is_none() {
             sched.step(&mut f);
-            // (some of the others lean over the ropes in moves of their own, and carry it there)
+            // (some of the others lean over the ropes in moves of their own, and carry it there; a BASS DRUM kicks it into
+            // the net of its goal behind them)
             for (i, b) in f.balls.iter().enumerate() {
-                let over = if i == 0 && !b.held { 0.3 } else { 1.0 };
+                let over = if i == 0 && !b.held && !b.carried { 0.3 } else { 1.0 };
                 let out = b.p[0].abs().max(b.p[1].abs()) - f.rules.a.max(3.0) - over;
                 assert!(
                     out < 1e-6,
