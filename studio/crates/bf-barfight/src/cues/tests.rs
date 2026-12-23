@@ -71,7 +71,7 @@ fn a_turns_list_keeps_the_rules() {
                 assert_eq!(c.beat, (c.beat / SIXTEENTH).round() * SIXTEENTH);
             }
             let mut struck: Vec<f64> = (turn.hits.iter().map(|h| h.t))
-                .chain(turn.bites.iter().map(|b| b.t))
+                .chain(turn.bites.iter().filter(|b| !b.on_way).map(|b| b.t))
                 .map(|t| (t - turn.t_one) / (m.clock.bar / 4.0))
                 .collect();
             struck.sort_by(f64::total_cmp);

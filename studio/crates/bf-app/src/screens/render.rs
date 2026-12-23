@@ -107,7 +107,7 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::LoopPoint => "The last frame flows into the first",
         StepKey::Verify => "Length and loop again, on the mp4",
         StepKey::BeatGrid => "Every hit on its beat of the music",
-        StepKey::KoWindow => "The K.O. counts between 0:49 and 0:53",
+        StepKey::KoWindow => "The K.O. counts between 0:48.5 and 0:53.5",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
     }
 }

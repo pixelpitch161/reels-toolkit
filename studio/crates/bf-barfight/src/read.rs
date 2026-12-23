@@ -27,7 +27,8 @@ pub struct Blow {
     pub t: f64,
     /// Where, on the page.
     pub at: [f64; 2],
-    /// The way it goes there, a unit long; [0, 0] for damage left on the ball earlier, which comes from no side.
+    /// The way it goes there, a unit long; [0, 0] for a blow that comes from no side: damage left on the ball earlier, a
+    /// rewind's.
     pub way: [f64; 2],
     /// The hit it is (its place in [`Turn::hits`]); `None` for a blow on cover.
     pub hit: Option<usize>,
@@ -43,16 +44,17 @@ pub enum How {
         /// Its place among them.
         trace: usize,
     },
-    /// A blast or a splash reached it from here.
+    /// It came through the air from here: a blast's ring or a splash from its middle, what was left of a blow from the ball
+    /// it popped, a blow thrown back from the ball under the dome.
     Splash {
-        /// The blast's middle.
+        /// Where from.
         from: [f64; 2],
     },
-    /// A wave rolled to it from the page's middle line.
-    FromMiddleLine,
+    /// A wave rolled to it, along [`Blow::way`].
+    Rolled,
     /// It fell from above.
     FromAbove,
-    /// A shot flew into the cover there: this one of [`Turn::traces`].
+    /// A shot flew into cover there, and on: this one of [`Turn::traces`].
     Cover {
         /// Its place among them.
         trace: usize,
@@ -127,13 +129,13 @@ impl Match {
     }
 
     /// Every blow of the turn `k`, on balls and on cover, in time order: each of its hits once, and each place where a
-    /// shot flew into cover, as often as it bit there. The search's record keeps no paths, so there no blow is
-    /// [`How::Direct`] or [`How::Cover`].
+    /// shot flew into cover and bit it (once for a way that goes on biting, as a dig's and a beam's do). The search's record
+    /// keeps no paths, so there no blow is [`How::Direct`] or [`How::Cover`].
     ///
     /// A hit where a way of the turn touched something came along it, and so did the later hits of a shot of several,
-    /// which land where its first did. A hit no way leads to came as its special strikes: from the middle line for a
-    /// wave, from above for one that falls. What is left was reached by a blast, from the ball it went off on or the
-    /// cover it bit.
+    /// which land where its first did. A hit no way leads to came as its special strikes: rolling for a wave, from above for
+    /// one that falls. The note that joins a chord comes as the blow before it on its ball did. What is left came through the
+    /// air ([`How::Splash`]).
     pub fn blows(&self, k: usize) -> Vec<Blow> {
         let turn = &self.turns[k];
         let touched = self.touched(turn);
@@ -143,45 +145,69 @@ impl Match {
                 .filter(|c| dist(c.at, at) < SAME && c.t <= t + SAME)
                 .max_by(|a, b| a.t.total_cmp(&b.t))
         };
+        let middle = |b: usize| [self.balls[b].x, self.balls[b].y];
         let form = self.fired(k).map(|f| f.special.form);
-        let mut blows: Vec<Blow> = (turn.hits.iter().enumerate())
-            .map(|(i, h)| {
-                let at = [h.x, h.y];
-                let (way, how) = if h.from_turn != turn.n || h.kind == HitKind::GoesOff {
-                    ([0.0, 0.0], How::LeftBefore)
-                } else if let Some(c) = touch(h.t, at) {
-                    (c.way, How::Direct { trace: c.trace })
-                } else if h.kind == HitKind::Own && form == Some(Form::Wave) {
-                    let across = if self.balls[h.ball].side == Side::A { -1.0 } else { 1.0 };
-                    ([across, 0.0], How::FromMiddleLine)
-                } else if h.kind == HitKind::Own && matches!(form, Some(Form::EveryBall | Form::Crash)) {
-                    ([0.0, 1.0], How::FromAbove)
-                } else {
-                    let from = self.blast_of(turn, h.t).unwrap_or(at);
-                    (unit(sub(at, from)).unwrap_or([0.0, 0.0]), How::Splash { from })
-                };
-                Blow {
-                    t: h.t,
-                    at,
-                    way,
-                    hit: Some(i),
-                    how,
-                }
-            })
-            .collect();
-        blows.extend(turn.bites.iter().filter_map(|b| {
+        let mut blows: Vec<Blow> = Vec::with_capacity(turn.hits.len());
+        for (i, h) in turn.hits.iter().enumerate() {
+            let at = [h.x, h.y];
+            let through_the_air = |from: [f64; 2]| {
+                let way = unit(sub(at, from)).unwrap_or([0.0, 0.0]);
+                (way, How::Splash { from })
+            };
+            let own = h.kind == HitKind::Own;
+            let (way, how) = if h.from_turn != turn.n || h.kind == HitKind::GoesOff {
+                // its ring goes out from the ball it was left on
+                let bomb = (turn.hits.iter())
+                    .find(|b| h.kind == HitKind::Ring && b.kind == HitKind::GoesOff && b.from_turn == h.from_turn);
+                bomb.map_or(([0.0, 0.0], How::LeftBefore), |b| through_the_air(middle(b.ball)))
+            } else if let HitKind::FlyOn(popped) = h.kind {
+                through_the_air(middle(popped))
+            } else if h.kind == HitKind::ThrownBack {
+                through_the_air(middle(h.by))
+            } else if let (HitKind::Chord(_), Some(b)) = (
+                h.kind,
+                blows.iter().rfind(|b| {
+                    b.hit
+                        .is_some_and(|j| turn.hits[j].ball == h.ball && turn.hits[j].from_turn == turn.n)
+                }),
+            ) {
+                (b.way, b.how)
+            } else if let Some(c) = touch(h.t, at) {
+                (c.way, How::Direct { trace: c.trace })
+            } else if let (true, Some(Form::Beam), Some(c)) = (own, form, touched.first()) {
+                // it is wider than its line
+                (c.way, How::Direct { trace: c.trace })
+            } else if own && form == Some(Form::Wave) {
+                // (it strikes a ball on the edge it comes from)
+                (unit(sub(middle(h.ball), at)).unwrap_or([0.0, 0.0]), How::Rolled)
+            } else if own && matches!(form, Some(Form::EveryBall | Form::Crash)) {
+                ([0.0, 1.0], How::FromAbove)
+            } else {
+                through_the_air(self.blast_of(turn, h.t).unwrap_or(at))
+            };
+            blows.push(Blow {
+                t: h.t,
+                at,
+                way,
+                hit: Some(i),
+                how,
+            });
+        }
+        let mut before: Option<[f64; 2]> = None;
+        for b in &turn.bites {
             let at = [b.x, b.y];
-            let c = touch(b.t, at)?;
-            // (where a shot touched a ball, what it bit there is that blow's)
-            let ball = turn.hits.iter().any(|h| dist([h.x, h.y], at) < SAME);
-            (!ball).then_some(Blow {
+            let goes_on = before.replace(at).is_some_and(|last| dist(last, at) < 2.0 * b.r);
+            let Some((trace, way)) = self.flew(turn, at).filter(|_| !goes_on) else {
+                continue;
+            };
+            blows.push(Blow {
                 t: b.t,
                 at,
-                way: c.way,
+                way,
                 hit: None,
-                how: How::Cover { trace: c.trace },
-            })
-        }));
+                how: How::Cover { trace },
+            });
+        }
         blows.sort_by(|a, b| a.t.total_cmp(&b.t));
         blows
     }
@@ -193,6 +219,21 @@ impl Match {
             .rfind(|h| h.from_turn == turn.n && h.kind == HitKind::Own && h.t <= t + SAME)
             .map(|h| [self.balls[h.ball].x, self.balls[h.ball].y]);
         struck.or_else(|| turn.bites.iter().rfind(|b| b.t <= t + SAME).map(|b| [b.x, b.y]))
+    }
+
+    /// The way of `turn` that has `at` on it, and which way it flies there.
+    fn flew(&self, turn: &Turn, at: [f64; 2]) -> Option<(usize, [f64; 2])> {
+        (turn.traces.iter().enumerate()).find_map(|(trace, tr)| {
+            let pts = &tr.path.pts;
+            let i = pts.iter().position(|&p| dist(p, at) < SAME)?;
+            Some((trace, self.way_at(turn, pts, i)))
+        })
+    }
+
+    /// Which way the row of points `pts` of a way of `turn` goes at its point `i`, a unit long.
+    fn way_at(&self, turn: &Turn, pts: &[[f64; 2]], i: usize) -> [f64; 2] {
+        let before = if i > 0 { pts[i - 1] } else { self.start_of(turn, pts[0]) };
+        unit(sub(pts[i], before)).unwrap_or([1.0, 0.0])
     }
 
     /// Every place where a way of `turn` touched something, with the way it flew there.
@@ -219,12 +260,11 @@ impl Match {
                     }
                 }
                 let i = best.0;
-                let before = if i > 0 { pts[i - 1] } else { self.start_of(turn, pts[0]) };
                 out.push(Touched {
                     trace,
                     t: turn.t_one + f64::from(slot) * self.clock.bar / 8.0,
                     at: pts[i],
-                    way: unit(sub(pts[i], before)).unwrap_or([1.0, 0.0]),
+                    way: self.way_at(turn, pts, i),
                 });
             }
         }
@@ -262,8 +302,8 @@ mod tests {
     }
 
     /// Every hit of a match of each kit is one blow, in time order; a direct one lies on its way, a millionth of a unit
-    /// from it, its way's direction a unit long; one a blast brought comes from the blast's side; and every blow on cover
-    /// has a bite there.
+    /// from it (a beam's as near as it is wide), its way's direction a unit long; one that came through the air comes from
+    /// its side, a ring's or a splash's from no farther than they reach; and every blow on cover has a bite there.
     #[test]
     fn every_hit_is_one_blow() {
         let mut met = [0; 6];
@@ -284,10 +324,12 @@ mod tests {
                 for b in &blows {
                     let at = |i: usize| [turn.hits[i].x, turn.hits[i].y];
                     assert!(b.hit.is_none_or(|i| at(i) == b.at && turn.hits[i].t == b.t));
+                    let beam = m.fired(k).is_some_and(|f| f.special.form == Form::Beam);
                     let on = |trace: usize| {
                         let pts = &turn.traces[trace].path.pts;
+                        let near = if beam { BALL_R + 26.0 } else { SAME };
                         assert!(
-                            pts.iter().any(|&p| dist(p, b.at) < SAME),
+                            pts.iter().any(|&p| dist(p, b.at) < near),
                             "{:?} turn {}",
                             m.names,
                             turn.n
@@ -307,10 +349,12 @@ mod tests {
                         How::Splash { from } => {
                             let far = add(from, scale(b.way, dist(from, b.at)));
                             assert!(dist(far, b.at) < SAME, "{:?} turn {}", m.names, turn.n);
-                            assert!(dist(from, b.at) <= BALL_R + 260.0);
+                            let kind = turn.hits[b.hit.expect("a hit")].kind;
+                            let far = matches!(kind, HitKind::Ring | HitKind::Splash);
+                            assert!(!far || dist(from, b.at) <= 120.0 + SAME, "{kind:?}");
                             2
                         }
-                        How::FromMiddleLine => 3,
+                        How::Rolled => 3,
                         How::FromAbove => 4,
                         How::LeftBefore => 5,
                     };

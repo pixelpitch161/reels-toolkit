@@ -1,10 +1,11 @@
-//! Tunes Bar Fight's numbers (design sections 5.5 and 9; the plan's Task 10): each fighter's power in
-//! `data/power.json`, so every fighter wins about half its fights (BL2), and the team sizes' factors ([`TEAM`], in
-//! [`bf_barfight::scale`]), so matches end by K.O. on a K.O. turn at every bar count, team size and cover.
+//! Tunes Bar Fight's numbers (design sections 5.5 and 9; the plan's Task 10): each fighter's four in `data/power.json`,
+//! its power, so every fighter wins about half its fights (BL2), and its three specials', so each is worth its level; and
+//! the team sizes' factors ([`TEAM`], in [`bf_barfight::scale`]), so matches end by K.O. on a K.O. turn at every bar count,
+//! team size and cover.
 //!
 //! ```text
 //! cargo run --release -p bf-barfight --example tune -- [--bars 31] [--balls 3] [--cover 0.5] [--seeds 40] [--write]
-//!     [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1] [--only <FIGHTER>] [--table]
+//!     [--rounds 6] [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1] [--only <FIGHTER>] [--table]
 //! ```
 //!
 //! **The table.** `--table` plays nothing but 50 ordered pairs (each kit against the one 23 places on), `--seeds`
@@ -14,14 +15,18 @@
 //!
 //! **The fighters.** It plays every ordered pair of the 50 kits at the setting given (the desk's by default: 31 bars,
 //! 3 a side, cover 0.5; the mix is always 0.5), `--seeds` matches a pair from seed `1 << 40` on, and prints each
-//! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, then the
-//! K.O. turn histogram. With `--write` it first repeats `power *= (0.5 / share)^0.5` for 6 rounds, the share clamped
-//! to 0.05 to 0.95 first and each power rounded to 3 decimals, then writes the powers to `data/power.json` (keys
+//! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, and what a
+//! firing of each of its specials took off the enemy next to its ordinary shot, then the K.O. turn histogram. With
+//! `--write` it first repeats for `--rounds` (6): a fighter's `power *= (0.5 / share)^0.5`, its share clamped to 0.05 to
+//! 0.95 first, and each special's `*= (aim / worth)^0.5`, the aim 1.4 ordinary shots for an LV2, 1.7 for an LV3 and 2.2 for
+//! a low special, two thirds of that for one that does something else as well (domes, ice, written cover, tricks). A
+//! fighter's power stays between 0.8 and 1.25 and a special's number between 0.6 and 1.8, so no number flattens what a
+//! fighter is: the rest is its character, and the balance's handicap. Then it writes them to `data/power.json` (keys
 //! sorted, 3 decimals), and the fighters it prints are the ones the written file plays.
 //!
 //! **One fighter.** `--only VOICE` (a roster key; one of two words in quotes) plays that fighter's ordered pairs alone,
-//! against each of the others from both sides, and no sweep. With `--write` the same rounds move its power alone and
-//! every other power stays as it is, so no match without it changes: how a new fighter is tuned.
+//! against each of the others from both sides, and no sweep. With `--write` the same rounds move its numbers alone and
+//! every other fighter's stay as they are, so no match without it changes: how a new fighter is tuned.
 //!
 //! **The sweep.** Then, at bars 24, 31, 36 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
 //! 350 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
@@ -30,35 +35,46 @@
 //! the fit share of a simple filter: a K.O. on a K.O. turn, at least 2 lead changes on the sides' totals (a side
 //! takes the lead 50 HP ahead), every ball shot at least once, and each side fired its LV2 and its LV3, as bf-story's
 //! verdict asks. The targets: at every setting the most common K.O.
-//! turn is a K.O. turn, and the fit share is at least 3 percent. On 4 cores a whole run takes about 3 minutes, and
-//! `--write` about 3 more.
+//! turn is a K.O. turn, and the fit share is at least 3 percent.
 //!
-//! The powers it plays are its own: each match is set up with copies of the kits that carry them, starting from the
-//! compiled-in ones (`Kit::power`); the engine is played as it is. `--team` tries other team factors before they go
+//! The powers it plays are its own: each match is set up with kits that carry them ([`kits_with`]), starting from the
+//! compiled-in ones; the engine is played as it is. `--team` tries other team factors before they go
 //! into `TEAM`, through the fight's damage scale (by default `TEAM`'s own, which leaves the damage scale at 1). Matches
 //! run on `--threads` threads (every core by default), a pair's matches at a time; each match is a function of its
 //! kits, setting and seed alone, and the results are reduced in the pairs' order, so no number depends on the threads.
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use std::{env, fs, thread};
 
-use bf_barfight::kit::{Form, KITS, Kit, Level};
+use bf_barfight::kit::{Form, KITS, Kit, Level, Special, Trick, kits_with};
+use bf_barfight::play::LOUD;
 use bf_barfight::time::{Clock, clock_of, ko_turns};
-use bf_barfight::{Match, Moments, Play, Setup, Side, TEAM, run};
+use bf_barfight::{HitKind, Match, Moments, Play, Setup, Side, TEAM, run};
 use bf_core::dmath;
 use bf_core::fightfile::{BALLS, BarSettings};
 
 /// The first seed of every pair's matches.
 const SEED0: u64 = 1 << 40;
-/// The power update's rounds.
+/// The power update's rounds, unless `--rounds` gives others.
 const ROUNDS: usize = 6;
 /// The win share the power update aims at.
 const AIM: f64 = 0.5;
 /// The share the power update reads, at least and at most: a fighter that never wins moves by at most `sqrt(10)`.
 const CLAMP: (f64, f64) = (0.05, 0.95);
+/// A fighter's power, at least and at most.
+const POWER: (f64, f64) = (0.8, 1.25);
+/// A special's number, at least and at most.
+const SPECIAL: (f64, f64) = (0.6, 1.8);
+/// What a firing of an LV2, an LV3 and a low special is to be worth, in ordinary shots of its fighter.
+const WORTH: [f64; 3] = [1.4, 1.7, 2.2];
+/// The share of that for a special that does something else as well: domes, ice, written cover, a trick.
+const ELSE_AS_WELL: f64 = 2.0 / 3.0;
+/// The firings of a special and the ordinary shots of its fighter it takes to say what it is worth.
+const ENOUGH: usize = 8;
 /// The cover's mix: the desk's default, at every setting.
 const MIX: f64 = 0.5;
 /// The sweep's bar counts.
@@ -82,8 +98,11 @@ const TWO_KO_TURNS: [u32; 8] = [31, 36, 38, 40, 41, 43, 44, 45];
 /// The file the powers are written to.
 const POWER_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/power.json");
 
-const USAGE: &str = "usage: tune [--bars 31] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--threads N] \
-                     [--no-sweep | --sweep-only] [--team a,b,c,d] [--only FIGHTER] [--table]";
+const USAGE: &str = "usage: tune [--bars 31] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--rounds 6] \
+                     [--threads N] [--no-sweep | --sweep-only] [--team a,b,c,d] [--only FIGHTER] [--table]";
+
+/// A fighter's four numbers, as `data/power.json` holds them: its power, then its LV2's, LV3's and low special's.
+type Powers = [f64; 4];
 
 fn main() -> ExitCode {
     let o = match Opts::parse(env::args().skip(1)) {
@@ -93,7 +112,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut powers: Vec<f64> = KITS.iter().map(|k| k.power).collect();
+    let mut powers = compiled();
     if o.table {
         table(&o, &powers);
         return ExitCode::SUCCESS;
@@ -116,12 +135,13 @@ fn main() -> ExitCode {
             o.seeds
         );
         if o.write {
-            for round in 1..=ROUNDS {
+            for round in 1..=o.rounds {
                 let f = fighters(&o, &powers);
                 println!("round {round}: {}", f.summary());
                 println!("  strongest{}: {}", f.against(), f.ends(true));
                 println!("  weakest{}:   {}", f.against(), f.ends(false));
-                powers = update(&powers, &f.shares(), o.only);
+                println!("  its specials: {}", f.levels());
+                powers = update(&powers, &f.shares(), &f.worth, o.only);
             }
             if let Err(e) = fs::write(POWER_JSON, power_json(&powers)) {
                 eprintln!("{POWER_JSON}: {e}");
@@ -147,6 +167,8 @@ struct Opts {
     seeds: u64,
     /// Whether to tune the powers and write them.
     write: bool,
+    /// In how many rounds.
+    rounds: usize,
     /// Threads to play on.
     threads: usize,
     /// Whether to play every pair at the setting.
@@ -172,6 +194,7 @@ impl Opts {
             },
             seeds: 40,
             write: false,
+            rounds: ROUNDS,
             threads: thread::available_parallelism().map_or(1, usize::from),
             fighters: true,
             sweep: true,
@@ -186,6 +209,7 @@ impl Opts {
                 "--balls" => o.setting.balls = number(&value()?)?,
                 "--cover" => o.setting.cover = number(&value()?)?,
                 "--seeds" => o.seeds = number(&value()?)?,
+                "--rounds" => o.rounds = number(&value()?)?,
                 "--threads" => o.threads = number(&value()?)?,
                 "--team" => {
                     let factors: Vec<f64> = value()?.split(',').map(number).collect::<Result<_, _>>()?;
@@ -367,14 +391,21 @@ impl Lead {
     }
 }
 
-/// Copies of the kits with `powers`, in the table's order, for the matches' set-ups.
-fn powered(powers: &[f64]) -> &'static [Kit] {
-    assert_eq!(powers.len(), KITS.len(), "a power a kit");
-    let kits: Vec<Kit> = (KITS.iter().zip(powers))
-        .map(|(k, &power)| Kit { power, ..*k })
-        .collect();
-    // a few kilobytes a run of the example, kept for its set-ups' `&'static Kit`
-    Box::leak(kits.into_boxed_slice())
+/// The powers `data/power.json` had when this was compiled, in the table's order.
+fn compiled() -> Vec<Powers> {
+    let powers: BTreeMap<String, Powers> =
+        serde_json::from_str(include_str!("../data/power.json")).expect("the powers are compiled in and tested");
+    (KITS.iter())
+        .map(|k| powers.get(k.fighter).copied().unwrap_or([1.0; 4]))
+        .collect()
+}
+
+/// The kits with `powers`, in the table's order, for the matches' set-ups.
+fn powered(powers: &[Powers]) -> &'static [Kit] {
+    assert_eq!(powers.len(), KITS.len(), "four numbers a kit");
+    let place = |fighter: &str| KITS.iter().position(|k| k.fighter == fighter).expect("a kit");
+    // a few kilobytes a round, kept for its set-ups' `&'static Kit`
+    Box::leak(Box::new(kits_with(|fighter| powers[place(fighter)])))
 }
 
 /// The matches of `job`, with `kits`, each as `read` reads it: seeds `SEED0` to `SEED0 + seeds - 1`, in order.
@@ -550,19 +581,21 @@ struct Fighters {
     clock: Clock,
     /// Matches a second.
     rate: f64,
+    /// What a firing of each fighter's specials is worth ([`special_worth`]).
+    worth: Vec<[Option<f64>; 3]>,
     /// The one fighter whose pairs they are ([`Opts::only`]): the others' records are the ones against it.
     only: Option<usize>,
 }
 
 impl Fighters {
-    /// The fighters' records from `outcomes`, the matches of `pairs` in order.
-    fn of(pairs: &[(usize, usize)], outcomes: &[Vec<Outcome>], clock: Clock, rate: f64) -> Fighters {
+    /// The fighters' records from `seen`, the matches of `pairs` in order.
+    fn of(pairs: &[(usize, usize)], seen: &[Vec<Seen>], clock: Clock, rate: f64) -> Fighters {
         let mut records = vec![[0; 3]; KITS.len()];
         let mut tally = Tally::default();
-        for (&(a, b), outcomes) in pairs.iter().zip(outcomes) {
-            for o in outcomes {
-                tally.add(o);
-                let (ra, rb) = match o.winner {
+        for (&(a, b), seen) in pairs.iter().zip(seen) {
+            for s in seen {
+                tally.add(&s.outcome);
+                let (ra, rb) = match s.outcome.winner {
                     Some(Side::A) => (0, 2),
                     Some(Side::B) => (2, 0),
                     None => (1, 1),
@@ -576,8 +609,24 @@ impl Fighters {
             tally,
             clock,
             rate,
+            worth: special_worth(pairs, seen),
             only: None,
         }
+    }
+
+    /// What the specials of each level are worth in ordinary shots, over the fighters: the median, and the least and the
+    /// most.
+    fn levels(&self) -> String {
+        let of = |k: usize| {
+            let worth: Vec<f64> = (self.worth.iter().enumerate())
+                .filter(|&(i, _)| self.only.is_none_or(|only| only == i))
+                .filter_map(|(_, w)| w[k])
+                .collect();
+            let least = worth.iter().copied().fold(f64::INFINITY, f64::min);
+            let most = worth.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            format!("{:.2} ({least:.2} to {most:.2})", median(worth))
+        };
+        format!("LV2 {}, LV3 {}, LOW {}", of(0), of(1), of(2))
     }
 
     /// Each fighter's win share, a match with no winner half a win.
@@ -633,26 +682,31 @@ impl Fighters {
             .join(", ")
     }
 
-    /// Prints each fighter's (or the one fighter's) power, win share and record, the ends, the summary and the K.O.
-    /// turn histogram.
-    fn print(&self, powers: &[f64]) {
+    /// Prints each fighter's (or the one fighter's) numbers, win share and record and what its specials are worth, the
+    /// ends, the summary and the K.O. turn histogram.
+    fn print(&self, powers: &[Powers]) {
         let shares = self.shares();
         println!(
-            "{:<22}{:>7}{:>7}{:>7}{:>9}{:>8}",
-            "fighter", "power", "share", "wins", "no win", "losses"
+            "{:<22}{:>7}{:>7}{:>7}{:>7}{:>7}{:>7}{:>9}{:>8}   {:<18}",
+            "fighter", "power", "LV2", "LV3", "LOW", "share", "wins", "no win", "losses", "worth"
         );
         for (k, kit) in KITS.iter().enumerate() {
             if self.only.is_some_and(|only| only != k) {
                 continue;
             }
             let [w, d, l] = self.records[k];
+            let [power, two, three, low] = powers[k];
+            let worth = self.worth[k].map(|w| w.map_or("-".to_string(), |w| format!("{w:.2}")));
             println!(
-                "{:<22}{:>7.3}{:>7.3}{w:>7}{d:>9}{l:>8}",
-                kit.fighter, powers[k], shares[k]
+                "{:<22}{power:>7.3}{two:>7.3}{three:>7.3}{low:>7.3}{:>7.3}{w:>7}{d:>9}{l:>8}   {}",
+                kit.fighter,
+                shares[k],
+                worth.join(" ")
             );
         }
         println!("strongest{}: {}", self.against(), self.ends(true));
         println!("weakest{}:   {}", self.against(), self.ends(false));
+        println!("specials: {}", self.levels());
         println!("{}", self.summary());
         println!(
             "K.O. turn (% of matches): {}",
@@ -662,7 +716,7 @@ impl Fighters {
 }
 
 /// Plays every ordered pair, or the one fighter's, at the options' setting with `powers`.
-fn fighters(o: &Opts, powers: &[f64]) -> Fighters {
+fn fighters(o: &Opts, powers: &[Powers]) -> Fighters {
     let pairs = o.only.map_or_else(all_pairs, pairs_of);
     let setting = o.setting;
     let dmg_scale = o.dmg_scale(setting.balls);
@@ -674,24 +728,48 @@ fn fighters(o: &Opts, powers: &[f64]) -> Fighters {
         })
         .collect();
     let start = Instant::now();
-    let outcomes = play(powered(powers), &jobs, o.seeds, o.threads, Outcome::of);
+    let seen = play(powered(powers), &jobs, o.seeds, o.threads, Seen::of);
     let matches = (jobs.len() as u64 * o.seeds) as f64;
     let rate = matches / start.elapsed().as_secs_f64();
     Fighters {
         only: o.only,
-        ..Fighters::of(&pairs, &outcomes, setting.clock(), rate)
+        ..Fighters::of(&pairs, &seen, setting.clock(), rate)
     }
 }
 
-/// One round of the power update: each power times `(0.5 / share)^0.5`, its share clamped to [`CLAMP`] first, rounded
-/// to 3 decimals; with `only`, that fighter's power alone, the others' as they are.
-fn update(powers: &[f64], shares: &[f64], only: Option<usize>) -> Vec<f64> {
-    (powers.iter().zip(shares).enumerate())
-        .map(|(k, (&p, &s))| match only {
-            Some(only) if only != k => p,
-            _ => round3(p * dmath::pow(AIM / s.clamp(CLAMP.0, CLAMP.1), 0.5)),
+/// One round of the power update (see the module's notes), each number rounded to 3 decimals: from each fighter's win share
+/// and what its specials are worth. A special too seldom fired to say keeps its number; with `only`, that fighter's numbers
+/// alone move.
+fn update(powers: &[Powers], shares: &[f64], worth: &[[Option<f64>; 3]], only: Option<usize>) -> Vec<Powers> {
+    let within = |x: f64, (least, most): (f64, f64)| round3(x.clamp(least, most));
+    (powers.iter().enumerate())
+        .map(|(k, &old)| {
+            if only.is_some_and(|only| only != k) {
+                return old;
+            }
+            let mut new = old;
+            let share = shares[k].clamp(CLAMP.0, CLAMP.1);
+            new[0] = within(old[0] * dmath::pow(AIM / share, 0.5), POWER);
+            for (i, sp) in KITS[k].specials.iter().enumerate() {
+                if let (Some(aim), Some(worth)) = (aim_of(sp), worth[k][i]) {
+                    // (one that took nothing goes to its most)
+                    new[i + 1] = within(old[i + 1] * dmath::pow(aim / worth.max(0.01), 0.5), SPECIAL);
+                }
+            }
+            new
         })
         .collect()
+}
+
+/// What a firing of `sp` is to be worth, in ordinary shots; `None` for a rewind, which hits by what it gives back and by
+/// no number of its own.
+fn aim_of(sp: &Special) -> Option<f64> {
+    let worth = WORTH[sp.level as usize];
+    match sp.form {
+        Form::Trick if sp.trick == Some(Trick::Rewind) => None,
+        Form::Shield | Form::Cover | Form::Freeze | Form::Trick => Some(ELSE_AS_WELL * worth),
+        _ => Some(worth),
+    }
 }
 
 /// `x` rounded to 3 decimals: the number `data/power.json` writes, which reads back as itself.
@@ -699,22 +777,22 @@ fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-/// `data/power.json` for `powers` (the kits' in the table's order): one object of roster key to power, keys sorted,
+/// `data/power.json` for `powers` (the kits' in the table's order): one object of roster key to four numbers, keys sorted,
 /// 3 decimals.
-fn power_json(powers: &[f64]) -> String {
-    let mut rows: Vec<(&str, f64)> = KITS.iter().map(|k| k.fighter).zip(powers.iter().copied()).collect();
+fn power_json(powers: &[Powers]) -> String {
+    let mut rows: Vec<(&str, Powers)> = KITS.iter().map(|k| k.fighter).zip(powers.iter().copied()).collect();
     rows.sort_by(|a, b| a.0.cmp(b.0));
     let rows: Vec<String> = (rows.iter())
-        .map(|(name, power)| {
+        .map(|(name, powers)| {
             let key = serde_json::to_string(name).expect("a roster key is a JSON string");
-            format!("  {key}: {power:.3}")
+            format!("  {key}: [{}]", powers.map(|p| format!("{p:.3}")).join(", "))
         })
         .collect();
     format!("{{\n{}\n}}\n", rows.join(",\n"))
 }
 
 /// Plays the sweep's sample at every setting with `powers` and reports each setting against the targets.
-fn sweep(o: &Opts, powers: &[f64]) {
+fn sweep(o: &Opts, powers: &[Powers]) {
     let pairs = sample_pairs();
     let mut settings = Vec::new();
     for balls in BALLS.0..=BALLS.1 {
@@ -810,26 +888,35 @@ fn sweep(o: &Opts, powers: &[f64]) {
     }
 }
 
-/// What the table reads off one match.
-#[derive(Clone, Debug)]
+/// What the table and the power update read off one match.
+#[derive(Clone, Debug, PartialEq)]
 struct Seen {
+    /// What it did.
+    outcome: Outcome,
     /// What a viewer remembers of it.
     moments: Moments,
-    /// Whether it passes the simple filter.
-    fits: bool,
     /// Whether the side that shot first won.
     opener_won: Option<bool>,
-    /// Each turn's loudness.
+    /// What each turn's loudness multiplied its shot by.
     loud: Vec<f64>,
+    /// How many turns opened a way, how many blows a dome threw back, and how many turns ice stole.
+    rare: [usize; 3],
 }
 
 impl Seen {
     fn of(m: &Match) -> Seen {
         Seen {
+            outcome: Outcome::of(m),
             moments: Moments::of(m),
-            fits: Outcome::of(m).fits(),
             opener_won: m.winner.map(|w| w == m.opener),
-            loud: m.turns.iter().map(|_| 1.0).collect(),
+            loud: m.turns.iter().map(|t| LOUD[usize::from(t.loud)]).collect(),
+            rare: [
+                m.turns.iter().filter(|t| t.opened).count(),
+                (m.turns.iter().flat_map(|t| &t.hits))
+                    .filter(|h| h.kind == HitKind::ThrownBack)
+                    .count(),
+                m.turns.windows(2).filter(|two| two[0].side == two[1].side).count(),
+            ],
         }
     }
 }
@@ -856,7 +943,7 @@ fn has_dome(k: &Kit) -> bool {
 }
 
 /// How each of a fighter's specials compares with its ordinary shot, over the matches it was fired in: the mean HP a
-/// firing over the mean HP a normal attack, both with the match's loudness taken out. `None` with fewer than eight of
+/// firing over the mean HP a normal attack, both with the match's loudness taken out. `None` with fewer than [`ENOUGH`] of
 /// either.
 fn special_worth(pairs: &[(usize, usize)], seen: &[Vec<Seen>]) -> Vec<[Option<f64>; 3]> {
     // [the normal attack, LV2, LV3, the low special]: HP and firings
@@ -872,7 +959,7 @@ fn special_worth(pairs: &[(usize, usize)], seen: &[Vec<Seen>]) -> Vec<[Option<f6
             }
         }
     }
-    let mean = |(hp, n): (f64, usize)| (n >= 8).then(|| hp / n as f64);
+    let mean = |(hp, n): (f64, usize)| (n >= ENOUGH).then(|| hp / n as f64);
     (sums.iter())
         .map(|s| {
             let shot = mean(s[0]);
@@ -882,7 +969,7 @@ fn special_worth(pairs: &[(usize, usize)], seen: &[Vec<Seen>]) -> Vec<[Option<f6
 }
 
 /// Plays the table's pairs with `powers` and prints how the rules play, each line next to its aim.
-fn table(o: &Opts, powers: &[f64]) {
+fn table(o: &Opts, powers: &[Powers]) {
     let pairs = table_pairs();
     let kits = powered(powers);
     let jobs = |setting: Setting| -> Vec<Job> {
@@ -969,8 +1056,14 @@ fn table(o: &Opts, powers: &[f64]) {
         all.iter().filter(|s| s.opener_won.is_some()).count(),
     );
     row("the winner was once behind in balls", "", format!("{behind:.0} %"));
+    let rare = [0, 1, 2].map(|k| all.iter().map(|s| s.rare[k]).sum::<usize>() as f64 / n as f64);
+    row(
+        "ways opened, blows thrown back, turns stolen, a match",
+        "",
+        format!("{:.2}, {:.2}, {:.2}", rare[0], rare[1], rare[2]),
+    );
 
-    let fits = |seen: &[Seen]| percent(seen.iter().filter(|s| s.fits).count(), seen.len());
+    let fits = |seen: &[Seen]| percent(seen.iter().filter(|s| s.outcome.fits()).count(), seen.len());
     row(
         "seeds that fit, median pair",
         "> 12 %",
@@ -1014,7 +1107,7 @@ fn table(o: &Opts, powers: &[f64]) {
         let fits: Vec<bool> = seen
             .iter()
             .flatten()
-            .filter(|s| s.fits)
+            .filter(|s| s.outcome.fits())
             .filter_map(|s| s.opener_won)
             .collect();
         let opener = percent(fits.iter().filter(|&&won| won).count(), fits.len());
@@ -1029,14 +1122,7 @@ fn table(o: &Opts, powers: &[f64]) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
-
-    /// The compiled-in powers.
-    fn compiled() -> Vec<f64> {
-        KITS.iter().map(|k| k.power).collect()
-    }
 
     /// A fixed small run gives the same numbers twice, and on 1, 2 or 4 threads: the matches of a few pairs at two
     /// settings, and the fighters' records and tally they make.
@@ -1065,15 +1151,14 @@ mod tests {
                 })
             })
             .collect();
-        let one = play(kits, &jobs, 3, 1, Outcome::of);
+        let one = play(kits, &jobs, 3, 1, Seen::of);
         assert_eq!(one.len(), jobs.len());
         assert!(one.iter().all(|o| o.len() == 3));
         for threads in [1, 2, 4] {
-            assert_eq!(play(kits, &jobs, 3, threads, Outcome::of), one, "{threads} threads");
+            assert_eq!(play(kits, &jobs, 3, threads, Seen::of), one, "{threads} threads");
         }
-        let records =
-            |outcomes: &[Vec<Outcome>]| Fighters::of(&pairs, &outcomes[..pairs.len()], settings[0].clock(), 0.0);
-        assert_eq!(records(&play(kits, &jobs, 3, 4, Outcome::of)), records(&one));
+        let records = |seen: &[Vec<Seen>]| Fighters::of(&pairs, &seen[..pairs.len()], settings[0].clock(), 0.0);
+        assert_eq!(records(&play(kits, &jobs, 3, 4, Seen::of)), records(&one));
         // each match is the engine's, with the kits' own powers
         let (a, b) = pairs[2];
         let s = Setup {
@@ -1085,7 +1170,7 @@ mod tests {
             dmg_scale: 1.0,
             seed: SEED0 + 1,
         };
-        assert_eq!(one[2][1], Outcome::of(&run(&s, false)));
+        assert_eq!(one[2][1], Seen::of(&run(&s, false)));
     }
 
     /// The clocks of the sweep's bar counts are those counts, at their K.O. turns (design section 9).
@@ -1138,36 +1223,54 @@ mod tests {
         }
     }
 
-    /// The power update: a fighter at half its wins keeps its power, one at a quarter gains `sqrt(2)`, and the share is
-    /// clamped to 0.05 to 0.95 first; powers come out at 3 decimals.
+    /// The power update: a fighter at half its wins keeps its power, one at 0.4 gains the root of 1.25, and none goes past
+    /// 0.8 to 1.25; a special worth its aim keeps its number, one worth more loses the root of it, none goes past 0.6 to
+    /// 1.8, and one too seldom fired keeps its own. A shield is to be worth two thirds, and a rewind has no number to
+    /// move.
     #[test]
     fn power_update() {
-        let (powers, shares) = ([1.0, 1.0, 2.0, 1.0, 1.0], [0.5, 0.25, 0.75, 0.0, 1.0]);
-        assert_eq!(update(&powers, &shares, None), [1.0, 1.414, 1.633, 3.162, 0.725]);
+        let place = |name: &str| KITS.iter().position(|k| k.fighter == name).expect("a kit");
+        let (powers, mut shares) = (vec![[1.0; 4]; KITS.len()], vec![0.5; KITS.len()]);
+        let mut worth = vec![[Some(1.4), Some(1.7), Some(2.2)]; KITS.len()];
+        let (trumpet, tuba, tables) = (place("TRUMPET"), place("TUBA"), place("TURNTABLES"));
+        shares[trumpet] = 0.4;
+        shares[tuba] = 0.99;
+        worth[trumpet] = [Some(2.8), None, Some(0.01)];
+        let new = update(&powers, &shares, &worth, None);
+        assert_eq!(new[trumpet], [1.118, 0.707, 1.0, 1.8]);
+        assert_eq!(new[tuba][0], 0.8);
+        for (k, kit) in KITS.iter().enumerate() {
+            for (i, sp) in kit.specials.iter().enumerate() {
+                match aim_of(sp) {
+                    None => assert_eq!((k, new[k][i + 1]), (tables, 1.0)),
+                    Some(aim) if aim < WORTH[i] && k != trumpet => assert_eq!(new[k][i + 1], 0.816, "{}", sp.name),
+                    Some(_) => assert!(k == trumpet || new[k][i + 1] == 1.0, "{}", sp.name),
+                }
+            }
+        }
         // one fighter's alone: the others keep theirs
-        assert_eq!(update(&powers, &shares, Some(2)), [1.0, 1.0, 1.633, 1.0, 1.0]);
-        assert_eq!(update(&[0.7], &[0.01], None), update(&[0.7], &[0.05], None));
-        assert_eq!(round3(1.23449), 1.234);
-        assert_eq!(round3(0.0005), 0.001);
+        let alone = update(&powers, &shares, &worth, Some(tuba));
+        assert!((0..KITS.len()).all(|k| k == tuba || alone[k] == [1.0; 4]) && alone[tuba] == new[tuba]);
+        assert_eq!((round3(1.23449), round3(0.0005)), (1.234, 0.001));
     }
 
-    /// `data/power.json` as written: 50 keys sorted, each with 3 decimals, reading back as the powers given.
+    /// `data/power.json` as written: 50 keys sorted, each with four numbers of 3 decimals, reading back as those given.
     #[test]
     fn power_json_reads_back() {
-        let powers: Vec<f64> = (0..KITS.len()).map(|k| round3(0.5 + k as f64 / 37.0)).collect();
+        let powers: Vec<Powers> = (0..KITS.len())
+            .map(|k| [0, 1, 2, 3].map(|i| round3(0.5 + (4 * k + i) as f64 / 137.0)))
+            .collect();
         let json = power_json(&powers);
-        let read: BTreeMap<String, f64> = serde_json::from_str(&json).expect("the JSON parses");
+        let read: BTreeMap<String, Powers> = serde_json::from_str(&json).expect("the JSON parses");
         assert_eq!(read.len(), 50);
         for (k, kit) in KITS.iter().enumerate() {
             assert_eq!(read.get(kit.fighter), Some(&powers[k]), "{}", kit.fighter);
         }
         let keys: Vec<&str> = json.lines().filter_map(|l| l.split('"').nth(1)).collect();
         assert!(keys.windows(2).all(|w| w[0] < w[1]), "{keys:?}");
-        for line in json.lines().filter(|l| l.contains(':')) {
-            let value = line.rsplit(": ").next().expect("a value").trim_end_matches(',');
-            assert_eq!(value.split('.').nth(1).map(str::len), Some(3), "{line}");
-        }
-        assert!(json.starts_with("{\n  \"ACCORDION\": ") && json.ends_with("\n}\n"));
+        assert!(json.starts_with("{\n  \"ACCORDION\": [") && json.ends_with("]\n}\n"));
+        // what the engine plays is what the file says
+        assert_eq!(powered(&compiled()), &KITS[..]);
     }
 
     /// The lead: a side takes it more than 50 HP ahead, and keeps it until the other is more than 50 ahead; taking it
@@ -1215,7 +1318,7 @@ mod tests {
         let parse = |args: &str| Opts::parse(args.split_whitespace().map(str::to_string));
         let o = parse("").expect("the defaults");
         assert_eq!(
-            (o.setting, o.seeds, o.write, o.fighters, o.sweep, o.team),
+            (o.setting, o.seeds, o.write, o.rounds, o.fighters, o.sweep, o.team),
             (
                 Setting {
                     bars: 31,
@@ -1224,17 +1327,19 @@ mod tests {
                 },
                 40,
                 false,
+                6,
                 true,
                 true,
                 TEAM
             )
         );
-        let o = parse("--bars 24 --balls 1 --cover 1 --seeds 5 --write --no-sweep --threads 2 --team 1,2,3,4")
-            .expect("all of them");
+        let o =
+            parse("--bars 24 --balls 1 --cover 1 --seeds 5 --write --rounds 3 --no-sweep --threads 2 --team 1,2,3,4")
+                .expect("all of them");
         assert_eq!((o.setting.bars, o.setting.balls, o.setting.cover), (24, 1, 1.0));
         assert_eq!(
-            (o.seeds, o.write, o.sweep, o.threads, o.team),
-            (5, true, false, 2, [1.0, 2.0, 3.0, 4.0])
+            (o.seeds, o.write, o.rounds, o.sweep, o.threads, o.team),
+            (5, true, 3, false, 2, [1.0, 2.0, 3.0, 4.0])
         );
         assert_eq!(o.dmg_scale(2), 2.0 / TEAM[1]);
         let o = parse("--only VOICE --write").expect("one fighter");
