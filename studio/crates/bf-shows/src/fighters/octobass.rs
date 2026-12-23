@@ -84,28 +84,30 @@ fn stairs(b: f64, steps: &[(f64, f64)]) -> f64 {
     v
 }
 
-/// How far the glove has come at the beat `b`, a share of the way to its enemy.
+/// How far the glove has come at the beat `b`, a share of the way to its enemy: four clicks, two a beat, and home the same
+/// way.
 fn reach(b: f64) -> f64 {
     if b < 0.0 {
-        let clicks = stairs(
-            b,
-            &[(-4.0, 0.0), (-2.75, 0.24), (-2.25, 0.46), (-1.75, 0.68), (-1.25, 0.9)],
-        );
+        let clicks = stairs(b, &[(-4.0, 0.0), (-2.5, 0.24), (-2.0, 0.46), (-1.5, 0.68), (-1.0, 0.9)]);
         // right before its nose; back a little; and
-        let back = 0.2 * eio(seg(b, -0.72, -0.3));
-        return lerp(clicks - back, 1.0, ei(seg(b, -0.16, 0.0)));
+        let back = 0.2 * eio(seg(b, -0.6, -0.25));
+        return lerp(clicks - back, 1.0, ei(seg(b, -0.15, 0.0)));
     }
     stairs(
         b,
-        &[
-            (0.0, 1.0),
-            (0.75, 0.8),
-            (1.95, 0.6),
-            (2.45, 0.4),
-            (2.95, 0.2),
-            (3.45, 0.0),
-        ],
+        &[(0.0, 1.0), (0.5, 0.8), (2.0, 0.6), (2.5, 0.4), (3.0, 0.2), (3.5, 0.0)],
     )
+}
+
+/// What the glove does on the beat after its punch, another thing by the turn's seed.
+#[derive(Clone, Copy, PartialEq)]
+enum Tag {
+    /// A thumb up.
+    WellDone,
+    /// One more, very softly.
+    OneMore,
+    /// It waves.
+    Goodbye,
 }
 
 fn lever_punch(fx: &mut Fx, s: &Strike) {
@@ -113,10 +115,10 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
     let (touch, way) = shot.at(1.0);
     let far = dist(s.me, touch);
     // the hatch in its front
-    let open = eio(s.on(-3.9, -3.6)) * (1.0 - eio(s.on(3.65, 3.8)));
-    let shut = s.since(3.8);
+    let open = eio(s.on(-3.9, -3.6)) * (1.0 - eio(s.on(3.75, 3.9)));
+    let shut = s.since(3.9);
     hatch(fx, s.me, way, open);
-    let looks = pop(s.on(-3.55, -3.25)) * (1.0 - s.on(3.6, 3.75));
+    let looks = pop(s.on(-3.5, -3.2)) * (1.0 - s.on(3.7, 3.85));
     if looks <= 0.0 {
         fx.pose(
             s.who,
@@ -127,7 +129,23 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
         );
         return;
     }
-    let r = reach(s.b);
+    let tag = match s.blows.first() {
+        Some(b) if !b.popped => [Tag::WellDone, Tag::OneMore, Tag::Goodbye][(s.seed % 3) as usize],
+        _ => Tag::WellDone,
+    };
+    let does = |what: Tag| {
+        if tag == what {
+            eio(s.on(0.85, 1.0)) * (1.0 - eio(s.on(1.75, 1.95)))
+        } else {
+            0.0
+        }
+    };
+    let more = if tag == Tag::OneMore {
+        ei(s.on(0.84, 1.0)) * (1.0 - eo(s.on(1.0, 1.3)))
+    } else {
+        0.0
+    };
+    let r = reach(s.b) + 0.2 * more;
     let kick = 0.14 * ring(s.since(0.0), 7.0, 0.5) * f64::from(s.b >= 0.0);
     // where its knuckles are
     let tip = lerp(2.3, far + 0.15, r).max(1.2) - 1.1 * (1.0 - looks) + kick;
@@ -135,33 +153,41 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
     let n = (far / CROSS).ceil().max(4.0) as usize;
     scissors(fx, s.me, way, (0.75, tip - 2.0), n, s.since(0.0));
     let flat = fade(s.since(0.0), 0.55) * f64::from(s.b >= 0.0);
-    // well done
-    let thumb = eio(s.on(0.95, 1.15)) * (1.0 - eio(s.on(1.75, 1.95)));
+    let thumb = does(Tag::WellDone);
+    let waves = 0.5 * sin(TAU * 2.0 * (s.b - 0.85)) * does(Tag::Goodbye);
     let up_ = if cos(way) >= 0.0 { -0.22 } else { 0.22 };
     let at = off(s.me, way, tip - 1.15, 0.0);
-    glove(fx, up(at, MID + 0.8), way + up_ * thumb, 1.2, flat, thumb);
-    if s.b > 1.1 {
-        let k = s.since(1.15);
-        fx.star(up((at.0 + 0.1, at.1 - 2.3), MID + 1.4), 0.8, hex(0xfff2c0), k, s.seed);
-    }
-    // who has it before its nose leans back
-    if let Some(b) = s.blows.first() {
-        let lean = eo(s.on(-1.2, -1.0)) * (1.0 - eio(s.on(-0.5, -0.2)));
-        if lean > 0.0 {
-            let shiver = 0.05 * sin(40.0 * s.t);
-            fx.pose(
-                b.ball,
-                Pose {
-                    off: polar((0.0, 0.0), way, 0.34 * lean + shiver * lean),
-                    roll: 14.0 * lean,
-                    ..Pose::REST
-                },
+    glove(fx, up(at, MID + 0.8), way + up_ * thumb + waves, 1.2, flat, thumb);
+    let next = s.since(1.0);
+    match tag {
+        Tag::WellDone => {
+            fx.star(
+                up((at.0 + 0.1, at.1 - 2.3), MID + 1.4),
+                0.8,
+                hex(0xfff2c0),
+                next,
+                s.seed,
             );
         }
+        Tag::OneMore => fx.star(up(touch, MID + 1.4), 0.6, WHITE, next, s.seed),
+        Tag::Goodbye => {}
+    }
+    // who has it before its nose leans back; and one more turns it round
+    if let Some(b) = s.blows.first() {
+        let lean = eo(s.on(-0.95, -0.75)) * (1.0 - eio(s.on(-0.35, -0.1)));
+        let shiver = 0.05 * sin(40.0 * s.t);
+        let knock = if tag == Tag::OneMore { 1.0 } else { 0.0 };
+        fx.pose(
+            b.ball,
+            Pose {
+                off: polar((0.0, 0.0), way, (0.34 + shiver) * lean + 0.2 * knock * fade(next, 0.3)),
+                roll: 14.0 * lean + 30.0 * knock * ring(next, 2.4, 0.7),
+                ..Pose::REST
+            },
+        );
     }
     // each click shakes it, and the punch throws it back
-    let click =
-        [-2.75, -2.25, -1.75, -1.25, 1.95, 2.45, 2.95, 3.45].map(|b| fade(s.since(b), 0.12) * f64::from(s.b >= b));
+    let click = [-2.5, -2.0, -1.5, -1.0, 2.0, 2.5, 3.0, 3.5].map(|b| fade(s.since(b), 0.12) * f64::from(s.b >= b));
     let shakes: f64 = click.iter().sum();
     fx.pose(
         s.who,
@@ -553,15 +579,15 @@ fn seven_levers(fx: &mut Fx, s: &Strike) {
     for (i, arm) in all.iter().enumerate() {
         let i_ = i as f64;
         // clack, one a sixteenth: up they go
-        let opens = -3.9 + 0.22 * i_;
-        let k = pop(s.on(opens, opens + 0.3));
+        let opens = -4.0 + 0.25 * i_;
+        let k = pop(s.on(opens, opens + 0.25));
         shakes += fade(s.since(opens), 0.1) * f64::from(s.b > opens);
         // and home again one after the other; the last one is stuck, and has to be pulled
         let last = i == n - 1;
-        let homes = if last { 3.35 } else { 1.7 + 0.22 * i_ };
+        let homes = if last { 3.5 } else { 2.0 + 0.2 * i_ };
         let home = eio(s.on(homes, homes + 0.35));
         let tugs = if last {
-            0.5 * (bump(s.on(2.7, 2.95)) + bump(s.on(3.02, 3.27)))
+            0.5 * (bump(s.on(2.75, 3.0)) + bump(s.on(3.05, 3.3)))
         } else {
             0.0
         };
@@ -683,10 +709,10 @@ fn knuckles(fx: &mut Fx, s: &Strike) {
 /// Half as wide as the trapdoor is.
 const HATCH: f64 = 2.35;
 /// The beats the lever is thrown, the doors open, the ball falls, the doors are shut again and it comes down on them.
-const CLUNK: f64 = -3.1;
-const OPENS: f64 = -1.75;
-const FALLS: f64 = -1.15;
-const SHUTS: f64 = 1.35;
+const CLUNK: f64 = -3.0;
+const OPENS: f64 = -1.5;
+const FALLS: f64 = -1.0;
+const SHUTS: f64 = 1.3;
 const LANDS: f64 = 2.0;
 
 fn below_hearing(fx: &mut Fx, s: &Strike) {
@@ -779,21 +805,22 @@ fn slot(fx: &mut Fx, foot: P, c: P, u: f64, k: f64) {
 }
 
 /// The trapdoor round the ball at `c`: its outline `drawn` of the way round, its two doors `open` of theirs, and what one
-/// sees between them.
+/// sees between them. It takes the ball's mat with it, so it lies over it; at the end it lets the mat be seen again.
 fn trapdoor(fx: &mut Fx, s: &Strike, c: P, drawn: f64, open: f64) {
     if drawn <= 0.0 {
         return;
     }
-    let corners = [
-        (-HATCH, -HATCH),
-        (HATCH, -HATCH),
-        (HATCH, HATCH),
-        (-HATCH, HATCH),
-        (-HATCH, -HATCH),
-    ];
-    let corner = |i: usize| (c.0 + corners[i].0, c.1 + corners[i].1);
-    let mut pen = fx.paper();
-    if drawn < 1.0 || s.b < OPENS {
+    let left = 1.0 - eio(s.on(3.6, 4.3));
+    if s.b < OPENS {
+        let corners = [
+            (-HATCH, -HATCH),
+            (HATCH, -HATCH),
+            (HATCH, HATCH),
+            (-HATCH, HATCH),
+            (-HATCH, -HATCH),
+        ];
+        let corner = |i: usize| (c.0 + corners[i].0, c.1 + corners[i].1);
+        let mut pen = fx.paper();
         for i in 0..4 {
             let u = seg(drawn * 4.0, i as f64, i as f64 + 1.0);
             if u > 0.0 {
@@ -803,7 +830,9 @@ fn trapdoor(fx: &mut Fx, s: &Strike, c: P, drawn: f64, open: f64) {
         if drawn >= 1.0 {
             pen.line((c.0, c.1 - HATCH), (c.0, c.1 + HATCH), 0.16, PIT, 0.95);
         }
-    } else {
+        return;
+    }
+    if open > 0.0 {
         // the shaft: beams at its edge, black below
         let square = |r: f64, y: f64| {
             [
@@ -813,24 +842,28 @@ fn trapdoor(fx: &mut Fx, s: &Strike, c: P, drawn: f64, open: f64) {
                 (c.0 - r, c.1 + r),
             ]
         };
-        pen.poly(&square(HATCH, 0.0), UMBER, 1.0);
-        pen.poly(&square(HATCH - 0.28, 0.2), mix(UMBER, PIT, 0.6), 1.0);
-        pen.poly(&square(HATCH - 0.5, 0.5), PIT, 1.0);
+        let mut t = Tool::new(Place::page(LOW));
+        t.slab(&square(HATCH, 0.0), UMBER).flat();
+        t.slab(&square(HATCH - 0.28, 0.2), mix(UMBER, PIT, 0.6)).flat();
+        t.slab(&square(HATCH - 0.5, 0.5), PIT).flat();
         let glow = fade(s.since(0.0), 1.1) * f64::from(s.b >= 0.0);
         if glow > 0.0 {
-            pen.poly(&square(HATCH - 0.28, 0.2), FIRE[1], glow)
-                .poly(&square(HATCH - 0.9, 0.6), FIRE[2], glow);
+            t.slab(&square(HATCH - 0.28, 0.2), FIRE[1]).flat().glass(glow);
+            t.slab(&square(HATCH - 0.9, 0.6), FIRE[2]).flat().glass(glow);
         }
+        fx.tool(t);
     }
-    if s.b >= OPENS {
-        for side in [-1.0, 1.0] {
-            door(fx, c, side, open, s.on(0.0, 0.2));
-        }
+    for side in [-1.0, 1.0] {
+        door(fx, c, side, open, s.on(0.0, 0.2), left);
     }
 }
 
-/// One of its doors (`side` -1 the left one), hinged at the outer edge, `open` of the way: six boards and two brass straps.
-fn door(fx: &mut Fx, c: P, side: f64, open: f64, burnt: f64) {
+/// One of its doors (`side` -1 the left one), hinged at the outer edge, `open` of the way: four boards and two brass
+/// straps, `burnt` along the middle, and `left` of it to be seen.
+fn door(fx: &mut Fx, c: P, side: f64, open: f64, burnt: f64, left: f64) {
+    if left <= 0.02 {
+        return;
+    }
     let wide = HATCH * cos(open * PI * 0.94);
     let h = if open > 0.05 && open < 0.95 { MID + 0.4 } else { LOW };
     let mut t = Tool::new(Place::page(h));
@@ -839,10 +872,13 @@ fn door(fx: &mut Fx, c: P, side: f64, open: f64, burnt: f64) {
     t.slab(
         &[(x(0.0), y(0.0)), (x(1.0), y(0.0)), (x(1.0), y(1.0)), (x(0.0), y(1.0))],
         OAK,
-    );
+    )
+    .glass(left);
     for i in 1..4 {
         let v = f64::from(i) / 4.0;
-        t.taper(&[(x(v), y(0.02)), (x(v), y(0.98))], 0.035, 0.035, UMBER).flat();
+        t.taper(&[(x(v), y(0.02)), (x(v), y(0.98))], 0.035, 0.035, UMBER)
+            .flat()
+            .glass(left);
     }
     if burnt > 0.0 {
         t.slab(
@@ -850,11 +886,13 @@ fn door(fx: &mut Fx, c: P, side: f64, open: f64, burnt: f64) {
             mix(OAK, INK, 0.75),
         )
         .flat()
-        .glass(0.8 * burnt);
+        .glass(0.8 * burnt * left);
     }
     for v in [0.2, 0.8] {
-        t.taper(&[(x(-0.02), y(v)), (x(0.62), y(v))], 0.17, 0.12, BRASS).metal();
-        t.dot((x(0.0), y(v)), 0.24, BRASS_HI);
+        t.taper(&[(x(-0.02), y(v)), (x(0.62), y(v))], 0.17, 0.12, BRASS)
+            .metal()
+            .glass(left);
+        t.dot((x(0.0), y(v)), 0.24, BRASS_HI).glass(left);
     }
     fx.tool(t);
 }
