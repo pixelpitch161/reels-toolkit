@@ -4,10 +4,18 @@
 //! - Ordinary, Surf's up (wave, area (small)): the page's staff rears up as a breaker and carries it over; the nose of
 //!   its board goes into the enemy's glass, and the wave falls on both. The foam leaves something behind: a crab, a
 //!   starfish, or two soles.
+//! - LV2 FACEPALM (area): a palm tree on an island of sand; it hauls the crown back by the leash of its board, a beat a
+//!   notch, and lets go: on the way over the crown becomes a hand. Coconuts for whoever stands near, the last one for
+//!   itself. The green print of the hand stays.
+//! - LV3 FLOOR IS LAVA (two shots): the page between the two glows, the enemy hops on a rock; the board burns away
+//!   under its feet, so it leaps on to the enemy and surfs that once round, over the lava. A crab takes the stump.
+//!   Black crust stays, with a seedling in it.
+//! - LOW HANG TEN (wave): the tide goes out, and a ripple as high as a toe tickles the enemy. Then the giant comes, with
+//!   the Ukulele in its barrel, ten toes over the nose. Afterwards the ripple comes once more: they all jump.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
-    smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, blob, hex, mix, up,
@@ -49,7 +57,6 @@ const STOMP: Hit = Hit {
 /// Ukulele pink, its light and its shade; koa wood, its rail, and the pale stringer down its middle.
 const PINK: Col = hex(0xff8ab2);
 const ROSE: Col = hex(0xffc4d8);
-const PLUM: Col = hex(0xd45488);
 const KOA: Col = hex(0xcf7c36);
 const KOA_HI: Col = hex(0xf0a350);
 const RIM: Col = hex(0x6b3316);
@@ -252,6 +259,7 @@ const WHORL: Col = hex(0xa8683a);
 
 /// The hermit crab that lives round here, `k` of its size: its feet at `at`, looking `dir`; `steps` is where its legs
 /// are in their walk, turns, and `look` how far its eyes are out, 0 to 1.
+#[allow(clippy::too_many_arguments)] // where it is, and what it is up to
 fn crab(fx: &mut Fx, at: P, h: f64, roll: f64, dir: f64, k: f64, steps: f64, look: f64) {
     if k < 0.05 {
         return;
@@ -260,7 +268,12 @@ fn crab(fx: &mut Fx, at: P, h: f64, roll: f64, dir: f64, k: f64, steps: f64, loo
     for i in 0..4 {
         let x = -0.45 + 0.30 * f64::from(i);
         let step = 0.14 * sin(TAU * (steps + 0.5 * f64::from(i % 2)));
-        t.taper(&[(x + 0.1, 0.36), (x - 0.06, 0.22), (x + step, 0.0)], 0.09, 0.06, CRAB_LO);
+        t.taper(
+            &[(x + 0.1, 0.36), (x - 0.06, 0.22), (x + step, 0.0)],
+            0.09,
+            0.06,
+            CRAB_LO,
+        );
     }
     t.dot((-0.36, 0.64), 0.52, SHELL);
     let whorl: Vec<P> = (0..=14)
@@ -278,8 +291,10 @@ fn crab(fx: &mut Fx, at: P, h: f64, roll: f64, dir: f64, k: f64, steps: f64, loo
             .dot((eye.0 + 0.05, eye.1), 0.085, PRINT);
     }
     // its big claw, open
-    t.taper(&[(0.55, 0.36), (0.80, 0.44)], 0.09, 0.09, CRAB_LO)
-        .slab(&[(0.74, 0.30), (1.16, 0.40), (0.92, 0.46), (1.12, 0.66), (0.76, 0.64)], CRAB);
+    t.taper(&[(0.55, 0.36), (0.80, 0.44)], 0.09, 0.09, CRAB_LO).slab(
+        &[(0.74, 0.30), (1.16, 0.40), (0.92, 0.46), (1.12, 0.66), (0.76, 0.64)],
+        CRAB,
+    );
     fx.tool(t);
 }
 
@@ -291,7 +306,12 @@ fn starfish(fx: &mut Fx, at: P, h: f64, r: f64, turn: f64) {
     let mut t = Tool::new(Place::facing(up(at, h), turn));
     for i in 0..5 {
         let an = 0.5 * PI + TAU * f64::from(i) / 5.0;
-        t.taper(&[(0.0, 0.0), polar((0.0, 0.0), an, 0.86 * r)], 0.34 * r, 0.15 * r, STARFISH);
+        t.taper(
+            &[(0.0, 0.0), polar((0.0, 0.0), an, 0.86 * r)],
+            0.34 * r,
+            0.15 * r,
+            STARFISH,
+        );
     }
     for i in 0..5 {
         let an = 0.5 * PI + TAU * f64::from(i) / 5.0;
@@ -431,23 +451,32 @@ impl Breaker {
         let line = |k: f64| -> Vec<P> { (0..n).map(|i| along(face[i], back[i], k)).collect() };
         let strip = |a: f64, b: f64, from: usize| -> Vec<P> {
             let (p, q) = (line(a), line(b));
-            p[from..].iter().copied().chain(q[from..].iter().rev().copied()).collect()
+            p[from..]
+                .iter()
+                .copied()
+                .chain(q[from..].iter().rev().copied())
+                .collect()
         };
         let [body, upper, light, lines, _] = self.cols;
         if self.high > BIG {
             // one looks into its barrel: the dark far wall of it, with the water running round
-            let foot = (1.02 * self.high, 0.0);
+            let tip = back[n - 1];
+            let (foot, inner) = ((1.3 * self.high, 0.0), (0.62 * self.high, 0.02 * self.high));
+            let edge: Vec<P> = (0..=16)
+                .map(|i| curve_at(tip, inner, foot, f64::from(i) / 16.0))
+                .collect();
             let mut wall: Vec<P> = face[2..].to_vec();
-            wall.push(foot);
+            wall.extend(&edge);
             t.slab(&wall, DEEP).flat();
-            for k in 1..=4 {
+            for k in 1..=5 {
                 let pts: Vec<P> = (2..n)
                     .map(|i| {
                         let u = f64::from(i as u32) / f64::from(n as u32 - 1);
-                        along(face[i], along(foot, back[n - 1], u), 0.21 * f64::from(k))
+                        along(face[i], along_path(&edge, 1.0 - u).0, 0.17 * f64::from(k))
                     })
                     .collect();
-                t.taper(&pts, 0.013 * self.high, 0.005 * self.high, mix(DEEP, body, 0.75)).flat();
+                t.taper(&pts, 0.012 * self.high, 0.004 * self.high, mix(DEEP, body, 0.75))
+                    .flat();
             }
         }
         t.slab(&strip(0.0, 1.0, 0), body);
@@ -474,9 +503,13 @@ impl Breaker {
         for i in 0..2u64 {
             let u = (0.33 * i as f64 + 0.42 * self.t).fract();
             let k = 0.24 + 0.36 * i as f64;
-            let (p, q) = along_path(&(0..n).map(|j| along(face[j], back[j], k)).collect::<Vec<_>>(), 0.12 + 0.7 * u);
+            let (p, q) = along_path(
+                &(0..n).map(|j| along(face[j], back[j], k)).collect::<Vec<_>>(),
+                0.12 + 0.7 * u,
+            );
             let r = 0.062 * h * bump(u).sqrt();
-            t.taper(&[p, polar(p, q + 0.5 * PI, 3.6 * r)], 0.28 * r, 0.28 * r, PRINT).flat();
+            t.taper(&[p, polar(p, q + 0.5 * PI, 3.6 * r)], 0.28 * r, 0.28 * r, PRINT)
+                .flat();
             t.dot(p, r, PRINT);
         }
         // claws hang from its lip, on a giant all along it
@@ -494,19 +527,26 @@ impl Breaker {
                 t.taper(&[polar(p, hangs, 0.2 * long), side], 0.24 * long, 0.09 * long, foam);
             }
         }
-        let (lumps, size, apart) = if h > BIG { (44u64, 0.038, 74) } else { (12, 0.075, 26) };
+        let (lumps, size, apart) = if h > BIG { (96u64, 0.021, 150) } else { (12, 0.075, 26) };
         for i in (0..lumps).rev() {
             let at = back[(n - 1).saturating_sub(i as usize * n / apart)];
-            let stray = if h > BIG { 0.022 * h } else { 0.0 };
-            let at = (at.0 + stray * (rnd(self.seed, 100 + i) - 0.5) * 2.0, at.1 + stray * (rnd(self.seed, 150 + i) - 0.2));
+            let stray = if h > BIG { 0.03 * h } else { 0.0 };
+            let at = (
+                at.0 + stray * (rnd(self.seed, 100 + i) - 0.5) * 2.0,
+                at.1 + stray * (rnd(self.seed, 200 + i) - 0.5),
+            );
             t.dot(at, size * h * lump(i) * (1.0 - 0.6 * i as f64 / lumps as f64), foam);
         }
-        let (lumps, size) = if h > BIG { (40, 0.032) } else { (16, 0.078) };
+        let (lumps, size, rows) = if h > BIG { (72, 0.022, 2.4) } else { (16, 0.078, 0.9) };
         for i in 0..lumps {
             let v = i as f64 / (lumps - 1) as f64;
             let x = lerp(0.88 * back[0].0, 0.86 * face[0].0, v);
-            let up = 0.9 * size * h * rnd(self.seed, 60 + i);
-            t.dot((x, up - 0.02 * h), size * h * lump(20 + i) * (0.7 + 0.35 * bump(v)), foam);
+            let up = rows * size * h * rnd(self.seed, 60 + i);
+            t.dot(
+                (x, up - 0.02 * h),
+                size * h * lump(20 + i) * (0.7 + 0.35 * bump(v)),
+                foam,
+            );
         }
     }
 }
@@ -549,9 +589,7 @@ fn surfs_up(fx: &mut Fx, s: &Strike) {
     let far = 0.56 * eio(s.on(GOES, HANGS)) + 0.44 * ei(s.on(HANGS, 0.0));
     let mut r = Rider::on(way(far), dir);
     // the wave: up out of the staff, a notch a beat, and over
-    let grows = 0.38 * pop(s.on(GOES - 0.2, GOES + 0.35))
-        + 0.30 * pop(s.on(-2.0, -1.6))
-        + 0.32 * pop(s.on(-1.0, -0.6));
+    let grows = 0.38 * pop(s.on(GOES - 0.2, GOES + 0.35)) + 0.30 * pop(s.on(-2.0, -1.6)) + 0.32 * pop(s.on(-1.0, -0.6));
     let falls = s.on(0.0, 1.2);
     if grows > 0.0 && falls < 1.0 {
         let high = HIGH_AS * grows * (1.0 - ei(falls));
@@ -613,9 +651,18 @@ fn surfs_up(fx: &mut Fx, s: &Strike) {
             r.legs = 0.2 - 0.5 * fade(s.since(BONK), 0.35);
             let falls = s.on(LANDS - 0.3, BONK);
             let after = s.on(BONK, starts);
-            let high = if s.b < BONK { 5.0 * (1.0 - ei(falls)) } else { 1.2 * bump(after) };
-            let at = (down.0 - 2.4 * dir * eo(after), down.1 - 1.75 - 0.6 * high + 2.4 * ei(after));
-            let mut t = Tool::new(Place::facing(up(at, MID + high), dir * (0.2 + 5.5 * (1.0 - falls) - 0.9 * after)).scaled(dir, 1.0));
+            let high = if s.b < BONK {
+                5.0 * (1.0 - ei(falls))
+            } else {
+                1.2 * bump(after)
+            };
+            let at = (
+                down.0 - 2.4 * dir * eo(after),
+                down.1 - 1.75 - 0.6 * high + 2.4 * ei(after),
+            );
+            let mut t = Tool::new(
+                Place::facing(up(at, MID + high), dir * (0.2 + 5.5 * (1.0 - falls) - 0.9 * after)).scaled(dir, 1.0),
+            );
             board(&mut t, (0.0, 0.0), 1.0);
             fx.tool(t);
         } else {
@@ -624,8 +671,14 @@ fn surfs_up(fx: &mut Fx, s: &Strike) {
             r.pitch = 0.10 * sin(s.t * 6.0) * (1.0 - u);
             r.legs = 0.45 - 0.25 * fade(s.since(starts), 0.25);
             let small = 1.7 * bump(u).sqrt();
-            fx.stain()
-                .oval((r.at.0 + 1.2 * dir, r.at.1 + 1.9), 1.1 * small, 0.26 * small, 0.0, BODY, 0.45);
+            fx.stain().oval(
+                (r.at.0 + 1.2 * dir, r.at.1 + 1.9),
+                1.1 * small,
+                0.26 * small,
+                0.0,
+                BODY,
+                0.45,
+            );
             Breaker {
                 at: (r.at.0 + 1.5 * dir, r.at.1 + 1.95),
                 dir: -dir,
@@ -711,16 +764,34 @@ fn leaves_behind(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64) {
             // (it looks this way and that on the beats)
             let way = if (1.4..2.0).contains(&s.b) { -dir } else { dir };
             let look = 0.35 + 0.65 * eio(s.on(1.0, 1.25));
-            crab(fx, at, MID + 0.6, roll, way, 1.0 - ei(s.on(3.8, 4.3)), 3.2 * s.t * goes.min(0.2) * 5.0, look);
+            crab(
+                fx,
+                at,
+                MID + 0.6,
+                roll,
+                way,
+                1.0 - ei(s.on(3.8, 4.3)),
+                3.2 * s.t * goes.min(0.2) * 5.0,
+                look,
+            );
         }
         Left::Star => {
             let slides = ei(s.on(1.4, 3.4));
             let at = if comes < 1.0 {
-                (lerp(b.at.0 - 3.0 * dir, b.at.0, comes), b.at.1 - 0.3 - 2.4 * bump(comes))
+                (
+                    lerp(b.at.0 - 3.0 * dir, b.at.0, comes),
+                    b.at.1 - 0.3 - 2.4 * bump(comes),
+                )
             } else {
                 (b.at.0, b.at.1 - 0.3 + 1.9 * slides)
             };
-            starfish(fx, at, MID + 0.5, 0.92 * (1.0 - ei(s.on(3.8, 4.3))), 7.0 * (1.0 - comes) + 0.4 * slides);
+            starfish(
+                fx,
+                at,
+                MID + 0.5,
+                0.92 * (1.0 - ei(s.on(3.8, 4.3))),
+                7.0 * (1.0 - comes) + 0.4 * slides,
+            );
         }
         Left::Soles => {}
     }
@@ -730,7 +801,16 @@ fn leaves_behind(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64) {
 /// the blast does.
 fn breaks(fx: &mut Fx, s: &Strike, b: &Blow) {
     fx.crown(up(b.at, LOW), 3.0, seg(b.now, 0.0, 0.75), WATER, s.seed + 1);
-    fx.splash(up(polar(b.at, b.way + PI, 1.0), MID), None, b.now, 0.8, 10, 8.0, WATER, s.seed + 2);
+    fx.splash(
+        up(polar(b.at, b.way + PI, 1.0), MID),
+        None,
+        b.now,
+        0.8,
+        10,
+        8.0,
+        WATER,
+        s.seed + 2,
+    );
     let u = s.on(0.0, 1.0);
     if u > 0.0 && u < 1.0 {
         let r = 1.2 + (s.reach - 1.2).max(1.5) * eo(u);
@@ -780,6 +860,7 @@ struct Crown {
 /// A palm leaf from `base`, setting out at the angle `an`, bending by `droop` over its length `long`, `wide` to each
 /// side; the more `finger` it is, the smoother its edge and the rounder its tip.
 #[allow(clippy::too_many_arguments)] // a leaf's own numbers
+#[allow(clippy::too_many_arguments)] // a leaf's own numbers
 fn frond(t: &mut Tool, base: P, an: f64, droop: f64, long: f64, wide: f64, finger: f64, col: Col) {
     const N: i32 = 9;
     let mut rib = vec![base];
@@ -818,7 +899,16 @@ impl Crown {
         if h < 1.0 {
             for (an, droop) in [(-2.35, -0.9), (2.35, 0.9), (0.5, 0.7), (-0.5, -0.7)] {
                 let long = 2.0 * k * (1.0 - h);
-                frond(t, self.at, self.way + dir * an, dir * droop, long, 0.42 * k * (1.0 - h), 0.0, LEAF_LO);
+                frond(
+                    t,
+                    self.at,
+                    self.way + dir * an,
+                    dir * droop,
+                    long,
+                    0.42 * k * (1.0 - h),
+                    0.0,
+                    LEAF_LO,
+                );
             }
         }
         // the hand's own middle, which is no part of a tree
@@ -838,20 +928,47 @@ impl Crown {
                 LEAF,
             );
             // (two creases)
-            t.taper(&[m(0.98, -0.62), m(0.74, -0.1), m(0.86, 0.46)], 0.05, 0.05, LEAF_LO).flat();
-            t.taper(&[m(0.72, -0.60), m(0.50, -0.1), m(0.12, 0.12)], 0.05, 0.05, LEAF_LO).flat();
+            t.taper(&[m(0.98, -0.62), m(0.74, -0.1), m(0.86, 0.46)], 0.05, 0.05, LEAF_LO)
+                .flat();
+            t.taper(&[m(0.72, -0.60), m(0.50, -0.1), m(0.12, 0.12)], 0.05, 0.05, LEAF_LO)
+                .flat();
         }
         // five leaves, five fingers: the thumb first
         let tree = [(-1.75, -1.15), (-0.95, -0.85), (0.0, 0.25), (0.95, 0.85), (1.75, 1.15)];
-        let hand = [(-1.2, 0.5, 1.5), (-0.34, 0.0, 1.7), (-0.10, 0.0, 2.0), (0.14, 0.0, 1.9), (0.42, 0.0, 1.5)];
+        let hand = [
+            (-1.2, 0.5, 1.5),
+            (-0.34, 0.0, 1.7),
+            (-0.10, 0.0, 2.0),
+            (0.14, 0.0, 1.9),
+            (0.42, 0.0, 1.5),
+        ];
         let roots = [(0.45, -0.62), (1.08, -0.68), (1.22, -0.23), (1.20, 0.24), (1.04, 0.70)];
         for i in 0..5 {
             let (a, d) = (lerp(tree[i].0, hand[i].0, h), lerp(tree[i].1, hand[i].1, h));
-            let fold = if (1..4).contains(&i) { self.folds } else { -0.22 * self.folds };
+            let fold = if (1..4).contains(&i) {
+                self.folds
+            } else {
+                -0.22 * self.folds
+            };
             let long = lerp(2.45, hand[i].2, h) * (1.0 - 0.72 * fold.max(0.0)) * (1.0 - 0.6 * fold.min(0.0));
-            let a = a + if i == 0 { -0.35 * self.folds } else if i == 4 { 0.45 * self.folds } else { 0.0 };
+            let a = a + if i == 0 {
+                -0.35 * self.folds
+            } else if i == 4 {
+                0.45 * self.folds
+            } else {
+                0.0
+            };
             let base = at(h * roots[i].0, h * roots[i].1);
-            frond(t, base, self.way + dir * a, dir * d, k * long, lerp(0.46, 0.33, h) * k, h, LEAF);
+            frond(
+                t,
+                base,
+                self.way + dir * a,
+                dir * d,
+                k * long,
+                lerp(0.46, 0.33, h) * k,
+                h,
+                LEAF,
+            );
         }
     }
 
@@ -868,7 +985,15 @@ impl Crown {
             out
         };
         vec![
-            vec![at(-0.1, -0.3), at(0.35, -0.7), at(1.2, -0.8), at(1.3, 0.0), at(1.2, 0.8), at(0.4, 0.65), at(-0.1, 0.3)],
+            vec![
+                at(-0.1, -0.3),
+                at(0.35, -0.7),
+                at(1.2, -0.8),
+                at(1.3, 0.0),
+                at(1.2, 0.8),
+                at(0.4, 0.65),
+                at(-0.1, 0.3),
+            ],
             bar(at(0.42, -0.55), -1.02, 1.35, 0.24),
             bar(at(1.05, -0.55), -0.30, 1.7, 0.23),
             bar(at(1.15, -0.18), -0.09, 1.95, 0.23),
@@ -902,13 +1027,26 @@ fn falls_on(fx: &mut Fx, s: &Strike, from: P, at: P, age: f64, flies: f64, side:
     if age < 0.0 {
         let u = 1.0 + age / flies;
         fx.paper().disc(at, 0.4 + 0.6 * u, INK, 0.3 * u);
-        coconut(fx, along(from, head, u), MID + 0.6 + 2.6 * bump(u.sqrt()), side * 6.0 * (1.0 - u), 1.0);
+        coconut(
+            fx,
+            along(from, head, u),
+            MID + 0.6 + 2.6 * bump(u.sqrt()),
+            side * 6.0 * (1.0 - u),
+            1.0,
+        );
         return;
     }
     let u = seg(age, 0.0, 1.5 * s.beat);
     let far = 2.7 + 0.8 * rnd(seed, 3);
-    let hop = if u < 0.6 { 2.4 * bump(u / 0.6) } else { 0.6 * bump((u - 0.6) / 0.4) };
-    let p = (head.0 + side * far * eo(u), head.1 + 2.0 * u - 0.8 * bump(seg(u, 0.0, 0.6)));
+    let hop = if u < 0.6 {
+        2.4 * bump(u / 0.6)
+    } else {
+        0.6 * bump((u - 0.6) / 0.4)
+    };
+    let p = (
+        head.0 + side * far * eo(u),
+        head.1 + 2.0 * u - 0.8 * bump(seg(u, 0.0, 0.6)),
+    );
     let h = 0.3 + hop.max(MID * (1.0 - seg(u, 0.1, 0.5)));
     coconut(fx, p, h, side * 9.0 * eo(u), 1.0 - ei(s.on(3.7, 4.3)));
 }
@@ -966,7 +1104,12 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
         hand = 0.35 * s.on(-2.0, LETS_GO);
     } else if s.b < 0.0 {
         let u = ei(s.on(LETS_GO, 0.0));
-        c = curve_at(palm.hauled, (palm.foot.0 - 0.8 * dir, palm.stands.1 - 2.6), palm.slaps, u);
+        c = curve_at(
+            palm.hauled,
+            (palm.foot.0 - 0.8 * dir, palm.stands.1 - 2.6),
+            palm.slaps,
+            u,
+        );
         hand = 0.35 + 0.65 * u;
     } else {
         let u = s.on(0.4, STANDS);
@@ -980,7 +1123,11 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     let n = trunk.len();
     let mut way = angle(trunk[n - 3], trunk[n - 1]);
     if s.b >= LETS_GO && s.b < STANDS {
-        let u = if s.b < 0.0 { ei(s.on(LETS_GO, 0.0)) } else { 1.0 - eio(s.on(0.4, STANDS)) };
+        let u = if s.b < 0.0 {
+            ei(s.on(LETS_GO, 0.0))
+        } else {
+            1.0 - eio(s.on(0.4, STANDS))
+        };
         way = turn(way, palm.slap(e).way, u);
     }
     // its shadow lies on the enemy already: a hand
@@ -993,13 +1140,23 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     let over = s.b >= -0.25 && s.b < 0.6;
     let mut t = Tool::new(Place::page(LOW - 0.1));
     // (the island it grows on)
-    t.oval((palm.foot.0, palm.foot.1 + 0.12), 1.55 * grown.min(1.0), 0.52 * grown.min(1.0), SAND);
+    t.oval(
+        (palm.foot.0, palm.foot.1 + 0.12),
+        1.55 * grown.min(1.0),
+        0.52 * grown.min(1.0),
+        SAND,
+    );
     t.taper(&trunk, 0.44, 0.27, TRUNK);
     for i in (1..n - 1).step_by(2) {
         let a = angle(trunk[i - 1], trunk[i + 1]);
         let r = lerp(0.44, 0.27, i as f64 / n as f64);
-        t.taper(&[off(trunk[i], a, 0.0, 0.9 * r), off(trunk[i], a, 0.0, -0.9 * r)], 0.045, 0.045, TRUNK_LO)
-            .flat();
+        t.taper(
+            &[off(trunk[i], a, 0.0, 0.9 * r), off(trunk[i], a, 0.0, -0.9 * r)],
+            0.045,
+            0.045,
+            TRUNK_LO,
+        )
+        .flat();
     }
     fx.tool(t);
     let crown = Crown {
@@ -1027,7 +1184,15 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     }
     if s.b >= LETS_GO && s.b < 0.0 {
         let u = s.on(LETS_GO, 0.0);
-        fx.blade(up(palm.foot, LOW), TALL + 1.2, -0.5 * PI - 1.1 * dir, -0.5 * PI + dir * (-1.1 + 1.6 * u), 1.5, FOAM, 0.55);
+        fx.blade(
+            up(palm.foot, LOW),
+            TALL + 1.2,
+            -0.5 * PI - 1.1 * dir,
+            -0.5 * PI + dir * (-1.1 + 1.6 * u),
+            1.5,
+            FOAM,
+            0.55,
+        );
     }
     // it hauls at its leash, further back each time
     let hauls_at = (s.me.0 - 1.35 * dir * notch, s.me.1 - 0.9);
@@ -1050,7 +1215,14 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
         fx.dust((sits.0, sits.1 + 1.0), 1.8, s.since(SITS) / 0.45, s.seed + 6);
         let hurt = s.since(OWN);
         let squash = -0.25 * fade(s.since(SITS), 0.35) - 0.34 * fade(hurt, 0.45);
-        fx.pose(s.who, Pose { squash, way: 0.5 * PI, ..Pose::REST });
+        fx.pose(
+            s.who,
+            Pose {
+                squash,
+                way: 0.5 * PI,
+                ..Pose::REST
+            },
+        );
         let runs = s.on(OWN + 0.35, 4.3);
         if runs > 0.0 {
             r.at = along(sits, s.me, eio(runs));
@@ -1072,7 +1244,9 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     let slack = s.on(SITS, SITS + 0.6);
     if out > 0.0 && slack < 1.0 {
         let q = along(ankle, c, out * (1.0 - ei(slack)));
-        let sag = 1.6 * (1.0 - s.on(-3.1, -2.8)) * bump(out) + 0.8 * s.on(LETS_GO, YANKED) * (1.0 - s.on(YANKED, 0.0)) + slack;
+        let sag = 1.6 * (1.0 - s.on(-3.1, -2.8)) * bump(out)
+            + 0.8 * s.on(LETS_GO, YANKED) * (1.0 - s.on(YANKED, 0.0))
+            + slack;
         let mid = (0.5 * (ankle.0 + q.0), 0.5 * (ankle.1 + q.1) + sag);
         let line: Vec<(P, f64)> = curve(ankle, mid, q, 10).into_iter().map(|p| (p, 0.12)).collect();
         fx.pipe(LOW + 0.2, &line, PINK, 0.2);
@@ -1090,14 +1264,24 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     if s.b < 0.0 && s.b > -2.2 {
         if let Some(b) = hit {
             let shakes = 0.07 * s.on(-2.2, -1.0) * sin(s.t * 60.0);
-            fx.pose(b.ball, Pose { off: (shakes, 0.0), ..Pose::REST });
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (shakes, 0.0),
+                    ..Pose::REST
+                },
+            );
         }
     }
     fx.scraps(up(e, MID + 1.0), s.now, 1.4, 16, 8.0, LEAF, s.seed + 4);
     for (i, b) in s.blows.iter().enumerate() {
         let own = b.kind == HitKind::Own;
         if (own && b.slot > 0) || b.kind == HitKind::Ring {
-            let side = if b.at.0 + 0.3 * rnd(s.seed, 20 + i as u64) >= e.0 { 1.0 } else { -1.0 };
+            let side = if b.at.0 + 0.3 * rnd(s.seed, 20 + i as u64) >= e.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let flies = 0.5 * b.slot as f64 * s.beat;
             let side = if own { dir } else { side };
             falls_on(fx, s, palm.slaps, b.at, b.age, flies, side, s.seed + 30 + i as u64);
@@ -1125,7 +1309,9 @@ fn curve_at(a: P, b: P, c: P, u: f64) -> P {
 
 /// A green hand on the page, where it slapped.
 fn hand_print(fx: &mut Fx, s: &Strike) {
-    let Some(b) = s.blows.iter().find(|b| b.kind == HitKind::Own) else { return };
+    let Some(b) = s.blows.iter().find(|b| b.kind == HitKind::Own) else {
+        return;
+    };
     let dir = if b.at.0 >= s.me.0 { 1.0 } else { -1.0 };
     let a = 0.55 * eo(s.now / 0.15);
     let mut pen = fx.stain();
@@ -1198,7 +1384,12 @@ impl Lake {
             .into_iter()
             .map(|p| (p.0, lerp(c.1, p.1, 0.78)))
             .collect();
-        let well = blob(self.from, (2.3 * pop(seg(open, 0.0, 0.3)) + more).max(0.0), 0.3, self.seed + 1);
+        let well = blob(
+            self.from,
+            (2.3 * pop(seg(open, 0.0, 0.3)) + more).max(0.0),
+            0.3,
+            self.seed + 1,
+        );
         [well, stream, round]
     }
 
@@ -1267,7 +1458,11 @@ impl Lake {
                 let p = polar((0.0, 0.0), an, 2.1 + 1.5 * rnd(self.seed, 440 + i));
                 ((self.e.0 + 0.9 * self.dir + p.0, self.e.1 + 0.74 * p.1), 0.55)
             };
-            let shown = if on_way { seg(open, 0.72 * 0.7 * u, 0.72 * 0.7 * u + 0.1) } else { seg(open, 0.85, 1.0) };
+            let shown = if on_way {
+                seg(open, 0.72 * 0.7 * u, 0.72 * 0.7 * u + 0.1)
+            } else {
+                seg(open, 0.85, 1.0)
+            };
             let long = long * bump(u) * shown;
             fx.light().line((p.0 - long, p.1), (p.0 + long, p.1), 0.13, MOLTEN, hot);
         }
@@ -1305,9 +1500,21 @@ fn flames(fx: &mut Fx, at: P, h: f64, k: f64, t: f64, seed: u64) {
     for (size, col) in [(1.0, EMBER), (0.72, LAVA), (0.42, MOLTEN)] {
         for i in 0..3u64 {
             let x = (i as f64 - 1.0) * 0.26 * k;
-            let tall = k * size * (0.75 + 0.35 * sin(t * (17.0 + 5.0 * rnd(seed, i)) + 2.0 * i as f64) + if i == 1 { 0.45 } else { 0.0 });
-            f.slab(&[(x - 0.22 * k * size, -0.1), (x + 0.22 * k * size, -0.1), (x + 0.1 * k * size, 0.5 * tall), (x, tall)], col)
-                .flat();
+            let tall = k
+                * size
+                * (0.75
+                    + 0.35 * sin(t * (17.0 + 5.0 * rnd(seed, i)) + 2.0 * i as f64)
+                    + if i == 1 { 0.45 } else { 0.0 });
+            f.slab(
+                &[
+                    (x - 0.22 * k * size, -0.1),
+                    (x + 0.22 * k * size, -0.1),
+                    (x + 0.1 * k * size, 0.5 * tall),
+                    (x, tall),
+                ],
+                col,
+            )
+            .flat();
         }
     }
     fx.tool(f);
@@ -1333,9 +1540,24 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
         fx.pose(
             b.ball,
             Pose {
-                off: (0.22 * k * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 }, -0.3 * k * bump(hop)),
+                off: (
+                    0.22 * k
+                        * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        },
+                    -0.3 * k * bump(hop),
+                ),
                 lift: 1.5 * k * bump(hop),
-                roll: 14.0 * k * bump(hop) * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 },
+                roll: 14.0
+                    * k
+                    * bump(hop)
+                    * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    },
                 squash: -0.16 * k * fade(hop, 0.25),
                 way: 0.5 * PI,
                 ..Pose::REST
@@ -1417,10 +1639,22 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
                 },
             );
             let at = (e.0 + ridden.0, e.1 + ridden.1 + 1.0);
-            fx.splash(up(at, LOW), Some(PI * 0.5 + 0.8 * dir), 0.12 + 0.1 * (s.t * 9.0).fract(), 0.5, 6, 6.0, MOLTEN, s.seed + (s.t * 9.0) as u64);
+            fx.splash(
+                up(at, LOW),
+                Some(PI * 0.5 + 0.8 * dir),
+                0.12 + 0.1 * (s.t * 9.0).fract(),
+                0.5,
+                6,
+                6.0,
+                MOLTEN,
+                s.seed + (s.t * 9.0) as u64,
+            );
             for i in 0..5 {
                 let v = (u - 0.05 * f64::from(i)).max(0.0);
-                let p = (e.0 + ROUND_R * dir * (1.0 - cos(TAU * v)), e.1 - 1.5 * sin(TAU * v) + 0.9);
+                let p = (
+                    e.0 + ROUND_R * dir * (1.0 - cos(TAU * v)),
+                    e.1 - 1.5 * sin(TAU * v) + 0.9,
+                );
                 fx.paper().disc(p, 0.8 - 0.12 * f64::from(i), MOLTEN, 0.8);
             }
         }
@@ -1448,7 +1682,13 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
             r.pitch = 0.16 * if n as i64 % 2 == 0 { 1.0 } else { -1.0 };
             if w < 1.0 {
                 let left_at = along(lands, s.me, n / HOPS);
-                fx.puff(up((left_at.0, left_at.1 + 1.4 - 0.8 * hop), 0.5), 0.5, STEAM, hop, s.seed + 60 + n as u64);
+                fx.puff(
+                    up((left_at.0, left_at.1 + 1.4 - 0.8 * hop), 0.5),
+                    0.5,
+                    STEAM,
+                    hop,
+                    s.seed + 60 + n as u64,
+                );
             }
         }
     }
@@ -1480,16 +1720,41 @@ fn stump(fx: &mut Fx, s: &Strike, lake: &Lake, shore: P) {
     let lies = (lake.e.0 - 3.3 * dir, lake.e.1 + 1.9);
     let at = along((shore.0, shore.1 + 1.6), lies, eo(falls));
     let (comes, goes) = (s.on(1.7, 2.5), s.on(2.7, 4.3));
-    let walks = (lies.0 + 7.0 * dir * goes - 3.5 * dir * (1.0 - eo(comes)), lies.1 + 0.5 + 0.9 * goes);
+    let walks = (
+        lies.0 + 7.0 * dir * goes - 3.5 * dir * (1.0 - eo(comes)),
+        lies.1 + 0.5 + 0.9 * goes,
+    );
     let held = pop(s.on(2.5, 2.7));
-    let c = along((at.0, at.1 + 0.1 * sin(s.t * 5.0) * (1.0 - s.on(ROUND, COOLED))), (walks.0, walks.1 - 1.75), held);
+    let c = along(
+        (at.0, at.1 + 0.1 * sin(s.t * 5.0) * (1.0 - s.on(ROUND, COOLED))),
+        (walks.0, walks.1 - 1.75),
+        held,
+    );
     if comes > 0.0 {
-        crab(fx, walks, LOW + 0.2, 0.0, dir, 1.15 * eo(seg(comes, 0.0, 0.2)), 2.6 * s.t * if held < 0.5 && comes >= 1.0 { 0.0 } else { 1.0 }, 1.0);
+        crab(
+            fx,
+            walks,
+            LOW + 0.2,
+            0.0,
+            dir,
+            1.15 * eo(seg(comes, 0.0, 0.2)),
+            2.6 * s.t * if held < 0.5 && comes >= 1.0 { 0.0 } else { 1.0 },
+            1.0,
+        );
     }
-    let mut t = Tool::new(Place::facing(up(c, LOW + 0.3), dir * (0.25 * (1.0 - held) + 2.0 * (1.0 - eo(falls)))).scaled(dir, 1.0));
+    let mut t = Tool::new(
+        Place::facing(up(c, LOW + 0.3), dir * (0.25 * (1.0 - held) + 2.0 * (1.0 - eo(falls)))).scaled(dir, 1.0),
+    );
     board(&mut t, (0.0, 0.0), 0.24);
     fx.tool(t);
-    flames(fx, (c.0 - 0.5 * dir, c.1), LOW + 0.35, 0.6 * (1.0 - s.on(0.8, 1.6)), s.t, s.seed + 5);
+    flames(
+        fx,
+        (c.0 - 0.5 * dir, c.1),
+        LOW + 0.35,
+        0.6 * (1.0 - s.on(0.8, 1.6)),
+        s.t,
+        s.seed + 5,
+    );
 }
 
 /// The black crust stays, its seams going out; and something green has a try at it.
@@ -1539,7 +1804,11 @@ fn giant(s: &Strike, first: P, dir: f64) -> Breaker {
     let meets = first.0 - dir * 0.93 * GIANT;
     let from = if dir > 0.0 { -9.0 } else { s.page.0 + 9.0 };
     let x = if b < 0.0 {
-        lerp(from, meets, 0.9 * eio(s.on(RISES, HANGS_ON)) + 0.1 * ei(s.on(HANGS_ON, 0.0)))
+        lerp(
+            from,
+            meets,
+            0.9 * eio(s.on(RISES, HANGS_ON)) + 0.1 * ei(s.on(HANGS_ON, 0.0)),
+        )
     } else {
         meets + dir * (30.0 * falls * (0.45 + 0.55 * falls))
     };
@@ -1584,7 +1853,16 @@ fn blip(fx: &mut Fx, s: &Strike, e: P, dir: f64, touches: f64) {
     }
     .draw(fx);
     let t = s.since(touches);
-    fx.splash(up((e.0 - 0.95 * dir, e.1 + 0.4), MID), Some(if dir > 0.0 { 2.4 } else { 0.7 }), t, 0.5, 3, 4.0, WATER, s.seed + 22);
+    fx.splash(
+        up((e.0 - 0.95 * dir, e.1 + 0.4), MID),
+        Some(if dir > 0.0 { 2.4 } else { 0.7 }),
+        t,
+        0.5,
+        3,
+        4.0,
+        WATER,
+        s.seed + 22,
+    );
 }
 
 fn hang_ten(fx: &mut Fx, s: &Strike) {
@@ -1605,7 +1883,16 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
         let x = wave.at.0 + dir * 0.5 * wave.high;
         for i in 0..4 {
             let w = 4.0 + 2.2 * f64::from(i);
-            fx.paper().poly(&[(x, -1.0), (x + dir * w, -1.0), (x + dir * (w + 1.5), s.page.1 + 1.0), (x, s.page.1 + 1.0)], INK, 0.10 * dark);
+            fx.paper().poly(
+                &[
+                    (x, -1.0),
+                    (x + dir * w, -1.0),
+                    (x + dir * (w + 1.5), s.page.1 + 1.0),
+                    (x, s.page.1 + 1.0),
+                ],
+                INK,
+                0.10 * dark,
+            );
         }
         wave.draw(fx);
     }
@@ -1613,7 +1900,15 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
     for m in s.mates.iter().filter(|m| m.ball != s.who) {
         let u = seg((wave.at.0 - m.at.0) * dir, -0.55 * GIANT, 1.1 * GIANT);
         if s.b > RISES && u > 0.0 && u < 1.0 {
-            fx.pose(m.ball, Pose { off: (0.5 * dir * bump(u), -1.2 * bump(u)), lift: 1.5 * bump(u), roll: 16.0 * sin(TAU * u), ..Pose::REST });
+            fx.pose(
+                m.ball,
+                Pose {
+                    off: (0.5 * dir * bump(u), -1.2 * bump(u)),
+                    lift: 1.5 * bump(u),
+                    roll: 16.0 * sin(TAU * u),
+                    ..Pose::REST
+                },
+            );
         }
     }
     // the Ukulele: in the barrel, out to the nose of its board, and out of it as the lip comes down
@@ -1632,9 +1927,19 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
         if s.b > 0.0 {
             let there = (first.0 - 0.25 * GIANT * dir, tube.1);
             let u = s.on(0.0, 1.7);
-            r.at = (there.0 + 15.0 * dir * u * (0.5 + 0.5 * u), there.1 + 1.6 * eio(s.on(0.0, 0.5)));
+            r.at = (
+                there.0 + 15.0 * dir * u * (0.5 + 0.5 * u),
+                there.1 + 1.6 * eio(s.on(0.0, 0.5)),
+            );
             r.pitch = 0.14 * sin(TAU * u);
-            fx.streaks(up((r.at.0 - 2.4 * dir, r.at.1 + 1.6), LOW + 0.3), if dir > 0.0 { 0.0 } else { PI }, 3.0, 0.8, FOAM, 0.9 * (1.0 - u));
+            fx.streaks(
+                up((r.at.0 - 2.4 * dir, r.at.1 + 1.6), LOW + 0.3),
+                if dir > 0.0 { 0.0 } else { PI },
+                3.0,
+                0.8,
+                FOAM,
+                0.9 * (1.0 - u),
+            );
         }
     } else {
         // once round the world, and home on the ripple
@@ -1670,7 +1975,13 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
     // whoever is under it goes round and round in it, and comes down where it was
     for (i, b) in own.iter().enumerate() {
         if b.landed() {
-            fx.crown(up(b.at, LOW + 0.3), 2.8, seg(b.age, 0.0, 0.7), WATER, s.seed + 24 + i as u64);
+            fx.crown(
+                up(b.at, LOW + 0.3),
+                2.8,
+                seg(b.age, 0.0, 0.7),
+                WATER,
+                s.seed + 24 + i as u64,
+            );
             if !b.popped {
                 let u = seg(b.age, 0.0, (2.6 - 0.5 * b.slot as f64).max(1.2) * s.beat);
                 fx.pose(
@@ -1698,15 +2009,43 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
     }
     let nudged = fade(s.since(BLIP), 0.35);
     if let (Some(b), true) = (own.first(), nudged > 0.0) {
-        fx.pose(b.ball, Pose { off: (0.18 * dir * nudged, 0.0), roll: 9.0 * dir * nudged, ..Pose::REST });
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.18 * dir * nudged, 0.0),
+                roll: 9.0 * dir * nudged,
+                ..Pose::REST
+            },
+        );
     }
-    // the same ripple once more: and now they all jump
-    blip(fx, s, first, dir, AGAIN);
+    // the same ripple once more, at whoever is left: and now they all jump
+    let left = own.iter().find(|b| !b.popped).map(|b| b.at);
+    let left = left.or_else(|| {
+        s.foes
+            .iter()
+            .find(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball))
+            .map(|f| f.at)
+    });
+    if let Some(at) = left {
+        blip(fx, s, at, dir, AGAIN);
+    }
     let u = s.on(AGAIN, AGAIN + 0.7);
     if u > 0.0 && u < 1.0 {
-        for foe in s.foes.iter().filter(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball)) {
+        for foe in s
+            .foes
+            .iter()
+            .filter(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball))
+        {
             let k = 0.8 + 0.4 * rnd(s.seed, 30 + foe.ball as u64);
-            fx.pose(foe.ball, Pose { off: (0.0, -1.0 * k * bump(u)), lift: 4.2 * k * bump(u), roll: 20.0 * dir * sin(TAU * u), ..Pose::REST });
+            fx.pose(
+                foe.ball,
+                Pose {
+                    off: (0.0, -1.0 * k * bump(u)),
+                    lift: 4.2 * k * bump(u),
+                    roll: 20.0 * dir * sin(TAU * u),
+                    ..Pose::REST
+                },
+            );
         }
     }
 }
@@ -1719,7 +2058,9 @@ fn tide_line(fx: &mut Fx, x: f64, tall: f64, w: f64, a: f64, seed: u64) {
             (x + 0.5 * sin(0.9 * y + rnd(seed, 1) * TAU) + 0.35 * sin(2.3 * y), y)
         })
         .collect();
-    fx.paper().stroke(&pts, 1.8 * w, 1.8 * w, INK, 0.5 * a).stroke(&pts, w, w, FOAM, a);
+    fx.paper()
+        .stroke(&pts, 1.8 * w, 1.8 * w, INK, 0.5 * a)
+        .stroke(&pts, w, w, FOAM, a);
 }
 
 /// How far the water came stays on the page, and a starfish's print.
