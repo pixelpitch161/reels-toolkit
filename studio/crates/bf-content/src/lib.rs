@@ -32,9 +32,7 @@ pub mod themes;
 
 pub use bar_heard::{Alike, BarHeard, TurnHeard, bar_heard};
 pub use bar_picture::{FighterBall, build_bar_picture_with};
-pub use bar_soundtrack::{
-    BarSound, bar_fighter_buses, bar_match, bar_opening, build_bar_soundtrack,
-};
+pub use bar_soundtrack::{BarSound, bar_fighter_buses, bar_match, bar_opening, build_bar_soundtrack};
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
 pub use error::ContentError;

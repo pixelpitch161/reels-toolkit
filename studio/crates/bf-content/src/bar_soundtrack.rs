@@ -286,7 +286,8 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
     // the shot's first blow is the blow, whatever reached the ball; or a later one it was only the start of
     let shots = |b: &Blow| b.t > t.t_one - 1e-6 && b.force != Force::Cover && b.by == own.by;
     if let Some(first) = out.iter().position(|(b, _)| shots(b)) {
-        let heaviest = |i: &usize| out[*i].0.force == Force::Again && out[*i].1 > HEAVIER * out[first].1;
+        let heaviest =
+            |i: &usize| shots(&out[*i].0) && out[*i].0.force == Force::Again && out[*i].1 > HEAVIER * out[first].1;
         let most = |a: &usize, b: &usize| out[*a].1.total_cmp(&out[*b].1).then(b.cmp(a));
         let main = (first + 1..out.len()).filter(heaviest).max_by(most).unwrap_or(first);
         // a thing that sticks saves half of it up
@@ -302,7 +303,9 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
 /// What a hit is to the ear, by why the ball was hit; the heaviest or first of a shot is its full blow.
 fn force(kind: HitKind) -> Force {
     match kind {
-        HitKind::Own | HitKind::Piece | HitKind::Glance | HitKind::Jump | HitKind::ThrownBack => Force::Again,
+        HitKind::Own | HitKind::Piece | HitKind::Glance | HitKind::Jump => Force::Again,
+        // (the other side's one blow of the turn)
+        HitKind::ThrownBack => Force::Full,
         HitKind::Ring | HitKind::Splash => Force::Rolling,
         HitKind::FlyOn(_) => Force::FlyOn,
         HitKind::Chord(notes) => Force::Together(notes),
@@ -699,7 +702,11 @@ pub(crate) mod tests {
                     assert!(blow.pops > 0 || !h.popped, "turn {}: a pop without its glass", t.n);
                 }
                 if turn.special() {
-                    assert!(times.iter().any(|x| (x - t.t_one).abs() < 1e-6), "turn {}: {times:?}", t.n);
+                    assert!(
+                        times.iter().any(|x| (x - t.t_one).abs() < 1e-6),
+                        "turn {}: {times:?}",
+                        t.n
+                    );
                 }
             }
         }

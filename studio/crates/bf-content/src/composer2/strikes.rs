@@ -179,7 +179,9 @@ fn shape(call: &Call) -> Shape {
 
 /// The special the call shows, as its fighter's kit has it.
 fn special_of(call: &Call) -> Option<&'static kit::Special> {
-    kit::kit(call.shown.fighter)?.specials.get(call.shown.attack.checked_sub(1)?)
+    kit::kit(call.shown.fighter)?
+        .specials
+        .get(call.shown.attack.checked_sub(1)?)
 }
 
 /// One side's instrument at work on one match.
@@ -223,11 +225,12 @@ impl Figures<'_> {
     fn tones(&self, call: Option<&Call>, t: f64) -> Result<Tones, ContentError> {
         let sheet = self.sheet;
         if let Some(kit) = sheet.kit().filter(|k| !k.tuned) {
-            // a kit's blow is its heaviest piece; its figures move over the others
+            // a kit's blow is its heaviest piece, that of its last resort its lowest; its figures move over the others
             let mut pieces = kit.fills.to_vec();
             pieces.push(kit.down);
             pieces.push(kit.back);
-            let heavy = kit.heavy.unwrap_or(kit.down);
+            let last = call.is_some_and(|c| c.shown.attack == 3);
+            let heavy = kit.heavy.filter(|_| !last).unwrap_or(kit.down);
             pieces.retain(|&p| p != heavy);
             pieces.dedup();
             pieces.push(heavy);
@@ -237,9 +240,8 @@ impl Figures<'_> {
                 chord: pieces,
             });
         }
-        let bad = |e: bf_core::harmony::HarmonyError| {
-            ContentError::Sound(format!("the strikes of the {}: {e}", sheet.name))
-        };
+        let bad =
+            |e: bf_core::harmony::HarmonyError| ContentError::Sound(format!("the strikes of the {}: {e}", sheet.name));
         let (lo, hi) = sheet.tune;
         let name = self.harmony.chord_at(t + 1e-6);
         let mut chord = self.harmony.chord_tones(lo, hi, name).map_err(bad)?;
@@ -260,11 +262,13 @@ impl Figures<'_> {
         let home = near(sheet.centre);
         let last = chord.len() - 1;
         // each of the four from its own place: the ordinary one in the middle, a special over it, the next one higher,
-        // the last resort on the lowest root there is; a call that comes again is a chord tone lower, never higher
+        // the last resort on the lowest root there is (on the lowest tone, where that root is the ordinary one's note);
+        // a call that comes again is a chord tone lower, never higher
         let blow = match attack {
             0 => home,
             1 => (home + 2).min(last).saturating_sub(before),
             2 => (home + 1).min(last).saturating_sub(before + usize::from(last == home)),
+            _ if near(root) == home => 0,
             _ => near(root),
         };
         Ok(Tones { chord, scale, blow })
@@ -299,7 +303,11 @@ impl Figures<'_> {
             return hit;
         }
         let mut showy: Vec<Way> = Vec::new();
-        for way in [self.sheet.heavy, self.sheet.middle].into_iter().flatten().map(|u| u.way) {
+        for way in [self.sheet.heavy, self.sheet.middle]
+            .into_iter()
+            .flatten()
+            .map(|u| u.way)
+        {
             let fits = matches!(
                 way,
                 Way::Tech(
@@ -367,7 +375,9 @@ impl Figures<'_> {
             return Ok(out);
         }
         // the shortest step of a figure, in beats, that the instrument still speaks on
-        let quick = 0.25_f64.max((SPEAKS / beat * 8.0).ceil() / 8.0).max(self.sheet.fastest / beat);
+        let quick = 0.25_f64
+            .max((SPEAKS / beat * 8.0).ceil() / 8.0)
+            .max(self.sheet.fastest / beat);
         let loud = [Way::Sforzando];
         match shape(call) {
             Shape::Run => {
@@ -384,7 +394,14 @@ impl Figures<'_> {
             Shape::Arc => {
                 put(leave, room * 0.34, tones.chord(-1), &loud, LEAVE_DB, false);
                 put(leave + room * 0.34, room * 0.33, tones.chord(1), &[], FLIGHT_DB, true);
-                put(leave + room * 0.67, room * 0.33, tones.step(-1), &[Way::Glide], FLIGHT_DB, true);
+                put(
+                    leave + room * 0.67,
+                    room * 0.33,
+                    tones.step(-1),
+                    &[Way::Glide],
+                    FLIGHT_DB,
+                    true,
+                );
             }
             Shape::Shake => {
                 let mut b = leave;
@@ -421,7 +438,14 @@ impl Figures<'_> {
                 starts.reverse();
                 let n = starts.len().max(1) as f64;
                 for (i, (b, step)) in starts.into_iter().enumerate() {
-                    put(b, step * 0.6, tones.chord(-1), &[Way::Staccato], -2.0 + 4.0 * i as f64 / n, false);
+                    put(
+                        b,
+                        step * 0.6,
+                        tones.chord(-1),
+                        &[Way::Staccato],
+                        -2.0 + 4.0 * i as f64 / n,
+                        false,
+                    );
                 }
             }
             Shape::Out => {
@@ -435,7 +459,12 @@ impl Figures<'_> {
             }
             Shape::Bounce => {
                 let mut at = vec![leave];
-                at.extend(call.corners.iter().copied().filter(|&c| c > leave + 0.1 && c < end - 0.1));
+                at.extend(
+                    call.corners
+                        .iter()
+                        .copied()
+                        .filter(|&c| c > leave + 0.1 && c < end - 0.1),
+                );
                 for (i, &b) in at.iter().enumerate() {
                     let next = at.get(i + 1).copied().unwrap_or(end);
                     let (ways, db): (&[Way], f64) = if i == 0 { (&loud, LEAVE_DB) } else { (&[], BOUNCE_DB) };
@@ -444,7 +473,12 @@ impl Figures<'_> {
             }
             Shape::Walk => {
                 let mut at = vec![leave];
-                at.extend(call.corners.iter().copied().filter(|&c| c > leave + 0.1 && c < end - 0.05));
+                at.extend(
+                    call.corners
+                        .iter()
+                        .copied()
+                        .filter(|&c| c > leave + 0.1 && c < end - 0.05),
+                );
                 // a long way between two steps has a step more
                 let mut all = Vec::new();
                 for (i, &b) in at.iter().enumerate() {
@@ -485,7 +519,14 @@ impl Figures<'_> {
                 let n = ((room / quick + 1e-6) as i32).clamp(3, 6);
                 let start = end - f64::from(n) * quick;
                 for i in 0..n {
-                    put(start + f64::from(i) * quick, quick, tones.chord(i - n + 1), &[], FLIGHT_DB, false);
+                    put(
+                        start + f64::from(i) * quick,
+                        quick,
+                        tones.chord(i - n + 1),
+                        &[],
+                        FLIGHT_DB,
+                        false,
+                    );
                 }
             }
             Shape::Buzz => {
@@ -500,7 +541,14 @@ impl Figures<'_> {
             Shape::Lurk => {
                 put(leave, 0.3, tones.chord(-4), &[Way::Staccato], FLIGHT_DB, false);
                 if room > 1.0 {
-                    put(leave + 0.75, 0.3, tones.chord(-4), &[Way::Staccato], FLIGHT_DB - 2.0, false);
+                    put(
+                        leave + 0.75,
+                        0.3,
+                        tones.chord(-4),
+                        &[Way::Staccato],
+                        FLIGHT_DB - 2.0,
+                        false,
+                    );
                 }
             }
             Shape::Freeze => {
@@ -508,7 +556,14 @@ impl Figures<'_> {
                 let long = (room - 0.5).max(room * 0.5);
                 let n = (long / step) as i32;
                 for i in 0..n {
-                    put(leave + f64::from(i) * step, step, tones.step(3 + i % 2), &[], FLIGHT_DB, i > 0);
+                    put(
+                        leave + f64::from(i) * step,
+                        step,
+                        tones.step(3 + i % 2),
+                        &[],
+                        FLIGHT_DB,
+                        i > 0,
+                    );
                 }
             }
             Shape::Build | Shape::Unbuild => {
@@ -525,7 +580,14 @@ impl Figures<'_> {
                 let start = end - f64::from(n) * quick;
                 for i in 0..n {
                     let db = -4.0 + 6.0 * f64::from(i) / f64::from(n);
-                    put(start + f64::from(i) * quick, quick, tones.step(n - 1 - i), &[Way::Swell], db, false);
+                    put(
+                        start + f64::from(i) * quick,
+                        quick,
+                        tones.step(n - 1 - i),
+                        &[Way::Swell],
+                        db,
+                        false,
+                    );
                 }
             }
             Shape::Shrink => {
@@ -533,7 +595,14 @@ impl Figures<'_> {
                 let step = room / f64::from(n);
                 for i in 0..n {
                     let len = step * (1.0 - 0.6 * f64::from(i) / f64::from(n));
-                    put(leave + f64::from(i) * step, len, tones.step(2 - i), &[], 1.0 - 1.5 * f64::from(i), false);
+                    put(
+                        leave + f64::from(i) * step,
+                        len,
+                        tones.step(2 - i),
+                        &[],
+                        1.0 - 1.5 * f64::from(i),
+                        false,
+                    );
                 }
             }
             Shape::Dark => {
@@ -557,7 +626,11 @@ impl Figures<'_> {
         let tones = self.tones(Some(call), first.t)?;
         let ways = self.ways(Some(call));
         let end = (turn.hit_bar() + 1) as f64 * self.score.bar;
-        let landing = if call.form.is_some() { Landing::Plain } else { call.landing };
+        let landing = if call.form.is_some() {
+            Landing::Plain
+        } else {
+            call.landing
+        };
         let mut out = Vec::new();
         for (i, b) in mine.iter().enumerate() {
             let next = mine.get(i + 1).map_or(end, |n| n.t);
@@ -835,7 +908,10 @@ mod tests {
             let who = format!("{} {}", call.shown.fighter, call.shown.attack);
             let (flight, strikes) = figures(&call, &song);
             assert!(strikes.iter().any(|n| (n.t - one).abs() < 1e-9), "{who}: no strike");
-            assert!(strikes.iter().all(|n| n.t >= one - 1e-9 && n.dur > 0.0), "{who}: {strikes:?}");
+            assert!(
+                strikes.iter().all(|n| n.t >= one - 1e-9 && n.dur > 0.0),
+                "{who}: {strikes:?}"
+            );
             let sheet = idiom::sheet(call.shown.fighter).expect("a sheet");
             for n in flight.iter().chain(&strikes) {
                 let own = |m: i32| match sheet.kit().filter(|k| !k.tuned) {

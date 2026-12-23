@@ -166,8 +166,11 @@ pub fn write_turns(
                 places.dedup();
                 let mut all = Vec::new();
                 for place in places {
-                    let mut here: Vec<WrittenNote> =
-                        played.iter().filter(|(_, pan)| *pan == place).map(|(n, _)| n.clone()).collect();
+                    let mut here: Vec<WrittenNote> = played
+                        .iter()
+                        .filter(|(_, pan)| *pan == place)
+                        .map(|(n, _)| n.clone())
+                        .collect();
                     let always = (f64::NEG_INFINITY, f64::INFINITY);
                     together(&mut here, team(k), always, &ctx.harmony, sheet)?;
                     all.extend(here.into_iter().map(|n| (n, place)));
@@ -302,7 +305,8 @@ impl Shots<'_> {
             n.db = if own { 0.0 } else { OTHER_DB };
             vec![n]
         };
-        out.strikes.push((under(first, figures.chord(SEAM_IN, 0.45 * beat)?), false));
+        out.strikes
+            .push((under(first, figures.chord(SEAM_IN, 0.45 * beat)?), false));
         out.strikes.push((under(true, figures.chord(self.vs, beat)?), false));
         if let Some((ko, winner)) = score.ko {
             let won = usize::from(winner) == k;

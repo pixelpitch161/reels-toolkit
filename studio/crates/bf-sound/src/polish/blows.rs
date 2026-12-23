@@ -19,6 +19,7 @@ use bf_core::dmath;
 
 use super::{Plan, Stereo, add, fold, limit, loud, room};
 use crate::dsp::{self, FilterKind, butter_sos};
+use crate::music::blow;
 use crate::{SRF, heard};
 
 /// The bus of the band's side of a blow: kick, snare, boom, cymbal, glass.
@@ -30,6 +31,8 @@ pub const STRIKES: [&str; 2] = ["strike_a", "strike_b"];
 pub const FIRST: f64 = 0.18;
 /// How far the strike stands over everything else of the blow in [`SPEAKS`], dB.
 pub const LEAD: f64 = 3.0;
+/// The same in a blow that is held: drums die away, the instruments are what holds it.
+const LEAD_HELD: f64 = 8.0;
 /// Where the ear tells one instrument from another, Hz.
 pub const SPEAKS: (f64, f64) = (300.0, 3000.0);
 /// How long the strike has to stand out: an eighth at a middling tempo.
@@ -53,6 +56,9 @@ const ROUNDS: usize = 4;
 /// How much of what a round missed the next one gives back, and the most it may add up to, dB.
 const GIVE: f64 = 0.85;
 const MOST: f64 = 6.0;
+/// How hard the instruments of a held blow are pressed together ([`blow::press`]): a low one's peaks would keep it from
+/// being as loud as it is to be.
+const PRESSED: f64 = 2.0;
 /// What the blow bus sends to the room.
 const KIT_SEND: f64 = 0.1;
 
@@ -85,8 +91,10 @@ pub struct Hush {
     pub from: f64,
     pub to: f64,
     /// The loudest it may be, LUFS, in the bed at the loudness of the video (what is taken off here and the blows laid
-    /// on later move that by a dB or two).
+    /// on later move that by a dB or two, in a slow match with its long holes by more).
     pub lufs: f64,
+    /// The loudest it may be in the finished video, LUFS.
+    pub top: f64,
 }
 
 /// How loud a late sound is.
@@ -248,6 +256,8 @@ struct Known {
     strike: f64,
     /// Where the strike of each side comes from, scaled so that two sides are as loud as each other.
     even: [f64; 2],
+    /// How far the strike is to stand over the rest, dB.
+    lead: f64,
 }
 
 /// The gains a round settles for one late sound: the kit's, the strike's, and what the bed under it keeps.
@@ -268,13 +278,15 @@ impl Known {
             + 2.0 * (bed * kit * self.bk + bed * strike * self.bs + kit * strike * self.ks)
     }
 
-    /// The strike's gain that keeps it [`LEAD`] over a bed at `bed` and a kit at `kit`, and under `most`.
+    /// The strike's gain that keeps it in the lead over a bed at `bed` and a kit at `kit`, and under `most`.
     fn lead(&self, bed: f64, kit: f64, most: f64) -> f64 {
         if self.strike <= 0.0 {
             return 0.0;
         }
         let rest = bed * bed * self.bed + kit * kit * self.kit;
-        (dmath::pow(10.0, LEAD / 10.0) * rest / self.strike).sqrt().min(most)
+        (dmath::pow(10.0, self.lead / 10.0) * rest / self.strike)
+            .sqrt()
+            .min(most)
     }
 
     /// The gains that make the blow `want` loud (a mean square): as much kit as that takes, the strike leading; where
@@ -365,9 +377,9 @@ fn ridden(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, plan: &Plan, lat
     }
 }
 
-/// How far `x` is over what it may be in the stretch `hush`, dB, given that the master will turn it up by `g`: what
-/// comes off. Its loudest [`BLOCK`] counts, not its mean.
-fn over(weighed: &[[f64; 2]], hush: &Hush, g: f64) -> f64 {
+/// How far `x` is over `lid` LUFS in the stretch `hush`, dB, given that the master will turn it up by `g`: what comes
+/// off. Its loudest [`BLOCK`] counts, not its mean.
+fn over(weighed: &[[f64; 2]], hush: &Hush, lid: f64, g: f64) -> f64 {
     // the notes before it need a moment to let go, and the blow after it is not part of it
     let part = heard::span(weighed, hush.from + 2.0 * EASE, hush.to - EASE);
     if part.is_empty() {
@@ -379,7 +391,7 @@ fn over(weighed: &[[f64; 2]], hush: &Hush, g: f64) -> f64 {
         .step_by(hop)
         .map(|i| inner(&part[i..], &part[i..], block))
         .fold(0.0, f64::max);
-    (lufs(loudest * g * g) - hush.lufs).max(0.0)
+    (lufs(loudest * g * g) - lid).max(0.0)
 }
 
 /// The mix brought to the loudness of the video and held under its peak, in place; the plain gain that took, without
@@ -418,68 +430,37 @@ pub(super) fn lay_on(
     // the breaths and lids, measured on what the rides left. A side whose turns are the loud ones comes out of the rides
     // and from under the lids in another place over the band: it is put back, and what that lifts is held again
     let nothing = Late::default();
-    let mut up = None;
-    for _ in 0..HOLDS {
-        super::hold_balance(m, stems, plan, Some(late), over_band, [0.0; 2]);
-        let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
+    let hold = |m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, lid: fn(&Hush) -> f64, g: f64| {
         let weighed = heard::k_weight(m);
         let held: Vec<(f64, f64, f64)> = late
             .hushes
             .iter()
-            .map(|h| (h.from, h.to, -over(&weighed, h, g)))
+            .map(|h| (h.from, h.to, -over(&weighed, h, lid(h), g)))
             .filter(|&(_, _, db)| db < 0.0)
             .collect();
         ridden(m, stems, plan, &nothing, &held);
+    };
+    let mut up = None;
+    for _ in 0..HOLDS {
+        super::hold_balance(m, stems, plan, Some(late), over_band, [0.0; 2]);
+        let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
+        hold(m, stems, |h| h.lufs, g);
     }
 
-    let strikes = strikes.map(|x| if x.is_empty() { vec![[0.0; 2]; n] } else { fold(&x) });
+    let mut strikes = strikes.map(|x| if x.is_empty() { vec![[0.0; 2]; n] } else { fold(&x) });
     let mut hits: Vec<&LateHit> = late.hits.iter().filter(|h| frames(h.t) < n).collect();
     hits.sort_by(|a, b| a.t.total_cmp(&b.t));
-    let weighed = heard::k_weight(m);
-    let speaks = speech(m);
-    let pieces: Vec<Piece> = hits
-        .iter()
-        .enumerate()
-        .map(|(i, hit)| {
-            let at = frames(hit.t);
-            let until = [0, 1].map(|k| {
-                let next = hits[i + 1..].iter().find(|h| h.strikes[k] && frames(h.t) > at);
-                next.map_or(n, |h| frames(h.t))
-            });
-            let known = known(hit, at, until, &strikes, [&weighed, &speaks]);
-            Piece { hit, at, until, known }
-        })
-        .collect();
-    drop((weighed, speaks));
-
-    // round after round: lay them on, master, measure, give back what the limiter took
-    let mut off = vec![0.0; pieces.len()];
-    let mut g = heard::gain(loud::TARGET - heard::integrated(m));
-    let mut gains = Vec::new();
-    for round in 0..=ROUNDS {
-        gains = pieces
-            .iter()
-            .zip(&off)
-            .map(|(p, &off)| p.gains(off, g))
-            .collect::<Vec<Gains>>();
-        if round == ROUNDS {
-            break;
-        }
-        let mut x = m.clone();
-        ride(&mut x, curve(n, &ducks(&pieces, &gains)).as_ref());
-        for s in laid(&pieces, &gains, &strikes, n) {
-            add(&mut x, &s, 1.0);
-        }
-        g = mastered(&mut x);
-        let weighed = heard::k_weight(&x);
-        for (p, off) in pieces.iter().zip(&mut off) {
-            if let Some(want) = p.hit.aim.whole() {
-                let first = &weighed[p.at.min(n)..(p.at + frames(p.hit.aim.over())).min(n)];
-                let got = lufs(inner(first, first, first.len()));
-                *off = (*off + GIVE * (want - got)).clamp(-MOST, MOST);
-            }
+    for hit in hits.iter().filter(|h| matches!(h.aim, Aim::Held(_))) {
+        for (_, x) in strikes.iter_mut().enumerate().filter(|(k, _)| hit.strikes[*k]) {
+            blow::press(&mut x[frames(hit.t)..], PRESSED);
         }
     }
+    // once the blows are laid on it is known how far the whole is turned up in the end: what of the bed then stands
+    // over its top is held once more, and they are laid on what is left
+    let (_, g) = settled(m, &pieces(m, &hits, &strikes), &strikes, 1);
+    hold(m, stems, |h| h.top, g);
+    let pieces = pieces(m, &hits, &strikes);
+    let (gains, _) = settled(m, &pieces, &strikes, ROUNDS);
     ridden(m, stems, plan, &nothing, &ducks(&pieces, &gains));
     let [kit, a, b] = laid(&pieces, &gains, &strikes, n);
     let mut send = vec![[0.0; 2]; n];
@@ -492,6 +473,50 @@ pub(super) fn lay_on(
         add(m, &x, 1.0);
         stems.insert(name.to_string(), x);
     }
+}
+
+/// The late sounds `hits`, in time order, over the bed `m`, each with what a round needs to know of it.
+fn pieces<'a>(m: &Stereo, hits: &[&'a LateHit], strikes: &[Stereo; 2]) -> Vec<Piece<'a>> {
+    let n = m.len();
+    let weighed = heard::k_weight(m);
+    let speaks = speech(m);
+    let piece = |(i, hit): (usize, &&'a LateHit)| {
+        let at = frames(hit.t);
+        let until = [0, 1].map(|k| {
+            let next = hits[i + 1..].iter().find(|h| h.strikes[k] && frames(h.t) > at);
+            next.map_or(n, |h| frames(h.t))
+        });
+        let known = known(hit, at, until, strikes, [&weighed, &speaks]);
+        Piece { hit, at, until, known }
+    };
+    hits.iter().enumerate().map(piece).collect()
+}
+
+/// The gains of `pieces` after `rounds` rounds over the bed `m`, and how far the whole is turned up under them: round
+/// after round they are laid on, mastered and measured, and what the limiter took is given back.
+fn settled(m: &Stereo, pieces: &[Piece], strikes: &[Stereo; 2], rounds: usize) -> (Vec<Gains>, f64) {
+    let n = m.len();
+    let mut off = vec![0.0; pieces.len()];
+    let mut g = heard::gain(loud::TARGET - heard::integrated(m));
+    let of = |off: &[f64], g: f64| -> Vec<Gains> { pieces.iter().zip(off).map(|(p, &off)| p.gains(off, g)).collect() };
+    for round in 0..rounds {
+        let gains = of(&off, g);
+        let mut x = m.clone();
+        ride(&mut x, curve(n, &ducks(pieces, &gains)).as_ref());
+        for s in laid(pieces, &gains, strikes, n) {
+            add(&mut x, &s, 1.0);
+        }
+        g = mastered(&mut x);
+        let weighed = heard::k_weight(&x);
+        for (p, off) in pieces.iter().zip(&mut off) {
+            if let Some(want) = p.hit.aim.whole() {
+                let first = &weighed[p.at.min(n)..(p.at + frames(p.hit.aim.over())).min(n)];
+                let got = lufs(inner(first, first, first.len()));
+                *off = (*off + GIVE * (want - got)).clamp(-MOST, MOST);
+            }
+        }
+    }
+    (of(&off, g), g)
 }
 
 /// What there is to know of `hit` before any round: see [`Known`]. `bed` is the bed as the ear weighs it and in
@@ -539,6 +564,11 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed
         kit: inner(&ks, &ks, hold),
         strike: own(&ss, hold),
         even,
+        lead: if matches!(hit.aim, Aim::Held(_)) {
+            LEAD_HELD
+        } else {
+            LEAD
+        },
     }
 }
 
@@ -595,7 +625,11 @@ fn laid(pieces: &[Piece], gains: &[Gains], strikes: &[Stereo; 2], n: usize) -> [
             }
             let end = p.until[k].min(n);
             for i in p.at..end {
-                let left = if end < n { (end - i).min(fade) as f64 / fade as f64 } else { 1.0 };
+                let left = if end < n {
+                    (end - i).min(fade) as f64 / fade as f64
+                } else {
+                    1.0
+                };
                 out[k][i][0] = strikes[k][i][0] * by * left;
                 out[k][i][1] = strikes[k][i][1] * by * left;
             }
@@ -685,7 +719,12 @@ mod tests {
                 db: -3.5,
             }],
             hushes: [(2.75, 3.0), (5.75, 6.0)]
-                .map(|(from, to)| Hush { from, to, lufs: -40.0 })
+                .map(|(from, to)| Hush {
+                    from,
+                    to,
+                    lufs: -40.0,
+                    top: -38.0,
+                })
                 .to_vec(),
             grooves: Vec::new(),
         };
@@ -706,7 +745,11 @@ mod tests {
                 let x = heard::span(&x, t, t + HOLD).to_vec();
                 10.0 * dmath::log10(inner(&x, &x, x.len()))
             });
-            assert!(own - rest > LEAD - 1.0, "the strike at {t} s leads by {:.1} dB", own - rest);
+            assert!(
+                own - rest > LEAD - 1.0,
+                "the strike at {t} s leads by {:.1} dB",
+                own - rest
+            );
         }
     }
 }

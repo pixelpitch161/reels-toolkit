@@ -273,7 +273,11 @@ pub fn sides(h: &BarHeard, aims: [(&str, f64); 2]) -> CheckResult {
             ));
         }
     }
-    for (over, ((name, aim), key)) in h.over_band.iter().zip(aims.into_iter().zip(["over_band_a", "over_band_b"])) {
+    for (over, ((name, aim), key)) in h
+        .over_band
+        .iter()
+        .zip(aims.into_iter().zip(["over_band_a", "over_band_b"]))
+    {
         let Some(over) = *over else { continue };
         numbers.push((key, over));
         if (over - aim).abs() > OVER_WITHIN + NEAR {
@@ -468,10 +472,7 @@ mod tests {
             ko_over: 0.8,
             silence: 0.5,
             rise: Some(2.4),
-            alike: Some(bf_content::Alike {
-                turns: [1, 2],
-                by: 0.2,
-            }),
+            alike: Some(bf_content::Alike { turns: [1, 2], by: 0.2 }),
         }
     }
 
@@ -506,7 +507,11 @@ mod tests {
         h.over_band[1] = Some(5.0);
         let r = sides(&h, aims);
         assert!(!r.pass && r.summary.contains("turn 3"), "{}", r.summary);
-        assert!(r.summary.contains("the TUBA plays 5.0 dB over the band"), "{}", r.summary);
+        assert!(
+            r.summary.contains("the TUBA plays 5.0 dB over the band"),
+            "{}",
+            r.summary
+        );
         (h.lufs, h.alike) = (-15.1, Some(bf_content::Alike { turns: [1, 3], by: 0.9 }));
         assert!(!loudness(&h).pass);
         let r = strikes(&h);

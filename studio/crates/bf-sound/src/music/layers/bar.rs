@@ -8,9 +8,7 @@
 //!
 //! [`Bed::play_bar_fight`]: crate::traits::Bed::play_bar_fight
 
-use super::{
-    BarPlan, CLAP, CRASH, KICK, LayerKind, LayeredBed, SNARE, Section, band_hit,
-};
+use super::{BarPlan, CLAP, CRASH, KICK, LayerKind, LayeredBed, SNARE, Section, band_hit};
 use crate::mix::Mix;
 use crate::music::bar::{BarScore, BarTurn, SEAM_IN, What, wound_down};
 use crate::music::{MusicCtx, MusicError};
@@ -236,7 +234,8 @@ impl LayeredBed {
                 free.strikes.push((first.t, first.t + eighth));
             }
         }
-        free.breaths.extend(score.last_breath().map(|(from, to)| (from, to, false)));
+        free.breaths
+            .extend(score.last_breath().map(|(from, to)| (from, to, false)));
         free
     }
 
@@ -387,13 +386,25 @@ mod tests {
         assert!(before(&shot).iter().all(|&m| m == HAT), "{:?}", before(&shot));
         assert!(before(&special).is_empty() && before(&first).is_empty());
         for (mix, what) in [(&shot, "a shot"), (&special, "a special")] {
-            assert!(!plays(mix, aim, one - eighth).is_empty(), "{what}: no groove under its aim");
+            assert!(
+                !plays(mix, aim, one - eighth).is_empty(),
+                "{what}: no groove under its aim"
+            );
             let kit = onsets(mix, "drums", one - push(), one + eighth - push());
             assert!(kit.is_empty(), "{what}: the band's kit plays in the blow, {kit:?}");
-            assert!(!plays(mix, one + eighth, one + grid.bar).is_empty(), "{what}: the band is not back");
+            assert!(
+                !plays(mix, one + eighth, one + grid.bar).is_empty(),
+                "{what}: the band is not back"
+            );
         }
-        assert!(plays(&first, aim, one).is_empty(), "a first special does not stop the band");
-        assert!(plays(&shot, 0.0, grid.bar).is_empty(), "the band plays under the opening");
+        assert!(
+            plays(&first, aim, one).is_empty(),
+            "a first special does not stop the band"
+        );
+        assert!(
+            plays(&shot, 0.0, grid.bar).is_empty(),
+            "the band plays under the opening"
+        );
     }
 
     /// The beat after a pop is empty: no note of the band is written in it, and around it the band plays what it would
@@ -417,7 +428,10 @@ mod tests {
                 notes.extend(onsets(mix, bus, b, grid.bar_t(6.0)));
                 notes
             };
-            assert!(onsets(&popped, bus, a, b).is_empty(), "the {bus} plays in the empty beat");
+            assert!(
+                onsets(&popped, bus, a, b).is_empty(),
+                "the {bus} plays in the empty beat"
+            );
             assert_eq!(around(&popped), around(&whole), "the {bus} around it");
         }
         assert!(!onsets(&whole, "drums", a, b).is_empty(), "nothing to leave out");
@@ -443,6 +457,9 @@ mod tests {
             let x = mix.bus(bus).unwrap();
             assert!(x[from + 2..to].iter().all(|f| f[0].abs() < 1e-9), "the {bus} goes on");
         }
-        assert!(!onsets(&mix, "bass", grid.bar_t(6.0) - push(), grid.bar_t(7.0)).is_empty(), "no victory");
+        assert!(
+            !onsets(&mix, "bass", grid.bar_t(6.0) - push(), grid.bar_t(7.0)).is_empty(),
+            "no victory"
+        );
     }
 }

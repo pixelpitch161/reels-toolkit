@@ -232,7 +232,11 @@ impl BarScore {
     pub fn last_breath(&self) -> Option<(f64, f64)> {
         let (ko, _) = self.ko?;
         let beat = self.bar / 4.0;
-        let own = |t: f64| self.turns.iter().any(|u| self.fires(u) && (u.hit_bar() as f64 * self.bar - t).abs() < 1e-6);
+        let own = |t: f64| {
+            self.turns
+                .iter()
+                .any(|u| self.fires(u) && (u.hit_bar() as f64 * self.bar - t).abs() < 1e-6)
+        };
         let near = self.blows().any(|(_, b)| b.t < ko - 1e-6 && b.t > ko - beat + 1e-6);
         (!own(ko) && !near).then_some((ko - beat / 2.0, ko))
     }
@@ -367,11 +371,7 @@ pub fn score_bar(
     mix.settle();
     if let Some(win) = winner {
         // the sides' music winds down with the band's
-        for bus in sounds
-            .iter()
-            .map(|s| s.bus(ctx))
-            .chain(STRIKES.map(str::to_string))
-        {
+        for bus in sounds.iter().map(|s| s.bus(ctx)).chain(STRIKES.map(str::to_string)) {
             if let Some(stopped) = mix.bus(&bus).and_then(|x| wound_down(x, score)) {
                 *mix.bus_mut(&bus) = stopped;
             }

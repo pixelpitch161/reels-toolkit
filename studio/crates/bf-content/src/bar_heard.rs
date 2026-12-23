@@ -11,6 +11,7 @@ use bf_core::dmath;
 use bf_core::fightfile::FightFile;
 use bf_sound::dsp::{self, FilterKind, butter_sos};
 use bf_sound::master::Soundtrack;
+use bf_sound::polish::MEET;
 use bf_sound::polish::blows::{KIT, SPEAKS, STRIKES};
 use bf_sound::{SRF, heard};
 
@@ -69,7 +70,8 @@ pub struct BarHeard {
     /// The loudness, LUFS, and the true peak, dB.
     pub lufs: f64,
     pub peak: f64,
-    /// How far each side stands over the band where its turns play plain groove, dB; `None` for a side with none.
+    /// How far each side stands over the band where its turns play plain groove, dB, with half of what its lows add on
+    /// full-range speakers, as the master weighs it ([`bf_sound::polish::MEET`]); `None` for a side with none.
     pub over_band: [Option<f64>; 2],
     /// Every turn that fires something.
     pub turns: Vec<TurnHeard>,
@@ -136,11 +138,19 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
         }
         let whole = heard::span(&all, t, t + long);
         let mine = inner(&own, &own);
-        let rest: f64 = whole.iter().zip(&own).map(|(w, o)| (w[0] - o[0]).powi(2) + (w[1] - o[1]).powi(2)).sum();
+        let rest: f64 = whole
+            .iter()
+            .zip(&own)
+            .map(|(w, o)| (w[0] - o[0]).powi(2) + (w[1] - o[1]).powi(2))
+            .sum();
         (mine > 1e-9 * own.len() as f64).then(|| 10.0 * dmath::log10(mine / rest.max(1e-12)))
     };
     // a drummer's strike is a drum among the blow's drums: no ear tells the two apart, and it need not
-    let drummer = [0, 1].map(|k| idiom::sheet(&m.names[k]).and_then(|s| s.kit()).is_some_and(|kit| !kit.tuned));
+    let drummer = [0, 1].map(|k| {
+        idiom::sheet(&m.names[k])
+            .and_then(|s| s.kit())
+            .is_some_and(|kit| !kit.tuned)
+    });
     let mut turns = Vec::new();
     // each attack's first strike, cut out
     let mut cut: Vec<(u32, bf_barfight::cues::Shown, &[[f64; 2]])> = Vec::new();
@@ -155,7 +165,9 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
         turns.push(TurnHeard {
             n: turn.n,
             special: level > 0,
-            ko: score.ko.is_some_and(|(at, _)| at > one - eighth && at < one + score.bar - eighth / 2.0),
+            ko: score
+                .ko
+                .is_some_and(|(at, _)| at > one - eighth && at < one + score.bar - eighth / 2.0),
             through: t.through,
             breath: loud.lufs(one - eighth, one),
             blow: loud.lufs(one, one + eighth),
@@ -189,7 +201,11 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
     let mut run = 0.0;
     let mut silence: f64 = 0.0;
     for t in steps(0.01, 0.05) {
-        run = if loud.lufs(t, t + 0.05) < SILENT { run + 0.01 } else { 0.0 };
+        run = if loud.lufs(t, t + 0.05) < SILENT {
+            run + 0.01
+        } else {
+            0.0
+        };
         silence = silence.max(run);
     }
     let from = sound.show.grid.t_fight;
@@ -211,7 +227,8 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
     let band = groove(&band);
     let over_band = [0, 1].map(|k| {
         let own = groove(st.stems.get(&buses[k])?);
-        heard::over_band(&own, &band, 0.0, f64::INFINITY)
+        let lows = heard::low_lift(&own, 0.0, f64::INFINITY)?.max(0.0);
+        Some(heard::over_band(&own, &band, 0.0, f64::INFINITY)? + MEET * lows)
     });
     Ok(BarHeard {
         lufs: heard::integrated(&st.master),

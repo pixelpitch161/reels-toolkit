@@ -191,7 +191,10 @@ pub fn part(x: &[[f64; 2]]) -> Vec<[f64; 2]> {
     }
     let middle = dsp::sosfilt_stereo(&butter_sos(FilterKind::Bp, &[SPEAKS.0, SPEAKS.1], 1, SRF), x);
     let less = |v: &f64, m: &f64| v - PARTED * m;
-    x.iter().zip(&middle).map(|(f, m)| [less(&f[0], &m[0]), less(&f[1], &m[1])]).collect()
+    x.iter()
+        .zip(&middle)
+        .map(|(f, m)| [less(&f[0], &m[0]), less(&f[1], &m[1])])
+        .collect()
 }
 
 /// A blow's kit as one sound.
@@ -217,7 +220,13 @@ pub fn kit(k: &Kit) -> Vec<[f64; 2]> {
     for (i, x) in k.drummer.iter().enumerate() {
         // the snare only where the blow has one, and never on a light instrument's
         if i == 0 || (k.snare && !k.tom && k.weight != Weight::Light) {
-            lay(&mut out, &at_peak(x), 0.0, DRUMMER * if i == 0 { KICK } else { SNARE }, 0.0);
+            lay(
+                &mut out,
+                &at_peak(x),
+                0.0,
+                DRUMMER * if i == 0 { KICK } else { SNARE },
+                0.0,
+            );
         }
     }
     if k.crash > 0.0 {
@@ -300,7 +309,12 @@ pub fn timpani(midi: i32) -> Vec<[f64; 2]> {
     let x: Vec<f64> = (0..n)
         .map(|i| {
             let t = i as f64 / SRF;
-            let modes = [(1.0, 1.0, 0.42), (1.5, 0.6, 0.30), (1.98, 0.42, 0.22), (2.44, 0.28, 0.16)];
+            let modes = [
+                (1.0, 1.0, 0.42),
+                (1.5, 0.6, 0.30),
+                (1.98, 0.42, 0.22),
+                (2.44, 0.28, 0.16),
+            ];
             let body: f64 = modes
                 .iter()
                 .map(|&(k, g, d)| g * dmath::sin(2.0 * PI * f * k * t) * dmath::exp(-t / d))
@@ -340,7 +354,8 @@ mod tests {
     use super::*;
     use crate::heard;
 
-    /// A blow is heard on a phone: over 300 Hz its first instant is no more than 14 dB under the whole.
+    /// A blow is heard on a phone, whatever its weight: what a phone plays of its first instant is no more than 14 dB
+    /// under the whole, as the ear weighs both.
     #[test]
     fn a_blow_reaches_a_phone() {
         for weight in [Weight::Light, Weight::Middle, Weight::Heavy] {
@@ -351,7 +366,7 @@ mod tests {
                 ..Kit::default()
             });
             let first = heard::span(&x, 0.0, 0.18);
-            let power = |x: &[[f64; 2]]| x.iter().map(|f| f[0] * f[0] + f[1] * f[1]).sum::<f64>();
+            let power = |x: &[[f64; 2]]| -> f64 { heard::k_weight(x).iter().flatten().map(|v| v * v).sum() };
             let loss = 10.0 * dmath::log10(power(first) / power(&heard::phone(first)));
             assert!(loss < 14.0, "{weight:?}: {loss:.1} dB");
         }

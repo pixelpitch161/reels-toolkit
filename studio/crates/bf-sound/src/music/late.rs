@@ -5,6 +5,8 @@
 //! One turn, in the ear: the band leans in over the aim bar, everything lets go in its last eighth, the blow falls,
 //! the band is back an eighth later. A match, in the ear: it starts a little under itself and ends well over.
 
+use bf_core::dmath;
+
 use crate::music::bar::{BarScore, BarTurn, Blow, Force, SEAM_IN, Strikes, Tail, What};
 use crate::music::blow::{self, Kit, Weight};
 use crate::music::{MusicCtx, MusicError};
@@ -30,12 +32,16 @@ const AGAIN: f64 = -2.5;
 const ROLLING: f64 = -4.0;
 const COVER: f64 = -3.0;
 const STICKS: f64 = -3.0;
+/// The same for a blow a dome takes: a knock on glass.
+const DOMED: f64 = -1.5;
 const FLY_ON: f64 = -1.0;
 const TWO: f64 = -6.0;
 const THREE: f64 = -3.0;
 /// The single sounds, LUFS each by itself: a ball's note of the opening, the glass of a pop, the sting of a last resort
 /// that is ready, the three notes of a special that is, a ball's thaw.
 const BALL: f64 = -13.0;
+/// Balls' notes closer than this sound into each other, seconds: each is softer then, and the row as loud.
+const SPACED: f64 = 0.25;
 const GLASS: f64 = -16.0;
 const STING: f64 = -13.0;
 const READY: f64 = -17.0;
@@ -62,14 +68,20 @@ const SILENCE: f64 = -44.0;
 /// How loud the bed may get in a turn, LUFS, before the whole is brought to its loudness (which puts 1 to 2 dB on top):
 /// in the call, in the flight, in the beat in which the band is back, in the answer. A tune louder than that would take
 /// the blow its place; the shape of a turn is a climb, a hole, a blow, a full beat and a step back.
-const CALL: f64 = -16.0;
-const FLIGHT: f64 = -15.0;
-const BACK: f64 = -13.5;
-const ANSWER: f64 = -16.5;
+const CALL: f64 = -16.5;
+const FLIGHT: f64 = -15.5;
+const BACK: f64 = -14.5;
+const ANSWER: f64 = -17.0;
 /// The same for the two bars of victory and the climb into 0:00: the K.O. stays the loudest, and the climb lands on
 /// something.
-const AFTER: f64 = -14.0;
-/// What the band gives in the beat in which it is back, dB: as much as the groove loses while the tune is silent.
+const AFTER: f64 = -12.5;
+/// The loudest the bed may be there in the finished video, LUFS, however far the whole is turned up in the end: a bit
+/// under an ordinary blow's hit, two steps under the K.O.; from the blow on, where the blows ring over it, less.
+const TOP: f64 = -11.5;
+const TOP_UNDER: f64 = -13.0;
+/// How far over its lid a held breath may end up in the finished video, dB.
+const LIFTED: f64 = 3.0;
+/// What the band gives from the blow on until it is back alone, dB: as much as the groove loses while the tune is silent.
 const FULL: f64 = 5.0;
 /// A bus that is out, dB.
 const OUT: f64 = -60.0;
@@ -110,13 +122,13 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
         }
     }
     if let Some((from, to)) = score.last_breath() {
-        desk.out.hushes.push(Hush { from, to, lufs: SILENCE });
+        desk.lid(from, to, SILENCE, SILENCE + LIFTED);
     }
     desk.moments(bed)?;
     desk.after_the_ko()?;
     let bars = score.victory.map_or(0..0, |v| v..score.n_bars);
     for t in bars.map(|b| b as f64 * score.bar) {
-        desk.lid(t, t + score.bar, AFTER);
+        desk.lid(t, t + score.bar, AFTER, TOP);
     }
     let mut out = desk.out;
     out.grooves = score.grooves();
@@ -153,8 +165,8 @@ impl Desk<'_> {
         self.out.rides.push(Ride { from, to, who, db });
     }
 
-    fn lid(&mut self, from: f64, to: f64, lufs: f64) {
-        self.out.hushes.push(Hush { from, to, lufs });
+    fn lid(&mut self, from: f64, to: f64, lufs: f64, top: f64) {
+        self.out.hushes.push(Hush { from, to, lufs, top });
     }
 
     /// 0:00: the build lands, the balls' notes come one after another, VS falls. The band waits.
@@ -168,8 +180,11 @@ impl Desk<'_> {
             ..Kit::default()
         });
         self.push(SEAM_IN, landing, both, Aim::Blow(LANDING));
-        for &(t, side) in self.strikes.opening.iter().filter(|(t, _)| *t > SEAM_IN + CLEAR / 2.0) {
-            self.push(t, Vec::new(), [side == 0, side == 1], Aim::Alone(BALL));
+        let row = &self.strikes.opening;
+        let step = row.windows(2).map(|w| w[1].0 - w[0].0).fold(SPACED, f64::min);
+        let ball = BALL + 10.0 * dmath::log10(step.max(SEAM_IN) / SPACED);
+        for &(t, side) in row.iter().filter(|(t, _)| *t > SEAM_IN + CLEAR / 2.0) {
+            self.push(t, Vec::new(), [side == 0, side == 1], Aim::Alone(ball));
         }
         let Some(vs) = self.strikes.vs else { return };
         let kit = blow::kit(&Kit {
@@ -205,18 +220,20 @@ impl Desk<'_> {
         }
         let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
         if !score.fires(turn) {
-            self.lid(aim, end, FLIGHT + level);
+            self.lid(aim, end, FLIGHT + level, TOP);
             return;
         }
         // the call, its flight and the answer each stay under the blow
         let (breath, half) = (one - beat / 2.0, aim + 2.0 * beat);
-        self.lid(aim, half, CALL + level);
-        self.lid(half, breath, FLIGHT + level);
-        if let Some((from, to)) = score.back(turn) {
-            self.ride(from, to, Who::Band, FULL);
-            self.lid(from, to, BACK + level);
+        self.lid(aim, half, CALL + level, TOP);
+        self.lid(half, breath, FLIGHT + level, TOP);
+        if !ko {
+            // the band crashes in under the blow and carries the turn alone until the tune answers
+            let to = score.back(turn).map_or(end, |(_, to)| to);
+            self.ride(one + beat / 2.0, to, Who::Band, FULL);
+            self.lid(one, to, BACK + level, TOP_UNDER);
             if to < end - 1e-6 {
-                self.lid(to, end, ANSWER + level);
+                self.lid(to, end, ANSWER + level, TOP);
             }
         }
         for (i, &db) in LEAN.iter().enumerate().filter(|(_, db)| **db != 0.0) {
@@ -227,11 +244,7 @@ impl Desk<'_> {
             self.ride(breath, one, Who::Band, OUT);
         } else {
             let lufs = if turn.special() || ko { SILENCE } else { BREATH };
-            self.out.hushes.push(Hush {
-                from: breath,
-                to: one,
-                lufs,
-            });
+            self.lid(breath, one, lufs, lufs + LIFTED);
         }
         for &t in &turn.knocks {
             self.push(t, blow::tick(), [false; 2], Aim::Alone(KNOCK));
@@ -279,6 +292,12 @@ impl Desk<'_> {
                 }
             }
         };
+        // what falls less than a beat ahead of the K.O. is its run-up
+        let runs_up = self
+            .score
+            .ko
+            .is_some_and(|(t, _)| t > b.t + 1e-6 && t < b.t + beat - 1e-6);
+        let less = if runs_up { less.min(AGAIN) } else { less };
         // a drummer's own strike is the kit of its blow: the band's kick and snare give way
         let own = self.ctx.written.as_ref().is_some_and(|w| {
             let name = &self.ctx.show.names[k];
@@ -303,8 +322,9 @@ impl Desk<'_> {
             _ => CRASH,
         };
         let kit = Kit {
-            weight,
-            snare: ko || (full && !b.dome && !own),
+            // (glass gives a knock, whatever strikes it)
+            weight: if b.dome && !ko { Weight::Light } else { weight },
+            snare: ko || (full && !own),
             boom: ko || (full && !b.dome && (weight == Weight::Heavy || special >= 2)),
             crash,
             roll,
@@ -319,7 +339,10 @@ impl Desk<'_> {
             let glass = blow::glass(&self.glass_of(b.t)?);
             let at = (beat / 4.0 * crate::SRF) as usize;
             if let Some((from, length)) = self.score.winds_down() {
-                x.resize(((from - b.t + length) * crate::SRF) as usize + glass.len() + at, [0.0; 2]);
+                x.resize(
+                    ((from - b.t + length) * crate::SRF) as usize + glass.len() + at,
+                    [0.0; 2],
+                );
                 for (o, g) in x[at..].iter_mut().zip(&glass) {
                     o[0] += 0.12 * g[0];
                     o[1] += 0.12 * g[1];
@@ -329,10 +352,12 @@ impl Desk<'_> {
             blow::press(&mut x, PRESSED);
             let both = [0, 1].map(|k| self.struck(k, b.t));
             self.push(b.t, x, both, Aim::Held(whole));
+            self.ride(b.t, b.t + beat / 2.0, Who::Band, UNDER);
             return Ok(());
         }
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
-        self.push(b.t, x, strikes, Aim::Blow(whole + less));
+        let domed = if b.dome { DOMED } else { 0.0 };
+        self.push(b.t, x, strikes, Aim::Blow(whole + less + domed));
         // the tune is out of the blow's way, the band under it
         let (from, to) = (b.t, b.t + beat / 2.0);
         self.ride(from, to, Who::Sides, OUT);
