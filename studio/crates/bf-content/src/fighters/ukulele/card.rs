@@ -1,29 +1,32 @@
-//! UKULELE's card: what the Match-up corner card and the Music screen say about it. From #33's episode
-//! (`projects/ballfight_ukulele_vs_acoustic/`: SURF'S UP, CHUNK, SPEED STRUM, UKE-NADO) and its roster entry (pink).
+//! UKULELE's card: what the Match-up corner card and the Music screen say about it. The weapon and its abilities are the
+//! reworked Ukulele's (its second form, `docs/studio/2026-12-23-ukulele-surf-design.md`), the one a new fight gets.
 
 use crate::cards::FighterCard;
 
 /// Its own tags, for the caption drafts.
-const TAGS: [&str; 3] = ["#ukulele", "#uke", "#strumming"];
+const TAGS: [&str; 3] = ["#ukulele", "#uke", "#surfing"];
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Surf's up",
-    text: "Every other beat its strum raises a wave and the uke rides it at the enemy, a burst of speed behind a \
-           curling wall of water that crashes into it once and pushes it into the ropes. Every wave that lands \
-           makes the next one taller.",
+    text: "It stands on a surfboard, and there is a wave every bar. They come in threes: on the small one it bonks the \
+           enemy with the board's nose, on the next it jumps and comes down like an axe, and the big one picks the enemy \
+           up and throws it over the falls. A heavy hit knocks it off its board.",
     abilities: [
-        "A chunky muted strum splashes out as a shockwave.",
-        "For 8 beats it strums twice as fast: twice the waves.",
-        "A spinning waterspout chases the enemy round the ring, below 250 HP.",
+        "Facepalm: a palm tree grows out of the ring, bends back notch by notch and lets go. Then the coconuts come down, \
+         one for the enemy and one for the Ukulele",
+        "Floor is lava: the enemy hops from rock to rock while they sink. The surfboard burns, so the Ukulele surfs the \
+         enemy instead, until a wave puts it all out",
+        "Hang ten: the crowd turns into a giant wave, and the whole ring is the surfboard. The enemy goes over the nose, \
+         and the wave closes on it, once, below 250 HP",
     ],
     colour: "Pink",
     usually_plays: "Chords",
     music_title: "Ukulele, the surf strum",
-    music_text: "Every wave is a bright four-string strum of the bar's chord, down on the beat and up on the extra \
-                 waves; a wave that lands plays a note climbing the scale over a crash of water.",
+    music_text: "It strums what the water does. The bigger the wave, the lower the note, and the longer the silence before \
+                 it breaks. In Hang ten it plays a line of Aloha 'Oe, first softly, then like a surf band.",
     can_play_bass: false,
-    emoji: "\u{1F30A}",
+    emoji: "\u{1F3C4}",
     tags: &TAGS,
 });
 

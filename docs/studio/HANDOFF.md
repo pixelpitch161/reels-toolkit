@@ -1493,7 +1493,7 @@ ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of h
 - **The sound** is `sound/pick.rs` and `sound/wood.rs`: before he has his pick every note of his written part is a bare thumb over the
   neck, after it a pick by the bridge (`written_note`). TOCK means "here is the pick" and is used for nothing else. The times of the
   ending are in `ending.rs`, which picture and sound share.
-- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 54% wins, 3% without a K.O., K.O. after 40 s, with `TUNE` 2.1 and
+- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 52% wins, 2% without a K.O., K.O. after 39 s, with `TUNE` 2.1 and
   `FRAIL` 1.7. The quick hitters beat him nearly every time (Clarinet, Drums, Trombone, Trumpet, Oboe), the big slow ones lose. The
   dev fights are `fights/dev/rework_acoustic.toml` and `rework_acoustic_low.toml`.
 
@@ -1530,6 +1530,41 @@ first whole fights. `latest_form("TROMBONE")` is 2, so a new fight in the app ge
   Auto-balance evens such pairs out.
 - **One line outside it:** `bf-picture/src/ring/state.rs`, which stopped every fight with a SARRUSOPHONE from being drawn since the Bass Oboe's merge (found by
   the Acoustic Guitar's rework, the same line on its branch).
+### The Ukulele, reworked (Dec 23, one of ten)
+
+Design: `2026-12-23-ukulele-surf-design.md`. Reworked without pick rounds, twice: the first version (a flea and its dog, from what the
+word *ukulele* means) was turned down by the owner, who had liked the old theme, riding waves. Five designers, three rounds, one kit:
+**it surfs everything**, water, a palm tree's ripple, lava and the enemy on it, and last the boxing ring itself.
+`latest_form("UKULELE")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the old Ukulele.
+
+- **The water** is `bf-core/src/surfing.rs`, shared by the engine and the picture, so both know where a wave is, how high it stands at a
+  place, and where on it the rider is: `Kind` (NOSE, AXE, FALLS: 44, 62 and 84 px), `Wave::{tall, crest, cut, over, rider}`. A wave is a
+  cross-section (`STAGES`: shoulder, wall, tube, foam) swept along its crest. `calm`: a swell that never breaks (the win).
+- **The engine** is `bf-sim/src/brain/ukulele.rs` (a wave a bar, always there on beat 2; the wipeout after a heavy hit, at most once in
+  three waves) and `brain/ukulele/{palm,lava,tube}.rs`; tests in `brain/ukulele/tests.rs`. An enemy that has hold of it does not stop
+  the sea: the wave comes without its rider, with 0.6 of its force, and washes the hands off (`uk_empty`). HANG TEN never kills: it
+  leaves the enemy one point, and the little ripple comes back for that.
+- **The names.** The specials show as FACEPALM (CHUNK), FLOOR IS LAVA (SPEED STRUM) and HANG TEN (UKE-NADO) from form 2 on
+  (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/ukulele/form2/`: `story.rs` reads the events once, `water.rs` draws the waves, `rider.rs`
+  the board, the bare feet and the wipeout, `palm.rs`, `lava.rs`, `tube.rs` (HANG TEN: the sea all round, the barrel, the deck), `crab.rs`
+  the hermit crab on the apron and its side story, `finale.rs` the ends, `panel.rs` the VS card's barrel.
+- **New hooks**, all off by default: `Look::crowd_wave` (the stands do the wave), `Look::tip` (the picture rolls and pitches, the ring with
+  it), `Look::behind_ring` and `Look::away` (something else all round the ring, and how much of the arena's air is gone with it),
+  `Sound::own_solo` (and the Trombone's `Look::title_own_panel`, for the card's barrel).
+- **It never speaks**, and nothing is written but the move names. Hawaii is a real place with a real culture: no gods, tiki, hula or
+  leis in it, and none should come in.
+- **The sound** is `sound_form2.rs` and `sound_form2/{moves,strings,noises}.rs`. The bigger the wave, the lower the note and the longer the
+  silence before it lands; a cymbal is always water. FLOOR IS LAVA makes the enemy's own instrument play the riff. HANG TEN plays the
+  first and the last line of "Aloha 'Oe" (Queen Lili'uokalani, 1878, public domain; the bare melody, after tabs, not checked against the
+  1884 print), first plucked, then as a surf band; its last note is where the enemy falls out of the sky.
+- **Balance (ground rule 9).** `ballfight pairs --only UKULELE --dmg 0.45 --seeds 12`: 67% wins, 3% of the fights end without a K.O., median
+  K.O. 36 s, no shut-outs. Clarinet, Alto Clarinet, Bari Sax and Organ beat it nearly always, 19 fighters never do. `ballfight balance`
+  makes 54 of the 59 pairs even (the hardest and the newest forms with the real plan, the rest with a quick one of 400 fights). Four are
+  even in wins but knock out early: Bass Trumpet 43 s, Contra-alto Clarinet 45 s, Voice 46 s, Tenor Sax 48 s; the Vibraphone stays at 35%.
+  What makes that possible is dice for a whole fight: `SEA` on how hard it hits, `NIGHT` on how much hits on it count.
+- **Checked.** `ballfight arenas` on Ukulele v Trumpet: 12 moments in 17 looks, none where the effects do not read. Dev fights:
+  `fights/dev/bold_ukulele2.toml` (won, all four moves, a wipeout, the ripple's K.O.) and `bold_ukulele2_loss.toml`.
 
 ### The try-out workbench (for the next fighters' pages)
 
