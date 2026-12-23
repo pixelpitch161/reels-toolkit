@@ -517,7 +517,8 @@ impl Sound for BassClarinetSound {
     /// A falling growl.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         if sound_form2::dances(ctx, self.k) {
-            return sound_form2::lost(ctx, mix, self.k);
+            // (its long death is written in `last_bar`, over the winner's solo)
+            return Ok(());
         }
         let x = self.played(ctx, f64::from(self.tonic(ctx)?), 1.0, 1.0, 0.5)?;
         // M.bend(x, -9.0, 0.05, 1.0) * np.linspace(1, 0.4, len(x))
@@ -532,7 +533,8 @@ impl Sound for BassClarinetSound {
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         if sound_form2::dances(ctx, self.k) {
-            return sound_form2::won(ctx, mix, self.k);
+            // (its last bow is written in `last_bar`: the solo has to be there to wait for it)
+            return Ok(());
         }
         let t0 = self.tonic(ctx)?;
         for (j, m) in [t0, t0 + 7, t0 + 12].into_iter().enumerate() {
@@ -562,6 +564,9 @@ impl Sound for BassClarinetSound {
     }
 
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if sound_form2::dances(ctx, self.k) {
+            return sound_form2::again(ctx, mix, self.k);
+        }
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
         let t0 = self.tonic(ctx)?;
@@ -575,9 +580,16 @@ impl Sound for BassClarinetSound {
     }
 
     /// As the bass: the root and fifth growled on the beats into the title slam; as a counter-line it rests. In its
-    /// second form the last beat is its run into its own name, if that is the first on the card.
+    /// second form the last beat is its run into its own name, if that is the first on the card; and its last bow and
+    /// its long death are written here, when everything it has to be heard over is in the mix.
     fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        let runs = self.k == 0 && sound_form2::dances(ctx, self.k);
+        let dances = sound_form2::dances(ctx, self.k);
+        if dances && ctx.show.win == self.k {
+            sound_form2::won(ctx, mix, self.k)?;
+        } else if dances {
+            sound_form2::lost(ctx, mix, self.k)?;
+        }
+        let runs = self.k == 0 && dances;
         if runs {
             sound_form2::round_again(ctx, mix, self.k)?;
         }

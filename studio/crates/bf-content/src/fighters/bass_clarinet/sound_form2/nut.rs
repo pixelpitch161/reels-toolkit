@@ -21,7 +21,7 @@ const MARCH: [(f64, f64, bool); 5] = [
     (2.0, 0.64, false),
 ];
 /// The band while he marches, and between his bites.
-const MARCHES: f64 = 0.45;
+const MARCHES: f64 = 0.36;
 const BITES: f64 = 0.3;
 /// The two notes of the bites that are not the last one: down, and further down.
 const DOWN: [i32; 2] = [RUN[0], RUN[2]];
@@ -67,8 +67,9 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
     drum(d, t, by, 0.62, false)?;
     d.fx(reed::whump(seed_at(t)), t, 0.4);
     if at(4.0) < end {
-        d.fx(body::wood(50.0), at(4.0), 0.8);
-        d.fx(body::wood(38.0), at(4.0) + 0.02, 0.8);
+        d.fx(body::wood(50.0), at(4.0), 1.0);
+        d.fx(body::wood(38.0), at(4.0) + 0.02, 1.0);
+        d.fx(body::boom(0.2, 170.0, 75.0, seed_at(at(4.0))), at(4.0), 0.6);
     }
     let cracks: Vec<&Event> = of
         .iter()
@@ -83,7 +84,7 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
         over = t;
         let seed = seed_at(t);
         if c.i(4) == 1 {
-            home(d, t, 1.0, 4)?;
+            home(d, t, 1.15, 4)?;
             d.fx(body::crunch(1.0, seed), t, 0.55);
             d.dip_slow(t, (t + 0.5 * beat).min(end), 0.5, 0.001, 0.1);
             // the two halves of the shell
@@ -95,10 +96,11 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
             continue;
         }
         let x = d.reed(&hard(Slap, low(d) + f64::from(DOWN[j.min(1)]), 0.35 * beat), 0.6 * beat)?;
-        d.own(x, t, [0.5, 0.58][j.min(1)]);
-        d.fx(body::cracks(0.15, 5, seed), t, 0.5);
-        d.fx(reed::snap(1.0, seed), t, 0.46);
-        d.fx(body::boom(0.2, 150.0, 60.0, seed), t, 0.4);
+        d.own(x, t, [0.54, 0.64][j.min(1)]);
+        d.fx(body::cracks(0.15, 5, seed), t, 0.6);
+        d.fx(reed::snap(1.0, seed), t, 0.55);
+        d.fx(body::boom(0.2, 150.0, 60.0, seed), t, 0.5);
+        d.dip_slow(t, t + 0.3 * beat, 0.5, 0.001, 0.02);
         if let Some(next) = cracks.get(j + 1) {
             d.dip_slow(t + 0.3 * beat, next.t, BITES, 0.1 * beat, 0.01);
             if next.i(4) == 1 && next.t - t < 1.5 * beat {

@@ -164,9 +164,9 @@ fn falls(d: &mut Desk, t: f64, e: &Event, end: f64) -> Result<(), MusicError> {
     let pan = side(e.f(3));
     let seed = seed_at(t);
     if e.i(5) == 1 {
-        home(d, t, 1.0, 4)?;
+        home(d, t, 1.25, 4)?;
         let x = d.reed(&hard(Growl, low(d) - 12.0, 1.4 * beat), 1.5 * beat)?;
-        d.own(x, t, 0.5);
+        d.own(x, t, 0.6);
         d.fx_at(body::boom(0.6, 110.0, 36.0, seed), t, 0.85, 0.0);
         let cheer = roar(1.6, seed)?;
         d.fx_at(cheer.to_vec(), t, 0.3, 0.0);

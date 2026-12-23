@@ -111,6 +111,8 @@ pub(super) fn slur(p: Play, from: Option<f64>) -> Play {
     Play { slur_from: from, ..p }
 }
 
+/// The bus a winner's solo is on.
+const SOLO: &str = "solo";
 /// The buses of the band's drums.
 const DRUMS: [&str; 3] = ["drums", "kit", "perc"];
 
@@ -370,7 +372,8 @@ impl<'a, 'b> Desk<'a, 'b> {
             if DRUMS.contains(&name.as_str()) {
                 dips.iter_mut().for_each(|d| d.to = d.drums);
             }
-            if *name == self.bus {
+            // (its solo after the fight has a bus of its own)
+            if *name == self.bus || name == SOLO {
                 dips.extend(self.rests.iter().map(|&(a, z)| Dip {
                     a,
                     z,

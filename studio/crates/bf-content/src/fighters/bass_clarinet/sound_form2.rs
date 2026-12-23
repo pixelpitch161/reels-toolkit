@@ -95,6 +95,11 @@ pub(super) fn won(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
     around(ctx, mix, k, ends::won)
 }
 
+/// It has lost, and its pieces fly together again.
+pub(super) fn again(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
+    around(ctx, mix, k, ends::again)
+}
+
 /// It has lost.
 pub(super) fn lost(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
     around(ctx, mix, k, ends::lost)

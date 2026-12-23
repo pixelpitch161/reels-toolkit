@@ -8,11 +8,11 @@
 //! The times of the two ends are those of the picture (`form2/finale.rs`).
 
 use bf_sound::music::{MusicError, hiss};
-use bf_sound::voice::engine2::play::Technique::{Flutter, Growl, Normal};
+use bf_sound::voice::engine2::play::Technique::{BackTongue, Flutter, Growl, Normal, Slap};
 
 use super::super::form2::finale;
 use super::desk::{Desk, grow, hard, light, seed_at, slur, waver};
-use super::tune::{QUESTION, RUN, ask, click, home, low, runs};
+use super::tune::{ABOVE, QUESTION, RUN, ask, click, home, low, runs};
 use crate::fighters::alto_clarinet::sound::foley as reed;
 use crate::fighters::bass_oboe::sound::foley as body;
 
@@ -23,7 +23,7 @@ pub(super) fn card(d: &mut Desk, t: f64) -> Result<(), MusicError> {
     }
     // (a frame late when the video begins with it: it loops from a quiet end to here, and a pop on its first sample
     // is a step)
-    home(d, if t < 0.03 { t + 0.03 } else { t }, 0.8, 2)
+    home(d, if t < 0.03 { t + 0.03 } else { t }, 1.0, 2)
 }
 
 /// The last beat of the video, when its name is the first thing in it.
@@ -38,16 +38,21 @@ pub(super) fn count(d: &mut Desk) -> Result<(), MusicError> {
     let beat = grid.beat;
     let [three, two, one] = [grid.count[0].0, grid.count[1].0, grid.count[2].0];
     let leg = 0.5 * (three + two);
-    d.fx(body::boink(48.0, 62.0), leg, 0.34);
-    click(d, leg + 0.13, 7, 0.24)?;
-    d.fx(reed::whump(seed_at(two)), two, 0.42);
-    d.fx(body::sand(0.3, 0.6, 0.0, seed_at(two)), two + 0.02, 0.2);
-    d.fx(body::air(0.26, 700.0, 2600.0, false, seed_at(one)), one - 0.26, 0.16);
-    d.fx(reed::tink(), one, 0.42);
-    d.fx(body::silver(86.0), one, 0.2);
+    for (t, by, loud) in [(leg, RUN[1], 0.46), (two, RUN[0], 0.52)] {
+        let x = d.reed(&hard(Slap, low(d) + f64::from(by), 0.25 * beat), 0.4 * beat)?;
+        d.own(x, t, loud);
+    }
+    d.fx(body::boink(48.0, 62.0), leg, 0.6);
+    click(d, leg + 0.13, 7, 0.5)?;
+    d.fx(reed::whump(seed_at(two)), two, 0.9);
+    d.fx(body::sand(0.3, 0.6, 0.0, seed_at(two)), two + 0.02, 0.4);
+    d.fx(body::air(0.26, 700.0, 2600.0, false, seed_at(one)), one - 0.26, 0.24);
+    d.fx(reed::tink(), one, 0.8);
+    d.fx(body::silver(86.0), one, 0.6);
+    d.fx(body::glass(84.0, 0.4), one, 0.5);
     // the first notes of its tune, and it stands
     for (j, by) in [3, 0].into_iter().enumerate() {
-        ask(d, one + (0.5 + 0.25 * j as f64) * beat, by, 0.22 * beat, 0.4)?;
+        ask(d, one + (0.5 + 0.25 * j as f64) * beat, by, 0.22 * beat, 0.52)?;
     }
     Ok(())
 }
@@ -78,8 +83,11 @@ pub(super) fn won(d: &mut Desk) -> Result<(), MusicError> {
             ask(d, t, by, long * beat, 0.46)?;
         }
     }
-    runs(d, bonk - beat, &RUN, 0.25 * beat, (0.5, 0.68), bonk)?;
-    home(d, bonk, 0.95, 4)?;
+    runs(d, bonk - beat, &RUN, 0.25 * beat, (0.5, 0.6), bonk)?;
+    home(d, bonk, 1.0, 4)?;
+    // the solo has begun, on the same clarinet: it waits until the ball is on the floor, and the band steps back
+    d.rest(hs + 0.25, (bonk + beat).min(end));
+    d.dip_slow(bonk - 3.0 * beat, bonk, 0.5, 0.3 * beat, 0.01);
     d.fx(body::wood(41.0), bonk, 0.5);
     let up = hs + w.up;
     let long = (up - bonk).max(0.2) + 0.5 * beat;
@@ -101,9 +109,13 @@ pub(super) fn won(d: &mut Desk) -> Result<(), MusicError> {
     if let Some([out, rose, _]) = w.leg {
         ask(d, hs + out, -1, (rose - out).min(0.8 * beat), 0.4)?;
         d.fx(body::silver(74.0), hs + out, 0.16);
-        if hs + rose < end {
-            ask(d, hs + rose, 0, 0.6 * beat, 0.46)?;
+        let (out, rose) = (hs + out, hs + rose);
+        if rose < end {
+            ask(d, rose, 0, 0.6 * beat, 0.46)?;
         }
+        let done = (rose + 0.8 * beat).min(end);
+        d.rest(out - 0.1, done);
+        d.dip_slow(out - 0.1, done, 0.4, 0.1, 0.2);
     }
     // a heap that curtsies
     for [a, z] in w.dances {
@@ -135,6 +147,19 @@ fn sinks(d: &mut Desk, t: f64, end: f64, loud: f64, cents: f64) -> Result<(), Mu
     Ok(())
 }
 
+/// Its pieces fly together again: the run, backwards. It is going up on its toe already.
+pub(super) fn again(d: &mut Desk) -> Result<(), MusicError> {
+    let grid = &d.ctx.show.grid;
+    let (t, room) = (grid.t_reassemble, grid.t_glide - grid.t_reassemble);
+    let notes: Vec<i32> = ABOVE.iter().chain(&RUN).rev().copied().collect();
+    for (j, by) in notes.iter().enumerate() {
+        let at = d.ctx.q16(t + room * j as f64 / notes.len() as f64);
+        let x = d.reed(&light(BackTongue, low(d) + f64::from(*by), 0.12, 0.7), 0.18)?;
+        d.own(x, at, 0.2);
+    }
+    Ok(())
+}
+
 /// It has lost, and takes its time over it.
 pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
     let grid = &d.ctx.show.grid;
@@ -156,7 +181,9 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
             for u in [0.5, 0.68, 0.86] {
                 click(d, at(up + (over - up) * u), 7, 0.22)?;
             }
-            sinks(d, at(over), at(l.flat), 0.44, 45.0)?;
+            sinks(d, at(over), at(l.flat), 0.56, 45.0)?;
+            // (the winner has begun to play. It is not over yet)
+            d.dip_slow(at(up), at(l.flat), 0.5, 0.2, 0.05);
         }
         None => sinks(d, at(l.plates[0]), at(l.flat), 0.5, 30.0)?,
     }
@@ -171,7 +198,8 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
             6.5,
         );
         let x = d.reed(&p, long + 0.05)?;
-        d.dry_until(x, leg, 0.34, fallen);
+        d.own_until(x, leg, 0.5, fallen);
+        d.dip_slow(leg, fallen + 0.2, 0.4, 0.15, 0.1);
     }
     d.fx(body::sand(0.2, 0.7, 0.0, seed_at(at(l.catch))), at(l.catch), 0.2);
     for j in 0..3 {

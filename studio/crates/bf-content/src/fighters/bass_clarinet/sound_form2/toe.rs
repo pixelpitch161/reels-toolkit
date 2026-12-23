@@ -20,7 +20,7 @@ const ASKS: f64 = 4.0;
 const BLIND: f64 = 1.5;
 /// The band under the question and under the answer: whoever has notes, and the drums. Then under the blow, and while it
 /// holds its pose.
-const LISTENS: (f64, f64) = (0.42, 0.85);
+const LISTENS: (f64, f64) = (0.34, 0.8);
 const WAITS: (f64, f64) = (0.28, 0.5);
 const HITS: f64 = 0.55;
 const POSES: f64 = 0.25;
@@ -87,7 +87,10 @@ pub(super) fn play(d: &mut Desk, mine: &Mine) -> Result<(), MusicError> {
                 home(d, e.t, 0.85, poses.at(e.t).1)?;
                 d.dip_slow(e.t, e.t + 0.4 * d.beat, HITS, 0.001, 0.1);
             }
-            "bc_fall" => d.fx(reed::whump(seed_at(e.t)), e.t, 0.5),
+            "bc_fall" => {
+                d.fx(reed::whump(seed_at(e.t)), e.t, 0.9);
+                d.fx(body::boom(0.18, 160.0, 80.0, seed_at(e.t)), e.t, 0.5);
+            }
             "bcc_end" | "bcn_end" | "bct_end" | "bc_off" => free = free.max(e.t),
             _ => {}
         }
@@ -101,11 +104,7 @@ fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: 
     let beat = d.beat;
     let (peg, hoped) = (e.f(3), e.f(8));
     let bar = e.i(9).clamp(0, 3) as usize;
-    let stop = of
-        .iter()
-        .find(|e| e.kind == "bc_off")
-        .map_or(until, |e| e.t)
-        .min(until);
+    let stop = of.iter().find(|e| e.kind == "bc_off").map_or(until, |e| e.t).min(until);
     let figure = first(of, "bc_figure");
     let due = figure.map_or(hoped, |f| f.f(7));
     let run = Run::of(figure, due, beat);
@@ -142,7 +141,7 @@ fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: 
         }
         asked = asked.min(t);
         let long = long.min(answers - t);
-        ask(d, t, by, long, 0.37)?;
+        ask(d, t, by, long, 0.42)?;
         if layers >= 3 {
             let p = light(Normal, high(d) - 12.0 + f64::from(by), 0.6 * long, 0.7);
             let x = d.reed(&p, long + 0.05)?;

@@ -29,6 +29,9 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
     }
 }
 
+/// The band while it walks, whoever has notes and the drums.
+const WALKS: (f64, f64) = (0.35, 0.6);
+
 /// Its steps at the beats `beats` after `t0`: a key and the floor.
 fn steps(d: &mut Desk, t0: f64, beats: &[f64], end: f64, loud: f64) -> Result<(), MusicError> {
     for (j, b) in beats.iter().enumerate() {
@@ -36,6 +39,7 @@ fn steps(d: &mut Desk, t0: f64, beats: &[f64], end: f64, loud: f64) -> Result<()
         if t < end {
             click(d, t, if j % 2 == 0 { 0 } else { 7 }, loud)?;
             d.fx(body::wood(55.0), t, loud);
+            d.fx(body::boom(0.1, 210.0, 105.0, seed_at(t)), t, 0.7 * loud);
         }
     }
     Ok(())
@@ -44,11 +48,11 @@ fn steps(d: &mut Desk, t0: f64, beats: &[f64], end: f64, loud: f64) -> Result<()
 fn leaps(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicError> {
     let beat = d.beat;
     let at = |b: f64| t0 + b * beat;
-    steps(d, t0, &[0.0, 0.5, 1.0, 1.5, 2.0, 2.25, 2.5, 2.75], end, 0.8)?;
+    steps(d, t0, &[0.0, 0.5, 1.0, 1.5, 2.0, 2.25, 2.5, 2.75], end, 0.95)?;
     // off
     let caught = first(of, "bcc_catch").filter(|e| e.t < end);
     let t4 = caught.map_or(at(4.0), |e| near(at(4.0), e.t)).min(end);
-    d.listen(t0, t4, (0.5, 0.85), 0.3 * beat, 0.01);
+    d.listen(t0, t4, WALKS, 0.3 * beat, 0.01);
     if at(3.0) < end {
         let x = d.reed(&hard(Slap, low(d) + f64::from(RUN[0]), 0.4 * beat), 0.6 * beat)?;
         d.own(x, at(3.0), 0.52);
@@ -99,7 +103,8 @@ fn leaps(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicErro
     let Some(t) = splat.filter(|&t| t <= end + 0.01) else {
         return Ok(());
     };
-    home(d, t, 1.0, 4)?;
+    home(d, t, 1.15, 4)?;
+    d.dip_slow(t, (t + 0.4 * beat).min(end), 0.5, 0.001, 0.1);
     d.fx(body::splat(seed_at(t)), t, 0.55);
     // it steps off, offended; the enemy is itself again
     steps(d, t, &[0.5, 0.75], end, 0.5)?;
@@ -133,11 +138,11 @@ fn lifts(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicErro
     let beat = d.beat;
     let at = |b: f64| t0 + b * beat;
     let m = low(d);
-    steps(d, t0, &[0.0, 0.5, 1.0, 1.5], end, 0.7)?;
+    steps(d, t0, &[0.0, 0.5, 1.0, 1.5], end, 0.85)?;
     let worked = first(of, "bcc_catch").is_some_and(|e| e.i(3) == 1);
     // up, and prouder and prouder
     let flowers = at(4.0).min(end);
-    d.listen(t0, at(2.0).min(end), (0.5, 0.85), 0.3 * beat, 0.01);
+    d.listen(t0, at(2.0).min(end), WALKS, 0.3 * beat, 0.01);
     d.listen(at(2.0), flowers, (0.3, 0.5), 0.1 * beat, 0.01);
     let five = m + f64::from(RUN[0]);
     if at(2.0) < end {
@@ -187,7 +192,8 @@ fn lifts(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicErro
     let Some(t) = bonk.filter(|&t| t <= end + 0.01) else {
         return Ok(());
     };
-    home(d, t, 1.0, 4)?;
+    home(d, t, 1.1, 4)?;
+    d.dip_slow(t, (t + 0.4 * beat).min(end), 0.5, 0.001, 0.1);
     d.fx(body::wood(43.0), t, 0.5);
     Ok(())
 }
