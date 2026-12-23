@@ -738,14 +738,6 @@ impl Fighters {
         })
     }
 
-    /// The picture's time at the music's time `t` ([`super::camera::picture_time`], from the match).
-    pub(super) fn picture_time(&self, t: f64) -> f64 {
-        let s = self.stop;
-        t - (self.stops.iter())
-            .map(|h| (t - h).min(2.0 * s - (t - h)).clamp(0.0, s))
-            .sum::<f64>()
-    }
-
     /// When a viewer sees the K.O. of `m`: as the last dive of its turn lands in the hands, never before the record has it.
     pub(super) fn ko_shown(&self, m: &Match) -> Option<f64> {
         let ko = m.t_ko?;

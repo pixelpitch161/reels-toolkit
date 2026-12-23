@@ -105,8 +105,6 @@ pub(super) const BAR_BG: V3 = [12.0, 10.0, 18.0];
 pub(super) const WHITE: V3 = [255.0, 255.0, 255.0];
 /// The dark ink of the screen's words.
 pub(super) const INK: V3 = [21.0, 15.0, 34.0];
-/// The K.O.'s gold.
-pub(super) const GOLD: V3 = [255.0, 214.0, 96.0];
 /// VS on the card (the kit's `#ffd63c`).
 pub(super) const VS_GOLD: V3 = [255.0, 214.0, 60.0];
 /// The red of the big beat, and of whoever has little health left.
@@ -1382,6 +1380,8 @@ mod tests {
     }
 
     const BLUE: V3 = [40.0, 60.0, 160.0];
+    /// The LED wall behind the bar at the K.O.
+    const GOLD: V3 = [255.0, 214.0, 96.0];
 
     fn bar_of(m: &Match) -> TopBar {
         TopBar::new(m, &names(m), seen(m))
