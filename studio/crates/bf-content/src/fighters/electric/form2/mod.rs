@@ -618,7 +618,7 @@ impl Man {
         for item in [Item::Xray, Item::Broken, Item::Face, Item::Over] {
             note(&mut lit, item);
         }
-        split::dark(&s, img, &lit);
+        split::dark(&s, img, &lit, edge);
     }
 
     pub(super) fn ring_split(&self, p: &PictureCtx, t: f64) -> Option<(f64, f64)> {

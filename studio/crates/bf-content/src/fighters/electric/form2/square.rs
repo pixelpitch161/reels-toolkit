@@ -341,15 +341,18 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let c = s.px(at, 0.0);
         let (w, h) = (lerp(66.0, 46.0, u), lerp(42.0, 29.0, u));
         let k = lerp(0.8, 0.42, u);
-        pen.mul(
-            &Mask::poly(&[
-                (c.0 - w, c.1 - h),
-                (c.0 + w, c.1 - h),
-                (c.0 + w, c.1 + h),
-                (c.0 - w, c.1 + h),
-            ]),
-            [k, k * 0.94, k * 1.05],
-        );
+        let place = Mask::poly(&[
+            (c.0 - w, c.1 - h),
+            (c.0 + w, c.1 - h),
+            (c.0 + w, c.1 + h),
+            (c.0 - w, c.1 + h),
+        ]);
+        if pen.edge {
+            // no shadow can be seen on a nearly black floor: the place is lit there
+            pen.glaze(&place, LIP, lerp(0.38, 0.62, u));
+        } else {
+            pen.mul(&place, [k, k * 0.94, k * 1.05]);
+        }
         let locked = b >= cube::LOCK;
         let long = if locked { 16.0 } else { 11.0 };
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {

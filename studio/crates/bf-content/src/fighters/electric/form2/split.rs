@@ -32,6 +32,8 @@ const DARKNESS: V3 = [0.20, 0.21, 0.31];
 const POOLS: [V3; 3] = [[0.66, 1.02, 0.74], [0.44, 0.70, 0.54], [0.30, 0.44, 0.40]];
 /// The colour of that light on something white.
 const GLOW: V3 = [0.62, 1.30, 0.86];
+/// On a nearly black floor, which gives none of it back, the light hangs in the air: this much in each of the three steps.
+const HAZE: [V3; 3] = [[10.0, 50.0, 31.0], [7.0, 37.0, 23.0], [5.0, 28.0, 17.0]];
 /// From its fist to the middle of the giant guitar's body, when it is as big as it gets.
 const REACH: f64 = 150.0;
 
@@ -750,8 +752,9 @@ fn post_of(mid: P2, x: f64, y: f64) -> usize {
     }
 }
 
-/// Every lamp out, and three hard rings of light from what it holds. `lit`: the pixels that are their own light.
-pub(super) fn dark(s: &Scene<'_>, img: &mut Pic, lit: &[bool]) {
+/// Every lamp out, and three hard rings of light from what it holds. `lit`: the pixels that are their own light. `edge`: the
+/// floor is nearly black.
+pub(super) fn dark(s: &Scene<'_>, img: &mut Pic, lit: &[bool], edge: bool) {
     let Some((q, b)) = s.st.split(s.t) else { return };
     if b >= smash::LAMPS[3] + 0.2 {
         return;
@@ -781,6 +784,16 @@ pub(super) fn dark(s: &Scene<'_>, img: &mut Pic, lit: &[bool]) {
         (s.px(s.me, 0.0), 34.0 * ss(0.0, 0.4, b))
     };
     let steps = [r, 1.45 * r, 1.88 * r];
+    // the gap: nothing hangs in it
+    let gap = {
+        let (jag, (up, down)) = (ring.jag(), halves(s));
+        let thick = PLANK * ring.k * open(s).min(1.0);
+        let torn = open(s) > 0.0;
+        move |x: f64, y: f64| {
+            let e = edge_at(&jag, x);
+            torn && y > e - up + thick && y < e + down
+        }
+    };
     for y in 0..H {
         for x in 0..W {
             let i = y * W + x;
@@ -799,7 +812,11 @@ pub(super) fn dark(s: &Scene<'_>, img: &mut Pic, lit: &[bool]) {
             let near = |r: f64| d < r || d < r + 2.5 && (x + y) % 2 == 0;
             let step = steps.iter().position(|&r| near(r));
             let pool = step.is_some();
+            let mut haze = [0.0; 3];
             if let Some(j) = step {
+                if edge && !gap(fx, fy) {
+                    haze = HAZE[j].map(|h| h * out.min(1.0));
+                }
                 for (k, p) in k.iter_mut().zip(POOLS[j]) {
                     *k = k.max(p);
                 }
@@ -808,7 +825,10 @@ pub(super) fn dark(s: &Scene<'_>, img: &mut Pic, lit: &[bool]) {
             // (its light is green, whatever it falls on)
             let grey = 0.30 * px[0] + 0.55 * px[1] + 0.15 * px[2];
             let g = if pool { 0.42 * out.min(1.0) } else { 0.0 };
-            img.set(i, std::array::from_fn(|j| lerp(px[j], grey * GLOW[j], g) * k[j]));
+            img.set(
+                i,
+                std::array::from_fn(|j| lerp(px[j], grey * GLOW[j], g) * k[j] + haze[j]),
+            );
         }
     }
 }
