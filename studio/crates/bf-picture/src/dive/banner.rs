@@ -811,7 +811,7 @@ mod tests {
     fn a_name_shows_once_and_whole() {
         let (mut banner, mut wall) = (0, 0);
         for (m, pic) in pictures() {
-            let ko = pic.fighters.ko_shown(&pic.m).unwrap_or(f64::INFINITY);
+            let ko = pic.cues.ko().map_or(f64::INFINITY, |o| o.lands);
             for f in (0..pic.nf()).step_by(2) {
                 let t = f as f64 / 30.0;
                 let view = pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0));

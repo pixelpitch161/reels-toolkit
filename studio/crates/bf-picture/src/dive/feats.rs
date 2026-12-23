@@ -1596,24 +1596,22 @@ pub(super) fn mirror(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64)
 #[cfg(test)]
 mod tests {
     use super::super::air::What;
-    use super::super::fighters::Fighters;
+    use super::super::arts::Form;
+    use super::super::fixtures::few;
     use super::super::powers::Powers;
     use super::super::sheet::Sheet;
-    use super::super::tests::{every_kit, matches};
     use super::*;
-    use bf_stagedive::kit::Form;
 
     /// The first strike of a special of `form` in the fixtures that `takes`, and what it shows off the boards `age`
     /// seconds after it.
     fn shown(form: Form, age: f64, takes: fn(&Play) -> bool) -> (Play, super::super::fx::Struck) {
-        for m in every_kit().iter().chain(matches()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len()];
+        for st in few() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len()];
             for p in pw.plays() {
                 if p.special.is_some_and(|sp| sp.form == form) && takes(p) {
                     let t = p.strikes[0].t + age;
-                    let struck = pw.draw(&mut Sheet::black(&geo), t, &fs, &cols, &cols);
+                    let struck = pw.draw(&mut Sheet::black(&st.geo), t, &st.fighters, &cols, &cols);
                     return (p.clone(), struck);
                 }
             }
@@ -1640,21 +1638,20 @@ mod tests {
     #[test]
     fn a_giant_covers_nobody() {
         let (p, _) = shown(Form::Giant, 0.0, |_| true);
-        let m = &matches()[0];
-        let geo = Geo::new(m.stage);
-        let fs = Fighters::new(m, &geo);
-        let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len().max(p.who + 1)];
+        let st = few().next().expect("a fight");
+        let geo = &st.geo;
+        let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len().max(p.who + 1)];
         let scene = Scene {
-            geo: &geo,
-            fighters: &fs,
+            geo,
+            fighters: &st.fighters,
             colors: &cols,
             rings: &cols,
         };
         let s = &p.strikes[0];
         let me = scene.at(s.from);
         let far = ((me.0, me.1 - 95.0), Geo::BALL_R);
-        let mut sheet = Sheet::black(&geo);
-        let mut fx = Fx::new(&mut sheet, &geo, vec![(me, Geo::BALL_R), far]);
+        let mut sheet = Sheet::black(geo);
+        let mut fx = Fx::new(&mut sheet, geo, vec![(me, Geo::BALL_R), far]);
         giant(&mut fx, &scene, &p, s, 0.0, s.t);
         let ghost = fx.out.air.iter().find(|a| matches!(a.what, What::Ghost(..)));
         let at = ghost.expect("its ghost").at;

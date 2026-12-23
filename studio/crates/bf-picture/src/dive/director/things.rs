@@ -311,9 +311,16 @@ impl Show<'_> {
         }
     }
 
-    /// One thing set up, until it `booms` or is gone at `until`.
+    /// One thing set up, until it `booms` or is gone at `until`, or the one it is on is knocked out.
     fn plant(&mut self, o: Open<&Plant>, until: f64, booms: bool, played: &[&Event]) {
         let (by, from) = (o.who, o.from);
+        let until = match o.what {
+            Plant::Pop { on } | Plant::Chord { on } | Plant::Coil { on } => {
+                let out = self.outs.iter().find(|x| x.who == *on);
+                out.map_or(until, |x| until.min(x.t + AFTER_OUT))
+            }
+            _ => until,
+        };
         let span = |from: f64, until: f64, k: f64, down: f64| Keys::span((from, until.max(from + UP)), k, UP, down);
         match o.what {
             Plant::Pop { on } => {

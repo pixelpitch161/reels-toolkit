@@ -38,9 +38,12 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
 const SHORT: f64 = 0.12;
 /// How long somebody's own leap, dash or slide takes at least when it has to wait for its last step, in beats.
 const NO_LESS: f64 = 0.3;
-/// Somebody knocked out leaves the stage this long after the hit, and is in the crowd's hands this long after it.
+/// Somebody knocked out leaves the stage this long after the hit, or once it has slid where the hit sends it, for which it
+/// takes this much of the usual time; and is in the crowd's hands this long after the hit, flying for this long at least.
 const LEAVES: f64 = 0.12;
+const SLIDES: f64 = 0.7;
 const LANDS: f64 = 1.5;
+const FLIES: f64 = 1.1;
 /// How far under its place on the floor a ball lies on the crowd's hands, in floor units.
 const HANDS: f64 = -27.0;
 /// How long a wave takes from the first one it hits to the far end of the stage, in beats.
@@ -629,9 +632,13 @@ impl<'m> Show<'m> {
         let hit_from = by.filter(|&b| b != who).map(|b| self.tracks[b].here());
         let gap = self.gap_for(from, hit_from.unwrap_or((from.0 - 0.5, from.1 - 1.0)));
         let right = if gap.0 > from.0 { 1.0 } else { -1.0 };
-        let (_, lands) = self.jump(who, (t + LEAVES, t + LANDS), gap, false, |from| Jump {
+        // (it slides to the end of its way first, faster than others do)
+        let slides = self.tracks[who].legs.last().map_or(t, |l| l.t.0 + SLIDES * (l.t.1 - l.t.0));
+        let leaves = slides.max(t + LEAVES);
+        let way = (leaves, (t + LANDS).max(leaves + FLIES));
+        let (_, lands) = self.jump(who, way, gap, false, |from| Jump {
             who,
-            t: (t + LEAVES, t + LANDS),
+            t: way,
             from,
             to: gap,
             lift: 1.2,
@@ -862,3 +869,6 @@ fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
     e.sizes.iter_mut().for_each(|z| keys(&mut z.1));
     cues
 }
+
+#[cfg(test)]
+mod tests;

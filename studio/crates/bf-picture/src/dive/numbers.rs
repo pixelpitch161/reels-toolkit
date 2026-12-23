@@ -517,7 +517,7 @@ mod tests {
     fn balls(pic: &DivePicture, t: f64) -> Vec<Option<OnScreen>> {
         let view = pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0));
         let tp = picture_time(&pic.m, t);
-        (0..pic.fight.fighters.len())
+        (0..pic.m.fighters.len())
             .map(|f| ball_on(&pic.fighters, &view, f, tp))
             .collect()
     }

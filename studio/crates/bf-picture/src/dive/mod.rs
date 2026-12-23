@@ -55,6 +55,8 @@ pub mod specials;
 mod squares;
 pub mod stand_in;
 mod sweeps;
+#[cfg(test)]
+mod tests;
 mod waves;
 
 /// PLACE FOR `camera.rs`: until it reads the new record, a camera that shows the whole stage and holds still.
@@ -420,16 +422,22 @@ impl DivePicture {
         }
     }
 
+    /// The boards at this moment with what lies on them: their edges' light and the squares that are lit.
+    fn marked(&self, now: &Now) -> Sheet {
+        let mut sheet = self.boards.clone();
+        self.place.draw_rims(&mut sheet, now.pulse());
+        for cell in &self.cues.extras.cells {
+            squares::draw(&mut sheet, &self.geo, cell, cell.k.at(now.tp), now.pulse());
+        }
+        sheet
+    }
+
     /// The stage's top at this moment: the boards, the strikes and the fighters' rings, which come out whole whatever a
     /// strike paints; and what the strikes show off the boards.
     fn sheet(&self, now: &Now) -> (Sheet, Struck) {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
-        let mut sheet = self.boards.clone();
-        self.place.draw_rims(&mut sheet, now.pulse());
-        for cell in &self.cues.extras.cells {
-            squares::draw(&mut sheet, &self.geo, cell, cell.k.at(tp), now.pulse());
-        }
-        let marked = sheet.clone();
+        let marked = self.marked(now);
+        let mut sheet = marked.clone();
         let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
         for at in self.ringed(tp) {
             sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);

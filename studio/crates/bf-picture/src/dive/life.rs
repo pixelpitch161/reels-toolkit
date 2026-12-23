@@ -247,11 +247,8 @@ impl Life {
 
 #[cfg(test)]
 mod tests {
-    use super::super::fighters::Fighters;
-    use super::super::geo::Geo;
-    use super::super::tests::{cracking, matches};
+    use super::super::fixtures::few;
     use super::*;
-    use bf_stagedive::time::TurnTimes as _;
 
     const REST_ONLY: Living = Living {
         lift: 0.0,
@@ -264,11 +261,11 @@ mod tests {
     #[test]
     fn life_fades_before_every_strike() {
         let (mut struck, mut moved, mut rested, mut cheers) = (0, 0, 0, 0);
-        for m in matches().iter().chain([cracking()]) {
-            let fs = Fighters::new(m, &Geo::new(m.stage));
+        for st in few() {
+            let (m, fs) = (st.m, &st.fighters);
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             cheers += fs.life().cheers.len();
-            let hits = fs.hit_times().into_iter().map(|h| h.1);
+            let hits = fs.hit_times().iter().map(|h| h.1);
             for t in hits.chain(fs.strike_times().into_iter().map(|s| s.1)) {
                 for f in 0..m.fighters.len() {
                     for at in [t - 0.1, t, t + 0.05] {
@@ -303,12 +300,12 @@ mod tests {
     #[test]
     fn winners_dance_on_the_beat() {
         let mut seen = 0;
-        for m in matches() {
-            let fs = Fighters::new(m, &Geo::new(m.stage));
+        for st in few() {
+            let (m, fs) = (st.m, &st.fighters);
             let Some((who, (from, until))) = fs.life().winners() else {
                 continue;
             };
-            let ko = fs.ko_shown(m).expect("a K.O.");
+            let ko = st.cues.ko().expect("a K.O.").lands;
             assert!(
                 from >= ko - 1e-6 && from < ko + 3.0 * m.clock.beat(),
                 "from {from:.2}, K.O. {ko:.2}"

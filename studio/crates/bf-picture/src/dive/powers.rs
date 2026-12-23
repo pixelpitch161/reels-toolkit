@@ -790,22 +790,19 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dive::fixtures::{Staged, few, moves};
     use crate::dive::fx::{dist, lerp};
     use crate::dive::shapes::{GOING, lead};
-    use crate::dive::tests::{cracking, every_kit, flat_powers, lit, matches};
-    use bf_stagedive::kit::KITS;
+    use crate::dive::tests::{flat_powers, lit};
+    use bf_dive::kit::{KITS, Slot};
 
     #[test]
     fn every_kit_has_its_own_look() {
         let mut motifs = Vec::new();
         for k in KITS.iter() {
-            let look = look_of(k.fighter).unwrap_or_else(|| panic!("{}: a look", k.fighter));
-            assert_eq!(
-                look.motif.shape(),
-                tuned(k).shape,
-                "{}: drawn on its own shape",
-                k.fighter
-            );
+            let look = look_of(k.key).unwrap_or_else(|| panic!("{}: a look", k.key));
+            let shape = art(k.key).map(|a| a.shape);
+            assert_eq!(Some(look.motif.shape()), shape, "{}: drawn on its own shape", k.key);
             motifs.push(look.motif);
         }
         motifs.sort();
@@ -814,36 +811,50 @@ mod tests {
         assert_eq!(look_of("TARGET DUMMY"), None);
     }
 
+    /// The strikes of `st`.
+    fn powers(st: &Staged) -> Powers {
+        Powers::new(&st.cues, &st.geo, &st.places)
+    }
+
     /// What a strike shows at `t`: pixels on the boards, shapes in the air, lights.
-    fn shown(m: &Match, pw: &Powers, fs: &Fighters, t: f64) -> [usize; 3] {
-        let cols = vec![[200.0; 3]; m.fighters.len()];
-        let (img, struck) = flat_powers(m, (pw, fs), t, &cols, &cols);
+    fn shown(st: &Staged, pw: &Powers, t: f64) -> [usize; 3] {
+        let cols = vec![[200.0; 3]; st.m.fighters.len()];
+        let (img, struck) = flat_powers(st, pw, t, &cols, &cols);
         [lit(&img), struck.air.len(), struck.lights.len()]
     }
 
+    /// The play `p` of `st` alone.
+    fn only(st: &Staged, p: Play) -> Powers {
+        Powers {
+            geo: st.geo,
+            plays: vec![p],
+        }
+    }
+
+    /// Every fighter's four moves are seen as they strike: on the boards, in the air and as light.
     #[test]
-    fn each_power_shows_as_it_strikes() {
-        for (k, m) in KITS.iter().zip(every_kit()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let play = pw
-                .plays()
-                .iter()
-                .find(|p| p.special.is_none() && m.fighters[p.who].side == 0 && !p.strikes[0].nobody)
-                .unwrap_or_else(|| panic!("{}: an own move", k.fighter));
-            assert_eq!(play.look.map(|l| l.motif.shape()), Some(tuned(k).shape));
-            for s in &play.strikes {
-                let most = [-0.2, -0.1, 0.0, 0.05, 0.15]
-                    .map(|dt| shown(m, &pw, &fs, s.t + dt))
-                    .into_iter()
-                    .fold([0; 3], |a, b| std::array::from_fn(|i| a[i].max(b[i])));
-                assert!(
-                    most[0] > 30 && most[1] > 0 && most[2] > 0,
-                    "{}: its strike at {:.2} shows on the boards, in the air and as light: {most:?}",
-                    k.fighter,
-                    s.t
-                );
+    fn each_move_shows_as_it_strikes() {
+        for &(name, slot, st, sn) in moves() {
+            let turn = &st.m.turns[sn as usize - 1];
+            let pw = powers(st);
+            let one = st.m.clock.at(turn.hit());
+            let play = pw.plays().iter().find(|p| p.t_one == one).expect("its play");
+            assert_eq!((play.who, play.special.is_some()), (turn.who, slot != Slot::Ability));
+            let alone = only(st, play.clone());
+            // (looked at until it has shown in all three: most have by their first strike)
+            let times = (play.strikes.iter()).flat_map(|s| [0.05, 0.15, 0.0, -0.1, -0.2, 0.3].map(|dt| s.t + dt));
+            let mut most = [0; 3];
+            for t in times {
+                let now = shown(st, &alone, t);
+                most = std::array::from_fn(|i| most[i].max(now[i]));
+                if most[0] > 30 && most[1] > 0 && most[2] > 0 {
+                    break;
+                }
             }
+            assert!(
+                most[0] > 30 && most[1] > 0 && most[2] > 0,
+                "{name} {slot:?}: its strike at {one:.2} shows on the boards, in the air and as light: {most:?}"
+            );
         }
     }
 
@@ -852,20 +863,19 @@ mod tests {
     #[test]
     fn one_tool_at_a_time() {
         let (mut pairs, mut both_seen, mut shrinking) = (0, 0, 0);
-        for m in every_kit().iter().chain(matches()).chain([cracking()]) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let cols = vec![[200.0; 3]; m.fighters.len()];
+        for st in few() {
+            let (geo, pw) = (&st.geo, powers(st));
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
             let scene = Scene {
-                geo: &geo,
-                fighters: &fs,
+                geo,
+                fighters: &st.fighters,
                 colors: &cols,
                 rings: &cols,
             };
-            let mut sheet = Sheet::black(&geo);
+            let mut sheet = Sheet::black(geo);
             // the tools of one strike at a time (a splinter or a drop of water is no tool: it has few parts)
             let mut tools = |p: &Play, s: &Strike, t: f64| {
-                let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+                let mut fx = Fx::new(&mut sheet, geo, Vec::new());
                 draw_strike(&mut fx, &scene, p, s, t);
                 let tool = |a: &&crate::dive::air::Air| match &a.what {
                     crate::dive::air::What::Body(parts) => parts.len() > 3,
@@ -900,15 +910,10 @@ mod tests {
     }
 
     /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: how much of it shows.
-    fn alone(m: &Match, fs: &Fighters, p: &Play, k: usize, t: f64) -> usize {
+    fn alone(st: &Staged, p: &Play, k: usize, t: f64) -> usize {
         let mut q = p.clone();
         q.strikes = vec![p.strikes[k].clone()];
-        let pw = Powers {
-            geo: Geo::new(m.stage),
-            plays: vec![q],
-            pops: Vec::new(),
-        };
-        shown(m, &pw, fs, t).iter().sum()
+        shown(st, &only(st, q), t).iter().sum()
     }
 
     /// Over every strike of the fixtures, nothing of it shows before the mover came onto the square it strikes from:
@@ -916,10 +921,8 @@ mod tests {
     #[test]
     fn nothing_leaves_a_square_before_the_mover_is_on_it() {
         let (mut checked, mut pressed) = (0, 0);
-        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            for p in pw.plays() {
+        for (i, st) in few().enumerate() {
+            for p in powers(st).plays() {
                 for (k, s) in p.strikes.iter().enumerate() {
                     if s.t - s.ready < 0.9 {
                         pressed += 1;
@@ -932,10 +935,10 @@ mod tests {
                             continue;
                         }
                         checked += 1;
-                        let shown = alone(m, &fs, p, k, t);
+                        let shown = alone(st, p, k, t);
                         assert_eq!(
                             shown, 0,
-                            "match {i}: fighter {}'s strike at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
+                            "fight {i}: fighter {}'s strike at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
                             p.who, s.t, s.from, s.ready
                         );
                     }
@@ -950,9 +953,8 @@ mod tests {
     #[test]
     fn a_blow_lands_on_the_ball_it_strikes() {
         let (mut seen, mut later) = (0, 0);
-        for m in matches().iter().chain(every_kit()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+        for st in few() {
+            let (m, geo, fs, pw) = (st.m, &st.geo, &st.fighters, powers(st));
             for (p, s) in pw.plays().iter().flat_map(|p| p.strikes.iter().map(move |s| (p, s))) {
                 for h in s.hits.iter().filter(|h| Some(h.who) != s.thrown) {
                     let what = format!(
@@ -961,11 +963,12 @@ mod tests {
                     );
                     let from = geo.tc(f64::from(h.at.c), f64::from(h.at.r));
                     let on = |(x, y): (f64, f64)| (geo.x0..=geo.x1()).contains(&x) && y <= geo.front();
+                    let out = st.cues.out(h.who).map_or(f64::INFINITY, |o| o.t);
                     let mut was = from;
                     for i in 0..48 {
                         let t = s.t + h.after + 1e-6 + f64::from(i) / 240.0;
-                        // (its dive over the edge is not the blow's any more)
-                        let Some((now, _)) = fs.ball(h.who, t).filter(|b| on(b.0)) else {
+                        // (its way over the edge is not the blow's any more, nor what the next one does)
+                        let Some((now, _)) = fs.ball(h.who, t).filter(|b| on(b.0) && t < out) else {
                             break;
                         };
                         let far = dist(was, now);
@@ -983,16 +986,13 @@ mod tests {
         );
     }
 
+    /// Every act but a walk is a play, its strikes in time order, and its mover never hits itself.
     #[test]
-    fn strikes_read_back_the_record() {
-        for m in matches() {
-            let pw = Powers::new(m, &Geo::new(m.stage));
-            let movers = m
-                .turns
-                .iter()
-                .filter(|t| matches!(t.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody))
-                .count();
-            assert_eq!(pw.plays().len(), movers, "a play for every turn with a mover");
+    fn strikes_read_back_the_cue_sheet() {
+        for st in few() {
+            let pw = powers(st);
+            let acts = st.cues.acts.iter().filter(|a| a.plays != Plays::Nothing).count();
+            assert_eq!(pw.plays().len(), acts, "a play for every act that strikes");
             for p in pw.plays() {
                 assert!(!p.strikes.is_empty());
                 assert!(p.strikes.windows(2).all(|w| w[0].t < w[1].t), "strikes in time order");
@@ -1009,17 +1009,15 @@ mod tests {
             who: 1,
             at: Sq::new(c, r),
             dir: Some(d),
-            friendly: false,
             len: 1,
             path: Vec::new(),
-            out: false,
             wall: false,
             slide: 0.0,
             after: 0.0,
         };
         let s = Strike {
             from: Sq::new(0, 0),
-            hits: vec![hit(2, 3, Dir::NW), hit(4, 3, Dir::NE), hit(3, 5, Dir::S)],
+            hits: vec![hit(2, 3, Dir(5)), hit(4, 3, Dir(7)), hit(3, 5, Dir::S)],
             ..Strike::default()
         };
         assert_eq!(centre_of(&s, 1, 5, &Geo::new(6)), Some(Sq::new(3, 4)));
@@ -1034,11 +1032,9 @@ mod tests {
                 who: 1,
                 at: Sq::new(4, 1),
                 dir: Some(Dir::E),
-                friendly: false,
-                len: 3,
+                    len: 3,
                 path: Vec::new(),
-                out: false,
-                wall: false,
+                    wall: false,
                 slide: 0.0,
                 after: 0.0,
             }],
@@ -1068,11 +1064,9 @@ mod tests {
                     who: 1,
                     at: Sq::new(2, 2),
                     dir: Some(d),
-                    friendly: false,
-                    len: 1,
+                            len: 1,
                     path: Vec::new(),
-                    out: false,
-                    wall: false,
+                            wall: false,
                     slide: 0.0,
                     after: 0.0,
                 })
@@ -1080,34 +1074,9 @@ mod tests {
             ..Strike::default()
         };
         assert_eq!(fan_main(&p, &with(&[Dir::S])), Dir::S);
-        assert_eq!(fan_main(&p, &with(&[Dir::NE, Dir::SE])), Dir::E);
-        assert_eq!(fan_main(&p, &with(&[Dir::SW, Dir::SE])), Dir::S);
+        // (up and down to the right; down to the left and to the right)
+        assert_eq!(fan_main(&p, &with(&[Dir(7), Dir(1)])), Dir::E);
+        assert_eq!(fan_main(&p, &with(&[Dir(3), Dir(1)])), Dir::S);
         assert_eq!(fan_main(&p, &with(&[])), Dir::E);
-    }
-
-    /// CO2: a push of a teammate shows red (its light, its path, its star); a push of an enemy does not.
-    #[test]
-    fn friendly_fire_shows_red() {
-        let m = crate::dive::fighters::tests::friendly_fire();
-        let geo = Geo::new(m.stage);
-        let (pw, fs) = (Powers::new(&m, &geo), Fighters::new(&m, &geo));
-        let ring = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
-        let red = |c: V3| c[0] > 2.0 * c[2];
-        let look = |t: f64| {
-            let (img, struck) = flat_powers(&m, (&pw, &fs), t, &ring, &ring);
-            let boards = img
-                .data
-                .chunks(3)
-                .filter(|p| red([p[0], p[1], p[2]].map(f64::from)))
-                .count();
-            (boards, struck.lights.iter().any(|l| red(l.col)))
-        };
-        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
-        for t in [t1 + 0.02, t1 + 0.05] {
-            assert!(look(t).0 > 100, "the friendly push at {t:.2}: {:?}", look(t));
-        }
-        assert!(look(t1 + 0.05).1, "and its light is red");
-        // (the blow's own shapes are not looked at: TRUMPET's brass is no red)
-        assert_eq!(look(t2 + 0.05), (0, false), "an enemy push does not");
     }
 }

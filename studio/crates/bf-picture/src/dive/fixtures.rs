@@ -7,9 +7,17 @@ use bf_dive::clock::Clock;
 use bf_dive::kit::KITS;
 use bf_dive::lineup::{Kind, Start};
 use bf_dive::record::Match;
+use bf_dive::kit::Slot;
+use bf_dive::record::Play;
 use bf_dive::setup::{Pick, Setup};
+use bf_dive::stage::{StageMap, that_fit};
 
-use super::{DiveArt, DivePicture, RequestArt, stand_in, tests::plain_ball};
+use super::cue::{Cues, Did};
+use super::director::direct;
+use super::fighters::Fighters;
+use super::geo::Geo;
+use super::places::Places;
+use super::{DiveArt, DivePicture, RequestArt, tests::plain_ball};
 use crate::camera::V3;
 
 /// The six recorded fights of the engine's own tests.
@@ -62,6 +70,104 @@ pub(crate) fn many() -> &'static [Match] {
     })
 }
 
+/// Stages of somebody's own at the limits: as wide, as deep, as narrow and as full of gaps as they may be.
+fn own(i: usize) -> Pick {
+    let rows: &[&str] = match i % 5 {
+        0 => &["##########"; 5],
+        1 => &["########"; 12],
+        // one square at each end, bridges to them
+        2 => &[".######.", "########", "#=####=#", "########", ".######."],
+        3 => &["#..####..#", "==######==", "#..####..#", "...####...", "....=....."],
+        _ => &["####....", "###=....", "########", "########", "....=###", "....####", "....=...", "....####"],
+    };
+    Pick::Own(StageMap::parse(rows).expect("a stage"))
+}
+
+/// Two hundred and forty fights of every kind and number of fighters on every ready stage they fit on and on stages of
+/// somebody's own at the limits, at 94 to 173 bpm.
+pub(crate) fn everywhere() -> &'static [Match] {
+    static ALL: OnceLock<Vec<Match>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut rng = Generator::new(77);
+        let fight = |i: usize| {
+            let (kind, counts) = COUNTS[i % COUNTS.len()];
+            let mut any = || KITS[rng.choice_index(KITS.len())].key.to_string();
+            let sides: Vec<Vec<String>> = counts.iter().map(|&k| (0..k).map(|_| any()).collect()).collect();
+            let (ready, j) = (that_fit(counts.iter().sum()), i / COUNTS.len());
+            let pick = match j % 3 {
+                2 => own(j / 3),
+                _ => Pick::Ready(ready[(j - j / 3) % ready.len()].key),
+            };
+            let clock = Clock::of_tempo([94.0, 118.0, 142.0, 157.0, 173.0][j % 5]);
+            let setup = Setup::new(kind, &sides, pick, Start::usual(kind), None, clock, 9000 + i as u64);
+            bf_dive::play::run(&setup.expect("a set-up"))
+        };
+        (0..240).map(fight).collect()
+    })
+}
+
+/// A fight with everything the picture works out from it before it draws.
+pub(crate) struct Staged {
+    pub(crate) m: &'static Match,
+    pub(crate) geo: Geo,
+    pub(crate) cues: Cues,
+    pub(crate) places: Places,
+    pub(crate) fighters: Fighters,
+}
+
+/// `m` as the picture stages it.
+pub(crate) fn staged(m: &'static Match) -> Staged {
+    let geo = Geo::of(&m.stage);
+    let cues = direct(m, &geo, &rings(m));
+    let places = Places::new(&cues);
+    let fighters = Fighters::new(&cues, &geo, &places);
+    Staged {
+        m,
+        geo,
+        cues,
+        places,
+        fighters,
+    }
+}
+
+/// The six recorded fights, [`many`] and [`everywhere`], staged.
+pub(crate) fn all() -> &'static [Staged] {
+    static ALL: OnceLock<Vec<Staged>> = OnceLock::new();
+    ALL.get_or_init(|| recorded().iter().chain(many()).chain(everywhere()).map(staged).collect())
+}
+
+/// Every eighth of [`all`], for what takes longer to look at.
+pub(crate) fn few() -> impl Iterator<Item = &'static Staged> {
+    all().iter().step_by(8)
+}
+
+/// Whether somebody is hit by it.
+pub(crate) fn hits(what: &Did) -> bool {
+    matches!(what, Did::Hit { .. } | Did::Threw { .. } | Did::Swapped(_))
+}
+
+/// Every fighter's four moves, each once: whose, which, a fight that has it and the number of the turn that plays it, one
+/// that hits somebody where there is one.
+pub(crate) fn moves() -> &'static [(&'static str, Slot, &'static Staged, u32)] {
+    static ALL: OnceLock<Vec<(&'static str, Slot, &'static Staged, u32)>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let every = KITS.iter().flat_map(|k| Slot::ALL.map(|slot| (k.key, slot)));
+        let turns = || all().iter().flat_map(|s| s.cues.acts.iter().map(move |a| (s, a)));
+        every
+            .map(|(name, slot)| {
+                let its = |s: &Staged, sn: u32| {
+                    let turn = &s.m.turns[sn as usize - 1];
+                    turn.play == Play::Move(slot) && s.m.fighters[turn.who].name == name
+                };
+                let mut played = turns().filter(|(s, a)| its(s, a.sn));
+                let hits = played.clone().find(|(_, a)| a.does.iter().any(|d| hits(&d.what)));
+                let (s, a) = hits.or_else(|| played.next()).unwrap_or_else(|| panic!("{name} {slot:?}"));
+                (name, slot, s, a.sn)
+            })
+            .collect()
+    })
+}
+
 /// Each side's ring colour, as the app gives them.
 pub(crate) const RINGS: [V3; 6] = [
     [255.0, 214.0, 60.0],
@@ -106,8 +212,7 @@ pub(crate) fn art(m: &Match) -> DiveArt {
 /// The whole picture of `m`, its fighters plain boxes in glass balls.
 pub(crate) fn picture(m: &Match, art: DiveArt) -> DivePicture {
     let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
-    let old = Arc::new(stand_in::old_match(m));
-    DivePicture::new(old, Arc::new(m.clone()), art, balls).expect("the picture")
+    DivePicture::new(Arc::new(m.clone()), art, balls).expect("the picture")
 }
 
 /// The pictures of the six recorded fights and of six more, one of each other number of fighters at 94, 118 and 173 bpm,

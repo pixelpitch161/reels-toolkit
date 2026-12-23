@@ -1797,7 +1797,8 @@ mod tests {
     use super::*;
     use crate::dive::geo::Geo;
     use crate::dive::sheet::Sheet;
-    use bf_stagedive::kit::{Form as Kind, KITS};
+    use crate::dive::arts::{ARTS, Form as Kind};
+    use bf_dive::kit::{Slot, kit};
 
     /// A wave over a stage of seven squares, going `way`, `age` after its strike.
     fn still(way: (bool, f64), age: f64) -> Wave {
@@ -1828,15 +1829,14 @@ mod tests {
     fn every_wave_has_its_own_picture() {
         let named = include_str!("waves.rs");
         let mut seen = 0;
-        for sp in KITS.iter().flat_map(|k| &k.specials).filter(|sp| sp.form == Kind::Wave) {
-            assert!(
-                named.contains(&format!("\"{}\" => ", sp.name)),
-                "{} has no arm",
-                sp.name
-            );
-            seen += 1;
+        for (art, slot) in ARTS.iter().flat_map(|a| Slot::ALL.map(|slot| (a, slot))) {
+            if art.form(slot) == Some(Kind::Wave) {
+                let name = kit(art.key).expect("its kit").mv(slot).name;
+                assert!(named.contains(&format!("\"{name}\" => ")), "{name} has no arm");
+                seen += 1;
+            }
         }
-        assert_eq!(seen, 15);
+        assert_eq!(seen, 14);
     }
 
     /// Keys and planks never stand in a ball.
