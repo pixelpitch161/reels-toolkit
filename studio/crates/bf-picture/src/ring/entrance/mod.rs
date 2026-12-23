@@ -3,4 +3,5 @@
 mod cloth;
 mod letters;
 mod mood;
+mod people;
 mod px;
