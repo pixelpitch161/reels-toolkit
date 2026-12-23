@@ -2,26 +2,27 @@
 
 Made from the photo references in studio/reference/models/bass_oboe/ (see NOTES.md there), mostly the modern F. Loree
 bass oboe of `01_loree_whole.jpg`: a long, slim, slowly widening body of dark wood in joints with silver rings; a
-turned, bulb-shaped cap on its top with a bead under it; out of the cap, through a cork, the thin silver crook that
-arches over to one side and carries the double reed (cane on a purple thread wrapping); at the bottom the big bulb
-bell, a pear closing to a rim no wider than the neck. Silver keywork down the front: finger cups in two groups of
-three, long rods on posts down both sides, thin side levers, the little fingers' cluster of spatulas, round pads on the
-lower joint.
+turned, bulb-shaped cap on its top; out of the cap, through a brass ring and a cork, the silver crook that arches over
+to one side and carries the double reed (cane on a purple thread wrapping, on a brass staple); at the bottom the big
+bulb bell, a pear closing to a silver-ringed rim no wider than its neck. Silver keywork: finger cups down the front,
+long rods on posts down the right side, and out at the sides the long curved lever, the left little finger's cluster of
+spoons and the right hand's side key.
 
-The wood is the fighter's blued midnight blue, painted lighter than life so that it does not fall to black in the
-sprite's light, with a pale strip where the gloss sits: the same colours as the instrument the fighter fights with
-(`bf-content/src/fighters/bass_oboe/clock.rs`), and the same shape: the crook a silver question mark, a bulb far wider
-than the body, a silver lip.
+The wood is the fighter's midnight blue, painted lighter than life so that it does not fall to black in the sprite's
+light: the same colours, and the same shape, as the instrument the fighter fights with
+(`bf-content/src/fighters/bass_oboe/clock.rs`), whose crook is a silver question mark and whose bell is far wider than
+the body.
 
-In life it is 15 times as long as it is wide, which is a needle at ball size. Here the body is about three times as fat, the crook, the
-bell and the keys larger still.
+In life it is 15 times as long as it is wide, which is a needle at ball size. Here the body and the bell are about four
+times as fat, the keys larger still, and the crook, a fortieth of the length in life, is a quarter of it. The fingers
+have five cups, set apart so that the dark wood shows between them.
 
 Axes: x runs left to right as the camera sees it, y is up, z points to the camera (the sprite camera looks from +z).
 It is built standing on its bell rim (y = 0) in units of its length, the keys facing the camera, the crook coming over
-to the left as in the photos; then tipped back so that the front catches the light, leaned, centred
-and scaled to fit a unit sphere. Built for a roster view yaw of 0.
+to the left as in the photos; then tipped back so that the front catches the light, leaned with its top to the right,
+centred and scaled to fit a unit sphere. Built for a roster view yaw of 0.
 
-Standard library only. Run: python -I studio/scripts/models/bass_oboe_model.py
+Standard library only. Run: python -I studio/scripts/models/bass_oboe_model.py [another file to write]
 """
 
 import json
@@ -113,8 +114,8 @@ def ring(c, r, u, v, sides, r2=None):
             for a in (2 * math.pi * (k + 0.5) / sides for k in range(sides))]
 
 
-HI_FROM = 0.93
 GLOSS = unit((0.62, 0.30, 0.72))      # where the gloss sits: towards the camera, up and to the right
+HI_FROM = 0.93        # how squarely a face looks at it to be painted as the gloss
 
 
 def tube(path, radii, rgb, spec, sides=10, caps=(False, False), hi=None, mid=None, lo=None, flat=None):
@@ -147,7 +148,7 @@ def tube(path, radii, rgb, spec, sides=10, caps=(False, False), hi=None, mid=Non
 
 
 def turned(profile, sides=14, caps=(False, False), gloss=WOOD_HI):
-    """Wood turned round the axis: `profile` is (height, radius) from the bottom up."""
+    """Wood turned round the axis: `profile` is (height, radius) from the bottom up, `gloss` its brightest strip."""
     tube([(0.0, y, 0.0) for y, _ in profile], [r for _, r in profile], WOOD, 0.35, sides=sides, caps=caps,
          hi=gloss, mid=WOOD_MID, lo=WOOD_LO)
 
@@ -204,7 +205,8 @@ turned([(BODY_TOP, 0.0530), (BODY_TOP + 0.014, 0.0600), (BODY_TOP + 0.024, 0.080
 
 def band(y0, y1, r, rgb=SILVER, hi=SILVER_HI, sides=14):
     """A metal ring round the body."""
-    tube([(0.0, y0, 0.0), (0.0, y1, 0.0)], [r, r], rgb, 0.9, sides=sides, caps=(True, True), hi=hi, mid=hi, lo=SILVER_LO)
+    tube([(0.0, y0, 0.0), (0.0, y1, 0.0)], [r, r], rgb, 0.9, sides=sides, caps=(True, True), hi=hi, mid=hi,
+         lo=SILVER_LO)
 
 
 band(-0.004, 0.026, 0.0770, sides=16)                      # the bell's lip
@@ -311,7 +313,7 @@ spoon([(0.044, 0.650, 0.012), (0.076, 0.650, 0.016), (0.106, 0.632, 0.016), (0.1
       [0.0120, 0.0190, 0.0230, 0.0110])
 
 # --- lean, tip, centre, scale, write ----------------------------------------------------------------------------------
-LEAN = math.radians(float(os.environ.get("LEAN", "-20")))    # about z: the top leans to the right
+LEAN = math.radians(-20.0)    # about z: the top leans to the right, clear of the highlight on the ball's glass
 TIP = math.radians(-22.0)     # about x: the top goes away from the camera, so the front catches the light
 cl, sl = math.cos(LEAN), math.sin(LEAN)
 ct, st = math.cos(TIP), math.sin(TIP)
@@ -324,7 +326,8 @@ def pose(p):
 
 
 def smallest_ball(pts):
-    """The centre and the radius of a ball round all of `pts`, near the smallest there is (Ritter's steps, shrinking)."""
+    """The centre and the radius of a ball round all of `pts`, near the smallest there is: its centre steps toward the
+    farthest point, less each time."""
     c = centroid(pts)
     for i in range(4000):
         far = max(pts, key=lambda p: dot(sub(p, c), sub(p, c)))
