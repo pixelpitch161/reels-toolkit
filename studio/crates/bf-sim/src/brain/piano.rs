@@ -21,7 +21,8 @@
 //! throws or holds is [`Ball::carried`](crate::ball::Ball) along a [`Leg`], put there after every step ([`hold`]).
 //!
 //! Events of this file: `pn_pose` 30 a second (what it does ([`Does`]), how high it is itself, how high the enemy is, how
-//! far the enemy has turned, what the enemy does ([`Is`]), how big it is itself: 0 small, 1 the grand of INSIDE JOB);
+//! far the enemy has turned, what the enemy does ([`Is`]), how big it is itself: 0 small, 1 the grand of INSIDE JOB,
+//! whether it is bound: 1 dazed, 2 in somebody's hands);
 //! `pn_leg` (the enemy's way: from x, y, to x, y, when it starts and ends, the heights at both ends and of the arc
 //! between); `pn_rope` (x, y, where it hits the ropes; along the lane x, y). The rest is described in the parts: `pn_*` in
 //! [`tune`], [`hammer`] and [`lid`], `pnc_*`, `pnj_*`, `pnr_*` in the specials'.
@@ -796,10 +797,16 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
 /// Tells the picture how it stands, 30 times a second.
 fn pose(f: &mut Fight, k: usize) {
     let t = f.t;
-    let s = &mut f.brain.piano[k];
-    if t < s.t_pose {
+    if t < f.brain.piano[k].t_pose {
         return;
     }
+    let own = f.brain.piano[k].job.is_some();
+    let bound = if snatched(f, k) || f.balls[k].carried && !own {
+        2
+    } else {
+        i64::from(stunned(f, k))
+    };
+    let s = &mut f.brain.piano[k];
     s.t_pose = t + 1.0 / 30.0 - 1e-9;
     let data = vec![
         iv(s.does as i64),
@@ -808,6 +815,7 @@ fn pose(f: &mut Fight, k: usize) {
         fv(s.foe_turn),
         iv(s.foe_is as i64),
         fv(s.big),
+        iv(bound),
     ];
     f.ev("pn_pose", k as i64, data);
 }
