@@ -1,5 +1,5 @@
 //! The kit draws Bar Fight (the Bar Fight look plan, Task V9): the page's world through the Boxing look kit
-//! ([`crate::boxlook`]), every ball one of its glass balls with the fighter's instrument in it.
+//! ([`crate::boxlook`]), its light, its post chain and its view; the balls on it are the page's own ([`balls::draw`]).
 //!
 //! - The kit's floor is the page ([`FLOOR`]: 720 x 640 units, a ball the engine's 22), so a ball is Boxing's ball at
 //!   zoom 1. Its options ([`bar_kit_options`]) are a camera looking straight down with its optical centre on the
@@ -8,30 +8,26 @@
 //!   is on the screen where [`super::camera::to_screen`] puts it.
 //! - A frame ([`draw`]) is one [`Shot`] at the picture's time: that view; the kit's rig with its spot hung at the
 //!   mood's key and aimed at the key's pool, and none of its side lights or their beat glows (the lit page has its own
-//!   side lights); the balls (each standing on the page, [`balls::glass`], then the line-up card's,
-//!   [`Cards::glass`](super::cards::Cards::glass)); no surfaces, solids or people (the page is the backdrop), and no
-//!   lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
+//!   side lights); no balls of the kit's own (the page draws its balls itself, [`balls::draw`]), no surfaces, solids or
+//!   people (the page is the backdrop), and no lens or beam. The kit draws it with the page's stages as its hooks
+//!   ([`BarWorld`]):
 //!   - `backdrop`: the lit page ([`World::backdrop`]) with the mats on it, what the balls lost lying on it
-//!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]), the balls themselves
-//!     ([`balls::draw`]) and, while the line-up card shows, its sheet; the depth is left far;
+//!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]) and the balls themselves
+//!     ([`balls::draw`]); the depth is left far;
 //!   - `over_world`: what is drawn over the balls in light ([`World::over_world`]: each turn's sight, what the balls
 //!     wear, each turn's target ring and its shots), what the balls just lost flying over them
-//!     ([`strike::litter::over`]) and what the shows draw over them ([`strike::over`]); the line-up card's sheet covers
-//!     them as much as it shows;
+//!     ([`strike::litter::over`]) and what the shows draw over them ([`strike::over`]);
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
-//!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's, and no
-//!     scrim over the line-up card's rows, as much as its sheet shows.
+//!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's.
 //!
-//! The balls a frame shows are those the kit drew ([`Drawn::balls`]), each with its ball and whether it is the card's.
+//! The balls a frame shows ([`ShownBall`]) are those standing on the page, each where and as big as it is drawn.
 
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
-use super::cards::{CARD_Y, cover};
 use super::lit::World;
 use super::{ShownBall, balls, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
-use crate::config::{W, lerp};
 use crate::img::{Img, Rgb8};
 use crate::post;
 
@@ -44,8 +40,6 @@ pub(crate) const FLOOR: FloorSpec = FloorSpec {
 /// middle's height the mood's vignette shares with it.
 const KIT_VIGNETTE: f64 = 0.45;
 const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
-/// The kit's scrim over the top of the frame (its post chain's `post::top_scrim(0.45, 100, 90)`).
-const KIT_SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
 /// The least radius, in pixels, the kit renders an instrument at inside a ball: the kit's value for a whole-page view.
 /// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls at the size floor
 /// keep Boxing's instrument to ball proportion.
@@ -101,8 +95,6 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
     rig.spot.aim = floor.to_world(w.aim.0, w.aim.1, 0.0);
     rig.points.clear();
     rig.glows.clear();
-    // (the balls standing on the page are drawn on it, under the line-up card's sheet: [`balls::draw`])
-    let glass = pic.screen.cards.glass(w, &view);
     let shot = Shot {
         t: d.p,
         view,
@@ -111,7 +103,7 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
         solids: &[],
         people: &[],
         crowd: CrowdNow::default(),
-        balls: &glass,
+        balls: &[],
         shatters: &[],
         sparks: &[],
         flares: None,
@@ -124,20 +116,15 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
             tint: [1.0; 3],
         },
     };
-    let Drawn { img, balls, .. } = pic.kit.draw(&shot, hooks);
-    let on_page = w.balls.iter().map(|b| ShownBall {
-        ball: b.ball,
-        s: d.at(b.at.0, b.at.1),
-        rp: b.r,
-        on_card: false,
-    });
-    let on_card = balls.iter().map(|b| ShownBall {
-        ball: w.card[b.k].ball,
-        s: b.s,
-        rp: b.rp,
-        on_card: true,
-    });
-    (img, on_page.chain(on_card).collect())
+    let Drawn { img, .. } = pic.kit.draw(&shot, hooks);
+    let shown = (w.balls.iter())
+        .map(|b| ShownBall {
+            ball: b.ball,
+            s: d.at(b.at.0, b.at.1),
+            rp: b.r,
+        })
+        .collect();
+    (img, shown)
 }
 
 /// The page's stages as the kit's hooks, for one frame: its world.
@@ -146,8 +133,7 @@ struct BarWorld<'w, 'a> {
 }
 
 impl Hooks for BarWorld<'_, '_> {
-    /// The lit page with its mats, what the balls lost lying on it, what the shows draw behind the balls, the balls,
-    /// and the line-up card's sheet while the card shows.
+    /// The lit page with its mats, what the balls lost lying on it, what the shows draw behind the balls, and the balls.
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View) {
         let w = self.w;
         w.backdrop(arr);
@@ -155,21 +141,15 @@ impl Hooks for BarWorld<'_, '_> {
         strike::under(arr, w);
         balls::draw(arr, w);
         strike::on_balls(arr, w);
-        w.d.pic.screen.cards.sheet(w, arr);
     }
 
     /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear,
-    /// the target rings and the shots), what the balls just lost flying, then what the shows draw over it all. The
-    /// line-up card's sheet covers them all as much as it shows.
+    /// the target rings and the shots), what the balls just lost flying, then what the shows draw over it all.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
-        let before = (w.sheet > 0.0).then(|| arr.clone());
         w.over_world(arr);
         strike::litter::over(arr, w);
         strike::over(arr, w);
-        if let Some(before) = before {
-            cover(arr, &before, w.sheet);
-        }
     }
 
     /// The world's glows, as the world made them: each is already as strong as the mood's `glow_k` makes it
@@ -178,9 +158,7 @@ impl Hooks for BarWorld<'_, '_> {
         self.w.glows(&mut fr.glows);
     }
 
-    /// The mood's vignette in place of the kit's: each pixel times the mood's vignette over the kit's. And on the
-    /// line-up card's rows, as much as its sheet shows, no scrim: the kit's darkens the top of the frame for the words
-    /// of the screen, and would grey the sheet's top and the stamp on it.
+    /// The mood's vignette in place of the kit's: each pixel times the mood's vignette over the kit's.
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
         let (start, cap, cy) = VIGNETTE;
         let mood = post::vignette(self.w.mood.vig, start, cap, cy);
@@ -188,16 +166,6 @@ impl Hooks for BarWorld<'_, '_> {
         let data = &mut img.widen().data;
         for (i, c) in data.iter_mut().enumerate() {
             *c *= mood.data[i / 3] / kit.data[i / 3];
-        }
-        if self.w.sheet > 0.0 {
-            let (amount, top, span) = KIT_SCRIM;
-            let scrim = post::top_scrim(amount, top, span);
-            for i in CARD_Y.0 as usize * W..CARD_Y.1 as usize * W {
-                let k = scrim.data[i];
-                for c in &mut data[3 * i..3 * i + 3] {
-                    *c *= lerp(k, 1.0, self.w.sheet) / k;
-                }
-            }
         }
     }
 }
@@ -207,11 +175,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::config::H;
-    use crate::page::look_tests::cut_short;
     use crate::page::tests::{MATCHES, art, picture_of};
-    use crate::page::{BarArt, Draw, MOOD_A, Mood, picture_time};
-    use crate::ui::DrawLog;
+    use crate::page::{BarArt, Draw, MOOD_A, Mood};
 
     /// The kit's glows hook files the world's glows as the world made them: the mood's `glow_k` is applied once, where
     /// the world gathers its lights ([`World::new`]), never again here.
@@ -239,60 +204,5 @@ mod tests {
         let mut fr = Frame::new([0.0; 3]);
         BarWorld { w: &w }.glows(&mut fr, &pic.kit_view(d.view), &[]);
         assert_eq!(fr.glows, glows);
-    }
-
-    /// Halfway through its return the line-up card covers half of what lies over its sheet, pixel by pixel and in light
-    /// and in bytes alike, by the one blend ([`cover`]): on the kit's float picture the match's shots on their way
-    /// (here), and on the finished frame what the screen drew ([`Cards::line_up`](crate::page::cards::Cards::line_up)).
-    #[test]
-    fn halfway_back_the_card_covers_half_of_the_match() {
-        let m = (MATCHES.iter())
-            .find_map(|m| {
-                let k = m.turns.iter().position(|turn| !turn.traces.is_empty())?;
-                Some(cut_short(m, k, 0))
-            })
-            .expect("a turn that shoots");
-        let pic = picture_of(Arc::new(m.clone()), art(30));
-        let times = &pic.screen.times;
-        let t = times.leaves + m.clock.bar / 16.0;
-        let d = Draw {
-            pic: &pic,
-            p: picture_time(&m, t),
-            view: pic.camera(t),
-        };
-        let mut w = World::new(&d, Some(t));
-        assert!(
-            (w.sheet - 0.5).abs() < 1e-9 && times.words(t) == 0.0,
-            "{} of the sheet",
-            w.sheet
-        );
-        // the sheet and the balls on it as the kit hands them on, and the shots over them, half covered and bare
-        let under: Img<f32> = Img::filled(W, H, &[200.0, 180.0, 150.0]);
-        let shots = |w: &World| {
-            let mut arr = under.clone();
-            BarWorld { w }.over_world(&mut arr, &mut Img::new(W, H, 1), &pic.kit_view(d.view), &[]);
-            arr
-        };
-        let half = shots(&w);
-        w.sheet = 0.0;
-        let bare = shots(&w);
-        let mut lit = 0;
-        for (i, (&got, (&u, &b))) in half.data.iter().zip(under.data.iter().zip(&bare.data)).enumerate() {
-            assert!((got - (u + b) / 2.0).abs() < 1e-3, "at {i}: {got}, half of {u} and {b}");
-            lit += usize::from((b - u).abs() > 20.0);
-        }
-        assert!(lit > 100, "the shots light {lit} channels");
-        // the finished frame, any bytes over any
-        let bytes =
-            |k: usize| -> Rgb8 { Img::from_vec(W, H, 3, (0..3 * W * H).map(|i| (i * k + i / 256) as u8).collect()) };
-        let (screen, card) = (bytes(1), bytes(7));
-        let mut got = screen.clone();
-        pic.screen
-            .cards
-            .line_up(&mut got, &mut DrawLog::new(), &pic, t, d.view, Some(&card));
-        for (i, (&got, (&s, &c))) in got.data.iter().zip(screen.data.iter().zip(&card.data)).enumerate() {
-            let want = ((f64::from(s) + f64::from(c)) / 2.0).round() as u8;
-            assert_eq!(got, want, "at {i}: half of {s} and {c}");
-        }
     }
 }

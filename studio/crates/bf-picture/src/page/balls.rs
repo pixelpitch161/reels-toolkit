@@ -29,21 +29,14 @@ use super::pose::Stance;
 use super::strike::{Size, driven, size_of};
 use super::{Draw, ring_of, specials};
 use crate::bold::px;
-use crate::boxlook::{Ball, View};
 use crate::camera::V3;
-use crate::config::{W, ease, lerp, ss};
-use crate::img::{Img, Rgb8};
+use crate::config::{ease, lerp, ss};
+use crate::img::Img;
 use crate::raster::Glow;
 
 /// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
 /// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
 pub(crate) const FLOOR_R: f64 = 14.0;
-/// A frozen ball's tint over its glass and rim, a multiplier a channel: ice blue.
-pub(crate) const FROST: [f64; 3] = [0.78, 0.92, 1.15];
-/// How far a weakened ball sinks into the page (Boxing's `sink`: drawn smaller and darker), and how much of its radius
-/// the kit takes off a ball sunk whole (Boxing's too).
-pub(crate) const SINK: f64 = 0.35;
-const SHRINK: f64 = 0.35;
 /// How far out a dome stands round its ball, in the ball's drawn radii, and how deep the hoop it is drawn up by looks
 /// next to its width ([`dome`]).
 pub(crate) const DOME: f64 = 1.25;
@@ -58,10 +51,6 @@ const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
-/// How much of the kit's glow a ball wears as it shoots ([`glass`]), and on the line-up card as its note sounds. The kit
-/// glows as Boxing does, for a dark ring: over a lit page all of it would bleach a gold, a cream or a white side's glass
-/// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
-pub(crate) const GLOW: f64 = 0.45;
 
 /// The rest sign of a ball that popped: how long after it is written (beats), how long it grows (seconds) and from how
 /// big.
@@ -189,6 +178,7 @@ impl Lives {
                         close(&mut spans, b, State::Shield, t);
                         breaks.push((t, b));
                     }
+                    StatusKind::ShieldGone => close(&mut spans, b, State::Shield, t),
                     StatusKind::Weakened => spans.push(open(State::Weakened, b, t)),
                     StatusKind::Recovered => close(&mut spans, b, State::Weakened, t),
                     StatusKind::Pending => {
@@ -202,7 +192,8 @@ impl Lives {
                             ..open(what, b, t)
                         });
                     }
-                    StatusKind::Healed(_) => heals.push((t, b)),
+                    StatusKind::Healed(_) | StatusKind::Returned(_) => heals.push((t, b)),
+                    StatusKind::Shell => {}
                 }
             }
         }
@@ -339,13 +330,13 @@ pub(crate) struct PageBall {
 }
 
 /// Every ball standing on the page at the frame's picture time, in ball order, each in its place: on the page
-/// ([`super::cards::on_page`]: landed from the line-up card, not yet flown back to it) and not popped. Where they stand
+/// ([`super::cards::on_page`]: the match has begun) and not popped. Where they stand
 /// in the frame, moved by what happens to them, is [`super::pose::stand`]'s.
 pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;
     (d.m().balls.iter().enumerate())
-        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.stands(i, p))
+        .filter(|&(i, _)| super::cards::on_page(d.pic, p) && lives.stands(i, p))
         .map(|(i, b)| PageBall {
             ball: i,
             side: b.side,
@@ -449,82 +440,6 @@ fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
     }
 }
 
-/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha times `k` (1: as it
-/// is).
-pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
-    if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e6 || c.1.abs() > 1e6 {
-        return;
-    }
-    let half = (s.w / 2) as i64;
-    let (x0, y0) = (c.0.floor() as i64 - half, c.1.floor() as i64 - half);
-    for sy in 0..s.h {
-        let y = y0 + sy as i64;
-        if y < 0 || y >= img.h as i64 {
-            continue;
-        }
-        for sx in 0..s.w {
-            let x = x0 + sx as i64;
-            let src = s.px(sx, sy);
-            if x < 0 || x >= W as i64 || src[3] == 0 {
-                continue;
-            }
-            let a = if k >= 1.0 {
-                u32::from(src[3])
-            } else {
-                (f64::from(src[3]) * k.max(0.0)).round() as u32
-            };
-            let dst = img.px_mut(x as usize, y as usize);
-            for (d, &v) in dst.iter_mut().zip(&src[..3]) {
-                *d = ((u32::from(v) * a + u32::from(*d) * (255 - a) + 127) / 255) as u8;
-            }
-        }
-    }
-}
-
-/// The kit's glass ball for each ball standing on the page of the world `w` (`standing`, [`on_page`], in its order)
-/// through the kit's view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it
-/// ([`drawn_r`]); glowing ([`GLOW`]) while it shoots, from its turn's aim to an eighth after its one (in and out over a
-/// sixteenth), as dim as a lights-out has the room ([`World::dim`]: the kit files the glass's glow in its own post
-/// chain, so it is dimmed here); tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is
-/// weakened (shrunk by 0.35 of that, so under the floor even, ruling R76), each coming in over the eighth from its
-/// status and going out over the eighth after the status that ends it ([`Span::shown`]). It casts no shadow of the
-/// kit's (the lit page casts its own, close under it), and its instrument turns with its place as Boxing's does.
-pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> {
-    let (d, room) = (w.d, lamp(w.dim));
-    (standing.iter())
-        .map(|b| {
-            let (x, y) = b.at;
-            let glow = GLOW * shooting(d, b.ball) * room;
-            let pose = w.struck.pose(b.ball);
-            let squash = pose.filter(|p| p.squash != 0.0).map(|p| squashed(p.squash, p.way));
-            // (the kit squashes a ball about its bottom: it is set as much lower as keeps its middle in place)
-            let y = squash.map_or(y, |(_, sy)| y - b.r / d.z() * (1.0 - sy));
-            let (frozen, weak) = (wears(d, b.ball, State::Frozen), wears(d, b.ball, State::Weakened));
-            Ball {
-                scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),
-                glow: pose.map_or(glow, |p| glow.max(p.glow * room)),
-                roll: pose.map_or(0.0, |p| p.roll),
-                squash,
-                sink: SINK * weak,
-                tint: (frozen > 0.0).then(|| FROST.map(|c| lerp(1.0, c, frozen))),
-                shadow: false,
-                contact: false,
-                ..Ball::new(b.side.index(), (x, y, HB))
-            }
-        })
-        .collect()
-}
-
-/// How much as wide and as high as itself a ball is that is stretched by `k` of its size along the angle `way` (squashed
-/// for `k` under 0) and as much thinner across it: the kit squashes only across and down the screen, so a slanted one is
-/// shared out between the two.
-fn squashed(k: f64, way: f64) -> (f64, f64) {
-    let (c, s) = (dmath::cos(way), dmath::sin(way));
-    let (on, across) = (1.0 + k, 1.0 - 0.6 * k);
-    let along = |c2: f64| (on * c2 + across * (1.0 - c2)).clamp(0.4, 1.8);
-    (along(c * c), along(s * s))
-}
-
 /// How much of the state `what` the ball `ball` is in at the picture's time, 0 to 1 ([`Span::shown`]).
 fn wears(d: &Draw, ball: usize, what: State) -> f64 {
     (d.pic.scene.lives.spans.iter())
@@ -533,15 +448,8 @@ fn wears(d: &Draw, ball: usize, what: State) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The radius the kit draws the glass of the ball `b` at, standing on the page (pixels): its own, less what it loses as
-/// it sinks while it is weakened ([`glass`]).
-pub(crate) fn glass_r(d: &Draw, b: &PageBall) -> f64 {
-    b.r * (1.0 - SHRINK * SINK * wears(d, b.ball, State::Weakened))
-}
-
 /// How much the ball `ball` glows as it shoots at the picture's time, 0 to 1: from its turn's aim to an eighth after
-/// its one, coming in and going out over a sixteenth. The kit's glass wears it ([`glass`]), and the page's light round
-/// the ball follows it ([`shooters`]).
+/// its one, coming in and going out over a sixteenth. The page's light round the ball follows it ([`shooters`]).
 pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
     let (p, bar) = (d.p, d.bar());
     let (eighth, s16) = (bar / 8.0, bar / 16.0);
@@ -560,9 +468,8 @@ pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
 
 /// The shooters' light on the page, added to `emitters`: each ball standing on the page (`standing`) while it shoots
 /// ([`shooting`]), a light [`HB`] over its page point, its side's colour ([`lifted`]) over 255 times 0.22, reaching 50
-/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room (`dim`, [`World::dim`];
-/// as its glass's glow, [`glass`]). At its own strength: [`super::lit::World::new`] makes it as strong as the mood's
-/// `glow_k`. (The glow round the ball is the kit's, Boxing's.)
+/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room (`dim`, [`World::dim`]).
+/// At its own strength: [`super::lit::World::new`] makes it as strong as the mood's `glow_k`.
 pub(crate) fn shooters(d: &Draw, standing: &[PageBall], dim: f64, emitters: &mut Vec<Emitter>) {
     let room = lamp(dim);
     for b in standing {
@@ -606,7 +513,7 @@ pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
     let lives = &d.pic.scene.lives;
     for b in standing {
         let c = d.at(b.at.0, b.at.1);
-        let r = glass_r(d, b);
+        let r = b.r;
         let col = lifted(d.color(b.side));
         let old = |t0: f64| !w.struck.wears(b.ball, t0);
         for sp in lives.spans.iter().filter(|sp| sp.ball == b.ball && old(sp.t0)) {

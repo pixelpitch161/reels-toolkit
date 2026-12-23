@@ -1,14 +1,13 @@
 //! A fighter's show ([`Show`]): how its four attacks are drawn, and which show draws which turn.
 
-use bf_barfight::kit::{Level, Trick};
+use bf_barfight::kit::Level;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play, Turn};
+use bf_barfight::{Match, Play};
 
 use super::fx::Fx;
 use super::hit::{self, Hit};
 use super::scene::{self, Strike, Worn};
 use super::{Eye, LAST};
-use crate::page::shots::special_of;
 use crate::page::{Draw, camera};
 
 use super::fx::Struck;
@@ -125,27 +124,9 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
     let side = turn.side.index();
     match &turn.play {
         Play::Shot | Play::Open => Some((shows.0[side], None)),
-        Play::Special { level, .. } => match copied(m, k) {
-            Some(level) => Some((shows.0[1 - side], Some(level))),
-            None => Some((shows.0[side], Some(*level))),
-        },
+        Play::Special { .. } => m.fired(k).map(|f| (shows.0[f.of.index()], Some(f.special.level))),
         Play::Lost | Play::Over => None,
     }
-}
-
-/// The level of the special the turn `k` copied, for a turn that copies one: the other side's last.
-fn copied(m: &Match, k: usize) -> Option<Level> {
-    let copies = |turn: &Turn| special_of(m, turn).and_then(|s| s.trick) == Some(Trick::Copy);
-    let turn = &m.turns[k];
-    if !copies(turn) {
-        return None;
-    }
-    (m.turns[..k].iter().rev())
-        .filter(|t| t.side != turn.side)
-        .find_map(|t| match &t.play {
-            Play::Special { level, .. } if !copies(t) => Some(*level),
-            _ => None,
-        })
 }
 
 /// Everything the shows of the picture draw in the frame `d`, which the video has at its time `now`, the page's lamp

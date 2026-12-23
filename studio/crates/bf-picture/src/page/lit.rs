@@ -18,7 +18,7 @@
 //!   the page's) is sampled twice each way; every other pixel once. The desk lies a little under the paper, lacquered
 //!   wood with the page's soft drop shadow on it and the lights' sheen. The balls float [`HB`] over the paper: each
 //!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
-//!   ([`World::ball_shade`]), on the paper, the ink and the desk, and on the line-up card's sheet while the card shows.
+//!   ([`World::ball_shade`]), on the paper, the ink and the desk.
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
 //!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]) and its other shots
@@ -109,9 +109,6 @@ const SHADE: (f64, f64) = (0.85, 0.4);
 /// balls and on what stands on them ([`glass_lamp`]): less, so the fighters still read in the dark.
 const DIM: f64 = 0.75;
 const GLASS_DIM: f64 = 0.5;
-/// How much wider the key's pool is while the line-up card's sheet shows, its first radius and its second, so the
-/// sheet is lit from edge to edge.
-const CARD_POOL: (f64, f64) = (2.0, 1.6);
 /// The eye's height over the view's middle.
 const EYE_Z: f64 = 1400.0;
 /// A side light's strength over its colour's largest channel (Boxing's corner lights).
@@ -150,9 +147,6 @@ pub(crate) struct Emitter {
 pub(crate) struct World<'a> {
     /// The frame: the picture, the picture's time and the camera.
     pub d: &'a Draw<'a>,
-    /// The video's time, for the cards' parts of the world (the line-up card's sheet and balls); `None` for the page
-    /// alone.
-    pub card_t: Option<f64>,
     /// The mood the frame is lit in.
     pub mood: Mood,
     /// Where the key's pool is aimed, a page point.
@@ -180,24 +174,16 @@ pub(crate) struct World<'a> {
     /// How dark a lights-out has the room, 0 to 1 ([`specials::dim`]): the ambient, the key and the side lights are
     /// [`lamp`] of it as strong, on the page, the ink and the desk, their gloss and sheen too.
     pub dim: f64,
-    /// How much of the line-up card's sheet shows, 0 (as for the page alone) to 1 ([`super::cards::Times::sheet`]).
-    /// The card covers the match: as much of it as shows, so much weaker are the match's lights and a lights-out's
-    /// dark, and so much wider the key's pool ([`CARD_POOL`]).
-    pub sheet: f64,
-    /// The line-up card's balls, standing on it or flying to or from the page ([`Cards::balls`](super::cards::Cards)):
-    /// they cast their shadows as the page's balls do.
-    pub card: Vec<PageBall>,
     /// What the fighters' shows draw in the frame ([`super::strike`]): nothing for fighters without one.
     pub struck: Struck,
 }
 
 impl<'a> World<'a> {
-    /// The world of the frame `d`, at the video's time `card_t` for the cards' parts (`None` for the page alone): the
-    /// picture's mood worked out for the frame's camera, a lights-out's dark ([`specials::dim`]), the balls standing
-    /// on the page and on the line-up card, and the frame's own lights ([`lights`]), each emitter's and each head's
-    /// light and each glow's strength times the mood's `glow_k`: the one place it is applied. The lights and the dark
-    /// are the match's, so they go as the line-up card's sheet comes over it.
-    pub(crate) fn new(d: &'a Draw<'a>, card_t: Option<f64>) -> World<'a> {
+    /// The world of the frame `d`, its shows at the video's time `now` (`None`: at the picture's): the picture's mood
+    /// worked out for the frame's camera, a lights-out's dark ([`specials::dim`]), the balls standing on the page, and
+    /// the frame's own lights ([`lights`]), each emitter's and each head's light and each glow's strength times the
+    /// mood's `glow_k`: the one place it is applied.
+    pub(crate) fn new(d: &'a Draw<'a>, now: Option<f64>) -> World<'a> {
         let mood = d.pic.art.mood;
         let (cx, cy, _) = d.view;
         let aim = (lerp(PAGE_W / 2.0, cx, mood.follow), lerp(PAGE_H / 2.0, cy, mood.follow));
@@ -212,16 +198,13 @@ impl<'a> World<'a> {
             ([-mood.side_out, PAGE_H / 2.0, mood.side_h], side(0)),
             ([PAGE_W + mood.side_out, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
-        let now = card_t.unwrap_or(d.p);
+        let now = now.unwrap_or(d.p);
         let struck = strike::gather(d, now, (key[0], key[1]));
         let (balls, stances) = pose::stand(d, now, &struck);
         let mats = balls::mats(d, now, &balls, &stances);
-        let screen = &d.pic.screen;
-        let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
-        let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
-        let dim = specials::dim(d, &struck.turns).max(struck.dim) * (1.0 - sheet);
+        let dim = specials::dim(d, &struck.turns).max(struck.dim);
         let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
-        let shine = mood.glow_k * (1.0 - sheet);
+        let shine = mood.glow_k;
         for e in emitters.iter_mut().chain(&mut heads) {
             e.rgb = e.rgb.map(|c| c * shine);
         }
@@ -231,7 +214,6 @@ impl<'a> World<'a> {
         struck.glows(shine, &mut glows);
         World {
             d,
-            card_t,
             mood,
             aim,
             key,
@@ -245,8 +227,6 @@ impl<'a> World<'a> {
             stances,
             mats,
             dim,
-            sheet,
-            card,
             struck,
         }
     }
@@ -409,7 +389,6 @@ impl<'a> World<'a> {
             specials::sights(arr, self, k);
         }
         balls::states(arr, self, &self.balls);
-        balls::states(arr, self, &self.card);
         for k in d.turns() {
             if !self.struck.unringed.contains(&k) {
                 balls::ring(arr, d, k);
@@ -427,14 +406,11 @@ impl<'a> World<'a> {
     }
 
     /// How much of the key reaches the page point (`x`, `y`): all of it within the pool's first radius round its aim,
-    /// falling to the spill's share from its second out; the pool as much wider as the line-up card's sheet shows
-    /// ([`CARD_POOL`]).
+    /// falling to the spill's share from its second out.
     fn pool(&self, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - self.aim.0, y - self.aim.1);
         let m = &self.mood;
-        let near = m.pool.0 * lerp(1.0, CARD_POOL.0, self.sheet);
-        let far = m.pool.1 * lerp(1.0, CARD_POOL.1, self.sheet);
-        m.spill + (1.0 - m.spill) * (1.0 - ss(near, far, (dx * dx + dy * dy).sqrt()))
+        m.spill + (1.0 - m.spill) * (1.0 - ss(m.pool.0, m.pool.1, (dx * dx + dy * dy).sqrt()))
     }
 
     /// The light on the surface point `q` facing `n` (a unit normal), with its `shadow` from the key and its ambient
@@ -526,7 +502,7 @@ impl<'a> World<'a> {
         let span = (self.key[2] - HB).max(1e-6);
         let (grow, deep) = ((self.key[2] - h) / span, 1.0 - h / HB);
         let (mut shadow, mut ao) = (0.0_f64, 0.0_f64);
-        for b in self.balls.iter().chain(&self.card) {
+        for b in &self.balls {
             let r = b.r / z;
             let rs = r * grow;
             let (dx, dy) = (x - b.at.0, y - b.at.1);
@@ -669,7 +645,7 @@ fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Em
 
 /// How strong the room's light is in a lights-out's dark `dim` (0 to 1, [`World::dim`]): `1 - 0.75 dim`. The world's
 /// ambient, key and side lights take it ([`World::light`]), and so do the shooters' glow and light
-/// ([`balls::glass`], [`balls::shooters`]).
+/// ([`balls::shooters`]).
 pub(crate) fn lamp(dim: f64) -> f64 {
     1.0 - DIM * dim
 }
