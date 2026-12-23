@@ -805,13 +805,19 @@ mod tests {
         let peak = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         assert!((0.2..1.0).contains(&peak), "{peak}");
         assert!(x[0].abs() < 1e-3 && x[x.len() - 1].abs() < 1e-3);
-        // how often it crosses nothing upwards in a tenth of a second: more once it has gone up
-        let rate = |a: f64| {
-            let y = synth::lp(&x, 160.0, 4);
-            let (i, j) = (samples(a), samples(a + 0.15));
-            y[i..j].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+        // its pitch: how far it must be moved to lie on itself again
+        let pitch = |a: f64| {
+            let y = &x[samples(a)..samples(a + 0.06)];
+            let like = |lag: usize| y.iter().zip(&y[lag..]).map(|(p, q)| p * q).sum::<f64>() / (y.len() - lag) as f64;
+            let (lo, hi) = (samples(1.0 / 240.0), samples(1.0 / 75.0));
+            let best = (lo..hi).max_by(|&p, &q| like(p).total_cmp(&like(q))).unwrap();
+            SRF / best as f64
         };
-        assert!(rate(0.45) > rate(0.02), "{} {}", rate(0.45), rate(0.02));
+        let (low, high) = (pitch(0.03), pitch(0.45));
+        assert!(
+            (95.0..125.0).contains(&low) && (138.0..156.0).contains(&high),
+            "{low} {high}"
+        );
     }
 
     /// Its noises have no edge to click.
