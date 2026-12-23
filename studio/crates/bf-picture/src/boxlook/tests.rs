@@ -1128,8 +1128,9 @@ fn a_small_balls_instrument_is_drawn_at_sprite_min_and_supersampled() {
 fn a_kit_refuses_too_many_arts_none_and_an_empty_mesh() {
     let make = |arts: Vec<BallArt>| Kit::new(PAGE, Grid::new(120.0), arts, KitOptions::default()).err();
     assert_eq!(make(Vec::new()), Some(KitError::Balls(0)));
-    assert_eq!(make((0..9).map(|_| art([1, 2, 3])).collect()), Some(KitError::Balls(9)));
-    assert!(make((0..8).map(|_| art([1, 2, 3])).collect()).is_none());
+    let many = |n: usize| (0..n).map(|_| art([1, 2, 3])).collect();
+    assert_eq!(make(many(MAX_BALLS + 1)), Some(KitError::Balls(MAX_BALLS + 1)));
+    assert!(make(many(MAX_BALLS)).is_none());
     let mut empty = art([1, 2, 3]);
     empty.mesh.faces.clear();
     assert_eq!(make(vec![art([1, 2, 3]), empty]), Some(KitError::Mesh(1)));

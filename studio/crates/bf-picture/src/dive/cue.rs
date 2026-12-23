@@ -94,6 +94,18 @@ impl Keys {
             (None, None) => 0.0,
         }
     }
+
+    /// From when on it is 0 for good; never, when it isn't 0 at its last.
+    pub fn over(&self) -> f64 {
+        match self.0.last() {
+            Some(last) if last.1 > 0.0 => f64::INFINITY,
+            Some(_) => {
+                let from = self.0.iter().rposition(|p| p.1 > 0.0).map_or(0, |i| i + 1);
+                self.0[from].0
+            }
+            None => f64::NEG_INFINITY,
+        }
+    }
 }
 
 /// A fight as the picture plays it.
@@ -485,5 +497,12 @@ mod tests {
         let at = [0.0, 1.25, 1.5, 2.5, 2.75, 3.0, 9.0].map(|t| (k.at(t) * 100.0).round());
         assert_eq!(at, [0.0, 40.0, 80.0, 80.0, 40.0, 0.0, 0.0]);
         assert_eq!((Keys::default().at(1.0), Keys::one(2.0).at(-5.0)), (0.0, 2.0));
+        let over = [
+            k,
+            Keys::one(1.0),
+            Keys::default(),
+            Keys(vec![(0.0, 0.0), (1.0, 1.0), (2.0, 0.0), (5.0, 0.0)]),
+        ];
+        assert_eq!(over.map(|k| k.over()), [3.0, f64::INFINITY, f64::NEG_INFINITY, 2.0]);
     }
 }

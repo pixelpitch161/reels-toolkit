@@ -40,6 +40,7 @@ pub mod pen;
 pub mod people;
 pub mod places;
 pub mod powers;
+mod props;
 mod push;
 pub mod rounds;
 mod runs;
@@ -47,8 +48,10 @@ pub mod scene;
 pub mod shapes;
 pub mod sheet;
 pub mod show;
+mod signs;
 mod skin;
 pub mod specials;
+mod squares;
 pub mod stand_in;
 mod sweeps;
 mod waves;
@@ -168,7 +171,7 @@ use self::cue::Cues;
 use self::director::direct;
 use self::festival::Festival;
 use self::fighters::Fighters;
-use self::fx::Struck;
+use self::fx::{Fx, Struck};
 use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
@@ -383,6 +386,7 @@ impl DivePicture {
         if let Some((at, k)) = self.fighters.mover(tp) {
             show.follow(at, k);
         }
+        props::aim_spots(&mut show, &self.cues.extras, tp, &self.geo);
         Now {
             t,
             tp,
@@ -403,11 +407,19 @@ impl DivePicture {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
         let mut sheet = self.boards.clone();
         self.place.draw_rims(&mut sheet, now.pulse());
+        for cell in &self.cues.extras.cells {
+            squares::draw(&mut sheet, &self.geo, cell, cell.k.at(tp), now.pulse());
+        }
         let marked = sheet.clone();
-        let struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
+        let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
         for at in self.ringed(tp) {
             sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
         }
+        let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
+        // PLACE FOR `floor.rs`: walls, wet squares and holes
+        props::draw_spots(&mut fx, &self.cues.extras, tp, &self.geo);
+        props::draw(&mut fx, &self.cues.extras, now, &self.fighters, &self.geo);
+        struck.join(fx.done());
         self.fighters.draw_rings(&mut sheet, tp, rings);
         (sheet, struck)
     }
