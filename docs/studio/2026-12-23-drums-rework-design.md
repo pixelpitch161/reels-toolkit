@@ -62,10 +62,10 @@ crowd claps on 2 and 4, and it works, but it is somebody bigger that wakes: behi
 stop; a beat of silence. 16: CRASH. 17.5: they open; the enemy's own instrument is pressed into the brass like a cookie cutter's; paper thin, they peel off, wobble. 18: a giant finger turns the small one's key, one click. 19.25: they are round again. 20: over.
 
 ## Around the fight
-- VS card: orange with bronze discs; the VS slam is its clap.
+- VS card: the giant toy looks over its own name (over its hat when the name is the lower one) and claps two cymbals on the VS slam and again on the other name; the panel is turned brass, rings round the clap.
 - Countdown: a dead toy; on 3, 2, 1 the key turns, krrk; one eye opens; FIGHT, a clap at thin air.
-- Win: the flat enemy goes on a stand as its ride cymbal, and it plays on it; the tiny one claps along; it runs down; one eye opens.
-- Loss: a spring jumps out, the key rolls away and falls over; the hat lifts, the tiny one looks at us, claps once, and drags the key off.
+- Win: the flat enemy goes on a stand as its ride cymbal, and it plays on it; the tiny one claps along; every other bar it throws a stick up and catches it; then it runs down, and is as it was at the start.
+- Loss: a spring jumps out, the key rolls away and falls over; the hat lifts, the tiny one looks at us, claps once, and drags the key round behind it; now and then it looks out on one side or the other, and in the end the key is in again and turns: the start.
 
 ## Rules between the moves
 - One special at a time, from a bar's first beat, two bars between two (`BREATH`), HEAD EMPTY and HAT TRICK in turns. A special that is due keeps the clap waiting for one bar in two only (`HOPES`).

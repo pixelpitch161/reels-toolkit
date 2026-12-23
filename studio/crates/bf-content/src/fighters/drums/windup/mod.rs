@@ -8,10 +8,10 @@ use std::sync::OnceLock;
 
 use bf_core::event::Event;
 use bf_picture::bold::HitSize;
-use bf_picture::camera::{Cam, V3};
+use bf_picture::camera::Cam;
 use bf_picture::config::W;
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic};
+use bf_picture::look::{DrawnBall, FrameCtx, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -26,6 +26,7 @@ mod ends;
 mod foe;
 mod hat;
 pub(crate) mod monkey;
+pub(super) mod panel;
 mod show;
 
 use show::Show;
@@ -207,10 +208,6 @@ impl Windup {
         empty::floor(&self.show, f, t, arr);
     }
 
-    pub fn canvas_hidden(&self, _p: &PictureCtx, _c: &CanvasCtx<'_>) -> bool {
-        false
-    }
-
     pub fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &Img<f32>) {
         let t = p.fx_clock(f.t);
         self.toy(p, f)
@@ -308,12 +305,4 @@ impl Windup {
         ))
         .then_some(by_damage)
     }
-
-    pub fn canvas_paint(&self, _p: &PictureCtx, _col: &mut [V3], _ic: &[V3], _c: &CanvasCtx<'_>) {}
-}
-
-/// Where the ball of `st` is on the screen, and its radius in pixels.
-#[allow(dead_code)]
-fn ball(cam: &Cam, st: &BallState) -> (P2, f64) {
-    (act::screen(cam, st.p, R + st.lift), monkey::RP * act::scale(cam, st))
 }

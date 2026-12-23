@@ -202,7 +202,7 @@ fn hands(cam: &Cam, e: &Round, beat: f64, t: f64) -> Option<Lay> {
 // ------------------------------------------------------------------ the giant
 
 /// Its head, round `c`: `s` times 92 pixels wide; what its eyes look at, how they are, how far its hat is up.
-fn giant(l: &mut Lay, c: P2, s: f64, look: P2, eyes: Eyes, wide: f64, hat: f64) {
+pub(super) fn giant(l: &mut Lay, c: P2, s: f64, look: P2, eyes: Eyes, wide: f64, hat: f64) {
     let b = monkey::board(c, s, 0.0);
     monkey::part(l, b, s, |g: &mut Pen<'_>| {
         for sg in [-1.0, 1.0] {

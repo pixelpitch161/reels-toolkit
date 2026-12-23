@@ -14,15 +14,16 @@ use bf_core::py::{py_max, py_min};
 use bf_core::roster::{AbilityKind, FighterCfg, WeaponCfg};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::scene::{self, R_BALL as R};
+use bf_picture::title::layout::Layout;
 
-use super::windup::Windup;
+use super::windup::{Windup, panel};
 use crate::fighters::shared::older::{Poly, annulus_polys, blend_into, mask_of_all, mask_of_lines};
 use crate::fighters::shared::reeds::Num;
 
@@ -305,6 +306,8 @@ pub struct DrumsLook {
     shield: Option<f64>,
     /// Its second form, the wind-up drummer, when it fights as that (nothing else of this look is asked then).
     windup: Option<Windup>,
+    /// It fights as its first form: the VS card shows its panel as it was. (Before there is a fight, the card is the newest form's.)
+    first: bool,
 }
 
 impl DrumsLook {
@@ -351,6 +354,20 @@ impl Look for DrumsLook {
         &["slam", "boom", "crash"]
     }
 
+    fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
+        if !self.first {
+            panel::draw(base, card, panel::STILL);
+        }
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.first { 0 } else { panel::PICTURES }
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, _n: usize) {
+        panel::draw(base, card, i);
+    }
+
     /// A hit on CRASH CYMBAL: a bronze spray.
     fn block_burst(&self) -> [f64; 3] {
         [255.0, 214.0, 120.0]
@@ -367,6 +384,7 @@ impl Look for DrumsLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
         self.windup = Windup::read(p, k);
+        self.first = self.windup.is_none();
         self.speed = match &cfg.weapon {
             WeaponCfg::Pulse(w) => w.speed,
             _ => 9.0,
