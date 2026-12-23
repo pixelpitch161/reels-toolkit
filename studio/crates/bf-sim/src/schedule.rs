@@ -505,6 +505,9 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::ukulele::on(fight, k) {
+                    crate::brain::ukulele::beat(fight, k, self.kb);
+                }
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
@@ -599,7 +602,8 @@ impl Schedule {
                 }
                 if rake::is(fight, k) {
                     rake::tick(fight, k, dc_k);
-                } else {
+                } else if !crate::brain::ukulele::on(fight, k) {
+                    // (the second form's UKULELE leaps in place of its waves)
                     surf::tick(fight, k, dc_k);
                 }
             }
@@ -941,6 +945,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::ukulele::on(fight, k) {
+                crate::brain::ukulele::step(fight, k, dt);
+            }
             if crate::brain::cfagott::on(fight, k) {
                 crate::brain::cfagott::step(fight, k, dt);
             }
@@ -1226,6 +1233,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a UKULELE carries: the enemy on its way, itself on the enemy's back
+        crate::brain::ukulele::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot

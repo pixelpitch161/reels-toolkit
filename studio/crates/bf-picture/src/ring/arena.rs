@@ -108,6 +108,16 @@ impl PictureCtx {
             .fold(0.0, py_max)
     }
 
+    /// How far up a person at `at` is, and how much more light is on them (opt-in [`Look::crowd_wave`]).
+    pub(super) fn crowd_wave(&self, t: f64, at: (f64, f64)) -> (f64, f64) {
+        self.looks
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !self.fx_muted[*k])
+            .filter_map(|(_, look)| look.crowd_wave(self, t, at))
+            .fold((0.0, 0.0), |a, b| (py_max(a.0, b.0), py_max(a.1, b.1)))
+    }
+
     /// `arena(fr, cam, L, t)`: tiers, people and LED boards in one painter pass (far to near).
     ///
     /// With the bold hit effects the boards buckle on a shock and the front rows duck from a close ball (F25), and
@@ -227,6 +237,9 @@ impl PictureCtx {
                         // (F30) the whole crowd jumps on the beat in the final stretch
                         y -= if fin > 0.5 && rh >= 1.4 { 2.0 } else { 1.0 };
                     }
+                    // (opt-in crowd_wave) the stadium wave: up, and lit
+                    let (up, lamp) = self.crowd_wave(t, sp[j]);
+                    y -= up;
                     // (opt-in crowd_laugh) heads bob "ha-ha-ha", bodies rock and lean back, each at its own phase
                     let mut sway = 0.0;
                     if lk > 0.0 {
@@ -255,7 +268,7 @@ impl PictureCtx {
                     // crowd_lit = 1.0 + 0.9 * FL.tint(heads, tc)
                     let body: V3 = std::array::from_fn(|c| {
                         // (a crowd that bows is lit: else nobody sees it in the dark)
-                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow;
+                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow + lamp;
                         if lk > 0.0 {
                             np::clip(
                                 CROWD_COLS[q.ci][c] * tone[c] * spill * lit * (1.0 + 0.25 * lk),
