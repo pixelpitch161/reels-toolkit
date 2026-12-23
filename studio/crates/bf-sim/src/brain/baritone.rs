@@ -69,8 +69,8 @@ const STEADIER: f64 = 1.8;
 const BETWEEN: i64 = 2;
 /// Beats a special that is due may keep the next call waiting.
 const PATIENCE: i64 = 8;
-/// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring units
-/// a second), for so many seconds.
+/// Whoever was let go in the middle of another move that has it catches up with that move no faster than this (ring
+/// units a second), for so many seconds.
 const LEASH: f64 = 13.0;
 const LEASH_S: f64 = 0.6;
 /// Seconds of daze given each step while the enemy is carried whole.
@@ -231,8 +231,8 @@ pub struct State {
     waited: i64,
     foe: Option<Pin>,
     me: Option<Pin>,
-    /// Where the enemy it let go was a step ago, and until when that matters ([`LEASH`]).
-    leash: Option<(V2, f64)>,
+    /// Where whoever it let go was a step ago, he himself and the enemy, and until when that matters ([`LEASH`]).
+    leash: [Option<(V2, f64)>; 2],
     /// The heights the picture draws them at, which way the enemy's horns point, what it is doing.
     foe_z: f64,
     me_z: f64,
@@ -357,15 +357,17 @@ fn free(f: &Fight, o: usize) -> bool {
     !gripped(f, o) && !f.balls[o].carried
 }
 
-/// Whether the enemy has hold of fighter `k` itself, so that it can do nothing.
+/// Whether the enemy has hold of fighter `k` itself, or leads it, so that it can do nothing.
 fn lost(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
-    b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
+    (b.carried && f.brain.baritone[k].me.is_none()) || b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
 }
 
-/// Whether enemy `o` is already reaching for him: a breath being drawn, a rush, a hold.
+/// Whether enemy `o` is already reaching for him (a breath being drawn, a rush, a hold), or in a move that has its feet
+/// (a VIOLIN on its string).
 fn reaching(f: &Fight, o: usize) -> bool {
-    f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
+    f.brain.violin_sp[o].going()
+        || f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
 }
 
 /// Enemy `o` lets go of whatever its arms hold, or reach for.
@@ -400,7 +402,7 @@ fn release(f: &mut Fight, k: usize, way: V2, boost: f64) {
     s.foe = None;
     s.foe_z = 0.0;
     s.foe_does = 0;
-    s.leash = Some((p, t + LEASH_S));
+    s.leash[1] = Some((p, t + LEASH_S));
     let v = f.rules.v;
     let b = &mut f.balls[1 - k];
     b.carried = false;
@@ -419,11 +421,13 @@ fn carry_me(f: &mut Fight, k: usize, p: V2) {
 
 /// He is on his own feet again.
 fn set_down(f: &mut Fight, k: usize) {
+    let (t, p) = (f.t, f.balls[k].p);
     let s = &mut f.brain.baritone[k];
     if s.me.take().is_none() {
         return;
     }
     s.me_z = 0.0;
+    s.leash[0] = Some((p, t + LEASH_S));
     let v = f.rules.v;
     let to = geom::sub(f.balls[1 - k].p, f.balls[k].p);
     let b = &mut f.balls[k];
@@ -439,20 +443,22 @@ pub fn hold(f: &mut Fight) {
         if !on(f, k) {
             continue;
         }
-        if let Some((was, until)) = f.brain.baritone[k].leash {
-            let p = f.balls[1 - k].p;
-            let (gap, most) = (geom::sub(p, was), LEASH * f.rules.dt);
-            let d = geom::norm(gap);
-            let to = if d > most {
-                geom::add(was, geom::scale(gap, most / d))
-            } else {
-                p
+        for (own, b) in [(0, k), (1, 1 - k)] {
+            let Some((was, until)) = f.brain.baritone[k].leash[own] else {
+                continue;
             };
-            let on = f.t < until && f.brain.baritone[k].foe.is_none();
-            if on && d > most {
-                f.balls[1 - k].p = to;
+            let (gap, most) = (geom::sub(f.balls[b].p, was), LEASH * f.rules.dt);
+            let d = geom::norm(gap);
+            let s = &mut f.brain.baritone[k];
+            let led = if own == 0 { s.me.is_some() } else { s.foe.is_some() };
+            if led || f.t >= until {
+                s.leash[own] = None;
+                continue;
             }
-            f.brain.baritone[k].leash = on.then_some((to, until));
+            if d > most {
+                f.balls[b].p = geom::add(was, geom::scale(gap, most / d));
+            }
+            f.brain.baritone[k].leash[own] = Some((f.balls[b].p, until));
         }
         for (own, b) in [(false, 1 - k), (true, k)] {
             let s = &f.brain.baritone[k];
@@ -611,6 +617,11 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     !can_start(f, k)
         || s.pending.is_some_and(|p| p != sp)
         || (sp != Special::Rose && (s.passes < s.owed || (both && s.earned == Some(sp))))
+}
+
+/// Whether BARITONE HORN `k` stands where a pass or a special puts it: no cable drags it off its spot (it gives way).
+pub fn stands(f: &Fight, k: usize) -> bool {
+    on(f, k) && f.brain.baritone[k].me.is_some()
 }
 
 /// Whether BARITONE HORN `k` leads its enemy: the enemy's own specials wait.
@@ -912,7 +923,11 @@ fn lock(f: &mut Fight, k: usize, kb: i64, kind: i64) {
         drop_pass(f, k, 0);
         return;
     }
-    if !free(f, o) || reaching(f, o) {
+    // (two of his kind take turns)
+    let after_you = on(f, o)
+        && matches!(f.brain.baritone[o].mode, Mode::Call(c) if c.kb == kb)
+        && f.brain.baritone[o].passes < f.brain.baritone[k].passes;
+    if after_you || !free(f, o) || reaching(f, o) {
         drop_pass(f, k, 1);
         return;
     }
@@ -1080,7 +1095,7 @@ fn calling(f: &mut Fight, k: usize, mut c: Call, hurt: f64) {
 fn passing(f: &mut Fight, k: usize, mut p: Pass) {
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
-    if torn_off(f, k) || gripped(f, o) {
+    if torn_off(f, k) || f.balls[k].held || gripped(f, o) {
         broken(f, k);
         return;
     }

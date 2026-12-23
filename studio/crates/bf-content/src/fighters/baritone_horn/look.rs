@@ -312,7 +312,11 @@ impl BaritoneHornLook {
 impl Look for BaritoneHornLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::baritone_horn`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::baritone_horn(base);
+        if self.form2.on {
+            crate::fighters::shared::panels::baritone_cape(base);
+        } else {
+            crate::fighters::shared::panels::baritone_horn(base);
+        }
     }
 
     fn shards(&self) -> Vec<String> {
