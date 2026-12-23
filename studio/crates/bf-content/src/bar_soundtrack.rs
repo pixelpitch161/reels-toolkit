@@ -141,8 +141,10 @@ pub fn bar_score(m: &Match) -> BarScore {
 
 /// The match `m` as a recording of boxing's shape on `grid` (the fight from the first aim): the two sides' HP, a
 /// tenth of their totals, at every frame up to the K.O. (a turn's hits taking it down as they land, the turn's end
-/// setting it to the turn's own count); a `hit` event for every hit of one side on the other (its damage a tenth of
-/// the ball's, of the kind the fighter's idiom sheet reads as its ordinary attack); the `ko` event.
+/// setting it to the turn's own count); their levels there, 1 and then 2 and 3 once their LV2 and LV3 specials are
+/// ready (the SYNTH's notes take their waveform from its level); a `hit` event for every hit of one side on the other
+/// (its damage a tenth of the ball's, of the kind the fighter's idiom sheet reads as its ordinary attack); the `ko`
+/// event.
 fn recording(m: &Match, grid: &Grid, t_ko: f64, winner: Side) -> Recording {
     let side_of = |ball: usize| m.balls.get(ball).map_or(Side::A, |b| b.side);
     let totals = |hp: &[f64]| {
@@ -168,6 +170,7 @@ fn recording(m: &Match, grid: &Grid, t_ko: f64, winner: Side) -> Recording {
     let frames = ((t_ko - grid.t_fight) * fps).floor().max(0.0) as usize + 1;
     let first = totals(&start);
     let mut hp = Vec::with_capacity(frames * 2);
+    let mut lv = Vec::with_capacity(frames * 2);
     let mut at = 0;
     let mut cur = first;
     for i in 0..frames {
@@ -177,6 +180,10 @@ fn recording(m: &Match, grid: &Grid, t_ko: f64, winner: Side) -> Recording {
             at += 1;
         }
         hp.extend(cur.map(|v| v.max(0.0) / 10.0));
+        lv.extend([Side::A, Side::B].map(|side| {
+            let ready = |level| (m.unlocks.iter()).any(|u| u.side == side && u.level == level && u.t <= t + 1e-9);
+            1 + i64::from(ready(Level::Lv2)) + i64::from(ready(Level::Lv3))
+        }));
     }
     let plain = |k: usize| {
         composer2::idiom::sheet(&m.names[k])
@@ -229,13 +236,22 @@ fn recording(m: &Match, grid: &Grid, t_ko: f64, winner: Side) -> Recording {
         corner: corner.to_vec(),
         rules,
         events,
-        arrays: [(
-            "HP".to_string(),
-            Array::F64 {
-                shape: vec![frames, 2],
-                data: hp,
-            },
-        )]
+        arrays: [
+            (
+                "HP".to_string(),
+                Array::F64 {
+                    shape: vec![frames, 2],
+                    data: hp,
+                },
+            ),
+            (
+                "LV".to_string(),
+                Array::I64 {
+                    shape: vec![frames, 2],
+                    data: lv,
+                },
+            ),
+        ]
         .into_iter()
         .collect(),
     }
@@ -427,6 +443,8 @@ pub(crate) mod tests {
     use bf_core::fightfile::BarSettings;
     use bf_sound::music::Samples;
     use bf_sound::music::layers::{CRASH, Instrument, KICK, LayeredBed, SNARE};
+    use bf_sound::music::player::part_note;
+    use bf_sound::voice::engine2::play::Play as Note;
     use bf_sound::{Bed, Mix};
 
     /// The Studio's FLUTE vs TROMBONE as a Bar Fight, `balls` a side, at its tempo (34 bars, the K.O. window turn
@@ -488,6 +506,64 @@ pub(crate) mod tests {
         let (step, click) = loop_join(&st.master);
         assert!(step <= 6.0 && !click, "the loop join: {step:.1} dB, click {click}");
         assert_eq!(build_bar_soundtrack(&m, &ff).expect("again").master, st.master);
+    }
+
+    /// The parts read each side's level as boxing records it: 1, then 2 and 3 from the frames at which its LV2 and LV3
+    /// specials are ready.
+    #[test]
+    fn the_recording_has_each_sides_level() {
+        let m = ko_match(&bar_file(3), 1);
+        let sound = BarSound::of(&m).expect("the match's sound");
+        let Some(Array::I64 { shape, data }) = sound.rec.arrays.get("LV") else {
+            panic!("no levels");
+        };
+        let grid = &sound.show.grid;
+        assert_eq!(shape[1], 2);
+        assert_eq!(shape[0], data.len() / 2);
+        for (i, now) in data.chunks(2).enumerate() {
+            let t = grid.t_fight + i as f64 / f64::from(grid.fps);
+            for side in [Side::A, Side::B] {
+                let ready = |level| {
+                    let when = m.unlocks.iter().find(|u| u.side == side && u.level == level);
+                    when.expect("a K.O. in the window comes after LV3").t
+                };
+                let level = match t + 1e-9 {
+                    t if t < ready(Level::Lv2) => 1,
+                    t if t < ready(Level::Lv3) => 2,
+                    _ => 3,
+                };
+                assert_eq!(now[side.index()], level, "{side:?} at {t} s");
+            }
+        }
+    }
+
+    /// Every fighter a Bar Fight offers can play its tune: a written note of each sounds, in the part's own sound where
+    /// it has one (the SYNTH's take the waveform of its level). The hard hits are for a K.O. soon.
+    #[test]
+    fn every_fighter_plays_its_written_notes() {
+        let names = crate::offered(Game::BarFight);
+        let mut silent = Vec::new();
+        for pair in names.chunks(2) {
+            let mut ff = crate::starter(pair[0], pair.last().expect("a name")).expect("a starter");
+            ff.game = Game::BarFight;
+            ff.tempo_bpm = 118.0;
+            ff.handicap = vec![2.0, 2.0];
+            let m = (1..100)
+                .map(|seed| bar_match(&ff, seed).expect("a Bar Fight"))
+                .find(|m| m.winner.is_some())
+                .expect("a K.O.");
+            let sound = BarSound::of(&m).expect("the match's sound");
+            let build = bar_context(&sound, &ff).expect("its parts");
+            let note = Note::plain(60.0, 0.3, 0.7);
+            for part in &build.sounds {
+                match part_note(&build.ctx, part.as_ref(), &note, 0.4, 5.0, false) {
+                    Ok((x, _)) if x.iter().any(|v| v.abs() > 1e-4) => {}
+                    Ok(_) => silent.push(format!("{}: silence", part.name(&build.ctx))),
+                    Err(e) => silent.push(e.to_string()),
+                }
+            }
+        }
+        assert!(silent.is_empty(), "{silent:#?}");
     }
 
     /// An instrument whose every note is four samples of its MIDI note, whatever its length and strength: where
