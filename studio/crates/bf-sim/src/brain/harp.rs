@@ -252,7 +252,7 @@ fn free(f: &Fight, o: usize) -> bool {
 
 /// Whether fighter `o` is in the middle of a move of its own that takes its body along: taken now, it would be in two
 /// places.
-fn moving(f: &Fight, o: usize) -> bool {
+pub(super) fn moving(f: &Fight, o: usize) -> bool {
     let b = &f.brain;
     f.wrecking.wreck[o].is_some()
         || b.violin[o].stroke.is_some()
@@ -277,6 +277,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::glockenspiel::special(f, o)
         || super::boboe::special(f, o)
         || super::vibraphone::holds(f, o)
+        || super::electric::busy(f, o)
         || special(f, o)
 }
 
