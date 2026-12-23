@@ -147,7 +147,10 @@ fn a_pass_is_one_bar() {
     }
     let crash = first("bh_crash");
     let lim = f.rules.a - radius(&f, 1);
-    assert!((crash.f(3).abs().max(crash.f(4).abs()) - lim).abs() < 1e-6, "in the ropes");
+    assert!(
+        (crash.f(3).abs().max(crash.f(4).abs()) - lim).abs() < 1e-6,
+        "in the ropes"
+    );
     assert_eq!(hits(&f.events, "yank"), 1);
     assert_eq!(hits(&f.events, "crash") + hits(&f.events, "dong"), 1);
 }
@@ -348,7 +351,10 @@ fn two_of_them_take_turns() {
             assert!(!(led[0] && led[1]), "seed {seed}: at {:.2} s", f.t);
         }
         for k in [0, 1] {
-            let n = seen(&f.events, "bh_crash").iter().filter(|e| e.who() == Some(k)).count();
+            let n = seen(&f.events, "bh_crash")
+                .iter()
+                .filter(|e| e.who() == Some(k))
+                .count();
             assert!(n > 2, "seed {seed}: fighter {k} had {n} passes");
         }
     }

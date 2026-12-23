@@ -11,8 +11,8 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    U2, after_special, angle, carry_me, clamp, fs, gripped, inside, lerp, might, release, seen_at, set_down, smooth, sway, take,
-    torn_off,
+    U2, after_special, angle, carry_me, clamp, fs, gripped, inside, lerp, might, release, seen_at, set_down, smooth,
+    sway, take, torn_off,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -68,7 +68,11 @@ pub(super) fn start(f: &mut Fight, k: usize, t0: f64) {
     let (x0, m0) = (f.balls[o].p, f.balls[k].p);
     let (lo, lk) = (f.rules.a - radius(f, o), f.rules.a - radius(f, k));
     // he takes the corner on his side, and the enemy ends in the other one
-    let side = if geom::dot(m0, U2) > geom::dot(x0, U2) { 1.0 } else { -1.0 };
+    let side = if geom::dot(m0, U2) > geom::dot(x0, U2) {
+        1.0
+    } else {
+        -1.0
+    };
     let heart = [0.0; 2];
     let s = Rose {
         t0,

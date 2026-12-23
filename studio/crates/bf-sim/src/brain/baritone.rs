@@ -365,14 +365,18 @@ fn free(f: &Fight, o: usize) -> bool {
 /// Whether the enemy has hold of fighter `k` itself, or leads it, so that it can do nothing.
 fn lost(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
-    (b.carried && f.brain.baritone[k].me.is_none()) || b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
+    (b.carried && f.brain.baritone[k].me.is_none())
+        || b.held
+        || b.grabbed
+        || b.pinned
+        || b.smashed > 0.0
+        || rewinding(f, k)
 }
 
 /// Whether enemy `o` is already reaching for him (a breath being drawn, a rush, a hold), or in a move that has its feet
 /// (a VIOLIN on its string).
 fn reaching(f: &Fight, o: usize) -> bool {
-    f.brain.violin_sp[o].going()
-        || f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
+    f.brain.violin_sp[o].going() || f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
 }
 
 /// Enemy `o` lets go of whatever its arms hold, or reach for.
@@ -950,10 +954,7 @@ fn lock(f: &mut Fight, k: usize, kb: i64, kind: i64) {
         _ => {
             // he is not where the cape has to be: it runs past, and finds the ropes without his help
             let lo = f.rules.a - radius(f, o);
-            let u = best.map_or_else(
-                || unit(geom::sub([0.0; 2], x0)),
-                |(_, l)| unit(geom::sub(l.c, x0)),
-            );
+            let u = best.map_or_else(|| unit(geom::sub([0.0; 2], x0)), |(_, l)| unit(geom::sub(l.c, x0)));
             let all = to_rope(x0, u, lo);
             let (c, e) = (
                 geom::add(x0, geom::scale(u, 0.55 * all)),

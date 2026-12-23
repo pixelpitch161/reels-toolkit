@@ -759,7 +759,12 @@ impl Schedule {
         // BASS GUITAR's picks (a Studio kind, no socket)
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
         // BARITONE HORN's triads (a Studio kind, no socket; its second form has none)
-        self.counter(fight, |f, k| triad::is(f, k) && !crate::brain::baritone::on(f, k), |s| &mut s.n16bh, triad::tick);
+        self.counter(
+            fight,
+            |f, k| triad::is(f, k) && !crate::brain::baritone::on(f, k),
+            |s| &mut s.n16bh,
+            triad::tick,
+        );
         // BASS SAX's pads (a Studio kind, no socket)
         self.counter(fight, bumpers::is, |s| &mut s.n16bs, bumpers::tick);
         // ENGLISH HORN's swans (a Studio kind, no socket)

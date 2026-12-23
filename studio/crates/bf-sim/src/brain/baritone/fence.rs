@@ -10,8 +10,8 @@ use bf_core::dmath::PI;
 use bf_core::event::Value;
 
 use super::{
-    after_special, angle, carry_me, clamp, far, fs, gripped, inside, iv, lerp, might, out_by, release, seen_at, set_down, smooth, sway,
-    take, torn_off, turned,
+    after_special, angle, carry_me, clamp, far, fs, gripped, inside, iv, lerp, might, out_by, release, seen_at,
+    set_down, smooth, sway, take, torn_off, turned,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -127,10 +127,7 @@ fn layout(f: &Fight, k: usize) -> Fence {
 
 /// Starts it, on an even beat.
 pub(super) fn start(f: &mut Fight, k: usize, t0: f64) {
-    let s = Fence {
-        t0,
-        ..layout(f, k)
-    };
+    let s = Fence { t0, ..layout(f, k) };
     f.brain.baritone[k].bell = true;
     f.brain.baritone[k].fence = Some(s);
     take(f, k, s.x0, true);
@@ -171,7 +168,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let (at, does, z) = if w < 1.0 {
         // scraped back, in two pulls
         let u = w / 0.92;
-        let u = if u < 0.5 { 0.5 * smooth(2.0 * u) } else { 0.5 + 0.5 * smooth(2.0 * u - 1.0) };
+        let u = if u < 0.5 {
+            0.5 * smooth(2.0 * u)
+        } else {
+            0.5 + 0.5 * smooth(2.0 * u - 1.0)
+        };
         (lerp(s.x0, s.xb, u), 1, 0.0)
     } else if w < 2.0 {
         let u = w - 1.0;

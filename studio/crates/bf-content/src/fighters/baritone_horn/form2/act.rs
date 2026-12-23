@@ -173,7 +173,6 @@ impl<'a> Scene<'a> {
             .run
             .p(self.p.sim_i(t.clamp(self.p.show.grid.t_fight, self.p.t_ko)), kk)
     }
-
 }
 
 /// One of its moves.

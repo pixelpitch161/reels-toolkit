@@ -348,7 +348,11 @@ pub fn baritone_cape(base: &mut RgbF) {
             let u0 = fold(fy);
             let hem = TIER - 40.0 + 15.0 * dmath::sin(dmath::PI * u0);
             let down = fy - row(fy) * TIER;
-            let (u, under) = if down < hem { (u0, 0.0) } else { (fold(fy + TIER), down - hem) };
+            let (u, under) = if down < hem {
+                (u0, 0.0)
+            } else {
+                (fold(fy + TIER), down - hem)
+            };
             // round and lit from the left, with a sharp crease where two folds meet
             let mut mul = 0.80 + 0.30 * dmath::sin(dmath::PI * u) - 0.16 * u;
             let mut lift = if (0.20..0.27).contains(&u) { 0.05 } else { 0.0 };

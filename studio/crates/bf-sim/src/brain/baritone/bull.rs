@@ -12,8 +12,8 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    U2, after_special, angle, carry_me, clamp, dirv, far, fs, gripped, inside, iv, lerp, might, release, seen_at, set_down, smooth,
-    sway, take, torn_off,
+    U2, after_special, angle, carry_me, clamp, dirv, far, fs, gripped, inside, iv, lerp, might, release, seen_at,
+    set_down, smooth, sway, take, torn_off,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -102,7 +102,11 @@ impl Bull {
     fn on_way(&self, s: f64) -> V2 {
         let i = self.along.partition_point(|&a| a <= s).clamp(1, self.along.len() - 1);
         let (a, b) = (self.along[i - 1], self.along[i]);
-        lerp(self.way[i - 1], self.way[i], clamp((s - a) / (b - a).max(1e-9), 0.0, 1.0))
+        lerp(
+            self.way[i - 1],
+            self.way[i],
+            clamp((s - a) / (b - a).max(1e-9), 0.0, 1.0),
+        )
     }
 
     /// Which way the chase goes there.
@@ -133,10 +137,7 @@ pub(super) fn start(f: &mut Fight, k: usize, t0: f64) {
     let (ax, ay) = (geom::dot(x0, U2), geom::dot(x0, super::D2));
     // it comes from the side where there is more room beside the enemy, and the enemy backs off to have some
     let side = if ax > 0.0 { -1.0 } else { 1.0 };
-    let x = inside(
-        seen_at(-side * clamp(ax.abs(), 0.5, 1.4), clamp(ay, -0.55, 0.45)),
-        lo,
-    );
+    let x = inside(seen_at(-side * clamp(ax.abs(), 0.5, 1.4), clamp(ay, -0.55, 0.45)), lo);
     let from = seen_at(side * 5.6, -1.6);
     let d = super::unit(geom::sub(x, from));
     let stop = geom::sub(x, geom::scale(d, NOSE));
