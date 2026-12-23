@@ -1263,8 +1263,8 @@ app gets the flea; a fight with `forms = [1, n]`, or without `rework`, is the Uk
   fence with BEWARE OF THE DOG crossed out), `Look::form` (which form a look is cast for) and `Look::post_lean` (the corner post the
   enemy runs into bends). Form 1 keeps the old panel and solo.
 - **Balance (ground rule 9).** `ballfight pairs --only UKULELE --dmg 0.45 --seeds 12` at `TUNE` 1.9 and `FRAIL` 1.7: 61%, 4% without
-  a K.O., the K.O. at 41 s on average. It is lopsided by pair: the quick hitters and the clarinets beat it (nearly) every time, the
-  fighters that keep their distance or hit slowly lose. A whole scratch has one roll of the dice (`SWAY`, `State::vigour`): with a roll for each
+  a K.O., the K.O. at 41 s on average. It is lopsided by pair: 15 opponents beat it at least nine times
+  in ten (ALTO CLARINET, CLARINET, DRUMS, HARP, OBOE, SNARE DRUM, TROMBONE, VOICE ...) and 24 lose as often. A whole scratch has one roll of the dice (`SWAY`, `State::vigour`): with a roll for each
   kick they evened one another out and Auto-balance found no even handicap in half of the lopsided pairs. With one, CIMBASSO comes
   out at 51%, ALTO CLARINET at 62%, TROMBONE at 61%, and the first form of the CELLO, which it can always reach, at 67%.
 
