@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bf_barfight::Side;
 use bf_barfight::time::clock_of;
+use bf_core::dmath;
 
 use super::balls::drawn_r;
 use super::camera::to_screen;
@@ -114,7 +115,7 @@ fn words_can_be_read() {
                 for b in log.boxes.iter().filter(|b| b.y0 >= UNDER_RAIL) {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));
-                    let off = across.hypot(down) - drawn_r(view.2);
+                    let off = dmath::hypot(across, down) - drawn_r(view.2);
                     if off < -RIM {
                         bad.push(format!(
                             "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}",

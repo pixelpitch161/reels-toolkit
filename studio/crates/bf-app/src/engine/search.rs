@@ -1457,8 +1457,9 @@ mod tests {
         }
     }
 
-    /// The seeds a Bar Fight test's search checks: two chunks.
-    const BAR_SEEDS: u64 = 2 * CHUNK;
+    /// The seeds a Bar Fight test's search checks: half a chunk. More than one in four fits, so a longer search would
+    /// end full, with the 200 fits it keeps, before it had checked them all.
+    const BAR_SEEDS: u64 = CHUNK / 2;
 
     /// A Shortlist of generation `r#gen` that ended `Stopped` at [`BAR_SEEDS`].
     fn bar_stopped(e: &Event, r#gen: Gen) -> bool {
@@ -1498,7 +1499,8 @@ mod tests {
             .expect("the match");
             assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight));
             assert!(row.fits && !row.turns.is_empty(), "{row:?}");
-            assert!(row.t_ko.is_some_and(|t| (49.0..=53.0).contains(&t)), "{row:?}");
+            let (from, to) = bf_barfight::time::KO_WINDOW;
+            assert!(row.t_ko.is_some_and(|t| (from..=to).contains(&t)), "{row:?}");
         }
         // the cache is kept under the Bar Fight's own key, which holds the game, so caches never mix
         let key = ff.search_key(&[false, false]);

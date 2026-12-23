@@ -445,7 +445,7 @@ mod tests {
                 let clear = spots.iter().all(|b| {
                     let near_x = b.x.clamp(x - 27.0 * s, x + 42.0 * s);
                     let near_y = b.y.clamp(y - 62.0 * s, y + 51.0 * s);
-                    (near_x - b.x).hypot(near_y - b.y) >= 30.0
+                    dmath::hypot(near_x - b.x, near_y - b.y) >= 30.0
                 });
                 if clear {
                     candidates.push((order, piece(kind, x, y, s, 0.0)));
@@ -581,7 +581,9 @@ mod tests {
                     );
                     taken.push((c, r));
                     for b in spots {
-                        let edge = (0..360).map(|k| f64::from(k).to_radians().sin_cos());
+                        let edge = (0..360)
+                            .map(|k| f64::from(k).to_radians())
+                            .map(|a| (dmath::sin(a), dmath::cos(a)));
                         for (sin, cos) in edge {
                             let q = [b.x + (BALL_R + 7.5) * cos, b.y + (BALL_R + 7.5) * sin];
                             assert!(!p.contains(q[0], q[1]), "seed {seed}: {p:?} on {b:?}");

@@ -1229,6 +1229,7 @@ impl Figures<'_> {
 #[cfg(test)]
 mod tests {
     use bf_barfight::kit::KITS;
+    use bf_core::dmath;
     use bf_core::fightfile::Game;
     use bf_core::grid::Grid;
     use bf_core::harmony::scale;
@@ -1594,7 +1595,10 @@ mod tests {
                 let peak = mid.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
                 let first = mid.iter().position(|v| v.abs() > peak / 2.0).unwrap_or(0);
                 let rms = (mid.iter().map(|v| v * v).sum::<f64>() / mid.len().max(1) as f64).sqrt();
-                (20.0 * rms.max(1e-9).log10(), 1000.0 * first as f64 / bf_sound::SRF)
+                (
+                    20.0 * dmath::log10(rms.max(1e-9)),
+                    1000.0 * first as f64 / bf_sound::SRF,
+                )
             };
             let plain = level(Told::plain(at, LOUD, p.sheet.centre)).0;
             for attack in 0..4 {
