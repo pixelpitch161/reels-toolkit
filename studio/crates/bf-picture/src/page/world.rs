@@ -17,7 +17,8 @@
 //!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks) and a ball cracked
 //!     but still whole ([`shatter::cracked`]);
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
-//!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's.
+//!   - `after_grade`: the mood's vignette in place of the kit's and of its dark strip under Boxing's top bar, each pixel
+//!     times the mood's over the kit's: the bottles stand there, and the top bar brings its own ground.
 //!
 //! The balls a frame shows are those the kit drew ([`Drawn::balls`]), each with its ball.
 
@@ -39,12 +40,14 @@ pub(crate) const FLOOR: FloorSpec = FloorSpec {
 /// middle's height the mood's vignette shares with it.
 const KIT_VIGNETTE: f64 = 0.45;
 const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
+/// The kit's dark strip along the top of the frame (its post chain's `post::top_scrim(0.45, 100, 90)`).
+const KIT_SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
 /// The least radius, in pixels, the kit renders an instrument at inside a ball: the kit's value for a whole-page view.
-/// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls at the size floor
-/// keep Boxing's instrument to ball proportion.
+/// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls on the page keep
+/// Boxing's instrument to ball proportion.
 const SPRITE_MIN: u32 = 8;
-/// Balls drawn smaller than this radius, in pixels, are drawn at twice the size and box-filtered down: the size floor's
-/// balls, and a weakened one shrunk under it, get a smooth rim. No more than that: a look's own sprite may stop short
+/// Balls drawn smaller than this radius, in pixels, are drawn at twice the size and box-filtered down: the card's balls,
+/// and a weakened one shrunk under it, get a smooth rim. No more than that: a look's own sprite may stop short
 /// of twice its size (the TRUMPET's stops at radius 19, Boxing's own sizes), and a supersampled ball shows it at half.
 pub(super) const SUPERSAMPLE_BELOW: f64 = 16.0;
 
@@ -166,14 +169,15 @@ impl Hooks for BarWorld<'_, '_> {
         self.w.glows(&mut fr.glows);
     }
 
-    /// The mood's vignette in place of the kit's: each pixel times the mood's vignette over the kit's.
+    /// The mood's vignette in place of the kit's vignette and top scrim: each pixel times the mood's over the kit's.
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
         let (start, cap, cy) = VIGNETTE;
         let mood = post::vignette(self.w.mood.vig, start, cap, cy);
         let kit = post::vignette(KIT_VIGNETTE, start, cap, cy);
+        let scrim = post::top_scrim(KIT_SCRIM.0, KIT_SCRIM.1, KIT_SCRIM.2);
         let data = &mut img.widen().data;
         for (i, c) in data.iter_mut().enumerate() {
-            *c *= mood.data[i / 3] / kit.data[i / 3];
+            *c = (*c * mood.data[i / 3] / (kit.data[i / 3] * scrim.data[i / 3])).min(255.0);
         }
     }
 }
