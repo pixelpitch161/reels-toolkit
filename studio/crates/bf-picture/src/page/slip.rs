@@ -8,7 +8,7 @@
 //!   an arrow up to the ball. It goes as that ball's turn starts.
 
 use bf_barfight::kit::Level;
-use bf_barfight::{Play, Side, Turn};
+use bf_barfight::{Match, Play, Side, Turn};
 use bf_core::dmath;
 
 use super::balls::drawn_r;
@@ -88,13 +88,18 @@ impl Slip {
         if self.lines.len() > 1 { HIGH.1 } else { HIGH.0 }
     }
 
+    /// Where it starts from the left.
+    fn left(&self) -> i32 {
+        if self.side == Side::A { SAFE.0 } else { SAFE.2 - self.wide().2 }
+    }
+
     /// Paints it in its place, with its ball from `pic`, and says where its words are.
     fn paint(&self, pic: &BarPicture) -> (Layer, Vec<([i32; 4], String)>) {
         let mut on = Layer::new(ON);
         let ink = Ink::of(pic.art.colors)[self.side.index()];
         let ((tag_w, words_w, wide), high) = (self.wide(), self.high());
         let left = self.side == Side::A;
-        let x0 = if left { SAFE.0 } else { SAFE.2 - wide };
+        let x0 = self.left();
         // a strip cut on the slant, its outer end torn
         let mut m: Img<u8> = Img::new((wide + 2) as usize, high as usize, 1);
         for y in 0..high {
@@ -182,14 +187,26 @@ fn set(name: &str) -> (Vec<String>, u32) {
     }
 }
 
+/// The turn whose special's slip shows at `t` in the match `m`, and the slip.
+fn showing(m: &Match, t: f64) -> Option<(&Turn, Slip)> {
+    let beat = m.clock.bar / 4.0;
+    let gone = |turn: &Turn| turn.t_one + TORN.0 * beat + TORN.1;
+    let turn = m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn))?;
+    let slip = Slip::of(turn).filter(|_| m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat))?;
+    Some((turn, slip))
+}
+
+/// The box the slip that shows at `t` hangs in: no number of a blow stands there.
+pub(super) fn hangs(m: &Match, t: f64) -> Option<[f64; 4]> {
+    let (_, slip) = showing(m, t)?;
+    let x0 = slip.left();
+    Some([x0, TOP, x0 + slip.wide().2, TOP + slip.high()].map(f64::from))
+}
+
 /// The slip of the special the turn now fires, over the finished frame at `t`.
 pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) {
     let beat = pic.m.clock.bar / 4.0;
-    let gone = |turn: &Turn| turn.t_one + TORN.0 * beat + TORN.1;
-    let Some(turn) = pic.m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn)) else {
-        return;
-    };
-    let Some(slip) = Slip::of(turn).filter(|_| pic.m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat)) else {
+    let Some((turn, slip)) = showing(&pic.m, t) else {
         return;
     };
     let (paper, words) = slip.paint(pic);

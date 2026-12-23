@@ -25,6 +25,7 @@ use super::balls::drawn_r;
 use super::camera::to_screen;
 use super::letters::{KO_GOLD, Poster};
 use super::paint::{self, INK, Ink, Letters, MAT, Stand, fat, over};
+use super::slip;
 use crate::bold::hits::{shown, sized};
 use crate::bold::opening;
 use crate::config::{SAFE, SAFE_BUTTONS, ease};
@@ -344,10 +345,11 @@ impl Hud {
             let mut out: Vec<(f64, f64)> = Vec::new();
             let mut boxes: Vec<[f64; 4]> = Vec::new();
             for (k, n) in self.nums.iter().enumerate() {
-                // the other numbers there when it comes, but not one that goes for it
+                // the other numbers there when it comes, but not one that goes for it, and a special's slip
                 let there: Vec<[f64; 4]> = (self.nums[..k].iter().zip(&boxes))
                     .filter(|(o, _)| o.until > n.t && (o.ball != n.ball || o.t == n.t))
                     .map(|(_, &b)| b)
+                    .chain(slip::hangs(&pic.m, n.t))
                     .collect();
                 let (by, on) = self.beside(pic, n, &there);
                 out.push(by);
@@ -358,7 +360,7 @@ impl Hud {
     }
 
     /// Where the number `n` stands: from its ball's middle on the screen, and the box it takes there; `there` are the
-    /// boxes of the numbers it must not cover.
+    /// boxes of the words it must not cover.
     fn beside(&self, pic: &BarPicture, n: &Num, there: &[[f64; 4]]) -> ((f64, f64), [f64; 4]) {
         let m = &pic.m;
         let view = pic.camera(n.t);
