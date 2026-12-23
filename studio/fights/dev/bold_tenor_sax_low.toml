@@ -8,6 +8,8 @@ tempo_bpm = 140.0
 seed = 1
 
 [pair_rules]
+rework = 2
+forms = [2, 1]
 
 [music]
 theme = "hot_jazz"

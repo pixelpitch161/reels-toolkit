@@ -123,6 +123,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::boboe::holds(fight, 1 - k)
         || crate::brain::vibraphone::taken(fight, k, ab)
         || crate::brain::vibraphone::holds(fight, 1 - k)
+        || crate::brain::tenor::taken(fight, k, ab)
+        || crate::brain::tenor::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -153,6 +155,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
         // the second form's Alto has its own three specials and no other
+        return;
+    }
+    if crate::brain::tenor::on(fight, k) && !crate::brain::tenor::takes(&ab.kind) {
+        // the second form's Tenor has its own three specials and no other
         return;
     }
     fight.socket("trigger.ability");
@@ -207,6 +213,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::glockenspiel::fire(fight, k, ab)
         || crate::brain::boboe::fire(fight, k, ab)
         || crate::brain::vibraphone::fire(fight, k, ab)
+        || crate::brain::tenor::fire(fight, k, ab)
     {
         return;
     }

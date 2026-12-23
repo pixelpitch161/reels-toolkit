@@ -491,6 +491,12 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the TENOR SAX's three specials are shown by from its second form on (its rework, Dec 23, 2026: a goose):
+/// they took the places of WALK THE BAR, SUBTONE and STAGE DIVE, whose roster names stay form 1's.
+pub const MY_KIDS: &str = "MY KIDS!";
+pub const DO_NOT_FEED: &str = "DO NOT FEED";
+pub const MINE_NOW: &str = "MINE NOW";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -500,6 +506,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
+        ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
+        ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,
         _ => name,
     }
 }

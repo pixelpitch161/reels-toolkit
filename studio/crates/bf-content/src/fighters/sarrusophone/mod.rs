@@ -26,7 +26,7 @@ mod poses;
 mod props;
 mod rig;
 pub mod sound;
-mod track;
+pub(crate) mod track;
 pub mod voice;
 
 pub use card::{CARD, card};
