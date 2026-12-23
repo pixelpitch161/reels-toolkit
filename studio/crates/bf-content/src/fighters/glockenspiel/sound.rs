@@ -244,6 +244,13 @@ impl Pen<'_, '_> {
         }
     }
 
+    /// The same on its own bus: heard where the shared one is hushed.
+    fn near(&mut self, x: Vec<f64>, t: f64, gain: f64, pan: f64) {
+        if t <= self.until {
+            self.mix.place(&self.bus, &Sig::Mono(x), t, gain, pan);
+        }
+    }
+
     /// A blow, `w` heavy (1: a slam): the low thump, its body (what a small speaker has of it), the knock on top, and a breath of noise 10 ms behind, so the note
     /// it comes with is heard first.
     fn blow(&mut self, t: f64, w: f64, pan: f64) {
@@ -251,12 +258,28 @@ impl Pen<'_, '_> {
         self.fx(
             synth::thud(0.24 + 0.26 * w, 120.0 - 25.0 * w, 42.0 - 10.0 * w, seed),
             t,
-            0.44 * w,
+            0.58 * w,
             0.5 * pan,
         );
-        self.fx(synth::thud(0.26, 210.0, 88.0, seed + 2), t, 0.26 * w * w, 0.7 * pan);
+        self.fx(synth::thud(0.26, 210.0, 88.0, seed + 2), t, 0.33 * w * w, 0.7 * pan);
         self.fx(synth::thud(0.13, 420.0, 160.0, seed + 1), t, 0.24 * w, pan);
         self.fx(synth::hat(0.2, true), t + 0.01, 0.06 * w, pan);
+    }
+
+    /// Bar `m` struck as hard as it can be, beside the drums and not on its own bus (whose peaks are held down so that a tune
+    /// stays even): the few notes that are to stand out from all the others. Stopped after `secs`.
+    fn steel(&mut self, m: i32, secs: f64, t: f64, gain: f64, pan: f64) -> Played {
+        let own = std::mem::replace(&mut self.bus, "fx".to_string());
+        let played = self.stopped(m, 1.0, Mallet::Brass, secs, t, gain, pan);
+        self.bus = own;
+        played
+    }
+
+    /// The mallet's hard head on somebody's: a short, dry knock, `w` hard.
+    fn head(&mut self, t: f64, w: f64, pan: f64) {
+        let seed = seed_at(t);
+        self.fx(synth::thud(0.05, 1350.0, 560.0, seed + 3), t, 0.30 * w, pan);
+        self.fx(synth::thud(0.10, 620.0, 230.0, seed + 4), t, 0.28 * w, pan);
     }
 
     /// The theme's own big drum, where it has one.
@@ -354,33 +377,43 @@ impl GlockenspielSound {
                     notes.insert(bar, m);
                     last = m;
                     let vel = (0.66 + 0.08 * i as f64).min(0.9);
-                    pen.ring(m, vel, Mallet::Plastic, t, 0.40, pan_of(e.f(4), e.f(5)))?;
+                    pen.ring(m, vel, Mallet::Plastic, t, 0.36, pan_of(e.f(4), e.f(5)))?;
                 }
                 // it leaves for the enemy: a breath of air that swells into the hit
                 "gr_fly" if e.i(9) == 1 => {
                     let secs = (e.f(8) - e.f(7)).clamp(0.06, 0.5);
                     let x = synth::whoosh(secs, 500.0, 2600.0, true, seed_at(t));
-                    pen.fx(x, e.f(7), 0.05, pan_of(e.f(5), e.f(6)));
+                    pen.fx(x, e.f(7), 0.10, pan_of(e.f(5), e.f(6)));
                 }
                 "gr_hit" => {
                     let pan = pan_of(e.f(3), e.f(4));
                     if e.i(7) == 1 {
-                        // the last of the phrase: the root, low, and its octave; off every bar the whole chord
-                        let every = e.i(8) == 3;
+                        // the last of the phrase: its hard head on the enemy, the root, low, and its octave, and the steel's own
+                        // body under them; from behind the fifth too, off every bar the whole chord, bigger each time
+                        let w = match e.i(8) {
+                            3 => 1.5,
+                            1 => 1.25,
+                            _ => 1.0,
+                        };
                         let [r, third, fifth] = pen.triad(ANSWER, t)?;
-                        pen.ring(r, 1.0, Mallet::Brass, t, 0.42, pan)?;
-                        pen.ring(r + 12, 0.9, Mallet::Brass, t, 0.26, pan)?;
-                        if every {
-                            pen.ring(third, 0.9, Mallet::Brass, t + 0.012, 0.24, pan)?;
-                            pen.ring(fifth, 0.9, Mallet::Brass, t + 0.024, 0.24, pan)?;
+                        pen.ring(r, 1.0, Mallet::Brass, t, 0.46 * w, pan)?;
+                        pen.ring(r + 12, 0.95, Mallet::Brass, t, 0.30 * w, pan)?;
+                        if w > 1.0 {
+                            pen.ring(fifth, 0.9, Mallet::Brass, t + 0.012, 0.26, pan)?;
                         }
-                        pen.blow(t, if every { 0.95 } else { 0.75 }, pan);
+                        if w > 1.2 {
+                            pen.ring(third, 0.9, Mallet::Brass, t + 0.024, 0.26, pan)?;
+                        }
+                        pen.blow(t, 0.95 * w, pan);
+                        pen.head(t, 2.2 * w, pan);
+                        pen.steel(r, 0.55 * w, t, w, pan)?;
+                        pen.fx(synth::chime(f64::from(r - 12), 0.8 * w), t, 0.56 * w, pan);
                         last = LOW - 1;
                     } else {
-                        // a rally's tap: the bar's note an octave down
+                        // a rally's tap, or a hit that came too early: the bar's note an octave down, and a small knock
                         let m = if last - 12 >= ANSWER { last - 12 } else { last.max(LOW) };
-                        pen.ring(m, 0.8, Mallet::Plastic, t, 0.30, pan)?;
-                        pen.blow(t, 0.4, pan);
+                        pen.ring(m, 0.7, Mallet::Plastic, t, 0.26, pan)?;
+                        pen.blow(t, 0.35, pan);
                     }
                 }
                 // it sails past them: one tiny grace note, a semitone off
