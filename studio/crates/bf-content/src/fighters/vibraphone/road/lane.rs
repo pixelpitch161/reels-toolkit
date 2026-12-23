@@ -59,6 +59,8 @@ pub(super) struct Caught {
     pub(super) swing: Swing,
     /// When the club comes round.
     pub(super) ts: f64,
+    /// How fast asleep: its z's.
+    pub(super) zs: usize,
 }
 
 /// The blow: when, where the enemy stood, when and where it meets the ropes (or is round again).
@@ -161,6 +163,7 @@ impl Lane {
                     hops: e.i(6).max(1) as usize,
                     swing: Swing::of(e.i(7)),
                     ts: e.f(8),
+                    zs: e.i(9).clamp(3, 5) as usize,
                 });
             }
             "vb_step" => self.steps.push((e.t, e.i(5).max(0) as usize)),

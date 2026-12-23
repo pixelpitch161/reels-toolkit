@@ -154,9 +154,9 @@ pub(super) fn play(d: &mut Desk, of: &[&Event], tune: [usize; 4]) -> Result<(), 
         match e.kind.as_str() {
             // a z goes, tiny, and with it a note, each lower: how long it still sleeps can be heard
             "vb_pop" => {
-                let left = e.i(3).clamp(0, 2) as usize;
-                d.fx(noises::bubble([560.0, 640.0, 720.0][left], 0.045), t, 0.2);
-                d.say(bars::choke(s.at([1, 3, 5][left]), 0.5, 0.05), t, 0.6);
+                let left = e.i(3).clamp(0, 4) as usize;
+                d.fx(noises::bubble(560.0 + 80.0 * left as f64, 0.045), t, 0.2);
+                d.say(bars::choke(s.at([1, 3, 5, 6, 8][left]), 0.5, 0.05), t, 0.6);
             }
             // it hears its own missing note, a half step flat
             "vb_bonk" => {

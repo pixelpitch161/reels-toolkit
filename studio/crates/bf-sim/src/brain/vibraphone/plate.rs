@@ -15,7 +15,7 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Value;
 
-use super::{State, TUNE, carry_me, clamp, driven, fv, iv, lerp, release, set_down, smooth, take, unit};
+use super::{State, TUNE, carry_me, clamp, driven, fv, iv, lerp, release, set_down, smooth, sway, take, unit};
 use crate::brain::Want;
 use crate::brain::blocks::{MISS, REACTION, View};
 use crate::fight::{Fight, radius};
@@ -352,7 +352,8 @@ fn heave(f: &mut Fight, k: usize, s: &mut Plate, i: usize) {
         } else {
             p
         };
-        f.damage(k, o, DMG[i] * TUNE, "heave", p, 0);
+        let dmg = DMG[i] * sway(f);
+        f.damage(k, o, dmg * TUNE, "heave", p, 0);
         if !rolls {
             s.up = Some(Thrown {
                 from: p,

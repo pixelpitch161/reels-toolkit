@@ -999,7 +999,8 @@ form; everything it does is its brain file. Boxing only.
   `vibraphone/tests.rs`). SLEEPWALK: a road of metal bars rolls out under the enemy, the cap flies on to it, and it hops down
   the bars asleep, a bar an eighth, into the club, which comes round in three ways (`Swing`: flat, golf, nail). The enemy's
   weapon does not sleep, unless it moves the feet: every solid hit pops a z (`Z_HURT`), and the third wakes it and puts the
-  Vibraphone to sleep. COUNTING SHEEP: the yarn balls at the ropes are sheep, one a beat on to the enemy's head, and the last
+  Vibraphone to sleep. It learns from that: until a swing hits, the next sleeper has one z more for every time (`DEEPER`), so an
+  enemy that never stops hitting (TROMBONE) wakes twice in a row at most. COUNTING SHEEP: the yarn balls at the ropes are sheep, one a beat on to the enemy's head, and the last
   is a wolf that fetches the enemy to the Vibraphone's feet. VIBE CHECK: the floor is a metal plate, the Vibraphone bows its
   edge from the left post, and only the lines of the sand (the real figures of a square plate, `Figure`) are safe; the enemy runs for
   them (`plate::run`), and misreads one in a few. SWEET DREAMS (under 250 HP): five huge bars under a night sky, and the enemy
@@ -1030,10 +1031,10 @@ form; everything it does is its brain file. Boxing only.
 - **The model** (`scripts/models/vibraphone_model.py`, photos and notes in `reference/models/vibraphone/`) was made from nine
   Commons photos.
 - **Balance.** Its hits are the design's times 2.65 (`TUNE`) and it is frail, every hit on it counting 1.5 times (`FRAIL`).
-  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 59%, 2% without a K.O., the K.O. at 40 s on average. CLARINET,
-  DRUMS, FLUTE, OBOE, OCTOBASS, PICCOLO, SNARE DRUM, TROMBONE, TRUMPET and TUBA beat it (nearly) every time: many quick
-  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note. No two swings are equally hard
-  (`SWAY`): without those dice Auto-balance found no even handicap against OCTOBASS and SNARE DRUM.
+  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 40 s on average. CLARINET,
+  DRUMS, FLUTE, OBOE, PICCOLO, SNARE DRUM, TROMBONE and TRUMPET beat it (nearly) every time: many quick
+  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note. No two swings, bites and heaves are
+  equally hard (`SWAY`): without those dice Auto-balance found no even handicap against OCTOBASS, SNARE DRUM and TUBA.
 - **The Classic sound lock** has it with the SARRUSOPHONE. That line in `golden/classic-windows.txt` was written on Linux: if
   `classic_golden` asks for another on the PC, write that.
 

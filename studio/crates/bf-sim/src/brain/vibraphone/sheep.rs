@@ -16,7 +16,7 @@
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
-use super::{State, TUNE, U2, bv, clamp, free, fv, inside, iv, lerp, release, smooth, take, take_whole, unit};
+use super::{State, TUNE, U2, bv, clamp, free, fv, inside, iv, lerp, release, smooth, sway, take, take_whole, unit};
 use crate::brain::blocks::View;
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};
@@ -296,7 +296,8 @@ fn land(f: &mut Fight, k: usize, s: &mut Sheep, to: V2, wolf: bool) {
             big: radius(f, o) > BIG,
         });
         f.balls[o].slow = 0.0;
-        f.damage(k, o, DMG_BITE * TUNE, "wolf", foe, 0);
+        let dmg = DMG_BITE * sway(f);
+        f.damage(k, o, dmg * TUNE, "wolf", foe, 0);
         take(f, k, foe);
         return;
     }
@@ -333,7 +334,8 @@ fn fetch(f: &mut Fight, k: usize, s: &mut Sheep) -> bool {
         b.shaken += 1;
         let p = f.balls[o].p;
         f.ev("vs_shake", k as i64, vec![iv(b.shaken as i64), fv(p[0]), fv(p[1])]);
-        f.damage(k, o, DMG_SHAKE * TUNE, "wolf", p, 0);
+        let dmg = DMG_SHAKE * sway(f);
+        f.damage(k, o, dmg * TUNE, "wolf", p, 0);
     }
     if since < TROT_AT {
         // shaken from side to side in its jaws

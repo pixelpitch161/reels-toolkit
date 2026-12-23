@@ -47,6 +47,7 @@ Starts on beat 1 or 3 of a bar, after at least two beats of strolling. Beats cou
   longer than you expect). The first road is always FLAT and three hops.
 - **The z's are the fuse.** Three z's; every hard hit on the Vibraphone pops one, at most one in three quarters of a beat. Third gone: the cap flies off, the Vibraphone looks up at its own raised club
   for half a beat, BONK, and **the cap lands on the Vibraphone**: asleep for a beat, a free hit.
+  It learns: until a swing hits again, the next sleeper gets one z more for every BONK (four, then five), so nobody wakes from every road.
 - **Miss:** the cap lands on the empty road. It runs down its own road to fetch it, playing the phrase, and jabs as it picks it up.
 - Every SMACK knocks a ball of yarn off the club; it rolls to the ropes and stays (four at most).
 - The phrase stops one note short on every walk; the SMACK is the note everybody waited for.

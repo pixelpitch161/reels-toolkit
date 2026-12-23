@@ -412,10 +412,10 @@ impl Lane {
         let end = self.wakes();
         // (the blow knocks all but one of them off)
         let hit = self.smack.map_or(f64::MAX, |h| h.t);
-        // one as the cap lands, and one more for each of the first hops
-        let mut up = vec![c.t + 0.04];
+        // one as the cap lands (more, if the last sleeper woke), and one more for each of the first hops
+        let mut up: Vec<f64> = (0..c.zs - 2).map(|j| c.t + 0.04 + 0.07 * j as f64).collect();
         up.extend(self.steps.iter().take(2).map(|v| v.0 + 0.02));
-        while up.len() < 3 {
+        while up.len() < c.zs {
             up.push(up[up.len() - 1] + 0.5 * self.beat);
         }
         up.iter()

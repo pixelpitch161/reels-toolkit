@@ -7,8 +7,9 @@
 //!
 //! There are three swings ([`Swing`]). The sleeper's feet sleep, its weapon does not (where the weapon moves the feet, it
 //! sleeps too): every [`Z_HURT`] damage on the Vibraphone pops one of the three z's over its head, at most one in
-//! three 16ths, and with the third it wakes: the Vibraphone looks up at its own raised club, bonks itself, and the cap
-//! lands on it. A road nobody steps on: it fetches its cap from the last bar, playing the tune with its own slippers, and
+//! three 16ths, and with the last it wakes: the Vibraphone looks up at its own raised club, bonks itself, and the cap
+//! lands on it. It learns from that: until a swing hits again, the next sleeper sleeps deeper, one more z for every
+//! bonk ([`DEEPER`]). A road nobody steps on: it fetches its cap from the last bar, playing the tune with its own slippers, and
 //! jabs.
 //!
 //! Its level 2 special is COUNTING SHEEP ([`sheep`]), its level 3 VIBE CHECK ([`plate`]), its low SWEET DREAMS
@@ -22,7 +23,7 @@
 //! mallet, 1 in the air, 2 on the enemy, 3 on its own head, 4 on the floor, 5 gone) and that place x, y, height, what
 //! the enemy is doing (0 its own thing, 1 asleep, 2 flying flat, 3 flying high, 4 flat as a pancake, 5 in the wolf's
 //! jaws, 6 thrown up by the plate, 7 in the dream), its height, its z's, the Vibraphone's own height); `vb_road` (when
-//! it starts, bar 0 x, y, the way out x, y, the bars, the time the cap lands, which road of the fight); `vb_catch` (x, y, which bar, the hops, the swing, when it swings); `vb_step` (which hop,
+//! it starts, bar 0 x, y, the way out x, y, the bars, the time the cap lands, which road of the fight); `vb_catch` (x, y, which bar, the hops, the swing, when it swings, how many z's); `vb_step` (which hop,
 //! how many, the bar, x, y); `vb_pop` (z's left, x, y); `vb_wake` (why: 0 the z's, 1 something broke it off, x, y);
 //! `vb_bonk` (x, y); `vb_smack` (x, y, way x, y, hops, swing, when it slams, there x, y); `vb_slam` (x, y, swing);
 //! `vb_yarn` (its number, from x, y to x, y, when it lies); `vb_miss` (the bar the cap lies on, x, y); `vb_tip` (which
@@ -71,6 +72,10 @@ const TOUCH: f64 = 0.15;
 /// Damage on the Vibraphone that pops a z, and the beats between two pops.
 pub const Z_HURT: f64 = 1.8;
 const Z_GAP: f64 = 0.75;
+/// How many z's a sleeper has, and how many more it can get, one for every bonk since the last swing that hit. An enemy
+/// that never stops hitting would wake from every road; with two more nobody can.
+const ZS: i64 = 3;
+const DEEPER: i64 = 2;
 /// Beats it looks up at its own club before the bonk, and beats it then sleeps.
 pub const LOOK_UP: f64 = 0.5;
 pub const NAP: f64 = 1.0;
@@ -107,9 +112,8 @@ const DMG_SMACK: f64 = 6.0;
 const DMG_HOP: f64 = 1.0;
 const DMG_SLAM: f64 = 3.0;
 const DMG_JAB: f64 = 3.6;
-/// How much harder or softer a swing can come out. Without dice of its own every fight of a pair ends much alike, and
-/// the app's Auto-balance finds no handicap that makes the pair even.
-const SWAY: f64 = 0.35;
+/// How much harder or softer a hit can come out ([`sway`]).
+const SWAY: f64 = 0.45;
 /// Its stroll: how far from the enemy, and its pace on the average.
 const STAND: f64 = 2.85;
 const STROLL: f64 = 0.78;
@@ -284,8 +288,9 @@ pub struct State {
     walked: i64,
     /// The last of its two earned specials.
     earned: Option<Special>,
-    /// Swings that hit in a row, and when it may lay a road again.
+    /// Swings that hit in a row, sleepers that woke in a row, and when it may lay a road again.
     streak: usize,
+    woken: i64,
     t_free: f64,
     last: Option<Swing>,
     /// How it strolls until its next attack, from -1 (near and slow) to 1 (far and quick): its own dice, so that no two
@@ -801,6 +806,7 @@ fn catch(f: &mut Fight, k: usize, r: &Road, bar: usize) {
     let still = if hops == 3 { 0.5 } else { 1.0 };
     let bar = bar.min(hops);
     let ts = r.t0 + (SHUT + 0.5 * (hops - 1) as f64 + still) * beat;
+    let zs = ZS + s.woken.min(DEEPER);
     s.walked += 1;
     s.last = Some(swing);
     s.mode = Mode::Walk(Sleep {
@@ -811,7 +817,7 @@ fn catch(f: &mut Fight, k: usize, r: &Road, bar: usize) {
         landed: 0,
         swing,
         ts,
-        zs: 3,
+        zs,
         hurt: 0.0,
         dazed: false,
         t_pop: f64::NEG_INFINITY,
@@ -830,6 +836,7 @@ fn catch(f: &mut Fight, k: usize, r: &Road, bar: usize) {
             iv(hops as i64),
             iv(swing.code()),
             fv(ts),
+            iv(zs),
         ],
     );
 }
@@ -1051,6 +1058,7 @@ fn walk(f: &mut Fight, k: usize, r: &Road, mut s: Sleep, hurt: f64) {
             carry_me(f, k, me);
             let st = &mut f.brain.vibraphone[k];
             st.streak = 0;
+            st.woken += 1;
             st.mode = Mode::LookUp { t1: t + LOOK_UP * beat };
             return;
         }
@@ -1096,10 +1104,11 @@ fn walk(f: &mut Fight, k: usize, r: &Road, mut s: Sleep, hurt: f64) {
         // (a pancake has no ropes to fly into)
         dmg += 0.7 * DMG_SLAM;
     }
-    let sway = 1.0 + f.rng.uniform(-SWAY, SWAY);
-    f.damage(k, o, dmg * sway * TUNE, "smack", from, 0);
+    let dmg = dmg * sway(f);
+    f.damage(k, o, dmg * TUNE, "smack", from, 0);
     set_down(f, k);
     f.brain.vibraphone[k].streak += 1;
+    f.brain.vibraphone[k].woken = 0;
     lose_yarn(f, k, from);
     take_whole(f, k, from);
     f.brain.vibraphone[k].mode = match s.swing {
@@ -1112,6 +1121,12 @@ fn walk(f: &mut Fight, k: usize, r: &Road, mut s: Sleep, hurt: f64) {
             swing,
         },
     };
+}
+
+/// How hard a swing, a bite or a heave comes out: its own dice. Without them every fight of a pair ends much alike, and
+/// the app's Auto-balance finds no handicap that makes some pairs even.
+fn sway(f: &mut Fight) -> f64 {
+    1.0 + f.rng.uniform(-SWAY, SWAY)
 }
 
 /// The enemy meets the ropes at `at`.

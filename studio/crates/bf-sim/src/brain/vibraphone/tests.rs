@@ -170,6 +170,40 @@ fn three_blows_wake_the_sleeper() {
     assert_eq!(hits(&f.events, "smack"), 0);
 }
 
+/// Every bonk teaches it something: however hard an enemy hits, it wakes at most twice in a row, and a swing that hits
+/// starts the count again.
+#[test]
+fn a_bonk_makes_the_next_sleep_deeper() {
+    let p = pair("TARGET DUMMY");
+    let mut f = testing::fight(&rework(&p, 1), false);
+    f.balls[0].hp = 900.0;
+    f.balls[1].hp = 900.0;
+    let mut sched = Schedule::new(&mut f);
+    let mut read = 0;
+    let mut row = 0;
+    while hits(&f.events, "smack") < 2 {
+        assert!(f.t < 120.0, "no swing ever hit");
+        if f.balls[1].carried && f.brain.vibraphone[0].sheep.is_none() && f.brain.vibraphone[0].plate.is_none() {
+            let at = f.balls[0].p;
+            f.damage(1, 0, 0.5 * Z_HURT, "pick", at, 0);
+        }
+        f.balls[0].hp = 900.0;
+        sched.step(&mut f);
+        for e in &f.events[read..] {
+            match e.kind.as_str() {
+                "vb_catch" => assert_eq!(e.i(9), 3 + row),
+                "vb_wake" => row += 1,
+                "vb_smack" => {
+                    assert!((1..=2).contains(&row), "it woke {row} times in a row");
+                    row = 0;
+                }
+                _ => {}
+            }
+        }
+        read = f.events.len();
+    }
+}
+
 /// A road nobody steps on: it fetches its cap down its own road, a bar an eighth.
 #[test]
 fn an_empty_road_is_walked_by_its_owner() {
