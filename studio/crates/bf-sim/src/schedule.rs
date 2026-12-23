@@ -902,6 +902,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1166,6 +1169,8 @@ impl Schedule {
         crate::brain::vibraphone::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);

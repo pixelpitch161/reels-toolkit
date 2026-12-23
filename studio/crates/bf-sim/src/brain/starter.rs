@@ -359,6 +359,7 @@ pub fn latest_form(name: &str) -> i64 {
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
         super::bdrum::NAME => super::bdrum::FORM,
+        "TIMPANI" => super::timpani::FORM,
         _ => 1,
     }
 }
