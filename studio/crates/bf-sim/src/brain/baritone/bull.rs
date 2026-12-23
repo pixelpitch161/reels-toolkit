@@ -205,7 +205,7 @@ fn end(f: &mut Fight, k: usize, off: bool) {
     set_down(f, k);
     f.brain.baritone[k].bull = None;
     let kb = super::beat_now(f, k);
-    after_special(f, k, if off { kb + 1 } else { kb }, 10);
+    after_special(f, k, if off { kb + 1 } else { kb }, 8);
     f.ev(if off { "bhl_off" } else { "bhl_end" }, k as i64, Vec::<Value>::new());
 }
 

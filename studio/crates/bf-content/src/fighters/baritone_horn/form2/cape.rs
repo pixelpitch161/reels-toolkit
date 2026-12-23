@@ -79,6 +79,8 @@ struct Moment {
 pub(super) struct Cape {
     from: f64,
     moments: Vec<Moment>,
+    /// From when till when the ring's canvas lies over it: nothing of it is to be seen.
+    pub(super) under: Vec<(f64, f64)>,
 }
 
 /// It at one moment, between two of the worked-out ones.
@@ -528,6 +530,9 @@ impl Cape {
             beat: p.show.grid.beat,
         };
         self.from = p.show.grid.t_fight;
+        for (_, to) in &mut self.under {
+            *to = to.min(p.t_ko);
+        }
         let dt = 1.0 / (FPS * STEPS as f64);
         let n = ((p.t_ko + AFTER - self.from) * FPS).ceil().clamp(1.0, 60.0 * 80.0) as usize;
         let mut arm = -1.0;
@@ -634,6 +639,9 @@ impl Cape {
 
     /// It at `t` on the moves' clock.
     pub(super) fn at(&self, t: f64) -> Option<Now> {
+        if self.under.iter().any(|&(from, to)| t >= from && t < to) {
+            return None;
+        }
         let x = ((t - self.from) * FPS - 1.0).max(0.0);
         let i = (x.floor() as usize).min(self.moments.len().checked_sub(1)?);
         let a = &self.moments[i];

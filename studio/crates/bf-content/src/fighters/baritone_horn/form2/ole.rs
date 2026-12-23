@@ -235,7 +235,12 @@ impl Act for Ole {
             }
             "bhr_rag" => self.others.push(Other::Rag(e.t, f64::MAX)),
             "bhr_yank" => self.cleared = Some(e.t),
+            // (the canvas comes down over it)
+            "bhr_down" => self.cape.under.push((e.t, f64::MAX)),
             "bhr_end" | "bhr_off" => {
+                if let Some((_, to)) = self.cape.under.last_mut() {
+                    *to = to.min(e.t);
+                }
                 if let Some(Other::Rag(_, to)) = self.others.iter_mut().rev().find(|o| matches!(o, Other::Rag(..))) {
                     *to = to.min(e.t);
                 }

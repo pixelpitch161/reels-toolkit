@@ -65,7 +65,7 @@ const HUG: f64 = 0.4;
 /// Damage on him (points of 100, before the handicaps) that spoils a call, and how much more it takes after each one spoilt.
 const SPOIL: f64 = 7.0;
 const STEADIER: f64 = 1.8;
-/// Passes between two of its earned specials.
+/// Passes between two of its earned specials (one more after the bull: a chain of two, and the washing line).
 const BETWEEN: i64 = 2;
 /// Beats a special that is due may keep the next call waiting.
 const PATIENCE: i64 = 8;
@@ -77,8 +77,8 @@ const LEASH_S: f64 = 0.6;
 const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], every hit on it times [`FRAIL`].
-pub(crate) const TUNE: f64 = 2.2;
-pub(crate) const FRAIL: f64 = 1.9;
+pub(crate) const TUNE: f64 = 2.35;
+pub(crate) const FRAIL: f64 = 2.8;
 /// What is left of a hit on him in a special: nobody aims at an audience.
 const STAGED: f64 = 0.35;
 const DMG_YANK: f64 = 1.5;
@@ -118,7 +118,7 @@ fn rung(n: i64) -> Rung {
         7 => (4, 1.0),
         8 => (0, 0.0),
         9 => (0, 0.5),
-        10 => (4, 1.0),
+        10 => (2, 1.0),
         11 => (1, 0.0),
         _ => (1, 0.5),
     };
@@ -584,7 +584,7 @@ fn start(f: &mut Fight, k: usize, sp: Special) {
     let s = &mut f.brain.baritone[k];
     s.pending = None;
     s.waited = 0;
-    s.owed = s.passes + BETWEEN;
+    s.owed = s.passes + BETWEEN + i64::from(sp == Special::Bull);
     if sp != Special::Rose {
         s.earned = Some(sp);
     }
@@ -1229,21 +1229,19 @@ fn crash(f: &mut Fight, k: usize, p: &Pass, out: V2, eager: f64) {
     if p.rung == RUNGS {
         s.link += 1;
     } else {
-        s.rung = p.rung + 1;
+        // (after the chain of two: the train on the floor, or straight to the washing line)
+        s.rung = p.rung + if p.rung == 9 && s.taste > -0.4 { 2 } else { 1 };
         s.link = 0;
     }
-    // straight off the ropes again?
+    // straight off the ropes again? (a special that is due waits for the end of the chain: two beats or four)
     let (n, link) = (s.rung, s.link);
     let kind = match (n, link) {
         (8, _) | (12, 1) => 1,
         (9, _) => 2,
-        (12, 2) => 3,
+        (12, 2..) => 3,
         _ => return,
     };
-    if n == 12 && link == 0 {
-        return;
-    }
-    if due(f, k) || lost(f, k) {
+    if lost(f, k) {
         return;
     }
     let me = f.balls[k].p;

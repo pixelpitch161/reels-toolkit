@@ -150,7 +150,9 @@ fn end(f: &mut Fight, k: usize, s: &Fence, off: bool) {
     set_down(f, k);
     f.brain.baritone[k].fence = None;
     let kb = super::beat_now(f, k);
-    after_special(f, k, if off { kb + 1 } else { kb }, 6);
+    // (after the bull's visit the ladder's last rung is near: the tables turn before the fight is over)
+    let at_least = if f.brain.baritone[k].rung > 8 { super::RUNGS } else { 5 };
+    after_special(f, k, if off { kb + 1 } else { kb }, at_least);
     f.ev(if off { "bhp_off" } else { "bhp_end" }, k as i64, Vec::<Value>::new());
 }
 
