@@ -355,6 +355,8 @@ impl Strike {
 pub struct Worn {
     /// What it wears.
     pub what: Wear,
+    /// Which special of the show gave it; none for the ordinary attack.
+    pub level: Option<Level>,
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
@@ -670,9 +672,9 @@ fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64,
     }
 }
 
-/// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
-/// given it.
-pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
+/// What balls wear that the turn `k` gave them (by the show's special `level`, if by one), from when it was given to
+/// [`ENDS_S`] after it ended, with when each was given it.
+pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -> Vec<(Worn, f64)> {
     let m = d.m();
     let turn = &m.turns[k];
     let (beat, side) = (d.bar() / 4.0, turn.side);
@@ -688,6 +690,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
             let b = &m.balls[st.ball];
             let w = Worn {
                 what,
+                level,
                 ball: st.ball,
                 at: (b.x / u, b.y / u),
                 age: d.p - st.t,
