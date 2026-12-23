@@ -59,6 +59,8 @@ pub struct Dolls {
     side: V2,
     /// How often its first clap has found nobody.
     tries: i64,
+    /// Its hands are round him.
+    got: bool,
     foe: V2,
     /// Where it landed.
     land: V2,
@@ -94,6 +96,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         from,
         side,
         tries: 0,
+        got: false,
         foe: [0.0; 2],
         land: from,
         has: false,
@@ -139,7 +142,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let lim = f.rules.a - radius(f, o);
     if !c.has {
         // in one leap, its arms wide open
-        let foe = f.balls[o].p;
+        let foe = super::whereabouts(f, k);
         let lead = super::super::lead(f, f.balls[k].p, o, (CLAP - b).max(0.0) * beat);
         let there = super::inside(geom::add(foe, lead), lim);
         let to = geom::add(there, geom::scale(c.side, NEAR));
@@ -157,6 +160,12 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             s.ahead = NEAR;
             s.wide = mix(1.4, SHUT_W, v * v);
         }
+        // (its hands are round whoever is near a moment before they meet)
+        let near = geom::norm(geom::sub(foe, f.balls[k].p)) < NEAR + 1.3;
+        if left <= super::SHUTS && near && (c.got || free(f, o)) && !gripped(f, o) {
+            c.got = true;
+            take(f, k, foe);
+        }
         if b + 1e-9 < CLAP {
             f.brain.accordion[k].dolls = Some(c);
             return;
@@ -164,7 +173,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let me = f.balls[k].p;
         f.brain.accordion[k].me_z = 0.0;
         // (whoever is near is caught: it has leapt right at him)
-        c.has = free(f, o) && geom::norm(geom::sub(foe, me)) < NEAR + 1.3;
+        c.has = (c.got || free(f, o)) && geom::norm(geom::sub(foe, me)) < NEAR + 1.3;
         f.ev("accb_clap", k as i64, vec![fv(foe[0]), fv(foe[1]), bv(c.has)]);
         if !c.has && c.tries < TRIES {
             // once more, at once
@@ -174,6 +183,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 from,
                 side: beside(f, k),
                 tries: c.tries + 1,
+                got: false,
                 ..c
             });
             f.ev("accb_start", k as i64, vec![fv(c.t0 + beat), iv(f.brain.accordion[k].rows), fv(beat)]);

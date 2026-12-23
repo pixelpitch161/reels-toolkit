@@ -45,7 +45,8 @@ pub(in super::super) struct Play {
     /// Which tune of the fight it is, and whether he hangs from one hand.
     n: i64,
     hangs: bool,
-    /// His middle when it began, and where it plays him.
+    /// Where he was when it began, his middle between its hands, and where it plays him.
+    was: V2,
     from: V2,
     c: V2,
     /// How many of the notes have begun.
@@ -54,8 +55,8 @@ pub(in super::super) struct Play {
     slips: usize,
 }
 
-/// Starts it: he is in its hands, his middle at `c`.
-pub(super) fn start(f: &mut Fight, k: usize, c: V2) {
+/// Starts it: he is in its hands, his middle at `c`, and he was at `was`.
+pub(super) fn start(f: &mut Fight, k: usize, c: V2, was: V2) {
     let (t, beat) = (f.t, f.rules.beat);
     let slips = usize::from(f.rng.random() < 0.5);
     let s = &mut f.brain.accordion[k];
@@ -73,6 +74,7 @@ pub(super) fn start(f: &mut Fight, k: usize, c: V2) {
         t0: t,
         n,
         hangs,
+        was,
         from: c,
         c: there,
         notes: 0,
@@ -131,7 +133,7 @@ pub(super) fn step(f: &mut Fight, k: usize, mut w: Play) {
     // it sways with its music
     let lean = 0.16 * dmath::sin(PI * (b - 0.5)) * smooth(b - 0.5);
     let c = geom::add(lerp(w.from, w.c, smooth(turn)), geom::scale(super::U2, lean));
-    take(f, k, c);
+    take(f, k, lerp(w.was, c, smooth((t - w.t0) / super::IN_HAND)));
     // (at arm's length, so that all of him is to be seen; whoever hangs has it beside him)
     let away = mix(NEAR, if w.hangs { 0.3 } else { AWAY }, smooth(turn));
     let beside = if w.hangs { BESIDE * smooth(turn) } else { 0.0 };

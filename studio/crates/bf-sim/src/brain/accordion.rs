@@ -81,6 +81,12 @@ const GROWN: f64 = 0.4;
 /// How far from where it claps he may be: half the depth of the clap, and how much more after two misses.
 const BOX: f64 = 0.78;
 const BOX_MORE: f64 = 1.5;
+/// After so many misses in a row the next clap is meant.
+const SURE: i64 = 2;
+/// How fast its closing hands take him along (ring units a second).
+const PULLS_IN: f64 = 14.0;
+/// Seconds until whoever was clapped is right between its hands.
+const IN_HAND: f64 = 0.08;
 /// How far away he is when a board flies out for him instead, how far it goes, the beat it is there.
 const FAR: f64 = 2.75;
 const REEL_MOST: f64 = 5.4;
@@ -257,7 +263,8 @@ pub(super) struct Clasp {
     kind: Kind,
     /// What it does to him: he folds, or he springs.
     springs: bool,
-    /// His middle, and how many times it rocks.
+    /// Where he was, his middle between its hands, and how many times it rocks.
+    from: V2,
     c: V2,
     rocks: i64,
 }
@@ -522,6 +529,11 @@ fn take(f: &mut Fight, k: usize, p: V2) {
     b.p = p;
     b.boost = 0.0;
     f.brain.accordion[k].foe = Some(Pin { p, whole });
+}
+
+/// Where the enemy is: where it carries him, whatever his own weapon does with his feet meanwhile.
+fn whereabouts(f: &Fight, k: usize) -> V2 {
+    f.brain.accordion[k].foe.map_or(f.balls[1 - k].p, |q| q.p)
 }
 
 /// Lets the enemy go: the fight moves it again, along `way`, with the knockback boost `boost`.
@@ -871,7 +883,7 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
         || due(f, k)
         || f.winner.is_some()
         || lost(f, k)
-        || gripped(f, o)
+        || !free(f, o)
         || f.balls[k].boost > super::STAGGER
     {
         return;
@@ -1081,6 +1093,7 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
             g.t_clap = t1;
             g.side = unit(geom::sub(me, foe));
             f.brain.accordion[k].last = Kind::Glad;
+            g.has = Some(foe);
         }
     }
     let left = left.min(g.t_clap - t);
@@ -1088,6 +1101,26 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
         reel(f, k, g, b, left);
         return;
     }
+    // (whoever has got away twice does not a third time)
+    let sure = f.brain.accordion[k].misses >= SURE;
+    if sure && g.has.is_none() && left <= SHUTS && d < NEAR + BOX_MORE * BOX && free(f, o) {
+        g.has = Some(foe);
+    }
+    if g.has.is_some() {
+        if gripped(f, o) {
+            broken(f, k);
+            return;
+        }
+        // its hands are round him already: he comes along
+        let foe = whereabouts(f, k);
+        let gap = geom::sub(foe, me);
+        let to = geom::sub(geom::add(me, geom::scale(unit(gap), NEAR)), foe);
+        let far = geom::norm(to);
+        let step = if left <= SHUTS { PULLS_IN * f.rules.dt } else { 0.0 };
+        take(f, k, geom::add(foe, geom::scale(to, (step / far.max(1e-6)).min(1.0))));
+    }
+    let foe = f.balls[o].p;
+    let gap = geom::sub(foe, me);
     let runs = b >= RUN || g.kind == Kind::Glad;
     if !runs {
         // its arms wide open, and a walk toward him
@@ -1099,14 +1132,15 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
         let lead = super::lead(f, me, o, left.max(0.0));
         let there = inside(geom::add(foe, lead), lim);
         let there = *g.aim.get_or_insert(there);
-        if left > LOCK {
+        // (a sure one sees nothing but him until its hands are shut)
+        if left > if sure { 0.02 } else { LOCK } {
             g.aim = None;
         } else if f.brain.tells.iter().all(|q| q.who != k || q.t_hit < t) {
             tells::publish(f, k, Shape::Circle { c: there, r: BOX }, g.t_clap);
         }
         let to = inside(geom::add(there, geom::scale(g.side, NEAR)), f.rules.a - radius(f, k));
         let far = geom::norm(geom::sub(to, me));
-        let speed = RUNS.max(far / left.max(0.05)).min(RUNS * 1.6);
+        let speed = RUNS.max(far / left.max(0.05)).min(RUNS * if sure { 3.0 } else { 1.6 });
         run_to(f, k, to, foe, speed);
         let me = f.balls[k].p;
         let to_him = geom::sub(there, me);
@@ -1151,9 +1185,9 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
         return;
     }
     let me = f.balls[k].p;
-    let foe = f.balls[o].p;
+    let foe = whereabouts(f, k);
     let deep = BOX
-        * if f.brain.accordion[k].misses >= 2 {
+        * if f.brain.accordion[k].misses >= SURE {
             BOX_MORE
         } else {
             1.0
@@ -1161,7 +1195,7 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
     let mark = g.aim.unwrap_or(foe);
     let there =
         geom::norm(geom::sub(foe, mark)) < deep && geom::norm(geom::sub(foe, me)) < NEAR + deep + grown && free(f, o);
-    if there {
+    if there || g.has.is_some() {
         clasp(f, k, g.kind);
     } else {
         let u = dirv(f.brain.accordion[k].th);
@@ -1263,9 +1297,8 @@ fn reel(f: &mut Fight, k: usize, mut g: Hug, b: f64, left: f64) {
 
 /// The clap finds him: he folds, he springs, or it plays him.
 fn clasp(f: &mut Fight, k: usize, kind: Kind) {
-    let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
-    let foe = f.balls[o].p;
+    let foe = whereabouts(f, k);
     let fold = f.brain.accordion[k].fold;
     // (a sprung one it has no time to play is folded up again)
     let plays = fold == Fold::Sprung && may_play(f, k);
@@ -1298,7 +1331,7 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
         }
     };
     let c = geom::add(me, geom::scale(u, NEAR));
-    take(f, k, c);
+    take(f, k, foe);
     let s = &mut f.brain.accordion[k];
     s.th = angle(u);
     s.ahead = NEAR;
@@ -1329,7 +1362,7 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
         ],
     );
     if plays {
-        play::start(f, k, c);
+        play::start(f, k, c, foe);
         return;
     }
     f.brain.accordion[k].mode = Mode::Clasp(Clasp {
@@ -1337,6 +1370,7 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
         t1,
         kind,
         springs,
+        from: foe,
         c,
         rocks,
     });
@@ -1365,7 +1399,7 @@ fn clasped(f: &mut Fight, k: usize, c: Clasp) {
         broken(f, k);
         return;
     }
-    let mut mid = c.c;
+    let mut mid = lerp(c.from, c.c, smooth((t - c.t0) / IN_HAND));
     if c.rocks > 0 {
         // left, and right
         let b = (t - c.t0) / beat;
