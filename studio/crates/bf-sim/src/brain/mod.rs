@@ -47,6 +47,7 @@ pub mod tenor;
 mod tests;
 pub mod timpani;
 pub mod trombone;
+pub mod trumpet;
 pub mod tuba;
 pub mod ukulele;
 pub mod vibraphone;
@@ -231,6 +232,8 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What a TRUMPET in its second form remembers, per fighter, with its specials.
+    pub trumpet: [trumpet::State; 2],
     /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
     pub flugel: [flugel::State; 2],
 }
@@ -278,6 +281,7 @@ impl State {
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
         }
     }

@@ -30,6 +30,8 @@ use crate::fighters::shared::hash::h01;
 
 use crate::fighters::shared::keyed::on_scale;
 
+use super::herald_sound::HeraldPart;
+
 /// The name the part's errors carry.
 const H: &str = "TRUMPET";
 
@@ -248,6 +250,9 @@ impl Sound for TrumpetSound {
             );
         }
         mix.place("fx", &Sig::Mono(synth::thud(0.5, 120.0, 40.0, THUD_SEED)), t, 0.20, 0.0);
+        if let Some(herald) = HeraldPart::of(ctx, self.k) {
+            herald.title(ctx, mix);
+        }
         Ok(())
     }
 
@@ -274,6 +279,10 @@ impl Sound for TrumpetSound {
 
     /// VALVE COMBO and its abilities from the run.
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        // (the second form plays when everything else is in the mix: `give_way`)
+        if HeraldPart::of(ctx, self.k).is_some() {
+            return Ok(());
+        }
         let k = self.k;
         let (name, bus) = (self.name(ctx), self.bus(ctx));
         let pan = self.pan();
@@ -471,10 +480,22 @@ impl Sound for TrumpetSound {
         Ok(())
     }
 
+    /// The second form's part, and everybody else gives way to it.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        match HeraldPart::of(ctx, self.k) {
+            Some(herald) => herald.give_way(ctx, mix, &self.bus(ctx)),
+            None => Ok(()),
+        }
+    }
+
     /// The trumpet cracks: a split note squealing down, the valves clattering.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
+        if let Some(herald) = HeraldPart::of(ctx, self.k) {
+            mix.place("fx", &Sig::Mono(Self::key_clicks(5, 5)), t_hs, 0.14, 0.0);
+            return herald.lost(ctx, mix, &bus);
+        }
         let r = self.key_root(ctx, 72);
         for (j, m) in [r + 12, r + 8, r + 5, r, r - 4, r - 7, r - 12].into_iter().enumerate() {
             let x = self.tpt(ctx, m, 0.06, 0.8, None)?;
@@ -492,6 +513,9 @@ impl Sound for TrumpetSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if let Some(herald) = HeraldPart::of(ctx, self.k) {
+            return herald.won(ctx, mix, tw);
+        }
         let r = self.key_root(ctx, 72);
         for m in [r, r + 7, r + 12] {
             let x = self.tpt(ctx, m, 0.5, 1.0, Some(0.9))?;
@@ -521,6 +545,9 @@ impl Sound for TrumpetSound {
 
     /// Its pieces fly home as a rising run of soft staccato notes up the minor pentatonic.
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if let Some(herald) = HeraldPart::of(ctx, self.k) {
+            herald.finished(ctx, mix)?;
+        }
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
         let r = self.key_root(ctx, 60);
