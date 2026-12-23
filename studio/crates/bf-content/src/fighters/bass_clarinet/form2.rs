@@ -11,6 +11,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic};
+use bf_picture::post;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -19,13 +20,18 @@ use bf_picture::scene::{R_BALL as R, to_world};
 mod act;
 mod body;
 mod catch;
+mod drapes;
+mod fir;
 mod lay;
+mod nut;
 /// The Vibraphone's drawing kit: pixels, lines, words, dust, stars.
 #[path = "../vibraphone/draw.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod pen;
 #[cfg(test)]
 mod sheet;
+mod soldier;
+mod timber;
 mod toe;
 
 use act::{Act, Ball, Place, Poses, Scene};
@@ -62,6 +68,8 @@ pub struct Prima {
     poses: Poses,
     toe: toe::Toe,
     catch: catch::Catch,
+    nut: nut::Nut,
+    timber: timber::Timber,
 }
 
 /// How deep the ring-frame point `q` at height `h` lies, as the painter sorts.
@@ -114,12 +122,12 @@ impl Prima {
     }
 
     /// Its moves, in the order they lie on each other. The specials are asked first ([`Prima::first`]).
-    fn all(&self) -> [&dyn Act; 2] {
-        [&self.toe, &self.catch]
+    fn all(&self) -> [&dyn Act; 4] {
+        [&self.toe, &self.catch, &self.nut, &self.timber]
     }
 
-    fn all_mut(&mut self) -> [&mut dyn Act; 2] {
-        [&mut self.toe, &mut self.catch]
+    fn all_mut(&mut self) -> [&mut dyn Act; 4] {
+        [&mut self.toe, &mut self.catch, &mut self.nut, &mut self.timber]
     }
 
     /// The first of its moves, the end and the specials before the standard attack, that has something to say.
@@ -154,9 +162,15 @@ impl Prima {
             pose: self.poses.at(t.min(p.t_ko)),
             poses: &self.poses,
             foe_ball: Ball::up(0.0),
+            aloft: false,
+            left: None,
         };
         if phase != Phase::Fight {
             (s.pose.me_z, s.pose.foe_z) = (0.0, 0.0);
+        }
+        if phase == Phase::Tail {
+            let end = self.scene(p, p.t_ko, p.p_ko);
+            s.left = Some((end.me, end.pose.me_z));
         }
         for a in self.all() {
             a.stage(&mut s);
@@ -456,11 +470,62 @@ impl Prima {
         out
     }
 
+    /// Takes the dark at the top of the hall off what a move has drawn up there, and off whoever is before it; and lays the
+    /// dark on everything else when a move wants the light down.
+    fn brighten(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        let s = self.scene_of(p, f);
+        let lit: Vec<Lay> = self.all().iter().flat_map(|a| a.bright(&s)).collect();
+        let night = self.first(|a| a.night(&s)).filter(|n| n.dark > 0.01);
+        if night.is_none() && lit.iter().all(Lay::is_empty) {
+            return;
+        }
+        let mut on = vec![false; W * H];
+        let own = self.parts(&s, f).into_iter().map(|(part, _)| self.drawn(&s, part));
+        for l in lit.into_iter().chain(own) {
+            l.each(|x, y, _| on[y as usize * W + x as usize] = true);
+        }
+        for d in drawn {
+            let st = &f.fs[d.k];
+            let (rx, ry) = (d.rp * st.sx.unwrap_or(1.0) + 1.0, d.rp * st.sy.unwrap_or(1.0) + 1.0);
+            let c = (d.s.0, d.s.1 + d.rp * (1.0 - st.sy.unwrap_or(1.0)));
+            pen::round(c, rx, ry, |x, y, _| {
+                if x < W as i64 && y < H as i64 {
+                    on[y as usize * W + x as usize] = true;
+                }
+            });
+        }
+        // (the two tables of the ring's own last step)
+        let (vig, scrim) = (post::vignette(0.45, 0.55, 0.5, 0.47), post::top_scrim(0.45, 100.0, 90.0));
+        for (i, _) in on.iter().enumerate().filter(|(_, on)| **on) {
+            let k = 1.0 / (vig.data[i] * scrim.data[i]).max(0.2);
+            img.set(i, img.at(i).map(|v| (v * k).min(255.0)));
+        }
+        let Some(n) = night else { return };
+        for (i, _) in on.iter().enumerate().filter(|(_, on)| !**on) {
+            let (x, y) = ((i % W) as f64 + 0.5 - n.at.0, (i / W) as f64 + 0.5 - n.at.1);
+            let far = (x / n.wide.0) * (x / n.wide.0) + (y / n.wide.1) * (y / n.wide.1);
+            // (the spot in two hard steps, and its beam over it)
+            let beam = y < 0.0 && x.abs() < n.wide.0 * (1.0 + 0.8 * y / n.at.1.max(1.0));
+            let left = if far < 1.0 {
+                continue;
+            } else if far < 1.25 {
+                0.72
+            } else if beam {
+                0.5
+            } else {
+                0.3
+            };
+            let k = 1.0 - n.dark * (1.0 - left);
+            img.set(i, img.at(i).map(|v| v * k));
+        }
+    }
+
     /// Over the finished ring, under the health rings.
     pub(super) fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if !self.on(p, f.t) {
             return;
         }
+        self.brighten(p, img, f, drawn);
         let draw = |arr: &mut Img<f32>| {
             let s = self.scene_of(p, f);
             for a in self.all() {

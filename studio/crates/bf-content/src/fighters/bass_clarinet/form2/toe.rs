@@ -545,7 +545,9 @@ impl Toe {
                 l.on(arr, 1.0);
             }
         }
-        self.shadow(s, arr);
+        if !s.aloft {
+            self.shadow(s, arr);
+        }
         let mut l = Lay::new();
         for r in &self.roses {
             let age = s.t - r.t - ROSE_FLIES;

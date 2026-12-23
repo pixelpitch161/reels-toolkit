@@ -203,7 +203,23 @@ pub(super) struct Scene<'a> {
     pub poses: &'a Poses,
     /// How the enemy's ball is drawn (its height is in it).
     pub foe_ball: Ball,
+    /// Whether it is so far off the floor that its skirt throws no shadow on it.
+    pub aloft: bool,
+    /// After the K.O.: the spot and the height at which it was drawn when that came.
+    pub left: Option<(W2, f64)>,
 }
+
+/// The hall in the dark but for one spot.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Night {
+    /// How dark it is (0 to 1); the middle of the spot on the picture and its half-axes.
+    pub dark: f64,
+    pub at: P2,
+    pub wide: P2,
+}
+
+/// How deep a ball lies that is drawn as big as in the middle of the ring.
+pub(super) const LEVEL: f64 = 27.4;
 
 /// Where its body stands on the picture: its board, how high its ball is then, how far beside its spot (ring frame), how
 /// much smaller it is drawn.
@@ -235,6 +251,33 @@ impl Scene<'_> {
     /// The spot its peg is in, on the picture, `me_z` high.
     pub fn foot_px(&self) -> P2 {
         self.px(self.me, self.pose.me_z)
+    }
+
+    /// The spot on the floor and the height over it of what lies on the pixel `c`, `z` deep.
+    pub fn spot(&self, c: P2, z: f64) -> (W2, f64) {
+        let d = self.cam.pixel_rays(&[c.0], &[c.1])[0];
+        let w: V3 = std::array::from_fn(|i| self.cam.pos[i] + z * d[i]);
+        ([(w[0] + w[2]) / S2, (w[2] - w[0]) / S2], w[1])
+    }
+
+    /// Puts its toe on the pixel `c`, `z` deep.
+    pub fn toe_at(&mut self, c: P2, z: f64) {
+        (self.me, self.pose.me_z) = self.spot(c, z);
+    }
+
+    /// The enemy's ball with its middle on the pixel `c`, `z` deep, `sx` wide and `sy` tall, without its health ring.
+    pub fn foe_at(&self, c: P2, z: f64, sx: f64, sy: f64) -> Ball {
+        let scale = 0.94;
+        // (a ball that is squashed keeps its foot where it is)
+        let r = R * self.cam.f / z.max(1.0) * scale;
+        let (q, h) = self.spot((c.0, c.1 - r * (1.0 - sy)), z);
+        Ball {
+            scale,
+            off: [q[0] - self.foe[0], q[1] - self.foe[1]],
+            shadeless: true,
+            near: 0.0,
+            ..Ball::up((h - R).max(0.0)).squash(sx, sy)
+        }
     }
 
     /// The angle on the picture (0 to the right, down is plus) of the ring-frame angle `way`.
@@ -344,6 +387,17 @@ pub(super) trait Act: Send + Sync {
     /// The pixels of what it has drawn that no health ring may lie over (a [`super::lay::Lay`] each).
     fn covers(&self, s: &Scene<'_>) -> Vec<super::lay::Lay> {
         Vec::new()
+    }
+
+    /// What it has drawn so high up that the dark at the top of the hall would lie on it: it is as bright there as below, and so
+    /// is a ball or a skirt before it.
+    fn bright(&self, s: &Scene<'_>) -> Vec<super::lay::Lay> {
+        Vec::new()
+    }
+
+    /// Whether the light is down for it.
+    fn night(&self, s: &Scene<'_>) -> Option<Night> {
+        None
     }
 
     /// Over the finished picture (after the low-health light has dimmed it), under the health rings and the hits' numbers.
