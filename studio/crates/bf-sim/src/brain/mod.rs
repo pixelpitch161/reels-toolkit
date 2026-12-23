@@ -22,6 +22,7 @@ pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cello;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
@@ -202,6 +203,8 @@ pub struct State {
     pub boboe: [boboe::State; 2],
     /// What a VIBRAPHONE remembers, per fighter, with its specials.
     pub vibraphone: [vibraphone::State; 2],
+    /// What a CELLO in its second form remembers, per fighter, with its specials.
+    pub cello: [cello::State; 2],
     /// What each BARITONE HORN of the second form remembers ([`baritone`]).
     pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
@@ -246,6 +249,7 @@ impl State {
             glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
+            cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],

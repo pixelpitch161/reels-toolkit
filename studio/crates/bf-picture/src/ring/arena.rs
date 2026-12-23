@@ -19,6 +19,8 @@ use crate::v3;
 
 /// `WP = 61.0 / 137`: the period of a phone's twinkle (a whole number of cycles in 61 s).
 const WP: f64 = 61.0 / 137.0;
+/// How far a head goes down when the whole crowd bows ([`Look::crowd_bow`]), in its own radii.
+pub(super) const BOW: f64 = 4.4;
 
 /// The static draw lists `kit/picture.py` derives from the scene: `STAND_N`, `STAND_C`, `STAND_A`, `BAR_N`,
 /// `BAR_C` (the crowd's columns are read from the scene's people).
@@ -96,6 +98,16 @@ impl PictureCtx {
         std::array::from_fn(|c| (base[c] * (1.0 - wk) + gold[c] * wk) * k)
     }
 
+    /// How deep the crowd bows at `t` (opt-in [`Look::crowd_bow`]): the deepest bow the looks ask for.
+    pub(super) fn crowd_bow(&self, t: f64) -> f64 {
+        self.looks
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !self.fx_muted[*k])
+            .filter_map(|(_, look)| look.crowd_bow(self, t))
+            .fold(0.0, py_max)
+    }
+
     /// `arena(fr, cam, L, t)`: tiers, people and LED boards in one painter pass (far to near).
     ///
     /// With the bold hit effects the boards buckle on a shock and the front rows duck from a close ball (F25), and
@@ -120,6 +132,7 @@ impl PictureCtx {
                 lk = py_max(lk, v);
             }
         }
+        let bow = self.crowd_bow(t);
         let mut items: Vec<(f64, Item)> = Vec::new();
         // vis = np.einsum('ij,ij->i', STAND_N, cam.pos[None] - STAND_C) > 0
         let facing = |n: &[V3], c: &[V3]| -> Vec<usize> {
@@ -205,7 +218,10 @@ impl PictureCtx {
                     // (F25) the front rows duck from a ball close to the ropes on their side
                     let duck = if afx.on { afx.duck(q.row, q.p, &balls, t) } else { 0.0 };
                     let hop = (even && on_b) || (wk > 0.3 && q.ph < wk && on_b) || (fin > 0.5 && on_b);
-                    if duck > 0.3 {
+                    if bow > 0.0 {
+                        // (opt-in crowd_bow) everybody bows, and stays down
+                        y += (BOW * rh * bow).round();
+                    } else if duck > 0.3 {
                         y += (1.6 * rh * duck).round().max(1.0);
                     } else if hop {
                         // (F30) the whole crowd jumps on the beat in the final stretch
@@ -238,7 +254,8 @@ impl PictureCtx {
                     };
                     // crowd_lit = 1.0 + 0.9 * FL.tint(heads, tc)
                     let body: V3 = std::array::from_fn(|c| {
-                        let lit = 1.0 + 0.9 * tint[j][c];
+                        // (a crowd that bows is lit: else nobody sees it in the dark)
+                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow;
                         if lk > 0.0 {
                             np::clip(
                                 CROWD_COLS[q.ci][c] * tone[c] * spill * lit * (1.0 + 0.25 * lk),
@@ -274,7 +291,7 @@ impl PictureCtx {
                         pil::line(pic, &ends, &ink(rim), 1);
                     }
                     // (opt-in crowd_laugh) arms thrown up, every third person; (F30) in the final stretch too
-                    let arms = py_max(lk, if duck > 0.3 { 0.0 } else { fin });
+                    let arms = py_max(lk, if duck > 0.3 || bow > 0.0 { 0.0 } else { fin });
                     if arms > 0.3 && rh >= 1.2 && j % 3 == 0 {
                         let ya = y + 0.9 * rh;
                         let arm = ink(body.map(|v| v * 0.8));

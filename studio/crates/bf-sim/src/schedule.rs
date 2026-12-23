@@ -505,6 +505,9 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::cello::on(fight, k) {
+                    crate::brain::cello::beat(fight, k, self.kb);
+                }
                 if crate::brain::bdrum::on(fight, k) {
                     crate::brain::bdrum::beat(fight, k, self.kb);
                 }
@@ -713,7 +716,17 @@ impl Schedule {
         self.counter(fight, tiptoe::is, |s| &mut s.n16h, tiptoe::tick);
         // 6060 to 6064: grapple
         fight.socket("tick.grapple");
-        self.counter(fight, grapple::is, |s| &mut s.n16g, grapple::tick);
+        self.counter(
+            fight,
+            grapple::is,
+            |s| &mut s.n16g,
+            |f, k, k16| {
+                // the second form's CELLO is an archer: no rush, no hold
+                if !crate::brain::cello::on(f, k) {
+                    grapple::tick(f, k, k16);
+                }
+            },
+        );
         // 6065 to 6069: walk
         fight.socket("tick.walk");
         self.counter(fight, walk::is, |s| &mut s.n16k, walk::tick);
@@ -916,6 +929,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::cello::on(fight, k) {
+                crate::brain::cello::step(fight, k, dt);
+            }
             if crate::brain::timpani::on(fight, k) {
                 crate::brain::timpani::step(fight, k, dt);
             }
@@ -1057,7 +1073,7 @@ impl Schedule {
         }
         // 6175 to 6176
         fight.socket("later.grapple");
-        for k in which(fight, grapple::is) {
+        for k in which(fight, |f, k| grapple::is(f, k) && !crate::brain::cello::on(f, k)) {
             grapple::step(fight, k, dt);
         }
         // 6177 to 6178
@@ -1187,6 +1203,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a CELLO has on its arrow or in a special
+        crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape

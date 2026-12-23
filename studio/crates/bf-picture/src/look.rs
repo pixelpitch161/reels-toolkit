@@ -790,6 +790,18 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in `numbers_low()`: the numbers of the blows it lands stand beside the ball at its own height, not over it
+    /// (default `false`). For a look that puts something on top of the enemy's ball. The reworked CELLO: the fruit.
+    fn numbers_low(&self, p: &PictureCtx) -> bool {
+        false
+    }
+
+    /// Opt-in `crowd_bow(t)`: how deep the whole crowd bows at `t` (0..1), and stays down, or `None` (the default). The
+    /// reworked CELLO: TAKE A BOW.
+    fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
     /// Opt-in `flash_hit(e)`: whether this hit of its sets off the crowd's flashbulbs, instead of the
     /// [`Look::flash_hits`] test, or `None` (the default: that test). VIOLA: only VIOLA JOKE's note (`e[8] == 2`).
     fn flash_hit(&self, e: &Event) -> Option<bool> {
