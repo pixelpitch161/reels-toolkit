@@ -84,8 +84,28 @@ fn shown() {
                     let (b, s) = (&f.balls[0], &f.brain.flugel[0]);
                     println!(
                         "      {:.2} s: bar {:?} due {} lost {} stunned {} boost {:.2} gripped {} grabbed {} free at {:.2} ready {:?} owed {} n {} foe held {} grabbed {} pinned {} smashed {} shadow {} swan {} strut {} dive {} rew {} carried {}",
-                        f.t, in_bar(f, 0), due(f, 0), lost(f, 0), stunned(f, 0), b.boost, gripped(f, 1), f.balls[1].grabbed, s.t_free, b.ready, s.owed, s.n,
-                        f.balls[1].held, f.balls[1].grabbed, f.balls[1].pinned, f.balls[1].smashed, f.balls[1].shadow, f.balls[1].swan.is_some(), f.balls[1].strut.is_some(), f.balls[1].dive.is_some(), rewinding(f, 1), b.carried,
+                        f.t,
+                        in_bar(f, 0),
+                        due(f, 0),
+                        lost(f, 0),
+                        stunned(f, 0),
+                        b.boost,
+                        gripped(f, 1),
+                        f.balls[1].grabbed,
+                        s.t_free,
+                        b.ready,
+                        s.owed,
+                        s.n,
+                        f.balls[1].held,
+                        f.balls[1].grabbed,
+                        f.balls[1].pinned,
+                        f.balls[1].smashed,
+                        f.balls[1].shadow,
+                        f.balls[1].swan.is_some(),
+                        f.balls[1].strut.is_some(),
+                        f.balls[1].dive.is_some(),
+                        rewinding(f, 1),
+                        b.carried,
                     );
                 }
                 if run > longest {
@@ -103,7 +123,11 @@ fn shown() {
                 for i in 0..2 {
                     let d = geom::norm(geom::sub(now[i], w[i]));
                     if d > 0.3 && std::env::var("WHY").is_ok() {
-                        println!("      {:.3} s: ball {i} steps {d:.2} while {}", f.t, doing(&f.brain.flugel[0]));
+                        println!(
+                            "      {:.3} s: ball {i} steps {d:.2} while {}",
+                            f.t,
+                            doing(&f.brain.flugel[0])
+                        );
                     }
                     if d > far[i].0 {
                         far[i] = (d, f.t, doing(&f.brain.flugel[0]));
@@ -120,11 +144,26 @@ fn shown() {
         let n = |k: &str| of(&events, k).len();
         println!(
             "{other}: clicks {} bonks {} hugs {} pops {} claps {} misses {} posts {} loose {} off {} | thread {} ping {} glow {} bzzt {} moon {}",
-            n("fh_click"), n("fh_bonk"), n("fh_hug"), n("fh_pop"), n("fh_clap"), n("fh_miss"), n("fh_post"), n("fh_loose"), n("fh_off"),
-            n("fha_start"), n("fha_ping"), n("fhb_start"), n("fhb_bzzt"), n("fhc_start"),
+            n("fh_click"),
+            n("fh_bonk"),
+            n("fh_hug"),
+            n("fh_pop"),
+            n("fh_clap"),
+            n("fh_miss"),
+            n("fh_post"),
+            n("fh_loose"),
+            n("fh_off"),
+            n("fha_start"),
+            n("fha_ping"),
+            n("fhb_start"),
+            n("fhb_bzzt"),
+            n("fhc_start"),
         );
         let first = of(&events, "fh_click")[0].t;
-        for e in events.iter().filter(|e| (e.kind.starts_with("fh") && e.kind != "fh_pose") || e.kind == "hit" || e.kind == "ability") {
+        for e in events
+            .iter()
+            .filter(|e| (e.kind.starts_with("fh") && e.kind != "fh_pose") || e.kind == "hit" || e.kind == "ability")
+        {
             if (e.t - first) / beat < 40.0 && std::env::var("SHOW").is_ok_and(|w| w == other) {
                 println!("  {:6.2} {:10} {:?}", (e.t - first) / beat, e.kind, e.fields);
             }
@@ -153,7 +192,10 @@ fn staged(other: &str, seed: u64, form: i64, lab: &[&str], beats: f64) -> (Vec<E
 }
 
 fn first(events: &[Event], kind: &str) -> f64 {
-    of(events, kind).first().map(|e| e.t).unwrap_or_else(|| panic!("no {kind}"))
+    of(events, kind)
+        .first()
+        .map(|e| e.t)
+        .unwrap_or_else(|| panic!("no {kind}"))
 }
 
 #[test]
@@ -173,12 +215,19 @@ fn a_light_a_bar_and_its_head_is_there_on_the_fourth_beat() {
     let bonks = of(&events, "fh_bonk");
     assert!(bonks.len() >= 3, "{} bonks", bonks.len());
     // amber, yellow, white
-    let rungs: Vec<i64> = of(&events, "fh_click").iter().filter(|e| e.i(8) != 3).map(|e| e.i(3)).collect();
+    let rungs: Vec<i64> = of(&events, "fh_click")
+        .iter()
+        .filter(|e| e.i(8) != 3)
+        .map(|e| e.i(3))
+        .collect();
     assert_eq!(rungs[..3], [1, 2, 3]);
     for e in of(&events, "fh_click").iter().filter(|e| e.i(8) != 3) {
         // (after a special it can be half a beat shorter)
         let long = (e.f(5) - e.f(4)) / beat;
-        assert!((long - 3.0).abs() < 0.06 || (long - 2.5).abs() < 0.06, "it takes {long}");
+        assert!(
+            (long - 3.0).abs() < 0.06 || (long - 2.5).abs() < 0.06,
+            "it takes {long}"
+        );
     }
     // the white one is held until it pops, then it is dark, then there is a clap
     let (hug, pop) = (first(&events, "fh_hug"), first(&events, "fh_pop"));
@@ -205,7 +254,16 @@ fn a_whole_jumper_comes_off() {
 #[test]
 fn a_butterfly_flies_into_a_lamp() {
     let (events, _) = staged("BASSOON", 2, FORM, &["@2:6"], 36.0);
-    let kinds = ["fhb_start", "fhb_cocoon", "fhb_hatch", "fhb_lamp", "fhb_bzzt", "fhb_thud", "fhb_too", "fhb_end"];
+    let kinds = [
+        "fhb_start",
+        "fhb_cocoon",
+        "fhb_hatch",
+        "fhb_lamp",
+        "fhb_bzzt",
+        "fhb_thud",
+        "fhb_too",
+        "fhb_end",
+    ];
     for w in kinds.windows(2) {
         assert!(first(&events, w[0]) < first(&events, w[1]), "{} before {}", w[0], w[1]);
     }
@@ -250,7 +308,12 @@ fn nobody_jumps_and_the_enemy_has_most_of_the_fight() {
             }
             (was, gone) = (Some(now), away);
         });
-        assert!(far[0].0 < 0.45, "{other}: the moth steps {:.2} at {:.2} s", far[0].0, far[0].1);
+        assert!(
+            far[0].0 < 0.45,
+            "{other}: the moth steps {:.2} at {:.2} s",
+            far[0].0,
+            far[0].1
+        );
         assert!(held / n < 0.42, "{other} is held {:.0}% of the fight", 100.0 * held / n);
     }
 }

@@ -345,7 +345,13 @@ impl Look for Moth {
                 let b = self.body(&s);
                 let c = kit::px(s.cam(), s.me, 0.0);
                 let open = 0.5 * (b.held.open[0] + b.held.open[1]);
-                draw::shadow(&mut arr, (c.0 + 6.0, c.1 + 5.0), 20.0 + 34.0 * open.min(1.0), 12.0, 0.36);
+                draw::shadow(
+                    &mut arr,
+                    (c.0 + 6.0, c.1 + 5.0),
+                    20.0 + 34.0 * open.min(1.0),
+                    12.0,
+                    0.36,
+                );
             }
             Item::Wings => {
                 let b = self.body(&s);

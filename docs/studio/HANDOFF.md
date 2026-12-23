@@ -1583,6 +1583,38 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11; the Bass Trumpet's, Dec 13; the Voice's,
   Dec 18).
 
+### The Flugelhorn, reworked (Dec 23, second batch of ten): THE MOTH
+
+Design: `2026-12-23-flugelhorn-rework-design.md` (five designers, two rounds, no pick rounds; four of the five came to the
+moth on their own: *Fluegel* is a wing). It has nothing against its enemy: it wants the lamp, and its enemy is wearing it.
+`latest_form("FLUGELHORN")` is 2, so a new fight in the app gets the moth; a fight with `forms = [1, n]`, or without
+`rework`, is the Flugelhorn it always was (WINGBEAT), byte for byte.
+
+- **The engine** is `bf-sim/src/brain/flugel.rs` (LAMP: the ladder amber, yellow, white, dark; its holds, the hooks) and
+  `brain/flugel/{thread,glow,moon}.rs` (LOOSE THREAD, GLOW UP, BIG LAMP). A bar is an attack: CLICK on the first beat, the
+  head on the glass on the fourth. The ladder only climbs when an attack lands. `TUNE` scales every damage number, `FRAIL`
+  every hit on it; one roll of the dice a whole attack, one a fight.
+- **Kept from its lamp.** An enemy that takes it along in every bar (the UKULELE's waves) was never hit: the moth lost 88%
+  and stood idle for eleven seconds. Now a lamp that was broken off is owed (`State::kept`): as soon as it is free it goes
+  at once, one beat from click to hit.
+- **The names.** The specials show as LOOSE THREAD, GLOW UP and BIG LAMP from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/flugelhorn/form2/`: `act.rs` is what every move implements, `moth.rs` and
+  `body.rs` the moth (a plush toy: never a skull, never a bug's belly), `lamp.rs` the shade its enemy wears and the light on
+  the floor, `bar.rs` the standard attack, `thread.rs`, `glow.rs`, `moon.rs` the specials, `finale.rs` both ends, `card.rs` the
+  VS card; its panel is `flugelhorn_moth` in `shared/panels.rs`. The shade sits on top of whatever the enemy wears, and never
+  covers its rim or its number.
+- **The light on the floor** dims the rest of the ring only a little (`Lamp::paint`): a dark ring cannot be seen on a black floor,
+  and the every-arena check says so. On black floors the pool is amber, because white light on black is only grey.
+- **The sound** is `sound_form2.rs`: *Pop Goes the Weasel* (in print by 1853), a line a bar; the horn leaves out the note of the hit
+  and the enemy's glass plays it; the POP is the pop. `ending.rs` has the times of both endings, for the picture and the sound alike.
+- **It never speaks**, and nothing is written but the banners. The light in the winner's eyes is the viewer's phone.
+- **Fights with everything in them:** `fights/dev/flugelhorn_moth.toml` (v VIOLIN: the whole ladder, a loose contact, the post, all
+  three specials, K.O. by the falling moon) and `flugelhorn_moth_lost.toml` (v EUPHONIUM: the drinking glass).
+- **Balance.** `ballfight pairs --only FLUGELHORN --dmg 0.45 --seeds 12`: it wins 60%, 4% end without a K.O., K.O. at 39 s, at `TUNE`
+  2.36 and `FRAIL` 1.6. CLARINET, CONTRABASS, DRUMS, OBOE, ORGAN, SNARE DRUM and TUBA beat it every time; Auto-balance evens the DRUMS (56%) and the VIOLA
+  (55%), and brings the reworked UKULELE to 60%. The TURNTABLES (form 1) stay at 75%: they lose to nearly every reworked fighter.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn

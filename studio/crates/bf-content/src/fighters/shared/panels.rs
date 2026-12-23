@@ -312,7 +312,13 @@ pub fn flugelhorn_moth(base: &mut RgbF) {
             if d < 0.0 {
                 let rim = v < 24.5 || v > LOW - 3.0;
                 let fold = (u / half * 3.5).rem_euclid(1.0) < 0.14;
-                return if rim { (1.0, 0.36) } else if fold { (0.4, 0.0) } else { (0.56, 0.0) };
+                return if rim {
+                    (1.0, 0.36)
+                } else if fold {
+                    (0.4, 0.0)
+                } else {
+                    (0.56, 0.0)
+                };
             }
             return (if d < 2.0 { 0.45 } else { 0.78 }, 0.0);
         }

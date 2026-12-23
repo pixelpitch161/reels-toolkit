@@ -196,7 +196,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     }
     if b >= TILT && !c.tilted {
         c.tilted = true;
-        f.ev("fhc_tilt", k as i64, vec![fv(c.t0 + FALLS * beat), fv(c.t0 + CRASH * beat)]);
+        f.ev(
+            "fhc_tilt",
+            k as i64,
+            vec![fv(c.t0 + FALLS * beat), fv(c.t0 + CRASH * beat)],
+        );
     }
     if b < CRASH {
         // it will come down on the enemy, wherever that is; the last half beat it cannot change its mind
@@ -207,7 +211,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         c.crashed = true;
         let near = geom::norm(geom::sub(foe, c.at)) < 1.25;
         let hit = near && f.damage(k, o, DMG_CRASH * c.force * TUNE, "lamp", c.at, 0);
-        f.ev("fhc_crash", k as i64, vec![fv(c.at[0]), fv(c.at[1]), iv(i64::from(hit))]);
+        f.ev(
+            "fhc_crash",
+            k as i64,
+            vec![fv(c.at[0]), fv(c.at[1]), iv(i64::from(hit))],
+        );
         if hit && free(f, k) {
             // out from under it, toward the camera if there is room
             let mut u = seen_at(f.rng.uniform(-0.8, 0.8), 1.0);
@@ -216,9 +224,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             }
             let u = unit(u);
             let to = inside(geom::add(foe, geom::scale(u, 2.1)), lim);
-            let way = (0..=40)
-                .map(|i| lerp(foe, to, f64::from(i) / 40.0))
-                .collect::<Vec<_>>();
+            let way = (0..=40).map(|i| lerp(foe, to, f64::from(i) / 40.0)).collect::<Vec<_>>();
             f.brain.flugel[k].does = 3;
             fly(f, k, way, Vec::new(), 1.3, 0.0, 0.7, false, false);
         } else {

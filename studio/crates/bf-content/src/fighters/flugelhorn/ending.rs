@@ -27,6 +27,21 @@ pub(crate) struct Won {
     pub(crate) end: f64,
 }
 
+impl Flight {
+    /// One more, from `out` on, `q` as slow as it could be.
+    fn again(out: f64, q: f64) -> Self {
+        let f = |x: f64| out + x * q;
+        Self {
+            out,
+            sees: f(0.7),
+            flies: f(1.2),
+            tink: [f(1.9), f(2.6)],
+            click: f(3.7),
+            hugs: f(4.5),
+        }
+    }
+}
+
 impl Won {
     /// Each time its lamp goes out, in order: quicker every time.
     pub(crate) fn flights(&self) -> &[Flight] {
@@ -74,29 +89,25 @@ pub(crate) fn won(hs: f64, end: f64) -> Won {
         click: at(5.6),
         hugs: at(6.25),
     };
-    // it goes out again, and again
-    for (i, (rest, q)) in [(2.3, 0.62), (1.5, 0.46)].into_iter().enumerate() {
-        let out = w.flights[i].hugs + rest;
-        let f = |x: f64| out + x * q;
-        let next = Flight {
-            out,
-            sees: f(0.7),
-            flies: f(1.2),
-            tink: [f(1.9), f(2.6)],
-            click: f(3.7),
-            hugs: f(4.5),
-        };
-        if next.hugs + 1.0 > end {
-            break;
-        }
+    // it goes out again, and again (sooner, if there is only just time for it)
+    for (i, ways) in [[(2.3, 0.62), (1.2, 0.5)], [(1.5, 0.46), (1.1, 0.4)]]
+        .into_iter()
+        .enumerate()
+    {
+        let next = ways
+            .into_iter()
+            .map(|(rest, q)| Flight::again(w.flights[i].hugs + rest, q))
+            .find(|f| f.hugs + 1.0 <= end);
+        let Some(next) = next else { break };
         w.flights[i + 1] = next;
         w.n = i + 2;
     }
     w
 }
 
+/// Its loss: slower, if there is time.
 pub(crate) fn lost(hs: f64, end: f64) -> Lost {
-    let k = ((end - hs - 0.4) / 7.4).clamp(0.3, 1.0);
+    let k = ((end - hs - 0.4) / 7.4).clamp(0.3, 1.3);
     let at = |x: f64| hs + x * k;
     Lost {
         falls: at(0.25),
@@ -127,6 +138,7 @@ mod tests {
             }
         }
         assert_eq!(won(40.0, 57.0).flights().len(), 3);
+        assert_eq!(won(40.0, 51.0).flights().len(), 2);
         assert_eq!(won(40.0, 45.0).flights().len(), 1);
     }
 }

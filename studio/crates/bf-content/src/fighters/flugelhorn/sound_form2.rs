@@ -161,7 +161,9 @@ mod things {
         let mut x = air(0.24, 120.0, 900.0, seed, |t| {
             (t / 0.012).min(1.0) * dmath::exp(-t / 0.05)
         });
-        let y = made(0.24, |t| dmath::sin(TAU * (74.0 + 60.0 * dmath::exp(-t / 0.02)) * t) * dmath::exp(-t / 0.06));
+        let y = made(0.24, |t| {
+            dmath::sin(TAU * (74.0 + 60.0 * dmath::exp(-t / 0.02)) * t) * dmath::exp(-t / 0.06)
+        });
         plumbing::add(&mut x, &y, 0.0, 0.9);
         full(x)
     }
@@ -187,7 +189,9 @@ mod things {
         let mut x = air(0.5, 300.0, 3200.0, seed, |t| {
             (t / 0.003).min(1.0) * (0.75 * dmath::exp(-t / 0.028) + 0.25 * dmath::exp(-t / 0.16))
         });
-        let y = made(0.3, |t| dmath::sin(TAU * (60.0 + 90.0 * dmath::exp(-t / 0.03)) * t) * dmath::exp(-t / 0.07));
+        let y = made(0.3, |t| {
+            dmath::sin(TAU * (60.0 + 90.0 * dmath::exp(-t / 0.03)) * t) * dmath::exp(-t / 0.07)
+        });
         plumbing::add(&mut x, &y, 0.0, 0.8);
         full(x)
     }
@@ -204,7 +208,9 @@ mod things {
     pub(super) fn thread(f: f64, secs: f64) -> Vec<f64> {
         made(secs, |t| {
             let f = f * (1.0 + 0.05 * dmath::exp(-t / 0.03));
-            (1..7).map(|n| dmath::sin(TAU * f * f64::from(n) * t) * dmath::exp(-t * f64::from(n) / 0.12) / f64::from(n)).sum()
+            (1..7)
+                .map(|n| dmath::sin(TAU * f * f64::from(n) * t) * dmath::exp(-t * f64::from(n) / 0.12) / f64::from(n))
+                .sum()
         })
     }
 
@@ -221,7 +227,11 @@ mod things {
         let n = synth::noise(seed, (6.0 * SRF) as usize);
         made(secs, |t| {
             let i = ((t * SRF) as usize).min(n.len() - 1);
-            let gate = if dmath::sin(TAU * 31.0 * t + 2.0 * dmath::sin(TAU * 7.0 * t)) > -0.35 { 1.0 } else { 0.25 };
+            let gate = if dmath::sin(TAU * 31.0 * t + 2.0 * dmath::sin(TAU * 7.0 * t)) > -0.35 {
+                1.0
+            } else {
+                0.25
+            };
             let saw = |f: f64| 2.0 * (t * f).fract() - 1.0;
             let v = saw(100.0) + 0.7 * saw(201.0) + 0.5 * saw(1203.0) + 0.55 * n[i];
             gate * (v * 1.6).clamp(-1.0, 1.0) * (1.0 - (t / secs) * (t / secs) * (t / secs))
@@ -265,7 +275,11 @@ struct Scale([i32; 7]);
 
 impl Scale {
     fn at(&self, step: usize) -> i32 {
-        if step == LOW5 { self.0[4] - 12 } else { self.0[step.min(7) - 1] }
+        if step == LOW5 {
+            self.0[4] - 12
+        } else {
+            self.0[step.min(7) - 1]
+        }
     }
 }
 
@@ -388,7 +402,10 @@ impl Desk<'_, '_> {
 
 /// When the first event after `from` of one of `kinds` comes.
 fn next(of: &[&Event], from: usize, kinds: &[&str]) -> Option<f64> {
-    of[from + 1..].iter().find(|e| kinds.contains(&e.kind.as_str())).map(|e| e.t)
+    of[from + 1..]
+        .iter()
+        .find(|e| kinds.contains(&e.kind.as_str()))
+        .map(|e| e.t)
 }
 
 impl FlugelSound {
@@ -469,16 +486,35 @@ impl FlugelSound {
                     rung = e.i(3).clamp(1, 3);
                     home = d.scale(e.f(4))?;
                     let stop = until(
-                        &["fh_loose", "fh_off", "fh_bonk", "fh_miss", "fha_start", "fhb_start", "fhc_start"],
+                        &[
+                            "fh_loose",
+                            "fh_off",
+                            "fh_bonk",
+                            "fh_miss",
+                            "fha_start",
+                            "fhb_start",
+                            "fhc_start",
+                        ],
                         e.f(5),
                     );
-                    d.sing(LINES[rung as usize - 1], home, (e.f(4), beat), (t, stop.min(e.f(5))), 1.0)?;
+                    d.sing(
+                        LINES[rung as usize - 1],
+                        home,
+                        (e.f(4), beat),
+                        (t, stop.min(e.f(5))),
+                        1.0,
+                    )?;
                 }
                 "fh_loose" => {
                     // off. It hangs there: two beats of nothing but its wings
                     d.fx(things::switch(false, seed), t, 0.6);
                     let back = e.f(3);
-                    d.fx_until(things::flutter((back - t).clamp(0.1, 2.0), 9.0, 0.8, 0.8, seed), t + 0.05, 0.2, back);
+                    d.fx_until(
+                        things::flutter((back - t).clamp(0.1, 2.0), 9.0, 0.8, 0.8, seed),
+                        t + 0.05,
+                        0.2,
+                        back,
+                    );
                 }
                 "fh_go" => {
                     let secs = (e.f(7) - t).clamp(0.08, 0.8);
@@ -557,13 +593,23 @@ impl FlugelSound {
                 "fha_last" => {
                     // the last stitch holds
                     let ping = e.f(3);
-                    d.fx_until(plumbing::creak((ping - t).clamp(0.1, 1.0), 26.0, 70.0, true, seed), t, 0.42, ping);
+                    d.fx_until(
+                        plumbing::creak((ping - t).clamp(0.1, 1.0), 26.0, 70.0, true, seed),
+                        t,
+                        0.42,
+                        ping,
+                    );
                     d.fx_until(things::thread(196.0, 0.4), t, 0.4, ping);
                 }
                 "fha_ping" => {
                     let s = d.scale(t)?;
                     d.fx_at(plumbing::cork(300.0, seed), t, 0.9, pan(3));
-                    d.fx_at(things::thread(synth::mtof(f64::from(s.at(6) - 12)), 0.7), t, 0.8, pan(3));
+                    d.fx_at(
+                        things::thread(synth::mtof(f64::from(s.at(6) - 12)), 0.7),
+                        t,
+                        0.8,
+                        pan(3),
+                    );
                     d.fx_at(synth::thud(0.3, 170.0, 52.0, seed), t, 0.4, pan(3));
                     d.note(s.at(6), t, 0.6 * beat, 1.35)?;
                     d.sing(WEASEL, s, (t, beat), (t, until(&["fh_click"], f64::MAX)), 1.0)?;
@@ -599,7 +645,12 @@ impl FlugelSound {
                     let bzzt = until(&["fhb_bzzt", "fhb_post", "fhb_end"], t + 2.5 * beat);
                     d.fx_at(things::switch(true, seed), t, 0.5, pan(3));
                     d.fx_until(things::hum((bzzt - t).clamp(0.1, 4.0)), t + 0.03, 0.26, bzzt);
-                    d.fx_until(things::flutter((bzzt - t).clamp(0.1, 4.0), 7.0, 0.7, 1.0, seed), t, 0.24, bzzt);
+                    d.fx_until(
+                        things::flutter((bzzt - t).clamp(0.1, 4.0), 7.0, 0.7, 1.0, seed),
+                        t,
+                        0.24,
+                        bzzt,
+                    );
                 }
                 "fhb_bzzt" => {
                     let s = d.scale(t)?;
@@ -667,7 +718,12 @@ impl FlugelSound {
                     // a screw. It creaks; and then
                     let (falls, crash) = (e.f(3), e.f(4));
                     d.fx(plumbing::clang(1150.0, 0.14, seed), t, 0.4);
-                    d.fx_until(plumbing::creak((falls - t).clamp(0.1, 1.0), 16.0, 34.0, false, seed), t + 0.05, 0.5, falls);
+                    d.fx_until(
+                        plumbing::creak((falls - t).clamp(0.1, 1.0), 16.0, 34.0, false, seed),
+                        t + 0.05,
+                        0.5,
+                        falls,
+                    );
                     d.fx_until(things::whistle((crash - falls).clamp(0.1, 1.0)), falls, 0.4, crash);
                 }
                 "fhc_crash" => {
@@ -844,7 +900,14 @@ mod tests {
 
     #[test]
     fn the_band_comes_back() {
-        let d = Dip { a: 1.0, z: 2.0, to: 0.1, all: false };
-        assert!((d.gain(0.9) - 1.0).abs() < 1e-9 && (d.gain(1.5) - 0.1).abs() < 1e-9 && (d.gain(2.1) - 1.0).abs() < 1e-9);
+        let d = Dip {
+            a: 1.0,
+            z: 2.0,
+            to: 0.1,
+            all: false,
+        };
+        assert!(
+            (d.gain(0.9) - 1.0).abs() < 1e-9 && (d.gain(1.5) - 0.1).abs() < 1e-9 && (d.gain(2.1) - 1.0).abs() < 1e-9
+        );
     }
 }

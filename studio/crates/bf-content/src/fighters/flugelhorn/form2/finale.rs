@@ -53,7 +53,11 @@ impl End {
         // (the winner goes to the ring's middle: what lies there makes room)
         let at = p.run.p(p.sim_i(p.t_ko), 1 - p.win);
         let (x, z) = ((at[0] - at[1]) * S2, (at[0] + at[1]) * S2);
-        let x = if x.abs() < 2.1 { 2.1_f64.copysign(if x == 0.0 { 1.0 } else { x }) } else { x.clamp(-2.6, 2.6) };
+        let x = if x.abs() < 2.1 {
+            2.1_f64.copysign(if x == 0.0 { 1.0 } else { x })
+        } else {
+            x.clamp(-2.6, 2.6)
+        };
         let z = z.clamp(-0.5, 0.9);
         e.at = [(x + z) * S2, (z - x) * S2];
         if k == p.win {
@@ -117,7 +121,10 @@ impl End {
     fn dark(&self, t: f64) -> (f64, bool) {
         self.won.map_or((0.0, false), |w| {
             let from = w.flights()[0].out;
-            (ss(from, from + 0.3, t) * (1.0 - ss(w.end - 0.1, w.end + 0.35, t)), Self::lit(&w, t))
+            (
+                ss(from, from + 0.3, t) * (1.0 - ss(w.end - 0.1, w.end + 0.35, t)),
+                Self::lit(&w, t),
+            )
         })
     }
 
@@ -128,12 +135,15 @@ impl End {
         }
         let black = p.dark_floor() > 0.5;
         for (i, q) in col.iter_mut().enumerate() {
-            let d = ((c.sxp[i] - self.at[0]) * (c.sxp[i] - self.at[0]) + (c.szp[i] - self.at[1]) * (c.szp[i] - self.at[1]))
+            let d = ((c.sxp[i] - self.at[0]) * (c.sxp[i] - self.at[0])
+                + (c.szp[i] - self.at[1]) * (c.szp[i] - self.at[1]))
                 .sqrt();
             let l = ((ic[i][0] + ic[i][1] + ic[i][2]) / 3.0).clamp(0.6, 1.1);
             *q = if on && d < 1.9 {
                 let a = if d < 1.3 { 0.62 } else { 0.34 };
-                mix(*q, GLOW[2].map(|v| v * l), if black { 0.6 * a } else { a })
+                // (white light on a black floor is only grey: there it is amber, as the lamp's in the fight)
+                let to = mix(GLOW[2], [244.0, 190.0, 92.0], if black { 0.75 } else { 0.0 });
+                mix(*q, to.map(|v| v * if black { 1.1 } else { l }), a)
             } else {
                 mix(*q, NIGHT.map(|v| v * l), 0.62 * dark)
             };
@@ -142,7 +152,9 @@ impl End {
 
     /// How the moth holds itself after its win.
     pub(super) fn body(&self, s: &Scene<'_>, b: &mut Body) {
-        let Some(w) = self.won.filter(|w| s.f.t >= w.drops - 0.3) else { return };
+        let Some(w) = self.won.filter(|w| s.f.t >= w.drops - 0.3) else {
+            return;
+        };
         let t = s.f.t;
         let (big, there, back) = Self::way(&w, t);
         let (i, f) = w.at(t);
@@ -204,7 +216,11 @@ impl End {
                 .fold(0.0, f64::max);
             Held {
                 feel: 1.0,
-                look: if t > f.click { (3.0 * to.0.signum(), 1.0) } else { (0.0, 0.8) },
+                look: if t > f.click {
+                    (3.0 * to.0.signum(), 1.0)
+                } else {
+                    (0.0, 0.8)
+                },
                 press: 0.9 * press,
                 open: [if there > 0.98 { 1.04 } else { flap(2.6, 0.45) }; 2],
                 ..Held::default()
@@ -263,14 +279,26 @@ impl End {
         }
         let c = px(s.cam(), self.at, 0.0);
         let u = ((t - w.drops) / 0.4).min(1.0);
-        let y = c.1 - 150.0 * (1.0 - u * u) - 5.0 * spring((t - w.drops - 0.4).max(0.0), 3.5, 6.0).abs() * ss(0.4, 0.41, t - w.drops);
+        let y = c.1
+            - 150.0 * (1.0 - u * u)
+            - 5.0 * spring((t - w.drops - 0.4).max(0.0), 3.5, 6.0).abs() * ss(0.4, 0.41, t - w.drops);
         let on = Self::lit(&w, t);
         let (i, f) = w.at(t);
-        let pulled = if on && (i > 0 || t >= f.click) { t - f.click } else { -1.0 };
+        let pulled = if on && (i > 0 || t >= f.click) {
+            t - f.click
+        } else {
+            -1.0
+        };
         shadow(arr, (c.0 + 5.0, c.1 + 3.0), 30.0 * k, 9.0 * k, 0.4);
         let mut sh = Sheet::new((c.0, y - 26.0), 58.0);
         let glass = if on { GLOW[2] } else { [150.0, 142.0, 164.0] };
-        sh.ball((c.0, y - 13.0 * k), 12.0 * k, 12.0 * k, [glass, WHITE, mix(glass, INK, 0.25)], 2);
+        sh.ball(
+            (c.0, y - 13.0 * k),
+            12.0 * k,
+            12.0 * k,
+            [glass, WHITE, mix(glass, INK, 0.25)],
+            2,
+        );
         let tilt = 0.32 * (1.0 - u) + if on { 0.05 } else { 0.1 };
         shade(&mut sh, (c.0, y - 17.0 * k), k, on, tilt, t, pulled);
         sh.stamp(arr, s.pale);
@@ -330,7 +358,15 @@ impl End {
                 b.c.1 + k * (-41.0 + 6.0 * b.held.press + 1.6 + b.held.look.1),
             );
             let (x, y) = (1.7 * k * grown, 3.0 * k * grown);
-            sh.poly(&[(c.0 - x, c.1 - y), (c.0 + x, c.1 - y), (c.0 + x, c.1 + y), (c.0 - x, c.1 + y)], [206.0, 232.0, 255.0]);
+            sh.poly(
+                &[
+                    (c.0 - x, c.1 - y),
+                    (c.0 + x, c.1 - y),
+                    (c.0 + x, c.1 + y),
+                    (c.0 - x, c.1 + y),
+                ],
+                [206.0, 232.0, 255.0],
+            );
         }
     }
 
@@ -350,11 +386,20 @@ impl End {
         };
         // from side to side, less and less
         let swing = dmath::sin(TAU * 1.75 * u) * (1.0 - u);
-        let c = (floor.0 + 40.0 * swing, floor.1 - 13.0 - 96.0 * (1.0 - u) - 9.0 * (dmath::cos(TAU * 3.5 * u) - 1.0).abs() * (1.0 - u) - lift);
+        let c = (
+            floor.0 + 40.0 * swing,
+            floor.1 - 13.0 - 96.0 * (1.0 - u) - 9.0 * (dmath::cos(TAU * 3.5 * u) - 1.0).abs() * (1.0 - u) - lift,
+        );
         let lies = t >= l.lies;
         let card = ((t - l.card) / 0.42).clamp(0.0, 1.0);
         let glass = ((t - l.glass) / 0.26).clamp(0.0, 1.0);
-        shadow(arr, (floor.0 + 4.0, floor.1 + 2.0), (24.0 + 8.0 * card) * (1.0 - 0.7 * lift / 430.0), 8.0, 0.36 * (1.0 - 0.8 * lift / 430.0));
+        shadow(
+            arr,
+            (floor.0 + 4.0, floor.1 + 2.0),
+            (24.0 + 8.0 * card) * (1.0 - 0.7 * lift / 430.0),
+            8.0,
+            0.36 * (1.0 - 0.8 * lift / 430.0),
+        );
         // the postcard: it slides in underneath
         if card > 0.0 {
             let v = 1.0 - (1.0 - card) * (1.0 - card);
@@ -362,8 +407,15 @@ impl End {
             let y = floor.1 - lift;
             let mut sh = Sheet::new((x, y), 60.0);
             let q = |a: f64, b: f64| (x + a + 0.35 * b, y + b);
-            sh.solid(&[q(-42.0, -13.0), q(42.0, -13.0), q(42.0, 13.0), q(-42.0, 13.0)], [CREAM, WHITE, [206.0, 198.0, 190.0]], 1);
-            sh.poly(&[q(-38.0, -10.0), q(38.0, -10.0), q(38.0, 9.0), q(-38.0, 9.0)], [44.0, 40.0, 96.0]);
+            sh.solid(
+                &[q(-42.0, -13.0), q(42.0, -13.0), q(42.0, 13.0), q(-42.0, 13.0)],
+                [CREAM, WHITE, [206.0, 198.0, 190.0]],
+                1,
+            );
+            sh.poly(
+                &[q(-38.0, -10.0), q(38.0, -10.0), q(38.0, 9.0), q(-38.0, 9.0)],
+                [44.0, 40.0, 96.0],
+            );
             // the moon on it
             sh.oval(q(22.0, -1.0), 9.0, 6.6, MOON[0]);
             sh.oval(q(19.0, -2.5), 2.4, 1.7, MOON[2]);
@@ -375,7 +427,13 @@ impl End {
         }
         let held = Held {
             feel: if t > l.card + 0.3 { 1.0 } else { -2.0 },
-            look: if t > l.card + 0.3 { (2.6, 2.4) } else if lies { (0.0, 1.5) } else { (0.0, 0.0) },
+            look: if t > l.card + 0.3 {
+                (2.6, 2.4)
+            } else if lies {
+                (0.0, 1.5)
+            } else {
+                (0.0, 0.0)
+            },
             daze: u < 0.75,
             head: 0.5 * swing,
             rot: 0.85 * swing,
@@ -428,8 +486,22 @@ fn tumbler(arr: &mut Pix, c: P2, k: f64) {
             }
         }
     }
-    line(arr, q(-w0 + 9.0 * k, 12.0 * k), q(-w1 + 7.0 * k, h - 14.0 * k), 3.0, WHITE, 0.9);
-    line(arr, q(-w0 + 15.0 * k, 12.0 * k), q(-w1 + 13.0 * k, h - 24.0 * k), 1.4, WHITE, 0.9);
+    line(
+        arr,
+        q(-w0 + 9.0 * k, 12.0 * k),
+        q(-w1 + 7.0 * k, h - 14.0 * k),
+        3.0,
+        WHITE,
+        0.9,
+    );
+    line(
+        arr,
+        q(-w0 + 15.0 * k, 12.0 * k),
+        q(-w1 + 13.0 * k, h - 24.0 * k),
+        1.4,
+        WHITE,
+        0.9,
+    );
 }
 
 /// A scale off a wing: what a moth loses.

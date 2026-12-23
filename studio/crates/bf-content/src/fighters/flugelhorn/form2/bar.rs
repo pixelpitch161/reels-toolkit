@@ -10,8 +10,7 @@ use super::act::{Act, Scene, does, is};
 use super::body::heading;
 use super::draw::{dust_ring, puff};
 use super::kit::{
-    DUST, GLOW, INK, P2, Pix, SAGE, SPOT, Sheet, W2, WHITE, burst, deep, dist, lerp_p, line, mix, px, rnd, specks,
-    ss,
+    DUST, GLOW, INK, P2, Pix, SAGE, SPOT, Sheet, W2, WHITE, burst, deep, dist, lerp_p, line, mix, px, rnd, specks, ss,
 };
 use super::moth::{Paint, Wings, hug};
 
@@ -139,9 +138,22 @@ impl Act for Bars {
         for &(t0, ..) in &self.claps {
             let age = t - t0;
             if (-0.1..0.26).contains(&age) {
-                let u = if age < 0.0 { 1.0 + age / 0.1 } else { 1.0 - ss(0.1, 0.26, age) };
+                let u = if age < 0.0 {
+                    1.0 + age / 0.1
+                } else {
+                    1.0 - ss(0.1, 0.26, age)
+                };
                 // up from the floor, from both sides
-                hug(arr, (c.0, c.1 + 0.9 * r * (1.0 - u)), r, dmath::PI / 2.0, u * u, SPOT, 0.0, s.pale);
+                hug(
+                    arr,
+                    (c.0, c.1 + 0.9 * r * (1.0 - u)),
+                    r,
+                    dmath::PI / 2.0,
+                    u * u,
+                    SPOT,
+                    0.0,
+                    s.pale,
+                );
             }
         }
     }
@@ -266,7 +278,12 @@ fn light_out(arr: &mut Pix, c: P2, r: f64, x: f64, t: f64) {
         let w = 0.05 + 0.07 * x;
         let far = r * (1.7 + 1.0 * x + 0.3 * rnd(i as u64, 4));
         let p = |q: f64, a: f64| (c.0 + q * dmath::cos(a), c.1 + q * dmath::sin(a));
-        let tri = [p(0.8 * r, a - 0.5 * w), p(far, a - w), p(far, a + w), p(0.8 * r, a + 0.5 * w)];
+        let tri = [
+            p(0.8 * r, a - 0.5 * w),
+            p(far, a - w),
+            p(far, a + w),
+            p(0.8 * r, a + 0.5 * w),
+        ];
         super::kit::edge(arr, &tri, 2.0, INK, 1.0);
         super::kit::fill(arr, &tri, GLOW[3], 1.0);
     }
@@ -323,8 +340,17 @@ fn trail(s: &Scene<'_>, arr: &mut Pix) {
         }
         let q = px(s.cam(), s.was(s.k, t), R + s.me_z);
         let j = (t * 50.0).floor() as i64 as u64;
-        let q = (q.0 + 9.0 * (rnd(j, 5) - 0.5), q.1 + 9.0 * (rnd(j, 6) - 0.5) + 10.0 * ago);
-        let k = if i < n / 3 { 3 } else if i < 2 * n / 3 { 2 } else { 1 };
+        let q = (
+            q.0 + 9.0 * (rnd(j, 5) - 0.5),
+            q.1 + 9.0 * (rnd(j, 6) - 0.5) + 10.0 * ago,
+        );
+        let k = if i < n / 3 {
+            3
+        } else if i < 2 * n / 3 {
+            2
+        } else {
+            1
+        };
         let (x, y) = (q.0.round() as i64, q.1.round() as i64);
         for yy in y - 1..=y + k {
             for xx in x - 1..=x + k {
@@ -345,7 +371,11 @@ fn print(s: &Scene<'_>, arr: &mut Pix, b: &Bonk, a: f64) {
     let q = px(s.cam(), [b.at[0] + b.u[0], b.at[1] + b.u[1]], 0.0);
     let pale = s.p.pale_floor();
     let c = lerp_p(c, q, -0.35);
-    let col = if pale { mix(SAGE[2], INK, 0.12) } else { [226.0, 236.0, 164.0] };
+    let col = if pale {
+        mix(SAGE[2], INK, 0.12)
+    } else {
+        [226.0, 236.0, 164.0]
+    };
     let paint = Paint {
         wing: [col, mix(col, WHITE, 0.2), mix(col, INK, 0.14)],
         edge: mix(col, INK, 0.24),
@@ -368,5 +398,4 @@ fn print(s: &Scene<'_>, arr: &mut Pix, b: &Bonk, a: f64) {
 
     sh.oval(c, 5.0, 8.0, col);
     sh.lay(arr, 0.7 * a);
-
 }

@@ -103,7 +103,10 @@ fn posture(s: &Scene<'_>, doing: i64) -> Held {
     let b = s.beats();
     let flap = |hz: f64, deep: f64| 1.0 - deep * (0.5 - 0.5 * dmath::cos(TAU * hz * b));
     let look = eyes(d);
-    let base = Held { look, ..Held::default() };
+    let base = Held {
+        look,
+        ..Held::default()
+    };
     match doing {
         does::STARES => Held {
             // it stops dead: only its feelers quiver
@@ -190,7 +193,11 @@ fn posture(s: &Scene<'_>, doing: i64) -> Held {
             let x = s.since(s.pose.since);
             let way = if going > 60.0 { heading(v) } else { to };
             let hits = x > 0.52 && x < 0.86;
-            let way = if hits { heading(speed(s, s.k, s.pose.since + 0.4 * s.beat)) } else { way };
+            let way = if hits {
+                heading(speed(s, s.k, s.pose.since + 0.4 * s.beat))
+            } else {
+                way
+            };
             Held {
                 feel: -1.0,
                 head: way,
@@ -305,4 +312,3 @@ impl Body {
         sh
     }
 }
-

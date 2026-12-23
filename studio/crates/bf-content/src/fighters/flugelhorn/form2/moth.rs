@@ -4,7 +4,9 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
 
-use super::kit::{COMB, FUR, INK, P2, Pix, SAGE, SPOT, Sheet, Tone, WHITE, WINE, WOOL, lerp, mix, ring, spline, turned};
+use super::kit::{
+    COMB, FUR, INK, P2, Pix, SAGE, SPOT, Sheet, Tone, WHITE, WINE, WOOL, lerp, mix, ring, spline, turned,
+};
 
 /// The outlines of the fore wing and of the hind wing with its tail, from the middle of the ball outward.
 const FORE: [P2; 10] = [
@@ -77,7 +79,11 @@ pub(super) struct Wings {
 impl Wings {
     /// A point of the wing on the side `side` (-1 left, 1 right) on the picture.
     fn at(&self, p: P2, side: usize) -> P2 {
-        let (s, f) = if side == 0 { (-1.0, self.open[0]) } else { (1.0, self.open[1]) };
+        let (s, f) = if side == 0 {
+            (-1.0, self.open[0])
+        } else {
+            (1.0, self.open[1])
+        };
         let f = f.clamp(0.06, 1.15);
         // it shuts upward: the further out, the higher
         let q = (p.0 * f, p.1 - (1.0 - f) * p.0 * 0.55);
@@ -111,7 +117,11 @@ impl Wings {
         sh.solid(&to(&spline(&HIND, true, 4)), [mix(b, d, 0.35), b, d], edge);
         if self.k > 0.5 {
             sh.path(
-                &to(&spline(&[(20.0, 8.0), (32.0, 24.0), (31.0, 42.0), (38.0, 58.0)], false, 4)),
+                &to(&spline(
+                    &[(20.0, 8.0), (32.0, 24.0), (31.0, 42.0), (38.0, 58.0)],
+                    false,
+                    4,
+                )),
                 1.0,
                 l,
             );
@@ -125,7 +135,11 @@ impl Wings {
         }
         sh.path(&to(&spline(&FORE[..4], false, 4)), (2.2 * self.k).max(1.4), paint.edge);
         sh.path(
-            &to(&spline(&[(68.0, -38.0), (59.0, -22.0), (53.0, -8.0), (42.0, -1.0)], false, 4)),
+            &to(&spline(
+                &[(68.0, -38.0), (59.0, -22.0), (53.0, -8.0), (42.0, -1.0)],
+                false,
+                4,
+            )),
             1.2,
             paint.edge,
         );
@@ -141,7 +155,10 @@ impl Wings {
             }
         }
         // the fight takes bites out of it
-        for (j, at) in [(60.0, -20.0), (44.0, 28.0), (71.0, -44.0), (47.0, 9.0)].into_iter().enumerate() {
+        for (j, at) in [(60.0, -20.0), (44.0, 28.0), (71.0, -44.0), (47.0, 9.0)]
+            .into_iter()
+            .enumerate()
+        {
             if j % 2 == side && j / 2 < torn {
                 let q = self.at(at, side);
                 sh.cut(q, 5.0 * self.k * f.max(0.4), 5.0 * self.k);
@@ -218,13 +235,22 @@ pub(super) fn head(sh: &mut Sheet, c: P2, k: f64, head: f64, press: f64, m: &Moo
         (hc.0 + k * q.0, hc.1 + k * q.1)
     };
     // the feelers: two combs
-    let quiver = if m.feel > 0.5 { 1.2 * dmath::sin(TAU * 7.0 * t) } else { 0.0 };
+    let quiver = if m.feel > 0.5 {
+        1.2 * dmath::sin(TAU * 7.0 * t)
+    } else {
+        0.0
+    };
     let (bx, by, tx, ty) = if m.feel >= 0.0 {
         let u = m.feel.min(1.0);
         (13.0, -15.0 - 3.0 * u, lerp(25.0, 20.0, u), lerp(-17.0, -27.0, u))
     } else if m.feel >= -1.0 {
         let u = -m.feel;
-        (lerp(13.0, 14.0, u), lerp(-15.0, -7.0, u), lerp(25.0, 27.0, u), lerp(-17.0, 3.0, u))
+        (
+            lerp(13.0, 14.0, u),
+            lerp(-15.0, -7.0, u),
+            lerp(25.0, 27.0, u),
+            lerp(-17.0, 3.0, u),
+        )
     } else {
         let u = (-m.feel - 1.0).min(1.0);
         (14.0, lerp(-7.0, -13.0, u), lerp(27.0, 23.0, u), lerp(3.0, 8.0, u))
@@ -240,7 +266,12 @@ pub(super) fn head(sh: &mut Sheet, c: P2, k: f64, head: f64, press: f64, m: &Moo
         sh.path(&p, 1.8, COMB[0]);
     }
     sh.solid(
-        &ring(hc, 12.0 * k * (1.0 + 0.22 * press), 9.0 * k * (1.0 - 0.28 * press), tilt + if press > 0.1 { head - tilt } else { 0.0 }),
+        &ring(
+            hc,
+            12.0 * k * (1.0 + 0.22 * press),
+            9.0 * k * (1.0 - 0.28 * press),
+            tilt + if press > 0.1 { head - tilt } else { 0.0 },
+        ),
         FUR,
         2,
     );
@@ -263,7 +294,13 @@ pub(super) fn head(sh: &mut Sheet, c: P2, k: f64, head: f64, press: f64, m: &Moo
         if m.daze {
             // stars going round
             let a = TAU * 1.6 * t + if s > 0.0 { PI } else { 0.0 };
-            sh.rect(e.0 + 1.8 * dmath::cos(a) - 0.5, e.1 + 2.2 * dmath::sin(a) - 0.5, 2, 2, WHITE);
+            sh.rect(
+                e.0 + 1.8 * dmath::cos(a) - 0.5,
+                e.1 + 2.2 * dmath::sin(a) - 0.5,
+                2,
+                2,
+                WHITE,
+            );
             continue;
         }
         sh.rect(e.0 - 2.5 * k, e.1 - 3.2 * k, 2, 2, WHITE);
@@ -349,7 +386,10 @@ pub(super) fn hug(arr: &mut Pix, c: P2, r: f64, from: f64, u: f64, glow: V3, squ
             (c.0 + k * q.0, c.1 + k * q.1)
         };
         // its wine-red edge, on the seam
-        let seam: Vec<P2> = [(-26.0, 1.0), (-6.0, 0.0), (14.0, 0.0), (32.0, 3.0)].iter().map(|q| on(q.0, q.1)).collect();
+        let seam: Vec<P2> = [(-26.0, 1.0), (-6.0, 0.0), (14.0, 0.0), (32.0, 3.0)]
+            .iter()
+            .map(|q| on(q.0, q.1))
+            .collect();
         sh.path(&spline(&seam, false, 4), 2.2 * k, WINE);
         for q in [(4.0, 26.0), (20.0, 24.0), (30.0, 14.0)] {
             sh.line(on(-24.0, 8.0), on(q.0, q.1), 1.0, SAGE[2]);

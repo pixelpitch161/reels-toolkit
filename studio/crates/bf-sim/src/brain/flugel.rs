@@ -46,6 +46,8 @@ const LATEST: f64 = 2.0;
 /// Beats before the hit: it goes; from here on it cannot turn any more.
 const GO: f64 = 0.62;
 const LOCK: f64 = 0.36;
+/// Beats from the click to the hit when it was kept from its last lamp: it has seen it all along, and goes at once.
+const KEEN: f64 = 0.72;
 /// How far to the lamp's side it launches from, and the least that will do.
 const SPOT: f64 = 2.05;
 const SPOT_LEAST: f64 = 1.55;
@@ -103,7 +105,7 @@ const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it counts
 /// [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 2.5;
+pub(crate) const TUNE: f64 = 2.36;
 pub(crate) const FRAIL: f64 = 1.6;
 const DMG_BONK: f64 = 3.0;
 const DMG_SMALL: f64 = 1.2;
@@ -194,7 +196,11 @@ enum Mode {
         force: f64,
     },
     /// No lamp: flat on the floor until `t1`; it claps shut at `t_clap`.
-    Dark { t_clap: f64, t1: f64, clapped: bool },
+    Dark {
+        t_clap: f64,
+        t1: f64,
+        clapped: bool,
+    },
 }
 
 /// The enemy flies.
@@ -233,6 +239,8 @@ pub struct State {
     n: i64,
     owed: i64,
     t_free: f64,
+    /// Whether something kept it from the last lamp (a wave, a fist, a hook): then the next one comes as soon as it is free.
+    kept: bool,
     /// Since when a special of its has been due.
     t_due: Option<f64>,
     /// How hard its attacks are in this fight.
@@ -677,11 +685,19 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
 }
 
 /// Begins a bar if it can: on the bar's first beat, or, if something kept it, on a later half beat; the hit stays where it is.
+/// If its last lamp was taken from it on the way, it does not wait for a bar at all ([`KEEN`]): an enemy that takes it along in every
+/// bar (the UKULELE's waves) would never see it come.
 fn begin(f: &mut Fight, k: usize) {
     let (t, beat) = (f.t, f.rules.beat);
     let Some(b) = in_bar(f, k) else { return };
     let step = f.rules.dt / beat;
-    if b > LATEST + step || (b * 2.0).fract() > 2.2 * step {
+    let keen = f.brain.flugel[k].kept;
+    let on_time = if keen {
+        (b * 4.0).fract() <= 4.4 * step
+    } else {
+        b <= LATEST + step && (b * 2.0).fract() <= 2.2 * step
+    };
+    if !on_time {
         return;
     }
     let waits = due(f, k);
@@ -711,7 +727,8 @@ fn begin(f: &mut Fight, k: usize) {
     let near = geom::dot(gap, U2);
     let s = &mut f.brain.flugel[k];
     s.n += 1;
-    let late = b > LOAD + 0.1;
+    s.kept = false;
+    let late = keen || b > LOAD + 0.1;
     let way = if s.n > 2 && !late && dice < LOOSES {
         Way::Loose
     } else if s.rung == 2 && !late && orbit < ORBITS {
@@ -728,7 +745,13 @@ fn begin(f: &mut Fight, k: usize) {
         side = -side;
     }
     let t_click = t - b.fract().min(0.5).min(step * 2.0) * beat;
-    let t_hit = t + (HIT - b) * beat;
+    // (a keen one is there on the next half beat that leaves it the time)
+    let at = if keen {
+        ((b + KEEN) * 2.0 - 0.02).ceil() / 2.0
+    } else {
+        HIT
+    };
+    let t_hit = t + (at - b) * beat;
     f.brain.flugel[k].mode = Mode::Bar(Bar {
         t_hit,
         t_click,
@@ -755,7 +778,15 @@ fn begin(f: &mut Fight, k: usize) {
     f.ev(
         "fh_click",
         k as i64,
-        vec![iv(rung), fv(t_click), fv(t_hit), fv(foe[0]), fv(foe[1]), iv(code), iv(n)],
+        vec![
+            iv(rung),
+            fv(t_click),
+            fv(t_hit),
+            fv(foe[0]),
+            fv(foe[1]),
+            iv(code),
+            iv(n),
+        ],
     );
 }
 
@@ -806,6 +837,7 @@ fn touches(f: &Fight, k: usize) -> bool {
 fn bar(f: &mut Fight, k: usize, mut c: Bar) {
     let (t, beat, o) = (f.t, f.rules.beat, 1 - k);
     if lost(f, k) || (f.brain.flugel[k].me.is_none() && f.balls[k].boost > super::STAGGER && t > c.t_hit - GO * beat) {
+        f.brain.flugel[k].kept = true;
         off(f, k);
         return;
     }
@@ -1030,7 +1062,11 @@ fn shut(f: &mut Fight, k: usize, t1: f64, u: V2, far: f64, hug: bool, force: f64
     }
     let bend = f.rng.uniform(-0.5, 0.5);
     let lim = f.rules.a - radius(f, o);
-    let (far, beats) = if hug { (POP_FAR, THROWN_BEATS + 0.25) } else { (far, THROWN_BEATS) };
+    let (far, beats) = if hug {
+        (POP_FAR, THROWN_BEATS + 0.25)
+    } else {
+        (far, THROWN_BEATS)
+    };
     let (way, ropes) = curve(foe, angle(u), far, bend, lim);
     f.brain.flugel[k].does = 3;
     fly(f, k, way, ropes, beats, DMG_SLAM * force, 0.45, false, false);
@@ -1208,7 +1244,17 @@ fn curve(p: V2, a: f64, l: f64, bend: f64, lim: f64) -> (Vec<V2>, Vec<usize>) {
 
 /// The enemy is off along `way` for `beats` beats.
 #[allow(clippy::too_many_arguments)]
-fn fly(f: &mut Fight, k: usize, way: Vec<V2>, ropes: Vec<usize>, beats: f64, dmg: f64, high: f64, even: bool, kept: bool) {
+fn fly(
+    f: &mut Fight,
+    k: usize,
+    way: Vec<V2>,
+    ropes: Vec<usize>,
+    beats: f64,
+    dmg: f64,
+    high: f64,
+    even: bool,
+    kept: bool,
+) {
     let (t, o) = (f.t, 1 - k);
     let t1 = t + beats * f.rules.beat;
     let from = way[0];

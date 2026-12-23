@@ -134,7 +134,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         if !free(f, k) {
             c.post = Some(t + 1.5 * beat);
             f.brain.flugel[k].glow = Some(c);
-            f.ev("fhb_post", k as i64, vec![fv(a.copysign(foe[0])), fv(a.copysign(foe[1]))]);
+            f.ev(
+                "fhb_post",
+                k as i64,
+                vec![fv(a.copysign(foe[0])), fv(a.copysign(foe[1]))],
+            );
             return;
         }
         c.tied = true;
@@ -174,7 +178,20 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         }
         // it sits beside it, and waits
         let me = f.balls[k].p;
-        let beside = inside(geom::add(c.spot, geom::scale(U2, if me[0] - me[1] > c.spot[0] - c.spot[1] { 1.75 } else { -1.75 })), lim);
+        let beside = inside(
+            geom::add(
+                c.spot,
+                geom::scale(
+                    U2,
+                    if me[0] - me[1] > c.spot[0] - c.spot[1] {
+                        1.75
+                    } else {
+                        -1.75
+                    },
+                ),
+            ),
+            lim,
+        );
         carry_me(f, k, lerp(me, beside, 0.06));
         take(f, k, c.spot);
         let s = &mut f.brain.flugel[k];
@@ -187,7 +204,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             c.was = f.balls[k].p;
             c.from = foe;
             // each stays on the side it is on
-            c.side = if geom::dot(geom::sub(foe, c.was), U2) >= 0.0 { 1.0 } else { -1.0 };
+            c.side = if geom::dot(geom::sub(foe, c.was), U2) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             soft_blow(f, k, foe, DMG_HATCH * c.force, "hatch");
             f.ev("fhb_hatch", k as i64, vec![fv(foe[0]), fv(foe[1])]);
         }
@@ -215,7 +236,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             c.bzzt = true;
             take(f, k, lamp);
             soft_blow(f, k, lamp, DMG_BZZT * c.force, "bzzt");
-            f.ev("fhb_bzzt", k as i64, vec![fv(lamp[0]), fv(lamp[1]), fv(c.t0 + DROP * beat)]);
+            f.ev(
+                "fhb_bzzt",
+                k as i64,
+                vec![fv(lamp[0]), fv(lamp[1]), fv(c.t0 + DROP * beat)],
+            );
         }
         // it hangs there, black and white; then it hangs there; then it does not
         let v = clamp((b - DROP) / (THUD - DROP), 0.0, 1.0);

@@ -65,7 +65,11 @@ pub struct Thread {
 pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (on_beat(f, k), f.rules.beat);
     let (me, foe) = (f.balls[k].p, f.balls[1 - k].p);
-    let side = if geom::dot(geom::sub(me, foe), U2) >= 0.0 { 1.0 } else { -1.0 };
+    let side = if geom::dot(geom::sub(me, foe), U2) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let force = roll(f, k);
     let s = &mut f.brain.flugel[k];
     s.threads += 1;
@@ -145,7 +149,12 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         // round and out, and at the end only out
         let u = clamp((b - GRAB) / (LAST - GRAB), 0.0, 1.0);
         let ang = c.a0 + c.side * 1.6 * PI * smooth(u);
-        let far = mix(1.3, LONG, settle(u)) + if b > LAST { 0.35 * (b - LAST) / (PING - LAST) } else { 0.0 };
+        let far = mix(1.3, LONG, settle(u))
+            + if b > LAST {
+                0.35 * (b - LAST) / (PING - LAST)
+            } else {
+                0.0
+            };
         let p = inside(geom::add(foe, geom::scale(dirv(ang), far)), lim);
         carry_me(f, k, p);
         let s = &mut f.brain.flugel[k];
@@ -185,7 +194,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 // something has got hold of it after all
                 c.post = true;
                 f.brain.flugel[k].thread = Some(c);
-                f.ev("fha_post", k as i64, vec![fv(a.copysign(foe[0])), fv(a.copysign(foe[1]))]);
+                f.ev(
+                    "fha_post",
+                    k as i64,
+                    vec![fv(a.copysign(foe[0])), fv(a.copysign(foe[1]))],
+                );
                 return;
             }
             unhand(f, k);
@@ -228,7 +241,17 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let len = (first + 7.5).min(11.0);
             let (way, ropes) = curve(p, angle(u) + f.rng.uniform(-0.25, 0.25), len, 0.9, lim);
             f.brain.flugel[k].does = 5;
-            fly(f, k, way, ropes, END - PING - 0.05, DMG_LEG * c.force, 0.0, false, false);
+            fly(
+                f,
+                k,
+                way,
+                ropes,
+                END - PING - 0.05,
+                DMG_LEG * c.force,
+                0.0,
+                false,
+                false,
+            );
         }
     }
     if c.pinged {

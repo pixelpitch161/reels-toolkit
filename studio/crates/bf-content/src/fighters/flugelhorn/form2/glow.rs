@@ -71,7 +71,10 @@ mod kind {
 
 impl Glow {
     fn run(&self, t: f64) -> Option<&Run> {
-        self.runs.iter().rev().find(|r| t >= r.t0 + r.from * r.beat - 0.05 && t < r.end + 0.6)
+        self.runs
+            .iter()
+            .rev()
+            .find(|r| t >= r.t0 + r.from * r.beat - 0.05 && t < r.end + 0.6)
     }
 
     /// How far its fur stands on end.
@@ -97,7 +100,9 @@ impl Glow {
 
     /// The violet light in the ring (0..1).
     fn violet(&self, t: f64) -> f64 {
-        self.run(t).and_then(|r| r.lamp.map(|q| ss(0.0, 0.3, t - q.0) * (1.0 - ss(0.0, 0.3, t - r.end)))).unwrap_or(0.0)
+        self.run(t)
+            .and_then(|r| r.lamp.map(|q| ss(0.0, 0.3, t - q.0) * (1.0 - ss(0.0, 0.3, t - r.end))))
+            .unwrap_or(0.0)
     }
 }
 
@@ -109,7 +114,8 @@ fn hangs(s: &Scene<'_>, r: &Run, at: W2, t1: f64) -> P2 {
     let up = ss(0.05, 0.45, s.t - r.end);
     (
         c.0 + 2.5 * dmath::sin(3.2 * age) * (1.0 - up),
-        c.1 - 20.0 - 330.0 * (1.0 - down * down) - 330.0 * up + 9.0 * spring((age - 0.28).max(0.0), 3.0, 6.0) * ss(0.27, 0.28, age),
+        c.1 - 20.0 - 330.0 * (1.0 - down * down) - 330.0 * up
+            + 9.0 * spring((age - 0.28).max(0.0), 3.0, 6.0) * ss(0.27, 0.28, age),
     )
 }
 
@@ -118,17 +124,43 @@ fn winglet(sh: &mut Sheet, c: P2, s: f64, f: f64, k: f64, tone: Tone) {
     let to = |pts: &[P2]| -> Vec<P2> {
         spline(pts, true, 4)
             .iter()
-            .map(|q| (c.0 + k * s * (18.0 + (q.0 - 18.0) * f), c.1 + k * (q.1 - 0.35 * (1.0 - f) * (q.0 - 18.0))))
+            .map(|q| {
+                (
+                    c.0 + k * s * (18.0 + (q.0 - 18.0) * f),
+                    c.1 + k * (q.1 - 0.35 * (1.0 - f) * (q.0 - 18.0)),
+                )
+            })
             .collect()
     };
     sh.solid(
-        &to(&[(18.0, 4.0), (40.0, 1.0), (50.0, 8.0), (46.0, 20.0), (34.0, 23.0), (20.0, 13.0)]),
+        &to(&[
+            (18.0, 4.0),
+            (40.0, 1.0),
+            (50.0, 8.0),
+            (46.0, 20.0),
+            (34.0, 23.0),
+            (20.0, 13.0),
+        ]),
         [mix(tone[0], tone[2], 0.3), tone[0], tone[2]],
         1,
     );
-    sh.solid(&to(&[(17.0, -6.0), (32.0, -25.0), (52.0, -29.0), (59.0, -14.0), (44.0, 2.0), (20.0, 3.0)]), tone, 2);
+    sh.solid(
+        &to(&[
+            (17.0, -6.0),
+            (32.0, -25.0),
+            (52.0, -29.0),
+            (59.0, -14.0),
+            (44.0, 2.0),
+            (20.0, 3.0),
+        ]),
+        tone,
+        2,
+    );
     for (x, y, r) in [(47.0, -16.0, 4.0), (39.0, 12.0, 3.0)] {
-        let q = (c.0 + k * s * (18.0 + (x - 18.0) * f), c.1 + k * (y - 0.35 * (1.0 - f) * (x - 18.0)));
+        let q = (
+            c.0 + k * s * (18.0 + (x - 18.0) * f),
+            c.1 + k * (y - 0.35 * (1.0 - f) * (x - 18.0)),
+        );
         sh.oval(q, k * r * f.max(0.4), k * r, [255.0, 242.0, 160.0]);
     }
 }
@@ -136,7 +168,11 @@ fn winglet(sh: &mut Sheet, c: P2, s: f64, f: f64, k: f64, tone: Tone) {
 /// The zapper with its lower middle at `c`.
 fn zapper(sh: &mut Sheet, c: P2, bright: f64) {
     let q = |x: f64, y: f64| (c.0 + x, c.1 + y);
-    sh.solid(&[q(-26.0, -34.0), q(-14.0, -46.0), q(14.0, -46.0), q(26.0, -34.0)], CAGE, 2);
+    sh.solid(
+        &[q(-26.0, -34.0), q(-14.0, -46.0), q(14.0, -46.0), q(26.0, -34.0)],
+        CAGE,
+        2,
+    );
     sh.rect(c.0 - 22.0, c.1 - 34.0, 45, 58, [34.0, 26.0, 78.0]);
     // three fat tubes, and the fine wire before them
     for i in -1..=1 {
@@ -157,7 +193,11 @@ pub(super) fn spark(arr: &mut Pix, a: P2, b: P2, seed: u64, col: V3) {
     let pts: Vec<P2> = (0..=n)
         .map(|i| {
             let u = f64::from(i) / f64::from(n);
-            let w = if i == 0 || i == n { 0.0 } else { 0.34 * (rnd(seed, i as u64) - 0.5) };
+            let w = if i == 0 || i == n {
+                0.0
+            } else {
+                0.34 * (rnd(seed, i as u64) - 0.5)
+            };
             (a.0 + dx * u - dy * w, a.1 + dy * u + dx * w)
         })
         .collect();
@@ -317,7 +357,13 @@ impl Act for Glow {
         }
         // singed for a moment
         let hit = r.bzzt?.0;
-        (t > hit).then(|| mix(was, [92.0, 84.0, 104.0], 0.75 * (1.0 - ss(0.7, 1.0, (t - hit) / (3.0 * r.beat)))))
+        (t > hit).then(|| {
+            mix(
+                was,
+                [92.0, 84.0, 104.0],
+                0.75 * (1.0 - ss(0.7, 1.0, (t - hit) / (3.0 * r.beat))),
+            )
+        })
     }
 
     fn inside(&self, _p: &PictureCtx, t: f64, own: bool, arr: &mut Pix, s: P2, rp: f64) {
@@ -388,15 +434,32 @@ impl Act for Glow {
         if layer == kind::FEELERS {
             // on whatever it wears
             let singed = self.runs.iter().any(|r| r.bzzt.is_some_and(|q| t >= q.0));
-            let col = if singed { [96.0, 62.0, 74.0] } else { [226.0, 96.0, 160.0] };
+            let col = if singed {
+                [96.0, 62.0, 74.0]
+            } else {
+                [226.0, 96.0, 160.0]
+            };
             let grown = self.runs[0].hatch.map_or(1.0, |q| ((t - q.0) / 0.18).min(1.0));
             let v = super::body::speed(s, 1 - s.k, t - 0.05);
             let (lx, ly) = ((-0.03 * v.0).clamp(-9.0, 9.0), (-0.02 * v.1).clamp(-5.0, 7.0));
             let mut sh = Sheet::new((c.0, c.1 - 46.0 * k), 34.0 * k);
             for w in [-1.0, 1.0] {
-                let q = |x: f64, y: f64, l: f64| (c.0 + k * (w * x * grown + lx * l), c.1 - k * (36.0 + y * grown - ly * l));
+                let q = |x: f64, y: f64, l: f64| {
+                    (
+                        c.0 + k * (w * x * grown + lx * l),
+                        c.1 - k * (36.0 + y * grown - ly * l),
+                    )
+                };
                 let crooked = if singed && w > 0.0 { 0.55 } else { 1.0 };
-                let pts = spline(&[q(5.0, 0.0, 0.0), q(9.0, 15.0 * crooked, 0.5), q(18.0, 21.0 * crooked, 1.0)], false, 5);
+                let pts = spline(
+                    &[
+                        q(5.0, 0.0, 0.0),
+                        q(9.0, 15.0 * crooked, 0.5),
+                        q(18.0, 21.0 * crooked, 1.0),
+                    ],
+                    false,
+                    5,
+                );
                 sh.path(&pts, 1.8, col);
                 sh.oval(pts[pts.len() - 1], 3.0, 3.0, mix(col, WHITE, 0.3));
             }
@@ -452,7 +515,11 @@ impl Act for Glow {
                     let x = rx * (1.0 - h * h).max(0.05).sqrt();
                     let y = c.1 - 3.0 * k + ry * h;
                     let tilt = 5.0 * k * if i % 2 == 0 { 1.0 } else { -1.0 };
-                    let pts = spline(&[(c.0 - x, y - tilt), (c.0, y + 5.0 * k), (c.0 + x, y + tilt)], false, 6);
+                    let pts = spline(
+                        &[(c.0 - x, y - tilt), (c.0, y + 5.0 * k), (c.0 + x, y + tilt)],
+                        false,
+                        6,
+                    );
                     sh.path(&pts, 4.4 * k, SILK[2]);
                     let up: Vec<P2> = pts.iter().map(|q| (q.0, q.1 - 1.0)).collect();
                     sh.path(&up, 2.8 * k, SILK[usize::from(i % 3 == 0)]);
@@ -461,7 +528,13 @@ impl Act for Glow {
                 if w > 0.35 {
                     // light through the cracks
                     let q = |x: f64, y: f64| (c.0 + k * x, c.1 + k * y);
-                    let pts = [q(-3.0, -36.0), q(4.0, -24.0), q(-4.0, -12.0), q(5.0, 0.0), q(-2.0, 12.0)];
+                    let pts = [
+                        q(-3.0, -36.0),
+                        q(4.0, -24.0),
+                        q(-4.0, -12.0),
+                        q(5.0, 0.0),
+                        q(-2.0, 12.0),
+                    ];
                     let m = 1 + (4.0 * ss(0.35, 0.95, w)) as usize;
                     for w in pts[..m.min(5)].windows(2) {
                         line(arr, w[0], w[1], 4.4, INK, 1.0);
@@ -507,7 +580,16 @@ impl Act for Glow {
                 if age < 0.11 {
                     burst(arr, q, 40.0 * (0.7 + 2.7 * age), 10, 0.2, [255.0, 206.0, 234.0]);
                 }
-                specks(arr, q, age, 0.7, 22, 76.0, 300, &[SILK[0], WHITE, [255.0, 170.0, 214.0]]);
+                specks(
+                    arr,
+                    q,
+                    age,
+                    0.7,
+                    22,
+                    76.0,
+                    300,
+                    &[SILK[0], WHITE, [255.0, 170.0, 214.0]],
+                );
             }
             kind::WINGS => {
                 let Some((t1, _)) = r.hatch else { return };
@@ -521,7 +603,11 @@ impl Act for Glow {
                 } else {
                     [base, mix(base, WHITE, 0.5), mix(base, INK, 0.35)]
                 };
-                let f = if singed { 0.85 } else { 0.78 + 0.22 * dmath::cos(TAU * 3.0 * b) };
+                let f = if singed {
+                    0.85
+                } else {
+                    0.78 + 0.22 * dmath::cos(TAU * 3.0 * b)
+                };
                 let mut sh = Sheet::new(c, 78.0 * k);
                 for w in [-1.0, 1.0] {
                     winglet(&mut sh, c, w, f, k * 1.12 * grown.max(0.05), tone);
@@ -603,11 +689,20 @@ impl Glow {
                     let a = TAU * i as f64 / n as f64 + 0.5 * rnd(j, i);
                     let d = (dmath::cos(a), dmath::sin(a));
                     let l = 1.0 + 0.55 * rnd(j + 7, i);
-                    let (p, w) = ((c.0 + rp * d.0, c.1 + rp * d.1), (c.0 + rp * (1.0 + 0.6 * l) * d.0, c.1 + rp * (1.0 + 0.6 * l) * d.1));
+                    let (p, w) = (
+                        (c.0 + rp * d.0, c.1 + rp * d.1),
+                        (c.0 + rp * (1.0 + 0.6 * l) * d.0, c.1 + rp * (1.0 + 0.6 * l) * d.1),
+                    );
                     spark(arr, p, w, 31 * j + i, [170.0, 190.0, 255.0]);
                 }
                 for (i, x) in [-14.0, 0.0, 14.0].into_iter().enumerate() {
-                    spark(arr, (q.0 + x, q.1 + 6.0), (c.0 + 0.7 * x, c.1 - 0.6 * rp), 17 * j + i as u64, [255.0, 250.0, 190.0]);
+                    spark(
+                        arr,
+                        (q.0 + x, q.1 + 6.0),
+                        (c.0 + 0.7 * x, c.1 - 0.6 * rp),
+                        17 * j + i as u64,
+                        [255.0, 250.0, 190.0],
+                    );
                 }
             }
         }
@@ -619,18 +714,31 @@ impl Glow {
                     if (0.0..1.0).contains(&v) {
                         let g = px(s.cam(), s.was(1 - s.k, t - 0.5 * v), R + s.foe_z);
                         let x = 6.0 * dmath::sin(TAU * (v + 0.3 * f64::from(i)));
-                        puff(arr, (g.0 + x, g.1 - 26.0 - 40.0 * v), 7.0 * (1.0 - v), [120.0, 112.0, 134.0], 1.0);
+                        puff(
+                            arr,
+                            (g.0 + x, g.1 - 26.0 - 40.0 * v),
+                            7.0 * (1.0 - v),
+                            [120.0, 112.0, 134.0],
+                            1.0,
+                        );
                     }
                 }
             }
-
         }
         if let Some((t2, g)) = r.thud {
             dust_ring(arr, s.cam(), g, t - t2, 0.5, 10, 1.4, 340);
             let c = px(s.cam(), g, 0.6);
             // what is left of its wings
-            specks(arr, c, t - t2, 0.9, 18, 60.0, 341, &[[92.0, 70.0, 78.0], [140.0, 116.0, 120.0], [255.0, 170.0, 214.0]]);
+            specks(
+                arr,
+                c,
+                t - t2,
+                0.9,
+                18,
+                60.0,
+                341,
+                &[[92.0, 70.0, 78.0], [140.0, 116.0, 120.0], [255.0, 170.0, 214.0]],
+            );
         }
-
     }
 }

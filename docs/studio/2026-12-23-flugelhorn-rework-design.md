@@ -47,6 +47,8 @@ One bar an attack; four bars to a round. The ladder climbs only when an attack l
   CLICK, right in front of its nose: BONK.
 - **Miss:** it goes on into the nearest corner post, which lights up for a bar, and comes back off it for a second try.
 - A blow in the middle of the load hardly moves it: its head stays where it was, the body swings under it.
+- **Kept from its lamp** (a wave, a hook, a fist took it along): it has seen the light all the while. The moment it is free it goes, straight,
+  one beat from click to BONK. Without this the UKULELE, whose waves take it along in every bar, was never hit at all.
 
 ## 2. LV2 special: LOOSE THREAD (eight beats)
 
@@ -96,7 +98,9 @@ Nothing reaches the moth while it is up there.
 ## Endings
 
 - **Win:** the enemy's lamp is out. Dark. The moth turns to the viewer, with a phone's bright rectangle in each eye, and flies at the inside of the
-  screen: *tink, tink*. CLICK: which is the fight's first sound.
+  screen: *tink, tink*.
+  CLICK, its lamp on the floor is on again, and it goes back and hugs it. Then the lamp flickers, and there is that light again: up to three
+  times, quicker each time, as long as the video lasts.
 - **Loss:** it comes down like a leaf. A drinking glass is put over it, a postcard with the moon on it is slid underneath, and it is carried out.
 
 ## Sound
@@ -110,7 +114,7 @@ All floats are ring units and seconds of the fight's clock. `t…` are times on 
 
 | event | data after the fighter |
 |---|---|
-| `fh_click` | rung (1 amber, 2 yellow, 3 white), t0 (the bar's first beat), t_hit, x, y (the enemy), way (0 straight, 1 orbit, 2 point-blank) |
+| `fh_click` | rung (1 amber, 2 yellow, 3 white), t0 (the bar's first beat), t_hit, x, y (the enemy), way (0 straight, 1 orbit, 2 a loose contact, 3 the light comes back on), n (which one; 0 for way 3) |
 | `fh_load` | sx, sy (the launch spot), side (-1 left of the lamp on the screen, 1 right) |
 | `fh_go` | x, y, tx, ty, t_hit |
 | `fh_loose` | t_back (when the light comes on again) |
@@ -118,16 +122,16 @@ All floats are ring units and seconds of the fight's clock. `t…` are times on 
 | `fh_bonk` | x, y (the enemy), ux, uy (which way it flies), big (0 the first, small one of two; 1; 2 the second try), rung |
 | `fh_hug` | t_pop |
 | `fh_pop` | x, y, ux, uy |
-| `fh_dark` | t_end (the dark bar: the moth lies on the floor) |
+| `fh_dark` | t_clap, t_end (the dark bar: the moth lies on the floor, and claps shut from below) |
 | `fh_clap` | x, y, hit |
 | `fh_miss` | x, y |
 | `fh_post` | x, y (the corner post it ran into), until |
 | `fh_fly` | t0, t1 (the enemy's flight), `fh_slam`: x, y, leg; `fh_land`: x, y |
 | `fh_off` | (whatever it was at is broken off) |
-| `fh_pose` | 30 a second: doing, wings (0 open to 1 shut), its height, the enemy's height, what the enemy does, spin, gone |
-| `fha_start` | t0, beat, n (which one) · `fha_on` x, y · `fha_thread` t, side · `fha_row` n · `fha_sleeve` x, y, n · `fha_last` t_ping · `fha_ping` x, y, ux, uy · `fha_post` x, y · `fha_end` n |
+| `fh_pose` | 30 a second: doing, wings (0 open to 1 shut), its height, the enemy's height, what the enemy does, spin, gone. Doing: 0 nothing, 1 the CLICK, 2 it loads, 3 it flies, 4 round the lamp, 5 it hangs in the dark, 6 shut round the glass, 7 thrown back, 8 at the post, 9 flat on the floor, 10 to 12 its specials |
+| `fha_start` | t0, beat, n (which one) · `fha_on` x, y · `fha_thread` t, side · `fha_row` n · `fha_sleeve` x, y, n · `fha_last` t_ping (when the last stitch gives) · `fha_ping` x, y, ux, uy · `fha_post` x, y · `fha_end` n |
 | `fhb_start` | t0, beat, n, from (0 with the cocoon, 3 without) · `fhb_cocoon` x, y · `fhb_hatch` x, y · `fhb_lamp` x, y · `fhb_bzzt` x, y, until · `fhb_thud` x, y · `fhb_too` x, y · `fhb_post` x, y · `fhb_end` |
-| `fhc_start` | t0, beat · `fhc_up` · `fhc_tonk` n, side · `fhc_slab` x, y, hit, side · `fhc_clap` x, y, hit · `fhc_tilt` · `fhc_crash` x, y, hit · `fhc_hug` · `fhc_end` |
+| `fhc_start` | t0, beat · `fhc_up` · `fhc_tonk` n, side · `fhc_slab` x, y, hit, side · `fhc_clap` x, y, hit · `fhc_tilt` t_falls, t_crash · `fhc_crash` x, y, hit · `fhc_hug` · `fhc_end` |
 
 Hits: `bonk`, `wing`, `pop`, `clap`, `sleeve`, `ping`, `hatch`, `bzzt`, `thud`, `slab`, `lamp`, `rope_slam`.
 

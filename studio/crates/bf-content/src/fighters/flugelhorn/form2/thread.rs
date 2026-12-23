@@ -11,7 +11,8 @@ use super::act::{Act, Scene, is};
 use super::body::{Held, eyes, heading, speed};
 use super::draw::{dust_ring, spring};
 use super::kit::{
-    CREAM, INK, P2, Pix, Sheet, W2, WHITE, WOOL, burst, deep, dist, lerp, line, mix, px, rnd, specks, spline, ss, turned,
+    CREAM, INK, P2, Pix, Sheet, W2, WHITE, WOOL, burst, deep, dist, lerp, line, mix, px, rnd, specks, spline, ss,
+    turned,
 };
 
 /// Beats from the start (`bf_sim::brain::flugel::thread`).
@@ -133,7 +134,14 @@ fn empty(sh: &mut Sheet, c: P2, k: f64, flap: f64, th: f64) {
         let a = if s > 0.0 { 0.0 } else { dmath::PI } + th;
         sleeve(sh, on(15.0 * s, -11.0), a - s * flap, 27.0, 6.0, k);
     }
-    let body = [(-18.0, -17.0), (-7.0, -19.0), (7.0, -19.0), (18.0, -17.0), (19.0, 17.0), (-19.0, 17.0)];
+    let body = [
+        (-18.0, -17.0),
+        (-7.0, -19.0),
+        (7.0, -19.0),
+        (18.0, -17.0),
+        (19.0, 17.0),
+        (-19.0, 17.0),
+    ];
     let pts: Vec<P2> = body.iter().map(|q| on(q.0, q.1)).collect();
     sh.solid(&pts, WOOL, 2);
     for y in -16..16_i32 {
@@ -241,7 +249,11 @@ impl Act for Thread {
         } else if b < PING {
             let v = speed(s, s.k, s.t);
             let away = heading((-d.0, -d.1));
-            let going = if (v.0 * v.0 + v.1 * v.1).sqrt() > 25.0 { heading(v) } else { away };
+            let going = if (v.0 * v.0 + v.1 * v.1).sqrt() > 25.0 {
+                heading(v)
+            } else {
+                away
+            };
             // at the last stitch it only pulls, with all it has
             let u = ss(LAST - 0.25, LAST + 0.05, b);
             let mut w = (going - away).rem_euclid(TAU);
@@ -315,7 +327,13 @@ impl Act for Thread {
                 let y = c.1 - 330.0 * (1.0 - u * u) - 4.0;
                 let sway = (1.0 - u) * 9.0 * dmath::sin(9.0 * u);
                 let mut sh = Sheet::new((c.0 + sway, y), 52.0 * k);
-                empty(&mut sh, (c.0 + sway, y), k, 0.9 * (1.0 - 0.6 * u) + 0.25 * dmath::sin(26.0 * u), 0.02 * sway);
+                empty(
+                    &mut sh,
+                    (c.0 + sway, y),
+                    k,
+                    0.9 * (1.0 - 0.6 * u) + 0.25 * dmath::sin(26.0 * u),
+                    0.02 * sway,
+                );
                 sh.stamp(arr, s.pale);
             }
             kind::BEHIND | kind::WORN => self.worn(s, r, arr, layer == kind::BEHIND),
@@ -347,8 +365,16 @@ impl Act for Thread {
                 let y = r.hem(t);
                 let spin = s.pose.spin * TAU;
                 let x = 21.0 * (0.4 + 0.6 * dmath::cos(spin).abs()) * -side.signum();
-                let from = if taut > 0.0 { (c.0 + k * 20.0 * -v.0 / l, c.1 + k * -10.0) } else { (c.0 - k * x, c.1 + k * y) };
-                let hum = if taut > 0.9 { 1.6 * dmath::sin(TAU * 14.0 * t) } else { 0.0 };
+                let from = if taut > 0.0 {
+                    (c.0 + k * 20.0 * -v.0 / l, c.1 + k * -10.0)
+                } else {
+                    (c.0 - k * x, c.1 + k * y)
+                };
+                let hum = if taut > 0.9 {
+                    1.6 * dmath::sin(TAU * 14.0 * t)
+                } else {
+                    0.0
+                };
                 wool(arr, from, to, 5.0 * (1.0 - taut) + hum, 6.0 - 5.0 * taut, t);
                 // its feet hold it
                 super::kit::round(to, 3.6, 3.0, |x, y, _| super::kit::put(arr, x, y, CREAM, 1.0));
@@ -396,7 +422,10 @@ impl Act for Thread {
                             let pts: Vec<P2> = (0..=9)
                                 .map(|j| {
                                     let a = a0 + h + 0.15 * f64::from(j);
-                                    (c.0 + q * rp * dmath::cos(a), c.1 + 0.3 * rp + 0.5 * q * rp * dmath::sin(a))
+                                    (
+                                        c.0 + q * rp * dmath::cos(a),
+                                        c.1 + 0.3 * rp + 0.5 * q * rp * dmath::sin(a),
+                                    )
                                 })
                                 .collect();
                             for w in pts.windows(2) {
@@ -495,7 +524,11 @@ impl Thread {
                     let row = y as f64 / k + 23.0;
                     let mut col = knit(u, row);
                     if q > rr - 2.0 {
-                        col = if x + y < 0 { mix(col, WHITE, 0.35) } else { mix(col, WOOL[2], 0.6) };
+                        col = if x + y < 0 {
+                            mix(col, WHITE, 0.35)
+                        } else {
+                            mix(col, WOOL[2], 0.6)
+                        };
                     }
                     // the row that is going
                     if y as f64 > hem * k - 2.2 {

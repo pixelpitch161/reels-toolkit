@@ -79,7 +79,11 @@ impl Poses {
             since: e.t,
         };
         if let Some(q) = self.0.last() {
-            (p.before, p.since) = if q.does == p.does { (q.before, q.since) } else { (q.does, e.t) };
+            (p.before, p.since) = if q.does == p.does {
+                (q.before, q.since)
+            } else {
+                (q.does, e.t)
+            };
         }
         self.0.push(p);
     }

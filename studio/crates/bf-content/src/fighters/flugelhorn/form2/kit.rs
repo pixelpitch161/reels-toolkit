@@ -111,7 +111,11 @@ pub(super) struct Sheet {
 impl Sheet {
     /// A sheet round `c`, `r` pixels to every side.
     pub(super) fn new(c: P2, r: f64) -> Sheet {
-        let c = if c.0.is_finite() && c.1.is_finite() { c } else { (-999.0, -999.0) };
+        let c = if c.0.is_finite() && c.1.is_finite() {
+            c
+        } else {
+            (-999.0, -999.0)
+        };
         let n = (2.0 * r).ceil() as i64;
         Sheet {
             x0: (c.0 - r).floor() as i64,
@@ -283,7 +287,8 @@ impl Sheet {
                     near.then_some(INK)
                 });
                 if let Some(c) = col {
-                    img.px_mut(u, v).copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
+                    img.px_mut(u, v)
+                        .copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
                 }
             }
         }
@@ -363,7 +368,10 @@ pub(super) fn specks(arr: &mut Pix, c: P2, age: f64, life: f64, n: usize, reach:
         let a = TAU * (i as f64 + rnd(s, 1)) / n as f64;
         let far = reach * (0.35 + 0.65 * rnd(s, 2)) * go;
         // it hangs in the air, and sinks
-        let p = (c.0 + far * dmath::cos(a), c.1 + 0.8 * far * dmath::sin(a) + 14.0 * u * u);
+        let p = (
+            c.0 + far * dmath::cos(a),
+            c.1 + 0.8 * far * dmath::sin(a) + 14.0 * u * u,
+        );
         let k = 1 + (3.0 * rnd(s, 3) * (1.0 - 0.6 * u)) as i64;
         let (x, y) = (p.0.round() as i64, p.1.round() as i64);
         for yy in y - 1..=y + k {

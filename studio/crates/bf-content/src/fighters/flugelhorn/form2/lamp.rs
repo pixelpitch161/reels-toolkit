@@ -59,7 +59,8 @@ impl Lamp {
 
     pub(super) fn at(&self, t: f64) -> (Lit, f64) {
         let i = self.life.partition_point(|q| q.0 <= t);
-        i.checked_sub(1).map_or((Lit::Off, 0.0), |i| (self.life[i].1, self.life[i].0))
+        i.checked_sub(1)
+            .map_or((Lit::Off, 0.0), |i| (self.life[i].1, self.life[i].0))
     }
 
     /// The colour of its light at `t`, if it is lit.
@@ -136,13 +137,28 @@ pub(super) fn shade(sh: &mut Sheet, at: P2, k: f64, lit: bool, tilt: f64, t: f64
     for i in 0..6 {
         let y = (3.0 * f64::from(i) + 3.0) * k + tug;
         let x = sw * y;
-        sh.rect(top.0 + x, top.1 + y, 2, 2, if lit { [250.0, 236.0, 190.0] } else { [206.0, 196.0, 172.0] });
+        sh.rect(
+            top.0 + x,
+            top.1 + y,
+            2,
+            2,
+            if lit {
+                [250.0, 236.0, 190.0]
+            } else {
+                [206.0, 196.0, 172.0]
+            },
+        );
     }
     let y = 22.0 * k + tug;
     sh.oval((top.0 + sw * y + 0.5, top.1 + y), 2.4, 3.2, gold);
     sh.solid(&[on(-w1, -h), on(w1, -h), on(w2, 0.0), on(-w2, 0.0)], tone, 2);
     for q in [-0.62, -0.22, 0.22, 0.62] {
-        sh.line(on(w1 * q, -h + 2.0), on(w2 * q, -2.0), 1.0, if lit { [255.0, 150.0, 96.0] } else { tone[2] });
+        sh.line(
+            on(w1 * q, -h + 2.0),
+            on(w2 * q, -2.0),
+            1.0,
+            if lit { [255.0, 150.0, 96.0] } else { tone[2] },
+        );
     }
     sh.line(on(-w1, -h + 1.0), on(w1, -h + 1.0), 2.2, gold);
     sh.line(on(-w2, 0.0), on(w2, 0.0), 2.6, gold);
@@ -150,7 +166,17 @@ pub(super) fn shade(sh: &mut Sheet, at: P2, k: f64, lit: bool, tilt: f64, t: f64
     let mut x = -w2 + 1.5;
     while x < w2 {
         let q = on(x, 2.4);
-        sh.rect(q.0, q.1, 2, 3, if lit { [255.0, 236.0, 150.0] } else { [222.0, 170.0, 70.0] });
+        sh.rect(
+            q.0,
+            q.1,
+            2,
+            3,
+            if lit {
+                [255.0, 236.0, 150.0]
+            } else {
+                [222.0, 170.0, 70.0]
+            },
+        );
         x += 4.0;
     }
 }
@@ -160,7 +186,10 @@ pub(super) fn rays(arr: &mut Pix, c: P2, r: f64, col: V3, turn: f64) {
     for i in 0..6 {
         let a = [0.0_f64, 26.0, 52.0, 128.0, 154.0, 180.0][i].to_radians() + turn;
         let d = (dmath::cos(a), dmath::sin(a));
-        let (p, q) = ((c.0 + r * d.0, c.1 + r * d.1), (c.0 + 1.24 * r * d.0, c.1 + 1.24 * r * d.1));
+        let (p, q) = (
+            (c.0 + r * d.0, c.1 + r * d.1),
+            (c.0 + 1.24 * r * d.0, c.1 + 1.24 * r * d.1),
+        );
         line(arr, p, q, 4.4, INK, 1.0);
         line(arr, p, q, 2.2, mix(col, WHITE, 0.25), 1.0);
     }
@@ -259,7 +288,7 @@ impl Act for Lamp {
                 let to = mix(glow, [236.0, 176.0, 84.0], if black { 0.6 } else { 0.0 });
                 mix(*q, to.map(|x| x * l.clamp(0.75, 1.1)), a * u)
             } else {
-                mix(*q, NIGHT.map(|x| x * l.clamp(0.6, 1.0)), 0.4 * u)
+                mix(*q, NIGHT.map(|x| x * l.clamp(0.6, 1.0)), 0.19 * u)
             };
         }
     }
@@ -302,7 +331,13 @@ impl Act for Lamp {
                     for i in 0..3 {
                         let v = ((t - t0) * 0.9 + 0.33 * f64::from(i)).fract();
                         let x = c.0 + 4.0 * dmath::sin(TAU * (v + 0.3 * f64::from(i))) + 9.0 * (f64::from(i) - 1.0);
-                        puff(arr, (x, c.1 - 46.0 * k - 34.0 * v), 5.5 * (1.0 - 0.6 * v), [170.0, 162.0, 184.0], 1.0);
+                        puff(
+                            arr,
+                            (x, c.1 - 46.0 * k - 34.0 * v),
+                            5.5 * (1.0 - 0.6 * v),
+                            [170.0, 162.0, 184.0],
+                            1.0,
+                        );
                     }
                 }
             }
@@ -323,7 +358,15 @@ impl Act for Lamp {
                         sh.ball((c.0, c.1 + 1.0), 8.0, 9.0, [GLOW[2], WHITE, GLOW[1]], 2);
                         let u = (age / 0.12).min(1.0);
                         let lean = 0.25 * spring(age, 4.0, 5.0);
-                        shade(&mut sh, (c.0, c.1 - 2.0 - 14.0 * (1.0 - u)), 0.62, true, lean - 0.1, t, age);
+                        shade(
+                            &mut sh,
+                            (c.0, c.1 - 2.0 - 14.0 * (1.0 - u)),
+                            0.62,
+                            true,
+                            lean - 0.1,
+                            t,
+                            age,
+                        );
                         sh.stamp(arr, s.pale);
                         rays(arr, (c.0, c.1 + 2.0), 15.0, GLOW[2], 0.0);
                     }
@@ -351,4 +394,3 @@ impl Act for Lamp {
         }
     }
 }
-

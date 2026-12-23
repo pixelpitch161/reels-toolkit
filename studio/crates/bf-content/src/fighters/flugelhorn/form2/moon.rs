@@ -14,8 +14,8 @@ use super::act::{Act, Ball, Pose, Scene, is, was};
 use super::body::{Body, Held, eyes};
 use super::draw::{dust_ring, spring};
 use super::kit::{
-    CAGE, FUR, INK, MOON, NIGHT, P2, Pix, SAGE, SPOT, Sheet, W2, WHITE, WINE, burst, deep, edge, fill, lerp, line, mix, px,
-    rnd, specks, ss,
+    CAGE, FUR, INK, MOON, NIGHT, P2, Pix, SAGE, SPOT, Sheet, W2, WHITE, WINE, burst, deep, edge, fill, lerp, line, mix,
+    px, rnd, specks, ss,
 };
 use super::moth::Wings;
 
@@ -80,7 +80,9 @@ impl Moon {
 
     /// How dark it is (0..1); how much of the moon's light there is.
     fn dark(&self, t: f64) -> f64 {
-        self.b(t).map_or(0.0, |b| ss(0.0, 0.35, b) * (1.0 - ss(OUT + 0.25, OUT + 0.9, b)) * (1.0 - ss(0.0, 0.3, t - self.end)))
+        self.b(t).map_or(0.0, |b| {
+            ss(0.0, 0.35, b) * (1.0 - ss(OUT + 0.25, OUT + 0.9, b)) * (1.0 - ss(0.0, 0.3, t - self.end))
+        })
     }
 
     fn shine(&self, t: f64) -> f64 {
@@ -130,7 +132,11 @@ impl Moon {
         let k = k * (1.0 - 0.72 * falls * falls);
         let up = self.lifted(b);
         let breath = 1.0 - 0.05 * (0.5 - 0.5 * dmath::cos(TAU * 0.5 * b));
-        let swing = if b > TILT { 0.16 * dmath::sin(TAU * 0.75 * (b - TILT)) * (1.0 - falls) } else { 0.0 };
+        let swing = if b > TILT {
+            0.16 * dmath::sin(TAU * 0.75 * (b - TILT)) * (1.0 - falls)
+        } else {
+            0.0
+        };
         Some(Wings {
             c: (lerp(mid.0, at.0, falls * falls), lerp(mid.1 + LOW, at.1, falls * falls)),
             k,
@@ -199,10 +205,20 @@ fn disc(sh: &mut Sheet, c: P2, r: f64, th: f64, lamp: f64) {
         // the cap it hangs on
         let y = -0.86 - 0.3 * lamp;
         sh.solid(&[on(-0.36, y), on(0.36, y), on(0.44, -0.8), on(-0.44, -0.8)], CAGE, 2);
-        sh.solid(&[on(-0.16, y - 0.2), on(0.16, y - 0.2), on(0.2, y), on(-0.2, y)], [SPOT, WHITE, [190.0, 140.0, 50.0]], 1);
+        sh.solid(
+            &[on(-0.16, y - 0.2), on(0.16, y - 0.2), on(0.2, y), on(-0.2, y)],
+            [SPOT, WHITE, [190.0, 140.0, 50.0]],
+            1,
+        );
     }
     sh.ball(c, r, r, MOON, 3);
-    for (x, y, q) in [(-0.35, -0.3, 0.24), (0.36, -0.12, 0.15), (0.05, 0.42, 0.2), (-0.5, 0.3, 0.1), (0.3, -0.56, 0.1)] {
+    for (x, y, q) in [
+        (-0.35, -0.3, 0.24),
+        (0.36, -0.12, 0.15),
+        (0.05, 0.42, 0.2),
+        (-0.5, 0.3, 0.1),
+        (0.3, -0.56, 0.1),
+    ] {
         let p = on(x, y);
         sh.oval((p.0 + 1.0, p.1 + 1.0), q * r, q * r, MOON[1]);
         sh.oval(p, q * r, q * r, MOON[2]);
@@ -224,7 +240,10 @@ impl Act for Moon {
                 self.end = f64::INFINITY;
             }
             "fhc_tonk" => self.sides.push(e.f(4)),
-            "fhc_slab" => self.slabs.push(Slab { side: e.f(6), ..slab(5) }),
+            "fhc_slab" => self.slabs.push(Slab {
+                side: e.f(6),
+                ..slab(5)
+            }),
             "fhc_clap" => self.clap = Some(slab(5)),
             "fhc_crash" => self.crash = Some(slab(5)),
             "fhc_end" => self.end = e.t,
@@ -327,7 +346,11 @@ impl Act for Moon {
             let d = ((sx - lands[0]) * (sx - lands[0]) + (sz - lands[1]) * (sz - lands[1])).sqrt();
             let light = if d < pool { shine } else { 0.0 };
             let step = if d < 0.72 * pool || falls == 0.0 { 1.0 } else { 0.6 };
-            let lit = mix(night, MOON[0].map(|v| v * 0.98 * l), if black { 0.62 } else { 0.84 } * light * step);
+            let lit = mix(
+                night,
+                MOON[0].map(|v| v * 0.98 * l),
+                if black { 0.62 } else { 0.84 } * light * step,
+            );
             let mut to = lit;
             if shadow.is_some() {
                 if sh.get(x, y).is_some() {
@@ -490,7 +513,11 @@ impl Moon {
                 sh.solid(&pts, GHOST, 3);
             }
             // its eye comes with it
-            let e = lift(px(s.cam(), [EYE[0] * sx * S2 + EYE[1] * S2, -EYE[0] * sx * S2 + EYE[1] * S2], 0.0));
+            let e = lift(px(
+                s.cam(),
+                [EYE[0] * sx * S2 + EYE[1] * S2, -EYE[0] * sx * S2 + EYE[1] * S2],
+                0.0,
+            ));
             let r = 20.0;
             sh.oval(e, (r + 4.0) * co.max(0.3), r + 4.0, WINE);
             sh.oval(e, r * co.max(0.26), r, SPOT);
@@ -547,7 +574,11 @@ impl Moon {
             // back, and: tonk
             let x = b - t1;
             if (-0.6..0.4).contains(&x) {
-                let back = if x < 0.0 { ss(-0.6, -0.15, x) * (1.0 - ((x + 0.12) / 0.12).clamp(0.0, 1.0)) } else { 0.4 * dmath::exp(-9.0 * x) };
+                let back = if x < 0.0 {
+                    ss(-0.6, -0.15, x) * (1.0 - ((x + 0.12) / 0.12).clamp(0.0, 1.0))
+                } else {
+                    0.4 * dmath::exp(-9.0 * x)
+                };
                 let d = if i % 2 == 0 { 1.0 } else { -1.0 };
                 at = (at.0 + d * 17.0 * back, at.1 + 13.0 * back);
                 head = -0.7 * d * back;
@@ -559,7 +590,11 @@ impl Moon {
         let quick = if b > UP && b < TILT { 1.0 } else { 3.0 };
         let held = Held {
             feel: if b > TILT { -1.0 } else { 0.7 },
-            look: if b > TILT { (0.0, 1.0) } else { eyes((c.0 - at.0, c.1 - at.1 - 8.0)) },
+            look: if b > TILT {
+                (0.0, 1.0)
+            } else {
+                eyes((c.0 - at.0, c.1 - at.1 - 8.0))
+            },
             head,
             shut: if u >= 1.0 && b < TILT { 1.0 } else { 0.0 },
             open: [1.0 - 0.45 * (0.5 - 0.5 * dmath::cos(TAU * quick * b)); 2],
@@ -578,7 +613,13 @@ impl Moon {
         body.back().stamp(arr, false);
         let mut sh = Sheet::new(at, 2.0 * size);
         sh.ball(at, 1.25 * size, 1.25 * size, SAGE, 1);
-        sh.ball(at, 0.95 * size, 0.95 * size, [[226.0, 236.0, 216.0], FUR[1], [170.0, 188.0, 164.0]], 1);
+        sh.ball(
+            at,
+            0.95 * size,
+            0.95 * size,
+            [[226.0, 236.0, 216.0], FUR[1], [170.0, 188.0, 164.0]],
+            1,
+        );
         sh.stamp(arr, false);
         body.front(t).stamp(arr, false);
         for t1 in TONKS {
