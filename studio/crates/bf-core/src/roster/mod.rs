@@ -532,6 +532,12 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the OPHICLEIDE's three specials are shown by from its second form on (its rework, Dec 23, 2026: the most
+/// famous snake in the world): the apple tree, the computer game and Medusa's hair took the places of SHED SKIN,
+/// CONSTRICT and THE SERPENT, whose roster names stay form 1's.
+pub const FORBIDDEN_FRUIT: &str = "FORBIDDEN FRUIT";
+pub const SNAKE: &str = "SNAKE";
+pub const BAD_HAIR_DAY: &str = "BAD HAIR DAY";
 /// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
 /// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
 pub const JUST_TUNING: &str = "JUST TUNING";
@@ -584,6 +590,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("OPHICLEIDE", "SHED SKIN") if form >= 2 => FORBIDDEN_FRUIT,
+        ("OPHICLEIDE", "CONSTRICT") if form >= 2 => SNAKE,
+        ("OPHICLEIDE", "THE SERPENT") if form >= 2 => BAD_HAIR_DAY,
         ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,

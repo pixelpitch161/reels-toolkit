@@ -575,6 +575,7 @@ impl<'a> Fight<'a> {
             || crate::brain::glockenspiel::hushed(self, vic)
             || crate::brain::timpani::beyond(self, vic)
             || crate::brain::trombone::gone(self, vic)
+            || crate::brain::ophi::spared(self, vic, dmg, kind)
         {
             return false;
         }
@@ -599,6 +600,7 @@ impl<'a> Fight<'a> {
             d *= self.balls[vic].guard;
         }
         d = crate::brain::harp::cushioned(self, vic, d);
+        d = crate::brain::ophi::cushioned(self, vic, d);
         self.socket("damage.detuned");
         // fight.py 344 to 346: an out-of-tune attacker's hits land weaker (#37)
         let a = &self.balls[att];

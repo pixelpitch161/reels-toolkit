@@ -54,7 +54,7 @@ bar in four the rattle stops dead, half a beat of nothing, then the strike.
 
 **It grows out of its skin** (once): when the eighth key has come, the enemy's next hit lands on an empty, pale skin, and the snake, longer, sits behind the enemy. (The first form's SHED SKIN, with a reason.)
 
-**It plays dead** (exactly once in a fight, and always): after the first hit of 80 or more, or the first below half its health. The next bar it flops on its back, cream belly up, tongue out. One eye opens, looks at us; it
+**It plays dead** (exactly once in a fight, and always): after the first hit of 80 or more, or the first below half its health, or, if neither has come by then, any hit from an enemy that has less than about a third of its own left. The next bar it flops on its back, cream belly up, tongue out. One eye opens, looks at us; it
 rolls over again. That sets up the K.O.
 
 ## 2. LV2 special: FORBIDDEN FRUIT (10 beats; later ones 6)
@@ -88,7 +88,7 @@ The ring is a board of 5 x 5 squares. The ball sits on its corner square. The sn
 | 12 | **BITE** (60). Its keys clap in one wave round the whole route. |
 | 13 | **POP** (110): the enemy leaves the board like a cork. The board drops away. |
 
-All or nothing: if it bites the enemy, it leaves the board with all eleven keys. If the enemy has done it 200 or more meanwhile, it bites **its own ball** (60), and is back to four.
+All or nothing: if it bites the enemy, it leaves the board with all eleven keys. If the enemy has done it 140 or more meanwhile, it bites **its own ball** (60), and is back to four.
 
 ## 4. LOW special: BAD HAIR DAY (14 beats, once)
 

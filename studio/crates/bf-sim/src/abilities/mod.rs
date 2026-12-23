@@ -139,6 +139,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::baritone::holds(fight, 1 - k)
         || crate::brain::harp::taken(fight, k, ab)
         || crate::brain::harp::holds(fight, 1 - k)
+        || crate::brain::ophi::taken(fight, k, ab)
+        || crate::brain::ophi::holds(fight, 1 - k)
         || crate::brain::acoustic::taken(fight, k, ab)
         || crate::brain::acoustic::holds(fight, 1 - k)
         || crate::brain::trombone::taken(fight, k, ab)
@@ -146,7 +148,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
-            AbilityKind::Constrict => !serpent::can_constrict(fight, k),
+            AbilityKind::Constrict => !crate::brain::ophi::on(fight, k) && !serpent::can_constrict(fight, k),
             _ => false,
         }
 }
@@ -205,6 +207,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::harp::on(fight, k) && !crate::brain::harp::takes(fight, k, &ab.kind) {
         // the second form's Harp has its own three specials and no other
+        return;
+    }
+    if crate::brain::ophi::on(fight, k) && !crate::brain::ophi::takes(fight, k, &ab.kind) {
+        // the second form's Ophicleide has its own three specials and no other
         return;
     }
     if crate::brain::acoustic::on(fight, k) && !crate::brain::acoustic::takes(fight, k, &ab.kind) {
@@ -271,6 +277,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::timpani::fire(fight, k, ab)
         || crate::brain::baritone::fire(fight, k, ab)
         || crate::brain::harp::fire(fight, k, ab)
+        || crate::brain::ophi::fire(fight, k, ab)
         || crate::brain::acoustic::fire(fight, k, ab)
         || crate::brain::trombone::fire(fight, k, ab)
     {

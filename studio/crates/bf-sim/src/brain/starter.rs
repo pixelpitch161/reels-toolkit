@@ -367,6 +367,7 @@ pub fn latest_form(name: &str) -> i64 {
         "BARITONE HORN" => super::baritone::FORM,
         "TIMPANI" => super::timpani::FORM,
         "HARP" => super::harp::FORM,
+        "OPHICLEIDE" => super::ophi::FORM,
         "ACOUSTIC" => super::acoustic::FORM,
         _ => 1,
     }

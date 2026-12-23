@@ -33,6 +33,7 @@ pub mod glockenspiel;
 pub mod harp;
 pub mod horn;
 pub mod lab;
+pub mod ophi;
 pub mod pacing;
 pub mod piccolo;
 pub mod recorder;
@@ -226,6 +227,8 @@ pub struct State {
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// What an OPHICLEIDE in its second form remembers, per fighter, with its specials.
+    pub ophi: [ophi::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
@@ -273,6 +276,7 @@ impl State {
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            ophi: [ophi::State::default(), ophi::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
         }
