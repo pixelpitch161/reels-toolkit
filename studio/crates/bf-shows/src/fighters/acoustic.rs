@@ -1229,7 +1229,7 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
     let hole = mouth(s);
     // -- the guitar: down out of the dark, shaken, slapped, tipped out, gone
     let comes = eio(s.on(-4.0, -3.05));
-    let goes = ei(seg(n, 1.3, 2.4));
+    let goes = ei(seg(n, 0.45, 1.6));
     let mut shake = 0.0;
     for k in [-3.0, -2.5, -2.0, -1.5] {
         if s.b >= k {
@@ -1237,7 +1237,7 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
         }
     }
     let slap = fade((s.now + s.beat).max(0.0), 0.25) * f64::from(u8::from(s.b >= -1.0));
-    let tip = eio(s.on(-0.9, -0.45)) * (1.0 - seg(n, 1.2, 2.0));
+    let tip = eio(s.on(-0.9, -0.45)) * (1.0 - eio(seg(n, 0.35, 1.2)));
     let roll = dir * (0.05 + 0.13 * shake + 0.5 * tip);
     let high = 15.5 * (1.0 - comes + goes);
     let at = (hole.0 + 0.9 * shake * dir, hole.1 - high - 1.3 * slap);
@@ -1247,7 +1247,7 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
             (-p.1, p.0 - HOLE * GIANT / 1.35)
         });
         // out of the dark, and back into it
-        t.tint(hex(0x1a1428), 0.85 * (1.0 - s.on(-3.6, -2.7)).max(seg(n, 1.5, 2.3)));
+        t.tint(hex(0x1a1428), 0.85 * (1.0 - s.on(-3.6, -2.7)).max(seg(n, 0.7, 1.5)));
         fx.tool(t);
     }
     // -- a coin; nothing; the other sock; nothing
@@ -1360,7 +1360,7 @@ fn buried(s: &Strike) -> Option<&Blow> {
 fn lands(s: &Strike) -> f64 {
     let Some(on) = buried(s) else { return 99.0 };
     let over = (s.blows.iter().filter(|b| b.ball == on.ball)).map(|b| 0.5 * b.slot as f64 + 0.6);
-    over.fold(2.0, f64::max).min(3.4)
+    over.fold(2.0, f64::max).min(if on.last { 3.9 } else { 3.4 })
 }
 
 /// The fourth time he shakes it nothing comes out, but the red one goes off his own head. Up it goes, everybody forgets
