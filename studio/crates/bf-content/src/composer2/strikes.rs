@@ -548,7 +548,8 @@ impl Figures<'_> {
     /// The strikes of `turn`'s blows by this side's shooter with the attack `call`, each with what rings on after it.
     pub fn strikes(&self, turn: &BarTurn, call: &Call) -> Result<Vec<Told>, ContentError> {
         let beat = self.beat();
-        let own = |b: &&Blow| b.force != Force::GoesOff && b.by == turn.side;
+        let one = turn.hit_bar() as f64 * self.score.bar;
+        let own = |b: &&Blow| b.t > one - 1e-6 && b.by == turn.side;
         let mine: Vec<&Blow> = turn.blows.iter().filter(own).collect();
         let Some(first) = mine.first() else {
             return Ok(Vec::new());
@@ -677,13 +678,14 @@ impl Figures<'_> {
         Ok(out)
     }
 
-    /// The strike of what this side left on a ball and what goes off at `t` as the next turn aims: the blow it saved up.
-    pub fn goes_off(&self, t: f64, call: Option<&Call>) -> Result<Told, ContentError> {
+    /// The strike of what this side left on a ball and what goes off at `t` as the next turn aims: the blow it saved up,
+    /// and after it, `i` steps on, the ring that reaches the balls beside it.
+    pub fn goes_off(&self, t: f64, call: Option<&Call>, i: i32) -> Result<Told, ContentError> {
         let tones = self.tones(call, t)?;
         Ok(Told {
             ways: self.sheet.heavy_hit.to_vec(),
             hard: true,
-            ..Told::plain(t, 0.6 * self.beat(), tones.chord(-1))
+            ..Told::plain(t, 0.45 * self.beat(), tones.chord(-1 - i))
         })
     }
 
@@ -787,13 +789,13 @@ mod tests {
     /// The turn that fires `call`, with as many blows as it lands.
     fn turn(call: &Call, bar: f64) -> BarTurn {
         let kit = kit::kit(call.shown.fighter).expect("a kit");
-        let hits = match call.shown.attack {
-            0 => kit.attack.hits,
-            n => kit.specials[n - 1].count.min(6),
+        let beats = match call.shown.attack {
+            0 => kit.attack.beats,
+            n => kit.specials[n - 1].beats,
         };
         let one = (AIM + 1) as f64 * bar;
-        let blows = (0..hits.max(1)).map(|i| Blow {
-            t: one + f64::from(i) * bar / 8.0,
+        let blows = (0..beats.len().clamp(1, 6)).map(|i| Blow {
+            t: one + i as f64 * bar / 8.0,
             force: if i == 0 { Force::Full } else { Force::Again },
             ..Blow::default()
         });

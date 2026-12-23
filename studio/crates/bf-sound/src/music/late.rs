@@ -22,8 +22,8 @@ const KO: f64 = -8.7;
 /// The build of the last bar lands on this at 0:00, and VS is this loud.
 const LANDING: f64 = -10.0;
 const VS: f64 = -10.5;
-/// A shot's bounce off the page's edge: the rim of a drum with the shooter's note.
-const BOUNCE: f64 = -20.0;
+/// What is seen to knock on a shot's way (a bounce off the page's edge): the rim of a drum with the shooter's note.
+const KNOCK: f64 = -20.0;
 /// What a blow that is not a shot's first loses, dB: a second hit; a ring running over the other balls; one that only
 /// cover takes; one that sticks; a shot flying on from a popped ball; the side's chord of two and of three.
 const AGAIN: f64 = -2.5;
@@ -59,6 +59,9 @@ const UNDER_SPECIAL: f64 = -10.0;
 /// nothing.
 const BREATH: f64 = -24.0;
 const SILENCE: f64 = -44.0;
+/// How loud the bed may get in a turn that is not one of the last, LUFS: under the call and its flight, and in the
+/// answer after the blow. A tune louder than that would take the blow its place.
+const LID: f64 = -14.5;
 /// A bus that is out, dB.
 const OUT: f64 = -60.0;
 /// The empty beat of a pop, dB.
@@ -71,6 +74,8 @@ const FINAL: [f64; 3] = [0.0, 0.8, 1.8];
 /// How long a cymbal rings, seconds: behind an ordinary blow, behind a special's.
 const CRASH: f64 = 0.7;
 const BIG_CRASH: f64 = 2.0;
+/// How hard the K.O.'s kit is pressed together ([`blow::press`]): it is held, where another blow is over in an instant.
+const PRESSED: f64 = 3.0;
 /// How near to a blow no other single sound may start, seconds.
 const CLEAR: f64 = 0.1;
 
@@ -90,8 +95,8 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
     desk.opening();
     for turn in &score.turns {
         desk.aim(turn);
-        for (i, b) in turn.blows.iter().enumerate() {
-            desk.blow(turn, i, b)?;
+        for b in &turn.blows {
+            desk.blow(turn, b)?;
         }
     }
     if let Some((from, to)) = score.last_breath() {
@@ -122,12 +127,20 @@ impl Desk<'_> {
         self.strikes.notes[k].iter().any(|n| (n.note.t - t).abs() < 0.045)
     }
 
-    fn push(&mut self, t: f64, kit: Vec<[f64; 2]>, strikes: [bool; 2], aim: Aim) {
+    /// One more late sound; a blow's kit makes room for the strike in it.
+    fn push(&mut self, t: f64, mut kit: Vec<[f64; 2]>, strikes: [bool; 2], aim: Aim) {
+        if strikes != [false; 2] && matches!(aim, Aim::Blow(_)) {
+            kit = blow::part(&kit);
+        }
         self.out.hits.push(LateHit { t, kit, strikes, aim });
     }
 
     fn ride(&mut self, from: f64, to: f64, who: Who, db: f64) {
         self.out.rides.push(Ride { from, to, who, db });
+    }
+
+    fn lid(&mut self, from: f64, to: f64, lufs: f64) {
+        self.out.hushes.push(Hush { from, to, lufs });
     }
 
     /// 0:00: the build lands, the balls' notes come one after another, VS falls. The band waits.
@@ -177,14 +190,22 @@ impl Desk<'_> {
             self.ride(aim, end, Who::All, level);
         }
         let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
+        let lid = LID + FINAL[usize::from(turn.loud).min(2)];
         if !score.fires(turn) {
+            self.lid(aim, end, lid);
             return;
+        }
+        // the call, its flight and the answer each stay under the blow
+        let (breath, half) = (one - beat / 2.0, aim + 2.0 * beat);
+        self.lid(aim, half, lid);
+        self.lid(half, breath, lid);
+        if !ko {
+            self.lid(one + beat / 2.0, end, lid);
         }
         for (i, &db) in LEAN.iter().enumerate().filter(|(_, db)| **db != 0.0) {
             let t = aim + i as f64 * beat;
             self.ride(t, t + beat, Who::All, db);
         }
-        let breath = one - beat / 2.0;
         if turn.through {
             self.ride(breath, one, Who::Band, OUT);
         } else {
@@ -195,8 +216,8 @@ impl Desk<'_> {
                 lufs,
             });
         }
-        for &t in &turn.bounces {
-            self.push(t, blow::tick(), [false; 2], Aim::Alone(BOUNCE));
+        for &t in &turn.knocks {
+            self.push(t, blow::tick(), [false; 2], Aim::Alone(KNOCK));
         }
         if turn.event {
             for (i, &l) in TICKS.iter().enumerate() {
@@ -208,20 +229,23 @@ impl Desk<'_> {
         }
     }
 
-    /// Blow `i` of `turn`.
-    fn blow(&mut self, turn: &BarTurn, i: usize, b: &Blow) -> Result<(), MusicError> {
+    /// The blow `b` of `turn`.
+    fn blow(&mut self, turn: &BarTurn, b: &Blow) -> Result<(), MusicError> {
         let beat = self.beat;
         let ko = self.score.is_ko(b.t);
         let k = usize::from(b.by.min(1));
         let weight = self.score.weights[k];
-        let special = if b.force == Force::GoesOff { 0 } else { turn.level.unwrap_or(0) };
+        // what an earlier shot left on a ball is no part of this turn's special
+        let left = b.t < turn.hit_bar() as f64 * self.score.bar - 1e-6;
+        let special = if left { 0 } else { turn.level.unwrap_or(0) };
         let whole = match special {
             _ if ko => KO,
             0 => ORDINARY[weight as usize],
             l => SPECIAL[usize::from(l - 1).min(2)],
         };
         let full = matches!(b.force, Force::Full | Force::GoesOff | Force::FlyOn);
-        let first = full && turn.blows[..i].iter().all(|a| a.force == Force::GoesOff);
+        // the shot's own blow rings on; what comes before and after it does not
+        let first = matches!(b.force, Force::Full | Force::Sticks);
         let less = match b.force {
             _ if ko => 0.0,
             Force::Full | Force::GoesOff => 0.0,
@@ -283,18 +307,13 @@ impl Desk<'_> {
                 }
                 x = synth::tape_stop(&x, from - b.t, length);
             }
+            blow::press(&mut x, PRESSED);
             let both = [0, 1].map(|k| self.struck(k, b.t));
             self.push(b.t, x, both, Aim::Blow(whole));
             return Ok(());
         }
-        // a shot that flies on into a pop's empty beat strikes alone there
-        let empty = self.score.rests().iter().any(|&(a, z)| a - 1e-6 <= b.t && b.t < z - 1e-6);
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
-        if empty && b.force == Force::FlyOn && strikes[k] {
-            self.push(b.t, Vec::new(), strikes, Aim::Alone(whole + AGAIN));
-        } else {
-            self.push(b.t, x, strikes, Aim::Blow(whole + less));
-        }
+        self.push(b.t, x, strikes, Aim::Blow(whole + less));
         // the tune is out of the blow's way, the band under it
         let (from, to) = (b.t, b.t + beat / 2.0);
         self.ride(from, to, Who::Sides, OUT);

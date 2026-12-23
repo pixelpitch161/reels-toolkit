@@ -394,7 +394,8 @@ fn mastered(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool, late: Option<
         })
     });
     if let (Some(late), Some(strikes)) = (late, strikes) {
-        blows::lay_on(&mut m, &mut stems, strikes, plan, late, room_gain);
+        let place = [0, 1].map(|k| over_band[k].map(|o| o + trims[k]));
+        blows::lay_on(&mut m, &mut stems, strikes, plan, late, place, room_gain);
     }
     let mut each: Vec<&mut Vec<[f64; 2]>> = stems.values_mut().collect();
     let reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);

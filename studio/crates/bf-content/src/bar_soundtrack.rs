@@ -18,10 +18,10 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use bf_barfight::kit::{Form, Landing, Level};
+use bf_barfight::kit::{Flight, Form, Landing, Level};
 use bf_barfight::time::{VICTORY_BARS, ko_turns, victory_bar};
 use bf_barfight::world::StatusKind;
-use bf_barfight::{BarError, HitKind, Match, Play, Setup, Side};
+use bf_barfight::{BarError, HitKind, Match, Play, Setup, Side, Turn};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
@@ -73,6 +73,10 @@ const HEAVY: [&str; 15] = [
     "TIMPANI",
     "ORGAN",
 ];
+
+/// How much heavier a later blow of a shot is than its first, where the first was only the start of it (a tap, then the
+/// punch).
+const HEAVIER: f64 = 1.5;
 
 /// How heavy the instrument of `fighter` strikes.
 pub fn weight(fighter: &str) -> Weight {
@@ -186,9 +190,11 @@ pub fn bar_score(m: &Match) -> BarScore {
                 event: level == Some(3)
                     || (level.is_some_and(|l| l > 0) && call.as_ref().is_some_and(|c| c.before == 0)),
                 through: call.as_ref().is_some_and(Call::through),
-                bounces: call.as_ref().map_or(Vec::new(), |c| {
-                    let bounces = c.flight == bf_barfight::kit::Flight::Bank;
-                    let at = c.corners.iter().filter(|_| bounces);
+                knocks: call.as_ref().map_or(Vec::new(), |c| {
+                    // (steps are the shooter's own notes)
+                    let bounces = c.corners.iter().filter(|_| c.flight == Flight::Bank);
+                    let under_way = c.gestures.iter().filter(|&&g| g > c.leaves + 0.05);
+                    let at = bounces.chain(under_way);
                     at.map(|b| t.t_one + b * m.clock.bar / 4.0).collect()
                 }),
                 tail: call.as_ref().map_or(Tail::Dry, tail),
@@ -226,66 +232,74 @@ fn tail(call: &Call) -> Tail {
 
 /// What lands in the turn `t` of `m`, which fires `call`: one blow a moment, however many balls are struck then. A shot
 /// that reaches only cover strikes it; a special that strikes nobody (a dome, a wall, a healing) still falls on the one.
-fn blows(m: &Match, t: &bf_barfight::Turn, call: Option<&Call>) -> Vec<Blow> {
+fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
     let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
     let side = |ball: usize| m.balls.get(ball).map_or(t.side, |b| b.side).index() as u8;
-    let mut out: Vec<Blow> = Vec::new();
+    // each with the most any ball takes of it
+    let mut out: Vec<(Blow, f64)> = Vec::new();
     for h in &t.hits {
         // (a record written before the kinds were kept has the turn alone to tell what was left earlier)
-        let force = if h.from_turn == t.n { force(h.kind) } else { Force::GoesOff };
-        // a blow thrown back is struck by the side whose dome threw it
-        let by = match h.kind {
-            HitKind::ThrownBack => 1 - side(h.ball),
-            _ => side(h.by),
+        let force = match h.kind {
+            HitKind::Own if h.from_turn != t.n => Force::GoesOff,
+            kind => force(kind),
         };
-        let blow = match out.iter_mut().find(|b| same(b.t, h.t)) {
-            Some(b) => b,
-            None => {
-                out.push(Blow {
-                    t: h.t,
-                    force,
-                    by,
-                    pops: 0,
-                    dome: true,
-                });
-                out.last_mut().expect("just pushed")
-            }
+        let blow = Blow {
+            t: h.t,
+            force,
+            by: side(h.by),
+            pops: 0,
+            dome: true,
         };
-        if strength(force) > strength(blow.force) {
-            (blow.force, blow.by) = (force, by);
+        let at = out.iter().position(|(b, _)| same(b.t, h.t)).unwrap_or(out.len());
+        if at == out.len() {
+            out.push((blow, 0.0));
         }
-        blow.pops += u8::from(h.popped);
-        blow.dome &= h.shielded;
+        let (b, worth) = &mut out[at];
+        if strength(force) > strength(b.force) {
+            (b.force, b.by) = (force, blow.by);
+        }
+        b.pops += u8::from(h.popped);
+        b.dome &= h.shielded;
+        *worth = worth.max(h.full);
     }
-    for b in &t.bites {
-        if !out.iter().any(|o| same(o.t, b.t)) {
-            out.push(Blow {
+    let own = Blow {
+        t: t.t_one,
+        by: t.side.index() as u8,
+        ..Blow::default()
+    };
+    // (what a shot tears in passing is no blow)
+    for b in t.bites.iter().filter(|b| !b.on_way) {
+        if !out.iter().any(|(o, _)| same(o.t, b.t)) {
+            let cover = Blow {
                 t: b.t,
                 force: Force::Cover,
-                by: t.side.index() as u8,
-                ..Blow::default()
-            });
+                ..own
+            };
+            out.push((cover, 0.0));
         }
     }
     let special = matches!(t.play, Play::Special { .. });
-    if special && !out.iter().any(|o| o.t > t.t_one - 1e-6) {
-        out.push(Blow {
-            t: t.t_one,
-            by: t.side.index() as u8,
-            ..Blow::default()
-        });
+    if special && !out.iter().any(|(o, _)| o.t > t.t_one - 1e-6) {
+        out.push((own, 0.0));
     }
-    out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    // the shot's first blow on a ball is the blow, whatever reached the ball; a thing that sticks saves half of it up
-    let sticks = call.is_some_and(|c| tail(c) == Tail::Ticks);
-    let own = |b: &&mut Blow| !matches!(b.force, Force::GoesOff | Force::Cover);
-    if let Some(first) = out.iter_mut().find(own) {
-        first.force = if sticks { Force::Sticks } else { Force::Full };
+    out.sort_by(|a, b| a.0.t.total_cmp(&b.0.t));
+    // the shot's first blow is the blow, whatever reached the ball; or a later one it was only the start of
+    let shots = |b: &Blow| b.t > t.t_one - 1e-6 && b.force != Force::Cover && b.by == own.by;
+    if let Some(first) = out.iter().position(|(b, _)| shots(b)) {
+        let heaviest = |i: &usize| out[*i].0.force == Force::Again && out[*i].1 > HEAVIER * out[first].1;
+        let most = |a: &usize, b: &usize| out[*a].1.total_cmp(&out[*b].1).then(b.cmp(a));
+        let main = (first + 1..out.len()).filter(heaviest).max_by(most).unwrap_or(first);
+        // a thing that sticks saves half of it up
+        let sticks = call.is_some_and(|c| tail(c) == Tail::Ticks);
+        out[main].0.force = if sticks { Force::Sticks } else { Force::Full };
+        if main != first {
+            out[first].0.force = Force::Again;
+        }
     }
-    out
+    out.into_iter().map(|(b, _)| b).collect()
 }
 
-/// What a hit is to the ear, by why the ball was hit; the first of a shot is its full blow.
+/// What a hit is to the ear, by why the ball was hit; the heaviest or first of a shot is its full blow.
 fn force(kind: HitKind) -> Force {
     match kind {
         HitKind::Own | HitKind::Piece | HitKind::Glance | HitKind::Jump | HitKind::ThrownBack => Force::Again,

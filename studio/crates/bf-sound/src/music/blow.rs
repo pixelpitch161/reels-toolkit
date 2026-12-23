@@ -8,6 +8,7 @@
 use bf_core::dmath::{self, PI};
 
 use crate::dsp::{self, FilterKind, butter_sos};
+use crate::polish::blows::SPEAKS;
 use crate::{SRF, synth};
 
 /// How heavy an instrument's blow is.
@@ -165,6 +166,32 @@ fn lay(to: &mut Vec<[f64; 2]>, x: &[f64], t: f64, gain: f64, pan: f64) {
         o[0] += v * l;
         o[1] += v * r;
     }
+}
+
+/// `x` pressed together `by` so much: what is soft in it comes up to what is loud, its peak stays.
+pub fn press(x: &mut [[f64; 2]], by: f64) {
+    let top = x.iter().flatten().fold(0.0, |m: f64, v| m.max(v.abs()));
+    if top <= 0.0 {
+        return;
+    }
+    let whole = dmath::tanh(by);
+    for v in x.iter_mut().flatten() {
+        *v = top * dmath::tanh(by * *v / top) / whole;
+    }
+}
+
+/// How much of a kit's middle goes where an instrument strikes with it ([`part`]): half, 6 dB.
+const PARTED: f64 = 0.5;
+
+/// The kit `x` with its middle parted, where the ear tells one instrument from another ([`SPEAKS`]): it keeps its
+/// thump and its crack, and the strike speaks between them.
+pub fn part(x: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    if x.is_empty() {
+        return Vec::new();
+    }
+    let middle = dsp::sosfilt_stereo(&butter_sos(FilterKind::Bp, &[SPEAKS.0, SPEAKS.1], 1, SRF), x);
+    let less = |v: &f64, m: &f64| v - PARTED * m;
+    x.iter().zip(&middle).map(|(f, m)| [less(&f[0], &m[0]), less(&f[1], &m[1])]).collect()
 }
 
 /// A blow's kit as one sound.

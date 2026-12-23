@@ -15,6 +15,7 @@ use bf_sound::polish::blows::{KIT, SPEAKS, STRIKES};
 use bf_sound::{SRF, heard};
 
 use crate::bar_soundtrack::{BarSound, bar_fighter_buses};
+use crate::composer2::idiom;
 use crate::error::ContentError;
 
 /// How long the loudest moment is measured over, seconds: BS.1770's own block.
@@ -41,8 +42,8 @@ pub struct TurnHeard {
     /// How loud the eighth before the blow is, and the blow over its first eighth, LUFS.
     pub breath: f64,
     pub blow: f64,
-    /// How far the shooter's strike stands over everything else of the blow where the ear tells instruments apart, dB;
-    /// `None` where no strike sounds.
+    /// How far the shooter's strike stands over everything else of the blow where the ear tells instruments apart, dB (of
+    /// the K.O. both sides' strikes); `None` where no strike sounds, and for a drummer, whose strike is one drum more.
     pub lead: Option<f64>,
 }
 
@@ -124,21 +125,33 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
     let loud = Loud::of(&st.master);
     let speech = |x: &[[f64; 2]]| dsp::sosfilt_stereo(&butter_sos(FilterKind::Bp, &[SPEAKS.0, SPEAKS.1], 2, SRF), x);
     let all = speech(&st.master);
-    let strikes = STRIKES.map(|bus| st.stems.get(bus).map_or(Vec::new(), |x| speech(x)));
-    // the shooter's strike over the rest of the sound at the blow that lands at `t`
-    let lead = |side: usize, t: f64| -> Option<f64> {
-        let own = heard::span(&strikes[side], t, t + eighth);
-        let whole = heard::span(&all, t, t + eighth);
-        let mine = inner(own, own);
-        let rest: f64 = whole.iter().zip(own).map(|(w, o)| (w[0] - o[0]).powi(2) + (w[1] - o[1]).powi(2)).sum();
+    let strikes = STRIKES.map(|bus| st.stems.get(bus).map_or(vec![[0.0; 2]; all.len()], |x| speech(x)));
+    // the shooter's strike over the rest of the sound in the first `long` seconds of the blow that lands at `t`
+    let lead = |sides: [bool; 2], t: f64, long: f64| -> Option<f64> {
+        let mut own = vec![[0.0; 2]; heard::span(&all, t, t + long).len()];
+        for x in strikes.iter().zip(sides).filter(|(_, on)| *on).map(|(x, _)| x) {
+            for (o, f) in own.iter_mut().zip(heard::span(x, t, t + long)) {
+                (o[0], o[1]) = (o[0] + f[0], o[1] + f[1]);
+            }
+        }
+        let whole = heard::span(&all, t, t + long);
+        let mine = inner(&own, &own);
+        let rest: f64 = whole.iter().zip(&own).map(|(w, o)| (w[0] - o[0]).powi(2) + (w[1] - o[1]).powi(2)).sum();
         (mine > 1e-9 * own.len() as f64).then(|| 10.0 * dmath::log10(mine / rest.max(1e-12)))
     };
+    // a drummer's strike is a drum among the blow's drums: no ear tells the two apart, and it need not
+    let drummer = [0, 1].map(|k| idiom::sheet(&m.names[k]).and_then(|s| s.kit()).is_some_and(|kit| !kit.tuned));
     let mut turns = Vec::new();
     // each attack's first strike, cut out
     let mut cut: Vec<(u32, bf_barfight::cues::Shown, &[[f64; 2]])> = Vec::new();
     for ((t, turn), call) in score.turns.iter().zip(&m.turns).zip(&sound.calls) {
         let Some(level) = t.level else { continue };
         let one = t.hit_bar() as f64 * score.bar;
+        let side = usize::from(t.side);
+        // (a popped ball's glass falls a sixteenth after the blow; both sides strike the K.O.)
+        let pops = t.blows.iter().any(|b| b.pops > 0 && (b.t - one).abs() < 1e-6);
+        let long = if pops { eighth / 2.0 } else { eighth };
+        let struck = [0, 1].map(|k| k == side || score.is_ko(one));
         turns.push(TurnHeard {
             n: turn.n,
             special: level > 0,
@@ -146,7 +159,7 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
             through: t.through,
             breath: loud.lufs(one - eighth, one),
             blow: loud.lufs(one, one + eighth),
-            lead: lead(usize::from(t.side), one),
+            lead: if drummer[side] { None } else { lead(struck, one, long) },
         });
         if let Some(call) = call
             && !cut.iter().any(|(_, shown, _)| *shown == call.shown)

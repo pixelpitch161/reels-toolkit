@@ -42,6 +42,8 @@ const KIT_LEAST: f64 = -6.0;
 const ALONE: f64 = 0.4;
 /// Where a sound alone has a kit part and a strike, the kit lies this far under the strike, dB.
 const UNDER_ALONE: f64 = -3.0;
+/// How much of a stretch its loudness is measured over, seconds: a note, not a click.
+const BLOCK: f64 = 0.2;
 /// How long a ride takes to move, seconds: a step of half a wave clicks, this does not.
 const EASE: f64 = 0.008;
 /// How often the blows are laid on, mastered and measured before the last time.
@@ -74,7 +76,8 @@ pub struct Ride {
     pub db: f64,
 }
 
-/// A held breath: a stretch in which the bed is at most so loud in the finished video.
+/// A stretch in which the bed is at most so loud in the finished video: a held breath, or a call that must not outshout
+/// the blow it leads to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hush {
     /// From here to here, seconds.
@@ -340,14 +343,21 @@ fn ridden(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, plan: &Plan, lat
     }
 }
 
-/// How far `x` is over the breath it should hold, dB, given that the master will turn it up by `g`: what comes off.
+/// How far `x` is over what it may be in the stretch `hush`, dB, given that the master will turn it up by `g`: what
+/// comes off. Its loudest [`BLOCK`] counts, not its mean.
 fn over(weighed: &[[f64; 2]], hush: &Hush, g: f64) -> f64 {
     // the notes before it need a moment to let go, and the blow after it is not part of it
     let part = heard::span(weighed, hush.from + 2.0 * EASE, hush.to - EASE);
     if part.is_empty() {
         return 0.0;
     }
-    (lufs(inner(part, part, part.len()) * g * g) - hush.lufs).max(0.0)
+    let block = frames(BLOCK).min(part.len());
+    let hop = frames(BLOCK / 4.0).max(1);
+    let loudest = (0..=part.len() - block)
+        .step_by(hop)
+        .map(|i| inner(&part[i..], &part[i..], block))
+        .fold(0.0, f64::max);
+    (lufs(loudest * g * g) - hush.lufs).max(0.0)
 }
 
 /// The mix brought to the loudness of the video and held under its peak, in place; the plain gain that took, without
@@ -370,18 +380,21 @@ fn mastered(x: &mut Stereo) -> f64 {
 }
 
 /// Lays the blows of `late` over the finished bed `m` (its buses `stems`): see the module notes. `strikes` are the two
-/// sides' strike buses, treated as their sides are, and `room_gain` the room's. The kit and the strikes join `stems`
-/// under [`KIT`] and [`STRIKES`].
+/// sides' strike buses, treated as their sides are, `over_band` how far each side should stand over the band in the
+/// groove, dB, and `room_gain` the room's. The kit and the strikes join `stems` under [`KIT`] and [`STRIKES`].
 pub(super) fn lay_on(
     m: &mut Stereo,
     stems: &mut BTreeMap<String, Stereo>,
     strikes: [Stereo; 2],
     plan: &Plan,
     late: &Late,
+    over_band: [Option<f64>; 2],
     room_gain: f64,
 ) {
     let n = m.len();
     ridden(m, stems, plan, late, &[]);
+    // (a side whose turns are the loud ones came out of the rides in another place over the band)
+    super::hold_balance(m, stems, plan, Some(late), over_band, [0.0; 2]);
     // the breaths, measured on what the rides left
     let g = heard::gain(loud::TARGET - heard::integrated(m));
     let weighed = heard::k_weight(m);
@@ -656,7 +669,7 @@ mod tests {
             grooves: Vec::new(),
         };
         let strikes = [tone(n, 3.0, 0.5, 700.0, 0.01), tone(n, 6.0, 0.5, 400.0, 0.4)];
-        lay_on(&mut m, &mut stems, strikes, &plan(), &late, 0.0);
+        lay_on(&mut m, &mut stems, strikes, &plan(), &late, [None; 2], 0.0);
         let mut each: Vec<&mut Stereo> = stems.values_mut().collect();
         loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
         for (k, t, want) in [(0, 3.0, -10.0), (1, 6.0, -9.0)] {

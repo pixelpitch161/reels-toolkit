@@ -25,7 +25,7 @@ use bf_barfight::time::VICTORY_BARS;
 use bf_core::harmony::Harmony;
 use bf_picture::page::OpeningTimes;
 use bf_sound::music::MusicCtx;
-use bf_sound::music::bar::{BarScore, Force, SEAM_IN, StrikeNote, Strikes};
+use bf_sound::music::bar::{BarScore, Blow, SEAM_IN, StrikeNote, Strikes};
 use bf_sound::music::written::{Written, WrittenNote, WrittenPart};
 use bf_sound::voice::engine2::play::Technique;
 
@@ -243,9 +243,11 @@ impl Shots<'_> {
         let mut last: Option<&Call> = None;
         for (turn, call) in score.turns.iter().zip(self.calls) {
             let one = turn.hit_bar() as f64 * score.bar;
-            for b in turn.blows.iter().filter(|b| b.force == Force::GoesOff) {
+            let (left, fired): (Vec<&Blow>, Vec<&Blow>) = turn.blows.iter().partition(|b| b.t < one - 1e-6);
+            // what an earlier shot left on a ball goes off, and then its ring
+            for (i, b) in (0..).zip(left) {
                 if usize::from(b.by) == k {
-                    out.strikes.push((vec![figures.goes_off(b.t, last)?], false));
+                    out.strikes.push((vec![figures.goes_off(b.t, last, i)?], false));
                 }
                 // whoever has the turn waits for it
                 quiet.push((b.t, b.t + beat / 2.0));
@@ -253,14 +255,13 @@ impl Shots<'_> {
             let Some(call) = call else { continue };
             if usize::from(turn.side) != k {
                 // what this side's dome throws back at the shooter
-                for b in turn.blows.iter().filter(|b| b.force != Force::GoesOff && usize::from(b.by) == k) {
+                for b in fired.iter().filter(|b| usize::from(b.by) == k) {
                     out.strikes.push((vec![figures.throws_back(b.t, call)?], false));
                 }
                 continue;
             }
             last = Some(call);
-            let mut mine = turn.blows.iter().filter(|b| b.force != Force::GoesOff);
-            if mine.next().is_none() {
+            if fired.is_empty() {
                 continue;
             }
             // the opening's own notes are the first turn's aim

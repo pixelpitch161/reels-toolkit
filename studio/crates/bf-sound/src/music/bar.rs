@@ -75,8 +75,8 @@ pub struct BarTurn {
     /// The call sounds through the breath before the blow (a horn's rip, a glissando, an endless note): the band drops
     /// out under it instead.
     pub through: bool,
-    /// When its shot bounces off the page's edge, seconds.
-    pub bounces: Vec<f64>,
+    /// What is seen to knock while its shot is under way, seconds: a bounce off the page's edge, a paw set down.
+    pub knocks: Vec<f64>,
     /// How its blow rings on.
     pub tail: Tail,
     /// What lands in the turn, in order: one [`Blow`] a moment, however many balls are struck then.
