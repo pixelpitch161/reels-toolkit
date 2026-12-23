@@ -237,12 +237,26 @@ impl BarScore {
         (!own(ko) && !near).then_some((ko - beat / 2.0, ko))
     }
 
-    /// The stretches of plain groove, from when to when, seconds: a turn's aim up to its last beat, and what follows
-    /// its last blow but for a pop's empty beat. Everywhere else the band or the sides give way on purpose, so the two
+    /// The beat in which the band is back after the last blow of `turn`, from when to when, seconds: from the next
+    /// eighth, or from the end of a pop's empty beat. `None` where nothing is fired, at the K.O., and where the turn is
+    /// over by then.
+    pub fn back(&self, turn: &BarTurn) -> Option<(f64, f64)> {
+        let beat = self.bar / 4.0;
+        let end = (turn.hit_bar() + 1) as f64 * self.bar;
+        if !self.fires(turn) || turn.blows.iter().any(|b| self.is_ko(b.t)) {
+            return None;
+        }
+        let next = turn.blows.last()?.t + beat / 2.0;
+        let rests = turn.blows.iter().filter(|b| b.pops > 0).map(|b| b.t + 2.0 * beat);
+        let from = rests.fold(next, f64::max);
+        (from < end - 1e-6).then_some((from, (from + beat).min(end)))
+    }
+
+    /// The stretches of plain groove, from when to when, seconds: a turn's aim up to its last beat, and what follows the
+    /// beat the band is [back](BarScore::back) in. Everywhere else the band or the sides give way on purpose, so the two
     /// are weighed against each other here alone.
     pub fn grooves(&self) -> Vec<(f64, f64)> {
         let beat = self.bar / 4.0;
-        let rests = self.rests();
         let mut out = Vec::new();
         for turn in &self.turns {
             let aim = turn.aim_bar as f64 * self.bar;
@@ -255,18 +269,9 @@ impl BarScore {
             if !turn.event && turn.aim_bar > 0 {
                 out.push((aim, one - beat));
             }
-            if turn.blows.iter().any(|b| self.is_ko(b.t)) {
-                continue;
-            }
-            let last = turn.blows.last().map_or(one, |b| b.t) + beat / 2.0;
-            let mut from = last.max(one + beat / 2.0);
-            for &(a, b) in rests.iter().filter(|r| r.0 < end && r.1 > last) {
-                if a > from {
-                    out.push((from, a));
-                }
-                from = from.max(b);
-            }
-            if from < end - beat / 2.0 {
+            if let Some((_, from)) = self.back(turn)
+                && from < end - 1e-6
+            {
                 out.push((from, end));
             }
         }

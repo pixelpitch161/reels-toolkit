@@ -48,7 +48,7 @@ pub struct Kit {
 /// The levels of a blow's parts beside each other (the sketch the design was tuned on).
 const KICK: f64 = 0.60;
 const SNARE: f64 = 0.30;
-const STICK: f64 = 0.34;
+const STICK: f64 = 0.50;
 const BOOM: f64 = 0.50;
 const CRASH: f64 = 0.24;
 const TOM: f64 = 0.40;

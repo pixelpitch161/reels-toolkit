@@ -437,10 +437,11 @@ mod tests {
             ..BarTurn::default()
         };
         let mix = band(&ctx, turn, Some(one));
-        let still = (((one + 1.5 * grid.beat) * crate::SRF) as usize, (grid.bar_t(6.0) * crate::SRF) as usize);
+        // (the groove's push may start the victory a little early)
+        let [from, to] = [one + 1.5 * grid.beat, grid.bar_t(6.0) - push()].map(|t| (t * crate::SRF) as usize);
         for bus in ["drums", "bass"] {
             let x = mix.bus(bus).unwrap();
-            assert!(x[still.0 + 2..still.1 - 1].iter().all(|f| f[0].abs() < 1e-9), "the {bus} goes on");
+            assert!(x[from + 2..to].iter().all(|f| f[0].abs() < 1e-9), "the {bus} goes on");
         }
         assert!(!onsets(&mix, "bass", grid.bar_t(6.0) - push(), grid.bar_t(7.0)).is_empty(), "no victory");
     }

@@ -38,7 +38,7 @@ const HOLD: f64 = 0.25;
 /// a voice, not a loud note.
 const STRIKE_MOST: f64 = -2.5;
 const KIT_LEAST: f64 = -6.0;
-/// The longest stretch a sound that stands alone is measured over, seconds.
+/// The longest stretch a sound that stands alone or a blow that is held is measured over, seconds.
 const ALONE: f64 = 0.4;
 /// Where a sound alone has a kit part and a strike, the kit lies this far under the strike, dB.
 const UNDER_ALONE: f64 = -3.0;
@@ -46,6 +46,8 @@ const UNDER_ALONE: f64 = -3.0;
 const BLOCK: f64 = 0.2;
 /// How long a ride takes to move, seconds: a step of half a wave clicks, this does not.
 const EASE: f64 = 0.008;
+/// How often the sides are put in their place over the band and the bed is held down again.
+const HOLDS: usize = 2;
 /// How often the blows are laid on, mastered and measured before the last time.
 const ROUNDS: usize = 4;
 /// How much of what a round missed the next one gives back, and the most it may add up to, dB.
@@ -76,14 +78,14 @@ pub struct Ride {
     pub db: f64,
 }
 
-/// A stretch in which the bed is at most so loud in the finished video: a held breath, or a call that must not outshout
-/// the blow it leads to.
+/// A stretch in which the bed is at most so loud: a held breath, or a call that must not outshout the blow it leads to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hush {
     /// From here to here, seconds.
     pub from: f64,
     pub to: f64,
-    /// The loudest it may be, LUFS.
+    /// The loudest it may be, LUFS, in the bed at the loudness of the video (what is taken off here and the blows laid
+    /// on later move that by a dB or two).
     pub lufs: f64,
 }
 
@@ -92,8 +94,28 @@ pub struct Hush {
 pub enum Aim {
     /// A blow: with everything that sounds then, its first [`FIRST`] seconds are this loud, LUFS.
     Blow(f64),
+    /// A blow that is held: the same over its first [`ALONE`] seconds.
+    Held(f64),
     /// A single sound: by itself, over its first [`ALONE`] seconds, this loud, LUFS.
     Alone(f64),
+}
+
+impl Aim {
+    /// The stretch its loudness is measured over, seconds.
+    fn over(self) -> f64 {
+        match self {
+            Aim::Blow(_) => FIRST,
+            Aim::Held(_) | Aim::Alone(_) => ALONE,
+        }
+    }
+
+    /// How loud everything that sounds then is to be, LUFS; `None` for a sound that is weighed by itself.
+    fn whole(self) -> Option<f64> {
+        match self {
+            Aim::Blow(want) | Aim::Held(want) => Some(want),
+            Aim::Alone(_) => None,
+        }
+    }
 }
 
 /// A sound laid on after the bed is mastered.
@@ -393,20 +415,22 @@ pub(super) fn lay_on(
 ) {
     let n = m.len();
     ridden(m, stems, plan, late, &[]);
-    // (a side whose turns are the loud ones came out of the rides in another place over the band)
-    super::hold_balance(m, stems, plan, Some(late), over_band, [0.0; 2]);
-    // the breaths, measured on what the rides left
-    let g = heard::gain(loud::TARGET - heard::integrated(m));
-    let weighed = heard::k_weight(m);
-    let held: Vec<(f64, f64, f64)> = late
-        .hushes
-        .iter()
-        .map(|h| (h.from, h.to, -over(&weighed, h, g)))
-        .filter(|&(_, _, db)| db < 0.0)
-        .collect();
-    drop(weighed);
+    // the breaths and lids, measured on what the rides left. A side whose turns are the loud ones comes out of the rides
+    // and from under the lids in another place over the band: it is put back, and what that lifts is held again
     let nothing = Late::default();
-    ridden(m, stems, plan, &nothing, &held);
+    let mut up = None;
+    for _ in 0..HOLDS {
+        super::hold_balance(m, stems, plan, Some(late), over_band, [0.0; 2]);
+        let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
+        let weighed = heard::k_weight(m);
+        let held: Vec<(f64, f64, f64)> = late
+            .hushes
+            .iter()
+            .map(|h| (h.from, h.to, -over(&weighed, h, g)))
+            .filter(|&(_, _, db)| db < 0.0)
+            .collect();
+        ridden(m, stems, plan, &nothing, &held);
+    }
 
     let strikes = strikes.map(|x| if x.is_empty() { vec![[0.0; 2]; n] } else { fold(&x) });
     let mut hits: Vec<&LateHit> = late.hits.iter().filter(|h| frames(h.t) < n).collect();
@@ -449,8 +473,8 @@ pub(super) fn lay_on(
         g = mastered(&mut x);
         let weighed = heard::k_weight(&x);
         for (p, off) in pieces.iter().zip(&mut off) {
-            if let Aim::Blow(want) = p.hit.aim {
-                let first = &weighed[p.at.min(n)..(p.at + frames(FIRST)).min(n)];
+            if let Some(want) = p.hit.aim.whole() {
+                let first = &weighed[p.at.min(n)..(p.at + frames(p.hit.aim.over())).min(n)];
                 let got = lufs(inner(first, first, first.len()));
                 *off = (*off + GIVE * (want - got)).clamp(-MOST, MOST);
             }
@@ -473,10 +497,7 @@ pub(super) fn lay_on(
 /// What there is to know of `hit` before any round: see [`Known`]. `bed` is the bed as the ear weighs it and in
 /// [`SPEAKS`].
 fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed: [&Stereo; 2]) -> Known {
-    let first = match hit.aim {
-        Aim::Blow(_) => frames(FIRST),
-        Aim::Alone(_) => frames(ALONE),
-    };
+    let first = frames(hit.aim.over());
     // the filters settle over what follows the stretch measured: a piece is cut a little longer
     let long = first.max(frames(HOLD)) + frames(0.05);
     let cut = |x: &[[f64; 2]], from: usize, to: usize| -> Stereo {
@@ -526,7 +547,7 @@ impl Piece<'_> {
     /// dB higher.
     fn gains(&self, off: f64, g: f64) -> Gains {
         match self.hit.aim {
-            Aim::Blow(want) => self.known.solve(power(want + off) / (g * g).max(1e-12)),
+            Aim::Blow(want) | Aim::Held(want) => self.known.solve(power(want + off) / (g * g).max(1e-12)),
             Aim::Alone(want) => {
                 let to = |own: f64, db: f64| {
                     if own > 0.0 {
@@ -633,8 +654,8 @@ mod tests {
         lufs(inner(part, part, part.len()))
     }
 
-    /// In the finished sound a blow is as loud as it was asked for, whatever plays under it; the shooter's strike leads
-    /// it where instruments are told apart; and the breath before it is held.
+    /// In the finished sound a blow is as loud as it was asked for, whatever plays under it, and one that is held stays so
+    /// loud; the shooter's strike leads it where instruments are told apart; and the breath before it is held.
     #[test]
     fn a_blow_steps_out_of_its_breath() {
         let n = frames(8.0);
@@ -654,7 +675,7 @@ mod tests {
                     t: 6.0,
                     kit,
                     strikes: [false, true],
-                    aim: Aim::Blow(-9.0),
+                    aim: Aim::Held(-9.0),
                 },
             ],
             rides: vec![Ride {
@@ -672,8 +693,8 @@ mod tests {
         lay_on(&mut m, &mut stems, strikes, &plan(), &late, [None; 2], 0.0);
         let mut each: Vec<&mut Stereo> = stems.values_mut().collect();
         loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
-        for (k, t, want) in [(0, 3.0, -10.0), (1, 6.0, -9.0)] {
-            let got = level(&m, t, t + FIRST);
+        for (k, t, long, want) in [(0, 3.0, FIRST, -10.0), (1, 6.0, ALONE, -9.0)] {
+            let got = level(&m, t, t + long);
             assert!((got - want).abs() < 0.8, "the blow at {t} s: {got:.1}, not {want}");
             let breath = level(&m, t - 0.2, t - 0.02);
             assert!(breath < -38.0, "the breath before {t} s: {breath:.1}");

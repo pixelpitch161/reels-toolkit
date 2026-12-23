@@ -282,8 +282,8 @@ impl Shots<'_> {
             }
             leaves = leaves.min(one - beat / 2.0);
             let rung = strikes.iter().map(|n| n.t + n.dur);
-            let end = rung.fold(turn.blows.last().map_or(one, |b| b.t) + beat / 2.0, f64::max);
-            // the tune answers on the next eighth
+            let end = rung.fold(turn.blows.last().map_or(one, |b| b.t) + beat, f64::max);
+            // the band is back first, the tune answers a beat after the blow
             let eighth = beat / 2.0;
             quiet.push((leaves, (end / eighth - 1e-3).ceil() * eighth));
             out.flights.extend(flight);

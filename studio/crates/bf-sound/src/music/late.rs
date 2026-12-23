@@ -17,8 +17,8 @@ use crate::traits::Bed;
 const ORDINARY: [f64; 3] = [-11.3, -11.0, -10.5];
 /// How loud a special's is: its LV2, its LV3, its last resort.
 const SPECIAL: [f64; 3] = [-10.0, -9.8, -9.8];
-/// The K.O., the loudest thing of the video.
-const KO: f64 = -8.7;
+/// The K.O., the loudest thing of the video, over the whole time it is held.
+const KO: f64 = -9.0;
 /// The build of the last bar lands on this at 0:00, and VS is this loud.
 const LANDING: f64 = -10.0;
 const VS: f64 = -10.5;
@@ -55,13 +55,22 @@ const LEAN: [f64; 4] = [-2.5, -1.5, -0.5, 0.0];
 /// What the band gives in the first eighth of a blow, and of a special's, dB.
 const UNDER: f64 = -3.5;
 const UNDER_SPECIAL: f64 = -10.0;
-/// How loud the breath before a blow may be, LUFS: an ordinary shot leaves the kit alone, a special and the K.O. leave
-/// nothing.
-const BREATH: f64 = -24.0;
+/// How loud the breath before a blow may be, LUFS, before the whole is brought to its loudness (as [`CALL`]): an ordinary
+/// shot leaves the kit alone, a special and the K.O. leave nothing.
+const BREATH: f64 = -25.0;
 const SILENCE: f64 = -44.0;
-/// How loud the bed may get in a turn that is not one of the last, LUFS: under the call and its flight, and in the
-/// answer after the blow. A tune louder than that would take the blow its place.
-const LID: f64 = -14.5;
+/// How loud the bed may get in a turn, LUFS, before the whole is brought to its loudness (which puts 1 to 2 dB on top):
+/// in the call, in the flight, in the beat in which the band is back, in the answer. A tune louder than that would take
+/// the blow its place; the shape of a turn is a climb, a hole, a blow, a full beat and a step back.
+const CALL: f64 = -16.0;
+const FLIGHT: f64 = -15.0;
+const BACK: f64 = -13.5;
+const ANSWER: f64 = -16.5;
+/// The same for the two bars of victory and the climb into 0:00: the K.O. stays the loudest, and the climb lands on
+/// something.
+const AFTER: f64 = -14.0;
+/// What the band gives in the beat in which it is back, dB: as much as the groove loses while the tune is silent.
+const FULL: f64 = 5.0;
 /// A bus that is out, dB.
 const OUT: f64 = -60.0;
 /// The empty beat of a pop, dB.
@@ -74,8 +83,9 @@ const FINAL: [f64; 3] = [0.0, 0.8, 1.8];
 /// How long a cymbal rings, seconds: behind an ordinary blow, behind a special's.
 const CRASH: f64 = 0.7;
 const BIG_CRASH: f64 = 2.0;
-/// How hard the K.O.'s kit is pressed together ([`blow::press`]): it is held, where another blow is over in an instant.
-const PRESSED: f64 = 3.0;
+/// How hard the K.O.'s kit is pressed together ([`blow::press`]): it is held, where another blow is over in an instant,
+/// and a phone hears its lows by their overtones.
+const PRESSED: f64 = 6.0;
 /// How near to a blow no other single sound may start, seconds.
 const CLEAR: f64 = 0.1;
 
@@ -104,6 +114,10 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
     }
     desk.moments(bed)?;
     desk.after_the_ko()?;
+    let bars = score.victory.map_or(0..0, |v| v..score.n_bars);
+    for t in bars.map(|b| b as f64 * score.bar) {
+        desk.lid(t, t + score.bar, AFTER);
+    }
     let mut out = desk.out;
     out.grooves = score.grooves();
     out.hits.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -129,7 +143,7 @@ impl Desk<'_> {
 
     /// One more late sound; a blow's kit makes room for the strike in it.
     fn push(&mut self, t: f64, mut kit: Vec<[f64; 2]>, strikes: [bool; 2], aim: Aim) {
-        if strikes != [false; 2] && matches!(aim, Aim::Blow(_)) {
+        if strikes != [false; 2] && !matches!(aim, Aim::Alone(_)) {
             kit = blow::part(&kit);
         }
         self.out.hits.push(LateHit { t, kit, strikes, aim });
@@ -190,17 +204,20 @@ impl Desk<'_> {
             self.ride(aim, end, Who::All, level);
         }
         let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
-        let lid = LID + FINAL[usize::from(turn.loud).min(2)];
         if !score.fires(turn) {
-            self.lid(aim, end, lid);
+            self.lid(aim, end, FLIGHT + level);
             return;
         }
         // the call, its flight and the answer each stay under the blow
         let (breath, half) = (one - beat / 2.0, aim + 2.0 * beat);
-        self.lid(aim, half, lid);
-        self.lid(half, breath, lid);
-        if !ko {
-            self.lid(one + beat / 2.0, end, lid);
+        self.lid(aim, half, CALL + level);
+        self.lid(half, breath, FLIGHT + level);
+        if let Some((from, to)) = score.back(turn) {
+            self.ride(from, to, Who::Band, FULL);
+            self.lid(from, to, BACK + level);
+            if to < end - 1e-6 {
+                self.lid(to, end, ANSWER + level);
+            }
         }
         for (i, &db) in LEAN.iter().enumerate().filter(|(_, db)| **db != 0.0) {
             let t = aim + i as f64 * beat;
@@ -276,6 +293,8 @@ impl Desk<'_> {
         let crash = match (ko, tail) {
             (true, _) => BIG_CRASH,
             (_, Tail::Choked) => beat / 2.0,
+            // (a dome stops the cymbal short, too)
+            _ if first && b.dome => beat / 2.0,
             (_, Tail::Buried | Tail::Written) => 0.0,
             // (in the very last turns every blow has its cymbal)
             _ if full && !b.dome && turn.loud > 1 && special == 0 => CRASH,
@@ -309,7 +328,7 @@ impl Desk<'_> {
             }
             blow::press(&mut x, PRESSED);
             let both = [0, 1].map(|k| self.struck(k, b.t));
-            self.push(b.t, x, both, Aim::Blow(whole));
+            self.push(b.t, x, both, Aim::Held(whole));
             return Ok(());
         }
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
