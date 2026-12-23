@@ -664,13 +664,15 @@ fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 pen.dead(notes[BARS - 1], 0.9, Mallet::Plastic, slips, 0.34, foot)?;
                 pen.near(synth::thud(0.03, 1300.0, 560.0, seed + 1), slips, 0.16, plate);
             }
-            // the bell on its head: the note that was missing. It rings until both of them are down
+            // the bell on its head: the note that was missing. It rings until they are all but down
             "gh_ding" => {
                 let fall = s.when(pen, "gh_crater", CRATER) - t;
-                pen.ring_for(notes[7], 1.0, fall, t, 0.62, plate)?;
-                pen.ring_for(notes[7] - 12, 1.0, fall, t, 0.42, plate)?;
-                pen.steel(notes[7], fall, t, 0.70, 0.6 * plate)?;
-                pen.fx(great_bell(f64::from(notes[7] - 12), fall), t, 0.78, 0.6 * plate);
+                // (the crater too lands in a hole)
+                let rings = fall - GAP;
+                pen.ring_for(notes[7], 1.0, rings, t, 0.62, plate)?;
+                pen.ring_for(notes[7] - 12, 1.0, rings, t, 0.42, plate)?;
+                pen.steel(notes[7], rings, t, 0.70, 0.6 * plate)?;
+                pen.fx(great_bell(f64::from(notes[7] - 12), rings), t, 0.78, 0.6 * plate);
                 pen.fx(synth::thud(0.12, 420.0, 140.0, seed), t, 0.34, plate);
                 pen.fx(synth::thud(0.30, 130.0, 52.0, seed + 1), t, 0.34, 0.5 * plate);
                 pen.fx(
