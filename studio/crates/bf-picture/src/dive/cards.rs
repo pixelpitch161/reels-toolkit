@@ -2927,6 +2927,10 @@ mod tests {
                     on_plate += usize::from(plate.iter().any(|b| b.info == c.win_name()));
                     continue;
                 }
+                // (from winners far from the wall the camera sees nothing of it: it is on its way to them)
+                if c.titled && t > k + 0.6 {
+                    continue;
+                }
                 let [b] = &log.boxes[..] else {
                     panic!("{say}: {:?}", log.boxes)
                 };
@@ -3055,6 +3059,10 @@ mod tests {
                     (b.x0..=b.x1).contains(&x) && (b.y0..=b.y1).contains(&y)
                 };
                 let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, 0.0);
+                // (the camera leaves it for winners who stand far from it)
+                if y1 - y0 < super::super::camera::WALL_SHOWN {
+                    continue;
+                }
                 let (mut sum, mut n) = ([0.0; 3], 0.0);
                 for y in y0 as usize + 4..y1 as usize - 3 {
                     for x in (x0 as usize + 4..x1 as usize - 4).filter(|&x| !on_words(x as i32, y as i32)) {

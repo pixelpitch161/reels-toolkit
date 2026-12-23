@@ -652,3 +652,62 @@ fn flash_ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, flash: f64) {
         sheet.light().ring(at, out, 3.5, mix(col, [255.0; 3], 0.6), flash * on);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bf_dive::stage::StageMap;
+
+    use super::super::fixtures::few;
+    use super::super::picture_time;
+    use super::*;
+
+    /// Two fighters on squares side by side, the mover's ring with its white edge among them: on the stage's sheet the
+    /// line between the squares takes no more of their light than the faint glow they throw.
+    #[test]
+    fn neighbours_rings_never_touch() {
+        assert!(RING.1.max(EDGE.1) * Geo::BALL_R <= Geo::SQ / 2.0);
+        let geo = Geo::of(&StageMap::square(5));
+        let red = [255.0, 40.0, 40.0];
+        for windup in [None, Some((0.9, 0.0))] {
+            for (c, r) in [(3.0, 2.0), (2.0, 3.0)] {
+                let mut sheet = Sheet::boards(&geo);
+                ring(&mut sheet, geo.tc(2.0, 2.0), red, 1.0, windup);
+                ring(&mut sheet, geo.tc(c, r), red, 1.0, None);
+                for k in 0..100 {
+                    let along = 200.0 + f64::from(k) + 0.5;
+                    let p = if c > r { (300.0, along) } else { (along, 300.0) };
+                    let lit = sheet.light_at(p, 1.0)[0];
+                    assert!(lit <= 45.0, "{windup:?}: light {lit} between the squares at {p:?}");
+                }
+            }
+        }
+    }
+
+    /// A hit ball's flash: at most two frames to the core, then its tint and squash stay small.
+    #[test]
+    fn a_hits_flash_is_short_and_its_squash_small() {
+        let mut seen = 0;
+        for s in few() {
+            let fs = &s.fighters;
+            for &(who, hit) in &fs.hits {
+                // (a hit shortly after another has its own core)
+                let alone = fs.hits.iter().filter(|o| o.0 == who && (o.1 - hit).abs() < 0.5).count() == 1;
+                let mut core = 0;
+                for f in 0..12 {
+                    let now = ((hit * 30.0).ceil() + f64::from(f)) / 30.0;
+                    let t = picture_time(&s.cues, now);
+                    let Some((_, ball)) = fs.balls(t, now).into_iter().find(|b| b.0 == who) else {
+                        continue;
+                    };
+                    core += u32::from(ball.tint.is_some_and(|t| t[0] > TINT) && alone);
+                    let (sx, sy) = ball.squash.unwrap_or((1.0, 1.0));
+                    let small = 0.88 - 1e-9..=1.12 + 1e-9;
+                    assert!(small.contains(&sx) && small.contains(&sy), "{who} at {now:.2}: {sx:.2}, {sy:.2}");
+                    seen += 1;
+                }
+                assert!(core <= 2, "{core} frames of core flash");
+            }
+        }
+        assert!(seen > 1000, "{seen} balls looked at");
+    }
+}

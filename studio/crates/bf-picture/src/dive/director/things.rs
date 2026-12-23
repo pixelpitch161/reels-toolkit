@@ -104,6 +104,8 @@ impl Show<'_> {
 
     /// Lights up `squares` at `t` for `dur`, each `step` later than the one before; `lead` beats before it their edges.
     fn area(&mut self, t: f64, squares: &[Sq], col: V3, k: f64, dur: f64, step: f64, lead: f64) {
+        // (a white side's are bright enough without the flash)
+        let k = if col.iter().all(|&v| v > 200.0) { 0.7 * k } else { k };
         let mut i = 0.0;
         for &q in squares {
             if !self.geo.on(i32::from(q.c), i32::from(q.r)) {
