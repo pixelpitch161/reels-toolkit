@@ -139,6 +139,8 @@ pub(super) struct Mallet {
     /// How thick the stick is, and how much of it is wound with paper.
     pub(super) stick: f64,
     pub(super) grip: f64,
+    /// How many pixels its middle is bent out of the straight line, to the right of the way to the head.
+    pub(super) bow: f64,
 }
 
 impl Mallet {
@@ -150,12 +152,13 @@ impl Mallet {
             flat: 1.0,
             stick: 6.0,
             grip: 0.52,
+            bow: 0.0,
         }
     }
 
     /// A paper it fits on.
     pub(super) fn paper(&self) -> Can {
-        Can::over(&[self.hand, self.head], 1.35 * self.r + 6.0)
+        Can::over(&[self.hand, self.head], 1.35 * self.r + 6.0 + self.bow.abs())
     }
 
     pub(super) fn draw(&self, s: &mut Can) {
@@ -165,7 +168,9 @@ impl Mallet {
         let w = self.stick;
         let place = |x: f64, y: f64| {
             let (x, y) = (x - self.hand.0, y - self.hand.1);
-            (x * ux + y * uy, -x * uy + y * ux)
+            let t = x * ux + y * uy;
+            let v = (t / n).clamp(0.0, 1.0);
+            (t, -x * uy + y * ux - 4.0 * self.bow * v * (1.0 - v))
         };
         let stick = |t: f64, q: f64| t >= -1.0 && t <= n && q.abs() <= w / 2.0;
         // a frill where the paper ends
@@ -196,7 +201,13 @@ impl Mallet {
             };
             s.set(i, if dark { tones(c).1 } else { c });
         }
-        yarn(s, self.head, self.r, dmath::atan2(uy, ux), self.flat);
+        yarn(
+            s,
+            self.head,
+            self.r,
+            dmath::atan2(uy, ux) - dmath::atan2(4.0 * self.bow, n),
+            self.flat,
+        );
     }
 }
 

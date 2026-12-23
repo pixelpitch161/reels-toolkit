@@ -66,11 +66,44 @@ pub(super) struct Standard {
     /// Something broke the bar off.
     offs: Vec<f64>,
     hits: Hits,
-    /// The enemy in the air: from, to, and which way it turns over.
-    flights: Vec<(f64, f64, f64)>,
+    flights: Flights,
     /// The enemy squashed from above: from, to.
     pressed: Vec<(f64, f64)>,
     beat: f64,
+}
+
+/// The enemy in the air: from, to, and which way it turns over.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Flights(Vec<(f64, f64, f64)>);
+
+impl Flights {
+    pub(super) fn of(p: &PictureCtx, k: usize, poses: &Poses) -> Flights {
+        let way = |(a, b): (f64, f64)| {
+            let (p0, p1) = (was(p, 1 - k, a), was(p, 1 - k, a.max(b - 0.02).min(a + 0.3)));
+            (a, b, right([p1[0] - p0[0], p1[1] - p0[1]]))
+        };
+        Flights(poses.spells(|f| f == Foe::Flies).into_iter().map(way).collect())
+    }
+
+    /// How far it has turned over at `t`, and how flat it is pressed.
+    pub(super) fn at(&self, t: f64) -> (f64, f64) {
+        let Some(&(from, to, way)) = last(&self.0, t, |x| x.0).filter(|x| t < x.1 + 0.3) else {
+            return (0.0, 0.0);
+        };
+        let u = ((t - from) / (to - from).max(0.05)).clamp(0.0, 1.0);
+        // once head over heels, fast at first
+        let over = if to - from > 0.24 {
+            1.0 - (1.0 - u) * (1.0 - u)
+        } else {
+            0.0
+        };
+        let press = if t < to {
+            -0.13 * ss(0.05, 0.2, u) * (1.0 - ss(0.8, 1.0, u))
+        } else {
+            0.16 * spring(t - to, 4.5, 9.0)
+        };
+        (way * TAU * over, press)
+    }
 }
 
 /// The last of `all` whose time is not after `t`.
@@ -206,19 +239,9 @@ impl Standard {
     fn enemy(&self, t: f64, pose: &Pose, q: Ball) -> Ball {
         let mut b = q;
         let mut press = self.hits.dent(t);
-        if let Some(&(from, to, way)) = last(&self.flights, t, |x| x.0).filter(|x| t < x.1 + 0.3) {
-            let u = ((t - from) / (to - from).max(0.05)).clamp(0.0, 1.0);
-            if to - from > 0.24 {
-                // once head over heels, fast at first
-                let w = 1.0 - (1.0 - u) * (1.0 - u);
-                b.turn += way * TAU * w;
-            }
-            if t < to {
-                press -= 0.13 * ss(0.05, 0.2, u) * (1.0 - ss(0.8, 1.0, u));
-            } else {
-                press += 0.16 * spring(t - to, 4.5, 9.0);
-            }
-        }
+        let (turn, flat) = self.flights.at(t);
+        b.turn += turn;
+        press += flat;
         if let Some(&(from, to)) = last(&self.pressed, t, |x| x.0) {
             if t < to {
                 // flat as a cake, and it quivers
@@ -364,14 +387,7 @@ impl Act for Standard {
         self.beat = p.show.grid.beat;
         // (a bar is written when it is made, and may begin a little later)
         self.bars.sort_by(|a, b| a.t0.total_cmp(&b.t0));
-        self.flights = poses
-            .spells(|f| f == Foe::Flies)
-            .into_iter()
-            .map(|(a, b)| {
-                let (p0, p1) = (was(p, 1 - k, a), was(p, 1 - k, a.max(b - 0.02).min(a + 0.3)));
-                (a, b, right([p1[0] - p0[0], p1[1] - p0[1]]))
-            })
-            .collect();
+        self.flights = Flights::of(p, k, poses);
         self.pressed = poses.spells(|f| f == Foe::Pancake);
         self.hits.finish();
     }

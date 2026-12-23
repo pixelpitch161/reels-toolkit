@@ -21,7 +21,6 @@ use super::kit::{P2, W2, deep, lerp, lerp2, ppu, px};
 /// What a turn is, in `mb_pose`.
 pub(super) const IDLE: i64 = 0;
 pub(super) const NO_PEEKING: i64 = 1;
-#[allow(dead_code)] // the other turns' own files ask for these
 pub(super) const YOUR_TURN: i64 = 2;
 #[allow(dead_code)]
 pub(super) const GRANDMAS_TURN: i64 = 3;
@@ -384,6 +383,11 @@ pub(super) trait Act: Send + Sync {
 
     /// Which eyes the Marimba makes when the bandana is not over them: the name in `sprites.txt` without `eyes_`.
     fn eyes(&self, s: &Scene<'_>) -> Option<&'static str> {
+        None
+    }
+
+    /// Which way ball `kk` with the bandana on looks (on the picture), if this turn knows better.
+    fn face(&self, s: &Scene<'_>, kk: usize) -> Option<f64> {
         None
     }
 

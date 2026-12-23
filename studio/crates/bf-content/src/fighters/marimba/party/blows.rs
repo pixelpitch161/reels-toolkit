@@ -8,7 +8,7 @@ use bf_picture::scene::{A, POST_H, ROPE_SIDES, ROPE_Y};
 use super::act::Scene;
 use super::can::{Can, Paper, step};
 use super::gear::{DOWN, Held, corner, grip};
-use super::kit::{P2, W2, deep, lerp, lerp_p, pop, spring, ss};
+use super::kit::{P2, W2, deep, dist, lerp, lerp_p, pop, spring, ss};
 use super::marks::{self, Paperburst};
 use super::props::Mallet;
 use super::standard::{between, last, right, toward};
@@ -30,9 +30,19 @@ pub(super) const OPEN_EYES: i64 = 10;
 pub(super) const OFF_ROPE: i64 = 11;
 pub(super) const SLIDER: i64 = 12;
 
+/// The other turns' blows (these are not in `mb_whack`): the bandana that wraps the enemy, the stick that springs back into
+/// its face, the mallet on the back of its own head, Grandma's, the post's, the slipper's, the corner's.
+pub(super) const WRAP: i64 = 20;
+pub(super) const OWN_FACE: i64 = 21;
+pub(super) const OWN_HEAD: i64 = 22;
+pub(super) const POSTS: i64 = 24;
+
 /// Whether it is a full whack on the enemy.
 pub(super) fn on_enemy(what: i64) -> bool {
-    matches!(what, ENEMY | BURST | BACKHAND | OPEN_EYES | OFF_ROPE | SLIDER)
+    matches!(
+        what,
+        ENEMY | BURST | BACKHAND | OPEN_EYES | OFF_ROPE | SLIDER | OWN_FACE | OWN_HEAD | POSTS
+    )
 }
 
 /// One blow: when, where, on what, along which way.
@@ -77,38 +87,12 @@ pub(super) struct Hits {
 impl Hits {
     pub(super) fn read(&mut self, e: &Event) {
         match e.kind.as_str() {
-            "mb_whack" => {
-                let b = Blow {
-                    t: e.t,
-                    at: [e.f(3), e.f(4)],
-                    what: e.i(5),
-                    way: [e.f(6), e.f(7)],
-                };
-                let (dent, n, fast) = match b.what {
-                    BURST => (0.62, 54, 5.2),
-                    w if on_enemy(w) => (0.46, 14, 2.6),
-                    ABOVE => (0.2, 9, 1.8),
-                    BACKSWING => (0.3, 6, 1.6),
-                    FOUR => (0.22, 5, 1.6),
-                    POST => (0.0, 8, 1.8),
-                    _ => (0.0, 0, 0.0),
-                };
-                if dent > 0.0 {
-                    self.dents.push((b.t, dent));
-                }
-                if n > 0 {
-                    self.papers.push(Paperburst {
-                        t: b.t,
-                        at: b.at,
-                        h: if b.what == POST { POST_H } else { 0.9 },
-                        way: toward(&b),
-                        n,
-                        fast,
-                        seed: 1000 + 37 * self.whacks.len() as u64,
-                    });
-                }
-                self.whacks.push(b);
-            }
+            "mb_whack" => self.whack(Blow {
+                t: e.t,
+                at: [e.f(3), e.f(4)],
+                what: e.i(5),
+                way: [e.f(6), e.f(7)],
+            }),
             "mb_clip" => {
                 self.dents.push((e.t, 0.26));
                 self.tap(e.t, [e.f(3), e.f(4)], if e.i(6) == 1 { 26.0 } else { 21.0 });
@@ -142,6 +126,41 @@ impl Hits {
             "mb_bar" if e.i(4) == 2 => self.fours.push((e.f(5), f64::MAX, [f64::MAX; 4])),
             _ => {}
         }
+    }
+
+    /// One blow and all that it leaves.
+    pub(super) fn whack(&mut self, b: Blow) {
+        let (dent, n, fast) = match b.what {
+            BURST => (0.62, 54, 5.2),
+            OWN_HEAD => (0.66, 34, 3.6),
+            WRAP => (0.24, 0, 0.0),
+            w if on_enemy(w) => (0.46, 14, 2.6),
+            ABOVE => (0.2, 9, 1.8),
+            BACKSWING => (0.3, 6, 1.6),
+            FOUR => (0.22, 5, 1.6),
+            POST => (0.0, 8, 1.8),
+            _ => (0.0, 0, 0.0),
+        };
+        if dent > 0.0 {
+            self.dents.push((b.t, dent));
+        }
+        if n > 0 {
+            self.papers.push(Paperburst {
+                t: b.t,
+                at: b.at,
+                h: if b.what == POST { POST_H } else { 0.9 },
+                way: toward(&b),
+                n,
+                fast,
+                seed: 1000 + 37 * self.whacks.len() as u64,
+            });
+        }
+        self.whacks.push(b);
+    }
+
+    /// The post `which` is hit at `t`, and hums.
+    pub(super) fn boings(&mut self, t: f64, which: i64) {
+        self.boings.push((t, which));
     }
 
     fn tap(&mut self, t: f64, at: W2, r: f64) {
@@ -226,6 +245,10 @@ impl Hits {
                 if b.what == BURST && s.t > b.t + 0.1 {
                     return s.depth(1 - s.k) + 0.02;
                 }
+                if b.what == OWN_HEAD {
+                    // (its face is to be seen: that is where the joke is)
+                    return s.depth(1 - s.k) + 0.02;
+                }
                 let wool = Held::new(s).z + 0.003;
                 if on_enemy(b.what) || b.what == ABOVE {
                     wool.min(s.depth(1 - s.k) - 0.03)
@@ -243,6 +266,7 @@ impl Hits {
         let head = s.px(q.head, q.head_z);
         let at = match b.what {
             POST => s.px(b.at, 0.8 * POST_H),
+            OWN_HEAD => return back_of_head(s, b.t, 20.0),
             DAD => s.px(b.at, 0.9),
             FLOOR => s.px(b.at, 0.1),
             _ => s.px(s.was(1 - s.k, b.t), DOWN + q.foe_z),
@@ -260,6 +284,9 @@ impl Hits {
             let sd = 300 + 9 * i as u64;
             let r = match b.what {
                 BURST => 62.0,
+                OWN_HEAD => 50.0,
+                WRAP => 22.0,
+                OWN_FACE => 30.0,
                 w if on_enemy(w) => 38.0,
                 ABOVE | POST => 32.0,
                 DAD | BACKSWING => 28.0,
@@ -307,6 +334,7 @@ impl Hits {
             let (n, far, wave) = match b.what {
                 FLOOR => (14, 1.35, 1.6),
                 BURST => (20, 2.3, 3.0),
+                OWN_HEAD => (16, 1.7, 2.2),
                 ABOVE => (12, 1.3, 1.3),
                 w if on_enemy(w) => (11, 1.3, 1.5),
                 _ => (0, 0.0, 0.0),
@@ -496,6 +524,15 @@ impl Hits {
         }
         out
     }
+}
+
+/// `r` pixels up the back of the enemy's head at `t`: the side the Marimba does not see.
+pub(super) fn back_of_head(s: &Scene<'_>, t: f64, r: f64) -> P2 {
+    let q = s.poses.at(t);
+    let c = s.px(s.was(1 - s.k, t), DOWN + q.foe_z);
+    let me = s.px(s.was(s.k, t), DOWN);
+    let l = dist(c, me).max(1.0);
+    (c.0 + (c.0 - me.0) / l * r, c.1 + (c.1 - me.1) / l * r - 6.0)
 }
 
 /// The two ropes that end at corner `which`, and whether each begins there (or ends there).

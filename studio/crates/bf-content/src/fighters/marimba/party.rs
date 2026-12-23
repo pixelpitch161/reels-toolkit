@@ -37,6 +37,7 @@ mod sheet;
 mod sprites;
 mod standard;
 mod sweets;
+mod your_turn;
 
 use act::{Act, Ball, Eyes, Foe, Pose, Poses, Scene, Thing};
 use can::{Can, On, Paper, Seen};
@@ -47,6 +48,7 @@ use hung::Hung;
 use kit::{lerp, lerp2, pop, ss};
 use standard::Standard;
 use sweets::Sweets;
+use your_turn::YourTurn;
 
 /// What it hands the painter.
 enum Item {
@@ -81,6 +83,7 @@ pub(super) struct Party {
     dad: Dad,
     hung: Hung,
     standard: Standard,
+    your_turn: YourTurn,
 }
 
 impl Party {
@@ -99,9 +102,10 @@ impl Party {
             me.dad.read(e);
             me.hung.read(e);
             me.standard.read(e);
+            me.your_turn.read(e);
         }
         me.dad.finish(&me.poses, p.show.grid.t_reassemble);
-        let acts: [&mut dyn Act; 1] = [&mut me.standard];
+        let acts: [&mut dyn Act; 2] = [&mut me.standard, &mut me.your_turn];
         for a in acts {
             a.finish(p, k, &me.poses);
         }
@@ -109,8 +113,8 @@ impl Party {
     }
 
     /// Its turns, in the order they are asked.
-    fn all(&self) -> [&dyn Act; 1] {
-        [&self.standard]
+    fn all(&self) -> [&dyn Act; 2] {
+        [&self.standard, &self.your_turn]
     }
 
     /// The turns that are on at `t`: from the bell until the hit that ends the fight, and then as long as each needs to clear
@@ -226,6 +230,9 @@ impl Party {
         }
         if !s.pose.foe.blind() {
             return None;
+        }
+        if let Some(face) = self.acts(s.p, s.f.t).find_map(|(_, a)| a.face(s, kk)) {
+            return Some((face, false));
         }
         // (it looks where it staggers to, or for the noise)
         let v = s.speed(kk);
