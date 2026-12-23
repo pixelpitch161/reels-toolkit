@@ -15,6 +15,7 @@
 use std::sync::OnceLock;
 
 use bf_barfight::kit::Level;
+use bf_barfight::play::CHARGES;
 use bf_barfight::time::LOW_UNDER;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side, Turn};
@@ -44,8 +45,6 @@ const LIGHTS: f64 = 6.0;
 const LOST: (f64, f64) = (0.12, 0.4);
 /// How long a total takes to count to what it is.
 const COUNTS: f64 = 0.25;
-/// How often a side can fire each of its LV2 and LV3 specials in a match, and its low one.
-const CHARGES: [usize; 2] = [2, 1];
 
 /// A number's size in font pixels a pixel (21, 28 and 35 pixels high) and the share of a whole ball its blow took from
 /// which it is the next one.
@@ -111,7 +110,7 @@ enum Tells {
     Blow,
     /// What a blow of its own side took.
     Friendly,
-    /// What a special gave back.
+    /// What a special gave back, also to a ball it brought back into the match.
     Heal,
 }
 
@@ -244,7 +243,7 @@ impl Hud {
         let heals = (m.turns.iter())
             .flat_map(|turn| turn.status.iter().map(move |st| (turn, st)))
             .filter_map(|(turn, st)| match st.what {
-                StatusKind::Healed(given) if given > 0.0 => Some(Num {
+                StatusKind::Healed(given) | StatusKind::Returned(given) if given > 0.0 => Some(Num {
                     t: st.t,
                     until: until(turn, st.t),
                     ball: st.ball,
@@ -323,10 +322,11 @@ impl Hud {
         now + counts
     }
 
-    /// How long ago the ball popped, if it has.
+    /// How long ago the ball popped, if it is out of the match at `t` (a rewind can bring it back).
     pub(super) fn popped(&self, ball: usize, t: f64) -> Option<f64> {
-        let pop = self.changes.iter().find(|c| c.pops && c.ball == ball)?;
-        (pop.t <= t).then_some(t - pop.t)
+        let k = self.changes.partition_point(|c| c.t <= t);
+        let last = self.changes[..k].iter().rfind(|c| c.ball == ball)?;
+        last.pops.then_some(t - last.t)
     }
 
     /// How long ago the side's total said last that it has taken the lead.
@@ -634,7 +634,7 @@ fn changes(m: &Match) -> Vec<Change> {
             pops: h.popped,
         }));
         out.extend(turn.status.iter().filter_map(|st| match st.what {
-            StatusKind::Healed(given) => Some(Change {
+            StatusKind::Healed(given) | StatusKind::Returned(given) => Some(Change {
                 t: st.t,
                 ball: st.ball,
                 by: given,
@@ -681,7 +681,8 @@ fn lamp_of(m: &Match, side: Side, level: Level) -> Vec<(f64, Lamp, usize)> {
         return Vec::new();
     };
     let lights = |turn: &bf_barfight::Turn| turn.t_aim + LIGHTS / TURN * (turn.t_end - turn.t_aim);
-    let mut left = CHARGES[usize::from(level == Level::Low)];
+    // (the low one fires once a match)
+    let mut left = if level == Level::Low { 1 } else { usize::from(CHARGES) };
     let mut out = Vec::new();
     if let Some(at) = m.turns.iter().map(lights).find(|&at| at >= unlock.t) {
         out.push((at, Lamp::Ready, left));
@@ -836,7 +837,7 @@ mod tests {
             let (heals, blows): (Vec<&Num>, Vec<&Num>) = hud.nums.iter().partition(|n| n.tells == Tells::Heal);
             assert_eq!(blows.len() + usize::from(hud.ko.is_some()), hits.len(), "{}", name(m));
             let given = (m.turns.iter().flat_map(|turn| &turn.status))
-                .filter(|st| matches!(st.what, StatusKind::Healed(hp) if hp > 0.0));
+                .filter(|st| matches!(st.what, StatusKind::Healed(hp) | StatusKind::Returned(hp) if hp > 0.0));
             assert!(
                 heals.iter().map(|n| (n.t, n.ball)).eq(given.map(|st| (st.t, st.ball))),
                 "{}",
