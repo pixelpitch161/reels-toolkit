@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::kits::KITS;
+pub use crate::fighters::KITS;
 
 /// How big the real instrument is; it changes how far a push sends it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

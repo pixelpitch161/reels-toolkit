@@ -117,7 +117,7 @@ impl Fight {
         let n = if n > 2 && self.cuts(q) { 2 } else { n };
         if let Some(v) = self.who(q)
             && self.push_exactly(v, dir, 1, How::Push).squares == 0
-            && (self.alive(v) || self.field.slips)
+            && self.alive(v)
         {
             let room = best_of(self.spots(q, 1), |t| -self.straight(t, q));
             let Some(room) = room else { return };

@@ -1,5 +1,7 @@
 //! Blows and what they leave behind: health lost and won back, shields, and every sign a fighter can be under.
 
+use crate::lasting::{Blow, It};
+use crate::list::Squares;
 use crate::record::{Cause, Guard, Sign, Stop, What};
 use crate::state::{Cable, Fight, HEADS, HEALTH, Held, Kept};
 
@@ -37,10 +39,16 @@ impl Fight {
         self.blow(me, foe, share, from, false)
     }
 
+    /// What stays on the stage as `it` hits `foe` with `share` of an average hit; returns the health it took. How strong or
+    /// weak its fighter is just now makes no difference to it.
+    pub fn bites(&mut self, it: It, foe: usize, share: f64) -> u16 {
+        self.blow(it.by, foe, share, Cause::Own, false)
+    }
+
     /// Any hit. Who goes out over its own move stops there.
     fn blow(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
         let took = self.land(me, foe, share, from, through);
-        if self.now.hitting && !self.alive(me) && !self.field.slips {
+        if self.now.hitting && !self.alive(me) {
             self.set_aside();
         }
         took
@@ -48,23 +56,21 @@ impl Fight {
 
     /// How hard a hit is, what stops, halves or turns it, and who else feels it.
     fn land(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
-        if !self.alive(foe) || share <= 0.0 {
+        if !self.alive(foe) || self.of(foe).away || share <= 0.0 {
             return 0;
         }
         // (up to 8 % of luck either way; a brain counts on the middle)
         let luck = self.luck().map_or(1.0, |r| 0.92 + 0.16 * r);
-        let (slips, hitting) = (self.field.slips, self.now.hitting);
+        let hitting = self.now.hitting;
         let x = self.of_mut(me);
-        x.hit |= hitting;
-        let bank = x.bank;
-        if slips {
-            // (the test game plays it back with everything it does until its next turn is over)
-            x.paid |= bank > 0.0;
-        } else if hitting {
-            x.bank = 0.0;
-        }
-        let bank = if slips || hitting { bank } else { 0.0 };
-        let mut d = share * self.field.average * self.force(me) * luck + bank * 0.5;
+        x.hit |= hitting && from != Cause::Own;
+        let bank = if hitting { std::mem::take(&mut x.bank) } else { 0.0 };
+        let force = if from == Cause::Own {
+            self.field.strength[me]
+        } else {
+            self.force(me)
+        };
+        let mut d = share * self.field.average * force * luck + bank * 0.5;
         let close = self.apart(me, foe) <= 1;
         let x = *self.of(foe);
         if x.mark.is_some() {
@@ -92,8 +98,22 @@ impl Fight {
         if d <= 0.0 {
             return 0;
         }
+        let mut blow = Blow {
+            me,
+            foe,
+            share,
+            d,
+            from,
+            close,
+        };
+        self.about_to_land(&mut blow);
+        if blow.d <= 0.0 {
+            self.has_landed(&blow, 0);
+            return 0;
+        }
+        d = blow.d;
         // (a sting comes after the hit it is for)
-        let stung = x.shield == Some(Guard::Sting) && self.of(foe).shield.is_none() && !slips;
+        let stung = x.shield == Some(Guard::Sting) && self.of(foe).shield.is_none();
         if let Some(held) = x.hug.map(usize::from).filter(|&w| self.alive(w)) {
             self.hurt(held, d / 2.0, Some(foe), Cause::Hug);
             d /= 2.0;
@@ -102,9 +122,6 @@ impl Fight {
         let x = self.of_mut(foe);
         x.taken += 1;
         x.since += 1;
-        if slips {
-            self.hand_on(foe, d, Some(me));
-        }
         let mates = self.mates(me);
         for mate in mates {
             if let Some(rings) = &mut self.of_mut(mate).rings {
@@ -122,6 +139,7 @@ impl Fight {
         if stung && self.alive(foe) {
             self.sting(foe, me);
         }
+        self.has_landed(&blow, took);
         took
     }
 
@@ -162,16 +180,8 @@ impl Fight {
                 self.of_mut(foe).bank += d;
                 0.0
             }
-            Guard::Back if !self.field.slips => {
-                self.hurt(me, d, Some(foe), Cause::Back);
-                0.0
-            }
             Guard::Back => {
-                if !self.busy {
-                    self.busy = true;
-                    self.hurt(me, d, Some(foe), Cause::Back);
-                    self.busy = false;
-                }
+                self.hurt(me, d, Some(foe), Cause::Back);
                 0.0
             }
             Guard::Crash => {
@@ -190,12 +200,7 @@ impl Fight {
                 }
                 d * 0.5
             }
-            Guard::Sting => {
-                if first && self.field.slips {
-                    self.sting(foe, me);
-                }
-                d * 0.5
-            }
+            Guard::Sting => d * 0.5,
         }
     }
 
@@ -212,8 +217,7 @@ impl Fight {
     /// was.
     pub fn hurt(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
         let took = self.lose(v, d, by, from);
-        // (in the test game only hits go through a cable)
-        if took > 0 && !self.field.slips {
+        if took > 0 {
             self.hand_on(v, d, by);
         }
         took
@@ -221,15 +225,21 @@ impl Fight {
 
     fn lose(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
         let hp = self.hp(v);
-        // (in the test game a cable, a pedal and a bumper still get at somebody who is folded shut)
-        let shut = self.of(v).shut && !self.field.slips;
-        if hp == 0 || d <= 0.0 || shut || self.now.won {
+        if hp == 0 || d <= 0.0 || self.of(v).shut || self.now.won {
             return 0;
         }
         let mut d = (d + 0.5).floor().min(f64::from(hp)) as u16;
-        if !self.now.hitting && d >= hp && self.over_without(v) {
-            // Only a hit of the one whose turn it is ends a fight; anything else leaves 1 health.
-            d = hp - 1;
+        // Only a hit of the one whose turn it is ends a fight; anything else leaves 1 health.
+        let too_soon = !self.now.hitting && d >= hp && self.over_without(v);
+        let left = if d < hp {
+            None
+        } else if too_soon {
+            Some(1)
+        } else {
+            self.saved(v)
+        };
+        if let Some(left) = left {
+            d = hp.saturating_sub(left);
             if d == 0 {
                 return 0;
             }
@@ -258,11 +268,11 @@ impl Fight {
         if self.who(q) == Some(v) {
             self.stand(q, None);
         }
+        self.spread(v, Squares::NONE);
         self.show_out(v, by);
-        if !self.field.slips {
-            self.now.won = self.over_without(v);
-            self.let_go(v);
-        }
+        self.now.won = self.over_without(v);
+        self.let_go(v);
+        self.stays_without(v);
         if !self.is_real() {
             return;
         }
@@ -325,15 +335,29 @@ impl Fight {
     /// [`Fight::weaken`], [`Fight::strengthen`], [`Fight::strengthen_next`], [`Fight::shiver`], [`Fight::satellite`],
     /// [`Fight::queen`], [`Fight::hug`] and [`Fight::plug_in`].
     pub fn sign(&mut self, v: usize, sign: Sign, n: u8, by: usize) {
-        if !self.alive(v) {
-            return;
+        if self.under(v, sign, n, by) {
+            self.on(v, sign, n, by);
         }
-        let (sn, by_whom, slips) = (self.now.sn, Some(by as u8), self.field.slips);
+    }
+
+    /// The same, but nothing is drawn for it: the move that does it shows it in its own way.
+    pub fn sign_unseen(&mut self, v: usize, sign: Sign, n: u8, by: usize) {
+        if self.under(v, sign, n, by) {
+            self.on_unseen(v, sign);
+        }
+    }
+
+    /// `v` is under `sign` from now on, unless it is out.
+    fn under(&mut self, v: usize, sign: Sign, n: u8, by: usize) -> bool {
+        if !self.alive(v) {
+            return false;
+        }
+        let (sn, by_whom) = (self.now.sn, Some(by as u8));
         let x = self.of_mut(v);
         match sign {
             Sign::Freeze => x.freeze = true,
             // (a longer one that is on it already goes on)
-            Sign::Stuck if slips || n >= x.stuck => (x.stuck, x.held_by) = (n, None),
+            Sign::Stuck if n >= x.stuck => (x.stuck, x.held_by) = (n, None),
             Sign::Stuck => {}
             Sign::Slow => x.slow = true,
             Sign::Hat => x.hat = true,
@@ -363,7 +387,7 @@ impl Fight {
             | Sign::Hug
             | Sign::Link => unreachable!("{sign:?} comes with a number of its own"),
         }
-        self.on(v, sign, n, by);
+        true
     }
 
     /// `me` holds `v`, so that it can't walk on its next turn, or until `me` goes out.
@@ -403,10 +427,9 @@ impl Fight {
         if !self.alive(v) {
             return;
         }
-        let slips = self.field.slips;
         let x = self.of_mut(v);
         // (what is on it already goes on if it is worse, or longer)
-        x.weak = if slips { left } else { left.min(x.weak) };
+        x.weak = left.min(x.weak);
         if n > 1 {
             x.weak_for = n;
         }
@@ -424,9 +447,8 @@ impl Fight {
     /// The hits of `v` on this turn, or on its next one when this isn't its turn, are `force` times as hard.
     pub fn strengthen(&mut self, v: usize, force: f64, by: usize) {
         if self.alive(v) {
-            let slips = self.field.slips;
             let x = self.of_mut(v);
-            x.strong = if slips { force } else { force.max(x.strong) };
+            x.strong = force.max(x.strong);
             self.on(v, Sign::Strong, 1, by);
         }
     }
@@ -447,7 +469,7 @@ impl Fight {
 
     /// `v` has just come to its square: whoever glows red-hot next to it sets it on fire.
     pub fn comes(&mut self, v: usize) {
-        if self.field.slips || !self.alive(v) || self.of(v).burn > 2 {
+        if !self.alive(v) || self.of(v).burn > 2 {
             return;
         }
         let hot = self

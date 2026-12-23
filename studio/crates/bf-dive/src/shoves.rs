@@ -1,8 +1,8 @@
 //! Moving somebody: pushes, pulls, throws, and a fighter's own runs and jumps.
 
 use crate::kit::Size;
-use crate::list::best_of;
-use crate::record::{Cause, How, Lay, What};
+use crate::list::{Squares, best_of};
+use crate::record::{Cause, How, Lay, Way, What};
 use crate::stage::{At, Dir};
 use crate::state::{FAR, Fight, Heads};
 
@@ -46,36 +46,133 @@ impl Fight {
     /// Puts `v` on `q`, or on the nearest free square if somebody was just pushed onto that one. Nobody who is out is put
     /// anywhere.
     pub fn put(&mut self, v: usize, q: At, how: How) {
+        self.get_to(v, q, how, None);
+    }
+
+    /// The same, in a way that a fighter's own move says.
+    pub fn send(&mut self, v: usize, q: At, way: Way) {
+        self.get_to(v, q, How::Own, Some(way));
+    }
+
+    fn get_to(&mut self, v: usize, q: At, how: How, way: Option<Way>) {
         let from = self.at(v);
-        if self.field.slips {
-            self.stand(from, None);
-            self.move_to(v, q, how);
+        if !self.alive(v) || self.of(v).away {
             return;
         }
-        if !self.alive(v) {
-            return;
+        self.lift(v);
+        match self.room(v, q).filter(|&q| q != from) {
+            Some(q) => self.settle(v, q, how, way),
+            None => self.stand(from, Some(v)),
         }
-        self.stand(from, None);
-        let free = match self.free(q) {
+    }
+
+    /// Takes `v` off its square, if that is its own: who walks right through others is on theirs for a step.
+    pub fn lift(&mut self, v: usize) {
+        if self.who(self.at(v)) == Some(v) {
+            self.stand(self.at(v), None);
+        }
+    }
+
+    /// `q`, or the nearest square to it where there is room for `v`.
+    fn room(&self, v: usize, q: At) -> Option<At> {
+        let its_own = |t: At| self.of(v).also.has(t) && !self.shut_to(t, v);
+        match self.free(q) || its_own(q) {
             true => Some(q),
             false => best_of(self.spots(q, FAR), |t| -self.straight(t, q)),
-        };
-        match free.filter(|&q| q != from) {
-            Some(q) => self.move_to(v, q, how),
-            None => self.stand(from, Some(v)),
         }
     }
 
     /// The same, but the square it leaves isn't free with that: for several who change places at once.
     pub fn move_to(&mut self, v: usize, q: At, how: How) {
-        self.of_mut(v).at = q as u8;
+        self.settle(v, q, how, None);
+    }
+
+    fn settle(&mut self, v: usize, q: At, how: How, way: Option<Way>) {
+        let from = self.at(v);
+        let x = self.of_mut(v);
+        x.at = q as u8;
+        x.also.remove(q);
         self.stand(q, Some(v));
         self.note(|f| What::Move {
             who: v,
             to: f.sq(q),
             how,
+            way,
         });
         self.comes(v);
+        self.has_moved(v, from, q, how);
+    }
+
+    /// All of these get to their squares at once, in ways that a fighter's own move says. Where two want the same square, or
+    /// somebody else stands there, the later one gets as near as there is room.
+    pub fn send_all(&mut self, all: &[(usize, At, Way)]) {
+        let go = || all.iter().filter(|(v, ..)| self.alive(*v) && !self.of(*v).away);
+        let go: Vec<(usize, At, Way)> = go().copied().collect();
+        for &(v, ..) in &go {
+            self.lift(v);
+        }
+        let mut went = Vec::with_capacity(go.len());
+        for &(v, q, way) in &go {
+            let from = self.at(v);
+            let to = self.room(v, q).unwrap_or(from);
+            self.of_mut(v).at = to as u8;
+            self.of_mut(v).also.remove(to);
+            self.stand(to, Some(v));
+            if to != from {
+                went.push((v, from, to, way));
+            }
+        }
+        for &(v, _, to, way) in &went {
+            self.note(|f| What::Move {
+                who: v,
+                to: f.sq(to),
+                how: How::Own,
+                way: Some(way),
+            });
+        }
+        for (v, from, to, _) in went {
+            // (what the first one ran into may have sent the next one on)
+            if self.at(v) == to {
+                self.comes(v);
+                self.has_moved(v, from, to, How::Own);
+            }
+        }
+    }
+
+    /// `v` leaves the stage for a while: nobody finds it there until it is [back](Fight::back).
+    pub fn leave(&mut self, v: usize) {
+        if self.alive(v) && !self.of(v).away {
+            self.spread(v, Squares::NONE);
+            self.lift(v);
+            self.of_mut(v).away = true;
+        }
+    }
+
+    /// `v` is back on the stage, on `q` or as near as there is room.
+    pub fn back(&mut self, v: usize, q: At, way: Way) {
+        if self.alive(v) && self.of(v).away {
+            self.of_mut(v).away = false;
+            // (there is always room somewhere: a stage has more squares than fighters)
+            let q = self
+                .room(v, q)
+                .or_else(|| (0..self.field.stage.n()).find(|&t| self.free(t)));
+            self.settle(v, q.unwrap_or(self.at(v)), How::Own, Some(way));
+        }
+    }
+
+    /// The body of `v` is on these squares too, as far as nobody else stands there: hits on one of them hit it. They stay
+    /// where they are when `v` moves on.
+    pub fn spread(&mut self, v: usize, squares: Squares) {
+        for q in self.of(v).also {
+            if self.who(q) == Some(v) {
+                self.stand(q, None);
+            }
+        }
+        let also: Squares = squares.filter(|&q| q != self.at(v) && self.who(q).is_none()).collect();
+        for q in also {
+            self.stand(q, Some(v));
+        }
+        self.of_mut(v).also = also;
     }
 
     /// All of `who` go to their squares at once. Whoever finds its square taken stays where it is, and so does who would
@@ -84,7 +181,7 @@ impl Fight {
         let mut go = who.only(|v| to(v) != self.at(v));
         let taken = |go: Heads, v: usize| {
             let there = self.who(to(v));
-            self.shut(to(v)) || there.is_some_and(|w| !go.has(w))
+            self.shut_to(to(v), v) || there.is_some_and(|w| !go.has(w))
         };
         while let Some(v) = go.into_iter().find(|&v| taken(go, v)) {
             go = go.only(|w| w != v);
@@ -145,11 +242,11 @@ impl Fight {
                 went.by = Some(Stopper::Edge);
                 break;
             };
-            if let Some(w) = self.who(next) {
+            if let Some(w) = self.who(next).filter(|&w| w != v) {
                 went.by = Some(Stopper::Fighter(w));
                 break;
             }
-            if self.shut(next) {
+            if self.shut_to(next, v) || self.parted(q, next) {
                 went.by = Some(Stopper::Wall);
                 let bumper = self.board.laid[next].filter(|l| l.what == Lay::Bumper);
                 bumped = bumper.is_some_and(|l| self.against(usize::from(l.by), v));
@@ -157,9 +254,7 @@ impl Fight {
             }
             q = next;
             went.squares += 1;
-            // (in the test game a live wire only stops who walks)
-            let there = self.trap(v, q).filter(|_| !self.field.slips);
-            wired = there.is_some_and(|(_, l)| l.what == Lay::Wire);
+            wired = self.trap(v, q).is_some_and(|(_, l)| l.what == Lay::Wire);
             if wired {
                 went.by = Some(Stopper::Wall);
                 break;
@@ -201,7 +296,7 @@ impl Fight {
 
     /// Shoves `v` one square towards `dir`, and whoever stands there along with it. Whether that worked.
     pub fn shove(&mut self, v: usize, dir: Dir) -> bool {
-        let Some(next) = self.ahead(v, dir).filter(|&q| !self.shut(q)) else {
+        let Some(next) = self.ahead(v, dir).filter(|&q| !self.shut_to(q, v)) else {
             return false;
         };
         if self.of(v).dug {
@@ -222,8 +317,8 @@ impl Fight {
         let mut q = self.at(me);
         let mut end = None;
         for _ in 0..n {
-            let next = self.field.stage.step(q, dir);
-            let Some(next) = next.filter(|&t| !self.shut(t) && (over || self.who(t).is_none())) else {
+            let next = self.step(q, dir);
+            let Some(next) = next.filter(|&t| !self.shut_to(t, me) && (over || self.who(t).is_none())) else {
                 break;
             };
             q = next;
@@ -241,7 +336,7 @@ impl Fight {
     pub fn ram(&mut self, me: usize, dir: Dir, n: u8, beats: f64, share: f64) {
         for to_go in (0..n).rev() {
             self.later(-beats * f64::from(to_go), |fight| {
-                let Some(next) = fight.ahead(me, dir).filter(|&q| !fight.shut(q)) else {
+                let Some(next) = fight.ahead(me, dir).filter(|&q| !fight.shut_to(q, me)) else {
                     return;
                 };
                 if let Some(foe) = fight.who(next) {
@@ -272,6 +367,8 @@ impl Fight {
         self.note(|_| What::Swap { who: me, with: v });
         self.comes(me);
         self.comes(v);
+        self.has_moved(me, a, b, How::Own);
+        self.has_moved(v, b, a, How::Own);
     }
 
     /// The free square next to `q` that lies most towards `dir` from it.

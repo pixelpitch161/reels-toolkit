@@ -5,8 +5,10 @@
 
 use bf_core::rng::Generator;
 
+use crate::brain::Plan;
 use crate::clock::{LV2_AT, LV3_AT, VIDEO};
 use crate::kit::Slot;
+use crate::lasting::Takes;
 use crate::luck::Luck;
 use crate::moves::Act;
 use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
@@ -50,7 +52,7 @@ fn begin(setup: &Setup) -> Game<'_> {
         lv3: clock.first_turn(LV3_AT),
         last: (1..).take_while(in_time).last().unwrap_or(1),
     };
-    Game::new(setup, order, times, Box::new(rng), false)
+    Game::new(setup, order, times, Box::new(rng))
 }
 
 /// A fight, and what is remembered from turn to turn.
@@ -78,11 +80,10 @@ struct Game<'a> {
 }
 
 impl<'a> Game<'a> {
-    /// `slips`: like the test game, slips and all.
-    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Box<dyn Luck>, slips: bool) -> Game<'a> {
+    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Box<dyn Luck>) -> Game<'a> {
         Game {
             setup,
-            fight: Fight::new(setup, Tape::new(luck), slips),
+            fight: Fight::new(setup, Tape::new(luck)),
             times,
             n: 1,
             place: 0,
@@ -144,7 +145,7 @@ impl<'a> Game<'a> {
             steps: 0,
         };
         // Nobody waits for a missed turn: the next fighter hits on the same beat.
-        if fight.of(me).freeze && fight.alive(me) {
+        if (fight.of(me).freeze || fight.of(me).away) && fight.alive(me) {
             fight.skip_turn(me);
             self.rests[usize::from(side)] = false;
         } else if fight.alive(me) {
@@ -162,7 +163,8 @@ impl<'a> Game<'a> {
         self.stood.push(fight.snapshot());
         let a_round_ago = self.stood.len().saturating_sub(1 + fight.living().len());
         fight.now.before = self.stood[a_round_ago];
-        fight.set_time(hit_time(self.n) - 3.0);
+        fight.now.hit = hit_time(self.n);
+        fight.set_time(fight.now.hit - 3.0);
         for (slot, first) in [(Slot::Lv2, self.times.lv2), (Slot::Lv3, self.times.lv3)] {
             if self.n == first {
                 fight.open(slot);
@@ -171,44 +173,84 @@ impl<'a> Game<'a> {
         fight.start_turn(me);
     }
 
-    /// `me` makes up its mind, walks and hits.
+    /// `me` makes up its mind, walks and hits, unless something that stays on the stage does some of it for it.
     fn act(&mut self, me: usize, turn: &mut Turn) {
         let hit = hit_time(self.n);
         let fight = &mut self.fight;
         let rests = &mut self.rests[usize::from(turn.side)];
+        let taken = fight.taken(me);
+        if let Some((it, Takes::Turn)) = taken {
+            fight.note(|_| What::Turn { who: me, slot: None });
+            fight.let_play(it, me);
+            (turn.play, turn.steps, *rests) = (Play::Taken, fight.now.steps, false);
+            fight.beats(me, 4);
+            fight.end_turn(me);
+            return;
+        }
         // The last special of another side that is more than a help for its own.
         let heard = self.played.iter().rev().find(|&&(v, slot)| {
             let act = fight.act(v, slot);
             fight.against(me, v) && !matches!(act, Act::Copy | Act::Guard(_))
         });
         fight.now.heard = heard.copied();
-        let plan = fight.choose(me, &fight.specials(me, *rests), self.bold[me]);
-        let slot = plan.play.map(|(slot, _)| slot);
+        let specials = fight.specials(me, *rests);
+        let bold = self.bold[me];
+        let mut plan = Plan::NOTHING;
+        if let Some((it, _)) = taken {
+            // (it walks by itself, and then the fighter does what it can from there)
+            fight.let_play(it, me);
+            if fight.alive(me) {
+                plan = fight.choose(me, &specials, bold, Some(0));
+            }
+            fight.set_time(hit - 3.0);
+        }
+        let mut planned = plan.play;
+        if taken.is_none() {
+            plan = fight.choose(me, &specials, bold, None);
+            planned = plan.play;
+        }
+        let slot = planned.map(|(slot, _)| slot);
         fight.note(|_| What::Turn { who: me, slot });
-        let lead = slot.map_or(0.0, |slot| fight.lead(me, slot, plan.path.len() as u8));
-        turn.steps = fight.walk(me, plan.path, hit, lead);
+        if taken.is_none() {
+            fight.go(me, &plan);
+            // What it met on its way may have changed what it can do.
+            if fight.alive(me) && !fight.can_still(me, planned) {
+                planned = fight.choose(me, &specials, bold, Some(0)).play;
+            }
+        }
+        turn.steps = fight.now.steps;
+        fight.beats(me, 3);
         if !fight.alive(me) {
+            fight.beats(me, 4);
             fight.end_turn(me);
             return;
         }
         fight.set_time(hit);
-        fight.now.steps = turn.steps;
         let before = fight.snapshot();
-        if let Some((slot, aim)) = plan.play {
+        turn.play = Play::Walk;
+        if let Some((slot, aim)) = planned {
             fight.strike(me, slot);
-            fight.play(me, slot, aim);
+            if fight.spoilt(me, slot, aim) {
+                turn.play = Play::Spoilt(slot);
+            } else {
+                turn.play = Play::Move(slot);
+                fight.play(me, slot, aim);
+                if slot == Slot::Ability {
+                    fight.run_on(me, hit);
+                }
+            }
             if slot.special() {
                 self.played.push((me, slot));
-            } else {
-                fight.run_on(me, hit);
             }
         }
-        turn.play = slot.map_or(Play::Walk, Play::Move);
+        let slot = planned.map(|(slot, _)| slot);
         *rests = matches!(slot, Some(Slot::Lv2 | Slot::Lv3));
         let hurt = |v: usize| fight.against(me, v) && fight.hp(v) < before.hp[v];
         let harmless = !(0..fight.field.heads).any(hurt);
         self.bold[me] = harmless && !slot.is_some_and(Slot::special);
         fight.now.steps = 0;
+        fight.beats(me, 4);
+        fight.set_time(hit);
         fight.end_turn(me);
     }
 
@@ -262,9 +304,6 @@ impl<'a> Game<'a> {
 fn hit_time(n: u32) -> f64 {
     4.0 * f64::from(n)
 }
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 mod random;

@@ -33,6 +33,8 @@ pub(crate) struct Tape {
     log: Vec<Event>,
     /// Every sign that is up, on everyone.
     up: [Vec<Sign>; HEADS],
+    /// Those that nothing is drawn for.
+    unseen: [Vec<Sign>; HEADS],
     /// Everything set up that is still there.
     open: Vec<Open>,
     planted: u16,
@@ -49,6 +51,7 @@ impl Tape {
             later: 0.0,
             log: Vec::new(),
             up: Default::default(),
+            unseen: Default::default(),
             open: Vec::new(),
             planted: 0,
         }
@@ -76,6 +79,7 @@ impl Tape {
         }
         let by = Some(by);
         self.write(What::On { who, sign, n, by });
+        self.unseen[who].retain(|&s| s != sign);
         self.now_up(who, sign);
     }
 
@@ -86,6 +90,7 @@ impl Tape {
     }
 
     fn off(&mut self, who: usize, sign: Sign) {
+        self.unseen[who].retain(|&s| s != sign);
         if let Some(i) = self.up[who].iter().position(|&s| s == sign) {
             self.up[who].remove(i);
             self.write(What::Off { who, sign });
@@ -107,13 +112,12 @@ impl Tape {
         }
     }
 
-    /// `who` is out: with that every sign on it ends, and everything that sits on it or is its own is gone (`slips`: only
-    /// what needs it).
-    fn out(&mut self, who: usize, by: Option<usize>, slips: bool) {
+    /// `who` is out: with that every sign on it ends, and everything that sits on it or is its own is gone.
+    fn out(&mut self, who: usize, by: Option<usize>) {
         self.write(What::Out { who, by });
         self.up[who].clear();
-        let its = |t: &Thing| usize::from(t.by) == who && (!slips || t.kind.needs_its_owner());
-        let gone = |t: &Thing| t.kind.on() == Some(who) || its(t);
+        self.unseen[who].clear();
+        let gone = |t: &Thing| t.kind.on() == Some(who) || usize::from(t.by) == who;
         let all = self.open.iter().map(|o| o.thing);
         for thing in all.filter(gone).collect::<Vec<_>>() {
             self.gone(thing.id);
@@ -134,6 +138,11 @@ impl Tape {
     /// The signs that are up on `who`.
     pub fn up(&self, who: usize) -> &[Sign] {
         &self.up[who]
+    }
+
+    /// The signs that `who` is under without anybody seeing it.
+    pub fn unseen(&self, who: usize) -> &[Sign] {
+        &self.unseen[who]
     }
 
     /// Everything set up that is still there: whose, as the record says it, and its number.
@@ -212,9 +221,9 @@ impl Fight {
     }
 
     /// For how many more beats the move being played still hits `v`: what goes off over that move (an echo, somebody's
-    /// waterspout) hurts it after that, not in the middle. Nothing for the move's own hits. (In the test game it does.)
+    /// waterspout) hurts it after that, not in the middle. Nothing for the move's own hits.
     pub fn still_hit(&self, v: usize) -> f64 {
-        let Some(tape) = self.tape.as_ref().filter(|_| !self.now.hitting && !self.field.slips) else {
+        let Some(tape) = self.tape.as_ref().filter(|_| !self.now.hitting) else {
             return 0.0;
         };
         let now = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
@@ -243,6 +252,16 @@ impl Fight {
         }
     }
 
+    /// Remembers that `who` is under a sign that isn't drawn, unless that one is up already.
+    pub fn on_unseen(&mut self, who: usize, sign: Sign) {
+        if let Some(tape) = &mut self.tape
+            && !tape.up[who].contains(&sign)
+            && !tape.unseen[who].contains(&sign)
+        {
+            tape.unseen[who].push(sign);
+        }
+    }
+
     /// Writes down that a sign goes, if it is up.
     pub fn off(&mut self, who: usize, sign: Sign) {
         if let Some(tape) = &mut self.tape {
@@ -264,7 +283,7 @@ impl Fight {
     /// Writes down that `who` is out, and what ends with that.
     pub fn show_out(&mut self, who: usize, by: Option<usize>) {
         if let Some(tape) = &mut self.tape {
-            tape.out(who, by, self.field.slips);
+            tape.out(who, by);
         }
     }
 

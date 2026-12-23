@@ -3,6 +3,8 @@
 //! Beats are the video's, from 0 at its first frame ([`crate::clock`]). Fighters are named by their index, side by side
 //! in line-up order; sides by their number (0 and 1, or a Free For All's own).
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::clock::Clock;
@@ -113,13 +115,18 @@ pub enum Play {
     Walk,
     /// It missed its turn, or went out before it could do anything.
     Missed,
+    /// It wanted to play this one of its moves, but something that stays on the stage ([`What::Comes`]) made something
+    /// else of it.
+    Spoilt(Slot),
+    /// Something that stays on the stage played the whole turn for it.
+    Taken,
 }
 
 impl Turn {
-    /// The special it played, if any.
+    /// The special it played, if any; one that was spoilt counts as played.
     pub fn special(&self) -> Option<Slot> {
         match self.play {
-            Play::Move(slot) if slot.special() => Some(slot),
+            Play::Move(slot) | Play::Spoilt(slot) if slot.special() => Some(slot),
             _ => None,
         }
     }
@@ -183,8 +190,14 @@ pub enum What {
     Skip { who: usize },
     /// The big beat: it plays `slot`.
     Strike { who: usize, slot: Slot },
-    /// Somebody gets to another square.
-    Move { who: usize, to: Sq, how: How },
+    /// Somebody gets to another square; `way`: how that looks, when a fighter's own move says so.
+    Move {
+        who: usize,
+        to: Sq,
+        how: How,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        way: Option<Way>,
+    },
     /// Somebody loses health, `hp` left once it is played.
     Hurt {
         who: usize,
@@ -266,6 +279,92 @@ pub enum What {
     Crash { who: usize },
     /// It plays the last special of `of`, the one in its `slot`.
     Copy { who: usize, of: usize, slot: Slot },
+    /// Something of a move of `by` comes onto the stage and stays there for a while: a marcher, a cobra, a knot in a
+    /// trunk. `id` is its number in this fight. The rest is for its drawing: what it is called, on which squares it is,
+    /// whom it is about, and a number.
+    Comes {
+        id: u32,
+        by: usize,
+        name: Name,
+        sq: Vec<Sq>,
+        who: Vec<usize>,
+        n: f64,
+    },
+    /// Something is to be seen: what stays on the stage and has number `id` does something, or, without one, the move
+    /// that `by` plays this turn. The rest is for the drawing, as in [`What::Comes`].
+    Does {
+        id: Option<u32>,
+        by: usize,
+        name: Name,
+        sq: Vec<Sq>,
+        who: Vec<usize>,
+        n: f64,
+    },
+    /// What stayed on the stage with number `id` is gone.
+    Goes { id: u32, by: usize },
+}
+
+/// What a move calls something, for its own drawing.
+pub type Name = Cow<'static, str>;
+
+/// How somebody gets to another square with [`How::Own`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    /// How many beats that takes; 0: it is there at once.
+    pub beats: f64,
+    /// Whether it gets there on the event's beat. Else it sets off on it.
+    pub lands: bool,
+    /// How high it goes halfway, in squares; 0: it stays on the floor.
+    pub lift: f64,
+    /// How often it turns head over heels, to the right when it is above 0.
+    pub turns: f64,
+}
+
+impl Way {
+    /// At once: gone here and there in no time.
+    pub const AT_ONCE: Way = Way {
+        beats: 0.0,
+        lands: true,
+        lift: 0.0,
+        turns: 0.0,
+    };
+    /// A hop to the next square that ends on the beat, as a step does.
+    pub const HOP: Way = Way {
+        beats: 0.4,
+        lands: true,
+        lift: 0.12,
+        turns: 0.0,
+    };
+
+    /// Over the floor: it sets off on the beat and is there after so many `beats`.
+    pub const fn slides(beats: f64) -> Way {
+        Way {
+            beats,
+            lands: false,
+            lift: 0.0,
+            turns: 0.0,
+        }
+    }
+
+    /// Through the air, `lift` squares high: it sets off on the beat and comes down after so many `beats`.
+    pub const fn flies(beats: f64, lift: f64) -> Way {
+        Way {
+            beats,
+            lands: false,
+            lift,
+            turns: 0.0,
+        }
+    }
+
+    /// The same way, but it ends on the beat instead of setting off on it.
+    pub const fn landing(self) -> Way {
+        Way { lands: true, ..self }
+    }
+
+    /// The same way with so many `turns` head over heels.
+    pub const fn turning(self, turns: f64) -> Way {
+        Way { turns, ..self }
+    }
 }
 
 /// How somebody gets to another square.
@@ -299,6 +398,8 @@ pub enum How {
     Dance,
     /// Back in time.
     Rewind,
+    /// As a fighter's own move has it ([`Way`]).
+    Own,
 }
 
 /// What a loss of health comes from.
@@ -343,6 +444,8 @@ pub enum Cause {
     /// Its share of somebody else's.
     Hug,
     Link,
+    /// Something that stays on the stage ([`What::Comes`]).
+    Own,
 }
 
 /// What a fighter is under, or has.

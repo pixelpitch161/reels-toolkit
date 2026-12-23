@@ -2,8 +2,8 @@
 
 use crate::kit::{Kit, Move, Size};
 
-/// Every fighter that has Stage Dive moves.
-pub static KITS: [Kit; 49] = [
+/// The kits of the first set of moves.
+pub(crate) const OLD: [Kit; 49] = [
     Kit {
         key: "TRUMPET",
         size: Size::Light,

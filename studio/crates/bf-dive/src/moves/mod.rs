@@ -39,6 +39,12 @@ pub(crate) enum Aim {
     Ways([bool; 8]),
     /// A fighter, and the way to go with it.
     Dance(usize, Dir),
+    /// A fighter, and a square.
+    At(usize, At),
+    /// Two fighters.
+    Pair(usize, usize),
+    /// Two squares.
+    Spots(At, At),
 }
 
 /// A move: what it can be aimed at from where its fighter stands, and what it does.
@@ -170,7 +176,7 @@ impl Round {
 }
 
 /// Such a move can always be played.
-fn always(_: &Fight, _: usize) -> bool {
+pub(crate) fn always(_: &Fight, _: usize) -> bool {
     true
 }
 
@@ -204,16 +210,15 @@ impl Fight {
     /// How many beats before the big one the move of `me` in `slot` begins, when it has walked `steps` squares first.
     pub fn lead(&self, me: usize, slot: Slot, steps: u8) -> f64 {
         let (whose, slot) = self.really(me, slot);
-        lead(self.field.kit[whose].key, slot, steps)
+        match self.field.moves[whose] {
+            Some(moves) => (moves.lead)(slot, steps),
+            None => lead(self.field.kit[whose].key, slot, steps),
+        }
     }
 
     /// Whether `me` has to stand still for its move in `slot`.
     pub fn still(&self, me: usize, slot: Slot) -> bool {
-        let (whose, really) = if self.field.slips {
-            (me, slot)
-        } else {
-            self.really(me, slot)
-        };
+        let (whose, really) = self.really(me, slot);
         self.field.kit[whose].mv(really).still
     }
 

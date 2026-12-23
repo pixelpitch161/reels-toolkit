@@ -1,6 +1,8 @@
 //! The start and the end of a turn: what was only up until then, what goes off, and what hurts.
 
+use crate::fighters::{Along, Walk};
 use crate::list::best_of;
+use crate::moves::Aim;
 use crate::record::{Cause, Guard, How, Lay, Sign, What};
 use crate::stage::{At, Dir};
 use crate::state::{Fight, Kept, Row, Thing, ThingKind};
@@ -13,16 +15,10 @@ impl Fight {
     /// The turn of `me` starts. It may go out over that.
     pub fn start_turn(&mut self, me: usize) {
         let sn = self.now.sn;
-        let over = |t: &Thing| matches!(t.kind, ThingKind::Hive { until, .. } if until <= sn);
-        if self.field.slips {
-            // (the test game still counts on them until somebody has had a turn)
-            for thing in self.things.clone().iter().filter(|t| over(t)) {
-                self.gone(thing);
-            }
-        } else {
-            self.clear_things(over);
-        }
+        (self.now.beats, self.now.halted) = (0, false);
+        self.clear_things(|t| matches!(t.kind, ThingKind::Hive { until, .. } if until <= sn));
         self.end_own_signs(me);
+        self.stays_start(me);
         if let Some(rings) = self.of_mut(me).rings.take() {
             self.off(me, Sign::Sustain);
             for v in self.living() {
@@ -63,8 +59,7 @@ impl Fight {
         for thing in std::mem::take(&mut self.things) {
             let its = usize::from(thing.by) == me;
             match thing.kind {
-                // (in the test game everything goes off, even when `me` goes out over the first)
-                _ if self.lost(&thing) && !self.field.slips => self.gone(&thing),
+                _ if self.lost(&thing) => self.gone(&thing),
                 _ if its && thing.kind.goes_off_at_its_turn() => self.go_off(thing),
                 ThingKind::Beam { .. } | ThingKind::Buzz if its => self.gone(&thing),
                 ThingKind::Coil { on, squeezed } if usize::from(on) == me => self.squeeze(me, thing, squeezed),
@@ -171,31 +166,16 @@ impl Fight {
     pub fn skip_turn(&mut self, me: usize) {
         self.note(|_| What::Skip { who: me });
         self.off(me, Sign::Freeze);
-        let slips = self.field.slips;
-        let x = self.of_mut(me);
-        x.freeze = false;
-        if !slips {
-            self.wear_off(me);
-            self.turn_over(me);
-            return;
-        }
-        // (the test game forgets some of it)
-        x.since = 0;
-        x.weak = 1.0;
-        x.stuck = x.stuck.saturating_sub(1);
-        if x.stuck == 0 {
-            self.off(me, Sign::Stuck);
-        }
-        self.off(me, Sign::Weak);
-        self.end_kept(me, self.now.sn + 1);
+        self.of_mut(me).freeze = false;
+        self.wear_off(me);
         self.turn_over(me);
+        self.stays_end(me);
     }
 
     /// The turn of `me` is over (it may have gone out on its way): what it was under wears off, and what goes on for a
     /// while goes on.
     pub fn end_turn(&mut self, me: usize) {
-        // (in the test game spotlights and the like end with its turn, whether it has hit somebody or not)
-        let hit = self.of(me).hit || self.field.slips;
+        let hit = self.of(me).hit;
         if self.alive(me) {
             self.wear_off(me);
             self.turn_over(me);
@@ -205,6 +185,7 @@ impl Fight {
         }
         self.go_on(me);
         self.busy = false;
+        self.stays_end(me);
     }
 
     /// `me` waits one turn less for its LV2 and LV3.
@@ -216,9 +197,8 @@ impl Fight {
 
     /// What `me` was under on this turn wears off, but not what waits for its next hit when it hasn't hit anybody.
     fn wear_off(&mut self, me: usize) {
-        let slips = self.field.slips;
         let x = self.of_mut(me);
-        let waits = !(slips || std::mem::take(&mut x.hit));
+        let waits = !std::mem::take(&mut x.hit);
         if x.weak < 1.0 && !(waits && x.weak_waits) {
             if x.weak_for > 1 {
                 x.weak_for -= 1;
@@ -286,7 +266,7 @@ impl Fight {
     fn go_on(&mut self, me: usize) {
         for mut thing in std::mem::take(&mut self.things) {
             let (by, share) = (usize::from(thing.by), thing.share);
-            if self.lost(&thing) && !self.field.slips {
+            if self.lost(&thing) {
                 self.gone(&thing);
                 continue;
             }
@@ -335,8 +315,7 @@ impl Fight {
 
     /// Whether the fighter who set a thing up is out, or the one it sits on.
     pub fn lost(&self, thing: &Thing) -> bool {
-        let needs_it = !self.field.slips || thing.kind.needs_its_owner();
-        needs_it && !self.alive(thing.by.into()) || thing.kind.on().is_some_and(|v| !self.alive(v))
+        !self.alive(thing.by.into()) || thing.kind.on().is_some_and(|v| !self.alive(v))
     }
 
     fn echo(&mut self, thing: &Thing, row: Option<Row>) {
@@ -370,52 +349,78 @@ impl Fight {
         q
     }
 
+    /// Whether who is walking just now walks right through everybody.
+    fn passes(&self) -> bool {
+        let ghost = |v: u8| self.field.kit[usize::from(v)].ghost;
+        self.now.through || self.now.walks.is_some_and(ghost)
+    }
+
     /// `me` walks along `path`, and whatever lies there hurts it at every step: one step a beat up to the beat before its
-    /// hit at `t`, or two a beat for who walks further than three squares. With a move that begins `lead` beats before
-    /// its hit it has arrived by then, in even steps, as long ones as there is time for. How many steps it gets: it stops
-    /// when it goes out on its way.
-    pub fn walk(&mut self, me: usize, path: Row, t: f64, lead: f64) -> u8 {
-        let n = path.len();
+    /// hit, or two a beat for who walks further than three squares. With a move that begins `lead` beats before its hit it
+    /// has arrived by then, in even steps, as long ones as there is time for. `goes_along` happens on every step. The beats
+    /// go by meanwhile for what stays on the stage. How many steps it gets: its walk is over when it goes out on its way,
+    /// or when something stops it, sends it elsewhere or gets in its way.
+    pub fn walk(&mut self, me: usize, path: Row, lead: f64, goes_along: Option<(Along, Aim)>) -> u8 {
+        let (n, t) = (path.len(), self.now.hit);
+        (self.now.start, self.now.path, self.now.steps) = (self.of(me).at, Row::new(), 0);
         if n == 0 {
             return 0;
         }
         let (mut last, mut space) = (t - 1.0, if n > 3 { 0.5 } else { 1.0 });
         let mut off_beat = t - 0.5;
-        if lead > 0.0 && !self.field.slips {
+        if lead > 0.0 {
             let fits = |space: &f64| space * n as f64 <= 3.0 - lead;
             space = [1.0, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
             last = t - lead - space;
             off_beat = last + space / 2.0;
         }
-        let mut steps = 0;
+        (self.now.walks, self.now.halted) = (Some(me as u8), false);
         for (i, q) in path.into_iter().enumerate() {
-            if !self.alive(me) && !self.field.slips {
+            let from = self.at(me);
+            let elsewhere = i > 0 && path.get(i - 1) != Some(from);
+            if !self.alive(me) || self.now.halted || elsewhere || self.shut_to(q, me) {
                 break;
             }
-            steps += 1;
-            self.set_time(last - space * (n - 1 - i) as f64);
-            if self.who(self.at(me)) == Some(me) {
-                self.stand(self.at(me), None);
+            // (nobody ends its walk on somebody)
+            if self.who(q).is_some_and(|v| v != me) && (i + 1 == n || !self.passes()) {
+                break;
             }
+            let time = last - space * (n - 1 - i) as f64;
+            // (the beats before this one are over; those at the same time come after the step)
+            self.beats(me, (time - t + 3.0 - 1e-6).ceil().clamp(0.0, 3.0) as u8);
+            self.set_time(time);
+            self.lift(me);
             self.of_mut(me).at = q as u8;
+            self.of_mut(me).also.remove(q);
             // (who walks right through others is on their square for a step)
             if self.who(q).is_none() {
                 self.stand(q, Some(me));
             }
+            self.now.path.push(q);
+            self.now.steps += 1;
             self.note(|f| What::Move {
                 who: me,
                 to: f.sq(q),
                 how: How::Step,
+                way: None,
             });
             self.step_on(me, q);
             self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
             self.comes(me);
-        }
-        if !self.alive(me) {
-            if self.who(self.at(me)) == Some(me) {
-                self.stand(self.at(me), None);
+            self.has_moved(me, from, q, How::Step);
+            if let Some((along, aim)) = goes_along.filter(|_| self.alive(me)) {
+                along(self, me, aim, from, q);
             }
+        }
+        self.now.walks = None;
+        let steps = self.now.steps;
+        if !self.alive(me) {
+            self.lift(me);
             return steps;
+        }
+        // (stopped on somebody's square, it makes room)
+        if self.who(self.at(me)) != Some(me) && !self.of(me).away {
+            self.put(me, self.at(me), How::Push);
         }
         // Who plays between the beats hits whoever comes next to it.
         self.set_time(off_beat);
@@ -433,7 +438,7 @@ impl Fight {
         if most == 0 || !self.alive(me) {
             return;
         }
-        let (walks, danger) = (self.walks(me, most), self.danger(me));
+        let (walks, danger) = (self.walks(me, most, Walk::USUAL), self.danger(me));
         let safe = |q: At| {
             let cost = walks.cost[q] / self.field.average;
             -f64::from(danger[q]) - cost - 0.05 * f64::from(walks.steps[q])
@@ -442,13 +447,10 @@ impl Fight {
         for (i, q) in walks.path(end).into_iter().enumerate() {
             self.set_time(t + 0.5 * (i + 1) as f64);
             self.put(me, q, How::Step);
-            // (in the test game nothing on the floor hurts it here)
-            if !self.field.slips {
-                self.step_on(me, q);
-                self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
-                if !self.alive(me) {
-                    break;
-                }
+            self.step_on(me, q);
+            self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
+            if !self.alive(me) {
+                break;
             }
         }
         self.set_time(t);

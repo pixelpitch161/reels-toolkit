@@ -61,6 +61,13 @@ impl<const N: usize> List<N> {
         self
     }
 
+    /// Takes the last one off.
+    pub fn pop(&mut self) -> Option<usize> {
+        let last = self.last()?;
+        self.len -= 1;
+        Some(last)
+    }
+
     /// The first `n` of them.
     pub fn at_most(mut self, n: usize) -> List<N> {
         self.len = self.len.min(n as u8);
@@ -119,6 +126,9 @@ impl<const N: usize> FromIterator<usize> for List<N> {
 pub(crate) struct Squares(u128);
 
 impl Squares {
+    /// No square at all.
+    pub const NONE: Squares = Squares(0);
+
     /// Puts `q` in.
     pub fn add(&mut self, q: At) {
         self.0 |= 1 << q;
@@ -132,6 +142,41 @@ impl Squares {
     /// Puts all of `others` in.
     pub fn join(&mut self, others: Squares) {
         self.0 |= others.0;
+    }
+
+    /// Only `q`.
+    pub fn just(q: At) -> Squares {
+        Squares(1 << q)
+    }
+
+    /// Takes `q` out.
+    pub fn remove(&mut self, q: At) {
+        self.0 &= !(1 << q);
+    }
+
+    /// All that are in this one or in `others`.
+    pub fn and(self, others: Squares) -> Squares {
+        Squares(self.0 | others.0)
+    }
+
+    /// Those that are in `others` too.
+    pub fn both(self, others: Squares) -> Squares {
+        Squares(self.0 & others.0)
+    }
+
+    /// Those that are not in `others`.
+    pub fn without(self, others: Squares) -> Squares {
+        Squares(self.0 & !others.0)
+    }
+
+    /// Whether there are none.
+    pub fn none(self) -> bool {
+        self.0 == 0
+    }
+
+    /// How many there are.
+    pub fn many(self) -> usize {
+        self.0.count_ones() as usize
     }
 }
 

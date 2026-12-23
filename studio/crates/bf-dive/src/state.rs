@@ -8,7 +8,9 @@ use std::cmp::Reverse;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::fighters::{self, Moves};
 use crate::kit::{Kit, Slot};
+use crate::lasting::{Stay, Stood};
 use crate::list::{List, Squares, best_of};
 use crate::moves::{self, Act};
 use crate::record::{Guard, Lay};
@@ -56,21 +58,23 @@ pub(crate) struct Field {
     pub kit: [&'static Kit; HEADS],
     /// Everyone's four moves, in the order of [`Slot::ALL`].
     pub acts: [[Act; 4]; HEADS],
+    /// The same for those who have their new moves: with how they walk before each, and more.
+    pub moves: [Option<&'static Moves>; HEADS],
     /// How many squares everyone may still walk after its ability.
     pub runs_on: [u8; HEADS],
     /// How hard everyone hits, 1 the plain strength.
     pub strength: [f64; HEADS],
     /// The health an average hit takes: the numbers in the moves are shares of it.
     pub average: f64,
-    /// Whether everything goes as in the test game, slips and all: only to play its recorded fights again.
+    /// Always `false` (the old moves still ask for it).
     pub slips: bool,
     /// The squares within 0 to 4 squares of every square.
     within: Vec<[Squares; 5]>,
 }
 
 impl Field {
-    /// The field of a set-up; `slips` as in [`Field::slips`].
-    pub fn new(setup: &Setup, slips: bool) -> Field {
+    /// The field of a set-up.
+    pub fn new(setup: &Setup) -> Field {
         let kits: Vec<&'static Kit> = setup.sides.iter().flatten().copied().collect();
         // (the places nobody has are filled with the last fighter's numbers; nobody asks for them)
         let everyone = |i: usize| i.min(kits.len() - 1);
@@ -84,11 +88,15 @@ impl Field {
             heads: kits.len(),
             side: std::array::from_fn(|i| sides[everyone(i)]),
             kit: std::array::from_fn(|i| kits[everyone(i)]),
-            acts: std::array::from_fn(|i| moves::acts(kits[everyone(i)].key)),
+            acts: std::array::from_fn(|i| {
+                let key = kits[everyone(i)].key;
+                fighters::moves(key).map_or_else(|| moves::acts(key), |m| m.acts)
+            }),
+            moves: std::array::from_fn(|i| fighters::moves(kits[everyone(i)].key)),
             runs_on: std::array::from_fn(|i| moves::runs_on(kits[everyone(i)].key)),
             strength: std::array::from_fn(|i| strengths[everyone(i)]),
             average: 100.0 * setup.pace,
-            slips,
+            slips: false,
         }
     }
 
@@ -150,6 +158,10 @@ pub(crate) struct Fighter {
     pub hp: u16,
     /// Its square.
     pub at: u8,
+    /// The other squares that its body is on just now: who hits one of them hits it.
+    pub also: Squares,
+    /// Whether it is off the stage for a while: nobody finds it, and nothing hurts it.
+    pub away: bool,
 
     /// The hits it took in the whole fight.
     pub taken: u16,
@@ -252,6 +264,8 @@ impl Fighter {
         Fighter {
             hp: HEALTH,
             at,
+            also: Squares::NONE,
+            away: false,
             taken: 0,
             since: 0,
             built: 0,
@@ -389,15 +403,6 @@ impl ThingKind {
                 | ThingKind::Spring
         )
     }
-
-    /// Whether it is gone when its fighter goes out in the test game: there an echo still comes back, and a snake and
-    /// hornets don't care.
-    pub fn needs_its_owner(self) -> bool {
-        !matches!(
-            self,
-            ThingKind::Echo { .. } | ThingKind::Coil { .. } | ThingKind::Hive { .. }
-        )
-    }
 }
 
 /// Where everybody stood and how much health they had at the start of a turn.
@@ -418,8 +423,22 @@ pub(crate) struct Now {
     pub hitting: bool,
     /// Whether only one side stands: nothing hurts anybody any more.
     pub won: bool,
+    /// The beat its big one is on, in the fight's own time.
+    pub hit: f64,
+    /// How many of its beats have gone by for what stays on the stage.
+    pub beats: u8,
     /// How many squares it walked first.
     pub steps: u8,
+    /// Where it stood before its walk.
+    pub start: u8,
+    /// The squares it walked over, one after the other, with the last one.
+    pub path: Row,
+    /// Who is walking just now.
+    pub walks: Option<u8>,
+    /// Whether that one walks right through everybody.
+    pub through: bool,
+    /// Whether something has ended its walk.
+    pub halted: bool,
     /// How it was one round ago.
     pub before: Snapshot,
     /// The last special the other sides fired that somebody can play after them: whose, and which.
@@ -471,6 +490,12 @@ pub(crate) struct Fight {
     pub board: Board,
     /// What is set up, the oldest first.
     pub things: Vec<Thing>,
+    /// What stays on the stage and acts in everybody's turns, the oldest first.
+    pub stays: Vec<Stay>,
+    /// What that does to the squares.
+    pub stood: Stood,
+    /// How many of those there were so far.
+    pub came: u32,
     /// The turn being played.
     pub now: Now,
     /// While something is handed on (a bat back, a cable), nothing is handed on from there.
@@ -486,6 +511,8 @@ pub(crate) struct Fight {
 struct Aside {
     board: Board,
     things: Vec<Thing>,
+    stays: Vec<Stay>,
+    stood: Stood,
     tape: Option<Box<Tape>>,
 }
 
@@ -496,9 +523,9 @@ pub(crate) fn straight(x: i8, y: i8) -> f64 {
 }
 
 impl Fight {
-    /// Everybody on their start squares, before the first turn; `slips` as in [`Field::slips`].
-    pub fn new(setup: &Setup, tape: Tape, slips: bool) -> Fight {
-        let field = Field::new(setup, slips);
+    /// Everybody on their start squares, before the first turn.
+    pub fn new(setup: &Setup, tape: Tape) -> Fight {
+        let field = Field::new(setup);
         let start = |i: usize| {
             let q = setup.squares.get(i).and_then(|&s| field.stage.find(s));
             q.map_or(0, |q| q as u8)
@@ -517,11 +544,21 @@ impl Fight {
             field: Rc::new(field),
             board,
             things: Vec::new(),
+            stays: Vec::new(),
+            stood: Stood::default(),
+            came: 0,
             now: Now {
                 sn: 0,
                 hitting: false,
                 won: false,
+                hit: 0.0,
+                beats: 0,
                 steps: 0,
+                start: 0,
+                path: Row::new(),
+                walks: None,
+                through: false,
+                halted: false,
                 before: Snapshot {
                     at: [0; HEADS],
                     hp: [0; HEADS],
@@ -543,6 +580,9 @@ impl Fight {
             field: Rc::clone(&self.field),
             board: self.board,
             things: self.things.clone(),
+            stays: self.stays.clone(),
+            stood: self.stood,
+            came: self.came,
             now: self.now,
             busy: false,
             tape: None,
@@ -554,6 +594,8 @@ impl Fight {
     pub fn think_again(&mut self, other: &Fight) {
         self.board = other.board;
         self.things.clone_from(&other.things);
+        self.stays.clone_from(&other.stays);
+        (self.stood, self.came) = (other.stood, other.came);
         self.now = other.now;
         self.busy = false;
         self.aside = None;
@@ -565,6 +607,8 @@ impl Fight {
             self.aside = Some(Box::new(Aside {
                 board: self.board,
                 things: self.things.clone(),
+                stays: self.stays.clone(),
+                stood: self.stood,
                 tape: self.tape.take(),
             }));
         }
@@ -574,6 +618,7 @@ impl Fight {
     pub fn take_back(&mut self) {
         if let Some(aside) = self.aside.take() {
             (self.board, self.things, self.tape) = (aside.board, aside.things, aside.tape);
+            (self.stays, self.stood) = (aside.stays, aside.stood);
             self.on_time();
         }
     }
@@ -628,14 +673,19 @@ impl Fight {
         (0..self.field.heads).filter(|&v| self.alive(v)).collect()
     }
 
+    /// Everyone still in the fight and on the stage: not those who are off it for a while.
+    pub fn there(&self) -> Heads {
+        self.living().only(|v| !self.of(v).away)
+    }
+
     /// Everyone on the other sides, in line-up order.
     pub fn foes(&self, me: usize) -> Heads {
-        self.living().only(|v| self.against(me, v))
+        self.there().only(|v| self.against(me, v))
     }
 
     /// Everyone on its own side, itself too, in line-up order.
     pub fn mates(&self, me: usize) -> Heads {
-        self.living().only(|v| !self.against(me, v))
+        self.there().only(|v| !self.against(me, v))
     }
 
     /// The one on its side whose turn comes next after its own (itself, when it is alone).
@@ -654,11 +704,16 @@ impl Fight {
             .is_none_or(|a| rest.into_iter().all(|b| !self.against(a, b)))
     }
 
+    /// The nearest foe of `me`, of two as near the one with less health.
+    pub fn nearest(&self, me: usize) -> Option<usize> {
+        self.near(me, FAR).first()
+    }
+
     /// The foes within `r` squares of `from`, the nearest first, of two as near the one with less health.
     pub fn near_to(&self, me: usize, from: At, r: u8) -> Heads {
         self.foes(me)
-            .only(|v| self.dist(from, self.at(v)) <= r)
-            .sorted_by(|v| (self.dist(from, self.at(v)), self.hp(v)))
+            .only(|v| self.far(from, v) <= r)
+            .sorted_by(|v| (self.far(from, v), self.hp(v)))
     }
 
     /// The foes within `r` squares of `me`, in the same order.
@@ -684,7 +739,25 @@ impl Fight {
     /// The foes in a row from `from` towards `dir`, the first of them first.
     pub fn in_row_from(&self, me: usize, from: At, dir: Dir, line: Line) -> Heads {
         let there = self.row(from, dir, line).into_iter().filter_map(|q| self.who(q));
-        there.filter(|&v| self.against(me, v)).collect()
+        self.each_once(there.filter(|&v| self.against(me, v)))
+    }
+
+    /// The same ones, but nobody twice.
+    fn each_once(&self, some: impl Iterator<Item = usize>) -> Heads {
+        let mut heads = Heads::new();
+        for v in some {
+            if !heads.has(v) {
+                heads.push(v);
+            }
+        }
+        heads
+    }
+
+    /// The foes on any of these squares, the nearest to `me` first.
+    pub fn foes_on(&self, me: usize, squares: Squares) -> Heads {
+        self.foes(me)
+            .only(|v| !self.body(v).both(squares).none())
+            .sorted_by(|v| self.apart(me, v))
     }
 
     /// The foes in a row from `me` towards `dir`, the first of them first.
@@ -713,14 +786,26 @@ impl Fight {
         self.field.stage.dist(a, b)
     }
 
+    /// All the squares that the body of `v` is on: its own one, and for a while others too.
+    pub fn body(&self, v: usize) -> Squares {
+        self.of(v).also.and(Squares::just(self.at(v)))
+    }
+
+    /// Squares between `q` and fighter `v`.
+    pub fn far(&self, q: At, v: usize) -> u8 {
+        let near = self.dist(q, self.at(v));
+        self.of(v).also.fold(near, |least, t| least.min(self.dist(q, t)))
+    }
+
     /// Squares between two fighters.
     pub fn apart(&self, a: usize, b: usize) -> u8 {
-        self.dist(self.at(a), self.at(b))
+        let near = self.far(self.at(a), b);
+        self.of(a).also.fold(near, |least, t| least.min(self.far(t, b)))
     }
 
     /// How far the ability of `v` reaches.
     pub fn reach(&self, v: usize) -> u8 {
-        let grown = self.of(v).record > 0 && !self.field.slips;
+        let grown = self.of(v).record > 0;
         self.field.kit[v].reach + u8::from(grown)
     }
 
@@ -761,20 +846,47 @@ impl Fight {
         self.board.laid[q].filter(|l| l.until > self.now.sn)
     }
 
-    /// Whether nobody can get onto `q`, even if nobody stands there: a wall, a hole or a bumper.
+    /// Whether nobody can get onto `q`, even if nobody stands there: a wall, a hole, a bumper, or something that stays
+    /// on the stage and stands there.
     pub fn shut(&self, q: At) -> bool {
-        self.walled(q) || self.broken(q) || self.lies(q).is_some_and(|l| l.what == Lay::Bumper)
+        self.walled(q)
+            || self.broken(q)
+            || self.stood.shut.has(q)
+            || self.lies(q).is_some_and(|l| l.what == Lay::Bumper)
     }
 
-    /// Whether somebody could be put on `q`.
+    /// The same for `v`, whom something may stop that lets the other side pass.
+    pub fn shut_to(&self, q: At, v: usize) -> bool {
+        self.shut(q) || self.stood.to[usize::from(self.field.side[v])].has(q)
+    }
+
+    /// Whether somebody could be put on `q`, whoever it is.
     pub fn free(&self, q: At) -> bool {
-        self.board.who[q] == NOBODY && !self.shut(q)
+        self.board.who[q] == NOBODY && !self.shut(q) && !self.stood.to.iter().any(|to| to.has(q))
+    }
+
+    /// The square one step from `q` towards `dir`, if there is floor or a bridge and no fence between them.
+    pub fn step(&self, q: At, dir: Dir) -> Option<At> {
+        self.field.stage.step(q, dir).filter(|&t| !self.parted(q, t))
+    }
+
+    /// Whether something that stays on the stage keeps everybody and everything from getting from `a` to `b`.
+    pub fn parted(&self, a: At, b: At) -> bool {
+        self.stood.fences.iter().any(|f| f.has(a) != f.has(b))
     }
 
     /// The free squares within `r` squares of `q`, without itself.
     pub fn spots(&self, q: At, r: u8) -> Squares {
-        let all = (0..self.field.stage.n()).filter(|&t| t != q && self.dist(q, t) <= r && self.free(t));
-        all.collect()
+        let there = |&t: &At| t != q && self.dist(q, t) <= r && self.free(t) && !self.parted(q, t);
+        (0..self.field.stage.n()).filter(there).collect()
+    }
+
+    /// All squares within `r` squares of `q`, itself too, whoever or whatever is there.
+    pub fn round_about(&self, q: At, r: u8) -> Squares {
+        if r <= 4 {
+            return self.field.within(q, r);
+        }
+        (0..self.field.stage.n()).filter(|&t| self.dist(q, t) <= r).collect()
     }
 
     /// The free square next to `q` that is nearest to `from`.
@@ -786,7 +898,7 @@ impl Fight {
 
     /// The square one step from `v` towards `dir`, if there is floor or a bridge.
     pub fn ahead(&self, v: usize, dir: Dir) -> Option<At> {
-        self.field.stage.step(self.at(v), dir)
+        self.step(self.at(v), dir)
     }
 
     /// The squares in a row from `from` towards `dir`, without `from`.
@@ -794,7 +906,7 @@ impl Fight {
         let mut row = Row::new();
         let mut last = 0;
         for &(q, i) in self.field.stage.ray(from, dir) {
-            if i > line.len || line.floor && i > last + 1 || !line.through && self.walled(q) {
+            if i > line.len || line.floor && i > last + 1 || !line.through && (self.walled(q) || self.parted(from, q)) {
                 break;
             }
             row.push(q);

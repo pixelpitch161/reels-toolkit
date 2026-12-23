@@ -1,6 +1,7 @@
 //! What a fighter does with its turn: in its head it goes to every square it can walk to and plays every move at every
 //! aim from there, and takes what leaves its side best off.
 
+use crate::fighters::Walk;
 use crate::kit::Slot;
 use crate::list::{List, Squares};
 use crate::moves::Aim;
@@ -26,6 +27,22 @@ pub(crate) struct Plan {
     pub path: Row,
     /// What it plays and at what (`None`: nobody is in reach).
     pub play: Option<(Slot, Aim)>,
+}
+
+impl Plan {
+    /// It stands there.
+    pub const NOTHING: Plan = Plan {
+        path: Row::new(),
+        play: None,
+    };
+}
+
+/// The best plan so far, and the copies of the fight it is tried on.
+struct Search {
+    there: Fight,
+    tried: Fight,
+    best: Plan,
+    most: f64,
 }
 
 /// Where a fighter can walk.
@@ -54,31 +71,43 @@ impl Walks {
 }
 
 impl Fight {
-    /// Where `me` can walk with at most `most` steps: round everybody, but for the one who tiptoes right past them.
-    pub fn walks(&self, me: usize, most: u8) -> Walks {
-        let (from, ghost, shiver) = (self.at(me), self.field.kit[me].ghost, self.of(me).shiver);
+    /// Where `me` can walk with at most `most` steps: round everybody, or right past them, as `walk` has it and its kit.
+    pub fn walks(&self, me: usize, most: u8, walk: Walk) -> Walks {
+        let (from, ghost) = (self.at(me), self.field.kit[me].ghost || walk.through);
         let mut walks = Walks {
             ends: List::new(),
             steps: [FAR; SQUARES],
             cost: [0.0; SQUARES],
             before: [0; SQUARES],
         };
+        let floor = self.floor(me);
         let mut line = List::<SQUARES>::new();
         line.push(from);
         walks.steps[from] = 0;
-        let mut stops = Squares::default();
+        let mut stops = floor.stops;
+        stops.remove(from);
         let mut i = 0;
         while let Some(s) = line.get(i) {
             i += 1;
             if walks.steps[s] >= most || stops.has(s) {
                 continue;
             }
-            for t in Dir::ALL.into_iter().filter_map(|dir| self.field.stage.step(s, dir)) {
+            let next = Dir::ALL.into_iter().filter_map(|dir| self.next_on(s, dir, walk));
+            let side = self.field.side[me];
+            let way = self
+                .stood
+                .ways
+                .iter()
+                .flatten()
+                .find(|w| w.0 == side && usize::from(w.1) == s);
+            for t in next.chain(way.map(|w| usize::from(w.2))) {
                 let taken = !ghost && self.who(t).is_some_and(|v| v != me);
-                if walks.steps[t] < FAR || self.shut(t) || taken {
+                // (of two ways as long the one that costs less)
+                let steps = walks.steps[s] + 1;
+                if walks.steps[t] < steps || self.shut_to(t, me) || taken {
                     continue;
                 }
-                let mut cost = walks.cost[s] + shiver;
+                let mut cost = walks.cost[s] + floor.step + floor.cost[t];
                 if let Some((d, there)) = self.trap(me, t) {
                     cost += d;
                     // (strings and wires don't let anybody through)
@@ -86,24 +115,40 @@ impl Fight {
                         stops.add(t);
                     }
                 }
-                walks.steps[t] = walks.steps[s] + 1;
-                walks.cost[t] = cost;
-                walks.before[t] = s as u8;
-                line.push(t);
+                let new = walks.steps[t] == FAR;
+                if new || cost < walks.cost[t] {
+                    walks.steps[t] = steps;
+                    walks.cost[t] = cost;
+                    walks.before[t] = s as u8;
+                }
+                if new {
+                    line.push(t);
+                }
             }
         }
         walks.ends = line.only(|q| self.who(q).is_none_or(|v| v == me));
         walks
     }
 
+    /// The square after `q` towards `dir` for who walks as `walk` has it: over a gap, too, if it can.
+    fn next_on(&self, q: At, dir: Dir, walk: Walk) -> Option<At> {
+        let next = self.step(q, dir);
+        if next.is_some() || !walk.over {
+            return next;
+        }
+        let across = self.field.stage.ray(q, dir).first().map(|&(t, _)| t);
+        across.filter(|&t| !self.parted(q, t))
+    }
+
     /// How many steps `v` can walk on its next turn.
-    fn most_steps(&self, v: usize) -> u8 {
+    pub fn most_steps(&self, v: usize) -> u8 {
         let x = self.of(v);
-        match () {
+        let steps = match () {
             _ if x.stuck > 0 => 0,
             _ if x.slow => 1,
             _ => self.field.kit[v].walk,
-        }
+        };
+        self.limits(v, steps).steps
     }
 
     /// The steps from every square to the nearest foe of `me`.
@@ -118,8 +163,8 @@ impl Fight {
         let mut i = 0;
         while let Some(s) = line.get(i) {
             i += 1;
-            for t in Dir::ALL.into_iter().filter_map(|dir| self.field.stage.step(s, dir)) {
-                if steps[t] == 60 && !self.shut(t) {
+            for t in Dir::ALL.into_iter().filter_map(|dir| self.step(s, dir)) {
+                if steps[t] == 60 && !self.shut_to(t, me) {
                     steps[t] = steps[s] + 1;
                     line.push(t);
                 }
@@ -133,12 +178,13 @@ impl Fight {
         let mut danger = [0; SQUARES];
         for foe in self.foes(me) {
             let x = self.of(foe);
-            if x.freeze || x.hat {
+            let steps = self.most_steps(foe);
+            if x.freeze || x.hat || !self.limits(foe, steps).hits {
                 continue;
             }
             let reach = self.reach(foe).min(4);
             let mut reached = Squares::default();
-            for end in self.walks(foe, self.most_steps(foe)).ends {
+            for end in self.walks(foe, steps, Walk::USUAL).ends {
                 reached.join(self.field.within(end, reach));
             }
             for q in reached {
@@ -231,7 +277,7 @@ impl Fight {
             }
             all += if mine { w } else { -w };
         }
-        self.worth_of_things(me, all)
+        self.worth_of_things(me, all) + self.worth_of_stays(me)
     }
 
     /// `all` and what is set up and lies about for the side of `me`.
@@ -291,84 +337,196 @@ impl Fight {
         all
     }
 
-    /// What `me` does with its turn. `specials` are the ones it may play now; a `bold` one doesn't mind danger, because
-    /// it did nobody any harm last time.
-    pub fn choose(&mut self, me: usize, specials: &[Slot], bold: bool) -> Plan {
-        let (from, average) = (self.at(me), self.field.average);
-        let walks = self.walks(me, self.most_steps(me));
-        let (to_foes, danger) = (self.steps_to_foes(me), self.danger(me));
-        let fear = |q: At| if bold { 0.0 } else { FEAR * f64::from(danger[q]) };
-        let mut ends = walks.ends;
-        if let Some(scarer) = self.of(me).scared {
-            // It runs: only the squares furthest from it will do.
-            let away = self.at(scarer.into());
-            let far = |q: At| u32::from(self.dist(q, away)) * 10 + u32::from(walks.steps[q]);
-            let furthest = ends.into_iter().map(far).max().unwrap_or(0);
-            ends = ends.only(|q| far(q) + 4 >= furthest);
-        }
-        let mut moves = Vec::with_capacity(4);
-        if !self.of(me).hat {
-            moves.push(Slot::Ability);
-            moves.extend(specials);
-        }
-        let (mut there, mut tried) = (self.imagined(), self.imagined());
-        let (mut best, mut most) = ((from, None), f64::NEG_INFINITY);
-        for q in ends {
-            let lead = to_foes[q].saturating_sub(self.reach(me));
-            let base = -walks.cost[q] / average - fear(q) - LEAD * f64::from(lead);
-            there.think_again(self);
-            there.stand(from, None);
-            there.of_mut(me).at = q as u8;
-            there.stand(q, Some(me));
-            there.now.steps = walks.steps[q];
-            if q != from {
-                there.comes(me);
+    /// What `me` does with its turn, walking at most `most` squares (none: as many as it can). `specials` are the ones it may
+    /// play now; a `bold` one doesn't mind danger, because it did nobody any harm last time.
+    pub fn choose(&mut self, me: usize, specials: &[Slot], bold: bool, most: Option<u8>) -> Plan {
+        let mut moods = Moods::new(self);
+        let steps = self.most_steps(me).min(most.unwrap_or(FAR));
+        let limits = self.limits(me, steps);
+        let mut slots = List::<4>::new();
+        if !self.of(me).hat && limits.hits {
+            slots.push(Slot::Ability as usize);
+            for &slot in specials.iter().filter(|_| limits.specials) {
+                slots.push(slot as usize);
             }
+        }
+        let (to_foes, danger, reach) = (self.steps_to_foes(me), self.danger(me), self.reach(me));
+        // What it minds about a square to end up on.
+        let fear = |q: At| if bold { 0.0 } else { FEAR * f64::from(danger[q]) };
+        let base = |q: At| fear(q) + LEAD * f64::from(to_foes[q].saturating_sub(reach));
+        let usual = self.walks(me, steps, Walk::USUAL);
+        let mut search = Search {
+            there: self.imagined(),
+            tried: self.imagined(),
+            best: Plan::NOTHING,
+            most: f64::NEG_INFINITY,
+        };
+        // First everything that it plays after an ordinary walk, square by square, or nothing at all.
+        let ordinary = |slot: Slot| self.walk_before(me, slot) == Walk::USUAL && self.goes_along(me, slot).is_none();
+        let some = slots.only(|i| ordinary(Slot::ALL[i]));
+        for q in self.where_to(me, &usual) {
+            let path = usual.path(q);
+            let there = &mut search.there;
+            there.think_again(self);
+            there.now.through = false;
+            there.walk(me, path, 0.0, None);
+            if !there.alive(me) {
+                continue;
+            }
+            // (something may have stopped it, or sent it elsewhere)
+            let q = there.at(me);
             let mut idle = true;
-            for &slot in &moves {
-                if self.still(me, slot) && q != from {
-                    continue;
-                }
+            for slot in some.into_iter().map(|i| Slot::ALL[i]) {
                 let act = self.act(me, slot);
-                for aim in act.aims(&there, me) {
+                for aim in act.aims(&search.there, me) {
                     idle = false;
-                    tried.think_again(&there);
-                    tried.play(me, slot, aim);
-                    let mut worth = tried.worth(me) + base;
-                    let end = tried.at(me);
-                    if tried.alive(me) && end != q {
-                        worth += fear(q) - fear(end);
-                    }
-                    if slot.special() {
-                        worth += KEEN;
-                    }
-                    if slot == Slot::Low {
-                        worth += KEEN;
-                    }
-                    if slot == Slot::Ability && self.field.runs_on[me] > 0 {
-                        worth += 0.15;
-                    }
-                    worth += self.mood();
-                    if worth > most {
-                        (best, most) = ((q, Some((slot, aim))), worth);
-                    }
+                    search.tried.think_again(&search.there);
+                    search.try_it(self, me, (slot, aim), path, base(q), &fear, moods.next());
                 }
             }
             if idle {
-                let worth = there.worth(me) + base - 0.02 * f64::from(walks.steps[q]) + self.mood();
-                if worth > most {
-                    (best, most) = ((q, None), worth);
+                let worth = search.there.worth(me) - base(q) - 0.02 * path.len() as f64 + moods.next();
+                if worth > search.most {
+                    (search.best, search.most) = (Plan { path, play: None }, worth);
                 }
             }
         }
-        let (end, play) = best;
-        let path = walks.path(end);
-        Plan { path, play }
+        // Then what comes with a walk of its own.
+        for slot in slots
+            .only(|i| !ordinary(Slot::ALL[i]))
+            .into_iter()
+            .map(|i| Slot::ALL[i])
+        {
+            let (walk, along, act) = (
+                self.walk_before(me, slot),
+                self.goes_along(me, slot),
+                self.act(me, slot),
+            );
+            // (who can't walk as far as usual can't do it now, either)
+            let most = if steps < self.field.kit[me].walk { steps } else { FAR };
+            let walks = self.walks(me, walk.most.unwrap_or(steps).min(most), walk);
+            let aimed = along.map(|_| act.aims(self, me));
+            for q in self.where_to(me, &walks) {
+                let path = walks.path(q);
+                let there = &mut search.there;
+                there.think_again(self);
+                there.now.through = walk.through;
+                if along.is_none() {
+                    there.walk(me, path, 0.0, None);
+                    if !there.alive(me) {
+                        continue;
+                    }
+                }
+                let aims = aimed.clone().unwrap_or_else(|| act.aims(&search.there, me));
+                for aim in aims {
+                    search.tried.think_again(&search.there);
+                    if let Some(along) = along {
+                        search.tried.walk(me, path, 0.0, Some((along, aim)));
+                    }
+                    let tried = &search.tried;
+                    if tried.alive(me) && tried.can_still(me, Some((slot, aim))) {
+                        let q = tried.at(me);
+                        search.try_it(self, me, (slot, aim), path, base(q), &fear, moods.next());
+                    }
+                }
+            }
+        }
+        search.best
     }
 
-    /// A little luck, up or down.
-    fn mood(&mut self) -> f64 {
-        MOOD * (self.luck().unwrap_or(0.5) - 0.5) * 2.0
+    /// Where `me` may want to walk to: anywhere it can, or, on the run from somebody, only as far from that one as it gets.
+    fn where_to(&self, me: usize, walks: &Walks) -> List<SQUARES> {
+        let Some(scarer) = self.of(me).scared else {
+            return walks.ends;
+        };
+        let away = self.at(scarer.into());
+        let far = |q: At| u32::from(self.dist(q, away)) * 10 + u32::from(walks.steps[q]);
+        let furthest = walks.ends.into_iter().map(far).max().unwrap_or(0);
+        walks.ends.only(|q| far(q) + 4 >= furthest)
+    }
+
+    /// `me` walks as it has planned.
+    pub fn go(&mut self, me: usize, plan: &Plan) {
+        let slot = plan.play.map(|(slot, _)| slot);
+        let lead = slot.map_or(0.0, |slot| self.lead(me, slot, plan.path.len() as u8));
+        let along = plan
+            .play
+            .and_then(|(slot, aim)| Some((self.goes_along(me, slot)?, aim)));
+        self.now.through = slot.is_some_and(|slot| self.walk_before(me, slot).through);
+        self.walk(me, plan.path, lead, along);
+        self.now.through = false;
+    }
+
+    /// Whether `me` can still do what it has planned from where it is now.
+    pub fn can_still(&self, me: usize, play: Option<(Slot, Aim)>) -> bool {
+        let Some((slot, aim)) = play else { return true };
+        if self.goes_along(me, slot).is_none() {
+            return self.act(me, slot).aims(self, me).contains(&aim);
+        }
+        match aim {
+            Aim::Foe(v) => self.foes(me).has(v),
+            _ => true,
+        }
+    }
+}
+
+impl Search {
+    /// `me` plays `play` after walking along `path`, on the copy that is ready for it: the best so far if that leaves its side
+    /// better off than everything before. `base` is what it minds about where it has walked to.
+    #[allow(clippy::too_many_arguments)]
+    fn try_it(
+        &mut self,
+        fight: &Fight,
+        me: usize,
+        play: (Slot, Aim),
+        path: Row,
+        base: f64,
+        fear: &impl Fn(At) -> f64,
+        mood: f64,
+    ) {
+        let (slot, aim) = play;
+        let tried = &mut self.tried;
+        let q = tried.at(me);
+        tried.play(me, slot, aim);
+        let mut worth = tried.worth(me) - base + mood;
+        let end = tried.at(me);
+        if tried.alive(me) && end != q {
+            worth += fear(q) - fear(end);
+        }
+        if slot.special() {
+            worth += KEEN;
+        }
+        if slot == Slot::Low {
+            worth += KEEN;
+        }
+        if slot == Slot::Ability && fight.field.runs_on[me] > 0 {
+            worth += 0.15;
+        }
+        if worth > self.most {
+            (self.best, self.most) = (Plan { path, play: Some(play) }, worth);
+        }
+    }
+}
+
+/// A little luck, up or down, for one plan after the other: all of it comes from one throw.
+struct Moods(Option<u64>);
+
+impl Moods {
+    /// The moods of a fighter that makes up its mind in `fight` (none in somebody's head).
+    fn new(fight: &mut Fight) -> Moods {
+        Moods(fight.luck().map(|r| (r * (1_u64 << 53) as f64) as u64))
+    }
+
+    /// How much more it likes the next plan.
+    fn next(&mut self) -> f64 {
+        let Some(state) = &mut self.0 else { return 0.0 };
+        // (splitmix64)
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let r = ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64;
+        MOOD * (2.0 * r - 1.0)
     }
 }
 

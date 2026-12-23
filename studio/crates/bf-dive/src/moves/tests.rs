@@ -29,8 +29,8 @@ fn on_stage(who: &[(&str, (i8, i8))]) -> Fight {
     let squares = who.iter().map(|w| Sq::new(w.1.0, w.1.1)).collect();
     let (pick, clock) = (Pick::Own(StageMap::square(7)), Clock::of_tempo(118.0));
     let setup = Setup::new(kind, &names, pick, Start::Hand, Some(squares), clock, 1).unwrap();
-    let mut fight = Fight::new(&setup, Tape::new(Box::new(Generator::new(1))), false);
-    fight.now.sn = 1;
+    let mut fight = Fight::new(&setup, Tape::new(Box::new(Generator::new(1))));
+    (fight.now.sn, fight.now.hit) = (1, 4.0);
     fight.set_time(4.0);
     fight
 }
@@ -84,7 +84,7 @@ fn whoever_comes_next_to_hot_pipes_catches_fire() {
     ]);
     fight.sign(0, Sign::Hot, 2, 0);
     let path = [(3, 0), (2, 0)].map(|(c, r)| fight.field.stage.find(Sq::new(c, r)).unwrap());
-    fight.walk(2, path.into_iter().collect(), 8.0, 0.0);
+    fight.walk(2, path.into_iter().collect(), 0.0, None);
     assert_eq!(fight.of(2).burn, 0, "still two squares away");
     fight.push_exactly(2, fight.toward(2, 0), 1, How::Push);
     fight.put(1, fight.field.stage.find(Sq::new(0, 1)).unwrap(), How::Fly);
