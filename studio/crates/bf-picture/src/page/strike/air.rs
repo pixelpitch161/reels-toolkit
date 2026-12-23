@@ -215,6 +215,8 @@ impl Canvas for Ids {
 
 /// The least a rod's or a ball's radius is on the screen, pixels.
 const LEAST_R: f64 = 0.8;
+/// How far in from a thing's edge, in pixels, its light and its shade reach at most.
+const EDGE: f64 = 14.0;
 
 /// A part on the screen: its points, its radii and how thick it is across, pixels.
 struct Flat {
@@ -323,12 +325,13 @@ fn toned(img: &mut Img<f32>, eye: &Eye, parts: &[&Part], room: f64) {
             }
             let (part, f) = (&parts[id as usize - 1], &flats[id as usize - 1]);
             let same = |dx: i32, dy: i32| ids.at(x + dx, y + dy) == id;
-            // how far down from its upper edge and up from its lower one, as far as it matters
-            let reach = (f.thick * 0.5).ceil().clamp(1.0, 14.0) as i32;
+            // how far down from its upper edge and up from its lower one, as far as it matters (a big thing's light and
+            // shade stay inside that, or it would be all light or all shade)
+            let reach = (f.thick * 0.5).ceil().clamp(1.0, EDGE) as i32;
             let far = |sign: i32| (1..=reach).find(|d| !same(0, d * sign)).unwrap_or(reach + 1);
             let (top, foot) = (far(-1), far(1));
-            let lit = (f.thick * 0.16).round().max(1.0) as i32;
-            let dark = (f.thick * 0.26).round().max(1.0) as i32;
+            let lit = (f.thick * 0.16).round().clamp(1.0, 0.6 * EDGE) as i32;
+            let dark = (f.thick * 0.26).round().clamp(1.0, EDGE) as i32;
             let col = part.col;
             let shade = [col[0] * 0.50, col[1] * 0.45, col[2] * 0.56];
             let tone = match part.finish {
