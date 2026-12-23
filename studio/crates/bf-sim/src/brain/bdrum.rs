@@ -98,9 +98,9 @@ pub const STOP: f64 = 0.1;
 pub const CLANG: f64 = 0.24;
 
 /// Balance: every number of its damage, times this.
-pub(crate) const TUNE: f64 = 1.7;
+pub(crate) const TUNE: f64 = 2.0;
 /// Every hit on it counts this many times (through the ball's `guard`).
-pub(crate) const FRAIL: f64 = 1.9;
+pub(crate) const FRAIL: f64 = 2.9;
 const DMG_TRAP: f64 = 1.2 * TUNE;
 const DMG_KICK: f64 = 5.0 * TUNE;
 const DMG_NET: f64 = 6.0 * TUNE;
@@ -110,7 +110,7 @@ const DMG_BICYCLE: f64 = 6.0 * TUNE;
 /// What the enemy does to it by coming down on its head.
 const DMG_BONK: f64 = 2.0;
 /// How much a hit differs from one time to the next (this much more or less).
-const SWING: f64 = 0.3;
+const SWING: f64 = 0.4;
 /// Hurt this much (before the fight's handicaps) while it plants its foot, it kicks air.
 const SPOILS: f64 = 4.0;
 /// How often the enemy steps aside in time (never on the first kick, nor when the last one missed).
