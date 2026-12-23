@@ -8,7 +8,7 @@
 //! - LV3, PRESS BOX (fan): five old press cameras pop up, and the enemies pose at every click. On the one the prints fly and
 //!   slap into them, and each photograph shows the ball it hit.
 //! - LOW, STADIUM ECHO (wave): one lonely foam hand tries to start the stadium wave. Up: nobody. Up: nobody. Then the whole
-//!   stand does it, and the enemies are tossed up from row to row.
+//!   stand does it, from the far edge back to the middle, and the enemies are tossed up from row to row.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -448,6 +448,7 @@ fn roll_up(fx: &mut Fx, at: P3, ang: f64, i: usize, k: f64) {
 }
 
 fn horns_up(fx: &mut Fx, s: &Strike) {
+    stars(fx, s, 0.95);
     let aim = s.way;
     let lands: Vec<f64> = s.shots.iter().map(|shot| s.b - shot.age / s.beat).collect();
     let last = lands.last().copied().unwrap_or(0.0) - SHOOTS;
@@ -941,7 +942,7 @@ impl Wave {
 fn stadium_echo(fx: &mut Fx, s: &Strike) {
     stars(fx, s, 1.0);
     let wave = Wave::new(s);
-    alone(fx, s, &wave);
+    alone(fx, s);
     // the whole stand: everybody but where a ball is
     let (w, h) = s.page;
     let (nx, ny) = ((w / SEATS.0) as i32, (h / SEATS.1) as i32);
@@ -1016,24 +1017,30 @@ fn raised(fx: &mut Fx, p: P, b: f64, k: f64, gold: bool, seed: u64) {
     );
 }
 
-/// The one who tries to start it: up, looks about, down again; once more; and then they all come.
-fn alone(fx: &mut Fx, s: &Strike, wave: &Wave) {
-    // (it stands where the wave will begin, clear of every ball)
-    let Some(first) = rolls(s).first().copied() else {
-        return;
-    };
-    let back = -wave.pace.signum();
-    let spot = [(2.6, 0.4), (2.6, 2.4), (2.6, -2.0), (0.4, 2.7), (0.4, -2.7), (2.2, 4.0)]
-        .map(|(x, y)| (first.at.0 + back * x, first.at.1 + y))
-        .into_iter()
-        .find(|p| {
-            p.0 > 0.9
-                && p.0 < s.page.0 - 0.9
-                && p.1 > 2.0
-                && p.1 < s.page.1 - 1.0
-                && s.foes.iter().chain(s.mates.iter()).all(|f| dist(f.at, *p) > 2.1)
-        })
-        .unwrap_or((first.at.0, first.at.1 + 2.6));
+/// The one who tries to start it: up, looks about, down again; once more; and then they all come, from the far side.
+fn alone(fx: &mut Fx, s: &Strike) {
+    // (it stands before the fighter, where the picture is as long as it tries, clear of every ball)
+    let near = |(x, y): P| (s.me.0 + s.dir() * x, s.me.1 + y);
+    let spot = [
+        (3.4, 0.6),
+        (3.4, 2.8),
+        (3.4, -1.8),
+        (4.6, 0.6),
+        (4.6, 2.8),
+        (4.6, -1.8),
+        (2.4, 3.6),
+        (2.4, -2.8),
+    ]
+    .map(near)
+    .into_iter()
+    .find(|p| {
+        p.0 > 0.9
+            && p.0 < s.page.0 - 0.9
+            && p.1 > 2.0
+            && p.1 < s.page.1 - 1.0
+            && s.foes.iter().chain(s.mates.iter()).all(|f| dist(f.at, *p) > 2.1)
+    })
+    .unwrap_or(near((3.4, 0.6)));
     if !(-4.0..0.4).contains(&s.b) {
         return;
     }
