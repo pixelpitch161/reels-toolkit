@@ -397,19 +397,19 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
     let lies = angle(c, s.me) - 0.35 * s.dir();
     let n = clock(s);
     let held = s.on(-3.6, -3.1);
+    // over his head; in the top row it hangs under him, or the picture's edge has it
+    let over = if s.me.1 < TOP { 0.5 * PI } else { -0.5 * PI };
+    let swing = if s.me.1 < TOP { -s.dir() } else { s.dir() };
     // he takes one out from behind his back, swings it back, and lets it go
     let mut pose = looking(s);
     if s.b < -2.0 {
         let lift = eo(s.on(-3.1, -2.7));
         let back = ei(s.on(-2.5, -2.05));
-        // over his head; in the top row it hangs under him, or the picture's edge has it
-        let over = if s.me.1 < TOP { 0.5 * PI } else { -0.5 * PI };
-        let swing = if s.me.1 < TOP { -s.dir() } else { s.dir() };
         let way = over + swing * (0.75 - 0.6 * lift - 1.0 * back + 0.08 * ring(s.since(-2.7).max(0.0), 4.0, 0.4));
         let hand = polar(s.me, way, 0.5 + 0.4 * lift);
         let k = 0.95 * pop(held);
         let mut t = Tool::new(Place::page(1.2 + 3.0 * lift));
-        guitar(&mut t, skin, k, true, |p| off(hand, way, (NUT - 0.4) * k - p.0, p.1));
+        guitar(&mut t, skin, k, true, |p| off(hand, way, (NUT - 0.4) * k - p.0, -p.1));
         fx.tool(t);
         pose = Pose {
             off: polar((0.0, 0.0), s.way, 0.25 * lift - 0.5 * back),
@@ -425,15 +425,20 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
     }
     man(fx, s, pose);
     if shot.flies() && s.now < EVE {
-        // over the page, end over end
+        // over the page, end over end, out of the very swing he had it in
         let u = ei(shot.u).max(0.55 * shot.u);
-        let at = along(s.me, c, u);
-        let spin = lies + s.dir() * TAU * 1.5 * (1.0 - u);
-        fx.streaks(up(at, MID), angle(s.me, c), 2.6, 1.3, WHITE, 0.6);
-        let mut t = Tool::new(Place::page(MID + 0.6 + 4.0 * bump(u)));
-        let mid = polar(at, lies, 1.4 * bump(u));
-        let turn = |p: P| off(mid, spin, p.0 - 1.4 * bump(u), p.1);
-        guitar(&mut t, skin, 1.0, true, turn);
+        let back = over - 0.85 * swing;
+        let from = polar(s.me, back, 0.9 + 0.95 * (NUT - 0.4));
+        let turns = TAU + (swing * (lies - back - PI)).rem_euclid(TAU);
+        let spin = back + PI + swing * turns * u;
+        // (it turns about where it is heaviest)
+        let heavy = |c: P, a: f64| polar(c, a, 1.4);
+        let mid = along(heavy(from, back + PI), heavy(c, lies), u);
+        fx.streaks(up(mid, MID), angle(s.me, c), 2.6, 1.3, WHITE, 0.6 * seg(u, 0.0, 0.2));
+        let mut t = Tool::new(Place::page(lerp(4.2, MID + 0.6, u) + 3.0 * bump(u)));
+        guitar(&mut t, skin, lerp(0.95, 1.0, u), true, |p: P| {
+            off(mid, spin, p.0 - 1.4, p.1)
+        });
         fx.tool(t);
     }
     if s.now >= EVE {
@@ -688,7 +693,7 @@ fn wheels(fx: &mut Fx, at: P, nose: f64, k: f64, rolled: f64, loose: f64) {
 /// Where the wound-up ball is on its way round its mat, `go` of the way, and where its nose looks.
 fn drives(s: &Strike, c: P, way: f64, go: f64) -> (P, f64) {
     let run = 1.0 - (1.0 - go) * (1.0 - go);
-    let turned = way + s.dir() * (TAU * 2.25 * run - 0.5 * PI);
+    let turned = way + s.dir() * (TAU * 1.25 * run - 0.5 * PI);
     let r = 1.9 * bump(go.sqrt()).sqrt();
     (polar(c, turned, r), turned + s.dir() * 0.5 * PI)
 }
