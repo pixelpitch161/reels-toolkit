@@ -27,9 +27,14 @@ pub struct Match {
     pub order: Vec<u8>,
     /// Every turn, missed ones too: `turns[i].sn == i + 1`.
     pub turns: Vec<Turn>,
-    /// Everything that happened, in time order (empty unless recorded).
+    /// Everything that happened, in time order.
+    ///
+    /// A turn is played to its end before the next one starts, but some hits lead up to the big beat or ring on after
+    /// it, and a move doesn't always go through them in the order of their time. So now and then the health two events
+    /// name ([`What::Hurt`], [`What::Heal`]) is the wrong way round here: for a health bar, count what is lost and won
+    /// back instead.
     pub log: Vec<Event>,
-    /// When each special lit up and went dark again on its fighter's token, in time order (empty unless recorded).
+    /// When each special lit up and went dark again on its fighter's token, in time order.
     pub lights: Vec<Light>,
     /// Each fighter's health at the end.
     pub hp: Vec<u16>,
@@ -84,8 +89,9 @@ pub struct FighterInfo {
 pub struct Turn {
     /// Its number, from 1, missed turns counted: what [`Event::sn`] and everything that lasts count by.
     pub sn: u32,
-    /// The number of its hit, from 1, which sets its times ([`crate::clock::hit_beat`]). A missed turn has the next
-    /// turn's number: nobody waits for it.
+    /// The number of its hit, from 1, which sets its times ([`crate::clock::hit_beat`]). Nobody waits for a fighter that
+    /// misses its turn or goes out at the start of it: the next turn has the same number then. One that goes out on its
+    /// way has had its bar.
     pub n: u32,
     /// The fighter.
     pub who: usize,
@@ -179,7 +185,7 @@ pub enum What {
     Strike { who: usize, slot: Slot },
     /// Somebody gets to another square.
     Move { who: usize, to: Sq, how: How },
-    /// Somebody loses health, `hp` left.
+    /// Somebody loses health, `hp` left once it is played.
     Hurt {
         who: usize,
         by: Option<usize>,
@@ -187,7 +193,7 @@ pub enum What {
         hp: u16,
         from: Cause,
     },
-    /// Somebody gets health back, `hp` now.
+    /// Somebody gets health back, `hp` once it is played.
     Heal {
         who: usize,
         by: usize,
@@ -203,7 +209,7 @@ pub enum What {
         n: u8,
         by: Option<usize>,
     },
-    /// A sign goes.
+    /// A sign goes. Nothing is said when its fighter goes out: all of its signs end with that.
     Off { who: usize, sign: Sign },
     /// A hit is stopped, or halved (`first` false: a later hit of the same attack).
     Block {
@@ -248,7 +254,8 @@ pub enum What {
     Swap { who: usize, with: usize },
     /// The waterspout of `by` moves to a square.
     Spout { by: usize, sq: Sq },
-    /// A cable between two fighters, whom what hurts one hurts the other.
+    /// A cable between two fighters, whom what hurts one hurts the other. With it [`Sign::Link`] is up on both, without
+    /// an `On` of its own.
     Link { a: usize, b: usize, by: usize },
     /// Its ghost steps out beside fighter `at` and hits too.
     Ghost { who: usize, at: usize },
@@ -470,7 +477,7 @@ pub enum Plant {
     Kettle { at: Sq, slid: bool },
     /// Hornets that sting whoever starts a turn within two squares, until turn `until` starts.
     Hive { at: Sq, until: u32 },
-    /// A waterspout that wanders until turn `until` starts.
+    /// A waterspout that wanders until the end of turn `until`; `at` is where it starts ([`What::Spout`]).
     Spout { at: Sq, until: u32 },
     /// Folded shut, it springs open on its next turn.
     Spring,

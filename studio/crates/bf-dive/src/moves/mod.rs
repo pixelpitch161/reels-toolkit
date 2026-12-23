@@ -280,3 +280,19 @@ impl Fight {
         best
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::KITS;
+
+    #[test]
+    fn everybody_has_its_moves() {
+        for kit in &KITS {
+            for (act, slot) in acts(kit.key).iter().zip(Slot::ALL) {
+                let guard = matches!(act, Act::Guard(_));
+                assert_eq!(guard, kit.mv(slot).guard, "{} {slot:?}", kit.key);
+            }
+        }
+    }
+}
