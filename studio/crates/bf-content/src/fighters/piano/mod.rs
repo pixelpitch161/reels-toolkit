@@ -14,6 +14,8 @@ use bf_sound::voice::Voice;
 pub mod card;
 /// When what happens after the K.O. in its second form.
 mod ending;
+/// What there is to hear while its second form does not dare.
+mod holes;
 /// Its second form's rows of keys, as its fight has them.
 mod keys;
 pub mod look;
