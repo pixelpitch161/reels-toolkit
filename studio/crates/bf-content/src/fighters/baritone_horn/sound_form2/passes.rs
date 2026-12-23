@@ -151,6 +151,9 @@ pub(super) fn play(p: &mut Plan, s: &mut Pass, next: f64) {
         }
     }
     if let Some(t) = s.off {
+        if !s.locked {
+            p.dip(Who::Own, (from, t), 0.0, (0.05, 0.05));
+        }
         p.stop = f64::INFINITY;
         cough(p, t, s.locked);
     }
@@ -476,6 +479,7 @@ fn tossed(p: &mut Plan, bar: usize, t: f64, land: f64) {
 /// It is off: the horn stops where it is and coughs. (The same bar is owed.)
 fn cough(p: &mut Plan, t: f64, locked: bool) {
     let m = p.f.key.at(-2);
+    p.dip(Who::Own, (t - 0.02, t + 0.32), 0.0, (0.02, 0.12));
     for (j, g) in [(0.0, 0.7), (0.17, 0.5)] {
         let hack = Play {
             technique: Technique::AirTone,
