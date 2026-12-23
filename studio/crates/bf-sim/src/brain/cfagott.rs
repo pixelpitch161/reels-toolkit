@@ -49,7 +49,7 @@ pub const X: V2 = [S2, -S2];
 pub const Z: V2 = [S2, S2];
 
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it.
-pub(crate) const TUNE: f64 = 2.5;
+pub(crate) const TUNE: f64 = 2.35;
 const FRAIL: f64 = 1.3;
 /// Some beats a knock dents it more than others: by up to this share either way. And no two of its own big blows are
 /// alike: the least and the most of its share one does.
@@ -175,6 +175,10 @@ pub struct State {
     /// The beat its fight began on (beat number = time / beat - this), and the beat its phrases count from.
     k0: Option<i64>,
     pub from: i64,
+    /// Whether a special that was due on a phrase's first beat did not get to start, and whether a FISHBOWL that came to
+    /// nothing has been given again.
+    missed: bool,
+    again: bool,
     /// The ring's half side as the fight began.
     ring: f64,
     guard: f64,
@@ -601,8 +605,9 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         return false;
     }
     let n = phrase(f, k);
-    let bar = (n + 0.02).rem_euclid(4.0) < 0.1;
-    if !bar || f.brain.cfagott[k].jobs.busy() {
+    // (an enemy that has it by the neck on every first beat has kept it from one: then the third will do)
+    let bar = if f.brain.cfagott[k].missed { 2.0 } else { 4.0 };
+    if (n + 0.02).rem_euclid(bar) >= 0.1 || f.brain.cfagott[k].jobs.busy() {
         return true;
     }
     match ab.kind {
@@ -632,6 +637,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         return true;
     }
     jobs::give_way(f, k);
+    f.brain.cfagott[k].missed = false;
     f.balls[k].boost = 0.0;
     f.brain.cfagott[k].boost = 0.0;
     match ab.kind {

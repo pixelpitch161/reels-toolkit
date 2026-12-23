@@ -424,7 +424,7 @@ pub(super) fn squeak(seed: u64) -> Vec<f64> {
     let x = (0..n)
         .map(|i| {
             let u = i as f64 / n as f64;
-            let f = 1250.0 + 900.0 * dmath::sin(std::f64::consts::PI * u.powf(0.8));
+            let f = 1250.0 + 900.0 * dmath::sin(dmath::PI * dmath::pow(u, 0.8));
             ph += TAU * f / SRF;
             (dmath::sin(ph) + 0.35 * dmath::sin(2.0 * ph) + 0.2 * hiss[i]) * ease(u / 0.12) * ease((1.0 - u) / 0.3)
         })
@@ -446,7 +446,7 @@ pub(super) fn rattle(rate: f64, secs: f64, seed: u64) -> Vec<f64> {
             let u = i as f64 / n as f64;
             ph += rate * (1.0 - 0.16 * u) * (0.94 + 0.12 * chance(seed, f64::floor(ph) as u64)) / SRF;
             let p = ph - ph.floor();
-            (a + 0.7 * b) * dmath::exp(-p / 0.16) * ease(p / 0.04) * (1.0 - u).powf(0.7)
+            (a + 0.7 * b) * dmath::exp(-p / 0.16) * ease(p / 0.04) * dmath::pow(1.0 - u, 0.7)
         })
         .collect();
     trimmed(x, 0.004, 0.08)

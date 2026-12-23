@@ -1234,6 +1234,34 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Contrabassoon, the plumber (reworked, Dec 23)
+
+Design: `2026-12-23-contrabassoon-rework-design.md` (THE PLUMBER, the worst in the world: every job makes it worse; one
+of the ten reworks of Dec 23, made without pick rounds). `latest_form("CONTRABASSOON")` is 2, so a new fight in the app
+gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Contrabassoon it always was (U-BEND).
+
+- **The engine** is `bf-sim/src/brain/cfagott.rs` (its feet, its hold on the enemy, the throw that skips over leaks, the
+  hooks) and `brain/cfagott/{jobs,leaks,bowl,bend,flush}.rs` (LEFTY LOOSEY's eight jobs, dealt from a deck; the leaks;
+  the three specials). `TUNE` scales every damage number, `FRAIL` every hit on it. A phrase is eight beats, and a leak
+  shoots only on its own drip.
+- **The names.** The specials show as FISHBOWL, THERE'S YOUR PROBLEM and ROYAL FLUSH from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/contrabassoon/form2/`: `act.rs` is what every move implements (balls,
+  floor, things in depth order, things in front), `wrench.rs` the wrench, `works.rs` the jobs and the leaks, `bowl.rs`,
+  `bend.rs`, `flush.rs` the specials, `chain.rs` DO NOT PULL, `finale.rs` both ends. Water is always opaque: ink, body,
+  foam. Its wall on the VS card is `contrabassoon_plumber` in `shared/panels.rs`.
+- **The sound** is `sound/form2.rs` (The Blue Danube, asked by the wrench and answered by the leaks; The Trout; the
+  waltz; where the band stops) and `sound/plumbing.rs` (clang, creak, cork, jet, glug, quack, and an enemy under
+  water). The finale's times come from `finale::won` and `finale::lost`, for the picture and the sound alike.
+- **A special that is due must not hold up the standard attack**: the CELLO grabbed it on every first beat, so the
+  special never came and no job either, 18 fights in 24 ended without a K.O. Now the job comes a beat later, and the
+  special may start on a bar's third beat (`missed`).
+- **A fight with everything in it:** `fights/dev/contrabassoon_plumber.toml` (v VIOLIN: six of the eight jobs, all three
+  specials, K.O. by the SPLASH).
+- **Balance.** `ballfight pairs --only CONTRABASSOON --dmg 0.45 --seeds 12`: it wins 62%, 1% end without a K.O., K.O. at
+  39 s, at `TUNE` 2.35 and `FRAIL` 1.3. `ballfight balance` evens it with the Trombone, Alto Sax, Cello, Piano,
+  Sousaphone and Drums, its most one-sided pairs.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:

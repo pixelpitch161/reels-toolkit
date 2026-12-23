@@ -105,7 +105,7 @@ impl One {
         if t >= self.bang {
             return (1.0, 0.0);
         }
-        (u.powf(0.8), 0.25 + 0.75 * u * u)
+        (dmath::pow(u, 0.8), 0.25 + 0.75 * u * u)
     }
 }
 

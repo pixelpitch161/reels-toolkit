@@ -76,7 +76,7 @@ impl Chain {
         for (r, col, dx) in [(1.7, INK, 0.0), (0.0, CHINA[1], 0.0)] {
             for i in 0..=12 {
                 let v = f64::from(i) / 12.0;
-                let w = 3.6 + 4.6 * dmath::sin(2.6 * v.powf(1.3)).max(0.0);
+                let w = 3.6 + 4.6 * dmath::sin(2.6 * dmath::pow(v, 1.3)).max(0.0);
                 let c = at(l - 32.0 + 27.0 * v);
                 oval(arr, (c.0 + dx, c.1), w + r, 4.0 + r, col, 1.0);
             }

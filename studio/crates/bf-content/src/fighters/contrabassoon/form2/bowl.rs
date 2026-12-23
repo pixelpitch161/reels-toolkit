@@ -566,7 +566,7 @@ impl Fishbowl {
             if (0.0..1.0).contains(&u) {
                 star(arr, px(cam, at, R), 10.0, 44.0, 9, u, 21, FOAM);
             }
-            if t < o.out.map_or(t0, |q| q.0) + 0.2 {
+            if t >= t0 && t < o.out.map_or(t0, |q| q.0) + 0.2 {
                 // the hole, on the side the water leaves by
                 let th = self.back(s.p, t0, hole, t);
                 let q = px(cam, step_from(s.foe, th, 0.86 * R, 0.0), R + s.foe_z);

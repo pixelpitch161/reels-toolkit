@@ -39,8 +39,8 @@ is one drip too many, on a wrong note.
 ## LEFTY LOOSEY (the standard attack)
 
 The wrench goes round the enemy as it would round a nut: the enemy stays where it is, turns and comes up on a steel
-thread, and the plumber walks the handle round. Which job it does comes from a deck, not from a dice: the first two are
-straight, the third is the first surprise, the rest are shuffled by the fight's seed.
+thread, and the plumber walks the handle round. Which job it does comes from a deck, not from a dice: the first is
+straight, so that one knows how it should go, and the rest are shuffled by the fight's seed.
 
 | Job | What happens |
 |---|---|
@@ -53,7 +53,7 @@ straight, the third is the first surprise, the rest are shuffled by the fight's 
 | FLOOR JOB | when the enemy cannot be held (it flies, walks, is gone): the floor is unscrewed under where it is heading |
 | RIDE | the jaws miss: they bite the floor, and it sits on its own jet |
 
-A thrown enemy skips over the leaks like a stone on a pond, three at the most. In between, the handle jabs whoever comes
+A thrown enemy skips over the leaks like a stone on a pond, three at the most (the BANG's flies clean across the ring). In between, the handle jabs whoever comes
 too close, and the jaws yank whoever hides in a corner. One hard hit makes the jaws let go.
 
 ## FISHBOWL (level 2, in place of WATER KEY)
@@ -78,8 +78,10 @@ worse.
 
 ## The end
 
-*It wins:* it sits down on a toilet and reads out the bill: CALL-OUT 1000, LEAKS 5 (as many as there are), FIXED 0. *It
-loses:* it springs leak after leak, bursts, and then every leak in the ring stops by itself. **FIXED.**
+*It wins:* it sits down on a toilet and writes the bill, LEAKS 5 (as many as there are), FIXED 0, BILL 1000,
+says **FIXED.**, pulls the chain and flushes itself. The duck looks out of the seat, the plumber falls back in from the
+top of the video, *quack*. *It loses:* it bursts into pipes, the wrench falls, and then every leak in the ring stops by
+itself, one after the other. **FIXED.**
 
 ## The picture
 
@@ -90,10 +92,11 @@ the balls. Not vulgar, and nothing of anybody's famous plumber.
 ## Ground rules it keeps
 
 Its three specials go one at a time. Something else that holds or moves the enemy is never fought over: a special waits,
-and the standard attack has the FLOOR JOB. No enemy is out of its own control for more than about a third of a fight.
+and the standard attack has the FLOOR JOB. A special that is due never holds up a job, and one that an enemy keeps from
+its first beat (the Cello has it by the neck on every bar) starts on the third. No enemy is out of its own control for more than about a third of a fight.
 Every number is multiplied by `TUNE`, every hit on it by `FRAIL`. It works in every arena.
 
 ## Code
 
 `bf-sim/src/brain/cfagott.rs` and `cfagott/` (jobs, leaks, bowl, bend, flush); events `cf_*`, `cfa_*`, `cfb_*`, `cfc_*`.
-Picture `bf-content/src/fighters/contrabassoon/form2/`; sound `sound_form2.rs`. `latest_form("CONTRABASSOON")` is 2.
+Picture `bf-content/src/fighters/contrabassoon/form2/`; sound `sound/form2.rs` and `sound/plumbing.rs`. `latest_form("CONTRABASSOON")` is 2.

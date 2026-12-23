@@ -13,6 +13,7 @@
 //! The band stops ([`Dip`]) for whatever nobody expects. The lowest note there is sounds only at the BANG, at the SPLASH and
 //! when it has won.
 
+use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::py::{py_max, round_nd};
 use bf_sound::SRF;
@@ -484,7 +485,7 @@ impl ContrabassoonSound {
                         let secs = (out - t).clamp(0.3, 3.0);
                         d.fx_until(plumbing::jet(secs, 2300.0, 0.1, seed), t + 0.02, 0.4, out);
                         let x = plumbing::glide(&d.reed(s.at(8), secs, 0.9)?, |at| {
-                            -900.0 * at / secs + 60.0 * bf_core::dmath::sin(40.0 * at)
+                            -900.0 * at / secs + 60.0 * dmath::sin(40.0 * at)
                         });
                         d.say(x, t + 0.1, 0.5);
                     }
@@ -603,7 +604,7 @@ impl ContrabassoonSound {
                 "cfc_glug" => {
                     d.fx(plumbing::glug(seed), t, 0.95);
                     let m = d.scale(t)?.at(5);
-                    let x = plumbing::glide(&d.reed(m, 0.5, 1.0)?, |at| -2100.0 * (at / 0.5).min(1.0).powi(2));
+                    let x = plumbing::glide(&d.reed(m, 0.5, 1.0)?, |at| -4200.0 * (at / 0.5).min(1.0) * at);
                     d.say(x, t, 1.0);
                 }
                 "cfc_splash" => {

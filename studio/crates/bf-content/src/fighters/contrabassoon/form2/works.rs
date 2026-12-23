@@ -119,6 +119,9 @@ pub(super) struct Works {
     lasts: f64,
 }
 
+/// How deep something is screwed into the floor before it has a collar.
+const SCREWED: f64 = 0.05;
+
 /// A layer's kinds; each has room for 1000 things.
 mod kind {
     pub(super) const FLOOR: u32 = 0;
@@ -132,6 +135,26 @@ mod kind {
     pub(super) const SPLASH: u32 = 8;
     pub(super) const TURN: u32 = 9;
     pub(super) const GRIP: u32 = 10;
+    pub(super) const COLLAR: u32 = 11;
+}
+
+/// The near half of a steel collar round something stuck in the floor, its middle at `m`.
+fn collar(arr: &mut Pix, m: P2, rx: f64, ry: f64) {
+    let arc = |k: f64, dy: f64| -> Vec<P2> {
+        (0..=16)
+            .map(|i| {
+                let a = PI * f64::from(i) / 16.0;
+                (m.0 + rx * k * dmath::cos(a), m.1 + dy + ry * k * dmath::sin(a))
+            })
+            .collect()
+    };
+    let mut ps = arc(1.0, 0.0);
+    ps.extend(arc(0.66, -0.1 * ry).into_iter().rev());
+    edge(arr, &ps, 3.4, INK, 1.0);
+    fill(arr, &ps, STEEL[1], 1.0);
+    let mut lit = arc(0.8, -0.05 * ry);
+    lit.extend(arc(0.66, -0.1 * ry).into_iter().rev());
+    fill(arr, &lit, STEEL[2], 1.0);
 }
 
 impl Works {
@@ -213,7 +236,8 @@ impl Works {
         if t < c.t0 {
             return None;
         }
-        let up = |t: f64| c.high * (1.0 - (1.0 - ((t - c.t0) / SPRINGS).min(1.0)).powi(2));
+        let left = |t: f64| 1.0 - ((t - c.t0) / SPRINGS).min(1.0);
+        let up = |t: f64| c.high * (1.0 - left(t) * left(t));
         if t < c.t1 {
             return Some(match c.rides {
                 1 => s.pose.foe_up.max(0.2) + 0.12,
@@ -397,22 +421,7 @@ impl Works {
         let shiver = 1.3 * press * press * dmath::sin(70.0 * t);
         let m = (q.0 + shiver, q.1 + 0.62 * r);
         let (rx, ry) = (r * (1.25 + 0.5 * press), r * (0.62 + 0.3 * press));
-        // the near half of a swollen steel collar
-        let arc = |k: f64, dy: f64| -> Vec<P2> {
-            (0..=16)
-                .map(|i| {
-                    let a = PI * f64::from(i) / 16.0;
-                    (m.0 + rx * k * dmath::cos(a), m.1 + dy + ry * k * dmath::sin(a))
-                })
-                .collect()
-        };
-        let mut ps = arc(1.0, 0.0);
-        ps.extend(arc(0.66, -0.1 * ry).into_iter().rev());
-        edge(arr, &ps, 3.4, INK, 1.0);
-        fill(arr, &ps, STEEL[1], 1.0);
-        let mut lit = arc(0.8, -0.05 * ry);
-        lit.extend(arc(0.66, -0.1 * ry).into_iter().rev());
-        fill(arr, &lit, STEEL[2], 1.0);
+        collar(arr, m, rx, ry);
         for a in [0.55, 1.6, 2.6] {
             // cracks, further and further out
             let from = (m.0 + 0.7 * rx * dmath::cos(a), m.1 + 0.62 * ry * dmath::sin(a));
@@ -684,6 +693,10 @@ impl Act for Works {
             if t >= c.t && t < c.t1 {
                 if c.foe {
                     all.push((deep(cam, s.foe, 0.0) + 0.05, kind::THREAD * 1000 + i as u32));
+                    if s.pose.foe_up < -SCREWED {
+                        // OTHER WAY: it goes down into the floor
+                        all.push((deep(cam, s.foe, 0.0) - 1.2, kind::COLLAR * 1000 + i as u32));
+                    }
                 }
                 if t < c.t + 0.16 {
                     all.push((deep(cam, c.at, R) - 0.9, kind::GRIP * 1000 + i as u32));
@@ -760,6 +773,12 @@ impl Act for Works {
                 thread(arr, cam, s.foe, s.foe_z, 38.0, s.pose.foe_turn);
             }
             kind::CORK => Self::cork(s, &self.corks[i], arr),
+            kind::COLLAR => {
+                let (q, r) = (px(cam, s.foe, R + s.pose.foe_up), s.ball_r(s.foe));
+                let u = (-s.pose.foe_up / 0.3).min(1.0);
+                // (wider than its health ring, which lies over everything)
+                collar(arr, (q.0, q.1 + 0.62 * r), 1.85 * r, (0.6 + 0.5 * u) * r);
+            }
             kind::DUCK => {
                 if let Some((c, _, left, th, k)) = self.duck(s) {
                     duck(arr, c, k, left, th);

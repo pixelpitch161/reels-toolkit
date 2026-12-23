@@ -278,11 +278,13 @@ pub(super) fn beat(f: &mut Fight, k: usize, kb: i64) {
     }
     let owed = f.brain.cfagott[k].jobs.owed && n <= 3;
     if (n == 0 || owed) && able {
-        f.brain.cfagott[k].jobs.owed = false;
-        if n == 0 && super::due(f, k) {
-            // (a special starts on this very beat instead)
+        if (n == 0 || n == 2 && f.brain.cfagott[k].missed) && super::due(f, k) {
+            // a special starts on this very beat instead; if it is kept from it after all, the job comes a beat later
+            f.brain.cfagott[k].missed = true;
+            f.brain.cfagott[k].jobs.owed = true;
             return;
         }
+        f.brain.cfagott[k].jobs.owed = false;
         start(f, k, kb);
         return;
     }

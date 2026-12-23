@@ -106,6 +106,16 @@ fn end(f: &mut Fight, k: usize, x0: f64) {
     done(f, k, x0 as i64 + LONG);
 }
 
+/// The enemy had it before there was a drop in the glass (both their specials can start on one beat): it is over at once, and
+/// comes again as soon as it can, once.
+fn put_off(f: &mut Fight, k: usize, x0: f64) {
+    end(f, k, x0 + 4.0 - LONG as f64);
+    if !std::mem::replace(&mut f.brain.cfagott[k].again, true) {
+        f.brain.cfagott[k].t_done = f64::NEG_INFINITY;
+        f.balls[k].ready[0] = Some(f.t);
+    }
+}
+
 /// The fighter's step while it lasts.
 pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let Some(mut b) = f.brain.cfagott[k].bowl.take() else {
@@ -128,9 +138,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         go(f, k, between(me, foe, 0.3), STROLL * 0.6, dt);
     }
     let over = b.dry && b.trip.is_none() && s >= CLONK + 3.0;
-    let x0 = b.x0;
+    let (x0, nothing) = (b.x0, b.dry && b.full == 0);
     f.brain.cfagott[k].bowl = Some(b);
-    if over {
+    if nothing {
+        put_off(f, k, x0);
+    } else if over {
         end(f, k, x0);
     }
 }
