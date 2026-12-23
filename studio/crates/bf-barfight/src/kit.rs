@@ -478,8 +478,8 @@ mod tests {
         let want = [
             (Form::TwoShots, 24),
             (Form::Wave, 15),
-            (Form::Fan, 12),
-            (Form::ThreeShots, 14),
+            (Form::Fan, 11),
+            (Form::ThreeShots, 15),
             (Form::Crash, 11),
             (Form::BigRing, 10),
             (Form::Trap, 10),

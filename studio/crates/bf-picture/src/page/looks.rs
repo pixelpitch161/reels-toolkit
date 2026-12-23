@@ -248,7 +248,7 @@ const LOOKS: [(&str, ShotLook); 50] = {
         // surf's up
         ("UKULELE", ShotLook::of(G::Wave, 15.0, T::Wave, 0.0, 1)),
         // the six-string rake: six lines
-        ("ACOUSTIC", ShotLook::of(G::Strings, 13.0, T::Line, 0.0, 6)),
+        ("ACOUSTIC", ShotLook::of(G::Strings, 13.0, T::Line, 0.0, 1)),
         // the lightning riff
         ("ELECTRIC", ShotLook::of(G::Bolt, 15.0, T::Zigzag, 0.0, 1)),
         // the pick, ricocheting

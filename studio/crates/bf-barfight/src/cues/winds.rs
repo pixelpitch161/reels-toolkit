@@ -479,14 +479,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "ACOUSTIC",
         winds: [
-            // Six-string rake
-            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
-            // CAPO
-            Wind::from(&[A2, A3, A4], A4),
-            // FINGERPICK
-            Wind::from(&[A1, A2, A3], A4N),
-            // BIG STRUM
-            Wind::from(&[A1, A2], A3),
+            // Smash hit
+            Wind::from(&[A1N, A2, A2N], A3),
+            // JUST TUNING
+            Wind::from(&[A1N, A2, A2N], A3),
+            // WRONG PICK
+            Wind::from(&[A1N, A2, A2N], A3),
+            // LOST PICK
+            Wind::from(&[A2, A2N, A3, A3N, A4], A4N),
         ],
     },
     Row {
