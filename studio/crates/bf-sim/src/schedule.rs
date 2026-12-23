@@ -520,6 +520,9 @@ impl Schedule {
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::accordion::on(fight, k) {
+                    crate::brain::accordion::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -615,7 +618,8 @@ impl Schedule {
                 }
                 if inflate::is(fight, k) {
                     inflate::grid16_fire(fight, k, k16b);
-                } else {
+                } else if !crate::brain::accordion::on(fight, k) {
+                    // (the second form's ACCORDION does not bite)
                     bite::grid16_fire(fight, k, k16b);
                 }
             }
@@ -942,6 +946,9 @@ impl Schedule {
             if crate::brain::cfagott::on(fight, k) {
                 crate::brain::cfagott::step(fight, k, dt);
             }
+            if crate::brain::accordion::on(fight, k) {
+                crate::brain::accordion::step(fight, k, dt);
+            }
             if crate::brain::tenor::on(fight, k) {
                 crate::brain::tenor::step(fight, k, dt);
             }
@@ -1232,6 +1239,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's ACCORDION holds
+        crate::brain::accordion::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

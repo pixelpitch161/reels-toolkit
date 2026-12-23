@@ -544,6 +544,12 @@ pub const LOST_PICK: &str = "LOST PICK";
 pub const LOOK_DOWN: &str = "LOOK DOWN";
 pub const JUST_PAINT: &str = "JUST PAINT";
 
+/// The names the ACCORDION's specials are shown by from its second form on (its rework, Dec 23, 2026: it hugs its enemy into an
+/// accordion), in the places of POLKA, SQUEEZEBOX and FULL BELLOWS.
+pub const PAPER_DOLLS: &str = "PAPER DOLLS";
+pub const DOWNSTAIRS: &str = "DOWNSTAIRS";
+pub const THE_BIG_SQUEEZE: &str = "THE BIG SQUEEZE";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -579,6 +585,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
         ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("ACCORDION", "POLKA") if form >= 2 => PAPER_DOLLS,
+        ("ACCORDION", "SQUEEZEBOX") if form >= 2 => DOWNSTAIRS,
+        ("ACCORDION", "FULL BELLOWS") if form >= 2 => THE_BIG_SQUEEZE,
         _ => name,
     }
 }
