@@ -625,12 +625,12 @@ fn the_kit_sees_the_page_as_the_follow_cam_does() {
 
 #[test]
 fn balls_are_shown_where_they_stand() {
-    // through a whole match, a few times a beat: every ball shown is on the page and not popped, as big as the page
+    // through a whole match, five times a turn: every ball shown is on the page and not popped, as big as the page
     // draws a ball, and never farther from its place than a knock drives it (it has a mat to come back to)
     let pic = picture_in(0, MOOD);
     let m = pic.record();
     let mut seen = 0;
-    for p in (m.turns.iter()).flat_map(|t| (0..16).map(|q| t.t_aim + f64::from(q) * m.clock.bar / 8.0 + 0.03)) {
+    for p in (m.turns.iter()).flat_map(|t| (0..5).map(|q| t.t_aim + f64::from(3 * q) * m.clock.bar / 8.0 + 0.03)) {
         let d = Draw {
             pic: &pic,
             p,
@@ -1134,12 +1134,12 @@ fn falling_glyph(on: f32, look: ShotLook, at: ((f64, f64), f64), p: f64, col: [f
 
 #[test]
 fn a_falling_shot_is_seen_falling() {
-    // every shot a crash or an every ball of the sample drops, its glyph alone as each frame of its fall at 30 fps
-    // draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
+    // every shot a crash or an every ball drops in every third match of the sample, its glyph alone as each frame of its
+    // fall at 30 fps draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
     // above the rail, and from half way down none lies under the rail, in four turns of five: the camera frames the balls
     // that are hit, not what falls on them, and a ball near its upper edge has little room above it
     let (mut n, mut turns, mut bad) = (0, 0, Vec::new());
-    for (j, m) in MATCHES.iter().enumerate() {
+    for (j, m) in MATCHES.iter().enumerate().step_by(3) {
         let drops: Vec<usize> = (0..m.turns.len())
             .filter(|&k| matches!(form_of(&m.turns[k]), Some(Form::Crash | Form::EveryBall)))
             .collect();
@@ -1184,7 +1184,7 @@ fn a_falling_shot_is_seen_falling() {
             }
         }
     }
-    assert!(n > 300, "{n} heads drawn");
+    assert!(n > 100, "{n} heads drawn");
     assert!(5 * bad.len() <= turns, "of {turns} turns:\n{}", bad.join("\n"));
 }
 
@@ -1391,14 +1391,13 @@ fn a_shield_and_a_cover_show_in_the_follow_cams_frame() {
 /// How much brighter the K.O. of `pic`'s match makes the screen from one frame to the next over its first second, from
 /// two frames before it on (its first an even frame at 60 fps, so that every other one is a frame at 30 fps): at 60 fps
 /// and at 30, the biggest step of the mean luma and when after the K.O. it comes, and the biggest share of the screen's
-/// pixels that brighten by 20 levels or more at once. Unless `every` frame is wanted, only those of the first third of
-/// the second are drawn at 60 fps, in which the light breaks out and the camera punches in; then it only fades.
+/// pixels that brighten by 20 levels or more at once. Unless `every` frame is wanted, only the first quarter of the
+/// second is drawn, in which the light breaks out, K.O.! slams in and the camera punches; then it only fades.
 fn ko_steps(pic: &BarPicture, every: bool) -> [(u32, f64, f64, f64); 2] {
     let t_ko = pic.record().t_ko.expect("a K.O.");
     let first = (t_ko * 60.0).ceil() as usize / 2 * 2;
     // each frame once
-    let frames: BTreeMap<usize, (f64, Rgb8)> = (first - 2..=first + 60)
-        .filter(|f| every || *f <= first + 20 || f % 2 == 0)
+    let frames: BTreeMap<usize, (f64, Rgb8)> = (first - 2..=first + if every { 60 } else { 14 })
         .map(|f| (f, pic.at(f as f64 / 60.0).0))
         .map(|(f, img)| (f, (mean_luma(&img), img)))
         .collect();

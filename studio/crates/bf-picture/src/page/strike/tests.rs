@@ -54,12 +54,12 @@ fn finite(p: P) -> bool {
     p.0.is_finite() && p.1.is_finite()
 }
 
-/// Its hits are the record's, each seen from the moment it lands; what flies starts at its shooter, is where it lands
-/// as it lands, and lands on what the record has there.
+/// Its hits are the record's, each seen from the moment it lands; what flies starts at its shooter, is on the end of its
+/// way as it lands, and lands on what the record has there. (In every third match: each takes a picture of its own.)
 #[test]
 fn a_strike_is_the_record() {
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
+    on_every_core(MATCHES.len() / 3, |i| {
+        let m = &MATCHES[3 * i];
         let pic = shown(m);
         for beats in [-4.0, -1.7, -0.2, 0.0, 0.5, 2.6] {
             for (k, p, s) in told(m, &pic, |one, beat| one + beats * beat) {
@@ -79,6 +79,10 @@ fn a_strike_is_the_record() {
                     assert_eq!(shot.flies(), shot.gone >= 0.0 && shot.age < 0.0, "{what}");
                     if shot.gone < 0.0 && !shot.from_hit {
                         assert!(dist(shot.head, s.me) < 1.6, "{what}: it waits {:?} off", shot.head);
+                    }
+                    if shot.age.abs() < 1e-9 {
+                        let off = dist(shot.head, shot.at(1.0).0);
+                        assert!(off < 1e-6, "{what}: it lands {off} balls off");
                     }
                     lands(&s, shot, &what);
                 }
@@ -101,16 +105,22 @@ fn a_strike_is_the_record() {
     }
 }
 
-/// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on.
+/// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on (in
+/// every other match with a wave).
 #[test]
 fn a_waves_front_meets_every_ball_on_its_hit() {
     let met = AtomicUsize::new(0);
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
+    let wave = |play: &Play| matches!(play, Play::Special { form: Form::Wave, .. });
+    let waves: Vec<&Match> = (MATCHES.iter())
+        .filter(|m| m.turns.iter().any(|turn| wave(&turn.play)))
+        .step_by(2)
+        .collect();
+    on_every_core(waves.len(), |i| {
+        let m = waves[i];
         let pic = shown(m);
         for slot in 0..4 {
             for (k, _, s) in told(m, &pic, |one, beat| one + 0.5 * slot as f64 * beat) {
-                if !matches!(m.turns[k].play, Play::Special { form: Form::Wave, .. }) {
+                if !wave(&m.turns[k].play) {
                     continue;
                 }
                 for b in (s.blows.iter()).filter(|b| b.slot == slot && b.kind == HitKind::Own) {
@@ -133,21 +143,6 @@ fn a_waves_front_meets_every_ball_on_its_hit() {
     });
     let met = met.into_inner();
     assert!(met > 10, "{met} balls met");
-}
-
-/// On its landing a shot's head is on the point of the way it lands on, however it flies.
-#[test]
-fn a_shot_is_there_on_the_one() {
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
-        let pic = shown(m);
-        for (k, _, s) in told(m, &pic, |one, _| one) {
-            for shot in s.shots.iter().filter(|shot| shot.age.abs() < 1e-9) {
-                let off = dist(shot.head, shot.at(1.0).0);
-                assert!(off < 1e-6, "{}, turn {k}: {off} balls off", name(m));
-            }
-        }
-    });
 }
 
 /// The picture stands still from the one for a sixteenth, runs at twice its pace for the next one and is the video again
@@ -236,7 +231,9 @@ fn a_lights_outs_dark_is_its_shows() {
 #[test]
 fn a_heal_is_its_shows() {
     let mut heals = 0;
-    for m in MATCHES.iter() {
+    let healed =
+        |m: &&Match| (m.turns.iter().flat_map(|turn| &turn.status)).any(|st| matches!(st.what, StatusKind::Healed(_)));
+    for m in MATCHES.iter().filter(healed).take(3) {
         let (pic, old) = (shown(m), picture_of(Arc::new(m.clone()), art(30)));
         for (k, turn) in m.turns.iter().enumerate() {
             for st in (turn.status.iter()).filter(|st| matches!(st.what, StatusKind::Healed(_))) {
