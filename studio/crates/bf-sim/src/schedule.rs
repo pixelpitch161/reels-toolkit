@@ -901,6 +901,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
             if crate::brain::baritone::on(fight, k) {
                 crate::brain::baritone::step(fight, k, dt);
             }
@@ -1164,6 +1167,8 @@ impl Schedule {
         crate::brain::vibraphone::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape
         crate::brain::baritone::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
