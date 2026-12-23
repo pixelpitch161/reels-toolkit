@@ -3,8 +3,9 @@
 //! Every trick earns it a fish.
 //!
 //! - Ordinary, GLISSANDO (curve, makes cover): it slides over on its belly, the page freezing under it, tosses its ball
-//!   up, whips round and slaps the enemy with its tail; it does not even look. The ball comes down on its nose, a fish
-//!   drops into its mouth. The ice piles up to a ridge before the enemy.
+//!   up, whips round and slaps the enemy with its tail; it does not even look. The ball comes down on its nose, and it is
+//!   thrown a fish. The ice piles up to a ridge before the enemy. (One time in three it spins all the way over, like a
+//!   curling stone; one time in three the fish lands on the ball, and it balances both.)
 //! - LV2, HARP SEAL (fan, dealt out): it bends until nose and tail nearly meet, strings snap in between, and it shoots
 //!   five herrings off them. Then it cannot bear to see them lie there: it slides through and eats them all.
 //! - LV3, SEALED (shield): every ball of its side goes into an envelope. Golden wax drips on the enemy, drop by drop, and
@@ -213,9 +214,12 @@ fn seal(fx: &mut Fx, z: &Seal, h: f64, lit: f64) {
         t.slab(&leaf(p, w - side * 0.42, 1.05 * k, 0.62 * k), FLIPPER);
     }
     if z.open > 0.1 {
-        // its mouth: the lower jaw a little ahead, a red throat
-        let jaw = polar(z.nose, z.way, 0.26 * z.open * k);
-        t.oval(jaw, 0.3 * k, 0.3 * k, hex(0xa32a38)).flat();
+        // its mouth: the lower jaw ahead of the upper one, and what one sees of its throat between
+        let jaw = |on: f64, r: f64| (polar(z.nose, z.way, on * z.open * k), r * k);
+        let (p, r) = jaw(0.36, 0.34);
+        t.oval(p, r, r, COAT);
+        let (p, r) = jaw(0.32, 0.23);
+        t.oval(p, r, r, hex(0xb02c3c)).flat();
     }
     t.slab(&outline(&back, |u| z.wide(u)), COAT);
     // the harp on its back: its two arms, joined over the shoulders, and the strings between
@@ -316,7 +320,7 @@ fn ice(fx: &mut Fx, pts: &[P], a: f64, seed: u64) {
         .stroke(pts, 1.24, 1.24, INK, a)
         .stroke(pts, 1.12, 1.12, hex(0x2f86c8), a)
         .stroke(pts, 0.94, 0.94, hex(0x74d2ff), a);
-    fx.light().stroke(pts, 0.5, 0.5, hex(0xa8e6ff), 0.35 * a);
+    fx.light().stroke(pts, 0.84, 0.84, hex(0x9fdcf5), 0.62 * a);
     for (i, w) in pts.windows(2).enumerate().step_by(3) {
         let n = i as u64;
         let way = angle(w[0], w[1]);
@@ -362,17 +366,18 @@ fn shards(fx: &mut Fx, at: P, way: f64, up_: f64, seed: u64) {
     }
 }
 
-/// A fish falls into the seal's open mouth at `mouth`: `u` of its fall.
-fn paid(fx: &mut Fx, mouth: P, way: f64, u: f64) {
+/// A fish is thrown to the seal whose head is at `head`: `u` of its way.
+fn paid(fx: &mut Fx, head: P, way: f64, u: f64) {
     if u > 0.0 && u < 1.0 {
-        let from = polar(mouth, way, 3.6);
+        let from = polar(head, way + 1.9, 4.6);
+        let on = angle(from, head);
         herring(
             fx,
-            along(from, mouth, u),
-            MID + HIGH * 0.8 * (1.0 - ei(u)),
-            way + PI + 5.0 * (1.0 - u),
-            1.0 - 0.25 * u,
-            0.3 * sin(20.0 * u),
+            along(from, head, u),
+            MID + 0.5 + 3.2 * bump(u) * (1.0 - 0.3 * u),
+            on + TAU * (1.0 - u),
+            1.1 - 0.75 * seg(u, 0.8, 1.0),
+            0.35 * sin(20.0 * u),
         );
     }
 }
@@ -383,7 +388,11 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let half = 0.5 * LONG;
-    let kind = (3.0 * rnd(s.seed, 61)) as u32;
+    // one time in three it throws its ball ahead at once and spins all the way over, like a curling stone; one time in
+    // three the fish lands on the ball on its nose, and it balances both
+    let trick = if opening(s) { 0 } else { (3.0 * rnd(s.seed, 61)) as u32 };
+    let (curls, balances) = (trick == 1, trick == 2);
+    let tossed = if curls { -2.75 } else { -1.15 };
     // where the middle of its body stops, its tail as long as the way that is left
     let stops = polar(touch, way + PI, half + 0.75);
     let far = (1.0 - (half + 0.75) / shot.len.max(4.0)).max(0.2);
@@ -400,8 +409,13 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         shards(fx, w.at, way, u, s.seed);
     }
     // where its body's middle is, and where it looks
-    let turns = PI * if kind == 1 { 3.0 } else { 1.0 };
-    let whirl = ei(s.on(-1.0, 0.0));
+    let turns = PI * if curls { 5.0 } else { 1.0 };
+    let whirl = if curls {
+        let u = s.on(-2.75, 0.0);
+        lerp(u, ei(u), 0.5)
+    } else {
+        ei(s.on(-1.0, 0.0))
+    };
     let (mid, looks) = if s.b < 0.0 || s.age <= 0.0 {
         let u = far * slide;
         let (p, w) = shot.at(u);
@@ -420,7 +434,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         (p, turn(way, w, s.on(2.1, 2.5)) + turns + PI * ends)
     };
     let out = pop(s.on(-4.0, -3.6)) * (1.0 - s.on(3.75, 4.1));
-    let gulp = s.on(1.95, 2.9);
+    let gulp = if balances { s.on(3.0, 3.7) } else { s.on(1.95, 2.9) };
     let z = Seal {
         nose: polar(mid, looks, half * out),
         way: looks,
@@ -436,11 +450,12 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         ..SEAL
     };
     // its ball: on its nose, and in the air from the toss to the catch
-    let toss = s.on(-1.15, 1.0);
+    let toss = s.on(tossed, 1.0);
     let on_nose = polar(z.nose, z.way, 0.95);
-    let tossed_at = {
-        let (p, _) = shot.at(far);
-        polar(p, way + PI, 0.9)
+    let tossed_at = if curls {
+        polar(s.me, s.way, 0.4)
+    } else {
+        polar(shot.at(far).0, way + PI, 0.9)
     };
     let caught_at = polar(polar(stops, way + PI, 0.5), way + PI, half + 0.95);
     let ball = if toss <= 0.0 {
@@ -458,7 +473,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
             Pose {
                 off: (ball.0 - s.me.0, ball.1 - s.me.1),
                 lift: if toss < 1.0 { 6.0 * bump(toss) } else { 0.0 },
-                roll: 360.0 * eio(toss) * if kind == 2 { 2.0 } else { 1.0 },
+                roll: 360.0 * eio(toss) * if curls { 2.0 } else { 1.0 },
                 ..Pose::REST
             },
         );
@@ -472,7 +487,26 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         let a = s.on(-0.35, -0.02) * (1.0 - seg(s.now, 0.05, 0.28));
         fx.blade(up(stops, MID), half + 0.6, way - 2.1, way + 0.1, 0.55, WHITE, a);
     }
-    paid(fx, polar(z.nose, z.way + PI, 0.1), z.way, s.on(1.2, 2.0));
+    let head = polar(z.nose, z.way + PI, 0.45);
+    if balances {
+        // onto the ball it flies, there it lies and rocks, and down it slides
+        paid(fx, on_nose, z.way, 0.97 * s.on(1.1, 1.8));
+        let (lies, slips) = (s.on(1.8, 2.75), s.on(2.7, 3.0));
+        if lies > 0.0 && slips < 1.0 {
+            let at = along(on_nose, head, ei(slips));
+            let rocks = 0.45 * sin(TAU * 2.0 * lies) * (1.0 - 0.6 * lies);
+            herring(
+                fx,
+                at,
+                MID + 1.4,
+                z.way + PI / 2.0 + rocks,
+                1.1 - 0.75 * slips,
+                0.3 * rocks,
+            );
+        }
+    } else {
+        paid(fx, head, z.way, s.on(1.15, 2.0));
+    }
 }
 
 // ---- HARP SEAL: it is the harp, and the strings shoot herrings
@@ -1078,8 +1112,10 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
     }
     waves(fx, s, d, ahead);
     // one of them comes back past him, the fish in its mouth: that was all they wanted
-    let u = s.on(1.9, 3.95);
-    if u > 0.0 && u < 1.0 {
+    // (after the last blow, if there is time, and not into a K.O.)
+    let ends = s.blows.iter().map(|b| (s.age - b.age) / s.beat).fold(0.0, f64::max);
+    let u = s.on((ends + 0.3).max(1.9), 3.95);
+    if u > 0.0 && u < 1.0 && ends < 2.6 && !s.blows.iter().any(|b| b.last) {
         let c = s.blows.first().map_or(s.to, |b| b.at);
         let y = c.1 + if c.1 > 0.62 * s.page.1 { -2.75 } else { 2.75 };
         let nose = (c.0 + d * lerp(9.0, -16.0, u), y);
