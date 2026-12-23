@@ -19,7 +19,7 @@ over the winner. Their papers: `/mnt/project-files/ballfight-studio/acoustic-rew
 4. **The slide / cowboy / fingerstyle percussionist** kits: each one good move and no reason for the other three.
 
 For the build: a brain of its own behind `acoustic::on` (as the Alto Sax's second form) with the Vibraphone's way of carrying a ball
-(`carried`, put in its place after every step), its own painter in `fighters/acoustic/form2/`, its own sheet of sprites. The other two
+(`carried`, put in its place after every step), its own painter in `fighters/acoustic/pick/`, its own sheet of sprites. The other two
 ways fell: bending the rake's state machine (nothing of it is left), and a new roster entry (it is the same fighter).
 
 ## The man
@@ -76,6 +76,10 @@ colours but red. He sags, and the red one slides off his head and stands in the 
 hang still in two rings, all points at the enemy; they go in, low string to high.
 
 From the PLOP to the last wave he takes a tenth of every hit, and only the picks may finish the fight.
+
+## The VS card
+
+His panel is the wooden one he always had, with posters all over it: `LOST`, a picture of the pick, `REWARD: ONE SOCK`, slips to tear off.
 
 ## The end
 
