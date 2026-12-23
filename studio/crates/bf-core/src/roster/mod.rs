@@ -491,6 +491,12 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names two of the TROMBONE's specials are shown by from its second form on (its rework, Dec 23, 2026): the painted
+/// hole and the painted tunnel took the places of POWER SLIDE and PEDAL TONE. SAD TROMBONE kept its name: it draws a sad
+/// face now.
+pub const LOOK_DOWN: &str = "LOOK DOWN";
+pub const JUST_PAINT: &str = "JUST PAINT";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -500,6 +506,8 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
+        ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
         _ => name,
     }
 }

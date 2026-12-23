@@ -61,6 +61,7 @@ fn cast(
     let mut looks = [look_for(&show.names[0]), look_for(&show.names[1])];
     for (k, look) in looks.iter_mut().enumerate() {
         crate::designs::dress(look.as_mut(), &show.names[k], d[k]);
+        look.formed(ff.form(k));
     }
     Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
 }

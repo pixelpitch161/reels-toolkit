@@ -413,6 +413,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::btrombone::busy(f, o)
         || super::alto_clarinet::special(f, o)
         || super::sarrus::busy(&b.sarrus[o])
+        || super::trombone::busy(f, o)
 }
 
 /// Whether fighter `k` is a GLOCKENSPIEL in the middle of a special, with its enemy in hand: the enemy's own specials wait.

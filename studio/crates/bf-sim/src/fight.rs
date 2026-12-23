@@ -571,7 +571,10 @@ impl<'a> Fight<'a> {
         if v.shadow > 0.0 || v.smashed > 0.0 || v.swan.is_some() || v.dive.is_some() {
             return false;
         }
-        if crate::brain::bflute::aloft(self, vic) || crate::brain::glockenspiel::hushed(self, vic) {
+        if crate::brain::bflute::aloft(self, vic)
+            || crate::brain::glockenspiel::hushed(self, vic)
+            || crate::brain::trombone::gone(self, vic)
+        {
             return false;
         }
         if self.balls[vic].shield > 0.0 {
@@ -637,7 +640,7 @@ impl<'a> Fight<'a> {
         let d = geom::add(geom::scale(away, 0.8), geom::scale(cur, 0.2));
         b.v = geom::scale(geom::div(d, geom::norm(d) + 1e-12), v_shared);
         // the rework: a heavy knock is multiplied and starts an exchange (`k` itself without it)
-        let k = crate::brain::pacing::on_knock(self, vic, k * crate::brain::btrombone::steady(self, vic));
+        let k = crate::brain::pacing::on_knock(self, vic, k * crate::brain::btrombone::steady(self, vic) * crate::brain::trombone::steady(self, vic));
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);
     }

@@ -281,6 +281,18 @@ pub trait Look: Send + Sync {
     /// can move) implements that one instead.
     fn title_pattern(&self, base: &mut RgbF) {}
 
+    /// Opt-in: its panel is its own ([`Look::title_pattern_with`]) even if the card has a pattern for the fighter's
+    /// name. TROMBONE: its second form has another panel than its first, which the card has built in.
+    fn title_own_panel(&self) -> bool {
+        false
+    }
+
+    /// Opt-in: pictures on one of the bold card's balls, over the words and everything else. `side` is its own panel
+    /// (0 the top left), `card` the card's layout. TROMBONE: its brush paints a moustache on the enemy.
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<crate::title::Sticker> {
+        None
+    }
+
     /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
     /// read there (SUB-CONTRABASS SAX's pitch black); `None`: its roster colour.
     fn hud_colour(&self) -> Option<[f64; 3]> {
@@ -364,6 +376,10 @@ pub trait Look: Send + Sync {
     /// the picture's model. A look that draws the instrument itself (its own sprite, close-up or copies) takes
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
+
+    /// Which form of the fighter the fight has it in ([`bf_core::fightfile::FightFile::form`]): told once, before
+    /// anything else, and also for the VS card of a fight that has not been fought yet, whose look is never set up.
+    fn formed(&mut self, form: i64) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.
