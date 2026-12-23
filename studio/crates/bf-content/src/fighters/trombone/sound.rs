@@ -20,6 +20,7 @@ use bf_sound::music::{
 use bf_sound::synth::{self, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
 
+use super::artist_sound::ArtistPart;
 use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed, shift};
 
 /// A note of the trombone's own sounds (SAD TROMBONE's last note, PEDAL TONE, its endings), which its episode
@@ -441,9 +442,12 @@ impl Sound for TromboneSound {
         if self.riff { (120.0, 1500.0) } else { (70.0, 700.0) }
     }
 
-    /// The low note and a big smear up.
+    /// The low note and a big smear up. (The second form has a moustache to paint there.)
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
+        if let Some(artist) = ArtistPart::of(ctx, self.k) {
+            artist.moustache(ctx, mix);
+        }
         let hits = ctx
             .ff
             .music
@@ -480,13 +484,27 @@ impl Sound for TromboneSound {
     }
 
     fn play(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if let Some(artist) = ArtistPart::of(ctx, self.k) {
+            return artist.play(ctx, mix, &self.bus(ctx));
+        }
         self.line(ctx, mix)?;
         self.events(ctx, bed, mix)
+    }
+
+    /// The second form's rests are everybody's.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        match ArtistPart::of(ctx, self.k) {
+            Some(artist) => artist.give_way(ctx, mix, &self.bus(ctx)),
+            None => Ok(()),
+        }
     }
 
     /// The slide falls apart: a falling wail, clattering tubing.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let t_hs = ctx.show.t_hs;
+        if let Some(artist) = ArtistPart::of(ctx, self.k) {
+            artist.lost(ctx, mix, &self.bus(ctx))?;
+        }
         let x = bone(ctx, own(ctx, 52), 0.9, 1.0, 0.0, BONE_GL_T, Some(1.3))?;
         mix.place(&self.bus(ctx), &Sig::Mono(gliss(&x, -10.0, 0.9)?), t_hs, 0.26, 0.0);
         for (j, m) in [80.0, 75.0, 85.0, 71.0].into_iter().enumerate() {
@@ -503,6 +521,10 @@ impl Sound for TromboneSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if let Some(artist) = ArtistPart::of(ctx, self.k) {
+            // (its four sad notes are its fanfare)
+            return artist.won(ctx, mix);
+        }
         let x = bone(ctx, own(ctx, 40), 1.0, 1.0, 0.0, BONE_GL_T, Some(1.5))?;
         mix.place("solo", &Sig::Mono(x), tw, 0.40, 0.0);
         for (m, g) in [(52, 0.30), (55, 0.24), (59, 0.20)] {

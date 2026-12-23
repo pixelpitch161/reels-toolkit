@@ -145,8 +145,8 @@ impl Look for Spy {
     fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, n: usize) {
         self.inner.title_pattern_frame(base, card, i, n);
     }
-    fn own_panel(&self) -> bool {
-        self.inner.own_panel()
+    fn title_own_panel(&self) -> bool {
+        self.inner.title_own_panel()
     }
     fn form(&mut self, form: i64) {
         self.inner.form(form);

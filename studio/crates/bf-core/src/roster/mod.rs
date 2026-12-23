@@ -508,6 +508,13 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
+/// METRES, whose roster names stay form 1's.
+pub const FISHBOWL: &str = "FISHBOWL";
+pub const THERES_YOUR_PROBLEM: &str = "THERE'S YOUR PROBLEM";
+pub const ROYAL_FLUSH: &str = "ROYAL FLUSH";
+
 /// The names the BARITONE HORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE
 /// TOREADOR); the roster's INVERSION, SUSPENSION and NOT A EUPHONIUM stay form 1's.
 pub const POINT_TAKEN: &str = "POINT TAKEN";
@@ -525,6 +532,17 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
+/// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
+pub const JUST_TUNING: &str = "JUST TUNING";
+pub const PRESS_F: &str = "PRESS F";
+pub const LOST_PICK: &str = "LOST PICK";
+
+/// The names two of the TROMBONE's specials are shown by from its second form on (its rework, Dec 23, 2026): the painted
+/// hole and the painted tunnel took the places of POWER SLIDE and PEDAL TONE. SAD TROMBONE kept its name: it draws a sad
+/// face now.
+pub const LOOK_DOWN: &str = "LOOK DOWN";
+pub const JUST_PAINT: &str = "JUST PAINT";
 
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
@@ -545,6 +563,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("UKULELE", "CHUNK") if form >= 2 => FACEPALM,
         ("UKULELE", "SPEED STRUM") if form >= 2 => FLOOR_IS_LAVA,
         ("UKULELE", "UKE-NADO") if form >= 2 => HANG_TEN,
+        ("CONTRABASSOON", "WATER KEY") if form >= 2 => FISHBOWL,
+        ("CONTRABASSOON", "HOT PIPES") if form >= 2 => THERES_YOUR_PROBLEM,
+        ("CONTRABASSOON", "FIVE AND A HALF METRES") if form >= 2 => ROYAL_FLUSH,
         ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
         ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
         ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,
@@ -563,6 +584,11 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
+        ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
+        ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
+        ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
+        ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
         _ => name,
     }
 }

@@ -291,11 +291,16 @@ pub trait Look: Send + Sync {
     /// can move) implements that one instead.
     fn title_pattern(&self, base: &mut RgbF) {}
 
-    /// Whether its panel is its own even where the card has a pattern for the fighter's name
-    /// ([`crate::title::patterns::builtin`]): a rework's new form ([`Look::form`]) does not hang the old form's picture
-    /// on the wall. Default: the card's pattern goes first, as in Python.
-    fn own_panel(&self) -> bool {
+    /// Opt-in: its panel is its own ([`Look::title_pattern_with`]) even if the card has a pattern for the fighter's
+    /// name. TROMBONE: its second form has another panel than its first, which the card has built in.
+    fn title_own_panel(&self) -> bool {
         false
+    }
+
+    /// Opt-in: pictures on one of the bold card's balls, over the words and everything else. `side` is its own panel
+    /// (0 the top left), `card` the card's layout. TROMBONE: its brush paints a moustache on the enemy.
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<crate::title::Sticker> {
+        None
     }
 
     /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
@@ -389,8 +394,9 @@ pub trait Look: Send + Sync {
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
 
-    /// The form the fight file has this fighter fight in (`pair_rules.forms`; 1, the first, where it names none):
-    /// called once, right after [`Look::wear`], for what is drawn before there is a fight to read (the VS card).
+    /// The form the fight file has this fighter fight in ([`bf_core::fightfile::FightFile::form`]: 1, the first, where
+    /// it names none; 0 without the rework): called once, right after [`Look::wear`], for what is drawn before there is
+    /// a fight to read (the VS card).
     fn form(&mut self, form: i64) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius

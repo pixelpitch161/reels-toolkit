@@ -1234,6 +1234,45 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Contrabassoon, the plumber (reworked, Dec 23)
+
+Design: `2026-12-23-contrabassoon-rework-design.md` (THE PLUMBER, the worst in the world: every job makes it worse; one
+of the ten reworks of Dec 23, made without pick rounds). `latest_form("CONTRABASSOON")` is 2, so a new fight in the app
+gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Contrabassoon it always was (U-BEND).
+
+- **The engine** is `bf-sim/src/brain/cfagott.rs` (its feet, its hold on the enemy, the throw that skips over leaks, the
+  hooks) and `brain/cfagott/{jobs,leaks,bowl,bend,flush}.rs` (LEFTY LOOSEY's eight jobs, dealt from a deck; the leaks;
+  the three specials). `TUNE` scales every damage number, `FRAIL` every hit on it. A phrase is eight beats, and a leak
+  shoots only on its own drip.
+- **The names.** The specials show as FISHBOWL, THERE'S YOUR PROBLEM and ROYAL FLUSH from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/contrabassoon/form2/`: `act.rs` is what every move implements (balls,
+  floor, things in depth order, things in front), `wrench.rs` the wrench, `works.rs` the jobs and the leaks, `bowl.rs`,
+  `bend.rs`, `flush.rs` the specials, `chain.rs` DO NOT PULL, `finale.rs` both ends. Water is always opaque: ink, body,
+  foam. Its wall on the VS card is `contrabassoon_plumber` in `shared/panels.rs`.
+- **The sound** is `sound/form2.rs` (The Blue Danube, asked by the wrench and answered by the leaks; The Trout; the
+  waltz; where the band stops) and `sound/plumbing.rs` (clang, creak, cork, jet, glug, quack, and an enemy under
+  water). The finale's times come from `finale::won` and `finale::lost`, for the picture and the sound alike.
+- **A special that is due must not hold up the standard attack**: the CELLO grabbed it on every first beat, so the
+  special never came and no job either, 18 fights in 24 ended without a K.O. Now the job comes a beat later, and the
+  special may start on a bar's third beat (`missed`).
+- **It never speaks** (the owner's rule for every fighter, Dec 23: nobody "speaks" during its attacks or moves, so no
+  words under the balls either). What it thinks shows: `cf_done` is a glint, a *ting* and a proud plumber (`kit::gleam`),
+  `cf_oops` a startled hop (`kit::strokes`), the bill is in pictures, and the only writing is the sign DO NOT PULL.
+- **A job whose beat was a knock is owed**: `beat` is not called at all on a beat the fighter is knocked about on, and the
+  BARITONE HORN's crashes fall on the first beat of its phrase every time, so it did nothing for fifteen seconds. Now it
+  counts the phrases it was asked in (`Jobs::phrase`), and one it was not asked in on time still gets its job.
+- **It never stands beside its fishbowl**: it strolls round the enemy it fills (`stroll` in `bowl.rs`). Before, it could
+  stand on one spot for four seconds (`second_edition`, which asks this of both its forms).
+- **Whoever it holds is where it holds them** (`cfagott::keep`, at the end of a step, beside the Vibraphone's and the
+  Glockenspiel's): a VIOLIN in its TREMOLO, a BARI SAX on its cable and ten more set their own feet even when held,
+  slid out of the wrench and out of the bowl, and got the POP all the same.
+- **A fight with everything in it:** `fights/dev/contrabassoon_plumber.toml` (v VIOLIN: seven of the eight jobs, all three
+  specials, K.O. by the SPLASH).
+- **Balance.** `ballfight pairs --only CONTRABASSOON --dmg 0.45 --seeds 12`: it wins 63%, 1% end without a K.O., K.O. at
+  39 s, at `TUNE` 2.35 and `FRAIL` 1.3. `ballfight balance` evens it with the Trombone, Alto Sax, Piano, Sousaphone,
+  Drums, and the Cello, the Bass Drum and the Baritone Horn of Dec 23, its most one-sided pairs.
+
 ### The Tenor Sax, the eighth reworked fighter (Dec 23)
 
 Design: `2026-12-23-tenor-sax-rework-design.md` (THE GOOSE; no pick rounds: five designers drafted, voted and refined
@@ -1428,6 +1467,69 @@ without `rework`, is the Harp it always was (the strings on the floor).
   the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
 - **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
   rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
+
+### The Acoustic Guitar, reworked (Dec 23): WHERE'S MY PICK?
+
+Design: `2026-12-23-acoustic-rework-design.md`. No pick rounds: five designers and a judge (subagents) wrote and voted; one of the
+ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of his guitars, and it is on his own head the whole time.
+`latest_form("ACOUSTIC")` is 2, so a new fight in the app gets it; `forms = [1, n]`, or no `rework`, is the six-string rake it always was.
+
+- **The moves.** SMASH HIT (every 8 beats: a guitar with a price tag comes down over the enemy, who WEARS it; something falls out,
+  he shakes his head, two strums on it, then by the neck into the ropes), JUST TUNING for CAPO (a tuning peg in the enemy's side: SHARP, FLAT, OK,
+  he walks off, comes back for one more, PLING), PRESS F for FINGERPICK (the floor is a guitar's neck, a giant hand takes a true F: buzz, then clean), LOST PICK for BIG
+  STRUM (the enemy is shaken out of a giant guitar with hundreds of picks; he finds his; one real strum). After LOST PICK he has his
+  pick: no more searching, four strums a guitar, another sound. The names are shown from form 2 on (`bf_core::roster::shown_move`).
+- **Nobody speaks** (the owner's rule of Dec 23 for every fighter: no speech bubbles, no lines during attacks or moves). The joke is told
+  with movement: he looks left and right for the pick, shakes his head at what falls out, the pick gleams above him; the enemy points at it
+  with a broken string of the guitar it wears; whoever loses points with a broken neck. What is written is no speech: price tags, the
+  tuner's SHARP, FLAT and OK, sound words (BOING, PLING), the LOST posters.
+- **The engine** is `bf-sim/src/brain/acoustic.rs` and `brain/acoustic/{smash,tuning,grip,lost}.rs` (tests in `tests.rs`), asked for
+  by `acoustic::on` at the usual places (schedule, abilities, starter's footwork, `brain::sneaks` for the enemy's tiptoe). A ball he
+  carries, or himself, is where he puts it after every step (`hold`). He may hold the enemy a third of the fight at most (`HELD_WAIT`,
+  `HELD_MOST`); it is 23% on average, 34% at worst.
+- **The picture** is `bf-content/src/fighters/acoustic/pick/`: `kit.rs` (stamps, sprites from `sprites.txt`, the comic lettering), `man.rs`,
+  `guitar.rs` (one guitar in every size and price), a file per move, `end.rs`, `poster.rs` (the VS card), all drawn from the `ag_`,
+  `agt_`, `agf_` and `agl_` events. RED IS THE PICK'S ALONE: nothing else he owns may be red.
+- **The sound** is `sound/pick.rs` and `sound/wood.rs`: before he has his pick every note of his written part is a bare thumb over the
+  neck, after it a pick by the bridge (`written_note`). TOCK means "here is the pick" and is used for nothing else. The times of the
+  ending are in `ending.rs`, which picture and sound share.
+- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 54% wins, 3% without a K.O., K.O. after 40 s, with `TUNE` 2.1 and
+  `FRAIL` 1.7. The quick hitters beat him nearly every time (Clarinet, Drums, Trombone, Trumpet, Oboe), the big slow ones lose. The
+  dev fights are `fights/dev/rework_acoustic.toml` and `rework_acoustic_low.toml`.
+
+### The Trombone, reworked (Dec 23)
+
+Design: `2026-12-23-trombone-rework-design.md`. No pick rounds: five subagents drafted ten kits, voted twice, and came back as critics of the
+first whole fights. `latest_form("TROMBONE")` is 2, so a new fight in the app gets the reworked Trombone; a fight with `forms = [1, n]`, or without
+`rework`, is the Trombone it always was (the thrusting slide). The BASS TROMBONE is another fighter and untouched.
+
+- **What it is:** THE ARTIST. It paints its masterpiece on the ring floor, and its enemy is the brush. Beret, a giant paintbrush whose handle is
+  the slide; every stroke stays on the floor, and at the end all of them come back in a gold frame: STILL LIFE WITH TUBA, SOLD (or UNSOLD).
+- **It never speaks**, nor does its enemy: no speech plates, no written sounds, no ? or ! (the owner's rule for every fighter, Dec 23). Its opinions are
+  `Standard::tilt`, `nod` and a lifted beret (`hat`), at the end `finale::manners`; an enemy in trouble sweats (`standard::sweat`).
+- **The engine** is `bf-sim/src/brain/trombone.rs` (the gesture, the paint, the footwork, when a special may go; tests in `trombone/tests.rs`) and
+  `trombone/{face,hole,train}.rs` (the three specials). Its events are `tb_`, `tba_` (SAD TROMBONE), `tbb_` (LOOK DOWN) and `tbc_` (JUST PAINT),
+  each described at the head of its file. Whoever it carries is put where it belongs after every step of the engine (`hold`), clamped to a ring that may
+  be shrinking (SOPRILLO SAX). While its train is still to come the enemy's own specials wait (`holds`, asked in
+  `abilities/mod.rs`), and JUST PAINT waits up to seven beats after the enemy's last special (`their_turn`).
+- **The train never kills on the way:** its first hit is a `soft_blow`, which leaves the enemy alive until the far ropes; the slam there may be the K.O.
+  So the train is always seen whole.
+- **The names.** POWER SLIDE and PEDAL TONE show as LOOK DOWN and JUST PAINT from form 2 on (`bf_core::roster::shown_move`); SAD TROMBONE kept its name.
+- **The picture** is `bf-content/src/fighters/trombone/artist.rs` and `artist/`: `paint.rs` (strokes: wet, dry, washed), `gear.rs` (brush and beret),
+  `standard.rs`, `face.rs`, `hole.rs`, `train.rs`, `masterpiece.rs` (which strokes still lie there), `finale.rs` (the frame), `card.rs` (its half of
+  the VS card and the moustache on the other's ball). `when.rs` holds the ending's times for picture and sound both.
+- **The engine's timings are written twice**, because `bf-content` does not see `bf-sim`: `brain/trombone/{hole,train}.rs` and the picture's
+  `artist/{hole,train}.rs`, `artist_sound.rs` (`mod beats`) and `composer2/idiom/brass.rs`. Change them together.
+- **The sound** is `artist_sound.rs` with `artist_sound/foley.rs` (splats, the easel, the train). Its horn cannot reach the top of an upward slide
+  that ends above F3 (it sticks a third low), so rising slides end round D3 (`UP`; a test holds them to it). The band falls silent where the
+  picture stands still (the look at the splat, JUST PAINT's flat beat), and what sounds there goes on the fx bus.
+- **New hooks for every fighter:** `Look::title_own_panel`, `title_sticker` (something drawn on the *other* fighter's ball on the VS card) and `formed`
+  (the look learns its form before there is a fight); `FightFile::form(k)`; `composer2`'s `solo_waits` (a fighter's solo that begins later).
+- **Balance.** `ballfight pairs --only TROMBONE --dmg 0.45 --seeds 12`: it wins 60% at `TUNE` 1.85, `FRAIL` 1.42, 2% without a K.O., the K.O. at 37.5 s.
+  BARI SAX, CLARINET, DRUMS, OBOE and PICCOLO beat it every time; BARITONE HORN, CELLO, GLOCKENSPIEL, HARP, PIANO, SOUSAPHONE and some more never do.
+  Auto-balance evens such pairs out.
+- **One line outside it:** `bf-picture/src/ring/state.rs`, which stopped every fight with a SARRUSOPHONE from being drawn since the Bass Oboe's merge (found by
+  the Acoustic Guitar's rework, the same line on its branch).
 
 ### The try-out workbench (for the next fighters' pages)
 

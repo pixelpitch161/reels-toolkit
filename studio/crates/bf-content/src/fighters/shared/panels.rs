@@ -180,6 +180,93 @@ pub fn contrabassoon(base: &mut RgbF) {
     });
 }
 
+/// CONTRABASSOON, the plumber (its second form): a wall of plumbing. Fat pipes in quarter bends that lead nowhere, a flange at every joint, drops at some of
+/// them, and here and there a rubber duck.
+pub fn contrabassoon_plumber(base: &mut RgbF) {
+    const CELL: f64 = 66.0;
+    /// Half as thick as a pipe, as a flange.
+    const PIPE: f64 = 14.0;
+    const FLANGE: f64 = 19.0;
+    /// A duck at `(u, v)` from its middle, looking left.
+    fn duck(u: f64, v: f64) -> Option<(f64, f64)> {
+        let oval = |x: f64, y: f64, rx: f64, ry: f64| dmath::hypot((u - x) / rx, (v - y) / ry);
+        let (body, head) = (oval(3.0, 8.0, 20.0, 13.0), oval(-9.0, -10.0, 11.0, 10.5));
+        let tail = (12.0..27.0).contains(&u) && v > 10.0 - (u - 10.0) * 0.95 && v < 8.0;
+        let bill = oval(-21.0, -8.0, 7.5, 3.4);
+        if oval(-12.0, -12.5, 2.2, 2.6) < 1.0 {
+            return Some((0.3, 0.0));
+        }
+        if bill < 1.0 {
+            return Some((1.0, 0.3));
+        }
+        let wing = oval(7.0, 7.0, 10.0, 6.0);
+        if body < 1.0 || head < 1.0 || tail {
+            return Some(if (0.78..1.0).contains(&wing) {
+                (1.0, 0.28)
+            } else {
+                (1.0, 0.46)
+            });
+        }
+        // its outline
+        let near = oval(3.0, 8.0, 22.6, 15.6) < 1.0
+            || oval(-9.0, -10.0, 13.6, 13.1) < 1.0
+            || oval(-21.0, -8.0, 10.0, 6.0) < 1.0;
+        near.then_some((0.35, 0.0))
+    }
+    let hash = |a: f64, b: f64| {
+        let v = dmath::sin(a * 127.1 + b * 311.7) * 43758.5453;
+        v - v.floor()
+    };
+    shade(base, |x, y, _| {
+        let (cx, cy) = ((x / CELL).floor(), (y / CELL).floor());
+        let (u, v) = (x - cx * CELL, y - cy * CELL);
+        // a duck sits in the middle of some cells
+        if hash(cx + 3.0, cy) > 0.86
+            && let Some(c) = duck(u - CELL / 2.0, v - CELL / 2.0)
+        {
+            return c;
+        }
+        // two quarter bends, round two opposite corners
+        let turned = hash(cx, cy) > 0.5;
+        let corners = if turned {
+            [(0.0, 0.0), (CELL, CELL)]
+        } else {
+            [(CELL, 0.0), (0.0, CELL)]
+        };
+        let mut best = (f64::INFINITY, 0.0, 0.0);
+        for (a, b) in corners {
+            let r = dmath::hypot(u - a, v - b);
+            let d = r - CELL / 2.0;
+            if d.abs() < best.0 {
+                // which side of the pipe looks to the upper left
+                let lit = -((u - a) + (v - b)) / r.max(1.0) * d / PIPE;
+                best = (d.abs(), lit, (u - a).abs().min((v - b).abs()));
+            }
+        }
+        let (d, lit, joint) = best;
+        if joint < 4.5 && d < FLANGE {
+            return if d > FLANGE - 2.0 || joint > 3.4 {
+                (0.5, 0.0)
+            } else {
+                (1.0, 0.24 + 0.1 * lit)
+            };
+        }
+        if d < PIPE {
+            return if d > PIPE - 2.0 {
+                (0.42, 0.0)
+            } else {
+                (1.0 - 0.22 * (-lit).max(0.0), 0.05 + 0.2 * lit.max(0.0))
+            };
+        }
+        // a drop under some joints
+        let (du, dv) = (u - CELL / 2.0, v - 24.0 - 14.0 * hash(cx, cy + 9.0));
+        if hash(cx + 7.0, cy) > 0.6 && dmath::hypot(du, dv.max(0.0) + 0.45 * dv.min(0.0)) < 4.6 + 0.25 * dv.min(0.0) {
+            return (1.0, 0.36);
+        }
+        (0.62, 0.0)
+    });
+}
+
 /// SNARE DRUM: the snare wires stretched across the panel under a row of tension lugs along the divider.
 pub fn snare_drum(base: &mut RgbF) {
     shade(base, |x, y, s| {

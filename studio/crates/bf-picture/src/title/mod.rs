@@ -97,6 +97,18 @@ pub struct CardLook<'a> {
     pub roll: f64,
 }
 
+/// Pictures that lie on one of the bold card's balls and go where it goes ([`Look::title_sticker`]).
+#[derive(Clone, Debug)]
+pub struct Sticker {
+    /// Whose ball: 0 the left one.
+    pub ball: usize,
+    /// Seconds after the last name has slammed in, and pictures a second from then on; the last one stays.
+    pub from: f64,
+    pub fps: f64,
+    /// RGBA, their middle on the ball's.
+    pub pics: Vec<Img<u8>>,
+}
+
 /// The VS title card of one episode: everything `title.py` builds once (the word layout, the two panels, the
 /// close-up sprites, the crack), ready to draw at any time. Drawing never changes it, so frames may be drawn
 /// from several threads at once.
@@ -129,6 +141,8 @@ pub struct TitleCard {
     deco: Vec<(RgbF, Img<f64>)>,
     /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it.
     worn: [Option<[Img<u8>; 2]>; 2],
+    /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
+    stickers: Vec<Sticker>,
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
     /// card, the port of `title.py`.
     bold: Option<Box<bold::Bold>>,
@@ -388,9 +402,7 @@ impl TitleCard {
         layout: Layout,
     ) -> Result<TitleCard, TitleError> {
         // PATTERNS.get(name): the card's own pattern for a fighter wins over its look's
-        // (but not over the panel of a form that has its own)
-        let of = |k: usize| Ok(patterns::builtin(&show.names[k])?.filter(|_| !looks[k].look.own_panel()));
-        let builtin = [of(0)?, of(1)?];
+        let builtin = [patterns::builtin(&show.names[0])?, patterns::builtin(&show.names[1])?];
         TitleCard::from_parts(show, colors, darks, looks, series_tag, layout, builtin)
     }
 
@@ -413,6 +425,8 @@ impl TitleCard {
         layout: Layout,
         builtin: [Option<Pattern>; 2],
     ) -> Result<TitleCard, TitleError> {
+        // (a look may insist on its own)
+        let builtin = [0, 1].map(|k| builtin[k].filter(|_| !looks[k].look.title_own_panel()));
         let (p0, a0, s0) = build_side(0, &show.names[0], colors[0], darks[0], &looks[0], &layout, builtin[0])?;
         let (p1, a1, s1) = build_side(1, &show.names[1], colors[1], darks[1], &looks[1], &layout, builtin[1])?;
         let panel_frames = [0, 1].map(|k| match builtin[k] {
@@ -425,6 +439,7 @@ impl TitleCard {
         let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
         let deco = (0..2).filter_map(|k| looks[k].look.title_deco(k, &layout)).collect();
         let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
+        let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,
@@ -439,6 +454,7 @@ impl TitleCard {
             crack: fx::crack_pts(),
             deco,
             worn,
+            stickers,
             bold: None,
             opening: None,
         })

@@ -403,18 +403,18 @@ impl Look for UkuleleLook {
     }
 
     /// Its second form has a sea of its own.
-    fn own_panel(&self) -> bool {
+    fn title_own_panel(&self) -> bool {
         self.form >= 2
     }
 
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        if self.own_panel() {
+        if self.title_own_panel() {
             form2::panel::draw(base, 0);
         }
     }
 
     fn title_pattern_frames(&self) -> usize {
-        if self.own_panel() { form2::panel::FRAMES } else { 0 }
+        if self.title_own_panel() { form2::panel::FRAMES } else { 0 }
     }
 
     fn title_pattern_frame(
