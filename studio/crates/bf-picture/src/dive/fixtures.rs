@@ -1,6 +1,6 @@
 //! Fights by the full health rules, for the tests of what the picture shows of them.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use bf_core::rng::Generator;
 use bf_dive::clock::Clock;
@@ -9,6 +9,7 @@ use bf_dive::lineup::{Kind, Start};
 use bf_dive::record::Match;
 use bf_dive::setup::{Pick, Setup};
 
+use super::{DiveArt, DivePicture, RequestArt, stand_in, tests::plain_ball};
 use crate::camera::V3;
 
 /// The six recorded fights of the engine's own tests.
@@ -84,4 +85,47 @@ pub(crate) fn names(m: &Match) -> Vec<String> {
 /// When the last knock-out of `m` is seen in the tests that have no fighters to see: two beats after it.
 pub(crate) fn seen(m: &Match) -> Option<f64> {
     m.ko().map(|o| m.clock.at(o.beat + 2.0))
+}
+
+/// What the picture of `m` is drawn with, asked for by somebody who backs the first fighter.
+pub(crate) fn art(m: &Match) -> DiveArt {
+    let colour = |f: usize| [60 + 23 * f as u8, 190 - 18 * f as u8, 90 + 19 * f as u8];
+    DiveArt {
+        names: names(m).iter().map(|n| crate::names::drawn(n).to_string()).collect(),
+        colors: (0..m.fighters.len()).map(colour).collect(),
+        rings: RINGS.map(|c| c.map(|v| v as u8)).to_vec(),
+        request: Some(RequestArt {
+            handles: vec!["@stagediver_99".into()],
+            comment: "push them all off".into(),
+            pick: Some(0),
+        }),
+        fps: 30,
+    }
+}
+
+/// The whole picture of `m`, its fighters plain boxes in glass balls.
+pub(crate) fn picture(m: &Match, art: DiveArt) -> DivePicture {
+    let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
+    let old = Arc::new(stand_in::old_match(m));
+    DivePicture::new(old, Arc::new(m.clone()), art, balls).expect("the picture")
+}
+
+/// The pictures of the six recorded fights and of six more, one of each other number of fighters at 94, 118 and 173 bpm,
+/// built once.
+pub(crate) fn pictures() -> &'static [(&'static Match, DivePicture)] {
+    static ALL: OnceLock<Vec<(&'static Match, DivePicture)>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let more = [1, 3 + 8, 4 + 16, 6, 7 + 8, 3 + 16].map(|i| {
+            // (the next one of its kind and tempo that somebody wins in time)
+            let mut alike = (i..many().len()).step_by(24).map(|i| &many()[i]);
+            let in_time = |m: &&Match| m.t_ko().is_some_and(|t| (48.0..=53.0).contains(&t));
+            alike
+                .clone()
+                .find(in_time)
+                .or_else(|| alike.next_back())
+                .expect("a fight")
+        });
+        let all: Vec<&'static Match> = recorded().iter().chain(more).collect();
+        all.into_iter().map(|m| (m, picture(m, art(m)))).collect()
+    })
 }

@@ -19,6 +19,7 @@
 
 pub mod air;
 pub mod arts;
+pub mod banner;
 pub mod crowd;
 pub mod cue;
 pub mod director;
@@ -61,6 +62,9 @@ pub mod camera {
     use bf_dive::record::Match;
 
     use super::geo::Geo;
+
+    /// How much of the LED wall shows under the top bar, at least.
+    pub(super) const WALL_SHOWN: f64 = 30.0;
 
     /// Where the camera looks from `t` on.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,14 +120,11 @@ pub mod camera {
     }
 }
 
-/// PLACE FOR `banner.rs`: until it reads the new record.
-pub mod banner {
-    /// The lowest row of the top bar and its cards.
-    pub(super) const TOP_BAR: f64 = 152.0;
-}
-
 /// PLACE FOR `cards.rs`: until it reads the new record.
 pub mod cards {
+    /// The K.O. wall's gold.
+    pub(super) const WALL_GOLD: crate::camera::V3 = [246.0, 180.0, 30.0];
+
     /// The request card's texts.
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct RequestArt {
@@ -166,6 +167,7 @@ pub use self::camera::{CamKey, Shakes, cam_at, cam_plan, picture_time};
 pub use self::cards::RequestArt;
 pub use self::scene::Now;
 
+use self::banner::Banners;
 use self::crowd::Crowd;
 use self::cue::Cues;
 use self::director::direct;
@@ -219,6 +221,7 @@ pub struct DivePicture {
     powers: Powers,
     crowd: Crowd,
     people: People,
+    banners: Banners,
     top_bar: TopBar,
     numbers: Numbers,
     /// Each fighter's colour and its side's ring colour, by fighter.
@@ -307,11 +310,13 @@ impl DivePicture {
         // PLACE FOR the cards: they hold the fighters until the first turn and from the last bar on
         fighters.show_between(m.clock.bar, last);
         let ko = cues.ko().map(|o| o.lands);
-        let mut numbers = Numbers::new(&m, ko.unwrap_or(last));
-        numbers.place(|f, then, now| {
+        let ball = |f, then, now| {
             let view = geo.view(cam_at(&cam, now), (0.0, 0.0));
             ball_on(&fighters, &view, f, picture_time(&m, then))
-        });
+        };
+        let banners = Banners::new(&m, &geo, &cam, ko, |f, t| ball(f, t, t));
+        let mut numbers = Numbers::new(&m, ko);
+        numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
         Ok(DivePicture {
             place: Festival::new(&geo),
             kit: Arc::new(kit),
@@ -321,6 +326,7 @@ impl DivePicture {
             powers: Powers::new(&cues, &geo, &places),
             crowd: Crowd::new(&cues, &geo),
             people: People::new(&geo, sides),
+            banners,
             shakes: Shakes::new(&m),
             cues: Arc::new(cues),
             fighters,
@@ -357,8 +363,9 @@ impl DivePicture {
     /// Frame `f` with its draw log: every label and panel box drawn on the screen, for the safe-zone check.
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
         let t = f.min(self.nf() - 1) as f64 / f64::from(self.fps());
-        let led = self.led(t);
+        let mut led = self.led(t);
         let now = self.now(t, led.mean());
+        self.speak(&mut led, &now);
         let mut img = self.world(&now, &led);
         let mut log = DrawLog::new();
         self.screen(&mut img, &mut log, &now);
@@ -396,9 +403,21 @@ impl DivePicture {
         }
     }
 
-    /// The LED wall's page at `t`: the music's bars.
+    /// The LED wall's page at `t`: the music's bars and a special's colours.
     fn led(&self, t: f64) -> Led {
-        Led::rest(&self.geo, t, self.m.clock.beat(), self.sides.map(v3))
+        let mut led = Led::rest(&self.geo, t, self.m.clock.beat(), self.sides.map(v3));
+        let size = led.size();
+        self.banners.draw_led(&mut led.pen(), size, t, &self.colors, &self.rings);
+        led
+    }
+
+    /// The LED wall's words at this moment, where the camera shows them: a special's name.
+    fn speak(&self, led: &mut Led, now: &Now) {
+        if let Some((text, at, sign, a)) = self.banners.wall_name(&now.view, now.t) {
+            for (line, from) in at.lines(text) {
+                led.speak(&sign, line, from, at.cell, a);
+            }
+        }
     }
 
     /// The stage's top at this moment: the boards, the strikes and the fighters' rings, which come out whole whatever a
@@ -496,22 +515,26 @@ impl DivePicture {
         self.kit.draw(&shot, &scene).img
     }
 
-    /// What stands on the finished picture `img`: the wall's words, the side banner, the cards
-    /// and the top bar.
+    /// What stands on the finished picture `img`: the bars over the balls and the numbers, the wall's words, the side
+    /// banner, the cards and the top bar.
     fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
+        let (t, view) = (now.t, &now.view);
+        self.banners.note_wall_name(log, view, t);
         let paint = Paint {
             colors: &self.colors,
             rings: &self.rings,
             kit: Some(&self.kit),
             stands: &self.stands,
         };
-        let ball = |f: usize, tp: f64| ball_on(&self.fighters, &now.view, f, tp);
+        let ball = |f: usize, tp: f64| ball_on(&self.fighters, view, f, tp);
         let balls: Vec<Option<OnScreen>> = (0..self.m.fighters.len()).map(|f| ball(f, now.tp)).collect();
-        self.numbers.draw_bars(img, now.t, &balls, &paint);
         self.numbers
-            .draw(img, log, now.t, |f, then, _| ball(f, picture_time(&self.m, then)));
+            .draw_bars(img, t, &balls, self.banners.name_at(view, t), &paint);
+        self.numbers
+            .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.m, then)));
+        self.banners.draw_banner(img, log, t, &paint);
         // over a card's light, and over a fighter that lands on a square under it
-        self.top_bar.draw(img, log, now.t, &paint);
+        self.top_bar.draw(img, log, t, &paint);
     }
 
     /// Whether the request's sign is held up on the right: the fighter it backs stands on the right half.

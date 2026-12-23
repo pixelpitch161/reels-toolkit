@@ -1515,7 +1515,7 @@ mod tests {
                     let (start, who) = bar.turn_at(at).expect("a turn");
                     assert_eq!((who, ((at - start) / bar.beat) as usize), (turn.who, beat));
                     let out = bar.outs[who].is_some_and(|out| out <= at);
-                    assert_eq!(bar.mover(at), Some(who).filter(|_| !out));
+                    assert_eq!(bar.mover(at), (!out).then_some(who));
                 }
             }
         }
