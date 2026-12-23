@@ -791,67 +791,88 @@ impl Fx {
         }
     }
 
-    /// Liquid struck hard, seen from above: it bursts out flat round `at` as far as `r`, in fingers with a fat drop at the
-    /// end of each, as `u` goes from 0 to 1; toward the end it runs thin and only the drops fly on.
+    /// Liquid struck hard, seen from above: it bursts out flat round `at` as far as `r`, in uneven fingers, loose drops
+    /// flying on before them, as `u` goes from 0 to 1; toward the end it runs thin and only the drops are left.
     pub fn crown(&mut self, at: P3, r: f64, u: f64, col: V3, seed: u64) {
-        if !(0.0..1.0).contains(&u) || r <= 0.0 || !self.seen((at.0, at.1), 1.4 * r) {
+        if !(0.0..1.0).contains(&u) || r <= 0.0 || !self.seen((at.0, at.1), 1.6 * r) {
             return;
         }
-        const N: u64 = 9;
-        let out = r * (0.50 + 0.50 * eo(u / 0.35));
-        let left = 1.0 - ei(seg(u, 0.32, 0.9));
-        // each finger: its angle, how long it is, how fat the drop at its end
+        const N: u64 = 13;
+        let out = r * (0.46 + 0.54 * eo(u / 0.35));
+        let left = 1.0 - ei(seg(u, 0.3, 0.88));
+        // each finger: its angle, how long it is, how fat its end
         let fingers: Vec<(f64, f64, f64)> = (0..N)
             .map(|i| {
-                let long = if i % 2 == 0 { 0.80 } else { 0.62 } + 0.2 * rnd(seed, 20 + i);
+                let long = [0.98, 0.76, 0.88, 0.7][(i % 4) as usize] + 0.1 * (rnd(seed, 20 + i) - 0.5);
                 (
-                    (i as f64 + 0.45 * (rnd(seed, i) - 0.5)) * TAU / N as f64,
+                    (i as f64 + 0.55 * (rnd(seed, i) - 0.5)) * TAU / N as f64,
                     out * long,
-                    r * (0.08 + 0.06 * rnd(seed, 40 + i)),
+                    r * (0.05 + 0.04 * rnd(seed, 40 + i)),
                 )
             })
             .collect();
-        let shape = |k: f64| -> Vec<P> {
+        // its outline, `k` of its width and `by` shifted
+        let shape = |k: f64, by: f64| -> Vec<P> {
             let mut pts = Vec::new();
             for (i, &(an, long, fat)) in fingers.iter().enumerate() {
-                let (fat, neck) = (fat * k, 0.72 * fat * k * left);
-                let long = long * (0.45 + 0.55 * k);
+                // (narrowed, it is drawn in all round, its fingers' ends too)
+                let long = long - 0.09 * r * (1.0 - k);
+                let (fat, neck, root) = (fat * k, 0.62 * fat * k * left, 0.12 * r * k * left);
                 for (on, side) in [
-                    (0.66 * long, -1.5 * neck),
-                    (long - 1.3 * fat, -neck),
-                    (long - 0.4 * fat, -0.95 * fat),
-                    (long + 0.45 * fat, -0.8 * fat),
-                    (long + 0.9 * fat, 0.0),
-                    (long + 0.45 * fat, 0.8 * fat),
-                    (long - 0.4 * fat, 0.95 * fat),
-                    (long - 1.3 * fat, neck),
-                    (0.66 * long, 1.5 * neck),
+                    (0.6 * out, -root),
+                    (0.5 * (0.6 * out + long), -neck),
+                    (long - 0.9 * fat, -0.85 * fat),
+                    (long, -fat),
+                    (long + 0.95 * fat, 0.0),
+                    (long, fat),
+                    (long - 0.9 * fat, 0.85 * fat),
+                    (0.5 * (0.6 * out + long), neck),
+                    (0.6 * out, root),
                 ] {
-                    pts.push(off((0.0, 0.0), an, on, side));
+                    pts.push(off((-by, by), an, on, side));
                 }
                 // (down into the web between it and the next one)
                 let next = fingers[(i + 1) % fingers.len()].0 + if i + 1 == fingers.len() { TAU } else { 0.0 };
-                pts.push(polar((0.0, 0.0), 0.5 * (an + next), 0.6 * out * k * left));
+                pts.push(polar(
+                    (-by, by),
+                    0.5 * (an + next),
+                    (0.55 * out - 0.09 * r * (1.0 - k)) * left.sqrt(),
+                ));
             }
             pts.push(pts[0]);
             smooth(&pts, 2)
         };
         let mut t = Tool::new(Place::facing(at, 0.0));
-        let whole = left > 0.25;
+        let whole = left > 0.22;
         if whole {
-            t.slab(&shape(1.0), col);
-            t.slab(&shape(0.66), mix(col, WHITE, 0.3)).flat();
+            // (flat and glossy: a dark rim on the side away from the light, a bright pool in the middle)
+            let rim = 0.02 * r;
+            t.slab(&shape(1.0, 0.0), mix(col, INK, 0.15));
+            t.slab(&shape(0.8, rim), col).flat();
+            t.slab(&shape(0.3, rim), mix(col, WHITE, 0.22)).flat();
         }
-        let gone = if whole { 0.0 } else { seg(u, 0.78, 1.0) };
+        let gone = seg(u, 0.8, 1.0);
         for (i, &(an, long, fat)) in fingers.iter().enumerate() {
-            let fat = fat * (1.0 - 0.6 * gone);
-            let tip = polar((0.0, 0.0), an, long + 0.25 * out * gone);
+            let (n, small) = (i as u64, fat * (1.0 - 0.6 * gone));
+            let mut drop = |on: f64, side: f64, size: f64| {
+                let c = off((0.0, 0.0), an, on, side);
+                t.dot(c, size, col);
+                t.dot((c.0 - 0.3 * size, c.1 + 0.32 * size), 0.34 * size, WHITE).flat();
+            };
             if !whole {
-                t.dot(tip, fat, col);
+                drop(long + 0.2 * out * gone, 0.0, small);
+            } else if i % 3 == 1 {
+                let c = off((-0.3 * fat, 0.3 * fat), an, long, 0.0);
+                t.dot(c, 0.34 * fat, WHITE).flat();
+                continue;
             }
-            if i % 3 != 1 {
-                t.dot((tip.0 - 0.25 * fat, tip.1 + 0.3 * fat), 0.3 * fat, WHITE).flat();
-            }
+            // one that has torn off, ahead of it
+            let far = r * (0.1 + (0.2 + 0.25 * rnd(seed, 60 + n)) * eo(u / 0.6));
+            drop(
+                long + fat + far,
+                0.12 * r * (rnd(seed, 80 + n) - 0.5),
+                (0.5 + 0.4 * rnd(seed, 70 + n)) * small,
+            );
         }
         self.tool(t);
     }

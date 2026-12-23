@@ -450,7 +450,7 @@ balls a second.
 |---|---|
 | `star(at, r, col, age, seed)`<br>The impact star: small and full, whole, breaking up into slivers; every hit has one already. | ![star](verbs/star.png) |
 | `boom(at, r, age, [outer, middle, inner], seed)`<br>A round explosion that turns to smoke. | ![boom](verbs/boom.png) |
-| `crown(at, r, u, col, seed)`<br>Liquid struck hard: it bursts out flat in fingers with fat drops. | ![crown](verbs/crown.png) |
+| `crown(at, r, u, col, seed)`<br>Liquid struck hard: it bursts out flat in uneven fingers, loose drops flying on ahead. | ![crown](verbs/crown.png) |
 | `thud(fx, at, r, age, seed)`<br>Something heavy coming down on the bare page: ring, dust and torn paper together. | ![thud](verbs/thud.png) |
 | `chips(at, way, age, life, n, speed, col, seed)`<br>Hard splinters thrown up, that tumble and lie where they fall. | ![chips](verbs/chips.png) |
 | `scraps(at, age, life, n, speed, col, seed)`<br>Torn paper or confetti, that flutters down. | ![scraps](verbs/scraps.png) |
