@@ -253,6 +253,7 @@ pub(super) fn whole(q: W2) -> V3 {
 }
 
 /// A red tongue on the floor from `at` along `u`, `l` long: this is where the carpet will go. `k`: how much of it there is.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tongue(at: W2, u: W2, half: f64, l: f64, k: f64, t: f64, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
     if k < 0.02 || l < 0.05 {
         return;

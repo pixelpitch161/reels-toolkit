@@ -80,10 +80,8 @@ impl Worn {
             th: lean,
         };
         let mut out = Stamp::new(c, 2.6 * r + 24.0 + over.unwrap_or(0.0));
-        if let Some(t0) = self.since(SASH, t) {
-            if t - t0 > 0.02 {
-                gear::sash(&mut out, &h);
-            }
+        if self.since(SASH, t).is_some_and(|t0| t - t0 > 0.02) {
+            gear::sash(&mut out, &h);
         }
         // (one that still hangs over its head does not hide what is on it)
         let crowned = self

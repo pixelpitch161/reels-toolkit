@@ -266,7 +266,7 @@ impl Act for Knight {
                 b = b.squash(0.94, 1.08);
             }
             let age = t - bonk;
-            if age >= 0.0 && age < 0.5 {
+            if (0.0..0.5).contains(&age) {
                 let w = dmath::exp(-8.0 * age) * dmath::cos(26.0 * age);
                 b = b.squash(1.0 + 0.2 * w, 1.0 - 0.2 * w);
             }

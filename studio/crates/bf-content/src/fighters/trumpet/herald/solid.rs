@@ -19,6 +19,7 @@ fn sides(d: V3) -> (V3, V3) {
 
 /// A body turned on the axis from `a` to `b`: its rows (how far along, 0 to 1, and how thick) and the colour of side `k` between
 /// row `i` and the next.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn turned(
     m: &mut Mesh,
     a: V3,

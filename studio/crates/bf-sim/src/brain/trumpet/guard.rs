@@ -172,7 +172,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let side = (geom::dot(foe, U2) - h.x).abs();
             let comes = b < BOWLED && at < y + r + 0.4 && at > y - 0.7 && side < WIDE;
             // (whoever it has not found by then a guard shows to its place)
-            let shown = b >= BOWLED && b < HAUL - 0.6;
+            let shown = (BOWLED..HAUL - 0.6).contains(&b);
             if (comes || shown) && free(f, o) {
                 if comes {
                     let dmg = DMG_ROLL * h.force;

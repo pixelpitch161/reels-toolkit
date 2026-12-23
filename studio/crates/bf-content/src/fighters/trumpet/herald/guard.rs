@@ -396,11 +396,11 @@ impl Act for Guard {
         let (cam, t) = (s.cam(), s.t);
         let Some((r, b, over)) = self.on(t) else { return };
         if over <= 0.0 {
-            for i in 0..3 {
-                let age = (b - PAIRS[i]) * self.beat;
+            for (i, pair) in PAIRS.into_iter().enumerate() {
+                let age = (b - pair) * self.beat;
                 if (0.0..0.4).contains(&age) {
                     for side in [-1.0, 1.0] {
-                        if let Some(g) = Self::guard(r, PAIRS[i], 0.0, i, side) {
+                        if let Some(g) = Self::guard(r, pair, 0.0, i, side) {
                             let q = [S2 * (g.at[0] + g.at[2]), S2 * (g.at[2] - g.at[0])];
                             dust_ring(arr, cam, q, age, 0.4, 7, 0.7, 60 + i as u64);
                         }

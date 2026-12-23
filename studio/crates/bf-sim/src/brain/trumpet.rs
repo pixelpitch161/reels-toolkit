@@ -214,7 +214,8 @@ struct Phrase {
     force: f64,
 }
 
-/// What it is doing apart from its specials.
+/// What it is doing apart from its specials. (There is one of these a fighter, so a phrase may be big.)
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Default)]
 enum Mode {
     #[default]
