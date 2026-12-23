@@ -70,6 +70,7 @@ pub mod contrabassoon;
 pub mod cornet;
 pub mod english_horn;
 pub mod flugelhorn;
+pub mod glockenspiel;
 pub mod marimba;
 pub mod mellophone;
 pub mod piccolo;
@@ -103,7 +104,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 28] = [
+pub const NEW: [&str; 29] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -131,6 +132,7 @@ pub const NEW: [&str; 28] = [
     "BASS TROMBONE",
     "ALTO CLARINET",
     "SARRUSOPHONE",
+    "GLOCKENSPIEL",
     "BASS OBOE",
 ];
 
@@ -145,6 +147,7 @@ pub fn title_lines(fighter: &str) -> Option<(&'static str, &'static str)> {
         "CONTRA-ALTO CLARINET" => Some(("CONTRA-ALTO", "CLARINET")),
         "CONTRABASS CLARINET" => Some(("CONTRABASS", "CLARINET")),
         "CONTRABASSOON" => Some(("CONTRA", "BASSOON")),
+        "GLOCKENSPIEL" => Some(("GLOCKEN", "SPIEL")),
         "SUB-CONTRABASS SAX" => Some(("SUB-CONTRABASS", "SAX")),
         "BASS TROMBONE" => Some(("BASS", "TROMBONE")),
         _ => None,
@@ -243,6 +246,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "BASS RECORDER" => entry!(bass_recorder),
         "CIMBASSO" => entry!(cimbasso),
         "SARRUSOPHONE" => entry!(sarrusophone),
+        "GLOCKENSPIEL" => entry!(glockenspiel),
         "BASS TRUMPET" => entry!(bass_trumpet),
         "BASS FLUTE" => entry!(bass_flute),
         "BASS TROMBONE" => entry!(bass_trombone),

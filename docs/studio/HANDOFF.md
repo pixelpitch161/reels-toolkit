@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 3,306 pairings (58 fighters, each against each of the other 57, either side), on any
+**What it can make.** Any of the 3,422 pairings (59 fighters, each against each of the other 58, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 58 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 59 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,7 +30,7 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 28 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 29 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
@@ -39,8 +39,8 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
   CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
   "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
-  Sarrusophone" there), BASS OBOE (Dec 22, see "The Bass Oboe" there). HORN is shown as FRENCH HORN and VOICE as MIC
-  (their roster keys stay HORN and VOICE).
+  Sarrusophone" there), GLOCKENSPIEL (Dec 22, see "The Glockenspiel" there), BASS OBOE (Dec 22, see "The Bass Oboe"
+  there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -986,9 +986,47 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
   CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
-- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
+- **The Classic sound lock** gained SARRUSOPHONE v PIANO; since the Glockenspiel it is SARRUSOPHONE v GLOCKENSPIEL.
 
-### The Bass Oboe, the twelfth fighter born reworked (Dec 22)
+### The Glockenspiel, the twelfth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds: four designers wrote a kit each, criticised each other's and
+voted, two critics judged the merged one, and a fresh critic and a fresh code reader went over the first whole video. Design:
+`2026-12-22-glockenspiel-design.md`. One small, pretty tap on steel, and something far too big happens to you: a ball with a
+mallet (a blue and white barber's pole, a round brass head) that does the deed in all four moves. One form; everything it
+does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/glockenspiel.rs` with `glockenspiel/bells.rs`, `joust.rs` and `tower.rs` (tests in
+  `glockenspiel/tests.rs`): RICOCHET (steel bars tip up on the cue, it flies off one after the other, mirror-true, a ting on
+  each beat, and its mallet strikes the enemy on the downbeat; a phrase comes from the front, from behind after a false
+  DODGE, as a rally off two bars, or off every bar still lying there; an enemy that touches ringing steel is stung; one that
+  stepped aside is caught off one more bar), MAGIC BELLS (as in Mozart's Magic Flute: three bells put red shoes on the enemy
+  that dance it to the ropes, off them, and kick it), JOUST (Munich's town-hall clock: two passes on wind-up horses, the lance
+  bends and shatters, LOSES DAILY SINCE 1908) and RING THE BELL (under 250 HP: a glockenspiel on end as a strongman tower; the
+  enemy flies up seven notes of the scale and hangs one short, a polite tap brings the bell down on it). The bars are laid by a
+  search (`plan`) over where the ball can bounce. It is a hopper that flies its own lines (`Ball::air`), so it never clashes.
+- **What it must keep.** One special at a time with four beats between (`BREATH`); a special waits while the enemy cannot be
+  taken hold of (`taken`, also while a Euphonium changes places); an enemy nothing can touch is not struck (`gone`); bars never
+  lie on each other (`APART`, `LYING`); the enemy sees the last leg early enough to step aside, or not at all (`SEEN`).
+- **It has dice of its own, and nobody may keep it from playing.** Until its bars' spots and its hits were drawn from the
+  fight's seed (`cue`, `SWING`), 11 of its 57 pairs ended nearly alike on every seed and could not be balanced; now none. A
+  special that is due but cannot start holds up one beat only (`hoped`; the Bassoon once froze it for 11 s), a hopping Bassoon
+  is caught as it leaves the floor (`hops`), an enemy leaning on it is tapped away (`shove`), and after six beats without a hit
+  it digs in (`GRIT`, `FIRM`). Tests: `nobody_keeps_it_from_acting`, `no_two_fights_are_alike`.
+- **The picture** is `bf-content/src/fighters/glockenspiel/`: `look.rs` hands each move to its own files (list in `mod.rs`).
+  Every picture reads the fight's events; `stick.rs` is the mallet, whose blows are planned from them so the head is on the bar
+  or on the enemy in the very frame of the sound. A win: a clock house rises and its rooster crows three times. A loss: the bars
+  fall flat, a motif slows down and never lands. The VS-card panel is its own (`panel.rs`), the mallets play a tune on it.
+- **The sound** is `sound.rs` and `sound/specials.rs` on its own voice, Gk1 on the struck engine
+  (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is
+  `mallets` in `composer2/idiom/struck.rs`.
+- **Balance.** `TUNE` 1.2 (all its damage) and `FRAIL` 2.25 (every hit on it counts that many times; in RING THE BELL half).
+  `ballfight pairs --only GLOCKENSPIEL --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 40 s on average. ALTO SAX,
+  BASS DRUM, SOPRILLO SAX, TROMBONE, VIOLIN and VOICE beat it every time, CONTRABASS, FLUTE, HORN, PICCOLO and SUB-CONTRABASS
+  SAX nearly; the app's own balance step evens every pair of its.
+- **The Classic sound lock** gained SARRUSOPHONE v GLOCKENSPIEL and GLOCKENSPIEL v PIANO (the list wraps round to its first name).
+
+### The Bass Oboe, the thirteenth fighter born reworked (Dec 22)
 
 Another of the ten the owner asked for without pick rounds: four designers and a critic, three rounds. Design:
 `docs/superpowers/specs/2026-12-22-bass-oboe-fighter-design.md`. Its one famous solo is Holst's *Saturn, the Bringer of
@@ -1022,7 +1060,7 @@ it falls to ash. One form; everything it does is its brain file. Boxing only.
   pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO SAX, BARI
   SAX, CLARINET, CONTRABASS, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every
   time.
-- **The Classic sound lock** has SARRUSOPHONE v BASS OBOE in the place of SARRUSOPHONE v PIANO.
+- **The Classic sound lock** gained BASS OBOE v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

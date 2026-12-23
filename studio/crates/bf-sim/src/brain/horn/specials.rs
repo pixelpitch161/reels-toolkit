@@ -97,7 +97,7 @@ pub struct Sp {
 
 impl Sp {
     /// A special has the bell: another cannot start until it is done.
-    pub(super) fn busy(&self) -> bool {
+    pub(crate) fn busy(&self) -> bool {
         self.charge.is_some() || self.dash.is_some()
     }
 }

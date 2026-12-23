@@ -944,6 +944,50 @@ joining without a click, the ram's odd harmonics, the voice beside a sung note.
 Left for a listening round: how loud the breath should be beside the tone, the depth of the flutter, and whether the
 rams want more of the room.
 
+## The glockenspiel (fighter GLOCKENSPIEL)
+
+Built for the 58th fighter (2026-12-22) on the marimba's engine (`bf-sound/src/voice/engine2/struck.rs`) from how a steel
+bar works, without a listening round (for Aedan to judge by ear). The marimba plays the same to the bit as before.
+
+### Working parts
+
+- **The bar.** Steel, 30 x 9 mm, F5 26 cm long, C8 10.5 cm. It is not carved underneath as a marimba's is, so its bending
+  ways stay where a plain bar has them, 1 : 2.756 : 5.404 : 8.933 of its note, a little lower on the short bars, which are
+  thick for their length. None of them is an octave or a fifth: that is the "ting". Its two twisting ways lie at about 4.4
+  and 8.8 times the note.
+- **Its ring.** Steel hardly loses sound inside: F5 rings 6.5 s, C6 5, C7 2.9, C8 1.8 (to -60 dB; our choice, no published
+  times were found). The higher ways die in 0.18, 0.07 and 0.03 of that: a ting, then a pure tone.
+- **The ball.** Hard and light, on a thin shaft: hard plastic (18 g, touching for 0.17 ms), brass (22 g, 0.06 ms), rubber
+  (24 g, 0.4 ms). A softer ball stays longer on the bar and leaves the high ways out.
+- **The case.** No tubes: the bars lie on felt over a shallow wooden case, whose two lowest ways (430 and 817 Hz) give
+  each stroke a soft knock 11 to 14 dB under the note, so it is not thin.
+
+### The built engine (Gk1)
+
+`StruckParts::GK1`: the marimba's `BarParts` with a `steel: Some(Steel { .. })` (the ratios, the thick short bars, the
+case, the hand's damp), no tube and no wood knock. Each stroke has its own spot near the bar's middle, where the second way
+hardly moves, so its sparkle differs from stroke to stroke (13 dB over six strokes), and its own strength and hand, as Mc's.
+The room is light (2.2 s, 13 LU under, nothing under 500 Hz), and its notes go into the part's tone stage at 0.35 of their
+level, as the marimba's do, so no strike is squeezed. Only on steel: `Muted` is a cloth on the bars, `pedals.lift` a pedal's
+felt, `vibrato` a hand waved over the bar.
+
+What it keeps to: a phone's speaker makes steel sharp from 2.5 kHz up, so its tune lives on F5 to A6 (`idiom/struck.rs`) and
+higher notes are single sparks.
+
+Its checks: `struck.rs` (in tune, a ting and then a pure ring, a harder ball brighter, cloth, hand, pedal and dead stroke
+stopping it, the vibrato of loudness, every technique and mallet finite and heard), `engine2_built.rs` (its riff in
+`tests/reference/struck_riffs.txt` within 2 dB of the balance it was built with, in tune across its register, every
+technique changing the note, not shrill).
+
+Left for a listening round: how bright the plain ball is, how long the bars ring under a full band, how much case.
+
+### Sources
+
+- Fletcher and Rossing, *The Physics of Musical Instruments* (1998), chapters 2 and 19: a plain bar's ways, mallets.
+- HyperPhysics, "Glockenspiel", https://hyperphysics.gsu.edu/hbase/Music/glock.html
+- Vienna Symphonic Library, "Glockenspiel", https://vsl.co.at/en/Glockenspiel/Mallets (mallets, damping, vibrato)
+- The ratios of the short bars: our own thick-beam sums.
+
 ## The voice (fighter VOICE)
 
 A singer, built for the 50th fighter (2026-12-18) from how a voice works, without a listening round (for Aedan to

@@ -88,7 +88,7 @@ pub struct Sp {
 
 impl Sp {
     /// A special has the body, or waits for it: another cannot start until it is done.
-    pub(super) fn going(&self) -> bool {
+    pub(crate) fn going(&self) -> bool {
         self.mv.is_some()
     }
 }

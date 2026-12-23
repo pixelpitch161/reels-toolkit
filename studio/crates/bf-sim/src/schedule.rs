@@ -496,6 +496,9 @@ impl Schedule {
                 if crate::brain::sarrus::on(fight, k) {
                     crate::brain::sarrus::beat(fight, k, self.kb);
                 }
+                if crate::brain::glockenspiel::on(fight, k) {
+                    crate::brain::glockenspiel::beat(fight, k, self.kb);
+                }
                 if crate::brain::boboe::on(fight, k) {
                     crate::brain::boboe::beat(fight, k, self.kb);
                 }
@@ -878,6 +881,9 @@ impl Schedule {
             if crate::brain::sarrus::on(fight, k) {
                 crate::brain::sarrus::step(fight, k, dt);
             }
+            if crate::brain::glockenspiel::on(fight, k) {
+                crate::brain::glockenspiel::step(fight, k, dt);
+            }
             if crate::brain::boboe::on(fight, k) {
                 crate::brain::boboe::step(fight, k, dt);
             }
@@ -1137,6 +1143,9 @@ impl Schedule {
         if tuonela::live(fight) {
             tuonela::step(fight);
         }
+
+        // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
+        crate::brain::glockenspiel::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

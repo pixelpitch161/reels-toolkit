@@ -57,10 +57,12 @@ pub mod horns_up;
 pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
+pub mod joust;
 pub mod lash;
 pub mod last_grain;
 pub mod last_laugh;
 pub mod lights_out;
+pub mod magic_bells;
 pub mod magnet;
 pub mod melody;
 pub mod meteor;
@@ -85,6 +87,7 @@ pub mod record;
 pub mod rewind;
 pub mod rhapsody;
 pub mod rimshot;
+pub mod ring_the_bell;
 pub mod river;
 pub mod runoff;
 pub mod runway;
@@ -423,6 +426,12 @@ pub enum AbilityKind {
     Amber,
     /// `meteor`: SARRUSOPHONE's METEOR SNACK (a Studio kind).
     Meteor,
+    /// `magic_bells`: GLOCKENSPIEL's MAGIC BELLS (a Studio kind).
+    MagicBells,
+    /// `joust`: GLOCKENSPIEL's JOUST (a Studio kind).
+    Joust,
+    /// `ring_the_bell`: GLOCKENSPIEL's RING THE BELL (a Studio kind).
+    RingTheBell,
     /// `the_works`: BASS OBOE's THE WORKS (a Studio kind).
     TheWorks,
     /// `happy_returns`: BASS OBOE's HAPPY RETURNS (a Studio kind).
@@ -677,6 +686,12 @@ pub enum AbilitySettings {
     Amber(amber::AmberCfg),
     /// Kind `meteor`.
     Meteor(meteor::MeteorCfg),
+    /// Kind `magic_bells`.
+    MagicBells(magic_bells::MagicBellsCfg),
+    /// Kind `joust`.
+    Joust(joust::JoustCfg),
+    /// Kind `ring_the_bell`.
+    RingTheBell(ring_the_bell::RingTheBellCfg),
     /// Kind `the_works`.
     TheWorks(the_works::TheWorksCfg),
     /// Kind `happy_returns`.
@@ -815,6 +830,9 @@ impl AbilityKind {
             AbilityKind::Hatchling => "hatchling",
             AbilityKind::Amber => "amber",
             AbilityKind::Meteor => "meteor",
+            AbilityKind::MagicBells => "magic_bells",
+            AbilityKind::Joust => "joust",
+            AbilityKind::RingTheBell => "ring_the_bell",
             AbilityKind::TheWorks => "the_works",
             AbilityKind::HappyReturns => "happy_returns",
             AbilityKind::LastGrain => "last_grain",
@@ -950,6 +968,9 @@ impl AbilityKind {
             "hatchling" if hatchling::PORTED => AbilityKind::Hatchling,
             "amber" if amber::PORTED => AbilityKind::Amber,
             "meteor" if meteor::PORTED => AbilityKind::Meteor,
+            "magic_bells" if magic_bells::PORTED => AbilityKind::MagicBells,
+            "joust" if joust::PORTED => AbilityKind::Joust,
+            "ring_the_bell" if ring_the_bell::PORTED => AbilityKind::RingTheBell,
             "the_works" if the_works::PORTED => AbilityKind::TheWorks,
             "happy_returns" if happy_returns::PORTED => AbilityKind::HappyReturns,
             "last_grain" if last_grain::PORTED => AbilityKind::LastGrain,
@@ -1084,6 +1105,9 @@ impl AbilityKind {
             AbilityKind::Hatchling => hatchling::REQUIRED,
             AbilityKind::Amber => amber::REQUIRED,
             AbilityKind::Meteor => meteor::REQUIRED,
+            AbilityKind::MagicBells => magic_bells::REQUIRED,
+            AbilityKind::Joust => joust::REQUIRED,
+            AbilityKind::RingTheBell => ring_the_bell::REQUIRED,
             AbilityKind::TheWorks => the_works::REQUIRED,
             AbilityKind::HappyReturns => happy_returns::REQUIRED,
             AbilityKind::LastGrain => last_grain::REQUIRED,
@@ -1220,6 +1244,9 @@ impl AbilityKind {
             AbilityKind::Hatchling => hatchling::ALLOWED,
             AbilityKind::Amber => amber::ALLOWED,
             AbilityKind::Meteor => meteor::ALLOWED,
+            AbilityKind::MagicBells => magic_bells::ALLOWED,
+            AbilityKind::Joust => joust::ALLOWED,
+            AbilityKind::RingTheBell => ring_the_bell::ALLOWED,
             AbilityKind::TheWorks => the_works::ALLOWED,
             AbilityKind::HappyReturns => happy_returns::ALLOWED,
             AbilityKind::LastGrain => last_grain::ALLOWED,
@@ -1362,6 +1389,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Hatchling => AbilitySettings::Hatchling(hatchling::parse(e, prefix, ab)?),
         AbilityKind::Amber => AbilitySettings::Amber(amber::parse(e, prefix, ab)?),
         AbilityKind::Meteor => AbilitySettings::Meteor(meteor::parse(e, prefix, ab)?),
+        AbilityKind::MagicBells => AbilitySettings::MagicBells(magic_bells::parse(e, prefix, ab)?),
+        AbilityKind::Joust => AbilitySettings::Joust(joust::parse(e, prefix, ab)?),
+        AbilityKind::RingTheBell => AbilitySettings::RingTheBell(ring_the_bell::parse(e, prefix, ab)?),
         AbilityKind::TheWorks => AbilitySettings::TheWorks(the_works::parse(e, prefix, ab)?),
         AbilityKind::HappyReturns => AbilitySettings::HappyReturns(happy_returns::parse(e, prefix, ab)?),
         AbilityKind::LastGrain => AbilitySettings::LastGrain(last_grain::parse(e, prefix, ab)?),
@@ -1497,6 +1527,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Hatchling => hatchling::check(e, prefix, ab),
         AbilityKind::Amber => amber::check(e, prefix, ab),
         AbilityKind::Meteor => meteor::check(e, prefix, ab),
+        AbilityKind::MagicBells => magic_bells::check(e, prefix, ab),
+        AbilityKind::Joust => joust::check(e, prefix, ab),
+        AbilityKind::RingTheBell => ring_the_bell::check(e, prefix, ab),
         AbilityKind::TheWorks => the_works::check(e, prefix, ab),
         AbilityKind::HappyReturns => happy_returns::check(e, prefix, ab),
         AbilityKind::LastGrain => last_grain::check(e, prefix, ab),
