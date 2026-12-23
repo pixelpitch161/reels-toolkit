@@ -195,6 +195,8 @@ pub struct State {
     foe_up: f64,
     foe_turn: f64,
     foe_is: Is,
+    /// Where it has put the enemy it holds in this step ([`keep`]).
+    put: Option<V2>,
     t_pose: f64,
     flight: Option<Flight>,
     jobs: jobs::Jobs,
@@ -324,13 +326,30 @@ fn carry(f: &mut Fight, o: usize, p: V2, dazed: bool) {
     let p = inside(f, p, radius(f, o));
     let beat = f.rules.beat;
     let dt = f.rules.dt;
-    f.brain.cfagott[1 - o].helpless += dt / beat;
+    let s = &mut f.brain.cfagott[1 - o];
+    s.helpless += dt / beat;
+    s.put = Some(p);
     pluck(f, o);
     let b = &mut f.balls[o];
     b.held = true;
     b.p = p;
     if dazed {
         b.stun = b.stun.max(DAZE);
+    }
+}
+
+/// The end of a step, before the abilities: whatever else has moved the enemy it holds, it is where the plumber put it. A
+/// VIOLIN in its TREMOLO and a BARI SAX on its cable set their own feet, held or not: they were gone from the jaws and
+/// out of the bowl, and got the POP all the same.
+pub fn keep(f: &mut Fight) {
+    for k in 0..2 {
+        let Some(p) = f.brain.cfagott[k].put.take() else {
+            continue;
+        };
+        let b = &mut f.balls[1 - k];
+        if b.held && !b.grabbed && b.smashed <= 0.0 {
+            b.p = p;
+        }
     }
 }
 

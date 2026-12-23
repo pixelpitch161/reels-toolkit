@@ -1258,7 +1258,10 @@ gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Con
   special may start on a bar's third beat (`missed`).
 - **It never stands beside its fishbowl**: it strolls round the enemy it fills (`stroll` in `bowl.rs`). Before, it could
   stand on one spot for four seconds (`second_edition`, which asks this of both its forms).
-- **A fight with everything in it:** `fights/dev/contrabassoon_plumber.toml` (v VIOLIN: six of the eight jobs, all three
+- **Whoever it holds is where it holds them** (`cfagott::keep`, at the end of a step, beside the Vibraphone's and the
+  Glockenspiel's): a VIOLIN in its TREMOLO, a BARI SAX on its cable and ten more set their own feet even when held,
+  slid out of the wrench and out of the bowl, and got the POP all the same.
+- **A fight with everything in it:** `fights/dev/contrabassoon_plumber.toml` (v VIOLIN: seven of the eight jobs, all three
   specials, K.O. by the SPLASH).
 - **Balance.** `ballfight pairs --only CONTRABASSOON --dmg 0.45 --seeds 12`: it wins 64%, 1% end without a K.O., K.O. at
   39 s, at `TUNE` 2.35 and `FRAIL` 1.3. `ballfight balance` evens it with the Trombone, Alto Sax, Cello, Piano,

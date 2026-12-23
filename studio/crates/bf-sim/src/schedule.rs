@@ -1160,6 +1160,9 @@ impl Schedule {
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
 
+        // and whoever a CONTRABASSOON has in its wrench, its pipe or its bowl is there
+        crate::brain::cfagott::keep(fight);
+
         // 12. Levels and abilities (6203).
         fight.socket("abilities");
         fight.abilities_step(self.on_beat);

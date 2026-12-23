@@ -271,3 +271,32 @@ fn it_gets_its_wrench_round_everybody() {
     }
     assert!(starts.values().all(|n| n[1] >= 10), "{starts:?}");
 }
+
+#[test]
+fn whoever_is_in_its_jaws_stays_in_them() {
+    // these set their own feet in some of what they do, held or not
+    for name in ["VIOLIN", "BARI SAX", "BASS CLARINET", "TIMPANI", "HORN"] {
+        let pair = pair(name);
+        for seed in 1..=4 {
+            let setup = rework(&pair, seed, FORM, &[]);
+            let mut f = testing::fight(&setup, false);
+            let mut sched = Schedule::new(&mut f);
+            let (mut held, mut most) = (0, 0.0f64);
+            while f.t < 50.0 && f.winner.is_none() {
+                sched.step(&mut f);
+                let s = &f.brain.cfagott[0];
+                if s.does != Does::Holds || s.foe_is != Is::Held || !f.balls[1].held {
+                    held = 0;
+                    continue;
+                }
+                held += 1;
+                // (the first moments pull it to where the jaws want it)
+                if f64::from(held) * f.rules.dt > 0.3 * f.rules.beat {
+                    let jaws = geom::add(f.balls[0].p, geom::scale(dirv(s.th), s.out));
+                    most = most.max(dist(jaws, f.balls[1].p));
+                }
+            }
+            assert!(most < 0.1, "{name} seed {seed}: {most:.2} from the jaws");
+        }
+    }
+}
