@@ -2,11 +2,12 @@
 //!
 //! A bar is in its side's ring colour; what was just lost stays white on it for a moment, and at [`LOW`] health and less
 //! it is red and blinks. It hangs over its ball, and slides down to its ball's foot where it would cover the face of
-//! somebody behind.
+//! somebody behind, or a special's name.
 //!
 //! A number says how much, and nothing else: white for a hit, orange for fire, green for poison, light green with a plus for
 //! health won back. The hits of one attack on one fighter within a beat are one number that counts up. No number ever lies on
-//! another: each gets its own place once, before the video starts ([`Numbers::place`]), so none ever jumps.
+//! another or on a special's name: each gets its own place once, before the video starts ([`Numbers::place`]), so none ever
+//! jumps.
 
 use bf_dive::record::{Cause, Match, What};
 
@@ -140,6 +141,9 @@ pub(super) fn paint_bar(
 
 /// Where somebody's ball is on the screen: its middle and its radius.
 pub(super) type OnScreen = ((f64, f64), f64);
+
+/// Where a special's name is on the screen, and how much of it is there already (0 to 1).
+pub(super) type NameAt = ((f64, f64, f64, f64), f64);
 
 /// How long a number stands after its last hit, and from when it fades.
 const STANDS: f64 = 0.95;
@@ -371,8 +375,12 @@ impl Numbers {
     }
 
     /// Finds every number its place: the nearest one to its usual where it never comes near another as long as both
-    /// stand. `ball` is where fighter `f`'s ball as it was at `then` is on the screen at `now`.
-    pub(super) fn place(&mut self, ball: impl Fn(usize, f64, f64) -> Option<OnScreen>) {
+    /// stand, nor near a special's `name`. `ball` is where fighter `f`'s ball as it was at `then` is on the screen at `now`.
+    pub(super) fn place(
+        &mut self,
+        name: impl Fn(f64) -> Option<NameAt>,
+        ball: impl Fn(usize, f64, f64) -> Option<OnScreen>,
+    ) {
         // how far a number may move, the nearest first and rather up than down
         let mut ways: Vec<(f64, f64)> = (-6..=6)
             .flat_map(|y| (-14..=14).map(move |x| (f64::from(x) * 7.0, f64::from(y) * 9.0)))
@@ -389,7 +397,8 @@ impl Numbers {
                 let Some(own) = ball(p.who, p.from(), t) else { continue };
                 let others = before.iter().filter(|q| q.lives(t));
                 let others = others.filter_map(|q| Some(q.drawn(t, ball(q.who, q.from(), t)?, q.off).bx));
-                moments.push((t, own, others.collect()));
+                let word = name(t).map(|((x0, y0, x1, y1), _)| [x0, y0, x1, y1].map(|v| v.round() as i32));
+                moments.push((t, own, others.chain(word).collect()));
             }
             let clash = |off: (f64, f64)| {
                 let on = |(t, own, others): &(f64, OnScreen, Vec<[i32; 4]>)| {
@@ -412,36 +421,49 @@ impl Numbers {
         seg(t, from - 0.3 * self.beat, from + 0.2 * self.beat) * (1.0 - seg(t, until, until + 0.4))
     }
 
-    /// The bar of each fighter whose ball is on the screen at `t`, by fighter: its box.
-    fn boxes(&self, balls: &[Option<OnScreen>]) -> Vec<Option<(f64, f64, f64, f64)>> {
+    /// The bar of each fighter whose ball is on the screen, by fighter: its box. `name`: where a special's name is.
+    fn boxes(&self, balls: &[Option<OnScreen>], name: Option<NameAt>) -> Vec<Option<(f64, f64, f64, f64)>> {
         let faces: Vec<Option<OnScreen>> = balls.iter().map(|b| b.map(|(c, r)| (c, FACE * r))).collect();
         let bar = |f: usize| {
             let ((x, y), r) = balls[f]?;
             let (w, h) = bar_size(r);
             let x0 = (x - w / 2.0).round();
             let (over, foot) = (y - r - BAR_GAP - h, y + FOOT * r);
-            // how far it would lie in the face of somebody else
+            let (left, right, top, low) = (x0 - 2.0, x0 + w + 2.0, over - 2.0, over + h + 2.0);
+            // how far it would lie in the face of somebody else, or on the name
             let into = |&(g, face): &(usize, &Option<OnScreen>)| {
                 let ((fx, fy), fr) = (*face).filter(|_| g != f)?;
-                let dx = (x0 - 2.0 - fx).max(fx - x0 - w - 2.0).max(0.0);
-                let dy = (over - 2.0 - fy).max(fy - over - h - 2.0).max(0.0);
+                let dx = (left - fx).max(fx - right).max(0.0);
+                let dy = (top - fy).max(fy - low).max(0.0);
                 Some(fr - bf_core::dmath::hypot(dx, dy))
             };
             let deep = faces.iter().enumerate().filter_map(|g| into(&g)).fold(0.0, f64::max);
-            let y0 = (over + (foot - over) * ease(deep / 3.0)).round();
+            let named = name.map_or(0.0, |((nx0, ny0, nx1, ny1), k)| {
+                let on = (right.min(nx1) - left.max(nx0)).min(low.min(ny1) - top.max(ny0));
+                k * ease(on / 3.0)
+            });
+            let y0 = (over + (foot - over) * ease(deep / 3.0).max(named)).round();
             Some((x0, y0, x0 + w, y0 + h))
         };
         (0..balls.len()).map(bar).collect()
     }
 
-    /// The bars at `t` on the frame `img` over the `balls`, by fighter (`None`: not on the stage).
-    pub(super) fn draw_bars(&self, img: &mut Rgb8, t: f64, balls: &[Option<OnScreen>], paint: &Paint) {
+    /// The bars at `t` on the frame `img` over the `balls`, by fighter (`None`: not on the stage), clear of a special's
+    /// `name`.
+    pub(super) fn draw_bars(
+        &self,
+        img: &mut Rgb8,
+        t: f64,
+        balls: &[Option<OnScreen>],
+        name: Option<NameAt>,
+        paint: &Paint,
+    ) {
         let a = self.shown(t);
         if a <= 0.0 {
             return;
         }
         let mut pen = Pen::new(img, screen());
-        for (f, bx) in self.boxes(balls).into_iter().enumerate() {
+        for (f, bx) in self.boxes(balls, name).into_iter().enumerate() {
             // (gone with whoever is out, once what it lost has run off it)
             let left = self.outs[f].map_or(1.0, |out| 1.0 - seg(t - out, WHITE_STAYS, WHITE_STAYS + WHITE_GOES));
             let (Some(bx), true) = (bx, left > 0.0) else { continue };
@@ -485,6 +507,11 @@ mod tests {
     use super::super::{DivePicture, ball_on, cam_at, picture_time};
     use super::*;
     use crate::config::{H, W, safe_overshoot};
+
+    /// Where a special's name is on the screen of `pic` at `t`.
+    fn name(pic: &DivePicture, t: f64) -> Option<NameAt> {
+        pic.banners.name_at(&pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0)), t)
+    }
 
     /// Everybody's ball on the screen of `pic` at `t`.
     fn balls(pic: &DivePicture, t: f64) -> Vec<Option<OnScreen>> {
@@ -641,7 +668,7 @@ mod tests {
                 };
                 let standing = |f: &usize| pic.numbers.outs[*f].is_none_or(|o| o > t) && still(*f);
                 let on: Vec<usize> = (0..balls.len()).filter(standing).collect();
-                let boxes = pic.numbers.boxes(&balls);
+                let boxes = pic.numbers.boxes(&balls, name(pic, t));
                 for &f in &on {
                     let (Some(b), Some((c, r))) = (boxes[f], balls[f]) else {
                         continue;
@@ -698,8 +725,8 @@ mod tests {
         let balls = [Some(((100.0, 300.0), 24.0)), Some(((200.0, 300.0), 24.0))];
         let count = |t: f64, like: V3| {
             let mut img: Rgb8 = Img::new(W, H, 3);
-            numbers.draw_bars(&mut img, t, &balls, &paint);
-            let bx = numbers.boxes(&balls)[0].expect("a bar");
+            numbers.draw_bars(&mut img, t, &balls, None, &paint);
+            let bx = numbers.boxes(&balls, None)[0].expect("a bar");
             let row = bx.3 as usize - 2;
             let px = (bx.0 as usize..bx.2 as usize).map(|x| img.px(x, row).to_vec());
             (

@@ -117,9 +117,13 @@ pub(crate) fn pictures() -> &'static [(&'static Match, DivePicture)] {
     ALL.get_or_init(|| {
         let more = [1, 3 + 8, 4 + 16, 6, 7 + 8, 3 + 16].map(|i| {
             // (the next one of its kind and tempo that somebody wins in time)
-            let alike = (i..many().len()).step_by(24).map(|i| &many()[i]);
+            let mut alike = (i..many().len()).step_by(24).map(|i| &many()[i]);
             let in_time = |m: &&Match| m.t_ko().is_some_and(|t| (48.0..=53.0).contains(&t));
-            alike.clone().find(in_time).or_else(|| alike.last()).expect("a fight")
+            alike
+                .clone()
+                .find(in_time)
+                .or_else(|| alike.next_back())
+                .expect("a fight")
         });
         let all: Vec<&'static Match> = recorded().iter().chain(more).collect();
         all.into_iter().map(|m| (m, picture(m, art(m)))).collect()

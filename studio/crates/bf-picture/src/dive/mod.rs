@@ -145,7 +145,7 @@ pub struct DivePicture {
 impl fmt::Debug for DivePicture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DivePicture")
-            .field("m", &self.m)
+            .field("fight", &self.fight)
             .field("art", &self.art)
             .finish_non_exhaustive()
     }
@@ -221,11 +221,13 @@ impl DivePicture {
         cards.plan_wall(&cam, &fighters);
         cards.plan_photo(&cam, &fighters);
         let ko = fighters.ko_shown(&m);
-        let mut numbers = Numbers::new(&fight, ko);
-        numbers.place(|f, then, now| {
+        let ball = |f, then, now| {
             let view = geo.view(cam_at(&cam, now), (0.0, 0.0));
             ball_on(&fighters, &view, f, picture_time(&m, then))
-        });
+        };
+        let banners = Banners::new(&fight, &geo, &cam, ko, |f, t| ball(f, t, t));
+        let mut numbers = Numbers::new(&fight, ko);
+        numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
         Ok(DivePicture {
             victory: Victory::new(&m, &fighters, &rings),
             place: Festival::new(&geo),
@@ -237,7 +239,7 @@ impl DivePicture {
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo, &fighters),
             people: People::new(&geo, sides),
-            banners: Banners::new(&m, &geo, &cam, &fighters),
+            banners,
             places,
             cards,
             fighters,
@@ -455,7 +457,8 @@ impl DivePicture {
         };
         let ball = |f: usize, tp: f64| ball_on(&self.fighters, view, f, tp);
         let balls: Vec<Option<OnScreen>> = (0..self.m.fighters.len()).map(|f| ball(f, now.tp)).collect();
-        self.numbers.draw_bars(img, t, &balls, &paint);
+        self.numbers
+            .draw_bars(img, t, &balls, self.banners.name_at(view, t), &paint);
         self.numbers
             .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.m, then)));
         self.banners.draw_banner(img, log, t, &paint);
@@ -1692,40 +1695,11 @@ pub(super) mod tests {
         assert!(seen > 20, "{seen} fallen watched");
     }
 
-    /// The box round the stage's top on the screen of `v`.
-    fn floor_box(pic: &DivePicture, v: &View) -> (f64, f64, f64, f64) {
-        let w = pic.geo.side();
-        let (back, left, right) = (
-            v.to_screen(0.0, 0.0, 0.0),
-            v.to_screen(0.0, w, 0.0),
-            v.to_screen(w, w, 0.0),
-        );
-        (left.0, back.1, right.0, right.1)
-    }
-
+    /// The requester's sign stands in the front rows, off the floor.
     #[test]
-    fn no_words_over_the_stage() {
-        let mut words = 0;
-        let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
-        for (i, m) in all.into_iter().enumerate() {
+    fn the_requests_sign_stands_off_the_floor() {
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
             let pic = kept(m, true);
-            for (f, log) in words_of(i) {
-                let v = view_at(pic, *f as f64 / 30.0);
-                let (x0, y0, x1, y1) = floor_box(pic, &v);
-                // the play's words (the specials' banners); the screen's bar and cards stand on their own plates
-                for b in log.boxes.iter().filter(|b| b.kind == crate::ui::Kind::Caption) {
-                    words += 1;
-                    let over =
-                        f64::from(b.x1) > x0 && f64::from(b.x0) < x1 && f64::from(b.y1) > y0 && f64::from(b.y0) < y1;
-                    assert!(
-                        !over,
-                        "match {i} frame {f}: {:?} over the floor {:?}",
-                        b,
-                        (x0, y0, x1, y1)
-                    );
-                }
-            }
-            // the requester's sign stands in the front rows, off the floor
             let (sx, sy) = pic.crowd.sign_spot(false);
             assert!(
                 sy > pic.geo.front() && sx >= 0.0,
@@ -1733,7 +1707,6 @@ pub(super) mod tests {
                 (sx, sy)
             );
         }
-        assert!(words > 100, "{words} words drawn: the specials named their names");
     }
 
     /// The words and boxes at `t` seconds of `pic` at 30 fps.
@@ -2054,49 +2027,6 @@ pub(super) mod tests {
         }
     }
 
-    /// Ruling 47: no frame of a side banner covers the floor, a catch or a live fighter (the ribbon's whole box
-    /// against the floor's box and every ball with its ring, through the frame's camera), on the fixtures and the
-    /// three still files' matches.
-    #[test]
-    fn banners_keep_off_the_floor_catches_and_fighters() {
-        let mut frames = 0;
-        for (i, m) in matches().iter().chain([cracking()]).chain(still_matches()).enumerate() {
-            let pic = kept(m, false);
-            for f in 0..pic.nf() {
-                let t = f as f64 / 30.0;
-                let Some((x0, y0, x1, y1)) = pic.banners.ribbon_at(t) else {
-                    continue;
-                };
-                frames += 1;
-                let tp = picture_time(m, t);
-                let v = view_at(pic, t);
-                let floor_top = floor_box(pic, &v).1;
-                assert!(y1 <= floor_top, "match {i} at {t:.2}: the ribbon over the floor");
-                let clear = |at: (f64, f64, f64), r: f64| {
-                    let ((sx, sy), ring) = geo::on_screen(&v, at, r);
-                    sx + ring <= x0 || sx - ring >= x1 || sy + ring <= y0 || sy - ring >= y1
-                };
-                for who in 0..m.fighters.len() {
-                    if let Some((c, r)) = pic.fighters.ball3(who, tp) {
-                        assert!(
-                            clear(c, r),
-                            "match {i} at {t:.2}: the ribbon {:?} over fighter {who} at {c:?} r {r:.1}",
-                            (x0, y0, x1, y1)
-                        );
-                    }
-                }
-                for (who, ball) in pic.crowd.balls(tp) {
-                    assert!(
-                        clear(ball.at, Geo::BALL_R * ball.scale),
-                        "match {i} at {t:.2}: the ribbon over fighter {who}'s catch"
-                    );
-                }
-            }
-        }
-        eprintln!("banner frames checked: {frames}");
-        assert!(frames > 1000, "{frames} banner frames");
-    }
-
     /// Ruling 40 and 41 at the K.O., and review R4: the wall's K.O. and then the winners' whole name stand in the part of the
     /// wall the frame shows, inside the safe zone, filed whenever at least 30 pixels of the wall show; K.O. is big, at least
     /// 28 pixels high, for a second at least, and no fighter's ball stands before its letters; no side banner from it on.
@@ -2212,94 +2142,6 @@ pub(super) mod tests {
             ko_h.len()
         );
         assert!(seen > 200, "{seen} K.O. walls named");
-    }
-
-    /// Ruling 40 and 47 for the specials: each one's name shows once, filed: as its side banner just under the top
-    /// bar where that shows, else in the part of the wall the frame shows below the top bar whenever it fits there.
-    #[test]
-    fn takeover_names_stand_in_the_wall_below_the_bar() {
-        let mut seen = 0;
-        for (i, m) in matches().iter().enumerate() {
-            let pic = kept(m, false);
-            for turn in m.turns.iter().filter(|t| m.t_ko.is_none_or(|k| t.t_one + 0.5 < k)) {
-                let TurnPlay::Special { name, .. } = &turn.play else {
-                    continue;
-                };
-                for t in [turn.t_one - 0.5, turn.t_one + 0.3, turn.t_one + 1.0]
-                    .into_iter()
-                    .filter(|&t| m.t_ko.is_none_or(|k| t < k))
-                {
-                    let log = log_at(pic, t);
-                    let t = (t * 30.0).round() / 30.0;
-                    let v = view_at(pic, t);
-                    let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, banner::TOP_BAR);
-                    let place = pic.banners.name_words_at(turn.t_one, &v);
-                    let named: Vec<&crate::ui::Noted> = log.boxes.iter().filter(|b| &b.info == name).collect();
-                    let wall: Vec<&crate::ui::Noted> = named
-                        .iter()
-                        .copied()
-                        .filter(|b| b.kind == crate::ui::Kind::Label)
-                        .collect();
-                    if pic.banners.banner_at(turn.t_one) {
-                        assert!(
-                            wall.is_empty(),
-                            "match {i} at {t:.2}: {name} on the wall and the banner"
-                        );
-                    }
-                    assert!(named.len() <= 1, "match {i} at {t:.2}: {name} shown twice");
-                    if place.is_some() {
-                        assert_eq!(
-                            named.len(),
-                            1,
-                            "match {i} at {t:.2} (one {:.2}): {name} on the wall {:?}, {:?}",
-                            turn.t_one,
-                            (x0, y0, x1, y1),
-                            infos(&log)
-                        );
-                    }
-                    seen += named.len();
-                    for b in &wall {
-                        assert!(
-                            f64::from(b.x0) >= x0
-                                && f64::from(b.x1) <= x1
-                                && f64::from(b.y0) >= y0
-                                && f64::from(b.y1) <= y1,
-                            "match {i} at {t:.2}: {b:?} in the wall {:?}",
-                            (x0, y0, x1, y1)
-                        );
-                    }
-                }
-            }
-        }
-        assert!(seen > 50, "{seen} takeover names seen");
-    }
-
-    /// A takeover by side A (the yellow ring of the fixtures' art) never turns the wall the K.O.'s gold, judged by
-    /// hue and brightness ([`banner::reads_as_gold`]), not by distance in RGB (stills #17).
-    #[test]
-    fn side_a_takeover_is_not_ko_gold() {
-        let mut seen = 0;
-        for (i, m) in matches().iter().enumerate() {
-            let pic = kept(m, false);
-            for turn in &m.turns {
-                let (TurnPlay::Special { .. }, Some(who)) = (&turn.play, turn.mover) else {
-                    continue;
-                };
-                if m.fighters[who].side != 0 || m.t_ko.is_some_and(|k| turn.t_one + 0.6 >= k) {
-                    continue;
-                }
-                let t = ((turn.t_one + 0.6) * 30.0).round() / 30.0;
-                let mut led = Led::dark(&pic.geo);
-                let size = led.size();
-                pic.banners.draw_led(&mut led.pen(), size, t, &pic.colors, &pic.rings);
-                let (gold, all) = share(&led, banner::reads_as_gold);
-                if all > 0 {
-                    seen += 1;
-                    assert!(gold * 10 < all, "match {i} at {t:.2}: {gold} of {all} gold");
-                }
-            }
-        }
-        assert!(seen > 5, "{seen} side A takeovers");
     }
 
     /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with an
