@@ -29,6 +29,7 @@ pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
+pub mod flugel;
 pub mod flute;
 pub mod glockenspiel;
 pub mod harp;
@@ -47,6 +48,7 @@ pub mod tenor;
 mod tests;
 pub mod timpani;
 pub mod trombone;
+pub mod trumpet;
 pub mod tuba;
 pub mod ukulele;
 pub mod vibraphone;
@@ -233,6 +235,10 @@ pub struct State {
     pub trombone: [trombone::State; 2],
     /// What an ACCORDION in its second form remembers ([`accordion`]).
     pub accordion: [accordion::State; 2],
+    /// What a TRUMPET in its second form remembers, per fighter, with its specials.
+    pub trumpet: [trumpet::State; 2],
+    /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
+    pub flugel: [flugel::State; 2],
 }
 
 impl State {
@@ -279,6 +285,8 @@ impl State {
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
             accordion: [accordion::State::default(), accordion::State::default()],
+            trumpet: [trumpet::State::default(), trumpet::State::default()],
+            flugel: [flugel::State::default(), flugel::State::default()],
         }
     }
 }

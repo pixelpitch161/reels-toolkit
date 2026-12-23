@@ -575,6 +575,7 @@ impl<'a> Fight<'a> {
             || crate::brain::glockenspiel::hushed(self, vic)
             || crate::brain::timpani::beyond(self, vic)
             || crate::brain::trombone::gone(self, vic)
+            || crate::brain::flugel::gone(self, vic)
         {
             return false;
         }
@@ -648,7 +649,9 @@ impl<'a> Fight<'a> {
             k * crate::brain::btrombone::steady(self, vic)
                 * crate::brain::cello::steady(self, vic)
                 * crate::brain::trombone::steady(self, vic)
-                * crate::brain::accordion::steady(self, vic),
+                * crate::brain::accordion::steady(self, vic)
+                * crate::brain::trumpet::steady(self, vic)
+                * crate::brain::flugel::steady(self, vic),
         );
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);
