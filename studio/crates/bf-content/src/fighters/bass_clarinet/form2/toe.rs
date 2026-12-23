@@ -66,7 +66,6 @@ struct Blow {
 struct Bounce {
     t: f64,
     at: W2,
-    side: usize,
     back: f64,
 }
 
@@ -811,7 +810,6 @@ impl Act for Toe {
             "bc_rope" => self.bounces.push(Bounce {
                 t: e.t,
                 at: [e.f(3), e.f(4)],
-                side: e.i(5).clamp(0, 3) as usize,
                 back: e.f(6),
             }),
             "bc_tock" => self.blows.push(Blow {
