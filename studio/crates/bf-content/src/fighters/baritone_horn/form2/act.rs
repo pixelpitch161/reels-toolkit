@@ -10,7 +10,7 @@ use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::draw::{P2, W2, dirv, lerp, ppu, px};
+use super::draw::{P2, W2, lerp, ppu, px};
 use super::wear::{Costume, Dress};
 
 /// What the engine says at one moment (`bh_pose`; heights in ring units).
@@ -174,11 +174,6 @@ impl<'a> Scene<'a> {
             .p(self.p.sim_i(t.clamp(self.p.show.grid.t_fight, self.p.t_ko)), kk)
     }
 
-    /// +1 if the Baritone faces the right of the picture, -1 the left.
-    pub(super) fn faces(&self) -> f64 {
-        let w = dirv(self.pose.th);
-        if w[0] - w[1] >= 0.0 { 1.0 } else { -1.0 }
-    }
 }
 
 /// One of its moves.

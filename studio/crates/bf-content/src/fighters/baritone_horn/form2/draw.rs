@@ -123,11 +123,6 @@ pub(super) fn ppu(cam: &Cam, q: W2, h: f64) -> f64 {
     vfx::at(cam, q[0], q[1], h).ppu
 }
 
-/// How deep the ring-frame point `q` at height `h` lies, as the painter sorts.
-pub(super) fn deep(cam: &Cam, q: W2, h: f64) -> f64 {
-    vfx::at(cam, q[0], q[1], h).z
-}
-
 /// A throw from `a` to `b`, `lift` pixels over the straight way at its middle.
 pub(super) fn arc(a: P2, b: P2, lift: f64, u: f64) -> P2 {
     let p = lerp_p(a, b, u);
@@ -225,11 +220,6 @@ pub(super) fn along(p: P2, q: P2, w: f64, mut each: impl FnMut(i64, i64, f64, f6
     }
 }
 
-/// A filled polygon.
-pub(super) fn fill(arr: &mut Img<f32>, pts: &[P2], col: V3, a: f64) {
-    spans(pts, |x, y| put(arr, x, y, col, a));
-}
-
 /// Every pixel inside a polygon.
 pub(super) fn spans(pts: &[P2], mut each: impl FnMut(i64, i64)) {
     if pts.len() < 3 || pts.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
@@ -254,13 +244,6 @@ pub(super) fn spans(pts: &[P2], mut each: impl FnMut(i64, i64)) {
                 each(x, y);
             }
         }
-    }
-}
-
-/// A closed line round a polygon.
-pub(super) fn edge(arr: &mut Img<f32>, pts: &[P2], w: f64, col: V3, a: f64) {
-    for j in 0..pts.len() {
-        line(arr, pts[j], pts[(j + 1) % pts.len()], w, col, a);
     }
 }
 

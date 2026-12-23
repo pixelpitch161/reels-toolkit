@@ -133,6 +133,16 @@ impl Top {
     }
 }
 
+/// How light the boards are against what [`boards`] says: in an arena whose own floor is as brown as they are (the Jazz
+/// Club, the barn, the concert hall) they are old dark wood, or nobody would see that the floor is gone.
+pub(super) fn bare(p: &PictureCtx, t: f64) -> f64 {
+    let brown = p.venue_floor(0.0, 0.0, 1.0, t).is_some_and(|c| {
+        let off: f64 = c.iter().zip(FLOOR[0]).map(|(a, b)| (a - b) * (a - b)).sum();
+        off < 38.0 * 38.0
+    });
+    if brown { 0.56 } else { 1.0 }
+}
+
 /// The boards under the canvas at `q` (ring frame).
 pub(super) fn boards(q: W2) -> V3 {
     let v = q[0] / 0.46 + 50.0;

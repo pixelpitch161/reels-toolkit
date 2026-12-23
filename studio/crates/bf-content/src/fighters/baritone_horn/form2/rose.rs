@@ -15,7 +15,7 @@ use bf_picture::scene::{R_BALL as R, to_world};
 use super::act::{Act, Ball, Pose, Scene};
 use super::bits::{Round, dust, hump, petal, rope_bump, rounds, shots, slot, slots, strokes};
 use super::bloom::Flower;
-use super::canvas::{Glow, HALF, Lump, Relief, Seen, Sheet, Top, Way, boards, creases, lit, out, spun};
+use super::canvas::{Glow, HALF, Lump, Relief, Seen, Sheet, Top, Way, bare, boards, creases, lit, out, spun};
 use super::cloth::glove;
 use super::draw::{P2, W2, WHITE, WINE, along, lerp, lerp2, polar, pop, put, px, spring, ss};
 use super::wear::{Costume, horn};
@@ -688,7 +688,7 @@ impl Act for Rose {
         Some(c)
     }
 
-    fn paint(&self, _p: &PictureCtx, k: usize, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+    fn paint(&self, p: &PictureCtx, k: usize, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         let Some(r) = self.run(c.t).filter(|r| c.t >= r.yank) else {
             return;
         };
@@ -697,6 +697,7 @@ impl Act for Rose {
         let moves = lies && c.t < r.spin.min(r.end + 0.4);
         let own = moves.then(|| self.relief(r, c.t, c.fs[1 - k].p));
         let relief = if moves { own.as_ref() } else { self.still.as_ref() };
+        let wood = bare(p, c.t);
         for (j, v) in col.iter_mut().enumerate() {
             let m = [c.sxp[j], c.szp[j]];
             let far = m[0].abs().max(m[1].abs());
@@ -708,7 +709,7 @@ impl Act for Rose {
             } else {
                 match relief.filter(|_| lies) {
                     Some(f) => lit(f.wine(m), ic[j]),
-                    None => lit(boards(m), ic[j]),
+                    None => lit(boards(m).map(|v| v * wood), ic[j]),
                 }
             };
         }
