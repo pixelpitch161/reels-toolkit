@@ -347,10 +347,11 @@ A frame is built in this order. Within a pass, what is drawn later lies on top.
 Every blow gets, without a line from you: the ball pressed flat, white and trembling while the picture stands still; an impact
 star between the two, under the ball; its colour on the paper; then a hard ring that runs out, the paper's shiver under it, the
 knock back, dust, and the notes that hop as the ring reaches them. How big goes by how much of a ball it takes (`blow.size`: under
-15 %, up to 35 %, more) and by the special, whose first blow stands in one dark frame of ink. A blow from above has its star all
-round the ball. One on a dome is ice, and nothing of it gets in. A note that the shot tears through on its way (no note stops one:
-it flies on with half its strength) throws a small star of ink, chips and scraps, leaps and tips. A blast's ring runs on to the
-balls it reaches; a chord's note rings in its glass, with no star.
+15 %, up to 35 %, more) and by the special, whose first blow stands in one dark frame of ink (small enough for `--check`: no show
+needs `star: 0.0` because of it any more). A blow from above has its star all round the ball. One on a dome is ice, and nothing of
+it gets in. A note that the shot tears through on its way (no note stops one: it flies on with half its strength) throws a small
+star of ink, chips and scraps, leaps and tips. A blast's ring runs on to the balls it reaches; a chord's note rings in its glass,
+with no star.
 
 It is what makes a hit a hit, and it is the same for everybody. When your own picture says it better, turn it down:
 

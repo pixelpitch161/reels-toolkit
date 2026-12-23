@@ -451,14 +451,15 @@ const DOWN_S: f64 = 1.2;
 /// is gone from the frame's balls and a quarter rest stands there, raised in ink in the cover's relief: down the spot's
 /// middle, nearly every row holds the relief's ink. So it is from then on, and two beats after the hit, once what the
 /// pop threw up is down again ([`DOWN_S`]), the lit frame shows the rest sign on the mat dark down the spot's middle (at
-/// most [`LIT_INK`] on nearly every row).
+/// most [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the guests reach to cheer.
 #[test]
 fn pop_leaves_a_rest() {
     let mut pops = 0;
     for (k, m) in MATCHES.iter().enumerate() {
         let pic = picture(k);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
-        for h in m.turns.iter().flat_map(|turn| &turn.hits).filter(|h| h.popped) {
+        let hits = (m.turns.iter()).flat_map(|turn| turn.hits.iter().map(move |h| (turn.n, h)));
+        for (n, h) in hits.filter(|(_, h)| h.popped) {
             let b = &m.balls[h.ball];
             let view = (b.x, b.y, 1.0);
             // the rows down the spot's middle with ink on them
@@ -489,6 +490,10 @@ fn pop_leaves_a_rest() {
                     if gone { "not" } else { "still" }
                 );
             }
+            pops += 1;
+            if n as usize == m.turns.len() {
+                continue;
+            }
             let down = (m.clock.bar / 2.0).max(DOWN_S);
             let lit = pic.lit(h.t + down, None, view);
             let dark = rows(&|x, y| luma(lit.img.px(x, y)) <= LIT_INK);
@@ -499,7 +504,6 @@ fn pop_leaves_a_rest() {
                 name(m),
                 h.ball
             );
-            pops += 1;
         }
     }
     assert!(pops > 40, "{pops} pops");

@@ -59,6 +59,8 @@ const NAME_Y: i32 = 102;
 const TOTAL: ((u32, i32), (u32, i32)) = ((3, 97), (2, 102));
 /// A new leader's total, on its turn's last beat: its size and for how long it stands so.
 const LEADS: (u32, f64) = (4, 0.3);
+/// How far a name and a total stay apart at the least, with their ink.
+const APART: i32 = 4;
 
 /// The bar of music: its middle row; its staff's columns; its heads' columns, the bar line's, and the same where the
 /// loudness stands before them.
@@ -271,17 +273,18 @@ impl Rail {
         let on = small(2, (name, name), (1, 1)).write(s, &self.names[i], at(outer.0, NAME_Y), outer.1, 1.0);
         note(log, on, &self.names[i]);
         let total = whole(hud.total(m, side, t)).to_string();
-        let ((size, y), (less, lower)) = TOTAL;
+        // the side that has just taken the lead: in its own light tone for a moment, and big where its name leaves room
         let led = hud.led(side, t).is_some_and(|u| u < LEADS.1);
-        let on = if led && total.len() < 4 {
-            // the side that has just taken the lead: big for a moment, in its own light tone
-            let col = ([255.0; 3], ink.light);
-            small(LEADS.0, col, (0, 2)).write(s, &total, at(inner.0, y), inner.1, 1.0)
-        } else {
-            let (size, y) = if total.len() < 4 { (size, y) } else { (less, lower) };
-            let col = [255.0, 246.0, 226.0];
-            small(size, (col, col), (0, 2)).write(s, &total, at(inner.0, y), inner.1, 1.0)
+        let room = STRINGS.1 - opening::width(&self.names[i], 2) - APART;
+        let ((size, y), (less, lower)) = TOTAL;
+        let (size, y) = match total.len() {
+            4.. => (less, lower),
+            _ if led && opening::width(&total, LEADS.0) <= room => (LEADS.0, y),
+            _ => (size, y),
         };
+        let cream = [255.0, 246.0, 226.0];
+        let face = if led { ([255.0; 3], ink.light) } else { (cream, cream) };
+        let on = small(size, face, (0, 2)).write(s, &total, at(inner.0, y), inner.1, 1.0);
         note(log, on, &total);
     }
 
