@@ -46,7 +46,7 @@ use std::sync::Arc;
 
 use bf_barfight::kit::{self, Form, Landing};
 use bf_barfight::shot::Trace;
-use bf_barfight::{Match, Play, Side, Turn, flight};
+use bf_barfight::{Match, Side, Turn, flight};
 use bf_core::grid::Grid;
 
 use crate::boxlook::{BallArt, Kit, KitError, Shatter, View};
@@ -242,7 +242,7 @@ impl BarPicture {
         let bites = bites::Bites::new(&m);
         let lives = balls::Lives::new(&m);
         let scene = Scene {
-            ways: m.turns.iter().map(|turn| leaves(&m, turn)).collect(),
+            ways: m.turns.iter().map(leaves).collect(),
             looks: m.names.each_ref().map(|name| shot_look(name)),
             page: shots::Page::new(&m, &bites),
             relief: relief::Relief::new(&m, &bites),
@@ -518,21 +518,9 @@ impl Draw<'_> {
 /// round the ball. `None` where the turn aimed at nothing.
 pub(crate) fn ring_of(m: &Match, turn: &Turn) -> Option<[f64; 3]> {
     let aim = turn.aim.as_ref()?;
-    let attack = kit::kit(&m.names[turn.side.index()]).map(|k| k.attack.landing);
-    let reach = match &turn.play {
-        Play::Special {
-            form: Form::BigRing | Form::Crash,
-            ..
-        } => turn.marks.iter().map(|k| k.r).fold(0.0, f64::max),
-        Play::Shot
-        | Play::Open
-        | Play::Special {
-            form: Form::Shield | Form::Cover,
-            ..
-        } => match attack {
-            Some(Landing::Area { r }) => r,
-            _ => 0.0,
-        },
+    let reach = match (shots::form_of(turn), lands_as(m, turn)) {
+        (Some(Form::BigRing | Form::Crash), _) => turn.marks.iter().map(|k| k.r).fold(0.0, f64::max),
+        (_, Some(Landing::Area { r })) => r,
         _ => 0.0,
     };
     Some([aim.x, aim.y, reach.max(aim.ring)])
@@ -573,31 +561,18 @@ pub(crate) enum Leaves {
     Hit { from: u8, to: u8 },
 }
 
-/// When each of the turn's ways leaves ([`Leaves`]), in the order of its traces. A chain's jumps (its landing's, the
-/// normal attack's a shield or a cover special fires included, or a chain special's) leave from the ball the chain
-/// left on the eighth before the one they land on; a split's pieces leave from where the shot hit on the one, each
-/// landing on its own eighth (a piece that touched nothing reaches its way's end on the eighth 2, with the middle
-/// piece). Every other way, the shot's own first, leaves from the shooter.
-pub(crate) fn leaves(m: &Match, turn: &Turn) -> Vec<Leaves> {
-    let then = lands_as(m, turn);
-    (turn.traces.iter().enumerate())
-        .map(|(k, tr)| {
-            let slot = tr.contacts.first().map(|&(_, slot)| slot);
-            match (k, then) {
-                (0, _) => Leaves::Shooter,
-                (_, Some(Landing::Chain)) => {
-                    let to = slot.unwrap_or(1);
-                    Leaves::Hit {
-                        from: to.saturating_sub(1),
-                        to,
-                    }
-                }
-                (_, Some(Landing::Split)) => Leaves::Hit {
-                    from: 0,
-                    to: slot.unwrap_or(2),
-                },
-                _ => Leaves::Shooter,
-            }
+/// When each of the turn's ways leaves ([`Leaves`]), in the order of its traces, as the record says: a chain's jump from
+/// the ball it leaves, a split's piece from where the shot hit, each flying on to its own eighth (one that touched
+/// nothing reaches its way's end two eighths after it left, with a split's middle piece). Every other way leaves from the
+/// shooter.
+pub(crate) fn leaves(turn: &Turn) -> Vec<Leaves> {
+    (turn.traces.iter())
+        .map(|tr| match tr.from {
+            None => Leaves::Shooter,
+            Some(start) => Leaves::Hit {
+                from: start.slot,
+                to: tr.contacts.first().map_or(start.slot + 2, |&(_, slot)| slot),
+            },
         })
         .collect()
 }
@@ -605,16 +580,10 @@ pub(crate) fn leaves(m: &Match, turn: &Turn) -> Vec<Leaves> {
 /// How the turn's shot lands where it sends ways on from a hit: its kit's landing for its normal attack (which a shield
 /// or a cover special fires too), a chain for a chain special; `None` for every other special and where nothing shot.
 pub(crate) fn lands_as(m: &Match, turn: &Turn) -> Option<Landing> {
-    match &turn.play {
-        Play::Shot
-        | Play::Open
-        | Play::Special {
-            form: Form::Shield | Form::Cover,
-            ..
-        } => kit::kit(&m.names[turn.side.index()]).map(|k| k.attack.landing),
-        Play::Special { form: Form::Chain, .. } => Some(Landing::Chain),
-        _ => None,
+    if m.fires_attack(turn.index()) {
+        return kit::kit(&m.names[turn.side.index()]).map(|k| k.attack.landing);
     }
+    (shots::form_of(turn) == Some(Form::Chain)).then_some(Landing::Chain)
 }
 
 /// Where the head of the way `trace` is at `t`, its head leaving as `leaves` says, in a turn whose first hit lands on

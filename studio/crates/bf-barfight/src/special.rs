@@ -57,9 +57,10 @@ use crate::flight::{self, Path};
 use crate::geom::{add, dist, left_of, room, scale, sub, unit};
 use crate::kit::{Attack, Flight, Form, Kit, Special, Trick};
 use crate::page::{BALL_R, CELL, CoverPiece, PAGE_W, PieceKind};
+use crate::record::HitKind;
 use crate::shot::{
-    BITE_R, BLAST_EDGE, Contact, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, SEVERAL, Shot, Touch, Trace, facing,
-    fire, jump, lengths, share, spot, walk,
+    BITE_R, BLAST_EDGE, Contact, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, SEVERAL, Shot, Start, Touch, Trace,
+    facing, fire, jump, lengths, share, spot, walk,
 };
 use crate::world::{BallState, Pending, StatusKind, World};
 
@@ -301,16 +302,22 @@ impl<'w> Strike<'w> {
     /// Lands a shot on `slot` on what it touched: `damage` on a ball, or a bite of `bite` on cover; and its mark there.
     fn land(&mut self, slot: u8, (what, at): (Touch, [f64; 2]), damage: f64, bite: f64) {
         match what {
-            Touch::Ball(b) => self.shot.hit(slot, b, damage, at),
+            Touch::Ball(b) => self.shot.hit(HitKind::Own, slot, b, damage, at),
             Touch::Cover => self.shot.bite(slot, at, bite),
         }
         self.mark(slot, at, MARK_R);
     }
 
-    /// A trace of `flight` along `path`, with a contact at its end on `slot` where the way touched something.
+    /// A trace of `flight` along `path` from the shooter, with a contact at its end on `slot` where the way touched
+    /// something.
     fn trace(&mut self, flight: Flight, path: Path, slot: Option<u8>) {
         let contacts = slot.map(|slot| vec![(1.0, slot)]).unwrap_or_default();
-        self.shot.plan.traces.push(Trace { flight, path, contacts });
+        self.shot.plan.traces.push(Trace {
+            flight,
+            path,
+            contacts,
+            from: None,
+        });
     }
 
     /// Leaves a mark of radius `r` at `at` on `slot`; where the same mark is left already, it keeps the earlier slot.
@@ -369,24 +376,26 @@ impl<'w> Strike<'w> {
         };
         if let Some(b) = struck {
             for slot in eighths(n) {
-                self.shot.hit(slot, b, split(full, n), at);
+                self.shot.hit(HitKind::Own, slot, b, split(full, n), at);
             }
         }
-        self.around(middle, RING_R, struck, |edge| full * (1.0 - BLAST_EDGE * edge / RING_R));
+        self.around(HitKind::Ring, middle, RING_R, struck, |edge| {
+            full * (1.0 - BLAST_EDGE * edge / RING_R)
+        });
         self.shot.bite(0, middle, RING_BITE);
         self.mark(0, middle, RING_R);
     }
 
-    /// Hits on the one every live ball but the shooter and `struck` whose edge is within `r` of `middle`, each for
-    /// `damage` of how far its edge is, on its edge facing the middle.
-    fn around(&mut self, middle: [f64; 2], r: f64, struck: Option<usize>, damage: impl Fn(f64) -> f64) {
+    /// Hits on the one, as `kind`, every live ball but the shooter and `struck` whose edge is within `r` of `middle`,
+    /// each for `damage` of how far its edge is, on its edge facing the middle.
+    fn around(&mut self, kind: HitKind, middle: [f64; 2], r: f64, struck: Option<usize>, damage: impl Fn(f64) -> f64) {
         let world = self.shot.world;
         for (i, b) in world.balls.iter().enumerate() {
             let edge = (dist(middle, spot(b)) - BALL_R).max(0.0);
             if i == self.shot.shooter || Some(i) == struck || !b.alive() || edge > r {
                 continue;
             }
-            self.shot.hit(0, i, damage(edge), facing(spot(b), middle));
+            self.shot.hit(kind, 0, i, damage(edge), facing(spot(b), middle));
         }
     }
 
@@ -404,7 +413,7 @@ impl<'w> Strike<'w> {
         for (c, l) in walk.contacts.iter().zip(along) {
             let at = path.pts[c.at];
             match c.what {
-                Touch::Ball(b) => self.shot.hit(0, b, BEAM * self.unit, at),
+                Touch::Ball(b) => self.shot.hit(HitKind::Own, 0, b, BEAM * self.unit, at),
                 Touch::Cover => self.shot.bite(0, at, BITE_R),
             }
             contacts.push((share(l, length), 0));
@@ -430,6 +439,7 @@ impl<'w> Strike<'w> {
             flight: Flight::Straight,
             path,
             contacts,
+            from: None,
         });
     }
 
@@ -441,7 +451,7 @@ impl<'w> Strike<'w> {
             let softened = !self.passes_cover && self.behind_cover(middle);
             let damage = WAVE * if softened { SOFTENED } else { 1.0 } * self.unit;
             let at = facing(middle, [MIDDLE, middle[1]]);
-            self.shot.hit(eighth(k), b, damage, at);
+            self.shot.hit(HitKind::Own, eighth(k), b, damage, at);
             self.mark(eighth(k), at, MARK_R);
         }
     }
@@ -464,7 +474,7 @@ impl<'w> Strike<'w> {
         for (k, b) in self.enemies_by(|ball| dist(from, spot(ball))).into_iter().enumerate() {
             let [x, y] = self.shot.spot(b);
             let top = [x, y - BALL_R];
-            self.shot.hit(eighth(k), b, EVERY_BALL * self.unit, top);
+            self.shot.hit(HitKind::Own, eighth(k), b, EVERY_BALL * self.unit, top);
             self.mark(eighth(k), top, MARK_R);
         }
     }
@@ -488,11 +498,11 @@ impl<'w> Strike<'w> {
         if let Some(b) = struck {
             let top = [middle[0], middle[1] - BALL_R];
             for slot in eighths(n) {
-                self.shot.hit(slot, b, split(CRASH * self.unit, n), top);
+                self.shot.hit(HitKind::Own, slot, b, split(CRASH * self.unit, n), top);
             }
         }
         let splash = SPLASH * self.unit;
-        self.around(middle, SPLASH_R, struck, |_| splash);
+        self.around(HitKind::Splash, middle, SPLASH_R, struck, |_| splash);
         self.mark(0, middle, SPLASH_R);
     }
 
@@ -548,11 +558,20 @@ impl<'w> Strike<'w> {
             };
             let path = jump(from, self.shot.spot(next));
             let at = path.pts[path.pts.len() - 1];
+            let start = Start {
+                ball: chained[chained.len() - 1],
+                slot: slot.min(LAST_SLOT - 1),
+            };
             damage *= CHAIN_ON;
             slot = (slot + 1).min(LAST_SLOT);
-            self.shot.hit(slot, next, damage, at);
+            self.shot.hit(HitKind::Jump, slot, next, damage, at);
             self.mark(slot, at, MARK_R);
-            self.trace(Flight::Straight, path, Some(slot));
+            self.shot.plan.traces.push(Trace {
+                flight: Flight::Straight,
+                path,
+                contacts: vec![(1.0, slot)],
+                from: Some(start),
+            });
             chained.push(next);
         }
     }

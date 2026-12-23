@@ -219,10 +219,15 @@ fn turn_line(m: &Match, turn: &Turn) -> String {
             StatusKind::Frozen => effect_at(&mut effects, key).frozen = true,
             StatusKind::Weakened => effect_at(&mut effects, key).weakened = true,
             StatusKind::Shield => effect_at(&mut effects, key).domed = true,
-            StatusKind::Healed(hp) => effect_at(&mut effects, key).healed += hp,
+            StatusKind::Healed(hp) | StatusKind::Returned(hp) => effect_at(&mut effects, key).healed += hp,
             StatusKind::Pending => effect_at(&mut effects, key).pending = true,
-            // a thaw, a weakness spent and a dome breaking say nothing that the turn's words and its hits do not
-            StatusKind::Thawed | StatusKind::Recovered | StatusKind::ShieldBroken => {}
+            // a thaw, a weakness spent, a dome's end and a shell breaking say nothing that the turn's words and its hits
+            // do not
+            StatusKind::Thawed
+            | StatusKind::Recovered
+            | StatusKind::ShieldBroken
+            | StatusKind::ShieldGone
+            | StatusKind::Shell => {}
         }
     }
     let shown: Vec<String> = effects
@@ -298,14 +303,10 @@ mod tests {
         Hit {
             t: 30.0,
             ball,
-            by: 0,
             from_turn,
             damage,
-            friendly: false,
             popped,
-            shielded: false,
-            x: 0.0,
-            y: 0.0,
+            ..Hit::default()
         }
     }
 
