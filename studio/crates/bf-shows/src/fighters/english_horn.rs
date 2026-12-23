@@ -1119,6 +1119,8 @@ fn squares(s: &Strike) -> [([&'static str; 2], P, f64); 2] {
 }
 /// When each comes down, beats from the one.
 const DOWN: [f64; 2] = [-3.0, -2.0];
+/// When the square stamp is out of the picture again.
+const LEFT: f64 = DOWN[1] + 1.2;
 /// Half how wide and how high the square stamps are.
 const SQUARE: P = (3.9, 1.75);
 
@@ -1236,7 +1238,8 @@ fn three_stamps(fx: &mut Fx, s: &Strike) {
     let two = squares(s);
     // one stamp for the two of them: thump; a look at what it says; thump
     let high = 7.0;
-    let off_page = (two[1].1.0, two[1].1.1 + 9.0);
+    // (it leaves the picture, not only the page: so big and light a thing must not be gone all at once)
+    let off_page = (two[1].1.0, two[1].1.1 + 24.0);
     let place = |b: f64| -> (P, f64, f64) {
         let (one, other) = ((two[0].1, two[0].2), (two[1].1, two[1].2));
         if b < DOWN[0] {
@@ -1248,7 +1251,7 @@ fn three_stamps(fx: &mut Fx, s: &Strike) {
                 0.8 * high * eo(seg(b, DOWN[0] + 0.22, DOWN[0] + 0.5)) * (1.0 - ei(seg(b, DOWN[1] - 0.35, DOWN[1])));
             return (along(one.0, other.0, u), lerp(one.1, other.1, u), h);
         }
-        let u = ei(seg(b, DOWN[1] + 0.3, DOWN[1] + 0.95));
+        let u = ei(seg(b, DOWN[1] + 0.3, LEFT));
         (
             along(other.0, off_page, u),
             other.1 + 0.8 * u,
@@ -1259,7 +1262,7 @@ fn three_stamps(fx: &mut Fx, s: &Strike) {
         let c = two[i].1;
         fx.dust(c, SQUARE.0, seg(s.since(down), 0.001, 0.55), s.seed + i as u64);
     }
-    if s.b < DOWN[1] + 0.95 {
+    if s.b < LEFT {
         let (p, turned, h) = place(s.b);
         let comes = pop(s.on(-4.0, -3.6));
         let thumps: f64 = DOWN.map(|d| ring(s.since(d), 9.0, 0.16)).into_iter().sum();
