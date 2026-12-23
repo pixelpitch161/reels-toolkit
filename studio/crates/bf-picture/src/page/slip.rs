@@ -3,8 +3,9 @@
 //!
 //! - **The special's slip**: a torn strip in its side's ink with the shooter's ball, LV2, LV3 or LOW on a dark tag, and
 //!   the special's name. It shoots out from under the rail on its side as the special is fired, sways a little, swells
-//!   on the one, and is torn off a beat after it. Where it would hide a ball its shot is about it does all that at the
-//!   foot of the fight's room.
+//!   on the one, and is torn off a beat after it. Where it would hide the shooter or the ball aimed at it does all that at
+//!   the foot of the fight's room; and where it would hide a ball its blows land on it is torn off before the first of them:
+//!   its name has been read by then, and the blow is what everybody waits for.
 //! - **NEXT**: a small slip in its side's colour, stamped under the ball that shoots next on its turn's seventh beat,
 //!   an arrow up to the ball. It goes as that ball's turn starts.
 
@@ -41,6 +42,9 @@ const TAG_H: i32 = 20;
 /// torn off.
 const OUT: f64 = 0.15;
 const TORN: (f64, f64) = (1.0, 0.24);
+/// Where it would hide a blow it is torn off this many beats before the first one lands, or as much sooner as it takes to
+/// be gone by then.
+const TORN_EARLY: f64 = 0.5;
 /// How much it swells on the one.
 const SWELLS: f64 = 0.15;
 /// How many pixels of a ball's rim it may hide.
@@ -55,14 +59,15 @@ const STAMPED: f64 = 0.10;
 /// How far its arrow stands out of it, with its ink.
 const ARROW: f64 = 8.0;
 
-/// A special's slip: its side, its tag, its name's lines with the size of their letters, and how far it hangs from its
-/// place under the rail.
+/// A special's slip: its side, its tag, its name's lines with the size of their letters, how far it hangs from its place
+/// under the rail, and when it is torn off.
 struct Slip {
     side: Side,
     tag: &'static str,
     lines: Vec<String>,
     size: u32,
     off: (i32, i32),
+    torn: f64,
 }
 
 impl Slip {
@@ -83,6 +88,7 @@ impl Slip {
             lines,
             size,
             off: (0, 0),
+            torn: f64::INFINITY,
         })
     }
 
@@ -118,9 +124,11 @@ impl Slip {
         [x0, y0, x0 + self.wide().2, y0 + self.high()]
     }
 
-    /// The slip where it hangs through its turn `turn` of `pic`'s match: under the rail, or, where it would hide a ball
-    /// there that it hides less of at the foot of the fight's room, there.
+    /// The slip where it hangs through its turn `turn` of `pic`'s match: under the rail, or, where it would hide the shooter
+    /// or the ball aimed at there and hides less of them at the foot of the fight's room, there; until a beat after the one,
+    /// or, where it would hide a ball a blow lands on by then, until just before the first blow.
     fn hung(mut self, pic: &BarPicture, turn: &Turn) -> Slip {
+        let beat = pic.m.clock.bar / 4.0;
         let across = if self.side == Side::A {
             0
         } else {
@@ -129,33 +137,64 @@ impl Slip {
         let foot = (across, FOOT - self.high() - TOP);
         // (the widest reach under the phone's buttons there)
         let fits = self.wide().2 <= SAFE_BUTTONS.0 - SAFE.0;
-        let hides = self.hides(pic, turn, (0, 0));
-        if fits && hides > HIDES && self.hides(pic, turn, foot) < hides {
-            self.off = foot;
+        let aims = |off| self.hides(pic, off, (turn.t_aim + OUT, turn.t_one), |t| before(turn, t));
+        let blows = |off| {
+            self.hides(pic, off, (turn.t_one, turn.t_one + TORN.0 * beat), |t| {
+                struck(turn, t, beat)
+            })
+        };
+        let (mut off, mut hidden) = ((0, 0), (aims((0, 0)), blows((0, 0))));
+        if fits && (hidden.0 > HIDES || hidden.1 > HIDES) {
+            let there = (aims(foot), blows(foot));
+            let better = if (hidden.0 - there.0).abs() > HIDES {
+                there.0 < hidden.0
+            } else {
+                there.1 < hidden.1
+            };
+            if better {
+                (off, hidden) = (foot, there);
+            }
         }
+        let first = (turn.hits.iter().map(|h| h.t))
+            .filter(|&t| t >= turn.t_one)
+            .fold(turn.t_one + beat, f64::min);
+        let early = (TORN_EARLY * beat).max(TORN.1);
+        let torn = if hidden.1 > HIDES {
+            first - early
+        } else {
+            turn.t_one + TORN.0 * beat
+        };
+        // (K.O.! slams in where it hangs)
+        let ko = (pic.m.t_ko).filter(|&t| t >= turn.t_one && t < turn.t_end);
+        let torn = ko.map_or(torn, |ko| torn.min(ko - early));
+        (self.off, self.torn) = (off, torn);
         self
     }
 
-    /// The most pixels it hides of a ball that its turn is about, hanging `off` its place under the rail: of the shooter
-    /// and the ball aimed at until the one, then of those struck. Looked at every half beat.
-    fn hides(&self, pic: &BarPicture, turn: &Turn, off: (i32, i32)) -> f64 {
+    /// The most pixels it hides of one of the balls `about` gives for a moment, hanging `off` its place under the rail, from
+    /// the first to the second of `times`. Looked at every quarter beat.
+    fn hides(
+        &self,
+        pic: &BarPicture,
+        off: (i32, i32),
+        (from, to): (f64, f64),
+        about: impl Fn(f64) -> Vec<usize>,
+    ) -> f64 {
         let m = &pic.m;
-        let beat = m.clock.bar / 4.0;
         let [x0, y0, x1, y1] = self.on(off).map(f64::from);
-        let mut most = 0.0_f64;
-        for k in 0..=10 {
-            let t = (turn.t_aim + f64::from(k) * beat / 2.0).max(turn.t_aim + OUT);
+        let step = m.clock.bar / 16.0;
+        let steps = ((to - from) / step).ceil().max(0.0) as u32;
+        let hidden = |t: f64| {
             let view = pic.camera(t);
-            let aimed = turn.aim.as_ref().map(|aim| aim.ball);
-            let before = turn.ball.into_iter().chain(aimed).filter(|_| t < turn.t_one);
-            let struck = (turn.hits.iter()).filter(|h| h.t <= t && !h.popped).map(|h| h.ball);
-            for ball in before.chain(struck) {
+            let far = |ball: usize| {
                 let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
-                let off = dmath::hypot(x - x.clamp(x0, x1), y - y.clamp(y0, y1));
-                most = most.max(drawn_r(view.2) - off);
-            }
-        }
-        most
+                drawn_r(view.2) - dmath::hypot(x - x.clamp(x0, x1), y - y.clamp(y0, y1))
+            };
+            about(t).into_iter().map(far).fold(0.0, f64::max)
+        };
+        (0..=steps)
+            .map(|k| hidden((from + f64::from(k) * step).min(to)))
+            .fold(0.0, f64::max)
     }
 
     /// Paints it in its place under the rail, with its ball from `pic`, and says where its words are.
@@ -259,6 +298,20 @@ fn set(name: &str) -> (Vec<String>, u32) {
     }
 }
 
+/// The balls the turn `turn` is about at `t` as it aims: its shooter and the ball aimed at.
+fn before(turn: &Turn, t: f64) -> Vec<usize> {
+    let aimed = turn.aim.as_ref().map(|aim| aim.ball);
+    turn.ball.into_iter().chain(aimed).filter(|_| t < turn.t_one).collect()
+}
+
+/// The balls the turn's blows are about at `t`: each from a `beat` before its first one, and until a beat after its last.
+fn struck(turn: &Turn, t: f64, beat: f64) -> Vec<usize> {
+    (turn.hits.iter())
+        .filter(|h| h.t >= turn.t_one && (h.t - beat..=h.t + beat).contains(&t))
+        .map(|h| h.ball)
+        .collect()
+}
+
 /// The turn whose special's slip shows at `t` in `pic`'s match, and the slip.
 fn showing(pic: &BarPicture, t: f64) -> Option<(&Turn, Slip)> {
     let m = &*pic.m;
@@ -266,7 +319,8 @@ fn showing(pic: &BarPicture, t: f64) -> Option<(&Turn, Slip)> {
     let gone = |turn: &Turn| turn.t_one + TORN.0 * beat + TORN.1;
     let turn = m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn))?;
     let slip = Slip::of(turn).filter(|_| m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat))?;
-    Some((turn, slip.hung(pic, turn)))
+    let slip = slip.hung(pic, turn);
+    (t < slip.torn + TORN.1).then_some((turn, slip))
 }
 
 /// The box the slip that shows at `t` hangs in, with its ink: no number of a blow stands there.
@@ -290,7 +344,7 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
         f64::from(TOP) + f64::from(slip.high()) / 2.0,
     );
     let place = (f64::from(slip.off.0), f64::from(slip.off.1));
-    let (u, off) = (t - turn.t_aim, t - turn.t_one - TORN.0 * beat);
+    let (u, off) = (t - turn.t_aim, t - slip.torn);
     if off >= 0.0 {
         // torn off: it drops and tumbles out at its side
         let v = off / TORN.1;
@@ -437,6 +491,7 @@ mod tests {
                 lines,
                 size,
                 off: (0, 0),
+                torn: 0.0,
             };
             assert!(size >= 2 && slip.lines.len() <= 2, "{name}");
             assert!(slip.wide().2 <= SAFE.2 - SAFE.0, "{name}: {} wide", slip.wide().2);

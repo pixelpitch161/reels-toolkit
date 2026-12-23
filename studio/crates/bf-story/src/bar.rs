@@ -98,8 +98,6 @@ pub struct TurnMark {
     pub ko: bool,
     /// Whether its shot touched cover and no ball.
     pub cover_only: bool,
-    /// Whether its shot flew through a hole its side opened on purpose in an earlier turn and hit an enemy ball (SR1).
-    pub through_hole: bool,
     /// Whether the side lost the turn: its only live balls were frozen, and nobody shot.
     pub lost: bool,
 }
@@ -272,7 +270,6 @@ pub fn bar_story(m: &Match) -> Story {
             special,
             ko: ko_from == Some(turn.n),
             cover_only: turn.ball.is_some() && t.hits == 0 && turn.traces.iter().any(|tr| !tr.contacts.is_empty()),
-            through_hole: turn.through_hole,
             lost: turn.play == Play::Lost,
         });
     }

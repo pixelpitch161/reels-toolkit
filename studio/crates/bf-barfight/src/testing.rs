@@ -10,11 +10,7 @@ use crate::world::{BallState, World};
 pub(crate) const SHOOTER: [f64; 2] = [121.0, 321.0];
 
 /// Who bites: side A in turn 7.
-pub(crate) const OWNER: Owner = Owner {
-    side: Side::A,
-    turn: 7,
-    on_purpose: false,
-};
+pub(crate) const OWNER: Owner = Owner { side: Side::A, turn: 7 };
 
 /// A ball of `side` with 333 HP at `at`, nothing on it.
 pub(crate) fn ball(side: Side, idx: u8, [x, y]: [f64; 2]) -> BallState {

@@ -28,12 +28,13 @@ use super::{BarArt, BarPicture};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{H, SAFE_BUTTONS, W, ease};
+use crate::config::{H, SAFE_BUTTONS, W, ease, safe_overshoot};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
-/// The headline: its letters, its middle, how wide it may be, and the smaller sizes a long name takes. A name too long
-/// for them all stands on a line of its own over WIN: the size and the rows of the two.
+/// The headline: its letters, its middle, and the smaller sizes a long name takes to stay in the safe zone as it punches. A
+/// name too long for them all stands on a line of its own over WIN: the size of the two, how much smaller a name is tried
+/// that is too long for that as well, and the rows.
 const HEADLINE: Poster = Poster {
     size: 57.0,
     wide: 0.80,
@@ -44,9 +45,8 @@ const HEADLINE: Poster = Poster {
     tones: [INK; 5],
 };
 const HEADLINE_AT: (f64, f64) = (180.0, 141.0);
-const HEADLINE_W: i32 = 310;
 const SMALLER: [f64; 2] = [47.0, 38.0];
-const TWO_LINES: (f64, [f64; 2]) = (38.0, [119.0, 155.0]);
+const TWO_LINES: (f64, f64, [f64; 2]) = (38.0, 0.97, [119.0, 155.0]);
 /// How the headline lands: how much too big it is and for how long; and its punch on every beat.
 const LANDS: (f64, f64) = (0.32, 0.09);
 const PUNCH: (f64, f64) = (0.03, 0.07);
@@ -226,7 +226,10 @@ impl Photo {
                 ..*letters
             };
             let on = big.write(img, words, *at, 1.0);
-            note(log, on, words);
+            // (as it lands nobody reads it yet)
+            if u >= LANDS.1 {
+                note(log, on, words);
+            }
         }
         if let Some(asked) = times.ask {
             let u = (t - asked) / beat;
@@ -359,22 +362,25 @@ fn headline(name: &str, balls: usize, tones: Tones) -> Vec<(String, Poster, (f64
         tones,
         ..HEADLINE
     };
+    let safe = |letters: Poster, words: &str, at: (f64, f64)| {
+        let size = letters.size * (1.0 + PUNCH.0);
+        let [x0, y0, x1, y1] = Poster { size, ..letters }.takes(words, at);
+        safe_overshoot(x0, y0, x1, y1) == 0
+    };
     let fits = [HEADLINE.size, SMALLER[0], SMALLER[1]]
         .into_iter()
-        .find(|&size| set(size).width(&whole) <= HEADLINE_W);
-    match fits {
-        Some(size) => vec![(whole, set(size), HEADLINE_AT)],
-        None => {
-            let (size, rows) = TWO_LINES;
-            let flat = Poster { arc: -3.0, ..set(size) };
-            let wide = f64::from(flat.width(name));
-            let size = size.min(size * f64::from(HEADLINE_W) / wide);
-            vec![
-                (name.to_string(), Poster { size, ..flat }, (HEADLINE_AT.0, rows[0])),
-                (win.to_string(), flat, (HEADLINE_AT.0, rows[1])),
-            ]
-        }
+        .find(|&size| safe(set(size), &whole, HEADLINE_AT));
+    if let Some(size) = fits {
+        return vec![(whole, set(size), HEADLINE_AT)];
     }
+    let (size, smaller, rows) = TWO_LINES;
+    let [first, second] = rows.map(|y| (HEADLINE_AT.0, y));
+    let flat = Poster { arc: -3.0, ..set(size) };
+    let mut named = flat;
+    while !safe(named, name, first) && named.size > 1.0 {
+        named.size *= smaller;
+    }
+    vec![(name.to_string(), named, first), (win.to_string(), flat, second)]
 }
 
 /// A side's ink as poster letters wear it: a dark foot, its colour, and lighter and lighter tones of it.
@@ -609,4 +615,41 @@ fn mat() -> Mat {
 /// Files the word `word` on the box `b` in the draw log.
 fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], word: &str) {
     log.note(x0, y0, x1, y1, Kind::Label, word);
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_barfight::kit::KITS;
+    use bf_core::roster::shown_name;
+
+    use super::*;
+
+    /// The winners' line fits, whoever wins: for each of the fighters, alone and as a team, every line of it is inside the
+    /// phone's safe zone at its biggest, on a beat's punch, and big enough to be read across a room.
+    #[test]
+    fn every_winners_line_fits() {
+        for (kit, balls) in KITS.iter().flat_map(|kit| [(kit, 1), (kit, 3)]) {
+            let name = team_name(&opening::clean(shown_name(kit.fighter), 40), balls);
+            let lines = headline(&name, balls, HEADLINE.tones);
+            let words: Vec<&str> = lines.iter().map(|(words, ..)| words.as_str()).collect();
+            assert_eq!(
+                words.join(" "),
+                format!("{name} WIN{}", if balls > 1 { "" } else { "S" })
+            );
+            for (words, letters, at) in &lines {
+                let most = Poster {
+                    size: letters.size * (1.0 + PUNCH.0),
+                    ..*letters
+                };
+                let [x0, y0, x1, y1] = most.takes(words, *at);
+                assert_eq!(
+                    safe_overshoot(x0, y0, x1, y1),
+                    0,
+                    "{words} at {:.0}: {x0} to {x1}",
+                    letters.size
+                );
+                assert!(letters.size >= 20.0, "{words}: {:.0}", letters.size);
+            }
+        }
+    }
 }

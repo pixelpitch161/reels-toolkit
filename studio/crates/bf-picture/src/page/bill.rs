@@ -150,12 +150,12 @@ const ASK_GOES: f64 = 0.35;
 
 /// How the tearing goes, in beats: how long the halves fly, and when after the tear the balls start to drop and how
 /// long they take.
-const HALVES_FLY: f64 = 0.6;
+const HALVES_FLY: f64 = 0.7;
 const BALLS_DROP: (f64, f64) = (0.04, 0.55);
 /// From when until when in its fall a ball's glass fills with its side's soda.
 const POURED: (f64, f64) = (0.25, 0.85);
 /// How many beats after the tear the balls have all landed and the halves have gone.
-pub(super) const TORN_AFTER: f64 = 0.6;
+pub(super) const TORN_AFTER: f64 = 0.7;
 /// How many seconds the next bill takes to push the last picture up and out.
 const PUSHED_IN: f64 = 0.22;
 
@@ -1001,7 +1001,9 @@ fn torn(whole: &Layer, way: f64) -> Layer {
 /// foot.
 fn fly(img: &mut Rgb8, half: &Layer, way: f64, v: f64) {
     let by = (
-        way * (10.0 + 330.0 * dmath::pow(v, 1.7)),
+        // (nearly as fast at first as at last, and just out as it ends: so much paper leaving in one frame would be a
+        // flash)
+        way * (10.0 + 230.0 * dmath::pow(v, 1.2)),
         if way < 0.0 { -26.0 * v } else { 15.6 * v },
     );
     let about = (W as f64 / 2.0 + 90.0 * way, 560.0);

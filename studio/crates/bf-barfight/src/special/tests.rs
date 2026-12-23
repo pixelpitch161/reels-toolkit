@@ -184,6 +184,30 @@ fn what_falls_from_above() {
     assert_eq!(plan(&alone, &walks, [400.0, 321.0]).hits.len(), 3);
 }
 
+/// Who lies under a crash as wide as BASS DROP's record is splashed, also where its edge is farther off than a plain
+/// crash's splash reaches; and the last blow of one that walks (SUDDEN DEATH's volley) leaves the last ball but one a last sip,
+/// whatever the spread, but pops the last.
+#[test]
+fn a_wide_record_and_a_last_sip() {
+    // the edge 110 from the middle of the crash
+    let w = duel(&[[400.0, 321.0], [400.0 + 110.0 + BALL_R, 321.0]], &[]);
+    let crash = special(Form::Crash, &[(0, 2.0)]);
+    assert_eq!(plan(&w, &crash, [400.0, 321.0]).hits.len(), 1);
+    let p = plan(&w, &done(crash, Manner::Splashes), [400.0, 321.0]);
+    assert_eq!(hits(&p), [(0, 1, 2.0, Own), (1, 2, 0.5, Splash)]);
+
+    let walks = done(special(Form::Crash, &[(0, 0.2), (1, 0.2), (2, 2.0)]), Manner::Walks);
+    let mut w = duel(&[[400.0, 321.0], [500.0, 321.0]], &[]);
+    w.balls[1].hp = 150.0;
+    let took = |w: &World| {
+        let p = plan(w, &walks, [400.0, 321.0]);
+        (p.hits.iter().filter(|h| h.ball == 1)).map(|h| h.damage).sum::<f64>()
+    };
+    assert!((1.15 * took(&w) - 148.0).abs() < 1e-6, "{}", took(&w));
+    w.balls[2].hp = 0.0;
+    assert!(took(&w) > 150.0, "the last ball goes");
+}
+
 /// A sweep strikes every enemy within 40 degrees of its aim once, the aimed one first, through everything. One across takes
 /// all on a line instead, one over all every ball; several beats strike each ball, or go round them one by one.
 #[test]

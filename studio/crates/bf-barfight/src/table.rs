@@ -1067,23 +1067,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabassoon (Woodwinds): U-bend, pipes with bends
+    // Contrabassoon (Woodwinds): Lefty loosey, a pipe wrench turns the ball like a nut, and the main under it blows
     Kit {
         fighter: "CONTRABASSOON",
         attack: Attack {
-            name: "U-bend",
-            flight: Flight::Steps,
+            name: "Lefty loosey",
+            flight: Flight::Straight,
             landing: Landing::Plain,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // WATER KEY: a spray of water over an area
+            // FISHBOWL: a giant tap fills the ball to the brim and drops a goldfish in: it skips its next turn
             Special {
                 level: Level::Lv2,
-                name: "WATER KEY",
-                form: Form::Fan,
-                beats: &[(0, 0.8)],
+                name: "FISHBOWL",
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1091,12 +1091,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HOT PIPES: two shots, the second twice as hard
+            // THERE’S YOUR PROBLEM: knocked into a folded pipe, where it sticks; the pipe swells and shoots it out, twice as hard
             Special {
                 level: Level::Lv3,
-                name: "HOT PIPES",
+                name: "THERE’S YOUR PROBLEM",
                 form: Form::TwoShots,
-                beats: &[(0, 0.6), (2, 1.2)],
+                beats: &[(0, 0.6), (4, 1.2)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1104,12 +1104,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FIVE AND A HALF METRES: the pipe unfolds across the page, through everything
+            // ROYAL FLUSH: it pulls the chain: every enemy ball goes down the drain and falls from the sky
             Special {
                 level: Level::Low,
-                name: "FIVE AND A HALF METRES",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "ROYAL FLUSH",
+                form: Form::EveryBall,
+                beats: &[(0, 0.9)],
                 power: 1.25,
                 ignore_cover: true,
                 weaken: false,
@@ -2240,47 +2240,47 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Timpani (Percussion): Two kettles, two at once
+    // Timpani (Percussion): Abduction, lifted in its light, dropped on the one, and the cow comes after
     Kit {
         fighter: "TIMPANI",
         attack: Attack {
-            name: "Two kettles",
+            name: "Abduction",
             flight: Flight::Curve,
             landing: Landing::Area { r: 100.0 },
             beats: &[(0, 0.575), (1, 0.575)],
-            lobs: false,
+            lobs: true,
         },
         specials: [
-            // PEDAL SLIDE: the pitch slides up and the ring grows as it goes
+            // HOLY COW: pulled up over all cover, stirred with a cow, and down it comes: a cow, and her landing rings out wide
             Special {
                 level: Level::Lv2,
-                name: "PEDAL SLIDE",
+                name: "HOLY COW",
                 form: Form::BigRing,
                 beats: &[(0, 1.7)],
                 power: 1.0,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
                 how: None,
             },
-            // CROSS-STICKING: crossed sticks: two kettles at once
+            // CROP CIRCLE: comes in over all cover, draws its landing pad in the wheat with the enemy, parks on it, and parks again
             Special {
                 level: Level::Lv3,
-                name: "CROSS-STICKING",
+                name: "CROP CIRCLE",
                 form: Form::TwoShots,
                 beats: &[(0, 0.9), (2, 0.9)],
                 power: 1.0,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
                 how: None,
             },
-            // FULL SET: every kettle: a boom on every enemy ball
+            // MOTHERSHIP: a drum as wide as the page takes every enemy ball away, and they fall out of the sky
             Special {
                 level: Level::Low,
-                name: "FULL SET",
+                name: "MOTHERSHIP",
                 form: Form::EveryBall,
                 beats: &[(0, 0.9)],
                 power: 1.25,
@@ -2606,7 +2606,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: None,
+                how: Some(Manner::Splashes),
             },
         ],
         power: 1.0,

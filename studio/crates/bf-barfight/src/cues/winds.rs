@@ -12,13 +12,13 @@ pub(super) const WINDS: [Row; 50] = [
         fighter: "TRUMPET",
         winds: [
             // Valve combo
-            Wind::from(&[A1, A2, A3], A4),
+            Wind::from(&[A1N, A2, A2N], A4),
             // FANFARE
-            Wind::from(&[A1, A2, A3, A4], A4),
+            Wind::from(&[A1, A2, A3], A4),
             // DOUBLE TONGUE
-            Wind::from(&[A1, A3, A3N], A4N),
+            Wind::from(&[A1, A2, A3, A4], A4N),
             // HIGH C
-            Wind::from(&[A1], A4N),
+            Wind::from(&[A1, A2, A3, A4], A4N),
         ],
     },
     Row {
@@ -122,7 +122,7 @@ pub(super) const WINDS: [Row; 50] = [
             // IDENTITY CRISIS
             Wind::by_path(&[A1, A2]),
             // NOT A TUBA
-            Wind::from(&[A2, A3], A4),
+            Wind::from(&[A2, A3, A3N], A4),
         ],
     },
     Row {
@@ -271,14 +271,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASSOON",
         winds: [
-            // U-bend
-            Wind::from(&[A1], A2),
-            // WATER KEY
-            Wind::by_path(&[A1]),
-            // HOT PIPES
-            Wind::by_path(&[A1, A2, A3]),
-            // FIVE AND A HALF METRES
-            Wind::by_path(&[A1]),
+            // Lefty loosey
+            Wind::from(&[A1N, A3, A3N, A4], A2),
+            // FISHBOWL
+            Wind::from(&[A1, A1N, A3, A3N, A4], A2),
+            // THERE’S YOUR PROBLEM
+            Wind::from(&[A1N, A2, A2N, A4], A3),
+            // ROYAL FLUSH
+            Wind::from(&[A1N, A2, A3N, A4], A4N),
         ],
     },
     Row {
@@ -557,14 +557,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TIMPANI",
         winds: [
-            // Two kettles
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // PEDAL SLIDE
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // CROSS-STICKING
-            Wind::from(&[A1, A2, A3], A4),
-            // FULL SET
-            Wind::from(&[A1, A2, A3, A4], A3),
+            // Abduction
+            Wind::from(&[A1N, A2, A3], A2N),
+            // HOLY COW
+            Wind::from(&[A1N, A2, A3N, A4], A2N),
+            // CROP CIRCLE
+            Wind::from(&[A1N, A2, A3, A4], A2N),
+            // MOTHERSHIP
+            Wind::from(&[A1N, A2, A3, A3N], A2),
         ],
     },
     Row {
