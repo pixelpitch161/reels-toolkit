@@ -7,7 +7,7 @@
 use bf_core::event::Event;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -18,6 +18,7 @@ mod act;
 #[path = "../../vibraphone/draw.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod draw;
+mod end;
 mod grip;
 mod guitar;
 mod kit;
@@ -27,6 +28,7 @@ mod smash;
 mod tuning;
 
 use act::{Act, Ball, Poses, Scene};
+use end::End;
 use grip::Press;
 use kit::ss;
 use lost::Lost;
@@ -53,6 +55,7 @@ pub(super) struct PickLook {
     tuning: Tuning,
     press: Press,
     lost: Lost,
+    end: End,
 }
 
 impl PickLook {
@@ -80,6 +83,7 @@ impl PickLook {
             l.man.read(e);
         }
         l.man.finish(p);
+        l.end = End::of(p, k, l.man.has_it(), l.smash.began_to_tell());
         Some(l)
     }
 
@@ -146,6 +150,14 @@ impl PickLook {
             }
             return;
         }
+        if phase == Phase::Tail && kk == self.k && kk == p.win {
+            let (_, sx, sy) = self.end.moves(t);
+            if (sx, sy) != (1.0, 1.0) {
+                st.sx = Some(sx);
+                st.sy = Some(sy);
+            }
+            return;
+        }
         if phase != Phase::Fight {
             return;
         }
@@ -171,6 +183,9 @@ impl PickLook {
 
     /// Who flies turns over.
     pub(super) fn ball(&self, p: &PictureCtx, kk: usize, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if t >= p.t_hs && kk == self.k && kk == p.win {
+            return (glass, roll + self.end.moves(t).0);
+        }
         if t < p.show.grid.t_fight || t >= p.t_hs {
             return (glass, roll);
         }
@@ -199,7 +214,7 @@ impl PickLook {
     }
 
     pub(super) fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
-        self.acts(p, t).any(|a| a.hides_hp(p.fx_clock(t), kk == self.k))
+        kk == self.k && self.end.hides_hp(t) || self.acts(p, t).any(|a| a.hides_hp(p.fx_clock(t), kk == self.k))
     }
 
     pub(super) fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
@@ -253,10 +268,18 @@ impl PickLook {
         }
     }
 
-    pub(super) fn after_grade(&self, _p: &PictureCtx, _img: &mut Pic, _f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {}
+    /// What is left of him when he has lost.
+    pub(super) fn shards() -> Vec<String> {
+        end::parts()
+    }
+
+    /// One piece of it; whether it is one of these.
+    pub(super) fn draw_shard(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64, size: f64) -> bool {
+        end::part(arr, cam, kind, pos, rot, size)
+    }
 
     /// What sits on a ball: over its health ring, which is drawn after everything else.
-    pub(super) fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>) {
+    pub(super) fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if f.t < p.show.grid.count[0].0 {
             return;
         }
@@ -273,6 +296,8 @@ impl PickLook {
             self.man.pick(&s, &mut arr, self.smash.preens(t));
             self.man.holds(&s, &mut arr, self.smash.stroke(t));
             self.man.asks(&s, &mut arr);
+        } else {
+            self.end.draw(&s, &mut arr, drawn);
         }
         for (a, b) in arr.data.iter().zip(&mut img.data) {
             // (a cast stops at 0 and 255 by itself)

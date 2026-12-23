@@ -453,6 +453,9 @@ impl AcousticLook {
 
 impl Look for AcousticLook {
     fn shards(&self) -> Vec<String> {
+        if self.form2.is_some() {
+            return pick::PickLook::shards();
+        }
         // ['string'] * 6 + ['top'] * 5 + ['side'] * 3 + ['fret'] * 3
         [("string", 6), ("top", 5), ("side", 3), ("fret", 3)]
             .iter()
@@ -558,6 +561,10 @@ impl Look for AcousticLook {
         }
     }
 
+    fn shards_behind(&self) -> bool {
+        self.form2.is_some()
+    }
+
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         self.form2.as_ref().is_some_and(|l| l.hides_hp(p, kk, t))
     }
@@ -582,10 +589,10 @@ impl Look for AcousticLook {
         img: &mut Img<u8>,
         _log: &mut DrawLog,
         f: &FrameCtx<'_>,
-        _drawn: &[bf_picture::look::DrawnBall],
+        drawn: &[bf_picture::look::DrawnBall],
     ) {
         if let Some(l) = &self.form2 {
-            l.after_post(p, img, f);
+            l.after_post(p, img, f, drawn);
         }
     }
 
@@ -809,10 +816,7 @@ impl Look for AcousticLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
-        if let Some(l) = &self.form2 {
-            return l.after_grade(p, img, f, drawn);
-        }
-        if p.bold {
+        if p.bold && self.form2.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -912,6 +916,9 @@ impl Look for AcousticLook {
         size: f64,
         curl: f64,
     ) {
+        if self.form2.is_some() && pick::PickLook::draw_shard(arr, cam, kind, pos, rot, size) {
+            return;
+        }
         let (sx, sz) = (pos[0], pos[2]);
         let d = [dmath::cos(rot), dmath::sin(rot)];
         let nn = [-d[1], d[0]];

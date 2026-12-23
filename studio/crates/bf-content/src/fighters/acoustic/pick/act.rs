@@ -163,11 +163,6 @@ impl<'a> Scene<'a> {
         self.ball_r(q) / 30.0
     }
 
-    /// The enemy's colour.
-    pub(super) fn foe_col(&self) -> V3 {
-        self.p.col[1 - self.k]
-    }
-
     /// +1 if he faces the right of the picture, -1 the left.
     pub(super) fn faces(&self) -> f64 {
         let w = super::kit::dirv(self.pose.th);

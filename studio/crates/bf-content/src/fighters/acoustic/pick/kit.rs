@@ -12,7 +12,7 @@ use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
 
 pub(super) use super::draw::{
-    P2, W2, along, arc, deep, dim, dirv, dist, fill, lerp, lerp_p, lerp2, line, mix, oval, polar, pop, ppu, puff, put, px, rnd, round, shadow, spring, ss, star,
+    P2, W2, arc, deep, dim, dirv, dist, fill, lerp, lerp_p, lerp2, line, mix, polar, pop, ppu, puff, put, px, rnd, round, shadow, spring, ss, star,
 };
 
 /// The outline of everything of his, nearly black brown; the cream line inside it; fresh, broken wood.
@@ -20,8 +20,6 @@ pub(super) const OUT: V3 = [34.0, 16.0, 12.0];
 pub(super) const CREAM: V3 = [252.0, 240.0, 214.0];
 pub(super) const FRESH: V3 = [252.0, 228.0, 180.0];
 pub(super) const WHITE: V3 = [255.0, 255.0, 255.0];
-/// The lost pick's red; the words' yellow, light and dark; the words' green.
-pub(super) const RED: V3 = [232.0, 40.0, 44.0];
 pub(super) const YELLOW: [V3; 2] = [[255.0, 226.0, 110.0], [255.0, 196.0, 48.0]];
 pub(super) const GREEN: [V3; 2] = [[160.0, 226.0, 130.0], [104.0, 192.0, 88.0]];
 pub(super) const PAPER: [V3; 2] = [[255.0, 250.0, 236.0], [246.0, 232.0, 204.0]];
@@ -201,15 +199,6 @@ impl Stamp {
             if *on {
                 *p = None;
             }
-        }
-    }
-
-    /// What is coloured.
-    pub(super) fn covers(&self) -> Mask {
-        Mask {
-            w: self.w,
-            h: self.h,
-            on: self.px.iter().map(Option::is_some).collect(),
         }
     }
 

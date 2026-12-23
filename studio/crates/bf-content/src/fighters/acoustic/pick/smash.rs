@@ -25,7 +25,6 @@ const THINGS: [&str; 8] = ["dust_bunny", "keys", "sock", "gnome", "toaster", "sa
 const GNOME: usize = 3;
 /// Beats before the blow its shadow shows; the blow's own swing; from the blow to the slam.
 const SHADOW: f64 = 2.0;
-const DOWN: f64 = 0.25;
 /// Beats a thing lies about, and a guitar's pieces.
 const LIES: f64 = 9.0;
 
@@ -285,7 +284,7 @@ impl Smash {
             return None;
         }
         g.burst
-            .map(|(t, at, u)| (t, at, u, 1.3))
+            .map(|(t, at, u)| (t, at, u, if u == [0.0, 0.0] { 0.0 } else { 1.3 }))
             .or(g.off.filter(|o| o.2 > 0).map(|(t, at, _)| (t, at, [0.0, 0.0], 0.0)))
     }
 }
@@ -392,6 +391,17 @@ impl Act for Smash {
     fn finish(&mut self, p: &PictureCtx, k: usize) {
         self.beat = p.show.grid.beat;
         self.foe = p.col[1 - k];
+        // the last one does not outlive the fight: it goes to pieces with whoever is beaten, or he puts it away
+        let t = p.fx_clock(p.t_hs);
+        let lost = k == p.lose;
+        if let Some(g) = self.all.last_mut().filter(|g| g.over() > t) {
+            if g.worn(t) {
+                g.burst = Some((t, p.p_ko[1 - k], [0.0, 0.0]));
+            } else if g.held(t) && lost {
+                g.burst = Some((t, p.p_ko[k], [0.0, 0.0]));
+            }
+            g.next = g.next.min(t);
+        }
     }
 
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {

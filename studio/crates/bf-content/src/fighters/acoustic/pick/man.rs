@@ -20,7 +20,7 @@ const TOSS: f64 = 1.0;
 /// The same when somebody knocks it off (beats).
 const KNOCK: f64 = 1.0;
 /// How high it goes (pixels) and how often it turns over.
-const HIGH: f64 = 60.0;
+pub(super) const HIGH: f64 = 60.0;
 
 /// What the picture knows of him.
 #[derive(Clone, Debug, Default)]
@@ -65,6 +65,11 @@ impl Man {
     /// Whether the pick is on his head at `t` (or on its way there).
     pub(super) fn wears(&self, t: f64) -> bool {
         !self.off.iter().any(|o| (o.0..o.1).contains(&t))
+    }
+
+    /// Whether he has the pick in his hand.
+    pub(super) fn has_it(&self) -> bool {
+        self.found.is_some()
     }
 
     /// Where it sits: on the ball whose middle is `c`, `r` its radius without the ring, `sy` how it is squashed.
