@@ -1063,7 +1063,8 @@ fn ill_wind(fx: &mut Fx, s: &Strike) {
     let d = s.dir();
     let c = cloud_at(s);
     // it comes in shivering. aah: it breathes in; false alarm, it looks round, relieved; AAAH
-    let comes = pop(s.on(-4.0, -3.6)) * (1.0 - ei(s.on(2.7, 3.3)));
+    // (so big and pale a face takes its time to grow, or the whole picture would jump)
+    let comes = pop(s.on(-4.0, -3.2)) * (1.0 - ei(s.on(2.7, 3.3)));
     let first = eio(s.on(-3.1, -2.45)) * (1.0 - eo(s.on(-2.35, -2.1)));
     let second = eio(s.on(-1.5, TCHOO - 0.12)) * (1.0 - s.on(TCHOO, TCHOO + 0.06));
     let out = eo(s.on(TCHOO - 0.06, TCHOO + 0.08)) * (1.0 - eio(s.on(0.6, 1.1)));

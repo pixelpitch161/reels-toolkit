@@ -20,8 +20,8 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(crystal_cobra).hit(BITE),
-    lv2: Act::new(flutter_tongue).marks(board).hit(BITE),
-    lv3: Act::new(snake_dance).marks(foil).hit(Hit { star: 0.0, ..BITE }),
+    lv2: Act::new(flutter_tongue).marks(board).hit(PHUT),
+    lv3: Act::new(snake_dance).marks(foil).hit(PHUT),
     low: Act::new(king).marks(torn).hit(BURST),
     ..Show::STUB
 };
@@ -31,6 +31,10 @@ const BITE: Hit = Hit {
     chips: 0.5,
     ..Hit::FULL
 };
+
+/// A dart's, and a clef's: no star, for with it comes a special's frame of ink, which makes the whole picture jump where
+/// the camera is as near as here.
+const PHUT: Hit = Hit { star: 0.0, ..BITE };
 
 /// The king's blows: paper bursts under the ball. (A small star: the head that comes up is the show.)
 const BURST: Hit = Hit {
