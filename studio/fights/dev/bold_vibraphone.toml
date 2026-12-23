@@ -3,7 +3,7 @@ app_version = "0.1.0"
 fighters = ["VIBRAPHONE", "TARGET DUMMY"]
 arena = "ring"
 handicap = [1.0, 1.0]
-dmg_scale = 1.0
+dmg_scale = 0.45
 tempo_bpm = 140.0
 seed = 2
 
