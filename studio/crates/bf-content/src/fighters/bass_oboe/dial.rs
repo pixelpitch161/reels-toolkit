@@ -27,6 +27,8 @@ const GOLD: V3 = [250.0, 226.0, 150.0];
 const NIGHT: V3 = [22.0, 24.0, 92.0];
 /// The floor's brightness from which it is a white one.
 const WHITE_FLOOR: f64 = 150.0;
+/// The numeral at noon.
+const NOON: &str = "XII";
 /// The light between the hands.
 const SLICE: V3 = [1.0, 0.82, 0.42];
 
@@ -44,17 +46,25 @@ pub(super) struct Face {
     pub slice: f64,
 }
 
-/// An hour line cut into the canvas: from where, along which bearing, and how much of it is left (1 all of it).
+/// An hour line cut into the canvas: from where, along which bearing, and how much of it is left (1 all of it),
+/// how much of its XII.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Cut {
     pub hub: [f64; 2],
     pub noon: f64,
     pub left: f64,
+    pub named: f64,
 }
 
 /// `a` turned into a half turn either way.
 fn wrap(a: f64) -> f64 {
     (a + PI).rem_euclid(2.0 * PI) - PI
+}
+
+/// How far round a way is from [1, 0], -2 to 2: it grows with the angle and costs less.
+fn round([x, y]: [f64; 2]) -> f64 {
+    let k = y / (x.abs() + y.abs());
+    if x >= 0.0 { k } else { 2.0_f64.copysign(y) - k }
 }
 
 /// How far `p` is from the line from `a` to `b`.
@@ -67,7 +77,8 @@ fn line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// How deep the point `p` (from the middle, across and down) is in the numeral `s`, `high` units high: over 0 inside.
 fn numeral(s: &str, p: [f64; 2], high: f64) -> f64 {
     let h = 0.5 * high;
-    if p[1].abs() > h + 0.03 {
+    // (no numeral is wider than twice its height)
+    if p[1].abs() > h + 0.03 || p[0].abs() > high + 0.06 {
         return -1.0;
     }
     let wide = |c: char| if c == 'I' { 0.28 * high } else { 0.62 * high };
@@ -123,14 +134,15 @@ pub(super) fn light(f: &Face, ic: &mut [V3], c: &CanvasCtx<'_>) {
         return;
     }
     let from = [0, 1].map(|h| wrap(f.hands[h] - f.noon));
+    let from = from.map(|a| round([dmath::cos(a), dmath::sin(a)]).copysign(a));
     let (lo, hi) = (from[0].min(from[1]), from[0].max(from[1]));
+    let (cs, sn) = (dmath::cos(f.noon), dmath::sin(f.noon));
     for (j, light) in ic.iter_mut().enumerate() {
         let [x, z] = xz([c.sxp[j] - f.hub[0], c.szp[j] - f.hub[1]]);
-        let d = dmath::hypot(x, z);
-        if !(0.5..FACE).contains(&d) {
+        if !(0.5 * 0.5..FACE * FACE).contains(&(x * x + z * z)) {
             continue;
         }
-        let a = wrap(dmath::atan2(z, x) - f.noon);
+        let a = round([x * cs + z * sn, z * cs - x * sn]);
         if a < lo || a > hi {
             continue;
         }
@@ -152,27 +164,43 @@ pub(super) fn paint(p: &PictureCtx, face: Option<&Face>, cuts: &[Cut], col: &mut
     let dark = p.dark_floor();
     let lip = 0.35 + 0.4 * dark;
     let deep = |q: V3, k: f64| mix(q.map(|v| k * v), ink, 0.4 * dark);
+    let ways: Vec<(&Cut, f64, f64)> = cuts
+        .iter()
+        .map(|q| (q, dmath::cos(q.noon), dmath::sin(q.noon)))
+        .collect();
+    // the numerals: which, where its middle is from the hub, how high
+    let numerals: Vec<(&str, [f64; 2], f64)> = face
+        .filter(|f| f.numerals > 0.0)
+        .map(|f| {
+            let at = |a: f64| [NUMERALS * dmath::cos(a), NUMERALS * dmath::sin(a)];
+            let all = ["X", "XI", "XII", "I", "II"].into_iter().enumerate();
+            all.map(|(i, s)| {
+                let high = if s == NOON { 0.62 } else { 0.46 };
+                (s, at(f.noon + (i as f64 - 2.0) * PI / 6.0), high)
+            })
+            .collect()
+        })
+        .unwrap_or_default();
     for (j, q) in col.iter_mut().enumerate() {
         let ring = [c.sxp[j], c.szp[j]];
         let out = ring[0].abs().max(ring[1].abs());
         if out > APRON {
             continue;
         }
-        for cut in cuts {
-            if !shows(c, j, cut.left) {
+        for &(cut, cs, sn) in &ways {
+            let v = xz([ring[0] - cut.hub[0], ring[1] - cut.hub[1]]);
+            let (along, side) = (v[0] * cs + v[1] * sn, v[1] * cs - v[0] * sn);
+            if !(0.7..EDGE + 0.4).contains(&along) || side.abs() > 0.7 || !shows(c, j, cut.left) {
                 continue;
             }
-            let v = xz([ring[0] - cut.hub[0], ring[1] - cut.hub[1]]);
-            let (cs, sn) = (dmath::cos(cut.noon), dmath::sin(cut.noon));
-            let (along, side) = (v[0] * cs + v[1] * sn, v[1] * cs - v[0] * sn);
-            if (0.7..FACE).contains(&along) && side.abs() < 0.06 {
+            if along < FACE && side.abs() < 0.06 {
                 // the shadowed side of the groove is the one up the screen
                 let up = side * cs < 0.0;
                 *q = if up { deep(*q, 0.35) } else { mix(*q, ink, lip) };
             }
             let at = [v[0] - NUMERALS * cs, v[1] - NUMERALS * sn];
-            if numeral("XII", at, 0.62) > 0.0 {
-                *q = if numeral("XII", [at[0], at[1] - 0.035], 0.62) > 0.0 {
+            if numeral(NOON, at, 0.62) > 0.0 && shows(c, j, cut.named) {
+                *q = if numeral(NOON, [at[0], at[1] - 0.035], 0.62) > 0.0 {
                     deep(*q, 0.4)
                 } else {
                     mix(*q, ink, lip)
@@ -183,31 +211,30 @@ pub(super) fn paint(p: &PictureCtx, face: Option<&Face>, cuts: &[Cut], col: &mut
             continue;
         };
         let v = xz([ring[0] - f.hub[0], ring[1] - f.hub[1]]);
-        let d = dmath::hypot(v[0], v[1]);
-        if d > EDGE + 0.4 || d < 1.9 {
+        let d2 = v[0] * v[0] + v[1] * v[1];
+        if !(1.9 * 1.9..(EDGE + 0.4) * (EDGE + 0.4)).contains(&d2) {
             continue;
         }
-        if f.numerals > 0.0 && d > FACE + 0.02 {
-            for (i, s) in ["X", "XI", "XII", "I", "II"].iter().enumerate() {
-                let noon = i == 2;
+        if d2 > (FACE + 0.02) * (FACE + 0.02) {
+            for &(s, mid, high) in &numerals {
+                let noon = s == NOON;
                 if out > if noon { APRON } else { ROPES } {
                     continue;
                 }
-                let a = f.noon + (i as f64 - 2.0) * PI / 6.0;
-                let at = [v[0] - NUMERALS * dmath::cos(a), v[1] - NUMERALS * dmath::sin(a)];
-                let high = if noon { 0.62 } else { 0.46 };
-                let deep = numeral(s, at, high);
+                let deep = numeral(s, [v[0] - mid[0], v[1] - mid[1]], high);
                 if deep > 0.0 && shows(c, j, f.numerals) {
                     *q = mix(*q, ink, if noon { 0.95 } else { 0.7 });
                 } else if deep > -0.028 && shows(c, j, f.numerals) {
                     *q = q.map(|v| v * (0.45 + 0.4 * bright));
                 }
             }
+            continue;
         }
-        if out > ROPES || d > FACE + 0.06 {
+        if out > ROPES || d2 < (FACE - 0.31) * (FACE - 0.31) {
             continue;
         }
         // the hours, the ring and its minutes
+        let d = d2.sqrt();
         let a = wrap(dmath::atan2(v[1], v[0]) - f.noon).rem_euclid(2.0 * PI) / (PI / 6.0);
         let hour = a.round();
         let off = (a - hour).abs() * d * PI / 6.0;

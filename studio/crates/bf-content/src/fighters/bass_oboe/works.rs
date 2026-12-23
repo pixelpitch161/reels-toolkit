@@ -23,9 +23,9 @@ use bf_picture::scene::R_BALL;
 use super::beard::table;
 use super::cel::{lamp, quad, set, under, word};
 use super::clock;
-use super::kit::{P2, mix, px, ring, ss, xz};
+use super::kit::{P2, mix, px, ring, ss, within, xz};
 use super::part::{Part, Pose, Tug};
-use super::pit::{AMBER, GREASE, INK, Machine, NIP, Shade, TOP, near, outside, print};
+use super::pit::{self, AMBER, GREASE, INK, Machine, NIP, Shade, TOP, near, outside, print};
 use super::vfx::rnd;
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -546,6 +546,7 @@ impl Part for Works {
                 continue;
             }
             if e.kind == "bow_start" {
+                pit::ready();
                 let wound = self.runs.pop_if(|r| r.t0.is_none() && r.over == f64::INFINITY);
                 self.runs.push(Run {
                     wind: wound.and_then(|r| r.wind),
@@ -837,17 +838,23 @@ impl Part for Works {
     fn paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
         let dark = p.dark_floor();
         if let Some((_, _, m)) = self.machine(self.clock(c.t)) {
+            // the light by how far from the hole it is
+            const REACH: f64 = 0.8;
+            let falls: [f64; 128] = std::array::from_fn(|i| {
+                let far = REACH * i as f64 / 128.0;
+                m.open * (0.42 + 0.25 * m.flare.min(1.0)) * dmath::exp(-far * (4.2 - 1.2 * dark))
+            });
             for (j, col) in col.iter_mut().enumerate() {
                 let q = m.off_floor(xz([c.sxp[j], c.szp[j]]));
                 if !near(q) {
                     continue;
                 }
                 let far = outside(q);
-                if !(0.0..0.8).contains(&far) {
+                if !(0.0..REACH).contains(&far) {
                     continue;
                 }
                 let b = BAYER[c.ys[j] % 4][c.xs[j] % 4] - 0.5;
-                let k = m.open * (0.42 + 0.25 * m.flare.min(1.0)) * dmath::exp(-far * (4.2 - 1.2 * dark));
+                let k = falls[(far / REACH * 128.0) as usize];
                 let k = ((k * 6.0 + b).round() / 6.0).clamp(0.0, 0.75);
                 let bright = 0.45 + 0.55 * ((col[0] + col[1] + col[2]) / 420.0).min(1.0);
                 *col = mix(*col, AMBER.map(|v| v * bright.max(0.62 * dark)), k);
@@ -861,25 +868,25 @@ impl Part for Works {
             Some((at, Cut::Broken)) => (at + BROKEN[1][0], at >= TEETH[0]),
             None => (CLOSES[0], true),
         };
-        let left = 1.0 - ss(0.75 * PRINT, PRINT, q);
+        let left = 1.0 - ss(0.25 * PRINT, PRINT, q);
         if !clean || q < from || left <= 0.0 || c.t >= self.t_ko {
             return;
         }
         // grease shows as a stain on a light floor, as a dull shine on a dark one
         let (tone, most) = if dark > 0.5 {
-            ([150.0, 122.0, 90.0], 0.62)
+            ([150.0, 122.0, 90.0], 0.52)
         } else {
-            (GREASE, 0.60)
+            (GREASE, 0.48)
         };
         for (j, col) in col.iter_mut().enumerate() {
             let at = xz([c.sxp[j], c.szp[j]]);
             let at = [r.side * at[0] - NIP, at[1]];
-            let k = if near(at) { print(at) } else { 0.0 };
+            if !near(at) || left <= BAYER[c.ys[j] % 4][c.xs[j] % 4] {
+                continue;
+            }
+            let k = print(at);
             if k > 0.0 {
-                let b = BAYER[c.ys[j] % 4][c.xs[j] % 4];
-                if left > b {
-                    *col = mix(*col, tone, most * k);
-                }
+                *col = mix(*col, tone, most * k);
             }
         }
     }
@@ -940,17 +947,18 @@ impl Part for Works {
             HELD => {
                 if let Some((a, b)) = self.instrument(t, own) {
                     self.smear(f.cam, fr, r, t, own);
-                    let mut arr = fr.array();
-                    clock::oboe_in(&mut arr, f.cam, a, b, r.side, 1.0);
-                    fr.set_array(&arr, None);
+                    within(fr, clock::room(f.cam, [a, b]), |arr| {
+                        clock::oboe_in(arr, f.cam, a, b, r.side, 1.0);
+                    });
                 }
             }
             HUB => {
                 let shaft = self.shaft(r, t);
                 let noon = dmath::atan2(shaft[1] - own[1], shaft[0] - own[0]);
-                let mut arr = fr.array();
-                clock::hub(&mut arr, f.cam, [own[0], own[1], R_BALL + f.fs[self.k].lift], noon);
-                fr.set_array(&arr, None);
+                let y = R_BALL + f.fs[self.k].lift;
+                within(fr, clock::room(f.cam, [[own[0], own[1], y]]), |arr| {
+                    clock::hub(arr, f.cam, own, y, noon);
+                });
             }
             RIM | BITE | HEALTH => {
                 let (c, z) = px(f.cam, foe[0], foe[1], R_BALL + st.lift);
@@ -1319,7 +1327,13 @@ impl Works {
             );
         }
         say("CLANK", CLANK, 2.6, [2.6, 1.4], [2, 3], [CREAM, GOLD]);
-        say("CRUNCH", JAM, 3.6, [-0.95, -2.25], [3, 4], [CREAM, GOLD]);
+        // (above the wheels, but the number of the last hit stands there)
+        let at = if r.q(self.t_ko) < LAST {
+            [-1.7, 2.05]
+        } else {
+            [-0.95, -2.25]
+        };
+        say("CRUNCH", JAM, 3.6, at, [3, 4], [CREAM, GOLD]);
         say("CRUNCH!", LAST, 5.0, [-1.7, 2.05], [4, 5], [WHITE, HOT]);
         if let Some((at, Cut::Freed(teeth))) = r.cut {
             let s = if teeth > 0 { "RRRIP" } else { "WHIRR" };

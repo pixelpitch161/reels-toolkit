@@ -1,6 +1,6 @@
 //! The enemy's age. It is as old as what it has lost of its hundred, and it shows: a beard that grows from the first
 //! stubble to the floor (`beard.rs`), glass that yellows, greys at the rim and cracks like old china, the years lying on
-//! the canvas as sand (`dust.rs`). Every twenty years are called out. At a hundred it falls to ash (`ash.rs`).
+//! the canvas as sand (`dust.rs`). Every twenty years its age is called out. At a hundred it falls to ash (`ash.rs`).
 //!
 //! All of it is worked out once a fight, after the other parts have read theirs ([`Age::follow`]): the beard hangs from
 //! the enemy as the recording has it and goes along with whatever the parts do to it ([`super::part::Tug`]).
@@ -446,7 +446,7 @@ impl Part for Age {
             word(&mut put, year, beside(p.t_ko, year, sc), sc, CALLED);
             return;
         }
-        let Some(&(t0, age)) = self.scores.iter().rev().find(|s| s.0 + WORD[0] <= f.t) else {
+        let Some(&(t0, score)) = self.scores.iter().rev().find(|s| s.0 + WORD[0] <= f.t) else {
             return;
         };
         let u = f.t - t0 - WORD[0];
@@ -459,7 +459,8 @@ impl Part for Age {
         }
         let sc = if u < 4.0 / 30.0 { 3 } else { 2 };
         let mut put = |x: i64, y: i64, c: V3| paint(arr, x, y, c);
-        let age = format!("AGE {age}");
+        // (a score that fell in a special is called after it, when the enemy is older than that)
+        let age = format!("AGE {}", score.max(self.age(t0 + WORD[0]).round().min(99.0) as i64));
         word(&mut put, &age, beside(f.t - u, &age, sc), sc, CALLED);
     }
 }

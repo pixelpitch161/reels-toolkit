@@ -249,11 +249,11 @@ impl Blaze {
             - dmath::pow((v / wide).abs(), 1.55)
             - 0.22 * al.clamp(0.0, 1.0)
             - ((al - edge + 0.10) * 6.0).clamp(0.0, 9.0);
-        if heat > -1.35 {
+        let core = (-al / 0.12).clamp(0.0, 1.0);
+        if heat + 0.5 * (0.75 + 0.75 * on) + 0.15 + 0.65 * core > -0.11 {
             let n1 = fbm3(al * 5.5 - 17.0 * t, v * 0.16, 5.0 * t) - 0.5;
             let n2 = noise3(al * 13.0 - 34.0 * t, v * 0.33 + 40.0, 7.0 * t) - 0.5;
             heat += n1 * (0.75 + 0.75 * on) + 0.30 * n2;
-            let core = (-al / 0.12).clamp(0.0, 1.0);
             if core > 0.0 {
                 heat += core * (1.5 * fbm3(al * 9.0 - 12.0 * t, v * 0.09 + 2.0 * t, 4.0 * t + 11.0) - 0.85);
             }

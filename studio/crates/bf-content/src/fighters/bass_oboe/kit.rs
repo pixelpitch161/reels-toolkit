@@ -1,7 +1,12 @@
 //! What the parts of the BASS OBOE's look share: the screen's floor axes, points on the screen, colour ramps.
 
+use std::cell::RefCell;
+
 use bf_picture::camera::{Cam, V3};
-use bf_picture::config::BAYER;
+use bf_picture::config::{BAYER, H, W};
+use bf_picture::img::Img;
+use bf_picture::np;
+use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::to_world;
 
@@ -44,6 +49,151 @@ pub(super) fn mix(a: V3, b: V3, s: f64) -> V3 {
 pub(super) fn ss(a: f64, b: f64, x: f64) -> f64 {
     let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
+}
+
+/// A box on the frame: its first column and row, and the ones past its last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Win {
+    pub x: [usize; 2],
+    pub y: [usize; 2],
+}
+
+impl Win {
+    /// All of the frame.
+    pub const ALL: Win = Win { x: [0, W], y: [0, H] };
+
+    /// The one round `pts` and `pad` pixels more on every side, cut at the frame's edge.
+    pub fn round(pts: impl IntoIterator<Item = P2>, pad: f64) -> Win {
+        let far = f64::INFINITY;
+        let b = pts.into_iter().fold([far, far, -far, -far], |b, p| {
+            [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
+        });
+        let cut = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+        Win {
+            x: [cut((b[0] - pad).floor(), W), cut((b[2] + pad).ceil() + 1.0, W)],
+            y: [cut((b[1] - pad).floor(), H), cut((b[3] + pad).ceil() + 1.0, H)],
+        }
+    }
+
+    pub fn wide(self) -> usize {
+        self.x[1].saturating_sub(self.x[0])
+    }
+
+    pub fn high(self) -> usize {
+        self.y[1].saturating_sub(self.y[0])
+    }
+
+    /// Its pixels, row by row.
+    pub fn cells(self) -> impl Iterator<Item = (usize, usize)> {
+        let [xa, xb] = self.x;
+        (self.y[0]..self.y[1]).flat_map(move |y| (xa..xb).map(move |x| (x, y)))
+    }
+
+    /// The samples of its rows in a picture as big as the frame.
+    fn rows(self) -> impl Iterator<Item = std::ops::Range<usize>> {
+        let [xa, xb] = self.x;
+        (self.y[0]..self.y[1])
+            .filter(move |_| xa < xb)
+            .map(move |y| (y * W + xa) * 3..(y * W + xb) * 3)
+    }
+}
+
+thread_local! {
+    /// Pictures as big as the frame, to draw on; what is in them is anything.
+    static SHEETS: RefCell<Vec<Img<f32>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Hands `work` a picture as big as the frame that holds anything.
+fn on_sheet<R>(work: impl FnOnce(&mut Img<f32>) -> R) -> R {
+    let mut sheet = SHEETS.with_borrow_mut(Vec::pop).unwrap_or_else(|| Img::new(W, H, 3));
+    let out = work(&mut sheet);
+    SHEETS.with_borrow_mut(|all| all.push(sheet));
+    out
+}
+
+/// Lets `draw` draw on the frame as on a picture of floats. It sees and changes nothing but what is in `win`: to copy
+/// all of the frame there and back takes longer than what is drawn.
+pub(super) fn within(fr: &mut Frame, win: Win, draw: impl FnOnce(&mut Img<f32>)) {
+    on_sheet(|arr| {
+        for r in win.rows() {
+            for (to, from) in arr.data[r.clone()].iter_mut().zip(&fr.pil.data[r]) {
+                *to = f32::from(*from);
+            }
+        }
+        draw(arr);
+        for r in win.rows() {
+            for (to, from) in fr.pil.data[r.clone()].iter_mut().zip(&arr.data[r]) {
+                *to = np::clip_u8_f32(*from);
+            }
+        }
+    });
+}
+
+/// What `draw` puts on the picture in `win`, shrunk to `s` of its size about `c`.
+pub(super) fn grown(arr: &mut Img<f32>, win: Win, c: P2, s: f64, draw: impl FnOnce(&mut Img<f32>)) {
+    if s >= 0.999 {
+        draw(arr);
+        return;
+    }
+    // where the pixel at `v` is taken from, and all that takes from between `a` and `b`
+    let from = |v: usize, c: f64| (c + (v as f64 - c) / s).round();
+    let to = |[a, b]: [usize; 2], c: f64| {
+        let at = |v: usize| (c + (v as f64 - c) * s).max(0.0);
+        ((at(a) - 1.0).max(0.0) as usize, (at(b) + 2.0) as usize)
+    };
+    on_sheet(|was| {
+        on_sheet(|big| {
+            for r in win.rows() {
+                was.data[r.clone()].copy_from_slice(&arr.data[r.clone()]);
+                big.data[r.clone()].copy_from_slice(&arr.data[r]);
+            }
+            draw(big);
+            let ((xa, xb), (ya, yb)) = (to(win.x, c.0), to(win.y, c.1));
+            let has = |v: f64, w: [usize; 2]| v >= w[0] as f64 && v < w[1] as f64;
+            for y in ya..yb.min(H) {
+                for x in xa..xb.min(W) {
+                    let (fx, fy) = (from(x, c.0), from(y, c.1));
+                    if !has(fx, win.x) || !has(fy, win.y) {
+                        continue;
+                    }
+                    let at = was.at(fx as usize, fy as usize);
+                    if big.data[at..at + 3] != was.data[at..at + 3] {
+                        let to = arr.at(x, y);
+                        arr.data[to..to + 3].copy_from_slice(&big.data[at..at + 3]);
+                    }
+                }
+            }
+        });
+    });
+}
+
+/// What is looked up instead of worked out for every pixel: something at every `step` of a unit both ways.
+pub(super) struct Sheet<T> {
+    lo: [f64; 2],
+    n: [usize; 2],
+    fine: f64,
+    cells: Vec<T>,
+}
+
+impl<T: Copy> Sheet<T> {
+    /// It covers from `lo` to `hi`; `cell` says what is at a place.
+    pub fn new(lo: [f64; 2], hi: [f64; 2], step: f64, cell: impl Fn([f64; 2]) -> T) -> Sheet<T> {
+        let n = [0, 1].map(|i| ((hi[i] - lo[i]) / step) as usize + 1);
+        let at = |k: usize| [lo[0] + (k % n[0]) as f64 * step, lo[1] + (k / n[0]) as f64 * step];
+        Sheet {
+            lo,
+            n,
+            fine: 1.0 / step,
+            cells: (0..n[0] * n[1]).map(|k| cell(at(k))).collect(),
+        }
+    }
+
+    /// What is nearest to a place, if it covers it.
+    pub fn at(&self, q: [f64; 2]) -> Option<T> {
+        let [a, b] = [0, 1].map(|i| (q[i] - self.lo[i]) * self.fine + 0.5);
+        let [w, h] = self.n;
+        (a >= 0.0 && b >= 0.0 && a < w as f64 && b < h as f64).then(|| self.cells[b as usize * w + a as usize])
+    }
 }
 
 /// How long what the clock and the years left on the picture takes to go when a special starts.

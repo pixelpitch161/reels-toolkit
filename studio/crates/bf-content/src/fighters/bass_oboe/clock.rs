@@ -12,9 +12,9 @@ use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::img::Img;
-use bf_picture::scene::{AP, R_BALL, to_ring};
+use bf_picture::scene::{AP, to_ring};
 
-use super::kit::{P2, mix, px, ramp, ss};
+use super::kit::{P2, Win, mix, px, ramp, ss};
 
 /// A hand of the clock.
 #[derive(Clone, Copy, Debug)]
@@ -62,7 +62,9 @@ const EDGE: V3 = [198.0, 214.0, 248.0];
 const INK: V3 = [12.0, 11.0, 30.0];
 const MOUTH: V3 = [8.0, 7.0, 20.0];
 const WHITE: V3 = [255.0, 255.0, 255.0];
-const PALE_GOLD: V3 = [250.0, 236.0, 190.0];
+/// The hours round the empty ball, and the ink round its hub.
+const HOURS: V3 = [250.0, 226.0, 150.0];
+const RING: V3 = [14.0, 13.0, 46.0];
 
 /// The way to the light: up on the left of the screen, and out of it.
 const LIGHT: V3 = [-0.502, -0.623, 0.600];
@@ -203,8 +205,8 @@ impl Layer {
         self.cels[y as usize * self.w + x as usize]
     }
 
-    /// Calls `f` for every pixel within `r` of the box round `pts` (its middle, and what it holds).
-    fn each(&mut self, pts: &[P2], r: f64, mut f: impl FnMut(f64, f64, &mut Cel)) {
+    /// Calls `f` for every pixel within `r` of the box round `pts` (its middle, its number, and what it holds).
+    fn each(&mut self, pts: &[P2], r: f64, mut f: impl FnMut(f64, f64, usize, &mut Cel)) {
         let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
         for p in pts {
             lo = (lo.0.min(p.0), lo.1.min(p.1));
@@ -216,7 +218,8 @@ impl Layer {
         for y in ya..yb {
             for x in xa..xb {
                 let at = (x as f64 + self.x0 as f64, y as f64 + self.y0 as f64);
-                f(at.0, at.1, &mut self.cels[y * self.w + x]);
+                let n = y * self.w + x;
+                f(at.0, at.1, n, &mut self.cels[n]);
             }
         }
     }
@@ -226,23 +229,27 @@ impl Layer {
     fn tube(&mut self, pts: &[P2], r: &[f64], tones: &[V3], ends: bool) {
         let last = pts.len() - 1;
         let most = r.iter().copied().fold(0.0, f64::max);
-        self.each(pts, most + 1.5, |x, y, cel| {
-            // the nearest point of the line: how far, which way, how far along
-            let mut best = (f64::MAX, (0.0, 0.0), 0.0);
-            for (i, q) in pts.windows(2).enumerate() {
-                let d = (q[1].0 - q[0].0, q[1].1 - q[0].1);
+        // the nearest point of the line to every pixel near it: how far, which way, how far along
+        let mut near = vec![(f64::MAX, (0.0, 0.0), 0.0); self.cels.len()];
+        for (i, q) in pts.windows(2).enumerate() {
+            let d = (q[1].0 - q[0].0, q[1].1 - q[0].1);
+            let l2 = d.0 * d.0 + d.1 * d.1 + 1e-9;
+            self.each(q, most + 1.5, |x, y, n, _| {
                 let (rx, ry) = (x - q[0].0, y - q[0].1);
-                let u = ((rx * d.0 + ry * d.1) / (d.0 * d.0 + d.1 * d.1 + 1e-9)).clamp(0.0, 1.0);
+                let u = ((rx * d.0 + ry * d.1) / l2).clamp(0.0, 1.0);
                 let o = (rx - u * d.0, ry - u * d.1);
                 let l = o.0 * o.0 + o.1 * o.1;
-                if l < best.0 {
-                    best = (l, o, i as f64 + u);
+                if l < near[n].0 {
+                    near[n] = (l, o, i as f64 + u);
                 }
-            }
-            let (d, o, s) = (best.0.sqrt(), best.1, best.2);
-            if !ends && (s < 1e-6 || s > last as f64 - 1e-6) {
+            });
+        }
+        self.each(pts, most + 1.5, |x, y, n, cel| {
+            let (d, o, s) = near[n];
+            if d == f64::MAX || (!ends && (s < 1e-6 || s > last as f64 - 1e-6)) {
                 return;
             }
+            let d = d.sqrt();
             let i = (s.floor() as usize).min(last - 1);
             let r = r[i] + (r[i + 1] - r[i]) * (s - i as f64);
             if d < r {
@@ -257,7 +264,7 @@ impl Layer {
 
     /// A silver key: a little round cup in its own ink.
     fn key(&mut self, c: P2, r: f64) {
-        self.each(&[c], r + 1.5, |x, y, cel| {
+        self.each(&[c], r + 1.5, |x, y, _, cel| {
             let (dx, dy) = (x - c.0, y - c.1);
             let d = dmath::hypot(dx, dy);
             if d < r {
@@ -312,15 +319,31 @@ impl Layer {
         }
     }
 
+    /// Where it is not empty.
+    fn each_cel(&self) -> impl Iterator<Item = (i64, i64)> {
+        let at = |i: usize| (self.x0 + (i % self.w) as i64, self.y0 + (i / self.w) as i64);
+        let full = self.cels.iter().enumerate().filter(|c| *c.1 != Cel::Empty);
+        full.map(move |c| at(c.0))
+    }
+
     /// Its shadow, where the canvas is under it.
     fn shadow(&self, fr: &mut Img<f32>, cam: &Cam, rule: &Rule) {
         let [f0, f1] = rule.fall;
         let down = f0.1.max(f0.1 + f1.1 * 4.0).max(0.0);
         let left = f0.0.max(f0.0 + f1.0 * 4.0).max(0.0);
         let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        // how far it goes to each side of the rule, and the line its shadow lies along
+        let wide = self
+            .each_cel()
+            .map(|(x, y)| rule.of(x as f64, y as f64).1.abs())
+            .fold(0.0, f64::max)
+            + 3.0;
+        let way = (rule.e.0 + f1.0, rule.e.1 + f1.1);
+        let long = dmath::hypot(way.0, way.1).max(1e-6);
         for y in self.y0..(self.y0 + self.h as i64 + down as i64).min(H as i64) {
             for x in self.x0..(self.x0 + self.w as i64 + left as i64).min(W as i64) {
-                if self.get(x, y) != Cel::Empty {
+                let off = (x as f64 - rule.o.0 - f0.0, y as f64 - rule.o.1 - f0.1);
+                if (off.1 * way.0 - off.0 * way.1).abs() > wide * long || self.get(x, y) != Cel::Empty {
                     continue;
                 }
                 // what throws its shadow here: the fall changes slowly along the rule, so two steps find it
@@ -376,7 +399,7 @@ impl Layer {
         self.tube(&[at(3.11), at(3.195)], &[5.8, 6.2], &SILVER, false);
         // the dark mouth, seen edge on
         let m = at(3.20);
-        self.each(&[m], 6.0, |x, y, cel| {
+        self.each(&[m], 6.0, |x, y, _, cel| {
             let (s, w) = rule.of(x, y);
             let along = (s - s0 - 3.20) * dmath::hypot(rule.e.0, rule.e.1);
             if (along / 1.6) * (along / 1.6) + (w / 4.4) * (w / 4.4) < 1.0 {
@@ -390,7 +413,7 @@ impl Layer {
         }
         for i in 0..6 {
             let c = rule.off(1.06 + 0.27 * f64::from(i) + s0, 2.4);
-            self.each(&[c], 1.2, |x, y, cel| {
+            self.each(&[c], 1.2, |x, y, _, cel| {
                 if dmath::hypot(x - c.0, y - c.1) < 1.1 {
                     *cel = Cel::Paint(SILVER[1]);
                 }
@@ -544,6 +567,35 @@ fn hand(fr: &mut Img<f32>, cam: &Cam, h: &Hand, len: f64, side: f64, paint: impl
     }
 }
 
+/// The box on the frame that what is drawn between these points may touch, with its shadow.
+pub(super) fn room(cam: &Cam, pts: impl IntoIterator<Item = V3>) -> Win {
+    let on = |q: V3| [q, [q[0] + 0.19 * q[2], q[1] + 0.12 * q[2], 0.0]].map(|q| px(cam, q[0], q[1], q[2]).0);
+    Win::round(pts.into_iter().flat_map(on), 34.0)
+}
+
+/// [`room`] for the hand `h`, `len` long, and its smear.
+pub(super) fn hand_room(cam: &Cam, h: &Hand, len: f64) -> Win {
+    let from = h.smear.unwrap_or(h.bearing);
+    let tip = |i: i32| Hand {
+        bearing: from + (h.bearing - from) * f64::from(i) / 8.0,
+        ..*h
+    };
+    room(cam, (0..=8).map(|i| reach(&tip(i), len)).chain([h.hinge]))
+}
+
+/// [`room`] for the hands as they are put together ([`shut`]), from any side.
+pub(super) fn shut_room(cam: &Cam, hinge: V3) -> Win {
+    let end = |i: i32| {
+        let a = f64::from(i) * PI / 6.0;
+        [
+            hinge[0] + MINUTE * dmath::cos(a),
+            hinge[1] + MINUTE * dmath::sin(a),
+            hinge[2],
+        ]
+    };
+    room(cam, (0..12).map(end))
+}
+
 /// The minute hand: the body and its bulb bell, [`MINUTE`] long.
 pub(super) fn minute(fr: &mut Img<f32>, cam: &Cam, h: &Hand) {
     hand(fr, cam, h, MINUTE, 1.0, |lay, rule| lay.body(rule, 0.0, 0.80));
@@ -604,33 +656,51 @@ pub(super) fn oboe_in(fr: &mut Img<f32>, cam: &Cam, crook_end: V3, bell_end: V3,
     lay.lay(fr, cam, &rule, None, dim);
 }
 
-/// The ball at `c` (its middle) without its instrument: the centre of a clock, a silver hub, and twelve pale gold hours round
-/// its glass, the longest where `noon` is.
-pub(super) fn hub(fr: &mut Img<f32>, cam: &Cam, c: V3, noon: f64) {
-    let (o, _) = px(cam, c[0], c[1], c[2]);
-    // inside the ring its health is drawn in
-    let r = px(cam, c[0] + 0.8 * R_BALL, c[1], c[2]).0.0 - o.0;
+/// The empty ball's face: a silver hub and twelve pale gold hours round the glass, the longest at noon.
+pub(super) fn hub(fr: &mut Img<f32>, cam: &Cam, at: [f64; 2], y: f64, noon: f64) {
+    let (c, _) = px(cam, at[0], at[1], y);
+    let (rim, _) = px(cam, at[0] + 0.48, at[1], y);
+    let r = rim.0 - c.0;
     for i in 0..12 {
         let a = noon + f64::from(i) * PI / 6.0;
-        let long = match i {
-            0 => 6,
-            3 | 6 | 9 => 4,
-            _ => 2,
+        let long = if i == 0 {
+            6
+        } else if i % 3 == 0 {
+            4
+        } else {
+            2
         };
         for j in 0..long {
             let r = r - f64::from(j);
-            let at = (o.0 + r * dmath::cos(a), o.1 + r * dmath::sin(a));
-            put(fr, at.0.round() as i64, at.1.round() as i64, PALE_GOLD);
+            put(
+                fr,
+                (c.0 + r * dmath::cos(a)) as i64,
+                (c.1 + r * dmath::sin(a)) as i64,
+                HOURS,
+            );
         }
     }
-    let mut lay = Layer::round(&[o]);
-    lay.key(o, 4.6);
-    for y in lay.y0..lay.y0 + lay.h as i64 {
-        for x in lay.x0..lay.x0 + lay.w as i64 {
-            if let Cel::Paint(col) = lay.get(x, y) {
-                let pin = dmath::hypot(x as f64 - o.0, y as f64 - o.1) < 1.2;
-                put(fr, x, y, if pin { SILVER[0] } else { col });
-            }
+    for dy in -5..=5_i32 {
+        for dx in -5..=5_i32 {
+            let d = f64::from(dx * dx + dy * dy).sqrt();
+            let col = if d > 5.2 {
+                continue;
+            } else if d > 4.2 {
+                RING
+            } else {
+                // lit from the upper left
+                let v = 0.5 - f64::from(dx + dy) / 11.0;
+                if d < 1.2 {
+                    SILVER[0]
+                } else if v > 0.75 {
+                    WHITE
+                } else if v > 0.4 {
+                    [214.0, 226.0, 250.0]
+                } else {
+                    [120.0, 138.0, 184.0]
+                }
+            };
+            put(fr, (c.0 + f64::from(dx)) as i64, (c.1 + f64::from(dy)) as i64, col);
         }
     }
 }

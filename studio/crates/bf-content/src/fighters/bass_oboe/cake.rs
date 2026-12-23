@@ -5,6 +5,8 @@
 //! Points are `[x, z, y]`: across the screen, down it toward the camera, and up. On the cake itself `x` runs the way the
 //! fire will go, so that one cake serves both sides.
 
+use std::sync::LazyLock;
+
 use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::raster::Frame;
@@ -12,7 +14,7 @@ use bf_picture::raster::Frame;
 use super::beard::table;
 use super::cel::{Cel, INK, Rays, set, times};
 use super::fire::bayer;
-use super::kit::{P2, mix, px};
+use super::kit::{P2, Sheet, mix, px};
 use super::vfx::{fbm3, noise3};
 
 /// The heights of the plate, the base tier and the top tier; how far out the tiers and the plate reach.
@@ -153,17 +155,21 @@ fn bearing(x: f64, z: f64) -> usize {
     ((a * 0.25 * ROUND as f64) as usize).min(ROUND - 1)
 }
 
+/// The way back from the table's step to the bearing.
+fn toward(i: usize) -> (f64, f64) {
+    let a = 4.0 * (i as f64 + 0.5) / ROUND as f64;
+    if a < 2.0 {
+        (1.0 - a, 1.0 - (1.0 - a).abs())
+    } else {
+        (a - 3.0, (a - 3.0).abs() - 1.0)
+    }
+}
+
 impl Cake {
     pub fn new(at: [f64; 2], way: f64) -> Cake {
         let rim = (0..ROUND)
             .map(|i| {
-                // the way back from the table's step to the bearing
-                let a = 4.0 * (i as f64 + 0.5) / ROUND as f64;
-                let (x, z) = if a < 2.0 {
-                    (1.0 - a, 1.0 - (1.0 - a).abs())
-                } else {
-                    (a - 3.0, (a - 3.0).abs() - 1.0)
-                };
+                let (x, z) = toward(i);
                 let turn = dmath::atan2(z, x);
                 let (c, s) = (dmath::cos(turn), dmath::sin(turn));
                 let n = |k: f64, z: f64| noise3(k * c + 4.0 * k, k * s + 4.0 * k, z);
@@ -276,10 +282,10 @@ impl Cake {
         ];
         let mut cel = Cel::round(box_, 3.0);
         let rays = Rays::new(cam, &cel);
-        // nothing of it is higher than this, so far out (squared)
-        let wide = 1.0 + 0.32 * w.slump;
-        let steps =
-            [(1.0, 1.0), (1.36, 0.57), (PLATE + 0.01, 0.18)].map(|(r, h): (f64, f64)| ((r * wide) * (r * wide), h));
+        // nothing of it is higher than this, so far out (squared); slumped it is lower by half at least
+        let (wide, low) = (1.0 + 0.32 * w.slump, 1.0 - 0.5 * w.slump);
+        let steps = [(1.0, 1.0), (1.36, 0.57), (PLATE + 0.01, 0.18)]
+            .map(|(r, h): (f64, f64)| ((r * wide) * (r * wide), h * low));
         let over = |r2: f64, h: f64| steps.iter().all(|s| r2 > s.0 || h > s.1);
         for (x, y) in cel.cells() {
             let (a, b) = (rays.hit(x, y, 0.0), rays.hit(x, y, 1.0));
@@ -581,6 +587,33 @@ pub(super) fn torn(x: f64, z: f64, open: f64, col: V3, light: f64) -> V3 {
     if r < end + 0.10 { col.map(|v| 0.62 * v) } else { col }
 }
 
+/// How far out the slick's ragged edge is at each bearing.
+static EDGES: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    (0..ROUND)
+        .map(|i| {
+            let (x, z) = toward(i);
+            let r = (x * x + z * z).sqrt();
+            let ragged = noise3(2.2 * x / r + 4.0, 2.2 * z / r + 4.0, 5.0) - 0.5;
+            1.02 + 0.42 * ragged + 0.16 * dmath::sin(7.0 * dmath::atan2(z, x) + 1.0)
+        })
+        .collect()
+});
+
+/// The slick's two noises: which icing, and how light it is.
+static ICING: LazyLock<Sheet<[f32; 2]>> = LazyLock::new(|| {
+    Sheet::new([-1.5; 2], [1.5; 2], 1.0 / 72.0, |[x, z]| {
+        let icing = fbm3(2.1 * x + 0.5 * dmath::sin(3.0 * z) + 8.0, 2.1 * z + 8.0, 2.0);
+        let lit = 0.62 + 0.5 * (fbm3(5.0 * x + 1.0, 5.0 * z + 1.0, 7.0) - 0.5);
+        [icing as f32, lit as f32]
+    })
+});
+
+/// Builds what is looked up, so that no frame has to.
+pub(super) fn ready() {
+    LazyLock::force(&EDGES);
+    LazyLock::force(&ICING);
+}
+
 /// How far inside the slick the cake leaves `x`, `z` from its middle is (outside it less than 0): it is `spread` 0 to 1
 /// and `dry` 0 to 1 gone, from its edge in.
 pub(super) fn inside(x: f64, z: f64, [spread, dry]: [f64; 2]) -> f64 {
@@ -588,9 +621,7 @@ pub(super) fn inside(x: f64, z: f64, [spread, dry]: [f64; 2]) -> f64 {
     if spread <= 0.0 || r > 1.5 * spread {
         return -1.0;
     }
-    let c = [x / r.max(1e-6), z / r.max(1e-6)];
-    let ragged = noise3(2.2 * c[0] + 4.0, 2.2 * c[1] + 4.0, 5.0) - 0.5;
-    let edge = 1.02 + 0.42 * ragged + 0.16 * dmath::sin(7.0 * dmath::atan2(z, x) + 1.0);
+    let edge = EDGES[bearing(x, z)];
     let blobs = [
         [1.32, 0.35, 0.11],
         [-1.18, -0.62, 0.09],
@@ -600,7 +631,7 @@ pub(super) fn inside(x: f64, z: f64, [spread, dry]: [f64; 2]) -> f64 {
     ];
     let blob = blobs
         .iter()
-        .map(|b| b[2] - dmath::hypot(x / spread - b[0], z / spread - b[1]));
+        .map(|b| b[2] - ((x / spread - b[0]) * (x / spread - b[0]) + (z / spread - b[1]) * (z / spread - b[1])).sqrt());
     spread * blob.fold(edge - r / spread, f64::max) - 0.9 * dry
 }
 
@@ -610,8 +641,7 @@ pub(super) fn slick([x, z]: [f64; 2], inside: f64, light: f64, at: (i64, i64)) -
     if inside < 0.0 {
         return [44.0, 30.0, 58.0];
     }
-    let icing = fbm3(2.1 * x + 0.5 * dmath::sin(3.0 * z) + 8.0, 2.1 * z + 8.0, 2.0);
-    let lit = 0.62 + 0.5 * (fbm3(5.0 * x + 1.0, 5.0 * z + 1.0, 7.0) - 0.5);
+    let [icing, lit] = ICING.at([x, z]).unwrap_or([0.5, 0.6]).map(f64::from);
     if (icing - 0.47).abs() < 0.012 && lit > 0.60 {
         return [255.0, 255.0, 250.0].map(|v| v * light.min(1.0));
     }
@@ -641,6 +671,30 @@ pub(super) fn glow(lamps: &[Lamp], x: f64, z: f64) -> f64 {
             }
         })
         .sum()
+}
+
+/// [`glow`] all over the canvas: worked out at every seventh of a unit, and between those in a straight line.
+pub(super) struct Glows(Vec<f64>);
+const EVERY: f64 = 7.0;
+const GLOWS: usize = 73;
+
+impl Glows {
+    pub fn new(lamps: &[Lamp]) -> Glows {
+        let at = |v: usize| (v as f64 - (GLOWS / 2) as f64) / EVERY;
+        Glows(
+            (0..GLOWS * GLOWS)
+                .map(|n| glow(lamps, at(n % GLOWS), at(n / GLOWS)))
+                .collect(),
+        )
+    }
+
+    pub fn at(&self, q: [f64; 2]) -> f64 {
+        let [x, z] = q.map(|v| (v * EVERY + (GLOWS / 2) as f64).clamp(0.0, GLOWS as f64 - 1.001));
+        let (i, j) = (x as usize, z as usize);
+        let (u, v) = (x - i as f64, z - j as f64);
+        let row = |n: usize| self.0[n] * (1.0 - u) + self.0[n + 1] * u;
+        row(j * GLOWS + i) * (1.0 - v) + row((j + 1) * GLOWS + i) * v
+    }
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 
 use bf_core::dmath;
 use bf_core::event::Event;
-use bf_picture::camera::{Cam, V3};
+use bf_picture::camera::V3;
 use bf_picture::config::{H, W};
 use bf_picture::font;
 use bf_picture::img::Img;
@@ -19,9 +19,9 @@ use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 
-use super::clock::{self, Hand};
+use super::clock::{self, Hand, hub};
 use super::dial::{self, Cut, Face};
-use super::kit::{P2, Specials, mix, px, ss, xz};
+use super::kit::{P2, Specials, Win, grown, mix, px, ss, within, xz};
 use super::part::{Part, Pose, Tug};
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -454,21 +454,34 @@ impl Word {
         }
     }
 
-    /// Draws it, all of it inside the frame.
+    /// Its first pixel, all of it inside the frame, and how big it is.
+    fn lies(&self) -> ([i64; 2], [i64; 2]) {
+        let (n, sc) = (self.s.chars().count() as i64, self.sc);
+        let (w, h) = ((6 * n - 1) * sc, 7 * sc);
+        let (hw, hh) = (w as f64 / 2.0 + 2.0, h as f64 / 2.0 + 2.0);
+        let x0 = (self.c.0.clamp(hw, W as f64 - hw) - w as f64 / 2.0).round() as i64;
+        let y0 = (self.c.1.clamp(hh, H as f64 - hh) - h as f64 / 2.0).round() as i64;
+        ([x0, y0], [w, h])
+    }
+
+    /// The box it is in, its border with it.
+    fn win(&self) -> Win {
+        let ([x, y], [w, h]) = self.lies();
+        Win::round([(x as f64, y as f64), ((x + w) as f64, (y + h) as f64)], 2.0)
+    }
+
+    /// Draws it.
     fn draw(&self, arr: &mut Img<f32>) {
         let Self {
             s,
-            c,
             sc,
             ink,
             left,
             mirror,
+            ..
         } = *self;
         let n = s.chars().count() as i64;
-        let (w, h) = ((6 * n - 1) * sc, 7 * sc);
-        let (hw, hh) = (w as f64 / 2.0 + 2.0, h as f64 / 2.0 + 2.0);
-        let x0 = (c.0.clamp(hw, W as f64 - hw) - w as f64 / 2.0).round() as i64;
-        let y0 = (c.1.clamp(hh, H as f64 - hh) - h as f64 / 2.0).round() as i64;
+        let ([x0, y0], _) = self.lies();
         let rows = (left.clamp(0.0, 1.0) * 7.0).ceil() as i64;
         let mut cells = Vec::new();
         for (i, ch) in s.chars().enumerate() {
@@ -538,77 +551,6 @@ fn sparks(arr: &mut Img<f32>, c: P2, u: f64, size: f64, n: usize, col: V3, turn:
             let r = r - j as f64;
             let p = (c.0 + r * dmath::cos(a), c.1 + 0.8 * r * dmath::sin(a));
             dot(arr, p, if j == 0 { WHITE } else { col });
-        }
-    }
-}
-
-/// What `draw` puts on the picture, shrunk to `s` of its size about `c`.
-pub(super) fn grown(arr: &mut Img<f32>, c: P2, s: f64, draw: impl Fn(&mut Img<f32>)) {
-    if s >= 0.999 {
-        draw(arr);
-        return;
-    }
-    let mut big = arr.clone();
-    draw(&mut big);
-    let was = arr.clone();
-    for y in 0..H {
-        for x in 0..W {
-            let from = (
-                (c.0 + (x as f64 - c.0) / s).round(),
-                (c.1 + (y as f64 - c.1) / s).round(),
-            );
-            if from.0 < 0.0 || from.1 < 0.0 || from.0 >= W as f64 || from.1 >= H as f64 {
-                continue;
-            }
-            let at = was.at(from.0 as usize, from.1 as usize);
-            if big.data[at..at + 3] != was.data[at..at + 3] {
-                let to = arr.at(x, y);
-                arr.data[to..to + 3].copy_from_slice(&big.data[at..at + 3]);
-            }
-        }
-    }
-}
-
-/// The empty ball's face: a silver hub and twelve pale gold hours round the glass, the longest at noon.
-pub(super) fn hub(arr: &mut Img<f32>, cam: &Cam, at: [f64; 2], y: f64, noon: f64) {
-    let (c, _) = px(cam, at[0], at[1], y);
-    let (rim, _) = px(cam, at[0] + 0.48, at[1], y);
-    let r = rim.0 - c.0;
-    for i in 0..12 {
-        let a = noon + f64::from(i) * PI / 6.0;
-        let long = if i == 0 {
-            6
-        } else if i % 3 == 0 {
-            4
-        } else {
-            2
-        };
-        for j in 0..long {
-            let r = r - f64::from(j);
-            dot(arr, (c.0 + r * dmath::cos(a), c.1 + r * dmath::sin(a)), PALE_GOLD);
-        }
-    }
-    for dy in -5..=5_i32 {
-        for dx in -5..=5_i32 {
-            let d = f64::from(dx * dx + dy * dy).sqrt();
-            let col = if d > 5.2 {
-                continue;
-            } else if d > 4.2 {
-                NIGHT
-            } else {
-                // lit from the upper left
-                let v = 0.5 - f64::from(dx + dy) / 11.0;
-                if d < 1.2 {
-                    [34.0, 40.0, 70.0]
-                } else if v > 0.75 {
-                    WHITE
-                } else if v > 0.4 {
-                    SILVER
-                } else {
-                    [120.0, 138.0, 184.0]
-                }
-            };
-            dot(arr, (c.0 + f64::from(dx), c.1 + f64::from(dy)), col);
         }
     }
 }
@@ -809,22 +751,24 @@ impl Part for Closing {
     }
 
     fn paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
+        let face = self.face(c.t, c.fs[self.k].p);
+        // one XII is enough: the cut ones make room for the dial's
+        let named = 1.0 - face.as_ref().map_or(0.0, |f| f.numerals);
         let cuts: Vec<Cut> = self
             .cuts
             .iter()
             .rev()
             .filter(|q| q.0 <= c.t)
             .take(CUTS)
-            .map(|&(t, hub, noon)| Cut {
-                hub,
-                noon,
-                left: (1.0 - ss(0.75 * CUT, CUT, c.t - t))
+            .map(|&(t, hub, noon)| {
+                let left = (1.0 - ss(0.75 * CUT, CUT, c.t - t))
                     .min(self.over(c.t))
-                    .min(self.specials.leave(t, c.t)),
+                    .min(self.specials.leave(t, c.t));
+                let named = left.min(named);
+                Cut { hub, noon, left, named }
             })
             .filter(|q| q.left > 0.0)
             .collect();
-        let face = self.face(c.t, c.fs[self.k].p);
         dial::paint(p, face.as_ref(), &cuts, col, c);
     }
 
@@ -868,55 +812,70 @@ impl Part for Closing {
 
     fn draw(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {
         let t = f.t;
-        let mut arr = fr.array();
         let own = xz(f.fs[self.k].p);
         if which == WORDS {
-            if let Some(l) = self.last(t) {
-                for w in self.words(l, f) {
-                    w.draw(&mut arr);
+            for w in self.last(t).map(|l| self.words(l, f)).unwrap_or_default() {
+                within(fr, w.win(), |arr| w.draw(arr));
+            }
+            return;
+        }
+        let Some(l) = self.now(t) else {
+            return;
+        };
+        let c = px(f.cam, own[0], own[1], HIGH).0;
+        match which {
+            HUB => {
+                let y = HIGH + f.fs[self.k].lift;
+                within(fr, clock::room(f.cam, [[own[0], own[1], y]]), |arr| {
+                    hub(arr, f.cam, own, y, l.noon(t));
+                });
+            }
+            WHOLE => {
+                if let Some(h) = l.hand(0, t, own) {
+                    let seat = l.one().map_or(1.0, |one| ss(one, one + SEAT, t));
+                    let win = clock::shut_room(f.cam, h.hinge);
+                    within(fr, win, |arr| {
+                        grown(arr, win, c, l.size(t), |a| {
+                            clock::shut(a, f.cam, h.hinge, h.bearing, h.lift, seat);
+                        });
+                    });
                 }
             }
-        } else if let Some(l) = self.now(t) {
-            let c = px(f.cam, own[0], own[1], HIGH).0;
-            match which {
-                HUB => hub(&mut arr, f.cam, own, HIGH + f.fs[self.k].lift, l.noon(t)),
-                WHOLE => {
-                    if let Some(h) = l.hand(0, t, own) {
-                        let seat = l.one().map_or(1.0, |one| ss(one, one + SEAT, t));
-                        grown(&mut arr, c, l.size(t), |a| {
-                            clock::shut(a, f.cam, h.hinge, h.bearing, h.lift, seat);
+            SPARKS => {
+                for (i, q) in l.touches.iter().enumerate() {
+                    let u = (t - q.t) / SPARK;
+                    if (0.0..1.0).contains(&u) {
+                        let at = px(f.cam, q.at[0], q.at[1], HIGH).0;
+                        let col = if q.hand == 0 { PALE_GOLD } else { SILVER };
+                        let size = 6.0 + i as f64;
+                        within(fr, Win::round([at], 2.0 * size + 3.0), |arr| {
+                            sparks(arr, at, u, size, 5, col, 0.7 * i as f64);
                         });
                     }
                 }
-                SPARKS => {
-                    for (i, q) in l.touches.iter().enumerate() {
-                        let u = (t - q.t) / SPARK;
-                        if (0.0..1.0).contains(&u) {
-                            let at = px(f.cam, q.at[0], q.at[1], HIGH).0;
-                            let col = if q.hand == 0 { PALE_GOLD } else { SILVER };
-                            sparks(&mut arr, at, u, 6.0 + i as f64, 5, col, 0.7 * i as f64);
-                        }
-                    }
-                    if let Some((at, u)) = self.bang(l, t) {
-                        let at = px(f.cam, at[0], at[1], HIGH).0;
-                        sparks(&mut arr, at, u, 17.0, 9, PALE_GOLD, 0.35);
-                    }
+                if let Some((at, u)) = self.bang(l, t) {
+                    let at = px(f.cam, at[0], at[1], HIGH).0;
+                    within(fr, Win::round([at], 37.0), |arr| {
+                        sparks(arr, at, u, 17.0, 9, PALE_GOLD, 0.35);
+                    });
                 }
-                _ => {
-                    let h = usize::from(which == HOUR);
-                    if let Some(q) = l.hand(h, t, own) {
-                        grown(&mut arr, c, l.size(t), |a| {
+            }
+            _ => {
+                let h = usize::from(which == HOUR);
+                if let Some(q) = l.hand(h, t, own) {
+                    let win = clock::hand_room(f.cam, &q, LEN[h]);
+                    within(fr, win, |arr| {
+                        grown(arr, win, c, l.size(t), |a| {
                             if h == 0 {
                                 clock::minute(a, f.cam, &q);
                             } else {
                                 clock::hour(a, f.cam, &q);
                             }
                         });
-                    }
+                    });
                 }
             }
         }
-        fr.set_array(&arr, None);
     }
 }
 

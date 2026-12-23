@@ -8,6 +8,8 @@
 //! **The sand** is no simulation: at every moment the lowest cells of a bulb are full, as many as there is sand
 //! ([`Glass::level`]), so there is as much of it at every angle.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use bf_core::dmath;
@@ -16,7 +18,7 @@ use bf_picture::config::BAYER;
 use bf_picture::img::Img;
 
 use super::cel::{Cel, Plane};
-use super::kit::{P2, mix, px, ss};
+use super::kit::{P2, Sheet, Win, mix, px, ss};
 use super::vfx::{noise3, rnd};
 
 // ------------------------------------------------------------------ the engine's times and places (keep in sync with
@@ -223,6 +225,13 @@ pub(super) struct Lies {
     pub crown: Option<(P2, [f64; 2])>,
 }
 
+/// The glass as it was drawn last: by which camera, its halves, its bulge, its pixels.
+type Last = (Cam, [Half; 2], f64, Rc<Vec<(usize, Dot)>>);
+
+thread_local! {
+    static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
+}
+
 /// The glass in one frame.
 pub(super) struct Glass<'a> {
     cam: &'a Cam,
@@ -230,8 +239,9 @@ pub(super) struct Glass<'a> {
     bulge: f64,
     /// How bright the room is.
     dim: f64,
-    win: Cel,
-    dots: Vec<Option<Dot>>,
+    /// Its window on the frame, and where in it it is.
+    win: Win,
+    dots: Rc<Vec<(usize, Dot)>>,
     /// How deep under the sand's surface each pixel is, once the sand is drawn.
     under: Vec<f32>,
 }
@@ -246,33 +256,18 @@ impl<'a> Glass<'a> {
                 px(cam, p[0], p[1], HIGH + q.lift).0
             })
         });
-        let win = Cel::round(corners, 3.0);
-        let mut dots = Vec::new();
-        if win.w > 0 && win.h > 0 {
-            let planes = halves.map(|q| Plane::new(cam, HIGH + q.lift));
-            dots.extend(win.cells().map(|(x, y)| {
-                (0..2).find_map(|h| {
-                    let at = planes[h].hit(x, y);
-                    let [a, b] = halves[h].cell(at);
-                    let mine = if h == 0 { a < 0.0 } else { a >= 0.0 };
-                    if !mine || a.abs() > LONG + 0.02 {
-                        return None;
-                    }
-                    let [r, slope] = walls(a, bulge);
-                    let side = (r - b.abs()) / (1.0 + slope * slope).sqrt();
-                    let e = side.min(LONG + 0.02 - a.abs());
-                    (e > -EDGE).then_some(Dot {
-                        a,
-                        b,
-                        e,
-                        slope,
-                        at,
-                        half: h,
-                    })
-                })
-            }));
-        }
-        let under = vec![-9.0; dots.len()];
+        let win = Win::round(corners, 3.0);
+        let dots = LAST.with_borrow_mut(|last| {
+            // its back and its front are drawn one after the other, and it often stands still
+            let same = |q: &&Last| q.0 == *cam && q.1 == halves && q.2 == bulge;
+            if let Some(q) = last.as_ref().filter(same) {
+                return Rc::clone(&q.3);
+            }
+            let dots = Rc::new(Self::dots(cam, &halves, bulge, win));
+            *last = Some((cam.clone(), halves, bulge, Rc::clone(&dots)));
+            dots
+        });
+        let under = vec![-9.0; win.wide() * win.high()];
         Glass {
             cam,
             halves,
@@ -284,13 +279,46 @@ impl<'a> Glass<'a> {
         }
     }
 
+    /// The pixels of `win` that are on it, by their number.
+    fn dots(cam: &Cam, halves: &[Half; 2], bulge: f64, win: Win) -> Vec<(usize, Dot)> {
+        let planes = halves.map(|q| Plane::new(cam, HIGH + q.lift));
+        let mut dots = Vec::with_capacity(win.wide() * win.high() / 2);
+        for (i, (x, y)) in win.cells().enumerate() {
+            let dot = (0..2).find_map(|h| {
+                let at = planes[h].hit(x as i64, y as i64);
+                let [a, b] = halves[h].cell(at);
+                let mine = if h == 0 { a < 0.0 } else { a >= 0.0 };
+                if !mine || a.abs() > LONG + 0.02 || b.abs() > BULB + bulge + 0.1 {
+                    return None;
+                }
+                let [r, slope] = walls(a, bulge);
+                let side = (r - b.abs()) / (1.0 + slope * slope).sqrt();
+                let e = side.min(LONG + 0.02 - a.abs());
+                (e > -EDGE).then_some(Dot {
+                    a,
+                    b,
+                    e,
+                    slope,
+                    at,
+                    half: h,
+                })
+            });
+            dots.extend(dot.map(|d| (i, d)));
+        }
+        dots
+    }
+
+    /// Its window on the frame.
+    pub fn win(&self) -> Win {
+        self.win
+    }
+
     /// Every pixel of it, where it is on the frame.
     fn each(&self) -> impl Iterator<Item = (usize, i64, i64, &Dot)> {
-        self.win
-            .cells()
-            .zip(&self.dots)
-            .enumerate()
-            .filter_map(|(i, ((x, y), d))| d.as_ref().map(|d| (i, x, y, d)))
+        let (w, x0, y0) = (self.win.wide(), self.win.x[0], self.win.y[0]);
+        self.dots
+            .iter()
+            .map(move |(i, d)| (*i, (x0 + i % w) as i64, (y0 + i / w) as i64, d))
     }
 
     /// The night in it, over what lies behind it; darker and bluer along the walls, as in thick glass.
@@ -316,29 +344,28 @@ impl<'a> Glass<'a> {
         let o = self.halves[h].at;
         let tan = dmath::sin(lies.tilt) / dmath::cos(lies.tilt);
         let mut cells = Vec::new();
-        for (i, _, _, d) in self.each() {
+        for (n, (_, d)) in self.dots.iter().enumerate() {
             if d.half == h && d.e > 0.055 && d.a.abs() < LONG - 0.03 {
                 let (up, side) = (o[1] - d.at[1], d.at[0] - o[0]);
                 let mut high = up + tan * side + lies.slope * (side * side + 0.012).sqrt();
                 if lies.dip > 0.0 {
                     high += lies.dip * dmath::exp(-(side / 0.42) * (side / 0.42));
                 }
-                cells.push((high, i));
+                cells.push((high, n));
             }
         }
         let Some(level) = Self::level(&mut cells, lies.full) else {
             return;
         };
-        for &(high, i) in &cells {
-            self.under[i] = (level - high) as f32;
-        }
-        let w = self.win.w;
-        for &(high, i) in &cells {
-            let under = level - high;
+        let (w, x0, y0) = (self.win.wide(), self.win.x[0], self.win.y[0]);
+        for &(high, n) in &cells {
+            let (i, d) = &self.dots[n];
+            let (i, under) = (*i, level - high);
+            self.under[i] = under as f32;
             if under <= 0.0 {
                 continue;
             }
-            let (x, y) = (self.win.x0 + i as i64 % w, self.win.y0 + i as i64 / w);
+            let (x, y) = ((x0 + i % w) as i64, (y0 + i / w) as i64);
             if let Some((c, r)) = lies.crown {
                 let (dx, dy) = (
                     (x as f64 + 0.5 - c.0) / (r[0] + 6.5),
@@ -349,7 +376,6 @@ impl<'a> Glass<'a> {
                     continue;
                 }
             }
-            let Some(d) = &self.dots[i] else { continue };
             let c = grains(d, under, lies.runs, (x, y), t);
             arr.px_mut(x as usize, y as usize)
                 .copy_from_slice(&c.map(|v| (v * (0.42 + 0.58 * self.dim)) as f32));
@@ -365,13 +391,13 @@ impl<'a> Glass<'a> {
 
     /// The first pixel of sand under the one at column `x`, from `y` down.
     pub fn surface(&self, x: f64, y: f64) -> Option<f64> {
-        let x = x.round() as i64 - self.win.x0;
-        if x < 0 || x >= self.win.w {
+        let x = (x.round().max(0.0) as usize).checked_sub(self.win.x[0])?;
+        if x >= self.win.wide() {
             return None;
         }
-        ((y as i64 - self.win.y0).max(0)..self.win.h)
-            .find(|q| self.under[(q * self.win.w + x) as usize] > 0.0)
-            .map(|q| (q + self.win.y0) as f64)
+        ((y.max(0.0) as usize).saturating_sub(self.win.y[0])..self.win.high())
+            .find(|q| self.under[q * self.win.wide() + x] > 0.0)
+            .map(|q| (q + self.win.y[0]) as f64)
     }
 
     /// The glass itself, over what is in it: its walls by how they face the light, the lights on its bulbs, its ink.
@@ -481,13 +507,7 @@ impl<'a> Glass<'a> {
             if d.e < 0.02 {
                 continue;
             }
-            // splinters of frost, each its own grey
-            let (u, v) = (d.a * 3.1, d.b * 3.1);
-            let cell = noise3(
-                (u + noise3(v, u, 2.0) * 1.6).floor(),
-                (v + noise3(u, v, 5.0) * 1.6).floor(),
-                9.0,
-            );
+            let cell = f64::from(FROST.at([d.a, d.b]).unwrap_or_default());
             if d.a.abs() > run * LONG - 0.45 * cell {
                 continue;
             }
@@ -546,6 +566,25 @@ fn grains(d: &Dot, under: f64, runs: f64, (x, y): (i64, i64), t: f64) -> V3 {
     let v = 2.55 + (g - 0.5) * 2.1 + layer - 0.42 * (under - 0.5).clamp(0.0, 2.0) - 7.0 * (0.16 - d.e).clamp(0.0, 0.16)
         + 0.5 * by;
     SAND[v.floor().clamp(0.0, 3.0) as usize]
+}
+
+/// Splinters of frost, each its own grey.
+static FROST: LazyLock<Sheet<f32>> = LazyLock::new(|| {
+    Sheet::new([-3.0, -1.7], [3.0, 1.7], 1.0 / 72.0, |[a, b]| {
+        let (u, v) = (a * 3.1, b * 3.1);
+        noise3(
+            (u + noise3(v, u, 2.0) * 1.6).floor(),
+            (v + noise3(u, v, 5.0) * 1.6).floor(),
+            9.0,
+        ) as f32
+    })
+});
+
+/// Builds what is looked up, so that no frame has to.
+pub(super) fn ready() {
+    LazyLock::force(&SHAPE);
+    LazyLock::force(&FROST);
+    LazyLock::force(&CRACKS);
 }
 
 /// The cracks: each a line of `[a, b, when]` (0 to 1), and whether it is one of the four that run along the walls.

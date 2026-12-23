@@ -5,6 +5,7 @@
 //! Points are `[x, z]`: across the screen and down it toward the camera. All of it is a function of the seconds since
 //! the glass broke.
 
+use std::f64::consts::SQRT_2;
 use std::sync::LazyLock;
 
 use bf_core::dmath::{self, PI};
@@ -254,6 +255,7 @@ pub(super) struct Dunes {
 impl Dunes {
     /// Lays them for the way the balls go after the burst: each place `[x, z, height over the canvas]`, `fps` a second.
     pub fn laid(balls: &[[V3; 2]], fps: f64) -> Dunes {
+        LazyLock::force(&GROUND);
         let mut tracks = vec![[f32::INFINITY; 2]; SIDE * SIDE];
         let n = (RIDGE * FINE).ceil() as i64;
         let mut last = [[f64::INFINITY; 2]; 2];
@@ -299,23 +301,39 @@ impl Dunes {
         }
         let plane = Plane::new(f.cam, 0.0);
         let (w, h) = (win.w as usize, win.h as usize);
-        // how high it lies at each pixel (none: no sand), and the lone grains
+        // no sand is further out than this, and no grain (squared)
+        let far = (1.15 * front + 0.9) * (1.15 * front + 0.9);
+        // how high it lies at each pixel (none: no sand), and the lone grains; from where to where on each row
         let mut high = vec![f32::NEG_INFINITY; w * h];
         let mut fine = vec![0.0f32; w * h];
-        for (i, (x, y)) in win.cells().enumerate() {
-            let at = plane.hit(x, y);
-            let q = ring(at[0], at[1]);
-            if q[0].abs().max(q[1].abs()) > ROPES {
+        let mut rows = vec![(w, 0); h];
+        let mut row = [[0.0; 2]; 2];
+        for i in 0..w * h {
+            // along a row the canvas goes by evenly
+            if i % w == 0 {
+                let y = win.y0 + (i / w) as i64;
+                row = [plane.hit(win.x0, y), plane.hit(win.x0 + win.w, y)];
+            }
+            let x = (i % w) as f64 / w as f64;
+            let at = [0, 1].map(|j| row[0][j] + (row[1][j] - row[0][j]) * x);
+            // the ring's own axes are these two turned by an eighth
+            if at[0].abs() + at[1].abs() > ROPES * SQRT_2 {
+                continue;
+            }
+            let z = at[1] * 1.03 + 0.1;
+            let r2 = at[0] * at[0] + z * z;
+            if r2 > far {
                 continue;
             }
             let Some(n) = cell(at) else { continue };
             let g = GROUND[n].map(f64::from);
-            let z = at[1] * 1.03 + 0.1;
-            let r = (at[0] * at[0] + z * z).sqrt();
+            let r = r2.sqrt();
             let edge = front * (1.0 + 0.30 * g[0]);
             if r > edge {
                 if g[4] < 0.10 * (1.0 - (r - edge) / 0.9) * left {
                     fine[i] = 2.0;
+                    let row = &mut rows[i / w];
+                    *row = (row.0.min(i % w), row.1.max(i % w + 1));
                 }
                 continue;
             }
@@ -328,33 +346,43 @@ impl Dunes {
                 thick += 0.10;
             }
             let much = thick + 0.34 * g[2] + ripples * g[1];
-            fine[i] = g[3] as f32;
             if much > 0.20 {
                 high[i] = (0.5 * thick + 0.055 * g[1] + 0.05 * g[3]) as f32;
+                fine[i] = g[3] as f32;
             } else if g[4] < 0.055 * left {
                 fine[i] = 2.0;
-            }
-        }
-        let light = Patches::new(f);
-        for (i, (x, y)) in win.cells().enumerate() {
-            let (a, b) = (i % w, i / w);
-            let at = |a: usize, b: usize| f64::from(high[b * w + a]);
-            let me = at(a, b);
-            if me < -1.0 {
-                if fine[i] > 1.5 {
-                    paint(arr, x, y, times(DUNE[3], light.at(x, y)));
-                } else if b >= 2 && at(a, b - 2) > -1.0 {
-                    arr.px_mut(x as usize, y as usize).iter_mut().for_each(|v| *v *= 0.66);
-                }
+            } else {
                 continue;
             }
-            let near = |a: usize, b: usize| Some(at(a, b)).filter(|v| *v > -1.0).unwrap_or(me - 0.05);
-            let gx = (near((a + 1).min(w - 1), b) - near(a.saturating_sub(1), b)) / 2.0;
-            let gy = (near(a, (b + 1).min(h - 1)) - near(a, b.saturating_sub(1))) / 2.0;
-            let by = BAYER[(y % 4) as usize][(x % 4) as usize] - 0.5;
-            let l = 0.52 + 7.0 * gx + 8.0 * gy + 0.55 * (f64::from(fine[i]) - 0.5);
-            let q = (l * 4.0 + 0.4 * by).floor().clamp(0.0, 4.0) as usize;
-            paint(arr, x, y, times(DUNE[q], light.at(x, y)));
+            let row = &mut rows[i / w];
+            *row = (row.0.min(i % w), row.1.max(i % w + 1));
+        }
+        let light = Patches::new(f);
+        for b in 0..h {
+            // (it throws its shadow two rows down)
+            let from = rows[b].0.min(rows[b.saturating_sub(2)].0);
+            let to = rows[b].1.max(rows[b.saturating_sub(2)].1);
+            for a in from..to {
+                let i = b * w + a;
+                let (x, y) = (win.x0 + a as i64, win.y0 + b as i64);
+                let at = |a: usize, b: usize| f64::from(high[b * w + a]);
+                let me = at(a, b);
+                if me < -1.0 {
+                    if fine[i] > 1.5 {
+                        paint(arr, x, y, times(DUNE[3], light.at(x, y)));
+                    } else if b >= 2 && at(a, b - 2) > -1.0 {
+                        arr.px_mut(x as usize, y as usize).iter_mut().for_each(|v| *v *= 0.66);
+                    }
+                    continue;
+                }
+                let near = |a: usize, b: usize| Some(at(a, b)).filter(|v| *v > -1.0).unwrap_or(me - 0.05);
+                let gx = (near((a + 1).min(w - 1), b) - near(a.saturating_sub(1), b)) / 2.0;
+                let gy = (near(a, (b + 1).min(h - 1)) - near(a, b.saturating_sub(1))) / 2.0;
+                let by = BAYER[(y % 4) as usize][(x % 4) as usize] - 0.5;
+                let l = 0.52 + 7.0 * gx + 8.0 * gy + 0.55 * (f64::from(fine[i]) - 0.5);
+                let q = (l * 4.0 + 0.4 * by).floor().clamp(0.0, 4.0) as usize;
+                paint(arr, x, y, times(DUNE[q], light.at(x, y)));
+            }
         }
     }
 }
