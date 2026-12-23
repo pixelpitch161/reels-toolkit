@@ -36,6 +36,7 @@ use super::tells::{self, Shape};
 use super::{Want, clamp, perp, unit};
 use crate::fight::{Fight, radius, rewinding, stunned};
 use crate::geom::{self, V2};
+use crate::kinds::grapple;
 use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod dream;
@@ -63,6 +64,8 @@ const CATCH: f64 = 1.25;
 /// Beats a hop is in the air, and how high it goes.
 pub const HOP: f64 = 0.38;
 pub const HOP_Z: f64 = 0.5;
+/// Beats of the leap that brings the Vibraphone to its place in time for the swing.
+const LEAP: f64 = 0.5;
 /// How much further than its own radius a ball still touches a bar.
 const TOUCH: f64 = 0.15;
 /// Damage on the Vibraphone that pops a z, and the beats between two pops.
@@ -97,7 +100,7 @@ pub const YARN: [V2; 4] = [[-1.35, -2.74], [-2.74, -0.6], [0.75, -2.74], [-2.74,
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
 pub(crate) const TUNE: f64 = 2.65;
-pub(crate) const FRAIL: f64 = 1.4;
+pub(crate) const FRAIL: f64 = 1.5;
 /// What is left of a hit on it in the dream: whatever still flies about there was dreamt.
 const DREAMT: f64 = 0.1;
 const DMG_SMACK: f64 = 6.0;
@@ -282,6 +285,9 @@ pub struct State {
     streak: usize,
     t_free: f64,
     last: Option<Swing>,
+    /// How it strolls until its next attack, from -1 (near and slow) to 1 (far and quick): its own dice, so that no two
+    /// fights of the same two go alike.
+    mood: f64,
     /// How many yarn balls lie at the ropes, and how many it ever lost.
     yarn: usize,
     lost: i64,
@@ -381,6 +387,25 @@ fn free(f: &Fight, o: usize) -> bool {
 fn lost(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
     b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
+}
+
+/// Whether enemy `o` is already reaching for the Vibraphone: a breath being drawn, a rush, a hold.
+fn reaching(f: &Fight, o: usize) -> bool {
+    f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
+}
+
+/// Enemy `o` lets go of whatever its arms hold, or reach for.
+fn hands_off(f: &mut Fight, o: usize) {
+    if f.grapple.gr[o].is_some() {
+        grapple::release(f, o, "sleep");
+    }
+}
+
+/// Whether the Vibraphone `k` is out of what it has begun: grabbed by somebody's arms, smashed or rewound. A mere hold is
+/// not enough, whoever's blow was under way when it began: where a special puts it, there it is.
+fn torn_off(f: &Fight, k: usize) -> bool {
+    let b = &f.balls[k];
+    b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
 }
 
 /// Takes the enemy: from now on it is at `p`. If something of its own has moved it off its place meanwhile, its weapon
@@ -494,8 +519,10 @@ fn ready(f: &mut Fight, k: usize) {
     }
     let seen = f.events.len();
     let to = geom::sub(f.balls[1 - k].p, f.balls[k].p);
+    let mood = f.rng.uniform(-1.0, 1.0);
     let s = &mut f.brain.vibraphone[k];
     s.ready = true;
+    s.mood = mood;
     s.seen = seen;
     s.t_pose = -1.0;
     s.t_free = 0.0;
@@ -602,11 +629,14 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
             && ab.kind != AbilityKind::SweetDreams
             && both_due(f, k))
         || (ab.kind != AbilityKind::VibeCheck && !free(f, 1 - k))
+        || reaching(f, 1 - k)
 }
 
-/// Whether VIBRAPHONE `k` has its enemy asleep, in the wolf's jaws or in the dream: its enemy's own specials wait.
+/// Whether VIBRAPHONE `k` has its enemy asleep, in the wolf's jaws, on the plate or in the dream: its enemy's own
+/// specials wait.
 pub fn holds(f: &Fight, k: usize) -> bool {
-    on(f, k) && f.brain.vibraphone[k].foe.is_some()
+    let s = &f.brain.vibraphone[k];
+    on(f, k) && (s.foe.is_some() || s.plate.is_some())
 }
 
 /// The fighter's beat: the bars count from the fight's first, and on their first and third beat it may lay a road.
@@ -785,6 +815,7 @@ fn catch(f: &mut Fight, k: usize, r: &Road, bar: usize) {
         leap: None,
     });
     f.balls[1 - k].boost = 0.0;
+    hands_off(f, 1 - k);
     take(f, k, at);
     f.ev(
         "vb_catch",
@@ -803,8 +834,10 @@ fn catch(f: &mut Fight, k: usize, r: &Road, bar: usize) {
 /// The attack is over: it strolls for a while.
 fn over(f: &mut Fight, k: usize, rest: f64) {
     let (t, beat) = (f.t, f.rules.beat);
+    let mood = f.rng.uniform(-1.0, 1.0);
     let s = &mut f.brain.vibraphone[k];
     s.mode = Mode::Stroll;
+    s.mood = mood;
     s.road = None;
     s.t_free = t + rest * beat;
 }
@@ -848,7 +881,14 @@ fn act(f: &mut Fight, k: usize, hurt: f64) {
     }
     // (a road that lies there works by itself: only at its end does it matter that something holds the Vibraphone)
     let asleep = f.brain.vibraphone[k].foe.is_some();
-    if (lost(f, k) && !matches!(mode, Mode::Road)) || (asleep && gripped(f, o)) {
+    // (the cap keeps the enemy asleep whatever its last blow did to the Vibraphone, which is wanted only when the club
+    // comes round; one that flies needs nothing more)
+    let needed = match mode {
+        Mode::Road | Mode::Fly { .. } | Mode::Pancake { .. } => false,
+        Mode::Walk(s) => t + 1e-9 >= s.ts - LEAP * beat,
+        _ => true,
+    };
+    if (needed && lost(f, k)) || (asleep && gripped(f, o)) {
         broken(f, k);
         return;
     }
@@ -1013,9 +1053,9 @@ fn walk(f: &mut Fight, k: usize, r: &Road, mut s: Sleep, hurt: f64) {
         }
     }
     // it is at its place when the club comes round, whatever knocked it about: half a beat before, it leaps
-    if t + 1e-9 >= s.ts - 0.5 * beat {
+    if t + 1e-9 >= s.ts - LEAP * beat {
         let from = *s.leap.get_or_insert(f.balls[k].p);
-        let u = 1.0 - clamp((s.ts - t) / (0.5 * beat), 0.0, 1.0);
+        let u = 1.0 - clamp((s.ts - t) / (LEAP * beat), 0.0, 1.0);
         let far = geom::norm(geom::sub(r.post, from));
         f.brain.vibraphone[k].me_z = if far > 0.3 { 0.8 * dmath::sin(PI * u) } else { 0.0 };
         carry_me(f, k, lerp(from, r.post, smooth(u)));
@@ -1292,8 +1332,8 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         let d = geom::norm(geom::sub(r.post, v.me));
         return Some(go(r.post, clamp(d / 0.9, 0.7, 1.25)));
     }
-    let mut w = blocks::keep(v, STAND, 1.0);
-    w.pace = slippers(v, STROLL) * w.pace.min(1.0);
+    let mut w = blocks::keep(v, STAND + 0.35 * s.mood, 1.0);
+    w.pace = slippers(v, STROLL * (1.0 + 0.12 * s.mood)) * w.pace.min(1.0);
     w.accel = 60.0;
     Some(w)
 }

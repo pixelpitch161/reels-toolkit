@@ -336,3 +336,36 @@ fn nobody_stays_asleep() {
         }
     }
 }
+
+/// Enemies that hold the Vibraphone cannot call off what it has begun: the wolf always comes, the plate gives its verdict
+/// and the tune is played to its end, unless one of the two is knocked out first.
+#[test]
+fn a_hold_breaks_no_special_off() {
+    for other in ["CELLO", "TUBA", "ALTO CLARINET", "CIMBASSO", "BASS RECORDER"] {
+        let p = pair(other);
+        for seed in [1, 2, 3] {
+            let mut setup = rework(&p, seed);
+            setup.rules.dmg_scale = 0.45;
+            let mut f = testing::fight(&setup, false);
+            let mut sched = Schedule::new(&mut f);
+            while f.winner.is_none() && f.t < 60.0 {
+                sched.step(&mut f);
+            }
+            for (starts, comes, beats) in [
+                ("vs_start", "vs_bite", 7.0),
+                ("vp_start", "vp_verdict", 10.0),
+                ("vb_tune", "vd_fly", 12.0),
+            ] {
+                for e in seen(&f.events, starts) {
+                    let by = e.t + (beats + 0.1) * f.rules.beat;
+                    let came = seen(&f.events, comes).iter().any(|c| c.t > e.t && c.t <= by);
+                    assert!(
+                        came || by > f.t,
+                        "{other} seed {seed}: {starts} at {:.2} without {comes}",
+                        e.t
+                    );
+                }
+            }
+        }
+    }
+}

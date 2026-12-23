@@ -15,7 +15,7 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Value;
 
-use super::{State, TUNE, carry_me, clamp, driven, fv, iv, lerp, lost, release, set_down, smooth, take, unit};
+use super::{State, TUNE, carry_me, clamp, driven, fv, iv, lerp, release, set_down, smooth, take, unit};
 use crate::brain::Want;
 use crate::brain::blocks::{MISS, REACTION, View};
 use crate::fight::{Fight, radius};
@@ -237,11 +237,12 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
     let Some(mut s) = f.brain.vibraphone[k].plate.clone() else {
         return;
     };
-    if lost(f, k) || t + 1e-9 >= s.t0 + END * beat {
+    super::hands_off(f, 1 - k);
+    let since = (t - s.t0) / beat;
+    if super::torn_off(f, k) || t + 1e-9 >= s.t0 + END * beat {
         end(f, k);
         return;
     }
-    let since = (t - s.t0) / beat;
     if since < UP.0 {
         // (the way up starts where it stands then, not where it stood when the sand flew)
         s.from = f.balls[k].p;

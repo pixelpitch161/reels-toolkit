@@ -16,7 +16,7 @@
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
-use super::{State, TUNE, U2, bv, clamp, free, fv, inside, iv, lerp, lost, release, smooth, take, take_whole, unit};
+use super::{State, TUNE, U2, bv, clamp, free, fv, inside, iv, lerp, release, smooth, take, take_whole, unit};
 use crate::brain::blocks::View;
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};
@@ -179,7 +179,8 @@ pub(super) fn step(f: &mut Fight, k: usize, _hurt: f64) {
         return;
     };
     let gone = super::rewinding(f, o) || f.balls[o].smashed > 0.0 || f.balls[o].grabbed;
-    if lost(f, k) || (s.bite.is_some_and(|b| b.dropped.is_none()) && gone) {
+    // (the sheep need nobody to count them: whatever holds the Vibraphone, they come)
+    if s.bite.is_some_and(|b| b.dropped.is_none()) && gone {
         if f.brain.vibraphone[k].foe.is_some() {
             let way = geom::sub(f.balls[o].p, f.balls[k].p);
             release(f, k, way, 0.0);
@@ -275,6 +276,9 @@ fn land(f: &mut Fight, k: usize, s: &mut Sheep, to: V2, wolf: bool) {
     s.air = None;
     let i = s.next as i64;
     s.next += 1;
+    if off < radius(f, o) + NEAR {
+        super::hands_off(f, o);
+    }
     if wolf {
         let bit = off < radius(f, o) + JAWS && free(f, o);
         f.ev("vs_bite", k as i64, vec![fv(to[0]), fv(to[1]), bv(bit)]);

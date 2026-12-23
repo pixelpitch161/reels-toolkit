@@ -14,7 +14,7 @@
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
-use super::{State, Swing, TUNE, carry_me, clamp, fv, iv, lerp, lost, release, set_down, smooth, take_whole};
+use super::{State, Swing, TUNE, carry_me, clamp, fv, iv, lerp, release, set_down, smooth, take_whole};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
@@ -196,7 +196,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let Some(mut d) = f.brain.vibraphone[k].dream.clone() else {
         return;
     };
-    if lost(f, k) || super::gripped(f, o) {
+    // (a blow that was under way when it began may still catch the Vibraphone: it was dreamt too)
+    if super::torn_off(f, k) || super::gripped(f, o) {
         end(f, k);
         return;
     }
