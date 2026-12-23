@@ -97,6 +97,9 @@ struct Fan {
     ring: V3,
 }
 
+/// Somebody that a play strikes: who, where it stood, and where it stands now.
+type Struck = (usize, (f64, f64), (f64, f64));
+
 /// The angle `a` turned by whole circles to within half a one of `b`.
 fn near(a: f64, b: f64) -> f64 {
     b + (a - b + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI
@@ -112,7 +115,7 @@ impl Fan {
         } else {
             &p.strikes
         };
-        let mut whom: Vec<(usize, (f64, f64), (f64, f64))> = Vec::new();
+        let mut whom: Vec<Struck> = Vec::new();
         for (s, h) in its.iter().flat_map(|s| s.hits.iter().map(move |h| (s, h))) {
             if whom.iter().all(|w| w.0 != h.who) {
                 let at = scene.at(h.at);
@@ -1551,7 +1554,7 @@ fn keyboard(fx: &mut Fx, scene: &Scene, p: &Play, t: f64) {
             // two keys side by side, one a hair after the other
             let half = w / 2.0 - 1.0;
             for (k, x) in [x, x + half + 2.0].into_iter().enumerate() {
-                let tall = if (i as usize + k) % 2 == 0 { 68.0 } else { 58.0 };
+                let tall = if (i as usize + k).is_multiple_of(2) { 68.0 } else { 58.0 };
                 let h = (LIES * lies + tall * leap).min(most);
                 if h > 1.0 {
                     fx.air(

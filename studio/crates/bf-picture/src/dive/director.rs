@@ -47,6 +47,8 @@ const LANDS: f64 = 1.5;
 const FLIES: f64 = 1.1;
 /// How far under its place on the floor a ball lies on the crowd's hands, in floor units.
 const HANDS: f64 = -27.0;
+/// How many squares round each winner stay free of those who are out, where there is another place for them.
+const ALONE: f64 = 2.4;
 /// How long a ball that bounces on takes from one to the next, in beats.
 const BOUNCE: f64 = 0.5;
 /// A fighter's ring starts to fill this long before its first step lands, or this long before its first hit when it stands...
@@ -147,6 +149,20 @@ fn spot(s: Sq) -> Spot {
     (f64::from(s.c), f64::from(s.r))
 }
 
+/// Where those who are never knocked out stand at the end.
+fn winners(m: &Match) -> Vec<Spot> {
+    let mut at: Vec<Sq> = m.fighters.iter().map(|f| f.start).collect();
+    for e in &m.log {
+        match e.what {
+            What::Move { who, to, .. } => at[who] = to,
+            What::Swap { who, with } => at.swap(who, with),
+            _ => {}
+        }
+    }
+    let stands = |f: &usize| m.outs.iter().all(|o| o.who != *f);
+    (0..at.len()).filter(stands).map(|f| spot(at[f])).collect()
+}
+
 /// How many squares apart two places are, a slant counting as one.
 fn apart(a: Spot, b: Spot) -> f64 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
@@ -208,6 +224,8 @@ struct Show<'m> {
     beat: f64,
     /// When everything is over: as the line-up comes back.
     end: f64,
+    /// Where those who win stand at the end.
+    winners: Vec<Spot>,
     tracks: Vec<Track>,
     acts: Vec<Act>,
     extras: Extras,
@@ -223,6 +241,7 @@ impl<'m> Show<'m> {
             rings,
             beat: m.clock.beat(),
             end: 4.0 * (f64::from(m.clock.bars) - 1.0),
+            winners: winners(m),
             tracks: (m.fighters.iter())
                 .map(|f| Track {
                     start: spot(f.start),
@@ -735,8 +754,8 @@ impl<'m> Show<'m> {
     }
 
     /// The place in the crowd somebody at `q`, hit from `a`, is thrown to: close by and on the way of the hit, not where
-    /// somebody lies already, rather not in front, and not in the middle of the stage, where it would look as if it were
-    /// still in the fight.
+    /// somebody lies already, rather not in front, not in the middle of the stage, where it would look as if it were
+    /// still in the fight, and out of the way of who wins: the end shows them alone.
     fn gap_for(&self, q: Spot, a: Spot) -> Spot {
         let (dx, dy) = (q.0 - a.0, q.1 - a.1);
         let far = dmath::hypot(dx, dy);
@@ -773,7 +792,10 @@ impl<'m> Show<'m> {
                 } else {
                     0.8
                 };
-                let v = d + 1.6 * turned + 4.0 * full + front + inside;
+                let crowds = (self.winners.iter())
+                    .map(|w| (1.0 - dmath::hypot(w.0 - x, w.1 - y) / ALONE).max(0.0))
+                    .fold(0.0, f64::max);
+                let v = d + 1.6 * turned + 4.0 * full + front + inside + 8.0 * crowds;
                 if best.is_none_or(|b| v < b.0) {
                     best = Some((v, (x, y)));
                 }

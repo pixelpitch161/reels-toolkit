@@ -1,5 +1,6 @@
 //! What the director's cue sheets keep to, over hundreds of fights.
 
+use bf_core::dmath;
 use bf_dive::record::{Cause, How as Way, Match, Play, Sign, What};
 
 use super::super::crowd::Crowd;
@@ -268,6 +269,12 @@ fn who_is_out_is_in_the_crowds_hands() {
                 !s.geo.enclosed(to.c.round() as i32, to.r.round() as i32),
                 "{what}: lands in a pit"
             );
+            // (and the end shows who wins alone)
+            for w in (0..m.fighters.len()).filter(|&w| m.outs.iter().all(|o| o.who != w)) {
+                let stands = s.fighters.pose(w, m.clock.at(m.outs[m.outs.len() - 1].beat) + 2.0);
+                let far = stands.map_or(9.0, |p| dmath::hypot(p.c - to.c, p.r - to.r));
+                assert!(far > 1.3, "{what}: lies {far:.2} squares from {w}, who wins");
+            }
             for t in [x.lands + 1e-6, x.lands + 1.0, 60.9] {
                 assert!(s.fighters.pose(o.who, t).is_none(), "{what}: stands at {t}");
             }

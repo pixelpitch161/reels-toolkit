@@ -108,7 +108,7 @@ Then **Find fights** keeps a fight only when:
 - everybody lands a hit before it goes out;
 - each side shows an LV2 and an LV3. In a Free For All it is enough that somebody does.
 
-With the dials set, about 1 in 2 test fights passes all three one on one, and 1 in 4 in a 3 v 3. In the old version, 1 to 7 in 100 ended on time at all.
+With the dials set, 68 of 100 test fights in the finished engine pass all three one on one, and 27 of 100 in a 3 v 3. In the old version, 1 to 7 in 100 ended on time at all.
 
 **When it doesn’t work out.** If a fight can’t be made fair or on time on a stage, the desk says why in one line and offers a stage where it works. Autopilot takes that one by itself.
 

@@ -27,7 +27,8 @@ fn sample(name: &str) -> FightFile {
 }
 
 /// The sample `name`'s music and look for the kind of fight `kind`, the sides `sides`, the theme `theme` and the tempo
-/// `bpm` (its pair, `fighters`, the first two sides' first fighters, and no roles, which name fighters).
+/// `bpm` (its pair, `fighters`, the first two sides' first fighters, no roles, which name fighters, and no dials, which
+/// are set for the sample's sides).
 fn file(name: &str, kind: Kind, sides: &[Vec<String>], theme: &str, bpm: f64) -> FightFile {
     let mut ff = sample(name);
     ff.dive.kind = kind.word().to_string();
@@ -35,6 +36,8 @@ fn file(name: &str, kind: Kind, sides: &[Vec<String>], theme: &str, bpm: f64) ->
     ff.dive.stage = PLAIN.to_string();
     ff.dive.squares.clear();
     ff.dive.start = start(kind).word().to_string();
+    ff.dive.pace = 0.0;
+    ff.dive.home.clear();
     ff.fighters = vec![sides[0][0].clone(), sides[1][0].clone()];
     ff.music.roles.clear();
     ff.music.theme = theme.to_string();

@@ -118,9 +118,9 @@ pub fn kit(key: &str) -> Option<&'static Kit> {
     kit_at(key).map(|i| &KITS[i])
 }
 
-/// The refusal for a fighter without moves here.
+/// The refusal for a fighter without moves here, by its shown name.
 pub fn no_moves(key: &str) -> String {
-    format!("{key} has no Stage Dive moves yet")
+    format!("{} has no Stage Dive moves yet", bf_core::roster::shown_name(key))
 }
 
 #[cfg(test)]

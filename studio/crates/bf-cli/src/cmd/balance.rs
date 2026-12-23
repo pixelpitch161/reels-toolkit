@@ -452,9 +452,7 @@ fn set_value(text: &str, table: Option<&str>, key: &str, value: &str) -> Option<
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             // a table starts (or a list goes on, which holds no keys)
-            if table.is_none() {
-                return None;
-            }
+            table?;
             here = Some(trimmed) == table || here && trimmed.starts_with(['"', '[']) && trimmed.contains(['"', ',']);
         } else if here
             && let Some(rest) = line.trim_start().strip_prefix(key)

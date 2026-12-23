@@ -300,7 +300,7 @@ mod tests {
         );
         assert_eq!(
             words(new(Kind::Duel, &[&["VOICE"], &["TUBA"]], Pick::Plain, Start::Line)),
-            "VOICE has no Stage Dive moves yet"
+            "MIC has no Stage Dive moves yet"
         );
         assert_eq!(
             words(new(Kind::Duel, duel, Pick::Plain, Start::Dice)),
