@@ -485,9 +485,20 @@ static VIBRAPHONE: Idiom = Idiom {
         // the sheep's boings, the plate's strokes and the dream's tune make their own room as they come (below)
         moves: &[("COUNTING SHEEP", 1.0), ("VIBE CHECK", 1.0), ("SWEET DREAMS", 1.0)],
         sounds: &[],
-        // the road's phrase from its first bar to the SMACK's ring, and the same phrase as it runs down its own road
-        // after a miss; a bow stroke on the plate; the dream's seven blows and the gap before the last two
-        beats: &[("vb_road", 4.0), ("vb_fetch", 2.0), ("vb_bow", 2.0), ("vb_tune", 8.0)],
+        // the road's phrase from its first bar to the SMACK, and the flight that plays it backwards to the ropes; the
+        // sheep and the wolf's leap, the bite and its shakes, the trot home and the pat; the whole plate, whose three
+        // long notes are a line of their own, and its verdict; the whole dream, for its two silences are part of the
+        // joke
+        beats: &[
+            ("vb_road", 4.0),
+            ("vb_smack", 2.0),
+            ("vs_start", 6.0),
+            ("vs_bite", 2.0),
+            ("vb_fetch", 2.5),
+            ("vp_start", 10.0),
+            ("vp_verdict", 2.0),
+            ("vb_tune", 14.0),
+        ],
     },
     aside: &[
         (

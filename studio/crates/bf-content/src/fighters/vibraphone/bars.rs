@@ -138,6 +138,11 @@ pub fn smack(midi: f64, vel: f64) -> Vec<f64> {
 /// [`smack`] with a head of size `head`, 0 (an ordinary mallet) to 1 (full-grown): a bigger one is softer, rounder and
 /// deeper.
 pub fn smack_of(midi: f64, vel: f64, head: f64) -> Vec<f64> {
+    smack_on(&[midi, midi + 7.0, midi + 12.0], vel, head)
+}
+
+/// [`smack_of`] on the bars `notes`, the first the loudest (a chord whose fifth is not seven half steps over its root).
+pub fn smack_on(notes: &[f64], vel: f64, head: f64) -> Vec<f64> {
     let (vel, head) = (hard(vel), hard(head));
     let shared = More {
         motor: Some(motor(MOTOR)),
@@ -149,18 +154,21 @@ pub fn smack_of(midi: f64, vel: f64, head: f64) -> Vec<f64> {
         Mallet::SoftYarn
     };
     let mut x = Vec::new();
-    for (i, (up, g)) in [(0.0, 1.0), (7.0, 0.62), (12.0, 0.55)].into_iter().enumerate() {
+    for (i, midi) in notes.iter().enumerate() {
         // (the middle of the bar: its overtone stays out of it)
         let bar = Play {
             mallet: Some(mallet),
             position: Some(0.35 * (1.0 - head)),
-            ..lifted(pedalled(midi + up, vel), 2.3)
+            ..lifted(pedalled(*midi, vel), 2.3)
         };
+        let g = [1.0, 0.62, 0.55].get(i).copied().unwrap_or(0.5);
         add(&mut x, &sounded(&bar, &shared, 3.0, i as u64), 0.0, g);
     }
     // the head's highs swallowed by its yarn
     let round = 2600.0 - 1700.0 * head;
-    let mut x = synth::lp(&x, round, 2);
+    if !x.is_empty() {
+        x = synth::lp(&x, round, 2);
+    }
     add(&mut x, &whump(vel, head, 0.5), 0.0, 0.55 + 0.45 * head);
     done(x, 0.85)
 }
@@ -274,6 +282,12 @@ pub fn shimmer_motor(step_seconds: f64) -> Motor {
 /// starts from a standstill ([`shimmer_motor`]) and, over its second half, the whole chord melts a half step down. It
 /// lasts `seconds`; then the pedal comes up (0.3 s more).
 pub fn shimmer(seconds: f64, step_seconds: f64) -> Vec<f64> {
+    shimmer_at(0.0, seconds, step_seconds)
+}
+
+/// [`shimmer`] moved `by` half steps, into the key of the fight (at most half an octave: the bars it is made for).
+pub fn shimmer_at(by: f64, seconds: f64, step_seconds: f64) -> Vec<f64> {
+    let by = if by.is_finite() { by.clamp(-6.0, 6.0) } else { 0.0 };
     let step_s = step_seconds.max(0.02);
     let seconds = seconds.clamp(step_s, 11.0);
     let steps = ((seconds / step_s - 1e-6).ceil() as usize).max(1);
@@ -296,7 +310,7 @@ pub fn shimmer(seconds: f64, step_seconds: f64) -> Vec<f64> {
                 at: 0.5 * seconds,
                 over: 0.45 * seconds,
             }),
-            ..lifted(pedalled(midi, 0.6), seconds)
+            ..lifted(pedalled(midi + by, 0.6), seconds)
         };
         let more = More {
             motor: turning,
@@ -305,6 +319,29 @@ pub fn shimmer(seconds: f64, step_seconds: f64) -> Vec<f64> {
         add(&mut x, &sounded(&play, &more, seconds + 0.35, i as u64), 0.0, 1.0);
     }
     done(x, 0.95)
+}
+
+/// The bars `notes` struck once, softly, and held under the pedal for `seconds` while the motor runs down from `waves`
+/// a second to a standstill: a chord that stops breathing. Then the felt comes down (0.45 s more).
+pub fn hold(notes: &[f64], seconds: f64, waves: f64) -> Vec<f64> {
+    let seconds = seconds.clamp(0.1, 11.0);
+    let more = More {
+        motor: Some(Motor {
+            to: 0.0,
+            over: seconds,
+            ..Motor::steady(waves.clamp(0.0, 12.0), DREAM_WAVE)
+        }),
+        ..More::default()
+    };
+    let mut x = Vec::new();
+    for (i, m) in notes.iter().enumerate() {
+        let play = Play {
+            mallet: Some(Mallet::SoftYarn),
+            ..lifted(pedalled(*m, 0.55), seconds)
+        };
+        add(&mut x, &sounded(&play, &more, seconds + 0.45, i as u64), 0.0, 1.0);
+    }
+    done(x, 2.2 / (notes.len().max(1) as f64).sqrt())
 }
 
 /// The bars `notes` struck together (four mallets: up to four of them) at `vel`, the pedal down for `ring_seconds`,
@@ -438,6 +475,9 @@ mod tests {
         }
         whole("shimmer", &shimmer(1.68, 0.105));
         whole("a long shimmer", &shimmer(3.0, 0.125));
+        whole("a shimmer in another key", &shimmer_at(-6.0, 1.68, 0.105));
+        whole("a chord held", &hold(&[55.0, 58.0, 62.0, 65.0], 0.9, 6.0));
+        whole("a smack with no fifth", &smack_on(&[55.0, 67.0], 0.95, 0.8));
     }
 
     #[test]
@@ -449,6 +489,11 @@ mod tests {
             chord(&[60.0], 0.8, f64::INFINITY, 99.0),
             bowed(60.0, 0.0),
             shimmer(0.0, 0.0),
+            shimmer_at(f64::NAN, 0.5, 0.1),
+            shimmer_at(99.0, 0.5, 0.1),
+            hold(&[], 1.0, 6.0),
+            hold(&[60.0], 0.0, 99.0),
+            smack_on(&[], 1.0, 1.0),
             choke(60.0, 0.8, 0.0),
         ] {
             assert!(x.iter().all(|v| v.is_finite() && v.abs() < 1.0));
@@ -522,6 +567,33 @@ mod tests {
         let rate = |t: f64| (motor.waves(t + 1e-4) - motor.waves(t)) / 1e-4 * beat;
         assert!(rate(0.0) < 0.01 && (rate(1.5 * beat) - 1.0).abs() < 0.01 && (rate(3.5 * beat) - 2.0).abs() < 0.01);
         assert_eq!(motor.open(0.0), 1.0);
+    }
+
+    #[test]
+    fn a_shimmer_moves_into_the_key_and_a_smack_plays_the_bars_it_is_given() {
+        let x = shimmer_at(2.0, 1.68, 0.105);
+        for m in [62.0, 66.0, 68.0, 72.0] {
+            // (as close as a trill under a turning motor tells it)
+            let first = cents(&x, m, 0.1, 0.8);
+            assert!(first.abs() <= 12.0, "{m}: {first} cents");
+        }
+        assert_eq!(shimmer_at(0.0, 0.5, 0.1), shimmer(0.5, 0.1));
+        assert_eq!(smack_on(&[60.0, 67.0, 72.0], 0.9, 1.0), smack(60.0, 0.9));
+        let x = smack_on(&[60.0, 72.0], 0.9, 1.0);
+        assert!(at(&x, synth::mtof(67.0), 0.6, 1.4) < at(&x, synth::mtof(60.0), 0.6, 1.4) - 40.0);
+    }
+
+    #[test]
+    fn a_held_chords_motor_runs_down() {
+        // how far its level swings in a fifth of a second: under the running motor, and as it has nearly stopped
+        let x = hold(&[60.0], 2.0, 6.0);
+        let spread = |a: f64| {
+            let l: Vec<f64> = (0..10)
+                .map(|i| level(&x, a + 0.02 * f64::from(i), a + 0.02 * f64::from(i + 1)))
+                .collect();
+            l.iter().copied().fold(f64::MIN, f64::max) - l.iter().copied().fold(f64::MAX, f64::min)
+        };
+        assert!(spread(0.1) > spread(1.8) + 4.0, "{} {}", spread(0.1), spread(1.8));
     }
 
     #[test]
