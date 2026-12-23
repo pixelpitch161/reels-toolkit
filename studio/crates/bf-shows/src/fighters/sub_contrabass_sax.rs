@@ -38,6 +38,9 @@ const RIBBON: Col = hex(0xd62c34);
 /// The plan's paper, and the lines on it.
 const PLAN: Col = hex(0x2a4c9c);
 const CHALK: Col = hex(0xdfe8ff);
+/// How long the light of what goes off takes to come up, seconds: all of it in one frame would be a flash of the whole
+/// picture.
+const COMES_UP: f64 = 0.1;
 
 /// All the balls that stand, but `not`: where nothing should lie down.
 fn balls(s: &Strike, not: P) -> Vec<P> {
@@ -359,7 +362,12 @@ fn bursts(fx: &mut Fx, w: &Worn) {
     let (many, few) = if built { (GOLD, LACQUER) } else { (LACQUER, SHEEN) };
     fx.chips(up(w.at, MID + 1.0), None, gone, 0.9, 18, 10.0, many, w.seed);
     fx.chips(up(w.at, MID + 1.0), None, gone, 0.7, 8, 7.0, few, w.seed + 1);
-    fx.lit(up(w.at, 3.0), GOLD, 1.3 * fade(gone, 0.5), 4.5);
+    fx.lit(
+        up(w.at, 3.0),
+        GOLD,
+        1.3 * fade(gone, 0.5) * seg(gone, 0.0, COMES_UP),
+        4.5,
+    );
     fx.shock(w.at, 5.0 * eo(seg(gone, 0.0, 0.4)), seg(gone, 0.0, 0.45), LACQUER);
     let fly = seg(gone, 0.0, 0.75);
     fx.pose(
