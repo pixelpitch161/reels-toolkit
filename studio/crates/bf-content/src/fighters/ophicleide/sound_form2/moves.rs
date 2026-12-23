@@ -23,7 +23,7 @@ const WRONG: i32 = 1;
 const SLIDE: f64 = 0.24;
 const CLACK: f64 = 0.55;
 const JAWS: f64 = 0.80;
-const WHIP: f64 = 1.05;
+const WHIP: f64 = 0.98;
 const BLOW: f64 = 0.68;
 const ROPES: f64 = 0.55;
 /// How loud its horn barks when it bites, over a note of a written tune.
