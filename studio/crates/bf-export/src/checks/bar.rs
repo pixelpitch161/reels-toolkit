@@ -1,15 +1,22 @@
 //! The checks of a Bar Fight video (`docs/studio/2026-12-17-bar-fight-design.md` sections 1 and 11, the Bar Fight
-//! plan's Task 19): the two only a Bar Fight needs, and every check its picture and sound pass before the render
+//! plan's Task 19): those only a Bar Fight needs, and every check its picture and sound pass before the render
 //! ([`pre_render`]).
 //!
 //! | Check | Passes when |
 //! | --- | --- |
+//! | `levels` ([`blows`]) | every blow steps out of a breath, the K.O. is the loudest moment, the start is loud, nothing is silent for long, the match gets louder to its end |
+//! | `band` ([`sides`]) | in every blow the shooter's own instrument leads; in the groove each side stands 3 dB over the band |
+//! | `loudness` ([`loudness`]) | -14 LUFS and a peak under -1 dB |
+//! | [`strikes`] | no two attacks of the match sound alike |
 //! | [`hits_on_grid`] | every hit lands on the beat grid: a shot's on the one or an eighth note of its turn's hit bar, damage left in an earlier turn on its turn's aim |
 //! | [`ko_in_window`] | the K.O. counts between 0:49 and 0:53 (on the one of its turn, as the story counts it) |
 //!
-//! Both read the match alone and only take notes: a render cannot change a match, so a fail says what is off, and
-//! the video is made anyway ([`super::never_stop`]). The shared checks run on the page and the sound as on a boxing
-//! video's ring and sound; only the count-in has nothing to keep inside here (the page has none).
+//! The first four take the place of boxing's sound checks, which want an even sound: in a turn-based fight the blow is
+//! the event and must stand out (`r09-sound.md` 3.5 of the better version). They read what [`bf_content::bar_heard`]
+//! measured on the finished samples. All of these only take notes: the master has already brought every blow to its
+//! loudness, and a render cannot change a match, so a fail says what is off, and the video is made anyway
+//! ([`super::never_stop`]). The picture's checks and the loop's run as on a boxing video; only the count-in has nothing
+//! to keep inside here (the page has none).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -17,14 +24,43 @@ use std::sync::atomic::AtomicBool;
 
 use bf_barfight::Match;
 use bf_barfight::time::KO_WINDOW;
-use bf_core::show::Show;
+use bf_content::{BarHeard, ContentError, TurnHeard};
+use bf_core::fightfile::FightFile;
 use bf_picture::Rgb8;
 use bf_picture::page::BarPicture;
 use bf_picture::ring::FrameReport;
 use bf_picture::ui::DrawLog;
 use bf_sound::master::Soundtrack;
+use bf_sound::polish::OVER_BAND;
+use bf_sound::polish::loud::{PEAK, TARGET, WITHIN};
 
-use super::{BandPlan, CheckResult, Kept, SoundChecks, check_frames, in_turn, sound_checks, thousands};
+use super::{CheckResult, Kept, as_wav16, check_frames, in_turn, loop_audio, thousands};
+
+/// The least a blow steps out of the eighth before it, dB: an ordinary one, a special's, which comes out of silence.
+pub const STEP: f64 = 8.0;
+pub const STEP_SPECIAL: f64 = 18.0;
+/// The first second is at least this loud, LUFS.
+pub const START: f64 = -14.0;
+/// Nothing may be as good as silent for longer, seconds: the K.O.'s silence is part of the blow, a longer one sounds
+/// like a fault.
+pub const QUIET: f64 = 0.75;
+/// The last 15 s before the K.O. are at least so much louder than the first 15 s, dB.
+pub const RISE: f64 = 1.5;
+/// How far a side may be from its place over the band in the groove, dB.
+pub const OVER_WITHIN: f64 = 1.5;
+/// Two strikes that are more the same sound than this are one sound to the ear (1 is the same samples).
+pub const ALIKE: f64 = 0.6;
+/// What a measured level may be over or under a limit and still be on it, dB.
+const NEAR: f64 = 0.05;
+
+const LEVELS: &str = "levels";
+const LEVELS_TITLE: &str = "Levels";
+const BAND: &str = "band";
+const BAND_TITLE: &str = "Band";
+const LOUDNESS: &str = "loudness";
+const LOUDNESS_TITLE: &str = "Perceived loudness";
+const STRIKES: &str = "strikes";
+const STRIKES_TITLE: &str = "Strikes";
 
 /// How far a hit may be from its place on the grid and still be on it, in seconds: a microsecond, far under a
 /// sample (the engine puts every hit exactly on its place).
@@ -136,31 +172,227 @@ pub fn ko_in_window(m: &Match) -> CheckResult {
     CheckResult::new(WINDOW, pass, summary, &numbers)
 }
 
-/// Every check a Bar Fight video passes before its render, in this order: `safezone`, `levels`, `band`,
-/// `loudness`, `loop_picture`, `loop_audio`, `hits_on_grid`, `ko_in_window`.
+/// The turn whose `of` is the least, if any.
+fn least<'a>(turns: &[&'a TurnHeard], of: impl Fn(&TurnHeard) -> f64) -> Option<(&'a TurnHeard, f64)> {
+    let all = turns.iter().map(|t| (*t, of(t)));
+    all.min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The shape of the sound (r09 3.5): every blow steps out of the breath before it, an ordinary one by [`STEP`], a
+/// special's and the K.O.'s by [`STEP_SPECIAL`]; the K.O. is the loudest moment of the video; the first second is loud;
+/// nothing is silent for longer than [`QUIET`]; the end of the match is louder than its start.
 ///
-/// `pic` is the match's picture, `st` its soundtrack, `show` the show its music reads the match by
-/// ([`bf_content::BarSound`]) and `plan` the sides' buses against the theme's Composed band ([`BandPlan::of_bar`]).
+/// Numbers: `step` and `step_special` (the least of each, dB), `ko_over`, `first_second`, `longest_silence` and `rise`.
+pub fn blows(h: &BarHeard) -> CheckResult {
+    let (big, plain): (Vec<&TurnHeard>, Vec<&TurnHeard>) =
+        h.turns.iter().filter(|t| !t.through).partition(|t| t.special || t.ko);
+    let mut numbers = Vec::new();
+    let mut off = Vec::new();
+    for (turns, limit, key, what) in [
+        (plain, STEP, "step", "the blow"),
+        (big, STEP_SPECIAL, "step_special", "the big blow"),
+    ] {
+        if let Some((t, step)) = least(&turns, TurnHeard::step) {
+            numbers.push((key, step));
+            if step < limit - NEAR {
+                off.push(format!(
+                    "{what} of turn {} is only {step:.1} dB over the breath before it, not {limit:.0}",
+                    t.n
+                ));
+            }
+        }
+    }
+    numbers.extend([
+        ("ko_over", h.ko_over),
+        ("first_second", h.first_second),
+        ("longest_silence", h.silence),
+    ]);
+    if h.ko_over < 0.0 {
+        off.push(format!(
+            "the K.O. is not the loudest moment (another one is {:.1} dB louder)",
+            -h.ko_over
+        ));
+    }
+    if h.first_second < START - NEAR {
+        off.push(format!(
+            "the first second is quiet ({:.1} LUFS, not {START:.0})",
+            h.first_second
+        ));
+    }
+    if h.silence > QUIET {
+        off.push(format!(
+            "it is silent for {:.2} s at one place, longer than {QUIET:.2} s",
+            h.silence
+        ));
+    }
+    if let Some(rise) = h.rise {
+        numbers.push(("rise", rise));
+        if rise < RISE - NEAR {
+            off.push(format!(
+                "the last 15 s before the K.O. are only {rise:.1} dB over the first 15, not {RISE:.1}"
+            ));
+        }
+    }
+    let summary = if off.is_empty() {
+        format!(
+            "{LEVELS_TITLE}: every blow steps out of the breath before it, the K.O. is the loudest moment of the video \
+             (by {:.1} dB), and the match gets louder to its end.",
+            h.ko_over
+        )
+    } else {
+        format!(
+            "{LEVELS_TITLE}: {}; the video is made anyway, listen to it there.",
+            off.join("; ")
+        )
+    };
+    CheckResult::new(LEVELS, off.is_empty(), summary, &numbers)
+}
+
+/// The two sides against the band (r09 3.5): in every blow the shooter's own instrument stands over everything else
+/// where the ear tells instruments apart, and where the turns play plain groove each side stands as far over the band
+/// as it should, give or take [`OVER_WITHIN`]. `aims` are the sides' names and how far that is, dB.
+///
+/// Numbers: `lead` (the least of all blows, dB), `lead_mean`, `over_band_a` and `over_band_b`.
+pub fn sides(h: &BarHeard, aims: [(&str, f64); 2]) -> CheckResult {
+    let struck: Vec<&TurnHeard> = h.turns.iter().filter(|t| t.lead.is_some()).collect();
+    let lead = |t: &TurnHeard| t.lead.unwrap_or(0.0);
+    let mut numbers = Vec::new();
+    let mut off = Vec::new();
+    if let Some((t, worst)) = least(&struck, lead) {
+        numbers.push(("lead", worst));
+        numbers.push((
+            "lead_mean",
+            struck.iter().map(|t| lead(t)).sum::<f64>() / struck.len() as f64,
+        ));
+        if worst < 0.0 {
+            off.push(format!(
+                "in the blow of turn {} the shooter is {:.1} dB under the rest",
+                t.n, -worst
+            ));
+        }
+    }
+    for (over, ((name, aim), key)) in h.over_band.iter().zip(aims.into_iter().zip(["over_band_a", "over_band_b"])) {
+        let Some(over) = *over else { continue };
+        numbers.push((key, over));
+        if (over - aim).abs() > OVER_WITHIN + NEAR {
+            off.push(format!("the {name} plays {over:.1} dB over the band, not {aim:.1}"));
+        }
+    }
+    let summary = if off.is_empty() {
+        format!(
+            "{BAND_TITLE}: in every blow the shooter's own instrument stands over the rest, and both play over the band."
+        )
+    } else {
+        format!("{BAND_TITLE}: {}; the video is made anyway.", off.join("; "))
+    };
+    CheckResult::new(BAND, off.is_empty(), summary, &numbers)
+}
+
+/// The loudness of the whole: [`TARGET`] LUFS, give or take [`WITHIN`], and no peak over [`PEAK`].
+///
+/// Numbers: `lufs` and `true_peak`.
+pub fn loudness(h: &BarHeard) -> CheckResult {
+    let pass = (h.lufs - TARGET).abs() <= WITHIN + NEAR && h.peak <= PEAK + NEAR;
+    let summary = if pass {
+        format!(
+            "{LOUDNESS_TITLE}: {:.1} LUFS with peaks under {:.1} dB, as the phones' apps want it.",
+            h.lufs, h.peak
+        )
+    } else {
+        format!(
+            "{LOUDNESS_TITLE}: {:.1} LUFS with peaks at {:.1} dB, not {TARGET:.0} and {PEAK:.0}, so an app may turn it \
+             down; the video is made anyway.",
+            h.lufs, h.peak
+        )
+    };
+    CheckResult::new(LOUDNESS, pass, summary, &[("lufs", h.lufs), ("true_peak", h.peak)])
+}
+
+/// Whether two attacks of the match sound alike: the first moment of every attack's strike against every other's.
+///
+/// Numbers: `alike` (1 is the same samples).
+pub fn strikes(h: &BarHeard) -> CheckResult {
+    let Some(a) = &h.alike else {
+        let summary = format!("{STRIKES_TITLE}: the match has no two attacks to tell apart.");
+        return CheckResult::new(STRIKES, true, summary, &[]);
+    };
+    let pass = a.by <= ALIKE;
+    let summary = if pass {
+        format!("{STRIKES_TITLE}: no two attacks of the match sound alike.")
+    } else {
+        format!(
+            "{STRIKES_TITLE}: the attacks of turns {} and {} strike with the same sound; the video is made anyway.",
+            a.turns[0], a.turns[1]
+        )
+    };
+    CheckResult::new(STRIKES, pass, summary, &[("alike", a.by)])
+}
+
+/// The checks of the soundtrack `st` of the match `m` under its fight file `ff`, in this order: `levels`, `band`,
+/// `loudness`, `strikes`, `loop_audio`. `None` once `cancel` is set (looked at between them).
+///
+/// # Errors
+/// As [`bf_content::bar_heard`].
+pub fn sound_checks(
+    m: &Match,
+    ff: &FightFile,
+    st: &Soundtrack,
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<CheckResult>>, ContentError> {
+    let heard = bf_content::bar_heard(m, ff, st)?;
+    // (the Music screen's Band and Volume sliders move the sides on purpose)
+    let aims = [0, 1].map(|k| {
+        let name = m.names[k].as_str();
+        let own = ff.music.tuning.get(name).map_or(0.0, |t| t.level);
+        (name, OVER_BAND - ff.music.band_level.unwrap_or(0.0) + own)
+    });
+    Ok(in_turn(
+        &[
+            &|| Some(blows(&heard)),
+            &|| Some(sides(&heard, aims)),
+            &|| Some(loudness(&heard)),
+            &|| Some(strikes(&heard)),
+            &|| Some(loop_audio(&as_wav16(&st.master))),
+        ],
+        cancel,
+    ))
+}
+
+/// What gives [`pre_render_keeping`] the sound's checks ([`sound_checks`]), run beside the frames; `None` stops the
+/// checks.
+pub type SoundChecks<'a> = dyn Fn() -> Option<Vec<CheckResult>> + Sync + 'a;
+
+/// Every check a Bar Fight video passes before its render, in this order: `safezone`, `loop_picture`, the sound's
+/// ([`sound_checks`]), `hits_on_grid`, `ko_in_window`.
+///
+/// `pic` is the match's picture, `ff` its fight file and `st` its soundtrack.
 /// The frames the picture checks need (a frame every 0.25 s for the safe zone, the last 5 s and the first second for
 /// the loop) are drawn once, on `workers` threads (at least one), while the sound checks run beside them; the results
 /// do not depend on `workers`. A frame that cannot be drawn (a panic) fails the checks that needed it, with the frame
 /// named. `None` once `cancel` is set (looked at before each frame and between the sound checks).
+///
+/// # Errors
+/// As [`sound_checks`].
 pub fn pre_render(
     pic: &BarPicture,
+    ff: &FightFile,
     st: &Soundtrack,
-    show: &Show,
-    plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
-) -> Option<Vec<CheckResult>> {
-    let sound = || sound_checks(st, show, plan, cancel);
-    pre_render_with(&|f| pic.frame_logged(f), pic, &sound, workers, cancel)
+) -> Result<Option<Vec<CheckResult>>, ContentError> {
+    let sounds = sound_checks(pic.record(), ff, st, cancel)?;
+    Ok(pre_render_with(
+        &|f| pic.frame_logged(f),
+        pic,
+        &|| sounds.clone(),
+        workers,
+        cancel,
+    ))
 }
 
 /// [`pre_render`] that also gives back every frame it drew, so the render takes them instead of drawing them again
-/// (a frame is a pure function of its number, so the video is the same). `sound` gives the sound checks' results, as
-/// for a boxing video ([`super::pre_render_keeping`]). A Bar Fight frame has no shapes to refuse, so each comes with an
-/// empty report.
+/// (a frame is a pure function of its number, so the video is the same). `sound` gives the sound checks' results. A Bar
+/// Fight frame has no shapes to refuse, so each comes with an empty report.
 pub fn pre_render_keeping(
     pic: &BarPicture,
     sound: &SoundChecks<'_>,
@@ -195,15 +427,8 @@ fn pre_render_with(
             in_turn(&[&|| Some(hits_on_grid(m)), &|| Some(ko_in_window(m))], cancel)?,
         ))
     })?;
-    let [levels_r, band_r, loudness_r, loop_audio_r] = sounds;
-    let mut results = vec![
-        frames.safezone,
-        levels_r,
-        band_r,
-        loudness_r,
-        frames.loop_picture,
-        loop_audio_r,
-    ];
+    let mut results = vec![frames.safezone, frames.loop_picture];
+    results.extend(sounds);
     results.extend(own);
     Some(results)
 }

@@ -8,12 +8,12 @@
 //! | [`band`] | `kit/checks.py band()` | each fighter is louder than the bed in its own band while it plays |
 //! | [`loudness`] | `kit/checks.py loudness()` | always (the kit measures it and sets no limit) |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
-//! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:49 and 0:53 |
+//! | [`bar`] | (Bar Fight's own) | every blow steps out of its breath and its shooter leads it; every hit on the beat grid; the K.O. in its window |
 //! | [`focus`] | `kit/checks.py focus()` | the subject's circle of confusion is 0 px on every frame |
 //! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //!
-//! **What a render runs.** A boxing video ([`pre_render`]): all but Bar Fight's own two and the last two. A Bar Fight
-//! video ([`bar::pre_render`]): the same checks on its page and its sound, then its own two. Focus and flashes are no
+//! **What a render runs.** A boxing video ([`pre_render`]): all but Bar Fight's own and the last two. A Bar Fight
+//! video ([`bar::pre_render`]): the picture's and the loop's, then its own. Focus and flashes are no
 //! longer run in either game (the owner, Dec 18, 2026: they are redundant): the lens blur is gone, so nothing is ever
 //! out of focus, and every frame given to ffmpeg passes through the flash guard (`crate::fix::FlashGuard`), so the
 //! flash rule holds by construction. They stay here for the tools and the Python comparisons. The loop checks stay: a
@@ -260,27 +260,13 @@ impl BandPlan {
         BandPlan::of_checked(ff, &ff.music.arrangement, bf_content::fighter_buses(ff)?)
     }
 
-    /// The plan of the Bar Fight `ff`: each side's bus beside the theme's Composed band, which always plays a Bar
-    /// Fight whatever the file's arrangement says ([`bf_content::bar_fighter_buses`]), and that band's buses. It is
-    /// measured by ear ([`BandPlan::composed`]), with the Band and Volume sliders' floor as boxing's.
-    ///
-    /// # Errors
-    /// The file is no Bar Fight this app can play (as [`bf_content::bar_fighter_buses`] says), or names a fighter it
-    /// has no sound for.
-    pub fn of_bar(ff: &FightFile) -> Result<BandPlan, ContentError> {
-        // bar_fighter_buses has checked the file and its theme
-        let buses = bf_content::bar_fighter_buses(ff)?;
-        BandPlan::of_checked(ff, bf_content::themes::COMPOSED, buses)
-    }
-
     /// The plan of the fight file `ff` once its game has checked the file: the fighters on `buses` (left corner
     /// first) with their parts' bands, beside the bed of the theme's `arrangement` (its buses, then `fx`), measured by
-    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set. Boxing and Bar Fight
-    /// both make their plan here, so the band and what counts as over it are worked out the same way for both games.
+    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set.
     ///
     /// # Errors
     /// The theme or the arrangement is not in this app, the options do not fit the theme, or a fighter has no part in
-    /// the score: [`bf_content::validate`] rules all of these out, [`bf_content::bar_fighter_buses`] all but the last.
+    /// the score: [`bf_content::validate`] rules all of these out.
     fn of_checked(ff: &FightFile, arrangement: &str, buses: [String; 2]) -> Result<BandPlan, ContentError> {
         let [a, b] = buses;
         let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));

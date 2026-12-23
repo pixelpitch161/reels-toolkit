@@ -68,6 +68,13 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
     fix_sound_until(st, show, plan, &|| false).unwrap_or_default()
 }
 
+/// The one fix of a Bar Fight's soundtrack: its loop point joined. Its loudness and its blows are the master's own work,
+/// and nothing may even them out after it (`bf_sound::polish::blows`).
+pub fn fix_bar_sound(st: &mut Soundtrack) -> Vec<Fixed> {
+    let note = join_loop_audio(&mut st.master);
+    note.map(|note| Fixed::new("loop_audio", note)).into_iter().collect()
+}
+
 /// [`fix_sound`] for a job that can be cancelled. The fixes can take many seconds, so it asks `stop` before each round
 /// of them, all through each band check ([`lift_fighters_until`]) and each time the loudness is measured
 /// ([`loud::to_target_until`]). Once that says yes it gives `None`, and the soundtrack is left half fixed, for nothing

@@ -94,9 +94,13 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
             desk.blow(turn, i, b)?;
         }
     }
+    if let Some((from, to)) = score.last_breath() {
+        desk.out.hushes.push(Hush { from, to, lufs: SILENCE });
+    }
     desk.moments(bed)?;
     desk.after_the_ko()?;
     let mut out = desk.out;
+    out.grooves = score.grooves();
     out.hits.sort_by(|a, b| a.t.total_cmp(&b.t));
     Ok(out)
 }
@@ -173,9 +177,7 @@ impl Desk<'_> {
             self.ride(aim, end, Who::All, level);
         }
         let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
-        let fires = turn.blows.iter().any(|b| b.t > one - 1e-6);
-        if turn.level.is_none() || !fires {
-            self.out.grooves.push((aim, end));
+        if !score.fires(turn) {
             return;
         }
         for (i, &db) in LEAN.iter().enumerate().filter(|(_, db)| **db != 0.0) {
@@ -202,22 +204,6 @@ impl Desk<'_> {
                 if turn.blows.iter().all(|b| (b.t - t).abs() > CLEAR) {
                     self.push(t.max(SEAM_IN), blow::tick(), [false; 2], Aim::Alone(l));
                 }
-            }
-        } else if !(turn.aim_bar == 0 && score.opens_aiming()) {
-            self.out.grooves.push((aim, one - beat));
-        }
-        if !ko {
-            // the groove after the blow, but for a pop's empty beat
-            let last = turn.blows.last().map_or(one, |b| b.t) + beat / 2.0;
-            let mut from = last.max(one + beat / 2.0);
-            for (a, b) in score.rests().into_iter().filter(|r| r.0 < end && r.1 > last) {
-                if a > from {
-                    self.out.grooves.push((from, a));
-                }
-                from = from.max(b);
-            }
-            if from < end - beat / 2.0 {
-                self.out.grooves.push((from, end));
             }
         }
     }

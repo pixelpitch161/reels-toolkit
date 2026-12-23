@@ -155,7 +155,15 @@ fn frames(seconds: f64) -> usize {
 
 /// `x` in [`SPEAKS`].
 fn speech(x: &[[f64; 2]]) -> Stereo {
+    if x.is_empty() {
+        return Vec::new();
+    }
     dsp::sosfilt_stereo(&butter_sos(FilterKind::Bp, &[SPEAKS.0, SPEAKS.1], 2, SRF), x)
+}
+
+/// `x` as the ear weighs it.
+fn weigh(x: &[[f64; 2]]) -> Stereo {
+    if x.is_empty() { Vec::new() } else { heard::k_weight(x) }
 }
 
 /// A gain curve of `n` samples out of stretches in dB (they add up), its steps eased over [`EASE`]; `None` where
@@ -469,7 +477,7 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed
     let mut even = [0.0; 2];
     let mut strike = vec![[0.0; 2]; long];
     for (k, x) in &sides {
-        let w = heard::k_weight(x);
+        let w = weigh(x);
         let own = inner(&w, &w, first.min(w.len()).max(1)).sqrt();
         if own > 0.0 {
             even[*k] = 1.0 / own;
@@ -477,7 +485,7 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed
         }
     }
     let kit = cut(&hit.kit, 0, hit.kit.len());
-    let (kw, sw) = (heard::k_weight(&kit), heard::k_weight(&strike));
+    let (kw, sw) = (weigh(&kit), weigh(&strike));
     let (ks, ss) = (speech(&kit), speech(&strike));
     let bed = bed.map(|x| cut(x, at, x.len()));
     let hold = frames(HOLD);
@@ -561,4 +569,110 @@ fn laid(pieces: &[Piece], gains: &[Gains], strikes: &[Stereo; 2], n: usize) -> [
     }
     let [a, b] = out;
     [kit, a, b]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::polish::Part;
+
+    /// A tone of `hz` for `dur` seconds from `at`, in `n` frames, dying away.
+    fn tone(n: usize, at: f64, dur: f64, hz: f64, level: f64) -> Stereo {
+        let mut x = vec![[0.0; 2]; n];
+        for i in frames(at)..frames(at + dur).min(n) {
+            let t = i as f64 / SRF - at;
+            x[i] = [level * dmath::sin(std::f64::consts::TAU * hz * t) * dmath::exp(-3.0 * t); 2];
+        }
+        x
+    }
+
+    fn noise(n: usize, level: f64, seed: u64) -> Stereo {
+        let mut z = vec![0.0; n];
+        bf_core::rng::Generator::new(seed).fill_normal(0.0, level, &mut z);
+        z.into_iter().map(|v| [v, v]).collect()
+    }
+
+    fn plan() -> Plan {
+        let part = |bus: &str| Part {
+            bus: bus.to_string(),
+            saved: None,
+            low: false,
+            piercing: false,
+            space: None,
+        };
+        Plan {
+            parts: [part("flute"), part("tuba")],
+            window: (0.0, 8.0),
+            winner: 0,
+            bass_room: false,
+            band_lows: Vec::new(),
+            band_level: 0.0,
+            fighter_levels: [0.0; 2],
+            band_room: None,
+            band_rigs: Vec::new(),
+        }
+    }
+
+    /// The loudness of `x` from `a` to `b` seconds.
+    fn level(x: &[[f64; 2]], a: f64, b: f64) -> f64 {
+        let w = heard::k_weight(x);
+        let part = heard::span(&w, a, b);
+        lufs(inner(part, part, part.len()))
+    }
+
+    /// In the finished sound a blow is as loud as it was asked for, whatever plays under it; the shooter's strike leads
+    /// it where instruments are told apart; and the breath before it is held.
+    #[test]
+    fn a_blow_steps_out_of_its_breath() {
+        let n = frames(8.0);
+        let band = noise(n, 0.08, 3);
+        let mut stems: BTreeMap<String, Stereo> = [("drums".to_string(), band.clone())].into();
+        let mut m = band;
+        let kit = noise(frames(0.4), 0.3, 5);
+        let late = Late {
+            hits: vec![
+                LateHit {
+                    t: 3.0,
+                    kit: kit.clone(),
+                    strikes: [true, false],
+                    aim: Aim::Blow(-10.0),
+                },
+                LateHit {
+                    t: 6.0,
+                    kit,
+                    strikes: [false, true],
+                    aim: Aim::Blow(-9.0),
+                },
+            ],
+            rides: vec![Ride {
+                from: 3.0,
+                to: 3.25,
+                who: Who::Band,
+                db: -3.5,
+            }],
+            hushes: [(2.75, 3.0), (5.75, 6.0)]
+                .map(|(from, to)| Hush { from, to, lufs: -40.0 })
+                .to_vec(),
+            grooves: Vec::new(),
+        };
+        let strikes = [tone(n, 3.0, 0.5, 700.0, 0.01), tone(n, 6.0, 0.5, 400.0, 0.4)];
+        lay_on(&mut m, &mut stems, strikes, &plan(), &late, 0.0);
+        let mut each: Vec<&mut Stereo> = stems.values_mut().collect();
+        loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
+        for (k, t, want) in [(0, 3.0, -10.0), (1, 6.0, -9.0)] {
+            let got = level(&m, t, t + FIRST);
+            assert!((got - want).abs() < 0.8, "the blow at {t} s: {got:.1}, not {want}");
+            let breath = level(&m, t - 0.2, t - 0.02);
+            assert!(breath < -38.0, "the breath before {t} s: {breath:.1}");
+            let own = speech(&stems[STRIKES[k]]);
+            let mut rest = m.clone();
+            add(&mut rest, &stems[STRIKES[k]], -1.0);
+            let rest = speech(&rest);
+            let [own, rest] = [own, rest].map(|x| {
+                let x = heard::span(&x, t, t + HOLD).to_vec();
+                10.0 * dmath::log10(inner(&x, &x, x.len()))
+            });
+            assert!(own - rest > LEAD - 1.0, "the strike at {t} s leads by {:.1} dB", own - rest);
+        }
+    }
 }

@@ -285,7 +285,8 @@ type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
 /// checked ([`sound_checks`]), in the closure given to `check`. That closure gives `None` when the soundtrack could not
 /// be built or `cancel` was set, which stops the frames too ([`crate::checks::check_frames`]): the build runs to its
 /// end, and from there on `cancel` is looked at all the way ([`fix_sound_until`]). Gives what `check` gave, the
-/// soundtrack and its fixes. The jobs of both games make their soundtrack here.
+/// soundtrack and its fixes. A Bar Fight's fix and
+/// checks of the sound are its own, in [`sound_beside_with`].
 ///
 /// # Errors
 /// Why the soundtrack could not be made (before anything `check` says of it), then `check`'s own error.
@@ -296,17 +297,36 @@ pub(crate) fn sound_beside<C>(
     cancel: &AtomicBool,
     check: impl FnOnce(&SoundChecks<'_>) -> Result<C, ExportError>,
 ) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
+    sound_beside_with(
+        build,
+        &|st| fix_sound_until(st, show, plan, &|| cancel.load(Ordering::SeqCst)),
+        &|st| sound_checks(st, show, plan, cancel),
+        check,
+    )
+}
+
+/// [`sound_beside`] with the fix and the checks of the sound given: `fix` puts right what it can of the soundtrack
+/// `build` built and says what it changed, then `measure` checks it (`None` from either: cancelled).
+///
+/// # Errors
+/// As [`sound_beside`].
+pub(crate) fn sound_beside_with<S, C>(
+    build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
+    fix: &(dyn Fn(&mut Soundtrack) -> Option<Vec<Fixed>> + Sync),
+    measure: &(dyn Fn(&Soundtrack) -> Option<S> + Sync),
+    check: impl FnOnce(&(dyn Fn() -> Option<S> + Sync)) -> Result<C, ExportError>,
+) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
     let made: Mutex<Option<SoundMade>> = Mutex::new(None);
-    let sound = || -> Option<[CheckResult; 4]> {
+    let sound = || -> Option<S> {
         let built = match build() {
             Ok(mut st) => {
-                let fixes = fix_sound_until(&mut st, show, plan, &|| cancel.load(Ordering::SeqCst))?;
+                let fixes = fix(&mut st)?;
                 Ok((st, fixes))
             }
             Err(e) => Err(e.into()),
         };
         let results = match &built {
-            Ok((st, _)) => sound_checks(st, show, plan, cancel),
+            Ok((st, _)) => measure(st),
             Err(_) => None,
         };
         *made.lock().unwrap_or_else(|e| e.into_inner()) = Some(built);

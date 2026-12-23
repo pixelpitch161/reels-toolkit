@@ -489,8 +489,10 @@ fn together(
 
 #[cfg(test)]
 mod tests {
+    use bf_barfight::cues::{A3, Shown};
+    use bf_barfight::kit;
     use bf_core::fightfile::FightFile;
-    use bf_sound::music::bar::BarTurn;
+    use bf_sound::music::bar::{BarTurn, Blow};
     use bf_sound::music::written::{NoteKind, WrittenNote};
 
     use super::*;
@@ -503,7 +505,7 @@ mod tests {
 
     /// FLUTE (side A) against TROMBONE, `balls` a side: a real match gives the show and the recording, and over
     /// them a scripted score: the real line-up, K.O. and victory, and a turn for every two bars up to the K.O. turn,
-    /// the sides taking turns from the opening side, turn 4 a special, each hit on its turn's one.
+    /// the sides taking turns from the opening side, turn 4 a special, each shot landing on its turn's one.
     fn scripted(balls: u8) -> (FightFile, BarSound) {
         let mut ff = bar_file(balls);
         ff.music.theme = THEME.into();
@@ -512,29 +514,67 @@ mod tests {
         let ko_turn = m.ko_turn.expect("a K.O. turn");
         let first = m.clock.ko_turns()[0];
         let opener = sound.score.lineup[0];
+        let aims = |n: u32| (m.clock.t_aim(n) / m.clock.bar).round() as usize;
+        let side = |n: u32| if n % 2 == 1 { opener } else { 1 - opener };
+        let attack = |n: u32| usize::from(n == 4);
         sound.score.turns = (1..=ko_turn)
             .map(|n| BarTurn {
-                side: if n % 2 == 1 { opener } else { 1 - opener },
-                aim_bar: 2 * n as usize - 1,
-                special: n == 4,
-                hits: vec![m.clock.t_one(n)],
-                pops: Vec::new(),
-                low_sting: None,
+                side: side(n),
+                aim_bar: aims(n),
+                level: Some(attack(n) as u8),
+                blows: vec![Blow {
+                    t: m.clock.t_one(n),
+                    by: side(n),
+                    ..Blow::default()
+                }],
                 ramp: (f64::from(n - 1) / f64::from(first - 4)).min(1.0),
+                ..BarTurn::default()
+            })
+            .collect();
+        sound.score.moments = Vec::new();
+        sound.calls = (1..=ko_turn)
+            .map(|n| {
+                let kit = kit::kit(&sound.show.names[usize::from(side(n))])?;
+                Some(Call {
+                    shown: Shown {
+                        fighter: kit.fighter,
+                        attack: attack(n),
+                        copied: false,
+                    },
+                    flight: kit.attack.flight,
+                    landing: kit.attack.landing,
+                    form: (n == 4).then(|| kit.specials[0].form),
+                    leaves: A3,
+                    gestures: Vec::new(),
+                    corners: Vec::new(),
+                    before: 0,
+                })
             })
             .collect();
         (ff, sound)
     }
 
-    /// The written parts of the scripted match of `balls` a side, side A's first: `(fight notes, victory)` each.
-    fn written(ff: &FightFile, sound: &BarSound) -> [(Vec<WrittenNote>, Vec<WrittenNote>); 2] {
+    /// One side's written part of a match: its tune and flights, its strikes, its victory.
+    struct Side {
+        notes: Vec<WrittenNote>,
+        struck: Vec<StrikeNote>,
+        solo: Vec<WrittenNote>,
+    }
+
+    /// What both sides of the scripted match play, side A's first, and when the opening's notes and VS sound.
+    fn written(ff: &FightFile, sound: &BarSound) -> ([Side; 2], Strikes) {
         let mut build = bar_context(sound, ff).expect("the context");
-        write_turns(THEME, &mut build.ctx, &sound.score, &|s| s).expect("the turns");
+        let strikes = write_turns(THEME, &mut build.ctx, &sound.score, &sound.calls, &|s| s).expect("the turns");
         let written = build.ctx.written.as_ref().expect("a written score");
-        [0, 1].map(|k| {
+        let sides = [0, 1].map(|k| {
             let part = written.parts.get(&sound.show.names[k]).cloned().unwrap_or_default();
-            (part.notes, part.solo)
-        })
+            Side {
+                notes: part.notes,
+                struck: strikes.notes[k].clone(),
+                solo: part.solo,
+            }
+        });
+        (sides, strikes)
     }
 
     /// The bar a note starts in (a grace note a hair before a bar line counts for that bar).
@@ -542,49 +582,73 @@ mod tests {
         ((n.t + 0.07) / sound.score.bar).floor() as usize
     }
 
-    /// Only the shooter's side plays in a turn: no other side's tune and nobody's backing; and the shooter plays.
+    /// Only the shooter's side plays in a turn: no other side's tune or strike and nobody's backing; and the shooter
+    /// plays.
     #[test]
     fn only_the_shooter_plays() {
         let (ff, sound) = scripted(2);
-        let parts = written(&ff, &sound);
+        let (sides, _) = written(&ff, &sound);
+        let t_ko = sound.show.t_ko;
         let owner = |bar: usize| {
-            sound
-                .score
-                .turns
-                .iter()
-                .find(|t| t.aim_bar <= bar && bar < t.aim_bar + 2)
-                .map(|t| usize::from(t.side))
+            let mut turns = sound.score.turns.iter();
+            let turn = turns.find(|t| t.aim_bar <= bar && bar < t.aim_bar + 2);
+            turn.map(|t| usize::from(t.side))
         };
-        for (k, (notes, _)) in parts.iter().enumerate() {
-            for n in notes.iter().filter(|n| bar_of(&sound, n) > 0) {
+        for (k, side) in sides.iter().enumerate() {
+            for n in side.notes.iter().filter(|n| bar_of(&sound, n) > 0) {
                 assert_eq!(owner(bar_of(&sound, n)), Some(k), "side {k} plays at {:.3} s", n.t);
                 assert!(n.kind != NoteKind::Backing && n.kind != NoteKind::Chord, "{n:?}");
             }
+            for n in side.struck.iter().map(|s| &s.note) {
+                let bar = bar_of(&sound, n);
+                // (0:00, VS and the K.O. are both sides')
+                if bar > 0 && n.t < t_ko - 1e-3 {
+                    assert_eq!(owner(bar), Some(k), "side {k} strikes at {:.3} s", n.t);
+                }
+            }
         }
-        let t_ko = sound.show.t_ko;
-        for turn in sound
-            .score
-            .turns
-            .iter()
-            .filter(|t| sound.score.bar * (t.aim_bar as f64 + 1.0) < t_ko)
-        {
+        let aims = |t: &&BarTurn| sound.score.bar * (t.aim_bar as f64 + 1.0) < t_ko && t.aim_bar > 0;
+        for turn in sound.score.turns.iter().filter(aims) {
             let k = usize::from(turn.side);
-            let plays = parts[k].0.iter().any(|n| bar_of(&sound, n) == turn.aim_bar);
+            let plays = sides[k].notes.iter().any(|n| bar_of(&sound, n) == turn.aim_bar);
             assert!(plays, "side {k} is silent in its turn from bar {}", turn.aim_bar);
         }
     }
 
-    /// Each side stays in its instrument's tune range everywhere (the turns, the fanfare's chord, the opening, the
+    /// Every blow has its strike, on its instant; and it comes out of a breath: neither side plays in the eighth
+    /// before it, and the tune is out of its way.
+    #[test]
+    fn a_breath_before_every_strike() {
+        let (ff, sound) = scripted(2);
+        let (sides, _) = written(&ff, &sound);
+        let eighth = sound.score.bar / 8.0;
+        for (turn, call) in sound.score.turns.iter().zip(&sound.calls) {
+            assert!(!call.as_ref().is_some_and(Call::through), "a call that breathes");
+            let k = usize::from(turn.side);
+            let t = turn.blows[0].t;
+            let on = |s: &&StrikeNote| (s.note.t - t).abs() < 1e-3;
+            assert!(sides[k].struck.iter().any(|s| on(&s)), "no strike at {t:.3} s");
+            for side in &sides {
+                for n in &side.notes {
+                    let clear = n.t + n.play.dur <= t - eighth + 1e-3 || n.t >= t + eighth - 0.02;
+                    assert!(clear, "a note at {:.3} s in the way of the blow at {t:.3} s", n.t);
+                }
+            }
+        }
+    }
+
+    /// Each side stays in its instrument's tune range everywhere (the turns, the strikes, the fanfare's chord, the
     /// victory), and the technique ramp never takes a turn higher: at the top of the ramp no turn reaches above
     /// where it does at the bottom.
     #[test]
     fn notes_in_their_range() {
         let (ff, sound) = scripted(3);
-        let parts = written(&ff, &sound);
-        for (k, (notes, solo)) in parts.iter().enumerate() {
+        let (sides, _) = written(&ff, &sound);
+        for (k, side) in sides.iter().enumerate() {
             let s = sheet(&sound.show.names[k]).expect("a sheet");
-            assert!(!notes.is_empty() && !solo.is_empty() || k != sound.show.win);
-            for n in notes.iter().chain(solo) {
+            assert!(!side.notes.is_empty() && !side.solo.is_empty() || k != sound.show.win);
+            let struck = side.struck.iter().map(|s| &s.note);
+            for n in side.notes.iter().chain(&side.solo).chain(struck) {
                 let m = n.play.midi.round() as i32;
                 assert!((s.tune.0..=s.tune.1).contains(&m), "{}: {m} at {:.3} s", s.name, n.t);
             }
@@ -595,18 +659,14 @@ mod tests {
             for t in &mut sound.score.turns {
                 t.ramp = ramp;
             }
-            written(&ff, &sound)
+            written(&ff, &sound).0
         };
         let (low, high) = (at(0.0), at(1.0));
         for turn in &sound.score.turns {
-            let k = usize::from(turn.side);
-            let top = |parts: &[(Vec<WrittenNote>, Vec<WrittenNote>); 2]| {
-                parts[k]
-                    .0
-                    .iter()
-                    .filter(|n| (turn.aim_bar..turn.aim_bar + 2).contains(&bar_of(&sound, n)))
-                    .map(|n| n.play.midi.round() as i32)
-                    .max()
+            let top = |sides: &[Side; 2]| {
+                let notes = sides[usize::from(turn.side)].notes.iter();
+                let mine = notes.filter(|n| (turn.aim_bar..turn.aim_bar + 2).contains(&bar_of(&sound, n)));
+                mine.map(|n| n.play.midi.round() as i32).max()
             };
             assert!(
                 top(&high) <= top(&low),
@@ -623,10 +683,10 @@ mod tests {
     #[test]
     fn victory_is_two_bars() {
         let (ff, sound) = scripted(3);
-        let parts = written(&ff, &sound);
+        let (sides, _) = written(&ff, &sound);
         let (win, v) = (sound.show.win, sound.score.victory.expect("a victory bar"));
-        let solo = &parts[win].1;
-        assert!(parts[1 - win].1.is_empty(), "the losing side plays a victory");
+        let solo = &sides[win].solo;
+        assert!(sides[1 - win].solo.is_empty(), "the losing side plays a victory");
         let bars: Vec<usize> = solo.iter().map(|n| bar_of(&sound, n)).collect();
         assert!(
             bars.iter().all(|&b| b == v || b == v + 1),
@@ -639,60 +699,48 @@ mod tests {
             .filter(|n| solo.iter().filter(|o| (o.t - n.t).abs() < 1e-9).count() == 3)
             .count();
         assert!(together > 0, "the three balls never play together");
-        for (notes, _) in &parts {
+        for side in &sides {
+            let struck = side.struck.iter().map(|s| &s.note);
             assert!(
-                notes.iter().all(|n| n.t <= sound.show.t_ko + 1e-6),
+                side.notes.iter().chain(struck).all(|n| n.t <= sound.show.t_ko + 1e-3),
                 "a note after the K.O."
             );
         }
     }
 
-    /// The opening bar plays the turn order as `bf_barfight::time::opening` times it for the music and the line-up
-    /// card alike (ruling R37): one note per ball, the line-up's side for each, the opening side first, on eighths
-    /// (on sixteenths with four a side), the first [`SEAM_IN`] in, where the video loops; then VS, both sides
-    /// together, a beat inside the opening bar. So turn 1's aim bar is its shooter's alone, whatever the team size.
+    /// The opening plays the turn order as `bf_barfight::time::opening` times it for the music and the line-up card
+    /// alike (ruling R37): both sides land together at 0:00 where the video loops, [`SEAM_IN`] in, the opening ball's
+    /// own note among them; then one note a ball, its side's, on eighths (on sixteenths with four a side); then VS by
+    /// both.
     #[test]
     fn opening_plays_the_order() {
         for balls in 1..=4 {
             let (ff, sound) = scripted(balls);
-            let parts = written(&ff, &sound);
+            let (sides, strikes) = written(&ff, &sound);
             let lineup = &sound.score.lineup;
             assert_eq!(lineup.len(), 2 * usize::from(balls));
             let when = bf_barfight::time::opening(balls);
             let s16 = sound.score.bar / 16.0;
-            let vs = f64::from(when.vs) * s16;
-            let mut starts: Vec<(f64, usize)> = Vec::new();
-            for (k, (notes, _)) in parts.iter().enumerate() {
-                starts.extend(notes.iter().filter(|n| bar_of(&sound, n) == 0).map(|n| (n.t, k)));
-            }
-            starts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut want: Vec<(f64, usize)> = lineup
+            let order: Vec<(f64, u8)> = when
+                .notes
                 .iter()
-                .zip(&when.notes)
-                .map(|(&side, &s)| ((f64::from(s) * s16).max(SEAM_IN), usize::from(side)))
+                .zip(lineup)
+                .map(|(&s, &side)| ((f64::from(s) * s16).max(SEAM_IN), side))
                 .collect();
-            want.extend([(vs, 0), (vs, 1)]);
-            assert_eq!(starts.len(), want.len(), "{balls} a side: {starts:?}");
-            for ((t, k), (wt, wk)) in starts.iter().zip(&want) {
-                assert!(
-                    (t - wt).abs() < 1e-6 && k == wk,
-                    "{balls} a side: {starts:?}, not {want:?}"
-                );
+            assert_eq!(strikes.opening, order, "{balls} a side");
+            let vs = f64::from(when.vs) * s16;
+            assert_eq!(strikes.vs, Some(vs), "{balls} a side");
+            let plays = |k: usize, t: f64| sides[k].struck.iter().any(|s| (s.note.t - t).abs() < 1e-6);
+            for t in [SEAM_IN, vs] {
+                assert!(plays(0, t) && plays(1, t), "{balls} a side: not both at {t:.3} s");
             }
-            // VS and its beat end inside the opening bar, and only turn 1's shooter plays in its aim bar
-            for (notes, _) in &parts {
-                let mut vs_notes = notes.iter().filter(|n| (n.t - vs).abs() < 1e-6);
-                assert!(
-                    vs_notes.all(|n| n.t + n.play.dur <= sound.score.bar + 1e-6),
-                    "{balls} a side: VS rings into turn 1"
-                );
+            for &(t, side) in &order[1..] {
+                assert!(plays(usize::from(side), t), "{balls} a side: no note at {t:.3} s");
             }
-            let first = &sound.score.turns[0];
-            let other = &parts[1 - usize::from(first.side)].0;
-            assert!(
-                other.iter().all(|n| bar_of(&sound, n) != first.aim_bar),
-                "{balls} a side: the other side plays in turn 1's aim bar"
-            );
+            let all = sides.iter().flat_map(|s| &s.struck).map(|s| s.note.t);
+            let before: Vec<f64> = all.filter(|t| (SEAM_IN + 1e-6..vs - 1e-6).contains(t)).collect();
+            // (a side of three or four strikes a ball's note alone too)
+            assert_eq!(before.len(), order.len() - 1, "{balls} a side: {before:?}");
         }
     }
 }

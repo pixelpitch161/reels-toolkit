@@ -8,13 +8,14 @@
 //! `bf_content::build_bar_soundtrack` does (always the theme's Composed band, so `--arrangement` changes nothing
 //! there) and reports its K.O. and its levels. The K.O.: the turn the fight cards name, when it counts (as the story
 //! and the render's K.O.-window check count it) and when its last pop landed, and whether it counts in the K.O.
-//! window. The levels: the loudness, how far each side stands over the band, and the loop join as the render's loop
-//! check hears it. `--rec` and `--played` are boxing's and are refused for a Bar Fight.
+//! window. The levels: the loudness, how far each side stands over the band in its groove, the loop join as the render's
+//! loop check hears it, and how the blows stand out ([`bf_content::bar_heard`]). `--rec` and `--played` are boxing's and are refused for a Bar Fight.
 
 use std::path::{Path, PathBuf};
 
 use bf_barfight::Match;
 use bf_barfight::time::KO_WINDOW;
+use bf_content::{BarHeard, TurnHeard};
 use bf_core::fightfile::{FightFile, Game};
 use bf_export::checks::as_wav16;
 use bf_export::checks::loopcheck::loop_audio;
@@ -172,7 +173,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     stopped(ctx, "the soundtrack")?;
     write_new(&a.out, &wav16_bytes(&st.master))?;
     let stems = save_stems(a.stems.as_deref(), &st)?;
-    let levels = bf_content::bar_levels(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let heard = bf_content::bar_heard(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
     // the loop join as the render's loop check hears it: the master as its 16-bit file holds it
     let join = loop_audio(&as_wav16(&st.master));
     let number = |key: &str| join.numbers.get(key).copied().unwrap_or(f64::NAN);
@@ -183,8 +184,18 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             "frames": st.master.len(),
             "out": a.out.display().to_string(),
             "stems": stems,
-            "lufs": levels.lufs,
-            "over_band": levels.over_band,
+            "lufs": heard.lufs,
+            "over_band": heard.over_band,
+            "blows": heard.turns.iter().map(|t| json!({
+                "turn": t.n,
+                "special": t.special,
+                "breath": t.breath,
+                "blow": t.blow,
+                "lead": t.lead,
+            })).collect::<Vec<_>>(),
+            "ko_over": heard.ko_over,
+            "longest_silence": heard.silence,
+            "rise": heard.rise,
             "loop_join": {
                 "smooth": join.pass,
                 "step_db": number("step_db"),
@@ -206,7 +217,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     }
     say(&ko_line);
     let over: Vec<String> = (0..2)
-        .map(|k| match levels.over_band[k] {
+        .map(|k| match heard.over_band[k] {
             Some(db) => format!("{} {db:.1} dB", m.names[k]),
             None => format!("{} never heard", m.names[k]),
         })
@@ -214,14 +225,51 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     say(&format!(
         "levels: {:.1} LUFS (the aim {:.0}); over the band {} (the aim {OVER_BAND:.0} dB); the loop join {:.1} dB \
          apart, jump {:.3}: {}",
-        levels.lufs,
+        heard.lufs,
         loud::TARGET,
         over.join(", "),
         number("step_db"),
         number("jump"),
         if join.pass { "smooth" } else { "not smooth" }
     ));
+    say(&blows_line(&heard));
     Ok(())
+}
+
+/// How the blows of a finished Bar Fight stand out, in one line: how far they step out of the breath before them, how
+/// far the shooter leads them, and the K.O. against every other moment.
+fn blows_line(heard: &BarHeard) -> String {
+    let steps = |special: bool| -> String {
+        let steps: Vec<f64> = heard
+            .turns
+            .iter()
+            .filter(|t| t.special == special && !t.ko && !t.through)
+            .map(TurnHeard::step)
+            .collect();
+        match steps.iter().copied().reduce(f64::min) {
+            Some(least) => format!(
+                "{:.1} dB (the least {least:.1})",
+                steps.iter().sum::<f64>() / steps.len() as f64
+            ),
+            None => "none".to_string(),
+        }
+    };
+    let leads: Vec<f64> = heard.turns.iter().filter_map(|t| t.lead).collect();
+    let lead = match leads.iter().copied().reduce(f64::min) {
+        Some(least) => format!(
+            "the shooter leads by {:.1} dB (the least {least:.1})",
+            leads.iter().sum::<f64>() / leads.len() as f64
+        ),
+        None => "no shooter is heard".to_string(),
+    };
+    format!(
+        "blows: a shot steps {} out of its breath, a special {}; {lead}; the K.O. is {:+.1} dB over every other moment; \
+         the longest silence {:.2} s",
+        steps(false),
+        steps(true),
+        heard.ko_over,
+        heard.silence
+    )
 }
 
 /// A Bar Fight's K.O. as `sound` reports it, or None where the match `m` has none: its line ("the K.O. of turn 13

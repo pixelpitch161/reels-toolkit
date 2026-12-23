@@ -221,6 +221,58 @@ impl BarScore {
             .collect()
     }
 
+    /// Whether `turn` fires something that lands (else its groove just goes on).
+    pub fn fires(&self, turn: &BarTurn) -> bool {
+        let one = turn.hit_bar() as f64 * self.bar;
+        turn.level.is_some() && turn.blows.iter().any(|b| b.t > one - 1e-6)
+    }
+
+    /// The breath before a K.O. that no turn's own breath comes before: what an earlier shot left on a ball goes off, a
+    /// beat or more after the last blow.
+    pub fn last_breath(&self) -> Option<(f64, f64)> {
+        let (ko, _) = self.ko?;
+        let beat = self.bar / 4.0;
+        let own = |t: f64| self.turns.iter().any(|u| self.fires(u) && (u.hit_bar() as f64 * self.bar - t).abs() < 1e-6);
+        let near = self.blows().any(|(_, b)| b.t < ko - 1e-6 && b.t > ko - beat + 1e-6);
+        (!own(ko) && !near).then_some((ko - beat / 2.0, ko))
+    }
+
+    /// The stretches of plain groove, from when to when, seconds: a turn's aim up to its last beat, and what follows
+    /// its last blow but for a pop's empty beat. Everywhere else the band or the sides give way on purpose, so the two
+    /// are weighed against each other here alone.
+    pub fn grooves(&self) -> Vec<(f64, f64)> {
+        let beat = self.bar / 4.0;
+        let rests = self.rests();
+        let mut out = Vec::new();
+        for turn in &self.turns {
+            let aim = turn.aim_bar as f64 * self.bar;
+            let one = aim + self.bar;
+            let end = one + self.bar;
+            if !self.fires(turn) {
+                out.push((aim, end));
+                continue;
+            }
+            if !turn.event && turn.aim_bar > 0 {
+                out.push((aim, one - beat));
+            }
+            if turn.blows.iter().any(|b| self.is_ko(b.t)) {
+                continue;
+            }
+            let last = turn.blows.last().map_or(one, |b| b.t) + beat / 2.0;
+            let mut from = last.max(one + beat / 2.0);
+            for &(a, b) in rests.iter().filter(|r| r.0 < end && r.1 > last) {
+                if a > from {
+                    out.push((from, a));
+                }
+                from = from.max(b);
+            }
+            if from < end - beat / 2.0 {
+                out.push((from, end));
+            }
+        }
+        out
+    }
+
     /// When the low sting of each side's last resort sounds and whose it is: a beat after the hit that readied it, two
     /// where that hit popped a ball (the beat between is empty), and never on a blow or in the breath before one.
     pub fn stings(&self) -> Vec<(f64, u8)> {

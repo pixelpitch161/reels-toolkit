@@ -236,6 +236,7 @@ impl LayeredBed {
                 free.strikes.push((first.t, first.t + eighth));
             }
         }
+        free.breaths.extend(score.last_breath().map(|(from, to)| (from, to, false)));
         free
     }
 
@@ -266,5 +267,181 @@ impl LayeredBed {
             .iter()
             .map(|&m| layer.inst.strike(ctx, m, dur, 0.9))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::super::{ArrangementTable, HAT, Instrument, Layer};
+    use super::*;
+    use crate::music::Samples;
+    use crate::music::bar::Blow;
+    use crate::music::testkit::{TestBed, context, episode};
+
+    /// An instrument whose every note is four samples of its MIDI note, whatever its length and strength: where notes
+    /// start, a bus's sample is the sum of their notes.
+    struct Midi;
+
+    impl Instrument for Midi {
+        fn strike(&self, _: &MusicCtx, midi: i32, _: f64, _: f64) -> Samples {
+            Ok(vec![f64::from(midi); 4])
+        }
+    }
+
+    const TABLE: ArrangementTable = ArrangementTable {
+        fight: &[("drums", 2), ("bass", 1)],
+        fill: &["drums"],
+        breakdown: &[("bass", 1)],
+        final_exchange: &[("drums", 3), ("bass", 3)],
+        ability: &["drums"],
+        victory: &[("bass", 2)],
+        build: &[("drums", 3)],
+    };
+
+    /// A kit and a bass on [`Midi`] notes, with the few milliseconds of push every theme's groove has.
+    fn bed() -> LayeredBed {
+        let layer = |name: &'static str, kind: LayerKind| Layer {
+            name,
+            kind,
+            inst: Arc::new(Midi),
+            bus: name,
+            bus_mix: (1.0, 0.1),
+            gain: 1.0,
+            pan: 0.0,
+            range: (36, 60),
+        };
+        let layers = vec![layer("drums", LayerKind::Drums), layer("bass", LayerKind::Bass)];
+        LayeredBed::new(Box::new(TestBed::new((2.0, 0.5, 0.2))), layers, TABLE, Vec::new(), 7)
+            .and_then(|bed| bed.with_groove(&crate::music::groove::STRAIGHT))
+            .unwrap()
+    }
+
+    /// The band's part of a match with the one turn `turn`, which aims in bar 3.
+    fn band(ctx: &MusicCtx, turn: BarTurn, ko: Option<f64>) -> Mix {
+        let grid = &ctx.show.grid;
+        let score = BarScore {
+            bar: grid.bar,
+            n_bars: grid.n_bars,
+            lineup: vec![0, 1],
+            turns: vec![BarTurn { aim_bar: 3, ..turn }],
+            ko: ko.map(|t| (t, 0)),
+            victory: ko.map(|_| 6),
+            ..BarScore::default()
+        };
+        let mut mix = Mix::new(grid.dur + crate::score::MIX_ROOM);
+        bed().play_match(ctx, &mut mix, &score).unwrap();
+        mix
+    }
+
+    /// The notes that start on bus `bus` from `t0` up to `t1`: each start, seconds, and the sum of the notes that start
+    /// there.
+    fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+        let x = mix.bus(bus).unwrap_or_default();
+        // a centred note's share in the left channel
+        let unit = bf_core::dmath::cos(bf_core::dmath::PI / 4.0);
+        let at = |t: f64| ((t * crate::SRF).round() as usize).clamp(1, x.len().max(1));
+        (at(t0)..at(t1))
+            .filter(|&i| x[i][0] != 0.0 && x[i - 1][0] == 0.0)
+            .map(|i| (i as f64 / crate::SRF, (x[i][0] / unit).round() as i32))
+            .collect()
+    }
+
+    /// The most the groove moves a note, seconds, and a millisecond more.
+    fn push() -> f64 {
+        crate::music::groove::STRAIGHT.push_ms / 1000.0 + 1e-3
+    }
+
+    /// A shot's blow at `t`; it pops a ball or not.
+    fn blow(t: f64, pops: u8) -> Vec<Blow> {
+        vec![Blow {
+            t,
+            pops,
+            ..Blow::default()
+        }]
+    }
+
+    /// The band lets go before every blow: before an ordinary one the hats alone go on, before a special nothing does;
+    /// and at the blow itself the kit is the blow's own. A side's first special stops it a bar long; a later one only
+    /// for the breath.
+    #[test]
+    fn the_band_makes_room_for_the_blow() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let grid = &ctx.show.grid;
+        let (aim, one, eighth) = (grid.bar_t(3.0), grid.bar_t(4.0), grid.bar / 8.0);
+        let turn = |level: u8, event: bool| BarTurn {
+            level: Some(level),
+            event,
+            blows: blow(one, 0),
+            ..BarTurn::default()
+        };
+        let plays = |mix: &Mix, t0: f64, t1: f64| -> Vec<i32> {
+            let all = ["drums", "bass"].map(|bus| onsets(mix, bus, t0 - push(), t1 - push()));
+            all.into_iter().flatten().map(|(_, m)| m).collect()
+        };
+        let (shot, special, first) = (turn(0, false), turn(1, false), turn(1, true));
+        let [shot, special, first] = [shot, special, first].map(|t| band(&ctx, t, None));
+        let before = |mix: &Mix| plays(mix, one - eighth, one);
+        assert!(before(&shot).iter().all(|&m| m == HAT), "{:?}", before(&shot));
+        assert!(before(&special).is_empty() && before(&first).is_empty());
+        for (mix, what) in [(&shot, "a shot"), (&special, "a special")] {
+            assert!(!plays(mix, aim, one - eighth).is_empty(), "{what}: no groove under its aim");
+            let kit = onsets(mix, "drums", one - push(), one + eighth - push());
+            assert!(kit.is_empty(), "{what}: the band's kit plays in the blow, {kit:?}");
+            assert!(!plays(mix, one + eighth, one + grid.bar).is_empty(), "{what}: the band is not back");
+        }
+        assert!(plays(&first, aim, one).is_empty(), "a first special does not stop the band");
+        assert!(plays(&shot, 0.0, grid.bar).is_empty(), "the band plays under the opening");
+    }
+
+    /// The beat after a pop is empty: no note of the band is written in it, and around it the band plays what it would
+    /// have played.
+    #[test]
+    fn the_beat_after_a_pop_is_empty() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let turn = |pops: u8| BarTurn {
+            level: Some(0),
+            blows: blow(one, pops),
+            ..BarTurn::default()
+        };
+        let (popped, whole) = (band(&ctx, turn(1), None), band(&ctx, turn(0), None));
+        let (a, b) = (one + grid.beat - push(), one + 2.0 * grid.beat - push());
+        for bus in ["drums", "bass"] {
+            let around = |mix: &Mix| {
+                let mut notes = onsets(mix, bus, grid.bar_t(2.0), a);
+                notes.extend(onsets(mix, bus, b, grid.bar_t(6.0)));
+                notes
+            };
+            assert!(onsets(&popped, bus, a, b).is_empty(), "the {bus} plays in the empty beat");
+            assert_eq!(around(&popped), around(&whole), "the {bus} around it");
+        }
+        assert!(!onsets(&whole, "drums", a, b).is_empty(), "nothing to leave out");
+    }
+
+    /// At the K.O. the band winds down within a beat after the blow is held an eighth, and nothing of it plays until the
+    /// victory.
+    #[test]
+    fn the_band_winds_down_at_the_ko() {
+        let ep = episode();
+        let (ctx, _) = context(&ep);
+        let grid = &ctx.show.grid;
+        let one = grid.bar_t(4.0);
+        let turn = BarTurn {
+            level: Some(0),
+            blows: blow(one, 1),
+            ..BarTurn::default()
+        };
+        let mix = band(&ctx, turn, Some(one));
+        let still = (((one + 1.5 * grid.beat) * crate::SRF) as usize, (grid.bar_t(6.0) * crate::SRF) as usize);
+        for bus in ["drums", "bass"] {
+            let x = mix.bus(bus).unwrap();
+            assert!(x[still.0 + 2..still.1 - 1].iter().all(|f| f[0].abs() < 1e-9), "the {bus} goes on");
+        }
+        assert!(!onsets(&mix, "bass", grid.bar_t(6.0) - push(), grid.bar_t(7.0)).is_empty(), "no victory");
     }
 }

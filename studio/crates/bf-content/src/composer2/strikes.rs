@@ -722,3 +722,149 @@ impl Figures<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bf_barfight::kit::KITS;
+    use bf_core::fightfile::Game;
+    use bf_core::grid::Grid;
+    use bf_core::harmony::scale;
+
+    use super::*;
+    use crate::composer2::idiom;
+
+    /// The bar the test's turn aims in, and its tempo.
+    const AIM: usize = 5;
+    const BPM: f64 = 118.0;
+
+    /// Two bars of a song in D minor.
+    fn song() -> (Grid, Harmony) {
+        let grid = Grid::with_fight_bar(BPM, 1);
+        let chords = ["Dm", "Bb", "F", "C"].map(String::from).to_vec();
+        let bars = (0..grid.n_bars).map(|b| chords[b % chords.len()].clone()).collect();
+        let harmony = Harmony::new(&grid, "D", scale("minor").unwrap(), bars, Some(chords), 2).unwrap();
+        (grid, harmony)
+    }
+
+    /// Every attack of every fighter a Bar Fight offers, as it is fired the first time.
+    fn every_call() -> Vec<Call> {
+        let names = crate::offered(Game::BarFight);
+        let kits = KITS.iter().filter(|k| names.contains(&k.fighter));
+        kits.flat_map(|kit| {
+            (0..4_usize).map(move |attack| {
+                let special = attack.checked_sub(1).map(|i| kit.specials[i]);
+                let flight = kit.attack.flight;
+                Call {
+                    shown: Shown {
+                        fighter: kit.fighter,
+                        attack,
+                        copied: false,
+                    },
+                    flight,
+                    landing: kit.attack.landing,
+                    form: special.map(|s| s.form),
+                    leaves: cues::leaves(kit.fighter, attack, flight),
+                    gestures: cues::gestures(kit.fighter, attack).to_vec(),
+                    corners: Vec::new(),
+                    before: 0,
+                }
+            })
+        })
+        .collect()
+    }
+
+    /// The turn that fires `call`, with as many blows as it lands.
+    fn turn(call: &Call, bar: f64) -> BarTurn {
+        let kit = kit::kit(call.shown.fighter).expect("a kit");
+        let hits = match call.shown.attack {
+            0 => kit.attack.hits,
+            n => kit.specials[n - 1].count.min(6),
+        };
+        let one = (AIM + 1) as f64 * bar;
+        let blows = (0..hits.max(1)).map(|i| Blow {
+            t: one + f64::from(i) * bar / 8.0,
+            force: if i == 0 { Force::Full } else { Force::Again },
+            ..Blow::default()
+        });
+        BarTurn {
+            aim_bar: AIM,
+            level: Some(call.shown.attack as u8),
+            blows: blows.collect(),
+            ..BarTurn::default()
+        }
+    }
+
+    /// The flight and the strikes of `call`.
+    fn figures(call: &Call, (grid, harmony): &(Grid, Harmony)) -> (Vec<Told>, Vec<Told>) {
+        let score = BarScore {
+            bar: grid.bar,
+            n_bars: grid.n_bars,
+            ..BarScore::default()
+        };
+        let figures = Figures {
+            sheet: idiom::sheet(call.shown.fighter).expect("a sheet"),
+            harmony,
+            score: &score,
+        };
+        let turn = turn(call, grid.bar);
+        let flight = figures.flight(&turn, call, f64::NEG_INFINITY).expect("a flight");
+        (flight, figures.strikes(&turn, call).expect("strikes"))
+    }
+
+    /// Every attack of the game is heard: it strikes on its blow, in its instrument's range, and nothing but the three
+    /// calls that sound through goes into the breath before it.
+    #[test]
+    fn every_attack_sounds() {
+        let song = song();
+        let one = (AIM + 1) as f64 * song.0.bar;
+        let breath = one + BREATH * song.0.beat;
+        for call in every_call() {
+            let who = format!("{} {}", call.shown.fighter, call.shown.attack);
+            let (flight, strikes) = figures(&call, &song);
+            assert!(strikes.iter().any(|n| (n.t - one).abs() < 1e-9), "{who}: no strike");
+            assert!(strikes.iter().all(|n| n.t >= one - 1e-9 && n.dur > 0.0), "{who}: {strikes:?}");
+            let sheet = idiom::sheet(call.shown.fighter).expect("a sheet");
+            for n in flight.iter().chain(&strikes) {
+                let own = |m: i32| match sheet.kit().filter(|k| !k.tuned) {
+                    Some(kit) => [kit.down, kit.back].contains(&m) || kit.fills.contains(&m) || kit.heavy == Some(m),
+                    None => (sheet.tune.0..=sheet.tune.1).contains(&m),
+                };
+                assert!(own(n.midi) && n.with.iter().all(|&m| own(m)), "{who}: {n:?}");
+            }
+            let last = if call.through() { one } else { breath };
+            let clear = flight.iter().all(|n| n.dur > 0.0 && n.t + n.dur <= last + 1e-6);
+            assert!(clear, "{who}: a note in the breath, {flight:?}");
+        }
+    }
+
+    /// With the eyes shut a fighter's four attacks are four: no two of them fly and strike alike.
+    #[test]
+    fn a_fighters_four_attacks_differ() {
+        let song = song();
+        for four in every_call().chunks(4) {
+            let sounds: Vec<_> = four.iter().map(|c| figures(c, &song)).collect();
+            for i in 0..4 {
+                for j in 0..i {
+                    let (a, b) = (&sounds[i], &sounds[j]);
+                    let who = four[i].shown.fighter;
+                    assert!(a.0 != b.0 || a.1 != b.1, "{who}: attacks {j} and {i} are one sound");
+                    assert!(a.1[0] != b.1[0], "{who}: attacks {j} and {i} strike alike");
+                }
+            }
+        }
+    }
+
+    /// A special that comes a second time is called lower, never higher.
+    #[test]
+    fn the_second_call_is_lower() {
+        let song = song();
+        for call in every_call().into_iter().filter(|c| [1, 2].contains(&c.shown.attack)) {
+            let again = Call {
+                before: 1,
+                ..call.clone()
+            };
+            let (first, second) = (figures(&call, &song).1[0].midi, figures(&again, &song).1[0].midi);
+            assert!(second <= first, "{}: {second} after {first}", call.shown.fighter);
+        }
+    }
+}
