@@ -176,7 +176,7 @@ pub(super) fn ghost(pen: &mut Pen<'_>, f: &Fit, a: f64, dash: usize) {
         .or(&f.line(&RIDE, 4.0))
         .or(&f.mirrored(true).line(&RIDE, 4.0));
     let out = m.grow(3).minus(&m.grow(1));
-    let keep = |x: i64, y: i64| ((x + y) as usize / 5 + dash) % 3 != 0;
+    let keep = |x: i64, y: i64| !((x + y) as usize / 5 + dash).is_multiple_of(3);
     pen.glaze(&m.grow(4).minus(&m), INK, 0.7 * a);
     pen.glaze(&out.only(keep), PINK, a);
 }

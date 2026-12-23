@@ -39,11 +39,9 @@ pub(crate) struct Itch {
     pub(crate) t: f64,
     pub(crate) cock: f64,
     pub(crate) paw: f64,
-    pub(crate) at: W2,
     pub(crate) side: f64,
     /// 0 one leg, 1 two, 2 on its back.
     pub(crate) body: i64,
-    pub(crate) half: bool,
     /// Which kick of the fight it is, from 1.
     pub(crate) n: i64,
     pub(crate) landed: bool,
@@ -51,8 +49,6 @@ pub(crate) struct Itch {
     pub(crate) off: Option<f64>,
     /// The enemy at the ropes, when.
     pub(crate) slam: f64,
-    /// The lumps before this bite.
-    pub(crate) lumps: i64,
 }
 
 /// A paw that landed (`uk_kick`): a two-legged scratch has two.
@@ -71,7 +67,7 @@ pub(crate) struct Kick {
 
 impl Kick {
     /// Which side of the enemy the leg is on: -1 the picture's left.
-    pub(crate) fn from_side(&self) -> f64 {
+    pub(crate) fn leg_side(&self) -> f64 {
         if self.u[0] > self.u[1] { -1.0 } else { 1.0 }
     }
 }
@@ -83,7 +79,6 @@ pub(crate) struct Perch {
     pub(crate) t: f64,
     /// How it sits: 0 to 2, 3 it tunes a peg.
     pub(crate) how: i64,
-    pub(crate) chord: i64,
     pub(crate) strokes: Vec<(f64, i64, bool)>,
 }
 
@@ -143,7 +138,6 @@ pub(crate) struct Sneeze {
     pub(crate) t0: f64,
     pub(crate) end: Option<f64>,
     pub(crate) beat: f64,
-    pub(crate) nose: W2,
     pub(crate) rise: Option<f64>,
     pub(crate) land: Option<f64>,
     pub(crate) ah: Option<f64>,
@@ -210,17 +204,14 @@ impl Story {
                 }),
                 "uk_bite" => s.itches.push(Itch {
                     t,
-                    at: w2(e, 3),
                     side: e.i(5) as f64,
                     body: e.i(6),
-                    half: e.i(7) == 1,
                     paw: e.f(8),
                     n: e.i(9),
                     cock: f64::MAX,
                     landed: false,
                     off: None,
                     slam: f64::MAX,
-                    lumps: s.poses.last().map_or(0, |p| p.lumps),
                 }),
                 "uk_cock" => {
                     if let Some(i) = s.itches.last_mut() {
@@ -258,7 +249,6 @@ impl Story {
                 "uk_perch" => s.perches.push(Perch {
                     t,
                     how: e.i(6),
-                    chord: e.i(7),
                     strokes: Vec::new(),
                 }),
                 "uk_strum" => {
@@ -287,7 +277,6 @@ impl Story {
                 "ukb_start" => {
                     s.sneeze = Some(Sneeze {
                         t0: t,
-                        nose: w2(e, 4),
                         beat: e.f(6),
                         ..Sneeze::default()
                     });
@@ -305,9 +294,9 @@ impl Story {
         }
         // (a paw may come from the other side than it was meant to: the enemy had walked too near the ropes)
         for i in s.itches.iter_mut().filter(|i| i.landed && i.body != 2) {
-            let k = s.kicks.iter().filter(|k| k.t >= i.paw - 0.02 && k.t < i.paw + 0.4);
-            if let Some(k) = k.last() {
-                i.side = k.from_side();
+            let mut k = s.kicks.iter().filter(|k| k.t >= i.paw - 0.02 && k.t < i.paw + 0.4);
+            if let Some(k) = k.next_back() {
+                i.side = k.leg_side();
             }
         }
         s

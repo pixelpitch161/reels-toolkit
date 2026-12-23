@@ -494,8 +494,13 @@ mod tests {
             throw: Some((12.8, 13.2, [0.0; 2])),
             ..Fetch::default()
         };
-        assert_eq!(stick(&d, 11.3), Some(HIDDEN));
-        assert_eq!(stick(&d, 12.3), Some(HIDDEN));
+        for t in [11.3, 12.3] {
+            let k = stick(&d, t).expect("it still has it");
+            assert!(
+                !k.front && k.at == HIDDEN.at && (k.th - HIDDEN.th).abs() < 1e-9,
+                "{k:?}"
+            );
+        }
         assert!(stick(&d, 10.5).is_some_and(|k| k.front && k.k > 0.9));
         assert_eq!(stick(&d, 12.9), None);
     }

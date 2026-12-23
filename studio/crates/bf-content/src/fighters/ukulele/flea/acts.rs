@@ -446,7 +446,7 @@ fn kicked(w: &World<'_>, itch: Option<&Itch>, k: &Kick, t: f64, idle: &Mutt, win
             m
         });
     }
-    let s = k.from_side();
+    let s = k.leg_side();
     // the first of two paws goes in while the other is still up
     let other = |m: Mutt| {
         if k.half && k.body == 1 && k.foot == 0 {

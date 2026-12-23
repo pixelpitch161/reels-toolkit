@@ -38,8 +38,8 @@ const ROPES: f64 = 3.0;
 /// one second; the longest of 96,000 fights was 18.
 const STAYS: usize = 30;
 /// The fighters with a move that takes them out over the ropes for longer: the stage dive, the wrecking ball's swing,
-/// the satellite, and the serpent's head round an enemy that stands at them.
-const GOES_OUT: [&str; 4] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE"];
+/// the satellite, the serpent's head round an enemy that stands at them, and the brow of the giant dog the flea sits on.
+const GOES_OUT: [&str; 5] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE", "UKULELE"];
 /// The fighters with a move that takes their enemy out over the ropes, and for how many frames at most: the shredder has
 /// it for 2.4 beats, 51 frames at 84 bpm, and coughs it back into the ring.
 const TAKES_OUT: [(&str, usize); 1] = [("CONTRA-ALTO CLARINET", 55)];

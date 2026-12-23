@@ -67,7 +67,7 @@ fn cut(s: &Scene<'_>, d: &Sneeze) -> Option<f64> {
         return None;
     }
     let t = d.end.unwrap_or(f64::MAX).min(s.p.t_ko);
-    (s.t > t).then(|| s.t - t)
+    (s.t > t).then_some(s.t - t)
 }
 
 /// What wakes it a little: every paw that lands, a stick that is thrown, a shot.

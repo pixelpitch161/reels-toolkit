@@ -36,9 +36,12 @@ pub(crate) enum Note {
     Chunk,
 }
 
+/// A note and when it sounds, in seconds.
+pub(crate) type Played = (f64, Note);
+
 /// What it plays when it has won, from `solo` until the loser is put together again: the tune, a bar of strumming, the tune.
-pub(crate) fn plays(g: &Grid, solo: f64) -> Vec<(f64, Note)> {
-    const STRUM: [(f64, Note); 7] = [
+pub(crate) fn plays(g: &Grid, solo: f64) -> Vec<Played> {
+    const STRUM: [Played; 7] = [
         (0.0, Note::Down),
         (1.0, Note::Down),
         (1.5, Note::Up),
@@ -47,7 +50,7 @@ pub(crate) fn plays(g: &Grid, solo: f64) -> Vec<(f64, Note)> {
         (3.0, Note::Down),
         (3.5, Note::Chunk),
     ];
-    const TUNE: [(f64, Note); 4] = [
+    const TUNE: [Played; 4] = [
         (0.0, Note::Tune(0)),
         (1.0, Note::Tune(1)),
         (2.0, Note::Tune(2)),
@@ -57,8 +60,8 @@ pub(crate) fn plays(g: &Grid, solo: f64) -> Vec<(f64, Note)> {
     let mut out = Vec::new();
     for n in 0..bars {
         // (the first bar and the last are the tune)
-        let tune = n == 0 || (bars - 1 - n) % 2 == 0;
-        let row: &[(f64, Note)] = if tune { &TUNE } else { &STRUM };
+        let tune = n == 0 || (bars - 1 - n).is_multiple_of(2);
+        let row: &[Played] = if tune { &TUNE } else { &STRUM };
         let t0 = solo + n as f64 * g.bar;
         out.extend(row.iter().map(|&(b, what)| (t0 + b * g.beat, what)));
     }
@@ -77,7 +80,7 @@ pub(super) struct End<'a> {
     k: usize,
     /// The picture's own clock.
     t: f64,
-    notes: Vec<(f64, Note)>,
+    notes: Vec<Played>,
 }
 
 impl<'a> End<'a> {
@@ -108,7 +111,7 @@ impl<'a> End<'a> {
     }
 
     /// The last note that has sounded and how long ago; how long until the next, and which.
-    fn note(&self, want: impl Fn(Note) -> bool) -> (Option<(f64, Note)>, Option<(f64, Note)>) {
+    fn note(&self, want: impl Fn(Note) -> bool) -> (Option<Played>, Option<Played>) {
         let i = self.notes.partition_point(|n| n.0 <= self.t);
         let last = self.notes[..i]
             .iter()

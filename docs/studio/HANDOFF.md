@@ -1234,6 +1234,39 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Ukulele, reworked without pick rounds (Dec 23)
+
+One of ten reworks the owner asked for in one go, each with its own brainstorm. Design:
+`2026-12-23-ukulele-rework-design.md`. It is THE JUMPING FLEA: *ukulele* means "jumping flea", its players tune it to "My dog
+has fleas", so the Ukulele is the flea and whoever it fights is the dog. `latest_form("UKULELE")` is 2, so a new fight in the
+app gets the flea; a fight with `forms = [1, n]`, or without `rework`, is the Ukulele it always was (the surf). Boxing only.
+
+- **The engine** is `bf-sim/src/brain/ukulele.rs` with `ukulele/fetch.rs`, `circus.rs` and `sneeze.rs` (tests in
+  `ukulele/tests.rs`). MY DOG HAS FLEAS: a note a beat, it leaps, it bites, the enemy's own hind leg comes up, and the enemy
+  scratches itself into the ropes; one leg, two legs, then on its back (`Body`, counted by the lumps), with a strummed bar
+  after the first kick and after every third. One heavy hit (`HEAVY`) throws it off, and a miss costs it half a kick. FETCH!:
+  two throws that never leave its hand, the ropes, the post, and then a stick the size of a tree. FLEA CIRCUS: the flea out of
+  the cannon does one damage of the thousand, whatever the handicap; then the enemy goes in. BLESS YOU (under 250 HP): the
+  floor is a sleeping dog, and it sneezes. Its roster kinds stay form 1's (`shockwave`, `haste`, `spout`); every number is a constant in the
+  brain files, and the picture and the sound work from the moves' own events (`uk_*`, `ukf_*`, `ukc_*`, `ukb_*`, listed at the top of
+  each file).
+- **Whoever it carries.** `hold` runs after every weapon of a step, as the Vibraphone's; `nothing_is_left_half_done` fights six
+  enemies that hold, hop or never stop hitting, and wants every special to end in its time.
+- **The names** FETCH!, FLEA CIRCUS and BLESS YOU come from `bf_core::roster::shown_move`; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/ukulele/flea/`: `story.rs` reads the events once, `acts.rs` says what each ball does,
+  `hop.rs` draws the flea, `mutt.rs` the ears, legs and tail an enemy wears while it is the dog, `hound.rs` the sleeping dog,
+  `ink.rs` is the kit, and each move has a file. Bold look only. The ears and paws take the enemy's own colour.
+- **The sound** is `sound_form2.rs` with `strings.rs` (the instrument, its four open strings moved to the fight's key by `tuning`)
+  and `noises.rs` (knocks, the cannon, the sneeze). For the fake throws and before the sneeze the band stops (`give_way`). Nobody has
+  listened to it by ear.
+- **Opt-in hooks it brought:** `Sound::own_solo` (it plays its own win solo), `Look::own_panel` (its VS-card panel is drawn by the look: the
+  fence with BEWARE OF THE DOG crossed out) and `Look::form` (which form a look is cast for). Form 1 keeps the old panel and solo.
+- **Balance (ground rule 9).** `ballfight pairs --only UKULELE --dmg 0.45 --seeds 12` at `TUNE` 1.9 and `FRAIL` 1.7: 61%, 4% without
+  a K.O., the K.O. at 41 s on average. It is lopsided by pair: the quick hitters and the clarinets beat it (nearly) every time, the
+  fighters that keep their distance or hit slowly lose. A whole scratch has one roll of the dice (`SWAY`, `State::vigour`): with a roll for each
+  kick they evened one another out and Auto-balance found no even handicap in half of the lopsided pairs. With one, CIMBASSO comes
+  out at 51%, ALTO CLARINET at 62%, TROMBONE at 61%, and the first form of the CELLO, which it can always reach, at 67%.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:

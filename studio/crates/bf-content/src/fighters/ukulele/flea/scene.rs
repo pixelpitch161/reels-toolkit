@@ -8,7 +8,7 @@ use bf_picture::scene::R_BALL as R;
 
 use super::ink::{P2, W2, deep, ppu, px};
 use super::mutt::Coat;
-use super::story::{Pose, Story};
+use super::story::Story;
 
 const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// To the right on the picture, and down it (ring frame).
@@ -113,7 +113,6 @@ pub(super) struct Scene<'a> {
     pub(super) foe: W2,
     pub(super) me_z: f64,
     pub(super) foe_z: f64,
-    pub(super) pose: Pose,
 }
 
 impl<'a> Scene<'a> {

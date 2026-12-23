@@ -51,7 +51,7 @@ fn tufts(s: &Scene<'_>, k: &Kick, n: usize) -> Vec<(W2, f64, f64, f64)> {
     (0..3)
         .map(|i| {
             let id = 31 * n as u64 + i;
-            let g = 6.28 * rnd(id, 1);
+            let g = std::f64::consts::TAU * rnd(id, 1);
             let far = 0.7 + 0.9 * rnd(id, 2);
             let land = 0.42 + 0.2 * rnd(id, 3);
             let u = (age / land).min(1.0);
@@ -149,7 +149,7 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         if k.body == 2 {
             continue;
         }
-        let side = k.from_side();
+        let side = k.leg_side();
         // it hits itself
         if age < 0.2 {
             let c = if age < CONTACT {

@@ -103,8 +103,8 @@ const DMG_PEDAL: f64 = 0.7;
 const DMG_LAST: f64 = 2.0;
 const DMG_SLAM: f64 = 3.0;
 const DMG_THUMP: f64 = 0.3;
-/// How much harder or softer a hit can come out ([`sway`]).
-const SWAY: f64 = 0.35;
+/// How much harder or softer a whole scratch, or a special's blow, can come out ([`sway`]).
+const SWAY: f64 = 0.6;
 
 /// On one leg it hops: how much of its own way the enemy makes while its other leg is up (a jump is a jump).
 const HOBBLE: f64 = 0.3;
@@ -291,6 +291,8 @@ pub struct State {
     kicks: i64,
     since: i64,
     missed: bool,
+    /// How hard this scratch comes out ([`sway`]).
+    vigour: f64,
     /// Whether its last ride ended with a heavy hit: it holds on tighter the next time.
     thrown: bool,
     /// The strum bar that waits until it is at the ropes: its first beat.
@@ -799,8 +801,9 @@ fn leap(f: &mut Fight, k: usize, t0: f64, t1: f64, to: To, spot: Option<V2>) {
     carry_me(f, k, from, z0);
 }
 
-/// How hard a kick or a blow comes out: its own dice, so that no two fights of a pair go alike and Auto-balance can even
-/// them.
+/// How hard a scratch (all of it: every kick and the ropes, [`State::vigour`]) or a special's blow comes out: its own dice.
+/// Kicks that each had their own evened one another out, every fight of a pair ended much alike, and Auto-balance could not
+/// even them.
 fn sway(f: &mut Fight) -> f64 {
     1.0 + f.rng.uniform(-SWAY, SWAY)
 }
@@ -887,7 +890,9 @@ fn land_on(f: &mut Fight, k: usize, t1: f64, free: bool) {
     let side = if geom::dot(u, U2) > 0.0 { -1.0 } else { 1.0 };
     let p = f.balls[o].p;
     hands_off(f, o);
+    let vigour = sway(f);
     let s = &mut f.brain.ukulele[k];
+    s.vigour = vigour;
     s.mode = Mode::Ride;
     s.aboard = true;
     s.side = side;
@@ -956,7 +961,7 @@ fn kick(f: &mut Fight, k: usize, i: Itch) {
         let back = geom::scale(u, -SHORT.min(to_rope(from, geom::scale(u, -1.0), lim)));
         let to = geom::add(from, back);
         paw(f, k, from, geom::scale(u, -1.0), i, 0, i.t + 0.5 * beat, to);
-        let dmg = DMG_SHORT * sway(f) * TUNE;
+        let dmg = DMG_SHORT * f.brain.ukulele[k].vigour * TUNE;
         f.damage(k, o, dmg, "scratch", from, 0);
         if free(f, k) {
             f.brain.ukulele[k].does = Does::Kicked;
@@ -971,7 +976,7 @@ fn kick(f: &mut Fight, k: usize, i: Itch) {
         return;
     }
     let part = if i.half { 0.5 } else { 1.0 };
-    let dmg = DMG_LEG * part * sway(f) * TUNE;
+    let dmg = DMG_LEG * part * f.brain.ukulele[k].vigour * TUNE;
     fling(f, k, i.t, u, i.body, i.half, 0, dmg);
 }
 
@@ -1076,7 +1081,7 @@ fn travel(f: &mut Fight, k: usize) {
                 } else {
                     way_out(f, k, None)
                 };
-                let dmg = DMG_LONG * sway(f) * TUNE;
+                let dmg = DMG_LONG * f.brain.ukulele[k].vigour * TUNE;
                 fling(f, k, t1, way, Body::Two, false, 1, dmg);
             }
         }
@@ -1100,7 +1105,7 @@ fn travel(f: &mut Fight, k: usize) {
                 if half {
                     release(f, k, u, 0.2);
                 } else {
-                    slam_with(f, k, to, u, DMG_SLAM);
+                    slam_with(f, k, to, u, DMG_SLAM * f.brain.ukulele[k].vigour);
                 }
             }
         }
@@ -1138,13 +1143,13 @@ fn travel(f: &mut Fight, k: usize) {
                 f.ev("uk_pedal", k as i64, vec![iv(done as i64), fv(p[0]), fv(p[1])]);
                 done += 1;
                 let last = done == PEDALS.len();
-                let dmg = if last { DMG_LAST } else { DMG_PEDAL } * sway(f) * TUNE;
+                let dmg = if last { DMG_LAST } else { DMG_PEDAL } * f.brain.ukulele[k].vigour * TUNE;
                 f.damage(k, 1 - k, dmg, "scratch", p, done as i64);
                 f.brain.ukulele[k].trip = Some(Trip::Back { t0, from, to, u, done });
                 if last {
                     f.brain.ukulele[k].trip = None;
                     f.ev("uk_slam", k as i64, vec![fv(to[0]), fv(to[1]), iv(Body::Back.code())]);
-                    slam_with(f, k, to, u, DMG_SLAM);
+                    slam_with(f, k, to, u, DMG_SLAM * f.brain.ukulele[k].vigour);
                     return;
                 }
             }

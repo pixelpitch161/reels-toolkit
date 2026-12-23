@@ -103,7 +103,6 @@ impl Flea {
             foe: foe.p,
             me_z: me.lift,
             foe_z: foe.lift,
-            pose: self.st.pose(t),
         }
     }
 
@@ -348,7 +347,7 @@ impl Flea {
             .collect();
         for (n, k) in paws.iter().enumerate().skip(paws.len().saturating_sub(6)) {
             let at = AT[n % 6];
-            let side = k.from_side();
+            let side = k.leg_side();
             let new = left * ss(0.1, 0.16, s.t - k.t);
             mutt::mark(
                 pen,
