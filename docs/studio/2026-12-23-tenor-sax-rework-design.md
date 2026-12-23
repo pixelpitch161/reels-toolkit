@@ -40,7 +40,9 @@ the enemy, in love, to the end.
 ## DO NOT FEED (level 3; roster SUBTONE)
 Beats: 0 a slice of bread flies, 1 flop, on the enemy's head. 1 to 4 one neck rises behind the ropes, then three, eight, twenty, all looking at the bread, turning as the enemy moves; the goose
 itself stands still and stares too. 5 nothing moves. 5.5 one crumb falls. 6 to 8 all of them: a heap of white on the enemy, twelve pecks, -120 in all. 8 HONK, all gone. 9 one gosling comes
-back for the last crumb: -1. The second time it is a baguette.
+back for the last crumb: -1. The second time it is a baguette. The sign on the ropes reads DO NOT FEED THE GEESE every time; each time it lacks one more bite.
+
+**Nobody speaks** (the owner, Dec 23, 15:44Z, for every fighter): the first build wrote HONK! and PEEP! over the ring and let the sign talk back. All of that is gone. HONK above is a sound.
 
 ## MINE NOW (below a quarter of its health; roster STAGE DIVE)
 Beats (of 0.45 s or so): 0 it turns its back and runs to the front rope; the neck goes over the ropes and down to the score board. 2 the beak shuts on the enemy's HEALTH BAR (its inner, empty end). 3 a screw,

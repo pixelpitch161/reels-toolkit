@@ -16,7 +16,6 @@ use super::ink::{OUT, P2, add, dice, flat, lerp, smooth};
 use super::scene::{Fluff, HZ, Path, Prop, W2, clock, depth, dust, gap, mid, mine, plus, scale, screen, shade};
 use super::track::flat as flattened;
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb};
-use crate::fighters::sarrusophone::props::word;
 use crate::fighters::sarrusophone::track::{D, U, drawn};
 
 /// The line: the first one's distance behind the enemy on its path, and from one to the next, ring units. (About the fight's own
@@ -750,7 +749,7 @@ impl Kids {
             .collect()
     }
 
-    /// What goes over everything in the ring: words, what flies in front of the ropes.
+    /// What goes over everything in the ring: the "!" over its head. (Nobody here says a word: the owner, Dec 23, 2026.)
     pub fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let (cam, t) = (f.cam, clock(p, f.t));
         for b in &self.broods {
@@ -771,28 +770,6 @@ impl Kids {
                     cv.lay_over(arr, smooth(0.0, 0.05, left));
                 }
             }
-            if let Some((t0, at)) = b.peep {
-                let a = t - t0;
-                if (0.0..0.55).contains(&a) {
-                    let c = screen(cam, at, 0.9 + 0.5 * a);
-                    let foe = screen(cam, f.fs[1 - self.k].p, 0.9);
-                    // clear of the enemy's ball
-                    let off = if c.0 >= foe.0 { 62.0 } else { -62.0 };
-                    let size = if a < 0.07 { 3 } else { 2 };
-                    let cv = word(
-                        (foe.0 + off, c.1 - 24.0),
-                        "PEEP!",
-                        size,
-                        [255, 250, 190],
-                        [255, 196, 52],
-                        0.15,
-                    );
-                    cv.lay_over(arr, 1.0 - smooth(0.42, 0.55, a));
-                }
-            }
-            if let Some((t0, at)) = b.ram {
-                honk(cam, t - t0, at, arr);
-            }
         }
     }
 }
@@ -803,19 +780,6 @@ fn child(cam: &Cam, s: &Shot) -> Prop {
     let mut cv = Canvas::round(add(at, (0.0, -14.0)), 32, 36);
     gosling(&mut cv, at, s.yaw, s.look, KID * scale(cam, s.at, 0.0) * s.s);
     Prop::new(cv, depth(cam, s.at, R))
-}
-
-/// "HONK!" in the free corner below the ropes, on the side that is further from `at`.
-pub(super) fn honk(cam: &Cam, a: f64, at: W2, arr: &mut Img<f32>) {
-    const LIFE: f64 = 0.8;
-    if !(0.0..LIFE).contains(&a) {
-        return;
-    }
-    let x = if screen(cam, at, R).0 >= 180.0 { 74.0 } else { 286.0 };
-    let size = if a < 0.06 { 5 } else { 4 };
-    let shake = 2.0 * dmath::sin(a * 80.0) * dmath::exp(-a * 9.0);
-    let cv = word((x + shake, 404.0), "HONK!", size, [255, 252, 236], [255, 150, 50], 0.15);
-    cv.lay_over(arr, 1.0 - smooth(0.8 * LIFE, LIFE, a));
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use bf_picture::scene::{A, AP, R_BALL as R};
 
 use super::flock::{Chick, Face, Mood, Small, goose_small, gosling, neck_only};
 use super::ink::{OUT, P2, add, dice, dir, flat, lerp, mul, smooth, sub, turned};
-use super::kids::{KID, honk};
+use super::kids::KID;
 use super::loot::{Thing, chips};
 use super::scene::{Fluff, Path, Prop, W2, clock, depth, gap, mid, mine, plus, scale, screen, shade};
 use super::track::Track;
@@ -655,21 +655,38 @@ fn line(cv: &mut Canvas, a: P2, b: P2, col: Rgb) {
     }
 }
 
-/// The sign, its middle at `c`, turned by `rot`. What it says depends on how often this has happened.
+/// The sign, its middle at `c`, turned by `rot`. Something has been eating it since the last time: the second one lacks
+/// a corner, the third one two.
 fn board(cv: &mut Canvas, c: P2, rot: f64, s: f64, n: usize) {
-    let text: [&str; 3] = [
-        ["DO NOT", "FEED THE", "GEESE"],
-        ["WE SAID", "DO NOT", "FEED!!"],
-        ["OH NO", "NOT", "AGAIN"],
-    ][n.min(2)];
+    const TEXT: [&str; 3] = ["DO NOT", "FEED THE", "GEESE"];
     let (w, h) = (28.0, 17.0);
+    // the bites out of the lower right and the lower left corner
+    let bites = [[0.0, 0.0], [12.0, 0.0], [13.0, 11.0]][n.min(2)];
     let q = |x: f64, y: f64| add(c, mul(turned((x, y), rot), s));
-    let rect = |m: f64| [q(-w - m, -h - m), q(w + m, -h - m), q(w + m, h + m), q(-w - m, h + m)];
+    let rect = |m: f64| {
+        let corner = |side: f64, bite: f64| {
+            let r = bite - m;
+            // where the bite's edge meets the two sides
+            let a = dmath::atan2(m, (r * r - m * m).max(0.0).sqrt());
+            let n = if bite > 0.0 { 6 } else { 0 };
+            (0..=n).map(move |i| {
+                if n == 0 {
+                    return (side * (w + m), h + m);
+                }
+                let v = lerp(PI / 2.0 - a, PI + a, f64::from(i) / f64::from(n));
+                (side * (w + r * dmath::cos(v)), h - r * dmath::sin(v))
+            })
+        };
+        let mut p = vec![(-w - m, -h - m), (w + m, -h - m)];
+        p.extend(corner(1.0, bites[0]));
+        p.extend(corner(-1.0, bites[1]).rev());
+        p.into_iter().map(|(x, y)| q(x, y)).collect::<Vec<P2>>()
+    };
     flat(cv, &rect(0.0), [196, 36, 40], Some(OUT));
     flat(cv, &rect(-2.0), [255, 250, 232], None);
     // the dots of the font, looked up pixel by pixel, so that it can hang askew
     let mut on = std::collections::HashSet::new();
-    for (j, row) in text.iter().enumerate() {
+    for (j, row) in TEXT.iter().enumerate() {
         let wide = 6 * row.chars().count() as i32 - 1;
         for (i, ch) in row.chars().enumerate() {
             let Some(g) = font::glyph(ch) else { continue };
@@ -688,10 +705,9 @@ fn board(cv: &mut Canvas, c: P2, rot: f64, s: f64, n: usize) {
         for x in x0 - m..=x0 + m {
             let v = turned((f64::from(x - x0), f64::from(y - y0)), -rot);
             let (u, w) = ((v.0 / s).round() as i32, (v.1 / s).round() as i32);
-            for (j, row) in text.iter().enumerate() {
+            for j in 0..TEXT.len() {
                 if on.contains(&(u, w, j)) {
-                    let loud = row.starts_with("DO") || row.contains('!');
-                    cv.put(x, y, if loud { [206, 24, 36] } else { [44, 32, 48] });
+                    cv.put(x, y, if j == 0 { [206, 24, 36] } else { [44, 32, 48] });
                 }
             }
         }
@@ -1004,7 +1020,7 @@ impl Feed {
         }
     }
 
-    /// What goes over everything in the ring: words, what flies in front of the ropes.
+    /// What goes over everything in the ring: the geese in front of the ropes.
     pub fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let (cam, t) = (f.cam, clock(p, f.t));
         for q in self.loaves.iter().filter(|q| q.on(t)) {
@@ -1012,9 +1028,6 @@ impl Feed {
                 if let Some((at, yaw, step, look, s, _, true)) = q.goose(cam, &self.foe, g, t) {
                     bird(at, yaw, step, look, s).lay_over(arr, 1.0);
                 }
-            }
-            if q.scatter < q.stop {
-                honk(cam, t - q.scatter, self.foe.at(q.scatter).0, arr);
             }
         }
     }

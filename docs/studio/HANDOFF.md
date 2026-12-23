@@ -1250,6 +1250,9 @@ with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crow
   Every other hit goes through `tenor::dice`, so that seeds differ.
 - **The names.** The three specials show as MY KIDS!, DO NOT FEED and MINE NOW from form 2 on
   (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **Nobody speaks** (the owner, Dec 23): no written or spoken words from the goose, the goslings or the flock; they only
+  honk and peep in the sound. BONK! and SPROING! are the noises of the health bar. The sign on the ropes always reads the
+  same, and lacks one more bite each time.
 - **The events** all start with `tn_`; the design's table says what each carries. Hits: `whack` (sub: the number), `pop`,
   `ram`, `peck`, `crumb`, `bar`, `snap`.
 - **The picture** is `bf-content/src/fighters/tenor_sax/form2/`, bold look only, and the VS card's panel is
