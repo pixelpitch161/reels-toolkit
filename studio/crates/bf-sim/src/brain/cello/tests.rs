@@ -88,14 +88,16 @@ const FOES: [&str; 8] = [
 ];
 
 /// It owns one arrow: after it is loosed it is pulled out, picked up, comes down or is lost to a grab before the next one is.
-/// The shot falls where it was announced, and the note stops half a beat before it.
+/// The note stops half a beat before the shot. The arrow strikes on the beat it was announced for, or one or two beats
+/// later when it had to wait, and leaves as much earlier as it has to fly.
 #[test]
 fn it_has_one_arrow_and_shoots_on_the_beat() {
-    let mut shots = 0;
+    let (mut shots, mut struck) = (0, 0);
     for foe in FOES {
-        for seed in 0..3 {
+        for seed in 0..6 {
             let (f, beat) = fought(foe, seed);
             let mut plan = None;
+            let mut flies = None;
             let mut out = false;
             for e in f.events.iter().filter(|e| e.who() == Some(0)) {
                 match e.kind.as_str() {
@@ -110,12 +112,28 @@ fn it_has_one_arrow_and_shoots_on_the_beat() {
                         assert!(!out, "{foe} {seed}: a second arrow at {}", e.t);
                         out = true;
                         shots += 1;
-                        let hit = plan.expect("it aims before it shoots");
+                        let hit = num(e, 5);
+                        let waits = (hit - plan.expect("it aims before it shoots")) / beat;
                         assert!(
-                            e.t > hit - 0.02 && e.t < hit + beat,
-                            "{foe} {seed}: loosed at {}, not {hit}",
+                            [0.0, 1.0, 2.0].iter().any(|n| (waits - n).abs() < 1e-3),
+                            "{foe} {seed}: a hit at {hit}, {waits} beats late"
+                        );
+                        assert!(
+                            e.t > hit - 0.4 * beat - 0.01 && e.t < hit + 0.01,
+                            "{foe} {seed}: loosed at {} for {hit}",
                             e.t
                         );
+                        flies = Some(hit);
+                    }
+                    "ce_thunk" | "ce_miss" => {
+                        if let Some(hit) = flies.take() {
+                            assert!(
+                                (e.t - hit).abs() < 0.01,
+                                "{foe} {seed}: it struck at {}, not {hit}",
+                                e.t
+                            );
+                            struck += 1;
+                        }
                     }
                     "ce_pop" | "ce_heave" | "ce_off" | "ce_down" | "cea_start" | "ceb_start" | "cec_start" => {
                         out = false
@@ -125,7 +143,8 @@ fn it_has_one_arrow_and_shoots_on_the_beat() {
             }
         }
     }
-    assert!(shots > 80, "only {shots} shots");
+    assert!(shots > 160, "only {shots} shots");
+    assert!(struck > 150, "only {struck} of {shots} arrows arrived");
 }
 
 /// Nothing touches the fruit before the low special: no hit of its says so, and the tally stays at nought.
