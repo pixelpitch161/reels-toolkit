@@ -113,6 +113,14 @@ pub enum Way {
     Motor(f64),
     /// A singer's vowel, along the chart's edge from a closed "oo" (0) through "oh", "ah" (0.5) and "eh" to "ee" (1).
     Vowel(f64),
+    /// The pitch slides by this many cents from the note's start to its end: a whistle that falls, a balloon let go.
+    Slide(f64),
+    /// The strength goes from the first part of it to the second over the note (1 all of it): out of nothing, or away.
+    Hairpin(f64, f64),
+    /// A plunger moved over the note from so far open to so far (0 shut, 1 open): a wah that shuts.
+    Plunger(f64, f64),
+    /// The pitch wobbles by so many cents, so many times a second, from the start on: a spring, a ruler, jelly.
+    Wobble(f64, f64),
 }
 
 /// An organ's ready sets of stops.
@@ -170,6 +178,7 @@ impl Way {
             // by the bridge stands out; over the fingerboard is a quiet colour
             Way::Bow(at) | Way::At(at) => *at < 0.1,
             Way::Glide | Way::Wah | Way::Scoop(_) | Way::Fall(_) | Way::Doit(_) | Way::Bend(_) => true,
+            Way::Slide(_) | Way::Plunger(..) | Way::Wobble(..) => true,
             Way::Dead | Way::BendUp(_) | Way::Chime | Way::Roll | Way::Octave | Way::Trem | Way::Coupler => true,
             Way::Stops(set) => set.showy(),
             _ => false,
@@ -181,16 +190,16 @@ impl Way {
         match self {
             Way::Slur => "Slur".into(),
             Way::Glide => "Smear, glide".into(),
-            Way::Swell => "Crescendo, diminuendo".into(),
+            Way::Swell | Way::Hairpin(..) => "Crescendo, diminuendo".into(),
             Way::Sforzando => "Sforzando".into(),
             Way::Tongue(t) | Way::Tech(t) => format!("{t:?}"),
             Way::Mute(m) => format!("Mute {m:?}"),
-            Way::Wah => "Plunger".into(),
+            Way::Wah | Way::Plunger(..) => "Plunger".into(),
             Way::Scoop(_) => "Scoop".into(),
             Way::Fall(_) => "Fall".into(),
             Way::Doit(_) => "Doit".into(),
-            Way::Bend(_) => "Bend".into(),
-            Way::Vibrato(_) => "Vibrato".into(),
+            Way::Bend(_) | Way::Slide(_) => "Bend".into(),
+            Way::Vibrato(_) | Way::Wobble(..) => "Vibrato".into(),
             Way::Stop => "Tongue stop".into(),
             Way::Bow(at) if *at < 0.1 => "Sul ponticello".into(),
             Way::Bow(_) => "Sul tasto".into(),

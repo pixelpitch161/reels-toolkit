@@ -15,7 +15,9 @@
 //!   blow's loudness ([`bf_sound::polish::blows`]); each later hit of the same shot is the figure's next note; a blast
 //!   rolls on, a shot that goes through is held through, a split's three notes lie left, middle and right.
 //!
-//! The figures say what a shot does; the 200 attacks' own strikes, one by one, are another table's work.
+//! The figures say what a shot does. Before them comes the table of the attacks that are heard as themselves
+//! ([`rows`]): what their wind-up, their blow and, above all, what happens after it sound like on the instrument. An
+//! attack without a row of its own goes by the figures.
 
 use bf_barfight::cues::{self, Shown};
 use bf_barfight::kit::{self, Flight, Form, Landing, Trick};
@@ -27,6 +29,10 @@ use bf_sound::voice::engine2::play::Technique;
 use super::idiom::{Idiom, Kit, Way};
 use super::performer::Told;
 use crate::error::ContentError;
+
+use self::rows::{Attack, N, Own, P};
+
+mod rows;
 
 /// The breath before a blow starts here, in beats from it; no figure plays into it.
 const BREATH: f64 = -0.5;
@@ -41,6 +47,13 @@ const BOUNCE_DB: f64 = -3.0;
 const TAIL_DB: f64 = -5.0;
 /// How far to a side the notes of a split, a fan or a swarm lie.
 const WIDE: f64 = 0.6;
+
+/// How loud a sound of a second act is by itself, LUFS: over the band, which steps back for it, and under the blow.
+const ACT: f64 = -14.5;
+/// Notes of a second act closer than this are one sound, seconds.
+const ONE_SOUND: f64 = 0.12;
+/// How far from a blow a second act keeps, seconds: what is struck is heard first.
+const CLEAR: f64 = 0.09;
 
 /// The attacks whose sound goes on through the breath before the blow (r09 3.2): the fighter and which of its four.
 const THROUGH: [(&str, usize); 3] = [("HORN", 2), ("PIANO", 2), ("OBOE", 2)];
@@ -99,6 +112,38 @@ impl Call {
     pub fn through(&self) -> bool {
         THROUGH.contains(&(self.shown.fighter, self.shown.attack))
     }
+
+    /// How it is heard as itself, if it has a row of its own.
+    fn own(&self) -> Option<&'static Own> {
+        match rows::attack(self.shown.fighter, self.shown.attack) {
+            Some(Attack::Heard(own)) => Some(own),
+            _ => None,
+        }
+    }
+
+    /// Whether it is heard as itself: its wind-up has the knocks of its gestures in it.
+    pub fn heard(&self) -> bool {
+        self.own().is_some()
+    }
+
+    /// Whether something of its own is heard after its blow.
+    pub fn acts(&self) -> bool {
+        self.own().is_some_and(|own| !own.act.is_empty())
+    }
+
+    /// How far its blow is under a full one, dB.
+    pub fn under(&self) -> f64 {
+        self.own().map_or(0.0, |own| own.under)
+    }
+}
+
+/// A sound of a second act: a note, or a few so close together that they are one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Act {
+    /// Its notes, in time order.
+    pub told: Vec<Told>,
+    /// How loud it is by itself, LUFS.
+    pub lufs: f64,
 }
 
 /// The figures of a flight: a straight shot's by default, or its form's own where the form is no single shot.
@@ -182,6 +227,68 @@ fn special_of(call: &Call) -> Option<&'static kit::Special> {
     kit::kit(call.shown.fighter)?
         .specials
         .get(call.shown.attack.checked_sub(1)?)
+}
+
+/// The notes a row counts in, at one moment ([`P`]).
+struct Keys {
+    /// The chord's root nearest the middle of the instrument's tune, and the lowest one it has.
+    root: i32,
+    low: i32,
+    /// The chord's root, third and fifth over a root, and the scale's steps, in half steps.
+    chord: [i32; 3],
+    scale: Vec<i32>,
+    /// The chord's tones as far as the instrument goes, the highest first.
+    tops: Vec<i32>,
+    /// What the instrument reaches: its lowest note, and the top of its special moves.
+    range: (i32, i32),
+    /// How many chord tones lower everything is played: a special that comes again is called lower, never higher.
+    down: i32,
+}
+
+impl Keys {
+    /// The note `p`, inside the instrument's range by octaves.
+    fn note(&self, p: P) -> i32 {
+        if let P::K(piece) = p {
+            return piece;
+        }
+        let (lo, hi) = self.range;
+        let first = self.lower(p, 0);
+        let lower = (1..=self.down).map(|k| self.lower(p, k));
+        lower
+            .filter(|&m| lo <= m && m < first)
+            .last()
+            .unwrap_or(first)
+            .clamp(lo, hi)
+    }
+
+    /// The note `p`, `k` chord tones lower; under the instrument's range where there is none.
+    fn lower(&self, p: P, k: i32) -> i32 {
+        let on = |root: i32, steps: &[i32], i: i32| {
+            let n = steps.len().max(1) as i32;
+            root + 12 * i.div_euclid(n) + steps.get(i.rem_euclid(n) as usize).copied().unwrap_or(0)
+        };
+        let step = on(self.root, &self.chord, -k) - self.root;
+        let mut m = match p {
+            P::C(i) => on(self.root, &self.chord, i - k),
+            P::S(i) => on(self.root, &self.scale, i) + step,
+            P::H(i) => self.root + i + step,
+            P::L(i) => on(self.low, &self.chord, i - k),
+            P::T(i) => {
+                let last = self.tops.len().saturating_sub(1);
+                let i = usize::try_from(i + k).unwrap_or(0).min(last);
+                self.tops.get(i).copied().unwrap_or(self.range.1)
+            }
+            P::K(piece) => piece,
+        };
+        let (lo, hi) = self.range;
+        while m > hi {
+            m -= 12;
+        }
+        while m < lo && k == 0 {
+            m += 12;
+        }
+        m
+    }
 }
 
 /// One side's instrument at work on one match.
@@ -311,6 +418,229 @@ impl Figures<'_> {
         })
     }
 
+    /// What a row counts in at `t`, `down` chord tones lower.
+    fn keys(&self, t: f64, down: i32) -> Result<Keys, ContentError> {
+        let sheet = self.sheet;
+        let bad =
+            |e: bf_core::harmony::HarmonyError| ContentError::Sound(format!("the strikes of the {}: {e}", sheet.name));
+        let range = (sheet.tune.0.min(sheet.back.0), sheet.top);
+        let name = self.harmony.chord_at(t + 1e-6);
+        let low = self.harmony.root_above(name, range.0).map_err(bad)?;
+        // over the root, lowest first
+        let over = |pcs: Vec<i32>| {
+            let mut steps: Vec<i32> = pcs.into_iter().map(|m| (m - low).rem_euclid(12)).collect();
+            steps.sort_unstable();
+            steps.dedup();
+            steps
+        };
+        let chord = over(self.harmony.chord_tones(low, low + 11, name).map_err(bad)?);
+        let scale = over(self.harmony.scale_notes(low, low + 11, Some(name)).map_err(bad)?);
+        let first = |of: [i32; 3], or: i32| of.into_iter().find(|s| chord.contains(s)).unwrap_or(or);
+        let chord = [0, first([4, 3, 5], 4), first([7, 6, 8], 7)];
+        let mut tops = self.harmony.chord_tones(range.0, range.1, name).map_err(bad)?;
+        tops.reverse();
+        let near = low + 12 * (f64::from(sheet.centre - low) / 12.0).round() as i32;
+        Ok(Keys {
+            root: near.max(low),
+            low,
+            chord,
+            scale,
+            tops,
+            range,
+            down,
+        })
+    }
+
+    /// The note `n` of a row, `t` seconds in, in `keys`; `hard` where the row does not say how it is struck.
+    fn told(&self, n: &N, t: f64, keys: &Keys, hard: bool) -> Told {
+        let midi = keys.note(n.what);
+        let mut with: Vec<i32> = n.with.iter().map(|&p| keys.note(p)).collect();
+        with.sort_unstable();
+        with.dedup();
+        with.retain(|&m| m != midi);
+        Told {
+            ways: n.ways.to_vec(),
+            slur: n.slur,
+            with,
+            hard: n.hard.unwrap_or(hard),
+            db: n.db,
+            pan: n.pan,
+            ..Told::plain(t, n.long * self.beat(), midi)
+        }
+    }
+
+    /// How often a special that is called lower each time was fired before `call`.
+    fn lower(call: &Call) -> i32 {
+        if matches!(call.shown.attack, 1 | 2) {
+            call.before as i32
+        } else {
+            0
+        }
+    }
+
+    /// The wind-up of a row, from the beat `from` on.
+    fn wind(&self, own: &Own, turn: &BarTurn, call: &Call, from: f64) -> Result<Vec<Told>, ContentError> {
+        let one = turn.hit_bar() as f64 * self.score.bar;
+        let beat = self.beat();
+        let end = one + if call.through() { 0.0 } else { BREATH * beat };
+        let keys = self.keys(one - beat, Self::lower(call))?;
+        let mut out: Vec<Told> = Vec::new();
+        for n in own.wind.iter().filter(|n| n.at >= from) {
+            let mut told = self.told(n, one + n.at * beat, &keys, false);
+            told.dur = told.dur.min(end - told.t);
+            if told.dur > 0.02 {
+                out.push(told);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The strikes of a row at this side's blows `mine` of `turn`: the shot's own are the row's, one after the other; what
+    /// the rules add to it (a ring, a chord, a shot that flies on) is one hard note, short.
+    fn struck(&self, own: &Own, turn: &BarTurn, call: &Call, mine: &[&Blow]) -> Result<Vec<Told>, ContentError> {
+        let beat = self.beat();
+        let end = (turn.hit_bar() + 1) as f64 * self.score.bar;
+        let mut out: Vec<Told> = Vec::new();
+        let mut shots = 0;
+        for (i, b) in mine.iter().enumerate() {
+            let next = mine.get(i + 1).map_or(end, |n| n.t);
+            let keys = self.keys(b.t, Self::lower(call))?;
+            if self.score.is_ko(b.t) {
+                // the K.O. is everybody's: one hard note in the middle of the instrument, and the side's chord under it
+                out.push(Told {
+                    ways: self.sheet.heavy_hit.to_vec(),
+                    hard: true,
+                    ..Told::plain(b.t, 1.5 * beat, self.piece(&keys, P::C(0)))
+                });
+                break;
+            }
+            let shot = matches!(b.force, Force::Full | Force::Again | Force::Sticks | Force::Cover);
+            if !shot {
+                let under = match b.force {
+                    Force::Together(n) => (1..i32::from(n)).map(|k| keys.note(P::C(-k))).collect(),
+                    _ => Vec::new(),
+                };
+                let what = if under.is_empty() { P::C(-1) } else { P::C(0) };
+                let mut note = Told {
+                    ways: self.sheet.heavy_hit.to_vec(),
+                    hard: true,
+                    with: under,
+                    ..Told::plain(b.t, (next - b.t).min(0.4 * beat), self.piece(&keys, what))
+                };
+                note.with.retain(|&m| m != note.midi);
+                if self.sheet.kit().is_some_and(|k| !k.tuned) {
+                    note.with.clear();
+                }
+                out.push(note);
+                continue;
+            }
+            let last = own.blows.len().saturating_sub(1);
+            let Some(notes) = own.blows.get(shots.min(last)) else {
+                continue;
+            };
+            // a shot of more blows than the row has goes on, a chord tone lower each
+            let on = shots.saturating_sub(last) as i32;
+            let keys = if on > 0 {
+                self.keys(b.t, Self::lower(call) + on)?
+            } else {
+                keys
+            };
+            shots += 1;
+            let whole = !b.dome && b.force != Force::Cover;
+            for n in notes.iter().take(if whole { notes.len() } else { 1 }) {
+                let mut told = self.told(n, b.t + n.at * beat, &keys, true);
+                told.dur = told.dur.min(next - told.t);
+                if told.dur <= 0.02 {
+                    continue;
+                }
+                if !whole {
+                    // muted: a dome or cover takes it
+                    told.dur = told.dur.min(0.3 * beat);
+                    told.ways.push(Way::Stop);
+                }
+                out.push(told);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The note `p`, or for a kit the piece of it that a special's plain hit has.
+    fn piece(&self, keys: &Keys, p: P) -> i32 {
+        match self.sheet.kit().filter(|k| !k.tuned) {
+            Some(kit) => kit.heavy.unwrap_or(kit.down),
+            None => keys.note(p),
+        }
+    }
+
+    /// The second act of `turn`'s attack `call`: what happens to whom it hit, or to itself, on the beats after the one.
+    /// Nothing where the blow did not reach a ball (a dome, cover), where the K.O. ends everything, in a pop's empty beat
+    /// and where another blow falls.
+    pub fn act(&self, turn: &BarTurn, call: &Call) -> Result<Vec<Act>, ContentError> {
+        let Some(own) = call.own() else {
+            return Ok(Vec::new());
+        };
+        let beat = self.beat();
+        let one = turn.hit_bar() as f64 * self.score.bar;
+        let fired: Vec<&Blow> = turn.blows.iter().filter(|b| b.t > one - 1e-6).collect();
+        let Some(first) = fired.iter().find(|b| b.by == turn.side) else {
+            return Ok(Vec::new());
+        };
+        let gone = fired.iter().any(|b| b.pops > 0);
+        // (what a dome of its own side does is no blow on anybody)
+        let missed = first.dome || first.force == Force::Cover;
+        if missed || (gone && !own.stays) {
+            return Ok(Vec::new());
+        }
+        let end = one + self.score.bar - 0.02;
+        let ko = self.score.ko.map_or(f64::INFINITY, |(t, _)| t);
+        let rests = self.score.rests();
+        let free = |t: f64| {
+            t < end
+                && t < ko - beat / 2.0
+                && fired.iter().all(|b| (b.t - t).abs() > CLEAR)
+                && !rests.iter().any(|&(a, z)| a - 0.02 <= t && t < z - 0.02)
+        };
+        // (nothing at all happens after the K.O.)
+        if fired.iter().any(|b| self.score.is_ko(b.t)) {
+            return Ok(Vec::new());
+        }
+        let mut out: Vec<Act> = Vec::new();
+        for n in own.act {
+            let t = one + n.at * beat;
+            if !free(t) {
+                continue;
+            }
+            let keys = self.keys(t, Self::lower(call))?;
+            let mut told = self.told(n, t, &keys, false);
+            let next = fired.iter().map(|b| b.t).filter(|&b| b > t).fold(end, f64::min);
+            told.dur = told.dur.min(next - t - 0.01);
+            if told.dur <= 0.02 {
+                continue;
+            }
+            match out.last_mut() {
+                Some(act) if n.slur || t - act.told[0].t < ONE_SOUND => {
+                    told.db += ACT - act.lufs;
+                    act.told.push(told);
+                }
+                _ => {
+                    let lufs = ACT + told.db;
+                    told.db = 0.0;
+                    out.push(Act { told: vec![told], lufs });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Where the band makes room for the attack `call` of `turn`: from when to when, seconds, and by how much, dB.
+    pub fn room(&self, turn: &BarTurn, call: &Call) -> Vec<(f64, f64, f64)> {
+        let one = turn.hit_bar() as f64 * self.score.bar;
+        let own = call.own().map_or(&[][..], |own| own.band);
+        own.iter()
+            .map(|&(a, z, db)| (one + a * self.beat(), one + z * self.beat(), db))
+            .collect()
+    }
+
     /// The first way of the sheet's lists that shakes a held note.
     fn shaking(&self) -> Option<Way> {
         let shakes = |w: &Way| {
@@ -418,6 +748,9 @@ impl Figures<'_> {
     /// The gestures and the flight of the attack `call` in `turn`, in time order: what sounds between the tune and the
     /// breath. Nothing starts before `from` beats from the blow (the opening's VS is over).
     pub fn flight(&self, turn: &BarTurn, call: &Call, from: f64) -> Result<Vec<Told>, ContentError> {
+        if let Some(own) = call.own() {
+            return self.wind(own, turn, call, from);
+        }
         let beat = self.beat();
         let one = turn.hit_bar() as f64 * self.score.bar;
         let tones = self.tones(Some(call), one - beat)?;
@@ -689,6 +1022,9 @@ impl Figures<'_> {
         let Some(first) = mine.first() else {
             return Ok(Vec::new());
         };
+        if let Some(own) = call.own() {
+            return self.struck(own, turn, call, &mine);
+        }
         let tones = self.tones(Some(call), first.t)?;
         let ways = self.ways(Some(call));
         let end = (turn.hit_bar() + 1) as f64 * self.score.bar;
@@ -823,13 +1159,24 @@ impl Figures<'_> {
 
     /// The strike of what this side left on a ball and what goes off at `t` as the next turn aims: the blow it saved up,
     /// and after it, `i` steps on, the ring that reaches the balls beside it.
-    pub fn goes_off(&self, t: f64, call: Option<&Call>, i: i32) -> Result<Told, ContentError> {
+    pub fn goes_off(&self, t: f64, call: Option<&Call>, i: i32) -> Result<Vec<Told>, ContentError> {
+        if let (0, Some(own)) = (i, call.and_then(Call::own))
+            && !own.off.is_empty()
+        {
+            let keys = self.keys(t, call.map_or(0, Self::lower))?;
+            let beat = self.beat();
+            return Ok(own
+                .off
+                .iter()
+                .map(|n| self.told(n, t + n.at * beat, &keys, true))
+                .collect());
+        }
         let tones = self.tones(call, t)?;
-        Ok(Told {
+        Ok(vec![Told {
             ways: self.sheet.heavy_hit.to_vec(),
             hard: true,
             ..Told::plain(t, 0.45 * self.beat(), tones.chord(-1 - i))
-        })
+        }])
     }
 
     /// The attack `call` of the other side, thrown back at `t` by this side's dome: its note, struck by this instrument.
@@ -887,8 +1234,10 @@ mod tests {
     use bf_core::harmony::scale;
     use bf_sound::heard;
     use bf_sound::mix::Mix;
+    use bf_sound::music::MusicCtx;
     use bf_sound::music::bar::StrikeNote;
     use bf_sound::music::player::play_strikes;
+    use bf_sound::traits::Sound;
 
     use super::*;
     use crate::bar_heard;
@@ -992,7 +1341,10 @@ mod tests {
             );
             let sheet = idiom::sheet(call.shown.fighter).expect("a sheet");
             for n in flight.iter().chain(&strikes) {
+                let low = sheet.tune.0.min(sheet.back.0);
                 let own = |m: i32| match sheet.kit().filter(|k| !k.tuned) {
+                    // (a row names a kit's pieces itself, and goes as high as its instrument does for a special move)
+                    _ if call.heard() => (low..=sheet.top).contains(&m),
                     Some(kit) => [kit.down, kit.back].contains(&m) || kit.fills.contains(&m) || kit.heavy == Some(m),
                     None => (sheet.tune.0..=sheet.tune.1).contains(&m),
                 };
@@ -1026,15 +1378,138 @@ mod tests {
         }
     }
 
-    /// The same on the finished sound: the first moment of every attack's strike, played by its instrument, is another
-    /// sound than those of its other three, by the limit of the render's own check (`bf_export::checks::bar::ALIKE`).
+    /// The fighters whose shows are still being drawn: whoever draws them writes their rows.
+    const TO_COME: [&str; 12] = [
+        "TIMPANI",
+        "ACOUSTIC",
+        "TENOR SAX",
+        "HARP",
+        "CELLO",
+        "BARITONE HORN",
+        "CONTRABASSOON",
+        "CONTRABASS CLARINET",
+        "UKULELE",
+        "OPHICLEIDE",
+        "SYNTH",
+        "PICCOLO",
+    ];
+
+    /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else; all of its attacks are heard as
+    /// themselves or say that they go by their path. What a row plays is in order, in its own part of the turn.
     #[test]
-    #[ignore = "plays all 200 strikes, about half a minute: run it by name after a strike is changed"]
-    fn no_two_attacks_sound_alike() {
-        const LIMIT: f64 = 0.6;
+    fn the_table_is_whole() {
         let names = crate::offered(Game::BarFight);
-        let calls = every_call();
-        let mut alike = Vec::new();
+        for name in &names {
+            let rows = rows::ROWS.into_iter().flatten().filter(|r| r.fighter == *name).count();
+            assert_eq!(rows, 1, "{name} has {rows} rows");
+        }
+        assert_eq!(rows::ROWS.into_iter().flatten().count(), names.len(), "a row too many");
+        let within = |notes: &[N], from: f64, to: f64| {
+            notes.windows(2).all(|w| w[0].at < w[1].at)
+                && notes
+                    .iter()
+                    .all(|n| from <= n.at && n.at < to && n.long > 0.0 && n.long <= 4.0)
+        };
+        for row in rows::ROWS.into_iter().flatten() {
+            for (i, attack) in row.attacks.iter().enumerate() {
+                let who = format!("{} {i}", row.fighter);
+                let Attack::Heard(own) = attack else {
+                    assert!(TO_COME.contains(&row.fighter), "{who} goes by its path");
+                    continue;
+                };
+                let through = THROUGH.contains(&(row.fighter, i));
+                let end = if through { 0.0 } else { BREATH };
+                assert!(
+                    !own.wind.is_empty() && within(own.wind, cues::A1, end),
+                    "{who}: its wind-up"
+                );
+                assert!(!own.blows.is_empty(), "{who}: no blow");
+                for blow in own.blows {
+                    assert!(blow.first().is_some_and(|n| n.at == 0.0), "{who}: a blow is late");
+                    assert!(within(blow, 0.0, 1.5), "{who}: a blow's notes");
+                }
+                assert!(within(own.act, 0.4, 4.0), "{who}: its second act");
+                assert!(within(own.off, 0.0, 2.0), "{who}: what goes off");
+                let room = own
+                    .band
+                    .iter()
+                    .all(|&(a, z, db)| cues::A1 <= a && a < z && z < 4.0 && db < 0.0);
+                assert!(room && own.under <= 0.0, "{who}: the band's room");
+            }
+        }
+    }
+
+    /// A second act plays where the blow left somebody: not on a dome, not after a pop unless it is the thing's own, not
+    /// under another blow; and nothing of it is left at the bar's end.
+    #[test]
+    fn a_second_act_needs_somebody() {
+        let song = song();
+        let one = (AIM + 1) as f64 * song.0.bar;
+        let score = BarScore {
+            bar: song.0.bar,
+            n_bars: song.0.n_bars,
+            ..BarScore::default()
+        };
+        for call in every_call().into_iter().filter(Call::acts) {
+            let who = format!("{} {}", call.shown.fighter, call.shown.attack);
+            let figures = Figures {
+                sheet: idiom::sheet(call.shown.fighter).expect("a sheet"),
+                harmony: &song.1,
+                score: &score,
+            };
+            let mut turn = turn(&call, song.0.bar);
+            let acts = figures.act(&turn, &call).expect("its act");
+            assert!(!acts.is_empty(), "{who}: nothing left of its second act");
+            for act in &acts {
+                let (t, end) = (act.told[0].t, act.told.iter().map(|n| n.t + n.dur).fold(0.0, f64::max));
+                assert!(one < t && end <= one + song.0.bar, "{who}: {act:?}");
+                assert!(
+                    turn.blows.iter().all(|b| (b.t - t).abs() > CLEAR),
+                    "{who}: under a blow"
+                );
+            }
+            let stays = call.own().is_some_and(|own| own.stays);
+            turn.blows[0].pops = 1;
+            let after = figures.act(&turn, &call).expect("its act");
+            assert!(stays || after.is_empty(), "{who}: after a pop");
+            turn.blows[0].pops = 0;
+            turn.blows[0].dome = true;
+            assert!(
+                figures.act(&turn, &call).expect("its act").is_empty(),
+                "{who}: on a dome"
+            );
+        }
+    }
+
+    /// One fighter's instrument, ready to play in a match.
+    struct Player<'a> {
+        name: &'a str,
+        sheet: &'static Idiom,
+        part: &'a dyn Sound,
+        ctx: &'a MusicCtx<'a>,
+        guide: &'static guide::Guide,
+        song: (Grid, Harmony),
+    }
+
+    impl Player<'_> {
+        /// `told` as it comes off the instrument, from `from` for `long` seconds.
+        fn heard(&self, told: &[Told], from: f64, long: f64) -> Vec<[f64; 2]> {
+            let clock = Clock {
+                s16: self.song.0.s16,
+                swung: &|s| s,
+            };
+            let played = perform_told(told, self.sheet, self.guide, &clock);
+            let notes: Vec<StrikeNote> = played.into_iter().map(|(note, pan)| StrikeNote { note, pan }).collect();
+            let mut mix = Mix::new(self.song.0.dur);
+            play_strikes(self.ctx, self.part, &notes, "strike", &mut mix).expect("played");
+            mix.settle();
+            heard::span(mix.bus("strike").expect("a strike"), from, from + long).to_vec()
+        }
+    }
+
+    /// Every fighter's instrument in turn.
+    fn on_stage(mut play: impl FnMut(&Player)) {
+        let names = crate::offered(Game::BarFight);
         for pair in names.chunks(2) {
             let mut ff = crate::starter(pair[0], pair.last().expect("a name")).expect("a starter");
             ff.game = Game::BarFight;
@@ -1049,42 +1524,99 @@ mod tests {
             let mut build = bar_context(&sound, &ff).expect("its parts");
             let theme = &ff.music.theme;
             write_turns(theme, &mut build.ctx, &sound.score, &sound.calls, &|s| s).expect("the turns");
-            let grid = &build.ctx.show.grid;
-            let song = (grid.clone(), build.ctx.harmony.clone());
-            let one = (AIM + 1) as f64 * grid.bar;
-            let clock = Clock {
-                s16: grid.s16,
-                swung: &|s| s,
-            };
+            let song = (build.ctx.show.grid.clone(), build.ctx.harmony.clone());
             for (name, part) in sound.show.names.iter().zip(&build.sounds) {
-                let sheet = idiom::sheet(name).expect("a sheet");
-                let strike = |call: &Call| {
-                    let told = figures(call, &song).1;
-                    let played = perform_told(&told, sheet, guide::guide_of(theme), &clock);
-                    let notes: Vec<StrikeNote> =
-                        played.into_iter().map(|(note, pan)| StrikeNote { note, pan }).collect();
-                    let mut mix = Mix::new(grid.dur);
-                    play_strikes(&build.ctx, part.as_ref(), &notes, "strike", &mut mix).expect("played");
-                    mix.settle();
-                    let bus = mix.bus("strike").expect("a strike");
-                    heard::span(bus, one, one + bar_heard::ALIKE).to_vec()
+                play(&Player {
+                    name,
+                    sheet: idiom::sheet(name).expect("a sheet"),
+                    part: part.as_ref(),
+                    ctx: &build.ctx,
+                    guide: guide::guide_of(theme),
+                    song: song.clone(),
+                });
+            }
+        }
+    }
+
+    /// The same on the finished sound: the first moment of every attack's strike, played by its instrument, is another
+    /// sound than those of its other three, by the limit of the render's own check (`bf_export::checks::bar::ALIKE`).
+    /// Prints a line a pair.
+    #[test]
+    #[ignore = "plays all 200 strikes, about half a minute: run it by name after a strike is changed"]
+    fn no_two_attacks_sound_alike() {
+        const LIMIT: f64 = 0.6;
+        let calls = every_call();
+        let mut alike = Vec::new();
+        on_stage(|p| {
+            let one = (AIM + 1) as f64 * p.song.0.bar;
+            let mine = calls.iter().filter(|c| c.shown.fighter == p.name);
+            let four: Vec<_> = mine
+                .map(|c| p.heard(&figures(c, &p.song).1, one, bar_heard::ALIKE))
+                .collect();
+            for i in 0..four.len() {
+                for j in 0..i {
+                    let by = bar_heard::same(&four[i], &four[j]);
+                    println!("{}\t{j}\t{i}\t{by:.3}", p.name);
+                    if by > LIMIT {
+                        alike.push(format!("{}: attacks {j} and {i} by {by:.2}", p.name));
+                    }
+                }
+            }
+        });
+        assert!(alike.is_empty(), "{alike:#?}");
+    }
+
+    /// Every note of the table by itself, as its instrument plays it: how loud it is over its first quarter of a second
+    /// beside a plain note, and when it is half as loud as it gets. Prints a line a note; a note that hardly sounds is a
+    /// mistake in its row.
+    #[test]
+    #[ignore = "plays every note of the table: run it by name after a row is changed"]
+    fn every_note_of_the_table_is_heard() {
+        const LOUD: f64 = 0.25;
+        const FAINT: f64 = -30.0;
+        let mut faint = Vec::new();
+        on_stage(|p| {
+            let score = BarScore {
+                bar: p.song.0.bar,
+                n_bars: p.song.0.n_bars,
+                ..BarScore::default()
+            };
+            let figures = Figures {
+                sheet: p.sheet,
+                harmony: &p.song.1,
+                score: &score,
+            };
+            let at = AIM as f64 * p.song.0.bar;
+            let keys = figures.keys(at, 0).expect("its keys");
+            let level = |told: Told| {
+                let x = p.heard(&[told], at, LOUD);
+                let mid: Vec<f64> = x.iter().map(|[l, r]| (l + r) / 2.0).collect();
+                let peak = mid.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                let first = mid.iter().position(|v| v.abs() > peak / 2.0).unwrap_or(0);
+                let rms = (mid.iter().map(|v| v * v).sum::<f64>() / mid.len().max(1) as f64).sqrt();
+                (20.0 * rms.max(1e-9).log10(), 1000.0 * first as f64 / bf_sound::SRF)
+            };
+            let plain = level(Told::plain(at, LOUD, p.sheet.centre)).0;
+            for attack in 0..4 {
+                let Some(Attack::Heard(own)) = rows::attack(p.name, attack) else {
+                    continue;
                 };
-                let four: Vec<_> = calls
-                    .iter()
-                    .filter(|c| c.shown.fighter == name.as_str())
-                    .map(strike)
-                    .collect();
-                for i in 0..four.len() {
-                    for j in 0..i {
-                        let by = bar_heard::same(&four[i], &four[j]);
-                        if by > LIMIT {
-                            alike.push(format!("{name}: attacks {j} and {i} by {by:.2}"));
+                let parts = [own.wind, own.act, own.off]
+                    .into_iter()
+                    .chain(own.blows.iter().copied());
+                for (part, notes) in parts.enumerate() {
+                    for n in notes {
+                        let (db, ms) = level(figures.told(n, at, &keys, part > 1));
+                        let line = format!("{}\t{attack}\t{part}\t{}\t{:.1}\t{ms:.0}", p.name, n.at, db - plain);
+                        println!("{line}");
+                        if db - plain - n.db < FAINT {
+                            faint.push(line);
                         }
                     }
                 }
             }
-        }
-        assert!(alike.is_empty(), "{alike:#?}");
+        });
+        assert!(faint.is_empty(), "{faint:#?}");
     }
 
     /// A special that comes a second time is called lower, never higher.
