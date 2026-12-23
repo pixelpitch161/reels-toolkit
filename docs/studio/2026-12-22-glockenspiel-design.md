@@ -29,6 +29,9 @@ times. A bell lyre is an upright glockenspiel; "Hau den Lukas", the strongman to
 - The enemy steps out of the way: one bar still lying tips up for ONE MORE TING (`gr_again`) and sends it back. With no bar there it is a miss.
 - A real dodge takes time: the aim is only shown to the enemy when `SEEN` (0.36 s) is left to see it. An enemy nothing can touch (a dive, a swan, a shadow) is not struck.
 - Bars keep `APART` (0.95) from each other; one nearer than `LYING` (0.6) after a turn sinks. At most four lie at once, for 8.5 beats.
+- Dice: where the spots for the bars lie moves by up to half a step each phrase, and each hit is up to 15% (`SWING`) harder or softer, so two seeds never give the same fight.
+- An enemy that leans on it, with no way past them, gets the mallet there and then (a small hit that shoves them off), and it comes back at them off one more bar.
+- Six beats (`GRIT`) without a hit, and it digs in: the next phrase starts whatever hits it, and only 15% (`FIRM`) of a knock reaches it until that phrase is over.
 
 ### LV2: MAGIC BELLS
 0: first bell, a red shoe slaps down beside the enemy. 0.5: second bell, second shoe. 1: the big bell, CLAMP. 2, 3, 4, 5: the enemy has to dance to a rope,
@@ -67,7 +70,8 @@ Ring the Bell (`gh_`):
 Hit kinds: `ricochet`, `tap` (a rally's), `bar` (ringing steel touched), `stamp`, `ropefall`, `kick`, `lance`, `strike`, `ding`, `bellfall`, `burst`.
 
 ## Rules between the moves
-- One special at a time, four beats of breath between two (`BREATH`), half a beat after a phrase's last hit; one that is due while the enemy cannot be taken hold of waits up to eight beats (also while a Euphonium changes places).
+- One special at a time, four beats of breath between two (`BREATH`), half a beat after a phrase's last hit; one that is due while the enemy cannot be taken hold of waits up to eight beats (also while a Euphonium changes places), and the ricochet plays on meanwhile.
+- A Bassoon hops on every beat: a special catches it as it leaves the floor.
 - The ricochet rests during a special and for two beats after a JOUST (the horses ride off first). Bars it had not struck yet fall flat and dead when a special breaks a phrase off.
 - After RING THE BELL four bars from the tower lie ringing: the next phrase is EVERY BAR.
 

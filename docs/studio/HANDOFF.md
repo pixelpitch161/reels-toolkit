@@ -1007,6 +1007,11 @@ does is its brain file. Boxing only.
 - **What it must keep.** One special at a time with four beats between (`BREATH`); a special waits while the enemy cannot be
   taken hold of (`taken`, also while a Euphonium changes places); an enemy nothing can touch is not struck (`gone`); bars never
   lie on each other (`APART`, `LYING`); the enemy sees the last leg early enough to step aside, or not at all (`SEEN`).
+- **It has dice of its own, and nobody may keep it from playing.** Until its bars' spots and its hits were drawn from the
+  fight's seed (`cue`, `SWING`), 11 of its 57 pairs ended nearly alike on every seed and could not be balanced; now none. A
+  special that is due but cannot start holds up one beat only (`hoped`; the Bassoon once froze it for 11 s), a hopping Bassoon
+  is caught as it leaves the floor (`hops`), an enemy leaning on it is tapped away (`shove`), and after six beats without a hit
+  it digs in (`GRIT`, `FIRM`). Tests: `nobody_keeps_it_from_acting`, `no_two_fights_are_alike`.
 - **The picture** is `bf-content/src/fighters/glockenspiel/`: `look.rs` hands each move to its own files (list in `mod.rs`).
   Every picture reads the fight's events; `stick.rs` is the mallet, whose blows are planned from them so the head is on the bar
   or on the enemy in the very frame of the sound. A win: a clock house rises and its rooster crows three times. A loss: the bars
@@ -1015,9 +1020,9 @@ does is its brain file. Boxing only.
   (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is
   `mallets` in `composer2/idiom/struck.rs`.
 - **Balance.** `TUNE` 1.2 (all its damage) and `FRAIL` 2.25 (every hit on it counts that many times; in RING THE BELL half).
-  `ballfight pairs --only GLOCKENSPIEL --dmg 0.45 --seeds 12`: 54%, 2% without a K.O., the K.O. at 40 s on average. ALTO SAX,
-  BASS CLARINET, BASS DRUM, BASS RECORDER, CONTRABASS, OBOE, ORGAN, SOPRILLO SAX, VIOLIN and VOICE beat it every time; as with
-  the others, the app's own balance step evens such a pair.
+  `ballfight pairs --only GLOCKENSPIEL --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 40 s on average. ALTO SAX,
+  BASS DRUM, SOPRILLO SAX, TROMBONE, VIOLIN and VOICE beat it every time, CONTRABASS, FLUTE, HORN, PICCOLO and SUB-CONTRABASS
+  SAX nearly; the app's own balance step evens every pair of its.
 - **The Classic sound lock** gained SARRUSOPHONE v GLOCKENSPIEL and GLOCKENSPIEL v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
