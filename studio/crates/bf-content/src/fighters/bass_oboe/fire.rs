@@ -125,7 +125,6 @@ impl Flame {
             return;
         }
         let s = self.spine(t);
-        let h = TALL * self.size;
         let wide = WIDE * dmath::pow(self.size, 0.7);
         // a big one narrows at its wick
         let neck = if self.size < 1.6 { [0.50, 0.88] } else { [0.26, 0.62] };
