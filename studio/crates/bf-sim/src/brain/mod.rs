@@ -23,10 +23,13 @@ pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cbclar;
 pub mod cello;
 pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
+pub mod drumkit;
+pub mod electric;
 pub mod euphonium;
 pub mod flugel;
 pub mod flute;
@@ -224,14 +227,20 @@ pub struct State {
     pub tenor: [tenor::State; 2],
     /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
     pub bdrum: [bdrum::State; 2],
+    /// What a DRUMS in its second form remembers, per fighter, with its specials.
+    pub drumkit: [drumkit::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// What a CONTRABASS CLARINET in its second form remembers, per fighter, with its specials.
+    pub cbclar: [cbclar::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What an ELECTRIC in its second form remembers, per fighter, with its specials.
+    pub electric: [electric::State; 2],
     /// What a TRUMPET in its second form remembers, per fighter, with its specials.
     pub trumpet: [trumpet::State; 2],
     /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
@@ -277,10 +286,13 @@ impl State {
             cfagott: [cfagott::State::default(), cfagott::State::default()],
             tenor: [tenor::State::default(), tenor::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],
+            drumkit: [drumkit::State::default(), drumkit::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            electric: [electric::State::default(), electric::State::default()],
             trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
         }

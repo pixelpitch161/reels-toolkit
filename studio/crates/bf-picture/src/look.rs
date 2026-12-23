@@ -799,6 +799,19 @@ pub trait Look: Send + Sync {
         Vec::new()
     }
 
+    /// Opt-in: the ring is in two halves at `t`, torn from one side post to the other: how many pixels its far half is
+    /// drawn higher and its near half lower. The look tears what is there when the painter begins (floor, back ropes)
+    /// itself; the frame puts what comes after that where it belongs: the front ropes and the front post go down with
+    /// the near half, and each half has its own two side posts. ELECTRIC: GUITAR SMASH.
+    fn ring_split(&self, p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Opt-in: whether ball `kk` casts no shadow of the engine's at `t` ([`Look::shadeless`] by the clock).
+    fn shadow_off(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        false
+    }
+
     /// Opt-in `after_post(img, F, drawn)`: the frame in bytes after the post effects, before the count-in; what it
     /// notes goes to the frame's draw log (`ui._note`). TURNTABLES: the VHS rewind and its glyph; VIOLA: the rests.
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}

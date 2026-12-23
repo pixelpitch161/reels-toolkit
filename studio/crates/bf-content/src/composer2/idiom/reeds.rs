@@ -676,11 +676,32 @@ static CONTRABASS_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Fall(-350.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["foghorn", "wall"],
+        plain_hits: &["foghorn", "wall", "bomp", "rope_trip", "rope_slam"],
         lights: &["horn"],
-        moves: &[("FOG BANK", 0.3), ("MOTORBOAT", 0.45), ("SHIP'S HORN", 0.0)],
+        // the reworked Contrabass Clarinet's (its second form, the tugboat) show as OH BUOY, SHIP AHOY and BIGGER BOAT
+        moves: &[
+            ("FOG BANK", 0.3),
+            ("MOTORBOAT", 0.45),
+            ("SHIP'S HORN", 0.0),
+            ("OH BUOY", 0.9),
+            ("SHIP AHOY", 0.9),
+            ("BIGGER BOAT", 0.9),
+        ],
         sounds: &[("beam", 1.4)],
-        beats: &[],
+        // a shove is a line of "Drunken Sailor", from its toots to the rope; the buoy's bell and the clock; the kraken, its
+        // silence and the toot that is too big; the ship from the five toots to the last one
+        beats: &[
+            ("kc_toot", 4.0),
+            ("kcm_start", 3.5),
+            ("kcm_touch", 2.0),
+            ("kcm_boom", 2.0),
+            ("kcf_start", 4.2),
+            ("kcf_slap", 1.0),
+            ("kcf_grab", 1.2),
+            ("kcf_slam", 2.2),
+            ("kcf_fling", 2.0),
+            ("kcs_start", 15.6),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

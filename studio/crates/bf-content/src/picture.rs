@@ -125,6 +125,14 @@ pub fn build_picture(rec: Arc<Recording>, ff: &FightFile) -> Result<Picture, Con
     }
 }
 
+/// The model of the fighter whose name the VS card shows, and the yaw and roll it is seen at; `None` if there is no such
+/// fighter in the roster.
+pub(crate) fn portrait(name: &str) -> Option<(Mesh, f64, f64)> {
+    let cfg = roster().iter().find(|f| f.name == name)?;
+    let (yaw, roll) = view(cfg).ok()?;
+    Some((worn_mesh(name)?, yaw, roll))
+}
+
 /// The yaw and the roll of the fighter's view (`view[0]` and `view[2]` of its roster entry), as the picture reads
 /// them.
 fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
