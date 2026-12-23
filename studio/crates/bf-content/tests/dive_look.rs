@@ -227,7 +227,9 @@ fn played(name: &str, slot: Slot) -> Option<(FightFile, Match, f64)> {
     let mut any = None;
     for seed in 0..120 {
         let m = run(&setup.with_seed(seed));
-        let its = (m.turns.iter()).filter(|t| t.side == 0 && t.play == Play::Move(slot));
+        // (over the last bar the line-up comes back)
+        let last = f64::from(m.clock.bars) - 1.5;
+        let its = (m.turns.iter()).filter(|t| t.side == 0 && t.play == Play::Move(slot) && t.hit() < 4.0 * last);
         let hurts = |sn: u32, me: usize| {
             m.log.iter().any(|e| {
                 e.sn == sn
