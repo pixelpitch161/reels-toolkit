@@ -98,7 +98,7 @@ fn named(s: &Setup) -> String {
 
 /// What a special sends when it starts, for every fighter that cannot start one while another of its own is under way:
 /// the fighter, the ability's kind, the event.
-const STARTS: [(&str, &str, &str); 15] = [
+const STARTS: [(&str, &str, &str); 17] = [
     ("FLUTE", "haste", "blowpipe"),
     ("FLUTE", "dance", "dance"),
     ("FLUTE", "wave", "king"),
@@ -113,7 +113,9 @@ const STARTS: [(&str, &str, &str); 15] = [
     ("PICCOLO", "shatter", "pgf_glass"),
     ("BASS GUITAR", "fret_slide", "fret_slide"),
     ("BASS GUITAR", "slingshot", "slingshot"),
-    ("TENOR SAX", "runway", "runway"),
+    ("TENOR SAX", "runway", "tn_kids"),
+    ("TENOR SAX", "subtone", "tn_bread"),
+    ("TENOR SAX", "stagedive", "tn_mine"),
 ];
 
 /// The specials of fighter `k` that were announced and did nothing.

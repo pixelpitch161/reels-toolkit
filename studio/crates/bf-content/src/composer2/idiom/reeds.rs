@@ -251,9 +251,18 @@ static TENOR_SAX: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-280.0), Way::Fall(-550.0)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["throw", "honk"],
-        lights: &["throw", "pose"],
-        moves: &[("WALK THE BAR", 0.0), ("SUBTONE", 0.0), ("STAGE DIVE", 0.0)],
+        // the first form's crowd; the second form's goose, whose blows are `whack` and whose looks and pulls are light
+        plain_hits: &["throw", "honk", "whack", "pop", "bar"],
+        lights: &["throw", "pose", "tn_stare", "tn_pop"],
+        // the second form's show as MY KIDS!, DO NOT FEED and MINE NOW
+        moves: &[
+            ("WALK THE BAR", 0.0),
+            ("SUBTONE", 0.0),
+            ("STAGE DIVE", 0.0),
+            ("MY KIDS!", 0.0),
+            ("DO NOT FEED", 0.0),
+            ("MINE NOW", 0.0),
+        ],
         sounds: &[
             ("hush", 1.5),
             ("subtone", 0.5),
@@ -261,6 +270,12 @@ static TENOR_SAX: Idiom = Idiom {
             ("dive", 0.8),
             ("dive_launch", 0.4),
             ("dive_land", 0.6),
+            // the goose's own great honks, and the bar that comes off its screws
+            ("tn_bang", 0.5),
+            ("tn_ram", 0.5),
+            ("tn_scatter", 0.7),
+            ("tn_rip", 0.5),
+            ("tn_letgo", 0.5),
         ],
         beats: &[],
     },

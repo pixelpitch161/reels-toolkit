@@ -40,6 +40,7 @@ pub mod soprillo;
 pub mod starter;
 pub mod subsax;
 pub mod tells;
+pub mod tenor;
 #[cfg(test)]
 mod tests;
 pub mod timpani;
@@ -212,6 +213,8 @@ pub struct State {
     pub alto: [alto::State; 2],
     /// What a CONTRABASSOON in its second form remembers, per fighter, with its specials.
     pub cfagott: [cfagott::State; 2],
+    /// The second form's TENOR SAX ([`tenor`]).
+    pub tenor: [tenor::State; 2],
     /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
     pub bdrum: [bdrum::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
@@ -256,6 +259,7 @@ impl State {
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
             cfagott: [cfagott::State::default(), cfagott::State::default()],
+            tenor: [tenor::State::default(), tenor::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],

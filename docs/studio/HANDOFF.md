@@ -1273,6 +1273,50 @@ gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Con
   39 s, at `TUNE` 2.35 and `FRAIL` 1.3. `ballfight balance` evens it with the Trombone, Alto Sax, Piano, Sousaphone,
   Drums, and the Cello, the Bass Drum and the Baritone Horn of Dec 23, its most one-sided pairs.
 
+### The Tenor Sax, the eighth reworked fighter (Dec 23)
+
+Design: `2026-12-23-tenor-sax-rework-design.md` (THE GOOSE; no pick rounds: five designers drafted, voted and refined
+it). The horn that honks takes things off the screen and hits you with them: its own damage numbers, the letters of the
+enemy's name, the enemy's health bar. `latest_form("TENOR SAX")` is 2, so a new fight in the app gets the goose; a fight
+with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crowd that throws tomatoes).
+
+- **The engine** is `bf-sim/src/brain/tenor.rs` (FINDERS KEEPERS, its footwork and the hooks) and
+  `brain/tenor/{kids,bread,mine,names}.rs` (the three specials, and the table of what every name becomes letter by
+  letter; their state is inside `f.brain.tenor`). It takes the crowd's step (`schedule.rs` asks `crowd::plays`), the three
+  abilities (`abilities/mod.rs`) and the footwork (`starter.rs`) only when `tenor::on` says so. The enemy's specials wait
+  while it pulls at them or is at the ropes (`tenor::holds`).
+- **What a number says is what it costs.** `tenor::exact` divides the scale, the handicaps, a guard and a detune out again.
+  Every other hit goes through `tenor::dice`, so that seeds differ.
+- **The names.** The three specials show as MY KIDS!, DO NOT FEED and MINE NOW from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **Nobody speaks** (the owner, Dec 23): no written or spoken words from the goose, the goslings or the flock; they only
+  honk and peep in the sound. BONK! and SPROING! are the noises of the health bar. The sign on the ropes always reads the
+  same, and lacks one more bite each time.
+- **The events** all start with `tn_`; the design's table says what each carries. Hits: `whack` (sub: the number), `pop`,
+  `ram`, `peck`, `crumb`, `bar`, `snap`.
+- **The picture** is `bf-content/src/fighters/tenor_sax/form2/`, bold look only, and the VS card's panel is
+  `panels::goose` in `fighters/shared/panels.rs`. **The sound** is `sound_form2.rs`: a honk of two syllables that breaks on
+  the very frame of the blow, and *Go Tell Aunt Rhody*, a line for every stolen letter, which it never finishes. Theme that
+  suits it: `boogie_shuffle`, A flat mixolydian, 126 bpm. Nobody has listened to it yet.
+- **New `Look` hooks**, which do nothing unless a look answers them (76 frames of four fights without the goose are
+  byte-identical with and without them): `word_gap` (a letter of FIGHT! or K.O. is gone), `foe_hud` and `foe_bar_off` (it draws the enemy's
+  name and health bar itself), `ends_number` (a damage number does not fade, it falls), `over_ui` (paints over the
+  words and the score board) and `title_worn` (what its ball wears on the VS card). `PictureCtx::number_spot` says where a damage
+  number stands, `PictureCtx::count_letter` where a letter of the big words is.
+- **Balance (ground rule 9).** `ballfight pairs --only "TENOR SAX" --dmg 0.45 --seeds 12`: it wins 61% of its K.O. fights
+  at `TUNE` 1.05, `FRAIL` 1.55 and `DICE` 0.5; 2% of its fights end without a K.O., the K.O. comes at 36 s on average. At
+  x0.4 60% (6% without a K.O.), at x0.6 58% (28 s). CLARINET, DRUMS, TROMBONE and the reworked TIMPANI beat it every
+  time; it beats 14 every time (among them ACCORDION, CELLO, MELLOPHONE, PIANO, SOUSAPHONE and SYNTH). Auto-balance evens
+  the most one-sided pairs (CLARINET 53%, TROMBONE 50%, TIMPANI 47%, PIANO 47%, median K.O. 49 to 51 s).
+- **Lessons.** A test that steps `Schedule` itself must look for the K.O. itself: that is in `schedule::run`, and without it
+  every fight goes on below zero and the measurement is worthless. To raise both what it deals and what it takes makes
+  fewer one-sided pairs than to raise either. A fighter that stops for every knock does nothing for a quarter of a
+  fight against CELLO or TURNTABLES: let it go on with what it does while it slides. A special that must not be pulled apart
+  sets `walking` beside `carried`: knocks, pipes and the CELLO's arms then leave it alone. The CONTRA-ALTO CLARINET's
+  shredder holds everybody beyond the ropes: only a ball that nobody holds has to be inside.
+- **To measure it again:** `cargo test --release -p bf-sim --lib brain::tenor::tests::whole_fights -- --ignored --nocapture`
+  prints a line per opponent (`TN_ONLY="CELLO,TUBA"`, `TN_SEEDS=6`); `where_its_time_goes` and `what_stops_it` beside it.
+
 ### The Cello, reworked: William Tell (Dec 23)
 
 One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among subagents, a critic, merge only on the
