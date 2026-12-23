@@ -103,6 +103,14 @@ pub fn fight(pair: [&str; 2], balls: u8, bpm: f64) -> Result<FightFile, String> 
     Ok(ff)
 }
 
+/// Whom a fighter's turns are looked for against, one after the other: some attacks hardly ever come up against one
+/// opponent (a low special needs its side to be nearly beaten first).
+pub fn foes(name: &str) -> impl Iterator<Item = &'static str> {
+    ["TRUMPET", "TUBA", "PIANO", "DRUMS", "BASS CLARINET", "VIOLIN"]
+        .into_iter()
+        .filter(move |foe| *foe != name)
+}
+
 /// Plays the matches of `ff` from seed 1 on, at most `most` of them, and shows `take` each with its seed until it wants
 /// no more (gives `true`).
 ///

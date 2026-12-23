@@ -22,6 +22,7 @@ use bf_picture::img::Rgb8;
 use bf_picture::page::strike::{Show, Shows};
 use bf_picture::page::{BarPicture, shot_head};
 use bf_shows::check::check;
+use bf_shows::told::told;
 use bf_shows::turns::{self, ATTACKS, ENDS, End, Which};
 use bf_shows::{build_bar_picture, verbs};
 use rayon::prelude::*;
@@ -43,7 +44,7 @@ const HELP: &str = "show FIGHTER [options]
   --video         the whole frame as the video has it: its own camera, the bars and the numbers over it
   --scale N       how many times bigger the sheet is than the frame (2 for one attack, 1 for all)
   --cols N        cells in a row, for one attack (4)
-  --vs NAME       the fighter it fights (TUBA, or TRUMPET for TUBA)
+  --vs NAME       the fighter it fights (TRUMPET, else TUBA, PIANO ...: the first match with a fitting turn)
   --side B        it fights from the right-hand side
   --balls N       how many balls a side (3)
   --bpm N         the tempo (118)
@@ -54,6 +55,8 @@ const HELP: &str = "show FIGHTER [options]
   --slow N        the strip this many times slower
   --out FILE      where the sheet goes (/tmp/shows/<fighter>[_<attack>].png)
 
+  show FIGHTER --told           says what the show of each attack is told: what flies, when it leaves and lands, what it
+                                hits, in beats from the hit and in balls (with --attack, --end, --balls ... as above)
   show FIGHTER --check          goes through every frame of its attacks, however they end, on both sides, and says what
                                 is wrong and what the show costs
   show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
@@ -92,6 +95,7 @@ struct Opts {
     end: End,
     pick: usize,
     check: bool,
+    told: bool,
     strip: Option<PathBuf>,
     slow: usize,
     out: Option<PathBuf>,
@@ -129,6 +133,15 @@ fn run() -> Result<(), String> {
         .filter(|(w, _)| o.attack.is_none_or(|a| a == *w))
         .collect();
     let mut found = find(&o, &wanted)?;
+    if o.told {
+        for (_, scene) in &found {
+            say(&scene.words);
+            for line in told(&Arc::new(scene.pic.record().clone()), &scene.ff, scene.k)? {
+                say(format!("  {line}"));
+            }
+        }
+        return Ok(());
+    }
     if let Some(to) = &o.strip {
         let (_, scene) = found.swap_remove(0);
         return strip(&o, &scene, to);
@@ -211,6 +224,7 @@ fn opts() -> Result<Option<Opts>, String> {
         end: End::Hit,
         pick: 1,
         check: false,
+        told: false,
         strip: None,
         slow: 1,
         out: None,
@@ -268,6 +282,7 @@ fn opts() -> Result<Option<Opts>, String> {
             }
             "--pick" => o.pick = (number(&value()?)? as usize).max(1),
             "--check" => o.check = true,
+            "--told" => o.told = true,
             "--strip" => o.strip = Some(value()?.into()),
             "--slow" => o.slow = (number(&value()?)? as usize).max(1),
             "--out" => o.out = Some(value()?.into()),
@@ -324,58 +339,88 @@ fn moments(s: &str) -> Result<Vec<f64>, String> {
 /// A turn of a real match to look at.
 struct Scene {
     pic: Arc<BarPicture>,
+    /// The turn, and the fight file its match was played from.
     k: usize,
+    ff: FightFile,
     words: String,
 }
 
-/// A fitting turn for each of the attacks `wanted`, from as few matches as it can.
+/// A turn the bench found: its match, the fight file that match was played from, and the opponent.
+#[derive(Clone)]
+struct Found {
+    m: Arc<Match>,
+    ff: FightFile,
+    k: usize,
+    vs: String,
+}
+
+/// A fitting turn for each of the attacks `wanted`, from as few matches as it can: against the opponent asked for, or
+/// against one after the other.
 fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, String> {
-    let vs = (o.vs.clone()).unwrap_or_else(|| if o.name == "TRUMPET" { "TUBA" } else { "TRUMPET" }.to_string());
-    let me = usize::from(o.right);
-    let pair = if o.right {
-        [vs.as_str(), &o.name]
-    } else {
-        [o.name.as_str(), &vs]
+    let foes: Vec<String> = match &o.vs {
+        Some(vs) => vec![vs.clone()],
+        None => turns::foes(&o.name).map(String::from).collect(),
     };
-    let ff = turns::fight(pair, o.balls, o.bpm)?;
+    let most = if o.vs.is_some() { 400 } else { 150 };
+    let me = usize::from(o.right);
     // the first turns that fit well, then any of the attack
-    let mut best: Vec<Option<(Arc<Match>, u64, usize)>> = vec![None; wanted.len()];
+    let mut best: Vec<Option<Found>> = vec![None; wanted.len()];
     let mut any = best.clone();
     let mut left = vec![o.pick; wanted.len()];
-    turns::matches(&ff, 400, |m, seed| {
-        for (j, (which, _)) in wanted.iter().enumerate() {
-            for (k, turn) in m.turns.iter().enumerate() {
-                if best[j].is_some() || turn.side.index() != me || !turns::plays(turn, *which) {
-                    continue;
-                }
-                if turns::fits(m, turn, o.end) {
-                    left[j] -= 1;
-                    if left[j] == 0 {
-                        best[j] = Some((Arc::clone(m), seed, k));
+    for vs in &foes {
+        let pair = if o.right { [vs, &o.name] } else { [&o.name, vs] };
+        let ff = turns::fight(pair.map(String::as_str), o.balls, o.bpm)?;
+        turns::matches(&ff, most, |m, seed| {
+            let found = |k: usize| {
+                let mut ff = ff.clone();
+                ff.seed = Some(seed);
+                Some(Found {
+                    m: Arc::clone(m),
+                    ff,
+                    k,
+                    vs: vs.clone(),
+                })
+            };
+            for (j, (which, _)) in wanted.iter().enumerate() {
+                for (k, turn) in m.turns.iter().enumerate() {
+                    if best[j].is_some() || turn.side.index() != me || !turns::plays(turn, *which) {
+                        continue;
                     }
-                } else if any[j].is_none() {
-                    any[j] = Some((Arc::clone(m), seed, k));
+                    if turns::fits(m, turn, o.end) {
+                        left[j] -= 1;
+                        if left[j] == 0 {
+                            best[j] = found(k);
+                        }
+                    } else if any[j].is_none() {
+                        any[j] = found(k);
+                    }
                 }
             }
+            best.iter().all(Option::is_some)
+        })?;
+        if best.iter().all(Option::is_some) {
+            break;
         }
-        best.iter().all(Option::is_some)
-    })?;
-    let mut made: Vec<(u64, Arc<BarPicture>)> = Vec::new();
+    }
+    let mut made: Vec<(Arc<Match>, Arc<BarPicture>)> = Vec::new();
     let mut out = Vec::new();
     for (j, (which, name)) in wanted.iter().enumerate() {
-        let (m, seed, k) = (best[j].clone().or(any[j].clone()))
-            .ok_or(format!("{} never fired its {name} in 400 matches against {vs}", o.name))?;
+        let never = |what: &str| {
+            format!(
+                "{} {what} {name} in {most} matches against {} (--vs says against whom)",
+                o.name,
+                foes.join(", ")
+            )
+        };
+        let Found { m, ff, k, vs } = (best[j].clone().or(any[j].clone())).ok_or(never("never fired its"))?;
         if best[j].is_none() && o.end != End::Hit {
-            return Err(format!(
-                "{}'s {name} never ended so in 400 matches against {vs}",
-                o.name
-            ));
+            return Err(never("never ended so its"));
         }
-        let pic = match made.iter().find(|(s, _)| *s == seed) {
+        let pic = match made.iter().find(|(drawn, _)| Arc::ptr_eq(drawn, &m)) {
             Some((_, pic)) => Arc::clone(pic),
             None => {
-                let pic = Arc::new(picture(&m, &ff, seed)?);
-                made.push((seed, Arc::clone(&pic)));
+                let pic = Arc::new(build_bar_picture(Arc::clone(&m), &ff).map_err(|e| e.to_string())?);
+                made.push((Arc::clone(&m), Arc::clone(&pic)));
                 pic
             }
         };
@@ -388,12 +433,13 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
                 .map_or(String::new(), |k| format!("{} ({:?})", k.attack.name, k.attack.landing)),
         };
         let words = format!(
-            "{name}: {what}, match {seed} against {vs}, turn {}, hit at {:.2} s, {} hits",
+            "{name}: {what}, match {} against {vs}, turn {}, hit at {:.2} s, {} hits",
+            m.seed,
             turn.n,
             turn.t_one,
             turn.hits.iter().filter(|h| h.from_turn == turn.n).count()
         );
-        out.push((*which, Scene { pic, k, words }));
+        out.push((*which, Scene { pic, k, ff, words }));
     }
     Ok(out)
 }
@@ -419,19 +465,14 @@ fn all_verbs(to: &Path) -> Result<(), String> {
         let cells: Vec<Rgb8> = (v.ages.par_iter())
             .map(|a| crop(&pic.look_at(one + from + a, (x, y, 26.0 / BALL_R)), (160, 110)))
             .collect();
-        let file = to.join(format!("{i:02}.png"));
-        write_png(&file, &grid(&cells, cells.len(), 2))?;
-        // (a line of the guide's list)
-        say(format!("![{0}](verbs/{i:02}.png)\n`{0}`: {1}.\n", v.name, v.what));
+        // (named after the verb; a line of the guide's list)
+        let word: String = (v.name.chars()).take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let file = format!("{}.png", word.to_lowercase());
+        write_png(&to.join(&file), &grid(&cells, cells.len(), 2))?;
+        say(format!("`{}`: {}.\n\n![](verbs/{file})\n", v.name, v.what));
     }
     say(to.display());
     Ok(())
-}
-
-fn picture(m: &Arc<Match>, ff: &FightFile, seed: u64) -> Result<BarPicture, String> {
-    let mut ff = ff.clone();
-    ff.seed = Some(seed);
-    build_bar_picture(Arc::clone(m), &ff).map_err(|e| e.to_string())
 }
 
 impl Scene {

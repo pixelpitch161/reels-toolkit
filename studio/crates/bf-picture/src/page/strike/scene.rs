@@ -305,6 +305,27 @@ impl Strike {
         self.age - slot as f64 * self.beat / 2.0
     }
 
+    /// Which way its side strikes across the page: 1 for the side on the left (to the right), -1 for the other. What is
+    /// not turned by an angle is mirrored by it.
+    pub fn dir(&self) -> f64 {
+        if self.side == 0 { 1.0 } else { -1.0 }
+    }
+
+    /// Where the front of a wave is now in the page's row `y` (its x): it runs over the page at `speed` balls a beat
+    /// (about 7), bent so that it meets every ball the turn hits on that ball's own hit. Go through the rows for its
+    /// whole line. From behind the shooter to past the far edge takes it about four beats.
+    pub fn front(&self, y: f64, speed: f64) -> f64 {
+        // how far ahead of a straight front it runs in each ball's row, the nearer rows counting most
+        let (mut sum, mut all) = (0.0, 0.0);
+        for b in &self.blows {
+            let lead = b.at.0 * self.dir() - speed * 0.5 * b.slot as f64;
+            let k = 1.0 / ((b.at.1 - y) * (b.at.1 - y) + 0.02);
+            (sum, all) = (sum + k * lead, all + k);
+        }
+        let lead = if all > 0.0 { sum / all } else { self.to.0 * self.dir() };
+        self.dir() * (lead + speed * self.b)
+    }
+
     /// Where the first of its hits lands, else where it goes: what a blast is drawn round.
     pub fn spot(&self) -> P {
         (self.marks.first().map(|m| m.at))

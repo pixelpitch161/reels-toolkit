@@ -140,12 +140,12 @@ pub const VERBS: &[Verb] = &[
         },
     ),
     verb(
-        "ridge(p, q, w, amp)",
+        "ridge(pts, w, amp)",
         "the page folds up along a line: move it, and a wave runs under the staves",
         &[0.0, 0.15, 0.3, 0.45],
         |fx, _, c, age| {
             let x = -1.8 + 8.0 * age;
-            fx.ridge(off(c, 0.0, x, -1.9), off(c, 0.0, x, 1.9), 0.8, 1.0);
+            fx.ridge(&[off(c, 0.0, x, -1.9), off(c, 0.0, x, 1.9)], 0.8, 1.0);
         },
     ),
     verb(

@@ -50,7 +50,8 @@ const ROUND: f64 = 2.4;
 struct Case {
     pic: Arc<BarPicture>,
     k: usize,
-    /// Its attack, how it ends and from which side, for a fault's line.
+    /// Its attack; that, how it ends and from which side, for a fault's line.
+    which: Which,
     name: String,
     /// Whether it is its attack's plain hit from the left: gone through frame by frame.
     first: bool,
@@ -79,9 +80,16 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
     for (left, balls) in [(true, 3), (false, 4), (true, 1)] {
         find(name, show, left, balls, &mut cases)?;
     }
+    let mut all = Checked::default();
+    for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).drawn()) {
+        if !cases.iter().any(|c| c.which == *which) {
+            all.faults.push(format!(
+                "{attack}: it never came up in any match, so nothing of it was checked"
+            ));
+        }
+    }
     let every = every.max(1);
     let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
-    let mut all = Checked::default();
     let mut costs = Vec::new();
     for p in parts {
         all.turns += 1;
@@ -113,7 +121,33 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
 /// Adds to `cases` a turn of the fighter's for each attack and end that its matches with `balls` a side have, on the
 /// left side or the right.
 fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<Case>) -> Result<(), String> {
-    let vs = if name == "TUBA" { "TRUMPET" } else { "TUBA" };
+    let mut wanted: Vec<(Which, &str, End, &str)> = ATTACKS
+        .iter()
+        .filter(|(w, _)| show.act(*w).drawn())
+        .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
+        .collect();
+    // its first opponent; the others only for an attack that has not come up at all
+    for (i, vs) in turns::foes(name).enumerate() {
+        if i > 0 {
+            wanted.retain(|w| !cases.iter().any(|c| c.which == w.0));
+        }
+        if !wanted.is_empty() {
+            against(name, show, vs, left, balls, &mut wanted, cases)?;
+        }
+    }
+    Ok(())
+}
+
+/// [`find`] against the fighter `vs`: what it finds is no longer `wanted`.
+fn against(
+    name: &str,
+    show: &'static Show,
+    vs: &str,
+    left: bool,
+    balls: u8,
+    wanted: &mut Vec<(Which, &str, End, &str)>,
+    cases: &mut Vec<Case>,
+) -> Result<(), String> {
     let (pair, shows) = if left {
         ([name, vs], Shows([show, show_of(vs)]))
     } else {
@@ -121,28 +155,24 @@ fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<
     };
     let ff = turns::fight(pair, balls, if left { 118.0 } else { 150.0 })?;
     let me = usize::from(!left);
-    let mut wanted: Vec<(Which, &str, End, &str)> = ATTACKS
-        .iter()
-        .filter(|(w, _)| show.act(*w).drawn())
-        .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
-        .collect();
-    let mut found: Vec<(Arc<Match>, u64, usize, String, bool)> = Vec::new();
+    let mut found: Vec<(Arc<Match>, u64, usize, Which, String, bool)> = Vec::new();
     turns::matches(&ff, 60, |m, seed| {
         for (k, turn) in m.turns.iter().enumerate().filter(|(_, t)| t.side.index() == me) {
             let is = |w: &(Which, &str, End, &str)| turns::plays(turn, w.0) && turns::fits(m, turn, w.2);
             let Some(at) = wanted.iter().position(is) else { continue };
-            let (_, attack, end, word) = wanted.remove(at);
+            let (which, attack, end, word) = wanted.remove(at);
             let side = if left { 'A' } else { 'B' };
             let what = format!(
-                "{attack} ({word}, side {side}, {balls} balls, match {seed}, turn {})",
+                "{attack} ({word}, side {side} against {vs}, {balls} balls, match {seed}, turn {})",
                 turn.n
             );
-            found.push((Arc::clone(m), seed, k, what, left && balls == 3 && end == End::Hit));
+            let first = left && balls == 3 && end == End::Hit;
+            found.push((Arc::clone(m), seed, k, which, what, first));
         }
         wanted.is_empty()
     })?;
     let mut made: Vec<(u64, Arc<BarPicture>)> = Vec::new();
-    for (m, seed, k, name, first) in found {
+    for (m, seed, k, which, name, first) in found {
         let mut ff = ff.clone();
         ff.seed = Some(seed);
         let pic = match made.iter().find(|p| p.0 == seed) {
@@ -157,6 +187,7 @@ fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<
         cases.push(Case {
             pic,
             k,
+            which,
             name,
             first,
             ff,

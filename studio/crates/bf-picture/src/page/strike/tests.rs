@@ -2,8 +2,10 @@
 //! round a hit; the shared hit; and the paper that bends, moves and tears. How anything looks is not tested.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bf_barfight::Match;
+use bf_barfight::kit::Form;
+use bf_barfight::{Match, Play};
 
 use super::fx::Warp;
 use super::geom::{P, dist};
@@ -94,6 +96,40 @@ fn a_strike_is_the_record() {
             On::Note | On::Page => {}
         }
     }
+}
+
+/// The front of a wave is at each ball it hits on that ball's own hit, on both sides, and only ever runs on.
+#[test]
+fn a_waves_front_meets_every_ball_on_its_hit() {
+    let met = AtomicUsize::new(0);
+    on_every_core(MATCHES.len(), |i| {
+        let m = &MATCHES[i];
+        let pic = shown(m);
+        for slot in 0..4 {
+            for (k, _, s) in told(m, &pic, |one, beat| one + 0.5 * slot as f64 * beat) {
+                if !matches!(m.turns[k].play, Play::Special { form: Form::Wave, .. }) {
+                    continue;
+                }
+                for b in s.blows.iter().filter(|b| b.slot == slot) {
+                    let off = s.front(b.at.1, 7.0) - b.at.0;
+                    assert!(
+                        off.abs() < 0.1,
+                        "{}, turn {k}: {off} balls off ball {}",
+                        name(m),
+                        b.ball
+                    );
+                    met.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        let at = |beats: f64| told(m, &pic, move |one, beat| one + beats * beat);
+        for ((_, _, before), (_, _, after)) in at(-1.0).iter().zip(&at(1.0)) {
+            let gone = (after.front(8.0, 7.0) - before.front(8.0, 7.0)) * after.dir();
+            assert!((gone - 14.0).abs() < 1e-6, "{}: it ran {gone} balls", name(m));
+        }
+    });
+    let met = met.into_inner();
+    assert!(met > 10, "{met} balls met");
 }
 
 /// On its landing a shot's head is on the point of the way it lands on, however it flies.
@@ -223,9 +259,25 @@ fn a_piece_of_the_page_moves_with_its_print() {
 /// A ridge and a ripple bend the paper where they are and leave it flat beyond.
 #[test]
 fn the_paper_bends_only_under_its_waves() {
-    let fold = || vec![Warp::Fold((0.0, 3.0), (6.0, 3.0), 1.0, 1.0)];
+    let fold = || vec![Warp::Fold(vec![(0.0, 3.0), (6.0, 3.0)], 1.0, 1.0)];
     assert!(at(fold(), (3.0, 3.5)).is_some_and(|s| !s.gone && s.lit < 1.0));
     assert_eq!(at(fold(), (3.0, 4.2)), None);
+    // (one that is bent is as high where its line turns as beside it)
+    let bent = || {
+        vec![Warp::Fold(
+            vec![(0.0, 3.0), (3.0, 3.0), (3.0, 3.0), (6.0, 3.0)],
+            1.0,
+            1.0,
+        )]
+    };
+    for x in [0.2, 2.9, 3.0, 3.1, 5.0] {
+        let (one, two) = (at(bent(), (x, 3.5)), at(fold(), (x, 3.5)));
+        let (one, two) = (one.expect("in the fold"), two.expect("in the fold"));
+        assert!(
+            dist(one.by, two.by) < 1e-9 && (one.lit - two.lit).abs() < 1e-9,
+            "at {x}"
+        );
+    }
     let mut fx = Fx::new(eye(), (0.0, 0.0));
     fx.ripple((3.0, 3.0), 2.0, 0.8, 2.0, 0.4);
     let s = fx.done(22.0).swells([0.0, 0.0, 1.0]).expect("a ripple");

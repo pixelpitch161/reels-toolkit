@@ -163,12 +163,12 @@ impl Struck {
                         n: r.n,
                         steep: r.amp * std::f64::consts::PI / r.wave,
                     }),
-                    Warp::Fold(p, q, wide, amp) => swells.folds.push(Fold {
-                        p: scaled(*p),
-                        q: scaled(*q),
-                        wide: wide * u,
-                        steep: 0.5 * amp * std::f64::consts::PI / wide,
-                    }),
+                    Warp::Fold(pts, wide, amp) => {
+                        let line: Vec<P> = pts.iter().map(|&p| scaled(p)).collect();
+                        swells
+                            .folds
+                            .push(Fold::along(&line, wide * u, 0.5 * amp * std::f64::consts::PI / wide));
+                    }
                     Warp::Piece(pts, turn, by) => {
                         let n = pts.len() as f64;
                         let sum = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
@@ -209,12 +209,67 @@ struct Ring {
     steep: f64,
 }
 
-/// A fold of the paper: its middle line, how wide it is to each side and how steep at the steepest.
+/// A fold of the paper: the stretches of its middle line, how wide it is to each side and how steep at the steepest.
 struct Fold {
-    p: P,
-    q: P,
+    line: Vec<Stretch>,
     wide: f64,
     steep: f64,
+}
+
+/// A straight part of a fold's middle line: where it begins, its way, one over that way's length squared, and which
+/// share of the whole line it covers.
+struct Stretch {
+    p: P,
+    way: P,
+    part: f64,
+    share: (f64, f64),
+}
+
+impl Fold {
+    fn along(pts: &[P], wide: f64, steep: f64) -> Fold {
+        let long: f64 = pts.windows(2).map(|q| dist(q[0], q[1])).sum();
+        let mut from = 0.0;
+        let line = (pts.windows(2))
+            .filter_map(|q| {
+                let l = dist(q[0], q[1]);
+                (l > 0.0).then(|| {
+                    let share = (from / long, (from + l) / long);
+                    from += l;
+                    let way = (q[1].0 - q[0].0, q[1].1 - q[0].1);
+                    Stretch {
+                        p: q[0],
+                        way,
+                        part: 1.0 / (l * l),
+                        share,
+                    }
+                })
+            })
+            .collect();
+        Fold { line, wide, steep }
+    }
+
+    /// The point (`x`, `y`) seen from the nearest one of the middle line, where it lies in the fold: the way there and
+    /// how far, and which share of the line lies before that point.
+    fn nearest(&self, x: f64, y: f64) -> Option<(P, f64, f64)> {
+        let mut near: Option<(P, f64, f64)> = None;
+        let mut most = self.wide * self.wide;
+        for s in &self.line {
+            let (dx, dy) = (x - s.p.0, y - s.p.1);
+            // (most of them are nowhere near)
+            let (lo, hi) = (s.way.0.min(0.0) - self.wide, s.way.0.max(0.0) + self.wide);
+            if dx < lo || dx > hi {
+                continue;
+            }
+            let t = ((dx * s.way.0 + dy * s.way.1) * s.part).clamp(0.0, 1.0);
+            let (ex, ey) = (dx - t * s.way.0, dy - t * s.way.1);
+            let d2 = ex * ex + ey * ey;
+            if d2 < most {
+                most = d2;
+                near = Some(((ex, ey), d2, s.share.0 + (s.share.1 - s.share.0) * t));
+            }
+        }
+        near.map(|(e, d2, t)| (e, d2.sqrt(), t))
+    }
 }
 
 /// A piece of the page out of its place: its outline there, its middle, the turn that brings it back, how far it moved;
@@ -299,14 +354,9 @@ impl Swells {
         }
         let (mut gx, mut gy) = (0.0, 0.0);
         for f in &self.folds {
-            let (vx, vy) = (f.q.0 - f.p.0, f.q.1 - f.p.1);
-            let (dx, dy) = (x - f.p.0, y - f.p.1);
-            let t = ((dx * vx + dy * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
-            let (ex, ey) = (dx - t * vx, dy - t * vy);
-            let d = (ex * ex + ey * ey).sqrt();
-            if d >= f.wide || d < 1e-6 {
+            let Some(((ex, ey), d, t)) = f.nearest(x, y).filter(|near| near.1 >= 1e-6) else {
                 continue;
-            }
+            };
             // (a cosine's hill: steepest halfway up; it runs out to both ends)
             let turn = 0.5 * d / f.wide * 256.0;
             let i = turn as usize;

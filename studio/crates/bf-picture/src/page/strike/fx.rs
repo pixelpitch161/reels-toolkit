@@ -114,8 +114,8 @@ pub(crate) struct Shine {
 pub(crate) enum Warp {
     /// Rings running out.
     Rings(Ripple),
-    /// A fold from one point to another, so wide to each side and so high.
-    Fold(P, P, f64, f64),
+    /// A fold along a line, so wide to each side and so high.
+    Fold(Vec<P>, f64, f64),
     /// The piece inside a line, turned by an angle about its middle and moved.
     Piece(Vec<P>, f64, P),
 }
@@ -484,11 +484,13 @@ impl Fx {
         }
     }
 
-    /// The paper folds up into a ridge from `p` to `q`, `w` to each side of it and `amp` high (0.5 a crease, 2 a hill),
-    /// lit on the side that faces the lamp. Move it and a wave runs under the page, the staves and the notes over it.
-    pub fn ridge(&mut self, p: P, q: P, w: f64, amp: f64) {
-        if amp.abs() > 1e-3 && w > 0.0 && dist(p, q) > 1e-6 {
-            self.out.warps.push(Warp::Fold(p, q, w, amp));
+    /// The paper folds up into a ridge along the line `pts`, `w` to each side of it and `amp` high (0.5 a crease, 2 a
+    /// hill), lit on the side that faces the lamp. Move it and a wave runs under the page, the staves and the notes over
+    /// it ([`Strike::front`](super::Strike::front) is where a wave's front is).
+    pub fn ridge(&mut self, pts: &[P], w: f64, amp: f64) {
+        let long: f64 = pts.windows(2).map(|q| dist(q[0], q[1])).sum();
+        if amp.abs() > 1e-3 && w > 0.0 && long > 1e-6 {
+            self.out.warps.push(Warp::Fold(pts.to_vec(), w, amp));
         }
     }
 
