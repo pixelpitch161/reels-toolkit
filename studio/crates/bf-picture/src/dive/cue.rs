@@ -242,11 +242,11 @@ pub struct Extras {
     pub cells: Vec<Cell>,
     /// Spotlights from the truss.
     pub spots: Vec<Spot>,
-    /// Walls that stand: from when, until when, on which square.
-    pub walls: Vec<(f64, f64, Sq)>,
-    /// Wet squares, the same way.
+    /// Walls that stand between the fighters.
+    pub walls: Vec<Wall>,
+    /// Wet squares: from when, until when, which.
     pub wet: Vec<(f64, f64, Sq)>,
-    /// Broken squares, the same way.
+    /// Broken squares, the same way: each cracks just before it opens and closes from its end on.
     pub holes: Vec<(f64, f64, Sq)>,
     /// Fighters through the air on ways of their own, in time order.
     pub jumps: Vec<Jump>,
@@ -254,6 +254,26 @@ pub struct Extras {
     pub carries: Vec<Carry>,
     /// Balls that shrink or grow: whose, and its size (1 as it is).
     pub sizes: Vec<(usize, Keys)>,
+}
+
+/// A wall on one square. Walls of one kind on squares side by side are one wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wall {
+    /// Which square.
+    pub sq: Sq,
+    /// From when until when it stands: it has risen by the first and sinks from the second on.
+    pub t: (f64, f64),
+    /// What it is.
+    pub of: WallKind,
+}
+
+/// What a [`Wall`] is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallKind {
+    /// The Piano's keys.
+    Keys,
+    /// The Contrabassoon's long pipe, lying along the row it was laid down in.
+    Pipe(Dir),
 }
 
 /// A sign on a fighter's ball, or something that stands, lies or flies on the stage.
