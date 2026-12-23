@@ -144,6 +144,9 @@ impl Look for VibraphoneLook {
             st.lift = st.lift.max(b.lift * left);
             st.sx = Some(1.0 + (b.sx - 1.0) * left);
             st.sy = Some(1.0 + (b.sy - 1.0) * left);
+            if kk == self.k && b.near > 0.0 {
+                st.paint_h = Some(R);
+            }
             return;
         }
         if phase != Phase::Fight {

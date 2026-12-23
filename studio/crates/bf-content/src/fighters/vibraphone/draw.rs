@@ -32,7 +32,6 @@ pub(super) const WOOL_SHADE: V3 = [222.0, 214.0, 220.0];
 pub(super) const WOOL_LINE: V3 = [176.0, 164.0, 186.0];
 /// The nightcap's stripes, light and dark, and its petrol, light and dark.
 pub(super) const BLUSH: V3 = [255.0, 210.0, 210.0];
-pub(super) const BLUSH_SHADE: V3 = [205.0, 140.0, 150.0];
 pub(super) const PETROL: V3 = [0.0, 84.0, 100.0];
 /// The mallet's rattan: light, wood, shade.
 pub(super) const CANE: [V3; 3] = [[238.0, 206.0, 150.0], [200.0, 152.0, 92.0], [128.0, 84.0, 50.0]];
@@ -499,165 +498,6 @@ pub(super) fn zed(arr: &mut Img<f32>, c: P2, s: f64, a: f64) {
 
 // ------------------------------------------------------------------ bars laid in the ring
 
-/// A metal bar in the ring: its middle, the way across it (the road's way), how long and how wide it is and how high its
-/// underside lies (ring units), its colours (top, bright edge, front), and how it moves.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Bar {
-    pub(super) c: W2,
-    pub(super) u: W2,
-    pub(super) len: f64,
-    pub(super) wide: f64,
-    pub(super) h: f64,
-    pub(super) col: [V3; 3],
-    /// How far it has flipped over its far edge (radians, 0 flat), lit up (0 to 1), and bent down in its middle (units).
-    pub(super) flip: f64,
-    pub(super) lit: f64,
-    pub(super) bend: f64,
-    pub(super) a: f64,
-}
-
-/// How thick a bar is.
-pub(super) const THICK: f64 = 0.1;
-
-impl Bar {
-    /// A flat steel bar on the floor.
-    pub(super) fn road(c: W2, u: W2, len: f64, wide: f64) -> Bar {
-        Bar {
-            c,
-            u,
-            len,
-            wide,
-            h: 0.03,
-            col: STEEL,
-            flip: 0.0,
-            lit: 0.0,
-            bend: 0.0,
-            a: 1.0,
-        }
-    }
-
-    /// The point `along` its length (-1 to 1) and `across` it (-1 to 1), at its top (`up` 1) or its underside (0).
-    pub(super) fn at(&self, cam: &Cam, along: f64, across: f64, up: f64) -> P2 {
-        let side = [-self.u[1], self.u[0]];
-        let half = self.wide / 2.0;
-        // it turns over its far edge
-        let (co, si) = (dmath::cos(self.flip), dmath::sin(self.flip));
-        let d = (1.0 - across) * half;
-        let (d, h) = (d * co + up * THICK * si, d * si + up * THICK * co);
-        let go = half - d;
-        let sag = self.bend * (1.0 - along * along);
-        let l = along * self.len / 2.0;
-        px(
-            cam,
-            [
-                self.c[0] + self.u[0] * go + side[0] * l,
-                self.c[1] + self.u[1] * go + side[1] * l,
-            ],
-            (self.h + h - sag).max(0.0),
-        )
-    }
-
-    /// Its shadow on the floor.
-    pub(super) fn shadow(&self, arr: &mut Img<f32>, cam: &Cam) {
-        let mut flat = *self;
-        flat.h = 0.0;
-        flat.flip = 0.0;
-        flat.bend = 0.0;
-        let q = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(l, w)| {
-            let p = flat.at(cam, l, w * dmath::cos(self.flip).abs().max(0.25), 0.0);
-            (p.0 + 1.0 + 6.0 * self.h, p.1 + 2.0 + 4.0 * self.h)
-        });
-        let k = 1.0 - 0.4 * self.a;
-        spans(&q, |x, y| dim(arr, x, y, k));
-    }
-
-    /// The bar.
-    pub(super) fn draw(&self, arr: &mut Img<f32>, cam: &Cam) {
-        const N: usize = 6;
-        let parts = if self.bend.abs() > 1e-6 { N } else { 1 };
-        let xs: Vec<f64> = (0..=parts).map(|i| -1.0 + 2.0 * i as f64 / parts as f64).collect();
-        let run = |across: f64, up: f64| -> Vec<P2> { xs.iter().map(|&l| self.at(cam, l, across, up)).collect() };
-        let (near, far) = (run(-1.0, 1.0), run(1.0, 1.0));
-        let ring = |a: &[P2], b: &[P2]| -> Vec<P2> { a.iter().copied().chain(b.iter().rev().copied()).collect() };
-        let top = ring(&near, &far);
-        // whichever sides look at the camera: its two long ones and its two ends
-        let (near0, far0) = (run(-1.0, 0.0), run(1.0, 0.0));
-        let ends = |i: usize| vec![near[i], far[i], far0[i], near0[i]];
-        let sides = [ring(&near, &near0), ring(&far, &far0), ends(0), ends(parts)];
-        let hue = |c: V3, lit: V3| mix(c, lit, self.lit);
-        for s in &sides {
-            edge(arr, s, 2.0, INK, self.a);
-        }
-        edge(arr, &top, 2.4, INK, self.a);
-        for s in &sides {
-            fill(arr, s, hue(self.col[2], LIT[1]), self.a);
-        }
-        // (seen from below while it turns over)
-        let area: f64 = (0..top.len())
-            .map(|i| {
-                let (p, q) = (top[i], top[(i + 1) % top.len()]);
-                p.0 * q.1 - q.0 * p.1
-            })
-            .sum();
-        let flat: f64 = {
-            let mut b = *self;
-            b.flip = 0.0;
-            let q = [
-                b.at(cam, -1.0, -1.0, 1.0),
-                b.at(cam, 1.0, -1.0, 1.0),
-                b.at(cam, 1.0, 1.0, 1.0),
-            ];
-            (q[1].0 - q[0].0) * (q[2].1 - q[0].1) - (q[2].0 - q[0].0) * (q[1].1 - q[0].1)
-        };
-        let under = area * flat < 0.0;
-        let face = if under {
-            mix(self.col[2], self.col[0], 0.35)
-        } else {
-            self.col[0]
-        };
-        fill(arr, &top, hue(face, LIT[0]), self.a);
-        if under {
-            return;
-        }
-        // a sheen: a band of light across its length, and the bright edge at the side the light comes from
-        let sheen = [-0.34, -0.12].map(|l| (self.at(cam, l - 0.05, -1.0, 1.0), self.at(cam, l + 0.05, 1.0, 1.0)));
-        fill(
-            arr,
-            &[sheen[0].0, sheen[1].0, sheen[1].1, sheen[0].1],
-            hue(mix(self.col[0], self.col[1], 0.55), LIT[0]),
-            self.a,
-        );
-        let mid = |v: &[P2]| lerp_p(v[0], v[v.len() - 1], 0.5);
-        let (mn, mf) = (mid(&near), mid(&far));
-        let lit_side = if mn.0 + mn.1 < mf.0 + mf.1 { &near } else { &far };
-        let inset = |p: P2, to: P2| {
-            let d = dist(p, to).max(1e-6);
-            lerp_p(p, to, (1.2 / d).min(0.5))
-        };
-        let other = if std::ptr::eq(lit_side, &raw const near) {
-            &far
-        } else {
-            &near
-        };
-        for i in 0..parts {
-            line(
-                arr,
-                inset(lit_side[i], other[i]),
-                inset(lit_side[i + 1], other[i + 1]),
-                1.8,
-                hue(self.col[1], WHITE),
-                self.a,
-            );
-        }
-        // the cord's holes
-        for l in [-0.56, 0.56] {
-            let p = self.at(cam, l, 0.0, 1.0);
-            oval(arr, (p.0, p.1 + 0.6), 2.4, 1.7, hue(self.col[1], WHITE), 0.8 * self.a);
-            oval(arr, p, 2.0, 1.5, INK, self.a);
-        }
-    }
-}
-
 // ------------------------------------------------------------------ words, sparks, dust
 
 /// How wide a text is.
@@ -666,7 +506,7 @@ pub(super) fn text_w(s: &str, sc: i64) -> i64 {
 }
 
 /// The font's letter, but a D with feet: the font's own reads as an O once it is drawn big with an edge round it.
-fn letter(ch: char) -> Option<[[bool; 5]; 7]> {
+pub(super) fn letter(ch: char) -> Option<[[bool; 5]; 7]> {
     if ch == 'D' {
         let bar = [true, true, true, true, false];
         let side = [false, true, false, false, true];
@@ -741,22 +581,6 @@ pub(super) fn clear_spot(spots: &[P2], half: P2, balls: &[P2]) -> P2 {
         }
     }
     best
-}
-
-/// A four-pointed glint, `r` pixels from its middle to a long point.
-pub(super) fn glint(arr: &mut Img<f32>, c: P2, r: f64, a: f64) {
-    let (x, y) = (c.0.round() as i64, c.1.round() as i64);
-    for i in -(r.ceil() as i64)..=r.ceil() as i64 {
-        let u = a * (1.0 - (i.abs() as f64) / (r + 1.0));
-        put(arr, x + i, y, WHITE, u);
-        put(arr, x, y + i, WHITE, u);
-        if i.abs() as f64 <= 0.45 * r {
-            for s in [-1, 1] {
-                put(arr, x + i, y + s, WHITE, 0.7 * u);
-                put(arr, x + s, y + i, WHITE, 0.7 * u);
-            }
-        }
-    }
 }
 
 /// An impact's star: `n` wedges round `c`, from `r0` to `r1` pixels, in `col` with a dark edge, thinner as `u` goes from
