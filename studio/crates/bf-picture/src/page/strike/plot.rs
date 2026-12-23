@@ -95,8 +95,8 @@ pub(super) fn poly(s: &mut impl Canvas, pts: &[S], col: V3, a: f64) {
             pj = pi;
         }
         cuts.sort_by(f64::total_cmp);
-        for pair in cuts.chunks_exact(2) {
-            let (from, to) = (column(pair[0], xa, xb + 1), column(pair[1], xa, xb + 1));
+        for &[enters, leaves] in cuts.as_chunks::<2>().0 {
+            let (from, to) = (column(enters, xa, xb + 1), column(leaves, xa, xb + 1));
             if from < to {
                 s.run(y, from, to, col, a);
             }

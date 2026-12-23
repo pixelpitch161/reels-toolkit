@@ -742,6 +742,7 @@ impl Fx {
     }
 
     /// `n` scraps of paper torn off the page at `at`: pale, bigger and slower than splinters, turning over as they fall.
+    #[allow(clippy::too_many_arguments)] // a throw's own numbers
     pub fn scraps(&mut self, at: P3, age: f64, life: f64, n: u64, speed: f64, col: V3, seed: u64) {
         if !(0.0..life).contains(&age) {
             return;

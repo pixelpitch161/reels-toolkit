@@ -54,7 +54,7 @@ impl Canvas for Layer {
     fn run(&mut self, y: usize, from: usize, past: usize, col: V3, a: f64) {
         let keep = (1.0 - a) as f32;
         let add = [col[0], col[1], col[2], 1.0].map(|c| (c * a) as f32);
-        for p in self.px.row_mut(y)[4 * from..4 * past].chunks_exact_mut(4) {
+        for p in self.px.row_mut(y)[4 * from..4 * past].as_chunks_mut::<4>().0 {
             for (v, c) in p.iter_mut().zip(add) {
                 *v = *v * keep + c;
             }

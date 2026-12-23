@@ -540,7 +540,7 @@ fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
     } else {
         1.0 - home
     };
-    let side = if shot.i % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if shot.i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let long = shot.len * u;
     let slap = if shot.age >= 0.0 {
         1.0 - seg(shot.age, SLAP.0, SLAP.0 + 0.05)
