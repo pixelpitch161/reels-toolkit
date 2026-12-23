@@ -1167,7 +1167,7 @@ fn shot_on_its_path() {
         let (bar, eighth) = (m.clock.bar, m.clock.bar / 8.0);
         for turn in &m.turns {
             let one = turn.t_one;
-            for (trace, &role) in turn.traces.iter().zip(&leaves(m, turn)) {
+            for (trace, &role) in turn.traces.iter().zip(&leaves(turn)) {
                 let pts = &trace.path.pts;
                 if pts.is_empty() {
                     continue;
