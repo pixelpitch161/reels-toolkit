@@ -1,5 +1,5 @@
 //! The kit draws Bar Fight (the Bar Fight look plan, Task V9): the page's world through the Boxing look kit
-//! ([`crate::boxlook`]), every ball one of its glass balls with the fighter's instrument in it.
+//! ([`crate::boxlook`]), its light, its post chain and its view; the balls on it are the page's own ([`balls::draw`]).
 //!
 //! - The kit's floor is the page ([`FLOOR`]: 720 x 640 units, a ball the engine's 22), so a ball is Boxing's ball at
 //!   zoom 1. Its options ([`bar_kit_options`]) are a camera looking straight down with its optical centre on the
@@ -8,28 +8,30 @@
 //!   is on the screen where [`super::camera::to_screen`] puts it.
 //! - A frame ([`draw`]) is one [`Shot`] at the picture's time: that view; the kit's rig with its spot hung at the
 //!   mood's key and aimed at the key's pool, and none of its side lights or their beat glows (the lit page has its own
-//!   side lights); the balls standing on the page ([`balls::glass`]); no surfaces, solids or people (the page is the
-//!   backdrop), and no lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
-//!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]) and the popped
-//!     balls' glass on it ([`shatter::lying`]); the depth is left far;
-//!   - `over_world`: the lamp's light on the balls the kit drew standing on the page ([`World::on_glass`]), the glass
-//!     flying over them ([`shatter::flying`]), then what is drawn over them in light ([`World::over_world`]: each
-//!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks) and a ball cracked
-//!     but still whole ([`shatter::cracked`]);
+//!   side lights); no balls of the kit's own (the page draws its balls itself, [`balls::draw`]), no surfaces, solids or
+//!   people (the page is the backdrop), and no lens or beam. The kit draws it with the page's stages as its hooks
+//!   ([`BarWorld`]):
+//!   - `backdrop`: the lit page ([`World::backdrop`]) with the mats on it, what the balls lost lying on it
+//!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]) and the balls themselves
+//!     ([`balls::draw`]); the depth is left far;
+//!   - `over_world`: what is drawn over the balls in light ([`World::over_world`]: each turn's sight, what the balls
+//!     wear, each turn's target ring and its shots), what the balls just lost flying over them
+//!     ([`strike::litter::over`]), what the shows draw over them ([`strike::over`]) and the dust in the lamp's light
+//!     ([`place::motes`]);
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's and of its dark strip under Boxing's top bar, each pixel
 //!     times the mood's over the kit's: the bottles stand there, and the top bar brings its own ground.
 //!
-//! The balls a frame shows are those the kit drew ([`Drawn::balls`]), each with its ball.
+//! The balls a frame shows ([`ShownBall`]) are those standing on the page, each where and as big as it is drawn.
 
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
 use super::lit::World;
-use super::{ShownBall, balls, place, shatter, strike};
+use super::{ShownBall, balls, place, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::img::{Img, Rgb8};
-use crate::{np, post};
+use crate::post;
 
 /// The kit's floor: the page, a ball on it the engine's.
 pub(crate) const FLOOR: FloorSpec = FloorSpec {
@@ -97,7 +99,6 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
     rig.spot.aim = floor.to_world(w.aim.0, w.aim.1, 0.0);
     rig.points.clear();
     rig.glows.clear();
-    let glass = balls::glass(w, &w.balls, &view);
     let shot = Shot {
         t: d.p,
         view,
@@ -106,7 +107,7 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
         solids: &[],
         people: &[],
         crowd: CrowdNow::default(),
-        balls: &glass,
+        balls: &[],
         shatters: &[],
         sparks: &[],
         flares: None,
@@ -119,12 +120,12 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
             tint: [1.0; 3],
         },
     };
-    let Drawn { img, balls, .. } = pic.kit.draw(&shot, hooks);
-    let shown = (balls.iter())
+    let Drawn { img, .. } = pic.kit.draw(&shot, hooks);
+    let shown = (w.balls.iter())
         .map(|b| ShownBall {
-            ball: w.balls[b.k].ball,
-            s: b.s,
-            rp: b.rp,
+            ball: b.ball,
+            s: d.at(b.at.0, b.at.1),
+            rp: b.r,
         })
         .collect();
     (img, shown)
@@ -136,30 +137,24 @@ struct BarWorld<'w, 'a> {
 }
 
 impl Hooks for BarWorld<'_, '_> {
-    /// The lit page, the balls popping on it and the popped balls' glass. The pops are drawn on bytes, as the page holds whole steps of 5 and the kit cuts the backdrop to bytes
-    /// after it.
+    /// The lit page with its mats, what the balls lost lying on it, what the shows draw behind the balls, and the balls.
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View) {
-        let (w, d) = (self.w, self.w.d);
+        let w = self.w;
         w.backdrop(arr);
-        let mut img = bytes(arr);
-        balls::pops(&mut img, d);
-        floats(&img, arr);
-        shatter::lying(arr, w);
+        strike::litter::under(arr, w);
         strike::under(arr, w);
+        balls::draw(arr, w);
+        strike::on_balls(arr, w);
     }
 
-    /// Over the balls the kit drew: the lamp's light on those standing on the page ([`light_balls`]), the glass flying
-    /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
-    /// sights, what the balls wear, the target rings, the shots and the hits' sparks), a ball cracked but still whole
-    /// ([`shatter::cracked`]) and the dust in the lamp's light ([`place::motes`]).
-    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
+    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear,
+    /// the target rings and the shots), what the balls just lost flying, what the shows draw over it all, and the
+    /// dust in the lamp's light.
+    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
-        light_balls(arr, drawn, w);
-        strike::on_balls(arr, w, drawn, w.balls.len());
-        shatter::flying(arr, w);
         w.over_world(arr);
+        strike::litter::over(arr, w);
         strike::over(arr, w);
-        shatter::cracked(arr, w);
         place::motes(arr, w);
     }
 
@@ -179,57 +174,6 @@ impl Hooks for BarWorld<'_, '_> {
         for (i, c) in data.iter_mut().enumerate() {
             *c = (*c * mood.data[i / 3] / (kit.data[i / 3] * scrim.data[i / 3])).min(255.0);
         }
-    }
-}
-
-/// The glass balls the kit drew standing on the page (those of `drawn` among the shot's first; what else it drew comes
-/// after them) as light as the lamp has each where it stands ([`World::on_glass`]): each pixel within a ball's drawn
-/// radius, its edge's as much as the ball covers it. More light than the ball was drawn in lifts a pixel the less the
-/// lighter it is already, so a pale ball under the lamp never burns out and its instrument still reads.
-fn light_balls(arr: &mut Img<f32>, drawn: &[DrawnBall], w: &World) {
-    for (b, on) in drawn.iter().filter_map(|b| w.balls.get(b.k).map(|on| (b, on))) {
-        let k = w.on_glass(on.at) as f32;
-        let ((cx, cy), r) = (b.s, b.rp);
-        let (x0, x1) = (
-            (cx - r - 1.0).floor().max(0.0),
-            (cx + r + 1.0).ceil().min(arr.w as f64 - 1.0),
-        );
-        let (y0, y1) = (
-            (cy - r - 1.0).floor().max(0.0),
-            (cy + r + 1.0).ceil().min(arr.h as f64 - 1.0),
-        );
-        if !(x0 <= x1 && y0 <= y1) {
-            continue;
-        }
-        for y in y0 as usize..=y1 as usize {
-            for x in x0 as usize..=x1 as usize {
-                let d = dmath::hypot(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-                let cover = (r + 0.5 - d).clamp(0.0, 1.0) as f32;
-                if cover > 0.0 {
-                    for o in arr.px_mut(x, y) {
-                        let room = if k > 1.0 { (1.0 - *o / 255.0).max(0.0) } else { 1.0 };
-                        *o *= 1.0 - (1.0 - k) * cover * room;
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The picture `arr` as bytes (`np.clip(arr, 0, 255).astype(np.uint8)`, as the kit cuts it).
-fn bytes(arr: &Img<f32>) -> Rgb8 {
-    Img::from_vec(
-        arr.w,
-        arr.h,
-        arr.c,
-        arr.data.iter().map(|&v| np::clip_u8_f32(v)).collect(),
-    )
-}
-
-/// The bytes `img` back into the picture `arr`.
-fn floats(img: &Rgb8, arr: &mut Img<f32>) {
-    for (o, &v) in arr.data.iter_mut().zip(&img.data) {
-        *o = f32::from(v);
     }
 }
 
