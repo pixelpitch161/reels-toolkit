@@ -14,16 +14,13 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Fruit, Hands, Pose, Scene};
 use super::kit::{Bow, EDGE, GIANT, lerp_a, turn};
-use super::pen::{
-    P2, W2, arc, clear_spot, dim, dust_ring, lerp, lerp_p, oval, pop, put, px, rnd, round, spring, ss, star, text_w,
-    word,
-};
-use super::shot::{SAID, Shots};
+use super::pen::{P2, W2, arc, dim, dust_ring, lerp, lerp_p, oval, pop, put, px, rnd, round, spring, ss, star, word};
+use super::shot::Shots;
 
 /// To the right and down on the picture, in the ring frame.
 const U2: W2 = [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2];
 const D2: W2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
-/// Beats from the start, as the fight has them: the first BOW!, the first stroke comes in.
+/// Beats from the start, as the fight has them: the first call to bow, the first stroke comes in.
 const CALL: f64 = 2.0;
 const STROKE: f64 = 3.0;
 /// Where a stroke starts and ends across the picture, and how far before the bow's middle the enemy rolls (ring units).
@@ -463,8 +460,8 @@ impl Bows {
         let duck = ss(0.0, 0.34, s) * (1.0 - ss(0.4, THROW, s));
         b = b.squash(b.sx + 0.12 * duck, b.sy - 0.16 * duck);
         let low = o.tipped(t);
-        // every BOW! goes through it
-        let nod: f64 = o.calls.iter().map(|c| 0.05 * spring(t - c, 3.4, 7.0)).sum();
+        // every call goes through it
+        let nod: f64 = o.calls.iter().map(|c| 0.09 * spring(t - c, 3.4, 7.0)).sum();
         b.turn = Bows::SIDE * 0.62 * low;
         b = b.squash(b.sx + (0.13 + nod) * low, b.sy - (0.20 + nod) * low);
         b.off = [D2[0] * 0.12 * low, D2[1] * 0.12 * low];
@@ -830,26 +827,7 @@ impl Act for Bows {
                 let at = (c.0 + jolt, if mine { c.1 - 66.0 } else { low.min(c.1 + 52.0) });
                 word(arr, "WHACK!", at, 3, k, WHACKED, 1.0);
             }
-            return;
         }
-        // BOW!
-        let Some(&t) = o.calls.iter().rev().find(|c| s.t >= **c) else {
-            return;
-        };
-        let age = s.t - t;
-        let life = 1.0 * o.beat;
-        if age >= life || s.t >= o.end() {
-            return;
-        }
-        let half = (text_w("BOW!", 3) as f64 / 2.0 + 4.0, 14.0);
-        let c = px(s.cam(), s.was(s.k, o.at(CALL)), R);
-        let spots =
-            [(-half.0 - 33.0, 16.0), (-half.0 - 36.0, -26.0), (half.0 + 70.0, 2.0)].map(|w| (c.0 + w.0, c.1 + w.1));
-        let e = [0.0, 0.5, 1.0].map(|u| px(s.cam(), s.was(foe, t + u * life), R));
-        let at = clear_spot(&spots, half, &[c, e[0], e[1], e[2]]);
-        let k = pop(age / 0.13) * (1.0 - ss(life - 0.1, life, age));
-        let nod = 4.0 * spring(age, 3.4, 8.0);
-        word(arr, "BOW!", (at.0, at.1 + nod), 3, k, SAID, 1.0);
     }
 
     fn hides_hp(&self, t: f64, own: bool) -> bool {

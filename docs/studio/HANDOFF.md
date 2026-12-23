@@ -1238,8 +1238,9 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
 
 One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among subagents, a critic, merge only on the
 owner's okay). Design: `2026-12-23-cello-rework-design.md`. An archer with a cello bow: it aims at the fruit on the enemy's
-head all fight long, hits the enemy every time and has an excuse for each. `latest_form("CELLO")` is 2, so a new fight in
-the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the Cello it always was.
+head all fight long, hits the enemy every time and plays innocent. It never speaks (the owner, Dec 23: no fighter says
+anything in its attacks): `Manner` in `form2/shot.rs` has the three things it does with its hat instead.
+`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the Cello it always was.
 
 - **The engine** is `bf-sim/src/brain/cello.rs` (HOLD STILL: the plant, the locked line, the arrow, the nail in the ropes,
   the run round the ring; and who holds whom) and `brain/cello/{love,bow,last}.rs` (the three specials), tests in

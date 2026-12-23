@@ -1,5 +1,5 @@
 //! HOLD STILL as sound, and it is one joke told all fight long: a note that grows and grows and stops dead, half a beat of
-//! nothing, THUNK. Then two small plucked notes, always the same two, whatever the Cello says it was: "uh-oh".
+//! nothing, THUNK. Then two small plucked notes, always the same two, whatever the Cello does with its hat: "uh-oh".
 //!
 //! The note it draws and the note of the THUNK are one string, and the bigger the fruit, the lower it is. While the arrow
 //! is in, it quivers; the Cello comes running in four even steps up the scale, and the fifth is the POP. An enemy that
@@ -78,7 +78,7 @@ pub(super) fn uh_oh(d: &mut Desk, t: f64, loud: f64) -> Result<(), MusicError> {
     Ok(())
 }
 
-/// The arrow comes out: MINE!
+/// The arrow comes out.
 fn pop(d: &mut Desk, t: f64, loud: f64) -> Result<(), MusicError> {
     let s = d.scale(t, 48)?;
     d.fx(body::cork(seed_at(t)), t, 0.62 * loud);

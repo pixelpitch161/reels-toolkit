@@ -20,7 +20,7 @@ use super::pen::{
     P2, W2, WHITE, arc, deep, dim, dist, dust_ring, fill, lerp, lerp_p, line, oval, pop, put, px, rnd, round, shadow,
     spring, ss, star, text_w, word,
 };
-use super::shot::{SAID, Shots, draw_fruit, sweat};
+use super::shot::{Shots, draw_fruit, lift, sweat};
 
 /// Beats from the start: the apple swells three times, the note stops, it is through the apple, the music stops, the three
 /// blows, it is over.
@@ -40,7 +40,7 @@ const LOOSE: f64 = 15.88;
 pub(super) const COUNTS: f64 = 3.1;
 /// The small board is away until this many beats after it, and the big one comes this many after it.
 pub(super) const BIG: f64 = CUT - BULL;
-const BOARD: f64 = 2.6;
+const BOARD: f64 = 2.2;
 /// How wide the apple is when it lands and after every swelling, how flat the enemy lies under it then.
 const WIDE: [f64; 4] = [20.0, 60.0, 110.0, 178.0];
 const FLAT: [(f64, f64); 4] = [(1.0, 1.0), (1.14, 0.8), (1.3, 0.6), (1.46, 0.42)];
@@ -1074,22 +1074,21 @@ impl Act for Last {
             confetti(arr, (b.min(CUT) - BULL) * z, (b - DUM[0]) * z, hit, face, dim);
         }
         if (BULL..CUT).contains(&b) {
-            // it hit it
-            let word_on = 1.0 - ss(8.3, 8.6, b);
+            // it hit it: the board says so, turns to what it had, and turns to one more
             let beat = 0.05 * dmath::exp(-6.0 * b.rem_euclid(1.0));
-            let k = (pop((b - BULL) * z / 0.2) + beat) * word_on;
-            word(arr, "BULLSEYE!", (180.0, WORDS), 4, k, GOLD, 1.0);
-            let on = pop((b - BULL - BOARD) * z / 0.22);
-            let turn = ((b - BULL - COUNTS) * z / 0.22).clamp(0.0, 1.0);
-            let flip = dmath::cos(PI * turn).abs().max(0.12);
+            let on = pop((b - BULL) * z / 0.2);
+            let turn = |at: f64| ((b - BULL - at) * z / 0.22).clamp(0.0, 1.0);
+            let (tells, counts) = (turn(BOARD), turn(COUNTS));
+            let flip = (dmath::cos(PI * tells) * dmath::cos(PI * counts)).abs().max(0.12);
             let (hits, tries) = (s.pose.hits, s.pose.tries);
-            let says = if turn < 0.5 {
+            let says = if tells < 0.5 {
+                "BULLSEYE!".to_string()
+            } else if counts < 0.5 {
                 format!("{}/{}", (hits - 1).max(0), (tries - 1).max(0))
             } else {
                 format!("{hits}/{tries}")
             };
-            let swing = 1.0 + beat;
-            board(arr, (180.0, WORDS), &says, on * swing, flip);
+            board(arr, (180.0, WORDS), &says, on * (1.0 + beat), flip);
             // what a relief
             for i in 0..4_u64 {
                 let own = (b - BULL - 0.4 - 0.5 * i as f64) * z;
@@ -1104,9 +1103,6 @@ impl Act for Last {
             star(arr, a.0.tip, 9.0, 46.0, 4, glint, 77, WHITE);
         }
         self.blows(s, r, b, arr);
-        if let Some(shut) = r.dums[2] {
-            Last::owns_up(s, arr, shut + 0.3);
-        }
     }
 
     fn hides_hp(&self, t: f64, own: bool) -> bool {
@@ -1448,7 +1444,7 @@ impl Last {
         core.draw(arr, foot, &o);
     }
 
-    /// What goes on when it is over: the halves fall off the enemy, and it says why.
+    /// What goes on when it is over: the halves fall off the enemy.
     fn leftovers(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
         let Some((r, b)) = self.since(s.t) else {
             return;
@@ -1468,20 +1464,19 @@ impl Last {
             }
             return;
         }
-        let Some(shut) = r.dums[2] else {
-            return;
-        };
-        self.clapped(s, r, b, arr);
-        Last::owns_up(s, arr, shut + 0.3);
+        if r.dums[2].is_some() {
+            self.clapped(s, r, b, arr);
+        }
     }
 
-    /// The one time it does not have an excuse, from `from` on: in the middle, for everybody to read.
-    fn owns_up(s: &Scene<'_>, arr: &mut Img<f32>, from: f64) {
-        let (age, life) = (s.t - from, 2.0);
-        if !(0.0..life).contains(&age) {
+    /// The one time it has nothing to hide: when the halves have clapped shut it lifts its hat to the house.
+    pub(super) fn thanks(&self, t: f64, hat: &mut super::act::Hat) {
+        let Some(shut) = self.since(t).and_then(|(r, _)| r.dums[2]) else {
             return;
+        };
+        let u = (t - shut - 0.3) / 1.7;
+        if (0.0..1.0).contains(&u) {
+            lift(hat, if hat.left { -1.0 } else { 1.0 }, u);
         }
-        let k = pop(age / 0.2) * (1.0 - ss(life - 0.12, life, age));
-        word(arr, "ON PURPOSE.", (180.0, WORDS + 33.0), 3, k, SAID, 1.0);
     }
 }

@@ -1,4 +1,4 @@
-//! TAKE A BOW as sound: two notes that mean BOW! (5, 8, louder every time), and then five cellos at once, because the bow
+//! TAKE A BOW as sound: two notes that mean "bow!" without a word (5, 8, louder every time), and then five cellos at once, because the bow
 //! that comes is as big as five. The down-bow is loud at once, the up-bow comes out of nothing, as they are on a string;
 //! the storm out of the overture runs in both.
 //!
@@ -21,7 +21,7 @@ use super::shot::uh_oh;
 use crate::fighters::alto_clarinet::sound::foley as reed;
 use crate::fighters::bass_oboe::sound::foley as body;
 
-/// Beats from the start: the first BOW!, the first stroke; a stroke is one beat, and there is one every other beat.
+/// Beats from the start: the first call to bow, the first stroke; a stroke is one beat, and there is one every other beat.
 const CALL: f64 = 2.0;
 const STROKE: f64 = 3.0;
 /// The part of a beat after which the last stroke is over the enemy's head: it stops there.
@@ -31,7 +31,7 @@ const WHACK: f64 = 2.0;
 /// The band under the lesson.
 const LESSON: f64 = 0.45;
 
-/// BOW!: 5, 8, the `i`th time.
+/// The call to bow: 5, 8, the `i`th time.
 fn call(d: &mut Desk, t: f64, i: usize) -> Result<(), MusicError> {
     let s = d.scale(t, 36)?;
     let loud = [0.55, 0.68, 0.82, 0.95][i.min(3)];

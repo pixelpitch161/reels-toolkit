@@ -1,6 +1,6 @@
 //! HOLD STILL, drawn: the shot at the fruit that hits the enemy. The hop with the spike first, the bow that opens, the note's
-//! half beat of nothing, the arrow in the ball, the ropes or the run round the ring, MINE!, the excuse. And what the fight
-//! has all the time: the bow and the arrow on its back, the hat, the fruit and the board that counts them.
+//! half beat of nothing, the arrow in the ball, the ropes or the run round the ring, and how it makes out that nothing has
+//! happened (nobody speaks in this fight: the hat says it). And what the fight has all the time: the bow and the arrow on its back, the hat, the fruit and the board that counts them.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -14,26 +14,26 @@ use super::kit::{
     ARROW, Arrow, Bow, EDGE, PALE, Put, STD, STEEL, STRUNG, Tip, angle, dirp, lerp_a, quiver, sprite, twang,
 };
 use super::pen::{
-    INK, P2, RING, W2, WHITE, arc, clear_spot, deep, dist, dust_ring, lerp, lerp_p, line, oval, pop, put, px, rnd,
-    round, shadow, spring, ss, star, text_w, word,
+    INK, P2, RING, W2, WHITE, arc, deep, dist, dust_ring, lerp, lerp_p, line, oval, pop, put, px, rnd, round, shadow,
+    spring, ss, star, text_w,
 };
 
-/// What it says when it has hit the enemy again, shot by shot.
-const SAYS: [&str; 12] = [
-    "OOPS.",
-    "MY BAD.",
-    "WIND.",
-    "IT MOVED.",
-    "TOO BIG.",
-    "TOO DARK.",
-    "TOO CLOSE.",
-    "COLD HANDS.",
-    "NEW STRINGS.",
-    "JUST A TEST.",
-    "SNEEZED.",
-    "SLIPPED.",
-];
-/// Its words: the upper and the lower half of a letter.
+/// What it does with its hat when it has hit the enemy again, shot by shot. It never says a word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Manner {
+    /// It pulls the hat down over its face.
+    Hides,
+    /// It looks the other way and whistles.
+    Whistles,
+    /// It lifts the hat: so sorry.
+    Lifts,
+}
+
+const MANNERS: [Manner; 3] = [Manner::Hides, Manner::Whistles, Manner::Lifts];
+/// Seconds from the hit until it does it (the hat has come down from its jump by then).
+const MINDS: f64 = 0.3;
+
+/// The figures on its board, and the noise of a bite: the upper and the lower half of a letter.
 pub(super) const SAID: [V3; 2] = [[255.0, 244.0, 214.0], [255.0, 204.0, 142.0]];
 
 /// The four fruits: the sprite, how far over its foot its middle is, its radius for the arrow's sake (pixels).
@@ -60,7 +60,6 @@ struct Pop {
     at: W2,
     nailed: bool,
     lands: f64,
-    first: bool,
 }
 
 /// It hit nobody: where the fruit hangs, the way of the arrow, where that sticks, whether in the ropes.
@@ -93,8 +92,8 @@ struct Shot {
     to: W2,
     fruit: i64,
     blind: bool,
-    /// Which excuse it is.
-    said: usize,
+    /// The how manieth it is that hit the enemy.
+    count: usize,
     loose: Option<f64>,
     thunk: Option<Thunk>,
     nail: Option<(f64, W2)>,
@@ -177,9 +176,6 @@ const DUST: u32 = 0;
 const SPIKE: u32 = 1;
 const FALLS: u32 = 2;
 const STUCK: u32 = 3;
-
-/// Where the health bars begin: no word of its goes that far down.
-const BARS: f64 = 430.0;
 
 /// How long the bow is on its back.
 const SMALL: f64 = 96.0 / 180.0;
@@ -325,6 +321,7 @@ impl Shots {
                 hat.at.1 -= 11.0 * dmath::sin(PI * jump);
                 hat.th -= 0.35 * dirp(aim).0 * dmath::sin(PI * jump);
             }
+            self.mind(s, sh, hat);
         }
         h.arrow = self.arrow(s, sh, &h, aim, len(c, self.target(s)), out);
         h
@@ -635,31 +632,41 @@ impl Shots {
         }
     }
 
-    /// One word of its, by its ball, from `from` on for `life` seconds. It keeps to the side it came out on.
-    pub(super) fn say(s: &Scene<'_>, arr: &mut Img<f32>, says: &str, from: f64, life: f64) {
-        let age = s.t - from;
-        if !(0.0..life).contains(&age) {
-            return;
+    /// What it does after this shot, and for how long already (from 0 to 1).
+    fn manner(&self, sh: &Shot, t: f64) -> Option<(Manner, f64)> {
+        let k = sh.thunk.as_ref()?;
+        let u = (t - k.t - MINDS) / (2.0 * sh.beat);
+        (0.0..1.0).contains(&u).then(|| (MANNERS[sh.count % MANNERS.len()], u))
+    }
+
+    /// The hat after the shot: how it makes out that nothing has happened, or the fright when it has hit nobody at all.
+    fn mind(&self, s: &Scene<'_>, sh: &Shot, hat: &mut Hat) {
+        let side = if hat.left { -1.0 } else { 1.0 };
+        if let Some((what, u)) = self.manner(sh, s.t) {
+            let on = ss(0.0, 0.13, u) * (1.0 - ss(0.84, 1.0, u));
+            match what {
+                Manner::Hides => {
+                    hat.at.1 += 17.0 * on;
+                    hat.th += side * 0.1 * on;
+                    hat.k = (1.0 + 0.14 * on, 1.0 + 0.06 * on);
+                }
+                Manner::Whistles => {
+                    if on > 0.5 {
+                        hat.left = !hat.left;
+                    }
+                    hat.at.0 -= side * 3.0 * on;
+                    hat.th -= side * (0.26 + 0.07 * dmath::sin(TAU * 3.0 * u)) * on;
+                }
+                Manner::Lifts => lift(hat, side, u),
+            }
         }
-        let half = (text_w(says, 2) as f64 / 2.0 + 3.0, 10.0);
-        let side = half.0 + 34.0;
-        let mut ways = vec![(-side, 4.0), (side, 4.0), (0.0, -62.0)];
-        // where it and the enemy are when half of it is said
-        let (c, e) = (
-            px(s.cam(), s.was(s.k, from + 0.4 * life), R),
-            px(s.cam(), s.was(1 - s.k, from + 0.4 * life), R),
-        );
-        // under it, if that is not where the health bars are
-        if c.1 + 46.0 + half.1 < BARS {
-            ways.insert(0, (0.0, 46.0));
+        if let Some(m) = &sh.miss {
+            let u = (s.t - m.t - 0.35) / 0.5;
+            if (0.0..1.0).contains(&u) {
+                hat.at.1 -= 34.0 * dmath::sin(PI * u);
+                hat.th += side * TAU * u;
+            }
         }
-        let fruit = (e.0, e.1 - 42.0);
-        let spots: Vec<P2> = ways.iter().map(|w| (c.0 + w.0, c.1 + w.1)).collect();
-        let at = clear_spot(&spots, half, &[e, fruit, Shots::board_at(s)]);
-        let now = s.me_px();
-        let x = (now.0 + at.0 - c.0).clamp(half.0 + 2.0, bf_picture::config::W as f64 - half.0 - 2.0);
-        let k = pop(age / 0.2) * (1.0 - ss(life - 0.12, life, age));
-        word(arr, says, (x, now.1 + at.1 - c.1), 2, k, SAID, 1.0);
     }
 
     /// The scarf it shoots its sixth arrow with.
@@ -736,7 +743,7 @@ impl Act for Shots {
                 hush: e.f(8),
                 hit: e.f(9),
                 blind: e.i(10) == 1,
-                said: usize::MAX,
+                count: 0,
                 ..Shot::default()
             }),
             "ce_lock" => {
@@ -755,7 +762,7 @@ impl Act for Shots {
             }
             "ce_thunk" => {
                 let cherry = e.i(12) == 3;
-                let said = if cherry {
+                let count = if cherry {
                     self.cherries += 1;
                     self.cherries - 1
                 } else {
@@ -769,7 +776,7 @@ impl Act for Shots {
                 };
                 if let Some(s) = self.last() {
                     s.thunk = Some(th);
-                    s.said = said;
+                    s.count = count;
                 }
             }
             "ce_nail" => {
@@ -794,7 +801,6 @@ impl Act for Shots {
                     at: [e.f(3), e.f(4)],
                     nailed: e.i(7) == 1,
                     lands: e.f(10),
-                    first: e.i(11) == 1,
                 };
                 if let Some(s) = self.last() {
                     s.pop = Some(p);
@@ -1218,7 +1224,6 @@ impl Act for Shots {
                 },
             );
         }
-        let life = 2.0 * sh.beat;
         if let Some(k) = &sh.thunk {
             let e = px(s.cam(), s.was(1 - s.k, k.t), R);
             let age = (t - k.t) / 0.2;
@@ -1231,12 +1236,28 @@ impl Act for Shots {
                     star(arr, px(s.cam(), at, R), 20.0, 54.0, 8, age, (n * 89.0) as u64, WHITE);
                 }
             }
-            if sh.said != usize::MAX {
-                Shots::say(s, arr, SAYS[sh.said % SAYS.len()], k.t + 0.16, life);
+            // away from the enemy: it sweats, or it whistles
+            let c = s.me_px();
+            let side = if c.0 < s.foe_px().0 { -1.0 } else { 1.0 };
+            match self.manner(sh, t) {
+                Some((Manner::Hides, _)) => {
+                    for i in 0..3 {
+                        sweat(arr, c, side, t - k.t - MINDS - 0.1 - 0.24 * f64::from(i));
+                    }
+                }
+                Some((Manner::Whistles, _)) => {
+                    for i in 0..3 {
+                        tune(arr, c, side, t - k.t - MINDS - 0.08 - 0.21 * f64::from(i), i);
+                    }
+                }
+                _ => {}
             }
         }
         if let Some(m) = &sh.miss {
-            Shots::say(s, arr, "DANG.", m.t + 0.35, life);
+            let c = s.me_px();
+            for side in [-1.0, 1.0] {
+                sweat(arr, c, side, t - m.t - 0.38);
+            }
         }
         if let Some(p) = &sh.pop {
             let at = px(s.cam(), p.at, R);
@@ -1253,15 +1274,25 @@ impl Act for Shots {
                     [255.0, 220.0, 150.0],
                 );
             }
-            if p.first {
-                Shots::say(s, arr, "MINE!", p.t, 1.6 * sh.beat);
-            }
         }
         if let Some(u) = &sh.up
             && let Some((d, _, true)) = u.down
             && u.own
         {
-            Shots::say(s, arr, "OW.", d + 0.1, life);
+            // right through the hat
+            let age = (t - d) / 0.24;
+            if (0.0..1.0).contains(&age) {
+                star(
+                    arr,
+                    self.hat_top(s),
+                    12.0,
+                    46.0,
+                    8,
+                    age,
+                    (d * 79.0) as u64,
+                    [255.0, 236.0, 170.0],
+                );
+            }
         }
     }
 
@@ -1355,8 +1386,57 @@ pub(super) fn draw_hat(arr: &mut Img<f32>, h: &Hat) {
     );
 }
 
+/// It lifts its hat, `u` from 0 to 1: up, two little bows with it, and back on.
+pub(super) fn lift(hat: &mut Hat, side: f64, u: f64) {
+    let on = ss(0.0, 0.16, u) * (1.0 - ss(0.82, 1.0, u));
+    hat.at.0 += side * 9.0 * on;
+    hat.at.1 -= 21.0 * on;
+    hat.th += side * (0.38 + 0.2 * dmath::sin(TAU * 2.0 * u)) * on;
+}
+
+/// A note it whistles, `age` seconds old, flying up from its ball at `c`; the second of three is a pair.
+fn tune(arr: &mut Img<f32>, c: P2, side: f64, age: f64, i: i32) {
+    if !(0.0..0.75).contains(&age) {
+        return;
+    }
+    let k = pop(age / 0.12);
+    let a = 1.0 - ss(0.55, 0.75, age);
+    let at = (
+        c.0 + side * (30.0 + 26.0 * age + 5.0 * dmath::sin(9.0 * age + 2.0 * f64::from(i))),
+        c.1 - 6.0 - 74.0 * age,
+    );
+    let heads: &[f64] = if i == 1 { &[-6.0, 6.0] } else { &[0.0] };
+    // a dark edge first, or it is lost on a bright floor
+    for (w, col) in [(2.0, EDGE), (0.0, SAID[0])] {
+        for &x in heads {
+            let (hx, hy) = (at.0 + k * x, at.1);
+            oval(arr, (hx, hy), 4.4 * k + w, 3.4 * k + w, col, a);
+            line(
+                arr,
+                (hx + 3.4 * k, hy),
+                (hx + 3.4 * k, hy - 15.0 * k),
+                2.0 + 2.0 * w,
+                col,
+                a,
+            );
+        }
+        let top = at.1 - 15.0 * k;
+        if i == 1 {
+            line(arr, (at.0 - 2.6 * k, top), (at.0 + 9.4 * k, top), 3.4 + 2.0 * w, col, a);
+        } else {
+            line(
+                arr,
+                (at.0 + 3.4 * k, top),
+                (at.0 + 9.6 * k, top + 6.0 * k),
+                2.6 + 2.0 * w,
+                col,
+                a,
+            );
+        }
+    }
+}
+
 /// A drop of sweat flying off somebody at `c`: `age` seconds old.
-#[allow(dead_code)] // (the specials throw it too)
 pub(super) fn sweat(arr: &mut Img<f32>, c: P2, side: f64, age: f64) {
     if !(0.0..0.5).contains(&age) {
         return;

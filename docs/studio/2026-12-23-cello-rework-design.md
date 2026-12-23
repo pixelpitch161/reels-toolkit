@@ -15,7 +15,9 @@ a bad shot or a liar.
 3. The "feather" in its green hat is a red and cream fletching: the second arrow, in plain sight from the first picture.
    Nobody mentions it.
 4. The crosshair shakes on the FRUIT, all fight long. Only once it does not.
-5. One word per shot: a flat excuse when it hits the enemy (OOPS.), and DANG. only when it misses.
+5. It never says a word (the owner's rule of Dec 23: fighters do not speak in their attacks). What it thinks of a shot, its
+   hat shows: it hides under it, looks the other way and whistles, or lifts it to the enemy; on a miss the hat jumps and
+   turns right round. Only blows make letters (SMACK!, WHACK!), and the scoreboard (BULLSEYE!).
 6. The bow is a cello bow (black frog with a pearl eye at one end, pointed tip at the other, flat cream hair) bent like an
    archer's. Drawing it is one long low note, and the note is cut dead before the shot.
 7. The galop is not heard before the low special.
@@ -35,16 +37,17 @@ a bad shot or a liar.
   corner post. It is slapped off (SMACK), bounces off (BONK), and the third time the post leans out of the way and it flies
   over the corner. It climbs back in; its heart cracks and drops on its head. Miss: the post is the one in love, and kisses
   whoever is nearer.
-- **TAKE A BOW** (level 3, 8 to 12 beats). It throws its bow up out of the picture and tips over: BOW! The crowd bows, and
+- **TAKE A BOW** (level 3, 8 to 12 beats). It throws its bow up out of the picture and tips over, a bow. The crowd bows, and
   stays down. The enemy does not. The bow comes back wider than the ring and rolls it into the corners, down-bow, up-bow,
   until it has learned: it bows, the bow passes over its head, silence, it stands up, proud. Nobody else does. WHACK. Miss:
   the Cello stands up to see why.
 - **LAST TRY, HONEST** (once below 250 HP, 19 beats). The smallest apple of the fight, plip. It swells, three thumps, until
   nobody could miss it and the enemy lies flat under it. The Cello leans out over the ropes behind the biggest bow it has;
-  five cellos on one note; nothing. BULLSEYE! The galop at last, the crowd is up, the enemy hops about unhurt, the board
-  turns to 1. The music stops, one step before its tune climbs, for a whole bar. The crosshair slides off the apple, down, on
+  five cellos on one note; nothing. The scoreboard says BULLSEYE! The galop at last, the crowd is up, the enemy hops about
+  unhurt, the board turns to 1. The music stops, one step before its tune climbs, for a whole bar. The crosshair slides off the apple, down, on
   to the enemy, and stands dead still. The feather comes out of the hat: it is an arrow, held up for all to see. Then the
-  three notes the tune still owes: DUM, the arrow. DUM, the far corner. DUM, the two halves clap shut on it. ON PURPOSE. From then on the fruit is a cherry.
+  three notes the tune still owes: DUM, the arrow. DUM, the far corner. DUM, the two halves clap
+  shut on it. The Cello lifts its hat. From then on the fruit is a cherry.
 - **Win:** it bites into the apple, the worm too, the galop's last three notes, the tally stays (0/8; 1/8 if
   the low special hit). **Loss:** the string
   snaps, the bow goes straight (a cello bow again), the hat falls, the fruit rolls over and plops on its own head.

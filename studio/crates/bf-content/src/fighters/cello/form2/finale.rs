@@ -1,5 +1,5 @@
 //! The end of a fight, drawn. It won: the fruit it has aimed at all fight long is its at last. It takes a bite, the worm
-//! takes a bite, the worm shows the white flag, it takes a bite. OOPS. It lost: its bow springs straight and is a cello's bow
+//! takes a bite, the worm shows the white flag, it takes a bite, and there is nothing left of the worm's house. It lost: its bow springs straight and is a cello's bow
 //! again, its hat falls on the floor, the fruit rolls over and plops down on the hat, and then the arrow comes down out of
 //! the sky and hits the fruit. The board counts it.
 //!
@@ -18,7 +18,7 @@ use super::kit::{Arrow, Bow, EDGE, Put, STD, Tip, dirp, lerp_a, quiver, sprite};
 use super::pen::{
     P2, W2, arc, dist, dust_ring, lerp, lerp_p, pop, put, px, rnd, round, shadow, spring, ss, star, word,
 };
-use super::shot::{SAID, Shots, draw_fruit, draw_hat};
+use super::shot::{SAID, Shots, draw_fruit, draw_hat, sweat};
 
 /// How far beside the ball the fruit is put down to be eaten (pixels), how large its worm is.
 const BESIDE: f64 = 66.0;
@@ -111,7 +111,7 @@ pub(super) struct Finale {
     foe: W2,
     /// Which side of it the fruit is put down on: 1 the right one.
     side: f64,
-    /// The three bites (the second is left out when there is no time for it), OOPS, the white flag.
+    /// The three bites (the second is left out when there is no time for it), when it sees that all of it is gone, the white flag.
     bites: Vec<f64>,
     oops: f64,
     flag: f64,
@@ -335,7 +335,12 @@ impl Finale {
                 hat.at.1 += 2.0 * s.ball_r(s.me) * (1.0 - ball.sy);
                 hat.th += 0.5 * (1.0 - ball.sx) * self.side;
             }
-            for (at, up) in self.bites.iter().map(|&b| (b, 9.0)).chain([(self.flag, 17.0)]) {
+            for (at, up) in self
+                .bites
+                .iter()
+                .map(|&b| (b, 9.0))
+                .chain([(self.oops, 15.0), (self.flag, 17.0)])
+            {
                 let v = (age - at) / 0.3;
                 if (0.0..1.0).contains(&v) {
                     hat.at.1 -= up * dmath::sin(PI * v);
@@ -608,11 +613,9 @@ impl Finale {
                 );
             }
         }
-        let u = age - self.oops;
-        if u >= 0.0 {
-            let life = (self.glide - 0.2 - self.oops).min(2.4);
-            let k = pop(u / 0.2) * (1.0 - ss(life - 0.14, life, u));
-            word(arr, "OOPS.", (c.0, 344.0), 3, k, SAID, 1.0);
+        // all gone, and somebody lived in there
+        for side in [-1.0, 1.0] {
+            sweat(arr, c, side, age - self.oops);
         }
         // it is all right: it has a new home
         if let Some(hat) = h.hat.filter(|_| age >= self.flag + 0.1) {

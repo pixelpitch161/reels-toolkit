@@ -1,4 +1,4 @@
-//! TAKE A BOW, the Cello's level 3 special. It throws its bow up out of the picture, and tips over: BOW! The whole crowd
+//! TAKE A BOW, the Cello's level 3 special. It throws its bow up out of the picture, and tips over, a bow. The whole crowd
 //! bows, and stays down. The enemy does not. The bow comes back wider than the ring and sweeps across it, down-bow and
 //! up-bow, and rolls the enemy into the corners like dough, until it has learned ([`Bow::n`] strokes, by its dice): then
 //! it bows too, and the bow passes over its head. It stands up again, proud. Nobody else does. The bow comes back.
@@ -9,7 +9,7 @@
 //! The bow lies up and down the picture and moves across it: [`bar`].
 //!
 //! Events: `ceb_start` (when, how many strokes it takes, from which side the first comes: -1 the left, 1 the right);
-//! `ceb_call` (which BOW!); `ceb_touch` (which stroke, x, y); `ceb_rope` (which stroke, x, y); `ceb_over` (the enemy
+//! `ceb_call` (which call to bow); `ceb_touch` (which stroke, x, y); `ceb_rope` (which stroke, x, y); `ceb_over` (the enemy
 //! bows, x, y); `ceb_proud` (it stands up, x, y); `ceb_whack` (on whom: 0 the enemy, 1 the Cello, x, y, to x, y, when);
 //! `ceb_end`. Hits: `bow`, `bow_rope`, `whack`, `whack_rope`.
 
@@ -22,7 +22,7 @@ use crate::geom::{self, V2};
 
 /// The beat of the bar it starts on.
 pub const STARTS: [i64; 1] = [0];
-/// Beats from the start: the first BOW!, the first stroke comes in.
+/// Beats from the start: the first call to bow, the first stroke comes in.
 pub const CALL: f64 = 2.0;
 pub const STROKE: f64 = 3.0;
 /// Where a stroke starts and ends, across the picture (ring units, for one that goes right).
@@ -126,7 +126,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         end(f, k, geom::scale(f.balls[o].p, -1.0), 0.0);
         return;
     }
-    // the last BOW! is the one the enemy obeys; the blow comes three beats after it
+    // the last call is the one the enemy obeys; the blow comes three beats after it
     let strokes = if b.slipped { 1 } else { b.n };
     let obeys = STROKE + 2.0 * strokes as f64;
     let whack = obeys + 2.0;

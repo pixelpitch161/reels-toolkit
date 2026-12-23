@@ -614,9 +614,9 @@ impl Love {
         );
     }
 
-    /// A word by the ball `kk`, from `from` on for `life` seconds.
+    /// The noise a blow makes, by the ball `kk`, from `from` on for `life` seconds.
     #[allow(clippy::too_many_arguments)]
-    fn say(&self, s: &Scene<'_>, o: &One, arr: &mut Img<f32>, says: &str, kk: usize, from: f64, life: f64) {
+    fn noise(&self, s: &Scene<'_>, o: &One, arr: &mut Img<f32>, says: &str, kk: usize, from: f64, life: f64) {
         let age = s.t - from;
         if !(0.0..life).contains(&age) {
             return;
@@ -1296,7 +1296,7 @@ impl Act for Love {
                     ink(b'Y'),
                 );
             }
-            self.say(s, o, arr, "SMACK!", foe, t + 0.02, 1.15 * o.beat);
+            self.noise(s, o, arr, "SMACK!", foe, t + 0.02, 1.15 * o.beat);
         }
         if let Some(t) = o.bonk {
             let c = px(s.cam(), o.foot, R);
@@ -1304,13 +1304,13 @@ impl Act for Love {
             if (0.0..1.0).contains(&age) {
                 star(arr, (c.0 - 18.0 * side, c.1), 18.0, 60.0, 10, age, seed + 9, ink(b'Y'));
             }
-            self.say(s, o, arr, "BONK!", foe, t + 0.02, 1.1 * o.beat);
+            self.noise(s, o, arr, "BONK!", foe, t + 0.02, 1.1 * o.beat);
         }
         if o.heart.is_some() {
             self.draw_heart(s, o, arr);
         }
         if let Some(t) = o.plonk {
-            self.say(s, o, arr, "PLONK!", foe, t + 0.02, 1.1 * o.beat);
+            self.noise(s, o, arr, "PLONK!", foe, t + 0.02, 1.1 * o.beat);
         }
         if let Some((whom, when, _)) = o.kiss {
             self.draw_kiss(s, o, arr);
@@ -1318,7 +1318,6 @@ impl Act for Love {
                 let kk = if whom == 1 { s.k } else { foe };
                 let c = px(s.cam(), s.was(kk, when), R);
                 burst(arr, (c.0, c.1 - 16.0), s.t - when, 9, 50.0, seed + 11);
-                self.say(s, o, arr, "MWAH!", kk, when, 1.2 * o.beat);
             }
         }
     }

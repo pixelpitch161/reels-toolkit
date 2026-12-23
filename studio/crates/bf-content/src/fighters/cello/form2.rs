@@ -141,12 +141,17 @@ impl Tell {
 
     fn hands(&self, s: &Scene<'_>) -> Hands {
         let fight = |s: &Scene<'_>| self.first(|a| a.hands(s)).unwrap_or_else(|| shot::Shots::walk(s));
-        if self.finale.age(s.f.t).is_none() {
-            return fight(s);
+        let mut h = if self.finale.age(s.f.t).is_none() {
+            fight(s)
+        } else {
+            let then = self.then(s);
+            let kind = self.fruit(&then).map_or(0, |f| f.kind);
+            self.finale.holds(s, &then, fight(&then), kind)
+        };
+        if let Some(hat) = h.hat.as_mut().filter(|_| !self.finale.strewn(s.f.t)) {
+            self.last.thanks(s.t, hat);
         }
-        let then = self.then(s);
-        let kind = self.fruit(&then).map_or(0, |f| f.kind);
-        self.finale.holds(s, &then, fight(&then), kind)
+        h
     }
 
     fn fruit(&self, s: &Scene<'_>) -> Option<Fruit> {

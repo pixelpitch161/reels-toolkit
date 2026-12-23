@@ -1310,7 +1310,7 @@ fn runs(f: &mut Fight, k: usize) {
     }
 }
 
-/// MINE!: the arrow comes out, and the two fly apart.
+/// The arrow comes out, and the two fly apart.
 fn pop(f: &mut Fight, k: usize, at: V2, u: V2, nailed: bool) {
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);

@@ -22,7 +22,7 @@ use crate::fighters::bass_oboe::sound::foley as body;
 use crate::fighters::horn::sound::snap;
 
 /// Seconds from the end of the freeze, at the picture's own pace: the fruit is put down in front of it, its three bites,
-/// OOPS., the worm's white flag.
+/// "uh-oh", the worm's white flag.
 const SERVED: f64 = 2.06;
 const BITES: [f64; 3] = [2.75, 4.1, 5.5];
 const OOPS: f64 = 6.5;
