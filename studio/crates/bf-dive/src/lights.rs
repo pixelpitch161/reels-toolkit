@@ -28,11 +28,15 @@ impl Lights {
     }
 
     fn switch(&mut self, beat: f64, who: usize, slot: Slot, on: bool) {
-        let lit = &mut self.lit[who][slot as usize];
-        if *lit != on {
-            *lit = on;
-            self.list.push(Light { beat, who, slot, on });
+        if self.lit[who][slot as usize] == on {
+            return;
         }
+        self.lit[who][slot as usize] = on;
+        // (the hits of a move aren't played in the order of their time, but a light goes on before it goes dark)
+        let its = |l: &&Light| l.who == who && l.slot == slot;
+        let last = self.list.iter().rev().find(its);
+        let beat = last.map_or(beat, |l| beat.max(l.beat));
+        self.list.push(Light { beat, who, slot, on });
     }
 
     /// From now on `who` may play `slot`.
@@ -71,7 +75,7 @@ impl Lights {
 
     /// `who` is out: all of its lights go dark, and none it would have got a moment later comes up.
     pub fn out(&mut self, beat: f64, who: usize) {
-        self.list.retain(|l| l.who != who || l.beat <= beat);
+        self.list.retain(|l| l.who != who || l.beat < beat);
         for slot in Slot::ALL {
             let last = self.list.iter().rev().find(|l| l.who == who && l.slot == slot);
             self.lit[who][slot as usize] = last.is_some_and(|l| l.on);

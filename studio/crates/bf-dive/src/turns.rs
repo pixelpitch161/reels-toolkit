@@ -305,7 +305,7 @@ impl Fight {
     }
 
     /// Whether nothing comes of a thing any more.
-    fn is_over(&self, thing: &Thing) -> bool {
+    pub fn is_over(&self, thing: &Thing) -> bool {
         let time_up = match thing.kind {
             ThingKind::Hive { until, .. } | ThingKind::Spout { until, .. } => until <= self.now.sn,
             _ => false,

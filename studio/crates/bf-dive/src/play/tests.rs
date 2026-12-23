@@ -4,8 +4,7 @@ use super::*;
 use crate::clock::Clock;
 use crate::lineup::{Kind, Start};
 use crate::luck::TestGame;
-use crate::record::Plant;
-use crate::record::Sign;
+use crate::record::{Plant, Sign};
 use crate::setup::Pick;
 use crate::stage::Sq;
 
@@ -100,9 +99,6 @@ fn as_the_test_game_plays_it() {
     for (i, case) in Case::all().into_iter().enumerate() {
         let m = case.play();
         let lines = lines(&m);
-        if let Ok(dir) = std::env::var("DIVE_LINES") {
-            std::fs::write(format!("{dir}/{i}.txt"), lines.join("\n") + "\n").unwrap();
-        }
         let hash = lines
             .iter()
             .flat_map(|l| l.bytes().chain(*b"\n"))

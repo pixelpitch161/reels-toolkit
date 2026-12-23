@@ -27,19 +27,22 @@ struct Times {
 
 /// Plays a whole fight. The same set-up always gives the same match.
 pub fn run(setup: &Setup) -> Match {
+    begin(setup).play()
+}
+
+/// A fight before its first turn: the seed says who starts, and is all of its luck.
+fn begin(setup: &Setup) -> Game<'_> {
     let mut rng = Generator::new(setup.seed);
     let order = rng.permutation(setup.sides.len());
+    let order = order.into_iter().map(|side| side as u8).collect();
     let clock = &setup.clock;
+    let in_time = |n: &u32| clock.t_hit(*n) <= VIDEO + 1e-9;
     let times = Times {
         lv2: clock.first_turn(LV2_AT),
         lv3: clock.first_turn(LV3_AT),
-        last: (1..)
-            .take_while(|&n| clock.t_hit(n) <= VIDEO + 1e-9)
-            .last()
-            .unwrap_or(1),
+        last: (1..).take_while(in_time).last().unwrap_or(1),
     };
-    let order = order.into_iter().map(|side| side as u8).collect();
-    Game::new(setup, order, times, Box::new(rng)).play()
+    Game::new(setup, order, times, Box::new(rng))
 }
 
 /// A fight, and what is remembered from turn to turn.
@@ -47,12 +50,16 @@ struct Game<'a> {
     setup: &'a Setup,
     fight: Fight,
     times: Times,
+    /// The number of the next hit.
+    n: u32,
     /// The sides in the order they take turns.
     order: Vec<u8>,
+    /// How many turns the sides have had, those of a side that is out counted.
+    place: usize,
     /// Who of every side had the last turn.
     last: Vec<Option<usize>>,
     /// Whether the last turn of every side was an LV2 or LV3: then the next one is a normal hit, or LOW.
-    special: Vec<bool>,
+    rests: Vec<bool>,
     /// Who did nobody any harm on its last turn.
     bold: [bool; HEADS],
     /// Every special played, in order.
@@ -68,8 +75,10 @@ impl<'a> Game<'a> {
             setup,
             fight: Fight::new(setup, Tape::new(luck)),
             times,
+            n: 1,
+            place: 0,
             last: vec![None; order.len()],
-            special: vec![false; order.len()],
+            rests: vec![false; order.len()],
             order,
             bold: [false; HEADS],
             played: Vec::new(),
@@ -78,17 +87,9 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Plays all of it, turn by turn.
+    /// Plays all of it.
     fn play(mut self) -> Match {
-        let (mut n, mut place) = (1, 0);
-        while n <= self.times.last && self.winner().is_none() && self.fight.living().first().is_some() {
-            let side = self.order[place % self.order.len()];
-            place += 1;
-            let Some(me) = self.whose_turn(side) else { continue };
-            if self.turn(me, n) {
-                n += 1;
-            }
-        }
+        while self.next_turn() {}
         self.record()
     }
 
@@ -100,61 +101,84 @@ impl<'a> Game<'a> {
         alone.then(|| self.fight.field.side[first])
     }
 
-    /// The next one of a side after the one who had its last turn.
-    fn whose_turn(&mut self, side: u8) -> Option<usize> {
-        let its = self.fight.living().only(|v| self.fight.field.side[v] == side);
-        let last = &mut self.last[usize::from(side)];
-        let next = its.into_iter().find(|&v| last.is_some_and(|l| v > l)).or(its.first())?;
-        *last = Some(next);
-        Some(next)
+    /// Whose turn it is: the next side's next one after who had its last turn.
+    fn whose_turn(&mut self) -> Option<usize> {
+        for _ in 0..self.order.len() {
+            let side = self.order[self.place % self.order.len()];
+            self.place += 1;
+            let its = self.fight.living().only(|v| self.fight.field.side[v] == side);
+            let last = &mut self.last[usize::from(side)];
+            let next = its.into_iter().find(|&v| last.is_some_and(|l| v > l));
+            if let Some(me) = next.or(its.first()) {
+                *last = Some(me);
+                return Some(me);
+            }
+        }
+        None
     }
 
-    /// The turn of `me`, with the hit of number `n`; whether it took its bar.
-    fn turn(&mut self, me: usize, n: u32) -> bool {
+    /// Plays one turn; `false` when the fight is over.
+    fn next_turn(&mut self) -> bool {
+        if self.n > self.times.last || self.winner().is_some() {
+            return false;
+        }
+        let Some(me) = self.whose_turn() else { return false };
+        self.start(me);
         let fight = &mut self.fight;
-        let hit = 4.0 * f64::from(n);
+        let side = fight.field.side[me];
+        let mut turn = Turn {
+            sn: fight.now.sn.into(),
+            n: self.n,
+            who: me,
+            side,
+            play: Play::Missed,
+            steps: 0,
+        };
+        // Nobody waits for a missed turn: the next fighter hits on the same beat.
+        if fight.of(me).freeze && fight.alive(me) {
+            fight.skip_turn(me);
+            self.rests[usize::from(side)] = false;
+        } else if fight.alive(me) {
+            self.act(me, &mut turn);
+            self.n += 1;
+        }
+        self.turns.push(turn);
+        true
+    }
+
+    /// The turn of `me` starts, three beats before its hit.
+    fn start(&mut self, me: usize) {
+        let fight = &mut self.fight;
         fight.now.sn += 1;
-        // A round ago it was the same one's turn, or nearly.
-        let round = fight.living().len();
         self.stood.push(fight.snapshot());
-        fight.now.before = self.stood[self.stood.len().saturating_sub(1 + round)];
-        fight.set_time(hit - 3.0);
+        let a_round_ago = self.stood.len().saturating_sub(1 + fight.living().len());
+        fight.now.before = self.stood[a_round_ago];
+        fight.set_time(hit_time(self.n) - 3.0);
         for (slot, first) in [(Slot::Lv2, self.times.lv2), (Slot::Lv3, self.times.lv3)] {
-            if n == first {
+            if self.n == first {
                 fight.open(slot);
             }
         }
         fight.start_turn(me);
-        let play = if !fight.alive(me) {
-            Play::Missed
-        } else if fight.of(me).freeze {
-            fight.skip_turn(me);
-            self.special[usize::from(fight.field.side[me])] = false;
-            Play::Missed
-        } else {
-            return self.act(me, n, hit);
-        };
-        self.write_turn(me, n, play, 0);
-        false
     }
 
     /// `me` makes up its mind, walks and hits.
-    fn act(&mut self, me: usize, n: u32, hit: f64) -> bool {
-        let side = usize::from(self.fight.field.side[me]);
+    fn act(&mut self, me: usize, turn: &mut Turn) {
+        let hit = hit_time(self.n);
         let fight = &mut self.fight;
-        // The last special of another side that says something without the rest of its fighter's kit.
+        let rests = &mut self.rests[usize::from(turn.side)];
+        // The last special of another side that is more than a help for its own.
         let heard = self.played.iter().rev().find(|&&(v, slot)| {
             let act = fight.act(v, slot);
             fight.against(me, v) && !matches!(act, Act::Copy | Act::Guard(_))
         });
         fight.now.heard = heard.copied();
-        let specials = fight.specials(me, self.special[side]);
-        let plan = fight.choose(me, &specials, self.bold[me]);
+        let plan = fight.choose(me, &fight.specials(me, *rests), self.bold[me]);
         let slot = plan.play.map(|(slot, _)| slot);
         fight.note(|_| What::Turn { who: me, slot });
-        let steps = plan.path.len() as u8;
+        turn.steps = plan.path.len() as u8;
         fight.walk(me, plan.path, hit);
-        if steps > 0 && fight.alive(me) {
+        if turn.steps > 0 && fight.alive(me) {
             fight.set_time(hit - 0.5);
             for foe in fight.foes(me) {
                 if fight.of(foe).skank && fight.apart(me, foe) <= 1 {
@@ -164,11 +188,10 @@ impl<'a> Game<'a> {
         }
         if !fight.alive(me) {
             fight.end_turn(me);
-            self.write_turn(me, n, Play::Missed, steps);
-            return true;
+            return;
         }
         fight.set_time(hit);
-        fight.now.steps = steps;
+        fight.now.steps = turn.steps;
         let before = fight.snapshot();
         if let Some((slot, aim)) = plan.play {
             fight.strike(me, slot);
@@ -177,30 +200,17 @@ impl<'a> Game<'a> {
             fight.now.hitting = false;
             if slot.special() {
                 self.played.push((me, slot));
-            }
-            if slot == Slot::Ability {
+            } else {
                 fight.run_on(me, hit);
             }
         }
-        self.special[side] = matches!(slot, Some(Slot::Lv2 | Slot::Lv3));
+        turn.play = slot.map_or(Play::Walk, Play::Move);
+        *rests = matches!(slot, Some(Slot::Lv2 | Slot::Lv3));
         let hurt = |v: usize| fight.against(me, v) && fight.hp(v) < before.hp[v];
         let harmless = !(0..fight.field.heads).any(hurt);
         self.bold[me] = harmless && !slot.is_some_and(Slot::special);
         fight.now.steps = 0;
         fight.end_turn(me);
-        self.write_turn(me, n, slot.map_or(Play::Walk, Play::Move), steps);
-        true
-    }
-
-    fn write_turn(&mut self, who: usize, n: u32, play: Play, steps: u8) {
-        self.turns.push(Turn {
-            sn: self.fight.now.sn.into(),
-            n,
-            who,
-            side: self.fight.field.side[who],
-            play,
-            steps,
-        });
     }
 
     /// The whole fight for the record.
@@ -249,5 +259,13 @@ impl<'a> Game<'a> {
     }
 }
 
+/// The fight's own time turn `n` hits at, in beats ([`crate::tape`]).
+fn hit_time(n: u32) -> f64 {
+    4.0 * f64::from(n)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod random;

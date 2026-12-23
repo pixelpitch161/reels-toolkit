@@ -127,6 +127,25 @@ impl Tape {
     }
 }
 
+/// What the tests look at after every turn.
+#[cfg(test)]
+impl Tape {
+    /// The signs that are up on `who`.
+    pub fn up(&self, who: usize) -> &[Sign] {
+        &self.up[who]
+    }
+
+    /// Everything set up that is still there: whose, as the record says it, and its number.
+    pub fn still_there(&self) -> impl Iterator<Item = (usize, &Plant, u16)> {
+        self.open.iter().map(|o| (o.thing.by.into(), &o.plant, o.thing.id))
+    }
+
+    /// What is written down so far, in the order it was played.
+    pub fn log(&self) -> &[Event] {
+        &self.log
+    }
+}
+
 impl ThingKind {
     /// How the record says it.
     fn plant(self, field: &Field) -> Plant {
@@ -214,10 +233,12 @@ impl Fight {
 
     /// Writes down a cable between two fighters; that is the sign on them, too.
     pub fn show_cable(&mut self, a: usize, b: usize, by: usize) {
+        let ends = self.living().only(|v| v == a || v == b);
         if let Some(tape) = &mut self.tape {
             tape.write(What::Link { a, b, by });
-            tape.now_up(a, Sign::Link);
-            tape.now_up(b, Sign::Link);
+            for v in ends {
+                tape.now_up(v, Sign::Link);
+            }
         }
     }
 

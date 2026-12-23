@@ -367,6 +367,8 @@ impl Fight {
             self.queen_leaves(usize::from(w));
         }
         self.on(v, Sign::Queen, 0, me);
+        // (`me` may have gone out over the hit that came with it)
+        self.queen_leaves(v);
     }
 
     /// A queen has left `v`: the sign goes, unless another one still stings it.
