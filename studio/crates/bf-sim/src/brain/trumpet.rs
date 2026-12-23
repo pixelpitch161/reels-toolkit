@@ -130,8 +130,8 @@ const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 1.9;
-pub(crate) const FRAIL: f64 = 1.3;
+pub(crate) const TUNE: f64 = 2.0;
+pub(crate) const FRAIL: f64 = 1.35;
 const DMG_ROLL: f64 = 2.4;
 const DMG_YANK: f64 = 1.2;
 const DMG_TA: f64 = 1.1;

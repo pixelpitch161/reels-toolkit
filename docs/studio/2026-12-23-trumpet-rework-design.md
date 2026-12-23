@@ -84,12 +84,15 @@ If the enemy gets out from under the crown, the crown rolls after it on its edge
 
 ## The ends, and the VS card
 
-- **It wins**: it stays in the deepest bow it has. The carpet unrolls towards the viewer, over the loser. A tiny bald
-  king toddles along it, takes back his crown (or brings his own) and puts it on; it swallows him, and a crown on two
-  little feet walks out of the picture. The carpet was never for you.
-- **It loses**: its last carpet rolls to the winner's feet. The fanfare cracks: mi, re ... and the winner's own
-  instrument plays the last note. The crown comes down on the winner, and fits.
-- **VS card**: its carpet rolls over the dividing line and bumps into the enemy's side.
+- **It wins**: the loser flies and lands, and a carpet unrolls over it: a bump under the carpet, with stars round it. The
+  herald blows its fanfare beside it and bows. A tiny bald king in a purple robe toddles along the carpet, takes back his
+  crown (or brings his own) and puts it on; it swallows him. A crown on two little feet walks off the edge of the ring,
+  falls, sits there for a moment, and walks round the ring instead. The carpet was never for you.
+- **It loses**: its last carpet rolls to the winner's feet. Its trumpet, left lying there, cracks two notes, mi, re ...
+  and the winner's own instrument plays the last one while two gloves put the crown on the winner. It fits. (A winner
+  that makes a picture of the loser's end itself only gets the crown.)
+- **VS card**: crowns on its panel, the feather on the ball, and its carpet rolls over the dividing line and bumps into
+  the enemy's side.
 
 ## The tune
 
@@ -104,3 +107,4 @@ Written from memory, checked against nothing.
 - Picture and sound: `bf-content/src/fighters/trumpet/herald*`, `herald_sound*`, times of the ends in `when.rs`.
 - Targets, measured over every opponent before anything was drawn: the roll and the TAAA each land in 7 of 10 phrases;
   bars in which nothing happens under 35%; the enemy without control of itself under 30% of the fight.
+- Balance as built: `TUNE` 2.0, `FRAIL` 1.35 (the numbers are in HANDOFF.md).

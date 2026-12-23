@@ -41,7 +41,7 @@ impl Plan<'_> {
             "tp_laid" => {
                 self.thing("flap", t, foley::flap(1.0, seed), 0.7);
             }
-            "tp_log" => self.log(t, num(e, 5) - t, seed)?,
+            "tp_log" => self.log_roll(t, num(e, 5) - t, seed)?,
             "tp_grip" => self.grip(t, num(e, 6), later)?,
             "tp_yank" => self.yank(e, later)?,
             "tp_ta" => self.blow(e, later)?,
@@ -122,7 +122,7 @@ impl Plan<'_> {
     }
 
     /// It runs on its own roll, `secs` long: eight quick feet, and the horn as quick, with its nose in the air.
-    fn log(&mut self, t: f64, secs: f64, seed: u64) -> Result<(), MusicError> {
+    fn log_roll(&mut self, t: f64, secs: f64, seed: u64) -> Result<(), MusicError> {
         let beat = self.beat;
         let secs = secs.clamp(0.25 * beat, 2.0 * beat);
         self.bed("rumble", t, foley::rumble(secs, 9.0, (1.0, 0.4), seed), 0.45, t + secs);

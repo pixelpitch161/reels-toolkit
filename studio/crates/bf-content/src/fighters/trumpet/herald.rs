@@ -151,7 +151,8 @@ impl Herald {
 
     /// Whether the enemy had the crown on when the fight was over.
     fn had(&self, p: &PictureCtx) -> bool {
-        self.worn.crowned(p.t_ko)
+        // (the knock that makes it fit may be the K.O.: the same moment, but for the last digits)
+        self.worn.crowned(p.t_ko + 0.02)
     }
 
     /// What it does with its gloves and its trumpet.
