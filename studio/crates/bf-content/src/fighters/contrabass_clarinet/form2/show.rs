@@ -170,14 +170,15 @@ pub(super) struct Kraken {
     pub grab: Option<(f64, W2, bool)>,
     pub slams: Vec<(f64, W2)>,
     pub horn: Option<f64>,
-    pub fling: Option<f64>,
+    /// When it throws what it holds, and from over which place.
+    pub fling: Option<(f64, W2)>,
     pub end: f64,
 }
 
 impl Kraken {
     /// When its arms let go of everything.
     pub fn lets_go(&self, beat: f64) -> f64 {
-        self.fling.or(self.horn).unwrap_or(self.end - 1.5 * beat).min(self.end)
+        self.fling.map(|q| q.0).or(self.horn).unwrap_or(self.end - 1.5 * beat).min(self.end)
     }
 }
 
@@ -457,7 +458,7 @@ impl Show {
                     m.horn = Some(q.t);
                     self.toots.push((q.t, 0, q.t + 2.0 * self.beat));
                 }
-                "kcf_fling" => m.fling = Some(q.f(7)),
+                "kcf_fling" => m.fling = Some((q.f(7), [q.f(3), q.f(4)])),
                 _ => {}
             }
         }

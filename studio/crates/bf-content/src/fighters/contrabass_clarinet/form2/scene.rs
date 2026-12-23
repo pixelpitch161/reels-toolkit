@@ -715,9 +715,16 @@ impl Second {
             let lets_go = if got { m.lets_go(beat) } else { t + 0.3 * beat };
             let there = go(r, t - 0.8 * beat, t) * (1.0 - go(r, lets_go, lets_go + 0.9 * beat));
             // (after it has let go it goes home from where it was)
-            let held = if r < lets_go && r >= t && got { ball } else { a_place(m, f.cam, lets_go, first) };
+            let held = if (t..lets_go).contains(&r) && got {
+                ball
+            } else {
+                m.fling.map_or(first, |(tf, q)| {
+                    let c = px(f.cam, q, R);
+                    (c.0, c.1 - s.pose(tf - 0.04).foe_z * (px(f.cam, q, 0.0).1 - px(f.cam, q, 1.0).1))
+                })
+            };
             if there > 0.01 {
-                let c = mix(hides, if r < t { ball_or(got, ball, first) } else { held }, there);
+                let c = mix(hides, if r < t && got { ball } else { held }, there);
                 kraken::hold(&mut a.behind, &mut a.before, c, from);
             }
         }
@@ -810,15 +817,3 @@ impl Second {
 const FALLS: f64 = 0.42;
 const UP_AGAIN: f64 = 1.7;
 const GIANT: f64 = 1.9;
-
-fn ball_or(got: bool, ball: P2, first: P2) -> P2 {
-    if got { ball } else { first }
-}
-
-/// Where the arm was when it let go: at the last slam, or where it grabbed.
-fn a_place(m: &show::Kraken, cam: &Cam, _t: f64, first: P2) -> P2 {
-    m.slams.last().map_or(first, |q| {
-        let c = px(cam, q.1, R);
-        (c.0, c.1 - 40.0)
-    })
-}
