@@ -9,7 +9,7 @@ use crate::clock::{LV2_AT, LV3_AT, VIDEO};
 use crate::kit::Slot;
 use crate::luck::Luck;
 use crate::moves::Act;
-use crate::record::{Cause, Event, FighterInfo, Match, Out, Play, Turn, What};
+use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
 use crate::setup::Setup;
 use crate::state::{Fight, HEADS, Snapshot};
 use crate::tape::Tape;

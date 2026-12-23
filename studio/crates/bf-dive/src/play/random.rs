@@ -6,7 +6,7 @@ use super::*;
 use crate::clock::{Clock, hit_beat};
 use crate::kit::KITS;
 use crate::lineup::{Kind, Start, dice};
-use crate::record::{How, Light, Plant, Sign, Stop};
+use crate::record::{Cause, How, Light, Plant, Sign, Stop};
 use crate::setup::Pick;
 use crate::stage::{Stage, that_fit};
 use crate::state::HEALTH;
