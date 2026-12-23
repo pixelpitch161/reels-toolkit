@@ -1,0 +1,307 @@
+//! What only the fight that is really played has: luck, the time, and everything that is written down for the record.
+//!
+//! Hits lead up to the big beat or ring on after it, so things are not written down in the order of their time; the
+//! record sorts them. "Now" in this crate means: in the order they are played.
+
+use crate::kit::Slot;
+use crate::lights::Lights;
+use crate::luck::Luck;
+use crate::record::{Event, Light, Plant, Sign, What};
+use crate::state::{Field, Fight, HEADS, Thing, ThingKind};
+
+/// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
+const CARD: f64 = 4.0;
+
+/// Something set up that is still there.
+struct Open {
+    thing: Thing,
+    plant: Plant,
+}
+
+/// Luck, time and the log of a fight.
+pub(crate) struct Tape {
+    /// Its random numbers.
+    pub luck: Box<dyn Luck>,
+    /// Which specials are ready.
+    pub lights: Lights,
+    /// The turn being played, missed ones counted.
+    sn: u32,
+    /// The fight's time in beats: turn `n` hits at `4 * n`.
+    t: f64,
+    /// How much later the hit being played comes (below 0: sooner).
+    later: f64,
+    log: Vec<Event>,
+    /// Every sign that is up, on everyone.
+    up: [Vec<Sign>; HEADS],
+    /// Everything set up that is still there.
+    open: Vec<Open>,
+    planted: u16,
+}
+
+impl Tape {
+    /// An empty one that takes its luck from `luck`.
+    pub fn new(luck: Box<dyn Luck>) -> Tape {
+        Tape {
+            luck,
+            lights: Lights::default(),
+            sn: 0,
+            t: 0.0,
+            later: 0.0,
+            log: Vec::new(),
+            up: Default::default(),
+            open: Vec::new(),
+            planted: 0,
+        }
+    }
+
+    /// The video's beat just now.
+    pub fn beat(&self) -> f64 {
+        (self.t + self.later) + CARD
+    }
+
+    fn write(&mut self, what: What) {
+        let (beat, sn) = (self.beat(), self.sn);
+        self.log.push(Event { beat, sn, what });
+    }
+
+    fn on(&mut self, who: usize, sign: Sign, n: u8, by: usize) {
+        // (a shield takes the place of another one)
+        let shield = |s: &Sign| matches!(s, Sign::Shield(_));
+        let old = self.up[who]
+            .iter()
+            .copied()
+            .find(|s| shield(&sign) && shield(s) && *s != sign);
+        if let Some(old) = old {
+            self.off(who, old);
+        }
+        let by = Some(by);
+        self.write(What::On { who, sign, n, by });
+        self.now_up(who, sign);
+    }
+
+    fn now_up(&mut self, who: usize, sign: Sign) {
+        if !self.up[who].contains(&sign) {
+            self.up[who].push(sign);
+        }
+    }
+
+    fn off(&mut self, who: usize, sign: Sign) {
+        if let Some(i) = self.up[who].iter().position(|&s| s == sign) {
+            self.up[who].remove(i);
+            self.write(What::Off { who, sign });
+        }
+    }
+
+    /// Takes a thing off the list of those that are still there.
+    fn close(&mut self, id: u16) -> Option<Open> {
+        let i = self.open.iter().position(|o| o.thing.id == id)?;
+        Some(self.open.remove(i))
+    }
+
+    fn gone(&mut self, id: u16) {
+        if let Some(Open { thing, plant }) = self.close(id) {
+            self.write(What::Gone {
+                by: thing.by.into(),
+                what: plant,
+            });
+        }
+    }
+
+    /// `who` is out: with that every sign on it ends, and everything that sits on it or needs it is gone.
+    fn out(&mut self, who: usize, by: Option<usize>) {
+        self.write(What::Out { who, by });
+        self.up[who].clear();
+        let its = |t: &Thing| usize::from(t.by) == who && t.kind.needs_its_owner();
+        let gone = |t: &Thing| t.kind.on() == Some(who) || its(t);
+        let all = self.open.iter().map(|o| o.thing);
+        for thing in all.filter(gone).collect::<Vec<_>>() {
+            self.gone(thing.id);
+        }
+        self.lights.out(self.beat(), who);
+    }
+
+    /// The log and the lights, in time order.
+    pub fn finished(mut self) -> (Vec<Event>, Vec<Light>) {
+        self.log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        (self.log, self.lights.list())
+    }
+}
+
+impl ThingKind {
+    /// How the record says it.
+    fn plant(self, field: &Field) -> Plant {
+        match self {
+            ThingKind::Pop { on } => Plant::Pop { on: on.into() },
+            ThingKind::Chord { on } => Plant::Chord { on: on.into() },
+            ThingKind::Coil { on, .. } => Plant::Coil { on: on.into() },
+            ThingKind::Echo { row, .. } => Plant::Echo {
+                sq: row.map(|r| field.sqs(r)),
+            },
+            ThingKind::Beam { row } => Plant::Beam { sq: field.sqs(row) },
+            ThingKind::Buzz => Plant::Buzz,
+            ThingKind::Pool { at } => Plant::Pool {
+                at: field.sq(at.into()),
+            },
+            ThingKind::Years { squares } => Plant::Years { sq: field.sqs(squares) },
+            ThingKind::Kettle { at, slid } => Plant::Kettle {
+                at: field.sq(at.into()),
+                slid,
+            },
+            ThingKind::Hive { at, until } => Plant::Hive {
+                at: field.sq(at.into()),
+                until: until.into(),
+            },
+            ThingKind::Spout { at, until } => Plant::Spout {
+                at: field.sq(at.into()),
+                until: until.into(),
+            },
+            ThingKind::Spring => Plant::Spring,
+        }
+    }
+}
+
+impl Fight {
+    /// Sets the time to `t` beats (turn `n` hits at `4 * n`).
+    pub fn set_time(&mut self, t: f64) {
+        let sn = self.now.sn.into();
+        if let Some(tape) = &mut self.tape {
+            (tape.sn, tape.t, tape.later) = (sn, t, 0.0);
+        }
+    }
+
+    /// A random number, if this fight is really played: nobody knows them before.
+    pub fn luck(&mut self) -> Option<f64> {
+        self.tape.as_mut().map(|t| t.luck.random())
+    }
+
+    /// Does something `beats` later (below 0: sooner) than now.
+    pub fn later(&mut self, beats: f64, what: impl FnOnce(&mut Fight)) {
+        let before = self.tape.as_ref().map(|t| t.later);
+        self.nudge(beats);
+        what(self);
+        if let (Some(tape), Some(before)) = (&mut self.tape, before) {
+            tape.later = before;
+        }
+    }
+
+    /// Moves the time on by a few `beats`, or back.
+    pub fn nudge(&mut self, beats: f64) {
+        if let Some(tape) = &mut self.tape {
+            tape.later += beats;
+        }
+    }
+
+    /// Writes something down, if this fight is really played.
+    pub fn note(&mut self, what: impl FnOnce(&Field) -> What) {
+        if let Some(tape) = &mut self.tape {
+            tape.write(what(&self.field));
+        }
+    }
+
+    /// Writes down that a sign comes up on `who`.
+    pub fn on(&mut self, who: usize, sign: Sign, n: u8, by: usize) {
+        if let Some(tape) = &mut self.tape {
+            tape.on(who, sign, n, by);
+        }
+    }
+
+    /// Writes down that a sign goes, if it is up.
+    pub fn off(&mut self, who: usize, sign: Sign) {
+        if let Some(tape) = &mut self.tape {
+            tape.off(who, sign);
+        }
+    }
+
+    /// Writes down a cable between two fighters; that is the sign on them, too.
+    pub fn show_cable(&mut self, a: usize, b: usize, by: usize) {
+        if let Some(tape) = &mut self.tape {
+            tape.write(What::Link { a, b, by });
+            tape.now_up(a, Sign::Link);
+            tape.now_up(b, Sign::Link);
+        }
+    }
+
+    /// Writes down that `who` is out, and what ends with that.
+    pub fn show_out(&mut self, who: usize, by: Option<usize>) {
+        if let Some(tape) = &mut self.tape {
+            tape.out(who, by);
+        }
+    }
+
+    /// From now on everybody may play `slot`.
+    pub fn open(&mut self, slot: Slot) {
+        let living = self.living();
+        if let Some(tape) = &mut self.tape {
+            for who in living {
+                tape.lights.open(tape.beat(), who, slot);
+            }
+        }
+    }
+
+    /// The specials `who` may play now, the one it would rather play first: LOW, and unless its side's last turn was an
+    /// LV2 or LV3 (`rests`), those.
+    pub fn specials(&self, who: usize, rests: bool) -> Vec<Slot> {
+        let muted = self.of(who).mute > 1;
+        let lit = |slot: &Slot| self.tape.as_ref().is_some_and(|t| t.lights.lit(who, *slot));
+        let may = |slot: &Slot| !muted && lit(slot) && (*slot == Slot::Low || !rests);
+        [Slot::Low, Slot::Lv2, Slot::Lv3].into_iter().filter(may).collect()
+    }
+
+    /// The big beat: `who` plays `slot`.
+    pub fn strike(&mut self, who: usize, slot: Slot) {
+        self.note(|_| What::Strike { who, slot });
+        if let Some(tape) = &mut self.tape
+            && slot.special()
+        {
+            tape.lights.played(tape.beat(), who, slot);
+        }
+    }
+
+    /// The light of `who`'s LOW follows its health.
+    pub fn show_health(&mut self, who: usize) {
+        let hp = self.hp(who);
+        if let Some(tape) = &mut self.tape {
+            tape.lights.health(tape.beat(), who, hp);
+        }
+    }
+
+    /// `me` sets something up that goes off, or goes on, later and hits with `share` of an average hit.
+    pub fn plant(&mut self, me: usize, kind: ThingKind, share: f64) {
+        let id = self.tape.as_ref().map_or(0, |t| t.planted);
+        let by = me as u8;
+        let thing = Thing { kind, by, share, id };
+        // (its fighter may have gone out over the hit that came with it)
+        let lost = kind.needs_its_owner() && !self.alive(me);
+        if let Some(tape) = &mut self.tape {
+            let plant = kind.plant(&self.field);
+            let what = plant.clone();
+            tape.write(What::Plant { by: me, what });
+            tape.open.push(Open { thing, plant });
+            tape.planted += 1;
+            if lost {
+                tape.gone(id);
+            }
+        }
+        self.things.push(thing);
+    }
+
+    /// Writes down that a thing is gone, if it was still there.
+    pub fn gone(&mut self, thing: &Thing) {
+        if let Some(tape) = &mut self.tape {
+            tape.gone(thing.id);
+        }
+    }
+
+    /// Takes away everything set up that `which` picks.
+    pub fn clear_things(&mut self, which: impl Fn(&Thing) -> bool) {
+        for thing in self.things.extract_if(.., |t| which(t)).collect::<Vec<_>>() {
+            self.gone(&thing);
+        }
+    }
+
+    /// Takes a thing that is about to go off out of the tape's hands: it goes off even if its fighter goes out first.
+    pub fn due(&mut self, thing: &Thing) -> Option<Plant> {
+        let tape = self.tape.as_mut()?;
+        tape.close(thing.id).map(|o| o.plant)
+    }
+}

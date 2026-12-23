@@ -1,0 +1,234 @@
+//! Moving somebody: pushes, pulls, throws, and a fighter's own runs and jumps.
+
+use crate::kit::Size;
+use crate::list::best_of;
+use crate::record::{Cause, How, Lay, What};
+use crate::stage::{At, Dir};
+use crate::state::Fight;
+
+/// What a bumper takes off whoever is pushed into one of another side, as a share of an average hit.
+const BUMPER: f64 = 0.35;
+
+/// What stopped somebody on the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stopper {
+    /// It stands so firmly that it didn't move at all.
+    Dug,
+    /// The end of the floor.
+    Edge,
+    /// A wall, a hole, or a bumper.
+    Wall,
+    /// Somebody who stood in the way.
+    Fighter(usize),
+}
+
+/// How a push went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Pushed {
+    /// How many squares it moved somebody.
+    pub squares: u8,
+    /// What stopped it before it was done.
+    pub by: Option<Stopper>,
+}
+
+impl Pushed {
+    /// Whether it ended in a crash, and into whom if that was somebody.
+    pub fn crash(self) -> Option<Option<usize>> {
+        match self.by {
+            None | Some(Stopper::Dug) => None,
+            Some(Stopper::Fighter(v)) => Some(Some(v)),
+            Some(Stopper::Edge | Stopper::Wall) => Some(None),
+        }
+    }
+}
+
+impl Fight {
+    /// Puts `v` on `q`.
+    pub fn put(&mut self, v: usize, q: At, how: How) {
+        self.stand(self.at(v), None);
+        self.move_to(v, q, how);
+    }
+
+    /// The same, but the square it leaves isn't free with that: for several who change places at once.
+    pub fn move_to(&mut self, v: usize, q: At, how: How) {
+        self.of_mut(v).at = q as u8;
+        self.stand(q, Some(v));
+        self.note(|f| What::Move {
+            who: v,
+            to: f.sq(q),
+            how,
+        });
+    }
+
+    /// `me` jumps to `q`, if there is such a square and it isn't there already.
+    pub fn jump(&mut self, me: usize, q: Option<At>, how: How) {
+        if let Some(q) = q.filter(|&q| q != self.at(me)) {
+            self.put(me, q, how);
+        }
+    }
+
+    /// Pushes `v` `n` squares towards `dir`: a light one flies a square further, a heavy one a square less, but at
+    /// least one.
+    pub fn push(&mut self, v: usize, dir: Dir, n: u8) -> Pushed {
+        self.push_as(v, dir, n, How::Push)
+    }
+
+    /// The same, in the record's words `how`.
+    pub fn push_as(&mut self, v: usize, dir: Dir, n: u8, how: How) -> Pushed {
+        let shrunk = self.of(v).small > 0;
+        let size = if shrunk { Size::Light } else { self.field.kit[v].size };
+        let n = match size {
+            Size::Light => n + 1,
+            Size::Medium => n,
+            Size::Heavy => (n - 1).max(1),
+        };
+        self.push_exactly(v, dir, n, how)
+    }
+
+    /// The same away from `me`.
+    pub fn push_away(&mut self, me: usize, v: usize, n: u8) -> Pushed {
+        self.push(v, self.toward(me, v), n)
+    }
+
+    /// Pushes `v` `n` squares towards `dir`, whatever its size, and on for as long as the floor under it is wet.
+    pub fn push_exactly(&mut self, v: usize, dir: Dir, n: u8, how: How) -> Pushed {
+        let mut went = Pushed { squares: 0, by: None };
+        if !self.alive(v) {
+            return went;
+        }
+        if self.of(v).dug {
+            went.by = Some(Stopper::Dug);
+            return went;
+        }
+        let mut q = self.at(v);
+        let mut bumped = false;
+        let wet = |fight: &Fight, q: At| fight.lies(q).is_some_and(|l| l.what == Lay::Wet);
+        while went.squares < n || went.squares > 0 && wet(self, q) {
+            let Some(next) = self.field.stage.step(q, dir) else {
+                went.by = Some(Stopper::Edge);
+                break;
+            };
+            if let Some(w) = self.who(next) {
+                went.by = Some(Stopper::Fighter(w));
+                break;
+            }
+            if self.shut(next) {
+                went.by = Some(Stopper::Wall);
+                let bumper = self.board.laid[next].filter(|l| l.what == Lay::Bumper);
+                bumped = bumper.is_some_and(|l| self.against(usize::from(l.by), v));
+                break;
+            }
+            q = next;
+            went.squares += 1;
+        }
+        if went.squares > 0 {
+            self.put(v, q, how);
+        }
+        if bumped {
+            self.hurt(v, BUMPER * self.field.average, None, Cause::Bumper);
+        }
+        went
+    }
+
+    /// Brings `v` up to `n` squares closer to square `to`, over gaps too, and as near as it gets.
+    pub fn pull(&mut self, v: usize, to: At, n: u8, how: How) {
+        if !self.alive(v) || self.of(v).dug {
+            return;
+        }
+        let from = self.at(v);
+        let (mut best, mut least) = (None, f64::from(self.dist(from, to)) * 100.0);
+        for q in 0..self.field.stage.n() {
+            let way = self.dist(q, from);
+            if way > n || q == to || !self.free(q) {
+                continue;
+            }
+            let left = f64::from(self.dist(q, to)) * 100.0 + self.straight(q, to) * 4.0 + f64::from(way);
+            if left < least {
+                (best, least) = (Some(q), left);
+            }
+        }
+        if let Some(q) = best {
+            self.put(v, q, how);
+        }
+    }
+
+    /// Shoves `v` one square towards `dir`, and whoever stands there along with it. Whether that worked.
+    pub fn shove(&mut self, v: usize, dir: Dir) -> bool {
+        let Some(next) = self.ahead(v, dir).filter(|&q| !self.shut(q)) else {
+            return false;
+        };
+        if self.of(v).dug {
+            return false;
+        }
+        if let Some(w) = self.who(next)
+            && !self.shove(w, dir)
+        {
+            return false;
+        }
+        self.put(v, next, How::Push);
+        true
+    }
+
+    /// `me` runs up to `n` squares towards `dir`, as far as the way is free; `over`: also right through everybody on it,
+    /// but it never stops where somebody stands.
+    pub fn dash(&mut self, me: usize, dir: Dir, n: u8, over: bool) {
+        let mut q = self.at(me);
+        let mut end = None;
+        for _ in 0..n {
+            let next = self.field.stage.step(q, dir);
+            let Some(next) = next.filter(|&t| !self.shut(t) && (over || self.who(t).is_none())) else {
+                break;
+            };
+            q = next;
+            if self.who(q).is_none() {
+                end = Some(q);
+            }
+        }
+        if let Some(end) = end {
+            self.put(me, end, How::Dash);
+        }
+    }
+
+    /// `me` drives straight on for `n` squares, one every `beats` up to the big beat: whoever is in front is hit with
+    /// `share` of an average hit and shoved along.
+    pub fn ram(&mut self, me: usize, dir: Dir, n: u8, beats: f64, share: f64) {
+        for to_go in (0..n).rev() {
+            self.later(-beats * f64::from(to_go), |fight| {
+                let Some(next) = fight.ahead(me, dir).filter(|&q| !fight.shut(q)) else {
+                    return;
+                };
+                if let Some(foe) = fight.who(next) {
+                    if !fight.against(me, foe) {
+                        return;
+                    }
+                    fight.hit(me, foe, share);
+                    if fight.alive(foe) {
+                        fight.shove(foe, dir);
+                    }
+                }
+                if fight.who(next).is_none() {
+                    fight.put(me, next, How::Ram);
+                }
+            });
+        }
+    }
+
+    /// `me` and `v` change places, unless `v` stands too firmly.
+    pub fn swap(&mut self, me: usize, v: usize) {
+        if self.of(v).dug {
+            return;
+        }
+        let (a, b) = (self.at(me), self.at(v));
+        (self.of_mut(me).at, self.of_mut(v).at) = (b as u8, a as u8);
+        self.stand(a, Some(v));
+        self.stand(b, Some(me));
+        self.note(|_| What::Swap { who: me, with: v });
+    }
+
+    /// The free square next to `q` that lies most towards `dir` from it.
+    pub fn beside_towards(&self, q: At, dir: Dir) -> Option<At> {
+        best_of(self.spots(q, 1), |t| {
+            -f64::from(self.field.stage.dir_to(q, t).apart(dir))
+        })
+    }
+}

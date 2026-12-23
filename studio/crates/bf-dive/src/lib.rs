@@ -3,11 +3,23 @@
 //! side standing wins (`docs/studio/2026-12-23-stage-dive-full-health-design.md`). This crate turns a set-up and a seed
 //! into a typed match; it depends only on `bf-core`.
 
+mod blows;
+mod brain;
 pub mod clock;
+mod floor;
 pub mod kit;
 mod kits;
+mod lights;
 pub mod lineup;
+mod list;
+mod luck;
+mod moves;
+pub mod play;
 pub mod record;
 pub mod setup;
+mod shoves;
 pub mod stage;
+mod state;
+mod tape;
 pub mod tuning;
+mod turns;

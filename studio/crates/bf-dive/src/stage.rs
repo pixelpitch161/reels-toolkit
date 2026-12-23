@@ -55,6 +55,12 @@ impl Dir {
     pub const fn slant(self) -> bool {
         self.0 & 1 == 1
     }
+
+    /// How many eighths of a circle lie between two directions: 0 to 4.
+    pub const fn apart(self, other: Dir) -> u8 {
+        let d = self.0.abs_diff(other.0);
+        if d > 4 { 8 - d } else { d }
+    }
 }
 
 impl Add<Dir> for Sq {
