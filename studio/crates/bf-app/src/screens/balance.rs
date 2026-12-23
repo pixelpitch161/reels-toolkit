@@ -8,7 +8,7 @@
 //!    and value field for each fighter. The sliders run from 0.05 to 3.00 in steps of 0.01 (a handicap above 3 pins
 //!    the knob at the end); the value fields take 0.05 to 12.00. While a balance runs both rows and the reset wait.
 //! 3. Four numbers: the typical K.O., lead changes, fights with no K.O. by 58 s, the share that fits the beat sheet.
-//! 4. When the K.O. lands: 28 bars for the seconds 30 to 57, the beat sheet's window (49 to 52) lighter. The
+//! 4. When the K.O. lands: 28 bars for the seconds 30 to 57, those inside the game's window lighter ([`window`]). The
 //!    histogram is 120 tall and gives up height, down to 60, when the panel is short.
 //!
 //! It is a pure function of the view model: it keeps nothing of its own beyond egui's widget memory (a value field
@@ -21,7 +21,11 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+use bf_barfight::time::{clock_of, ko_turns};
+use bf_core::fightfile::Game;
+
 use crate::model::balance::BalanceStats;
+use crate::model::draft::Draft;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     BAR_DIM, CONTROL_H, FAINT, LINE, LINE_SOFT, MUTED, RADIUS, TEXT, TEXT_STRONG, VALUE_W, body, large_fill, rgb,
@@ -98,14 +102,13 @@ const FIELD_RANGE: (f64, f64) = (0.05, 12.0);
 const CELL_PAD: (f32, f32) = (12.0, 10.0);
 const NOTE_ROWS: usize = 2;
 const BOX_H: f32 = 2.0 * CELL_PAD.1 + SMALL_H + TITLE_H + NOTE_ROWS as f32 * SMALL_H;
-/// The histogram: its tallest and shortest, the gap between bars, the first second and the bar count, the window,
-/// the gap under the title row and above the labels.
+/// The histogram: its tallest and shortest, the gap between bars, the first second and the bar count, the gap under
+/// the title row and above the labels.
 const HIST_MAX: f32 = 120.0;
 const HIST_MIN: f32 = 60.0;
 const HIST_GAP: f32 = 2.0;
 const FIRST_SECOND: u32 = 30;
 const BARS: usize = 28;
-const WINDOW: (u32, u32) = (49, 52);
 const AXIS_GAP: f32 = 4.0;
 /// A button's side padding (as `buttons` lays it out).
 const BUTTON_PAD: f32 = 10.0;
@@ -143,7 +146,7 @@ pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     col.add_space(BLOCK_GAP);
     numbers(&mut block(col, "numbers", w, BOX_H), stats, w);
     col.add_space(BLOCK_GAP);
-    ko_times(&mut block(col, "ko times", w, KO_BLOCK_REST + hist_h), stats, w, hist_h);
+    ko_times(&mut block(col, "ko times", w, KO_BLOCK_REST + hist_h), vm, w, hist_h);
 }
 
 /// The next `h` of the column, `w` wide, as a top-down `Ui` whose ids come from `salt` alone, so what one block
@@ -625,14 +628,29 @@ fn line_of(ui: &mut Ui, words: impl Into<String>, font: FontId, colour: Color32,
 // 4. When the K.O. lands
 // ---------------------------------------------------------------------------------------------------------------
 
-fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
+/// The seconds whose bars are lighter, and the window in words: the beat sheet's; in a Bar Fight its own, whose K.O.s
+/// count at one time a turn: the seconds in which a turn of this fight lands a K.O. inside it.
+fn window(draft: &Draft) -> (Vec<u32>, &'static str) {
+    match draft.game {
+        Game::Boxing => ((49..=52).collect(), "49 to 53 s"),
+        Game::BarFight => {
+            let clock = clock_of(draft.game_bars());
+            let seconds = ko_turns(&clock).into_iter().map(|n| clock.t_one(n) as u32);
+            (seconds.collect(), "48.5 to 53.5 s")
+        }
+    }
+}
+
+fn ko_times(ui: &mut Ui, vm: &ViewModel, w: f32, hist_h: f32) {
+    let stats = vm.balance.stats.as_ref();
+    let (inside, words) = window(&vm.draft);
     let row = take(ui, w, LINE_H);
     let mut heading = child(ui, row, Layout::left_to_right(Align::Center));
     text(&mut heading, "When the K.O. lands", section(), TEXT);
     heading.add_space(2.0);
     text(
         &mut heading,
-        "Lighter bars are inside the beat sheet's window, 49 to 53 s",
+        format!("Lighter bars are inside the beat sheet's window, {words}"),
         small(),
         MUTED,
     );
@@ -658,11 +676,7 @@ fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
                 let height = (count as f32 / most as f32 * hist_h).round().max(1.0);
                 let x0 = rect.min.x + i as f32 * (bar_w + HIST_GAP);
                 let second = FIRST_SECOND + i as u32;
-                let colour = if (WINDOW.0..=WINDOW.1).contains(&second) {
-                    TEXT
-                } else {
-                    BAR_DIM
-                };
+                let colour = if inside.contains(&second) { TEXT } else { BAR_DIM };
                 painter.rect_filled(span(x0, x0 + bar_w, rect.max.y - height, rect.max.y), 0.0, colour);
             }
         }

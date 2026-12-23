@@ -355,6 +355,8 @@ impl Strike {
 pub struct Worn {
     /// What it wears.
     pub what: Wear,
+    /// Which special of the show gave it; none for the ordinary attack.
+    pub level: Option<Level>,
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
@@ -479,7 +481,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
                     at: ball(st.ball),
                     what,
                     age: d.p - st.t,
-                    ended: (ends(m, d, k, st.ball, what, st.t))
+                    ended: (ends(m, k, st.ball, what, st.t))
                         .map(|(t, _)| d.p - t)
                         .filter(|&s| s >= 0.0),
                 })
@@ -670,9 +672,9 @@ fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64,
     }
 }
 
-/// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
-/// given it.
-pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
+/// What balls wear that the turn `k` gave them (by the show's special `level`, if by one), from when it was given to
+/// [`ENDS_S`] after it ended, with when each was given it.
+pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -> Vec<(Worn, f64)> {
     let m = d.m();
     let turn = &m.turns[k];
     let (beat, side) = (d.bar() / 4.0, turn.side);
@@ -680,7 +682,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
         .filter(|st| st.t <= d.p)
         .filter_map(|st| {
             let what = wear(st.what).filter(|w| *w != Wear::Healed)?;
-            let end = ends(m, d, k, st.ball, what, st.t);
+            let end = ends(m, k, st.ball, what, st.t);
             let ended = end.map(|(t, _)| d.p - t).filter(|&s| s >= 0.0);
             if ended.is_some_and(|s| s > ENDS_S) {
                 return None;
@@ -688,6 +690,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
             let b = &m.balls[st.ball];
             let w = Worn {
                 what,
+                level,
                 ball: st.ball,
                 at: (b.x / u, b.y / u),
                 age: d.p - st.t,
@@ -714,7 +717,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
 
 /// When what the ball `ball` was given at `t0` in the turn `k` ends, and the way the blow that ended it drove, if one
 /// did.
-fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
+fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
     let over = |s: StatusKind| {
         matches!(
             (what, s),
