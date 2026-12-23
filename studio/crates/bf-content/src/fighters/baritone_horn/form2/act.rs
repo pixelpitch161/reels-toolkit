@@ -107,6 +107,8 @@ pub(super) struct Ball {
     /// Its size (under 0.95 its health ring is not drawn).
     pub(super) scale: f64,
     pub(super) hidden: bool,
+    /// How far beside where the fight has it (ring units): a scrape, a lean, ropes that give.
+    pub(super) shift: W2,
 }
 
 impl Ball {
@@ -120,6 +122,7 @@ impl Ball {
             near: if lift > 0.02 { 0.6 } else { 0.0 },
             scale: 1.0,
             hidden: false,
+            shift: [0.0; 2],
         }
     }
 

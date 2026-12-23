@@ -102,17 +102,7 @@ struct Want {
     fall: V3,
     spread: f64,
     lead: f64,
-}
-
-impl Want {
-    fn falls(self, fall: V3, spread: f64, lead: f64) -> Want {
-        Want {
-            fall,
-            spread,
-            lead,
-            ..self
-        }
-    }
+    sling: Option<(V3, f64)>,
 }
 
 /// The run past him, seen from him: `d` the way the enemy runs, `n` from him to the cloth (both of length 1).
@@ -192,22 +182,26 @@ impl Fight<'_> {
         ([m.0 - e.0 * h, m.1 - e.1 * h, z], [m.0 + e.0 * h, m.1 + e.1 * h, z])
     }
 
-    /// Over an arm: which arm is `arm`'s to say (-1 the left one on the picture, 1 the right one).
-    fn carried(me: P2, z: f64, arm: f64) -> Want {
-        let at = (me.0 + 0.60 * arm, me.1 + 0.02);
-        let (a, b) = Self::both(at, 0.98 + z, (0.80, 0.60), 0.26);
+    /// Over an arm, the rest hanging down and trailing after him: which arm is `arm`'s to say (-1 the left one on the picture, 1
+    /// the right one).
+    fn carried(&self, me: P2, z: f64, arm: f64, t: f64) -> Want {
+        let at = (me.0 + 0.66 * arm, me.1 - 0.06);
+        let (a, b) = Self::both(at, 1.02 + z, (0.86, 0.50), 0.30);
+        let (v, w) = (self.ball(self.k, t + 0.05), self.ball(self.k, t - 0.05));
+        let drag = |a: f64, b: f64| (-(a - b) * 1.2).clamp(-0.5, 0.5);
         Want {
             a,
             b,
-            open: 0.0,
+            open: 0.22,
             wide: 0.0,
             free: false,
             rate: 16.0,
             gloves: false,
             pushed: false,
-            fall: [0.0; 3],
-            spread: 0.0,
-            lead: 0.0,
+            fall: [0.16 * arm + drag(v.0, w.0), 0.4 * drag(v.1, w.1) - 0.14, -0.90],
+            spread: 0.45,
+            lead: 8.0,
+            sling: None,
         }
     }
 
@@ -228,6 +222,7 @@ impl Fight<'_> {
             fall: [0.86 * dmath::sin(a - late), -0.86 * dmath::cos(a - late), -0.38],
             spread: 1.5,
             lead: 26.0,
+            sling: None,
         }
     }
 
@@ -242,7 +237,7 @@ impl Fight<'_> {
                 // gold side up: its top edge stands square on the run, the rest lies towards the enemy
                 let e = (-l.d.1, l.d.0);
                 let hands = Self::both(at(0.75 + 0.10 * shake, 1.42), 0.62 + 0.16 * shake.abs(), e, 1.15);
-                (hands, 0.12, [-0.94 * l.d.0, -0.94 * l.d.1, -0.32], 0.9)
+                (hands, 0.40, [-0.94 * l.d.0, -0.94 * l.d.1, -0.32], 0.9)
             }
             Style::Train => {
                 // drawn along the floor in front of its nose
@@ -286,6 +281,7 @@ impl Fight<'_> {
             fall,
             spread,
             lead: if style == Style::Line { 0.0 } else { 9.0 },
+            sling: None,
         }
     }
 
@@ -305,12 +301,12 @@ impl Fight<'_> {
                     let (c, e) = (from_ring(c), from_ring(e));
                     let e = unit(if e.0 < 0.0 { (-e.0, -e.1) } else { e }, (1.0, 0.0));
                     let (a, b) = Self::both(c, 1.56, e, 2.9);
-                    let mut w = Self::carried(me, z, arm);
+                    let mut w = self.carried(me, z, arm, t);
                     (w.a, w.b, w.open, w.wide, w.rate) = (a, b, 1.0, 0.86, 12.0);
                     return w;
                 }
                 Other::Rag(from, to) | Other::Lost(from, to) if t >= from && t < to => {
-                    let mut w = Self::carried(me, z, arm);
+                    let mut w = self.carried(me, z, arm, t);
                     w.free = true;
                     w.open = 1.0;
                     return w;
@@ -325,7 +321,7 @@ impl Fight<'_> {
             }
         }
         let Some(q) = self.pass(t) else {
-            return Self::carried(me, z, arm);
+            return self.carried(me, z, arm, t);
         };
         let b = self.beat;
         let foe = self.ball(1 - self.k, t);
@@ -336,7 +332,7 @@ impl Fight<'_> {
             // the call: a flourish first when there is time for one, then he holds it out
             let left = (lock_t - t) / b;
             if q.off.is_some_and(|off| t >= off) {
-                return Self::carried(me, z, arm);
+                return self.carried(me, z, arm, t);
             }
             let long = q.call.map_or(0.0, |c| c.beats as f64);
             if long >= 2.0 && left > long - 1.0 {
@@ -354,18 +350,18 @@ impl Fight<'_> {
             return self.held(style, &l, me, t, left, q.lock.as_ref());
         };
         if style == Style::None {
-            return Self::carried(me, z, arm);
+            return self.carried(me, z, arm, t);
         }
         if k.how == 2 || q.off.is_some_and(|off| t >= off) {
             // he forgot it, or the pass is off
-            return Self::carried(me, z, arm);
+            return self.carried(me, z, arm, t);
         }
         if style == Style::Line {
             // it stays on the rope until he fetches it
             return if t < k.crash + 1.2 * b {
                 self.held(style, &l, me, t, 0.0, Some(k))
             } else {
-                Self::carried(me, z, arm)
+                self.carried(me, z, arm, t)
             };
         }
         if t < k.cloth {
@@ -386,7 +382,7 @@ impl Fight<'_> {
                 };
                 (w.a, w.b, w.rate) = (go(w.a), go(w.b), 24.0);
             }
-            w.pushed = t > k.cloth - 0.22 * b;
+            w.pushed = style == Style::Hammock && t > k.cloth - 0.12 * b;
             return w;
         }
         // the way it has gone round him since
@@ -396,11 +392,11 @@ impl Fight<'_> {
             let (m, z, e, w, fall) = if style == Style::Hammock {
                 let up = ss(k.cloth, lerp(k.cloth, k.yank, 0.7), t);
                 (
-                    (foe.0 + way.0 * 0.82, foe.1 + way.1 * 0.82),
-                    lerp(0.62, 1.75, up),
+                    (foe.0 + way.0 * 0.95, foe.1 + way.1 * 0.95),
+                    lerp(0.62, 1.28, up),
                     (-way.1, way.0),
                     1.15,
-                    [0.0; 3],
+                    [-0.80 * way.0, -0.80 * way.1, -1.0],
                 )
             } else {
                 // over its back: the far edge, so that it falls over the near side
@@ -413,36 +409,50 @@ impl Fight<'_> {
                 )
             };
             let (a, b) = Self::both(m, z, e, w);
+            // (first it is let through, over the enemy; then it lies on it)
+            let over = t < k.cloth + 0.05 && style != Style::Hammock;
             return Want {
                 a,
                 b,
-                open: 1.0,
-                wide: if style == Style::Hammock { 0.12 } else { 0.0 },
+                open: if style == Style::Hammock { 2.1 } else { 1.0 },
+                wide: if style == Style::Hammock { 0.8 } else { 0.0 },
                 free: false,
-                rate: 34.0,
+                rate: if style == Style::Hammock { 60.0 } else { 34.0 },
                 gloves: true,
-                pushed: true,
+                pushed: !over,
                 fall,
                 spread: 1.5,
-                lead: if style == Style::Hammock { 0.0 } else { 22.0 },
+                lead: if over || style == Style::Hammock { 55.0 } else { 22.0 },
+                sling: (style == Style::Hammock).then_some(([foe.0, foe.1, R + self.poses.at(t).foe_z], R * 1.52)),
             };
         }
         // YANK: off it and round him, wide open, then over his arm
-        let turns = if style == Style::Fan { 1.75 } else { 0.80 };
-        let long = if style == Style::Fan { 1.7 } else { 1.15 } * b;
+        // half round him till the ropes are hit; the fan then goes round once more
+        let turns = if style == Style::Fan { 1.5 } else { 0.5 };
+        let long = if style == Style::Fan { 1.9 } else { 1.0 } * b;
         let u = ((t - k.yank) / long).clamp(0.0, 1.0);
         if u >= 1.0 {
-            return Self::carried(me, z, arm);
+            return self.carried(me, z, arm, t);
         }
-        let ease = 1.0 - (1.0 - u) * (1.0 - u);
-        let a0 = swing(&l, k.turn.abs() + 0.55);
+        let ease = if style == Style::Fan {
+            let half = 0.5 * b / long;
+            if u < half {
+                u / half / 3.0
+            } else {
+                1.0 / 3.0 + ss(half, 1.0, u) * 2.0 / 3.0
+            }
+        } else {
+            1.0 - (1.0 - u) * (1.0 - u)
+        };
+        let a0 = swing(&l, k.turn.abs() - 0.25);
         let from = dmath::atan2(a0.0, -a0.1);
-        // (`whirled` counts from the near side to the right; `side` says which way the enemy went round)
+        // (`whirled` counts from the near side to the right; `side` says which way the enemy went round: the cape goes back over
+        // its back and round the other way, so that nothing hangs over the ropes when they are hit)
         let high = 1.75 + 0.75 * dmath::sin(PI * (u * 1.6).min(1.0)) - 0.45 * u;
-        let late = l.side * 0.7 * (1.0 - u);
+        let late = -l.side * 0.7 * (1.0 - u);
         let mut w = Self::whirled(
             me,
-            from + l.side * TAU * turns * ease,
+            from - l.side * TAU * turns * ease,
             high,
             lerp(1.05, 0.64, ease),
             late,
@@ -497,6 +507,7 @@ impl Cape {
             fall: [0.0; 3],
             spread: 0.0,
             lead: 0.0,
+            sling: None,
         };
         let mut cloth = Sheet::new(&h);
         let body = |kk: usize, t: f64| -> V3 {
@@ -523,6 +534,14 @@ impl Cape {
                 if vx.abs() > 0.06 {
                     arm = -vx.signum();
                 }
+                if let Some(l) = f.pass(t).and_then(|q| q.lock).filter(|l| t >= l.t && l.how == 0) {
+                    // (after a pass on the side the enemy did not go to)
+                    arm = if from_ring(l.e).0 >= from_ring(l.a).0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                }
                 let w = if t < p.t_ko {
                     f.want(t, arm)
                 } else {
@@ -546,6 +565,7 @@ impl Cape {
                     fall: w.fall,
                     spread: w.spread,
                     lead: w.lead,
+                    sling: w.sling,
                 };
                 gloves = w.gloves;
                 let mut solids = Vec::with_capacity(2);
@@ -611,6 +631,7 @@ fn last(f: &Fight<'_>, t: f64, fallen: W2, h: &Hold) -> Want {
             fall: [0.0; 3],
             spread: 0.0,
             lead: 0.0,
+            sling: None,
         };
     }
     Want {
@@ -625,6 +646,7 @@ fn last(f: &Fight<'_>, t: f64, fallen: W2, h: &Hold) -> Want {
         fall: [0.0; 3],
         spread: 0.0,
         lead: 0.0,
+        sling: None,
     }
 }
 

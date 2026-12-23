@@ -20,8 +20,10 @@ mod cloth;
 mod draw;
 mod fence;
 mod finale;
+mod floor;
 mod ole;
 mod rose;
+mod temper;
 mod wear;
 
 use act::{Act, Ball, Poses, Scene};
@@ -153,7 +155,9 @@ impl Form2 {
         for kk in [self.k, 1 - self.k] {
             if f.fs[kk].vis {
                 let d = Self::depth(f.cam, &f.fs[kk]);
-                for (dz, front) in [(d + 0.02, false), (d - 0.02, true)] {
+                // (horns stick through a cape that lies over them)
+                let over = if kk != self.k && s.pose.does == 3 { 0.045 } else { 0.02 };
+                for (dz, front) in [(d + 0.02, false), (d - over, true)] {
                     items.push(Item {
                         what: What::Wear(kk, front),
                         dz,
@@ -220,6 +224,7 @@ impl Look for Form2 {
             st.sy = Some(b.sy);
         }
         st.scale *= b.scale;
+        st.p = [st.p[0] + b.shift[0], st.p[1] + b.shift[1]];
         st.air_bias = st.air_bias.max(b.near);
         if kk == self.k && b.near > 0.0 {
             st.paint_h = Some(R);
@@ -400,6 +405,9 @@ impl Look for Form2 {
                 (c.0, y, r + 11.0, Self::depth(f.cam, st) as f32)
             })
             .collect();
+        // (a ball's own flash is drawn with the rings)
+        let hit = |e: &Event| e.kind == "hit" && (0.0..0.22).contains(&(f.t - e.t));
+        let flash = p.rec.events.iter().any(hit) || f.t >= p.t_ko;
         let mut out = Vec::new();
         for &(cx, cy, r, d) in &balls {
             let (x0, x1) = (
@@ -418,7 +426,13 @@ impl Look for Form2 {
                         let (dx, dy) = (x as f64 + 0.5 - b.0, y as f64 + 0.5 - b.1);
                         b.3 < z && dx * dx + dy * dy < b.2 * b.2
                     };
-                    if z < d && ours.contains(&z) && !balls.iter().any(under) {
+                    // (the glass of a ball in front of it, too)
+                    let glass = |b: &(f64, f64, f64, f32)| {
+                        let (dx, dy) = (x as f64 + 0.5 - b.0, y as f64 + 0.5 - b.1);
+                        b.3 < d && dx * dx + dy * dy < (b.2 - 11.0) * (b.2 - 11.0)
+                    };
+                    let front = z < d && ours.contains(&z) && !balls.iter().any(under);
+                    if front || !flash && balls.iter().any(glass) {
                         out.push(y * depth.w + x);
                     }
                 }

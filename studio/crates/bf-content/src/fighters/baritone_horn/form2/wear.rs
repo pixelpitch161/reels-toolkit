@@ -40,6 +40,8 @@ pub(super) struct Costume {
     pub(super) a: f64,
     /// A wreath of flowers on the horns.
     pub(super) wreath: bool,
+    /// How far the horns' tips are bent aside, both to the right (radians): a ruler on the edge of a table.
+    pub(super) twang: f64,
     /// Only the horns show (the rest is under a cloth).
     pub(super) under: bool,
 }
@@ -60,6 +62,7 @@ impl Default for Costume {
             slip: 0.0,
             a: 1.0,
             wreath: false,
+            twang: 0.0,
             under: false,
         }
     }
@@ -115,7 +118,7 @@ impl Costume {
         if self.under {
             if front && self.horns > 0.0 {
                 for s in [-1.0, 1.0] {
-                    horn_on(arr, &head, r, s, self.horns * q, self.bent, self.a);
+                    horn_on(arr, &head, r, s, self.horns * q, (self.bent, self.twang), self.a);
                 }
             }
             return;
@@ -135,7 +138,7 @@ impl Costume {
                 curl(arr, head.rim(r + 2.0 * q, -0.08), q, self.a);
             }
             for s in [-1.0, 1.0] {
-                horn_on(arr, &head, r, s, self.horns * q, self.bent, self.a);
+                horn_on(arr, &head, r, s, self.horns * q, (self.bent, self.twang), self.a);
             }
         }
         if self.wreath {
@@ -274,9 +277,13 @@ fn horn_shape(arr: &mut Img<f32>, mid: &[P2; N], thick: f64, a: f64) {
 }
 
 /// A horn on a head.
-fn horn_on(arr: &mut Img<f32>, head: &Head, r: f64, s: f64, l: f64, bent: f64, a: f64) {
+fn horn_on(arr: &mut Img<f32>, head: &Head, r: f64, s: f64, l: f64, (bent, twang): P2, a: f64) {
     let root = (s * r * dmath::sin(0.60), r * dmath::cos(0.60) * 0.97);
-    let mid = curve(l, s, bent).map(|(x, u)| head.at(root.0 + s * x, root.1 + u));
+    let mid = curve(l, s, bent).map(|(x, u)| {
+        let far = dmath::hypot(x, u) / l.max(1.0);
+        let aside = twang * far * far * l;
+        head.at(root.0 + s * x + aside, root.1 + u)
+    });
     horn_shape(arr, &mid, (l * 0.22).max(3.6), a);
 }
 

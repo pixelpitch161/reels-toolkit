@@ -9,7 +9,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::scene::to_world;
 
-use super::draw::{GOLD, INK, P2, W2, WHITE, WINE, WINE_EDGE, lerp, put, rnd, round, spans};
+use super::draw::{GOLD, INK, P2, W2, WHITE, WINE, WINE_EDGE, lerp, put, rnd, round, spans, ss};
 
 /// Points across and down.
 pub(super) const NU: usize = 19;
@@ -75,6 +75,8 @@ pub(super) struct Hold {
     pub(super) fall: V3,
     pub(super) spread: f64,
     pub(super) lead: f64,
+    /// A sling round a ball: its middle and how far the cloth is off it.
+    pub(super) sling: Option<(V3, f64)>,
 }
 
 impl Hold {
@@ -86,14 +88,28 @@ impl Hold {
         let side = if f[0] * e[1] - f[1] * e[0] >= 0.0 { 1.0 } else { -1.0 };
         let th = (u - 0.5) * self.spread * side;
         let (co, si) = (dmath::cos(th), dmath::sin(th));
-        let l = LONG * 0.96 * v;
+        let l = LONG * lerp(0.62, 0.96, self.open) * v;
         // (long folds from the hands to the hem)
         let fold = 0.075 * v * dmath::cos(u * TAU * 3.5);
-        [
+        let hung = [
             m[0] + e[0] * (u - 0.5) + (f[0] * co - f[1] * si) * l,
             m[1] + e[1] * (u - 0.5) + (f[0] * si + f[1] * co) * l,
             (m[2] + f[2] * l + fold).max(0.04),
-        ]
+        ];
+        let Some((c, r)) = self.sling else { return hung };
+        // laid round the ball from below: so far round it along the run and across it, no further than its shoulders
+        let back = unit([f[0], f[1], 0.0]);
+        let (along, over) = (lerp(-0.80, 1.95, v), (u - 0.5) * 2.0 * 2.05);
+        let far = (along * along + over * over).sqrt().max(1e-6);
+        let round = far.min(2.08);
+        let ruffle = 1.0 + 0.05 * dmath::cos(u * TAU * 4.5) * ss(1.2, 2.0, round);
+        let k = dmath::sin(round) * r * ruffle / far;
+        let laid = [
+            c[0] + (back[0] * along - back[1] * over * side) * k,
+            c[1] + (back[1] * along + back[0] * over * side) * k,
+            (c[2] - dmath::cos(round) * r).max(0.04),
+        ];
+        mix3(hung, laid, ss(0.0, 0.35, v))
     }
 }
 
@@ -190,7 +206,7 @@ impl Sheet {
         let pins: &[usize] = if h.free { &[] } else { &[0, NU / 2, NU - 1] };
         let give = |i: usize, j: usize| if j == 0 && pins.contains(&i) { 0.0 } else { 1.0 };
         let let_out = lerp(0.62, 1.0, h.open);
-        let gather = lerp(0.36, 1.0, h.open);
+        let gather = lerp(0.36, 1.0, h.open.min(1.0));
         let down = LONG / (NV - 1) as f64 * let_out;
         let across: [f64; NV] = std::array::from_fn(|j| {
             let top = lerp(TOP, HEM * 0.92, h.wide);
@@ -271,12 +287,14 @@ const FINE: usize = 3;
 const FU: usize = (NU - 1) * FINE + 1;
 const FV: usize = (NV - 1) * FINE + 1;
 
-/// A ball it hangs round: its middle and radius on the picture, how deep it lies.
+/// A ball it hangs round: its middle and radius on the picture, how deep it lies, and how deep it is painted (a ball in the air
+/// is painted over what it flies past).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Round {
     pub(super) c: P2,
     pub(super) r: f64,
     pub(super) z: f64,
+    pub(super) painted: f64,
 }
 
 /// The cloth of one moment, ready to be drawn.
@@ -291,10 +309,10 @@ pub(super) struct Shape {
     h: i64,
 }
 
-/// Every second value the mean of its neighbours and itself, `n` times over, across and down.
-fn smooth(q: &mut [V3], w: usize, h: usize, n: usize) {
-    for _ in 0..n {
-        for j in 0..h {
+/// Every value the mean of its neighbours and itself, `across` times over from side to side and `down` times from top to bottom.
+fn smooth(q: &mut [V3], w: usize, h: usize, across: usize, down: usize) {
+    for n in 0..across.max(down) {
+        for j in (0..h).filter(|_| n < across) {
             let mut last = q[j * w];
             for i in 1..w - 1 {
                 let here = q[j * w + i];
@@ -303,7 +321,7 @@ fn smooth(q: &mut [V3], w: usize, h: usize, n: usize) {
                 last = here;
             }
         }
-        for i in 0..w {
+        for i in (0..w).filter(|_| n < down) {
             let mut last = q[i];
             for j in 1..h - 1 {
                 let here = q[j * w + i];
@@ -367,7 +385,7 @@ impl Shape {
                 );
             }
         }
-        smooth(&mut q, FU, FV, 3);
+        smooth(&mut q, FU, FV, 3, 3);
         let (mu, mv) = (FU - 1, FV - 1);
         let look: V3 = [0.0, -0.6, 0.8];
         let mut wine = vec![false; mu * mv];
@@ -381,7 +399,8 @@ impl Shape {
                 norm[j * mu + i] = if front { n } else { n.map(|v| -v) };
             }
         }
-        smooth(&mut norm, mu, mv, 2);
+        // (its folds are long: they run from the hands to the hem)
+        smooth(&mut norm, mu, mv, 1, 12);
         let light = unit([-0.45, -0.35, 0.82]);
         let world: Vec<V3> = q
             .iter()
@@ -564,6 +583,7 @@ mod tests {
             fall: [0.0, -0.5, -0.8],
             spread: 1.4,
             lead: 0.0,
+            sling: None,
         }
     }
 

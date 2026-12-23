@@ -3,14 +3,17 @@
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
+use bf_picture::look::DrawnBall;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::act::{Act, Poses, Scene};
+use super::act::{Act, Ball, Pose, Poses, Scene};
 use super::cape::{Cape, Other, Style};
 use super::cloth::Round;
-use super::draw::{RING, W2, px};
-use super::wear::Costume;
+use super::draw::{RIGHT, RING, W2, arc, px, ss};
+use super::floor::{self, Rose};
+use super::temper::Temper;
+use super::wear::{Costume, Dress, lying_rose, small_rose};
 
 /// `bh_call`: from when, when the feet are to be taken, how many beats, where he means to stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,11 +93,38 @@ pub(super) struct Ole {
     pub(super) passes: Vec<Pass>,
     others: Vec<Other>,
     pub(super) cape: Cape,
+    temper: Temper,
+    roses: Vec<Rose>,
+    /// When the crowd says it, and on which side of the picture.
+    oles: Vec<(f64, f64)>,
+    /// He is thrown: from when, from where, to where, till when.
+    tosses: Vec<Toss>,
+    /// When the floor is cleared of its roses (the ring's canvas is pulled off it).
+    cleared: Option<f64>,
 }
+
+/// `bh_toss`: he flies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Toss {
+    t: f64,
+    from: W2,
+    to: W2,
+    land: f64,
+}
+
+/// The layers after the cape's own three.
+const PRINTS: u32 = 10;
+const ROSES: u32 = 11;
+const DUST: u32 = 12;
+const FACE: u32 = 13;
+const CRASH: u32 = 14;
+const LOST: u32 = 15;
+const FALLING: u32 = 16;
 
 impl Act for Ole {
     fn read(&mut self, e: &Event) {
         self.poses.read(e);
+        self.temper.read(e);
         let two = |i: usize| -> W2 { [e.f(i), e.f(i + 1)] };
         match e.kind.as_str() {
             "bh_call" => self.passes.push(Pass {
@@ -151,8 +181,36 @@ impl Act for Ole {
                     q.crash = Some(e.t);
                 }
             }
+            "bh_ole" => {
+                let side = self
+                    .passes
+                    .iter()
+                    .rev()
+                    .find_map(|q| q.crash.and(q.lock))
+                    .map_or(1.0, |l| {
+                        if l.e[0] * RIGHT[0] + l.e[1] * RIGHT[1] >= 0.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    });
+                self.oles.push((e.t, side));
+            }
+            "bh_rose" => self.roses.push(Rose {
+                t: e.t,
+                n: e.i(3),
+                at: two(4),
+            }),
             "bh_whirl" => self.others.push(Other::Whirl(e.t)),
-            "bh_toss" => self.others.push(Other::Lost(e.t, e.f(7))),
+            "bh_toss" => {
+                self.others.push(Other::Lost(e.t, e.f(7) + 0.25));
+                self.tosses.push(Toss {
+                    t: e.t,
+                    from: two(3),
+                    to: two(5),
+                    land: e.f(7),
+                });
+            }
             "bhp_start" => {
                 // (hung over the fence until he whisks it off: `bhp_whisk` says when)
                 self.others
@@ -166,6 +224,7 @@ impl Act for Ole {
                 }
             }
             "bhr_rag" => self.others.push(Other::Rag(e.t, f64::MAX)),
+            "bhr_yank" => self.cleared = Some(e.t),
             "bhr_end" | "bhr_off" => {
                 if let Some(Other::Rag(_, to)) = self.others.iter_mut().rev().find(|o| matches!(o, Other::Rag(..))) {
                     *to = to.min(e.t);
@@ -177,6 +236,7 @@ impl Act for Ole {
 
     fn finish(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
+        self.temper.finish(p, k, &self.poses, &self.passes);
         self.cape.finish(p, k, &self.poses, &self.passes, &self.others);
     }
 
@@ -184,15 +244,59 @@ impl Act for Ole {
         1e4
     }
 
+    fn ball(&self, p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
+        if pose.mode > 5 {
+            return None;
+        }
+        let beat = p.show.grid.beat;
+        if !own {
+            return Some(self.temper.ball(t, beat, pose, self.pass(t, beat)));
+        }
+        let mut b = Ball::up(pose.me_z);
+        if let Some(f) = self.tosses.iter().rev().find(|f| t >= f.t) {
+            let u = (t - f.t) / (f.land - f.t).max(1e-6);
+            if u < 1.0 {
+                let right = (f.to[0] - f.from[0]) * RIGHT[0] + (f.to[1] - f.from[1]) * RIGHT[1];
+                b.turn = if right >= 0.0 { 1.0 } else { -1.0 } * bf_core::dmath::TAU * 2.0 * u;
+            } else {
+                let k = 0.20 * super::draw::spring(t - f.land, 4.0, 9.0);
+                b = b.squash(1.0 + k, 1.0 - k);
+            }
+        }
+        if let Some(l) = self.pass(t, beat).and_then(|q| q.lock).filter(|l| l.how == 0) {
+            // he pulls himself up for it, and settles
+            let k = 0.07 * super::draw::spring(t - l.yank, 2.4, 6.0);
+            b = b.squash(1.0 - k, 1.0 + k);
+        }
+        Some(b)
+    }
+
+    fn dress(&self, s: &Scene<'_>) -> Option<Dress> {
+        if s.pose.mode > 5 {
+            return None;
+        }
+        let v = s.was(s.k, s.t + 0.04);
+        let w = s.was(s.k, s.t - 0.04);
+        let go = (v[0] - w[0]) * RIGHT[0] + (v[1] - w[1]) * RIGHT[1];
+        Some(Dress {
+            rose: !self.roseless(s.t),
+            sway: (-go * 14.0).clamp(-4.0, 4.0),
+            ..Dress::default()
+        })
+    }
+
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
-        let mut out = Vec::new();
+        let mut out = vec![(f64::MAX, PRINTS), (f64::MAX, ROSES)];
         let rounds = self.rounds(s);
         if let Some(now) = self.cape.at(s.t) {
             let shape = now.shape(s.cam(), 0);
             for slot in 0..=rounds.len() {
                 if shape.has(slot, &rounds) {
                     // behind the ball in front of it, before the one behind it; with nobody there, where the cloth itself is
-                    let z = match (slot.checked_sub(1).map(|i| rounds[i].z), rounds.get(slot).map(|b| b.z)) {
+                    let z = match (
+                        slot.checked_sub(1).map(|i| rounds[i].painted),
+                        rounds.get(slot).map(|b| b.painted),
+                    ) {
                         (Some(far), Some(near)) if far - near < 0.08 => (far + near) / 2.0,
                         (Some(far), _) => far - 0.03,
                         (None, Some(near)) => near + 0.03,
@@ -202,32 +306,145 @@ impl Act for Ole {
                 }
             }
         }
+        if s.t < s.p.t_ko && self.pass(s.t, s.beat).is_some() {
+            let foe = super::Form2::depth(s.cam(), &s.f.fs[1 - s.k]);
+            out.push((foe + 0.05, DUST));
+            out.push((foe - 0.05, FACE));
+            out.push((foe - 0.06, CRASH));
+        }
+        out.push((f64::MIN, LOST));
+        out.push((f64::MIN, FALLING));
         out
     }
 
     fn draw(&self, s: &Scene<'_>, layer: u32, arr: &mut Img<f32>) {
-        let rounds = self.rounds(s);
-        if let Some(now) = self.cape.at(s.t) {
-            let hp = s.p.hp_at(self.k, s.t);
-            let worn = if hp < 35.0 { 2 } else { u32::from(hp < 60.0) };
-            now.shape(s.cam(), worn)
-                .draw(arr, layer as usize, &rounds, s.p.dark_floor());
-            now.gloves(arr, s.cam(), layer as usize, &rounds);
+        let q = self.pass(s.t, s.beat);
+        let clear = self.cleared.is_some_and(|t| s.t >= t);
+        match layer {
+            PRINTS if !clear => self.temper.prints(s, &self.passes, arr),
+            ROSES if !clear => {
+                floor::lying(s, &self.roses, arr);
+                for f in &self.tosses {
+                    // his own, from the moment it is down until he has a new one
+                    if s.t >= f.t + LOST_FALL && self.roseless(s.t) {
+                        let c = px(s.cam(), Self::lost_to(f), 0.0);
+                        lying_rose(arr, (c.0, c.1 - 3.0), 1.0, 1.0);
+                    }
+                }
+            }
+            DUST => {
+                if let Some(q) = q {
+                    self.temper.dust(s, q, arr);
+                }
+            }
+            FACE => {
+                if let Some(q) = q {
+                    self.temper.raspberry(s, q, arr);
+                }
+            }
+            CRASH => {
+                if let Some(q) = q {
+                    floor::crash(s, q, s.pose.bell, arr);
+                }
+            }
+            LOST => {
+                for f in &self.tosses {
+                    let u = (s.t - f.t) / LOST_FALL;
+                    if (0.0..1.0).contains(&u) {
+                        let (a, b) = (px(s.cam(), f.from, 1.4), px(s.cam(), Self::lost_to(f), 0.0));
+                        small_rose(arr, arc(a, b, 46.0, u), 1.0, (u * 10.0) as i64 % 2 == 0);
+                    }
+                }
+            }
+            FALLING if !clear => floor::falling(s, &self.roses, arr),
+            0..=2 => {
+                let rounds = self.rounds(s);
+                if let Some(now) = self.cape.at(s.t) {
+                    let hp = s.p.hp_at(self.k, s.t);
+                    let worn = if hp < 35.0 { 2 } else { u32::from(hp < 60.0) };
+                    now.shape(s.cam(), worn)
+                        .draw(arr, layer as usize, &rounds, s.p.dark_floor());
+                    now.gloves(arr, s.cam(), layer as usize, &rounds);
+                }
+            }
+            _ => {}
         }
     }
 
     fn shadows(&self, s: &Scene<'_>) -> Vec<[V3; 4]> {
         self.cape.at(s.t).map_or_else(Vec::new, |n| n.casts())
     }
+
+    fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
+        if s.t >= s.p.t_ko {
+            return;
+        }
+        if let Some(&(t, side)) = self.oles.iter().rev().find(|o| s.t >= o.0) {
+            floor::word(s, t, side, arr);
+        }
+    }
+
+    fn shake(&self, e: &Event) -> Option<f64> {
+        match e.kind.as_str() {
+            "bh_crash" => Some(if e.i(7) == 1 { 1.5 } else { 1.0 }),
+            "bh_yank" => Some(0.3),
+            "bh_land" => Some(0.7),
+            _ => None,
+        }
+    }
+
+    fn rope(&self, e: &Event) -> Option<f64> {
+        (e.kind == "bh_crash").then_some(0.8)
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if let Some(q) = self.pass(t, p.show.grid.beat) {
+            floor::rope_give(q, s, y, t, u, disp);
+        }
+    }
 }
 
+/// How long his rose flies when he is thrown.
+const LOST_FALL: f64 = 0.6;
+
 impl Ole {
+    /// The pass that is on at `t`: the last one that has begun, until its end.
+    fn pass(&self, t: f64, beat: f64) -> Option<&Pass> {
+        let i = self.passes.partition_point(|q| q.from() <= t).checked_sub(1)?;
+        self.passes.get(i).filter(|q| t < q.to(beat))
+    }
+
+    /// Whether his rose is lying about somewhere at `t`: from the toss until his next clean pass.
+    fn roseless(&self, t: f64) -> bool {
+        self.tosses.iter().rev().find(|f| t >= f.t).is_some_and(|f| {
+            !self
+                .passes
+                .iter()
+                .any(|q| q.crash.is_some_and(|c| c > f.land && c + 0.4 <= t))
+        })
+    }
+
+    /// Where his rose falls when he is thrown.
+    fn lost_to(f: &Toss) -> W2 {
+        let d = [f.to[0] - f.from[0], f.to[1] - f.from[1]];
+        [
+            (f.from[0] - 0.55 * d[1]).clamp(-2.5, 2.5),
+            (f.from[1] + 0.55 * d[0]).clamp(-2.5, 2.5),
+        ]
+    }
+
     /// What the enemy wears between the moves and during a pass.
     pub(super) fn wears(&self, s: &Scene<'_>) -> Costume {
-        Costume {
-            bell: s.pose.bell,
-            ..Costume::default()
-        }
+        let cape = |t: f64| {
+            self.cape.at(t).map(|n| {
+                let (a, b) = (n.hands[0], n.hands[1]);
+                super::cloth::to_ring(((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0))
+            })
+        };
+        let mut c = self.temper.costume(s, self.pass(s.t, s.beat), cape);
+        // (from the bell on)
+        c.a = ss(-0.01, 0.0, s.t - s.p.show.grid.t_fight);
+        c
     }
 
     /// The balls the cape hangs round, far to near.
@@ -240,11 +457,12 @@ impl Ole {
                 Round {
                     c: px(s.cam(), at, R + z),
                     r: s.ball_r(at) * st.scale + RING + 1.0,
-                    z: super::Form2::depth(s.cam(), st),
+                    z: super::Form2::depth(s.cam(), st) + st.air_bias,
+                    painted: super::Form2::depth(s.cam(), st),
                 }
             })
             .collect();
-        out.sort_by(|a, b| b.z.total_cmp(&a.z));
+        out.sort_by(|a, b| b.painted.total_cmp(&a.painted));
         out
     }
 }
