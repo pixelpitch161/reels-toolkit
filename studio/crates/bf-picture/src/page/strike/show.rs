@@ -108,11 +108,6 @@ pub struct Shows(pub [&'static Show; 2]);
 impl Shows {
     /// Both sides drawn as they were before there were shows.
     pub const NONE: Shows = Shows([&Show::STUB, &Show::STUB]);
-
-    /// Whether neither side has a show that draws anything.
-    pub(crate) fn blank(&self) -> bool {
-        self.0.iter().all(|s| s.blank())
-    }
 }
 
 /// The same shows: the very same two.
@@ -146,12 +141,9 @@ fn copier(shows: Shows, m: &Match, k: usize) -> Option<&'static Act> {
 }
 
 /// Everything the shows of the picture draw in the frame `d`, which the video has at its time `now`, the page's lamp
-/// hanging over the page point `lamp`: nothing at all for a match whose fighters have none.
+/// hanging over the page point `lamp`, and the shared blow of every hit, also of a turn no show draws.
 pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
     let shows = d.pic.art.shows;
-    if shows.blank() {
-        return Struck::default();
-    }
     let m = d.m();
     let u = scene::unit(d);
     let (ox, oy) = camera::to_screen(d.view, 0.0, 0.0);
@@ -179,8 +171,10 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         if act.marks.is_some() {
             fx.out.marks.push(k);
         }
-        if (live.is_some() || marks.is_some())
-            && let Some(s) = scene::strike(d, now, k, u)
+        // (a blow plays to its end, also past the turn's; a shot that a note takes lands within the bar)
+        let blows = now >= turn.t_one && now < turn.t_one + d.bar() + hit::LASTS_S;
+        if (live.is_some() || marks.is_some() || blows)
+            && let Some(s) = scene::strike(d, now, k, level, u)
         {
             (fx.solid, fx.turn) = (1.0, k);
             if let Some(marks) = marks {
@@ -191,12 +185,12 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 fx.solid = 1.0 - seg(s.b, 4.0, LAST);
                 draw(&mut fx, &s);
                 fx.solid = 1.0;
-                for b in &s.blows {
-                    hit::land(&mut fx, &s, b, &act.hit);
-                }
-                for shot in &s.shots {
-                    hit::blocked(&mut fx, &s, shot, &act.hit);
-                }
+            }
+            for b in &s.blows {
+                hit::land(&mut fx, &s, b, &act.hit);
+            }
+            for shot in &s.shots {
+                hit::blocked(&mut fx, &s, shot, &act.hit);
             }
         }
         // who fires the enemy's special back plays its own act over it
@@ -214,10 +208,10 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
         }
         // what it left on balls: it goes off with the shared hit, turns later
-        if act.drawn() && b > 0.0 && turn.status.iter().any(|st| st.t <= d.p) {
+        if b > 0.0 && turn.status.iter().any(|st| st.t <= d.p) {
             let late = scene::late(d, now, k, u);
-            if late.iter().any(|b| b.landed() && b.age < hit::LASTS_S)
-                && let Some(s) = scene::strike(d, now, k, u)
+            if late.iter().any(|b| b.landed() && b.now < hit::LASTS_S)
+                && let Some(s) = scene::strike(d, now, k, level, u)
             {
                 for b in &late {
                     hit::land(&mut fx, &s, b, &act.hit);
