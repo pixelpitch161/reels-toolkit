@@ -1001,7 +1001,7 @@ fn sheet(fx: &mut Fx, at: P3, roll: f64, lo: P, hi: P, fresh: f64, drawn: f64) {
     let mut t = Tool::new(Place::facing(at, roll));
     t.slab(
         &[(lo.0, lo.1), (hi.0, lo.1), (hi.0, hi.1), (lo.0, hi.1)],
-        mix(PLAN, CHALK, 0.55 * fresh),
+        mix(PLAN, CHALK, 0.36 * fresh),
     )
     .flat();
     let place = t.place();
@@ -1049,20 +1049,21 @@ fn plan(fx: &mut Fx, s: &Strike) {
     let from = polar(s.me, s.way, 2.6);
     let path = along(shot.at(slides).0, c, slides * slides);
     let at = along(from, path, eo(s.on(-3.2, -2.6)));
-    let flap = |b0: f64| eio(s.on(b0, b0 + 0.35));
+    // (slowly: so much blue at once would flash)
+    let flap = |b0: f64| eio(s.on(b0, b0 + 0.48));
     let small = (1.63, 1.25);
     let grown = pop(s.on(-4.0, -3.6));
     let lo = (
         -lerp(small.0, SHEET.0, flap(-1.5)) * grown,
-        -lerp(small.1, SHEET.1, flap(-0.42)) * grown,
+        -lerp(small.1, SHEET.1, flap(-0.55)) * grown,
     );
     let hi = (
         lerp(small.0, SHEET.0, flap(-2.0)) * grown,
         lerp(small.1, SHEET.1, flap(-1.0)) * grown,
     );
-    let fresh = [-2.0, -1.5, -1.0, -0.42]
+    let fresh = [-2.0, -1.5, -1.0, -0.55]
         .iter()
-        .map(|&b| bump(s.on(b, b + 0.35)))
+        .map(|&b| bump(s.on(b, b + 0.48)))
         .fold(0.0, f64::max);
     let gone = s.on(4.0, 4.5);
     let tilt = 0.12 * sin(4.0 * slides) * (1.0 - slides) + 0.7 * gone;
