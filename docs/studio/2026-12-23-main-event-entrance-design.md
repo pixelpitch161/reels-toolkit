@@ -1,6 +1,6 @@
 # The new Main Event, "The entrance" (ME5): design (2026-12-23)
 
-Status: written for approval. Aedan's copy, with the picture of the new places: https://claude.ai/artifact/DEdNiZwfBEGcFqGUuXh7pH
+Status: approved by Aedan 2026-12-23 21:53Z ("Approve and build"). Plan: 2026-12-23-main-event-entrance-plan.md. Aedan's copy, with the picture of the new places: https://claude.ai/artifact/DEdNiZwfBEGcFqGUuXh7pH
 
 ## Why
 
