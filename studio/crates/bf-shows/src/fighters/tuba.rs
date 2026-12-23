@@ -6,9 +6,9 @@
 //! - LOW, SUBSONIC (every ball): the page ripples like water under every enemy ball.
 //!
 //! What is drawn: it takes three gulps of air and blows its own bell off, clapper and all, which tolls on whom it hits;
-//! in a felt hat it throws a full stein (oom) and a pretzel (pah); riveted brass plates lock round its side's balls and
-//! stand until a blow bursts them; and it pumps the page like a loudspeaker, a note so low that only whales hear it: the
-//! paper under every enemy ball turns to water, and a whale comes up under it and blows it off its back.
+//! in a felt hat it throws a mug full of orange soda (oom) and a pretzel (pah); riveted brass plates lock round its side's
+//! balls and stand until a blow bursts them; and it pumps the page like a loudspeaker, a note so low that only whales hear
+//! it: the paper under every enemy ball turns to water, and a whale comes up under it and blows it off its back.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, bump, cos, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
@@ -46,8 +46,9 @@ const CLAP: Hit = Hit {
 };
 
 const GOLD: Col = hex(0xffc62e);
-const BEER: Col = hex(0xf0a01c);
+const SODA: Col = hex(0xff7a1c);
 const FOAM: Col = hex(0xfff8e6);
+const STRAW: Col = hex(0xe23a4a);
 const GLASS: Col = hex(0xc4dbe8);
 const DOUGH: Col = hex(0xb5652b);
 const FELT: Col = hex(0x3f7d43);
@@ -318,7 +319,7 @@ fn band(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// A full stein of beer standing at `at` turned by `roll`, `k` its size, `full` with its foam.
+/// A mug full of orange soda, foam on it and a red straw in it, standing at `at` turned by `roll`, `k` its size.
 fn mug(fx: &mut Fx, at: P3, roll: f64, k: f64) {
     let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
     t.taper(
@@ -328,11 +329,12 @@ fn mug(fx: &mut Fx, at: P3, roll: f64, k: f64) {
         GLASS,
     )
     .bar(-0.72, -1.0, 0.72, 0.62, GLASS)
-    .bar(-0.6, -0.84, 0.6, 0.62, BEER)
+    .bar(-0.6, -0.84, 0.6, 0.62, SODA)
     .flat();
     for x in [-0.38, 0.0, 0.38] {
-        t.bar(x - 0.09, -0.74, x + 0.06, 0.44, hex(0xffcf55)).flat();
+        t.bar(x - 0.09, -0.74, x + 0.06, 0.44, hex(0xffc074)).flat();
     }
+    t.taper(&[(0.18, 0.5), (0.5, 1.95)], 0.13 * k, 0.13 * k, STRAW);
     for (x, y, r) in [
         (-0.66, 0.42, 0.2),
         (0.62, 0.5, 0.18),
@@ -347,16 +349,21 @@ fn mug(fx: &mut Fx, at: P3, roll: f64, k: f64) {
     fx.tool(t);
 }
 
-/// OOM: the stein, thrown end over end, smashed over whom it hits.
+/// How far before the ball's rim the middles of the mug and of the pretzel are as they strike it: they touch it and do not
+/// cover it.
+const FOOT: f64 = 1.15;
+const LOOP: f64 = 1.25;
+
+/// OOM: the mug, thrown end over end, smashed on whom it hits.
 fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let (touch, way) = shot.at(1.0);
     let k = 1.3;
-    // it comes down bottom first
-    let last = way + PI / 2.0 + 0.35;
+    // it strikes with its foot, the straw and the foam behind it
+    let last = way - PI / 2.0 + 0.35;
     if shot.flies() {
         let h = MID + 0.5 + 3.6 * bump(shot.u);
         let turn = last - (1.0 - shot.u) * 2.0 * TAU;
-        fx.trail(MID, &shot.tail_at(shot.u - 1.0 / shot.len, 4.5), 1.2, BEER, 0.7);
+        fx.trail(MID, &shot.tail_at(shot.u - 1.0 / shot.len, 4.5), 1.2, SODA, 0.7);
         // what it spills on its way
         let every = 0.09;
         for i in 0..7 {
@@ -371,12 +378,12 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
                     0.6,
                     3,
                     4.0,
-                    BEER,
+                    SODA,
                     seed,
                 );
             }
         }
-        mug(fx, up(shot.head, h), turn, k);
+        mug(fx, up(off(shot.head, shot.way, -FOOT * shot.u, 0.0), h), turn, k);
         return;
     }
     let age = shot.age;
@@ -384,11 +391,11 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
         return;
     }
     let c = off(touch, way, 1.0, 0.0);
-    // the beer bursts out from under the ball, foam on it
-    fx.crown(up(c, LOW), 3.5, seg(age, -0.03, 0.62), BEER, s.seed + 64);
+    // the soda bursts out from under the ball, foam on it
+    fx.crown(up(c, LOW), 3.5, seg(age, -0.03, 0.62), SODA, s.seed + 64);
     fx.crown(up(c, LOW + 0.1), 2.2, seg(age, -0.03, 0.5), FOAM, s.seed + 65);
     if age < 0.03 {
-        mug(fx, up(off(touch, way, -0.95, 0.0), MID + 0.7), last, k);
+        mug(fx, up(off(touch, way, -FOOT, 0.0), MID + 0.7), last, k);
     } else {
         // only its handle is left, and flies off
         let fly = seg(age, 0.03, 0.9);
@@ -407,7 +414,7 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
     }
     let seed = s.seed + 60;
     if age > 0.012 {
-        fx.splash(up(c, 1.6), None, age, 0.9, 6, 9.5, BEER, seed);
+        fx.splash(up(c, 1.6), None, age, 0.9, 6, 9.5, SODA, seed);
         fx.chips(up(touch, 1.8), None, age, 1.3, 10, 9.0, GLASS, seed + 2);
     }
     for i in 0..5u64 {
@@ -419,7 +426,7 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
         );
         fx.puff(up(p, 0.9), 0.5, FOAM, u, seed + i);
     }
-    fx.flash(up(c, 2.4), BEER, 1.6, 3.0, age);
+    fx.flash(up(c, 2.4), SODA, 1.6, 3.0, age);
 }
 
 /// PAH: the pretzel, spinning flat over the page, bitten in two by the blow.
@@ -442,7 +449,8 @@ fn pretzel(fx: &mut Fx, s: &Strike, shot: &Shot) {
             WHITE,
             0.9,
         );
-        knot(fx, up(shot.head, MID + 0.6), 15.0 * shot.gone, k, 1.0);
+        let at = off(shot.head, shot.way, -LOOP * shot.u, 0.0);
+        knot(fx, up(at, MID + 0.6), 15.0 * shot.gone, k, 1.0);
         return;
     }
     let age = shot.age;
@@ -451,7 +459,7 @@ fn pretzel(fx: &mut Fx, s: &Strike, shot: &Shot) {
     }
     let fly = seg(age, 0.03, 0.75);
     let again = seg(age, 0.75, 1.0);
-    let p = off(touch, way, -0.35 - 3.0 * eo(fly) - 0.4 * again, 1.9 * fly + 0.2 * again);
+    let p = off(touch, way, -LOOP - 2.6 * eo(fly) - 0.4 * again, 1.9 * fly + 0.2 * again);
     let h = if fly < 1.0 {
         lerp(MID + 0.7, 0.3, fly) + 3.6 * bump(fly)
     } else {
@@ -496,7 +504,7 @@ fn knot(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
     fx.tool(t);
 }
 
-/// What the oompah leaves: the beer soaked into the page with its ring of foam, and crumbs.
+/// What the oompah leaves: the soda soaked into the page with its ring of foam, and crumbs.
 fn spilt(fx: &mut Fx, s: &Strike) {
     for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
         let seed = s.seed + 100 * i as u64;

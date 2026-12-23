@@ -25,14 +25,13 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(drill_set).marks(tunnel),
-    lv2: Act::new(horn_flash).marks(litter).hit(QUIET),
-    lv3: Act::new(double_time).marks(steps).hit(QUIET),
-    low: Act::new(company_front).marks(trodden).hit(QUIET),
+    lv2: Act::new(horn_flash).marks(litter),
+    lv3: Act::new(double_time).marks(steps),
+    low: Act::new(company_front)
+        .marks(trodden)
+        .hit(Hit { star: 0.0, ..Hit::FULL }),
     wears: None,
 };
-
-/// The shared hit without its star: a special's comes with a frame of ink, and the page must not flash ([`stars`]).
-const QUIET: Hit = Hit { star: 0.0, ..Hit::FULL };
 
 const RED: Col = hex(0xdf2740);
 const RED_LO: Col = hex(0x8d1030);
@@ -47,7 +46,8 @@ const SOLE: Col = hex(0xb79c86);
 
 // ---- The hits
 
-/// The star of every blow, `r` in radius: the show's own, instead of the shared one ([`QUIET`]).
+/// The star of every blow, `r` in radius, for the company front: the shared one of a blow from above lies over the ball, where
+/// the marcher stands.
 fn stars(fx: &mut Fx, s: &Strike, r: f64) {
     for b in &s.blows {
         // (on a dome it stands on the dome, in ice)
@@ -812,7 +812,6 @@ fn drops(s: &Strike, i: usize) -> f64 {
 fn horn_flash(fx: &mut Fx, s: &Strike) {
     let more = stuck(s);
     let n = s.shots.len() + more;
-    stars(fx, s, 1.1);
     // what has left last, and what leaves next
     let left: Vec<(f64, f64)> = {
         let mut all: Vec<(f64, f64)> = (s.shots.iter()).map(|o| (leaves(s, o).0, o.at(0.0).1)).collect();
@@ -1156,7 +1155,6 @@ fn stance(s: &Strike, shot: &Shot) -> (P, f64) {
 }
 
 fn double_time(fx: &mut Fx, s: &Strike) {
-    stars(fx, s, 1.3);
     let Some(first) = s.shots.first() else { return };
     let second = s.shots.get(1).unwrap_or(first);
     let ground = (s.me.0, s.me.1 + 2.55);
