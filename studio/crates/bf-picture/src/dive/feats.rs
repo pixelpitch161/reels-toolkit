@@ -1,10 +1,11 @@
-//! The specials' forms that are one great thing each: the drop from the sky, the giant's ghost, the sticky charge, the guard's glass dome, the freeze and its block of ice, the swarm's
-//! comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with [`super::fx`]; which special draws which
-//! is in [`super::specials`], and what every push shows on top of them in [`super::push`].
+//! The specials' forms that are one great thing each: the drop from the sky, the giant's ghost, the sticky charge, a guard
+//! going up, the freeze, the swarm's comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with
+//! [`super::fx`]; which special draws which is in [`super::specials`], and what every push shows on top of them in
+//! [`super::push`]. The dome of glass and the block of ice that stay are signs ([`super::signs`]).
 
 use bf_core::dmath;
 
-use super::air::{Band, Dome, P3, Panes};
+use super::air::{Band, P3, Panes};
 use super::cue::{Dir, Sq, Ways as _};
 use super::fx::{
     DUST, Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
@@ -752,8 +753,8 @@ fn crackle(fx: &mut Fx, at: P3, r: f64, col: V3, a: f64, t: f64) {
 /// How far a guard's dome reaches round its fighter, floor units.
 const DOME_R: f64 = 88.0;
 
-/// A guard going up: a dome of glass springs up round each fighter it guards, in that fighter's ring colour, a streak of
-/// light running over it.
+/// A guard going up: light runs up the sides of the dome that springs up round each fighter it guards, in that fighter's
+/// ring colour.
 pub(super) fn guard(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(0.0..0.9).contains(&age) {
         return;
@@ -861,69 +862,6 @@ fn angel(fx: &mut Fx, at: (f64, f64), age: f64) {
     }
 }
 
-/// The dome over a guarded fighter at `at`, up for `age` seconds, `left` seconds from going, last struck `struck` seconds
-/// ago from the way `from`: it stands in the ring colour `ring` as long as the guard holds. `k` strong, one of `n` that went up together.
-pub(super) fn dome(
-    fx: &mut Fx,
-    at: (f64, f64),
-    ring: V3,
-    (age, left): (f64, f64),
-    struck: Option<(f64, f64)>,
-    (k, n): (f64, usize),
-) {
-    if age < 0.0 || k <= 0.0 {
-        return;
-    }
-    // it springs up past its size and settles
-    let spring = 1.0 + 0.14 * dmath::sin(seg(age, 0.0, 0.3) * dmath::PI * 1.6) * (1.0 - seg(age, 0.1, 0.4));
-    let r = DOME_R * (0.84 + 0.16 * eo(seg(age, 0.0, 0.12))) * spring;
-    // (several that go up together stay fainter: they overlap)
-    // (and it clears up out of the blow it goes up with)
-    let fresh = seg(age, 0.12, 0.4) * (1.0 - seg(age, 0.6, 1.2)) / n.max(1) as f64;
-    let mut a = (0.32 + 0.36 * fresh) * (0.5 + 0.5 * seg(age, 0.05, 0.35)) * seg(left, 0.0, 0.25);
-    if n > 1 {
-        a *= 0.75;
-    }
-    let mut sheen = lerp(-1.2, 1.4, seg(age, 0.08, 0.5));
-    let mut crack = (0.0, 0.0);
-    if let Some((since, from)) = struck.filter(|b| (0.0..1.1).contains(&b.0)) {
-        let share = 1.0 / (n.max(1) as f64).sqrt();
-        // (not so strong that its light hides whoever is under it)
-        a = (a + 0.3 * share * (1.0 - seg(since, 0.0, 0.6))).min(0.75);
-        crack = (seg(since, -0.03, 0.12) * (1.0 - seg(since, 0.8, 1.1)), from);
-        sheen = lerp(-1.2, 1.4, seg(since, 0.1, 0.6));
-        // it rings: light off its rim, splinters off where it was struck
-        // (struck from the crowd's side it is low on the glass, off the fighter's face)
-        let low = dmath::sin(from).max(0.0);
-        let hit = up(polar(at, from, (0.82 + 0.2 * low) * DOME_R), 52.0 - 38.0 * low);
-        fx.star(hit, 34.0, ring, since, 61);
-        fx.chips(hit, Some(from), since, 0.6, 6, 280.0, mix(ring, WHITE, 0.55), 62);
-        fx.flash(hit, ring, 1.6 * share, 120.0, since);
-        {
-            let u = seg(since, 0.0, 0.4);
-            if u > 0.0 && u < 1.0 {
-                fx.ring3(
-                    up(at, 20.0),
-                    DOME_R + 60.0 * eo(u),
-                    9.0 * (1.0 - u) + 1.5,
-                    ring,
-                    1.0 - u,
-                );
-            }
-        }
-    }
-    fx.dome(Dome {
-        foot: at,
-        r,
-        col: ring,
-        a: a * k,
-        sheen,
-        crack,
-    });
-    // its foot on the boards
-    fx.light().ring(at, r + 3.0, 5.0, ring, 0.55 * a * k);
-}
-
 /// Where a freeze's beams go: to each fighter it freezes (with the one that is), or, when it freezes nobody, to whom it
 /// hits; at nobody at all, two squares ahead.
 fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f64, f64))> {
@@ -939,8 +877,7 @@ fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f
     vec![(None, scene.ahead(s.from, main_dir(p, s), 2.0))]
 }
 
-/// Freeze: a beam of frost from the mover to each fighter it roots ([`frozen`]), the boards white under it. The block of
-/// ice round one that is rooted is [`ice_block`].
+/// Freeze: a beam of frost from the mover to each fighter it roots ([`frozen`]), the boards white under it.
 pub(super) fn freeze(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.4..0.8).contains(&age) {
         return;
@@ -1031,95 +968,6 @@ fn flake(fx: &mut Fx, at: P3, r: f64, turn: f64, k: f64) {
     fx.tool(f);
 }
 
-/// The block of ice a rooted fighter at `at` stands in, `r` its ball's radius: `grown` of the way up (0 to 1), bursting
-/// into shards for `burst` seconds once it is over (below 0: it still holds).
-pub(super) fn ice_block(fx: &mut Fx, at: (f64, f64), r: f64, grown: f64, burst: f64, seed: u64) {
-    if burst >= 0.0 {
-        let from = up(at, 44.0);
-        fx.star(behind(from, 40.0), 96.0, ICE, burst, seed);
-        for i in 0..11u64 {
-            let life = 0.75;
-            if burst >= life {
-                break;
-            }
-            let an = i as f64 * dmath::TAU / 11.0 + rnd(seed, i);
-            let d = 40.0 + (90.0 + 70.0 * rnd(seed, 20 + i)) * eo(burst / life);
-            let h = (30.0 + 250.0 * burst * (0.6 + 0.6 * rnd(seed, 40 + i)) - 620.0 * burst * burst).max(2.0);
-            shard(
-                fx,
-                up(polar(at, an, d), h),
-                (11.0 + 13.0 * rnd(seed, 60 + i)) * (1.0 - seg(burst, 0.5, life)),
-                burst * 9.0 * (rnd(seed, 80 + i) - 0.5) + an,
-            );
-        }
-        fx.dust(at, 90.0, seg(burst, 0.0, 0.5), seed);
-        fx.flash(from, ICE, 1.6, 110.0, burst);
-        return;
-    }
-    if grown <= 0.0 {
-        return;
-    }
-    // six corners round it, the top a little in and uneven, as ice breaks
-    let (w, h) = (1.36 * r, 2.32 * r * grown);
-    let corner = |i: usize| (i as f64 + 0.18) * dmath::TAU / 6.0 + 0.16 * (rnd(seed, i as u64) - 0.5);
-    let foot: Vec<P3> = (0..6).map(|i| up(polar(at, corner(i), w), 0.0)).collect();
-    let top: Vec<P3> = (0..6)
-        .map(|i| {
-            up(
-                polar(at, corner(i), 0.80 * w),
-                h * (0.88 + 0.16 * rnd(seed, 9 + i as u64)),
-            )
-        })
-        .collect();
-    let peak = up((at.0 - 6.0, at.1 - 4.0), 1.12 * h);
-    let mut panes: Vec<(Vec<P3>, V3, f64)> = Vec::new();
-    for i in 0..6 {
-        let j = (i + 1) % 6;
-        let an = (corner(i) + corner(i) + dmath::TAU / 6.0) / 2.0;
-        // (the near sides only: the far ones would only fog it)
-        if dmath::sin(an) > -0.25 {
-            let tone = 0.5 - 0.5 * dmath::cos(an + 0.5);
-            let col = mix(mix(ICE, INK, 0.10), FROST, tone);
-            // each side broken in two facets
-            panes.push((vec![foot[i], foot[j], top[j]], mix(col, ICE, 0.35), 0.32));
-            panes.push((vec![foot[i], top[j], top[i]], mix(col, WHITE, 0.18), 0.25));
-        }
-        panes.push((
-            vec![top[i], top[j], peak],
-            if i % 2 == 0 { WHITE } else { FROST },
-            if i % 2 == 0 { 0.54 } else { 0.40 },
-        ));
-    }
-    // round the outside: the near feet and the tops of the far corners
-    let mut edge: Vec<P3> = Vec::new();
-    let near: Vec<usize> = (0..6).filter(|&i| dmath::sin(corner(i)) > -0.30).collect();
-    edge.extend(near.iter().map(|&i| foot[i]));
-    if let (Some(&a), Some(&b)) = (near.first(), near.last()) {
-        let mut i = b;
-        loop {
-            edge.push(top[i]);
-            if i == a {
-                break;
-            }
-            i = (i + 1) % 6;
-        }
-    }
-    fx.panes(
-        (at.0, at.1 + 0.9 * w, 20.0),
-        Panes {
-            edge,
-            panes,
-            glint: 0.9,
-        },
-    );
-    // spikes round its foot
-    for i in 0..7u64 {
-        let an = (i as f64 + 0.3 + 0.4 * rnd(seed, 30 + i)) * dmath::PI / 7.0;
-        let p = polar(at, an, 1.42 * r);
-        spike(fx, p, (16.0 + 20.0 * rnd(seed, 50 + i)) * grown, 0.5 * dmath::cos(an));
-    }
-}
-
 /// A splinter of ice `r` long, turned by `roll`.
 fn shard(fx: &mut Fx, at: P3, r: f64, roll: f64) {
     if r < 2.0 {
@@ -1131,17 +979,6 @@ fn shard(fx: &mut Fx, at: P3, r: f64, roll: f64) {
         ICE,
     )
     .slab(&[(-0.8 * r, -0.1 * r), (r, 0.1 * r), (-0.1 * r, 0.45 * r)], FROST);
-    fx.tool(b);
-}
-
-/// A spike of ice standing at floor point `p`, `h` high, leaning by `lean`.
-fn spike(fx: &mut Fx, p: (f64, f64), h: f64, lean: f64) {
-    let mut b = Tool::new(Place::facing(up(p, 0.0), lean));
-    b.slab(
-        &[(-8.0, 0.0), (-3.0, 0.75 * h), (0.0, h), (5.0, 0.6 * h), (8.0, 0.0)],
-        ICE,
-    )
-    .slab(&[(-4.0, 0.0), (-2.0, 0.65 * h), (0.0, 0.92 * h), (1.0, 0.0)], FROST);
     fx.tool(b);
 }
 

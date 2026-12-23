@@ -17,6 +17,8 @@
 //! ([`super::led::Led::speak`]), behind whoever stands before it, and are filed in the draw log. A takeover never fills
 //! the wall with the K.O.'s gold ([`take_colour`]).
 
+use std::ops::RangeInclusive;
+
 use bf_core::dmath;
 use bf_dive::kit::Slot;
 use bf_dive::lineup::Kind as MatchKind;
@@ -91,7 +93,7 @@ struct Take {
     /// Whether the K.O. cuts it short: then it stands whole until that and is gone with it (N3).
     at_ko: bool,
     /// Its names and from when on each shows, the first from its turn's start on.
-    names: Vec<(f64, &'static str)>,
+    names: Vec<(f64, String)>,
     /// Who plays it.
     who: usize,
     /// Whether its banner comes from the right.
@@ -151,20 +153,31 @@ impl WallWords {
     }
 }
 
-/// `text` on `rows` lines: all of it; its last word under the rest; the rest on two lines of its own, as even as its
-/// words let it. None when it has too few words.
+/// `text` on `rows` lines: all of it; its last word under the rest; the rest on more lines of its own, as even as they get.
+/// Several names part only after a plus. None when it has too few words.
 fn broken(text: &str, rows: usize) -> Option<Vec<&str>> {
     if rows <= 1 {
         return Some(vec![text]);
     }
     let (over, under) = text.rsplit_once(' ')?;
-    if rows == 2 {
-        return Some(vec![over, under]);
+    let mut lines = spread(over, rows - 1, if over.contains(" + ") { "+ " } else { " " })?;
+    lines.push(under);
+    Some(lines)
+}
+
+/// `text` on `rows` lines as even as they get, each but the last ending with `end` (without its space). None when it has too
+/// few of them.
+fn spread<'a>(text: &'a str, rows: usize, end: &str) -> Option<Vec<&'a str>> {
+    if rows <= 1 {
+        return Some(vec![text]);
     }
-    let (at, _) = over
-        .match_indices(' ')
-        .min_by_key(|&(i, _)| over[..i].chars().count().max(over[i + 1..].chars().count()))?;
-    Some(vec![&over[..at], &over[at + 1..], under])
+    let ways = text.match_indices(end).filter_map(|(i, _)| {
+        let next = i + end.len();
+        let mut lines = vec![&text[..next - 1]];
+        lines.extend(spread(&text[next..], rows - 1, end)?);
+        Some(lines)
+    });
+    ways.min_by_key(|lines| lines.iter().map(|l| l.chars().count()).max())
 }
 
 /// How wide `chars` characters of the pixel font are, in font pixels; and from one line of words on the wall to the next.
@@ -187,9 +200,10 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
 
 /// Where `text` (the pixel font, 7 pixels high) stands on the LED wall seen through `view`: in the part of it that shows
 /// below `top` ([`wall_window`]), as big as fits with its dark edge round it (half a cell), at most `most` screen pixels
-/// a font pixel in the whole-stage view and at most `tall` of its height, on two or three lines where that makes it bigger. `lean` says where in the room left it
-/// stands, across and down: (0, 0) its middle, -1 its left or its top, 1 its right or its foot. None when the wall shows
-/// too little to read it.
+/// a font pixel in the whole-stage view and at most `tall` of its height, on as many lines as one of `rows` says, the
+/// fewest of the biggest letters. `lean` says where in the room left it stands, across and down: (0, 0) its middle, -1 its
+/// left or its top, 1 its right or its foot. None when the wall shows too little to read it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn wall_words(
     geo: &Geo,
     view: &View,
@@ -197,6 +211,7 @@ pub(super) fn wall_words(
     text: &str,
     most: f64,
     tall: f64,
+    rows: RangeInclusive<usize>,
     lean: (f64, f64),
 ) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
@@ -216,7 +231,7 @@ pub(super) fn wall_words(
         Some((cell, mw, mh, rows))
     };
     // (the fewest lines of the biggest letters)
-    let (cell, mw, mh, rows) = (1..=3)
+    let (cell, mw, mh, rows) = rows
         .filter_map(fit)
         .reduce(|best, f| if f.0 > best.0 { f } else { best })?;
     if cell < 1.0 {
@@ -238,7 +253,7 @@ pub(super) fn wall_words(
 }
 
 /// Hue (degrees), saturation and brightness (0 to 1) of an RGB colour (0 to 255 a channel).
-fn hsv(c: V3) -> (f64, f64, f64) {
+pub(super) fn hsv(c: V3) -> (f64, f64, f64) {
     let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
     let d = hi - lo;
     let h = if d <= 0.0 {
@@ -310,7 +325,7 @@ fn words_box(mask: &Img<u8>, left: bool, y: f64, hgt: f64) -> (i32, i32, i32, i3
 /// ribbon's top, so not over the sky or the speakers; its foot above the wall's, so off the floor and the catches in the
 /// crowd below it) and clear of every ball (one hopping high off the back row can reach up into the wall's strip).
 fn banner_is_free(take: &Take, views: &[(f64, View)], geo: &Geo, balls: &dyn Fn(f64) -> Vec<OnScreen>) -> bool {
-    let sizes: Vec<_> = take.names.iter().map(|n| sized(n.1, take.low)).collect();
+    let sizes: Vec<_> = take.names.iter().map(|n| sized(&n.1, take.low)).collect();
     let words = |(mask, _, hgt): &(Img<u8>, f64, f64)| {
         let (x0, y0, x1, y1) = words_box(mask, !take.right, TOP_BAR, *hgt);
         safe_overshoot(x0, y0, x1, y1) == 0
@@ -333,7 +348,7 @@ fn banner_is_free(take: &Take, views: &[(f64, View)], geo: &Geo, balls: &dyn Fn(
 fn wall_is_free(take: &Take, views: &[(f64, View)], geo: &Geo, balls: &dyn Fn(f64) -> Vec<OnScreen>) -> bool {
     let mut hidden = 0;
     for (t, view) in views {
-        let name = take.names[take.name(*t)].1;
+        let name = &take.names[take.name(*t)].1;
         let Some(w) = name_words(geo, name, view).filter(|w| w.cell >= LEAST_CELL) else {
             return false;
         };
@@ -388,9 +403,9 @@ impl Banners {
             let (who, one) = (turn.who, m.clock.at(turn.hit()));
             let next = specials.get(i + 1).map_or(end, |n| m.clock.at(n.0.start()));
             let until = m.clock.at(turn.hit() + STAYS).min(next);
-            let mut names = vec![(m.clock.at(turn.start()), move_name(m, who, slot))];
+            let mut names = vec![(m.clock.at(turn.start()), capitals(move_name(m, who, slot)))];
             let copy = m.log.iter().filter(|e| e.sn == turn.sn).find_map(|e| match e.what {
-                What::Copy { who: by, of, slot } if by == who => Some(move_name(m, of, slot)),
+                What::Copy { who: by, of, slot } if by == who => Some(capitals(move_name(m, of, slot))),
                 _ => None,
             });
             names.extend(copy.map(|name| (m.clock.at(turn.hit() - COPIES), name)));
@@ -499,7 +514,7 @@ impl Banners {
     /// it shows; none while its side banner names it.
     pub(super) fn wall_name(&self, view: &View, t: f64) -> Option<(&str, WallWords, Sign, f64)> {
         let (e, u) = self.take_at(t).filter(|(e, _)| e.on == On::Wall)?;
-        let name = e.names[e.name(t)].1;
+        let name = &e.names[e.name(t)].1;
         Some((name, name_words(&self.geo, name, view)?, WALL_SIGN, u))
     }
 
@@ -522,7 +537,7 @@ impl Banners {
             return Some(((x0, y0, x1, y1), u));
         }
         let i = e.name(t);
-        let (_, wd, hgt) = sized(e.names[i].1, e.low);
+        let (_, wd, hgt) = sized(&e.names[i].1, e.low);
         // (the second of two names comes in over the first)
         let k = if i > 0 { 1.0 } else { flown(e, i, t) };
         Some((ribbon_box(!e.right, wd, TOP_BAR, hgt), k))
@@ -541,7 +556,7 @@ impl Banners {
             self.draw_ribbon(img, e, i - 1, t, 1.0, paint);
         }
         if let Some((x0, y0, x1, y1)) = self.draw_ribbon(img, e, i, t, k, paint) {
-            log.note(x0, y0, x1, y1, Kind::Caption, e.names[i].1);
+            log.note(x0, y0, x1, y1, Kind::Caption, &e.names[i].1);
         }
     }
 
@@ -556,7 +571,7 @@ impl Banners {
         paint: &Paint,
     ) -> Option<(i32, i32, i32, i32)> {
         let left = !e.right;
-        let (from, name) = e.names[i];
+        let (from, name) = &e.names[i];
         let (mask, wd, hgt) = sized(name, e.low);
         let off = (1.0 - k) * wd;
         let (y, dx) = (TOP_BAR, if left { -off } else { off });
@@ -592,9 +607,14 @@ fn flown(e: &Take, i: usize, t: f64) -> f64 {
     ease_out((t - e.names[i].0) / FLIES_IN) * (1.0 - out)
 }
 
+/// A move's `name` in the letters the pixel font has.
+pub(super) fn capitals(name: &str) -> String {
+    name.to_uppercase().replace('\u{2019}', "'")
+}
+
 /// Where a special's `name` stands on the wall seen through `view`.
 fn name_words(geo: &Geo, name: &str, view: &View) -> Option<WallWords> {
-    wall_words(geo, view, TOP_BAR, name, TAKE_CELL, 0.9, (0.0, 0.0))
+    wall_words(geo, view, TOP_BAR, name, TAKE_CELL, 0.9, 1..=3, (0.0, 0.0))
 }
 
 /// Where the ball stands on the ribbon, from its side's end.
@@ -754,7 +774,8 @@ mod tests {
             for (e, turn) in b.takes.iter().zip(&played) {
                 assert_eq!((e.sn, e.who), (turn.sn, turn.who));
                 assert_eq!(e.from(), m.clock.at(turn.start()));
-                assert_eq!(e.names[0].1, move_name(m, e.who, turn.special().expect("a special")));
+                let its = move_name(m, e.who, turn.special().expect("a special"));
+                assert_eq!(e.names[0].1, capitals(its));
                 assert!(
                     e.until >= (e.one + m.clock.beat() - 1e-9).min(ko),
                     "it stays after its hit"
@@ -789,7 +810,7 @@ mod tests {
             for e in on_plain(&m).takes {
                 let copies = e.names[0].1 == "IDENTITY CRISIS";
                 assert!(e.names.len() == 1 || copies);
-                if let [first, second] = e.names[..] {
+                if let [first, second] = &e.names[..] {
                     both += 1;
                     let turn = m.turns.iter().find(|t| t.sn == e.sn).expect("its turn");
                     assert!(second.1 != first.1 && !second.1.is_empty() && turn.who == e.who);
@@ -862,6 +883,15 @@ mod tests {
         assert!(cut >= 10, "{cut} cut by the K.O.");
     }
 
+    /// Every letter of every move's name is one the pixel font has.
+    #[test]
+    fn every_name_can_be_written() {
+        for mv in KITS.iter().flat_map(|k| Slot::ALL.map(|slot| k.mv(slot).name)) {
+            let missing: Vec<char> = capitals(mv).chars().filter(|&c| font::glyph(c).is_none()).collect();
+            assert!(!mv.is_empty() && missing.is_empty(), "{mv}: no {missing:?}");
+        }
+    }
+
     /// Ruling 47 and the stills' "crowded LOW": every special's name stands in its ribbon a clear pixel row from the stripe
     /// and the foot line (a LOW name is scale 2 where scale 3 would crowd them), inside the safe zone on either side, and
     /// the ribbon is no higher than the wall's strip.
@@ -869,7 +899,7 @@ mod tests {
     fn every_name_fits_its_ribbon() {
         for k in KITS {
             for slot in Slot::ALL.into_iter().filter(|s| s.special()) {
-                let name = k.mv(slot).name;
+                let name = &capitals(k.mv(slot).name);
                 let (mask, wd, hgt) = sized(name, slot == Slot::Low);
                 assert!(hgt <= RIBBON_MOST, "{name}: {hgt} high");
                 for left in [true, false] {
@@ -964,7 +994,7 @@ mod tests {
                 let (x0, y0, x1, y1) = wall_window(&geo, &view, TOP_BAR);
                 for text in ["K.O.", "FLUTTER TONGUE", "CONTRABASSOON + PICCOLO WIN"] {
                     let chars = text.len();
-                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, 0.9, (0.0, 0.0)) {
+                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, 0.9, 1..=3, (0.0, 0.0)) {
                         Some(w) => {
                             seen += 1;
                             let b = w.bx.map(f64::from);

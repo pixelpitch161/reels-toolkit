@@ -416,13 +416,6 @@ impl Fighters {
         Some(pose)
     }
 
-    /// Fighter `f`'s pose at `t` when it stands on the stage to be drawn, for a walk over all of them: `None` past the
-    /// last one.
-    pub(super) fn pose_if(&self, f: usize, t: f64) -> Option<Option<Pose>> {
-        self.segs.get(f)?;
-        Some(self.pose(f, t).filter(|_| self.on_stage(t)))
-    }
-
     /// Where fighter `f`'s ball's middle is at `t` if it is in the air on its way into the crowd.
     pub(super) fn flying(&self, f: usize, t: f64) -> Option<(f64, f64, f64)> {
         let last = self.segs.get(f)?.last().filter(|s| t >= s.t0 && s.t1 >= self.gone[f])?;

@@ -3,7 +3,7 @@
 //! few sparkles rise in the beams. The rest of the stage goes dark ([`super::show::ShowNow::win`]).
 
 use bf_core::dmath;
-use bf_stagedive::record::Match;
+use bf_dive::record::Match;
 
 use super::air::P3;
 use super::fighters::Fighters;
@@ -43,11 +43,12 @@ pub struct Glint {
 }
 
 impl Victory {
-    /// The show for the winners of `m` as `fighters` dance, in their `rings`' colour; none where nobody does.
-    pub fn new(m: &Match, fighters: &Fighters, rings: &[V3]) -> Option<Victory> {
+    /// The show for the winners of `m` as `fighters` dance, in their `rings`' colour, from `ko` on, when the last knock-out is
+    /// seen to land; none where nobody does.
+    pub fn new(m: &Match, ko: Option<f64>, fighters: &Fighters, rings: &[V3]) -> Option<Victory> {
         let (who, _) = fighters.life().winners()?;
-        let ko = fighters.ko_shown(m)?;
-        let (bar, beat) = (m.clock.bar, m.clock.bar / 4.0);
+        let ko = ko.filter(|_| m.winner.is_some())?;
+        let (bar, beat) = (m.clock.bar, m.clock.beat());
         let last = (f64::from(m.clock.bars) - 1.0) * bar;
         let full = ((ko / bar + 1e-9).floor() + 1.0) * bar;
         Some(Victory {
