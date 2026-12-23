@@ -812,6 +812,8 @@ fn sunk(fx: &mut Fx, s: &Strike) {
 
 /// When she takes off again, in beats.
 const LEAVES: f64 = 3.3;
+/// What she looks like high up over the lamp, where its light does not reach her: as dark as the page she comes down on.
+const GLOOM: Col = hex(0x9c8f8a);
 
 fn take_wing(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -846,12 +848,13 @@ fn take_wing(fx: &mut Fx, s: &Strike) {
             .into_iter()
             .fold(0.0, f64::max),
         lean: 0.09 * sin(s.b * TAU * 2.0) * s.on(1.0, 1.1) * (1.0 - s.on(1.4, 1.5)),
+        dusk: 0.85 * (1.0 - s.on(-0.5, -0.1)),
     };
     owl(fx, up(at, if sits { LOW - 0.1 } else { MID + 2.0 }), &o);
     if sits && on_ball {
         claws(
             fx,
-            up(c, MID + 0.5),
+            up((c.0, c.1 + 0.26 * fade(s.age, 0.4)), MID + 0.5),
             eo(s.on(-0.05, 0.05)) * (1.0 - s.on(LEAVES - 0.1, LEAVES)),
         );
     }
@@ -957,7 +960,7 @@ fn shadow(fx: &mut Fx, at: P, k: f64, roll: f64, a: f64) {
 
 /// How the owl holds herself: her size `k`, how far her wings are `open` and where they are in their `beat`, which way she
 /// `look`s (an angle: 0 at us, half a turn away), how `puzzled` she tilts her head, how far her eyes are shut by a `blink`,
-/// how far she `lean`s.
+/// how far she `lean`s, and how much of her is still in the `dusk` over the lamp.
 struct Owl {
     k: f64,
     open: f64,
@@ -966,6 +969,7 @@ struct Owl {
     puzzled: f64,
     blink: f64,
     lean: f64,
+    dusk: f64,
 }
 
 /// The owl, sitting behind the ball whose middle is `at`.
@@ -1103,6 +1107,7 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
             .flat();
         }
     }
+    t.tint(GLOOM, o.dusk);
     fx.tool(t);
 }
 

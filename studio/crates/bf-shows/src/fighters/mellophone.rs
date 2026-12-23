@@ -168,8 +168,7 @@ fn slapback(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (c, _) = end_of(shot);
     let way = shot.at(1.0).1;
-    let (side, tilt) = lean(way);
-    let tilt = tilt.clamp(-0.9, 0.9);
+    let (side, leans) = lean(way);
     let hello = (s.me.0, s.me.1 - 2.45);
     if s.b < COCKED {
         // hello! hello! and over, in a cartwheel
@@ -205,7 +204,7 @@ fn slapback(fx: &mut Fx, s: &Strike) {
     if s.b > 4.0 {
         return;
     }
-    let at = echo(s, c, side, tilt, way);
+    let at = echo(s, c, side, leans, way);
     if at.k > 0.02 {
         let f = Foam {
             k: at.k,
@@ -239,7 +238,7 @@ fn slapback(fx: &mut Fx, s: &Strike) {
     );
     for (i, (from, age)) in [(-side, one), (side, two)].into_iter().enumerate() {
         if age >= 0.0 && i > 0 {
-            fx.star(up(polar(c, way, 1.25), MID + 0.6), 1.3, BLUE, age, s.seed + 5);
+            fx.star(up(polar(c, way, 1.3), LOW), 1.7, BLUE, age, s.seed + 5);
         }
         // its cheek burns
         let a = seg(age, 0.05, 0.12) * (1.0 - s.on(2.4, 2.9));
@@ -267,9 +266,11 @@ struct Slap {
 }
 
 /// Where the hand is from the moment it cocks: slap, over the top, slap, over the top again, pat, pat, goodbye, home.
-fn echo(s: &Strike, c: P, side: f64, tilt: f64, way: f64) -> Slap {
+fn echo(s: &Strike, c: P, side: f64, leans: f64, way: f64) -> Slap {
     const BIG: [f64; 3] = [1.2, 0.98, 0.78];
-    let touch = |k: f64| 1.0 + REACH * k;
+    let tilt = leans.clamp(-0.9, 0.9);
+    // (at a steep slap its fingers come first, not its palm: it stops earlier, so the ball is seen)
+    let touch = |k: f64| 1.0 + (REACH + 1.1 * (leans - tilt).abs()) * k;
     let from = |r: f64| polar(c, way + PI, r);
     let back = |r: f64| polar(c, way, r);
     let over = |r: f64| (c.0, c.1 - r);
@@ -423,7 +424,10 @@ fn shirt(t: &mut Tool, i: usize, limp: f64) {
             )
         })
         .collect();
-    t.slab(&star, mark).flat().glass(0.99);
+    // (two coats of it: glass is clearer in its middle)
+    for _ in 0..2 {
+        t.slab(&star, mark).flat().glass(0.99);
+    }
 }
 
 /// A shirt rolled up tight, two rubber bands round it, lying along `ang`.
