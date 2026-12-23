@@ -271,14 +271,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASSOON",
         winds: [
-            // U-bend
-            Wind::from(&[A1], A2),
-            // WATER KEY
-            Wind::by_path(&[A1]),
-            // HOT PIPES
-            Wind::by_path(&[A1, A2, A3]),
-            // FIVE AND A HALF METRES
-            Wind::by_path(&[A1]),
+            // Lefty loosey
+            Wind::from(&[A1N, A3, A3N, A4], A2),
+            // FISHBOWL
+            Wind::from(&[A1, A1N, A3, A3N, A4], A2),
+            // THERE’S YOUR PROBLEM
+            Wind::from(&[A1N, A2, A2N, A4], A3),
+            // ROYAL FLUSH
+            Wind::from(&[A1N, A2, A3N, A4], A4N),
         ],
     },
     Row {
@@ -414,14 +414,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CELLO",
         winds: [
-            // The embrace
-            Wind::by_path(&[A1, A2, A3]),
-            // VIBRATO
-            Wind::from(&[A1, A2, A3], A4),
-            // PRELUDE
-            Wind::by_path(&[A1]),
-            // SWAN SONG
-            Wind::by_path(&[A1]),
+            // Hold still
+            Wind::from(&[A1N, A2, A2N], A4),
+            // LOVE AT FIRST SHOT
+            Wind::from(&[A1N, A2, A2N], A3),
+            // TAKE A BOW
+            Wind::from(&[A1, A2, A3], A4N),
+            // LAST TRY, HONEST
+            Wind::from(&[A1N, A2, A2N], A3),
         ],
     },
     Row {

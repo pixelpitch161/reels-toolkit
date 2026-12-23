@@ -752,7 +752,7 @@ pub(super) fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Opt
     };
     let n = m.turns[k].n;
     let end = match what {
-        // (a chord's note or a second shot of that very turn is not the charge going off)
+        // (not the note of a chord that joins in on the same ball in the same turn)
         Wear::Left => hit(&|h| h.from_turn == n && h.kind == HitKind::GoesOff).map(|h| (h.t, way(h))),
         Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
         _ => by_status.map(|t| (t, None)),
