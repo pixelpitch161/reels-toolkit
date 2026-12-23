@@ -7,11 +7,11 @@
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
 //! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
-//! many ask), how far it may go, when it renders, Start and Start by itself on the right; under both the run plan (a
-//! Bar Fight's Arena and Mood cells a dash; a Stage Dive's match chip in its Arena cell, its Mood a dash), its house
-//! rules and their table when open. Running: a header with the start
-//! time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run. The
-//! summary: one card per video, the things for you, the requests answered and the next run.
+//! many ask; it does not turn to a game that has no moves for the pair), how far it may go, when it renders, Start and
+//! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's
+//! match chip in its Arena cell, its Mood a dash), its house rules and their table when open. Running: a header with
+//! the start time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run.
+//! The summary: one card per video, the things for you, the requests answered and the next run.
 
 use chrono::{Local, NaiveDate, TimeZone as _, Timelike as _};
 use egui::accesskit::Role;
@@ -310,8 +310,16 @@ fn divider(ui: &mut Ui, rect: Rect) {
         .hline(rect.x_range(), rect.max.y - 0.5, Stroke::new(1.0, LINE_SOFT));
 }
 
-/// The switch of a pair's row in `inner` (the row less its sides), "Made as, {title}": the game its pair is made in.
-fn game_switch(ui: &mut Ui, inner: Rect, fighters: &[String; 2], game: Game, title: &str, out: &mut Vec<Action>) {
+/// The switch of a pair's row in `inner` (the row less its sides), "Made as, {title}": the game its pair is made in. It
+/// does not turn to a game that has no moves for the pair, and says why.
+fn game_switch(
+    ui: &mut Ui,
+    vm: &ViewModel,
+    inner: Rect,
+    (fighters, game): (&[String; 2], Game),
+    title: &str,
+    out: &mut Vec<Action>,
+) {
     let at = egui::pos2(
         inner.max.x - COUNT_W - 8.0 - SWITCH_W,
         inner.center().y - buttons::SEGMENT_H / 2.0,
@@ -321,7 +329,10 @@ fn game_switch(ui: &mut Ui, inner: Rect, fighters: &[String; 2], game: Game, tit
             .max_rect(Rect::from_min_size(at, vec2(SWITCH_W, buttons::SEGMENT_H)))
             .layout(Layout::left_to_right(Align::Center)),
     );
-    let options = GAMES.map(|g| (game_name(g), None));
+    let why = GAMES.map(|g| vm.left_out(fighters, g));
+    let options: Vec<_> = (GAMES.iter().zip(&why))
+        .map(|(&g, why)| (game_name(g), why.as_deref()))
+        .collect();
     let chosen = GAMES.iter().position(|&g| g == game);
     if let Some(k) = buttons::segmented(&mut c, &format!("Made as, {title}"), &options, chosen, SWITCH_W)
         && GAMES[k] != game
@@ -368,7 +379,7 @@ fn request_row(
         );
     }
     if let Some(fighters) = &row.fighters {
-        game_switch(ui, inner, fighters, row.game, &row.fight, out);
+        game_switch(ui, vm, inner, (fighters, row.game), &row.fight, out);
     }
     // how many ask, on the right
     let count_rect = Rect::from_min_max(inner.max - vec2(COUNT_W, ROW_H), inner.max);
@@ -449,9 +460,9 @@ fn added_row(ui: &mut Ui, vm: &ViewModel, fighters: &[String; 2], at: usize, wid
     let game = (vm.autopilot.plan.shows.get(at)).map_or(Game::Boxing, |show| show.game);
     game_switch(
         ui,
+        vm,
         rect.shrink2(vec2(14.0, 0.0)),
-        fighters,
-        game,
+        (fighters, game),
         &pair_title(fighters, None),
         out,
     );

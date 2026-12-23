@@ -201,6 +201,13 @@ fn fill(draft: &Draft, offered: &[String], tests: &Tests, same_family: bool) -> 
     let locked: Vec<Option<String>> = (0..count)
         .map(|i| d.places.get(i).filter(|p| p.locked).and_then(|p| p.name.clone()))
         .collect();
+    // nobody is looked for beside a fighter that stays in the match and has no moves
+    let staying: Vec<String> = (draft.fighters.iter().chain(locked.iter().flatten()))
+        .cloned()
+        .collect();
+    if let Some(problem) = convert::no_moves(draft.game, &staying) {
+        return Err(Halt::Failed(problem));
+    }
     let offered: Vec<&'static Kit> = offered.iter().filter_map(|name| kit(name)).collect();
     let mut kept: Vec<String> = Vec::with_capacity(count);
     for i in 0..count {

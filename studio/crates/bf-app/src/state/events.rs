@@ -55,6 +55,9 @@ impl AppState {
                 if self.vm.take.story.is_none() {
                     fx.push(self.card_or_clear());
                 }
+                // a game with no moves for one of the two stays the problem, whatever the engine finds
+                let d = &self.vm.draft;
+                let problem = self.vm.no_moves(&d.everyone_in(d.game), d.game).or(problem);
                 if problem.is_some() {
                     // These two cannot fight: stop what is working on the fight.
                     self.stop_running(fx);

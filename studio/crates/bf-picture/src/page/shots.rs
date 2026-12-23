@@ -182,7 +182,7 @@ fn burn(state: &mut Vec<Spot>, tear: Tear, d: &Draw, lens: &Lens) {
         let spot = &mut state[sy * W + sx];
         if !spot.burnt {
             spot.burnt = true;
-            spot.paper = paper.bare_at(lens, sx, sy);
+            spot.paper = paper.at(lens, sx, sy);
         }
         let whole = 1.0 - f64::from(spot.taken) / 255.0;
         let hole = (0.5 - e * z).clamp(0.0, 1.0);

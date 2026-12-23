@@ -301,6 +301,93 @@ fn typing_a_name_finds_a_fighter() {
     );
 }
 
+/// The Desk's fighter list is the draft's game's own (Task V13): in Bar Fight a new fighter, which plays Boxing only for
+/// now, is not in it, nor is a section with nobody left, and one quiet line at the foot says how many are left out.
+/// Looked for by name it is said to be Boxing only, and Enter picks nobody. In Boxing the list is whole, with no line.
+#[test]
+fn a_game_lists_only_the_fighters_it_has_moves_for() {
+    let _gpu = gpu();
+    let mut vm = recipe::vm();
+    let new = ["TUBA", "DRUMS", "BASS DRUM"];
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &new);
+    let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
+    open(&mut harness, RecipeRow::Fighters);
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    let foot = "3 fighters are Boxing only for now.";
+    let shown = |harness: &Harness<'_, Desk>, name: &str| {
+        harness
+            .query_all_by_role(Role::Button)
+            .any(|n| n.accesskit_node().label().as_deref() == Some(name))
+    };
+    for name in ["Tuba", "Drums", "Bass drum", "Trumpet"] {
+        assert!(shown(&harness, name), "{name} is in Boxing's list");
+    }
+    assert!(has(&harness, "Percussion") && !has(&harness, foot));
+
+    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
+    harness.run();
+    for name in ["Tuba", "Drums", "Bass drum"] {
+        assert!(!shown(&harness, name), "{name} is not in Bar Fight's list");
+    }
+    assert!(shown(&harness, "Trumpet"));
+    assert!(has(&harness, "Brass") && !has(&harness, "Percussion"));
+    // the line is under the list, inside the panel, in one piece
+    let line = harness.get_by_label(foot).rect();
+    let last = harness.get_by_label("Turntables").rect();
+    assert!(
+        line.min.y >= last.max.y && line.max.y <= 836.0 && line.min.x >= 330.0,
+        "{line:?} under {last:?}"
+    );
+
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    type_keys(&mut harness, "tub");
+    harness.run();
+    assert!(has(&harness, "Tuba is Boxing only for now."));
+    assert!(!has(&harness, foot), "said once");
+    let before = harness.state().state.vm.draft.fighters.clone();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.fighters, before);
+}
+
+/// The Mode turned to a game without moves for one of the two (ruling R94): the corners keep both, the sentence stands
+/// where the fights would be and over "Add to queue", which waits. Turned back, the fights are there again.
+#[test]
+fn a_mode_without_moves_says_so_and_changes_nothing() {
+    let _gpu = gpu();
+    let mut vm = recipe::cards();
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["TROMBONE"]);
+    vm.desk.open = Some(RecipeRow::Mode);
+    let (seed, fights) = (vm.draft.seed, vm.shortlist.rows.len());
+    assert!(seed.is_some() && fights > 0);
+    let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
+    harness.run();
+    harness.get_by_label("Bar Fight").click();
+    harness.run();
+    let sentence = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+                    the Mode to Boxing.";
+    let at: Vec<Rect> = harness.query_all_by_label(sentence).map(|n| n.rect()).collect();
+    assert!(
+        at.iter().any(|r| r.min.x < 330.0) && at.iter().any(|r| r.min.x >= 330.0),
+        "in the recipe and in the fights' place: {at:?}"
+    );
+    assert!(has(&harness, "Flute vs Trombone · 3 a side"));
+    let add = harness
+        .query_all_by_label("Add to queue")
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("Add to queue");
+    assert!(add.accesskit_node().is_disabled());
+    harness.get_by_label("Boxing").click();
+    harness.run();
+    assert!(!has(&harness, sentence));
+    let vm = &harness.state().state.vm;
+    assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
+}
+
 /// The Mode row (design 8.1): a switch between the games. A flip sets the game; the Page row takes Show's place, the
 /// Fighters row gains Balls a side, and the Mode row stays open to flip back.
 #[test]

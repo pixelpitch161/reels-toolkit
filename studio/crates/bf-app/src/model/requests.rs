@@ -111,6 +111,17 @@ pub enum Extra {
     Others(Vec<String>),
 }
 
+impl Extra {
+    /// The names, in the places' order; none for a plain pair.
+    pub fn names(&self) -> &[String] {
+        match self {
+            Extra::None => &[],
+            Extra::Partners(partners) => partners,
+            Extra::Others(others) => others,
+        }
+    }
+}
+
 /// One person's ask.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask {

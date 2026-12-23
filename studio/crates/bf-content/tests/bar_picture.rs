@@ -1,14 +1,16 @@
-//! The picture of a Bar Fight from its fight file (the Bar Fight plan's Task 17): [`build_bar_picture`] draws every
-//! ported fighter's balls as the app's portraits draw its ball, and a frame is the same bytes however often and in
-//! whatever order it is drawn.
+//! The picture of a Bar Fight from its fight file (the Bar Fight plan's Task 17): [`build_bar_picture`] draws the
+//! balls of every fighter with Bar Fight moves as the app's portraits draw its ball, and a frame is the same bytes
+//! however often and in whatever order it is drawn.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bf_content::{PORTED, ball_art, bar_match, build_bar_picture, build_bar_picture_at, roster, starter};
+use bf_barfight::Side;
+use bf_content::{ball_art, bar_match, build_bar_picture, build_bar_picture_at, offered, roster, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
 use bf_picture::img::Img;
 use bf_picture::title::INK;
+use bf_picture::ui::Kind;
 
 /// The Bar Fight sample: TRUMPET against TUBA, three a side; its seed ends by K.O. on turn 13.
 const SAMPLE: &str = include_str!("../../../fights/bar/trumpet_vs_tuba.toml");
@@ -66,11 +68,11 @@ fn ball_faults(name: &str, s: &Img<u8>, color: [u8; 3]) -> Vec<String> {
     faults
 }
 
-/// Every ported fighter's balls are drawn (each against the next in the list, one to four a side): the picture
-/// builds; frame 900 is 360 x 640; the art has each side's name as the video writes it, its roster colours and the
-/// fight file's number size; and each side's ball at the page's radius is a portrait ball. The Boxing look kit's ball
-/// art builds for every roster fighter (the page's glass balls are the kit's), and the picture built at 60 fps has
-/// twice the frames.
+/// The balls of every fighter with Bar Fight moves are drawn (each against the next in the list, one to four a side):
+/// the picture builds; frame 900 is 360 x 640; the art has each side's name as the video writes it, its roster colours
+/// and the fight file's number size; and each side's ball at the page's radius is a portrait ball. The Boxing look
+/// kit's ball art builds for every roster fighter (the page's glass balls are the kit's), and the picture built at
+/// 60 fps has twice the frames.
 #[test]
 fn builds_for_every_fighter() {
     let mut faults = Vec::new();
@@ -79,15 +81,16 @@ fn builds_for_every_fighter() {
             faults.push(format!("{}: no ball art: {e}", cfg.name));
         }
     }
-    let ff = bar_fight(PORTED[0], PORTED[1], 2);
-    let m = bar_match(&ff, 1).unwrap_or_else(|e| panic!("{} vs {}: {e}", PORTED[0], PORTED[1]));
+    let fighters = offered(Game::BarFight);
+    let ff = bar_fight(fighters[0], fighters[1], 2);
+    let m = bar_match(&ff, 1).unwrap_or_else(|e| panic!("{} vs {}: {e}", fighters[0], fighters[1]));
     match build_bar_picture_at(Arc::new(m), &ff, 60) {
         Ok(pic) if pic.nf() == 3660 && pic.fps() == 60 => {}
         Ok(pic) => faults.push(format!("at 60 fps: {} frames at {} fps", pic.nf(), pic.fps())),
         Err(e) => faults.push(format!("at 60 fps: {e}")),
     }
-    for (i, &a) in PORTED.iter().enumerate() {
-        let b = PORTED[(i + 1) % PORTED.len()];
+    for (i, &a) in fighters.iter().enumerate() {
+        let b = fighters[(i + 1) % fighters.len()];
         let balls = u8::try_from(i % 4).unwrap_or(0) + 1;
         let ff = bar_fight(a, b, balls);
         let m = bar_match(&ff, 1).unwrap_or_else(|e| panic!("{a} vs {b}: {e}"));
@@ -119,6 +122,45 @@ fn builds_for_every_fighter() {
         }
     }
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// The picture writes a fighter's name as every video shows it, never its roster name: the VOICE is the MIC and the
+/// HORN the FRENCH HORN on the line-up card, in the top bar while they play, and on the photo of the one that wins.
+#[test]
+fn names_are_written_as_shown() {
+    for (k, winner, shown) in [(0, Side::A, "MIC"), (1, Side::B, "FRENCH HORN")] {
+        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+        let mut ff = bar_fight("VOICE", "HORN", 1);
+        ff.handicap[k] = 1.5;
+        let m = (1..=60)
+            .map(|seed| bar_match(&ff, seed).expect("the match"))
+            .find(|m| m.winner == Some(winner))
+            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches"));
+        let frame_at = |t: f64| (t * 30.0).ceil() as usize;
+        let (turn, ko) = (frame_at(m.turns[1].t_one), frame_at(m.t_ko.expect("a K.O.")));
+        let pic = build_bar_picture(Arc::new(m), &ff).expect("the picture");
+        // what a frame writes, and never a roster name in it
+        let words = |f: usize| -> Vec<String> {
+            let (_, log) = pic.frame_logged(f);
+            let labels = log.boxes.into_iter().filter(|b| b.kind == Kind::Label);
+            let words: Vec<String> = labels.map(|b| b.info).collect();
+            let key = words.iter().find(|w| ["VOICE", "HORN"].contains(&w.as_str()));
+            assert_eq!(key, None, "frame {f}: {words:?}");
+            words
+        };
+        for (f, what) in [(0, "the line-up card"), (turn, "the top bar")] {
+            let words = words(f);
+            for name in ["MIC", "FRENCH HORN"] {
+                assert!(words.iter().any(|w| w == name), "{what} says no {name}: {words:?}");
+            }
+        }
+        let photo = (ko..pic.nf())
+            .step_by(10)
+            .map(words)
+            .find(|words| words.iter().any(|w| w == "WINS!"))
+            .expect("the winner photo");
+        assert!(photo.iter().any(|w| w == shown), "the photo says no {shown}: {photo:?}");
+    }
 }
 
 /// The sample's picture built twice draws the same bytes, in any order and on every call: the line-up card, a turn,

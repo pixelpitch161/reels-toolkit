@@ -18,11 +18,15 @@ impl ViewModel {
         self.draft.show.unwrap_or_else(|| ShowChoices::of(&self.settings))
     }
 
-    /// How the draft's pair stands: Checking while it balances, the judgement of its balance numbers once it has
+    /// How the draft's pair stands: Can't make, and who is left out, when the draft's game has no moves for it (or for
+    /// who is in a Stage Dive's places); Checking while it balances, the judgement of its balance numbers once it has
     /// them, else the health check's of the pair (in either order) in the draft's game for this version, else Not
     /// checked yet. A Stage Dive stands by its own Balance only (Task 21b): fair, or Can't make with why; Not checked
     /// yet before it.
     pub fn pair_health(&self) -> Health {
+        if let Some(reason) = self.left_out(&self.draft.everyone_in(self.draft.game), self.draft.game) {
+            return Health::CantMake { reason };
+        }
         if self.balance.running.is_some() {
             return Health::Checking;
         }

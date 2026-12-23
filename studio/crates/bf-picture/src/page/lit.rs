@@ -27,7 +27,7 @@
 //! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
 //! the page over them, `over_world`, the glows, then Boxing's bloom, grade, vignette (the mood's) and top scrim. The
 //! popped balls' glass ([`World::glass`], [`shatter`]) goes between them: what lies on the page over the backdrop, what
-//! flies over the balls under `over_world`.
+//! flies over the balls under `over_world`, and a ball cracked but still whole over it.
 //!
 //! A side's colour drawn as light or as words is [`lifted`] first: raised to luma 110 at the least, its hue kept, so a
 //! near-black side still shoots light.
@@ -435,12 +435,13 @@ impl<'a> World<'a> {
         eased(alb, light, heads)
     }
 
-    /// The floating balls' shade on the page at the point (`x`, `y`) at the height `h` (the paper, the raised ink, the
-    /// desk or the line-up card's sheet), the page's balls and the card's together: the darkest of their shadows from
-    /// the key, and of their ambient occlusions, each 0 to 1. A ball's
-    /// shadow is a soft disc a little wider than the ball, pushed away from the key as far as the ball's float throws
-    /// it but never more than [`CLOSE`] of the ball's radius, so it stays under the ball; its occlusion is a soft halo
-    /// round its middle, as deep as the point lies under the ball. `R` is the ball's drawn radius in page units:
+    /// The floating balls' shade at the page point (`x`, `y`) at the height `h` (the paper, the raised ink, the desk,
+    /// the line-up card's sheet or a piece of glass), the page's balls and the card's together: the darkest of their
+    /// shadows from the key, and of their ambient occlusions, each 0 to 1; none higher than their middles (`h > HB`),
+    /// where the key shines past them. A ball's shadow is a soft disc a little wider than the ball, pushed away from
+    /// the key as far as the ball's float throws it but never more than [`CLOSE`] of the ball's radius, so it stays
+    /// under the ball ([`World::ball_throw`]); its occlusion is a soft halo round its middle, as deep as the point lies
+    /// under the ball. `R` is the ball's drawn radius in page units:
     ///
     /// ```text
     /// k = (HB - h) / (key_z - HB)      off = min(|ball - key_xy| k, CLOSE R)      rs = R (key_z - h) / (key_z - HB)
@@ -449,10 +450,12 @@ impl<'a> World<'a> {
     /// ao     = 0.42 (1 - smoothstep(0.1 R, 1.9 R, |p - ball|)) (1 - h / HB)
     /// ```
     pub(super) fn ball_shade(&self, x: f64, y: f64, h: f64) -> (f64, f64) {
+        if h > HB {
+            return (0.0, 0.0);
+        }
         let z = self.d.z();
-        let [kx, ky, kz] = self.key;
-        let span = (kz - HB).max(1e-6);
-        let (throw, grow, deep) = ((HB - h) / span, (kz - h) / span, 1.0 - h / HB);
+        let span = (self.key[2] - HB).max(1e-6);
+        let (grow, deep) = ((self.key[2] - h) / span, 1.0 - h / HB);
         let (mut shadow, mut ao) = (0.0_f64, 0.0_f64);
         for b in self.balls.iter().chain(&self.card) {
             let r = b.r / z;
@@ -462,20 +465,28 @@ impl<'a> World<'a> {
             if dx.abs() > reach || dy.abs() > reach {
                 continue;
             }
-            // the shadow's centre, from the ball's middle: away from the key, held close
-            let (ax, ay) = (b.at.0 - kx, b.at.1 - ky);
-            let dk = (ax * ax + ay * ay).sqrt();
-            let (sx, sy) = if dk > 1e-9 {
-                let off = (dk * throw).min(CLOSE * r);
-                (dx - ax / dk * off, dy - ay / dk * off)
-            } else {
-                (dx, dy)
-            };
+            let (ox, oy) = self.ball_throw(b.at, r, h);
+            let (sx, sy) = (dx - ox, dy - oy);
             let s = penumbra(rs, (sx * sx + sy * sy).sqrt());
             let o = BALL_AO.0 * (1.0 - ss(BALL_AO.1 * r, BALL_AO.2 * r, (dx * dx + dy * dy).sqrt())) * deep;
             (shadow, ao) = (shadow.max(s), ao.max(o));
         }
         (shadow, ao)
+    }
+
+    /// How far from under it the shadow of a ball of the radius `r` (page units) floating over the page point `at` lies at
+    /// the height `h`: across the page away from the key, as far as its float throws it, held to [`CLOSE`] of its
+    /// radius (nowhere when it is right under the key).
+    pub(super) fn ball_throw(&self, at: (f64, f64), r: f64, h: f64) -> (f64, f64) {
+        let [kx, ky, kz] = self.key;
+        let (ax, ay) = (at.0 - kx, at.1 - ky);
+        let dk = (ax * ax + ay * ay).sqrt();
+        if dk > 1e-9 {
+            let off = (dk * ((HB - h) / (kz - HB).max(1e-6))).min(CLOSE * r);
+            (ax / dk * off, ay / dk * off)
+        } else {
+            (0.0, 0.0)
+        }
     }
 
     /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it:
@@ -664,17 +675,21 @@ pub(crate) struct Unlit {
 }
 
 impl Unlit {
-    /// The page of the world `w` before light: the bare page through its camera ([`super::paper::Paper::bare_view`]),
+    /// The page of the world `w` before light: the bare page through its camera ([`super::paper::Paper::view`]),
     /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks`
     /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
     fn new(w: &World, marks: bool) -> Unlit {
-        let d = w.d;
-        let mut paper = d.pic.paper.bare_view(d.view);
+        Unlit::on(w.d.pic.paper.view(w.d.view), w.d, marks, w.seen())
+    }
+
+    /// The page of the frame `d` before light on its bare `paper`, its cover's relief read over the page rectangle
+    /// `seen`.
+    fn on(mut paper: Rgb8, d: &Draw, marks: bool, seen: [f64; 4]) -> Unlit {
         let page = scorched(&mut paper, d, marks);
         Unlit {
             paper,
             page,
-            fields: d.pic.scene.relief.at(d.p, w.seen()),
+            fields: d.pic.scene.relief.at(d.p, seen),
         }
     }
 
@@ -695,12 +710,12 @@ impl Unlit {
         }
     }
 
-    /// Its colours before light through the camera `view`: at each pixel's middle the ink where the relief holds ink,
-    /// and the paper elsewhere.
+    /// Its colours before light through the camera `view`, in the screen box `b` (its first column and row, and one past
+    /// its last): at each pixel's middle the ink where the relief holds ink, and the paper elsewhere.
     #[cfg(test)]
-    fn albedo(mut self, view: (f64, f64, f64)) -> Rgb8 {
-        for sy in 0..H {
-            for sx in 0..W {
+    fn albedo(mut self, view: (f64, f64, f64), [x0, y0, x1, y1]: [usize; 4]) -> Rgb8 {
+        for sy in y0..y1 {
+            for sx in x0..x1 {
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
                 if self.under(x, y) == 2 {
                     let ink = self.ink(sx, sy).map(|c| (c + 0.5).clamp(0.0, 255.0) as u8);
@@ -773,17 +788,30 @@ pub(crate) fn flat_view(
 }
 
 /// The page's colours before light through the frame's camera: the bare page, the bites scorched into it, the
-/// specials' marks, and the ink ([`INK_ALB`], singed near the bites) where the cover's relief stands at each pixel's
-/// middle ([`Unlit`]). (The lit page lights them where it samples them; the tests read them here.)
+/// specials' marks if `marks`, and the ink ([`INK_ALB`], singed near the bites) where the cover's relief stands at each
+/// pixel's middle ([`Unlit`]). (The lit page lights them where it samples them; the tests read them here.)
 #[cfg(test)]
-pub(crate) fn albedo_view(w: &World) -> Rgb8 {
-    Unlit::new(w, true).albedo(w.d.view)
+pub(crate) fn albedo_view(w: &World, marks: bool) -> Rgb8 {
+    Unlit::new(w, marks).albedo(w.d.view, [0, 0, W, H])
 }
 
-/// [`albedo_view`] without the specials' marks.
+/// [`albedo_view`] of the frame `d` in the screen box `b` alone (its first column and row, and one past its last), black
+/// outside it: for the tests that look at a few pixels of many frames, at the cost of those pixels.
 #[cfg(test)]
-pub(crate) fn unmarked_view(w: &World) -> Rgb8 {
-    Unlit::new(w, false).albedo(w.d.view)
+pub(crate) fn albedo_in(d: &Draw, marks: bool, b: [usize; 4]) -> Rgb8 {
+    let [x0, y0, x1, y1] = b;
+    let mut bare = Img::new(W, H, 3);
+    if let Some(lens) = d.pic.paper.lens(d.view) {
+        for sy in y0..y1 {
+            for sx in x0..x1 {
+                let c = d.pic.paper.at(&lens, sx, sy).map(|v| (v + 0.5).clamp(0.0, 255.0) as u8);
+                bare.px_mut(sx, sy).copy_from_slice(&c);
+            }
+        }
+    }
+    let (left, top) = to_page(d.view, x0 as f64, y0 as f64);
+    let (right, bottom) = to_page(d.view, x1 as f64, y1 as f64);
+    Unlit::on(bare, d, marks, [left, top, right, bottom]).albedo(d.view, b)
 }
 
 /// Whether the page point (`x`, `y`) lies on the page.

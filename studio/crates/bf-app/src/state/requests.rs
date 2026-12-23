@@ -90,12 +90,7 @@ pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let bare = needle.trim_start_matches('@');
     let mut words: Vec<String> = vec![row.fight.to_lowercase()];
     if let Pair::Fighters(pair) = &row.pair {
-        let extra: &[String] = match &row.extra {
-            Extra::None => &[],
-            Extra::Partners(partners) => partners,
-            Extra::Others(others) => others,
-        };
-        for name in pair.iter().chain(extra) {
+        for name in pair.iter().chain(row.extra.names()) {
             words.push(name.to_lowercase());
             words.push(crate::wording::display_name(name).to_lowercase());
         }
@@ -470,11 +465,10 @@ impl AppState {
 /// from the start chosen, as when the sheet changes the kind (the kind's own when it does not have it; a roll of the
 /// dice from `roll`).
 pub(super) fn dive_request(draft: &mut Draft, extra: &Extra, roll: u64) {
-    let names: &[String] = match extra {
-        Extra::None => return,
-        Extra::Partners(partners) => partners,
-        Extra::Others(others) => others,
-    };
+    if *extra == Extra::None {
+        return;
+    }
+    let names = extra.names();
     draft.game = bf_core::fightfile::Game::StageDive;
     draft.handicap = [1.0, 1.0];
     let d = &mut draft.dive;

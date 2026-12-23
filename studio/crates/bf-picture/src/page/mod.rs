@@ -3,9 +3,9 @@
 //! ([`bf_barfight::Match`], played with `run(.., true)` so its traces keep their paths) and its art ([`BarArt`]); a
 //! frame is a pure function of its number, so frames render in any order and on any number of threads.
 //!
-//! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink) and bare (without the cover), drawn once
-//!   at twice the page's size and sampled through the camera: a video's frames take the bare one, the lit page and the
-//!   mini-map both; the printed one is the desk's Page row's.
+//! - [`paper`]: the page as printed (paper, staves, clefs, and the cover it is given, in ink), drawn once at twice the
+//!   page's size and sampled through the camera. A video's page is printed bare: its cover stands on it in relief, on
+//!   the lit page and on the mini-map both. The desk's Page row prints the cover.
 //! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
@@ -53,6 +53,8 @@ use bf_core::grid::Grid;
 use crate::boxlook::{BallArt, Kit, KitError, Shatter, View};
 use crate::camera::V3;
 use crate::config::DUR;
+#[cfg(test)]
+use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 use crate::ui::DrawLog;
 
@@ -237,7 +239,8 @@ impl BarPicture {
             world::bar_kit_options(),
         )?;
         let (keys, frames) = camera::framed_plan(&m);
-        let paper = paper::Paper::new(m.seed, &m.cover);
+        // printed bare: the cover stands on it in relief
+        let paper = paper::Paper::new(m.seed, &[]);
         let bites = bites::Bites::new(&m);
         let lives = balls::Lives::new(&m);
         let scene = Scene {
@@ -332,6 +335,18 @@ impl BarPicture {
         } = self.lit(picture_time(&self.m, t), Some(t), view);
         self.screen(&mut img, &mut log, t, view, under.as_ref());
         (img, log)
+    }
+
+    /// The draw log of the picture at the video's time `t` ([`BarPicture::at`]), its banner and its screen drawn over
+    /// blank paper: for the tests that read the words of many frames and look at none of them.
+    #[cfg(test)]
+    pub(crate) fn log_at(&self, t: f64) -> DrawLog {
+        let (p, view) = (picture_time(&self.m, t), self.camera(t));
+        let (mut img, mut log) = (Img::filled(W, H, &PAPER), DrawLog::new());
+        let under = (self.screen.times.sheet(t) > 0.0).then(|| img.clone());
+        specials::banner(&mut img, &mut log, &Draw { pic: self, p, view });
+        self.screen(&mut img, &mut log, t, view, under.as_ref());
+        log
     }
 
     /// The screen over the page at the video's time `t`, the camera looking through `view` (its keys' view at `t`): the

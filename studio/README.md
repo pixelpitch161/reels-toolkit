@@ -109,7 +109,8 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 - A Bar Fight fight file (`game = "bar_fight"`, sample `fights/bar/trumpet_vs_tuba.toml`) is taken by `sim` (its
   `--out` is the match as `.json`), `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash`, fought
   from the file's seed or `--seed N` (`--rec` is refused); `levels`, `bench`, `moves`, `events` and `arenas` are boxing
-  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in either game.
+  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in either game. A new
+  fighter goes to Boxing first: a file of a fighter its game has no moves for is refused in one line by every command.
 
 - `bench` measures this PC: fights a second (record off, seeds 1 to 2,000, all workers and one), one frame on one
   thread (every 10th frame: mean, 95th percentile, slowest), the frame by stage, all 1,830 frames on all workers

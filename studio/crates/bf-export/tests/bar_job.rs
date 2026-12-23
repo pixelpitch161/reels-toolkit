@@ -283,8 +283,8 @@ fn bar_job_makes_a_60_fps_clip() {
 }
 
 /// What the job refuses before any work, in one plain sentence each, leaving the output folder empty: a boxing fight
-/// file, a match of another seed than the file's, a match of another pair, a match with no K.O., a frame rate the
-/// series does not use, and frames outside the video.
+/// file, a fighter Bar Fight has no moves for, a match of another seed than the file's, a match of another pair, a match
+/// with no K.O., a frame rate the series does not use, and frames outside the video.
 #[test]
 fn bar_job_refuses_before_any_work() {
     let _guard = lock();
@@ -310,6 +310,16 @@ fn bar_job_refuses_before_any_work() {
     let e = job(&boxing, m.clone(), None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(e.to_string().contains("not a Bar Fight"), "{e}");
+
+    // a new fighter (as the developers' one): Boxing has its moves, Bar Fight not yet
+    let mut new = s.ff.clone();
+    new.fighters[1] = "TARGET DUMMY".to_string();
+    let e = job(&new, m.clone(), None, 30);
+    assert!(matches!(e, ExportError::Content(_)), "{e:?}");
+    assert!(
+        e.to_string().contains("TARGET DUMMY has no Bar Fight shots yet."),
+        "{e}"
+    );
 
     let other = bf_content::bar_match(&s.ff, 1177).expect("the match of seed 1177");
     let e = job(&s.ff, other, None, 30);

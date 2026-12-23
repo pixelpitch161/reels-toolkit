@@ -9,6 +9,7 @@ use bf_app::screens::{autopilot as screen, desk};
 use bf_app::state::autopilot::{AutopilotAction, Cell, CellKind};
 use bf_app::state::review::PairTakes;
 use bf_app::state::{Action, ViewModel};
+use bf_core::fightfile::Game;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -52,6 +53,20 @@ fn pushed(harness: &Harness<'_, Slot>) -> Vec<AutopilotAction> {
 
 fn click(harness: &mut Harness<'_, Slot>, label: &str) {
     harness.get_by_label(label).click();
+    harness.run();
+}
+
+/// A click with the pointer at `at`.
+fn press(harness: &mut Harness<'_, Slot>, at: egui::Pos2) {
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        });
+    }
     harness.run();
 }
 
@@ -360,6 +375,44 @@ fn idle_is_disabled_when_the_pc_cannot_say() {
         .query_all_by_role_and_label(Role::RadioButton, "When the PC is idle")
         .all(|n| !n.accesskit_node().is_disabled());
     assert!(enabled, "a PC that says can choose it");
+}
+
+/// A row's switch does not turn to a game that has no moves for its pair: that side is disabled and says who is Boxing
+/// only. The switch of every other row turns.
+#[test]
+fn a_switch_does_not_turn_to_a_game_without_the_pairs_moves() {
+    let _gpu = gpu();
+    let mut vm = autopilot::plan();
+    let roster = vm.roster.as_mut().expect("the sample roster");
+    bf_app::seam::sample::boxing_only(roster, &["TUBA", "ORGAN"]);
+    let mut harness = view(TALL, vm);
+    // the Bar Fight side of a pair's switch: where it is, and whether it can be chosen
+    let bar_fight = |harness: &Harness<'_, Slot>, pair: &str| {
+        let name = format!("Made as, {pair}");
+        let switch = harness.get_by_role_and_label(Role::RadioGroup, &name);
+        let side = switch.get_by_role_and_label(Role::RadioButton, "Bar Fight");
+        (side.rect().center(), !side.accesskit_node().is_disabled())
+    };
+    for (pair, why) in [
+        ("Flute vs Tuba", "Tuba is Boxing only for now."),
+        ("Piano vs Organ", "Organ is Boxing only for now."),
+    ] {
+        let (at, turns) = bar_fight(&harness, pair);
+        assert!(!turns, "{pair}");
+        assert!(!has(&harness, why), "{pair}: said when it is pointed at");
+        harness.hover_at(at);
+        // (a hover text waits half a second; a frame here is 0.05 s)
+        harness.run_steps(20);
+        assert!(has(&harness, why), "{pair}");
+        press(&mut harness, at);
+    }
+    assert!(pushed(&harness).is_empty(), "neither turned");
+    let (at, turns) = bar_fight(&harness, "Alto Sax vs French Horn");
+    assert!(turns);
+    press(&mut harness, at);
+    let fighters = ["ALTO SAX".to_string(), "HORN".to_string()];
+    let game = Game::BarFight;
+    assert_eq!(pushed(&harness), [AutopilotAction::SetGame { fighters, game }]);
 }
 
 /// W4: Ready to watch is done only once the pair's fights are ready to play (their takes have come).

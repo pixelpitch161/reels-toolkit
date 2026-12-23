@@ -35,29 +35,29 @@ pub(crate) fn squads_sample() -> crate::model::draft::Draft {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use bf_core::fightfile::Game;
-    use bf_stagedive::kit::{kit, no_moves};
+    use bf_core::fightfile::{FightFile, Game};
+    use bf_stagedive::kit::no_moves;
     use bf_story::Halt;
 
-    use crate::engine::fill::{Tests, fill_fairest, offered, test_match};
+    use crate::engine::fill::{Tests, places_for, test_match};
     use crate::engine::{content, convert};
     use crate::model::draft::{Draft, Fill, Kind, Place, Start};
     use crate::model::queue::JobUpdate;
     use crate::model::shortlist::FilterSpec;
     use crate::seam::Event;
+    use crate::wording;
 
     /// A fighter joins Boxing first and has no Stage Dive moves until they are asked for (Aedan, 2026-12-22). A Stage
-    /// Dive draft with one, as a lead or in a place, is answered in words (or with nothing to show) by every part of
-    /// the engine that plays its match, and never panics.
+    /// Dive draft with one, as a lead or in a place, is answered in the Desk's one sentence (or with nothing to show) by
+    /// every part of the engine that plays its match, and never panics.
     #[test]
     fn a_fighter_without_moves_is_said_in_words() {
         let place = |name: &str| Place {
             name: Some(name.to_string()),
             locked: true,
         };
-        let without: Vec<String> = (content::roster().fighters.into_iter())
-            .filter(|f| f.available && kit(&f.name).is_none())
-            .map(|f| f.name)
+        let without: Vec<String> = (content::roster().left_out(Game::StageDive).into_iter())
+            .map(|f| f.name.clone())
             .collect();
         for name in &without {
             let dive = |kind: Kind| -> Draft {
@@ -96,12 +96,27 @@ mod tests {
             open.fighters[0] = name.clone();
             for fill in [Fill::Fairest, Fill::SameFamily] {
                 open.dive.fill = fill;
-                let Err(Halt::Failed(said)) = fill_fairest(&open, &offered(), &few) else {
+                let Err(Halt::Failed(said)) = places_for(&open, &few) else {
                     panic!("{name}: places were filled");
                 };
-                assert!(said.contains(&no_moves(name)), "{said}");
+                assert_eq!(said, wording::no_moves(Game::StageDive, name));
             }
         }
+    }
+
+    /// The fight file of `d` as a copy of the app would write it in which `name` has moves: that of the same draft with
+    /// a fighter that has them, under the other name.
+    fn file_of(d: &Draft, name: &str) -> FightFile {
+        const STAND_IN: &str = "HARP";
+        let mut d = d.clone();
+        let places = d.dive.places.iter_mut().filter_map(|p| p.name.as_mut());
+        for fighter in d.fighters.iter_mut().chain(places).filter(|f| *f == name) {
+            *fighter = STAND_IN.to_string();
+        }
+        let toml = (convert::fight_file(&d).expect("a fight file").to_toml())
+            .replace(&format!("\"{STAND_IN}\""), &format!("\"{name}\""))
+            .replace(&format!("\n{STAND_IN} ="), &format!("\n\"{name}\" ="));
+        FightFile::parse(&toml).expect("still a fight file")
     }
 
     /// Every part of the engine that plays the match of `d` says that `name` has no moves, or shows nothing.
@@ -113,9 +128,16 @@ mod tests {
             workers: 2,
             cancel: &cancel,
         };
-        let says = |said: &str| assert!(said.contains(&no_moves(name)), "{said}");
-        // the card and the captions need no match
-        assert!(matches!(content::describe(1, d), Event::FightInfo { .. }));
+        let sentence = wording::no_moves(Game::StageDive, name);
+        let says = |said: &str| assert_eq!(said, sentence);
+        match content::describe(1, d) {
+            Event::FightInfo {
+                problem: Some(said),
+                title_card: None,
+                ..
+            } => says(&said),
+            other => panic!("{name}: {other:?}"),
+        }
         match crate::engine::search::seeded(d, &FilterSpec::default()) {
             Err(said) => says(&said),
             Ok(_) => panic!("{name} can be searched"),
@@ -132,7 +154,11 @@ mod tests {
             Event::HealthFailed { text, .. } => says(&text),
             other => panic!("{name}: {other:?}"),
         }
-        let ff = convert::fight_file(d).expect("a fight file: the name is a fighter's");
+        says(&convert::fight_file(d).expect_err("a fight file"));
+        // a file that names it all the same (a queue of another day): said, and nothing panics
+        let ff = file_of(d, name);
+        assert_eq!(convert::no_moves_in(&ff), Some(sentence));
+        let says = |said: &str| assert!(said.contains(&no_moves(name)), "{said}");
         says(&super::take::fight(&ff, 1).expect_err("a take"));
         match super::job::fight(&ff, 1) {
             Err(JobUpdate::Failed { detail, .. }) => says(&detail),

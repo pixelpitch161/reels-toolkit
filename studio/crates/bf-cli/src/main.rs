@@ -297,8 +297,9 @@ pub fn note(text: &str) {
 
 // ---------------------------------------------------------------- inputs
 
-/// The fight file at `path`, read, parsed and checked against what this app has (the fighters, the theme, the
-/// chords, the parts in the score), with its text.
+/// The fight file at `path`, read, parsed and checked against what this app has (its game's moves for its fighters, the
+/// fighters, the theme, the chords, the parts in the score), with its text. Every command reads its fight file here, or
+/// with [`read_fight`] and its game's own check.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
     let (ff, text) = read_fight(path)?;
     content_checked(&ff, path)?;
@@ -307,7 +308,9 @@ pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
 
 /// Checks a fight file read with [`read_fight`] as [`load_fight_text`] does.
 pub fn content_checked(ff: &FightFile, path: &Path) -> Done {
-    bf_content::validate(ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))
+    bf_content::check_moves(ff)
+        .and_then(|()| bf_content::validate(ff))
+        .map_err(|e| Fail(format!("{}: {e}.", path.display())))
 }
 
 /// The fight file at `path`, read and parsed but not yet checked against what this app has, with its text.

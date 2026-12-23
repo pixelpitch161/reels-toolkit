@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_core::event::Value;
-use bf_core::fightfile::REWORK;
+use bf_core::fightfile::{Game, REWORK};
 use bf_core::recording::{Array, Recording};
 use bf_core::roster::FighterCfg;
 use bf_sim::brain::starter::DUMMY_BEHAVIOURS;
@@ -253,7 +253,7 @@ fn median(xs: &[f64]) -> f64 {
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let roster = bf_content::roster();
-    let offered = bf_content::available();
+    let offered = bf_content::offered(Game::Boxing);
     let find = |name: &str| -> Result<&'static FighterCfg, Fail> {
         roster
             .iter()

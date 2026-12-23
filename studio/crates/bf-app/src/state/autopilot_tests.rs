@@ -159,7 +159,12 @@ fn history() -> crate::model::history::History {
 /// An app planning a run at noon on 14 December: the roster, the history, every pair checked (but `skip`), the
 /// request list, and a PC that says when it is idle.
 fn planning_with(skip: Option<[&str; 2]>, fed: &str) -> AppState {
-    let mut s = ready_with(roster());
+    planning_on(roster(), skip, fed)
+}
+
+/// [`planning_with`] on `roster`.
+fn planning_on(roster: crate::model::roster::Roster, skip: Option<[&str; 2]>, fed: &str) -> AppState {
+    let mut s = ready_with(roster);
     s.set_health_version(VERSION);
     test_clock(&mut s, now());
     s.vm.history = history();
@@ -1415,10 +1420,19 @@ fn closed_after_a_pick(
 
 /// The app opened again on `book` and `queue`, its roster in: what the first tick sent.
 fn reopened(book: AutopilotBook, queue: crate::model::queue::Queue) -> (AppState, Vec<Effect>) {
+    reopened_on(roster(), book, queue)
+}
+
+/// [`reopened`] with `roster`.
+fn reopened_on(
+    roster: crate::model::roster::Roster,
+    book: AutopilotBook,
+    queue: crate::model::queue::Queue,
+) -> (AppState, Vec<Effect>) {
     let (mut s, _) = AppState::new(settings(), queue, Vec::new(), 8);
     test_clock(&mut s, now());
     s.set_autopilot_book(book);
-    let fx = s.apply(Event::Roster(roster()));
+    let fx = s.apply(Event::Roster(roster));
     (s, fx)
 }
 
@@ -2116,4 +2130,122 @@ fn a_stage_dive_card_comes_once_its_places_are_known() {
         }),
     });
     assert!(s.vm.autopilot.cards.contains_key(&key));
+}
+
+/// The plan's roster with `names` in `games` only.
+fn moves_in(names: &[&str], games: &[Game]) -> crate::model::roster::Roster {
+    let mut r = roster();
+    for f in r.fighters.iter_mut().filter(|f| names.contains(&f.name.as_str())) {
+        f.moves = games.to_vec();
+    }
+    r
+}
+
+/// What the notices say.
+fn said(s: &AppState) -> Vec<&str> {
+    s.vm.notices.iter().map(|n| n.text.as_str()).collect()
+}
+
+/// The autopilot picks by itself only pairs both of whose fighters have moves in their game: the row of any other is
+/// there, says why and has no tick, so neither Start nor the usual run of the night takes it.
+#[test]
+fn the_autopilots_own_picks_have_moves_in_their_game() {
+    let no_boxing = moves_in(&["TUBA"], &[Game::BarFight]);
+    let mut s = planning_on(no_boxing, None, "");
+    let rows = &s.vm.autopilot.plan.rows;
+    let row = rows.iter().find(|r| r.fight == "Flute vs Tuba").expect("still listed");
+    assert_eq!((row.game, row.tickable), (Game::Boxing, false));
+    assert_eq!(row.why.as_deref(), Some("Tuba has no Boxing moves yet."));
+    let picks = [
+        "Alto Sax vs French Horn",
+        "Euphonium vs French Horn",
+        "Alto Sax vs Clarinet",
+    ]
+    .map(w);
+    assert_eq!(fight_names(&s), picks);
+    // it cannot be ticked by hand either
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("Flute vs Tuba"),
+            on: true,
+        },
+    );
+    assert_eq!(fight_names(&s), picks);
+    // the night's own run
+    act(&mut s, A::SetSelfStart(SelfStart::Nightly));
+    test_clock(&mut s, at(15, 2, 0));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    let pairs: Vec<_> = run(&s).pairs.iter().map(|p| p.fighters.clone()).collect();
+    assert_eq!(pairs.len(), 3, "{pairs:?}");
+    assert!(!pairs.contains(&pair_of("FLUTE", "TUBA")), "{pairs:?}");
+}
+
+/// A pair is not made in a game that has no moves for it, whoever asks: a row's switch does not turn to it, and a pair
+/// typed in is not added, each with the sentence. In a game that has moves for both, all is as ever.
+#[test]
+fn a_pair_is_not_planned_in_a_game_without_its_moves() {
+    let tuba = "Tuba has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+                Boxing.";
+    let mut s = planning_on(moves_in(&["TUBA"], &[Game::Boxing]), None, "");
+    let flute_tuba = pair_of("FLUTE", "TUBA");
+    let bar = |fighters: &[String; 2]| A::SetGame {
+        fighters: fighters.clone(),
+        game: Game::BarFight,
+    };
+    let before = s.vm.autopilot.plan.clone();
+    let fx = act(&mut s, bar(&flute_tuba));
+    assert_eq!(s.vm.autopilot.plan, before, "the row stays as it was");
+    assert!(health_drafts(&fx).is_empty(), "{fx:?}");
+    assert_eq!(said(&s), [tuba]);
+    // a pair typed in is boxing first: the Tuba can be; its switch does not turn either
+    s.vm.notices.clear();
+    act(&mut s, A::AddPair(pair_of("PIANO", "TUBA")));
+    act(&mut s, A::AddPair(pair_of("PIANO", "CELLO")));
+    assert_eq!(s.vm.autopilot.plan.added.len(), 2);
+    assert!(said(&s).is_empty());
+    act(&mut s, bar(&pair_of("PIANO", "TUBA")));
+    act(&mut s, bar(&pair_of("PIANO", "CELLO")));
+    let games: Vec<Game> = s.vm.autopilot.plan.shows[3..].iter().map(|show| show.game).collect();
+    assert_eq!(games, [Game::Boxing, Game::BarFight]);
+    assert_eq!(said(&s), [tuba]);
+    // typed in for a game that lacks one of the two: refused with that game's sentence
+    let mut s = planning_on(moves_in(&["TUBA"], &[Game::BarFight]), None, "");
+    act(&mut s, A::AddPair(pair_of("PIANO", "TUBA")));
+    assert!(s.vm.autopilot.plan.added.is_empty());
+    assert_eq!(
+        said(&s),
+        ["Tuba has no Boxing moves yet, so it cannot box. Pick another fighter."]
+    );
+}
+
+/// A run saved with such a pair (its fighter had moves in the app that saved it): the pair fails with the sentence, no
+/// card is drawn for it, and the next one is found, as after a lost fighter.
+#[test]
+fn a_saved_pair_without_moves_fails_and_the_next_is_found() {
+    let horn = pair_of("HORN", "TROMBONE");
+    let mut s = planning();
+    act(
+        &mut s,
+        A::SetGame {
+            fighters: horn.clone(),
+            game: Game::BarFight,
+        },
+    );
+    act(&mut s, A::Start);
+    assert_eq!(run(&s).pairs[0].fighters, horn, "found first");
+    let (book, queue) = (s.vm.autopilot.book.clone(), s.vm.queue.clone());
+    let (mut s, mut fx) = reopened_on(moves_in(&["TROMBONE"], &[Game::Boxing]), book, queue);
+    fx.extend(s.dispatch(Action::Go(View::Autopilot)));
+    let reason = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
+                  Mode to Boxing.";
+    assert_eq!(stage(&s, 0), Stage::Failed { reason: w(reason) });
+    assert_eq!(found_pairs(&fx), [1], "the run goes on with the next pair");
+    assert!(cards(&fx).iter().all(|(_, d)| d.fighters != horn), "no card for it");
+    assert!(!cards(&fx).is_empty(), "the others' cards are drawn");
+    assert_eq!(
+        saves(&fx).last().and_then(|b| b.run.clone()),
+        s.vm.autopilot.book.run,
+        "saved so"
+    );
 }

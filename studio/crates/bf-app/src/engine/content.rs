@@ -11,7 +11,7 @@ use bf_core::roster::FighterCfg;
 
 use super::convert::{self, Unusable};
 use crate::model::Gen;
-use crate::model::draft::{CaptionTexts, Draft, Kind};
+use crate::model::draft::{CaptionTexts, Draft, GAMES, Kind};
 use crate::model::roster::{
     AbilityLine, FighterCard, Home, KitPair, OptionSet, OptionShape, PairMusic, PixelMask, Roster, RosterEntry,
     Section, Sprite, ThemeEntry, ThemeOptionEntry,
@@ -56,6 +56,9 @@ fn make_roster() -> Roster {
                 section,
                 color: cfg.color,
                 available: on,
+                moves: (GAMES.into_iter())
+                    .filter(|&game| bf_content::has_moves(game, name))
+                    .collect(),
                 music_feeds_fight: bf_content::music_feeds_fight(name),
                 written: bf_content::composer2::idiom::sheet(name).is_some(),
                 // the pixel name is the name as shown (HORN is drawn FRENCH HORN)
@@ -328,8 +331,8 @@ fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
 /// What the Match-up screen shows about the draft's fighters in the draft's game, for generation `gen`: the pair rules
 /// in words (a rule this app has no words for is shown by its key; a Bar Fight has none, as boxing's rules are not
 /// its), the captions drafted for the game and its title card ([`title_card`]) when the two can fight; otherwise no
-/// rules, empty captions, no card and the problem in words ([`cannot_fight`]). In a Bar Fight a fighter with no Bar
-/// Fight kit is that problem, said first ([`convert::bar_problem`]).
+/// rules, empty captions, no card and the problem in words ([`cannot_fight`]). A fighter the game has no moves for is
+/// that problem, said first ([`convert::no_moves`]).
 ///
 /// The card is drawn at the tempo of the draft being described, and the interface keeps it until the fighters or
 /// their order change: it is not redrawn on a tempo change (controller ruling M2-R28), since a take's own frames and
@@ -346,11 +349,6 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
 /// with the card showing REMATCH along the divider in place of VS when `rematch` (as the render
 /// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
 pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam::IntroPlan) -> Event {
-    if draft.game == Game::BarFight
-        && let Some(name) = draft.fighters.iter().find(|name| bf_barfight::kit::kit(name).is_none())
-    {
-        return cannot_fight(r#gen, convert::bar_problem(&bf_barfight::BarError::NoKit(name.clone())));
-    }
     match convert::build(draft) {
         Ok(ff) => Event::FightInfo {
             music: convert::base_of(draft)
@@ -499,7 +497,16 @@ mod tests {
             let declared = bf_content::fighters::entry(&f.name).is_some_and(|e| e.music_feeds_fight);
             assert_eq!(f.music_feeds_fight, declared, "{}", f.name);
         }
+        // the games with moves for it: the one question's answers (`bf_content::has_moves`), in the Mode row's order
+        for f in &r.fighters {
+            let asked: Vec<Game> = (GAMES.into_iter())
+                .filter(|&game| bf_content::has_moves(game, &f.name))
+                .collect();
+            assert_eq!(f.moves, asked, "{}", f.name);
+            assert!(f.has_moves(Game::Boxing), "{} boxes", f.name);
+        }
         let get = |name: &str| r.fighters.iter().find(|f| f.name == name).expect(name);
+        assert!(get("FLUTE").has_moves(Game::BarFight), "the Flute has a Bar Fight kit");
         // and the facts known: FLUTE's and TROMBONE's music never feeds their fights; PIANO's roll does
         assert!(!get("FLUTE").music_feeds_fight && !get("TROMBONE").music_feeds_fight);
         assert!(
@@ -949,6 +956,73 @@ mod tests {
         d.dive.places = vec![place(Some("CLARINET")), place(Some("TRUMPET")), place(Some("HARP"))];
         assert_eq!(shorts(&d), "Flute vs Tuba vs Clarinet vs Trumpet STAGE DIVE");
         assert!(drafted_captions(&d).tiktok.contains("#stagedive"));
+    }
+
+    /// A Bar Fight's words name its fighters as the screen does, never as the roster does: the VOICE is the Mic and the
+    /// HORN the French horn in its captions and tags, on its fight cards, on Music's lanes and in the sentence on moves
+    /// it lacks.
+    #[test]
+    fn a_bar_fight_says_the_mic_and_the_french_horn() {
+        use bf_core::fightfile::Game;
+        let mut ff = bf_content::starter("VOICE", "HORN").expect("the pair's own fight");
+        ff.game = Game::BarFight;
+        let d = convert::draft_of(&ff, &ff.to_toml());
+        let mut said = Vec::new();
+
+        // the captions, the title and the tags
+        let Event::FightInfo { captions, problem, .. } = describe(1, &d) else {
+            panic!("not a description");
+        };
+        assert_eq!(problem, None);
+        assert!(
+            captions.shorts.starts_with("Mic vs French horn BAR FIGHT"),
+            "{captions:?}"
+        );
+        for tags in [&captions.instagram, &captions.tiktok, &captions.shorts] {
+            assert!(tags.contains("#barfight #mic #frenchhorn "), "{tags}");
+        }
+        said.extend([captions.instagram, captions.tiktok, captions.shorts]);
+
+        // a fight card's result line, whichever of the two wins
+        let r = roster();
+        let names = d.fighters.each_ref().map(|name| {
+            let entry = r.fighters.iter().find(|f| f.name == *name);
+            entry.expect("in the roster").display.clone()
+        });
+        for (winner, shown) in [(0, "Mic wins by "), (1, "French horn wins by ")] {
+            // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+            let mut fit = ff.clone();
+            fit.bar.balls = 1;
+            fit.handicap[winner] = 1.5;
+            let story = (1..=60)
+                .map(|seed| bf_content::bar_match(&fit, seed).expect("the match"))
+                .map(|m| bf_story::bar::judge(&m, &bf_story::BarSheet::new()))
+                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight))
+                .find(|story| story.winner == Some(winner))
+                .expect("a fight it wins");
+            let line = crate::screens::cards::result_words(&story, &names);
+            assert!(line.starts_with(shown) && line.contains("K.O. turn "), "{line}");
+            said.push(line);
+        }
+
+        // Music's lanes, and the sentence
+        let buses = bf_content::bar_fighter_buses(&ff).expect("the sides' buses");
+        let of = |names: [&str; 2]| names.map(str::to_string);
+        let lanes = [0, 1].map(|k| {
+            crate::engine::takes::lane_name(&buses[k], ["VOICE", "HORN"], [buses[0].as_str(), buses[1].as_str()])
+        });
+        assert_eq!(lanes, of(["Mic", "French horn"]));
+        let lacks = of(["VOICE", "HORN"]).map(|name| wording::no_moves(Game::BarFight, &name));
+        assert!(lacks[0].starts_with("Mic has no Bar Fight shots yet"), "{}", lacks[0]);
+        assert!(
+            lacks[1].starts_with("French horn has no Bar Fight shots yet"),
+            "{}",
+            lacks[1]
+        );
+        said.extend(lacks);
+        for text in said {
+            assert!(!text.to_lowercase().contains("voice"), "{text}");
+        }
     }
 
     #[test]
