@@ -1188,11 +1188,7 @@ impl Bed for LayeredBed {
             self.play_turn(ctx, mix, turn, t_ko)?;
         }
         let (glass, gain) = glass_of(self);
-        let mut rings: Vec<f64> = score
-            .turns
-            .iter()
-            .flat_map(|turn| turn.rings().iter().copied())
-            .collect();
+        let mut rings: Vec<f64> = score.turns.iter().flat_map(|turn| turn.pops.iter().copied()).collect();
         rings.retain(|&p| t_ko.is_none_or(|ko| p < ko - KICK_CLEAR));
         rings.sort_by(f64::total_cmp);
         for p in rings {
@@ -1544,7 +1540,6 @@ mod tests {
             turns,
             ko,
             victory,
-            ..BarScore::default()
         }
     }
 

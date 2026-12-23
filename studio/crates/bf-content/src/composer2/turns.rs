@@ -329,7 +329,6 @@ mod tests {
                 pops: Vec::new(),
                 low_sting: None,
                 ramp: (f64::from(n - 1) / f64::from(first - 4)).min(1.0),
-                ..BarTurn::default()
             })
             .collect();
         (ff, sound)
