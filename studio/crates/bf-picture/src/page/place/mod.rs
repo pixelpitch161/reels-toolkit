@@ -17,7 +17,7 @@
 //! Lengths here are the look critic's own: half a page unit each ([`SMALL`]), a height up from the counter. He painted
 //! them for a camera half as near, so everything has the size on the screen that he gave it.
 
-use super::lit::World;
+use super::lit::{World, knee};
 use crate::config::{BAYER, H, W};
 
 mod bottles;
@@ -175,11 +175,11 @@ impl Layer {
         self.of[y * W + x] == FREE
     }
 
-    /// Gives the free pixel to the thing being drawn.
+    /// Gives the free pixel to the thing being drawn, its brightest pressed together as the paper's is ([`knee`]).
     fn put(&mut self, x: usize, y: usize, c: Rgb) {
         let i = y * W + x;
         self.of[i] = self.now;
-        self.rgb[i] = c.map(|v| v.clamp(0.0, 255.0) as f32);
+        self.rgb[i] = knee(c).map(|v| v.clamp(0.0, 255.0) as f32);
         let b = &mut self.bounds;
         *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
     }
