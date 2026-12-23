@@ -484,21 +484,21 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Baritone Horn (Low brass): Triad, a chord of three
+    // Baritone Horn (Low brass): Ole!, the enemy charges the cape, and behind it hangs a cowbell as big as a door: its horns fly on
     Kit {
         fighter: "BARITONE HORN",
         attack: Attack {
-            name: "Triad",
+            name: "Ole!",
             flight: Flight::Straight,
             landing: Landing::Split,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // INVERSION: the triad flips: three notes cross through one ball
+            // POINT TAKEN: its horns stick in a fence, a board of it takes the enemy up like a helicopter and drops it
             Special {
                 level: Level::Lv2,
-                name: "INVERSION",
+                name: "POINT TAKEN",
                 form: Form::ThreeShots,
                 beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
                 power: 1.0,
@@ -508,10 +508,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SUSPENSION: a held chord hangs over a ball and resolves onto it next turn
+            // LOVE AT FIRST SIGHT: a real bull licks the enemy, stays beside it, and sits down on it next turn
             Special {
                 level: Level::Lv3,
-                name: "SUSPENSION",
+                name: "LOVE AT FIRST SIGHT",
                 form: Form::Trap,
                 beats: &[(0, 0.5)],
                 power: 1.0,
@@ -521,10 +521,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // NOT A EUPHONIUM: taps and taps, then one huge blow
+            // THE ROSE: the cape wraps the enemy up as a bud, and opens as a rose as big as the page
             Special {
                 level: Level::Low,
-                name: "NOT A EUPHONIUM",
+                name: "THE ROSE",
                 form: Form::Giant,
                 beats: &[(0, 2.1)],
                 power: 1.25,
@@ -1873,7 +1873,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FACEPALM: a bent palm tree slaps, and its coconuts come down all round, one on the slapped ball too
+            // FACEPALM: a bent palm tree slaps, its coconuts come down all round
             Special {
                 level: Level::Lv2,
                 name: "FACEPALM",
@@ -1886,7 +1886,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FLOOR IS LAVA: it jumps on the enemy, and a beat later it has ridden it over the lava like a surfboard
+            // FLOOR IS LAVA: it jumps on the enemy and rides it over the lava
             Special {
                 level: Level::Lv3,
                 name: "FLOOR IS LAVA",

@@ -128,14 +128,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "BARITONE HORN",
         winds: [
-            // Triad
-            Wind::from(&[A1, A2, A3], A4N),
-            // INVERSION
-            Wind::from(&[A1, A2, A3], A4N),
-            // SUSPENSION
-            Wind::from(&[A1], A4),
-            // NOT A EUPHONIUM
-            Wind::from(&[A2, A3, A4], A4N),
+            // Ole!
+            Wind::from(&[A2N, A3, A3N], A4),
+            // POINT TAKEN
+            Wind::from(&[A2N, A3, A3N], A4),
+            // LOVE AT FIRST SIGHT
+            Wind::from(&[A1N, A2, A2N], A4N),
+            // THE ROSE
+            Wind::from(&[A1, A2, A3], A4),
         ],
     },
     Row {
