@@ -421,19 +421,21 @@ fn honk(fx: &mut Fx, g: &Goose, u: f64) {
     }
     let m = g.mouth();
     let way = if g.dir > 0.0 { -g.tilt } else { PI + g.tilt };
+    // three of them, one behind the other, the outer ones longer
     for i in 0..3 {
-        let v = seg(u, 0.12 * f64::from(i), 0.64 + 0.12 * f64::from(i));
+        let n = f64::from(i);
+        let v = seg(u, 0.1 * n, 0.55 + 0.15 * n);
         if v <= 0.0 || v >= 1.0 {
             continue;
         }
         fx.arc3(
             up(m, NECK_H),
-            0.35 + 1.5 * eo(v),
-            way - 0.62,
-            way + 0.62,
-            0.3 * (1.0 - 0.6 * v),
+            0.45 + 0.55 * n + 0.3 * eo(v),
+            way - 0.5,
+            way + 0.5,
+            0.17 * (1.0 - 0.5 * v),
             FEATHER,
-            (2.5 * (1.0 - v)).min(1.0),
+            (3.0 * (1.0 - v)).min(1.0),
         );
     }
 }
@@ -488,6 +490,24 @@ fn arc(t: &mut Tool, o: P, mid: f64, r: f64, thick: f64, col: Col) {
     .metal();
 }
 
+/// It flings the ring: its head comes up and forward, its beak lets go.
+const FLINGS: Goose = Goose {
+    head: (1.25, 2.35),
+    tilt: 0.55,
+    open: 0.9,
+    lean: 0.2,
+    mean: 0.6,
+    ..UP
+};
+/// When it lets go of a ring it flings, in beats.
+const LETS_GO: f64 = -0.34;
+
+/// Whether it flings the ring over his head this time, as at the fair, in place of hitting him with it: one time in
+/// three.
+fn flings(s: &Strike) -> bool {
+    !opening(s) && rnd(s.seed, 77) < 0.34
+}
+
 fn finders(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
@@ -506,6 +526,7 @@ fn finders(fx: &mut Fx, s: &Strike) {
     .there(s.me, d)
     .bites(grip);
     let over = STRIKES.there(s.me, d).bites((hits.0, hits.1 - HOOP.0));
+    let over = if flings(s) { FLINGS.there(over.at, d) } else { over };
     let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
     let g = finder(s, d, &near, &over, &rests, grip);
     if !opening(s) {
@@ -527,10 +548,12 @@ fn finders(fx: &mut Fx, s: &Strike) {
             quarter(&mut t, n, r, THICK, red);
         }
         fx.tool(t);
-    } else if s.b < 0.0 || (s.age <= 0.0) {
+    } else if flings(s) && s.b > LETS_GO && (s.b < 0.0 || s.age <= 0.0) {
+        flung(fx, s, polar(over.mouth(), PI / 2.0, HOOP.0), c, red);
+    } else if s.b < 0.0 || s.age <= 0.0 {
         hoop(fx, s, &g, c, hits, red);
     } else {
-        broken(fx, s, &g, shot, hits, way, red);
+        broken(fx, s, &g, shot, if flings(s) { c } else { hits }, way, red);
     }
     goose(fx, s, &g);
     honk(fx, &g, s.on(0.7, 1.45));
@@ -566,10 +589,28 @@ fn hoop(fx: &mut Fx, s: &Strike, g: &Goose, c: P, hits: P, col: Col) {
     }
 }
 
+/// The ring as it flies from its beak at `from` over the head of the enemy at `c`, and sits round him.
+fn flung(fx: &mut Fx, s: &Strike, from: P, c: P, col: Col) {
+    let u = s.on(LETS_GO, -0.02);
+    let p = along(from, c, u);
+    let at = (p.0, p.1 - 2.4 * bump(u));
+    // it turns over once on its way, and comes down flat
+    let flat = lerp(1.0, 0.62, u) * (0.25 + 0.75 * cos(PI * u).abs());
+    // its far half goes behind him, the near one before him
+    for (h, half) in [(if u < 0.75 { NECK_H } else { LOW }, [0, 1]), (NECK_H, [2, 3])] {
+        let mut t = Tool::new(Place::facing(up(at, h), 0.0).scaled(1.0, flat));
+        for n in half {
+            quarter(&mut t, n, 1.12 * HOOP.0, HOOP.1, col);
+        }
+        fx.tool(t);
+    }
+}
+
 /// The ring in its four quarters: one goes home in the beak, the others fly on into whoever is near, or fall.
 fn broken(fx: &mut Fx, s: &Strike, g: &Goose, shot: &Shot, hits: P, way: f64, col: Col) {
     let mut next = s.shots.iter().filter(|q| q.from_hit);
-    for n in 0..3u32 {
+    let kept = !flings(s);
+    for n in 0..if kept { 3u32 } else { 4 } {
         let seed = s.seed + u64::from(n);
         let spin = (8.0 + 6.0 * rnd(seed, 1)) * if n % 2 == 0 { 1.0 } else { -1.0 };
         let (at, h, turned, a) = match next.next() {
@@ -593,8 +634,8 @@ fn broken(fx: &mut Fx, s: &Strike, g: &Goose, shot: &Shot, hits: P, way: f64, co
             fx.tool(t);
         }
     }
-    // the last one it keeps
-    if g.out > 0.2 && shot.age >= 0.0 {
+    // the last one it keeps, if it still has it
+    if kept && g.out > 0.2 && shot.age >= 0.0 {
         let m = g.mouth();
         let way = if g.dir > 0.0 { -g.tilt } else { PI + g.tilt };
         let mut t = Tool::new(Place::along(up(polar(m, way, 0.1), NECK_H), way + 0.5 * PI));
@@ -684,14 +725,19 @@ fn finder(s: &Strike, d: f64, near: &Goose, over: &Goose, rests: &Goose, grip: P
         return tall.there(close, d).to(&COCKED.there(close, d), eio(s.on(-1.0, -0.5)));
     }
     if s.b < 0.0 || s.age <= 0.0 {
-        return COCKED.there(close, d).to(over, ei(s.on(-0.42, 0.0)));
+        let ends = if flings(s) { LETS_GO + 0.1 } else { 0.0 };
+        return COCKED.there(close, d).to(over, ei(s.on(-0.42, ends)));
     }
-    let low = Goose {
-        head: (2.0, 1.5),
-        tilt: -0.5,
-        ..STRIKES
-    }
-    .there(over.at, d);
+    let low = if flings(s) {
+        *over
+    } else {
+        Goose {
+            head: (2.0, 1.5),
+            tilt: -0.5,
+            ..STRIKES
+        }
+        .there(over.at, d)
+    };
     let proud = Goose {
         head: (0.95, 2.35),
         tilt: 0.3,
@@ -1078,13 +1124,7 @@ fn chick(fx: &mut Fx, s: &Strike, i: usize, c: P, d: f64) {
         let v = s.on(there + 0.1 + 0.75 * f64::from(j), there + 0.85 + 0.75 * f64::from(j));
         if v > 0.0 && v < 1.0 && s.b < 0.0 {
             let at = (seat.0 + 0.25 * looks + 0.2 * sin(TAU * v), seat.1 - 1.6 - 0.9 * v);
-            heart(
-                fx,
-                at,
-                MID + 2.0,
-                0.42 * bump(0.25 + 0.75 * v).max(0.0).min(1.0),
-                0.25 * sin(TAU * v),
-            );
+            heart(fx, at, MID + 2.0, 0.42 * bump(0.25 + 0.75 * v), 0.25 * sin(TAU * v));
         }
     }
     let popped = s.blows.first().is_some_and(|b| b.popped);
@@ -1224,9 +1264,11 @@ fn plays(fx: &mut Fx, s: &Strike, i: usize, hit: (P, f64), air: Chick, d: f64) {
     gosling(fx, &q, SMALL);
 }
 
+/// What wet webbed feet leave on the paper.
+const MUD: Col = hex(0x4a2412);
+
 /// What it leaves on the page: a mother's tracks, and little ones all round them.
 fn tracks(fx: &mut Fx, s: &Strike) {
-    const MUD: Col = hex(0x6b3a1e);
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let from = (s.me.0, s.me.1 + 1.3);
@@ -1237,9 +1279,9 @@ fn tracks(fx: &mut Fx, s: &Strike) {
     for i in 0..(far / 1.15) as u32 {
         let side = if i % 2 == 0 { 0.42 } else { -0.42 };
         pen.poly(
-            &web(off(from, heading, 0.9 + 1.15 * f64::from(i), side), heading, 0.42),
+            &web(off(from, heading, 0.9 + 1.15 * f64::from(i), side), heading, 0.5),
             MUD,
-            0.6,
+            0.7,
         );
     }
     for (n, side) in [(1u64, 1.25), (2, -1.2), (3, 2.0)] {
@@ -1249,7 +1291,7 @@ fn tracks(fx: &mut Fx, s: &Strike) {
             wander = lerp(wander, heading, 0.3) + 0.5 * rnd2(s.seed + n, i);
             at = off(at, wander, 0.55, 0.0);
             let foot = off(at, wander, 0.0, if i % 2 == 0 { 0.13 } else { -0.13 });
-            pen.poly(&web(foot, wander, 0.19), MUD, 0.6);
+            pen.poly(&web(foot, wander, 0.25), MUD, 0.7);
         }
     }
 }
@@ -1540,14 +1582,14 @@ fn crumbs(fx: &mut Fx, s: &Strike) {
         let (an, far) = (TAU * r(1), 1.45 + 2.4 * r(2) * r(3));
         if i % 2 == 0 {
             pen.poly(
-                &web(polar(c, an, far + 1.0), an + PI + 0.7 * rnd2(s.seed + 300 + i, 4), 0.42),
-                hex(0x6b3a1e),
-                0.55,
+                &web(polar(c, an, far + 1.0), an + PI + 0.7 * rnd2(s.seed + 300 + i, 4), 0.5),
+                MUD,
+                0.65,
             );
         }
         let at = polar(c, an + 1.0, far);
-        let k = 0.07 + 0.09 * r(5);
-        pen.disc(at, k + 0.04, CRUST, 0.9).disc(at, k, TOAST, 1.0);
+        let k = 0.09 + 0.1 * r(5);
+        pen.disc(at, k + 0.045, CRUST, 0.95).disc(at, k, TOAST, 1.0);
     }
 }
 
