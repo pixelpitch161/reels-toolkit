@@ -1871,7 +1871,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Ukulele (Plucked): Surf’s up, a splash
+    // Ukulele (Plucked): Surf’s up, a wave out of the staff that it rides
     Kit {
         fighter: "UKULELE",
         attack: Attack {
@@ -1882,12 +1882,12 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // CHUNK: a splash ring where it lands
+            // FACEPALM: a bent palm tree slaps, and its coconuts come down all round, one on the slapped ball too
             Special {
                 level: Level::Lv2,
-                name: "CHUNK",
+                name: "FACEPALM",
                 form: Form::BigRing,
-                beats: &[(0, 1.7)],
+                beats: &[(0, 1.3), (2, 0.4)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1895,10 +1895,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SPEED STRUM: two waves, on the one and on two
+            // FLOOR IS LAVA: it jumps on the enemy, and a beat later it has ridden it over the lava like a surfboard
             Special {
                 level: Level::Lv3,
-                name: "SPEED STRUM",
+                name: "FLOOR IS LAVA",
                 form: Form::TwoShots,
                 beats: &[(0, 0.9), (2, 0.9)],
                 power: 1.0,
@@ -1908,10 +1908,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // UKE-NADO: a waterspout winds across the enemy side
+            // HANG TEN: a wave as high as the page rolls over the enemy side
             Special {
                 level: Level::Low,
-                name: "UKE-NADO",
+                name: "HANG TEN",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.25,

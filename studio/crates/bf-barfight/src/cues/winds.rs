@@ -467,12 +467,12 @@ pub(super) const WINDS: [Row; 50] = [
         fighter: "UKULELE",
         winds: [
             // Surf’s up
-            Wind::by_path(&[A1]),
-            // CHUNK
-            Wind::from(&[A2, A3], A4),
-            // SPEED STRUM
-            Wind::from(&[A1, A2, A3], A4),
-            // UKE-NADO
+            Wind::by_path(&[A1, A1N]),
+            // FACEPALM
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // FLOOR IS LAVA
+            Wind::from(&[A1, A1N], A2),
+            // HANG TEN
             Wind::from(&[A1, A2], A3),
         ],
     },
