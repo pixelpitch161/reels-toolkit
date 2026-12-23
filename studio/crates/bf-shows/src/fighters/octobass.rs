@@ -618,7 +618,7 @@ fn seven_levers(fx: &mut Fx, s: &Strike) {
         }
     }
     for (i, b) in s.blows.iter().enumerate() {
-        fx.star(up(b.rim, MID + 1.3), 1.7, hex(0xfff2c0), b.age, s.seed + i as u64);
+        fx.star(up(b.rim, LOW), 1.5, hex(0xfff2c0), b.now, s.seed + i as u64);
     }
     let kick = fade(s.since(0.0), 0.3) * f64::from(s.b >= 0.0);
     let back = polar((0.0, 0.0), look, -0.45 * kick);
