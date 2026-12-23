@@ -1,40 +1,39 @@
-//! Stage Dive's soundtrack (design `docs/studio/2026-12-17-stage-dive-design.md` section 7): from a match and its
-//! fight file to the mastered soundtrack, as [`crate::build_bar_soundtrack`] makes Bar Fight's, widened to a line-up
-//! of up to six instruments.
+//! Stage Dive's soundtrack (design `docs/studio/2026-12-23-stage-dive-full-health-design.md` section 7): from a match and
+//! its fight file to the mastered soundtrack, as [`crate::build_bar_soundtrack`] makes Bar Fight's, widened to a line-up
+//! of up to eight instruments.
 //!
-//! The music reads a match as [`DiveSound`]: Bar Fight's turn score ([`BarScore`], with [`BarScore::stage_dive`]
-//! and its Stage Dive fields filled: every instrument, each turn's mover's instrument, steps and dives, the round
-//! stings), a show whose two fighters are the music's pair (the first two different instruments in line-up order,
-//! [`dive_voices`]) and whose times are the match's clock, and a recording of boxing's shape that holds only the K.O.
-//! (a Stage Dive has no health). The pair are the music context's two fighters; every other instrument's voice joins
-//! the theme's voices, so its notes share the build's one cache and gains, and plays on a bus of its own
-//! ([`OtherVoice`]).
+//! The music reads a match as [`DiveSound`]: its score ([`DiveScore`]: every turn's steps and hits, who goes out, what
+//! goes off later, the last knock-out and the victory, all read from the match's log), a show whose two fighters are the
+//! music's pair (the first two different instruments in line-up order, [`dive_voices`]) and whose times are the match's
+//! clock, and a recording of boxing's shape that holds only the K.O. (nobody's notes take on a hurt tone in a Stage
+//! Dive). The pair are the music context's two fighters; every other instrument's voice joins the theme's voices, so its
+//! notes share the build's one cache and gains, and plays on a bus of its own ([`OtherVoice`]).
 //!
 //! The band is the theme's Composed arrangement whatever the file's arrangement says; Composer 2 writes every
 //! instrument ([`composer2::dive::write_dive_turns`]); the score is music only ([`score_dive`]: no crowd, no stage
 //! sounds); the levels and the master are boxing's Composed ones, every instrument [`bf_sound::polish::OVER_BAND`]
-//! dB over the band from the first turn to the K.O. ([`bf_sound::polish::Plan::others`]), -14 LUFS.
+//! dB over the band from the first turn to the K.O. where the band plays ([`bf_sound::polish::Plan::others`],
+//! [`bf_sound::polish::Plan::still`]), -14 LUFS.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use bf_barfight::time::{VICTORY_BARS, victory_bar};
+use bf_barfight::time::{VICTORY_AFTER, VICTORY_BARS};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
 use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
 use bf_core::show::Show;
+use bf_dive::clock::Clock;
+use bf_dive::kit::Slot;
+use bf_dive::lineup::Kind;
+use bf_dive::play::run;
+use bf_dive::record::{Cause, How, Match, Play, Turn, What};
+use bf_dive::setup::Setup;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
-use bf_sound::music::bar::{BarScore, BarTurn, DiveNote, OtherVoice, score_dive};
+use bf_sound::music::dive::{DiveScore, DiveTurn, Fall, Force, OtherVoice, score_dive};
 use bf_sound::music::{MusicCtx, fighter_bus};
 use bf_sound::polish;
-use bf_stagedive::kit::Level;
-use bf_stagedive::lineup::Kind;
-use bf_stagedive::play::{Setup, run};
-use bf_stagedive::power::What;
-use bf_stagedive::record::{Match, Turn, TurnPlay};
-use bf_stagedive::time::TurnTimes;
-use bf_stagedive::world::MoveEnd;
 
 use crate::bar_soundtrack::FIGHT_BAR;
 use crate::error::ContentError;
@@ -43,16 +42,25 @@ use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2, levels_table};
 
-/// What the music reads of a Stage Dive: the show, a recording of boxing's shape holding the K.O., the turns, and
-/// each fighter's side and instrument in the opening's order.
+/// How long somebody who is knocked out flies before the crowd catches it, beats: its falling note is as long.
+pub const FLIGHT: f64 = 1.5;
+
+/// How many turns before the last knock-out play the cool riffs, its own among them.
+pub const COOL: usize = 5;
+
+/// The ramp of the first turn, of the last one before the cool ones, and of the first cool one: the first turns play
+/// plainly, the middle ones with the instruments' techniques, the last ones with their boldest.
+const RAMP: (f64, f64, f64) = (0.2, 0.64, 0.8);
+
+/// How near two moments are the same, seconds.
+const SAME: f64 = 1e-6;
+
+/// What the music reads of a Stage Dive: the show, a recording of boxing's shape holding the K.O., and the score.
 #[derive(Clone, Debug)]
 pub struct DiveSound {
     pub rec: Recording,
     pub show: Show,
-    pub score: BarScore,
-    /// Each fighter's side and instrument (its index in [`BarScore::voices`]), the opener's side first (a Free For
-    /// All: its drawn turn order).
-    pub lineup: Vec<(u8, u8)>,
+    pub score: DiveScore,
 }
 
 impl DiveSound {
@@ -62,7 +70,7 @@ impl DiveSound {
     /// The match has no K.O., its clock is not one of the video's, or every fighter plays one instrument (a mirror),
     /// which the music cannot tell apart.
     pub fn of(m: &Match) -> Result<DiveSound, ContentError> {
-        let (Some(t_ko), Some(winner)) = (m.t_ko, m.winner) else {
+        let (Some(t_ko), Some(winner)) = (m.t_ko(), m.winner) else {
             return Err(ContentError::Sound(
                 "the match has no K.O., so it has no soundtrack; fight another seed".to_string(),
             ));
@@ -110,20 +118,16 @@ impl DiveSound {
             captions: Vec::new(),
             grid,
         };
-        let rec = recording(m, &show, t_ko);
-        let (mut score, lineup) = dive_score(m);
-        score.victory = Some(victory);
         Ok(DiveSound {
-            rec,
+            rec: recording(m, &show, t_ko),
+            score: dive_score(m, &voices, t_ko, winner, victory),
             show,
-            score,
-            lineup,
         })
     }
 }
 
-/// The instruments of the match `m`, each once, in line-up order: the first two are the music's pair (Ruling 54), so a
-/// Free For All whose first two fighters play one instrument pairs it with the next one.
+/// The instruments of the match `m`, each once, in line-up order: the first two are the music's pair, so a Free For All
+/// whose first two fighters play one instrument pairs it with the next one.
 pub fn dive_voices(m: &Match) -> Vec<String> {
     let mut voices: Vec<String> = Vec::new();
     for f in &m.fighters {
@@ -134,131 +138,153 @@ pub fn dive_voices(m: &Match) -> Vec<String> {
     voices
 }
 
-/// Everybody's knock-out in the first version's record: who, and when it lands and is seen to land (the picture, which knew
-/// that better, plays the new record now).
-fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
-    let outs = m.turns.iter().flat_map(|t| &t.outs);
-    outs.map(|o| (o.who, o.t, o.t)).collect()
+/// The first of the two victory bars after the last knock-out at `t_ko` seconds, counted from 0: the first bar line half
+/// a bar or more after it, early enough for both in the video, and never before it. The music and the picture both take
+/// the victory from here; for a knock-out in time for a video it is Bar Fight's rule
+/// ([`bf_barfight::time::victory_bar`]).
+pub fn victory_bar(t_ko: f64, clock: &Clock) -> usize {
+    let line = |bars: f64| (bars - 1e-9).ceil().max(0.0) as usize;
+    let (ko, last) = (t_ko / clock.bar, (clock.bars as usize).saturating_sub(VICTORY_BARS));
+    line(ko + VICTORY_AFTER).min(last).max(line(ko))
 }
 
-/// The turns of the match `m` as the score reads them (its `victory` is left to [`DiveSound::of`]), and each
-/// fighter's side and instrument in the opening's order.
-///
-/// A played turn (a move, a special, a push at nobody) has its mover's instrument and steps, one push on the one
-/// and, for a special, one on each later push; every turn has its dives (a beat's rest where the record lands each; the
-/// falling fighter's note from its strike to where the viewer sees it land, and the glass there:
-/// [`landings`]) and the low sting where a LOW lights in it. A round card has no
-/// turn of its own: its round winner's sting starts on beat 3 of its first bar. The ramp is Bar Fight's.
-pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
-    let voices = dive_voices(m);
+/// What the log says about one turn: when its fighter steps, when its hits land, and when it goes out itself. Seconds, in
+/// order, one entry a moment.
+#[derive(Default)]
+struct Read {
+    bar: bool,
+    steps: Vec<f64>,
+    hits: Vec<f64>,
+    out: Option<f64>,
+}
+
+/// Adds `t` to `ts` unless it is there.
+fn once(ts: &mut Vec<f64>, t: f64) {
+    if !ts.iter().any(|x| (x - t).abs() < SAME) {
+        ts.push(t);
+        ts.sort_by(f64::total_cmp);
+    }
+}
+
+/// Reads turn `t` of `m` from the log: its fighter's steps, and as its hits what it hurts by hitting (a hit that strikes
+/// twice for its side counts, fire and the like do not) and what is stopped on a shield.
+fn read(m: &Match, t: &Turn) -> Read {
+    let mut r = Read::default();
+    for e in m.log.iter().filter(|e| e.sn == t.sn) {
+        let at = m.clock.at(e.beat);
+        match &e.what {
+            What::Turn { .. } => r.bar = true,
+            What::Move {
+                who, how: How::Step, ..
+            } if *who == t.who => once(&mut r.steps, at),
+            What::Hurt {
+                by: Some(by),
+                from: Cause::Hit | Cause::Flam,
+                ..
+            } if *by == t.who => once(&mut r.hits, at),
+            What::Block { by, .. } if *by == t.who => once(&mut r.hits, at),
+            What::Out { who, .. } if *who == t.who && r.out.is_none() => r.out = Some(at),
+            _ => {}
+        }
+    }
+    r
+}
+
+/// The match `m` as its score reads it: every turn that has a bar, with its fighter's instrument (its place in
+/// `voices`), steps and hits; the things that go off later; who goes out; and the winners still standing, the one who
+/// landed the last hit first.
+fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize) -> DiveScore {
     let voice = |f: usize| -> u8 {
         let name = m.fighters.get(f).map_or("", |x| x.name.as_str());
         voices.iter().position(|v| v == name).unwrap_or(0) as u8
     };
-    let ramp = |n: u32| match m.clock.ko_turns().first() {
-        Some(&first) if first > 4 => (f64::from(n.saturating_sub(1)) / f64::from(first - 4)).clamp(0.0, 1.0),
-        _ => 1.0,
-    };
-    let beat = m.clock.beat();
-    let seen = landings(m);
-    let shown = |who: usize, t: f64| seen.iter().find(|l| l.0 == who && l.1 == t).map_or(t, |l| l.2);
-    let mut lineup = Vec::new();
-    for &side in &m.order {
-        for (f, x) in m.fighters.iter().enumerate().filter(|(_, x)| x.side == side) {
-            lineup.push((x.side, voice(f)));
+    let lineup = m
+        .order
+        .iter()
+        .flat_map(|&side| m.of_side(side).map(move |f| (side, voice(f))))
+        .collect();
+    let mut turns: Vec<DiveTurn> = m
+        .turns
+        .iter()
+        .map(|t| (t, read(m, t)))
+        .filter(|(_, r)| r.bar)
+        .map(|(t, r)| DiveTurn {
+            bar: t.n as usize + 1,
+            side: t.side,
+            voice: voice(t.who),
+            force: match t.play {
+                Play::Move(Slot::Lv3 | Slot::Low) => Force::Hard,
+                Play::Move(Slot::Lv2) => Force::Strong,
+                Play::Move(Slot::Ability) if !r.hits.is_empty() => Force::Plain,
+                Play::Move(Slot::Ability) => Force::Soft,
+                Play::Walk | Play::Missed => Force::Nothing,
+            },
+            steps: r.steps,
+            hits: r.hits,
+            out: r.out,
+            ..DiveTurn::default()
+        })
+        .collect();
+    let n = turns.len();
+    let early = n.saturating_sub(COOL);
+    for (i, t) in turns.iter_mut().enumerate() {
+        t.cool = i >= early;
+        let (from, to, place, of) = if t.cool {
+            (RAMP.2, 1.0, i - early, n - early)
+        } else {
+            (RAMP.0, RAMP.1, i, early)
+        };
+        t.ramp = from + (to - from) * place as f64 / (of.max(2) - 1) as f64;
+    }
+    let mut booms: Vec<(f64, u8)> = Vec::new();
+    for e in &m.log {
+        if let What::Boom { by, .. } = e.what {
+            let boom = (m.clock.at(e.beat), voice(by));
+            if !booms.iter().any(|b| b.1 == boom.1 && (b.0 - boom.0).abs() < SAME) {
+                booms.push(boom);
+            }
         }
     }
-    let mut turns = Vec::new();
-    let mut round_stings = Vec::new();
-    for t in &m.turns {
-        if let TurnPlay::RoundCard { round, .. } = t.play {
-            let won = m.rounds.get(usize::from(round).saturating_sub(2)).copied();
-            if let Some(f) = won.and_then(|w| m.fighters.iter().position(|x| x.side == w)) {
-                round_stings.push((t.t_start + 2.0 * beat, voice(f)));
-            }
-            continue;
-        }
-        let played = t
-            .mover
-            .filter(|_| matches!(t.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody));
-        let special = matches!(t.play, TurnPlay::Special { .. });
-        let mut hits = Vec::new();
-        if played.is_some() {
-            hits.push(t.t_one);
-            if special {
-                for e in t.events.iter().filter(|e| e.t > t.t_one + 1e-6 && pushes(&e.what)) {
-                    if !hits.iter().any(|h: &f64| (h - e.t).abs() < 1e-6) {
-                        hits.push(e.t);
-                    }
-                }
-                hits.sort_by(f64::total_cmp);
-            }
-        }
-        let dives: Vec<DiveNote> = t
-            .outs
-            .iter()
-            .map(|o| DiveNote {
-                t_strike: strike_of(t, o.who).unwrap_or(o.t - beat).min(o.t),
-                t_land: shown(o.who, o.t),
-                voice: voice(o.who),
-            })
-            .collect();
-        if played.is_none() && dives.is_empty() {
-            continue;
-        }
-        turns.push(BarTurn {
-            side: t.side,
-            aim_bar: (2 * t.n).saturating_sub(1) as usize,
-            special,
-            hits,
-            pops: t.outs.iter().map(|o| o.t).collect(),
-            glass: dives.iter().map(|d| d.t_land).collect(),
-            low_sting: m
-                .unlocks
-                .iter()
-                .find(|u| u.level == Level::Low && t.t_start <= u.t && u.t < t.t_end)
-                .map(|u| u.t),
-            ramp: ramp(t.n),
-            voice: played.map_or(0, voice),
-            steps: if played.is_some() {
-                t.steps.iter().map(|s| s.0).collect()
-            } else {
-                Vec::new()
-            },
-            dives,
+    let mut falls: Vec<Fall> = Vec::new();
+    for o in &m.outs {
+        let (t, v) = (m.clock.at(o.beat), voice(o.who));
+        falls.push(Fall {
+            t,
+            land: m.clock.at(o.beat + FLIGHT),
+            voice: v,
+            nth: falls.iter().filter(|f| f.voice == v && (f.t - t).abs() < SAME).count() as u8,
         });
     }
-    let score = BarScore {
+    // the winners still standing, the one who landed the last hit first
+    let mut standing: Vec<usize> = m
+        .of_side(winner)
+        .filter(|&f| m.hp.get(f).is_some_and(|&hp| hp > 0) && m.outs.iter().all(|o| o.who != f))
+        .collect();
+    let last = m.ko().and_then(|o| o.by);
+    standing.sort_by_key(|&f| Some(f) != last);
+    let mut winners: Vec<(u8, u8)> = Vec::new();
+    for f in standing {
+        match winners.iter_mut().find(|w| w.0 == voice(f)) {
+            Some(w) => w.1 += 1,
+            None => winners.push((voice(f), 1)),
+        }
+    }
+    DiveScore {
         bar: m.clock.bar,
         n_bars: m.clock.bars as usize,
-        lineup: lineup.iter().map(|f| f.0).collect(),
+        voices: voices.to_vec(),
+        lineup,
         turns,
-        ko: m.t_ko.zip(m.winner),
-        victory: None,
-        voices,
-        round_stings,
-        stage_dive: true,
-    };
-    (score, lineup)
-}
-
-/// Whether `what` pushes somebody: a special's later push the band hits with.
-fn pushes(what: &What) -> bool {
-    matches!(what, What::Moved(_) | What::Thrown(_) | What::Swapped { .. })
-}
-
-/// When the push that put fighter `who` out in turn `t` was struck, if a push did.
-fn strike_of(t: &Turn, who: usize) -> Option<f64> {
-    t.pops.iter().chain(&t.events).find_map(|e| match &e.what {
-        What::Moved(mv) | What::Thrown(mv) if mv.who == who && matches!(mv.end, MoveEnd::Out { .. }) => {
-            Some(e.t_strike)
-        }
-        _ => None,
-    })
+        booms,
+        falls,
+        ko,
+        victory,
+        winners,
+    }
 }
 
 /// The match `m` as a recording of boxing's shape on the show's grid: both of the pair at full health at every frame
-/// from the first turn to the K.O. (a Stage Dive has no health, so no note takes on a hurt tone) and the `ko` event.
+/// from the first turn to the K.O. (no note takes on a hurt tone) and the `ko` event.
 fn recording(m: &Match, show: &Show, t_ko: f64) -> Recording {
     let grid = &show.grid;
     let fps = f64::from(grid.fps);
@@ -381,9 +407,11 @@ pub(crate) fn dive_context<'a>(
     ))
 }
 
-/// The master's plan of `build` with the other instruments as fighters of their own ([`polish::Plan::others`]).
-fn dive_plan(build: &SoundBuild, others: &[OtherVoice]) -> Option<polish::Plan> {
+/// The master's plan of `build` with the other instruments as fighters of their own ([`polish::Plan::others`]) and the
+/// band `still` there ([`DiveScore::rests`]).
+fn dive_plan(build: &SoundBuild, others: &[OtherVoice], still: &[(f64, f64)]) -> Option<polish::Plan> {
     let mut plan = build.plan(None)?;
+    plan.still = still.to_vec();
     plan.others = others
         .iter()
         .map(|o| {
@@ -400,20 +428,19 @@ fn dive_plan(build: &SoundBuild, others: &[OtherVoice]) -> Option<polish::Plan> 
     Some(plan)
 }
 
-/// The match of `seed` under the Stage Dive `ff`, recorded (steps and all): the match [`build_dive_soundtrack`]
-/// scores, for a caller that does not run the engine itself (the command line's `sound`).
+/// The match of `seed` under the Stage Dive `ff`: the match [`build_dive_soundtrack`] scores, for a caller that does not
+/// run the engine itself (the command line's `sound`).
 ///
 /// # Errors
 /// [`ContentError::FightFile`]: the file is no Stage Dive the engine can set up (another game, counts that do not
-/// fit its kind, a fighter with no Stage Dive row).
+/// fit its kind, a fighter with no moves here).
 pub fn dive_match(ff: &FightFile, seed: u64) -> Result<Match, ContentError> {
     let setup = Setup::from_fight_file(ff, seed).map_err(|e| ContentError::field("stage_dive", e.to_string()))?;
-    Ok(run(&setup, true))
+    Ok(run(&setup))
 }
 
-/// The soundtrack of the Stage Dive match `m` (recorded, so its steps are there) under its fight file `ff`: the
-/// master and every bus after it, each `bf_sound::NA` frames long. The same match and fight file give the same
-/// samples, bit for bit.
+/// The soundtrack of the Stage Dive match `m` under its fight file `ff`: the master and every bus after it, each
+/// `bf_sound::NA` frames long. The same match and fight file give the same samples, bit for bit.
 ///
 /// # Errors
 /// - [`ContentError::FightFile`]: the file is not a Stage Dive this app can play (`FightFile::validate`, an unknown
@@ -428,13 +455,11 @@ pub fn build_dive_soundtrack(m: &Match, ff: &FightFile) -> Result<Soundtrack, Co
         let (mut build, others) = dive_context(&sound, ff)?;
         let theme = theme_of(ff)?;
         let bed = build.bed.as_ref();
-        composer2::dive::write_dive_turns(theme.name, &mut build.ctx, &sound.score, &sound.lineup, &|s| {
-            bed.swung(s)
-        })?;
+        composer2::dive::write_dive_turns(theme.name, &mut build.ctx, &sound.score, &|s| bed.swung(s))?;
         let parts = [build.sounds[0].as_ref(), build.sounds[1].as_ref()];
         make_parts(&build.ctx, parts)?;
         let mix = score_dive(&build.ctx, build.bed.as_ref(), parts, &others, &sound.score)?;
-        Ok(match dive_plan(&build, &others) {
+        Ok(match dive_plan(&build, &others, &sound.score.rests()) {
             Some(plan) => polish::master(&mix, &build.levels(), &plan).0,
             None => build.master(&mix),
         })
@@ -446,15 +471,15 @@ pub fn build_dive_soundtrack(m: &Match, ff: &FightFile) -> Result<Soundtrack, Co
 }
 
 /// How a Stage Dive soundtrack sits: its loudness, LUFS, and how far each instrument (by roster name, in
-/// [`BarScore::voices`]' order) stands over the band from the first turn to the K.O., dB ([`heard::over_band`] on
-/// the stems; `None` for one never heard there).
+/// [`DiveScore::voices`]' order) stands over the band from the first turn to the K.O. where the band plays, dB
+/// ([`heard::over_still_band`] on the stems; `None` for one never heard there).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiveLevels {
     pub lufs: f64,
     pub over_band: Vec<(String, Option<f64>)>,
 }
 
-/// The buses the instruments of the Stage Dive `m` under `ff` play on, in [`BarScore::voices`]' order.
+/// The buses the instruments of the Stage Dive `m` under `ff` play on, in [`DiveScore::voices`]' order.
 ///
 /// # Errors
 /// As [`build_dive_soundtrack`], for the fight file alone.
@@ -477,7 +502,8 @@ pub fn dive_buses(m: &Match, ff: &FightFile) -> Result<Vec<(String, String)>, Co
 pub fn dive_levels(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<DiveLevels, ContentError> {
     let buses = dive_buses(m, ff)?;
     let sound = DiveSound::of(m)?;
-    let (from, to) = (sound.show.grid.t_fight, sound.show.t_ko);
+    let span = (sound.show.grid.t_fight, sound.show.t_ko);
+    let still = sound.score.rests();
     let mut band = vec![[0.0; 2]; st.master.len()];
     for (name, x) in &st.stems {
         if name != polish::SOLO && !buses.iter().any(|(_, b)| b == name) {
@@ -490,7 +516,10 @@ pub fn dive_levels(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<DiveLev
     let over_band = buses
         .into_iter()
         .map(|(name, bus)| {
-            let over = st.stems.get(&bus).and_then(|x| heard::over_band(x, &band, from, to));
+            let over = st
+                .stems
+                .get(&bus)
+                .and_then(|x| heard::over_still_band(x, &band, span, &still));
             (name, over)
         })
         .collect();

@@ -127,7 +127,6 @@ pub fn bar_score(m: &Match) -> BarScore {
                 .find(|u| u.level == Level::Low && t.t_aim <= u.t && u.t < t.t_end)
                 .map(|u| u.t),
             ramp: ramp(t.n),
-            ..BarTurn::default()
         })
         .collect();
     BarScore {
@@ -137,7 +136,6 @@ pub fn bar_score(m: &Match) -> BarScore {
         turns,
         ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
         victory: None,
-        ..BarScore::default()
     }
 }
 

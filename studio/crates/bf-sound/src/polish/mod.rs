@@ -124,6 +124,10 @@ pub struct Plan {
     /// treated, trimmed over the band and held as the two fighters are, never part of the band, at no Volume slider
     /// of their own. Empty in boxing and Bar Fight.
     pub others: Vec<Part>,
+    /// Where a Stage Dive's band stands still while a fighter walks to a special, each from when to when in seconds:
+    /// there a fighter is measured against the band's usual level, not against silence ([`heard::over_still_band`]).
+    /// Empty in boxing and Bar Fight.
+    pub still: Vec<(f64, f64)>,
 }
 
 impl Plan {
@@ -293,7 +297,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let over_band = [0, 1].map(|k| {
         buses
             .get(&plan.parts[k].bus)
-            .and_then(|x| heard::over_band(x, &band, from, to))
+            .and_then(|x| heard::over_still_band(x, &band, (from, to), &plan.still))
     });
     let target = plan.over_band();
     let meets = [0, 1].map(|k| {
@@ -325,7 +329,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
         .iter()
         .map(|p| {
             let x = buses.get(&p.bus);
-            let over = x.and_then(|x| heard::over_band(x, &band, from, to));
+            let over = x.and_then(|x| heard::over_still_band(x, &band, (from, to), &plan.still));
             let meet = x
                 .and_then(|x| heard::low_lift(x, from, to))
                 .map_or(0.0, |lift| MEET * lift.max(0.0));
@@ -486,7 +490,7 @@ fn hold_balance(
         let (Some(before), Some(x)) = (over_band[k], stems.get(&p.bus)) else {
             continue;
         };
-        let Some(now) = heard::over_band(x, &band, from, to) else {
+        let Some(now) = heard::over_still_band(x, &band, (from, to), &plan.still) else {
             continue;
         };
         held[k] = (before + trims[k] - now).clamp(-HOLD, HOLD);
@@ -572,6 +576,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         assert_eq!(plan.over_band(), OVER_BAND);
         plan.band_level = 4.0;
@@ -603,6 +608,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let mut r = bf_core::rng::Generator::new(5);
         let mut noise = |level: f64| -> Vec<[f64; 2]> {
@@ -675,6 +681,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let usual = master(&mix, &levels, &plan).1.trims;
         plan.fighter_levels = [1.5, -2.5];
@@ -730,6 +737,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.meets[0].abs() < 0.1, "the flute: {:?}", report.meets);
@@ -776,6 +784,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.trims[0] < -TRIM && report.trims[0] > -TRIM_DOWN, "{report:?}");
@@ -818,6 +827,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let plain = treated(&mix, &levels, &plan);
         for bus in ["flute", "tuba", SOLO, "drums"] {
@@ -899,6 +909,7 @@ mod tests {
                 band_room: None,
                 band_rigs: Vec::new(),
                 others: Vec::new(),
+                still: Vec::new(),
             };
             treated(&mix, &Levels::new(), &plan).remove(bus).expect("the bus")
         };
@@ -946,6 +957,7 @@ mod tests {
             band_room: None,
             band_rigs: Vec::new(),
             others: Vec::new(),
+            still: Vec::new(),
         };
         let plain = treated(&mix, &levels, &plan);
         assert!(!plain.contains_key(BAND_ROOM));

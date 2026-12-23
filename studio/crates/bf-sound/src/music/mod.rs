@@ -33,6 +33,7 @@
 //! is re-exported here.
 
 pub mod bar;
+pub mod dive;
 mod error;
 mod events;
 mod fx;

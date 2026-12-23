@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
 use crate::music::bar::{BarScore, BarTurn, SEAM_IN, TAPE_STOP, fits_tape_stop, glass_of};
+use crate::music::dive::{DiveScore, DiveTurn, Force};
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
@@ -838,6 +839,186 @@ impl LayeredBed {
     }
 }
 
+/// How the band takes part in a hit of a Stage Dive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Blow {
+    /// A hit beside the big beat (a second flame, a drum roll): a kick of its own, softer.
+    Light,
+    /// An ability on the big beat: a plain kick and snare.
+    Plain,
+    /// An LV2, or somebody goes out: the layers that play boxing's band hits crash in with them.
+    Crash,
+    /// An LV3, a LOW, and the last knock-out: the whole band, down to its lowest notes.
+    Whole,
+}
+
+/// The fewest beats between two of the band's own strokes round one big beat, up to a beat after it and later: hits that
+/// follow each other faster are the fighter's alone, and later the next fighter is walking, so the band only marks beats.
+const BLOW_GAP: [f64; 2] = [0.5, 1.0];
+
+/// When the band strikes with the hits of `turn` and how hard, in time order: with the big beat as its [`Force`] says,
+/// lightly with the hits around it no closer than [`BLOW_GAP`], and harder where somebody goes out.
+fn blows(score: &DiveScore, turn: &DiveTurn) -> Vec<(f64, Blow)> {
+    let (beat, one) = (score.beat(), score.big_beat(turn));
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let out = |t: f64| score.falls.iter().any(|f| same(f.t, t));
+    // what the big beat brings, if the music gets there
+    let lands = turn.hits.iter().any(|&h| same(h, one));
+    let big = match turn.force {
+        Force::Hard => Some(Blow::Whole),
+        Force::Strong => Some(Blow::Crash),
+        _ if lands => Some(Blow::Plain),
+        _ => None,
+    };
+    let mut at: Vec<(f64, Blow)> = big.map(|b| (one, b)).into_iter().collect();
+    // somebody goes out: whatever is near it gives way
+    for &h in &turn.hits {
+        if out(h) && !same(h, one) {
+            at.push((h, Blow::Crash));
+        }
+    }
+    // the hits on the beats first, then those on the half beats, then the rest
+    let mut light = turn.hits.clone();
+    let odd = |h: f64| {
+        let beats = (h - one) / beat;
+        [1.0, 2.0]
+            .iter()
+            .filter(|&&k| !same((beats * k).round(), beats * k))
+            .count()
+    };
+    light.sort_by_key(|&h| odd(h));
+    for h in light {
+        let gap = BLOW_GAP[usize::from(h > one + beat + 1e-6)] * beat - 1e-6;
+        if at.iter().all(|a| (a.0 - h).abs() >= gap) {
+            at.push((h, Blow::Light));
+        }
+    }
+    for a in &mut at {
+        if same(a.0, score.ko) {
+            a.1 = Blow::Whole;
+        } else if out(a.0) {
+            a.1 = a.1.max(Blow::Crash);
+        }
+    }
+    at.retain(|a| a.0 <= score.ko + 1e-6);
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    at
+}
+
+/// Stage Dive ([`crate::music::dive`]): the band's part under a match ([`Bed::play_dive`]).
+impl LayeredBed {
+    /// Bar `bar` of `section`'s groove, in the groove's feel: no note written in one of `still` (where the band stands
+    /// still) and none ringing into one ([`rested`]), none from the last knock-out at `ko` on, and none sooner than
+    /// [`SEAM_IN`], where the video loops.
+    fn play_dive_bar(
+        &self,
+        ctx: &MusicCtx,
+        mix: &mut Mix,
+        bar: usize,
+        section: Section,
+        still: &[(f64, f64)],
+        ko: f64,
+    ) -> Played {
+        let grid = &ctx.show.grid;
+        let t0 = grid.bar_t(bar as f64);
+        let chord = ctx.harmony.chord_at(t0 + 1e-6).to_string();
+        let plan = self.plan(section, bar);
+        for (i, layer) in self.layers.iter().enumerate() {
+            let Some(&(_, d)) = plan.layers.iter().find(|(j, _)| *j == i) else {
+                continue;
+            };
+            let tones = self.tones(ctx, layer, &chord)?;
+            for (n, h) in self.groove_hits(i, d, &tones, false, bar).into_iter().enumerate() {
+                let (t, vel) = self.felt(ctx, t0, bar, i, n, &h);
+                // where the note is written, before the groove's push
+                let at = t0 + self.swung(h.s16) * grid.s16;
+                if at >= ko - 1e-6 {
+                    continue;
+                }
+                let t = t.max(SEAM_IN);
+                if let Some(dur) = rested(at, t, h.len * grid.s16, still) {
+                    self.play_note(ctx, mix, i, (t, h.midi, dur, vel), None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What keeps time while the band stops for the special of `turn`: under an LV2 the hi-hat of the fight's own
+    /// groove (plain eighths where it has none), under an LV3 and a LOW a stroke of it on each beat, as a drummer counts
+    /// in. A band with neither a kit nor percussion is silent.
+    fn play_count(&self, ctx: &MusicCtx, mix: &mut Mix, score: &DiveScore, turn: &DiveTurn) -> Played {
+        let Some((i, hat)) = self.hat_layer() else {
+            return Ok(());
+        };
+        let grid = &ctx.show.grid;
+        let Some(bar) = turn.bar.checked_sub(1) else {
+            return Ok(());
+        };
+        let t0 = grid.bar_t(bar as f64);
+        let beats = |every: usize| -> Vec<Hit> {
+            (0..16)
+                .step_by(every)
+                .map(|s| hit(s as u32, hat, 1.0, if s % 4 == 0 { 0.55 } else { 0.45 }))
+                .collect()
+        };
+        let hats = if turn.force == Force::Hard {
+            beats(4)
+        } else {
+            let plan = self.plan(Section::Fight, bar);
+            let d = plan.layers.iter().find(|(j, _)| *j == i).map_or(1, |&(_, d)| d);
+            let mut own = self.groove_hits(i, d, &[], false, bar);
+            own.retain(|h| h.midi == hat);
+            if own.is_empty() { beats(2) } else { own }
+        };
+        for (n, h) in hats.into_iter().enumerate() {
+            let at = t0 + self.swung(h.s16) * grid.s16;
+            if score.start(turn) - 1e-6 <= at && at < score.big_beat(turn).min(score.ko) - 1e-6 {
+                let (t, vel) = self.felt(ctx, t0, bar, i, n, &h);
+                self.play_note(ctx, mix, i, (t, h.midi, h.len * grid.s16, vel), None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The band strikes at `t` as hard as `blow` says ([`Blow`]), exactly on time: a kick and a snare (a clap, or the
+    /// chord, in a band without a kit), and for the harder ones its layers' band hits and its lowest notes.
+    fn play_blow(&self, ctx: &MusicCtx, mix: &mut Mix, t: f64, blow: Blow) -> Played {
+        let s16 = ctx.show.grid.s16;
+        if let Some(i) = self.hit_layer() {
+            let layer = &self.layers[i];
+            let light = blow == Blow::Light;
+            let notes: Vec<(i32, f64, f64)> = match layer.kind {
+                LayerKind::Drums if light => vec![(KICK, 2.0, 0.75)],
+                LayerKind::Drums => vec![(KICK, 2.0, 1.0), (SNARE, 2.0, 0.9)],
+                LayerKind::Perc => vec![(CLAP, 1.0, if light { 0.6 } else { 1.0 })],
+                _ => {
+                    let chord = ctx.harmony.chord_at(t + 1e-6).to_string();
+                    let vel = if light { 0.6 } else { 0.9 };
+                    let tones = self.tones(ctx, layer, &chord)?;
+                    tones.into_iter().take(4).map(|m| (m, 2.0, vel)).collect()
+                }
+            };
+            for (midi, len, vel) in notes {
+                self.play_note(ctx, mix, i, (t, midi, len * s16, vel), None)?;
+            }
+        }
+        if blow < Blow::Crash {
+            return Ok(());
+        }
+        let mut layers: Vec<usize> = self.table.ability.iter().map(|n| self.index(n)).collect();
+        if blow == Blow::Whole {
+            let bar = ((t + 1e-6) / ctx.show.grid.bar).floor().max(0.0) as usize;
+            let groove: Vec<usize> = self.plan(Section::Fight, bar).layers.iter().map(|&(i, _)| i).collect();
+            self.play_moment(ctx, mix, t, &groove, low_sting, None)?;
+            layers.extend(groove);
+            layers.sort_unstable();
+            layers.dedup();
+        }
+        self.play_moment(ctx, mix, t, &layers, |kind, tones| band_hit(kind, tones, 0), None)
+    }
+}
+
 impl Bed for LayeredBed {
     fn hooks(&self) -> &'static [BedHook] {
         self.classic.hooks()
@@ -1007,11 +1188,7 @@ impl Bed for LayeredBed {
             self.play_turn(ctx, mix, turn, t_ko)?;
         }
         let (glass, gain) = glass_of(self);
-        let mut rings: Vec<f64> = score
-            .turns
-            .iter()
-            .flat_map(|turn| turn.rings().iter().copied())
-            .collect();
+        let mut rings: Vec<f64> = score.turns.iter().flat_map(|turn| turn.pops.iter().copied()).collect();
         rings.retain(|&p| t_ko.is_none_or(|ko| p < ko - KICK_CLEAR));
         rings.sort_by(f64::total_cmp);
         for p in rings {
@@ -1037,12 +1214,67 @@ impl Bed for LayeredBed {
         }
         self.last_bars(ctx, mix)
     }
+    /// Stage Dive: the fight's groove from the opening to the last knock-out, with each turn's hits ([`Blow`]). It
+    /// stops for a special from the start of the turn to its hit, with only its hi-hat to keep time, and rests a beat
+    /// after everybody who goes out, a moment after they are hit, so the hit still sounds. The last knock-out gets the
+    /// whole band's hit, and every bus tape-stops with it. Then the victory layers for the two victory bars and the
+    /// fight's groove again up to the last bar, which is boxing's last bar (the bed's build into frame 0), so the end
+    /// runs straight back into the opening groove.
+    fn play_dive(&self, ctx: &MusicCtx, mix: &mut Mix, score: &DiveScore) -> Played {
+        let grid = &ctx.show.grid;
+        if (grid.bar - score.bar).abs() > 1e-9 || grid.n_bars != score.n_bars {
+            return Err(MusicError::new(
+                "stage dive",
+                format!(
+                    "the match has {} bars of {:.4} s, the show {} of {:.4} s",
+                    score.n_bars, score.bar, grid.n_bars, grid.bar
+                ),
+            ));
+        }
+        let ko = score.ko;
+        let still = score.rests();
+        let last = score.n_bars.saturating_sub(1);
+        for bar in 0..last {
+            if grid.bar_t(bar as f64) >= ko - 1e-9 {
+                break;
+            }
+            self.play_dive_bar(ctx, mix, bar, Section::Fight, &still, ko)?;
+        }
+        for turn in &score.turns {
+            if turn.force.stops() {
+                self.play_count(ctx, mix, score, turn)?;
+            }
+            for (t, blow) in blows(score, turn) {
+                self.play_blow(ctx, mix, t, blow)?;
+            }
+        }
+        let mut buses: Vec<&str> = self.buses.iter().map(|(bus, _)| *bus).collect();
+        if !buses.contains(&"fx") {
+            buses.push("fx");
+        }
+        for bus in buses {
+            if let Some(x) = mix.bus(bus).filter(|x| fits_tape_stop(x, ko)) {
+                let stopped = synth::tape_stop(x, ko, TAPE_STOP);
+                *mix.bus_mut(bus) = stopped;
+            }
+        }
+        for bar in score.victory..last {
+            let section = if bar < score.victory + 2 {
+                Section::Victory
+            } else {
+                Section::Fight
+            };
+            self.play_dive_bar(ctx, mix, bar, section, &[], f64::INFINITY)?;
+        }
+        self.last_bars(ctx, mix)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::music::bar::{BarScore, BarTurn};
+    use crate::music::dive::Fall;
     use crate::music::testkit::{TestBed, context, episode};
 
     /// A toy instrument: a few samples that carry the note and the velocity.
@@ -1308,7 +1540,6 @@ mod tests {
             turns,
             ko,
             victory,
-            ..BarScore::default()
         }
     }
 
@@ -1645,6 +1876,56 @@ mod tests {
         assert!(
             sounds(&ctx, &mix, "drums", last) && !sounds(&ctx, &mix, "bass", last),
             "the last bar"
+        );
+    }
+
+    /// The band's strokes round a Stage Dive's big beat (a bar of 2 s, the big beat at 4 s): as hard as the move, light
+    /// with the hits around it and never closer than half a beat, only on the beats once the next fighter walks, a
+    /// crash where somebody goes out, and the whole band for the last knock-out, with nothing after it.
+    #[test]
+    fn a_stage_dives_band_marks_the_hits_without_a_machine_gun() {
+        let score = |falls: &[f64], ko: f64| DiveScore {
+            bar: 2.0,
+            falls: falls.iter().map(|&t| Fall { t, ..Fall::default() }).collect(),
+            ko,
+            ..DiveScore::default()
+        };
+        let turn = |force: Force, hits: &[f64]| DiveTurn {
+            bar: 2,
+            force,
+            hits: hits.to_vec(),
+            ..DiveTurn::default()
+        };
+        let all = |falls: &[f64], ko: f64, force: Force, hits: &[f64]| blows(&score(falls, ko), &turn(force, hits));
+        // a plain hit, a walk, a special whose hit misses the big beat
+        assert_eq!(all(&[], 50.0, Force::Plain, &[4.0]), [(4.0, Blow::Plain)]);
+        assert_eq!(all(&[], 50.0, Force::Nothing, &[]), []);
+        assert_eq!(all(&[], 50.0, Force::Strong, &[]), [(4.0, Blow::Crash)]);
+        // six taps a sixteenth apart (0.125 s) and one two beats after the first: a light stroke on every half beat
+        let taps: Vec<f64> = (0..6).map(|i| 4.0 + 0.125 * f64::from(i)).chain([5.0]).collect();
+        assert_eq!(
+            all(&[], 50.0, Force::Hard, &taps),
+            [
+                (4.0, Blow::Whole),
+                (4.25, Blow::Light),
+                (4.5, Blow::Light),
+                (5.0, Blow::Light)
+            ]
+        );
+        // hits that build up to it, and somebody out with the second hit
+        assert_eq!(
+            all(&[4.25], 50.0, Force::Plain, &[3.0, 3.5, 4.0, 4.25]),
+            [
+                (3.0, Blow::Light),
+                (3.5, Blow::Light),
+                (4.0, Blow::Plain),
+                (4.25, Blow::Crash)
+            ]
+        );
+        // the last knock-out on the hit before the big beat: the music stops there
+        assert_eq!(
+            all(&[3.5], 3.5, Force::Plain, &[3.0, 3.5, 4.0]),
+            [(3.0, Blow::Light), (3.5, Blow::Whole)]
         );
     }
 }
