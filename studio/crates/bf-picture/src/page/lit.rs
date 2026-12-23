@@ -1,24 +1,23 @@
 //! The lit page (the Bar Fight look plan; look spike 2): one frame's world and the light it is drawn in.
 //!
-//! A frame's [`World`] holds its mood's light worked out for the camera: the key's pool aimed between the page's
-//! middle and the camera's ([`Mood::follow`]), the key hanging off the pool's aim, a light in each side's colour
-//! beyond each long edge of the page, the eye over the view's middle, how dark a lights-out has the room
-//! ([`World::dim`]: the ambient, the key and the side lights are [`lamp`] as strong), and the frame's own lights: its
-//! emitters (point lights over the page: a shooting ball, each fresh hit, the specials' sights, the K.O.), its shots'
-//! heads' lights and the glows the page files (each head's, along each trail, each fresh hit's, each aim ring's, the
-//! sights', the K.O.'s). [`World::new`] gathers those and makes each as strong as the mood's [`Mood::glow_k`] says, the
-//! one place it is applied. Its stages mirror the kit's hooks:
+//! A frame's [`World`] holds the place's light as it is at the frame's time ([`Lamp`]): the lamp hanging over whoever
+//! plays, its pool, its cone and the night outside it, a light in each side's colour at each end of the field, the eye
+//! over the view's middle, how dark a lights-out has the room ([`World::dim`]: the ambient, the key and the side lights
+//! are [`lamp`] as strong), and the frame's own lights: its emitters (point lights over the page: a shooting ball, each
+//! fresh hit, the specials' sights, the K.O.), its shots' heads' lights and the glows the page files (each head's, along
+//! each trail, each fresh hit's, each aim ring's, the sights', the K.O.'s). [`World::new`] gathers those and makes each
+//! as strong as the mood's [`Mood::glow_k`] says, the one place it is applied. Its stages mirror the kit's hooks:
 //!
-//! - [`World::backdrop`]: the lit page pass, the page and the desk round it lit per pixel and dithered in steps of 5
-//!   as Boxing's canvas is. The paper's colours before light are the bare page's, bitten and scorched, and marked
-//!   ([`Unlit`]); its edge is bevelled. The cover stands on it in relief ([`super::relief`]): its ink raised to
-//!   its height, its normal leaning down its slope, glossy, singed near the bites; on the paper round it its shadow,
-//!   cast away from the key, and its ambient occlusion. A fresh bite's ember adds its light on its rim
-//!   ([`World::embers`]). Below zoom 1.2 a pixel whose footprint an edge crosses (the ink's, a bite's through the ink,
-//!   the page's) is sampled twice each way; every other pixel once. The desk lies a little under the paper, lacquered
-//!   wood with the page's soft drop shadow on it and the lights' sheen. The balls float [`HB`] over the paper: each
-//!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
-//!   ([`World::ball_shade`]), on the paper, the ink and the desk, and on the line-up card's sheet while the card shows.
+//! - [`World::backdrop`]: the lit page pass, the page and the place round it lit per pixel and dithered in steps of 5
+//!   as Boxing's canvas is. What stands on the counter is drawn first ([`Stands`]) and the pixels it takes are
+//!   done. The paper's colours before light are the bare page's, bitten and scorched, and marked ([`Unlit`]); its edge
+//!   is bevelled. The cover stands on it in relief ([`super::relief`]): its ink raised to its height, its normal leaning
+//!   down its slope, glossy, singed near the bites, with a dark line round it and, where its rim faces a light, a lit
+//!   one; on the paper round it its shadow, cast away from the lamp, and its ambient occlusion. A fresh bite's ember
+//!   adds its light on its rim ([`World::embers`]). Off the page lies the counter ([`Ground`]). The balls float
+//!   [`HB`] over the paper: each casts a soft shadow away from the lamp, held close under it, and darkens the page round
+//!   its middle ([`World::ball_shade`]), on the paper and the ink, and on the line-up card's sheet while the card shows.
+//!   However many lights meet on it, the paper never burns white ([`knee`]).
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
 //!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]), its other shots and its hits'
@@ -36,11 +35,12 @@
 //! The light at a surface point `q` facing `n`, with its shadow and ambient occlusion (`ao`):
 //!
 //! ```text
-//! pool  = spill + (1 - spill)(1 - smoothstep(pool.0, pool.1, |(x, y) - aim|))
-//! room  = 1 - 0.75 dim
+//! pool  = spill + (1 - spill)((1 - shade)(1 - smoothstep(pool.0, pool.1, d)) + shade (1 - smoothstep(.8 pool.1,
+//!         .86 pool.1, d))), d = |(x, y) - aim| on the screen
+//! room  = (1 - 0.75 dim) cone(x, y)
 //! light = room (amb (1 - ao) + key max(n.l, 0) pool (1 - 0.85 shadow)
 //!         + each side: rgb max(n.v / |v|, 0) / (1 + (|v| / side_r)^2) side_k (1 - 0.4 ao))
-//!       + each emitter: rgb (0.3 + 0.7 max(n.v / |v|, 0)) / (1 + (|v| / r)^2)
+//!       + each emitter: rgb (0.3 + 0.7 max(n.v / |v|, 0)) / (1 + (|v| / r)^2) (1 - (|v| / 4r)^2)^2
 //!       + each head's light: the same
 //! ```
 //!
@@ -51,14 +51,14 @@
 //! vector between the key's direction and the eye's:
 //!
 //! ```text
-//! gloss = 255 room key (max(n.h, 0)^50 1.25 tilt + max(n.h, 0)^400 0.55 + max(n.h, 0)^8 0.025) pool (1 - 0.85 shadow),
+//! gloss = 255 room key (max(n.h, 0)^40 0.60 tilt + max(n.h, 0)^700 0.42 + max(n.h, 0)^8 0.010) pool (1 - 0.85 shadow),
 //!         tilt = smoothstep(0.02, 0.22, 1 - n.z)
-//! rim   = each side: 255 room rgb max(n.h_side, 0)^18 0.9 side_k / (1 + (d / side_r)^2)
+//! rim   = each side: 255 room rgb max(n.h_side, 0)^9 0.55 side_k / (1 + (d / side_r)^2)
 //! ```
 //!
 //! with `h_side` the half vector between the side light's direction and straight up, `d` how far off it lies across
-//! the page. On the paper a note's shadow is its soft copy looked up `0.8 NOTE_H d_key / key_z` toward the key,
-//! `clamp((soft - 0.08) 1.7, 0, 1)`, and its ambient occlusion `0.55 soft` there. Space is the page's: x across and y
+//! the page. On the paper a note's shadow is its soft copy looked up `0.9 NOTE_H d_key / key_z` toward the key, 6.5
+//! units at the most, `clamp((soft - 0.08) 1.9, 0, 1)`, and its ambient occlusion `0.55 soft` there. Space is the page's: x across and y
 //! down in page units, z up from the paper.
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
@@ -67,6 +67,8 @@ use bf_core::dmath;
 use super::balls::{self, PageBall};
 use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
+use super::lamp::Lamp;
+use super::place::{Ground, Stands};
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
 use super::strike::{self, Struck};
@@ -95,46 +97,51 @@ const LIFTED: f64 = 0.2;
 /// the ball's drawn radius); and the share of it the raised ink takes.
 const BALL_AO: (f64, f64, f64) = (0.42, 0.1, 1.9);
 const INK_AO: f64 = 0.7;
-/// How far the desk lies under the paper.
-const DESK_Z: f64 = -1.5;
 /// The page's bevelled edge: how far in from the edge it runs, and how far its normal leans out there.
 const BEVEL: (f64, f64) = (1.4, 0.9);
-/// The page's drop shadow on the desk: how far the page is moved away from the key to cast it, how far out it fades,
-/// and how dark it is at its darkest.
-const DROP: (f64, f64, f64) = (10.0, 26.0, 0.75);
 /// How much a full shadow takes of the key, and a full ambient occlusion of the side lights.
 const SHADE: (f64, f64) = (0.85, 0.4);
 /// How much of the room's light a lights-out takes at its darkest ([`lamp`]), and how much of the light on the glass
 /// balls and on what stands on them ([`glass_lamp`]): less, so the fighters still read in the dark.
 const DIM: f64 = 0.75;
 const GLASS_DIM: f64 = 0.5;
-/// How much wider the key's pool is while the line-up card's sheet shows, its first radius and its second, so the
-/// sheet is lit from edge to edge.
-const CARD_POOL: (f64, f64) = (2.0, 1.6);
+/// Where the edge of the lamp's shade falls in its pool, shares of the pool's second radius.
+const SHADE_EDGE: (f64, f64) = (0.80, 0.86);
+/// The knee: from this brightest channel up a colour is pressed together, so much more at the most, the faster the
+/// smaller the third number; its hue stays.
+const KNEE: (f64, f64, f64) = (205.0, 42.0, 60.0);
 /// The eye's height over the view's middle.
-const EYE_Z: f64 = 1400.0;
+const EYE_Z: f64 = 700.0;
 /// A side light's strength over its colour's largest channel (Boxing's corner lights).
 const SIDE_GAIN: f64 = 1.1;
 /// The lit page's steps: Boxing's canvas is dithered in steps of 5.
 pub(super) const STEP: f64 = 5.0;
-/// From this zoom up a pixel is sampled once; below it, twice each way where an edge crosses its footprint.
-const FINE_Z: f64 = 1.2;
-/// Where a pixel sampled twice each way takes its samples, across and down from its top left.
-const QUARTERS: [(f64, f64); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
 /// The ink's height for its light at the least, a share of its full height.
 const LOW: f64 = 0.5;
 /// Half the step the ink's slope is taken over, in page units.
 const SLOPE: f64 = 0.5;
 /// The ink's gloss: the half vector's powers and strengths of its sharp highlight (where its bevel tilts toward the
 /// key), its pin and its glaze; and where the tilt comes in.
-const GLOSS: [(u32, f64); 3] = [(50, 1.25), (400, 0.55), (8, 0.025)];
+const GLOSS: [(u32, f64); 3] = [(40, 0.60), (700, 0.42), (8, 0.010)];
 const TILT: (f64, f64) = (0.02, 0.22);
 /// A side light's rim on the ink: its power and strength.
-const RIM: (u32, f64) = (18, 0.9);
+const RIM: (u32, f64) = (9, 0.55);
 /// A note's shadow on the paper: how far toward the key its soft copy is looked up, a share of how far its height
-/// throws it; the soft copy's floor and gain. And its ambient occlusion's share of the soft copy.
-const SHADOW: (f64, f64, f64) = (0.8, 0.08, 1.7);
+/// throws it, and how far at the most (page units); the soft copy's floor and gain. And its ambient occlusion's share of
+/// the soft copy.
+const SHADOW: (f64, f64, f64, f64) = (0.9, 6.5, 0.08, 1.9);
 const AO: f64 = 0.55;
+/// The crisp edge of the raised ink, a pixel wide: how much of the paper's light the line round it leaves; the colour
+/// and strength of its rim where that faces the lamp, and from which facing on; and the same for a side light's, with
+/// how far across the page it reaches.
+const OUTLINE: f64 = 0.42;
+const LAMP_LINE: ([f64; 3], f64, f64) = ([255.0, 212.0, 150.0], 0.80, 0.35);
+const SIDE_LINE: (f64, f64, f64, f64) = (230.0, 0.55, 0.55, 210.0);
+/// The light on the edge of the lamp's cone: a thin bright line round the ball it stands over.
+const CONE_LINE: [f64; 3] = [128.0, 110.0, 75.0];
+/// How light a ball stands outside the lamp's pool, and how much lighter in it: the glass keeps more of the light than
+/// the paper, so the fighters read wherever they stand.
+const ON_GLASS: (f64, f64) = (0.80, 0.26);
 
 /// A point light on or over the page: its page point and height, its light (a multiplier a channel) and its reach
 /// in page units. A frame's emitters are as strong as its mood's `glow_k` makes them ([`World::new`] applies it).
@@ -152,8 +159,10 @@ pub(crate) struct World<'a> {
     /// The video's time, for the cards' parts of the world (the line-up card's sheet and balls); `None` for the page
     /// alone.
     pub card_t: Option<f64>,
-    /// The mood the frame is lit in.
+    /// The mood the frame is lit in: the picture's, as the lamp has it now ([`Lamp::mood`]).
     pub mood: Mood,
+    /// What the light of the place does now.
+    pub lamp: Lamp,
     /// Where the key's pool is aimed, a page point.
     pub aim: (f64, f64),
     /// Where the key hangs.
@@ -178,7 +187,7 @@ pub(crate) struct World<'a> {
     pub dim: f64,
     /// How much of the line-up card's sheet shows, 0 (as for the page alone) to 1 ([`super::cards::Times::sheet`]).
     /// The card covers the match: as much of it as shows, so much weaker are the match's lights and a lights-out's
-    /// dark, and so much wider the key's pool ([`CARD_POOL`]).
+    /// dark, and so much more does the lamp hang still over it ([`Lamp::at`]).
     pub sheet: f64,
     /// The line-up card's balls, standing on it or flying to or from the page ([`Cards::balls`](super::cards::Cards)):
     /// they cast their shadows as the page's balls do.
@@ -194,9 +203,11 @@ impl<'a> World<'a> {
     /// light and each glow's strength times the mood's `glow_k`: the one place it is applied. The lights and the dark
     /// are the match's, so they go as the line-up card's sheet comes over it.
     pub(crate) fn new(d: &'a Draw<'a>, card_t: Option<f64>) -> World<'a> {
-        let mood = d.pic.art.mood;
+        let screen = &d.pic.screen;
+        let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
+        let lamp = Lamp::at(d, sheet);
+        let (mood, aim) = (lamp.mood, lamp.aim);
         let (cx, cy, _) = d.view;
-        let aim = (lerp(PAGE_W / 2.0, cx, mood.follow), lerp(PAGE_H / 2.0, cy, mood.follow));
         let key = [aim.0 + mood.key_off[0], aim.1 + mood.key_off[1], mood.key_off[2]];
         // each side's colour over its largest channel, as Boxing's corner lights (a black side lights nothing)
         let side = |k: usize| {
@@ -205,13 +216,11 @@ impl<'a> World<'a> {
             col.map(|c| c / top * SIDE_GAIN)
         };
         let sides = [
-            ([-mood.side_out, PAGE_H / 2.0, mood.side_h], side(0)),
-            ([PAGE_W + mood.side_out, PAGE_H / 2.0, mood.side_h], side(1)),
+            ([mood.side_in, PAGE_H / 2.0, mood.side_h], side(0)),
+            ([PAGE_W - mood.side_in, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
         let struck = strike::gather(d, card_t.unwrap_or(d.p), (key[0], key[1]));
         let balls = balls::posed(balls::on_page(d), &struck);
-        let screen = &d.pic.screen;
-        let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
         let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
         let dim = specials::dim(d, &struck.turns).max(struck.dim) * (1.0 - sheet);
         let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
@@ -227,6 +236,7 @@ impl<'a> World<'a> {
             d,
             card_t,
             mood,
+            lamp,
             aim,
             key,
             sides,
@@ -243,80 +253,95 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The lit page pass into `arr` (360 x 640 RGB, 0 to 255 a channel before the clip): each pixel the page lit (the
-    /// raised ink, or the paper in the ink's shadow) with the fresh bites' embers on it, or the desk where the page
-    /// does not reach, dithered in steps of 5. Below zoom 1.2 a pixel whose corners lie on different ground (the desk,
-    /// the paper or the ink) is the mean of four samples, twice each way; any other pixel is its middle's.
+    /// The lit page pass into `arr` (360 x 640 RGB, 0 to 255 a channel before the clip): each pixel that something on the
+    /// counter takes as that was drawn, and every other one the page lit (the raised ink with its crisp edge, or the
+    /// paper in the ink's shadow) with the fresh bites' embers on it, or the counter and what lies round it where the
+    /// page does not reach, the brightest pressed together ([`knee`]) and dithered in steps of 5. Each pixel is its
+    /// middle's; one the page's edge crosses is mixed by how much of it the page covers.
     pub(crate) fn backdrop(&self, arr: &mut Img<f32>) {
         let unlit = Unlit::new(self, true);
         let embers = self.embers();
         let view = self.d.view;
+        let middle = |sx: usize, sy: usize| to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
         let (mx, my) = to_page(view, W as f64 / 2.0, H as f64 / 2.0);
         let swells = self.struck.swells(norm3(sub3(self.key, [mx, my, 0.0])));
-        // what lies under each pixel's corners, where pixels are sampled finer
-        let corners = (view.2 < FINE_Z).then(|| {
-            let mut under = Vec::with_capacity((W + 1) * (H + 1));
-            for sy in 0..=H {
-                for sx in 0..=W {
-                    let (x, y) = to_page(view, sx as f64, sy as f64);
-                    under.push(unlit.under(x, y));
-                }
-            }
-            under
-        });
+        // where a strike's swell runs under the paper, what shows there is printed a little way off
+        let swell = |sx: usize, sy: usize| {
+            let (x, y) = middle(sx, sy);
+            swells.as_ref().and_then(|s| s.at(x, y).filter(|_| on_page(x, y)))
+        };
+        let (stands, ground) = (Stands::new(self), Ground::new(self));
+        // which pixels are ink, for the line round it
+        let mut inked = vec![false; W * H];
         for sy in 0..H {
             for sx in 0..W {
-                // where a strike's swell runs under the paper, what shows here is printed a little way off
-                let swell = swells.as_ref().and_then(|s| {
-                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                    s.at(x, y).filter(|_| on_page(x, y))
-                });
-                let (bx, by) = swell.map_or((0.0, 0.0), |s| s.by);
-                let (px, py) = match swell {
-                    Some(_) => (moved(sx, bx * view.2, W), moved(sy, by * view.2, H)),
-                    None => (sx, sy),
-                };
-                let a = unlit.paper.px(px, py);
-                let (paper, ink) = ([a[0], a[1], a[2]].map(f64::from), unlit.ink(px, py));
-                let split = corners.as_ref().is_some_and(|under| {
-                    let at = |i: usize, j: usize| under[j * (W + 1) + i];
-                    let k = at(px, py);
-                    at(px + 1, py) != k || at(px, py + 1) != k || at(px + 1, py + 1) != k
-                });
-                let mut col = if split {
-                    let mut sum = [0.0; 3];
-                    for (fx, fy) in QUARTERS {
-                        let (x, y) = to_page(view, sx as f64 + fx, sy as f64 + fy);
-                        for (s, c) in sum
-                            .iter_mut()
-                            .zip(self.sample(&unlit.fields, x + bx, y + by, paper, ink))
-                        {
-                            *s += c;
-                        }
-                    }
-                    sum.map(|s| s * 0.25)
-                } else {
-                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                    self.sample(&unlit.fields, x + bx, y + by, paper, ink)
-                };
-                if let Some(s) = swell {
-                    col = if s.gone {
-                        strike::DESK
-                    } else {
-                        col.map(|c| c * s.lit + s.glint)
-                    };
+                let (x, y) = middle(sx, sy);
+                if on_page(x, y) && stands.at(sx, sy).is_none() {
+                    let (bx, by) = swell(sx, sy).map_or((0.0, 0.0), |s| s.by);
+                    inked[sy * W + sx] = on_page(x + bx, y + by) && unlit.fields.ink(x + bx, y + by);
                 }
-                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            }
+        }
+        let beside = |sx: usize, sy: usize, what: bool| {
+            let i = sy * W + sx;
+            (sx > 0 && inked[i - 1] == what)
+                || (sx + 1 < W && inked[i + 1] == what)
+                || (sy > 0 && inked[i - W] == what)
+                || (sy + 1 < H && inked[i + W] == what)
+        };
+        for sy in 0..H {
+            for sx in 0..W {
+                if let Some(c) = stands.at(sx, sy) {
+                    arr.px_mut(sx, sy).copy_from_slice(&c);
+                    continue;
+                }
+                let (x, y) = middle(sx, sy);
+                let ink = inked[sy * W + sx];
+                // how much of the pixel the page covers
+                let on = (x.min(PAGE_W - x).min(y.min(PAGE_H - y)) * view.2 + 0.5).clamp(0.0, 1.0);
+                let shade = stands.shade(sx, sy);
+                let mut col = [0.0; 3];
+                if on > 0.0 {
+                    let swell = swell(sx, sy);
+                    let (bx, by) = swell.map_or((0.0, 0.0), |s| s.by);
+                    let (px, py) = match swell {
+                        Some(_) => (moved(sx, bx * view.2, W), moved(sy, by * view.2, H)),
+                        None => (sx, sy),
+                    };
+                    let q = ((x + bx).clamp(0.0, PAGE_W - 1e-6), (y + by).clamp(0.0, PAGE_H - 1e-6));
+                    col = if ink {
+                        self.ink(&unlit.fields, q, unlit.ink(px, py), shade, beside(sx, sy, false))
+                    } else {
+                        let a = unlit.paper.px(px, py);
+                        let lit = self.paper(&unlit.fields, q, [a[0], a[1], a[2]].map(f64::from), shade);
+                        lit.map(|c| if beside(sx, sy, true) { c * OUTLINE } else { c })
+                    };
+                    if let Some(s) = swell {
+                        col = if s.gone {
+                            strike::DESK
+                        } else {
+                            col.map(|c| c * s.lit + s.glint)
+                        };
+                    }
+                }
+                if on < 1.0 {
+                    let off = ground.at(self, sx, sy, shade);
+                    col = std::array::from_fn(|c| lerp(off[c], col[c], on));
+                }
                 if self.struck.light.is_some() {
-                    col = self.struck.shone(sx, sy, col, unlit.under(x + bx, y + by) == 2);
+                    col = self.struck.shone(sx, sy, col, ink);
                 }
                 if let Some(embers) = embers.as_ref().filter(|_| on_page(x, y)) {
                     for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
                         *c += e;
                     }
                 }
+                let (glow, rim) = (ground.glow(sx, sy), self.lamp.rim(x, y, view.2));
+                for (c, v) in col.iter_mut().enumerate() {
+                    *v += glow[c] + CONE_LINE[c] * rim;
+                }
                 let bayer = BAYER[sy % 4][sx % 4];
-                for (o, c) in arr.px_mut(sx, sy).iter_mut().zip(col) {
+                for (o, c) in arr.px_mut(sx, sy).iter_mut().zip(knee(col)) {
                     *o = np::floor_dither_step(c, STEP, bayer) as f32;
                 }
             }
@@ -339,20 +364,7 @@ impl<'a> World<'a> {
 
     /// How far toward the key a note's soft copy is looked up for its shadow on the paper `dk` from under the key.
     fn thrown(&self, dk: f64) -> f64 {
-        SHADOW.0 * NOTE_H * dk / self.key[2].max(1e-6)
-    }
-
-    /// The page at the page point (`x`, `y`), lit, the relief's fields `f` standing on it: the raised ink where they
-    /// hold ink there, its colour before light `ink`, or else the paper, its colour before light `paper`; the desk off
-    /// the page.
-    fn sample(&self, f: &Fields, x: f64, y: f64, paper: [f64; 3], ink: [f64; 3]) -> [f64; 3] {
-        if !on_page(x, y) {
-            self.desk(x, y)
-        } else if f.ink(x, y) {
-            self.ink(f, x, y, ink)
-        } else {
-            self.paper(f, x, y, paper)
-        }
+        (SHADOW.0 * NOTE_H * dk / self.key[2].max(1e-6)).min(SHADOW.1)
     }
 
     /// The light the fresh bites give off on the page, a screen pixel at a time (row by row): each tear's ember on its
@@ -403,15 +415,57 @@ impl<'a> World<'a> {
         out.extend_from_slice(&self.glows);
     }
 
-    /// How much of the key reaches the page point (`x`, `y`): all of it within the pool's first radius round its aim,
-    /// falling to the spill's share from its second out; the pool as much wider as the line-up card's sheet shows
-    /// ([`CARD_POOL`]).
+    /// How much of the key reaches the page point (`x`, `y`): all of it within the pool's first radius round its aim (on
+    /// the screen), falling to the spill's share from its second out, a share of it ending at the edge of the lamp's
+    /// shade.
     fn pool(&self, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - self.aim.0, y - self.aim.1);
         let m = &self.mood;
-        let near = m.pool.0 * lerp(1.0, CARD_POOL.0, self.sheet);
-        let far = m.pool.1 * lerp(1.0, CARD_POOL.1, self.sheet);
-        m.spill + (1.0 - m.spill) * (1.0 - ss(near, far, (dx * dx + dy * dy).sqrt()))
+        let (near, far) = m.pool;
+        let r = (dx * dx + dy * dy).sqrt() * self.d.z();
+        if r >= far {
+            return m.spill;
+        }
+        let k = 1.0 - ss(near, far, r);
+        let shade = 1.0 - ss(SHADE_EDGE.0 * far, SHADE_EDGE.1 * far, r);
+        m.spill + (1.0 - m.spill) * lerp(k, shade, m.shade)
+    }
+
+    /// The light on a thing standing at the page point (`x`, `y`), as a painter would take it for the whole of it: the
+    /// direction the lamp's light comes from, how much of the lamp reaches it, the colour of the room round it and that
+    /// of the lamp on it.
+    pub(super) fn tint(&self, x: f64, y: f64) -> Tint {
+        let q = [x, y, THING_Z];
+        let pool = self.pool(x, y);
+        let cone = self.lamp.cone(x, y, self.d.z())[1];
+        let room = lamp(self.dim) * lerp(1.0, cone, 0.75);
+        let mut amb = self.mood.amb.map(|c| c * room);
+        for ((at, rgb), k) in self.sides.iter().zip(self.mood.side_k) {
+            let v = sub3(*at, q);
+            let r2 = dot3(v, v) / (self.mood.side_r * self.mood.side_r);
+            for (o, c) in amb.iter_mut().zip(rgb) {
+                *o += c * room * k * 0.55 / (1.0 + r2);
+            }
+        }
+        for e in &self.emitters {
+            let w = reach(e, q, [0.0, 0.0, 1.0]);
+            for (o, c) in amb.iter_mut().zip(e.rgb) {
+                *o += c * w;
+            }
+        }
+        Tint {
+            from: norm3(sub3(self.key, q)),
+            pool,
+            amb,
+            key: self.mood.key.map(|c| c * pool * room),
+        }
+    }
+
+    /// How light a ball standing at the page point `at` is: less outside the lamp's pool and its cone than in them, and
+    /// less in a lights-out.
+    pub(crate) fn on_glass(&self, at: (f64, f64)) -> f64 {
+        let cone = self.lamp.cone(at.0, at.1, self.d.z())[1];
+        glass_lamp(self.dim) * (ON_GLASS.0 + ON_GLASS.1 * self.pool(at.0, at.1)) * lerp(1.0, cone, 0.75)
     }
 
     /// The light on the surface point `q` facing `n` (a unit normal), with its `shadow` from the key and its ambient
@@ -437,7 +491,7 @@ impl<'a> World<'a> {
     }
 
     /// How dark the shadows of what the shows have in the air are on the page at the page point (`x`, `y`), 0 to 1.
-    fn shaded(&self, x: f64, y: f64) -> f64 {
+    pub(super) fn shaded(&self, x: f64, y: f64) -> f64 {
         if self.struck.shade.is_none() {
             return 0.0;
         }
@@ -452,31 +506,32 @@ impl<'a> World<'a> {
         let l = norm3(sub3(self.key, q));
         let open = self.pool(q[0], q[1]) * (1.0 - SHADE.0 * shadow);
         let lit = dot3(n, l).max(0.0) * open;
-        let mut light: [f64; 3] = std::array::from_fn(|c| room * (m.amb[c] * (1.0 - ao) + m.key[c] * lit));
-        for (at, rgb) in &self.sides {
+        let mut light: [f64; 3] = std::array::from_fn(|c| m.amb[c] * (1.0 - ao) + m.key[c] * lit);
+        for ((at, rgb), k) in self.sides.iter().zip(m.side_k) {
             let v = sub3(*at, q);
-            let d = dot3(v, v).sqrt().max(1e-6);
-            let r = d / m.side_r;
-            let w = room * (dot3(n, v) / d).max(0.0) / (1.0 + r * r) * m.side_k * (1.0 - SHADE.1 * ao);
+            let d2 = dot3(v, v).max(1e-12);
+            let w = (dot3(n, v) / d2.sqrt()).max(0.0) / (1.0 + d2 / (m.side_r * m.side_r)) * k * (1.0 - SHADE.1 * ao);
             for (o, c) in light.iter_mut().zip(rgb) {
                 *o += c * w;
             }
         }
-        (light, l, open)
+        let cone = self.lamp.cone(q[0], q[1], self.d.z());
+        (std::array::from_fn(|c| light[c] * room * cone[c]), l, open)
     }
 
     /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it:
     /// lit, its edge bevelled, in the notes' shadow (their soft copy looked up toward the key as far as their height
-    /// throws it) and the balls' ([`World::ball_shade`]), and the darker of their ambient occlusions.
-    fn paper(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
+    /// throws it), the balls' ([`World::ball_shade`]) and what stands on the counter's (`shade`), and the darker of their
+    /// ambient occlusions.
+    fn paper(&self, f: &Fields, (x, y): (f64, f64), alb: [f64; 3], shade: f64) -> [f64; 3] {
         let (dx, dy) = (self.key[0] - x, self.key[1] - y);
         let dk = (dx * dx + dy * dy).sqrt().max(1e-6);
         let off = self.thrown(dk);
         let soft = f.soft(x + dx / dk * off, y + dy / dk * off);
-        let shadow = ((soft - SHADOW.1) * SHADOW.2).clamp(0.0, 1.0);
+        let shadow = ((soft - SHADOW.2) * SHADOW.3).clamp(0.0, 1.0);
         let (ball, ball_ao) = self.ball_shade(x, y, 0.0);
         let ao = (AO * f.soft(x, y)).max(ball_ao);
-        let shadow = shadow.max(ball).max(self.shaded(x, y));
+        let shadow = shadow.max(ball).max(shade).max(self.shaded(x, y));
         let (light, heads, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow, ao);
         eased(alb, light, heads)
     }
@@ -544,8 +599,10 @@ impl<'a> World<'a> {
 
     /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it:
     /// standing at its height, its normal leaning down its slope (the bevel), lit in the balls' shade (their occlusion
-    /// a share [`INK_AO`] as deep), with the key's gloss as the eye sees it and each side light's coloured rim.
-    fn ink(&self, f: &Fields, x: f64, y: f64, alb: [f64; 3]) -> [f64; 3] {
+    /// a share [`INK_AO`] as deep) and that of what stands on the counter (`shade`), with the key's gloss as the eye sees
+    /// it and each side light's coloured rim; and where it is the ink's last pixel (`rim`), a lit line where it faces the
+    /// lamp or a side light.
+    fn ink(&self, f: &Fields, (x, y): (f64, f64), alb: [f64; 3], shade: f64, rim: bool) -> [f64; 3] {
         let m = &self.mood;
         let z = NOTE_H * f.height(x, y).max(LOW);
         let gx = (f.height(x + SLOPE, y) - f.height(x - SLOPE, y)) / (2.0 * SLOPE);
@@ -553,71 +610,50 @@ impl<'a> World<'a> {
         let n = norm3([-BEVEL_K * gx, -BEVEL_K * gy, 1.0]);
         let q = [x, y, z];
         let (shadow, ao) = self.ball_shade(x, y, z);
-        let (light, heads, l, open) = self.light(q, n, shadow.max(self.shaded(x, y)), INK_AO * ao);
+        let shadow = shadow.max(shade).max(self.shaded(x, y));
+        let (light, heads, l, open) = self.light(q, n, shadow, INK_AO * ao);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * (light[c] + heads[c]));
         // the key's gloss: sharp where the bevel tilts toward the half vector, a pin and a glaze over all
         let e = norm3(sub3(self.eye, q));
         let nh = dot3(n, norm3([l[0] + e[0], l[1] + e[1], l[2] + e[2]])).max(0.0);
         let tilt = ss(TILT.0, TILT.1, 1.0 - n[2]);
         let [(p0, k0), (p1, k1), (p2, k2)] = GLOSS;
-        let room = lamp(self.dim);
+        let room = lamp(self.dim) * self.lamp.cone(x, y, self.d.z())[1];
         let gloss = (ipow(nh, p0) * k0 * tilt + ipow(nh, p1) * k1 + ipow(nh, p2) * k2) * open * room;
         for (o, k) in col.iter_mut().zip(m.key) {
             *o += 255.0 * k * gloss;
         }
         // each side light's rim
-        for (at, rgb) in &self.sides {
+        for ((at, rgb), k) in self.sides.iter().zip(m.side_k) {
             let ls = norm3(sub3(*at, q));
             let hs = norm3([ls[0], ls[1], ls[2] + 1.0]);
             let (sx, sy) = (at[0] - x, at[1] - y);
-            let r = (sx * sx + sy * sy).sqrt() / m.side_r;
-            let s = room * ipow(dot3(n, hs).max(0.0), RIM.0) * RIM.1 * m.side_k / (1.0 + r * r);
+            let r2 = (sx * sx + sy * sy) / (m.side_r * m.side_r);
+            let s = room * ipow(dot3(n, hs).max(0.0), RIM.0) * RIM.1 * k / (1.0 + r2);
             for (o, c) in col.iter_mut().zip(rgb) {
                 *o += 255.0 * c * s;
             }
         }
-        col
-    }
-
-    /// The lacquered desk at the page point (`x`, `y`), round the page: wood grain in the mood's desk colour, the
-    /// page's soft drop shadow away from the key and the balls' shadows, the key's soft highlight and the side lights'
-    /// coloured sheen.
-    fn desk(&self, x: f64, y: f64) -> [f64; 3] {
-        let m = &self.mood;
-        // the grain: long streaks across, slow waves in them
-        let warp = 6.0 * vnoise(x * 0.004, y * 0.02, 3);
-        let g = 0.55 * vnoise(x * 0.0035 + warp, y * 0.11, 5)
-            + 0.3 * vnoise(x * 0.01, y * 0.35 + warp, 9)
-            + 0.15 * vnoise(x * 0.05, y * 0.9, 11);
-        let alb = m.desk.map(|c| c * (0.62 + 0.62 * g));
-        // the page's drop shadow: the page moved away from the key
-        let (dx, dy) = (x - self.key[0], y - self.key[1]);
-        let dk = (dx * dx + dy * dy).sqrt().max(1e-6);
-        let (off, fade, dark) = DROP;
-        let (qx, qy) = (x - dx / dk * off, y - dy / dk * off);
-        let (ox, oy) = ((-qx).max(qx - PAGE_W).max(0.0), (-qy).max(qy - PAGE_H).max(0.0));
-        let sh = dark * (1.0 - ss(0.0, fade, (ox * ox + oy * oy).sqrt()));
-        let q = [x, y, DESK_Z];
-        let (ball, _) = self.ball_shade(x, y, DESK_Z);
-        let shadow = sh.max(ball).max(self.shaded(x, y));
-        let (light, heads, l, open) = self.light(q, [0.0, 0.0, 1.0], shadow, sh * 0.6);
-        let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * (light[c] + heads[c]));
-        // the lacquer: the key's soft highlight, seen from straight above
-        let room = lamp(self.dim);
-        let nh = norm3([l[0], l[1], l[2] + 1.0])[2].max(0.0);
-        let spec = (ipow(nh, 90) * 0.9 + ipow(nh, 9) * 0.10) * open * room;
-        for (o, k) in col.iter_mut().zip(m.key) {
-            *o += 255.0 * k * spec;
-        }
-        // the side lights' coloured sheen, out of the page's shadow
-        for (at, rgb) in &self.sides {
-            let ls = norm3(sub3(*at, q));
-            let hs = norm3([ls[0], ls[1], ls[2] + 1.0])[2].max(0.0);
-            let (sx, sy) = (at[0] - x, at[1] - y);
-            let r = (sx * sx + sy * sy).sqrt() / m.side_r;
-            let s = room * ipow(hs, 14) * 0.7 * m.side_k / (1.0 + r * r) * (1.0 - sh);
-            for (o, c) in col.iter_mut().zip(rgb) {
-                *o += 255.0 * c * s;
+        if rim {
+            // which way the ink's edge faces: down its slope
+            let steep = (gx * gx + gy * gy).sqrt().max(1e-9);
+            let faces = |at: &[f64; 3]| {
+                let (dx, dy) = (at[0] - x, at[1] - y);
+                let d = (dx * dx + dy * dy).sqrt().max(1e-6);
+                (-(gx * dx + gy * dy) / (steep * d), d)
+            };
+            let (line, strong, from) = LAMP_LINE;
+            if faces(&self.key).0 > from {
+                let k = strong * self.pool(x, y) * room;
+                col = std::array::from_fn(|c| lerp(col[c], line[c], k));
+            }
+            let (light, strong, from, wide) = SIDE_LINE;
+            for ((at, rgb), side_k) in self.sides.iter().zip(m.side_k) {
+                let (facing, d) = faces(at);
+                if facing > from {
+                    let k = (room * side_k * strong / (1.0 + (d / wide) * (d / wide))).min(0.8);
+                    col = std::array::from_fn(|c| lerp(col[c], (rgb[c] * light).min(255.0), k));
+                }
             }
         }
         col
@@ -645,6 +681,33 @@ fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Em
     (emitters, heads, glows)
 }
 
+/// The light on a thing as a painter takes it ([`World::tint`]).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Tint {
+    /// Where the lamp's light comes from, a unit vector.
+    pub from: [f64; 3],
+    /// How much of the lamp reaches it, 0 to 1.
+    pub pool: f64,
+    /// The colour of the room round it, and that of the lamp on it: multipliers a channel.
+    pub amb: [f64; 3],
+    pub key: [f64; 3],
+}
+
+/// How high over the counter a thing's light is taken ([`World::tint`]).
+const THING_Z: f64 = 30.0;
+
+/// The colour `c` with its brightest pressed together: up to [`KNEE`]'s first number as it is, above it nearing it by the
+/// second at the most, its hue kept. So the light on the paper never burns white.
+fn knee(c: [f64; 3]) -> [f64; 3] {
+    let top = c[0].max(c[1]).max(c[2]);
+    let (from, room, soft) = KNEE;
+    if top <= from {
+        return c;
+    }
+    let k = (from + room * (1.0 - dmath::exp(-(top - from) / soft))) / top;
+    c.map(|v| v * k)
+}
+
 /// How strong the room's light is in a lights-out's dark `dim` (0 to 1, [`World::dim`]): `1 - 0.75 dim`. The world's
 /// ambient, key and side lights take it ([`World::light`]), and so do the shooters' glow and light
 /// ([`balls::glass`], [`balls::shooters`]).
@@ -669,12 +732,17 @@ pub(super) fn penumbra(r: f64, d: f64) -> f64 {
     1.0 - ss(PENUMBRA.0 * r, PENUMBRA.1 * r, d)
 }
 
-/// How much of the point light `e`'s light reaches the surface point `q` facing `n` (a unit normal).
+/// How much of the point light `e`'s light reaches the surface point `q` facing `n` (a unit normal): none from four times
+/// its reach out.
 fn reach(e: &Emitter, q: [f64; 3], n: [f64; 3]) -> f64 {
     let v = sub3(e.at, q);
-    let d = dot3(v, v).sqrt().max(1e-6);
-    let r = d / e.r;
-    (0.3 + 0.7 * (dot3(n, v) / d).max(0.0)) / (1.0 + r * r)
+    let d2 = dot3(v, v).max(1e-12);
+    let r2 = d2 / (e.r * e.r);
+    let left = 1.0 - r2 / 16.0;
+    if left <= 0.0 {
+        return 0.0;
+    }
+    (0.3 + 0.7 * (dot3(n, v) / d2.sqrt()).max(0.0)) / (1.0 + r2) * left * left
 }
 
 /// The paper lit: its colour before light `alb` times its `light` (the room's and the emitters'), and the shots' heads'
@@ -759,7 +827,8 @@ impl Unlit {
         singed(&self.page, sx, sy)
     }
 
-    /// What lies at the page point (`x`, `y`): the desk (0), the paper (1) or the ink (2).
+    /// What lies at the page point (`x`, `y`): what is round the page (0), the paper (1) or the ink (2).
+    #[cfg(test)]
     fn under(&self, x: f64, y: f64) -> u8 {
         if !on_page(x, y) {
             0
@@ -898,12 +967,17 @@ pub(super) fn hash2(i: i64, j: i64, seed: u64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// The whole number at or under `v`, and how far `v` lies over it (a cast rounds toward 0, and costs a tenth of a
+/// `floor`).
+fn cell(v: f64) -> (i64, f64) {
+    let i = v as i64 - i64::from(v < (v as i64) as f64);
+    (i, v - i as f64)
+}
+
 /// Smooth value noise at (`x`, `y`) from `seed`, 0..1: the lattice's four values round the point, mixed smoothly.
 pub(super) fn vnoise(x: f64, y: f64, seed: u64) -> f64 {
-    let (i, j) = (x.floor(), y.floor());
-    let (fx, fy) = (x - i, y - j);
+    let ((i, fx), (j, fy)) = (cell(x), cell(y));
     let (ux, uy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-    let (i, j) = (i as i64, j as i64);
     let (a, b) = (hash2(i, j, seed), hash2(i + 1, j, seed));
     let (c, d) = (hash2(i, j + 1, seed), hash2(i + 1, j + 1, seed));
     let top = a + (b - a) * ux;

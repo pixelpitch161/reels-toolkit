@@ -13,7 +13,7 @@
 //!   lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
 //!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]), the popped balls'
 //!     glass on it ([`shatter::lying`]) and, while the line-up card shows, its sheet; the depth is left far;
-//!   - `over_world`: a lights-out's dark on the balls the kit drew standing on the page ([`glass_lamp`]), the glass
+//!   - `over_world`: the lamp's light on the balls the kit drew standing on the page ([`World::on_glass`]), the glass
 //!     flying over them ([`shatter::flying`]), then what is drawn over them in light ([`World::over_world`]: each
 //!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks) and a ball cracked
 //!     but still whole ([`shatter::cracked`]); the line-up card's sheet covers them as much as it shows;
@@ -27,7 +27,7 @@ use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
 use super::cards::{CARD_Y, cover};
-use super::lit::{World, glass_lamp};
+use super::lit::World;
 use super::{ShownBall, balls, shatter, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::{W, lerp};
@@ -158,14 +158,14 @@ impl Hooks for BarWorld<'_, '_> {
         d.pic.screen.cards.sheet(w, arr);
     }
 
-    /// Over the balls the kit drew: a lights-out's dark on those standing on the page ([`dim_balls`]), the glass flying
+    /// Over the balls the kit drew: the lamp's light on those standing on the page ([`light_balls`]), the glass flying
     /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
     /// sights, what the balls wear, the target rings, the shots and the hits' sparks) and a ball cracked but still
     /// whole ([`shatter::cracked`]). The line-up card's sheet covers them all as much as it shows.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
         let w = self.w;
         let before = (w.sheet > 0.0).then(|| arr.clone());
-        dim_balls(arr, drawn, w.balls.len(), glass_lamp(w.dim));
+        light_balls(arr, drawn, w);
         strike::on_balls(arr, w, drawn, w.balls.len());
         shatter::flying(arr, w);
         w.over_world(arr);
@@ -206,14 +206,13 @@ impl Hooks for BarWorld<'_, '_> {
     }
 }
 
-/// The glass balls the kit drew standing on the page (those of `drawn` among the shot's first `n`; the line-up
-/// card's come after them) dimmed to `k` of their light: each pixel within a ball's drawn radius, its edge's as much as
-/// the ball covers it.
-fn dim_balls(arr: &mut Img<f32>, drawn: &[DrawnBall], n: usize, k: f64) {
-    if k >= 1.0 {
-        return;
-    }
-    for b in drawn.iter().filter(|b| b.k < n) {
+/// The glass balls the kit drew standing on the page (those of `drawn` among the shot's first; the line-up card's come
+/// after them) as light as the lamp has each where it stands ([`World::on_glass`]): each pixel within a ball's drawn
+/// radius, its edge's as much as the ball covers it. More light than the ball was drawn in lifts a pixel the less the
+/// lighter it is already, so a pale ball under the lamp never burns out and its instrument still reads.
+fn light_balls(arr: &mut Img<f32>, drawn: &[DrawnBall], w: &World) {
+    for (b, on) in drawn.iter().filter_map(|b| w.balls.get(b.k).map(|on| (b, on))) {
+        let k = w.on_glass(on.at) as f32;
         let ((cx, cy), r) = (b.s, b.rp);
         let (x0, x1) = (
             (cx - r - 1.0).floor().max(0.0),
@@ -229,11 +228,11 @@ fn dim_balls(arr: &mut Img<f32>, drawn: &[DrawnBall], n: usize, k: f64) {
         for y in y0 as usize..=y1 as usize {
             for x in x0 as usize..=x1 as usize {
                 let d = dmath::hypot(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-                let cover = (r + 0.5 - d).clamp(0.0, 1.0);
+                let cover = (r + 0.5 - d).clamp(0.0, 1.0) as f32;
                 if cover > 0.0 {
-                    let f = (1.0 - (1.0 - k) * cover) as f32;
                     for o in arr.px_mut(x, y) {
-                        *o *= f;
+                        let room = if k > 1.0 { (1.0 - *o / 255.0).max(0.0) } else { 1.0 };
+                        *o *= 1.0 - (1.0 - k) * cover * room;
                     }
                 }
             }
@@ -266,7 +265,7 @@ mod tests {
     use crate::config::H;
     use crate::page::look_tests::cut_short;
     use crate::page::tests::{MATCHES, art, picture_of};
-    use crate::page::{BarArt, Draw, MOOD_A, Mood, picture_time};
+    use crate::page::{BarArt, Draw, MOOD, Mood, picture_time};
     use crate::ui::DrawLog;
 
     /// The kit's glows hook files the world's glows as the world made them: the mood's `glow_k` is applied once, where
@@ -279,7 +278,7 @@ mod tests {
             .expect("a turn that aims");
         let p = (turn.t_aim + turn.t_one) / 2.0;
         let art = BarArt {
-            mood: Mood { glow_k: 2.5, ..MOOD_A },
+            mood: Mood { glow_k: 2.5, ..MOOD },
             ..art(30)
         };
         let pic = picture_of(m.clone(), art);
