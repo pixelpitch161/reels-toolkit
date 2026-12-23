@@ -106,3 +106,63 @@ Sampled from photos 01 and 02:
 - Cork: tan `#c6a685` (darker `#a18561` in shade).
 - Reed: cane `#eed9b5`, thread wrap deep purple `#2b0c4b` (lit, it reads lavender `#a499bb`), brass staple `#dbca99`.
 - Maker's mark on the bell: gold.
+
+## Model and previews
+
+`studio/scripts/models/bass_oboe_model.py` writes `studio/crates/bf-content/data/models/BASS OBOE.json` (747 faces, 1698
+triangles; it replaces the stand-in, a copy of the ENGLISH HORN's). It is built standing on its bell rim in units of its
+length, the keys to the camera and the crook coming over to the left as in photos 01 and 02; then tipped back 22 degrees
+so that the front catches the light, leaned 20 degrees with its top to the right, and fitted into the smallest ball
+round it, so the game uses it unchanged.
+
+- **Body.** Two joints of midnight-blue wood, each a slow cone, with the step at the tenon between them; silver rings at
+  the bell, at the tenon and under the cap. They have no gloss strip: next to the keys the wood must stay dark.
+- **Cap.** The turned bulb with its round shoulder, a brass ring and the cork on it.
+- **Crook.** A silver question mark out of the cork, over the top and down on the left, on its end the brass staple, the
+  purple thread and the two blades of cane, flat side to the camera.
+- **Bell.** The Loree's pear: a long neck, the belly at 0.35 of its height, closing to a silver lip as wide as the neck.
+- **Keys.** Five finger cups down the front (three, two) with their arms, two rods on posts down the right, on the left the long
+  curved lever and under it the little finger's two spoons, on the right one side key.
+- **Colours.** The blue and silver of the instrument the fighter fights with (`fighters/bass_oboe/clock.rs`), about a
+  third lighter, as the sprite's light takes that much away.
+
+Changed on purpose, so that it reads at ball size:
+
+| Part | In life (of the length) | In the model |
+|---|---|---|
+| Body, half width | 0.011 to 0.014 | 0.049 to 0.062, 4.4 times |
+| Bell, half width | 0.033 | 0.131, 4 times |
+| Bell, length | 0.135 | 0.26 |
+| Crook, height above the cap | 0.022 | 0.23 |
+| Crook, thickness | 0.003 | 0.07: under 3 px of tube the ink outline eats all the silver |
+| Finger cups, across | 0.012 to 0.015 | 0.05, five of them, so that wood shows between them |
+
+- **The crook's end.** In life it dips and kinks up again into the reed (photo 02). The model's curls down, as the
+  fighter's hour hand does; the kinked one was tried and looked good too, but like another instrument than the hand.
+- **The lean.** OBOE and ENGLISH HORN lean to the left, which puts the top of the instrument under the glass's highlight.
+  That would hide this one's crook, so it leans to the right.
+- **On the VS card** the name on two lines covers the ball's upper right from a third of its radius on (left side); the crook
+  just clears it at 20 degrees.
+- **In the fight** the HP is written over the foot of the ball, where the bell would be. So there the look leans the instrument 36
+  degrees more (`LEAN` in `fighters/bass_oboe/look.rs`), and the bell lies beside the number; and it draws it at 0.96 of the
+  ball's radius (0.80 is usual).
+
+Previews, all drawn by the game: `render_vs_card_x3.png` (its ball on the VS card), `render_vs_card_left.png` (the card with
+its panel of clocks and the name over the ball), `render_fight_x4.png` (its ball in a fight beside OBOE and ENGLISH HORN, in the
+original arena, the neon grid, the ice rink and the cathedral), `compare_with_photos.png` (the model upright beside photos
+01 and 02).
+
+Checks: every number is finite; every vertex is within 1.0 of the origin (the farthest is 1.0); the normals point out of
+the solid (drawn with all faces two-sided, at eight turns, no more than 12 pixels on the edges change).
+
+Compared with the photos on 2026-12-23:
+
+1. The first pass had the right parts, but the bell was a squat bottle with a wide mouth, the blue was a bright cobalt,
+   and leaned to the left the crook lay under the highlight. The rim was closed, the wood darkened, the lean turned round.
+2. Beside photo 01 the bell was still an onion: it got the pear's long neck and its belly further up. The cap got its round shoulder, the
+   reed its staple and a longer cane. The side keys, plain discs until then, became the photos' long lever and spoons;
+   drawn thin they were scratches at 90 px, so they were made broad.
+3. In the fight the bell was hidden under the HP and the body was one pale stripe: six cups, their arms and the gloss ran
+   together. The instrument leans further there, the cups are five and further apart, the arms are dark, the gloss is off the
+   joints, the crook is a third thicker. Now at 42 px one sees the silver crook with its reed, a dark blue body with
+   a row of silver keys, and the bulb of the bell.
