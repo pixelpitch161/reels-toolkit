@@ -586,7 +586,7 @@ mod tests {
     }
 
     /// Few specials do otherwise than their form, each one once but the runs over the strings, and three weaken what they
-    /// hit; only Euphonium's mortar lobs.
+    /// hit; only Euphonium's mortar and Timpani's saucer go over everything.
     #[test]
     fn the_few_that_do_otherwise() {
         assert_eq!(special("TRUMPET", Level::Low).how, Some(Manner::SwingsOn));
@@ -594,11 +594,12 @@ mod tests {
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
         assert_eq!(weaker, ["SAD TROMBONE", "ILL WIND", "YOUR OWN SIZE"]);
         let lobs: Vec<_> = KITS.iter().filter(|k| k.attack.lobs).map(|k| k.fighter).collect();
-        assert_eq!(lobs, ["EUPHONIUM"]);
+        assert_eq!(lobs, ["EUPHONIUM", "TIMPANI"]);
     }
 
     /// Cover stops none of the forms that always pass it (a beam, every ball, a crash) nor the tricks that slip
-    /// through it or go dark, nor the two giants whose descriptions go over or through it; no other special ignores it.
+    /// through it or go dark, nor the two giants whose descriptions go over or through it, nor what Timpani's saucer flies
+    /// over; no other special ignores it.
     #[test]
     fn ignore_cover_by_form_and_words() {
         let passing = |s: &&Special| matches!(s.form, Form::Beam | Form::EveryBall | Form::Crash);
@@ -607,7 +608,17 @@ mod tests {
             .filter(|s| s.ignore_cover && !passing(s))
             .map(|s| s.name)
             .collect();
-        assert_eq!(others, ["TAKE WING", "SHIELD CHARGE", "LIGHTS OUT", "33 CENTIMETRES"]);
+        assert_eq!(
+            others,
+            [
+                "TAKE WING",
+                "SHIELD CHARGE",
+                "LIGHTS OUT",
+                "33 CENTIMETRES",
+                "HOLY COW",
+                "CROP CIRCLE"
+            ]
+        );
     }
 
     /// `data/power.json` is one object of fighter to four numbers, every key a fighter with a kit; each kit has its fighter's
