@@ -3,12 +3,13 @@
 //! feet slap under it. It takes what does not belong to it and hits you with it.
 //!
 //! - Ordinary, Finders keepers (straight, split): it gets up from its mat, runs over, pulls the target ring off the
-//!   enemy with its beak and smashes it over him. The ring breaks into its quarters, which fly on into his mates; the
-//!   last one it carries home.
+//!   enemy with its beak and smashes it over him (one time in three it flings it over his head). The ring breaks into
+//!   its quarters, which fly on into his mates; the last one it carries home.
 //! - LV2, MY KIDS! (3 shots): three goslings waddle over and cuddle up to the enemy. Their mother counts them, sees it,
 //!   and charges with her wings up. The goslings take that for a game and charge too.
 //! - LV3, DO NOT FEED (2 shots): a slice of toast flops on the enemy's head. A white neck comes in from outside the
-//!   picture, then more, then a whole ring of geese, and all stare at it. Nothing moves. Then all of them at once.
+//!   picture, then more, then a whole ring of geese, and all stare at it. Nothing moves. Then all of them at once. A
+//!   gosling has the last crumb.
 //! - LOW, MINE NOW (crash): a goose too big for the page snaps the enemy up, swallows it, and lays it as a golden egg.
 
 use bf_picture::page::strike::geom::{
