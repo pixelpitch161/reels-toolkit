@@ -505,8 +505,8 @@ pub(super) fn startle(arr: &mut Img<f32>, c: P2, r: f64, u: f64) {
     if !(0.0..1.0).contains(&u) {
         return;
     }
-    let near = 1.0 - (u / 0.3).min(1.0);
-    let out = 1.0 - near * near;
+    let still = 1.0 - (u / 0.3).min(1.0);
+    let out = 1.0 - still * still;
     let left = 1.0 - ss(0.7, 1.0, u);
     for (edge, col) in [(3.2, OUT), (0.0, YELLOW[0])] {
         for i in -2..=2 {
