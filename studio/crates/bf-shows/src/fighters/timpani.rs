@@ -40,6 +40,7 @@ pub const SHOW: Show = Show {
     }),
     low: Act::new(mothership).marks(dents).hit(Hit {
         star: 0.0,
+        light: 0.4,
         dust: 1.4,
         ..Hit::FULL
     }),
