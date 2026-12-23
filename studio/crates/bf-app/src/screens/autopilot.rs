@@ -412,7 +412,8 @@ fn request_row(
             match request.map(|r| r.kind) {
                 Some(RequestKind::Rematch) => tag(ui, "Rematch"),
                 Some(RequestKind::New) => tag(ui, "New"),
-                Some(RequestKind::NotInApp) => tag(ui, "Not in the app yet"),
+                // (the list may be older than the app: a fighter that has come since is not missing)
+                Some(RequestKind::NotInApp) if row.fighters.is_none() => tag(ui, "Not in the app yet"),
                 _ => {}
             }
         },

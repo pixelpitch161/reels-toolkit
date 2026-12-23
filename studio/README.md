@@ -138,11 +138,12 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 `bf-app` is BALLFIGHT Studio itself. `cargo build --release -p bf-app` makes `target/release/ballfight-studio.exe`;
 double-click it (or start it with no option) for the real app on the real engine: pick the match-up, balance it,
 search seeds, choose one with its picture and sound, then queue the video. Videos go to `Videos\BALLFIGHT` unless
-Settings says otherwise. Today (1.31.0 and the Voice) it offers 50 fighters and 62 themes, and every one of the 2,450
-pairings starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older fighters
-(ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are ported
-close enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home
-theme, and 20 fighters and 36 themes were made in the Studio itself (since Nov 16). A pair is
+Settings says otherwise. Today (1.32.0 and the seven fighters of Dec 22) it offers 57 fighters and 62 themes, and every
+one of the 3,192 pairings starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older
+fighters (ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are
+ported close enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home
+theme, and 27 fighters and 36 themes were made in the Studio itself (since Nov 16). That is Boxing, where every new
+fighter goes first: Bar Fight offers the fighters it has moves for. A pair is
 offered only the themes whose music has every hit its fighters' parts play (no Dark disco or Heist for a pair with
 the TROMBONE, ORGAN, TUBA, EUPHONIUM or HORN, which play a big drum hit those two lack). The seed finder balances an
 uneven pairing (Auto-balance). New pairings start on the Composed music (the story-driven arrangement with the

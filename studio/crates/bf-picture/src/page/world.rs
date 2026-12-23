@@ -52,7 +52,7 @@ const SPRITE_MIN: u32 = 8;
 /// Balls drawn smaller than this radius, in pixels, are drawn at twice the size and box-filtered down: the size floor's
 /// balls, and a weakened one shrunk under it, get a smooth rim. No more than that: a look's own sprite may stop short
 /// of twice its size (the TRUMPET's stops at radius 19, Boxing's own sizes), and a supersampled ball shows it at half.
-const SUPERSAMPLE_BELOW: f64 = 16.0;
+pub(super) const SUPERSAMPLE_BELOW: f64 = 16.0;
 
 /// The kit's options for Bar Fight: a camera looking straight down (pitch 90) with its optical centre on row 320 (the
 /// follow cam's middle) and aimed at the paper, its field of view 2 degrees from `27.5 tan 18 / tan 1` world units at

@@ -569,7 +569,9 @@ is the maths library's last places).
 | Ts2 | TENOR SAX | cone, the jazz mouthpiece at 650 Hz | vibrato 18 cents at 5 Hz | warm with an edge |
 | Bs2 | BARI SAX | cone, the jazz mouthpiece at 450 Hz | vibrato 15 cents at 4.8 Hz | dark and buzzy, the edge on top |
 | Cl1 | CLARINET | cylinder, the French Boehm clarinet | no vibrato | dark low notes (odd overtones), a clear top |
+| Acl1 | ALTO CLARINET | cylinder in E flat, half as long again as the clarinet's, a curved metal neck, an upturned metal bell, a wider and softer reed (2026-12-22, built without a round: Aedan judges it by ear) | vibrato 7 cents at 4.8 Hz | veiled and warm, a little breath, between the clarinet and the bass clarinet |
 | Bc1 | BASS CLARINET | cylinder, the standard bass clarinet | no vibrato | deep and woody |
+| Ca1 | CONTRA-ALTO CLARINET | cylinder, the folded metal "paperclip" (Leblanc's), a fifth under the bass clarinet: a reed a little softer than the bass clarinet's, a metal bell with a small ring at 1.8 kHz (2026-12-22, built without a round: Aedan judges it by ear) | no vibrato | deep and hollow, leaner and brighter than Cc1 |
 | Cc1 | CONTRABASS CLARINET | cylinder, a softer reed (0.55) and a lower bell (550 Hz) | no vibrato | deep and round |
 | Ob1 | OBOE | narrow cone, the French oboe | vibrato 16 cents at 5.4 Hz | nasal and bright, strong overtones from 1 to 2 kHz |
 | Bn1 | BASSOON | wide cone with its bocal, the German (Heckel) bassoon | vibrato 15 cents at 5 Hz | warm and round, reedy |
@@ -577,6 +579,7 @@ is the maths library's last places).
 | Bp1 | BAGPIPES | the Highland chanter, loud and bright, its drones on A2 and A3 | no vibrato; the high-G grace before a plain note | the Highland pipe, at A440 |
 | Ac1 | ACCORDION | three free reeds to a key, 14 cents flat, true and 14 sharp (the musette) | no vibrato | the musette's wide beating shimmer |
 | Bx1 | BASS SAX | cone an octave under the tenor, a big open mouthpiece at 330 Hz, heavier reed, big slow pads, the jazz edge lower (2.3 kHz) and softer (stage 6f, built without a round: Aedan picks it or B by ear) | vibrato 14 cents at 4.3 Hz | dark, buzzy and woody, under the bari |
+| Sr1 | SARRUSOPHONE | wide brass cone, 4.7 m with its crook, a saxophone's big holes, a wide double reed whose blades are heard knocking (built without a round, for Aedan to judge by ear) | the jaw's vibrato, 15 cents at 5 Hz | rough, open and brassy, a rattle stroke by stroke at the bottom, a roar when pushed, rounder up high |
 
 ### How it is played
 
@@ -613,6 +616,44 @@ bellows. Trills, runs, repeated tonguing and multiphonics in a row are the compo
 The BASS SAX (Bx1, stage 6f) came after the round: built on the engine from how the bass saxophone works, next to the
 bari it sits under (on the same notes its octaves over 1 kHz 4 to 6 dB darker), every technique the saxophones have,
 its pads' clicks and knocks louder and slower, its harmonics (`Harmonic(2)`, `Harmonic(3)`) its altissimo.
+
+The ALTO CLARINET (Acl1, 2026-12-22) came after the round too: the clarinet's own engine a fifth lower, so its registers
+change a fifth lower (at the written break, sounding C sharp 4), with a softer reed (its cane rings at 2.1 kHz, the
+clarinet's higher), a lower tone-hole lattice (1150 Hz, the clarinet's 1500) and a gentle rise round 220 Hz for the
+wooden body. Darker and breathier than the clarinet, without the bass clarinet's boom, and quicker to speak than it.
+
+The CONTRA-ALTO CLARINET (Ca1, 2026-12-22) came after the round too: built from how the instrument works, between the
+bass clarinet and the contrabass clarinet it sits between in the choir. The tube is a cylinder closed by the reed, so
+only its odd harmonics sound (its second is at least 6 dB under its first), and its lowest notes, under 60 Hz, are heard
+by their third and fifth and by the slap of the tongue at their start, which is why its fighter's own sounds are slapped.
+`reed.rs` holds it in tune from G flat 1 to E4 at both sample rates and between its two sisters in brightness.
+
+The SARRUSOPHONE (Sr1, December 2026) is built the same way, for the 51st fighter, from how the Conn E flat contrabass
+works: Gautrot's brass answer to the bassoons (Paris, 1856), made to be heard outdoors. A double reed drives it, so the
+puff of each period is narrow and rich; but the cone is wide and of metal, about 4.7 m with its crook (a missing tip of
+some 28 cm brings it to the 5 m of its lowest D flat 1), and its holes are a saxophone's. So its resonances are lower
+and broader than a bassoon's (more is lost to the air), its cutoff higher (640 Hz against the contrabassoon's 420) and
+its crook too wide to pull the note onto one overtone as the bassoons' bocals do. It fingers as one tube up to E2, the
+octave key to E3, then the twelfth. The engine gained four things for it, each off for every other reed (their notes
+are the same sample for sample):
+
+- **The lip that gives** (`open`): the reed's opening grows with the breath (0.75 to 1.25 of its middle).
+- **The blades' knock** (`clap`): the two blades meet each time the reed shuts, a short ring near 1.4 kHz as hard as
+  they were closing and never twice alike. At the bottom, 35 to 60 times a second, each is heard on its own: the
+  rattle.
+- **The steepening** (`steep`): a crest travels faster than a trough, so on its way down the metal cone a loud wave
+  leans over and its top octaves fill in, growing with the square of the breath: the roar.
+- **The long tube's voice** (`tall`): its low notes sound nearly as loud as its high ones.
+
+Beside its neighbours (each preset's plain held note as the engine gives it, before a fight's levels): at 0.7 over the
+lowest octave its 2.4 to 4.8 kHz are about 11 dB over the bass sax's and 21 over the contrabassoon's; between its
+softest and its loudest note they rise 12 to 13 dB, where the bass sax's and the contrabassoon's hardly move; its
+lowest notes are at 90% of their level in under 20 ms (the contrabassoon's 300, the bass sax's 400), the pulse settling
+into its place over the next quarter of a second, a hollow start as a half-holed bassoon's; nearly all of its energy is
+over 150 Hz, so a phone plays it. In tune within 5 cents from D flat 1 to B flat 3 at every strength. Every technique of
+the saxophones, the slap tongue and the subtone too (it is also played with a single-reed mouthpiece). Its room is 2.7
+s, 14.5 LU under, from 125 Hz up. Left for Aedan's ear: how loud the rattle is (`clap`), how far the roar goes
+(`steep`), and whether it should sit nearer the bassoons (a narrower cone) or the bass sax.
 
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening
@@ -679,7 +720,8 @@ tuned over the part heard): they play as heard.
   shut -1 dB). A key click is the pads slapped shut with no breath: the puff they push (about 2 mL in 1.5 ms) rings
   the tube at the note fingered, 18 to 36 dB under the note played. A half-opened key is its half valve.
 - **Which mutes** (stage 6f). A mute the instrument does not take plays the open horn: the ophicleide takes none, the
-  baritone horn every one but the stopping mute and the hand (its bell is upright, out of the hand's reach).
+  baritone horn every one but the stopping mute and the hand (its bell is upright, out of the hand's reach), the
+  cimbasso the same (its bell is out in front of the player).
 - **Speed.** The breath's random draws are made ahead on a second thread in the generator's own order (the tongue's
   puffs after the last tongued start not worked at all), the resonances are set again only when the tuning moves, the
   bell's filters run in one pass and the decimator and the pulse limiter's windows work four outputs at once: the
@@ -700,8 +742,11 @@ tuned over the part heard): they play as heard.
 | Su1 | SOUSAPHONE | brass sousaphone | big, punchy and buzzy |
 | Fl1 | FLUTE | silver flute | clear and sweet, a little breath |
 | Pc1 | PICCOLO | silver piccolo | bright and sparkling |
+| Bf1 | BASS FLUTE | silver bass flute in C, its head bent back beside the body (Dec 22) | dark, soft and husky, the breath as loud as the tone |
 | Op1 | OPHICLEIDE | bass ophicleide in C: a keyed bugle, a wide cone on a deep cup, big holes under keys (stage 6f) | veiled, a little rough and vocal, uneven from key to key |
 | Bh1 | BARITONE HORN | British three-valve baritone in B flat: narrower, mostly cylindrical bore, a smaller bell (stage 6f) | brighter and lighter than the euphonium, short of the trombone |
+| Ci1 | CIMBASSO | modern cimbasso in F, a contrabass trombone on five valves: a long wide cylinder, a trombone's bell facing the listener, a tuba-size mouthpiece (built without a round) | dark but focused, brassy early, a metal edge on the loud low notes; between the tuba and the trombone |
+| Bn1 | BASS TROMBONE | B flat bass trombone, two valves beside the slide: the tenor's length of tube, a 14.3 mm bore, the biggest bell and mouthpiece (2026-12-22, built without a listening round) | darker, broader and slower to speak than the trombone; a rattling blare when pushed |
 
 ### How it is played
 
@@ -732,6 +777,23 @@ natural notes and repeated tonguing are the composition system's, made of single
   reliable top 72); their mutes' levels, full scale and level out measured against Eu1's (no round). Their kits' own
   notes go through the engine under Composed: the ophicleide's barks, tongued notes, bends, flutter and key claps,
   the baritone's articulated chords, rip, growl, run and fall.
+- CIMBASSO (Ci1, 2026-12-22) was built the same way, next to the trombone, the bass trumpet and the tuba (`Cb1` is the
+  contrabass's): the trombone's horn on the open F, 2.6 m of it cylindrical, so the blare comes early; the lips of a
+  tuba's mouthpiece. Its five valves together reach down to F1 (`valves` 12), so the lowest notes are level with those
+  over them, and the open horn's pedal F1, about 6 dB louder, is there when asked for (`Harmonic(1)`): the note under
+  its BRAAAM (`fighters/cimbasso/braaam.rs`: three players, the low note on the pedal, through a horn driven past its
+  soft limiter). On the same notes the mean of its spectrum lies between the trombone's and the tuba's at every
+  strength (at F2 and strength 0.7: 1050 Hz, the trombone 1460, the tuba 580). Its ear 17-77, its reliable top 67; its
+  mutes sit as far under the open horn as the trombone's.
+- BASS TROMBONE (Bn1, 2026-12-22) is built the same way next to the trombone: the same tube, a wider bore (its
+  impedance and the bell's cutoff lower), a deeper, bigger cup (its ring at 360 Hz against 420), heavier and wider lips,
+  and a longer cylinder with more breath behind it, for the blare. Measured on nine notes both trombones have, F 2 to D 4,
+  soft, middling, loud and flat out: its energy centres on 382, 391, 462 and 540 Hz (Tb1 490, 506, 578, 678; Bt1 508,
+  520, 614, 752; Eu1 482 to 565; Tu1 254 to 266); its fundamental stands 4 dB higher in the note than Tb1's; it takes 18
+  to 22 ms to reach its level (Tb1 13 to 16). From soft to flat out the part over 1.5 kHz grows as Tb1's does, 12 dB
+  against 11, from a darker start. With both
+  valves every note is there from the pedals up, in tune within 3 cents from G 1 to F 4; its reliable top is 70. Its ear
+  is in `brass_tune.rs` (Bn1 22-77); its mutes stand as far under the open horn as Tb1's.
 
 Checked against the sketch: the engines play the round's riffs as one line to the sketch's numbers (correlation
 1.000000, every pick); note by note, as a fight plays them, every pick's riff within 4 cents and 1 dB of the round's
@@ -834,6 +896,44 @@ than its length says and a note cut short the whole note cut, repeats.
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
 
+## The bass flute (fighter BASS FLUTE)
+
+The flute engine an octave down, built for the BASS FLUTE (2026-12-22) from how the instrument works, without a
+listening round (for Aedan to judge by ear, as the stage 6f winds were). No recording set: nothing in it was measured
+from a player.
+
+### Working parts
+
+- **The tube** is about 1.46 m long, twice the concert flute's, and wider, bent back in a U at the head so that the
+  hands reach the keys. It sounds C3 upward, and its big holes leak the high resonances early (they give out over
+  1.3 kHz, the concert flute's over 2.2 kHz), so few overtones are left: dark and velvety.
+- **The jet** has twice as far to swing in a cycle and a wide mouth hole to cross: it is slow to speak (45 ms to come
+  up, the concert flute's 25), and a hard start overblows easily.
+- **The lowest notes hardly leave the tube.** The holes and the mouth hole are small against a wave of 2.6 m, so the
+  bottom fifth is heard by its second and third harmonics, with the fundamental under them.
+- **The breath** is as loud as the tone near the player and pulses with it (each cycle cuts the jet): the husk.
+- **The keys** are large pads on a wide tube: they thump and ring it, louder against its soft tone than on any other
+  flute.
+
+### How it is played
+
+Every technique of the flutes (`voice-engine-2-playing.md`, "The brass and flutes' techniques"), and the one that is
+at its best on a low flute, the **tongue ram** (`Slap`): the tongue shut into the mouth hole stops the tube, which
+answers with a dark thump a seventh under the fingered note, odd harmonics only. Flutter tonguing is slow and deep
+(22 a second), the whistle tones sit on the high harmonics, the jet whistle rushes through a big tube, and the player
+can sing along with the note.
+
+### The built engine (Bf1)
+
+`FluteParts::BF1` in `engine2/flute.rs`; its ear's table in `brass_tune.rs` runs from C3 to G6 at every strength
+step, made by the same trial passes as the other two flutes'. In the flute engine the ram, the husk, the pad's tick
+and the jet whistle's rush are new fields that Fl1 and Pc1 leave at what they were. Checked: in tune
+within 3 cents over its register at both rates, brighter when blown harder, its notes starting on the breath and
+joining without a click, the ram's odd harmonics, the voice beside a sung note.
+
+Left for a listening round: how loud the breath should be beside the tone, the depth of the flutter, and whether the
+rams want more of the room.
+
 ## The voice (fighter VOICE)
 
 A singer, built for the 50th fighter (2026-12-18) from how a voice works, without a listening round (for Aedan to
@@ -885,6 +985,50 @@ vibrato, and whether the backing's "oo" pads want a choir of two or three.
 - Fant, *Acoustic Theory of Speech Production* (1960): the tract as a tube, its formants as a cascade.
 - Titze, *Principles of Voice Production* (1994): the folds, the registers, vibrato.
 - Klatt, "Software for a cascade/parallel formant synthesizer", JASA 67 (1980): the cascade's resonances.
+
+## The bass recorder (fighter BASS RECORDER)
+
+Built for the 51st fighter (2026-12-22) from how a recorder works, without a listening round (for Aedan to judge by
+ear, as the stage 6f winds were). No recording set: the sources below are the acoustics of duct flutes.
+
+### Working parts
+
+- **The windway**, a narrow slot in the beak, makes the breath into a flat jet and aims it at **the edge** (the
+  labium) across the window. Player and lips are out of it: the slot's height, the window's length and the edge's place
+  are the maker's. So there is no turning the jet to correct a note: blowing harder is sharper before it is louder,
+  softer is flat, and the dynamics are small. Players shade holes with the fingers instead.
+- **The jet** swings in and out of the tube, driven by the sound already in it; it crosses the window in a fixed
+  fraction of a period, which sets which of the tube's notes sounds. Too fast for the low one and it jumps up: the
+  squeak every beginner knows.
+- **The bore** is a wooden tube, wide in the head and tapering to the foot, with seven finger holes and, on the bass, a
+  key for the lowest (its reach is too long for a finger). Wood and a wide bore damp the upper notes: hardly any
+  overtones, the odd ones a little over the even.
+- **The start** is half the sound: the "t" lets a puff of held air go, and the edge hisses and chirps on the tube's
+  upper notes for some hundredths of a second before the low one speaks (the chiff), longest at the bottom.
+
+### How it is played
+
+Tongued ("t", "d", "t-k", the hard sputato), slurred, a breathy start; the finger vibrato (flattement), a breath vibrato;
+shaded slides, bends and falls; overblown notes and squeaks; flutter tongue, singing while playing, air alone, key claps;
+the thinnest whistle at no breath at all. Every one is in the engine; `voice-engine-2-playing.md` says how to ask.
+
+### The built engine (Rc1)
+
+`engine2/flute.rs`, the flutes' jet and tube with four numbers a flute blown across its hole keeps at nothing: `chiff` and
+`chiff_for` (how much the start hisses and jumps at the upper notes, 16 ms), `push` (the held breath the tongue lets go, a
+half swing of the note itself: without it F3 took over 120 ms to speak, with it 40 to 60), `lean` (how far the pitch
+goes with the breath while a note starts). The bore is soft (`q1` 26, the overtones damped from 900 Hz), the windway's air
+rides on the tone (`noise` 0.12). Its ear is made offline into `recorder_tune.rs` (48 to 89 at 25 strengths; remake it if
+Rc1's numbers change): in tune within 1 cent from F3 to F5. The second overtone lies about 22 dB under the note, the third 10
+to 20.
+
+Left for a listening round: how much chiff and air, and whether the lowest notes want more body.
+
+### Sources
+
+- Fletcher and Rossing, *The Physics of Musical Instruments* (1998), chapter 16: jets, edges and flutes.
+- Castellengo, "Acoustical analysis of initial transients in flute-like instruments", Acta Acustica 85 (1999).
+- Verge, Fabre, Hirschberg and Wijnands, "Sound production in recorderlike instruments", JASA 101 (1997).
 
 ## The band (stage 7)
 

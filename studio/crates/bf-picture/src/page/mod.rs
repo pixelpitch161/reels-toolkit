@@ -255,7 +255,7 @@ impl BarPicture {
         let times = cards::Times::new(&m);
         let screen = Screen {
             hud: hud::Hud::new(&m, times.winner.map_or(f64::INFINITY, |w| w.0)),
-            cards: cards::Cards::new(&m, &art, &keys, &frames),
+            cards: cards::Cards::new(&m, &art, &keys),
             map: minimap::MiniMap::new(&paper),
             fade: minimap::Fade::new(&m, &keys, &frames),
             times,

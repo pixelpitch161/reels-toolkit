@@ -57,9 +57,13 @@ pub mod viola;
 pub mod violin;
 
 // the fighters made from scratch in the Studio
+pub mod alto_clarinet;
 pub mod baritone_horn;
+pub mod bass_flute;
 pub mod bass_guitar;
 pub mod bass_sax;
+pub mod cimbasso;
+pub mod contra_alto_clarinet;
 pub mod contrabass_clarinet;
 pub mod contrabassoon;
 pub mod cornet;
@@ -68,12 +72,15 @@ pub mod flugelhorn;
 pub mod marimba;
 pub mod mellophone;
 pub mod piccolo;
+pub mod sarrusophone;
 pub mod snare_drum;
 pub mod soprano_sax;
 pub mod soprillo_sax;
 pub mod sub_contrabass_sax;
 
 // the developer fighters (never offered)
+pub mod bass_recorder;
+pub mod bass_trombone;
 pub mod bass_trumpet;
 pub mod target_dummy;
 pub mod voice;
@@ -95,7 +102,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 20] = [
+pub const NEW: [&str; 27] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -116,6 +123,13 @@ pub const NEW: [&str; 20] = [
     "SOPRILLO SAX",
     "BASS TRUMPET",
     "VOICE",
+    "BASS RECORDER",
+    "CONTRA-ALTO CLARINET",
+    "CIMBASSO",
+    "BASS FLUTE",
+    "BASS TROMBONE",
+    "ALTO CLARINET",
+    "SARRUSOPHONE",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -126,9 +140,11 @@ pub const DEV: [&str; 1] = ["TARGET DUMMY"];
 /// which its configs set per episode); `None` for a name that fits on one.
 pub fn title_lines(fighter: &str) -> Option<(&'static str, &'static str)> {
     match fighter {
+        "CONTRA-ALTO CLARINET" => Some(("CONTRA-ALTO", "CLARINET")),
         "CONTRABASS CLARINET" => Some(("CONTRABASS", "CLARINET")),
         "CONTRABASSOON" => Some(("CONTRA", "BASSOON")),
         "SUB-CONTRABASS SAX" => Some(("SUB-CONTRABASS", "SAX")),
+        "BASS TROMBONE" => Some(("BASS", "TROMBONE")),
         _ => None,
     }
 }
@@ -202,6 +218,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "VIOLA" => entry!(viola),
         "VIOLIN" => entry!(violin),
         "CORNET" => entry!(cornet),
+        "CONTRA-ALTO CLARINET" => entry!(contra_alto_clarinet),
         "CONTRABASS CLARINET" => entry!(contrabass_clarinet),
         "MARIMBA" => entry!(marimba),
         "PICCOLO" => entry!(piccolo),
@@ -220,8 +237,14 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
         "VOICE" => entry!(voice),
+        "BASS RECORDER" => entry!(bass_recorder),
+        "CIMBASSO" => entry!(cimbasso),
+        "SARRUSOPHONE" => entry!(sarrusophone),
         "BASS TRUMPET" => entry!(bass_trumpet),
+        "BASS FLUTE" => entry!(bass_flute),
+        "BASS TROMBONE" => entry!(bass_trombone),
         "SOPRILLO SAX" => entry!(soprillo_sax),
+        "ALTO CLARINET" => entry!(alto_clarinet),
         _ => return None,
     })
 }

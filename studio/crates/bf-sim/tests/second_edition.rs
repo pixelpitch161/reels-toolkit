@@ -289,20 +289,42 @@ fn a_tuba_does_not_charge_from_the_air() {
     assert!(of(1).iter().any(|w| w.contains("a hit")), "the first edition never did");
 }
 
-/// How long at most fighter `o`'s centre is outside the ropes (they are at 3.0), in frames, and how far out it gets.
+/// How long at most fighter `o`'s centre is outside the ropes (they are at 3.0), in frames, and how far out it gets. The
+/// time a CONTRA-ALTO CLARINET's shredder has it, which is outside them, does not count.
 fn outside(s: &Setup, o: usize) -> (usize, f64) {
     let rec = run(s, true).expect("the fight runs");
     let Array::F64 { data, .. } = &rec.arrays["P"] else {
         panic!("positions are floats");
     };
+    let shredded = shredded(&rec, 1 - o);
     let (mut now, mut most, mut furthest) = (0, 0, 0.0f64);
-    for at in data.as_chunks::<4>().0 {
+    for (i, at) in data.as_chunks::<4>().0.iter().enumerate() {
+        let t = (i + rec.f0) as f64 / f64::from(rec.fps);
+        if shredded.iter().any(|(from, to)| (*from..=*to).contains(&t)) {
+            now = 0;
+            continue;
+        }
         let out = at[2 * o].abs().max(at[2 * o + 1].abs());
         now = if out > 3.0 { now + 1 } else { 0 };
         most = most.max(now);
         furthest = furthest.max(out);
     }
     (most, furthest)
+}
+
+/// When fighter `k`'s shredder has the enemy: from the teeth's edge to where it lands back in the ring, or to the end of
+/// a shredder that something stopped.
+fn shredded(rec: &Recording, k: usize) -> Vec<(f64, f64)> {
+    let mut spans = Vec::new();
+    let mut from = None;
+    for e in rec.events.iter().filter(|e| e.who() == Some(k)) {
+        match e.kind.as_str() {
+            "cp_lip" => from = Some(e.t),
+            "cp_slap" | "cp_end" => spans.extend(from.take().map(|from| (from, e.t))),
+            _ => {}
+        }
+    }
+    spans
 }
 
 /// A fighter that cannot move away (a BASS SAX planted for its TILT; whoever an OPHICLEIDE's CONSTRICT caught mid-hop
