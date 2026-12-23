@@ -31,7 +31,7 @@ pub struct Hit {
     pub star: f64,
     /// The light on the page and the shock ring.
     pub light: f64,
-    /// How many chips fly off a note that takes the shot. (What a ball loses, its glass and its drink, always flies.)
+    /// How many chips fly off a note that the shot tears. (What a ball loses, its glass and its drink, always flies.)
     pub chips: f64,
     /// How much dust it throws up.
     pub dust: f64,
@@ -131,6 +131,9 @@ const GOLD: [V3; 3] = [[206.0, 120.0, 8.0], [255.0, 206.0, 70.0], WHITE];
 const ICE: [V3; 3] = [[56.0, 146.0, 214.0], [168.0, 226.0, 255.0], WHITE];
 /// The heats of a blow that a note takes: ink and white.
 const BLACK: [V3; 3] = [[74.0, 62.0, 84.0], [206.0, 196.0, 198.0], WHITE];
+/// What a note that a shot tears through throws off: the radius of its star of ink, balls, how many chips of ink and
+/// scraps of paper, and how long they fly, seconds.
+const TORN: (f64, f64, f64, f64) = (0.72, 7.0, 4.0, 0.6);
 /// How far a dome's rim stands from its ball's middle: over the whole mat.
 pub(crate) const DOME: f64 = 1.80;
 
@@ -143,6 +146,10 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     if !b.landed() || !(0.0..LASTS_S).contains(&b.now) {
         return;
     }
+    // (what the rules add to a turn is no show's to leave out: a chord's note, what flies on of a popped ball, a shot
+    // thrown back)
+    let added = matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_) | HitKind::ThrownBack);
+    let hit = if added { &Hit::FULL } else { hit };
     if b.shielded {
         on_dome(fx, s, b, hit);
         return;
@@ -455,6 +462,7 @@ fn on_dome(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     if hit.light > 0.0 {
         let glow = 0.5 * TINT.0 * hit.light * (1.0 - ss(TINT.1, TINT.2, b.now));
         fx.tint(touch, (0.6, 2.8), ICE[1], glow);
+        fx.flash(up(touch, 1.9), ICE[1], 0.6 * hit.light, 2.6, b.now);
         let u = free / RUNS.0;
         if (0.0..1.0).contains(&u) {
             let w = (1.4 + 4.6 * (1.0 - u)) / 26.0;
@@ -478,7 +486,8 @@ fn on_dome(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
 }
 
 /// What a shot that a note stops does to the note, as much as `hit` says: a star of ink and white behind it, chips of
-/// ink and scraps of paper, no colour on the page: the note took it, and nobody is hurt.
+/// ink and scraps of paper, no colour on the page: the note took it, and nobody is hurt. (Only in a record of the old
+/// rules: today a shot tears through and flies on, [`tears`].)
 pub(super) fn blocked(fx: &mut Fx, s: &Strike, shot: &Shot, hit: &Hit) {
     let held = if shot.i == 0 { s.held } else { 0.0 };
     let now = s.now - (s.age - shot.age);
@@ -533,6 +542,35 @@ pub(super) fn blocked(fx: &mut Fx, s: &Strike, shot: &Shot, hit: &Hit) {
         SCRAP,
         seed + 3,
     );
+}
+
+/// What a note throws off where a shot tore through it on its way `way`, at the page point `at` (balls) `age` seconds
+/// ago, as much as `hit` says: a small star of ink, chips of it thrown on, scraps of the paper. The shot flies on.
+pub(super) fn tears(fx: &mut Fx, at: P, way: f64, age: f64, hit: &Hit, seed: u64) {
+    let (star, chips, scraps, long) = TORN;
+    if !(0.0..long).contains(&age) {
+        return;
+    }
+    if hit.star > 0.0 {
+        fx.burst(
+            LOW,
+            Star {
+                at,
+                r: star * hit.star,
+                heat: BLACK,
+                spikes: SPIKES[0],
+                way,
+                t: age + burst::DRAWN[0],
+                round: false,
+                cut: None,
+                seed,
+            },
+        );
+    }
+    let n = (chips * hit.chips).round() as u64;
+    fx.chips(up(at, 0.6), Some(way), age, long, n, 7.5, BLACK[0], seed + 1);
+    let n = (scraps * hit.dust).round() as u64;
+    fx.scraps(up(at, 0.5), age, long, n, 5.0, SCRAP, seed + 2);
 }
 
 /// The blow's own number, for what chance decides.

@@ -10,7 +10,6 @@
 //! | weakened | grey arrows that sink beside it, then a big *p*: soft |
 //! | low, a fifth of its drink or less | a ring in its colour that runs out on every beat, two drops of sweat |
 //! | getting HP back | drink poured in from above |
-//!
 //! | a winner | gold stars round it on the beat; two or three of them clink glasses |
 //! | letting go | a small star at its rim and two puffs, after its colour lay on the paper round it |
 //!
@@ -157,7 +156,9 @@ fn lets_go(arr: &mut Img<f32>, w: &World) {
     let m = d.m();
     for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
         let flies = matches!(d.pic.scene.ways[k].first(), Some(Leaves::Shooter));
-        let Some(me) = turn.ball.filter(|_| flies && !matches!(turn.play, Play::Lost | Play::Over)) else {
+        let stands = |i: &usize| w.balls.iter().any(|b| b.ball == *i);
+        let shot = flies && !matches!(turn.play, Play::Lost | Play::Over);
+        let Some(me) = turn.ball.filter(|i| shot && stands(i)) else {
             continue;
         };
         let t = w.now - pose::lets_go(d, k);
@@ -259,7 +260,12 @@ fn domed(w: &World, ball: usize) -> Option<(f64, Option<f64>)> {
         .filter(|sp| sp.what == State::Shield && !w.struck.wears(ball, sp.t0) && sp.t0 <= d.p)
         .find(|sp| d.p < sp.t1 || blow.is_some_and(|b| b.t == sp.t1))
         .map(|sp| {
-            let up = ((d.p - sp.t0) / (d.bar() / 16.0)).clamp(0.0, 1.0);
+            // (the old drawing of a shield has drawn it up by the one)
+            let up = if w.struck.draws(sp.turn) {
+                ((d.p - sp.t0) / (d.bar() / 16.0)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
             (up, blow.filter(|b| w.now - b.t >= CRACKS).map(|b| b.way))
         })
 }

@@ -8,7 +8,7 @@ use super::fx::Fx;
 use super::hit::{self, Hit};
 use super::scene::{self, Strike, Worn};
 use super::{Eye, LAST, signs};
-use crate::page::{Draw, camera};
+use crate::page::{Draw, camera, hops};
 
 use super::fx::Struck;
 use super::geom::seg;
@@ -166,6 +166,10 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         }
         if act.marks.is_some() {
             fx.out.marks.push(k);
+        }
+        for (i, (at, way, age)) in hops::torn(d, k).into_iter().enumerate() {
+            let seed = m.seed ^ (k as u64 * 6961 + i as u64 * 83 + 5);
+            hit::tears(&mut fx, (at.0 / u, at.1 / u), way, age, &act.hit, seed);
         }
         // (a blow plays to its end, also past the turn's; a shot that a note takes lands within the bar)
         let blows = now >= turn.t_one && now < turn.t_one + d.bar() + hit::LASTS_S;

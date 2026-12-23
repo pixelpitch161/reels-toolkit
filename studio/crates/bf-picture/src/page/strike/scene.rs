@@ -328,12 +328,13 @@ impl Strike {
     }
 
     /// Where the front of a wave is now in the page's row `y` (its x): it runs over the page at `speed` balls a beat
-    /// (about 7), bent so that it meets every ball the turn hits on that ball's own hit. Go through the rows for its
+    /// (about 7), bent so that it meets every ball it hits itself on that ball's own hit (what a blow of it leads to
+    /// comes later: the drink that flies on, a chord's note, the shot a dome throws back). Go through the rows for its
     /// whole line. From behind the shooter to past the far edge takes it about four beats.
     pub fn front(&self, y: f64, speed: f64) -> f64 {
         // how far ahead of a straight front it runs in each ball's row, the nearer rows counting most
         let (mut sum, mut all) = (0.0, 0.0);
-        for b in &self.blows {
+        for b in self.blows.iter().filter(|b| b.kind == HitKind::Own) {
             let lead = b.at.0 * self.dir() - speed * 0.5 * b.slot as f64;
             let k = 1.0 / ((b.at.1 - y) * (b.at.1 - y) + 0.02);
             (sum, all) = (sum + k * lead, all + k);

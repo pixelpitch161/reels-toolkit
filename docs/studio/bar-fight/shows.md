@@ -191,7 +191,7 @@ A **shot** (`s.shots`) is one thing in the air, from where it leaves to where it
 | `at(u)` | The point and the angle at `u` of its way. `shot.at(ei(shot.u))` starts slow and rushes in; `shot.at(1.0)` is where it lands |
 | `tail(long)`, `tail_at(u, long)` | Its last `long` balls of way, for something that trails |
 | `line()`, `end()` | Its whole way, on past where it lands; the end of that (a beam's far edge) |
-| `on` | What it lands on: `On::Ball`, `Dome`, `Note` (a note stopped it), `Page` (nothing did) |
+| `on` | What it lands on: `On::Ball`, `Dome`, `Note` (a note stopped it: in old records only), `Page` (nothing did) |
 | `from_hit` | Whether it leaves from a hit (a chain's jump, a piece of a split one) and not from the shooter |
 
 A **blow** (`s.blows`) is one hit on one ball: `ball`, `at` (the ball's middle), `rim` (where on it), `way` (which way it
@@ -348,8 +348,9 @@ Every blow gets, without a line from you: the ball pressed flat, white and tremb
 star between the two, under the ball; its colour on the paper; then a hard ring that runs out, the paper's shiver under it, the
 knock back, dust, and the notes that hop as the ring reaches them. How big goes by how much of a ball it takes (`blow.size`: under
 15 %, up to 35 %, more) and by the special, whose first blow stands in one dark frame of ink. A blow from above has its star all
-round the ball. One on a dome is ice, and nothing of it gets in. A shot that a note stops has a star of ink behind the note, which
-leaps, tips and keeps its bite. A blast's ring runs on to the balls it reaches; a chord's note rings in its glass, with no star.
+round the ball. One on a dome is ice, and nothing of it gets in. A note that the shot tears through on its way (no note stops one:
+it flies on with half its strength) throws a small star of ink, chips and scraps, leaps and tips. A blast's ring runs on to the
+balls it reaches; a chord's note rings in its glass, with no star.
 
 It is what makes a hit a hit, and it is the same for everybody. When your own picture says it better, turn it down:
 
@@ -359,12 +360,13 @@ It is what makes a hit a hit, and it is the same for everybody. When your own pi
 | `.hit(Hit::SOFT)` | No star, half the light, less dust, all of the ball's jolt: for a hit that fills the place itself |
 | `.hit(Hit::JOLT)` | Only the ball's jolt |
 | `.hit(Hit::NONE)` | Nothing: you draw the whole hit, the ball's `pose` too |
-| `.hit(Hit { dust: 0.0, ..Hit::FULL })` | Any part of it: `star`, `light` (its colour and its rings), `chips` (off a note that stops the shot), `dust`, `jolt` |
+| `.hit(Hit { dust: 0.0, ..Hit::FULL })` | Any part of it: `star`, `light` (its colour and its rings), `chips` (off a note that the shot tears), `dust`, `jolt` |
 | `.hit(Hit::FULL.in_col(GOLD))` | In another colour than the side's |
 
 **What the ball loses is the ball's.** Its drink in drops that leave stains, the chips of its glass, the band on its mat that runs
 down, and of one that pops the shards, the instrument thrown out of it and the pool: all that goes by the blow alone, and no `Hit`
-switches it off.
+switches it off. Nor does it switch off a blow that the rules add to the turn (`blow.kind`): the note that joins a chord, the drink
+that flies on from a popped ball, a shot that a dome throws back always have the whole shared hit.
 
 Two rings round one hit fight each other, and so do two stars. If the picture is crowded at 0, take away before you add.
 `land(fx, s, blow, &Hit::FULL)` draws it where you call it, for an act that asked for `NONE` and wants it on some blows.
@@ -618,7 +620,7 @@ real instruments in the balls. `--help` lists everything. What you will use:
 |---|---|
 | `--attack ordinary` (`lv2`, `lv3`, `low`) | One attack, drawn bigger |
 | `--at=-3,-1,0,0.5` or `--at=-1:1:0.1` | These moments, in beats from the hit; a run of them |
-| `--end hit` (`pop`, `dome`, `friend`, `note`, `miss`, `many`) | A turn that ends so |
+| `--end hit` (`pop`, `dome`, `friend`, `miss`, `many`; `note` finds none under the rules of today) | A turn that ends so |
 | `--side B`, `--balls 1`, `--vs PIANO`, `--bpm 160`, `--pick 2` | From the right-hand side; how many a side; the enemy; the tempo; the second turn that fits |
 | `--ball 26`, `--zoom 0.5` | How big the balls are (without it as big as the video's camera has them then); the whole page's zoom |
 | `--cell 240x200`, `--whole`, `--look me` | What each cell shows; the whole frame; the shooter all the time |
@@ -671,7 +673,7 @@ out of sight (`fx.seen(p, r)`).
 2. Beside TUBA's sheet above: as big, as solid, as colourful? Are the four as different from each other as those are?
 3. `--at 0`: would that one frame stop somebody who scrolls?
 4. `--strip`: does it land on the beat, touch the ball, have weight, and is it gone in time?
-5. `--end pop`, `dome`, `friend`, `note`, `miss`, `many`; `--side B`; `--balls 1` and `--balls 4`.
+5. `--end pop`, `dome`, `friend`, `miss`, `many`; `--side B`; `--balls 1` and `--balls 4`.
 6. `--video`: does it still read with the bars and the video's own camera, and does it hide nobody?
 7. `--check`: nothing wrong.
 8. The file's head says in a sentence what each attack shows; `cargo fmt`; `cargo clippy --release -p bf-shows --all-targets -- -D

@@ -1,6 +1,6 @@
 //! The raised notes hop (the better version, r02 3.4). As the ring of a blow runs out over the page every note it
-//! reaches jumps, the harder the blow the higher; the match's last pop tosses them all. A note that stops a shot leaps
-//! and tips. A note jumps whole, with the bites it has: its ink is looked up where it came from ([`Hops::ink`]). Its
+//! reaches jumps, the harder the blow the higher; the match's last pop tosses them all. A note that a shot tears through
+//! on its way ([`torn`]), or that stops one (in a record of the old rules), leaps and tips. A note jumps whole, with the bites it has: its ink is looked up where it came from ([`Hops::ink`]). Its
 //! shadow stays on the paper, which is what says that it is in the air.
 
 use bf_barfight::Bite;
@@ -25,8 +25,12 @@ const LAST_FLIES: (f64, f64, f64) = (0.018, 0.34, 0.35);
 /// Where the ring starts, in balls from the middle of the one that was hit.
 const EDGE: f64 = 1.25;
 /// A note that stops a shot: how far the shot pushes it, how high it leaps when it is let go, balls, and how long,
-/// seconds; how far it is tipped while the picture stands still, and how far it swings then, radians.
+/// seconds; how far it is tipped while the picture stands still, and how far it swings then, radians. One that a shot
+/// tears through does so much of it.
 const STOPS: (f64, f64, f64, f64, f64) = (0.08, 0.31, 0.26, 0.10, 0.30);
+const PASSED: f64 = 0.7;
+/// The smallest hole that knocks a note, page units: a digging shot's tunnel is smaller, it eats its way.
+const HOLE: f64 = 12.0;
 /// How far from a note's box a shot may end that the note stopped, page units.
 const NEAR: f64 = 6.0;
 /// Hops lower than this are not drawn, page units.
@@ -172,12 +176,14 @@ fn blows(d: &Draw, now: f64) -> Vec<Blow> {
     out
 }
 
-/// A shot that a note stopped: where, which way it flew, and seconds since then and since the picture went on.
+/// A shot that struck a note: where, which way it flew, seconds since then and since the picture went on, and how much
+/// of a stop it was.
 struct Stop {
     at: P,
     way: f64,
     age: f64,
     free: f64,
+    k: f64,
 }
 
 impl Stop {
@@ -190,19 +196,51 @@ impl Stop {
             let k = push * BALL_R;
             return ((k * cos, k * sin - k), side * held);
         }
-        let back = push * BALL_R * dmath::exp(-self.free / 0.08);
-        let up = high * BALL_R * bump(self.free / long);
-        let swing = swings * dmath::exp(-self.free / 0.2) * dmath::cos(TAU * self.free / long);
+        let back = self.k * push * BALL_R * dmath::exp(-self.free / 0.08);
+        let up = self.k * high * BALL_R * bump(self.free / long);
+        let swing = self.k * swings * dmath::exp(-self.free / 0.2) * dmath::cos(TAU * self.free / long);
         ((back * cos, back * sin - up), side * swing)
     }
 }
 
-/// The shots that a note stopped less than a beat ago in the frame `d`, which the video has at its time `now`.
+/// The notes that the shot of the turn `k` has torn through in passing less than a second before the picture's time of
+/// the frame `d`: where, the way it flew, and how long ago; each note once, where the shot went in. (A tunnel is no hole
+/// in a note, [`HOLE`].)
+pub(crate) fn torn(d: &Draw, k: usize) -> Vec<(P, f64, f64)> {
+    let m = d.m();
+    let turn = &m.turns[k];
+    let holes = |b: &&Bite| b.on_way && b.r >= HOLE;
+    let mut out = Vec::new();
+    for b in turn.bites.iter().filter(holes).filter(|b| (0.0..1.0).contains(&(d.p - b.t))) {
+        let notes = m.cover.iter().chain(m.turns.iter().flat_map(|t| &t.writes).map(|w| &w.piece));
+        let Some(home) = notes.map(boxed).find(|home| within(home, (b.x, b.y))) else {
+            continue;
+        };
+        let earlier = |o: &&Bite| o.t < b.t && within(&home, (o.x, o.y));
+        if turn.bites.iter().filter(holes).any(|o| earlier(&o)) {
+            continue;
+        }
+        let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
+        let way = me.map_or_else(|| pose::shot_way(d, k), |me| angle(me, (b.x, b.y)));
+        out.push(((b.x, b.y), way, d.p - b.t));
+    }
+    out
+}
+
+/// The shots that struck a note less than a second ago in the frame `d`, which the video has at its time `now`: those a
+/// note stopped, and those that tore through one.
 fn stops(d: &Draw, now: f64) -> Vec<Stop> {
     let m = d.m();
     let mut out = Vec::new();
     for k in d.turns() {
         let turn = &m.turns[k];
+        out.extend(torn(d, k).into_iter().map(|(at, way, age)| Stop {
+            at,
+            way,
+            age,
+            free: age,
+            k: PASSED,
+        }));
         let balls = |b: &Bite| (m.balls.iter()).any(|q| len(q.x - b.x, q.y - b.y) < BALL_R);
         for b in (turn.bites.iter()).filter(|b| !b.on_way && b.t <= d.p && !balls(b)) {
             let on_one = (b.t - turn.t_one).abs() < 1e-6 && camera::lands(turn);
@@ -216,6 +254,7 @@ fn stops(d: &Draw, now: f64) -> Vec<Stop> {
                     way,
                     age,
                     free,
+                    k: 1.0,
                 });
             }
         }
@@ -278,6 +317,7 @@ mod tests {
             way: PI,
             age: free + 0.12,
             free,
+            k: 1.0,
         };
         let (by, tip) = stop(-0.05).leap();
         assert!(by.0 < 0.0 && tip < 0.0, "pushed and tipped the way it flew");

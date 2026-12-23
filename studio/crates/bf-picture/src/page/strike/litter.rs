@@ -62,6 +62,9 @@ const BLOBS: [(f64, f64, f64); 3] = [(1.02, 0.33, 0.08), (1.30, 0.25, 0.15), (1.
 /// a shot that a dome throws back so many.
 const FLIES_ON: (f64, f64) = (1.0, 0.9);
 const THROWN_BACK: f64 = 0.7;
+/// The shot in ice that a dome throws back: its splinters, the last one first, how far behind the head each is, a share
+/// of its way, and how big (balls).
+const ICY: [(f64, f64); 3] = [(0.15, 0.20), (0.08, 0.32), (0.0, 0.50)];
 /// The drops of a popped ball's drink that flies on: how far behind it, a share of its way, and how big (balls).
 const LUMP: [(f64, f64); 4] = [(0.17, 0.11), (0.11, 0.17), (0.055, 0.25), (0.0, 0.40)];
 /// The drops a struck ball shakes off itself: how many, from when to when they fly (seconds from when it starts), how
@@ -317,11 +320,11 @@ fn flung(arr: &mut Img<f32>, w: &World, scale: Scale) {
         let at = |u: f64| polar(p, way, first + (far - first) * u.max(0.0));
         if f.back {
             let cold = COLD[0];
-            for (i, r) in [(2_u32, 0.13), (1, 0.19), (0, 0.30)] {
-                let v = u - 0.07 * f64::from(i);
+            for (i, (late, r)) in ICY.into_iter().enumerate() {
+                let v = u - late;
                 if v > 0.0 {
-                    let turn = 9.0 * v + f64::from(i);
-                    let seed = f.seed + u64::from(i);
+                    let turn = 9.0 * v + i as f64;
+                    let seed = f.seed + i as u64;
                     slab(arr, at(v), 0.5 * scale.rp, r * scale.rp, turn, cold, seed, scale.line, scale.room);
                 }
             }
