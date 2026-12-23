@@ -26,7 +26,7 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, OwnNote, Samples, event_is_str, event_number, noise_seed};
 use bf_sound::synth::{self, clip, noise};
 use bf_sound::traits::{Bed, Played, Sound};
-use bf_sound::voice::engine2::play::Play;
+use bf_sound::voice::engine2::play::{Play, Technique};
 
 use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
 
@@ -65,6 +65,20 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The scratch a written note asks for by its way of playing.
+    fn written(play: &Play) -> Option<Kind> {
+        Some(match play.technique {
+            Technique::Breath => Kind::Baby,
+            Technique::Slap => Kind::Chirp,
+            Technique::Flutter => Kind::Trans,
+            Technique::Shake => Kind::Scrib,
+            Technique::Growl => Kind::Tear,
+            Technique::KeyClick => Kind::Fwd,
+            Technique::BrushSweep => Kind::Backspin,
+            _ => return None,
+        })
+    }
+
     /// #31's names: `baby`, `chirp`, `trans`, `flare`, `tear`, `scrib`, `back`, `fwd`.
     pub fn named(name: &str) -> Option<Kind> {
         Some(match name {
@@ -453,8 +467,14 @@ impl Sound for TurntablesSound {
         Ok(())
     }
 
-    /// A written note is a stab of the decks, as its solo's notes are: short however long the note is written.
+    /// A written note is a stab of the decks, as its solo's notes are: short however long the note is written. A note
+    /// written with a way of playing (Bar Fight's strikes, `composer2::strikes`) is a scratch of its record instead, as
+    /// long as the note.
     fn written_note(&self, ctx: &MusicCtx, play: &Play, _cap: f64, _t: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        if let Some(kind) = Kind::written(play) {
+            let x = scratch(&self.record(ctx), kind, play.dur.max(0.1), 5);
+            return Some(Ok(Arc::from(x)));
+        }
         let m = play.midi.round() as i32;
         Some(self.stab(ctx, m, play.vel, py_min(0.3, play.dur)).map(Arc::from))
     }

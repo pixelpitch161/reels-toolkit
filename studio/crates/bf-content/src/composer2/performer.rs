@@ -684,6 +684,23 @@ impl Stage<'_> {
                             over: dur * 0.4,
                         });
                     }
+                    Way::Slide(cents) => {
+                        play.bend = Some(Bend {
+                            cents,
+                            at: 0.0,
+                            over: dur,
+                        });
+                    }
+                    Way::Hairpin(from, to) => play.swell = Some(Swell { from, to, over: dur }),
+                    Way::Plunger(from, to) => {
+                        play.mute = Mute::Plunger;
+                        play.expression = Some(Swell {
+                            from,
+                            to,
+                            over: dur * 0.8,
+                        });
+                    }
+                    Way::Wobble(cents, hz) => play.vibrato = Some(Vibrato { cents, hz, wait: 0.0 }),
                     Way::BendUp(cents) => {
                         // the string is plucked under the note and pushed up to it
                         play.midi -= cents / 100.0;
