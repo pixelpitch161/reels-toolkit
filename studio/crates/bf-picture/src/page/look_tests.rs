@@ -2642,7 +2642,7 @@ fn check_photo(m: &Match, request: bool) -> Option<Photo> {
             .map(|b| r - off_box(c, hud::shaded(*b)))
             .fold(deep, f64::max);
         let views = [-1.0, 0.0, 1.0].map(|f| pic.camera(t + f / f64::from(pic.fps())));
-        if views.iter().all(|v| v.2 == Z_KO) {
+        if views.iter().all(|v| v.2 >= Z_KO) {
             for (v, b) in views.iter().flat_map(|v| panels.iter().map(move |b| (v, b))) {
                 let (at, far) = seen(*v);
                 let off = off_box(at, hud::shaded(*b));
