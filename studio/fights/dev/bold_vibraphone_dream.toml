@@ -1,11 +1,11 @@
 format = 2
 app_version = "0.1.0"
-fighters = ["VIBRAPHONE", "PICCOLO"]
+fighters = ["VIBRAPHONE", "TUBA"]
 arena = "ring"
-handicap = [0.4, 1.0]
+handicap = [0.4, 0.7]
 dmg_scale = 1.0
 tempo_bpm = 140.0
-seed = 1
+seed = 20
 
 [pair_rules]
 rework = 2

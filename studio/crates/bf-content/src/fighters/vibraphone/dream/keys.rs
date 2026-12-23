@@ -432,7 +432,7 @@ impl Run {
             let (rx, up) = (lerp(8.0, 14.0 + 9.0 * w, go), (24.0 + 14.0 * w) * go);
             let c = (m.0, m.1 - up);
             let col = mix(LIT[0], ROSE[0], u);
-            hoop(arr, c, rx, 0.7 * rx, 3.4 * (1.0 - u) + 0.8, col);
+            hoop(arr, c, rx, 0.7 * rx, 4.2 * (1.0 - u) + 1.2, col);
         }
     }
 }

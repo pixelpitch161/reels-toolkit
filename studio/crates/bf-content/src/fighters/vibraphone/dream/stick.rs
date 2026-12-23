@@ -4,6 +4,7 @@
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
+use bf_picture::config::W;
 use bf_picture::img::Img;
 
 use super::super::act::{Pose, Scene};
@@ -18,7 +19,7 @@ use super::run::{CAP, HOME, LOOSE, POP, Run, SHAKEN};
 const BIG: f64 = 12.0;
 /// How long the stick is in the dream, from its butt to its tip, and how thick.
 const LONG: f64 = 158.0;
-const WIDE: f64 = 5.0;
+const WIDE: f64 = 6.4;
 /// Where the yarn head comes to lie, in the right corner, clear of the bars and of everybody's way.
 const LIES: W2 = [2.52, -2.6];
 /// Beats until it does.
@@ -146,7 +147,7 @@ impl Run {
         let b = self.beats(s.t);
         let up = pop((b - 1.0) / 1.1);
         let sets = ss(0.02, 0.5, self.dawn(s.t));
-        if b < 1.0 || sets >= 1.0 {
+        if b < 1.0 || sets >= 1.0 || self.wake <= self.at(1.0) {
             return;
         }
         let c = s.me_px();
@@ -303,7 +304,7 @@ impl Run {
         }
         // lit from above
         let up = if n.1 < 0.0 { 1.0 } else { -1.0 };
-        for (o, w, col) in [(0.0, WIDE, CANE[1]), (-1.5, 1.6, CANE[2]), (1.4, 1.8, CANE[0])] {
+        for (o, w, col) in [(0.0, WIDE, CANE[1]), (-1.9, 1.8, CANE[2]), (1.8, 2.2, CANE[0])] {
             let d = (n.0 * o * up, n.1 * o * up);
             for q in pts.windows(2) {
                 line(
@@ -327,8 +328,8 @@ impl Run {
         if self.holds(s.t) {
             // the collar where it went in
             let p = lerp_p(z, at(0.9), 0.25);
-            oval(arr, p, 5.2, 5.2, INK, 1.0);
-            oval(arr, p, 4.0, 4.0, CANE[0], 1.0);
+            oval(arr, p, 6.2, 6.2, INK, 1.0);
+            oval(arr, p, 5.0, 5.0, CANE[0], 1.0);
         }
     }
 
@@ -506,7 +507,7 @@ impl Run {
 
     /// When the cap is back on its mallet.
     fn cap_home(&self) -> f64 {
-        self.lets_go() + (1.7 * self.beat).max(0.5)
+        (self.lets_go() + (1.7 * self.beat).max(0.5)).min(self.awake())
     }
 
     /// Whether the cap is off its mallet.
@@ -537,7 +538,9 @@ impl Run {
             let at = if self.fly.is_some() {
                 px(s.cam(), self.fly.map_or(s.foe, |f| f.0), bf_picture::scene::R_BALL)
             } else {
-                px(s.cam(), s.was(1 - s.k, off), bf_picture::scene::R_BALL)
+                // (it may have been up in the air just then)
+                let up = self.lift(off - 0.04, self.poses.at(off - 0.04).foe_z);
+                px(s.cam(), s.was(1 - s.k, off), bf_picture::scene::R_BALL + up)
             };
             // (or it turns round in the air)
             let from = if off < self.at(CAP.1) {
@@ -545,13 +548,14 @@ impl Run {
             } else {
                 crown(at, r)
             };
-            return Some((
-                arc(from, hang(Self::rest(s)), 62.0, u),
-                1.0,
-                left,
-                -TAU * 2.0 * u * side,
-                false,
-            ));
+            // (with nobody left to hang it on it sails out of the picture)
+            let to = if self.lost && off >= self.ko {
+                let out = if left { W as f64 + 30.0 } else { -30.0 };
+                (out, from.1 + 40.0)
+            } else {
+                hang(Self::rest(s))
+            };
+            return Some((arc(from, to, 62.0, u), 1.0, left, -TAU * 2.0 * u * side, false));
         }
         if b < CAP.1 {
             let (at, th) = there(t);
@@ -589,8 +593,9 @@ impl Run {
         let side = if s.me_px().0 < e.0 { 1.0 } else { -1.0 };
         for i in 0..3 {
             let v = f64::from(i);
-            let u = (b - CAP.1 - 0.3 * v) / 1.25;
-            if !(0.0..1.0).contains(&u) {
+            let from = CAP.1 + 0.3 * v;
+            let u = (b - from) / 1.25;
+            if !(0.0..1.0).contains(&u) || self.at(from) >= self.lets_go() {
                 continue;
             }
             let c = (

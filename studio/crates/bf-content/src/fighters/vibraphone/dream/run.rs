@@ -174,6 +174,9 @@ impl Run {
     pub(super) fn risen(&self, i: usize, t: f64) -> f64 {
         let from = BAR0 + BAR_GAP * i as f64;
         let u = (self.beats(t) - from) / BAR_ON;
+        if self.at(from) >= self.wake {
+            return 0.0;
+        }
         // (broken off before it was there: it goes back from where it was)
         let gone = {
             let w = self.dawn(t) / 0.55 - 0.07 * i as f64;

@@ -251,8 +251,8 @@ impl Sky {
             return;
         }
         let rim = inside(cam);
-        let k = (1.0 - 0.6 * n) as f32;
-        let add = [6.0, 9.0, 27.0].map(|v| (v * n) as f32);
+        let k = (1.0 - 0.7 * n) as f32;
+        let add = [7.0, 10.0, 32.0].map(|v| (v * n) as f32);
         for (y, &(a, b)) in rim.iter().enumerate() {
             for x in (0..a).chain(b..W) {
                 let i = (y * W + x) * 3;

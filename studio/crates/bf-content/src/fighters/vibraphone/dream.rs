@@ -192,7 +192,14 @@ impl Act for Dream {
                 ..Ball::up(hop)
             });
         }
-        if !matches!(pose.does, 2 | 7) || t >= r.ko {
+        if r.fly.is_none() && (r.wake..r.wake + 0.24).contains(&t) && t <= r.ko {
+            // broken off with it up in the air: it comes down
+            let u = (t - r.wake) / 0.24;
+            let mut b = Ball::up(r.lift(t, self.poses.at(r.wake - 0.04).foe_z) * (1.0 - u * u));
+            b.near = 0.6;
+            return Some(b);
+        }
+        if !matches!(pose.does, 2 | 7) || t > r.ko {
             return None;
         }
         let mut b = Ball::up(r.lift(t, pose.foe_z));
@@ -246,13 +253,12 @@ impl Act for Dream {
                     let far = if foe.vis { Self::depth(s, 1 - s.k) } else { d };
                     out.push((d.max(far) + 0.06, STICK));
                 }
-                if s.t < r.ko || !r.lost {
-                    out.push((d + 0.04, MOON));
-                }
                 if r.night(s.t) >= 0.5 {
                     out.push((d - 0.03, FEET));
                 }
             }
+            // (whoever sat in it: the moon sets by itself)
+            out.push((Self::depth(s, s.k) + 0.04, MOON));
             if foe.vis && s.t < r.at(run::POP + 1.0) {
                 out.push((Self::depth(s, 1 - s.k) - 0.03, SLEEP));
             }
