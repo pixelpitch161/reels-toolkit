@@ -35,7 +35,7 @@ pub const LEAD: f64 = 3.0;
 const LEAD_HELD: f64 = 8.0;
 /// Where the ear tells one instrument from another, Hz.
 pub const SPEAKS: (f64, f64) = (300.0, 3000.0);
-/// How long the strike has to stand out: an eighth at a middling tempo.
+/// How long the strike has to stand out at the most: an eighth at a middling tempo.
 const HOLD: f64 = 0.25;
 /// The most of the blow the strike may be, and the least the kit may be, dB under the whole: the blow is a hit with
 /// a voice, not a loud note.
@@ -486,7 +486,10 @@ fn pieces<'a>(m: &Stereo, hits: &[&'a LateHit], strikes: &[Stereo; 2]) -> Vec<Pi
             let next = hits[i + 1..].iter().find(|h| h.strikes[k] && frames(h.t) > at);
             next.map_or(n, |h| frames(h.t))
         });
-        let known = known(hit, at, until, strikes, [&weighed, &speaks]);
+        // the strike stands out until the next sound falls: a pop's glass is a sound of its own
+        let next = hits[i + 1..].iter().map(|h| frames(h.t)).find(|&t| t > at);
+        let hold = frames(HOLD).min(next.map_or(n, |t| t - at)).max(frames(HOLD / 2.5));
+        let known = known(hit, at, until, hold, strikes, [&weighed, &speaks]);
         Piece { hit, at, until, known }
     };
     hits.iter().enumerate().map(piece).collect()
@@ -499,7 +502,7 @@ fn settled(m: &Stereo, pieces: &[Piece], strikes: &[Stereo; 2], rounds: usize) -
     let mut off = vec![0.0; pieces.len()];
     let mut g = heard::gain(loud::TARGET - heard::integrated(m));
     let of = |off: &[f64], g: f64| -> Vec<Gains> { pieces.iter().zip(off).map(|(p, &off)| p.gains(off, g)).collect() };
-    for round in 0..rounds {
+    for _ in 0..rounds {
         let gains = of(&off, g);
         let mut x = m.clone();
         ride(&mut x, curve(n, &ducks(pieces, &gains)).as_ref());
@@ -519,9 +522,16 @@ fn settled(m: &Stereo, pieces: &[Piece], strikes: &[Stereo; 2], rounds: usize) -
     (of(&off, g), g)
 }
 
-/// What there is to know of `hit` before any round: see [`Known`]. `bed` is the bed as the ear weighs it and in
-/// [`SPEAKS`].
-fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed: [&Stereo; 2]) -> Known {
+/// What there is to know of `hit` before any round: see [`Known`]. Its strike has `hold` frames to stand out in; `bed` is
+/// the bed as the ear weighs it and in [`SPEAKS`].
+fn known(
+    hit: &LateHit,
+    at: usize,
+    until: [usize; 2],
+    hold: usize,
+    strikes: &[Stereo; 2],
+    bed: [&Stereo; 2],
+) -> Known {
     let first = frames(hit.aim.over());
     // the filters settle over what follows the stretch measured: a piece is cut a little longer
     let long = first.max(frames(HOLD)) + frames(0.05);
@@ -547,7 +557,6 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], strikes: &[Stereo; 2], bed
     let (kw, sw) = (weigh(&kit), weigh(&strike));
     let (ks, ss) = (speech(&kit), speech(&strike));
     let bed = bed.map(|x| cut(x, at, x.len()));
-    let hold = frames(HOLD);
     // a stretch shorter than asked for is measured whole
     let own = |x: &[[f64; 2]], n: usize| inner(x, x, n.min(x.len()).max(1));
     // (a kit shorter than the stretch is silent for the rest of it)
@@ -647,9 +656,9 @@ mod tests {
     /// A tone of `hz` for `dur` seconds from `at`, in `n` frames, dying away.
     fn tone(n: usize, at: f64, dur: f64, hz: f64, level: f64) -> Stereo {
         let mut x = vec![[0.0; 2]; n];
-        for i in frames(at)..frames(at + dur).min(n) {
+        for (i, f) in x.iter_mut().enumerate().take(frames(at + dur)).skip(frames(at)) {
             let t = i as f64 / SRF - at;
-            x[i] = [level * dmath::sin(std::f64::consts::TAU * hz * t) * dmath::exp(-3.0 * t); 2];
+            *f = [level * dmath::sin(std::f64::consts::TAU * hz * t) * dmath::exp(-3.0 * t); 2];
         }
         x
     }

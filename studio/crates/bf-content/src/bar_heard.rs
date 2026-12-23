@@ -158,9 +158,9 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
         let Some(level) = t.level else { continue };
         let one = t.hit_bar() as f64 * score.bar;
         let side = usize::from(t.side);
-        // (a popped ball's glass falls a sixteenth after the blow; both sides strike the K.O.)
-        let pops = t.blows.iter().any(|b| b.pops > 0 && (b.t - one).abs() < 1e-6);
-        let long = if pops { eighth / 2.0 } else { eighth };
+        // (a ball's glass and a dome's falls a sixteenth after the blow; both sides strike the K.O.)
+        let glass = t.blows.iter().any(|b| (b.pops > 0 || b.dome) && (b.t - one).abs() < 1e-6);
+        let long = if glass { eighth / 2.0 } else { eighth };
         let struck = [0, 1].map(|k| k == side || score.is_ko(one));
         turns.push(TurnHeard {
             n: turn.n,

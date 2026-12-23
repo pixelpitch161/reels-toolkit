@@ -89,7 +89,7 @@ const OUT: f64 = -60.0;
 const EMPTY: f64 = -40.0;
 /// How loud the match is against itself, by how far into the fight a turn aims (up to this part of it, dB), and in its
 /// last turns (the [`BarTurn::loud`] of 1 and 2).
-const EARLY: [(f64, f64); 3] = [(0.15, -1.4), (0.35, -1.0), (0.55, -0.5)];
+const EARLY: [(f64, f64); 3] = [(0.15, -2.4), (0.35, -1.6), (0.55, -0.8)];
 const FINAL: [f64; 3] = [0.0, 0.8, 1.8];
 
 /// How long a cymbal rings, seconds: behind an ordinary blow, behind a special's.
