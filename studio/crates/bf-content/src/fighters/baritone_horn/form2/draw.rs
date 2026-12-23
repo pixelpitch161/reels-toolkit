@@ -263,3 +263,123 @@ pub(super) fn edge(arr: &mut Img<f32>, pts: &[P2], w: f64, col: V3, a: f64) {
         line(arr, pts[j], pts[(j + 1) % pts.len()], w, col, a);
     }
 }
+
+// ------------------------------------------------------------------ a small picture of its own
+
+/// A small picture of its own: a thing is put together on it out of flat shapes and then laid on the big one with one pixel of ink
+/// round all of it ([`Patch::inked`]), however its shapes overlap.
+pub(super) struct Patch {
+    x0: i64,
+    y0: i64,
+    w: i64,
+    h: i64,
+    px: Vec<Option<V3>>,
+}
+
+impl Patch {
+    /// Empty, `hw` pixels to each side of `c` and `hh` up and down.
+    pub(super) fn new(c: P2, hw: f64, hh: f64) -> Patch {
+        let ok = c.0.is_finite() && c.1.is_finite();
+        let (hw, hh) = if ok {
+            (hw.clamp(1.0, 400.0), hh.clamp(1.0, 400.0))
+        } else {
+            (1.0, 1.0)
+        };
+        let c = if ok { c } else { (-9.0, -9.0) };
+        let (x0, y0) = ((c.0 - hw).floor() as i64 - 2, (c.1 - hh).floor() as i64 - 2);
+        let (w, h) = ((2.0 * hw).ceil() as i64 + 5, (2.0 * hh).ceil() as i64 + 5);
+        Patch {
+            x0,
+            y0,
+            w,
+            h,
+            px: vec![None; (w * h) as usize],
+        }
+    }
+
+    fn i(&self, x: i64, y: i64) -> Option<usize> {
+        let (x, y) = (x - self.x0, y - self.y0);
+        (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize)
+    }
+
+    /// What is at a pixel of the big picture.
+    pub(super) fn get(&self, x: i64, y: i64) -> Option<V3> {
+        self.i(x, y).and_then(|i| self.px[i])
+    }
+
+    pub(super) fn set(&mut self, x: i64, y: i64, col: V3) {
+        if let Some(i) = self.i(x, y) {
+            self.px[i] = Some(col);
+        }
+    }
+
+    /// Only where something is already: a shade, a light, a pattern.
+    pub(super) fn on(&mut self, x: i64, y: i64, col: V3) {
+        if let Some(i) = self.i(x, y).filter(|&i| self.px[i].is_some()) {
+            self.px[i] = Some(col);
+        }
+    }
+
+    pub(super) fn fill(&mut self, pts: &[P2], col: V3) {
+        spans(pts, |x, y| self.set(x, y, col));
+    }
+
+    pub(super) fn fill_on(&mut self, pts: &[P2], col: V3) {
+        spans(pts, |x, y| self.on(x, y, col));
+    }
+
+    pub(super) fn oval(&mut self, c: P2, rx: f64, ry: f64, col: V3) {
+        round(c, rx, ry, |x, y, _| self.set(x, y, col));
+    }
+
+    pub(super) fn oval_on(&mut self, c: P2, rx: f64, ry: f64, col: V3) {
+        round(c, rx, ry, |x, y, _| self.on(x, y, col));
+    }
+
+    pub(super) fn line(&mut self, p: P2, q: P2, w: f64, col: V3) {
+        along(p, q, w, |x, y, _, _| self.set(x, y, col));
+    }
+
+    pub(super) fn line_on(&mut self, p: P2, q: P2, w: f64, col: V3) {
+        along(p, q, w, |x, y, _, _| self.on(x, y, col));
+    }
+
+    /// Every pixel of it that is something.
+    pub(super) fn each(&self, mut each: impl FnMut(i64, i64, V3)) {
+        for (i, c) in self.px.iter().enumerate() {
+            if let Some(c) = c {
+                each(self.x0 + i as i64 % self.w, self.y0 + i as i64 / self.w, *c);
+            }
+        }
+    }
+
+    /// Lays it on the picture as it is.
+    pub(super) fn lay(&self, arr: &mut Img<f32>, a: f64) {
+        self.each(|x, y, c| put(arr, x, y, c, a));
+    }
+
+    /// Lays it on the picture with a line of ink round it, and a light line round that when `edge` says so (a dark thing on a dark
+    /// floor).
+    pub(super) fn inked(&self, arr: &mut Img<f32>, edge: Option<V3>, a: f64) {
+        const NEXT: [(i64, i64); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let mut ink: Vec<(i64, i64)> = Vec::new();
+        for y in self.y0 - 1..=self.y0 + self.h {
+            for x in self.x0 - 1..=self.x0 + self.w {
+                if self.get(x, y).is_none() && NEXT.iter().any(|d| self.get(x + d.0, y + d.1).is_some()) {
+                    ink.push((x, y));
+                }
+            }
+        }
+        if let Some(col) = edge {
+            for &(x, y) in &ink {
+                for d in NEXT {
+                    put(arr, x + d.0, y + d.1, col, a);
+                }
+            }
+        }
+        for &(x, y) in &ink {
+            put(arr, x, y, INK, a);
+        }
+        self.lay(arr, a);
+    }
+}

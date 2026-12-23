@@ -15,6 +15,8 @@ use bf_picture::ui::DrawLog;
 
 mod act;
 mod bull;
+mod cape;
+mod cloth;
 mod draw;
 mod fence;
 mod finale;
@@ -31,11 +33,17 @@ use rose::Rose;
 use wear::{Costume, Dress};
 
 /// What it hands the painter.
-enum Item {
+enum What {
     /// Layer `.1` of its move `.0`.
     Act(usize, u32),
     /// What ball `.0` wears, behind it and in front of it.
     Wear(usize, bool),
+}
+
+/// The same with how deep it lies: what it covers is that deep then.
+struct Item {
+    what: What,
+    dz: f64,
 }
 
 /// The second form's look.
@@ -106,18 +114,18 @@ impl Form2 {
     /// What the enemy wears at the scene's moment: its ladder's costume, as the move that has it says.
     fn costume(&self, s: &Scene<'_>) -> Costume {
         let base = self.ole.wears(s);
-        self.acts(s.p, s.f.t)
-            .find_map(|a| a.costume(s, &base))
-            .unwrap_or(base)
+        self.acts(s.p, s.f.t).find_map(|a| a.costume(s, &base)).unwrap_or(base)
     }
 
     /// Draws what ball `kk` wears, behind it or in front of it.
     fn wear(&self, s: &Scene<'_>, kk: usize, front: bool, arr: &mut Img<f32>) {
         let st = &s.f.fs[kk];
         let own = kk == self.k;
-        let (c, at) = if own { (s.me_px(), s.me) } else { (s.foe_px(), s.foe) };
+        let (mut c, at) = if own { (s.me_px(), s.me) } else { (s.foe_px(), s.foe) };
         let r = (s.ball_r(at) + RING * 0.5) * st.scale;
         let k = (st.sx.unwrap_or(1.0), st.sy.unwrap_or(1.0));
+        // (a squashed ball stays on the floor)
+        c.1 += s.ball_r(at) * st.scale * (1.0 - k.1);
         if own {
             let d = self
                 .acts(s.p, s.f.t)
@@ -129,6 +137,33 @@ impl Form2 {
         }
     }
 
+    /// Everything it hands the painter, with how deep it lies.
+    fn items(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<Item> {
+        let s = self.scene(p, f);
+        let mut items: Vec<Item> = Vec::new();
+        // (the painter keeps the order of what lies equally deep)
+        for (i, a) in self.numbered(p, f.t) {
+            for (dz, layer) in a.layers(&s) {
+                items.push(Item {
+                    what: What::Act(i, layer),
+                    dz,
+                });
+            }
+        }
+        for kk in [self.k, 1 - self.k] {
+            if f.fs[kk].vis {
+                let d = Self::depth(f.cam, &f.fs[kk]);
+                for (dz, front) in [(d + 0.02, false), (d - 0.02, true)] {
+                    items.push(Item {
+                        what: What::Wear(kk, front),
+                        dz,
+                    });
+                }
+            }
+        }
+        items
+    }
+
     /// How deep ball `kk` is painted.
     fn depth(cam: &Cam, st: &BallState) -> f64 {
         cam.depth(&[to_world(st.p[0], st.p[1], st.paint_h.unwrap_or(R + st.lift))])[0] - st.air_bias
@@ -137,10 +172,7 @@ impl Form2 {
 
 impl Look for Form2 {
     fn setup(&mut self, p: &PictureCtx, k: usize) {
-        *self = Form2 {
-            k,
-            ..Form2::default()
-        };
+        *self = Form2 { k, ..Form2::default() };
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
             self.poses.read(e);
         }
@@ -245,22 +277,8 @@ impl Look for Form2 {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        let mut items: Vec<(f64, Payload)> = Vec::new();
-        let s = self.scene(p, f);
-        // (the painter keeps the order of what lies equally deep)
-        for (i, a) in self.numbered(p, f.t) {
-            for (d, layer) in a.layers(&s) {
-                items.push((d, Box::new(Item::Act(i, layer))));
-            }
-        }
-        for kk in [self.k, 1 - self.k] {
-            if f.fs[kk].vis {
-                let d = Self::depth(f.cam, &f.fs[kk]);
-                items.push((d + 0.02, Box::new(Item::Wear(kk, false))));
-                items.push((d - 0.02, Box::new(Item::Wear(kk, true))));
-            }
-        }
-        items
+        let boxed = |i: Item| -> (f64, Payload) { (i.dz, Box::new(i)) };
+        self.items(p, f).into_iter().map(boxed).collect()
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
@@ -269,14 +287,36 @@ impl Look for Form2 {
         };
         let s = self.scene(p, f);
         let mut arr = fr.array();
-        match *item {
-            Item::Act(i, layer) => self.all()[i].draw(&s, layer, &mut arr),
-            Item::Wear(kk, front) => self.wear(&s, kk, front, &mut arr),
+        match item.what {
+            What::Act(i, layer) => self.all()[i].draw(&s, layer, &mut arr),
+            What::Wear(kk, front) => self.wear(&s, kk, front, &mut arr),
         }
         // (`Frame::set_array` without its way through `f64`: there are up to a dozen of these a frame)
-        for (a, b) in arr.data.iter().zip(&mut fr.pil.data) {
-            *b = *a as u8;
+        let deep = (item.dz.abs() < 1e6).then_some(item.dz as f32);
+        for ((a, b), z) in arr
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(fr.pil.data.as_chunks_mut::<3>().0)
+            .zip(&mut fr.dep.data)
+        {
+            let new = a.map(|v| v as u8);
+            if new != *b {
+                *b = new;
+                if let Some(d) = deep {
+                    *z = d;
+                }
+            }
         }
+    }
+
+    fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
+        let s = self.scene(p, f);
+        self.acts(p, f.t)
+            .flat_map(|a| a.shadows(&s))
+            .map(|q| bf_picture::shadows::proj_point(&q, spot, 0.93))
+            .collect()
     }
 
     /// The end, over the finished ring, and what must shine through the low-health light.
@@ -339,8 +379,51 @@ impl Look for Form2 {
         }
     }
 
-    /// Where what is worn, or a cape, stands in front of a health ring (the rings are drawn after everything else).
-    fn before_rings(&self, _p: &PictureCtx, _f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
-        Vec::new()
+    /// Where what is worn, or a cape, stands in front of a health ring (the rings are drawn after everything else): where the
+    /// depth is that of something of ours that is nearer than the ring's ball.
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        let ours: Vec<f32> = self
+            .items(p, f)
+            .iter()
+            .filter(|i| i.dz.abs() < 1e6)
+            .map(|i| i.dz as f32)
+            .collect();
+        let s = self.scene(p, f);
+        // each ball: its middle, how far its ring reaches, how deep it is
+        let balls: Vec<(f64, f64, f64, f32)> = [(self.k, s.me_px(), s.me), (1 - self.k, s.foe_px(), s.foe)]
+            .into_iter()
+            .filter(|b| f.fs[b.0].vis)
+            .map(|(kk, c, at)| {
+                let st = &f.fs[kk];
+                let r = s.ball_r(at) * st.scale;
+                let y = c.1 + r * (1.0 - st.sy.unwrap_or(1.0));
+                (c.0, y, r + 11.0, Self::depth(f.cam, st) as f32)
+            })
+            .collect();
+        let mut out = Vec::new();
+        for &(cx, cy, r, d) in &balls {
+            let (x0, x1) = (
+                (cx - r).max(0.0) as usize,
+                ((cx + r).max(0.0) as usize).min(depth.w - 1),
+            );
+            let (y0, y1) = (
+                (cy - r).max(0.0) as usize,
+                ((cy + r).max(0.0) as usize).min(depth.h - 1),
+            );
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let z = depth.data[y * depth.w + x];
+                    // (a nearer ball's ring goes over it)
+                    let under = |b: &(f64, f64, f64, f32)| {
+                        let (dx, dy) = (x as f64 + 0.5 - b.0, y as f64 + 0.5 - b.1);
+                        b.3 < z && dx * dx + dy * dy < b.2 * b.2
+                    };
+                    if z < d && ours.contains(&z) && !balls.iter().any(under) {
+                        out.push(y * depth.w + x);
+                    }
+                }
+            }
+        }
+        out
     }
 }

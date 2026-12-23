@@ -402,6 +402,13 @@ impl Look for BaritoneHornLook {
         }
     }
 
+    fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
+        if self.form2.on {
+            return self.form2.shadows_free(p, f, spot);
+        }
+        Vec::new()
+    }
+
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         if self.form2.on {
             return self.form2.before_rings(p, f, depth);

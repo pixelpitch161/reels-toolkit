@@ -219,6 +219,11 @@ pub(super) trait Act: Send + Sync {
     /// Draws one of them.
     fn draw(&self, s: &Scene<'_>, layer: u32, arr: &mut Img<f32>) {}
 
+    /// What of it throws a shadow on the floor: flat pieces, their corners in the ring's world.
+    fn shadows(&self, s: &Scene<'_>) -> Vec<[V3; 4]> {
+        Vec::new()
+    }
+
     /// Over the finished picture (after the low-health light has dimmed it).
     fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, drawn: &[DrawnBall]) {}
 
