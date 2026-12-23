@@ -17,7 +17,7 @@ use bf_picture::page::strike::geom::{
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, up,
 };
 
 /// The show.
@@ -291,7 +291,7 @@ fn caterpillar(fx: &mut Fx, s: &Strike, noble: bool) {
         lerp(1.5, halt, u) + inch
     };
     // it bites and shakes what it has, as a terrier does a slipper
-    let holds = b >= 0.0 && b < 1.25;
+    let holds = (0.0..1.25).contains(&b);
     let shake = if holds {
         sin(TAU * 2.0 * b) * (1.0 - 0.5 * s.on(0.6, 1.25))
     } else {
@@ -662,7 +662,7 @@ fn polka(fx: &mut Fx, s: &Strike) {
                 0.32 * fade(t1, 0.18) - 0.5 * bump(s.on(2.0, 2.4)),
             ),
             squash: -0.2 * fade(t0, 0.14) - 0.34 * fade(t1, 0.18) - 0.3 * fade(t2, 0.14),
-            way: if b >= 1.0 && b < 1.6 { PI / 2.0 } else { 0.0 },
+            way: if (1.0..1.6).contains(&b) { PI / 2.0 } else { 0.0 },
             roll: dir * (-14.0 * ring(t0, 3.0, 0.3) + 110.0 * shoved),
             ..Pose::REST
         },
@@ -710,7 +710,7 @@ fn collar(fx: &mut Fx, at: (P, f64), r: (f64, f64), n: u32, turned: f64, long: i
     let edge = |i: u32| {
         let a = turned + f64::from(i) * TAU / f64::from(2 * n);
         let r = (r1 * long(a)).max(r0 + 0.05);
-        (a, if i % 2 == 0 { r } else { r - 0.12 * (r1 - r0) })
+        (a, if i.is_multiple_of(2) { r } else { r - 0.12 * (r1 - r0) })
     };
     let rim: Vec<P> = (0..2 * n).map(|i| polar(c, edge(i).0, edge(i).1 + 0.07)).collect();
     t.slab(&rim, PEARL);
@@ -882,6 +882,14 @@ fn whizz(s: &Strike, j: usize, c: P, u: f64) -> P {
     (c.0 + 1.1 * r * cos(a), c.1 + 0.85 * r * sin(a) - 0.8 * bump(u))
 }
 
+/// The blows of its balloons: the first one on each enemy. The others are none of theirs: a note that joins a chord, what a
+/// popped one left over, what a dome throws back.
+fn balloons(s: &Strike) -> Vec<&Blow> {
+    (s.blows.iter())
+        .filter(|q| q.ball != s.who && s.blows.iter().position(|o| o.ball == q.ball) == Some(q.i))
+        .collect()
+}
+
 /// LOW.
 fn full_bellows(fx: &mut Fx, s: &Strike) {
     let b = s.b;
@@ -903,12 +911,9 @@ fn full_bellows(fx: &mut Fx, s: &Strike) {
     let way = if s.side == 0 { 0.0 } else { PI };
     // the hoses, each with the air going through it like a mouse through a snake; each has a tap of its own, in the
     // order of where they go, so that they fan out
-    let slopes: Vec<f64> = s
-        .blows
-        .iter()
-        .map(|q| (q.at.1 - at.1) / dist(q.at, at).max(1.0))
-        .collect();
-    for (j, blow) in s.blows.iter().enumerate() {
+    let mine = balloons(s);
+    let slopes: Vec<f64> = mine.iter().map(|q| (q.at.1 - at.1) / dist(q.at, at).max(1.0)).collect();
+    for (j, blow) in mine.iter().enumerate() {
         let rank = slopes
             .iter()
             .enumerate()
@@ -979,7 +984,7 @@ fn full_bellows(fx: &mut Fx, s: &Strike) {
         }
     }
     // the enemies
-    for (j, blow) in s.blows.iter().enumerate() {
+    for (j, blow) in mine.iter().enumerate() {
         let start = 0.5 * blow.slot as f64;
         if blow.shielded || blow.popped && b >= start {
             continue;
@@ -1049,7 +1054,7 @@ fn swollen(s: &Strike) -> f64 {
 
 /// What it leaves: the ways the balloons took, in dots, as one draws a fly's.
 fn loops(fx: &mut Fx, s: &Strike) {
-    for (j, blow) in s.blows.iter().enumerate() {
+    for (j, blow) in balloons(s).into_iter().enumerate() {
         if blow.popped || blow.shielded || !fx.seen(blow.at, 5.0) {
             continue;
         }

@@ -779,12 +779,21 @@ fn dribble(fx: &mut Fx, s: &Strike) {
 /// How big the boot is that does them.
 const BIG: f64 = 1.2;
 
+/// Its kicks: the first blow on each of its five eighths. The others are none: a note that joins a chord, what a popped ball
+/// left over, what a dome throws back.
+fn kicks_of(s: &Strike) -> Vec<&Blow> {
+    (0..5)
+        .filter_map(|slot| s.blows.iter().find(|q| q.slot == slot && q.ball != s.who))
+        .collect()
+}
+
 /// LOW.
 fn kick_ups(fx: &mut Fx, s: &Strike) {
     let b = s.b;
     let dir = s.dir();
     // its kicks, when and where: each falls on the nearest other enemy that still stands
-    let mut kicks: Vec<(f64, P)> = s.blows.iter().map(|q| (beat_of(q), q.at)).collect();
+    let mine = kicks_of(s);
+    let mut kicks: Vec<(f64, P)> = mine.iter().map(|q| (beat_of(q), q.at)).collect();
     if kicks.is_empty() {
         kicks = (0..5).map(|i| (0.5 * f64::from(i), s.to)).collect();
     }
@@ -833,11 +842,12 @@ fn kick_ups(fx: &mut Fx, s: &Strike) {
         let q = along(start, first, land);
         fx.dust((q.0, q.1 + 1.0), 1.0, (hops * u).fract(), s.seed + (hops * u) as u64);
     }
-    stars(fx, s, 1.5, |q| (q.at.0, q.at.1 + 0.95));
+    let kicked = |q: &Blow| mine.iter().any(|k| k.i == q.i);
+    stars(fx, s, 1.5, |q| if kicked(q) { (q.at.0, q.at.1 + 0.95) } else { q.rim });
     // the enemies: each is in the air until the boot is back under it
-    for (i, q) in s.blows.iter().enumerate() {
+    for (i, &q) in mine.iter().enumerate() {
         let t0 = beat_of(q);
-        let next = s.blows[i + 1..].iter().find(|o| o.ball == q.ball).map(beat_of);
+        let next = mine[i + 1..].iter().find(|o| o.ball == q.ball).map(|o| beat_of(o));
         if b < t0 || next.is_some_and(|t1| b >= t1) || q.popped || q.shielded {
             continue;
         }
@@ -898,45 +908,32 @@ fn at_us(fx: &mut Fx, s: &Strike, q: &Blow, volley: f64) {
         },
     );
     if b >= splat {
-        // the glass of the screen: it cracks where it was hit, and there is a smear where it slid
+        // the glass of the screen cracks where it was hit: a star of thin lines, and some across from one to the next
         let a = 1.0 - seg(b, drops, drops + 0.35);
         let o = (c.0 + 0.3 * dir, c.1 - 1.7);
-        if a > 0.0 {
-            for i in 0..9u64 {
-                let ang = i as f64 * TAU / 9.0 + 0.3 * rnd2(s.seed, i);
-                let l = 3.3 + 1.9 * rnd(s.seed, 20 + i);
-                let grown = eo(seg(hits, 0.0, 0.07));
-                let knee = off(o, ang, 0.62 * l * grown, 0.35 * rnd2(s.seed, 40 + i));
-                fx.band(
-                    9.0,
-                    vec![
-                        (polar(o, ang, 2.3), 0.09 * a),
-                        (knee, 0.06 * a),
-                        (polar(o, ang + 0.05, l * grown), 0.015),
-                    ],
-                    WHITE,
-                    0.0,
-                    true,
-                    a,
-                );
-            }
-            for side in [-1.0, 1.0] {
-                let x = o.0 + side * 2.5;
-                fx.band(
-                    9.0,
-                    vec![
-                        ((x, o.1 - 0.4), 0.02),
-                        ((x + 0.08 * side, o.1 + 1.1 * slides), 0.06 * a * slides),
-                        ((x, o.1 - 0.2 + 2.1 * slides), 0.03),
-                    ],
-                    WHITE,
-                    0.0,
-                    true,
-                    0.9 * a * slides,
-                );
-            }
+        let grown = eo(seg(hits, 0.0, 0.07));
+        let ang = |i: u64| i as f64 * TAU / 9.0 + 0.3 * rnd2(s.seed, i % 9);
+        for i in 0..9 {
+            let l = (3.6 + 1.8 * rnd(s.seed, 20 + i)) * grown;
+            let line: Vec<(P, f64)> = (0..=5u64)
+                .map(|j| {
+                    let u = j as f64 / 5.0;
+                    let jag = 0.2 * rnd2(s.seed, 40 + 6 * i + j) * bump(u);
+                    (off(o, ang(i), lerp(0.25, l, u), jag), lerp(0.045, 0.014, u))
+                })
+                .collect();
+            fx.band(9.0, line, WHITE, 0.0, false, 0.9 * a);
         }
-        fx.star(up(o, 9.5), 4.2, SHOE_HI, hits, s.seed + 3);
+        for (i, r) in [(0, 1.7), (1, 2.6), (3, 2.0), (4, 2.9), (6, 1.8), (7, 2.5)] {
+            let across = vec![
+                (polar(o, ang(i), r * grown), 0.022),
+                (polar(o, 0.5 * (ang(i) + ang(i + 1)), 0.9 * r * grown), 0.03),
+                (polar(o, ang(i + 1), 1.08 * r * grown), 0.022),
+            ];
+            fx.band(9.0, across, WHITE, 0.0, false, 0.8 * a);
+        }
+        // (behind the ball, which is as big as the screen)
+        fx.star(up(o, LOW), 4.3, SHOE_HI, hits, s.seed + 3);
     }
     if b >= drops + 0.4 {
         fx.dust(c, 1.9, seg(b, drops + 0.4, drops + 1.1), s.seed + 5);
@@ -947,7 +944,7 @@ fn at_us(fx: &mut Fx, s: &Strike, q: &Blow, volley: f64) {
 fn studs(fx: &mut Fx, s: &Strike) {
     let dir = s.dir();
     let col = mix(INK, EARTH_LO, 0.5);
-    for q in &s.blows {
+    for q in kicks_of(s) {
         let (i, c) = (q.i as u64, q.at);
         let u = seg(s.b, beat_of(q), beat_of(q) + 0.2);
         if u <= 0.0 || !fx.seen(c, 4.0) {

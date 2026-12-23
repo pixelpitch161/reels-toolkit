@@ -17,7 +17,7 @@ use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
+    Act, Blow, Col, Fx, Hit, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
 };
 
 /// The show.
@@ -424,13 +424,15 @@ fn game(s: &Strike) -> Game {
     let a = best(&|_| true);
     let c = best(&|x| cos(x - a) < -0.3);
     let holes = [polar(home, a, APART), polar(home, c, APART), home];
-    let popped = s.blows.iter().find(|b| b.popped).map(|b| 0.5 * b.slot as f64);
+    // (what a popped ball left over flies on to another one: no mallet's blow)
+    let mine: Vec<&Blow> = s.blows.iter().filter(|b| Some(b.ball) == ball).collect();
+    let popped = mine.iter().find(|b| b.popped).map(|b| 0.5 * b.slot as f64);
     let pops = popped.unwrap_or(99.0);
-    let domed = s.blows.iter().any(|b| b.shielded);
+    let domed = mine.iter().any(|b| b.shielded);
     let whacks = (s.shots.iter().take(3).enumerate())
         .map(|(k, shot)| {
             let beat = lands(s, shot);
-            let hits = s.blows.iter().any(|b| (0.5 * b.slot as f64 - beat).abs() < 0.1);
+            let hits = mine.iter().any(|b| (0.5 * b.slot as f64 - beat).abs() < 0.1);
             let at = if shot.on == On::Note && !hits {
                 shot.at(1.0).0
             } else if domed && k == 0 || (beat - pops).abs() < 0.1 {
@@ -896,6 +898,10 @@ fn dead_stroke(fx: &mut Fx, s: &Strike) {
         .map_or(s.shots.first().map_or(s.to, |q| q.at(1.0).0), |q| q.at);
     let rope = Rope::of(s, c);
     let stays = !s.given.iter().any(|g| g.what == Wear::Frozen);
+    // (what comes after its boop is none of the sloth's: a note that joins a chord, what a popped ball left over)
+    for q in s.blows.iter().skip(1).filter(|q| q.landed()) {
+        fx.star(up(q.rim, MID + 1.0), 1.1, YARN_HI, q.now, s.seed + q.i as u64);
+    }
     // the rope: it is pulled out of the staff, and let go again
     let (go, end) = if stays { (3.3, 3.8) } else { (1.35, 1.9) };
     let out = eio(s.on(-4.0, -3.45));
@@ -1168,7 +1174,9 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
         .1;
     let slam = (free, toy.row(i0));
     // the beats it strikes on, a few bars further up each time; and then it runs all the way down
-    let mut beats: Vec<f64> = s.blows.iter().map(|q| 0.5 * q.slot as f64).collect();
+    // (what comes later is none of its own: a note that joins a chord, what a popped ball left over)
+    let mine: Vec<&Blow> = s.blows.iter().filter(|q| q.slot < 4 && q.ball != s.who).collect();
+    let mut beats: Vec<f64> = mine.iter().map(|q| 0.5 * q.slot as f64).collect();
     beats.dedup();
     if beats.is_empty() {
         beats = vec![0.0, 0.5, 1.0, 1.5];
@@ -1217,7 +1225,7 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
             }
         }
         // and under every ball that comes down on it
-        for q in s.blows.iter().filter(|q| toy.under(q.at) == i && q.landed()) {
+        for q in mine.iter().filter(|q| toy.under(q.at) == i && q.landed()) {
             lit += fade(q.age, 0.35);
             h -= 0.26 * fade(q.age, 0.14);
         }
@@ -1225,8 +1233,10 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
     }
     // the balls: thrown up by every blow, down on the next one, and after the last one high up and over
     for o in &s.foes {
-        let own: Vec<_> = s.blows.iter().filter(|q| q.ball == o.ball && q.landed()).collect();
-        let Some(&q) = own.last() else {
+        let ball = o.ball;
+        let its = || mine.iter().filter(move |q| q.ball == ball);
+        let had = its().filter(|q| q.landed()).count();
+        let Some(q) = its().take(had).last() else {
             // (one that nothing hits hops along)
             let hop = beats.iter().map(|&t| bump(s.on(t + 0.03, t + 0.4))).sum::<f64>();
             fx.pose(
@@ -1242,16 +1252,12 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let t0 = 0.5 * q.slot as f64;
-        let next = s.blows.iter().find(|p| p.ball == o.ball && p.slot > q.slot);
+        let next = its().nth(had);
         let t1 = next.map_or(t0 + 1.25, |p| 0.5 * p.slot as f64);
         let (v, again) = (s.on(t0, t1), s.on(t1, t1 + 0.45));
-        let high = if next.is_some() {
-            1.9 + 0.35 * own.len() as f64
-        } else {
-            5.4
-        };
+        let high = if next.is_some() { 1.9 + 0.35 * had as f64 } else { 5.4 };
         let turn = if next.is_some() { 0.0 } else { 360.0 * eio(v) };
-        let sway = if own.len() % 2 == 0 { 14.0 } else { -14.0 };
+        let sway = if had % 2 == 0 { 14.0 } else { -14.0 };
         fx.pose(
             o.ball,
             Pose {
