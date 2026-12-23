@@ -121,8 +121,8 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
         fx.flash(
             up(touch, 1.9),
             col,
-            1.3 * (0.6 + 0.3 * size as f64) * hit.light,
-            0.85 * far,
+            2.2 * (0.6 + 0.3 * size as f64) * hit.light,
+            far,
             b.now,
         );
         fx.shock(b.at, far, seg(b.age, 0.0, 0.34), col);

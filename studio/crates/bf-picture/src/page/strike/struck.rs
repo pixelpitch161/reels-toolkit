@@ -34,8 +34,9 @@ const GLOW_K: f64 = 0.7;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Lamp {
     at: [f64; 3],
-    /// Its colour with its strongest channel at 1.
+    /// Its colour with its strongest channel at 1: as it shines on glass, and deeper, as it colours the bright paper.
     unit: V3,
+    deep: V3,
     k: f64,
     r: f64,
 }
@@ -43,9 +44,11 @@ pub(crate) struct Lamp {
 impl Lamp {
     pub(super) fn of(l: &Light, u: f64) -> Lamp {
         let top = l.col[0].max(l.col[1]).max(l.col[2]).max(1.0);
+        let unit = l.col.map(|c| (c / top).clamp(0.0, 1.0));
         Lamp {
             at: [l.at.0 * u, l.at.1 * u, l.at.2 * u],
-            unit: l.col.map(|c| c / top),
+            unit,
+            deep: unit.map(|c| bf_core::dmath::pow(c, 1.7)),
             k: l.k,
             r: l.r * u,
         }
@@ -126,7 +129,7 @@ impl Struck {
             }
             let m = w / (1.0 + w);
             let bright = 0.62 * (0.299 * light[0] + 0.587 * light[1] + 0.114 * light[2]) + 0.64;
-            std::array::from_fn(|c| light[c] * (1.0 - m) + lamp.unit[c] * bright * m)
+            std::array::from_fn(|c| light[c] * (1.0 - m) + lamp.deep[c] * bright * m)
         })
     }
 
