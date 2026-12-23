@@ -407,7 +407,7 @@ impl Engine {
             }
             Command::ScanLibrary { root } => self.scan_library(root),
             Command::OpenFight { .. } | Command::OpenFightText { .. } => {
-                let draft = self.starting_draft();
+                let draft = Box::new(self.starting_draft());
                 let title = format!("{}, seed {OPENED_SEED}", self.versus(&draft.fighters));
                 self.side.emit(Event::FightOpened { draft, title });
             }
@@ -1997,7 +1997,7 @@ mod tests {
             assert_eq!(events.len(), 1, "{events:?}");
             match &events[0] {
                 Event::FightOpened { draft, title } => {
-                    assert_eq!(*draft, starting);
+                    assert_eq!(**draft, starting);
                     assert_eq!(title, "Flute vs Trombone, seed 18433");
                 }
                 other => panic!("{other:?}"),

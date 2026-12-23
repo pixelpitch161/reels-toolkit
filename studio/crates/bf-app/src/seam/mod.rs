@@ -351,8 +351,9 @@ pub enum Event {
         folder: PathBuf,
         cover: Frame,
     },
+    /// The fight of an opened fight file, as a draft (boxed: inline it made this variant far bigger than the next).
     FightOpened {
-        draft: Draft,
+        draft: Box<Draft>,
         title: String,
     },
     /// ffmpeg's description, or why it was not found.

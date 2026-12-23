@@ -843,7 +843,7 @@ where
         move |ctx| {
             let answer = match read() {
                 Ok((ff, text)) => Event::FightOpened {
-                    draft: draft_of(&ff, &text),
+                    draft: Box::new(draft_of(&ff, &text)),
                     title: title_of(&ff),
                 },
                 Err(text) => problem(text),

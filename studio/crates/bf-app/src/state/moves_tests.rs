@@ -29,7 +29,7 @@ pub(super) fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
     let folder = s.vm.library.entries[0].folder.clone();
     s.dispatch(Action::Reopen(folder));
     s.apply(Event::FightOpened {
-        draft: file.clone(),
+        draft: Box::new(file.clone()),
         title: "A fight file".to_string(),
     })
 }

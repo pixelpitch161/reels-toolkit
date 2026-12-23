@@ -636,7 +636,7 @@ fn ring(dice: &mut Dice) -> Grid {
 fn runway(dice: &mut Dice) -> Grid {
     let w = dice.from(6, 8);
     let (back, run, end) = (dice.from(2, 3), dice.from(2, 4), dice.from(2, 3));
-    let (narrow, wide) = if w % 2 == 0 {
+    let (narrow, wide) = if w.is_multiple_of(2) {
         (2, dice.one_of(&[4, 6]))
     } else {
         (dice.one_of(&[1, 3]), dice.one_of(&[3, 5]))
