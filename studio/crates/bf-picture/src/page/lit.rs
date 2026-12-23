@@ -10,7 +10,7 @@
 //!
 //! - [`World::backdrop`]: the lit page pass, the page and the place round it lit per pixel and dithered in steps of 5
 //!   as Boxing's canvas is. What stands on the counter is drawn first ([`Stands`]) and the pixels it takes are
-//!   done. The paper's colours before light are the bare page's, bitten and scorched, and marked ([`Unlit`]); its edge
+//!   done, but where the page shows through clear glass. The paper's colours before light are the bare page's, bitten and scorched, and marked ([`Unlit`]); its edge
 //!   is bevelled. The cover stands on it in relief ([`super::relief`]): its ink raised to its height, its normal leaning
 //!   down its slope, glossy, singed near the bites, with a dark line round it and, where its rim faces a light, a lit
 //!   one; on the paper round it its shadow, cast away from the lamp, and its ambient occlusion. A fresh bite's ember
@@ -265,7 +265,7 @@ impl<'a> World<'a> {
         for sy in 0..H {
             for sx in 0..W {
                 let (x, y) = middle(sx, sy);
-                if on_page(x, y) && stands.at(sx, sy).is_none() && !unlit.covered(sx, sy) {
+                if on_page(x, y) && !stands.hides(sx, sy) && !unlit.covered(sx, sy) {
                     let (bx, by) = swell(sx, sy).map_or((0.0, 0.0), |s| s.by);
                     inked[sy * W + sx] = on_page(x + bx, y + by) && unlit.fields.ink(x + bx, y + by);
                 }
@@ -280,7 +280,8 @@ impl<'a> World<'a> {
         };
         for sy in 0..H {
             for sx in 0..W {
-                if let Some(c) = stands.at(sx, sy) {
+                let stood = stands.at(sx, sy);
+                if let Some((c, _)) = stood.filter(|_| stands.hides(sx, sy)) {
                     arr.px_mut(sx, sy).copy_from_slice(&c);
                     continue;
                 }
@@ -337,6 +338,10 @@ impl<'a> World<'a> {
                 let (glow, rim) = (ground.glow(sx, sy), self.lamp.rim(x, y, view.2));
                 for (c, v) in col.iter_mut().enumerate() {
                     *v += glow[c] + CONE_LINE[c] * rim;
+                }
+                if let Some((c, through)) = stood {
+                    // clear glass over it
+                    col = std::array::from_fn(|k| col[k] * f64::from(through) + f64::from(c[k]));
                 }
                 let bayer = BAYER[sy % 4][sx % 4];
                 for (o, c) in arr.px_mut(sx, sy).iter_mut().zip(knee(col)) {

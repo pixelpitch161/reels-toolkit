@@ -154,6 +154,19 @@ fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), up: f64, turn: f64, lit:
     layer.outline();
 }
 
+/// A lump of ice seen from above, `half` as wide as its sides are long: its colour at (`u`, `v`) from its middle, along its
+/// sides; `None` beside it.
+pub(super) fn lump(u: f64, v: f64, half: f64, bayer: f64) -> Option<Rgb> {
+    let far = u.abs().max(v.abs());
+    (far < half).then(|| {
+        if far > half - 1.0 {
+            ICE_EDGE[usize::from(u + v >= 0.0)]
+        } else {
+            tone(&ICE, 0.62 - 0.3 * (u + v) / (2.0 * half), bayer)
+        }
+    })
+}
+
 /// A short glass of the fizz `drink` with two lumps of ice at `at`, held `up` over the counter, in the light `t`; `ring`
 /// (0 to 1) is how strongly the drink rings from a blow, `out` how far its rings have run.
 pub(super) fn short(
@@ -198,14 +211,7 @@ pub(super) fn short(
             let (ox, oy) = (dmath::cos(1.7 * a) * s.r * 0.32, dmath::sin(1.7 * a) * s.r * 0.30);
             let (ca, sa) = (dmath::cos(a), dmath::sin(a));
             let (u, v) = ((s.dx - ox) * ca + (s.dy - oy) * sa, (s.dy - oy) * ca - (s.dx - ox) * sa);
-            let (far, half) = (u.abs().max(v.abs()), s.r * 0.27);
-            if far < half {
-                c = if far > half - 1.0 {
-                    ICE_EDGE[usize::from(u + v >= 0.0)]
-                } else {
-                    tone(&ICE, 0.62 - 0.3 * (u + v) / (2.0 * half), bayer)
-                };
-            }
+            c = lump(u, v, s.r * 0.27, bayer).unwrap_or(c);
         }
         by(if s.q > 0.80 { times(c, 0.55) } else { c }, lit)
     };

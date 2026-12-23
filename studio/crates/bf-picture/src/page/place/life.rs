@@ -1,9 +1,12 @@
 //! How the things on the counter move, from the match's record alone: a little on the beat while somebody aims, so
 //! nothing before the page stands dead; what a blow does to them: the small things hop and come down where they lay, the
-//! drinks ring, the hands fly open; and after the K.O. the hands pound the counter on the beat.
+//! drinks ring, the hands fly open; and after the K.O. the hands on the winner's side of the counter pound it on the
+//! beat.
 
 use super::super::lamp::blow;
 use super::super::lit::World;
+use super::PAGE;
+use super::front::HANDS;
 use super::hands::Move;
 use crate::config::ease;
 use bf_core::dmath;
@@ -31,8 +34,9 @@ const POUND: f64 = 24.0;
 pub(super) struct Life {
     /// Beats since the match's first turn.
     beat: f64,
-    /// How much the hands pound, 0 to 1: only after the K.O.
+    /// How much the hands pound, 0 to 1: only after the K.O.; and the side that won it, 0 or 1.
     cheer: f64,
+    wins: Option<usize>,
     /// The blows still felt: how long ago each was (seconds), how hard (0 to 1), and whether it was the K.O.
     blows: Vec<(f64, f64, bool)>,
 }
@@ -57,6 +61,7 @@ impl Life {
         Life {
             beat: (p - first) * beat,
             cheer: m.t_ko.map_or(0.0, |t| ease((p - t) * beat - 1.0)),
+            wins: m.winner.map(|side| side.index()),
             blows,
         }
     }
@@ -110,8 +115,11 @@ impl Life {
         }
         let beat = self.beat + 0.5 * (i / 3) as f64;
         if self.cheer > 0.0 {
+            // (who sits left of the middle is for side A, who sits right of it for side B: the losers' lie still)
+            let side = usize::from(HANDS[i].at.0 > PAGE.0 / 2.0);
+            let pounds = if self.wins == Some(side) { self.cheer } else { 0.0 };
             let u = beat - beat.floor();
-            return (Move::Still, POUND * self.cheer * dmath::sin(dmath::PI * u));
+            return (Move::Still, POUND * pounds * dmath::sin(dmath::PI * u));
         }
         // a finger's lift round the beat `at` of every `of`, `long` beats each way
         let near = |at: f64, of: f64, long: f64| {

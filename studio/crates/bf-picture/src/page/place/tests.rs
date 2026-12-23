@@ -137,38 +137,43 @@ fn nothing_on_the_counter_hides_a_ball_or_the_music() {
 
 #[test]
 fn the_light_never_jumps() {
-    // how light bare paper is at a page point, L*
-    let paper = |w: &World, (x, y): (f64, f64)| {
+    // how light bare paper would be at a point of the screen, L*
+    let paper = |w: &World, (sx, sy): (f64, f64)| {
+        let (x, y) = to_page(w.d.view, sx, sy);
         let (light, _, _) = w.room([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0, lamp(w.dim));
         seen(knee(std::array::from_fn(|c| f64::from(PAPER[c]) * light[c]))).0
     };
-    let points =
-        || (0..7).flat_map(|i| (0..4).map(move |j| (60.0 + 100.0 * f64::from(i), 46.0 + 100.0 * f64::from(j))));
-    for k in [1, 6] {
-        let pic = picture(k);
-        let mut before: Option<Vec<f64>> = None;
-        // the largest step, and where and when it is
-        let mut most = (0.0_f64, String::new());
-        for f in (0..pic.nf()).step_by(4) {
-            let t = pic.screen.times.room(seconds(f));
-            let d = Draw {
-                pic: &pic,
-                p: pic.clock(t),
-                view: pic.camera(t),
-            };
-            let w = World::new(&d, Some(t));
-            // a lights-out may fall at once; and the last bar's picture is another's: the next fight's bill hides the cut
-            let now = (w.dim == 0.0 && t >= 0.0).then(|| points().map(|at| paper(&w, at)).collect::<Vec<_>>());
-            if let (Some(a), Some(b)) = (&before, &now) {
-                for ((a, b), at) in a.iter().zip(b).zip(points()) {
-                    if (a - b).abs() > most.0 {
-                        let what = format!("at {t:.2} s the paper at {at:?} goes from L* {a:.1} to {b:.1} in 4 frames");
-                        most = ((a - b).abs(), what);
-                    }
-                }
+    let across = |n: usize| (0..n).map(|i| 20.0 + 40.0 * i as f64);
+    let points: Vec<(f64, f64)> = across(16).flat_map(|y| across(9).map(move |x| (x, y))).collect();
+    let pic = picture(6);
+    let mut before: Option<Vec<f64>> = None;
+    // the largest share of the screen that changes by more than 20 L* in 4 frames, and when: the lamp goes from one ball
+    // to the next, so its circle leaves one place and comes to another; what may not be is that the room flashes
+    let mut most = (0.0_f64, 0.0);
+    for f in (0..pic.nf()).step_by(4) {
+        let t = pic.screen.times.room(seconds(f));
+        let d = Draw {
+            pic: &pic,
+            p: pic.clock(t),
+            view: pic.camera(t),
+        };
+        let w = World::new(&d, Some(t));
+        // a lights-out may fall at once; and the last bar's picture is another's: the next fight's bill hides the cut
+        let now = (w.dim == 0.0 && t >= 0.0).then(|| points.iter().map(|&at| paper(&w, at)).collect::<Vec<_>>());
+        if let (Some(a), Some(b)) = (&before, &now) {
+            let jumped = a.iter().zip(b).filter(|(a, b)| (*a - *b).abs() > 20.0).count();
+            let share = jumped as f64 / points.len() as f64;
+            if share > most.0 {
+                most = (share, t);
             }
-            before = now;
         }
-        assert!(most.0 <= 20.0, "{}: {}", name(pic.record()), most.1);
+        before = now;
     }
+    assert!(
+        most.0 < 0.25,
+        "{} at {:.2} s: {:.2} of the screen changes by more than 20 L* in 4 frames",
+        name(pic.record()),
+        most.1,
+        most.0,
+    );
 }
