@@ -22,7 +22,6 @@
 //! sixteenth note, then catches up over the next. The music and the camera run on.
 
 use bf_core::dmath;
-use bf_dive::clock::VIDEO;
 use bf_dive::kit::Slot;
 
 use super::banner::TOP_BAR;
@@ -1274,15 +1273,16 @@ pub fn picture_time(cues: &Cues, t: f64) -> f64 {
 mod tests {
     use std::sync::OnceLock;
 
-    use bf_dive::clock::{Clock, KO_WINDOW};
+    use bf_dive::clock::{Clock, KO_WINDOW, VIDEO};
     use bf_dive::kit::KITS;
     use bf_dive::lineup::{Kind as MatchKind, Start};
     use bf_dive::play::run;
     use bf_dive::record::{How, Match, What};
     use bf_dive::setup::{Pick, Setup};
-    use bf_dive::stage::{LARGEST, READY, StageMap};
+    use bf_dive::stage::READY;
 
     use super::super::cue::{Exit, Extras, Jump, Step};
+    use super::super::geo::tests::own;
     use super::*;
 
     /// What the picture plays of `m`, as far as the camera asks: the steps, the hits with their ways, the knock-outs.
@@ -1343,14 +1343,13 @@ mod tests {
                         act.does.push(hit(t, who, vec![here[who]]));
                     }
                     What::Out { who, by } => {
-                        let (c, r) = (f64::from(here[who].c), f64::from(here[who].r));
-                        let left = 2.0 * c < f64::from(geo.cols);
-                        let to = (if left { -1.35 } else { f64::from(geo.cols) + 0.35 }, r + 0.1);
+                        let from = (f64::from(here[who].c), f64::from(here[who].r));
+                        let to = off_the_stage(geo, from, &cues.extras.jumps);
                         let lands = t + 1.5 * clock.beat();
                         cues.extras.jumps.push(Jump {
                             who,
                             t: (t + 0.12 * clock.beat(), lands),
-                            from: (c, r),
+                            from,
                             to,
                             lift: 1.2,
                             turns: 1.0,
@@ -1366,6 +1365,28 @@ mod tests {
             }
         }
         cues
+    }
+
+    /// The nearest place in the crowd to square `q` where nobody lies yet, rather not in front of the stage.
+    fn off_the_stage(geo: &Geo, q: (f64, f64), lie: &[Jump]) -> (f64, f64) {
+        let (w, h) = (i32::from(geo.cols), i32::from(geo.rows));
+        let round = (0..=h).flat_map(|r| (-1..=w).map(move |c| (c, r)));
+        let free = round.filter(|&(c, r)| !geo.on(c, r) && (r < h || (0..w).contains(&c)));
+        let places = free.map(|(c, r)| {
+            let aside = if c < 0 {
+                -0.35
+            } else {
+                0.35 * f64::from(u8::from(c >= w))
+            };
+            let to = (f64::from(c) + aside, f64::from(r) + if r >= h { 0.35 } else { 0.1 });
+            let far = |p: (f64, f64)| dmath::hypot(p.0 - to.0, p.1 - to.1);
+            let taken = lie.iter().any(|j| far(j.to) < 1.2);
+            (
+                far(q) + if taken { 4.0 } else { 0.0 } + if r >= h { 1.2 } else { 0.0 },
+                to,
+            )
+        });
+        places.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1
     }
 
     /// A fight, with its stage and its camera.
@@ -1387,8 +1408,7 @@ mod tests {
         }
     }
 
-    /// Fights of every kind, on every ready stage, the plain ones and the largest of one's own, at slow, usual and fast
-    /// tempos.
+    /// Fights of every kind, on every ready stage, the plain one and one's own at the limits, at slow, usual and fast tempos.
     fn fights() -> &'static [Filmed] {
         static ALL: OnceLock<Vec<Filmed>> = OnceLock::new();
         ALL.get_or_init(|| {
@@ -1400,12 +1420,8 @@ mod tests {
                 (MatchKind::FreeForAll, vec![1; 6]),
                 (MatchKind::Teams, vec![3, 3]),
             ];
-            let own = LARGEST.map(|(w, h)| {
-                let rows = vec!["#".repeat(usize::from(w)); usize::from(h)];
-                Pick::Own(StageMap::parse(&rows).unwrap())
-            });
             let stages: Vec<Pick> = (READY.iter().map(|r| Pick::Ready(r.key)))
-                .chain(own)
+                .chain(own().into_iter().map(Pick::Own))
                 .chain([Pick::Plain])
                 .collect();
             let mut out = Vec::new();
@@ -1508,13 +1524,19 @@ mod tests {
             for o in f.cues.outs.iter().filter(|o| o.lands < f.last_bar()) {
                 all += 1;
                 let b = Body::ball(tracks[o.who].at(o.lands));
-                if !shows(&f.at(o.lands), &b, LOW_FOOT) {
+                let view = f.at(o.lands);
+                if !shows(&view, &b, LOW_FOOT) {
+                    let s = view.1.stood(&b, view.0.y);
+                    let over = ((b.x - view.0.x).abs() - s.whole) * s.px;
                     bad.push(format!(
-                        "{} at {:.2}: {} {b:.0?}, {:.2?}",
+                        "{} at {:.2}: {} at {:.0?}, {over:.0} px over the side, rows {:.0} to {:.0}, {:.2?}",
                         f.name,
                         o.lands,
                         o.who,
-                        f.at(o.lands).0
+                        (b.x, b.y),
+                        s.top,
+                        s.foot,
+                        view.0
                     ));
                 }
             }

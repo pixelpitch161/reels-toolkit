@@ -735,7 +735,7 @@ pub(super) mod tests {
     }
 
     /// A glass ball in colour `color` with a box in it.
-    fn plain_ball(color: [u8; 3]) -> BallArt {
+    pub(crate) fn plain_ball(color: [u8; 3]) -> BallArt {
         let mut mesh = Mesh { faces: Vec::new() };
         for axis in 0..3 {
             for side in [-1.0, 1.0] {

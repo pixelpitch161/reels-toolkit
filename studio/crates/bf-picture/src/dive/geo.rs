@@ -529,7 +529,7 @@ fn runs(n: i32, is: impl Fn(i32) -> bool) -> Vec<(i32, i32)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use bf_dive::stage::{LARGEST, READY};
 
     use super::super::banner::TOP_BAR;
@@ -540,15 +540,31 @@ mod tests {
         Geo::of(&StageMap::parse(rows).expect("a map"))
     }
 
-    /// Every ready stage, the plain squares and the largest ones of one's own.
-    fn all() -> Vec<(String, Geo)> {
+    /// Stages of one's own as odd as they come: ends one square wide, bridges at the edges, a floor round a big gap.
+    const ODD: [&[&str]; 4] = [
+        &["....##....", "..######..", "##########", "..######..", "....##...."],
+        &[
+            "...#....", "...#....", "########", "########", "###==###", "###..###", "###..###", "###==###", "########",
+            "########", "....#...", "....#...",
+        ],
+        &["=####=", "=####=", "######", "######", "==##=="],
+        &["######", "#....#", "#....#", "######", "######", "==##=="],
+    ];
+
+    /// The stages of one's own at the limits: the largest ones, and the odd ones.
+    pub(in crate::dive) fn own() -> Vec<StageMap> {
+        let most = LARGEST.map(|(w, h)| vec!["#".repeat(usize::from(w)); usize::from(h)]);
+        let odd = ODD.map(|rows| rows.iter().map(ToString::to_string).collect::<Vec<_>>());
+        let all = most.into_iter().chain(odd);
+        all.map(|rows| StageMap::parse(&rows).expect("a map")).collect()
+    }
+
+    /// Every ready stage, the plain squares and the ones of one's own at the limits.
+    pub(in crate::dive) fn all() -> Vec<(String, Geo)> {
         let ready = READY.iter().map(|r| (r.key.to_string(), Geo::of(&r.map())));
         let plain = (5..=7).map(|n| (format!("plain {n}"), Geo::new(n)));
-        let most = LARGEST.map(|(w, h)| {
-            let rows = vec!["#".repeat(usize::from(w)); usize::from(h)];
-            (format!("{w} x {h}"), Geo::of(&StageMap::parse(&rows).expect("a map")))
-        });
-        ready.chain(plain).chain(most).collect()
+        let own = own().into_iter().map(|m| (m.rows().join("/"), Geo::of(&m)));
+        ready.chain(plain).chain(own).collect()
     }
 
     #[test]
