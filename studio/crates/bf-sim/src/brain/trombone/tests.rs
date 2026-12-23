@@ -84,7 +84,7 @@ fn low(f: &mut Fight) {
 #[test]
 fn hmm_keeps_its_beats() {
     for (other, seed) in [("CLARINET", 3), ("TRUMPET", 2), ("PICCOLO", 4)] {
-        let (events, beat) = play(other, seed, 22.0, |_| {});
+        let (events, beat) = play(other, seed, 30.0, |_| {});
         let winds = of(&events, "tb_wind");
         let zero = winds[0].f(3);
         let mut whole = 0;
@@ -122,7 +122,7 @@ fn hmm_keeps_its_beats() {
 }
 
 /// Every BONK sends the enemy off on a stroke of the painting; every third is the full brush, which is wider and longer;
-/// and no two strokes one after the other have the same paint.
+/// and no two strokes one after the other have the same paint, unless it said MORE of it, which it never says twice running.
 #[test]
 fn every_third_is_the_full_brush() {
     let (events, _) = play("TARGET DUMMY", 2, 40.0, |_| {});
@@ -133,9 +133,15 @@ fn every_third_is_the_full_brush() {
         assert_eq!(b.i(7) == 1, (i + 1) % 3 == 0, "BONK {i}");
     }
     let mut last = None;
+    let mut more = false;
     for s in strokes.iter().filter(|s| s.i(4) < 3) {
-        assert_ne!(last, Some(s.i(4)), "the paint of stroke {}", s.i(3));
+        assert_eq!(last == Some(s.i(4)), more, "the paint of stroke {}", s.i(3));
         last = Some(s.i(4));
+        let dry = next(&events, "tb_dry", s.t).map_or(f64::MAX, |e| e.t);
+        let says = of(&events, "tb_says").into_iter().find(|e| (e.t - dry).abs() < 1e-6);
+        let again = says.is_some_and(|e| e.i(3) == 1);
+        assert!(!(more && again), "MORE twice, stroke {}", s.i(3));
+        more = again;
         let long = next(&events, "tb_dry", s.t).map(|d| d.f(6));
         if let Some(long) = long {
             let full = (s.f(5) - FULL_WIDE).abs() < 1e-9;
@@ -228,6 +234,10 @@ fn it_only_falls_once_it_has_looked_down() {
         assert_eq!(falls.len(), i + 1, "the falls of the hole at {}", s.t);
         assert!(falls[0].f(3) - oh.t > 0.9 * beat);
         assert!(thud.f(3).abs() < 3.0 && thud.f(4).abs() < 3.0);
+        // the hole is still there, beside it
+        let hole = of(&events, "tbb_at").into_iter().rfind(|e| e.t < thud.t).unwrap();
+        let far = (hole.f(3) - thud.f(3)).hypot(hole.f(4) - thud.f(4));
+        assert!(far > hole::WIDE, "the hole is {far} from where it lands");
     }
 }
 

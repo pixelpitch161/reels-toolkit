@@ -166,7 +166,7 @@ impl Artist {
             None => b,
         };
         if s.f.t >= s.p.t_hs {
-            b = finale::brush(s, b);
+            b = finale::brush(s, b, self.floor.palette.at(3).wet);
         }
         // (it falls with its ball, and is as small as that)
         let here = kit::ss(grid.t_fight - 0.8, grid.t_fight - 0.5, s.f.t)

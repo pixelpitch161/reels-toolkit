@@ -1,16 +1,16 @@
 //! Its level 3 special, LOOK DOWN: it paints a hole in the floor (0), and the brush drags it across the ring like a rug,
 //! under the enemy (from 1 on). The enemy does not notice: it fights on, over nothing, and the hole goes wherever it goes
-//! ([`HANG`] beats). Then it looks down. A beat of that, and it falls ([`FALL`]), very small in the end; comes down again
-//! from the top of the picture ([`DROP`]); and in the last moment the artist pulls the hole away: THUD. From the second
-//! time on it is not pulled away until it has fallen through twice.
+//! ([`HANG`] beats). Then it looks down. A beat of that, and it falls ([`FALL`]), very small in the end. The artist takes
+//! its time and drags the hole aside ([`ASIDE`]); then the enemy comes down again from the top of the picture ([`DOWN`]):
+//! THUD, right beside it. From the second time on it falls through twice before that ([`DROP`] in between).
 //!
 //! If the hole does not get under it in time, the artist steps back to look at it, into it, and comes down from the top
 //! itself.
 //!
 //! Events: `tbb_start` (when, x, y, how wide, which way round it is painted); `tbb_at` (x, y; 30 a second while it moves); `tbb_under` (x, y, when it will
 //! look down); `tbb_oh` (x, y, 1 if it is the artist); `tbb_fall` (when, until when, x, y, which fall, 1 if it is the
-//! artist); `tbb_drop` (when, until when, x, y, 1 if the hole is gone, 1 if it is the artist); `tbb_pull` (when, until when,
-//! from x, y, to x, y); `tbb_thud` (x, y, 1 if it is the artist); `tbb_end`. Hits: `fall`, `thud`.
+//! artist); `tbb_pull` (when, until when, from x, y, to x, y: the hole goes aside); `tbb_drop` (when, until when, x, y, 1 if
+//! the hole is no longer there, 1 if it is the artist); `tbb_thud` (x, y, 1 if it is the artist); `tbb_end`. Hits: `fall`, `thud`.
 
 use super::{
     Mode, State, V2, Want, bv, carry_me, clamp, dirv, free, fv, gripped, inside, iv, lerp, on_beat, reach_for, release,
@@ -30,14 +30,19 @@ const LATEST: f64 = 4.6;
 /// Beats the enemy fights on over nothing, at least; how long it looks down.
 const HANG: f64 = 1.75;
 const LOOKS: f64 = 1.0;
-/// Beats a fall takes, and the way down from the top of the picture.
+/// Beats a fall takes, and the way down from the top of the picture into the hole again.
 pub const FALL: f64 = 1.5;
 pub const DROP: f64 = 0.5;
+/// Beats it takes to drag the hole aside, and the last way down, beside it.
+pub const ASIDE: f64 = 1.0;
+pub const DOWN: f64 = 1.0;
+/// How far aside the hole goes.
+const AWAY: f64 = 2.15;
 /// How far the slide goes.
 const FAR: f64 = 3.6;
 
 const DMG_FALL: f64 = 3.0;
-const DMG_THUD: f64 = 9.0;
+const DMG_THUD: f64 = 13.0;
 
 /// How far the hole has got.
 #[derive(Clone, Copy, Debug)]
@@ -61,6 +66,13 @@ enum Way {
         t1: f64,
         left: i64,
     },
+    /// The hole is dragged aside, from where, to where, from when to when.
+    Aside {
+        from: V2,
+        to: V2,
+        t0: f64,
+        t1: f64,
+    },
     /// The artist steps back towards it, from where, from when to when.
     Back {
         from: V2,
@@ -74,6 +86,8 @@ enum Way {
 pub struct Hole {
     t0: f64,
     c: V2,
+    /// Where whoever is over it falls, and lands.
+    land: V2,
     way: Way,
     /// Whether it is the artist that falls.
     own: bool,
@@ -98,6 +112,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     s.hole = Some(Hole {
         t0: t,
         c,
+        land: c,
         way: Way::Drag,
         own: false,
         round,
@@ -196,6 +211,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 super::unhug(f, k);
                 if free(f, o) && d < 0.6 {
                     h.c = inside(foe, lim);
+                    h.land = h.c;
                     take(f, k, h.c);
                     f.brain.trombone[k].does = 4;
                     h.way = Way::Oh { t1: t1 + LOOKS * beat };
@@ -214,7 +230,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             }
         }
         Way::Oh { t1 } => {
-            keep(f, k, &h);
+            keep(f, k, &mut h);
             if !h.own {
                 rim(f, k, h.c, me);
             }
@@ -224,40 +240,46 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             }
         }
         Way::Fall { t1, left } => {
-            keep(f, k, &h);
+            keep(f, k, &mut h);
             f.brain.trombone[k].does = if h.own { 0 } else { 5 };
             if t + 1e-9 >= t1 {
                 if !h.own {
                     f.brain.trombone[k].does = 6;
                 }
-                let t2 = t1 + DROP * beat;
-                h.way = Way::Drop { t1: t2, left };
-                f.ev(
-                    "tbb_drop",
-                    k as i64,
-                    vec![fv(t1), fv(t2), fv(h.c[0]), fv(h.c[1]), bv(left == 0), bv(h.own)],
-                );
-                if left == 0 {
-                    // the hole goes, just in time
-                    let away = if h.own { [0.0, 0.0] } else { me };
-                    let to = geom::add(h.c, geom::scale(unit(geom::sub(away, h.c)), 1.3));
+                if left > 0 {
+                    h = drop(f, k, h, t1, DROP, left);
+                } else {
+                    let to = aside(f, k, h.c);
+                    let t2 = t1 + ASIDE * beat;
+                    let c = h.c;
                     f.ev(
                         "tbb_pull",
                         k as i64,
-                        vec![
-                            fv(t1),
-                            fv(t2 - 0.12 * beat),
-                            fv(h.c[0]),
-                            fv(h.c[1]),
-                            fv(to[0]),
-                            fv(to[1]),
-                        ],
+                        vec![fv(t1), fv(t2), fv(c[0]), fv(c[1]), fv(to[0]), fv(to[1])],
                     );
+                    h.way = Way::Aside {
+                        from: c,
+                        to,
+                        t0: t1,
+                        t1: t2,
+                    };
                 }
             }
         }
+        Way::Aside { from, to, t0, t1 } => {
+            // all the time in the world
+            keep(f, k, &mut h);
+            let u = clamp((t - t0) / (t1 - t0) / 0.85, 0.0, 1.0);
+            h.c = lerp(from, to, smooth(u));
+            if !h.own {
+                rim(f, k, h.c, me);
+            }
+            if t + 1e-9 >= t1 {
+                h = drop(f, k, h, t1, DOWN, 0);
+            }
+        }
         Way::Drop { t1, left } => {
-            keep(f, k, &h);
+            keep(f, k, &mut h);
             if t + 1e-9 >= t1 {
                 if left > 0 {
                     // and through again
@@ -265,10 +287,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                     soft_blow(f, k, h.c, dmg, "fall");
                     h = fall(f, k, h, t1, left - 1);
                 } else {
-                    f.ev("tbb_thud", k as i64, vec![fv(h.c[0]), fv(h.c[1]), bv(h.own)]);
+                    let c = h.land;
+                    f.ev("tbb_thud", k as i64, vec![fv(c[0]), fv(c[1]), bv(h.own)]);
                     if !h.own {
                         let dmg = DMG_THUD * sway(f, k) * super::TUNE;
-                        let c = h.c;
                         release(f, k, geom::sub(c, me), 0.0);
                         f.damage(k, o, dmg, "thud", c, 0);
                         let b = &mut f.balls[o];
@@ -282,7 +304,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             }
         }
     }
-    if t >= h.t_at && matches!(h.way, Way::Drag | Way::Under { .. }) {
+    if t >= h.t_at && matches!(h.way, Way::Drag | Way::Under { .. } | Way::Aside { .. }) {
         h.t_at = t + 1.0 / 30.0 - 1e-9;
         f.ev("tbb_at", k as i64, vec![fv(h.c[0]), fv(h.c[1])]);
     }
@@ -290,11 +312,13 @@ pub(super) fn step(f: &mut Fight, k: usize) {
 }
 
 /// Whoever falls stays over the hole, as far as the ring is concerned.
-fn keep(f: &mut Fight, k: usize, h: &Hole) {
+fn keep(f: &mut Fight, k: usize, h: &mut Hole) {
+    // (the ring can get smaller meanwhile)
+    h.land = inside(h.land, f.rules.a - radius(f, if h.own { k } else { 1 - k }));
     if h.own {
-        carry_me(f, k, h.c);
+        carry_me(f, k, h.land);
     } else {
-        take(f, k, h.c);
+        take(f, k, h.land);
     }
 }
 
@@ -324,6 +348,39 @@ fn fall(f: &mut Fight, k: usize, mut h: Hole, t0: f64, left: i64) -> Hole {
     h
 }
 
+/// It comes down from the top of the picture, `beats` long, from `t0` on.
+fn drop(f: &mut Fight, k: usize, mut h: Hole, t0: f64, beats: f64, left: i64) -> Hole {
+    let t1 = t0 + beats * f.rules.beat;
+    if !h.own {
+        f.brain.trombone[k].does = 6;
+    }
+    h.way = Way::Drop { t1, left };
+    f.ev(
+        "tbb_drop",
+        k as i64,
+        vec![fv(t0), fv(t1), fv(h.land[0]), fv(h.land[1]), bv(left == 0), bv(h.own)],
+    );
+    h
+}
+
+/// Where the hole at `c` goes when it is dragged aside: beside whoever comes down there, inside the ropes, not under the
+/// artist, and rather towards it.
+fn aside(f: &Fight, k: usize, c: V2) -> V2 {
+    let me = f.balls[k].p;
+    let lim = f.rules.a - 1.2;
+    let mut best = (f64::MIN, c);
+    for i in 0..16 {
+        let to = geom::add(c, geom::scale(dirv(TAU * (f64::from(i) + 0.5) / 16.0), AWAY));
+        let out = (to[0].abs() - lim).max(0.0) + (to[1].abs() - lim).max(0.0);
+        let d = geom::norm(geom::sub(to, me));
+        let good = -3.0 * out - 2.0 * (WIDE + 0.7 - d).max(0.0) - 0.4 * d;
+        if good > best.0 {
+            best = (good, to);
+        }
+    }
+    best.1
+}
+
 /// It did not get there: the artist steps back to look at its hole.
 fn miss(f: &mut Fight, k: usize, mut h: Hole) -> Hole {
     let (t, beat) = (f.t, f.rules.beat);
@@ -342,6 +399,7 @@ fn miss(f: &mut Fight, k: usize, mut h: Hole) -> Hole {
         h.c = geom::add(foe, geom::scale(out, 1.6));
     }
     h.c = inside(h.c, lim);
+    h.land = h.c;
     let c = h.c;
     f.ev("tbb_at", k as i64, vec![fv(c[0]), fv(c[1])]);
     h.way = Way::Back {

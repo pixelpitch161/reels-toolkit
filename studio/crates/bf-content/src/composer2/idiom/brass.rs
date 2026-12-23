@@ -494,9 +494,10 @@ static TROMBONE: Idiom = Idiom {
             ("tbb_start", 4.6),
             ("tbb_under", 3.0),
             ("tbb_oh", 3.2),
-            ("tbb_fall", 2.2),
-            ("tbb_thud", 0.9),
-            ("tbc_start", 15.0),
+            ("tbb_fall", 2.0),
+            ("tbb_pull", 2.1),
+            ("tbb_thud", 1.6),
+            ("tbc_start", 15.8),
         ],
     },
     aside: &[

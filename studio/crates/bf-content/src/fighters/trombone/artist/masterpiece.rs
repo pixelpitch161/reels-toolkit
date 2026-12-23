@@ -192,7 +192,7 @@ pub(super) fn build(p: &PictureCtx, k: usize, beat: f64) -> Floor {
 
     // the faces
     let starts: Vec<f64> = mine().filter(|e| e.kind == "tba_start").map(|e| e.f(3)).collect();
-    let mut faces: Vec<Daub> = Vec::new();
+    let mut faces: Vec<Vec<Daub>> = Vec::new();
     for (n, &t0) in starts.iter().enumerate() {
         let next = starts.get(n + 1).copied().unwrap_or(f64::MAX);
         let gone = if next < f64::MAX { next + 1.6 * beat } else { f64::MAX };
@@ -246,8 +246,26 @@ pub(super) fn build(p: &PictureCtx, k: usize, beat: f64) -> Floor {
                 d.gone = d.gone.min(t0 + 1.8 * beat);
             }
         }
-        faces.extend(face);
+        faces.push(face);
     }
+    // (a stroke across an eye of an old one, and all of it goes: half a face is only a mess)
+    for (face, &t0) in faces.iter_mut().zip(&starts) {
+        let eyes: Vec<std::collections::HashSet<_>> =
+            face.iter().step_by(3).take(2).map(|d| d.cover().collect()).collect();
+        let over = all
+            .iter()
+            .filter(|(d, s)| *s && d.t0 > t0 + 8.5 * beat)
+            .filter(|(d, _)| {
+                eyes.iter()
+                    .any(|e| 4 * d.cover().filter(|i| e.contains(i)).count() > e.len())
+            })
+            .map(|(d, _)| d.t0)
+            .fold(f64::MAX, f64::min);
+        for d in face {
+            d.gone = d.gone.min(over + 0.8 * beat);
+        }
+    }
+    let faces: Vec<Daub> = faces.into_iter().flatten().collect();
 
     all.sort_by(|a, b| a.0.t0.total_cmp(&b.0.t0));
     let born: Vec<f64> = all.iter().filter(|(_, s)| *s).map(|(d, _)| d.t0).collect();

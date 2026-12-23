@@ -21,8 +21,8 @@
 //!
 //! Events: `tb_pose` (30 a second: what it is doing ([`doing`]), where the bristles point, how far out they are, how far out
 //! the U-bend is, which paint is on them, how loaded they are (0 to 1), what the enemy is doing (0 its own thing, 1 dripping,
-//! 2 flying, 3 on the brush, 4 over the hole, 5 falling, 6 dropping in, 7 flat on the canvas, 8 on the train's nose), its
-//! height, the Trombone's own height, 1 if the Trombone is not to be seen); `tb_wind` (when it begins, which way round, from
+//! 2 flying, 3 on the brush, 4 over the hole, 5 falling, 6 dropping in, 7 flat on the canvas, 8 on the train's nose, 9 rolling away from
+//! the canvas), its height, the Trombone's own height, 1 if the Trombone is not to be seen); `tb_wind` (when it begins, which way round, from
 //! which angle to which the bristles will come, how far out, when they land, the paint, which gesture of the fight);
 //! `tb_splat` (x, y, the way round, the paint); `tb_wet` (its number, middle x, y, radius, from angle, to angle, the paint,
 //! until when it is sticky); `tb_look` (x, y, 1 if it says HMM.); `tb_bonk` (x, y, way x, y, 1 if it is the full brush, the
@@ -104,6 +104,8 @@ const CLIP_S: f64 = 0.16;
 const REST: f64 = 0.4;
 /// Gestures between two of its earned specials, so that the brush stays what it is known for.
 const BETWEEN: i64 = 2;
+/// Beats the low special leaves the enemy for a special of its own.
+const THEIRS: f64 = 7.0;
 /// The smallest ring its specials fit in (SOPRILLO SAX's SMALL WORLD shrinks it).
 pub const ROOM: f64 = 2.95;
 /// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring units
@@ -118,11 +120,11 @@ const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 1.8;
-pub(crate) const FRAIL: f64 = 1.5;
+pub(crate) const TUNE: f64 = 1.85;
+pub(crate) const FRAIL: f64 = 1.42;
 const DMG_SPLAT: f64 = 2.4;
 const DMG_BONK: f64 = 4.4;
-const DMG_SLAM: f64 = 2.4;
+const DMG_SLAM: f64 = 1.8;
 const DMG_FULL: f64 = 2.8;
 const DMG_CLIP: f64 = 1.4;
 /// How much harder or softer a hit can come out ([`sway`]), and all of a fight's: an artist has good days and bad days.
@@ -222,6 +224,8 @@ pub struct State {
     butt: f64,
     /// Which paint is on them: 0, 1 or 2, and 3 for the face's blue, 4 for black.
     paint: i64,
+    /// It asked for more of it.
+    more: bool,
     /// The paint a special dips it in.
     dip: Option<i64>,
     /// Gestures begun, BONKs landed, strokes painted, both blows of a gesture landed; how many gestures the next earned
@@ -254,6 +258,8 @@ pub struct State {
     /// Where the enemy was a step ago, and when it last leapt ([`LEAP`]).
     foe_was: V2,
     t_leapt: f64,
+    /// When the enemy's last special began.
+    t_theirs: f64,
     /// The heights the picture draws them at, in ring units; whether it is not to be seen.
     foe_z: f64,
     me_z: f64,
@@ -548,6 +554,7 @@ fn ready(f: &mut Fight, k: usize) {
         t_pose: -1.0,
         t_clip: f64::NEG_INFINITY,
         t_leapt: f64::NEG_INFINITY,
+        t_theirs: f64::NEG_INFINITY,
         foe_was: f.balls[1 - k].p,
         len: REACH,
         butt: BUTT,
@@ -583,7 +590,7 @@ fn on_beat(f: &Fight, k: usize) -> f64 {
 /// Whether one of its specials is due: it has been earned and waits for its moment.
 fn due(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
-    let low = !b.low_done && b.hp < f.rules.low_hp;
+    let low = !b.low_done && b.hp < f.rules.low_hp && !their_turn(f, k);
     let s = &f.brain.trombone[k];
     f.rules.a >= ROOM && (low || (s.n >= s.owed && b.ready.iter().flatten().any(|r| f.t + 0.5 * f.rules.beat >= *r)))
 }
@@ -642,8 +649,8 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     }
     let Some(b) = beat_of_bar(f, k) else { return true };
     match ab.kind {
-        // the low one cuts whatever it is doing, and brings its own wall
-        AbilityKind::Slam => false,
+        // the low one cuts whatever it is doing, and brings its own wall; it lets the enemy finish its number first
+        AbilityKind::Slam => their_turn(f, k),
         AbilityKind::Shockwave => {
             !idle(s)
                 || b != face::START
@@ -661,9 +668,17 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     }
 }
 
-/// Whether TROMBONE `k` has its enemy on the brush, in the air or in the hole: its enemy's own specials wait.
+/// Whether the enemy's own special is still going on: a picture as long as JUST PAINT wants the ring to itself. (Nobody says
+/// when a special is over, so it is given [`THEIRS`] beats; and nobody waits who is all but beaten.)
+fn their_turn(f: &Fight, k: usize) -> bool {
+    f.balls[k].hp > 0.45 * f.rules.low_hp && f.t < f.brain.trombone[k].t_theirs + THEIRS * f.rules.beat
+}
+
+/// Whether TROMBONE `k` has its enemy on the brush, in the air or in the hole, or has a train on the way: its enemy's own
+/// specials wait.
 pub fn holds(f: &Fight, k: usize) -> bool {
-    on(f, k) && f.brain.trombone[k].foe.is_some()
+    let s = &f.brain.trombone[k];
+    on(f, k) && (s.foe.is_some() || s.train.is_some_and(|c| c.comes(f)))
 }
 
 /// How hard a blow comes out: its own dice. Without them every fight of a pair ends much alike, and the app's Auto-balance
@@ -985,8 +1000,6 @@ fn bonk(f: &mut Fight, k: usize, g: &mut Gesture) {
     }
     let full = s.bonks % FULL == 0;
     let paint = s.paint;
-    // the next paint; after a full brush it skips one, so that not every full brush is the same colour
-    s.paint = (paint + if full { 2 } else { 1 }).rem_euclid(3);
     unhug(f, k);
     // away from it, and a little on round
     let lim = f.rules.a - radius(f, o);
@@ -1011,6 +1024,7 @@ fn bonk(f: &mut Fight, k: usize, g: &mut Gesture) {
     );
     if !free(f, o) {
         f.knock(o, u, 1.4);
+        next_paint(&mut f.brain.trombone[k], full);
         f.brain.trombone[k].t_free = t + (1.0 + REST) * beat;
         return;
     }
@@ -1185,19 +1199,27 @@ fn dry(f: &mut Fight, k: usize, w: &Flight, p: V2) {
         .map(|q| geom::norm(geom::sub(q[1], q[0])))
         .sum::<f64>();
     f.ev("tb_dry", k as i64, vec![iv(w.id), fv(p[0]), fv(p[1]), fv(long)]);
-    let s = &f.brain.trombone[k];
-    let hmm = matches!(s.n, 1) || !quiet(s.n);
-    if hmm || w.full {
+    if w.paint > 2 {
+        // (thrown off the face: that was no stroke)
+        return;
+    }
+    let s = &mut f.brain.trombone[k];
+    let speaks = matches!(s.n, 1) || !quiet(s.n);
+    // more of it is really more of it: the same paint once again, and then it is enough
+    s.more = speaks && !w.full && long < ENOUGH && !s.more;
+    let says = if w.full { 2 } else { i64::from(s.more) };
+    if !s.more {
+        next_paint(s, w.full);
+    }
+    if speaks || w.full {
         let me = f.balls[k].p;
-        let says = if w.full {
-            2
-        } else if long >= ENOUGH {
-            0
-        } else {
-            1
-        };
         f.ev("tb_says", k as i64, vec![iv(says), fv(me[0]), fv(me[1]), iv(w.paint)]);
     }
+}
+
+/// The next paint; after a full brush it skips one, so that not every full brush is the same colour.
+fn next_paint(s: &mut State, full: bool) {
+    s.paint = (s.paint + if full { 2 } else { 1 }).rem_euclid(3);
 }
 
 /// Whether gesture `n` keeps its verdict to itself (it has said HMM. already).
@@ -1244,7 +1266,7 @@ fn cut(f: &mut Fight, k: usize) {
     f.brain.trombone[k].mode = Mode::Stroll;
 }
 
-/// The hardest blow the Trombone took since it last looked (before the fight's handicaps and its own frailty).
+/// The hardest blow the Trombone took since it last looked, and whether the enemy has begun a special (before the fight's handicaps and its own frailty).
 fn hurt(f: &mut Fight, k: usize) -> f64 {
     let from = f.brain.trombone[k].seen.min(f.events.len());
     let most = f.events[from..]
@@ -1252,7 +1274,15 @@ fn hurt(f: &mut Fight, k: usize) -> f64 {
         .filter(|e| e.kind == "hit" && e.who() == Some(1 - k) && e.i(3) == k as i64)
         .map(|e| e.f(4))
         .fold(0.0, f64::max);
+    let theirs = f.events[from..]
+        .iter()
+        .rev()
+        .find(|e| e.kind == "ability" && e.who() == Some(1 - k))
+        .map(|e| e.t);
     f.brain.trombone[k].seen = f.events.len();
+    if let Some(t) = theirs {
+        f.brain.trombone[k].t_theirs = t;
+    }
     let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[1 - k]) * FRAIL;
     if scale > 1e-9 { most / scale } else { most }
 }

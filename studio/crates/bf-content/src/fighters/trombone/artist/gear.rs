@@ -232,19 +232,19 @@ impl Beret {
     pub(super) fn pixels(&self) -> Vec<(i64, i64, V3)> {
         // a floppy pancake that hangs over one side, its rim, its stalk
         const CLOTH: [P2; 13] = [
-            (-13.0, 1.0),
-            (-15.0, -4.0),
-            (-13.0, -9.0),
-            (-6.0, -12.5),
-            (4.0, -13.5),
-            (14.0, -12.0),
-            (22.0, -8.0),
-            (26.0, -2.5),
-            (24.5, 2.5),
-            (19.0, 4.0),
-            (14.0, 1.5),
-            (6.0, -1.0),
-            (-5.0, -1.0),
+            (-13.0, 0.0),
+            (-16.0, -4.0),
+            (-14.5, -9.0),
+            (-8.0, -13.0),
+            (2.0, -16.0),
+            (12.0, -17.5),
+            (21.0, -15.0),
+            (28.5, -9.0),
+            (31.0, -3.0),
+            (29.0, 2.5),
+            (24.0, 4.5),
+            (17.0, 2.0),
+            (12.0, 0.0),
         ];
         let (co, si) = (dmath::cos(self.th), dmath::sin(self.th));
         let at = |x: f64, y: f64| -> P2 {
@@ -279,7 +279,7 @@ impl Beret {
             out.push((x, y, col));
         }
         // the stalk
-        let (a, b) = (at(3.0, -13.0), at(4.5, -17.0));
+        let (a, b) = (at(3.5, -16.0), at(5.0, -20.0));
         super::kit::along(a, b, 2.6, |x, y, _, _| out.push((x, y, INK)));
         // the rim, a band across the brow
         for (w, col) in [(4.6, INK), (2.4, RIM)] {

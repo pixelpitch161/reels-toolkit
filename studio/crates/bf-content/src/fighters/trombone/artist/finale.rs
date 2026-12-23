@@ -83,7 +83,7 @@ pub(super) fn face(p: &PictureCtx, h: &mut Hand, blue: Paint) -> Vec<Daub> {
     let line: Vec<(W2, f64)> = (0..=40)
         .map(|i| {
             let u = f64::from(i) / 40.0;
-            (mouth(-1.0, u), t + 2.0 * beat * u)
+            (mouth(-1.0, u), t + beat * u)
         })
         .collect();
     out.push(h.daub(blue, t, |h| h.stroke(&line, 0.31, 0.2, 503)));
@@ -160,7 +160,7 @@ pub(super) fn turn(p: &PictureCtx, t: f64) -> f64 {
 }
 
 /// The brush of whoever has won: it points at the picture; it paints the moustache.
-pub(super) fn brush(s: &Scene<'_>, q: Brush) -> Brush {
+pub(super) fn brush(s: &Scene<'_>, q: Brush, blue: V3) -> Brush {
     let (p, t) = (s.p, s.f.t);
     let me = s.f.fs[s.k].p;
     let to = [NOSE[0] - me[0], NOSE[1] - me[1]];
@@ -179,7 +179,10 @@ pub(super) fn brush(s: &Scene<'_>, q: Brush) -> Brush {
         .filter(|u| *u >= 0.0)
         .map(|u| dmath::exp(-7.0 * u))
         .sum();
-    let up = dmath::atan2(-1.0, -1.0);
+    // (out to its side: nothing of the picture is behind it, and it is not behind the beret)
+    let side = if me[0] - me[1] >= 0.0 { 1.0 } else { -1.0 };
+    let up = seen(0.6 * side, -0.8);
+    let up = dmath::atan2(up[1], up[0]);
     let rest = up + bf_core::py::wrap_pi(aim - up) * (0.1 + 0.3 * beats.min(1.0));
     let u = ss(p.t_hs, p.t_hs + 0.9, t);
     let want = rest + bf_core::py::wrap_pi(aim - rest) * on;
@@ -197,7 +200,8 @@ pub(super) fn brush(s: &Scene<'_>, q: Brush) -> Brush {
         head: lerp(1.05, 0.92, on),
         // (a pink nose, a golden monocle; the rest is black)
         col: match what {
-            _ if t < sold(p) + 0.3 => q.col,
+            _ if t < p.t_hs + 0.3 => q.col,
+            _ if t < a - 0.35 => blue,
             Touch::Nose => PINK,
             Touch::Monocle => GOLD[0],
             _ => [44.0, 30.0, 66.0],
@@ -463,17 +467,17 @@ pub(super) fn draw(s: &Scene<'_>, arr: &mut Img<f32>, blue: V3) {
             word(arr, "WAH", (c.0, c.1 + 44.0 + 9.0 * age / life), 2, k, WAH, 1.0);
         }
     }
-    let t3 = bang(p, 3);
-    if t >= t3 && t < t3 + 1.35 {
+    let (t3, titled) = (bang(p, 3), when(p).titled());
+    if t >= t3 && t < titled && !when(p).quick {
         for (i, ch) in "WAAAAH".chars().enumerate() {
-            let when = i as f64 / 6.0 * 2.0 * s.beat;
+            let when = i as f64 / 6.0 * s.beat;
             let age = t - t3 - when;
             if age < 0.0 {
                 continue;
             }
             let c = px(s.cam(), mouth(-1.0, (i as f64 + 0.5) / 6.0), 0.0);
             let y = c.1 + 34.0 + 2.5 * dmath::sin(TAU * 5.5 * t + 0.9 * i as f64);
-            let k = pop(age / 0.1) * (1.0 - ss(t3 + 1.2, t3 + 1.35, t));
+            let k = pop(age / 0.1) * (1.0 - ss(titled - 0.12, titled, t));
             word(arr, &ch.to_string(), (c.0, y), 3, k, WAH, 1.0);
         }
     }
@@ -493,7 +497,9 @@ pub(super) fn draw(s: &Scene<'_>, arr: &mut Img<f32>, blue: V3) {
             touch(arr, what, c, (t - a) / (b - a));
         }
         if i == 0 {
-            says(arr, "VOILA.", b + 0.05, 0.85);
+            if !when(p).quick {
+                says(arr, "VOILA.", b + 0.05, 0.85);
+            }
         } else {
             // a look at it first, and what it wants
             says(arr, "HMM.", a - 0.95, 0.85);
@@ -508,9 +514,8 @@ pub(super) fn draw(s: &Scene<'_>, arr: &mut Img<f32>, blue: V3) {
     // its title
     let name = bf_picture::names::drawn(&p.names[p.lose]).to_uppercase();
     let c = (mid, 408.0);
-    let from = (t3 + 1.5).min((sold(p) - 0.35).max(t3 + 0.4));
-    if t >= from {
-        let k = pop((t - from) / 0.16) * stays;
+    if t >= titled {
+        let k = pop((t - titled) / 0.16) * stays;
         label(arr, &["STILL LIFE WITH", &name], c, k);
         let half = 0.5 * (text_w("STILL LIFE WITH", 2).max(text_w(&name, 2)) as f64 + 18.0);
         let age = t - sold(p);

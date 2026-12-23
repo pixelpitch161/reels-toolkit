@@ -32,7 +32,7 @@ pub const TEAR: f64 = 4.0;
 pub const MOUTH: [f64; 2] = [5.0, 7.5];
 pub const OFF: f64 = 8.0;
 /// Beats it stays where it is after that: it is the nose.
-const NOSE: f64 = 1.7;
+const NOSE: f64 = 3.4;
 /// Where the marks are, seen from the camera: to the right of the ring's middle (or the left), and toward the camera.
 pub const EYE: V2 = [1.5, -0.95];
 pub const DROP: V2 = [1.72, 0.2];

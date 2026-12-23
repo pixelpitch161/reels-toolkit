@@ -24,15 +24,18 @@ mod engine {
     pub(super) const STANDS: f64 = 0.6;
     pub(super) const STROKES: [f64; 3] = [1.0, 2.0, 3.0];
     pub(super) const SWAT: f64 = 4.5;
-    pub(super) const SMACK: f64 = 5.0;
-    pub(super) const IN: f64 = 7.6;
-    pub(super) const DOT: f64 = 8.5;
-    pub(super) const LOCK: f64 = 10.5;
-    pub(super) const TRAIN: f64 = 11.0;
-    const FAR_ROPES: f64 = 12.0;
-    const BACKS: f64 = 12.75;
-    pub(super) const BACK: f64 = 14.0;
-    pub(super) const FALLS: f64 = 14.3;
+    pub(super) const DOWN: f64 = 6.45;
+    pub(super) const CLEAR: f64 = 7.1;
+    pub(super) const BEFORE: f64 = 7.0;
+    pub(super) const GOES: f64 = 7.75;
+    pub(super) const IN: f64 = 8.5;
+    pub(super) const DOT: f64 = 9.5;
+    pub(super) const LOCK: f64 = 11.5;
+    pub(super) const TRAIN: f64 = 12.0;
+    const FAR_ROPES: f64 = 13.0;
+    const BACKS: f64 = 13.6;
+    pub(super) const BACK: f64 = 14.75;
+    pub(super) const FALLS: f64 = 15.0;
     pub(super) const LONG: f64 = 3.1;
 
     /// Where rails that come out of a tunnel at `x` and lead to `to_x`, `to_s` away, are along the rope, `s` from it.
@@ -111,11 +114,23 @@ struct One {
     hits: Vec<(f64, W2, bool)>,
     fall: Option<f64>,
     end: Option<f64>,
+    /// The K.O.: from then on nothing goes on but what clears away.
+    t_ko: f64,
 }
+
+/// Seconds after the K.O.'s freeze: the train is back in its canvas, and the canvas is up and away.
+const RUSHES: f64 = 0.35;
+const LEAVES: f64 = 0.7;
 
 impl One {
     fn b(&self, t: f64) -> f64 {
-        (t - self.t0) / self.beat
+        (t.min(self.t_ko) - self.t0) / self.beat
+    }
+
+    /// How far the clearing away has got (0 to 1: the train is back; to 2: the canvas is gone).
+    fn clears(&self, t: f64) -> f64 {
+        let u = t - self.t_ko;
+        (u / RUSHES).clamp(0.0, 1.0) + ((u - RUSHES) / (LEAVES - RUSHES)).clamp(0.0, 1.0)
     }
 
     /// The time of beat `b`.
@@ -460,6 +475,8 @@ impl Train {
             }
         });
         let (down, left) = Train::lies(o, t);
+        let up = (o.clears(t) - 1.0).max(0.0);
+        let hop = hop + 10.0 * up * up;
         // its front looks into the ring
         let front = Turn::facing(super::mesh::sub(o.world(1.0, 0.0, 0.0), o.world(0.0, 0.0, 0.0)));
         let tilt = Turn::about([1.0, 0.0, 0.0], 88.0 * down - 0.35 * smack);
@@ -608,7 +625,8 @@ impl Train {
     fn nose(o: &One, t: f64) -> Option<f64> {
         o.out?;
         let b = o.b(t);
-        (engine::TRAIN..engine::BACK).contains(&b).then(|| engine::nose(b, o.a))
+        let u = o.clears(t);
+        (u < 1.0 && (engine::TRAIN..engine::BACK).contains(&b)).then(|| lerp(engine::nose(b, o.a), -0.6, u * u))
     }
 
     /// Where a point of the engine is: `z` before its nose, `y` high.
@@ -645,6 +663,7 @@ impl Act for Train {
                 ax: e.i(5) as usize,
                 x: e.f(6),
                 a: e.f(7),
+                t_ko: f64::MAX,
                 ..One::default()
             });
             return;
@@ -663,6 +682,16 @@ impl Act for Train {
         }
     }
 
+    fn finish(&mut self, p: &PictureCtx, _k: usize) {
+        for o in &mut self.all {
+            o.t_ko = p.t_ko;
+        }
+    }
+
+    fn lasts(&self) -> f64 {
+        LEAVES
+    }
+
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, q: &Pose) -> Option<Ball> {
         let o = self.now(t)?;
         let b = o.b(t);
@@ -673,10 +702,10 @@ impl Act for Train {
             let k = (q.me_z / 0.9).clamp(0.0, 1.0);
             let mut me = Ball::up(q.me_z).squash(1.0 - 0.06 * k, 1.0 + 0.08 * k);
             // it walks into the picture, and gets smaller as it goes: that is how far away it is
-            let far = ss(7.15, engine::IN, b);
+            let far = ss(engine::GOES, engine::IN, b);
             if far > 0.0 && b < engine::FALLS {
                 me.scale = 1.0 - 0.62 * far;
-                me.lift = 0.42 * far + 0.1 * dmath::sin(TAU * 1.5 * (b - 7.0)).abs();
+                me.lift = 0.42 * far + 0.12 * dmath::sin(TAU * (b - engine::GOES)).abs();
                 me.near = 0.0;
             }
             return Some(me);
@@ -688,6 +717,13 @@ impl Act for Train {
                 let w = dmath::exp(-7.0 * age) * dmath::cos(TAU * 4.0 * age);
                 let mut b = Ball::up(q.foe_z).squash(0.74 + 0.12 * w, 1.16 + 0.14 * w);
                 b.turn = 0.35 * dmath::sin(2.0 * TAU * age) * dmath::exp(-2.0 * age);
+                Some(b)
+            }
+            9 => {
+                // off the canvas, and over and over out of the way
+                let u = ((b - engine::DOWN) / (engine::CLEAR - engine::DOWN)).clamp(0.0, 1.0);
+                let mut b = Ball::up(0.0).squash(1.06, 0.96);
+                b.turn = TAU * u * (1.6 - 0.6 * u) * if o.ax == 0 { 1.0 } else { -1.0 };
                 Some(b)
             }
             2 if o.swat.is_some_and(|s| s.2) => {
@@ -709,8 +745,8 @@ impl Act for Train {
         let Some(o) = self.now(t) else { return (0.0, 0.0) };
         let b = o.b(t);
         // a gentleman says goodbye
-        let up = ss(6.55, 6.75, b) * (1.0 - ss(7.05, 7.2, b));
-        (0.0, 17.0 * up)
+        let up = ss(engine::BEFORE, engine::BEFORE + 0.2, b) * (1.0 - ss(engine::GOES - 0.2, engine::GOES, b));
+        (0.0, 21.0 * up)
     }
 
     fn brush(&self, s: &Scene<'_>, q: Brush) -> Option<Option<Brush>> {
@@ -738,7 +774,7 @@ impl Act for Train {
                 ..q
             }));
         }
-        if b < engine::SMACK + 0.4 {
+        if b < engine::SWAT + 0.3 {
             let k = 1.0 - ss(0.0, 0.5, (b - engine::SWAT).abs());
             return Some(Some(Brush {
                 tip: s.pose.len + lerp(0.45, 0.0, k),
@@ -761,6 +797,7 @@ impl Act for Train {
         let laid = o.laid(t);
         // they go as they came
         let gone = ss(engine::BACK, engine::FALLS + 0.5, b) * (2.0 * o.a + 0.1);
+        let gone = gone.max(o.clears(t).min(1.0) * (2.0 * o.a + 0.1));
         let light = ss(engine::DOT + 0.4, engine::TRAIN, b) * (1.0 - ss(engine::TRAIN, engine::TRAIN + 0.3, b));
         for (j, out) in col.iter_mut().enumerate() {
             let q = [c.sxp[j], c.szp[j]];
@@ -835,12 +872,14 @@ impl Act for Train {
                 let m = Train::engine(n + 0.3, n);
                 sheet.draw(s.cam(), &m, &Train::on_engine(o, t, n), 2, None);
                 sheet.lay(fr);
-                // who drives? its beret is on the chimney
-                if let Some((c, z)) = Train::chimney(o, s, t) {
+                // who drives? its beret is on the cab
+                if n > LONG - 0.1 {
+                    let c = Train::on_engine(o, t, n).of([0.0, 2.34, -LONG + 0.5]);
+                    let (c, z) = (s.cam().wp(&[c])[0], s.cam().depth(&[c])[0]);
                     Beret {
-                        at: (c.0, c.1 + 1.0),
+                        at: (c.0, c.1),
                         th: 0.08 * dmath::sin(TAU * 6.0 * t),
-                        k: 0.72,
+                        k: 0.95,
                         flat: 1.0,
                         side: 1.0,
                     }
@@ -894,7 +933,16 @@ impl Act for Train {
                     let sway = 9.0 * (rnd(61, i as u64) - 0.5);
                     let q = (c.0 + sway * u, c.1 - 12.0 - 42.0 * u);
                     let r = (8.0 + 14.0 * u) * (1.0 - ss(0.65, 1.0, u));
-                    puff(&mut arr, q, r, [246.0, 244.0, 252.0], 1.0);
+                    // (inked, and grey underneath)
+                    puff(&mut arr, q, r + 1.7, INK, 1.0);
+                    puff(&mut arr, q, r, [186.0, 182.0, 208.0], 1.0);
+                    puff(
+                        &mut arr,
+                        (q.0 - 0.12 * r, q.1 - 0.22 * r),
+                        0.8 * r,
+                        [250.0, 248.0, 255.0],
+                        1.0,
+                    );
                 }
             }
             _ => {
@@ -923,10 +971,12 @@ impl Act for Train {
 
     /// What the enemy makes of it.
     fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
-        let Some(o) = self.now(s.t) else { return };
+        let Some(o) = self.now(s.t).filter(|o| s.t <= o.t_ko) else {
+            return;
+        };
         let b = o.b(s.t);
         let c = s.foe_px();
-        let spot = (c.0, c.1 - 44.0);
+        let spot = super::hole::beside(c, 44.0);
         for (from, to, says, col) in [
             (engine::DOT + 0.5, engine::LOCK - 0.1, "?", ASKS),
             (engine::LOCK, engine::TRAIN + 0.35, "!", SHOUTS),
@@ -939,7 +989,9 @@ impl Act for Train {
     }
 
     fn hides_hp(&self, t: f64, own: bool) -> bool {
-        own && self.now(t).is_some_and(|o| (7.2..engine::FALLS).contains(&o.b(t)))
+        own && self
+            .now(t)
+            .is_some_and(|o| t <= o.t_ko && (engine::GOES + 0.1..engine::FALLS).contains(&o.b(t)))
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {

@@ -137,11 +137,17 @@ impl Standard {
     }
 
     /// Where a plate goes: under its picture, as in a museum (the hits' numbers fly up from its head); else over its head.
-    fn spot(s: &Scene<'_>, w: f64) -> P2 {
+    /// If it only thinks, on the side away from the enemy and the brush.
+    fn spot(s: &Scene<'_>, w: f64, away: bool) -> P2 {
         let (c, foe) = (s.me_px(), s.foe_px());
         let under = (c.0, c.1 + 51.0);
         let over = (c.0, c.1 - 62.0);
         let (one, two) = if under.1 < 428.0 { (under, over) } else { (over, under) };
+        let end = |a: f64, l: f64| {
+            let d = dirv(a);
+            px(s.cam(), [s.me[0] + d[0] * l, s.me[1] + d[1] * l], 0.8)
+        };
+        let balls = [foe, end(s.pose.th, s.pose.len + 0.4), end(s.pose.th + PI, s.pose.butt)];
         clear_spot(
             &[
                 one,
@@ -150,7 +156,7 @@ impl Standard {
                 two,
             ],
             (0.5 * w, 12.0),
-            &[foe],
+            if away { &balls } else { &balls[..1] },
         )
     }
 }
@@ -571,13 +577,15 @@ impl Act for Standard {
             return;
         };
         let age = s.t - q.t;
-        if age >= PLATE || !matches!(s.pose.mode, 0..=3) {
+        // (what it thinks is over before the BONK)
+        let hmm = q.text == "HMM.";
+        let long = if hmm { 0.8 * s.beat } else { PLATE };
+        if age >= long || !matches!(s.pose.mode, 0..=3) {
             return;
         }
-        let k = pop(age / 0.14) * (1.0 - ss(PLATE - 0.1, PLATE, age));
+        let k = pop(age / 0.14) * (1.0 - ss(long - 0.08, long, age));
         let w = text_w(&q.text, 2) as f64 + 14.0;
-        // (it stays where it popped up)
-        let c = Self::spot(s, w);
+        let c = Self::spot(s, w, hmm);
         plate(arr, &q.text, c, k, Some(s.me_px()));
     }
 

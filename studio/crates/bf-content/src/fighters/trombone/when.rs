@@ -7,6 +7,10 @@ pub(super) const FLIES: f64 = 0.8;
 /// From one thing it paints on the loser to the next, and how long each takes.
 const AGAIN: f64 = 2.6;
 const TAKES: f64 = 0.7;
+/// The stamp comes at least so long after the last side of the frame; seconds it looks at it then, and paints the moustache.
+const STAMP: f64 = 1.1;
+const LOOKS: f64 = 1.15;
+const PAINTS: f64 = 1.0;
 
 /// The clock of the end.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +22,9 @@ pub(super) struct When {
     pub(super) beat: f64,
     /// Everything is put away.
     pub(super) away: f64,
+    /// The first side of the frame, and whether there is so little time that it has to hurry.
+    first: f64,
+    pub(super) quick: bool,
 }
 
 /// What it paints on the loser as long as there is time: the moustache, then more and more.
@@ -32,34 +39,63 @@ pub(super) enum Touch {
 
 impl When {
     pub(super) fn new(grid: &Grid, t_ko: f64, t_hs: f64, t_solo: f64) -> When {
-        When {
+        let (beat, away) = (grid.beat, grid.t_reassemble);
+        let mut w = When {
             t_ko,
             t_hs,
             t_solo,
-            beat: grid.beat,
-            away: grid.t_reassemble,
+            beat,
+            away,
+            first: 0.0,
+            quick: false,
+        };
+        // the four beats end on the solo's first, or a beat or two later if the K.O. is too close to it
+        let first = t_solo - 3.0 * beat;
+        w.first = first + ((t_hs + 0.45 - first) / beat).ceil().max(0.0) * beat;
+        if !w.fits() {
+            // no time for that: on the next beat
+            w.first = ((t_hs + 0.3) / beat).ceil() * beat;
+            w.quick = !w.fits();
         }
+        w
     }
 
-    /// Its beats: the four sides of the frame and the four sad notes. They end on the solo's first beat, or a beat or two
-    /// later if the K.O. is too close to it.
+    /// Its beats: the four sides of the frame and the four sad notes.
     pub(super) fn bang(&self, i: usize) -> f64 {
-        let first = self.t_solo - 3.0 * self.beat;
-        let late = ((self.t_hs + 0.45 - first) / self.beat).ceil().max(0.0);
-        first + (late + i.min(3) as f64) * self.beat
+        self.first + i.min(3) as f64 * self.beat
     }
 
-    /// When it is sold (a K.O. near the video's end leaves less time).
+    /// The latest it can be sold with a moustache to follow.
+    fn latest(&self) -> f64 {
+        self.away - 1.0 - LOOKS - PAINTS
+    }
+
+    /// Whether there is time to sell it first and paint the moustache then.
+    fn fits(&self) -> bool {
+        self.latest() >= self.bang(3) + STAMP
+    }
+
+    /// When its title comes, and when it is sold (a K.O. near the video's end leaves less time).
+    pub(super) fn titled(&self) -> f64 {
+        (self.bang(3) + 1.0).min(self.sold() - 0.5)
+    }
+
     pub(super) fn sold(&self) -> f64 {
-        let soon = (self.away - 1.0).max(self.bang(3) + 0.7);
-        (self.t_ko + 3.75).max(self.bang(3) + 1.5).min(soon)
+        if self.quick {
+            return self.bang(3) + STAMP;
+        }
+        (self.t_ko + 3.75).max(self.bang(3) + 1.5).min(self.latest())
     }
 
-    /// Everything it paints on the loser, with when: from and to.
+    /// Everything it paints on the loser, with when: from and to. The moustache always; if it has to hurry, before the
+    /// title comes.
     pub(super) fn touches(&self) -> impl Iterator<Item = (Touch, f64, f64)> + use<> {
-        let a = self.sold() + 1.15;
-        let z = a + 1.0;
-        let end = self.away - 1.0;
+        let (a, z) = if self.quick {
+            (self.bang(3) + 0.3, self.bang(3) + 0.8)
+        } else {
+            (self.sold() + LOOKS, self.sold() + LOOKS + PAINTS)
+        };
+        let (end, quick) = (self.away - 1.0, self.quick);
         [
             Touch::Moustache,
             Touch::Nose,
@@ -73,7 +109,7 @@ impl When {
             let t = z + AGAIN * i as f64;
             (w, if i == 0 { a } else { t - TAKES }, t)
         })
-        .filter(move |q| q.2 < end)
+        .take_while(move |q| q.0 == Touch::Moustache || !quick && q.2 < end)
     }
 
     /// When the small frame of an unsold work comes down: on the fourth note, or before it if there is hardly any time.
@@ -96,17 +132,22 @@ mod tests {
             let t_hs = t_ko + 0.55;
             let t_solo = ((t_ko + 1.6) / grid.bar).ceil() * grid.bar;
             let w = When::new(&grid, t_ko, t_hs, t_solo);
-            assert!(w.bang(0) >= t_hs + 0.45 - 1e-9 && w.bang(0) < t_hs + 0.45 + grid.bar);
+            assert!(w.bang(0) >= t_hs + 0.3 - 1e-9 && w.bang(0) < t_hs + 0.45 + grid.bar);
             for j in 0..3 {
                 assert!((w.bang(j + 1) - w.bang(j) - grid.beat).abs() < 1e-9);
             }
-            assert!(w.sold() > w.bang(3));
+            assert!(w.sold() > w.bang(3) + 1.09 && w.titled() > w.bang(3) + 0.59);
             let all: Vec<_> = w.touches().collect();
             assert!(
                 all.windows(2).all(|q| q[1].1 > q[0].2 + 0.9),
                 "a look between two of them"
             );
-            assert!(all.iter().all(|q| q.1 > w.sold() && q.2 < w.away));
+            assert_eq!(all[0].0, Touch::Moustache);
+            assert!(all.iter().all(|q| w.quick || q.1 > w.sold() && q.2 < w.away));
+            // (a K.O. comes at least so long before the end)
+            if t_ko < w.away - 4.5 {
+                assert!(w.sold() < w.away - 0.5, "sold at {} of {}", w.sold(), w.away);
+            }
             assert!(w.unsold() >= w.bang(1) - 1e-9 && w.unsold() <= w.bang(3));
         }
     }

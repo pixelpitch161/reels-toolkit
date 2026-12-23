@@ -1,9 +1,10 @@
-//! Its low special, JUST PAINT, fifteen beats: a canvas on an easel comes down at one of the two far ropes (0), and with
+//! Its low special, JUST PAINT, sixteen beats: a canvas on an easel comes down at one of the two far ropes (0), and with
 //! three strokes it paints a tunnel (1), its darkness (2) and rails that run out across the ring floor (3). Then it is
-//! behind the enemy, and the brush swats it at the tunnel: SMACK (5), it is flat on it, it is just paint, and slides down.
-//! The artist lifts its beret and walks in (7). Silence (8). A yellow dot; it grows; the rails bend after the enemy, and lock
-//! ([`LOCK`]). Then a real train comes out (11), right across the ring, stops at the far ropes, and backs into its canvas
-//! again, over whoever has got out of its way. The canvas falls on its face (14), and there is the artist.
+//! behind the enemy, and the brush swats it at the tunnel: SMACK (5). It is flat on it: it is just paint. A beat in which
+//! nobody moves; then it slides down and rolls out of the way. The artist lifts its beret (7) and walks in ([`IN`]).
+//! Silence. A yellow dot ([`DOT`]); it grows; the rails bend after the enemy, and lock ([`LOCK`]). Then a real train comes
+//! out ([`TRAIN`]), right across the ring, stops at the far ropes, and backs into its canvas again, over whoever has got out
+//! of its way. The canvas falls on its face ([`FALLS`]), and there is the artist.
 //!
 //! Every hit on it counts half until it is in the tunnel, and in there nothing can hit it ([`super::gone`]).
 //!
@@ -32,19 +33,25 @@ pub const STROKES: [f64; 3] = [1.0, 2.0, 3.0];
 const BEHIND: f64 = 4.2;
 pub const SWAT: f64 = 4.5;
 pub const SMACK: f64 = 5.0;
-pub const DOWN: f64 = 6.6;
-const BEFORE: f64 = 7.0;
-pub const IN: f64 = 7.6;
+/// (it sticks to the canvas until then)
+pub const STILL: f64 = 6.0;
+pub const DOWN: f64 = 6.45;
+/// It has rolled clear of the tunnel.
+const CLEAR: f64 = 7.1;
+pub const BEFORE: f64 = 7.0;
+/// The beret is on again, and in it goes.
+pub const GOES: f64 = 7.75;
+pub const IN: f64 = 8.5;
 /// The dot appears; the rails begin to bend, and lock; the train comes, is at the far ropes, backs, is gone; the canvas
 /// falls; it is over.
-pub const DOT: f64 = 8.5;
-pub const LOCK: f64 = 10.5;
-pub const TRAIN: f64 = 11.0;
-pub const FAR_ROPES: f64 = 12.0;
-pub const BACKS: f64 = 12.75;
-pub const BACK: f64 = 14.0;
-pub const FALLS: f64 = 14.3;
-const END: f64 = 15.0;
+pub const DOT: f64 = 9.5;
+pub const LOCK: f64 = 11.5;
+pub const TRAIN: f64 = 12.0;
+pub const FAR_ROPES: f64 = 13.0;
+pub const BACKS: f64 = 13.6;
+pub const BACK: f64 = 14.75;
+pub const FALLS: f64 = 15.0;
+const END: f64 = 15.7;
 /// How far along the rope the tunnel can be from its middle.
 const OFF_MIDDLE: f64 = 1.05;
 /// How fast the rails bend (ring units a second along the rope).
@@ -98,6 +105,16 @@ impl Train {
         p[self.ax] = s - a;
         p[1 - self.ax] = x;
         p
+    }
+
+    /// Whether the train is still to come, or on its way.
+    pub(super) fn comes(&self, f: &Fight) -> bool {
+        f.t < self.t0 + FAR_ROPES * f.rules.beat
+    }
+
+    /// The side of the canvas on which the artist waits: off to the side for the camera, if there is room.
+    fn side(&self) -> f64 {
+        if self.x > -0.4 { -1.0 } else { 1.0 }
     }
 
     /// Where the rails are along the rope, `s` from it.
@@ -228,7 +245,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             f.ev("tbc_stroke", k as i64, vec![iv(c.strokes as i64)]);
             c.strokes += 1;
         }
-    } else if b < SMACK + 0.4 {
+    } else if b < SWAT + 0.3 {
         // behind the enemy, wherever that is
         let from = *c.from.get_or_insert(f.balls[k].p);
         if b < BEHIND {
@@ -275,17 +292,15 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             }
         }
     } else if b < IN {
-        // it walks there, lifts its beret, and goes in
+        // out of the way, to have a look at it with everybody else; then it walks there, lifts its beret, and goes in
         let from = *c.own.get_or_insert(f.balls[k].p);
-        let door = c.at(a, 1.0, c.x);
-        let p = if b < BEFORE {
-            lerp(from, door, smooth((b - SMACK - 0.4) / (BEFORE - SMACK - 0.4)))
+        let (aside, door) = (inside(c.at(a, 1.5, c.x + 2.0 * c.side()), lim), c.at(a, 1.0, c.x));
+        let p = if b < STILL {
+            lerp(from, aside, smooth((b - SWAT - 0.3) / (SMACK - SWAT - 0.2)))
+        } else if b < GOES {
+            lerp(aside, door, smooth((b - STILL) / (BEFORE - STILL)))
         } else {
-            lerp(
-                door,
-                c.at(a, 0.15, c.x),
-                smooth((b - BEFORE - 0.2) / (IN - BEFORE - 0.2)),
-            )
+            lerp(door, c.at(a, 0.15, c.x), smooth((b - GOES) / (IN - GOES)))
         };
         f.brain.trombone[k].me_z = 0.0;
         carry_me(f, k, p);
@@ -317,16 +332,21 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 soft_blow(f, k, to, dmg, "smack");
                 f.ev("tbc_smack", k as i64, vec![fv(to[0]), fv(to[1])]);
             }
-            take(f, k, to);
+            // it stays there: it is just paint; then it slides, and rolls out of the way
+            let out = inside(c.at(a, 2.6, c.x - 0.6 * c.side()), lim_foe);
+            let u = clamp((b - DOWN) / (CLEAR - DOWN), 0.0, 1.0);
+            take(f, k, lerp(to, out, u * (1.6 - 0.6 * u)));
             let s = &mut f.brain.trombone[k];
-            s.does = 7;
-            // it stays a moment, and then it slides
-            let u = clamp((b - SMACK - 0.45) / (DOWN - SMACK - 0.45), 0.0, 1.0);
-            s.foe_z = HIGH * (1.0 - u * u);
-            if b >= DOWN {
-                let out = c.at(0.0, 1.0, 0.0);
-                release(f, k, out, 0.35);
+            s.does = if b < DOWN { 7 } else { 9 };
+            let v = clamp((b - STILL) / (DOWN - STILL), 0.0, 1.0);
+            s.foe_z = HIGH * (1.0 - v * v);
+            if b >= CLEAR {
+                release(f, k, geom::sub(out, to), 0.0);
                 c.fly = None;
+                // (dizzy)
+                let e = &mut f.balls[o];
+                e.slow = e.slow.max(1.5 * beat);
+                e.slow_mult = 0.3;
             }
         }
     }
@@ -402,10 +422,16 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let forth = b < FAR_ROPES;
             if in_way && !c.hit {
                 c.hit = true;
-                let dmg = if forth { DMG_TRAIN } else { DMG_BACK } * sway(f, k) * super::TUNE;
                 f.ev("tbc_hit", k as i64, vec![fv(foe[0]), fv(foe[1]), bv(!forth)]);
                 let front = s > n - 0.9;
-                let hit = f.damage(k, o, dmg, "train", foe, 0);
+                let hit = if forth {
+                    // (whom it catches it takes along to the ropes, alive)
+                    let dmg = DMG_TRAIN * sway(f, k);
+                    soft_blow(f, k, foe, dmg, "train")
+                } else {
+                    let dmg = DMG_BACK * sway(f, k) * super::TUNE;
+                    f.damage(k, o, dmg, "train", foe, 0)
+                };
                 if hit && forth && front && free(f, o) {
                     c.on_nose = true;
                     f.balls[o].slow = 0.0;
