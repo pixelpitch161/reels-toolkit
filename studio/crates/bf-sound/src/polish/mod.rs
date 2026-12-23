@@ -29,11 +29,14 @@ use crate::voice::engine2::space::{self, Space};
 use crate::{NA, SRF, heard};
 
 pub mod bands;
+pub mod blows;
 pub mod highs;
 pub mod limit;
 pub mod loud;
 pub mod lows;
 pub mod room;
+
+pub use blows::Late;
 
 /// How far over the band a fighter stands to the ear by default, in dB, and the most a render moves it to get there.
 /// It was 5 dB at first; with every theme playing its own band (stage 2) the owner found the bands "way too quiet"
@@ -64,6 +67,9 @@ const FX: &str = "fx";
 
 /// The shared bus the winner's solo plays on.
 pub const SOLO: &str = "solo";
+
+/// A bus or a mix: its frames, left and right.
+type Stereo = Vec<[f64; 2]>;
 
 /// A fighter in the mix.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,8 +185,10 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
         let x = mix.bus(name).expect("a bus the mix lists");
         let hand = levels.get(name).map_or(1.0, |(gain, _)| gain);
         let part = plan.parts.iter().position(|p| p.bus == name);
-        // the solo is the winner's voice: it follows the winner's level and treatment
-        let like = part.or((name == SOLO).then_some(plan.winner));
+        // the solo is the winner's voice: it follows the winner's level and treatment, and a side's strikes in a Bar
+        // Fight are that side's
+        let strike = blows::STRIKES.iter().position(|b| *b == name);
+        let like = part.or((name == SOLO).then_some(plan.winner)).or(strike);
         let mut gain = hand;
         if let Some(k) = like {
             let p = &plan.parts[k];
@@ -212,7 +220,7 @@ pub fn treated(mix: &Mix, levels: &Levels, plan: &Plan) -> BTreeMap<String, Vec<
         if let Some(k) = like {
             let p = &plan.parts[k];
             if p.low {
-                y = if part.is_some() {
+                y = if part.or(strike).is_some() {
                     lows::treat(&y, from, to)
                 } else {
                     // the solo sounds after the K.O.: it is measured where it plays
@@ -263,6 +271,19 @@ pub fn band(buses: &BTreeMap<String, Vec<[f64; 2]>>, plan: &Plan) -> Vec<[f64; 2
     sum
 }
 
+/// How far the fighter `x` stands over `band` in the fight, dB; in a Bar Fight (`late`) where its turns play plain
+/// groove, since everywhere else one of the two gives way to the other on purpose.
+fn stands(x: &[[f64; 2]], band: &[[f64; 2]], plan: &Plan, late: Option<&Late>) -> Option<f64> {
+    let (from, to) = plan.window;
+    match late {
+        Some(late) => {
+            let (x, band) = (late.groove_of(x, plan.window), late.groove_of(band, plan.window));
+            heard::over_band(&x, &band, 0.0, f64::INFINITY)
+        }
+        None => heard::over_band(x, band, from, to),
+    }
+}
+
 /// The mix of a Composed score mastered: see the module notes. `levels` are the bus gains and sends
 /// ([`Levels::of`]).
 pub fn master(mix: &Mix, levels: &Levels, plan: &Plan) -> (Soundtrack, Report) {
@@ -271,17 +292,26 @@ pub fn master(mix: &Mix, levels: &Levels, plan: &Plan) -> (Soundtrack, Report) {
 
 /// [`master`]; with `detail` the report also holds what takes time to measure and no render needs.
 pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (Soundtrack, Report) {
+    mastered(mix, levels, plan, detail, None)
+}
+
+/// [`master`] of a Bar Fight: its `late` sounds (the blows, the breaths before them) are laid on after the mix is
+/// evened out, so they stay as sharp and as loud as they are written ([`blows`]).
+pub fn master_late(mix: &Mix, levels: &Levels, plan: &Plan, late: &Late) -> (Soundtrack, Report) {
+    mastered(mix, levels, plan, false, Some(late))
+}
+
+/// [`master_detail`], with what a Bar Fight lays on late, if this is one.
+fn mastered(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool, late: Option<&Late>) -> (Soundtrack, Report) {
     let (from, to) = plan.window;
     let mut buses = treated(mix, levels, plan);
+    // (a match's strikes are no part of what is evened out)
+    let strikes = late.map(|_| blows::STRIKES.map(|bus| buses.remove(bus).unwrap_or_default()));
     let len = buses.values().map(Vec::len).max().unwrap_or(0);
 
     // M1: each fighter to OVER_BAND (less the Band slider) over this fight's band, by at most TRIM up, TRIM_DOWN down.
     let band = band(&buses, plan);
-    let over_band = [0, 1].map(|k| {
-        buses
-            .get(&plan.parts[k].bus)
-            .and_then(|x| heard::over_band(x, &band, from, to))
-    });
+    let over_band = [0, 1].map(|k| stands(buses.get(&plan.parts[k].bus)?, &band, plan, late));
     let target = plan.over_band();
     let meets = [0, 1].map(|k| {
         buses
@@ -348,7 +378,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let before: Option<[Vec<[f64; 2]>; 2]> =
         detail.then(|| [0, 1].map(|k| stems.get(&plan.parts[k].bus).cloned().unwrap_or_default()));
     bands::compress(&mut m, stems.values_mut());
-    let held = hold_balance(&mut m, &mut stems, plan, over_band, trims);
+    let held = hold_balance(&mut m, &mut stems, plan, late, over_band, trims);
     // how far F2 pulls each fighter down while the other is loud (F2's "done when"), from the stems either side
     let pulls = before.map(|before| {
         [0, 1].map(|k| {
@@ -363,6 +393,9 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             )
         })
     });
+    if let (Some(late), Some(strikes)) = (late, strikes) {
+        blows::lay_on(&mut m, &mut stems, strikes, plan, late, room_gain);
+    }
     let mut each: Vec<&mut Vec<[f64; 2]>> = stems.values_mut().collect();
     let reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
     (
@@ -433,17 +466,17 @@ fn hold_balance(
     m: &mut [[f64; 2]],
     stems: &mut BTreeMap<String, Vec<[f64; 2]>>,
     plan: &Plan,
+    late: Option<&Late>,
     over_band: [Option<f64>; 2],
     trims: [f64; 2],
 ) -> [f64; 2] {
-    let (from, to) = plan.window;
     let band = band(stems, plan);
     let mut held = [0.0; 2];
     for k in 0..2 {
         let (Some(before), Some(x)) = (over_band[k], stems.get(&plan.parts[k].bus)) else {
             continue;
         };
-        let Some(now) = heard::over_band(x, &band, from, to) else {
+        let Some(now) = stands(x, &band, plan, late) else {
             continue;
         };
         held[k] = (before + trims[k] - now).clamp(-HOLD, HOLD);

@@ -16,6 +16,7 @@ pub mod guide;
 pub mod idiom;
 pub mod performer;
 pub mod plan;
+pub mod strikes;
 pub mod turns;
 pub mod writer;
 
@@ -171,6 +172,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
                 seed: ff.music.music_seed,
                 showy: ff.music.tuning.get(&names[k]).map_or(0, |t| t.showy),
                 hits_db: ff.music.tuning.get(&names[k]).map_or(0.0, |t| t.hits),
+                bold: false,
             };
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)

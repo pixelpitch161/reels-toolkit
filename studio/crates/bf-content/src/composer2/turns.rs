@@ -6,29 +6,35 @@
 //!   nobody backs it, and the other side is silent;
 //! - the performer plays each turn at the turn's own place on the technique ramp: cooler riffs and techniques up to
 //!   the last turns before the K.O. window, never more notes and never higher ones;
+//! - the tune shows the shot: it gives way to the gestures of the wind-up, stops when the thing leaves, and what flies
+//!   and what strikes is drawn after the attack ([`super::strikes`]); it answers when the blow has rung out, and rests
+//!   in a pop's empty beat;
 //! - a special's two bars are a fanfare of the whole side together on its one bus: a ball alone plays as written,
 //!   two in unison, three or four in a chord under the tune's note, inside the instrument's tune range;
 //! - the opening bar plays the turn order, one note per ball in its side's instrument, then VS by both, timed by
 //!   [`bf_barfight::time::opening`] (on eighths, on sixteenths with four a side) and played through the band's
-//!   swing; the line-up card shows each note when it sounds ([`opening_times`]);
+//!   swing; the line-up card shows each note when it sounds ([`opening_times`]). Where the match starts aiming at once,
+//!   these notes are the first turn's aim;
 //! - the winning side plays two bars of victory together: a victory solo ([`writer::write_solo`]) voiced as a
 //!   fanfare.
 //!
-//! The band plays every hit itself (`Bed::play_bar_fight`), so the written score asks the drummer for no kicks.
+//! The band and the master play every blow's kit themselves (`bf_sound::music::late`), so the written score asks the
+//! drummer for no kicks.
 
 use bf_barfight::time::VICTORY_BARS;
 use bf_core::harmony::Harmony;
 use bf_picture::page::OpeningTimes;
 use bf_sound::music::MusicCtx;
-use bf_sound::music::bar::{BarScore, SEAM_IN};
+use bf_sound::music::bar::{BarScore, Force, SEAM_IN, StrikeNote, Strikes};
 use bf_sound::music::written::{Written, WrittenNote, WrittenPart};
 use bf_sound::voice::engine2::play::Technique;
 
 use super::fight_map::FightMap;
 use super::guide;
 use super::idiom::{self, Idiom};
-use super::performer::{self, Clock};
+use super::performer::{self, Clock, Told};
 use super::plan::SongPlan;
+use super::strikes::{Call, Figures};
 use super::writer::{self, Brief, Kind, Note};
 use crate::composed_parts;
 use crate::error::ContentError;
@@ -47,9 +53,11 @@ const GRACE: f64 = 0.06;
 /// Composer 2 for a Bar Fight: reads the match's fight map, plans a phrase a turn, writes each turn's tune for the
 /// shooter's side, performs it at the turn's place on the technique ramp, makes a special's turn a fanfare of the
 /// whole side, adds the opening's turn order and VS, and the winning side's two victory bars; then hands the build
-/// the written score ([`MusicCtx::written`]). Both sides are written (a pinned line has no place in a Bar Fight).
+/// the written score ([`MusicCtx::written`]) and gives back what the sides strike at the blows ([`Strikes`]). Both sides
+/// are written (a pinned line has no place in a Bar Fight).
 ///
-/// `swung` is the band's swing: where a note written on a sixteenth of the song sounds, in sixteenths.
+/// `calls` are the turns' attacks, one for each turn of `score`. `swung` is the band's swing: where a note written on a
+/// sixteenth of the song sounds, in sixteenths.
 ///
 /// # Errors
 /// A side's instrument has no idiom sheet, or a chord of the fight's harmony has no tones in a side's range.
@@ -57,8 +65,9 @@ pub fn write_turns(
     theme: &str,
     ctx: &mut MusicCtx,
     score: &BarScore,
+    calls: &[Option<Call>],
     swung: &dyn Fn(f64) -> f64,
-) -> Result<(), ContentError> {
+) -> Result<Strikes, ContentError> {
     let ff = ctx.ff;
     let names = ctx.show.names.clone();
     let sheet_of = |k: usize| {
@@ -101,26 +110,73 @@ pub fn write_turns(
     let clock = Clock { s16: grid.s16, swung };
     let team = |k: usize| score.lineup.iter().filter(|&&side| usize::from(side) == k).count();
     let mut written = Written::default();
+    let when = opening_times(score, &clock);
+    let mut strikes = Strikes {
+        opening: when.notes.iter().copied().zip(score.lineup.iter().copied()).collect(),
+        vs: Some(when.vs),
+        ..Strikes::default()
+    };
     for k in 0..2 {
         let sheet = sheets[k];
         let take = performer::Take {
             seed: ff.music.music_seed,
             showy: tuning(k).map_or(0, |t| t.showy),
             hits_db: 0.0,
+            bold: true,
         };
         let mut notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
-        for turn in score.turns.iter().filter(|t| t.special && usize::from(t.side) == k) {
+        let figures = Figures {
+            sheet,
+            harmony: &ctx.harmony,
+            score,
+        };
+        let shot = Shots {
+            k,
+            figures: &figures,
+            calls,
+            vs: when.vs,
+        }
+        .written(&mut notes)?;
+        notes.extend(
+            performer::perform_told(&shot.flights, sheet, guide, &clock)
+                .into_iter()
+                .map(|(n, _)| n),
+        );
+        notes.sort_by(|a, b| a.t.total_cmp(&b.t));
+        for turn in score.turns.iter().filter(|t| t.special() && usize::from(t.side) == k) {
             let bars = (grid.bar_t(turn.aim_bar as f64), grid.bar_t(turn.aim_bar as f64 + 2.0));
             together(&mut notes, team(k), bars, &ctx.harmony, sheet)?;
         }
+        // the opening's notes are struck, each as loud as the next (the first is the landing's own chord)
         let opening = opening(k, score, sheet, &ctx.harmony, grid.s16)?;
-        let mut all = performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None);
-        // nothing starts on sample 0, where the video loops: the first ball's note starts a hair in
-        for n in &mut all {
-            n.t = seam_in(n.t);
+        let side = if k == 0 { -OPENING_WIDE } else { OPENING_WIDE };
+        let balls = performer::perform_alone(&opening, sheet, guide, &clock, 0.0, None);
+        let balls = balls
+            .into_iter()
+            .filter(|n| n.t > SEAM_IN && n.t < when.vs - 1e-6)
+            .map(|note| StrikeNote { note, pan: side });
+        let mut struck: Vec<StrikeNote> = balls.collect();
+        for (told, whole) in shot.strikes {
+            let mut played = performer::perform_told(&told, sheet, guide, &clock);
+            if whole {
+                // a special's strike is the whole side's
+                let mut places: Vec<f64> = played.iter().map(|(_, pan)| *pan).collect();
+                places.sort_by(f64::total_cmp);
+                places.dedup();
+                let mut all = Vec::new();
+                for place in places {
+                    let mut here: Vec<WrittenNote> =
+                        played.iter().filter(|(_, pan)| *pan == place).map(|(n, _)| n.clone()).collect();
+                    let always = (f64::NEG_INFINITY, f64::INFINITY);
+                    together(&mut here, team(k), always, &ctx.harmony, sheet)?;
+                    all.extend(here.into_iter().map(|n| (n, place)));
+                }
+                played = all;
+            }
+            struck.extend(played.into_iter().map(|(note, pan)| StrikeNote { note, pan }));
         }
-        all.append(&mut notes);
-        all.sort_by(|a, b| a.t.total_cmp(&b.t));
+        struck.sort_by(|a, b| a.note.t.total_cmp(&b.note.t));
+        strikes.notes[k] = struck;
         let solo = match (score.ko, score.victory) {
             (Some((_, w)), Some(v)) if usize::from(w) == k => {
                 let tune = writer::write_solo(&brief, k, v as i64 * 16, VICTORY_BARS);
@@ -137,7 +193,7 @@ pub fn write_turns(
             _ => Vec::new(),
         };
         let part = WrittenPart {
-            notes: all,
+            notes,
             solo,
             // a drum's strokes keep the balance its voice has
             own_levels: sheet.kit().is_some(),
@@ -145,7 +201,143 @@ pub fn write_turns(
         written.parts.insert(names[k].clone(), part);
     }
     ctx.written = Some(written);
-    Ok(())
+    Ok(strikes)
+}
+
+/// How far to its side a ball's note of the opening lies, beside the side's own place.
+const OPENING_WIDE: f64 = 0.4;
+/// The other side's chord of a moment both sides strike (0:00, the K.O.), under the one that owns it, dB.
+const OTHER_DB: f64 = -4.0;
+/// How long after VS the first turn's thing may leave, in beats, where the match starts aiming at once.
+const AFTER_VS: f64 = 0.75;
+
+/// What a side plays around the blows.
+struct Shot {
+    /// The gestures and flights, on the side's own bus with its tune.
+    flights: Vec<Told>,
+    /// The strikes, a group at a time, each with whether the whole side plays it.
+    strikes: Vec<(Vec<Told>, bool)>,
+}
+
+/// Side `k` at work on the match's blows.
+struct Shots<'a> {
+    k: usize,
+    figures: &'a Figures<'a>,
+    /// The turns' attacks.
+    calls: &'a [Option<Call>],
+    /// When VS sounds, seconds.
+    vs: f64,
+}
+
+impl Shots<'_> {
+    /// The side's flights and strikes of the whole match; its tune, `notes`, gives way to them: one line, never two.
+    fn written(&self, notes: &mut Vec<WrittenNote>) -> Result<Shot, ContentError> {
+        let (k, score, figures) = (self.k, self.figures.score, self.figures);
+        let beat = score.bar / 4.0;
+        let mut out = Shot {
+            flights: Vec::new(),
+            strikes: Vec::new(),
+        };
+        let mut quiet: Vec<(f64, f64)> = score.rests();
+        let mut last: Option<&Call> = None;
+        for (turn, call) in score.turns.iter().zip(self.calls) {
+            let one = turn.hit_bar() as f64 * score.bar;
+            for b in turn.blows.iter().filter(|b| b.force == Force::GoesOff) {
+                if usize::from(b.by) == k {
+                    out.strikes.push((vec![figures.goes_off(b.t, last)?], false));
+                }
+                // whoever has the turn waits for it
+                quiet.push((b.t, b.t + beat / 2.0));
+            }
+            if usize::from(turn.side) != k {
+                continue;
+            }
+            let Some(call) = call else { continue };
+            last = Some(call);
+            let mut mine = turn.blows.iter().filter(|b| b.force != Force::GoesOff);
+            if mine.next().is_none() {
+                continue;
+            }
+            // the opening's own notes are the first turn's aim
+            let opening = turn.aim_bar == 0 && score.opens_aiming();
+            let from = if opening {
+                quiet.push((0.0, one));
+                (self.vs - one) / beat + AFTER_VS
+            } else {
+                f64::NEG_INFINITY
+            };
+            let flight = figures.flight(turn, call, from)?;
+            let strikes = figures.strikes(turn, call)?;
+            let mut leaves = one + call.leaves * beat;
+            for n in &flight {
+                if n.t < leaves - 1e-6 {
+                    quiet.push((n.t, n.t + beat / 2.0));
+                }
+            }
+            leaves = leaves.min(one - beat / 2.0);
+            let rung = strikes.iter().map(|n| n.t + n.dur);
+            let end = rung.fold(turn.blows.last().map_or(one, |b| b.t) + beat / 2.0, f64::max);
+            // the tune answers on the next eighth
+            let eighth = beat / 2.0;
+            quiet.push((leaves, (end / eighth - 1e-3).ceil() * eighth));
+            out.flights.extend(flight);
+            out.strikes.push((strikes, turn.special()));
+        }
+        for (t, side) in score.stings() {
+            if usize::from(side) == k {
+                let sting = figures.sting(t)?;
+                quiet.push((t, t + sting.dur));
+                out.strikes.push((vec![sting], false));
+            }
+        }
+        // both sides' chords land at 0:00, at VS and at the K.O.
+        let first = score.lineup.first().is_none_or(|&s| usize::from(s) == k);
+        let under = |own: bool, mut n: Told| {
+            n.db = if own { 0.0 } else { OTHER_DB };
+            vec![n]
+        };
+        out.strikes.push((under(first, figures.chord(SEAM_IN, 0.45 * beat)?), false));
+        out.strikes.push((under(true, figures.chord(self.vs, beat)?), false));
+        if let Some((ko, winner)) = score.ko {
+            let won = usize::from(winner) == k;
+            let struck = out.strikes.iter().flat_map(|(n, _)| n).any(|n| (n.t - ko).abs() < 1e-3);
+            if !struck {
+                out.strikes.push((under(won, figures.chord(ko, 1.5 * beat)?), false));
+            }
+            // (it is held until all of it winds down)
+            for n in out.strikes.iter_mut().flat_map(|(n, _)| n) {
+                if (n.t - ko).abs() < 1e-3 {
+                    n.dur = 1.5 * beat;
+                }
+            }
+            quiet.push((ko, f64::INFINITY));
+        }
+        silence(notes, &quiet);
+        Ok(out)
+    }
+}
+
+/// Takes out of the tune `notes` every note that starts in one of the stretches `quiet` (seconds) and lets none ring
+/// into one.
+fn silence(notes: &mut Vec<WrittenNote>, quiet: &[(f64, f64)]) {
+    // the shortest a cut note may be, seconds: under it, it is a click
+    const LEAST: f64 = 0.05;
+    notes.retain_mut(|n| {
+        for &(a, b) in quiet {
+            if a - 0.02 <= n.t && n.t < b - 0.02 {
+                return false;
+            }
+            if n.t < a && n.t + n.play.dur > a {
+                n.play.dur = a - n.t;
+                n.play.tie = false;
+                n.cap = n.cap.min(n.play.dur + 0.1);
+                if let Some(lift) = n.play.pedals.lift {
+                    n.play.pedals.lift = Some(lift.min(n.play.dur));
+                }
+            }
+        }
+        n.play.dur >= LEAST
+    });
 }
 
 /// The bar sixteenth `s16` of the song is in.

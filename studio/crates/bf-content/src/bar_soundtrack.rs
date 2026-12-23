@@ -11,12 +11,15 @@
 //! The band is the theme's Composed arrangement whatever the file's arrangement says: only a layered bed plays a
 //! Bar Fight ([`bf_sound::traits::Bed::play_bar_fight`]). Composer 2 writes the turns
 //! ([`composer2::turns::write_turns`]); the score is music only ([`score_bar`]); the levels and the master are
-//! boxing's Composed ones ([`bf_sound::polish::master`]: each side [`bf_sound::polish::OVER_BAND`] dB over the band
-//! from the first aim to the K.O., -14 LUFS), and the render job's sound fixes come after, as in boxing.
+//! boxing's Composed ones (each side [`bf_sound::polish::OVER_BAND`] dB over the band where the turns play plain groove,
+//! -14 LUFS), and over them the master lays the blows, the breaths before them and the single sounds as the score lists
+//! them ([`bf_sound::polish::blows`]). Nothing evens the finished track out after that, as the render job does in
+//! boxing: the blows are meant to stand out.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use bf_barfight::kit::Level;
+use bf_barfight::kit::{Form, Landing, Level};
+use bf_barfight::world::StatusKind;
 use bf_barfight::time::{VICTORY_BARS, victory_bar};
 use bf_barfight::{BarError, Match, Play, Setup, Side};
 use bf_core::event::{Event, Value};
@@ -28,17 +31,64 @@ use bf_picture::page::OpeningTimes;
 use bf_sound::Bed;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
-use bf_sound::music::bar::{BarScore, BarTurn, score_bar};
+use bf_sound::music::bar::{BarScore, BarTurn, Blow, Force, Moment, Tail, What, score_bar};
+use bf_sound::music::blow::Weight;
 use bf_sound::music::{MusicCtx, fighter_bus};
+use bf_sound::polish::blows::{KIT, STRIKES};
 
+use crate::composer2::strikes::Call;
 use crate::error::ContentError;
 use crate::registry::name_status;
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2};
 
-/// The bar the match's music fights from: the first turn's aim. Bar 0 is the opening, under the line-up card.
-pub const FIGHT_BAR: usize = 1;
+/// When the match gets loud, seconds: the turns that aim from here on play at 1, from the second on at 2.
+const LOUD_AT: [f64; 2] = [34.0, 42.0];
+
+/// The instruments whose blow is a light tap, and those whose blow has a boom under it ([`Weight`]); every other's is
+/// a middling one. By the instrument, so that a harp and a tuba are never one sound.
+const LIGHT: [&str; 11] = [
+    "FLUTE",
+    "PICCOLO",
+    "CLARINET",
+    "OBOE",
+    "ENGLISH HORN",
+    "SOPRANO SAX",
+    "SOPRILLO SAX",
+    "VIOLIN",
+    "HARP",
+    "UKULELE",
+    "MARIMBA",
+];
+const HEAVY: [&str; 15] = [
+    "BASS TRUMPET",
+    "TROMBONE",
+    "TUBA",
+    "SOUSAPHONE",
+    "OPHICLEIDE",
+    "CONTRABASS CLARINET",
+    "CONTRABASSOON",
+    "BARI SAX",
+    "BASS SAX",
+    "SUB-CONTRABASS SAX",
+    "CONTRABASS",
+    "OCTOBASS",
+    "BASS DRUM",
+    "TIMPANI",
+    "ORGAN",
+];
+
+/// How heavy the instrument of `fighter` strikes.
+pub fn weight(fighter: &str) -> Weight {
+    if LIGHT.contains(&fighter) {
+        Weight::Light
+    } else if HEAVY.contains(&fighter) {
+        Weight::Heavy
+    } else {
+        Weight::Middle
+    }
+}
 
 /// What the music reads of a match: a recording of boxing's shape, the show and the turns.
 #[derive(Clone, Debug)]
@@ -46,6 +96,8 @@ pub struct BarSound {
     pub rec: Recording,
     pub show: Show,
     pub score: BarScore,
+    /// The turns' attacks, one for each turn of the score: `None` where nothing was fired.
+    pub calls: Vec<Option<Call>>,
 }
 
 impl BarSound {
@@ -59,7 +111,7 @@ impl BarSound {
                 "the match has no K.O., so it has no soundtrack; fight another seed".to_string(),
             ));
         };
-        let mut grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+        let mut grid = Grid::with_fight_bar(m.clock.bpm, fight_bar(m));
         if grid.n_bars != m.clock.bars as usize || (grid.bar - m.clock.bar).abs() > 1e-9 {
             return Err(ContentError::Sound(format!(
                 "the match's clock ({} bars of {:.4} s) is not a video's at its tempo ({} of {:.4} s)",
@@ -87,8 +139,25 @@ impl BarSound {
         let rec = recording(m, &show.grid, t_ko, winner);
         let mut score = bar_score(m);
         score.victory = Some(victory);
-        Ok(BarSound { rec, show, score })
+        let calls = (0..m.turns.len()).map(|k| Call::of(m, k)).collect();
+        Ok(BarSound {
+            rec,
+            show,
+            score,
+            calls,
+        })
     }
+}
+
+/// The bar the match's music fights from: the first turn's aim (0 where the video starts in it, 1 where the line-up has
+/// a bar of its own before it).
+fn fight_bar(m: &Match) -> usize {
+    m.turns.first().map_or(1, |t| bar_of(m, t.t_aim))
+}
+
+/// The bar of the clock of `m` that starts at `t`.
+fn bar_of(m: &Match, t: f64) -> usize {
+    (t / m.clock.bar).round().max(0.0) as usize
 }
 
 /// The turns of the match `m` as the score reads them (its `victory` is left to [`BarSound::of`]).
@@ -112,31 +181,159 @@ pub fn bar_score(m: &Match) -> BarScore {
         }
         side = side.other();
     }
-    let turns = m
-        .turns
-        .iter()
-        .map(|t| BarTurn {
-            side: t.side.index() as u8,
-            aim_bar: (2 * t.n).saturating_sub(1) as usize,
-            special: matches!(t.play, Play::Special { .. }),
-            hits: t.hits.iter().map(|h| h.t).collect(),
-            pops: t.hits.iter().filter(|h| h.popped).map(|h| h.t).collect(),
-            low_sting: m
-                .unlocks
-                .iter()
-                .find(|u| u.level == Level::Low && t.t_aim <= u.t && u.t < t.t_end)
-                .map(|u| u.t),
-            ramp: ramp(t.n),
+    let turns = (0..m.turns.len())
+        .map(|k| {
+            let t = &m.turns[k];
+            let call = Call::of(m, k);
+            let level = match &t.play {
+                Play::Shot | Play::Open => Some(0),
+                Play::Special { level, .. } => Some(match level {
+                    Level::Lv2 => 1,
+                    Level::Lv3 => 2,
+                    Level::Low => 3,
+                }),
+                Play::Lost | Play::Over => None,
+            };
+            BarTurn {
+                side: t.side.index() as u8,
+                aim_bar: bar_of(m, t.t_aim),
+                level,
+                // the first special of its level on a side, and every last resort
+                event: level == Some(3)
+                    || (level.is_some_and(|l| l > 0) && call.as_ref().is_some_and(|c| c.before == 0)),
+                through: call.as_ref().is_some_and(Call::through),
+                bounces: call.as_ref().map_or(Vec::new(), |c| {
+                    let bounces = c.flight == bf_barfight::kit::Flight::Bank;
+                    let at = c.corners.iter().filter(|_| bounces);
+                    at.map(|b| t.t_one + b * m.clock.bar / 4.0).collect()
+                }),
+                tail: call.as_ref().map_or(Tail::Dry, tail),
+                blows: blows(m, t, call.as_ref()),
+                loud: LOUD_AT.iter().filter(|&&at| t.t_aim >= at - 1e-6).count() as u8,
+                ramp: ramp(t.n),
+            }
         })
         .collect();
     BarScore {
         bar: m.clock.bar,
         n_bars: m.clock.bars as usize,
         lineup,
+        weights: [0, 1].map(|k| weight(&m.names[k])),
         turns,
+        moments: moments(m),
         ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
         victory: None,
     }
+}
+
+/// How the blow of `call` rings on.
+fn tail(call: &Call) -> Tail {
+    match (call.form, call.landing) {
+        (Some(Form::BigRing), _) => Tail::Roll(2.0),
+        (Some(Form::Giant), _) => Tail::Roll(1.0),
+        (Some(Form::Trap), _) | (None, Landing::Sticky) => Tail::Ticks,
+        (Some(Form::Shield | Form::Freeze), _) => Tail::Choked,
+        (Some(Form::Cover), _) | (None, Landing::MakesCover) => Tail::Written,
+        (None, Landing::Area { r }) => Tail::Roll(if r > 50.0 { 1.0 } else { 0.5 }),
+        (None, Landing::Dig) => Tail::Buried,
+        _ => Tail::Dry,
+    }
+}
+
+/// What lands in the turn `t` of `m`, which fires `call`: one blow a moment, however many balls are struck then. A shot
+/// that reaches only cover strikes it; a special that strikes nobody (a dome, a wall, a healing) still falls on the one.
+fn blows(m: &Match, t: &bf_barfight::Turn, call: Option<&Call>) -> Vec<Blow> {
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let side = |ball: usize| m.balls.get(ball).map_or(t.side, |b| b.side).index() as u8;
+    let mut out: Vec<Blow> = Vec::new();
+    for h in &t.hits {
+        let left = h.from_turn != t.n;
+        let force = if left { Force::GoesOff } else { Force::Again };
+        let blow = match out.iter_mut().find(|b| same(b.t, h.t)) {
+            Some(b) => b,
+            None => {
+                out.push(Blow {
+                    t: h.t,
+                    force,
+                    by: side(h.by),
+                    pops: 0,
+                    dome: true,
+                });
+                out.last_mut().expect("just pushed")
+            }
+        };
+        blow.pops += u8::from(h.popped);
+        blow.dome &= h.shielded;
+    }
+    for b in &t.bites {
+        if !out.iter().any(|o| same(o.t, b.t)) {
+            out.push(Blow {
+                t: b.t,
+                force: Force::Cover,
+                by: t.side.index() as u8,
+                ..Blow::default()
+            });
+        }
+    }
+    let special = matches!(t.play, Play::Special { .. });
+    if special && !out.iter().any(|o| o.t > t.t_one - 1e-6) {
+        out.push(Blow {
+            t: t.t_one,
+            by: t.side.index() as u8,
+            ..Blow::default()
+        });
+    }
+    out.sort_by(|a, b| a.t.total_cmp(&b.t));
+    // the shot's first blow on a ball is the blow; a thing that sticks saves half of it up
+    let sticks = call.is_some_and(|c| tail(c) == Tail::Ticks);
+    if let Some(first) = out.iter_mut().find(|b| b.force == Force::Again) {
+        first.force = if sticks { Force::Sticks } else { Force::Full };
+    }
+    out
+}
+
+/// The small moments of the match `m`: specials that are ready, balls that freeze and thaw, and the lead changing
+/// sides.
+fn moments(m: &Match) -> Vec<Moment> {
+    let mut out: Vec<Moment> = m
+        .unlocks
+        .iter()
+        .map(|u| Moment {
+            t: u.t,
+            what: match u.level {
+                Level::Low => What::Low(u.side.index() as u8),
+                _ => What::Ready(u.side.index() as u8),
+            },
+        })
+        .collect();
+    for s in m.turns.iter().flat_map(|t| &t.status) {
+        let what = match s.what {
+            StatusKind::Frozen => What::Frozen,
+            StatusKind::Thawed => What::Thawed,
+            _ => continue,
+        };
+        out.push(Moment { t: s.t, what });
+    }
+    let mut leads: Option<bool> = None;
+    for t in &m.turns {
+        let total = |side: Side| -> f64 {
+            let balls = m.balls.iter().zip(&t.hp);
+            balls.filter(|(b, _)| b.side == side).map(|(_, hp)| hp.max(0.0)).sum()
+        };
+        let (a, b) = (total(Side::A), total(Side::B));
+        if (a - b).abs() < 1.0 {
+            continue;
+        }
+        if leads.is_some_and(|was| was != (a > b)) {
+            out.push(Moment {
+                t: t.t_one,
+                what: What::Lead,
+            });
+        }
+        leads = Some(a > b);
+    }
+    out.sort_by(|a, b| a.t.total_cmp(&b.t));
+    out
 }
 
 /// The match `m` as a recording of boxing's shape on `grid` (the fight from the first aim): the two sides' HP, a
@@ -298,7 +495,7 @@ fn band(theme: &Theme, ff: &FightFile) -> Result<Box<dyn Bed>, ContentError> {
 pub fn bar_opening(m: &Match, ff: &FightFile) -> Result<OpeningTimes, ContentError> {
     let theme = bar_theme(ff)?;
     let bed = band(theme, ff)?;
-    let grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+    let grid = Grid::with_fight_bar(m.clock.bpm, fight_bar(m));
     let clock = composer2::performer::Clock {
         s16: grid.s16,
         swung: &|s| bed.swung(s),
@@ -385,12 +582,16 @@ pub fn build_bar_soundtrack(m: &Match, ff: &FightFile) -> Result<Soundtrack, Con
         // Composer 2 writes the turns in the band's swing
         let theme = theme_of(ff)?;
         let bed = build.bed.as_ref();
-        composer2::turns::write_turns(theme.name, &mut build.ctx, &sound.score, &|s| bed.swung(s))?;
+        let strikes = composer2::turns::write_turns(theme.name, &mut build.ctx, &sound.score, &sound.calls, &|s| {
+            bed.swung(s)
+        })?;
         let parts = [build.sounds[0].as_ref(), build.sounds[1].as_ref()];
         // the parts are made as the kit makes them, side A's first
         make_parts(&build.ctx, parts)?;
-        let mix = score_bar(&build.ctx, build.bed.as_ref(), parts, &sound.score)?;
-        Ok(build.master(&mix))
+        let (mix, late) = score_bar(&build.ctx, build.bed.as_ref(), parts, &sound.score, &strikes)?;
+        build
+            .master_late(&mix, &late)
+            .ok_or_else(|| ContentError::Sound("a Bar Fight is mastered as a Composed fight".to_string()))
     }));
     match built {
         Ok(result) => result,
@@ -417,7 +618,8 @@ pub fn bar_levels(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarLevel
     let len = st.master.len();
     let mut band = vec![[0.0; 2]; len];
     for (name, x) in &st.stems {
-        if name != "solo" && !buses.contains(name) {
+        let laid_on = name == KIT || STRIKES.contains(&name.as_str());
+        if name != "solo" && !laid_on && !buses.contains(name) {
             for (b, f) in band.iter_mut().zip(x) {
                 b[0] += f[0];
                 b[1] += f[1];
