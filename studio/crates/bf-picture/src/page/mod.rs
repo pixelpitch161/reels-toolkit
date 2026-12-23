@@ -15,8 +15,9 @@
 //!   cover the shots write, the shots in flight, the balls with their rings, pops and states, and each special's own
 //!   sight, its marks and its banner.
 //! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
-//! - `shatter`: the glass of every popped ball, Boxing's K.O. shatter seen from straight above, flying from its pop and
-//!   lying on the page from then on, and the K.O.'s light.
+//! - `mat`, `glass`, `pose` and `spill`: the square mat each ball stands on, its band the ball's HP; the ball itself, a
+//!   glass of its side's drink with the instrument in it; how it stands (it leans, kicks, hops, is pressed and knocked);
+//!   and the drink it has lost, soaked into the page.
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
 //!   ink the lit page stands up, bevels and casts shadows from.
 //! - `mood` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]) and the lit page: one frame's world, lit
@@ -49,7 +50,7 @@ use bf_barfight::shot::Trace;
 use bf_barfight::{Match, Side, Turn, flight};
 use bf_core::grid::Grid;
 
-use crate::boxlook::{BallArt, Kit, KitError, Shatter, View};
+use crate::boxlook::{BallArt, Kit, KitError, View};
 use crate::camera::V3;
 use crate::config::DUR;
 #[cfg(test)]
@@ -62,20 +63,23 @@ mod bill;
 mod bites;
 pub mod camera;
 mod cards;
+mod glass;
 mod hud;
 mod letters;
 mod lit;
 pub mod looks;
+mod mat;
 mod mood;
 mod paint;
 pub mod paper;
 mod photo;
+mod pose;
 pub mod preview;
 mod relief;
-mod shatter;
 mod shots;
 mod skin;
 mod specials;
+mod spill;
 pub mod strike;
 mod world;
 
@@ -211,10 +215,12 @@ pub(crate) struct Scene {
     page: shots::Page,
     /// The cover in relief: printed, bitten, written and the rests.
     relief: relief::Relief,
-    /// The balls' pops and states.
+    /// The balls' HP, pops and states.
     lives: balls::Lives,
-    /// Each popped ball's glass: the ball, when it popped and its shatter's flight ([`shatter::of_pops`]).
-    shatters: Vec<(usize, f64, Shatter)>,
+    /// The drink spilt on the page.
+    spills: spill::Spills,
+    /// Each side's instrument as its glasses show it.
+    instruments: [glass::Instrument; 2],
 }
 
 /// What the screen over the page draws from, worked out from the record once.
@@ -234,6 +240,7 @@ impl BarPicture {
     /// What the kit refuses ([`Kit::new`]): a ball art whose model has no faces.
     pub fn new(m: Arc<Match>, art: BarArt, balls: [BallArt; 2]) -> Result<BarPicture, KitError> {
         let fps = art.fps.max(1);
+        let instruments = balls.each_ref().map(glass::Instrument::new);
         let kit = Kit::new(
             world::FLOOR,
             Grid::new(m.clock.bpm).at_fps(fps),
@@ -251,7 +258,8 @@ impl BarPicture {
             page: shots::Page::new(&m, &bites),
             relief: relief::Relief::new(&m, &bites),
             bites,
-            shatters: shatter::of_pops(&m, &lives, kit.floor()),
+            spills: spill::Spills::new(&m, &lives),
+            instruments,
             lives,
         };
         let times = cards::Times::new(&m);
@@ -303,18 +311,16 @@ impl BarPicture {
         cam_at(&self.keys, t)
     }
 
-    /// The picture's time at the video's time `t`: [`picture_time`]; and where shows draw the strikes, the picture
-    /// catches up after a hit stop over the next sixteenth, at twice its pace, instead of jumping past what a blow does
-    /// first.
+    /// The picture's time at the video's time `t`: [`picture_time`]; and after a hit stop the picture catches up over the
+    /// next sixteenth, at twice its pace, instead of jumping past what a blow does first.
     fn clock(&self, t: f64) -> f64 {
-        let p = picture_time(&self.m, t);
-        if self.art.shows.blank() {
-            return p;
-        }
         let stop = self.m.clock.bar / 16.0;
         (self.m.turns.iter())
             .find(|turn| t >= turn.t_one + stop && t < turn.t_one + 2.0 * stop && camera::lands(turn))
-            .map_or(p, |turn| turn.t_one + 2.0 * (t - turn.t_one - stop))
+            .map_or_else(
+                || picture_time(&self.m, t),
+                |turn| turn.t_one + 2.0 * (t - turn.t_one - stop),
+            )
     }
 
     /// The kit's view through the follow cam's `view` (`cx`, `cy`, `z`): its straight-down orthographic view on the
@@ -405,15 +411,15 @@ impl BarPicture {
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the fighters' shows as they are
     /// at the video's time `now` (`None` for the picture's), with its draw log, drawn through the kit
     /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on
-    /// it, and over them the cover in relief (printed, bitten, written, being written now and the popped balls' rests),
-    /// lit by the picture's mood with the desk round it, as dim as a lights-out has the room, and on it the fresh
-    /// bites' embers, which it does not dim; the balls popping, the popped balls' glass lying on the page and flying
-    /// low over it; the kit's glass balls (standing on the page, glowing as they shoot, frosted while frozen and sunk
-    /// while weakened, dimmed by a lights-out too but less); the glass flying higher than they stand; then the sight of each turn's special still on the page
-    /// (the turn now, and the one before while its shots end), what the balls wear over their glass, and each such
-    /// turn's target ring, its shots and its hits' sparks, whose light shines through a lights-out, while what is solid
-    /// of them (a cover's fog, a dome's glass, ice, a charge's glyph) is dimmed as the room or the balls are; Boxing's
-    /// glows, bloom, grade, vignette (the mood's) and scrim; over all, the special's banner.
+    /// it, the drink the balls lost, and over them the cover in relief (printed, bitten, written and being written now)
+    /// and the balls' mats, lit by the picture's mood with the desk round it, as dim as a lights-out has the room, and
+    /// on it the fresh bites' embers, which it does not dim; the glass, the chips and the drink the balls lost lying
+    /// or flying low there; what the shows draw behind the balls; the balls, each a glass of its side's drink; then the
+    /// sight of each turn's special still on the page (the turn now, and the one before while its shots end), what the
+    /// balls wear over their glass, and each such turn's target ring and shots, whose light shines through a lights-out,
+    /// while what is solid of them (a cover's fog, a dome's glass, ice, a charge's glyph) is dimmed as the room or the
+    /// balls are; what the balls lose flying over them; what the shows draw over it all; Boxing's glows, bloom, grade,
+    /// vignette (the mood's) and scrim; over all, the special's banner.
     pub(crate) fn lit(&self, p: f64, now: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
         let (mut img, balls) = world::draw(&lit::World::new(&d, now));
