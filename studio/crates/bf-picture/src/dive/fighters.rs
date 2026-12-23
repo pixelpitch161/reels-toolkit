@@ -104,13 +104,13 @@ pub struct Fighters {
 }
 
 /// `u` eased in and out.
-fn ease(u: f64) -> f64 {
+pub(super) fn ease(u: f64) -> f64 {
     let u = u.clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
 }
 
 /// `u` eased out.
-fn ease_out(u: f64) -> f64 {
+pub(super) fn ease_out(u: f64) -> f64 {
     let u = u.clamp(0.0, 1.0);
     1.0 - (1.0 - u) * (1.0 - u)
 }
@@ -368,7 +368,8 @@ impl Fighters {
             How::Hop(a, b) => {
                 let (a, b, e) = (sq_f(*a), sq_f(*b), ease(u));
                 Pose {
-                    lift: 9.0 * self.geo.k() * dmath::sin(u * dmath::PI),
+                    // (it stands on the boards again once it is there)
+                    lift: if u < 1.0 { 9.0 * self.geo.k() * dmath::sin(u * dmath::PI) } else { 0.0 },
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
                 }
             }
@@ -382,7 +383,7 @@ impl Fighters {
             How::Arc { from, to, lift, turns } => {
                 let (a, b, e) = (sq_f(*from), sq_f(*to), ease(u));
                 Pose {
-                    lift: lift * ch * dmath::sin(u * dmath::PI),
+                    lift: if u < 1.0 { lift * ch * dmath::sin(u * dmath::PI) } else { 0.0 },
                     angle: turns * dmath::TAU * u,
                     grounded: *lift == 0.0,
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))

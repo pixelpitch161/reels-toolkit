@@ -1836,7 +1836,7 @@ mod tests {
                 seen += 1;
             }
         }
-        assert_eq!(seen, 14);
+        assert_eq!(seen, 15);
     }
 
     /// Keys and planks never stand in a ball.

@@ -17,7 +17,7 @@ use bf_dive::record::{Cause, Event, How, Match, Plant, Sign, Turn, What};
 
 use super::arts::{Art, Form, On, Shape, art};
 use super::cue::{Act, Carry, Cues, Deed, Did, Dir, Exit, Extras, Jump, Keys, Late, Place, Plays, Sq, Step, Ways as _};
-use super::fighters::{hop_s, takes};
+use super::fighters::{ease, ease_out, hop_s, takes};
 use super::geo::Geo;
 use crate::camera::V3;
 
@@ -59,6 +59,8 @@ struct Leg {
     t: (f64, f64),
     from: Spot,
     to: Spot,
+    /// It was sent there and slides to a stop; else it sets off and stops gently.
+    sent: bool,
     /// Which of [`Extras::jumps`] shows it, if one does.
     jump: Option<usize>,
 }
@@ -70,8 +72,8 @@ struct Track {
     start: Spot,
     /// Its ways, one after the other.
     legs: Vec<Leg>,
-    /// When the last hit lands on it.
-    hit: f64,
+    /// When the hits land on it.
+    hits: Vec<f64>,
 }
 
 impl Track {
@@ -90,13 +92,20 @@ impl Track {
         self.legs.last().map_or(f64::NEG_INFINITY, |l| l.t.1)
     }
 
+    /// When the last hit up to beat `t` lands on it.
+    fn hit(&self, t: f64) -> f64 {
+        let its = self.hits.iter().copied().filter(|&h| h <= t);
+        its.fold(f64::NEG_INFINITY, f64::max)
+    }
+
     /// Where it is at beat `t`.
     fn at(&self, t: f64) -> Spot {
         let i = self.legs.partition_point(|l| l.t.0 <= t);
         let Some(l) = i.checked_sub(1).map(|i| self.legs[i]) else {
             return self.start;
         };
-        let u = ((t - l.t.0) / (l.t.1 - l.t.0).max(1e-9)).clamp(0.0, 1.0);
+        let u = (t - l.t.0) / (l.t.1 - l.t.0).max(1e-9);
+        let u = if l.sent { ease_out(u) } else { ease(u) };
         (l.from.0 + (l.to.0 - l.from.0) * u, l.from.1 + (l.to.1 - l.from.1) * u)
     }
 
@@ -121,6 +130,7 @@ impl Track {
             t: (from, until),
             from: here,
             to,
+            sent: !own,
             jump: None,
         });
         (from, until)
@@ -214,7 +224,7 @@ impl<'m> Show<'m> {
                 .map(|f| Track {
                     start: spot(f.start),
                     legs: Vec::new(),
-                    hit: f64::NEG_INFINITY,
+                    hits: Vec::new(),
                 })
                 .collect(),
             acts: Vec::new(),
@@ -278,7 +288,9 @@ impl<'m> Show<'m> {
                 Item::Step(to) => {
                     let hop = hop_s(self.beat) / self.beat;
                     let before = walked.last().map_or(f64::NEG_INFINITY, |s: &Step| s.t.1);
-                    let t = self.tracks[me].go(((t - hop).max(before), t), spot(to), true);
+                    // (nor before the last hit on it has landed, where there is time for that)
+                    let from = (t - hop).max(before).max(self.tracks[me].hit(t - SHORT));
+                    let t = self.tracks[me].go((from, t), spot(to), true);
                     walked.push(Step { t, to });
                 }
                 Item::Blow(i) => does.extend(self.hit(&mut blows[i], t, one)),
@@ -289,7 +301,7 @@ impl<'m> Show<'m> {
                     let ends = |t: f64| (t, t + takes(&what, 1.0));
                     let t = self.tracks[me].go(ends(t), its, false).0;
                     self.tracks[with].go(ends(t), mine, false);
-                    self.tracks[with].hit = t;
+                    self.tracks[with].hits.push(t);
                     does.push(Deed { t, struck: t, what });
                 }
                 Item::Out(who, by) => self.out(who, by, t),
@@ -498,7 +510,7 @@ impl<'m> Show<'m> {
             return steps;
         };
         let track = &self.tracks[me];
-        let (free, quiet) = (track.free(), track.free().max(track.hit));
+        let (free, quiet) = (track.free(), track.free().max(track.hit(f64::INFINITY)));
         let more = steps.len() as f64 - 1.0;
         let hop = hop_s(self.beat) / self.beat;
         let gap = steps.get(1).map_or(1.0, |s| s.0 - first);
@@ -548,7 +560,7 @@ impl<'m> Show<'m> {
             }
             None => what(vec![here]),
         };
-        track.hit = track.hit.max(shows);
+        track.hits.push(shows);
         if (shows - b.beat).abs() > 1e-6 {
             self.late.push(Late {
                 who: b.who,
@@ -595,10 +607,11 @@ impl<'m> Show<'m> {
             How::Ram | How::Step => ((t - 0.1, t + 0.12 * n), 0.05),
             _ => ((t - 0.25, t + 0.12 * n), 0.05),
         };
-        // (one that has to wait for the step before it takes its time all the same)
-        let free = self.tracks[who].free();
-        let time = match own && !sent && free > time.0 {
-            true => (time.0, time.1.max(free + (time.1 - time.0).min(NO_LESS))),
+        // (one that has to wait for the step before it, or for a hit on it to land, takes its time all the same)
+        let track = &self.tracks[who];
+        let from = track.free().max(track.hit(time.1 - 1e-6));
+        let time = match own && !sent && from > time.0 {
+            true => (from, time.1.max(from + (time.1 - time.0).min(NO_LESS))),
             false => time,
         };
         self.jump(who, time, to, own && !sent, |from| Jump {
@@ -627,7 +640,7 @@ impl<'m> Show<'m> {
     /// Fighter `who` is knocked out by a hit at `t`: it flies into the crowd, away from who did it, and stays there.
     fn out(&mut self, who: usize, by: Option<usize>, t: f64) {
         // (all that still hits it comes first)
-        let t = t.max(self.tracks[who].hit);
+        let t = t.max(self.tracks[who].hit(f64::INFINITY));
         let from = self.tracks[who].here();
         let hit_from = by.filter(|&b| b != who).map(|b| self.tracks[b].here());
         let gap = self.gap_for(from, hit_from.unwrap_or((from.0 - 0.5, from.1 - 1.0)));
