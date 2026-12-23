@@ -8,8 +8,9 @@
 //! - LV3, FEATHER SHOWER (fan): it shakes a pillow, and feathers rock over the page, ever so softly. One settles on the
 //!   enemy, and it weighs a ton: the page cracks. A breath of air takes it away again. The rest of the shower comes down
 //!   where nobody is, and weighs nothing.
-//! - LOW, TAKE WING (giant): a shadow glides over the quiet page, and out of the camera drops a giant white owl. She takes
-//!   the enemy for her egg: sits down with it between her claws, shuffles it into place, turns her head right round.
+//! - LOW, TAKE WING (giant): a shadow glides over the quiet page, and out of the dark over the lamp drops a giant white owl,
+//!   her eyes first. She takes the enemy for her egg: sits down with it between her claws, shuffles it into place, turns her
+//!   head right round.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
