@@ -12,6 +12,8 @@
 //! `float32` where numpy's are (a `float32` mask times a Python float stays `float32`; the overlay's composite is
 //! all `float32`).
 
+use std::sync::Arc;
+
 use bf_core::dmath;
 use bf_core::event::{Event, Value};
 use bf_core::py::{self, py_max, py_min};
@@ -20,12 +22,14 @@ use bf_core::roster::{AbilityKind, FighterCfg, WeaponCfg};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{BAYER, FPS, H, W, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{CanvasCtx, DefaultLook, FrameCtx, Fx, Look, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
+use bf_picture::title::layout::Layout;
+use bf_picture::ui::DrawLog;
 use bf_picture::{np, pil};
 
 use super::state::{self, Rake, Sweep, Whip};
@@ -34,6 +38,9 @@ use crate::fighters::shared::reeds::{self, Num};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// His second form (WHERE'S MY PICK?), which has nothing of the first's.
+#[path = "pick/mod.rs"]
+mod pick;
 
 /// `CLAW_COL`: the claw marks where a stroke ends.
 const CLAW_COL: V3 = [70.0, 44.0, 30.0];
@@ -373,6 +380,8 @@ pub struct AcousticLook {
     sweeps: Vec<Sweep>,
     /// `CAPO_DUR`: the haste's `dur_beats` x the beat (the first of unlock1, unlock2, low that is a haste), 0 without.
     capo_dur: f64,
+    /// The second form's look, in a fight that has it: then every hook is that one's.
+    form2: Option<Arc<pick::PickLook>>,
 }
 
 impl AcousticLook {
@@ -444,7 +453,15 @@ impl AcousticLook {
 }
 
 impl Look for AcousticLook {
+    /// The second form's posters on the wood of its panel.
+    fn title_deco(&self, side: usize, _card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        self.form2.as_ref().map(|_| pick::posters(side))
+    }
+
     fn shards(&self) -> Vec<String> {
+        if self.form2.is_some() {
+            return pick::PickLook::shards();
+        }
         // ['string'] * 6 + ['top'] * 5 + ['side'] * 3 + ['fret'] * 3
         [("string", 6), ("top", 5), ("side", 3), ("fret", 3)]
             .iter()
@@ -494,6 +511,7 @@ impl Look for AcousticLook {
     /// length come from `cfg`, the events from side `k`. For its own side `cfg` is `p.cfg[k]`, and this is `setup`.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2 = pick::PickLook::of(p, k).map(Arc::new);
         let ev = &p.rec.events;
         self.rakes = state::rakes(ev, k);
         self.rake_hit = state::rake_hits(ev, k, &self.rakes);
@@ -516,6 +534,9 @@ impl Look for AcousticLook {
 
     // ------------------------------------------------------------ the ball flashes on every stroke
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(l) = &self.form2 {
+            return l.state(p, kk, st, t, phase);
+        }
         if phase == Phase::Fight && kk == self.k && !self.rakes.is_empty() {
             let tc = py_min(t, p.t_ko);
             let after = self.rakes.partition_point(|r| r.t0 <= tc);
@@ -528,7 +549,63 @@ impl Look for AcousticLook {
     }
 
     // ------------------------------------------------------------ events
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        match &self.form2 {
+            Some(l) => l.ball(p, kk, t, glass, roll),
+            None => (glass, roll),
+        }
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, st: &BallState, _t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|l| l.squeezes(st))
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.form2 {
+            Some(l) => l.rope(e),
+            None => DefaultLook.rope(p, e),
+        }
+    }
+
+    fn shards_behind(&self) -> bool {
+        self.form2.is_some()
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|l| l.hides_hp(p, kk, t))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(l) = &self.form2 {
+            l.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        self.form2.as_ref().is_some_and(|l| l.canvas_hidden(p, c))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        self.form2.as_ref().map_or_else(Vec::new, |l| l.before_rings(p, f))
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if let Some(l) = &self.form2 {
+            l.after_post(p, img, f, drawn);
+        }
+    }
+
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(l) = &self.form2 {
+            return l.shake(e).or_else(|| DefaultLook.shake(p, e));
+        }
         match how(e) {
             "rake" => Some(0.5),
             "sweep" => Some(2.5),
@@ -719,6 +796,9 @@ impl Look for AcousticLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(l) = &self.form2 {
+            return l.items_free(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -742,7 +822,7 @@ impl Look for AcousticLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[bf_picture::look::DrawnBall]) {
-        if p.bold {
+        if p.bold && self.form2.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -757,6 +837,9 @@ impl Look for AcousticLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(l) = &self.form2 {
+            return l.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
         }
@@ -839,6 +922,9 @@ impl Look for AcousticLook {
         size: f64,
         curl: f64,
     ) {
+        if self.form2.is_some() && pick::PickLook::draw_shard(arr, cam, kind, pos, rot, size) {
+            return;
+        }
         let (sx, sz) = (pos[0], pos[2]);
         let d = [dmath::cos(rot), dmath::sin(rot)];
         let nn = [-d[1], d[0]];

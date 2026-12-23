@@ -280,7 +280,7 @@ pub fn holds_special(f: &mut Fight, k: usize, slot: Slot) -> bool {
         return false;
     }
     let ab = slot.of(f.balls[k].cfg);
-    if !lands_near(&ab.kind) {
+    if !lands_near(&ab.kind) || super::acoustic::on(f, k) {
         return false;
     }
     let t = f.t;

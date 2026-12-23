@@ -1,27 +1,33 @@
-//! ACOUSTIC's card: what the Match-up corner card and the Music screen say about it. From the kit module's docstring
-//! (`kit/fighters/acoustic.py`), the roster entry and `docs/ballfight/RULES.md`'s colour table.
+//! ACOUSTIC's card: what the Match-up corner card and the Music screen say about it.
+//!
+//! The weapon and its abilities are the reworked ACOUSTIC's (its second form, WHERE'S MY PICK?,
+//! `docs/studio/2026-12-23-acoustic-rework-design.md`), the one a new fight gets. The rest comes from the kit
+//! module's docstring (`kit/fighters/acoustic.py`), the roster entry and `docs/ballfight/RULES.md`'s colour table.
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "Six-string rake",
-    text: "On every beat six glowing strings sweep across the ring in front of the ball, a down-stroke then an \
-           up-stroke, like a giant strum. A stroke that catches the enemy hits once and flicks it along the strings, \
-           and every on-beat stroke that lands makes the strings a little longer.",
+    weapon: "Smash hit",
+    text: "It has lost its pick, and it takes it out on guitars. It brings one down over the enemy's head, strums it \
+           while the enemy wears it, grabs the neck and slings them into the ropes. Every guitar has another price tag \
+           and another way to break, something falls out of every one, and it is never the pick.",
     abilities: [
-        "A capo clamps on: it strums twice as fast for 8 beats",
-        "Six single strings flick out at the enemy like whips, one after another",
-        "All six strings sweep the whole ring in one giant strum, below 250 HP",
+        "Just tuning: a peg goes into the glass and the string tunes the enemy up, down and just right, then one more \
+         turn, and it snaps",
+        "Press F: a giant hand holds the enemy down on the fretboard, but the first finger of an F chord never sits \
+         right, until it does",
+        "Lost pick: it sits in a giant guitar's hole and shakes the thing for its pick, hundreds of others pour out, and \
+         then it looks behind itself, below 250 HP",
     ],
     colour: "Wood tan",
     usually_plays: "Chords",
-    music_title: "Acoustic, the big strum",
-    music_text: "Every stroke is a strum of the bar's chord in its own direction, down or up; a stroke that lands \
-                 adds a bass pop, and as it gets hurt it loses strings and its up-strokes drop out.",
+    music_title: "Acoustic, where's my pick?",
+    music_text: "It plays with its bare thumb, soft and round, and knocks on the wood where a chord is too hard. The moment \
+                 it has its pick again it is all six strings, bright and hard by the bridge.",
     can_play_bass: false,
     emoji: "\u{1F3B8}",
-    tags: &["#acoustic", "#strumming", "#bandkids"],
+    tags: &["#acoustic", "#guitarpick", "#bandkids"],
 });
 
 /// [`CARD`], as the app asks for it.
