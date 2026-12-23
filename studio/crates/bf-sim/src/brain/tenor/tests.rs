@@ -171,6 +171,7 @@ fn its_specials_always_finish() {
                 c("tn_mine")
             );
             assert!(c("tn_half") <= 1 && c("tn_rip") <= 1);
+            assert!(c("tn_peep") <= c("tn_kids"), "{} {k}: one peep a brood", foe.name);
             kids_out += c("tn_kids").min(1);
             loaves += c("tn_bread").min(1);
             bars += c("tn_rip");

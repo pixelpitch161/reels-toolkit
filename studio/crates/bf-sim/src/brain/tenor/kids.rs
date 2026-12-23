@@ -58,6 +58,8 @@ pub struct Kids {
     pass: usize,
     /// The enemy's path, the newest place last.
     path: Vec<V2>,
+    /// One of them has been bumped into.
+    peeped: bool,
 }
 
 /// Whether it is charging, or about to: it does nothing else.
@@ -78,6 +80,7 @@ pub fn start(f: &mut Fight, k: usize) {
         stage: Stage::Follow,
         pass: 0,
         path: vec![foe],
+        peeped: false,
     });
     f.ev(
         "tn_kids",
@@ -122,7 +125,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 .filter(|_| (TOUCHY..COUNTED - 0.5).contains(&x))
                 .filter_map(|i| place(&s.path, i))
                 .find(|p| geom::norm(geom::sub(*p, foe)) < BUMP);
-            if let Some(p) = bumped {
+            // (only the first bump, also when something keeps the goose from coming at once)
+            if let Some(p) = bumped.filter(|_| !s.peeped) {
+                s.peeped = true;
                 f.ev("tn_peep", k as i64, vec![fv(p[0]), fv(p[1])]);
             }
             let counted = x >= COUNTED - 0.5 && on_beat(f);

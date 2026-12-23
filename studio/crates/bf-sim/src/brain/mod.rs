@@ -38,6 +38,7 @@ pub mod tells;
 pub mod tenor;
 #[cfg(test)]
 mod tests;
+pub mod timpani;
 pub mod tuba;
 pub mod vibraphone;
 pub mod violin;
@@ -203,6 +204,8 @@ pub struct State {
     pub alto: [alto::State; 2],
     /// The second form's TENOR SAX ([`tenor`]).
     pub tenor: [tenor::State; 2],
+    /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
+    pub timpani: [timpani::State; 2],
 }
 
 impl State {
@@ -239,6 +242,7 @@ impl State {
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
             tenor: [tenor::State::default(), tenor::State::default()],
+            timpani: [timpani::State::default(), timpani::State::default()],
         }
     }
 }
