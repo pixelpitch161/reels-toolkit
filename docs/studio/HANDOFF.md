@@ -1429,6 +1429,35 @@ without `rework`, is the Harp it always was (the strings on the floor).
 - **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
   rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
 
+### The Acoustic Guitar, reworked (Dec 23): WHERE'S MY PICK?
+
+Design: `2026-12-23-acoustic-rework-design.md`. No pick rounds: five designers and a judge (subagents) wrote and voted; one of the
+ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of his guitars, and it is on his own head the whole time.
+`latest_form("ACOUSTIC")` is 2, so a new fight in the app gets it; `forms = [1, n]`, or no `rework`, is the six-string rake it always was.
+
+- **The moves.** SMASH HIT (every 8 beats: a guitar with a price tag comes down over the enemy, who WEARS it; something falls out,
+  he shakes his head, two strums on it, then by the neck into the ropes), JUST TUNING for CAPO (a tuning peg in the enemy's side: SHARP, FLAT, OK,
+  he walks off, comes back for one more, PLING), PRESS F for FINGERPICK (the floor is a guitar's neck, a giant hand takes a true F: buzz, then clean), LOST PICK for BIG
+  STRUM (the enemy is shaken out of a giant guitar with hundreds of picks; he finds his; one real strum). After LOST PICK he has his
+  pick: no more searching, four strums a guitar, another sound. The names are shown from form 2 on (`bf_core::roster::shown_move`).
+- **Nobody speaks** (the owner's rule of Dec 23 for every fighter: no speech bubbles, no lines during attacks or moves). The joke is told
+  with movement: he looks left and right for the pick, shakes his head at what falls out, the pick gleams above him; the enemy points at it
+  with a broken string of the guitar it wears; whoever loses points with a broken neck. What is written is no speech: price tags, the
+  tuner's SHARP, FLAT and OK, sound words (BOING, PLING), the LOST posters.
+- **The engine** is `bf-sim/src/brain/acoustic.rs` and `brain/acoustic/{smash,tuning,grip,lost}.rs` (tests in `tests.rs`), asked for
+  by `acoustic::on` at the usual places (schedule, abilities, starter's footwork, `brain::sneaks` for the enemy's tiptoe). A ball he
+  carries, or himself, is where he puts it after every step (`hold`). He may hold the enemy a third of the fight at most (`HELD_WAIT`,
+  `HELD_MOST`); it is 23% on average, 34% at worst.
+- **The picture** is `bf-content/src/fighters/acoustic/pick/`: `kit.rs` (stamps, sprites from `sprites.txt`, the comic lettering), `man.rs`,
+  `guitar.rs` (one guitar in every size and price), a file per move, `end.rs`, `poster.rs` (the VS card), all drawn from the `ag_`,
+  `agt_`, `agf_` and `agl_` events. RED IS THE PICK'S ALONE: nothing else he owns may be red.
+- **The sound** is `sound/pick.rs` and `sound/wood.rs`: before he has his pick every note of his written part is a bare thumb over the
+  neck, after it a pick by the bridge (`written_note`). TOCK means "here is the pick" and is used for nothing else. The times of the
+  ending are in `ending.rs`, which picture and sound share.
+- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 54% wins, 3% without a K.O., K.O. after 40 s, with `TUNE` 2.1 and
+  `FRAIL` 1.7. The quick hitters beat him nearly every time (Clarinet, Drums, Trombone, Trumpet, Oboe), the big slow ones lose. The
+  dev fights are `fights/dev/rework_acoustic.toml` and `rework_acoustic_low.toml`.
+
 ### The Trombone, reworked (Dec 23)
 
 Design: `2026-12-23-trombone-rework-design.md`. No pick rounds: five subagents drafted ten kits, voted twice, and came back as critics of the

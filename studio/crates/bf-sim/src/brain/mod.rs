@@ -13,6 +13,7 @@
 //!
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
+pub mod acoustic;
 pub mod alto;
 pub mod alto_clarinet;
 pub mod baritone;
@@ -219,6 +220,8 @@ pub struct State {
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// The ACOUSTIC's second form ([`acoustic`]).
+    pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
 }
@@ -262,6 +265,7 @@ impl State {
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
         }
     }

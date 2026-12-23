@@ -584,7 +584,8 @@ impl Schedule {
         // 5964 to 5974: dash / cone / surf / rake (`dc_next`), a stunned fighter skipped; each kind's own block body
         // (`fire_<kind>`: the rake's, and UKULELE's surf, milestone 4; dash and cone are frozen kinds')
         fight.socket("tick.rake");
-        let dc = [0, 1].map(|k| rake::is(fight, k) || surf::is(fight, k));
+        // (the second form's ACOUSTIC, `brain::acoustic`, does not rake)
+        let dc = [0, 1].map(|k| (rake::is(fight, k) && !crate::brain::acoustic::on(fight, k)) || surf::is(fight, k));
         if dc.contains(&true) && fight.t + 1e-9 >= self.dc_next as f64 * self.s16 {
             let dc_k = self.dc_next - self.k16_0;
             self.dc_next += 1;
@@ -951,6 +952,9 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::acoustic::on(fight, k) {
+                crate::brain::acoustic::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1223,6 +1227,9 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+
+        // and so is whoever the second form's ACOUSTIC carries
+        crate::brain::acoustic::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
