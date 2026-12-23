@@ -226,7 +226,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         s.done += 1;
     }
     if b < OK {
-        // (the first moment it is shoved to where there is room; he stays where he came down)
+        // (it is up to `REACH` away from where he came down: he stands, and the peg pulls it to him)
         let u = smooth((b - THOCK) / 0.3);
         take(f, k, lerp(s.from, p, u), 0.0);
         carry_me(f, k, geom::add(p, geom::scale(U2, side * PEG)), 0.0);

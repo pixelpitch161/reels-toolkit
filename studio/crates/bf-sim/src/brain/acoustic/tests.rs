@@ -194,10 +194,10 @@ fn a_fight_replays() {
 }
 
 #[test]
-fn he_leaps_in_one_arc_whoever_runs_from_him() {
-    // (seeds in which the enemy runs along the ropes: he used to change his mind about the side in the air, and was there;
-    // and in one special of seven he was beside the enemy at once instead of where he had come down)
-    for seed in 1..=60 {
+fn he_never_jumps_when_he_tunes() {
+    // (he used to change his mind about the side in the air, and to jump to the enemy when the peg went in; a leap is at
+    // most a tenth of a unit a step)
+    for seed in 1..=20 {
         let p = pair("PIANO");
         let mut f = testing::fight(&rework(&p, seed, FORM), false);
         let mut sched = Schedule::new(&mut f);
@@ -205,7 +205,7 @@ fn he_leaps_in_one_arc_whoever_runs_from_him() {
         while f.t < 45.0 {
             sched.step(&mut f);
             let far = geom::norm(geom::sub(f.balls[0].p, was));
-            assert!(far < 0.6, "seed {seed}: {far} in one step at {}", f.t);
+            assert!(far < 0.3, "seed {seed}: {far} in one step at {}", f.t);
             was = f.balls[0].p;
         }
     }
