@@ -20,6 +20,7 @@ pub mod personality;
 pub mod sound;
 pub mod state;
 pub mod voice;
+mod when;
 
 pub use card::{CARD, card};
 pub use look::MarimbaLook;
