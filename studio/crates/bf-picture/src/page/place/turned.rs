@@ -50,7 +50,8 @@ pub(super) fn draw(
     } else {
         (0.0, 1.0)
     };
-    disc(layer, cam.at(bx, by), r1 * k1 * cam.z, |dx, dy, r, bayer| {
+    let mut last = (cam.at(bx, by), r1 * k1 * cam.z);
+    disc(layer, last, None, |dx, dy, r, bayer| {
         let q = (dx * dx + dy * dy).sqrt() / r;
         top(&Top { dx, dy, r, q }, bayer)
     });
@@ -58,12 +59,13 @@ pub(super) fn draw(
     for i in (0..steps).rev() {
         let h = h0 + (h1 - h0) * i as f64 / (steps - 1) as f64;
         let (cx, cy, k) = cam.lean(x, y, h);
-        let r = (radius(s.outline, h) * k * cam.z).max(0.6);
-        disc(layer, cam.at(cx, cy), r, |dx, dy, r, bayer| {
+        let now = (cam.at(cx, cy), (radius(s.outline, h) * k * cam.z).max(0.6));
+        disc(layer, now, Some(last), |dx, dy, r, bayer| {
             let faces = (dx / r, dy / r);
             let across = faces.0 * px + faces.1 * py;
             side(&Side { across, faces, h }, bayer)
         });
+        last = now;
     }
     layer.outline();
 }
@@ -75,27 +77,37 @@ fn radius(o: &[(f64, f64)], h: f64) -> f64 {
     r0 + (r1 - r0) * ((h - h0) / (h1 - h0).max(1e-9)).clamp(0.0, 1.0)
 }
 
-/// Every free pixel within `r` pixels of `c` as `shade` makes it from where it lies from `c`, `r` and the dither's
-/// threshold.
-fn disc(layer: &mut Layer, c: (f64, f64), r: f64, shade: impl Fn(f64, f64, f64, f64) -> Rgb) {
+/// A disc on the frame: its middle and its radius, in pixels.
+type Disc = ((f64, f64), f64);
+
+/// Every free pixel of the disc `now` as `shade` makes it from where it lies from the middle, the radius and the
+/// dither's threshold. The pixels of the disc drawn `last` are all taken, so they are not looked at again.
+fn disc(layer: &mut Layer, now: Disc, last: Option<Disc>, shade: impl Fn(f64, f64, f64, f64) -> Rgb) {
+    let (c, r) = now;
     let (y0, y1) = ((c.1 - r).max(0.0), (c.1 + r + 1.0).clamp(0.0, H as f64));
     for sy in y0 as usize..y1 as usize {
-        let dy = sy as f64 + 0.5 - c.1;
-        let half2 = r * r - dy * dy;
-        if half2 < 0.0 {
+        let Some((x0, x1)) = across(now, sy) else {
             continue;
-        }
-        let half = half2.sqrt();
-        let x0 = (c.0 - half - 0.5).ceil().max(0.0);
-        let x1 = (c.0 + half - 0.5).floor().min(W as f64 - 1.0);
-        if x0 > x1 {
-            continue;
-        }
-        for sx in x0 as usize..=x1 as usize {
+        };
+        let (from, to) = last.and_then(|d| across(d, sy)).unwrap_or((x1, x1));
+        for sx in (x0..x1.min(from)).chain(x0.max(to)..x1) {
             if layer.free(sx, sy) {
-                let col = shade(sx as f64 + 0.5 - c.0, dy, r, bayer(sx, sy));
+                let col = shade(sx as f64 + 0.5 - c.0, sy as f64 + 0.5 - c.1, r, bayer(sx, sy));
                 layer.put(sx, sy, col);
             }
         }
     }
+}
+
+/// The pixels of the frame's row `sy` whose middles lie in the disc: the first and the one after the last.
+fn across((c, r): Disc, sy: usize) -> Option<(usize, usize)> {
+    let dy = sy as f64 + 0.5 - c.1;
+    let half2 = r * r - dy * dy;
+    if half2 < 0.0 {
+        return None;
+    }
+    let half = half2.sqrt();
+    let x0 = (c.0 - half - 0.5).ceil().max(0.0);
+    let x1 = (c.0 + half - 0.5).floor().min(W as f64 - 1.0);
+    (x0 <= x1).then(|| (x0 as usize, x1 as usize + 1))
 }

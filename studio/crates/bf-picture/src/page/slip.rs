@@ -9,7 +9,7 @@
 //!   an arrow up to the ball. It goes as that ball's turn starts.
 
 use bf_barfight::kit::Level;
-use bf_barfight::{Play, Side, Turn};
+use bf_barfight::{Match, Play, Side, Turn};
 use bf_core::dmath;
 
 use super::BarPicture;
@@ -52,6 +52,8 @@ const NEXT: (i32, i32) = (56, 22);
 const NEXT_OFF: f64 = 9.0;
 const NEXT_ON: f64 = 6.0;
 const STAMPED: f64 = 0.10;
+/// How far its arrow stands out of it, with its ink.
+const ARROW: f64 = 8.0;
 
 /// A special's slip: its side, its tag, its name's lines with the size of their letters, and how far it hangs from its
 /// place under the rail.
@@ -322,26 +324,19 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
     }
 }
 
-/// NEXT under the ball that shoots next, over the finished frame at `t`, the camera looking through `view`: from its
-/// turn's seventh beat until that ball's turn starts.
-pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, view: (f64, f64, f64)) {
-    let m = &pic.m;
-    let beat = m.clock.bar / 4.0;
-    let Some(k) = m.turns.iter().position(|turn| turn.t_aim <= t && t < turn.t_end) else {
-        return;
-    };
-    let u = t - m.turns[k].t_aim - NEXT_ON * beat;
-    let Some(ball) = (m.turns.get(k + 1).and_then(|turn| turn.ball)).filter(|_| u >= 0.0) else {
-        return;
-    };
-    let ball = &m.balls[ball];
-    let ink = Ink::of(pic.art.colors)[ball.side.index()];
-    let (x, y) = to_screen(view, ball.x, ball.y);
+/// The ball that shoots after the turn on at `t`, and when NEXT says so.
+fn after(m: &Match, t: f64) -> Option<(usize, f64)> {
+    let k = m.turns.iter().position(|turn| turn.t_aim <= t && t < turn.t_end)?;
+    let ball = m.turns.get(k + 1)?.ball?;
+    Some((ball, m.turns[k].t_aim + NEXT_ON * m.clock.bar / 4.0))
+}
+
+/// Where NEXT's middle stands for the ball `ball`, the camera looking through `view`, and whether it stands under it:
+/// it does, but where that is too low.
+fn next_at(m: &Match, ball: usize, view: (f64, f64, f64)) -> ((f64, f64), bool) {
+    let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
     let mat = MAT * drawn_r(view.2);
-    let grow = 1.0 + 0.7 * (1.0 - u / STAMPED).max(0.0);
-    let (w, h) = NEXT;
-    let half = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-    // under the ball; over it where that is too low
+    let half = (f64::from(NEXT.0) / 2.0, f64::from(NEXT.1) / 2.0);
     let under = y + mat + NEXT_OFF + half.1;
     let (cy, up) = if under + half.1 + 2.0 <= f64::from(SAFE.3) {
         (under, true)
@@ -355,6 +350,33 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
         SAFE.2
     };
     let cx = x.clamp(f64::from(SAFE.0) + half.0 + 2.0, f64::from(right) - half.0 - 2.0);
+    ((cx, cy), up)
+}
+
+/// The box NEXT will take, with its arrow and its ink, as the camera sees the page at `t`, where it comes before `until`:
+/// no number of a blow at `t` that lasts until then stands there.
+pub(super) fn next_hangs(pic: &BarPicture, t: f64, until: f64) -> Option<[f64; 4]> {
+    let (ball, _) = after(&pic.m, t).filter(|&(_, from)| from < until)?;
+    let ((cx, cy), up) = next_at(&pic.m, ball, pic.camera(t));
+    let (w, h) = (f64::from(NEXT.0) / 2.0 + 2.0, f64::from(NEXT.1) / 2.0 + 2.0);
+    let (over, under) = if up { (ARROW, 0.0) } else { (0.0, ARROW) };
+    Some([cx - w, cy - h - over, cx + w, cy + h + under])
+}
+
+/// NEXT under the ball that shoots next, over the finished frame at `t`, the camera looking through `view`: from its
+/// turn's seventh beat until that ball's turn starts.
+pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, view: (f64, f64, f64)) {
+    let m = &pic.m;
+    let Some((ball, from)) = after(m, t).filter(|&(_, from)| t >= from) else {
+        return;
+    };
+    let u = t - from;
+    let ((cx, cy), up) = next_at(m, ball, view);
+    let ball = &m.balls[ball];
+    let ink = Ink::of(pic.art.colors)[ball.side.index()];
+    let (x, _) = to_screen(view, ball.x, ball.y);
+    let grow = 1.0 + 0.7 * (1.0 - u / STAMPED).max(0.0);
+    let (w, h) = NEXT;
     let slip = paint::grown(&paint::slab(w as usize, h as usize, &[1]), grow);
     let at = (
         (cx - slip.w as f64 / 2.0).round() as i32,
