@@ -12,12 +12,14 @@ use crate::play::run_started_by;
 use crate::record::{Match, Turn};
 use crate::setup::Setup;
 
-/// How many fights a round of [`dial`] plays, and how many rounds it takes at most.
-const ROUND: u32 = 60;
-const ROUNDS: u32 = 10;
+/// How many fights a round of [`dial`] plays and how many rounds it takes to come close, and how many fights then say
+/// how it goes with the dials it has found.
+const ROUND: u32 = 50;
+const ROUNDS: u32 = 4;
+const LAST: u32 = 100;
 
-/// How long a fight counts that doesn't end, in seconds.
-const ENDLESS: f64 = 90.0;
+/// Up to how much too long or short a fight counts fully, as a logarithm: a little less than the video has left.
+const FAR: f64 = 0.15;
 
 /// The two dials of one match-up on one stage, as a fight file keeps them, and how its fights go with them.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,66 +68,199 @@ pub enum Trouble {
 /// How `fights` fights of this set-up go: their seeds count up from its own, and the sides take turns to start.
 pub fn form(setup: &Setup, fights: u32) -> Form {
     let seed = |i: u32| setup.seed.wrapping_add(i.into());
-    tally(setup, (0..fights).map(seed)).form(setup)
+    tally(setup, (0..fights).map(seed)).form()
 }
 
 /// Finds the dials of a match-up on its stage. The set-up's own pace and home are the first guess, and its seed doesn't
 /// matter. Between two rounds of test fights it asks `stop`, and gives back the best it knows when that says so.
 pub fn dial(setup: &Setup, stop: &dyn Fn() -> bool) -> Dials {
-    let sides = setup.sides.len();
-    let fair = 1.0 / sides as f64;
-    let most = if sides == 2 { 0.6 } else { fair + 0.1 };
-    let goal = (KO_WINDOW.0 + KO_WINDOW.1) / 2.0 - 4.0 * setup.clock.beat();
-    let mut pace = setup.pace;
-    let mut home: Vec<f64> = setup.home.iter().map(|&h| dmath::ln(h)).collect();
-    // (for two sides: between which two the first one's Home has to be, and how far to go while one of them is open)
-    let (mut low, mut high, mut step) = (f64::NEG_INFINITY, f64::INFINITY, 0.1);
-    let mut round = 0;
-    loop {
-        let now = setup.with_dials(pace, &home.iter().map(|&x| dmath::exp(x)).collect::<Vec<_>>());
-        let seed = |i: u32| 1_000_003 * u64::from(round + 1) + 7919 * u64::from(i);
-        let tally = tally(&now, (0..ROUND).map(seed));
-        let form = tally.form(&now);
-        let length = (tally.middle(ENDLESS) - 4.0 * setup.clock.beat()) / goal;
-        let best = form.wins.iter().copied().fold(0.0, f64::max);
-        let late = (length - 1.0).abs() > 0.025;
-        round += 1;
-        if best <= most && !late || round == ROUNDS || stop() {
-            return Dials {
-                pace: now.pace,
-                home: now.home,
-                form,
-            };
+    let mut search = Search {
+        now: setup.clone(),
+        tried: Vec::new(),
+    };
+    search.come_close(stop);
+    if setup.heads() == 2 {
+        search.look_round(stop);
+    }
+    if !stop() {
+        search.take_the_best();
+        search.play(LAST);
+    }
+    search.done()
+}
+
+/// The dials so far, and what the test fights have said about them.
+struct Search {
+    /// The set-up with the dials so far.
+    now: Setup,
+    /// All dials that it has played some fights with, and how they went.
+    tried: Vec<(f64, Vec<f64>, Tally)>,
+}
+
+impl Search {
+    /// Plays some new test fights with the dials as they are.
+    fn play(&mut self, fights: u32) {
+        let round = self.tried.len() as u64 + 1;
+        let seeds = (0..fights).map(|i| 1_000_003 * round + 7919 * u64::from(i));
+        let tally = tally(&self.now, seeds);
+        self.tried.push((self.now.pace, self.now.home.clone(), tally));
+    }
+
+    /// The last dials it has played with.
+    fn done(mut self) -> Dials {
+        let (pace, home, tally) = self.tried.pop().expect("a round of fights");
+        Dials {
+            pace,
+            home,
+            form: tally.form(),
         }
-        if late {
-            let power = if round <= 3 { 1.0 } else { 0.7 };
-            pace = (pace * dmath::pow(length, power)).clamp(0.1, 8.0);
-        }
-        if best <= most {
-            continue;
-        }
-        if sides == 2 {
-            let x = home[0];
-            if form.wins[0] > most {
-                high = high.min(x);
-                home[0] = if low.is_finite() { (low + high) / 2.0 } else { x - step };
-            } else {
-                low = low.max(x);
-                home[0] = if high.is_finite() { (low + high) / 2.0 } else { x + step };
+    }
+
+    /// Sets the pace so that a normal fight ends in the middle of the time for the last knock-out, and every side's
+    /// Home so that nobody wins too often.
+    fn come_close(&mut self, stop: &dyn Fn() -> bool) {
+        let reach = reach(&self.now);
+        // What all rounds say: the pace it takes, and how often each side would win with even homes, as logarithms.
+        let nothing = || (Mean::new(1), Mean::new(self.now.sides.len()));
+        let (mut pace, mut own) = nothing();
+        for _ in 0..ROUNDS {
+            self.play(ROUND);
+            if stop() {
+                return;
             }
-            if high - low < 0.01 {
-                (low, high) = (low - 0.04, high + 0.04);
+            let (_, _, tally) = &self.tried[self.tried.len() - 1];
+            let late = tally.late();
+            if late.abs() > FAR {
+                // (fights of quite another length say little about these)
+                (pace, own) = (Mean::new(1), Mean::new(self.now.sides.len()));
             }
-            step *= 1.6;
-            home[1] = -home[0];
-        } else {
-            let far = 0.9 / (1.0 + 0.25 * f64::from(round - 1));
-            for (x, p) in home.iter_mut().zip(&form.wins) {
-                *x += far * (fair - p);
-            }
-            let middle = home.iter().sum::<f64>() / sides as f64;
-            home.iter_mut().for_each(|x| *x -= middle);
+            pace.add(&[dmath::ln(self.now.pace) + late], 1.0);
+            own.add(&tally.chances(&self.now.home, reach), tally.ends.len() as f64);
+            self.now.pace = dmath::exp(pace.mean()[0]);
+            self.now.home = homes(&own.mean(), reach, most(self.now.sides.len()));
         }
+    }
+
+    /// One on one there is so little luck that nearly all fights end on the same turn or two, and a slightly other pace
+    /// makes them the right ones, or another side win: tries some on both sides of this one.
+    fn look_round(&mut self, stop: &dyn Fn() -> bool) {
+        let middle = self.now.pace;
+        for k in -4..=4 {
+            if stop() {
+                return;
+            }
+            self.now.pace = middle * (1.0 + 0.02 * f64::from(k));
+            self.play(40);
+        }
+        self.take_the_best();
+        let reach = reach(&self.now);
+        for _ in 0..2 {
+            let mut own = Mean::new(2);
+            for (pace, home, tally) in &self.tried {
+                own.add(
+                    &tally.chances(home, reach),
+                    self.near(*pace, home) * tally.ends.len() as f64,
+                );
+            }
+            self.now.home = homes(&own.mean(), reach, most(2));
+            self.play(ROUND);
+        }
+    }
+
+    /// How much fights with these dials say about those with the ones that are set now: all to nothing, 1 to 0.
+    fn near(&self, pace: f64, home: &[f64]) -> f64 {
+        let off = |a: f64, b: f64| dmath::ln(a / b).abs();
+        let far = off(pace, self.now.pace) + 2.0 * off(home[0], self.now.home[0]);
+        (1.0 - far / 0.04).max(0.0)
+    }
+
+    /// Sets the best of all dials that it has tried: those with which the most fights fit, unless a side wins too often.
+    /// Fights with nearly the same dials count too: that is less luck, and safer.
+    fn take_the_best(&mut self) {
+        let mut best = (f64::NEG_INFINITY, self.now.clone());
+        for (pace, home, _) in &self.tried {
+            self.now = self.now.with_dials(*pace, home);
+            let (mut fights, mut fits, mut wins) = (0.0, 0.0, Mean::new(home.len()));
+            for (pace, home, tally) in &self.tried {
+                let near = self.near(*pace, home);
+                fights += near * f64::from(tally.fights);
+                fits += near * f64::from(tally.fits);
+                let shares: Vec<f64> = tally
+                    .wins
+                    .iter()
+                    .map(|&w| f64::from(w) / tally.ends.len().max(1) as f64)
+                    .collect();
+                wins.add(&shares, near * tally.ends.len() as f64);
+            }
+            let top = wins.mean().into_iter().fold(0.0, f64::max);
+            let good = fits / fights * (1.0 - 3.0 * (top - most(home.len())).max(0.0));
+            if good > best.0 {
+                best = (good, self.now.clone());
+            }
+        }
+        self.now = best.1;
+    }
+}
+
+/// How often a side may win: up to 60 of 100, in a Free For All up to a tenth more than its even share.
+fn most(sides: usize) -> f64 {
+    if sides == 2 { 0.6 } else { 1.0 / sides as f64 + 0.1 }
+}
+
+/// How much more often a side wins that hits a little harder: how much the logarithm of its chances grows with the one
+/// of its strength. The more fighters there are, the less the strength of one side decides (measured with a hundred
+/// thousand fights of every kind).
+fn reach(setup: &Setup) -> f64 {
+    match (setup.sides.len(), setup.heads()) {
+        (2, 2) => 12.8,
+        (2, 4) => 8.8,
+        (2, 6) => 6.9,
+        (2, _) => 5.5,
+        (3, _) => 3.3,
+        (4, _) => 2.3,
+        _ => 1.8,
+    }
+}
+
+/// Every side's Home so that nobody wins more than `most`, from the logarithms of everybody's chances with even homes:
+/// only who would win more hits softer, and the others that much harder.
+fn homes(own: &[f64], reach: f64, most: f64) -> Vec<f64> {
+    let odds = |p: f64| dmath::ln(p / (1.0 - p));
+    let mut home = vec![0.0; own.len()];
+    for _ in 0..30 {
+        let chances: Vec<f64> = own.iter().zip(&home).map(|(a, x)| dmath::exp(a + reach * x)).collect();
+        let all: f64 = chances.iter().sum();
+        for (x, chance) in home.iter_mut().zip(chances) {
+            *x -= (odds(chance / all) - odds(most)).max(0.0) / reach;
+        }
+    }
+    let middle = home.iter().sum::<f64>() / home.len() as f64;
+    home.iter().map(|x| dmath::exp(x - middle)).collect()
+}
+
+/// The mean of some numbers, several at once.
+struct Mean {
+    sum: Vec<f64>,
+    weight: f64,
+}
+
+impl Mean {
+    fn new(numbers: usize) -> Mean {
+        Mean {
+            sum: vec![0.0; numbers],
+            weight: 0.0,
+        }
+    }
+
+    fn add(&mut self, numbers: &[f64], weight: f64) {
+        self.weight += weight;
+        for (sum, x) in self.sum.iter_mut().zip(numbers) {
+            *sum += weight * x;
+        }
+    }
+
+    fn mean(&self) -> Vec<f64> {
+        self.sum.iter().map(|sum| sum / self.weight.max(1e-9)).collect()
     }
 }
 
@@ -158,6 +293,8 @@ struct Tally {
     wins: Vec<u32>,
     /// When every fight that ended did, in seconds.
     ends: Vec<f64>,
+    /// How much more pace every fight would have needed, as a logarithm: endless when it never ended.
+    late: Vec<f64>,
 }
 
 fn tally(setup: &Setup, seeds: impl Iterator<Item = u64>) -> Tally {
@@ -182,19 +319,44 @@ impl Tally {
         if let (Some(side), Some(end)) = (m.winner, m.t_ko()) {
             self.wins[usize::from(side)] += 1;
             self.ends.push(end);
+            let wanted = (KO_WINDOW.0 + KO_WINDOW.1) / 2.0;
+            // (nobody hits in the first bar)
+            let bar = m.clock.bar;
+            self.late.push(1.08 * dmath::ln((end - bar) / (wanted - bar)));
+        } else {
+            self.late.push(f64::INFINITY);
         }
     }
 
-    /// The middle fight's end, in seconds, when one that has none is as good as `endless` long.
-    fn middle(&self, endless: f64) -> f64 {
+    /// How much more pace these fights need, as a logarithm: a mean of all of them, but one that is far too long or too
+    /// short counts no more than any other that is.
+    fn late(&self) -> f64 {
+        let mut mean = 0.0;
+        for _ in 0..30 {
+            let off = self.late.iter().map(|x| (x - mean).clamp(-FAR, FAR));
+            mean += off.sum::<f64>() / self.late.len().max(1) as f64;
+        }
+        // (when hardly any of them ends, nobody knows how far it is)
+        mean.min(0.5)
+    }
+
+    /// The logarithms of how often every side would win with even homes.
+    fn chances(&self, home: &[f64], reach: f64) -> Vec<f64> {
+        let all = self.ends.len() as f64 + 0.5 * self.wins.len() as f64;
+        let own = |(&wins, &home): (&u32, &f64)| dmath::ln((f64::from(wins) + 0.5) / all) - reach * dmath::ln(home);
+        self.wins.iter().zip(home).map(own).collect()
+    }
+
+    /// The middle fight's end, in seconds; that of the video for one that has none.
+    fn middle(&self) -> f64 {
         let mut ends = self.ends.clone();
-        ends.resize(self.fights.max(1) as usize, endless);
+        ends.resize(self.fights.max(1) as usize, VIDEO);
         ends.sort_by(f64::total_cmp);
         let n = ends.len();
         (ends[(n - 1) / 2] + ends[n / 2]) / 2.0
     }
 
-    fn form(&self, setup: &Setup) -> Form {
+    fn form(&self) -> Form {
         let share = |n: u32| f64::from(n) / f64::from(self.fights.max(1));
         let ended = self.ends.len() as u32;
         Form {
@@ -207,7 +369,7 @@ impl Tally {
                 .iter()
                 .map(|&n| f64::from(n) / f64::from(ended.max(1)))
                 .collect(),
-            length: self.middle(setup.clock.bar * f64::from(setup.clock.bars)).min(VIDEO),
+            length: self.middle(),
             specials: self.specials as f64 / f64::from(self.fights.max(1)),
         }
     }

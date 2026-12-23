@@ -20,6 +20,7 @@ struct Case {
     order: Vec<u8>,
     state: u32,
     bpm: f64,
+    even: Vec<f64>,
     home: Vec<f64>,
     pace: f64,
     events: usize,
@@ -43,7 +44,7 @@ impl Case {
         let squares = self.squares.iter().map(|&[c, r]| Sq::new(c, r)).collect();
         let clock = Clock::of_tempo(self.bpm);
         let mut setup = Setup::new(self.kind, &names, pick, Start::Hand, Some(squares), clock, 0).unwrap();
-        (setup.pace, setup.home) = (self.pace, self.home.clone());
+        (setup.pace, setup.home, setup.even) = (self.pace, self.home.clone(), self.even.clone());
         setup
     }
 

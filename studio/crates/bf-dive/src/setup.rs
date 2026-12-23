@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+use bf_core::dmath;
 use bf_core::fightfile::{self, FightFile, NameStatus};
 
 use crate::clock::Clock;
@@ -86,6 +87,8 @@ pub struct Setup {
     pub stage: Arc<Stage>,
     /// The start squares, fighter by fighter, side by side.
     pub squares: Vec<Sq>,
+    /// Even: every fighter's own hit strength, side by side too ([`tuning::even`]).
+    pub even: Vec<f64>,
     /// The video's clock.
     pub clock: Clock,
     /// Pace: how hard everybody hits.
@@ -146,9 +149,10 @@ impl Setup {
         }
         Ok(Setup {
             kind,
+            even: sides.iter().flatten().map(|k| tuning::even(kind, heads, k)).collect(),
             home: vec![1.0; sides.len()],
+            pace: first_pace(kind, &pick, stage.n(), &sides, &clock),
             sides,
-            pace: tuning::pace(kind, pick.word(), heads),
             pick,
             stage: Arc::new(stage),
             squares,
@@ -209,12 +213,12 @@ impl Setup {
 
     /// Every fighter's hit strength, in line-up order: its own times its side's Home.
     pub fn strengths(&self) -> Vec<f64> {
-        let side = |(s, home): (&Vec<&'static Kit>, &f64)| {
-            s.iter()
-                .map(|k| tuning::even(self.kind, k) * home)
-                .collect::<Vec<f64>>()
-        };
-        self.sides.iter().zip(&self.home).flat_map(side).collect()
+        let home = self
+            .sides
+            .iter()
+            .zip(&self.home)
+            .flat_map(|(s, &h)| s.iter().map(move |_| h));
+        self.even.iter().zip(home).map(|(even, home)| even * home).collect()
     }
 
     /// The same fight with its two dials set: Pace, and every side's Home ([`crate::dial::dial`] finds them).
@@ -230,6 +234,17 @@ impl Setup {
     pub fn with_seed(&self, seed: u64) -> Setup {
         Setup { seed, ..self.clone() }
     }
+}
+
+/// A first guess for the pace, from the stage, the tempo and who fights.
+fn first_pace(kind: Kind, pick: &Pick, squares: usize, sides: &[Vec<&'static Kit>], clock: &Clock) -> f64 {
+    let heads = sides.iter().map(Vec::len).sum();
+    let stage = match pick {
+        Pick::Own(_) => tuning::pace_by_size(kind, squares, heads),
+        _ => tuning::pace(kind, pick.word(), heads),
+    };
+    let slow = sides.iter().flatten().map(|k| dmath::ln(tuning::slow(kind, heads, k)));
+    stage * tuning::at_tempo(clock) * dmath::exp(slow.sum::<f64>() / heads as f64)
 }
 
 /// One fighter against another on the plain square at 118 bpm.
@@ -268,7 +283,9 @@ mod tests {
         assert_eq!(s.squares, [Sq::new(0, 1), Sq::new(2, 1), Sq::new(0, 8), Sq::new(2, 8)]);
         assert_eq!((s.heads(), s.side_of()), (4, vec![0, 0, 1, 1]));
         assert_eq!(s.home, [1.0, 1.0]);
-        assert!((s.pace - tuning::pace(Kind::Teams, "twin", 4)).abs() < 1e-12);
+        // (the pace of its stage, a little more or less for who fights)
+        let pace = tuning::pace(Kind::Teams, "twin", 4);
+        assert!((pace * 0.5..pace * 2.0).contains(&s.pace), "{} {pace}", s.pace);
         let plain = new(Kind::Duel, &[&["FLUTE"], &["TUBA"]], Pick::Plain, Start::Line).unwrap();
         assert_eq!(plain.stage.n(), 25);
     }
