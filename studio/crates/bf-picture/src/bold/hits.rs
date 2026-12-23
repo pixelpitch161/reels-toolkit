@@ -244,6 +244,10 @@ const ICE: V3 = [200.0, 232.0, 255.0];
 const DARK_RED: V3 = [122.0, 10.0, 6.0];
 /// WH3: the gap between a hit ball's centre and the near edge of its number.
 const SIDE_GAP: f64 = 18.0;
+/// The same for a number that stands at its ball's own height ([`Look::numbers_low`]): clear of the glass.
+const LOW_GAP: f64 = 31.0;
+/// And how high over the ball the K.O. number stands then.
+const KO_LOW_GAP: f64 = 96.0;
 /// WH4: how long an older number takes to fade once a newer one starts on the same fighter.
 const GIVE_WAY_S: f64 = 3.0 * F;
 /// How long a number takes to glide to a new place: to the other side of its ball, or when something comes into its
@@ -603,6 +607,8 @@ pub struct HitFx {
     pub num_cuts: (f64, f64),
     /// HX1 and HX2: the DODGE and BLOCK tags that show: `(time, fighter, whether it is a block)`.
     pub tags: Vec<(f64, usize, bool)>,
+    /// Whose numbers stand beside the ball they hit and not over it (opt-in [`Look::numbers_low`]).
+    low: [bool; 2],
     /// WH3: the way each number goes ([`PictureCtx::number_ways`]).
     ways: OnceLock<Vec<Way>>,
 }
@@ -637,6 +643,8 @@ struct Stand {
     /// How far above that ball's centre its box ends: a fixed gap, and how far it has risen.
     gap: f64,
     rise: f64,
+    /// It stands beside its ball, not over it ([`Look::numbers_low`]).
+    low: bool,
     /// Its box's width and height.
     bw: f64,
     bh: f64,
@@ -659,6 +667,11 @@ impl Stand {
     /// WH3: its place on `side` with nothing in its way: fully out beside its ball (the K.O. number, on side 0, over
     /// it).
     fn beside(&self, side: f64) -> (f64, f64) {
+        if self.low && side != 0.0 {
+            // clear of the glass, its middle at the ball's own height
+            let cx = self.ball.0 + side * (LOW_GAP + self.bw / 2.0);
+            return self.kept_in((cx, self.ball.1 + 8.0 - self.bh / 2.0 - self.rise));
+        }
         let cx = self.ball.0 + side * (SIDE_GAP + self.bw / 2.0);
         self.kept_in((cx, self.ball.1 - self.gap - self.bh - self.rise))
     }
@@ -758,6 +771,7 @@ impl HitFx {
                     .filter(|e| e.kind == "dodge" || e.kind == "block")
                     .filter_map(|e| Some((e.t, owner(e)?, e.kind == "block"))),
             ),
+            low: std::array::from_fn(|k| looks.get(k).is_some_and(|l| l.numbers_low(p))),
             ways: OnceLock::new(),
         }
     }
@@ -1377,8 +1391,10 @@ impl PictureCtx {
             let sizes: Vec<(f64, f64)> = lines.iter().map(|l| text_size(&l.0, l.1)).collect();
             let bw = sizes.iter().map(|s| s.0).fold(0.0, f64::max);
             let bh: f64 = sizes.iter().map(|s| s.1 + 2.0).sum::<f64>() - 2.0;
+            let low = hx.low[n.att] && n.vic != n.att;
             let (side, gap) = if n.kind == NumKind::Ko {
-                ((0.0, 0.0), 40.0)
+                // (over whatever its look has put on the enemy)
+                ((0.0, 0.0), if low { KO_LOW_GAP } else { 40.0 })
             } else {
                 (side_at(&ways[j].sides, now), 20.0)
             };
@@ -1394,6 +1410,7 @@ impl PictureCtx {
                 side,
                 gap,
                 rise,
+                low,
                 bw,
                 bh,
                 leaving,

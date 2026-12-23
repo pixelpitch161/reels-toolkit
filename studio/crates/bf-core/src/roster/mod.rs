@@ -490,6 +490,10 @@ pub const FLASHOVER: &str = "FLASHOVER";
 pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
+/// The CELLO's three from its second form on (its roster keeps VIBRATO, PRELUDE and SWAN SONG).
+pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
+pub const TAKE_A_BOW: &str = "TAKE A BOW";
+pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
 /// The names the TENOR SAX's three specials are shown by from its second form on (its rework, Dec 23, 2026: a goose):
 /// they took the places of WALK THE BAR, SUBTONE and STAGE DIVE, whose roster names stay form 1's.
@@ -515,6 +519,12 @@ pub const THE_ROSE: &str = "THE ROSE";
 pub const HOLY_COW: &str = "HOLY COW";
 pub const CROP_CIRCLE: &str = "CROP CIRCLE";
 pub const MOTHERSHIP: &str = "MOTHERSHIP";
+/// The names the HARP's three specials are shown by from its second form on (its rework, Dec 23, 2026): the harp seal
+/// bent into a harp, the ring folded into an envelope and the orca took the places of PLUCK, ANGEL WINGS and
+/// 47 STRINGS, whose roster names stay form 1's.
+pub const HARP_SEAL: &str = "HARP SEAL";
+pub const SEALED: &str = "SEALED";
+pub const ORCA_STRA: &str = "ORCA-STRA";
 
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
@@ -528,6 +538,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
         ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
         ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,
+        ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
+        ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
+        ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
@@ -537,6 +550,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
         ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
         ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
+        ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
+        ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
+        ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
         _ => name,
     }
 }

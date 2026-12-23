@@ -22,11 +22,13 @@ pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cello;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
 pub mod flute;
 pub mod glockenspiel;
+pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -202,6 +204,8 @@ pub struct State {
     pub boboe: [boboe::State; 2],
     /// What a VIBRAPHONE remembers, per fighter, with its specials.
     pub vibraphone: [vibraphone::State; 2],
+    /// What a CELLO in its second form remembers, per fighter, with its specials.
+    pub cello: [cello::State; 2],
     /// What each BARITONE HORN of the second form remembers ([`baritone`]).
     pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
@@ -212,6 +216,8 @@ pub struct State {
     pub bdrum: [bdrum::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
     pub timpani: [timpani::State; 2],
+    /// What a HARP in its second form remembers, per fighter, with its specials.
+    pub harp: [harp::State; 2],
 }
 
 impl State {
@@ -246,11 +252,13 @@ impl State {
             glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
+            cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
             tenor: [tenor::State::default(), tenor::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
+            harp: [harp::State::default(), harp::State::default()],
         }
     }
 }

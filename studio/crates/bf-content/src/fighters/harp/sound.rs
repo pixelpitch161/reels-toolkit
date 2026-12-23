@@ -5,6 +5,9 @@
 //! a PLUCK dart that lands is a high pluck; PLUCK itself a rising 7-note pluck, ANGEL WINGS a shimmer of harmonics,
 //! 47 STRINGS a huge glissando down the scale. It falls apart as its strings snapping top to bottom; the stinger is a
 //! rolled chord, the solo its notes, the reassembly a rising run an octave up.
+//!
+//! All of that is its first form. The second (the harp seal: GLISSANDO, HARP SEAL, SEALED, ORCA-STRA, and how it wins and loses)
+//! is `sound_form2.rs`.
 
 use bf_core::dmath::{self, PI};
 use bf_core::harmony::HarmonyError;
@@ -13,6 +16,9 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, Samples, event_is_str, event_number};
 use bf_sound::synth::{self, THUD_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
+
+#[path = "sound_form2.rs"]
+mod form2;
 
 /// The name the part's errors carry.
 const H: &str = "HARP";
@@ -164,6 +170,9 @@ impl Sound for HarpSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.seal(ctx) {
+            return form2::play(self, ctx, mix);
+        }
         let k = self.k;
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
@@ -303,8 +312,19 @@ impl Sound for HarpSound {
         Ok(())
     }
 
+    /// The second form's silences, and what is heard in them.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.seal(ctx) {
+            return form2::give_way(self, ctx, mix);
+        }
+        Ok(())
+    }
+
     /// Its strings snapping, top to bottom.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.seal(ctx) {
+            return form2::loss(self, ctx, mix);
+        }
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
         let ch = self.first_chord(ctx)?;
@@ -324,6 +344,9 @@ impl Sound for HarpSound {
 
     /// A rolled chord up the strings.
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.seal(ctx) {
+            return form2::win(self, ctx, mix, tw);
+        }
         let ch = self.first_chord(ctx)?;
         let s16 = ctx.show.grid.s16;
         for (j, &m) in self.tones(ctx, ch, 62, 86)?.iter().take(6).enumerate() {
