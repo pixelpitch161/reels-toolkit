@@ -5,7 +5,8 @@
 
 use bf_core::dmath::{PI, sin};
 
-use super::goose::{Foot, Mood, P2, Part, Pose, Small, carry, feather, goose_small, gosling, neck_only};
+use super::flock::{Chick, Face, Mood, Small, feather, goose_small, gosling, neck_only};
+use super::goose::{Foot, P2, Part, Pose, carry};
 use super::loot::{Cut, Thing, chips, gum};
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb, mix};
 
@@ -236,7 +237,7 @@ fn turns() {
         for i in 0..16 {
             let a = f64::from(i) * PI / 8.0;
             let h = (22.0 + 26.5 * f64::from(i), 285.0);
-            neck_only(cv, (h.0, 326.0), h, a, 0.0, 1.0);
+            neck_only(cv, (h.0, 326.0), h, a, 0.0, 1.0, Face::default());
         }
     });
 }
@@ -345,7 +346,7 @@ fn strips() {
             };
             goose(cv, &p, None);
             let h = (24.0 + 34.0 * f64::from(i), 285.0);
-            neck_only(cv, (h.0, 326.0), h, PI, u, 1.0);
+            neck_only(cv, (h.0, 326.0), h, PI, u, 1.0, Face::default());
         }
     });
     sheet("6_strip_letter", 420, 200, |cv| {
@@ -433,7 +434,7 @@ fn flock() {
             let head = (x, y - up);
             let to = bf_core::dmath::atan2(-(bread.1 - head.1), bread.0 - head.0);
             let front = 0.55 * (1.0 - ((bread.0 - x).abs() / 60.0).min(1.0));
-            neck_only(cv, (x, y + 4.0), head, to, front, 0.85);
+            neck_only(cv, (x, y + 4.0), head, to, front, 0.85, Face::default());
         }
         Thing::Bread.lying(cv, bread, 0.2, 1.0);
         for i in 0..8 {
@@ -488,7 +489,13 @@ fn kids() {
             for i in 0..8 {
                 let a = f64::from(i) * PI / 4.0;
                 let at = (20.0 + 26.0 * f64::from(i), 32.0 + 30.0 * j as f64);
-                gosling(cv, at, a, 0.1 + 0.12 * f64::from(i), mood, 1.0);
+                let look = Chick {
+                    step: 0.1 + 0.12 * f64::from(i),
+                    walks: true,
+                    mood,
+                    heart: 1.0,
+                };
+                gosling(cv, at, a, look, 1.0);
             }
         }
         for i in 0..5 {
