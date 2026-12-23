@@ -36,6 +36,8 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
 
 /// How long somebody's way takes at least when the next one cuts it short, in beats.
 const SHORT: f64 = 0.12;
+/// How long somebody's own leap, dash or slide takes at least when it has to wait for its last step, in beats.
+const NO_LESS: f64 = 0.3;
 /// Somebody knocked out leaves the stage this long after the hit, and is in the crowd's hands this long after it.
 const LEAVES: f64 = 0.12;
 const LANDS: f64 = 1.5;
@@ -250,7 +252,7 @@ impl<'m> Show<'m> {
         let stood: Vec<Sq> = self.tracks.iter().map(Track::square).collect();
         let (mut blows, others) = self.blows(me, one, &log, on_foot, &stood);
         let me_at = steps.last().map_or(stood[me], |s| s.1);
-        let (face, delays) = self.facing(me, me_at, form, &log, &blows, &stood);
+        let (face, delays) = self.facing(me, one, me_at, form, &log, &blows, &stood);
         let delay = |who: usize, beat: f64| {
             let its = delays.iter().find(|d| d.0 == who && beat >= one - 1e-6);
             its.map_or(0.0, |d| d.1)
@@ -409,9 +411,11 @@ impl<'m> Show<'m> {
 
     /// Which way the strike goes: along its row, else where it sends them, else to where they stand. A wave gets to one
     /// after the other: how much later than its beat each one's hit is seen.
+    #[allow(clippy::too_many_arguments)]
     fn facing(
         &self,
         me: usize,
+        one: f64,
         at: Sq,
         form: Option<Form>,
         log: &[&Event],
@@ -427,6 +431,12 @@ impl<'m> Show<'m> {
             if !whom.contains(&b.who) {
                 whom.push(b.who);
             }
+        }
+        if whom.is_empty() {
+            whom.extend(log.iter().find_map(|e| match e.what {
+                What::Swap { with, .. } => Some(with),
+                _ => None,
+            }));
         }
         if row.is_some() || whom.is_empty() {
             return (row, Vec::new());
@@ -472,8 +482,10 @@ impl<'m> Show<'m> {
         let along: Vec<f64> = stands.iter().map(|s| s.0 * d.0 + s.1 * d.1).collect();
         let first = along.iter().copied().fold(f64::INFINITY, f64::min);
         let delay = |a: f64| ROLLS * (a - first) / (end.max(1.0) - first + 0.7).max(1.0);
-        let one_after_the_other = whom.iter().zip(&along).map(|(&v, &a)| (v, delay(a)));
-        (Some(face), one_after_the_other.collect())
+        // (one who is hit later anyway is hit when the record says)
+        let on_the_beat = |v: usize| blows.iter().any(|b| b.who == v && (b.beat - one).abs() < 1e-6);
+        let one_after_the_other = whom.iter().zip(&along).filter(|w| on_the_beat(*w.0));
+        (Some(face), one_after_the_other.map(|(&v, &a)| (v, delay(a))).collect())
     }
 
     /// When `me` takes its `steps`: as the record has them, or closer together where it is still pushed about or hit as the
@@ -579,6 +591,12 @@ impl<'m> Show<'m> {
             How::Dark => ((t - 0.06, t), 0.0),
             How::Ram | How::Step => ((t - 0.1, t + 0.12 * n), 0.05),
             _ => ((t - 0.25, t + 0.12 * n), 0.05),
+        };
+        // (one that has to wait for the step before it takes its time all the same)
+        let free = self.tracks[who].free();
+        let time = match own && !sent && free > time.0 {
+            true => (time.0, time.1.max(free + (time.1 - time.0).min(NO_LESS))),
+            false => time,
         };
         self.jump(who, time, to, own && !sent, |from| Jump {
             who,

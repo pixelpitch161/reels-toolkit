@@ -49,6 +49,7 @@ pub mod sheet;
 pub mod show;
 mod skin;
 pub mod specials;
+pub mod stand_in;
 mod sweeps;
 mod waves;
 
@@ -329,6 +330,11 @@ impl DivePicture {
             m,
             art,
         })
+    }
+
+    /// What it plays: the director's cue sheet.
+    pub fn cues(&self) -> &Cues {
+        &self.cues
     }
 
     /// The number of frames: 61 s at the art's frame rate.

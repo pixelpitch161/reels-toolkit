@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use bf_content::{ContentError, build_dive_picture, build_dive_soundtrack, dive_levels};
+use bf_content::{ContentError, build_dive_soundtrack, build_old_dive_picture, dive_levels};
 use bf_core::fightfile::{FightFile, Game};
 use bf_picture::Rgb8;
 use bf_picture::dive::DivePicture;
@@ -130,7 +130,7 @@ pub fn dive_pre_render(
     cancel: &AtomicBool,
 ) -> Result<Vec<CheckResult>, ExportError> {
     let st = build_dive_soundtrack(m, ff)?;
-    let pic = build_dive_picture(Arc::clone(m), ff, 30)?;
+    let pic = build_old_dive_picture(m, ff, 30)?;
     let sound = || sound_and_match(ff, m, &st, cancel);
     Ok(dive_checks(&pic, 30, &sound, workers, cancel)?.0)
 }
@@ -150,7 +150,7 @@ impl DiveJob<'_> {
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, on) = (self.ff, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let pic = build_dive_picture(Arc::clone(self.m), ff, self.out.fps)?;
+        let pic = build_old_dive_picture(self.m, ff, self.out.fps)?;
         stop()?;
         // a clip has no checks: its soundtrack is made here; a whole video's is made beside the frames the checks draw
         let mut st = if self.out.whole {

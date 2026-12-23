@@ -37,7 +37,7 @@ pub use bar_soundtrack::{
 };
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
-pub use dive_picture::build_dive_picture;
+pub use dive_picture::{build_dive_picture, build_old_dive_picture};
 pub use dive_soundtrack::{DiveLevels, DiveSound, build_dive_soundtrack, dive_levels, dive_match};
 pub use error::ContentError;
 pub use fighters::look_for;
