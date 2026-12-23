@@ -649,8 +649,6 @@ impl Second {
         for w in &self.show.says {
             let v = (f.t.min(p.t_ko) - w.t) / self.show.beat;
             let (s, sc, top, low, life): (_, _, Rgb, Rgb, _) = match w.what {
-                Word::Arf => ("ARF!", 2, [255, 252, 236], [250, 214, 130], 0.9),
-                Word::Hic => ("HIC!", 3, [240, 250, 255], [120, 196, 246], 0.9),
                 Word::Twang => ("TWANG!", 3, [255, 236, 130], [246, 140, 30], 0.8),
                 Word::Splat => ("SPLAT!", 4, [255, 236, 120], [246, 150, 24], 1.2),
             };

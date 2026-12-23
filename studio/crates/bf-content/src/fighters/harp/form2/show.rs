@@ -173,7 +173,7 @@ pub(super) struct Stand {
     heap: P2,
 }
 
-/// A word in the ring: when, where, which.
+/// A noise written in the ring: when, where, which. Only what strings and wax do: the seal itself never says anything.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Say {
     pub t: f64,
@@ -183,8 +183,6 @@ pub(super) struct Say {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Word {
-    Arf,
-    Hic,
     Twang,
     Splat,
 }
@@ -342,13 +340,6 @@ impl Show {
                     if missed && later("hp_toss", 0.2).is_none() {
                         self.add(t, yaw, yaw, What::Miss);
                     }
-                    if how == 1 {
-                        self.says.push(Say {
-                            t: t + 0.36 * beat,
-                            at: pos(t, me),
-                            what: Word::Arf,
-                        });
-                    }
                     self.add(t + if missed { 2.0 } else { 1.0 } * beat, yaw, yaw, What::Rest);
                 }
                 "hp_fish" => {
@@ -366,11 +357,6 @@ impl Show {
                     // whatever was to come with this toss does not
                     self.add(t, yaw, yaw, What::Hic((t1 - t) / beat, from));
                     self.add(hic_until, yaw, yaw, What::Rest);
-                    self.says.push(Say {
-                        t: t + 0.2 * (t1 - t),
-                        at: pos(t, me),
-                        what: Word::Hic,
-                    });
                 }
                 "hp_bow" => {
                     let (t0, t1) = (e.f(3), e.f(4));

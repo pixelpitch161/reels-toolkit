@@ -1,5 +1,8 @@
 # The Harp's rework (form 2): design
 
+*After the build (Dec 23): the owner wants no fighter to speak during its attacks or moves, so the seal's ARF! and HIC! are gone. "HIC!" below
+is only the name of the moment.*
+
 Date: December 23, 2026. The eighth rework of an older fighter, for the Boxing mode. The owner asked for ten reworks without pick rounds: each designed by
 subagents who brainstorm, criticise and refine each other's ideas, and built up to (not through) the merge. Four of them drafted twelve kits, voted, refined the
 winner and drew it on real frames; this is the result, with the lead's rulings where they disagreed.
@@ -40,7 +43,7 @@ One bar, counted from its first beat:
 | 2 | It whips round: the tail **SLAPS** the enemy, all the way round it (reach 2.4 from the ball's place). It does not even look. If it lands, a fish leaves the stands. |
 | 3 | *Tink*: the ball is back on its nose. Half a beat later the fish: gulp. |
 
-- **How it catches is the ladder** (fish in the belly): 0 just gets under it; 1 a clean catch and a clap, ARF!; 2 a whole spin on its belly; 3 on its TAIL, and over its back onto the nose.
+- **How it catches is the ladder** (fish in the belly): 0 just gets under it; 1 a clean catch and a clap; 2 a whole spin on its belly; 3 on its TAIL, and over its back onto the nose.
 - **From 4 fish on: the rally, two bars.** Slap (2): the enemy flies into the ropes and comes back down the ice; *tink* and straight up again (3); **slap two** (4), *tink* (5), and it bows to the
   stands (6, 7), which is the enemy's turn. From 6 fish on it eats with its back to the ball, which comes down on its nose all the same.
 - **HIC!** A hard hit (40 shown damage in half a beat, or a slam into the ropes) while its ball is in the air: the ball bonks off its head, a fish pops out of its mouth, it shuffles and catches the ball on the last

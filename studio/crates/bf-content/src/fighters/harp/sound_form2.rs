@@ -3,7 +3,7 @@
 //! GLISSANDO: the slide is a sweep up the strings over the hiss of the ice, the toss one note pulled up to the next, the tail a
 //! fat wet smack, the catch a harmonic (*tink*), the fish a gulp. Every catch is also the strong note of "Over the Waves" (Juventino
 //! Rosas, 1888), re-barred to four: the three quick notes before it lead into the catch, and the tune goes on from bar to bar
-//! until a HIC! makes it begin again. The better the catch, the more of the chord is rolled under its note; a fatter seal plays the
+//! until a hiccup makes it begin again. The better the catch, the more of the chord is rolled under its note; a fatter seal plays the
 //! same notes with more low strings under them, never higher ones.
 //!
 //! HARP SEAL: a thick low string wound tight, five of them snapping in, plucks, TWANG, and the clang of the corner post.
@@ -156,23 +156,6 @@ fn plop(big: f64, seed: u64) -> Vec<f64> {
         *v = 0.7 * *v + 0.8 * f;
     }
     x
-}
-
-/// HIC!: a small voice that jumps up and is cut off.
-fn hic() -> Vec<f64> {
-    let n = samples(0.13);
-    let mut ph = 0.0;
-    let raw: Vec<f64> = (0..n)
-        .map(|i| {
-            let u = i as f64 / n as f64;
-            ph += (300.0 + 420.0 * u * u) / SRF;
-            // a voice: a few partials, not a flute
-            let s = |k: f64| dmath::sin(2.0 * PI * k * ph) / k;
-            let env = (u / 0.08).min(1.0) * ((1.0 - u) / 0.05).min(1.0);
-            (s(1.0) + s(2.0) + s(3.0) + s(4.0)) * env
-        })
-        .collect();
-    synth::bp(&raw, 500.0, 2600.0, 2)
 }
 
 /// Ice (or paper) that cracks: ticks that come `more` and more often (or, backwards, fewer and fewer), over `secs`.
@@ -465,7 +448,7 @@ pub(super) fn play(part: &HarpSound, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         until: whole,
     };
     let (mut fish, mut bar) = (0, 0);
-    // (a HIC! before a catch: no quick notes lead to it)
+    // (a hiccup before a catch: no quick notes lead to it)
     let mut hiccup = false;
     for (i, e) in mine.iter().enumerate() {
         let rest = &mine[i + 1..];
@@ -623,7 +606,7 @@ fn catch(pen: &mut Pen, (before, note, after): Bar, how: i64, fish: i64, t: f64,
         pen.pluck(pen.step(MIDDLE - 12, 0, t)?, 0.6, t, 0.22, 0.0)?;
     }
     if how == 1 {
-        // it claps: ARF!
+        // it claps
         pen.fx(synth::clap(), t + 0.5 * quick, 0.10, 0.0);
     }
     if how == 3 {
@@ -642,7 +625,7 @@ fn catch(pen: &mut Pen, (before, note, after): Bar, how: i64, fish: i64, t: f64,
 fn hic_up(pen: &mut Pen, e: &Event, t: f64) -> Played {
     pen.fx(synth::thud(0.07, 820.0, 380.0, 31), t, 0.30, 0.0);
     pen.fx(synth::chime(80.0, 0.12), t, 0.05, 0.0);
-    pen.fx(hic(), t + 0.09, 0.30, 0.0);
+    pen.fx(plop(0.8, 32), t + 0.09, 0.34, 0.0);
     // the wrong string, stopped
     let m = pen.step(TUNE, 0, t)?;
     pen.dead(m - 1, 0.8, t + 0.09, 0.22, 0.0)?;
@@ -1291,7 +1274,7 @@ mod tests {
             smack(1.0, 2.2, 2),
             gulp(2.4, 3),
             plop(1.7, 4),
-            hic(),
+            plop(0.8, 32),
             crackle(0.5, 1200.0, 7000.0, true, 5),
             flap(0.3, 6),
             clang(1.1, 7),

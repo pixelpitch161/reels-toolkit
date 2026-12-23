@@ -439,9 +439,7 @@ pub(super) fn catch(how: usize, v: f64, air: Air, fat: f64, yaw: f64, round: f64
                     (0.9, rest),
                 ],
             );
-            let mut q = Seal::new(p, yaw, fat);
-            q.mouth = held(v, 0.34, 0.68, 0.08);
-            held_by(&q)
+            held_by(&Seal::new(p, yaw, fat))
         }
         2 => {
             // it goes on turning after the slap, a whole round on its belly
@@ -540,7 +538,7 @@ pub(super) fn bow(u: f64, len: f64, fat: f64, yaw: f64) -> Act {
     Act::nose(&q)
 }
 
-/// *HIC!* Something has hit it while its ball was up at `from`: the ball bonks off its head, a fish pops out of its mouth, it
+/// Something has hit it while its ball was up at `from`: the ball bonks off its head, a fish pops out of its mouth, it
 /// shuffles left and right and has the ball on the last pixel, `len` beats after the hit. Done a third of a beat later.
 pub(super) fn hic(u: f64, len: f64, from: P2, fat: f64, yaw: f64) -> Act {
     let len = len.max(0.6);
@@ -625,17 +623,16 @@ fn coming_out(m: P2, at: P2, t: f64) -> Fish {
 
 /// Somebody else has its ball: it sits beside it and claps for it back. `yaw` is best 0 or a half turn.
 pub(super) fn bereft(u: f64, fat: f64, yaw: f64) -> Act {
-    let mut open = Pose::ARF;
+    let mut open = Pose::BEG;
     open.near = [14.0, 17.0, 3.0, 6.0];
     open.far = open.near;
     let t = (u * 2.0).rem_euclid(1.0);
     let shut = held(t, 0.25, 0.85, 0.2);
-    let mut p = open.mix(&Pose::ARF, shut);
+    let mut p = open.mix(&Pose::BEG, shut);
     p.head[3] += 8.0 * dm::sin(TAU * u / 4.0);
     p.spine[5][2] += 2.0 * shut;
     p.head[2] += 2.5 * shut;
-    let mut q = Seal::new(p, yaw, fat);
-    q.mouth = held((u * 0.5).rem_euclid(1.0), 0.12, 0.5, 0.06);
+    let q = Seal::new(p, yaw, fat);
     let side = if dm::cos(yaw) < 0.0 { -1.0 } else { 1.0 };
     Act::bare(&q).shifted((-34.0 * side, 8.0))
 }
@@ -1002,7 +999,7 @@ pub(super) fn orca(u: f64, b: &Bribe) -> Act {
         open.near = [15.0, 17.0, 4.0, 6.0];
         open.far = open.near;
         p = Pose::REST.mix(&open.mix(&Pose::CLAP, shut), on);
-        mouth = on * (0.55 + 0.45 * shut);
+        mouth = 0.8 * on;
     }
     let mut q = Seal::new(p, y, fat);
     q.mouth = mouth;

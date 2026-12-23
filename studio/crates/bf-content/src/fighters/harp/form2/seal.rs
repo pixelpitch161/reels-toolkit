@@ -240,8 +240,8 @@ impl Pose {
         tail: [0.3, 28.0, 19.0],
         ..Pose::REST
     };
-    /// Barking, without the ball, the flippers together.
-    pub const ARF: Pose = Pose {
+    /// Begging, without the ball, the flippers together.
+    pub const BEG: Pose = Pose {
         head: [-4.0, 0.0, 43.0, 32.0, -40.0],
         tail: [0.5, 28.0, 19.0],
         near: CLAPPED,
@@ -442,7 +442,7 @@ pub(super) struct Seal {
     pub lit: usize,
     /// A fish on its way down: 0 at the mouth, 1 at the tail.
     pub gulp: Option<f64>,
-    /// How far the mouth is open: 0 shut, 1 barking, 1.35 a fish coming out.
+    /// How far the mouth is open: 0 shut, 1 open, 1.35 a fish coming out.
     pub mouth: f64,
     pub tongue: bool,
     pub eyes: Eyes,
