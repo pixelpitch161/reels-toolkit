@@ -20,7 +20,7 @@
 //!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
 //!   ([`World::ball_shade`]), on the paper, the ink and the desk.
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
-//!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
+//!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`strike::signs`]), then each turn's
 //!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]) and its other shots
 //!   ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
@@ -379,7 +379,7 @@ impl<'a> World<'a> {
     /// What is drawn over the page and the balls, into `arr` (0 to 255 a channel before the clip): its light is added,
     /// what is solid of it (a dome's glass, ice, a cover's fog, a charge's glyph, a big shot) mixed in over what lies
     /// there. It is each turn still on the page's special's sight ([`specials::sights`]), what each ball standing on
-    /// the page, or flying back to the line-up card, wears ([`balls::states`]), then each turn's target ring
+    /// the page, or flying back to the line-up card, wears ([`strike::signs`]), then each turn's target ring
     /// ([`balls::ring`]), the shots its special drops ([`specials::drops`]) and its other shots
     /// ([`shots::fly`]): a shot in the air is nearer the camera than the balls and their domes.
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
@@ -388,7 +388,7 @@ impl<'a> World<'a> {
         for k in d.turns().filter(old) {
             specials::sights(arr, self, k);
         }
-        balls::states(arr, self, &self.balls);
+        strike::signs::over(arr, self);
         for k in d.turns() {
             if !self.struck.unringed.contains(&k) {
                 balls::ring(arr, d, k);
@@ -651,7 +651,7 @@ pub(crate) fn lamp(dim: f64) -> f64 {
 }
 
 /// How strong the light is on the glass balls in a lights-out's dark `dim` ([`super::world`] dims them), and on what
-/// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`balls::states`]): `1 - 0.5 dim`.
+/// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`strike::signs`]): `1 - 0.5 dim`.
 pub(crate) fn glass_lamp(dim: f64) -> f64 {
     1.0 - GLASS_DIM * dim
 }

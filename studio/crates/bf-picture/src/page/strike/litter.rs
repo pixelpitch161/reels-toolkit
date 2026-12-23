@@ -11,11 +11,13 @@ use bf_core::dmath::{PI, TAU, cos, sin};
 
 use super::air::{INK, WHITE, mix};
 use super::geom::{angle, polar, rnd};
+use super::hit::DOME;
 use super::plot::{self, Mask, S};
+use super::show;
 use crate::camera::V3;
 use crate::config::ss;
 use crate::img::Img;
-use crate::page::balls::{Took, drawn_r};
+use crate::page::balls::{Burst, Took, drawn_r};
 use crate::page::glass::{self, NOMINAL};
 use crate::page::lit::{World, glass_lamp};
 use crate::page::spill;
@@ -43,11 +45,14 @@ const CHIPS: [u64; 3] = [0, 3, 7];
 const SHARDS: (u64, u64) = (14, 18);
 /// How long a popped ball's instrument is in the air, seconds, and when it starts to go.
 const THROWN: (f64, f64) = (0.95, 0.80);
-/// How long the drink gushes out of a struck glass before it is drops, seconds; and its three blobs: how far out of the
-/// ball's middle, how big, and how high (balls).
+/// How many slabs a dome breaks into, and a block of ice; and their colour, dome's and ice's.
+const SLABS: (u64, u64) = (13, 9);
+const COLD: [V3; 2] = [[170.0, 222.0, 250.0], [196.0, 230.0, 250.0]];
 /// How far up the screen a thing in the air is drawn for its height over the page, a share of it: a little, so that it
 /// flies in a bow; most of its height shows in its shadow and its size, or it would hide the ball it left.
 const BOW: f64 = 0.35;
+/// How long the drink gushes out of a struck glass before it is drops, seconds; and its three blobs: how far out of the
+/// ball's middle, how big, and how high (balls).
 const GUSH: f64 = 0.09;
 const BLOBS: [(f64, f64, f64); 3] = [(1.02, 0.33, 0.08), (1.30, 0.25, 0.15), (1.55, 0.18, 0.23)];
 
@@ -103,25 +108,71 @@ fn shards(b: &Took) -> impl Iterator<Item = Chip> {
     })
 }
 
+/// The slabs the dome or the block of ice `b` bursts into: they fly from its rim, farther the way the blow drove, and
+/// stay lying.
+fn slabs(b: &Burst) -> impl Iterator<Item = Chip> {
+    let (seed, way, ice) = (b.seed, b.way, b.ice);
+    let r = move |i: u64, k: u64| rnd(seed, 5000 + 16 * i + k);
+    let (n, from) = if ice { (SLABS.1, 1.0) } else { (SLABS.0, 0.92 * DOME) };
+    (0..n).map(move |i| {
+        let a = TAU * i as f64 / n as f64 + 0.4 * (r(i, 0) - 0.5);
+        let ahead = match way {
+            Some(way) if cos(a - way) > 0.0 => 1.25,
+            Some(_) => 0.8,
+            None => 1.0,
+        };
+        Chip {
+            way: a,
+            from,
+            far: from * (1.0 + (0.35 + 0.70 * r(i, 1)) * ahead),
+            flies: 0.26 + 0.16 * r(i, 2),
+            high: 0.54 + 0.61 * r(i, 3),
+            r: 0.18 + 0.20 * r(i, 4),
+            lies: TAU * r(i, 5),
+            turns: 7.0 * (r(i, 6) - 0.5),
+            seed: seed ^ (i * 149),
+        }
+    })
+}
+
 /// How the frame lays the page: how many pixels a ball is, and how thick its lines are.
 #[derive(Clone, Copy)]
-struct Scale {
-    rp: f64,
-    line: f64,
+pub(super) struct Scale {
+    pub(super) rp: f64,
+    pub(super) line: f64,
     /// How lit the room is.
-    room: f64,
+    pub(super) room: f64,
+}
+
+impl Scale {
+    /// The frame's of the world `w`.
+    pub(super) fn of(w: &World) -> Scale {
+        let rp = drawn_r(w.d.z());
+        Scale {
+            rp,
+            line: (rp / NOMINAL).max(0.7),
+            room: glass_lamp(w.dim),
+        }
+    }
+}
+
+/// Every dome and block of ice that has burst by now, where no show draws it: its ball's middle on the screen and how
+/// long ago that was.
+fn burst(w: &World, mut f: impl FnMut(&Burst, S, f64)) {
+    let d = w.d;
+    for b in d.pic.scene.lives.burst() {
+        let free = w.now - b.t;
+        if free > 0.0 && !show::wears(d, b.turn) {
+            let ball = &d.m().balls[b.ball];
+            f(b, d.at(ball.x, ball.y), free);
+        }
+    }
 }
 
 /// Every blow that has let its ball go by now, with the ball's middle on the screen, how long ago that was, its side's
 /// colour and how a frame draws it.
 fn each(w: &World, mut f: impl FnMut(usize, &Took, S, f64, V3, Scale)) {
-    let d = w.d;
-    let rp = drawn_r(d.z());
-    let scale = Scale {
-        rp,
-        line: (rp / NOMINAL).max(0.7),
-        room: glass_lamp(w.dim),
-    };
+    let (d, scale) = (w.d, Scale::of(w));
     for (i, ball) in d.m().balls.iter().enumerate() {
         let c = d.at(ball.x, ball.y);
         let col = glass::worn_colour(d.color(ball.side));
@@ -151,11 +202,24 @@ pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
             glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
         }
     });
+    let scale = Scale::of(w);
+    burst(w, |b, c, free| {
+        for slab in slabs(b).filter(|s| free >= s.flies) {
+            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z);
+        }
+    });
 }
 
-/// What flies over the balls of the world `w`, drawn into `arr`: drops, shards, a popped ball's instrument.
+/// What flies over the balls of the world `w`, drawn into `arr`: drops, shards, a popped ball's instrument, the slabs
+/// of a dome.
 pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
     let (d, z) = (w.d, w.d.z());
+    let scale = Scale::of(w);
+    burst(w, |b, c, free| {
+        for slab in slabs(b).filter(|s| free < s.flies) {
+            glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z);
+        }
+    });
     each(w, |i, b, c, free, col, scale| {
         let wet = mix(col, [0.0; 3], 0.05);
         for shard in shards(b).filter(|s| free < s.flies) {
@@ -291,7 +355,7 @@ pub(super) fn slab(arr: &mut Img<f32>, at: S, high: f64, r: f64, turn: f64, col:
 /// A drop of drink of the colour `col`, `r` pixels in radius, over the screen point `at`, `high` pixels up, flying the
 /// way `way` and `long` times as long as wide: ink round it, a pale upper edge, a white glint, its shadow on the page.
 #[allow(clippy::too_many_arguments)] // a drop's own numbers
-fn drop(arr: &mut Img<f32>, at: S, high: f64, r: f64, way: f64, long: f64, col: V3, scale: Scale) {
+pub(super) fn drop(arr: &mut Img<f32>, at: S, high: f64, r: f64, way: f64, long: f64, col: V3, scale: Scale) {
     let r = r.max(1.3);
     let oval = |c: S, a: f64, b: f64| -> Vec<S> {
         (0..14)

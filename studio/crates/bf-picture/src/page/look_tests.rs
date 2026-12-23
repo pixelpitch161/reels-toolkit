@@ -30,6 +30,7 @@ use super::looks::{Pose, light_posed};
 use super::relief::Relief;
 use super::shots::{form_of, head_px, trick_of};
 use super::specials::{self, Fall, sights};
+use super::strike::signs;
 use super::tests::{MATCHES, TEMPOS, art, luma, name, on_every_core, picture_of, play, play_with, printed};
 use super::{
     BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, ShotLook, cam_at, paper, picture_time, shot_look, shot_pos,
@@ -1150,13 +1151,14 @@ fn wearing(m: &Match, worn: &[(f64, usize, StatusKind)]) -> BarPicture {
     picture_of(Arc::new(m), art(30))
 }
 
-/// What the balls standing on the page wear over their glass ([`balls::states`]) at the picture time `p` through
-/// `view`, alone, on a flat picture at `on`.
+/// What the balls standing on the page wear ([`signs`]) at the picture time `p` through `view`, alone, on a flat picture
+/// at `on`.
 fn worn_on(pic: &BarPicture, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
     let d = Draw { pic, p, view };
     let mut arr = flat(on);
     let w = World::new(&d, None);
-    balls::states(&mut arr, &w, &w.balls);
+    signs::under(&mut arr, &w);
+    signs::over(&mut arr, &w);
     arr
 }
 
@@ -1401,7 +1403,7 @@ fn a_falling_shot_is_drawn_over_its_balls_dome() {
             };
             let under = change(&|w, arr| {
                 w.d.turns().for_each(|k| sights(arr, w, k));
-                balls::states(arr, w, &w.balls);
+                signs::over(arr, w);
             });
             let drawn = change(&|w, arr| w.over_world(arr));
             there += (0..W * H).filter(|&i| body(3 * i) && under[3 * i] >= 20.0).count();

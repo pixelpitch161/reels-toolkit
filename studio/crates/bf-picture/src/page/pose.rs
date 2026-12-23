@@ -14,6 +14,7 @@ use bf_core::dmath;
 
 use super::balls::{self, PageBall, Took, drawn_r};
 use super::strike::geom::{P, PI, TAU, angle, bump, rnd};
+use super::strike::signs::GOING;
 use super::strike::{MID, Pose, Struck, grow};
 use super::{Draw, Leaves};
 use crate::config::ss;
@@ -179,6 +180,14 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     if let Some(p) = shown {
         s.add(&p);
     }
+    let level = d.pic.scene.lives.level(ball, now).0;
+    if level > 0.0 && level <= GOING {
+        // (it is about to go: it trembles)
+        s.off.0 += 0.05 * (1.0 - frozen) * dmath::sin(TAU * 9.0 * now);
+    }
+    if balls::cheers(d, ball, now).is_some() {
+        toasts(&mut s, d, ball, now);
+    }
     let weak = balls::weakened(d, ball);
     s.size *= 1.0 - 0.06 * weak;
     s.off.1 += 0.07 * weak;
@@ -187,6 +196,53 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     s.tilt *= 1.0 - frozen;
     s.bubbles *= 1.0 - 0.7 * weak.max(frozen);
     s
+}
+
+/// A winner's hop: how much of a beat it is in the air, how much bigger it is drawn there, how far it lifts (balls), and
+/// how far its instrument swings (radians).
+const TOAST: (f64, f64, f64, f64) = (0.70, 0.13, 0.68, 0.26);
+/// How far two winners lean together at the most, balls.
+pub(crate) const LEANS: f64 = 0.75;
+
+/// A winner on the beat: it hops toward the lens and lands flat, its instrument swinging the other way each time; two or
+/// three of them lean together on every second beat and touch glasses.
+fn toasts(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
+    let beats = now / (d.bar() / 4.0);
+    let (n, u) = (beats.floor(), beats.rem_euclid(1.0));
+    let m = d.m();
+    let me = &m.balls[ball];
+    let mates: Vec<(f64, f64)> = (m.balls.iter().enumerate())
+        .filter(|&(i, b)| i != ball && b.side == me.side && d.pic.scene.lives.stands(i, d.p))
+        .map(|(_, b)| ((b.x - me.x).hypot(b.y - me.y), angle((me.x, me.y), (b.x, b.y))))
+        .collect();
+    if n.rem_euclid(2.0) >= 1.0 && (1..=2).contains(&mates.len()) {
+        if let Some(&(far, way)) = mates.iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
+            let r = drawn_r(d.z()) / d.z();
+            // (until the rims meet, in the middle of the beat)
+            s.go(way, (0.5 * far / r - 1.0).clamp(0.0, LEANS) * bump(u));
+            let right = dmath::cos(way) * bump(u);
+            s.turn += 0.25 * right;
+            s.tilt -= 0.5 * right;
+            s.wave += 2.0 * bump(u);
+        }
+        return;
+    }
+    let up = bump(u / TOAST.0);
+    s.size *= 1.0 + TOAST.1 * up;
+    s.lift += TOAST.2 * up;
+    s.off.1 -= 0.12 * up;
+    s.turn += TOAST.3 * up * if n.rem_euclid(4.0) < 2.0 { 1.0 } else { -1.0 };
+    s.press(PI / 2.0, -0.10 * bump((u - TOAST.0) / (1.0 - TOAST.0)));
+    s.wave += 2.2 * (1.0 - up);
+    s.bubbles += 6.0;
+}
+
+/// How long ago the winners' rims met, seconds, on the beats they lean together.
+pub(crate) fn clinks(d: &Draw, now: f64) -> Option<f64> {
+    let beat = d.bar() / 4.0;
+    let beats = now / beat;
+    let t = (beats.rem_euclid(1.0) - 0.5) * beat;
+    (beats.floor().rem_euclid(2.0) >= 1.0 && t >= 0.0).then_some(t)
 }
 
 /// How much a show itself moves a ball by the pose `p`, 0 to 1: so much less of its own lean and kick it has.

@@ -481,7 +481,7 @@ const SOOT: V3 = hex(0x4a332a);
 
 /// Smoke or dust: a few round lobes that swell and drift apart, each lit from above and dark at its rim, thinning out
 /// through the ordered dither.
-fn puff(img: &mut Img<f32>, c: S, r: f64, col: V3, u: f64, seed: u64) {
+pub(super) fn puff(img: &mut Img<f32>, c: S, r: f64, col: V3, u: f64, seed: u64) {
     if !(0.0..1.0).contains(&u) || r.is_nan() || r <= 0.0 {
         return;
     }

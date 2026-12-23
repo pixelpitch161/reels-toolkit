@@ -1,48 +1,32 @@
-//! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
-//! fighter's instrument in it) at its radius through the zoom ([`drawn_r`]; the follow cam shows none under 16 pixels),
-//! floating over the page with its shadow under it ([`super::lit`]); the target ring
-//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
-//! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
-//! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
-//! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
-//! its one ([`shooting`]), as dim as a lights-out has the room ([`super::lit::lamp`]), and lights the page round it
-//! then ([`shooters`]); it is tinted ice blue while it is frozen, until its skipped turn; and it sinks into the page
-//! while it is weakened (drawn smaller and darker, ruling R76), until it has shot; each state
-//! coming in over an eighth and going out over the eighth after it ends. The rest are drawn over it ([`states`]), solid
-//! things as Boxing draws its own (crisp, lit from up on the left, with a dark edge so they read on glass and paper
-//! alike) and light: a dome of glass while it is shielded, until a hit breaks it and its pieces fly; ice over its glass
-//! and crystals of it round its rim while it is frozen; the charge left on it, its glyph standing on the ball and lit,
-//! pulsing on the beat, until it goes off; and a ring going out and a sharp rising where it got HP back.
+//! The balls on the page (the better version, r02 3.3): each a glass with its side's drink in it, which is its HP, and
+//! its instrument; it stands on a square mat whose band runs down with the drink.
+//!
+//! - [`Lives`] is what the record says of every ball: the blows it took ([`Took`]), the HP it got back, when it popped,
+//!   the states it was in ([`Span`]) and the domes and the ice that burst ([`Burst`]). How full its glass is at a time
+//!   is [`level`]; what the shot in the air will take of it is pale already ([`forecast`]).
+//! - Which balls stand on the page and how big they are drawn is [`on_page`]'s and [`drawn_r`]'s; how each stands in a
+//!   frame, moved by what happens to it, [`super::pose`]'s; what is drawn of it [`super::glass`]'s ([`draw`]), its mat
+//!   [`super::mat`]'s ([`mats`]), what it wears [`super::strike::signs`]', what it loses [`super::strike::litter`]'s and
+//!   [`super::spill`]'s.
+//! - The target ring closes in on the aim, a cream ring of light with four ticks and a glow ([`ring`]), and a ball that
+//!   shoots lights the page round it ([`shooters`]), as dim as a lights-out has the room.
 
 use bf_barfight::page::BALL_R;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play, Side};
+use bf_barfight::{Match, Side};
 use bf_core::dmath;
 
 use super::glass::{self, Drink, Glass};
-use super::lit::{Emitter, HB, World, glass_lamp, hash2, lamp, lifted, vnoise};
-use super::looks::{
-    self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
-};
+use super::lit::{Emitter, HB, World, glass_lamp, lamp, lifted};
+use super::looks::{WHITE_HOT, capsule, light_ring};
 use super::mat::{self, Band, Mat};
 use super::pose::Stance;
 use super::strike::{Size, driven, size_of};
-use super::{Draw, ring_of, specials};
-use crate::bold::px;
-use crate::camera::V3;
+use super::{Draw, ring_of};
 use crate::config::{ease, lerp, ss};
 use crate::img::Img;
 use crate::raster::Glow;
 
-/// How far out a dome stands round its ball, in the ball's drawn radii, and how deep the hoop it is drawn up by looks
-/// next to its width ([`dome`]).
-pub(crate) const DOME: f64 = 1.25;
-const HOOP: f64 = 0.28;
-/// The sheet of ice over a frozen ball's glass ([`frost`]).
-const SHEET: V3 = [214.0, 238.0, 252.0];
-/// A cluster of ice crystals on a frozen ball's rim, the biggest last (over the others): how far round from the
-/// cluster's middle each stands (radians), how long it is next to the biggest and half its width at its foot (radii).
-const CLUSTER: [(f64, f64, f64); 3] = [(-0.30, 0.55, 0.10), (0.32, 0.42, 0.09), (0.0, 1.0, 0.13)];
 /// How far the target ring starts out, past its closed size, as a share of it.
 const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
@@ -57,32 +41,33 @@ const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
 /// taken for one side at a glance.
 const ALIKE: f64 = 25.0;
 
-/// What a ball is while a state lasts.
+/// What a ball is while a state lasts ([`super::strike::signs`] draws it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
+pub(crate) enum State {
     /// Frozen: it skips its next turn.
     Frozen,
     /// Under a dome.
     Shield,
-    /// Damage is left on it, sitting on it as this glyph in that side's colour.
-    Pending(Glyph, Side),
+    /// Damage of that side's shot is left on it, to go off later.
+    Pending(Side),
     /// Its next shot is weaker.
     Weakened,
 }
 
-/// A state of a ball from `t0` until `t1`.
+/// A state of a ball from `t0` until `t1`, given it by the turn `turn` (its place in the match).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Span {
-    ball: usize,
-    what: State,
-    t0: f64,
-    t1: f64,
+pub(crate) struct Span {
+    pub ball: usize,
+    pub what: State,
+    pub t0: f64,
+    pub t1: f64,
+    pub turn: usize,
 }
 
 impl Span {
     /// How much of the state shows at the picture time `p`: coming in over the eighth (`eighth` long) from its start
     /// and going out over the eighth after its end, eased each way; none before it or from an eighth after it.
-    fn shown(&self, p: f64, eighth: f64) -> f64 {
+    pub(crate) fn shown(&self, p: f64, eighth: f64) -> f64 {
         if p < self.t0 || p >= self.t1 + eighth {
             return 0.0;
         }
@@ -138,10 +123,23 @@ pub(crate) struct Lives {
     took: Vec<Vec<Took>>,
     healed: Vec<Vec<Healed>>,
     spans: Vec<Span>,
-    /// When a dome broke, and on which ball.
-    breaks: Vec<(f64, usize)>,
-    /// When a ball got HP back, and which.
-    heals: Vec<(f64, usize)>,
+    /// The domes and the blocks of ice that burst.
+    burst: Vec<Burst>,
+}
+
+/// A dome or a block of ice that bursts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Burst {
+    /// Over which ball, and when it flies apart: a dome as the blow it took lets the ball go.
+    pub ball: usize,
+    pub t: f64,
+    /// Which way the blow that broke it drove the ball, if one did.
+    pub way: Option<f64>,
+    /// Whether it is ice, and which turn gave it.
+    pub ice: bool,
+    pub turn: usize,
+    /// Its own number, for what chance decides.
+    pub seed: u64,
 }
 
 impl Lives {
@@ -149,7 +147,7 @@ impl Lives {
     /// dome, a recovery; damage left on a ball until it goes off), or the ball's pop, or the end.
     pub(crate) fn new(m: &Match) -> Lives {
         let mut pops = vec![None; m.balls.len()];
-        let (mut spans, mut breaks, mut heals) = (Vec::<Span>::new(), Vec::new(), Vec::new());
+        let (mut spans, mut broken) = (Vec::<Span>::new(), Vec::new());
         let close = |spans: &mut Vec<Span>, ball: usize, what: State, t: f64| {
             if let Some(sp) = (spans.iter_mut().rev()).find(|sp| sp.ball == ball && sp.what == what && sp.t1 > t) {
                 sp.t1 = t;
@@ -164,6 +162,7 @@ impl Lives {
                 what,
                 t0: t,
                 t1: f64::INFINITY,
+                turn: k,
             };
             for st in &turn.status {
                 let (b, t) = (st.ball, st.t);
@@ -173,7 +172,7 @@ impl Lives {
                     StatusKind::Shield => spans.push(open(State::Shield, b, t)),
                     StatusKind::ShieldBroken => {
                         close(&mut spans, b, State::Shield, t);
-                        breaks.push((t, b));
+                        broken.push((t, b));
                     }
                     StatusKind::ShieldGone => close(&mut spans, b, State::Shield, t),
                     StatusKind::Weakened => spans.push(open(State::Weakened, b, t)),
@@ -183,14 +182,12 @@ impl Lives {
                         let off = (m.turns[k + 1..].iter().flat_map(|later| &later.hits))
                             .find(|h| h.ball == b && h.from_turn == turn.n)
                             .map_or(f64::INFINITY, |h| h.t);
-                        let what = State::Pending(pending_glyph(m, &turn.play, turn.side), turn.side);
                         spans.push(Span {
                             t1: off,
-                            ..open(what, b, t)
+                            ..open(State::Pending(turn.side), b, t)
                         });
                     }
-                    StatusKind::Healed(_) | StatusKind::Returned(_) => heals.push((t, b)),
-                    StatusKind::Shell => {}
+                    StatusKind::Healed(_) | StatusKind::Returned(_) | StatusKind::Shell => {}
                 }
             }
         }
@@ -200,13 +197,29 @@ impl Lives {
             }
         }
         let (took, healed) = hp_told(m);
+        let burst = (spans.iter().enumerate())
+            .filter_map(|(i, sp)| {
+                let ice = sp.what == State::Frozen && sp.t1.is_finite();
+                if !(ice || sp.what == State::Shield && broken.contains(&(sp.t1, sp.ball))) {
+                    return None;
+                }
+                let blow = took[sp.ball].iter().find(|b| b.t == sp.t1);
+                Some(Burst {
+                    ball: sp.ball,
+                    t: sp.t1 + blow.map_or(0.0, |b| b.held),
+                    way: blow.filter(|b| !b.above).map(|b| b.way),
+                    ice,
+                    turn: sp.turn,
+                    seed: m.seed ^ (i as u64 * 7919 + 31),
+                })
+            })
+            .collect();
         Lives {
             pops,
             took,
             healed,
             spans,
-            breaks,
-            heals,
+            burst,
         }
     }
 
@@ -218,6 +231,16 @@ impl Lives {
     /// When the ball `ball` got HP back, in order.
     pub(crate) fn healed(&self, ball: usize) -> &[Healed] {
         self.healed.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// The states the ball `ball` is in through the match, in the order they came.
+    pub(crate) fn spans(&self, ball: usize) -> impl Iterator<Item = &Span> {
+        self.spans.iter().filter(move |sp| sp.ball == ball)
+    }
+
+    /// The domes and the blocks of ice that burst.
+    pub(crate) fn burst(&self) -> &[Burst] {
+        &self.burst
     }
 
     /// How full the ball `ball`'s glass is at the video's time `now` and how full the slice it is just losing still
@@ -351,7 +374,8 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
     let lives = &d.pic.scene.lives;
     let room = glass_lamp(w.dim);
     for (b, s) in w.balls.iter().zip(&w.stances) {
-        let (level, old) = lives.level(b.ball, w.now);
+        let (level, old) = level(d, b.ball, w.now);
+        let (taken, maybe) = forecast(d, b.ball, w.now, level);
         let cracks = glass::cracks(lives.took(b.ball), w.now);
         glass::paint(
             arr,
@@ -365,6 +389,8 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
                     tilt: s.tilt,
                     wave: s.wave,
                     bubbles: s.bubbles.round() as u32,
+                    taken,
+                    maybe,
                     ..Drink::still(level)
                 },
                 way: s.way,
@@ -376,6 +402,7 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
                 cracks: &cracks,
                 faded: weakened(d, b.ball),
                 frozen: frozen(d, b.ball),
+                gold: gold(d, b.ball, w.now),
                 room,
                 t: w.now,
             },
@@ -391,12 +418,15 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
     let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
     let alike = glass::apart(cols[0], cols[1]) < ALIKE;
     let beat = d.bar() / 4.0;
+    // (what is left of a low ball's band flashes on every beat)
+    let flash = 0.9 * (1.0 - ss(0.05, 0.40, (now / beat).rem_euclid(1.0)));
     (m.balls.iter().enumerate())
         .map(|(i, b)| {
-            let (level, old) = lives.level(i, now);
+            let (level, old) = level(d, i, now);
+            let (taken, maybe) = forecast(d, i, now, level);
             let lit = (standing.iter().zip(stances))
                 .find(|(s, _)| s.ball == i)
-                .map_or(0.0, |(_, s)| s.lit);
+                .map_or(0.0, |(_, s)| if low(d, i, now) { s.lit.max(flash) } else { s.lit });
             // (a mat whose ball is gone loses its colour)
             let gone = lives.popped(i).map_or(0.0, |t| ss(0.0, 0.5, now - t));
             Mat {
@@ -409,14 +439,64 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     old,
                     lit,
                     faded: (0.9 * gone).max(weakened(d, i)),
-                    gold: 0.0,
-                    taken: 0.0,
-                    maybe: 0.0,
+                    gold: gold(d, i, now),
+                    taken,
+                    maybe,
                 },
                 rest: lives.popped(i).map_or(0.0, |t| rest(now - t, beat)),
             }
         })
         .collect()
+}
+
+/// From how much drink down a ball is low.
+const LOW: f64 = 0.20;
+
+/// How full the ball `ball`'s glass is at the video's time `now`, and how full the slice it is just losing still shows it
+/// ([`Lives::level`]); a winner's glass fills up again in a bar.
+pub(crate) fn level(d: &Draw, ball: usize, now: f64) -> (f64, f64) {
+    let (level, old) = d.pic.scene.lives.level(ball, now);
+    let full = cheers(d, ball, now).map_or(0.0, |t| ss(0.0, d.bar(), t));
+    (level + (1.0 - level) * full, old + (1.0 - old) * full)
+}
+
+/// How long the ball `ball` has been cheering at the video's time `now`, seconds, if its side has won: from a beat after
+/// the winners' headline lands, when the camera is with them.
+pub(crate) fn cheers(d: &Draw, ball: usize, now: f64) -> Option<f64> {
+    let m = d.m();
+    let t = now - d.pic.screen.times.won? - d.bar() / 4.0;
+    (t >= 0.0 && m.winner == Some(m.balls[ball].side) && d.pic.scene.lives.popped(ball).is_none()).then_some(t)
+}
+
+/// How far the ball `ball` has turned to the winners' gold, 0 to 1.
+fn gold(d: &Draw, ball: usize, now: f64) -> f64 {
+    cheers(d, ball, now).map_or(0.0, |t| ss(0.0, d.bar() / 8.0, t))
+}
+
+/// Whether the ball `ball` is low at the video's time `now` (a fifth of its drink or less is left), and nothing else is
+/// being said about it: nobody aims at it (the target's ring stands there) and no blow is landing on it.
+pub(crate) fn low(d: &Draw, ball: usize, now: f64) -> bool {
+    let (level, old) = level(d, ball, now);
+    let aimed = (d.m().turns.iter())
+        .any(|t| t.aim.as_ref().is_some_and(|a| a.ball == ball) && (t.t_aim..t.t_one + 0.6).contains(&now));
+    level > 0.0 && level <= LOW && old - level < 0.01 && !aimed
+}
+
+/// What the shot aimed at the ball `ball` takes of its drink at the video's time `now`, shares of its glass, of the
+/// `level` it holds: for sure, and besides that perhaps (r07 3.10: will it pop?). It is read off the drink and the mat
+/// from the aim's second beat until the first blow lands; what may go blinks, there for the first half of every beat.
+fn forecast(d: &Draw, ball: usize, now: f64, level: f64) -> (f64, f64) {
+    let (m, beat) = (d.m(), d.bar() / 4.0);
+    let told = (m.turns.iter())
+        .find(|t| t.aim.as_ref().is_some_and(|a| a.ball == ball) && (t.t_aim + beat..t.t_one).contains(&now))
+        .and_then(|t| t.forecast);
+    let Some([least, most]) = told else {
+        return (0.0, 0.0);
+    };
+    let all = m.balls[ball].hp0.max(1.0);
+    let (least, most) = ((least / all).min(level), (most / all).min(level));
+    let there = (now / beat).rem_euclid(1.0) < 0.5;
+    (least, if there { most - least } else { 0.0 })
 }
 
 /// How far a ball is frozen at the picture's time, and how far it is weakened, 0 to 1 each.
@@ -425,16 +505,6 @@ pub(crate) fn frozen(d: &Draw, ball: usize) -> f64 {
 }
 pub(crate) fn weakened(d: &Draw, ball: usize) -> f64 {
     wears(d, ball, State::Weakened)
-}
-
-/// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky
-/// shot's plunger, anchor, lacquer).
-fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
-    let own = looks::shot_look(&m.names[side.index()]).glyph;
-    match play {
-        Play::Special { name, .. } => looks::trap_glyph(name).unwrap_or(own),
-        _ => own,
-    }
 }
 
 /// How much of the state `what` the ball `ball` is in at the picture's time, 0 to 1 ([`Span::shown`]).
@@ -491,293 +561,6 @@ fn rest(age: f64, beat: f64) -> f64 {
         0.0
     } else {
         lerp(least, 1.0, ss(0.0, 1.0, u))
-    }
-}
-
-/// What the balls `standing` on the page of the world `w` wear over the kit's glass at the picture's time, drawn over
-/// `arr`: while a ball is shielded, its glass dome ([`dome`]), until a hit breaks it, then the dome's shards flying for
-/// an eighth ([`dome_shards`]); while it is frozen, the ice on it ([`frost`]); while damage is left on it, the charge
-/// ([`charge`]), until it goes off; and for a beat after it gets HP back a ring going out and a sharp rising
-/// ([`sharp`]). Each state comes in over the eighth from its status and goes out over the eighth after it ends
-/// ([`Span::shown`]), but a dome, which stands whole from its status (its special's sight has put it up by then,
-/// [`super::specials::sights`]) and which its shards end. (Its glass wears its frost tint and its sink, [`glass`]; what
-/// is drawn here fits the glass as it is drawn, smaller while it is sunk.) What is solid of it is as lit in a
-/// lights-out as the balls are ([`glass_lamp`]); its light shines on.
-pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
-    let (d, room) = (w.d, glass_lamp(w.dim));
-    let (p, bar) = (d.p, d.bar());
-    let eighth = bar / 8.0;
-    let lives = &d.pic.scene.lives;
-    for b in standing {
-        let c = d.at(b.at.0, b.at.1);
-        let r = b.r;
-        let col = lifted(d.color(b.side));
-        let old = |t0: f64| !w.struck.wears(b.ball, t0);
-        for sp in lives.spans.iter().filter(|sp| sp.ball == b.ball && old(sp.t0)) {
-            let g = match sp.what {
-                State::Shield if sp.t0 <= p && p < sp.t1 => 1.0,
-                State::Shield => 0.0,
-                _ => sp.shown(p, eighth),
-            };
-            if g <= 0.0 {
-                continue;
-            }
-            match sp.what {
-                // the glass wears it
-                State::Weakened => {}
-                State::Frozen => frost(arr, c, r, g, room, d.m().seed ^ b.ball as u64),
-                State::Shield => dome(arr, c, r, col, 1.0, room),
-                State::Pending(glyph, by) => {
-                    let pose = Pose {
-                        turn: 0.2 * dmath::sin((p - sp.t0) / bar * dmath::TAU),
-                        ..Pose::at((c.0 + 0.6 * r, c.1 - 0.6 * r), 0.6 * r)
-                    };
-                    let turns = (p - sp.t0) / (2.0 * bar);
-                    let beat = specials::pulse(d);
-                    charge(arr, (c, r), turns, glyph, pose, lifted(d.color(by)), g, room, beat);
-                }
-            }
-        }
-        // (a dome a show draws breaks as the show has it)
-        let shown = |t: f64| {
-            lives
-                .spans
-                .iter()
-                .any(|sp| sp.ball == b.ball && sp.t1 == t && !old(sp.t0))
-        };
-        for &(t, _) in lives.breaks.iter().filter(|&&(t, i)| i == b.ball && !shown(t)) {
-            let u = (p - t) / eighth;
-            if (0.0..1.0).contains(&u) {
-                dome_shards(arr, c, DOME * r, col, room, u, d.m().seed ^ b.ball as u64);
-            }
-        }
-        for &(t, _) in lives.heals.iter().filter(|&&(t, i)| i == b.ball && old(t)) {
-            let u = (p - t) / (bar / 4.0);
-            if (0.0..1.0).contains(&u) {
-                light_ring(
-                    arr,
-                    c,
-                    r * (1.0 + 0.8 * u),
-                    (0.1 * r).max(1.0),
-                    glassy(col),
-                    0.8 * (1.0 - u),
-                );
-                sharp(
-                    arr,
-                    (c.0 + 0.75 * r, c.1 - 0.75 * r - 0.6 * r * u),
-                    0.45 * r,
-                    glassy(col),
-                    1.0 - u,
-                );
-            }
-        }
-    }
-}
-
-/// A side's colour `col` as glass's light: made pale.
-pub(crate) fn glassy(col: V3) -> V3 {
-    col.map(|v| v * 0.45 + 140.0)
-}
-
-/// Light along the arc round `c` at the radius `rad` from the angle `a0` to `a1` (radians clockwise from the right):
-/// its chords about 6 pixels long (off the arc by a third of a pixel at most from a radius of 15 up), capsules `w`
-/// pixels round in `col` at strength `k`.
-pub(crate) fn light_arc(arr: &mut Img<f32>, c: (f64, f64), rad: f64, (a0, a1): (f64, f64), w: f64, col: V3, k: f64) {
-    let n = ((a1 - a0).abs() * rad / 6.0).ceil().clamp(1.0, 48.0) as u32;
-    let at = |a: f64| (c.0 + rad * dmath::cos(a), c.1 + rad * dmath::sin(a));
-    for q in 0..n {
-        let (f0, f1) = (f64::from(q) / f64::from(n), f64::from(q + 1) / f64::from(n));
-        capsule(arr, at(a0 + (a1 - a0) * f0), at(a0 + (a1 - a0) * f1), w, col, k);
-    }
-}
-
-/// A glass dome over a ball `r` pixels round at the screen point `c`, drawn as Boxing draws its glass and seen through:
-/// the glass, in the side's colour `col`, clear over the ball and thick toward the dome's rim at [`DOME`] radii, lit
-/// from up on the left, darker at its foot; a dark edge just outside the rim, so it reads on the paper; the rim in
-/// light, the colour made pale ([`glassy`]), brightest toward the lamp; and inside it a highlight, a crescent of white
-/// up on the left and a fainter one across from it. The glass is as lit as `room` says. It stands as far up as `up`
-/// says, from nothing at 0 to whole at 1 (a shield's sight, [`super::specials::sights`], puts it up): from the ball's
-/// foot to a hoop of light round the ball, the edge it is drawn up by, bright before the ball and faint behind it.
-pub(crate) fn dome(arr: &mut Img<f32>, c: (f64, f64), r: f64, col: V3, up: f64, room: f64) {
-    if up <= 0.0 {
-        return;
-    }
-    let rad = DOME * r;
-    let glass = col.map(|v| (0.8 * v + 0.2 * 255.0) * room);
-    let (rim, high) = ((0.05 * r).max(0.9), (0.07 * r).max(1.0));
-    let reach = rad + 3.0 * rim + 1.0;
-    // the hoop: how far below the middle it is, and half as wide and as deep as it looks
-    let edge = reach * (1.0 - 2.0 * up);
-    let wide = (rad * rad - edge * edge).max(0.0).sqrt();
-    let deep = HOOP * wide;
-    looks::around(arr, c, reach, |px, (dx, dy), d| {
-        // the glass stands up to the hoop's near half
-        let bow = deep * (1.0 - (dx / wide.max(1e-9)) * (dx / wide.max(1e-9))).max(0.0).sqrt();
-        let g = if up < 1.0 {
-            (dy - edge - bow + 0.5).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        if g <= 0.0 {
-            return;
-        }
-        let (u, out) = ((d / rad).min(1.0), d - rad);
-        let lit = (0.5 - 0.35 * dx / rad - 0.6 * dy / rad).clamp(0.0, 1.0);
-        let thick = 0.65 * (0.12 + 0.88 * u * u * u * u * u) * (0.5 - out).clamp(0.0, 1.0);
-        blend(px, glass.map(|v| v * (0.5 + 0.5 * lit)), thick * g);
-        blend(px, INK_COL, 0.55 * (1.0 - (out - 1.0).abs() / 1.1).max(0.0) * g);
-        // how much the point lies toward the light from the middle, -1 to 1
-        let way = if d > 0.0 { (-0.6 * dx - 0.8 * dy) / d } else { 0.0 };
-        let (to, off) = (way.max(0.0), (-way).max(0.0));
-        let k = 0.95 * (0.5 + 0.5 * to + 0.25 * off * off);
-        let across = (out + 0.4) / rim;
-        shine(px, glassy(col), k * dmath::exp(-across * across) * g);
-        let across = (d - 0.87 * rad) / high;
-        let k = ((way - 0.7) / 0.3).max(0.0) + 0.35 * ((-way - 0.89) / 0.11).max(0.0);
-        shine(px, WHITE_HOT, k * dmath::exp(-across * across) * g);
-    });
-    if deep > 0.5 {
-        let (c, w) = ((c.0, c.1 + edge), 2.0 * rim);
-        looks::around(arr, c, wide + 3.0 * w, |px, (dx, dy), _| {
-            // how far the pixel is from the hoop, an ellipse: near it, its equation over how steeply that rises
-            let (u, v) = (dx / wide, dy / deep);
-            let steep = 2.0 * dmath::hypot(u / wide, v / deep);
-            let off = (u * u + v * v - 1.0) / steep.max(1e-9);
-            let k = if dy >= 0.0 { 0.8 } else { 0.25 };
-            shine(px, glassy(col), k * dmath::exp(-(off / w) * (off / w)));
-            shine(px, WHITE_HOT, k * dmath::exp(-(off / (0.35 * w)) * (off / (0.35 * w))));
-        });
-    }
-}
-
-/// A dome `rad` pixels round at `c` broken (its own way, by `seed`): eight pieces of its glass flying out and turning
-/// as `u` runs from 0 to 1, fading. Each is a curved piece of the dome's rim, no two alike, drawn as the dome is
-/// ([`dome`]): the side's colour `col` made pale and seen through, as lit as `room` says, with a dark edge, and light
-/// along the side that was the rim.
-fn dome_shards(arr: &mut Img<f32>, c: (f64, f64), rad: f64, col: V3, room: f64, u: f64, seed: u64) {
-    let (glass, k) = (glassy(col).map(|v| v * room), 1.0 - u);
-    let gone = u * (2.0 - u);
-    let piece = dmath::TAU / 8.0;
-    for q in 0..8_i64 {
-        let h = |j: i64| hash2(q, j, seed);
-        let mid = (q as f64 + 0.5 + 0.3 * (h(0) - 0.5)) * piece;
-        let half = (0.34 + 0.14 * h(1)) * piece;
-        let (out, turn) = (rad * (0.7 + 0.7 * h(2)) * gone, 2.6 * (h(3) - 0.5) * gone);
-        // a point of the dome, `a` round it from the piece's middle and `rho` of the way out, once the piece has flown
-        let (sin, cos) = (dmath::sin(mid), dmath::cos(mid));
-        let (st, ct) = (dmath::sin(turn), dmath::cos(turn));
-        let at = |a: f64, rho: f64| {
-            let (x, y) = (rho * dmath::cos(a) - 0.85, rho * dmath::sin(a));
-            let (x, y) = ((x * ct - y * st + 0.85) * rad + out, (x * st + y * ct) * rad);
-            (c.0 + x * cos - y * sin, c.1 + x * sin + y * cos)
-        };
-        let rim = [at(-half, 1.0), at(0.0, 1.0), at(half, 1.0)];
-        let shape = [
-            rim[0],
-            rim[1],
-            rim[2],
-            at(0.5 * half, 0.62 + 0.15 * h(4)),
-            at(-0.6 * half, 0.72 + 0.1 * h(5)),
-        ];
-        let edge = [shape[0], shape[1], shape[2], shape[3], shape[4], shape[0]];
-        px::polyline(arr, &edge, 1.8, INK_COL, 0.7 * k);
-        px::poly(arr, &shape, glass, 0.75 * k);
-        for (p, q) in [(rim[0], rim[1]), (rim[1], rim[2])] {
-            capsule(arr, p, q, 0.6, WHITE_HOT, 0.8 * k);
-        }
-    }
-}
-
-/// The ice on a frozen ball `r` pixels round at `c`, as much of it as `g`, its own by `seed`, as lit as `room` says: a
-/// sheet of ice over the glass, thin in the middle, where the fighter still shows, and thick and uneven toward the rim;
-/// needles of frost growing over it in from the rim, barbed; three clusters of crystals ([`looks::crystal`]) standing
-/// out of the rim, which grow as the ice comes; and the rim in ice light.
-fn frost(arr: &mut Img<f32>, c: (f64, f64), r: f64, g: f64, room: f64, seed: u64) {
-    let sheet = SHEET.map(|v| v * room);
-    let white = CRYSTAL[0].map(|v| v * room);
-    let cell = 0.16 * r;
-    looks::around(arr, c, r + 0.5, |px, (dx, dy), d| {
-        let n = vnoise(dx / cell + 64.0, dy / cell + 64.0, seed);
-        let thick = 0.1 + 0.62 * ss(0.4, 1.0, d / r + 0.5 * (n - 0.5));
-        blend(px, sheet, thick * (r + 0.5 - d).min(1.0) * g);
-    });
-    for q in 0..6 {
-        let a = (q as f64 + 0.5 * hash2(q, 0, seed)) * dmath::TAU / 6.0 + 0.3;
-        let long = 0.42 * (0.7 + 0.5 * hash2(q, 1, seed));
-        let (cos, sin) = (dmath::cos(a), dmath::sin(a));
-        // a point `rho` radii out toward the needle, `off` to its side
-        let at = |rho: f64, off: f64| (c.0 + (cos * rho - sin * off) * r, c.1 + (sin * rho + cos * off) * r);
-        looks::streak(arr, (at(1.0, 0.0), at(1.0 - long, 0.0)), 0.035 * r, 0.4, white, 0.8 * g);
-        for f in [0.35, 0.65] {
-            let (rho, barb) = (1.0 - long * f, 0.5 * long * (1.0 - f) + 0.06);
-            for side in [-1.0, 1.0] {
-                let barb = (at(rho, 0.0), at(rho - 0.6 * barb, side * barb));
-                looks::streak(arr, barb, 0.025 * r, 0.4, white, 0.65 * g);
-            }
-        }
-    }
-    light_ring(arr, c, r, (0.06 * r).max(0.8), ICE, 0.35 * g);
-    for q in 0..3 {
-        let a0 = (q as f64 + 0.35 * hash2(q, 2, seed)) * dmath::TAU / 3.0 + 0.8;
-        for (j, (off, long, half)) in CLUSTER.into_iter().enumerate() {
-            let a = a0 + off;
-            // the outer ones lean away
-            let lean = a + 0.35 * off;
-            let foot = (c.0 + 0.93 * r * dmath::cos(a), c.1 + 0.93 * r * dmath::sin(a));
-            let long = (0.07 + 0.46 * long * (0.85 + 0.3 * hash2(q, 3 + j as i64, seed))) * r * g;
-            let way = (dmath::cos(lean), dmath::sin(lean));
-            looks::crystal(arr, foot, way, (long, half * r), room, (3.0 * g).min(1.0));
-        }
-    }
-}
-
-/// The charge left on a ball (its middle and its radius on the screen, `ball`), as much of it as `g`: eight ticks of
-/// light in the colour `col` of the side that left it, turning round the ball (`turns` of a turn so far); and the thing
-/// left on it, its `glyph` posed as `pose` says, solid in the colour with an ink edge, so it reads on the glass and the
-/// paper alike, as lit as `room` says, and glowing, its light pulsing on the beat (`beat`, 0 to 1: how far up its pulse
-/// is).
-#[allow(clippy::too_many_arguments)] // a charge's own numbers
-fn charge(
-    arr: &mut Img<f32>,
-    (c, r): ((f64, f64), f64),
-    turns: f64,
-    glyph: Glyph,
-    pose: Pose,
-    col: V3,
-    g: f64,
-    room: f64,
-    beat: f64,
-) {
-    let rad = r + 4.0;
-    for q in 0..8 {
-        let a = f64::from(q) * dmath::TAU / 8.0 + turns * dmath::TAU;
-        light_arc(
-            arr,
-            c,
-            rad,
-            (a, a + 0.35),
-            (0.05 * r).max(0.7),
-            col,
-            (0.4 + 0.3 * beat) * g,
-        );
-    }
-    looks::draw_glyph(arr, glyph, pose, col.map(|v| v * room), g);
-    light_posed(arr, glyph, pose, col, (0.15 + 0.7 * beat) * g);
-}
-
-/// A sharp sign (raised: HP back) about `c`, `k` pixels from its middle to its top, in light: the colour `col` with a
-/// white-hot core, at strength `a`.
-fn sharp(arr: &mut Img<f32>, c: (f64, f64), k: f64, col: V3, a: f64) {
-    let at = |x: f64, y: f64| (c.0 + x * k, c.1 + y * k);
-    let w = (0.12 * k).max(0.7);
-    for (p, q) in [
-        (at(-0.3, -1.0), at(-0.3, 1.0)),
-        (at(0.3, -1.1), at(0.3, 0.9)),
-        (at(-0.8, -0.25), at(0.8, -0.5)),
-        (at(-0.8, 0.45), at(0.8, 0.2)),
-    ] {
-        capsule(arr, p, q, w, col, 0.8 * a);
-        capsule(arr, p, q, 0.4 * w, WHITE_HOT, 0.8 * a);
     }
 }
 

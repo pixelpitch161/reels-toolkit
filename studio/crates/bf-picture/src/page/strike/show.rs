@@ -7,7 +7,7 @@ use bf_barfight::{Match, Play};
 use super::fx::Fx;
 use super::hit::{self, Hit};
 use super::scene::{self, Strike, Worn};
-use super::{Eye, LAST};
+use super::{Eye, LAST, signs};
 use crate::page::{Draw, camera};
 
 use super::fx::Struck;
@@ -129,6 +129,11 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
     }
 }
 
+/// Whether the show of the turn `k` of the frame `d`'s match draws what the turn leaves on balls itself.
+pub(super) fn wears(d: &Draw, k: usize) -> bool {
+    show_of(d.pic.art.shows, d.m(), k).is_some_and(|(show, level)| show.wears.is_some() && show.act(level).drawn())
+}
+
 /// Everything the shows of the picture draw in the frame `d`, which the video has at its time `now`, the page's lamp
 /// hanging over the page point `lamp`, and the shared blow of every hit, also of a turn no show draws.
 pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
@@ -145,6 +150,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         };
         let act = show.act(level);
         let b = (d.p - turn.t_one) / beat;
+        signs::aims(&mut fx, d, k, now, u);
         let live = act.draw.filter(|_| b < LAST);
         let marks = act.marks.filter(|_| b >= 0.0);
         if act.drawn() {

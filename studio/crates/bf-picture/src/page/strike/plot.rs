@@ -3,6 +3,7 @@
 
 use crate::camera::V3;
 use crate::img::Img;
+use crate::page::glass::{grain, steps};
 
 /// A point of the screen, in pixels.
 pub(super) type S = (f64, f64);
@@ -281,6 +282,12 @@ impl Mask {
         poly(self, &moved, [0.0; 3], 1.0);
     }
 
+    /// Takes the line from `p` to `q`, `w` wide, in.
+    pub(super) fn line(&mut self, p: S, q: S, w: f64) {
+        let (x, y) = (f64::from(self.at.0), f64::from(self.at.1));
+        line(self, (p.0 - x, p.1 - y), (q.0 - x, q.1 - y), w, [0.0; 3], 1.0);
+    }
+
     /// Whether the picture's pixel (`x`, `y`) is in it.
     pub(super) fn has(&self, x: i32, y: i32) -> bool {
         let (i, j) = (x - self.at.0, y - self.at.1);
@@ -290,6 +297,18 @@ impl Mask {
     /// Whether the pixel (`x`, `y`) touches it, side by side.
     pub(super) fn beside(&self, x: i32, y: i32) -> bool {
         self.has(x - 1, y) || self.has(x + 1, y) || self.has(x, y - 1) || self.has(x, y + 1)
+    }
+
+    /// Mixes every pixel of it on `img` toward `col` by as much as `much` says there, in six steps through the dither.
+    pub(super) fn tint(&self, img: &mut Img<f32>, col: V3, much: impl Fn(i32, i32) -> f64) {
+        for y in self.at.1.max(0)..(self.at.1 + self.h as i32).min(img.h as i32) {
+            for x in self.at.0.max(0)..(self.at.0 + self.w as i32).min(img.w as i32) {
+                if self.has(x, y) {
+                    let (i, j) = (x as usize, y as usize);
+                    img.mix(i, j, col, steps(much(x, y), 6.0, grain(i, j)));
+                }
+            }
+        }
     }
 
     /// Paints every pixel of its box that lies on `img` the colour `tone` gives it, where it gives one.
