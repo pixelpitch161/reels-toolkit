@@ -155,9 +155,16 @@ pub fn turn_line(m: &Match, turn: &Turn, mark: &Mark) -> String {
                 line.push_str(&format!(": {}", its.join(", ")));
             }
         }
-        // (something it had set up before went off)
-        Play::Walk | Play::Missed if !its.is_empty() => line.push_str(&format!("; {}", its.join(", "))),
+        Play::Spoilt(slot) => {
+            let name = mark.name.unwrap_or_default();
+            line.push_str(&format!(", tries {} {name}", slot_word(slot)));
+        }
+        Play::Taken => line.push_str(", led by something else"),
         Play::Walk | Play::Missed => {}
+    }
+    // (something it had set up before went off)
+    if !matches!(turn.play, Play::Move(_)) && !its.is_empty() {
+        line.push_str(&format!("; {}", its.join(", ")));
     }
     let healed = mark
         .healed
@@ -307,6 +314,8 @@ fn turn_json(m: &Match, turn: &Turn, mark: &Mark) -> Value {
         Play::Move(slot) => slot_word(slot),
         Play::Walk => "walk",
         Play::Missed => "missed",
+        Play::Spoilt(_) => "spoilt",
+        Play::Taken => "taken",
     };
     let hurt = mark
         .hurt
@@ -379,6 +388,8 @@ mod tests {
             match t.play {
                 Play::Move(slot) => assert!(line.contains(&format!(", plays {} ", slot_word(slot))), "{line}"),
                 Play::Missed => assert!(line.contains(" misses its turn"), "{line}"),
+                Play::Spoilt(slot) => assert!(line.contains(&format!(", tries {} ", slot_word(slot))), "{line}"),
+                Play::Taken => assert!(line.contains(", led by something else"), "{line}"),
                 Play::Walk => assert!(!line.contains("plays"), "{line}"),
             }
         }

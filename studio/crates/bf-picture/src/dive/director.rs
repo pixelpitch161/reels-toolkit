@@ -436,7 +436,7 @@ impl<'m> Show<'m> {
         let mut here = stood.to_vec();
         for e in log.iter().filter(|e| !on_foot(e)) {
             match e.what {
-                What::Move { who, to, how } => {
+                What::Move { who, to, how, .. } => {
                     // the blow it comes from: one that has sent it nowhere yet, or on the same way as this one
                     let its = |b: &&mut Blow| {
                         let near = b.who == who && (b.beat - e.beat).abs() < 0.13;

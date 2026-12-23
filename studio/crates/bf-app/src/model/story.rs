@@ -68,6 +68,8 @@ impl Told {
             (Play::Move(_), Some(name)) if hits.is_empty() => format!("{who} plays {name}."),
             (Play::Move(_), Some(name)) => format!("{who}'s {name} hits {}.", list(&hits)),
             (Play::Missed, _) => format!("{who} misses a turn."),
+            (Play::Spoilt(_), Some(name)) => format!("{who} tries {name}."),
+            (Play::Taken, _) => format!("{who} has no say in its turn."),
             _ => format!("{who} moves."),
         };
         // (what somebody else left on the floor went off meanwhile)

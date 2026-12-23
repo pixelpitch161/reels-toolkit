@@ -564,8 +564,8 @@ pub fn marks(m: &Match) -> Vec<Mark> {
 /// The mark of a turn before anything has happened on it.
 fn mark(m: &Match, t: &Turn) -> Mark {
     let name = match t.play {
-        Play::Move(slot) => Some(move_name(m, t.who, slot)),
-        Play::Walk | Play::Missed => None,
+        Play::Move(slot) | Play::Spoilt(slot) => Some(move_name(m, t.who, slot)),
+        Play::Walk | Play::Missed | Play::Taken => None,
     };
     Mark {
         sn: t.sn,
@@ -644,10 +644,13 @@ fn story_of(m: &Match, course: &Course) -> Story {
 fn turn_mark(m: &Match, mark: &Mark) -> TurnMark {
     let own = |f: usize| m.side(f) == mark.side;
     let special = match mark.play {
-        Play::Move(Slot::Ability) | Play::Walk | Play::Missed => None,
-        Play::Move(Slot::Lv2) => Some(2),
-        Play::Move(Slot::Lv3) => Some(3),
-        Play::Move(Slot::Low) => Some(0),
+        Play::Walk | Play::Missed | Play::Taken => None,
+        Play::Move(slot) | Play::Spoilt(slot) => match slot {
+            Slot::Ability => None,
+            Slot::Lv2 => Some(2),
+            Slot::Lv3 => Some(3),
+            Slot::Low => Some(0),
+        },
     };
     TurnMark {
         t: mark.t,

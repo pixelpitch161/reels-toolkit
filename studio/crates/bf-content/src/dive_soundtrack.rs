@@ -211,8 +211,8 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
                 Play::Move(Slot::Lv3 | Slot::Low) => Force::Hard,
                 Play::Move(Slot::Lv2) => Force::Strong,
                 Play::Move(Slot::Ability) if !r.hits.is_empty() => Force::Plain,
-                Play::Move(Slot::Ability) => Force::Soft,
-                Play::Walk | Play::Missed => Force::Nothing,
+                Play::Move(Slot::Ability) | Play::Spoilt(_) => Force::Soft,
+                Play::Walk | Play::Missed | Play::Taken => Force::Nothing,
             },
             steps: r.steps,
             hits: r.hits,
@@ -233,7 +233,14 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
     }
     let mut booms: Vec<(f64, u8)> = Vec::new();
     for e in &m.log {
-        if let What::Boom { by, .. } = e.what {
+        // (what stays on the stage sounds like its fighter whenever it hits somebody)
+        if let What::Boom { by, .. }
+        | What::Hurt {
+            by: Some(by),
+            from: Cause::Own,
+            ..
+        } = e.what
+        {
             let boom = (m.clock.at(e.beat), voice(by));
             if !booms.iter().any(|b| b.1 == boom.1 && (b.0 - boom.0).abs() < SAME) {
                 booms.push(boom);
