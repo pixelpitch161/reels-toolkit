@@ -406,7 +406,7 @@ impl FloorMarks {
             };
             puddle(
                 sheet,
-                s.sq,
+                self.corner(s.sq),
                 [beside(-1, 0), beside(1, 0), beside(0, -1), beside(0, 1)],
                 a,
                 t,
@@ -422,13 +422,24 @@ impl FloorMarks {
         for s in self.cracks.iter().filter(|s| t >= s.t0 && t < s.t1) {
             let late = self.giving_way(s, t);
             let shake = late * dmath::sin(t * 60.0) * 2.4;
-            crack(sheet, s.sq, seg(t, s.t0, s.t0 + 0.25), late, shake, kept);
-            danger(sheet, s.sq, [true; 4], (0.30 + 0.70 * late * pulse(t, 3.2)) * kept);
+            crack(sheet, self.mid(s.sq), seg(t, s.t0, s.t0 + 0.25), late, shake, kept);
+            danger(
+                sheet,
+                self.corner(s.sq),
+                [true; 4],
+                (0.30 + 0.70 * late * pulse(t, 3.2)) * kept,
+            );
         }
-        let open: Vec<Sq> = self.open(t).collect();
+        let open = self.open(t);
         for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t1) {
-            let deeper = open.contains(&Sq::new(s.sq.c, s.sq.r - 1));
-            hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, self.there(t));
+            let deeper = open.contains(&self.corner(Sq::new(s.sq.c, s.sq.r - 1)));
+            hole(
+                sheet,
+                self.corner(s.sq),
+                ease_out(seg(t, s.t0, s.t0 + 0.18)),
+                deeper,
+                self.there(t),
+            );
         }
         sheet.open = open;
         if t >= self.last {
@@ -476,9 +487,16 @@ impl FloorMarks {
         self.geo.tc(f64::from(q.c), f64::from(q.r))
     }
 
-    /// The squares that are open at `t`: nothing lies on them.
-    pub(super) fn open(&self, t: f64) -> impl Iterator<Item = Sq> + '_ {
-        self.holes.iter().filter(move |s| t >= s.t0 && t < s.t1).map(|s| s.sq)
+    /// The back-left corner of square `q`.
+    fn corner(&self, q: Sq) -> (f64, f64) {
+        let (x, y, ..) = self.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
+        (x, y)
+    }
+
+    /// The squares that are open at `t`, by their back-left corners: nothing lies on them.
+    pub(super) fn open(&self, t: f64) -> Vec<(f64, f64)> {
+        let open = self.holes.iter().filter(|s| t >= s.t0 && t < s.t1);
+        open.map(|s| self.corner(s.sq)).collect()
     }
 
     /// How close cracked square `s` is to giving way at `t`, 0 to 1.
@@ -509,7 +527,7 @@ impl FloorMarks {
                 continue;
             }
             let k = (0.38 + 0.62 * pulse(t, 2.0)) * (1.0 - away / 0.35);
-            danger(sheet, q, sides, k * self.kept(t));
+            danger(sheet, self.corner(q), sides, k * self.kept(t));
             // the hazard stripes and the rim beside it light up
             let (x, y, w, h) = self.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
             let deep = RIM + 9.0;
@@ -933,9 +951,8 @@ fn pulse(t: f64, n: f64) -> f64 {
     0.5 + 0.5 * dmath::sin(t * n * dmath::TAU)
 }
 
-/// Square `q` in danger, `k` strong: red light creeping in from its sides (left, right, back, front).
-fn danger(sheet: &mut Sheet, q: Sq, sides: [bool; 4], k: f64) {
-    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+/// The square at `(x, y)` in danger, `k` strong: red light creeping in from its sides (left, right, back, front).
+fn danger(sheet: &mut Sheet, (x, y): (f64, f64), sides: [bool; 4], k: f64) {
     let s = Geo::SQ;
     let mut pen = sheet.light();
     pen.rrect(x + 3.0, y + 3.0, s - 6.0, s - 6.0, 4.0, RED, 0.13 * k);
@@ -985,10 +1002,9 @@ fn burnt(sheet: &mut Sheet, at: (f64, f64), col: V3, a: f64, seed: u64) {
 
 /// A wet square: the boards darkened under a skin of water with the lamps in it, a bright rim where it ends (not toward
 /// the wet squares beside it: left, right, back, front) and ripples running over it.
-fn puddle(sheet: &mut Sheet, q: Sq, beside: [bool; 4], a: f64, t: f64) {
-    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+fn puddle(sheet: &mut Sheet, (x, y): (f64, f64), beside: [bool; 4], a: f64, t: f64) {
     let s = Geo::SQ;
-    let seed = q.c as u64 * 23 + q.r as u64;
+    let seed = (x / s) as u64 * 23 + (y / s) as u64;
     // its outline: straight where it runs on, wavy where it ends
     let edge = |ins: f64| -> Vec<(f64, f64)> {
         let mut pts = Vec::new();
@@ -1115,14 +1131,11 @@ fn aim(sheet: &mut Sheet, at: (f64, f64), col: V3, a: f64, t: f64) {
 
 /// A cracked square: cracks branching out from where it was struck, `grow` of the way, each a dark split with its lit
 /// edge beside it, wider and deeper as `late` goes to 1; `shake` moves them.
-fn crack(sheet: &mut Sheet, q: Sq, grow: f64, late: f64, shake: f64, a: f64) {
+fn crack(sheet: &mut Sheet, mid: (f64, f64), grow: f64, late: f64, shake: f64, a: f64) {
     /// One straight piece of a crack: from, to, how wide.
     type Piece = ((f64, f64), (f64, f64), f64);
-    let seed = (i64::from(q.c) * 7 + i64::from(q.r)).unsigned_abs() + 3;
-    let c = (
-        (f64::from(q.c) + 0.5) * Geo::SQ + shake,
-        (f64::from(q.r) + 0.5) * Geo::SQ,
-    );
+    let seed = (mid.0 / Geo::SQ) as u64 * 7 + (mid.1 / Geo::SQ) as u64 + 3;
+    let c = (mid.0 + shake, mid.1);
     let mut lines: Vec<Piece> = Vec::new();
     for i in 0..7u64 {
         let way = (i as f64 + 0.55 * rnd(seed, i)) * dmath::TAU / 7.0;
@@ -1168,10 +1181,9 @@ fn crack(sheet: &mut Sheet, q: Sq, grow: f64, late: f64, shake: f64, a: f64) {
 /// A square fallen in, `u` of the way open: the broken edge of the boards catching the light, the stage's thickness
 /// under its back edge (unless the square behind it is open too, `deeper`), and down in the dark a truss glinting in
 /// the glow of the rim's light.
-fn hole(sheet: &mut Sheet, q: Sq, u: f64, deeper: bool, a: f64) {
-    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+fn hole(sheet: &mut Sheet, (x, y): (f64, f64), u: f64, deeper: bool, a: f64) {
     let mid = (x + Geo::SQ / 2.0, y + Geo::SQ / 2.0);
-    let seed = q.c as u64 * 29 + q.r as u64 * 3 + 1;
+    let seed = (x / Geo::SQ) as u64 * 29 + (y / Geo::SQ) as u64 * 3 + 1;
     // the broken mouth, corner by corner, bitten a little into each side
     let mouth = |ins: f64| -> Vec<(f64, f64)> {
         let mut pts = Vec::new();

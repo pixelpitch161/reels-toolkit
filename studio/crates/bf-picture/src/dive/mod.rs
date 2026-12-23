@@ -68,6 +68,7 @@ pub use self::scene::Now;
 use self::banner::Banners;
 use self::cards::Cards;
 use self::crowd::Crowd;
+use self::cue::Extras;
 use self::festival::Festival;
 use self::fighters::Fighters;
 use self::floor::FloorMarks;
@@ -132,6 +133,8 @@ pub struct DivePicture {
     sides: [[u8; 3]; 2],
     /// How each fighter's instrument stands in its ball.
     stands: Vec<InBall>,
+    /// What is on the stage beside the fighters and their attacks.
+    extras: Extras,
 }
 
 impl fmt::Debug for DivePicture {
@@ -182,8 +185,19 @@ const COVER: f64 = 0.58;
 impl DivePicture {
     /// The video of the recorded match `m` with `art` and `balls`, each fighter's glass ball in the match's fighter
     /// order; an error when the look kit cannot draw them.
-    pub fn new(m: Arc<Match>, art: DiveArt, mut balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
+    pub fn new(m: Arc<Match>, art: DiveArt, balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
         let geo = Geo::new(m.stage);
+        DivePicture::staged(m, art, balls, geo, Extras::default())
+    }
+
+    /// The same on the stage `geo`, with everything of `extras` on it.
+    pub fn staged(
+        m: Arc<Match>,
+        art: DiveArt,
+        mut balls: Vec<BallArt>,
+        geo: Geo,
+        extras: Extras,
+    ) -> Result<DivePicture, KitError> {
         let stands = InBall::of(&mut balls, Geo::options().sprite_max);
         let grid = Grid::new(240.0 / m.clock.bar).at_fps(art.fps.max(1));
         let kit = Kit::new(geo.floor_spec(), grid, balls, Geo::options())?;
@@ -220,6 +234,7 @@ impl DivePicture {
             rings,
             sides,
             stands,
+            extras,
             geo,
             m,
             art,
@@ -329,8 +344,8 @@ impl DivePicture {
         }
         struck.join(fx.done());
         // (nor does a shadow lie on them)
-        for q in self.floor.open(tp) {
-            sheet.put_back_square(&marked, (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ));
+        for corner in self.floor.open(tp) {
+            sheet.put_back_square(&marked, corner);
         }
         self.fighters.draw_rings(&mut sheet, tp, rings);
         (sheet, struck)
@@ -2606,7 +2621,7 @@ pub(super) mod tests {
         // (as it lands, and once what rolls or slides on is under way)
         for t in strikes.flat_map(|s| [0.02, 0.25].map(|after| s.t + after)) {
             let now = pic.now(t, [0.0; 3]);
-            let open: Vec<_> = pic.floor.open(now.tp).collect();
+            let open = pic.floor.open(now.tp);
             if open.is_empty() {
                 continue;
             }
@@ -2618,10 +2633,7 @@ pub(super) mod tests {
             let (with, _) = pic.sheet(&now);
             for q in open {
                 for i in 0..81 {
-                    let (x, y) = (
-                        q.c as usize * 100 + 10 + i % 9 * 10,
-                        q.r as usize * 100 + 10 + i / 9 * 10,
-                    );
+                    let (x, y) = (q.0 as usize + 10 + i % 9 * 10, q.1 as usize + 10 + i / 9 * 10);
                     assert_eq!(with.shown(x, y), bare.shown(x, y), "{q:?} at {t:.2}");
                     over += usize::from(painted.shown(x, y) != bare.shown(x, y));
                 }

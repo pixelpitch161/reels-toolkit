@@ -44,7 +44,7 @@
 use std::sync::Arc;
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
+use bf_dive::stage::Sq;
 
 use super::air::{Air, Band, Dome, Finish, Form, P3, Panes, Part, RingAt, What, shadows};
 use super::geo::Geo;
@@ -491,7 +491,7 @@ impl<'a> Fx<'a> {
         Fx {
             out: Struck::default(),
             ground: Ground {
-                side: f64::from(geo.n) * Geo::SQ,
+                geo: *geo,
                 open: sheet.open.clone(),
             },
             solid: 1.0,
@@ -504,6 +504,11 @@ impl<'a> Fx<'a> {
     pub fn done(self) -> Struck {
         shadows(&self.out.air, self.sheet);
         self.out
+    }
+
+    /// Whether there are boards at floor point `p`: no gap, and not past the stage's edge.
+    pub fn over_boards(&self, p: (f64, f64)) -> bool {
+        self.ground.boards(p)
     }
 
     // ---- on the boards
@@ -520,7 +525,7 @@ impl<'a> Fx<'a> {
 
     /// Square `q` lit up in `col`, `k` strong (0 to 1): soft at its edges, brighter in the middle.
     pub fn square(&mut self, q: Sq, col: V3, k: f64) {
-        let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+        let (x, y, ..) = self.ground.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
         // (the boards take the colour first, as it is under any light: light alone would only bleach them)
         let col = lying(col);
         let mut pen = self.sheet.lit();
@@ -1174,17 +1179,40 @@ pub const STAR_S: f64 = 0.1;
 /// The stage dust's colour.
 pub const DUST: V3 = [194.0, 176.0, 202.0];
 
-/// Where what is thrown can land: the stage, `side` wide and deep, but not its open squares.
+/// Where what is thrown can land: the stage, but not its open squares.
 struct Ground {
-    side: f64,
-    open: Vec<Sq>,
+    geo: Geo,
+    /// The open squares' back-left corners.
+    open: Vec<(f64, f64)>,
 }
 
 impl Ground {
     /// Whether floor point `p` is over an open square.
     fn hole(&self, p: (f64, f64)) -> bool {
-        let q = Sq::new((p.0 / Geo::SQ).floor() as i8, (p.1 / Geo::SQ).floor() as i8);
-        self.open.contains(&q)
+        let over = |v: f64, from: f64| (from..from + Geo::SQ).contains(&v);
+        self.open.iter().any(|q| over(p.0, q.0) && over(p.1, q.1))
+    }
+
+    /// Whether something lands on boards at floor point `p`. (What flies behind the stage lands at the LED wall's foot.)
+    fn boards(&self, p: (f64, f64)) -> bool {
+        self.geo.holds((p.0, p.1.max(self.geo.y0)))
+    }
+
+    /// `to`, or where a thing that slides there from `from` stops at the edge of the boards.
+    fn kept(&self, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+        if self.boards(to) {
+            return to;
+        }
+        let (mut on, mut off) = (0.0, 1.0);
+        for _ in 0..12 {
+            let u = 0.5 * (on + off);
+            if self.boards(along(from, to, u)) {
+                on = u
+            } else {
+                off = u
+            }
+        }
+        along(from, to, on)
     }
 }
 
@@ -1192,7 +1220,6 @@ impl Ground {
 /// `way`), up, down, one bounce, and still. What flies past the side or the front of the stage falls on, to the field, and
 /// is gone there: None. So is what comes down in an open hole, as it goes into it.
 fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Ground) -> Option<(P3, f64)> {
-    let side = ground.side;
     let r = |i: u64| rnd(one, i);
     let ang = match way {
         Some(w) => w + (r(1) - 0.5) * 1.5,
@@ -1206,9 +1233,8 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Gro
     let land = (vh + (vh * vh + 2.0 * FALL * (h0 - 3.0)).sqrt()) / FALL;
     let vb = 0.35 * (FALL * land - vh);
     let again = 2.0 * vb / FALL;
-    let on = |p: (f64, f64)| (0.0..=side).contains(&p.0) && p.1 <= side;
     let first = polar((at.0, at.1), ang, gone(land));
-    let boards = on(first);
+    let boards = ground.boards(first);
     if ground.hole(first) && age >= land {
         return None;
     }
@@ -1224,7 +1250,7 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Gro
     let mut p = polar((at.0, at.1), ang, out);
     if boards && age >= land {
         // (what bounces on the boards comes to rest on them)
-        p = (p.0.clamp(0.0, side), p.1.min(side));
+        p = ground.kept(first, p);
         if ground.hole(p) {
             // (its bounce takes it into a hole)
             return None;
@@ -1310,9 +1336,9 @@ mod tests {
     }
 
     /// A stage of five squares a side with these ones open.
-    fn stage(open: &[Sq]) -> Ground {
+    fn stage(open: &[(f64, f64)]) -> Ground {
         Ground {
-            side: 500.0,
+            geo: Geo::new(5),
             open: open.to_vec(),
         }
     }
@@ -1320,7 +1346,7 @@ mod tests {
     /// What comes down in an open square goes into it: nothing lies or bounces over a hole.
     #[test]
     fn nothing_thrown_rests_over_a_hole() {
-        let ground = stage(&[Sq::new(2, 2), Sq::new(3, 2)]);
+        let ground = stage(&[(200.0, 200.0), (300.0, 200.0)]);
         let mut into = 0;
         for one in 0..80 {
             let at = |age: f64| thrown((190.0, 250.0, 42.0), Some(0.0), age, 260.0, one, &ground);

@@ -8,9 +8,7 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
-use bf_stagedive::stage::Sq;
-
-use super::geo::Geo;
+use super::geo::{Edge, Geo};
 use super::pen::{Pen, View, hex, mix};
 use super::runs;
 use crate::bold::px::{Surface, rnd};
@@ -25,11 +23,16 @@ const SEAM: V3 = [30.0, 25.0, 42.0];
 /// The hazard stripes along the open edges: amber on graphite.
 const AMBER: V3 = hex(0xb9802a);
 const GRAPHITE: V3 = [32.0, 28.0, 38.0];
+/// The bridges' steel.
+const STEEL: V3 = [96.0, 98.0, 124.0];
 /// How deep one board is, floor units.
 const PLANK: f64 = 25.0;
 /// The rim's light strip and the hazard stripe inside it: how wide each is, floor units.
 pub(super) const RIM: f64 = 5.0;
 const HAZARD: f64 = 9.0;
+/// A stripe's width along the band, and from one stripe to the next.
+const STRIPE: f64 = 9.0;
+const STRIPES: f64 = 20.0;
 /// How far in from an open edge the bare boards start.
 pub(super) const EDGE: f64 = RIM + HAZARD;
 /// How much of its colour a shape drawn on the sheet itself gives off as light, and how much stays to be lit.
@@ -53,70 +56,72 @@ pub struct Sheet {
     grain: Arc<[u8]>,
     /// Whether the pen out now keeps it.
     grained: bool,
-    /// The squares open now, which the floor's marks set: what is thrown falls into them.
-    pub open: Vec<Sq>,
+    /// The squares open now, by their back-left corners, floor units, which the floor's marks set: what is thrown falls
+    /// into them.
+    pub open: Vec<(f64, f64)>,
 }
 
 impl Sheet {
-    /// The bare boards of the stage `geo`.
+    /// The bare boards of the stage `geo`: its floor, its bridges' steel decks, and along every open edge the hazard
+    /// stripes and the rim the light strip lies on. (Under its gaps the sheet has boards too; no surface shows them.)
     pub fn boards(geo: &Geo) -> Sheet {
-        let side = geo.side() as usize;
+        let (side, deep) = (geo.side() as usize, geo.depth() as usize);
         let mut sheet = Sheet {
-            alb: Img::new(side, side, 3),
-            light: Img::new(side, side, 3),
-            gloss: Img::filled(side, side, &[46, 11]),
+            alb: Img::new(side, deep, 3),
+            light: Img::new(side, deep, 3),
+            gloss: Img::filled(side, deep, &[46, 11]),
             grain: Arc::default(),
             grained: false,
             open: Vec::new(),
         };
         // the planks' tones even out over each square, so only its own shade tells it from its neighbours
         let (n, sq) = (usize::from(geo.n), Geo::SQ as usize);
-        let mut mean = vec![0.0; n * n];
-        for y in (0..side).step_by(4) {
+        let mut mean = vec![0.0; n * usize::from(geo.rows)];
+        for y in (0..deep).step_by(4) {
             for x in (0..side).step_by(4) {
                 mean[y / sq * n + x / sq] += tone(x as f64 + 0.5, y as f64 + 0.5) * 16.0 / (Geo::SQ * Geo::SQ);
             }
         }
-        for y in 0..side {
+        // the squares at an open edge are a little warmer
+        let first = (geo.x0 / Geo::SQ) as i32;
+        let ends = |c: i32, r: i32| !(geo.on(c - 1, r) && geo.on(c + 1, r) && geo.on(c, r + 1));
+        let warm: Vec<bool> = (0..mean.len() as i32)
+            .map(|i| ends(i % n as i32 - first, i / n as i32))
+            .collect();
+        for y in 0..deep {
             for x in 0..side {
-                let even = 1.0 / mean[y / sq * n + x / sq];
-                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5, even);
+                let i = y / sq * n + x / sq;
+                let col = board(x as f64 + 0.5, y as f64 + 0.5, 1.0 / mean[i], warm[i]);
                 sheet.alb.px_mut(x, y).copy_from_slice(&col.map(|c| c as u8));
             }
         }
-        for i in 0..=geo.n {
+        for i in 0..=geo.n.max(geo.rows) {
             let p = f64::from(i) * Geo::SQ;
             let mut pen = sheet.paint();
             // the squares' lines, a lighter edge on the far side as a joint in the deck catches the light
-            pen.rect(p + 1.5, 0.0, 1.0, geo.side(), mix(BOARD, [255.0; 3], 0.16), 0.5);
+            pen.rect(p + 1.5, 0.0, 1.0, geo.depth(), mix(BOARD, [255.0; 3], 0.16), 0.5);
             pen.rect(0.0, p + 1.5, geo.side(), 1.0, mix(BOARD, [255.0; 3], 0.16), 0.5);
-            pen.rect(p - 1.5, 0.0, 3.0, geo.side(), SEAM, 1.0);
+            pen.rect(p - 1.5, 0.0, 3.0, geo.depth(), SEAM, 1.0);
             pen.rect(0.0, p - 1.5, geo.side(), 3.0, SEAM, 1.0);
         }
-        // the open edges: the hazard stripes, matte
-        let w = geo.side();
-        let mut pen = sheet.paint();
-        for (x, y, dx, dy) in [
-            (RIM, 0.0, HAZARD, w),
-            (w - RIM - HAZARD, 0.0, HAZARD, w),
-            (0.0, w - RIM - HAZARD, w, HAZARD),
-        ] {
-            pen.rect(x, y, dx, dy, GRAPHITE, 1.0);
-            let long = dx.max(dy);
-            let mut s = 0.0;
-            while s < long {
-                // a leaning stripe, cut square along the band
-                let (a, b) = (s, s + 9.0);
-                let pts = if dx > dy {
-                    [(a, y), (b, y), (b + dy, y + dy), (a + dy, y + dy)]
-                } else {
-                    [(x, a), (x, b), (x + dx, b + dx), (x + dx, a + dx)]
-                };
-                pen.poly(&pts, AMBER, 1.0);
-                s += 20.0;
-            }
+        for (c, r) in geo.squares().filter(|&(c, r)| geo.is_bridge(c, r)) {
+            let (x, y, ..) = geo.sq_rect(f64::from(c), f64::from(r), 0.0);
+            sheet.grating(x, y);
         }
-        for (x, y, dx, dy) in [(0.0, 0.0, RIM, w), (w - RIM, 0.0, RIM, w), (0.0, w - RIM, w, RIM)] {
+        let (edges, nooks) = (geo.edges(), geo.nooks());
+        for e in edges.iter().filter(|e| !e.bridge) {
+            sheet.hazard(e);
+        }
+        // (in an inner corner the two bands' stripes meet on graphite)
+        let square = |((x, y), (dx, dy)): ((f64, f64), (f64, f64)), s: f64| {
+            (x + s * (dx - 1.0) / 2.0, y + s * (dy - 1.0) / 2.0, s, s)
+        };
+        for &nook in &nooks {
+            let (x, y, w, h) = square(nook, EDGE);
+            sheet.paint().rect(x, y, w, h, GRAPHITE, 1.0);
+        }
+        let rims = edges.iter().map(|e| e.band(0.0, RIM));
+        for (x, y, dx, dy) in rims.chain(nooks.iter().map(|&n| square(n, RIM))) {
             sheet.paint().rect(x, y, dx, dy, [20.0, 30.0, 34.0], 1.0);
             let far = [(x, y), (x + dx, y), (x + dx, y + dy), (x, y + dy)];
             sheet.gloss(&far, 0.0, 32.0);
@@ -127,15 +132,53 @@ impl Sheet {
         sheet
     }
 
+    /// A bridge's square at `(x, y)`: a steel grating, its bars along the way over and cross bars on them.
+    fn grating(&mut self, x: f64, y: f64) {
+        let (dark, light) = (|k: f64| mix(STEEL, [0.0; 3], k), |k: f64| mix(STEEL, [255.0; 3], k));
+        let sq = Geo::SQ;
+        let mut pen = self.paint();
+        pen.rect(x, y, sq, sq, dark(0.52), 1.0);
+        for i in 0..10 {
+            let at = x + 10.0 * f64::from(i) + 2.0;
+            pen.rect(at, y, 6.0, sq, dark(0.18), 1.0);
+            pen.rect(at, y, 2.0, sq, light(0.22), 1.0);
+        }
+        for i in 0..4 {
+            let at = y + 25.0 * f64::from(i) + 10.0;
+            pen.rect(x, at, sq, 5.0, dark(0.10), 1.0);
+            pen.rect(x, at, sq, 1.5, light(0.3), 1.0);
+        }
+        pen.rect(x, y - 1.5, sq, 3.0, SEAM, 1.0);
+        pen.rect(x, y + sq - 1.5, sq, 3.0, SEAM, 1.0);
+    }
+
+    /// The hazard stripes along edge `e`: leaning amber ones on graphite, matte.
+    fn hazard(&mut self, e: &Edge) {
+        let (x, y, dx, dy) = e.band(RIM, HAZARD);
+        let mut pen = self.paint();
+        pen.rect(x, y, dx, dy, GRAPHITE, 1.0);
+        for i in 0..(dx.max(dy) / STRIPES) as u32 {
+            // (a stripe leans one band's width along the band, so the last one still ends on it)
+            let a = STRIPES * f64::from(i);
+            let b = a + STRIPE;
+            let pts = if dx > dy {
+                [(x + a, y), (x + b, y), (x + b + dy, y + dy), (x + a + dy, y + dy)]
+            } else {
+                [(x, y + a), (x, y + b), (x + dx, y + b + dx), (x + dx, y + a + dx)]
+            };
+            pen.poly(&pts, AMBER, 1.0);
+        }
+    }
+
     /// A sheet with nothing on it, black and matte, for the tests that look at what is drawn alone.
     #[cfg(test)]
     pub(super) fn black(geo: &Geo) -> Sheet {
-        let side = geo.side() as usize;
+        let (side, deep) = (geo.side() as usize, geo.depth() as usize);
         Sheet {
-            alb: Img::new(side, side, 3),
-            light: Img::new(side, side, 3),
-            gloss: Img::filled(side, side, &[0, 11]),
-            grain: vec![GRAIN as u8; side * side].into(),
+            alb: Img::new(side, deep, 3),
+            light: Img::new(side, deep, 3),
+            gloss: Img::filled(side, deep, &[0, 11]),
+            grain: vec![GRAIN as u8; side * deep].into(),
             grained: false,
             open: Vec::new(),
         }
@@ -470,8 +513,8 @@ fn tone(x: f64, y: f64) -> f64 {
 }
 
 /// The boards' colour at floor point `(x, y)`: the planks' [`tone`] times `even`, two screws at each joint, every other
-/// square lighter, the edge squares a little warmer.
-fn board(geo: &Geo, x: f64, y: f64, even: f64) -> V3 {
+/// square lighter, the squares at an open edge a little `warm`er.
+fn board(x: f64, y: f64, even: f64, warm: bool) -> V3 {
     let plank = (y / PLANK).floor();
     let in_plank = y - plank * PLANK;
     // each plank is cut to lengths, its joints out of step with its neighbours'
@@ -492,8 +535,7 @@ fn board(geo: &Geo, x: f64, y: f64, even: f64) -> V3 {
             col = mix(col, [190.0, 184.0, 205.0], 0.5);
         }
     }
-    let last = f64::from(geo.n) - 1.0;
-    if c == 0.0 || c == last || r == last {
+    if warm {
         col = std::array::from_fn(|i| col[i] * [1.09, 0.99, 0.90][i]);
     }
     col
