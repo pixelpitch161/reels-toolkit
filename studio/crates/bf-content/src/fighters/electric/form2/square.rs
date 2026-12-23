@@ -117,10 +117,17 @@ fn face(s: &Scene<'_>, kk: usize) -> Img<f32> {
     for y in 9..n as i64 - 9 {
         for x in 9..n as i64 - 9 {
             if let Some(q) = on(x, y) {
+                out.px_mut(x as usize, y as usize).copy_from_slice(&[
+                    f32::from(q[0]),
+                    f32::from(q[1]),
+                    f32::from(q[2]),
+                ]);
+            } else if [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|d| on(x + d.0, y + d.1).is_some())
+            {
                 out.px_mut(x as usize, y as usize)
-                    .copy_from_slice(&[f32::from(q[0]), f32::from(q[1]), f32::from(q[2])]);
-            } else if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| on(x + d.0, y + d.1).is_some()) {
-                out.px_mut(x as usize, y as usize).copy_from_slice(&INK.map(|v| v as f32));
+                    .copy_from_slice(&INK.map(|v| v as f32));
             }
         }
     }
@@ -206,7 +213,13 @@ fn foe_stands(q: &Square, b: f64) -> Option<Stands> {
     let at = plan.at(b);
     let mut turn = LEVEL;
     for i in 1..=at.edges {
-        turn = times(&tip(if i == 1 { plan.first } else { plan.shove }, std::f64::consts::FRAC_PI_2), &turn);
+        turn = times(
+            &tip(
+                if i == 1 { plan.first } else { plan.shove },
+                std::f64::consts::FRAC_PI_2,
+            ),
+            &turn,
+        );
     }
     if at.tilt.abs() > 1e-6 {
         turn = times(&tip(at.way, at.tilt), &turn);
@@ -237,8 +250,7 @@ fn my_stands(s: &Scene<'_>, q: &Square, b: f64) -> Stands {
 
 /// Whether the Electric is a cube.
 pub(super) fn i_am_square(s: &Scene<'_>) -> bool {
-    s.st
-        .square(s.t)
+    s.st.square(s.t)
         .is_some_and(|(q, b)| q.itself.is_some_and(|t| t <= s.t) && b < cube::ROUND)
 }
 
@@ -321,12 +333,21 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
         }
         // before it is there: its place, square, after the enemy until it locks
         let u = ss(0.0, cube::CLANK, b);
-        let at = if b < cube::LOCK { mix2(s.foe, q.c, ss(0.0, cube::LOCK, b)) } else { q.c };
+        let at = if b < cube::LOCK {
+            mix2(s.foe, q.c, ss(0.0, cube::LOCK, b))
+        } else {
+            q.c
+        };
         let c = s.px(at, 0.0);
         let (w, h) = (lerp(66.0, 46.0, u), lerp(42.0, 29.0, u));
         let k = lerp(0.8, 0.42, u);
         pen.mul(
-            &Mask::poly(&[(c.0 - w, c.1 - h), (c.0 + w, c.1 - h), (c.0 + w, c.1 + h), (c.0 - w, c.1 + h)]),
+            &Mask::poly(&[
+                (c.0 - w, c.1 - h),
+                (c.0 + w, c.1 - h),
+                (c.0 + w, c.1 + h),
+                (c.0 - w, c.1 + h),
+            ]),
             [k, k * 0.94, k * 1.05],
         );
         let locked = b >= cube::LOCK;
@@ -366,7 +387,11 @@ fn box_at(s: &Scene<'_>, q: &Square, b: f64) -> Option<Stood> {
     let c = s.px(q.c, 0.0);
     let foot = (c.0, c.1 + FRONT);
     let caught = q.clank.is_some_and(|c| c.1);
-    let mut out = Stood { foot, tilt: 0.0, on: false };
+    let mut out = Stood {
+        foot,
+        tilt: 0.0,
+        on: false,
+    };
     if b < cube::CLANK {
         let u = ((b - cube::CLANK + FALLS) / FALLS).clamp(0.0, 1.0);
         out.foot.1 -= HIGH * (1.0 - u * u);
@@ -425,13 +450,22 @@ pub(super) fn wardrobe(s: &Scene<'_>, pen: &mut Pen<'_>) {
         for (x, l) in [(-38.0, 70.0), (-12.0, 110.0), (16.0, 90.0), (40.0, 60.0)] {
             let y = at.foot.1 + if b < cube::CLANK { -96.0 } else { 6.0 };
             let l = if b < cube::CLANK { -l } else { l * 0.6 };
-            pen.glaze(&Mask::line(&[(at.foot.0 + x, y), (at.foot.0 + x, y + l)], 2.0), PALE, 0.5);
+            pen.glaze(
+                &Mask::line(&[(at.foot.0 + x, y), (at.foot.0 + x, y + l)], 2.0),
+                PALE,
+                0.5,
+            );
         }
     }
     let down = q.clank.is_some_and(|c| c.1) && (cube::CLICK..cube::CLICK + 0.45).contains(&b)
         || q.itself.is_some_and(|t| s.t >= t);
     let art = sprite(if at.on { "box_on" } else { "box_off" });
-    art.draw_with(pen, &fit, (art.w as f64 / 2.0 + side * 44.0, art.h as f64 - 2.0), |_, _, c| Some(c));
+    art.draw_with(
+        pen,
+        &fit,
+        (art.w as f64 / 2.0 + side * 44.0, art.h as f64 - 2.0),
+        |_, _, c| Some(c),
+    );
     let art = sprite(if down { "button_down" } else { "button_up" });
     let sw = Fit {
         o: fit.p((-side * 44.0, -SWITCH + 4.0)),
@@ -568,7 +602,16 @@ fn corners(s: &Scene<'_>, pen: &mut Pen<'_>, c: P2, age: f64, kk: usize) {
     }
     let col: V3 = s.p.col[kk];
     if age < 0.1 {
-        star(pen, c, 58.0 * (0.7 + 3.0 * age), 8, 77, 0.55, mix(col, WHITE, 0.3), WHITE);
+        star(
+            pen,
+            c,
+            58.0 * (0.7 + 3.0 * age),
+            8,
+            77,
+            0.55,
+            mix(col, WHITE, 0.3),
+            WHITE,
+        );
     }
     let u = age / 0.6;
     for (i, (x, y)) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().enumerate() {
@@ -578,7 +621,14 @@ fn corners(s: &Scene<'_>, pen: &mut Pen<'_>, c: P2, age: f64, kk: usize) {
             .turned(x * y * 7.0 * age + std::f64::consts::FRAC_PI_2 * i as f64)
             .scaled(1.0 - 0.6 * u * u);
         let m = Mask::polys(
-            &[fit.all(&[(-11.0, -11.0), (9.0, -11.0), (9.0, -4.0), (-4.0, -4.0), (-4.0, 9.0), (-11.0, 9.0)])],
+            &[fit.all(&[
+                (-11.0, -11.0),
+                (9.0, -11.0),
+                (9.0, -4.0),
+                (-4.0, -4.0),
+                (-4.0, 9.0),
+                (-11.0, 9.0),
+            ])],
             0.45,
         );
         pen.ink(&m, 2);

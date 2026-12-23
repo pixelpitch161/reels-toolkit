@@ -66,12 +66,7 @@ pub(super) fn bolt_ink(pen: &mut Pen<'_>, pts: &[P2], w: &[f64], branches: &[Lim
             // the strip is on the side that looks to the lower right
             let side = (l[i].0 - r[i].0) * 0.8 + (l[i].1 - r[i].1) * 0.6 > 0.0;
             let (a, b) = if side { (&l, &r) } else { (&r, &l) };
-            let to = |j: usize| {
-                (
-                    a[j].0 + (b[j].0 - a[j].0) * STRIP,
-                    a[j].1 + (b[j].1 - a[j].1) * STRIP,
-                )
-            };
+            let to = |j: usize| (a[j].0 + (b[j].0 - a[j].0) * STRIP, a[j].1 + (b[j].1 - a[j].1) * STRIP);
             faces.push((vec![a[i], a[i + 1], to(i + 1), to(i)], (i + start) % 2 == 0));
         }
     }
@@ -137,7 +132,9 @@ pub(super) fn crack(pen: &mut Pen<'_>, pts: &[P2], w: &[f64]) {
         return;
     }
     let (l, r) = ribbon(pts, w);
-    let q: Vec<Vec<P2>> = (0..pts.len() - 1).map(|i| vec![l[i], r[i], r[i + 1], l[i + 1]]).collect();
+    let q: Vec<Vec<P2>> = (0..pts.len() - 1)
+        .map(|i| vec![l[i], r[i], r[i + 1], l[i + 1]])
+        .collect();
     let m = Mask::polys(&q, 0.4);
     // (in the dark, where the pen has a brighter rim, two pixels of it)
     pen.put(&m.grow(if pen.rim.is_some() { 2 } else { 1 }), NEON);

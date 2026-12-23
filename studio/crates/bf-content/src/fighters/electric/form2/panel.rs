@@ -107,7 +107,14 @@ fn stack(pen: &mut Pen<'_>, x: f64, y: f64, push: f64, lamp: bool) {
     for i in 0..6 {
         pen.put(&dot(17.0 + 9.0 * f64::from(i), 14.5, 2.8), [170.0, 226.0, 190.0]);
     }
-    pen.put(&dot(74.0, 14.5, 3.4), if lamp { [255.0, 190.0, 90.0] } else { [255.0, 150.0, 40.0] });
+    pen.put(
+        &dot(74.0, 14.5, 3.4),
+        if lamp {
+            [255.0, 190.0, 90.0]
+        } else {
+            [255.0, 150.0, 40.0]
+        },
+    );
     pen.put(&bar(3.0, 28.0, 87.0, 113.0), MID);
     pen.put(&bar(3.0, 28.0, 87.0, 30.0), HIGH);
     for u in [25.0, 65.0] {
@@ -172,7 +179,9 @@ pub(super) fn worn(r: f64, paint: &Paint) -> [Img<u8>; 2] {
     });
     let glasses = picture(n, |pen| {
         let spr: &Sprite = sprite("glasses_front_glint");
-        let f = Fit::at((c.0 - 6.0 * k, c.1 - 20.0 * k)).turned(-0.10).scaled(GLASSES * k);
+        let f = Fit::at((c.0 - 6.0 * k, c.1 - 20.0 * k))
+            .turned(-0.10)
+            .scaled(GLASSES * k);
         spr.draw(pen, &f);
     });
     [neck, glasses]

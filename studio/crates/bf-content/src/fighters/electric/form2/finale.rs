@@ -17,11 +17,11 @@ use bf_picture::look::Pic;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::art::{self, FLAT, plank, star};
+use super::art::{self, plank, star};
 use super::ink::{Dice, Fit, INK, Mask, NEON, P2, PALE, Pen, WARM, WHITE, lerp, lerp_p, mix, spring, sprite, ss};
 use super::man::{Glasses, Stance};
 use super::scene::{Ball, D2, Scene, U2, add, dot, mix2, mul, was};
-use super::story::{Bolt, Boom, Story, W2, doing};
+use super::story::{Bolt, Boom, W2};
 
 /// Where it stands in the end (across, down the picture, ring units), and where the enemy goes up.
 const STANDS: P2 = (0.62, 0.86);
@@ -114,7 +114,9 @@ impl End {
                 out.extend(w.won.looks.map(|l| (l[2], 0.8)));
                 out
             }
-            End::Lost(l) => (0..6).map(|i| (l.roll + 0.25 * beat * f64::from(i), 0.55 - 0.07 * f64::from(i))).collect(),
+            End::Lost(l) => (0..6)
+                .map(|i| (l.roll + 0.25 * beat * f64::from(i), 0.55 - 0.07 * f64::from(i)))
+                .collect(),
         }
     }
 }
@@ -301,7 +303,11 @@ pub(super) fn mirrored(s: &Scene<'_>, w: &Walk, pen: &mut Pen<'_>, st: &Stance) 
             let on = s.tick().is_multiple_of(2);
             pen.put(&Mask::ell((q.0, q.1 - 3.0), 1.4, 1.4), if on { WARM } else { WHITE });
         } else if age < 0.55 {
-            let r = if age < 0.07 { 4.5 } else { 7.5 * (1.0 - ss(0.3, 0.55, age)) };
+            let r = if age < 0.07 {
+                4.5
+            } else {
+                7.5 * (1.0 - ss(0.3, 0.55, age))
+            };
             if r > 1.0 {
                 let lens = Mask::of(q.0 - 9.5, q.1 - 5.5, q.0 + 9.5, q.1 + 6.0, |_, _| true);
                 let p: Vec<P2> = (0..14)
@@ -382,9 +388,16 @@ pub(super) fn pieces(s: &Scene<'_>, w: &Walk, pen: &mut Pen<'_>, up: bool) {
         let m = Mask::poly(&f.all(&[(1.0, 0.0), (-0.55, 0.75), (-0.5, -0.65)]));
         pen.ink(&m, 1);
         let black = i % 3 == 0;
-        let light = if black { [34.0, 30.0, 48.0] } else { mix(col, WHITE, 0.45) };
+        let light = if black {
+            [34.0, 30.0, 48.0]
+        } else {
+            mix(col, WHITE, 0.45)
+        };
         pen.put(&m, light);
-        pen.put(&m.rim(-1, -1), if black { [70.0, 62.0, 92.0] } else { mix(col, INK, 0.25) });
+        pen.put(
+            &m.rim(-1, -1),
+            if black { [70.0, 62.0, 92.0] } else { mix(col, INK, 0.25) },
+        );
     }
 }
 
@@ -398,7 +411,16 @@ pub(super) fn parts(s: &Scene<'_>, w: &Walk, arr: &mut Img<f32>, up: bool) {
     for (i, kind) in look.shards().iter().enumerate() {
         let q = piece(s, w, 100 + i);
         if (q.z > 0.35) == up {
-            look.draw_shard(s.p, arr, s.cam, kind, [q.at[0], q.z.max(0.02), q.at[1]], q.th, 0.018 * q.size, 0.4);
+            look.draw_shard(
+                s.p,
+                arr,
+                s.cam,
+                kind,
+                [q.at[0], q.z.max(0.02), q.at[1]],
+                q.th,
+                0.018 * q.size,
+                0.4,
+            );
         }
     }
 }
@@ -415,7 +437,14 @@ pub(super) fn late(s: &Scene<'_>, w: &Walk, pen: &mut Pen<'_>) {
     let head = (c.0 + 6.0 * away, c.1 - 21.0);
     if age < 0.0 {
         let u = 1.0 + age / 0.5;
-        plank(pen, (head.0 + 30.0 * away * (1.0 - u), lerp(-30.0, head.1, u * u)), 5.0 * u, 26.0, 15.0, 0);
+        plank(
+            pen,
+            (head.0 + 30.0 * away * (1.0 - u), lerp(-30.0, head.1, u * u)),
+            5.0 * u,
+            26.0,
+            15.0,
+            0,
+        );
     } else {
         let k = 1.0 - ss(0.6, 0.9, age);
         let q = (head.0 + 70.0 * away * age, head.1 - 120.0 * age + 330.0 * age * age);
@@ -451,7 +480,10 @@ pub(super) fn shard(pen: &mut Pen<'_>, paint: &super::split::Paint, kind: &str, 
             pen.ink(&m, 1);
             pen.put(&m, [34.0, 38.0, 54.0]);
             for i in 0..3 {
-                pen.put(&Mask::ell(f.p((-4.0 + 4.0 * f64::from(i), 0.0)), 1.1, 1.1), [214.0, 222.0, 240.0]);
+                pen.put(
+                    &Mask::ell(f.p((-4.0 + 4.0 * f64::from(i), 0.0)), 1.1, 1.1),
+                    [214.0, 222.0, 240.0],
+                );
             }
         }
         "string" => {
@@ -488,10 +520,3 @@ pub(super) fn far_flash(s: &Scene<'_>, l: &Lost, img: &mut Pic) {
         img.set(i, std::array::from_fn(|c| px[c] * (1.0 + 1.1 * k) + sky[c] * 0.16 * k));
     }
 }
-
-/// How the fight's last moment is left behind: whatever it was doing, the Electric is on the floor again.
-pub(super) fn over(st: &Story, t: f64) -> bool {
-    matches!(st.pose(t).doing, doing::CUBE | doing::LEGS | doing::SMASH)
-}
-
-const _: f64 = FLAT;

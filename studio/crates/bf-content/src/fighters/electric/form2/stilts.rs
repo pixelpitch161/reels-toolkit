@@ -22,7 +22,11 @@ const FLATTENED: f64 = 0.6;
 
 /// How long its legs are, as a share of their longest.
 fn tall(q: &Stilts, s: &Scene<'_>, b: f64) -> f64 {
-    if q.sit.is_some_and(|x| s.t >= x.0) { 0.0 } else { legs::tall(b) }
+    if q.sit.is_some_and(|x| s.t >= x.0) {
+        0.0
+    } else {
+        legs::tall(b)
+    }
 }
 
 /// The Electric's ball: up there.
@@ -224,7 +228,10 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
                 if r < 1.0 {
                     continue;
                 }
-                let o = (c.0 + dmath::cos(a) * far, c.1 + 4.0 + dmath::sin(a) * far * 0.6 - 6.0 * u);
+                let o = (
+                    c.0 + dmath::cos(a) * far,
+                    c.1 + 4.0 + dmath::sin(a) * far * 0.6 - 6.0 * u,
+                );
                 let m = Mask::ell(o, r, 0.72 * r);
                 pen.ink(&m, 1);
                 pen.put(&m, [226.0, 220.0, 240.0]);
@@ -251,7 +258,12 @@ fn sweat(s: &Scene<'_>, pen: &mut Pen<'_>) {
             c.0 + side * (31.0 + 12.0 * u),
             c.1 - 22.0 + 7.0 * f64::from(i / 2) - 12.0 * u + 26.0 * u * u,
         );
-        let m = Mask::poly(&[(o.0, o.1 - 5.0), (o.0 + 3.0, o.1 + 1.0), (o.0, o.1 + 4.0), (o.0 - 3.0, o.1 + 1.0)]);
+        let m = Mask::poly(&[
+            (o.0, o.1 - 5.0),
+            (o.0 + 3.0, o.1 + 1.0),
+            (o.0, o.1 + 4.0),
+            (o.0 - 3.0, o.1 + 1.0),
+        ]);
         pen.ink(&m, 1);
         pen.put(&m, [120.0, 200.0, 255.0]);
         pen.put(&m.rim(1, 1), [220.0, 244.0, 255.0]);

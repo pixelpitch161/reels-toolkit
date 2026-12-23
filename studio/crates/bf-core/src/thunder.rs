@@ -350,10 +350,16 @@ mod tests {
             let hs = 48.0 + 0.1 * f64::from(late);
             let till = 58.4;
             let w = ends::Won::of(hs, beat, till);
-            assert!(w.walks >= hs - 0.1 * beat - 1e-9 && w.boom > w.walks + 1.9 * beat && w.boom < till, "{hs}");
+            assert!(
+                w.walks >= hs - 0.1 * beat - 1e-9 && w.boom > w.walks + 1.9 * beat && w.boom < till,
+                "{hs}"
+            );
             assert!(w.looks.is_none_or(|l| l[2] < till - beat));
             let l = ends::Lost::of(hs, beat, till);
-            assert!(l.gone < l.back && l.back < l.lands && l.lands < l.flash && l.flash < till, "{hs}: {l:?}");
+            assert!(
+                l.gone < l.back && l.back < l.lands && l.lands < l.flash && l.flash < till,
+                "{hs}: {l:?}"
+            );
         }
         assert!(ends::Won::of(48.0, beat, 58.4).looks.is_some());
     }

@@ -13,11 +13,9 @@ use bf_picture::scene::R_BALL as R;
 use bf_picture::sprite::{Face, Mesh};
 
 use super::finale::{self, End};
-use super::ink::{
-    DARK, EDGE, Fit, INK, Mask, NEON, P2, PALE, Pen, STEEL, lerp, lerp_p, mix, pop, spring, sprite, ss, wrap,
-};
-use super::split::Paint;
+use super::ink::{Fit, INK, Mask, NEON, P2, PALE, Pen, STEEL, lerp, lerp_p, mix, pop, spring, sprite, ss};
 use super::scene::{D2, Scene, U2, UP, add, mul, norm, on_screen, seen, sub, was};
+use super::split::Paint;
 use super::story::{Story, W2, doing};
 
 /// The neck and the headstock: how far the foot sits from the ball's middle, and the tip from the foot (pixels).
@@ -371,15 +369,24 @@ pub(super) fn neck(pen: &mut Pen<'_>, c: P2, st: &Stance, k: f64) {
     }
     let dim = 1.0 - 0.45 * st.lit;
     let soot = st.soot;
-    spr.draw_with(pen, &Fit::at(foot).turned(st.neck).scaled(k), (15.5, 84.0), |x, y, c| {
-        let c = st.paint.dyed(c);
-        let c = if st.lit > 0.0 && c != INK { c.map(|v| v * dim) } else { c };
-        Some(if flakes(x, y, soot) && c != INK {
-            mix([26.0, 22.0, 40.0], c, 0.16)
-        } else {
-            c
-        })
-    });
+    spr.draw_with(
+        pen,
+        &Fit::at(foot).turned(st.neck).scaled(k),
+        (15.5, 84.0),
+        |x, y, c| {
+            let c = st.paint.dyed(c);
+            let c = if st.lit > 0.0 && c != INK {
+                c.map(|v| v * dim)
+            } else {
+                c
+            };
+            Some(if flakes(x, y, soot) && c != INK {
+                mix([26.0, 22.0, 40.0], c, 0.16)
+            } else {
+                c
+            })
+        },
+    );
     (pen.rim, pen.edge) = (was, edge);
 }
 
@@ -401,7 +408,12 @@ pub(super) fn glasses(pen: &mut Pen<'_>, c: P2, yaw: f64, tilt: f64, down: f64, 
     if side > 1.75 {
         // from behind: only the ends of the two arms over the rim
         for d in [-1.0, 1.0] {
-            let m = Mask::poly(&[at(d * 17.0, -12.0), at(d * 25.0, -14.0), at(d * 25.0, -10.0), at(d * 17.0, -9.0)]);
+            let m = Mask::poly(&[
+                at(d * 17.0, -12.0),
+                at(d * 25.0, -14.0),
+                at(d * 25.0, -10.0),
+                at(d * 17.0, -9.0),
+            ]);
             pen.ink(&m, 1);
             pen.put(&m, [52.0, 54.0, 84.0]);
         }
@@ -428,7 +440,9 @@ pub(super) fn glasses(pen: &mut Pen<'_>, c: P2, yaw: f64, tilt: f64, down: f64, 
         let w = thin.w as f64 / 2.0;
         thin.draw_with(
             pen,
-            &Fit::at(at(x + 3.0 * edge * (1.0 - narrow), -NOSE + down)).turned(tilt).scaled(k),
+            &Fit::at(at(x + 3.0 * edge * (1.0 - narrow), -NOSE + down))
+                .turned(tilt)
+                .scaled(k),
             (w, h),
             |_, _, c| Some(c),
         );
@@ -439,7 +453,11 @@ pub(super) fn glasses(pen: &mut Pen<'_>, c: P2, yaw: f64, tilt: f64, down: f64, 
         // (the front ones have their glint drawn; these get one stroke through each lens)
         let d = (x as f64 + 0.45 * y as f64).rem_euclid(19.0);
         let dark = c[0] < 60.0 && c != INK;
-        Some(if slash && dark && (12.0..16.5).contains(&d) { [255.0; 3] } else { c })
+        Some(if slash && dark && (12.0..16.5).contains(&d) {
+            [255.0; 3]
+        } else {
+            c
+        })
     });
 }
 
@@ -595,7 +613,10 @@ impl Cable {
         let Some(links) = self.links(s.t) else { return };
         // from under the ball, hanging when that is up in the air
         let i = ((s.t - self.t0) * HZ).max(0.0).round() as usize;
-        let shift = self.head.get(i.min(self.head.len().saturating_sub(1))).map_or([0.0; 2], |h| sub(s.me, *h));
+        let shift = self
+            .head
+            .get(i.min(self.head.len().saturating_sub(1)))
+            .map_or([0.0; 2], |h| sub(s.me, *h));
         let high = s.me_z + 0.25;
         let mut pts = vec![s.px(s.me, high)];
         for (i, q) in links.iter().enumerate() {
@@ -675,17 +696,3 @@ pub(super) fn plug(pen: &mut Pen<'_>, p: P2, th: f64, k: f64) {
     pen.put(&rod.or(&end), STEEL[0]);
     pen.put(&bar(8.0, 9.4, 1.6), INK);
 }
-
-/// The plug's own colours for whoever draws it large.
-pub(super) const CHROME: [V3; 3] = STEEL;
-
-/// Green or not: for the ring of light that the pen puts round it in the dark.
-pub(super) const LIT: [V3; 3] = [PALE, NEON, DARK];
-
-/// A turn of the head from yaw `a` to `b`.
-pub(super) fn turn(a: f64, b: f64, u: f64) -> f64 {
-    a + wrap(b - a) * u
-}
-
-#[allow(dead_code)]
-const _: V3 = EDGE;

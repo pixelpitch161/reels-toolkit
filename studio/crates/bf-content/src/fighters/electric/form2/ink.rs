@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use bf_core::dmath::{self, PI, TAU};
+use bf_core::dmath::{self, TAU};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::img::Img;
@@ -32,7 +32,6 @@ pub(super) const WHITE: V3 = [255.0; 3];
 pub(super) const BONE: V3 = [244.0, 250.0, 255.0];
 /// Light, middle, dark.
 pub(super) const STEEL: [V3; 3] = [[236.0, 242.0, 250.0], [170.0, 182.0, 204.0], [96.0, 104.0, 134.0]];
-pub(super) const ROSEWOOD: [V3; 3] = [[126.0, 82.0, 70.0], [84.0, 48.0, 48.0], [52.0, 28.0, 38.0]];
 
 pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * u)
@@ -255,10 +254,12 @@ pub(super) struct Mask {
 impl Mask {
     /// The union of the polygons: a pixel belongs to it if they cover this share of it.
     pub(super) fn polys(all: &[Vec<P2>], share: f64) -> Mask {
-        let b = all.iter().flatten().fold(
-            (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
-            |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)),
-        );
+        let b = all
+            .iter()
+            .flatten()
+            .fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| {
+                (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1))
+            });
         let Some(mut fine) = Fine::new(b.0, b.1, b.2, b.3).filter(|_| b.0 < b.2) else {
             return Mask::default();
         };
@@ -310,7 +311,9 @@ impl Mask {
         let m = bf_picture::font::text_mask(t, 1);
         let (w, h) = (m.w as i64, m.h as i64);
         let (x0, y0) = (c.0.round() as i64 - w / 2, c.1.round() as i64 - h / 2);
-        Mask::boxed(x0, y0, x0 + w, y0 + h, |x, y| m.px((x - x0) as usize, (y - y0) as usize)[0] > 0)
+        Mask::boxed(x0, y0, x0 + w, y0 + h, |x, y| {
+            m.px((x - x0) as usize, (y - y0) as usize)[0] > 0
+        })
     }
 
     /// The whole box round it, and so many pixels more across and down.
@@ -330,7 +333,10 @@ impl Mask {
             return Mask::default();
         }
         let (ax, ay) = (x0.max(-12.0).floor() as i64, y0.max(-12.0).floor() as i64);
-        let (bx, by) = (x1.min(W as f64 + 12.0).ceil() as i64, y1.min(H as f64 + 12.0).ceil() as i64);
+        let (bx, by) = (
+            x1.min(W as f64 + 12.0).ceil() as i64,
+            y1.min(H as f64 + 12.0).ceil() as i64,
+        );
         Mask::boxed(ax, ay, bx, by, |x, y| f(x as f64 + 0.5, y as f64 + 0.5))
     }
 
@@ -415,9 +421,14 @@ impl Mask {
                     && v > 0
                     && u + 1 < self.w
                     && v + 1 < self.h
-                    && [v * self.w + u - 1, v * self.w + u + 1, (v - 1) * self.w + u, (v + 1) * self.w + u]
-                        .iter()
-                        .all(|&i| self.on[i as usize]);
+                    && [
+                        v * self.w + u - 1,
+                        v * self.w + u + 1,
+                        (v - 1) * self.w + u,
+                        (v + 1) * self.w + u,
+                    ]
+                    .iter()
+                    .all(|&i| self.on[i as usize]);
                 if inner {
                     m.on[((v + n) * m.w + u + n) as usize] = true;
                     continue;
@@ -426,15 +437,6 @@ impl Mask {
                     m.on[((v + n + y) * m.w + u + n + x) as usize] = true;
                 }
             }
-        }
-        m
-    }
-
-    /// `n` pixels smaller all round.
-    pub(super) fn shrink(&self, n: i64) -> Mask {
-        let mut m = self.clone();
-        for _ in 0..n {
-            m = m.only(|x, y| m.get(x - 1, y) && m.get(x + 1, y) && m.get(x, y - 1) && m.get(x, y + 1));
         }
         m
     }
@@ -549,14 +551,6 @@ impl<'a> Pen<'a> {
         self.put(&o, INK);
     }
 
-    /// A shape with ink round it: its light, itself, its shade (on the lower right).
-    pub(super) fn solid(&mut self, m: &Mask, cols: [V3; 3], n: i64) {
-        self.ink(m, n);
-        self.put(m, cols[1]);
-        self.put(&m.rim(1, 1), cols[0]);
-        self.put(&m.rim(-1, -1), cols[2]);
-    }
-
     /// A hard shadow on the floor.
     pub(super) fn shadow(&mut self, c: P2, rx: f64, ry: f64, k: f64) {
         self.mul(&Mask::ell(c, rx, ry), [k, k * 0.94, (k * 1.08).min(1.0)]);
@@ -634,7 +628,13 @@ impl Sprite {
 
     /// The sprite with its own pixel `foot` at the fit's origin; `tint` is told each pixel's place in the sprite and its
     /// colour, and gives the one to draw.
-    pub(super) fn draw_with(&self, pen: &mut Pen<'_>, f: &Fit, foot: P2, mut tint: impl FnMut(i64, i64, V3) -> Option<V3>) {
+    pub(super) fn draw_with(
+        &self,
+        pen: &mut Pen<'_>,
+        f: &Fit,
+        foot: P2,
+        mut tint: impl FnMut(i64, i64, V3) -> Option<V3>,
+    ) {
         if f.k < 0.05 {
             return;
         }
@@ -645,10 +645,15 @@ impl Sprite {
         } else {
             (f.o.0.round(), f.o.1.round())
         };
-        let far = [(0.0, 0.0), (self.w as f64, 0.0), (0.0, self.h as f64), (self.w as f64, self.h as f64)]
-            .iter()
-            .map(|q| dmath::hypot(q.0 - foot.0, q.1 - foot.1))
-            .fold(0.0, f64::max)
+        let far = [
+            (0.0, 0.0),
+            (self.w as f64, 0.0),
+            (0.0, self.h as f64),
+            (self.w as f64, self.h as f64),
+        ]
+        .iter()
+        .map(|q| dmath::hypot(q.0 - foot.0, q.1 - foot.1))
+        .fold(0.0, f64::max)
             * f.k
             + 1.0;
         let mut shape: Vec<(i64, i64, V3)> = Vec::new();
@@ -702,9 +707,4 @@ pub(super) fn smooth(pts: &[P2], n: usize) -> Vec<P2> {
         }
     }
     out
-}
-
-/// The shorter way from angle `a` to angle `b`.
-pub(super) fn wrap(a: f64) -> f64 {
-    (a + PI).rem_euclid(TAU) - PI
 }

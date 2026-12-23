@@ -8,12 +8,12 @@ use bf_picture::config::{H, W};
 use bf_picture::scene::R_BALL as R;
 
 use super::art::{
-    self, FLAT, Heat, Limb, blast, bolt, bolt_ink, crack, fern, floor_cracks, fuse, part, plank, scorch, spark, star, taper, zig,
+    self, FLAT, Heat, Limb, blast, bolt, crack, fern, floor_cracks, fuse, part, plank, scorch, spark, star, taper, zig,
 };
-use super::ink::{BONE, Dice, INK, Mask, NEON, P2, PALE, Pen, WARM, WHITE, lerp, lerp_p, polar, ss};
+use super::ink::{BONE, Dice, Mask, NEON, P2, PALE, Pen, WARM, WHITE, lerp, lerp_p, polar, ss};
 use super::man::{self, Stance, top_of};
-use super::scene::{ACROSS, Scene, UP, norm, on_screen, sub};
-use super::story::{Bolt, Boom, W2};
+use super::scene::{Scene, UP, norm, on_screen, sub};
+use super::story::{Bolt, Boom};
 
 /// How thick a fuse is: a common one, the long one's.
 fn wide(q: &Bolt) -> f64 {
@@ -57,13 +57,20 @@ pub(super) fn soot(s: &Scene<'_>) -> f64 {
     let n = b.floor().min(q.wait as f64 - 1.0);
     let step = 0.92 / q.wait as f64;
     // (a little already at the first beat: something is wrong)
-    step * (n + ss(0.0, 0.3, b - n)) - if n < 1.0 { 0.55 * step } else { 0.25 * step * (1.0 - n / q.wait as f64) }
+    step * (n + ss(0.0, 0.3, b - n))
+        - if n < 1.0 {
+            0.55 * step
+        } else {
+            0.25 * step * (1.0 - n / q.wait as f64)
+        }
 }
 
 /// The enemy with a fuse on it: hops when it notices, shakes itself, trembles (pixels aside, up).
 pub(super) fn frets(s: &Scene<'_>) -> (P2, f64) {
     let (t, beat) = (s.t, s.beat);
-    let Some(q) = s.st.bolt(t) else { return ((0.0, 0.0), 1.0) };
+    let Some(q) = s.st.bolt(t) else {
+        return ((0.0, 0.0), 1.0);
+    };
     let Some(p) = q.plant.filter(|p| p.on_foe() && p.t <= t) else {
         return ((0.0, 0.0), 1.0);
     };
@@ -137,10 +144,24 @@ pub(super) fn fuses(s: &Scene<'_>, pen: &mut Pen<'_>, me: &Stance) {
     let grown = ss(0.0, 0.07, age).max(0.3);
     let end = fuse(pen, foot, left, w * k * grown, lean);
     let r = if q.long { 15.0 } else { 12.5 };
-    spark(pen, (end.0, end.1 - 3.0), r * k * lerp(0.82, 1.1, Dice::new(s.tick()).one()), s.tick());
+    spark(
+        pen,
+        (end.0, end.1 - 3.0),
+        r * k * lerp(0.82, 1.1, Dice::new(s.tick()).one()),
+        s.tick(),
+    );
     if age < 0.12 {
         // tock
-        star(pen, foot, 15.0 * (1.0 - 0.5 * age / 0.12), 6, q.n as u64, 0.4, NEON, WHITE);
+        star(
+            pen,
+            foot,
+            15.0 * (1.0 - 0.5 * age / 0.12),
+            6,
+            q.n as u64,
+            0.4,
+            NEON,
+            WHITE,
+        );
     }
 }
 
@@ -240,7 +261,11 @@ fn comes_down(s: &Scene<'_>, pen: &mut Pen<'_>, q: &Bolt, to: P2) {
     };
     let n = gone.floor();
     let u = lerp(step(n), step(n + 1.0), ss(0.0, 0.22, gone - n));
-    let u = if q.wait == 1 { lerp(0.3, 1.0, ss(0.0, 0.7, gone)) } else { u };
+    let u = if q.wait == 1 {
+        lerp(0.3, 1.0, ss(0.0, 0.7, gone))
+    } else {
+        u
+    };
     let (mut p, mut w) = part(&p, &w, u);
     if let Some(l) = w.last_mut() {
         *l = 1.6;
@@ -378,8 +403,8 @@ pub(super) fn long_shadow(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let mid = s.px([0.0, 0.0], 0.0);
     let half = (s.px([2.95, -2.95], 0.0).0 - mid.0).abs();
     let deep = (s.px([2.95, 2.95], 0.0).1 - mid.1).abs();
-    let m = Mask::polys(&quads, 0.4)
-        .only(|x, y| (x as f64 - mid.0).abs() / half + (y as f64 - mid.1).abs() / deep < 1.0);
+    let m =
+        Mask::polys(&quads, 0.4).only(|x, y| (x as f64 - mid.0).abs() / half + (y as f64 - mid.1).abs() / deep < 1.0);
     pen.mul(&m, [0.34, 0.31, 0.38]);
 }
 
@@ -468,7 +493,9 @@ fn stroke(pen: &mut Pen<'_>, b: &Boom, c: P2, age: f64, seed: u64, k: f64) {
 
 /// The X-ray: for a moment the enemy is a black disc with its own instrument in white bone. Over its ball.
 pub(super) fn xray(s: &Scene<'_>, pen: &mut Pen<'_>) {
-    let Some(b) = s.st.boom(s.t).filter(|b| b.on_foe) else { return };
+    let Some(b) = s.st.boom(s.t).filter(|b| b.on_foe) else {
+        return;
+    };
     let age = s.t - b.t;
     if age > 0.17 {
         return;
@@ -507,7 +534,9 @@ pub(super) fn bone(s: &Scene<'_>, pen: &mut Pen<'_>, c: P2, r: f64) {
     let (x0, y0) = (c.0.round() as i64, c.1.round() as i64);
     for y in -n..=n {
         for x in -n..=n {
-            let Some(q) = at(x, y).filter(|q| q[3] > 0) else { continue };
+            let Some(q) = at(x, y).filter(|q| q[3] > 0) else {
+                continue;
+            };
             let lum = (u32::from(q[0]) + u32::from(q[1]) + u32::from(q[2])) / 3;
             pen.dot(x0 + x, y0 + y, if lum < 62 { [150.0, 166.0, 196.0] } else { BONE }, 1.0);
         }
@@ -548,7 +577,9 @@ pub(super) fn debris(s: &Scene<'_>, pen: &mut Pen<'_>) {
 /// The burnt-off folds: each falls from the fuse and lies there for a beat. (On the floor.)
 pub(super) fn fallen(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let (t, beat) = (s.t, s.beat);
-    let Some(q) = s.st.bolts.iter().rev().find(|q| q.t <= t) else { return };
+    let Some(q) = s.st.bolts.iter().rev().find(|q| q.t <= t) else {
+        return;
+    };
     let Some(p) = q.plant.filter(|p| p.t <= t) else { return };
     for i in 1..=q.wait {
         let t0 = q.due - (q.wait - i) as f64 * beat;
@@ -566,7 +597,14 @@ pub(super) fn fallen(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let c = (lerp(g.0, lands.0, u), lerp(g.1 - high, lands.1, u * u));
         let k = 1.0 - ss(1.2 * beat, 1.6 * beat, age);
         pen.shadow((lands.0 + 2.0, lands.1 + 6.0), 9.0 * k, 4.0 * k, lerp(1.0, 0.6, u));
-        plank(pen, c, side * 0.5 + 6.0 * (1.0 - u), 17.0 * k, (wide(q) - 3.0) * k, i as usize);
+        plank(
+            pen,
+            c,
+            side * 0.5 + 6.0 * (1.0 - u),
+            17.0 * k,
+            (wide(q) - 3.0) * k,
+            i as usize,
+        );
     }
 }
 
@@ -592,19 +630,14 @@ pub(super) fn slams(s: &Scene<'_>, pen: &mut Pen<'_>) {
     }
 }
 
-/// How far a blast of `reach` ring units is on the picture.
-#[allow(dead_code)]
-pub(super) fn pixels(reach: f64) -> f64 {
-    reach * ACROSS
-}
-
 /// The enemy's glass goes black from below. `inner` is the glass at `(dx, dy)`, one the ball's radius.
 pub(super) fn blacken(level: f64, dx: f64, dy: f64, x: usize, inner: &mut V3) {
     if level <= 0.0 {
         return;
     }
     // (a ragged edge, as smoke leaves one)
-    let ragged = 0.09 * dmath::sin(0.9 * x as f64).signum() * f64::from(u8::from(dmath::sin(0.45 * x as f64).abs() > 0.5));
+    let ragged =
+        0.09 * dmath::sin(0.9 * x as f64).signum() * f64::from(u8::from(dmath::sin(0.45 * x as f64).abs() > 0.5));
     let top = 1.02 - 2.05 * level + ragged;
     if dy < top {
         return;
@@ -617,12 +650,3 @@ pub(super) fn blacken(level: f64, dx: f64, dy: f64, x: usize, inner: &mut V3) {
         [30.0, 26.0, 46.0]
     };
 }
-
-/// The whole of a bolt drawn with thin ink, for a small picture of one.
-#[allow(dead_code)]
-pub(super) fn small(pen: &mut Pen<'_>, p: &[P2], w: &[f64]) {
-    bolt_ink(pen, p, w, &[], 0, 1);
-}
-
-#[allow(dead_code)]
-const _: (V3, W2) = (INK, [0.0; 2]);

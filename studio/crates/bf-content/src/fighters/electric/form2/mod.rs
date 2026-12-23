@@ -301,7 +301,10 @@ impl Man {
             return 0.0;
         }
         if t >= p.t_hs {
-            return self.walk(p, t).filter(|_| t < p.show.grid.t_reassemble).map_or(0.0, |w| w.soot(t, self.st.beat));
+            return self
+                .walk(p, t)
+                .filter(|_| t < p.show.grid.t_reassemble)
+                .map_or(0.0, |w| w.soot(t, self.st.beat));
         }
         self.at(p, t, |s| wait::soot(s))
     }
@@ -339,7 +342,15 @@ impl Man {
         })
     }
 
-    pub(super) fn ball_after_sprite(&self, p: &PictureCtx, kk: usize, t: f64, arr: &mut Img<f32>, c: (f64, f64), r: f64) {
+    pub(super) fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        t: f64,
+        arr: &mut Img<f32>,
+        c: (f64, f64),
+        r: f64,
+    ) {
         if kk != self.k || t < p.show.grid.t_fight || t >= p.show.grid.t_glide {
             return;
         }
@@ -366,7 +377,14 @@ impl Man {
             out.push((mine - 0.02, Item::Face));
         }
         let held = self.st.bolt(s.t).is_some_and(|q| q.plant.is_none_or(|x| x.t > s.t));
-        out.push((if held && s.end.is_none() { mine - 0.03 } else { its - 0.03 }, Item::Fuse));
+        out.push((
+            if held && s.end.is_none() {
+                mine - 0.03
+            } else {
+                its - 0.03
+            },
+            Item::Fuse,
+        ));
         if foe.vis {
             out.push((its - 0.02, Item::Xray));
         }
@@ -542,7 +560,15 @@ impl Man {
         curl: f64,
     ) {
         let c = ink::px(cam, [pos[0], pos[2]], pos[1]);
-        finale::shard(&mut Pen::on(arr, p.dark_floor() > 0.5), &self.paint, kind, c, rot, size, curl);
+        finale::shard(
+            &mut Pen::on(arr, p.dark_floor() > 0.5),
+            &self.paint,
+            kind,
+            c,
+            rot,
+            size,
+            curl,
+        );
     }
 
     /// GUITAR SMASH's dark: over the finished picture, under the health rings and the numbers.
@@ -561,7 +587,11 @@ impl Man {
         // what is its own light, but for what a ball covers of it
         let mut lit = vec![false; W * H];
         let covered = |lit: &mut Vec<bool>, kk: usize| {
-            let (c, q) = if kk == self.k { (s.me_px(), s.me) } else { (s.foe_px(), s.foe) };
+            let (c, q) = if kk == self.k {
+                (s.me_px(), s.me)
+            } else {
+                (s.foe_px(), s.foe)
+            };
             let r = 23.5 * s.size(q);
             if f.fs[kk].vis {
                 for (i, v) in lit.iter_mut().enumerate() {

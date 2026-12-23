@@ -26,7 +26,9 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint};
+use bf_picture::look::{
+    CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint,
+};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
@@ -753,7 +755,12 @@ impl Look for ElectricLook {
 
     fn spark(&self, _p: &PictureCtx, e: &Event) -> Spark {
         if self.two.is_some() {
-            return ([200.0, 255.0, 210.0], if form2::pops(how(e)) { 6 } else { 0 }, 2.2, 0.16);
+            return (
+                [200.0, 255.0, 210.0],
+                if form2::pops(how(e)) { 6 } else { 0 },
+                2.2,
+                0.16,
+            );
         }
         match how(e) {
             "smash" => ([140.0, 255.0, 160.0], 18, 3.4, 0.32),

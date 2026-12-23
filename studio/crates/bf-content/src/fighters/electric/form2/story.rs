@@ -11,9 +11,7 @@ pub(crate) type W2 = [f64; 2];
 
 /// What the Electric is doing.
 pub(crate) mod doing {
-    pub(crate) const STROLLS: i64 = 0;
     pub(crate) const HOLDS: i64 = 1;
-    pub(crate) const WAITS: i64 = 2;
     pub(crate) const DUD: i64 = 3;
     pub(crate) const CUBE: i64 = 4;
     pub(crate) const LEGS: i64 = 5;
@@ -299,7 +297,11 @@ impl Story {
     }
 
     fn of_bolt(&mut self, e: &Event) {
-        let n = if e.kind.starts_with("el_") && e.kind != "el_slam" { e.i(3) } else { -1 };
+        let n = if e.kind.starts_with("el_") && e.kind != "el_slam" {
+            e.i(3)
+        } else {
+            -1
+        };
         let Some(b) = self.bolts.last_mut() else { return };
         match e.kind.as_str() {
             "el_aim" => b.aim = Some((e.t, e.i(4) == 1, w2(e, 5))),
@@ -450,8 +452,16 @@ impl Story {
             t,
             look: a.look + turn * u,
             step: if b.side == a.side { mix(a.step, b.step) } else { a.step },
-            me_z: if b.doing == a.doing { mix(a.me_z, b.me_z) } else { a.me_z },
-            foe_z: if b.does == a.does { mix(a.foe_z, b.foe_z) } else { a.foe_z },
+            me_z: if b.doing == a.doing {
+                mix(a.me_z, b.me_z)
+            } else {
+                a.me_z
+            },
+            foe_z: if b.does == a.does {
+                mix(a.foe_z, b.foe_z)
+            } else {
+                a.foe_z
+            },
             ..*a
         }
     }

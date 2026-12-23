@@ -11,7 +11,9 @@ use bf_picture::look::Pic;
 use bf_picture::sprite::{Face, Mesh};
 
 use super::art::{FLAT, blast, bolt, crack, fern, plank, scorch, star, taper, zig};
-use super::ink::{DARK, Dice, Fit, INK, Mask, NEON, P2, PALE, Pen, WHITE, lerp, lerp_p, mix, polar, smooth, spring, ss};
+use super::ink::{
+    DARK, Dice, Fit, INK, Mask, NEON, P2, PALE, Pen, WHITE, lerp, lerp_p, mix, polar, smooth, spring, ss,
+};
 use super::man;
 use super::scene::{Ball, Scene, U2, dot, mul};
 use super::story::{Smash, does};
@@ -63,7 +65,11 @@ impl Ring {
         (0..=n)
             .map(|i| {
                 let q = lerp_p(self.l, self.r, i as f64 / n as f64);
-                let y = if i < 2 || i > n - 2 { 0.0 } else { dice.from(-9.0, 9.0) * self.k };
+                let y = if i < 2 || i > n - 2 {
+                    0.0
+                } else {
+                    dice.from(-9.0, 9.0) * self.k
+                };
                 (q.0, q.1 + y)
             })
             .collect()
@@ -189,10 +195,7 @@ pub(super) fn tear(s: &Scene<'_>, arr: &mut Img<f32>) {
     let face = Mask::polys(&[jag_strip(&jag, -up, -up + thick)], 0.4);
     pen.ink(&face, 2);
     pen.put(&face, WOOD[1]);
-    pen.put(
-        &face.only(|x, _| (x * 7 + (x / 5) * 3).rem_euclid(11) < 3),
-        WOOD[2],
-    );
+    pen.put(&face.only(|x, _| (x * 7 + (x / 5) * 3).rem_euclid(11) < 3), WOOD[2]);
     pen.put(&Mask::line(&line(-up), 2.2), WOOD[0]);
     let l = Mask::line(&line(down), 2.2);
     pen.ink(&l, 1);
@@ -203,7 +206,10 @@ pub(super) fn tear(s: &Scene<'_>, arr: &mut Img<f32>) {
             let m = Mask::line(
                 &[
                     (end.0 + x, end.1 - up - 6.0),
-                    (end.0 + x + 1.5 * dmath::sin(s.t * 60.0 + x) * (o - 0.9).max(0.0) * 6.0, end.1 + 0.5 * (down - up) - 12.0),
+                    (
+                        end.0 + x + 1.5 * dmath::sin(s.t * 60.0 + x) * (o - 0.9).max(0.0) * 6.0,
+                        end.1 + 0.5 * (down - up) - 12.0,
+                    ),
                     (end.0 + x, end.1 + down - 20.0),
                 ],
                 1.6,
@@ -278,14 +284,22 @@ pub(super) fn strings(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let ring = Ring::of(s);
     let jag = ring.jag();
     for (i, x) in places(s, &ring, over).into_iter().enumerate() {
-        let Some(&t) = q.strings.get(i).filter(|t| **t <= s.t) else { continue };
+        let Some(&t) = q.strings.get(i).filter(|t| **t <= s.t) else {
+            continue;
+        };
         let age = s.t - t;
         let y = edge_at(&jag, x);
         let (y0, y1) = (y - FAR * ring.k * o - 4.0, y + NEAR * ring.k * o + 5.0);
         let x2 = x + if i % 2 == 0 { 7.0 } else { -6.0 };
         for (j, at) in [(x, y0), (x2, y1)].into_iter().enumerate() {
             let f = fern(3 + 2 * i as u64 + j as u64, (17.0 + 1.4 * i as f64) * ring.k, 6, 6.0);
-            scorch(pen, at, &f, super::art::Heat::after(1.5 * age / s.beat), ss(0.0, 0.1, age));
+            scorch(
+                pen,
+                at,
+                &f,
+                super::art::Heat::after(1.5 * age / s.beat),
+                ss(0.0, 0.1, age),
+            );
         }
         // it comes down from the far edge, and swings
         let down = ss(-0.02, 0.09, age);
@@ -436,7 +450,13 @@ impl Default for Paint {
 
 /// How large a face is (twice its area).
 fn area(p: &[V3]) -> f64 {
-    let cross = |a: V3, b: V3| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let cross = |a: V3, b: V3| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
     let to = |q: V3| -> V3 { std::array::from_fn(|i| q[i] - p[0][i]) };
     p.windows(2)
         .skip(1)
@@ -519,7 +539,8 @@ pub(super) fn body(pen: &mut Pen<'_>, f: &Fit, paint: &Paint) {
     pen.put(&out, paint.body[1]);
     if let Some(c) = paint.stripe {
         for x in [-13.0, 13.0] {
-            let m = Mask::poly(&f.all(&[(x - 3.5, -40.0), (x + 3.5, -40.0), (x + 3.5, 50.0), (x - 3.5, 50.0)])).and(&out);
+            let m =
+                Mask::poly(&f.all(&[(x - 3.5, -40.0), (x + 3.5, -40.0), (x + 3.5, 50.0), (x - 3.5, 50.0)])).and(&out);
             pen.put(&m, c);
         }
     }
@@ -539,7 +560,10 @@ pub(super) fn body(pen: &mut Pen<'_>, f: &Fit, paint: &Paint) {
     let q = f.p((27.0, 26.0));
     pen.put(&Mask::ell(q, 5.6 * f.k, 5.6 * f.k), INK);
     pen.put(&Mask::ell(q, 4.0 * f.k, 4.0 * f.k), [66.0, 70.0, 92.0]);
-    let arm = Mask::line(&f.all(&[(11.0, 24.0), (18.0, 32.0), (26.0, 29.0), (32.0, 2.0)]), 3.0 * f.k.max(0.4));
+    let arm = Mask::line(
+        &f.all(&[(11.0, 24.0), (18.0, 32.0), (26.0, 29.0), (32.0, 2.0)]),
+        3.0 * f.k.max(0.4),
+    );
     pen.ink(&arm, 1);
     pen.put(&arm, [236.0, 242.0, 250.0]);
 }
@@ -549,7 +573,17 @@ pub(super) fn long_neck(pen: &mut Pen<'_>, f: &Fit, long: f64, paint: &Paint, he
     let nk = Mask::poly(&f.all(&[(-6.5, 0.0), (6.5, 0.0), (8.5, long), (-8.5, long)]));
     if head {
         let hd = Mask::poly(&f.all(&smooth(
-            &[(-6.0, 2.0), (6.0, 2.0), (10.0, -6.0), (9.0, -24.0), (12.0, -36.0), (9.0, -44.0), (0.0, -46.0), (-8.0, -40.0), (-8.0, -12.0)],
+            &[
+                (-6.0, 2.0),
+                (6.0, 2.0),
+                (10.0, -6.0),
+                (9.0, -24.0),
+                (12.0, -36.0),
+                (9.0, -44.0),
+                (0.0, -46.0),
+                (-8.0, -40.0),
+                (-8.0, -12.0),
+            ],
             5,
         )));
         let mut pegs = Mask::default();
@@ -614,9 +648,20 @@ pub(super) fn guitar(s: &Scene<'_>, pen: &mut Pen<'_>, paint: &Paint) {
     let f = Fit::at(h.fist).turned(h.ang).scaled(h.k);
     // (held near the nut: the headstock is below the fist, the body at the far end hangs the other way up)
     let down = f.turned(PI);
-    let nut = Fit { o: f.p((0.0, 26.0)), ..down };
+    let nut = Fit {
+        o: f.p((0.0, 26.0)),
+        ..down
+    };
     long_neck(pen, &nut, REACH + 26.0 - 30.0, paint, true);
-    body(pen, &Fit { o: f.p((0.0, -REACH)), ..down }.scaled(1.1), paint);
+    body(
+        pen,
+        &Fit {
+            o: f.p((0.0, -REACH)),
+            ..down
+        }
+        .scaled(1.1),
+        paint,
+    );
     pen.edge = edge;
 }
 
@@ -630,7 +675,12 @@ pub(super) fn broken(s: &Scene<'_>, pen: &mut Pen<'_>, paint: &Paint) {
     }
     let c = s.px(over, 0.3);
     if age < 0.14 {
-        blast(pen, c, if age < 0.05 { 84.0 } else { 104.0 }, 31 + u64::from(age >= 0.05));
+        blast(
+            pen,
+            c,
+            if age < 0.05 { 84.0 } else { 104.0 },
+            31 + u64::from(age >= 0.05),
+        );
     }
     if b > smash::SMASH + 0.32 {
         let u = age - 0.32 * s.beat;
@@ -674,7 +724,12 @@ pub(super) fn broken(s: &Scene<'_>, pen: &mut Pen<'_>, paint: &Paint) {
             plank(pen, o, a + spin * age, l * k, w * k, i);
         } else if l * k > 2.0 {
             let f = Fit::at(o).turned(a + spin * age).scaled(k);
-            let m = Mask::poly(&f.all(&[(-l / 2.0, -w / 2.0), (l / 2.0, -w / 4.0), (l / 2.6, w / 2.0), (-l / 2.0, w / 3.0)]));
+            let m = Mask::poly(&f.all(&[
+                (-l / 2.0, -w / 2.0),
+                (l / 2.0, -w / 4.0),
+                (l / 2.6, w / 2.0),
+                (-l / 2.0, w / 3.0),
+            ]));
             pen.ink(&m, 1);
             pen.put(&m, WOOD[i % 3]);
         }
