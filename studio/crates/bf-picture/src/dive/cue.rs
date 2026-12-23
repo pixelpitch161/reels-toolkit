@@ -163,12 +163,21 @@ pub struct Act {
     pub t_one: f64,
     /// What it plays.
     pub plays: Plays,
-    /// Its steps: when it lands on which square.
-    pub steps: Vec<(f64, Sq)>,
+    /// Its steps, one after the other.
+    pub steps: Vec<Step>,
     /// What its strikes do, in the order they come.
     pub does: Vec<Deed>,
     /// The way it strikes, when that isn't towards whom it hits first.
     pub face: Option<Dir>,
+}
+
+/// A step: a hop from one square to the next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    /// When it leaves the square before, and when it lands: that is on a beat.
+    pub t: (f64, f64),
+    /// Where.
+    pub to: Sq,
 }
 
 /// What a fighter plays with its turn.
