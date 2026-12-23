@@ -1234,6 +1234,43 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Cello, reworked: William Tell (Dec 23)
+
+One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among subagents, a critic, merge only on the
+owner's okay). Design: `2026-12-23-cello-rework-design.md`. An archer with a cello bow: it aims at the fruit on the enemy's
+head all fight long, hits the enemy every time and plays innocent. It never speaks (the owner, Dec 23: no fighter says
+anything in its attacks): `Manner` in `form2/shot.rs` has the three things it does with its hat instead.
+`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is
+the Cello it always was.
+
+- **The engine** is `bf-sim/src/brain/cello.rs` (HOLD STILL: the plant, the locked line, the arrow, the nail in the ropes,
+  the run round the ring; and who holds whom) and `brain/cello/{love,bow,last}.rs` (the three specials), tests in
+  `brain/cello/tests.rs`. Its events (`ce_`, `cea_`, `ceb_`, `cec_`) are described at the top of the four files; `ce_pose`,
+  30 a second, tells the picture what it holds and what the enemy does. **The names** LOVE AT FIRST SHOT, TAKE A BOW and
+  LAST TRY, HONEST come from `shown_move`.
+- **The picture** is `bf-content/src/fighters/cello/form2.rs` (`Tell`, who is in front of whom) and `form2/`: `act.rs` (what
+  every move can answer: a ball's shape, what is in its hands, where the fruit is), `kit.rs` (bow, arrow, sprites from
+  `sprites.txt`), one file for each move, `finale.rs` for the end. `look.rs` hands every hook on to it in form 2.
+- **The sound** is `cello/sound/` (`desk.rs` puts loudness, silences and rests in one place; the galop and the dawn of
+  Rossini's overture are written out from memory in `last.rs`). It is measured, nobody has listened to it by ear yet.
+- **Times that are written down twice:** the beats of LAST TRY, HONEST (`BULL`, `CUT`, `DUM`) stand in the engine's, the
+  picture's and the sound's `last.rs`, those of TAKE A BOW in three `bow.rs`, the bites of the end in `form2/finale.rs` and
+  `sound/ends.rs`. Change them together.
+- **New opt-in hooks:** `Look::crowd_bow` (the whole crowd bows, and is lit while it does) and `Look::numbers_low` (the
+  numbers of its blows stand beside the ball at the ball's height, since there is a fruit over it). The defaults change
+  nothing.
+- **A K.O. blow's event can be a hair later than the K.O.** (an event's time is rounded), so it was missing from the picture
+  that stands still; `Tell::of` puts such events on the K.O.
+- **A fight that ends without a winner so far:** `won` in `bf-picture/src/ring/state.rs` asks `get`, or a look that asks who
+  won before the K.O. cannot be drawn.
+- **Balance (ground rule 9)** at `dmg_scale` 0.45 against all 60, 24 seeds a corner: it wins 66% at `TUNE` 2.15 and
+  `FRAIL` 1.75, 4% end without a K.O., 41 s of fight. The Clarinet, Horn, Oboe, Tuba, Violin and Sub-contrabass Sax beat it
+  nearly always, 20 others lose nearly always; a damage handicap evened out every one of the 59 pairs (40 to 57%, with the
+  Timpani still in its first form).
+- **Dev fights:** `fights/dev/cello_tell.toml` (v ALTO SAX, all four moves, the arrow that goes up, K.O. on the last DUM),
+  `cello_tell_low.toml` (the enemy survives LAST TRY, HONEST, then the cherry), `cello_tell_kiss.toml` (LOVE AT FIRST SHOT
+  misses, the post kisses).
+
 ### The Bass Drum, reworked (Dec 23)
 
 One of the ten reworks the owner asked for without pick rounds. Design: `2026-12-23-bass-drum-rework-design.md`. In a drum kit the bass
@@ -1313,6 +1350,40 @@ reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Ba
   `TUNE` 2.25 and `FRAIL` 2.4, 2% end without a K.O., the K.O. comes at 36.5 s. The Violin (4%), the Bass Recorder, the
   Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
   the Voice to between 50 and 56%.
+
+### The Harp, reworked (Dec 23, one of ten)
+
+Design: `2026-12-23-harp-rework-design.md`. The owner asked for ten reworks without pick rounds; four designers drafted twelve
+kits, voted and refined one. **The harp seal**: a grown harp seal balances the harp's glass ball on its nose, and the ball must
+never fall. Its one number is the fish in its belly: every hit earns one, every fish makes it rounder, and in ORCA-STRA it pays an
+orca with all of them. `latest_form("HARP")` is 2, so a new fight in the app gets the seal; a fight with `forms = [1, n]`, or
+without `rework`, is the Harp it always was (the strings on the floor).
+
+- **The engine** is `bf-sim/src/brain/harp.rs` (its state, how it takes and puts down an enemy, when a special may start; tests in
+  `brain/harp/tests.rs`) and `brain/harp/{glissando,strings,letter,orca}.rs` (the attack and the three specials). Its place is the
+  point on the floor under the seal's nose, also while its ball is up. `TUNE` scales every damage number, `FRAIL` what it takes.
+- **The names.** The specials show as HARP SEAL (PLUCK), SEALED (ANGEL WINGS) and ORCA-STRA (47 STRINGS) from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/harp/form2.rs` (what goes on the floor, before and behind the balls) and `form2/`
+  (`show.rs` turns the events into scenes, `acts.rs` what the seal does on which beat, `seal.rs` the seal and its poses, `letter.rs`
+  the envelope, `orca.rs` the ice and the orca, `canvas.rs`), drawn from the `hp_`, `hpb_`, `hpc_` and `hpd_` events (the design's
+  section 8 lists their data). A new `Look` hook, `shadeless`: a ball high in the air throws no shadow of its own, the look draws it.
+- **It never speaks** (the owner, Dec 23: no fighter "speaks" during its attacks or moves). The bark and the hiccup had a word each and
+  the hiccup a small voice; all gone. What is still written are two noises things make, TWANG! (a string) and SPLAT! (the wax).
+- **The VS card.** `form2/panel.rs`: the seal holds up the card's big ball from an ice floe. `Look::form` (the same hook as the
+  Ukulele's rework has) tells a look its form before the first frame, so form 1 keeps the plain card.
+- **The sound** is `sound_form2.rs`, all of it from those events. Every catch (*tink*) is a harp harmonic on the next strong note of
+  "Over the Waves" (Rosas, 1888), re-barred to four; the tune runs on from bar to bar, and a hiccup makes it begin again
+  (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
+  (`give_way`, `silences`): while the letter is gone, when the fin stops, after the gulp. The line under the ice (`DEEP`) is our own,
+  in the manner of Saint-Saens' "Aquarium" (1886), not a quotation. Test: `bf-content/tests/harp_part.rs`, on made-up moves.
+- **Balance (ground rule 9).** `ballfight pairs --only "HARP" --dmg 0.45 --seeds 12`: 62% wins, 4% of the fights end without a K.O.,
+  median K.O. 35 s. The new fighters and reworks beat it (Bass Drum, Oboe, Contra-alto Clarinet, Trombone nearly always), the
+  starters lose to it. `ballfight balance` makes the hardest pairs even (Vibraphone, Contra-alto Clarinet, Trombone, Viola, Piano: 49 to
+  52%); only the starter Bass Drum stays at 35%. What makes that possible is dice: `WILD` and `TAME` on every hit, `APPETITE` on all
+  the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
+- **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
+  rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
 
 ### The Trombone, reworked (Dec 23)
 

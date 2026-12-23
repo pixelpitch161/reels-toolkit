@@ -490,6 +490,10 @@ pub const FLASHOVER: &str = "FLASHOVER";
 pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
+/// The CELLO's three from its second form on (its roster keeps VIBRATO, PRELUDE and SWAN SONG).
+pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
+pub const TAKE_A_BOW: &str = "TAKE A BOW";
+pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
 /// The names the BASS DRUM's three specials are shown by from its second form on (its rework, Dec 23, 2026: the KICK
 /// drum kicks): the diver with his referee, the header and the penalty took the places of HEARTBEAT, DRUM ROLL and 1812
@@ -509,6 +513,12 @@ pub const THE_ROSE: &str = "THE ROSE";
 pub const HOLY_COW: &str = "HOLY COW";
 pub const CROP_CIRCLE: &str = "CROP CIRCLE";
 pub const MOTHERSHIP: &str = "MOTHERSHIP";
+/// The names the HARP's three specials are shown by from its second form on (its rework, Dec 23, 2026): the harp seal
+/// bent into a harp, the ring folded into an envelope and the orca took the places of PLUCK, ANGEL WINGS and
+/// 47 STRINGS, whose roster names stay form 1's.
+pub const HARP_SEAL: &str = "HARP SEAL";
+pub const SEALED: &str = "SEALED";
+pub const ORCA_STRA: &str = "ORCA-STRA";
 
 /// The names two of the TROMBONE's specials are shown by from its second form on (its rework, Dec 23, 2026): the painted
 /// hole and the painted tunnel took the places of POWER SLIDE and PEDAL TONE. SAD TROMBONE kept its name: it draws a sad
@@ -525,6 +535,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
+        ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
+        ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
@@ -534,6 +547,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
         ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
         ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
+        ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
+        ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
+        ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
         ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
         _ => name,

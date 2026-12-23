@@ -505,11 +505,17 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::cello::on(fight, k) {
+                    crate::brain::cello::beat(fight, k, self.kb);
+                }
                 if crate::brain::bdrum::on(fight, k) {
                     crate::brain::bdrum::beat(fight, k, self.kb);
                 }
                 if crate::brain::baritone::on(fight, k) {
                     crate::brain::baritone::beat(fight, k, self.kb);
+                }
+                if crate::brain::harp::on(fight, k) {
+                    crate::brain::harp::beat(fight, k, self.kb);
                 }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
@@ -538,7 +544,10 @@ impl Schedule {
                 if line::is(fight, k) {
                     line::beat(fight, k, self.kb);
                 } else if trap::is(fight, k) {
-                    trap::beat(fight, k, self.kb);
+                    // the second form's HARP is a seal and lays no strings (`brain::harp`)
+                    if !crate::brain::harp::on(fight, k) {
+                        trap::beat(fight, k, self.kb);
+                    }
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -711,7 +720,17 @@ impl Schedule {
         self.counter(fight, tiptoe::is, |s| &mut s.n16h, tiptoe::tick);
         // 6060 to 6064: grapple
         fight.socket("tick.grapple");
-        self.counter(fight, grapple::is, |s| &mut s.n16g, grapple::tick);
+        self.counter(
+            fight,
+            grapple::is,
+            |s| &mut s.n16g,
+            |f, k, k16| {
+                // the second form's CELLO is an archer: no rush, no hold
+                if !crate::brain::cello::on(f, k) {
+                    grapple::tick(f, k, k16);
+                }
+            },
+        );
         // 6065 to 6069: walk
         fight.socket("tick.walk");
         self.counter(fight, walk::is, |s| &mut s.n16k, walk::tick);
@@ -917,11 +936,17 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::cello::on(fight, k) {
+                crate::brain::cello::step(fight, k, dt);
+            }
             if crate::brain::timpani::on(fight, k) {
                 crate::brain::timpani::step(fight, k, dt);
             }
             if crate::brain::baritone::on(fight, k) {
                 crate::brain::baritone::step(fight, k, dt);
+            }
+            if crate::brain::harp::on(fight, k) {
+                crate::brain::harp::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
@@ -1055,7 +1080,7 @@ impl Schedule {
         }
         // 6175 to 6176
         fight.socket("later.grapple");
-        for k in which(fight, grapple::is) {
+        for k in which(fight, |f, k| grapple::is(f, k) && !crate::brain::cello::on(f, k)) {
             grapple::step(fight, k, dt);
         }
         // 6177 to 6178
@@ -1185,6 +1210,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a CELLO has on its arrow or in a special
+        crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape
@@ -1196,6 +1223,9 @@ impl Schedule {
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
+
+        // the same for a HARP's (form 2), and for the seal itself in a special of its own
+        crate::brain::harp::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

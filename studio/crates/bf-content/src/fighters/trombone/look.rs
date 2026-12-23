@@ -478,7 +478,7 @@ impl TromboneLook {
 
 impl Look for TromboneLook {
     // ------------------------------------------------------------ the second form's own hooks
-    fn formed(&mut self, form: i64) {
+    fn form(&mut self, form: i64) {
         self.second = form >= 2;
     }
 

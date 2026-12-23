@@ -396,7 +396,7 @@ fn playing(f: &Fight, k: usize) -> bool {
 
 /// Whether the enemy `o` is in the middle of a move of its own that takes its body along or stands on where it is: a stroke, a
 /// charge, a swing, a special, or about to change places. Taken hold of now, it would be in two places.
-fn moving(f: &Fight, o: usize) -> bool {
+pub(super) fn moving(f: &Fight, o: usize) -> bool {
     let b = &f.brain;
     f.wrecking.wreck[o].is_some()
         || b.violin[o].stroke.is_some()
@@ -413,6 +413,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::btrombone::busy(f, o)
         || super::alto_clarinet::special(f, o)
         || super::sarrus::busy(&b.sarrus[o])
+        || super::cello::busy(f, o)
         || super::trombone::busy(f, o)
 }
 

@@ -20,7 +20,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Phase, Spark};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
@@ -28,7 +28,9 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::title::layout;
+use bf_picture::ui::DrawLog;
 
+use super::form2::Tell;
 use crate::fighters::shared::reeds::{self, INK, Num, Px};
 
 /// The same moves with the bold effects.
@@ -226,8 +228,10 @@ type Grab = (i64, f64, f64, f64, f64);
 // ---------------------------------------------------------------- the look
 /// CELLO's look: `Look` of `kit/fighters/cello.py`. (`HOLDS` and `RELEASES`, which the kit's `setup` also lists,
 /// are read by no hook.)
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct CelloLook {
+    /// Its second form, when the fight is fought in that: it draws everything then.
+    form2: Option<Tell>,
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
     /// Its side.
@@ -360,6 +364,7 @@ impl Look for CelloLook {
     /// `Look(P, k)` with `self.cfg = cfg`, then `setup()`: the look reads no roster number, only side `k`'s events.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2 = Tell::of(p, k);
         self.nums = bold::Nums::of(cfg);
         let ev = &p.rec.events;
         let mine = |kind: &'static str| ev.iter().filter(move |e| e.kind == kind && e.who() == Some(k));
@@ -396,6 +401,9 @@ impl Look for CelloLook {
 
     // ------------------------------------------------------------ state
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(tell) = &self.form2 {
+            return tell.state(p, kk, st, t, phase);
+        }
         if phase != Phase::Fight {
             return;
         }
@@ -427,6 +435,9 @@ impl Look for CelloLook {
 
     // ------------------------------------------------------------ events -> camera, ropes, sparks, glows
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(tell) = &self.form2 {
+            return tell.shake(e).filter(|_| e.who() == Some(self.k));
+        }
         match e.kind.as_str() {
             "ropeslam" => Some(1.8),
             "swan_land" => Some(if e.at(5).truthy() { 2.4 } else { 1.4 }),
@@ -437,6 +448,9 @@ impl Look for CelloLook {
     }
 
     fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(tell) = &self.form2 {
+            return tell.rope(e).filter(|_| e.who() == Some(self.k));
+        }
         match e.kind.as_str() {
             "ropeslam" => Some(1.0),
             "swan_land" => Some(0.6),
@@ -806,13 +820,71 @@ impl Look for CelloLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut bf_picture::look::Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(tell) = &self.form2 {
+            return tell.after_grade(p, img, f, drawn);
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
 
     fn bold_status(&self, p: &PictureCtx, t: f64) -> Vec<bf_picture::bold::Status> {
+        if self.form2.is_some() {
+            return Vec::new();
+        }
         self.bold_statuses(p, t)
+    }
+
+    // ------------------------------------------------------------ its second form's own hooks
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        (
+            glass,
+            roll + self.form2.as_ref().map_or(0.0, |tell| tell.roll(p, kk, t)),
+        )
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|tell| tell.hides_hp(p, kk, t))
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if let Some(tell) = &self.form2 {
+            tell.rope_give(p, s, y, t, u, disp);
+        }
+    }
+
+    fn numbers_low(&self, _p: &PictureCtx) -> bool {
+        self.form2.is_some()
+    }
+
+    fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.form2.as_ref().and_then(|tell| tell.crowd_bow(p, t))
+    }
+
+    fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.form2.as_ref().and_then(|tell| tell.crowd_up(p, t))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(tell) = &self.form2 {
+            tell.paint(p, col, ic, c);
+        }
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.form2.as_ref().map_or_else(Vec::new, |tell| tell.items(p, f))
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(tell) = &self.form2 {
+            tell.draw_item(p, f, fr, payload);
+        }
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, _d: &[DrawnBall]) {
+        if let Some(tell) = &self.form2 {
+            tell.after_post(p, img, f);
+        }
     }
 
     fn bold_hit_size(

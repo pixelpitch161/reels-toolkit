@@ -598,6 +598,7 @@ impl<'a> Fight<'a> {
         if self.balls[vic].resting {
             d *= self.balls[vic].guard;
         }
+        d = crate::brain::harp::cushioned(self, vic, d);
         self.socket("damage.detuned");
         // fight.py 344 to 346: an out-of-tune attacker's hits land weaker (#37)
         let a = &self.balls[att];
@@ -644,7 +645,9 @@ impl<'a> Fight<'a> {
         let k = crate::brain::pacing::on_knock(
             self,
             vic,
-            k * crate::brain::btrombone::steady(self, vic) * crate::brain::trombone::steady(self, vic),
+            k * crate::brain::btrombone::steady(self, vic)
+                * crate::brain::cello::steady(self, vic)
+                * crate::brain::trombone::steady(self, vic),
         );
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);

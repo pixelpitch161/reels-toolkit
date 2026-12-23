@@ -10,6 +10,10 @@
 //! Every note is `bow(m, dur, vel, vib)`: the CELLO's voice through `M.note`, with `M.vibrato` when `vib` is above
 //! 0. The voice draws one number a note from the violin module's generator, so the notes are asked for in the kit's
 //! order. The part reads nothing off its look.
+//!
+//! All of this is its first form. In its second, WILLIAM TELL ([`tell`]), it has the title, the count, the moves and both
+//! ends of its own; the tune, the solo, the way home and the last bar stay. The first form is frozen: nothing of the
+//! second is asked for unless its fighter stood in it.
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
@@ -23,6 +27,14 @@ use bf_sound::music::{
 };
 use bf_sound::synth::{self, FILTER_O, WHOOSH_RISE, WHOOSH_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
+
+mod bow;
+mod desk;
+mod ends;
+mod last;
+mod love;
+mod shot;
+mod tell;
 
 /// The name the part's errors carry.
 const H: &str = "CELLO";
@@ -311,6 +323,9 @@ impl Sound for CelloSound {
 
     /// A cello swell: a bowed double stop crescendo (the fight file's title hits: its notes, else root and fifth).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if tell::tells(ctx, self.k) {
+            return tell::around(ctx, mix, self.k, self.pan(), |d| ends::card(d, t));
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let beat = ctx.show.grid.beat;
         let hits = match ctx.ff.music.title_hits.get(self.name(ctx)) {
@@ -342,6 +357,9 @@ impl Sound for CelloSound {
     /// A long bow on the dominant's fifth under the count, the count on root, fifth and octave, and a slide into
     /// the first note of the fight.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if tell::tells(ctx, self.k) {
+            return tell::around(ctx, mix, self.k, self.pan(), ends::count);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let r = self.root_of(ctx, grid.bar)?;
@@ -409,6 +427,10 @@ impl Sound for CelloSound {
             }
             let (sig, g, _) = self.col(ctx, &x, t, 1.0)?;
             mix.note(&bus, &Sig::Mono(sig), t, 0.34 * g, pan, one);
+        }
+        if tell::tells(ctx, k) {
+            // (its moves come when the band has given way)
+            return Ok(());
         }
         for e in &ctx.rec.events {
             let t = e.t;
@@ -527,8 +549,19 @@ impl Sound for CelloSound {
         Ok(())
     }
 
+    /// The moves of its second form, and the silences they need.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if tell::tells(ctx, self.k) {
+            return tell::fight(ctx, mix, self.k, self.pan());
+        }
+        Ok(())
+    }
+
     /// The strings let go: a falling glissando and a snapped string.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if tell::tells(ctx, self.k) {
+            return tell::around(ctx, mix, self.k, self.pan(), ends::lost);
+        }
         let t0 = ctx.show.t_hs;
         let r = self.root_of(ctx, t0)?;
         let x = bend(&self.bow(ctx, r + 12, 1.4, 1.0, 0.3)?, -14.0, 0.05, 1.3)?;
@@ -544,6 +577,9 @@ impl Sound for CelloSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if tell::tells(ctx, self.k) {
+            return tell::around(ctx, mix, self.k, self.pan(), |d| ends::won(d, tw));
+        }
         let r = self.root_of(ctx, 0.0)?;
         for (m, g) in [(r, 0.4), (r + 7, 0.32), (r + 12, 0.24)] {
             mix.place("solo", &Sig::Mono(self.bow(ctx, m, 1.1, 1.0, 0.3)?), tw, g, 0.0);

@@ -377,9 +377,10 @@ pub trait Look: Send + Sync {
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
 
-    /// Which form of the fighter the fight has it in ([`bf_core::fightfile::FightFile::form`]): told once, before
-    /// anything else, and also for the VS card of a fight that has not been fought yet, whose look is never set up.
-    fn formed(&mut self, form: i64) {}
+    /// The form the fight file has this fighter fight in ([`bf_core::fightfile::FightFile::form`]: 1, the first, where
+    /// it names none; 0 without the rework): called once, right after [`Look::wear`], for what is drawn before there is
+    /// a fight to read (the VS card).
+    fn form(&mut self, form: i64) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.
@@ -536,6 +537,12 @@ pub trait Look: Send + Sync {
     /// frame (world x and z).
     fn shadows(&self, p: &PictureCtx, st: &BallState, spot: V3) -> Vec<Vec<(f64, f64)>> {
         Vec::new()
+    }
+
+    /// Opt-in: whether ball `kk` throws no shadow of its own on the canvas, because this look carries it high above something that
+    /// throws one. HARP: its ball on the seal's nose.
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        false
     }
 
     /// `shadows_free(F, spot)`: extra casters after both balls (things it left on the canvas).
@@ -793,6 +800,18 @@ pub trait Look: Send + Sync {
     /// opt-in). The crowd takes the largest of the looks' laughs (from 0): heads bob, bodies rock and lean, brighter,
     /// every third one's arms up. VIOLA: VIOLA JOKE's laugh.
     fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in `numbers_low()`: the numbers of the blows it lands stand beside the ball at its own height, not over it
+    /// (default `false`). For a look that puts something on top of the enemy's ball. The reworked CELLO: the fruit.
+    fn numbers_low(&self, p: &PictureCtx) -> bool {
+        false
+    }
+
+    /// Opt-in `crowd_bow(t)`: how deep the whole crowd bows at `t` (0..1), and stays down, or `None` (the default). The
+    /// reworked CELLO: TAKE A BOW.
+    fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         None
     }
 
