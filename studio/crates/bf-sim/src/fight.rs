@@ -649,6 +649,7 @@ impl<'a> Fight<'a> {
             k * crate::brain::btrombone::steady(self, vic)
                 * crate::brain::cello::steady(self, vic)
                 * crate::brain::trombone::steady(self, vic)
+                * crate::brain::trumpet::steady(self, vic)
                 * crate::brain::flugel::steady(self, vic),
         );
         let b = &mut self.balls[vic];

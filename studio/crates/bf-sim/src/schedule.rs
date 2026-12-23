@@ -459,7 +459,7 @@ impl Schedule {
                 //   5928 to 5933  volley (not on16), beam weapon (frozen kinds)
                 // 5934 to 5935
                 fight.socket("beat.combo");
-                if combo::is(fight, k) {
+                if combo::is(fight, k) && !crate::brain::trumpet::on(fight, k) {
                     combo::beat(fight, k, self.kb);
                 }
                 // 5936 to 5937
@@ -525,6 +525,9 @@ impl Schedule {
                 }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
+                }
+                if crate::brain::trumpet::on(fight, k) {
+                    crate::brain::trumpet::beat(fight, k, self.kb);
                 }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
@@ -883,7 +886,8 @@ impl Schedule {
             //   6121 to 6122  orbit (a frozen kind)
             // 6123 to 6124
             fight.socket("weapon.combo");
-            if combo::is(fight, k) {
+            // (the second form's TRUMPET punches when its carpet says so)
+            if combo::is(fight, k) && !crate::brain::trumpet::step(fight, k, dt) {
                 combo::step(fight, k, dt);
             }
             //   6125 to 6126  flail (a frozen kind)
@@ -1252,6 +1256,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's TRUMPET has on its carpet, in its avenue or under its crown
+        crate::brain::trumpet::hold(fight);
         // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
         crate::brain::flugel::hold(fight);
 
