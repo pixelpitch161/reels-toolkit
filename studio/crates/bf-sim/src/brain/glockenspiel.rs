@@ -1,7 +1,8 @@
 //! GLOCKENSPIEL, born reworked (Dec 22, 2026; the design is `docs/studio/2026-12-22-glockenspiel-design.md`). One small,
-//! pretty tap on steel, and something far too big happens to you: its ball is the head of a mallet with a blue and white
-//! striped stick behind it. Its standard attack is **RICOCHET**: steel bars tip up on the floor and the ball flies off one
-//! after another, dead straight and mirror-true, a ting on each on its beat, and into the enemy on the downbeat.
+//! pretty tap on steel, and something far too big happens to you. It carries a mallet, a round brass head on a blue and white
+//! striped stick, and its reach is the mallet's ([`REACH`]). Its standard attack is **RICOCHET**: steel bars tip up on the
+//! floor and it flies off one after another, dead straight and mirror-true, a ting on each on its beat, and into the enemy on
+//! the downbeat.
 //!
 //! It is a hopper ([`Ball::hopper`](crate::ball::Ball)): it stands still between phrases and only slides when knocked; from
 //! the moment it is shot off it flies ([`Ball::air`](crate::ball::Ball)) on its own line, so it cannot clash, and the hit is
@@ -14,6 +15,12 @@
 //! [`SWIVEL`] beats before its ting, so the last leg starts toward where they will be; the enemy sees the line then
 //! ([`tells`](super::tells)) and may step out of it. The phrases take turns ([`Kind`]): from the front, from behind after it
 //! sailed past them (the false DODGE), a rally off two bars when they stand close, and every bar still lying used once more.
+//!
+//! It has dice of its own, so that no two fights go alike: where the spots tried lie, and how hard a hit is ([`SWING`]).
+//!
+//! Nobody may keep it from playing for long. An enemy that leans on it, with no way past them, is tapped away ([`shove`]); after
+//! [`GRIT`] beats without a hit it digs in, and knocks hardly move it until the next phrase is over ([`FIRM`]); a special takes
+//! hold of a BASSOON in the moment it hops ([`hops`]); and one that is due but cannot start holds up one beat, no more.
 //!
 //! A bar that was struck rings for [`RING`] beats: an enemy that touches it plays it, is stung, and the note dies. Then it lies
 //! dead until [`LIE`] beats after its ting, and sinks.
@@ -119,6 +126,10 @@ const STOP: f64 = 0.07;
 /// A boost above this throws it off its line; it starts a phrase only below [`STEADY`].
 pub const KNOCKED: f64 = 1.6;
 const STEADY: f64 = 0.6;
+/// Hit so often that it got no phrase to its end for this many beats, it digs in: the next one starts whatever hits it, and
+/// only this much of a knock reaches it until that phrase is over.
+const GRIT: f64 = 6.0;
+const FIRM: f64 = 0.15;
 /// Beats a special may wait for its moment.
 const WAIT: f64 = 8.0;
 /// Beats from the end of one special to the start of the next at the earliest, and from a phrase's last hit to a special.
@@ -126,8 +137,10 @@ const BREATH: f64 = 4.0;
 const AFTER_HIT: f64 = 0.5;
 /// Beats after a JOUST before it cues a phrase: the horses ride off first.
 const RIDE_OFF: f64 = 2.0;
-/// After this many phrases without one off every bar, it wants one; after this many it takes any way there is.
+/// After this many phrases without one off every bar, it wants one.
 const EVERY: usize = 3;
+/// How much a phrase's hit differs from one time to the next (this much more or less).
+const SWING: f64 = 0.15;
 /// Seconds of daze given each step to an enemy a special carries (so it ends just after it is let go).
 const DAZE: f64 = 0.05;
 
@@ -252,6 +265,12 @@ pub struct State {
     t_hit: Option<f64>,
     t_done: Option<f64>,
     calm: f64,
+    /// When it last got a phrase or a special to its end; whether it has dug in ([`GRIT`]); its boost a step ago.
+    free: f64,
+    firm: bool,
+    /// It kept the last beat free for a special that was due.
+    hoped: bool,
+    boost: f64,
     /// Where a special has put the enemy this step ([`keep`]).
     put: Option<V2>,
     /// The specials under way, and one that waits, since when.
@@ -319,8 +338,10 @@ fn ready(f: &mut Fight, k: usize) {
         return;
     }
     f.balls[k].hopper = true;
+    let t = f.t;
     let s = &mut f.brain.glock[k];
     s.ready = true;
+    s.free = t;
     s.side = 1.0;
 }
 
@@ -336,7 +357,7 @@ fn driven(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
     b.grabbed
         || b.pinned
-        || b.air
+        || (b.air && !hops(f, o))
         || b.walking
         || b.smashed > 0.0
         || b.shadow > 0.0
@@ -345,6 +366,12 @@ fn driven(f: &Fight, o: usize) -> bool {
         || b.strut.is_some()
         || b.dive.is_some()
         || rewinding(f, o)
+}
+
+/// Whether fighter `o` leaves the floor in a BASSOON's hop this very moment. It hops on every beat, so a special could never take
+/// hold of it otherwise: it is taken before it has gone anywhere.
+fn hops(f: &Fight, o: usize) -> bool {
+    f.tiptoe.hop[o].is_some_and(|h| h.kind < 2 && h.t0 + 1e-6 >= f.t)
 }
 
 /// Whether nothing can hit fighter `o` where it is: rewinding, sunk in a shadow, smashed flat, in a swan's flight or a dive.
@@ -469,6 +496,10 @@ fn start(f: &mut Fight, k: usize, which: Special) {
     ready(f, k);
     f.brain.glock[k].wait = None;
     break_off(f, k, 1);
+    if hops(f, 1 - k) {
+        f.tiptoe.hop[1 - k] = None;
+        f.balls[1 - k].air = false;
+    }
     match which {
         Special::Bells => bells::start(f, k),
         Special::Joust => joust::start(f, k),
@@ -623,8 +654,8 @@ struct Fit<'a> {
     loose: bool,
     /// The side it should come from this time.
     side: f64,
-    /// Which phrase this is: it shifts the grid of spots tried, so the bars do not always lie in the same places.
-    shift: f64,
+    /// It shifts the grid of spots tried (each part -0.5 to 0.5 of a step), so the bars do not always lie in the same places.
+    shift: V2,
 }
 
 impl Fit<'_> {
@@ -687,16 +718,12 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
     let lim = 2.15_f64.min(fit.a - 0.85);
     let step = 2.0 * lim / f64::from(GRID - 1);
     let sight = unit(geom::sub(fit.foe, fit.me));
-    let shift = [
-        (fit.shift * 0.618_034).fract() - 0.5,
-        (fit.shift * 0.754_878).fract() - 0.5,
-    ];
     let spots: Vec<V2> = (0..GRID * GRID)
         .map(|i| {
             inside(
                 [
-                    -lim + step * (f64::from(i % GRID) + 0.8 * shift[0]),
-                    -lim + step * (f64::from(i / GRID) + 0.8 * shift[1]),
+                    -lim + step * (f64::from(i % GRID) + 0.8 * fit.shift[0]),
+                    -lim + step * (f64::from(i / GRID) + 0.8 * fit.shift[1]),
                 ],
                 lim,
             )
@@ -930,14 +957,16 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
             return;
         }
     }
-    if f.rules.edition() >= 2 && due(f, k) && may(f, k) {
-        // the special that is due starts on this beat
+    // the special that is due starts on this beat; if it could not after all on the last one, it holds nothing up
+    let soon = f.rules.edition() >= 2 && due(f, k) && may(f, k);
+    if soon && !f.brain.glock[k].hoped {
+        f.brain.glock[k].hoped = true;
         return;
     }
+    f.brain.glock[k].hoped = false;
     let at = kb.rem_euclid(4);
     if held(f, k)
         || f.t < f.brain.glock[k].calm
-        || f.balls[k].boost > STEADY
         || f.winner.is_some()
         || special(f, k)
         || f.brain.glock[k].phrase.is_some()
@@ -945,7 +974,41 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     {
         return;
     }
-    cue(f, k, at == 2, None);
+    let firm = f.t > f.brain.glock[k].free + GRIT * f.rules.beat;
+    if (firm || f.balls[k].boost <= STEADY) && (cue(f, k, at == 2, None) || shove(f, k)) && firm {
+        f.brain.glock[k].firm = true;
+        f.balls[k].boost = 0.0;
+    }
+}
+
+/// They lean on it, so close that no way leads past them: the mallet taps them there and then, and it bounces off them, onto a
+/// bar behind it and back into them. Says whether they stand near enough for that.
+fn shove(f: &mut Fight, k: usize) -> bool {
+    let o = 1 - k;
+    let gap = geom::sub(f.balls[o].p, f.balls[k].p);
+    if geom::norm(gap) > REACH + 0.06 || f.balls[o].held || gone(f, o) {
+        return false;
+    }
+    let (t, way) = (f.t, unit(gap));
+    f.brain.glock[k].phrase = Some(Phrase {
+        kind: Kind::Front,
+        short: true,
+        t0: t,
+        t_shot: t,
+        t_hit: t + f.rules.beat,
+        tings: Vec::new(),
+        rung: 0,
+        taps: Vec::new(),
+        tapped: 0,
+        leg: None,
+        way,
+        drawn: 0.0,
+        dodged: false,
+        turned: false,
+        again: 0,
+    });
+    strike(f, k, way, true, true);
+    true
 }
 
 /// Cues a phrase: the bars are chosen and tip up, and it starts to draw back. A `short` one has two beats, not three.
@@ -966,6 +1029,7 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         f.rules.a - radius(f, o) - 0.05,
     );
     let gap = geom::norm(geom::sub(f.balls[o].p, me));
+    let shift = [f.rng.uniform(-0.5, 0.5), f.rng.uniform(-0.5, 0.5)];
     let s = &f.brain.glock[k];
     let (level, side) = (f.balls[k].level, s.side);
     let count = s.phrases - usize::from(since.is_some());
@@ -979,7 +1043,7 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         kind: Kind::Front,
         loose: false,
         side,
-        shift: count as f64,
+        shift,
     };
     let extra = (level - 1).clamp(0, 2) as usize;
     let tings = if short { 2 } else { 2 + extra };
@@ -1389,6 +1453,7 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
             Kind::Every => (DMG_EVERY, KNOCK_EVERY, "ricochet"),
         }
     };
+    let dmg = dmg * f.rng.uniform(1.0 - SWING, 1.0 + SWING);
     // the way it was thrown counts more than where the two happen to touch
     let push = unit(geom::add(geom::scale(way, 0.65), geom::scale(away, 0.35)));
     if f.damage(k, o, dmg, how, at, 0) {
@@ -1401,6 +1466,7 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
     let hits = s.hits;
     if last || early {
         s.t_hit = Some(t);
+        s.free = t;
     }
     f.ev(
         "gr_hit",
@@ -1478,6 +1544,13 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     let (t, beat) = (f.t, f.rules.beat);
     f.balls[k].resting = true;
     f.balls[k].guard = if tower::on(f, k) { tower::GUARD } else { FRAIL };
+    let s = &mut f.brain.glock[k];
+    s.firm &= s.phrase.is_some();
+    let b = &mut f.balls[k].boost;
+    if s.firm && *b > s.boost {
+        *b = s.boost.max(*b * FIRM);
+    }
+    s.boost = *b;
     if f.balls[k].air && !special(f, k) {
         // the engine lets a knock's boost fade only on the ground
         let b = &mut f.balls[k];
@@ -1523,6 +1596,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             // over: a while before the next, and the horses ride off before the ball plays on
             let s = &mut f.brain.glock[k];
             s.t_done = Some(t);
+            s.free = t;
             s.calm = t + if rode { RIDE_OFF * beat } else { 0.0 };
         }
     }

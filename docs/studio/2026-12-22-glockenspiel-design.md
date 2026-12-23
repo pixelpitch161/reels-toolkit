@@ -68,7 +68,7 @@ Hit kinds: `ricochet`, `tap` (a rally's), `bar` (ringing steel touched), `stamp`
 
 ## Rules between the moves
 - One special at a time, four beats of breath between two (`BREATH`), half a beat after a phrase's last hit; one that is due while the enemy cannot be taken hold of waits up to eight beats (also while a Euphonium changes places).
-- The ricochet rests during a special and for two beats after a JOUST (the horses ride off first). The bars of the ring drop flat when a special needs the floor.
+- The ricochet rests during a special and for two beats after a JOUST (the horses ride off first). Bars it had not struck yet fall flat and dead when a special breaks a phrase off.
 - After RING THE BELL four bars from the tower lie ringing: the next phrase is EVERY BAR.
 
 ## Roster

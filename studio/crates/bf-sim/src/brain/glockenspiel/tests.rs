@@ -83,7 +83,7 @@ fn plans_fit_the_ring_and_are_mirror_true() {
                     kind: Kind::Front,
                     loose: false,
                     side: 1.0,
-                    shift: f64::from(i),
+                    shift: [(g(i) + g(j)) / 9.2, (g(i) - g(j)) / 9.2],
                 };
                 let at = beats(n, false);
                 let legs: Vec<f64> = (0..=n)
@@ -329,4 +329,68 @@ fn a_carried_enemy_stays_in_hand_and_the_bars_have_room() {
     println!("{carried} steps in hand, {own} specials broken off");
     assert!(carried > 5000);
     assert!(own <= 2, "{own} specials broken off");
+}
+
+/// Enemies that never leave it alone (a hopper that stomps on every beat, one that leans on it, a big one that steps on it): it
+/// digs in, shoves them, and its specials catch them, so it never stands helpless for long.
+#[test]
+fn nobody_keeps_it_from_acting() {
+    let mut shoves = 0;
+    for foe in ["BASSOON", "ELECTRIC", "CONTRABASS"] {
+        let mut specials = 0;
+        for seed in 1..=6 {
+            let p = pair(foe);
+            let mut setup = rework(&p, seed);
+            setup.rules.dmg_scale = 0.45;
+            let rec = crate::run(&setup, true).expect("the fight runs");
+            let end = rec.t_ko.unwrap_or(60.0);
+            let mut last = 3.5;
+            let mut was = "";
+            for e in rec.events.iter().take_while(|e| e.t <= end) {
+                if e.fields.first() != Some(&Value::Int(0)) {
+                    continue;
+                }
+                specials += usize::from(["gm_start", "gj_start", "gh_start"].contains(&e.kind.as_ref()));
+                // a hit that comes of no flight: a shove
+                shoves += usize::from(e.kind == "gr_hit" && was != "gr_fly" && was != "gr_ting" && was != "hit");
+                if ["gr_hit", "gr_miss", "gr_ting"].contains(&e.kind.as_ref())
+                    || e.kind.starts_with("gm_")
+                    || e.kind.starts_with("gj_")
+                    || e.kind.starts_with("gh_")
+                {
+                    assert!(
+                        e.t - last < 7.0,
+                        "{foe} seed {seed}: nothing from {last:.1} to {:.1}",
+                        e.t
+                    );
+                    last = e.t;
+                }
+                if e.kind.starts_with("gr_") && e.kind != "gr_drop" && e.kind != "gr_sink" {
+                    was = e.kind.as_ref();
+                }
+            }
+        }
+        assert!(specials >= 9, "{foe}: {specials} specials in six fights");
+    }
+    assert!(shoves > 0, "it never shoved anyone");
+}
+
+/// Two seeds of the same pair do not lay the same bars.
+#[test]
+fn no_two_fights_are_alike() {
+    let first = |seed: u64| {
+        let p = pair("PIANO");
+        let mut f = testing::fight(&rework(&p, seed), false);
+        let mut sched = Schedule::new(&mut f);
+        while seen(&f.events, "gr_plan").is_empty() {
+            sched.step(&mut f);
+        }
+        seen(&f.events, "gr_plan")[0].fields.clone()
+    };
+    let plans: Vec<_> = (1..=5).map(first).collect();
+    for i in 0..plans.len() {
+        for j in 0..i {
+            assert_ne!(plans[i], plans[j], "seeds {} and {}", j + 1, i + 1);
+        }
+    }
 }

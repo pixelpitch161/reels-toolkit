@@ -1,11 +1,11 @@
 format = 2
 app_version = "0.1.0"
-fighters = ["GLOCKENSPIEL", "VIOLIN"]
+fighters = ["GLOCKENSPIEL", "TRUMPET"]
 arena = "ring"
-handicap = [0.5, 1.0]
-dmg_scale = 1.0
+handicap = [1.0, 1.0]
+dmg_scale = 0.45
 tempo_bpm = 140.0
-seed = 3
+seed = 14
 
 [pair_rules]
 rework = 2
@@ -28,6 +28,7 @@ music_seed = 1
 [music.solos]
 
 [music.title_hits]
+"TRUMPET" = [62, 69, 74]
 
 [music.mix]
 
