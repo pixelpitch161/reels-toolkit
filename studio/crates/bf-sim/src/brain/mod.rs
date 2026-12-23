@@ -16,6 +16,7 @@
 pub mod alto;
 pub mod alto_clarinet;
 pub mod baritone;
+pub mod bdrum;
 pub mod bflute;
 pub mod blocks;
 pub mod boboe;
@@ -207,6 +208,8 @@ pub struct State {
     pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
+    pub bdrum: [bdrum::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
     pub timpani: [timpani::State; 2],
 }
@@ -246,6 +249,7 @@ impl State {
             cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
         }
     }
