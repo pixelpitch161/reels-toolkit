@@ -105,6 +105,28 @@ fn a_strike_is_the_record() {
     }
 }
 
+/// A charge that an attack left on a ball ends as it goes off, in a later turn, or with its ball: not with another blow of
+/// the turn that left it, the note of a chord or a second shot.
+#[test]
+fn a_charge_lasts_until_it_goes_off() {
+    let (mut left, mut struck_again) = (0, 0);
+    for m in MATCHES.iter() {
+        for (k, turn) in m.turns.iter().enumerate() {
+            for st in turn.status.iter().filter(|st| st.what == StatusKind::Pending) {
+                let on_it = |t: &&bf_barfight::Hit| t.ball == st.ball && t.t >= st.t;
+                let goes = (m.turns[k..].iter().flat_map(|t| &t.hits).filter(on_it))
+                    .find(|h| h.popped || h.kind == HitKind::GoesOff && h.from_turn == turn.n)
+                    .map(|h| h.t);
+                let end = scene::ends(m, k, st.ball, Wear::Left, st.t).map(|(t, _)| t);
+                assert_eq!(end, goes, "{}, turn {}", name(m), turn.n);
+                left += 1;
+                struck_again += turn.hits.iter().filter(on_it).filter(|h| h.t > st.t).count();
+            }
+        }
+    }
+    assert!(left > 20 && struck_again > 0, "{left} charges, {struck_again} blows after them in their own turn");
+}
+
 /// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on (in
 /// every other match with a wave).
 #[test]

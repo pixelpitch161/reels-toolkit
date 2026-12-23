@@ -355,7 +355,7 @@ impl Lamp {
             None => (State::rest(base), seen),
         };
         let next = now.map_or(0, |k| k + 1);
-        if let Some(turn) = m.turns.get(next).filter(|turn| turn.ball.is_some()) {
+        if let Some(turn) = m.turns.get(next) {
             let k = ease((p - (turn.t_aim - beat)) / (0.83 * beat));
             if k > 0.0 {
                 let (to, at) = moment(d, base, next, turn.t_aim);
@@ -530,11 +530,14 @@ fn moment(d: &Draw, base: &Mood, k: usize, p: f64) -> (State, (f64, f64)) {
     let (m, beat) = (d.m(), d.bar() / 4.0);
     let turn = &m.turns[k];
     let s = turn.side.index();
+    let late = lasts(m.turns.len(), Some(k), |k| m.turns[k].t_aim, p, beat);
+    let red = |state: State| state.to(state.last_orders(), late);
     let Some((from, to)) = between(d, turn) else {
-        // nobody shoots: the lamp stays where the turn before left it
+        // nobody shoots (a charge has popped the ball whose turn it was): the lamp stays where the turn before left it,
+        // and the last orders' red stays with it
         let before = m.turns[..k].iter().rev().find_map(|turn| between(d, turn));
         let at = before.map_or((d.view.0, d.view.1), |(_, to)| to);
-        return (State::rest(base), at);
+        return (red(State::rest(base)), at);
     };
     let col = d.color(turn.side);
     let (aims, hits) = match &turn.play {
@@ -554,9 +557,7 @@ fn moment(d: &Draw, base: &Mood, k: usize, p: f64) -> (State, (f64, f64)) {
         state.cone[3] = lerp(state.cone[3], OPEN_CONE.1, opened);
         state.cone[4] = lerp(state.cone[4], 1.0, opened);
     }
-    let late = lasts(m.turns.len(), Some(k), |k| m.turns[k].t_aim, p, beat);
-    state = state.to(state.last_orders(), late);
-    (state, on_way(from, to, u))
+    (red(state), on_way(from, to, u))
 }
 
 /// How far the last orders have come at the picture's time `p`, in the turn `now` of `n` turns, the turn `k` aiming at

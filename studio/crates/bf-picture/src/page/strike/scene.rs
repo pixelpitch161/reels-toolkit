@@ -725,7 +725,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
 
 /// When what the ball `ball` was given at `t0` in the turn `k` ends, and the way the blow that ended it drove, if one
 /// did.
-fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
+pub(super) fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
     let over = |s: StatusKind| {
         matches!(
             (what, s),
@@ -747,7 +747,8 @@ fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, O
     };
     let n = m.turns[k].n;
     let end = match what {
-        Wear::Left => hit(&|h| h.from_turn == n && h.t > t0).map(|h| (h.t, way(h))),
+        // (a chord's note or a second shot of that very turn is not the charge going off)
+        Wear::Left => hit(&|h| h.from_turn == n && h.kind == HitKind::GoesOff).map(|h| (h.t, way(h))),
         Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
         _ => by_status.map(|t| (t, None)),
     };

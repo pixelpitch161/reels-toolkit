@@ -335,7 +335,7 @@ impl BarPicture {
             .find(|turn| t >= turn.t_one + stop && t < turn.t_one + 2.0 * stop && camera::lands(turn))
             .map_or_else(
                 || picture_time(&self.m, t),
-                |turn| turn.t_one + 2.0 * (t - turn.t_one - stop),
+                |turn| turn.t_one + 2.0 * (t - turn.t_one - stop).max(0.0),
             )
     }
 

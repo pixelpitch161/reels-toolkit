@@ -1419,9 +1419,13 @@ fn ko_steps(pic: &BarPicture, every: bool) -> [(u32, f64, f64, f64); 2] {
     })
 }
 
-/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells), but for one by a
-/// trap as the next turn starts (CORNET v ENGLISH HORN), at which the lamp's light breaks out in one frame.
-const BRIGHTEST: [(&str, &str); 2] = [("TROMBONE", "MELLOPHONE"), ("SOPRANO SAX", "ENGLISH HORN")];
+/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells), and one by a trap
+/// as the next turn starts.
+const BRIGHTEST: [(&str, &str); 3] = [
+    ("TROMBONE", "MELLOPHONE"),
+    ("SOPRANO SAX", "ENGLISH HORN"),
+    ("CORNET", "ENGLISH HORN"),
+];
 /// The most the screen's mean luma may move from one frame to the next at a K.O., levels, and the most of the screen
 /// that may brighten by 20 levels at once: under a flash.
 const NO_FLASH: (f64, f64) = (18.0, 0.33);
