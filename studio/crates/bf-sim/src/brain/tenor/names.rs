@@ -6,27 +6,47 @@
 const LEFT: &[(&str, &[&str])] = &[
     ("ACCORDION", &["ACORDION", "ACORDON", "ACORON", "ACORN"]),
     ("ACOUSTIC", &["COUSTIC", "OUSTIC", "OUSTI", "OUST"]),
-    ("ALTO CLARINET", &["ALO CLARINET", "AL CLARINET", "AL CLARNET", "AL CLARET"]),
+    (
+        "ALTO CLARINET",
+        &["ALO CLARINET", "AL CLARINET", "AL CLARNET", "AL CLARET"],
+    ),
     ("ALTO SAX", &["ALT SAX", "AL SAX", "A SAX"]),
     ("BAGPIPES", &["BAGPIES", "AGPIES", "APIES", "APES"]),
     ("BARI SAX", &["BAR SAX", "BAR AX", "BAR X"]),
     ("BARITONE HORN", &["BARIONE HORN", "BARONE HORN", "BARON HORN"]),
-    ("BASS CLARINET", &["BASS CLARINE", "BASS LARINE", "BASS LAINE", "BASS LINE"]),
+    (
+        "BASS CLARINET",
+        &["BASS CLARINE", "BASS LARINE", "BASS LAINE", "BASS LINE"],
+    ),
     ("BASS DRUM", &["BASS RUM", "BASS UM"]),
     ("BASS FLUTE", &["BASS FLUE", "BASS FLU"]),
     ("BASS GUITAR", &["BASS GUTAR", "BASS GUTA", "BASS GUT"]),
     ("BASS OBOE", &["BASS OBE"]),
     ("BASS RECORDER", &["BASS REORDER", "BASS EORDER", "BASS ORDER"]),
     ("BASS SAX", &["BASS AX", "BASS A", "BASS"]),
-    ("BASS TROMBONE", &["BASS TOMBONE", "BASS TOMBNE", "BASS TOMBE", "BASS TOMB"]),
+    (
+        "BASS TROMBONE",
+        &["BASS TOMBONE", "BASS TOMBNE", "BASS TOMBE", "BASS TOMB"],
+    ),
     ("BASS TRUMPET", &["BASS RUMPET", "BASS UMPET", "BASS MPET", "BASS PET"]),
     ("BASSOON", &["BASOON", "BSOON", "SOON"]),
     ("CELLO", &["ELLO", "ELO", "LO"]),
     ("CIMBASSO", &["CIMBASO", "CIMBAO", "CIBAO", "CIAO"]),
     ("CLARINET", &["CLARNET", "CLARET"]),
-    ("CONTRA-ALTO CL.", &["CNTRA-ALTO CL.", "CTRA-ALTO CL.", "CTR-ALTO CL.", "CTR-ALT CL."]),
+    (
+        "CONTRA-ALTO CL.",
+        &["CNTRA-ALTO CL.", "CTRA-ALTO CL.", "CTR-ALTO CL.", "CTR-ALT CL."],
+    ),
     ("CONTRABASS", &["CONRABASS", "CONABASS", "CONBASS", "ONBASS"]),
-    ("CONTRABASS CLARINET", &["CONTRABASS CLARNET", "CONTRABASS CLARET", "CONTRABASS CARET", "CONTRABASS CART"]),
+    (
+        "CONTRABASS CLARINET",
+        &[
+            "CONTRABASS CLARNET",
+            "CONTRABASS CLARET",
+            "CONTRABASS CARET",
+            "CONTRABASS CART",
+        ],
+    ),
     ("CONTRABASSOON", &["CONRABASSOON", "CONABASSOON", "CONBASSOON"]),
     ("CORNET", &["CORNE", "CORN"]),
     ("DRUMS", &["DRUM", "DUM", "UM"]),
@@ -52,7 +72,15 @@ const LEFT: &[(&str, &[&str])] = &[
     ("SOPRANO SAX", &["SOPRNO SAX", "SOPRO SAX", "SPRO SAX", "PRO SAX"]),
     ("SOPRILLO SAX", &["SOPRILL SAX", "SPRILL SAX", "SPILL SAX", "PILL SAX"]),
     ("SOUSAPHONE", &["SOUAPHONE", "SOUPHONE", "SOUPONE"]),
-    ("SUB-CONTRABASS SAX", &["SUB-CONTRABAS SAX", "SUB-CONTRABA SAX", "SUB-CONTRAB SAX", "SUB-CONTRA SAX"]),
+    (
+        "SUB-CONTRABASS SAX",
+        &[
+            "SUB-CONTRABAS SAX",
+            "SUB-CONTRABA SAX",
+            "SUB-CONTRAB SAX",
+            "SUB-CONTRA SAX",
+        ],
+    ),
     ("SYNTH", &["SYTH", "STH", "SH"]),
     ("TARGET DUMMY", &["TARGET DUMY", "TARGET DUM"]),
     ("TENOR SAX", &["TENO SAX", "TEN SAX"]),
@@ -135,7 +163,10 @@ mod tests {
         for (name, l) in LEFT {
             for now in *l {
                 for word in now.split([' ', '-']) {
-                    assert!(!["TRUMP", "ASS", "CLINT", "HOR", "TIT", "CUM"].contains(&word), "{name}: {now}");
+                    assert!(
+                        !["TRUMP", "ASS", "CLINT", "HOR", "TIT", "CUM"].contains(&word),
+                        "{name}: {now}"
+                    );
                 }
             }
         }

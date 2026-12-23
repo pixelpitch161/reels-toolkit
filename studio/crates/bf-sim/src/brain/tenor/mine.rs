@@ -13,8 +13,8 @@
 use bf_core::event::Value;
 
 use super::{
-    REACH_BAR, State, TUNE, View, Want, ang, fling, free, fv, go, halt, inside, iv, keep, next, now, stopped,
-    stow, strip, unit, when,
+    REACH_BAR, State, TUNE, View, Want, ang, fling, free, fv, go, halt, inside, iv, keep, next, now, stopped, stow,
+    strip, unit, when,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -53,7 +53,11 @@ enum Stage {
     /// At the bar since `grab`; how many of the steps (grab, screws, rip, bonks) are done.
     At { grab: f64, done: usize },
     /// After them with it since beat `n0`; `wind`: the blow lands then, from that side.
-    Swing { n0: f64, blow: usize, wind: Option<(f64, f64)> },
+    Swing {
+        n0: f64,
+        blow: usize,
+        wind: Option<(f64, f64)>,
+    },
     /// Both have an end.
     Grip {
         t0: f64,
@@ -126,7 +130,9 @@ fn plant(f: &mut Fight, k: usize, p: V2) {
 }
 
 pub(super) fn step(f: &mut Fight, k: usize) {
-    let Some(mut s) = f.brain.tenor[k].mine.take() else { return };
+    let Some(mut s) = f.brain.tenor[k].mine.take() else {
+        return;
+    };
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
     let due = |t1: f64| t + 1e-9 >= t1;

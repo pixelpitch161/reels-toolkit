@@ -487,11 +487,7 @@ fn losses(f: &mut Fight, k: usize) {
             }
             l => {
                 done = l.take();
-                *l = Some(Loss {
-                    t0: t,
-                    t1: t,
-                    hp: took,
-                });
+                *l = Some(Loss { t0: t, t1: t, hp: took });
             }
         }
     } else if s.loss.is_some_and(|l| t - l.t1 >= RUN_GAP) {
@@ -526,7 +522,10 @@ pub(super) fn halt(f: &mut Fight, k: usize) {
     if matches!(s.act, Act::Bite { .. }) {
         f.ev("tn_let", k as i64, Vec::<Value>::new());
         f.brain.tenor[k].turn += 1;
-    } else if matches!(s.act, Act::Reach { .. } | Act::Wind { .. } | Act::Stare { .. } | Act::Stuck { .. }) {
+    } else if matches!(
+        s.act,
+        Act::Reach { .. } | Act::Wind { .. } | Act::Stare { .. } | Act::Stuck { .. }
+    ) {
         f.ev("tn_break", k as i64, Vec::<Value>::new());
     }
     f.brain.tenor[k].act = Act::Free;
@@ -623,11 +622,7 @@ fn reach(f: &mut Fight, k: usize, l: Lying, tries: u8) {
     let wait = (run.max(l.lands - f.t) / f.rules.beat).max(0.3);
     let t1 = when(f, next(f, wait) as f64);
     f.brain.tenor[k].act = Act::Reach { id: l.id, t1, tries };
-    f.ev(
-        "tn_reach",
-        k as i64,
-        vec![iv(l.id), fv(l.at[0]), fv(l.at[1]), fv(t1)],
-    );
+    f.ev("tn_reach", k as i64, vec![iv(l.id), fv(l.at[0]), fv(l.at[1]), fv(t1)]);
 }
 
 /// It has something new in its beak: what it does with it first, and the stare. `rest` is how many beats it is busy
@@ -732,7 +727,12 @@ fn strike(f: &mut Fight, k: usize, n0: i64) {
     // it sends them to the nearer rope, now and then to the other side
     let u = unit(geom::sub(aim, me));
     let w = perp(u);
-    let gap = |s: f64| room(f, geom::add(aim, geom::add(geom::scale(w, 1.2 * s), geom::scale(u, 0.6))));
+    let gap = |s: f64| {
+        room(
+            f,
+            geom::add(aim, geom::add(geom::scale(w, 1.2 * s), geom::scale(u, 0.6))),
+        )
+    };
     let near = if gap(1.0) < gap(-1.0) { 1.0 } else { -1.0 };
     let same = f.brain.tenor[k].side;
     let side = if f.rng.random() < 0.3 { -same } else { near };
@@ -1150,10 +1150,7 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) {
 
 /// Goes to `to`, at `pace`, and stands there.
 pub(super) fn go(v: &View, to: V2, pace: f64) -> Want {
-    let gap = geom::sub(
-        [clamp(to[0], -v.lim, v.lim), clamp(to[1], -v.lim, v.lim)],
-        v.me,
-    );
+    let gap = geom::sub([clamp(to[0], -v.lim, v.lim), clamp(to[1], -v.lim, v.lim)], v.me);
     let d = geom::norm(gap);
     Want {
         dir: if d > 0.04 { unit(gap) } else { v.u },

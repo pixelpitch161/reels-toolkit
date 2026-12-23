@@ -6,7 +6,9 @@
 //!
 //! Events: `tn_kids`, `tn_peep`, `tn_bang`, `tn_charge`, `tn_ram`, `tn_home`. Hit: `ram`.
 
-use super::{State, TUNE, ang, clamp, dirv, fling, fv, halt, inside, iv, next, on_beat, room, stopped, stow, unit, when};
+use super::{
+    State, TUNE, ang, clamp, dirv, fling, fv, halt, inside, iv, next, on_beat, room, stopped, stow, unit, when,
+};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
@@ -77,7 +79,11 @@ pub fn start(f: &mut Fight, k: usize) {
         pass: 0,
         path: vec![foe],
     });
-    f.ev("tn_kids", k as i64, vec![iv(n), fv(bang), fv(bang + 3.0 * f.rules.beat)]);
+    f.ev(
+        "tn_kids",
+        k as i64,
+        vec![iv(n), fv(bang), fv(bang + 3.0 * f.rules.beat)],
+    );
 }
 
 /// Where the gosling `i` of the line is on the enemy's path, if the path is that long yet.
@@ -96,7 +102,9 @@ fn place(path: &[V2], i: i64) -> Option<V2> {
 }
 
 pub(super) fn step(f: &mut Fight, k: usize) {
-    let Some(mut s) = f.brain.tenor[k].kids.take() else { return };
+    let Some(mut s) = f.brain.tenor[k].kids.take() else {
+        return;
+    };
     let o = 1 - k;
     let (t, beat, dt) = (f.t, f.rules.beat, f.rules.dt);
     let (me, foe) = (f.balls[k].p, f.balls[o].p);

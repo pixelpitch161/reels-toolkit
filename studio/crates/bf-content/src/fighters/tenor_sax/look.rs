@@ -1090,7 +1090,9 @@ impl Look for TenorSaxLook {
     }
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
-        self.goose.as_ref().map_or_else(Vec::new, |g| g.before_rings(p, f, depth))
+        self.goose
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.before_rings(p, f, depth))
     }
 
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {

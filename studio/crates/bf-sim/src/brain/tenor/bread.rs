@@ -63,7 +63,9 @@ pub fn start(f: &mut Fight, k: usize) {
 }
 
 pub(super) fn step(f: &mut Fight, k: usize) {
-    let Some(mut s) = f.brain.tenor[k].bread.take() else { return };
+    let Some(mut s) = f.brain.tenor[k].bread.take() else {
+        return;
+    };
     let o = 1 - k;
     let beat = f.rules.beat;
     let x = (f.t + 1e-9 - s.t0) / beat;
