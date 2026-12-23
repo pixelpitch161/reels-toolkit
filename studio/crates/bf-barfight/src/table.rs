@@ -2615,7 +2615,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: None,
+                how: Some(Manner::Splashes),
             },
         ],
         power: 1.0,

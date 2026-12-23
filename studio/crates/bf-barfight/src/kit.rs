@@ -117,7 +117,8 @@ pub enum Trick {
 pub enum Manner {
     /// Its second shot flies the first one's way mirrored.
     Mirrored,
-    /// Its second shot splashes over the balls round the one it hits.
+    /// Its second shot splashes over the balls round the one it hits; a crash's own splash reaches as far as what falls is
+    /// wide.
     Splashes,
     /// It tears the cover out of its whole lane.
     Ploughs,
@@ -133,7 +134,7 @@ pub enum Manner {
     OverAll,
     /// Its beats go round the balls it reaches, one each in turn.
     DealtOut,
-    /// Each blow falls on the nearest other enemy that still stands.
+    /// Each blow falls on the nearest other enemy that still stands, and the last one does not pop the last ball but one.
     Walks,
 }
 
