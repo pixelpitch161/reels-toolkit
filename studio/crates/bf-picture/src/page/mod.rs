@@ -20,8 +20,11 @@
 //!   and the drink it has lost, soaked into the page.
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
 //!   ink the lit page stands up, bevels and casts shadows from.
-//! - `mood` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]) and the lit page: one frame's world, lit
-//!   per pixel with the desk round it and the floating balls' shadows close under them.
+//! - `mood`, `lamp` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]), what the lamp does over a match, and
+//!   the lit page: one frame's world, lit per pixel with the place round it and the floating balls' shadows close under
+//!   them.
+//! - `place`: the counter of the soda bar the page lies on: its boards, the bottles behind it, the tube of neon along its
+//!   edge, and what stands and lies before the page.
 //! - `world`: the Boxing look kit ([`crate::boxlook`]) draws the frame: the lit page as its backdrop, every ball one of
 //!   its glass balls with the fighter's instrument in it, what lives on the page over them, then Boxing's glows, bloom,
 //!   grade, vignette and scrim ([`BarPicture::lit`]), all seen through the kit's view of the follow cam
@@ -65,6 +68,7 @@ pub mod camera;
 mod cards;
 mod glass;
 mod hud;
+mod lamp;
 mod letters;
 mod lit;
 pub mod looks;
@@ -73,6 +77,7 @@ mod mood;
 mod paint;
 pub mod paper;
 mod photo;
+mod place;
 mod pose;
 pub mod preview;
 mod relief;
@@ -81,6 +86,7 @@ mod skin;
 mod specials;
 mod spill;
 pub mod strike;
+mod strings;
 mod world;
 
 #[cfg(test)]
@@ -91,7 +97,7 @@ mod tests;
 pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
 pub use self::cards::OpeningTimes;
 pub use self::looks::{Glyph, ShotLook, Trail, shot_look};
-pub use self::mood::{MOOD, MOOD_A, MOOD_B, Mood};
+pub use self::mood::{MOOD, Mood};
 pub use self::paper::{DESK, INK, PAPER};
 
 /// A requested fight's hooks as the cards draw them: who asked for the fight, their comment and their pick, and what
@@ -249,7 +255,8 @@ impl BarPicture {
         )?;
         let keys = cam_plan(&m);
         // printed bare: the cover stands on it in relief
-        let paper = paper::Paper::new(m.seed, &[]);
+        let spots: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
+        let paper = paper::Paper::new(m.seed, &m.cover, &spots, false);
         let bites = bites::Bites::new(&m);
         let lives = balls::Lives::new(&m);
         let scene = Scene {
