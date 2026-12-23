@@ -657,6 +657,12 @@ pub trait Look: Send + Sync {
         0.0
     }
 
+    /// Opt-in: side banners (N4) for a move that is no special, `(from, to, name)`: none by default. BASS DRUM: KICK DRUM, its standard
+    /// attack, is named once, at the first kick.
+    fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        Vec::new()
+    }
+
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
     /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
     fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
