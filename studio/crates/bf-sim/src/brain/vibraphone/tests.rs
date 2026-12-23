@@ -261,7 +261,8 @@ fn the_vibe_check_counts_what_was_passed() {
         for (e, at) in heaves.iter().zip(plate::HEAVE) {
             assert!((e.t - t0 - at * f.rules.beat).abs() < 0.02);
         }
-        let passed = heaves.iter().filter(|e| e.i(4) != 0).count();
+        // (a stroke that slips makes no plate move, so there is nothing to pass)
+        let passed = heaves.iter().filter(|e| matches!(e.i(4), 1 | 2)).count();
         let verdict = seen(&f.events, "vp_verdict")[0].i(3) as usize;
         assert_eq!(verdict, passed, "{other}");
         told[verdict] += 1;

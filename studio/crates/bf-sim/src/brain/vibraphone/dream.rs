@@ -52,7 +52,8 @@ const REST: f64 = 8.0;
 #[derive(Clone, Debug)]
 pub struct Dream {
     t0: f64,
-    /// Where both stood when it began.
+    /// Where both stood when it began (the Vibraphone, the enemy), and where they are held: inside the ropes, apart.
+    was: [V2; 2],
     me: V2,
     foe: V2,
     popped: bool,
@@ -64,9 +65,24 @@ pub struct Dream {
 /// Starts it, on the bar's first beat.
 pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (super::on_beat(f, k), f.rules.beat);
-    let (me, foe) = (f.balls[k].p, f.balls[1 - k].p);
+    let was = [f.balls[k].p, f.balls[1 - k].p];
+    // (whoever has just been pressed into the ropes comes back in, and the other one makes room)
+    let foe = super::inside(was[1], f.rules.a - radius(f, 1 - k));
+    let mut me = super::inside(was[0], f.rules.a - radius(f, k));
+    let apart = radius(f, 0) + radius(f, 1) + 0.02;
+    let gap = geom::sub(me, foe);
+    if geom::norm(gap) < apart {
+        let way = if geom::norm(gap) > 1e-6 {
+            gap
+        } else {
+            geom::scale(foe, -1.0)
+        };
+        let way = geom::scale(way, apart / geom::norm(way).max(1e-6));
+        me = super::inside(geom::add(foe, way), f.rules.a - radius(f, k));
+    }
     f.brain.vibraphone[k].dream = Some(Dream {
         t0: t,
+        was,
         me,
         foe,
         popped: false,
@@ -76,8 +92,8 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     });
     f.balls[1 - k].slow = 0.0;
     f.balls[1 - k].boost = 0.0;
-    take_whole(f, k, foe);
-    carry_me(f, k, me);
+    take_whole(f, k, was[1]);
+    carry_me(f, k, was[0]);
     f.ev("vb_tune", k as i64, vec![fv(t), fv(beat)]);
 }
 
@@ -106,7 +122,8 @@ fn player(i: usize) -> V2 {
 /// Where the enemy, the Vibraphone and the enemy's height are `since` beats after the start.
 fn staged(d: &Dream, since: f64) -> (V2, V2, f64) {
     if since < POP {
-        return (d.foe, d.me, 0.0);
+        let u = smooth(since / 0.6);
+        return (lerp(d.was[1], d.foe, u), lerp(d.was[0], d.me, u), 0.0);
     }
     // the stop before, and the one after
     let next = TUNE_OF.iter().position(|n| since < n.0);
