@@ -7,6 +7,9 @@
 //! CONSTRICT is a creak that tightens under a low note bent up into pitch, then a note that swells a semitone higher
 //! on every squeeze. THE SERPENT is announced by a flutter-tongued growl and arrives on the opening of the Dies irae
 //! in bare low octaves.
+//!
+//! All of that is its first form. The second (the most famous snake in the world: WHIPLASH, FORBIDDEN FRUIT, SNAKE, BAD HAIR DAY,
+//! and how it wins and loses) is in [`form2`].
 
 use bf_core::dmath;
 use bf_core::harmony::HarmonyError;
@@ -19,16 +22,17 @@ use bf_sound::traits::{Bed, Played, Sound};
 
 use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique};
 
+use super::sound_form2 as form2;
 use super::state;
 use super::voice::{self, Art};
 
 /// The name the part's errors carry.
-const H: &str = "OPHICLEIDE";
+pub(super) const H: &str = "OPHICLEIDE";
 
 /// The Dies irae's opening, in semitones from the home note: the first eight notes of the chant.
 const CHANT: [i32; 8] = [3, 2, 3, 0, 2, -2, 0, 0];
 
-fn bad(e: HarmonyError) -> MusicError {
+pub(super) fn bad(e: HarmonyError) -> MusicError {
     MusicError::new(H, e.to_string())
 }
 
@@ -94,8 +98,13 @@ impl OphicleideSound {
         OphicleideSound { k }
     }
 
+    /// Whether this is the most famous snake in the world.
+    fn snake(&self, ctx: &MusicCtx) -> bool {
+        ctx.rec.form(self.k) >= 2
+    }
+
     /// A little to its own side.
-    fn pan(&self) -> f64 {
+    pub(super) fn pan(&self) -> f64 {
         if self.k == 0 { -0.15 } else { 0.15 }
     }
 
@@ -219,6 +228,63 @@ impl OphicleideSound {
             None => self.root(ctx, t),
         }
     }
+
+    /// The bass line of the fight, but where it is `resting`: a held note on each beat and a tongued pick-up into every
+    /// other one, thinned as it loses (Composed: one note at a time, each ending as the next begins). Composer 2: where the
+    /// composer wrote the ophicleide's part, the player plays its bass line and the bark of a bite; the keys keep their
+    /// clap, and the special moves their sounds.
+    pub(super) fn rounds(&self, ctx: &MusicCtx, mix: &mut Mix, resting: &dyn Fn(f64) -> bool) -> Played {
+        if ctx.writes(self.name(ctx)) {
+            return Ok(());
+        }
+        let k = self.k;
+        let (bus, pan) = (self.bus(ctx), self.pan());
+        let (s16, t_ko) = (ctx.show.grid.s16, ctx.show.t_ko);
+        let one = ctx.one_voice(self.name(ctx));
+        let mut thin = Thinner::new(11.0);
+        let mut slot: i64 = py::round_half_even(ctx.q16(ctx.show.grid.t_fight) / s16) as i64;
+        while slot as f64 * s16 < t_ko {
+            let tq = slot as f64 * s16;
+            let hp = (ctx.hp_at(k, tq) / 100.0).min(1.0);
+            let pickup = py::imod_py(slot, 8) == 6;
+            if (py::imod_py(slot, 4) == 0 || pickup) && thin.keep(slot as f64, hp) && !resting(tq) {
+                if pickup {
+                    let m = self.line(ctx, tq + 2.0 * s16)? + 7;
+                    let x = self.tone(ctx, f64::from(Self::fit(m, 40, 62)), 0.8, 1.5 * s16, Art::Tongued)?;
+                    mix.note(&bus, &Sig::Mono(x), tq, 0.15, pan, one);
+                } else {
+                    let m = self.sounded(ctx, tq)?;
+                    let (sig, g, _) = self.colour(ctx, &self.note(ctx, m, 3.5, 0.8)?, tq, 1.0, &self.colour_args())?;
+                    mix.note(&bus, &Sig::Mono(sig), tq, 0.30 * g, pan, one);
+                }
+            }
+            slot += 2;
+        }
+        Ok(())
+    }
+
+    /// Its line of the victory solo from `t0` on (the fight file's, or the theme's), without the notes before `from`.
+    pub(super) fn sing(&self, ctx: &MusicCtx, mix: &mut Mix, t0: f64, from: f64) -> Played {
+        let grid = &ctx.show.grid;
+        for (bt, m, d) in ctx.solo(self.name(ctx))? {
+            let ts = t0 + bt * grid.beat;
+            if ts > grid.t_reassemble - 0.05 {
+                break;
+            }
+            if ts < from {
+                continue;
+            }
+            let n16 = py_max(1.0, (d * 4.0).round());
+            mix.place(
+                "solo",
+                &Sig::Mono(self.note(ctx, Self::fit(m, 43, 67), n16, 0.9)?),
+                ts,
+                0.50,
+                0.0,
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Sound for OphicleideSound {
@@ -283,10 +349,12 @@ impl Sound for OphicleideSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.snake(ctx) {
+            return form2::play(self, ctx, mix);
+        }
         let k = self.k;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let (s16, beat, t_ko) = (ctx.show.grid.s16, ctx.show.grid.beat, ctx.show.t_ko);
-        let t0 = ctx.show.grid.t_fight;
         let ev = &ctx.rec.events;
         // its line rests while it has the enemy coiled and while the chant sounds
         let coils = state::coils(ev, k, t_ko);
@@ -297,31 +365,9 @@ impl Sound for OphicleideSound {
                     .iter()
                     .any(|&(_, go, gone)| go <= t && t < gone.min(go + 8.0 * beat))
         };
-        // the bass line: a held note on each beat and a tongued pick-up into every other one, thinned as it loses
-        // (Composed: one note at a time, each ending as the next begins)
-        let one = ctx.one_voice(self.name(ctx));
-        // Composer 2: where the composer wrote the ophicleide's part, the player plays its bass line and the bark
-        // of a bite; the keys keep their clap, and the special moves their sounds
+        self.rounds(ctx, mix, &resting)?;
+        // (Composer 2: where the composer wrote the part, the bark of a bite is the player's)
         let written = ctx.writes(self.name(ctx));
-        let mut thin = Thinner::new(11.0);
-        let mut slot: i64 = py::round_half_even(ctx.q16(t0) / s16) as i64;
-        while !written && slot as f64 * s16 < t_ko {
-            let tq = slot as f64 * s16;
-            let hp = (ctx.hp_at(k, tq) / 100.0).min(1.0);
-            let pickup = py::imod_py(slot, 8) == 6;
-            if (py::imod_py(slot, 4) == 0 || pickup) && thin.keep(slot as f64, hp) && !resting(tq) {
-                if pickup {
-                    let m = self.line(ctx, tq + 2.0 * s16)? + 7;
-                    let x = self.tone(ctx, f64::from(Self::fit(m, 40, 62)), 0.8, 1.5 * s16, Art::Tongued)?;
-                    mix.note(&bus, &Sig::Mono(x), tq, 0.15, pan, one);
-                } else {
-                    let m = self.sounded(ctx, tq)?;
-                    let (sig, g, _) = self.colour(ctx, &self.note(ctx, m, 3.5, 0.8)?, tq, 1.0, &self.colour_args())?;
-                    mix.note(&bus, &Sig::Mono(sig), tq, 0.30 * g, pan, one);
-                }
-            }
-            slot += 2;
-        }
         let mine = ev
             .iter()
             .take_while(|e| e.t <= t_ko + 0.01)
@@ -431,8 +477,19 @@ impl Sound for OphicleideSound {
         Ok(())
     }
 
+    /// The silences of its second form.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.snake(ctx) {
+            return form2::give_way(self, ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The keys scatter: three falling tongued notes over a clatter of pads.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.snake(ctx) {
+            return form2::loss(self, ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let m0 = self.line(ctx, t0)? + 12;
@@ -459,6 +516,9 @@ impl Sound for OphicleideSound {
 
     /// The winner's stinger: the home note barked, then its fifth held.
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.snake(ctx) {
+            return form2::stinger(self, ctx, mix);
+        }
         let r = self.root(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         let x = self.tone(ctx, f64::from(r), 1.0, 3.5 * s16, Art::Bark)?;
@@ -473,32 +533,28 @@ impl Sound for OphicleideSound {
         Ok(())
     }
 
+    /// The second form swallows the cup first, and plays what is left of its solo by itself.
+    fn own_solo(&self, ctx: &MusicCtx) -> bool {
+        self.snake(ctx)
+    }
+
     /// The solo, in its singing middle.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        if self.snake(ctx) {
+            return form2::win(self, ctx, mix);
+        }
         // Composer 2: a written ophicleide's solo is the player's
         if ctx.writes(self.name(ctx)) {
             return Ok(());
         }
-        let grid = &ctx.show.grid;
-        for (bt, m, d) in ctx.solo(self.name(ctx))? {
-            let ts = t0 + bt * grid.beat;
-            if ts > grid.t_reassemble - 0.05 {
-                break;
-            }
-            let n16 = py_max(1.0, (d * 4.0).round());
-            mix.place(
-                "solo",
-                &Sig::Mono(self.note(ctx, Self::fit(m, 43, 67), n16, 0.9)?),
-                ts,
-                0.50,
-                0.0,
-            );
-        }
-        Ok(())
+        self.sing(ctx, mix, t0, f64::MIN)
     }
 
     /// Its pieces come home on two held notes and a last key clap.
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.snake(ctx) {
+            form2::a_little_room(self, ctx, mix);
+        }
         let grid = &ctx.show.grid;
         let r = self.root(ctx, grid.t_reassemble)?;
         let t = ctx.q16(grid.t_reassemble);

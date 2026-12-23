@@ -503,6 +503,21 @@ impl Tube {
         here(0, 0).or_else(|| beside.reduce(f64::min)).is_some_and(|a| a < arc)
     }
 
+    /// How far from its beginning the piece of the body is that a pixel shows or outlines.
+    pub fn arc(&self, x: i32, y: i32) -> Option<f64> {
+        let here = self.own.get(x, y).abs();
+        if here > 0.0 {
+            return Some(here);
+        }
+        let mut best = 0.0_f64;
+        for j in -2..=2 {
+            for i in -2..=2 {
+                best = best.max(self.own.get(x + i, y + j).abs());
+            }
+        }
+        (best > 0.0).then_some(best)
+    }
+
     /// The middle of key `i`, if no later loop covers it.
     fn key_place(&self, i: usize, first: f64, band: f64) -> Option<Slice> {
         let s = self.slices.at(first + i as f64 * band);

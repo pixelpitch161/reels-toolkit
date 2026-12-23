@@ -375,6 +375,19 @@ impl Canvas {
         b
     }
 
+    /// Lays it on a picture `w` wide of three bytes a pixel, row by row from the top left.
+    pub fn lay(&self, data: &mut [u8], w: usize) {
+        self.each(|x, y, c, amount| {
+            if x >= 0 && y >= 0 && (x as usize) < w {
+                let i = (y as usize * w + x as usize) * 3;
+                let a = u32::from(amount);
+                for (v, s) in data.iter_mut().skip(i).take(3).zip(c) {
+                    *v = ((u32::from(*v) * (255 - a) + u32::from(s) * a + 127) / 255) as u8;
+                }
+            }
+        });
+    }
+
     /// Lays it, `a` of it (0 to 1), on a picture `w` wide of three samples a pixel (0 to 255), row by row from the top left.
     pub fn lay_on(&self, data: &mut [f32], w: usize, a: f64) {
         self.each(|x, y, c, amount| {
