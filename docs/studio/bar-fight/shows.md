@@ -618,10 +618,11 @@ side, as the video sees it, close up and over the page's four corners. It says s
 `cargo test --release -p bf-shows` does the same for all fifty with every sixth frame, but for the last two. There is no test of
 how a show looks, and none is wanted: nobody should have to change a test to make a better picture.
 
-What a frame may cost is a rule of the whole mode: twice Boxing's mean frame on average, three times that at its slowest
-(`cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture`). TRUMPET's and TUBA's shows take 1.04 to
-1.05 times as long as the same frame without them, and up to 1.3 at the slowest. Draw what the picture needs: one verb is not to be
-felt. What adds up is hundreds of small parts, and light over the whole frame. Skip what is out of sight (`fx.seen(p, r)`).
+What a frame may cost is a rule of the whole mode: twice Boxing's mean frame on average, three times that at its slowest.
+`cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture` measures it and says what the shows add.
+TRUMPET's and TUBA's take 1.03 to 1.06 times as long as the same frame without them, and up to 1.3 at the slowest. Draw what the
+picture needs: one verb is not to be felt. What adds up is hundreds of small parts, and light over the whole frame. Skip what is
+out of sight (`fx.seen(p, r)`).
 
 ## Working beside others
 
@@ -636,7 +637,10 @@ felt. What adds up is hundreds of small parts, and light over the whole frame. S
 
 ## Before you say it is done
 
-1. The sheet of all four, at its plain size: would somebody who does not know the fighter say what happens in each row?
+1. The sheet of all four, at its plain size: would somebody who does not know the fighter say what happens in each row? Forget
+   what it should be and ask what you would **call** it. TUBA's whale was a mask with two eyes first, TRUMPET's tongue a pink
+   tube, the beer a heap of bones. It was never the details: the outline was wrong. Think it filled in black. If it is not what it
+   is then, draw its outline again.
 2. Beside TUBA's sheet above: as big, as solid, as colourful? Are the four as different from each other as those are?
 3. `--at 0`: would that one frame stop somebody who scrolls?
 4. `--strip`: does it land on the beat, touch the ball, have weight, and is it gone in time?
