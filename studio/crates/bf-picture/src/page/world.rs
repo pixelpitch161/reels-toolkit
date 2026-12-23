@@ -25,7 +25,7 @@ use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
 use super::lit::World;
-use super::{ShownBall, balls, shatter, strike};
+use super::{ShownBall, balls, place, shatter, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::img::{Img, Rgb8};
 use crate::{np, post};
@@ -147,8 +147,8 @@ impl Hooks for BarWorld<'_, '_> {
 
     /// Over the balls the kit drew: the lamp's light on those standing on the page ([`light_balls`]), the glass flying
     /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
-    /// sights, what the balls wear, the target rings, the shots and the hits' sparks) and a ball cracked but still
-    /// whole ([`shatter::cracked`]).
+    /// sights, what the balls wear, the target rings, the shots and the hits' sparks), a ball cracked but still whole
+    /// ([`shatter::cracked`]) and the dust in the lamp's light ([`place::motes`]).
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
         let w = self.w;
         light_balls(arr, drawn, w);
@@ -157,6 +157,7 @@ impl Hooks for BarWorld<'_, '_> {
         w.over_world(arr);
         strike::over(arr, w);
         shatter::cracked(arr, w);
+        place::motes(arr, w);
     }
 
     /// The world's glows, as the world made them: each is already as strong as the mood's `glow_k` makes it

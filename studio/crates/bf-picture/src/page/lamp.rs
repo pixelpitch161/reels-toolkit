@@ -91,6 +91,8 @@ const TUBES: [(f64, f64); 3] = [(1.15, 0.55), (1.35, 0.60), (0.85, 0.85)];
 const KNOCK: (f64, f64, f64) = (9.0, 0.7, 0.9);
 /// How far the lamp's aim and the lamp itself sway (page units): once every two bars.
 const SWAY: (f64, f64) = (3.0, 8.0);
+/// How much more light the bottles have on every other beat, and the playing side's half of the tube on each.
+const BREATH: (f64, f64) = (0.16, 0.10);
 /// How many of the last turns are the last orders.
 const LAST_ORDERS: usize = 3;
 /// The bottles' light: as a rule, and while a special holds the room down.
@@ -344,6 +346,7 @@ impl Lamp {
         let mut lamp = Lamp::of(base, state, on);
         lamp.run = now.and_then(|k| running(&m.turns[k], p));
         lamp.red = lasts(m.turns.len(), now, |k| m.turns[k].t_aim, p, beat);
+        lamp.breathe(d, now);
         lamp.swing(d, now);
         lamp.stutter(d);
         lamp
@@ -375,6 +378,19 @@ impl Lamp {
             run: None,
             bottles: s.bottles,
             red: 0.0,
+        }
+    }
+
+    /// Has the light move with the beat: the light behind the bottles comes up on every other beat and fades over it,
+    /// and the half of the tube whose side plays flares a little on each.
+    fn breathe(&mut self, d: &Draw, now: Option<usize>) {
+        let m = d.m();
+        let first = m.turns.first().map_or(0.0, |turn| turn.t_aim);
+        let beat = (d.p - first) * 4.0 / d.bar();
+        let since = |every: f64| beat.rem_euclid(every);
+        self.bottles *= 0.92 + BREATH.0 * dmath::exp(-2.2 * since(2.0));
+        if let Some(turn) = now.map(|k| &m.turns[k]).filter(|turn| turn.ball.is_some()) {
+            self.tubes[turn.side.index()] += BREATH.1 * dmath::exp(-4.0 * since(1.0));
         }
     }
 

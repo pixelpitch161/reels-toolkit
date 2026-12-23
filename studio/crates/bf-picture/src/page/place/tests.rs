@@ -1,0 +1,172 @@
+//! The place's tests, on a few stills of the sample's matches: what its light may be (a lit spot in a coloured night,
+//! never a jump), that something in the frame always moves, and that nothing on the counter hides the match.
+
+use std::sync::Arc;
+
+use bf_barfight::Turn;
+use bf_barfight::page::{PAGE_H, PAGE_W};
+
+use super::super::camera::to_page;
+use super::super::lit::{World, knee, lamp};
+use super::super::paper::PAPER;
+use super::super::tests::{MATCHES, art, name, picture_of};
+use super::super::{BarPicture, Draw};
+use super::Stands;
+use crate::config::{FPS, H, W, lerp};
+use crate::img::Rgb8;
+
+/// How far from the page's edge the music and the balls begin (page units): what lies on the counter may lie over the
+/// rim of the paper, no more.
+const RIM: f64 = 14.0;
+
+/// The picture of the sample's `k`th match.
+fn picture(k: usize) -> BarPicture {
+    picture_of(Arc::new(MATCHES[k].clone()), art(FPS))
+}
+
+/// The first frame of the picture's video at or after the picture's time `p`.
+fn frame_at(pic: &BarPicture, p: f64) -> usize {
+    (0..pic.nf())
+        .find(|&f| pic.clock(seconds(f)) >= p)
+        .expect("a frame of the match")
+}
+
+/// The video's time of the frame `f`.
+fn seconds(f: usize) -> f64 {
+    f as f64 / f64::from(FPS)
+}
+
+/// The match's turns in which a ball plays, with room for an aim.
+fn played(pic: &BarPicture) -> impl Iterator<Item = &Turn> {
+    (pic.record().turns.iter()).filter(|turn| turn.ball.is_some() && turn.t_one > turn.t_aim + 0.8)
+}
+
+/// How light the colour `c` (0 to 255 a channel) looks, 0 to 100, and how strong its colour is: CIE L* and chroma.
+fn seen(c: [f64; 3]) -> (f64, f64) {
+    let [r, g, b] = c.map(|v| {
+        let v = v.clamp(0.0, 255.0) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let f = |t: f64| {
+        if t > 0.008856 {
+            t.cbrt()
+        } else {
+            7.787 * t + 16.0 / 116.0
+        }
+    };
+    let x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+    let y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    let z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+    (116.0 * y - 16.0, (500.0 * (x - y)).hypot(200.0 * (y - z)))
+}
+
+/// The share of the blocks of 2 x 2 pixels that differ between the two frames by more than 10 levels in a channel.
+fn moved(a: &Rgb8, b: &Rgb8) -> f64 {
+    let block = |img: &Rgb8, x: usize, y: usize, c: usize| -> i32 {
+        [(0, 0), (1, 0), (0, 1), (1, 1)]
+            .map(|(dx, dy)| i32::from(img.px(2 * x + dx, 2 * y + dy)[c]))
+            .iter()
+            .sum()
+    };
+    let (w, h) = (W / 2, H / 2);
+    let differ = |x, y| (0..3).any(|c| (block(a, x, y, c) - block(b, x, y, c)).abs() > 40);
+    let n = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| differ(x, y));
+    n.count() as f64 / (w * h) as f64
+}
+
+#[test]
+fn an_aim_is_a_lit_spot_in_a_coloured_night_and_never_stands_still() {
+    for k in [1, 6] {
+        let pic = picture(k);
+        let turn = played(&pic).nth(3).expect("a fourth turn");
+        let f = frame_at(&pic, lerp(turn.t_aim, turn.t_one, 0.3));
+        let [now, later] = [f, f + 2 * FPS as usize / 5].map(|f| pic.at(seconds(f)).0);
+        let looks: Vec<(f64, f64)> = (now.data.chunks(3))
+            .map(|c| seen(std::array::from_fn(|i| f64::from(c[i]))))
+            .collect();
+        let share = |is: &dyn Fn(f64, f64) -> bool| {
+            looks.iter().filter(|&&(light, chroma)| is(light, chroma)).count() as f64 / looks.len() as f64
+        };
+        let (light, coloured) = (share(&|light, _| light > 70.0), share(&|_, chroma| chroma > 40.0));
+        let what = format!("{} at {:.2} s", name(pic.record()), seconds(f));
+        assert!(light < 0.20, "{what}: {light:.3} of the frame is light");
+        assert!(
+            coloured >= 0.12,
+            "{what}: {coloured:.3} of the frame is in strong colour"
+        );
+        let share = moved(&now, &later);
+        assert!(share >= 0.03, "{what}: {share:.3} of the frame has moved .4 s later");
+    }
+}
+
+#[test]
+fn nothing_on_the_counter_hides_a_ball_or_the_music() {
+    for k in [1, 6, 30] {
+        let pic = picture(k);
+        for turn in played(&pic) {
+            for p in [turn.t_aim, turn.t_one] {
+                let t = seconds(frame_at(&pic, p));
+                let d = Draw {
+                    pic: &pic,
+                    p: pic.clock(t),
+                    view: pic.camera(t),
+                };
+                let w = World::new(&d, Some(t));
+                let stands = Stands::new(&w);
+                for i in (0..W * H).filter(|i| stands.at(i % W, i / W).is_some()) {
+                    let (x, y) = to_page(d.view, (i % W) as f64 + 0.5, (i / W) as f64 + 0.5);
+                    let music = x > RIM && x < PAGE_W - RIM && y > RIM && y < PAGE_H - RIM;
+                    let ball = (w.balls.iter()).find(|b| (b.at.0 - x).hypot(b.at.1 - y) < b.r);
+                    assert!(
+                        !music && ball.is_none(),
+                        "{} at {t:.2} s: something of the counter's stands at ({x:.0}, {y:.0}), over {}",
+                        name(pic.record()),
+                        ball.map_or("the music".to_string(), |b| format!("the ball {}", b.ball)),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_light_never_jumps() {
+    // how light bare paper is at a page point, L*
+    let paper = |w: &World, (x, y): (f64, f64)| {
+        let (light, _, _) = w.room([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0, lamp(w.dim));
+        seen(knee(std::array::from_fn(|c| f64::from(PAPER[c]) * light[c]))).0
+    };
+    let points =
+        || (0..7).flat_map(|i| (0..4).map(move |j| (60.0 + 100.0 * f64::from(i), 46.0 + 100.0 * f64::from(j))));
+    for k in [1, 6] {
+        let pic = picture(k);
+        let mut before: Option<Vec<f64>> = None;
+        for f in (0..pic.nf()).step_by(4) {
+            let t = pic.screen.times.room(seconds(f));
+            let d = Draw {
+                pic: &pic,
+                p: pic.clock(t),
+                view: pic.camera(t),
+            };
+            let w = World::new(&d, Some(t));
+            // a lights-out may fall at once; and the last bar's picture is another's: the next fight's bill hides the cut
+            let now = (w.dim == 0.0 && t >= 0.0).then(|| points().map(|at| paper(&w, at)).collect::<Vec<_>>());
+            if let (Some(a), Some(b)) = (&before, &now) {
+                for ((a, b), at) in a.iter().zip(b).zip(points()) {
+                    assert!(
+                        (a - b).abs() <= 20.0,
+                        "{} at {t:.2} s: the paper at {at:?} goes from L* {a:.1} to {b:.1} in 4 frames",
+                        name(pic.record()),
+                    );
+                }
+            }
+            before = now;
+        }
+    }
+}

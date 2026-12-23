@@ -152,7 +152,7 @@ impl Ground {
         let edge = if y < 0.0 { (y - BACK) / 70.0 } else { (y - FRONT) / 62.0 };
         let wet = (g.streak * 0.42 + 0.10) * (0.35 + 0.9 * dmath::exp(-edge * edge)) * (1.0 - 0.8 * sh);
         let through = if BAR && y > PAGE.1 {
-            front::through(x, y)
+            front::through(w.d.m().seed, x, y)
         } else {
             [0.0; 3]
         };

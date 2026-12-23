@@ -24,11 +24,15 @@ mod glasses;
 mod ground;
 mod hands;
 mod life;
+mod motes;
 mod small;
+#[cfg(test)]
+mod tests;
 mod turned;
 mod wood;
 
 pub(super) use self::ground::Ground;
+pub(super) use self::motes::motes;
 
 /// Whether the counter is a bar's: with its bottles, glasses, small things, hands, stools and the tube along its edge.
 /// Without them it is a bare counter, and everything else about the light and the page stays as it is.

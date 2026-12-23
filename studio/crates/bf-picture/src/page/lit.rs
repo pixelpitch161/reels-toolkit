@@ -413,6 +413,11 @@ impl<'a> World<'a> {
         m.spill + (1.0 - m.spill) * lerp(k, shade, m.shade)
     }
 
+    /// How much of the lamp there is at the page point (`x`, `y`): its pool, less outside its cone and in a lights-out.
+    pub(super) fn lit_by_lamp(&self, x: f64, y: f64) -> f64 {
+        self.pool(x, y) * self.lamp.cone(x, y, self.d.z())[1] * lamp(self.dim)
+    }
+
     /// The light on a thing standing at the page point (`x`, `y`), as a painter would take it for the whole of it: the
     /// direction the lamp's light comes from, how much of the lamp reaches it, the colour of the room round it and that
     /// of the lamp on it.
@@ -680,7 +685,7 @@ const THING_Z: f64 = 30.0;
 
 /// The colour `c` with its brightest pressed together: up to [`KNEE`]'s first number as it is, above it nearing it by the
 /// second at the most, its hue kept. So the light on the paper never burns white.
-fn knee(c: [f64; 3]) -> [f64; 3] {
+pub(super) fn knee(c: [f64; 3]) -> [f64; 3] {
     let top = c[0].max(c[1]).max(c[2]);
     let (from, room, soft) = KNEE;
     if top <= from {

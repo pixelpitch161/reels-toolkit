@@ -1,5 +1,6 @@
 //! What stands and lies along the counter's front, before the page: where each thing has its place, and the drawing of
-//! them, the nearest first.
+//! them, the nearest first. The places are always the same; who sits there tonight (whose skin and sleeve a hand has)
+//! and what is in the glasses goes by the match's seed.
 
 use super::super::lit::{World, hash2};
 use super::hands::{Hand, Pose, Sleeve};
@@ -65,8 +66,8 @@ const HANDS: [Hand; 5] = [
 const ELBOW: f64 = 280.0;
 /// The mugs: where each stands and how its handle is turned from the left.
 const MUGS: [((f64, f64), f64); 2] = [((556.0, 852.0), 0.5), ((1312.0, 850.0), dmath::PI - 0.4)];
-/// The short glasses, and which fizz each holds.
-const SHORTS: [((f64, f64), usize); 3] = [((916.0, 844.0), 0), ((208.0, 846.0), 1), ((1142.0, 846.0), 2)];
+/// The short glasses: where each stands.
+const SHORTS: [(f64, f64); 3] = [(916.0, 844.0), (208.0, 846.0), (1142.0, 846.0)];
 /// The light the lamp throws through a drink onto the wood beside it: where it lies from the glass, its half axes, how
 /// strong it is, and its colour in a mug and in a short glass.
 const THROUGH: ((f64, f64), (f64, f64), f64) = ((10.0, -19.0), (40.0, 26.0), 0.5);
@@ -97,17 +98,24 @@ const SMALLS: [(Small, (f64, f64), f64); 15] = [
 /// Draws what stands before the page as the camera of the world `w` sees it.
 pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
     let life = Life::at(w);
+    let seed = w.d.m().seed;
     let tint = |at: (f64, f64)| w.tint(at.0 / SMALL, at.1 / SMALL);
-    for (i, hand) in HANDS.iter().enumerate() {
+    for (i, place) in HANDS.iter().enumerate() {
+        let guest = &HANDS[tonight(seed, i, HANDS.len())];
+        let hand = Hand {
+            skin: guest.skin,
+            sleeve: guest.sleeve,
+            ..*place
+        };
         let (does, up) = life.hand(i);
         let on = (&tint(hand.at), &tint((hand.at.0, hand.at.1 + ELBOW)));
-        hands::draw(layer, cam, hand, does, up, on);
+        hands::draw(layer, cam, &hand, does, up, on);
     }
     for (at, turn) in MUGS {
         glasses::mug(layer, cam, at, turn, &tint(at), life.drift());
     }
-    for (at, fizz) in SHORTS {
-        glasses::short(layer, cam, at, &glasses::FIZZ[fizz], &tint(at), life.rings());
+    for (i, at) in SHORTS.into_iter().enumerate() {
+        glasses::short(layer, cam, at, fizz(seed, i), &tint(at), life.rings());
     }
     for (i, (what, at, tall)) in SMALLS.into_iter().enumerate().rev() {
         let (lift, turns) = life.hop(hash2(i as i64, 5, 0x50));
@@ -116,11 +124,21 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
     }
 }
 
-/// The light through the drinks on the wood at the point (`x`, `y`).
-pub(super) fn through(x: f64, y: f64) -> Rgb {
+/// Which of `n` things has the place `i` in the match with the seed `seed`: each has one.
+fn tonight(seed: u64, i: usize, n: usize) -> usize {
+    (i + (hash2(seed as i64, 0, 0x5EA7) * n as f64) as usize) % n
+}
+
+/// The drink in the short glass `i` of the match with the seed `seed`.
+fn fizz(seed: u64, i: usize) -> &'static [Rgb; 4] {
+    &glasses::FIZZ[tonight(seed, i, glasses::FIZZ.len())]
+}
+
+/// The light through the drinks of the match with the seed `seed` on the wood at the point (`x`, `y`).
+pub(super) fn through(seed: u64, x: f64, y: f64) -> Rgb {
     let ((dx, dy), (rx, ry), strong) = THROUGH;
     let mugs = MUGS.iter().map(|&(at, _)| (at, MUG_LIGHT));
-    let shorts = SHORTS.iter().map(|&(at, fizz)| (at, glasses::FIZZ[fizz][2]));
+    let shorts = (SHORTS.iter().enumerate()).map(|(i, &at)| (at, fizz(seed, i)[2]));
     let mut sum = [0.0; 3];
     for ((ax, ay), col) in mugs.chain(shorts) {
         let (u, v) = ((x - ax - dx) / rx, (y - ay - dy) / ry);
