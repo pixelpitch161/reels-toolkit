@@ -20,7 +20,7 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(the_bell).hit(CLAP),
+    ordinary: Act::new(the_bell).hit(TOLL),
     lv2: Act::new(oompah).marks(spilt),
     lv3: Act::new(brass_wall).hit(CLAP),
     low: Act::new(subsonic).marks(cockled).hit(Hit {
@@ -32,7 +32,13 @@ pub const SHOW: Show = Show {
     wears: Some(plates),
 };
 
-/// The bell brings its own noise.
+/// The bell's hoops are its hit: no star and no second ring beside them.
+const TOLL: Hit = Hit {
+    light: 0.0,
+    ..Hit::SOFT
+};
+
+/// A wall that claps shut.
 const CLAP: Hit = Hit {
     dust: 1.5,
     light: 0.8,
@@ -122,8 +128,12 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
         0.7
     };
     let turned = way + swing + side * (fly * 1.25 * TAU + 1.2 * eo(rolls));
-    // its sound: a fat hoop out to where it reaches, and a thin one as it tolls again
-    for (from, w, col) in [(-0.02, 0.44, GOLD), (0.26, 0.2, WHITE)] {
+    // its sound: a fat hoop out to where it reaches, the page shivering under it, and a thin one as it tolls again
+    let run = seg(age, 0.0, 0.5);
+    if run < 1.0 {
+        fx.ripple(c, r * (0.5 + 0.7 * eo(run)), 1.0, 1.6, 0.2 * (1.0 - run));
+    }
+    for (from, w, col) in [(-0.02, 0.56, GOLD), (0.26, 0.26, GOLD)] {
         let u = seg(age, from, from + 0.5);
         if u > 0.0 && u < 1.0 {
             fx.ring3(
@@ -144,21 +154,11 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
         s.seed,
     );
     if fly < 0.4 {
+        // it shakes: a mark on both its sides
         for dir in [-1.0, 1.0] {
-            // the shakes on both its sides
-            for i in 0..2 {
-                let q = polar(p, turned + PI + dir * 1.5, 0.0);
-                let a = turned + PI + dir * 1.35;
-                fx.arc3(
-                    up(q, MID + 0.6),
-                    2.1 + 0.55 * f64::from(i),
-                    a - 0.45,
-                    a + 0.45,
-                    0.2,
-                    WHITE,
-                    0.95 * (1.0 - 2.5 * fly),
-                );
-            }
+            let a = turned + PI + dir * 1.35;
+            let q = up(polar(p, turned + PI + dir * 1.5, 0.0), MID + 0.6);
+            fx.arc3(q, 2.4, a - 0.5, a + 0.5, 0.26, WHITE, 0.95 * (1.0 - 2.5 * fly));
         }
     }
     bell(fx, up(p, h), turned, 1.0, sq, 0.75 * ring(age + 0.06, 4.0, 1.4));
