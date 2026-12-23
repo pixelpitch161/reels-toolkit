@@ -144,7 +144,8 @@ fn nobody_leaves_the_ring_or_jumps() {
                 for p in [me, them].into_iter().flatten() {
                     assert!(p[0].abs().max(p[1].abs()) < 3.01, "{foe} {seed}: {p:?} at {t}");
                 }
-                if let (Some(p), Some(q)) = (was, me) {
+                // (SOPRILLO SAX makes the ring small and big again, and whoever is in it goes along)
+                if let (Some(p), Some(q), true) = (was, me, foe != "SOPRILLO SAX") {
                     assert!(dist(p, q) < 0.45, "{foe} {seed}: it jumped {} at {t}", dist(p, q));
                 }
                 was = me;

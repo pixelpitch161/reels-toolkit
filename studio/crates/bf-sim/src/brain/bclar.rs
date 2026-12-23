@@ -45,8 +45,11 @@ pub const FORM: i64 = 2;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it counts
 /// [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 1.8;
+pub(crate) const TUNE: f64 = 1.75;
 pub(crate) const FRAIL: f64 = 1.7;
+/// How good a night it has: one roll for the whole fight, on what it deals and on what it takes. Its many hits average
+/// out, so without it nearly every fight of a pair would end the same way.
+const NIGHT: (f64, f64) = (0.2, 0.15);
 /// Damage, in points of 100 (a fight of 1000 shows ten times these).
 const DMG_TOE: f64 = 4.5;
 const DMG_LEAP: f64 = 5.0;
@@ -77,8 +80,9 @@ const BAND: (f64, f64) = (1.0, 2.7);
 const WIDE: f64 = 0.85;
 /// Where it wants to put its peg for each figure (middle to middle).
 const STAND: [f64; 3] = [2.2, 3.9, 1.5];
-/// Under the first distance the bow, over the second the leap, whatever it wanted; and the furthest a leap goes.
-const NEAR: f64 = 1.45;
+/// Under the first distance the bow, over the second the leap, whatever it wanted (the whirl makes room for itself); and the
+/// furthest a leap goes.
+const NEAR: f64 = 0.9;
 const FAR: f64 = 3.35;
 const LEAP: f64 = 3.0;
 /// How far it can hop on to its peg, how fast it drifts after its enemy while it whirls, and how fast while it bows.
@@ -97,8 +101,11 @@ const HOODS: i64 = 3;
 /// How far the enemy is from the middle of the ball when it is on the sole (its own radius is the rest).
 const SOLE: f64 = 0.6;
 /// How fast the enemy flies off the shoe at most and at least, and how much slower it comes back.
-const FLY: (f64, f64) = (4.5, 13.0);
+const FLY: (f64, f64) = (2.6, 13.0);
 const BACK: f64 = 0.72;
+/// The least time it is on its way to the ropes (seconds), and how far away the shoe is when the knee is bent.
+const DENT: f64 = 0.07;
+const BENT: f64 = 1.65;
 /// How long it sticks to the sole (seconds).
 const STICKS: f64 = 0.08;
 /// Beats it is dizzy, slips and sits in the split.
@@ -275,6 +282,8 @@ pub struct State {
     spot: Option<V2>,
     t_spot: f64,
     mood: f64,
+    /// Its roll for the whole fight ([`NIGHT`]).
+    night: f64,
     /// What it carries: the enemy, itself; where the enemy it let go was, until when that matters.
     foe: Option<Pin>,
     me: Option<Pin>,
@@ -359,6 +368,14 @@ fn blind(u: V2) -> f64 {
     clamp((0.5 - across) / 0.5, 0.0, 1.0)
 }
 
+/// How much of an enemy at `foe` it would cover from `me`: its ball and its tutu stand high over its foot, so they are in front
+/// of whoever is further up the picture (0 not at all, 1 all of it).
+fn covers(me: V2, foe: V2) -> f64 {
+    let off = geom::sub(me, foe);
+    let (across, near) = (geom::dot(off, U2).abs(), geom::dot(off, D2));
+    clamp((1.9 - across) / 1.2, 0.0, 1.0) * clamp((near - 0.3) / 0.9, 0.0, 1.0)
+}
+
 /// Whether fighter `k` is a BASS CLARINET in this form.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.brain.on && f.rules.form(k) == FORM && f.balls[k].name == NAME
@@ -388,11 +405,11 @@ fn free(f: &Fight, k: usize) -> bool {
     !gripped(f, o) && (!f.balls[o].carried || f.brain.bclar[k].foe.is_some())
 }
 
-/// Whether a kick does not throw fighter `o`: a bass that walks, a drum that rolls, or one in the middle of a move of its own
+/// Whether a kick does not throw fighter `o`: a drum that rolls, or one in the middle of a move of its own
 /// that takes its body along.
 fn heavy_feet(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
-    b.walking || b.walker || b.rolling || b.march.is_some() || super::glockenspiel::moving(f, o)
+    b.rolling || super::glockenspiel::moving(f, o)
 }
 
 /// Whether something has hold of the Bass Clarinet `k` itself, so that it can do nothing.
@@ -553,9 +570,11 @@ fn ready(f: &mut Fight, k: usize) {
     let (t, me, foe) = (f.t, f.balls[k].p, f.balls[1 - k].p);
     let mood = f.rng.uniform(-1.0, 1.0);
     let sense = if f.rng.uniform(0.0, 1.0) < 0.5 { 1.0 } else { -1.0 };
+    let night = f.rng.uniform(-1.0, 1.0);
     let s = &mut f.brain.bclar[k];
     s.ready = true;
     s.mood = mood;
+    s.night = night;
     s.sense = sense;
     s.seen = seen;
     s.kb = -1;
@@ -598,7 +617,7 @@ fn sway(f: &mut Fight, by: f64) -> f64 {
 /// itself. `spare`: it cannot take the last of the enemy's health (the joke is finished first).
 fn blow(f: &mut Fight, k: usize, dmg: f64, how: &str, p: V2, spare: bool) -> bool {
     let o = 1 - k;
-    let mut dmg = dmg * TUNE;
+    let mut dmg = dmg * TUNE * (1.0 + NIGHT.0 * f.brain.bclar[k].night);
     if spare {
         let b = &f.balls[o];
         let scale =
@@ -631,7 +650,8 @@ fn hurt(f: &mut Fight, k: usize) -> f64 {
         .map(|e| e.f(4))
         .fold(0.0, f64::max);
     f.brain.bclar[k].seen = f.events.len();
-    let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[1 - k]) * FRAIL;
+    let frail = FRAIL * (1.0 - NIGHT.1 * f.brain.bclar[k].night);
+    let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[1 - k]) * frail;
     if scale > 1e-9 { most / scale } else { most }
 }
 
@@ -869,7 +889,7 @@ fn gate(f: &mut Fight, k: usize, kb: i64) {
 }
 
 /// Where it puts its peg for `figure`: at that figure's distance from where the enemy will be, off the ropes, so that the
-/// leg goes across the picture and not into it, and no further than it can hop.
+/// leg goes across the picture and not into it and it does not stand in front of the enemy, and no further than it can hop.
 fn place(f: &Fight, k: usize, figure: Figure) -> V2 {
     let beat = f.rules.beat;
     let (me, foe) = (f.balls[k].p, ahead(f, k, 1.2 * beat));
@@ -895,7 +915,11 @@ fn place(f: &Fight, k: usize, figure: Figure) -> V2 {
         let q = inside(p, lim);
         let gap = geom::sub(foe, q);
         let edge = (q[0].abs().max(q[1].abs()) - (lim - 0.5)).max(0.0);
-        let cost = 1.6 * (geom::norm(gap) - stand).abs() + 0.8 * blind(unit(gap)) + 0.7 * edge + 0.14 * dist(q, me);
+        let cost = 1.6 * (geom::norm(gap) - stand).abs()
+            + 0.8 * blind(unit(gap))
+            + 1.1 * covers(q, foe)
+            + 0.7 * edge
+            + 0.14 * dist(q, me);
         if best.is_none_or(|(b, _)| cost < b - 1e-12) {
             best = Some((cost, q));
         }
@@ -1051,10 +1075,11 @@ fn choose(f: &mut Fight, k: usize, hit: f64, want: Figure, turns: usize) {
     let me = f.balls[k].p;
     let at = ahead(f, k, hit - t);
     let d = dist(at, me);
+    let bowed = f.brain.bclar[k].last == Some(Figure::Bow);
     let figure = match want {
-        Figure::Bow if d < 2.3 => Figure::Bow,
+        Figure::Bow if d < 2.3 && !bowed => Figure::Bow,
         Figure::Leap if d > 1.8 => Figure::Leap,
-        _ if d < NEAR => Figure::Bow,
+        _ if d < NEAR && !bowed => Figure::Bow,
         _ if d > FAR => Figure::Leap,
         _ => Figure::Whirl,
     };
@@ -1311,10 +1336,12 @@ fn returns(f: &Fight, k: usize, foe: V2, sense: f64, t0: f64) -> Option<Flight> 
     let throw = unit(geom::add(geom::scale(out, 0.8), geom::scale(perp(out), 0.6 * sense)));
     let reach = clamp(dist(foe, me), 1.75, REACH[0]);
     let mut best: Option<(f64, Flight)> = None;
-    for i in -4..=4_i32 {
+    // nine ways the leg can point, with the knee as straight as it was, and then with the knee bent
+    for n in 0..18_i32 {
+        let (i, bent) = (n % 9 - 4, n >= 9);
         let a = th + geom::radians(30.0) * f64::from(i);
         let side = dirv(a);
-        let to = geom::add(me, geom::scale(side, reach));
+        let to = geom::add(me, geom::scale(side, if bent { BENT } else { reach }));
         if to[0].abs().max(to[1].abs()) > lim - 0.05 {
             continue;
         }
@@ -1328,22 +1355,28 @@ fn returns(f: &Fight, k: usize, foe: V2, sense: f64, t0: f64) -> Option<Flight> 
             }
             let u = (face - foe[ax]) / line[ax];
             let rope = geom::add(foe, geom::scale(line, u));
-            if !(0.0..=1.0).contains(&u) || rope[1 - ax].abs() > lim {
+            if !(-1e-6..=1.0).contains(&u) || rope[1 - ax].abs() > lim {
                 continue;
             }
             let (go, back) = (dist(rope, foe), dist(to, rope));
-            if go < 0.45 || back < 0.7 {
+            if back < 0.5 || go + back < 0.6 {
                 continue;
             }
-            let way = unit(geom::sub(rope, foe));
+            let way = if go > 0.05 { unit(geom::sub(rope, foe)) } else { out };
             let home = unit(geom::sub(to, rope));
             // it leaves the shoe outward, and comes in face first
             let (off, onto) = (geom::dot(way, throw), -geom::dot(home, side));
-            if geom::dot(way, out) < 0.15 || onto < 0.3 || nearest(me, rope, to) < 1.25 {
+            if geom::dot(way, out) < 0.1 || onto < 0.3 || nearest(me, rope, to) < 1.25 {
                 continue;
             }
             let long = go + back;
-            let beats = if long < 5.2 { 1.0 } else { 1.5 };
+            let beats = if long < 1.8 {
+                0.5
+            } else if long < 5.2 {
+                1.0
+            } else {
+                1.5
+            };
             let speed = (go + back / BACK) / (beats * beat);
             if !(FLY.0..FLY.1).contains(&speed) {
                 continue;
@@ -1352,12 +1385,13 @@ fn returns(f: &Fight, k: usize, foe: V2, sense: f64, t0: f64) -> Option<Flight> 
                 + 0.7 * (1.0 - onto)
                 + 0.18 * f64::from(i.abs())
                 + 0.2 * (long - 4.6).abs()
-                + 0.5 * blind(side);
+                + 0.5 * blind(side)
+                + if bent { 0.3 } else { 0.0 };
             if best.is_none_or(|(b, _)| cost < b - 1e-12) {
                 let flight = Flight {
                     t0,
                     from: foe,
-                    t1: t0 + go / speed,
+                    t1: t0 + (go / speed).max(DENT),
                     rope,
                     wall: wall as i64,
                     t2: t0 + beats * beat,
@@ -1868,10 +1902,11 @@ fn pose(f: &mut Fight, k: usize) {
 pub fn step(f: &mut Fight, k: usize) {
     ready(f, k);
     f.balls[k].resting = true;
+    let frail = FRAIL * (1.0 - NIGHT.1 * f.brain.bclar[k].night);
     f.balls[k].guard = if f.brain.bclar[k].timber.is_some() {
-        FRAIL * timber::GUARD
+        frail * timber::GUARD
     } else {
-        FRAIL
+        frail
     };
     let jolt = hurt(f, k);
     if f.winner.is_none() {
