@@ -69,8 +69,9 @@ impl Windup {
 
     // ------------------------------------------------------------ the balls
 
-    pub fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    pub fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
         let t = p.fx_clock(t);
+        ends::state(&self.show, self.mine(kk), st, t, phase, gl);
         if self.mine(kk) {
             if !st.vis {
                 return;
@@ -102,6 +103,11 @@ impl Windup {
         }
     }
 
+    /// Whether it shows the end of an enemy it has beaten itself: what is left of that is a cymbal.
+    pub fn takes_ko(&self) -> bool {
+        true
+    }
+
     // ------------------------------------------------------------ its things among the balls
 
     /// Its toy on this frame, drawn once.
@@ -113,6 +119,7 @@ impl Windup {
             let between = if held { foe::draw(p, &self.show, f, t) } else { None };
             let [mut back, mut front] = now.pose.draw(now.c, now.s, between.as_ref());
             hat::tiny(p, &self.show, f, t, &now, &mut front);
+            ends::things(p, &self.show, f, t, &now, [&mut back, &mut front]);
             if p.dark_floor() > 0.0 {
                 back.edge(1, RIM);
                 front.edge(1, RIM);
@@ -166,6 +173,9 @@ impl Windup {
         if let Some(l) = empty::bang(show, f, t) {
             out.push((z.max(deep(f.cam, me)) + 0.05, l));
         }
+        if let Some(l) = ends::flies(p, show, f, t) {
+            out.push((z.min(deep(f.cam, me)) - 0.05, l));
+        }
         if let Some(l) = hat::bang(show, f, t) {
             out.push((z.max(deep(f.cam, me)) + 0.05, l));
         }
@@ -218,6 +228,7 @@ impl Windup {
             .chain(empty::over(&self.show, f, t))
             .chain(hat::over(&self.show, f, t))
             .chain(applause::over(p, &self.show, f, t))
+            .chain(ends::over(&self.show, f, t))
         {
             l.on(img, 1.0);
         }
@@ -225,7 +236,8 @@ impl Windup {
 
     pub fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         let t = p.fx_clock(t);
-        !self.mine(kk) && empty::hides(&self.show, t) || applause::hides(&self.show, self.mine(kk), t)
+        let mine = self.mine(kk);
+        !mine && empty::hides(&self.show, t) || mine && ends::hides(&self.show, t) || applause::hides(&self.show, mine, t)
     }
 
     /// What is in the enemy's glass, over its instrument.

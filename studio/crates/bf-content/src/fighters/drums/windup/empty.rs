@@ -18,14 +18,14 @@ const SWELLS: f64 = 1.5;
 const INSIDE: f64 = 1.42;
 /// How big it is as it runs, and under the hat.
 const SMALL: f64 = 1.0;
-const UNDER: f64 = 0.78;
+pub(super) const UNDER: f64 = 0.78;
 /// How far the hat is lifted for it.
 const LIFTS: f64 = 21.0;
 /// The glass of a head with nothing in it, light and shade.
 const GLASS: [Rgb; 3] = [[246, 246, 252], [226, 226, 240], [204, 204, 224]];
 
 /// Where the tiny one sits on its head, on its board.
-const SEAT: P2 = (0.0, -53.0);
+pub(super) const SEAT: P2 = (0.0, -53.0);
 
 /// When it is in the enemy's head, if it is: from when, until when.
 fn inside(e: &Empty) -> Option<(f64, f64)> {

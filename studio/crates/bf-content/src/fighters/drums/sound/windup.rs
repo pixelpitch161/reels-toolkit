@@ -1308,7 +1308,7 @@ impl DrumsSound {
         toy.fx(x, l.clap, 0.50, 0.0);
         toy.fx(toy::ratchet(2, 0.07, 1200.0, 1.0), l.grabs, 0.80, 0.2);
         let long = (l.gone - l.grabs - 0.15).max(0.3);
-        toy.across(toy::drag(long, 4, 704), l.grabs + 0.12, 0.42, 0.2, 0.6);
+        toy.across(toy::drag(long, 4, 704), l.grabs + 0.12, 0.42, 0.6, 0.1);
         toy.place(mix);
         Ok(())
     }

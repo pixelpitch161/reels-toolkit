@@ -467,7 +467,7 @@ fn brass(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, e: &Round, t: f64) -> Op
 fn finger(show: &Show, f: &FrameCtx<'_>, e: &Round, t: f64) -> Option<Lay> {
     let (a, b) = e.finger;
     let back = b + 1.0 * show.beat;
-    if t < a || t >= back {
+    if b >= LATER || t < a || t >= back {
         return None;
     }
     let me = &f.fs[show.k];

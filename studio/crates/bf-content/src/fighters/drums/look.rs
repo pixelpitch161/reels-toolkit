@@ -334,6 +334,15 @@ impl Look for DrumsLook {
         &["pulse", "slam", "snap", "boom", "crash"]
     }
 
+    /// (its second form does not fly to pieces: it runs down)
+    fn shatters(&self) -> bool {
+        self.windup.is_none()
+    }
+
+    fn takes_ko(&self) -> bool {
+        self.windup.as_ref().is_some_and(Windup::takes_ko)
+    }
+
     fn flash_hits(&self) -> &[&str] {
         &["pulse", "slam", "boom", "crash"]
     }

@@ -207,6 +207,8 @@ pub(super) struct Show {
     pub tricks: Vec<Trick>,
     pub rounds: Vec<Round>,
     pub ends: Ends,
+    /// Where the enemy was last.
+    pub foe_last: W2,
     /// How far each ball has gone by each frame of the recording, and the frames a second.
     miles: [Vec<f64>; 2],
     fps: f64,
@@ -220,6 +222,7 @@ impl Show {
             beat: p.show.grid.beat,
             t_fight: p.show.grid.t_fight,
             fps: p.rec_fps(),
+            foe_last: p.run.p(p.run.last(), 1 - k),
             ..Show::default()
         };
         for b in 0..2 {
