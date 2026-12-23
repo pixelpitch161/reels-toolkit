@@ -1260,7 +1260,8 @@ app gets the flea; a fight with `forms = [1, n]`, or without `rework`, is the Uk
   and `noises.rs` (knocks, the cannon, the sneeze). For the fake throws and before the sneeze the band stops (`give_way`). Nobody has
   listened to it by ear.
 - **Opt-in hooks it brought:** `Sound::own_solo` (it plays its own win solo), `Look::own_panel` (its VS-card panel is drawn by the look: the
-  fence with BEWARE OF THE DOG crossed out) and `Look::form` (which form a look is cast for). Form 1 keeps the old panel and solo.
+  fence with BEWARE OF THE DOG crossed out), `Look::form` (which form a look is cast for) and `Look::post_lean` (the corner post the
+  enemy runs into bends). Form 1 keeps the old panel and solo.
 - **Balance (ground rule 9).** `ballfight pairs --only UKULELE --dmg 0.45 --seeds 12` at `TUNE` 1.9 and `FRAIL` 1.7: 61%, 4% without
   a K.O., the K.O. at 41 s on average. It is lopsided by pair: the quick hitters and the clarinets beat it (nearly) every time, the
   fighters that keep their distance or hit slowly lose. A whole scratch has one roll of the dice (`SWAY`, `State::vigour`): with a roll for each
