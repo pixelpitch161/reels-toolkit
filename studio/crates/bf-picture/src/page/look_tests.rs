@@ -1449,9 +1449,9 @@ fn the_ko_lights_the_page_without_a_flash() {
     }
 }
 
-/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). (The sample's
-/// clock has a bar of lead-in that no video has, so its K.O.s come up to a bar later than a video's; those later still
-/// run into the photo and the next video's first frame, and are left out.) Ignored for its time (some 60 frames a K.O.).
+/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). (Nobody
+/// searched for the sample's matches, as a video's is searched for, so some end late: those more than a bar past the
+/// K.O. window run into the photo and are left out.) Ignored for its time (some 60 frames a K.O.).
 /// Run it by hand after a change to the K.O.'s light, the page's light or the camera's punch (`-- --ignored --nocapture`
 /// lists them, the closest to a flash first), and put its first two in [`BRIGHTEST`].
 #[test]

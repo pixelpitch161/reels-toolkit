@@ -1001,8 +1001,9 @@ fn torn(whole: &Layer, way: f64) -> Layer {
 /// foot.
 fn fly(img: &mut Rgb8, half: &Layer, way: f64, v: f64) {
     let by = (
-        // (nearly as fast at first as at last: so much paper leaving in one frame would be a flash)
-        way * (10.0 + 330.0 * dmath::pow(v, 1.4)),
+        // (nearly as fast at first as at last, and just out as it ends: so much paper leaving in one frame would be a
+        // flash)
+        way * (10.0 + 230.0 * dmath::pow(v, 1.2)),
         if way < 0.0 { -26.0 * v } else { 15.6 * v },
     );
     let about = (W as f64 / 2.0 + 90.0 * way, 560.0);

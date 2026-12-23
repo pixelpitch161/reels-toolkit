@@ -61,6 +61,8 @@ const FRIENDLY: (&str, f64) = ("FRIENDLY FIRE", 22.0);
 /// How far it is turned up from the way of the shot at the most, in radians; and its room from the mat, in pixels.
 const TURNS_UP: f64 = 0.94;
 const OFF_MAT: f64 = 7.0;
+/// How far the edge of the screen may push it at its own ball, in pixels, until it has gone.
+const PUSHED: f64 = 12.0;
 /// The places tried for it round its ball: how far apart, in radians; and what each costs: a pixel on its own ball's mat,
 /// on another ball, on another number, and a step away from the first place.
 const STEP: f64 = dmath::PI / 8.0;
@@ -456,6 +458,13 @@ impl Hud {
             let (from, far, takes) = CLIMBS;
             let climbed = far * ease((u / beat - from) / takes);
             let at = in_zone((c.0 + by.0, c.1 + by.1 - climbed), half);
+            // (one that the edge of the screen pushes over its own ball, as the camera leaves that, goes)
+            let clear = |(x, y): (f64, f64)| (x.abs() - half.0).max(y.abs() - half.1);
+            let meant = clear(by).min(clear((by.0, by.1 - climbed)));
+            a *= 1.0 - ((meant - clear((at.0 - c.0, at.1 - c.1))) / PUSHED).clamp(0.0, 1.0);
+            if a <= 0.0 {
+                continue;
+            }
             let top = at.1 - half.1;
             // (one with words over it stands in its box's foot)
             let friendly = n.tells == Tells::Friendly;

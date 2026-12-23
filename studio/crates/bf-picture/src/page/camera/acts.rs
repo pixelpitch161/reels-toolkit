@@ -8,7 +8,7 @@
 
 use bf_barfight::Match;
 use bf_barfight::kit::Level::{self, Low, Lv2, Lv3};
-use bf_barfight::page::BALL_R;
+use bf_barfight::page::{BALL_R, PAGE_W};
 
 /// What is wanted in the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,10 +61,14 @@ const fn act(fighter: &'static str, level: Option<Level>, wants: Wants, from: f6
 }
 
 impl Act {
-    /// The circle round the shooter at `me`, in page units, where it wants one.
+    /// The circle round the shooter at `me`, in page units, where it wants one: moved in from the page's sides, as nothing
+    /// plays beside the page and the camera does not go there.
     pub(super) fn round(&self, me: [f64; 2]) -> Option<[f64; 3]> {
         match self.wants {
-            Wants::Shooter((x, y), r) => Some([me[0] + x * BALL_R, me[1] + y * BALL_R, r * BALL_R]),
+            Wants::Shooter((x, y), r) => {
+                let r = r * BALL_R;
+                Some([(me[0] + x * BALL_R).clamp(r, PAGE_W - r), me[1] + y * BALL_R, r])
+            }
             Wants::Foot(_) => None,
         }
     }

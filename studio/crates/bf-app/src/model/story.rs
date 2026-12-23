@@ -614,16 +614,7 @@ mod tests {
         assert_eq!(tags_for(Game::Boxing), BOXING_TAGS);
         assert_eq!(tags_for(Game::BarFight), BAR_TAGS);
         let words: Vec<&str> = BAR_TAGS[4..].iter().map(|t| t.words()).collect();
-        assert_eq!(
-            words,
-            [
-                "Through the hole",
-                "Two in one",
-                "Friendly fire",
-                "Last ball standing",
-                "Stomp"
-            ]
-        );
+        assert_eq!(words, ["Two in one", "Friendly fire", "Last ball standing", "Stomp"]);
         let base = bar_view();
         assert!(tags(&base).is_empty(), "{:?}", tags(&base));
         assert_eq!(ko_turn(&base), Some(13));
