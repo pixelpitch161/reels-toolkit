@@ -467,14 +467,23 @@ impl Look for BassClarinetLook {
     }
 
     fn spark_big(&self) -> &[&str] {
+        if self.form2.is_some() {
+            return super::form2::BIG;
+        }
         &["snip", "erupt"]
     }
 
     fn flash_hits(&self) -> &[&str] {
+        if self.form2.is_some() {
+            return super::form2::BIG;
+        }
         &["erupt", "snip", "anchor"]
     }
 
     fn fringe_hits(&self) -> &[&str] {
+        if self.form2.is_some() {
+            return super::form2::BIG;
+        }
         &["snip", "erupt", "anchor"]
     }
 
@@ -583,6 +592,9 @@ impl Look for BassClarinetLook {
     }
 
     fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
+        if self.form2.is_some() {
+            return super::form2::BIG.contains(&how(e)).then_some((14.0, 0.35));
+        }
         match how(e) {
             "snip" | "erupt" => Some((14.0, 0.35)),
             "anchor" => Some((8.0, 0.2)),
@@ -591,6 +603,9 @@ impl Look for BassClarinetLook {
     }
 
     fn fringe(&self, _p: &PictureCtx, e: &Event) -> bool {
+        if self.form2.is_some() {
+            return super::form2::BIG.contains(&how(e));
+        }
         matches!(how(e), "snip" | "erupt") || (how(e) == "anchor" && sub(e) == Some(0))
     }
 
@@ -959,6 +974,18 @@ impl Look for BassClarinetLook {
         )
     }
 
+    fn bold_hit_size(
+        &self,
+        _p: &PictureCtx,
+        e: &Event,
+        by_damage: bf_picture::bold::HitSize,
+    ) -> Option<bf_picture::bold::HitSize> {
+        if self.form2.is_none() {
+            return Some(by_damage);
+        }
+        Some(super::form2::hit_size(how(e), by_damage))
+    }
+
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         self.form2.as_ref().is_some_and(|prima| prima.hides_hp(p, kk, t))
     }
@@ -1010,6 +1037,9 @@ impl Look for BassClarinetLook {
     }
 
     fn focus_points(&self, _p: &PictureCtx, _t: f64, st: &BallState) -> Vec<(V3, String)> {
+        if self.form2.is_some() && st.lift > 1.0 {
+            return vec![(to_world(st.p[0], st.p[1], R + st.lift), "ballerina".to_string())];
+        }
         match Whirl::of(st) {
             Some(w) => vec![(to_world(w.c[0], w.c[1], 0.0), "peg".to_string())],
             None => Vec::new(),

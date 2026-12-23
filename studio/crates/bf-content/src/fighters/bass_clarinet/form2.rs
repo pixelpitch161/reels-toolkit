@@ -4,7 +4,9 @@
 //!
 //! Its form 1 is `look.rs` and `bold.rs`; `look.rs` hands every hook on to here when the fight is fought in form 2.
 
+use bf_core::dmath;
 use bf_core::event::Event;
+use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::W;
 use bf_picture::img::Img;
@@ -30,6 +32,19 @@ use act::{Act, Ball, Place, Poses, Scene};
 use body::{Body, Part};
 use lay::Lay;
 use pen::W2;
+
+/// Its big blows: flashbulbs, sparks, a glow.
+pub(super) const BIG: &[&str] = &["leap", "splat", "bonk", "pratfall", "crack", "thwack", "timber"];
+
+/// How big one of its hits pops.
+pub(super) fn hit_size(how: &str, by_damage: HitSize) -> HitSize {
+    match how {
+        "twirl" | "frill" | "bcrope" | "bauble" | "ribbon" => HitSize::Tap,
+        "tock" | "teeth" => HitSize::Solid,
+        _ if BIG.contains(&how) => HitSize::Heavy,
+        _ => by_damage.max(HitSize::Solid),
+    }
+}
 
 /// What it hands the painter.
 enum Item {
@@ -169,6 +184,12 @@ impl Prima {
         })?;
         for a in self.all() {
             a.dress(s, &mut b);
+        }
+        if s.now < s.p.show.grid.t_fight + 0.85 || s.now >= s.p.t_hs {
+            // (without its health ring its ball is smaller, and the tiara sits on the glass)
+            let (sin, cos) = (dmath::sin(b.tiara.turn), dmath::cos(b.tiara.turn));
+            b.tiara.off.0 -= 6.5 * sin;
+            b.tiara.off.1 += 6.5 * cos;
         }
         Some(b)
     }
