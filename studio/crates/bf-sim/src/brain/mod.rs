@@ -33,6 +33,7 @@ pub mod glockenspiel;
 pub mod harp;
 pub mod horn;
 pub mod lab;
+pub mod marimba;
 pub mod pacing;
 pub mod piccolo;
 pub mod recorder;
@@ -230,6 +231,8 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// The state of a MARIMBA in its second form.
+    pub marimba: [marimba::State; 2],
 }
 
 impl State {
@@ -275,6 +278,7 @@ impl State {
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            marimba: [marimba::State::default(), marimba::State::default()],
         }
     }
 }

@@ -647,7 +647,8 @@ impl<'a> Fight<'a> {
             vic,
             k * crate::brain::btrombone::steady(self, vic)
                 * crate::brain::cello::steady(self, vic)
-                * crate::brain::trombone::steady(self, vic),
+                * crate::brain::trombone::steady(self, vic)
+                * crate::brain::marimba::steady(self, vic),
         );
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);

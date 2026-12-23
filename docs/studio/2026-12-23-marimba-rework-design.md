@@ -180,7 +180,7 @@ angles radians in the ring frame, times seconds on the video's clock.
 | `mb_dad` | his next state, x, y, by what (0 the mallet, 1 the mallet flying home, 2 Grandma's turn, 3 the children), when he rises again |
 | `mb_off` | (something broke the bar off) |
 | `mba_start` | 0 the long one, 1 the short one |
-| `mba_throw` | from x, y, when it arrives |
+| `mba_throw` | from x, y, when it arrives, to x, y |
 | `mba_wrap` | x, y, 1 the enemy, 0 a post, which corner |
 | `mba_give` | from x, y, to x, y, when it arrives |
 | `mba_tap` | which stamp (0 to 5), x, y |
@@ -196,7 +196,7 @@ angles radians in the ring frame, times seconds on the video's clock.
 | `mba_end` | |
 | `mbb_start` | |
 | `mbb_lock` | x, y, when it is pulled |
-| `mbb_caught` / `mbb_empty` | x, y, height |
+| `mbb_caught` / `mbb_empty` | x, y where it hangs from now on (the beam is right above it), its height there, x, y where the loop closed |
 | `mbb_whiff` | x, y |
 | `mbb_in` | from x, y, to x, y, when she is there |
 | `mbb_bag`, `mbb_take`, `mbb_shoulder`, `mbb_waits` | x, y of Grandma |
@@ -211,6 +211,7 @@ angles radians in the ring frame, times seconds on the video's clock.
 | `mbb_throw` | x, y |
 | `mbb_fly` | 30 a second: the slipper's x, y, height |
 | `mbb_slap` | x, y |
+| `mbb_end` | (the Marimba fights on; she may still be on her way out) |
 | `mbc_start` | |
 | `mbc_tik` | x, y of the little star on the floor plan |
 | `mbc_down` | when the big one is down |

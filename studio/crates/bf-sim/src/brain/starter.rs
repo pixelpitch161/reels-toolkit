@@ -368,6 +368,7 @@ pub fn latest_form(name: &str) -> i64 {
         "TIMPANI" => super::timpani::FORM,
         "HARP" => super::harp::FORM,
         "ACOUSTIC" => super::acoustic::FORM,
+        "MARIMBA" => super::marimba::FORM,
         _ => 1,
     }
 }
@@ -518,6 +519,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::trombone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::marimba::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

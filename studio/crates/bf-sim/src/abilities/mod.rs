@@ -143,6 +143,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::acoustic::holds(fight, 1 - k)
         || crate::brain::trombone::taken(fight, k, ab)
         || crate::brain::trombone::holds(fight, 1 - k)
+        || crate::brain::marimba::taken(fight, k, ab)
+        || crate::brain::marimba::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -173,6 +175,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::trombone::on(fight, k) && !crate::brain::trombone::takes(fight, k, &ab.kind) {
         // the second form's Trombone has its own three specials and no other
+        return;
+    }
+    if crate::brain::marimba::on(fight, k) && !crate::brain::marimba::takes(fight, k, &ab.kind) {
+        // the second form's Marimba has its own three specials and no other
         return;
     }
     if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
@@ -273,6 +279,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::harp::fire(fight, k, ab)
         || crate::brain::acoustic::fire(fight, k, ab)
         || crate::brain::trombone::fire(fight, k, ab)
+        || crate::brain::marimba::fire(fight, k, ab)
     {
         return;
     }

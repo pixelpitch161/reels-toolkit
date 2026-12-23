@@ -544,6 +544,13 @@ pub const LOST_PICK: &str = "LOST PICK";
 pub const LOOK_DOWN: &str = "LOOK DOWN";
 pub const JUST_PAINT: &str = "JUST PAINT";
 
+/// The names the MARIMBA's three specials are shown by from its second form on (its rework, Dec 23, 2026: NO PEEKING, the
+/// blindfolded one at a piñata party): whose turn it is, in the places of TREMOLO, DEAD STROKE and FIVE OCTAVES, whose
+/// roster names stay form 1's.
+pub const YOUR_TURN: &str = "YOUR TURN";
+pub const GRANDMAS_TURN: &str = "GRANDMA'S TURN";
+pub const EVERYBODYS_TURN: &str = "EVERYBODY'S TURN";
+
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
 /// UKE-NADO, whose roster names stay form 1's.
@@ -589,6 +596,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
         ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("MARIMBA", "TREMOLO") if form >= 2 => YOUR_TURN,
+        ("MARIMBA", "DEAD STROKE") if form >= 2 => GRANDMAS_TURN,
+        ("MARIMBA", "FIVE OCTAVES") if form >= 2 => EVERYBODYS_TURN,
         _ => name,
     }
 }
