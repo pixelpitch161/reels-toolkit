@@ -557,14 +557,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TIMPANI",
         winds: [
-            // Two kettles
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // PEDAL SLIDE
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // CROSS-STICKING
-            Wind::from(&[A1, A2, A3], A4),
-            // FULL SET
-            Wind::from(&[A1, A2, A3, A4], A3),
+            // Abduction
+            Wind::from(&[A1N, A2, A3], A2N),
+            // HOLY COW
+            Wind::from(&[A1N, A2, A3N, A4], A2N),
+            // CROP CIRCLE
+            Wind::from(&[A1N, A2, A3, A4], A2N),
+            // MOTHERSHIP
+            Wind::from(&[A1N, A2, A3, A3N], A2),
         ],
     },
     Row {

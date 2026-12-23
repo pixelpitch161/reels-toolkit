@@ -294,6 +294,13 @@ fn strum(fx: &mut Fx, s: &Strike) {
 - A thing that leaves a ball or a hand starts there. A thing that hits is **on the ball at `age` 0**, not near it and not
   through it.
 
+**The camera** films a turn by what it strikes: the aim, then the ball the blow is meant for. Where a second act plays
+somewhere else (your own ball winds itself up, somebody rings a bell beside it, a cat lies on the page's edge), nobody sees
+it unless the attack has a row in `bf-picture/src/page/camera/acts.rs`: the fighter, the level, a circle round the shooter (its
+middle and radius in balls) or the page's lower edge, and from which beat to which. The camera goes there after the last blow
+in one glide, or takes it into the hit's picture where that costs little. A row only where it is needed: a turn has two
+pictures as it is.
+
 ## Size
 
 - **1 is the ball's radius as it is drawn**, whatever the zoom. The camera comes closer and goes back, so that is 17 to 29

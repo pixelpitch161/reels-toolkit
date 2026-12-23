@@ -150,7 +150,7 @@ pub fn shown(m: &Match, k: usize) -> Option<Shown> {
     let turn = m.turns.get(k)?;
     let own = kit::kit(&m.names[turn.side.index()])?;
     let level = match &turn.play {
-        Play::Shot | Play::Open => {
+        Play::Shot => {
             return Some(Shown {
                 fighter: own.fighter,
                 attack: 0,

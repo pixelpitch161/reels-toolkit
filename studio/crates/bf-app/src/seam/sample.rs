@@ -402,7 +402,6 @@ pub fn bar_story(seed: u64) -> StoryView {
             special: special(n),
             ko: n == 13,
             cover_only: n == 3,
-            through_hole: false,
             lost: false,
         })
         .collect();
