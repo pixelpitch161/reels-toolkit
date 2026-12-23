@@ -34,7 +34,8 @@ completely certain that **you are the piñata**. A viewer should say: "It hits w
 
 - **The Marimba**: the jacaranda ball it always was, a red bandana with cream dots over its eyes (knot and two tails behind), the **mallet**:
   a stick wound with pink, cream and yellow paper, birch near the head, a matte turquoise wool head. The head grows after every burst.
-- **The little star**: a real piñata, 48 pixels, hangs over the top corner post from the first frame. Everybody sees it but the Marimba.
+- **The little star**: a real piñata, 48 pixels, hangs over the top corner post from the first frame. Everybody sees it but the Marimba. It is
+  pulled up while a move's name is on the screen, so that it covers no letter.
 - **The Dad**: orange party shirt, paper hat, camera with a red light. He films from outside the two upper ropes and always steps too close.
   Six states: 0 party, 1 plaster and black eye, 2 neck collar, 3 arm in a sling and a saucepan on his head, 4 crutch, the camera tied to his
   hat, 5 mummy. When he is hit he drops out of sight, **the camera stays up**, and two beats later he rises in the next state.
@@ -55,7 +56,9 @@ It starts on beat 1 or 3 of a bar. `b` counts beats from its start; a landing bl
 | 3.5 | It feels about on the floor for its sweets |
 
 **A miss** leaves the head stuck in the canvas: the next bar begins with two tugs instead of a spin, and it takes a quarter more damage meanwhile.
-A hit on it of 15 or more while it spins makes it spin on, wider and harder (20). Only a grab, a stun or a really hard blow ends the bar.
+The next whack is aimed better; and if that one misses too and the enemy is near, it does not stick: it comes round with the back of the mallet
+half a beat later. A hit on it of 15 or more while it spins makes it spin on, wider and harder (20). Only a grab, a stun or a really hard blow
+ends the bar; when something only carries it along (a wave, a rug), it swings all the same.
 
 What else can happen, in this order: **found by the spin** (whack on 2, backhand on 3) · **too close** (four pats, then straight from above: 24, the
 enemy squashed) · **backswing** (the enemy stands behind it: hit by the wind-up, 20, and then it whacks the empty floor) · **the wrong
@@ -112,8 +115,8 @@ misses: 60.
 | 6 | and back from the other side: 40. It is cracked all over |
 | 7.5 | its shadow has followed the enemy and locks |
 | 8 | **CRACK**: a mountain of sweets, 8 times 8, and the enemy is under it |
-| 10 | silence. One last sweet. Every head in the stands turns |
-| 11 to 13 | **the children**, over all four ropes: 10 times 10. The ring is swept bare |
+| 9.5 | silence. One last sweet. Every head in the stands turns |
+| 10 to 13 | **the children**, over all four ropes: 10 times 10. The ring is swept bare |
 | 13 | the enemy lies flat, with shoe prints |
 
 It takes 40% of the damage meanwhile. **Miss**: the mountain lies beside the enemy, and the children run over it all the same (6 times 10). **Afterwards**

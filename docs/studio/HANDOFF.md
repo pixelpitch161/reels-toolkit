@@ -1746,6 +1746,38 @@ the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it alw
   CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
   VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
 
+### The Marimba, reworked (Dec 23, second batch of ten): NO PEEKING
+
+Design: `2026-12-23-marimba-rework-design.md` (a marimbist, a fight designer, a video director and a pixel artist, two rounds, no pick
+rounds). It is at a piñata party, blindfolded and dizzy, with a mallet as big as itself, and sure that the enemy is the piñata. Every whack
+pops a paper cone out of the enemy until it is the famous star, and the next one bursts it. **Whoever holds the turquoise mallet has the
+turn.** `latest_form("MARIMBA")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the
+Marimba it always was (the mallets off the ropes), byte for byte.
+
+- **The moves.** NO PEEKING (standard, one bar: spin, stagger and two pokes, wind-up, WHACK on the beat; what else it may hit is a corner post,
+  the Dad who films, a rope or the floor), and the specials show as YOUR TURN, GRANDMA'S TURN and EVERYBODY'S TURN from form 2 on
+  (`bf_core::roster::shown_move`). The fourth turn is the Dad's: it is how a won fight ends.
+- **The engine** is `bf-sim/src/brain/marimba.rs` (the state, `hold`, `take` and `release`, `mb_pose` 30 times a second) and
+  `brain/marimba/{bar,your_turn,grandma,everybody}.rs`; tests in `marimba/tests.rs`. Events `mb_*`, `mba_*`, `mbb_*`, `mbc_*`, every number of them in
+  the design's last table. `TUNE` scales every damage number, `FRAIL` every hit on it.
+- **Things to know.** A swing goes on while something only carries the Marimba along (`swept`: a wave, a rug), and ends when it is held or stunned. The
+  first whack of a fight and the one after a miss are aimed at the enemy, not at a guess; the second miss in a row comes round with the back of
+  the mallet. A tell (`tells::publish`) is only given for a whack at a guess, or the enemy's DODGE would stand over a hit.
+- **The picture** is `bf-content/src/fighters/marimba/party.rs` and `party/`: `act.rs` says what a turn may draw (`Act`), `standard`, `your_turn`, `grandma`,
+  `everybody` and `finale` are the turns, `gear` the bandana and the mallet, `cones`, `sweets`, `dad`, `hung` (the little star), `wrecker` (the big one), `heap`, `kids`
+  the things of the party, `card` the VS card, `sprites.rs` and `sheet.rs` the pixel pictures. The little star hangs where the move names come in, so it is
+  pulled up while one is there, and EVERYBODY'S TURN is only named once the Marimba has hit it (`bold_banner_wait`).
+- **The times of both ends** are in `marimba/when.rs`, for the picture and the sound alike.
+- **The sound** is `party_sound.rs` and `party_sound/`: the standard attack plays the Mexican hat dance and leaves out its last note, which is the enemy.
+  The band holds its breath before every blow, and is silent for a beat before Grandma's.
+- **It never speaks**, nothing is written but the move names, and no sound is a voice.
+- **Fights with everything in them:** `fights/dev/bold_marimba2.toml` (v BASSOON: every special lands, won with the enemy on its last point) and
+  `bold_marimba2_loss.toml` (v ORGAN).
+- **Balance.** `TUNE` 2.15 and `FRAIL` 1.45: 64% wins over all 59 opponents at hits x0.45 (16 fights each), 3% without a K.O., the K.O. at 38 s. At
+  x0.45 it never beats the CLARINET, the CONTRA-ALTO CLARINET, the TIMPANI and the UKULELE, and about 19 opponents never beat it. Auto-balance evens the
+  one-sided pairs tried: CLARINET [1.31, 0.44], CONTRA-ALTO CLARINET [0.73, 0.45], PIANO [0.55, 0.78], BASS SAX [0.61, 1.75].
+- **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
