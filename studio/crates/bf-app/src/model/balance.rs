@@ -46,7 +46,7 @@ pub struct DiveBalance {
     pub fights: u32,
     /// Fair as Stage Dive (`bf_story::fair_shares`): Find fights may run.
     pub fair: bool,
-    /// Balance's one step, when it made the match fair: the draft's Stage Dive with the weaker squad one more (or the
+    /// Balance's one step, when its match is the better one and fair: the draft's Stage Dive with the weaker squad one more (or the
     /// stronger one fewer), the stage and the start squares following.
     pub step: Option<DiveDraft>,
     /// Why the match can't be made as Stage Dive, as a clause ("the one on one isn't fair, so the request waits for

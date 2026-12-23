@@ -1,13 +1,12 @@
 //! A Stage Dive's Balance (design 8.4): the match as set (kind, sides, stage, start squares, the clock of its tempo),
 //! played from the draft's fight file on [`TESTS`] seeds from `BALANCE_SEED0`, as `ballfight balance` and the setup
-//! sheet's fairness line play it. Fair is each side winning 40 to 60 percent of the decided test matches, or in a Free
-//! For All each fighter within 7 points of an even share (`bf_story::dive_shares`).
+//! sheet's fairness line play it. Fair is every side winning 30 percent or more of the decided test matches, or in a
+//! Free For All every fighter at least six tenths of an even share (`bf_story::FAIR`).
 //!
-//! No handicap: when a squad's side wins under 40 percent, Balance takes BL2's one step
-//! (`bf_story::balance_squads_from`: the weaker side one more, or the stronger one fewer when the weaker is at four;
-//! the stage and the squares following) and tests again. Fair then, the step is the answer
-//! ([`DiveBalance::step`], the draft's match as the step made it); still unfair, or a step that can't be made, the
-//! squads can't be made. An unfair one on one or mixed pairs can't be made as Stage Dive (the request waits for
+//! No handicap: when a squad's side wins under 40 percent, Balance takes BL2's one step (`bf_story::balance_dive`: the
+//! weaker side one more, or the stronger one fewer when the weaker is at four; the stage and the squares following)
+//! and tests again. When that match is the better one, the step is the answer ([`DiveBalance::step`], the draft's match
+//! as the step made it); when neither is fair, the squads can't be made. An unfair one on one or mixed pairs can't be made as Stage Dive (the request waits for
 //! boxing or Bar Fight); an unfair Free For All can't be made until its places change.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +15,7 @@ use std::time::Instant;
 use bf_core::fightfile::Game;
 use bf_stagedive::lineup::Kind;
 use bf_stagedive::play::Setup;
-use bf_story::{BALANCE_SEED0, Halt, Shares, balance_squads_from, dive_shares};
+use bf_story::{BALANCE_SEED0, Halt, Shares, balance_dive};
 
 use crate::engine::fill::{MATCH_TESTS, Tests};
 use crate::engine::{Ctx, convert};
@@ -58,43 +57,23 @@ pub fn judge(draft: &Draft, tests: &Tests, step: bool) -> Result<DiveBalance, Ha
     }
     let ff = convert::fight_file(draft).map_err(Halt::Failed)?;
     let setup = Setup::from_fight_file(&ff, 0).map_err(|e| Halt::Failed(failed(&e.to_string())))?;
-    let first = shares(&setup, tests)?;
-    let answer = |s: Shares, step: Option<DiveDraft>, why: Option<String>| DiveBalance {
-        shares: s.per_side,
-        no_ko: s.no_ko,
-        fights: u32::try_from(tests.count).unwrap_or(u32::MAX),
-        fair: s.fair,
-        step,
-        why,
-        seconds: t0.elapsed().as_secs_f64(),
-    };
-    if first.fair {
-        return Ok(answer(first, None, None));
-    }
-    let tried = if step {
-        balance_squads_from(&setup, &first, &ff.dive.start, ff.seed.unwrap_or(0))
-    } else {
-        None
-    };
-    let Some(stepped) = tried else {
-        let why = why_not(setup.kind, &first, step, false);
-        return Ok(answer(first, None, Some(why)));
-    };
-    let second = shares(&stepped, tests)?;
-    if second.fair {
-        return Ok(answer(second, Some(step_draft(&draft.dive, &stepped)), None));
-    }
-    let why = why_not(setup.kind, &first, step, true);
-    Ok(answer(first, None, Some(why)))
-}
-
-/// The test matches of `setup`, on `tests`'s seeds from `BALANCE_SEED0`.
-fn shares(setup: &Setup, tests: &Tests) -> Result<Shares, Halt> {
     let seeds = BALANCE_SEED0..BALANCE_SEED0 + tests.count;
-    match dive_shares(setup, seeds, tests.workers, tests.cancel) {
-        Err(Halt::Failed(why)) => Err(Halt::Failed(failed(&why))),
-        other => other,
-    }
+    let leave = step.then(|| (ff.dive.start.as_str(), ff.seed.unwrap_or(0)));
+    let found = match balance_dive(&setup, leave, seeds, tests.workers, tests.cancel) {
+        Ok(found) => found,
+        Err(Halt::Failed(why)) => return Err(Halt::Failed(failed(&why))),
+        Err(Halt::Cancelled) => return Err(Halt::Cancelled),
+    };
+    let shares = found.shares();
+    Ok(DiveBalance {
+        shares: shares.per_side.clone(),
+        no_ko: shares.no_ko,
+        fights: u32::try_from(tests.count).unwrap_or(u32::MAX),
+        fair: shares.fair,
+        step: found.step().map(|(stepped, _)| step_draft(&draft.dive, stepped)),
+        why: (!shares.fair).then(|| why_not(setup.kind, &found.first, step, found.tried.is_some())),
+        seconds: t0.elapsed().as_secs_f64(),
+    })
 }
 
 /// "The balance could not finish: ...", as a sentence.
@@ -161,6 +140,7 @@ mod tests {
     use crate::model::draft::Kind as DraftKind;
     use bf_stagedive::lineup::{Formation, formation};
     use bf_stagedive::stage::size_for;
+    use bf_story::balance_squads_from;
 
     /// A Stage Dive of FLUTE vs TROMBONE (the starting pair) of `kind`.
     fn dive(kind: DraftKind) -> Draft {
@@ -312,7 +292,7 @@ mod tests {
             b.why.as_deref(),
             Some("the one on one isn't fair, so the request waits for boxing or Bar Fight")
         );
-        assert!(!bf_story::fair_shares(&b.shares, false));
+        assert!(!bf_story::fair_shares(&b.shares));
         // the fairness line's shares of the same match are Balance's
         let line = crate::engine::fill::test_match(&d, &tests(TESTS)).expect("tested");
         assert_eq!(line, b.shares);

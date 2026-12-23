@@ -18,10 +18,11 @@
 //! has (on the same 3,000 seeds as the answer's) beside the answer's, and the command fails.
 //!
 //! A Stage Dive has no handicap (design 8.4): `balance` plays 400 test matches of the file as set and prints each
-//! side's share of the wins, fair at 40 to 60 percent (a Free For All within 7 points of an even share). A squad side
-//! under 40 percent gets one more fighter, or the other side one fewer when it is at four (BL2), on the stage for the
-//! new head count (a start by the dice rolled again from the file's seed when the stage changes size, ruling 8), and a
-//! second test says Fair or Can't make. `--write` is boxing's and Bar Fight's alone.
+//! side's share of the wins, fair when every side has 30 percent or more (a Free For All's fighters six tenths of an
+//! even share). A squad side under 40 percent gets one more fighter, or the other side one fewer when it is at four
+//! (BL2), on the stage for the new head count (a start by the dice rolled again from the file's seed when the stage
+//! changes size, ruling 8), and a second test says which of the two is the better match; when neither is fair, Can't
+//! make. `--write` is boxing's and Bar Fight's alone.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -33,7 +34,7 @@ use bf_stagedive::play::Setup as DiveSetup;
 use bf_story::balance::CONFIRM_OFFSET;
 use bf_story::{
     BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BarSheet, Halt, KoBy, Shares, Stats,
-    auto_balance, auto_balance_by, balance_squads_from, bar_balance_target, dive_shares, fight_bar, stats_by,
+    auto_balance, auto_balance_by, balance_dive, bar_balance_target, fight_bar, stats_by,
 };
 use serde_json::{Value, json};
 
@@ -284,46 +285,37 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     }
     let setup = dive::setup(ff, &a.fight, 0)?;
     let seeds = BALANCE_SEED0..BALANCE_SEED0 + DIVE_TESTS;
-    let test = |s: &DiveSetup| {
-        dive_shares(s, seeds.clone(), ctx.workers, ctx.cancel).map_err(|h| match h {
-            Halt::Cancelled => Fail::new("the balance was stopped (Ctrl+C)."),
-            Halt::Failed(why) => Fail(format!("{path}: {why}.")),
-        })
-    };
     let t0 = Instant::now();
-    note(&format!("balance: {DIVE_TESTS} test matches"));
-    let first = test(&setup)?;
-    let step = if first.fair {
-        None
-    } else {
-        // a start by the dice rolls again, from the file's seed (0 before one is picked), when the stage changes size
-        balance_squads_from(&setup, &first, &ff.dive.start, ff.seed.unwrap_or(0))
-    };
-    let second = match &step {
-        Some(s) => {
-            note(&format!("balance: {DIVE_TESTS} test matches after the change"));
-            Some(test(s)?)
-        }
-        None => None,
-    };
+    note(&format!(
+        "balance: {DIVE_TESTS} test matches, and as many again for a squad that needs a change"
+    ));
+    // a start by the dice rolls again, from the file's seed (0 before one is picked), when the stage changes size
+    let leave = Some((ff.dive.start.as_str(), ff.seed.unwrap_or(0)));
+    let found = balance_dive(&setup, leave, seeds, ctx.workers, ctx.cancel).map_err(|h| match h {
+        Halt::Cancelled => Fail::new("the balance was stopped (Ctrl+C)."),
+        Halt::Failed(why) => Fail(format!("{path}: {why}.")),
+    })?;
     note(&format!("balance: done in {:.1} s", t0.elapsed().as_secs_f64()));
-    let fair = second.as_ref().map_or(first.fair, |s| s.fair);
+    let first = &found.first;
+    let (step, second) = found.tried.as_ref().map(|(s, shares)| (s, shares)).unzip();
+    let fair = found.shares().fair;
     let names = side_names(&setup);
     // which side changed, and how
-    let change = step.as_ref().and_then(|s| {
+    let change = step.and_then(|s| {
         (0..2).find_map(|side| {
             let (was, now) = (setup.sides[side].len(), s.sides[side].len());
             (was != now).then_some((side, now > was))
         })
     });
     if ctx.json {
-        let step_json = match (&step, change) {
+        let step_json = match (step, change) {
             (Some(s), Some((side, more))) => json!({
                 "side": side,
                 "change": if more { "one_more" } else { "one_fewer" },
                 "sides": side_names(s),
                 "stage": s.stage,
                 "squares": s.squares.iter().map(|q| [q.c, q.r]).collect::<Vec<_>>(),
+                "taken": found.taken,
             }),
             _ => Value::Null,
         };
@@ -333,20 +325,20 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             "kind": setup.kind.word(),
             "sides": names,
             "tests": DIVE_TESTS,
-            "shares": shares_json(&first),
+            "shares": shares_json(first),
             "step": step_json,
-            "second": second.as_ref().map_or(Value::Null, shares_json),
+            "second": second.map_or(Value::Null, shares_json),
             "verdict": if fair { "fair" } else { "cant_make" },
         }));
         return Ok(());
     }
-    say(&format!("{} test matches: {}", DIVE_TESTS, shares_line(&first, &names)));
+    say(&format!("{} test matches: {}", DIVE_TESTS, shares_line(first, &names)));
     say(&format!(
         "fair ({}): {}",
         band_words(setup.kind),
         if first.fair { "yes" } else { "no" }
     ));
-    if let (Some(s), Some((side, more)), Some(second)) = (&step, change, &second) {
+    if let (Some(s), Some((side, more)), Some(second)) = (step, change, second) {
         let counts: Vec<String> = s.sides.iter().map(|side| side.len().to_string()).collect();
         say(&format!(
             "Balance (BL2): {} {}: {} on a {n} by {n} stage",
@@ -355,7 +347,15 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             counts.join(" v "),
             n = s.stage
         ));
-        say(&format!("second test: {}", shares_line(second, &side_names(s))));
+        say(&format!(
+            "second test: {}{}",
+            shares_line(second, &side_names(s)),
+            if first.fair && !found.taken {
+                "; the match as set is the better one and stays"
+            } else {
+                ""
+            }
+        ));
     }
     say(&if fair {
         "Fair".to_string()
@@ -376,9 +376,9 @@ fn side_names(s: &DiveSetup) -> Vec<Vec<String>> {
 /// What fair is for a kind of match.
 fn band_words(kind: Kind) -> &'static str {
     if kind == Kind::FreeForAll {
-        "each fighter within 7 points of an even share"
+        "each fighter six tenths of an even share or more"
     } else {
-        "each side 40 to 60 % of the decided matches"
+        "each side 30 % or more of the decided matches"
     }
 }
 

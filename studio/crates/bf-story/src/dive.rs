@@ -661,8 +661,8 @@ pub struct Shares {
     pub per_side: Vec<f64>,
     /// The share of the matches with no K.O., 0 to 1.
     pub no_ko: f64,
-    /// Whether the shares are fair: two sides each 40 to 60 percent, a Free For All each within 7 points of an even
-    /// share (`1/k` of `k` fighters). Never fair when no match ended by K.O.
+    /// Whether the shares are fair: every side wins at least [`FAIR`] of an even share ([`fair_shares`]). Never fair
+    /// when no match ended by K.O.
     pub fair: bool,
     /// How many of the matches fit the beat sheet ([`DiveSheet::new`]). 0 of a few hundred says that the search will
     /// look long for a fight, or in vain.
@@ -673,18 +673,23 @@ pub struct Shares {
 /// 0.18` is a hair over `0.07` in floating point.
 const BAND_SLACK: f64 = 1e-9;
 
-/// Whether these shares are fair (see [`Shares::fair`]): `ffa` picks a Free For All's band (each within 7 points of
-/// an even share) over two sides' (each 40 to 60 percent). Shares that are all 0 (no K.O.) are never fair; the app's
-/// setup sheet and Balance row judge with this, so they agree with [`dive_shares`].
-pub fn fair_shares(per_side: &[f64], ffa: bool) -> bool {
-    if ffa {
-        let even = 1.0 / per_side.len() as f64;
-        per_side.iter().all(|&s| (s - even).abs() <= 0.07 + BAND_SLACK)
-    } else {
-        per_side
-            .iter()
-            .all(|s| (0.40 - BAND_SLACK..=0.60 + BAND_SLACK).contains(s))
-    }
+/// The least a side may win and the match still count as fair, as a part of an even share (`1/k` of `k` sides): 30
+/// percent of two sides, 15 of a Free For All of four. Boxing asks for 40 percent, but it can turn a handicap up
+/// until it has them; here every fighter keeps its own numbers (IT1), so the weaker side of a match-up may be an
+/// underdog that wins three in ten.
+pub const FAIR: f64 = 0.6;
+
+/// Whether these shares are fair (see [`FAIR`]). Shares that are all 0 (no K.O.) are never fair; the app's setup sheet
+/// and Balance row judge with this, so they agree with [`dive_shares`].
+pub fn fair_shares(per_side: &[f64]) -> bool {
+    let least = FAIR / per_side.len() as f64;
+    !per_side.is_empty() && per_side.iter().all(|&s| s >= least - BAND_SLACK)
+}
+
+/// How far the side furthest from an even share is from it: 0 is dead even, 0.2 of two sides is 30 to 70 percent.
+fn uneven(per_side: &[f64]) -> f64 {
+    let even = 1.0 / per_side.len() as f64;
+    per_side.iter().map(|&s| (s - even).abs()).fold(0.0, f64::max)
 }
 
 /// Plays the set-up from each seed of `seeds` (unrecorded) on `workers` threads (0 counts as 1; the shares do not
@@ -730,7 +735,7 @@ pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &At
         .iter()
         .map(|&w| if decided == 0 { 0.0 } else { w as f64 / decided as f64 })
         .collect();
-    let fair = decided > 0 && fair_shares(&per_side, setup.kind == Kind::FreeForAll);
+    let fair = decided > 0 && fair_shares(&per_side);
     Ok(Shares {
         per_side,
         no_ko: (n - decided) as f64 / n as f64,
@@ -742,7 +747,7 @@ pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &At
 /// The presets a two-sided start can be, in the order a set-up's squares are matched against them.
 const PRESETS: [Formation; 3] = [Formation::Line, Formation::Wall, Formation::Arrow];
 
-/// Balance's one step for an unfair squad (BL2, design 8.4): the side under 40 percent gets one more fighter, or,
+/// Balance's one step for an uneven squad (BL2, design 8.4): the side under 40 percent gets one more fighter, or,
 /// when it is already at four, the other side has one fewer (its last). `None` when there is nothing to do or it
 /// cannot be done: not squads, no side under 40 percent, no match ended by K.O., or the step would leave the sides
 /// more than one apart or a side outside 2 to 4.
@@ -816,6 +821,67 @@ pub fn balance_squads_from(setup: &Setup, shares: &Shares, start: &str, seed: u6
         step.squares = dice(step.stage, &counts, &mut Generator::from_seq(&[seed, DICE_REROLL]));
     }
     Some(step)
+}
+
+/// What Balance makes of a Stage Dive ([`balance_dive`]).
+#[derive(Clone, Debug)]
+pub struct Balanced {
+    /// The match as set, tested.
+    pub first: Shares,
+    /// The match with Balance's one step, tested. `None`: it had no step to take.
+    pub tried: Option<(Setup, Shares)>,
+    /// Whether the step's match is the better of the two: then it is the one to play.
+    pub taken: bool,
+}
+
+impl Balanced {
+    /// The step's match and its shares, when it is the one to play.
+    pub fn step(&self) -> Option<&(Setup, Shares)> {
+        self.tried.as_ref().filter(|_| self.taken)
+    }
+
+    /// The shares of the match to play: the step's when it is taken, else those of the match as set.
+    pub fn shares(&self) -> &Shares {
+        self.step().map_or(&self.first, |(_, shares)| shares)
+    }
+}
+
+/// Balance of a Stage Dive (design 8.4): tests the match as set on `seeds` ([`dive_shares`]) and, when `step` names its
+/// start word and its file's seed, takes BL2's one step ([`balance_squads_from`]) for a squad side under 40 percent and
+/// tests that match too. The step is taken when its match is the better one: fair before unfair, then one that fits the
+/// beat sheet at all before one that never does, then the more even. The desk and the command line both ask this.
+pub fn balance_dive(
+    setup: &Setup,
+    step: Option<(&str, u64)>,
+    seeds: Range<u64>,
+    workers: usize,
+    cancel: &AtomicBool,
+) -> Result<Balanced, Halt> {
+    let first = dive_shares(setup, seeds.clone(), workers, cancel)?;
+    let stepped = step.and_then(|(start, seed)| balance_squads_from(setup, &first, start, seed));
+    let Some(stepped) = stepped else {
+        return Ok(Balanced {
+            first,
+            tried: None,
+            taken: false,
+        });
+    };
+    let second = dive_shares(&stepped, seeds, workers, cancel)?;
+    let taken = second.fair && better(&second, &first);
+    Ok(Balanced {
+        first,
+        tried: Some((stepped, second)),
+        taken,
+    })
+}
+
+/// Whether the match of shares `a` is a better one to play than `b`'s (see [`balance_dive`]).
+fn better(a: &Shares, b: &Shares) -> bool {
+    let rank = |s: &Shares| (s.fair, s.fits > 0);
+    match rank(a).cmp(&rank(b)) {
+        std::cmp::Ordering::Equal => uneven(&a.per_side) < uneven(&b.per_side),
+        order => order.is_gt(),
+    }
 }
 
 #[cfg(test)]

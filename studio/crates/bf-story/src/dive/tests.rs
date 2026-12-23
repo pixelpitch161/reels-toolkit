@@ -670,18 +670,21 @@ fn sticky_ko_counts_at_its_pop() {
 
 #[test]
 fn shares_fair_band() {
-    // two sides: 40 to 60 percent each, both ends in
-    assert!(fair_shares(&[0.4, 0.6], false));
-    assert!(fair_shares(&[2.0 / 5.0, 3.0 / 5.0], false));
-    assert!(!fair_shares(&[0.39, 0.61], false));
-    // a Free For All: within 7 points of an even share (18 to 32 percent with four; with three 26.3 to 40.3, which
-    // the design rounds to 26 to 40)
-    assert!(fair_shares(&[0.18, 0.32, 0.25, 0.25], true));
-    assert!(fair_shares(&[9.0 / 50.0, 16.0 / 50.0, 12.5 / 50.0, 12.5 / 50.0], true));
-    assert!(!fair_shares(&[0.17, 0.33, 0.25, 0.25], true));
-    assert!(fair_shares(&[0.27, 0.4, 0.33], true));
-    assert!(!fair_shares(&[0.26, 0.4, 0.34], true));
-    assert!(!fair_shares(&[0.27, 0.41, 0.32], true));
+    // two sides: 30 to 70 percent each, both ends in
+    assert!(fair_shares(&[0.5, 0.5]));
+    assert!(fair_shares(&[0.3, 0.7]));
+    assert!(fair_shares(&[3.0 / 10.0, 7.0 / 10.0]));
+    assert!(!fair_shares(&[0.29, 0.71]));
+    assert!(!fair_shares(&[0.71, 0.29]));
+    // a Free For All: nobody under six tenths of an even share (15 percent of four, 20 of three, 10 of six)
+    assert!(fair_shares(&[0.15, 0.35, 0.25, 0.25]));
+    assert!(fair_shares(&[0.15, 0.55, 0.15, 0.15]));
+    assert!(!fair_shares(&[0.14, 0.36, 0.25, 0.25]));
+    assert!(fair_shares(&[0.2, 0.4, 0.4]));
+    assert!(!fair_shares(&[0.19, 0.41, 0.4]));
+    assert!(fair_shares(&[0.1, 0.18, 0.18, 0.18, 0.18, 0.18]));
+    // no K.O. in any match
+    assert!(!fair_shares(&[0.0, 0.0]));
 
     let names = |sides: &[&[&str]]| -> Vec<Vec<String>> {
         sides
@@ -707,7 +710,7 @@ fn shares_fair_band() {
     let decided: f64 = one.per_side.iter().sum();
     assert!((decided - 1.0).abs() < 1e-12 || one.no_ko == 1.0, "{one:?}");
     assert!((0.0..=1.0).contains(&one.no_ko));
-    assert_eq!(one.fair, fair_shares(&one.per_side, false));
+    assert_eq!(one.fair, fair_shares(&one.per_side));
     // the shares count the matches as the search's fight sees them
     let won = (1..41)
         .filter(|&s| {
@@ -744,7 +747,7 @@ fn shares_fair_band() {
     .unwrap();
     let four = dive_shares(&ffa, 1..21, 2, &go).unwrap();
     assert_eq!(four.per_side.len(), 4);
-    assert_eq!(four.fair, fair_shares(&four.per_side, true));
+    assert_eq!(four.fair, fair_shares(&four.per_side));
 
     assert!(matches!(dive_shares(&squads, 5..5, 1, &go), Err(Halt::Failed(_))));
     assert_eq!(
@@ -782,7 +785,7 @@ fn shares(per_side: &[f64]) -> Shares {
         fits: 0,
         per_side: per_side.to_vec(),
         no_ko: 0.0,
-        fair: fair_shares(per_side, false),
+        fair: fair_shares(per_side),
     }
 }
 
@@ -1051,4 +1054,54 @@ fn dive_facts_of_scripted_matches() {
         (f.heads.as_slice(), f.left.as_slice()),
         ([1, 1, 1].as_slice(), [0, 1, 0].as_slice())
     );
+}
+
+/// Which of two matches Balance plays: a fair one before an unfair one, one that fits the beat sheet at all before one
+/// that never does, then the more even one.
+#[test]
+fn balance_takes_the_better_match() {
+    let with = |per_side: &[f64], fits: u64| Shares {
+        fits,
+        ..shares(per_side)
+    };
+    assert!(better(&with(&[0.31, 0.69], 0), &with(&[0.29, 0.71], 9)));
+    assert!(better(&with(&[0.35, 0.65], 1), &with(&[0.45, 0.55], 0)));
+    assert!(better(&with(&[0.45, 0.55], 1), &with(&[0.62, 0.38], 5)));
+    assert!(!better(&with(&[0.68, 0.32], 5), &with(&[0.35, 0.65], 5)));
+    assert!(!better(&with(&[0.4, 0.6], 5), &with(&[0.6, 0.4], 5)));
+}
+
+/// Balance on real matches: the match as set is what [`dive_shares`] says of it, and so is the step's; without leave
+/// for a step there is none; and a step that is taken is fair and the better of the two.
+#[test]
+fn balance_dive_tests_the_match_and_its_step() {
+    let go = AtomicBool::new(false);
+    let seeds = 1..61u64;
+    let mut steps = 0;
+    for (a, b) in [
+        ("PICCOLO", "TUBA"),
+        ("FLUTE", "TROMBONE"),
+        ("TUBA", "BASS DRUM"),
+        ("OBOE", "HARP"),
+    ] {
+        let base = setup_of(Kind::Squads, &[&[a; 3], &[b; 3]], Formation::Line, None);
+        let alone = balance_dive(&base, None, seeds.clone(), 4, &go).unwrap();
+        assert!(alone.tried.is_none() && alone.step().is_none());
+        assert_eq!(alone.first, dive_shares(&base, seeds.clone(), 4, &go).unwrap());
+        let both = balance_dive(&base, Some(("line", 7)), seeds.clone(), 4, &go).unwrap();
+        assert_eq!(both.first, alone.first);
+        let weak = both.first.per_side.iter().any(|&s| s < 0.4 - BAND_SLACK);
+        assert_eq!(
+            both.tried.is_some(),
+            weak && both.first.per_side.iter().sum::<f64>() > 0.0,
+            "{a} v {b}"
+        );
+        if let Some((setup, second)) = &both.tried {
+            steps += 1;
+            assert_eq!(second, &dive_shares(setup, seeds.clone(), 4, &go).unwrap());
+            assert_eq!(both.taken, second.fair && better(second, &both.first));
+        }
+        assert_eq!(both.shares(), both.step().map_or(&both.first, |(_, s)| s));
+    }
+    assert!(steps > 0, "one of these squads is uneven");
 }

@@ -17,7 +17,7 @@ pub enum Health {
     Checking,
     /// At the best handicap each side wins 40 to 60% of the test fights; `left_share` is the left fighter's.
     Fair { left_share: f64 },
-    /// A Stage Dive Free For All's check (Task 21b): every fighter wins within 7 points of an even share, the least
+    /// A Stage Dive Free For All's check (Task 21b): every fighter wins six tenths of an even share or more, the least
     /// `least` and the most `most` of the test matches.
     FairAll { least: f64, most: f64 },
     /// At the best handicap fighter `side` still wins more than 60% of them, `share` of them.

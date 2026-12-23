@@ -276,8 +276,8 @@ One Match row in the recipe sums the match up, for example “Squads 3 v 3 · 7 
 
 ### 8.4 Balance, search and what every fight must have (BL2, LC4, FT3, FT5, DF1)
 
-- **Balance** runs test fights of the match as set: kind, sides, stage and start squares. Fair is each side winning 40 to 60% of them, as today. In a Free For All each fighter must win within 7 points of an even share: 18 to 32% with four (section 9).
-- **No handicap.** Each fighter keeps its own numbers in every fight (IT1), so there is nothing to turn up. When a side of a squad wins under 40%, it gets one more fighter and Balance tests again (BL2): 26% for three Piccolos against three Tubas becomes 47%, Fair, with four Piccolos. Claude’s calls: one step only, and if it is still under 40% the pair can’t be made; a side already at four can’t grow, so the other side loses one instead; the stage follows the new head count.
+- **Balance** runs test fights of the match as set: kind, sides, stage and start squares. Fair is every side winning at least 30% of them; in a Free For All every fighter at least six tenths of an even share: 15% with four (section 9). (As built, Dec 23, Claude’s call. The design first said 40 to 60%, as boxing does. Boxing turns a handicap up until a pair is even; here every fighter keeps its own numbers (IT1), and with that band only 29 of 100 squads of three, and 2 of 100 one on ones, could be made.)
+- **No handicap.** Each fighter keeps its own numbers in every fight (IT1), so there is nothing to turn up. When a side of a squad wins under 40%, it gets one more fighter and Balance tests again (BL2): 26% for three Piccolos against three Tubas becomes 47%, Fair, with four Piccolos. Claude’s calls: one step only, and the better of the two matches is played; if neither is fair the pair can’t be made; a side already at four can’t grow, so the other side loses one instead; the stage follows the new head count.
 - **One on one and mixed pairs** that aren’t fair work like BL1: Can’t make as Stage Dive, and the request waits in the queue for boxing or Bar Fight. In mixed pairs, other partners or an auto option may make it fair.
 - **A Free For All** that isn’t fair can’t be made until its places change (Claude’s call).
 - **Find fights** works as today: it searches seeds and keeps the fights that fit Stage Dive’s beat sheet. The seed sets everything else, the coin toss included.
@@ -365,7 +365,7 @@ Worked out with the line-up card on bar 1, turn 1 starting on bar 2, and turn n�
 - **Clock:** LV2 unlocks at 0:12 and LV3 at 0:24; LOW as in section 5.8; LV2 and LV3 recharge two of the side’s own turns after firing; the K.O. between 0:49 and 0:53; the video is 61 s.
 - **Walls and cracks:** a wall stands for two turns (four bars); a cracked square gives way one turn (two bars) after the crack; wet squares add 1 each, 3 at most.
 - **Camera:** the lean about 1.13 times; the teeter close-up about 1.4 times for about two beats; the catch about 1.35 times; the zoom between the whole stage and about 1.4 times; the K.O. close-up about 2 times (2.1 in the sketches); the hit stop a sixteenth note.
-- **Balance:** Fair is 40 to 60% wins in test fights. A Free For All is fair when every fighter is within 7 points of an even share: 26 to 40% with three, 18 to 32% with four, 13 to 27% with five, 10 to 24% with six.
+- **Balance:** Fair is 30% of the wins or more for every side in test fights. A Free For All is fair when every fighter has six tenths of an even share or more: 20% with three, 15% with four, 12% with five, 10% with six. A squad side under 40% gets one more fighter; the better of the two matches is played.
 - **The beat sheet in the stand-in model** (the phase 9 page’s, three Flutes against three Euphoniums): of 6,000 seeds, 367 landed the K.O. in the window, 91 of those also passed FT3 and FT5, and 62 of the 91 passed LC4 (one lead change alone would have kept 32, two lead changes 5). The real engine’s numbers will differ; they show the rules leave the search plenty to choose from.
 
 ## 10. Calls Claude made (please check these)
@@ -408,6 +408,7 @@ These rules were Claude’s calls where the picks left a gap; each is also marke
 - Find fights runs again when the setup sheet closes.
 - Autopilot fills extra places with Same family unless the row’s match chip says Fairest.
 - A comment naming three or more fighters asks for a Free For All; one naming two teams asks for mixed pairs.
+- Fair is 30% of the wins or more for every side, not boxing’s 40% (Dec 23, section 8.4): with no handicap, too few pairs could be made.
 - Balance’s extra fighter is one step only; a side already at four can’t grow, so the other side loses one; an unfair Free For All waits until its places change.
 - FT5 in one on one counts each fighter over the match, in mixed pairs each side by either fighter, and in a Free For All LV2 and LV3 each fired once by someone.
 - A Free For All has no lead rule.

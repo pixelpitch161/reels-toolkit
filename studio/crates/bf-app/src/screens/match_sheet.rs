@@ -357,9 +357,9 @@ fn side_names(vm: &ViewModel) -> Vec<String> {
 
 /// The fairness line (design 8.2, 8.4): why the match cannot be fought while the description says so; "Testing"
 /// while its test fights are asked for; then for two sides the left side's share, "Fair · Flutes 48%" when each side
-/// wins 40 to 60 %, else "Uneven · Flutes 26%"; for a Free For All the least and the most a fighter wins, "Fair ·
-/// Tuba 22% to Flute 28%" when every fighter is within 7 points of an even share, else "Uneven · ...", and "Fair · each
-/// 25%" when they all win the same; the engine's words when it could not test. Fair is the engine's judgement
+/// wins 30 % or more, else "Uneven · Flutes 26%"; for a Free For All the least and the most a fighter wins, "Fair ·
+/// Tuba 22% to Flute 28%" when every fighter wins six tenths of an even share or more, else "Uneven · ...", and "Fair ·
+/// each 25%" when they all win the same; the engine's words when it could not test. Fair is the engine's judgement
 /// (`bf_story::fair_shares`, on the shares as they are, not as rounded), so the line agrees with the desk's Balance
 /// row.
 pub fn fairness_line(vm: &ViewModel) -> String {
@@ -376,20 +376,15 @@ pub fn fairness_line(vm: &ViewModel) -> String {
 }
 
 /// A Stage Dive's shares in words, as the fairness line says them: "Fair · Flutes 48%", "Fair · Tuba 22% to Flute
-/// 28%", "Fair · each 25%"; `unfair` in place of Fair when they are not fair (`bf_story::fair_shares` with the
-/// match's kind's band, the engine's judgement:
-/// the setup sheet's "Uneven", the desk's Balance row's "Can't make as Stage Dive"). `None` when the shares are not
+/// 28%", "Fair · each 25%"; `unfair` in place of Fair when they are not fair (`bf_story::fair_shares`, the engine's
+/// judgement: the setup sheet's "Uneven", the desk's Balance row's "Can't make as Stage Dive"). `None` when the shares are not
 /// the draft's sides.
 pub fn shares_line(vm: &ViewModel, shares: &[f64], unfair: &str) -> Option<String> {
     let names = side_names(vm);
     if shares.len() != names.len() || shares.is_empty() {
         return None;
     }
-    let verdict = if bf_story::fair_shares(shares, vm.draft.dive.kind == Kind::FreeForAll) {
-        "Fair"
-    } else {
-        unfair
-    };
+    let verdict = if bf_story::fair_shares(shares) { "Fair" } else { unfair };
     let pct = |share: f64| (share * 100.0).round() as i64;
     if shares.len() == 2 {
         return Some(format!("{verdict} · {} {}%", names[0], pct(shares[0])));
@@ -456,15 +451,15 @@ mod tests {
     }
 
     /// The fairness line in words: the left side's share for two sides, by its plural for a squad; the least and the
-    /// most for a Free For All, fair within 7 points of an even share; the engine's words, and the description's
+    /// most for a Free For All, fair from six tenths of an even share up; the engine's words, and the description's
     /// problem first.
     #[test]
     fn fairness_words() {
         assert_eq!(fairness_line(&vm(None)), "Testing the match");
         assert_eq!(fairness_line(&vm(Some(Ok(vec![0.48, 0.52])))), "Fair · Flutes 48%");
         assert_eq!(fairness_line(&vm(Some(Ok(vec![0.26, 0.74])))), "Uneven · Flutes 26%");
-        // fair as the engine judges it (Task 21b): 39.6% shows as 40% and is still uneven
-        assert_eq!(fairness_line(&vm(Some(Ok(vec![0.396, 0.604])))), "Uneven · Flutes 40%");
+        // fair as the engine judges it (Task 21b): 29.6% shows as 30% and is still uneven
+        assert_eq!(fairness_line(&vm(Some(Ok(vec![0.296, 0.704])))), "Uneven · Flutes 30%");
         assert_eq!(fairness_line(&vm(Some(Err("Not yet.".to_string())))), "Not yet.");
         let mut v = vm(Some(Ok(vec![0.6, 0.4])));
         v.draft.dive.kind = Kind::Duel;
@@ -481,10 +476,10 @@ mod tests {
         v.draft.dive.kind = Kind::FreeForAll;
         v.draft.dive.players = 3;
         v.desk.sheet = Some(MatchSheet {
-            tested: Some(Ok(vec![0.30, 0.27, 0.43])),
+            tested: Some(Ok(vec![0.34, 0.17, 0.49])),
             ..MatchSheet::default()
         });
-        assert_eq!(fairness_line(&v), "Uneven · Trombone 27% to Clarinet 43%");
+        assert_eq!(fairness_line(&v), "Uneven · Trombone 17% to Clarinet 49%");
         v.desk.sheet = Some(MatchSheet {
             tested: Some(Ok(vec![0.36, 0.30, 0.34])),
             ..MatchSheet::default()
