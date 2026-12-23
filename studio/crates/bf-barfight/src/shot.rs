@@ -46,6 +46,7 @@ use crate::flight::{self, Path};
 use crate::geom::{SPACING, add, dist, dist2, left_of, scale, sub, unit};
 use crate::kit::{Attack, Flight, Landing, base_damage};
 use crate::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
+use crate::record::HitKind;
 use crate::world::{BallState, Pending, StatusKind, World};
 
 /// The hole a shot bites where it lands on cover (or a pierce, a split's piece or a boomerang stops on it): its
@@ -123,6 +124,8 @@ pub struct PlannedHit {
     pub x: f64,
     /// Where it lands, down the page.
     pub y: f64,
+    /// Why it hits the ball.
+    pub kind: HitKind,
 }
 
 /// A planned bite out of the cover: it opens every cover cell whose middle lies within `r` of (`x`, `y`).
@@ -163,6 +166,19 @@ pub struct Trace {
     /// Each contact along it, in order: how far along the path it lies, as a share of the path's length (1 on a path
     /// of no length), and its slot.
     pub contacts: Vec<(f64, u8)>,
+    /// Where it starts from a hit rather than from the shooter. `None` for a way from the shooter, which leaves in the
+    /// aim bar so that it lands on its first contact's slot, and in a record written before it was kept.
+    #[serde(default)]
+    pub from: Option<Start>,
+}
+
+/// Where a way starts that starts from a hit: a split's piece, a chain's jump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    /// The ball whose hit it starts from.
+    pub ball: usize,
+    /// The eighth of the hit bar it leaves on.
+    pub slot: u8,
 }
 
 /// Plans the normal attack `attack` of the ball `shooter` (its index in [`World::balls`]) aimed at `aim`, flying in
@@ -196,7 +212,7 @@ pub fn fire(world: &World, shooter: usize, attack: &Attack, dmg: f64, variant: u
                 on *= PIERCE_ON;
             }
             match c.what {
-                Touch::Ball(b) => shot.hit(slot, b, base * on, p),
+                Touch::Ball(b) => shot.hit(HitKind::Glance, slot, b, base * on, p),
                 Touch::Cover => shot.bite(slot, p, BITE_R),
             }
         }
@@ -206,6 +222,7 @@ pub fn fire(world: &World, shooter: usize, attack: &Attack, dmg: f64, variant: u
         flight: attack.flight,
         path,
         contacts,
+        from: None,
     };
     shot.plan.traces.insert(0, trace);
     shot.finish()
@@ -236,8 +253,8 @@ impl<'w> Shot<'w> {
         spot(&self.world.balls[i])
     }
 
-    /// Plans a hit of `damage` on the ball `ball` on `slot`, landing at `at`.
-    pub(crate) fn hit(&mut self, slot: u8, ball: usize, damage: f64, at: [f64; 2]) {
+    /// Plans a hit of `damage` on the ball `ball` on `slot`, landing at `at`, as `kind` says why.
+    pub(crate) fn hit(&mut self, kind: HitKind, slot: u8, ball: usize, damage: f64, at: [f64; 2]) {
         let [x, y] = at;
         self.plan.hits.push(PlannedHit {
             slot,
@@ -245,6 +262,7 @@ impl<'w> Shot<'w> {
             damage,
             x,
             y,
+            kind,
         });
     }
 
@@ -284,7 +302,7 @@ impl<'w> Shot<'w> {
             }
             (landing, Touch::Ball(b)) => {
                 for slot in slots {
-                    self.hit(slot, b, each, at);
+                    self.hit(HitKind::Own, slot, b, each, at);
                 }
                 match landing {
                     Landing::Chain => self.chain(b, base, (n - 1).min(LAST_SLOT)),
@@ -315,11 +333,11 @@ impl<'w> Shot<'w> {
             if i == self.shooter || !b.alive() || edge > r {
                 continue;
             }
-            let at = match touched {
-                Some((ball, at)) if ball == i => at,
-                _ => facing(spot(b), middle),
+            let (kind, at) = match touched {
+                Some((ball, at)) if ball == i => (HitKind::Own, at),
+                _ => (HitKind::Ring, facing(spot(b), middle)),
             };
-            self.hit(slot, i, damage * (1.0 - BLAST_EDGE * edge / r), at);
+            self.hit(kind, slot, i, damage * (1.0 - BLAST_EDGE * edge / r), at);
         }
         self.bite(slot, middle, BLAST_BITE * r);
     }
@@ -346,13 +364,18 @@ impl<'w> Shot<'w> {
                 break;
             };
             let path = jump(from, self.spot(next));
+            let start = Start {
+                ball: chained[chained.len() - 1],
+                slot: slot.min(LAST_SLOT - 1),
+            };
             damage *= CHAIN_ON;
             slot = (slot + 1).min(LAST_SLOT);
-            self.hit(slot, next, damage, path.pts[path.pts.len() - 1]);
+            self.hit(HitKind::Jump, slot, next, damage, path.pts[path.pts.len() - 1]);
             self.plan.traces.push(Trace {
                 flight: Flight::Straight,
                 path,
                 contacts: vec![(1.0, slot)],
+                from: Some(start),
             });
             chained.push(next);
         }
@@ -385,7 +408,7 @@ impl<'w> Shot<'w> {
                 let p = pts[c.at];
                 match c.what {
                     Touch::Ball(b) => {
-                        self.hit(slot, b, PIECE_DAMAGE * self.dmg, p);
+                        self.hit(HitKind::Piece, slot, b, PIECE_DAMAGE * self.dmg, p);
                         past.push(b);
                     }
                     Touch::Cover => self.bite(slot, p, BITE_R),
@@ -397,6 +420,7 @@ impl<'w> Shot<'w> {
                 flight: Flight::Straight,
                 path: Path { pts, back_from: None },
                 contacts,
+                from: Some(Start { ball: hit, slot: 0 }),
             });
         }
     }
@@ -744,6 +768,7 @@ mod tests {
             flight: Straight,
             path: flight::path(Straight, 0, SHOOTER, aim),
             contacts: Vec::new(),
+            from: None,
         };
         assert_eq!(miss.traces, [whole]);
     }
@@ -915,22 +940,22 @@ mod tests {
     #[test]
     fn chain_jumps_to_nearest_even_a_friend() {
         let balls = vec![
-            ball(A, 0, [420.0, 461.0]), // the shooter: 161 from the target, 90 from the friend
-            ball(A, 1, [500.0, 420.0]), // a friend, 99 from the target
-            ball(B, 0, [500.0, 321.0]), // the target
-            ball(B, 1, [600.0, 401.0]), // 128 from the target, 102 from the friend
-            ball(B, 2, [650.0, 481.0]), // 94 from B1: a third jump
+            ball(A, 0, [420.0, 361.0]), // the shooter: 161 from the target, 90 from the friend
+            ball(A, 1, [500.0, 320.0]), // a friend, 99 from the target
+            ball(B, 0, [500.0, 221.0]), // the target
+            ball(B, 1, [600.0, 301.0]), // 128 from the target, 102 from the friend
+            ball(B, 2, [650.0, 370.0]), // 85 from B1: a third jump
         ];
         let w = world(balls, &[]);
-        let p = fire(&w, 0, &attack(Straight, Landing::Chain, 1), 0.5, 0, [500.0, 321.0]);
+        let p = fire(&w, 0, &attack(Straight, Landing::Chain, 1), 0.5, 0, [500.0, 221.0]);
         assert_eq!(hits(&p), [(0, 2, 50.0), (1, 1, 50.0 * 0.8), (2, 3, 50.0 * 0.8 * 0.8)]);
         assert!(p.bites.is_empty());
         let [_, first, second] = &p.traces[..] else {
             panic!("{:?}", p.traces)
         };
         let jumps = [
-            (first, [500.0, 321.0], [500.0, 420.0], 1),
-            (second, [500.0, 420.0], [600.0, 401.0], 2),
+            (first, [500.0, 221.0], [500.0, 320.0], 1),
+            (second, [500.0, 320.0], [600.0, 301.0], 2),
         ];
         for (jump, from, to, slot) in jumps {
             assert_eq!((jump.flight, &jump.contacts[..]), (Straight, &[(1.0, slot)][..]));
@@ -949,7 +974,7 @@ mod tests {
         let balls = vec![
             ball(A, 0, SHOOTER),
             ball(B, 0, [400.0, 321.0]),
-            ball(B, 1, [400.0, 421.0]),
+            ball(B, 1, [400.0, 221.0]),
         ];
         let w = world(balls, &[head(300.0, 321.0, 0.6)]);
         let p = fire(&w, 0, &attack(Straight, Landing::Chain, 1), 1.0, 0, [400.0, 321.0]);
@@ -1044,18 +1069,18 @@ mod tests {
     /// on toward the shooter, and they fly through the shooter's ball.
     #[test]
     fn split_pieces_never_hit_the_shooter() {
-        let aim = [500.0, 321.0];
-        let way = flight::path(Boomerang, 0, SHOOTER, aim);
+        let (from, aim) = ([121.0, 196.0], [500.0, 196.0]);
+        let way = flight::path(Boomerang, 0, from, aim);
         let turn = way.back_from.expect("a boomerang turns");
         // a friend 60 back along the way home, far from the way out
         let home = way.pts[way.pts.len() - 31];
         assert!(way.pts[..=turn].iter().all(|&q| gap(q, home) > 2.0 * BALL_R));
-        let w = world(vec![ball(A, 0, SHOOTER), ball(A, 1, home)], &[]);
+        let w = world(vec![ball(A, 0, from), ball(A, 1, home)], &[]);
         let p = fire(&w, 0, &attack(Boomerang, Landing::Split, 1), 1.0, 0, aim);
         assert_eq!(hits(&p), [(0, 1, 70.0)]);
         let through = p.traces[1..]
             .iter()
-            .any(|piece| piece.path.pts.iter().any(|&q| gap(q, SHOOTER) < BALL_R));
+            .any(|piece| piece.path.pts.iter().any(|&q| gap(q, from) < BALL_R));
         assert!(through, "a piece flies through the shooter's ball: {:?}", p.traces);
     }
 

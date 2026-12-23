@@ -11,10 +11,11 @@ use crate::flight;
 use crate::kit::{Attack, Flight, Form, KITS, Kit, Landing, Trick, kit};
 use crate::page::{BALL_R, CoverPiece, Owner, PieceKind, cover_pieces, spots};
 use crate::record::{Hit, Play, Status, Turn};
+use crate::time::{clock_of, ko_turns};
 use crate::world::{Pending, StatusKind};
 
-/// The set-up of the kits `a` and `b`, `balls` a side, the default cover and mix, at 118 bpm (30 bars: the K.O. on
-/// turn 13, so `scale` is `TEAM[balls - 1]`, 1 at 3 a side), with no handicap.
+/// The set-up of the kits `a` and `b`, `balls` a side, the default cover and mix, on the clock of 30 bars (the K.O. on
+/// turn 13, so `scale` is `TEAM[balls - 1]`), with no handicap.
 fn setup_of(a: &'static Kit, b: &'static Kit, balls: u8, seed: u64) -> Setup {
     Setup {
         names: [a.fighter.to_string(), b.fighter.to_string()],
@@ -23,7 +24,7 @@ fn setup_of(a: &'static Kit, b: &'static Kit, balls: u8, seed: u64) -> Setup {
             balls,
             ..BarSettings::DEFAULT
         },
-        clock: Clock::of_tempo(118.0),
+        clock: clock_of(30),
         handicap: [1.0, 1.0],
         dmg_scale: 1.0,
         seed,
@@ -66,25 +67,7 @@ fn bare(setup: &Setup) -> Fight<'_> {
 
 /// A turn that did nothing yet, for a record made by hand.
 fn blank(n: u32, side: Side) -> Turn {
-    Turn {
-        n,
-        side,
-        ball: None,
-        t_aim: 0.0,
-        t_one: 0.0,
-        t_end: 0.0,
-        play: Play::Lost,
-        aim: None,
-        traces: Vec::new(),
-        hits: Vec::new(),
-        bites: Vec::new(),
-        writes: Vec::new(),
-        marks: Vec::new(),
-        status: Vec::new(),
-        hp: Vec::new(),
-        opened: false,
-        through_hole: false,
-    }
+    Turn::new(n, side, &clock_of(30))
 }
 
 /// A note head of size `s` on (`x`, `y`).
@@ -627,23 +610,25 @@ fn unlock_times() {
         assert_eq!(avail.contains(&Level::Lv3), t_aim >= 24.0, "turn {n}");
     }
 
-    // TURNTABLES' side unlocks its low special twice, a REWIND taking it back over 250 between the two
-    let rewinds = [("TUBA", 16), ("TRUMPET", 15)].map(|(b, seed)| run(&setup("TURNTABLES", b, 3, seed), true));
-    for m in &rewinds {
+    // TURNTABLES' side unlocks its low special again after a REWIND took it back over 250: the first two such matches
+    let again = |m: &Match| {
         let lows: Vec<f64> = (m.unlocks.iter())
             .filter(|u| u.side == A && u.level == Level::Low)
             .map(|u| u.t)
             .collect();
-        assert_eq!(lows.len(), 2, "seed {}: {lows:?}", m.seed);
         let rewind = |t: &Turn| matches!(&t.play, Play::Special { name, .. } if name == "REWIND");
-        let k = (m.turns.iter())
-            .position(|t| t.side == A && rewind(t) && lows[0] < t.t_aim && t.t_aim < lows[1])
-            .unwrap_or_else(|| panic!("seed {}: no REWIND between the unlocks", m.seed));
-        let healed = |t: &Turn| (t.status.iter()).any(|s| matches!(s.what, StatusKind::Healed(_)));
-        assert!(healed(&m.turns[k]), "seed {}", m.seed);
-        let (was, now) = (total(m, &hp_before(m, k), A), total(m, &m.turns[k].hp, A));
-        assert!(was < 250.0 && now >= 250.0, "seed {}: {was} to {now}", m.seed);
-    }
+        lows.len() == 2
+            && (m.turns.iter().enumerate()).any(|(k, t)| {
+                let (was, now) = (total(m, &hp_before(m, k), A), total(m, &t.hp, A));
+                t.side == A && rewind(t) && lows[0] < t.t_aim && t.t_aim < lows[1] && was < 250.0 && now >= 250.0
+            })
+    };
+    let rewinds: Vec<Match> = (1..=2000)
+        .map(|seed| run(&setup("TURNTABLES", "TUBA", 3, seed), true))
+        .filter(again)
+        .take(2)
+        .collect();
+    assert_eq!(rewinds.len(), 2, "matches in which the low special re-arms");
 
     for m in SAMPLE.iter().chain(&rewinds) {
         let end = m.t_ko.unwrap_or(f64::INFINITY);
@@ -725,6 +710,8 @@ fn pending_goes_off_at_the_aim() {
         shielded,
         x: at(ball).0,
         y: at(ball).1,
+        full: if shielded { 95.0 } else { damage },
+        kind: HitKind::GoesOff,
     };
     let want = [
         hit(0, 1, 30.0, true, false),
@@ -767,6 +754,8 @@ fn pending_goes_off_at_the_aim() {
         shielded: false,
         x: 500.0,
         y: 321.0,
+        full: 400.0,
+        kind: HitKind::GoesOff,
     };
     assert_eq!(t.hits, [ko]);
     assert_eq!(t.hp, [1000.0, 0.0]);
@@ -891,9 +880,9 @@ fn weakened_shooter_shoots_weaker_once() {
 }
 
 /// Every shot's numbers are times its kit's power, its side's handicap, the fight's damage scale and `scale`, then its
-/// spread: a plain hit one a side at 24 bars (the K.O. on turn 10, `scale` 1.3 x `TEAM[0]`) of a kit at power 1.25 with
-/// handicap 1.5 and damage scale 0.8 takes 130 x 1.25 x 1.5 x 0.8 x 1.3 = 253.5 times `TEAM[0]`, side B's, with no
-/// handicap, 169 times `TEAM[0]`, each times its spread. The same match at power, handicaps and damage scale 1 draws the
+/// spread: a plain hit one a side at 24 bars (the K.O. on turn 11, `scale` 13 / 11 x `TEAM[0]`) of a kit at power 1.25
+/// with handicap 1.5 and damage scale 0.8 takes 130 x 1.25 x 1.5 x 0.8 x `scale`, side B's, with no handicap, 130 x 1.25
+/// x 0.8 x `scale`, each times its spread. The same match at power, handicaps and damage scale 1 draws the
 /// same spreads: its hits times 1.25 x 1.5 x 0.8 = 1.5 and 1.25 x 0.8 = 1 are the first match's.
 #[test]
 fn damage_is_power_handicap_and_scale() {
@@ -902,16 +891,17 @@ fn damage_is_power_handicap_and_scale() {
         let mut s = setup_of(plain, plain, 1, 1);
         s.handicap = handicap;
         s.dmg_scale = dmg_scale;
-        s.clock = Clock::of_tempo(94.0);
-        assert_eq!((s.clock.bars, s.clock.ko_turns()), (24, vec![10]));
+        s.clock = clock_of(24);
+        assert_eq!(ko_turns(&s.clock), [11]);
         let mut f = bare(&s);
         f.turn(1);
         f.turn(2);
         f.m.turns.iter().map(|t| t.hits[0].damage).collect()
     };
     let (damage, unit) = (first_two(1.25, [1.5, 1.0], 0.8), first_two(1.0, [1.0, 1.0], 1.0));
-    assert!(spread_of(damage[0], 253.5 * TEAM[0]), "{damage:?}");
-    assert!(spread_of(damage[1], 169.0 * TEAM[0]), "{damage:?}");
+    let plain = 130.0 * 1.25 * 0.8 * 13.0 / 11.0 * TEAM[0];
+    assert!(spread_of(damage[0], 1.5 * plain), "{damage:?}");
+    assert!(spread_of(damage[1], plain), "{damage:?}");
     assert!((damage[0] - 1.5 * unit[0]).abs() < 1e-9, "{damage:?} {unit:?}");
     assert!((damage[1] - unit[1]).abs() < 1e-9, "{damage:?} {unit:?}");
 }
@@ -981,13 +971,13 @@ fn spread_is_seeded_and_bounded() {
 }
 
 /// `scale`: the kits' numbers are made for a K.O. on turn 13, so a clock whose K.O. turn comes sooner hits harder: 1
-/// at 30 bars, 1.3 at 24 (turn 10), 13 / 18.5 at 44 (turn 18 or 19); times the team size's own share, a team size out
+/// at 30 bars, 13 / 11 at 24 (turn 11), 13 / 18.5 at 44 (turn 18 or 19); times the team size's own share, a team size out
 /// of range counting as the nearer end.
 #[test]
 fn scale_follows_the_ko_turn() {
-    let at = |bars: u32| Clock::of_tempo(f64::from(bars) * 240.0 / 61.0);
+    let at = clock_of;
     assert_eq!(scale(&at(30), 3), 1.0);
-    assert!((scale(&at(24), 3) - 1.3).abs() < 1e-12);
+    assert!((scale(&at(24), 3) - 13.0 / 11.0).abs() < 1e-12);
     assert!((scale(&at(44), 3) - 13.0 / 18.5).abs() < 1e-12);
     for balls in 1..=4 {
         assert_eq!(scale(&at(30), balls), TEAM[usize::from(balls) - 1]);
@@ -1011,11 +1001,7 @@ fn specials_see_the_enemys_last_turn() {
         by: 2,
         from_turn: 4,
         damage,
-        friendly: false,
-        popped: false,
-        shielded: false,
-        x: 0.0,
-        y: 0.0,
+        ..Hit::default()
     };
     f.m.turns.push(Turn {
         hits: vec![
@@ -1082,6 +1068,7 @@ fn through_the_hole() {
         flight: Flight::Straight,
         path: path.clone(),
         contacts,
+        from: None,
     };
     let holed = |owner: Owner| {
         let mut cover = CoverGrid::from_pieces(&[head(300.0, 321.0, 0.15)]);

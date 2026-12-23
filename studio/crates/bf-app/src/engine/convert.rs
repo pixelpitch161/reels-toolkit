@@ -417,8 +417,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
         theme: ff.music.theme.clone(),
         bars: match ff.game {
             Game::Boxing => bars,
-            // the bar count bf-barfight plays the file's tempo at: 24 or 26 where it snaps to 25
-            Game::BarFight => bf_core::turns::fit_bars(bars, ff.tempo_bpm),
+            // the bar count bf-barfight plays the file's tempo at
+            Game::BarFight => bf_barfight::time::fit_bars(bars, ff.tempo_bpm),
         },
         handicap: [handicap(0), handicap(1)],
         seed: ff.seed,
