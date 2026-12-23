@@ -41,7 +41,7 @@ pub struct Match {
     /// The turns in order, from turn 1.
     pub turns: Vec<Turn>,
     /// When each side's specials became ready, in time order (in the order they came where two came at once): the LV2
-    /// and LV3 of both sides at 0:12 and 0:24 while the match was on, and a side's low special at the hit that took its
+    /// and LV3 of both sides at 0:08 and 0:24 while the match was on, and a side's low special at the hit that took its
     /// balls under 250 in all, while it had not fired it and had a ball left.
     pub unlocks: Vec<Unlock>,
     /// The side that won: the other side's last ball popped. `None` where the clock's turns ran out first.
@@ -74,7 +74,7 @@ pub struct Turn {
     pub n: u32,
     /// Whose turn it is.
     pub side: Side,
-    /// The ball that shot: `None` where the side lost the turn or the match ended at its aim.
+    /// The ball that shot: `None` where the match ended at its aim.
     pub ball: Option<usize>,
     /// When it aims: the start of its aim bar, where the damage left on balls goes off.
     pub t_aim: f64,
@@ -124,7 +124,7 @@ pub struct Turn {
 }
 
 impl Turn {
-    /// Turn `n` of `side` on `clock` with nothing in it yet: the turn a side loses.
+    /// Turn `n` of `side` on `clock` with nothing in it yet.
     pub fn new(n: u32, side: Side, clock: &Clock) -> Turn {
         Turn {
             n,
@@ -176,9 +176,10 @@ pub enum Play {
     },
     /// Its normal attack, fired at cover to open a way for the side's next shooter.
     Open,
-    /// The side lost its turn: its only live balls were frozen, and they thawed.
+    /// Nobody shot: only in records written before ice stole a turn.
     Lost,
-    /// The match ended at the turn's aim: damage left on a ball went off and popped a side's last ball.
+    /// The match ended at the turn's aim, before anybody shot: damage left on a ball went off and popped a side's last
+    /// ball, or its ring did.
     Over,
 }
 
@@ -202,17 +203,17 @@ pub struct Hit {
     pub t: f64,
     /// The ball hit.
     pub ball: usize,
-    /// The ball whose shot it was (or that left the damage).
+    /// The ball whose shot it was (or that left the damage); for a blow a dome threw back the ball under that dome.
     pub by: usize,
     /// The turn of that shot.
     pub from_turn: u32,
     /// The HP it took off: at most what the ball had, 0 where a dome took it.
     pub damage: f64,
-    /// Whether it hit a ball of the shooter's own side.
+    /// Whether it hit a ball of the shooter's own side: a blow a dome threw back always does.
     pub friendly: bool,
     /// Whether it popped the ball.
     pub popped: bool,
-    /// Whether a dome took it whole, and broke.
+    /// Whether a dome took it: the dome takes all of the shot's blows on its ball, and breaks with the last.
     pub shielded: bool,
     /// Where it landed, across the page.
     pub x: f64,
@@ -265,6 +266,10 @@ pub struct Bite {
     pub y: f64,
     /// Its radius.
     pub r: f64,
+    /// Whether the shot tore it in passing, on its way to the ball it hit: then `t` is when it flew through there. `false`
+    /// for a bite where a blow landed, and in a record written before it was kept.
+    #[serde(default)]
+    pub on_way: bool,
 }
 
 /// Cover written on the page, which fills the holes under it.
