@@ -116,6 +116,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::btrombone::taken(fight, k, ab)
         || crate::brain::btrombone::holds(fight, 1 - k)
         || crate::brain::alto_clarinet::taken(fight, k, ab)
+        || crate::brain::sarrus::taken(fight, k, ab)
         || crate::brain::boboe::taken(fight, k, ab)
         || crate::brain::boboe::holds(fight, 1 - k)
         || match ab.kind {
@@ -198,6 +199,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::bflute::fire(fight, k, ab)
         || crate::brain::btrombone::fire(fight, k, ab)
         || crate::brain::alto_clarinet::fire(fight, k, ab)
+        || crate::brain::sarrus::fire(fight, k, ab)
         || crate::brain::boboe::fire(fight, k, ab)
     {
         return;
@@ -381,6 +383,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         AbilityKind::Wreath | AbilityKind::Monument | AbilityKind::LastLaugh => {}
         // ALTO CLARINET's three, its brain file's
         AbilityKind::MusicalChairs | AbilityKind::ChairReaction | AbilityKind::FirstChair => {}
+        // SARRUSOPHONE's (Studio kinds): `brain::sarrus::fire` above took them for the T. rex itself, and its egg, its
+        // amber and its meteor are its own body's, so a fighter that copies one gets nothing
+        AbilityKind::Hatchling | AbilityKind::Amber | AbilityKind::Meteor => {}
         // BASS OBOE's (Studio kinds): `brain::boboe::fire` above took them for the oboe itself, and its gears, its
         // cake and its hourglass are its own, so a fighter that copies one gets nothing
         AbilityKind::TheWorks | AbilityKind::HappyReturns | AbilityKind::LastGrain => {}

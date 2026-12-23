@@ -580,6 +580,7 @@ is the maths library's last places).
 | Bp1 | BAGPIPES | the Highland chanter, loud and bright, its drones on A2 and A3 | no vibrato; the high-G grace before a plain note | the Highland pipe, at A440 |
 | Ac1 | ACCORDION | three free reeds to a key, 14 cents flat, true and 14 sharp (the musette) | no vibrato | the musette's wide beating shimmer |
 | Bx1 | BASS SAX | cone an octave under the tenor, a big open mouthpiece at 330 Hz, heavier reed, big slow pads, the jazz edge lower (2.3 kHz) and softer (stage 6f, built without a round: Aedan picks it or B by ear) | vibrato 14 cents at 4.3 Hz | dark, buzzy and woody, under the bari |
+| Sr1 | SARRUSOPHONE | wide brass cone, 4.7 m with its crook, a saxophone's big holes, a wide double reed whose blades are heard knocking (built without a round, for Aedan to judge by ear) | the jaw's vibrato, 15 cents at 5 Hz | rough, open and brassy, a rattle stroke by stroke at the bottom, a roar when pushed, rounder up high |
 
 ### How it is played
 
@@ -628,6 +629,32 @@ only its odd harmonics sound (its second is at least 6 dB under its first), and 
 by their third and fifth and by the slap of the tongue at their start, which is why its fighter's own sounds are slapped.
 `reed.rs` holds it in tune from G flat 1 to E4 at both sample rates and between its two sisters in brightness.
 
+The SARRUSOPHONE (Sr1, December 2026) is built the same way, for the 51st fighter, from how the Conn E flat contrabass
+works: Gautrot's brass answer to the bassoons (Paris, 1856), made to be heard outdoors. A double reed drives it, so the
+puff of each period is narrow and rich; but the cone is wide and of metal, about 4.7 m with its crook (a missing tip of
+some 28 cm brings it to the 5 m of its lowest D flat 1), and its holes are a saxophone's. So its resonances are lower
+and broader than a bassoon's (more is lost to the air), its cutoff higher (640 Hz against the contrabassoon's 420) and
+its crook too wide to pull the note onto one overtone as the bassoons' bocals do. It fingers as one tube up to E2, the
+octave key to E3, then the twelfth. The engine gained four things for it, each off for every other reed (their notes
+are the same sample for sample):
+
+- **The lip that gives** (`open`): the reed's opening grows with the breath (0.75 to 1.25 of its middle).
+- **The blades' knock** (`clap`): the two blades meet each time the reed shuts, a short ring near 1.4 kHz as hard as
+  they were closing and never twice alike. At the bottom, 35 to 60 times a second, each is heard on its own: the
+  rattle.
+- **The steepening** (`steep`): a crest travels faster than a trough, so on its way down the metal cone a loud wave
+  leans over and its top octaves fill in, growing with the square of the breath: the roar.
+- **The long tube's voice** (`tall`): its low notes sound nearly as loud as its high ones.
+
+Beside its neighbours (each preset's plain held note as the engine gives it, before a fight's levels): at 0.7 over the
+lowest octave its 2.4 to 4.8 kHz are about 11 dB over the bass sax's and 21 over the contrabassoon's; between its
+softest and its loudest note they rise 12 to 13 dB, where the bass sax's and the contrabassoon's hardly move; its
+lowest notes are at 90% of their level in under 20 ms (the contrabassoon's 300, the bass sax's 400), the pulse settling
+into its place over the next quarter of a second, a hollow start as a half-holed bassoon's; nearly all of its energy is
+over 150 Hz, so a phone plays it. In tune within 5 cents from D flat 1 to B flat 3 at every strength. Every technique of
+the saxophones, the slap tongue and the subtone too (it is also played with a single-reed mouthpiece). Its room is 2.7
+s, 14.5 LU under, from 125 Hz up. Left for Aedan's ear: how loud the rattle is (`clap`), how far the roar goes
+(`steep`), and whether it should sit nearer the bassoons (a narrower cone) or the bass sax.
 The BASS OBOE (Hb1, 2026-12-22) came after the round too: built from how the instrument works, an octave under the oboe
 and between the English horn and the bassoon in darkness (over B2 to F5 the middle of its sound lies near 620 Hz; the
 English horn's near 720 to 740, the bassoon's near 480). The tongue leaves its wide reed gently, so a note comes in

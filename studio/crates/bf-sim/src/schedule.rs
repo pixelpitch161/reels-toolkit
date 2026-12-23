@@ -493,6 +493,9 @@ impl Schedule {
                 if crate::brain::alto_clarinet::on(fight, k) {
                     crate::brain::alto_clarinet::beat(fight, k, self.kb);
                 }
+                if crate::brain::sarrus::on(fight, k) {
+                    crate::brain::sarrus::beat(fight, k, self.kb);
+                }
                 if crate::brain::boboe::on(fight, k) {
                     crate::brain::boboe::beat(fight, k, self.kb);
                 }
@@ -871,6 +874,9 @@ impl Schedule {
             }
             if crate::brain::alto_clarinet::on(fight, k) {
                 crate::brain::alto_clarinet::step(fight, k, dt);
+            }
+            if crate::brain::sarrus::on(fight, k) {
+                crate::brain::sarrus::step(fight, k, dt);
             }
             if crate::brain::boboe::on(fight, k) {
                 crate::brain::boboe::step(fight, k, dt);

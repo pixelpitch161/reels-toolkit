@@ -83,6 +83,26 @@ pub enum Pic {
     F64(Img<f64>),
 }
 
+impl Pic {
+    /// Pixel `i` (`y * W + x`).
+    pub fn at(&self, i: usize) -> V3 {
+        std::array::from_fn(|c| match self {
+            Pic::F32(a) => f64::from(a.data[i * a.c + c]),
+            Pic::F64(a) => a.data[i * a.c + c],
+        })
+    }
+
+    /// Sets pixel `i`.
+    pub fn set(&mut self, i: usize, col: V3) {
+        for (c, v) in col.into_iter().enumerate() {
+            match self {
+                Pic::F32(a) => a.data[i * a.c + c] = v as f32,
+                Pic::F64(a) => a.data[i * a.c + c] = v,
+            }
+        }
+    }
+}
+
 /// What the painter pass drew for a ball: Python's `drawn[k] = (s, rp)`, in the order the balls were drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnBall {
@@ -724,6 +744,18 @@ pub trait Look: Send + Sync {
     /// Opt-in `after_post(img, F, drawn)`: the frame in bytes after the post effects, before the count-in; what it
     /// notes goes to the frame's draw log (`ui._note`). TURNTABLES: the VHS rewind and its glyph; VIOLA: the rests.
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
+
+    /// Opt-in: the frame's pixels (`y * W + x`) where this fighter's own body stands in front of the bold look's HP
+    /// rings, which are drawn after everything else: the rings pass behind these. `depth` is the finished picture's
+    /// depth, so what something nearer covers can be left out. SARRUSOPHONE: the T. rex round its ball.
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        Vec::new()
+    }
+
+    /// Opt-in: the name its bar shows at `t` instead of its own. SARRUSOPHONE: what it is once it is alive.
+    fn hud_alias(&self, p: &PictureCtx, t: f64) -> Option<&'static str> {
+        None
+    }
 
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default

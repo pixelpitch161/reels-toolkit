@@ -172,6 +172,10 @@ pub fn on_hit(f: &mut Fight, att: usize, d: f64, kind: &str) {
     let nominal = if scale > 1e-9 { d / scale } else { d };
     if nominal >= HEAVY_HP * f.rules.hp {
         heavy(f, att);
+        if kind == super::sarrus::HELD {
+            // SARRUSOPHONE's bite keeps its victim in its teeth: it is thrown when they let go
+            return;
+        }
         // a hit this big sends its victim flying whatever its weapon's own knock (GP2)
         let away = geom::sub(f.balls[1 - att].p, f.balls[att].p);
         f.knock(1 - att, away, KNOCK_HEAVY);
