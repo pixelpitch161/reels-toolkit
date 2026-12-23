@@ -168,6 +168,11 @@ impl Look for BassOboeLook {
         Some(HUD)
     }
 
+    /// Nor over the crowd: BASS OBOE WINS!
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        Some(HUD)
+    }
+
     /// A long, slim instrument: its model fills the ball.
     fn sprite_k(&self) -> f64 {
         0.96
