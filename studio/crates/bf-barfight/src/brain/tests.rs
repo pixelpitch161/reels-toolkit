@@ -104,8 +104,8 @@ fn drew(rng: &mut Generator, seed: u64, n: usize) -> bool {
 fn takes_the_kill() {
     let mut balls = vec![
         ball(A, 0, SHOOTER),
-        ball(B, 0, [500.0, 221.0]),
-        ball(B, 1, [500.0, 421.0]),
+        ball(B, 0, [500.0, 261.0]),
+        ball(B, 1, [500.0, 381.0]),
     ];
     balls[2].hp = 100.0;
     let mut w = world(balls, &[]);
@@ -219,20 +219,20 @@ fn opens_a_hole_when_all_hidden() {
 #[test]
 fn opens_for_the_next_shooter() {
     let mut balls = vec![
-        ball(A, 0, SHOOTER),
-        ball(A, 1, [121.0, 521.0]),
-        ball(B, 0, [521.0, 321.0]),
-        ball(B, 1, [521.0, 521.0]),
-        ball(B, 2, [521.0, 121.0]),
+        ball(A, 0, [121.0, 181.0]),
+        ball(A, 1, [121.0, 361.0]),
+        ball(B, 0, [521.0, 181.0]),
+        ball(B, 1, [521.0, 361.0]),
+        ball(B, 2, [521.0, 31.0]),
     ];
     balls[2].hp = 30.0;
     let cover = [
         // where the shooter's line to B1 crosses its teammate's line to B0
-        head(321.0, 421.0, 0.15),
+        head(321.0, 271.0, 0.15),
         // on the shooter's line to B1, past the crossing
-        head(421.0, 471.0, 0.5),
+        head(421.0, 316.0, 0.5),
         // on the shooter's line to B0, too thick for one bite
-        head(421.0, 321.0, 0.8),
+        head(421.0, 181.0, 0.8),
     ];
     let w = world(balls, &cover);
     let plain = kit_of(Straight, Landing::Plain);
@@ -259,18 +259,18 @@ fn opens_for_the_next_shooter() {
 #[test]
 fn opening_that_adds_nothing_is_no_option() {
     let mut balls = vec![
-        ball(A, 0, SHOOTER),
-        ball(A, 1, [121.0, 521.0]),
-        ball(B, 0, [521.0, 521.0]),
-        ball(B, 1, [521.0, 321.0]),
-        ball(B, 2, [521.0, 121.0]),
+        ball(A, 0, [121.0, 181.0]),
+        ball(A, 1, [121.0, 361.0]),
+        ball(B, 0, [521.0, 361.0]),
+        ball(B, 1, [521.0, 181.0]),
+        ball(B, 2, [521.0, 31.0]),
     ];
     balls[2].hp = 30.0;
     let cover = [
         // on the shooter's line to B0, too thick for one bite
-        head(321.0, 421.0, 0.8),
+        head(321.0, 271.0, 0.8),
         // on the shooter's line to B1
-        head(421.0, 321.0, 0.15),
+        head(421.0, 181.0, 0.15),
     ];
     let mut w = world(balls, &cover);
     let plain = kit_of(Straight, Landing::Plain);
@@ -283,7 +283,7 @@ fn opening_that_adds_nothing_is_no_option() {
         dmg: 0.4,
         ctx: &ctx,
     };
-    let at_b1 = fire(&w, 0, &plain.attack, 0.4, 0, [521.0, 321.0]);
+    let at_b1 = fire(&w, 0, &plain.attack, 0.4, 0, [521.0, 181.0]);
     assert!(at_b1.hits.is_empty() && !at_b1.bites.is_empty());
     let mut opened = w.clone();
     apply(&mut opened, &at_b1, OPENING);
@@ -474,8 +474,8 @@ fn uses_special_when_better() {
 fn same_rng_same_choice() {
     let balls = vec![
         ball(A, 0, SHOOTER),
-        ball(B, 0, [500.0, 221.0]),
-        ball(B, 1, [500.0, 421.0]),
+        ball(B, 0, [500.0, 261.0]),
+        ball(B, 1, [500.0, 381.0]),
     ];
     let w = world(balls, &[]);
     let plain = kit_of(Straight, Landing::Plain);

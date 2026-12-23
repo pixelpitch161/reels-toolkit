@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use std::mem;
 
 use bf_barfight::kit::Level;
-use bf_barfight::time::{Clock, HP_SIDE, KO_WINDOW};
+use bf_barfight::time::{Clock, HP_SIDE, KO_WINDOW, ko_mean, ko_turns};
 use bf_barfight::{Match, Play, Setup, Side};
 use bf_core::py::round_nd;
 
@@ -90,7 +90,7 @@ pub struct TurnMark {
 /// its LV2 and LV3 are rules with no setting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarSheet {
-    /// The K.O. must count in this window, in seconds on the video clock, both ends included (49 to 53).
+    /// The K.O. must count in this window, in seconds on the video clock, both ends included (48.5 to 53.5).
     pub t_ko: (f64, f64),
     /// At least this many lead changes (2; the desk's "Also accept 1 lead change" makes it 1).
     pub min_lead_changes: u32,
@@ -99,7 +99,7 @@ pub struct BarSheet {
 }
 
 impl BarSheet {
-    /// The design's sheet: the K.O. between 0:49 and 0:53, two lead changes, HP shown times 10.
+    /// The design's sheet: the K.O. between 0:48.5 and 0:53.5, two lead changes, HP shown times 10.
     pub fn new() -> BarSheet {
         BarSheet {
             t_ko: KO_WINDOW,
@@ -307,18 +307,18 @@ pub fn fight_bar(setup: &Setup, sheet: &BarSheet) -> Result<Candidate, String> {
 }
 
 /// Bar Fight's balance target for a match on `clock`: half the wins, and the mean K.O. time at the mean of the K.O.
-/// turns' ones (the turns whose first hit lands in the K.O. window, [`Clock::ko_turns`]), a match with no K.O.
+/// turns' ones (the turns whose first hit lands in the K.O. window, [`ko_turns`]), a match with no K.O.
 /// counting at the video's end (61 s); in the band at 40 to 60 % and within a bar of that time either way: the K.O.
 /// turn's two bars where there is one, from one turn's one to the other's where there are two. A clock with no K.O.
-/// turn, at which no Bar Fight is played, aims at the one of [`Clock::ko_mean`]'s turn 10.5.
+/// turn, at which no Bar Fight is played, aims at the one of [`ko_mean`]'s turn 10.5.
 ///
 /// Its search runs six rounds and reports the measured handicap nearest the middle of the band ([`Pick::BestMeasured`],
 /// ruling R44): a set-up's figures can still move in steps as the handicap does, though each hit's damage is spread
 /// ([`bf_barfight::play::SPREAD`]), and the middle of a bracket may lie across one.
 pub fn bar_balance_target(clock: &Clock) -> BalanceTarget {
-    let turns = clock.ko_turns();
+    let turns = ko_turns(clock);
     let ko = if turns.is_empty() {
-        2.0 * clock.ko_mean() * clock.bar
+        clock.t_one(1) + 2.0 * (ko_mean(clock) - 1.0) * clock.bar
     } else {
         turns.iter().map(|&n| clock.t_one(n)).sum::<f64>() / turns.len() as f64
     };
