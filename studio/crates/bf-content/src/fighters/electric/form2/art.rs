@@ -4,7 +4,7 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
 
-use super::ink::{DARK, Dice, INK, Mask, NEON, P2, PALE, Pen, WARM, WHITE, polar};
+use super::ink::{DARK, Dice, INK, LIP, Mask, NEON, P2, PALE, Pen, WARM, WHITE, polar};
 
 /// How flat a circle on the floor looks.
 pub(super) const FLAT: f64 = 0.86;
@@ -256,7 +256,7 @@ pub(super) fn floor_cracks(pen: &mut Pen<'_>, c: P2, r: f64, seed: u64) {
     let f = fern(seed, r, 7, (0.13 * r).max(4.0));
     let m = Mask::polys(&blades(c, &f, 1.0, 1.0, |b| b.order <= 1), 0.35);
     if pen.edge {
-        pen.put(&m.grow(1), [20.0, 104.0, 76.0]);
+        pen.put(&m.grow(1), LIP);
         pen.put(&m, [4.0, 4.0, 12.0]);
     } else {
         pen.mul(&m, [0.30, 0.26, 0.40]);

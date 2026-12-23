@@ -26,6 +26,8 @@ pub(super) const NEON: V3 = [100.0, 255.0, 120.0];
 pub(super) const DARK: V3 = [24.0, 176.0, 96.0];
 /// Outside the ink, on a near-black floor.
 pub(super) const EDGE: V3 = [196.0, 255.0, 214.0];
+/// Round what is pressed or broken into such a floor.
+pub(super) const LIP: V3 = [20.0, 104.0, 76.0];
 /// The spark on the fuse, the one warm thing there is.
 pub(super) const WARM: V3 = [255.0, 232.0, 96.0];
 pub(super) const WHITE: V3 = [255.0; 3];

@@ -106,4 +106,5 @@ The seam stays; a fuse that goes off on it takes a quarter more.
 ## Code
 
 `bf-sim/src/brain/electric.rs` and `brain/electric/` (rules), `bf-content/src/fighters/electric/`
-(`form2/` picture, `sound_form2.rs`), events `el_*`. Form 1 is untouched.
+(`form2/` picture, `sound/` sound), the times all three share in
+`bf-core/src/thunder.rs`, events `el_*`. Form 1 is untouched.

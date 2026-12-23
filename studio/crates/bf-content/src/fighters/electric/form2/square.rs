@@ -9,7 +9,7 @@ use bf_picture::img::Img;
 use bf_picture::scene::R_BALL as R;
 
 use super::art::{floor_cracks, plank, star};
-use super::ink::{Fit, INK, Mask, NEON, P2, PALE, Pen, WHITE, lerp, mix, pop, spring, sprite, ss};
+use super::ink::{Fit, INK, LIP, Mask, NEON, P2, PALE, Pen, WHITE, lerp, mix, pop, spring, sprite, ss};
 use super::man;
 use super::scene::{Ball, Scene, U2, add, dot, mix2};
 use super::story::{Square, W2};
@@ -369,6 +369,10 @@ fn dent(s: &Scene<'_>, pen: &mut Pen<'_>, p: W2, e: f64, k: f64) {
         .map(|d| s.px(add(p, *d), 0.0))
         .collect();
     let m = Mask::poly(&four);
+    if pen.edge {
+        // a nearly black floor has no light left to take away: a lit lip round it, as round the cracks
+        pen.glaze(&m.grow(1).minus(&m), LIP, (1.0 - k) / 0.32);
+    }
     pen.mul(&m, [k, k * 0.95, (k * 1.05).min(1.0)]);
     let e = lerp(0.62, 1.0, (k - 0.68) / 0.32);
     pen.mul(&m.rim(0, 3), [e, e * 0.95, (e * 1.05).min(1.0)]);
