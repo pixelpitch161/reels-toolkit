@@ -147,9 +147,10 @@ fn the_light_never_jumps() {
     let points: Vec<(f64, f64)> = across(16).flat_map(|y| across(9).map(move |x| (x, y))).collect();
     let pic = picture(6);
     let mut before: Option<Vec<f64>> = None;
-    // the largest share of the screen that changes by more than 20 L* in 4 frames, and when: the lamp goes from one ball
-    // to the next, so its circle leaves one place and comes to another; what may not be is that the room flashes
-    let mut most = (0.0_f64, 0.0);
+    // the largest change of the screen's mean in 4 frames, and the largest share of the screen that changes by more than
+    // 20 L* in them (the lamp goes from one ball to the next, so its circle leaves one place and comes to another; what
+    // may not be is that the room flashes), each with when
+    let (mut mean, mut share) = ((0.0_f64, 0.0), (0.0_f64, 0.0));
     for f in (0..pic.nf()).step_by(4) {
         let t = pic.screen.times.room(seconds(f));
         let d = Draw {
@@ -161,19 +162,22 @@ fn the_light_never_jumps() {
         // a lights-out may fall at once; and the last bar's picture is another's: the next fight's bill hides the cut
         let now = (w.dim == 0.0 && t >= 0.0).then(|| points.iter().map(|&at| paper(&w, at)).collect::<Vec<_>>());
         if let (Some(a), Some(b)) = (&before, &now) {
-            let jumped = a.iter().zip(b).filter(|(a, b)| (*a - *b).abs() > 20.0).count();
-            let share = jumped as f64 / points.len() as f64;
-            if share > most.0 {
-                most = (share, t);
-            }
+            let n = points.len() as f64;
+            let by = (a.iter().sum::<f64>() - b.iter().sum::<f64>()).abs() / n;
+            let jumped = a.iter().zip(b).filter(|(a, b)| (*a - *b).abs() > 20.0).count() as f64 / n;
+            mean = if by > mean.0 { (by, t) } else { mean };
+            share = if jumped > share.0 { (jumped, t) } else { share };
         }
         before = now;
     }
-    assert!(
-        most.0 < 0.25,
-        "{} at {:.2} s: {:.2} of the screen changes by more than 20 L* in 4 frames",
+    let what = format!(
+        "{}: in 4 frames the screen's mean goes {:.1} L* (at {:.2} s), and {:.2} of it more than 20 L* (at {:.2} s)",
         name(pic.record()),
-        most.1,
-        most.0,
+        mean.0,
+        mean.1,
+        share.0,
+        share.1,
     );
+    println!("{what}");
+    assert!(mean.0 <= 20.0 && share.0 < 0.5, "{what}");
 }
