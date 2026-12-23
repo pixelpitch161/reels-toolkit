@@ -15,7 +15,7 @@
 
 use super::air::{MID, What};
 use super::fx::{Light, Pose, Struck, Tint, Warp, inside};
-use super::geom::{P, cos, dist, sin};
+use super::geom::{P, cos, dist, len, sin};
 use super::plot::{disc, span};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
@@ -119,7 +119,7 @@ impl Struck {
         };
         for y in ya..=yb {
             for x in xa..=xb {
-                let d = (x as f64 + 0.5 - c.0).hypot(y as f64 + 0.5 - c.1) / self.eye.rp;
+                let d = len(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) / self.eye.rp;
                 let k = steps(t.k * (1.0 - ss(t.r.0, t.r.1, d)), STEPS, grain(x, y));
                 if k > 0.0 {
                     for (o, c) in paper.px_mut(x, y).iter_mut().zip(t.col) {
@@ -512,8 +512,11 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World) {
     if s.lamps.is_empty() {
         return;
     }
-    for ball in &w.balls {
+    for (ball, stance) in w.balls.iter().zip(&w.stances) {
         let (at, r, u) = (w.d.at(ball.at.0, ball.at.1), ball.r.max(1.0), s.u);
+        // (a pressed ball's glass is no circle)
+        let ((along, across), (c, si)) = (stance.sides(), (cos(stance.way), sin(stance.way)));
+        let far = r * along.max(across);
         let lamps: Vec<&Lamp> = (s.lamps.iter())
             .filter(|l| {
                 let (dx, dy) = (l.at[0] - ball.at.0, l.at[1] - ball.at.1);
@@ -523,12 +526,14 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World) {
         if lamps.is_empty() {
             continue;
         }
-        let Some((xa, ya, xb, yb)) = span((arr.w, arr.h), at.0 - r, at.1 - r, at.0 + r, at.1 + r) else {
+        let Some((xa, ya, xb, yb)) = span((arr.w, arr.h), at.0 - far, at.1 - far, at.0 + far, at.1 + far) else {
             continue;
         };
         for y in ya..=yb {
             for x in xa..=xb {
                 let (dx, dy) = ((x as f64 + 0.5 - at.0) / r, (y as f64 + 0.5 - at.1) / r);
+                let (on, by) = ((dx * c + dy * si) / along, (dy * c - dx * si) / across);
+                let (dx, dy) = (on * c - by * si, on * si + by * c);
                 let d2 = dx * dx + dy * dy;
                 if d2 > 1.0 {
                     continue;

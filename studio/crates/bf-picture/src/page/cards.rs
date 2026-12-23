@@ -55,6 +55,9 @@ pub(crate) fn victory(m: &Match) -> Option<f64> {
 
 /// How long the ask is on the screen at the least, in seconds: as long as it takes to read it and to think of a fight.
 const ASKED_FOR: f64 = 3.0;
+/// How many beats after the winners' headline their photo lands, and how many after that the ask may come at the soonest:
+/// the first of these that leaves the ask [`ASKED_FOR`] (a K.O. late in its bar at a quick tempo leaves little).
+const ENDINGS: [(f64, f64); 3] = [(4.0, 1.0), (4.0, 0.5), (2.0, 1.0)];
 /// When in the last bar the next fight's bill fills up and the ask leaves it, in beats.
 pub(super) const FILLS_AT: f64 = 3.0;
 
@@ -73,10 +76,10 @@ pub(crate) struct Times {
     /// When the winners' headline lands: with the victory, half a bar after the K.O. at the soonest. None where that
     /// leaves nothing before the last bar.
     pub(super) won: Option<f64>,
-    /// When their photo lands: a bar later, or with the headline where only a bar is left.
+    /// When their photo lands: a bar later, sooner where that leaves too little for the ask ([`ENDINGS`]), or with the
+    /// headline where there is no time for either.
     pub(super) photo: Option<f64>,
-    /// When the ask lands on the photo: on its beat 2 where it has one bar, else on the last beat that leaves
-    /// [`ASKED_FOR`] to read it.
+    /// When the ask lands on the photo: on the photo's last beat that leaves [`ASKED_FOR`] to read it.
     pub(super) ask: Option<f64>,
 }
 
@@ -92,10 +95,15 @@ impl Times {
         let won = (victory(m).zip(m.t_ko))
             .map(|(v, t_ko)| v.max(t_ko + VICTORY_AFTER * bar))
             .filter(|&won| won < last);
-        let photo = won.map(|won| if won + 2.0 * bar <= last + 1e-6 { won + bar } else { won });
-        let ask = photo.map(|photo| {
-            let read = (((last + FILLS_AT * beat - ASKED_FOR) - photo) / beat + 1e-6).floor();
-            photo + read.max(1.0) * beat
+        // the last moment the ask can come at
+        let by = last + FILLS_AT * beat - ASKED_FOR + 1e-6;
+        let ending = won.map(|won| {
+            let (photo, soonest) = (ENDINGS.iter())
+                .map(|&(photo, ask)| (won + photo * beat, ask * beat))
+                .find(|(photo, ask)| photo + ask <= by)
+                .unwrap_or((won, beat));
+            let whole = ((by - photo) / beat).floor() * beat;
+            (photo, photo + whole.max(soonest))
         });
         Times {
             bar,
@@ -104,8 +112,8 @@ impl Times {
             last,
             ko: m.t_ko,
             won,
-            photo,
-            ask,
+            photo: ending.map(|(photo, _)| photo),
+            ask: ending.map(|(_, ask)| ask),
         }
     }
 

@@ -41,11 +41,13 @@ use bf_core::dmath;
 use bf_core::grid::Grid;
 use bf_core::rng::Generator;
 
-use super::balls::{self, PageBall, drawn_r, glassy};
+use super::balls::{self, PageBall, drawn_r};
 use super::camera::to_page;
+use super::glass::NOMINAL;
 use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
 use super::looks::{self, ICE, INK_COL, Pose, WHITE_HOT, capsule, light_posed, light_ring, shine};
 use super::shots::{CLEAR, Settled, THIN, TRAIL_BACK, form_of, head_glow, head_px, span, sparks, trick_of};
+use super::strike::{DOME, signs};
 use super::{Draw, ShotLook, lengths, point_along, way_flown};
 use crate::bold::px;
 use crate::camera::V3;
@@ -203,7 +205,7 @@ pub(crate) fn sights(arr: &mut Img<f32>, w: &World, k: usize) {
         Some(Form::BigRing) => rings(arr, d, turn, col),
         Some(Form::Freeze) => ice(arr, w, turn),
         Some(Form::Cover) => fog(arr, w, turn),
-        Some(Form::Shield) => domes(arr, w, turn, col),
+        Some(Form::Shield) => domes(arr, w, turn),
         Some(Form::Trap) => snaps(arr, d, turn, col),
         _ => {}
     }
@@ -693,7 +695,7 @@ fn crash(arr: &mut Img<f32>, d: &Draw, k: usize, col: V3) {
 
 /// How the music's beat pulses at the picture's time, as Boxing's beat glows do ([`Grid::beat_pulse`]): 1 on each beat,
 /// falling away after it, swelling back over the 0.12 s before the next. (A charge left on a ball pulses with it too,
-/// [`balls::states`].)
+/// [`signs::over`].)
 pub(crate) fn pulse(d: &Draw) -> f64 {
     Grid::new(d.m().clock.bpm).beat_pulse(d.p, 0.2, 0.12)
 }
@@ -762,7 +764,7 @@ fn fresh(d: &Draw, turn: &Turn, what: StatusKind) -> Vec<(PageBall, f64)> {
 
 /// A freeze in light: off each ball it froze ([`fresh`]), over the eighth from then, a ring of ice light going out with
 /// eight crystals of ice ([`looks::crystal`]) flying from the ball, every other one smaller, fading; the ice on the
-/// ball itself is the ball's ([`balls::states`]).
+/// ball itself is the ball's ([`signs::over`]).
 fn ice(arr: &mut Img<f32>, w: &World, turn: &Turn) {
     let (d, room) = (w.d, glass_lamp(w.dim));
     for (b, u) in fresh(d, turn, StatusKind::Frozen) {
@@ -884,28 +886,18 @@ fn lies(bank: &[Puff], x: f64, y: f64) -> (f64, f64) {
     (thick, (0.5 + 0.7 * slope).clamp(0.0, 1.0))
 }
 
-/// A shield's domes: on each ball it domes, the dome going up through the aim bar ([`comes`], [`balls::dome`]), whole
-/// by the one, from which the ball wears it ([`balls::states`]); and over the eighth from then a flash, a ring of light
-/// opening from the ball's rim out to the dome's ([`balls::DOME`] radii), the side's colour made pale ([`glassy`]) with
-/// a white-hot ring in it, fading.
-fn domes(arr: &mut Img<f32>, w: &World, turn: &Turn, col: V3) {
+/// A shield's domes: over each ball it domes, the dome coming up round it through the aim bar ([`comes`],
+/// [`signs::dome`]), whole by the one, from which the ball wears it ([`signs::over`]).
+fn domes(arr: &mut Img<f32>, w: &World, turn: &Turn) {
     let d = w.d;
     let (up, room) = (comes(d, turn), glass_lamp(w.dim));
-    for (b, _) in given(d, turn, StatusKind::Shield).iter().filter(|(_, t)| d.p < *t) {
-        balls::dome(arr, d.at(b.at.0, b.at.1), b.r, col, up, room);
+    if up <= 0.0 {
+        return;
     }
-    for (b, u) in fresh(d, turn, StatusKind::Shield) {
-        let (c, r) = (d.at(b.at.0, b.at.1), b.r);
-        let rad = r * (1.0 + (balls::DOME - 1.0) * ease(u));
-        light_ring(
-            arr,
-            c,
-            rad,
-            (0.15 * r * (1.0 - u)).max(0.8),
-            glassy(col),
-            0.9 * (1.0 - u),
-        );
-        light_ring(arr, c, rad, (0.05 * r).max(0.6), WHITE_HOT, 0.8 * (1.0 - u));
+    for (b, _) in given(d, turn, StatusKind::Shield).iter().filter(|(_, t)| d.p < *t) {
+        let r = drawn_r(d.z());
+        let rad = DOME * r * (0.55 + 0.45 * ease(up));
+        signs::dome(arr, d.at(b.at.0, b.at.1), rad, r / NOMINAL, room);
     }
 }
 

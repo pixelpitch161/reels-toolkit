@@ -98,6 +98,11 @@ pub fn dist(p: P, q: P) -> f64 {
     dmath::hypot(q.0 - p.0, q.1 - p.1)
 }
 
+/// How long a step of `x` across and `y` down is: [`dist`] for what is worked out a pixel at a time, a plain root.
+pub(crate) fn len(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
+}
+
 /// The angle `a` turned the short way toward `b` by `u`.
 pub fn turn(a: f64, b: f64, u: f64) -> f64 {
     a + ((b - a + PI).rem_euclid(TAU) - PI) * u

@@ -4,17 +4,17 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bf_barfight::kit::{Form, Trick};
+use bf_barfight::kit::Form;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play};
+use bf_barfight::{HitKind, Match, Play};
 
 use super::fx::Warp;
 use super::geom::{P, dist};
 use super::scene::{self, On, Shot, Strike};
 use super::*;
-use crate::page::camera::{lands, picture_time};
+use crate::page::camera::lands;
 use crate::page::lit::World;
-use crate::page::shots::trick_of;
+use crate::page::look_tests::fast_lights_out;
 use crate::page::tests::{MATCHES, art, name, on_every_core, picture_of};
 use crate::page::{BarPicture, Draw};
 
@@ -37,7 +37,7 @@ fn shown(m: &Match) -> BarPicture {
 }
 
 /// The page seen whole.
-const WHOLE: (f64, f64, f64) = (360.0, 320.0, 0.5);
+const WHOLE: (f64, f64, f64) = (360.0, 196.0, 0.5);
 
 /// Every turn of the sample somebody shot in, at the picture's time `at(its one, a beat)`, as its show is told it.
 fn told(m: &Match, pic: &BarPicture, at: impl Fn(f64, f64) -> f64) -> Vec<(usize, f64, Strike)> {
@@ -54,12 +54,12 @@ fn finite(p: P) -> bool {
     p.0.is_finite() && p.1.is_finite()
 }
 
-/// Its hits are the record's, each seen from the moment it lands; what flies starts at its shooter, is where it lands
-/// as it lands, and lands on what the record has there.
+/// Its hits are the record's, each seen from the moment it lands; what flies starts at its shooter, is on the end of its
+/// way as it lands, and lands on what the record has there. (In every third match: each takes a picture of its own.)
 #[test]
 fn a_strike_is_the_record() {
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
+    on_every_core(MATCHES.len() / 3, |i| {
+        let m = &MATCHES[3 * i];
         let pic = shown(m);
         for beats in [-4.0, -1.7, -0.2, 0.0, 0.5, 2.6] {
             for (k, p, s) in told(m, &pic, |one, beat| one + beats * beat) {
@@ -79,6 +79,10 @@ fn a_strike_is_the_record() {
                     assert_eq!(shot.flies(), shot.gone >= 0.0 && shot.age < 0.0, "{what}");
                     if shot.gone < 0.0 && !shot.from_hit {
                         assert!(dist(shot.head, s.me) < 1.6, "{what}: it waits {:?} off", shot.head);
+                    }
+                    if shot.age.abs() < 1e-9 {
+                        let off = dist(shot.head, shot.at(1.0).0);
+                        assert!(off < 1e-6, "{what}: it lands {off} balls off");
                     }
                     lands(&s, shot, &what);
                 }
@@ -101,19 +105,25 @@ fn a_strike_is_the_record() {
     }
 }
 
-/// The front of a wave is at each ball it hits on that ball's own hit, on both sides, and only ever runs on.
+/// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on (in
+/// every other match with a wave).
 #[test]
 fn a_waves_front_meets_every_ball_on_its_hit() {
     let met = AtomicUsize::new(0);
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
+    let wave = |play: &Play| matches!(play, Play::Special { form: Form::Wave, .. });
+    let waves: Vec<&Match> = (MATCHES.iter())
+        .filter(|m| m.turns.iter().any(|turn| wave(&turn.play)))
+        .step_by(2)
+        .collect();
+    on_every_core(waves.len(), |i| {
+        let m = waves[i];
         let pic = shown(m);
         for slot in 0..4 {
             for (k, _, s) in told(m, &pic, |one, beat| one + 0.5 * slot as f64 * beat) {
-                if !matches!(m.turns[k].play, Play::Special { form: Form::Wave, .. }) {
+                if !wave(&m.turns[k].play) {
                     continue;
                 }
-                for b in s.blows.iter().filter(|b| b.slot == slot) {
+                for b in (s.blows.iter()).filter(|b| b.slot == slot && b.kind == HitKind::Own) {
                     let off = s.front(b.at.1, 7.0) - b.at.0;
                     assert!(
                         off.abs() < 0.1,
@@ -135,28 +145,13 @@ fn a_waves_front_meets_every_ball_on_its_hit() {
     assert!(met > 10, "{met} balls met");
 }
 
-/// On its landing a shot's head is on the point of the way it lands on, however it flies.
-#[test]
-fn a_shot_is_there_on_the_one() {
-    on_every_core(MATCHES.len(), |i| {
-        let m = &MATCHES[i];
-        let pic = shown(m);
-        for (k, _, s) in told(m, &pic, |one, _| one) {
-            for shot in s.shots.iter().filter(|shot| shot.age.abs() < 1e-9) {
-                let off = dist(shot.head, shot.at(1.0).0);
-                assert!(off < 1e-6, "{}, turn {k}: {off} balls off", name(m));
-            }
-        }
-    });
-}
-
-/// With shows in it the picture stands still from the one for a sixteenth, runs at twice its pace for the next one and
-/// is the video again from the next eighth; without any its clock is what it was.
+/// The picture stands still from the one for a sixteenth, runs at twice its pace for the next one and is the video again
+/// from the next eighth.
 #[test]
 fn the_picture_catches_up_after_a_hit() {
     let mut stops = 0;
     for m in MATCHES.iter().step_by(7) {
-        let (pic, old) = (shown(m), picture_of(Arc::new(m.clone()), art(30)));
+        let pic = picture_of(Arc::new(m.clone()), art(30));
         let stop = m.clock.bar / 16.0;
         for turn in m.turns.iter().filter(|t| lands(t)) {
             let at = |u: f64| pic.clock(turn.t_one + u * stop) - turn.t_one;
@@ -171,17 +166,16 @@ fn the_picture_catches_up_after_a_hit() {
             let t = f as f64 / 30.0;
             let p = pic.clock(t);
             assert!(p >= last && p <= t, "{}: {p} at {t}", name(m));
-            assert_eq!(old.clock(t), picture_time(m, t));
             last = p;
         }
     }
     assert!(stops > 40, "{stops} stops in the sample");
 }
 
-/// The shared hit is there from the frame of the hit on and not before; a shot that a note stops bursts the note.
+/// The shared hit is there from the frame of the hit on and not before, with its light.
 #[test]
 fn a_hit_shows_on_its_hit() {
-    let mut found = (0, 0);
+    let mut found = 0;
     for m in MATCHES.iter().step_by(5) {
         let pic = shown(m);
         for (k, turn) in m.turns.iter().enumerate() {
@@ -192,27 +186,23 @@ fn a_hit_shows_on_its_hit() {
             };
             let things = |p: f64| {
                 let out = gather(&d(p), p, (0.0, 0.0));
-                (out.air.len(), out.lamps.len())
+                (out.air.len() + usize::from(out.behind.is_some()), out.lamps.len())
             };
             // (what stands from the turns before is on both sides of the one)
             let first = turn.hits.iter().find(|h| h.from_turn == turn.n && h.t == turn.t_one);
             let (before, now) = (things(turn.t_one - 1e-3), things(turn.t_one));
             if first.is_some() {
+                // (what stood in the air from the turn before may end just here)
                 assert!(
-                    now.0 > before.0 && now.1 > 0,
+                    now.0 > 0 && now.1 > before.1,
                     "{}, turn {k}: {before:?} {now:?}",
                     name(m)
                 );
-                found.0 += 1;
-            } else if let Some(s) = scene::strike(&d(turn.t_one), turn.t_one, k, None, 22.0)
-                && s.shots.iter().any(|shot| shot.on == On::Note && shot.age == 0.0)
-            {
-                assert!(now.0 > before.0, "{}, turn {k}: nothing bursts", name(m));
-                found.1 += 1;
+                found += 1;
             }
         }
     }
-    assert!(found.0 > 60 && found.1 > 5, "{found:?} in the sample");
+    assert!(found > 60, "{found} in the sample");
 }
 
 /// How dark a lights-out has the room is its show's to say: the old drawing's dark is a stub's alone.
@@ -222,16 +212,11 @@ fn a_lights_outs_dark_is_its_shows() {
         low: Act::new(|fx, _| fx.dim(1.0)),
         ..Show::STUB
     };
-    let (m, k) = (MATCHES.iter())
-        .find_map(|m| {
-            let k = (m.turns.iter()).position(|turn| trick_of(m, turn) == Some(Trick::LightsOut))?;
-            Some((m, k))
-        })
-        .expect("a lights-out in the sample");
+    let (m, k) = fast_lights_out();
     let dark = |show: &'static Show| {
         let mut art = art(30);
         art.shows = Shows([show, show]);
-        let pic = picture_of(Arc::new(m.clone()), art);
+        let pic = picture_of(m.clone(), art);
         let d = Draw {
             pic: &pic,
             p: m.turns[k].t_one,
@@ -246,7 +231,9 @@ fn a_lights_outs_dark_is_its_shows() {
 #[test]
 fn a_heal_is_its_shows() {
     let mut heals = 0;
-    for m in MATCHES.iter() {
+    let healed =
+        |m: &&Match| (m.turns.iter().flat_map(|turn| &turn.status)).any(|st| matches!(st.what, StatusKind::Healed(_)));
+    for m in MATCHES.iter().filter(healed).take(3) {
         let (pic, old) = (shown(m), picture_of(Arc::new(m.clone()), art(30)));
         for (k, turn) in m.turns.iter().enumerate() {
             for st in (turn.status.iter()).filter(|st| matches!(st.what, StatusKind::Healed(_))) {

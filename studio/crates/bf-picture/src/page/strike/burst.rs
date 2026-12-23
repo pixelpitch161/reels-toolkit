@@ -210,7 +210,7 @@ pub(super) fn night(on: &mut impl Canvas, c: S, r: f64, from: f64, n: u32, heat:
         let one = u64::from(i);
         let a = TAU * f64::from(i) / f64::from(n) + 0.16 * (rnd(seed, 300 + one) - 0.5);
         let end = r * (0.80 + 0.32 * rnd(seed, 340 + one));
-        let (wide, col) = if i % 2 == 1 { (0.045, heat[0]) } else { (0.075, heat[1]) };
+        let (wide, col) = if i % 2 == 1 { (0.055, heat[0]) } else { (0.095, heat[1]) };
         plot::poly(
             on,
             &[polar(c, a, from), polar(c, a - wide, end), polar(c, a + wide, end)],

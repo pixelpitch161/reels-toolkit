@@ -324,7 +324,9 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    let k = pop(s.on(0.06, 0.3)) * (1.0 - ei(s.on(3.7, 4.0)));
+    // (a later blow of the bar may pop the ball: the tuner goes with it)
+    let gone_with = popped_since(s, b.ball).map_or(0.0, |age| ei(seg(age, 0.0, 0.3)));
+    let k = pop(s.on(0.06, 0.3)) * (1.0 - ei(s.on(3.7, 4.0))) * (1.0 - gone_with);
     if k > 0.05 {
         let jogs: f64 = TURNS.iter().map(|&(at, _, _)| ring(s.since(at), 4.0, 0.3)).sum();
         let hops = 0.35 * bump(s.on(PLEASED, PLEASED + 0.3));
@@ -338,6 +340,13 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
             lit.clamp(0.0, 1.0),
         );
     }
+}
+
+/// How long ago a blow of this turn popped the ball `ball`, seconds: what is drawn on it goes with it.
+fn popped_since(s: &Strike, ball: usize) -> Option<f64> {
+    (s.blows.iter())
+        .find(|b| b.ball == ball && b.popped && b.landed())
+        .map(|b| b.age)
 }
 
 /// When the fork is thrown, beats from the one.
@@ -632,7 +641,7 @@ fn double_reed(fx: &mut Fx, s: &Strike) {
     for (i, b) in s.blows.iter().enumerate().take(2) {
         let edge = if i == 0 { way } else { next.map_or(way, |n| n.1) };
         let u = eo(seg(b.now, 0.0, 0.08));
-        if b.age < 0.0 || b.popped {
+        if b.age < 0.0 || popped_since(s, b.ball).is_some() {
             continue;
         }
         let pts = [-1.0, -0.4, 0.4, 1.0].map(|x| (off(b.at, edge, 1.5 * x * u, 0.0), 0.09 - 0.05 * f64::abs(x)));

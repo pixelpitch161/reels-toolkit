@@ -13,7 +13,8 @@ use bf_barfight::{Play, Turn, flight};
 use bf_core::dmath;
 
 use super::balls::{self, PageBall, Took, drawn_r};
-use super::strike::geom::{P, PI, TAU, angle, bump, rnd};
+use super::strike::geom::{P, PI, TAU, angle, bump, len, rnd};
+use super::strike::signs::GOING;
 use super::strike::{MID, Pose, Struck, grow};
 use super::{Draw, Leaves};
 use crate::config::ss;
@@ -57,6 +58,15 @@ impl Stance {
         lit: 0.0,
     };
 
+    /// How long its glass is along the angle [`Stance::way`] and across it, shares of its radius: what is pressed one way
+    /// bulges the other.
+    pub(crate) fn sides(&self) -> (f64, f64) {
+        (
+            (1.0 + self.squash).clamp(0.5, 1.6),
+            (1.0 - 0.55 * self.squash).clamp(0.6, 1.4),
+        )
+    }
+
     /// `k` balls farther along the angle `way`.
     fn go(&mut self, way: f64, k: f64) {
         self.off.0 += k * dmath::cos(way);
@@ -97,6 +107,9 @@ const CHEER: (f64, f64, f64) = (0.35, 0.19, 0.23);
 const HOP_S: f64 = 0.32;
 /// How far the struck ball's mates start.
 const START: f64 = 0.19;
+/// A ball that a note has saved from the shot meant for it (in a record of the old rules) hops: so long after, seconds,
+/// so high, for so long.
+const PHEW: (f64, f64, f64) = (0.20, 0.25, 0.26);
 /// How long before a blow a ball stands still, seconds, how long it takes to come to rest after it, and how far it
 /// draws back from it just before.
 const STILL: (f64, f64) = (0.12, 0.7);
@@ -179,6 +192,14 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     if let Some(p) = shown {
         s.add(&p);
     }
+    let level = d.pic.scene.lives.level(ball, now).0;
+    if level > 0.0 && level <= GOING {
+        // (it is about to go: it trembles)
+        s.off.0 += 0.05 * (1.0 - frozen) * dmath::sin(TAU * 9.0 * now);
+    }
+    if balls::cheers(d, ball, now).is_some() {
+        toasts(&mut s, d, ball, now);
+    }
     let weak = balls::weakened(d, ball);
     s.size *= 1.0 - 0.06 * weak;
     s.off.1 += 0.07 * weak;
@@ -189,9 +210,56 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     s
 }
 
+/// A winner's hop: how much of a beat it is in the air, how much bigger it is drawn there, how far it lifts (balls), and
+/// how far its instrument swings (radians).
+const TOAST: (f64, f64, f64, f64) = (0.70, 0.13, 0.68, 0.26);
+/// How far two winners lean together at the most, balls.
+pub(crate) const LEANS: f64 = 0.75;
+
+/// A winner on the beat: it hops toward the lens and lands flat, its instrument swinging the other way each time; two or
+/// three of them lean together on every second beat and touch glasses.
+fn toasts(s: &mut Stance, d: &Draw, ball: usize, now: f64) {
+    let beats = now / (d.bar() / 4.0);
+    let (n, u) = (beats.floor(), beats.rem_euclid(1.0));
+    let m = d.m();
+    let me = &m.balls[ball];
+    let mates: Vec<(f64, f64)> = (m.balls.iter().enumerate())
+        .filter(|&(i, b)| i != ball && b.side == me.side && d.pic.scene.lives.stands(i, d.p))
+        .map(|(_, b)| (len(b.x - me.x, b.y - me.y), angle((me.x, me.y), (b.x, b.y))))
+        .collect();
+    if n.rem_euclid(2.0) >= 1.0 && (1..=2).contains(&mates.len()) {
+        if let Some(&(far, way)) = mates.iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
+            let r = drawn_r(d.z()) / d.z();
+            // (until the rims meet, in the middle of the beat)
+            s.go(way, (0.5 * far / r - 1.0).clamp(0.0, LEANS) * bump(u));
+            let right = dmath::cos(way) * bump(u);
+            s.turn += 0.25 * right;
+            s.tilt -= 0.5 * right;
+            s.wave += 2.0 * bump(u);
+        }
+        return;
+    }
+    let up = bump(u / TOAST.0);
+    s.size *= 1.0 + TOAST.1 * up;
+    s.lift += TOAST.2 * up;
+    s.off.1 -= 0.12 * up;
+    s.turn += TOAST.3 * up * if n.rem_euclid(4.0) < 2.0 { 1.0 } else { -1.0 };
+    s.press(PI / 2.0, -0.10 * bump((u - TOAST.0) / (1.0 - TOAST.0)));
+    s.wave += 2.2 * (1.0 - up);
+    s.bubbles += 6.0;
+}
+
+/// How long ago the winners' rims met, seconds, on the beats they lean together.
+pub(crate) fn clinks(d: &Draw, now: f64) -> Option<f64> {
+    let beat = d.bar() / 4.0;
+    let beats = now / beat;
+    let t = (beats.rem_euclid(1.0) - 0.5) * beat;
+    (beats.floor().rem_euclid(2.0) >= 1.0 && t >= 0.0).then_some(t)
+}
+
 /// How much a show itself moves a ball by the pose `p`, 0 to 1: so much less of its own lean and kick it has.
 fn moved(p: &Pose) -> f64 {
-    let off = p.off.0.hypot(p.off.1) / 0.12;
+    let off = len(p.off.0, p.off.1) / 0.12;
     (off + p.squash.abs() / 0.10 + p.lift.abs() / 0.2 + (p.size - 1.0).abs() / 0.1 + p.roll.abs() / 10.0).min(1.0)
 }
 
@@ -219,12 +287,12 @@ pub(crate) fn shot_way(d: &Draw, k: usize) -> f64 {
     let pts = turn.traces.first().map_or(&[][..], |tr| &tr.path.pts);
     if let Some((p, q)) = pts.first().zip(pts.iter().find(|q| {
         let p = pts[0];
-        (q[0] - p[0]).hypot(q[1] - p[1]) > 4.0
+        len(q[0] - p[0], q[1] - p[1]) > 4.0
     })) {
         return angle((p[0], p[1]), (q[0], q[1]));
     }
     match &turn.aim {
-        Some(aim) if (aim.x - me.x).hypot(aim.y - me.y) > 1.0 => angle((me.x, me.y), (aim.x, aim.y)),
+        Some(aim) if len(aim.x - me.x, aim.y - me.y) > 1.0 => angle((me.x, me.y), (aim.x, aim.y)),
         _ if turn.side.index() == 0 => 0.0,
         _ => PI,
     }
@@ -272,6 +340,14 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         s.wave += 1.2 * near;
         s.off.0 += 0.03 * near * dmath::sin(TAU * now * 11.0);
     }
+    // a note took the shot that was meant for it, and it breathes out
+    if turn.aim.as_ref().is_some_and(|a| a.ball == ball)
+        && now >= turn.t_one
+        && !turn.bites.is_empty()
+        && !turn.hits.iter().any(|h| h.ball == ball)
+    {
+        s.hop(hop(now - turn.t_one - PHEW.0, PHEW.1, PHEW.2));
+    }
     // called to shoot next: a hop on the last beat before its aim, its band pale
     if turn.ball == Some(ball) && !matches!(turn.play, Play::Lost) && now < turn.t_aim && turn.n > 1 {
         let t = now - (turn.t_aim - beat);
@@ -293,6 +369,7 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         free(2.0).then(|| slot(2.0))
     };
     let hit = |i: usize| blows.iter().any(|h| h.ball == i);
+    let shakes = shakes(turn, ball, beat);
     if let Some(t) = answer.map(|t| now - t) {
         let good = blows.iter().any(|h| !h.friendly);
         if good && me.side == turn.side && !hit(ball) {
@@ -317,8 +394,7 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
             s.wave += 2.4 * dmath::exp(-t / 0.3);
         }
     }
-    if hit(ball) && free(2.0) {
-        let t = now - slot(2.0);
+    if let Some(t) = shakes.map(|from| now - from).filter(|&t| t >= 0.0) {
         s.off.0 += 0.1 * dmath::exp(-t / 0.14) * dmath::sin(TAU * t / 0.11);
         s.turn += 0.46 * swing(t, 0.20, 0.20) * ss(0.0, 0.05, t);
         s.wave += 2.6 * dmath::exp(-t / 0.3);
@@ -332,6 +408,27 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         let t = now - turn.t_one;
         s.off.0 += 0.12 * dmath::exp(-t.max(0.0) / 0.25) * dmath::sin(TAU * t / 0.22) * ss(0.0, 0.03, t);
     }
+}
+
+/// When the ball `ball` shakes itself after the blows of the turn `turn`, in beats of `beat` seconds: on the third beat
+/// of the bar, where the last of them has landed by then.
+fn shakes(turn: &Turn, ball: usize, beat: f64) -> Option<f64> {
+    let blows = || (turn.hits.iter()).filter(|h| h.from_turn == turn.n && !h.shielded);
+    let last = blows().map(|h| h.t).fold(f64::NEG_INFINITY, f64::max);
+    let from = turn.t_one + 2.0 * beat;
+    (blows().any(|h| h.ball == ball) && from >= last + 0.6 * beat).then_some(from)
+}
+
+/// How long ago the ball `ball` began to shake itself at the video's time `now`, seconds, and after which turn's blows,
+/// if it has just done so.
+pub(crate) fn shaken(d: &Draw, ball: usize, now: f64) -> Option<(f64, usize)> {
+    let beat = d.bar() / 4.0;
+    (d.m().turns.iter().enumerate())
+        .filter(|(_, turn)| (turn.t_one..turn.t_end + beat).contains(&now))
+        .find_map(|(k, turn)| {
+            let t = now - shakes(turn, ball, beat)?;
+            (0.0..beat).contains(&t).then_some((t, k))
+        })
 }
 
 /// What the blow `b` does to a glass's drink at the video's time `now`: it shivers while the picture stands still, then

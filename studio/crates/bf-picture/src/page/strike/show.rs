@@ -7,8 +7,8 @@ use bf_barfight::{Match, Play};
 use super::fx::Fx;
 use super::hit::{self, Hit};
 use super::scene::{self, Strike, Worn};
-use super::{Eye, LAST};
-use crate::page::{Draw, camera};
+use super::{Eye, LAST, signs};
+use crate::page::{Draw, camera, hops};
 
 use super::fx::Struck;
 use super::geom::seg;
@@ -129,6 +129,22 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
     }
 }
 
+/// Whether the show of the turn `k` of the frame `d`'s match draws what the turn leaves on balls itself.
+pub(super) fn wears(d: &Draw, k: usize) -> bool {
+    show_of(d.pic.art.shows, d.m(), k).is_some_and(|(show, level)| show.wears.is_some() && show.act(level).drawn())
+}
+
+/// The act that plays along where the turn `k` of the match `m` fires the enemy's last special back: the copying special's
+/// own, which goes over the enemy's (a disguise for the time it plays the enemy), and its level.
+fn copier(shows: Shows, m: &Match, k: usize) -> Option<(&'static Act, Level)> {
+    let turn = &m.turns[k];
+    let Play::Special { level, .. } = &turn.play else {
+        return None;
+    };
+    m.fired(k).filter(|f| f.of != turn.side)?;
+    Some((shows.0[turn.side.index()].act(Some(*level)), *level))
+}
+
 /// Everything the shows of the picture draw in the frame `d`, which the video has at its time `now`, the page's lamp
 /// hanging over the page point `lamp`, and the shared blow of every hit, also of a turn no show draws.
 pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
@@ -145,6 +161,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         };
         let act = show.act(level);
         let b = (d.p - turn.t_one) / beat;
+        signs::aims(&mut fx, d, k, now, u);
         let live = act.draw.filter(|_| b < LAST);
         let marks = act.marks.filter(|_| b >= 0.0);
         if act.drawn() {
@@ -160,6 +177,10 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         }
         if act.marks.is_some() {
             fx.out.marks.push(k);
+        }
+        for (i, (at, way, age)) in hops::torn(d, k).into_iter().enumerate() {
+            let seed = m.seed ^ (k as u64 * 6961 + i as u64 * 83 + 5);
+            hit::tears(&mut fx, (at.0 / u, at.1 / u), way, age, &act.hit, seed);
         }
         // (a blow plays to its end, also past the turn's; a shot that a note takes lands within the bar)
         let blows = now >= turn.t_one && now < turn.t_one + d.bar() + hit::LASTS_S;
@@ -181,6 +202,22 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
             for shot in &s.shots {
                 hit::blocked(&mut fx, &s, shot, &act.hit);
+            }
+        }
+        // who fires the enemy's special back plays its own act over it
+        if let Some((own, level)) = copier(shows, m, k)
+            && own.drawn()
+            && (b < LAST || own.marks.is_some())
+            && let Some(s) = scene::strike(d, now, k, Some(level), u)
+        {
+            (fx.solid, fx.turn) = (1.0, k);
+            if let Some(marks) = own.marks.filter(|_| b >= 0.0) {
+                marks(&mut fx, &s);
+            }
+            if let Some(draw) = own.draw.filter(|_| b < LAST) {
+                fx.solid = 1.0 - seg(s.b, 4.0, LAST);
+                draw(&mut fx, &s);
+                fx.solid = 1.0;
             }
         }
         // what it left on balls: it goes off with the shared hit, turns later

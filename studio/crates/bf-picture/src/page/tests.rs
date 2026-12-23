@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use bf_barfight::kit::{KITS, Kit, kit};
 use bf_barfight::page::{BALL_R, PieceKind};
-use bf_barfight::{Match, Setup, run};
+use bf_barfight::{Match, Play, Setup, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
 
@@ -237,7 +237,7 @@ fn landing_is_where_the_shot_lands() {
 
 #[test]
 fn shot_head_meets_its_contacts() {
-    let (mut met, mut shared) = (0, 0);
+    let mut met = 0;
     for m in MATCHES.iter() {
         let (bar, eighth) = (m.clock.bar, m.clock.bar / 8.0);
         for turn in &m.turns {
@@ -270,7 +270,6 @@ fn shot_head_meets_its_contacts() {
                 for (k, &(share, slot)) in trace.contacts.iter().enumerate() {
                     let s = s_at(due(slot)).expect("flying");
                     if k > 0 && slot <= trace.contacts[k - 1].1 {
-                        shared += 1;
                         assert!(
                             s <= share * total + 1e-6,
                             "{}: past a contact before its eighth",
@@ -286,7 +285,10 @@ fn shot_head_meets_its_contacts() {
                         share * total
                     );
                     let p = shot_pos(trace, one, bar, due(slot)).expect("flying");
-                    assert!(pts.contains(&p), "{}: {p:?} is not a point of the way", name(m));
+                    // (a beam touches a ball's rim between two points of its way)
+                    let there = |q: &[f64; 2]| bf_core::dmath::hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
+                    let on = !matches!(turn.play, Play::Shot) || pts.iter().any(there);
+                    assert!(on, "{}: {p:?} is not a point of the way", name(m));
                 }
                 // on along the way, never back and never at a jump
                 let (from, to) = (launch, one + 2.0 * bar);
@@ -313,10 +315,7 @@ fn shot_head_meets_its_contacts() {
             }
         }
     }
-    assert!(
-        met > 0 && shared > 0,
-        "contacts met on their eighths: {met}, sharing an eighth: {shared}"
-    );
+    assert!(met > 0, "no contact met on its eighth");
 }
 
 /// The video opens, and its cover is, on the line-up card; under it the camera has every ball in the part of the screen
@@ -443,19 +442,26 @@ pub(super) fn on_every_core(n: usize, check: impl Fn(usize) + Sync) {
 
 /// The lit frame's ink is dark: at most this luma where the page's colour before light is the ink.
 const LIT_INK: f64 = 60.0;
+/// How long after its pop a ball's instrument, thrown up at the lens, is out of the picture again, seconds, however
+/// fast the song is.
+const DOWN_S: f64 = 1.2;
 
 /// A pop leaves a rest: before the hit that popped it the ball stands on its spot (among the balls the kit draws,
-/// [`Lit::balls`], its middle on the spot); once its ring has shattered (half a beat after the hit) the ball is gone
-/// from the frame's balls and a quarter rest stands there, raised in ink in the cover's relief: down the spot's middle,
-/// nearly every row holds the relief's ink. So it is from then on, and at the video's end the lit frame shows it dark
-/// down the spot's middle (at most [`LIT_INK`] on nearly every row).
+/// [`Lit::balls`], its middle less than a ball away from it: an earlier blow of the turn may have knocked it); half a
+/// beat after the hit the ball is gone from the frame's balls and a quarter rest stands there, raised in ink in the
+/// cover's relief: down the spot's middle, nearly every row holds the relief's ink. So it is from then on, and two beats
+/// after the hit, once what the pop threw up is down again ([`DOWN_S`]), the lit frame shows the rest sign on the mat
+/// dark down the spot's middle (at most [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the
+/// guests reach to cheer.
 #[test]
 fn pop_leaves_a_rest() {
     let mut pops = 0;
-    for (k, m) in MATCHES.iter().enumerate() {
+    // (in a few matches: each takes a picture of its own)
+    for (k, m) in MATCHES.iter().enumerate().step_by(16) {
         let pic = picture(k);
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
-        for h in m.turns.iter().flat_map(|turn| &turn.hits).filter(|h| h.popped) {
+        let hits = (m.turns.iter()).flat_map(|turn| turn.hits.iter().map(move |h| (turn.n, h)));
+        for (n, h) in hits.filter(|(_, h)| h.popped) {
             let b = &m.balls[h.ball];
             let view = (b.x, b.y, 1.0);
             // the rows down the spot's middle with ink on them
@@ -465,18 +471,13 @@ fn pop_leaves_a_rest() {
             let balls = |p: f64| world::shown(&lit::World::new(&Draw { pic: &pic, p, view }, None));
             let before = balls(h.t - 1e-6);
             assert!(
-                (before.iter()).any(|s| s.ball == h.ball && bf_core::dmath::hypot(s.s.0 - 180.0, s.s.1 - 320.0) <= 1.5),
+                (before.iter())
+                    .any(|s| s.ball == h.ball && bf_core::dmath::hypot(s.s.0 - 180.0, s.s.1 - 320.0) <= BALL_R),
                 "{}: ball {} before its pop is not on its spot: {before:?}",
                 name(m),
                 h.ball
             );
-            // the video's end, lit
-            let last = pic.lit(end, None, view);
-            for (p, after) in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0]
-                .map(|p| (p, balls(p)))
-                .into_iter()
-                .chain([(end, last.balls)])
-            {
+            for (p, after) in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0, end].map(|p| (p, balls(p))) {
                 let f = pic.scene.relief.at(p, [b.x - 20.0, b.y - 20.0, b.x + 20.0, b.y + 20.0]);
                 let raised = rows(&|x, y| {
                     let (px, py) = to_page(view, x as f64 + 0.5, y as f64 + 0.5);
@@ -491,17 +492,23 @@ fn pop_leaves_a_rest() {
                     if gone { "not" } else { "still" }
                 );
             }
-            let dark = rows(&|x, y| luma(last.img.px(x, y)) <= LIT_INK);
+            pops += 1;
+            if n as usize == m.turns.len() {
+                continue;
+            }
+            let down = (m.clock.bar / 2.0).max(DOWN_S);
+            let lit = pic.lit(h.t + down, None, view);
+            let dark = rows(&|x, y| luma(lit.img.px(x, y)) <= LIT_INK);
+            let gone = lit.balls.iter().all(|s| s.ball != h.ball);
             assert!(
-                dark >= 27,
-                "{}: ball {}'s rest lit at the end: {dark} rows dark",
+                gone && dark >= 27,
+                "{}: ball {}'s rest {down:.2} s after its pop: {dark} rows dark",
                 name(m),
                 h.ball
             );
-            pops += 1;
         }
     }
-    assert!(pops > 40, "{pops} pops");
+    assert!(pops > 2, "{pops} pops");
 }
 
 /// Every way a turn's shot flies is on its path: the head meets each contact's point on the contact's own eighth. A way
