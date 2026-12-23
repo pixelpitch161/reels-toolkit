@@ -368,7 +368,8 @@ them again.
 - **`wears`** draws what a ball wears: `Wear::Shield`, `Frozen`, `Weak`, `Left` (the charge of a trap or a sticky shot). It is
   called for every frame it lasts, and for 1.2 seconds after its end with `ended` counting (`blow` is the way the blow that broke
   it drove). It is told `what`, `ball`, `at`, `age`, `t`, `beat`, `b`, `seed`, `col` and `dark` as a turn is. Without it the ball
-  wears today's dome, ice or charge. (`Healed` is in `s.given` only: HP that came back is not worn.)
+  wears today's dome, ice or charge. (`Healed` is in `s.given` only: HP that came back is not worn.) `side` is
+  the side that gave it (0 left, 1 right): what stands before a ball faces the other one.
 
 ## The verbs
 
