@@ -323,7 +323,7 @@ pub(super) fn readable(c: V3) -> V3 {
 }
 
 /// Him along `pts`, in `n` pleats, `h` pixels to either side: two half glass balls with his rim are the two ends, his
-/// instrument lies across the pleats in the middle, bent once per pleat.
+/// instrument lies across the pleats in the middle, whole, and bent once per pleat: that is who he is.
 pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64) {
     let long = length(pts);
     let col = readable(who.col);
@@ -353,6 +353,12 @@ pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64)
         };
         h * round(s) * (0.72 + 0.28 * t)
     };
+    // (a line round it, so that it stands off any colour: a pale one on somebody dark)
+    let line = if 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2] < 112.0 {
+        [226.0, 208.0, 184.0]
+    } else {
+        INK
+    };
     let tool = |s: f64, v: f64| -> Option<(V3, bool)> {
         let x = (s - 0.5) * long * squeeze + 0.5 * side;
         let y = v + 0.5 * side;
@@ -367,11 +373,10 @@ pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64)
         if let Some(c) = at(x, y) {
             return Some((c, true));
         }
-        // a dark line round it, so that it stands off any colour
         let near = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
             .iter()
             .any(|d| at(x + d.0 * squeeze, y + d.1).is_some());
-        near.then_some((INK, false))
+        near.then_some((line, false))
     };
     sweep(l, pts, half, |s, v| {
         let hh = half(s);
@@ -410,22 +415,35 @@ pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64)
             return Some(CHROME);
         }
         let base = mix(mix(col, [255.0; 3], 0.12), dimmed(col, 0.82), 0.5 + 0.5 * v);
-        let c = match tool(s, v * hh) {
-            Some((c, true)) => dimmed(c, k.clamp(0.74, 1.08)),
-            Some((c, false)) => c,
-            None => dimmed(base, k),
-        };
+        let c = dimmed(base, k);
         Some(if t > 0.84 { mix(c, [255.0; 3], 0.55) } else { c })
     });
+    sweep(
+        l,
+        pts,
+        |_| 0.5 * side + 2.0,
+        |s, v| {
+            if s < cap || s > 1.0 - cap {
+                return None;
+            }
+            let (t, first) = tooth(inner(s), nf);
+            tool(s, v * (0.5 * side + 2.0) + 2.0 * (t - 0.5)).map(|(c, his)| match (his, first) {
+                (true, true) => dimmed(c, 0.86),
+                (true, false) => dimmed(c, 1.1),
+                _ => c,
+            })
+        },
+    );
 }
 
 /// A glass ball without any air in it, `sag` flat (0 to 1): its middle would be at `c`, its radius is `r`. Its rim
-/// says how much health it has.
-pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>) {
+/// says how much health it has, if there is one (`ring`, 0 to 1).
+pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>, ring: f64) {
     let (kx, ky) = (1.0 + 0.42 * sag, 1.0 - 0.62 * sag);
     // (it lies on the floor as it did)
     let c = (c.0, c.1 + r * (1.0 - ky) * 0.94);
-    let rim = 1.17 * r;
+    let rim = lerp(1.0, 1.17, ring) * r;
+    let inner = lerp(0.94, 0.83, ring);
     let n = who.tool.w as f64;
     let (w, h) = ((rim * kx).ceil() as i64, (rim * ky).ceil() as i64);
     for y in -h..=h {
@@ -437,10 +455,14 @@ pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>) {
             if q > 1.0 {
                 continue;
             }
-            let col = if q > 0.83 {
+            let col = if q > inner {
                 let a = dmath::atan2(u, -v).rem_euclid(dmath::TAU) / dmath::TAU;
                 let c = readable(who.col);
-                if a < who.hp { c } else { dimmed(c, 0.42) }
+                if a < who.hp {
+                    c
+                } else {
+                    dimmed(c, lerp(1.0, 0.42, ring))
+                }
             } else {
                 let glass = mix(
                     mix([246.0, 240.0, 250.0], who.col, 0.18),

@@ -37,7 +37,7 @@ use body::{Body, LIMP};
 use dolls::Dolls;
 use hug::Squeezes;
 use kit::deep;
-use pose::{Poses, Scene, is};
+use pose::{Poses, Scene, doing, is};
 use px::{INK, Layer};
 use stairs::Stairs;
 
@@ -92,7 +92,7 @@ impl Form2 {
 
     fn scene<'a>(&self, p: &'a PictureCtx, f: &'a FrameCtx<'a>) -> Scene<'a> {
         let t = f.t.min(p.t_ko);
-        Scene {
+        let mut s = Scene {
             p,
             f,
             k: self.k,
@@ -102,7 +102,19 @@ impl Form2 {
             foe: f.fs[1 - self.k].p,
             pose: self.poses.me(t),
             his: self.poses.foe(t),
+        };
+        if s.fighting() && s.pose.doing == doing::ALONE {
+            if let Some((much, rocks)) = self.hugs.alone(s.t, s.beat) {
+                // both boards round its own front, whichever way it faces
+                let side = 0.07 * rocks * std::f64::consts::FRAC_1_SQRT_2;
+                let q = [s.me[0] + side, s.me[1] - side];
+                let own = body::hang(&s, q, std::f64::consts::FRAC_PI_4, 0.50, 0.42, 0.22, 1.0);
+                for (h, own) in s.pose.hands.iter_mut().zip(own) {
+                    *h = end::glide(*h, own, much);
+                }
+            }
         }
+        s
     }
 
     /// Whether its enemy is folded in this frame, so that this form draws him instead of his ball.
@@ -114,6 +126,9 @@ impl Form2 {
 
     pub(super) fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if phase == Phase::Tail {
+            if kk != self.k && p.win == kk && end::own(p, self.k) {
+                end::cuddled(p, st, t);
+            }
             if kk == self.k && end::own(p, kk) {
                 if p.win == kk {
                     end::state(p, st, t);
@@ -144,11 +159,15 @@ impl Form2 {
         }
         let his = self.poses.foe(now);
         if his.is == is::DOLL {
-            let x = self.dolls.looks(now, p.show.grid.beat) * std::f64::consts::FRAC_1_SQRT_2;
+            let beat = p.show.grid.beat;
+            let x = self.dolls.looks(now, beat) + 0.007 * self.dolls.tilts(now, beat);
+            let x = x * std::f64::consts::FRAC_1_SQRT_2;
             st.p = [st.p[0] + x, st.p[1] - x];
         }
         if his.z > 0.0 {
-            st.lift = st.lift.max(his.z);
+            // (he alone jumps higher than his dolls)
+            let more = if his.is == is::DOLL { 1.7 } else { 1.0 };
+            st.lift = st.lift.max(more * his.z);
             st.air_bias = st.air_bias.max(0.6);
         }
         if !matches!(his.is, is::ROUND | is::DOLL) {
@@ -167,8 +186,34 @@ impl Form2 {
         }
     }
 
-    pub(super) fn squeezes(&self, kk: usize) -> bool {
-        kk == self.k
+    /// The roll of ball `kk`'s instrument: he sways as he dances with his paper dolls.
+    pub(super) fn roll(&self, p: &PictureCtx, kk: usize, t: f64, roll: f64) -> f64 {
+        if kk == self.k || self.poses.foe(t).is != is::DOLL {
+            return roll;
+        }
+        roll + self.dolls.tilts(t, p.show.grid.beat)
+    }
+
+    /// The way its instrument is turned in its ball: always so that its keys are to be seen, wherever it is.
+    pub(super) fn yaw(yaw: f64) -> f64 {
+        66.0 + 0.4 * (yaw - 72.0)
+    }
+
+    /// How far its own instrument is tilted, in degrees: it rocks itself when nobody was there.
+    pub(super) fn tips(&self, p: &PictureCtx, t: f64) -> f64 {
+        if t > p.t_ko || self.poses.me(t).doing != doing::ALONE {
+            return 0.0;
+        }
+        self.hugs.alone(t, p.show.grid.beat).map_or(0.0, |a| 16.0 * a.1)
+    }
+
+    pub(super) fn squeezes(&self, p: &PictureCtx, kk: usize) -> bool {
+        kk == self.k || p.win == kk && end::own(p, self.k)
+    }
+
+    /// It has no health left to show, until everybody goes back to the corners.
+    pub(super) fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        kk == self.k && p.win != kk && end::own(p, kk) && (p.t_hs..p.show.grid.t_glide).contains(&t)
     }
 
     pub(super) fn shake(&self, e: &Event) -> Option<f64> {
@@ -216,9 +261,7 @@ impl Form2 {
         if f.fs[self.k].extra.contains_key(LIMP) {
             add(deep(f.cam, s.me, R), Item::Limp);
         }
-        if let Some(b) =
-            Body::of(&s).filter(|_| !(s.fighting() && self.big.shut(s.t)) && !end::holds_us(p, self.k, f.t))
-        {
+        if let Some(b) = Body::of(&s).filter(|_| !(s.fighting() && self.big.shut(s.t))) {
             let ball = deep(f.cam, s.me, R + f.fs[self.k].lift) - f.fs[self.k].air_bias;
             for i in 0..2 {
                 let hand = deep(f.cam, b.hands[i].at.p, R);
@@ -345,11 +388,12 @@ impl Form2 {
             return;
         }
         let ss = kit::ss;
-        let far = 1.0 - 0.36 * ss(card::REACH - 0.35, card::REACH + 0.1, b);
+        // (it is only half shut, and not for long: whom it fights must be read)
+        let far = 1.0 - 0.18 * ss(card::REACH - 0.35, card::REACH + 0.1, b);
         let u = ((b - card::REACH - 0.15) / (card::SHUT - card::REACH - 0.15)).clamp(0.0, 1.0);
-        let shut = kit::lerp(far, 0.36, u * u * u);
+        let shut = kit::lerp(far, 0.52, u * u);
         let age = (b - card::SPRING).max(0.0);
-        let half = shut + (1.02 - shut) * ss(0.0, 0.2, age);
+        let half = shut + (1.02 - shut) * ss(0.0, 0.3, age);
         fold::half_card(img, self.k == 1, 330.0 * half);
     }
 }

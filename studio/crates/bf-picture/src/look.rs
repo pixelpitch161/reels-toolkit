@@ -436,6 +436,11 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The way its instrument is turned on the VS card (opt-in), in degrees; `yaw` is the roster's.
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        yaw
+    }
+
     /// `extra_sprites()`: `[(side, yaw centre, yaw swing, roll)]`, more views for Python's sprite precompute.
     /// Nothing calls it here (sprites are drawn on demand).
     fn extra_sprites(&self) -> Vec<(usize, f64, f64, f64)> {

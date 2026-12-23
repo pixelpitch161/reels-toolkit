@@ -44,6 +44,7 @@ pub(super) mod doing {
     pub const HAS: i64 = 3;
     pub const PLAYS: i64 = 4;
     pub const AFTER: i64 = 5;
+    pub const ALONE: i64 = 6;
     pub const DOLLS: i64 = 7;
 }
 

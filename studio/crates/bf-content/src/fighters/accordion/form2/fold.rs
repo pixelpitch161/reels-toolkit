@@ -19,6 +19,8 @@ const FRAME: f64 = 9.0;
 /// The keys and the buttons of the boards, in pixels.
 const KEY: f64 = 23.0;
 const DOT: f64 = 22.0;
+/// How much light is on a board of the video, at the folds and at the edge of the phone.
+const LIGHT: (f64, f64) = (0.74, 0.36);
 
 /// The video, folded: how far its two boards are from the middle, in pixels, and the middle itself.
 #[derive(Clone, Copy, Debug)]
@@ -151,10 +153,17 @@ impl Fold {
                 }
             } else if q < FRAME + 1.0 {
                 INK
-            } else if keys {
-                key(q - FRAME - 1.0, y as f64, |i| down(1, i))
             } else {
-                dot(q - FRAME - 1.0, y as f64, |i| down(0, i))
+                // (as tall as the phone, and never so bright that the picture flashes: the hall's light falls off
+                // outward)
+                let u = q - FRAME - 1.0;
+                let light = lerp(LIGHT.0, LIGHT.1, (u / 130.0).min(1.0));
+                let p = if keys {
+                    key(u, y as f64, |i| down(1, i))
+                } else {
+                    dot(u, y as f64, |i| down(0, i))
+                };
+                [p[0] * light, p[1] * light * 0.97, p[2] * light]
             };
             let i = (y * W + x) * c;
             for (n, v) in col.iter().enumerate() {

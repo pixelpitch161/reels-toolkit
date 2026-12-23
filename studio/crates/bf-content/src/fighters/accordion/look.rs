@@ -15,7 +15,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config;
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Spark};
+use bf_picture::look::{BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
@@ -461,8 +461,43 @@ impl AccordionLook {
 
 impl Look for AccordionLook {
     // ------------------------------------------------------------ the second form's own hooks
-    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
-        self.form2.on && self.form2.squeezes(kk)
+    fn squeezes_sprite(&self, p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
+        self.form2.on && self.form2.squeezes(p, kk)
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.on && self.form2.hides_hp(p, kk, t)
+    }
+
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if self.form2.on {
+            return (glass, self.form2.roll(p, kk, t, roll));
+        }
+        (glass, roll)
+    }
+
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        rp: f64,
+        yaw: f64,
+    ) -> Option<BallSprite<'a>> {
+        self.form2.on.then(|| BallSprite {
+            sprite: p.sprite(
+                kk,
+                rp * self.sprite_k(),
+                Form2::yaw(yaw),
+                p.view[kk].2 + self.form2.tips(p, t),
+            ),
+            tint: None,
+        })
+    }
+
+    fn card_yaw(&self, yaw: f64) -> f64 {
+        if self.form2.on { Form2::yaw(yaw) } else { yaw }
     }
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {

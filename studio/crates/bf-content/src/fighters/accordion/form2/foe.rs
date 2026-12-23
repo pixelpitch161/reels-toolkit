@@ -119,12 +119,13 @@ fn shape(s: &Scene<'_>, poses: &Poses) -> Shape {
             let long = 0.5 + 0.5 * dmath::cos(TAU * b);
             let wobbles = loose == is::WOBBLES;
             let c = place(s.cam(), s.foe, R + s.his.z);
+            // (folded he is a short fat fan; sprung, he has come out half as long again as he should be)
             let l = k * if wobbles {
-                60.0 + 14.0 * long
+                76.0 + 16.0 * long
             } else {
-                44.0 + 18.0 * long
+                40.0 + 14.0 * long
             };
-            let hump = k * (4.0 + 13.0 * (1.0 - long));
+            let hump = k * (4.0 + if wobbles { 17.0 } else { 10.0 } * (1.0 - long));
             let th = slant(s);
             let (dx, dy) = (0.5 * l * dmath::cos(th), 0.5 * l * dmath::sin(th));
             let foot = c.1 + 5.0 * k;
@@ -140,7 +141,7 @@ fn shape(s: &Scene<'_>, poses: &Poses) -> Shape {
             Shape {
                 way: bezier(a, u(0.25, shiver), u(0.75, -shiver), z),
                 n: his.pleats.max(4),
-                h: k * if wobbles { 18.0 } else { 21.0 },
+                h: k * if wobbles { 16.5 } else { 23.0 },
                 drop: 9.0,
             }
         }
@@ -162,7 +163,7 @@ pub(super) fn layer(s: &Scene<'_>, poses: &Poses) -> (Layer, i64) {
     let o = 1 - s.k;
     let q = shape(s, poses);
     let k = s.size(s.foe);
-    let tool = tool(s, if s.his.is == is::WHEEL { 12.0 * k } else { 22.0 * k });
+    let tool = tool(s, if s.his.is == is::WHEEL { 15.0 * k } else { 26.0 * k });
     let who = Who {
         col: s.p.col[o],
         tool: &tool,
@@ -184,7 +185,33 @@ pub(super) fn draw(s: &Scene<'_>, poses: &Poses, fr: &mut Frame) {
     l.lay(&mut fr.pil, 1.0);
 }
 
-/// Where his number goes: under him.
+/// He in the shut video: on end, squeezed as thin as it is, out of the clasp above and below. `c` is the clasp's
+/// middle, `b` the beats since the bang began.
+pub(super) fn squashed(s: &Scene<'_>, c: P2, b: f64) -> Layer {
+    let o = 1 - s.k;
+    let k = s.size(s.me);
+    let tool = tool(s, 17.0 * k);
+    let who = Who {
+        col: s.p.col[o],
+        tool: &tool,
+        hp: s.p.hp_at(o, s.f.t) / 100.0,
+    };
+    // he struggles: up out of it, down again, his top one way and the other
+    let long = 5.0 * dmath::sin(TAU * 1.7 * b);
+    let bent = 7.0 * dmath::sin(TAU * 1.1 * b + 0.7);
+    let (top, low) = (
+        (c.0 + bent, c.1 - 88.0 * k - long),
+        (c.0 - 0.6 * bent, c.1 + 50.0 * k + long),
+    );
+    let mut l = Layer::new();
+    // (upright, he is drawn from the top down, his instrument in the part that looks out over the clasp)
+    let way = bezier(top, (c.0, top.1 + 26.0), (c.0, low.1 - 26.0), low);
+    px::folded(&mut l, &way, &who, 11, 17.0 * k);
+    l.outline(INK);
+    l
+}
+
+/// Where his number goes: under him, or over him when its own ball is there.
 pub(super) fn number_at(s: &Scene<'_>, poses: &Poses) -> P2 {
     let q = shape(s, poses);
     let (mut x, mut y) = (0.0, f64::MIN);
@@ -196,5 +223,9 @@ pub(super) fn number_at(s: &Scene<'_>, poses: &Poses) -> P2 {
         // (over his feet there is room for it only under the arch)
         return (x, y + 8.0);
     }
-    (x, y + q.h * 0.9 + 7.0)
+    let top = q.way.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+    let me = s.me_px();
+    let near = 1.0 - ss(42.0, 62.0, (x - me.0).abs());
+    let below = lerp(1.0, ((0.5 * (top + y) - me.1) / 14.0 + 0.4).clamp(-1.0, 1.0), near);
+    (x, lerp(top - q.h * 0.9 - 7.0, y + q.h * 0.9 + 7.0, 0.5 + 0.5 * below))
 }

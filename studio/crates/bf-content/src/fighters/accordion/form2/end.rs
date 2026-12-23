@@ -10,15 +10,17 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL as R;
 
-use super::super::when::{Bar, End};
+use super::super::when::{Bar, End, us};
 use super::fold::Fold;
 use super::kit::{P2, lerp, lerp_p, lerp2, px as place, rnd, ss};
 use super::pose::{At, Hand, Scene};
-use super::px::{self, INK, Layer};
+use super::px::{self, INK, Layer, WHITE};
 
 /// How far the boards are from the middle of the video: off it, holding on to its edges.
 const OFF: f64 = 206.0;
 const IN: f64 = 169.0;
+/// And when they have clapped it shut.
+const NARROW: f64 = 34.0;
 /// How much bigger it is at the glass.
 const NEAR: f64 = 1.25;
 
@@ -109,6 +111,35 @@ pub(super) fn beaten(p: &PictureCtx, k: usize, st: &mut BallState, t: f64) {
     }
 }
 
+/// How hard it squeezes the winner as it holds him, after it has lost (0 to 1).
+pub(super) fn cuddle(p: &PictureCtx, t: f64) -> f64 {
+    let e = clock(p);
+    let beat = p.show.grid.beat;
+    e.cuddles()
+        .map(|t0| ss(t0, t0 + 0.5 * beat, t) * (1.0 - ss(t0 + us::SLIPS * beat, t0 + 2.4 * beat, t)))
+        .fold(0.0, f64::max)
+}
+
+/// The winner in its arms: a squeeze goes through him too.
+pub(super) fn cuddled(p: &PictureCtx, st: &mut BallState, t: f64) {
+    let u = cuddle(p, t);
+    if u > 0.0 {
+        st.sx = Some(st.sx.unwrap_or(1.0) * (1.0 - 0.17 * u));
+        st.sy = Some(st.sy.unwrap_or(1.0) * (1.0 + 0.13 * u));
+    }
+    // and like a piece of soap he slips up out of it, higher every time, and drops back into its arms
+    let (e, beat) = (clock(p), p.show.grid.beat);
+    let up = e
+        .cuddles()
+        .enumerate()
+        .map(|(i, t0)| (0.8 + 0.5 * i as f64).min(2.0) * hop(t, t0 + us::SLIPS * beat, 1.5 * beat))
+        .fold(0.0, f64::max);
+    if up > 0.0 {
+        st.lift = st.lift.max(up);
+        st.air_bias = st.air_bias.max(0.6);
+    }
+}
+
 fn r_ease(t: f64, t0: f64) -> f64 {
     ss(t0, t0 + 0.14, t)
 }
@@ -119,7 +150,7 @@ fn hug(e: &End, beat: f64, t: f64) -> f64 {
         .find(|(t0, _)| (*t0..*t0 + 4.0 * beat).contains(&t))
         .map_or(0.0, |(t0, b)| match b {
             Bar::Hug(_) => in_out((t - t0) / beat),
-            Bar::Stroke => 0.0,
+            _ => 0.0,
         })
 }
 
@@ -200,7 +231,7 @@ pub(super) fn hands(s: &Scene<'_>, k: f64) -> ([Hand; 2], f64) {
         s,
         s.me,
         dmath::atan2(to[1], to[0]),
-        0.92 - 0.2 * gasp,
+        0.92 - 0.2 * gasp - 0.22 * cuddle(p, t),
         far + 0.05,
         0.15 + 0.2 * gasp,
         k,
@@ -229,7 +260,7 @@ pub(super) fn hands(s: &Scene<'_>, k: f64) -> ([Hand; 2], f64) {
             let on = Hand {
                 at: At {
                     p: [s.foe[0] - 0.1, s.foe[1] - 0.1],
-                    z: 1.5 + 0.7 * tap,
+                    z: 1.8 + 0.6 * tap,
                 },
                 a: side * 1.35,
             };
@@ -245,7 +276,7 @@ pub(super) fn hands(s: &Scene<'_>, k: f64) -> ([Hand; 2], f64) {
     )
 }
 
-fn glide(a: Hand, b: Hand, u: f64) -> Hand {
+pub(super) fn glide(a: Hand, b: Hand, u: f64) -> Hand {
     Hand {
         at: At {
             p: lerp2(a.at.p, b.at.p, u),
@@ -253,12 +284,6 @@ fn glide(a: Hand, b: Hand, u: f64) -> Hand {
         },
         a: a.a + bf_core::py::wrap_pi(b.a - a.a) * u,
     }
-}
-
-/// Whether it has the whole video in its arms (then its own small boards are out of the picture).
-pub(super) fn holds_us(p: &PictureCtx, k: usize, t: f64) -> bool {
-    let e = clock(p);
-    p.win == k && own(p, k) && (e.grips()..e.leaves()).contains(&t)
 }
 
 /// Over the finished picture: it hugs us.
@@ -274,7 +299,10 @@ pub(super) fn over(s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall]) {
     }
     let mut half = lerp(OFF, IN, ss(a - 0.3, a, t));
     let now = e.bars().find(|(t0, _)| (*t0..*t0 + 4.0 * beat).contains(&t));
+    let mut mid = 0.5 * W as f64;
     let mut stroke = None;
+    let mut pat = None;
+    let mut dolls = None;
     match now {
         Some((t0, Bar::Hug(w))) => half = lerp(IN, 0.5 * W as f64 * w, in_out((t - t0) / beat)),
         Some((t0, Bar::Stroke)) => {
@@ -282,12 +310,49 @@ pub(super) fn over(s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall]) {
             half = lerp(IN, OFF, ss(0.0, 0.5, b) * (1.0 - ss(3.4, 4.0, b)));
             stroke = Some(b);
         }
+        Some((t0, Bar::Rock)) => {
+            // from side to side, two beats each way and back
+            let b = (t - t0) / beat;
+            let u = ss(0.0, 0.6, b) * (1.0 - ss(3.4, 4.0, b));
+            half = lerp(IN, 152.0, u);
+            mid += 15.0 * u * dmath::sin(PI * b);
+        }
+        Some((t0, Bar::Pat)) => {
+            let b = (t - t0) / beat;
+            // (the whole video gives a little)
+            let jolt: f64 = us::PATS
+                .iter()
+                .map(|x| if b < *x { 0.0 } else { dmath::exp(-(b - x) / 0.22) })
+                .sum();
+            half = IN - 9.0 * jolt;
+            mid -= 8.0 * jolt;
+            pat = Some(b);
+        }
+        Some((t0, Bar::Dolls)) => {
+            let b = (t - t0) / beat;
+            let shut = |a: f64, z: f64| {
+                let u = ((b - a) / (z - a)).clamp(0.0, 1.0);
+                u * u
+            };
+            half = lerp(IN, NARROW, shut(0.45, us::SHUT));
+            if b >= us::SHUT {
+                half = lerp(NARROW, IN, ss(us::SHUT, us::SHUT + 0.5, b));
+                half = lerp(half, NARROW, shut(us::BACK - 0.45, us::BACK));
+                half = lerp(half, IN, ss(us::BACK, 3.98, b));
+            }
+            if (us::SHUT..us::BACK).contains(&b) {
+                dolls = Some(b);
+            }
+        }
         None => {}
     }
     half = lerp(half, OFF, ss(z, z + 0.35, t));
+    if let Some(b) = dolls {
+        row_of_us(img, b, s.me_px().1);
+    }
     let src = img.data.clone();
     if half < OFF - 1.0 {
-        let fold = Fold::new(half, 0.5 * W as f64);
+        let fold = Fold::new(half, mid);
         // the keys that its solo plays
         let last = p.solo_t.iter().rposition(|&x| x <= t);
         let age = last.map_or(9.0, |i| t - p.solo_t[i]);
@@ -300,7 +365,7 @@ pub(super) fn over(s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall]) {
         });
         // it is on this side of the glass
         let c = img.c;
-        for d in drawn.iter().filter(|d| d.k == s.k) {
+        for d in drawn.iter().filter(|d| d.k == s.k && dolls.is_none()) {
             let r = 1.04 * d.rp;
             let dx = (fold.x(d.s.0) - d.s.0).round() as i64;
             let n = r.ceil() as i64;
@@ -323,6 +388,85 @@ pub(super) fn over(s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall]) {
     if let Some(b) = stroke {
         smooths(img, b);
     }
+    if let Some(b) = pat {
+        pats_us(img, b);
+    }
+}
+
+/// The video as a row of paper dolls: three of its middle, the one in the middle turned round, cut out from the top
+/// and from the bottom down to their arms (at `y`), so that they hold hands. They kick.
+fn row_of_us(img: &mut Img<u8>, b: f64, y: f64) {
+    const N: usize = 3;
+    let src = img.data.clone();
+    let (c, wide) = (img.c, W / N);
+    // one or the other jumps
+    let kick = us::KICKS
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (i, (b - x) / 0.48))
+        .find(|(_, u)| (0.0..1.0).contains(u))
+        .map_or((0, 0.0), |(i, u)| (i % 2, 11.0 * dmath::sin(PI * u)));
+    for x in 0..W {
+        let (doll, u) = (x / wide, x % wide);
+        let from = (N / 2) * wide + if doll % 2 == 1 { wide - 1 - u } else { u };
+        let up = if doll % 2 == kick.0 { kick.1 } else { 0.0 };
+        let edge = u.min(wide - 1 - u) as f64;
+        // (the first and the last one are cut on their inner side only)
+        let edge = if x < wide / 2 || x >= W - wide / 2 { 99.0 } else { edge };
+        for yy in 0..H {
+            let sy = yy as f64 + up;
+            let arms = (sy - y).abs() - 30.0;
+            let gap = if arms > 0.0 { (3.0 + 0.09 * arms).min(13.0) } else { 0.0 };
+            let i = (yy * W + x) * c;
+            let p: [u8; 3] = if edge < gap || sy >= H as f64 {
+                INK.map(|v| v as u8)
+            } else if edge < gap + 2.0 && gap > 0.0 {
+                [255, 253, 244]
+            } else {
+                let j = (sy as usize * W + from) * c;
+                [src[j], src[j + 1], src[j + 2]]
+            };
+            img.data[i..i + 3].copy_from_slice(&p);
+        }
+    }
+}
+
+/// Its other hand comes over the edge of the video and pats it on the back: there, there.
+fn pats_us(img: &mut Img<u8>, b: f64) {
+    let come = ss(0.0, 0.5, b) * (1.0 - ss(2.7, 3.5, b));
+    if come <= 0.0 {
+        return;
+    }
+    // how far it is off the video: it swings back before each
+    let off = us::PATS
+        .iter()
+        .map(|x| ((b - x).abs() / 0.5).min(1.0))
+        .fold(1.0, f64::min);
+    let off = off * (2.0 - off);
+    let hand: P2 = lerp_p((W as f64 + 70.0, 380.0), (268.0 + 26.0 * off, 352.0 - 16.0 * off), come);
+    let far = (W as f64 + 50.0, hand.1 + 90.0);
+    let mut l = Layer::new();
+    px::bellows(
+        &mut l,
+        &px::bezier(
+            far,
+            (far.0 - 16.0, far.1 - 40.0),
+            (hand.0 + 66.0, hand.1 + 16.0),
+            (hand.0 + 18.0, hand.1),
+        ),
+        7,
+        19.0,
+    );
+    px::board(&mut l, px::Side::Buttons, hand, -0.10 + 0.16 * off, 2.1 + 0.25 * off);
+    for (i, x) in us::PATS.iter().enumerate() {
+        let u = (b - x) / 0.4;
+        if (0.0..1.0).contains(&u) {
+            super::hug::burst(&mut l, hand, 58.0, 1.2, u, 9, WHITE, 0.3 + i as f64);
+        }
+    }
+    l.outline(INK);
+    l.shade(img, 4 + (8.0 * off) as i64, 8 + (16.0 * off) as i64, 0.35);
+    l.lay(img, 1.0);
 }
 
 /// One crease has stayed: a hand comes over the edge and strokes it flat, from the top to the bottom.

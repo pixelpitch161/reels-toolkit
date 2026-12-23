@@ -4,7 +4,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::py::wrap_pi;
 use bf_picture::raster::Frame;
 
-use super::kit::{P2, W2, dirv, dist};
+use super::kit::{P2, W2, dirv, dist, ss};
 use super::pose::{At, Hand, Scene, doing};
 use super::px::{self, BUTTONS, INK, KEYS, Layer, Side, bezier};
 
@@ -174,15 +174,20 @@ impl Body {
             return;
         };
         let r = 22.0 * s.size(s.me);
-        let (yaw, _, roll) = s.p.view[s.k];
-        let tool = s.p.sprite(s.k, r * s.p.looks[s.k].sprite_k(), yaw, roll);
+        // (turned as it is in its ball, so that nothing jumps when there is air in it again)
+        let (yaw, swing, roll) = s.p.view[s.k];
+        let yaw = yaw + swing * dmath::sin(1.25 * s.me[0] + 0.45 * s.me[1]);
+        let tool =
+            s.p.sprite(s.k, r * s.p.looks[s.k].sprite_k(), super::Form2::yaw(yaw), roll);
         let who = px::Who {
             col: s.p.col[s.k],
             tool: &tool,
             hp: s.p.hp_at(s.k, s.f.t) / 100.0,
         };
         let mut l = Layer::new();
-        px::limp(&mut l, s.me_px(), r, *sag, &who);
+        // (nobody has a ring of health after the bell)
+        let ring = if s.fighting() { 1.0 } else { ss(0.0, 0.5, *sag) };
+        px::limp(&mut l, s.me_px(), r, *sag, &who, ring);
         l.outline(INK);
         l.shade(&mut fr.pil, 3, 6, 0.36);
         l.lay(&mut fr.pil, 1.0);

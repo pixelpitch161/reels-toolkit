@@ -108,21 +108,6 @@ impl Now<'_, '_> {
             );
             l.line(self.at(xa, y1, self.slant(xa)), self.at(xa, y1, 0.0), 1.0, VALLEY);
         }
-        if self.flat > 0.6 {
-            // pulled flat: every pleat a stripe with a bright edge
-            let m = 16;
-            for i in 0..m {
-                let xa = lerp(x0, xe, f64::from(i) / f64::from(m));
-                let xb = lerp(x0, xe, f64::from(i + 1) / f64::from(m));
-                let q = |x: f64, y: f64| self.at(x, y, self.slant(x));
-                l.fill(
-                    &[q(xa, y0), q(xb, y0), q(xb, y1), q(xa, y1)],
-                    if i % 2 == 0 { CREAM } else { LIT },
-                );
-                l.line(q(xa, y0), q(xa, y1), 1.0, if i % 2 == 0 { CHROME } else { DARK });
-            }
-            return;
-        }
         let part = self.gone - self.gone.floor();
         let runs = self.gone > 0.0;
         for i in 0..=when::STEPS {
@@ -151,7 +136,21 @@ impl Now<'_, '_> {
                 self.at(a, y1, up(a)),
             ];
             l.fill(&tread, CREAM);
-            for g in 1..6 {
+            if self.flat > 0.0 {
+                // pulled flat, it is seen to be a bellows: every other pleat of it is pink, with a bright edge
+                for g in [1, 3] {
+                    let (p, q) = (xa + 0.25 * w * f64::from(g), xa + 0.25 * w * f64::from(g + 1));
+                    let (p, q) = (p.max(a), q.min(z));
+                    if q - p < 0.01 {
+                        continue;
+                    }
+                    let c = [(p, y0), (q, y0), (q, y1), (p, y1)].map(|(x, y)| self.at(x, y, up(x)));
+                    l.fill(&c, mix(CREAM, LIT, self.flat));
+                    l.line(c[0], c[3], 1.0, mix(CREAM, DARK, self.flat));
+                    l.line(c[1], c[2], 1.0, mix(CREAM, CHROME, self.flat));
+                }
+            }
+            for g in 1..if self.flat > 0.5 { 1 } else { 6 } {
                 let q = lerp(a, z, f64::from(g) / 6.0);
                 l.line(
                     self.at(q, y0 + 0.08, up(q)),
@@ -177,7 +176,8 @@ impl Now<'_, '_> {
                     l.line(self.at(xb, y0, q), self.at(xb, y1, q), 1.0, c);
                 }
                 let (p, q) = (self.at(xb, y0, top), self.at(xb, y1, top));
-                l.line(p, q, 2.0, if runs { YELLOW } else { CHROME });
+                let edge = if runs { YELLOW } else { CHROME };
+                l.line(p, q, 2.0, mix(edge, DARK, self.flat));
                 for e in [p, q] {
                     l.rect(e.0 - 2.0, e.1 - 1.0, e.0 + 2.0, e.1 + 3.0, CHROME);
                 }
@@ -326,7 +326,7 @@ impl Stairs {
             b,
             side: f.side,
             out,
-            flat: ss(when::FLAT - 0.06, when::FLAT + 0.16, b),
+            flat: ss(when::FLAT - 0.34, when::FLAT + 0.14, b),
             gone,
         })
     }

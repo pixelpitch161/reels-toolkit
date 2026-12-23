@@ -1,6 +1,6 @@
 //! The squeeze: the marks on the floor, what flies about when the boards meet, the notes of the tune.
 
-use bf_core::dmath::{self, PI, TAU};
+use bf_core::dmath::{self, TAU};
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::raster::Frame;
@@ -65,13 +65,17 @@ impl Squeezes {
             let k = dmath::exp(-age / 0.09) * dmath::cos(TAU * 5.0 * age);
             return Some((1.0 - 0.14 * k, 1.0 + 0.12 * k));
         }
-        if let Some((_, age)) = last(&self.misses, t).filter(|q| q.1 < beat) {
-            // it is a square little parcel, and lets its air go
-            let k = ss(0.0, 0.1, age) * (1.0 - ss(beat - 0.12, beat, age));
-            let sigh = 0.06 * dmath::sin(PI * age / beat);
-            return Some((1.0 - 0.10 * k, 1.0 - (0.04 + sigh) * k));
-        }
-        None
+        // round itself: as thin as it can hug itself
+        self.alone(t, beat).map(|(k, _)| (1.0 - 0.15 * k, 1.0 + 0.08 * k))
+    }
+
+    /// Nobody was there, so it hugs itself: how much (0 to 1), and how far it rocks to one side as it does (-1 to 1).
+    pub(super) fn alone(&self, t: f64, beat: f64) -> Option<(f64, f64)> {
+        let long = 1.5 * beat;
+        let (_, age) = last(&self.misses, t).filter(|q| q.1 < long)?;
+        // (a special or the next squeeze may begin before it is done)
+        let k = ss(0.02, 0.14, age) * (1.0 - ss(long - 0.14, long, age));
+        Some((k, k * dmath::sin(TAU * age / (0.75 * beat))))
     }
 
     /// The marks on the floor beside him: there its hands will be.

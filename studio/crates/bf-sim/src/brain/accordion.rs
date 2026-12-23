@@ -14,7 +14,7 @@
 //!   ([`may_play`])).
 //! - No two claps alike ([`Kind`]): to his face, round his back, from above like a paper lantern, one board shot
 //!   across the ring that reels him in, against a rope; and when he runs into its open arms it is just glad.
-//! - A clap that finds nobody is a hug of its own: it goes square and stands there for a beat ([`Mode::Sulk`]).
+//! - A clap that finds nobody is a hug of its own: it is thin and rocks itself for a beat and a half ([`Mode::Sulk`]).
 //! - **PAPER DOLLS** ([`dolls`], in POLKA's place), **DOWNSTAIRS** ([`stairs`], in SQUEEZEBOX's) and, low, **THE BIG
 //!   SQUEEZE** ([`big`], in FULL BELLOWS'). The roster keeps form 1's names, and `bf_core::roster::shown_move` shows
 //!   these from form 2 on.
@@ -94,7 +94,7 @@ const THERE: f64 = 1.5;
 /// Beats he stays folded or sprung when it leaves him alone.
 const POPS: f64 = 8.0;
 /// Beats it hugs itself when nobody was there.
-const SULK: f64 = 1.0;
+const SULK: f64 = 1.5;
 /// Beats of strolling after a squeeze, and after a tune (its own dice add a little).
 const REST: f64 = 0.1;
 /// The share of a knock it takes with its arms open.

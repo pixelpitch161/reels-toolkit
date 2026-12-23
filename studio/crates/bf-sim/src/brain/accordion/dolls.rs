@@ -186,7 +186,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 got: false,
                 ..c
             });
-            f.ev("accb_start", k as i64, vec![fv(c.t0 + beat), iv(f.brain.accordion[k].rows), fv(beat)]);
+            f.ev(
+                "accb_start",
+                k as i64,
+                vec![fv(c.t0 + beat), iv(f.brain.accordion[k].rows), fv(beat)],
+            );
             return;
         }
         if !c.has {

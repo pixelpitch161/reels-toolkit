@@ -91,7 +91,7 @@ impl Big {
             h += 5.0 * u * u + (0.5 + 1.5 * u) * dmath::sin(TAU * 13.0 * t);
         }
         if b >= when::BURST {
-            let u = ((b - when::BURST) / 0.42).clamp(0.0, 1.0);
+            let u = ((b - when::BURST) / 0.6).clamp(0.0, 1.0);
             h = lerp(SHUT + 5.0, OFF, 1.0 - (1.0 - u) * (1.0 - u));
             if u >= 1.0 {
                 return None;
@@ -131,6 +131,12 @@ impl Big {
         if (when::SHUT + 0.2..when::BURST).contains(&b) {
             self.strap(s, img, &fold, b);
         }
+        if self.shut(t) {
+            // he is on end between the boards, and looks out of the clasp above and below
+            let c = s.me_px();
+            let on = ss(when::SHUT + 0.3, when::SHUT + 0.42, b);
+            super::foe::squashed(s, (c.0 + fold.mid - 0.5 * W as f64, c.1), b).lay(img, on);
+        }
         // the two of them are as they were: they are not of paper
         let c = img.c;
         let mut back = |x: i64, y: i64, dx: i64| {
@@ -141,7 +147,7 @@ impl Big {
             let (i, j) = ((y as usize * W + x as usize) * c, (y as usize * W + to as usize) * c);
             img.data[j..j + 3].copy_from_slice(&src[i..i + 3]);
         };
-        if let Some((l, num)) = foe {
+        if let Some((l, num)) = foe.filter(|_| !self.shut(t)) {
             let mid = l.middle();
             let dx = (fold.x(mid) - mid).round() as i64;
             for i in l.spots() {
@@ -251,33 +257,33 @@ impl Big {
             return false;
         }
         let m = font::text_mask(&at.f.name, 1);
-        // (it was as thin as a thumb, and has sprung back as far as it goes)
+        // it was as thin as a thumb, and springs back until its letters touch; every letter is a pleat of its own, one
+        // up, one down, one in the light, one in the shade
         let age = t - burst;
-        let to = 0.62 + 0.3 * dmath::exp(-age / 0.22) * dmath::cos(TAU * 4.0 * age);
-        let wide = ((m.w as f64 * to).round() as i64).max(8);
+        let wide = m.w as f64 * (1.0 - 0.7 * dmath::exp(-age / 0.2) * dmath::cos(TAU * 3.0 * age).abs());
+        let wide = (wide.round() as i64).max(8);
         let x0 = if at.side == 0 {
             i64::from(at.bar.0)
         } else {
             i64::from(at.bar.1) - wide + 1
         };
         let col = at.col.map(f64::from);
+        let adv = font::ADV as usize;
         for pass in 0..2 {
             for x in 0..wide {
-                let u = (x as f64 + 0.5) / wide as f64;
-                let sx = ((u * m.w as f64) as usize).min(m.w - 1);
-                let pleat = (x / 3) % 2 == 0;
-                let dy = if (x / 3) % 2 == 0 { x % 3 } else { 2 - x % 3 } - 1;
+                let sx = (((x as f64 + 0.5) / wide as f64 * m.w as f64) as usize).min(m.w - 1);
+                let lit = (sx / adv).is_multiple_of(2);
                 for y in 0..m.h {
                     if m.data[y * m.w + sx] == 0 {
                         continue;
                     }
-                    let (px, py) = (x0 + x, i64::from(at.y) + y as i64 + dy);
+                    let (px, py) = (x0 + x, i64::from(at.y) + y as i64 - i64::from(lit));
                     if pass == 0 {
                         for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)] {
                             dab(img, px + ox, py + oy, font::OUTLINE.map(f64::from));
                         }
                     } else {
-                        dab(img, px, py, if pleat { col } else { dimmed(col, 0.62) });
+                        dab(img, px, py, if lit { col } else { dimmed(col, 0.66) });
                     }
                 }
             }
@@ -332,6 +338,6 @@ mod tests {
         assert!(half(&big, when::BURST + 0.1).is_none());
         big.read(&event(10.0 + BEAT * when::BURST, "accd_burst", &[0.0, 0.0]));
         assert!(half(&big, when::BURST + 0.1).unwrap() > SHUT + 5.0);
-        assert!(half(&big, when::BURST + 0.5).is_none() && !big.shut(10.0 + BEAT * (when::BURST + 0.1)));
+        assert!(half(&big, when::BURST + 0.65).is_none() && !big.shut(10.0 + BEAT * (when::BURST + 0.1)));
     }
 }

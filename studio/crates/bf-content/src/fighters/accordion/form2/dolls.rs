@@ -20,8 +20,8 @@ const PAPER: V3 = [255.0, 253.0, 244.0];
 const W: usize = 44;
 const H: usize = 60;
 
-/// One doll, flat: 0 nothing, 1 paper, 2 the rim that is printed on it, 3 his instrument, cut out.
-type Cut = [[u8; W]; H];
+/// One doll, flat: the paper, and he as he is printed on it; nothing where it was cut away.
+type Cut = [[Option<V3>; W]; H];
 
 /// The rows of one fight.
 #[derive(Clone, Debug, Default)]
@@ -39,9 +39,9 @@ fn off(x: f64, y: f64, a: P2, b: P2) -> f64 {
     dmath::hypot(x - a.0 - t * dx, y - a.1 - t * dy)
 }
 
-/// Cuts one: `kick` 0 stands, 1 and -1 kick to one side.
-fn cut(tool: &Img<u8>, kick: i32) -> Cut {
-    let mut m = [[0; W]; H];
+/// Cuts one of somebody in `col`: `kick` 0 stands, 1 and -1 kick to one side.
+fn cut(tool: &Img<u8>, col: V3, kick: i32) -> Cut {
+    let mut m = [[None; W]; H];
     let (cx, cy) = (21.5, 17.0);
     let sgn = if kick < 0 { -1.0 } else { 1.0 };
     for (y, row) in m.iter_mut().enumerate() {
@@ -49,11 +49,16 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
             let (dx, y) = ((x as f64 - cx) * sgn, y as f64);
             let r = dmath::hypot(dx, y - cy);
             let mut v = 0;
-            if r <= 17.0 {
-                v = 1;
-            }
-            if r > 11.6 && r <= 15.2 {
-                v = 2;
+            if r <= 17.4 {
+                v = if r > 16.2 {
+                    1
+                } else if r > 12.6 {
+                    2
+                } else if r > 11.8 {
+                    4
+                } else {
+                    3
+                };
             }
             // the arms run on into the next doll's
             if dx.abs() > 13.0 && (y - cy - 5.0 - (dx.abs() - 14.0) * 0.35).abs() <= 3.0 {
@@ -79,7 +84,13 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
                     v = 1;
                 }
             }
-            *q = v;
+            *q = match v {
+                1 => Some(PAPER),
+                2 => Some(col),
+                3 => Some(mix(col, [255.0; 3], 0.62)),
+                4 => Some(dimmed(col, 0.3)),
+                _ => None,
+            };
         }
     }
     // (his instrument, as his ball shows it, as big as there is room for)
@@ -103,14 +114,15 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
         for (x, cell) in row.iter_mut().enumerate().take(36).skip(8) {
             let (dx, dy) = (x as f64 - cx, y as f64 - cy);
             let (u, v) = (px + k * dx, py + k * dy);
-            if dmath::hypot(dx, dy) < 12.6
+            if dmath::hypot(dx, dy) < 13.0
                 && u >= 0.0
                 && v >= 0.0
                 && (u as usize) < n
                 && (v as usize) < tool.h
                 && solid(u as usize, v as usize)
             {
-                *cell = 3;
+                let i = (v as usize * n + u as usize) * tool.c;
+                *cell = Some([0, 1, 2].map(|j| f64::from(tool.data[i + j])));
             }
         }
     }
@@ -118,8 +130,7 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
 }
 
 /// A half of a doll between two folds: the columns `u` of `m`, from `a` to `b` on the floor, `k` its size.
-#[allow(clippy::too_many_arguments)]
-fn panel(l: &mut Layer, m: &Cut, u: (f64, f64), a: P2, b: P2, k: f64, col: V3, lit: bool) {
+fn panel(l: &mut Layer, m: &Cut, u: (f64, f64), a: P2, b: P2, k: f64, lit: bool) {
     let n = (b.0 - a.0).abs().round().max(1.0) as i64;
     let way = if b.0 < a.0 { -1 } else { 1 };
     let high = (H as f64 * k).round() as i64;
@@ -129,14 +140,8 @@ fn panel(l: &mut Layer, m: &Cut, u: (f64, f64), a: P2, b: P2, k: f64, col: V3, l
         let foot = lerp(a.1, b.1, t);
         let c = (lerp(u.0, u.1, t).round().max(0.0) as usize).min(W - 1);
         for j in 0..high {
-            let q = m[((j as f64 + 0.5) / k) as usize % H][c];
-            if q == 0 {
+            let Some(mut p) = m[((j as f64 + 0.5) / k) as usize % H][c] else {
                 continue;
-            }
-            let mut p = match q {
-                1 => PAPER,
-                2 => col,
-                _ => dimmed(col, 0.34),
             };
             if !lit {
                 p = mix(dimmed(p, 0.66), [70.0, 60.0, 120.0], 0.18);
@@ -203,6 +208,25 @@ impl Dolls {
             .is_some_and(|b| (when::PULL..when::PACKS[1] + 0.4).contains(&b))
     }
 
+    /// How far he is tilted as he dances, in degrees: with every step of theirs, half a beat late, to the other side;
+    /// and he dances on for a step after they are gone.
+    pub(super) fn tilts(&self, t: f64, beat: f64) -> f64 {
+        let i = self.rows.partition_point(|r| r.0 <= t);
+        let Some(r) = self.rows[..i].last().filter(|r| t < r.1) else {
+            return 0.0;
+        };
+        let b = (t - r.0) / beat;
+        when::HOPS
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                let u = b - h + 0.06;
+                let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+                24.0 * side * ss(0.0, 0.12, u) * (1.0 - ss(0.34, 0.5, u))
+            })
+            .sum()
+    }
+
     /// He has noticed that he is alone: he looks to one side, to the other, and does not move (how far, ring units
     /// along the screen).
     pub(super) fn looks(&self, t: f64, beat: f64) -> f64 {
@@ -233,9 +257,8 @@ impl Dolls {
             .map(|x| (b - x) / 0.42)
             .find(|u| (0.0..1.0).contains(u))
             .map_or(0.0, |u| 5.0 * dmath::sin(PI * u));
-        let m = cut(&tool, kick);
+        let m = cut(&tool, px::readable(s.p.col[o]), kick);
         let floor = place(s.cam(), s.foe, 0.0);
-        let col = px::readable(s.p.col[o]);
         let hands = [body.at(s, 0), body.at(s, 1)];
         let packed = ss(when::PACKS[0], when::PACKS[0] + 0.35, b);
         let mut l = Layer::new();
@@ -265,8 +288,8 @@ impl Dolls {
                         ((43.0, 22.0), (21.0, 0.0))
                     };
                     let end = (x + sgn * w, y);
-                    panel(&mut l, &m, u, (x, y), mid, k, col, sgn > 0.0);
-                    panel(&mut l, &m, v, mid, end, k, col, sgn < 0.0);
+                    panel(&mut l, &m, u, (x, y), mid, k, sgn > 0.0);
+                    panel(&mut l, &m, v, mid, end, k, sgn < 0.0);
                 }
                 x += sgn * w;
             }

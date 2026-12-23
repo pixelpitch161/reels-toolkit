@@ -673,7 +673,7 @@ impl Picture {
             [0, 1].map(|k| CardLook {
                 look: &*p.looks[k],
                 mesh: &p.meshes[k],
-                yaw: p.view[k].0,
+                yaw: p.looks[k].card_yaw(p.view[k].0),
                 roll: p.view[k].2,
             }),
             ff.series_tag.as_deref(),

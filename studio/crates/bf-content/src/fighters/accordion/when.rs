@@ -17,7 +17,6 @@ pub(super) mod dolls {
     pub const CLAP: f64 = 1.0;
     pub const PULL: f64 = 2.0;
     pub const KICKS: [f64; 4] = [2.5, 3.0, 4.0, 5.0];
-    #[cfg(test)]
     pub const HOPS: [f64; 4] = [3.5, 4.5, 5.5, 6.0];
     pub const PACKS: [f64; 2] = [5.0, 5.5];
     pub const STILL: f64 = 6.25;
@@ -59,9 +58,9 @@ pub(super) mod big {
 /// The VS card, in beats from the video's first frame: its arms reach over and shut on the enemy's half; that springs
 /// back.
 pub(super) mod card {
-    pub const REACH: f64 = 1.5;
-    pub const SHUT: f64 = 2.3;
-    pub const SPRING: f64 = 2.75;
+    pub const REACH: f64 = 1.85;
+    pub const SHUT: f64 = 2.35;
+    pub const SPRING: f64 = 2.5;
 }
 
 /// The clock of the end, whoever wins.
@@ -83,6 +82,24 @@ pub(super) enum Bar {
     Hug(f64),
     /// One crease has stayed: it strokes it flat.
     Stroke,
+    /// It rocks it in its arms, from side to side, on the beat.
+    Rock,
+    /// It pats it on the back, twice ([`us::PATS`]).
+    Pat,
+    /// It claps it shut and pulls it out as a row of paper dolls ([`us`]).
+    Dolls,
+}
+
+/// What it does with us, in beats from the bar.
+pub(super) mod us {
+    pub const PATS: [f64; 2] = [1.0, 2.0];
+    /// The video is shut, and is pulled out again as three of itself; those kick; shut; it is the one it was.
+    pub const SHUT: f64 = 1.0;
+    pub const KICKS: [f64; 3] = [2.0, 2.5, 3.0];
+    pub const BACK: f64 = 3.6;
+    /// When it has lost and squeezes the winner: in beats from there he slips up out of its arms, for a beat and a
+    /// half.
+    pub const SLIPS: f64 = 1.5;
 }
 
 impl End {
@@ -131,8 +148,8 @@ impl End {
         self.away - 1.25
     }
 
-    /// What it does with the video, a bar each, from its first beat: gentle, a little less gentle, and the crease
-    /// that stayed.
+    /// What it does with the video, a bar each, from its first beat: gentle, a little less gentle, the crease that
+    /// stayed; then it rocks us, makes a row of paper dolls of us, and pats us on the back.
     pub(super) fn bars(&self) -> impl Iterator<Item = (f64, Bar)> + use<> {
         let bar = 4.0 * self.beat;
         let first = (((self.grips() + 0.9 * self.beat) / bar) - 1e-6).ceil() * bar;
@@ -145,10 +162,15 @@ impl End {
             Bar::Hug(0.86),
             Bar::Hug(0.78),
             Bar::Stroke,
+            Bar::Rock,
+            Bar::Dolls,
             Bar::Hug(0.72),
-            Bar::Hug(0.86),
+            Bar::Pat,
+            Bar::Rock,
             Bar::Hug(0.78),
             Bar::Stroke,
+            Bar::Hug(0.72),
+            Bar::Dolls,
         ];
         (0..24)
             .map(move |i| (first + bar * f64::from(i), does[i as usize % does.len()]))
@@ -171,6 +193,14 @@ impl End {
     pub(super) fn pats(&self) -> Option<[f64; 2]> {
         let a = self.beat_from(self.t_hs + 3.3);
         (a + 2.0 * self.beat < self.away - 1.2).then_some([a, a + self.beat])
+    }
+
+    /// It holds the winner, and gives him a squeeze between two breaths: from when on.
+    pub(super) fn cuddles(&self) -> impl Iterator<Item = f64> + use<> {
+        let (beat, last) = (self.beat, self.away - 1.2);
+        (self.breaths().skip(1))
+            .map(move |b| b.0 + 4.0 * beat)
+            .take_while(move |t| t + 3.0 * beat < last)
     }
 
     /// It breathes once more, ever smaller: when, and how much of a breath.
@@ -210,6 +240,7 @@ mod tests {
                 assert!(p[0] > e.groans().1 && p[1] < e.away - 1.0);
             }
             assert!(e.breaths().all(|b| b.0 < e.away - 1.0));
+            assert!(e.cuddles().all(|t| t < e.away - 2.0));
         }
     }
 }

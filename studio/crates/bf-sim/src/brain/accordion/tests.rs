@@ -86,9 +86,7 @@ fn alive(f: &mut Fight) {
 /// Everybody else in the rosters, in the form a new fight gives them.
 fn others() -> Vec<(String, i64)> {
     let mut all = parse_roster(include_str!("../../../../bf-content/data/roster.json")).expect("the roster loads");
-    all.extend(
-        parse_roster(include_str!("../../../../bf-content/data/roster_new.json")).expect("the roster loads"),
-    );
+    all.extend(parse_roster(include_str!("../../../../bf-content/data/roster_new.json")).expect("the roster loads"));
     all.iter()
         .filter(|c| c.name != NAME)
         .map(|c| (c.name.clone(), crate::brain::starter::latest_form(&c.name)))

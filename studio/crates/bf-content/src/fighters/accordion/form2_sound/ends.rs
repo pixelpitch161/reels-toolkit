@@ -6,7 +6,7 @@ use bf_sound::SRF;
 use bf_sound::traits::Played;
 use bf_sound::voice::engine2::play::Register;
 
-use super::when::{Bar, End, card};
+use super::when::{Bar, End, card, us};
 use super::{A, Bent, C, E, Out, Plan, Voice, foley, swelling, tone};
 
 /// How much the music loses when the video is as small as it gets: so many times what the picture loses of its width.
@@ -117,6 +117,46 @@ impl Plan<'_> {
                     self.fx("strokes", t + 0.5 * beat, foley::rub(2.0 * beat, 4, seed), 1.0);
                     self.fx("crease", t + 2.75 * beat, foley::pleats(1, 0.05, false, seed + 1), 1.4);
                 }
+                // to one side, to the other: the boards creak, the folds breathe
+                Bar::Rock => {
+                    for i in 0..4 {
+                        let pan = if i % 2 == 0 { 0.5 } else { -0.5 };
+                        let at = t + f64::from(i) * beat;
+                        let x = foley::air(0.8 * beat, i % 2 == 0, 1.4, seed + i as u64);
+                        self.cue("rocks", at, Out::Fx, Voice::Foley(x), 0.7, pan);
+                    }
+                    self.fx("rocks", t + 0.1 * beat, foley::creak(1.6 * beat, seed + 5), 0.5);
+                    self.fx("rocks", t + 2.1 * beat, foley::creak(1.6 * beat, seed + 6), 0.5);
+                }
+                Bar::Pat => {
+                    for (i, b) in us::PATS.into_iter().enumerate() {
+                        let x = foley::pat(seed + i as u64);
+                        self.cue("pats us", t + b * beat, Out::Fx, Voice::Foley(x), 1.5, 0.4);
+                    }
+                }
+                // shut; out, as three of itself; they kick; shut; and out again
+                Bar::Dolls => {
+                    self.fx(
+                        "shuts us",
+                        t + 0.45 * beat,
+                        foley::pleats(8, 0.5 * beat, true, seed),
+                        1.0,
+                    );
+                    self.fx("shuts us", t + us::SHUT * beat, foley::boards(1.5, seed + 1), 1.4);
+                    self.fx("row", t + us::SHUT * beat + 0.03, foley::folded(seed + 2), 1.4);
+                    for (i, b) in us::KICKS.into_iter().enumerate() {
+                        let pan = if i % 2 == 0 { -0.4 } else { 0.4 };
+                        let x = foley::paper(seed + 3 + i as u64);
+                        self.cue("kicks", t + b * beat, Out::Fx, Voice::Foley(x), 1.1, pan);
+                    }
+                    self.fx("shuts us", t + us::BACK * beat, foley::boards(1.4, seed + 7), 1.2);
+                    self.fx(
+                        "row",
+                        t + us::BACK * beat + 0.02,
+                        foley::pleats(7, 0.2, false, seed + 8),
+                        1.0,
+                    );
+                }
             }
         }
         Ok(())
@@ -149,6 +189,27 @@ impl Plan<'_> {
         // one limp board, on the winner's shoulder
         for (j, t) in end.pats().into_iter().flatten().enumerate() {
             self.cue("pats", t, Out::Fx, Voice::Foley(foley::pat(965 + j as u64)), 1.4, 0.2);
+        }
+        // it squeezes him: a few folds, and two reeds that nobody meant to play
+        for (j, t) in end.cuddles().enumerate() {
+            let seed = 990 + 3 * j as u64;
+            self.fx("cuddles", t, foley::pleats(5, 0.35, true, seed), 0.8);
+            let reeds = [(A, 1.0), (E, 0.7)].map(|(s, g)| {
+                let reed = tone(self.tonic + s, 1.2 * self.beat, 0.4, Register::One);
+                (swelling(0.9, 0.1, reed), g)
+            });
+            self.cue("cuddles", t, Out::Own, Voice::Reeds(reeds.into(), Bent::No), 0.7, 0.1);
+            // he slips up out of it, and drops back
+            let slips = t + us::SLIPS * self.beat;
+            let up = tone(self.tonic + A + 12, 0.6 * self.beat, 0.5, Register::One);
+            let coil = Bent::Coil {
+                semis: 5.0,
+                hz: 7.0,
+                tau: 0.12,
+            };
+            let up = Voice::Reeds(vec![(swelling(1.0, 0.1, up), 1.0)], coil);
+            self.cue("slips", slips, Out::Fx, up, 1.0, 0.1);
+            self.fx("slips", slips + 1.5 * self.beat, foley::pat(seed + 1), 0.9);
         }
         // and it breathes, a little less each time; the last one is only air
         let breaths: Vec<(f64, f64)> = end.breaths().collect();
