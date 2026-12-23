@@ -155,7 +155,13 @@ pub(super) fn shade(im: &mut Img<f32>, p: &[P2], a: f64) {
 /// A tug on the picture with its ball.
 pub(super) fn sail(im: &mut Img<f32>, t: &Tug) -> Drawn {
     shade(im, &t.foot(), 0.5);
-    let d = t.draw();
+    afloat(im, t, |_| {})
+}
+
+/// The same without its shadow, with what `rope` draws between the boat and the ball.
+fn afloat(im: &mut Img<f32>, t: &Tug, rope: impl FnOnce(&mut Canvas)) -> Drawn {
+    let mut d = t.draw();
+    rope(&mut d.back);
     d.back.lay(im, 1.0);
     ball(im, d.ball, t.s, [24, 124, 132]);
     d.front.lay(im, 1.0);
@@ -322,7 +328,7 @@ fn the_tug_at_sea() {
         }
         shade(&mut im, &t.foot(), 0.5);
         cv.lay(&mut im, 1.0);
-        let d = sail(&mut im, &t);
+        let d = afloat(&mut im, &t, |_| {});
         let mut cv = Canvas::screen();
         for j in 0..i + 1 {
             let j = j as f64;
@@ -340,6 +346,36 @@ fn the_tug_at_sea() {
         sheet.add(&im, 30, 100, 300, 310);
     }
     sheet.write("tug-sea.png", 4, 2);
+
+    // its stern toward us: the rope goes over the deck and behind the ball
+    let mut sheet = Sheet::new();
+    for (i, th) in [-2.0, -2.36, -2.9, 2.9].into_iter().enumerate() {
+        let mut im = frame([ICE, DARK, SAND, DARK][i]);
+        fog_on(&mut im, &Bank::default(), |_| {});
+        let q = ring(-0.8 + 0.6 * i as f64, 1.0);
+        let t = Tug {
+            at: px(q, 0.0),
+            s: scale(q),
+            th,
+            ..Tug::default()
+        };
+        shade(&mut im, &t.foot(), 0.5);
+        let stern = t.places().stern;
+        let mut far = Canvas::screen();
+        rope::tow(&mut far, stern, post(), 6.0, 0.3, None, 0.0);
+        far.lay(&mut im, 1.0);
+        // on the boat: only as much of the rope as lies on its pixels
+        let boat = t.draw().back;
+        afloat(&mut im, &t, |cv| {
+            far.each(|x, y, c| {
+                if boat.get(x, y).is_some() {
+                    cv.put(x, y, c);
+                }
+            });
+        });
+        sheet.add(&im, 30, 100, 300, 310);
+    }
+    sheet.write("tug-away.png", 4, 2);
 
     // the slack loop, loose to tight, and the chain
     let mut sheet = Sheet::new();
