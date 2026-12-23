@@ -416,15 +416,15 @@ part, `.metal()`, `.hot()`, `.flat()` or `.glass(a)` says how that part is finis
 are for all of it.
 
 `Place::along(at, way)` points it somewhere, for a thing seen from the side; `Place::facing(at, roll)` stands it upright
-on the screen, for one that is not; `.scaled(sx, sy)` squeezes it (a coin that spins), and `place.point(p)` says where a
-point of its page is.
+on the screen, for one that is not; `Place::page(h)` is the page itself, for one cut out along a path over it (TRUMPET's
+tongue); `.scaled(sx, sy)` squeezes it (a coin that spins), and `place.point(p)` says where a point of its page is.
 
 | | |
 |---|---|
 | `tool(Tool: slab, bar, oval, rod, taper, dot, bell)`<br>A solid thing out of simple shapes, lit from above in three tones with one ink outline. | ![tool](verbs/tool.png) |
 | `metal(), hot(), flat(), glass(a), tint(col, k)`<br>How the last shape of a Tool is finished: polished, glowing, one flat tone, seen through; and all of it coloured over. | ![metal](verbs/metal.png) |
 | `Place::along / facing at LOW, MID, 4 and HIGH`<br>A height makes a thing bigger and its shadow longer; it never moves it. | ![place](verbs/place.png) |
-| `pipe(h, pts, col, shine)`<br>A round tube along points, each with its own thickness: a tongue, a hose, a slide. | ![pipe](verbs/pipe.png) |
+| `pipe(h, pts, col, shine)`<br>A round tube along points, each with its own thickness: a hose, a snake, a slide. | ![pipe](verbs/pipe.png) |
 
 ### Force and speed
 
@@ -520,7 +520,7 @@ if u > 0.0 && u < 1.0 {
     fx.paper().ring(c, 2.0, 0.16, INK, 0.7 * u);
     thing(fx, Place::facing(up(c, MID + HIGH * (1.0 - ei(u))), 0.0));
 }
-// a rope, a tongue, a string from the shooter to the head of its shot
+// a rope, a trunk, a string from the shooter to the head of its shot
 if let Some(shot) = s.shots.first() {
     let line: Vec<(P, f64)> = shot.tail(99.0).into_iter().map(|p| (p, 0.3)).collect();
     fx.pipe(MID, &line, RED, 0.2);

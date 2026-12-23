@@ -37,6 +37,17 @@ impl Place {
         }
     }
 
+    /// The page itself at the height `h`: its own points are page points, y down. For a thing cut along a path over the
+    /// page (a tongue, a ribbon, a river).
+    pub fn page(h: f64) -> Place {
+        let k = 1.0 / grow(h);
+        Place {
+            at: (0.0, 0.0, h),
+            x: (k, 0.0),
+            y: (0.0, k),
+        }
+    }
+
     /// Itself drawn `sx` times as wide along its right and `sy` times along its up: a negative one mirrors it, one near
     /// 0 turns it edge-on (a spinning coin, a door).
     pub fn scaled(mut self, sx: f64, sy: f64) -> Place {
@@ -234,6 +245,8 @@ mod tests {
             );
         }
         assert_eq!(Place::facing((0.0, 0.0, MID), 0.0).point((1.0, 2.0)), (1.0, -2.0));
+        let p = Place::page(HIGH).point((7.0, -2.0));
+        assert!((p.0 - 7.0).abs() < 1e-9 && (p.1 + 2.0).abs() < 1e-9);
     }
 
     #[test]

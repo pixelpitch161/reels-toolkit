@@ -247,7 +247,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "pipe(h, pts, col, shine)",
-        "a round tube along points, each with its own thickness: a tongue, a hose, a slide",
+        "a round tube along points, each with its own thickness: a hose, a snake, a slide",
         STILL,
         |fx, _, c, _| {
             let pts: Vec<(P, f64)> = (0..=24)
@@ -326,7 +326,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "crown(at, r, u, col, seed)",
-        "liquid struck hard: it bursts out flat in fingers with fat drops",
+        "liquid struck hard: it bursts out flat in uneven fingers, loose drops flying on ahead",
         &[0.02, 0.1, 0.24, 0.4],
         |fx, _, c, age| fx.crown(up(c, LOW), 2.3, age / 0.5, BLUE, 4),
     ),

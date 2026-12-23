@@ -975,7 +975,7 @@ impl Fx {
         }
     }
 
-    /// A solid tube along `pts`, each with its radius there: a cable, a rope, a snake, a tongue. `shine` is how much of
+    /// A solid tube along `pts`, each with its radius there: a cable, a rope, a snake, a trunk. `shine` is how much of
     /// its width is a white streak, 0 for wood, rubber or flesh.
     pub fn pipe(&mut self, h: f64, pts: &[(P, f64)], col: V3, shine: f64) {
         if self.solid < 0.05 {

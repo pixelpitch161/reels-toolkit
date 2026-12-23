@@ -10,7 +10,7 @@
 //! lines, and burns a trench through the paper.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin,
+    P, PI, TAU, along, along_path, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
     Act, BRASS, BRASS_HI, BRASS_LO, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Shot, Show, Strike,
@@ -38,7 +38,9 @@ const RED: Col = hex(0xc41f38);
 const RED_LO: Col = hex(0x7d1428);
 const NAVY: Col = hex(0x2c3f94);
 const TONGUE: Col = hex(0xf0607c);
-const TONGUE_LO: Col = hex(0x7a1634);
+const TONGUE_LO: Col = hex(0x9c2148);
+/// The buds on it.
+const BUD: Col = hex(0xff9fb0);
 /// Its spit.
 const WET: Col = hex(0x8fd0f5);
 
@@ -459,30 +461,96 @@ fn confetti(fx: &mut Fx, s: &Strike) {
 fn double_tongue(fx: &mut Fx, s: &Strike) {
     let Some(first) = s.shots.first() else { return };
     charge(fx, s, hex(0xff6a86), 0.8, -2.0);
-    // the shot whose turn it is: the tongue is one, it goes out twice
-    let now = s.shots.iter().rfind(|shot| shot.gone > -0.12).unwrap_or(first);
-    let way = now.at(0.02).1;
+    let lash = lash(s);
+    let way = lash.as_ref().map_or(first, |l| l.shot).at(0.02).1;
     let mouth = mouth(fx, s, way);
     if s.b < -2.0 {
         lips(fx, s, mouth, way);
     }
-    for shot in &s.shots {
-        tongue(fx, s, shot, mouth);
+    if let Some(l) = lash {
+        tongue(fx, s, &l, mouth);
+    }
+    // its spit flies from every slap
+    for shot in s.shots.iter().filter(|shot| shot.age >= 0.0) {
+        let (touch, way) = shot.at(1.0);
+        let seed = s.seed + shot.i as u64;
+        fx.splash(up(touch, MID + 0.5), Some(way + PI), shot.age, 0.7, 16, 9.0, WET, seed);
     }
 }
 
-/// How long a slap holds, and how long the tongue takes home after it.
+/// How long a slap holds, and how long the tongue takes home after the last.
 const SLAP: (f64, f64) = (0.13, 0.42);
+/// How far through the time between two slaps it turns round to lash out again, and how far out it is then.
+const TURN: (f64, f64) = (0.42, 0.4);
+
+/// The one tongue as it is out now.
+struct Lash<'a> {
+    /// The shot it is out for; the one before, whose slap it comes from, and how far over it is from that one's way.
+    shot: &'a Shot,
+    last: Option<(&'a Shot, f64)>,
+    /// How far out it is, how flat its tip lies on what it slaps, and how wide it swings, balls.
+    out: f64,
+    flat: f64,
+    wild: f64,
+}
+
+/// The tongue now: out with the first shot, half back and out again between two slaps, home after the last.
+fn lash(s: &Strike) -> Option<Lash<'_>> {
+    let i = s
+        .shots
+        .iter()
+        .position(|shot| shot.age < 0.0)
+        .unwrap_or(s.shots.len() - 1);
+    let shot = &s.shots[i];
+    let flat = |age: f64| 1.0 - seg(age, SLAP.0, SLAP.0 + 0.05);
+    if shot.age >= 0.0 {
+        let home = ei(seg(shot.age, SLAP.0, SLAP.0 + SLAP.1));
+        return (home < 1.0).then(|| Lash {
+            shot,
+            last: None,
+            out: 1.0 - home,
+            flat: flat(shot.age),
+            wild: 0.55 * bump(home),
+        });
+    }
+    let Some(last) = i.checked_sub(1).map(|j| &s.shots[j]) else {
+        // it starts slow and rushes the last of the way; its swing dies toward the slap
+        return (shot.gone > 0.0).then(|| Lash {
+            shot,
+            last: None,
+            out: lerp(shot.u, shot.u * shot.u, 0.65),
+            flat: 0.0,
+            wild: 0.75 * (1.0 - shot.u * shot.u),
+        });
+    };
+    let v = seg(last.age, SLAP.0, last.age - shot.age);
+    let (turn, near) = TURN;
+    Some(Lash {
+        shot,
+        last: Some((last, eio(v))),
+        out: if v < turn {
+            lerp(1.0, near, eio(v / turn))
+        } else {
+            lerp(near, 1.0, ei(seg(v, turn, 1.0)))
+        },
+        flat: flat(last.age),
+        wild: 0.75 * bump(v),
+    })
+}
 
 /// The horn's bell as the mouth it comes out of, before the shooter toward `way`: where its middle is.
 fn mouth(fx: &mut Fx, s: &Strike, way: f64) -> P {
     let out = pop(s.on(-4.0, -3.5)) * (1.0 - ei(s.on(3.1, 3.7)));
-    let spit = s.shots.iter().map(|shot| fade(shot.gone, 0.3)).fold(0.0, f64::max);
-    let gulp = s
-        .shots
-        .iter()
-        .map(|shot| fade(shot.age - SLAP.0 - SLAP.1, 0.3))
-        .fold(0.0, f64::max);
+    // it spits it out with every lash, and gulps as it comes home
+    let mut spit: f64 = 0.0;
+    for (i, shot) in s.shots.iter().enumerate() {
+        let since = match i.checked_sub(1).map(|j| &s.shots[j]) {
+            Some(last) => last.age - lerp(SLAP.0, last.age - shot.age, TURN.0),
+            None => shot.gone,
+        };
+        spit = spit.max(fade(since, 0.3));
+    }
+    let gulp = s.shots.last().map_or(0.0, |shot| fade(shot.age - SLAP.0 - SLAP.1, 0.3));
     let x1 = 0.75 + 1.35 * out - 0.25 * spit + 0.2 * gulp;
     let at = polar(s.me, way, x1);
     if out > 0.05 {
@@ -517,84 +585,171 @@ fn lips(fx: &mut Fx, s: &Strike, mouth: P, way: f64) {
     );
     let tip = along(mouth, tip, out);
     let bend = along(mouth, off(mouth, way, 0.75, 0.0), out);
-    let pts: Vec<(P, f64)> = (0..=10)
+    let line: Vec<P> = (0..=10)
         .map(|i| {
             let u = f64::from(i) / 10.0;
-            (along(along(mouth, bend, u), along(bend, tip, u), u), 0.3 + 0.12 * u)
+            along(along(mouth, bend, u), along(bend, tip, u), u)
         })
         .collect();
-    fx.pipe(MID + 0.7, &pts, TONGUE, 0.0);
+    flesh(fx, MID + 0.7, &line, 0.8, None);
     let age = s.since(s.b.floor()).max(0.0);
     fx.splash(up(tip, MID + 0.6), Some(way), age, 0.5, 5, 4.5, WET, s.seed + 9);
 }
 
-/// The tongue on the way of `shot`: out, the slap, home.
-fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
-    let home = ei(seg(shot.age, SLAP.0, SLAP.0 + SLAP.1));
-    if shot.gone <= 0.0 || home >= 1.0 {
+/// The tongue itself along `line`, from its root to its tip, `k` its width: one slab of flesh with a broad round tip, a
+/// groove down its middle, buds to both sides of it, and wet. Against a ball (`round`: its middle, the way there, how far
+/// round it) the tip lies spread flat along the ball's near side.
+fn flesh(fx: &mut Fx, h: f64, line: &[P], k: f64, round: Option<(P, f64, f64)>) {
+    let long: f64 = line.windows(2).map(|w| dist(w[0], w[1])).sum();
+    if long < 0.05 {
         return;
     }
-    // it starts slow and rushes the last of the way
-    let u = if shot.age < 0.0 {
-        0.35 * shot.u + 0.65 * shot.u * shot.u
-    } else {
-        1.0 - home
+    // its middle and its way `d` behind the tip, and how wide it is there
+    let at = |d: f64| along_path(line, 1.0 - d / long);
+    let wide = |d: f64| {
+        k * if round.is_some() {
+            0.48 + 0.52 * eo(1.0 - seg(d, 0.0, 2.2))
+        } else {
+            0.48 + 0.42 * sin(PI * seg(d, -0.35, 2.6))
+        }
     };
-    let side = if shot.i.is_multiple_of(2) { 1.0 } else { -1.0 };
-    let long = shot.len * u;
-    let slap = if shot.age >= 0.0 {
-        1.0 - seg(shot.age, SLAP.0, SLAP.0 + 0.05)
-    } else {
-        0.0
-    };
-    // a swing through its whole length that dies toward the slap and comes back with the pull home
-    let wild = 0.75 * (1.0 - shot.u * shot.u) + 0.55 * bump(home);
-    let n = (long / 0.35).ceil().clamp(6.0, 80.0) as u32;
-    let mut pts: Vec<(P, f64)> = (0..=n)
+    let n = (long / 0.3).ceil().max(6.0) as u32;
+    let mid: Vec<(P, f64, f64)> = (0..=n)
         .map(|i| {
-            let q = f64::from(i) / f64::from(n);
-            let (p, a) = shot.at(u * q);
-            let sway = side * wild * bump(q) * sin(q * long * 0.75 - 16.0 * shot.gone);
-            let thick = lerp(0.36, 0.5, q) + 0.14 * seg(q * long, long - 1.2, long - 0.4);
-            // (from the mouth, not from the ball's rim)
-            let p = along(mouth, p, seg(q * long, 0.0, 2.5));
-            (off(p, a, 0.0, sway), thick * (1.0 - 0.2 * home))
+            let d = long * (1.0 - f64::from(i) / f64::from(n));
+            let (p, a) = at(d);
+            (p, a, wide(d))
         })
         .collect();
-    let (touch, way) = shot.at(1.0);
-    let h = MID + 0.35;
-    if slap > 0.0 {
-        // it wraps its tip round the ball it slaps
-        let c = off(touch, way, 1.0, 0.0);
-        let wrap: Vec<(P, f64)> = (0..=16)
-            .map(|i| {
-                let v = f64::from(i) / 8.0 - 1.0;
-                (polar(c, way + PI + 1.15 * v * slap, 1.2), 0.46 - 0.12 * v * v)
-            })
-            .collect();
-        pts.truncate(pts.len().saturating_sub(2));
-        fx.pipe(h, &pts, TONGUE, 0.0);
-        fx.pipe(h, &wrap, TONGUE, 0.0);
+    let edge = |side: f64| -> Vec<P> {
+        (mid.iter().map(|&(p, a, w)| off(p, a, 0.0, side * w)))
+            // (where it bends hard its inner edge would cross itself)
+            .filter(|&q| mid.iter().all(|&(p, _, w)| dist(p, q) > w - 0.05))
+            .collect()
+    };
+    let mut cut = edge(1.0);
+    if let Some((c, way, spread)) = round {
+        let arc = |v: f64, out: f64| {
+            let full = 0.74 - 0.26 * v * v;
+            polar(c, way + PI + spread * v, 1.3 + 0.08 * v * v + out * full)
+        };
+        let vs = |from: f64, to: f64| (0..=12).map(move |i| lerp(from, to, f64::from(i) / 12.0));
+        // (from the tongue's side round the outer edge to the one end, along the ball to the other, and back)
+        cut.extend(vs(-0.6, -1.0).map(|v| arc(v, 1.0)));
+        cut.extend([(-1.12, 0.75), (-1.18, 0.25), (-1.18, -0.25), (-1.12, -0.75)].map(|(v, o)| arc(v, o)));
+        cut.extend(vs(-1.0, 1.0).map(|v| arc(v, -1.0)));
+        cut.extend([(1.12, -0.75), (1.18, -0.25), (1.18, 0.25), (1.12, 0.75)].map(|(v, o)| arc(v, o)));
+        cut.extend(vs(1.0, 0.6).map(|v| arc(v, 1.0)));
     } else {
-        fx.pipe(h, &pts, TONGUE, 0.0);
+        let (tip, a) = at(0.0);
+        cut.extend((1..14).map(|j| {
+            let v = PI * f64::from(j) / 14.0;
+            off(tip, a, 0.68 * k * sin(v), wide(0.0) * cos(v))
+        }));
     }
-    // the groove down its middle, and the wet light on it
-    let groove: Vec<(P, f64)> = pts.iter().skip(1).map(|&(p, _)| (p, 0.06)).collect();
+    cut.extend(edge(-1.0).into_iter().rev());
+    let mut t = Tool::new(Place::page(h));
+    t.slab(&cut, TONGUE);
+    fx.tool(t);
+    let near = if round.is_some() { -0.7 } else { 0.35 };
+    let groove: Vec<(P, f64)> = (0..=24)
+        .map(|i| {
+            let d = lerp(near, long.min(9.0), f64::from(i) / 24.0);
+            let (p, a) = at(d.max(0.0));
+            (
+                off(p, a, (-d).max(0.0), 0.0),
+                // (a tip just out of the mouth has none yet)
+                k * seg(long, 0.8, 1.6) * (0.04 + 0.06 * seg(d, near, near + 0.9)),
+            )
+        })
+        .collect();
     fx.band(h, groove, TONGUE_LO, 0.0, false, 1.0);
-    let tip = pts.last().map_or(touch, |p| p.0);
-    if shot.flies() {
-        fx.streaks(up(off(tip, shot.way, -0.4, 0.0), MID), shot.way, 3.2, 0.7, WHITE, 0.9);
-    } else {
-        fx.splash(
-            up(touch, MID + 0.5),
-            Some(way + PI),
-            shot.age,
-            0.7,
-            16,
-            9.0,
-            WET,
-            s.seed + shot.i as u64,
-        );
+    let mut dot = |p: P, r: f64| fx.band(h, vec![(p, r), ((p.0 + 0.03, p.1), r)], BUD, 0.0, false, 1.0);
+    for j in 0..((long.min(9.0) - 0.1) / 0.55).max(0.0) as u32 {
+        for side in [-1.0, 1.0] {
+            let d = 0.15 + 0.55 * (f64::from(j) + 0.22 * side);
+            let (p, a) = at(d);
+            dot(off(p, a, 0.0, side * 0.54 * wide(d)), 0.075 * k);
+        }
+    }
+    if let Some((c, way, spread)) = round {
+        for (v, r) in [(0.28, 1.0), (0.34, 1.5), (0.6, 1.15), (0.68, 1.55), (0.95, 1.35)] {
+            for side in [-1.0, 1.0] {
+                dot(polar(c, way + PI + side * spread * v, r), 0.08);
+            }
+        }
+    }
+    // the light on its wet upper side
+    let lit = |d: f64| {
+        let (p, a) = at(d);
+        off(p, a, 0.0, if cos(a) >= 0.0 { -0.5 } else { 0.5 } * wide(d))
+    };
+    let from = if round.is_some() { 1.4 } else { 0.0 };
+    let gloss = |a: f64, b: f64| {
+        vec![
+            (lit(from + a), 0.02),
+            (lit(from + (a + b) / 2.0), 0.075 * k),
+            (lit(from + b), 0.02),
+        ]
+    };
+    if long > from + 1.9 {
+        fx.band(h, gloss(0.15, 1.0), WHITE, 0.0, false, 0.9);
+        fx.band(h, gloss(1.3, 1.75), WHITE, 0.0, false, 0.9);
+    }
+}
+
+/// The tongue from the `mouth` as far as it is out.
+fn tongue(fx: &mut Fx, s: &Strike, l: &Lash, mouth: P) {
+    let shot = l.shot;
+    let side = if shot.i.is_multiple_of(2) { 1.0 } else { -1.0 };
+    // (the way it lies along, on its way over from the last slap's)
+    let on = |u: f64| match l.last {
+        Some((last, over)) => {
+            let ((p, a), (q, b)) = (last.at(u), shot.at(u));
+            (along(p, q, over), if over < 0.5 { a } else { b })
+        }
+        None => shot.at(u),
+    };
+    // (its root lies in the mouth, not at the ball's rim, where the shot's way begins)
+    let root = ((dist(s.me, mouth) - dist(s.me, on(0.0).0)) / shot.len.max(0.1)).clamp(0.0, 0.9);
+    let out = |q: f64| lerp(root, 1.0, l.out * q);
+    // (and the mouth may stand a little beside that way)
+    let begins = on(root).0;
+    let aside = (mouth.0 - begins.0, mouth.1 - begins.1);
+    let long = shot.len * (1.0 - root) * l.out;
+    let n = (long / 0.35).ceil().clamp(6.0, 80.0) as u32;
+    let mut line: Vec<P> = (0..=n)
+        .map(|i| {
+            let q = f64::from(i) / f64::from(n);
+            let (p, a) = on(out(q));
+            let sway = side * l.wild * seg(long, 0.0, 5.0) * bump(q) * sin(q * long * 0.75 - 16.0 * s.now);
+            let p = off(p, a, 0.0, sway);
+            let still = 1.0 - seg(q * long, 0.0, 4.0);
+            (p.0 + still * aside.0, p.1 + still * aside.1)
+        })
+        .collect();
+    let h = MID + 0.35;
+    if l.flat > 0.35 {
+        // its tip lies flat round the side of the ball it slaps
+        let (touch, way) = on(1.0);
+        line.truncate(line.len().saturating_sub(2).max(2));
+        flesh(fx, h, &line, 1.0, Some((off(touch, way, 1.0, 0.0), way, 0.95 * l.flat)));
+        return;
+    }
+    flesh(fx, h, &line, 1.0, None);
+    if shot.flies() && l.last.is_none_or(|(_, over)| over > 0.5) {
+        // the air it tears past both its sides
+        let (tip, a) = on(out(1.0));
+        for (side, from, long) in [
+            (1.3, -0.3, 1.8),
+            (1.65, -1.3, 2.6),
+            (-1.3, -0.6, 2.2),
+            (-1.65, -1.6, 2.4),
+        ] {
+            let p = |on: f64| off(tip, a, on, side);
+            let pts = vec![(p(from - long), 0.012), (p(from - 0.4 * long), 0.05), (p(from), 0.03)];
+            fx.band(MID, pts, WHITE, 0.0, true, 0.59);
+        }
     }
 }
 
