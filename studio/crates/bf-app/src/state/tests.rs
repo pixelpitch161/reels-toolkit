@@ -2781,7 +2781,7 @@ fn starting_a_request_fills_the_draft() {
     assert_eq!(s.vm.draft.request.pick, Some(1));
     // A request whose pair is not in the app, or a row that is not there, starts nothing.
     let before = s.vm.draft.clone();
-    let missing = row_index(&s, "Marimba vs Vibraphone");
+    let missing = row_index(&s, "Marimba vs Xylophone");
     s.dispatch(Action::StartRequest(missing));
     s.dispatch(Action::StartRequest(999));
     assert_eq!(s.vm.draft, before);

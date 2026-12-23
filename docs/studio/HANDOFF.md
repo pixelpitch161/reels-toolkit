@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 3,192 pairings (57 fighters, each against each of the other 56, either side), on any
+**What it can make.** Any of the 3,306 pairings (58 fighters, each against each of the other 57, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 57 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 58 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,7 +30,7 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 27 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 28 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
@@ -39,7 +39,8 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
   CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
   "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
-  Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
+  Sarrusophone" there), VIBRAPHONE (Dec 22, see "The Vibraphone" there). HORN is shown as FRENCH HORN and VOICE as MIC
+  (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -985,7 +986,55 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
   CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
-- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
+- **The Classic sound lock** gained SARRUSOPHONE v VIBRAPHONE (the next fighter took the PIANO's place).
+
+### The Vibraphone, the twelfth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds: six designers drafted fifteen kits, voted twice and refined
+the winner in three rounds. Design: `2026-12-22-vibraphone-design.md`. It is the Sandman, the calmest thing in the ring:
+two yarn mallets, a striped nightcap on one of them, wool slippers, and one law, whoever wears the cap is asleep. One
+form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/vibraphone.rs` with `vibraphone/sheep.rs`, `plate.rs` and `dream.rs` (tests in
+  `vibraphone/tests.rs`). SLEEPWALK: a road of metal bars rolls out under the enemy, the cap flies on to it, and it hops down
+  the bars asleep, a bar an eighth, into the club, which comes round in three ways (`Swing`: flat, golf, nail). The enemy's
+  weapon does not sleep, unless it moves the feet: every solid hit pops a z (`Z_HURT`), and the third wakes it and puts the
+  Vibraphone to sleep. COUNTING SHEEP: the yarn balls at the ropes are sheep, one a beat on to the enemy's head, and the last
+  is a wolf that fetches the enemy to the Vibraphone's feet. VIBE CHECK: the floor is a metal plate, the Vibraphone bows its
+  edge from the left post, and only the lines of the sand (the real figures of a square plate, `Figure`) are safe; the enemy runs for
+  them (`plate::run`), and misreads one in a few. SWEET DREAMS (under 250 HP): five huge bars under a night sky, and the enemy
+  on the end of the stick plays *Shave and a Haircut* with its head; no blow before the last can knock it out. Its roster
+  kinds (`sleepwalk`, `counting_sheep`, `vibe_check`, `sweet_dreams`) carry only names; every number is a constant in the brain
+  files, and the picture and the sound work from the moves' own events (`vb_*`, `vs_*`, `vp_*`, `vd_*`, listed at the top of each file).
+- **Whoever it carries.** `hold` runs after every weapon of a step and puts the sleeper (and, in the plate and the dream, the
+  Vibraphone) back where the move has it, so a hopper, a walker or a roller sleeps with its weapon (`Pin::whole`); an
+  enemy that is let go catches up with a move of its own no faster than `LEASH`. A CELLO that falls asleep, or gets a
+  sheep on its head, lets go (`hands_off`), a special waits while a TUBA draws breath or a CELLO reaches (`reaching`), and a
+  mere hold ends no special any more (`torn_off`). Its stroll has its own dice (`mood`). `nobody_stays_asleep` and
+  `a_hold_breaks_no_special_off` hold all that.
+- **The picture** is `bf-content/src/fighters/vibraphone/`: `act.rs` has the trait `Act`, and each move is one (`road.rs`,
+  `sheep.rs`, `plate.rs`, `dream.rs`, `finale.rs`, with their parts in the folders of the same names); `draw.rs` and `sprites.txt` are the
+  kit, `hands.rs` the mallets, the cap and the slippers. The plate's sand is a real field of grains that the figure pulls in
+  (`plate/sand.rs`), and the dream's ripple bends floor, ropes and balls together (`dream/sky.rs`). Its things keep one
+  palette in every arena, with a light rim on dark floors. A win: a spiral turns in its glass and on the floor, WHEN YOU WAKE UP
+  YOU WILL WATCH THIS AGAIN. A loss: the shimmer of a dream starts and stops dead, and it lies there in bars, tubes and yarn. It
+  brought one opt-in look hook, `shards_behind` (a broken ball's pieces are drawn under the other ball). Its VS-card panel
+  is a flock in nightcaps over a row of bars (`shared/panels.rs`).
+- **The sound** is `sound.rs` and `sound/` on its own voice, Vb1 on the struck engine (`voice-engine-2-instruments.md`: bars tuned
+  1 : 4 : 10, the motor's discs, the pedal, a dragged bend, the bow), built without a listening round and waiting for the owner's
+  ear. The walk plays a phrase of the bar's own chord and stops one note short, and the SMACK is that note; the numbers of
+  each sheep is lower than the last; the bow's strokes are the plate's own modes; the band stops for the tune. The tune is a
+  rude insult in Mexico: `COUNTDOWN` in `sound/dream.rs` is a countdown that can replace it (`TUNE_OF` in the brain's `dream.rs` has
+  to change with it). The road's notes are written twice, in `road/lane.rs` and `sound/road.rs`: change both. Its Composer 2 sheet is
+  in `composer2/idiom/struck.rs`.
+- **The model** (`scripts/models/vibraphone_model.py`, photos and notes in `reference/models/vibraphone/`) was made from nine
+  Commons photos.
+- **Balance.** Its hits are the design's times 2.65 (`TUNE`) and it is frail, every hit on it counting 1.5 times (`FRAIL`).
+  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 58%, 3% without a K.O., the K.O. at 40 s on average. CLARINET,
+  DRUMS, OBOE, OCTOBASS, PICCOLO, SNARE DRUM, SUB-CONTRABASS SAX, TROMBONE and TRUMPET beat it every time: many quick
+  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note.
+- **The Classic sound lock** has it with the SARRUSOPHONE. That line in `golden/classic-windows.txt` was written on Linux: if
+  `classic_golden` asks for another on the PC, write that.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

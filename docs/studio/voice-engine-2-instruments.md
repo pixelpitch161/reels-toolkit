@@ -935,7 +935,7 @@ Left for a listening round: how loud the breath should be beside the tone, the d
 rams want more of the room.
 ## The vibraphone (fighter VIBRAPHONE)
 
-The 51st fighter's instrument, a three-octave concert vibraphone (F3 to F6), built on December 22, 2026 from how it
+The 58th fighter's instrument, a three-octave concert vibraphone (F3 to F6), built on December 22, 2026 from how it
 works, without a listening round (for Aedan to judge by ear, as the voice was). It is the struck-body engine's second
 bar instrument (`bf-sound/src/voice/engine2/struck.rs`, `BarParts::VB1`): the marimba's bar, mallet, tube and bow with
 other numbers, and what only a vibraphone has (`VibesParts`): the motor, the pedal, the dragged bend, the harmonic.

@@ -45,7 +45,7 @@ Starts on beat 1 or 3 of a bar, after at least two beats of strolling. Beats cou
 - **Three swings**, the laugh in a different place each time. FLAT (three hops; half a beat in which nothing moves, then a baseball swing, and it slides back still
   asleep), GOLF (a full beat: two waggles beside the sleeper, then it flies high over the road), NAIL (a full beat: the mallet goes up, WHAM, a pancake that stays flat
   longer than you expect). The first road is always FLAT and three hops.
-- **The z's are the fuse.** Three z's; every 10 damage on the Vibraphone pops one, at most one an 8th. Third gone: the cap flies off, the Vibraphone looks up at its own raised club
+- **The z's are the fuse.** Three z's; every hard hit on the Vibraphone pops one, at most one in three quarters of a beat. Third gone: the cap flies off, the Vibraphone looks up at its own raised club
   for half a beat, BONK, and **the cap lands on the Vibraphone**: asleep for a beat, a free hit.
 - **Miss:** the cap lands on the empty road. It runs down its own road to fetch it, playing the phrase, and jabs as it picks it up.
 - Every SMACK knocks a ball of yarn off the club; it rolls to the ropes and stays (four at most).
@@ -65,7 +65,7 @@ One handful of sand and the ring's floor turns into an aluminium plate. The Vibr
 lower note; the sand runs into the real figures of a square plate, **TARGET, RING, X** (fewer lines the lower the note), and at the end of each stroke the plate heaves: on a line
 nothing moves, off it you are thrown up and land hard. The safe bands show 1.5, then 1.25, then 1 beat ahead. The enemy is wide awake and runs for the line. A **crash-test
 sheep** stands off the line every time and flies every time, so that nobody needs the rule explained. Then the sand writes the verdict: **GOOD VIBES, OK VIBES, BAD VIBES** or **NO VIBES**.
-The post hops under the Vibraphone at every heave; it bows on, unmoved.
+The post hops under the Vibraphone at every heave; it bows on, unmoved. Hit hard enough during a stroke, its bow slips: the plate stays still, and nothing was passed.
 
 ## 4. Low-HP special: SWEET DREAMS
 
@@ -80,8 +80,8 @@ Mexico, and a countdown to ONE is ready to replace it if the owner prefers.
 
 ## Victory and defeat
 
-Wins: the cap drops on the loser, and a slow spiral turns in its glass, at the viewer: WHEN YOU WAKE UP / YOU WILL WATCH / THIS AGAIN. Loses: the shimmer starts, the
-ropes wave, everybody hopes, and it stops dead. Not a dream.
+Wins: a slow spiral turns in its glass, at the viewer, and on the floor round it: WHEN YOU WAKE UP / YOU WILL WATCH / THIS AGAIN, while the crowd nods off. Loses: it breaks into
+bars, tubes, sticks and yarn, the shimmer starts, the ropes wave, everybody hopes, and it stops dead. Not a dream. Its cap sails down last.
 
 ## Sound
 
@@ -90,4 +90,4 @@ dragged on the bar (the pitch sinks a half step), the bow, soft and hard yarn, r
 
 ## Limits
 
-The enemy is asleep at most 30% of any fight. Specials go one at a time and wait. Balance leniently inside 35 to 65%. Everything drawn from the fight's own positions, in every arena.
+The enemy is asleep at most 30% of any fight. Specials go one at a time and wait; once begun they play out, whoever has hold of the Vibraphone. Balance leniently inside 35 to 65%. Everything drawn from the fight's own positions, in every arena.

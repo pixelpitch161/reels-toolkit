@@ -40,7 +40,7 @@ fn the_filters_count_and_list_their_rows_most_asked_first() {
         RequestFilter::OtherIdeas
     );
     assert_eq!(
-        filter_of(row("Marimba vs Vibraphone"), &s.vm.history),
+        filter_of(row("Marimba vs Xylophone"), &s.vm.history),
         RequestFilter::NotInApp
     );
 }

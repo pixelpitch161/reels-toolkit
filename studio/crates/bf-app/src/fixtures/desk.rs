@@ -76,7 +76,7 @@ mod tests {
         ));
         assert_eq!(vm.health_of(row("Flute vs Tuba")), Health::Fair { left_share: 0.47 });
         assert_eq!(
-            vm.health_of(row("Marimba vs Vibraphone")),
+            vm.health_of(row("Marimba vs Xylophone")),
             Health::NotInApp {
                 name: "Marimba".to_string()
             }
