@@ -34,6 +34,9 @@ use ole::Ole;
 use rose::Rose;
 use wear::{Costume, Dress};
 
+/// The enemy's glass when it is furious.
+const RAGE: V3 = [255.0, 84.0, 62.0];
+
 /// What it hands the painter.
 enum What {
     /// Layer `.1` of its move `.0`.
@@ -246,7 +249,14 @@ impl Look for Form2 {
         if t < p.show.grid.t_fight || t >= p.t_hs {
             return (glass, roll);
         }
-        (glass, roll + Self::degrees(self.ball_at(p, kk, t.min(p.t_ko)).turn))
+        let t = t.min(p.t_ko);
+        let mut glass = glass;
+        if kk != self.k {
+            // (in flat steps, like everything here)
+            let red = self.all().iter().map(|a| a.flush(p, t)).fold(0.0, f64::max);
+            glass = draw::mix(glass, RAGE, 0.6 * (red * 4.0).round() / 4.0);
+        }
+        (glass, roll + Self::degrees(self.ball_at(p, kk, t).turn))
     }
 
     /// It looks where it likes: away from the cape, at the crowd, or it turns its back.

@@ -230,6 +230,11 @@ pub(super) trait Act: Send + Sync {
 
     fn draw_over(&self, s: &Scene<'_>, arr: &mut Img<f32>) {}
 
+    /// How red the enemy's glass is with rage (0 to 1).
+    fn flush(&self, p: &PictureCtx, t: f64) -> f64 {
+        0.0
+    }
+
     /// How far the Baritone has turned away from whoever looks (degrees round its own axis).
     fn away(&self, p: &PictureCtx, t: f64) -> f64 {
         0.0

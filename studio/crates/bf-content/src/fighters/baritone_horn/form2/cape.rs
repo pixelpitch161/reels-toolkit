@@ -386,6 +386,14 @@ impl Fight<'_> {
                 self.carried(me, z, arm, t)
             };
         }
+        if k.how == 1 && t >= k.cloth - 0.2 * b {
+            // out of reach: it runs past, and he stands there with it
+            return if t < k.crash + 0.3 * b {
+                self.held((Style::Skirt, one), &l, me, t, -1.0, None)
+            } else {
+                self.carried(me, z, arm, t)
+            };
+        }
         if t < k.cloth {
             // it waits; then the hands run ahead of the horns
             let lead = ss(lerp(k.go, k.cloth, 0.62), k.cloth, t);

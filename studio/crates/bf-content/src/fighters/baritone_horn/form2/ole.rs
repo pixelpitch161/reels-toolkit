@@ -421,6 +421,11 @@ impl Act for Ole {
         }
     }
 
+    fn flush(&self, p: &PictureCtx, t: f64) -> f64 {
+        let beat = p.show.grid.beat;
+        self.pass(t, beat).map_or(0.0, |q| super::temper::rage(q, t, beat))
+    }
+
     fn away(&self, p: &PictureCtx, t: f64) -> f64 {
         let beat = p.show.grid.beat;
         let i = self.passes.partition_point(|q| q.from() <= t);

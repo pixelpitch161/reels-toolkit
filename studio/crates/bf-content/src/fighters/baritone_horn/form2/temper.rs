@@ -87,6 +87,21 @@ fn beats(q: &Pass, beat: f64) -> Option<Beats> {
     })
 }
 
+/// How red it is with rage: a little when the puff hits it, more with each scrape, all red at the gallop; the ropes cool it down.
+pub(super) fn rage(q: &Pass, t: f64, beat: f64) -> f64 {
+    if q.off.is_some_and(|o| t >= o) {
+        return 0.0;
+    }
+    let called = beats(q, beat).map_or(0.0, |b| {
+        0.25 * ss(b.hit, b.hit + 0.10, t)
+            + 0.25 * ss(b.scrapes[0], b.scrapes[0] + 0.08, t)
+            + 0.25 * ss(b.scrapes[1], b.scrapes[1] + 0.08, t)
+    });
+    q.lock.map_or(called, |l| {
+        called.max(ss(l.t - 0.05, l.go, t)) * (1.0 - ss(l.yank, l.yank + 0.3 * beat, t))
+    })
+}
+
 /// How far along its run it is, 0 to 1, by where the fight has it.
 fn run_u(q: &Pass, t: f64) -> f64 {
     q.lock
@@ -326,6 +341,13 @@ impl Temper {
             }
             return c;
         }
+        if t < l.crash && l.how == 1 {
+            let h = 2.0 * PI * (hops(1.0) + on(&l, t));
+            (c.slide, c.dip, c.ears) = (levelled(out), 0.25, 0.0);
+            c.flap = 0.42 * dmath::sin(h);
+            c.swing += 9.0 * dmath::sin(h - 1.4);
+            return c;
+        }
         if t < l.crash {
             // it goes head over heels and does not know where
             c.slide = if slipped { 0.0 } else { levelled(out) } + tumble(q, t);
@@ -406,6 +428,12 @@ impl Temper {
             let k = 0.08 * dmath::sin(u * PI * 3.0);
             return b.squash(1.0 + k, 1.0 - k);
         }
+        if t < l.crash && l.how == 1 {
+            // nothing in its way: on and on
+            let h = dmath::sin((hops(1.0) + on(&l, t)) * PI).abs();
+            b.lift = b.lift.max(0.27 * h);
+            return b.squash(1.0 - lerp(-0.07, 0.08, h), 1.0 + lerp(-0.07, 0.08, h));
+        }
         if t < l.crash {
             b.turn = tumble(q, t);
             return b;
@@ -424,6 +452,11 @@ impl Temper {
         }
         b
     }
+}
+
+/// How many hops more it makes on its way past somebody who is out of reach.
+fn on(l: &super::ole::Lock, t: f64) -> f64 {
+    2.0 * ((t - l.cloth) / (l.crash - l.cloth).max(1e-6)).clamp(0.0, 1.0)
 }
 
 /// How far the ropes are pushed out `age` seconds after the crash: 1 at once, back through 0 and a little beyond.
