@@ -267,6 +267,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::cimbasso::busy(f, o)
         || super::bflute::busy(f, o)
         || super::btrombone::busy(f, o)
+        || super::flugel::busy(f, o)
         || super::btrumpet::charge::busy(&b.btrumpet[o])
         || super::btrumpet::anvil::busy(&b.btrumpet[o])
         || super::alto_clarinet::special(f, o)

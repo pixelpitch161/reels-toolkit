@@ -279,11 +279,26 @@ static FLUGELHORN: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["wingbeat", "key"],
+        // the first form's claps; the second form's lamp
+        plain_hits: &["wingbeat", "key", "bonk", "wing", "pop"],
         lights: &["clap"],
-        moves: &[("FLANKING CALL", 0.5), ("FEATHER SHOWER", 0.9), ("TAKE WING", 0.0)],
+        moves: &[
+            ("FLANKING CALL", 0.5),
+            ("FEATHER SHOWER", 0.9),
+            ("TAKE WING", 0.0),
+            ("LOOSE THREAD", 1.0),
+            ("GLOW UP", 1.0),
+            ("BIG LAMP", 1.0),
+        ],
         sounds: &[("take_wing", 0.45), ("wing_clap", 1.1)],
-        beats: &[],
+        // the moth has a tune of its own: a line of it to every lamp, a verse to every special
+        beats: &[
+            ("fh_click", 4.0),
+            ("fh_pop", 2.6),
+            ("fha_start", 8.8),
+            ("fhb_start", 8.6),
+            ("fhc_start", 17.0),
+        ],
     },
     aside: &[
         NATURAL,

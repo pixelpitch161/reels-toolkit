@@ -15,6 +15,10 @@ use bf_sound::traits::{Bed, Played, Sound};
 
 use super::state::claps;
 
+/// Its second form, the moth.
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "FLUGELHORN";
 
@@ -139,6 +143,9 @@ impl Sound for FlugelSound {
 
     /// The flank call under the VS card, with a rush of wings.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.moth(ctx) {
+            return self.moth_named(ctx, mix, t);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let r = self.root(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
@@ -156,6 +163,9 @@ impl Sound for FlugelSound {
 
     /// The count: three soft roots, then the sixth into the fight.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.moth(ctx) {
+            return self.moth_counts(ctx, mix);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let r = self.root(ctx, grid.bar)?;
@@ -173,6 +183,9 @@ impl Sound for FlugelSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.moth(ctx) {
+            return self.moth_fights(ctx, mix);
+        }
         let k = self.k;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let (s16, t_ko) = (ctx.show.grid.s16, ctx.show.t_ko);
@@ -273,8 +286,27 @@ impl Sound for FlugelSound {
         Ok(())
     }
 
+    /// The moth's silences ([`form2`]).
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.moth(ctx) {
+            return self.moth_hushes(ctx, mix);
+        }
+        Ok(())
+    }
+
+    /// And those of its win, when all the music of the end is there.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.moth(ctx) {
+            return self.moth_ends(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The horn sighs apart: three soft falling notes and a puff of air.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.moth(ctx) {
+            return self.moth_beaten(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let m0 = self.line(ctx, t0)? + 7;
@@ -293,6 +325,9 @@ impl Sound for FlugelSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.moth(ctx) {
+            return self.moth_wins(ctx, mix);
+        }
         let r = self.root(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         mix.place("solo", &Sig::Mono(self.horn(ctx, r, 3.0, 0.9)?), tw, 0.36, 0.0);

@@ -267,6 +267,71 @@ pub fn contrabassoon_plumber(base: &mut RgbF) {
     });
 }
 
+/// FLUGELHORN, the moth: rows of lampshades that hang on their cords with the light falling out of them, and in every light a
+/// moth on its way up.
+pub fn flugelhorn_moth(base: &mut RgbF) {
+    const W: f64 = 92.0;
+    const H: f64 = 118.0;
+    /// Where its light begins.
+    const LOW: f64 = 45.0;
+    /// Whether `(u, v)` is on a moth round the origin: half its outline, the other half is the same.
+    fn moth(u: f64, v: f64) -> bool {
+        const HALF: [(f64, f64); 9] = [
+            (0.0, -6.0),
+            (4.0, -4.0),
+            (15.0, -10.0),
+            (12.0, 0.0),
+            (7.0, 3.0),
+            (8.5, 9.0),
+            (5.5, 16.0),
+            (3.0, 7.0),
+            (0.0, 6.0),
+        ];
+        let u = u.abs();
+        let mut inside = false;
+        for (i, a) in HALF.iter().enumerate() {
+            let b = HALF[(i + 1) % HALF.len()];
+            if (a.1 <= v) != (b.1 <= v) && u < a.0 + (b.0 - a.0) * (v - a.1) / (b.1 - a.1) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+    shade(base, |x, y, _| {
+        let line = (y / H).floor();
+        let shift = if line as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let cell = ((x + shift) / W).floor();
+        let (u, v) = (((x + shift) / W - cell - 0.5) * W, (y / H - line) * H);
+        if v < 22.0 {
+            return if u.abs() < 1.2 { (0.45, 0.0) } else { (0.78, 0.0) };
+        }
+        let half = 9.0 + (v - 22.0) * 0.6;
+        if v < LOW {
+            // the shade, with its hem
+            let d = u.abs() - half;
+            if d < 0.0 {
+                let rim = v < 24.5 || v > LOW - 3.0;
+                let fold = (u / half * 3.5).rem_euclid(1.0) < 0.14;
+                return if rim { (1.0, 0.36) } else if fold { (0.4, 0.0) } else { (0.56, 0.0) };
+            }
+            return (if d < 2.0 { 0.45 } else { 0.78 }, 0.0);
+        }
+        // its light, in two steps, and the moth in it
+        let far = v - LOW;
+        let d = u.abs() - (23.0 + 0.36 * far);
+        if d > 0.0 {
+            return (0.78, 0.0);
+        }
+        let to = if (cell + line) as i64 % 2 == 0 { 7.0 } else { -7.0 };
+        let (mu, mv) = (u - to, v - LOW - 34.0);
+        let (mu, mv) = (0.94 * mu + 0.02 * to * mv, 0.94 * mv - 0.02 * to * mu);
+        if moth(mu, mv) {
+            return (0.4, 0.0);
+        }
+        (1.0, if far < 26.0 { 0.17 } else { 0.08 })
+    });
+}
+
 /// SNARE DRUM: the snare wires stretched across the panel under a row of tension lugs along the divider.
 pub fn snare_drum(base: &mut RgbF) {
     shade(base, |x, y, s| {

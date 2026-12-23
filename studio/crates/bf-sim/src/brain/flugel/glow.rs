@@ -42,7 +42,6 @@ const DMG_THUD: f64 = 1.8;
 #[derive(Clone, Copy, Debug)]
 pub struct Glow {
     t0: f64,
-    n: i64,
     from_beat: f64,
     force: f64,
     /// Which side of the zapper the enemy hangs on.
@@ -79,7 +78,6 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     let t0 = now - from_beat * beat;
     s.glow = Some(Glow {
         t0,
-        n,
         from_beat,
         force,
         side: 1.0,
