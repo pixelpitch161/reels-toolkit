@@ -10,7 +10,8 @@
 //! - LV3, HEADSTOCK SWING (fan): baseball, with its own neck for a bat. They duck, they duck again, and the third one is
 //!   a home run: the ball sails up with stitches on it and comes down in a leather mitt. (Boxing's swing, played out.)
 //! - LOW, SLINGSHOT (giant): it sits down in a slingshot, backs up creaking to the page's edge, and shoots itself.
-//!   It tumbles home, and the slingshot falls over. (Boxing's slingshot, made of the ring's ropes there.)
+//!   It tumbles home, and the slingshot falls over; its rubber flies on, comes down round the enemy, and that one has to
+//!   swing its hips like with a hula hoop. (Boxing's slingshot, made of the ring's ropes there; the hoop is new.)
 
 use bf_picture::page::strike::geom::{
     P, PI, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -1124,6 +1125,15 @@ fn diamond(fx: &mut Fx, s: &Strike) {
 const SHOOTS: f64 = -0.5;
 const HOME: f64 = 2.0;
 const TOPPLES: f64 = 2.35;
+/// When the rubber is torn off the fork, lies round the ball that was struck, and is flung away, in beats.
+const TORN: f64 = 1.0;
+const HOOPS: f64 = 2.0;
+const FLUNG: f64 = 3.5;
+/// The hoop it is then: its radius (over the mat's sides, that show the HP) and how thick; and its rounds in a beat.
+const HOOP: P = (1.72, 0.15);
+const HIPS: f64 = 2.0;
+/// How far the ball in it swings its hips.
+const HIP: f64 = 0.22;
 /// The fork: its two tips and its foot, from the middle between the tips.
 const TIP: P = (1.85, 0.75);
 const CROTCH: f64 = -1.15;
@@ -1274,7 +1284,10 @@ fn slingshot(fx: &mut Fx, s: &Strike) {
     fx.tool(t);
     thud(fx, foot, 1.6, s.since(-3.62), s.seed + 1);
     thud(fx, foot, 0.8, s.since(TOPPLES) - 0.42, s.seed + 2);
-    band(fx, s, at, tips, topple);
+    match s.blows.iter().find(|b| !b.popped && !b.shielded) {
+        Some(b) if s.b >= TORN => hoop(fx, s, b, along(tips[0], tips[1], 0.5)),
+        _ => band(fx, s, at, tips, topple),
+    }
     fx.pose(s.who, pose);
     if (SHOOTS..0.4).contains(&s.b) {
         streak(fx, s);
@@ -1333,6 +1346,47 @@ fn band(fx: &mut Fx, s: &Strike, at: P, tips: [P; 2], topple: f64) {
         HIDE,
     );
     fx.tool(t);
+}
+
+/// The rubber sails from the fork (`from`) after its ball and comes down round the one that was struck. That one cannot
+/// help it, it swings its hips; three rounds, and it has flung the thing away.
+fn hoop(fx: &mut Fx, s: &Strike, b: &Blow, from: P) {
+    let swing = eo(s.on(HOOPS, HOOPS + 0.25)) * (1.0 - eo(s.on(FLUNG, FLUNG + 0.3)));
+    let round = b.way + 2.0 * PI * HIPS * (s.b.min(FLUNG) - HOOPS);
+    let sways = |k: f64| polar(b.at, round, k * swing);
+    let (at, high, flat) = if s.b < HOOPS {
+        let u = s.on(TORN, HOOPS);
+        (along(from, b.at, u), 3.4 * bump(u), cos(3.0 * PI * (1.0 - u)))
+    } else if s.b < FLUNG {
+        (sways(HOOP.0 - HOOP.1 - 1.0 - HIP), 0.0, 1.0)
+    } else {
+        let u = s.on(FLUNG, FLUNG + 0.8);
+        (
+            polar(b.at, b.way, HOOP.0 - 1.0 + 12.0 * u),
+            2.6 * eo(u),
+            cos(3.0 * PI * u),
+        )
+    };
+    // it turns over in the air: seen from the side it is a line
+    let flat = if flat.abs() < 0.12 { 0.12 } else { flat };
+    let on = |a: f64| (at.0 + HOOP.0 * cos(a), at.1 + HOOP.0 * flat * sin(a));
+    let rubber: Vec<(P, f64)> = (0..=30).map(|i| (on(2.0 * PI * f64::from(i) / 30.0), HOOP.1)).collect();
+    fx.pipe(LOW + high, &rubber, PEARL, 0.4);
+    let leather: Vec<(P, f64)> = (0..=4)
+        .map(|i| (on(round + 0.15 * f64::from(i)), 1.8 * HOOP.1))
+        .collect();
+    fx.pipe(LOW + high + 0.02, &leather, HIDE, 0.0);
+    if s.b >= HOOPS {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: polar((0.0, 0.0), round + PI, HIP * swing),
+                roll: 9.0 * swing * sin(round),
+                ..Pose::REST
+            },
+        );
+        thud(fx, b.at, 1.9, s.since(HOOPS), s.seed + 8);
+    }
 }
 
 /// The purple streak behind it, round the corner with it, and the knock where it comes off the page's edge.

@@ -5,7 +5,8 @@
 //!   the last. The tallest comes up under the enemy, who sits on it like a cork, till the steam throws it off: toot.
 //!   (Boxing's pipes; the cork is new.)
 //! - LV2, CATHEDRAL (shield): a rose window opens round each of its balls and throws its colours on the paper; a shot
-//!   breaks the window. (Boxing's stained glass, on the ball it belongs to.)
+//!   breaks the window. And a little ghost rings the bell for it, till the rope takes it along. (Boxing's stained glass,
+//!   on the ball it belongs to; the ringer is new.)
 //! - LV3, PULL ALL STOPS (three shots): out of three stops come three ghosts. The first says boo, and nobody minds; the
 //!   second is bigger; the third gets up behind the enemy. The first one sees it too, and runs. (New.)
 //! - LOW, TOCCATA (crash): twelve pipes grow round the enemy like the bars of a cage, bend over it and play the chord
@@ -17,8 +18,8 @@ use bf_picture::page::strike::geom::{
     P, PI, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
-    hex, jagged, mix, thud, up,
+    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear,
+    Worn, hex, jagged, mix, thud, up,
 };
 
 /// The show.
@@ -299,6 +300,7 @@ fn peeps(fx: &mut Fx, s: &Strike, mouth: P, wide: f64) {
         seen: 1.0,
         look: s.dir() * look,
         cut: under,
+        hangs: false,
     };
     ghost(fx, up((mouth.0, mouth.1 + under * k), LOW + 0.02), k, s.t, &boo);
 }
@@ -426,6 +428,73 @@ fn cathedral(fx: &mut Fx, s: &Strike) {
     for g in s.given.iter().filter(|g| g.what == Wear::Shield && g.age < 0.0) {
         opening(fx, s, g);
     }
+    ringer(fx, s);
+}
+
+/// When the bell-ringer hangs on its rope, in beats, and how far up the rope takes it after each, in balls: the last time
+/// it does not bring it back.
+const TOLLS: [(f64, f64); 3] = [(1.0, 1.5), (2.0, 2.6), (3.0, 13.0)];
+/// Half its width, and how much room it wants, in balls.
+const RINGER: (f64, f64) = (0.66, 2.1);
+
+/// The bell-ringer: a little ghost gets up out of the paper beside the window and hangs with all its weight on a rope
+/// that comes from somewhere up there. It goes down, and then the rope goes up, and the ghost with it, higher each time.
+fn ringer(fx: &mut Fx, s: &Strike) {
+    let comes = pop(s.on(0.5, 0.85));
+    if comes < 0.05 {
+        return;
+    }
+    // beside the window, where nobody stands and the page goes on
+    let free = |c: &P| {
+        let on_page = c.0 > 1.2 && c.0 < s.page.0 - 1.2 && c.1 > 3.0 && c.1 < s.page.1 - 0.3;
+        let stands = |b: &Stand| dist(b.at, (c.0, c.1 - 0.8)) < RINGER.1;
+        on_page && !s.mates.iter().chain(&s.foes).any(stands)
+    };
+    let near = -s.dir() * 3.3;
+    let spots = [(near, 1.6), (-near, 1.6), (0.0, 3.9), (near, -1.6), (-near, -1.6)];
+    let Some(c) = spots.map(|(x, y)| (s.me.0 + x, s.me.1 + y)).into_iter().find(free) else {
+        return;
+    };
+    let k = RINGER.0;
+    let mut high = 0.0;
+    for (i, (toll, takes)) in TOLLS.into_iter().enumerate() {
+        let t = s.b - toll;
+        // it lets itself fall into the rope, and off it goes
+        high -= 0.22 * bump(seg(t, -0.12, 0.14));
+        high += if i + 1 < TOLLS.len() {
+            takes * bump(seg(t, 0.12, 0.92))
+        } else {
+            takes * ei(seg(t, 0.12, 0.95))
+        };
+        fx.shock(c, 2.2, seg(t, 0.0, 0.5), STONE);
+        if i > 0 {
+            fx.dust(c, 1.1, (t + 0.06) * s.beat / 0.5, s.seed + 30 + i as u64);
+        }
+    }
+    let under = 1.36 - 2.65 * comes;
+    let flies = seg(high, 0.1, 1.2);
+    let h = LOW + 0.3 + 0.30 * high.max(0.0);
+    let mid = (c.0, c.1 + under * k - high);
+    let boo = Boo {
+        arms: 0.0,
+        mouth: 0.9 * flies,
+        lean: 0.16 * flies * sin(2.0 * PI * s.b),
+        seen: 1.0,
+        look: 0.0,
+        cut: under,
+        hangs: true,
+    };
+    // the rope with its woollen grip, over the hands
+    let falls = eo(s.on(0.55, 0.85));
+    let end = (mid.0, mid.1 - 1.5 * k - 12.0 * (1.0 - falls));
+    let mut rope = Tool::new(Place::page(h - 0.02));
+    rope.rod(end, (end.0, end.1 - 16.0), 0.09, STONE);
+    for (i, col) in [CRIMSON, WHITE, GLASS[1], WHITE].into_iter().enumerate() {
+        let y = end.1 - 0.62 - 0.40 * i as f64;
+        rope.rod((end.0, y), (end.0, y - 0.32), 0.21, col);
+    }
+    fx.tool(rope);
+    ghost(fx, up(mid, h), k, s.t, &boo);
 }
 
 /// A petal's pane: the way it lies, `grow` of its length, `g` in from its lead.
@@ -611,7 +680,8 @@ fn stop(fx: &mut Fx, s: &Strike, me: P, way: f64, t: f64, i: usize) {
 }
 
 /// How a ghost looks: how far its arms are up, how wide its mouth is open, how it leans, how much of it can be seen, to
-/// which side it looks (-1 to 1), and what of its own page under `cut` is hidden (in the pipe it looks out of).
+/// which side it looks (-1 to 1), what of its own page under `cut` is hidden (in the pipe it looks out of), and whether it
+/// hangs by its hands, over its head.
 struct Boo {
     arms: f64,
     mouth: f64,
@@ -619,6 +689,7 @@ struct Boo {
     seen: f64,
     look: f64,
     cut: f64,
+    hangs: bool,
 }
 
 /// A ghost, `k` its half width, its middle at `at`: a sheet with two holes in it.
@@ -629,15 +700,15 @@ fn ghost(fx: &mut Fx, at: P3, k: f64, t: f64, g: &Boo) {
     let mut tool = Tool::new(Place::facing(at, g.lean).scaled(k, k));
     let out = |p: P| (p.0, p.1.max(g.cut));
     for side in [-1.0, 1.0] {
-        let hand = (side * lerp(1.10, 1.42, g.arms), lerp(-0.20, 0.85, g.arms));
+        let (elbow, hand) = if g.hangs {
+            ((side * 1.02, 0.95), (side * 0.12, 1.66))
+        } else {
+            let hand = (side * lerp(1.10, 1.42, g.arms), lerp(-0.20, 0.85, g.arms));
+            ((side * 1.05, 0.5 * hand.1), hand)
+        };
         if g.cut < -0.5 {
-            tool.taper(
-                &[(side * 0.66, 0.05), (side * 1.05, 0.5 * hand.1), hand],
-                0.30 * k,
-                0.17 * k,
-                SHEET,
-            )
-            .flat();
+            tool.taper(&[(side * 0.66, 0.05), elbow, hand], 0.30 * k, 0.17 * k, SHEET)
+                .flat();
         }
     }
     let mut pts: Vec<P> = (0..=12)
@@ -766,6 +837,7 @@ fn ghost_of(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
             seen,
             look: if flees { s.dir() * s.on(2.2, 2.4) } else { 0.0 },
             cut: -9.0,
+            hangs: false,
         },
     );
     if i == 2 {
