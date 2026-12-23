@@ -38,9 +38,6 @@ const GOLD: Col = hex(0xf6cc48);
 const IVORY: Col = hex(0xf2ead6);
 const WOOD: Col = hex(0x2c2430);
 const BREATH: Col = hex(0xf4f8f2);
-/// How much of the bag and its cloth goes to ink in the dark room of its LOW: painted cloth takes no shade of its own, and
-/// half a page of it was as bright as by day.
-const DUSK: f64 = 0.34;
 
 /// Tartan over the tool `t` wherever `reach` says there is cloth: `reach(true, x)` gives the ends of the cloth up and down
 /// at `x`, `reach(false, y)` those from left to right at `y`. `wide` is one repeat of it, counted from `org`.
@@ -102,8 +99,6 @@ struct Bag {
     wag: f64,
     /// It is strained: its seams show.
     tight: f64,
-    /// How much of its colours goes to ink.
-    dusk: f64,
 }
 
 /// A drone from `from` to `to`: black wood, rings of ivory, and its bell.
@@ -196,7 +191,6 @@ fn bag(fx: &mut Fx, at: P3, way: f64, b: Bag) {
         (0.74 * b.r).max(0.7),
         &reach,
     );
-    t.tint(INK, b.dusk);
     fx.tool(t);
     // the light on it, and its seam
     let place = Place::along(at, way);
@@ -328,7 +322,6 @@ fn lets_go(fx: &mut Fx, s: &Strike) {
             r: r * (1.0 + tremble),
             wag: 0.5 * sin(if s.b < GOES { 3.0 * s.now } else { 21.0 * s.now }) + if s.b < GOES { 0.0 } else { 0.4 },
             tight: strained,
-            dusk: 0.0,
         };
         // what it loses on its way: fat round puffs, the last ones small
         for i in 0..11u64 {
@@ -1009,7 +1002,6 @@ fn bag_burst(fx: &mut Fx, s: &Strike) {
                 r: r * (1.0 + shakes),
                 wag: 0.45 * sin(4.0 * s.now),
                 tight,
-                dusk: DUSK,
             },
         );
         for i in 0..3u64 {
@@ -1029,11 +1021,9 @@ fn bag_burst(fx: &mut Fx, s: &Strike) {
         );
     } else {
         let age = s.since(0.0);
-        // (the bag's own cloth opens out: it covers at once what the bag did, on both sides of it, or the lit page behind
-        // the bag would be back in one frame)
-        let front = lerp(c.0 + FULL * dir, far, eio(s.on(-0.05, 0.9)));
-        let behind = lerp(c.0 - 0.8 * FULL * dir, mid, eio(s.on(0.05, 0.9)));
-        let near = lerp(behind, far, ei(s.on(PULLED.0, PULLED.1)));
+        // (the bag's own cloth opens out: it covers at once what the bag did)
+        let front = lerp(c.0 + 0.6 * FULL * dir, far, eio(s.on(-0.05, 0.9)));
+        let near = lerp(mid, far, ei(s.on(PULLED.0, PULLED.1)));
         if s.b < PULLED.1 {
             cloth(fx, s, near, front);
         }
@@ -1077,10 +1067,9 @@ fn burst(fx: &mut Fx, c: P, age: f64, seed: u64) {
     if u < 1.0 && big > 0.05 {
         // (it shrinks away: the picture must not jump from white to green)
         let mut t = Tool::new(Place::page(HIGH));
-        // (and no bigger than a hit's own star: the cloth under it is dark, and the picture must not flash)
-        t.slab(&jagged(c, 2.9 * big, 13, 0.62, 0.3, 0.2, seed), mix(WHITE, LIGHT, 0.3))
+        t.slab(&jagged(c, 5.0 * big, 13, 0.62, 0.3, 0.2, seed), mix(WHITE, LIGHT, 0.3))
             .flat();
-        t.slab(&jagged(c, 2.2 * big, 13, 0.6, 0.3, 0.2, seed), WHITE).flat();
+        t.slab(&jagged(c, 4.0 * big, 13, 0.6, 0.3, 0.2, seed), WHITE).flat();
         fx.tool(t);
     }
     fx.scraps(up(c, HIGH), age, 1.1, 16, 13.0, GREEN, seed);
@@ -1239,7 +1228,6 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
         );
         humps.push((c, r));
     }
-    t.tint(INK, DUSK);
     fx.tool(t);
     for (c, r) in humps {
         hump(fx, c, r);
@@ -1265,7 +1253,7 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
                 ((wave(x, y), y), 0.3)
             })
             .collect();
-        fx.band(MID + 0.4, roll, mix(GREEN, INK, DUSK), 0.25, true, 1.0);
+        fx.band(MID + 0.4, roll, GREEN, 0.25, true, 1.0);
     }
 }
 
