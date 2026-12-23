@@ -626,7 +626,8 @@ fn the_kit_sees_the_page_as_the_follow_cam_does() {
 #[test]
 fn balls_are_shown_where_they_stand() {
     // through a whole match, five times a turn: every ball shown is on the page and not popped, as big as the page
-    // draws a ball, and never farther from its place than a knock drives it (it has a mat to come back to)
+    // draws a ball, and never farther from its place than a knock drives it (it has a mat to come back to); one whose
+    // glass has just burst comes in its next one from the corner of its mat
     let pic = picture_in(0, MOOD);
     let m = pic.record();
     let mut seen = 0;
@@ -636,16 +637,22 @@ fn balls_are_shown_where_they_stand() {
             p,
             view: WHOLE,
         };
-        for shown in super::world::shown(&World::new(&d, None)) {
+        let w = World::new(&d, None);
+        for shown in super::world::shown(&w) {
             let ball = &m.balls[shown.ball];
             let place = to_screen(WHOLE, ball.x, ball.y);
             let off = dmath::hypot(shown.s.0 - place.0, shown.s.1 - place.1) / drawn_r(WHOLE.2);
+            let comes = (pic.scene.lives.shed(shown.ball, w.now)).is_some_and(|t| t < 0.4);
+            let (far, bigger) = if comes { (1.9, 0.8) } else { (0.8, 0.3) };
             assert!(
-                off < 0.8,
+                off < far,
                 "ball {} is {off:.2} balls off its place at {p:.3} s",
                 shown.ball
             );
-            assert!((shown.rp / drawn_r(WHOLE.2) - 1.0).abs() < 0.3, "{shown:?} at {p:.3} s");
+            assert!(
+                (shown.rp / drawn_r(WHOLE.2) - 1.0).abs() < bigger,
+                "{shown:?} at {p:.3} s"
+            );
             assert!(
                 pic.scene.lives.stands(shown.ball, p),
                 "ball {} shows at {p:.3} s",

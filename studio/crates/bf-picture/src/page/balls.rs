@@ -420,8 +420,10 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                     let (way, above) = driven(m, of, h);
                     let on_one = (h.t - turn.t_one).abs() < 1e-6 && super::camera::lands(turn);
                     let nth = took[ball].len() as u64;
-                    // (of two blows at once the first is told to have broken it)
-                    let told = took[ball].last().is_some_and(|b: &Took| b.t == t && b.broke > 0);
+                    // (of several blows at once the last one breaks the glass: the others' cracks are in the old one)
+                    if let Some(b) = took[ball].last_mut().filter(|b: &&mut Took| b.t == t) {
+                        b.broke = 0;
+                    }
                     took[ball].push(Took {
                         t,
                         held: if on_one { stop } else { 0.0 },
@@ -433,7 +435,7 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                         popped: h.popped,
                         last: h.popped && Some(h.t) == m.t_ko,
                         shielded: h.shielded,
-                        broke: if told { 0 } else { shells_off(ball, t) },
+                        broke: shells_off(ball, t),
                         turn: k,
                         seed: m.seed.wrapping_mul(0x9E37_79B9) ^ ((k as u64) << 20) ^ (ball as u64 * 97 + nth * 13),
                     });

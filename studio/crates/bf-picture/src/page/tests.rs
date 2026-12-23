@@ -192,7 +192,7 @@ fn a_glass_bursts_where_the_rules_break_it() {
                 assert!((0.0..=1.0).contains(&drink) && (drink > 0.0 || b.popped), "{}", name(m));
                 if b.broke > 0 {
                     assert!(lives.marks(ball, free).is_empty(), "{}: cracks in a new glass", name(m));
-                    assert_eq!(lives.shed(ball, free), Some(0.0));
+                    assert!(lives.shed(ball, free + 1e-6).is_some_and(|t| t < 1e-5), "{}", name(m));
                 }
             }
         }
