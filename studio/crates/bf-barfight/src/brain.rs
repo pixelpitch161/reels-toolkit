@@ -1,7 +1,6 @@
 //! The team brain (design section 5.5: AM1, Aedan's brain note, FR2): each turn [`decide`] weighs every shot the
 //! side's shooter can take and takes the one worth most. One brain plans for the whole side: the most damage in all, a
-//! low ball finished off, a chord gone on with, or a way opened through cover for the side's next shooter (or for the
-//! shooter itself, when it is alone) to make a better shot next turn.
+//! low ball finished off, or a chord gone on with.
 //!
 //! The options, in order: the normal attack at every live enemy ball (in their order in [`World::balls`]), aimed at the
 //! ball's middle, in every shape of the fighter's flight ([`flight::variants`]); then each special of a level the
@@ -25,16 +24,6 @@
 //! The highest value wins, with no dice on the target: among the options within 6 of the best the side takes the ball of
 //! its chord, then the one with the least HP, then the nearest. Which of the ways at that ball it takes, of those within 6
 //! of the best, the match's generator draws: once a decision, always.
-//!
-//! Opening a way (AM1): where no option left takes HP off the enemy, or the best is worth under 60, the shooter also
-//! looks at its normal attack, in every shape, at each live enemy ball that cover hides from it (the straight line
-//! between their middles crosses cover), fired to open a way on purpose. Such a shot is an opening only where it bites
-//! cover and what it adds to the side's next shooter's best is above 0: that shooter's best value on the world after
-//! the shot less its best on the world as it stands. An opening is worth 0.6 of what it adds. A shot that bites
-//! nothing, or whose hole adds nothing or takes away, is no opening (it is weighed as the plain shot it is). A best is the
-//! most that shooter's normal attack and the same specials are worth, weighed as above but for the chord and with no
-//! opening of its own, or 0 where FR2 keeps none of them. FR2 drops an opening that hurts a friend as it drops any shot.
-//! An opening is taken where it is worth more than the best option.
 //!
 //! Where FR2 leaves no option at all, the shooter fires its normal attack at the nearest live enemy ball in its first
 //! shape, weighed as usual. The same world, choices and generator always make the same decision.
@@ -76,13 +65,6 @@ const WEAKENED: f64 = 40.0;
 const HUNT: f64 = 30.0;
 /// How near the best value an option is as good: then the target decides, not the value.
 const AS_GOOD: f64 = 6.0;
-/// The value under which the best option is weak enough for the shooter to weigh opening a way.
-const WEAK: f64 = 60.0;
-/// An opening's worth: this share of what it adds to the best value the side's next shooter has.
-const OPEN_SHARE: f64 = 0.6;
-/// How far apart cover is looked for along the straight line between two balls' middles: a cell.
-const LOOK_STEP: f64 = 2.0;
-
 /// What the shooter does with its turn. Balls are their indices in [`World::balls`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Choice {
@@ -103,13 +85,6 @@ pub enum Choice {
         /// The shape of the special's flight ([`flight_of`]): 0 where it flies none.
         variant: u8,
     },
-    /// Its normal attack at a ball cover hides from it, fired to open a way: the cover it bites is opened on purpose.
-    Open {
-        /// The hidden ball aimed at.
-        blocked: usize,
-        /// The shape of the fighter's flight.
-        variant: u8,
-    },
 }
 
 impl Choice {
@@ -117,7 +92,6 @@ impl Choice {
     fn target(&self) -> usize {
         match *self {
             Choice::Shot { target, .. } | Choice::Special { target, .. } => target,
-            Choice::Open { blocked, .. } => blocked,
         }
     }
 }
@@ -138,8 +112,6 @@ pub struct Decision {
 pub struct Turned<'a> {
     /// What the enemy did last.
     pub ctx: &'a SpecialCtx,
-    /// The side's next shooter, for whom it opens a way; `None` where that is the shooter itself, alone.
-    pub next: Option<usize>,
     /// The chord the side is on.
     pub chord: Option<Chord>,
 }
@@ -147,8 +119,7 @@ pub struct Turned<'a> {
 /// Picks the shot of the ball `shooter` (its index in [`World::balls`]) of `side`, whose kit is `kit`, on `world` as it
 /// stands (see the module's notes): from its normal attack and its specials of the levels in `avail`, their numbers
 /// times `dmg` (the caller's multiplier, its power, handicap, scale, loudness and weakening in it). `rng` is the match's
-/// generator, which draws once. The caller lands the decision's plan, opening the cover it bites on purpose where the
-/// choice is [`Choice::Open`].
+/// generator, which draws once. The caller lands the decision's plan.
 ///
 /// # Panics
 /// When no enemy ball is left in the match.
@@ -178,63 +149,18 @@ pub fn decide(
         let hunts = (turned.chord).is_some_and(|c| planned.hits.iter().any(|h| h.ball == c.ball));
         weighed.push(Weighed {
             value: outcome.value + bonus(&choice) + if hunts { HUNT } else { 0.0 },
-            enemy: outcome.enemy,
             kept: outcome.kept() && (outcome.does || !matches!(choice, Choice::Special { .. })),
             choice,
-            plan: plans.len(),
         });
         plans.push(planned);
     });
-    let enemies = brain.enemies(world);
-    let shapes = flight::variants(kit.attack.flight);
-    let draw = rng.random();
-    let mut pick = take(world, shooter, &weighed, turned.chord, draw);
-    let best = pick.map(|_| most(&weighed));
-    if best.is_none_or(|v| v < WEAK) || !weighed.iter().any(|o| o.kept && o.enemy > 0.0) {
-        // whom the openings are for, and that ball's best with no opening: looked ahead to once, for the first shot
-        // that bites
-        let planner = turned.next.unwrap_or(shooter);
-        let mut before = None;
-        let mut best = best;
-        for (k, &blocked) in enemies.iter().enumerate() {
-            if !hidden(world, shooter, blocked) {
-                continue;
-            }
-            for variant in 0..shapes {
-                // the normal attack's plan at this ball in this shape: the normal attacks come first among the
-                // options, the enemy balls' in their order, a shape each
-                let plan = k * usize::from(shapes) + usize::from(variant);
-                if plans[plan].bites.is_empty() {
-                    // it opens no way
-                    continue;
-                }
-                let (opened, outcome) = brain.land(world, &plans[plan], true);
-                let after = brain.look_ahead(&opened, planner, &mut scratch);
-                let before = *before.get_or_insert_with(|| brain.look_ahead(world, planner, &mut scratch));
-                let value = OPEN_SHARE * (after - before);
-                // (a hole that adds nothing, or takes away, opens no way)
-                if value > 0.0 && outcome.kept() && best.is_none_or(|b| value > b) {
-                    best = Some(value);
-                    pick = Some(weighed.len());
-                    weighed.push(Weighed {
-                        choice: Choice::Open { blocked, variant },
-                        plan,
-                        value,
-                        enemy: outcome.enemy,
-                        kept: true,
-                    });
-                }
-            }
-        }
-    }
+    let pick = take(world, shooter, &weighed, turned.chord, rng.random());
     // FR2 left nothing: the normal attack at the nearest enemy ball, in its first shape
-    let pick = pick.unwrap_or_else(|| nearest(world, shooter, &enemies) * usize::from(shapes));
-    let pick = weighed.swap_remove(pick);
-    Decision {
-        choice: pick.choice,
-        planned: plans.swap_remove(pick.plan),
-        value: pick.value,
-    }
+    let shapes = usize::from(flight::variants(kit.attack.flight));
+    let pick = pick.unwrap_or_else(|| nearest(world, shooter, &brain.enemies(world)) * shapes);
+    let planned = plans.swap_remove(pick);
+    let Weighed { choice, value, .. } = weighed.swap_remove(pick);
+    Decision { choice, planned, value }
 }
 
 /// What a side weighs its shooters' options with: its side, its kit, the levels of the specials it may fire, the
@@ -281,20 +207,6 @@ impl Brain<'_> {
         }
     }
 
-    /// The best value the ball `shooter` would have on `world`: its options weighed as [`decide`] weighs them, with no
-    /// chord and no opening; 0 where FR2 keeps none.
-    fn look_ahead(&self, world: &World, shooter: usize, scratch: &mut World) -> f64 {
-        let mut best: Option<f64> = None;
-        self.options(world, shooter, |choice, mut planned| {
-            let outcome = self.weigh(world, &mut planned, scratch);
-            let value = outcome.value + bonus(&choice);
-            if outcome.kept() && best.is_none_or(|b| value > b) {
-                best = Some(value);
-            }
-        });
-        best.unwrap_or(0.0)
-    }
-
     /// What `planned` does, landed as the side's shot on `world`: on `scratch`, whose balls are set to `world`'s, with
     /// the plan's bites and writes set aside while it lands. They change the cover alone, and the cover changes nothing
     /// a plan is worth, so no copy of the cover is made or bitten for it.
@@ -304,25 +216,10 @@ impl Brain<'_> {
         let owner = Owner {
             side: self.side,
             turn: 0,
-            on_purpose: false,
         };
         let done = apply(scratch, planned, owner);
         (planned.bites, planned.writes) = (bites, writes);
         Outcome::of(world, scratch, &done, self.side)
-    }
-
-    /// Lands `planned` as the side's shot on a copy of `world`, the cover it bites opened on purpose where
-    /// `on_purpose`: the world after it, and what it did.
-    fn land(&self, world: &World, planned: &Planned, on_purpose: bool) -> (World, Outcome) {
-        let mut after = world.clone();
-        let owner = Owner {
-            side: self.side,
-            turn: 0,
-            on_purpose,
-        };
-        let done = apply(&mut after, planned, owner);
-        let outcome = Outcome::of(world, &after, &done, self.side);
-        (after, outcome)
     }
 
     /// The live balls of the other side on `world`, in their order.
@@ -404,12 +301,8 @@ impl Outcome {
 struct Weighed {
     /// What the shooter would do.
     choice: Choice,
-    /// Its plan: its index among the plans fired. An opening shares its normal attack's.
-    plan: usize,
     /// Its value.
     value: f64,
-    /// The HP the enemy would lose.
-    enemy: f64,
     /// Whether it may be taken: FR2 keeps it, and a special does something.
     kept: bool,
 }
@@ -488,19 +381,6 @@ fn bonus(choice: &Choice) -> f64 {
     } else {
         0.0
     }
-}
-
-/// Whether cover hides the ball `to` from the ball `from`: a point of the straight line between their middles on
-/// cover its side meets, looked at from one middle to the other, at most [`LOOK_STEP`] apart.
-fn hidden(world: &World, from: usize, to: usize) -> bool {
-    let (a, b) = (middle(world, from), middle(world, to));
-    let side = world.balls[from].side;
-    // a whole number of steps, at least 1
-    let steps = (dist(a, b) / LOOK_STEP).ceil().max(1.0) as u32;
-    (0..=steps).any(|k| {
-        let t = f64::from(k) / f64::from(steps);
-        (world.cover).solid_for(side, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-    })
 }
 
 /// Where the ball `i` floats: its middle.

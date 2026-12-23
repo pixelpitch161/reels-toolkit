@@ -174,7 +174,7 @@ pub fn bar_score(m: &Match) -> BarScore {
             let t = &m.turns[k];
             let call = Call::of(m, k);
             let level = match &t.play {
-                Play::Shot | Play::Open => Some(0),
+                Play::Shot => Some(0),
                 Play::Special { level, .. } => Some(match level {
                     Level::Lv2 => 1,
                     Level::Lv3 => 2,
