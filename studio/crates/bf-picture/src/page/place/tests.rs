@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
 use bf_barfight::{Play, Turn};
+use bf_core::dmath;
 
 use super::super::camera::to_page;
 use super::super::lit::{World, knee, lamp};
@@ -50,12 +51,12 @@ fn seen(c: [f64; 3]) -> (f64, f64) {
         if v <= 0.04045 {
             v / 12.92
         } else {
-            ((v + 0.055) / 1.055).powf(2.4)
+            dmath::pow((v + 0.055) / 1.055, 2.4)
         }
     });
     let f = |t: f64| {
         if t > 0.008856 {
-            t.cbrt()
+            dmath::pow(t, 1.0 / 3.0)
         } else {
             7.787 * t + 16.0 / 116.0
         }
@@ -63,7 +64,7 @@ fn seen(c: [f64; 3]) -> (f64, f64) {
     let x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
     let y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
     let z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-    (116.0 * y - 16.0, (500.0 * (x - y)).hypot(200.0 * (y - z)))
+    (116.0 * y - 16.0, dmath::hypot(500.0 * (x - y), 200.0 * (y - z)))
 }
 
 /// The share of the blocks of 2 x 2 pixels that differ between the two frames by more than 10 levels in a channel.
@@ -176,7 +177,7 @@ fn nothing_on_the_counter_hides_a_ball_or_the_music() {
                 for i in (0..W * H).filter(|i| stands.at(i % W, i / W).is_some()) {
                     let (x, y) = to_page(d.view, (i % W) as f64 + 0.5, (i / W) as f64 + 0.5);
                     let music = x > RIM && x < PAGE_W - RIM && y > RIM && y < PAGE_H - RIM;
-                    let ball = (w.balls.iter()).find(|b| (b.at.0 - x).hypot(b.at.1 - y) < b.r / d.z());
+                    let ball = (w.balls.iter()).find(|b| dmath::hypot(b.at.0 - x, b.at.1 - y) < b.r / d.z());
                     assert!(
                         !music && ball.is_none(),
                         "{} at {t:.2} s: something of the counter's stands at ({x:.0}, {y:.0}), over {}",

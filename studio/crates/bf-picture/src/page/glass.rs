@@ -630,7 +630,7 @@ pub(crate) fn apart(a: V3, b: V3) -> f64 {
         [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
     };
     let (p, q) = (lab(a), lab(b));
-    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+    p.iter().zip(&q).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt()
 }
 
 /// The side's colour as its glass, its mat and its blows wear it: its own, but a near-black one's lifted until it tells

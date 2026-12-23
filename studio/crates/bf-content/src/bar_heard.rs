@@ -146,7 +146,8 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
         let rest: f64 = whole
             .iter()
             .zip(&own)
-            .map(|(w, o)| (w[0] - o[0]).powi(2) + (w[1] - o[1]).powi(2))
+            .map(|(w, o)| [w[0] - o[0], w[1] - o[1]])
+            .map(|d| d[0] * d[0] + d[1] * d[1])
             .sum();
         (mine > 1e-9 * own.len() as f64).then(|| 10.0 * dmath::log10(mine / rest.max(1e-12)))
     };
