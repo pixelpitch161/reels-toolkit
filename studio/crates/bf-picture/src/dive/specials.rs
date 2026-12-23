@@ -3,15 +3,16 @@
 //! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; the big fans, five of the thing the name says
 //! in a half circle, in [`super::fans`]; a swarm is three comets homing in; a drop falls from the sky onto its marked
 //! square; a giant gathers and blasts; a sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall
-//! its pillars of light; and each trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny
+//! its bank of fog; and each trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny
 //! push that nothing stops, the feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after
 //! a mirror's shimmer. No words: the name is on the LED wall and the banner.
 
 use bf_stagedive::kit::{Form, Own};
 use bf_stagedive::stage::Sq;
 
-use super::fx::{Fx, seg};
-use super::powers::{Fired, Play, Scene};
+use super::fx::{Fx, WHITE, seg};
+use super::pen::mix;
+use super::powers::{Fired, Look, Play, Scene};
 use super::shapes::draw_strike;
 use super::sweeps::{self, GATHER};
 use super::{fans, feats, waves};
@@ -20,6 +21,16 @@ use super::{fans, feats, waves};
 /// mover came onto the square it strikes from ([`Strike::age`]).
 pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     let big = sweeps::own(scene, p.who);
+    // a copy is its own fighter's from its gathering to its end: the copied power's things in the copier's colour
+    let copy = sp.copy.then(|| Play {
+        look: p.look.map(|l| Look {
+            col: big,
+            hi: mix(big, WHITE, 0.5),
+            ..l
+        }),
+        ..p.clone()
+    });
+    let p = copy.as_ref().unwrap_or(p);
     let me = scene.at(p.strikes.first().map_or(Sq::new(0, 0), |s| s.from));
     // the special gathers on the mover until its first strike (from when the mover is on its square), and bursts
     // out as it strikes
@@ -41,12 +52,13 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
             }
         }
         Form::BigRing => {
-            for s in &p.strikes {
+            // (whoever it puts out is struck a beat before the others: it is one ring, down once)
+            for s in p.strikes.iter().take(1) {
                 sweeps::big_ring(fx, scene, p, s, big, s.age(t, 0.7));
             }
         }
         Form::Line => {
-            for s in &p.strikes {
+            for s in p.strikes.iter().take(1) {
                 sweeps::line(fx, scene, p, s, big, s.age(t, 0.0), t);
             }
         }
@@ -103,17 +115,13 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         Form::Freeze => {
             for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                feats::freeze(fx, scene, s, s.age(t, 0.4), t);
+                feats::freeze(fx, scene, p, s, s.age(t, 0.4), t);
             }
         }
         Form::Wall => {
+            // (it only raises its bank and shoves who stands by it: its fighter's own power does not go off)
             for s in &p.strikes {
-                if sp.own == Own::FogBank {
-                    feats::fog(fx, scene, p, s, s.age(t, 0.55), t);
-                } else {
-                    feats::pillars(fx, scene, p, s, s.age(t, 0.2));
-                }
-                draw_strike(fx, scene, p, s, t);
+                feats::fog(fx, scene, p, s, s.age(t, 0.55), t);
             }
         }
         Form::Trick => trick(fx, scene, p, sp.own, t),
@@ -145,12 +153,12 @@ mod tests {
     use super::*;
     use crate::boxlook::Frame;
     use crate::camera::V3;
-    use crate::dive::air::What;
+    use crate::dive::air::{Air, What};
     use crate::dive::fighters::Fighters;
     use crate::dive::fx::along;
     use crate::dive::geo::Geo;
     use crate::dive::powers::look_of;
-    use crate::dive::powers::{Play, Powers};
+    use crate::dive::powers::{Play, Powers, Strike};
     use crate::dive::sheet::Sheet;
     use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_powers, flat_sheet, lit, matches};
     use crate::img::Rgb8;
@@ -290,6 +298,164 @@ mod tests {
                 .collect::<Vec<_>>()
         })
         .collect()
+    }
+
+    /// What the special of `p` alone draws off the boards at `t`, the fighters in `cols`, and that in words to compare (an
+    /// open pane's colour is no number, equal to none).
+    fn special_at(m: &Match, p: &Play, t: f64, cols: &[V3]) -> (Vec<Air>, String) {
+        let geo = Geo::new(m.stage);
+        let fs = Fighters::new(m, &geo);
+        let scene = Scene {
+            geo: &geo,
+            fighters: &fs,
+            colors: cols,
+            rings: cols,
+        };
+        let mut sheet = Sheet::black(&geo);
+        let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+        draw(&mut fx, &scene, p, p.special.expect("a special"), t);
+        let air = fx.done().air;
+        let words = format!("{air:?}");
+        (air, words)
+    }
+
+    /// `p` with its power's look in colours nobody has.
+    fn odd_look(p: &Play) -> Play {
+        let look = p.look.map(|l| Look {
+            col: [3.0, 250.0, 7.0],
+            hi: [9.0, 200.0, 1.0],
+            ..l
+        });
+        Play { look, ..p.clone() }
+    }
+
+    /// A freeze that roots nobody (whom it hits goes over the edge, or it hits nobody) still shoots its beam and bursts
+    /// (review R5, I1).
+    #[test]
+    fn a_freeze_that_roots_nobody_shows() {
+        let plays = plays_of(Form::Freeze);
+        assert!(!plays.is_empty(), "a freeze fires in the fixtures");
+        for (m, p) in plays {
+            for gone in [false, true] {
+                let mut p = p.clone();
+                p.look = None;
+                for s in &mut p.strikes {
+                    s.marked_fighters.clear();
+                    if gone {
+                        s.hits.clear();
+                    }
+                }
+                let cols = vec![[200.0; 3]; m.fighters.len()];
+                let (air, _) = special_at(m, &p, p.strikes[0].t, &cols);
+                let beam = (air.iter()).any(|a| matches!(&a.what, What::Band(b, ..) if b.ink && b.core > 0.4));
+                assert!(beam && air.len() > 20, "{} shapes, nobody hit: {gone}", air.len());
+            }
+        }
+    }
+
+    /// A special's own drawing keeps the one colour of who fires it, whatever its power's look is, and a copy's
+    /// all of it does (review R5, I4); a raised bank of fog blows no horn (I2).
+    #[test]
+    fn a_special_keeps_its_fighters_colour() {
+        let mut seen = 0;
+        let its_push = [
+            Form::TwoPushes,
+            Form::ThreePushes,
+            Form::ManyPushes,
+            Form::Guard,
+            Form::Freeze,
+        ];
+        let own_picture = [Own::Rewind, Own::LightsOut, Own::Unstoppable];
+        let forms = [
+            Form::TwoPushes,
+            Form::BigRing,
+            Form::Line,
+            Form::Wave,
+            Form::EveryEnemy,
+            Form::Swarm,
+            Form::Drop,
+            Form::Giant,
+            Form::BigFan,
+            Form::Chain,
+            Form::Sticky,
+            Form::Wall,
+            Form::Trick,
+        ];
+        for form in forms {
+            for (m, p) in plays_of(form).into_iter().take(6) {
+                let mut p = p;
+                let sp = p.special.as_mut().expect("a special");
+                // (the pushes its own power makes are in that power's colours, but for a copy's)
+                sp.copy |= its_push.contains(&form) || form == Form::Trick && !own_picture.contains(&sp.own);
+                let cols = vec![[210.0, 80.0, 30.0]; m.fighters.len()];
+                for age in [-0.2, 0.0, 0.15] {
+                    let t = p.strikes[0].t + age;
+                    let (own, odd) = (special_at(m, &p, t, &cols).1, special_at(m, &odd_look(&p), t, &cols).1);
+                    assert!(own == odd, "{:?} {age:+}: its power's colour shows", p.special);
+                }
+                if form == Form::Wall {
+                    let t = p.strikes[0].t;
+                    let none = Play {
+                        look: None,
+                        ..p.clone()
+                    };
+                    assert!(
+                        special_at(m, &p, t, &cols).1 == special_at(m, &none, t, &cols).1,
+                        "{:?}: its own power goes off",
+                        p.special
+                    );
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen > 30, "{seen} specials");
+    }
+
+    /// Whoever a big ring or a line puts out is struck a beat before the others: it is drawn once, in one place (review
+    /// R5, I3).
+    #[test]
+    fn one_blow_struck_twice_is_drawn_once() {
+        let mut seen = [0; 2];
+        for (k, form) in [Form::BigRing, Form::Line].into_iter().enumerate() {
+            for (m, p) in plays_of(form) {
+                // all it hits in one strike, then the first of them a beat before the others
+                let mut hits: Vec<_> = p.strikes.iter().flat_map(|s| s.hits.iter().cloned()).collect();
+                if hits.len() < 2 {
+                    continue;
+                }
+                let first = p.strikes[0].clone();
+                let whole = Play {
+                    strikes: vec![Strike {
+                        hits: hits.clone(),
+                        ..first.clone()
+                    }],
+                    ..p.clone()
+                };
+                let rest = hits.split_off(1);
+                let split = Play {
+                    strikes: vec![
+                        Strike { hits, ..first.clone() },
+                        Strike {
+                            t: first.t + p.beat,
+                            hits: rest,
+                            ..first
+                        },
+                    ],
+                    ..p.clone()
+                };
+                let cols = vec![[200.0; 3]; m.fighters.len()];
+                for age in [-0.2, 0.0, p.beat - 0.2, p.beat + 0.1] {
+                    let t = whole.strikes[0].t + age;
+                    assert!(
+                        special_at(m, &whole, t, &cols).1 == special_at(m, &split, t, &cols).1,
+                        "{:?} {age:+.2}: not as one blow",
+                        p.special
+                    );
+                }
+                seen[k] += 1;
+            }
+        }
+        assert!(seen[0] > 0 && seen[1] > 0, "{seen:?} rings and lines that hit two");
     }
 
     /// The powers alone at `t` on a black frame of the whole stage, the fighters in `cols` and their rings in

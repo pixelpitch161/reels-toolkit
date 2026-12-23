@@ -5,6 +5,7 @@ use bf_core::dmath;
 use bf_stagedive::stage::{Dir, Sq};
 
 use super::air::P3;
+use super::feats::feather as loose_feather;
 use super::fx::{
     Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
@@ -1491,7 +1492,7 @@ fn bow_blade(fx: &mut Fx, me: (f64, f64), ang: f64, lines: &Lines, col: V3, hi: 
     );
 }
 
-/// A feather from `root` at angle `a` over its page, `long` and `wide`, its tip rounded.
+/// A feather of a wing, a part of `tool`, from `root` at angle `a` over its page, `long` and `wide`, its tip rounded.
 fn feather(tool: &mut Tool, root: (f64, f64), a: f64, long: f64, wide: f64, col: V3) {
     let (c, s) = (dmath::cos(a), dmath::sin(a));
     let q = |x: f64, y: f64| (root.0 + x * c - y * s, root.1 + x * s + y * c);
@@ -1601,26 +1602,9 @@ fn wings(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
                 let side = 60.0 * (rnd(seed, 2) - 0.5) + 16.0 * dmath::sin(u * 11.0);
                 let at = polar(polar(me, ang, d), ang + dmath::PI / 2.0, side);
                 let h = lerp(MID + 40.0, 6.0, u * u);
-                let mut one = Tool::new(Place::facing(up(at, h), 0.0));
                 let a = dmath::sin(u * 9.0 + seed as f64) * 0.9 + 0.3;
-                let size = 1.0 - ei(seg(u, 0.8, 1.0));
-                // a plume with its quill, lying on the air
-                let (cs, sn) = (dmath::cos(a) * size, dmath::sin(a) * size);
-                let q = |x: f64, y: f64| (x * cs - y * sn, x * sn + y * cs);
-                let c = if i == 0 { hi } else { col };
-                one.slab(
-                    &[
-                        q(-11.0, 0.0),
-                        q(-6.0, 6.0),
-                        q(6.0, 8.0),
-                        q(20.0, 1.0),
-                        q(8.0, -5.0),
-                        q(-5.0, -5.0),
-                    ],
-                    c,
-                )
-                .rod(q(-20.0, -1.0), q(10.0, 1.0), 1.1, mix(col, [70.0, 120.0, 96.0], 0.7));
-                fx.tool(one);
+                let size = 0.55 * (1.0 - ei(seg(u, 0.8, 1.0)));
+                loose_feather(fx, up(at, h), -a, size, if i == 0 { hi } else { col });
             }
         }
         fx.lane(

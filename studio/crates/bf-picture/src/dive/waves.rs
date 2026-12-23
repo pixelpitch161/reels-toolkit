@@ -10,7 +10,7 @@ use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, bump, ei, eo, lerp, polar, se
 use super::lines::{fire, room};
 use super::pen::{INK, hex, mix};
 use super::powers::{Play, Scene, Strike, main_dir};
-use super::skin::{Skin, vivid};
+use super::skin::{Laid, Skin};
 use super::sweeps::{Tones, file, surge, tones};
 use crate::bold::px::rnd;
 use crate::camera::V3;
@@ -151,24 +151,23 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
         return;
     }
     let w = &Wave::new(scene, p, s, age, t);
-    let kit = p.look.map_or(own, |l| vivid(l.col));
     let first = fx.out.air.len();
     match name {
         "PICCOLO" => curtain(fx, w),
         "COMPANY FRONT" => company(fx, w),
         "FLASHOVER" => flashover(fx, w),
         "88 KEYS" => keys(fx, w),
-        "STADIUM ECHO" => echo(fx, w, kit),
-        "ILL WIND" => gale(fx, w, kit),
+        "STADIUM ECHO" => echo(fx, w, own),
+        "ILL WIND" => gale(fx, w, own),
         "RIVER OF TUONELA" => river(fx, w),
         "BAG BURST" => bag_burst(fx, w),
-        "SCREECH" => screech(fx, w, kit),
+        "SCREECH" => screech(fx, w, own),
         "THE ELEPHANT" => elephant(fx, w),
         "47 STRINGS" => harp(fx, w),
-        "UKE-NADO" => spouts(fx, w, kit),
+        "UKE-NADO" => spouts(fx, w, own),
         "BIG STRUM" => strum(fx, w),
         "DRUM ROLL" => drum_roll(fx, w),
-        "WHITE NOISE" => noise(fx, w, kit),
+        "WHITE NOISE" => noise(fx, w, own),
         _ => water(fx, w, &tones(own), 120.0),
     }
     // (it passes over everyone: whose side each is on still shows)
@@ -266,6 +265,7 @@ fn sheet(
         cols: cols.into(),
         a,
         fade: 1.0,
+        laid: Laid::default(),
     };
     if w.across {
         // (all of it is as near)
@@ -1413,6 +1413,64 @@ fn hump(u: f64) -> f64 {
     c * c.max(0.0).sqrt()
 }
 
+/// One ridge of the boards rippling like a drum's skin, its crest `f` along the way and `high`: the boards run along it in
+/// one piece from side to side, bent, light breaking out under its foot in `glow`. It sinks where a ball stands on it.
+fn ripple(fx: &mut Fx, w: &Wave, f: f64, high: f64, glow: V3) {
+    // across it: how far from its crest, 1 at its edge
+    const CUT: [f64; 10] = [-1.0, -0.82, -0.62, -0.42, -0.2, 0.0, 0.2, 0.42, 0.7, 1.0];
+    const HALF: f64 = 40.0;
+    let n = (w.side / 20.0).round() as usize;
+    let lane = |i: usize| w.side * i as f64 / n as f64;
+    let tall: Vec<f64> = (0..=n)
+        .map(|i| {
+            let at = w.point(f, lane(i));
+            let give = (fx.clear.iter())
+                .map(|&((x, y), r)| {
+                    let (dx, dy) = ((x - at.0) / (r + 34.0), (y - at.1) / (r + 34.0));
+                    seg(dmath::hypot(dx, dy), 0.75, 1.5)
+                })
+                .fold(1.0, f64::min);
+            // (never quite level: it runs along it)
+            let run = 1.0 + 0.10 * dmath::sin(0.55 * i as f64 - 16.0 * w.t);
+            high * run * (0.10 + 0.90 * give * give * (3.0 - 2.0 * give))
+        })
+        .collect();
+    let rise = |j: usize| hump(0.5 * CUT[j]);
+    let pts: Vec<Vec<f64>> = (0..=n)
+        .map(|i| {
+            (0..CUT.len())
+                .map(|j| room(fx, w.point(f + HALF * CUT[j], lane(i)), tall[i] * rise(j)))
+                .collect()
+        })
+        .collect();
+    let wood = [hex(0x9c6890), hex(0x7a4a80)];
+    sheet(
+        fx,
+        w,
+        (n, CUT.len()),
+        |i, j| (f + HALF * CUT[j], lane(i), pts[i][j]),
+        |i, j| {
+            // lit from above and a little from the front, by how it slopes there
+            let up = (rise(j + 1) - rise(j)) * tall[i] / (HALF * (CUT[j + 1] - CUT[j]));
+            let toward = if w.across { -up * w.sign } else { 0.0 };
+            let lit = (0.89 + 0.35 * toward) / dmath::hypot(1.0, up);
+            let c = wood[j % 2];
+            if j == if w.across && w.sign < 0.0 { 4 } else { 5 } {
+                hex(0xffe2b4)
+            } else if j == 0 || j + 2 == CUT.len() {
+                glow
+            } else if lit > 0.75 {
+                c
+            } else if lit > 0.45 {
+                mix(c, INK, 0.25)
+            } else {
+                mix(mix(c, INK, 0.55), glow, 0.18)
+            }
+        },
+        1.0,
+    );
+}
+
 /// Rolling shock rings: the boards ripple in three quick ridges, a pair of great sticks drumming on the first.
 fn drum_roll(fx: &mut Fx, w: &Wave) {
     let glow = hex(0xff8a3c);
@@ -1431,17 +1489,12 @@ fn drum_roll(fx: &mut Fx, w: &Wave) {
                 );
             }
         }
-        planks(
-            fx,
-            w,
-            |back| {
-                (0..3)
-                    .map(|k| high * (1.0 - 0.2 * f64::from(k)) * hump((back - 4.0 - 104.0 * f64::from(k)) / 62.0))
-                    .fold(0.0, f64::max)
-            },
-            glow,
-            0.75,
-        );
+        for k in 0..3 {
+            let (f, high) = (w.gone - 4.0 - 104.0 * f64::from(k), high * (1.0 - 0.2 * f64::from(k)));
+            if f > -20.0 {
+                ripple(fx, w, f.min(w.far), high, glow);
+            }
+        }
         for k in 0..3u64 {
             let f = w.gone - 54.0 - 104.0 * k as f64;
             for (i, l) in w.rank(6) {

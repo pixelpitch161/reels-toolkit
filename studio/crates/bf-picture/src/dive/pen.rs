@@ -7,7 +7,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use bf_core::dmath;
 
 use super::runs;
-use crate::bold::px::{self, Surface};
+use crate::bold::px::Surface;
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::Img;
@@ -194,7 +194,7 @@ impl<'a> Pen<'a> {
     /// A line `w` wide with round ends.
     pub fn line(&mut self, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
         let (p, q, w) = (self.v.at(p), self.v.at(q), w * self.v.z);
-        px::line(&mut *self.surface(), p, q, w, col, a);
+        runs::line(&mut *self.surface(), p, q, w, col, a);
     }
 
     /// A filled ellipse of radii `rx` and `ry` round `c`.

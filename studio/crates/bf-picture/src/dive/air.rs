@@ -499,7 +499,7 @@ fn rod(s: &mut impl Surface, pts: &[(f64, f64)], r: (f64, f64), a: f64) {
         for i in 0..steps {
             let (u0, u1) = (f64::from(i) / f64::from(steps), f64::from(i + 1) / f64::from(steps));
             let mid = r.0 + (r.1 - r.0) * (j as f64 + (u0 + u1) / 2.0) / n;
-            px::line(s, along(q[0], q[1], u0), along(q[0], q[1], u1), 2.0 * mid, INK, a);
+            runs::line(s, along(q[0], q[1], u0), along(q[0], q[1], u1), 2.0 * mid, INK, a);
         }
     }
 }
@@ -526,6 +526,15 @@ impl Surface for Shade {
         self.from = (self.from.0.min(x), self.from.1.min(y));
         self.to = (self.to.0.max(x), self.to.1.max(y));
     }
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, _: V3, a: f64) {
+        if from < past {
+            let a = (a * 255.0) as u8;
+            let row = &mut self.dark.row_mut(y as usize)[from as usize..past as usize];
+            row.iter_mut().for_each(|v| *v = (*v).max(a));
+            self.from = (self.from.0.min(from), self.from.1.min(y));
+            self.to = (self.to.0.max(past - 1), self.to.1.max(y));
+        }
+    }
     fn add(&mut self, _: i32, _: i32, _: V3, _: f64) {}
     fn dim(&mut self, _: i32, _: i32, _: f64) {}
     fn grey(&mut self, _: i32, _: i32, _: f64) {}
@@ -538,36 +547,27 @@ pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
     if !air.iter().any(solid) {
         return;
     }
-    sheet.own().raw(|boards| {
-        let (w, h) = boards.size();
-        let mut shade = Shade {
-            dark: Img::new(w, h, 1),
-            from: (w as i32, h as i32),
-            to: (-1, -1),
-        };
-        for a in air {
-            if let What::Body(parts) | What::Passing(parts) = &a.what {
-                parts
-                    .iter()
-                    .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))
-                    .for_each(|p| cast(&mut shade, &p.form));
-            }
-            if let What::Pipe(b, i0, i1) = &a.what {
-                let pts = &b.pts[*i0..=*i1];
-                let of = |i: usize| pts.get(i).map_or(0.0, |p| p.1);
-                let rod = Form::Rod(pts.iter().map(|p| p.0).collect(), of(0), of(pts.len() - 1));
-                cast(&mut shade, &rod);
-            }
+    let (w, h) = sheet.size();
+    let mut shade = Shade {
+        dark: Img::new(w, h, 1),
+        from: (w as i32, h as i32),
+        to: (-1, -1),
+    };
+    for a in air {
+        if let What::Body(parts) | What::Passing(parts) = &a.what {
+            parts
+                .iter()
+                .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))
+                .for_each(|p| cast(&mut shade, &p.form));
         }
-        for y in shade.from.1..=shade.to.1 {
-            for x in shade.from.0..=shade.to.0 {
-                let dark = shade.dark.px(x as usize, y as usize)[0];
-                if dark > 0 {
-                    boards.dim(x, y, 1.0 - f64::from(dark) / 255.0);
-                }
-            }
+        if let What::Pipe(b, i0, i1) = &a.what {
+            let pts = &b.pts[*i0..=*i1];
+            let of = |i: usize| pts.get(i).map_or(0.0, |p| p.1);
+            let rod = Form::Rod(pts.iter().map(|p| p.0).collect(), of(0), of(pts.len() - 1));
+            cast(&mut shade, &rod);
         }
-    });
+    }
+    sheet.shade(&shade.dark, shade.from, shade.to);
 }
 
 /// The shadow of one part: itself, and round it two fainter steps out to its soft edge.
@@ -585,7 +585,7 @@ fn cast(shade: &mut Shade, form: &Form) {
         match form {
             Form::Poly(_) if grown > 0.0 => {
                 for (p, q) in pts.iter().zip(pts.iter().cycle().skip(1)) {
-                    px::line(shade, *p, *q, 2.0 * grown, INK, a);
+                    runs::line(shade, *p, *q, 2.0 * grown, INK, a);
                 }
             }
             Form::Poly(_) => runs::poly(shade, &pts, INK, a),
@@ -746,7 +746,7 @@ fn star(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
         let (r0, r1) = (r * grow * (0.55 + 0.45 * u), r * grow * long * 1.25);
         if r1 > r0 {
             let at = |r: f64| (c.0 + dmath::cos(a) * r, c.1 + dmath::sin(a) * r);
-            px::line(img, at(r0), at(r1), 1.0, mix(col, WHITE, 0.6), 1.0);
+            runs::line(img, at(r0), at(r1), 1.0, mix(col, WHITE, 0.6), 1.0);
         }
     }
     if u < 0.72 {

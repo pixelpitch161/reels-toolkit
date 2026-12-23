@@ -310,6 +310,25 @@ impl Tool {
         self.finish(Finish::Flat)
     }
 
+    /// All of it `k` of its size, round its page's middle.
+    fn shrink(&mut self, k: f64) {
+        let c = self.place.at;
+        let to = |p: &mut P3| *p = (lerp(c.0, p.0, k), lerp(c.1, p.1, k), lerp(c.2, p.2, k));
+        for part in &mut self.parts {
+            match &mut part.form {
+                Form::Poly(pts) => pts.iter_mut().for_each(to),
+                Form::Rod(pts, r0, r1) => {
+                    pts.iter_mut().for_each(to);
+                    (*r0, *r1) = (*r0 * k, *r1 * k);
+                }
+                Form::Dot(p, r) => {
+                    to(p);
+                    *r *= k;
+                }
+            }
+        }
+    }
+
     fn finish(&mut self, finish: Finish) -> &mut Tool {
         if let Some(p) = self.parts.last_mut() {
             p.finish = finish;
@@ -459,9 +478,9 @@ pub struct Fx<'a> {
     pub out: Struck,
     /// Where what is thrown can land.
     ground: Ground,
-    /// Whether solid things ([`Fx::tool`], [`Fx::pipe`]) are drawn: not those of a strike whose play is already winding
-    /// up for its next one ([`super::shapes::draw_strike`]).
-    pub solid: bool,
+    /// How much of their size solid things ([`Fx::tool`], [`Fx::pipe`]) have, 1 to 0: those of a strike whose play is
+    /// already winding up for its next one shrink away ([`super::shapes::draw_strike`]).
+    pub solid: f64,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
 }
@@ -475,7 +494,7 @@ impl<'a> Fx<'a> {
                 side: f64::from(geo.n) * Geo::SQ,
                 open: sheet.open.clone(),
             },
-            solid: true,
+            solid: 1.0,
             sheet,
             clear,
         }
@@ -618,10 +637,14 @@ impl<'a> Fx<'a> {
 
     /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes, and casts a
     /// shadow on the boards under it ([`Fx::done`]).
-    pub fn tool(&mut self, tool: Tool) {
-        if self.solid {
-            self.loose(tool);
+    pub fn tool(&mut self, mut tool: Tool) {
+        if self.solid < 0.1 {
+            return;
         }
+        if self.solid < 1.0 {
+            tool.shrink(self.solid);
+        }
+        self.loose(tool);
     }
 
     /// A solid thing already on its way: drawn whatever its strike does.
@@ -1052,11 +1075,11 @@ impl<'a> Fx<'a> {
     /// [`Fx::band`] is, so it winds round a ball; no ring shows through it and it casts a shadow. `shine` is how much of
     /// its width is a white streak, 0 for wood or rubber.
     pub fn pipe(&mut self, pts: &[(P3, f64)], col: V3, shine: f64) {
-        if !self.solid {
+        if self.solid < 0.1 {
             return;
         }
         let band = Band {
-            pts: pts.into(),
+            pts: pts.iter().map(|&(p, r)| (p, r * self.solid)).collect(),
             col,
             core: shine,
             ink: true,

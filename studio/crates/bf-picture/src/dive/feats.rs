@@ -4,7 +4,7 @@
 //! is in [`super::specials`], and what every push shows on top of them in [`super::push`].
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
+use bf_stagedive::stage::{Dir, Sq};
 
 use super::air::{Band, Dome, P3, Panes};
 use super::fx::{
@@ -12,9 +12,10 @@ use super::fx::{
 };
 use super::geo::Geo;
 use super::pen::{INK, mix};
-use super::powers::{Motif, Play, Scene, Strike, main_dir};
+use super::powers::{Hit, Motif, Play, Scene, Strike, main_dir};
 use super::push::touch;
 use super::rounds::quake;
+use super::sweeps::own;
 use crate::bold::px::rnd;
 use crate::camera::V3;
 
@@ -23,39 +24,6 @@ const FROST: V3 = [206.0, 244.0, 255.0];
 const ICE: V3 = [116.0, 190.0, 240.0];
 /// Dark iron and its lit edge.
 const IRON: V3 = [70.0, 72.0, 88.0];
-
-/// How much colour a colour has, 0 to 1.
-fn chroma(c: V3) -> f64 {
-    let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
-    (hi - lo) / hi.max(1.0)
-}
-
-/// The colour a special of the play `p` burns in: the fighter's own, or its power's where that is the bolder, at its
-/// full strength.
-pub(super) fn burns(scene: &Scene, p: &Play) -> V3 {
-    let own = scene.color(p.who);
-    let look = p.look.map_or(own, |l| {
-        if chroma(l.hi) > chroma(l.col) + 0.3 {
-            l.hi
-        } else {
-            l.col
-        }
-    });
-    let col = if chroma(look) > chroma(own) { look } else { own };
-    let (hi, lo) = (col[0].max(col[1]).max(col[2]), col[0].min(col[1]).min(col[2]));
-    // up to full brightness, and part of what greys it taken out
-    let off = lo * 0.8 * (chroma(col) / 0.35).min(1.0);
-    col.map(|c| (c - off) * 250.0 / (hi - off).max(1.0))
-}
-
-/// `col`, but a violet or a blue as dark to the eye as the boards goes to a light gold: on them it would be lost.
-fn off_boards(col: V3) -> V3 {
-    if col[2] > col[1] + 60.0 && col[0] > 90.0 {
-        mix(col, [244.0, 168.0, 52.0], 0.85)
-    } else {
-        col
-    }
-}
 
 /// Cracks full of light in the boards round `at`, out to `r`, `a` strong.
 fn crater(fx: &mut Fx, at: (f64, f64), r: f64, col: V3, a: f64, seed: u64) {
@@ -115,26 +83,42 @@ pub(super) fn feather(fx: &mut Fx, at: P3, roll: f64, size: f64, col: V3) {
 /// How high a dropped thing starts, how long it falls (seconds), and how high its foot is on a fighter's head.
 const SKY: (f64, f64, f64) = (700.0, 0.34, 82.0);
 
+/// The strike the thing falling on the `i`th marked square of `p` lands with: one a beat, each with the one its own beat
+/// brought.
+fn lands(p: &Play, i: usize) -> Option<&Strike> {
+    let m = p.marked[i];
+    let near = |q: Sq| (q.c - m.c).abs().max((q.r - m.r).abs()) <= 1;
+    let own = p.t_one + i as f64 * p.beat;
+    // what puts someone out is struck a beat early: only by the thing on its own square, or beside that one and
+    // sent straight away from it
+    let its = |h: &Hit| {
+        h.at == m || near(h.at) && !p.marked.contains(&h.at) && h.dir.is_none_or(|d| Dir::of(m, h.at) == Some(d))
+    };
+    let early = |s: &&Strike| {
+        let off = s.t - own;
+        p.marked.len() == 1
+            || (-0.4 * p.beat..0.4 * p.beat).contains(&off)
+            || (-1.2 * p.beat..0.0).contains(&off) && s.hits.iter().any(its)
+    };
+    let rank = |s: &Strike| (!s.hits.iter().any(|h| h.at == m), (s.t - own).abs());
+    (p.strikes.iter())
+        .filter(|s| s.hits.iter().any(|h| near(h.at)))
+        .filter(early)
+        .min_by(|a, b| {
+            let (a, b) = (rank(a), rank(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        })
+}
+
 /// Drop: each marked square is hit from the sky as its push lands: a shadow grows on it, a streak comes down, and
 /// something heavy of the fighter's own slams into the boards.
 pub(super) fn drops(fx: &mut Fx, scene: &Scene, p: &Play, leap: bool, t: f64) {
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     // it aims once the mover is on the square it fires from
     let aim = p.strikes.first().map_or(p.t_start, |s| s.ready.max(p.t_start));
     for (i, &m) in p.marked.iter().enumerate() {
-        let near = |q: Sq| (q.c - m.c).abs().max((q.r - m.r).abs()) <= 1;
-        // one a beat, each with the strike its own beat brought
         let own = p.t_one + i as f64 * p.beat;
-        // (what puts someone out is struck a beat early)
-        let early = |s: &&Strike| p.marked.len() == 1 || (-1.2 * p.beat..0.4 * p.beat).contains(&(s.t - own));
-        let rank = |s: &Strike| (!s.hits.iter().any(|h| h.at == m), (s.t - own).abs());
-        let strike = (p.strikes.iter())
-            .filter(|s| s.hits.iter().any(|h| near(h.at)))
-            .filter(early)
-            .min_by(|a, b| {
-                let (a, b) = (rank(a), rank(b));
-                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
-            });
+        let strike = lands(p, i);
         let land = strike.map_or(own, |s| s.t);
         let unseen = Strike {
             t: land,
@@ -356,6 +340,60 @@ fn heavy(fx: &mut Fx, foot: P3, motif: Option<Motif>, col: V3, tilt: f64, k: f64
             .hot();
             fx.glow((foot.0, foot.1, foot.2), 90.0, col, 0.55);
         }
+        Some(Motif::Embrace) => {
+            // the Cello's SWAN SONG: the swan itself, its wings thrown up, their tips in its fighter's colour
+            let (white, shade) = ([250.0, 248.0, 255.0], [198.0, 206.0, 234.0]);
+            let feathers = [
+                (-60.0, 58.0),
+                (-62.0, 78.0),
+                (-54.0, 97.0),
+                (-40.0, 111.0),
+                (-22.0, 119.0),
+            ];
+            for (dx, root, inner) in [(34.0, 10.0, shade), (0.0, -2.0, white)] {
+                for (x, y) in feathers {
+                    let (r, tip) = (q(root, 34.0), q(x + dx, y));
+                    b.taper(&[r, tip], 5.0 * k, 9.0 * k, mix(inner, col, 0.18)).taper(
+                        &[along(r, tip, 0.84), tip],
+                        7.5 * k,
+                        5.5 * k,
+                        mix(col, WHITE, 0.25),
+                    );
+                }
+                b.slab(
+                    &[
+                        q(root + 16.0, 24.0),
+                        q(root + 8.0, 54.0),
+                        q(dx - 20.0, 98.0),
+                        q(dx - 38.0, 86.0),
+                        q(dx - 42.0, 62.0),
+                        q(root - 20.0, 26.0),
+                    ],
+                    inner,
+                );
+                if dx > 0.0 {
+                    // its body between them, its tail turned up
+                    b.slab(&[q(-34.0, 30.0), q(-66.0, 40.0), q(-56.0, 24.0), q(-36.0, 12.0)], shade)
+                        .oval(q(-2.0, 20.0), 46.0 * k, 20.0 * k, white);
+                }
+            }
+            b.taper(
+                &[
+                    q(30.0, 24.0),
+                    q(48.0, 36.0),
+                    q(50.0, 52.0),
+                    q(40.0, 66.0),
+                    q(40.0, 82.0),
+                    q(50.0, 91.0),
+                ],
+                10.0 * k,
+                7.0 * k,
+                white,
+            )
+            .taper(&[q(56.0, 90.0), q(74.0, 82.0)], 5.0 * k, 2.4 * k, [255.0, 156.0, 48.0])
+            .dot(q(51.0, 91.0), 9.0 * k, white)
+            .dot(q(55.0, 93.0), 2.6 * k, INK);
+        }
         Some(Motif::Swan) => {
             // a flight case, its lid's catches shining
             b.slab(&[q(-56.0, 0.0), q(56.0, 0.0), q(56.0, 66.0), q(-56.0, 66.0)], dark)
@@ -397,7 +435,7 @@ fn heavy(fx: &mut Fx, foot: P3, motif: Option<Motif>, col: V3, tilt: f64, k: f64
 /// The Tenor Sax's STAGE DIVE: it goes up with a trail of its own light and comes down on its marked square, as the strike
 /// lands, as the thing that slams.
 pub(super) fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    let (air, col) = (p.beat / 2.0, burns(scene, p));
+    let (air, col) = (p.beat / 2.0, own(scene, p.who));
     let (Some(&off), Some(&last)) = (s.leapt.first(), s.leapt.last()) else {
         return;
     };
@@ -450,7 +488,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         return;
     }
     let me = scene.at(s.from);
-    let (col, ring) = (off_boards(burns(scene, p)), scene.ring(p.who));
+    let (col, ring) = (own(scene, p.who), scene.ring(p.who));
     let ang = scene.ang(main_dir(p, s));
     let grow = eo(seg(age, -0.6, -0.2));
     // it draws breath, then throws itself forward
@@ -464,8 +502,13 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
     at.1 = at.1.min(me.1 - 30.0).max(6.0);
     let middle = up(at, r * 0.86 + 8.0 * dmath::sin(t * 5.0));
     let a = grow * left;
-    // (it stands behind its mover, however high it towers)
-    let by = ((middle.1 + middle.2 - me.1 - 2.0) / 2.0).max(0.0);
+    // (it stands behind its mover, however high it towers, and behind everyone it would cover: whom it strikes first)
+    let covers = |&&((x, y), ball): &&((f64, f64), f64)| {
+        let down = std::f64::consts::FRAC_1_SQRT_2 * ((y - MID) - (middle.1 - middle.2));
+        dmath::hypot(x - middle.0, down) < r + ball
+    };
+    let last = (fx.clear.iter().filter(covers)).fold(me.1, |y, b| y.min(b.0.1));
+    let by = ((middle.1 + middle.2 - last - 2.0) / 2.0).max(0.0);
     fx.ghost(behind(middle, by), p.who, r, col, 0.8 * a);
     if a > 0.05 {
         // one hard rim round it, so it stands off the night and the boards alike
@@ -486,7 +529,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         );
     }
     fx.glow(middle, 1.1 * r, col, 0.25 * a);
-    fx.lit((at.0, at.1 + 60.0, 150.0), col, 1.1 * a, 240.0);
+    fx.lit((at.0, at.1 + 60.0, 150.0), col, 0.8 * a, 240.0);
     // its ring, huge, over the boards
     let huge = 92.0 + 78.0 * grow;
     if a > 0.0 {
@@ -547,7 +590,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         polar(me, ang, 90.0 + 320.0 * eo(u)),
         260.0,
         col,
-        0.55 * left,
+        0.35 * left,
     );
     for i in 0..8u64 {
         let q = seg(age, 0.0, 0.7);
@@ -565,7 +608,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         col,
         left,
     );
-    fx.flash(up(polar(me, ang, 60.0), 110.0), col, 2.0, 230.0, age);
+    fx.flash(up(polar(me, ang, 60.0), 110.0), col, 1.5, 230.0, age);
 }
 
 /// The Bass Trumpet's SHIELD CHARGE: a great round shield comes up before the mover and drives on the way `ang`.
@@ -661,7 +704,7 @@ fn stuck_at(at: (f64, f64), r: f64, dc: i8) -> P3 {
 /// Sticky: a glowing charge thrown in an arc splats on by the fighter it is meant for, holds it by strings of its own
 /// stuff, and counts: rings close in on it, faster and faster.
 pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let me = scene.at(s.from);
     let Some((on, dir)) = s.stuck else {
         if let Some(h) = s.hits.first() {
@@ -696,7 +739,7 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     let splat = eo(seg(age, 0.0, 0.08));
     let throb = 0.5 + 0.5 * dmath::cos(dmath::TAU * (1.6 * age + 2.6 * age * age));
     let size = (15.0 + 5.0 * throb) * (1.0 + 0.2 * (1.0 - seg(age, 0.0, 0.18)));
-    fx.star(behind(up((to.0, to.1), 26.0), 10.0), 58.0, col, age, 51);
+    fx.star(behind(up((to.0, to.1), 26.0), 10.0), 46.0, col, age, 51);
     for i in 0..5 {
         let an = f64::from(i) * dmath::TAU / 5.0 + 0.4;
         let end = up(polar((to.0, to.1), an, 38.0 * splat), 3.0);
@@ -709,11 +752,22 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     }
     let mut charge = Tool::new(Place::facing((to.0, to.1 + 3.0, 16.0), 0.0));
     charge
-        .dot((0.0, 0.0), size * (0.4 + 0.6 * left), mix(col, WHITE, 0.25 * throb))
-        .dot((-0.3 * size, 0.32 * size), 0.28 * size * left, WHITE);
+        .dot(
+            (0.0, 0.0),
+            size * (0.4 + 0.6 * left),
+            mix(col, INK, 0.35 - 0.15 * throb),
+        )
+        .dot((-0.3 * size, 0.32 * size), 0.18 * size * left, WHITE);
     fx.tool(charge);
-    fx.glow((to.0, to.1, 18.0), 60.0, col, (0.35 + 0.4 * throb) * left);
-    fx.pool((to.0, to.1), 66.0, col, (0.6 + 0.9 * throb) * left);
+    // (its light comes up after the splat: at the blow itself it would wash out the rings under it)
+    let up_to = seg(age, 0.05, 0.2);
+    fx.glow((to.0, to.1, 18.0), 50.0, col, (0.25 + 0.25 * throb) * left * up_to);
+    fx.pool(
+        (to.0, to.1),
+        66.0,
+        col,
+        (0.6 + 0.9 * throb) * left * (0.4 + 0.6 * up_to),
+    );
     // the count: rings of light closing in on it, each sooner than the last
     let beat = (1.6 * age + 2.6 * age * age).fract();
     fx.light()
@@ -721,19 +775,10 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     fx.light()
         .ring((to.0, to.1), 20.0 + 74.0 * (1.0 - beat), 2.0, WHITE, 0.7 * beat * left);
     if age < 0.5 {
-        crackle(fx, (to.0, to.1, 20.0), 34.0, col, 1.0 - 2.0 * age, t);
-        fx.embers(
-            (to.0, to.1, 20.0),
-            way + dmath::PI,
-            age,
-            0.5,
-            10,
-            260.0,
-            mix(col, WHITE, 0.4),
-            9,
-        );
+        crackle(fx, (to.0, to.1, 20.0), 34.0, col, (1.0 - 2.0 * age) * up_to, t);
+        fx.embers((to.0, to.1, 20.0), way + dmath::PI, age, 0.5, 10, 260.0, col, 9);
     }
-    fx.flash((to.0, to.1, 60.0), col, 1.1, 74.0, age);
+    fx.flash((to.0, to.1, 60.0), col, 0.5, 74.0, age);
 }
 
 /// An arm of stuff from `p` to `q` (world points), its radius at each.
@@ -934,18 +979,32 @@ pub(super) fn dome(
     fx.light().ring(at, r + 3.0, 5.0, ring, 0.55 * a * k);
 }
 
-/// Freeze: a beam of frost from the mover to each fighter it roots, the boards white under it.
-pub(super) fn freeze(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
+/// Where a freeze's beams go: to each fighter it roots (with the one that is), or, when it roots nobody (whom it hits goes
+/// over the edge or stands fast), to whom it hits; at nobody at all, two squares ahead.
+fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f64, f64))> {
+    let me = scene.at(s.from);
+    let hit = |f: usize| s.hits.iter().find(|h| h.who == f).map(|h| scene.at(h.at));
+    if !s.marked_fighters.is_empty() {
+        let to = |&f: &usize| (Some(f), hit(f).unwrap_or_else(|| scene.ball(f, t, me)));
+        return s.marked_fighters.iter().map(to).collect();
+    }
+    if !s.hits.is_empty() {
+        return s.hits.iter().map(|h| (Some(h.who), scene.at(h.at))).collect();
+    }
+    vec![(None, scene.ahead(s.from, main_dir(p, s), 2.0))]
+}
+
+/// Freeze: a beam of frost from the mover to each fighter it roots ([`frozen`]), the boards white under it. The block of
+/// ice round one that is rooted is [`ice_block`].
+pub(super) fn freeze(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.4..0.8).contains(&age) {
         return;
     }
     let me = scene.at(s.from);
-    for (n, &f) in s.marked_fighters.iter().enumerate() {
-        let to = (s.hits.iter())
-            .find(|h| h.who == f)
-            .map_or_else(|| scene.ball(f, t, me), |h| scene.at(h.at));
+    for (n, (who, to)) in frozen(scene, p, s, t).into_iter().enumerate() {
         let way = angle(me, to);
-        let end = touch(to, way);
+        // (with nobody there it goes on to where it bursts)
+        let end = if who.is_some() { touch(to, way) } else { up(to, 24.0) };
         let long = (dist(me, (end.0, end.1)) - 40.0).max(1.0);
         let out = eo(seg(age, -0.32, -0.04));
         let left = 1.0 - seg(age, 0.12, 0.34);
@@ -997,7 +1056,7 @@ pub(super) fn freeze(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
                 );
             }
             fx.chips(up(to, 60.0), None, age, 0.7, 10, 260.0, FROST, 21 + n as u64);
-            fx.shock(to, 150.0, seg(age, 0.0, 0.42), ICE);
+            fx.shock(to, 150.0, seg(age, 0.0, 0.42), who.map_or(ICE, |f| scene.ring(f)));
             fx.flash(up(to, 90.0), ICE, 1.5, 130.0, age);
         }
     }
@@ -1144,7 +1203,7 @@ fn spike(fx: &mut Fx, p: (f64, f64), h: f64, lean: f64) {
 /// Swarm: three comets circle the mover once and home in on the enemies nearest it.
 pub(super) fn swarm(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     const LEAD: f64 = 0.7;
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let me = scene.at(s.from);
     let n = s.hits.len().max(1);
     for (i, h) in s.hits.iter().enumerate() {
@@ -1195,7 +1254,7 @@ pub(super) fn swarm(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
             fx.pool((head.0, head.1), 40.0, c, 0.9 * fade);
         }
         if age >= 0.0 {
-            fx.shock(foot, 130.0, seg(age, 0.0, 0.36), c);
+            fx.shock(foot, 130.0, seg(age, 0.0, 0.36), scene.ring(h.who));
             fx.chips(
                 end,
                 Some(way + dmath::PI),
@@ -1250,7 +1309,7 @@ pub(super) fn fog(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
         return;
     }
     let me = scene.at(s.from);
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let grey = [196.0, 204.0, 230.0];
     let a = 1.0 - seg(age, 0.5, 1.0);
     for (i, q) in s.walls.iter().enumerate() {
@@ -1293,67 +1352,6 @@ pub(super) fn fog(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     }
 }
 
-/// Wall: a pillar of light bursts up through each of its squares as it goes up.
-pub(super) fn pillars(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
-    if !(-0.2..0.7).contains(&age) {
-        return;
-    }
-    let col = burns(scene, p);
-    let rise = eo(seg(age, -0.2, 0.05));
-    let left = 1.0 - ei(seg(age, 0.2, 0.7));
-    for (i, q) in s.walls.iter().enumerate() {
-        let at = scene.at(*q);
-        fx.square(*q, col, left);
-        let r = 40.0;
-        let h = 170.0 * rise * (0.4 + 0.6 * left);
-        let c = |x: f64, y: f64, h: f64| (at.0 + x * r, at.1 + y * r, h);
-        let (a, b) = (0.42 * left, 0.30 * left);
-        fx.panes(
-            up((at.0, at.1 + r), 10.0),
-            Panes {
-                edge: vec![
-                    c(-1.0, 1.0, 0.0),
-                    c(1.0, 1.0, 0.0),
-                    c(1.0, 1.0, h),
-                    c(1.0, -1.0, h),
-                    c(-1.0, -1.0, h),
-                    c(-1.0, 1.0, h),
-                ],
-                panes: vec![
-                    (
-                        vec![c(-1.0, 1.0, 0.0), c(1.0, 1.0, 0.0), c(1.0, 1.0, h), c(-1.0, 1.0, h)],
-                        col,
-                        a,
-                    ),
-                    (
-                        vec![c(-0.4, 1.0, 0.0), c(0.4, 1.0, 0.0), c(0.4, 1.0, h), c(-0.4, 1.0, h)],
-                        WHITE,
-                        b,
-                    ),
-                    (
-                        vec![c(-1.0, 1.0, h), c(1.0, 1.0, h), c(1.0, -1.0, h), c(-1.0, -1.0, h)],
-                        mix(col, WHITE, 0.5),
-                        1.4 * a,
-                    ),
-                ],
-                glint: 0.8,
-            },
-        );
-        fx.dust(at, 74.0, seg(age, 0.0, 0.5), i as u64);
-        fx.embers(
-            up(at, 30.0),
-            -dmath::PI / 2.0,
-            age,
-            0.6,
-            5,
-            260.0,
-            mix(col, WHITE, 0.4),
-            i as u64,
-        );
-        fx.glow(up(at, 70.0), 70.0, col, 0.4 * left);
-    }
-}
-
 /// The Turntables' REWIND: a record spins backwards under its mover, and everyone put back runs home along ghosts of
 /// itself, the picture torn into a tape's lines round them.
 pub(super) fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
@@ -1361,7 +1359,7 @@ pub(super) fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64,
     if !(-0.45..run + 0.55).contains(&age) {
         return;
     }
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let me = scene.ball(p.who, t, scene.at(s.from));
     let a = seg(age, -0.45, -0.2) * (1.0 - seg(age, run + 0.15, run + 0.55));
     // the record: black, its grooves, its label, a streak of light going round the wrong way
@@ -1457,7 +1455,7 @@ pub(super) fn lights_out(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: 
     }
     let dark = seg(age, -0.75, -0.55) * (1.0 - seg(age, 0.14, 0.7));
     fx.out.dark = fx.out.dark.max(0.90 * dark);
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let me = scene.at(s.from);
     let Some(h) = s.hits.first() else {
         fx.lit(up(me, 70.0), col, 0.8 * dark, 80.0);
@@ -1500,8 +1498,9 @@ pub(super) fn lights_out(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: 
             260.0,
         );
         fx.glow(end, 130.0, col, 0.7 * left);
-        fx.shock(foot, 250.0, seg(age, 0.0, 0.5), col);
-        fx.shock(foot, 170.0, seg(age, 0.06, 0.5), mix(col, WHITE, 0.5));
+        let ring = scene.ring(h.who);
+        fx.shock(foot, 250.0, seg(age, 0.0, 0.5), ring);
+        fx.shock(foot, 170.0, seg(age, 0.06, 0.5), mix(ring, WHITE, 0.5));
         fx.streaks(
             up(polar(foot, way, 80.0 * eo(seg(age, 0.0, 0.3))), MID),
             way,
@@ -1520,7 +1519,7 @@ pub(super) fn feathers(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f6
     if !(0.0..1.5).contains(&age) {
         return;
     }
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     for &f in &s.marked_fighters {
         let Some((at, _)) = scene.fighters.ball(f, t) else {
             continue;
@@ -1548,7 +1547,7 @@ pub(super) fn feathers(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f6
                 up(at, 6.0 + 96.0 * u),
                 94.0 - 26.0 * u,
                 7.0 * (1.0 - u) + 1.5,
-                mix(col, WHITE, 0.3),
+                scene.ring(f),
                 0.8 * bump(u) * left,
             );
         }
@@ -1563,7 +1562,7 @@ pub(super) fn dart(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
     let Some(h) = s.hits.first() else {
         return;
     };
-    let col = burns(scene, p);
+    let col = own(scene, p.who);
     let (me, foot) = (scene.at(s.from), scene.at(h.at));
     let way = angle(me, foot);
     let end = touch(foot, way);
@@ -1597,7 +1596,7 @@ pub(super) fn dart(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
         // out of all proportion
         let left = 1.0 - seg(age, 0.0, 0.5);
         fx.star(behind(end, 12.0), 96.0, col, age, 81);
-        quake(fx, foot, 215.0, col, age, 83);
+        quake(fx, foot, 215.0, scene.ring(h.who), age, 83);
         for j in 0..4u32 {
             let q = seg(age, -0.06 + 0.05 * f64::from(j), 0.42 + 0.06 * f64::from(j));
             if q > 0.0 && q < 1.0 {
@@ -1735,10 +1734,57 @@ mod tests {
         assert!(at.1 + at.2 < me + MID, "behind the mover's ball: {at:?}");
     }
 
-    /// A colour burns at full strength and keeps its hue; a grey stays a grey.
+    /// Whom the giant towers over stands before it, one farther off than its mover too (review R5, I5).
     #[test]
-    fn a_special_burns_in_colour() {
-        assert!(chroma([250.0, 90.0, 40.0]) > 0.8);
-        assert!(chroma([200.0; 3]) < 1e-9);
+    fn a_giant_covers_nobody() {
+        let (p, _) = shown(Form::Giant, 0.0, |_| true);
+        let m = &matches()[0];
+        let geo = Geo::new(m.stage);
+        let fs = Fighters::new(m, &geo);
+        let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len().max(p.who + 1)];
+        let scene = Scene {
+            geo: &geo,
+            fighters: &fs,
+            colors: &cols,
+            rings: &cols,
+        };
+        let s = &p.strikes[0];
+        let me = scene.at(s.from);
+        let far = ((me.0, me.1 - 95.0), Geo::BALL_R);
+        let mut sheet = Sheet::black(&geo);
+        let mut fx = Fx::new(&mut sheet, &geo, vec![(me, Geo::BALL_R), far]);
+        giant(&mut fx, &scene, &p, s, 0.0, s.t);
+        let ghost = fx.out.air.iter().find(|a| matches!(a.what, What::Ghost(..)));
+        let at = ghost.expect("its ghost").at;
+        assert!(at.1 + at.2 < far.0.1 + MID, "behind that one's ball: {at:?}");
+    }
+
+    /// A thing falling on a square where nobody stands lands on its own beat, not with the blow a beat before that the one
+    /// beside it struck (review R5); with what itself puts out a beat early it lands early.
+    #[test]
+    fn a_dropped_thing_lands_with_its_own_strike() {
+        let (p, _) = shown(Form::Drop, 0.0, |p| p.strikes[0].hits.iter().any(|h| h.dir.is_some()));
+        let hit = |at: Sq, dir: Dir| Hit {
+            at,
+            dir: Some(dir),
+            ..p.strikes[0].hits[0].clone()
+        };
+        let play = |hits: Vec<Hit>| Play {
+            marked: vec![Sq::new(1, 1), Sq::new(3, 1)],
+            strikes: vec![Strike {
+                t: p.t_one,
+                hits,
+                ..Strike::default()
+            }],
+            ..p.clone()
+        };
+        // the one on (2, 1) is sent west, by what fell on (3, 1); or east, by what fell on (1, 1)
+        let (west, east) = (
+            play(vec![hit(Sq::new(2, 1), Dir::W)]),
+            play(vec![hit(Sq::new(2, 1), Dir::E)]),
+        );
+        assert_eq!(lands(&west, 1).map(|s| s.t), Some(p.t_one));
+        assert_eq!(lands(&east, 1).map(|s| s.t), None);
+        assert_eq!(lands(&east, 0).map(|s| s.t), Some(p.t_one));
     }
 }

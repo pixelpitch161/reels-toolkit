@@ -5,6 +5,7 @@ use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
 use super::air::{Band, P3};
+use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Scene, Strike, centre_of};
@@ -803,7 +804,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
         return;
     }
     let me = scene.at(s.from);
-    let at0 = s.hits.first().map_or(me, |h| scene.at(h.at));
+    let at0 = s.hits.iter().find(|h| h.who == w).map_or(me, |h| scene.at(h.at));
     let ang = angle(me, at0);
     let fly = p.beat / 2.0;
     let there = |t: f64| scene.fighters.ball3(w, t).map(|b| b.0);
@@ -1204,18 +1205,8 @@ fn swan(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), on: P3, fly: f64, loo
             }
             let an = (i as f64 + 0.3 * seed as f64) * dmath::TAU / 5.0;
             let sway = 0.5 * dmath::sin(u * 9.0 + i as f64);
-            let mut feather = Tool::new(Place::facing(
-                up(polar(at, an, 40.0 + 62.0 * eo(u)), 20.0 + 74.0 * bump(0.12 + 0.85 * u)),
-                an + sway,
-            ));
-            let z = 1.0 - 0.6 * ei(u);
-            feather.oval((0.0, 0.0), 14.0 * z, 5.0 * z, look.col).rod(
-                (-16.0 * z, 0.0),
-                (8.0 * z, 0.0),
-                1.0,
-                [170.0, 178.0, 206.0],
-            );
-            fx.tool(feather);
+            let spot = up(polar(at, an, 40.0 + 62.0 * eo(u)), 20.0 + 74.0 * bump(0.12 + 0.85 * u));
+            feather(fx, spot, an + sway, 0.5 * (1.0 - 0.6 * ei(u)), look.col);
         }
     }
 }

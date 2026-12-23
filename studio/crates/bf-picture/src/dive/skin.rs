@@ -3,7 +3,7 @@
 //! flat colour; it is drawn like every shape of [`super::air`]: hard pixels, one dark outline round all of it and a
 //! dark crease where one part of it stands before another.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bf_core::dmath;
 
@@ -28,10 +28,31 @@ pub struct Skin {
     pub a: f64,
     /// How much of that is left at its last cut (1: all of it).
     pub fade: f64,
+    /// What it looks like through the view it was last drawn through, for all its stretches (nothing: not yet drawn).
+    pub laid: Laid,
 }
 
-/// Which pane is seen at each pixel of a corner of the picture (0: none).
+/// A [`Skin`] laid out once for all its stretches.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid(Arc<OnceLock<Lie>>);
+
+/// The mesh on the screen: its points, which pane is seen at each pixel, and each pane's rank from the farthest to the
+/// nearest.
+#[derive(Clone, Debug, PartialEq)]
+struct Lie {
+    view: View,
+    size: (usize, usize),
+    pts: Arc<[P3]>,
+    cols: Arc<[V3]>,
+    s: Vec<(f64, f64)>,
+    panes: Panes,
+    rank: Vec<usize>,
+}
+
+/// Which pane is seen at each pixel of a corner of the picture (0: none), its top left at `from`.
+#[derive(Clone, Debug, PartialEq)]
 struct Panes {
+    from: (i32, i32),
     w: usize,
     h: usize,
     id: Vec<u16>,
@@ -39,7 +60,9 @@ struct Panes {
 }
 
 impl Panes {
+    /// The pane at the picture's pixel `(x, y)`.
     fn at(&self, x: i32, y: i32) -> u16 {
+        let (x, y) = (x - self.from.0, y - self.from.1);
         if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h {
             return 0;
         }
@@ -61,37 +84,31 @@ impl Surface for Panes {
     fn grey(&mut self, _: i32, _: i32, _: f64) {}
 }
 
-/// The stretch of `skin` from its cut `i0` to its cut `i1`. The stretches of one skin meet without a seam.
-pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, i1: usize) {
-    let (n, wide) = (skin.across, skin.across.saturating_sub(1));
-    if wide == 0 || skin.a <= 0.0 || skin.pts.len() < 2 * n {
-        return;
-    }
-    let s: Vec<(f64, f64)> = skin.pts.iter().map(|p| view.to_screen(p.0, p.1, p.2)).collect();
-    if s.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
-        return;
-    }
-    // (only where this stretch is)
-    let i1 = i1.min(s.len() / n - 1);
-    if i0 >= i1 {
-        return;
-    }
-    let here = &s[i0 * n..(i1 + 1) * n];
+/// The corner of a picture of `size` that `pts` take up, its top left and its bottom right: a little more than they
+/// need, and a little past the picture, so an edge of it is no edge of theirs.
+fn corner(pts: &[(f64, f64)], size: (usize, usize)) -> Option<((i32, i32), (i32, i32))> {
     let of = |v: fn(&(f64, f64)) -> f64| {
-        here.iter()
+        pts.iter()
             .map(v)
             .fold((f64::MAX, f64::MIN), |b, v| (b.0.min(v), b.1.max(v)))
     };
     let ((xa, xb), (ya, yb)) = (of(|p| p.0), of(|p| p.1));
-    let size = img.size();
     let (x0, y0) = ((xa - 2.0).floor().max(-3.0), (ya - 2.0).floor().max(-3.0));
     let (x1, y1) = (
         (xb + 3.0).ceil().min(size.0 as f64 + 3.0),
         (yb + 3.0).ceil().min(size.1 as f64 + 3.0),
     );
-    if x1 <= x0 || y1 <= y0 {
-        return;
+    (x1 > x0 && y1 > y0).then_some(((x0 as i32, y0 as i32), (x1 as i32, y1 as i32)))
+}
+
+/// `skin` laid out through `view` on a picture of `size`; `None` when none of it is on it.
+fn lay(skin: &Skin, view: &View, size: (usize, usize)) -> Option<Lie> {
+    let (n, wide) = (skin.across, skin.across - 1);
+    let s: Vec<(f64, f64)> = skin.pts.iter().map(|p| view.to_screen(p.0, p.1, p.2)).collect();
+    if s.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+        return None;
     }
+    let (from, to) = corner(&s, size)?;
     // the panes from the farthest to the nearest (the camera looks down at 45 degrees)
     let mut order: Vec<(f64, usize)> = (0..skin.cols.len())
         .filter(|&q| skin.cols[q][0].is_finite())
@@ -105,15 +122,17 @@ pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, 
         })
         .collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (w, h) = ((to.0 - from.0) as usize, (to.1 - from.1) as usize);
     let mut panes = Panes {
-        w: (x1 - x0) as usize,
-        h: (y1 - y0) as usize,
-        id: vec![0; (x1 - x0) as usize * (y1 - y0) as usize],
+        from,
+        w,
+        h,
+        id: vec![0; w * h],
         now: 0,
     };
     for &(_, q) in &order {
         let (i, j) = (q / wide, q % wide);
-        let at = |k: usize| (s[k].0 - x0, s[k].1 - y0);
+        let at = |k: usize| (s[k].0 - f64::from(from.0), s[k].1 - f64::from(from.1));
         let c = [
             at(i * n + j),
             at(i * n + j + 1),
@@ -128,15 +147,54 @@ pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, 
     for (k, &(_, q)) in order.iter().enumerate() {
         rank[q] = k;
     }
+    Some(Lie {
+        view: view.clone(),
+        size,
+        pts: skin.pts.clone(),
+        cols: skin.cols.clone(),
+        s,
+        panes,
+        rank,
+    })
+}
+
+/// The stretch of `skin` from its cut `i0` to its cut `i1`. The stretches of one skin meet without a seam.
+pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, i1: usize) {
+    let (n, wide) = (skin.across, skin.across.saturating_sub(1));
+    if wide == 0 || skin.a <= 0.0 || skin.pts.len() < 2 * n {
+        return;
+    }
+    // (laid out by the first of its stretches that is drawn, for them all; anew when it is no longer that skin or view)
+    let size = img.size();
+    let same = |l: &&Lie| {
+        l.view == *view && l.size == size && Arc::ptr_eq(&l.pts, &skin.pts) && Arc::ptr_eq(&l.cols, &skin.cols)
+    };
+    let mut anew = None;
+    if skin.laid.0.get().is_none() {
+        let Some(lie) = lay(skin, view, size) else { return };
+        let _ = skin.laid.0.set(lie);
+    }
+    let lie = match skin.laid.0.get().filter(same) {
+        Some(lie) => lie,
+        None => {
+            let Some(lie) = lay(skin, view, size) else { return };
+            anew.insert(lie)
+        }
+    };
+    let (panes, rank) = (&lie.panes, &lie.rank);
+    // (only where this stretch is)
+    let i1 = i1.min(lie.s.len() / n - 1);
+    if i0 >= i1 {
+        return;
+    }
+    let Some(((x0, y0), (x1, y1))) = corner(&lie.s[i0 * n..(i1 + 1) * n], size) else {
+        return;
+    };
     let mine = |id: u16| id != 0 && (i0..i1).contains(&((id as usize - 1) / wide));
-    for y in 0..panes.h as i32 {
-        for x in 0..panes.w as i32 {
-            let id = panes.at(x, y);
-            let (ix, iy) = (x0 as i32 + x, y0 as i32 + y);
-            if ix < 0 || iy < 0 {
-                continue;
-            }
-            let round = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| panes.at(x + d.0, y + d.1));
+    for iy in y0.max(0)..y1 {
+        for ix in x0.max(0)..x1 {
+            let id = panes.at(ix, iy);
+            let round = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| panes.at(ix + d.0, iy + d.1));
             // (thinning, it goes away in steps)
             let strong = |id: u16| {
                 let i = (id as usize - 1) / wide;
@@ -201,6 +259,7 @@ mod tests {
             cols: vec![[200.0, 60.0, 90.0]; 16].into(),
             a: 1.0,
             fade: 1.0,
+            laid: Laid::default(),
         }
     }
 
@@ -208,10 +267,29 @@ mod tests {
         let geo = Geo::new(7);
         let view = geo.view((geo.whole().0, geo.whole().1, 1.0), (0.0, 0.0));
         let mut fr = Frame::new([90.0, 80.0, 140.0]);
+        let skin = wall();
         for &(a, b) in parts {
-            draw(&mut fr.pil, &view, &wall(), a, b);
+            draw(&mut fr.pil, &view, &skin, a, b);
         }
         fr.pil.data
+    }
+
+    /// A skin that has been drawn is laid out anew when its points or the view are others.
+    #[test]
+    fn a_changed_skin_is_laid_out_anew() {
+        let geo = Geo::new(7);
+        let near = geo.view((geo.whole().0, geo.whole().1, 1.0), (0.0, 0.0));
+        let far = geo.view((geo.whole().0 + 60.0, geo.whole().1, 1.3), (0.0, 0.0));
+        let shown = |skin: &Skin, view: &View| {
+            let mut fr = Frame::new([90.0, 80.0, 140.0]);
+            draw(&mut fr.pil, view, skin, 0, 8);
+            fr.pil.data
+        };
+        let mut skin = wall();
+        let was = shown(&skin, &near);
+        assert_eq!(shown(&skin, &far), shown(&wall(), &far));
+        skin.pts = skin.pts.iter().map(|p| (p.0, p.1 + 90.0, p.2)).collect();
+        assert_ne!(shown(&skin, &near), was);
     }
 
     /// A skin drawn in stretches is the skin drawn whole, with an outline round it.

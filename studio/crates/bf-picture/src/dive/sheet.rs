@@ -199,6 +199,31 @@ impl Sheet {
         Pen::new(self, v)
     }
 
+    /// Darkens the boards, their colour and their own light, by `dark` (a texel of 255 takes all of it), which has nothing
+    /// outside the texels from `from` to `to`.
+    pub(super) fn shade(&mut self, dark: &Img<u8>, from: (i32, i32), to: (i32, i32)) {
+        // (what each value becomes under each darkness there is: the same as [`Surface::dim`], looked up)
+        let mut under: Vec<Option<Box<[u8; 256]>>> = vec![None; 256];
+        for y in from.1..=to.1 {
+            for x in from.0..=to.0 {
+                let (x, y) = (x as usize, y as usize);
+                let d = dark.px(x, y)[0];
+                if d == 0 {
+                    continue;
+                }
+                let table = under[usize::from(d)].get_or_insert_with(|| {
+                    let k = 1.0 - f64::from(d) / 255.0;
+                    Box::new(std::array::from_fn(|v| (v as f64 * k).clamp(0.0, 255.0) as u8))
+                });
+                for img in [&mut self.alb, &mut self.light] {
+                    for v in img.px_mut(x, y) {
+                        *v = table[usize::from(*v)];
+                    }
+                }
+            }
+        }
+    }
+
     /// Gives the polygon `pts` (floor points) gloss `spec` (0 to 1) with highlight `exponent`.
     pub fn gloss(&mut self, pts: &[(f64, f64)], spec: f64, exponent: f64) {
         struct Set<'a>(&'a mut Img<u8>, [u8; 2]);
