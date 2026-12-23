@@ -154,7 +154,7 @@ pub fn ko_in_window(m: &Match) -> CheckResult {
         );
     };
     let numbers = [("t_ko", t), ("t_ko_landed", landed), ("ko_turn", f64::from(n))];
-    let window = format!("the window from {from:.0} to {to:.0} s");
+    let window = format!("the window from {from} to {to} s");
     let pass = from <= t && t <= to;
     let summary = if pass {
         format!("{WINDOW_TITLE}: the K.O. of turn {n} counts at {t:.2} s, inside {window}.")
@@ -445,6 +445,71 @@ mod tests {
     fn sample() -> Match {
         let ff = FightFile::parse(include_str!("../../../../fights/bar/trumpet_vs_tuba.toml")).expect("the sample");
         bf_content::bar_match(&ff, ff.seed.expect("the sample's seed")).expect("the sample's match")
+    }
+
+    /// A soundtrack as it should be, one ordinary turn, one special and the K.O. in it.
+    fn heard() -> BarHeard {
+        let turn = |n: u32, special: bool, ko: bool| TurnHeard {
+            n,
+            special,
+            ko,
+            through: false,
+            breath: if special || ko { -44.0 } else { -23.0 },
+            blow: if ko { -8.7 } else { -11.0 },
+            lead: Some(4.0),
+        };
+        BarHeard {
+            lufs: -14.0,
+            peak: -1.0,
+            over_band: [Some(3.0), Some(2.5)],
+            turns: vec![turn(1, false, false), turn(2, true, false), turn(3, false, true)],
+            first_second: -13.5,
+            ko_over: 0.8,
+            silence: 0.5,
+            rise: Some(2.4),
+            alike: Some(bf_content::Alike {
+                turns: [1, 2],
+                by: 0.2,
+            }),
+        }
+    }
+
+    /// Every fault of the sound's shape is named by itself, with the turn it is in; none is found where all is well,
+    /// and a call that sounds through its breath on purpose is no fault.
+    #[test]
+    fn each_fault_of_the_sound_is_named() {
+        let well = heard();
+        let aims = [("TRUMPET", 3.0), ("TUBA", 3.0)];
+        for r in [blows(&well), sides(&well, aims), loudness(&well), strikes(&well)] {
+            assert!(r.pass, "{}", r.summary);
+        }
+        type Break = fn(&mut BarHeard);
+        let faults: [(Break, &str); 6] = [
+            (|h| h.turns[0].breath = -18.0, "the blow of turn 1 is only 7.0 dB"),
+            (|h| h.turns[1].breath = -28.0, "the big blow of turn 2 is only 17.0 dB"),
+            (|h| h.ko_over = -1.0, "the K.O. is not the loudest moment"),
+            (|h| h.first_second = -16.0, "the first second is quiet"),
+            (|h| h.silence = 1.4, "it is silent for 1.40 s"),
+            (|h| h.rise = Some(0.7), "only 0.7 dB over the first 15"),
+        ];
+        for (fault, said) in faults {
+            let mut h = heard();
+            fault(&mut h);
+            let r = blows(&h);
+            assert!(!r.pass && r.summary.contains(said), "{}", r.summary);
+        }
+        let mut h = heard();
+        (h.turns[1].breath, h.turns[1].through) = (-15.0, true);
+        assert!(blows(&h).pass, "{}", blows(&h).summary);
+        h.turns[2].lead = Some(-1.5);
+        h.over_band[1] = Some(5.0);
+        let r = sides(&h, aims);
+        assert!(!r.pass && r.summary.contains("turn 3"), "{}", r.summary);
+        assert!(r.summary.contains("the TUBA plays 5.0 dB over the band"), "{}", r.summary);
+        (h.lufs, h.alike) = (-15.1, Some(bf_content::Alike { turns: [1, 3], by: 0.9 }));
+        assert!(!loudness(&h).pass);
+        let r = strikes(&h);
+        assert!(!r.pass && r.summary.contains("turns 1 and 3"), "{}", r.summary);
     }
 
     /// The first hit of a turn's own shot: (turn, hit) indices.

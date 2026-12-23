@@ -1843,12 +1843,13 @@ fn bar_fight_sound() {
 
 /// The checks of a Bar Fight video in order: its page and its sound before the render, its own two, then the
 /// finished file's.
-const BAR_CHECKS: [&str; 14] = [
+const BAR_CHECKS: [&str; 15] = [
     "safezone",
+    "loop_picture",
     "levels",
     "band",
     "loudness",
-    "loop_picture",
+    "strikes",
     "loop_audio",
     "hits_on_grid",
     "ko_in_window",
@@ -1870,7 +1871,7 @@ fn check_names(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// `check` and `render` read a Bar Fight as one (the Bar Fight plan's Task 19). `check --json` runs the eight checks
+/// `check` and `render` read a Bar Fight as one (the Bar Fight plan's Task 19). `check --json` runs the nine checks
 /// of a Bar Fight video on the sample's match, the beat grid and the K.O. window among them; `render --frames` makes
 /// a clip of the sample (its folder holds only the mp4, whose checks all pass). `--rec`, which reads a boxing
 /// recording, is refused for a Bar Fight by both.
@@ -1888,7 +1889,7 @@ fn bar_fight_check_and_clip() {
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
     assert_eq!(v["seed"], 1176, "{v}");
-    assert_eq!(check_names(&v), BAR_CHECKS[..8], "{v}");
+    assert_eq!(check_names(&v), BAR_CHECKS[..9], "{v}");
     let pass = v["checks"]
         .as_array()
         .unwrap()
@@ -1962,7 +1963,7 @@ fn bar_fight_check_and_clip() {
 
 /// The whole video of the sample Bar Fight (the Bar Fight plan's Task 19): `render` makes the folder of a finished
 /// video, with its mp4 (61.01 s), `cover.png` (the line-up card, 1080 x 1920), `caption.txt` and the fight file
-/// naming the seed; the fourteen checks of a Bar Fight video all pass, and the loop's picture, the beat grid and the
+/// naming the seed; the fifteen checks of a Bar Fight video all pass, and the loop's picture, the beat grid and the
 /// K.O. window pass outright, not only noted.
 #[test]
 #[ignore = "a whole 61 s Bar Fight render, about a minute and a half in release: run it by name"]
