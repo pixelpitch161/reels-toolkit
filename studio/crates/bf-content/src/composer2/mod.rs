@@ -19,6 +19,7 @@ pub mod writer;
 
 use bf_core::fightfile::FightFile;
 use bf_core::py::round_half_even;
+use bf_core::show::Show;
 use bf_sound::music::written::{Written, WrittenPart};
 use bf_sound::music::{ComposedPart, MusicCtx};
 
@@ -36,9 +37,14 @@ use crate::personality::personality;
 const SOLO_BARS: usize = 4;
 
 /// How many bars a winner's written solo waits, because the winner has notes of its own there: TROMBONE's second form is
-/// still on the last of its four sad notes (`fighters/trombone/artist_sound.rs`).
-fn solo_waits(name: &str, form: i64) -> usize {
-    usize::from(name == "TROMBONE" && form == 2)
+/// still on the last of its four sad notes (`fighters/trombone/artist_sound.rs`), MARIMBA's has yet to be struck itself
+/// (`fighters/marimba/party_sound.rs`).
+fn solo_waits(name: &str, form: i64, show: &Show) -> usize {
+    match (name, form) {
+        ("TROMBONE", 2) => 1,
+        ("MARIMBA", 2) => crate::fighters::marimba::party_sound::solo_waits(show),
+        _ => 0,
+    }
 }
 
 /// The idiom sheet fighter `name` is written from in a fight of `ff`: its instrument's, unless the fight file pins
@@ -179,7 +185,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)
             let solo = if k == win && sheet.kit().is_none_or(|kit| kit.solo) {
-                let wait = solo_waits(&names[k], ctx.rec.form(k));
+                let wait = solo_waits(&names[k], ctx.rec.form(k), ctx.show);
                 let bar = round_half_even(t_solo / grid.bar) as i64 + wait as i64;
                 let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;
                 let bars = if wait > 0 && room <= wait {
