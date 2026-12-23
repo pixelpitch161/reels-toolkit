@@ -171,6 +171,8 @@ pub(super) struct Scene<'a> {
     pub(super) foe: W2,
     pub(super) me_z: f64,
     pub(super) foe_z: f64,
+    /// The fruit that is on the enemy's head now ([`Pose::fruit`] is the next shot's).
+    pub(super) kind: i64,
     pub(super) pose: Pose,
 }
 

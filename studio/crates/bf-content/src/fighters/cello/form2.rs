@@ -102,6 +102,7 @@ impl Tell {
             foe: foe.p,
             me_z: me.lift,
             foe_z: foe.lift,
+            kind: self.shots.kind(Self::clock(p, f.t)),
             pose: self.poses.at(f.t.min(p.t_ko)),
         }
     }
