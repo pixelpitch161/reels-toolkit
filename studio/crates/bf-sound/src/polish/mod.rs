@@ -463,7 +463,11 @@ fn hold_balance(
 ) -> [f64; 2] {
     let (from, to) = plan.window;
     let band = band(stems, plan);
-    let over = if rides { heard::over_a_band_that_rests } else { heard::over_band };
+    let over = if rides {
+        heard::over_a_band_that_rests
+    } else {
+        heard::over_band
+    };
     let mut held = [0.0; 2];
     for k in 0..2 {
         let (Some(before), Some(x)) = (stands[k], stems.get(&plan.parts[k].bus)) else {

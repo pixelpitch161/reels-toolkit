@@ -3,6 +3,8 @@
 //! the times, for the picture and for this): somebody goes down the row, G F E D C, there is a beat of nothing, then the B,
 //! then two beats in which nothing at all is to be heard.
 
+use std::collections::BTreeSet;
+
 use bf_sound::mix::{Mix, Ride, Sig};
 use bf_sound::music::MusicCtx;
 use bf_sound::synth;
@@ -125,10 +127,17 @@ pub(in crate::fighters::piano::sound) fn last_bar(ctx: &MusicCtx, mix: &mut Mix,
             gain: 0.0,
         },
     ];
-    let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
-    for name in &names {
+    // (Composed: the master does it, so what the enemy still has to play in its own last bar is turned down as well)
+    let foe = ctx.bus_of(&ctx.show.names[1 - k]);
+    let mut names: BTreeSet<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
+    names.extend([foe, "fx".to_string(), "solo".to_string()]);
+    for name in names {
         let from = usize::from(name == "fx");
-        Ride::over(&rides[from..], mix.bus_mut(name));
+        if name != bus && ctx.composed_on() {
+            mix.ride(&name, &rides[from..]);
+        } else {
+            Ride::over(&rides[from..], mix.bus_mut(&name));
+        }
     }
 
     let mut d = Desk::new(ctx, mix, bus);

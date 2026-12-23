@@ -310,6 +310,17 @@ fn top(mix: &Mix, bus: &str, a: f64, z: f64) -> f64 {
         .fold(0.0, |m, v| m.max(v.abs()))
 }
 
+/// The same, as the master turns the bus down.
+fn heard(mix: &Mix, bus: &str, a: f64, z: f64) -> f64 {
+    let mut x = mix.bus(bus).unwrap_or(&[]).to_vec();
+    Ride::over(mix.rides().get(bus).map_or(&[], Vec::as_slice), &mut x);
+    let to = samples_at(z).min(x.len());
+    x[samples_at(a).min(to)..to]
+        .iter()
+        .flatten()
+        .fold(0.0, |m, v| m.max(v.abs()))
+}
+
 /// A band of one steady tone.
 fn with_a_band(show: &Show) -> Mix {
     let mut mix = Mix::new(show.grid.dur + 4.0);
@@ -336,9 +347,7 @@ fn it_plays_and_it_does_not() {
         }
         for q in [4.5, 40.5] {
             assert!(top(&mix, &own, at(q), at(q) + 0.2) < 0.01, "{arrangement}: beat {q}");
-            let rides = mix.rides().get("band").into_iter().flatten();
-            let ride = rides.fold(1.0f64, |g, r| g.min(r.at(at(q))));
-            let band = top(&mix, "band", at(q), at(q) + 0.05) / loud * ride;
+            let band = heard(&mix, "band", at(q), at(q) + 0.05) / loud;
             assert!(band < 1e-6, "{arrangement}: beat {q}: {band}");
         }
         assert!(
@@ -447,8 +456,14 @@ fn nobody_takes_the_a_from_it() {
 #[test]
 fn the_last_note_comes_out_of_silence() {
     let mut kinds = Vec::new();
-    for (k, busy) in [(0, false), (0, true), (1, false), (1, true)] {
-        let (rec, ff) = fight(k, 2, "composed", busy);
+    for (k, busy, arrangement) in [
+        (0, false, "composed"),
+        (0, true, "composed"),
+        (1, false, "composed"),
+        (1, true, "composed"),
+        (1, true, "classic"),
+    ] {
+        let (rec, ff) = fight(k, 2, arrangement, busy);
         let show = Show::new(&rec, &ff).unwrap();
         let b = SoundBuild::new(&show, &rec, &ff).unwrap();
         let part = PianoSound::new(k);
@@ -463,16 +478,14 @@ fn the_last_note_comes_out_of_silence() {
         let e = ending::Ending::of(&show, &rec.events, k);
         kinds.push(e.kind);
         let way = e.way();
-        let silent = [(e.at(-0.9), e.at(-0.1))];
-        for (a, z) in silent {
-            for bus in ["band", "fx", own.as_str()] {
-                // (the B before it rings to its end)
-                assert!(top(&mix, bus, a, z) < 0.03, "{:?}: {bus}", e.kind);
-            }
+        for bus in ["band", "fx", own.as_str()] {
+            // (the B before it rings to its end)
+            let left = heard(&mix, bus, e.at(-0.9), e.at(-0.1));
+            assert!(left < 0.03, "{:?}: {bus} {left}", e.kind);
         }
         assert!(way.iter().all(|w| w.0 < 0.0) && way.len() > 3, "{:?}: {way:?}", e.kind);
         assert!(top(&mix, &own, e.a, e.a + 0.2) > 0.2, "{:?}", e.kind);
-        assert!(top(&mix, "band", e.at(0.5), e.at(1.0)) > 0.9 * loud, "{:?}", e.kind);
+        assert!(heard(&mix, "band", e.at(0.5), e.at(1.0)) > 0.9 * loud, "{:?}", e.kind);
         assert!(mix.bus("fx").unwrap().iter().flatten().all(|v| v.is_finite()));
     }
     for kind in [
