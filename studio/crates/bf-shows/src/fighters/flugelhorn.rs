@@ -866,8 +866,13 @@ fn sunk(fx: &mut Fx, s: &Strike) {
 
 /// When she takes off again, in beats.
 const LEAVES: f64 = 3.3;
-/// What she looks like high up over the lamp, where its light does not reach her: as dark as the page she comes down on.
-const GLOOM: Col = hex(0x9c8f8a);
+/// When she drops out of the dark over the lamp, in beats, how high over the ball that is (out of the picture), and when the
+/// lamp's light begins to reach her.
+const DROPS: f64 = -1.0;
+const HIGH: f64 = 18.0;
+const LIT: f64 = -0.62;
+/// What she looks like till then: as dark as the room. Only her eyes glow.
+const GLOOM: Col = hex(0x2c1f33);
 
 fn take_wing(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -878,16 +883,17 @@ fn take_wing(fx: &mut Fx, s: &Strike) {
     if s.b < 0.0 {
         circles(fx, s, c);
     }
-    let falls = s.on(-0.5, 0.0);
+    let falls = s.on(DROPS, 0.0);
     if falls <= 0.0 || s.b > LEAVES + 1.0 {
         return;
     }
     let rises = ei(s.on(LEAVES, LEAVES + 0.95));
     let fluffed = 0.05 * bump(s.on(0.9, 1.3)) + 0.02 * sin(s.b * PI);
-    let at = (c.0, c.1 - 6.5 * (1.0 - eo(falls)).powi(2) - 7.0 * rises);
+    let far = 1.0 - falls;
+    let at = (c.0, c.1 - HIGH * far * far * (0.6 + 0.4 * far) - 7.0 * rises);
     let sits = falls >= 1.0 && rises <= 0.0;
     let o = Owl {
-        k: (lerp(2.3, 1.0, eo(falls)) + 1.6 * rises) * (1.0 + fluffed),
+        k: (1.0 + 1.4 * far * far + 1.6 * rises) * (1.0 + fluffed),
         open: 1.0 - 0.94 * eio(s.on(0.55, 1.0)) * (1.0 - eo(s.on(LEAVES - 0.35, LEAVES - 0.05))),
         beat: if s.b > LEAVES - 0.1 {
             sin((s.b - LEAVES) * TAU * 1.6)
@@ -902,7 +908,7 @@ fn take_wing(fx: &mut Fx, s: &Strike) {
             .into_iter()
             .fold(0.0, f64::max),
         lean: 0.09 * sin(s.b * TAU * 2.0) * s.on(1.0, 1.1) * (1.0 - s.on(1.4, 1.5)),
-        dusk: 0.85 * (1.0 - s.on(-0.5, -0.1)),
+        dusk: 1.0 - eio(s.on(LIT, -0.05)),
     };
     owl(fx, up(at, if sits { LOW - 0.1 } else { MID + 2.0 }), &o);
     if sits && on_ball {
@@ -1014,7 +1020,7 @@ fn shadow(fx: &mut Fx, at: P, k: f64, roll: f64, a: f64) {
 
 /// How the owl holds herself: her size `k`, how far her wings are `open` and where they are in their `beat`, which way she
 /// `look`s (an angle: 0 at us, half a turn away), how `puzzled` she tilts her head, how far her eyes are shut by a `blink`,
-/// how far she `lean`s, and how much of her is still in the `dusk` over the lamp.
+/// how far she `lean`s, and how much of her but her eyes is still in the `dusk` over the lamp.
 struct Owl {
     k: f64,
     open: f64,
@@ -1100,6 +1106,8 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
         )
     };
     t.oval(hc, 1.44, 1.2, DOWN);
+    t.tint(GLOOM, o.dusk);
+    let dusky = |c: Col| mix(c, GLOOM, o.dusk);
     let ring_ = |r: f64, at: P, squeeze: f64| -> Vec<P> {
         (0..14)
             .map(|i| {
@@ -1114,7 +1122,7 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
         let (x, near) = (1.34 * sin(a), cos(a));
         if near > 0.12 {
             let q = 0.35 + 0.65 * near;
-            t.slab(&ring_(0.62, (x, 0.02), q), mix(DOWN, BARS, 0.4)).flat();
+            t.slab(&ring_(0.62, (x, 0.02), q), dusky(mix(DOWN, BARS, 0.4))).flat();
             t.slab(&ring_(0.42, (x, 0.04), q), INK).flat();
             t.slab(&ring_(0.35, (x, 0.04), q), GOLD).flat();
             t.slab(&ring_(0.2, (x, 0.04 - 0.1 * (o.puzzled.abs() * 2.0).min(1.0)), q), INK)
@@ -1132,7 +1140,7 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
                         lid(low - 0.05),
                         on(x - w, low),
                     ],
-                    mix(DOWN, BARS, 0.25),
+                    dusky(mix(DOWN, BARS, 0.25)),
                 )
                 .flat();
             }
@@ -1141,7 +1149,7 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
     let (x, near) = (1.4 * sin(o.look), cos(o.look));
     if near > 0.05 {
         let w = 0.2 * (0.4 + 0.6 * near);
-        t.slab(&[on(x - w, -0.04), on(x + w, -0.04), on(x, -0.56)], HORN);
+        t.slab(&[on(x - w, -0.04), on(x + w, -0.04), on(x, -0.56)], dusky(HORN));
     } else {
         // the back of her head
         for (x, y) in [
@@ -1156,12 +1164,11 @@ fn owl(fx: &mut Fx, at: P3, o: &Owl) {
                 &[on(x - 0.13, y + 0.07), on(x, y - 0.07), on(x + 0.13, y + 0.07)],
                 0.08 * k,
                 0.08 * k,
-                BARS,
+                dusky(BARS),
             )
             .flat();
         }
     }
-    t.tint(GLOOM, o.dusk);
     fx.tool(t);
 }
 
