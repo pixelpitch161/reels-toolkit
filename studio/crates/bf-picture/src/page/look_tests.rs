@@ -31,9 +31,7 @@ use super::relief::Relief;
 use super::shots::{form_of, head_px, trick_of};
 use super::specials::{self, Fall, sights};
 use super::tests::{MATCHES, TEMPOS, art, luma, name, on_every_core, picture_of, play, play_with, printed};
-use super::{
-    BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, ShotLook, cam_at, paper, picture_time, shot_look, shot_pos,
-};
+use super::{BarArt, BarPicture, Draw, MOOD, Mood, ShotLook, cam_at, paper, picture_time, shot_look, shot_pos};
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 
@@ -52,7 +50,8 @@ fn first_aim(pic: &BarPicture) -> f64 {
         - 1e-3
 }
 
-/// The median luma of the screen pixels of `img` whose middles lie on the page's rectangle through `view`, below row 190.
+/// How light the lit part of the page is on `img`: the luma that a tenth of the screen pixels reach whose middles lie on
+/// the page's rectangle through `view`, below row 190.
 fn page_stats(img: &Rgb8, view: (f64, f64, f64)) -> f64 {
     let mut lumas = Vec::new();
     for y in 190..H {
@@ -66,8 +65,11 @@ fn page_stats(img: &Rgb8, view: (f64, f64, f64)) -> f64 {
     }
     assert!(lumas.len() > 1000, "{} pixels of the page below row 190", lumas.len());
     lumas.sort_by(f64::total_cmp);
-    lumas[lumas.len() / 2]
+    lumas[lumas.len() * 9 / 10]
 }
+
+/// The least luma of the bare paper as printed: its colour's is 216, and age and the grain take a little of it.
+const BARE: f64 = 192.0;
 
 /// Whether the page point (`x`, `y`) has bare paper round it within `r` on `printed`, the page as printed through
 /// `view`: every pixel there the paper, at most a faint fibre on it (no staff line, clef or note).
@@ -82,7 +84,7 @@ fn bare(printed: &Rgb8, view: (f64, f64, f64), x: f64, y: f64, r: f64) -> bool {
         (cy - reach).floor().max(0.0) as usize,
         ((cy + reach).ceil() as usize).min(H),
     );
-    x1 > x0 && y1 > y0 && (y0..y1).all(|sy| (x0..x1).all(|sx| luma(printed.px(sx, sy)) >= 215.0))
+    x1 > x0 && y1 > y0 && (y0..y1).all(|sy| (x0..x1).all(|sx| luma(printed.px(sx, sy)) >= BARE))
 }
 
 #[test]
@@ -295,7 +297,7 @@ fn notes_cast_their_shadows_away_from_the_key() {
             for sx in (cx - reach) as usize..=(cx + reach) as usize {
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
                 // bare paper as printed: no ink, staff line or clef
-                if head.contains(x, y) || luma(printed.px(sx, sy)) < 215.0 {
+                if head.contains(x, y) || luma(printed.px(sx, sy)) < BARE {
                     continue;
                 }
                 let past = (edge.iter())
@@ -370,8 +372,8 @@ fn written_cover_rises_on_its_time() {
             }
         }
     }
-    // MATCHES write 19 pieces, 9 of them where nothing stood near an eighth before
-    assert!(rose >= 15 && bare >= 6, "{rose} pieces written, {bare} on bare paper");
+    // MATCHES write 14 pieces, 7 of them where nothing stood near an eighth before
+    assert!(rose >= 10 && bare >= 5, "{rose} pieces written, {bare} on bare paper");
 }
 
 #[test]
@@ -491,46 +493,31 @@ fn landed(pic: &BarPicture) -> f64 {
 }
 
 /// The sample's first match on a bare page (its printed cover taken off: the paper with its staves and clefs, no ink),
-/// lit by `mood`, its ball 0 moved to the page point `at`.
-fn bare_page(mood: Mood, at: (f64, f64)) -> BarPicture {
+/// its ball 0 moved to the page point `at`.
+fn bare_page(at: (f64, f64)) -> BarPicture {
     let mut m = MATCHES[0].clone();
     m.cover.clear();
     (m.balls[0].x, m.balls[0].y) = at;
-    picture_of(Arc::new(m), BarArt { mood, ..art(30) })
+    picture_of(Arc::new(m), art(30))
 }
 
 #[test]
 fn a_ball_casts_its_shadow_away_from_the_key() {
-    // a ball on bare paper (between two staves) at z 1.0, mood A: in the ring from rp + 1 to 1.3 rp px round its
-    // middle, the quarter away from the key (down and right) is >= 5 levels darker than the quarter toward it
-    let (x, y) = (360.0, 150.0);
-    assert!(!paper::near_a_line(x, y, 1.3 * drawn_r(1.0) + 2.0));
-    let pic = bare_page(MOOD_A, (x, y));
-    let (p, view) = (landed(&pic), (x, y, 1.0));
-    let img = pic.draw(p, view).0;
-    let key = World::new(&Draw { pic: &pic, p, view }, None).key;
-    let (ax, ay) = unit(x - key[0], y - key[1]);
-    assert!(
-        ax > 0.0 && ay > 0.0,
-        "the key at {key:?} is not up and left of the ball"
-    );
-    let rp = drawn_r(view.2);
-    let (cx, cy) = to_screen(view, x, y);
+    // a ball at z 1.0: in the ring from rp + 1 to 1.3 rp px round its middle, the ball darkens the quarter away from
+    // the key by >= 5 levels more than the quarter toward it
+    let (px, (ax, ay)) = ball_shade((360.0, 150.0), 1.0, false);
+    let rp = drawn_r(1.0);
     let (mut away, mut toward) = (Vec::new(), Vec::new());
-    let reach = 1.3 * rp + 1.0;
-    for sy in (cy - reach) as usize..=(cy + reach) as usize {
-        for sx in (cx - reach) as usize..=(cx + reach) as usize {
-            let (dx, dy) = (sx as f64 + 0.5 - cx, sy as f64 + 0.5 - cy);
-            let d = (dx * dx + dy * dy).sqrt();
-            if !(rp + 1.0..=1.3 * rp).contains(&d) {
-                continue;
-            }
-            let along = (dx * ax + dy * ay) / d;
-            if along >= std::f64::consts::FRAC_1_SQRT_2 {
-                away.push(luma(img.px(sx, sy)));
-            } else if along <= -std::f64::consts::FRAC_1_SQRT_2 {
-                toward.push(luma(img.px(sx, sy)));
-            }
+    for ((dx, dy), dark) in px {
+        let d = dmath::hypot(dx, dy);
+        if !(rp + 1.0..=1.3 * rp).contains(&d) {
+            continue;
+        }
+        let along = (dx * ax + dy * ay) / d;
+        if along >= std::f64::consts::FRAC_1_SQRT_2 {
+            away.push(dark);
+        } else if along <= -std::f64::consts::FRAC_1_SQRT_2 {
+            toward.push(dark);
         }
     }
     assert!(
@@ -541,8 +528,8 @@ fn a_ball_casts_its_shadow_away_from_the_key() {
     );
     let (shaded, lit) = (mean(&away), mean(&toward));
     assert!(
-        shaded <= lit - 5.0,
-        "round the ball: {shaded:.1} on its quarter away from the key, {lit:.1} on its quarter toward it"
+        shaded >= lit + 5.0,
+        "away from the key the ball takes {shaded:.1}, toward it {lit:.1}"
     );
 }
 
@@ -550,12 +537,12 @@ fn a_ball_casts_its_shadow_away_from_the_key() {
 /// of luma).
 type Shaded = ((f64, f64), f64);
 
-/// What a ball standing on bare paper ([`bare_page`]) at the page point `at` takes off the lit page in `mood`, seen
-/// through a view on it at the zoom `z`, the key moved right over it if `under`: each screen pixel within 2.5 drawn
+/// What a ball standing on bare paper ([`bare_page`]) at the page point `at` takes off the lit page, seen through
+/// a view on it at the zoom `z`, the key moved right over it if `under`: each screen pixel within 2.5 drawn
 /// radii of its middle, as its offset from the middle (px) and how much darker the backdrop is there with the ball than
 /// with no ball (levels of luma); and the direction away from the key on the screen (none under it).
-fn ball_shade(mood: Mood, at: (f64, f64), z: f64, under: bool) -> (Vec<Shaded>, (f64, f64)) {
-    let pic = bare_page(mood, at);
+fn ball_shade(at: (f64, f64), z: f64, under: bool) -> (Vec<Shaded>, (f64, f64)) {
+    let pic = bare_page(at);
     let (p, view) = (landed(&pic), (at.0, at.1, z));
     let d = Draw { pic: &pic, p, view };
     let backdrop = |ball: bool| {
@@ -606,7 +593,7 @@ fn darkness_centre(px: &[Shaded], keep: impl Fn(f64) -> bool) -> (f64, f64) {
 
 #[test]
 fn the_shadow_stays_close_under_the_ball() {
-    // the owner's 17:36Z note: in both moods, for a ball on bare paper at each page corner (60 units in), the page's
+    // the owner's 17:36Z note: for a ball on bare paper at each page corner (60 units in), the page's
     // middle and the page's middle with the key right over it, at z 0.5, 1.0 and 1.8, the ball's shade (paper with the
     // ball minus paper without it):
     // - all of it (the backdrop draws no ball over it): its darkness-weighted centre lies within 0.3 drawn radii of
@@ -625,44 +612,41 @@ fn the_shadow_stays_close_under_the_ball() {
     ];
     let mut wrong = Vec::new();
     let mut cases = 0;
-    for mood in [MOOD_A, MOOD_B] {
-        for (at, under) in spots
-            .iter()
-            .map(|&at| (at, false))
-            .chain([((PAGE_W / 2.0, PAGE_H / 2.0), true)])
-        {
-            for z in [0.5, 1.0, 1.8] {
-                let (px, (ax, ay)) = ball_shade(mood, at, z, under);
-                let rp = drawn_r(z);
-                let along = |(cx, cy): (f64, f64)| (cx * ax + cy * ay) / rp;
-                let all = darkness_centre(&px, |_| true);
-                let shows = darkness_centre(&px, |d| d > rp);
-                let dark = |keep: &dyn Fn(f64) -> bool| -> f64 {
-                    (px.iter())
-                        .filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt()))
-                        .map(|&(_, dark)| dark)
-                        .sum()
-                };
-                let near = dark(&|d| d > rp && d <= 1.5 * rp) / dark(&|d| d > rp);
-                let off = (all.0 * all.0 + all.1 * all.1).sqrt() / rp;
-                let away = under || (along(all) > 0.0 && along(shows) > 0.0);
-                if off > 0.3 || !away || near < 0.85 {
-                    wrong.push(format!(
-                        "{} {at:?}{} z {z}: its centre {off:.3} radii off ({:.3} away), what shows {:.3} away, {:.0}% \
-                         of it near the ball",
-                        mood.tag,
-                        if under { " under the key" } else { "" },
-                        along(all),
-                        along(shows),
-                        100.0 * near
-                    ));
-                }
-                cases += 1;
+    for (at, under) in spots
+        .iter()
+        .map(|&at| (at, false))
+        .chain([((PAGE_W / 2.0, PAGE_H / 2.0), true)])
+    {
+        for z in [0.5, 1.0, 1.8] {
+            let (px, (ax, ay)) = ball_shade(at, z, under);
+            let rp = drawn_r(z);
+            let along = |(cx, cy): (f64, f64)| (cx * ax + cy * ay) / rp;
+            let all = darkness_centre(&px, |_| true);
+            let shows = darkness_centre(&px, |d| d > rp);
+            let dark = |keep: &dyn Fn(f64) -> bool| -> f64 {
+                (px.iter())
+                    .filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt()))
+                    .map(|&(_, dark)| dark)
+                    .sum()
+            };
+            let near = dark(&|d| d > rp && d <= 1.5 * rp) / dark(&|d| d > rp);
+            let off = (all.0 * all.0 + all.1 * all.1).sqrt() / rp;
+            let away = under || (along(all) > 0.0 && along(shows) > 0.0);
+            if off > 0.3 || !away || near < 0.85 {
+                wrong.push(format!(
+                    "{at:?}{} z {z}: its centre {off:.3} radii off ({:.3} away), what shows {:.3} away, {:.0}% \
+                     of it near the ball",
+                    if under { " under the key" } else { "" },
+                    along(all),
+                    along(shows),
+                    100.0 * near
+                ));
             }
+            cases += 1;
         }
     }
     assert!(
-        cases == 36 && wrong.is_empty(),
+        cases == 18 && wrong.is_empty(),
         "{} of {cases}: {}",
         wrong.len(),
         wrong.join("; ")
@@ -822,7 +806,7 @@ fn a_head_never_burns_the_paper() {
     let m = trumpet_tuba();
     let (_, p, head, _) = mid_flight(&m, Side::A);
     let view = (head.0, head.1, 1.0);
-    for mood in [MOOD_A, MOOD_B] {
+    for mood in [MOOD] {
         let pic = picture_of(m.clone(), BarArt { mood, ..art(30) });
         let d = Draw { pic: &pic, p, view };
         let mut w = World::new(&d, None);
@@ -841,7 +825,7 @@ fn a_head_never_burns_the_paper() {
         for sy in 0..H {
             for sx in 0..W {
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                if !((0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)) || luma(printed.px(sx, sy)) < 215.0 {
+                if !((0.0..PAGE_W).contains(&x) && (0.0..PAGE_H).contains(&y)) || luma(printed.px(sx, sy)) < BARE {
                     continue;
                 }
                 let (before, after) = (luma_f(&dark, sx, sy), luma_f(&lit, sx, sy));
@@ -857,12 +841,10 @@ fn a_head_never_burns_the_paper() {
             }
         }
         assert!(paper > 20_000, "{}: {paper} pixels of paper", mood.tag);
-        if mood.tag == "B" {
-            assert!(
-                lifted >= 40.0,
-                "B: the paper in the dark lifted by {lifted:.1} at the most"
-            );
-        }
+        assert!(
+            lifted >= 40.0,
+            "the paper in the dark lifted by {lifted:.1} at the most"
+        );
     }
 }
 
@@ -879,7 +861,7 @@ fn glow_k_scales_each_light_once() {
         let pic = picture_of(
             m.clone(),
             BarArt {
-                mood: Mood { glow_k, ..MOOD_A },
+                mood: Mood { glow_k, ..MOOD },
                 ..art(30)
             },
         );
@@ -955,8 +937,8 @@ fn lights_out_dims_without_a_flash() {
     // aim to a beat after it is gone: none at first, whole in the middle, none at last, and from one frame to the next
     // never more than the steepest step of an ease over three beats. Then the frames drawn where something starts or
     // changes the fastest: round its aim, halfway in, from its one to the end of its hit stop, and halfway out. The
-    // mean luma of each is within 8 levels of that of the frame before; and the page's median luma just before the
-    // one, at full dark, is at most 0.4 of its median just before the aim. (A frame is a function of its time, so each
+    // mean luma of each is within 8 levels of that of the frame before; and the luma of the page's lit part just before
+    // the one, at full dark, is at most 0.4 of what it is just before the aim. (A frame is a function of its time, so each
     // is drawn once and serves both rates: every other frame at 60 fps is one at 30)
     let (m, k) = fast_lights_out();
     let turn = &m.turns[k];
@@ -1015,11 +997,12 @@ fn lights_out_dims_without_a_flash() {
             }
         }
     }
-    let median = |(t, img): &(f64, Rgb8)| page_stats(img, pic.camera(*t));
-    let (before, full) = (median(&aim[0]), median(&one[0]));
+    let lit = |(t, img): &(f64, Rgb8)| page_stats(img, pic.camera(*t));
+    let (before, full) = (lit(&aim[0]), lit(&one[0]));
+    // (its lightest tenth is the balls' mats, which stay half as light: what they show must be read, `glass_lamp`)
     assert!(
-        full <= 0.4 * before,
-        "the page's median luma {full:.1} at full dark, {before:.1} before it"
+        full <= 0.5 * before,
+        "the lit page's luma {full:.1} at full dark, {before:.1} before it"
     );
 }
 
@@ -1580,4 +1563,3 @@ fn no_ko_of_the_sample_flashes() {
         assert!(worst(by) <= 8.0 && by.iter().all(|b| b.3 < 0.25), "{what}: {by:.2?}");
     }
 }
-
