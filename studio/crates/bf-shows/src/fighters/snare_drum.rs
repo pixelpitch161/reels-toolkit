@@ -35,7 +35,7 @@ pub const SHOW: Show = Show {
         ..Hit::FULL.in_col(PINK)
     }),
     low: Act::new(buzz_roll).marks(sawn_out).hit(Hit {
-        star: 0.45,
+        star: 0.0,
         light: 0.25,
         dust: 0.0,
         ..Hit::FULL.in_col(PINK)
@@ -675,15 +675,15 @@ fn trunk(fx: &mut Fx, s: &Strike, c: P, far: f64) {
 fn tiptoe(fx: &mut Fx, s: &Strike, stands: P, shoulder: P, dir: f64, far: f64, c: P) {
     const W: f64 = 0.15;
     const TALL: f64 = 2.1;
-    let peep = bump(s.on(-4.0, -3.35));
-    if s.b < -3.35 {
-        // out from behind the ball, and back at once
+    let peep = bump(s.on(-4.0, -3.4));
+    if s.b < -3.45 {
+        // out from behind the ball, and back at once (and as it is gone behind it, it stands beside it)
         let an = -PI / 2.0 - dir * 0.9;
         stick(fx, s.me, polar(s.me, an, 0.7 + 1.2 * peep), LOW, W);
         return;
     }
     let start = (s.me.0 - dir * 1.3, s.me.1 + 0.5);
-    let out = pop(s.on(-3.35, -3.1));
+    let out = pop(s.on(-3.55, -3.25));
     let run = s.on(-3.0, -0.32) * 9.0;
     let hop = run.fract();
     let (mut foot, mut lift, mut lean) = (
@@ -1217,6 +1217,10 @@ fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out
 fn buzz_roll(fx: &mut Fx, s: &Strike) {
     let k = cut(s);
     let r = k.r - 0.95;
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        // (the shared star of a special has a frame of ink behind it: a flash)
+        fx.star(up(q.rim, MID + 1.0), 1.0, PINK, q.now, s.seed + q.i as u64);
+    }
     fx.no_ring();
     rolls(fx, s, r);
     // the piece of page inside: it shakes as it is cut round, then hangs by nothing; then it drops

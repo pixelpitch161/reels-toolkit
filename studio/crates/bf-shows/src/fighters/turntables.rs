@@ -25,8 +25,8 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(the_record).hit(SAWN),
-    lv2: Act::new(scratch).marks(scratched).hit(SAWN),
-    lv3: Act::new(rewind).marks(stamped).hit(SAWN),
+    lv2: Act::new(scratch).marks(scratched).hit(Hit { star: 0.0, ..SAWN }),
+    lv3: Act::new(rewind).marks(stamped).hit(Hit { star: 0.0, ..SAWN }),
     low: Act::new(bass_drop).marks(grooves).hit(Hit {
         star: 0.0,
         light: 0.8,
@@ -515,6 +515,10 @@ fn scratching(s: &Strike) -> f64 {
 fn scratch(fx: &mut Fx, s: &Strike) {
     let c = s.blows.first().map_or(s.to, |b| b.at);
     let hue = s.blows.first().map_or(ACID, |b| colour(s, b, Some(ACID)));
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        // (the shared star of a special has a frame of ink behind it: a flash)
+        fx.star(up(q.rim, MID + 1.0), 1.3, hue, q.now, s.seed + q.i as u64);
+    }
     let turned = scratching(s);
     // it slides in over the page from the shooter, and the enemy hops on; at the end it is whipped out from under it like
     // a cloth from a laid table
@@ -1092,7 +1096,8 @@ const FISH: f64 = 1.3;
 fn bass_drop(fx: &mut Fx, s: &Strike) {
     let c = s.spot();
     fx.no_ring();
-    fx.dim(0.58 * eio(s.on(-4.0, -1.8)) * (1.0 - eio(seg(s.age, 0.0, 0.95))));
+    // (the light comes back late and slowly: the picture runs at twice its pace after its standstill)
+    fx.dim(0.58 * eio(s.on(-4.0, -1.8)) * (1.0 - eio(seg(s.age, 0.1, 1.5))));
     climb(fx, s, c);
     // the light left in the silence stands on the enemy
     let hush = eio(s.on(-2.2, -1.5)) * (1.0 - eo(seg(s.age, 0.0, 0.3)));
