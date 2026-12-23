@@ -8,8 +8,8 @@
 //!   mallet falls for it, the second does not.
 //! - LV3, DEAD STROKE (freeze): a sloth. It comes down the line at great speed and with no expression, lays its mallet on
 //!   the enemy ever so softly, and goes to sleep hugging it for its next turn.
-//! - LOW, FIVE OCTAVES (fan): the enemy's half of the page is a rainbow toy xylophone; a giant mallet runs up it and comes
-//!   down, and every ball it hits is thrown up and plays its bar as it lands.
+//! - LOW, FIVE OCTAVES (fan, over all): the enemy's half of the page is a rainbow toy xylophone; a giant mallet bounces
+//!   up it, a chord a blow, and all of them are thrown up, come down on their bars and are thrown up again.
 //!
 //! From Boxing: only the mallets, their purple yarn and the rosewood. New: the rest.
 
@@ -42,7 +42,7 @@ pub const SHOW: Show = Show {
         ..Hit::SOFT.in_col(YARN_HI)
     }),
     low: Act::new(five_octaves).hit(Hit {
-        star: 0.55,
+        star: 0.0,
         light: 0.3,
         dust: 0.0,
         ..Hit::FULL.in_col(AMBER)
@@ -1148,12 +1148,6 @@ impl Toy {
     }
 }
 
-/// The beats the ball `j` of those thrown up comes down on: one after the other, so that they play a tune.
-fn falls(j: usize) -> [f64; 3] {
-    let t = 1.0 + 0.5 * (j % 5) as f64 + 0.25 * (j / 5) as f64;
-    [t, t + 0.5, t + 0.75]
-}
-
 /// LOW.
 fn five_octaves(fx: &mut Fx, s: &Strike) {
     let toy = Toy::of(s);
@@ -1173,14 +1167,16 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
         .fold((f64::MIN, 0.0), |m, q| if q.0 > m.0 { q } else { m })
         .1;
     let slam = (free, toy.row(i0));
-    // when each bar sounds
-    let run = |i: usize| 0.3 + 0.1 * i as f64;
-    let blows: Vec<_> = s
-        .blows
-        .iter()
-        .enumerate()
-        .map(|(j, q)| (toy.under(q.at), falls(j), q.popped))
-        .collect();
+    // the beats it strikes on, a few bars further up each time; and then it runs all the way down
+    let mut beats: Vec<f64> = s.blows.iter().map(|q| 0.5 * q.slot as f64).collect();
+    beats.dedup();
+    if beats.is_empty() {
+        beats = vec![0.0, 0.5, 1.0, 1.5];
+    }
+    let last = beats.len() - 1;
+    let end = beats[last];
+    let bar = |k: usize| i0 + (k * (n - 1) + last / 2) / last.max(1);
+    let run = |i: usize| end + 0.3 + 0.1 * (n - 1 - i) as f64;
     // its two rails
     let slid = |i: usize| {
         1.0 - eo(s.on(toy.comes(i), toy.comes(i) + 0.5)) + ei(s.on(3.1 + 0.1 * i as f64, 3.6 + 0.1 * i as f64))
@@ -1208,51 +1204,67 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
         let (x0, x1) = toy.ends(i);
         let (y, l) = (toy.row(i), 0.5 * (x1 - x0));
         let x = toy.mid + toy.dir * 0.5 * (x0 + x1) + away(i);
-        // it sounds as the mallet runs over it, as it comes down, and under every ball that lands on it
+        // it sounds under every blow, the near ones after it like a wave, and as the mallet runs over it
         let mut lit = fade(s.since(run(i)), 0.34);
-        let far = (i as f64 - i0 as f64).abs();
-        let hit = s.since(0.05 * far);
-        lit += fade(hit, 0.35);
         let mut h = 0.42 - 0.2 * fade(s.since(run(i)), 0.14);
-        h += (0.9 - 0.1 * far) * bump(seg(hit, 0.0, 0.2)) + 0.16 * ring((hit - 0.2).max(0.0), 5.0, 0.3);
-        for (at, beats, popped) in &blows {
-            if *at == i && !popped {
-                for (j, &beat) in beats.iter().enumerate() {
-                    lit += fade(s.since(beat), 0.35) / (1.0 + 0.5 * j as f64);
-                    h -= 0.26 * fade(s.since(beat), 0.14) / (1.0 + j as f64);
-                }
+        for (k, &t) in beats.iter().enumerate() {
+            let far = bar(k).abs_diff(i) as f64;
+            let hit = s.since(t + 0.05 * far);
+            lit += fade(hit, 0.35) / (1.0 + 0.25 * far);
+            h += (0.9 - 0.12 * far).max(0.0) * bump(seg(hit, 0.0, 0.2));
+            if k == last {
+                h += 0.16 * ring((hit - 0.2).max(0.0), 5.0, 0.3);
             }
+        }
+        // and under every ball that comes down on it
+        for q in s.blows.iter().filter(|q| toy.under(q.at) == i && q.landed()) {
+            lit += fade(q.age, 0.35);
+            h -= 0.26 * fade(q.age, 0.14);
         }
         toy_bar(fx, (x, y, h.max(0.14)), l, 0.4 * toy.step, col, lit.min(1.0));
     }
-    // the balls: they bob as the run goes by under them, and those that are hit are thrown up
+    // the balls: thrown up by every blow, down on the next one, and after the last one high up and over
     for o in &s.foes {
-        let i = toy.under(o.at);
-        let struck = s.blows.iter().position(|q| q.ball == o.ball);
-        let bob = 0.35 * bump(s.on(run(i), run(i) + 0.4));
-        let pose = match struck {
-            Some(j) if b >= 0.0 => {
-                if s.blows[j].popped || s.blows[j].shielded {
-                    continue;
-                }
-                let f = falls(j);
-                let high = 5.0 + 0.8 * f[0];
-                let lift = high * bump(s.on(0.0, f[0])) + 2.0 * bump(s.on(f[0], f[1])) + 0.6 * bump(s.on(f[1], f[2]));
-                let since = f.iter().map(|&t| s.since(t)).filter(|&t| t >= 0.0).fold(9.0, f64::min);
+        let own: Vec<_> = s.blows.iter().filter(|q| q.ball == o.ball && q.landed()).collect();
+        let Some(&q) = own.last() else {
+            // (one that nothing hits hops along)
+            let hop = beats.iter().map(|&t| bump(s.on(t + 0.03, t + 0.4))).sum::<f64>();
+            fx.pose(
+                o.ball,
                 Pose {
-                    lift,
-                    squash: -0.26 * fade(since, 0.13) - 0.3 * fade(s.age, 0.1),
-                    way: PI / 2.0,
-                    roll: 360.0 * s.dir() * eo(s.on(0.0, f[0])),
+                    lift: 0.6 * hop,
                     ..Pose::REST
-                }
-            }
-            _ => Pose {
-                lift: bob + 0.6 * bump(s.on(0.03, 0.4)),
+                },
+            );
+            continue;
+        };
+        if q.popped || q.shielded {
+            continue;
+        }
+        let t0 = 0.5 * q.slot as f64;
+        let next = s.blows.iter().find(|p| p.ball == o.ball && p.slot > q.slot);
+        let t1 = next.map_or(t0 + 1.25, |p| 0.5 * p.slot as f64);
+        let (v, again) = (s.on(t0, t1), s.on(t1, t1 + 0.45));
+        let high = if next.is_some() {
+            1.9 + 0.35 * own.len() as f64
+        } else {
+            5.4
+        };
+        let turn = if next.is_some() { 0.0 } else { 360.0 * eio(v) };
+        let sway = if own.len() % 2 == 0 { 14.0 } else { -14.0 };
+        fx.pose(
+            o.ball,
+            Pose {
+                lift: high * bump(v) + 0.8 * bump(again),
+                squash: -0.28 * fade(s.since(t0), 0.1) - 0.22 * fade(s.since(t1), 0.12) * f64::from(b >= t1),
+                way: PI / 2.0,
+                roll: s.dir() * (turn + sway * bump(v)),
                 ..Pose::REST
             },
-        };
-        fx.pose(o.ball, pose);
+        );
+    }
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        fx.star(up(q.at, LOW), 1.5, YARN_HI, q.now, s.seed + q.i as u64);
     }
     // the giant mallet
     let from = if s.side == 0 { PI } else { 0.0 };
@@ -1260,33 +1272,43 @@ fn five_octaves(fx: &mut Fx, s: &Strike) {
     let up_bars = |i: f64| (free + 0.12 * toy.dir * i, toy.low - toy.step * i);
     let me = (s.me.0 - 0.4 * toy.dir, s.me.1 - 2.4);
     let top = n as f64 - 1.0;
-    let keys = [
+    let mut keys = vec![
         (-3.9, (me.0 - 5.0 * toy.dir, me.1 + 1.0), 0.0, 6.0),
         (-3.35, me, 0.0, 3.4),
         (-2.5, (me.0, me.1 - 0.3), 0.0, 3.8),
         (-1.5, (me.0 - 0.9 * toy.dir, me.1 - 0.8), 0.0, 5.0),
         (-0.55, (slam.0 - 0.5 * toy.dir, slam.1 - 2.2), 0.0, 8.0),
         (-0.2, (slam.0 - 0.3 * toy.dir, slam.1 - 1.6), 0.0, 8.6),
-        (0.0, slam, 0.0, 1.6),
-        (0.2, slam, 0.0, 1.6),
-        (0.3, up_bars(0.0), 0.0, 1.1),
-        (1.0, up_bars(top), 0.0, 1.1),
-        (1.6, (free - 7.0 * toy.dir, toy.row(n - 1) - 2.5), 0.0, 8.0),
     ];
+    for (k, &t) in beats.iter().enumerate() {
+        // down on the bar, a moment there, and up again on the way to the next
+        let on = up_bars(bar(k) as f64);
+        keys.extend([(t, on, 0.0, 1.6), (t + 0.1, on, 0.0, 1.6)]);
+        if k < last {
+            let to = up_bars(0.5 * (bar(k) + bar(k + 1)) as f64);
+            keys.push((t + 0.3, (to.0 - 0.3 * toy.dir, to.1 - 0.9), 0.0, 5.2));
+        }
+    }
+    let (from_top, to_low) = (run(n - 1), run(0));
+    keys.extend([
+        (from_top, up_bars(top), 0.0, 1.1),
+        (to_low, up_bars(0.0), 0.0, 1.1),
+        (to_low + 0.6, (free - 7.0 * toy.dir, toy.row(0) + 1.5), 0.0, 8.0),
+    ]);
     if b > keys[0].0 && b < keys[keys.len() - 1].0 {
         let (mut p, _, mut h) = keyed(b, &keys);
-        if (0.3..1.0).contains(&b) {
-            // over the bars it runs evenly, and hops from one to the next
-            let u = s.on(0.3, 1.0) * top;
+        if (from_top..to_low).contains(&b) {
+            // down over the bars it runs evenly, and hops from one to the next, lower than the balls it has thrown up
+            let u = (1.0 - s.on(from_top, to_low)) * top;
             p = up_bars(u);
-            // (lower than the balls it has thrown up)
             h = 1.05 + 0.5 * bump(u.fract());
         }
         let twirl = TAU * eio(s.on(-3.2, -2.5)) * toy.dir;
         mallet(fx, up(p, h), tilt + twirl, 14.0, 1.45);
     }
-    if s.age >= 0.0 {
-        fx.shock(slam, 5.5, s.on(0.0, 0.9), CORD);
+    for (k, &t) in beats.iter().enumerate().filter(|q| b >= *q.1) {
+        let wide = if k == 0 || k == last { 5.5 } else { 3.5 };
+        fx.shock(up_bars(bar(k) as f64), wide, s.on(t, t + 0.9), CORD);
     }
 }
 

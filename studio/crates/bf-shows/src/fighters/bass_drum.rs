@@ -1,14 +1,14 @@
 //! BASS DRUM's show ([`Show`]): its four attacks as Bar Fight's page draws them. A drum kit's bass drum is called the
 //! kick, so it kicks: football, with one orange boot on a striped sock and nobody in the sock.
 //!
-//! - Ordinary, Steamroller (straight, dig): it shoots a football low over the grass, and the enemy goes into the goal
+//! - Ordinary, Kick drum (straight, dig): it shoots a football low over the grass, and the enemy goes into the goal
 //!   that stands behind it; the net bulges and throws it back.
-//! - LV2, HEARTBEAT (2 shots): a sliding tackle, studs first; then a mole in dark glasses comes up out of its hill, blows
+//! - LV2, FOUL PLAY (2 shots): a sliding tackle, studs first; then a mole in dark glasses comes up out of its hill, blows
 //!   its whistle, and slaps the yellow card on the one that was fouled.
-//! - LV3, DRUM ROLL (wave): the boots dribble the ball in and out between the enemies and off every one of them, and then
+//! - LV3, DRIBBLE (wave): the boots dribble the ball in and out between the enemies and off every one of them, and then
 //!   step on it.
-//! - LOW, 1812 OVERTURE (crash): four kick-ups with the enemy and a volley: it flies at us, splat, on the inside of the
-//!   screen, squeaks down it and drops off.
+//! - LOW, SUDDEN DEATH (crash, walks): kick-ups with the enemies, as many as there are, in the air all at once; and then
+//!   a volley: the last one flies at us, splat, on the inside of the screen, squeaks down it and drops off.
 //!
 //! From Boxing: its new world there (the boot, the goal, the mole, the splat). New: what they do here.
 
@@ -187,7 +187,7 @@ fn football(fx: &mut Fx, at: P3, way: f64, turned: f64, r: f64) {
     fx.tool(t);
 }
 
-// ---- Steamroller: a goal
+// ---- Kick drum: a goal
 
 /// How far behind the enemy the goal's line is, how deep its net and how wide it is to each side.
 const LINE: f64 = 1.7;
@@ -363,7 +363,7 @@ fn pitch(fx: &mut Fx, s: &Strike) {
     );
 }
 
-// ---- HEARTBEAT: a foul, and the referee
+// ---- FOUL PLAY: a foul, and the referee
 
 /// Where the mole comes up: beyond the enemy, a little down the page.
 fn hill(s: &Strike, c: P) -> P {
@@ -659,7 +659,7 @@ fn molehill(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- DRUM ROLL: a dribble
+// ---- DRIBBLE: in and out, and off every one of them
 
 /// The way the ball takes: past every enemy it hits, on that enemy's beat.
 struct Dribble {
@@ -774,7 +774,7 @@ fn dribble(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- 1812 OVERTURE: kick-ups
+// ---- SUDDEN DEATH: kick-ups
 
 /// How big the boot is that does them.
 const BIG: f64 = 1.2;
@@ -783,37 +783,29 @@ const BIG: f64 = 1.2;
 fn kick_ups(fx: &mut Fx, s: &Strike) {
     let b = s.b;
     let dir = s.dir();
-    let c = s.blows.first().map_or(s.to, |q| q.at);
-    let ball = s.blows.first().map(|q| q.ball);
-    let mut beats: Vec<f64> = s.blows.iter().filter(|q| Some(q.ball) == ball).map(beat_of).collect();
-    if beats.is_empty() {
-        beats = vec![0.0, 0.5, 1.0, 1.5, 2.0];
+    // its kicks, when and where: each falls on the nearest other enemy that still stands
+    let mut kicks: Vec<(f64, P)> = s.blows.iter().map(|q| (beat_of(q), q.at)).collect();
+    if kicks.is_empty() {
+        kicks = (0..5).map(|i| (0.5 * f64::from(i), s.to)).collect();
     }
-    let pops = s
-        .blows
-        .iter()
-        .find(|q| q.popped && Some(q.ball) == ball)
-        .map_or(99.0, beat_of);
-    let domed = s.blows.iter().any(|q| q.shielded && Some(q.ball) == ball);
-    let volley = beats[beats.len() - 1];
-    // where the boot stands so that the enemy lies on its toe
-    let stand = (c.0 - 1.5 * BIG * dir, c.1 + 1.85);
-    let start = (s.me.0 + 1.6 * dir, s.me.1 - 0.7);
+    let last = kicks.len() - 1;
+    // where the boot stands so that the one it kicks lies on its toe
+    let stand = |c: P| (c.0 - 1.5 * BIG * dir, c.1 + 1.85);
+    let (start, first) = ((s.me.0 + 1.6 * dir, s.me.1 - 0.7), stand(kicks[0].1));
     // it hops over on its one leg, having tapped its toe for a while
     let hops = 4.0;
     let u = s.on(-2.35, -0.4);
     let hop = bump((hops * u).fract());
     let tap = if b < -2.4 { bump((2.0 * b).rem_euclid(1.0)) } else { 0.0 };
     let show = pop(s.on(-3.9, -3.5)) - ei(s.on(3.7, 4.2));
-    let mut at = along(start, stand, u);
+    let mut at = along(start, first, u);
     at.1 -= 1.5 * hop + 0.05;
     let mut roll = -0.32 * tap + 0.25 * hop * sin(TAU * hops * u);
-    // every kick: down, and a flick of the toe
-    for (i, &t) in beats.iter().enumerate() {
-        let big = i == beats.len() - 1;
+    for (i, &(t, c)) in kicks.iter().enumerate() {
+        // every kick: down, and a flick of the toe
         let dips = bump(seg(b, t - 0.3, t));
         let flick = eo(seg(b, t - 0.07, t + 0.05)) - eio(seg(b, t + 0.08, t + 0.34));
-        if big && beats.len() > 1 {
+        if i == last && last > 0 {
             // the volley: all the way back, and all the way through
             let back = eio(seg(b, t - 0.42, t - 0.12)) - ei(seg(b, t - 0.12, t));
             let through = eo(seg(b, t, t + 0.22)) - eio(seg(b, t + 0.6, t + 1.1));
@@ -825,41 +817,62 @@ fn kick_ups(fx: &mut Fx, s: &Strike) {
             roll += 0.28 * dips - 0.6 * flick;
             at.1 += 0.22 * dips - 0.5 * flick;
         }
+        // and in one hop over to the next one, which is on its way down
+        if let Some(&(t1, to)) = kicks.get(i + 1) {
+            let v = eio(seg(b, t + 0.08, t1 - 0.05));
+            let far = dist(c, to);
+            at.0 += (to.0 - c.0) * v;
+            at.1 += (to.1 - c.1) * v - (0.3 * far).min(1.7) * bump(v);
+            roll += 0.5 * (far / 6.0).min(1.0) * bump(v);
+        }
     }
     // (under the balls: the enemy lies on the toe, and when it bursts nothing stands before it)
     boot(fx, up(at, MID - 0.3), dir, roll, BIG * show, 2.7);
     if u > 0.0 && u < 1.0 {
         let land = (hops * u).floor() / hops;
-        let q = along(start, stand, land);
+        let q = along(start, first, land);
         fx.dust((q.0, q.1 + 1.0), 1.0, (hops * u).fract(), s.seed + (hops * u) as u64);
     }
     stars(fx, s, 1.5, |q| (q.at.0, q.at.1 + 0.95));
-    let (Some(ball), true) = (ball, b >= 0.0 && b < pops && !domed) else {
-        return;
-    };
-    // the enemy, up and down
-    let k = beats.partition_point(|&t| t <= b).max(1) - 1;
-    let t0 = beats[k];
-    let since = s.since(t0);
-    if k + 1 < beats.len() {
-        let t1 = beats[k + 1];
-        let u = seg(b, t0, t1);
-        let high = [2.1, 2.3, 2.6, 3.3][k.min(3)] * ((t1 - t0) / 0.5).min(1.6);
-        let sway = [0.3, -0.35, 0.3, 0.0][k.min(3)] * bump(u);
+    // the enemies: each is in the air until the boot is back under it
+    for (i, q) in s.blows.iter().enumerate() {
+        let t0 = beat_of(q);
+        let next = s.blows[i + 1..].iter().find(|o| o.ball == q.ball).map(beat_of);
+        if b < t0 || next.is_some_and(|t1| b >= t1) || q.popped || q.shielded {
+            continue;
+        }
+        if i == last {
+            at_us(fx, s, q, t0);
+            continue;
+        }
+        // (one that is not kicked again comes down by itself, and bounces once)
+        let t1 = next.unwrap_or(t0 + 1.0);
+        let v = seg(b, t0, t1);
+        let again = if next.is_some() {
+            0.0
+        } else {
+            bump(seg(b, t1, t1 + 0.4))
+        };
+        let high = [2.1, 2.3, 2.6, 3.3][i.min(3)] * ((t1 - t0) / 0.5).min(1.6);
+        let sway = [0.3, -0.35, 0.3, 0.0][i.min(3)] * bump(v);
+        let turns = if i % 2 == 0 { 360.0 } else { -360.0 };
         fx.pose(
-            ball,
+            q.ball,
             Pose {
-                off: (dir * sway, -high * 4.0 * u * (1.0 - u)),
-                lift: 0.8 * bump(u),
-                squash: -0.26 * fade(since, 0.09),
+                off: (dir * sway, -high * 4.0 * v * (1.0 - v) - 0.5 * again),
+                lift: 0.8 * bump(v),
+                squash: -0.26 * fade(s.since(t0), 0.09) - 0.2 * fade(s.since(t1), 0.12) * f64::from(b >= t1),
                 way: PI / 2.0,
-                roll: dir * 360.0 * (k as f64 + u) * if k % 2 == 0 { 1.0 } else { -1.0 },
+                roll: dir * turns * v,
                 ..Pose::REST
             },
         );
-        return;
     }
-    // at us
+}
+
+/// The volley on the beat `volley`: the one it hits flies at us, onto the glass of the screen.
+fn at_us(fx: &mut Fx, s: &Strike, q: &Blow, volley: f64) {
+    let (b, c, dir) = (s.b, q.at, s.dir());
     let splat = volley + 0.34;
     let drops = splat + 1.05;
     let near = ei(seg(b, volley, splat));
@@ -869,7 +882,7 @@ fn kick_ups(fx: &mut Fx, s: &Strike) {
     let size = lerp(lerp(1.0, 2.75, near), 1.0, falls);
     let on_glass = b >= splat && b < drops;
     fx.pose(
-        ball,
+        q.ball,
         Pose {
             off: (
                 0.3 * dir * near * (1.0 - falls),
@@ -930,17 +943,14 @@ fn kick_ups(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// What the LOW leaves: the prints of its studs round the place.
+/// What the LOW leaves: a print of its studs by each one it kicked.
 fn studs(fx: &mut Fx, s: &Strike) {
-    let c = s.blows.first().map_or(s.to, |q| q.at);
     let dir = s.dir();
-    if !fx.seen(c, 4.0) {
-        return;
-    }
     let col = mix(INK, EARTH_LO, 0.5);
-    for i in 0..5u64 {
-        let u = seg(s.b, 0.5 * i as f64, 0.5 * i as f64 + 0.2);
-        if u <= 0.0 {
+    for q in &s.blows {
+        let (i, c) = (q.i as u64, q.at);
+        let u = seg(s.b, beat_of(q), beat_of(q) + 0.2);
+        if u <= 0.0 || !fx.seen(c, 4.0) {
             continue;
         }
         let o = (
