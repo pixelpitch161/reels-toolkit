@@ -1279,23 +1279,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Tenor Sax (Saxes): Crowd pleaser, a volley
+    // Tenor Sax (Saxes): Finders keepers, steals the target ring and smashes it over the enemy; its pieces fly on
     Kit {
         fighter: "TENOR SAX",
         attack: Attack {
-            name: "Crowd pleaser",
+            name: "Finders keepers",
             flight: Flight::Straight,
             landing: Landing::Split,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // WALK THE BAR: three honks walking along a line of balls
+            // MY KIDS!: its goslings cuddle up to the enemy: it charges, and two of them charge after it
             Special {
                 level: Level::Lv2,
-                name: "WALK THE BAR",
+                name: "MY KIDS!",
                 form: Form::ThreeShots,
-                beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
+                beats: &[(0, 1.3), (2, 0.4), (4, 0.4)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1303,12 +1303,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SUBTONE: a hush, then two shots twice as hard
+            // DO NOT FEED: toast on the enemy's head: every goose there is on the one, a gosling for the last crumb on three
             Special {
                 level: Level::Lv3,
-                name: "SUBTONE",
+                name: "DO NOT FEED",
                 form: Form::TwoShots,
-                beats: &[(0, 0.5), (2, 1.3)],
+                beats: &[(0, 1.3), (4, 0.5)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1316,10 +1316,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // STAGE DIVE: leaps over all cover and crashes down with a ring
+            // MINE NOW: a goose too big for the page snaps the enemy up, swallows it and lays it again as an egg
             Special {
                 level: Level::Low,
-                name: "STAGE DIVE",
+                name: "MINE NOW",
                 form: Form::Crash,
                 beats: &[(0, 2.0)],
                 power: 1.25,

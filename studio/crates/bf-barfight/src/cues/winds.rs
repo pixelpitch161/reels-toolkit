@@ -323,14 +323,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TENOR SAX",
         winds: [
-            // Crowd pleaser
-            Wind::from(&[A1, A2], A4),
-            // WALK THE BAR
-            Wind::from(&[A1, A2], A3),
-            // SUBTONE
-            Wind::from(&[A1], A3N),
-            // STAGE DIVE
-            Wind::by_path(&[A1]),
+            // Finders keepers
+            Wind::from(&[A1, A3, A4], A2),
+            // MY KIDS!
+            Wind::from(&[A1, A1N, A2, A4], A4N),
+            // DO NOT FEED
+            Wind::from(&[A1, A3, A3N, A4], A2),
+            // MINE NOW
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {

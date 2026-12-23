@@ -1,14 +1,1723 @@
-//! TENOR SAX's show ([`Show`]): its four attacks as Bar Fight's page draws them.
+//! TENOR SAX's show ([`Show`]): its four attacks as Bar Fight's page draws them. It is the horn that honks, so it is a
+//! goose, as in its Boxing: the glass ball itself is the body, a long white neck comes out of its top and two orange
+//! feet slap under it. It takes what does not belong to it and hits you with it.
 //!
-//! - Ordinary, Crowd pleaser (straight, split): a volley.
-//! - LV2, WALK THE BAR (3 shots): three honks walking along a line of balls.
-//! - LV3, SUBTONE (2 shots): a hush, then two shots twice as hard.
-//! - LOW, STAGE DIVE (crash): leaps over all cover and crashes down with a ring.
-//!
-//! Not drawn yet: each attack is drawn by its form, as before there were shows. How one is written, with a picture of
-//! every verb: `docs/studio/bar-fight/shows.md`; `trumpet.rs` and `tuba.rs` are the pattern.
+//! - Ordinary, Finders keepers (straight, split): it gets up from its mat, runs over, pulls the target ring off the
+//!   enemy with its beak and smashes it over him. The ring breaks into its quarters, which fly on into his mates; the
+//!   last one it carries home.
+//! - LV2, MY KIDS! (3 shots): three goslings waddle over and cuddle up to the enemy. Their mother counts them, sees it,
+//!   and charges with her wings up. The goslings take that for a game and charge too.
+//! - LV3, DO NOT FEED (2 shots): a slice of toast flops on the enemy's head. A white neck comes in from outside the
+//!   picture, then more, then a whole ring of geese, and all stare at it. Nothing moves. Then all of them at once.
+//! - LOW, MINE NOW (crash): a goose too big for the page snaps the enemy up, swallows it, and lays it as a golden egg.
 
-use bf_picture::page::strike::Show;
+use bf_picture::page::strike::geom::{
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+};
+use bf_picture::page::strike::{
+    Act, Col, Fx, Hit, INK, LOW, MID, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, grow, hex, mix, up,
+};
 
 /// The show.
-pub const SHOW: Show = Show::STUB;
+pub const SHOW: Show = Show {
+    ordinary: Act::new(finders).hit(Hit { dust: 0.5, ..Hit::FULL }),
+    lv2: Act::new(my_kids).hit(Hit { dust: 0.5, ..Hit::FULL }),
+    lv3: Act::new(do_not_feed).hit(Hit { dust: 0.5, ..Hit::FULL }),
+    low: Act::new(mine_now).hit(Hit { dust: 0.5, ..Hit::FULL }),
+    wears: None,
+};
+
+/// Its feathers, and those in the shade; its beak and feet, their dark; the strap round its neck, its eye.
+const FEATHER: Col = hex(0xfffdf6);
+const SHADE: Col = hex(0xcfcfe0);
+const BEAK: Col = hex(0xff9a2e);
+const BEAK_LO: Col = hex(0xe06a1c);
+const STRAP: Col = hex(0xb0501c);
+const EYE: Col = hex(0x1c1420);
+
+// ---- the goose
+
+/// The goose round its ball, seen from its side: how it holds its head, where its feet are, what its wings do. Points
+/// are balls from the ball's middle, x the way it looks, y up.
+#[derive(Clone, Copy)]
+struct Goose {
+    /// Where its ball is on the page, and 1 if it looks to the right, -1 to the left.
+    at: P,
+    dir: f64,
+    /// Its skull's middle, and how far its beak points up (radians).
+    head: P,
+    tilt: f64,
+    /// How far forward its neck leaves the ball: 0 straight up, 1 level.
+    lean: f64,
+    /// How far its beak and its eye are open, and how angry it looks, 0 to 1.
+    open: f64,
+    eye: f64,
+    mean: f64,
+    /// How far neck, tail and feet have come out of the ball, 0 to 1.
+    out: f64,
+    /// Its run: where in a pair of steps it is (turns), and how much of a run it is, 0 to 1.
+    step: f64,
+    run: f64,
+    /// How far its wings are up, 0 to 1.
+    wings: f64,
+}
+
+/// It stands and looks ahead.
+const UP: Goose = Goose {
+    at: (0.0, 0.0),
+    dir: 1.0,
+    head: (0.62, 2.3),
+    tilt: 0.0,
+    lean: 0.12,
+    open: 0.0,
+    eye: 1.0,
+    mean: 0.0,
+    out: 1.0,
+    step: 0.0,
+    run: 0.0,
+    wings: 0.0,
+};
+/// It runs, its neck level.
+const RUN: Goose = Goose {
+    head: (2.05, 1.2),
+    lean: 0.85,
+    mean: 1.0,
+    run: 1.0,
+    ..UP
+};
+/// Its neck bent back over the ball, about to strike.
+const COCKED: Goose = Goose {
+    head: (-0.65, 2.25),
+    tilt: 0.95,
+    lean: -0.1,
+    mean: 1.0,
+    ..UP
+};
+/// It strikes: over, and down.
+const STRIKES: Goose = Goose {
+    head: (1.75, 2.0),
+    tilt: -1.05,
+    lean: 0.0,
+    mean: 1.0,
+    ..UP
+};
+
+/// How big its head is, and where its jaws' hinge is on it.
+const HEAD: f64 = 1.08;
+const HINGE: P = (0.3, -0.04);
+/// How far before its skull's middle the tip of its beak is.
+const TIP: P = (1.02, -0.06);
+/// How high its neck and head are over the page: over its own ball and the others.
+const NECK_H: f64 = MID + 0.3;
+
+impl Goose {
+    /// From how it stands to how `to` stands, `u` of the way (which way it looks is not in between: `to`'s).
+    fn to(&self, to: &Goose, u: f64) -> Goose {
+        let l = |a: f64, b: f64| lerp(a, b, u);
+        Goose {
+            at: along(self.at, to.at, u),
+            dir: to.dir,
+            head: along(self.head, to.head, u),
+            tilt: l(self.tilt, to.tilt),
+            lean: l(self.lean, to.lean),
+            open: l(self.open, to.open),
+            eye: l(self.eye, to.eye),
+            mean: l(self.mean, to.mean),
+            out: l(self.out, to.out),
+            step: l(self.step, to.step),
+            run: l(self.run, to.run),
+            wings: l(self.wings, to.wings),
+        }
+    }
+
+    /// Standing at `at`, looking `dir`.
+    fn there(self, at: P, dir: f64) -> Goose {
+        Goose { at, dir, ..self }
+    }
+
+    /// Its own page, `h` over the real one.
+    fn place(&self, h: f64) -> Place {
+        Place::facing(up(self.at, h), 0.0).scaled(self.dir, 1.0)
+    }
+
+    /// The tip of its beak, from its ball.
+    fn tip(&self) -> P {
+        let (c, n) = (cos(self.tilt), sin(self.tilt));
+        (
+            self.head.0 + HEAD * (TIP.0 * c - TIP.1 * n),
+            self.head.1 + HEAD * (TIP.0 * n + TIP.1 * c),
+        )
+    }
+
+    /// The same on the page.
+    fn mouth(&self) -> P {
+        self.place(NECK_H).point(self.tip())
+    }
+
+    /// Itself, its ball where its beak's tip is at the page point `p`.
+    fn bites(self, p: P) -> Goose {
+        let m = self.mouth();
+        Goose {
+            at: (self.at.0 + p.0 - m.0, self.at.1 + p.1 - m.1),
+            ..self
+        }
+    }
+
+    /// Itself, its head where its beak's tip is at the page point `p`, its ball where it is.
+    fn reaches(self, p: P) -> Goose {
+        let m = self.mouth();
+        let k = 1.0 / grow(NECK_H);
+        Goose {
+            head: (
+                self.head.0 + (p.0 - m.0) * self.dir * k,
+                self.head.1 - (p.1 - m.1) * k,
+            ),
+            ..self
+        }
+    }
+}
+
+/// A curve from `a` to `d` that leaves toward `b` and comes in from `c`.
+fn bend(a: P, b: P, c: P, d: P) -> Vec<P> {
+    (0..=14)
+        .map(|i| {
+            let u = f64::from(i) / 14.0;
+            let (p, q, r) = (along(a, b, u), along(b, c, u), along(c, d, u));
+            along(along(p, q, u), along(q, r, u), u)
+        })
+        .collect()
+}
+
+/// Its neck from the ball to the skull, for a head at `head` that points `tilt` up; `lean` as in [`Goose`].
+fn neck(from: P, head: P, tilt: f64, lean: f64, k: f64) -> Vec<P> {
+    let (c, n) = (cos(tilt), sin(tilt));
+    let joint = (head.0 + k * (-0.14 * c + 0.2 * n), head.1 + k * (-0.14 * n - 0.2 * c));
+    let long = dist(from, joint).max(0.3);
+    let up_ = (sin(lean * PI / 2.0), cos(lean * PI / 2.0));
+    let back = (-0.5 * c + 0.86 * n, -0.5 * n - 0.86 * c);
+    bend(
+        from,
+        (from.0 + 0.5 * long * up_.0, from.1 + 0.5 * long * up_.1),
+        (joint.0 + 0.42 * long * back.0, joint.1 + 0.42 * long * back.1),
+        joint,
+    )
+}
+
+/// A goose's head on `t`, its skull's middle at `c`, its beak `tilt` up and `open`, its `eye` open and `mean`, `k` big.
+fn head(t: &mut Tool, c: P, tilt: f64, k: f64, (open, eye, mean): (f64, f64, f64)) {
+    jaw(t, c, tilt, k, open);
+    skull(t, c, tilt, k, (open, eye, mean));
+}
+
+/// The point (`x`, `y`) of a head at `c`, tilted by `tilt` and `k` big, that turns by `a` about the jaws' hinge.
+fn on_head(c: P, tilt: f64, k: f64, (x, y): P, a: f64) -> P {
+    let (dx, dy) = (x - HINGE.0, y - HINGE.1);
+    let (x, y) = (
+        HINGE.0 + dx * cos(a) - dy * sin(a),
+        HINGE.1 + dx * sin(a) + dy * cos(a),
+    );
+    (
+        c.0 + k * (x * cos(tilt) - y * sin(tilt)),
+        c.1 + k * (x * sin(tilt) + y * cos(tilt)),
+    )
+}
+
+/// How far the upper and the lower half of a beak are turned that is `open`.
+fn gape(open: f64) -> (f64, f64) {
+    (0.38 * open, -0.62 * open)
+}
+
+/// The lower half of its beak, and what one sees of its throat.
+fn jaw(t: &mut Tool, c: P, tilt: f64, k: f64, open: f64) {
+    let (upper, lower) = gape(open);
+    if open > 0.25 {
+        let throat = [(0.2, 0.1), (0.62, 0.04), (0.62, -0.1), (0.2, -0.16)];
+        t.slab(
+            &throat.map(|p| on_head(c, tilt, k, p, 0.5 * (upper + lower))),
+            hex(0x7c1f2c),
+        )
+        .flat();
+    }
+    let jaw = [(0.2, 0.02), (0.96, -0.08), (0.88, -0.2), (0.62, -0.27), (0.2, -0.3)];
+    t.slab(&jaw.map(|p| on_head(c, tilt, k, p, lower)), BEAK_LO);
+}
+
+/// The rest of its head: the upper half of its beak, its skull, its eye.
+fn skull(t: &mut Tool, c: P, tilt: f64, k: f64, (open, eye, mean): (f64, f64, f64)) {
+    let at = |x: f64, y: f64, a: f64| on_head(c, tilt, k, (x, y), a);
+    let (upper, _) = gape(open);
+    let bill = [
+        (0.16, 0.3),
+        (0.44, 0.25),
+        (0.74, 0.12),
+        (1.0, 0.04),
+        (1.06, -0.05),
+        (1.0, -0.13),
+        (0.7, -0.1),
+        (0.2, -0.1),
+    ];
+    t.slab(&bill.map(|(x, y)| at(x, y, upper)), BEAK);
+    let round: Vec<P> = (0..20)
+        .map(|i| {
+            let a = f64::from(i) * TAU / 20.0;
+            at(-0.02 + 0.47 * cos(a), 0.02 + 0.42 * sin(a), 0.0)
+        })
+        .collect();
+    t.slab(&round, FEATHER);
+    // its nostril, its eye, and the brow that says what it thinks of you
+    let dot = |x: f64, y: f64, r: f64, w: f64, a: f64| -> Vec<P> {
+        (0..12)
+            .map(|i| {
+                let v = f64::from(i) * TAU / 12.0;
+                at(x + r * cos(v), y + r * w * sin(v), a)
+            })
+            .collect()
+    };
+    t.slab(&dot(0.62, 0.1, 0.05, 0.7, upper), hex(0x8a3a10)).flat();
+    if eye > 0.15 {
+        t.slab(&dot(0.12, 0.08, 0.125, 1.15 * eye, 0.0), EYE).flat();
+        if eye > 0.6 {
+            t.slab(&dot(0.16, 0.14, 0.045, 1.0, 0.0), WHITE).flat();
+        }
+    } else {
+        t.slab(
+            &[at(-0.04, 0.09, 0.0), at(0.28, 0.09, 0.0), at(0.28, 0.02, 0.0), at(-0.04, 0.02, 0.0)],
+            EYE,
+        )
+        .flat();
+    }
+    if mean > 0.3 {
+        let drop = 0.13 * mean;
+        let brow = [
+            (-0.12, 0.34),
+            (0.3, 0.3 - drop),
+            (0.3, 0.19 - drop),
+            (-0.12, 0.25),
+        ];
+        t.slab(&brow.map(|(x, y)| at(x, y, 0.0)), EYE).flat();
+    }
+}
+
+/// A webbed foot on `t`, its ankle at `c`, its toes `tilt` up.
+fn foot(t: &mut Tool, c: P, tilt: f64, k: f64) {
+    let web = [
+        (-0.2, 0.06),
+        (0.08, 0.17),
+        (0.58, 0.03),
+        (0.74, -0.09),
+        (0.5, -0.09),
+        (0.46, -0.21),
+        (0.24, -0.13),
+        (0.06, -0.24),
+        (-0.14, -0.1),
+    ];
+    let (ct, st) = (cos(tilt), sin(tilt));
+    let pts = web.map(|(x, y): P| (c.0 + k * (x * ct - y * st), c.1 + k * (x * st + y * ct)));
+    t.slab(&pts, BEAK);
+}
+
+/// One wing on `t`, from its shoulder at `c`: `up_` 0 folded along the back to 1 raised high, `k` big.
+fn wing(t: &mut Tool, c: P, up_: f64, k: f64, col: Col) {
+    const FEATHERS: u32 = 6;
+    for i in 0..FEATHERS {
+        let u = f64::from(i) / f64::from(FEATHERS - 1);
+        // the first one leads, the last one lies along the back
+        let a = lerp(PI * 0.99, PI * 0.56, up_) + (1.0 - u) * 0.12 + u * lerp(0.1, 0.82, up_);
+        let long = k * lerp(1.25, 2.3, up_) * (1.0 - 0.32 * u);
+        let tip = (c.0 + long * cos(a), c.1 + long * sin(a));
+        let mid = (c.0 + 0.5 * long * cos(a + 0.1), c.1 + 0.5 * long * sin(a + 0.1));
+        t.taper(&[c, mid, tip], 0.24 * k, 0.15 * k, if i % 2 == 0 { col } else { mix(col, SHADE, 0.35) });
+    }
+    t.oval((c.0 - 0.1 * k, c.1 + 0.16 * k), 0.42 * k, 0.34 * k, col);
+}
+
+/// Whether its ball is still on its way from the fight bill to its mat: a match's first turn aims under the bill, and
+/// the balls land a breath before its one.
+fn not_there_yet(s: &Strike) -> bool {
+    s.t - s.now < 4.5 * s.beat && s.b < -0.15
+}
+
+/// Draws the goose, and has its ball (`s.who`) where it is.
+fn goose(fx: &mut Fx, s: &Strike, g: &Goose) {
+    if not_there_yet(s) {
+        return;
+    }
+    let home = (g.at.0 - s.me.0, g.at.1 - s.me.1);
+    let slap = sin(2.0 * TAU * g.step) * g.run;
+    fx.pose(
+        s.who,
+        Pose {
+            off: (home.0, home.1 - 0.1 * slap.abs()),
+            roll: 7.0 * sin(TAU * g.step) * g.run * g.dir,
+            ..Pose::REST
+        },
+    );
+    if g.out < 0.03 {
+        return;
+    }
+    let k = g.out.min(1.12);
+    // behind the ball: the far wing, the tail, the feet
+    let mut t = Tool::new(g.place(LOW));
+    if g.wings > 0.05 {
+        wing(&mut t, (0.45, 0.6), 1.3 * g.wings, 1.05, SHADE);
+    }
+    t.slab(
+        &[
+            (-0.55, 0.62),
+            (-1.2 * k - 0.1, 0.95 * k),
+            (-1.62 * k, 0.98 * k),
+            (-1.38 * k, 0.66 * k),
+            (-1.72 * k, 0.52 * k),
+            (-1.4 * k, 0.32 * k),
+            (-1.5 * k, 0.12 * k),
+            (-0.7, -0.1),
+        ],
+        FEATHER,
+    );
+    for i in 0..2 {
+        let turned = TAU * (g.step + 0.5 * f64::from(i));
+        let side = if i == 0 { 0.42 } else { -0.38 };
+        let x = lerp(side, 0.78 * cos(turned), g.run);
+        let y = -1.0 - 0.28 * k + 0.5 * sin(turned).max(0.0) * g.run;
+        let tilt = lerp(0.0, -0.75 * sin(turned).max(0.0), g.run);
+        t.taper(&[(0.55 * x, -0.7), (x, y)], 0.13, 0.11, BEAK_LO);
+        foot(&mut t, (x, y - 0.02), tilt, 0.92 * k);
+    }
+    fx.tool(t);
+    // before it: the near wing, the ruff, the neck and the head
+    let mut t = Tool::new(g.place(NECK_H));
+    let from = (0.22, 0.62);
+    let to = along((0.3, 0.75), g.head, g.out);
+    let line = neck(from, to, g.tilt, g.lean, HEAD);
+    t.taper(&line, 0.33, 0.235, FEATHER);
+    // the strap of the horn round its neck
+    let strap = [line[4], along(line[4], line[5], 0.5)];
+    t.taper(&strap, 0.35, 0.34, STRAP).flat();
+    for (x, y, r) in [(-0.16, 0.66, 0.2), (0.6, 0.6, 0.2), (0.03, 0.5, 0.2), (0.38, 0.46, 0.21)] {
+        t.oval((x, y), r, 0.9 * r, FEATHER);
+    }
+    if g.wings > 0.05 {
+        wing(&mut t, (-0.05, 0.6), g.wings, 1.06, FEATHER);
+    }
+    head(&mut t, to, g.tilt, HEAD * (0.5 + 0.5 * g.out), (g.open, g.eye, g.mean));
+    fx.tool(t);
+}
+
+/// It honks: arcs of sound out of its open beak, `u` through them (0 to 1).
+fn honk(fx: &mut Fx, g: &Goose, u: f64) {
+    if !(0.0..1.0).contains(&u) {
+        return;
+    }
+    let m = g.mouth();
+    let way = if g.dir > 0.0 { -g.tilt } else { PI + g.tilt };
+    for i in 0..3 {
+        let v = seg(u, 0.12 * f64::from(i), 0.64 + 0.12 * f64::from(i));
+        if v <= 0.0 || v >= 1.0 {
+            continue;
+        }
+        fx.arc3(
+            up(m, NECK_H),
+            0.35 + 1.5 * eo(v),
+            way - 0.62,
+            way + 0.62,
+            0.3 * (1.0 - 0.6 * v),
+            FEATHER,
+            (2.5 * (1.0 - v)).min(1.0),
+        );
+    }
+}
+
+/// The dust its feet slap up on its way from `p` to `q`, run through from `t0` to `t1` seconds after the one.
+fn slaps(fx: &mut Fx, s: &Strike, (p, q): (P, P), (t0, t1): (f64, f64)) {
+    const STEPS: u32 = 5;
+    for i in 0..STEPS {
+        let u = (f64::from(i) + 0.3) / f64::from(STEPS);
+        let age = s.now - lerp(t0, t1, u);
+        if (0.0..0.3).contains(&age) {
+            let at = along(p, q, u);
+            fx.dust((at.0, at.1 + 1.25), 0.62, age / 0.3, s.seed + 50 + u64::from(i));
+        }
+    }
+}
+
+// ---- Finders keepers: what is round you belongs to it
+
+/// How far out the target ring stands on each beat of the aim, from how far it opens, how thick it is, and half an arc
+/// of it: the page's own ring, made solid.
+const STEPS: [f64; 3] = [2.6, 2.35, 2.1];
+const OPENS: f64 = 3.3;
+const THICK: f64 = 0.1;
+const ARC: f64 = 0.56;
+/// How big and how thick it is once it is in the beak.
+const HOOP: (f64, f64) = (1.06, 0.17);
+
+/// One quarter of the ring, `n` of four: an arc and its tick, round the ring's middle.
+fn quarter(t: &mut Tool, n: u32, r: f64, thick: f64, col: Col) {
+    let mid = PI / 4.0 + f64::from(n) * PI / 2.0;
+    let arc: Vec<P> = (0..=8)
+        .map(|i| polar((0.0, 0.0), mid - ARC + 2.0 * ARC * f64::from(i) / 8.0, r))
+        .collect();
+    t.taper(&arc, thick, thick, col).metal();
+    let tick = mid - PI / 4.0;
+    t.taper(
+        &[
+            polar((0.0, 0.0), tick, r + 0.2),
+            polar((0.0, 0.0), tick, r - 0.38),
+        ],
+        1.3 * thick,
+        0.4 * thick,
+        col,
+    )
+    .metal();
+}
+
+fn finders(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    fx.no_ring();
+    let red = s.col;
+    // where its beak takes hold of the ring, and where the ring is as it hits
+    let grip = polar(c, way + PI, STEPS[2]);
+    let hits = polar(touch, way + PI, HOOP.0 + 0.1);
+    let near = Goose { tilt: -0.1, head: (1.95, 0.75), ..RUN }.there(s.me, d).bites(grip);
+    let over = STRIKES.there(s.me, d).bites((hits.0, hits.1 - HOOP.0));
+    let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
+    let g = finder(s, d, &near, &over, &rests, grip);
+    slaps(fx, s, (s.me, near.at), (-3.0 * s.beat, -2.1 * s.beat));
+    slaps(fx, s, (over.at, s.me), (1.6 * s.beat, 3.4 * s.beat));
+    // the ring round the enemy, until it is taken off him
+    if s.b < -1.5 {
+        let beat = (s.b + 4.0).floor().clamp(0.0, 2.0) as usize;
+        let from = if beat == 0 { OPENS } else { STEPS[beat - 1] };
+        let since = s.b + 4.0 - beat as f64;
+        let mut r = lerp(from, STEPS[beat], eo(since * s.beat / 0.07));
+        let tug = if s.b > -2.0 { 0.2 * eo(s.on(-2.0, -1.5)) } else { 0.0 };
+        r -= 0.5 * tug;
+        let shaken = if tug > 0.0 { 0.03 * sin(s.t * 90.0) } else { 0.0 };
+        let at = polar(c, way + PI, tug);
+        let mut t = Tool::new(Place::facing(up(at, MID + 0.1), shaken));
+        for n in 0..4 {
+            quarter(&mut t, n, r, THICK, red);
+        }
+        fx.tool(t);
+    } else if s.b < 0.0 || (s.age <= 0.0) {
+        hoop(fx, s, &g, c, hits, red);
+    } else {
+        broken(fx, s, &g, shot, hits, way, red);
+    }
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(0.7, 1.45));
+}
+
+/// The ring in its beak: off the enemy, up, back over its own ball, and down on him.
+fn hoop(fx: &mut Fx, s: &Strike, g: &Goose, c: P, hits: P, col: Col) {
+    let m = g.mouth();
+    let off_ = eo(s.on(-1.5, -1.12));
+    let (r, thick) = (lerp(STEPS[2] - 0.1, HOOP.0, off_), lerp(THICK, HOOP.1, off_));
+    // it hangs from the beak and swings behind it
+    let back = eio(s.on(-1.0, -0.42)) * (1.0 - ei(s.on(-0.42, 0.0)));
+    let hang = PI / 2.0 + g.dir * (0.35 * sin(TAU * s.on(-1.4, -0.9)) + 1.5 * back);
+    let held = polar(m, hang, r);
+    let at = if off_ < 1.0 { along(c, held, off_) } else { held };
+    let at = if s.b >= -0.02 { hits } else { at };
+    let flat = 1.0 - 0.75 * bump(off_);
+    let mut t = Tool::new(Place::facing(up(at, NECK_H), 0.5 * off_ * g.dir + 0.8 * back).scaled(1.0, flat));
+    for n in 0..4 {
+        quarter(&mut t, n, r, thick, col);
+    }
+    fx.tool(t);
+    if s.b > -0.42 {
+        let u = s.on(-0.42, 0.0);
+        fx.streaks(up(at, NECK_H), angle(m, at) - PI / 2.0 * g.dir, 1.8 * u, 0.8, WHITE, 0.7 * u);
+    }
+}
+
+/// The ring in its four quarters: one goes home in the beak, the others fly on into whoever is near, or fall.
+fn broken(fx: &mut Fx, s: &Strike, g: &Goose, shot: &Shot, hits: P, way: f64, col: Col) {
+    let mut next = s.shots.iter().filter(|q| q.from_hit);
+    for n in 0..3u32 {
+        let seed = s.seed + u64::from(n);
+        let spin = (8.0 + 6.0 * rnd(seed, 1)) * if n % 2 == 0 { 1.0 } else { -1.0 };
+        let (at, h, turned, a) = match next.next() {
+            Some(q) if q.age < 0.0 => (q.head, MID + 0.8 * bump(q.u), spin * 2.4 * s.age, 1.0),
+            Some(q) => {
+                let (p, w) = q.at(1.0);
+                let u = seg(q.age, 0.0, 0.5);
+                let at = off(p, w, -0.4 - 1.3 * eo(u), rnd2(seed, 3) * 1.2 * u);
+                (at, MID + 1.4 * bump(u), spin * (0.6 + u), 1.0 - s.on(2.4, 2.9))
+            }
+            None => {
+                let u = seg(s.age, 0.0, 0.55);
+                let an = way + PI + (f64::from(n) - 1.0) * 1.15 + 0.3 * rnd2(seed, 5);
+                let at = polar(hits, an, 0.5 + 2.1 * eo(u));
+                (at, LOW + 2.4 * bump(u), spin * eo(u), 1.0 - s.on(2.4, 2.9))
+            }
+        };
+        if a > 0.03 {
+            let mut t = Tool::new(Place::facing(up(at, h), turned).scaled(a, a));
+            piece(&mut t, col);
+            fx.tool(t);
+        }
+    }
+    // the last one it keeps
+    if g.out > 0.2 && shot.age >= 0.0 {
+        let m = g.mouth();
+        let way = if g.dir > 0.0 { -g.tilt } else { PI + g.tilt };
+        let mut t = Tool::new(Place::along(up(polar(m, way, 0.1), NECK_H), way + 0.5 * PI));
+        t.shrink(1.0);
+        piece(&mut t, col);
+        if s.b < 3.75 {
+            fx.tool(t);
+        }
+    }
+}
+
+/// A quarter of the ring by itself, round its own middle.
+fn piece(t: &mut Tool, col: Col) {
+    let (r, thick) = HOOP;
+    let arc: Vec<P> = (0..=8)
+        .map(|i| {
+            let p = polar((0.0, 0.0), -ARC + 2.0 * ARC * f64::from(i) / 8.0, 1.1 * r);
+            (p.0 - r, p.1)
+        })
+        .collect();
+    t.taper(&arc, thick, thick, col).metal();
+}
+
+/// How the goose stands through Finders keepers: `near` at the ring, `over` as it strikes, `rests` on its own mat.
+fn finder(s: &Strike, d: f64, near: &Goose, over: &Goose, rests: &Goose, grip: P) -> Goose {
+    let runs = |from: P, to: P, u: f64, dir: f64| Goose {
+        step: 0.42 * dist(from, to) * u,
+        ..RUN.there(along(from, to, u), dir)
+    };
+    if s.b < -3.0 {
+        // out of the ball, a look over its shoulder, and up on its feet
+        let out = pop(s.on(-4.0, -3.7));
+        let looks = s.b > -3.68 && s.b < -3.38;
+        let stands = eo(s.on(-3.4, -3.1));
+        return Goose {
+            out,
+            at: along(s.me, rests.at, stands),
+            head: (0.62 - 0.1 * stands, 2.3 + 0.25 * stands),
+            mean: s.on(-3.35, -3.15),
+            ..UP
+        }
+        .there(along(s.me, rests.at, stands), if looks { -d } else { d });
+    }
+    if s.b < -2.0 {
+        let u = eio(s.on(-3.0, -2.08));
+        let g = rests.to(&runs(rests.at, near.at, u, d), eo(s.on(-3.0, -2.8)));
+        let g = Goose { at: along(rests.at, near.at, u), ..g };
+        let snap = s.on(-2.25, -2.0);
+        return Goose {
+            open: bump(snap),
+            run: 1.0 - snap,
+            ..g.to(near, eo(snap))
+        };
+    }
+    if s.b < -1.5 {
+        // it pulls, its heels in the paper
+        let tug = eo(s.on(-2.0, -1.55));
+        let at = (near.at.0 - 0.7 * d * tug, near.at.1 + 0.03 * sin(s.t * 80.0));
+        let g = Goose { at, mean: 1.0, eye: 1.0 - 0.6 * tug, run: 0.0, ..*near };
+        return g.reaches((grip.0 - 0.2 * d * tug, grip.1));
+    }
+    let back = (near.at.0 - 0.7 * d, near.at.1);
+    let tall = Goose { head: (0.7, 2.5), tilt: 0.05, mean: 0.0, ..UP }.there(back, d);
+    if s.b < -1.0 {
+        let off_ = pop(s.on(-1.5, -1.2));
+        return near.there(back, d).to(&tall, off_);
+    }
+    if s.b < -0.42 {
+        return tall.to(&COCKED.there(back, d), eio(s.on(-1.0, -0.5)));
+    }
+    if s.b < 0.0 || s.age <= 0.0 {
+        return COCKED.there(back, d).to(over, ei(s.on(-0.42, 0.0)));
+    }
+    let low = Goose { head: (2.0, 1.5), tilt: -0.5, ..STRIKES }.there(over.at, d);
+    let proud = Goose { head: (0.95, 2.35), tilt: 0.3, open: 1.0, mean: 0.6, ..UP }.there(over.at, d);
+    if s.b < 0.6 {
+        return over.to(&low, eo(s.on(0.0, 0.45)));
+    }
+    if s.b < 1.5 {
+        let g = low.to(&proud, eo(s.on(0.55, 0.8)));
+        return Goose { open: eo(s.on(0.6, 0.75)) * (1.0 - s.on(1.35, 1.5)), ..g };
+    }
+    if s.b < 3.45 {
+        let u = eio(s.on(1.55, 3.4));
+        let g = proud.there(over.at, -d).to(&runs(over.at, rests.at, u, -d), eo(s.on(1.5, 1.75)));
+        return Goose { at: along(over.at, rests.at, u), open: 0.0, ..g };
+    }
+    let sits = eio(s.on(3.45, 3.75));
+    Goose {
+        out: 1.0 - ei(s.on(3.7, 4.0)),
+        ..RUN.there(rests.at, d).to(&UP.there(along(rests.at, s.me, sits), d), sits)
+    }
+}
+
+// ---- MY KIDS!: they only wanted to say hello
+
+/// A gosling's down, its folded wing, and the pink of the hearts.
+const DOWN: Col = hex(0xffd93b);
+const DOWN_LO: Col = hex(0xf0ac1c);
+const HEART: Col = hex(0xff6f96);
+/// How big a gosling is: about a ball and a half high.
+const SMALL: f64 = 0.98;
+
+/// A gosling, seen from its side.
+#[derive(Clone, Copy)]
+struct Chick {
+    /// Where its feet are on the page, how high over it, and which way it looks (1 right, -1 left).
+    at: P,
+    h: f64,
+    dir: f64,
+    /// Its waddle: turns of its feet, and how much of a walk it is, 0 to 1.
+    step: f64,
+    run: f64,
+    /// How far its stubs of wings are out, how far it is tipped forward (radians), how far its eye is open.
+    wings: f64,
+    tip: f64,
+    eye: f64,
+}
+
+/// Draws a gosling, `k` big.
+fn gosling(fx: &mut Fx, c: &Chick, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let sway = 0.16 * sin(TAU * c.step) * c.run;
+    let mut t = Tool::new(Place::facing(up(c.at, c.h), (c.tip + sway) * c.dir).scaled(c.dir * k, k));
+    for i in 0..2 {
+        let turned = TAU * (c.step + 0.5 * f64::from(i));
+        let x = lerp(if i == 0 { 0.16 } else { -0.14 }, 0.3 * cos(turned), c.run);
+        let y = 0.08 + 0.2 * sin(turned).max(0.0) * c.run;
+        t.taper(&[(0.5 * x, 0.32), (x, y)], 0.07 * k, 0.07 * k, BEAK_LO)
+            .oval((x + 0.11, y - 0.03), 0.2, 0.085, BEAK);
+    }
+    if c.wings > 0.05 {
+        let a = lerp(PI, 0.66 * PI, c.wings);
+        t.taper(&[(-0.1, 0.62), polar((-0.1, 0.62), a, 0.72)], 0.17 * k, 0.1 * k, DOWN_LO);
+    }
+    t.slab(&[(-0.34, 0.72), (-0.8, 0.92), (-0.5, 0.42)], DOWN)
+        .oval((0.0, 0.52), 0.54, 0.42, DOWN);
+    if c.wings > 0.05 {
+        let a = lerp(PI, 0.58 * PI, c.wings);
+        t.taper(&[(0.02, 0.6), polar((0.02, 0.6), a, 0.86)], 0.2 * k, 0.11 * k, DOWN);
+    } else {
+        t.oval((-0.12, 0.54), 0.3, 0.2, DOWN_LO);
+    }
+    t.oval((0.34, 1.06), 0.38, 0.37, DOWN)
+        .slab(&[(0.62, 1.18), (1.02, 1.0), (0.62, 0.86)], BEAK);
+    if c.eye > 0.3 {
+        t.oval((0.46, 1.12), 0.085, 0.1, EYE).flat();
+        t.oval((0.49, 1.16), 0.032, 0.032, WHITE).flat();
+    } else {
+        // shut: it is in love
+        t.slab(&[(0.34, 1.1), (0.46, 1.17), (0.58, 1.1), (0.46, 1.12)], EYE).flat();
+    }
+    fx.tool(t);
+}
+
+/// A heart over somebody's head, `r` big.
+fn heart(fx: &mut Fx, at: P, h: f64, r: f64, roll: f64) {
+    if r < 0.05 {
+        return;
+    }
+    let edge: Vec<P> = (0..24)
+        .map(|i| {
+            let a = f64::from(i) * TAU / 24.0;
+            let x = sin(a);
+            let y = 0.81 * cos(a) - 0.31 * cos(2.0 * a) - 0.125 * cos(3.0 * a) - 0.06 * cos(4.0 * a);
+            (r * x * x * x, r * y)
+        })
+        .collect();
+    let mut t = Tool::new(Place::facing(up(at, h), roll));
+    t.slab(&edge, HEART).oval((-0.42 * r, 0.32 * r), 0.16 * r, 0.12 * r, hex(0xffd2de)).flat();
+    fx.tool(t);
+}
+
+/// White feathers that burst off `c` and rock down to the page, `n` of them, gone by the beat 3.4.
+fn feathers(fx: &mut Fx, s: &Strike, c: P, age: f64, n: u64, seed: u64) {
+    let left = 1.0 - s.on(2.9, 3.4);
+    if age <= 0.0 || left <= 0.0 {
+        return;
+    }
+    for i in 0..n {
+        let r = |j: u64| rnd(seed, 10 * i + j);
+        let an = TAU * (i as f64 + 0.7 * r(1)) / n as f64;
+        let out = (1.3 + 2.0 * r(2)) * eo(seg(age, 0.0, 0.45));
+        let fall = seg(age, 0.2, 1.1 + 0.4 * r(3));
+        let rock = sin(5.0 * age + TAU * r(4)) * (1.0 - fall);
+        let p = polar(c, an, out);
+        let at = (p.0 + 0.35 * rock, p.1 + 0.5 * fall);
+        let h = lerp(MID + 1.6, 0.15, ei(fall));
+        let k = (0.5 + 0.22 * r(5)) * left;
+        plume(fx, up(at, h), TAU * r(6) + 0.8 * rock, k);
+    }
+}
+
+/// One white feather, `k` of a ball and a half long.
+fn plume(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.rod((-1.0, -0.1), (-0.5, 0.04), 0.05 * k, SHADE)
+        .slab(
+            &[
+                (-0.72, 0.0),
+                (-0.5, 0.24),
+                (-0.05, 0.36),
+                (0.42, 0.32),
+                (0.76, 0.12),
+                (0.84, -0.08),
+                (0.5, -0.16),
+                (0.05, -0.12),
+                (-0.4, -0.1),
+            ],
+            FEATHER,
+        )
+        .flat()
+        .slab(&[(-0.6, 0.0), (0.1, 0.1), (0.6, 0.03), (0.1, 0.0)], SHADE)
+        .flat();
+    fx.tool(t);
+}
+
+/// When its mother has counted them, when she charges, and when all go home, in beats.
+const COUNTS: f64 = -1.5;
+const CHARGES: f64 = -0.5;
+const HOME: f64 = 2.55;
+
+fn my_kids(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
+    let rams = Goose { head: (2.0, 0.95), tilt: -0.06, open: 0.9, wings: 1.0, ..RUN }.there(s.me, d).bites(touch);
+    let g = mother(s, d, &rests, &rams);
+    // the one on his head is drawn over him, the others before the mother
+    for i in 0..3 {
+        chick(fx, s, i, c, d, &g);
+    }
+    if (CHARGES..0.0).contains(&s.b) {
+        let u = s.on(CHARGES, 0.0);
+        fx.streaks(up(g.at, LOW), way, 4.4 * u, 1.5, FEATHER, 0.9 * u);
+    }
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(HOME - 0.55, HOME + 0.1));
+    if s.shots[0].age >= 0.0 {
+        feathers(fx, s, touch, s.since(0.0), 7, s.seed + 3);
+    }
+}
+
+/// How their mother stands through it.
+fn mother(s: &Strike, d: f64, rests: &Goose, rams: &Goose) -> Goose {
+    let away = Goose { head: (-0.35, 2.3), tilt: -0.55, eye: 0.0, ..UP };
+    if s.b < COUNTS {
+        // proud, she nods at each that comes out; then she sees to her feathers
+        let out = pop(s.on(-4.0, -3.72));
+        let nod = bump(s.on(-3.5, -3.2)) + bump(s.on(-3.0, -2.7));
+        let stands = eo(s.on(-3.8, -3.5));
+        let at = along(s.me, rests.at, stands);
+        let g = Goose {
+            out,
+            head: (0.62 + 0.2 * nod, 2.35 - 0.35 * nod),
+            tilt: -0.25 * nod,
+            eye: 0.55,
+            ..UP
+        };
+        if s.b < -2.5 {
+            return g.there(at, d);
+        }
+        let turned = eio(s.on(-2.5, -2.25));
+        let bob = 0.12 * sin(TAU * s.on(-2.2, -1.5) * 3.0);
+        let preens = Goose { head: (0.35, 1.95 + bob), tilt: -0.7, eye: 0.0, ..UP };
+        return if turned < 0.5 { g.there(at, d) } else { preens.there(at, -d) };
+    }
+    let tall = Goose { head: (0.45, 3.1), tilt: 0.05, lean: 0.0, open: 0.35, ..UP }.there(rests.at, d);
+    if s.b < -1.0 {
+        // not behind her; not there either
+        let looks = s.b < -1.2;
+        let _ = away;
+        let g = Goose { head: (0.6, 1.9), tilt: -0.3, ..UP };
+        return g.there(rests.at, if looks { -d } else { d });
+    }
+    if s.b < CHARGES {
+        let up_ = pop(s.on(-1.0, -0.82));
+        let low = Goose { head: (1.6, 1.35), tilt: -0.05, lean: 0.6, open: 0.8, mean: 1.0, wings: 1.0, ..UP }
+            .there((rests.at.0 - 0.5 * d, rests.at.1), d);
+        let g = Goose { head: (0.6, 1.9), ..UP }.there(rests.at, d).to(&tall, up_);
+        return g.to(&low, eio(s.on(-0.8, CHARGES)));
+    }
+    let start = Goose { step: 0.0, ..*rams }.there((rests.at.0 - 0.5 * d, rests.at.1), d);
+    if s.b < 0.0 || s.age <= 0.0 {
+        let u = ei(s.on(CHARGES, 0.0));
+        return Goose {
+            step: 0.4 * dist(start.at, rams.at) * u,
+            run: 1.0,
+            ..start.to(rams, u)
+        };
+    }
+    // she has made her point; she steps back, and watches the little ones
+    let back = Goose { head: (0.8, 2.35), tilt: 0.0, open: 0.0, mean: 0.8, ..UP }
+        .there((rams.at.0 - 0.9 * d, rams.at.1 - 1.5), d);
+    if s.b < HOME - 0.55 {
+        let u = eio(s.on(0.35, 0.9));
+        let hiss = Goose { open: 0.9 * (1.0 - s.on(0.3, 0.5)), wings: 1.0, run: 0.0, ..*rams };
+        let g = hiss.to(&back, u);
+        let nod = bump(s.on(1.0, 1.35)) + bump(s.on(2.0, 2.0 + 0.3));
+        return Goose { head: (g.head.0, g.head.1 - 0.2 * nod), ..g };
+    }
+    let calls = Goose { head: (0.7, 2.6), tilt: 0.45, open: 1.0, mean: 0.3, ..UP }.there(back.at, d);
+    if s.b < HOME {
+        return back.to(&calls, eo(s.on(HOME - 0.55, HOME - 0.35)));
+    }
+    let u = eio(s.on(HOME, 3.65));
+    if s.b < 3.65 {
+        let g = Goose { step: 0.42 * dist(back.at, rests.at) * u, mean: 0.0, ..RUN };
+        return g.there(along(back.at, rests.at, u), -d);
+    }
+    Goose { out: 1.0 - ei(s.on(3.72, 4.0)), ..UP }.there(along(rests.at, s.me, s.on(3.65, 3.9)), d)
+}
+
+/// The gosling `i` of three: out from behind its mother, to the enemy, and home again after her.
+fn chick(fx: &mut Fx, s: &Strike, i: usize, c: P, d: f64, g: &Goose) {
+    let n = i as f64;
+    // where each cuddles up: before him, behind him, and on his head
+    let seats = [
+        (c.0 - 1.45 * d, c.1 + 1.55),
+        (c.0 + 1.75 * d, c.1 + 1.25),
+        (c.0 - 0.05 * d, c.1 - 0.82),
+    ];
+    let looks = [d, -d, d][i];
+    let seat = seats[i];
+    let left = -4.0 + 0.5 * n;
+    let there = left + 1.75 - 0.1 * n;
+    if s.b < left {
+        return;
+    }
+    let from = (s.me.0 - 0.4 * d, s.me.1 + 1.2);
+    let sits = i == 2;
+    let ground = if sits { MID + 0.2 } else { LOW };
+    let love = Chick { at: seat, h: ground, dir: looks, step: 0.0, run: 0.0, wings: 0.0, tip: 0.0, eye: 0.0 };
+    // out, over, and there it is happy
+    if s.b < there {
+        let u = eio(s.on(left, there));
+        let hop = if sits { bump(s.on(there - 0.45, there)) } else { 0.0 };
+        let p = along(from, seat, u);
+        let q = Chick {
+            at: (p.0, p.1 - 1.1 * hop),
+            h: if sits && s.b > there - 0.45 { MID + 0.4 } else { LOW },
+            dir: d,
+            step: 0.55 * dist(from, seat) * u,
+            run: 1.0 - hop,
+            wings: hop,
+            eye: 1.0,
+            ..love
+        };
+        gosling(fx, &q, SMALL * eo(s.on(left, left + 0.3)).max(0.3));
+        return;
+    }
+    // hearts, one after the other
+    for j in 0..2u32 {
+        let v = s.on(there + 0.1 + 0.75 * f64::from(j), there + 0.85 + 0.75 * f64::from(j));
+        if v > 0.0 && v < 1.0 && s.b < 0.0 {
+            let at = (seat.0 + 0.25 * looks + 0.2 * sin(TAU * v), seat.1 - 1.6 - 0.9 * v);
+            heart(fx, at, MID + 2.0, 0.42 * bump(0.25 + 0.75 * v).max(0.0).min(1.0), 0.25 * sin(TAU * v));
+        }
+    }
+    let popped = s.blows.first().is_some_and(|b| b.popped);
+    let home = HOME + 0.1 + 0.12 * n;
+    let sway = 0.1 * sin(PI * s.b + n);
+    if s.b >= home {
+        // after their mother, in a line; the last one looks back
+        let u = eio(s.on(home, 3.95));
+        let start = settled(s, i, seat, popped, c);
+        let p = along(start, (s.me.0, s.me.1 + 1.0), u);
+        let back = sits && s.b < home + 0.35;
+        let q = Chick {
+            at: p,
+            h: LOW,
+            dir: if back { d } else { -d },
+            step: 0.55 * dist(start, s.me) * u,
+            run: 1.0,
+            eye: 1.0,
+            ..love
+        };
+        gosling(fx, &q, SMALL * (1.0 - ei(s.on(3.8, 4.05))));
+        return;
+    }
+    if s.b < 0.0 || s.age <= 0.0 {
+        // it leans on him; and when the mother comes it looks up
+        let sees = s.b > -0.4;
+        let q = Chick { tip: if sits { sway } else { 0.12 + 0.6 * sway }, eye: f64::from(u8::from(sees)), ..love };
+        gosling(fx, &q, SMALL);
+        return;
+    }
+    // up in the air with joy, wings out
+    let leap = bump(s.on(0.05, 0.62));
+    let at = settled(s, i, seat, popped, c);
+    let q = Chick {
+        at: along(seat, at, s.on(0.05, 0.6)),
+        h: ground + 1.6 * leap,
+        wings: s.on(0.02, 0.15) * (1.0 - s.on(0.62, 0.8)),
+        eye: 1.0,
+        dir: if sits { d } else { looks },
+        ..love
+    };
+    let q = Chick { at: (q.at.0, q.at.1 - 1.3 * leap), ..q };
+    if !sits && let Some(hit) = s.shots.get(i + 1).map(|q| q.at(1.0)) {
+        plays(fx, s, i, hit, q, d);
+        return;
+    }
+    let happy = s.b > 0.8;
+    if happy && !popped {
+        let v = (1.1 * (s.b - 0.8)).fract();
+        heart(fx, (at.0 + 0.3 * d, at.1 - 1.6 - 0.8 * v), MID + 2.0, 0.36 * bump(0.2 + 0.8 * v), 0.2 * sin(TAU * v));
+    }
+    let q = if happy { Chick { eye: 0.0, tip: sway, ..q } } else { q };
+    let _ = g;
+    gosling(fx, &q, SMALL);
+}
+
+/// Where the gosling `i` stands once the mother has struck: the one on his head sits down on the mat if he is gone.
+fn settled(s: &Strike, i: usize, seat: P, popped: bool, c: P) -> P {
+    match i {
+        2 if popped => (c.0, c.1 + 0.6),
+        2 => seat,
+        // where its own little charge ends
+        _ => s.shots.get(i + 1).map_or(seat, |q| {
+            let (p, w) = q.at(1.0);
+            let back = polar(p, w + PI, 1.55);
+            (back.0, back.1 + 0.9)
+        }),
+    }
+}
+
+/// It does as its mother did: a run-up, its wings out, its head down, and boop, on the rim at `hit`.
+fn plays(fx: &mut Fx, s: &Strike, i: usize, hit: (P, f64), air: Chick, d: f64) {
+    let (touch, way) = hit;
+    let on = [1.0, 2.0][i];
+    // its beak's tip is a ball before its feet and one up
+    let lands = (touch.0 - 0.95 * SMALL * d, touch.1 + 0.88 * SMALL);
+    let start = polar(lands, way + PI + 0.35 * d, 2.3);
+    let q = if s.b < 0.62 {
+        air
+    } else if s.b < on - 0.32 {
+        let u = eio(s.on(0.62, on - 0.36));
+        Chick { at: along(air.at, start, u), h: LOW, dir: d, step: 0.6 * dist(air.at, start) * u, run: 1.0, wings: 0.0, ..air }
+    } else if s.b < on {
+        let u = ei(s.on(on - 0.32, on));
+        Chick { at: along(start, lands, u), h: LOW, dir: d, step: 1.3 * u, run: 1.0, wings: 1.0, tip: 0.16, ..air }
+    } else {
+        // it bounces off, sits down, and is very pleased with itself
+        let u = eo(s.on(on, on + 0.35));
+        let rest = settled(s, i, lands, false, touch);
+        Chick {
+            at: along(lands, rest, u),
+            h: LOW + 0.7 * bump(s.on(on, on + 0.35)),
+            dir: d,
+            run: 0.0,
+            wings: 1.0 - 0.6 * bump(2.0 * s.b),
+            tip: -0.22 * bump(s.on(on, on + 0.4)),
+            ..air
+        }
+    };
+    gosling(fx, &q, SMALL);
+}
+
+// ---- DO NOT FEED: one slice of toast
+
+/// The toast's crumb and crust, and how big it is: half its width.
+const TOAST: Col = hex(0xf6d48c);
+const CRUST: Col = hex(0xb4702a);
+const SLICE: f64 = 0.72;
+/// When it flies, and when it lies on his head, in beats.
+const TOSSED: f64 = -3.0;
+const FLOP: f64 = -2.0;
+/// How many geese come, how far from him their heads stand, and how far away they are when nobody sees them.
+const GEESE: usize = 13;
+const RING: (f64, f64) = (3.75, 4.55);
+const AWAY: f64 = 15.0;
+/// When they are called off, and when they have gone.
+const CALLED: f64 = 1.25;
+const GONE: f64 = 1.6;
+
+/// A slice of toast at `at`, turned by `roll`, `k` big.
+fn toast(fx: &mut Fx, at: P, h: f64, roll: f64, k: f64) {
+    let edge = |r: f64| -> Vec<P> {
+        [
+            (-0.86, -0.92),
+            (0.86, -0.92),
+            (0.92, -0.8),
+            (0.88, 0.28),
+            (1.04, 0.46),
+            (1.0, 0.78),
+            (0.72, 0.98),
+            (0.36, 1.0),
+            (0.0, 0.88),
+            (-0.36, 1.0),
+            (-0.72, 0.98),
+            (-1.0, 0.78),
+            (-1.04, 0.46),
+            (-0.88, 0.28),
+            (-0.92, -0.8),
+        ]
+        .map(|(x, y): P| (SLICE * (x - r * x.signum()), SLICE * (y - r * (y - 0.02).signum())))
+        .to_vec()
+    };
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k, k));
+    t.slab(&edge(0.0), CRUST).slab(&edge(0.17), TOAST).flat();
+    for (x, y) in [(-0.3, 0.35), (0.25, 0.1), (-0.15, -0.35), (0.4, -0.45), (0.35, 0.55)] {
+        t.oval((SLICE * x, SLICE * y), 0.055, 0.045, hex(0xdca955)).flat();
+    }
+    fx.tool(t);
+}
+
+/// One of the geese that come: the way it looks from outside to him, how far from him its head stands, when it comes
+/// (in beats), and its own number.
+struct Guest {
+    from: f64,
+    far: f64,
+    comes: f64,
+    n: u64,
+}
+
+/// The geese round `c`: first one, then two, then four, then all; none where its head would lie on another ball.
+fn guests(s: &Strike, c: P) -> Vec<Guest> {
+    const ORDER: [usize; GEESE] = [2, 9, 6, 11, 4, 0, 7, 1, 12, 5, 10, 3, 8];
+    ORDER
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &k)| {
+            let seed = s.seed + 100 + k as u64;
+            let from = -PI / 2.0 + TAU * (k as f64 + 0.22 * rnd2(seed, 1)) / GEESE as f64;
+            let far = if k % 2 == 0 { RING.0 } else { RING.1 };
+            let at = polar(c, from, far);
+            let free = (s.foes.iter().chain(&s.mates)).all(|b| dist(b.at, c) < 0.5 || dist(b.at, at) > 1.75);
+            let comes = match i {
+                0 => FLOP,
+                1 | 2 => -1.5,
+                3..=6 => -1.0,
+                _ => -0.75 + 0.02 * (i as f64 - 7.0),
+            };
+            free.then_some(Guest { from, far, comes, n: seed })
+        })
+        .collect()
+}
+
+fn do_not_feed(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    let top = (c.0, c.1 - 0.62);
+    // it takes the toast out, and tosses it over
+    let rests = (s.me.0, s.me.1 - 0.25);
+    let stands = eo(s.on(-3.9, -3.6));
+    let at = along(s.me, rests, stands);
+    let calm = Goose { eye: 0.55, ..UP }.there(at, d);
+    let throws = Goose { head: (1.35, 2.15), tilt: 0.1, open: 0.8, ..UP }.there(at, d);
+    let g = if s.b < TOSSED {
+        let g = Goose { out: pop(s.on(-4.0, -3.72)), ..UP }.there(at, d);
+        g.to(&Goose { mean: 0.0, ..COCKED }.there(at, d), eio(s.on(-3.55, -3.15)))
+    } else if s.b < CALLED - 0.35 {
+        let g = COCKED.there(at, d).to(&throws, eo(s.on(TOSSED, TOSSED + 0.12)));
+        g.to(&calm, eio(s.on(-2.6, -2.2)))
+    } else {
+        let calls = Goose { head: (0.7, 2.6), tilt: 0.45, open: 1.0, ..UP }.there(at, d);
+        let g = calm.to(&calls, eo(s.on(CALLED - 0.35, CALLED - 0.15)));
+        let g = g.to(&calm, eio(s.on(1.9, 2.2)));
+        Goose { out: 1.0 - ei(s.on(3.5, 3.9)), ..g }
+    };
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(CALLED - 0.25, CALLED + 0.45));
+    if s.b < TOSSED {
+        let m = g.mouth();
+        toast(fx, (m.0, m.1 + 0.3), NECK_H + 0.05, 0.5 * d, eo(s.on(-4.0, -3.7)));
+    } else if s.b < FLOP {
+        let u = s.on(TOSSED, FLOP);
+        let from = throws.mouth();
+        let p = along(from, top, u);
+        toast(fx, (p.0, p.1 - 2.2 * bump(u)), MID + 0.6 + 3.0 * bump(u), d * (0.5 + 2.0 * TAU * u) * (1.0 - u) + 0.14, 1.0);
+    }
+    stares(fx, s, c, top, d);
+    last_crumb(fx, s, c, d);
+}
+
+/// The toast on his head and all that look at it; and what becomes of it.
+fn stares(fx: &mut Fx, s: &Strike, c: P, top: P, d: f64) {
+    let target = s.blows.first().map(|b| b.ball);
+    if (FLOP..0.0).contains(&s.b) || (s.b >= 0.0 && s.age <= 0.0) {
+        // it lands with a flop, and he does not dare to move
+        let flop = ring(s.since(FLOP), 7.0, 0.35);
+        let fear = s.on(-1.2, -0.6);
+        toast(fx, (top.0, top.1 + 0.1 * flop.abs()), MID + 0.1, 0.14 + 0.12 * flop, 1.0 + 0.1 * flop);
+        if let Some(ball) = target {
+            fx.pose(
+                ball,
+                Pose {
+                    off: (0.035 * fear * sin(s.t * 75.0), 0.0),
+                    squash: -0.2 * fade(s.since(FLOP), 0.25),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+        // one crumb
+        let fall = s.on(-0.42, -0.2);
+        if fall > 0.0 {
+            let p = (top.0 + 0.85 * d, top.1 + 0.3 + 1.5 * ei(fall));
+            let mut t = Tool::new(Place::facing(up(p, MID), 0.0));
+            t.oval((0.0, 0.0), 0.13, 0.11, TOAST);
+            fx.tool(t);
+        }
+    }
+    let gone = 1.0 - s.on(3.0, 3.6);
+    if s.age > 0.0 && gone > 0.0 {
+        // crumbs and pieces of crust, all over the place
+        for i in 0..9u64 {
+            let r = |j: u64| rnd(s.seed + 40 + i, j);
+            let u = seg(s.age, 0.0, 0.45 + 0.3 * r(1));
+            let at = polar(c, TAU * (i as f64 + r(2)) / 9.0, 0.9 + (1.2 + 1.8 * r(3)) * eo(u));
+            let mut t = Tool::new(Place::facing(up(at, LOW * (1.0 - u) + 0.15 + 2.6 * bump(u)), 9.0 * r(4) * (1.0 - u)));
+            let k = gone * (0.14 + 0.1 * r(5));
+            t.slab(&[(-k, -0.8 * k), (k, -0.6 * k), (0.7 * k, 0.9 * k), (-0.6 * k, 0.7 * k)], if i % 3 == 0 { CRUST } else { TOAST });
+            fx.tool(t);
+        }
+        feathers(fx, s, c, s.since(0.05), 7, s.seed + 9);
+    }
+    for q in guests(s, c) {
+        guest(fx, s, c, &q);
+    }
+}
+
+/// One of the geese: in from outside, dead still, and then at him with all the others.
+fn guest(fx: &mut Fx, s: &Strike, c: P, q: &Guest) {
+    if s.b < q.comes || s.b > GONE {
+        return;
+    }
+    let come = eo(s.on(q.comes, q.comes + 0.34));
+    let leave = ei(s.on(CALLED, GONE - 0.05));
+    let r = |j: u64| rnd(q.n, j);
+    let far = lerp(q.far + 3.2, q.far, come);
+    // its beak's tip is on him when it bites
+    let bites = 1.0 + HEAD * TIP.0;
+    let far = if s.b < 0.0 {
+        lerp(far, bites, ei(s.on(-0.14, 0.0)))
+    } else if s.age <= 0.0 {
+        bites
+    } else {
+        // (each pecks at its own pace)
+        let pace = 2.6 + 1.6 * r(2);
+        bites + 1.05 * (0.5 - 0.5 * cos(TAU * pace * s.b)) * s.on(0.02, 0.2)
+    };
+    let far = lerp(far, AWAY, leave);
+    let look = if s.b < -0.2 { 0.1 * r(3) } else { 0.0 };
+    let sees = s.on(-0.42, -0.36) * (1.0 - s.on(-0.2, -0.14));
+    let at = polar(c, q.from, far);
+    let way = q.from + PI;
+    let blink = (-0.62..-0.5).contains(&s.b) && r(4) < 0.2;
+    // the neck, out of the picture, under the balls
+    let bow = 0.75 * rnd2(q.n, 5);
+    let line: Vec<P> = (0..=12)
+        .map(|i| {
+            let u = f64::from(i) / 12.0;
+            (-0.15 - AWAY * u, -0.2 - 0.35 * bump((4.0 * u).min(1.0)) + bow * bump((2.2 * u).min(1.0)))
+        })
+        .collect();
+    let mut t = Tool::new(Place::along(up(at, LOW), way));
+    t.taper(&line, 0.25, 0.44, FEATHER);
+    fx.tool(t);
+    let mut t = Tool::new(Place::along(up(at, NECK_H), way));
+    t.taper(&line[..2], 0.25, 0.27, FEATHER);
+    let open = if s.b < -0.14 { 0.0 } else { bump(2.0 * s.b + r(6)).max(0.0) };
+    head(&mut t, (0.0, 0.0), look - 0.16 * sees, HEAD, (open, if blink { 0.0 } else { 1.0 }, 0.0));
+    fx.tool(t);
+}
+
+/// The gosling that stood there with the big ones: when they have gone it takes the last crumb off him, tock.
+fn last_crumb(fx: &mut Fx, s: &Strike, c: P, d: f64) {
+    let hit = s.shots.get(1).map_or((polar(c, PI, 1.0), 0.0), |q| q.at(1.0));
+    let on = s.blows.iter().find(|b| b.slot >= 2).map_or(2.0, |b| b.slot as f64 / 2.0);
+    let (touch, way) = hit;
+    let dir = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
+    let lands = (touch.0 - 0.95 * SMALL * dir, touch.1 + 0.9 * SMALL);
+    let waits = polar(c, PI / 2.0 + 0.62 * d, 3.3);
+    let from = polar(c, PI / 2.0 + 0.62 * d, 8.5);
+    let q = Chick { at: waits, h: LOW, dir: if waits.0 < c.0 { 1.0 } else { -1.0 }, step: 0.0, run: 0.0, wings: 0.0, tip: 0.0, eye: 1.0 };
+    let q = if s.b < -0.95 {
+        return;
+    } else if s.b < 0.0 || s.age <= 0.0 {
+        let u = eo(s.on(-0.95, -0.55));
+        Chick { at: along(from, waits, u), step: 0.6 * 5.2 * u, run: 1.0 - s.on(-0.6, -0.5), ..q }
+    } else if s.b < GONE - 0.1 {
+        // too big for it; it hops on the spot
+        Chick { at: (waits.0, waits.1 - 0.5 * bump((3.0 * s.b).fract())), wings: 1.0, ..q }
+    } else if s.b < on {
+        let u = eio(s.on(GONE - 0.1, on - 0.12));
+        Chick { at: along(waits, lands, u), dir, step: 0.6 * dist(waits, lands) * u, run: 1.0 - s.on(on - 0.14, on - 0.1), tip: -0.3 * s.on(on - 0.14, on - 0.1) * (1.0 - s.on(on - 0.05, on)), ..q }
+    } else if s.b < on + 0.85 {
+        // got it; it swallows, and is happy
+        let v = s.on(on, on + 0.2);
+        Chick { at: (lands.0 - 0.25 * dir * eo(v), lands.1), dir, tip: -0.35 * bump(s.on(on + 0.1, on + 0.5)), eye: 1.0 - s.on(on + 0.4, on + 0.41), ..q }
+    } else {
+        let out = (lands.0 - 11.0 * dir, lands.1 + 2.0);
+        let u = ei(s.on(on + 0.85, 4.0));
+        Chick { at: along(lands, out, u), dir: -dir, step: 0.6 * 11.0 * u, run: 1.0, ..q }
+    };
+    // what is left of the toast
+    if s.age > 0.0 && s.b < on {
+        let mut t = Tool::new(Place::facing(up(polar(touch, way, 0.08), MID + 0.05), 0.4));
+        t.slab(&[(-0.2, -0.15), (0.19, -0.13), (0.13, 0.17), (-0.13, 0.15)], TOAST);
+        fx.tool(t);
+    }
+    gosling(fx, &q, SMALL * (1.0 - s.on(3.85, 4.05)));
+    if s.b > on + 0.35 && s.b < on + 1.1 {
+        let v = s.on(on + 0.35, on + 1.1);
+        heart(fx, (lands.0 + 0.2 * dir, lands.1 - 1.7 - 0.8 * v), MID + 2.0, 0.4 * bump(0.25 + 0.75 * v), 0.2 * sin(TAU * v));
+    }
+}
+
+// ---- MINE NOW: a goose too big for the page
+
+/// How big it is beside the small one's head.
+const HUGE: f64 = 4.3;
+/// Where in its beak it holds a ball, and how far open the beak is round one.
+const HOLDS: P = (0.8, -0.1);
+const ROUND: f64 = 0.92;
+/// How high its head is over the page.
+const HUGE_H: f64 = MID + 0.7;
+/// When the ball is tossed up out of the beak, when it is swallowed, and when its behind comes back in, in beats.
+const TOSSES: f64 = 0.62;
+const GULP: f64 = 1.12;
+const BACKS_IN: f64 = 1.95;
+/// When the egg is laid, when it cracks and when it opens.
+const LAID: f64 = 2.85;
+const CRACKS: f64 = 3.25;
+const OPENS_UP: f64 = 3.5;
+/// The egg: half as wide and half as high as it is; its gold.
+const EGG: P = (1.32, 1.62);
+const GOLD: Col = hex(0xffc42e);
+
+/// The huge goose: its skull's middle on the page, its beak's tilt and how far open that is, its eye's lid (1 open),
+/// where it looks (along its head and up it, -1 to 1), and how angry it is.
+#[derive(Clone, Copy)]
+struct Huge {
+    at: P,
+    tilt: f64,
+    open: f64,
+    lid: f64,
+    look: P,
+    mean: f64,
+}
+
+impl Huge {
+    /// From how it is to how `to` is, `u` of the way.
+    fn to(&self, to: &Huge, u: f64) -> Huge {
+        Huge {
+            at: along(self.at, to.at, u),
+            tilt: lerp(self.tilt, to.tilt, u),
+            open: lerp(self.open, to.open, u),
+            lid: lerp(self.lid, to.lid, u),
+            look: along(self.look, to.look, u),
+            mean: lerp(self.mean, to.mean, u),
+        }
+    }
+
+    /// Its own page.
+    fn place(&self, h: f64, d: f64) -> Place {
+        Place::facing(up(self.at, h), 0.0).scaled(d * HUGE, HUGE)
+    }
+
+    /// The page point of the point `p` of its head.
+    fn point(&self, p: P, d: f64) -> P {
+        self.place(MID, d).point(on_head((0.0, 0.0), self.tilt, 1.0, p, 0.0))
+    }
+
+    /// Itself, with what it holds in its beak at the page point `p`.
+    fn holding(self, p: P, d: f64) -> Huge {
+        let q = self.point(HOLDS, d);
+        Huge {
+            at: (self.at.0 + p.0 - q.0, self.at.1 + p.1 - q.1),
+            ..self
+        }
+    }
+}
+
+fn mine_now(fx: &mut Fx, s: &Strike) {
+    let c = s.aim.unwrap_or(s.to);
+    let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    small_one(fx, s, d);
+    let hit = s.blows.first().filter(|b| b.slot == 0 && dist(b.at, c) < 0.5);
+    let kept_out = hit.is_some_and(|b| b.shielded);
+    let h = huge(s, c, d, kept_out);
+    let lump = s.on(GULP, BACKS_IN - 0.1);
+    if s.b > -3.15 && s.b < BACKS_IN + 0.15 {
+        neck_of(fx, s, &h, c, d, if kept_out { 0.0 } else { lump });
+        beak(fx, &h, d);
+    }
+    let popped = hit.is_some_and(|b| b.popped);
+    if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
+        eaten(fx, s, &h, b.ball, c, d);
+    }
+    if s.b > 0.0 && s.age > 0.0 {
+        feathers(fx, s, along(c, h.at, 0.4), s.since(0.02), 6, s.seed + 21);
+    }
+    if !kept_out {
+        behind(fx, s, c, d);
+        egg(fx, s, c, d, popped);
+    }
+}
+
+/// The small goose that calls the big one, and shows it whom it means.
+fn small_one(fx: &mut Fx, s: &Strike, d: f64) {
+    let at = along(s.me, (s.me.0, s.me.1 - 0.25), eo(s.on(-3.9, -3.6)));
+    let calls = Goose { head: (0.5, 2.5), tilt: 0.95, open: 1.0, ..UP }.there(at, d);
+    let shows = Goose { head: (1.75, 1.75), tilt: -0.02, lean: 0.5, mean: 1.0, ..UP }.there(at, d);
+    let content = Goose { eye: 0.0, ..UP }.there(at, d);
+    let g = if s.b < -2.0 {
+        let g = Goose { out: pop(s.on(-4.0, -3.75)), ..UP }.there(at, d);
+        let g = g.to(&calls, eo(s.on(-3.85, -3.65)));
+        Goose { open: calls.open * (1.0 - s.on(-3.1, -2.95)) * s.on(-3.85, -3.7), ..g }
+    } else if s.b < 0.0 {
+        let nod = bump(s.on(-1.85, -1.55)) + bump(s.on(-1.5, -1.2));
+        let g = Goose { open: 0.0, ..calls }.to(&shows, eio(s.on(-2.0, -1.85)));
+        Goose { head: (g.head.0 + 0.4 * nod, g.head.1 - 0.05 * nod), ..g }
+    } else {
+        let g = shows.to(&content, eio(s.on(0.8, 1.3)));
+        Goose { out: 1.0 - ei(s.on(3.5, 3.9)), ..g }
+    };
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(-3.75, -3.05));
+}
+
+/// How the huge goose holds its head through the turn.
+fn huge(s: &Strike, c: P, d: f64, kept_out: bool) -> Huge {
+    let from = |x: f64, y: f64| (s.me.0 + x * d, s.me.1 + y);
+    let far = Huge { at: from(-9.5, -4.6), tilt: -0.1, open: 0.0, lid: 0.75, look: (0.5, 0.0), mean: 0.0 };
+    let above = Huge { at: from(-2.6, -3.9), tilt: -0.22, look: (0.3, -0.9), ..far };
+    let sees = Huge { look: (0.95, 0.1), lid: 1.0, mean: 1.0, ..above };
+    let bites = Huge { at: c, tilt: -0.02, open: ROUND, lid: 1.0, look: (0.9, -0.2), mean: 1.0 }.holding(c, d);
+    let ready = Huge { at: (bites.at.0 - 2.4 * d, bites.at.1 - 0.7), open: 1.6, tilt: 0.05, ..bites };
+    if s.b < -1.15 {
+        let slides = far.to(&above, eio(s.on(-3.1, -2.1)));
+        return slides.to(&sees, eio(s.on(-1.5, -1.25)));
+    }
+    if s.b < 0.0 || s.age <= 0.0 {
+        let g = sees.to(&ready, eio(s.on(-1.15, -0.28)));
+        return g.to(&bites, ei(s.on(-0.24, 0.0)));
+    }
+    if kept_out {
+        // that was a dome: it shakes its head, and goes
+        let hurt = Huge { at: (bites.at.0 - 1.6 * d, bites.at.1 - 1.0), open: 0.25, lid: 0.1, mean: 0.0, ..bites };
+        let shake = 0.22 * ring(s.since(0.5), 5.0, 0.9);
+        let g = bites.to(&hurt, eo(s.on(0.0, 0.5)));
+        let g = Huge { tilt: g.tilt + shake, ..g };
+        let gone = Huge { at: (g.at.0 - 12.0 * d, g.at.1 - 1.0), ..g };
+        return g.to(&gone, ei(s.on(1.4, BACKS_IN + 0.1)));
+    }
+    // up with it, a toss, and down it goes
+    let lifts = Huge { at: (bites.at.0 - 0.9 * d, bites.at.1 - 0.7), tilt: 0.62, open: ROUND, ..bites };
+    let gapes = Huge { at: (lifts.at.0 + 0.1 * d, lifts.at.1 + 0.5), tilt: 1.02, open: 1.45, ..lifts };
+    let shut = Huge { tilt: 0.92, open: 0.0, lid: 0.0, mean: 0.0, ..gapes };
+    let content = Huge { tilt: 0.2, open: 0.0, lid: 0.0, at: (shut.at.0 - 0.4 * d, shut.at.1 - 0.5), ..shut };
+    let gone = Huge { at: (content.at.0 - 11.0 * d, content.at.1 + 0.5), ..content };
+    if s.b < TOSSES {
+        return bites.to(&lifts, eio(s.on(0.12, TOSSES - 0.04)));
+    }
+    if s.b < GULP {
+        return lifts.to(&gapes, eo(s.on(TOSSES - 0.04, TOSSES + 0.16)));
+    }
+    let g = gapes.to(&shut, eo(s.on(GULP, GULP + 0.12)));
+    let g = g.to(&content, eio(s.on(GULP + 0.2, GULP + 0.45)));
+    g.to(&gone, ei(s.on(GULP + 0.38, BACKS_IN + 0.1)))
+}
+
+/// Its beak and its head: the lower half of the beak goes under what it bites, the rest over it.
+fn beak(fx: &mut Fx, h: &Huge, d: f64) {
+    let (upper, lower) = gape(h.open);
+    let o = (0.0, 0.0);
+    let mut t = Tool::new(h.place(LOW, d));
+    jaw(&mut t, o, h.tilt, 1.0, h.open);
+    if h.open > 0.3 {
+        // a tongue, and the teeth geese really have
+        t.slab(
+            &[(0.3, -0.03), (0.6, 0.03), (0.8, -0.03), (0.76, -0.09), (0.3, -0.13)].map(|p| on_head(o, h.tilt, 1.0, p, lower + 0.05)),
+            hex(0xff8aa0),
+        );
+        for i in 0..5 {
+            let x = 0.46 + 0.1 * f64::from(i);
+            t.slab(
+                &[(x, -0.055), (x + 0.045, 0.02), (x + 0.09, -0.065)].map(|p| on_head(o, h.tilt, 1.0, p, lower)),
+                WHITE,
+            )
+            .flat();
+        }
+    }
+    fx.tool(t);
+    let mut t = Tool::new(h.place(HUGE_H, d));
+    if h.open > 0.3 {
+        for i in 0..5 {
+            let x = 0.44 + 0.105 * f64::from(i);
+            t.slab(
+                &[(x, -0.09), (x + 0.05, -0.17), (x + 0.1, -0.09)].map(|p| on_head(o, h.tilt, 1.0, p, upper)),
+                WHITE,
+            )
+            .flat();
+        }
+    }
+    skull(&mut t, o, h.tilt, 1.0, (h.open, 1.0, 0.0));
+    // so near one sees more of its eye: a ring, the white, the pupil that goes to and fro, the lid
+    let at = |x: f64, y: f64| on_head(o, h.tilt, 1.0, (x, y), 0.0);
+    let disc = |x: f64, y: f64, r: f64, w: f64| -> Vec<P> {
+        (0..18)
+            .map(|i| {
+                let a = f64::from(i) * TAU / 18.0;
+                at(x + r * cos(a), y + r * w * sin(a))
+            })
+            .collect()
+    };
+    t.slab(&disc(0.1, 0.09, 0.175, 1.05), BEAK_LO);
+    t.slab(&disc(0.1, 0.09, 0.135, 1.05), hex(0xfff6df)).flat();
+    let (px, py) = (0.1 + 0.055 * h.look.0, 0.09 + 0.055 * h.look.1);
+    t.slab(&disc(px, py, 0.078, 1.1), EYE).flat();
+    t.slab(&disc(px + 0.025, py + 0.035, 0.024, 1.0), WHITE).flat();
+    if h.lid < 0.95 {
+        let low = lerp(-0.07, 0.26, h.lid);
+        let lid: Vec<P> = (0..=9)
+            .map(|i| {
+                let a = PI * f64::from(i) / 9.0;
+                at(0.1 + 0.185 * cos(a), (0.09 + 0.195 * sin(a)).max(low))
+            })
+            .chain([at(-0.085, low), at(0.285, low)])
+            .collect();
+        t.slab(&lid, SHADE);
+        t.slab(&[at(-0.09, low + 0.02), at(0.29, low + 0.02), at(0.29, low - 0.02), at(-0.09, low - 0.02)], EYE).flat();
+    }
+    if h.mean > 0.2 {
+        let y = lerp(0.36, 0.25, h.mean);
+        t.slab(&[at(-0.14, 0.35), at(0.32, y - 0.05), at(0.34, y - 0.13), at(-0.14, 0.27)], EYE).flat();
+    }
+    fx.tool(t);
+}
+
+/// Its neck, from the skull out of the picture; what it has swallowed goes down it as a lump, `lump` of the way.
+fn neck_of(fx: &mut Fx, s: &Strike, h: &Huge, c: P, d: f64, lump: f64) {
+    let joint = h.point((-0.2, -0.16), d);
+    let a = -h.tilt * d;
+    let back = |p: P, on: f64| {
+        let (cx, sx) = (cos(a), sin(a));
+        let v = (-d * (0.62 * cx) + 0.55 * sx * d, 0.72 * cx - 0.3 * sx * d);
+        (p.0 + on * v.0, p.1 + on * v.1)
+    };
+    let end = (joint.0 - 17.0 * d, joint.1 + 1.0 + if s.b > 0.0 { 1.5 } else { 0.0 });
+    let line = bend(joint, back(joint, 3.6), (joint.0 - 8.0 * d, joint.1 + 3.2), end);
+    let whole = smoother(&line);
+    let n = whole.len() as f64 - 1.0;
+    let pts: Vec<(P, f64)> = whole
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            let u = i as f64 / n;
+            let bulge = if lump > 0.0 && lump < 1.0 {
+                let x = (u - 0.02 - 0.62 * lump) / 0.075;
+                0.75 * (1.0 - x * x).max(0.0)
+            } else {
+                0.0
+            };
+            (p, 1.02 + 0.5 * u + bulge)
+        })
+        .collect();
+    // (under the balls while it comes; over the one it has eaten)
+    let _ = c;
+    let over = s.b > 0.0;
+    fx.pipe(if over { HUGE_H - 0.1 } else { LOW - 0.05 }, &pts, FEATHER, 0.0);
+    // the shade along its belly
+    let shade: Vec<(P, f64)> = pts.iter().map(|&(p, r)| ((p.0, p.1 + 0.62 * r), 0.2 * r)).collect();
+    fx.band(if over { HUGE_H - 0.1 } else { LOW - 0.05 }, shade, SHADE, 0.0, false, 1.0);
+}
+
+/// Three times as many points along `pts`.
+fn smoother(pts: &[P]) -> Vec<P> {
+    let mut out = Vec::with_capacity(3 * pts.len());
+    for w in pts.windows(2) {
+        for i in 0..3 {
+            out.push(along(w[0], w[1], f64::from(i) / 3.0));
+        }
+    }
+    out.extend(pts.last());
+    out
+}
+
+/// The ball in its beak, up in the air, and down its neck: away until the egg is there.
+fn eaten(fx: &mut Fx, s: &Strike, h: &Huge, ball: usize, c: P, d: f64) {
+    if s.b < 0.0 || s.age <= 0.0 || s.b > LAID {
+        return;
+    }
+    let held = h.point(HOLDS, d);
+    let throat = h.point((0.12, -0.02), d);
+    let (at, lift, size, roll) = if s.b < TOSSES {
+        (held, 0.0, 1.0, -18.0 * d * s.on(0.1, TOSSES))
+    } else if s.b < GULP {
+        let u = s.on(TOSSES, GULP);
+        let p = along(held, throat, ei(u));
+        ((p.0, p.1 - 3.4 * bump(u)), 1.2 * bump(u), 1.0 - 0.22 * ei(u), -18.0 * d + 500.0 * d * u)
+    } else {
+        // (nobody sees it: it is on its way down)
+        let u = s.on(GULP, GULP + 0.2);
+        let p = along(throat, (c.0 - 40.0 * d, c.1), if u < 1.0 { 0.0 } else { 1.0 });
+        (p, 0.0, 0.7, 0.0)
+    };
+    fx.pose(
+        ball,
+        Pose {
+            off: (at.0 - c.0, at.1 - c.1),
+            lift,
+            size,
+            roll,
+            ..Pose::REST
+        },
+    );
+}
+
+/// Its behind, backing in from its own side: it stops over the mat, wiggles, and goes again.
+fn behind(fx: &mut Fx, s: &Strike, c: P, d: f64) {
+    if s.b < BACKS_IN || s.b > 3.75 {
+        return;
+    }
+    let come = eio(s.on(BACKS_IN, LAID - 0.36));
+    let leave = ei(s.on(LAID + 0.12, 3.7));
+    let wiggle = sin(TAU * 3.0 * s.on(LAID - 0.36, LAID - 0.03)) * bump(s.on(LAID - 0.4, LAID)).sqrt();
+    let press = bump(s.on(LAID - 0.1, LAID + 0.1));
+    let x = lerp(lerp(-13.0, -4.35, come), -14.0, leave);
+    let at = (c.0 + d * x, c.1 - 1.15 + 0.12 * press);
+    let steps = 2.0 * (come + leave);
+    // (it looks away from him: its own right is behind it)
+    let place = |h: f64| Place::facing(up(at, h), 0.10 * wiggle * d).scaled(d, 1.0);
+    let mut t = Tool::new(place(LOW));
+    for i in 0..2 {
+        let turned = TAU * (steps + 0.5 * f64::from(i));
+        let moving = f64::from(u8::from(come < 1.0 || leave > 0.0));
+        let foot_x = [-1.0, 0.75][i as usize] + 0.7 * cos(turned) * moving;
+        let foot_y = -3.7 + 0.6 * sin(turned).max(0.0) * moving;
+        t.taper(&[(0.6 * foot_x, -2.0), (foot_x, foot_y)], 0.3, 0.27, BEAK_LO);
+        // (its toes point the other way)
+        let web = [(0.5, 0.15), (-0.2, 0.45), (-1.5, 0.1), (-1.95, -0.2), (-1.3, -0.22), (-1.2, -0.52), (-0.62, -0.32), (-0.15, -0.62), (0.38, -0.25)];
+        t.slab(&web.map(|(x, y): P| (foot_x + x, foot_y + y)), BEAK);
+    }
+    fx.tool(t);
+    let mut t = Tool::new(place(HUGE_H));
+    // the tail, fanned out over the mat
+    for i in 0..5 {
+        let u = f64::from(i) / 4.0;
+        let a = lerp(0.98, 0.2, u) + 0.32 * wiggle * (1.0 - 0.3 * u);
+        let long = 2.55 - 0.7 * (2.0 * u - 0.8).abs();
+        let root = (2.35, 0.75 - 0.75 * u);
+        let tip = (root.0 + long * cos(a), root.1 + long * sin(a));
+        t.taper(&[root, along(root, tip, 0.6), tip], 0.62, 0.2, if i % 2 == 0 { FEATHER } else { mix(FEATHER, SHADE, 0.5) });
+    }
+    t.oval((-0.35, 0.0), 3.35 + 0.1 * press, 2.55 - 0.14 * press, FEATHER);
+    // folded wings and fluff
+    t.taper(&[(-2.6, 1.0), (-0.6, 1.25), (1.4, 0.35)], 1.0, 0.28, mix(FEATHER, SHADE, 0.3));
+    t.taper(&[(-2.6, 0.45), (-0.8, 0.55), (0.75, -0.1)], 0.8, 0.26, FEATHER);
+    t.oval((1.5, -1.25), 1.05, 0.85, FEATHER);
+    fx.tool(t);
+}
+
+/// The golden egg on the mat, and who comes out of it.
+fn egg(fx: &mut Fx, s: &Strike, c: P, d: f64, popped: bool) {
+    let age = s.since(LAID);
+    if age < 0.0 {
+        return;
+    }
+    let left = 1.0 - ei(s.on(4.0, 4.3));
+    let sits = (c.0, c.1 + 0.1);
+    let fall = seg(age, 0.0, 0.09);
+    let drop = 2.0 * (1.0 - ei(fall));
+    let squash = 0.16 * ring(age - 0.09, 5.0, 0.4);
+    let at = (sits.0 - 0.5 * d * (1.0 - fall), sits.1 - drop);
+    let rock = 0.13 * sin(26.0 * s.since(CRACKS - 0.1)) * bump(s.on(CRACKS - 0.1, OPENS_UP));
+    let shape = |top: bool, half: bool| -> Vec<P> {
+        let zag = |x: f64| 0.05 + if ((x + 9.0) * 3.4).floor().rem_euclid(2.0) < 0.5 { 0.16 } else { -0.12 };
+        let mut pts: Vec<P> = (0..32)
+            .map(|i| {
+                let a = f64::from(i) * TAU / 32.0;
+                let y = sin(a);
+                (EGG.0 * cos(a) * (1.0 - 0.13 * y), EGG.1 * y)
+            })
+            .collect();
+        if half {
+            pts.retain(|p| if top { p.1 > 0.12 } else { p.1 < 0.0 });
+            pts.sort_by(|p, q| {
+                let side = |r: &P| (angle((0.0, 0.05), *r) + if top { 0.0 } else { TAU }).rem_euclid(TAU);
+                side(p).total_cmp(&side(q))
+            });
+            let edge: Vec<P> = (0..=9)
+                .map(|i| {
+                    let x = lerp(-1.24, 1.24, f64::from(i) / 9.0);
+                    (if top { x } else { -x }, zag(if top { x } else { -x }))
+                })
+                .collect();
+            pts.extend(edge);
+        }
+        pts
+    };
+    let shiny = |t: &mut Tool, top: bool| {
+        if top {
+            t.oval((-0.5, 0.8), 0.22, 0.34, hex(0xfff3bd)).flat();
+        }
+    };
+    let whole = s.b < OPENS_UP;
+    if popped && s.b >= OPENS_UP - 0.05 {
+        // nobody is left: somebody new
+        let out = pop(s.on(OPENS_UP - 0.05, OPENS_UP + 0.2));
+        let q = Chick {
+            at: (c.0, c.1 + 1.0 - 0.7 * out),
+            h: LOW,
+            dir: if s.b < OPENS_UP + 0.3 { d } else { -d },
+            step: 0.0,
+            run: 0.0,
+            wings: bump(s.on(OPENS_UP, OPENS_UP + 0.4)),
+            tip: 0.0,
+            eye: 1.0,
+        };
+        gosling(fx, &q, 1.1 * left);
+    }
+    if whole {
+        let mut t = Tool::new(Place::facing(up(at, MID + 0.4 + drop), rock).scaled(1.0 + squash, 1.0 - squash));
+        t.slab(&shape(true, false), GOLD).metal();
+        shiny(&mut t, true);
+        fx.tool(t);
+        // the crack runs round it
+        let u = s.on(CRACKS, OPENS_UP - 0.06);
+        if u > 0.0 {
+            let place = Place::facing(up(at, MID + 0.4), rock);
+            let line: Vec<(P, f64)> = (0..=9)
+                .map(|i| f64::from(i) / 9.0)
+                .filter(|&v| v <= u)
+                .map(|v| {
+                    let x = lerp(-1.2, 1.2, v);
+                    (place.point((x, 0.05 + if ((x + 9.0) * 3.4).floor().rem_euclid(2.0) < 0.5 { 0.16 } else { -0.12 })), 0.055)
+                })
+                .collect();
+            fx.band(MID + 0.45, line, EYE, 0.0, false, 1.0);
+        }
+        if age > 0.09 {
+            fx.dust((c.0, c.1 + 0.9), 1.9, seg(age - 0.09, 0.0, 0.35), s.seed + 61);
+        }
+        return;
+    }
+    // it opens: the lid flies off, the rest is a cup for a moment
+    let v = s.on(OPENS_UP, 4.05);
+    let lid = (c.0 + 2.5 * d * eo(v), c.1 - 0.6 - 2.6 * bump(0.12 + 0.8 * v) + 1.6 * v);
+    let mut t = Tool::new(Place::facing(up(lid, MID + 1.6 * bump(v)), 2.6 * d * v).scaled(left, left));
+    t.slab(&shape(true, true), GOLD).metal();
+    shiny(&mut t, true);
+    fx.tool(t);
+    let sink = eio(s.on(3.8, 4.25));
+    let mut t = Tool::new(Place::facing(up((sits.0, sits.1 + 0.4 * sink), MID + 0.4), 0.0).scaled(left, left * (1.0 - 0.35 * sink)));
+    t.slab(&shape(false, true), GOLD).metal();
+    fx.tool(t);
+    let _ = rnd2(s.seed, 1);
+}
