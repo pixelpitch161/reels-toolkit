@@ -88,6 +88,12 @@ fn lamp(s: &Strike, i: usize) -> Col {
     all[(i + (s.seed % 4) as usize) % 4]
 }
 
+/// The hit `shot` lands, if it lands one: at the same moment, on the ball its way ends at.
+fn hit_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let touch = shot.at(1.0).0;
+    (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-6 && dist(b.at, touch) < 1.6)
+}
+
 fn live_wire(fx: &mut Fx, s: &Strike) {
     if s.shots.is_empty() {
         return;
@@ -148,7 +154,7 @@ fn live_wire(fx: &mut Fx, s: &Strike) {
         if shot.gone < 0.0 {
             break;
         }
-        let hit = s.blows.iter().find(|b| b.of == shot.i);
+        let hit = hit_of(s, shot);
         let (touch, way) = shot.at(1.0);
         let to = hit.map_or(touch, |b| polar(b.at, way + PI, COILS));
         let pts = snake(shot, from, to, shot.u, calm);
@@ -555,12 +561,13 @@ fn shaken(s: &Strike) -> P {
 fn snow_globe(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, _) = shot.at(1.0);
-    // so that everybody it hits is well inside, and it is no bigger than that takes
+    // so that everybody it hits is well inside (its ring reaches the others an eighth later), and it is no bigger than
+    // that takes
     let near = |p: P| dist(p, touch) <= s.reach.max(3.6) + 1.2;
     let hit: Vec<P> = s
         .blows
         .iter()
-        .filter(|b| b.slot == 0 && near(b.at))
+        .filter(|b| b.slot <= 1 && near(b.at))
         .map(|b| b.at)
         .collect();
     let c = if hit.is_empty() {
@@ -825,7 +832,7 @@ fn ruler(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 off: polar((0.0, 0.0), away, 1.1 * bump(seg(s.age, 0.0, 0.4)) + shiver),
-                squash: 0.3 * ring(s.age, 5.0, 0.5),
+                squash: -0.3 * ring(s.age, 5.0, 0.5),
                 way: away,
                 roll: 360.0 * eo(seg(s.age, 0.0, 0.7)),
                 ..Pose::REST

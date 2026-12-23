@@ -571,16 +571,23 @@ fn kick_the_hive(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// The hit `shot` lands, if it lands one: at the same moment, on the ball its way ends at.
+fn hit_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let touch = shot.at(1.0).0;
+    (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-6 && dist(b.at, touch) < 1.6)
+}
+
 /// A cloud of hornets out of the broken nest, along its shot's way, round its ball's head, and back into the nest.
 fn cloud(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, c: P) {
     let b0 = BREAKS + 0.12 * i as f64;
-    let land = s.blows.iter().find(|b| b.of == shot.i);
+    let land = hit_of(s, shot);
     let (touch, _) = shot.at(1.0);
     let hit = land.map(|b| b.at);
     let stays = 1.7 * s.beat;
     for j in 0..4u64 {
         let own = rnd(s.seed, 400 + 10 * i as u64 + j);
-        let phase = TAU * (j as f64 / 4.0 + 0.1 * own);
+        // (two clouds on one ball go round between each other)
+        let phase = TAU * (j as f64 / 4.0 + 0.125 * (i % 2) as f64 + 0.1 * own);
         let wave = (0.75 * sin(7.0 * s.t + 9.0 * own), 0.6 * sin(9.0 * s.t + phase));
         // out of the nest and on to the shot's way
         let joins = eo(s.on(b0 + 0.05 * j as f64, b0 + 1.0));
@@ -599,20 +606,29 @@ fn cloud(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, c: P) {
         } else if after <= 0.0 {
             (fly, w_fly + 0.4 * sin(8.0 * s.t + phase))
         } else {
-            let from = hit.unwrap_or(touch);
-            let t0 = if hit.is_some() { stays } else { 0.3 };
-            let u = eio(seg(after, t0 + 0.05 * j as f64, t0 + 0.8));
-            let from = polar(from, phase + 9.0 * after.min(t0), if hit.is_some() { 2.0 } else { 0.5 });
-            (along(from, c, u), angle(from, c))
+            let u = eio(seg(after, stays + 0.05 * j as f64, stays + 0.8));
+            if let Some(at) = hit {
+                (
+                    along(polar(at, phase + 9.0 * after.min(stays), 2.0), c, u),
+                    angle(at, c),
+                )
+            } else {
+                // nobody there any more: they sit down in a row, like birds on a wire, and look about
+                let seat = (touch.0 + 0.1 * own, touch.1 - 0.35 - 0.72 * j as f64);
+                let sits = along(fly, seat, eo(seg(after, 0.0, 0.25)));
+                let looks = -PI / 2.0 + 0.45 * sin(3.0 * s.t + 2.0 * j as f64);
+                (along(sits, c, u), if u > 0.0 { angle(seat, c) } else { looks })
+            }
         };
-        let home = if after > 0.0 {
-            let t0 = if hit.is_some() { stays } else { 0.3 };
-            1.0 - seg(after, t0 + 0.7, t0 + 0.85)
+        let home = 1.0 - seg(after, stays + 0.7, stays + 0.85);
+        // (who sits keeps its wings still)
+        let flaps = if hit.is_none() && after > 0.25 && after < stays {
+            0.02
         } else {
-            1.0
+            s.t + own
         };
         let k = 0.5 * pop(s.on(b0 + 0.05 * j as f64, b0 + 0.3 + 0.05 * j as f64)) * home;
-        hornet(fx, up(p, MID + 0.8 + 0.3 * own), w, k, s.t + own, Dress::Plain, 0.45);
+        hornet(fx, up(p, MID + 0.8 + 0.3 * own), w, k, flaps, Dress::Plain, 0.45);
     }
     if let Some(b) = land.filter(|b| b.landed() && !b.popped) {
         let on = 1.0 - seg(b.age, stays - 0.2, stays);
@@ -973,7 +989,7 @@ fn pinned(fx: &mut Fx, s: &Strike, b: &Blow, line: f64) {
         b.ball,
         Pose {
             size: 1.0 - 0.12 * (1.0 - eo(s.on(3.3, 3.6))) * seg(b.age, 0.0, 0.05),
-            squash: 0.22 * ring(b.age, 4.0, 0.6),
+            squash: -0.22 * ring(b.age, 4.0, 0.6),
             way: line,
             roll: 360.0 * spin,
             lift: 1.6 * bump(s.on(3.3, 3.9)),

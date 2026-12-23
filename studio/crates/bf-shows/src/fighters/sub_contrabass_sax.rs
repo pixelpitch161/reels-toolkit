@@ -136,6 +136,9 @@ fn flops(fx: &mut Fx, s: &Strike) {
         fx.pose(
             s.who,
             Pose {
+                // (it squeezes it out of itself)
+                squash: -0.17 * bump(s.on(-4.1, -3.2)),
+                way: s.way,
                 size: 1.0 + 0.08 * bump(u),
                 off: (0.04 * sin(s.t * 60.0), 0.03 * sin(s.t * 71.0)),
                 ..Pose::REST
@@ -225,7 +228,7 @@ fn hood(fx: &mut Fx, s: &Strike, b: &Blow) {
         Pose {
             off: off_by,
             roll: 16.0 * shake,
-            squash: 0.3 * ring(s.age, 3.0, 0.5),
+            squash: -0.3 * ring(s.age, 3.0, 0.5),
             way: PI / 2.0,
             ..Pose::REST
         },
@@ -358,7 +361,7 @@ fn bursts(fx: &mut Fx, w: &Worn) {
         Pose {
             lift: 3.4 * bump(fly),
             roll: 360.0 * eio(fly),
-            squash: 0.3 * ring(gone - 0.75, 4.0, 0.4),
+            squash: -0.3 * ring(gone - 0.75, 4.0, 0.4),
             way: PI / 2.0,
             ..Pose::REST
         },
@@ -436,8 +439,7 @@ fn case(fx: &mut Fx, at: P3, way: f64, k: f64, pressed: f64) {
     if k <= 0.03 {
         return;
     }
-    let flip = if cos(way) < 0.0 { -1.0 } else { 1.0 };
-    let mut t = Tool::new(Place::along(at, way).scaled(k, k * flip));
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
     t.oval((0.55, 1.86 - 0.16 * pressed), 0.42, 0.34, RIBBON);
     t.slab(
         &[
@@ -547,7 +549,7 @@ fn tape(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 lift: 2.6 * hop + 0.5 * bump(s.on(HOME + 0.1, HOME + 0.4)),
-                squash: 0.35 * ring(s.age, 3.0, 0.35) + 0.25 * ring(s.since(0.85), 4.0, 0.4),
+                squash: -0.35 * ring(s.age, 3.0, 0.35) - 0.25 * ring(s.since(0.85), 4.0, 0.4),
                 way: if s.b < 0.8 { way } else { PI / 2.0 },
                 roll: 1080.0 * eo(spun) + hums * 40.0,
                 off: (drunk * sin(20.0 * spun), 0.4 * drunk * cos(20.0 * spun)),
@@ -803,7 +805,7 @@ fn timber(fx: &mut Fx, s: &Strike) {
     fx.pose(
         s.who,
         Pose {
-            squash: 0.25 * ring(s.since(-3.6), 3.0, 0.5) + 0.2 * ring(s.age, 4.0, 0.4),
+            squash: -0.25 * ring(s.since(-3.6), 3.0, 0.5) - 0.2 * ring(s.age, 4.0, 0.4),
             way: PI / 2.0,
             off: (0.18 * sway(s.b.min(FALLS)) * 5.0 * (1.0 - s.on(FALLS, 0.0)), 0.0),
             ..Pose::REST
@@ -896,9 +898,8 @@ fn timber(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 lift: 0.9 * bump(seg(s.age, 0.0, 0.28)) + 4.4 * bump(fly),
-                squash: 0.4 * ring(s.age, 3.0, 0.45)
-                    + 0.22 * bump(s.on(BLOWS - 0.4, BLOWS))
-                    + 0.3 * ring(s.since(BLOWS + 1.1), 4.0, 0.4),
+                squash: -0.4 * ring(s.age, 3.0, 0.45) + 0.22 * bump(s.on(BLOWS - 0.4, BLOWS))
+                    - 0.3 * ring(s.since(BLOWS + 1.1), 4.0, 0.4),
                 way: PI / 2.0,
                 roll: 720.0 * eio(fly),
                 off: (0.05 * sin(s.t * 75.0) * bump(s.on(BLOWS - 0.5, BLOWS + 0.05)), 0.0),
@@ -1231,7 +1232,7 @@ fn plan(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 lift: 1.2 * bump(seg(s.age, 0.0, 0.3)) + 0.55 * bump(seg(since_last(s), 0.0, 0.24)),
-                squash: 0.3 * ring(s.age, 3.0, 0.4),
+                squash: -0.3 * ring(s.age, 3.0, 0.4),
                 way: PI / 2.0,
                 off: (shake + 0.06 * sin(s.t * 80.0) * inhale, 0.0),
                 ..Pose::REST

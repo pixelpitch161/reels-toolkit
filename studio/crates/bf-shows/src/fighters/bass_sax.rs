@@ -215,7 +215,7 @@ fn kickers(fx: &mut Fx, s: &Strike, r: f64, ball: f64) {
             let to = polar((0.0, 0.0), shot.at((u + 0.02).min(1.0)).1, 1.0);
             let out = angle((0.0, 0.0), (from.0 - to.0, from.1 - to.1));
             let up_ = seg(shot.u, u - 0.34, u - 0.12);
-            let since = (shot.u - u) * flight(s, shot);
+            let since = shot.gone - u * flight(shot);
             let since = if since >= 0.0 { since } else { f64::INFINITY };
             let at = polar(c, out, ball + r * 0.96);
             match all.iter_mut().find(|k| dist(k.0, at) < 1.7 * r) {
@@ -250,13 +250,8 @@ fn kickers(fx: &mut Fx, s: &Strike, r: f64, ball: f64) {
 }
 
 /// How long `shot` is on its way, seconds.
-fn flight(s: &Strike, shot: &Shot) -> f64 {
-    let land = s
-        .blows
-        .iter()
-        .find(|b| b.of == shot.i)
-        .map_or(0.0, |b| b.slot as f64 * 0.5);
-    ((land - leaves(s, shot)) * s.beat).max(0.05)
+fn flight(shot: &Shot) -> f64 {
+    (shot.gone - shot.age).max(0.05)
 }
 
 /// The beat on which `shot` leaves.
@@ -567,8 +562,9 @@ fn multiball(fx: &mut Fx, s: &Strike) {
         return;
     }
     let go = s.shots.iter().map(|shot| leaves(s, shot)).fold(f64::INFINITY, f64::min);
+    let last = s.shots.iter().map(|shot| leaves(s, shot)).fold(go, f64::max);
     let slot = |i: usize| off(s.me, s.way, 2.15, (i as f64 - (n as f64 - 1.0) / 2.0) * 1.5);
-    lock(fx, s, n, go);
+    lock(fx, s, n, go, last);
     kickers(fx, s, 1.4, SMALL);
     for (i, shot) in s.shots.iter().enumerate() {
         let from = slot(i);
@@ -626,9 +622,9 @@ fn multiball(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The lock the balls wait in: a brass trough with a gate in front that drops at `go`.
-fn lock(fx: &mut Fx, s: &Strike, n: usize, go: f64) {
-    let k = pop(s.on(-4.0, -3.75)) * (1.0 - ei(s.on(-1.6, -1.1)));
+/// The lock the balls wait in: a brass trough with a gate in front that drops at `go`; it goes when the `last` has left.
+fn lock(fx: &mut Fx, s: &Strike, n: usize, go: f64, last: f64) {
+    let k = pop(s.on(-4.0, -3.75)) * (1.0 - ei(s.on(last + 0.4, last + 0.9)));
     if k <= 0.05 {
         return;
     }
