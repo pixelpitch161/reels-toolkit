@@ -1,0 +1,599 @@
+//! What a show is told: its turn as the record has it ([`Strike`]), and what a ball wears ([`Worn`]). Every point and
+//! length is in balls, every time is seen from the one: a show never looks at the record itself.
+
+use std::sync::Arc;
+
+use bf_barfight::kit::Level;
+use bf_barfight::page::{PAGE_H, PAGE_W};
+use bf_barfight::shot::Trace;
+use bf_barfight::world::StatusKind;
+use bf_barfight::{Hit as Landed, Match, Play, Turn, flight};
+
+use super::geom::{P, angle, dist, polar, seg};
+use crate::camera::V3;
+use crate::page::lit::lifted;
+use crate::page::{Draw, Leaves, lengths, point_along, ring_of, shots, way_flown};
+
+/// A ball standing on the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    /// Which ball of the match.
+    pub ball: usize,
+    /// Its middle.
+    pub at: P,
+}
+
+/// One thing the shooter's shot sends flying, from the ball it leaves to where it lands: a burst has one an eighth, a
+/// chain one a jump, a split one a piece.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shot {
+    /// Which it is, from 0.
+    pub i: usize,
+    /// Whether it leaves from a hit (a chain's jump, a split's piece) and not from the shooter.
+    pub from_hit: bool,
+    /// Seconds since it left (negative before).
+    pub gone: f64,
+    /// Seconds since it landed (negative before).
+    pub age: f64,
+    /// How far through its flight it is: 0 until it leaves, 1 from its landing on.
+    pub u: f64,
+    /// Where its head is: at its start until it leaves, past its landing where it flies on.
+    pub head: P,
+    /// Which way its head flies.
+    pub way: f64,
+    /// How long its way is up to where it lands, in balls.
+    pub len: f64,
+    /// How far along its way its head is, in balls.
+    flown: f64,
+    pts: Arc<[P]>,
+    along: Arc<[f64]>,
+}
+
+impl Shot {
+    /// Whether it is in the air now.
+    pub fn flies(&self) -> bool {
+        self.gone >= 0.0 && self.age < 0.0
+    }
+
+    /// Its whole way, on past where it lands to where it ends.
+    pub fn line(&self) -> &[P] {
+        &self.pts
+    }
+
+    /// Where its way ends (a beam's far edge of the page).
+    pub fn end(&self) -> P {
+        self.pts.last().copied().unwrap_or(self.head)
+    }
+
+    /// The point `u` of the way from its start (0) to where it lands (1), and the angle the way runs at there. For a
+    /// flight at another pace than the even one [`Shot::head`] has: `at(ei(shot.u))` starts slow and rushes in.
+    pub fn at(&self, u: f64) -> (P, f64) {
+        self.point(u.clamp(0.0, 1.0) * self.len)
+    }
+
+    /// The last `long` balls of its way behind its head, oldest first: what a trail is drawn along. Empty before it
+    /// leaves.
+    pub fn tail(&self, long: f64) -> Vec<P> {
+        if self.gone <= 0.0 {
+            return Vec::new();
+        }
+        self.stretch(self.flown - long, self.flown)
+    }
+
+    /// [`Shot::tail`] behind the point `u` of its way to its landing.
+    pub fn tail_at(&self, u: f64, long: f64) -> Vec<P> {
+        let s = u.clamp(0.0, 1.0) * self.len;
+        self.stretch(s - long, s)
+    }
+
+    fn point(&self, s: f64) -> (P, f64) {
+        let total = self.along.last().copied().unwrap_or(0.0);
+        let at = |s: f64| along_way(&self.pts, &self.along, s.clamp(0.0, total));
+        let (p, q) = (at(s - 0.1), at(s + 0.1));
+        let way = if dist(p, q) > 1e-9 { angle(p, q) } else { self.way };
+        (at(s), way)
+    }
+
+    fn stretch(&self, from: f64, to: f64) -> Vec<P> {
+        let from = from.max(0.0);
+        if to <= from {
+            return Vec::new();
+        }
+        let mut out = vec![along_way(&self.pts, &self.along, from)];
+        out.extend(
+            (self.pts.iter().zip(self.along.iter()))
+                .filter(|&(_, &s)| s > from && s < to)
+                .map(|(&p, _)| p),
+        );
+        out.push(along_way(&self.pts, &self.along, to));
+        out
+    }
+}
+
+fn along_way(pts: &[P], along: &[f64], s: f64) -> P {
+    let k = along.partition_point(|&a| a <= s);
+    match (k.checked_sub(1).map(|i| (pts[i], along[i])), pts.get(k)) {
+        (Some((p, a)), Some(&q)) if along[k] > a => {
+            let u = (s - a) / (along[k] - a);
+            (p.0 + (q.0 - p.0) * u, p.1 + (q.1 - p.1) * u)
+        }
+        (Some((p, _)), _) => p,
+        (None, _) => pts.first().copied().unwrap_or((0.0, 0.0)),
+    }
+}
+
+/// A hit on a ball.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blow {
+    /// Which it is among its turn's, from 0, and how many there are.
+    pub i: usize,
+    pub of: usize,
+    /// The ball it hits, and that ball's middle.
+    pub ball: usize,
+    pub at: P,
+    /// The point of the ball's rim it lands on (its middle, for one that comes from above).
+    pub rim: P,
+    /// The way it drives the ball.
+    pub way: f64,
+    /// Whether it comes from above (nothing flew at the ball over the page).
+    pub above: bool,
+    /// Seconds since it landed (negative before).
+    pub age: f64,
+    /// Which eighth of the hit bar it lands on, from 0.
+    pub slot: usize,
+    /// How hard it hits next to a plain shot: about 0.5 to 1.6.
+    pub force: f64,
+    /// Whether it hits a ball of the shooter's own side: what it draws is red.
+    pub friendly: bool,
+    /// Whether it pops the ball: from then on the ball is gone and its glass flies.
+    pub popped: bool,
+    /// Whether a dome took it whole, and broke.
+    pub shielded: bool,
+}
+
+impl Blow {
+    /// Whether it has landed.
+    pub fn landed(&self) -> bool {
+        self.age >= 0.0
+    }
+}
+
+/// A place a special marks on the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub at: P,
+    /// Its radius.
+    pub r: f64,
+    /// Seconds since it was marked (negative before).
+    pub age: f64,
+}
+
+/// What a ball is given besides damage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wear {
+    /// A dome that takes the next hit whole.
+    Shield,
+    /// It is frozen and skips its next turn.
+    Frozen,
+    /// Its next shot is weaker.
+    Weak,
+    /// Damage left on it that goes off at the next turn's aim.
+    Left,
+    /// It got HP back (it wears nothing after).
+    Healed,
+}
+
+/// Something the turn gives a ball.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Given {
+    pub ball: usize,
+    pub at: P,
+    pub what: Wear,
+    /// Seconds since it was given (negative before: a wind-up can already build it).
+    pub age: f64,
+}
+
+/// A wall the turn writes on the page (it rises out of the paper by itself).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wall {
+    pub at: P,
+    /// About how far it reaches from its middle.
+    pub r: f64,
+    /// Seconds since it was written (negative before).
+    pub age: f64,
+}
+
+/// A turn, as its show is told it. It is called for every frame from the turn's aim (`b` = -4) through the one (`b` =
+/// 0) to half a beat past the turn's end ([`super::LAST`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strike {
+    /// The picture's time, seconds: for what moves all the time.
+    pub t: f64,
+    /// Seconds since the one (negative before). The picture stands still at 0 for a sixteenth: four frames show
+    /// exactly this moment.
+    pub age: f64,
+    /// Beats since the one: -4 at the aim, -1 a beat before the hit, 0 on it, 4 at the turn's end. An eighth is 0.5.
+    pub b: f64,
+    /// How long a beat is, seconds (about 0.35 to 0.65).
+    pub beat: f64,
+    /// This turn's own number, for what chance decides: the same in every frame, another in every turn.
+    pub seed: u64,
+    /// Which special it is; none for the ordinary attack.
+    pub level: Option<Level>,
+    /// The ball that shoots, the side it is on (0 or 1), and its middle.
+    pub who: usize,
+    pub side: usize,
+    pub me: P,
+    /// Its side's colour, bright enough to be light, and its dark one.
+    pub col: V3,
+    pub dark: V3,
+    /// The ball it aims at: none where it picks its own (a wave, every ball, a swarm).
+    pub aim: Option<P>,
+    /// Where it goes: its aim, else the middle of what it hits, else straight ahead of the shooter.
+    pub to: P,
+    /// The way its shot leaves the shooter: where a wind-up looks.
+    pub way: f64,
+    /// How far its blast reaches round where it lands (an area blast's ring, a big ring's, a crash's), in balls; 0 for
+    /// one that has none.
+    pub reach: f64,
+    /// What flies (none for what comes from above).
+    pub shots: Vec<Shot>,
+    /// Its hits, in the order they land.
+    pub blows: Vec<Blow>,
+    /// The places it marks on the page (a special's).
+    pub marks: Vec<Spot>,
+    /// What it gives to balls (domes, ice, a charge left).
+    pub given: Vec<Given>,
+    /// The walls it writes.
+    pub walls: Vec<Wall>,
+    /// The balls standing as it lands: the other side's, and its own (itself among them).
+    pub foes: Vec<Stand>,
+    pub mates: Vec<Stand>,
+    /// How big the page is, in balls.
+    pub page: P,
+}
+
+impl Strike {
+    /// How far through the beats from `b0` to `b1` it is, 0 to 1 (0 on the one, -4 at the aim).
+    pub fn on(&self, b0: f64, b1: f64) -> f64 {
+        seg(self.b, b0, b1)
+    }
+
+    /// Seconds since the beat `b` (negative before it).
+    pub fn since(&self, b: f64) -> f64 {
+        self.age - b * self.beat
+    }
+
+    /// Seconds since the eighth `slot` of the hit bar (0 is the one).
+    pub fn since_eighth(&self, slot: usize) -> f64 {
+        self.age - slot as f64 * self.beat / 2.0
+    }
+
+    /// Where the first of its hits lands, else where it goes: what a blast is drawn round.
+    pub fn spot(&self) -> P {
+        (self.marks.first().map(|m| m.at))
+            .or(self.blows.first().map(|b| b.at))
+            .unwrap_or(self.to)
+    }
+}
+
+/// A state of a ball that a show draws for as long as it lasts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Worn {
+    /// What it wears.
+    pub what: Wear,
+    /// The ball and its middle.
+    pub ball: usize,
+    pub at: P,
+    /// Seconds since it was given it.
+    pub age: f64,
+    /// Seconds since it ended (a dome broken, a charge gone off, ice thawed, the ball popped): none while it lasts.
+    pub ended: Option<f64>,
+    /// The way the blow that ended it drove (a dome's), if one did.
+    pub blow: Option<f64>,
+    /// The picture's time, a beat's length, and beats since the turn's one.
+    pub t: f64,
+    pub beat: f64,
+    pub b: f64,
+    pub seed: u64,
+    /// The colour of the side that gave it.
+    pub col: V3,
+    pub dark: V3,
+}
+
+/// How long after a state ended its show still draws it, seconds.
+pub(super) const ENDS_S: f64 = 1.2;
+
+/// The page units of a ball's radius as the frame `d` draws it.
+pub(super) fn unit(d: &Draw) -> f64 {
+    crate::page::balls::drawn_r(d.z()) / d.z()
+}
+
+/// The turn `k` of the frame `d`, in balls of `u` page units; `None` for a turn nobody shot in.
+pub(super) fn strike(d: &Draw, k: usize, u: f64) -> Option<Strike> {
+    let m = d.m();
+    let turn = &m.turns[k];
+    let who = turn.ball?;
+    if matches!(turn.play, Play::Lost | Play::Over) {
+        return None;
+    }
+    let to_p = |x: f64, y: f64| (x / u, y / u);
+    let ball = |i: usize| to_p(m.balls[i].x, m.balls[i].y);
+    let (age, beat) = (d.p - turn.t_one, d.bar() / 4.0);
+    let side = turn.side.index();
+    let me = ball(who);
+    let shots = shots_of(d, k, u);
+    let marks: Vec<Spot> = (turn.marks.iter())
+        .map(|mk| Spot {
+            at: to_p(mk.x, mk.y),
+            r: mk.r / u,
+            age: d.p - mk.t,
+        })
+        .collect();
+    let aim = turn.aim.as_ref().map(|a| to_p(a.x, a.y));
+    let mine: Vec<&Landed> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
+    let blows = blows_of(d, turn, &mine, me, u);
+    let ahead = if side == 0 { 6.0 } else { -6.0 };
+    let middle = |pts: Vec<P>| {
+        let n = pts.len() as f64;
+        (n > 0.0).then(|| {
+            let sum = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+            (sum.0 / n, sum.1 / n)
+        })
+    };
+    let to = aim
+        .or_else(|| middle(blows.iter().map(|b| b.at).collect()))
+        .unwrap_or((me.0 + ahead, me.1));
+    let way = (shots.first().filter(|s| !s.from_hit).map(|s| s.at(0.02).1))
+        .unwrap_or_else(|| if dist(me, to) > 1e-6 { angle(me, to) } else { 0.0 });
+    let standing = |mine: bool| -> Vec<Stand> {
+        (m.balls.iter().enumerate())
+            .filter(|(i, b)| {
+                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i).is_none_or(|t| d.p < t || t >= turn.t_one)
+            })
+            .map(|(i, _)| Stand { ball: i, at: ball(i) })
+            .collect()
+    };
+    let ring = ring_of(m, turn).map_or(0.0, |r| r[2]);
+    let plain = turn.aim.as_ref().map_or(0.0, |a| a.ring);
+    Some(Strike {
+        t: d.p,
+        age,
+        b: age / beat,
+        beat,
+        seed: m.seed.wrapping_mul(0x9E37_79B9).wrapping_add(u64::from(turn.n) * 7919) & 0xFFFF_FFFF,
+        level: match &turn.play {
+            Play::Special { level, .. } => Some(*level),
+            _ => None,
+        },
+        who,
+        side,
+        me,
+        col: lifted(d.color(turn.side)),
+        dark: d.pic.art.darks[side].map(f64::from),
+        aim,
+        to,
+        way,
+        reach: if ring > plain { ring / u } else { 0.0 },
+        shots,
+        blows,
+        marks,
+        given: (turn.status.iter())
+            .filter_map(|st| {
+                Some(Given {
+                    ball: st.ball,
+                    at: ball(st.ball),
+                    what: wear(st.what)?,
+                    age: d.p - st.t,
+                })
+            })
+            .collect(),
+        walls: (turn.writes.iter())
+            .map(|w| Wall {
+                at: to_p(w.piece.x, w.piece.y),
+                r: crate::page::paper::reach(&w.piece) / u,
+                age: d.p - w.t,
+            })
+            .collect(),
+        foes: standing(false),
+        mates: standing(true),
+        page: (PAGE_W / u, PAGE_H / u),
+    })
+}
+
+/// What a status gives, if it gives something.
+fn wear(what: StatusKind) -> Option<Wear> {
+    Some(match what {
+        StatusKind::Shield => Wear::Shield,
+        StatusKind::Frozen => Wear::Frozen,
+        StatusKind::Weakened => Wear::Weak,
+        StatusKind::Pending => Wear::Left,
+        StatusKind::Healed(_) => Wear::Healed,
+        StatusKind::Thawed | StatusKind::ShieldBroken | StatusKind::Recovered => return None,
+    })
+}
+
+/// The hits `hits` of the turn `turn`'s shot, its shooter at `me`.
+fn blows_of(d: &Draw, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow> {
+    let m = d.m();
+    let eighth = d.bar() / 8.0;
+    // what lands with a blast is driven out from its middle
+    let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
+        .map(|mk| (mk.x / u, mk.y / u))
+        .next();
+    (hits.iter().enumerate())
+        .map(|(i, h)| {
+            let b = &m.balls[h.ball];
+            let at = (b.x / u, b.y / u);
+            let on = (h.x / u, h.y / u);
+            let above = dist(on, at) < 3.0 / u;
+            let way = if !above {
+                angle(on, at)
+            } else if let Some(c) = blast.filter(|&c| dist(c, at) > 0.5) {
+                angle(c, at)
+            } else if dist(me, at) > 1e-6 {
+                angle(me, at)
+            } else {
+                0.0
+            };
+            Blow {
+                i,
+                of: hits.len(),
+                ball: h.ball,
+                at,
+                rim: if above { at } else { polar(at, way, -1.0) },
+                way,
+                above,
+                age: d.p - h.t,
+                slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
+                force: (h.damage / 110.0).clamp(0.5, 1.6),
+                friendly: h.friendly,
+                popped: h.popped,
+                shielded: h.shielded,
+            }
+        })
+        .collect()
+}
+
+/// The hits of the turn `k`'s shot that land in later turns: what it left on balls going off.
+pub(super) fn late(d: &Draw, k: usize, u: f64) -> Vec<Blow> {
+    let m = d.m();
+    let turn = &m.turns[k];
+    let Some(who) = turn.ball else { return Vec::new() };
+    let me = (m.balls[who].x / u, m.balls[who].y / u);
+    let hits: Vec<&Landed> = (m.turns[k + 1..].iter().take(2))
+        .flat_map(|later| later.hits.iter().filter(|h| h.from_turn == turn.n))
+        .collect();
+    blows_of(d, turn, &hits, me, u)
+}
+
+/// What flies in the turn `k`.
+fn shots_of(d: &Draw, k: usize, u: f64) -> Vec<Shot> {
+    let (m, bar) = (d.m(), d.bar());
+    let turn = &m.turns[k];
+    let eighth = bar / 8.0;
+    let mut out = Vec::new();
+    for (i, (trace, &leaves)) in turn.traces.iter().zip(&d.pic.scene.ways[k]).enumerate() {
+        if trace.path.pts.len() < 2 {
+            continue;
+        }
+        let far = lengths(&trace.path.pts);
+        let total = far.last().copied().unwrap_or(0.0);
+        let pts: Arc<[P]> = trace.path.pts.iter().map(|p| (p[0] / u, p[1] / u)).collect();
+        let along: Arc<[f64]> = far.iter().map(|s| s / u).collect();
+        // a burst's shots fly the one way an eighth apart
+        let copies = if i == 0 && shots::fires_attack(turn) {
+            d.pic.scene.looks[turn.side.index()].count.max(1)
+        } else {
+            1
+        };
+        let (left, landed, first) = times(trace, leaves, total, turn.t_one, bar);
+        for c in 0..copies {
+            let shift = f64::from(c) * eighth;
+            let flown = way_flown(trace, &far, leaves, turn.t_one + shift, bar, d.p).unwrap_or(0.0);
+            let (gone, age) = (d.p - left - shift, d.p - landed - shift);
+            let at = |s: f64| point_along(&trace.path.pts, &far, s.clamp(0.0, total));
+            let (p, q) = (at(flown - 2.0), at(flown + 2.0));
+            let head = at(flown);
+            out.push(Shot {
+                i: out.len(),
+                from_hit: matches!(leaves, Leaves::Hit { .. }),
+                gone,
+                age,
+                u: seg(d.p, left + shift, landed + shift),
+                head: (head[0] / u, head[1] / u),
+                way: if p == q { 0.0 } else { angle((p[0], p[1]), (q[0], q[1])) },
+                len: first / u,
+                flown: flown / u,
+                pts: Arc::clone(&pts),
+                along: Arc::clone(&along),
+            });
+        }
+    }
+    out
+}
+
+/// When what flies `trace` leaves and when it first lands, and how far along its way (`total` long) it lands, in a turn
+/// whose one is at `one`.
+fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64, f64, f64) {
+    let eighth = bar / 8.0;
+    match leaves {
+        Leaves::Hit { from, to } => (one + f64::from(from) * eighth, one + f64::from(to) * eighth, total),
+        Leaves::Shooter => {
+            let (share, slot) = trace.contacts.first().copied().unwrap_or((1.0, 0));
+            let landed = one + f64::from(slot) * eighth;
+            (landed - flight::beats(trace.flight) * bar / 4.0, landed, share * total)
+        }
+    }
+}
+
+/// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
+/// given it.
+pub(super) fn worn(d: &Draw, k: usize, u: f64) -> Vec<(Worn, f64)> {
+    let m = d.m();
+    let turn = &m.turns[k];
+    let (beat, side) = (d.bar() / 4.0, turn.side);
+    (turn.status.iter())
+        .filter(|st| st.t <= d.p)
+        .filter_map(|st| {
+            let what = wear(st.what).filter(|w| *w != Wear::Healed)?;
+            let end = ends(m, d, k, st.ball, what, st.t);
+            let ended = end.map(|(t, _)| d.p - t).filter(|&s| s >= 0.0);
+            if ended.is_some_and(|s| s > ENDS_S) {
+                return None;
+            }
+            let b = &m.balls[st.ball];
+            let w = Worn {
+                what,
+                ball: st.ball,
+                at: (b.x / u, b.y / u),
+                age: d.p - st.t,
+                ended,
+                blow: end.and_then(|(_, way)| way),
+                t: d.p,
+                beat,
+                b: (d.p - turn.t_one) / beat,
+                seed: m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64),
+                col: lifted(d.color(side)),
+                dark: d.pic.art.darks[side.index()].map(f64::from),
+            };
+            Some((w, st.t))
+        })
+        .collect()
+}
+
+/// When what the ball `ball` was given at `t0` in the turn `k` ends, and the way the blow that ended it drove, if one
+/// did.
+fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
+    let over = |s: StatusKind| {
+        matches!(
+            (what, s),
+            (Wear::Shield, StatusKind::ShieldBroken)
+                | (Wear::Frozen, StatusKind::Thawed)
+                | (Wear::Weak, StatusKind::Recovered)
+        )
+    };
+    let by_status = (m.turns[k..].iter().flat_map(|turn| &turn.status))
+        .find(|st| st.ball == ball && st.t >= t0 && over(st.what))
+        .map(|st| st.t);
+    let hit = |pick: &dyn Fn(&Landed) -> bool| {
+        (m.turns[k..].iter().flat_map(|turn| &turn.hits)).find(|h| h.ball == ball && h.t >= t0 && pick(h))
+    };
+    let way = |h: &Landed| {
+        let b = &m.balls[h.ball];
+        let (on, at) = ((h.x, h.y), (b.x, b.y));
+        (dist(on, at) > 3.0).then(|| angle(on, at))
+    };
+    let n = m.turns[k].n;
+    let end = match what {
+        Wear::Left => hit(&|h| h.from_turn == n && h.t > t0).map(|h| (h.t, way(h))),
+        Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
+        _ => by_status.map(|t| (t, None)),
+    };
+    let popped = (d.pic.scene.lives.popped(ball)).filter(|&t| t >= t0);
+    match (end, popped) {
+        (Some((t, _)), Some(pop)) if pop < t => Some((pop, None)),
+        (None, Some(pop)) => Some((pop, None)),
+        (end, _) => end,
+    }
+}

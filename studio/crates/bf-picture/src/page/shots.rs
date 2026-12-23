@@ -30,6 +30,7 @@ use super::bites::{self, Bites, Tear};
 use super::lit::{Emitter, HB, hash2, lifted};
 use super::looks::{self, Glyph, Pose, ShotLook, Trail, WHITE_HOT, capsule, light_glyph, light_ring};
 use super::paper::Lens;
+use super::strike::Struck;
 use super::{Draw, Leaves, lands_as, lengths, point_along, way_flown};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
@@ -255,7 +256,7 @@ pub(crate) fn trick_of(m: &Match, turn: &Turn) -> Option<Trick> {
 }
 
 /// Whether the turn fired its fighter's normal attack: a shot, an opening shot, or the shot a shield or a cover fires.
-fn fires_attack(turn: &Turn) -> bool {
+pub(super) fn fires_attack(turn: &Turn) -> bool {
     matches!(
         turn.play,
         Play::Shot
@@ -431,14 +432,22 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
     out
 }
 
+/// [`flights`], none for a turn a show draws.
+fn old_flights(d: &Draw, k: usize, struck: &Struck) -> Vec<Flight> {
+    if struck.draws(k) { Vec::new() } else { flights(d, k) }
+}
+
 /// The light of the turn `k`'s shots at the picture's time ([`flights`]), and its hits' sparks, added to `arr`: each
 /// way's trail ([`light_trail`]) up to behind its lead head, thinning over its last [`CLEAR`] head sizes as drawn; each
 /// head its glyph in light at its look's size (at its form's scale; a giant's is a big one, [`Pose::big`]) through the
 /// zoom, no smaller than through [`HEAD_Z`] ([`head_px`], [`Pose::of_shot`]); each hit's sparks for 0.6 s from its
 /// landing ([`sparks`]), in its hitter's colour.
-pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
+///
+/// What a show draws ([`Struck`]) is left out: the turn's ways if one draws the turn, a hit if one draws the turn it was
+/// shot in.
+pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize, struck: &Struck) {
     let (m, z) = (d.m(), d.z());
-    for f in flights(d, k) {
+    for f in old_flights(d, k, struck) {
         // trail units: page units for a shot of the spike's size, whose head is SPIKE_SIZE of them big
         let unit = f.size / SPIKE_SIZE;
         let pts: Vec<(f64, f64, f64)> = (f.pts.iter())
@@ -457,7 +466,7 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
     }
     for (i, h) in m.turns[k].hits.iter().enumerate() {
         let age = d.p - h.t;
-        if (0.0..SPARK_S).contains(&age) {
+        if (0.0..SPARK_S).contains(&age) && !struck.hits(&m.turns, h.from_turn) {
             let col = lifted(d.color(m.balls[h.by].side));
             sparks(arr, d.at(h.x, h.y), age, col, hit_seed(m, k, i), drawn_r(z));
         }
@@ -485,9 +494,18 @@ pub(crate) fn head_glow(c: (f64, f64), size: f64, col: V3, k: f64) -> Glow {
 /// second a light [`HB`] over where it landed, reaching 55 units, its hitter's colour over 255 times 0.35 and 0.15
 /// more, fading as `(1 - age / 0.5)^2`, added to `emitters`, and for a fifth of a second a flash 1.5 drawn ball radii
 /// round and a white core 0.5 round, fading out. The glows go to `glows`.
-pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mut Vec<Emitter>, glows: &mut Vec<Glow>) {
+///
+/// What a show draws is left out, as [`fly`] leaves it out.
+pub(crate) fn lights(
+    d: &Draw,
+    k: usize,
+    struck: &Struck,
+    heads: &mut Vec<Emitter>,
+    emitters: &mut Vec<Emitter>,
+    glows: &mut Vec<Glow>,
+) {
     let (m, z) = (d.m(), d.z());
-    for f in flights(d, k) {
+    for f in old_flights(d, k, struck) {
         let size = f.size * z;
         let drawn = head_px(f.size, z);
         for h in &f.heads {
@@ -523,7 +541,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
         }
     }
     let rp = drawn_r(z);
-    for h in &m.turns[k].hits {
+    for h in m.turns[k].hits.iter().filter(|h| !struck.hits(&m.turns, h.from_turn)) {
         let age = d.p - h.t;
         let col = lifted(d.color(m.balls[h.by].side));
         if (0.0..HIT_LIGHT_S).contains(&age) {

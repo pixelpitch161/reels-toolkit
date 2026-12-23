@@ -28,7 +28,7 @@ use bf_core::dmath;
 
 use super::cards::{CARD_Y, cover};
 use super::lit::{World, glass_lamp};
-use super::{ShownBall, balls, shatter};
+use super::{ShownBall, balls, shatter, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::{W, lerp};
 use crate::img::{Img, Rgb8};
@@ -154,6 +154,7 @@ impl Hooks for BarWorld<'_, '_> {
         balls::pops(&mut img, d);
         floats(&img, arr);
         shatter::lying(arr, w);
+        strike::under(arr, w);
         d.pic.screen.cards.sheet(w, arr);
     }
 
@@ -165,8 +166,10 @@ impl Hooks for BarWorld<'_, '_> {
         let w = self.w;
         let before = (w.sheet > 0.0).then(|| arr.clone());
         dim_balls(arr, drawn, w.balls.len(), glass_lamp(w.dim));
+        strike::on_balls(arr, w, drawn, w.balls.len());
         shatter::flying(arr, w);
         w.over_world(arr);
+        strike::over(arr, w);
         shatter::cracked(arr, w);
         if let Some(before) = before {
             cover(arr, &before, w.sheet);

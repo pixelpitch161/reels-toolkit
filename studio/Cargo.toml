@@ -8,6 +8,7 @@ members = [
     "crates/bf-picture",
     "crates/bf-sound",
     "crates/bf-content",
+    "crates/bf-shows",
     "crates/bf-export",
     "crates/bf-cli",
     "crates/bf-testdata",
@@ -31,6 +32,7 @@ bf-story = { path = "crates/bf-story" }
 bf-picture = { path = "crates/bf-picture" }
 bf-sound = { path = "crates/bf-sound" }
 bf-content = { path = "crates/bf-content" }
+bf-shows = { path = "crates/bf-shows" }
 bf-export = { path = "crates/bf-export" }
 bf-app = { path = "crates/bf-app" }
 bf-pack = { path = "crates/bf-pack" }
@@ -66,6 +68,18 @@ opt-level = 3
 lto = "thin"
 codegen-units = 16
 debug = 1
+
+# The shows' bench (`cargo run --profile show -p bf-shows --bin show`): the release code, but built for a short wait after
+# a change to one show.
+[profile.show]
+inherits = "release"
+lto = "off"
+debug = 0
+incremental = true
+
+[profile.show.package.bf-shows]
+opt-level = 1
+codegen-units = 64
 
 [profile.dev]
 opt-level = 1

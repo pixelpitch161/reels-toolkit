@@ -102,10 +102,12 @@ impl MarkKind {
 /// The marks specials left on the page by the picture's time, each coming in over an eighth, on the page as its steps
 /// left it (`page`): a mark lies on the page as over paper, on bitten notes as on whole ones, and cover a later turn
 /// wrote over it hides it ([`Settled::shows`]).
-pub(crate) fn marks(img: &mut Rgb8, d: &Draw, page: &Settled) {
+/// (the turns `shown` have a show that draws theirs)
+pub(crate) fn marks(img: &mut Rgb8, d: &Draw, page: &Settled, shown: &[usize]) {
     let (m, p) = (d.m(), d.p);
     let eighth = d.bar() / 8.0;
-    for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= p) {
+    let aimed = m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= p);
+    for (k, turn) in aimed.filter(|(k, _)| !shown.contains(k)) {
         let kind = MarkKind::of(form_of(turn));
         let mut under = Under { img, page, turn: k };
         for (j, mk) in turn.marks.iter().enumerate().filter(|(_, mk)| mk.t <= p) {

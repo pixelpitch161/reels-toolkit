@@ -1,0 +1,15 @@
+[package]
+name = "bf-shows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bf-barfight.workspace = true
+bf-content.workspace = true
+bf-core.workspace = true
+bf-picture.workspace = true
+# The bench (`src/bin/show.rs`) writes its sheets with it.
+png.workspace = true
+rayon.workspace = true

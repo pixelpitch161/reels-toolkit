@@ -21,10 +21,11 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bf_barfight::Match;
-use bf_content::{BarSound, build_bar_picture_at, build_bar_soundtrack};
+use bf_content::{BarSound, build_bar_soundtrack};
 use bf_core::fightfile::FightFile;
 use bf_picture::config::DUR;
 use bf_picture::page::BarPicture;
+use bf_shows::build_bar_picture_at;
 
 use crate::ExportError;
 use crate::checks::{self, BandPlan, Kept, never_stop, panic_text};

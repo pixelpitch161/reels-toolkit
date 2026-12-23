@@ -1,7 +1,7 @@
 //! `ballfight frame <fight.toml> (--frame N | --t T) --out f.png [--up] [--seed N | --rec F]`: draw one frame of the
 //! video (360 x 640, or 1080 x 1920 with `--up`) as a PNG, by its number or by the time it shows, in seconds.
 //!
-//! A Bar Fight's frame is drawn from the match of its seed ([`bf_content::build_bar_picture`]); `--rec`, which reads
+//! A Bar Fight's frame is drawn from the match of its seed ([`bf_shows::build_bar_picture`]); `--rec`, which reads
 //! a boxing recording, and `--mute`, which leaves a boxing fighter's own effects out, are refused for one.
 
 use std::path::PathBuf;
@@ -125,7 +125,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let m = crate::bar_match(ff, &a.fight, seed, true)?;
     crate::bar_need_ko(&m)?;
     stopped(ctx, "the frame")?;
-    let pic = bf_content::build_bar_picture(Arc::new(m), ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let pic = bf_shows::build_bar_picture(Arc::new(m), ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
     stopped(ctx, "the frame")?;
     let f = frame_of(a, pic.fps(), pic.nf());
     let t = f as f64 / f64::from(pic.fps());

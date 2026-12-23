@@ -6,11 +6,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bf_barfight::Side;
-use bf_content::{ball_art, bar_match, build_bar_picture, build_bar_picture_at, offered, roster, starter};
+use bf_content::{ball_art, bar_match, offered, roster, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
 use bf_picture::img::Img;
 use bf_picture::title::INK;
 use bf_picture::ui::Kind;
+use bf_shows::{build_bar_picture, build_bar_picture_at};
 
 /// The Bar Fight sample: TRUMPET against TUBA, three a side; its seed ends by K.O. on turn 13.
 const SAMPLE: &str = include_str!("../../../fights/bar/trumpet_vs_tuba.toml");

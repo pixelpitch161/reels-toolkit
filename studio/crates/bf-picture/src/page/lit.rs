@@ -69,6 +69,7 @@ use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
+use super::strike::{self, Struck};
 use super::{Draw, Mood, shatter, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
@@ -89,6 +90,8 @@ pub(crate) const BURN: f64 = 205.0;
 /// pretty close to the fighters"), and where its penumbra starts and ends, shares of the shadow's own radius.
 pub(super) const CLOSE: f64 = 0.3;
 const PENUMBRA: (f64, f64) = (0.45, 1.3);
+/// How much farther out the shadow of a ball lies that a show lifts, a share of its radius for each radius it is lifted.
+const LIFTED: f64 = 0.2;
 /// A ball's ambient occlusion on the page: its strength right under the ball, and where it starts and ends (shares of
 /// the ball's drawn radius); and the share of it the raised ink takes.
 const BALL_AO: (f64, f64, f64) = (0.42, 0.1, 1.9);
@@ -184,6 +187,8 @@ pub(crate) struct World<'a> {
     /// The line-up card's balls, standing on it or flying to or from the page ([`Cards::balls`](super::cards::Cards)):
     /// they cast their shadows as the page's balls do.
     pub card: Vec<PageBall>,
+    /// What the fighters' shows draw in the frame ([`super::strike`]): nothing for fighters without one.
+    pub struck: Struck,
 }
 
 impl<'a> World<'a> {
@@ -207,12 +212,13 @@ impl<'a> World<'a> {
             ([-mood.side_out, PAGE_H / 2.0, mood.side_h], side(0)),
             ([PAGE_W + mood.side_out, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
-        let balls = balls::on_page(d);
+        let struck = strike::gather(d, (key[0], key[1]));
+        let balls = balls::posed(balls::on_page(d), &struck);
         let screen = &d.pic.screen;
         let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
         let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
-        let dim = specials::dim(d) * (1.0 - sheet);
-        let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim);
+        let dim = specials::dim(d).max(struck.dim) * (1.0 - sheet);
+        let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
         let shine = mood.glow_k * (1.0 - sheet);
         for e in emitters.iter_mut().chain(&mut heads) {
             e.rgb = e.rgb.map(|c| c * shine);
@@ -220,6 +226,7 @@ impl<'a> World<'a> {
         for g in &mut glows {
             g.inten *= shine;
         }
+        struck.glows(shine, &mut glows);
         World {
             d,
             card_t,
@@ -236,6 +243,7 @@ impl<'a> World<'a> {
             dim,
             sheet,
             card,
+            struck,
         }
     }
 
@@ -247,6 +255,8 @@ impl<'a> World<'a> {
         let unlit = Unlit::new(self, true);
         let embers = self.embers();
         let view = self.d.view;
+        let (mx, my) = to_page(view, W as f64 / 2.0, H as f64 / 2.0);
+        let swells = self.struck.swells(norm3(sub3(self.key, [mx, my, 0.0])));
         // what lies under each pixel's corners, where pixels are sampled finer
         let corners = (view.2 < FINE_Z).then(|| {
             let mut under = Vec::with_capacity((W + 1) * (H + 1));
@@ -260,27 +270,46 @@ impl<'a> World<'a> {
         });
         for sy in 0..H {
             for sx in 0..W {
-                let a = unlit.paper.px(sx, sy);
-                let (paper, ink) = ([a[0], a[1], a[2]].map(f64::from), unlit.ink(sx, sy));
+                // where a strike's swell runs under the paper, what shows here is printed a little way off
+                let swell = swells.as_ref().and_then(|s| {
+                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                    s.at(x, y).filter(|_| on_page(x, y))
+                });
+                let (bx, by) = swell.map_or((0.0, 0.0), |s| s.by);
+                let (px, py) = match swell {
+                    Some(_) => (moved(sx, bx * view.2, W), moved(sy, by * view.2, H)),
+                    None => (sx, sy),
+                };
+                let a = unlit.paper.px(px, py);
+                let (paper, ink) = ([a[0], a[1], a[2]].map(f64::from), unlit.ink(px, py));
                 let split = corners.as_ref().is_some_and(|under| {
                     let at = |i: usize, j: usize| under[j * (W + 1) + i];
-                    let k = at(sx, sy);
-                    at(sx + 1, sy) != k || at(sx, sy + 1) != k || at(sx + 1, sy + 1) != k
+                    let k = at(px, py);
+                    at(px + 1, py) != k || at(px, py + 1) != k || at(px + 1, py + 1) != k
                 });
                 let mut col = if split {
                     let mut sum = [0.0; 3];
                     for (fx, fy) in QUARTERS {
                         let (x, y) = to_page(view, sx as f64 + fx, sy as f64 + fy);
-                        for (s, c) in sum.iter_mut().zip(self.sample(&unlit.fields, x, y, paper, ink)) {
+                        for (s, c) in sum
+                            .iter_mut()
+                            .zip(self.sample(&unlit.fields, x + bx, y + by, paper, ink))
+                        {
                             *s += c;
                         }
                     }
                     sum.map(|s| s * 0.25)
                 } else {
                     let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                    self.sample(&unlit.fields, x, y, paper, ink)
+                    self.sample(&unlit.fields, x + bx, y + by, paper, ink)
                 };
+                if let Some(s) = swell {
+                    col = col.map(|c| c * s.lit + s.glint);
+                }
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                if self.struck.light.is_some() {
+                    col = self.struck.shone(sx, sy, col, unlit.under(x + bx, y + by) == 2);
+                }
                 if let Some(embers) = embers.as_ref().filter(|_| on_page(x, y)) {
                     for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
                         *c += e;
@@ -352,15 +381,20 @@ impl<'a> World<'a> {
     /// ([`shots::fly`]): a shot in the air is nearer the camera than the balls and their domes.
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
-        for k in d.turns() {
+        let old = |k: &usize| !self.struck.draws(*k);
+        for k in d.turns().filter(old) {
             specials::sights(arr, self, k);
         }
         balls::states(arr, self, &self.balls);
         balls::states(arr, self, &self.card);
         for k in d.turns() {
-            balls::ring(arr, d, k);
-            specials::drops(arr, self, k);
-            shots::fly(arr, d, k);
+            if !self.struck.unringed.contains(&k) {
+                balls::ring(arr, d, k);
+            }
+            if old(&k) {
+                specials::drops(arr, self, k);
+            }
+            shots::fly(arr, d, k, &self.struck);
         }
     }
 
@@ -399,7 +433,15 @@ impl<'a> World<'a> {
                 *o += c * w;
             }
         }
-        (light, heads, l, open)
+        (self.struck.lit(q, n, light), heads, l, open)
+    }
+
+    /// How dark the shadows of what the shows have in the air are on the page at the page point (`x`, `y`), 0 to 1.
+    fn shaded(&self, x: f64, y: f64) -> f64 {
+        if self.struck.shade.is_none() {
+            return 0.0;
+        }
+        self.struck.shaded(self.d.at(x, y))
     }
 
     /// The room's light on the surface point `q` facing `n` (a unit normal), with its `shadow` from the key and its
@@ -434,7 +476,8 @@ impl<'a> World<'a> {
         let shadow = ((soft - SHADOW.1) * SHADOW.2).clamp(0.0, 1.0);
         let (ball, ball_ao) = self.ball_shade(x, y, 0.0);
         let ao = (AO * f.soft(x, y)).max(ball_ao);
-        let (light, heads, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow.max(ball), ao);
+        let shadow = shadow.max(ball).max(self.shaded(x, y));
+        let (light, heads, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow, ao);
         eased(alb, light, heads)
     }
 
@@ -464,14 +507,21 @@ impl<'a> World<'a> {
             let r = b.r / z;
             let rs = r * grow;
             let (dx, dy) = (x - b.at.0, y - b.at.1);
-            let reach = (CLOSE * r + PENUMBRA.1 * rs).max(BALL_AO.2 * r);
+            let reach = (CLOSE * r + PENUMBRA.1 * rs).max(BALL_AO.2 * r) + LIFTED * b.lift * r;
             if dx.abs() > reach || dy.abs() > reach {
                 continue;
             }
             let (ox, oy) = self.ball_throw(b.at, r, h);
+            // (one a show lifts leaves its shadow farther behind, and it fades)
+            let far = 1.0 + LIFTED * b.lift * r / dmath::hypot(ox, oy).max(1e-6);
+            let (ox, oy, up) = if b.lift > 0.0 {
+                (ox * far, oy * far, 1.0 / (1.0 + 0.3 * b.lift))
+            } else {
+                (ox, oy, 1.0)
+            };
             let (sx, sy) = (dx - ox, dy - oy);
-            let s = penumbra(rs, (sx * sx + sy * sy).sqrt());
-            let o = BALL_AO.0 * (1.0 - ss(BALL_AO.1 * r, BALL_AO.2 * r, (dx * dx + dy * dy).sqrt())) * deep;
+            let s = penumbra(rs, (sx * sx + sy * sy).sqrt()) * up;
+            let o = BALL_AO.0 * (1.0 - ss(BALL_AO.1 * r, BALL_AO.2 * r, (dx * dx + dy * dy).sqrt())) * deep * up;
             (shadow, ao) = (shadow.max(s), ao.max(o));
         }
         (shadow, ao)
@@ -503,7 +553,7 @@ impl<'a> World<'a> {
         let n = norm3([-BEVEL_K * gx, -BEVEL_K * gy, 1.0]);
         let q = [x, y, z];
         let (shadow, ao) = self.ball_shade(x, y, z);
-        let (light, heads, l, open) = self.light(q, n, shadow, INK_AO * ao);
+        let (light, heads, l, open) = self.light(q, n, shadow.max(self.shaded(x, y)), INK_AO * ao);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * (light[c] + heads[c]));
         // the key's gloss: sharp where the bevel tilts toward the half vector, a pin and a glaze over all
         let e = norm3(sub3(self.eye, q));
@@ -549,7 +599,8 @@ impl<'a> World<'a> {
         let sh = dark * (1.0 - ss(0.0, fade, (ox * ox + oy * oy).sqrt()));
         let q = [x, y, DESK_Z];
         let (ball, _) = self.ball_shade(x, y, DESK_Z);
-        let (light, heads, l, open) = self.light(q, [0.0, 0.0, 1.0], sh.max(ball), sh * 0.6);
+        let shadow = sh.max(ball).max(self.shaded(x, y));
+        let (light, heads, l, open) = self.light(q, [0.0, 0.0, 1.0], shadow, sh * 0.6);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * (light[c] + heads[c]));
         // the lacquer: the key's soft highlight, seen from straight above
         let room = lamp(self.dim);
@@ -578,13 +629,17 @@ impl<'a> World<'a> {
 /// [`balls::shooters`]); each turn still on the page's aim ring glow ([`balls::ring_glow`]), its shots' heads' lights
 /// and glows and its hits' emitters and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]);
 /// and the K.O.'s emitter and glow ([`shatter::ko_light`]).
-fn lights(d: &Draw, standing: &[PageBall], dim: f64) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
+fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
     let (mut emitters, mut heads, mut glows) = (Vec::new(), Vec::new(), Vec::new());
     balls::shooters(d, standing, dim, &mut emitters);
     for k in d.turns() {
-        balls::ring_glow(d, k, &mut glows);
-        shots::lights(d, k, &mut heads, &mut emitters, &mut glows);
-        specials::lights(d, k, &mut heads, &mut emitters, &mut glows);
+        if !struck.unringed.contains(&k) {
+            balls::ring_glow(d, k, &mut glows);
+        }
+        shots::lights(d, k, struck, &mut heads, &mut emitters, &mut glows);
+        if !struck.draws(k) {
+            specials::lights(d, k, &mut heads, &mut emitters, &mut glows);
+        }
     }
     shatter::ko_light(d, &mut emitters, &mut glows);
     (emitters, heads, glows)
@@ -682,13 +737,15 @@ impl Unlit {
     /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks`
     /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
     fn new(w: &World, marks: bool) -> Unlit {
-        Unlit::on(w.d.pic.paper.view(w.d.view), w.d, marks, w.seen())
+        let mut unlit = Unlit::on(w.d.pic.paper.view(w.d.view), w.d, marks, w.seen(), &w.struck.marks);
+        w.struck.paint(&mut unlit.paper);
+        unlit
     }
 
     /// The page of the frame `d` before light on its bare `paper`, its cover's relief read over the page rectangle
     /// `seen`.
-    fn on(mut paper: Rgb8, d: &Draw, marks: bool, seen: [f64; 4]) -> Unlit {
-        let page = scorched(&mut paper, d, marks);
+    fn on(mut paper: Rgb8, d: &Draw, marks: bool, seen: [f64; 4], shown: &[usize]) -> Unlit {
+        let page = scorched(&mut paper, d, marks, shown);
         Unlit {
             paper,
             page,
@@ -733,13 +790,18 @@ impl Unlit {
 /// The bare page `paper` through the camera of `d` as it is at the frame's time, before light: scorched and torn where
 /// the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks` ([`specials::marks`]); and what
 /// the page's steps left, for the ink's singe.
-fn scorched(paper: &mut Rgb8, d: &Draw, marks: bool) -> Settled {
+fn scorched(paper: &mut Rgb8, d: &Draw, marks: bool, shown: &[usize]) -> Settled {
     let page = d.pic.scene.page.settled(d);
     page.scorch(paper);
     if marks {
-        specials::marks(paper, d, &page);
+        specials::marks(paper, d, &page, shown);
     }
     page
+}
+
+/// The column (or row) `by` pixels from `s`, on a picture `n` across (or down).
+fn moved(s: usize, by: f64, n: usize) -> usize {
+    (s as f64 + 0.5 + by).clamp(0.0, n as f64 - 1.0) as usize
 }
 
 /// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites of `page`
@@ -764,7 +826,7 @@ pub(crate) fn flat_view(
     [x0, y0, x1, y1]: [usize; 4],
 ) -> Rgb8 {
     let mut img = bare.clone();
-    let page = scorched(&mut img, &Draw { view, ..*w.d }, true);
+    let page = scorched(&mut img, &Draw { view, ..*w.d }, true, &[]);
     let mut lit = Img::new(x1 - x0, y1 - y0, 3);
     for sy in y0..y1 {
         for sx in x0..x1 {
@@ -814,7 +876,7 @@ pub(crate) fn albedo_in(d: &Draw, marks: bool, b: [usize; 4]) -> Rgb8 {
     }
     let (left, top) = to_page(d.view, x0 as f64, y0 as f64);
     let (right, bottom) = to_page(d.view, x1 as f64, y1 as f64);
-    Unlit::on(bare, d, marks, [left, top, right, bottom]).albedo(d.view, b)
+    Unlit::on(bare, d, marks, [left, top, right, bottom], &[]).albedo(d.view, b)
 }
 
 /// Whether the page point (`x`, `y`) lies on the page.

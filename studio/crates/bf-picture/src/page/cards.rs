@@ -1001,6 +1001,7 @@ impl Cards {
                     side: pic.m.balls[row.ball].side,
                     at: to_page(view, c.0, c.1),
                     r: r * shows,
+                    lift: 0.0,
                 };
                 Some((c != row.at, ball))
             })

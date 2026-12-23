@@ -276,6 +276,7 @@ fn broken(d: &Draw, ball: usize, since: f64, flight: &Shatter) -> Vec<Glass> {
         side: b.side,
         at: (b.x, b.y),
         r: drawn_r(z),
+        lift: 0.0,
     };
     let r = balls::glass_r(&Draw { p: d.p - since, ..*d }, &stood);
     let [first, soon, now, rested] = [0.0, 0.1, since, RESTED].map(|t| flight.parts_at(t));

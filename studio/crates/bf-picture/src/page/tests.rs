@@ -191,6 +191,7 @@ pub(super) fn art(fps: u32) -> BarArt {
         opening: None,
         fps,
         mood: MOOD,
+        shows: strike::Shows::NONE,
     }
 }
 

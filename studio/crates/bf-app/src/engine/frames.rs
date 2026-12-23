@@ -4,7 +4,7 @@
 //! `CardFrames` fights one seed with recording on, builds its picture as a take does ([`bf_content::build_picture`],
 //! focus widened as the render does) and draws the frames at the three times the state worked out
 //! (`story::card_times`), each scaled to 120 x 214; a Bar Fight's seed is played by `bf_barfight` and drawn by its own
-//! picture ([`bf_content::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
+//! picture ([`bf_shows::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
 //! has no K.O., the first of seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at
 //! 20 s in every arena of [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17
 //! pictures of 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
@@ -309,7 +309,7 @@ fn bar_picture(draft: &Draft, seed: u64) -> Option<BarPicture> {
     if m.winner.is_none() || m.t_ko.is_none() {
         return None;
     }
-    bf_content::build_bar_picture(Arc::new(m), &ff).ok()
+    bf_shows::build_bar_picture(Arc::new(m), &ff).ok()
 }
 
 /// The Bar Fight frame at `t` seconds of the video (the first or the last frame outside it).
@@ -528,7 +528,7 @@ mod tests {
         let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
         let story = super::super::search::story_view(&c, m.clock.t_aim(1), 10.0, ff.game);
         let times = crate::model::story::card_times(&story).expect("a K.O.");
-        let pic = bf_content::build_bar_picture(Arc::new(m), &ff).expect("the picture");
+        let pic = bf_shows::build_bar_picture(Arc::new(m), &ff).expect("the picture");
         let (engine, root) = test_engine();
         engine.send(Command::CardFrames {
             r#gen: 1,

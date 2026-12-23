@@ -1,0 +1,320 @@
+//! How the frame takes in what its shows drew ([`Struck`]): each thing in its pass. The lit page calls these where it
+//! draws the page, the balls and what flies over them ([`crate::page::lit`], [`crate::page::world`]); with no show in
+//! the frame every one of them does nothing, and the picture is what it was before there were shows.
+//!
+//! - **On the paper** ([`Struck::paint`]): soot, paint and cracks go into the paper's colour before the light, so the
+//!   notes stand over them and the lamp and every shadow fall on them.
+//! - **The page's own shape** ([`Struck::swells`]): the paper swelling in rings bends what is printed on it and catches
+//!   the lamp on its slopes.
+//! - **Light and shadow** ([`Struck::lit`], [`Struck::shaded`]): a strike's light colours the paper, the raised notes,
+//!   the desk and the balls ([`on_balls`]); what is solid in the air throws its shadow on all but the balls. On a page
+//!   this bright light cannot be added (it would burn white), so a strong light pulls the page's light toward its own
+//!   colour instead.
+//! - **Light painted on the page** ([`Struck::shone`]): over the lit paper, fainter on the notes' dark ink.
+//! - **In the air**: under the balls ([`under`]) what flies lower than their middles, over them ([`over`]) the rest.
+
+use super::air::{MID, WHITE, What, mix};
+use super::fx::{Light, Struck};
+use crate::boxlook::DrawnBall;
+use crate::camera::V3;
+use crate::img::{Img, Rgb8};
+use crate::page::lit::{World, glass_lamp};
+use crate::raster::Glow;
+
+/// How much of what is painted in light shows on the raised ink, a share: the dark notes stay readable in it.
+const ON_INK: f64 = 0.5;
+/// How strongly a strike's light colours the balls' glass.
+const ON_BALLS: f64 = 0.62;
+/// How strong the glows a show asks for are on this bright page, next to a dark stage's.
+const GLOW_K: f64 = 0.7;
+
+/// A light over the page in page units, ready for a pixel's sums.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Lamp {
+    at: [f64; 3],
+    /// Its colour with its strongest channel at 1.
+    unit: V3,
+    k: f64,
+    r: f64,
+}
+
+impl Lamp {
+    pub(super) fn of(l: &Light, u: f64) -> Lamp {
+        let top = l.col[0].max(l.col[1]).max(l.col[2]).max(1.0);
+        Lamp {
+            at: [l.at.0 * u, l.at.1 * u, l.at.2 * u],
+            unit: l.col.map(|c| c / top),
+            k: l.k,
+            r: l.r * u,
+        }
+    }
+
+    /// How much of it reaches the point `q` of a surface facing `n`.
+    fn reaches(&self, q: [f64; 3], n: [f64; 3]) -> f64 {
+        let v = [self.at[0] - q[0], self.at[1] - q[1], self.at[2] - q[2]];
+        let flat = v[0] * v[0] + v[1] * v[1];
+        if flat >= 4.0 * self.r * self.r {
+            return 0.0;
+        }
+        let d = (flat + v[2] * v[2]).sqrt().max(1e-6);
+        let near = (1.0 - 0.5 * d / self.r).max(0.0);
+        let facing = ((n[0] * v[0] + n[1] * v[1] + n[2] * v[2]) / d).max(0.0);
+        self.k * near * near * (0.35 + 0.65 * facing)
+    }
+}
+
+impl Struck {
+    /// Whether a show draws the turn `k`.
+    pub(crate) fn draws(&self, k: usize) -> bool {
+        self.turns.contains(&k)
+    }
+
+    /// Whether a show draws what the turn numbered `n` of the match hits.
+    pub(crate) fn hits(&self, turns: &[bf_barfight::Turn], n: u32) -> bool {
+        self.turns.iter().any(|&k| turns[k].n == n)
+    }
+
+    /// Whether a show draws what the ball `ball` was given at `t0`.
+    pub(crate) fn wears(&self, ball: usize, t0: f64) -> bool {
+        self.worn.contains(&(ball, t0))
+    }
+
+    /// The paper's colours `paper` (a screen pixel each) with the shows' paint on them.
+    pub(crate) fn paint(&self, paper: &mut Rgb8) {
+        let Some(layer) = &self.paper else { return };
+        for y in 0..paper.h {
+            for x in 0..paper.w {
+                if layer.cover(x, y) > 0.0 {
+                    let px = paper.px_mut(x, y);
+                    let under = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                    let col = layer.over(x, y, under, 1.0);
+                    for (o, c) in px.iter_mut().zip(col) {
+                        *o = (c + 0.5).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The lit colour `col` of the screen pixel (`x`, `y`) under the light painted there, on the raised ink where `ink`.
+    pub(crate) fn shone(&self, x: usize, y: usize, col: V3, ink: bool) -> V3 {
+        match &self.light {
+            Some(layer) if layer.cover(x, y) > 0.0 => layer.over(x, y, col, if ink { ON_INK } else { 1.0 }),
+            _ => col,
+        }
+    }
+
+    /// How dark the shadows of what is in the air are at the screen point (`x`, `y`), 0 to 1.
+    pub(crate) fn shaded(&self, (x, y): (f64, f64)) -> f64 {
+        self.shade.as_ref().map_or(0.0, |s| s.at(x, y))
+    }
+
+    /// The light `light` (a multiplier a channel) at the page point `q` facing `n`, in the strikes' lights too.
+    pub(crate) fn lit(&self, q: [f64; 3], n: [f64; 3], light: [f64; 3]) -> [f64; 3] {
+        self.lamps.iter().fold(light, |light, lamp| {
+            let w = lamp.reaches(q, n);
+            if w <= 0.0 {
+                return light;
+            }
+            let m = w / (1.0 + w);
+            let bright = 0.62 * (0.299 * light[0] + 0.587 * light[1] + 0.114 * light[2]) + 0.64;
+            std::array::from_fn(|c| light[c] * (1.0 - m) + lamp.unit[c] * bright * m)
+        })
+    }
+
+    /// The paper's swells in page units, the lamp's light coming from the way `to_lamp`; `None` where it lies flat.
+    pub(crate) fn swells(&self, to_lamp: [f64; 3]) -> Option<Swells> {
+        (!self.ripples.is_empty()).then(|| Swells {
+            u: self.u,
+            rings: (self.ripples.iter())
+                .map(|r| Ring {
+                    at: (r.at.0 * self.u, r.at.1 * self.u),
+                    front: r.front * self.u,
+                    wave: r.wave * self.u,
+                    n: r.n,
+                    steep: r.amp * std::f64::consts::PI / r.wave,
+                })
+                .collect(),
+            sine: (0..=256)
+                .map(|i| bf_core::dmath::sin(f64::from(i) * std::f64::consts::TAU / 256.0))
+                .collect(),
+            to_lamp,
+        })
+    }
+
+    /// The glows the shows ask for, each `k` as strong, added to `out`.
+    pub(crate) fn glows(&self, k: f64, out: &mut Vec<Glow>) {
+        for s in &self.shines {
+            let (x, y) = self.eye.at(s.at);
+            out.push(Glow {
+                x,
+                y,
+                r: s.r * self.eye.rp,
+                col: s.col,
+                inten: s.k * GLOW_K * k,
+            });
+        }
+    }
+}
+
+struct Ring {
+    at: (f64, f64),
+    front: f64,
+    wave: f64,
+    n: f64,
+    steep: f64,
+}
+
+/// The paper's swells ([`Struck::swells`]).
+pub(crate) struct Swells {
+    u: f64,
+    rings: Vec<Ring>,
+    sine: Vec<f64>,
+    to_lamp: [f64; 3],
+}
+
+/// How the paper stands at a point: how far off its printed point shows there (page units), how much of its light it
+/// has, and the light that glances off it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Swell {
+    pub(crate) by: (f64, f64),
+    pub(crate) lit: f64,
+    pub(crate) glint: f64,
+}
+
+impl Swells {
+    /// The paper at the page point (`x`, `y`); `None` where it lies flat.
+    pub(crate) fn at(&self, x: f64, y: f64) -> Option<Swell> {
+        let (mut gx, mut gy) = (0.0, 0.0);
+        for ring in &self.rings {
+            let (dx, dy) = (x - ring.at.0, y - ring.at.1);
+            let d2 = dx * dx + dy * dy;
+            if d2 >= ring.front * ring.front || d2 < 1e-6 {
+                continue;
+            }
+            let d = d2.sqrt();
+            let phase = (ring.front - d) / ring.wave;
+            if phase >= ring.n {
+                continue;
+            }
+            let turn = phase.fract() * 256.0;
+            let i = turn as usize;
+            let sine = self.sine[i] + (self.sine[i + 1] - self.sine[i]) * turn.fract();
+            let g = -ring.steep * (1.0 - phase / ring.n) * sine;
+            (gx, gy) = (gx + g * dx / d, gy + g * dy / d);
+        }
+        if gx == 0.0 && gy == 0.0 {
+            return None;
+        }
+        let [lx, ly, lz] = self.to_lamp;
+        let facing = ((lz - gx * lx - gy * ly) / (1.0 + gx * gx + gy * gy).sqrt()).max(0.0) / lz;
+        Some(Swell {
+            by: (-0.2 * self.u * gx, -0.2 * self.u * gy),
+            lit: 0.25 + 0.75 * facing.min(1.35),
+            glint: ((facing - 1.06) * 220.0).clamp(0.0, 70.0),
+        })
+    }
+}
+
+/// What the shows have in the air under the balls, drawn over the page `arr`.
+pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
+    pass(arr, w, |h| h < MID);
+}
+
+/// What they have over the balls.
+pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
+    pass(arr, w, |h| h >= MID);
+}
+
+fn pass(arr: &mut Img<f32>, w: &World, takes: impl Fn(f64) -> bool) {
+    let (s, room) = (&w.struck, glass_lamp(w.dim));
+    for a in s.air.iter().filter(|a| takes(a.h)) {
+        match a.what {
+            What::Ghost(side, at, r, k) => {
+                let sprite = w.d.pic.art.sprites[side.min(1)].at((r * s.eye.rp).round().max(1.0) as u32);
+                stamp(arr, sprite, s.eye.at(at), k, room);
+            }
+            _ => a.draw(arr, &s.eye, room),
+        }
+    }
+}
+
+/// The RGBA picture `s` laid on `arr` with its middle on the screen point `c`, `k` strong and as lit as `room` says.
+fn stamp(arr: &mut Img<f32>, s: &Img<u8>, c: (f64, f64), k: f64, room: f64) {
+    if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e5 || c.1.abs() > 1e5 {
+        return;
+    }
+    let half = (s.w / 2) as i64;
+    let (x0, y0) = (c.0.floor() as i64 - half, c.1.floor() as i64 - half);
+    for sy in 0..s.h {
+        for sx in 0..s.w {
+            let (x, y) = (x0 + sx as i64, y0 + sy as i64);
+            let src = s.px(sx, sy);
+            if src[3] == 0 || x < 0 || y < 0 || x >= arr.w as i64 || y >= arr.h as i64 {
+                continue;
+            }
+            let a = (f64::from(src[3]) / 255.0 * k) as f32;
+            for (o, &v) in arr.px_mut(x as usize, y as usize).iter_mut().zip(&src[..3]) {
+                *o = *o * (1.0 - a) + (f64::from(v) * room) as f32 * a;
+            }
+        }
+    }
+}
+
+/// The strikes' lights on the balls the kit drew standing on the page (those of `drawn` among the shot's first `n`), and
+/// the white of a blow on those a show whitens.
+pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: usize) {
+    let s = &w.struck;
+    if s.lamps.is_empty() && s.poses.is_empty() {
+        return;
+    }
+    for b in drawn.iter().filter(|b| b.k < n) {
+        let ball = &w.balls[b.k];
+        let white = s.pose(ball.ball).map_or(0.0, |p| p.white.clamp(0.0, 1.0));
+        let (r, u) = (b.rp.max(1.0), s.u);
+        let lamps: Vec<&Lamp> = (s.lamps.iter())
+            .filter(|l| {
+                let (dx, dy) = (l.at[0] - ball.at.0, l.at[1] - ball.at.1);
+                dx * dx + dy * dy < (2.0 * l.r + u) * (2.0 * l.r + u)
+            })
+            .collect();
+        if lamps.is_empty() && white <= 0.0 {
+            continue;
+        }
+        let Some((xa, ya, xb, yb)) = super::plot::span((arr.w, arr.h), b.s.0 - r, b.s.1 - r, b.s.0 + r, b.s.1 + r)
+        else {
+            continue;
+        };
+        for y in ya..=yb {
+            for x in xa..=xb {
+                let (dx, dy) = ((x as f64 + 0.5 - b.s.0) / r, (y as f64 + 0.5 - b.s.1) / r);
+                let d2 = dx * dx + dy * dy;
+                if d2 > 1.0 {
+                    continue;
+                }
+                let n = [dx, dy, (1.0 - d2).sqrt()];
+                let q = [ball.at.0 + dx * u, ball.at.1 + dy * u, (MID + n[2]) * u];
+                let px = arr.px_mut(x, y);
+                for l in &lamps {
+                    let v = [l.at[0] - q[0], l.at[1] - q[1], l.at[2] - q[2]];
+                    let d = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
+                    let near = (1.0 - 0.5 * d / l.r).max(0.0);
+                    let facing = ((n[0] * v[0] + n[1] * v[1] + n[2] * v[2]) / d).max(0.0);
+                    // (strongest on the rim that faces it, so the instrument in the middle keeps its colours)
+                    let k = l.k * near * near * facing * (0.35 + 0.65 * d2) * ON_BALLS;
+                    for (o, c) in px.iter_mut().zip(l.unit) {
+                        *o += (150.0 * c * k.min(1.4)) as f32;
+                    }
+                }
+                if white > 0.0 {
+                    // (a hard step: whiter toward its rim)
+                    let k = if d2 > 0.62 { white } else { 0.72 * white };
+                    let was = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                    for (o, c) in px.iter_mut().zip(mix(was, WHITE, k)) {
+                        *o = c as f32;
+                    }
+                }
+            }
+        }
+    }
+}

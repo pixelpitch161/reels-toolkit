@@ -12,9 +12,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bf_content::{bar_match, build_bar_picture, build_picture, roster};
+use bf_content::{bar_match, build_picture, roster};
 use bf_core::fightfile::FightFile;
 use bf_picture::img::Rgb8;
+use bf_shows::build_bar_picture;
 use bf_testdata::repo_root;
 
 /// Every this many-th frame is timed.

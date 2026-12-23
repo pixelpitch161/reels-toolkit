@@ -15,6 +15,7 @@
 //!   cover the shots write, the shots in flight, the balls (never drawn under a floor of 14 pixels round, so a wide
 //!   view still shows their instruments) with their rings, pops and states, and each special's own sight, its marks
 //!   and its banner.
+//! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
 //! - `shatter`: the glass of every popped ball, Boxing's K.O. shatter seen from straight above, flying from its pop and
 //!   lying on the page from then on, and the K.O.'s light.
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
@@ -74,6 +75,7 @@ mod shatter;
 mod shots;
 mod skin;
 mod specials;
+pub mod strike;
 mod world;
 
 #[cfg(test)]
@@ -114,6 +116,8 @@ pub struct BarArt {
     pub fps: u32,
     /// The light the page is drawn in ([`MOOD`] for every Bar Fight).
     pub mood: Mood,
+    /// How each side's attacks are drawn ([`strike`]); [`strike::Shows::NONE`] draws both by their shots' forms.
+    pub shows: strike::Shows,
 }
 
 /// A side's ball drawn ready at every whole radius from [`BallSprites::MIN_R`] to [`BallSprites::MAX_R`] pixels (the
@@ -383,6 +387,12 @@ impl BarPicture {
         (img, log)
     }
 
+    /// The page alone as it is at the picture's time `p`, seen through the camera `view` (the page point it looks at and
+    /// its zoom), whatever the follow cam does then: for looking at a strike close up.
+    pub fn look_at(&self, p: f64, view: (f64, f64, f64)) -> Rgb8 {
+        self.lit(p, None, view).img
+    }
+
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
     /// at the video's time `card_t` (`None` for the page alone), with its draw log, drawn through the kit
     /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on
@@ -531,6 +541,12 @@ pub(crate) fn shot_pos(trace: &Trace, one: f64, bar: f64, t: f64) -> Option<[f64
     let along = lengths(&trace.path.pts);
     let s = flown(trace, &along, one, bar, t)?;
     Some(point_along(&trace.path.pts, &along, s))
+}
+
+/// The page point the head of the turn's own shot is at at the picture's time `t` ([`shot_pos`] of its first way):
+/// `None` before it leaves and for a turn whose blows fly no way.
+pub fn shot_head(m: &Match, turn: &Turn, t: f64) -> Option<[f64; 2]> {
+    shot_pos(turn.traces.first()?, turn.t_one, m.clock.bar, t)
 }
 
 /// When the head of a way a turn's shot flies leaves the way's first point.

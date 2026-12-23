@@ -10,7 +10,7 @@
 //! **A Bar Fight's take** is made the same way from its own parts, as its render job makes its video: the seed's
 //! match played by `bf_barfight` with its shots' paths (a match with no K.O. ends here, in words), its story judged
 //! against Bar Fight's beat sheet (`bf_story::bar::judge`, hit points shown times ten, ruling R50), its picture
-//! ([`bf_content::build_bar_picture`], [`BarPictureSource`]) and its soundtrack ([`bf_content::build_bar_soundtrack`]),
+//! ([`bf_shows::build_bar_picture`], [`BarPictureSource`]) and its soundtrack ([`bf_content::build_bar_soundtrack`]),
 //! fixed and checked against the sides' buses ([`BandPlan::of_bar`]) and the show its music reads the match by.
 //!
 //! **The newest take wins.** A newer `LoadTake` silences every older take at once (its cancel flag): an older
@@ -842,7 +842,7 @@ impl Worker {
             return Ok(());
         }
         let m = Arc::new(m);
-        let picture = bf_content::build_bar_picture(Arc::clone(&m), ff).map_err(|e| plain(&e))?;
+        let picture = bf_shows::build_bar_picture(Arc::clone(&m), ff).map_err(|e| plain(&e))?;
         let frames: Arc<dyn FrameSource> = Arc::new(BarPictureSource(Arc::new(picture)));
         if !self.picture(ctx, view.clone(), frames.clone()) {
             return Ok(());
@@ -1815,7 +1815,7 @@ mod tests {
         );
         assert!(story.fits && !story.turns.is_empty(), "{story:?}");
         // the frame source draws the Bar Fight's own picture: the line-up card first, then the page
-        let pic = bf_content::build_bar_picture(Arc::new(m.clone()), &ff).expect("the picture");
+        let pic = bf_shows::build_bar_picture(Arc::new(m.clone()), &ff).expect("the picture");
         assert_eq!(frames.frames(), 1_830);
         for f in [0, 700, 1_500] {
             let drawn = frames.draw(f);

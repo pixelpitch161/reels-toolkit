@@ -1,0 +1,231 @@
+//! A fighter's show ([`Show`]): how its four attacks are drawn, and which show draws which turn.
+
+use bf_barfight::kit::{Level, Trick};
+use bf_barfight::{Match, Play, Turn};
+
+use super::fx::Fx;
+use super::hit::{self, Hit};
+use super::scene::{self, Strike, Worn};
+use super::{Eye, LAST};
+use crate::page::shots::special_of;
+use crate::page::{Draw, camera};
+
+use super::fx::Struck;
+use super::geom::seg;
+
+/// How one of a fighter's attacks is drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct Act {
+    /// Draws the turn: called for every frame of it, from its aim to half a beat past its end.
+    draw: Option<fn(&mut Fx, &Strike)>,
+    /// Draws what it leaves on the page: called for every frame from the one to the end of the match.
+    marks: Option<fn(&mut Fx, &Strike)>,
+    /// How its hits look.
+    hit: Hit,
+}
+
+impl Act {
+    /// Not drawn by a show yet: the page draws it by its form, as it did before there were shows.
+    pub const OLD: Act = Act {
+        draw: None,
+        marks: None,
+        hit: Hit::FULL,
+    };
+
+    /// An attack drawn by `draw`, its hits the shared ones, its mark (a special's) today's.
+    pub const fn new(draw: fn(&mut Fx, &Strike)) -> Act {
+        Act {
+            draw: Some(draw),
+            marks: None,
+            hit: Hit::FULL,
+        }
+    }
+
+    /// The mark it leaves on the page is drawn by `marks`, in place of today's: paint for [`Fx::paper`] only.
+    pub const fn marks(mut self, marks: fn(&mut Fx, &Strike)) -> Act {
+        self.marks = Some(marks);
+        self
+    }
+
+    /// Its hits look as `hit` says.
+    pub const fn hit(mut self, hit: Hit) -> Act {
+        self.hit = hit;
+        self
+    }
+
+    /// Whether a show draws it.
+    pub fn drawn(&self) -> bool {
+        self.draw.is_some()
+    }
+}
+
+/// How a fighter's attacks are drawn: its ordinary one and its three specials.
+#[derive(Clone, Copy, Debug)]
+pub struct Show {
+    pub ordinary: Act,
+    pub lv2: Act,
+    pub lv3: Act,
+    pub low: Act,
+    /// Draws what its attacks leave on a ball (a dome, ice, a charge) for as long as it lasts and as it ends, in place
+    /// of today's: called for every frame of it.
+    pub wears: Option<fn(&mut Fx, &Worn)>,
+}
+
+impl Show {
+    /// A show nobody has written yet: all four attacks as they were.
+    pub const STUB: Show = Show {
+        ordinary: Act::OLD,
+        lv2: Act::OLD,
+        lv3: Act::OLD,
+        low: Act::OLD,
+        wears: None,
+    };
+
+    /// The act of the special of the level `level`, or of the ordinary attack.
+    pub fn act(&self, level: Option<Level>) -> &Act {
+        match level {
+            None => &self.ordinary,
+            Some(Level::Lv2) => &self.lv2,
+            Some(Level::Lv3) => &self.lv3,
+            Some(Level::Low) => &self.low,
+        }
+    }
+
+    /// Whether it draws nothing at all.
+    fn blank(&self) -> bool {
+        self.wears.is_none()
+            && [&self.ordinary, &self.lv2, &self.lv3, &self.low]
+                .iter()
+                .all(|a| !a.drawn() && a.marks.is_none())
+    }
+}
+
+/// The two sides' shows, side A's first.
+#[derive(Clone, Copy, Debug)]
+pub struct Shows(pub [&'static Show; 2]);
+
+impl Shows {
+    /// Both sides drawn as they were before there were shows.
+    pub const NONE: Shows = Shows([&Show::STUB, &Show::STUB]);
+}
+
+/// The same shows: the very same two.
+impl PartialEq for Shows {
+    fn eq(&self, other: &Shows) -> bool {
+        (self.0.iter().zip(other.0)).all(|(a, b)| std::ptr::eq(*a, b))
+    }
+}
+
+/// The show that draws the turn `k` of the match `m` and the level of the special in it: its fighter's own; for a
+/// special that fires the enemy's last one back (IDENTITY CRISIS), the enemy's, at the level it copied.
+fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<Level>)> {
+    let turn = &m.turns[k];
+    let side = turn.side.index();
+    match &turn.play {
+        Play::Shot | Play::Open => Some((shows.0[side], None)),
+        Play::Special { level, .. } => match copied(m, k) {
+            Some(level) => Some((shows.0[1 - side], Some(level))),
+            None => Some((shows.0[side], Some(*level))),
+        },
+        Play::Lost | Play::Over => None,
+    }
+}
+
+/// The level of the special the turn `k` copied, for a turn that copies one: the other side's last.
+fn copied(m: &Match, k: usize) -> Option<Level> {
+    let copies = |turn: &Turn| special_of(m, turn).and_then(|s| s.trick) == Some(Trick::Copy);
+    let turn = &m.turns[k];
+    if !copies(turn) {
+        return None;
+    }
+    (m.turns[..k].iter().rev())
+        .filter(|t| t.side != turn.side)
+        .find_map(|t| match &t.play {
+            Play::Special { level, .. } if !copies(t) => Some(*level),
+            _ => None,
+        })
+}
+
+/// Everything the shows of the picture draw in the frame `d`, the page's lamp hanging over the page point `lamp`:
+/// nothing at all for a match whose fighters have none.
+pub(crate) fn gather(d: &Draw, lamp: (f64, f64)) -> Struck {
+    let shows = d.pic.art.shows;
+    if shows.0.iter().all(|s| s.blank()) {
+        return Struck::default();
+    }
+    let m = d.m();
+    let u = scene::unit(d);
+    let (ox, oy) = camera::to_screen(d.view, 0.0, 0.0);
+    let eye = Eye { rp: u * d.z(), ox, oy };
+    let mut fx = Fx::new(eye, (lamp.0 / u, lamp.1 / u));
+    let beat = d.bar() / 4.0;
+    for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
+        let Some((show, level)) = show_of(shows, m, k) else {
+            continue;
+        };
+        let act = show.act(level);
+        let b = (d.p - turn.t_one) / beat;
+        let live = act.draw.filter(|_| b < LAST);
+        let marks = act.marks.filter(|_| b >= 0.0);
+        if act.drawn() {
+            fx.out.turns.push(k);
+        }
+        if act.marks.is_some() {
+            fx.out.marks.push(k);
+        }
+        if (live.is_some() || marks.is_some())
+            && let Some(s) = scene::strike(d, k, u)
+        {
+            fx.solid = 1.0;
+            if let Some(marks) = marks {
+                marks(&mut fx, &s);
+            }
+            if let Some(draw) = live {
+                // what is solid is gone by the end of the turn's stay
+                fx.solid = 1.0 - seg(s.b, 4.0, LAST);
+                draw(&mut fx, &s);
+                fx.solid = 1.0;
+                for b in &s.blows {
+                    hit::land(&mut fx, &s, b, &act.hit);
+                }
+            }
+        }
+        // what it left on balls: it goes off with the shared hit, turns later
+        if act.drawn() && b > 0.0 && turn.status.iter().any(|st| st.t <= d.p) {
+            let late = scene::late(d, k, u);
+            if late.iter().any(|b| (0.0..hit::LASTS_S).contains(&b.age))
+                && let Some(s) = scene::strike(d, k, u)
+            {
+                for b in &late {
+                    hit::land(&mut fx, &s, b, &act.hit);
+                }
+            }
+        }
+        if let Some(wears) = show.wears.filter(|_| act.drawn()) {
+            for (w, t0) in scene::worn(d, k, u) {
+                fx.out.worn.push((w.ball, t0));
+                wears(&mut fx, &w);
+            }
+        }
+    }
+    fx.done(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nothing(_: &mut Fx, _: &Strike) {}
+
+    #[test]
+    fn a_stub_draws_nothing() {
+        assert!(Show::STUB.blank());
+        let one = Show {
+            low: Act::new(nothing),
+            ..Show::STUB
+        };
+        assert!(!one.blank());
+        assert!(one.act(Some(Level::Low)).drawn() && !one.act(None).drawn());
+        assert_eq!(Shows::NONE, Shows::NONE);
+    }
+}

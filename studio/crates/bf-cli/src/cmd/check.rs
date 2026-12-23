@@ -61,7 +61,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     note("check: building the Bar Fight soundtrack");
     let st = bf_content::build_bar_soundtrack(&m, ff).map_err(content)?;
     let show = bf_content::BarSound::of(&m).map_err(content)?.show;
-    let pic = bf_content::build_bar_picture(Arc::new(m), ff).map_err(content)?;
+    let pic = bf_shows::build_bar_picture(Arc::new(m), ff).map_err(content)?;
     let plan = BandPlan::of_bar(ff).map_err(content)?;
     note(&format!("check: drawing and measuring on {} threads", ctx.workers));
     let results = bf_export::checks::bar::pre_render(&pic, &st, &show, &plan, ctx.workers, ctx.cancel)

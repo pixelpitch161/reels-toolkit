@@ -31,6 +31,7 @@ use super::relief::Relief;
 use super::shatter::{self, shatters};
 use super::shots::{self, HEAD_Z, fly, form_of, head_px, sparks, trick_of};
 use super::specials::{self, Fall, sights};
+use super::strike::Struck;
 use super::tests::{MATCHES, TEMPOS, art, luma, name, on_every_core, picture_of, play, play_with, printed, turn_shots};
 use super::{
     BarArt, BarPicture, Draw, Glyph, MOOD, MOOD_A, MOOD_B, Mood, ShotLook, cam_at, paper, picture_time, shot_look,
@@ -1224,7 +1225,7 @@ fn mid_flight(m: &Match, side: Side) -> (usize, f64, (f64, f64), (f64, f64)) {
 /// The light turn `k`'s shots and hits add at the picture time `p` through `view`, on black.
 fn shot_light(pic: &BarPicture, k: usize, p: f64, view: (f64, f64, f64)) -> Img<f32> {
     let mut arr: Img<f32> = Img::new(W, H, 3);
-    fly(&mut arr, &Draw { pic, p, view }, k);
+    fly(&mut arr, &Draw { pic, p, view }, k, &Struck::default());
     arr
 }
 
@@ -1479,7 +1480,7 @@ fn a_shot_of_no_size_still_ends() {
     let view = (head.0, head.1, 1.0);
     let d = Draw { pic: &pic, p, view };
     let (mut heads, mut emitters, mut glows) = (Vec::new(), Vec::new(), Vec::new());
-    shots::lights(&d, k, &mut heads, &mut emitters, &mut glows);
+    shots::lights(&d, k, &Struck::default(), &mut heads, &mut emitters, &mut glows);
     assert_eq!(
         glows.len(),
         heads.len(),
@@ -2756,7 +2757,7 @@ fn a_big_shot_keeps_its_colour() {
         view: (at[0], at[1], 0.66),
     };
     let mut on = flat(paper);
-    fly(&mut on, &d, k);
+    fly(&mut on, &d, k, &Struck::default());
     let mut alone = flat(0.0);
     let pose = Pose::of_shot(look, mid, head_px(3.0 * look.size, 0.66), way, p);
     light_posed(&mut alone, look.glyph, pose, [255.0; 3], 1.0);
@@ -2776,7 +2777,7 @@ fn a_shot_at_its_usual_size_is_light_alone() {
         let view = (head.0, head.1, 1.0);
         let black = shot_light(&pic, k, p, view);
         let mut paper = flat(PAPER as f32);
-        fly(&mut paper, &Draw { pic: &pic, p, view }, k);
+        fly(&mut paper, &Draw { pic: &pic, p, view }, k, &Struck::default());
         let off = (paper.data.iter().zip(&black.data))
             .map(|(on, off)| (on - PAPER as f32 - off).abs())
             .fold(0.0, f32::max);

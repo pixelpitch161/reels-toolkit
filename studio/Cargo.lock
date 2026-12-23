@@ -479,6 +479,7 @@ dependencies = [
  "bf-export",
  "bf-pack",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -515,6 +516,7 @@ dependencies = [
  "bf-core",
  "bf-export",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -533,6 +535,7 @@ dependencies = [
  "bf-barfight",
  "bf-core",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-testdata",
@@ -562,6 +565,7 @@ dependencies = [
  "bf-core",
  "bf-export",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -611,6 +615,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "bf-shows"
+version = "1.32.0"
+dependencies = [
+ "bf-barfight",
+ "bf-content",
+ "bf-core",
+ "bf-picture",
+ "png",
+ "rayon",
 ]
 
 [[package]]

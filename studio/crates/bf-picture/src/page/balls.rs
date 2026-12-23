@@ -23,6 +23,7 @@ use super::lit::{Emitter, HB, World, glass_lamp, hash2, lamp, lifted, vnoise};
 use super::looks::{
     self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
 };
+use super::strike::Struck;
 use super::{Draw, ring_of, specials};
 use crate::bold::px;
 use crate::boxlook::{Ball, View};
@@ -177,13 +178,14 @@ pub(crate) fn drawn_r(z: f64) -> f64 {
 }
 
 /// A ball standing on the page in a frame ([`on_page`]): which ball, its side, its page point and the radius it is
-/// drawn at (pixels, [`drawn_r`]).
+/// drawn at (pixels, [`drawn_r`]); and how far a show lifts it off the page (in its radii: its shadow leaves it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PageBall {
     pub ball: usize,
     pub side: Side,
     pub at: (f64, f64),
     pub r: f64,
+    pub lift: f64,
 }
 
 /// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
@@ -199,8 +201,25 @@ pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
             side: b.side,
             at: (b.x, b.y),
             r,
+            lift: 0.0,
         })
         .collect()
+}
+
+/// The balls `standing` as the frame's shows pose them ([`super::strike::Pose`]): moved, lifted and scaled. (Their
+/// squash, roll and white are the glass's, [`glass`], and [`super::strike::on_balls`].)
+pub(crate) fn posed(mut standing: Vec<PageBall>, struck: &Struck) -> Vec<PageBall> {
+    if struck.poses.is_empty() {
+        return standing;
+    }
+    for b in &mut standing {
+        if let Some(pose) = struck.pose(b.ball) {
+            b.at = (b.at.0 + pose.off.0 * struck.u, b.at.1 + pose.off.1 * struck.u);
+            b.r *= pose.size.clamp(0.1, 3.0) * super::strike::grow(super::strike::MID + pose.lift);
+            b.lift = pose.lift.max(0.0);
+        }
+    }
+    standing
 }
 
 /// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky
@@ -259,10 +278,16 @@ pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> 
         .map(|b| {
             let (x, y) = b.at;
             let glow = GLOW * shooting(d, b.ball) * room;
+            let pose = w.struck.pose(b.ball);
+            let squash = pose.filter(|p| p.squash != 0.0).map(|p| squashed(p.squash, p.way));
+            // (the kit squashes a ball about its bottom: it is set as much lower as keeps its middle in place)
+            let y = squash.map_or(y, |(_, sy)| y - b.r / d.z() * (1.0 - sy));
             let (frozen, weak) = (wears(d, b.ball, State::Frozen), wears(d, b.ball, State::Weakened));
             Ball {
                 scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),
-                glow,
+                glow: pose.map_or(glow, |p| glow.max(p.glow * room)),
+                roll: pose.map_or(0.0, |p| p.roll),
+                squash,
                 sink: SINK * weak,
                 tint: (frozen > 0.0).then(|| FROST.map(|c| lerp(1.0, c, frozen))),
                 shadow: false,
@@ -271,6 +296,16 @@ pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> 
             }
         })
         .collect()
+}
+
+/// How much as wide and as high as itself a ball is that is stretched by `k` of its size along the angle `way` (squashed
+/// for `k` under 0) and as much thinner across it: the kit squashes only across and down the screen, so a slanted one is
+/// shared out between the two.
+fn squashed(k: f64, way: f64) -> (f64, f64) {
+    let (c, s) = (dmath::cos(way), dmath::sin(way));
+    let (on, across) = (1.0 + k, 1.0 - 0.6 * k);
+    let along = |c2: f64| (on * c2 + across * (1.0 - c2)).clamp(0.4, 1.8);
+    (along(c * c), along(s * s))
 }
 
 /// How much of the state `what` the ball `ball` is in at the picture's time, 0 to 1 ([`Span::shown`]).
@@ -371,7 +406,8 @@ pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
         let c = d.at(b.at.0, b.at.1);
         let r = glass_r(d, b);
         let col = lifted(d.color(b.side));
-        for sp in lives.spans.iter().filter(|sp| sp.ball == b.ball) {
+        let old = |t0: f64| !w.struck.wears(b.ball, t0);
+        for sp in lives.spans.iter().filter(|sp| sp.ball == b.ball && old(sp.t0)) {
             let g = match sp.what {
                 State::Shield if sp.t0 <= p && p < sp.t1 => 1.0,
                 State::Shield => 0.0,
@@ -396,7 +432,14 @@ pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
                 }
             }
         }
-        for &(t, _) in lives.breaks.iter().filter(|&&(_, i)| i == b.ball) {
+        // (a dome a show draws breaks as the show has it)
+        let shown = |t: f64| {
+            lives
+                .spans
+                .iter()
+                .any(|sp| sp.ball == b.ball && sp.t1 == t && !old(sp.t0))
+        };
+        for &(t, _) in lives.breaks.iter().filter(|&&(t, i)| i == b.ball && !shown(t)) {
             let u = (p - t) / eighth;
             if (0.0..1.0).contains(&u) {
                 dome_shards(arr, c, DOME * r, col, room, u, d.m().seed ^ b.ball as u64);

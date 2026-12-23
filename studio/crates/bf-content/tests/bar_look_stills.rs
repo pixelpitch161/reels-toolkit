@@ -8,10 +8,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bf_content::{ball_art, bar_match, build_bar_picture_at};
+use bf_content::{ball_art, bar_match};
 use bf_core::fightfile::FightFile;
 use bf_picture::page::{BarArt, BarPicture, MOOD, MOOD_A, MOOD_B};
 use bf_picture::ring::upscale3;
+use bf_shows::build_bar_picture_at;
 
 /// The Bar Fight sample: TRUMPET against TUBA, three a side.
 const SAMPLE: &str = include_str!("../../../fights/bar/trumpet_vs_tuba.toml");

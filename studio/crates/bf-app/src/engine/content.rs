@@ -397,7 +397,7 @@ pub(crate) fn title_card(ff: &FightFile, rematch: bool) -> Option<bf_picture::Rg
         Game::Boxing => rematch_card(ff, rematch),
         Game::BarFight => {
             let m = bf_content::bar_match(ff, ff.seed.unwrap_or(CARD_SEED)).ok()?;
-            let picture = bf_content::build_bar_picture(Arc::new(m), ff).ok()?;
+            let picture = bf_shows::build_bar_picture(Arc::new(m), ff).ok()?;
             Some(picture.cover_frame())
         }
     }
@@ -872,7 +872,7 @@ mod tests {
         // its card is the video's cover, the line-up card, drawn from the draft's seed's match
         let ff = convert::fight_file(&d).expect("a fight file");
         let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
-        let cover = bf_content::build_bar_picture(Arc::new(m), &ff)
+        let cover = bf_shows::build_bar_picture(Arc::new(m), &ff)
             .expect("the picture")
             .cover_frame();
         let card = title_card.expect("a card");
