@@ -1236,8 +1236,7 @@ impl Bed for LayeredBed {
             ));
         }
         let ko = score.ko;
-        let mut still = score.stops();
-        still.extend(score.falls.iter().map(|f| (f.t + grid.s16, f.t + grid.beat)));
+        let still = score.rests();
         let last = score.n_bars.saturating_sub(1);
         for bar in 0..last {
             if grid.bar_t(bar as f64) >= ko - 1e-9 {

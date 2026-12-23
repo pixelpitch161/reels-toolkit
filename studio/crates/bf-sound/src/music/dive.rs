@@ -142,6 +142,15 @@ impl DiveScore {
             .map(|t| (self.start(t), self.big_beat(t)))
             .collect()
     }
+
+    /// Everywhere the band's groove is still before the last knock-out: the [`DiveScore::stops`], and the beat somebody
+    /// goes out on, from the sixteenth after it.
+    pub fn rests(&self) -> Vec<(f64, f64)> {
+        let beat = self.beat();
+        let mut rests = self.stops();
+        rests.extend(self.falls.iter().map(|f| (f.t + beat / 4.0, f.t + beat)));
+        rests
+    }
 }
 
 /// An instrument beyond the pair: its voice is one of the context's theme voices ([`MusicCtx::theme_voices`]), so its
