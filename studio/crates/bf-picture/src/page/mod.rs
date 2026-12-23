@@ -12,8 +12,8 @@
 //! - `bites`: the bites shots take out of the page, each a chipped hole in the ink with the paper round it scorched and,
 //!   while it is fresh, an ember on its rim in the shooter's colour.
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the bites and the
-//!   cover the shots write, the shots in flight, the balls with their rings, pops and states, and each special's own
-//!   sight, its marks and its banner.
+//!   cover the shots write, the shots in flight, the balls with their pops and states, and each special's own sight
+//!   and its marks.
 //! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
 //! - `mat`, `glass`, `pose` and `spill`: the square mat each ball stands on, its band the ball's HP; the ball itself, a
 //!   glass of its side's drink with the instrument in it; how it stands (it leans, kicks, hops, is pressed and knocked);
@@ -40,9 +40,11 @@
 //!
 //! - `cards`: when each of its things comes and goes, and the two cards: `bill`, the fight bill the video opens on (its
 //!   cover), tears away and comes back to, empty, at the end, so the last frame meets the first.
-//! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
+//! - `rail`: the board over the top: both sides' HP as strings, whose turn it is, when it hits and the specials.
+//! - `ring`: the target ring that closes on the ball aimed at. `slip`: the special's name and NEXT, on slips of paper.
+//! - `hud`: what all of these read of the record, the damage numbers, the chords and the K.O.
 //! - `paint` and `letters`: what all of it is painted with, the shapes, the layers and the app's font in ink, and the
-//!   poster letters of the three big words. `skin`: how the top bar's parts are drawn.
+//!   poster letters of the three big words.
 //!
 //! [`shot_pos`] says where a shot's head is at a time, for the camera and the shots.
 
@@ -80,9 +82,11 @@ mod photo;
 mod place;
 mod pose;
 pub mod preview;
+mod rail;
 mod relief;
+mod ring;
 mod shots;
-mod skin;
+mod slip;
 mod specials;
 mod spill;
 pub mod strike;
@@ -91,6 +95,8 @@ mod world;
 
 #[cfg(test)]
 mod look_tests;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(test)]
 mod tests;
 
@@ -234,6 +240,7 @@ pub(crate) struct Screen {
     /// When its parts come and go.
     times: cards::Times,
     hud: hud::Hud,
+    rail: rail::Rail,
     cards: cards::Cards,
 }
 
@@ -272,6 +279,7 @@ impl BarPicture {
         let times = cards::Times::new(&m);
         let screen = Screen {
             hud: hud::Hud::new(&m),
+            rail: rail::Rail::new(&m, &art),
             cards: cards::Cards::new(&m, &art, &times),
             times,
         };
@@ -355,9 +363,10 @@ impl BarPicture {
     pub(crate) fn at(&self, t: f64) -> (Rgb8, DrawLog) {
         let room = self.screen.times.room(t);
         let view = self.camera(room);
-        let Lit { mut img, mut log, .. } = self.lit(self.clock(room), Some(room), view);
-        self.screen(&mut img, &mut log, t, view);
-        (img, log)
+        let (mut lit, mut log) = (self.lit(self.clock(room), Some(room), view), DrawLog::new());
+        ring::draw(&mut lit.img, self, t, view, &lit.unringed);
+        self.screen(&mut lit.img, &mut log, t, view);
+        (lit.img, log)
     }
 
     /// The last picture before the last bar, which the next fight's bill pushes out of the frame.
@@ -365,27 +374,28 @@ impl BarPicture {
         self.at(self.screen.times.last - 1.0 / f64::from(self.fps())).0
     }
 
-    /// The draw log of the picture at the video's time `t` ([`BarPicture::at`]), its banner and its screen drawn over
-    /// blank paper: for the tests that read the words of many frames and look at none of them.
+    /// The draw log of the picture at the video's time `t` ([`BarPicture::at`]), its screen drawn over blank paper: for
+    /// the tests that read the words of many frames and look at none of them.
     #[cfg(test)]
     pub(crate) fn log_at(&self, t: f64) -> DrawLog {
-        let room = self.screen.times.room(t);
-        let (p, view) = (self.clock(room), self.camera(room));
         let (mut img, mut log) = (Img::filled(W, H, &PAPER), DrawLog::new());
-        specials::banner(&mut img, &mut log, &Draw { pic: self, p, view });
-        self.screen(&mut img, &mut log, t, view);
+        self.screen(&mut img, &mut log, t, self.camera(self.screen.times.room(t)));
         log
     }
 
-    /// The screen over the page at the video's time `t`, the camera looking through `view`: the top bar and its beat
-    /// dots, over them the damage numbers and the K.O. number, and over all the cards.
+    /// The screen over the page at the video's time `t`, the camera looking through `view`: the heads of the chords and
+    /// NEXT beside their balls, the rail and the special's slip that comes out from under it, the numbers and the K.O.,
+    /// and over all the cards.
     pub(crate) fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, view: (f64, f64, f64)) {
         let s = &self.screen;
-        let shows = s.times.match_screen(t);
-        s.hud.top_bar(img, log, self, t, shows);
-        s.hud.dots(img, log, t, shows);
-        s.hud.numbers(img, log, self, t, view);
-        s.hud.ko(img, log, self, t);
+        if s.times.matched(t) {
+            s.hud.chord(img, self, t, view);
+            slip::next(img, log, self, t, view);
+            slip::draw(img, log, self, t);
+            s.rail.draw(img, log, self, t);
+            s.hud.numbers(img, log, self, t, view);
+            s.hud.ko(img, log, self, t);
+        }
         s.cards.draw(img, log, self, t, view);
     }
 
@@ -393,8 +403,7 @@ impl BarPicture {
     /// ([`BarPicture::lit`] with no cards' time).
     #[cfg(test)]
     pub(crate) fn draw(&self, p: f64, view: (f64, f64, f64)) -> (Rgb8, DrawLog) {
-        let Lit { img, log, .. } = self.lit(p, None, view);
-        (img, log)
+        (self.lit(p, None, view).img, DrawLog::new())
     }
 
     /// The page alone as it is at the video's time `t`, seen through the camera `view` (the page point it looks at and
@@ -416,23 +425,23 @@ impl BarPicture {
     }
 
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the fighters' shows as they are
-    /// at the video's time `now` (`None` for the picture's), with its draw log, drawn through the kit
+    /// at the video's time `now` (`None` for the picture's), drawn through the kit
     /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on
     /// it, the drink the balls lost, and over them the cover in relief (printed, bitten, written and being written now)
     /// and the balls' mats, lit by the picture's mood with the desk round it, as dim as a lights-out has the room, and
     /// on it the fresh bites' embers, which it does not dim; the glass, the chips and the drink the balls lost lying
     /// or flying low there; what the shows draw behind the balls; the balls, each a glass of its side's drink; then the
     /// sight of each turn's special still on the page (the turn now, and the one before while its shots end), what the
-    /// balls wear over their glass, and each such turn's target ring and shots, whose light shines through a lights-out,
-    /// while what is solid of them (a cover's fog, a dome's glass, ice, a charge's glyph) is dimmed as the room or the
-    /// balls are; what the balls lose flying over them; what the shows draw over it all; Boxing's glows, bloom, grade,
-    /// vignette (the mood's) and scrim; over all, the special's banner.
+    /// balls wear over their glass, and each such turn's shots, whose light shines through a lights-out, while what is
+    /// solid of them (a cover's fog, a dome's glass, ice, a charge's glyph) is dimmed as the room or the balls are;
+    /// what the balls lose flying over them; what the shows draw over it all; Boxing's glows, bloom, grade and vignette
+    /// (the mood's) and scrim.
     pub(crate) fn lit(&self, p: f64, now: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
-        let (mut img, balls) = world::draw(&lit::World::new(&d, now));
-        let mut log = DrawLog::new();
-        specials::banner(&mut img, &mut log, &d);
-        Lit { img, log, balls }
+        let world = lit::World::new(&d, now);
+        let (img, balls) = world::draw(&world);
+        let unringed = world.struck.unringed.clone();
+        Lit { img, balls, unringed }
     }
 
     /// The video's cover: frame 0, the fight bill whole.
@@ -441,10 +450,11 @@ impl BarPicture {
     }
 }
 
-/// A lit page ([`BarPicture::lit`]): the frame, its draw log and the balls it shows.
+/// A lit page ([`BarPicture::lit`]): the frame, the turns whose shows mark their targets themselves
+/// ([`strike::Fx::no_ring`]) and the balls it shows.
 pub(crate) struct Lit {
     pub img: Rgb8,
-    pub log: DrawLog,
+    pub unringed: Vec<usize>,
     #[cfg_attr(
         not(test),
         expect(

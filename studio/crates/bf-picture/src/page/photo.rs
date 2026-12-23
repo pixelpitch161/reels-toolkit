@@ -20,6 +20,7 @@ use bf_core::dmath;
 use bf_core::roster::team_name;
 
 use super::cards::Times;
+use super::glass::Drink;
 use super::letters::{Poster, Tones};
 use super::lit::vnoise;
 use super::paint::{self, CREAM, GOLD, Glass, INK, Ink, Layer, Letters, RED, SLIP, Stand, face, fat, mix, over};
@@ -27,7 +28,7 @@ use super::{BarArt, BarPicture};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{H, W, ease};
+use crate::config::{H, SAFE_BUTTONS, W, ease};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -68,13 +69,19 @@ const SLAM: (f64, f64) = (0.12, 0.55);
 const ROOM: (f64, f64) = (0.38, 0.20);
 
 /// How a team of one to four stands in the photo: a glass's radius, its ring's width, and how far apart they are.
-const STAND: [(f64, f64, f64); 4] = [(54.0, 9.0, 0.0), (42.0, 7.0, 128.0), (33.0, 6.0, 97.0), (23.0, 4.0, 73.0)];
+const STAND: [(f64, f64, f64); 4] = [
+    (54.0, 9.0, 0.0),
+    (42.0, 7.0, 128.0),
+    (33.0, 6.0, 97.0),
+    (23.0, 4.0, 73.0),
+];
 /// How far left a row of four stands, clear of the app's buttons.
 const FOUR_LEFT: f64 = 6.0;
 /// How far a glass's foot stands in front of the counter's edge.
 const ON_COUNTER: f64 = 12.0;
-/// How long the damage takes to count up.
+/// How long the damage takes to count up; and how many pixels its ink and its slant reach beyond its letters.
 const COUNTS: f64 = 0.4;
+const NUMBER_INK: f64 = 5.0;
 /// The best one's star: its radius, a team of four's, and how far its points' notches reach in.
 const STAR: (f64, f64, f64) = (18.0, 13.0, 0.46);
 /// How high a ball hops on a beat, and the best one.
@@ -150,12 +157,18 @@ impl Photo {
         };
         let team = (balls.iter().enumerate())
             .map(|(i, &ball)| Posed {
-                left: last.and_then(|turn| turn.hp.get(ball)).map_or(1.0, |hp| hp / m.balls[ball].hp0.max(1e-9)),
+                left: last
+                    .and_then(|turn| turn.hp.get(ball))
+                    .map_or(1.0, |hp| hp / m.balls[ball].hp0.max(1e-9)),
                 damage: damage[i],
                 comes: comes(i),
             })
             .collect::<Vec<_>>();
-        let star = if one_by_one { comes(best) + beat } else { lands + 2.0 * beat };
+        let star = if one_by_one {
+            comes(best) + beat
+        } else {
+            lands + 2.0 * beat
+        };
         let ink = Ink::of(art.colors)[side.index()];
         let name = team_name(&opening::clean(&art.names[side.index()], 40), balls.len());
         Some(Photo {
@@ -192,11 +205,13 @@ impl Photo {
         if t >= lands {
             self.photo(img, log, pic, t);
         } else if t > lands - SLAM.0 {
-            // it falls: painted as it will lie, bigger the higher it is
+            // it falls: painted as it will lie, bigger and fainter the higher it is (all of its light at once would be a
+            // flash)
             let mut whole = Layer::new(PRINT_ON);
             self.photo(&mut whole, &mut DrawLog::new(), pic, lands);
-            let k = 1.0 + SLAM.1 * (lands - t) / SLAM.0;
-            whole.lay_turned(img, PRINT_AT, (0.0, 0.0), 0.0, k);
+            let high = (lands - t) / SLAM.0;
+            whole.fade(1.0 - high);
+            whole.lay_turned(img, PRINT_AT, (0.0, 0.0), 0.0, 1.0 + SLAM.1 * high);
         }
         // the headline, which lands on its bar line and punches on every beat
         let u = t - won;
@@ -260,18 +275,30 @@ impl Photo {
                 r,
                 ring,
                 bright: 1.08,
-                drink: Some(p.left),
                 out,
             };
             let across = middle + (i as f64 - (n as f64 - 1.0) / 2.0) * apart;
             let stands = counter + ON_COUNTER - glass.reach();
             let c = on_print((across, stands - hop - falls));
-            glass.draw(s, c, (4.0, 6.0 + 0.8 * (hop + falls)), 0.5);
+            let off = (4.0, 6.0 + 0.8 * (hop + falls));
             if out {
+                glass.draw(s, c, off, 0.5);
                 let sign = paint::rest(1.5 * r);
-                let at = (c.0.round() as i32 - (sign.w / 2) as i32, c.1.round() as i32 - (sign.h / 2) as i32);
+                let at = (
+                    c.0.round() as i32 - (sign.w / 2) as i32,
+                    c.1.round() as i32 - (sign.h / 2) as i32,
+                );
                 over(s, &fat(&sign, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
                 over(s, &sign, at, [255.0, 248.0, 232.0], 1.0);
+            } else {
+                // the page's own glass, with what it has left in it, slopping as it hops
+                paint::soft_disc(s, (c.0 + off.0, c.1 + off.1), glass.reach(), 7.0, 0.5);
+                let drink = Drink {
+                    wave: 0.8 + 0.2 * hop,
+                    bubbles: 9,
+                    ..Drink::still(p.left)
+                };
+                paint::page_glass(s, pic, self.side, (c, glass.reach() - 2.0), drink, t);
             }
             let best = i == self.best;
             let done = ((t - p.comes) / COUNTS).clamp(0.0, 1.0) * p.damage;
@@ -280,13 +307,20 @@ impl Photo {
                 drop: Some(((0, 2), INK)),
                 ..Letters::inked(
                     if n == 4 { 2 } else { 3 },
-                    if best { ([255.0, 240.0, 150.0], [255.0, 196.0, 60.0]) } else { ([255.0, 250.0, 236.0], CREAM) },
+                    if best {
+                        ([255.0, 240.0, 150.0], [255.0, 196.0, 60.0])
+                    } else {
+                        ([255.0, 250.0, 236.0], CREAM)
+                    },
                 )
             };
             let words = format!("{}", done.round() as i64);
             let high = f64::from(letters.size) * 7.0 / 2.0;
-            let at = on_print((across, counter + 15.0 + high));
-            let on = letters.write(s, &words, at, Stand::Middle, 1.0);
+            let (x, y) = on_print((across, counter + 15.0 + high));
+            // under its glass; the last one of a row as far left of that as keeps it clear of the app's buttons
+            let widest = opening::width(&format!("{}", p.damage.round() as i64), letters.size);
+            let right = f64::from(SAFE_BUTTONS.0) - f64::from(widest) / 2.0 - NUMBER_INK;
+            let on = letters.write(s, &words, (x.min(right), y), Stand::Middle, 1.0);
             note(log, on, &words);
             if best && t >= self.star {
                 let size = if n == 4 { STAR.1 } else { STAR.0 };
@@ -366,7 +400,12 @@ fn on_print((x, y): (f64, f64)) -> (f64, f64) {
 fn printed_on() -> [i32; 4] {
     let (x, y) = on_print(CAPTION_AT);
     let half = f64::from(opening::width(CAPTION, 2)) / 2.0;
-    [(x - half) as i32, (y - 10.0) as i32, (x + half).ceil() as i32, (y + 10.0).ceil() as i32]
+    [
+        (x - half) as i32,
+        (y - 10.0) as i32,
+        (x + half).ceil() as i32,
+        (y + 10.0).ceil() as i32,
+    ]
 }
 
 /// What is printed on the photo's foot, and where its middle is.
@@ -430,7 +469,11 @@ fn printed(ink: &Ink, u: f64, v: f64) -> V3 {
     }
     let (sectors, light, dark) = RAYS;
     let way = (dmath::atan2(y - 0.62 * h, x - w / 2.0) + 0.05) / (2.0 * dmath::PI) * sectors;
-    let k = if way.floor().rem_euclid(2.0) == 0.0 { light } else { dark };
+    let k = if way.floor().rem_euclid(2.0) == 0.0 {
+        light
+    } else {
+        dark
+    };
     let off = dmath::hypot((x - w / 2.0) / (0.55 * w), (y - 0.45 * h) / (0.62 * h));
     let k = k * (1.30 - 0.62 * off.min(1.25));
     let warm = 60.0 * dmath::exp(-(off / 0.55) * (off / 0.55));
@@ -443,7 +486,10 @@ fn star<S: Surface + ?Sized>(s: &mut S, c: (f64, f64), r: f64) {
     let side = (2 * n + 1) as usize;
     let fifth = 2.0 * dmath::PI / 5.0;
     // the edge from a notch to the point beside it
-    let (notch, tip) = ((STAR.2 * r, 0.0), (r * dmath::cos(fifth / 2.0), r * dmath::sin(fifth / 2.0)));
+    let (notch, tip) = (
+        (STAR.2 * r, 0.0),
+        (r * dmath::cos(fifth / 2.0), r * dmath::sin(fifth / 2.0)),
+    );
     let mut m: Img<u8> = Img::new(side, side, 1);
     for (i, o) in m.data.iter_mut().enumerate() {
         let (x, y) = ((i % side) as f64 - f64::from(n), (i / side) as f64 - f64::from(n));
@@ -476,7 +522,10 @@ fn stamp(img: &mut Rgb8, log: &mut DrawLog, word: &str, who: &str, u: f64) {
     }
     let set = |m: &Img<u8>| paint::turned(&paint::grown(m, k), turn);
     let (plate, line) = (set(&plate), set(&line));
-    let at = ((cx - plate.w as f64 / 2.0).round() as i32, (cy - plate.h as f64 / 2.0).round() as i32);
+    let at = (
+        (cx - plate.w as f64 / 2.0).round() as i32,
+        (cy - plate.h as f64 / 2.0).round() as i32,
+    );
     paint::shadow(img, &plate, at, (3, 5), 3, 0.55);
     over(img, &fat(&plate, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
     over(img, &plate, at, SLIP, 1.0);
@@ -489,14 +538,17 @@ fn stamp(img: &mut Rgb8, log: &mut DrawLog, word: &str, who: &str, u: f64) {
             ..Letters::plain(size, RED)
         };
         let on = letters.write(img, words, (cx + down * k * s, cy + down * k * c), Stand::Middle, 1.0);
-        note(log, on, words);
+        // (while it is still coming down nobody reads it)
+        if k <= 1.0 {
+            note(log, on, words);
+        }
     }
 }
 
 /// The ask, WANT A FIGHT? COMMENT YOUR MATCH-UP on its beer mat, `up` pixels over where it lies on the photo's foot and
 /// `dx` pixels right of there.
 pub(super) fn ask(img: &mut Rgb8, log: &mut DrawLog, up: i32, dx: i32) {
-    static MAT_KEPT: OnceLock<(Layer, Vec<([i32; 4], &'static str)>)> = OnceLock::new();
+    static MAT_KEPT: OnceLock<Mat> = OnceLock::new();
     let (mat, words) = MAT_KEPT.get_or_init(mat);
     mat.lay(img, (dx, -up), 1.0);
     // (a word half out of the picture is on its way in or out: nobody reads it yet)
@@ -505,8 +557,11 @@ pub(super) fn ask(img: &mut Rgb8, log: &mut DrawLog, up: i32, dx: i32) {
     }
 }
 
+/// The ask's mat as it is painted once, and its words with their boxes.
+type Mat = (Layer, Vec<([i32; 4], &'static str)>);
+
 /// Paints the ask's mat, and says where its words are.
-fn mat() -> (Layer, Vec<([i32; 4], &'static str)>) {
+fn mat() -> Mat {
     let ((x0, x1), y0, h) = MAT;
     let mut on = Layer::new([0, y0 - 16, W as i32, (y0 + h + 24).min(H as i32)]);
     let (w, high) = ((x1 - x0) as usize, h as usize);
@@ -520,7 +575,10 @@ fn mat() -> (Layer, Vec<([i32; 4], &'static str)>) {
     }
     let c = (f64::from(x0 + x1) / 2.0, f64::from(y0) + f64::from(h) / 2.0);
     let (shape, line) = (paint::turned(&flat, MAT_TURN), paint::turned(&line, MAT_TURN));
-    let at = ((c.0 - shape.w as f64 / 2.0).round() as i32, (c.1 - shape.h as f64 / 2.0).round() as i32);
+    let at = (
+        (c.0 - shape.w as f64 / 2.0).round() as i32,
+        (c.1 - shape.h as f64 / 2.0).round() as i32,
+    );
     paint::shadow(&mut on, &shape, at, (3, 6), 4, 0.6);
     over(&mut on, &fat(&shape, 1), (at.0 - 1, at.1 - 1), INK, 1.0);
     for y in 0..shape.h {

@@ -27,6 +27,7 @@ use super::camera::{WHOLE, to_page, to_screen};
 use super::hud;
 use super::lit::{BURN, Emitter, HB, World, lifted};
 use super::looks::{Pose, light_posed};
+use super::rail;
 use super::relief::Relief;
 use super::shots::{form_of, head_px, trick_of};
 use super::specials::{self, Fall, sights};
@@ -852,8 +853,8 @@ fn a_head_never_burns_the_paper() {
 fn glow_k_scales_each_light_once() {
     // carried V1 minor m2: one place (World::new) applies the mood's glow_k, to every emitter, every head's light and
     // every glow the page files. Mid-flight of a shot, a picture whose glow_k is 2.5 has each emitter (the shooter's)
-    // and each head's light 2.5 times the light of one whose glow_k is 1, and each glow (the head's, the trail's, the
-    // aim ring's) 2.5 times as strong; the kit's glows hook files the world's glows as they are (world.rs)
+    // and each head's light 2.5 times the light of one whose glow_k is 1, and each glow (the head's, the trail's) 2.5
+    // times as strong; the kit's glows hook files the world's glows as they are (world.rs)
     let m = trumpet_tuba();
     let (_, p, head, _) = mid_flight(&m, Side::A);
     let view = (head.0, head.1, 1.0);
@@ -1229,7 +1230,7 @@ fn falling_glyph(on: f32, look: ShotLook, at: ((f64, f64), f64), p: f64, col: [f
 fn a_falling_shot_is_seen_falling() {
     // every shot a crash or an every ball of the sample drops, its glyph alone as each frame of its fall at 30 fps
     // draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
-    // above the top bar, and from half way down none lies under the top bar or the beat dots
+    // above the rail, and from half way down none lies under the rail
     let (mut n, mut bad) = (0, Vec::new());
     for (j, m) in MATCHES.iter().enumerate() {
         let drops: Vec<usize> = (0..m.turns.len())
@@ -1257,17 +1258,17 @@ fn a_falling_shot_is_seen_falling() {
                         .find(|i| alone.px(i % W, i / W).iter().any(|&v| v > 60.0))
                         .map_or(H, |i| i / W) as i32;
                     n += 1;
-                    desk += usize::from(top < hud::TOP.0);
+                    desk += usize::from(top < rail::BOARD[1]);
                     if fall.u >= 0.5 {
                         late += 1;
-                        hidden += usize::from(top < hud::UNDER_DOTS);
+                        hidden += usize::from(top < hud::UNDER_RAIL);
                     }
                 }
             }
             assert!(late > 0, "{}, turn {}: nothing falls", name(m), turn.n);
             if hidden + desk > 0 {
                 bad.push(format!(
-                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the HUD, {desk} over the desk",
+                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the rail, {desk} over the desk",
                     name(m),
                     turn.n,
                     form_of(turn).expect("a form")
@@ -1510,8 +1511,9 @@ fn ko_steps(pic: &BarPicture, every: bool) -> [(u32, f64, f64, f64); 2] {
     })
 }
 
-/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells).
-const BRIGHTEST: [(&str, &str); 2] = [("OCTOBASS", "ACCORDION"), ("BASS DRUM", "MELLOPHONE")];
+/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells), but for one by a
+/// trap as the next turn starts (CORNET v ENGLISH HORN), at which the lamp's light breaks out in one frame.
+const BRIGHTEST: [(&str, &str); 2] = [("TROMBONE", "MELLOPHONE"), ("SOPRANO SAX", "ENGLISH HORN")];
 /// The most the screen's mean luma may move from one frame to the next at a K.O., levels, and the most of the screen
 /// that may brighten by 20 levels at once: under a flash.
 const NO_FLASH: (f64, f64) = (18.0, 0.33);

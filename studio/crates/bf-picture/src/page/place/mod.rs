@@ -138,6 +138,8 @@ struct Layer {
     /// Which thing each pixel belongs to: [`FREE`], [`LINE`], or its number.
     of: Vec<u16>,
     rgb: Vec<[f32; 3]>,
+    /// How much of what lies under each pixel shows through the thing there, 0 to 1: some through clear glass.
+    through: Vec<f32>,
     /// The number of the thing being drawn, and the pixels it may have taken: its box.
     now: u16,
     bounds: [usize; 4],
@@ -158,6 +160,7 @@ impl Layer {
         Layer {
             of: vec![FREE; W * H],
             rgb: vec![[0.0; 3]; W * H],
+            through: vec![0.0; W * H],
             now: LINE,
             bounds: [W, H, 0, 0],
             casts: Vec::new(),
@@ -182,6 +185,13 @@ impl Layer {
         self.rgb[i] = knee(c).map(|v| v.clamp(0.0, 255.0) as f32);
         let b = &mut self.bounds;
         *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+    }
+
+    /// Gives the free pixel to the thing being drawn as clear glass: `through` (0 to 1) of what lies under it shows, and
+    /// `c` over that.
+    fn clear(&mut self, x: usize, y: usize, through: f64, c: Rgb) {
+        self.put(x, y, c);
+        self.through[y * W + x] = through as f32;
     }
 
     /// Has the thing drawn last throw a shadow: it stands at `at`, `tall` high.
@@ -258,15 +268,22 @@ impl Stands {
         self.spill.as_ref().map_or(c, |s| s.on(x * SMALL, y * SMALL, c))
     }
 
-    /// The colour of what stands at the pixel; `None` where nothing does.
-    pub(super) fn at(&self, sx: usize, sy: usize) -> Option<[f32; 3]> {
+    /// The colour of what stands at the pixel, and how much of what lies under it shows through that (0 for all but clear
+    /// glass); `None` where nothing stands.
+    pub(super) fn at(&self, sx: usize, sy: usize) -> Option<([f32; 3], f32)> {
         let i = sy * W + sx;
-        (self.layer.of[i] != FREE).then(|| self.layer.rgb[i])
+        (self.layer.of[i] != FREE).then(|| (self.layer.rgb[i], self.layer.through[i]))
     }
 
-    /// How dark its shadow is on what lies under the pixel, 0 to 1.
+    /// Whether what stands at the pixel hides all that lies under it: everything but clear glass does.
+    pub(super) fn hides(&self, sx: usize, sy: usize) -> bool {
+        self.at(sx, sy).is_some_and(|(_, through)| through <= 0.0)
+    }
+
+    /// How dark its shadow is on what lies under the pixel, 0 to 1: hardly at all where that shows through clear glass.
     pub(super) fn shade(&self, sx: usize, sy: usize) -> f64 {
-        SHADOW * f64::from(self.dark[sy * W + sx])
+        let i = sy * W + sx;
+        SHADOW * f64::from(self.dark[i] * (1.0 - self.layer.through[i]))
     }
 }
 

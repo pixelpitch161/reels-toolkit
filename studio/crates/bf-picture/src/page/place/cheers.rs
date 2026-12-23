@@ -1,6 +1,7 @@
 //! The cheers (r01 3.9): as the winners' headline lands, regulars slam their glasses down round the winner's ball, on
 //! the one. Their arms come in from the frame's sides over the beat before, the glasses held high; the foam and the
-//! fizz fly up as they land; and there they hold them until the next fight's bill covers it all.
+//! fizz fly up as they land; every second bar they lift them and slam them down again, until the next fight's bill
+//! covers it all.
 
 use super::super::camera;
 use super::super::lit::{World, hash2};
@@ -48,11 +49,13 @@ const GUESTS: [Guest; 4] = [
 /// How far behind their glass the middle of their palm lies, and how far back along the arm nothing may stand.
 const BEHIND: f64 = 76.0;
 const ARM: f64 = 260.0;
-/// How far a ball that still stands keeps from a glass and from an arm, beyond its own edge: where one is nearer, nobody
-/// comes on that side.
+/// How far a ball that still stands keeps from a glass and from an arm, beyond its own edge: where one is nearer,
+/// nobody comes on that side.
 const CLEAR: (f64, f64) = (46.0, 40.0);
 /// How high the glasses are held as they come in, how much farther out they start, and how long it takes (beats).
 const COMES: (f64, f64, f64) = (150.0, 330.0, 1.0);
+/// Every second bar they lift them and bring them down again on its one: how high, and how long before it (beats).
+const AGAIN: (f64, f64) = (64.0, 1.4);
 /// The bounce as they land: how high and how long (seconds).
 const BOUNCE: (f64, f64) = (14.0, 0.16);
 /// What flies out of a glass as it lands: how many drops, how long (seconds), how fast up and outward and how fast they
@@ -80,12 +83,19 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
         .collect();
     let comes = (1.0 + since / (COMES.2 * beat)).clamp(0.0, 1.0);
     let out = (1.0 - comes) * (1.0 - comes);
+    // how long ago they came down last, and how far the next lift has come (slowly up, fast down)
+    let round = 8.0 * beat;
+    let down = if since < 0.0 { since } else { since.rem_euclid(round) };
+    let lifts = 1.0 - (round - down) / (AGAIN.1 * beat);
     let up = if since < 0.0 {
         COMES.0 * (1.0 - comes * comes * comes * comes)
+    } else if lifts > 0.0 {
+        let k = lifts * lifts.sqrt();
+        AGAIN.0 * 4.0 * k * (1.0 - k)
     } else {
-        BOUNCE.0 * dmath::sin(dmath::PI * (since / BOUNCE.1).min(1.0))
+        BOUNCE.0 * dmath::sin(dmath::PI * (down / BOUNCE.1).min(1.0))
     };
-    let ring = ((1.0 - since.max(0.0) / 1.0).max(0.0), 1.6 * since.max(0.0));
+    let ring = ((1.0 - down.max(0.0)).max(0.0), 1.6 * down.max(0.0));
     for (i, guest) in GUESTS.iter().enumerate() {
         // which way the arm comes from
         let back = (-dmath::sin(guest.turn), dmath::cos(guest.turn));
@@ -99,13 +109,13 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
         if !clear {
             continue;
         }
-        let at = on_arm(COMES.1 * out);
-        let hand_at = on_arm(COMES.1 * out + BEHIND);
-        let t = w.tint(at.0 / SMALL, at.1 / SMALL);
+        let away = COMES.1 * out;
+        let (at, hand_at, elbow) = (on_arm(away), on_arm(away + BEHIND), on_arm(away + ARM));
+        let [t, on_hand, on_elbow] = [at, hand_at, elbow].map(|(x, y)| w.tint(x / SMALL, y / SMALL));
         let drink = front::fizz(m.seed, i);
         let foam = guest.mug.is_some();
-        if (0.0..FLY.0).contains(&since) {
-            drops(layer, cam, glass, since, i, if foam { &glasses::FOAM } else { drink });
+        if (0.0..FLY.0).contains(&down) {
+            drops(layer, cam, glass, down, i, if foam { &glasses::FOAM } else { drink });
         }
         match guest.mug {
             Some(turn) => glasses::mug(layer, cam, at, up, turn, &t, 0.0),
@@ -121,7 +131,7 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
             watch: false,
             ..*who
         };
-        hands::draw(layer, cam, &hand, Move::Still, up, (&t, &t));
+        hands::draw(layer, cam, &hand, Move::Still, up, (&on_hand, &on_elbow));
     }
 }
 
