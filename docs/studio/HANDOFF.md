@@ -1614,6 +1614,8 @@ byte for byte.
 - **Who may take whom.** `accordion::busy` is true while a special of its own is under way, and the fighters that pick somebody up ask it (Harp, Alto
   Clarinet, Bass Oboe, Bass Flute, Contra-alto Clarinet, Glockenspiel, the Tuba's gulp). **A new fighter that carries its enemy off must ask it too**: the test
   `nobody_takes_it_out_of_the_big_squeeze` fights every opponent in its newest form and fails if somebody does not.
+- **Who draws him.** A folded enemy's own ball gets a `scale` of 0.049 in `state`, too small to be drawn. A look that sets its own ball's scale outright (the
+  Bagpipes' swelling bag) must leave it alone under 0.05, or the ball lies over the folds: all 59 opponents were looked at, folded.
 - **The names.** The specials show as PAPER DOLLS (POLKA), DOWNSTAIRS (SQUEEZEBOX) and THE BIG SQUEEZE (FULL BELLOWS) from form 2 on
   (`bf_core::roster::shown_move`).
 - **The picture** is `bf-content/src/fighters/accordion/form2.rs` (who is in front of whom; the look's hooks) and `form2/`: `body.rs` its arms and boards,
