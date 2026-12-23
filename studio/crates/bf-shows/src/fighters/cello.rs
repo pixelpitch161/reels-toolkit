@@ -1037,7 +1037,7 @@ fn in_love(fx: &mut Fx, w: &Worn) {
     let come = 0.09 * step(1.5) + 0.12 * (step(2.0) + step(2.5) + step(3.0) + step(3.5));
     let hugs = gone.map_or(0.0, |g| 1.0 - eo(seg(g, 0.28, 0.5)));
     let off_ = match gone {
-        None => near * come * 0.9 + 0.0 * hugs,
+        None => near * come * 0.9,
         Some(g) => lerp(near * 0.52, near, eo(seg(g, 0.0, 0.05))) * hugs - 0.5 * bump(seg(g, 0.3, 0.6)),
     };
     let hop = [1.5, 2.0, 2.5, 3.0, 3.5]
