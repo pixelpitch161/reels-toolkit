@@ -676,7 +676,7 @@ static CONTRABASS_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Fall(-350.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["foghorn", "wall", "bomp", "snap", "rope_slam"],
+        plain_hits: &["foghorn", "wall", "bomp", "rope_trip", "rope_slam"],
         lights: &["horn"],
         // the reworked Contrabass Clarinet's (its second form, the tugboat) show as OH BUOY, SHIP AHOY and BIGGER BOAT
         moves: &[

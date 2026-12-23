@@ -12,13 +12,13 @@ rework = 2
 forms = [2, 2]
 
 [music]
-theme = "oompah_polka"
+theme = "sea_shanty"
 arrangement = "composed"
-key = "Bb"
-scale = "major"
-chords_intro = ["Bb", "Bb"]
-chord_loop = ["Bb", "Bb", "F7", "F7", "F7", "F7", "Bb", "Bb"]
-chords_tail = []
+key = "A"
+scale = "dorian"
+chords_intro = ["Am", "E"]
+chord_loop = ["Am", "G", "Am", "Em"]
+chords_tail = ["E"]
 music_seed = 29
 
 [music.roles]

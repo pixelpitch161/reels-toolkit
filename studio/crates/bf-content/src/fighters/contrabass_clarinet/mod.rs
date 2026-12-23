@@ -13,8 +13,6 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
-// (for now only its drawings; the fight's side of it comes with `show.rs`)
-#[allow(dead_code)]
 mod form2;
 pub mod look;
 pub mod sound;

@@ -212,12 +212,12 @@ fn called(of: &[&Event], at: usize, secs: f64) -> bool {
     last(of, at, &["kc_toot"]).is_some_and(|c| c.t > of[at].t - secs)
 }
 
-/// When the toot comes that is far too big for it: with its own toot if the fight has one for it, else half a beat before
-/// somebody flies (`of[at]` is the fling).
+/// When the toot comes that is far too big for it: when the fight says so (`kcf_horn`), else half a beat before somebody flies
+/// (`of[at]` is the fling).
 fn too_big(of: &[&Event], at: usize, beat: f64) -> f64 {
     let fling = when(of[at], 5, of[at].t);
-    match last(of, at, &["kc_toot", "kcf_slam", "kcf_grab", "kcf_start"]) {
-        Some(c) if c.kind == "kc_toot" => when(c, 2, c.t),
+    match last(of, at, &["kcf_horn", "kcf_slam", "kcf_grab", "kcf_start"]) {
+        Some(c) if c.kind == "kcf_horn" => c.t,
         _ => fling - 0.5 * beat,
     }
 }
