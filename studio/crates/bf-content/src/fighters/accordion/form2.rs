@@ -103,15 +103,16 @@ impl Form2 {
             pose: self.poses.me(t),
             his: self.poses.foe(t),
         };
-        if s.fighting() && s.pose.doing == doing::ALONE {
-            if let Some((much, rocks)) = self.hugs.alone(s.t, s.beat) {
-                // both boards round its own front, whichever way it faces
-                let side = 0.07 * rocks * std::f64::consts::FRAC_1_SQRT_2;
-                let q = [s.me[0] + side, s.me[1] - side];
-                let own = body::hang(&s, q, std::f64::consts::FRAC_PI_4, 0.50, 0.42, 0.22, 1.0);
-                for (h, own) in s.pose.hands.iter_mut().zip(own) {
-                    *h = end::glide(*h, own, much);
-                }
+        let alone = (s.fighting() && s.pose.doing == doing::ALONE)
+            .then(|| self.hugs.alone(s.t, s.beat))
+            .flatten();
+        if let Some((much, rocks)) = alone {
+            // both boards round its own front, whichever way it faces
+            let side = 0.07 * rocks * std::f64::consts::FRAC_1_SQRT_2;
+            let q = [s.me[0] + side, s.me[1] - side];
+            let own = body::hang(&s, q, std::f64::consts::FRAC_PI_4, 0.50, 0.42, 0.22, 1.0);
+            for (h, own) in s.pose.hands.iter_mut().zip(own) {
+                *h = end::glide(*h, own, much);
             }
         }
         s

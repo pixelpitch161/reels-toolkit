@@ -124,11 +124,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         // and creep out, over the edges
         let v = smooth((b - HANDS + 0.5) / 0.6);
         let nat = natural(f, k);
-        for i in 0..2 {
-            let side = if i == 0 { -1.0 } else { 1.0 };
+        for (i, (n, side)) in nat.iter().zip([-1.0, 1.0]).enumerate() {
             let far = at(seen_at(side * 5.6, 0.4), 0.6);
-            let h = super::mix_at(nat[i].at, far, v);
-            hand(f, k, i, h, nat[i].a * (1.0 - v));
+            let h = super::mix_at(n.at, far, v);
+            hand(f, k, i, h, n.a * (1.0 - v));
         }
     }
     if !c.flat && b + 1e-9 >= FLAT {

@@ -219,12 +219,10 @@ pub(super) fn hands(s: &Scene<'_>, k: f64) -> ([Hand; 2], f64) {
     let him = place(s.cam(), s.foe, R);
     let me = place(s.cam(), s.me, R);
     let one = usize::from(him.0 > me.0);
-    // it still wants to be held: with the second breath its arms creep round the winner, and stay there
-    let creeps: Vec<f64> = e.breaths().map(|b| b.0).collect();
-    let holds = match creeps[..] {
-        [_, a, _, ..] => ss(a - 0.9, a + 0.3, t) * (1.0 - ss(e.away - 0.9, e.away - 0.3, t)),
-        _ => 0.0,
-    };
+    // it still wants to be held: its arms creep round the winner, and stay there
+    let holds = e
+        .holds()
+        .map_or(0.0, |(a, b)| ss(a, b, t) * (1.0 - ss(e.away - 0.9, e.away - 0.3, t)));
     let to = [s.foe[0] - s.me[0], s.foe[1] - s.me[1]];
     let far = dmath::hypot(to[0], to[1]).max(0.05);
     let round = super::body::hang(

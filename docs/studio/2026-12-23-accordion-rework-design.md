@@ -53,10 +53,14 @@ look, off for everybody else.
 3. **Sprung: it does not let go. It PLAYS him** for a bar: pulled two and a half units long, pushed together, pulled further, one end slips
    and he SNAPS into the ropes, a ball again. The first time held sideways, the second hanging from one hand, the third as wide as its arms go, shaking.
 
-- Left alone for eleven beats he pops round by himself.
+- Left alone for eight beats he pops round by himself; so he does when one of his own specials begins. (L, after the critics: he was a packet for too
+  long, and a special out of a packet looked wrong.)
+- Folded he is short and fat, four pleats; sprung he is half as long again as he should be, thin, seven pleats: the two must not look alike on a phone.
+  His instrument lies whole across the pleats, with a line round it: that is who he is.
 - **No two claps alike**: from the front; round the back with a tap on the far shoulder; from above and below (he folds like a paper lantern); one board shoots
   out right across the ring and reels him in; against a rope, which throws both; and when he runs at it, it is just glad. Never the same twice running.
-- **Miss:** the arms close on nothing. It hugs itself, goes square, and stands there for a beat.
+- **Miss:** the arms close on nothing. Both boards go round its own front, it is as thin as it can squeeze itself, and rocks for a beat and a half. Whoever
+  got away twice running does not get away a third time (`SURE`).
 - Its first hug of the fight is a long one: it rocks, left and right. So is the last (see the end).
 - The enemy's own attacks go on, folded or not. Every tune played adds 0.4 to its arms.
 
@@ -64,9 +68,9 @@ look, off for everybody else.
 
 | beat | what happens | sound |
 |---|---|---|
-| 1 | CLAP, a packet, wherever he is. It carries him to the middle. | |
-| 2 | It pulls: **a whole row of him.** Two white paper dolls, the real one in the middle, two more paper dolls, hand in hand, dancing. | falling fifths, a step a beat |
-| 3 to 5 | They kick, left, right. He joins in, half a beat late, so that nobody notices. | dry paper on the beat, his glass after it |
+| 1 | CLAP, a packet, wherever he is (if nobody was there it claps once more, a beat later). It carries him to the middle. | |
+| 2 | It pulls: **a whole row of him.** Two paper dolls in his colours, the real one in the middle, two more paper dolls, hand in hand, dancing. | falling fifths, a step a beat |
+| 3 to 5 | They kick, left, right. He joins in, half a beat late, tilted the wrong way, and jumps higher than any of them. | dry paper on the beat, his glass after it |
 | 5, 5.5 | It folds the dolls away from both ends. He is dancing alone. He notices. He stands very still. | nothing |
 | 7 | CLAP. Into the ropes. | |
 
@@ -76,12 +80,12 @@ It keeps one paper doll of him, worn on its strap, to the end of the fight.
 
 | beat | what happens | sound |
 |---|---|---|
-| 1 | Its bellows unfold into four stairs, and he is set down on top. | |
+| 1 | Its bellows unfold into four stairs along one side of the ring (the top is always on the side away from its banner), and he is set down on top. | |
 | 2 | One fingertip. | |
 | 2, 3, 4 | He goes down end over end, a stair a beat, like the toy. | a step down on each |
 | 4.5 | **The stairs start going up.** Two or three people from the crowd ride past him, calm. He goes on falling, faster, and gets nowhere. | notes that fall for ever and never get lower |
 | 7 | The stairs fold flat. He slides, | |
-| 7.5 | right THROUGH its open arms (it has been waiting at the foot all the time), and they close on nothing. Into the post. | |
+| 7.5 | right THROUGH its open arms (it has been waiting at the foot all the time), and they close on nothing, and stay closed for a beat. Into the post. | |
 
 ## 4. Low special: THE BIG SQUEEZE (twelve beats, once, under 250 health)
 
@@ -90,19 +94,25 @@ It keeps one paper doll of him, worn on its strap, to the end of the fight.
 | 1 to 3 | All its air runs out. It lies there, flat. You think that was it. | one long last breath |
 | 3 | Two small hands come over the two edges of the video. Then two boards as tall as the phone, buttons left, keys right: **you are the one playing.** | |
 | 4 to 8 | **The video is pleated**, names and health bars and all: to 60, open, to 45, open. Keys go down where your thumbs are. | the slow half of the tune, one long note a squeeze |
-| 8 | **SHUT.** A strip of video as wide as a thumb. The Accordion's own ball is the clasp. | cut off in the middle |
+| 8 | **SHUT.** A strip of video as wide as a thumb. The Accordion's own ball is the clasp; the enemy looks out of it above and below, on end, and struggles. | cut off in the middle |
 | 9, 10 | Nothing. The packet rocks, left, right. One small wheeze. Click. | |
 | 11 | It bursts open. He flies out folded. | a major chord |
 
-While it squeezes, it takes a quarter of any damage. The creases stay in the floor. And **it missed one**: the enemy's name beside his health bar stays
-folded until the fight is over.
+While it squeezes, it takes a quarter of any damage. The creases stay in the picture for a few seconds. And **it missed one**: the enemy's name beside
+his health bar stays folded until the fight is over, a letter up, a letter down. The light on the two boards falls off toward the edges of the phone, so
+that the picture never gets bright all at once.
 
 ## The end
 
-- **It wins:** nobody is left to hug. The arms stay open where he was. It looks left. It looks right. It looks at **us**, comes up to the glass, puts a board on either
-  edge of the video, and hugs: one crease in the picture, which it strokes flat again. It rocks.
-- **It loses:** it falls open under its own weight, one long groan; one limp board pats the winner, twice; the last fold has only air in it. The song is never finished.
-- **VS card:** the boards are at the edges of the video from the first frame (the same place as in the last one: it loops), and its arms reach over and fold the enemy's half.
+- **It wins:** nobody is left to hug. Its arms close where he was, on nothing. It looks left. It looks right. It looks at **us**, comes up to the glass, puts a
+  board on either edge of the video, its arms from edge to edge, and hugs us. Then something else every bar, until the video is over (up to 25 seconds): it
+  hugs a little harder; one crease has stayed and it strokes it flat; it rocks us from side to side; it claps the video shut and pulls it out again
+  as **a row of paper dolls of the video itself**, which kick; it pats us on the back.
+- **It loses:** it falls open under its own weight, one long groan; one limp board pats the winner, twice; then its arms creep round him and stay there. Every two
+  bars it has just enough air for a squeeze, and he slips up out of it like a piece of soap, higher every time, and drops back into its arms. The song is never
+  finished. After a late K.O. it leaves out the pats and goes for him at once. (If the winner makes a picture of the loser's end himself, that one is shown.)
+- **VS card:** its arms reach over and fold the enemy's half, not quite half shut and not for long, and it springs back: his name is flat before
+  and after. This needed one new hook, `Look::over_title`.
 
 ## Music
 
@@ -113,7 +123,10 @@ bursts in major. Never a higher note for more excitement.
 
 ## Rules it keeps
 
-- Whoever it holds is held under 30% of the fight: a hold does not start if it would go past that (the third clap then springs him; a special waits).
+- Whoever it holds is held under 30% of a fight of 80 beats: a hold does not start if it would go past that (the third clap then springs him; a special
+  waits). After a hold there are four beats without one, and after a special of the enemy's four without one of its own.
+- Nobody takes it out of a special of its own, and it takes nobody out of his: two moves never have the same two bodies (`accordion::busy`, `holds`).
+- The number of a folded enemy's health is under him, or over him when its own ball is there.
 - One roll of dice a fight (a good day, a bad day), one a clap, and one for what the clap is.
 - No flash over the whole picture, no strobing: the pleats fold in whole beats.
 - It must read in every arena, on ice, sand, black and neon.

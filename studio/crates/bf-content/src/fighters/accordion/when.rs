@@ -189,23 +189,55 @@ impl End {
         (self.t_hs + 0.6, self.t_hs + 2.6)
     }
 
+    /// Whether the K.O. came so late that it goes straight for the winner, without the pats.
+    fn late(&self) -> bool {
+        self.away - self.t_hs < 10.2
+    }
+
     /// One limp board pats the winner, twice, on two beats (not if there is no time).
     pub(super) fn pats(&self) -> Option<[f64; 2]> {
         let a = self.beat_from(self.t_hs + 3.3);
-        (a + 2.0 * self.beat < self.away - 1.2).then_some([a, a + self.beat])
+        (!self.late()).then_some([a, a + self.beat])
+    }
+
+    /// It still wants to be held: its arms creep round the winner, from and to, and stay there. With its second breath,
+    /// or with the first one if there is no time for three; after a late K.O. while it groans.
+    pub(super) fn holds(&self) -> Option<(f64, f64)> {
+        let creeps = |t: f64| (t - 0.9, t + 0.3);
+        if self.late() {
+            return (self.away - self.t_hs > 4.6).then(|| creeps(self.t_hs + 2.4));
+        }
+        let breaths: Vec<f64> = self.breaths().map(|b| b.0).collect();
+        match breaths[..] {
+            [_, a, _, ..] | [a, ..] => Some(creeps(a)),
+            [] => None,
+        }
     }
 
     /// It holds the winner, and gives him a squeeze between two breaths: from when on.
     pub(super) fn cuddles(&self) -> impl Iterator<Item = f64> + use<> {
         let (beat, last) = (self.beat, self.away - 1.2);
-        (self.breaths().skip(1))
-            .map(move |b| b.0 + 4.0 * beat)
+        let first = match self.holds() {
+            Some(_) if self.late() => self.squeezes_soon(),
+            Some((_, b)) => b - 0.3 + 4.0 * beat,
+            None => last,
+        };
+        (0..6)
+            .map(move |i| first + 8.0 * beat * f64::from(i))
             .take_while(move |t| t + 3.0 * beat < last)
+    }
+
+    /// The first squeeze after a late K.O.
+    fn squeezes_soon(&self) -> f64 {
+        self.beat_from(self.t_hs + 2.8)
     }
 
     /// It breathes once more, ever smaller: when, and how much of a breath.
     pub(super) fn breaths(&self) -> impl Iterator<Item = (f64, f64)> + use<> {
-        let from = self.pats().map_or(self.t_hs + 3.0, |p| p[1] + 2.0);
+        let from = match self.pats() {
+            Some(p) => p[1] + 2.0,
+            None => self.squeezes_soon() + 4.0 * self.beat,
+        };
         let (gap, last) = (8.0 * self.beat, self.away - 1.4);
         (0..6)
             .map(move |i| (from + gap * f64::from(i), 0.62 - 0.12 * f64::from(i)))
@@ -240,7 +272,14 @@ mod tests {
                 assert!(p[0] > e.groans().1 && p[1] < e.away - 1.0);
             }
             assert!(e.breaths().all(|b| b.0 < e.away - 1.0));
-            assert!(e.cuddles().all(|t| t < e.away - 2.0));
+            // it gets to hold the winner, and to squeeze him, unless there is no time at all
+            let holds = e.holds();
+            assert_eq!(holds.is_some(), e.away - e.t_hs > 4.6);
+            assert!(e.cuddles().count() >= usize::from(e.away - e.t_hs > 6.2));
+            for t in e.cuddles() {
+                assert!(holds.is_some_and(|h| h.1 < t + 0.1) && t < e.away - 2.0);
+                assert!(e.breaths().all(|b| (b.0 - t).abs() > 1.5));
+            }
         }
     }
 }
