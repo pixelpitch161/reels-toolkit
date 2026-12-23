@@ -25,6 +25,8 @@ use crate::geom;
 pub const CLAP: f64 = 1.0;
 pub const PULL: f64 = 2.0;
 pub const KICKS: [f64; 4] = [2.5, 3.0, 4.0, 5.0];
+/// He comes down from a hop.
+pub const HOPS: [f64; 4] = [3.5, 4.5, 5.5, 6.0];
 pub const PACKS: [f64; 2] = [5.0, 5.5];
 pub const STILL: f64 = 6.25;
 pub const SHUT: f64 = 7.0;
@@ -216,8 +218,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         f.ev("accb_kick", k as i64, vec![iv(c.kicks as i64)]);
         c.kicks += 1;
     }
-    let hops = [3.5, 4.5, 5.5, 6.0];
-    if c.hops < hops.len() && b + 1e-9 >= hops[c.hops] {
+    if c.hops < HOPS.len() && b + 1e-9 >= HOPS[c.hops] {
         if c.hops < 3 {
             let dmg = DMG_DANCE * sway(f, k);
             soft_blow(f, k, p, dmg, "dance");
