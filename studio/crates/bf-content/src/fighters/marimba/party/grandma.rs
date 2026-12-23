@@ -192,6 +192,10 @@ impl GrandmasTurn {
                 let age = t - t1;
                 // it is jerked off its feet, and hangs a little askew, like the real thing
                 press -= 0.3 * spring(age, 3.2, 6.0);
+                // while she waits, it does not even swing: nothing moves
+                let still = v.turns.map_or(0.0, |t1| ss(t1, t1 + 0.9 * self.beat, t));
+                let foe = lerp2(foe, hangs, still);
+                b.at = Some(foe);
                 let out = ((foe[0] - hangs[0]) - (foe[1] - hangs[1])) * std::f64::consts::FRAC_1_SQRT_2;
                 b.turn += -out * ACROSS / ROPE * 0.8 + 0.3 * spring(age, 2.6, 3.0);
                 if let Some(t2) = v.whiff {
@@ -202,7 +206,7 @@ impl GrandmasTurn {
                 b.near = b.near.max(0.2);
             }
             (Foe::RoundTheBeam, _) => {
-                let (Some((t1, at)), Some(p)) = (v.bonk, v.pull) else {
+                let (Some((t1, _)), Some(p)) = (v.bonk, v.pull) else {
                     return b.press(press);
                 };
                 // it stands still for a moment under the mallet, and then it goes round, and round again
@@ -211,8 +215,7 @@ impl GrandmasTurn {
                 let a = 2.0 * TAU * (u + 0.12 * dmath::sin(PI * u));
                 let far = 1.0 - 0.16 * dmath::sin(PI * u);
                 let x = side * dmath::sin(a) * far * ROPE / ACROSS * std::f64::consts::FRAC_1_SQRT_2;
-                let from = lerp2(at, p.2, ss(0.0, 0.2, u));
-                b.at = Some([from[0] + x, from[1] - x]);
+                b.at = Some([p.2[0] + x, p.2[1] - x]);
                 b.lift = HANGS + (1.0 - dmath::cos(a)) * far * ROPE / UP;
                 b.turn += -side * a;
                 press -= 0.14 * ss(0.0, 0.1, u) * (1.0 - ss(0.9, 1.0, u));
@@ -272,9 +275,9 @@ impl Act for GrandmasTurn {
             "mbb_take" => v.take = Some(e.t),
             "mbb_shoulder" => v.turns = Some(e.t),
             "mbb_bonk" => {
-                v.bonk = Some((e.t, at(3)));
-                let k = v.side();
-                self.hits.whack(blow(blows::GRANDMA, at(3), [k, -k]));
+                let (at, k) = (v.hangs(), v.side());
+                v.bonk = Some((e.t, at));
+                self.hits.whack(blow(blows::GRANDMA, at, [k, -k]));
             }
             "mbb_round" if e.i(3) == 1 => {
                 self.hits.whack(blow(blows::WRAP, v.hangs(), [0.0, 0.0]));

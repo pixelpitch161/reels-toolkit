@@ -134,6 +134,23 @@ impl Standard {
         Some((a.lands, ss(from, a.lands - FALL, t)))
     }
 
+    /// How big the little stars over its head are: from the end of the spin until it lifts the mallet.
+    fn dizzy(&self, s: &Scene<'_>) -> f64 {
+        if !matches!(s.pose.mode, IDLE | NO_PEEKING) || s.f.t >= s.p.t_hs || !s.seen(s.k) {
+            return 0.0;
+        }
+        let bar = last(&self.bars, s.t, |b| b.t0).filter(|b| b.kind == 0 && !self.off_since(b.t0, s.t));
+        bar.map_or(0.0, |b| {
+            let u = (s.t - b.t0) / s.beat;
+            pop(ss(0.85, 1.05, u)) * (1.0 - ss(2.0, 2.25, u))
+        })
+    }
+
+    fn draw_dizzy(&self, s: &Scene<'_>, on: &mut dyn Paper) {
+        let (c, r) = s.ball(s.k);
+        super::your_turn::dizzy(on, c, 0.8 * r, self.dizzy(s), s.t);
+    }
+
     /// Whether a bar was broken off after `from` and not after `t`.
     fn off_since(&self, from: f64, t: f64) -> bool {
         self.offs.iter().any(|&o| o > from && o <= t)
@@ -161,7 +178,7 @@ impl Standard {
             } else {
                 // dizzy: it reels, less and less, in little steps
                 let left = 1.0 - ss(1.0, 2.2, u);
-                b.turn += 0.3 * dmath::sin(TAU * (u - 1.0) * 1.5) * left;
+                b.turn += 0.4 * dmath::sin(TAU * (u - 1.0) * 1.5) * left;
                 b.lift += 0.09 * hop(((u - 1.0) * 3.0).fract()) * left;
                 press += 0.07 * dmath::cos(TAU * (u - 1.0) * 3.0) * left;
             }
@@ -351,6 +368,7 @@ const STARS: u32 = 2;
 const HANDS: u32 = 3;
 const PAPER: u32 = 4;
 const TWANGS: u32 = 5;
+const DIZZY: u32 = 6;
 
 impl Act for Standard {
     fn read(&mut self, e: &Event) {
@@ -452,6 +470,9 @@ impl Act for Standard {
         if self.hits.star(s.t) {
             out.push((self.hits.star_depth(s), STARS));
         }
+        if self.dizzy(s) > 0.0 {
+            out.push((s.depth(s.k) - 0.04, DIZZY));
+        }
         if self.hits.four(s.t).is_some() {
             out.push((foe.min(s.depth(s.k)) - 0.07, HANDS));
         }
@@ -487,6 +508,10 @@ impl Act for Standard {
                 self.hits.draw_boings(s, &mut on);
             }
             TWANGS => self.hits.draw_twangs(s, &mut on),
+            DIZZY => {
+                on.z = s.depth(s.k) - 0.04;
+                self.draw_dizzy(s, &mut on);
+            }
             _ => {}
         }
     }
@@ -501,6 +526,8 @@ impl Act for Standard {
         self.hits.draw_stars(s, on);
         on.z = s.depth(0).min(s.depth(1)) - 0.07;
         self.hits.draw_four(s, on);
+        on.z = s.depth(s.k) - 0.04;
+        self.draw_dizzy(s, on);
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {
