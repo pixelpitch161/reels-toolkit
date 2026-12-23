@@ -6,7 +6,7 @@
 use bf_core::event::Event;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
+use bf_picture::look::{BallSprite, CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -133,7 +133,8 @@ impl Form2 {
                 .acts(s.p, s.f.t)
                 .find_map(|a| a.dress(s))
                 .unwrap_or_else(Dress::default);
-            d.draw(arr, c, r, k, front);
+            let turn = self.ball_at(s.p, kk, s.f.t.min(s.p.t_ko)).turn;
+            d.draw(arr, c, r, k, turn, front);
         } else {
             self.costume(s).draw(arr, c, r, k, front);
         }
@@ -166,6 +167,15 @@ impl Form2 {
             }
         }
         items
+    }
+
+    /// To the next 6 degrees, as fine as a ball's instrument is drawn (each way it is turned is drawn once).
+    fn whole(degrees: f64) -> f64 {
+        (degrees / 6.0).round() * 6.0
+    }
+
+    fn degrees(turn: f64) -> f64 {
+        Self::whole(turn.to_degrees())
     }
 
     /// How deep ball `kk` is painted.
@@ -236,7 +246,32 @@ impl Look for Form2 {
         if t < p.show.grid.t_fight || t >= p.t_hs {
             return (glass, roll);
         }
-        (glass, roll + self.ball_at(p, kk, t.min(p.t_ko)).turn)
+        (glass, roll + Self::degrees(self.ball_at(p, kk, t.min(p.t_ko)).turn))
+    }
+
+    /// It looks where it likes: away from the cape, at the crowd, or it turns its back.
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        rp: f64,
+        yaw: f64,
+    ) -> Option<BallSprite<'a>> {
+        if kk != self.k || t < p.show.grid.t_fight || t >= p.t_hs {
+            return None;
+        }
+        let t = t.min(p.t_ko);
+        let away = Self::whole(self.all().iter().map(|a| a.away(p, t)).sum());
+        if away == 0.0 {
+            return None;
+        }
+        let roll = p.view[kk].2 + Self::degrees(self.ball_at(p, kk, t).turn);
+        Some(BallSprite {
+            sprite: p.sprite(kk, rp * p.looks[kk].sprite_k(), yaw + away, roll),
+            tint: None,
+        })
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -274,7 +309,6 @@ impl Look for Form2 {
         for a in self.acts(p, c.t) {
             a.paint(p, self.k, col, ic, &now);
         }
-        finale::paint(p, self.k, col, c);
     }
 
     fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
@@ -316,6 +350,30 @@ impl Look for Form2 {
         }
     }
 
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if f.t < p.show.grid.t_fight {
+            return;
+        }
+        let s = self.scene(p, f);
+        for a in self.acts(p, f.t) {
+            let Some(z) = a.over(&s) else { continue };
+            let was = arr.clone();
+            a.draw_over(&s, arr);
+            for ((a, b), d) in arr
+                .data
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(was.data.as_chunks::<3>().0)
+                .zip(&mut depth.data)
+            {
+                if a != b {
+                    *d = z as f32;
+                }
+            }
+        }
+    }
+
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
         let s = self.scene(p, f);
         self.acts(p, f.t)
@@ -333,9 +391,6 @@ impl Look for Form2 {
             let s = self.scene(p, f);
             for a in self.acts(p, f.t) {
                 a.after(&s, arr, drawn);
-            }
-            if p.t_ko.is_finite() && f.t >= p.t_hs {
-                finale::draw(&s, arr, drawn);
             }
         };
         match img {
@@ -387,13 +442,15 @@ impl Look for Form2 {
     /// Where what is worn, or a cape, stands in front of a health ring (the rings are drawn after everything else): where the
     /// depth is that of something of ours that is nearer than the ring's ball.
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        let s = self.scene(p, f);
         let ours: Vec<f32> = self
             .items(p, f)
             .iter()
-            .filter(|i| i.dz.abs() < 1e6)
-            .map(|i| i.dz as f32)
+            .map(|i| i.dz)
+            .chain(self.acts(p, f.t).filter_map(|a| a.over(&s)))
+            .filter(|z| z.abs() < 1e6)
+            .map(|z| z as f32)
             .collect();
-        let s = self.scene(p, f);
         // each ball: its middle, how far its ring reaches, how deep it is
         let balls: Vec<(f64, f64, f64, f32)> = [(self.k, s.me_px(), s.me), (1 - self.k, s.foe_px(), s.foe)]
             .into_iter()

@@ -9,10 +9,11 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Poses, Scene};
 use super::cape::{Cape, Other, Style};
-use super::cloth::Round;
-use super::draw::{RIGHT, RING, W2, arc, px, ss};
+use super::cloth::{Round, glove};
+use super::draw::{P2, RIGHT, RING, W2, arc, polar, px, ss};
+use super::finale::{self, Lost};
 use super::floor::{self, Rose};
-use super::temper::Temper;
+use super::temper::{Temper, stroke};
 use super::wear::{Costume, Dress, lying_rose, small_rose};
 
 /// `bh_call`: from when, when the feet are to be taken, how many beats, where he means to stand.
@@ -77,6 +78,11 @@ impl Pass {
         }
     }
 
+    /// Whether he does it with one hand, the other on his hip.
+    pub(super) fn one_hand(&self) -> bool {
+        self.rung == 4
+    }
+
     pub(super) fn style(&self) -> Style {
         match &self.lock {
             Some(l) if l.how == 2 => Style::None,
@@ -99,6 +105,8 @@ pub(super) struct Ole {
     oles: Vec<(f64, f64)>,
     /// He is thrown: from when, from where, to where, till when.
     tosses: Vec<Toss>,
+    /// His rose, when he lost.
+    lost: Option<Lost>,
     /// When the floor is cleared of its roses (the ring's canvas is pulled off it).
     cleared: Option<f64>,
 }
@@ -120,6 +128,8 @@ const FACE: u32 = 13;
 const CRASH: u32 = 14;
 const LOST: u32 = 15;
 const FALLING: u32 = 16;
+const HAND: u32 = 17;
+const LAST: u32 = 18;
 
 impl Act for Ole {
     fn read(&mut self, e: &Event) {
@@ -238,6 +248,8 @@ impl Act for Ole {
         self.k = k;
         self.temper.finish(p, k, &self.poses, &self.passes);
         self.cape.finish(p, k, &self.poses, &self.passes, &self.others);
+        self.roses.extend(finale::roses(p, k));
+        self.lost = Lost::of(p, k);
     }
 
     fn lasts(&self) -> f64 {
@@ -279,7 +291,7 @@ impl Act for Ole {
         let w = s.was(s.k, s.t - 0.04);
         let go = (v[0] - w[0]) * RIGHT[0] + (v[1] - w[1]) * RIGHT[1];
         Some(Dress {
-            rose: !self.roseless(s.t),
+            rose: !self.roseless(s.t) && self.lost.as_ref().is_none_or(|l| !l.gone(s.t)),
             sway: (-go * 14.0).clamp(-4.0, 4.0),
             ..Dress::default()
         })
@@ -288,7 +300,7 @@ impl Act for Ole {
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
         let mut out = vec![(f64::MAX, PRINTS), (f64::MAX, ROSES)];
         let rounds = self.rounds(s);
-        if let Some(now) = self.cape.at(s.t) {
+        if let Some(now) = self.cape.at(s.t).filter(|n| !n.outside) {
             let shape = now.shape(s.cam(), 0);
             for slot in 0..=rounds.len() {
                 if shape.has(slot, &rounds) {
@@ -311,6 +323,18 @@ impl Act for Ole {
             out.push((foe + 0.05, DUST));
             out.push((foe - 0.05, FACE));
             out.push((foe - 0.06, CRASH));
+            out.push((super::Form2::depth(s.cam(), &s.f.fs[s.k]) - 0.022, HAND));
+        }
+        if let Some(l) = self.lost.as_ref().filter(|l| l.gone(s.t)) {
+            // (over the cape that lies there: just behind the ball it is behind, or just in front of it)
+            let z = rounds.iter().rev().fold(l.depth(s), |z, b| {
+                if l.depth(s) > b.z {
+                    b.painted + 0.02
+                } else {
+                    z.min(b.painted - 0.04)
+                }
+            });
+            out.push((z, LAST));
         }
         out.push((f64::MIN, LOST));
         out.push((f64::MIN, FALLING));
@@ -319,12 +343,17 @@ impl Act for Ole {
 
     fn draw(&self, s: &Scene<'_>, layer: u32, arr: &mut Img<f32>) {
         let q = self.pass(s.t, s.beat);
-        let clear = self.cleared.is_some_and(|t| s.t >= t);
+        // (since when the canvas has been there: what lay on the one that was pulled away is gone with it)
+        let since = self.cleared.filter(|t| s.t >= *t).unwrap_or(0.0);
         match layer {
-            PRINTS if !clear => self.temper.prints(s, &self.passes, arr),
-            ROSES if !clear => {
-                floor::lying(s, &self.roses, arr);
-                for f in &self.tosses {
+            PRINTS => {
+                let i = self.passes.partition_point(|q| q.from() < since);
+                self.temper.prints(s, &self.passes[i..], arr);
+            }
+            ROSES => {
+                let i = self.roses.partition_point(|r| r.t < since);
+                floor::lying(s, &self.roses[i..], arr);
+                for f in self.tosses.iter().filter(|f| f.t >= since) {
                     // his own, from the moment it is down until he has a new one
                     if s.t >= f.t + LOST_FALL && self.roseless(s.t) {
                         let c = px(s.cam(), Self::lost_to(f), 0.0);
@@ -347,6 +376,11 @@ impl Act for Ole {
                     floor::crash(s, q, s.pose.bell, arr);
                 }
             }
+            LAST => {
+                if let Some(l) = &self.lost {
+                    l.draw(s, arr);
+                }
+            }
             LOST => {
                 for f in &self.tosses {
                     let u = (s.t - f.t) / LOST_FALL;
@@ -356,18 +390,59 @@ impl Act for Ole {
                     }
                 }
             }
-            FALLING if !clear => floor::falling(s, &self.roses, arr),
+            HAND => {
+                if let Some(q) = q {
+                    self.hands(s, q, arr);
+                }
+            }
+            FALLING => floor::falling(s, &self.roses, arr),
             0..=2 => {
                 let rounds = self.rounds(s);
                 if let Some(now) = self.cape.at(s.t) {
-                    let hp = s.p.hp_at(self.k, s.t);
-                    let worn = if hp < 35.0 { 2 } else { u32::from(hp < 60.0) };
-                    now.shape(s.cam(), worn)
+                    now.shape(s.cam(), self.worn(s))
                         .draw(arr, layer as usize, &rounds, s.p.dark_floor());
-                    now.gloves(arr, s.cam(), layer as usize, &rounds);
+                    let one = q.is_some_and(|q| q.one_hand() && q.lock.is_none_or(|l| s.t < l.cloth));
+                    now.gloves(arr, s.cam(), layer as usize, &rounds, one);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn over(&self, s: &Scene<'_>) -> Option<f64> {
+        let near = self.rounds(s).iter().map(|b| b.painted).fold(f64::MAX, f64::min);
+        (near < 1e6 && self.cape.at(s.t)?.outside).then_some(near - 0.08)
+    }
+
+    fn draw_over(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
+        if let Some(now) = self.cape.at(s.t) {
+            now.shape(s.cam(), self.worn(s)).draw(arr, 0, &[], s.p.dark_floor());
+            now.gloves(arr, s.cam(), 0, &[], false);
+        }
+    }
+
+    fn away(&self, p: &PictureCtx, t: f64) -> f64 {
+        let beat = p.show.grid.beat;
+        let i = self.passes.partition_point(|q| q.from() <= t);
+        let Some(q) = i.checked_sub(1).and_then(|i| self.passes.get(i)) else {
+            return 0.0;
+        };
+        if q.off.is_some_and(|o| t >= o) {
+            return 0.0;
+        }
+        let end = q.lock.map_or(f64::MAX, |l| l.crash + beat);
+        let turned = |from: f64, to: f64| ss(from, from + 0.4 * beat, t) * (1.0 - ss(to, to + 0.4 * beat, t));
+        match q.rung {
+            // round with the fan
+            3 => 360.0 * ss(q.from(), q.lock_t(), t),
+            // looks at the crowd while it goes wrong behind him
+            5 => q.lock.map_or(0.0, |l| 78.0 * turned(l.yank, end)),
+            // does not look at all
+            6 => 78.0 * turned(q.from(), end),
+            // his back turned, over two passes
+            7 => 180.0 * ss(q.from(), q.from() + 0.4 * beat, t),
+            8 => 180.0 * (1.0 - ss(end, end + 0.4 * beat, t)),
+            _ => 0.0,
         }
     }
 
@@ -431,6 +506,56 @@ impl Ole {
             (f.from[0] - 0.55 * d[1]).clamp(-2.5, 2.5),
             (f.from[1] + 0.55 * d[0]).clamp(-2.5, 2.5),
         ]
+    }
+
+    /// How worn the cape is: his own health.
+    fn worn(&self, s: &Scene<'_>) -> u32 {
+        let hp = s.p.hp_at(self.k, s.t);
+        if hp < 35.0 { 2 } else { u32::from(hp < 60.0) }
+    }
+
+    /// What he does with a hand that has nothing to do: it is on his hip, or both of them applaud.
+    fn hands(&self, s: &Scene<'_>, q: &Pass, arr: &mut Img<f32>) {
+        let (c, r) = (s.me_px(), s.ball_r(s.me));
+        // (the hip away from the cape)
+        let cape = self
+            .cape
+            .at(s.t)
+            .map_or(0.0, |n| n.hands[0][0] - super::cloth::from_ring(s.me).0);
+        let side = if cape > 0.0 { -1.0 } else { 1.0 };
+        let Some(l) = q.lock else {
+            if q.one_hand() {
+                Self::hip(arr, c, r, side * ss(q.from(), q.from() + 0.2, s.t));
+            }
+            return;
+        };
+        if q.off.is_some_and(|o| s.t >= o) {
+            return;
+        }
+        if q.one_hand() && s.t < l.cloth {
+            Self::hip(arr, c, r, side);
+        }
+        // from the ropes on, four claps to a beat
+        let u = (s.t - l.crash) / s.beat;
+        if q.rung == 11 && (0.0..1.15).contains(&u) {
+            let v = (u * 4.0).fract();
+            let gap = 2.5 + 9.0 * bf_core::dmath::sin(bf_core::dmath::PI * v);
+            let at = (c.0, c.1 + 0.30 * r - 3.0);
+            glove(arr, (at.0 - gap, at.1 + 1.0));
+            glove(arr, (at.0 + gap, at.1 - 1.0));
+            if v < 0.3 {
+                for a in [-2.35, -1.57, -0.79] {
+                    stroke(arr, polar(at, a, 9.0 + 12.0 * v), a, 4.0, super::draw::WHITE);
+                }
+            }
+        }
+    }
+
+    /// The other hand on his hip.
+    fn hip(arr: &mut Img<f32>, c: P2, r: f64, up: f64) {
+        if up.abs() > 0.3 {
+            glove(arr, (c.0 + (r + 6.0) * up, c.1 + 0.42 * r));
+        }
     }
 
     /// What the enemy wears between the moves and during a pass.

@@ -222,6 +222,19 @@ pub(super) trait Act: Send + Sync {
     /// Draws one of them.
     fn draw(&self, s: &Scene<'_>, layer: u32, arr: &mut Img<f32>) {}
 
+    /// Whether something of it hangs outside of the front ropes, over everything in the ring, and how deep that lies (the health
+    /// rings of the balls behind it are not drawn over it): [`Act::draw_over`] draws it.
+    fn over(&self, s: &Scene<'_>) -> Option<f64> {
+        None
+    }
+
+    fn draw_over(&self, s: &Scene<'_>, arr: &mut Img<f32>) {}
+
+    /// How far the Baritone has turned away from whoever looks (degrees round its own axis).
+    fn away(&self, p: &PictureCtx, t: f64) -> f64 {
+        0.0
+    }
+
     /// What of it throws a shadow on the floor: flat pieces, their corners in the ring's world.
     fn shadows(&self, s: &Scene<'_>) -> Vec<[V3; 4]> {
         Vec::new()

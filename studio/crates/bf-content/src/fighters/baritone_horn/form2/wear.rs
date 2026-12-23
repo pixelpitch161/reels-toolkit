@@ -9,7 +9,7 @@ use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 
-use super::draw::{BAND, EAR, GOLD, HORN, INK, P2, Patch, TIP, WHITE, WINE, dim, lerp, put, round};
+use super::draw::{BAND, EAR, GOLD, HORN, P2, Patch, TIP, WHITE, WINE, dim, lerp, put, round};
 
 /// A ball's radius on the picture at the camera's usual distance, with half its health ring: every length here is told for it.
 const USUAL: f64 = 27.5;
@@ -175,18 +175,21 @@ impl Default for Dress {
 }
 
 impl Dress {
-    pub(super) fn draw(&self, arr: &mut Img<f32>, c: P2, r: f64, k: P2, front: bool) {
+    /// On a ball at `c` with radius `r`, squashed `k`, that has turned over by `turn`.
+    pub(super) fn draw(&self, arr: &mut Img<f32>, c: P2, r: f64, k: P2, turn: f64, front: bool) {
         let q = r / USUAL;
         if !front {
             return;
         }
+        let (co, si) = (dmath::cos(turn), dmath::sin(turn));
+        let at = |x: f64, y: f64| (c.0 + r * (x * co - y * si) * k.0, c.1 + r * (x * si + y * co) * k.1);
         if self.epaulettes {
             for s in [-1.0, 1.0] {
-                epaulette(arr, (c.0 + s * r * 0.90 * k.0, c.1 - r * 0.56 * k.1), s, self.sway, q);
+                epaulette(arr, at(s * 0.90, -0.56), s, self.sway, q);
             }
         }
         if self.rose {
-            small_rose(arr, (c.0 + r * 0.36 * k.0, c.1 - r * 1.16 * k.1), q, true);
+            small_rose(arr, at(0.36, -1.16), q, true);
         }
     }
 }

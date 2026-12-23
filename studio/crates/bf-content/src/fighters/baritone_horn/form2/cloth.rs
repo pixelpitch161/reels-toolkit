@@ -75,6 +75,8 @@ pub(super) struct Hold {
     pub(super) fall: V3,
     pub(super) spread: f64,
     pub(super) lead: f64,
+    /// How deep its long folds are led (1: as it hangs).
+    pub(super) folds: f64,
     /// A sling round a ball: its middle and how far the cloth is off it.
     pub(super) sling: Option<(V3, f64)>,
 }
@@ -90,7 +92,10 @@ impl Hold {
         let (co, si) = (dmath::cos(th), dmath::sin(th));
         let l = LONG * lerp(0.62, 0.96, self.open) * v;
         // (long folds from the hands to the hem)
-        let fold = 0.075 * v * dmath::cos(u * TAU * 3.5);
+        let wave = dmath::cos(u * TAU * 3.5);
+        let fold = 0.075 * self.folds * v * wave;
+        // (deep ones draw the hem in)
+        let l = l * (1.0 + 0.05 * (self.folds - 1.0) * wave * v);
         let hung = [
             m[0] + e[0] * (u - 0.5) + (f[0] * co - f[1] * si) * l,
             m[1] + e[1] * (u - 0.5) + (f[0] * si + f[1] * co) * l,
@@ -569,6 +574,25 @@ pub(super) fn glove(arr: &mut Img<f32>, p: P2) {
     round((p.0 - 0.5, p.1 - 0.6), 2.9, 2.8, |x, y, _| put(arr, x, y, WHITE, 1.0));
 }
 
+/// A clothes peg on the rope.
+pub(super) fn peg(arr: &mut Img<f32>, p: P2) {
+    let (x0, y0) = (p.0.round() as i64, p.1.round() as i64);
+    for y in -5..=5 {
+        for x in -2..=2i64 {
+            let edge = x.abs() == 2 || y == -5 || y == 5;
+            // (its two legs, and the spring)
+            let col = match (x, y) {
+                _ if edge => INK,
+                (0, 1..=4) => INK,
+                (_, -1) => [150.0, 150.0, 170.0],
+                (-1, _) => [236.0, 200.0, 140.0],
+                _ => [196.0, 150.0, 92.0],
+            };
+            put(arr, x0 + x, y0 + y, col, 1.0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,6 +607,7 @@ mod tests {
             fall: [0.0, -0.5, -0.8],
             spread: 1.4,
             lead: 0.0,
+            folds: 1.0,
             sling: None,
         }
     }

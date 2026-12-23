@@ -7,7 +7,6 @@ use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
-use bf_picture::scene::R_BALL as R;
 
 use super::act::{Ball, Pose, Poses, Scene};
 use super::cape::place;

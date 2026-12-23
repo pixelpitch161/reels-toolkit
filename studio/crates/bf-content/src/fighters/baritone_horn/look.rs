@@ -409,6 +409,21 @@ impl Look for BaritoneHornLook {
         Vec::new()
     }
 
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        rp: f64,
+        yaw: f64,
+    ) -> Option<bf_picture::look::BallSprite<'a>> {
+        if self.form2.on {
+            return self.form2.ball_sprite(p, kk, st, t, rp, yaw);
+        }
+        None
+    }
+
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         if self.form2.on {
             return self.form2.before_rings(p, f, depth);
@@ -576,7 +591,10 @@ impl Look for BaritoneHornLook {
         self.bold_banner_play(p, name, u)
     }
 
-    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, d: &mut Img<f32>) {
+        if self.form2.on {
+            return self.form2.over_ring(p, f, fr, arr, d);
+        }
         if p.bold || !f.in_fight {
             return;
         }

@@ -69,6 +69,9 @@ struct Moment {
     hands: [[f32; 3]; 2],
     /// Whether his gloves are on it.
     gloves: bool,
+    /// Whether it hangs on a rope, pegged; and whether on the outside of a front one.
+    pegged: bool,
+    outside: bool,
 }
 
 /// The cape of a whole fight.
@@ -83,6 +86,9 @@ pub(super) struct Now {
     pub(super) pts: Box<[[f32; 3]; NU * NV]>,
     pub(super) hands: [V3; 2],
     pub(super) gloves: bool,
+    pub(super) pegged: bool,
+    /// It hangs outside of a front rope: over everything in the ring.
+    pub(super) outside: bool,
 }
 
 /// How he means to hold it.
@@ -96,12 +102,15 @@ struct Want {
     /// How fast the hands get there (a share a second), and whether they are seen.
     rate: f64,
     gloves: bool,
+    /// Whether it is pegged to a rope.
+    pegged: bool,
     /// Whether the enemy pushes the cloth.
     pushed: bool,
     /// How the cloth is meant to fall ([`Hold`]).
     fall: V3,
     spread: f64,
     lead: f64,
+    folds: f64,
     sling: Option<(V3, f64)>,
 }
 
@@ -197,10 +206,12 @@ impl Fight<'_> {
             free: false,
             rate: 16.0,
             gloves: false,
+            pegged: false,
             pushed: false,
             fall: [0.16 * arm + drag(v.0, w.0), 0.4 * drag(v.1, w.1) - 0.14, -0.90],
             spread: 0.45,
             lead: 8.0,
+            folds: 1.0,
             sling: None,
         }
     }
@@ -218,16 +229,18 @@ impl Fight<'_> {
             free: false,
             rate: 60.0,
             gloves: true,
+            pegged: false,
             pushed: true,
             fall: [0.86 * dmath::sin(a - late), -0.86 * dmath::cos(a - late), -0.38],
             spread: 1.5,
             lead: 26.0,
+            folds: 1.0,
             sling: None,
         }
     }
 
-    /// How he holds it out before the enemy comes; `u` beats to the LOCK (less than 0 after it).
-    fn held(&self, style: Style, l: &Lane, me: P2, t: f64, u: f64, line: Option<&Lock>) -> Want {
+    /// How he holds it out before the enemy comes (`one`: with one hand); `u` beats to the LOCK (less than 0 after it).
+    fn held(&self, (style, one): (Style, bool), l: &Lane, me: P2, t: f64, u: f64, line: Option<&Lock>) -> Want {
         // two shakes a beat, none any more just before the enemy goes
         let shake = dmath::sin(TAU * 2.0 * (t - self.p.show.grid.t_fight) / self.beat) * ss(-0.1, 0.5, u);
         let across = l.d.0.abs();
@@ -259,13 +272,13 @@ impl Fight<'_> {
                     let e = from_ring(along);
                     if e.0 < 0.0 { (-e.0, -e.1) } else { e }
                 });
-                (Self::both(c, 1.20, e, 1.7), 0.42, [0.0, -0.10, -0.98], 0.3)
+                (Self::both(c, 1.22, e, 1.9), 0.46, [0.0, -0.16, -0.98], 0.3)
             }
             _ => {
                 // broad side to whoever looks, whichever way the enemy comes
                 let m = at(lerp(-0.15, -0.45, across), lerp(1.35, 1.12, across));
                 let z = 1.30 + 0.12 * shake;
-                let hands = Self::both((m.0 + 0.10 * shake, m.1), z, (1.0, 0.0), 0.95);
+                let hands = Self::both((m.0 + 0.10 * shake, m.1), z, (1.0, 0.0), if one { 0.34 } else { 0.95 });
                 (hands, 0.0, [0.10 * shake, -0.62, -0.74], 1.7)
             }
         };
@@ -277,10 +290,12 @@ impl Fight<'_> {
             free: false,
             rate: 14.0,
             gloves: style != Style::Line,
+            pegged: style == Style::Line && line.is_some(),
             pushed: style == Style::Line,
             fall,
             spread,
             lead: if style == Style::Line { 0.0 } else { 9.0 },
+            folds: 1.0,
             sling: None,
         }
     }
@@ -307,8 +322,15 @@ impl Fight<'_> {
                 }
                 Other::Rag(from, to) | Other::Lost(from, to) if t >= from && t < to => {
                     let mut w = self.carried(me, z, arm, t);
-                    w.free = true;
-                    w.open = 1.0;
+                    (w.open, w.lead) = (1.0, 0.0);
+                    if matches!(o, Other::Lost(..)) && t < from + 0.20 {
+                        // (it is flung up beside him, and comes down by itself)
+                        let c = self.ball(self.k, from);
+                        (w.a, w.b) = Self::both((c.0 + 0.9 * arm, c.1 - 0.5), 2.7, (1.0, 0.0), 1.5);
+                        (w.wide, w.rate) = (0.5, 16.0);
+                    } else {
+                        w.free = true;
+                    }
                     return w;
                 }
                 Other::Whirl(from) if t >= from && t < from + 1.4 * self.beat => {
@@ -326,7 +348,7 @@ impl Fight<'_> {
         let b = self.beat;
         let foe = self.ball(1 - self.k, t);
         let l = lane(q, me, foe);
-        let style = q.style();
+        let (style, one) = (q.style(), q.one_hand());
         let lock_t = q.lock_t();
         let Some(k) = q.lock.as_ref().filter(|k| t >= k.t) else {
             // the call: a flourish first when there is time for one, then he holds it out
@@ -347,7 +369,7 @@ impl Fight<'_> {
                 w.pushed = false;
                 return w;
             }
-            return self.held(style, &l, me, t, left, q.lock.as_ref());
+            return self.held((style, one), &l, me, t, left, q.lock.as_ref());
         };
         if style == Style::None {
             return self.carried(me, z, arm, t);
@@ -359,7 +381,7 @@ impl Fight<'_> {
         if style == Style::Line {
             // it stays on the rope until he fetches it
             return if t < k.crash + 1.2 * b {
-                self.held(style, &l, me, t, 0.0, Some(k))
+                self.held((style, one), &l, me, t, 0.0, Some(k))
             } else {
                 self.carried(me, z, arm, t)
             };
@@ -368,9 +390,9 @@ impl Fight<'_> {
             // it waits; then the hands run ahead of the horns
             let lead = ss(lerp(k.go, k.cloth, 0.62), k.cloth, t);
             let mut w = if style == Style::Fan {
-                self.held(Style::Skirt, &l, me, t, -1.0, None)
+                self.held((Style::Skirt, one), &l, me, t, -1.0, None)
             } else {
-                self.held(style, &l, me, t, -1.0, None)
+                self.held((style, one), &l, me, t, -1.0, None)
             };
             if lead > 0.0 && style != Style::Hammock {
                 let go = |p: V3| {
@@ -419,10 +441,12 @@ impl Fight<'_> {
                 free: false,
                 rate: if style == Style::Hammock { 60.0 } else { 34.0 },
                 gloves: true,
+                pegged: false,
                 pushed: !over,
                 fall,
                 spread: 1.5,
                 lead: if over || style == Style::Hammock { 55.0 } else { 22.0 },
+                folds: 1.0,
                 sling: (style == Style::Hammock).then_some(([foe.0, foe.1, R + self.poses.at(t).foe_z], R * 1.52)),
             };
         }
@@ -464,13 +488,15 @@ impl Fight<'_> {
     }
 }
 
-/// The place on the top rope next to the place `c` at the end of a ball's way.
+/// The place on the top rope next to the place `c` at the end of a ball's way: always on the side of the rope that is seen, inside
+/// the back ropes and outside the front ones.
 fn rope_near(c: W2) -> W2 {
-    let a = bf_picture::scene::A - 0.06;
+    let a = |v: f64| bf_picture::scene::POST * v.signum() + 0.07;
+    let most = bf_picture::scene::POST - 1.0;
     if c[0].abs() > c[1].abs() {
-        [a * c[0].signum(), c[1]]
+        [a(c[0]), c[1].clamp(-most, most)]
     } else {
-        [c[0], a * c[1].signum()]
+        [c[0].clamp(-most, most), a(c[1])]
     }
 }
 
@@ -507,6 +533,7 @@ impl Cape {
             fall: [0.0; 3],
             spread: 0.0,
             lead: 0.0,
+            folds: 1.0,
             sling: None,
         };
         let mut cloth = Sheet::new(&h);
@@ -526,7 +553,7 @@ impl Cape {
         self.moments = Vec::with_capacity(n);
         let fallen = p.p_ko[p.lose];
         for i in 0..n {
-            let mut gloves = false;
+            let (mut gloves, mut pegged) = (false, false);
             for s in 0..STEPS {
                 let t = self.from + i as f64 / FPS + (s as f64 + 1.0) * dt;
                 // the arm on the side he comes from: the cape trails, it is not in his way
@@ -545,7 +572,7 @@ impl Cape {
                 let w = if t < p.t_ko {
                     f.want(t, arm)
                 } else {
-                    last(&f, t, fallen, &h)
+                    last(&f, t, fallen)
                 };
                 let ease = 1.0 - dmath::exp(-w.rate * dt);
                 let step = |from: V3, to: V3| -> V3 {
@@ -565,9 +592,10 @@ impl Cape {
                     fall: w.fall,
                     spread: w.spread,
                     lead: w.lead,
+                    folds: w.folds,
                     sling: w.sling,
                 };
-                gloves = w.gloves;
+                (gloves, pegged) = (w.gloves, w.pegged);
                 let mut solids = Vec::with_capacity(2);
                 for (kk, r) in [(k, R + 0.02), (1 - k, R + 0.06)] {
                     if (kk != k && !w.pushed) || t >= p.t_ko {
@@ -579,12 +607,19 @@ impl Cape {
                 }
                 let busy = w.open > 0.5;
                 cloth.step(dt, &h, &solids, if busy { 8 } else { 5 });
+                if h.free {
+                    // (whoever picks it up takes it by its corners)
+                    (h.a, h.b) = (cloth.p[0], cloth.p[NU - 1]);
+                }
             }
             let small = |v: V3| v.map(|x| x as f32);
+            let mid = super::cloth::to_ring(((h.a[0] + h.b[0]) / 2.0, (h.a[1] + h.b[1]) / 2.0));
             self.moments.push(Moment {
                 pts: Box::new(cloth.p.map(small)),
                 hands: [small(h.a), small(h.b)],
                 gloves,
+                pegged,
+                outside: pegged && mid[0].max(mid[1]) > bf_picture::scene::POST,
             });
         }
     }
@@ -607,45 +642,41 @@ impl Cape {
             pts,
             hands: [hand(0), hand(1)],
             gloves: a.gloves,
+            pegged: a.pegged,
+            outside: a.outside,
         })
     }
 }
 
-/// After the last hit: whoever won, it is let go. When he won it is thrown up over the place where the enemy was first.
-fn last(f: &Fight<'_>, t: f64, fallen: W2, h: &Hold) -> Want {
-    let up = 0.42;
+/// After the last hit it floats down, spread out: when he won, over the place where the enemy was; when he lost, over his own.
+fn last(f: &Fight<'_>, t: f64, fallen: W2) -> Want {
     let age = t - f.p.t_ko;
     let won = f.p.win == f.k;
+    // (all of it inside the ropes: it is some 3 units wide)
     let c = from_ring(fallen);
-    let (a, b) = Fight::both((c.0, c.1 + 0.35), 3.0, (1.0, 0.0), 1.5);
-    if won && age < up {
-        return Want {
-            a,
-            b,
-            open: 1.0,
-            wide: 0.4,
-            free: false,
-            rate: 12.0,
-            gloves: false,
-            pushed: false,
-            fall: [0.0; 3],
-            spread: 0.0,
-            lead: 0.0,
-            sling: None,
-        };
-    }
+    let most = 2.9 - c.1.abs();
+    let c = (c.0.clamp(-most.max(0.0), most.max(0.0)), c.1.clamp(-2.4, 1.9));
+    let (up, high) = if won { (0.45, 2.3) } else { (0.25, 1.7) };
+    // up first, wide open; then down in one long breath, from side to side
+    let down = ((age - up) / 1.5).clamp(0.0, 1.0);
+    let z = lerp(high, 0.04, down * down * (1.6 - 0.6 * down));
+    let sway = 0.22 * dmath::sin(TAU * 1.4 * down) * (1.0 - down);
+    let (a, b) = Fight::both((c.0 + sway, c.1 + 0.85), z + 0.12 * (1.0 - down), (1.0, 0.0), 1.05);
+    let lies = down >= 1.0;
     Want {
-        a: h.a,
-        b: h.b,
-        open: 1.0,
-        wide: if won { 0.4 } else { 0.0 },
-        free: true,
-        rate: 1.0,
+        a,
+        b,
+        open: 0.9,
+        wide: 0.0,
+        free: lies,
+        rate: if age < up { 9.0 } else { 30.0 },
         gloves: false,
+        pegged: false,
         pushed: false,
-        fall: [0.0; 3],
-        spread: 0.0,
-        lead: 0.0,
+        fall: [0.0, -0.97, 0.0],
+        spread: 1.6,
+        lead: 9.0,
+        folds: 2.4,
         sling: None,
     }
 }
@@ -661,16 +692,22 @@ impl Now {
         casts(&self.pts)
     }
 
-    /// His gloves in part `slot`.
-    pub(super) fn gloves(&self, arr: &mut Img<f32>, cam: &Cam, slot: usize, rounds: &[Round]) {
-        if !self.gloves {
+    /// His gloves in part `slot` (`one`: he does it with one hand), or the pegs it hangs by.
+    pub(super) fn gloves(&self, arr: &mut Img<f32>, cam: &Cam, slot: usize, rounds: &[Round], one: bool) {
+        if !self.gloves && !self.pegged {
             return;
         }
-        for h in self.hands {
+        for h in &self.hands[..if one { 1 } else { 2 }] {
             let r = super::cloth::to_ring((h[0], h[1]));
             let c = cam.to_cam(&[to_world(r[0], r[1], h[2])]);
-            if rounds.iter().filter(|b| c[0][2] < b.z).count() == slot {
-                glove(arr, cam.proj(&c)[0]);
+            if rounds.iter().filter(|b| c[0][2] < b.z).count() != slot {
+                continue;
+            }
+            let at = cam.proj(&c)[0];
+            if self.pegged {
+                super::cloth::peg(arr, at);
+            } else {
+                glove(arr, at);
             }
         }
     }
