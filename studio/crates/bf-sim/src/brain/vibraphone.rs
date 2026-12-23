@@ -107,6 +107,9 @@ const DMG_SMACK: f64 = 6.0;
 const DMG_HOP: f64 = 1.0;
 const DMG_SLAM: f64 = 3.0;
 const DMG_JAB: f64 = 3.6;
+/// How much harder or softer a swing can come out. Without dice of its own every fight of a pair ends much alike, and
+/// the app's Auto-balance finds no handicap that makes the pair even.
+const SWAY: f64 = 0.35;
 /// Its stroll: how far from the enemy, and its pace on the average.
 const STAND: f64 = 2.85;
 const STROLL: f64 = 0.78;
@@ -1093,7 +1096,8 @@ fn walk(f: &mut Fight, k: usize, r: &Road, mut s: Sleep, hurt: f64) {
         // (a pancake has no ropes to fly into)
         dmg += 0.7 * DMG_SLAM;
     }
-    f.damage(k, o, dmg * TUNE, "smack", from, 0);
+    let sway = 1.0 + f.rng.uniform(-SWAY, SWAY);
+    f.damage(k, o, dmg * sway * TUNE, "smack", from, 0);
     set_down(f, k);
     f.brain.vibraphone[k].streak += 1;
     lose_yarn(f, k, from);

@@ -1030,9 +1030,10 @@ form; everything it does is its brain file. Boxing only.
 - **The model** (`scripts/models/vibraphone_model.py`, photos and notes in `reference/models/vibraphone/`) was made from nine
   Commons photos.
 - **Balance.** Its hits are the design's times 2.65 (`TUNE`) and it is frail, every hit on it counting 1.5 times (`FRAIL`).
-  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 58%, 3% without a K.O., the K.O. at 40 s on average. CLARINET,
-  DRUMS, OBOE, OCTOBASS, PICCOLO, SNARE DRUM, SUB-CONTRABASS SAX, TROMBONE and TRUMPET beat it every time: many quick
-  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note.
+  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 59%, 2% without a K.O., the K.O. at 40 s on average. CLARINET,
+  DRUMS, FLUTE, OBOE, OCTOBASS, PICCOLO, SNARE DRUM, TROMBONE, TRUMPET and TUBA beat it (nearly) every time: many quick
+  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note. No two swings are equally hard
+  (`SWAY`): without those dice Auto-balance found no even handicap against OCTOBASS and SNARE DRUM.
 - **The Classic sound lock** has it with the SARRUSOPHONE. That line in `golden/classic-windows.txt` was written on Linux: if
   `classic_golden` asks for another on the PC, write that.
 
