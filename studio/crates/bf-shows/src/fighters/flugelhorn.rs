@@ -6,7 +6,8 @@
 //! - LV2, FLANKING CALL (2 shots): a pillow fight. Its two doubles tiptoe round both sides of the enemy and stop dead on
 //!   every beat; left on the one, right on the two; then they go on with each other over its head.
 //! - LV3, FEATHER SHOWER (fan): it shakes a pillow, and feathers rock over the page, ever so softly. One settles on the
-//!   enemy, and it weighs a ton: the page cracks. A breath of air takes it away again.
+//!   enemy, and it weighs a ton: the page cracks. A breath of air takes it away again. The rest of the shower comes down
+//!   where nobody is, and weighs nothing.
 //! - LOW, TAKE WING (giant): a shadow glides over the quiet page, and out of the camera drops a giant white owl. She takes
 //!   the enemy for her egg: sits down with it between her claws, shuffles it into place, turns her head right round.
 
