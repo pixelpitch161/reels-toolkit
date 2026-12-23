@@ -52,6 +52,10 @@ fn fight_with(other: &str, k: usize, on: i64, beats: f64, mut each: impl FnMut(&
     let beat = f.rules.beat;
     let mut t0 = None;
     while f.t_ko.is_none() && f.t < 60.0 && t0.is_none_or(|t| f.t < t + beats * beat) {
+        if t0.is_none() {
+            // (no level comes, so no other special is under way on that beat)
+            f.balls[k].dealt = 0.0;
+        }
         sched.step(&mut f);
         if t0.is_none() && f.brain.boboe[k].grain.is_some() {
             t0 = Some(f.t);
@@ -174,7 +178,7 @@ fn nothing_before_the_burst_beats_the_enemy() {
 #[test]
 fn it_ends_cleanly_when_it_is_broken_off() {
     for q0 in [1.0, 7.0, 13.0, 25.0, 33.0] {
-        let (events, _) = fight(0, 8, 26.0, |f, q| {
+        let (events, _) = fight(0, 8, 44.0, |f, q| {
             if q >= q0 && f.brain.boboe[0].grain.is_some() {
                 f.balls[1].grabbed = true;
             } else if f.balls[1].grabbed {
@@ -195,7 +199,7 @@ fn it_ends_cleanly_when_it_is_broken_off() {
 #[test]
 fn the_enemys_own_special_waits_outside_the_glass() {
     let mut due = false;
-    let (events, _) = fight_with("BASS DRUM", 0, 8, 14.0, |f, q| {
+    let (events, _) = fight_with("BASS DRUM", 0, 8, 34.0, |f, q| {
         if !due && q > POUR[1] {
             due = true;
             f.balls[1].ready = [Some(f.t); 2];
@@ -207,4 +211,37 @@ fn the_enemys_own_special_waits_outside_the_glass() {
     let rolls = of(&events, "drum_roll");
     assert!(rolls.iter().all(|e| e.t < start || e.t > free));
     assert!(rolls.iter().any(|e| e.t > free), "it never came");
+}
+
+/// Its health falls under the mark while the hands are out: the loop ends as it would, and then the clock does not open
+/// again before the glass.
+#[test]
+fn the_clock_does_not_open_before_it() {
+    for other in ["TARGET DUMMY", "SNARE DRUM", "CONTRABASS"] {
+        let p = pair(0, other);
+        let mut setup = testing::bare_setup(&p, 4);
+        setup
+            .rules
+            .apply(&BTreeMap::from([("rework".to_string(), Value::Int(2))]))
+            .unwrap();
+        let mut f = testing::fight(&setup, false);
+        let mut sched = Schedule::new(&mut f);
+        let mut low = None;
+        while f.t < 40.0 && of(&f.events, "bog_start").is_empty() {
+            f.balls[0].dealt = 0.0;
+            f.balls[1].hp = f.rules.hp;
+            sched.step(&mut f);
+            if low.is_none() && f.t > 8.0 && !super::super::closing::between(&f, 0) {
+                low = Some(f.t);
+            }
+            f.balls[0].hp = if low.is_some() {
+                0.9 * f.rules.low_hp
+            } else {
+                f.rules.hp
+            };
+        }
+        let (low, start) = (low.unwrap(), of(&f.events, "bog_start")[0].t);
+        assert!(start - low < 7.0 * f.rules.beat, "{other}: {low} to {start}");
+        assert!(of(&f.events, "bo_open").iter().all(|e| e.t <= low), "{other}");
+    }
 }

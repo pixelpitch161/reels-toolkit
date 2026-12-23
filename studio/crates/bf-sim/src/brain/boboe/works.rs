@@ -36,7 +36,7 @@
 //!
 //! Hits: `works` (a tooth), `crunch` (both crunches), `rip` (the beard).
 
-use super::{TUNE, carry, driven, free, from_screen, fv, hindered, iv, release, seize, to_screen, walk};
+use super::{TUNE, carry, driven, free, from_screen, fv, hindered, iv, release, seize, takeable, to_screen, walk};
 use crate::brain::clamp;
 use crate::fight::{Fight, rewinding};
 use crate::geom::{self, V2};
@@ -338,7 +338,7 @@ impl Works {
         if f.t < self.t0 - 1e-6 {
             return true;
         }
-        if (free(f, o) || sings(f, o)) && d < BAT_REACH {
+        if (takeable(f, o) || sings(f, o)) && d < BAT_REACH {
             self.blow(f, k, false);
             return true;
         }
