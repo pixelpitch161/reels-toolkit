@@ -102,7 +102,10 @@ mod tests {
             }
             assert!(w.sold() > w.bang(3));
             let all: Vec<_> = w.touches().collect();
-            assert!(all.windows(2).all(|q| q[1].1 > q[0].2 + 0.9), "a look between two of them");
+            assert!(
+                all.windows(2).all(|q| q[1].1 > q[0].2 + 0.9),
+                "a look between two of them"
+            );
             assert!(all.iter().all(|q| q.1 > w.sold() && q.2 < w.away));
             assert!(w.unsold() >= w.bang(1) - 1e-9 && w.unsold() <= w.bang(3));
         }

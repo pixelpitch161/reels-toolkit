@@ -45,14 +45,28 @@ enum Way {
     /// It is painted, and dragged.
     Drag,
     /// It is under the enemy, which will look down then.
-    Under { t1: f64 },
+    Under {
+        t1: f64,
+    },
     /// Whoever is over it looks down until then.
-    Oh { t1: f64 },
+    Oh {
+        t1: f64,
+    },
     /// Falls until then, comes from the top until then; how many falls are left after this one.
-    Fall { t1: f64, left: i64 },
-    Drop { t1: f64, left: i64 },
+    Fall {
+        t1: f64,
+        left: i64,
+    },
+    Drop {
+        t1: f64,
+        left: i64,
+    },
     /// The artist steps back towards it, from where, from when to when.
-    Back { from: V2, t0: f64, t1: f64 },
+    Back {
+        from: V2,
+        t0: f64,
+        t1: f64,
+    },
 }
 
 /// A LOOK DOWN under way.
@@ -90,7 +104,11 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         t_at: 0.0,
         falls,
     });
-    f.ev("tbb_start", k as i64, vec![fv(t), fv(c[0]), fv(c[1]), fv(WIDE), fv(round)]);
+    f.ev(
+        "tbb_start",
+        k as i64,
+        vec![fv(t), fv(c[0]), fv(c[1]), fv(WIDE), fv(round)],
+    );
 }
 
 /// It is over.
@@ -104,6 +122,7 @@ fn end(f: &mut Fight, k: usize) {
     let beat = f.rules.beat;
     let s: &mut State = &mut f.brain.trombone[k];
     s.hole = None;
+    s.does = 0;
     s.dip = None;
     s.mode = Mode::Pose { t1: t + beat };
     s.t_free = t + 1.5 * beat;
@@ -145,7 +164,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 let gap = geom::sub(foe, h.c);
                 let d = geom::norm(gap);
                 let go = DRAG * dt * clamp((b - PAINTED) / 0.3, 0.2, 1.0);
-                h.c = if d <= go { foe } else { geom::add(h.c, geom::scale(gap, go / d)) };
+                h.c = if d <= go {
+                    foe
+                } else {
+                    geom::add(h.c, geom::scale(gap, go / d))
+                };
                 rim(f, k, h.c, me);
                 if d < 0.3 && b > PAINTED + 0.5 {
                     let t1 = next_beat(f, k, t + HANG * beat);
@@ -161,7 +184,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let gap = geom::sub(foe, h.c);
             let d = geom::norm(gap);
             let go = 2.5 * DRAG * dt;
-            h.c = if d <= go { foe } else { geom::add(h.c, geom::scale(gap, go / d)) };
+            h.c = if d <= go {
+                foe
+            } else {
+                geom::add(h.c, geom::scale(gap, go / d))
+            };
             rim(f, k, h.c, me);
             f.brain.trombone[k].does = 4;
             if t + 1e-9 >= t1 {
@@ -217,7 +244,14 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                     f.ev(
                         "tbb_pull",
                         k as i64,
-                        vec![fv(t1), fv(t2 - 0.12 * beat), fv(h.c[0]), fv(h.c[1]), fv(to[0]), fv(to[1])],
+                        vec![
+                            fv(t1),
+                            fv(t2 - 0.12 * beat),
+                            fv(h.c[0]),
+                            fv(h.c[1]),
+                            fv(to[0]),
+                            fv(to[1]),
+                        ],
                     );
                 }
             }
@@ -227,13 +261,13 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             if t + 1e-9 >= t1 {
                 if left > 0 {
                     // and through again
-                    let dmg = DMG_FALL * sway(f);
+                    let dmg = DMG_FALL * sway(f, k);
                     soft_blow(f, k, h.c, dmg, "fall");
                     h = fall(f, k, h, t1, left - 1);
                 } else {
                     f.ev("tbb_thud", k as i64, vec![fv(h.c[0]), fv(h.c[1]), bv(h.own)]);
                     if !h.own {
-                        let dmg = DMG_THUD * sway(f) * super::TUNE;
+                        let dmg = DMG_THUD * sway(f, k) * super::TUNE;
                         let c = h.c;
                         release(f, k, geom::sub(c, me), 0.0);
                         f.damage(k, o, dmg, "thud", c, 0);
@@ -300,7 +334,11 @@ fn miss(f: &mut Fight, k: usize, mut h: Hole) -> Hole {
     let foe = f.balls[1 - k].p;
     let gap = geom::sub(h.c, foe);
     if geom::norm(gap) < 1.6 {
-        let out = if geom::norm(gap) > 0.1 { unit(gap) } else { unit(geom::sub(from, foe)) };
+        let out = if geom::norm(gap) > 0.1 {
+            unit(gap)
+        } else {
+            unit(geom::sub(from, foe))
+        };
         h.c = geom::add(foe, geom::scale(out, 1.6));
     }
     h.c = inside(h.c, lim);

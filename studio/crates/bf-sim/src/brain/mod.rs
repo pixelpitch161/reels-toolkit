@@ -37,9 +37,9 @@ pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
+pub mod trombone;
 pub mod tuba;
 pub mod vibraphone;
-pub mod trombone;
 pub mod violin;
 pub mod voice;
 

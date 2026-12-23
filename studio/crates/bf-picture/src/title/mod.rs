@@ -436,9 +436,7 @@ impl TitleCard {
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
         let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
         let deco = (0..2).filter_map(|k| looks[k].look.title_deco(k, &layout)).collect();
-        let stickers = (0..2)
-            .filter_map(|k| looks[k].look.title_sticker(k, &layout))
-            .collect();
+        let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,

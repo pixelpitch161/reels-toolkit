@@ -238,14 +238,19 @@ impl Plan<'_> {
         self.cue(what, t, Out::Alone, Make::Foley(x), gain, self.pan);
     }
 
+    /// The chord at `t` (a beat worked out here can be a hair before its bar).
+    fn chord(&self, t: f64) -> &str {
+        self.harmony.chord_at(t + 1e-4)
+    }
+
     /// The root of the chord at `t`, from `low` up.
     fn root(&self, t: f64, low: i32) -> Result<i32, MusicError> {
-        self.harmony.root_above(self.harmony.chord_at(t), low).map_err(bad)
+        self.harmony.root_above(self.chord(t), low).map_err(bad)
     }
 
     /// The tone of the chord at `t` nearest to `want` (the lower of two as near).
     fn near(&self, t: f64, want: i32) -> Result<i32, MusicError> {
-        let ch = self.harmony.chord_at(t);
+        let ch = self.chord(t);
         // (root, third and fifth: a seventh leans, and these are where a stroke ends)
         let pcs = self.harmony.chord_pcs(ch).map_err(bad)?;
         Ok((want - 6..=want + 6)
@@ -256,7 +261,7 @@ impl Plan<'_> {
 
     /// The chord at `t` as three trombones hold it, from `low` up.
     fn triad(&self, t: f64, low: i32) -> Result<[i32; 3], MusicError> {
-        let ch = self.harmony.chord_at(t);
+        let ch = self.chord(t);
         let r = self.harmony.root_above(ch, low).map_err(bad)?;
         let pcs = self.harmony.chord_pcs(ch).map_err(bad)?;
         let up = |j: usize, plain: i32| match pcs.get(j) {
@@ -552,7 +557,11 @@ impl Plan<'_> {
                     let at = t0 + 0.25 * j as f64 * beat;
                     let play = Play {
                         mute: Mute::Cup,
-                        technique: if j == 0 { Technique::Normal } else { Technique::SoftTongue },
+                        technique: if j == 0 {
+                            Technique::Normal
+                        } else {
+                            Technique::SoftTongue
+                        },
                         ..slide(a, b, 0.18 * beat, 0.21 * beat, 0.7)
                     };
                     self.horn("paint", at, play, 0.62);
@@ -560,7 +569,9 @@ impl Plan<'_> {
                 }
                 // it is dragged: a low flutter
                 let from = t0 + beat;
-                let to = next(&["tbb_under", "tbb_oh", "tbb_end"]).unwrap_or(self.t_ko).min(from + 3.6 * beat);
+                let to = next(&["tbb_under", "tbb_oh", "tbb_end"])
+                    .unwrap_or(self.t_ko)
+                    .min(from + 3.6 * beat);
                 if to > from + 0.12 {
                     let low = self.root(from, DEEP)?;
                     let drag = Play {
@@ -569,12 +580,7 @@ impl Plan<'_> {
                         ..tone(low, to - from, 0.5)
                     };
                     self.horn("drag", from, drag, 0.42);
-                    let rub = synth::bp(
-                        &synth::noise(seed + 9, ((to - from) * SRF) as usize),
-                        140.0,
-                        900.0,
-                        2,
-                    );
+                    let rub = synth::bp(&synth::noise(seed + 9, ((to - from) * SRF) as usize), 140.0, 900.0, 2);
                     let n = rub.len() as f64;
                     let rub = rub
                         .iter()
@@ -693,7 +699,12 @@ impl Plan<'_> {
                     };
                     let b = 6.75 + 0.5 * j as f64;
                     self.horn_alone("step", at(b), step, 0.42, 0.0);
-                    self.alone("step", at(b), synth::thud(0.07, 190.0, 100.0, seed + 5 + j as u64), 0.07);
+                    self.alone(
+                        "step",
+                        at(b),
+                        synth::thud(0.07, 190.0, 100.0, seed + 5 + j as u64),
+                        0.07,
+                    );
                 }
                 // far off, something chugs: eighths, then sixteenths
                 let low = self.root(at(beats::DOT), DEEP)?;
@@ -706,7 +717,11 @@ impl Plan<'_> {
                     let chug = Play {
                         mute: Mute::Choked,
                         accent: 0.4,
-                        ..tone(if j.is_multiple_of(2) { low } else { under }, 0.6 * step * beat, 0.4 + 0.5 * u)
+                        ..tone(
+                            if j.is_multiple_of(2) { low } else { under },
+                            0.6 * step * beat,
+                            0.4 + 0.5 * u,
+                        )
                     };
                     self.horn_alone("chug", at(b), chug, 0.25 + 0.65 * u, 0.0);
                     self.alone("chuff", at(b), foley::chuff(u, seed + 11 + j), 0.05 + 0.2 * u * u);
@@ -727,7 +742,12 @@ impl Plan<'_> {
                             ..slide(m, m + 3, 0.36 * beat, 0.4 * beat, 0.7)
                         };
                         self.horn("arch", tq, up, 0.8);
-                        self.horn("arch", tq + 0.4 * beat, slide(m + 3, m, 0.36 * beat, 0.42 * beat, 0.7), 0.8);
+                        self.horn(
+                            "arch",
+                            tq + 0.4 * beat,
+                            slide(m + 3, m, 0.36 * beat, 0.42 * beat, 0.7),
+                            0.8,
+                        );
                     }
                     // the dark in it
                     1 => {
@@ -847,8 +867,18 @@ impl Plan<'_> {
             let each = (b - a) / f64::from(n);
             for i in 0..n {
                 let at = a + each * f64::from(i);
-                self.alone_fx("brush", at, foley::stroke(0.8 * each, 0.5, 100 + 7 * j as u64 + i as u64), 0.16);
-                self.alone_fx("glass", at, foley::squeak(0.7 * each, 760.0, 980.0, 130 + j as u64), 0.03);
+                self.alone_fx(
+                    "brush",
+                    at,
+                    foley::stroke(0.8 * each, 0.5, 100 + 7 * j as u64 + i as u64),
+                    0.16,
+                );
+                self.alone_fx(
+                    "glass",
+                    at,
+                    foley::squeak(0.7 * each, 760.0, 980.0, 130 + j as u64),
+                    0.03,
+                );
             }
             if what == Touch::Nose {
                 self.alone_fx("honk", b, foley::honk(311.0), 0.2);
@@ -927,13 +957,7 @@ impl ArtistPart {
     }
 
     /// Puts the cues into the mix, its horn on `bus`.
-    fn sound<'c>(
-        &self,
-        ctx: &MusicCtx,
-        mix: &mut Mix,
-        bus: &str,
-        cues: impl Iterator<Item = &'c Cue>,
-    ) -> Played {
+    fn sound<'c>(&self, ctx: &MusicCtx, mix: &mut Mix, bus: &str, cues: impl Iterator<Item = &'c Cue>) -> Played {
         let name = &ctx.cfg[self.k].pp;
         let slides = ctx.engine2_of(name).is_some();
         let lift = ALONE[usize::from(ctx.written.is_none())];
@@ -1015,5 +1039,238 @@ impl ArtistPart {
                 0.2,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_core::event::Value;
+    use bf_core::grid::Grid;
+    use bf_core::harmony::{chords_for, scale};
+
+    use super::*;
+
+    const LOOP: [&str; 8] = ["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"];
+
+    /// A fight in D minor at 140, its K.O. at 50 s.
+    fn harmony() -> (Harmony, Grid) {
+        let g = Grid::new(140.0);
+        let s = |x: &[&str]| x.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+        let chords = chords_for(&s(&["Dm", "A7"]), &s(&LOOP), &s(&["Bb7", "A7"]), g.n_bars);
+        let h = Harmony::new(&g, "D", scale("harmonic minor").unwrap(), chords, Some(s(&LOOP)), 2).unwrap();
+        (h, g)
+    }
+
+    fn event(t: f64, kind: &str, rest: &[f64]) -> Event {
+        let mut fields = vec![Value::Int(0)];
+        // (whole numbers are read as either)
+        fields.extend(rest.iter().map(|x| {
+            if x.fract() == 0.0 {
+                Value::Int(*x as i64)
+            } else {
+                Value::Float(*x)
+            }
+        }));
+        Event {
+            t,
+            kind: kind.to_string(),
+            fields,
+        }
+    }
+
+    fn plan_to(t_ko: f64, events: &[Event]) -> (Vec<Cue>, Vec<Dip>) {
+        let (harmony, g) = harmony();
+        let plan = Plan {
+            harmony: &harmony,
+            beat: g.beat,
+            t_ko,
+            pan: -0.15,
+            cues: Vec::new(),
+            dips: Vec::new(),
+        }
+        .all(&events.iter().collect::<Vec<_>>())
+        .unwrap();
+        (plan.cues, plan.dips)
+    }
+
+    /// The horn's notes called `what`: when each starts, and what it plays.
+    fn notes(cues: &[Cue], what: &str) -> Vec<(f64, Play)> {
+        cues.iter()
+            .filter(|c| c.what == what)
+            .filter_map(|c| match &c.make {
+                Make::Horn(p) => Some((c.t, (**p).clone())),
+                Make::Foley(_) => None,
+            })
+            .collect()
+    }
+
+    fn is_chord_tone(h: &Harmony, t: f64, midi: f64) -> bool {
+        h.chord_pcs(h.chord_at(t + 1e-4))
+            .unwrap()
+            .contains(&(midi as i32).rem_euclid(12))
+    }
+
+    /// One standard attack from `t` on, with the BONK a full brush if `full`.
+    fn hmm(t: f64, beat: f64, full: bool) -> Vec<Event> {
+        let full = f64::from(u8::from(full));
+        vec![
+            event(t, "tb_wind", &[t, 1.0, 0.0, 2.0, 1.5, t + beat, 0.0, 1.0]),
+            event(t + beat, "tb_splat", &[1.0, 1.0, 1.0, 0.0]),
+            event(t + 2.0 * beat, "tb_look", &[0.0, 0.0, 1.0]),
+            event(t + 3.0 * beat, "tb_bonk", &[1.0, 1.0, 1.0, 0.0, full, 0.0]),
+        ]
+    }
+
+    /// SAD TROMBONE from `t` on.
+    fn sad(t: f64, beat: f64) -> Vec<Event> {
+        let at = |b: f64| t + b * beat;
+        vec![
+            event(t, "tba_start", &[t, beat, 1.0]),
+            event(at(1.0), "tba_splat", &[1.0, 1.0, 1.0]),
+            event(at(2.0), "tba_mark", &[0.0, 1.0, 1.0, 1.0]),
+            event(at(3.0), "tba_mark", &[1.0, 1.0, 1.0, 1.0]),
+            event(at(4.0), "tba_mark", &[2.0, 1.0, 1.0, 1.0]),
+            event(at(5.0), "tba_mouth", &[at(5.0), at(7.5)]),
+            event(at(8.0), "tba_off", &[1.0, 1.0, 1.0, 0.0, 1.0]),
+        ]
+    }
+
+    #[test]
+    fn four_sad_notes_come_down_to_the_chord() {
+        let (h, g) = harmony();
+        for bar in 2..14 {
+            let t = (f64::from(bar) + 0.75) * g.bar;
+            let (cues, dips) = plan_to(50.0, &sad(t, g.beat));
+            // (a WAH is two notes of one breath: it opens and shuts)
+            let wahs = notes(&cues, "wah");
+            assert_eq!(wahs.len(), 6);
+            let long = notes(&cues, "waaah");
+            assert_eq!(long.len(), 1);
+            let line: Vec<f64> = wahs.iter().step_by(2).chain(&long).map(|(_, p)| p.midi).collect();
+            assert!(line.windows(2).all(|w| w[1] == w[0] - 1.0), "{line:?}");
+            assert!(is_chord_tone(&h, long[0].0, line[3]), "{line:?} at {}", long[0].0);
+            for (i, (at, _)) in wahs.iter().step_by(2).chain(&long).enumerate() {
+                assert!((at - t - (2.0 + i as f64) * g.beat).abs() < 1e-6, "note {i} at {at}");
+            }
+            // the band makes room for all four, and is back for the way into the ropes
+            let d = dips[0];
+            assert!(d.a < wahs[0].0 && d.z >= long[0].0 + long[0].1.dur && d.z <= t + 8.01 * g.beat);
+        }
+    }
+
+    #[test]
+    fn a_face_that_is_torn_off_stops_singing() {
+        let (_, g) = harmony();
+        let t = 6.75 * g.bar;
+        let mut events: Vec<Event> = sad(t, g.beat).into_iter().take(4).collect();
+        let torn = t + 3.4 * g.beat;
+        events.push(event(torn, "tba_torn", &[1.0, 1.0]));
+        let (cues, dips) = plan_to(50.0, &events);
+        assert_eq!(notes(&cues, "wah").len(), 4, "two of four");
+        assert!(notes(&cues, "waaah").is_empty());
+        assert!((dips[0].z - torn).abs() < 1e-9, "and the band is back at once");
+    }
+
+    #[test]
+    fn the_smear_arrives_with_the_splat_and_the_growl_falls_while_the_enemy_flies() {
+        let (h, g) = harmony();
+        for bar in 2..14 {
+            for full in [false, true] {
+                let t = f64::from(bar) * g.bar;
+                let (cues, dips) = plan_to(50.0, &hmm(t, g.beat, full));
+                let (at, smear) = &notes(&cues, "smear")[0];
+                assert!((at + smear.bend.unwrap().over - t - g.beat).abs() < 1e-3);
+                assert!(is_chord_tone(&h, t + g.beat, smear.midi));
+                assert!(smear.slur_from.unwrap() < smear.midi, "it comes from below");
+                let bonk = t + 3.0 * g.beat;
+                if full {
+                    let legs = notes(&cues, "leg");
+                    assert_eq!(legs.len(), 3, "one a leg");
+                    for (j, (at, leg)) in legs.iter().enumerate() {
+                        assert!((at - bonk - j as f64 * g.beat).abs() < 1e-6);
+                        assert_eq!(leg.midi < leg.slur_from.unwrap(), j != 1, "down, up, down");
+                    }
+                } else {
+                    let (at, fall) = &notes(&cues, "flight")[0];
+                    assert!(is_chord_tone(&h, bonk, fall.slur_from.unwrap()));
+                    assert!(fall.midi < fall.slur_from.unwrap());
+                    assert!((at + fall.dur - bonk - beats::FLY * g.beat).abs() < 2e-3);
+                }
+                // the look is a rest for everybody
+                assert!((dips[0].a - t - 2.0 * g.beat).abs() < 1e-9 && (dips[0].z - bonk).abs() < 1e-9);
+                assert_eq!(dips[0].to, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn its_silences_are_only_broken_by_what_is_alone_in_them() {
+        let (_, g) = harmony();
+        let t = 20.0 * g.beat;
+        let at = |b: f64| t + b * g.beat;
+        let events = [
+            event(t, "tbc_start", &[t, g.beat, 0.0, 0.5, 3.0]),
+            event(at(1.0), "tbc_stroke", &[0.0]),
+            event(at(2.0), "tbc_stroke", &[1.0]),
+            event(at(3.0), "tbc_stroke", &[2.0]),
+            event(at(4.5), "tbc_swat", &[1.0, 1.0, 1.0]),
+            event(at(5.0), "tbc_smack", &[1.0, 1.0]),
+            event(at(7.6), "tbc_in", &[at(7.6)]),
+            event(at(10.5), "tbc_lock", &[0.5, 6.0]),
+            event(at(11.0), "tbc_out", &[at(11.0), at(12.0)]),
+            event(at(11.5), "tbc_hit", &[1.0, 1.0, 0.0]),
+            event(at(12.75), "tbc_back", &[at(12.75), at(14.0)]),
+            event(at(14.3), "tbc_fall", &[]),
+            event(at(15.0), "tbc_end", &[]),
+        ];
+        let (cues, dips) = plan_to(50.0, &events);
+        let d = dips[0];
+        assert!((d.a - at(5.0)).abs() < 1e-9 && (d.z - at(11.0)).abs() < 1e-9 && d.to == 0.0);
+        let inside: Vec<&Cue> = cues.iter().filter(|c| c.t > d.a - 1e-6 && c.t < d.z - 0.01).collect();
+        assert!(inside.iter().all(|c| c.out == Out::Alone));
+        // it grows out of nothing: nothing at all before the dot, then louder and louder
+        let chugs: Vec<&&Cue> = inside.iter().filter(|c| c.what == "chug").collect();
+        assert!(chugs.len() >= 6 && chugs[0].t > at(beats::DOT));
+        assert!(chugs.windows(2).all(|w| w[1].gain > w[0].gain && w[1].t > w[0].t));
+        // the whistle: three trombones, a chord, on the train's beat, and bent down a tone as it goes by
+        let whistle = notes(&cues, "whistle");
+        assert_eq!(whistle.len(), 6);
+        for w in whistle.chunks(2) {
+            assert!((w[0].0 - at(11.0)).abs() < 1e-6);
+            assert_eq!(w[1].1.midi, w[0].1.midi - 2.0);
+        }
+    }
+
+    #[test]
+    fn every_note_is_one_its_horn_can_play_and_none_comes_after_the_ko() {
+        let (_, g) = harmony();
+        for i in 0..64 {
+            let t = (16.0 + f64::from(i)) * g.beat;
+            let mut events = hmm(t, g.beat, i % 3 == 2);
+            events.extend(sad(t + 8.0 * g.beat, g.beat));
+            let ko = t + 13.2 * g.beat;
+            let (cues, _) = plan_to(ko, &events);
+            for c in &cues {
+                assert!(c.t <= ko + 0.01, "{} at {}", c.what, c.t);
+                let Make::Horn(p) = &c.make else { continue };
+                assert!(p.dur >= LEAST - 1e-9, "{} of {}", c.what, p.dur);
+                for m in [Some(p.midi), p.slur_from].into_iter().flatten() {
+                    assert!((29.0..=72.0).contains(&m), "{}: {m}", c.what);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_band_gives_way_and_comes_back() {
+        let d = Dip {
+            a: 1.0,
+            z: 2.0,
+            to: 0.2,
+            foe: 0.5,
+        };
+        assert_eq!(d.gain(0.99, false), 1.0);
+        assert!((d.gain(1.5, false) - 0.2).abs() < 1e-9 && (d.gain(1.5, true) - 0.5).abs() < 1e-9);
+        assert!((d.gain(2.0, false) - 1.0).abs() < 1e-9);
     }
 }

@@ -161,7 +161,11 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     s.dip = Some(4);
     carry_me(f, k, was);
     let a = f.rules.a;
-    f.ev("tbc_start", k as i64, vec![fv(t), fv(beat), iv(ax as i64), fv(x), fv(a)]);
+    f.ev(
+        "tbc_start",
+        k as i64,
+        vec![fv(t), fv(beat), iv(ax as i64), fv(x), fv(a)],
+    );
 }
 
 /// What is left of a hit on it while it works.
@@ -233,7 +237,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             if geom::norm(geom::sub(post, foe)) < 1.15 {
                 // the ropes are behind it: from the side then, the one toward the middle
                 let w = super::perp(out);
-                let w = if geom::dot(w, foe) > 0.0 { geom::scale(w, -1.0) } else { w };
+                let w = if geom::dot(w, foe) > 0.0 {
+                    geom::scale(w, -1.0)
+                } else {
+                    w
+                };
                 post = inside(geom::add(foe, geom::scale(w, 1.5)), lim);
             }
             c.post = post;
@@ -273,7 +281,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let p = if b < BEFORE {
             lerp(from, door, smooth((b - SMACK - 0.4) / (BEFORE - SMACK - 0.4)))
         } else {
-            lerp(door, c.at(a, 0.15, c.x), smooth((b - BEFORE - 0.2) / (IN - BEFORE - 0.2)))
+            lerp(
+                door,
+                c.at(a, 0.15, c.x),
+                smooth((b - BEFORE - 0.2) / (IN - BEFORE - 0.2)),
+            )
         };
         f.brain.trombone[k].me_z = 0.0;
         carry_me(f, k, p);
@@ -301,7 +313,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         } else {
             if !c.smacked {
                 c.smacked = true;
-                let dmg = DMG_SMACK * sway(f);
+                let dmg = DMG_SMACK * sway(f, k);
                 soft_blow(f, k, to, dmg, "smack");
                 f.ev("tbc_smack", k as i64, vec![fv(to[0]), fv(to[1])]);
             }
@@ -390,7 +402,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let forth = b < FAR_ROPES;
             if in_way && !c.hit {
                 c.hit = true;
-                let dmg = if forth { DMG_TRAIN } else { DMG_BACK } * sway(f) * super::TUNE;
+                let dmg = if forth { DMG_TRAIN } else { DMG_BACK } * sway(f, k) * super::TUNE;
                 f.ev("tbc_hit", k as i64, vec![fv(foe[0]), fv(foe[1]), bv(!forth)]);
                 let front = s > n - 0.9;
                 let hit = f.damage(k, o, dmg, "train", foe, 0);

@@ -9,7 +9,7 @@ use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 use bf_picture::scene::to_world;
 
-use super::kit::{P2, W2, dirv, mix};
+use super::kit::{P2, W2, dirv};
 use super::mesh::{Kind, Mesh, Pose, Sheet, Turn};
 use super::paint::INK;
 
@@ -45,24 +45,6 @@ impl Brush {
         let d = dirv(self.th);
         let q = [self.at[0] + d[0] * r - d[1] * n, self.at[1] + d[1] * r + d[0] * n];
         to_world(q[0], q[1], (self.h - self.dip * r + u).max(0.04))
-    }
-
-    /// The bristles' tips in the ring, and how high they are.
-    pub(super) fn tips(&self) -> (W2, f64) {
-        let d = dirv(self.th);
-        (
-            [self.at[0] + d[0] * self.tip, self.at[1] + d[1] * self.tip],
-            (self.h - self.dip * self.tip).max(0.04),
-        )
-    }
-
-    /// The bend's end, and how high it is.
-    pub(super) fn bend(&self) -> (W2, f64) {
-        let d = dirv(self.th);
-        (
-            [self.at[0] - d[0] * self.butt, self.at[1] - d[1] * self.butt],
-            (self.h + self.dip * self.butt).max(0.04),
-        )
     }
 
     /// Its solid.
@@ -332,9 +314,4 @@ impl Beret {
             }
         }
     }
-}
-
-/// The colour a bristle has halfway between two paints.
-pub(super) fn dipped(a: V3, b: V3, u: f64) -> V3 {
-    if u < 0.5 { a } else { mix(a, b, 1.0) }
 }

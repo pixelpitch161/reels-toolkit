@@ -12,6 +12,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
 
+use super::super::when::{FLIES, Touch, When};
 use super::act::Scene;
 use super::gear::{Beret, Brush};
 use super::kit::{P2, W2, deep, dust_ring, lerp, lerp2, oval, pop, put, px, ss, text_w, word};
@@ -19,7 +20,6 @@ use super::masterpiece::{eye, mouth, seen, tear};
 use super::mesh::{Kind, Mesh, Pose as Put, Sheet, Turn};
 use super::paint::{Daub, Hand, INK, Paint};
 use super::standard::{plate, splash, write_back};
-use super::super::when::{FLIES, Touch, When};
 
 const GOLD: [V3; 3] = [[255.0, 206.0, 58.0], [196.0, 128.0, 30.0], [255.0, 232.0, 128.0]];
 const CREAM: V3 = [255.0, 250.0, 235.0];

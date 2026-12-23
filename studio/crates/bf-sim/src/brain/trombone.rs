@@ -110,20 +110,24 @@ pub const ROOM: f64 = 2.95;
 /// a second), for so many seconds.
 const LEASH: f64 = 13.0;
 const LEASH_S: f64 = 0.6;
+/// An enemy that was further away than this (ring units) a step ago has leapt; seconds in which the brush still finds it.
+const LEAP: f64 = 0.5;
+const LEAP_S: f64 = 0.06;
 /// Seconds of daze given each step while something of its own carries the enemy whole.
 const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
 pub(crate) const TUNE: f64 = 1.8;
-pub(crate) const FRAIL: f64 = 1.0;
+pub(crate) const FRAIL: f64 = 1.5;
 const DMG_SPLAT: f64 = 2.4;
 const DMG_BONK: f64 = 4.4;
 const DMG_SLAM: f64 = 2.4;
 const DMG_FULL: f64 = 2.8;
 const DMG_CLIP: f64 = 1.4;
-/// How much harder or softer a hit can come out ([`sway`]).
+/// How much harder or softer a hit can come out ([`sway`]), and all of a fight's: an artist has good days and bad days.
 const SWAY: f64 = 0.4;
+const DAY: f64 = 0.15;
 
 /// The attack, from the wrong turn to the BONK.
 #[derive(Clone, Copy, Debug)]
@@ -229,6 +233,8 @@ pub struct State {
     owed: i64,
     t_free: f64,
     t_clip: f64,
+    /// How hard its blows are in this fight ([`DAY`]).
+    day: f64,
     /// How it strolls until its next gesture, from -1 to 1, and which way round it leans: its own dice.
     mood: f64,
     lean: f64,
@@ -245,6 +251,9 @@ pub struct State {
     me: Option<Pin>,
     /// Where the enemy it let go was a step ago, and until when that matters ([`LEASH`]).
     leash: Option<(V2, f64)>,
+    /// Where the enemy was a step ago, and when it last leapt ([`LEAP`]).
+    foe_was: V2,
+    t_leapt: f64,
     /// The heights the picture draws them at, in ring units; whether it is not to be seen.
     foe_z: f64,
     me_z: f64,
@@ -527,15 +536,19 @@ fn ready(f: &mut Fight, k: usize) {
     let seen = f.events.len();
     let to = geom::sub(f.balls[1 - k].p, f.balls[k].p);
     let (mood, lean) = (f.rng.uniform(-1.0, 1.0), f.rng.random());
+    let day = 1.0 + f.rng.uniform(-DAY, DAY);
     let s = &mut f.brain.trombone[k];
     *s = State {
         ready: true,
+        day,
         zero: s.zero,
         mood,
         lean: if lean < 0.5 { -1.0 } else { 1.0 },
         seen,
         t_pose: -1.0,
         t_clip: f64::NEG_INFINITY,
+        t_leapt: f64::NEG_INFINITY,
+        foe_was: f.balls[1 - k].p,
         len: REACH,
         butt: BUTT,
         ..State::default()
@@ -655,8 +668,8 @@ pub fn holds(f: &Fight, k: usize) -> bool {
 
 /// How hard a blow comes out: its own dice. Without them every fight of a pair ends much alike, and the app's Auto-balance
 /// finds no handicap that makes some pairs even.
-fn sway(f: &mut Fight) -> f64 {
-    1.0 + f.rng.uniform(-SWAY, SWAY)
+fn sway(f: &mut Fight, k: usize) -> f64 {
+    f.brain.trombone[k].day * (1.0 + f.rng.uniform(-SWAY, SWAY))
 }
 
 /// A blow of `dmg` on the enemy at `p` that leaves it alive: the joke is always finished.
@@ -842,6 +855,12 @@ fn gesture(f: &mut Fight, k: usize, mut g: Gesture) {
         }
         if t + 1e-9 >= t1 {
             g.landed = true;
+            if t - f.brain.trombone[k].t_leapt < LEAP_S && geom::norm(geom::sub(foe, me)) < g.out + ro + BRISTLES {
+                // it leaps on the beat, and right into the paint
+                let gap = geom::sub(foe, me);
+                g.aim = angle(gap) - g.side * short(geom::norm(gap), ro, BRISTLES);
+                f.brain.trombone[k].th = g.aim;
+            }
             splat(f, k, &mut g, d);
         }
     } else if !g.struck {
@@ -896,7 +915,7 @@ fn splat(f: &mut Fight, k: usize, g: &mut Gesture, d: f64) {
     let off = geom::wrap(angle(geom::sub(foe, me)) - g.side * short(d, ro, BRISTLES) - g.aim);
     let far = geom::norm(geom::sub(foe, me));
     let touched = far <= g.out + ro + BRISTLES && off.abs() * far < 0.75;
-    let dmg = DMG_SPLAT * sway(f) * TUNE;
+    let dmg = DMG_SPLAT * sway(f, k) * TUNE;
     g.hit = touched && f.damage(k, o, dmg, "splat", foe, 0);
     if g.hit {
         // it is spun almost on the spot, dripping, and its feet stick
@@ -952,7 +971,7 @@ fn bonk(f: &mut Fight, k: usize, g: &mut Gesture) {
     let gap = geom::sub(foe, me);
     let far = geom::norm(gap);
     let touched = far <= g.butt + radius(f, o) + BEND + 0.12;
-    let dmg = DMG_BONK * sway(f) * TUNE;
+    let dmg = DMG_BONK * sway(f, k) * TUNE;
     if !(touched && f.damage(k, o, dmg, "bonk", foe, 0)) {
         let s = &mut f.brain.trombone[k];
         s.t_free = t + REST * beat;
@@ -1079,11 +1098,7 @@ fn fly(
     f.balls[o].boost = 0.0;
     take(f, k, from);
     f.brain.trombone[k].does = 2;
-    f.ev(
-        "tb_stroke",
-        k as i64,
-        vec![iv(id), iv(paint), fv(wide), fv(t), fv(t1)],
-    );
+    f.ev("tb_stroke", k as i64, vec![iv(id), iv(paint), fv(wide), fv(t), fv(t1)]);
 }
 
 /// The full brush: from the enemy to a rope, to another, to a third, a beat each.
@@ -1181,11 +1196,7 @@ fn dry(f: &mut Fight, k: usize, w: &Flight, p: V2) {
         } else {
             1
         };
-        f.ev(
-            "tb_says",
-            k as i64,
-            vec![iv(says), fv(me[0]), fv(me[1]), iv(w.paint)],
-        );
+        f.ev("tb_says", k as i64, vec![iv(says), fv(me[0]), fv(me[1]), iv(w.paint)]);
     }
 }
 
@@ -1202,7 +1213,7 @@ fn slam(f: &mut Fight, k: usize, at: V2, leg: i64, full: bool, dmg: f64) {
     p.t_slam[o] = t;
     p.t_flown[o] = t;
     p.slam_armed[o] = false;
-    let dmg = dmg * sway(f) * TUNE;
+    let dmg = dmg * sway(f, k) * TUNE;
     if f.damage(k, o, dmg, "rope_slam", at, 0) {
         f.ev("rope_slam", o as i64, vec![fv(at[0]), fv(at[1])]);
     }
@@ -1324,7 +1335,7 @@ fn act(f: &mut Fight, k: usize, dt: f64) {
             }
             if !done {
                 let at = f.balls[o].p;
-                let dmg = DMG_CLIP * sway(f) * TUNE;
+                let dmg = DMG_CLIP * sway(f, k) * TUNE;
                 let hit = d < REACH_OUT + 0.9 && f.damage(k, o, dmg, "clip", at, 0);
                 if hit && !f.balls[o].carried {
                     f.knock(o, gap, 0.6);
@@ -1392,11 +1403,7 @@ fn pose(f: &mut Fight, k: usize) {
     let s = &mut f.brain.trombone[k];
     s.t_pose = t + 1.0 / 30.0 - 1e-9;
     let load = (s.bonks % FULL) as f64 / (FULL - 1) as f64;
-    let does = if s.does != 0 {
-        s.does
-    } else {
-        i64::from(t < s.t_drip)
-    };
+    let does = if s.does != 0 { s.does } else { i64::from(t < s.t_drip) };
     let data = vec![
         iv(doing(s)),
         fv(s.th),
@@ -1433,6 +1440,12 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) -> bool {
     f.balls[k].resting = true;
     f.balls[k].guard = FRAIL * train::guard(f, k);
     let hurt = hurt(f, k);
+    let (t, p) = (f.t, f.balls[1 - k].p);
+    let s = &mut f.brain.trombone[k];
+    if geom::norm(geom::sub(p, s.foe_was)) > LEAP {
+        s.t_leapt = t;
+    }
+    s.foe_was = p;
     if f.winner.is_none() {
         face::step(f, k, hurt);
         hole::step(f, k);

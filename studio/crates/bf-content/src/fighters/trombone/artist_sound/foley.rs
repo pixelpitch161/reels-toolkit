@@ -122,7 +122,12 @@ pub(super) fn bonk(size: f64, seed: u64) -> Vec<f64> {
     let n = count(0.5 * size);
     let f = 430.0 / size;
     let click = synth::bp(&synth::noise(seed, n), 1800.0, 7000.0, 2);
-    let modes = [(1.0, 1.0, 0.075), (2.32, 0.55, 0.05), (4.25, 0.42, 0.11), (6.63, 0.2, 0.05)];
+    let modes = [
+        (1.0, 1.0, 0.075),
+        (2.32, 0.55, 0.05),
+        (4.25, 0.42, 0.11),
+        (6.63, 0.2, 0.05),
+    ];
     let mut x: Vec<f64> = (0..n)
         .map(|i| {
             let t = i as f64 / SRF;
@@ -137,7 +142,12 @@ pub(super) fn bonk(size: f64, seed: u64) -> Vec<f64> {
             tube + 0.5 * click[i] * dmath::exp(-t / 0.003)
         })
         .collect();
-    add(&mut x, &synth::thud(0.2 * size, 210.0 / size, 90.0 / size, seed + 1), 0.0, 0.9);
+    add(
+        &mut x,
+        &synth::thud(0.2 * size, 210.0 / size, 90.0 / size, seed + 1),
+        0.0,
+        0.9,
+    );
     trimmed(x, 0.0006, 0.02)
 }
 
@@ -146,7 +156,12 @@ pub(super) fn beam(heft: f64, seed: u64) -> Vec<f64> {
     let n = count(0.4 * heft);
     let f = 190.0 / heft;
     let click = synth::bp(&synth::noise(seed, n), 900.0, 5200.0, 2);
-    let modes = [(1.0, 1.0, 0.05), (2.41, 0.7, 0.032), (4.2, 0.45, 0.02), (6.9, 0.25, 0.012)];
+    let modes = [
+        (1.0, 1.0, 0.05),
+        (2.41, 0.7, 0.032),
+        (4.2, 0.45, 0.02),
+        (6.9, 0.25, 0.012),
+    ];
     let mut x: Vec<f64> = (0..n)
         .map(|i| {
             let t = i as f64 / SRF;
@@ -157,7 +172,12 @@ pub(super) fn beam(heft: f64, seed: u64) -> Vec<f64> {
             wood + 0.7 * click[i] * dmath::exp(-t / 0.005)
         })
         .collect();
-    add(&mut x, &synth::thud(0.3 * heft, 130.0 / heft, 52.0 / heft, seed + 1), 0.0, 0.8);
+    add(
+        &mut x,
+        &synth::thud(0.3 * heft, 130.0 / heft, 52.0 / heft, seed + 1),
+        0.0,
+        0.8,
+    );
     trimmed(x, 0.0006, 0.02)
 }
 
@@ -236,7 +256,8 @@ pub(super) fn wheels(secs: f64, coming: bool, seed: u64) -> Vec<f64> {
             // (the joints of the rails: two knocks, and a gap)
             let t = i as f64 / SRF;
             let joint = (t * 5.2).fract();
-            let knock = dmath::exp(-joint / 0.05) + 0.7 * dmath::exp(-(joint - 0.24).max(0.0) / 0.05) * f64::from(joint > 0.24);
+            let knock =
+                dmath::exp(-joint / 0.05) + 0.7 * dmath::exp(-(joint - 0.24).max(0.0) / 0.05) * f64::from(joint > 0.24);
             near * (low[i] * (0.7 + 0.5 * knock) + 0.14 * iron[i] * (0.3 + knock))
         })
         .collect();

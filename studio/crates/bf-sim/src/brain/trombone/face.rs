@@ -57,7 +57,7 @@ const DMG_BARE: f64 = 1.6;
 /// A SAD TROMBONE under way.
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
-    t0: f64,
+    pub(super) t0: f64,
     /// Where the Trombone and its enemy were when it began, or stuck.
     was: V2,
     foe: V2,
@@ -231,7 +231,11 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
         c.marks += 1;
         let dmg = if i == 2 { 0.6 } else { 1.0 };
         blow(f, k, &c, p, DMG_WAH * dmg, "wah");
-        f.ev("tba_mark", k as i64, vec![iv(i as i64), fv(p[0]), fv(p[1]), bv(c.stuck)]);
+        f.ev(
+            "tba_mark",
+            k as i64,
+            vec![iv(i as i64), fv(p[0]), fv(p[1]), bv(c.stuck)],
+        );
     }
     if b + 1e-9 >= MOUTH[0] && !c.told {
         c.told = true;
@@ -262,7 +266,7 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
         );
         end(f, k, c.t0 + (OFF + NOSE) * beat);
         if c.stuck {
-            let dmg = DMG_OFF * sway(f) * super::TUNE;
+            let dmg = DMG_OFF * sway(f, k) * super::TUNE;
             release(f, k, u, 0.0);
             f.damage(k, o, dmg, "waah", p, 0);
             let lim = f.rules.a - radius(f, o);
@@ -279,7 +283,7 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
 fn blow(f: &mut Fight, k: usize, c: &Face, p: V2, dmg: f64, how: &str) {
     let o = 1 - k;
     if c.stuck {
-        let dmg = dmg * sway(f);
+        let dmg = dmg * sway(f, k);
         soft_blow(f, k, p, dmg, how);
         return;
     }
@@ -288,4 +292,3 @@ fn blow(f: &mut Fight, k: usize, c: &Face, p: V2, dmg: f64, how: &str) {
         f.knock(o, geom::sub(foe, p), 0.6);
     }
 }
-
