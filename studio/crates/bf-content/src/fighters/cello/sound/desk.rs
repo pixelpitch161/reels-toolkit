@@ -73,18 +73,7 @@ pub(super) fn ramp(mut x: Vec<f64>, a: f64, b: f64) -> Vec<f64> {
     x
 }
 
-/// All of `xs` at once.
-pub(super) fn sum(xs: &[Vec<f64>]) -> Vec<f64> {
-    let mut out = vec![0.0; xs.iter().map(Vec::len).max().unwrap_or(0)];
-    for x in xs {
-        for (o, v) in out.iter_mut().zip(x) {
-            *o += v;
-        }
-    }
-    out
-}
-
-/// `(what to play, for how long)` with a hard start, as `technique`.
+/// The note `m`, `dur` seconds long, as hard as it goes, as `technique`.
 pub(super) fn hard(technique: Technique, m: f64, dur: f64) -> Play {
     Play {
         technique,

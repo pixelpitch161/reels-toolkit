@@ -218,6 +218,7 @@ static CELLO: Idiom = Idiom {
             ("ce_caught", 2.0),
             ("ce_miss", 3.0),
             ("ce_heave", 0.5),
+            ("ce_up", 3.0),
             ("ce_shadow", 0.5),
             ("ce_down", 2.0),
             ("ce_wood", 0.75),

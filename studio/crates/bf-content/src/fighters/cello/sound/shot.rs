@@ -202,7 +202,7 @@ fn shot(d: &mut Desk, e: &Event, of: &[&Event], until: f64) -> Result<(), MusicE
         runaway(d, m, hit, end, of)?;
     }
     match pops {
-        Some(e) => lands(d, e),
+        Some(e) => lands(d, e, of),
         None => Ok(()),
     }
 }
@@ -241,11 +241,11 @@ fn draw(d: &mut Desk, m: f64, from: f64, stop: f64, blind: bool) -> Result<(), M
         );
     }
     let x = d.cello(&p, secs + 0.1)?;
-    d.dry_until(x, from, 0.5, stop);
+    d.dry_until(x, from, 0.72, stop);
     // the same an octave up, for whoever has no bass
     p.midi += 12.0;
     let x = d.cello(&p, secs + 0.1)?;
-    d.beside_until(x, from, 0.14, d.pan, stop);
+    d.beside_until(x, from, 0.22, d.pan, stop);
     let x = body::creak(secs + 0.2, 8.0, 34.0, 300.0, seed_at(from));
     d.fx_until(x, from, 0.13, stop);
     Ok(())
@@ -321,11 +321,12 @@ fn runaway(d: &mut Desk, m: f64, hit: f64, end: f64, of: &[&Event]) -> Result<()
     Ok(())
 }
 
-/// It has its arrow back, flies off with it and lands on its back.
-fn lands(d: &mut Desk, e: &Event) -> Result<(), MusicError> {
+/// It has its arrow back, flies off with it and lands on its back (unless something catches it on the way).
+fn lands(d: &mut Desk, e: &Event, of: &[&Event]) -> Result<(), MusicError> {
     pop(d, e.t, if e.i(7) == 1 { 1.0 } else { 1.12 })?;
     let lands = e.f(10);
-    if lands > e.t + 0.1 {
+    let caught = of.iter().any(|o| o.kind == "ce_off" && o.t >= e.t && o.t < lands);
+    if lands > e.t + 0.1 && !caught {
         let r = d.scale(e.t, 48)?.at(8);
         let from = e.t + 0.12;
         let over = lands - from;
@@ -342,9 +343,9 @@ fn up(d: &mut Desk, e: &Event, of: &[&Event]) -> Result<(), MusicError> {
     let r = d.scale(t, 48)?.at(1);
     d.fx(body::boink(r, r + 24.0), t, 0.42);
     d.fx(synth::whoosh(0.4, 500.0, 5000.0, true, seed_at(t)), t, 0.36);
-    d.rest(t - 0.05, t + 0.5 * d.beat);
     // (thrown off before it is down: nothing whistles)
     let down = first(of, "ce_down").map(|e| e.t);
+    d.rest(t - 0.05, down.unwrap_or(t + 0.5 * d.beat));
     if lands - t < 1.2 * d.beat || down.is_none() {
         return Ok(());
     }
@@ -355,7 +356,6 @@ fn up(d: &mut Desk, e: &Event, of: &[&Event]) -> Result<(), MusicError> {
     d.beside_until(x, from, 0.2, d.pan, stop);
     let x = synth::whoosh(d.beat, 700.0, 4000.0, false, seed_at(from));
     d.fx_until(x, from, 0.16, stop);
-    d.rest(from, lands);
     d.dip(stop, lands, HUSHED);
     Ok(())
 }
@@ -377,7 +377,7 @@ fn down(d: &mut Desk, e: &Event, of: &[&Event], until: f64, kind: usize) -> Resu
     d.rest(t, end + 0.3 * d.beat);
     runaway(d, m, t, end, of)?;
     match pops {
-        Some(e) => lands(d, e),
+        Some(e) => lands(d, e, of),
         None => Ok(()),
     }
 }

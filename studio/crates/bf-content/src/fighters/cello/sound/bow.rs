@@ -69,7 +69,7 @@ fn stroke(d: &mut Desk, t: f64, up: bool, way: f64, end: f64) -> Result<(), Musi
             d.own_until(x, t, 0.4, end);
         } else {
             let pan = way * (0.15 * j as f64 - 0.4);
-            d.beside_until(x, t, 0.32, pan, end);
+            d.beside_until(x, t, 0.42, pan, end);
         }
     }
     // the storm: down with a down-bow, up with an up-bow
@@ -83,7 +83,7 @@ fn stroke(d: &mut Desk, t: f64, up: bool, way: f64, end: f64) -> Result<(), Musi
     for (j, m) in run.into_iter().enumerate() {
         let at = t + j as f64 * beat / 8.0;
         let x = d.cello(&light(Spiccato, m, beat / 8.0, 0.9), beat / 8.0 + 0.08)?;
-        d.beside_until(x, at, 0.12 + 0.01 * j as f64, 0.0, end);
+        d.beside_until(x, at, 0.16 + 0.012 * j as f64, 0.0, end);
     }
     let secs = (end - t).min(beat);
     let rosin = upto(body::scratch(0.95 * beat, seed_at(t)), secs, 0.012);

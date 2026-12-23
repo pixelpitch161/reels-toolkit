@@ -88,13 +88,13 @@ pub(super) fn won(d: &mut Desk, tw: f64) -> Result<(), MusicError> {
         let t = tw + 0.5 * beat * j as f64;
         let last = j == 2;
         let ring = if last { 1.2 } else { 0.4 * beat };
-        for (m, loud) in [(s.at(step), 0.34), (s.at(step) + 12.0, 0.17)] {
+        for (m, loud) in [(s.at(step), 0.6), (s.at(step) + 12.0, 0.28)] {
             let x = d.cello(&hard(SnapPizz, m, ring), ring + 0.2)?;
             d.beside(x, t, loud, 0.0);
         }
         if last {
             let x = d.cello(&hard(SnapPizz, s.at(1) - 12.0, 0.8), 1.4)?;
-            d.beside(x, t, 0.34, 0.0);
+            d.beside(x, t, 0.5, 0.0);
             d.fx(body::boom(0.3, 130.0, 48.0, seed_at(t)), t, 0.5);
         }
     }
@@ -110,21 +110,21 @@ pub(super) fn won(d: &mut Desk, tw: f64) -> Result<(), MusicError> {
         if t > last || (j == 1 && q < 0.55) {
             continue;
         }
-        d.fx(body::crunch(0.35, seed_at(t)), t, 0.62);
+        d.fx(body::crunch(0.35, seed_at(t)), t, 1.0);
         // it chews
         for i in 0..3 {
             let t = t + 0.36 + 0.2 * f64::from(i);
             d.fx(
                 thin(&body::crunch(0.1, seed_at(t)), 700.0),
                 t,
-                0.13 - 0.03 * f64::from(i),
+                0.24 - 0.05 * f64::from(i),
             );
         }
         // the worm has some too
         if j == 0 && q > 0.55 {
             for u in [1.15, 1.6] {
                 let t = at(b) + u * q;
-                d.fx(thin(&body::crunch(0.12, seed_at(t)), 1400.0), t, 0.15);
+                d.fx(thin(&body::crunch(0.12, seed_at(t)), 1400.0), t, 0.26);
             }
         }
     }
@@ -133,7 +133,7 @@ pub(super) fn won(d: &mut Desk, tw: f64) -> Result<(), MusicError> {
         let s = d.scale(t, 48)?;
         for (j, step) in [3, 1].into_iter().enumerate() {
             let x = d.cello(&light(LeftHandPizz, s.at(step), 0.25, 0.7), 0.6)?;
-            d.beside(x, t + 0.25 * beat * j as f64, 0.18, 0.0);
+            d.beside(x, t + 0.25 * beat * j as f64, 0.3, 0.0);
         }
     }
     Ok(())

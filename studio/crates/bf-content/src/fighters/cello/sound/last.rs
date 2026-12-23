@@ -187,7 +187,7 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
         let from = t + from * beat;
         let x = upto(x, cut.min(d.t_ko) - from, super::desk::CHOP);
         let pan = [0.0, -0.4, 0.4][j];
-        d.fx_at(x, from, [0.56, 0.34, 0.4][j], pan);
+        d.fx_at(x, from, [0.7, 0.45, 0.5][j], pan);
     }
     let mut notes = Vec::new();
     for bar in 0..2 {
@@ -213,11 +213,12 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
             ..light(technique, m, dur, vel)
         };
         let x = d.cello(&short(Martele, m), dur + 0.12)?;
-        d.dry_until(x, from, 1.1 * loud, cut);
+        d.beside_until(x.clone(), from, 0.8 * loud, d.pan, cut);
+        d.own_until(x, from, 0.45 * loud, cut);
         let x = d.cello(&short(Martele, m + 12.0), dur + 0.12)?;
-        d.beside_until(x, from, 0.55 * loud, -0.35, cut);
+        d.beside_until(x, from, 0.8 * loud, -0.35, cut);
         let x = d.cello(&dead(light(Pizzicato, m + 24.0, dur, vel)), dur + 0.12)?;
-        d.beside_until(x, from, 0.3 * loud, 0.35, cut);
+        d.beside_until(x, from, 0.45 * loud, 0.35, cut);
         // the horse
         let hoof = body::wood(if long { 64.0 } else { 69.0 });
         d.fx_until(hoof, from, if long { 0.26 } else { 0.18 }, cut);
@@ -235,7 +236,7 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
             let m = if climbs { h - 12.0 } else { (h - 17.0).max(36.0) };
             let m = if !climbs && h - 17.0 < 36.0 { h - 5.0 } else { m };
             let x = d.cello(&dead(hard(Pizzicato, m, 0.3 * beat)), 0.35 * beat)?;
-            d.beside_until(x, from, 0.27, 0.1, cut);
+            d.beside_until(x, from, 0.36, 0.1, cut);
             d.fx_until(body::boom(0.16, 130.0, 55.0, seed_at(from)), from, 0.42, cut);
             if j >= 2 {
                 d.fx_until(claps(j as u64), from, 0.36, cut);
@@ -243,7 +244,7 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
         } else {
             for m in [h + 4.0, h + 7.0] {
                 let x = d.cello(&dead(light(Pizzicato, m, 0.2 * beat, 0.8)), 0.3 * beat)?;
-                d.beside_until(x, from, 0.14, -0.1, cut);
+                d.beside_until(x, from, 0.19, -0.1, cut);
             }
             d.fx_until(synth::snare(0.05), from, 0.2, cut);
         }
@@ -261,7 +262,7 @@ fn dum(d: &mut Desk, t: f64, i: usize, next: f64) -> Result<(), MusicError> {
     let stop = if last { f64::MAX } else { (t + 0.6 * beat).min(next) };
     let chop = |x: Vec<f64>| if last { x } else { upto(x, stop - t, 0.02) };
     let secs = if last { 1.6 } else { 0.9 };
-    let grown = [0.6, 0.8, 1.0][i];
+    let grown = [0.54, 0.7, 1.0][i];
     // (the string and the bow at once, an octave apart; the low one is as low as it goes)
     let low = if h - 12.0 < 36.0 { h } else { h - 12.0 };
     let x = d.cello(&hard(SnapPizz, h, 0.8), secs)?;
@@ -282,7 +283,7 @@ fn dum(d: &mut Desk, t: f64, i: usize, next: f64) -> Result<(), MusicError> {
         0 => d.fx(reed::whump(seed), t, 0.4),
         1 => {
             // the far corner takes it: the ropes, all three
-            d.fx_at(body::wood(43.0), t, 0.7, -d.pan);
+            d.fx_at(body::wood(43.0), t, 0.5, -d.pan);
             let x = body::creak(0.5 * beat, 46.0, 16.0, 400.0, seed);
             d.fx_at(x, t + 0.03, 0.3, -d.pan);
         }
@@ -297,11 +298,11 @@ fn dum(d: &mut Desk, t: f64, i: usize, next: f64) -> Result<(), MusicError> {
                     ..grow(light(Arco, m, 2.0 * beat, 1.0), 1.3, 0.35)
                 };
                 let x = d.cello(&p, 2.0 * beat + 0.4)?;
-                d.beside(x, t, 0.32, 0.25 * (j as f64 - 2.0));
+                d.beside(x, t, 0.46, 0.25 * (j as f64 - 2.0));
             }
             d.fx_at(body::splat(seed), t, 0.8, 0.0);
             d.fx_at(body::crunch(0.35, seed), t, 0.5, 0.0);
-            d.fx_at(thin(&synth::crash(1.4), 900.0), t, 0.5, 0.0);
+            d.fx_at(thin(&synth::crash(1.4), 900.0), t, 0.7, 0.0);
             d.fx_at(synth::clap(), t, 0.5, 0.0);
             let mut x = roar(6.0 * beat, seed)?;
             let n = x.len() as f64;
