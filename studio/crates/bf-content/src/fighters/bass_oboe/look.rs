@@ -148,6 +148,11 @@ impl Look for BassOboeLook {
         Some(HUD)
     }
 
+    /// A long, slim instrument: its model fills the ball.
+    fn sprite_k(&self) -> f64 {
+        0.96
+    }
+
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("key", 5), ("cog", 4)]
             .iter()
