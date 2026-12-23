@@ -495,6 +495,12 @@ pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
 pub const TAKE_A_BOW: &str = "TAKE A BOW";
 pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
+/// The names the TENOR SAX's three specials are shown by from its second form on (its rework, Dec 23, 2026: a goose):
+/// they took the places of WALK THE BAR, SUBTONE and STAGE DIVE, whose roster names stay form 1's.
+pub const MY_KIDS: &str = "MY KIDS!";
+pub const DO_NOT_FEED: &str = "DO NOT FEED";
+pub const MINE_NOW: &str = "MINE NOW";
+
 /// The names the BASS DRUM's three specials are shown by from its second form on (its rework, Dec 23, 2026: the KICK
 /// drum kicks): the diver with his referee, the header and the penalty took the places of HEARTBEAT, DRUM ROLL and 1812
 /// OVERTURE, whose roster names stay form 1's.
@@ -534,6 +540,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
+        ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
+        ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,
         ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
         ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
         ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
