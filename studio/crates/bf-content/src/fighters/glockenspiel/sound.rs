@@ -244,6 +244,13 @@ impl Pen<'_, '_> {
         }
     }
 
+    /// The same on its own bus: heard where the shared one is hushed.
+    fn near(&mut self, x: Vec<f64>, t: f64, gain: f64, pan: f64) {
+        if t <= self.until {
+            self.mix.place(&self.bus, &Sig::Mono(x), t, gain, pan);
+        }
+    }
+
     /// A blow, `w` heavy (1: a slam): the low thump, its body (what a small speaker has of it), the knock on top, and a breath of noise 10 ms behind, so the note
     /// it comes with is heard first.
     fn blow(&mut self, t: f64, w: f64, pan: f64) {
@@ -384,8 +391,8 @@ impl GlockenspielSound {
                         // the last of the phrase: its hard head on the enemy, the root, low, and its octave, and the steel's own
                         // body under them; from behind the fifth too, off every bar the whole chord, bigger each time
                         let w = match e.i(8) {
-                            3 => 1.35,
-                            1 => 1.15,
+                            3 => 1.5,
+                            1 => 1.25,
                             _ => 1.0,
                         };
                         let [r, third, fifth] = pen.triad(ANSWER, t)?;
@@ -397,10 +404,10 @@ impl GlockenspielSound {
                         if w > 1.2 {
                             pen.ring(third, 0.9, Mallet::Brass, t + 0.024, 0.26, pan)?;
                         }
-                        pen.blow(t, 0.9 * w, pan);
-                        pen.head(t, 1.9 * w, pan);
-                        pen.steel(r, 0.55 * w, t, 0.80 * w, pan)?;
-                        pen.fx(synth::chime(f64::from(r - 12), 0.8 * w), t, 0.44 * w, pan);
+                        pen.blow(t, 0.95 * w, pan);
+                        pen.head(t, 2.2 * w, pan);
+                        pen.steel(r, 0.55 * w, t, w, pan)?;
+                        pen.fx(synth::chime(f64::from(r - 12), 0.8 * w), t, 0.56 * w, pan);
                         last = LOW - 1;
                     } else {
                         // a rally's tap, or a hit that came too early: the bar's note an octave down, and a small knock

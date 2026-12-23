@@ -69,11 +69,18 @@ Home F5 to A6 (ear fatigue), long notes choked when the chord leaves them.
 ## Sound, as built
 `glockenspiel/sound.rs` (its part) and `sound/specials.rs` (the scenes). Notes on its own bus, everything heavy on `fx` (low thump, body, knock, a breath of noise 10 ms behind the note), the
 band's own big drum on the slams where the theme has one. Hits, bells and slams start on their events (within a frame); the rest on the pictures' beats.
-- RICOCHET: each `gr_ting` the next chord tone up, louder each time, let ring until a chord comes that does not hold it; the hit the root, low, in brass; EVERY BAR's hit the whole chord. The two coming
+- RICOCHET: each `gr_ting` the next chord tone up, louder each time, let ring until a chord comes that does not hold it; the last hit the mallet's
+  hard head, the root, low, in brass, and the bar's body, on `fx` too (`steel`: its own bus is levelled); weight 1, from behind 1.25 with the fifth, off every bar 1.5 with the whole chord; a rally's tap or a hit
+  that came too early only the bar's note an octave down and a small knock. The two coming
   notes hardly there under a cloth as the bars tip up. FALSE DODGE one short wrong note, `gr_touch` a dead clack, `gr_lay` a knock.
-- MAGIC BELLS: three bells, the clamp, a polka on the bars with a stamp, a low bell and a hotter hiss on each beat, the rope's creak, the fall's choked chord, half a beat of nothing, two hops, kick, one ting.
+- MAGIC BELLS: three bells, the clamp, a polka on the bars with a stamp, a low bell and a hotter hiss on each beat, the rope's creak, the fall's choked chord; the shoes' heels (7.05, 7.12, 7.28), the
+  stamp (7.42), leather creaking back (7.38 to 7.6), a held breath, the whip (7.84), the smack on `gm_kick`; four pictures later a slide whistle and the skid; in seconds after the kick: down 0.5, hop 0.62,
+  heels clicked 0.8, landed 0.98, away 1.16 and 1.23.
 - JOUST: tower bell and a clockwork fanfare, the keys winding, hooves in pairs of eighths under a rising line, clash, the clock ticking alone, the second ride higher and closer, the lance's creak under a
-  swelling roll, a hole of 40 ms, the shatter's chord that hangs, the slam, the empty horse's clockwork slower and slower.
-- RING THE BELL: the bars' ratchet, the hops, the hammer, seven notes slower and slower, every bus down 34 dB (`hush`), one tap, the shiver, DING, the crater, the scale down, the knocks, the burst.
+  swelling roll, a hole of 40 ms, the shatter's chord that hangs, the enemy's horse bolting (7.44 to 7.78, over the ropes 8.03), the sign's chains (7.45 to 7.94), the slam with a clank of enamel; the own
+  horse: a tick and a clockwork note at 8.1, 8.45, 8.85, 9.3, 9.75, a hoof's tap in each step, a clack at 10, ticks at 10.14 and 10.34, a ratchet down from 10.5 to 11; the sign hauled up at 12.
+- RING THE BELL: the bars' ratchet, the hops, the hammer, seven notes slower and slower, every bus down 34 dB (`hush`) from 4; the tap at 5 and a note a bar on `tower_run::CLIMB`, louder and louder, only a
+  clack at the eighth (5.725) as the bell slips; a hole; DING at 6, the biggest note it has, the band 12 dB down under it until the crater at 7; the scale down, the knocks (7.42, 7.6, 7.75, 7.87), the burst
+  at 8, four slabs lying down (8.85 to 9.58).
 - Win: a flourish on "WINS!", then the rooster on `rooster::crows`: a pipe with a bellows an octave over a short roll of its bars; the solo makes 6 dB of room. Loss: a motif that slows down and never lands.
 - VS card: the tune its mallets play there (`panel::TUNE`), as a soft music box from its name's slam to the doors.

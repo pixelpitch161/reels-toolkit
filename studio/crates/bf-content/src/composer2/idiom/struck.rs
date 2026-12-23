@@ -124,7 +124,7 @@ static GLOCKENSPIEL: Idiom = Idiom {
         // its specials are scenes of their own, with their own tunes: it rests through them
         moves: &[("MAGIC BELLS", 0.0), ("JOUST", 0.0), ("RING THE BELL", 0.0)],
         sounds: &[],
-        beats: &[("gm_start", 8.5), ("gj_start", 10.5), ("gh_start", 9.0)],
+        beats: &[("gm_start", 9.0), ("gj_start", 10.5), ("gh_start", 9.0)],
     },
     aside: &[
         (
