@@ -13,7 +13,7 @@ use bf_picture::config::BAYER;
 use bf_picture::look::CanvasCtx;
 use bf_picture::ring::PictureCtx;
 
-use super::kit::{mix, ss, xz};
+use super::kit::{mix, xz};
 
 /// The dial's ring, the numerals' middle, and how far out the face goes at all.
 const FACE: f64 = 2.3;
@@ -25,8 +25,6 @@ const APRON: f64 = 3.5;
 /// Pale gold on a floor that is not white, midnight blue on one that is.
 const GOLD: V3 = [250.0, 226.0, 150.0];
 const NIGHT: V3 = [22.0, 24.0, 92.0];
-/// The floor's brightness from which it is a white one.
-const WHITE_FLOOR: f64 = 150.0;
 /// The numeral at noon.
 const NOON: &str = "XII";
 /// The light between the hands.
@@ -118,16 +116,6 @@ fn shows(c: &CanvasCtx<'_>, j: usize, k: f64) -> bool {
     k > BAYER[c.ys[j] % 4][c.xs[j] % 4] + 0.03
 }
 
-/// How white the canvas is, 0 or 1.
-fn white(col: &[V3]) -> f64 {
-    let (mut sum, mut n) = (0.0, 0.0);
-    for q in col.iter().step_by(97) {
-        sum += 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2];
-        n += 1.0;
-    }
-    ss(WHITE_FLOOR - 20.0, WHITE_FLOOR + 20.0, sum / f64::max(n, 1.0))
-}
-
 /// The slice of light between the hands.
 pub(super) fn light(f: &Face, ic: &mut [V3], c: &CanvasCtx<'_>) {
     if f.slice <= 0.01 {
@@ -158,8 +146,9 @@ pub(super) fn paint(p: &PictureCtx, face: Option<&Face>, cuts: &[Cut], col: &mut
     if face.is_none() && cuts.is_empty() {
         return;
     }
-    let bright = white(col);
-    let ink = mix(GOLD, NIGHT, bright);
+    // gold, and night blue on a pale floor
+    let pale = p.pale_floor();
+    let (ink, shade) = if pale { (NIGHT, 0.85) } else { (GOLD, 0.45) };
     // a cut is dark with a lit lip; on a near black floor it is lit all over
     let dark = p.dark_floor();
     let lip = 0.35 + 0.4 * dark;
@@ -225,7 +214,7 @@ pub(super) fn paint(p: &PictureCtx, face: Option<&Face>, cuts: &[Cut], col: &mut
                 if deep > 0.0 && shows(c, j, f.numerals) {
                     *q = mix(*q, ink, if noon { 0.95 } else { 0.7 });
                 } else if deep > -0.028 && shows(c, j, f.numerals) {
-                    *q = q.map(|v| v * (0.45 + 0.4 * bright));
+                    *q = q.map(|v| v * shade);
                 }
             }
             continue;

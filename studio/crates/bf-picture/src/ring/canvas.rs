@@ -143,6 +143,13 @@ impl PictureCtx {
         self.venue.as_ref().map_or(0.0, |v| v.dark)
     }
 
+    /// Whether the arena's own floor is a pale one, for an effect that is pale itself (gold lines, chalk): it needs
+    /// dark ink there. The Fiesta Plaza's, the Friday Night Lights', the Colosseum's, the Ice Rink's and the Main
+    /// Event's in classic boxing; never the original arena's.
+    pub fn pale_floor(&self) -> bool {
+        self.venue.as_ref().is_some_and(|v| v.pale)
+    }
+
     /// The arena floor, per pixel: the spill under the ring and the corner lights, dithered in steps of 6. Fills
     /// the `float32` picture and the depth buffer (`arr[:] = ...`, `depth[:] = dd`).
     pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
