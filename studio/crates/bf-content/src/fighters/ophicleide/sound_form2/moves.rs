@@ -23,8 +23,8 @@ const WRONG: i32 = 1;
 const SLIDE: f64 = 0.24;
 const CLACK: f64 = 0.55;
 const JAWS: f64 = 0.80;
-const WHIP: f64 = 0.80;
-const BLOW: f64 = 0.52;
+const WHIP: f64 = 1.05;
+const BLOW: f64 = 0.68;
 const ROPES: f64 = 0.55;
 /// How loud its horn barks when it bites, over a note of a written tune.
 const BARK: f64 = 1.9;
@@ -142,7 +142,7 @@ pub(super) fn crack(d: &mut Desk, e: &Event) -> Played {
     d.fx(noises::whip(seed), t, WHIP, pan);
     d.fx(noises::blow(f64::from(r), 1.0, seed), t, BLOW, 0.0);
     let m = if first { r + 7 } else { r };
-    d.play(note(m, 0.5 * beat, How::Bark, 1.15 * BARK), t)?;
+    d.play(note(m, 0.5 * beat, How::Bark, 1.3 * BARK), t)?;
     if first {
         d.fx(noises::squash(seed + 1), t, ROPES, pan);
     }
@@ -420,7 +420,7 @@ fn gulp(d: &mut Desk, e: &Event, filled: usize, home: i32) -> Played {
         return Ok(());
     }
     d.fx(noises::blow(f64::from(home), 1.0, seed), t, 1.15 * BLOW, 0.0);
-    d.play(note(home, 0.25 * beat, How::Bark, 1.15 * BARK), t)?;
+    d.play(note(home, 0.25 * beat, How::Bark, 1.3 * BARK), t)?;
     let from = 0.22;
     let count = filled.max(1);
     let steps: Vec<(f64, i32)> = (0..count)
@@ -448,8 +448,9 @@ fn gulp(d: &mut Desk, e: &Event, filled: usize, home: i32) -> Played {
 /// POP.
 fn pop(d: &mut Desk, e: &Event) -> Played {
     let (t, pan, seed) = (d.at(e.t), pan_of(e.f(3), e.f(4)), seed_at(e.t));
-    d.fx(noises::cork(seed), t, 0.85, pan);
+    d.fx(noises::cork(seed), t, 1.25, pan);
     let home = d.home(t)?;
+    d.fx(noises::blow(f64::from(home), 0.5, seed), t, 0.8 * BLOW, 0.0);
     d.play(note(home + 12, 0.2 * d.beat, How::Short, 1.45), t)?;
     let slam = e.f(7);
     if slam > 0.0 {

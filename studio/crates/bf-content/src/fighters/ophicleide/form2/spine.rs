@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn its_waves_use_it_up() {
-        let j = [280.0, 280.0, 10.0];
+        let j = [315.0, 280.0, 10.0];
         let p = waves(&B, j, (-1.0, 0.0), 216.0, 1.0, 0.0, 1.0);
         assert!((long(&p) - 216.0).abs() < 12.0, "{}", long(&p));
         // further away than it is long, it is straight
