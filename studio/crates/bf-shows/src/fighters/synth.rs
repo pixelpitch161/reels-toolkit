@@ -26,7 +26,7 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(drag).hit(CLICKED),
     lv2: Act::new(resize).marks(crop).hit(Hit { star: 0.0, ..CLICKED }),
     lv3: Act::new(screensaver).marks(burnt_in).hit(Hit::NONE),
-    low: Act::new(lost).marks(pressed).hit(CLICKED),
+    low: Act::new(lost).marks(pressed).hit(Hit { star: 0.0, ..CLICKED }),
     wears: None,
 };
 
@@ -38,6 +38,8 @@ const LIME: Col = hex(0x5cf25a);
 /// The deep ends of the first two: an edge on paper.
 const DEEP: Col = hex(0x0b5f86);
 const WINE: Col = hex(0x8a1458);
+/// The rods of an aerial.
+const STEEL: Col = hex(0xc9d2e2);
 /// The dark that it brings along to glow in.
 const NIGHT: Col = hex(0x140f24);
 /// The pointer's white, and its side away from the lamp.
@@ -194,7 +196,32 @@ fn drag(fx: &mut Fx, s: &Strike) {
     let last = stops[stops.len() - 1].0;
     let alone = stops.len() == 1;
     let (lift_off, back) = if alone { (0.1, 1.5) } else { (last + 0.12, last + 1.25) };
-    let grip = (0.30, 0.34);
+    // where on the ball it holds it at each stop: on the side where its own body, which hangs down and to the right,
+    // does not lie over the friend that is hit
+    let holds: Vec<P> = (0..stops.len())
+        .map(|i| match i {
+            0 => (0.30, 0.34),
+            _ => {
+                let to = s
+                    .blows
+                    .iter()
+                    .find(|b| (b.slot as f64 / 2.0 - stops[i].0).abs() < 0.1 && own(b));
+                let to = to.map_or(0.0, |b| angle(stops[i].1, b.at));
+                if cos(to) > -0.15 && sin(to) > -0.3 {
+                    (-0.72, 0.30)
+                } else {
+                    (0.52, 0.12)
+                }
+            }
+        })
+        .collect();
+    let grip = |b: f64| -> P {
+        let mut p = holds[0];
+        for (i, w) in stops.windows(2).enumerate() {
+            p = along(p, holds[i + 1], eio(seg(b, w[0].0, lerp(w[0].0, w[1].0, 0.8))));
+        }
+        along(p, holds[0], eio(seg(b, last + 0.3, last + 1.0)))
+    };
     // where the ball is carried at the beat `b`, from its place
     let carried = |b: f64| -> P {
         if b <= 0.0 {
@@ -260,7 +287,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
             let p = along(s.me, rest, out);
             return (p.0 + shake, p.1 - 0.12 * shake.abs());
         }
-        let grab = (c.0 + grip.0, c.1 + grip.1);
+        let grab = (c.0 + holds[0].0, c.1 + holds[0].1);
         if b < 0.0 {
             // over the page as a hand moves a mouse: off at once, a little too far, and back
             let u = seg(b, -2.0, -0.7);
@@ -272,7 +299,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
         }
         if popped {
             // (nothing left to carry: it clicks on the others itself)
-            let at = |i: usize| (stops[i].1.0 + grip.0, stops[i].1.1 + grip.1);
+            let at = |i: usize| (stops[i].1.0 + holds[i].0, stops[i].1.1 + holds[i].1);
             for i in 1..stops.len() {
                 if b < stops[i].0 {
                     return along(at(i - 1), at(i), eio(seg(b, stops[i - 1].0, stops[i].0 - 0.08)));
@@ -294,6 +321,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
                 } else {
                     0.0
                 });
+        let grip = grip(b);
         (p.0 + d.0 + grip.0 + look, p.1 + d.1 + grip.1 + 0.8 * look)
     };
     let gone = seg(s.b, 3.35, 3.8);
@@ -315,9 +343,9 @@ fn drag(fx: &mut Fx, s: &Strike) {
             },
         );
     }
-    // who is meant: the box jumps round it as the pointer comes over it
-    let boxed = seg(s.b, -0.62, -0.5) * (1.0 - seg(s.b, back.min(3.0), back.min(3.0) + 0.15));
-    if boxed > 0.0 && shot.on != On::Page {
+    // the place it was taken from stays marked
+    let boxed = seg(s.now, 0.0, 0.05) * (1.0 - seg(s.b, back, back + 0.15));
+    if boxed > 0.0 && held {
         let (a, b) = around(c, 1.72 + 0.5 * (1.0 - boxed));
         ants(&mut fx.paper(), a, b, 0.055, 1.6 * s.t, boxed);
     }
@@ -416,10 +444,14 @@ impl Pulled {
 
 /// How far a pull takes it out of round, and how much it makes of it.
 const PULL: f64 = 0.6;
-const MORE: f64 = 1.24;
+const MORE: f64 = 1.42;
 
 fn resize(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
+    if s.b > -2.5 {
+        // (from here on its box says who is meant)
+        fx.no_ring();
+    }
     let prey = |i: usize| -> Option<&Blow> {
         let shot = s.shots.get(i)?;
         s.blows
@@ -429,7 +461,8 @@ fn resize(fx: &mut Fx, s: &Strike) {
     let first = prey(0);
     let c = first.map_or_else(|| polar(shot.at(1.0).0, shot.at(1.0).1, 1.0), |b| b.at);
     let second = prey(1).filter(|b| first.is_none_or(|f| f.ball == b.ball));
-    let popped = |b: f64| first.is_some_and(|f| f.popped && b >= 0.0) || second.is_some_and(|f| f.popped && b >= 1.0);
+    // (a ball that bursts stands through the still moment first)
+    let burst = |b: Option<&Blow>| b.is_some_and(|b| b.popped && b.landed() && b.now >= b.held);
     // how it stands at the beat `b`
     let pulled = |b: f64| -> Pulled {
         let mut p = Pulled {
@@ -437,15 +470,16 @@ fn resize(fx: &mut Fx, s: &Strike) {
             size: 1.0,
             off: (0.0, 0.0),
         };
-        if b < 0.0 {
+        if b * s.beat < -0.07 {
             // the handle is pushed in a little first, twice
             let push = 0.5 * bump(seg(b, -1.5, -1.0)) + seg(b, -0.75, -0.2);
             p.wide = -0.24 * push;
             return p;
         }
-        let snap = |t: f64| eo(seg(t, 0.0, 0.09)) + 0.16 * ring(t - 0.02, 7.0, 0.35);
+        // (it is out as the picture stands still on the hit)
+        let snap = |t: f64| eo(seg(t, -0.07, 0.02)) + 0.14 * ring(t, 7.0, 0.35);
         let (one, two) = (b * s.beat, (b - 1.0) * s.beat);
-        if b < 1.0 {
+        if two < -0.07 {
             let u = snap(one);
             p.wide = lerp(-0.24, PULL, u);
             p.size = lerp(1.0, MORE, u);
@@ -465,10 +499,10 @@ fn resize(fx: &mut Fx, s: &Strike) {
         // (the side it is not pulled at stays where it is)
         let half = p.half();
         let hold = 1.0 - eio(seg(b, 1.5, 1.9));
-        p.off = if b < 1.0 {
+        p.off = if two < -0.07 {
             (half.0 - 1.0, 0.0)
         } else {
-            let was = eo(seg(b, 1.0, 1.2));
+            let was = eo(seg(two, -0.07, 0.03));
             ((half.0 - 1.0).max(0.0) * (1.0 - was), (half.1 - 1.0) * hold)
         };
         p
@@ -476,15 +510,14 @@ fn resize(fx: &mut Fx, s: &Strike) {
     let now = pulled(s.b);
     let half = now.half();
     let mid = (c.0 + now.off.0, c.1 + now.off.1);
-    let there = !popped(s.b) && first.is_some();
+    let there = !burst(first) && !burst(second) && first.is_some();
     // the box round it, its handles; round what has popped it closes and is gone
     let shut = first.filter(|f| f.popped).map_or(0.0, |f| seg(f.age, 0.0, 0.2))
         + second.filter(|f| f.popped).map_or(0.0, |f| seg(f.age, 0.0, 0.2));
     let shown = pop(s.on(-2.5, -2.3)) * (1.0 - seg(s.b, 3.72, 3.85)) * (1.0 - shut.min(1.0));
-    if there && s.b >= 0.0 {
-        let ball = first.map_or(s.who, |b| b.ball);
+    if let Some(b) = first.filter(|_| there && shown > 0.0) {
         fx.pose(
-            ball,
+            b.ball,
             Pose {
                 off: now.off,
                 size: now.size,
@@ -493,17 +526,6 @@ fn resize(fx: &mut Fx, s: &Strike) {
                 ..Pose::REST
             },
         );
-    } else if s.b < 0.0 && shown > 0.0 {
-        if let Some(b) = first {
-            fx.pose(
-                b.ball,
-                Pose {
-                    squash: now.wide,
-                    way: 0.0,
-                    ..Pose::REST
-                },
-            );
-        }
     }
     let r = (half.0 + 0.16, half.1 + 0.16);
     if shown > 0.0 {
@@ -517,7 +539,7 @@ fn resize(fx: &mut Fx, s: &Strike) {
             let at = (mid.0 + f64::from(x) * r.0 * k, mid.1 + f64::from(y) * r.1 * k);
             // (the one that is held is lit)
             let held = (x, y) == (1, 0) && (-1.0..0.9).contains(&s.b) || (x, y) == (0, 1) && (0.8..1.5).contains(&s.b);
-            let q = if held { 0.25 } else { 0.18 };
+            let q = if held { 0.25 } else { 0.18 } * now.size.clamp(0.55, 1.0);
             let mut t = Tool::new(Place::facing(up(at, MID + 0.7), 0.0));
             t.bar(-q, -q, q, q, if held { PINK } else { WHITE }).flat();
             fx.tool(t);
@@ -634,7 +656,7 @@ fn crop(fx: &mut Fx, s: &Strike) {
 // ---- SCREENSAVER: will it hit the corner?
 
 /// How far the ball's middle goes to each side of the screen's.
-const ROOM: P = (2.05, 1.32);
+const ROOM: P = (1.80, 1.27);
 /// The screen's half width and height, and its case round it.
 const GLASS: P = (ROOM.0 + 1.06, ROOM.1 + 1.06);
 const CASE: f64 = 0.42;
@@ -680,23 +702,14 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
     let hit = s.blows.iter().find(|b| b.slot == 0 && own(b));
     let c = hit.map_or_else(|| polar(shot.at(1.0).0, shot.at(1.0).1, 1.0), |b| b.at);
-    // the ball starts at the wall the shot comes from; the corner is on the side with more room
-    let side = -s.dir();
-    let near = |up: bool| {
-        (s.foes.iter().chain(&s.mates))
-            .filter(|o| dist(o.at, c) > 0.5 && (o.at.0 - c.0).abs() < 7.0 && (o.at.1 < c.1) == up)
-            .map(|o| (o.at.1 - c.1).abs())
-            .fold(if up { c.1 + 1.0 } else { s.page.1 - c.1 + 1.0 }, f64::min)
-    };
-    let down = if near(false) >= near(true) { 1.0 } else { -1.0 };
+    // the blow drives it against the far wall: so the television opens toward the middle of the page, where the picture is
+    let (side, down) = (s.dir(), 1.0);
     let start = bounced(0.0, side, down);
     let mid = (c.0 - start.0, c.1 - start.1);
     let foe = 1 - s.side;
-    let lives = |b: f64| {
-        !s.blows
-            .iter()
-            .any(|h| hit.is_some_and(|f| f.ball == h.ball) && h.popped && b >= h.slot as f64 / 2.0)
-    };
+    // (a ball that bursts stands through the still moment first)
+    let burst = |h: &Blow| hit.is_some_and(|f| f.ball == h.ball) && h.popped && h.landed() && h.now >= h.held;
+    let lives = !s.blows.iter().any(burst);
 
     // the frame is drawn from corner to corner, a pull a beat, and lets the night in; then it is a television
     let pull = [(-3.0, 0.34), (-2.0, 0.68), (-1.0, 1.0)]
@@ -733,7 +746,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
             let left = 1.0 - seg(s.b, 2.4, 3.0);
             fx.band(
                 LOW + 0.2,
-                vec![(p, 0.13), (q, 0.13)],
+                vec![(p, 0.15), (q, 0.15)],
                 wall_colour(w[0]),
                 0.45,
                 false,
@@ -744,7 +757,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     // the ball itself, or, once it is broken, its ghost
     let home = eio(s.on(3.0, 3.35));
     let place = along(at, c, home);
-    let there = hit.is_some() && lives(s.b);
+    let there = hit.is_some() && lives;
     if s.b >= 0.0 && s.b < 3.6 && hit.is_some() {
         let wall = |w: f64| fade(s.since(w), 0.14);
         let press = turns.iter().map(|&w| wall(w)).fold(0.0, f64::max);
@@ -789,13 +802,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
         };
         let rim = (mid.0 + p.0 + n.0, mid.1 + p.1 + n.1);
         let col = wall_colour(w);
-        fx.star(
-            up(rim, MID + 0.3),
-            if i == 1 { 0.9 } else { 1.5 + 0.35 * i as f64 },
-            col,
-            age,
-            s.seed + i as u64,
-        );
+        fx.star(up(rim, LOW + 0.3), [1.9, 1.2, 1.9, 3.1][i], col, age, s.seed + i as u64);
         fx.embers(
             up(rim, MID),
             Some(angle(rim, mid)),
@@ -817,12 +824,22 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
                 up(corner, MID + 1.0),
                 party - 0.02 * i as f64,
                 1.1,
-                8,
-                7.5,
+                9,
+                8.5,
                 col,
                 s.seed + 31 * i,
             );
             fx.embers(up(corner, MID + 1.0), None, party, 0.7, 5, 8.0, col, s.seed + 77 * i);
+        }
+        // and fireworks in the television
+        for (i, (x, y, b)) in [(-0.62, -0.35, 2.22), (0.1, -0.62, 2.45), (-0.45, 0.55, 2.68)]
+            .into_iter()
+            .enumerate()
+        {
+            let at = (mid.0 + side * x * GLASS.0, mid.1 + y * GLASS.1);
+            let (col, age) = ([PINK, LEMON, CYAN][i], s.since(b));
+            fx.star(up(at, LOW + 0.1), 1.15, col, age, s.seed + 5 + i as u64);
+            fx.embers(up(at, LOW + 0.1), None, age, 0.5, 6, 5.0, col, s.seed + 50 + i as u64);
         }
         let u = seg(party, 0.0, 0.4);
         fx.ring3(
@@ -845,7 +862,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     // the pointer: it pulls the frame open, gets out of the way, jumps for joy, and switches off
     let button = (mid.0 + GLASS.0 - 0.3, mid.1 + GLASS.1 + 0.36);
     let rest = (s.me.0 + 1.0, s.me.1 + 0.95);
-    let aside = (mid.0 + GLASS.0 + 0.95, mid.1 + GLASS.1 - 0.7);
+    let aside = (mid.0 + GLASS.0 + 0.85, mid.1 - 1.3);
     let tip = |b_: f64| -> P {
         if b_ < -3.0 {
             let out = along(s.me, rest, eo(seg(b_, -4.0, -3.85)));
@@ -898,28 +915,29 @@ fn telly(fx: &mut Fx, c: P, k: f64, off_: f64, s: &Strike) {
     let (w, h) = GLASS;
     let mut t = Tool::new(Place::facing(up(c, LOW), 0.0).scaled(k, k));
     let sway = 0.12 * ring(s.age, 4.0, 0.7) + 0.2 * ring(s.since(2.0), 5.0, 0.9);
-    // its aerial, its feet
+    // its aerial (low, and on the side where the slip with the attack's name is not), its feet
     let top = h + CASE;
+    let foot = 0.95 * s.dir();
     t.taper(
-        &[(-0.15, top - 0.1), (-1.25 + sway, top + 1.55)],
+        &[(foot - 0.12, top - 0.1), (foot - 1.35 + sway, top + 1.1)],
         0.1 * k,
-        0.06 * k,
-        hex(0xc9d2e2),
+        0.065 * k,
+        STEEL,
     )
     .taper(
-        &[(0.15, top - 0.1), (1.25 + sway, top + 1.55)],
+        &[(foot + 0.12, top - 0.1), (foot + 1.35 + sway, top + 1.1)],
         0.1 * k,
-        0.06 * k,
-        hex(0xc9d2e2),
+        0.065 * k,
+        STEEL,
     )
-    .dot((-1.25 + sway, top + 1.55), 0.18 * k, LEMON)
-    .dot((1.25 + sway, top + 1.55), 0.18 * k, LEMON)
+    .dot((foot - 1.35 + sway, top + 1.1), 0.2 * k, LEMON)
+    .dot((foot + 1.35 + sway, top + 1.1), 0.2 * k, LEMON)
     .slab(
         &[
-            (-0.7, top - 0.05),
-            (0.7, top - 0.05),
-            (0.42, top + 0.3),
-            (-0.42, top + 0.3),
+            (foot - 0.7, top - 0.05),
+            (foot + 0.7, top - 0.05),
+            (foot + 0.42, top + 0.32),
+            (foot - 0.42, top + 0.32),
         ],
         WINE,
     )
@@ -952,10 +970,10 @@ fn burnt_in(fx: &mut Fx, s: &Strike) {
         return;
     };
     let a = 0.5 * seg(s.b, 3.4, 4.0);
-    let side = -s.dir();
+    let side = s.dir();
     let (w, h) = GLASS;
     let start = bounced(0.0, side, 1.0);
-    let mid = (hit.at.0 - start.0, hit.at.1);
+    let mid = (hit.at.0 - start.0, hit.at.1 - start.1);
     let mut pen = fx.stain();
     pen.line((mid.0 - w, mid.1 - h), (mid.0 - w + 1.1, mid.1 - h), 0.09, WINE, a)
         .line((mid.0 - w, mid.1 - h), (mid.0 - w, mid.1 - h + 1.1), 0.09, WINE, a)
@@ -979,7 +997,7 @@ fn lost(fx: &mut Fx, s: &Strike) {
     // the big one's tip comes down beside the first ball it hits
     let tip = (c.0 - 0.75, c.1 - 0.8);
     // it is shaken on every beat of the aim, and grows with each
-    let sizes = [(-4.0, 0.5), (-3.0, 1.6), (-2.0, 3.4), (-1.0, 6.6)];
+    let sizes = [(-4.0, 0.8), (-3.0, 1.7), (-2.0, 3.6), (-1.0, 6.8)];
     let mut k = 0.0;
     for (b, to) in sizes {
         k = lerp(k, to, pop(seg(s.b, b, b + 0.4)));
@@ -1008,9 +1026,14 @@ fn lost(fx: &mut Fx, s: &Strike) {
     }
     let small = eio(seg(s.b, 0.45, 1.0));
     let k = lerp(k, SMALL, small);
+    // (small it is seen beside the ball, not under it)
+    let beside = 1.0 - eio(s.on(-2.0, -0.7));
     let press = fade(s.now - 0.02, 0.35) * f64::from(s.b >= 0.0);
     let end = 1.0 - eio(s.on(3.6, 4.0));
-    let at = (tip.0 + 0.32 * k.min(6.0) * swing, tip.1 + 0.06 * k * swing.abs());
+    let at = (
+        tip.0 - 2.1 * beside + 0.32 * k.clamp(1.6, 6.0) * swing,
+        tip.1 + 1.1 * beside - 0.05 * k * swing.abs(),
+    );
     let me = Pointer {
         tip: at,
         h: LOW,
@@ -1024,7 +1047,12 @@ fn lost(fx: &mut Fx, s: &Strike) {
     }
     copies(fx, s, &hits);
     pointer(fx, me);
-    click(fx, tip, LOW + 0.2, 0.55 * HUGE, s.now * 0.62, CYAN);
+    if !hits.is_empty() {
+        click(fx, tip, LOW + 0.2, 0.62 * HUGE, 0.45 * s.now, CYAN);
+    }
+    for b in hits.iter().skip(1) {
+        fx.star(up(b.at, LOW), 2.1, CYAN, b.now, s.seed + b.i as u64);
+    }
 }
 
 /// How the balls leave, as the old card game's cards did when it was won: each jumps off its place on its own hit and
