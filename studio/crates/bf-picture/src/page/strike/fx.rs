@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 
 use super::air::{self, Air, Band, Eye, HIGH, INK, MID, P3, Shade, WHITE, What, grow, heats, hex, mix, straight};
-use super::geom::{P, TAU, along, angle, bump, cos, dist, ei, eo, lerp, off, polar, rnd, seg, sin};
+use super::geom::{P, TAU, along, angle, bump, cos, dist, ei, eo, lerp, off, polar, rnd, seg, sin, smooth};
 use super::pen::{Layer, Pen};
 use super::struck::Lamp;
 use super::tool::{Place, Tool};
@@ -774,6 +774,71 @@ impl Fx {
                 .flat();
             self.loose(drop);
         }
+    }
+
+    /// Liquid struck hard, seen from above: it bursts out flat round `at` as far as `r`, in fingers with a fat drop at the
+    /// end of each, as `u` goes from 0 to 1; toward the end it runs thin and only the drops fly on.
+    pub fn crown(&mut self, at: P3, r: f64, u: f64, col: V3, seed: u64) {
+        if !(0.0..1.0).contains(&u) || r <= 0.0 || !self.seen((at.0, at.1), 1.4 * r) {
+            return;
+        }
+        const N: u64 = 9;
+        let out = r * (0.50 + 0.50 * eo(u / 0.35));
+        let left = 1.0 - ei(seg(u, 0.32, 0.9));
+        // each finger: its angle, how long it is, how fat the drop at its end
+        let fingers: Vec<(f64, f64, f64)> = (0..N)
+            .map(|i| {
+                let long = if i % 2 == 0 { 0.80 } else { 0.62 } + 0.2 * rnd(seed, 20 + i);
+                (
+                    (i as f64 + 0.45 * (rnd(seed, i) - 0.5)) * TAU / N as f64,
+                    out * long,
+                    r * (0.08 + 0.06 * rnd(seed, 40 + i)),
+                )
+            })
+            .collect();
+        let shape = |k: f64| -> Vec<P> {
+            let mut pts = Vec::new();
+            for (i, &(an, long, fat)) in fingers.iter().enumerate() {
+                let (fat, neck) = (fat * k, 0.72 * fat * k * left);
+                let long = long * (0.45 + 0.55 * k);
+                for (on, side) in [
+                    (0.66 * long, -1.5 * neck),
+                    (long - 1.3 * fat, -neck),
+                    (long - 0.4 * fat, -0.95 * fat),
+                    (long + 0.45 * fat, -0.8 * fat),
+                    (long + 0.9 * fat, 0.0),
+                    (long + 0.45 * fat, 0.8 * fat),
+                    (long - 0.4 * fat, 0.95 * fat),
+                    (long - 1.3 * fat, neck),
+                    (0.66 * long, 1.5 * neck),
+                ] {
+                    pts.push(off((0.0, 0.0), an, on, side));
+                }
+                // (down into the web between it and the next one)
+                let next = fingers[(i + 1) % fingers.len()].0 + if i + 1 == fingers.len() { TAU } else { 0.0 };
+                pts.push(polar((0.0, 0.0), 0.5 * (an + next), 0.6 * out * k * left));
+            }
+            pts.push(pts[0]);
+            smooth(&pts, 2)
+        };
+        let mut t = Tool::new(Place::facing(at, 0.0));
+        let whole = left > 0.25;
+        if whole {
+            t.slab(&shape(1.0), col);
+            t.slab(&shape(0.66), mix(col, WHITE, 0.3)).flat();
+        }
+        let gone = if whole { 0.0 } else { seg(u, 0.78, 1.0) };
+        for (i, &(an, long, fat)) in fingers.iter().enumerate() {
+            let fat = fat * (1.0 - 0.6 * gone);
+            let tip = polar((0.0, 0.0), an, long + 0.25 * out * gone);
+            if !whole {
+                t.dot(tip, fat, col);
+            }
+            if i % 3 != 1 {
+                t.dot((tip.0 - 0.25 * fat, tip.1 + 0.3 * fat), 0.3 * fat, WHITE).flat();
+            }
+        }
+        self.tool(t);
     }
 
     /// A hoop round `at`, `r` in radius and `w` thick, `a` strong: a fat ring of force in the air.

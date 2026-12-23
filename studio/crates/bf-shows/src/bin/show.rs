@@ -30,11 +30,14 @@ const HELP: &str = "show FIGHTER [options]
 
   --attack A      only this one: ordinary, lv2, lv3 or low (drawn bigger, in rows of --cols)
   --at LIST       the moments, in beats from the hit (-4 the aim, 0 the hit, 4 the end): -3,-1,0,0.5 or a run
-                  from:to:step, -1:1:0.1. An eighth is 0.5; the video holds the hit's own frame for 0.25
+                  from:to:step, -1:1:0.1. An eighth is 0.5, a frame at 30 a second about 0.066; from 0 to 0.25 the
+                  picture stands still on the hit
   --ball PX       how big the balls are drawn: their radius in pixels (26, a close hit's; the whole page has 14)
   --zoom Z        the same as the camera's zoom (a ball is 22 pixels at zoom 1)
   --cell WxH      the part of the frame each cell shows, in its own pixels (240x200)
   --whole         the whole frame, 360x640, as the bench's camera sees it
+  --look WHERE    what its camera looks at instead of the strike: me (the shooter), target (what is hit), page (all of
+                  it: say --zoom 0.5 too) or a page point X,Y (the page is 720 by 640)
   --video         the whole frame as the video has it: its own camera, the bars and the numbers over it
   --scale N       how many times bigger the sheet is than the frame (2 for one attack, 1 for all)
   --cols N        cells in a row, for one attack (4)
@@ -68,12 +71,21 @@ const CLOSER: [f64; 16] = [
     -3.6, -2.9, -2.1, -1.4, -0.7, -0.2, 0.0, 0.27, 0.4, 0.55, 0.75, 1.02, 1.3, 1.9, 2.7, 3.8,
 ];
 
+/// What the bench's camera looks at instead of following the strike.
+#[derive(Clone, Copy)]
+enum Look {
+    Me,
+    Target,
+    At(f64, f64),
+}
+
 struct Opts {
     name: String,
     attack: Option<Which>,
     at: Option<Vec<f64>>,
     zoom: f64,
     cell: (usize, usize),
+    look: Option<Look>,
     video: bool,
     scale: Option<usize>,
     cols: usize,
@@ -154,6 +166,7 @@ fn opts() -> Result<Option<Opts>, String> {
         at: None,
         zoom: 26.0 / BALL_R,
         cell: (240, 200),
+        look: None,
         video: false,
         scale: None,
         cols: 4,
@@ -185,6 +198,20 @@ fn opts() -> Result<Option<Opts>, String> {
                 o.cell = (number(w)? as usize, number(h)? as usize);
             }
             "--whole" => o.cell = (360, 640),
+            "--look" => {
+                let v = value()?;
+                o.look = Some(match v.as_str() {
+                    "me" => Look::Me,
+                    "target" => Look::Target,
+                    "page" => Look::At(360.0, 320.0),
+                    _ => {
+                        let (x, y) = v
+                            .split_once(',')
+                            .ok_or("--look takes me, target, page or a page point X,Y")?;
+                        Look::At(number(x)?, number(y)?)
+                    }
+                });
+            }
             "--video" => (o.video, o.cell) = (true, (360, 640)),
             "--scale" => o.scale = Some((number(&value()?)? as usize).clamp(1, 8)),
             "--cols" => o.cols = number(&value()?)? as usize,
@@ -394,16 +421,21 @@ impl Scene {
         &self.pic.record().turns[self.k]
     }
 
-    /// The picture's time `b` beats from the hit.
+    /// The video's time `b` beats from the hit.
     fn time(&self, b: f64) -> f64 {
         self.turn().t_one + b * self.pic.record().clock.bar / 4.0
     }
 
     /// The page point the bench's camera looks at: the shooter as it winds up (a little ahead of it), the shot as it
     /// flies, what it hit after that.
-    fn focus(&self, b: f64) -> (f64, f64) {
+    fn focus(&self, b: f64, look: Option<Look>) -> (f64, f64) {
         let (m, turn) = (self.pic.record(), self.turn());
         let me = turn.ball.map_or((360.0, 320.0), |i| (m.balls[i].x, m.balls[i].y));
+        match look {
+            Some(Look::Me) => return me,
+            Some(Look::At(x, y)) => return (x, y),
+            Some(Look::Target) | None => {}
+        }
         let landed = (turn.hits.iter().rev())
             .find(|h| h.from_turn == turn.n && h.t <= self.time(b.max(0.0)) + 1e-6)
             .map(|h| (m.balls[h.ball].x, m.balls[h.ball].y))
@@ -411,7 +443,7 @@ impl Scene {
             .unwrap_or(me);
         let blast = (turn.marks.iter()).find(|k| k.r > 40.0).map(|k| (k.x, k.y));
         let to = blast.unwrap_or(landed);
-        if b >= 0.0 {
+        if b >= 0.0 || look.is_some() {
             return to;
         }
         let (dx, dy) = (to.0 - me.0, to.1 - me.1);
@@ -438,7 +470,7 @@ impl Scene {
             self.pic
                 .frame((self.time(b) * f64::from(self.pic.fps())).round() as usize)
         } else {
-            let (x, y) = self.focus(b);
+            let (x, y) = self.focus(b, o.look);
             self.pic.look_at(self.time(b), (x, y, o.zoom))
         };
         crop(&img, o.cell)
@@ -481,12 +513,8 @@ fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
         Some(at) => (at[0], at[at.len() - 1]),
         None => (-4.0, 4.4),
     };
-    // the video's own frames: the picture stands still on the hit for a sixteenth
     let n = ((b1 - b0) * beat * fps) as usize;
-    let beats: Vec<f64> = (0..=n)
-        .map(|i| b0 + i as f64 / fps / beat)
-        .map(|b| if (0.0..0.25).contains(&b) { 0.0 } else { b })
-        .collect();
+    let beats: Vec<f64> = (0..=n).map(|i| b0 + i as f64 / fps / beat).collect();
     let frames: Vec<Rgb8> = beats.par_iter().map(|&b| s.cell(o, b)).collect();
     let scale = o.scale.unwrap_or(2);
     println!("{}", s.words);

@@ -20,9 +20,9 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(the_bell),
+    ordinary: Act::new(the_bell).hit(CLAP),
     lv2: Act::new(oompah).marks(spilt),
-    lv3: Act::new(brass_wall),
+    lv3: Act::new(brass_wall).hit(CLAP),
     low: Act::new(subsonic).marks(cockled).hit(Hit {
         dust: 0.0,
         chips: 0.0,
@@ -30,6 +30,13 @@ pub const SHOW: Show = Show {
         ..Hit::FULL.in_col(WATER)
     }),
     wears: Some(plates),
+};
+
+/// The bell brings its own noise.
+const CLAP: Hit = Hit {
+    dust: 1.5,
+    light: 0.8,
+    ..Hit::FULL
 };
 
 const GOLD: Col = hex(0xffc62e);
@@ -100,13 +107,13 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let fly = seg(age, 0.2, 0.95);
     let swing = 0.3 * ring(age, 4.0, 0.7) * (1.0 - fly);
     let flat = fade(age, 0.12);
-    let sq = (1.0 - 0.34 * flat + 0.1 * ring(age, 6.0, 0.5), 1.0 + 0.2 * flat);
+    let sq = (1.0 - 0.2 * flat + 0.1 * ring(age, 6.0, 0.5), 1.0 + 0.14 * flat);
     let side = if rnd(s.seed, 1) > 0.5 { 1.0 } else { -1.0 };
     let rolls = seg(age, 0.95, 2.2);
     let p = off(
         touch,
         way,
-        0.25 - 4.6 * eo(fly) - 0.5 * rolls,
+        0.05 - 4.6 * eo(fly) - 0.5 * rolls,
         side * (2.2 * fly + 1.1 * eo(rolls)),
     );
     let h = if fly < 1.0 {
@@ -116,14 +123,14 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
     };
     let turned = way + swing + side * (fly * 1.25 * TAU + 1.2 * eo(rolls));
     // its sound: fat hoops out to where it reaches
-    for i in 0..3 {
-        let u = seg(age, 0.09 * f64::from(i) - 0.02, 0.5 + 0.09 * f64::from(i));
+    for i in 0..2 {
+        let u = seg(age, 0.12 * f64::from(i) - 0.02, 0.5 + 0.12 * f64::from(i));
         if u > 0.0 && u < 1.0 {
-            let out = r * (0.52 + 0.62 * eo(u));
+            let out = r * (0.62 + 0.52 * eo(u));
             fx.ring3(
                 up(c, LOW),
                 out,
-                0.5 * (1.0 - 0.7 * u),
+                0.46 * (1.0 - 0.7 * u),
                 if i == 1 { WHITE } else { GOLD },
                 (1.0 - u) * 1.8,
             );
@@ -137,8 +144,6 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
         0.9 * (1.0 - s.on(2.6, 4.2)),
         s.seed,
     );
-    fx.dust(c, 0.95 * r, seg(age, 0.0, 0.7), s.seed + 1);
-    fx.dust(c, 0.6 * r, seg(age, 0.04, 0.6), s.seed + 2);
     if age < 0.7 {
         for dir in [-1.0, 1.0] {
             // the shakes on both its sides
@@ -262,7 +267,7 @@ fn band(fx: &mut Fx, s: &Strike) {
     } else {
         -1.0
     };
-    let sway = lean * (0.3 * eio(since / (0.5 * s.beat)).min(1.0) + if oom { 0.0 } else { 0.0 });
+    let sway = lean * 0.3 * eio(since / (0.5 * s.beat)).min(1.0);
     let thump = if oom { fade(since, 0.22) } else { 0.0 };
     let pose = Pose {
         off: (sway * dance, 0.0),
@@ -376,13 +381,16 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
     if age < 0.0 {
         return;
     }
-    let c = off(touch, way, 0.7, 0.0);
-    if age < 0.05 {
-        mug(fx, up(off(touch, way, -0.55, 0.0), MID + 0.7), last, k);
+    let c = off(touch, way, 1.0, 0.0);
+    // the beer bursts out from under the ball, foam on it
+    fx.crown(up(c, LOW), 3.5, seg(age, -0.03, 0.62), BEER, s.seed + 64);
+    fx.crown(up(c, LOW + 0.1), 2.2, seg(age, -0.03, 0.5), FOAM, s.seed + 65);
+    if age < 0.03 {
+        mug(fx, up(off(touch, way, -0.95, 0.0), MID + 0.7), last, k);
     } else {
         // only its handle is left, and flies off
-        let fly = seg(age, 0.05, 0.9);
-        let p = off(touch, way, -0.6 - 3.0 * eo(fly), -1.8 * fly);
+        let fly = seg(age, 0.03, 0.9);
+        let p = off(touch, way, -1.0 - 3.0 * eo(fly), -1.8 * fly);
         let mut t = Tool::new(Place::facing(up(p, MID + 3.4 * bump(fly) - 1.3 * fly), last - 9.0 * fly).scaled(k, k));
         t.taper(
             &smooth(
@@ -396,17 +404,18 @@ fn stein(fx: &mut Fx, s: &Strike, shot: &Shot) {
         fx.tool(t);
     }
     let seed = s.seed + 60;
-    fx.splash(up(c, 1.6), None, age, 1.0, 22, 9.5, BEER, seed);
-    fx.splash(up(c, 1.6), Some(way), age, 0.9, 12, 11.0, BEER, seed + 1);
-    fx.chips(up(touch, 1.8), None, age, 1.3, 16, 9.0, GLASS, seed + 2);
-    for i in 0..9u64 {
+    if age > 0.012 {
+        fx.splash(up(c, 1.6), None, age, 0.9, 6, 9.5, BEER, seed);
+        fx.chips(up(touch, 1.8), None, age, 1.3, 10, 9.0, GLASS, seed + 2);
+    }
+    for i in 0..5u64 {
         let u = seg(age, 0.0, 0.75 + 0.3 * rnd(seed, i));
         let p = polar(
             c,
-            i as f64 * TAU / 9.0 + rnd(seed, 40 + i),
-            (0.8 + 1.5 * rnd(seed, 50 + i)) * eo(u),
+            i as f64 * TAU / 5.0 + rnd(seed, 40 + i),
+            1.2 + (0.5 + 1.2 * rnd(seed, 50 + i)) * eo(u),
         );
-        fx.puff(up(p, 0.9), 0.62, FOAM, u, seed + i);
+        fx.puff(up(p, 0.9), 0.5, FOAM, u, seed + i);
     }
     fx.flash(up(c, 2.4), BEER, 1.6, 3.0, age);
 }
@@ -448,8 +457,10 @@ fn pretzel(fx: &mut Fx, s: &Strike, shot: &Shot) {
     };
     let flat = 1.0 - 0.3 * fade(age, 0.12);
     knot(fx, up(p, h), 0.4 + 11.0 * eo(fly) + 0.7 * again, k, flat);
-    fx.chips(up(touch, 1.8), None, age, 1.4, 14, 8.0, DOUGH, s.seed + 80);
-    fx.chips(up(touch, 1.8), None, age, 1.4, 9, 9.0, WHITE, s.seed + 81);
+    if age > 0.012 {
+        fx.chips(up(touch, 1.8), None, age, 1.4, 12, 8.0, DOUGH, s.seed + 80);
+        fx.chips(up(touch, 1.8), None, age, 1.4, 7, 9.0, WHITE, s.seed + 81);
+    }
 }
 
 /// The pretzel itself.
@@ -487,8 +498,8 @@ fn knot(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
 fn spilt(fx: &mut Fx, s: &Strike) {
     for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
         let seed = s.seed + 100 * i as u64;
-        let mut pen = fx.paper();
         if i % 2 == 0 {
+            let mut pen = fx.stain();
             let r = 2.3 * eo(m.age / 0.35 + 0.35);
             let shape = |k: f64| -> Vec<P> {
                 (0..28u64)
@@ -503,9 +514,11 @@ fn spilt(fx: &mut Fx, s: &Strike) {
                     .collect()
             };
             let dry = seg(m.age, 1.0, 8.0);
-            pen.poly(&shape(1.0), hex(0xa8641a), 0.5)
-                .poly(&shape(0.93), hex(0xf2b848), lerp(0.75, 0.3, dry))
-                .poly(&shape(0.55), hex(0xffd97c), lerp(0.5, 0.1, dry));
+            // (a dark tide line round what soaked in, paler where it dried)
+            pen.poly(&shape(1.0), hex(0xb8762a), lerp(0.95, 0.75, dry))
+                .poly(&shape(0.95), hex(0xf0b24c), lerp(1.0, 0.7, dry))
+                .poly(&shape(0.6), hex(0xf7cf86), lerp(0.9, 0.6, dry));
+            let mut pen = fx.paper();
             for j in 0..16u64 {
                 let p = polar(
                     m.at,
@@ -520,6 +533,7 @@ fn spilt(fx: &mut Fx, s: &Strike) {
                 );
             }
         } else {
+            let mut pen = fx.paper();
             for j in 0..18u64 {
                 let p = polar(m.at, rnd(seed, j) * TAU, 0.6 + 2.2 * rnd(seed, 20 + j));
                 let k = 0.06 + 0.1 * rnd(seed, 40 + j);
@@ -534,112 +548,173 @@ fn spilt(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- BRASS WALL: riveted plates lock round every ball of its side
+// ---- BRASS WALL: a bank vault shuts round every ball of its side
 
-/// How many plates a wall has.
-const PLATES: usize = 8;
+/// How many wedges a vault has, and how far out they lie: their inner and outer edge.
+const WEDGES: usize = 8;
+const VAULT: (f64, f64) = (1.12, 1.92);
+/// What shines through its seams.
+const VIOLET: Col = hex(0x8d6bff);
 
 fn brass_wall(fx: &mut Fx, s: &Strike) {
     the_bell(fx, s);
     for (j, g) in s.given.iter().enumerate().filter(|(_, g)| g.what == Wear::Shield) {
+        let seed = s.seed + 40 * j as u64;
         if g.age >= 0.0 {
-            // the clang: they lock
-            fx.ring3(
-                up(g.at, MID + 0.6),
-                1.6 + 2.2 * eo(g.age / 0.35),
-                0.4 * (1.0 - g.age / 0.35),
-                GOLD,
-                1.0 - g.age / 0.35,
-            );
+            // the clang as it locks
+            fx.star(up(g.at, LOW), 3.0, BRASS_HI, g.age, seed);
+            fx.shock(g.at, 3.6, seg(g.age, 0.0, 0.36), GOLD);
             fx.flash(up(g.at, 2.6), GOLD, 1.3, 2.8, g.age);
-            fx.dust(g.at, 2.1, seg(g.age, 0.0, 0.6), s.seed + j as u64);
             continue;
         }
-        // two a beat come up out of the page, thrown open, and close as the one falls
-        for i in 0..PLATES {
-            let b = -4.0 + 0.5 * i as f64;
-            let rise = pop(s.on(b, b + 0.4));
-            if rise <= 0.0 {
+        // on every beat two pairs of wedges slam in, each from its own two sides
+        let lit = s.on(-3.5, 0.0);
+        fx.pool(g.at, 2.5, VIOLET, 0.8 * lit);
+        for i in 0..WEDGES {
+            let b = -4.0 + 0.75 * (i % 4) as f64;
+            let age = s.since(b);
+            if age < 0.0 {
                 continue;
             }
-            let shut = ei(s.on(-0.35, 0.0));
-            // (opposite ones follow each other)
-            let an = -PI / 2.0 + ((i / 2) as f64 + 4.0 * (i % 2) as f64) * TAU / PLATES as f64;
-            plate(fx, g.at, an, 1.55 - 0.4 * shut, rise, 0.0, MID + 0.4);
-            fx.dust(polar(g.at, an, 1.9), 0.5, seg(s.since(b), 0.0, 0.4), s.seed + i as u64);
+            let an = wedge_at(i);
+            let in_ = ei(seg(age, 0.0, 0.17));
+            let shut = VAULT.0 + 2.6 * (1.0 - in_) + 0.10 * ring(age - 0.17, 6.0, 0.25);
+            wedge(
+                fx,
+                g.at,
+                an,
+                shut,
+                pop(seg(age, 0.0, 0.12)),
+                0.75 * fade(age - 0.17, 0.12),
+                0.0,
+            );
+            for side in [-0.3, 0.3] {
+                let u = seg(age, 0.17, 0.55);
+                if u > 0.0 {
+                    fx.puff(
+                        up(polar(g.at, an + side, 1.95 + 0.7 * eo(u)), 0.4),
+                        0.42,
+                        SMOKE,
+                        u,
+                        seed + i as u64,
+                    );
+                }
+            }
+        }
+        // its wheel drops on from above and spins shut as the one falls
+        let fall = s.on(-1.0, -0.62);
+        if fall > 0.0 {
+            let turn = 2.6 * (1.0 - eio(s.on(-0.62, 0.0)));
+            wheel(fx, up(g.at, MID + 0.6 + 4.0 * (1.0 - ei(fall))), turn, 1.0, 0.0);
         }
     }
 }
 
-/// One plate of the wall round `c`, at the angle `an`, its foot `r` out, `k` its size, `hot` white.
-fn plate(fx: &mut Fx, c: P, an: f64, r: f64, k: f64, hot: f64, h: f64) {
-    let mut t = Tool::new(Place::facing(up(polar(c, an, r), h), an + PI / 2.0).scaled(k, k));
-    slab(&mut t, hot);
+/// Where the wedge `i` stands round the ball: the first four a quarter apart, the others over against each other.
+fn wedge_at(i: usize) -> f64 {
+    ((i % 4) as f64 + 4.0 * (i / 4) as f64) * TAU / WEDGES as f64 - PI / 2.0
+}
+
+/// One wedge of the vault round `c`, at the angle `an`, its inner edge `r` out, `k` its size, `hot` white, and turned
+/// by `spin` about itself.
+fn wedge(fx: &mut Fx, c: P, an: f64, r: f64, k: f64, hot: f64, spin: f64) {
+    let mid = (VAULT.1 - VAULT.0) / 2.0;
+    let place = Place::facing(up(polar(c, an, r + mid), MID + 0.3), an + PI / 2.0 + spin);
+    fx.tool(wedge_on(place.scaled(k, k), hot));
+}
+
+fn wedge_on(place: Place, hot: f64) -> Tool {
+    let (r0, r1) = VAULT;
+    let mid = (r1 - r0) / 2.0;
+    // (edge to edge, a seam of light between them)
+    let half = |r: f64| r * 0.4142 - 0.035;
+    let shape = |g: f64| {
+        [
+            (-half(r0 + g) + g, g - mid),
+            (half(r0 + g) - g, g - mid),
+            (half(r1 - g) - g, mid - g),
+            (-half(r1 - g) + g, mid - g),
+        ]
+    };
+    let warm = |col: Col| mix(col, WHITE, hot);
+    let mut t = Tool::new(place);
+    t.slab(&shape(0.0), warm(BRASS_LO)).metal();
+    t.slab(&shape(0.13), warm(BRASS)).metal();
+    for x in [-0.46, 0.0, 0.46] {
+        t.dot((x, mid - 0.3), 0.085, warm(BRASS_HI));
+    }
+    t
+}
+
+/// The vault's wheel round the glass, turned by `turn`, `k` its size: the instrument is seen through its middle.
+fn wheel(fx: &mut Fx, at: P3, turn: f64, k: f64, hot: f64) {
+    let steel = mix(hex(0xc9d2e2), WHITE, hot);
+    let mut t = Tool::new(Place::facing(at, turn).scaled(k, k));
+    for i in 0..5 {
+        let an = f64::from(i) * TAU / 5.0;
+        let p = |r: f64| polar((0.0, 0.0), an, r);
+        t.rod(p(1.0), p(1.42), 0.1 * k, steel).metal();
+        t.dot(p(1.5), 0.19 * k, mix(hex(0xb02a3a), WHITE, hot));
+    }
+    let hoop: Vec<P> = (0..=28)
+        .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 28.0, 1.0))
+        .collect();
+    t.taper(&hoop, 0.13 * k, 0.13 * k, steel).metal();
     fx.tool(t);
 }
 
-/// The plate on its own page: its foot at the middle, its head up.
-fn slab(t: &mut Tool, hot: f64) {
-    let brass = mix(BRASS, WHITE, hot);
-    t.slab(
-        &[(-0.42, -0.06), (0.42, -0.06), (0.62, 0.56), (0.0, 0.72), (-0.62, 0.56)],
-        mix(BRASS_LO, WHITE, hot),
-    )
-    .metal()
-    .slab(
-        &[(-0.33, 0.04), (0.33, 0.04), (0.48, 0.48), (0.0, 0.6), (-0.48, 0.48)],
-        brass,
-    )
-    .metal();
-    for (x, y) in [(-0.3, 0.42), (0.3, 0.42), (-0.24, 0.12), (0.24, 0.12)] {
-        t.dot((x, y), 0.07, mix(BRASS_HI, WHITE, hot)).flat();
-    }
-}
-
-/// The wall as it stands on a ball, a glint going round it, and as it bursts.
+/// The vault as it stands round a ball, a glint going round it, and as a blow bursts it.
 fn plates(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Shield {
         return;
     }
-    let at = |i: usize| i as f64 * TAU / PLATES as f64 - PI / 2.0;
     let Some(gone) = w.ended else {
         let slam = ring(w.age, 7.0, 0.35);
-        let glint = (w.t * 0.8 + 0.13 * w.ball as f64).fract() * 2.4 * PLATES as f64;
-        for i in 0..PLATES {
-            let near = (glint - i as f64).abs();
+        fx.pool(w.at, 2.4, VIOLET, 0.55 + 0.25 * sin(w.t * 3.0 + w.ball as f64));
+        let glint = (w.t * 0.8 + 0.13 * w.ball as f64).fract() * 2.4 * WEDGES as f64;
+        for i in 0..WEDGES {
+            let an = wedge_at(i);
+            let near = (glint - (an + PI / 2.0).rem_euclid(TAU) / TAU * WEDGES as f64).abs();
             let hot = (0.55 * (1.0 - near).max(0.0)).max(0.8 * fade(w.age, 0.2));
-            plate(fx, w.at, at(i), 1.13 + 0.06 * slam, 1.0, hot, MID + 0.4);
+            wedge(fx, w.at, an, VAULT.0 + 0.06 * slam, 1.0, hot, 0.0);
         }
+        wheel(fx, up(w.at, MID + 0.6), 0.5 * slam, 1.0, 0.5 * fade(w.age, 0.2));
         return;
     };
-    // the blow bursts it: the plates it meets flash and fly farthest
+    // the wedges the blow meets flash and fly farthest
     let from = w.blow.map(|b| b + PI);
-    for i in 0..PLATES {
-        let an = at(i);
-        let hit = from.map_or(0.5, |f| 0.5 + 0.5 * cos(an - f));
-        let fly = seg(gone, 0.02 + 0.03 * (1.0 - hit), 0.75 + 0.2 * rnd(w.seed, i as u64));
-        let shrink = 1.0 - ei(seg(gone, 0.85, 1.2));
-        if shrink <= 0.02 {
-            continue;
+    let shrink = 1.0 - ei(seg(gone, 0.85, 1.2));
+    if shrink > 0.02 {
+        for i in 0..WEDGES {
+            let (an, one) = (wedge_at(i), i as u64);
+            let hit = from.map_or(0.5, |f| 0.5 + 0.5 * cos(an - f));
+            let fly = seg(gone, 0.02 + 0.03 * (1.0 - hit), 0.75 + 0.2 * rnd(w.seed, one));
+            let out = VAULT.0 + 0.4 + (1.4 + 1.8 * hit + rnd(w.seed, 10 + one)) * eo(fly);
+            let h = MID + 0.4 + (2.0 + 2.0 * hit) * bump(fly) - (MID + 0.1) * fly;
+            let spin = (1.5 + 4.0 * rnd(w.seed, 20 + one)) * fly;
+            let p = polar(w.at, an + 0.3 * rnd2(w.seed, 30 + one) * fly, out);
+            let place = Place::facing(up(p, h), an + PI / 2.0 + spin);
+            // (tumbling, it is seen edge on by turns)
+            let tilt = 0.4 + 0.6 * cos(1.7 * spin).abs();
+            fx.tool(wedge_on(place.scaled(shrink, shrink * tilt), fade(gone, 0.2) * hit));
         }
-        let out = 1.13 + (1.6 + 2.0 * hit + rnd(w.seed, 10 + i as u64)) * eo(fly);
-        let h = MID + 0.4 + (2.0 + 2.0 * hit) * bump(fly) - (MID + 0.1) * fly;
-        let spin = (2.0 + 5.0 * rnd2(w.seed, 20 + i as u64)) * fly;
-        let p = polar(w.at, an + 0.3 * rnd2(w.seed, 30 + i as u64) * fly, out);
-        let mut t = Tool::new(
-            Place::facing(up(p, h), an + PI / 2.0 + spin).scaled(shrink, shrink * (0.4 + 0.6 * cos(1.7 * spin).abs())),
+        let fly = eo(seg(gone, 0.02, 0.9));
+        let way = w.blow.unwrap_or(0.6);
+        wheel(
+            fx,
+            up(
+                polar(w.at, way + 0.5, 3.4 * fly),
+                MID + 0.8 + 3.4 * bump(fly) - 2.0 * fly,
+            ),
+            9.0 * fly,
+            shrink,
+            fade(gone, 0.2),
         );
-        slab(&mut t, fade(gone, 0.2) * hit);
-        fx.tool(t);
     }
-    fx.chips(up(w.at, MID), w.blow, gone, 1.0, 14, 10.0, BRASS_HI, w.seed);
-    fx.ring3(
-        up(w.at, MID + 0.5),
-        1.4 + 2.4 * eo(gone / 0.3),
-        0.36 * (1.0 - gone / 0.3),
-        BRASS_HI,
-        1.0 - gone / 0.3,
-    );
+    if gone > 0.012 {
+        fx.chips(up(w.at, MID), w.blow, gone, 1.0, 12, 10.0, BRASS_HI, w.seed);
+    }
+    fx.shock(w.at, 4.2, seg(gone, 0.0, 0.36), BRASS_HI);
 }
 
 // ---- SUBSONIC: it pumps the page until the paper is water
@@ -752,34 +827,25 @@ fn geyser(fx: &mut Fx, s: &Strike, b: &Blow) {
         return;
     }
     let up_ = seg(age, 0.0, 0.7);
-    // the crown of water, its teeth thrown out and falling back
-    let crown = 1.0 - ei(seg(age, 0.18, 0.6));
-    if crown > 0.03 {
-        let out = 1.5 + 1.35 * eo(age / 0.22 + 0.35);
-        let mut t = Tool::new(Place::facing(up(b.at, 1.3), 0.0));
-        let ring_ = |k: f64, inner: f64, n: u64| {
-            jagged((0.0, 0.0), out * k * (0.6 + 0.4 * crown), 13, inner, 0.7, 0.3, seed + n)
-        };
-        t.slab(&ring_(1.12, 0.66, 0), mix(col, WHITE, 0.25))
-            .slab(&ring_(0.98, 0.7, 0), WHITE)
-            .flat()
-            .slab(&ring_(0.74, 0.84, 1), mix(col, WHITE, 0.3))
-            .flat()
-            .oval((0.0, 0.0), 0.56 * out * crown, 0.56 * out * crown, mix(DEEP, col, 0.4))
+    // the crown of water it bursts out of, and the smaller one it falls back into
+    fx.crown(up(b.at, LOW), 3.9, seg(age, -0.06, 0.62), mix(col, DEEP, 0.15), seed);
+    let wall = 1.0 - ei(seg(age, 0.16, 0.5));
+    if wall > 0.03 {
+        // (its wall, seen from above: white where it breaks)
+        let out = (1.6 + 0.9 * eo(age / 0.2 + 0.3)) * (0.6 + 0.4 * wall);
+        let edge = |k: f64, inner: f64, n: u64| jagged((0.0, 0.0), out * k, 13, inner, 0.7, 0.3, seed + n);
+        let mut t = Tool::new(Place::facing(up(b.at, LOW + 0.1), 0.0));
+        t.slab(&edge(1.0, 0.68, 0), WHITE)
+            .slab(&edge(0.78, 0.84, 1), mix(col, WHITE, 0.35))
             .flat();
         fx.tool(t);
     }
-    fx.splash(up(b.at, 1.4), None, age, 1.0, 24, 11.0, mix(col, WHITE, 0.25), seed);
-    fx.splash(
-        up(b.at, 0.6),
-        None,
-        age - 0.7,
-        0.6,
-        14,
-        6.5,
-        mix(col, WHITE, 0.25),
-        seed + 1,
-    );
+    fx.crown(up(b.at, LOW), 2.9, seg(age, 0.7, 1.2), mix(col, WHITE, 0.3), seed + 5);
+    let drops = mix(col, WHITE, 0.25);
+    if age > 0.012 {
+        fx.splash(up(b.at, 1.4), None, age, 1.0, 12, 11.0, drops, seed);
+        fx.splash(up(b.at, 0.6), None, age - 0.7, 0.6, 8, 6.5, drops, seed + 1);
+    }
     for from in [0.0, 0.7] {
         let since = age - from;
         if (0.0..1.1).contains(&since) {
@@ -787,23 +853,11 @@ fn geyser(fx: &mut Fx, s: &Strike, b: &Blow) {
             fx.ripple(b.at, 2.4 + 8.0 * since, 1.5, 2.0, 0.5 * k * (1.0 - since / 1.1));
         }
     }
-    for i in 0..2 {
-        let u = seg(age, 0.08 * f64::from(i), 0.42 + 0.08 * f64::from(i));
-        if u > 0.0 {
-            fx.ring3(
-                up(b.at, LOW),
-                1.6 + 2.6 * eo(u),
-                0.34 * (1.0 - u),
-                if i == 0 { WHITE } else { col },
-                1.6 * (1.0 - u),
-            );
-        }
-    }
     if !b.popped {
         fx.pose(
             b.ball,
             Pose {
-                lift: 0.7 * fade(age, 0.05) + 4.4 * bump(up_),
+                lift: 0.7 * fade(age, 0.05) + 6.0 * bump(up_),
                 roll: 360.0 * eio(up_),
                 size: 1.0 - 0.14 * fade(age - 0.7, 0.2),
                 ..Pose::REST
@@ -820,11 +874,12 @@ fn cockled(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let seed = s.seed + b.ball as u64 * 17;
-        let mut pen = fx.paper();
+        let mut pen = fx.stain();
         for (k, w, col, on) in [
-            (1.0, 0.1, hex(0x51659a), 0.6),
-            (0.9, 0.3, hex(0x7f93bf), 0.22),
-            (0.62, 0.07, hex(0x51659a), 0.4),
+            (0.52, 1.0, hex(0xd3dcf0), 0.8),
+            (1.0, 0.13, hex(0x5a6fae), 0.75),
+            (0.9, 0.34, hex(0xaebbe0), 0.7),
+            (0.62, 0.08, hex(0x7085bd), 0.7),
         ] {
             let pts: Vec<P> = (0..=36u64)
                 .map(|i| {

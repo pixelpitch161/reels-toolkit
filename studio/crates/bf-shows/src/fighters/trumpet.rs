@@ -603,19 +603,27 @@ fn licks(fx: &mut Fx, s: &Strike) {
     for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
         let dry = 1.0 - 0.45 * seg(m.age, 0.0, 6.0);
         let a = rnd2(s.seed, 700 + i as u64) * 0.6;
+        // (soaked paper with a dark tide line, and the lamp's gloss on it while it is wet)
+        fx.stain()
+            .oval(m.at, 1.95, 0.95, a, hex(0xb99a94), 0.8 * dry)
+            .oval(m.at, 1.8, 0.82, a, hex(0xd9b9b4), 0.9 * dry)
+            .oval(m.at, 1.2, 0.5, a, hex(0xecd3cf), 0.8 * dry);
         let mut pen = fx.paper();
-        for (k, w, col) in [
-            (1.0, 0.16, hex(0x8d6a5c)),
-            (0.8, 0.16, hex(0x8d6a5c)),
-            (0.5, 0.14, hex(0xfff6e8)),
-        ] {
-            pen.oval(m.at, 1.7 * k, 0.75 * k, a, col, w * dry);
-        }
-        for j in 0..7u64 {
+        let gloss = 0.95 * (1.0 - 0.8 * seg(m.age, 0.5, 6.0));
+        let shine: Vec<P> = (0..=10)
+            .map(|j| {
+                let an = PI + 0.55 + f64::from(j) * 0.135;
+                let (x, y) = (1.5 * cos(an), 0.62 * sin(an));
+                (m.at.0 + x * cos(a) - y * sin(a), m.at.1 + x * sin(a) + y * cos(a))
+            })
+            .collect();
+        pen.stroke(&shine, 0.13, 0.04, WHITE, gloss);
+        for j in 0..6u64 {
             let p = polar(m.at, rnd(s.seed, 720 + j) * TAU, 1.5 + 1.4 * rnd(s.seed, 740 + j));
-            let r = 0.1 + 0.14 * rnd(s.seed, 760 + j);
-            pen.disc(p, r, hex(0x8d6a5c), 0.3 * dry)
-                .disc((p.0 - 0.3 * r, p.1 - 0.35 * r), 0.35 * r, WHITE, 0.6 * dry);
+            let r = 0.12 + 0.14 * rnd(s.seed, 760 + j);
+            pen.disc(p, r + 0.03, hex(0x9a7a78), 0.8 * dry)
+                .disc(p, r, hex(0xe6cfd0), 0.9 * dry)
+                .disc((p.0 - 0.3 * r, p.1 - 0.35 * r), 0.35 * r, WHITE, gloss);
         }
     }
 }
