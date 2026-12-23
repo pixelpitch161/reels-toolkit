@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{LENS_BLUR, Picture, SHARP};
+use super::{Picture, SHARP};
 use crate::camera::{Cam, V3};
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -526,7 +526,7 @@ impl Picture {
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
         let (img32, depth) = (fr.array(), fr.depth());
         let zf = cam.depth(&[SUBJECT])[0];
-        let mut img = if LENS_BLUR {
+        let mut img = if self.blur {
             let coc = lens::coc_map(&depth, zf, 26.0, self.sharp_at(f));
             stage!(Stage::Coc, StagePic::F64(coc), None);
             match lens::dof(&img32, &coc) {
@@ -708,7 +708,7 @@ impl Picture {
     /// look's `focus_points`, the projectiles in flight and the shards. A frame is in focus when every value is 0.
     pub fn focus_points(&self, f: usize) -> Vec<(f64, String)> {
         let f = f.min(self.nf().saturating_sub(1));
-        if !LENS_BLUR {
+        if !self.blur {
             // nothing is blurred: every subject point is sharp
             return self.focus_offsets(f).into_iter().map(|(_, name)| (0.0, name)).collect();
         }
@@ -731,6 +731,13 @@ impl Picture {
         self.p.counts_inside = true;
     }
 
+    /// Draws the kit's depth-of-field blur on every frame from now on, though videos go without it
+    /// ([`super::LENS_BLUR`]). For the golden-frame gate, whose reference frames Python drew with the blur; never in a
+    /// video.
+    pub fn draw_lens_blur(&mut self) {
+        self.blur = true;
+    }
+
     /// Leaves fighter `k`'s own effects out of every frame (its canvas marks, lights, items in the air, effects
     /// over the ring, glows, shimmers and crisp overlays; its ball and what it holds stay). For the every-arena
     /// check, which draws a moment with and without them; never in a video.
@@ -748,7 +755,7 @@ impl Picture {
     /// either side, so the background's blur never jumps. A picture whose subjects are all sharp already is left
     /// exactly as it is. Gives `(frames widened, widest zone)`, or `None` when nothing needed it.
     pub fn widen_focus(&mut self) -> Option<(usize, f64)> {
-        if !LENS_BLUR {
+        if !self.blur {
             return None;
         }
         let nf = self.nf();
