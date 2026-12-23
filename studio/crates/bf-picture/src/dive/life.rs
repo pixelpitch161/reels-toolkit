@@ -8,10 +8,14 @@
 
 use bf_core::dmath;
 
+use super::camera::{CamKey, cam_at};
 use crate::bold::px::rnd;
 
 /// A rest's bob, floor units, and the instrument's sway, degrees.
 const REST: (f64, f64) = (4.6, 5.5);
+/// The zoom from which on a rest is no bigger than that: from further off it is as many screen pixels as there, up to this
+/// many times as big.
+const FAR: (f64, f64) = (2.0, 2.0);
 /// How high the side that put someone out hops, floor units, and how long that takes, in beats.
 const CHEER: (f64, f64) = (24.0, 0.9);
 /// How high a winner hops, floor units: its big hops, and one alone's small ones between.
@@ -61,6 +65,8 @@ pub struct Life {
     dance: Option<Dance>,
     /// When the fighters stand on the stage.
     shown: (f64, f64),
+    /// The camera's keys, when it is known.
+    cam: Vec<CamKey>,
 }
 
 fn soft(u: f64) -> f64 {
@@ -98,7 +104,21 @@ impl Life {
             cheers: Vec::new(),
             dance: None,
             shown,
+            cam: Vec::new(),
         }
+    }
+
+    /// Seen through the camera `keys` the rest is as big on the screen from afar as close up ([`FAR`]).
+    pub fn filmed(&mut self, keys: &[CamKey]) {
+        self.cam = keys.to_vec();
+    }
+
+    /// How much bigger the rest is at `t` for the camera's being far off.
+    fn far(&self, t: f64) -> f64 {
+        if self.cam.is_empty() {
+            return 1.0;
+        }
+        (FAR.0 / cam_at(&self.cam, t).2).clamp(1.0, FAR.1)
     }
 
     /// Fighter `f` hops once from `t`, for a dive the crowd has caught, unless it or a strike is busy then.
@@ -168,10 +188,10 @@ impl Life {
     /// The rest's own share at `t`: a sway and a bob over two beats, each fighter's in its own time.
     fn rest(&self, f: usize, t: f64) -> Living {
         let own = |n: u64| dmath::TAU * rnd(0x51fe + n, f as u64);
-        let a = dmath::PI * t / self.beat;
+        let (a, far) = (dmath::PI * t / self.beat, self.far(t));
         Living {
-            lift: REST.0 * (0.5 + 0.5 * dmath::cos(a + own(0))),
-            tilt: REST.1 * dmath::sin(a + own(1)),
+            lift: far * REST.0 * (0.5 + 0.5 * dmath::cos(a + own(0))),
+            tilt: (0.4 + 0.6 * far) * REST.1 * dmath::sin(a + own(1)),
             press: 0.0,
         }
     }

@@ -37,6 +37,8 @@ use crate::ring::bayer;
 pub const CATCH: f64 = 0.55;
 /// How fast the crowd carries a fighter, floor units a second.
 const CARRY: f64 = 430.0;
+/// How long one out of a hole is seen in the hands before the camera may leave it, seconds.
+pub(super) const OUT_HELD: f64 = 0.1;
 /// How far a carried fighter rolls once round, floor units, about.
 const ROLL: f64 = 330.0;
 /// How near two fighters in the hands may pass each other, against touching.
@@ -443,6 +445,15 @@ impl Crowd {
             roll: way * 360.0 * turns * c.carried(age) + rock,
             rising,
         })
+    }
+
+    /// Whoever comes out from under the stage at `t`, until the hands have it: its ball's middle and size. (A little longer:
+    /// it is seen held.)
+    pub(super) fn coming_out(&self, t: f64) -> impl Iterator<Item = ((f64, f64, f64), f64)> + '_ {
+        let up = move |c: &&Catch| c.hole && (0.0..CATCH + OUT_HELD).contains(&(t - c.t));
+        (self.catches.iter().filter(up))
+            .filter_map(move |c| self.held(c, t))
+            .map(|h| (h.at, Geo::BALL_R * h.scale))
     }
 
     /// Everyone in the crowd's hands at `t`, in landing order.

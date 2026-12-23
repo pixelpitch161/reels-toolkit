@@ -127,7 +127,14 @@ impl FloorMarks {
     pub fn new(m: &Match, geo: &Geo) -> FloorMarks {
         let beat = m.clock.beat();
         let open = OPEN_BEATS * beat;
-        let fell = |turn: &Turn, s: Sq| turn.falls.iter().find(|f| f.1 == s).map(|f| f.0 - open);
+        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
+        // (under one that is pushed onto it that turn: not before the push has brought it there)
+        let fell = |turn: &Turn, s: Sq| {
+            let at = turn.falls.iter().find(|f| f.1 == s)?.0;
+            let ins = turn.outs.iter().filter(|o| o.hole && o.over == s);
+            let comes = ins.filter_map(|o| fighters.over_hole(o.who, o.t));
+            Some(comes.fold(at - open, f64::max))
+        };
         let made = |turn: &Turn, s: Sq, f: fn(&What) -> Option<&Vec<Sq>>| {
             turn.events
                 .iter()
@@ -191,7 +198,6 @@ impl FloorMarks {
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
             swept: None,
         };
-        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
         let ko = fighters
             .ko_shown(m)
             .filter(|k| m.winner.is_some() && k + SWEPT.0 + SWEPT.1 < marks.last);
@@ -1380,6 +1386,18 @@ mod tests {
             assert_eq!(floor.walls, turn.floor.walls, "turn {} walls", turn.n);
             assert_eq!(floor.cracks, turn.floor.cracks, "turn {} cracks", turn.n);
             assert_eq!(floor.wet, turn.floor.wet, "turn {} wet", turn.n);
+        }
+        // one pushed onto a square that gives way under it has come to it before it opens
+        for (o, t) in m.turns.iter().flat_map(|t| t.outs.iter().map(move |o| (o, t))) {
+            let gave = t.falls.iter().any(|f| f.1 == o.over);
+            if let Some(over) = fighters.over_hole(o.who, o.t).filter(|_| o.hole && gave) {
+                let hole = marks.holes.iter().find(|h| h.sq == o.over && h.t0 < t.t_end);
+                assert!(
+                    hole.is_some_and(|h| h.t0 >= over - 1e-6),
+                    "{:?} opens before {over:.2}",
+                    o.over
+                );
+            }
         }
         // a hole, once open, is drawn dark at every later turn's end and until the last bar
         let ends: Vec<f64> = m
