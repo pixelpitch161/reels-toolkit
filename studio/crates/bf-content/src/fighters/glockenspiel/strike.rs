@@ -1,10 +1,9 @@
-//! The blow at the end of a RICOCHET in the picture (`ricochet.rs` has the way to it). The ball is a mallet's head, so it
-//! lands as a mallet does: its stick whips round into the contact ([`Strikes::blow`], `stick.rs`), it digs into the enemy,
-//! who is pressed flat along the way of the blow while it holds and springs out long as it lets go. A flash lies across the
-//! blow in the shape of a steel bar and breaks in two, flakes of steel light skid over the canvas, one outline of light in a
-//! bar's shape is shot out with the enemy and stretches along its flight, and the canvas keeps the dent for two beats. A hit
-//! in the back, or off every bar, is half as big again; off every bar it is gold, and all the bars that lie there jump. The
-//! early tap of half the damage is only a thin, cold tick.
+//! The blow at the end of a RICOCHET in the picture (`ricochet.rs` has the way to it). The mallet whips round and its brass
+//! head lands on the enemy (`stick.rs`), who is pressed flat along the way of the blow while it holds and springs out long as
+//! it lets go. A flash lies across the blow in the shape of a steel bar and breaks in two, flakes of steel light skid over
+//! the canvas, one outline of light in a bar's shape is shot out with the enemy and stretches along its flight, and the
+//! canvas keeps the dent for two beats. A hit in the back, or off every bar, is half as big again; off every bar it is gold,
+//! and all the bars that lie there jump. The early tap of half the damage is the ball's own: only a thin, cold tick.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::bold::px::{self, Surface};
@@ -38,8 +37,6 @@ const FLAKES: f64 = 0.62;
 const SHOT: f64 = 0.46;
 const TICK: f64 = 0.1;
 const DENT: f64 = 2.0;
-/// Seconds before the contact in which the stick whips round.
-pub(super) const WHIP: f64 = 0.1;
 /// How wide the outline on the floor is, and how deep its corners are cut.
 const SHOT_WIDE: f64 = 1.0;
 const CUT: f64 = 0.17;
@@ -52,15 +49,18 @@ const HOP_LATE: f64 = 0.045;
 /// The gold of a hit off every bar.
 const GOLD: V3 = [255.0, 208.0, 84.0];
 /// The word's two halves: seconds they fly.
-const HALVES: f64 = 0.55;
+const HALVES: f64 = 0.42;
 
 /// A hit on the enemy.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Hit {
     pub t: f64,
-    /// Where the balls touch, and the way the enemy is knocked.
+    /// Where it lands on the enemy, where they stand, and the way they are knocked.
     pub at: W2,
+    pub foe: W2,
     pub way: W2,
+    /// It is the mallet's (not the ball's own).
+    pub mallet: bool,
     /// It ends the phrase; or it is the tap of a phrase that met the enemy too soon.
     pub last: bool,
     /// The phrase's kind.
@@ -143,11 +143,6 @@ impl Hit {
 }
 
 impl Strikes {
-    /// The blow the ball is about to land, from [`WHIP`] before it.
-    pub fn blow(&self, t: f64) -> Option<&Hit> {
-        self.hits.iter().find(|h| h.last && h.t > t && h.t - t <= WHIP)
-    }
-
     /// Whether a hit of its own landed in the last `within` seconds.
     fn fresh(&self, t: f64, within: f64) -> impl Iterator<Item = &Hit> {
         self.hits.iter().filter(move |h| h.t <= t && t < h.t + within)
@@ -166,7 +161,7 @@ impl Strikes {
 
     /// Its own ball: pressed too, and how far it digs in.
     pub fn own(&self, t: f64) -> Option<((f64, f64), W2)> {
-        let h = self.fresh(t, HOLD + 0.05).last()?;
+        let h = self.fresh(t, HOLD + 0.05).last().filter(|h| !h.mallet)?;
         let k = 1.0 - ramp(HOLD, HOLD + 0.05, t - h.t);
         let press = PRESS_ME * if h.last { h.big() } else { 0.5 };
         Some((squash(h.way, press * k), mul(h.way, R * (h.press(h.t) + press) * k)))
@@ -246,9 +241,11 @@ impl Strikes {
     /// The flash across the blow, on the finished picture.
     pub fn flash<S: Surface + ?Sized>(&self, s: &mut S, cam: &Cam, t: f64) {
         for h in self.fresh(t, FLASH) {
-            let at = h.dug();
+            // it lies along the rim of the ball it struck, clear of the instrument
+            let way = if h.mallet { unit(sub(h.foe, h.at)) } else { h.way };
+            let at = add(h.dug(), mul(way, if h.mallet { -0.08 } else { 0.0 }));
             let c = on_screen(cam, at, R);
-            let to = on_screen(cam, add(at, mul(h.way, 0.4)), R);
+            let to = on_screen(cam, add(at, mul(way, 0.4)), R);
             let far = dmath::hypot(to.0 - c.0, to.1 - c.1).max(1e-6);
             let w = ((to.0 - c.0) / far, (to.1 - c.1) / far);
             if h.last {
@@ -363,7 +360,7 @@ fn dent(col: &mut [V3], c: &CanvasCtx<'_>, h: &Hit, left: f64) {
         return;
     }
     let r = 0.62 * h.big().sqrt();
-    let mid = add(h.at, mul(h.way, R));
+    let mid = h.foe;
     let side = perp(h.way);
     for (j, px) in col.iter_mut().enumerate() {
         let q = sub([c.sxp[j], c.szp[j]], mid);

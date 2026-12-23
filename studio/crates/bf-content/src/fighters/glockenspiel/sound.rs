@@ -338,6 +338,8 @@ impl GlockenspielSound {
         let mut notes: BTreeMap<i64, i32> = BTreeMap::new();
         let mut last = LOW - 1;
         let mut phrase = -1;
+        // (a phrase may be broken off while it still stands on a bar: then it does not fly)
+        let breaks: Vec<f64> = mine.iter().filter(|e| e.kind == "gr_break").map(|e| e.t).collect();
         for e in mine {
             let t = pen.at(e.t);
             match e.kind.as_str() {
@@ -380,7 +382,7 @@ impl GlockenspielSound {
                     pen.ring(m, vel, Mallet::Plastic, t, 0.36, pan_of(e.f(4), e.f(5)))?;
                 }
                 // it leaves for the enemy: a breath of air that swells into the hit
-                "gr_fly" if e.i(9) == 1 => {
+                "gr_fly" if e.i(9) == 1 && !breaks.iter().any(|&b| (e.t..e.f(7)).contains(&b)) => {
                     let secs = (e.f(8) - e.f(7)).clamp(0.06, 0.5);
                     let x = synth::whoosh(secs, 500.0, 2600.0, true, seed_at(t));
                     pen.fx(x, e.f(7), 0.10, pan_of(e.f(5), e.f(6)));

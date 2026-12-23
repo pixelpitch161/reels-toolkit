@@ -28,7 +28,7 @@ use super::steel::{
     BRASS, BRASS_LIGHT, CREAM, INK, P2, PIN, Pen, SKY, STRIPE_BLUE, W2, WHITE, brightness, cast, floor_colour, mix,
     ramp, rnd, scale, ss, steps, to_ud, ud,
 };
-use super::stick::{WIDE, stripes};
+use super::stick::{HEAD, WIDE, head, stripes};
 use super::tower_art::{HIGH, LOOP, Wave, go};
 use super::tower_run::{
     AFTER_KO, BARS, BELL_IN, BLOW, BRONZE_AT, BURST, CLIP, CRATER, DING, FALL, FALLS, FOOT, FROM, HANG, HINGE, LIP,
@@ -39,10 +39,13 @@ use super::tower_run::{
 const GLEAM: [V3; 2] = [[255.0, 232.0, 140.0], [255.0, 190.0, 56.0]];
 /// How dark the floor gets in the silence.
 const GLOOM: f64 = 0.76;
-/// The gold wave: how many times the bell's size it grows to, how broad its bright front and all of it is, in ring units.
+/// The gold wave: how many times the bell's size it grows to; its lines, the first in front: how far behind the front each lies
+/// and how broad it is, in ring units, and how strong; and how far its light reaches back.
 const WAVE: f64 = 8.0;
-const FRONT: f64 = 0.24;
-const WIDTH: f64 = 2.8;
+const LINES: [(f64, f64, f64); 3] = [(0.0, 0.17, 1.0), (0.62, 0.11, 0.75), (1.2, 0.08, 0.5)];
+const WIDTH: f64 = 1.7;
+/// Half the canvas between the ropes.
+const FLOOR: f64 = 2.95;
 /// The special's name on its title's ribbon.
 const NAME: &str = "RING THE BELL";
 
@@ -387,13 +390,14 @@ impl Run {
         }
     }
 
-    /// Its stick, from its ball to its end.
+    /// Its mallet, from its ball to its head.
     fn draw_stick(&self, cam: &Cam, pen: &mut Pen<'_>, b: f64) {
         let Some([a, z]) = self.stick(b) else { return };
         let q = [a, z].map(|q| cam.wp(&[q])[0]);
         // the stripes wind as it pulls itself up
         let wound = 0.5 * b + 3.0 * ss(0.8, 1.24, b);
-        pen.pole_by(&q, WIDE, WIDE * 0.92, true, |s, n, of| stripes(s, n, of, wound));
+        pen.pole_by(&q, WIDE, WIDE * 0.8, true, |s, n, of| stripes(s, n, of, wound));
+        head(q[1], HEAD, |x, y, col| pen.dot(x, y, col, 1.0));
         // one polite ting
         let u = (b - TAP) / 0.3;
         if (0.0..1.0).contains(&u) && b < self.stop {
@@ -707,17 +711,22 @@ impl Scene for Tower {
         }
     }
 
-    /// The gold wave: a hard bright front, and behind it light that thins out.
+    /// The gold wave on the canvas: three thin lines in the bell's shape, and light that thins out behind them.
     fn paint(&self, _p: &PictureCtx, col: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         for w in self.runs.iter().filter_map(|r| r.wave(r.beats(t))) {
             let fade = 1.0 - 0.4 * ramp(1.0, WAVE, w.far);
             for (j, px) in col.iter_mut().enumerate() {
+                if c.sxp[j].abs().max(c.szp[j].abs()) > FLOOR {
+                    continue;
+                }
                 let q = to_ud([c.sxp[j], c.szp[j]]);
                 let far = w.behind((q[0], q[1]));
-                if (0.0..FRONT).contains(&far) {
-                    *px = mix(*px, GLEAM[0], 0.95 * fade);
-                } else if (FRONT..WIDTH).contains(&far) {
-                    *px = mix(*px, GLEAM[1], 0.8 * fade * steps(c, j, 1.2 * (1.0 - far / WIDTH)));
+                if !(0.0..WIDTH).contains(&far) {
+                    continue;
+                }
+                *px = mix(*px, GLEAM[1], 0.42 * fade * steps(c, j, 1.0 - far / WIDTH));
+                if let Some(&(_, _, k)) = LINES.iter().find(|&&(at, wide, _)| (at..at + wide).contains(&far)) {
+                    *px = mix(*px, GLEAM[0], k * fade);
                 }
             }
         }

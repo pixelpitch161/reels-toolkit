@@ -518,11 +518,13 @@ pub(super) fn flames(pen: &mut Pen<'_>, s: &Shoe, k: f64, f: usize) {
 /// The three bells: where each hangs along its frame (from its middle, toward the ball that plays them), how wide and high.
 pub(super) const HANGS: [f64; 3] = [-28.0, -5.0, 23.0];
 const SIZES: [(f64, f64); 3] = [(18.0, 17.0), (22.0, 21.0), (27.0, 26.0)];
-/// The frame: half as wide as this, this high.
-const HALF: f64 = 43.0;
-const HIGH: f64 = 45.0;
-/// How far below its bar a bell's middle is.
-pub(super) const BELL_MID: f64 = 27.0;
+/// The frame: half as wide as this, at least this high, and how many times a shoe's pixels its own are.
+pub(super) const HALF: f64 = 43.0;
+pub(super) const HIGH: f64 = 45.0;
+pub(super) const GROW: f64 = 1.3;
+/// How far below its bar a bell's middle is, and its lip.
+pub(super) const BELL_MID: f64 = 18.0;
+pub(super) const BELL_LIP: f64 = 28.0;
 /// A bell from its crown (0, 0) to its lip (y 1), its width from -1 to 1.
 const BELL: &Shape = &[
     (-0.22, 0.0),
@@ -562,6 +564,8 @@ pub(super) struct Rack {
     /// The middle of its foot on the screen, and how many pixels one of its own is.
     pub at: P2,
     pub k: f64,
+    /// How high its bar is: the bells hang clear of the ball that plays them.
+    pub high: f64,
     /// 1 when the small bell is on the left, -1 on the right.
     pub side: f64,
     /// 0 down in the floor, 1 up (a little over 1 as it comes up).
@@ -586,10 +590,10 @@ impl Rack {
         pen.path(&slot, true, 3.0, INK, 1.0);
         pen.poly(&slot, [28.0, 34.0, 66.0], 1.0);
         pen.line(slot[3], slot[2], 1.0, [96.0, 120.0, 170.0], 1.0);
-        let sunk = (1.0 - self.up) * (HIGH + 10.0);
+        let sunk = (1.0 - self.up) * (self.high + 10.0);
         // only what is over the floor shows
         pen.clip = Some(
-            [(-70.0, -90.0), (70.0, -90.0), (70.0, 1.0), (-70.0, 1.0)]
+            [(-70.0, -160.0), (70.0, -160.0), (70.0, 1.0), (-70.0, 1.0)]
                 .map(|(x, y)| at(x, y))
                 .to_vec(),
         );
@@ -602,7 +606,7 @@ impl Rack {
                 lit(BRASS),
             );
             pen.pole(
-                &[up(x, -3.0), up(x, -HIGH)],
+                &[up(x, -3.0), up(x, -self.high)],
                 5.0 * self.k,
                 5.0 * self.k,
                 4.0,
@@ -611,10 +615,10 @@ impl Rack {
             );
         }
         for (i, x) in HANGS.into_iter().enumerate() {
-            self.bell(&mut pen, i, up(-self.side * x, -HIGH + 1.0));
+            self.bell(&mut pen, i, up(-self.side * x, -self.high + 1.0));
         }
         pen.pole(
-            &[up(-HALF - 3.0, -HIGH), up(HALF + 3.0, -HIGH)],
+            &[up(-HALF - 3.0, -self.high), up(HALF + 3.0, -self.high)],
             5.0 * self.k,
             5.0 * self.k,
             4.0,
@@ -622,7 +626,7 @@ impl Rack {
             stripes,
         );
         for x in [-HALF - 4.0, HALF + 4.0] {
-            let c = up(x, -HIGH);
+            let c = up(x, -self.high);
             pen.oval(c, 4.2 * self.k, 4.2 * self.k, INK, 1.0);
             pen.oval(c, 3.0 * self.k, 3.0 * self.k, lit(BRASS), 1.0);
             pen.oval((c.0 - 0.8, c.1 - 0.9), 1.2, 1.2, BRASS_LIGHT, 1.0);

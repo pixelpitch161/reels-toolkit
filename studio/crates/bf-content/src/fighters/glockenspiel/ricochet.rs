@@ -12,7 +12,7 @@ use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
 use bf_picture::bold::px::{self, Surface};
 use bf_picture::bold::{ease_out, light};
-use bf_picture::camera::V3;
+use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
@@ -23,12 +23,14 @@ use super::steel::{
     self, BLUE, CREAM, DEEP_BLUE, INK, P2, Plate, SKY, W2, WHITE, add, bayer, brightness, dot, echo, echo_paint,
     floor_colour, lerp, mix, mul, norm, on_screen, oval, perp, ramp, rnd, spring, ss, sub, to_ud, unit,
 };
+use super::stick::Blow;
 use super::strike::{Dodge, Hit, Strikes};
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
 
-/// Beats a struck bar rings; centre to centre where it hits them.
+/// Beats a struck bar rings; centre to centre where its mallet hits them, and where the balls themselves touch.
 const RING: f64 = 4.0;
+const REACH: f64 = 1.52;
 const TOUCH: f64 = 1.26;
 
 // ------------------------------------------------------------------ the picture's
@@ -144,6 +146,8 @@ struct Ting {
     m: W2,
     i: i64,
     of: i64,
+    /// Where the mallet's head strikes the bar.
+    head: W2,
 }
 
 /// The ricochets of a fight.
@@ -154,6 +158,8 @@ pub(super) struct Ricochet {
     phrases: Vec<Phrase>,
     pub legs: Vec<Leg>,
     tings: Vec<Ting>,
+    /// Every blow of the mallet, on the bars and on the enemy.
+    pub blows: Vec<Blow>,
     /// The blows at the end of them, and the times it sailed past the enemy.
     pub strike: Strikes,
     /// The enemy played a bar: when, where.
@@ -208,6 +214,11 @@ impl Ricochet {
                 0.0
             }
         };
+        // when the enemy steps aside: the engine's own word DODGE
+        let dodges: Vec<f64> = (p.rec.events.iter())
+            .filter(|e| e.kind == "dodge" && e.who() == Some(1 - k))
+            .map(|e| e.t)
+            .collect();
         let last = p.t_ko + 0.55;
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
             let t = e.t;
@@ -291,15 +302,20 @@ impl Ricochet {
                 }
                 "gr_ting" => {
                     let no = e.i(3);
-                    if let Some(b) = r.bars.iter_mut().find(|b| b.no == no) {
+                    if let Some((j, b)) = r.bars.iter_mut().enumerate().find(|(_, b)| b.no == no) {
                         b.struck.push(t);
+                        let m = b.ways.last().map_or([1.0, 0.0], |x| x.1);
+                        let came = r.legs.last().map_or(m, |l| unit(sub(l.to, l.from)));
+                        let blow = Blow::on_bar(t, m, came, j);
+                        r.blows.push(blow);
                         r.tings.push(Ting {
                             t,
                             bar: no,
                             at: w(4),
-                            m: b.ways.last().map_or([1.0, 0.0], |x| x.1),
+                            m,
                             i: e.i(6),
                             of: e.i(7),
+                            head: add(w(4), blow.head()),
                         });
                     }
                 }
@@ -329,7 +345,8 @@ impl Ricochet {
                         q.end = q.end.min(t);
                     }
                     if let Some(l) = r.legs.last_mut() {
-                        l.t1 = l.t1.min(t);
+                        // (it may still have stood on a bar, before it flew)
+                        l.t1 = l.t1.min(t.max(l.t0));
                     }
                 }
                 // the tower grows: what still lies there makes room
@@ -338,16 +355,31 @@ impl Ricochet {
                         b.sink = b.sink.min(t);
                     }
                 }
-                "gr_dodge" => r.strike.dodges.push(Dodge {
-                    t,
-                    end: (t + 2.0 * beat).min(p.t_ko),
-                    broken: false,
-                }),
+                // (one word at a time: when they do step aside themselves, theirs stands there)
+                "gr_dodge" if !dodges.iter().any(|&d| (t - 0.6..t + 0.5).contains(&d)) => {
+                    r.strike.dodges.push(Dodge {
+                        t,
+                        end: (t + 2.0 * beat).min(p.t_ko),
+                        broken: false,
+                    });
+                }
                 "gr_hit" => {
                     let last = e.i(7) == 1;
+                    let i = p.sim_i(t);
+                    let (me, foe) = (p.run.p(i, k), p.run.p(i, 1 - k));
+                    // the mallet's head lands on them; when they walked into the ball, the ball itself hits them
+                    let mut at = w(3);
+                    let mallet = norm(sub(foe, me)) > 0.5 * (TOUCH + REACH);
+                    if mallet {
+                        let blow = Blow::on_foe(t, me, foe);
+                        r.blows.push(blow);
+                        at = add(foe, mul(unit(sub(add(me, blow.head()), foe)), R));
+                    }
                     r.strike.hits.push(Hit {
                         t,
-                        at: w(3),
+                        at,
+                        foe,
+                        mallet,
                         way: unit(w(5)),
                         last,
                         kind: e.i(8),
@@ -522,6 +554,13 @@ impl Ricochet {
             .collect()
     }
 
+    /// How deep in the picture bar `i` lies.
+    pub fn bar_depth(&self, cam: &Cam, i: usize, t: f64) -> f64 {
+        (self.bars.get(i))
+            .and_then(|b| self.plate(b, t))
+            .map_or(f64::INFINITY, |q| q.depth(cam))
+    }
+
     // -------------------------------------------------------------- the ball
 
     /// The leg it flies at `t`.
@@ -609,7 +648,7 @@ impl Ricochet {
             && l.what == 1
         {
             let w = unit(sub(l.to, l.from));
-            nodes[n - 1] = add(l.to, mul(w, TOUCH - 0.06));
+            nodes[n - 1] = add(l.to, mul(w, REACH - 0.06));
         }
         // how far it has come: from the time it is due at each node
         let mut done = 0.0;
@@ -746,7 +785,7 @@ impl Ricochet {
             // they run out along the way from the ball
             let shown = (all * ease_out((t - q.t0) / (0.42 * self.beat))).min(done + SHOWN);
             let mut s = DOTS;
-            while s < all - TOUCH + 0.25 {
+            while s < all - REACH + 0.25 {
                 if s > done + AHEAD && s < shown {
                     let mut at = nodes[0];
                     let mut left = s;
@@ -805,7 +844,7 @@ impl Ricochet {
         for g in self.tings.iter().filter(|g| (0.0..SPARKS).contains(&(t - g.t))) {
             let age = t - g.t;
             let last = g.i + 1 == g.of;
-            let c = on_screen(cam, add(g.at, mul(g.m, 0.88)), 0.3);
+            let c = on_screen(cam, g.head, 0.34);
             let mid = middle(g.at, g.m);
             let len = self.bars.iter().find(|b| b.no == g.bar).map_or(2.2, |b| b.len);
             // sparks off both of its ends, where nothing hides them
@@ -833,10 +872,10 @@ impl Ricochet {
             }
             if age < STAR {
                 let u = age / STAR;
-                let r = (if last { 16.0 } else { 13.5 }) * (1.0 - 0.45 * u);
+                let r = (if last { 21.0 } else { 18.5 }) * (1.0 - 0.45 * u);
                 let rot = 0.35 + g.i as f64 * 0.7 + 0.5 * u;
-                px::ink_star(arr, c, r, r * 0.42, 8, rot, STAR_GOLD, 1.0);
-                px::star(arr, c, r * 0.62, r * 0.3, 8, rot + 0.39, WHITE, 1.0);
+                px::ink_star(arr, c, r, r * 0.46, 8, rot, STAR_GOLD, 1.0);
+                px::star(arr, c, r * 0.7, r * 0.36, 8, rot + 0.39, WHITE, 1.0);
                 fr.glow(c.0, c.1, 30.0, SKY, 0.8 * (1.0 - u));
             }
         }

@@ -498,7 +498,7 @@ impl Run {
 
     /// Where it touches the lowest bar.
     pub fn tapped(&self) -> V3 {
-        [self.side * (FOOT[0] - 0.5 * LONG.0 + 0.12), LOW, FOOT[1] + 0.05]
+        [self.side * (FOOT[0] - 0.5 * LONG.0 - 0.02), LOW, FOOT[1] + 0.05]
     }
 
     /// The stick's foot while it stands.

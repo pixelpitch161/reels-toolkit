@@ -34,9 +34,9 @@ const LOWER: f64 = 40.0;
 const LETS_DOWN: f64 = 0.4;
 /// Its chains, from its middle.
 const CHAINS: i32 = 84;
-/// Beats: it starts to fall; its chains are tight, just before the enemy is in the corner; it is hauled up again, and gone.
-const FALLS: f64 = 7.45;
-const TIGHT: f64 = SLAM - 0.06;
+/// Beats: it starts to fall; its chains are tight, while the beaten horse bolts; it is hauled up again, and gone.
+pub(super) const SIGN_FALLS: f64 = 7.2;
+pub(super) const SIGN_TIGHT: f64 = 7.62;
 const STAYS: f64 = 12.0;
 const AWAY: f64 = 0.55;
 /// If the fight leaves it less than so many beats, it does not come; it has been read after so many.
@@ -69,7 +69,7 @@ impl Sign {
         let mut lower = None;
         for who in [k, 1 - k] {
             for (from, to) in ribbons(who).map(|(a, z)| (beat_at(a), beat_at(z))) {
-                if to < FALLS || from > leaves + AWAY {
+                if to < SIGN_FALLS || from > leaves + AWAY {
                     continue;
                 }
                 // it makes way for its fighter's own next ribbon, and for a left enemy's when it has been read
@@ -85,7 +85,7 @@ impl Sign {
 
     /// Whether it shows at beat `b`.
     pub fn shows(&self, b: f64) -> bool {
-        (FALLS..self.leaves + AWAY).contains(&b)
+        (SIGN_FALLS..self.leaves + AWAY).contains(&b)
     }
 
     /// Where its upper edge is at beat `b`, and how far it hangs askew (pixels a pixel).
@@ -93,12 +93,12 @@ impl Sign {
         let let_down = self.lower.map_or(0.0, |at| ss(at - LETS_DOWN, at, b));
         let top = TOP + LOWER * let_down;
         let out = top + HIGH + 4.0;
-        if b < TIGHT {
-            let v = ramp(FALLS, TIGHT, b);
+        if b < SIGN_TIGHT {
+            let v = ramp(SIGN_FALLS, SIGN_TIGHT, b);
             return (top - out * (1.0 - v * v), 0.03 * (1.0 - v));
         }
         // it jumps in its chains, less and less, and swings out
-        let t = (b - TIGHT) * beat;
+        let t = (b - SIGN_TIGHT) * beat;
         let jump = 7.0 * dmath::exp(-8.0 * t) * dmath::sin(20.0 * t).abs();
         let askew = 0.045 * dmath::exp(-5.0 * t) * dmath::sin(21.0 * t);
         // a tug down, then up and away

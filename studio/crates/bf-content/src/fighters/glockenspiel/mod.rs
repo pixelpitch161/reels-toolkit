@@ -1,5 +1,5 @@
 //! GLOCKENSPIEL, born reworked (Dec 22, 2026; `docs/studio/2026-12-22-glockenspiel-design.md`): one small, pretty tap on steel,
-//! and something far too big happens to you. Its ball is the head of a mallet, its blue and white striped stick behind it.
+//! and something far too big happens to you. Its ball holds a mallet: a blue and white striped stick with a round brass head.
 //! Its moves are the engine's (`bf_sim::brain::glockenspiel`): the standard attack RICOCHET (it flies off steel bars, mirror-true
 //! and in time, into the enemy), the level 2 special MAGIC BELLS, the level 3 special JOUST and the low special RING THE BELL.
 //!
@@ -7,7 +7,7 @@
 //! `ricochet.rs` (the blow at its end in `strike.rs`), and the specials (each a `Scene`, `scene.rs`) `bells.rs` (with `bells_dance.rs`, `bells_kick.rs`,
 //! `bells_art.rs` and `bells_marks.rs`), `joust.rs` (with `joust_art.rs`, `joust_lance.rs`, `joust_fx.rs` and
 //! `joust_sign.rs`) and `tower.rs` (with `tower_run.rs` and `tower_art.rs`), each reading the fight's events; `stick.rs` is
-//! the stick, `steel.rs` draws the steel bars and holds the pens they all share, `panel.rs` is its half of the VS card,
+//! the mallet, `steel.rs` draws the steel bars and holds the pens they all share, `panel.rs` is its half of the VS card,
 //! `rooster.rs` the clock house and the rooster that crows when it wins. `sound.rs` is its part, `voice.rs` its instrument,
 //! `card.rs` its card, `personality.rs` its musical personality.
 

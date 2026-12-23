@@ -14,6 +14,7 @@ use bf_sound::voice::engine2::play::Mallet;
 
 use super::super::bells_kick::{CLICK, HOLD, PLANT, WOUND};
 use super::super::joust::{AGAIN, BEND, READY, SHATTER, SLAM, TURN};
+use super::super::joust_sign::{SIGN_FALLS, SIGN_TIGHT};
 use super::super::tower_run::{BARS, BELL_ON, BURST, CLIMB, CLIP, CRATER, DING, FALLS, HANG, PASS, SMASH};
 use super::{GlockenspielSound, LOW, Pen, pan_of, seed_at};
 
@@ -307,9 +308,8 @@ const SINKS: (f64, f64) = (10.5, 11.0);
 /// The strides of the one that lost its rider, flat out for the ropes; when it leaps them, and when it is heard to land.
 const BOLTS: [f64; 3] = [7.44, 7.62, 7.78];
 const LEAPT: (f64, f64) = (8.03, 8.34);
-/// The sign on its two chains: it starts to fall, they catch it, it is hauled up again and how long that takes; it does not
+/// The sign on its two chains ([`SIGN_FALLS`]) is hauled up again, and how long that takes; it does not
 /// come if the fight ends less than [`LEAST`] beats after the corner.
-const SIGN: (f64, f64) = (7.45, 7.94);
 const HAUL: (f64, f64) = (12.0, 0.55);
 const LEAST: f64 = 1.3;
 /// When the Glockenspiel hops off its horse.
@@ -431,8 +431,17 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 );
                 // the sign comes down on its chains
                 if sign(pen, s).is_some() {
-                    let (falls, tight) = SIGN;
-                    pen.fx(chain((tight - falls) * s.beat, 30.0, 90.0, 81), s.on(falls), 0.16, 0.0);
+                    pen.fx(
+                        chain((SIGN_TIGHT - SIGN_FALLS) * s.beat, 30.0, 90.0, 81),
+                        s.on(SIGN_FALLS),
+                        0.16,
+                        0.0,
+                    );
+                    // they catch it with a clank of iron and enamel; it jumps in them twice more
+                    for (dt, g) in [(0.0, 0.42), (0.157, 0.20), (0.314, 0.09)] {
+                        pen.fx(enamel(0.9), s.on(SIGN_TIGHT) + dt, g, 0.0);
+                        pen.fx(chain(0.07, 120.0, 60.0, 82), s.on(SIGN_TIGHT) + dt, 0.6 * g, 0.0);
+                    }
                 }
             }
             "gj_slam" => {
@@ -443,11 +452,7 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 pen.fx(synth::chime(f64::from(pen.root(43, t)?), 1.8), t, 0.34, pan);
                 let until = std::mem::replace(&mut pen.until, s.last);
                 if let Some(leaves) = sign(pen, s) {
-                    // its chains catch it with a clank of iron and enamel; it jumps in them twice more; and up it goes again
-                    for (dt, g) in [(0.0, 0.42), (0.157, 0.20), (0.314, 0.09)] {
-                        pen.fx(enamel(0.9), t + dt, g, 0.0);
-                        pen.fx(chain(0.07, 120.0, 60.0, 82), t + dt, 0.6 * g, 0.0);
-                    }
+                    // and up it goes again
                     pen.fx(chain(HAUL.1 * s.beat, 34.0, 60.0, 83), s.on(leaves), 0.10, 0.0);
                 }
                 let played = ride_off(pen, s, way * super::WIDE);
@@ -467,9 +472,13 @@ fn sign(pen: &Pen, s: &Scene) -> Option<f64> {
     let beat_at = |t: f64| (t - s.t0) / s.beat;
     let mut leaves = HAUL.0.min(beat_at(show.t_ko) - HAUL.1);
     for who in [k, 1 - k] {
-        for cap in &show.caps_ability[who] {
-            let (from, to) = (beat_at(cap.t0), beat_at(cap.t1));
-            let shows = to >= SIGN.0 && from <= leaves + HAUL.1;
+        // (a special's ribbon comes in with its set-up, a little before its move)
+        let set_up = (pen.ctx.rec.events.iter())
+            .filter(|e| e.kind == "setup" && e.who() == Some(who))
+            .map(|e| (pen.at(e.t), pen.at(e.t)));
+        for (from, to) in show.caps_ability[who].iter().map(|c| (c.t0, c.t1)).chain(set_up) {
+            let (from, to) = (beat_at(from), beat_at(to));
+            let shows = to >= SIGN_FALLS && from <= leaves + HAUL.1;
             if shows && (who == k && from > SLAM || who == 0 && from - HAUL.1 > SLAM + 3.0) {
                 leaves = leaves.min(from - HAUL.1);
             }

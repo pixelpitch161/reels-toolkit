@@ -6,7 +6,7 @@ use bf_core::dmath;
 use bf_core::event::Event;
 use bf_picture::scene::{POST, R_BALL as R};
 
-use super::bells_art::{BELL_MID, HANGS, LONG};
+use super::bells_art::{BELL_LIP, BELL_MID, GROW, HALF, HANGS, HIGH, LONG};
 use super::bells_kick::{HOLD, Kick};
 use super::scene::StickAt;
 use super::steel::{self, D, P2, U, W2, add, dot, lerp, mul, ramp, rnd, ss, sub, ud};
@@ -534,6 +534,18 @@ impl Dance {
         up * (1.0 - down * down)
     }
 
+    /// How high the frame's bar is, in its own pixels: when the ball stands in front of it, high enough for the bells to hang
+    /// over it.
+    pub fn rack_high(&self) -> f64 {
+        let to = sub(self.rack, self.me);
+        if dot(to, U).abs() * ACROSS > GROW * HALF + BALL {
+            return HIGH;
+        }
+        // from the frame's foot up to the ball's crown
+        let crown = dot(to, D) * DOWN + R * UP + BALL;
+        (BELL_LIP + (crown + 2.0) / GROW).max(HIGH)
+    }
+
     /// How far bell `i` swings, in degrees, and how it shines.
     pub fn bell(&self, t: f64, i: usize) -> (f64, f64) {
         let age = t - self.at(BELL[i]);
@@ -670,8 +682,8 @@ impl Dance {
     pub fn aim(&self, i: usize, over: f64) -> StickAt {
         const LONG: f64 = 1.72;
         let to = sub(self.rack, self.me);
-        let u = dot(to, U) - self.side() * HANGS[i] / ACROSS;
-        let y = dot(to, D) * DOWN - BELL_MID + 9.0;
+        let u = dot(to, U) - self.side() * GROW * HANGS[i] / ACROSS;
+        let y = dot(to, D) * DOWN - GROW * (self.rack_high() - BELL_MID);
         let u = (u / LONG).clamp(-0.95, 0.95);
         let d = -(1.0 - u * u).sqrt();
         StickAt::Points(ud(u, d), (LONG * d * DOWN - y) / UP - 0.92 * R + 0.42 + over)

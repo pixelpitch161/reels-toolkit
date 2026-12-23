@@ -19,7 +19,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{POST, R_BALL as R};
 
-use super::bells_art::{LONG, Print, Rack, Shoe, flames, wisp};
+use super::bells_art::{GROW, HALF, LONG, Print, Rack, Shoe, flames, wisp};
 use super::bells_dance::{
     ACROSS, ALONE, BALL, BELL, Dance, EDGE, FALL, FLIGHT_RATE, FRONT, KICK, LEAVE, Place, ROPE, Route, STAYS, TIP, UP,
     bump, keys, rows,
@@ -191,7 +191,8 @@ impl Bells {
     fn draw_rack(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, d: &Dance, t: f64) {
         let mut rack = Rack {
             at: on_screen(f.cam, d.rack, 0.0),
-            k: size(f.cam, d.rack),
+            k: GROW * size(f.cam, d.rack),
+            high: d.rack_high(),
             side: d.side(),
             up: d.rack_up(t),
             swing: [0.0; 3],
@@ -596,8 +597,9 @@ impl Scene for Bells {
             }
             let up = d.rack_up(t).min(1.0);
             if up > 0.3 {
-                let pts = [(-1.2, 0.2), (1.2, 0.2), (1.2, 1.2 * up), (-1.2, 1.2 * up)]
-                    .map(|(x, y)| world(add(d.rack, mul(U, x)), y));
+                let (x, y) = (HALF * GROW / ACROSS, d.rack_high() * GROW / UP * 0.55);
+                let pts =
+                    [(-x, 0.2), (x, 0.2), (x, y * up), (-x, y * up)].map(|(x, y)| world(add(d.rack, mul(U, x)), y));
                 out.push(cast(&pts, spot));
             }
         }

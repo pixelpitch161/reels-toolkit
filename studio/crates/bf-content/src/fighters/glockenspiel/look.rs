@@ -1,4 +1,4 @@
-//! GLOCKENSPIEL's look: a mallet's head with its striped stick behind it ([`super::stick`]), the steel bars of its RICOCHET
+//! GLOCKENSPIEL's look: a ball with a mallet in it, striped, with a round brass head ([`super::stick`]), the steel bars of its RICOCHET
 //! ([`super::ricochet`]) and its specials MAGIC BELLS ([`super::bells`]), JOUST ([`super::joust`]) and RING THE BELL
 //! ([`super::tower`]), each read off the fight's events. It shatters into steel bars, bits of its case and brass corners.
 
@@ -236,7 +236,7 @@ impl Look for GlockenspielLook {
         let mut out = Vec::new();
         let st = &f.fs[self.k];
         if st.vis && !st.shattered && self.has_stick(t) {
-            out.push(self.stick.shadow(st, spot, t));
+            out.extend(self.stick.shadow(st, spot, t));
         }
         if self.rooster.on(f.t) {
             out.push(self.rooster.shadow(spot, f.t));
@@ -299,7 +299,11 @@ impl Look for GlockenspielLook {
             };
             let foe = &f.fs[1 - self.k];
             let mut z = deep(st);
-            if self.stick.over(st, foe.p, t) {
+            if let Some(b) = self.stick.landing(t) {
+                // in front of what its head comes down on
+                let on = (b.bar).map_or(deep(foe), |i| self.rico.bar_depth(f.cam, i, t));
+                z = z.min(on - 0.08);
+            } else if self.stick.over(st, foe.p, t) {
                 z = z.max(deep(foe));
             }
             out.push((z, Box::new(Item::Stick(z))));
@@ -335,6 +339,7 @@ impl Look for GlockenspielLook {
         if f.in_fight {
             let t = p.fx_clock(f.t);
             self.rico.over(f, fr, arr, t);
+            self.stick.head_over(arr, f.cam, &f.fs[self.k], t);
             for s in self.scenes() {
                 s.over(p, f, fr, arr, depth, t);
             }
@@ -350,6 +355,9 @@ impl Look for GlockenspielLook {
         if f.in_fight {
             let t = p.fx_clock(f.t);
             self.rico.strike.flash(img, f.cam, t);
+            if self.stick.landing(t).is_some_and(|b| b.bar.is_none()) {
+                self.stick.head_over(img, f.cam, &f.fs[self.k], t);
+            }
             self.rico.strike.words(img, p, f.cam, t);
             for s in self.scenes() {
                 s.after(p, f, img, drawn, t);

@@ -73,9 +73,15 @@ pub const BARS: usize = 4;
 /// The bars' lengths, first ting to last, and their depth.
 pub const LENGTHS: [f64; 4] = [2.5, 2.3, 2.1, 1.95];
 pub const DEEP: f64 = 0.7;
+/// Two bars nearer to each other than this, middle line to middle line, look as if one lay on the other.
+const APART: f64 = 0.95;
+/// And nearer than this one does lie on the other.
+const LYING: f64 = 0.6;
 /// From the ball's centre at its bounce to the bar's middle.
 pub const OFF: f64 = 1.0;
-/// Centre to centre, the distance at which the ball hits the enemy.
+/// Centre to centre: the distance at which its mallet's head, swung round, strikes the enemy, and the one at which the balls
+/// themselves touch.
+pub const REACH: f64 = 1.52;
 pub const TOUCH: f64 = 1.26;
 /// How far it draws back at the cue, and springs back after a hit.
 pub const DRAW: f64 = 0.4;
@@ -88,6 +94,8 @@ const NEAR: f64 = 2.05;
 /// Beats after the time of the hit that it flies on before it knows it flew past them, and after which it strikes the bar that
 /// sends it back.
 const LATE: f64 = 0.15;
+/// Seconds of warning the enemy needs to get out of its way (`blocks::REACTION` and the step itself).
+const SEEN: f64 = 0.36;
 const AGAIN: f64 = 0.5;
 
 /// Balance: every number of its damage, times this.
@@ -339,6 +347,12 @@ fn driven(f: &Fight, o: usize) -> bool {
         || rewinding(f, o)
 }
 
+/// Whether nothing can hit fighter `o` where it is: rewinding, sunk in a shadow, smashed flat, in a swan's flight or a dive.
+fn gone(f: &Fight, o: usize) -> bool {
+    let b = &f.balls[o];
+    rewinding(f, o) || b.shadow > 0.0 || b.smashed > 0.0 || b.swan.is_some() || b.dive.is_some()
+}
+
 /// Whether a special of fighter `k` is under way.
 pub fn special(f: &Fight, k: usize) -> bool {
     let s = &f.brain.glock[k];
@@ -354,13 +368,14 @@ fn playing(f: &Fight, k: usize) -> bool {
 }
 
 /// Whether the enemy `o` is in the middle of a move of its own that takes its body along or stands on where it is: a stroke, a
-/// charge, a swing, a special. Taken hold of now, it would be in two places.
+/// charge, a swing, a special, or about to change places. Taken hold of now, it would be in two places.
 fn moving(f: &Fight, o: usize) -> bool {
     let b = &f.brain;
     f.wrecking.wreck[o].is_some()
         || b.violin[o].stroke.is_some()
         || b.violin_sp[o].going()
         || b.horn[o].sp.busy()
+        || b.euph[o].switching()
         || super::soprillo::busy(&b.soprillo[o])
         || super::subsax::busy(&b.subsax[o])
         || super::tuba::busy(f, o)
@@ -635,7 +650,7 @@ impl Fit<'_> {
         for (q, m1, len1) in lying.chain(olds) {
             near = near.min(geom::norm(geom::sub(q, c)));
             let e1 = geom::scale(perp(m1), len1 / 2.0);
-            over += (1.0 - apart(c, e, q, e1) / DEEP).max(0.0);
+            over += (1.0 - apart(c, e, q, e1) / APART).max(0.0);
         }
         if near < if self.loose { 0.45 } else { 0.75 } {
             return None;
@@ -1118,7 +1133,7 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         ]);
     }
     let laid: Vec<i64> = rings.iter().map(|r| r.bar).collect();
-    make_room(f, k, &laid);
+    make_room(f, k, &laid, APART);
     let s = &mut f.brain.glock[k];
     if since.is_none() {
         s.phrases += 1;
@@ -1300,9 +1315,10 @@ fn ting(f: &mut Fight, k: usize, i: usize) {
     let (to, way, what) = if foe_next {
         let (way, d) = aim(f, k, bar.at, due);
         // it flies on past them if they are not there
-        let to = geom::add(bar.at, geom::scale(way, (d - TOUCH + 0.06).max(0.5)));
-        // they see it come, and may step out of its line; coming back off a bar behind them it is a surprise
-        if p.again == 0 {
+        let to = geom::add(bar.at, geom::scale(way, (d - REACH + 0.06).max(0.4)));
+        // they see it come, and may step out of its line; when it is there before they could, or comes back off a bar behind
+        // them, it is a surprise
+        if p.again == 0 && secs > SEEN {
             tells::publish(
                 f,
                 k,
@@ -1359,7 +1375,8 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let gap = geom::sub(foe, me);
     let away = if geom::norm(gap) > 1e-6 { unit(gap) } else { way };
-    let at = geom::add(me, geom::scale(away, 0.5 * TOUCH));
+    // on the enemy's near side, whether it is the mallet or the ball that gets there
+    let at = geom::sub(foe, geom::scale(away, 0.5 * TOUCH));
     let (dmg, knock, how) = if early {
         (DMG_EARLY, KNOCK_TAP, "tap")
     } else if !last {
@@ -1644,7 +1661,7 @@ fn phrase(f: &mut Fight, k: usize) {
             f.balls[k].p = inside(at, lim);
             let last = p.rung == p.tings.len();
             let gap = geom::norm(geom::sub(f.balls[o].p, f.balls[k].p));
-            if gap < TOUCH && !f.balls[o].held {
+            if gap < REACH && !f.balls[o].held && !gone(f, o) {
                 strike(f, k, way, last, false);
                 return;
             }
@@ -1713,7 +1730,7 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
         // and how much it would lie across one that rings
         let across: f64 = (f.brain.glock[k].bars.iter())
             .filter(|b| !b.dead && b.struck.is_some_and(|s| t < s + RING * beat))
-            .map(|b| (1.0 - apart(c, e, b.middle(), geom::scale(perp(b.m), b.len / 2.0)) / DEEP).max(0.0))
+            .map(|b| (1.0 - apart(c, e, b.middle(), geom::scale(perp(b.m), b.len / 2.0)) / APART).max(0.0))
             .sum();
         let cost = 6.0 * over + (d - 1.0).abs() + (1.7 - far).max(0.0) + 0.8 * across;
         if cost < best {
@@ -1753,7 +1770,7 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
             fv(due),
         ],
     );
-    make_room(f, k, &[no]);
+    make_room(f, k, &[no], APART);
     fly(f, k, at, t, when, To::Bar);
 }
 
@@ -1763,16 +1780,16 @@ fn sink(f: &mut Fight, k: usize, i: usize) {
     f.ev("gr_sink", k as i64, vec![iv(no)]);
 }
 
-/// Room for the bars `new` that have just come: those that lie across one of them sink, and of the others the oldest, until no
-/// more than [`BARS`] are left.
-fn make_room(f: &mut Fight, k: usize, new: &[i64]) {
+/// Room for the bars `new` that have just come or turned: those that lie nearer to one of them than `near` sink, and of the
+/// others the oldest, until no more than [`BARS`] are left.
+fn make_room(f: &mut Fight, k: usize, new: &[i64], near: f64) {
     let half = |b: &Bar| geom::scale(perp(b.m), b.len / 2.0);
     let fresh: Vec<Bar> = (f.brain.glock[k].bars.iter())
         .filter(|b| new.contains(&b.no))
         .copied()
         .collect();
     let old = |b: &Bar| !new.contains(&b.no) && b.struck.is_some();
-    let across = |b: &Bar| old(b) && (fresh.iter()).any(|n| apart(n.middle(), half(n), b.middle(), half(b)) < DEEP);
+    let across = |b: &Bar| old(b) && (fresh.iter()).any(|n| apart(n.middle(), half(n), b.middle(), half(b)) < near);
     while let Some(i) = f.brain.glock[k].bars.iter().position(across) {
         sink(f, k, i);
     }
@@ -1795,6 +1812,7 @@ fn turn(f: &mut Fight, k: usize, no: i64, m: V2) {
         b.m = m;
     }
     f.ev("gr_swivel", k as i64, vec![iv(no), fv(m[0]), fv(m[1])]);
+    make_room(f, k, &[no], LYING);
 }
 
 /// Ringing steel under the enemy: it plays the bar, is stung, and the note dies.
