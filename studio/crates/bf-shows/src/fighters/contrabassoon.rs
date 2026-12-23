@@ -1248,9 +1248,12 @@ fn length_of(
     for w in cuts.windows(2) {
         let mid = 0.5 * (w[0] + w[1]);
         let silver = (mid > joints[0] && mid < joints[1]) || (mid > joints[2] && mid < joints[3]);
-        let n = ((w[1] - w[0]) / 0.28).ceil().max(2.0) as usize;
+        // (a pipe's end is round: at a mouth it stays back in the bell)
+        let from = if w[0] < 0.01 { 0.9 } else { w[0] };
+        let to = if w[1] > all - 0.01 { all - 0.9 } else { w[1] };
+        let n = ((to - from) / 0.28).ceil().max(2.0) as usize;
         let pts: Vec<(P, f64)> = (0..=n)
-            .map(|i| lerp(w[0], w[1], i as f64 / n as f64))
+            .map(|i| lerp(from, to, i as f64 / n as f64))
             .map(|l| (at(l), k * thick(l)))
             .collect();
         let col = if silver { STEEL } else { RED };
@@ -1318,7 +1321,7 @@ fn putter(fx: &mut Fx, s: &Strike, c: P, d: f64, domed: bool) {
     let bursts = s.since(2.0);
     // it swings about the end of its handle, high up over the ball
     let long = 6.6;
-    let pivot = (c.0 - 1.55 * d, c.1 - long - 0.15);
+    let pivot = (c.0 - 2.0 * d, c.1 - long - 0.15);
     let back = 0.16 * bump(s.on(-1.2, -1.0)) + 1.25 * eio(s.on(-0.9, -0.45)) - 1.25 * ei(s.on(-0.3, 0.0));
     let stop = if domed { 0.0 } else { 1.0 };
     let through = -0.75 * eo(seg(s.age, 0.0, 0.2)) * stop * (1.0 - eio(s.on(0.5, 1.1)));
