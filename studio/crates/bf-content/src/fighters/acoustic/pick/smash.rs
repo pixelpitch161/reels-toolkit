@@ -60,6 +60,8 @@ struct Go {
     n: i64,
     tag: i64,
     long: bool,
+    /// It has its price tag: until he has his pick again.
+    priced: bool,
     misses: i64,
     t_hit: f64,
     lock: Option<Lock>,
@@ -103,6 +105,8 @@ pub(super) struct Smash {
     all: Vec<Go>,
     beat: f64,
     foe: V3,
+    /// He has his pick again.
+    found: bool,
 }
 
 impl Smash {
@@ -329,6 +333,7 @@ impl Act for Smash {
                     tag: e.i(4).clamp(0, 5),
                     t_hit: e.f(5),
                     long: e.i(6) != 0,
+                    priced: !self.found,
                     misses: e.i(8),
                     lock: None,
                     blow: None,
@@ -341,6 +346,7 @@ impl Act for Smash {
                     next: f64::INFINITY,
                 });
             }
+            "agl_strum" => self.found = true,
             "ag_wait" => {
                 if let Some(g) = self.last() {
                     g.t_hit = e.f(3);
@@ -584,7 +590,7 @@ impl Act for Smash {
                 let (_, front) = wood.worn(&l, s.ball_r(s.foe), shake, g.n as u64 * 7);
                 front.lay(arr, 1.0);
                 let head = l.p(LEN - 4.0, 0.0);
-                if g.misses < 9 && s.t < g.sling.map_or(f64::INFINITY, |q| q.0) {
+                if g.priced && s.t < g.sling.map_or(f64::INFINITY, |q| q.0) {
                     let price = TAGS[g.tag as usize];
                     tag(arr, price, head, 0.35 * dmath::sin(6.0 * s.t), 1.0);
                 }
@@ -759,7 +765,7 @@ impl Smash {
         let (l, front) = self.lie(s, g);
         let b = (s.t - g.t0) / s.beat;
         let show = if g.long && g.tag == GOLD { b < 2.9 } else { !front };
-        if g.misses > 0 || b < 0.25 || !show {
+        if !g.priced || g.misses > 0 || b < 0.25 || !show {
             return;
         }
         let swing = 0.6 * spring((b - 0.25) * s.beat, 1.6, 1.3) + 0.08 * dmath::sin(4.0 * s.t);
