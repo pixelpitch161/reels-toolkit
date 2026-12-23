@@ -8,9 +8,9 @@
 
 use bf_core::dmath::{PI, TAU};
 use bf_core::event::Event;
+use bf_picture::camera::V3;
 use bf_picture::config::W;
 use bf_picture::img::Img;
-use bf_picture::camera::V3;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic, Tip};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
@@ -18,19 +18,19 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL as R;
 
 mod crab;
-pub(in crate::fighters::ukulele) mod finale;
+pub(crate) mod finale;
 mod ink;
 mod lava;
 mod palm;
 pub(in crate::fighters::ukulele) mod panel;
 mod rider;
 mod scene;
-mod story;
+pub(crate) mod story;
 mod tube;
 mod water;
 
-pub(in crate::fighters::ukulele) use ink::rnd;
 use finale::End;
+pub(in crate::fighters::ukulele) use ink::rnd;
 use ink::{Pen, ss};
 use rider::Stance;
 use scene::{Ball, Scene, UP};
@@ -185,7 +185,11 @@ impl Surfer {
                 Ball::up(high / UP)
             }
             does::FALLS => Ball {
-                turn: pose.turn.to_radians() * self.st.riding(s.t).map_or(1.0, |w| w.w.way() * if w.w.side == 0 { 1.0 } else { -1.0 }),
+                turn: pose.turn.to_radians()
+                    * self
+                        .st
+                        .riding(s.t)
+                        .map_or(1.0, |w| w.w.way() * if w.w.side == 0 { 1.0 } else { -1.0 }),
                 ..up
             },
             does::FLAT => match palm::flat(s) {
@@ -252,7 +256,11 @@ impl Surfer {
         if t < p.show.grid.t_fight || (t >= p.t_hs && kk != p.win) {
             return if kk == self.k { 0.0 } else { roll };
         }
-        let b = if t < p.t_hs { self.ball_at(p, kk, t.min(p.t_ko)) } else { self.winner_at(p, kk, t) };
+        let b = if t < p.t_hs {
+            self.ball_at(p, kk, t.min(p.t_ko))
+        } else {
+            self.winner_at(p, kk, t)
+        };
         if kk == self.k { b.turn } else { roll + b.turn }
     }
 
@@ -374,6 +382,9 @@ impl Surfer {
             Item::Water => {
                 for w in self.st.waves(s.t) {
                     water::wave(pen, s.cam, &w.w, s.t, (s.t * 30.0).floor() as i64);
+                    if w.coconut {
+                        palm::afloat(s, pen, &w.w);
+                    }
                 }
                 lava::wave(s, pen);
                 if let Some(e) = &s.end {
@@ -410,7 +421,11 @@ impl Surfer {
             e.hand(s, pen);
         }
         let pose = self.st.pose(s.t);
-        if let Some(w) = self.st.wipe(s.t).filter(|_| s.end.is_none() && (pose.mode == 2 || pose.mode == 3)) {
+        if let Some(w) = self
+            .st
+            .wipe(s.t)
+            .filter(|_| s.end.is_none() && (pose.mode == 2 || pose.mode == 3))
+        {
             if front {
                 rider::wipeout(s, pen, w);
             }
@@ -461,7 +476,16 @@ impl Surfer {
             if let Some((t, at, _, hit)) = w.bonk {
                 let age = s.t - t;
                 if front && hit && (0.0..0.12).contains(&age) {
-                    ink::star(pen, s.px(at, 1.4), 12.0, 30.0 + 60.0 * age, 9, 0.2, [255.0, 214.0, 96.0], 0.55);
+                    ink::star(
+                        pen,
+                        s.px(at, 1.4),
+                        12.0,
+                        30.0 + 60.0 * age,
+                        9,
+                        0.2,
+                        [255.0, 214.0, 96.0],
+                        0.55,
+                    );
                 }
             }
         }

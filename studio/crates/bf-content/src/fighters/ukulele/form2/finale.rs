@@ -72,7 +72,11 @@ impl<'a> End<'a> {
     fn waves(&self) -> impl Iterator<Item = Wave> {
         let (beat, ko) = (self.g().beat, self.p.p_ko[self.k]);
         let t = self.t;
-        let all = if self.won() { swells(self.g(), self.p.show.t_solo) } else { Vec::new() };
+        let all = if self.won() {
+            swells(self.g(), self.p.show.t_solo)
+        } else {
+            Vec::new()
+        };
         all.into_iter()
             .map(move |ta| Wave {
                 kind: Kind::Nose,
@@ -91,7 +95,8 @@ impl<'a> End<'a> {
         let k = 1.0 - self.home();
         self.waves().fold(([0.0, 0.0], 0.0), |(d, h), w| {
             let far = w.split(q).0 - w.crest(self.t);
-            let push = 0.42 * dmath::exp(-(far / 1.1) * (far / 1.1)) - 0.12 * dmath::exp(-((far + 1.9) / 0.9) * ((far + 1.9) / 0.9));
+            let push = 0.42 * dmath::exp(-(far / 1.1) * (far / 1.1))
+                - 0.12 * dmath::exp(-((far + 1.9) / 0.9) * ((far + 1.9) / 0.9));
             (add(d, mul(w.at(1.0, 0.0), k * push)), h.max(k * w.over(self.t, q)))
         })
     }
@@ -165,7 +170,11 @@ impl<'a> End<'a> {
 
     /// The crab, wherever it is on the canvas; `apron` when it is outside the ropes.
     pub(super) fn crab(&self, s: &Scene<'_>, pen: &mut Pen<'_>, apron: bool) {
-        if self.won() { self.guest(s, pen, apron) } else { self.heir(s, pen, apron) }
+        if self.won() {
+            self.guest(s, pen, apron)
+        } else {
+            self.heir(s, pen, apron)
+        }
     }
 
     /// It comes to stand on the winner's board.
@@ -183,20 +192,44 @@ impl<'a> End<'a> {
         let inside = s.px([2.5, 0.5], 0.0);
         let on = from + 3.0 * beat;
         let off = g.t_glide - 0.4 * beat;
-        let run = |a: P2, b: P2, u: f64| (lerp(a.0, b.0, u), lerp(a.1, b.1, u) - 3.0 * dmath::sin(6.0 * PI * u).abs());
+        let run = |a: P2, b: P2, u: f64| {
+            (
+                lerp(a.0, b.0, u),
+                lerp(a.1, b.1, u) - 3.0 * dmath::sin(6.0 * PI * u).abs(),
+            )
+        };
         let (at, mood, left, out) = if self.t < from {
             (home, Mood::Looks, true, true)
         } else if self.t < from + 0.7 * beat {
-            (hop(home, inside, (self.t - from) / (0.7 * beat), 34.0), Mood::Runs, true, false)
+            (
+                hop(home, inside, (self.t - from) / (0.7 * beat), 34.0),
+                Mood::Runs,
+                true,
+                false,
+            )
         } else if self.t < on - 0.5 * beat {
             let u = (self.t - from - 0.7 * beat) / (1.8 * beat);
-            (run(inside, (nose.0 + 22.0, nose.1 + 12.0), u), Mood::Runs, inside.0 > nose.0, false)
+            (
+                run(inside, (nose.0 + 22.0, nose.1 + 12.0), u),
+                Mood::Runs,
+                inside.0 > nose.0,
+                false,
+            )
         } else if self.t < on {
             let u = (self.t - on + 0.5 * beat) / (0.5 * beat);
-            (hop((nose.0 + 22.0, nose.1 + 12.0), nose, u, 18.0), Mood::Looks, true, false)
+            (
+                hop((nose.0 + 22.0, nose.1 + 12.0), nose, u, 18.0),
+                Mood::Looks,
+                true,
+                false,
+            )
         } else if self.t < off {
             // (and it jumps a little with every crest)
-            let up = self.waves().map(|w| w.b(self.t)).filter(|b| (0.0..1.0).contains(b)).map(|b| 9.0 * 4.0 * b * (1.0 - b));
+            let up = self
+                .waves()
+                .map(|w| w.b(self.t))
+                .filter(|b| (0.0..1.0).contains(b))
+                .map(|b| 9.0 * 4.0 * b * (1.0 - b));
             ((nose.0, nose.1 - up.fold(0.0, f64::max)), Mood::Idle, false, false)
         } else {
             let u = ((self.t - off) / (g.t_rev - off)).clamp(0.0, 1.0);
@@ -262,29 +295,55 @@ impl<'a> End<'a> {
         if !apron {
             // the half with the tail falls to the left, and stays
             let nose = -90.0 + 68.0 * u;
-            let c = (foot.0 - 6.0 * u * z, foot.1 - 36.0 * z * (1.0 - u) + 8.0 * u * z - 0.3 * up);
-            pen.shadow((c.0 - 20.0 * u * z, c.1 + 8.0 * z), 20.0 * z * u + 8.0, 5.0 * z, 0.25 * u);
+            let c = (
+                foot.0 - 6.0 * u * z,
+                foot.1 - 36.0 * z * (1.0 - u) + 8.0 * u * z - 0.3 * up,
+            );
+            pen.shadow(
+                (c.0 - 20.0 * u * z, c.1 + 8.0 * z),
+                20.0 * z * u + 8.0,
+                5.0 * z,
+                0.25 * u,
+            );
             rider::half(pen, &Deck::at(c, &Stance { nose, ..standing }, z), false, z);
         }
         let (at, tilt, out) = self.drifts(s, on);
         if out == apron {
             // the half with the nose falls to the right, and does not
             let nose = lerp(-90.0, 200.0 - 180.0, u) + tilt;
-            let c = (
-                lerp(foot.0, at.0, u),
-                lerp(foot.1 - 36.0 * z, at.1, u) - up,
-            );
+            let c = (lerp(foot.0, at.0, u), lerp(foot.1 - 36.0 * z, at.1, u) - up);
             let d = Deck::at(c, &Stance { nose, ..standing }, z);
-            pen.shadow((c.0 + 20.0 * u * z, c.1 + 8.0 * z), 20.0 * z * u + 8.0, 5.0 * z, 0.25 * u);
+            pen.shadow(
+                (c.0 + 20.0 * u * z, c.1 + 8.0 * z),
+                20.0 * z * u + 8.0,
+                5.0 * z,
+                0.25 * u,
+            );
             rider::half(pen, &d, true, z);
             if self.t >= on {
                 let m = d.p(0.45, 0.0);
-                crab::crab(pen, (m.0, m.1 + 1.0), Mood::Idle, true, crab::SIZE * (1.0 - back), self.t);
+                crab::crab(
+                    pen,
+                    (m.0, m.1 + 1.0),
+                    Mood::Idle,
+                    true,
+                    crab::SIZE * (1.0 - back),
+                    self.t,
+                );
             }
         }
         let age = self.t - crack;
         if !apron && age < 0.12 {
-            star(pen, (foot.0, foot.1 - 36.0 * z), 10.0, 24.0 + 80.0 * age, 8, 0.3, [255.0, 222.0, 150.0], 0.55);
+            star(
+                pen,
+                (foot.0, foot.1 - 36.0 * z),
+                10.0,
+                24.0 + 80.0 * age,
+                8,
+                0.3,
+                [255.0, 222.0, 150.0],
+                0.55,
+            );
         }
     }
 
@@ -298,7 +357,11 @@ impl<'a> End<'a> {
         let [.., out] = breaks(self.g(), self.p.t_hs);
         let u = ((self.t - on - 0.1 * self.g().beat) / (out - on)).clamp(0.0, 1.0);
         let crest = self.last_one().map_or(to[1], |w| w.crest(self.t) + 0.1);
-        let q1 = if self.t < on { lies[1] } else { crest.clamp(lies[1], to[1]) };
+        let q1 = if self.t < on {
+            lies[1]
+        } else {
+            crest.clamp(lies[1], to[1])
+        };
         let q = [lerp(lies[0], to[0], u), q1];
         let high = self.last_one().map_or(0.0, |w| w.over(self.t, q));
         let c = s.px(q, 0.0);
@@ -325,7 +388,14 @@ impl<'a> End<'a> {
             if apron {
                 let c = s.px(q, 0.0);
                 let c = (c.0, c.1 - 3.0 * dmath::sin(8.0 * PI * u).abs());
-                crab::crab(pen, c, if u < 1.0 { Mood::Runs } else { Mood::Idle }, false, crab::SIZE, self.t);
+                crab::crab(
+                    pen,
+                    c,
+                    if u < 1.0 { Mood::Runs } else { Mood::Idle },
+                    false,
+                    crab::SIZE,
+                    self.t,
+                );
             }
             return;
         }
@@ -340,10 +410,17 @@ impl<'a> End<'a> {
         let (at, mood, out) = if self.t < from {
             (home, Mood::Looks, true)
         } else if self.t < from + 0.6 * beat {
-            (hop(home, inside, (self.t - from) / (0.6 * beat), 34.0), Mood::Runs, false)
+            (
+                hop(home, inside, (self.t - from) / (0.6 * beat), 34.0),
+                Mood::Runs,
+                false,
+            )
         } else {
             let u = ((self.t - from - 0.6 * beat) / (on - from - 0.6 * beat)).clamp(0.0, 1.0);
-            let c = (lerp(inside.0, goal.0, u), lerp(inside.1, goal.1, u) - 3.0 * dmath::sin(7.0 * PI * u).abs());
+            let c = (
+                lerp(inside.0, goal.0, u),
+                lerp(inside.1, goal.1, u) - 3.0 * dmath::sin(7.0 * PI * u).abs(),
+            );
             (c, Mood::Runs, false)
         };
         if out == apron {
@@ -373,10 +450,18 @@ pub(crate) fn part(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: [f64; 3], rot
     }
     let f = Fit::at(c).scaled(k).turned(rot);
     // a foot with its ankle
-    let m = f.line(&[(-7.0, -10.0), (-6.0, 0.0)], 7.0).or(&f.ell((1.0, 3.0), 11.0, 5.0, 0.0));
+    let m = f
+        .line(&[(-7.0, -10.0), (-6.0, 0.0)], 7.0)
+        .or(&f.ell((1.0, 3.0), 11.0, 5.0, 0.0));
     pen.obj(&m, PINK, Some(PLUM), (0, -2), 1);
     for i in 0..4 {
-        pen.obj(&f.ell((4.0 + 2.6 * f64::from(i), 5.0 - 0.9 * f64::from(i)), 2.0, 2.4, 0.0), PINK, None, (0, 0), 1);
+        pen.obj(
+            &f.ell((4.0 + 2.6 * f64::from(i), 5.0 - 0.9 * f64::from(i)), 2.0, 2.4, 0.0),
+            PINK,
+            None,
+            (0, 0),
+            1,
+        );
     }
     true
 }

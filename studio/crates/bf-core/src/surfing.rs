@@ -239,9 +239,23 @@ const STAGES: [[Part; 4]; 4] = [
     // thrown over
     [
         &[(-0.8, 0.0), (-0.6, 0.2), (-0.4, 0.7), (-0.15, 0.97)],
-        &[(-0.15, 0.97), (0.2, 1.04), (0.6, 0.96), (0.95, 0.7), (1.12, 0.3), (1.14, 0.05)],
+        &[
+            (-0.15, 0.97),
+            (0.2, 1.04),
+            (0.6, 0.96),
+            (0.95, 0.7),
+            (1.12, 0.3),
+            (1.14, 0.05),
+        ],
         &[(1.14, 0.05), (1.0, 0.32), (0.82, 0.62), (0.5, 0.82), (0.15, 0.82)],
-        &[(0.15, 0.82), (-0.12, 0.6), (-0.14, 0.3), (0.1, 0.08), (0.5, 0.0), (1.1, 0.0)],
+        &[
+            (0.15, 0.82),
+            (-0.12, 0.6),
+            (-0.14, 0.3),
+            (0.1, 0.08),
+            (0.5, 0.0),
+            (1.1, 0.0),
+        ],
     ],
     // broken
     [
@@ -265,7 +279,11 @@ fn spaced(part: Part) -> [(f64, f64); N] {
         let want = all * i as f64 / (N - 1) as f64;
         let j = far.partition_point(|&f| f < want - 1e-12).min(far.len() - 1);
         let was = if j == 0 { 0.0 } else { far[j - 1] };
-        let u = if far[j] > was { (want - was) / (far[j] - was) } else { 0.0 };
+        let u = if far[j] > was {
+            (want - was) / (far[j] - was)
+        } else {
+            0.0
+        };
         let (p, q) = (part[j], part[j + 1]);
         (p.0 + (q.0 - p.0) * u, p.1 + (q.1 - p.1) * u)
     })
@@ -475,9 +493,9 @@ impl Wave {
         }
         let u = (w - self.crest(t)) / width(c.h);
         let s = section(c.stage.min(1.0));
-        // (its back and its face; nothing rests on a lip)
+        // (its back, its top and its face; before it breaks its top is no lip yet, and nothing rests on a lip)
         let mut best = 0.0f64;
-        for part in [&s[0], &s[3]] {
+        for part in [&s[0], &s[1], &s[3]] {
             for q in part.windows(2) {
                 let (a, b) = (q[0], q[1]);
                 if (a.0 - u) * (b.0 - u) <= 0.0 && (b.0 - a.0).abs() > 1e-9 {
@@ -517,5 +535,91 @@ impl Wave {
         let w = clamp(self.crest(t) + k[2], -lim, lim);
         let v = clamp(v + self.way() * k[1], -lim, lim);
         (self.at(w, v), k[3], k[4])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wave(kind: Kind) -> Wave {
+        Wave {
+            kind,
+            ta: 4.0,
+            beat: 0.4,
+            ..Wave::default()
+        }
+    }
+
+    #[test]
+    fn a_wave_comes_in_stands_there_on_its_beat_and_runs_out() {
+        for kind in [Kind::Nose, Kind::Axe, Kind::Falls] {
+            let w = wave(kind);
+            assert!(w.tall(w.from()) < 12.0, "a swell first");
+            assert!((w.tall(w.ta) - kind.tall()).abs() < 1.0, "a wall when it is there");
+            assert!(w.tall(w.until()) < 1.0, "and gone");
+            // its foot is at the enemy on the beat
+            assert!((w.crest(w.ta) + FOOT).abs() < 1e-9);
+            // it only ever comes nearer
+            let mut last = f64::MIN;
+            let mut t = w.from();
+            while t < w.until() {
+                assert!(w.crest(t) >= last - 1e-9);
+                last = w.crest(t);
+                t += 0.01;
+            }
+        }
+    }
+
+    #[test]
+    fn its_cross_section_goes_smoothly_from_a_swell_to_foam() {
+        let mut s = 0.0;
+        while s <= 2.99 {
+            let (a, b) = (section(s), section(s + 0.01));
+            for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
+                assert!(
+                    (p.0 - q.0).abs() < 0.05 && (p.1 - q.1).abs() < 0.05,
+                    "a jump at stage {s}"
+                );
+            }
+            s += 0.01;
+        }
+    }
+
+    #[test]
+    fn the_rider_never_jumps_and_never_leaves_the_ring() {
+        for kind in [Kind::Nose, Kind::Axe, Kind::Falls] {
+            for aim in [[0.0, 0.0], [2.2, -2.2], [-1.4, 2.0]] {
+                for side in 0..2 {
+                    let w = Wave {
+                        side,
+                        aim,
+                        ..wave(kind)
+                    };
+                    let mut was = w.rider(w.ta - w.beat);
+                    let mut t = w.ta - w.beat;
+                    while t < w.ta + kind.over() * w.beat {
+                        t += 0.01;
+                        let r = w.rider(t);
+                        let far = dmath::hypot(r.p[0] - was.p[0], r.p[1] - was.p[1]);
+                        assert!(far < 0.25 && (r.z - was.z).abs() < 16.0, "{kind:?}: {far} at {t}");
+                        assert!(r.p[0].abs() < A && r.p[1].abs() < A);
+                        was = r;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_calm_swell_passes_under_everything_and_breaks_nowhere() {
+        let w = Wave {
+            calm: Some(30.0),
+            ..wave(Kind::Nose)
+        };
+        assert!(w.crest(w.from()) < -A - 1.0 && w.crest(w.until()) > A + 1.0);
+        assert!((w.over(w.ta, [0.0, 0.0]) - 30.0).abs() < 1.5);
+        assert!(w.over(w.ta, [2.5, 0.0]) < 1.0);
+        assert!((0..60).all(|i| w.cut(w.from() + f64::from(i) * 0.05, 1.0).stage == 0.0));
     }
 }

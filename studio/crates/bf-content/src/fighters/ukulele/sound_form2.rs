@@ -1,17 +1,15 @@
-//! UKULELE's part, form 2, THE JUMPING FLEA: MY DOG HAS FLEAS, the tune every ukulele is tuned to, as a fight.
+//! UKULELE's part, form 2, IT SURFS EVERYTHING: a wave a bar, and the ukulele strums what the water does.
 //!
-//! The standard attack is the tune, one open string a beat: G it leaps, C it bites, E the enemy's leg comes up (and the
-//! string is stopped, so the leg stands there in silence), A the enemy kicks itself. The tune never changes; the chords go on
-//! under it. Then a bar of strumming, every stroke where the picture has it. FETCH! takes the A away twice: where it belongs
-//! nothing happens and a nose goes into the ropes. FLEA CIRCUS puts the tune into circus trousers, and after a cannon the
-//! whole ring can hear there is one harmonic, a beat late: minus one. BLESS YOU plays it at half speed for a nose as big as a
-//! door, and leaves the last note out until nobody can stand it: the enemy plays it. All it won or lost with is the same four
-//! notes again ([`finale::plays`]).
+//! The larger the wave, the lower the note and the longer the silence before it lands: the small one is on its way in the
+//! strumming, the axe takes a rest in the air, and over the falls there is one low string, sixteen to the bar, louder and
+//! louder, then a beat of nothing at all, and all of it at once. A cymbal is water here and nothing else is. FACEPALM lets a
+//! string down four half steps and takes the band away until the coconuts have come; FLOOR IS LAVA has a riff, and the enemy
+//! has to play it itself while it is ridden; HANG TEN is a line of an old waltz-slow farewell from Hawaii, played tenderly and
+//! then as a surf band would, and its last note is when the enemy comes back down ([`moves`]).
 //!
 //! The band gives way ([`Dip`]) where a joke is a silence. Its own notes are as loud as the notes of a written tune times
-//! their gain ([`Desk::say`]); wood, iron, rope and powder go to the shared effects.
+//! their gain ([`Desk::say`]); water, wood, stone and drums go to the shared effects.
 
-use bf_core::event::Event;
 use bf_core::harmony::parse_chord;
 use bf_core::py::{py_max, round_nd};
 use bf_sound::SRF;
@@ -22,14 +20,17 @@ use bf_sound::synth;
 use bf_sound::traits::Played;
 use bf_sound::voice::engine2::play::Technique;
 
+mod moves;
 mod noises;
 mod strings;
 
+use super::look::form2::finale;
+use super::look::form2::story::Story;
 use strings::Four;
 
 /// The name the part's errors carry.
 const H: &str = "UKULELE";
-/// The open strings, G C E A: *my dog has fleas*.
+/// The open strings, G C E A.
 const GCEA: Four = [67.0, 60.0, 64.0, 69.0];
 /// How loud a note of its tune is on its bus over its loudest stretch of [`EAR`] seconds: 1 as a gain here.
 const NOTE: f64 = 0.062;
@@ -87,24 +88,6 @@ impl Dip {
         let down = ((t - self.a) / self.go.max(1e-6)).clamp(0.0, 1.0);
         let up = ((t - self.z) / self.back.max(1e-6)).clamp(0.0, 1.0);
         1.0 - (1.0 - self.to) * (down - up).max(0.0)
-    }
-}
-
-/// One of its specials: its events, when it began, and when it was over (or broken off, or the fight was).
-struct Special<'a> {
-    of: Vec<&'a Event>,
-    t0: f64,
-    end: f64,
-}
-
-impl Special<'_> {
-    fn at(&self, kind: &str) -> Option<f64> {
-        self.of.iter().find(|e| e.kind == kind).map(|e| e.t)
-    }
-
-    /// When the `n`th event of `kind` was.
-    fn nth(&self, kind: &str, n: usize) -> Option<f64> {
-        self.of.iter().filter(|e| e.kind == kind).nth(n).map(|e| e.t)
     }
 }
 
@@ -179,63 +162,72 @@ impl<'a, 'b> Desk<'a, 'b> {
         }))
     }
 
-    /// Its home chord with the hand on it (C 0003, or A minor 2000), and the one that leads there politely (F 2010, D minor
-    /// 2210): amen.
-    fn amen(&self) -> (Four, Four) {
-        let minor = self.ctx.harmony.scale.contains(&3) && !self.ctx.harmony.scale.contains(&4);
-        let held = |f: Four| [0, 1, 2, 3].map(|j| self.open[j] + f[j]);
-        if minor {
-            (held([2.0, 2.0, 1.0, 0.0]), held([2.0, 0.0, 0.0, 0.0]))
-        } else {
-            (held([2.0, 0.0, 1.0, 0.0]), held([0.0, 0.0, 0.0, 3.0]))
-        }
+    /// The tonic of the tune it knows (a major one: in a minor key, its relative's), as low as its lowest string lets the tune
+    /// go: a fourth under it.
+    fn tonic(&self) -> f64 {
+        let h = &self.ctx.harmony;
+        let minor = h.scale.contains(&3) && !h.scale.contains(&4);
+        let pc = (h.key_pc + if minor { 3 } else { 0 }).rem_euclid(12);
+        let from = self.open[1] as i32 + 5;
+        f64::from((from..from + 12).find(|m| m.rem_euclid(12) == pc).unwrap_or(from))
     }
 
-    /// Open string `j`, plucked.
-    fn string(&mut self, j: usize, t: f64, hard: f64, ring: f64, gain: f64) {
+    /// The string that has `midi` nearest to its open end.
+    fn on(&self, midi: f64) -> usize {
+        (0..4)
+            .filter(|&j| self.open[j] <= midi + 0.01)
+            .max_by(|&a, &b| self.open[a].total_cmp(&self.open[b]))
+            .unwrap_or(1)
+    }
+
+    /// One note, wherever the hand finds it.
+    fn note(&mut self, midi: f64, t: f64, hard: f64, ring: f64, gain: f64) {
         let how = if hard > 0.6 {
             Technique::Nails
         } else {
             Technique::Fingers
         };
-        let x = strings::pick(self.open[j], j, hard, ring, how, seed_at(t));
+        let x = strings::pick(midi, self.on(midi), hard, ring, how, seed_at(t));
         self.say(x, t, gain);
     }
 
-    /// The fourth note: the string, and the thumb on the wood under it.
-    fn fleas(&mut self, t: f64, ring: f64, gain: f64) {
-        self.string(3, t, 1.0, ring, gain);
-        self.fx(noises::knock(0.9, seed_at(t)), t, 0.30 * gain);
-    }
-
-    /// The fourth note as large as this instrument gets: all four strings and the flat of the hand.
-    fn all_four(&mut self, t: f64, ring: f64, gain: f64) {
-        let x = strings::roll(&self.open.clone(), 1.0, 0.011, false, ring, seed_at(t));
-        self.say(x, t, gain);
-        self.fx(noises::knock(1.0, seed_at(t)), t, 0.30 * gain);
-    }
-
-    fn chunk(&mut self, t: f64, gain: f64) -> Played {
+    /// A stroke down over the chord of the moment, `up` a stroke up.
+    fn stroke(&mut self, up: bool, t: f64, ring: f64, gain: f64) -> Played {
         let c = self.shape(t)?;
-        self.say(strings::chunk(&c, 0.95, seed_at(t)), t, 0.75 * gain);
-        self.fx(noises::knock(0.35, seed_at(t)), t, 0.16 * gain);
+        let (hard, gap, g) = if up { (0.6, 0.010, 0.62) } else { (0.85, 0.013, 0.95) };
+        self.say(strings::roll(&c, hard, gap, up, ring, seed_at(t)), t, g * gain);
         Ok(())
     }
 
-    /// One stroke of a strummed bar: 0 down, 1 up, 2 a chunk, 3 the hand lies on the strings.
-    fn stroke(&mut self, kind: i64, t: f64, ring: f64, gain: f64) -> Played {
-        let c = self.shape(t)?;
-        match kind {
-            0 => self.say(strings::roll(&c, 0.85, 0.013, false, ring, seed_at(t)), t, 0.95 * gain),
-            1 => self.say(
-                strings::roll(&c, 0.6, 0.010, true, 0.7 * ring, seed_at(t)),
-                t,
-                0.62 * gain,
-            ),
-            2 => self.chunk(t, 0.9 * gain)?,
-            _ => {}
+    /// Four fingers one after another over the strings: a stroke as wide as it gets.
+    fn fan(&mut self, c: &Four, t: f64, ring: f64, gain: f64) {
+        let mut x = Vec::new();
+        for i in 0..4u32 {
+            let y = strings::roll(
+                c,
+                0.7 + 0.1 * f64::from(i),
+                0.006,
+                false,
+                ring,
+                seed_at(t) + u64::from(i),
+            );
+            strings::add(&mut x, &y, 0.018 * f64::from(i), 0.45 + 0.18 * f64::from(i));
         }
-        Ok(())
+        self.say(x, t, gain);
+    }
+
+    fn chunk(&mut self, c: &Four, t: f64, gain: f64) {
+        self.say(strings::chunk(c, 0.95, seed_at(t)), t, 0.75 * gain);
+        self.fx(noises::knock(0.35, seed_at(t)), t, 0.16 * gain);
+    }
+
+    /// The bass under it, an octave and more below its lowest string.
+    fn bass(&mut self, midi: f64, t: f64, secs: f64, gain: f64) {
+        let mut m = midi;
+        while m > 45.0 {
+            m -= 12.0;
+        }
+        self.fx(synth::bass(m, secs), t, 0.16 * gain);
     }
 
     /// The note `midi` in the enemy's own voice, in the octave its instrument has it in.
@@ -281,69 +273,242 @@ fn within(m: f64, (lo, hi): (i32, i32)) -> f64 {
         .fold(m, |best, by| if out(m + by) < out(best) - 1e-9 { m + by } else { best })
 }
 
-/// What it did in the fight, in order.
-fn mine<'a>(ctx: &'a MusicCtx, k: usize) -> Vec<&'a Event> {
-    ctx.rec
-        .events
-        .iter()
-        .take_while(|e| e.t <= ctx.show.t_ko + 0.01)
-        .filter(|e| {
-            e.who() == Some(k)
-                && ["uk_", "ukf_", "ukc_", "ukb_"].iter().any(|p| e.kind.starts_with(p))
-                && e.kind != "uk_pose"
-        })
-        .collect()
+/// Everything it did, up to the K.O.
+fn story(ctx: &MusicCtx, k: usize) -> Story {
+    Story::of(ctx.rec, k).closed(ctx.show.t_ko)
 }
 
-/// Its specials, each with its own events.
-fn specials<'a>(mine: &[&'a Event], t_ko: f64) -> Vec<Special<'a>> {
-    let mut all: Vec<Special> = Vec::new();
-    for e in mine {
-        let Some((_, what)) = e.kind.split_once('_') else {
-            continue;
-        };
-        if e.kind.starts_with("uk_") {
-            continue;
-        }
-        if what == "start" {
-            all.push(Special {
-                of: Vec::new(),
-                t0: e.t,
-                end: t_ko,
-            });
-        }
-        if let Some(s) = all.last_mut() {
-            s.of.push(e);
-            if what == "end" {
-                s.end = e.t.min(t_ko);
-            }
-        }
+// ------------------------------------------------------------------ the fight
+
+/// Its part from FIGHT! to the K.O.
+pub(super) fn play(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played {
+    let s = story(ctx, k);
+    let mut d = Desk::new(ctx, mix, k, bus);
+    d.over = ctx.show.t_ko;
+    for w in &s.surfs {
+        moves::wave(&mut d, w)?;
+    }
+    for w in &s.wipes {
+        moves::wipeout(&mut d, w);
+    }
+    for p in &s.palms {
+        moves::palm(&mut d, p)?;
+    }
+    for l in &s.lavas {
+        moves::lava(&mut d, l)?;
+    }
+    if let Some(t) = &s.tube {
+        moves::tube(&mut d, t)?;
+    }
+    Ok(())
+}
+
+/// The band's silences, and what the enemy's own instrument has to play in them.
+pub(super) fn give_way(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played {
+    let s = story(ctx, k);
+    let mut d = Desk::new(ctx, mix, k, bus);
+    let t_ko = ctx.show.t_ko;
+    let dips: Vec<Dip> = moves::silences(&s)
+        .into_iter()
+        .filter(|x| x.a < t_ko)
+        .map(|x| Dip { z: x.z.min(t_ko), ..x })
+        .collect();
+    d.hush(&dips);
+    d.over = t_ko;
+    for l in &s.lavas {
+        moves::ridden(&mut d, l)?;
+    }
+    if let Some(t) = &s.tube {
+        moves::slides_off(&mut d, t)?;
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ before and after
+
+/// The tune of HANG TEN, in half steps from its tonic: (beat, how far, how long).
+type Line = [(f64, f64, f64)];
+/// Its first line, two bars; and its last, a bar, whose end is the tonic on the next one.
+const FIRST: [&Line; 2] = [
+    &[(0.0, -3.0, 1.0), (1.0, 0.0, 1.0), (2.0, 5.0, 1.0), (3.0, -3.0, 1.0)],
+    &[(0.0, -5.0, 1.0), (1.0, 0.0, 1.0), (2.0, 4.0, 2.0)],
+];
+const LAST: &Line = &[
+    (0.0, -1.0, 1.0),
+    (1.0, 0.0, 1.0),
+    (2.0, 4.0, 0.5),
+    (2.5, 2.0, 0.5),
+    (3.0, -1.0, 1.0),
+];
+
+/// Its name on the card: all four strings at once, and the water it comes on.
+pub(super) fn title_blast(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str, t: f64) -> Played {
+    let mut d = Desk::new(ctx, mix, k, bus);
+    // (a frame late: the video loops from a quiet end to here, and a pop on its first sample is a step)
+    let t = t + 0.03;
+    let c = d.open;
+    d.fan(&c, t, 0.9, 1.35);
+    d.fx(noises::knock(0.9, 1), t, 0.3);
+    d.fx(noises::breaks(0.45, 2), t + 0.02, 0.34);
+    d.say(strings::roll(&c, 0.6, 0.008, true, 0.3, 2), t + 0.5 * d.beat, 0.6);
+    Ok(())
+}
+
+/// 3, 2, 1, FIGHT: it paddles.
+pub(super) fn count_in(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played {
+    let mut d = Desk::new(ctx, mix, k, bus);
+    let beat = d.beat;
+    for (j, (t, _)) in ctx.show.grid.count.iter().take(3).enumerate() {
+        let g = 0.8 + 0.1 * j as f64;
+        d.stroke(false, *t, 0.45 * beat, g)?;
+        d.stroke(true, *t + 0.5 * beat, 0.4 * beat, g)?;
+        d.fx(noises::spray(0.16, 20 + j as u64), *t, 0.10 * g);
+    }
+    Ok(())
+}
+
+/// It lost: the tune's last line, and the board breaks before the end of it. Then the crab gets on one half: one tap, one note.
+pub(super) fn fall_apart(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
+    let t = ctx.show.t_hs;
+    let mut d = Desk::new(ctx, mix, k, "solo");
+    let [crack, lie, on, out] = finale::breaks(&ctx.show.grid, t);
+    let home = d.tonic();
+    d.fx(noises::breaks(0.6, 61), t, 0.5);
+    d.note(home, t, 0.5, 0.45 * d.beat, 0.9);
+    let x = strings::upto(
+        strings::pick(home - 1.0, d.on(home - 1.0), 0.5, 1.2, Technique::Fingers, 62),
+        crack - t - 0.5 * d.beat,
+        0.01,
+    );
+    d.say(x, t + 0.5 * d.beat, 0.9);
+    d.fx(noises::creak(0.8 * d.beat, 63), crack - 0.8 * d.beat, 0.22);
+    d.fx(noises::snap(64), crack, 0.8);
+    d.fx(noises::knock(0.9, 65), lie, 0.4);
+    d.fx(noises::knock(0.6, 66), lie + 0.12, 0.26);
+    d.fx(noises::nail(67), on, 0.4);
+    d.say(strings::harmonic(home, d.on(home), 0.5, 1.2 * d.beat), on, 0.6);
+    d.fx(noises::surge(0.9 * d.beat, 0.1, 68), on + 0.2, 0.10);
+    d.fx(noises::breaks(0.0, 69), out, 0.16);
+    Ok(())
+}
+
+/// It won: its open strings on its name, slowly, one after another.
+pub(super) fn stinger(ctx: &MusicCtx, mix: &mut Mix, k: usize, tw: f64) -> Played {
+    let mut d = Desk::new(ctx, mix, k, "solo");
+    let c = d.open;
+    d.say(strings::roll(&c, 0.9, 0.05, false, 1.3, 64), tw, 1.4);
+    d.fx(noises::knock(0.6, 65), tw, 0.18);
+    Ok(())
+}
+
+/// What it plays for the evening, bar after bar: the first line, as long as there is time, and the last.
+fn evening(bars: usize) -> Vec<(f64, f64, f64)> {
+    let mut all = Vec::new();
+    for n in 0..bars {
+        let row = if n + 1 == bars { LAST } else { FIRST[n % 2] };
+        all.extend(row.iter().map(|&(b, by, long)| (4.0 * n as f64 + b, by, long)));
+    }
+    if bars > 0 {
+        all.push((4.0 * bars as f64, 0.0, 3.0));
     }
     all
 }
 
-// ------------------------------------------------------------------ the fight
-pub(super) fn play(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _bus: &str) -> Played {
+/// It has won, and there is a swell a bar left in the sea, and one tune.
+pub(super) fn solo(ctx: &MusicCtx, mix: &mut Mix, k: usize, t0: f64) -> Played {
+    let mut d = Desk::new(ctx, mix, k, "solo");
+    let grid = &ctx.show.grid;
+    let beat = d.beat;
+    let bars = ((grid.t_reassemble - t0) / grid.bar + 0.01).floor().max(0.0) as usize;
+    let home = d.tonic();
+    for (b, by, long) in evening(bars) {
+        let t = t0 + b * beat;
+        d.note(home + by, t, 0.62, (0.97 * long * beat).min(1.4), 1.45);
+        if b % 4.0 == 0.0 {
+            // (a low string under every bar, and all of them under the last note)
+            let low = if by == 0.0 { home } else { home + 5.0 };
+            d.bass(low, t, 1.6 * beat, 0.6);
+        }
+    }
+    if bars > 0 {
+        let c = d.open;
+        d.say(
+            strings::roll(&c, 0.6, 0.06, false, 1.4, 71),
+            t0 + bars as f64 * grid.bar,
+            1.0,
+        );
+    }
+    for (n, t) in finale::swells(grid, t0).into_iter().enumerate() {
+        d.fx(noises::surge(1.2 * beat, 0.25, 72 + n as u64), t - 1.1 * beat, 0.13);
+        d.fx(noises::breaks(0.05, 82 + n as u64), t + 0.1 * beat, 0.10);
+    }
     Ok(())
 }
-pub(super) fn give_way(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _bus: &str) -> Played {
+
+/// Its pieces fly home up the strings.
+pub(super) fn reassemble(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
+    let mut d = Desk::new(ctx, mix, k, "solo");
+    let grid = &ctx.show.grid;
+    let run = [1, 2, 0, 3]
+        .into_iter()
+        .map(|j| (j, 0.0))
+        .chain([1, 2, 0, 3].into_iter().map(|j| (j, 12.0)));
+    for (i, (j, up)) in run.enumerate() {
+        let t = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * i as f64 / 8.0);
+        let x = strings::pick(d.open[j] + up, j, 0.7, 0.2, Technique::Nails, 110 + i as u64);
+        d.say(x, t, 0.75);
+    }
+    d.fx(noises::knock(0.5, 120), grid.t_glide, 0.2);
     Ok(())
 }
-pub(super) fn title_blast(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _bus: &str, _t: f64) -> Played {
-    Ok(())
-}
-pub(super) fn count_in(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _bus: &str) -> Played {
-    Ok(())
-}
-pub(super) fn fall_apart(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize) -> Played {
-    Ok(())
-}
-pub(super) fn stinger(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _tw: f64) -> Played {
-    Ok(())
-}
-pub(super) fn solo(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize, _t0: f64) -> Played {
-    Ok(())
-}
-pub(super) fn reassemble(_ctx: &MusicCtx, _mix: &mut Mix, _k: usize) -> Played {
-    Ok(())
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_tuned_to_the_fights_key_by_as_little_as_it_can() {
+        assert_eq!(tuning(0, false), 0);
+        assert_eq!(tuning(9, true), 0);
+        assert_eq!((tuning(2, false), tuning(11, false)), (2, -1));
+        for key in 0..12 {
+            for minor in [false, true] {
+                let by = tuning(key, minor);
+                assert!((-5..=6).contains(&by), "{key} {minor}: {by}");
+                let home = if minor { 9 } else { 0 };
+                assert_eq!((home + by).rem_euclid(12), key);
+            }
+        }
+    }
+
+    #[test]
+    fn the_enemy_plays_it_where_its_instrument_can() {
+        assert_eq!(within(69.0, (60, 90)), 69.0);
+        assert_eq!(within(69.0, (28, 50)), 45.0);
+        assert_eq!(within(69.0, (74, 100)), 81.0);
+    }
+
+    #[test]
+    fn a_silence_is_there_until_the_blow() {
+        let d = Dip::before(10.0, 10.4, 0.1);
+        assert!((d.gain(9.99) - 1.0).abs() < 1e-9);
+        assert!((d.gain(10.2) - 0.1).abs() < 1e-9);
+        assert!((d.gain(10.43) - 1.0).abs() < 1e-9);
+    }
+
+    /// However long the evening is, it ends with the last line, on the tonic, where the next bar begins.
+    #[test]
+    fn the_evening_ends_on_its_last_note() {
+        assert!(evening(0).is_empty());
+        for bars in 1..=5 {
+            let e = evening(bars);
+            assert_eq!(e.last().copied(), Some((4.0 * bars as f64, 0.0, 3.0)));
+            let last: Vec<f64> = e[e.len() - 6..].iter().map(|n| n.1).collect();
+            assert_eq!(last, [-1.0, 0.0, 4.0, 2.0, -1.0, 0.0]);
+            assert!(
+                e.windows(2).all(|w| (w[0].0 + w[0].2 - w[1].0).abs() < 1e-9),
+                "no holes"
+            );
+        }
+    }
 }

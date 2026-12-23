@@ -2,10 +2,10 @@
 //! up at the middle one, and is in its shell a beat before the big one. And it has a story of its own: it finds what is left of
 //! the Ukulele's burnt board, and learns to surf.
 
-use bf_core::dmath::{self, PI, TAU};
+use bf_core::dmath::{self, PI};
 use bf_core::surfing::Kind;
 
-use super::ink::{Fit, INK, KOA, KOA_D, KOA_L, Mask, P2, Pen, W2, lerp, ss, sprite};
+use super::ink::{Fit, INK, KOA, KOA_D, KOA_L, Mask, P2, Pen, W2, lerp, sprite, ss};
 use super::scene::Scene;
 use super::water::{FOAM, FOAM_D};
 
@@ -109,7 +109,14 @@ pub(super) fn apron(s: &Scene<'_>, pen: &mut Pen<'_>) {
             // the floor is lava for it too: up and down the apron
             let x = dmath::sin(1.7 * b);
             c = s.px([HOME[0], HOME[1] - 0.9 * x], 0.0);
-            crab(pen, (c.0, c.1 - hop(2.0 * b)), Mood::Runs, dmath::cos(1.7 * b) < 0.0, SIZE, t);
+            crab(
+                pen,
+                (c.0, c.1 - hop(2.0 * b)),
+                Mood::Runs,
+                dmath::cos(1.7 * b) < 0.0,
+                SIZE,
+                t,
+            );
             return;
         }
         if (8.2..9.0).contains(&b) {
@@ -127,10 +134,18 @@ pub(super) fn apron(s: &Scene<'_>, pen: &mut Pen<'_>) {
     }
     if let Some(d) = st.palm(t).filter(|d| t < d.end) {
         let b = (t - d.t0) / d.beat;
-        mood = if (2.9..4.6).contains(&b) { Mood::Hides } else { Mood::Looks };
+        mood = if (2.9..4.6).contains(&b) {
+            Mood::Hides
+        } else {
+            Mood::Looks
+        };
     }
     // the next wave, by its size
-    if let Some(w) = st.surfs.iter().find(|w| t < w.w.ta + (w.w.kind.over() + 0.4) * beat && t > w.w.ta - 1.9 * beat) {
+    if let Some(w) = st
+        .surfs
+        .iter()
+        .find(|w| t < w.w.ta + (w.w.kind.over() + 0.4) * beat && t > w.w.ta - 1.9 * beat)
+    {
         let b = w.w.b(t);
         match w.w.kind {
             Kind::Nose => {}
@@ -143,7 +158,11 @@ pub(super) fn apron(s: &Scene<'_>, pen: &mut Pen<'_>) {
             // it has its own small wave now, over the apron, and gets better at it
             let u = ss(w.w.kind.blow() + 0.2, w.w.kind.blow() + 1.6, b);
             let k = 4.0 * u * (1.0 - u);
-            let n = st.surfs.iter().filter(|x| x.w.ta <= w.w.ta && st.lavas.iter().any(|d| x.w.ta > d.end)).count();
+            let n = st
+                .surfs
+                .iter()
+                .filter(|x| x.w.ta <= w.w.ta && st.lavas.iter().any(|d| x.w.ta > d.end))
+                .count();
             let steady = 1.0 / (1.0 + 0.6 * n as f64);
             c.1 -= 9.0 * k;
             if k > 0.05 {
@@ -204,9 +223,4 @@ pub(super) fn track(pen: &mut Pen<'_>, pts: &[P2], w: f64) {
         let k = 1.0 - i as f64 / n;
         pen.put(&Mask::line(ab, w * k), if i % 3 == 2 { FOAM_D } else { FOAM });
     }
-}
-
-/// A slow wobble, for whoever stands on something that floats.
-pub(super) fn bob(t: f64, beat: f64) -> f64 {
-    dmath::sin(TAU * t / (2.0 * beat))
 }

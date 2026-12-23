@@ -6,7 +6,7 @@ use bf_core::dmath::{self, PI, TAU};
 use super::ink::{
     CREAM, Fit, INK, KOA, KOA_D, KOA_L, Mask, P2, PINK, PLUM, Pen, RIM, WHITE, lerp, lerp_p, rnd, spring, sprite, ss,
 };
-use super::scene::{Scene, norm, on_screen, sub, was};
+use super::scene::{Scene, norm, on_screen, sub};
 use super::story::{Story, last};
 use super::water::{FOAM, FOAM_D};
 
@@ -124,7 +124,11 @@ pub(super) fn stance(s: &Scene<'_>, t: f64) -> Stance {
         let now = rides(w, t);
         let u = ss(a, a + 0.32 * beat, t);
         // (three frames from its belly to its feet)
-        return if u < 1.0 { Stance::between(&paddles(s, a), &now, u) } else { now };
+        return if u < 1.0 {
+            Stance::between(&paddles(s, a), &now, u)
+        } else {
+            now
+        };
     }
     let now = paddles(s, t);
     match last(&st.surfs, t, |w| w.on().1).filter(|w| !w.empty && w.w.fell.is_none()) {
@@ -156,7 +160,10 @@ impl Deck {
         let flat = 0.35 + 0.65 * dmath::cos(r).abs();
         Deck {
             c,
-            l: (co * long * dmath::cos(p).abs().max(0.35), si * long * 0.86 * dmath::cos(p).abs().max(0.35)),
+            l: (
+                co * long * dmath::cos(p).abs().max(0.35),
+                si * long * 0.86 * dmath::cos(p).abs().max(0.35),
+            ),
             w: (-si * WIDE * z * flat, co * WIDE * z * 0.86 * flat),
             up: (lift, tilt),
         }
@@ -197,16 +204,29 @@ pub(super) fn board(pen: &mut Pen<'_>, d: &Deck, st: &Stance, z: f64) {
     pen.put(&Mask::poly(&d.plan(-0.96, 0.96, 0.62)), KOA_L);
     // a darker streak of the wood, and the pale stringer
     pen.put(&Mask::line(&[d.p(-0.8, 0.5), d.p(0.5, 0.42)], 1.2).and(&whole), KOA_D);
-    pen.put(&Mask::line(&[d.p(-0.94, 0.0), d.p(0.94, 0.0)], 1.7 * z).and(&whole), CREAM);
+    pen.put(
+        &Mask::line(&[d.p(-0.94, 0.0), d.p(0.94, 0.0)], 1.7 * z).and(&whole),
+        CREAM,
+    );
     if burnt {
         let ember = |u: f64, v: f64| Mask::ell(d.p(u, v), 3.0 * z, 2.4 * z, 0.0);
-        for (u, v) in [(0.95, 0.0), (0.9, 0.6), (0.9, -0.6), (-0.95, 0.0), (-0.9, 0.6), (-0.9, -0.6)] {
+        for (u, v) in [
+            (0.95, 0.0),
+            (0.9, 0.6),
+            (0.9, -0.6),
+            (-0.95, 0.0),
+            (-0.9, 0.6),
+            (-0.9, -0.6),
+        ] {
             pen.put(&ember(u, v).and(&rail), [36.0, 22.0, 20.0]);
         }
         return;
     }
     pen.put(&Mask::poly(&d.plan(0.66, 1.0, 1.0)), PINK);
-    pen.put(&Mask::line(&[d.p(0.66, 0.9), d.p(0.66, -0.9)], 1.5 * z).and(&whole), WHITE);
+    pen.put(
+        &Mask::line(&[d.p(0.66, 0.9), d.p(0.66, -0.9)], 1.5 * z).and(&whole),
+        WHITE,
+    );
     pen.put(&Mask::poly(&d.plan(-0.78, -0.62, 1.0)), PINK);
 }
 
@@ -226,13 +246,25 @@ pub(super) fn half(pen: &mut Pen<'_>, d: &Deck, nose: bool, z: f64) {
     let whole = Mask::poly(&d.plan(-1.0, 1.0, 1.0)).and(&mine);
     let low: Vec<P2> = d.plan(-1.0, 1.0, 1.0).iter().map(|p| (p.0, p.1 + 3.0 * z)).collect();
     let under: Vec<P2> = side.iter().map(|p| (p.0, p.1 + 3.0 * z)).collect();
-    pen.obj(&Mask::poly(&low).and(&Mask::poly(&under)).or(&whole), RIM, None, (0, 0), 1);
+    pen.obj(
+        &Mask::poly(&low).and(&Mask::poly(&under)).or(&whole),
+        RIM,
+        None,
+        (0, 0),
+        1,
+    );
     pen.put(&whole, KOA);
     pen.put(&Mask::poly(&d.plan(-0.96, 0.96, 0.62)).and(&whole), KOA_L);
-    pen.put(&Mask::line(&[d.p(-0.94, 0.0), d.p(0.94, 0.0)], 1.7 * z).and(&whole), CREAM);
+    pen.put(
+        &Mask::line(&[d.p(-0.94, 0.0), d.p(0.94, 0.0)], 1.7 * z).and(&whole),
+        CREAM,
+    );
     if nose {
         pen.put(&Mask::poly(&d.plan(0.66, 1.0, 1.0)), PINK);
-        pen.put(&Mask::line(&[d.p(0.66, 0.9), d.p(0.66, -0.9)], 1.5 * z).and(&whole), WHITE);
+        pen.put(
+            &Mask::line(&[d.p(0.66, 0.9), d.p(0.66, -0.9)], 1.5 * z).and(&whole),
+            WHITE,
+        );
     } else {
         pen.put(&Mask::poly(&d.plan(-0.78, -0.62, 1.0)), PINK);
     }
@@ -246,10 +278,8 @@ fn feet(pen: &mut Pen<'_>, d: &Deck, st: &Stance, c: P2, z: f64, t: f64) {
         let one = (t * 9.3).rem_euclid(1.0) < 0.5;
         let at = d.p(-0.95, 0.0);
         let left = d.l.0 > 0.0;
-        sprite(if one { "feet_kick_1" } else { "feet_kick_2" }).draw(
-            pen,
-            &Fit::at((at.0, at.1 - 3.0 * z)).scaled(0.82 * z).mirrored(left),
-        );
+        sprite(if one { "feet_kick_1" } else { "feet_kick_2" })
+            .draw(pen, &Fit::at((at.0, at.1 - 3.0 * z)).scaled(0.82 * z).mirrored(left));
         // and what they throw up
         for i in 0..5u64 {
             let g = (t * 5.0 + i as f64 * 0.21).rem_euclid(1.0);
@@ -260,7 +290,10 @@ fn feet(pen: &mut Pen<'_>, d: &Deck, st: &Stance, c: P2, z: f64, t: f64) {
                 at.0 + back.0 * far - back.1 * far * s,
                 at.1 + back.1 * far + back.0 * far * s - 26.0 * g * (1.0 - g),
             );
-            pen.put(&Mask::ell(q, 2.4 * (1.0 - 0.6 * g) * z, 2.2 * (1.0 - 0.6 * g) * z, 0.0), FOAM);
+            pen.put(
+                &Mask::ell(q, 2.4 * (1.0 - 0.6 * g) * z, 2.2 * (1.0 - 0.6 * g) * z, 0.0),
+                FOAM,
+            );
         }
         return;
     }
@@ -279,7 +312,10 @@ fn feet(pen: &mut Pen<'_>, d: &Deck, st: &Stance, c: P2, z: f64, t: f64) {
     if gap > 0.0 {
         for x in [-8.0, 8.0] {
             let hip = (c.0 + 0.8 * x * z, c.1 + 18.0 * z);
-            let ankle = (at.0 + (x - 3.0) * z * dmath::cos(th), at.1 - 5.0 * z + x * z * dmath::sin(th));
+            let ankle = (
+                at.0 + (x - 3.0) * z * dmath::cos(th),
+                at.1 - 5.0 * z + x * z * dmath::sin(th),
+            );
             let m = Mask::line(&[hip, ankle], 6.0 * z);
             pen.obj(&m, PINK, Some(PLUM), (-1, 0), 1);
         }
@@ -330,7 +366,13 @@ pub(super) fn behind(s: &Scene<'_>, pen: &mut Pen<'_>, st: &Stance) {
     let (c, z) = (s.me_px(), s.size(s.me));
     let d = deck_under(c, st, z);
     if st.left > 0.9 {
-        leash(pen, (c.0 - 9.0 * z, c.1 + (SEAT - 5.0) * z), d.p(-0.9, 0.0), 9.0 * z, s.t);
+        leash(
+            pen,
+            (c.0 - 9.0 * z, c.1 + (SEAT - 5.0) * z),
+            d.p(-0.9, 0.0),
+            9.0 * z,
+            s.t,
+        );
     }
     if st.kick < 0.5 {
         spray(s, pen, &d, z);
@@ -386,7 +428,10 @@ fn spray(s: &Scene<'_>, pen: &mut Pen<'_>, d: &Deck, z: f64) {
         let (co, si) = (dmath::cos(g), dmath::sin(g));
         let dir = (nx * co - ux * si, ny * co - uy * si);
         let q = (tail.0 + dir.0 * far, tail.1 + dir.1 * far - 0.35 * far);
-        pen.put(&Mask::ell(q, 1.9 * z, 1.9 * z, 0.0), if i % 3 == 0 { FOAM_D } else { FOAM });
+        pen.put(
+            &Mask::ell(q, 1.9 * z, 1.9 * z, 0.0),
+            if i % 3 == 0 { FOAM_D } else { FOAM },
+        );
     }
 }
 
@@ -401,7 +446,10 @@ pub(super) fn tumble(b: f64, side: f64) -> (P2, f64, f64, f64) {
         lerp(at[i - 1], at[i], ss(T[i - 1], T[i], b))
     };
     (
-        (side * key([0.0, 5.0, 16.0, 18.0, 18.0, 14.0, 0.0]), key([20.0, 26.0, 22.0, -4.0, -12.0, 0.0, 14.0])),
+        (
+            side * key([0.0, 5.0, 16.0, 18.0, 18.0, 14.0, 0.0]),
+            key([20.0, 26.0, 22.0, -4.0, -12.0, 0.0, 14.0]),
+        ),
         side * key([0.0, 0.5, 1.75, PI, PI, TAU, TAU]),
         key([1.0, 1.0, 0.95, 1.25, 1.1, 1.0, 1.0]),
         key([1.0, 1.0, 1.05, 0.7, 0.8, 1.0, 1.0]),
@@ -426,7 +474,10 @@ pub(super) fn loose(s: &Scene<'_>, w: &super::story::Wipe, t: f64) -> Option<(P2
         // it shoots up on its leash, and takes its time
         let u = ss(up, up + 0.45 * s.beat, t);
         let v = ss(up + 0.3 * s.beat, drop, t);
-        let c = (lerp(from.0, hang.0, v), lerp(from.1, hang.1, u) + 3.0 * dmath::sin(9.0 * t));
+        let c = (
+            lerp(from.0, hang.0, v),
+            lerp(from.1, hang.1, u) + 3.0 * dmath::sin(9.0 * t),
+        );
         return Some((c, 3.2 * u * PI, 1.0));
     }
     if t < w.land {
@@ -437,7 +488,10 @@ pub(super) fn loose(s: &Scene<'_>, w: &super::story::Wipe, t: f64) -> Option<(P2
     let age = t - w.land;
     let u = ss(0.28, 0.5, age);
     let side = if land.0 > from.0 { 1.0 } else { -1.0 };
-    let c = (land.0 + side * 26.0 * u, land.1 + 26.0 * u - 6.0 * spring(age, 7.0, 9.0));
+    let c = (
+        land.0 + side * 26.0 * u,
+        land.1 + 26.0 * u - 6.0 * spring(age, 7.0, 9.0),
+    );
     Some((c, 3.5 * PI + 0.5 * PI * u, 1.0))
 }
 
@@ -450,7 +504,8 @@ pub(super) fn wipeout(s: &Scene<'_>, pen: &mut Pen<'_>, w: &super::story::Wipe) 
     if (0.85..1.45).contains(&b) {
         // only two soles stick out
         let one = (s.t * 8.0).rem_euclid(1.0) < 0.5;
-        sprite(if one { "feet_kick_1" } else { "feet_kick_2" }).draw(pen, &Fit::at((foot.0, foot.1 - 20.0 * z)).scaled(z));
+        sprite(if one { "feet_kick_1" } else { "feet_kick_2" })
+            .draw(pen, &Fit::at((foot.0, foot.1 - 20.0 * z)).scaled(z));
     }
     let cap = ss(1.4, 1.6, b) * (1.0 - ss(2.3, 2.5, b));
     if cap > 0.0 {

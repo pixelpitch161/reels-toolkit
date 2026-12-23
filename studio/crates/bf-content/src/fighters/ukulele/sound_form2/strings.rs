@@ -1,5 +1,5 @@
-//! The flea's ukulele as its player's hands sound it (U6, the instrument its voice plays under Composed): one string,
-//! four of them rolled, a chunk, a tremolo, a harmonic, a string going slack.
+//! Its ukulele as its player's hands sound it (U6, the instrument its voice plays under Composed): one string, four of them
+//! rolled, a chunk, a tremolo, a harmonic, a string let down or pulled up.
 //!
 //! Every function gives mono samples at [`SRF`] that start and end in silence; the same call gives the same samples.
 
@@ -97,7 +97,7 @@ pub(super) fn chunk(chord: &Four, hard: f64, variant: u64) -> Vec<f64> {
     x
 }
 
-/// A palm-damped string, as one paw of five plays it.
+/// A palm-damped string.
 pub(super) fn muted(midi: f64, j: usize, hard: f64, variant: u64) -> Vec<f64> {
     let play = Play {
         mute: Mute::Muted,
@@ -108,8 +108,8 @@ pub(super) fn muted(midi: f64, j: usize, hard: f64, variant: u64) -> Vec<f64> {
     sounded(&play, 0.3, variant)
 }
 
-/// String `j` picked down and up as fast as a finger goes for `secs`, from `soft` to `hard`, and then a hand on it: the only way
-/// this small thing holds a note.
+/// String `j` picked down and up, `every` so many seconds, for `secs`, from `soft` to `hard`, and then a hand on it: the only
+/// way this small thing holds a note.
 pub(super) fn tremolo(midi: f64, j: usize, secs: f64, every: f64, soft: f64, hard: f64, variant: u64) -> Vec<f64> {
     let n = (secs / every).round().max(1.0) as usize;
     let mut x = Vec::new();
@@ -133,8 +133,8 @@ pub(super) fn harmonic(midi: f64, j: usize, hard: f64, ring: f64) -> Vec<f64> {
     sounded(&play, ring + 0.3, 5)
 }
 
-/// The peg slips: string `j` sinks by `steps` half steps over `over` seconds, and lies there.
-pub(super) fn slack(midi: f64, j: usize, hard: f64, wait: f64, over: f64, steps: f64) -> Vec<f64> {
+/// String `j` is plucked and its finger slides: `steps` half steps down (up: less than 0) over `over` seconds, after `wait`.
+pub(super) fn slide(midi: f64, j: usize, hard: f64, wait: f64, over: f64, steps: f64) -> Vec<f64> {
     let play = Play {
         technique: Technique::Nails,
         string: u8::try_from(j).ok(),
@@ -167,7 +167,7 @@ mod tests {
             || chunk(&OPEN, 0.9, 1),
             || tremolo(60.0, 1, 0.8, 0.07, 0.3, 0.8, 1),
             || harmonic(69.0, 3, 0.5, 0.8),
-            || slack(69.0, 3, 0.9, 0.1, 0.4, 5.0),
+            || slide(69.0, 3, 0.9, 0.1, 0.4, 5.0),
         ];
         for (i, f) in all.iter().enumerate() {
             let x = f();

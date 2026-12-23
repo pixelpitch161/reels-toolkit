@@ -6,7 +6,7 @@ use bf_core::surfing::{Kind, Wave};
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 
-use super::ink::{Fit, INK, Mask, P2, Pen, W2, lerp, lerp_p, mix, puff, px, rnd, sprite, ss};
+use super::ink::{Fit, INK, Mask, P2, Pen, W2, lerp, mix, puff, px, rnd, sprite, ss};
 use super::rider::Stance;
 use super::scene::{Scene, add, from_screen, mul};
 use super::story::Lava;
@@ -123,9 +123,20 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
             let at = [2.6 * (2.0 * rnd(i, 7 + n) - 1.0), 2.6 * (2.0 * rnd(i, 11 + n) - 1.0)];
             let c = s.px(at, 0.0);
             if g < 0.8 {
-                pen.obj(&Mask::ell(c, 7.0 * g, 5.5 * g, 0.0).and(&hole), RED, Some(HOT), (1, 2), 0);
+                pen.obj(
+                    &Mask::ell(c, 7.0 * g, 5.5 * g, 0.0).and(&hole),
+                    RED,
+                    Some(HOT),
+                    (1, 2),
+                    0,
+                );
             } else {
-                pen.put(&Mask::ell(c, 8.0, 4.0, 0.0).minus(&Mask::ell(c, 6.0, 2.6, 0.0)).and(&hole), HOT);
+                pen.put(
+                    &Mask::ell(c, 8.0, 4.0, 0.0)
+                        .minus(&Mask::ell(c, 6.0, 2.6, 0.0))
+                        .and(&hole),
+                    HOT,
+                );
             }
         }
         for i in 0..4 {
@@ -146,7 +157,9 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
                 return;
             }
             let c = c.max(-edge);
-            all.and(&Mask::poly(&[(c, -edge), (edge, -edge), (edge, edge), (c, edge)].map(|(a, v)| s.px(w.w.at(a, v), 0.0))))
+            all.and(&Mask::poly(
+                &[(c, -edge), (edge, -edge), (edge, edge), (c, edge)].map(|(a, v)| s.px(w.w.at(a, v), 0.0)),
+            ))
         }
         _ => all,
     };
@@ -244,7 +257,11 @@ fn rock(s: &Scene<'_>, pen: &mut Pen<'_>, d: &Lava, i: usize, b: f64) {
     // the glow round its foot
     pen.put(
         &Mask::ell((c.0, foot - 3.0), 49.0 * k, 22.0 * k, 0.0),
-        if warn > 0.0 { mix(LOW, HOT, 0.5 + 0.5 * dmath::sin(26.0 * s.t)) } else { LOW },
+        if warn > 0.0 {
+            mix(LOW, HOT, 0.5 + 0.5 * dmath::sin(26.0 * s.t))
+        } else {
+            LOW
+        },
     );
     let side = Mask::poly(&plan(43.0, 18.0, 10.0)).or(&Mask::poly(&plan(43.0, 18.0, 4.0)));
     let clip = |m: Mask| m.only(|_, y| (y as f64) < foot + 9.0 - 26.0 * down);
@@ -282,7 +299,10 @@ fn plates(u: f64, v: f64) -> f64 {
     for x in i - 1..=i + 1 {
         for y in j - 1..=j + 1 {
             let seed = ((x + 60) * 131 + (y + 60)) as u64;
-            let (cx, cy) = (x as f64 + 0.15 + 0.7 * rnd(seed, 1), y as f64 + 0.15 + 0.7 * rnd(seed, 2));
+            let (cx, cy) = (
+                x as f64 + 0.15 + 0.7 * rnd(seed, 1),
+                y as f64 + 0.15 + 0.7 * rnd(seed, 2),
+            );
             let d = dmath::hypot(u - cx, v - cy);
             if d < a {
                 b = a;
@@ -323,8 +343,15 @@ pub(super) fn wave(s: &Scene<'_>, pen: &mut Pen<'_>) {
                 .enumerate()
                 .map(|(j, &(f, up, _))| {
                     // (its lip drips)
-                    let drip = if j == 7 || j == 6 { 0.16 * rnd(((v * 7.0).floor() + 90.0) as u64, 4) } else { 0.0 };
-                    let q = at((w0 - 0.25 + WIDE * f * (0.55 + 0.45 * h)).clamp(-edge, edge), v.clamp(-edge, edge));
+                    let drip = if j == 7 || j == 6 {
+                        0.16 * rnd(((v * 7.0).floor() + 90.0) as u64, 4)
+                    } else {
+                        0.0
+                    };
+                    let q = at(
+                        (w0 - 0.25 + WIDE * f * (0.55 + 0.45 * h)).clamp(-edge, edge),
+                        v.clamp(-edge, edge),
+                    );
                     let z = (up - drip).max(0.0) * h * HIGH / super::scene::UP;
                     Dot {
                         s: px(s.cam(), q, z),
@@ -439,7 +466,11 @@ pub(super) fn volcano(s: &Scene<'_>, arr: &mut Img<f32>) {
     all.push((246.0, foot));
     let whole = clip(Mask::poly(&all.iter().map(|&p| at(p)).collect::<Vec<_>>()));
     // the light behind it
-    let live = if cold < 0.0 { ss(ERUPT - 0.1, ERUPT + 0.1, b) } else { 1.0 - ss(0.0, 0.5, cold) };
+    let live = if cold < 0.0 {
+        ss(ERUPT - 0.1, ERUPT + 0.1, b)
+    } else {
+        1.0 - ss(0.0, 0.5, cold)
+    };
     if live > 0.0 {
         let c = at((176.0, 60.0));
         for (r, a) in [(84.0, 0.16), (56.0, 0.2), (34.0, 0.26)] {
@@ -447,15 +478,62 @@ pub(super) fn volcano(s: &Scene<'_>, arr: &mut Img<f32>) {
         }
     }
     pen.obj(&whole, [58.0, 44.0, 64.0], None, (0, 0), 1);
-    let lit = Mask::poly(&[(112.0, foot), (112.0, 146.0), (124.0, 132.0), (133.0, 121.0), (141.0, 108.0), (148.0, 95.0), (155.0, 82.0), (160.0, 76.0), (150.0, 112.0), (138.0, 146.0), (132.0, foot)].map(at));
+    let lit = Mask::poly(
+        &[
+            (112.0, foot),
+            (112.0, 146.0),
+            (124.0, 132.0),
+            (133.0, 121.0),
+            (141.0, 108.0),
+            (148.0, 95.0),
+            (155.0, 82.0),
+            (160.0, 76.0),
+            (150.0, 112.0),
+            (138.0, 146.0),
+            (132.0, foot),
+        ]
+        .map(at),
+    );
     pen.put(&lit.and(&whole), [92.0, 70.0, 92.0]);
-    let dark = Mask::poly(&[(190.0, 73.0), (196.0, 84.0), (204.0, 98.0), (214.0, 112.0), (224.0, 125.0), (238.0, 137.0), (246.0, 146.0), (246.0, foot), (222.0, foot), (208.0, 120.0)].map(at));
+    let dark = Mask::poly(
+        &[
+            (190.0, 73.0),
+            (196.0, 84.0),
+            (204.0, 98.0),
+            (214.0, 112.0),
+            (224.0, 125.0),
+            (238.0, 137.0),
+            (246.0, 146.0),
+            (246.0, foot),
+            (222.0, foot),
+            (208.0, 120.0),
+        ]
+        .map(at),
+    );
     pen.put(&dark.and(&whole), [34.0, 24.0, 44.0]);
     if live > 0.0 {
         let flows: [&[P2]; 3] = [
-            &[(168.0, 81.0), (163.0, 96.0), (166.0, 108.0), (156.0, 124.0), (158.0, 146.0)],
-            &[(176.0, 82.0), (180.0, 98.0), (174.0, 112.0), (182.0, 128.0), (180.0, 146.0)],
-            &[(185.0, 80.0), (192.0, 96.0), (198.0, 112.0), (206.0, 128.0), (212.0, 146.0)],
+            &[
+                (168.0, 81.0),
+                (163.0, 96.0),
+                (166.0, 108.0),
+                (156.0, 124.0),
+                (158.0, 146.0),
+            ],
+            &[
+                (176.0, 82.0),
+                (180.0, 98.0),
+                (174.0, 112.0),
+                (182.0, 128.0),
+                (180.0, 146.0),
+            ],
+            &[
+                (185.0, 80.0),
+                (192.0, 96.0),
+                (198.0, 112.0),
+                (206.0, 128.0),
+                (212.0, 146.0),
+            ],
         ];
         let run = ss(ERUPT, ERUPT + 1.2, b);
         for f in flows {
@@ -469,19 +547,43 @@ pub(super) fn volcano(s: &Scene<'_>, arr: &mut Img<f32>) {
         let c = at((176.0, 82.0));
         let flick = 5.0 * dmath::sin(37.0 * s.t);
         let h = (62.0 * force + flick) * live;
-        pen.put(&Mask::poly(&[(c.0 - 11.0, c.1), (c.0 - 5.0, c.1 - 0.6 * h), (c.0, c.1 - h), (c.0 + 5.0, c.1 - 0.6 * h), (c.0 + 11.0, c.1)]), RED);
-        pen.put(&Mask::poly(&[(c.0 - 6.0, c.1), (c.0, c.1 - 0.8 * h), (c.0 + 6.0, c.1)]), HOT);
+        pen.put(
+            &Mask::poly(&[
+                (c.0 - 11.0, c.1),
+                (c.0 - 5.0, c.1 - 0.6 * h),
+                (c.0, c.1 - h),
+                (c.0 + 5.0, c.1 - 0.6 * h),
+                (c.0 + 11.0, c.1),
+            ]),
+            RED,
+        );
+        pen.put(
+            &Mask::poly(&[(c.0 - 6.0, c.1), (c.0, c.1 - 0.8 * h), (c.0 + 6.0, c.1)]),
+            HOT,
+        );
         for i in 0..14u64 {
             let g = (1.15 * s.t + rnd(i, 1)).rem_euclid(1.0);
             let vx = 70.0 * (2.0 * rnd(i, 2) - 1.0) * force;
             let q = (c.0 + vx * g, c.1 - h * 0.8 - force * (96.0 * g - 150.0 * g * g));
             let r = (2.0 + 3.6 * rnd(i, 3)) * live;
-            pen.obj(&Mask::ell(q, r, r, 0.0), if i % 2 == 0 { RED } else { HOT }, None, (0, 0), 1);
+            pen.obj(
+                &Mask::ell(q, r, r, 0.0),
+                if i % 2 == 0 { RED } else { HOT },
+                None,
+                (0, 0),
+                1,
+            );
         }
         for i in 0..6u64 {
             let g = (0.4 * s.t + rnd(i, 6)).rem_euclid(1.0);
             let q = (c.0 + 26.0 * (2.0 * rnd(i, 7) - 1.0) * (0.4 + g), c.1 - 40.0 - 74.0 * g);
-            puff(&mut pen, q, (8.0 + 12.0 * g) * live, [96.0, 82.0, 108.0], 0.85 * (1.0 - g));
+            puff(
+                &mut pen,
+                q,
+                (8.0 + 12.0 * g) * live,
+                [96.0, 82.0, 108.0],
+                0.85 * (1.0 - g),
+            );
         }
     }
 }
@@ -510,7 +612,13 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         for i in 0..6u64 {
             let g = (age * 1.6 + i as f64 / 6.0).rem_euclid(1.0);
             let q = (c.0 + 7.0 * dmath::sin(5.0 * g + i as f64), c.1 + 22.0 - 30.0 * g);
-            puff(pen, q, 3.0 + 5.0 * g, [120.0, 110.0, 126.0], (1.0 - g) * (1.0 - ss(0.9, 1.3, age)));
+            puff(
+                pen,
+                q,
+                3.0 + 5.0 * g,
+                [120.0, 110.0, 126.0],
+                (1.0 - g) * (1.0 - ss(0.9, 1.3, age)),
+            );
         }
         if age < 0.4 {
             splat(pen, s.px(p.from, 0.0), age / 0.4, 1.0, frame);
@@ -556,7 +664,13 @@ fn splat(pen: &mut Pen<'_>, c: P2, u: f64, k: f64, seed: u64) {
             c.1 + 1.5 * v * dmath::sin(g) * u + k * 66.0 * u * u,
         );
         let r = k * (4.4 - 3.2 * u) * (0.6 + 0.6 * rnd(i, 6));
-        pen.obj(&Mask::ell(q, r, r, 0.0), if i % 3 == 0 { HOT } else { RED }, None, (0, 0), 1);
+        pen.obj(
+            &Mask::ell(q, r, r, 0.0),
+            if i % 3 == 0 { HOT } else { RED },
+            None,
+            (0, 0),
+            1,
+        );
     }
 }
 
@@ -588,7 +702,11 @@ fn steam(s: &Scene<'_>, pen: &mut Pen<'_>, at: W2, b: f64) {
         pen.glaze(&Mask::ell(c, r, 0.9 * r, 0.0), [196.0, 208.0, 226.0], a);
     }
     for &(c, r, a) in &all {
-        pen.glaze(&Mask::ell((c.0 - 0.18 * r, c.1 - 0.22 * r), 0.74 * r, 0.66 * r, 0.0), [250.0, 250.0, 252.0], a);
+        pen.glaze(
+            &Mask::ell((c.0 - 0.18 * r, c.1 - 0.22 * r), 0.74 * r, 0.66 * r, 0.0),
+            [250.0, 250.0, 252.0],
+            a,
+        );
     }
 }
 
@@ -626,9 +744,17 @@ pub(super) fn stance(s: &Scene<'_>, t: f64) -> Option<Stance> {
         });
     }
     // on the enemy: feet only
-    let turn = if b < HISS { 0.3 * dmath::sin(PI * (b - RIDE)) } else { 0.0 };
+    let turn = if b < HISS {
+        0.3 * dmath::sin(PI * (b - RIDE))
+    } else {
+        0.0
+    };
     Some(Stance {
-        left: if b < HISS { -1.0 } else { ss(HISS + 0.9, HISS + 1.2, b) * 2.0 - 1.0 },
+        left: if b < HISS {
+            -1.0
+        } else {
+            ss(HISS + 0.9, HISS + 1.2, b) * 2.0 - 1.0
+        },
         legs: if b < RIDE { 12.0 } else { 7.0 },
         lean: turn,
         ..Stance::STAND
@@ -645,14 +771,3 @@ pub(super) fn board(s: &Scene<'_>) -> Option<(f64, f64, f64)> {
     let k = dmath::exp(-(b - RIDE).rem_euclid(1.0) / 0.2);
     Some((1.1 + 0.12 * k, 0.86 - 0.14 * k, 0.34 * dmath::sin(PI * (b - RIDE))))
 }
-
-/// Where the crab finds what is left of the board, and from when on.
-pub(super) fn stump_floats(d: &Lava) -> f64 {
-    d.at(RIDE - 0.4)
-}
-
-/// From one point to another.
-pub(super) fn path(a: P2, b: P2, u: f64) -> P2 {
-    lerp_p(a, b, u)
-}
-

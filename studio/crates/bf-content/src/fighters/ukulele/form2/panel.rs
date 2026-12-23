@@ -71,7 +71,11 @@ pub(in crate::fighters::ukulele) fn draw(base: &mut RgbF, i: usize) {
                     let track = far > 0.0 && (fy - at.1 - 14.0 + 0.0022 * far * far).abs() < wide;
                     let seen = surfer(fx, fy, at, 0.12 * dmath::sin(turn)).unwrap_or_else(|| {
                         if track {
-                            if (far / 7.0 + 2.0 * u).rem_euclid(1.0) < 0.3 { FOAM_D } else { FOAM }
+                            if (far / 7.0 + 2.0 * u).rem_euclid(1.0) < 0.3 {
+                                FOAM_D
+                            } else {
+                                FOAM
+                            }
                         } else {
                             evening(fx, fy, sun, u)
                         }

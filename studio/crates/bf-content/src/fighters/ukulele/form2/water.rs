@@ -8,7 +8,7 @@ use bf_core::surfing::{self, A, Cut, N, UP, Wave};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 
-use super::ink::{INK, Mask, P2, Pen, W2, WHITE, mix, px, rnd, ss};
+use super::ink::{INK, Mask, P2, Pen, W2, WHITE, px, rnd, ss};
 
 /// From the darkest to the palest: under it, deep, its body, lit, thin with the light in it, a glint.
 pub(super) const DEEP: V3 = [12.0, 62.0, 112.0];
@@ -214,7 +214,12 @@ pub(super) fn wave(pen: &mut Pen<'_>, cam: &Cam, w: &Wave, t: f64, frame: i64) {
         for part in 0..4 {
             let ink = |u: f64, v: f64, _: i64, _: i64| Some(shade(part, u, v, stage, x, tall, frame));
             for j in 0..N - 1 {
-                let q = [a.dots[part][j], b.dots[part][j], b.dots[part][j + 1], a.dots[part][j + 1]];
+                let q = [
+                    a.dots[part][j],
+                    b.dots[part][j],
+                    b.dots[part][j + 1],
+                    a.dots[part][j + 1],
+                ];
                 sheet.facet([q[0], q[1], q[2]], &ink);
                 sheet.facet([q[0], q[2], q[3]], &ink);
             }
@@ -257,7 +262,9 @@ fn end(sheet: &mut Sheet, c: &Column) {
             _ => THIN,
         })
     };
-    let rim = c.dots[0].iter().chain(if c.cut.stage > 1.3 { &c.dots[3] } else { &c.dots[1] });
+    let rim = c.dots[0]
+        .iter()
+        .chain(if c.cut.stage > 1.3 { &c.dots[3] } else { &c.dots[1] });
     let rim: Vec<Dot> = rim.chain(&c.dots[3]).map(|d| Dot { u: 1.0, ..*d }).collect();
     for ab in rim.windows(2) {
         sheet.facet([mid, ab[0], ab[1]], &ink);
@@ -394,7 +401,10 @@ fn lumps(cam: &Cam, w: &Wave, t: f64, crest: f64, curl: f64, frame: i64) -> Vec<
                 (crest + wide * (-0.5 + 1.6 * u) + 0.08 * (2.0 * rnd(seed, 3) - 1.0)).clamp(-edge, edge),
                 (v + 0.07 * (2.0 * rnd(seed, 1) - 1.0)).clamp(-edge, edge),
             );
-            let (rise, big) = (0.5 - 1.5 * (u - 0.36) * (u - 0.36) - 0.3 * u * u, 7.4 - 5.0 * (u - 0.4) * (u - 0.4) - 1.6 * u);
+            let (rise, big) = (
+                0.5 - 1.5 * (u - 0.36) * (u - 0.36) - 0.3 * u * u,
+                7.4 - 5.0 * (u - 0.4) * (u - 0.4) - 1.6 * u,
+            );
             let r = big * (0.74 + 0.3 * rnd(seed, 2)) * old * foam * (c.h / 14.0).clamp(0.5, 1.0);
             let jump = if (i + j + hop).rem_euclid(2) == 0 { 2.0 } else { 0.0 };
             let s = px(cam, q, rise.max(0.03) * c.h / UP);
@@ -432,12 +442,6 @@ pub(super) fn pile(pen: &mut Pen<'_>, all: &[Lump]) {
     }
 }
 
-/// A flat, wet place with a hard edge.
-pub(super) fn puddle(pen: &mut Pen<'_>, c: P2, rx: f64, ry: f64, a: f64) {
-    pen.glaze(&Mask::ell(c, rx, ry, 0.0), mix(BODY, DEEP, 0.3), 0.55 * a);
-    pen.glaze(&Mask::ell((c.0 - 0.2 * rx, c.1 - 0.25 * ry), 0.45 * rx, 0.3 * ry, 0.0), GLINT, 0.35 * a);
-}
-
 // ------------------------------------------------------------------ splashes, wet floor
 
 /// A crown of water thrown up at `c`, `age` seconds ago: `k` times as large as the smallest; the half of it before what it is
@@ -452,11 +456,20 @@ pub(super) fn crown(pen: &mut Pen<'_>, c: P2, age: f64, k: f64, seed: u64, front
     let (rx, ry) = (k * (17.0 + 21.0 * out), k * (7.0 + 9.0 * out));
     let rise = 4.0 * (0.14 + 0.86 * u) * (1.0 - u);
     let high = k * rise * if front { 13.0 } else { 30.0 };
-    let (a0, a1) = if front { (0.0, dmath::PI) } else { (dmath::PI, dmath::TAU) };
+    let (a0, a1) = if front {
+        (0.0, dmath::PI)
+    } else {
+        (dmath::PI, dmath::TAU)
+    };
     // round fingers, each with a bead that leaves it
     const FINGERS: i32 = 7;
     let finger = |i: i32| 0.6 + 0.6 * rnd(seed + i as u64, 3 + u64::from(front));
-    let at = |g: f64, h: f64| (c.0 + rx * (1.0 + 0.007 * h) * dmath::cos(g), c.1 + ry * dmath::sin(g) - h);
+    let at = |g: f64, h: f64| {
+        (
+            c.0 + rx * (1.0 + 0.007 * h) * dmath::cos(g),
+            c.1 + ry * dmath::sin(g) - h,
+        )
+    };
     let n = 8 * FINGERS;
     let mut pts: Vec<P2> = (0..=n)
         .map(|i| {
@@ -498,7 +511,13 @@ pub(super) fn crown(pen: &mut Pen<'_>, c: P2, age: f64, k: f64, seed: u64, front
             c.1 + dmath::sin(g) * k * v * 0.5 * u - k * (58.0 + 50.0 * rnd(s, 4)) * u + k * 110.0 * u * u,
         );
         let r = (1.5 + 1.7 * rnd(s, 5)) * (1.0 - 0.5 * u) * k.sqrt();
-        pen.obj(&Mask::ell(q, r, r, 0.0), if i % 3 == 0 { THIN } else { FOAM }, None, (0, 0), 1);
+        pen.obj(
+            &Mask::ell(q, r, r, 0.0),
+            if i % 3 == 0 { THIN } else { FOAM },
+            None,
+            (0, 0),
+            1,
+        );
     }
 }
 
@@ -531,7 +550,11 @@ pub(super) fn sheet(pen: &mut Pen<'_>, cam: &Cam, w: &Wave, t: f64) {
     let edge = A - 0.08;
     let crest = w.crest(t).clamp(-edge, edge);
     // (its lower end follows the wave, then runs back up)
-    let low = if gone > 0.0 { edge + (-edge - edge) * gone * gone } else { crest - 0.2 };
+    let low = if gone > 0.0 {
+        edge + (-edge - edge) * gone * gone
+    } else {
+        crest - 0.2
+    };
     let high = -edge;
     if low <= high + 0.05 {
         return;

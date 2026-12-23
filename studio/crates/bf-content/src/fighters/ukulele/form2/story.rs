@@ -27,7 +27,6 @@ pub(crate) mod does {
     pub(crate) const OWN: i64 = 0;
     pub(crate) const WET: i64 = 1;
     pub(crate) const FALLS: i64 = 2;
-    pub(crate) const THROWN: i64 = 3;
     pub(crate) const FLAT: i64 = 4;
     pub(crate) const RIDDEN: i64 = 7;
     pub(crate) const DECK: i64 = 8;
@@ -37,15 +36,11 @@ pub(crate) mod does {
     pub(crate) const SOAKED: i64 = 12;
 }
 
-/// A blow of a wave: how it had the enemy, where, which way it goes, when it is there, where.
+/// A blow of a wave: when, where, what kind of wave.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Blow {
     pub(crate) t: f64,
-    pub(crate) how: i64,
     pub(crate) at: W2,
-    pub(crate) u: W2,
-    pub(crate) t1: f64,
-    pub(crate) to: W2,
     pub(crate) kind: i64,
 }
 
@@ -62,8 +57,8 @@ pub(crate) struct Surf {
     pub(crate) blow: Option<Blow>,
     /// The enemy at the ropes.
     pub(crate) slam: Option<(f64, W2)>,
-    /// What it still carries of the last special: 0 nothing, 1 a coconut, 2 the crab on the stump, 3 a seedling.
-    pub(crate) carries: i64,
+    /// The first one after a FACEPALM has a coconut on it.
+    pub(crate) coconut: bool,
 }
 
 impl Surf {
@@ -111,12 +106,11 @@ pub(crate) struct Palm {
     pub(crate) nuts: Vec<Nut>,
 }
 
-/// A hop from rock to rock.
+/// A hop to the next rock.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Pop {
     pub(crate) t: f64,
     pub(crate) from: W2,
-    pub(crate) to: W2,
     pub(crate) t1: f64,
 }
 
@@ -225,7 +219,11 @@ impl Story {
             return self;
         }
         self.surfs.retain(|w| w.w.crest(ko) > -bf_core::surfing::A - 1.0);
-        if let Some(w) = self.surfs.last_mut().filter(|w| ko < w.w.ta + w.w.kind.blow() * w.w.beat - 0.01) {
+        if let Some(w) = self
+            .surfs
+            .last_mut()
+            .filter(|w| ko < w.w.ta + w.w.kind.blow() * w.w.beat - 0.01)
+        {
             w.w.fell.get_or_insert(ko);
         }
         if let Some(d) = self.palms.last_mut() {
@@ -279,7 +277,7 @@ impl Story {
                     catch: None,
                     blow: None,
                     slam: None,
-                    carries: 0,
+                    coconut: false,
                 }),
                 "uk_tail" => s.tails.push((t, w2(e, 3))),
                 "uk_catch" => {
@@ -291,11 +289,7 @@ impl Story {
                     if let Some(w) = s.surfs.last_mut() {
                         w.blow = Some(Blow {
                             t,
-                            how: e.i(3),
                             at: w2(e, 4),
-                            u: w2(e, 6),
-                            t1: e.f(8),
-                            to: w2(e, 9),
                             kind: e.i(11),
                         });
                     }
@@ -327,6 +321,11 @@ impl Story {
                 "uk_bonk" => {
                     if let Some(w) = s.wipes.last_mut() {
                         w.bonk = Some((t, w2(e, 3), e.i(5) as usize, e.i(6) == 1));
+                    }
+                }
+                "uk_empty" => {
+                    if let Some(w) = s.surfs.last_mut() {
+                        w.empty = true;
                     }
                 }
                 "uk_off" => {
@@ -376,15 +375,9 @@ impl Story {
                 }
             }
         }
-        // the first two waves after a special still carry something of it
-        for (d, carries) in s
-            .palms
-            .iter()
-            .map(|d| (d.end, 1))
-            .chain(s.lavas.iter().map(|d| (d.end, 2)))
-        {
-            if let Some(w) = s.surfs.iter_mut().find(|w| w.w.ta > d) {
-                w.carries = carries;
+        for d in &s.palms {
+            if let Some(w) = s.surfs.iter_mut().find(|w| w.w.ta > d.end) {
+                w.coconut = true;
             }
         }
         s
@@ -404,7 +397,11 @@ impl Story {
             t,
             foe_z: lerp(a.foe_z, b.foe_z, u),
             me_z: lerp(a.me_z, b.me_z, u),
-            turn: if (b.turn - a.turn).abs() < 90.0 { lerp(a.turn, b.turn, u) } else { a.turn },
+            turn: if (b.turn - a.turn).abs() < 90.0 {
+                lerp(a.turn, b.turn, u)
+            } else {
+                a.turn
+            },
             spot: [lerp(a.spot[0], b.spot[0], u), lerp(a.spot[1], b.spot[1], u)],
             ..a
         }
@@ -468,7 +465,6 @@ impl Lava {
             "ukl_pop" => self.pops.push(Pop {
                 t,
                 from: w2(e, 5),
-                to: w2(e, 7),
                 t1: e.f(9),
             }),
             "ukl_sink" => self.sinks.push((t, e.i(3) as usize)),

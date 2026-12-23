@@ -42,10 +42,6 @@ pub(super) fn lerp(a: f64, b: f64, u: f64) -> f64 {
     a + (b - a) * u
 }
 
-pub(super) fn lerp2(a: W2, b: W2, u: f64) -> W2 {
-    [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]
-}
-
 pub(super) fn lerp_p(a: P2, b: P2, u: f64) -> P2 {
     (lerp(a.0, b.0, u), lerp(a.1, b.1, u))
 }
@@ -68,10 +64,6 @@ pub(super) fn spring(age: f64, hz: f64, damp: f64) -> f64 {
         return 0.0;
     }
     dmath::exp(-damp * age) * dmath::cos(TAU * hz * age)
-}
-
-pub(super) fn dist(a: P2, b: P2) -> f64 {
-    dmath::hypot(b.0 - a.0, b.1 - a.1)
 }
 
 /// The ring-frame point `q` at height `h` on the picture.
@@ -153,25 +145,6 @@ impl Fit {
 
     pub(super) fn poly(&self, pts: &[P2]) -> Mask {
         Mask::poly(&pts.iter().map(|&q| self.p(q)).collect::<Vec<_>>())
-    }
-
-    /// A closed smooth line through the points.
-    pub(super) fn blob(&self, pts: &[P2]) -> Mask {
-        let (mut out, n) = (Vec::with_capacity(8 * pts.len()), pts.len());
-        for i in 0..n {
-            let q: [P2; 4] = std::array::from_fn(|j| pts[(i + j + n - 1) % n]);
-            for s in 0..8 {
-                let t = f64::from(s) / 8.0;
-                let f = |a: f64, b: f64, c: f64, d: f64| {
-                    0.5 * (2.0 * b
-                        + (c - a) * t
-                        + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
-                        + (3.0 * b - a - 3.0 * c + d) * t * t * t)
-                };
-                out.push((f(q[0].0, q[1].0, q[2].0, q[3].0), f(q[0].1, q[1].1, q[2].1, q[3].1)));
-            }
-        }
-        self.poly(&out)
     }
 
     /// A line through the points, `w` pixels thick, its ends and bends round.
@@ -399,11 +372,6 @@ impl<'a> Pen<'a> {
         }
     }
 
-    pub(super) fn clipped(mut self, f: impl Fn(i64, i64) -> bool + 'a) -> Pen<'a> {
-        self.clip = Some(Box::new(f));
-        self
-    }
-
     /// One pixel towards `col`.
     pub(super) fn dot(&mut self, x: i64, y: i64, col: V3, a: f64) {
         let a = a * self.a;
@@ -616,27 +584,3 @@ pub(super) fn puff(pen: &mut Pen<'_>, c: P2, r: f64, col: V3, a: f64) {
 
 /// Dust.
 pub(super) const DUST: V3 = [206.0, 194.0, 206.0];
-
-/// A ring of dust thrown out from `at` on the floor, `age` seconds ago: `n` puffs, `reach` units far, for `life` seconds.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn dust_ring(pen: &mut Pen<'_>, cam: &Cam, at: W2, age: f64, life: f64, n: usize, reach: f64, seed: u64) {
-    if !(0.0..life).contains(&age) {
-        return;
-    }
-    let u = age / life;
-    let go = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
-    let mut puffs: Vec<(P2, f64)> = (0..n)
-        .map(|i| {
-            let s = seed + 7 * i as u64;
-            let g = (i as f64 + 0.7 * rnd(s, 1)) / n as f64 * TAU;
-            let far = (0.35 + 0.65 * go) * reach * (0.7 + 0.5 * rnd(s, 2));
-            let h = 0.12 + 0.5 * go * rnd(s, 3);
-            let c = px(cam, [at[0] + dmath::cos(g) * far, at[1] + dmath::sin(g) * far], h);
-            (c, (3.0 + 3.5 * rnd(s, 4)) * (1.0 - u * u))
-        })
-        .collect();
-    puffs.sort_by(|a, b| a.0.1.total_cmp(&b.0.1));
-    for (c, r) in puffs {
-        puff(pen, c, r, DUST, 1.0 - u * u * u);
-    }
-}

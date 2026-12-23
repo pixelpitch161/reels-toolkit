@@ -10,7 +10,7 @@
 //! written line's note, which is its top string, and a landed wave's picked note is the line's note at the hit.
 //! CHUNK, SPEED STRUM, UKE-NADO and the endings keep their own notes. Classic is the part above.
 //!
-//! All of that is form 1. The reworked UKULELE, the jumping flea, has a part of its own in both arrangements
+//! All of that is form 1. The reworked UKULELE, which surfs everything, has a part of its own in both arrangements
 //! ([`super::sound_form2`]).
 
 use bf_core::dmath;
@@ -390,7 +390,7 @@ impl Sound for UkuleleSound {
         Ok(())
     }
 
-    /// The flea's silences: the band stops where the joke is that nothing comes.
+    /// Form 2's silences: the band stops before the big waves, and where the joke is that nothing comes.
     fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         if form2::surfs(ctx, self.k) {
             return form2::give_way(ctx, mix, self.k, &self.bus(ctx));
@@ -398,7 +398,7 @@ impl Sound for UkuleleSound {
         Ok(())
     }
 
-    /// The flea plays its own tune when it has won: the dog on the picture plays the last note of it.
+    /// Form 2 plays its own tune when it has won, and ends it where the bar does.
     fn own_solo(&self, ctx: &MusicCtx) -> bool {
         form2::surfs(ctx, self.k)
     }

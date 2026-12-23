@@ -1,6 +1,6 @@
-//! Scripted fights for the Ukulele's second form, the jumping flea: the tune on the beats, the three ways of scratching,
-//! the strummed bar, the heavy hit that ends a ride, the stick, the cannon, the nose, that nothing it begins is left
-//! half done, and that the starter Ukulele is left alone.
+//! Scripted fights for the Ukulele's second form, which surfs everything: a wave a bar in sets of three, what each does, the
+//! heavy hit that throws it off its board, the wave that comes without it, the palm tree, the lava, the ring as a surfboard,
+//! that nothing it begins is left half done, and that the starter Ukulele is left alone.
 
 use std::collections::BTreeMap;
 
@@ -108,39 +108,36 @@ fn the_starter_ukulele_keeps_its_waves() {
     assert!(old.iter().all(|e| !e.kind.starts_with("uk")));
     let new = run(FORM);
     assert!(of_kind(&new, "surf").is_empty());
-    assert!(!of_kind(&new, "uk_bite").is_empty());
+    assert!(!of_kind(&new, "uk_blow").is_empty());
 }
 
-/// MY, DOG, HAS, FLEAS: it leaps on a bar's first beat and lands on the second, the leg is up on the third, the paw lands on
-/// the fourth; and the enemy is thrown into the ropes by it.
+/// A wave a bar, sent on its first beat and there on the second: a small one, a middle one, a big one, and from the beginning.
 #[test]
-fn the_tune_is_a_note_a_beat() {
+fn a_wave_a_bar_in_sets_of_three() {
     let p = pair("TARGET DUMMY");
-    let f = alone(&p, 1, 20.0, |_| {});
+    let f = alone(&p, 1, 24.0, |_| {});
     let beat = f.rules.beat;
-    let bites = of_kind(&f.events, "uk_bite");
-    assert!(bites.len() >= 4, "{} bites", bites.len());
     let zero = f.brain.ukulele[0].zero.expect("the fight has begun");
-    let mut whole = 0;
-    for b in &bites {
-        if num(b, 5) != 0.0 {
-            continue; // the free hop after a miss: half a kick, a beat late
-        }
-        let at = (b.t - zero) / beat;
-        assert!((at.rem_euclid(4.0) - 1.0).abs() < 0.05, "a bite on beat {at}");
-        let paw = num(b, 6);
-        assert!((paw - b.t - 2.0 * beat).abs() < 0.03, "{paw} {}", b.t);
-        if paw < f.t - 0.1 {
-            let kick = of_kind(&f.events, "uk_kick")
-                .into_iter()
-                .find(|k| (k.t - paw).abs() < 0.03);
-            let kick = kick.expect("a bite ends in a kick");
-            assert_eq!(kick.fields[5], b.fields[4], "with the legs it said");
-            whole += 1;
-        }
+    let waves = of_kind(&f.events, "uk_wave");
+    assert!(waves.len() >= 10, "{} waves", waves.len());
+    for (i, w) in waves.iter().enumerate() {
+        assert_eq!(num(w, 1) as usize, i % 3, "wave {i}");
+        let at = ((num(w, 3) - zero) / beat).rem_euclid(4.0);
+        assert!((at - 1.0).abs() < 0.02, "wave {i} is there on beat {at}");
     }
-    assert!(whole >= 3);
-    // the last kick of each is a flight into the ropes
+    // the blow falls when the shape of the water says so
+    for b in of_kind(&f.events, "uk_blow") {
+        let w = waves.iter().rev().find(|w| w.t < b.t).expect("a blow has a wave");
+        let want = num(w, 3) + Kind::of(num(w, 1) as i64).blow() * beat;
+        assert!((b.t - want).abs() < 0.03, "{} {want}", b.t);
+    }
+    // each its own hit, the larger the harder; and the big one ends in the ropes
+    let mean = |how: &str| {
+        let all = hits(&f.events, how);
+        assert!(!all.is_empty(), "no {how}");
+        all.iter().map(|h| num(h, 2)).sum::<f64>() / all.len() as f64
+    };
+    assert!(mean("axe") < mean("falls") && mean("nose") < mean("falls"));
     let lim = f.rules.a - f.rules.r;
     let slams = of_kind(&f.events, "uk_slam");
     assert!(!slams.is_empty() && !hits(&f.events, "rope_slam").is_empty());
@@ -153,63 +150,93 @@ fn the_tune_is_a_note_a_beat() {
     }
 }
 
-/// One leg, two legs, on its back, and from the beginning; after the first kick and after every third it strums.
+/// While a wave has it, the ball is where the picture draws its board: the brain and the picture share the water's shape.
 #[test]
-fn it_scratches_in_three_ways_and_then_there_is_a_strummed_bar() {
+fn it_is_where_the_wave_has_it() {
     let p = pair("TARGET DUMMY");
-    let f = alone(&p, 2, 26.0, |_| {});
-    let last = |e: &&&Event| num(e, 5) != 1.0 || num(e, 6) == 1.0;
-    let kicks = of_kind(&f.events, "uk_kick");
-    let ways: Vec<i64> = kicks.iter().filter(last).map(|k| num(k, 5) as i64).collect();
-    assert!(ways.len() >= 6, "{ways:?}");
-    for (i, w) in ways.iter().enumerate() {
-        assert_eq!(*w, i as i64 % 3, "{ways:?}");
+    let mut f = testing::fight(&rework(&p, 1, FORM, 0.1), false);
+    let mut sched = Schedule::new(&mut f);
+    let mut seen = 0;
+    while f.t < 16.0 {
+        sched.step(&mut f);
+        let Some(r) = f.brain.ukulele[0].ride else { continue };
+        let b = r.w.b(f.t);
+        if (0.0..r.w.kind.over() - 0.05).contains(&b) {
+            let at = r.w.rider(f.t);
+            // (a step's difference: the fight moves before the brain does)
+            let far = geom::norm(geom::sub(f.balls[0].p, at.p));
+            assert!(far < 0.12, "{far} off its board, beat {b} of {:?}", r.w.kind);
+            seen += 1;
+        }
     }
-    let perches = of_kind(&f.events, "uk_perch");
-    assert!(perches.len() >= 2);
-    let after: Vec<usize> = perches
-        .iter()
-        .map(|q| kicks.iter().filter(last).filter(|k| k.t < q.t).count())
-        .collect();
-    assert_eq!(
-        &after[..2],
-        &[1, 3],
-        "it strums after the first kick and after the third"
-    );
-    assert!(of_kind(&f.events, "uk_strum").len() >= 8);
-    // every down stroke thumps the enemy's leg on the floor
-    assert!(!hits(&f.events, "thump").is_empty());
+    assert!(seen > 500, "{seen}");
 }
 
-/// A heavy hit throws it off the enemy's back, and there is no kick then; a light one does not.
+/// One heavy hit on a wave throws it off its board, and the board comes down on a beat; it stays on for three waves then,
+/// whatever hits it. A light hit does nothing of the kind.
 #[test]
-fn one_heavy_hit_ends_the_ride() {
+fn a_heavy_hit_is_a_wipeout() {
     let p = pair("TARGET DUMMY");
-    let ride = |dmg: f64| {
+    let wipes = |dmg: f64, times: usize| {
         let mut f = testing::fight(&rework(&p, 1, FORM, 1.0), false);
         let mut sched = Schedule::new(&mut f);
-        while of_kind(&f.events, "uk_bite").is_empty() {
+        for n in 1..=times {
+            while of_kind(&f.events, "uk_wave").len() < n {
+                sched.step(&mut f);
+            }
+            let beat = f.rules.beat;
+            go(&mut f, &mut sched, 0.6 * beat);
+            f.balls[0].hp = 100.0;
+            f.balls[1].hp = 100.0;
+            let at = f.balls[0].p;
+            f.damage(1, 0, dmg, "test", at, 0);
             sched.step(&mut f);
         }
-        let at = f.balls[0].p;
-        f.damage(1, 0, dmg, "test", at, 0);
         let beat = f.rules.beat;
-        go(&mut f, &mut sched, 1.9 * beat);
-        let kicked = of_kind(&f.events, "uk_kick").len();
-        (of_kind(&f.events, "uk_off").len(), kicked)
+        go(&mut f, &mut sched, 4.0 * beat);
+        let zero = f.brain.ukulele[0].zero.expect("the fight has begun");
+        for d in of_kind(&f.events, "uk_wipe") {
+            let on = ((num(d, 3) - zero) / beat).rem_euclid(1.0);
+            assert!(!(0.02..=0.98).contains(&on), "the board lands {on} after a beat");
+        }
+        of_kind(&f.events, "uk_wipe").len()
     };
-    assert_eq!(ride(HEAVY + 1.0), (1, 0));
-    assert_eq!(ride(HEAVY - 3.0).0, 0);
+    assert_eq!(wipes(HEAVY - 1.0, 2), 0);
+    assert_eq!(wipes(HEAVY + 1.0, 1), 1);
+    assert_eq!(wipes(HEAVY + 1.0, 3), 1);
 }
 
-/// The stick is not thrown twice, and the enemy runs into the ropes and into the post for it; then it is thrown.
+/// Somebody who has hold of it stands where its wave comes down: the wave comes without its rider.
 #[test]
-fn fetch_is_two_lies_and_a_stick() {
+fn holding_it_does_not_stop_the_sea() {
     let p = pair("TARGET DUMMY");
-    let f = alone(&p, 1, 18.0, |f| f.balls[0].ready[0] = Some(0.0));
+    let mut f = testing::fight(&rework(&p, 1, FORM, 1.0), false);
+    let mut sched = Schedule::new(&mut f);
+    while of_kind(&f.events, "uk_wave").is_empty() {
+        sched.step(&mut f);
+    }
+    let beat = f.rules.beat;
+    go(&mut f, &mut sched, 0.4 * beat);
+    let before = f.balls[1].hp;
+    let until = f.t + 2.0 * beat;
+    while f.t < until {
+        f.balls[0].held = true;
+        sched.step(&mut f);
+    }
+    assert_eq!(of_kind(&f.events, "uk_empty").len(), 1);
+    assert_eq!(of_kind(&f.events, "uk_blow").len(), 1);
+    assert!(f.balls[1].hp < before);
+}
+
+/// Four notches, the hand, a coconut on the enemy, and one on whoever let go.
+#[test]
+fn the_palm_tree_lets_go() {
+    let p = pair("TARGET DUMMY");
+    let f = alone(&p, 1, 12.0, |f| f.balls[0].ready[0] = Some(0.0));
     let e = &f.events;
     let beat = f.rules.beat;
-    let t0 = of_kind(e, "ukf_start")[0].t;
+    let start = of_kind(e, "ukp_start")[0];
+    let t0 = num(start, 1);
     let at = |kind: &str| -> Vec<f64> { of_kind(e, kind).iter().map(|x| (x.t - t0) / beat).collect() };
     let near = |got: &[f64], want: &[f64]| {
         assert_eq!(got.len(), want.len(), "{got:?} {want:?}");
@@ -218,85 +245,94 @@ fn fetch_is_two_lies_and_a_stick() {
             "{got:?} {want:?}"
         );
     };
-    near(&at("ukf_fake"), &[fetch::SWING, fetch::TWITCH]);
-    near(&at("ukf_crash"), &[fetch::ROPES, fetch::POST]);
-    near(&at("ukf_throw"), &fetch::THROW[..1]);
-    near(&at("ukf_bonk"), &fetch::BONK[..1]);
-    assert_eq!(at("ukf_end").len(), 1);
-    assert_eq!(hits(e, "fetch").len(), 2, "the ropes and the post");
-    assert_eq!(hits(e, "stick").len(), 1, "and one stick");
-    // the post it runs into is a corner's
-    let post = of_kind(e, "ukf_crash")[1];
-    let lim = f.rules.a - f.rules.r;
-    assert!((num(post, 2).abs() - lim).abs() < 1e-6 && (num(post, 3).abs() - lim).abs() < 1e-6);
+    near(&at("ukp_notch"), &palm::NOTCHES);
+    near(&at("ukp_smack"), &[palm::SMACK]);
+    near(&at("ukp_tok"), &[palm::NUT]);
+    let nuts = of_kind(e, "ukp_nut");
+    assert_eq!((num(nuts[0], 4), num(nuts[1], 4)), (1.0, 0.0), "one each");
+    assert!((num(nuts[1], 3) - t0 - palm::NUT2 * beat).abs() < 0.03);
+    assert_eq!(hits(e, "palm").len(), 1);
+    assert_eq!(of_kind(e, "ukp_end").len(), 1);
+    // the enemy lies under it until the tree is up again
+    let root = [num(start, 2), num(start, 3)];
+    let smack = of_kind(e, "ukp_smack")[0];
+    let far = geom::norm(geom::sub([num(smack, 1), num(smack, 2)], root));
+    assert!((1.0..3.7).contains(&far), "the hand is {far} from the root");
 }
 
-/// The flea out of the cannon does one point of a thousand; the enemy out of the cannon goes into the ropes.
+/// Two rocks sink under the enemy, then the Ukulele, whose board has burnt, surfs it down the ring, and a wave ends it.
 #[test]
-fn the_circus_does_one_damage_and_then_a_great_deal() {
+fn the_floor_is_lava() {
     let p = pair("TARGET DUMMY");
-    let mut f = testing::fight(&rework(&p, 1, FORM, 1.0), false);
-    let mut sched = Schedule::new(&mut f);
-    f.balls[0].ready[1] = Some(0.0);
-    let beat = f.rules.beat;
-    go(&mut f, &mut sched, 30.0 * beat);
-    let e = &f.events;
-    let small = hits(e, "speck");
-    assert_eq!(small.len(), 1);
-    assert!(
-        (num(small[0], 2) - 0.1).abs() < 1e-9,
-        "one of a thousand, whatever the handicap: {}",
-        num(small[0], 2)
-    );
-    let shot = hits(e, "cannon");
-    assert!(!shot.is_empty());
-    assert!(num(shot[0], 2) > 60.0 * num(small[0], 2));
-    let order = [
-        "ukc_start",
-        "ukc_boom",
-        "ukc_land",
-        "ukc_rise",
-        "ukc_lens",
-        "ukc_hup",
-        "ukc_toss",
-        "ukc_in",
-        "ukc_fire",
-        "ukc_slam",
-        "ukc_end",
-    ];
-    let times: Vec<f64> = order
-        .iter()
-        .map(|k| of_kind(e, k).first().unwrap_or_else(|| panic!("no {k}")).t)
-        .collect();
-    assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
+    for seed in 1..=6 {
+        let f = alone(&p, seed, 14.0, |f| f.balls[0].ready[1] = Some(0.0));
+        let e = &f.events;
+        let order = [
+            "ukl_start",
+            "ukl_pop",
+            "ukl_sink",
+            "ukl_mount",
+            "ukl_ride",
+            "ukl_carve",
+            "ukl_hiss",
+            "ukl_end",
+        ];
+        let first = |kind: &str| of_kind(e, kind).first().copied().unwrap_or_else(|| panic!("no {kind}"));
+        assert!(order.windows(2).all(|w| first(w[0]).t <= first(w[1]).t + 1e-9));
+        assert_eq!(
+            (hits(e, "lava").len(), hits(e, "surf").len(), hits(e, "hiss").len()),
+            (2, 3, 1)
+        );
+        let start = first("ukl_start");
+        let rocks = [num(start, 3), num(start, 4), num(start, 5)];
+        assert!(
+            rocks[0] != rocks[1] && rocks[1] != rocks[2] && rocks[0] != rocks[2],
+            "{rocks:?}"
+        );
+        assert!(rocks[0] != 0.0, "never the top one first");
+        // it rides toward the camera
+        let ride = first("ukl_ride");
+        let down = on_screen([num(ride, 3), num(ride, 4)]).1 - on_screen([num(ride, 1), num(ride, 2)]).1;
+        assert!(down > 1.0, "{down}");
+    }
 }
 
-/// Four bars, the sneeze on the first beat of the last; and once in a fight.
+/// The ring is a surfboard once in a fight. It never takes the enemy's last point; the little ripple does, five beats later.
 #[test]
-fn the_dog_sneezes_once() {
+fn hang_ten_leaves_one_point_and_a_ripple() {
     let p = pair("TARGET DUMMY");
-    let mut f = testing::fight(&rework(&p, 1, FORM, 0.1), false);
-    let mut sched = Schedule::new(&mut f);
-    f.balls[0].hp = f.rules.low_hp - 1.0;
+    let play = |hp: f64| {
+        let mut f = testing::fight(&rework(&p, 1, FORM, 1.0), false);
+        let mut sched = Schedule::new(&mut f);
+        f.balls[0].hp = f.rules.low_hp - 1.0;
+        f.balls[1].hp = hp;
+        let beat = f.rules.beat;
+        go(&mut f, &mut sched, 40.0 * beat);
+        f
+    };
+    let f = play(100.0);
     let beat = f.rules.beat;
-    go(&mut f, &mut sched, 30.0 * beat);
-    let e = &f.events;
-    let t0 = of_kind(e, "ukb_start")[0].t;
-    let at = |kind: &str| (of_kind(e, kind)[0].t - t0) / beat;
-    assert!((at("ukb_nose") - sneeze::NOSE).abs() < 0.06);
-    assert!((at("ukb_choo") - sneeze::CHOO).abs() < 0.06);
-    assert!((at("ukb_end") - sneeze::END).abs() < 0.06);
-    let blown: Vec<_> = hits(e, "sneeze").into_iter().filter(|h| num(h, 6) == 1.0).collect();
-    assert_eq!(blown.len(), 1);
-    go(&mut f, &mut sched, 20.0 * beat);
-    assert_eq!(of_kind(&f.events, "ukb_start").len(), 1, "the dog is asleep again");
+    let t0 = num(of_kind(&f.events, "ukt_start")[0], 1);
+    let which: Vec<i64> = of_kind(&f.events, "ukt_hit").iter().map(|h| num(h, 1) as i64).collect();
+    assert_eq!(which, [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(of_kind(&f.events, "ukt_ripple").len(), 1);
+    assert_eq!(of_kind(&f.events, "ukt_start").len(), 1, "once in a fight");
+    let end = (of_kind(&f.events, "ukt_end")[0].t - t0) / beat;
+    assert!((end - tube::OVER).abs() < 0.1, "{end}");
+
+    let f = play(6.0);
+    let last = hits(&f.events, "ripple");
+    assert_eq!(last.len(), 2, "before it, and at its end");
+    let ko = (last[1].t - t0) / beat;
+    assert!((ko - tube::TOUCH).abs() < 0.1, "{ko}");
+    assert!(f.balls[1].hp <= 0.0);
 }
 
-/// Whatever the enemy is (one that holds, one that hops, one that never stops hitting): every special it begins it also ends,
-/// in its time, and nobody is left carried, or outside the ropes.
+/// Whatever the enemy is (one that holds, one that swallows, one that hops, one that never stops hitting): every special it
+/// begins it also ends, in its time, and nobody is left outside the ropes.
 #[test]
 fn nothing_is_left_half_done() {
-    for (n, foe) in ["CELLO", "TUBA", "BASSOON", "ELECTRIC", "TROMBONE"]
+    for (n, foe) in ["CELLO", "TUBA", "BASSOON", "ELECTRIC", "TROMBONE", "FLUTE"]
         .into_iter()
         .enumerate()
     {
@@ -307,9 +343,9 @@ fn nothing_is_left_half_done() {
         let beat = f.rules.beat;
         let mut begun = 0;
         for (start, end, beats) in [
-            ("ukf_start", "ukf_end", 9.5),
-            ("ukc_start", "ukc_end", 13.5),
-            ("ukb_start", "ukb_end", 16.5),
+            ("ukp_start", "ukp_end", 8.5),
+            ("ukl_start", "ukl_end", 16.5),
+            ("ukt_start", "ukt_end", 29.5),
         ] {
             for s in of_kind(&f.events, start) {
                 begun += 1;
@@ -324,7 +360,8 @@ fn nothing_is_left_half_done() {
             }
         }
         assert!(begun > 0, "{foe}: no special in the whole fight");
-        let lim = f.rules.a - f.rules.r + 1e-6;
+        // (on its board it leans over the lowest rope a little)
+        let lim = f.rules.a - 0.75 * f.rules.r + 1e-6;
         assert!(
             f.balls.iter().all(|b| b.p[0].abs() <= lim && b.p[1].abs() <= lim),
             "{foe}"

@@ -11,7 +11,7 @@ use bf_core::dmath;
 use bf_core::event::Value;
 
 use super::{
-    BACK, Clock, D2, Does, FLOAT, HEAVY, TUNE, clamp, free, from_screen, fv, geom, hands_off, inside, iv, lost, nudge,
+    BACK, Clock, D2, Does, FLOAT, HEAVY, clamp, force, free, from_screen, fv, geom, hands_off, inside, iv, lost, nudge,
     on_beat, on_screen, release, seat, side_of, sway, take_whole, unit,
 };
 use crate::fight::{Fight, radius};
@@ -30,11 +30,13 @@ const EDGE: f64 = 0.35;
 /// How fast the shadow follows: out and in (ring units a second), and round the tree (radians a second); how near and how far
 /// from the root it can be; how near the trunk nobody gets.
 const CHASE: f64 = 3.2;
-const ROUND: f64 = 2.8;
+const ROUND: f64 = 3.8;
 const REACH: (f64, f64) = (1.15, 3.6);
 const TRUNK: f64 = 0.7;
+/// How far ahead of the enemy it aims in the end, in beats of its way.
+const LEAD: f64 = 0.4;
 /// How near the shadow's middle the enemy is hit, and by a coconut.
-const HAND: f64 = 1.0;
+const HAND: f64 = 1.1;
 const TOK: f64 = 0.65;
 /// How far from the root the Ukulele is after each notch.
 const PULL: [f64; 5] = [0.7, 1.15, 1.6, 2.0, 2.3];
@@ -63,10 +65,7 @@ fn root_for(f: &Fight, foe: V2) -> V2 {
     for n in 0..=6 {
         let a = f64::from(n) * 15.0f64.to_radians();
         let down = if y > 0.0 { -1.0 } else { 1.0 };
-        let p = from_screen(
-            x + side * BESIDE * dmath::cos(a),
-            y + down * BESIDE * dmath::sin(a),
-        );
+        let p = from_screen(x + side * BESIDE * dmath::cos(a), y + down * BESIDE * dmath::sin(a));
         if p[0].abs() <= lim && p[1].abs() <= lim {
             return p;
         }
@@ -128,15 +127,21 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
     let foe = f.balls[o].p;
     // the Ukulele: away from the shadow, a notch a beat
     let n = NOTCHES.iter().filter(|b| since >= **b - 0.25).count();
-    let u = NOTCHES.get(n.wrapping_sub(1)).map_or(1.0, |b| clamp((since - b + 0.25) / 0.25, 0.0, 1.0));
+    let u = NOTCHES
+        .get(n.wrapping_sub(1))
+        .map_or(1.0, |b| clamp((since - b + 0.25) / 0.25, 0.0, 1.0));
     let was = PULL[n.saturating_sub(1)];
     let far = was + (PULL[n] - was) * u;
     let lim = f.rules.a - radius(f, k);
     let at = inside(geom::sub(d.root, geom::scale(unit(geom::sub(d.aim, d.root)), far)), lim);
     seat(f, k, 30_000, at, FLOAT, 0.7, true);
     if since < d.smack - 0.5 {
-        // the shadow goes after it
-        d.aim = follow(&d, foe, dt);
+        // the shadow goes after it; toward the end to where it will be when the hand comes down
+        let ahead = LEAD * beat * clamp(since - d.smack + 1.5, 0.0, 1.0);
+        let b = &f.balls[o];
+        let v = if b.carried || b.held { [0.0; 2] } else { b.v };
+        let to = inside(geom::add(foe, geom::scale(v, ahead)), f.rules.a - radius(f, o));
+        d.aim = follow(&d, to, dt);
         f.brain.ukulele[k].spot = d.aim;
         if hurt >= HEAVY && since > 0.9 && !d.slipped && since < 2.9 {
             // the leash slips: it smacks a beat later, half as hard
@@ -168,9 +173,13 @@ pub(super) fn step(f: &mut Fight, k: usize, hurt: f64) {
         }
         4 if due(d.smack) => {
             let hit = geom::norm(geom::sub(foe, d.aim)) < HAND + (radius(f, o) - f.rules.r).max(0.0) && free(f, k);
-            f.ev("ukp_smack", k as i64, vec![fv(d.aim[0]), fv(d.aim[1]), iv(i64::from(hit))]);
+            f.ev(
+                "ukp_smack",
+                k as i64,
+                vec![fv(d.aim[0]), fv(d.aim[1]), iv(i64::from(hit))],
+            );
             if hit {
-                let dmg = DMG_PALM * if d.slipped { 0.5 } else { 1.0 } * sway(f) * TUNE;
+                let dmg = DMG_PALM * if d.slipped { 0.5 } else { 1.0 } * sway(f) * force(f, k);
                 f.damage(k, o, dmg, "palm", foe, 0);
                 hands_off(f, o);
                 f.balls[o].boost = 0.0;
@@ -218,23 +227,39 @@ fn lock(f: &mut Fight, k: usize, d: &Palm) {
         k as i64,
         vec![fv(d.aim[0]), fv(d.aim[1]), fv(at), iv(i64::from(d.slipped))],
     );
-    super::tells::publish(f, k, super::Shape::Circle { c: d.aim, r: HAND - 0.2 }, at);
+    super::tells::publish(
+        f,
+        k,
+        super::Shape::Circle {
+            c: d.aim,
+            r: HAND - 0.2,
+        },
+        at,
+    );
 }
 
 /// A coconut has been let go: on whom, and when it is there.
 fn nut(f: &mut Fight, k: usize, d: &mut Palm, at: V2, b: f64, who: usize) {
     d.nut = Some(at);
     let when = d.c.t0 + b * f.rules.beat;
-    f.ev("ukp_nut", k as i64, vec![fv(at[0]), fv(at[1]), fv(when), iv(who as i64)]);
+    f.ev(
+        "ukp_nut",
+        k as i64,
+        vec![fv(at[0]), fv(at[1]), fv(when), iv(who as i64)],
+    );
 }
 
 fn tok(f: &mut Fight, k: usize, d: &Palm, who: usize) {
     let Some(at) = d.nut else { return };
     let p = f.balls[who].p;
     let hit = geom::norm(geom::sub(p, at)) < TOK + (radius(f, who) - f.rules.r).max(0.0) && !super::gripped(f, who);
-    f.ev("ukp_tok", k as i64, vec![fv(at[0]), fv(at[1]), iv(who as i64), iv(i64::from(hit))]);
+    f.ev(
+        "ukp_tok",
+        k as i64,
+        vec![fv(at[0]), fv(at[1]), iv(who as i64), iv(i64::from(hit))],
+    );
     if hit {
-        f.damage(k, who, DMG_NUT * TUNE, "coconut", at, 0);
+        f.damage(k, who, DMG_NUT * force(f, k), "coconut", at, 0);
     }
 }
 

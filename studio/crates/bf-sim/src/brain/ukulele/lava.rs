@@ -12,7 +12,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    Clock, D2, DMG_SLAM, Does, FLOAT, TUNE, away, clamp, free, from_screen, fv, geom, gripped, hands_off, inside, iv,
+    Clock, D2, DMG_SLAM, Does, FLOAT, away, clamp, force, free, from_screen, fv, geom, gripped, hands_off, inside, iv,
     lerp, lost, on_beat, on_screen, release, seat, side_of, smooth, sway, take, take_whole, unit,
 };
 use crate::fight::{Fight, radius};
@@ -71,7 +71,11 @@ fn path(p: V2, v: V2) -> [usize; 3] {
     let first = (1..4).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(2);
     let next = [(first + 1) % 4, (first + 3) % 4];
     let ahead = |i: usize| geom::dot(unit(geom::sub(rock(i), rock(first))), v);
-    let second = if ahead(next[0]) >= ahead(next[1]) { next[0] } else { next[1] };
+    let second = if ahead(next[0]) >= ahead(next[1]) {
+        next[0]
+    } else {
+        next[1]
+    };
     // (and on round the ring the same way: that is opposite the first, so it is never the bottom one unless the first was the
     // top one, which it never is)
     [first, second, (first + 2) % 4]
@@ -110,7 +114,10 @@ fn round(d: &Lava, since: f64) -> V2 {
     let (sx, sy) = on_screen(start);
     // (a wide S across the upper half of the ring)
     let bend = dmath::sin(PI * u) * dmath::sin(2.0 * PI * u);
-    from_screen(sx + (x - sx) * u + 2.1 * d.side * bend, sy + (y - sy) * u + 0.7 * dmath::sin(PI * u))
+    from_screen(
+        sx + (x - sx) * u + 2.1 * d.side * bend,
+        sy + (y - sy) * u + 0.7 * dmath::sin(PI * u),
+    )
 }
 
 /// The enemy goes to rock `i`.
@@ -218,7 +225,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         }
         i @ 1..=2 if due(SINKS[i - 1]) => {
             f.ev("ukl_sink", k as i64, vec![iv(d.rocks[i - 1] as i64)]);
-            f.damage(k, o, DMG_LAVA * TUNE, "lava", foe, 0);
+            f.damage(k, o, DMG_LAVA * force(f, k), "lava", foe, 0);
             pop(f, k, &mut d, i);
             d.done = i + 1;
         }
@@ -235,6 +242,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             d.from = foe;
             d.to = inside(geom::add(foe, geom::scale(way, DOWN)), lim);
             f.brain.ukulele[k].does = Does::Ridden;
+            hands_off(f, o);
             let until = d.c.t0 + HISS * beat;
             f.ev(
                 "ukl_ride",
@@ -248,18 +256,19 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     if d.done == 5 {
         let u = clamp((since - RIDE) / (HISS - RIDE), 0.0, 1.0);
         let p = lerp(d.from, d.to, u);
-        take(f, k, p);
+        // (nobody plays with somebody standing on it)
+        take_whole(f, k, p);
         f.brain.ukulele[k].foe_z = 0.25;
         while d.carves < 3 && due(RIDE + d.carves as f64) {
             f.ev("ukl_carve", k as i64, vec![iv(d.carves as i64), fv(p[0]), fv(p[1])]);
-            f.damage(k, o, DMG_SURF * TUNE, "surf", p, d.carves as i64);
+            f.damage(k, o, DMG_SURF * force(f, k), "surf", p, d.carves as i64);
             d.carves += 1;
         }
         if due(HISS) {
             let x = on_screen(p).0;
             let u = unit(from_screen(if x > 0.0 { 1.0 } else { -1.0 }, 0.35));
             f.ev("ukl_hiss", k as i64, vec![fv(p[0]), fv(p[1]), fv(u[0]), fv(u[1])]);
-            let dmg = DMG_HISS * sway(f) * TUNE;
+            let dmg = DMG_HISS * sway(f) * force(f, k);
             f.damage(k, o, dmg, "hiss", p, 0);
             away(f, k, t, 0.8, u, 9.0, 1.2, 380.0, 0.5 * DMG_SLAM, super::Kind::Falls);
             d.done = 7;

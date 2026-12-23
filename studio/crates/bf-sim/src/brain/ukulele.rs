@@ -45,6 +45,7 @@ use crate::roster::{AbilityCfg, AbilityKind};
 pub mod lava;
 pub mod palm;
 #[cfg(test)]
+mod tests;
 pub mod tube;
 
 /// The fighter, and the form of it this file is.
@@ -60,8 +61,10 @@ const HUGE: f64 = 0.8;
 const OUTRUN: f64 = 1.1;
 /// How near the rope it comes from an enemy may stand: nearer, and the bulge of the rope pushes it in.
 const ROOM: f64 = 1.5;
-/// Ring units a beat: how fast the standing wave draws the enemy to its foot, and the backwash the enemy up the picture.
+/// Ring units a beat: how fast the standing wave draws the enemy to its foot and along it to where it will break, and the
+/// backwash the enemy up the picture.
 const DRAWN: f64 = 1.3;
+const ALONG: f64 = 2.3;
 const BACK: f64 = 1.05;
 /// An enemy this near when it takes off gets the board's tail, and goes this far along the crest.
 const TAIL: f64 = 1.0;
@@ -89,16 +92,21 @@ const FLOAT: f64 = 0.15;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it counts
 /// [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 1.5;
-pub(crate) const FRAIL: f64 = 1.7;
+pub(crate) const TUNE: f64 = 2.1;
+pub(crate) const FRAIL: f64 = 1.6;
 const DMG: [f64; 3] = [3.5, 5.0, 7.5];
 const DMG_SLAM: f64 = 3.0;
 const DMG_TAIL: f64 = 1.0;
-const DMG_EMPTY: f64 = 2.0;
+/// How much of a wave's own force there is in one that nobody is on.
+const EMPTY: f64 = 0.6;
 const DMG_BOARD: f64 = 3.0;
 const DMG_OWN: f64 = 0.6;
 /// How much harder or softer a whole wave, or a special's blow, can come out ([`sway`]).
 const SWAY: f64 = 0.5;
+/// And how much larger or smaller the sea is on one day than on another: one roll for the whole fight.
+const SEA: f64 = 0.3;
+/// And how well it slept: how much more or less every hit on it counts, one roll for the whole fight as well.
+const NIGHT: f64 = 0.2;
 
 /// What the enemy is doing, as far as it is the Ukulele's work (its number in `uk_pose`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -267,6 +275,8 @@ const PATIENCE: i64 = 4;
 #[derive(Clone, Debug, Default)]
 pub struct State {
     ready: bool,
+    sea: f64,
+    night: f64,
     /// The time of the fight's first beat (the bars count from it).
     zero: Option<f64>,
     ride: Option<Ride>,
@@ -558,8 +568,12 @@ fn ready(f: &mut Fight, k: usize) {
     }
     let seen = f.events.len();
     let side = side_of(f, k, 0);
+    let sea = 1.0 + f.rng.uniform(-SEA, SEA);
+    let night = 1.0 + f.rng.uniform(-NIGHT, NIGHT);
     let s = &mut f.brain.ukulele[k];
     s.ready = true;
+    s.sea = sea;
+    s.night = night;
     s.seen = seen;
     s.t_pose = -1.0;
     s.dry = DRY;
@@ -781,7 +795,7 @@ fn begin(f: &mut Fight, k: usize) {
         let (_, v) = w.split(geom::sub(foe, me));
         let u = w.at(0.35, if v < 0.0 { -1.0 } else { 1.0 });
         f.ev("uk_tail", k as i64, vec![fv(foe[0]), fv(foe[1])]);
-        f.damage(k, o, DMG_TAIL * TUNE, "tail", foe, 0);
+        f.damage(k, o, DMG_TAIL * force(f, k), "tail", foe, 0);
         away(f, k, t, 0.6, unit(u), TAILED, 0.25, 0.0, 0.0, kind);
     }
 }
@@ -820,6 +834,11 @@ fn sway(f: &mut Fight) -> f64 {
     1.0 + f.rng.uniform(-SWAY, SWAY)
 }
 
+/// What every damage number of its is multiplied with: the balance, and the day's sea ([`SEA`]).
+fn force(f: &Fight, k: usize) -> f64 {
+    TUNE * f.brain.ukulele[k].sea
+}
+
 /// The damage the Ukulele took in one step, counted before the fight's handicaps and its own frailty.
 fn hurt(f: &mut Fight, k: usize) -> f64 {
     let from = f.brain.ukulele[k].seen.min(f.events.len());
@@ -853,7 +872,7 @@ fn slam_with(f: &mut Fight, k: usize, at: V2, u: V2, dmg: f64) {
     p.t_slam[o] = t;
     p.t_flown[o] = t;
     p.slam_armed[o] = false;
-    if f.damage(k, o, dmg * TUNE, "rope_slam", at, 0) {
+    if f.damage(k, o, dmg * force(f, k), "rope_slam", at, 0) {
         f.ev("rope_slam", o as i64, vec![fv(at[0]), fv(at[1])]);
     }
     release(f, k, geom::scale(u, -1.0), 0.3);
@@ -900,9 +919,7 @@ fn meet(f: &mut Fight, k: usize, r: &mut Ride) {
     let o = 1 - k;
     let (p, size) = (f.balls[o].p, radius(f, o));
     let ((w, v), (aw, av)) = (r.w.split(p), r.w.split(r.w.aim));
-    let most = CATCH[r.w.kind.code() as usize]
-        + if size < TINY { 0.3 } else { 0.0 }
-        + (size - f.rules.r).max(0.0);
+    let most = CATCH[r.w.kind.code() as usize] + if size < TINY { 0.3 } else { 0.0 } + (size - f.rules.r).max(0.0);
     let along = (v - av) * r.w.way();
     let nose = r.w.kind == Kind::Nose;
     r.caught = if r.empty {
@@ -975,7 +992,7 @@ fn blow(f: &mut Fight, k: usize, r: &Ride) {
         ["nose", "axe", "falls"][n]
     };
     let p = f.balls[o].p;
-    let dmg = if r.empty { DMG_EMPTY } else { DMG[n] * part } * r.vigour * TUNE;
+    let dmg = DMG[n] * if r.empty { EMPTY } else { part } * r.vigour * force(f, k);
     if r.empty {
         hands_off(f, o);
     }
@@ -1032,8 +1049,14 @@ fn surf(f: &mut Fight, k: usize, hurt: f64) {
     let (o, t, dt, beat) = (1 - k, f.t, f.rules.dt, f.rules.beat);
     let b = r.w.b(t);
     if !r.empty && lost(f, k) {
-        broken(f, k);
-        return;
+        if r.done {
+            broken(f, k);
+            return;
+        }
+        // whoever has hold of it now stands where the wave comes down: it comes without its rider
+        r.empty = true;
+        f.ev("uk_empty", k as i64, vec![]);
+        set_down(f, k);
     }
     let caught = f.brain.ukulele[k].foe.is_some() && f.brain.ukulele[k].trip.is_none();
     if caught && gripped(f, o) {
@@ -1047,9 +1070,9 @@ fn surf(f: &mut Fight, k: usize, hurt: f64) {
     }
     if r.caught == Caught::No {
         // the standing water draws it to its foot
-        let ((w, _), (aw, _)) = (r.w.split(f.balls[o].p), r.w.split(r.w.aim));
-        let most = DRAWN * dt / beat;
-        nudge(f, k, r.w.at(clamp(aw - w, -most, most), 0.0));
+        let ((w, v), (aw, av)) = (r.w.split(f.balls[o].p), r.w.split(r.w.aim));
+        let (most, side) = (DRAWN * dt / beat, ALONG * dt / beat);
+        nudge(f, k, r.w.at(clamp(aw - w, -most, most), clamp(av - v, -side, side)));
         if b >= -1e-9 {
             meet(f, k, &mut r);
         }
@@ -1141,7 +1164,11 @@ fn wipe(f: &mut Fight, k: usize, r: Ride) {
         done: false,
     });
     let _ = r;
-    f.ev("uk_wipe", k as i64, vec![fv(p[0]), fv(p[1]), fv(land), fv(u[0]), fv(u[1])]);
+    f.ev(
+        "uk_wipe",
+        k as i64,
+        vec![fv(p[0]), fv(p[1]), fv(land), fv(u[0]), fv(u[1])],
+    );
 }
 
 /// The wipeout, this step.
@@ -1165,16 +1192,24 @@ fn swim(f: &mut Fight, k: usize) {
         let near = geom::norm(geom::sub(me, foe)) <= LEASHED && free(f, k);
         let (at, who) = if near { (foe, o) } else { (me, k) };
         w.aim = Some((at, who));
-        f.ev("uk_drop", k as i64, vec![fv(at[0]), fv(at[1]), fv(w.land), iv(who as i64)]);
+        f.ev(
+            "uk_drop",
+            k as i64,
+            vec![fv(at[0]), fv(at[1]), fv(w.land), iv(who as i64)],
+        );
     }
     if let Some((at, who)) = w.aim.filter(|_| !w.done && t + 1e-9 >= w.land) {
         w.done = true;
         let hit = who == k || geom::norm(geom::sub(f.balls[o].p, at)) < UNDER;
-        f.ev("uk_bonk", k as i64, vec![fv(at[0]), fv(at[1]), iv(who as i64), iv(i64::from(hit))]);
+        f.ev(
+            "uk_bonk",
+            k as i64,
+            vec![fv(at[0]), fv(at[1]), iv(who as i64), iv(i64::from(hit))],
+        );
         if who == k {
             f.damage(o, k, DMG_OWN, "board", at, 0);
         } else if hit {
-            f.damage(k, o, DMG_BOARD * TUNE, "board", at, 0);
+            f.damage(k, o, DMG_BOARD * force(f, k), "board", at, 0);
         }
     }
     f.brain.ukulele[k].wipe = Some(w);
@@ -1237,7 +1272,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         swim(f, k);
         drift(f, k, dt);
     }
-    let guard = FRAIL * tube::guard(f, k);
+    let guard = FRAIL * f.brain.ukulele[k].night * tube::guard(f, k);
     let b = &mut f.balls[k];
     b.resting = true;
     b.guard = guard;

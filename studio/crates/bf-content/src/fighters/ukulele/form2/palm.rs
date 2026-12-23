@@ -2,11 +2,12 @@
 //! canvas, a leaf on the enemy, and two coconuts.
 
 use bf_core::dmath::{self, PI, TAU};
+use bf_core::surfing::Wave;
 use bf_picture::camera::V3;
 
-use super::ink::{Fit, INK, Mask, P2, Pen, W2, lerp, lerp_p, mix, pop, puff, px, rnd, spring, sprite, ss, star};
+use super::ink::{Fit, INK, Mask, P2, Pen, lerp, lerp_p, pop, puff, px, rnd, spring, sprite, ss, star};
 use super::rider::{self, Stance};
-use super::scene::{Scene, norm, sub};
+use super::scene::Scene;
 use super::story::Palm;
 
 const LEAF: V3 = [70.0, 186.0, 96.0];
@@ -238,9 +239,18 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
         for i in 0..7u64 {
             let g = TAU * i as f64 / 7.0;
             let a = (foot.0 + 9.0 * dmath::cos(g), foot.1 + 4.5 * dmath::sin(g));
-            let b = (foot.0 + 19.0 * dmath::cos(g + 0.2), foot.1 + 9.0 * dmath::sin(g + 0.2) - 4.0);
+            let b = (
+                foot.0 + 19.0 * dmath::cos(g + 0.2),
+                foot.1 + 9.0 * dmath::sin(g + 0.2) - 4.0,
+            );
             let e = (foot.0 + 9.0 * dmath::cos(g + 0.6), foot.1 + 4.5 * dmath::sin(g + 0.6));
-            pen.obj(&Mask::poly(&[a, b, e]), [226.0, 216.0, 226.0], Some([164.0, 150.0, 172.0]), (0, -1), 1);
+            pen.obj(
+                &Mask::poly(&[a, b, e]),
+                [226.0, 216.0, 226.0],
+                Some([164.0, 150.0, 172.0]),
+                (0, -1),
+                1,
+            );
         }
     }
     let smack = smack_at(d);
@@ -310,7 +320,10 @@ pub(super) fn tree(s: &Scene<'_>, pen: &mut Pen<'_>, over: bool) {
         let (nx, ny) = (-(z.1 - a.1) / l, (z.0 - a.0) / l);
         let w = 8.0;
         let ring = Mask::line(
-            &[(pts[i].0 - nx * w, pts[i].1 - ny * w), (pts[i].0 + nx * w, pts[i].1 + ny * w)],
+            &[
+                (pts[i].0 - nx * w, pts[i].1 - ny * w),
+                (pts[i].0 + nx * w, pts[i].1 + ny * w),
+            ],
             1.4,
         );
         pen.put(&ring.and(&skin), BARK_D);
@@ -335,7 +348,16 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let c = s.px(at, 0.3);
         if (0.0..0.14).contains(&age) {
             let u = age / 0.14;
-            star(pen, c, 30.0 + 20.0 * u, 62.0 + 34.0 * u, 11, 0.2, [255.0, 214.0, 96.0], if hit { 0.62 } else { 0.4 });
+            star(
+                pen,
+                c,
+                30.0 + 20.0 * u,
+                62.0 + 34.0 * u,
+                11,
+                0.2,
+                [255.0, 214.0, 96.0],
+                if hit { 0.62 } else { 0.4 },
+            );
         }
         if (0.0..0.9).contains(&age) {
             // canvas dust all round the hand, and bits of leaf that take their time
@@ -381,13 +403,39 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let age = s.t - n.land;
         if (0.0..0.75).contains(&age) {
             if age < 0.1 {
-                star(pen, (head.0, head.1 - 8.0), 9.0, 24.0, 7, 0.3, [255.0, 214.0, 96.0], 0.55);
+                star(
+                    pen,
+                    (head.0, head.1 - 8.0),
+                    9.0,
+                    24.0,
+                    7,
+                    0.3,
+                    [255.0, 214.0, 96.0],
+                    0.55,
+                );
             }
             let u = age / 0.75;
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let q = (head.0 + side * 74.0 * u, head.1 - 8.0 - 44.0 * 4.0 * u * (1.0 - u) + 62.0 * u);
+            let q = (
+                head.0 + side * 74.0 * u,
+                head.1 - 8.0 - 44.0 * 4.0 * u * (1.0 - u) + 62.0 * u,
+            );
             sprite("coconut").draw(pen, &Fit::at(q).scaled(1.25).turned(side * 11.0 * u));
         }
+    }
+}
+
+/// A coconut that has found its way into the sea bobs along on the first wave after the tree.
+pub(super) fn afloat(s: &Scene<'_>, pen: &mut Pen<'_>, w: &Wave) {
+    // (not where the board is)
+    let v = if w.split(w.aim).1 > 0.0 { -1.8 } else { 1.8 };
+    let at = w.at(w.crest(s.t) - 0.12, v);
+    let high = w.over(s.t, at);
+    let (x, y) = s.px(at, 0.0);
+    let up = (high / 16.0).min(1.0);
+    if up > 0.05 {
+        let roll = 0.5 * dmath::sin(7.0 * s.t);
+        sprite("coconut").draw(pen, &Fit::at((x, y - high - 3.0)).scaled(1.2 * up).turned(roll));
     }
 }
 
@@ -421,7 +469,14 @@ pub(super) fn souvenir(s: &Scene<'_>, pen: &mut Pen<'_>, c: P2, z: f64) {
     let fall = ((s.t - to) / 0.6).clamp(0.0, 1.0);
     let sway = 0.12 * dmath::sin(6.0 * s.t) + 0.5 * spring(s.t - from, 3.0, 5.0);
     let q = (c.0 + (4.0 + 30.0 * fall) * z, c.1 - 21.0 * z + 60.0 * fall * fall);
-    leaf(pen, (q.0 - 18.0 * z, q.1 + 3.0 * z), -0.25 + sway + 2.0 * fall, 40.0 * z, 0.95 * z, 9.0 * z);
+    leaf(
+        pen,
+        (q.0 - 18.0 * z, q.1 + 3.0 * z),
+        -0.25 + sway + 2.0 * fall,
+        40.0 * z,
+        0.95 * z,
+        9.0 * z,
+    );
 }
 
 /// How the Ukulele stands during it: leaning back on its leash, then very pleased.
@@ -437,7 +492,11 @@ pub(super) fn stance(s: &Scene<'_>, t: f64) -> Option<Stance> {
     for n in &d.notches {
         lean += 0.16 * side * dmath::exp(-(t - n).max(0.0) / 0.09) * f64::from(t >= *n);
     }
-    let bob = if t > smack { 1.5 * dmath::sin(TAU * (t - smack) / d.beat) } else { 0.0 };
+    let bob = if t > smack {
+        1.5 * dmath::sin(TAU * (t - smack) / d.beat)
+    } else {
+        0.0
+    };
     Some(Stance {
         nose: away,
         pitch: 10.0 * pull,
@@ -446,14 +505,4 @@ pub(super) fn stance(s: &Scene<'_>, t: f64) -> Option<Stance> {
         lean,
         ..Stance::STAND
     })
-}
-
-/// How far a point is from the tree's foot (ring units): the tests' business and the crab's.
-pub(super) fn from_root(d: &Palm, q: W2) -> f64 {
-    norm(sub(q, d.root))
-}
-
-/// A leaf's green, a little toward `to`.
-pub(super) fn green(to: V3, u: f64) -> V3 {
-    mix(LEAF, to, u)
 }

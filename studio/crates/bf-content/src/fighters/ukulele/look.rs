@@ -383,7 +383,7 @@ impl Look for UkuleleLook {
 
     fn fringe_hits(&self) -> &[&str] {
         if self.surfer.is_some() {
-            &["cannon", "sneeze"]
+            &["palm", "hiss", "tube"]
         } else {
             &["surf", "spout"]
         }
@@ -481,7 +481,9 @@ impl Look for UkuleleLook {
     }
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
-        self.surfer.as_ref().map_or(Vec::new(), |sf| sf.before_rings(p, f, depth))
+        self.surfer
+            .as_ref()
+            .map_or(Vec::new(), |sf| sf.before_rings(p, f, depth))
     }
 
     fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {

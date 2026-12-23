@@ -12,7 +12,9 @@ use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, Tip};
 
 use super::crab::{self, Mood};
-use super::ink::{CREAM, Fit, INK, KOA, KOA_D, KOA_L, Mask, P2, PINK, Pen, WHITE, lerp, mix, rnd, spring, sprite, ss, star};
+use super::ink::{
+    CREAM, Fit, INK, KOA, KOA_D, KOA_L, Mask, P2, PINK, Pen, WHITE, lerp, mix, rnd, spring, sprite, ss, star,
+};
 use super::rider::{self, Deck, Stance};
 use super::scene::{Scene, U2, add, from_screen, mul, norm, on_screen, sub};
 use super::story::{Tube, does};
@@ -108,7 +110,11 @@ pub(super) fn tip(d: &Tube, t: f64) -> Option<Tip> {
         }
         let hop = |a: f64, z: f64, h: f64| {
             let v = (b - a) / (z - a);
-            if (0.0..1.0).contains(&v) { 4.0 * h * v * (1.0 - v) } else { 0.0 }
+            if (0.0..1.0).contains(&v) {
+                4.0 * h * v * (1.0 - v)
+            } else {
+                0.0
+            }
         };
         up += hop(18.5, 18.95, 6.0) + hop(18.95, 19.25, 3.0);
     } else if b > BOTTOM {
@@ -305,7 +311,11 @@ pub(super) fn sea(s: &Scene<'_>, arr: &mut Img<f32>) {
     // the arena goes down past us while the ring is lifted off it
     let down = 720.0 * dmath::pow(((b - 6.1) / 1.5).clamp(0.0, 1.0), 2.0);
     let shift = down.round() as usize;
-    let was = if b < SHUTS && shift < H { Some(arr.clone()) } else { None };
+    let was = if b < SHUTS && shift < H {
+        Some(arr.clone())
+    } else {
+        None
+    };
     let [_, cx, cy, rx, ry] = table(&EYE, b.min(SHUTS));
     let eye = Eye {
         c: (cx, cy),
@@ -328,7 +338,7 @@ pub(super) fn sea(s: &Scene<'_>, arr: &mut Img<f32>) {
             let i = 3 * (y * W + x);
             let mut col: V3;
             if b > SHUTS {
-                let lumps = 9.0 * dmath::sin(fx / 13.0) .abs() + 6.0 * dmath::sin(fx / 29.0 + 1.0).abs();
+                let lumps = 9.0 * dmath::sin(fx / 13.0).abs() + 6.0 * dmath::sin(fx / 29.0 + 1.0).abs();
                 let edge = curtain - lumps;
                 if fy < edge {
                     continue;
@@ -371,7 +381,9 @@ pub(super) fn sea(s: &Scene<'_>, arr: &mut Img<f32>) {
                     // foam closes in from all sides
                     let (px, py) = ((fx - cx) / 210.0, (fy - 300.0) / 330.0);
                     let g = dmath::atan2(py, px);
-                    let r = dmath::hypot(px, py) + 0.06 * dmath::sin(9.0 * g + 3.0 * t).abs() + 0.04 * dmath::sin(23.0 * g).abs();
+                    let r = dmath::hypot(px, py)
+                        + 0.06 * dmath::sin(9.0 * g + 3.0 * t).abs()
+                        + 0.04 * dmath::sin(23.0 * g).abs();
                     let open = 1.75 * (1.0 - white);
                     if r > open {
                         let deep = (r - open) * 210.0;
@@ -415,7 +427,15 @@ fn crossing(s: &Scene<'_>, pen: &mut Pen<'_>, b: f64) {
     let q = at(u + 0.02);
     // (its feet are on the wall, so over the opening it hangs on its head)
     let th = dmath::atan2(q.1 - c.1, q.0 - c.0) + PI;
-    crab::surfs(pen, c, Mood::Looks, true, 1.25 - 0.55 * u, th + 0.12 * dmath::sin(9.0 * s.t), s.t);
+    crab::surfs(
+        pen,
+        c,
+        Mood::Looks,
+        true,
+        1.25 - 0.55 * u,
+        th + 0.12 * dmath::sin(9.0 * s.t),
+        s.t,
+    );
 }
 
 /// Its own small board is taken by the wall as it rises.
@@ -425,7 +445,10 @@ fn lost_board(s: &Scene<'_>, pen: &mut Pen<'_>, b: f64) {
         return;
     }
     let from = s.me_px();
-    let c = (lerp(from.0, 24.0, u), lerp(from.1 + 30.0, 150.0, u) - 60.0 * 4.0 * u * (1.0 - u));
+    let c = (
+        lerp(from.0, 24.0, u),
+        lerp(from.1 + 30.0, 150.0, u) - 60.0 * 4.0 * u * (1.0 - u),
+    );
     let st = Stance {
         nose: 20.0 + 700.0 * u,
         roll: 30.0,
@@ -445,7 +468,9 @@ fn hull(s: &Scene<'_>, pen: &mut Pen<'_>, b: f64) {
     let speed = 6.0 + 5.0 * ss(8.0, 9.0, b);
     let hard = 1.0 + 1.1 * dmath::exp(-(b - BOTTOM).max(0.0) / 0.6) * f64::from(b >= BOTTOM);
     // the foot of the ring as a long dark shape in the water
-    let foot: Vec<P2> = [[-EDGE, EDGE], [EDGE, EDGE], [EDGE, -EDGE]].map(|q| s.px(q, -1.15)).to_vec();
+    let foot: Vec<P2> = [[-EDGE, EDGE], [EDGE, EDGE], [EDGE, -EDGE]]
+        .map(|q| s.px(q, -1.15))
+        .to_vec();
     for (n, ab) in foot.windows(2).enumerate() {
         let mut lumps = Vec::new();
         for i in 0..22u64 {
@@ -493,7 +518,11 @@ pub(super) fn deck(s_t: f64, d: &Tube, col: &mut [V3], ic: &[V3], c: &CanvasCtx<
         let n = (across / 0.44 + 0.5).floor();
         let u = across / 0.44 + 0.5 - n;
         let tone = 0.93 + 0.12 * rnd((n + 40.0) as u64, 3);
-        let mut k = if u < 0.07 { KOA_D } else { mix(KOA, KOA_L, 0.35 * rnd((n + 40.0) as u64, 9)) };
+        let mut k = if u < 0.07 {
+            KOA_D
+        } else {
+            mix(KOA, KOA_L, 0.35 * rnd((n + 40.0) as u64, 9))
+        };
         // the grain
         let grain = dmath::sin(9.0 * across + 0.9 * dmath::sin(1.3 * along + n)) * dmath::sin(2.1 * along + 5.0 * n);
         if grain > 0.82 {
@@ -590,7 +619,10 @@ fn bulge(pen: &mut Pen<'_>, c: P2, r: f64, up: f64) {
             .map(|j| {
                 let w = f64::from(j) / 8.0;
                 let y = lerp(0.42 * r, -0.42 * r, w) * v.sqrt();
-                (c.0 + x * (1.0 + 0.12 * dmath::sin(PI * w)), c.1 + y - up * v * dmath::sin(0.5 * PI * w))
+                (
+                    c.0 + x * (1.0 + 0.12 * dmath::sin(PI * w)),
+                    c.1 + y - up * v * dmath::sin(0.5 * PI * w),
+                )
             })
             .collect();
         pen.put(&Mask::line(&pts, 1.2).and(&m), KOA_D);
@@ -602,7 +634,10 @@ fn bulge(pen: &mut Pen<'_>, c: P2, r: f64, up: f64) {
         })
         .collect();
     pen.put(&Mask::line(&over, 4.0).and(&m), CREAM);
-    pen.put(&Mask::ell((c.0 - 0.36 * r, c.1 - 0.62 * up - 5.0), 6.0, 2.4, -0.3).and(&m), CREAM);
+    pen.put(
+        &Mask::ell((c.0 - 0.36 * r, c.1 - 0.62 * up - 5.0), 6.0, 2.4, -0.3).and(&m),
+        CREAM,
+    );
 }
 
 /// A film of water over the floor as far as `edge` (to the right of the picture's middle, ring units).
@@ -658,10 +693,22 @@ fn ripple(s: &Scene<'_>, pen: &mut Pen<'_>, u: f64, at: super::ink::W2) {
     let mut body = pts.clone();
     body.extend(pts.iter().rev().map(|p| (p.0 - 7.0, p.1 - 0.5)));
     let top: Vec<P2> = pts.iter().map(|p| (p.0, p.1 - high)).collect();
-    pen.obj(&Mask::poly(&body).or(&Mask::line(&top, 3.0 * fade + 0.6)), MID, Some(BODY), (0, -2), 1);
+    pen.obj(
+        &Mask::poly(&body).or(&Mask::line(&top, 3.0 * fade + 0.6)),
+        MID,
+        Some(BODY),
+        (0, -2),
+        1,
+    );
     pen.put(&Mask::line(&top, 1.6), FOAM);
     if (1.0..1.2).contains(&u) {
-        pen.obj(&Mask::ell((here.0 + 5.0, here.1 - 6.0), 2.0, 2.0, 0.0), FOAM, None, (0, 0), 1);
+        pen.obj(
+            &Mask::ell((here.0 + 5.0, here.1 - 6.0), 2.0, 2.0, 0.0),
+            FOAM,
+            None,
+            (0, 0),
+            1,
+        );
     }
 }
 
@@ -692,7 +739,16 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>, front: bool) {
             }
             2..=4 => {
                 if front && age < 0.13 {
-                    star(pen, (c.0, c.1 - 10.0), 13.0, 32.0 + 110.0 * age, 8, 0.4 * which as f64, HALO, 0.6);
+                    star(
+                        pen,
+                        (c.0, c.1 - 10.0),
+                        13.0,
+                        32.0 + 110.0 * age,
+                        8,
+                        0.4 * which as f64,
+                        HALO,
+                        0.6,
+                    );
                 }
             }
             6 => {
@@ -767,10 +823,13 @@ pub(super) fn toes(s: &Scene<'_>, pen: &mut Pen<'_>, st: &Stance, c: P2) -> bool
     }
     // (they wiggle on the beat)
     let wag = dmath::sin(PI * s.t / s.beat).abs();
-    sprite("toes_over_edge").draw(pen, &Fit {
-        ky: 0.94 + 0.12 * wag,
-        ..Fit::at((post.0, post.1 - 1.0 + rise))
-    });
+    sprite("toes_over_edge").draw(
+        pen,
+        &Fit {
+            ky: 0.94 + 0.12 * wag,
+            ..Fit::at((post.0, post.1 - 1.0 + rise))
+        },
+    );
     true
 }
 

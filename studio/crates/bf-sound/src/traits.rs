@@ -337,8 +337,8 @@ pub trait Sound: Send + Sync {
         Ok(())
     }
 
-    /// Whether it plays its victory solo itself ([`Sound::solo`]) in a fight whose parts the composer writes, because the
-    /// picture plays along with it note by note (the UKULELE's dog). Default: it does not, and the written solo is played.
+    /// Whether it plays its victory solo itself ([`Sound::solo`]) in a fight whose parts the composer writes, because that
+    /// solo is part of what it is (the UKULELE's farewell). Default: it does not, and the written solo is played.
     fn own_solo(&self, ctx: &MusicCtx) -> bool {
         let _ = ctx;
         false

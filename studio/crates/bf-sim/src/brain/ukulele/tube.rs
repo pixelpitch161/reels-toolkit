@@ -14,7 +14,7 @@ use bf_core::dmath;
 use bf_core::event::Value;
 
 use super::{
-    Clock, Does, FLOAT, TUNE, clamp, free, from_screen, fv, geom, gripped, hands_off, inside, iv, lerp, on_beat,
+    Clock, Does, FLOAT, clamp, force, free, from_screen, fv, geom, gripped, hands_off, inside, iv, lerp, on_beat,
     on_screen, release, seat, side_of, smooth, take, take_whole,
 };
 use crate::fight::{Fight, radius};
@@ -82,7 +82,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
 /// How much of a hit on the Ukulele counts while it plays.
 pub(super) fn guard(f: &Fight, k: usize) -> f64 {
     match &f.brain.ukulele[k].tube {
-        Some(d) if d.done < 12 => {
+        Some(_) => {
             if f.balls[k].hp < LEAST {
                 0.0
             } else {
@@ -104,7 +104,7 @@ fn soak(f: &mut Fight, k: usize, d: &mut Tube, dmg: f64, how: &str, at: V2, sub:
     let o = 1 - k;
     let by = scale(f, k).max(1e-6);
     let most = (f.balls[o].hp - POINT) / by;
-    let dmg = dmg * TUNE;
+    let dmg = dmg * force(f, k);
     if dmg >= most {
         d.soaked = true;
     }
