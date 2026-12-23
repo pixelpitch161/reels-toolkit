@@ -82,6 +82,7 @@ mod shots;
 mod skin;
 mod specials;
 pub mod strike;
+mod strings;
 mod world;
 
 #[cfg(test)]

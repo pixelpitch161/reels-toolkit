@@ -72,6 +72,7 @@ use super::place::{Ground, Stands};
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
 use super::strike::{self, Struck};
+use super::strings::Strings;
 use super::{Draw, Mood, shatter, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
@@ -254,6 +255,7 @@ impl<'a> World<'a> {
             swells.as_ref().and_then(|s| s.at(x, y).filter(|_| on_page(x, y)))
         };
         let (stands, ground) = (Stands::new(self), Ground::new(self));
+        let strings = Strings::new(self.d);
         // which pixels are ink, for the line round it
         let mut inked = vec![false; W * H];
         for sy in 0..H {
@@ -295,8 +297,9 @@ impl<'a> World<'a> {
                     col = if ink {
                         self.ink(&unlit.fields, q, unlit.ink(px, py), shade, beside(sx, sy, false))
                     } else {
-                        let a = unlit.paper.px(px, py);
+                        let a = unlit.paper.px(px, moved(py, -strings.by(x, y) * view.2, H));
                         let lit = self.paper(&unlit.fields, q, [a[0], a[1], a[2]].map(f64::from), shade);
+                        let lit = stands.wet(x, y, self.starred(x, y, lit));
                         lit.map(|c| if beside(sx, sy, true) { c * OUTLINE } else { c })
                     };
                     if let Some(s) = swell {
@@ -329,6 +332,18 @@ impl<'a> World<'a> {
                 }
             }
         }
+    }
+
+    /// The lit paper `c` at the page point (`x`, `y`) with the winner's star on it, in the lamp's colour and a little of
+    /// the winners'.
+    fn starred(&self, x: f64, y: f64, c: [f64; 3]) -> [f64; 3] {
+        let ray = self.lamp.star.map_or(0.0, |star| star.ray(x, y));
+        let Some(side) = self.d.m().winner.filter(|_| ray > 0.0) else {
+            return c;
+        };
+        let own = self.d.color(side);
+        let top = own[0].max(own[1]).max(own[2]).max(1.0);
+        std::array::from_fn(|i| c[i] + ray * lerp(STAR[i], STAR[0] * own[i] / top, 0.4))
     }
 
     /// The page rectangle a frame reads the relief in: what the camera sees, and round it as far as a note's shadow is
@@ -679,6 +694,9 @@ pub(super) struct Tint {
     pub amb: [f64; 3],
     pub key: [f64; 3],
 }
+
+/// What a ray of the winner's star adds to the paper (0 to 255 a channel).
+const STAR: [f64; 3] = [46.0, 41.0, 35.0];
 
 /// How high over the counter a thing's light is taken ([`World::tint`]).
 const THING_Z: f64 = 30.0;

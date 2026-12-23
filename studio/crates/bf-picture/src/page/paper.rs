@@ -642,6 +642,11 @@ fn tune(c: &mut Canvas, seed: u64, clear: &[(f64, f64, f64)]) {
     }
 }
 
+/// The staves' middle lines, down the page.
+pub(super) fn middle_lines() -> [f64; 4] {
+    STAFF_TOPS.map(|top| top + 2.0 * LINE_GAP)
+}
+
 /// The four staff systems: their lines, their bar lines and ends, and a clef at each one's start.
 fn staves(c: &mut Canvas) {
     let [left, right] = STAFF_X;

@@ -10,7 +10,8 @@
 //!   its end while the side aims, arriving in the middle on the one.
 //! - A special takes the room down round its shooter and turns the lamp to the side's colour, and opens on its one.
 //!   The last three turns are the last orders: the night turns red and the pool closes in. At the K.O. the lamp swings
-//!   low over the last ball, and the loser's half of the tube goes out; then it settles over the winner.
+//!   low over the last ball, and the loser's half of the tube goes out; then it settles over the winner, whose glass
+//!   throws a slow star of light round it ([`Star`]).
 //! - While the fight bill lies on the counter (the video's first and last bars) the lamp hangs over it, its pool wide.
 //!
 //! Every change but the K.O.'s stutter is a ramp, never a cut: nothing flashes.
@@ -19,7 +20,7 @@ use bf_barfight::{Hit, Play, Turn};
 use bf_core::dmath;
 
 use super::mood::Mood;
-use super::{BarPicture, Draw, cards};
+use super::{BarPicture, Draw, camera, cards};
 use crate::config::{ease, lerp, ss};
 
 /// The cone the lamp's shade throws round whom it stands over: what lies in it is as light as the pool makes it, what
@@ -34,6 +35,30 @@ pub(crate) struct Cone {
     /// How much of the light is left outside it, and how much of it there is inside.
     pub dark: f64,
     pub gain: f64,
+}
+
+/// The star of light the winner's glass throws on the page round it: seven rays that turn slowly.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Star {
+    /// The middle of the winner's ball, a page point.
+    at: (f64, f64),
+    /// How strong it is, 0 to 1, and how far it has turned (radians).
+    k: f64,
+    turned: f64,
+}
+
+impl Star {
+    /// How much of a ray there is at the page point (`x`, `y`), 0 to 1.
+    pub(super) fn ray(&self, x: f64, y: f64) -> f64 {
+        let (dx, dy) = (x - self.at.0, y - self.at.1);
+        let far = (dx * dx + dy * dy).sqrt();
+        let (rays, from, fades) = STAR;
+        if far < from || far > 5.0 * fades {
+            return 0.0;
+        }
+        let wave = 0.5 + 0.5 * dmath::cos(rays * (dmath::atan2(dy, dx) - self.turned));
+        self.k * ss(0.50, 0.80, wave) * dmath::exp(-far / fades)
+    }
 }
 
 /// The light of the place at one moment.
@@ -54,6 +79,8 @@ pub(crate) struct Lamp {
     pub bottles: f64,
     /// How strong the red lamp over the bottles is, 0 to 1: it is lit for the last orders.
     pub red: f64,
+    /// The winner's star, from when the lamp comes to it.
+    pub star: Option<Star>,
 }
 
 /// What the light is like at a moment, but for where it stands: what one moment's is mixed into another's from
@@ -93,6 +120,10 @@ const KNOCK: (f64, f64, f64) = (9.0, 0.7, 0.9);
 const SWAY: (f64, f64) = (3.0, 8.0);
 /// How much more light the bottles have on every other beat, and the playing side's half of the tube on each.
 const BREATH: (f64, f64) = (0.16, 0.10);
+/// The winner's star: its rays, how far from the ball's middle they start, and over what length they fade (page units);
+/// and how many bars it takes to turn round once.
+const STAR: (f64, f64, f64) = (7.0, 25.0, 115.0);
+const STAR_TURNS: f64 = 16.0;
 /// How many of the last turns are the last orders.
 const LAST_ORDERS: usize = 3;
 /// The bottles' light: as a rule, and while a special holds the room down.
@@ -327,6 +358,7 @@ impl Lamp {
             }
         }
         // the K.O. and the winner
+        let mut star = None;
         if let (Some(t_ko), Some(side)) = (m.t_ko, m.winner) {
             let s = side.index();
             let k = ease((p - t_ko) / (0.6 * beat));
@@ -339,11 +371,15 @@ impl Lamp {
             }
             if let Some(from) = cards::victory(m) {
                 let k = ease((p - (from - beat)) / (1.5 * beat));
-                (state, on) = (state.to(State::over_winner(base, s), k), on_way(on, seen, k));
+                let at = camera::winner(m).map_or(seen, |b| (m.balls[b].x, m.balls[b].y));
+                (state, on) = (state.to(State::over_winner(base, s), k), on_way(on, at, k));
+                let turned = dmath::TAU * (p - from) / (STAR_TURNS * d.bar());
+                star = (k > 0.0).then_some(Star { at, k, turned });
             }
         }
         (state, on) = (state.to(State::bill(base), bill), on_way(on, seen, bill));
         let mut lamp = Lamp::of(base, state, on);
+        lamp.star = star;
         lamp.run = now.and_then(|k| running(&m.turns[k], p));
         lamp.red = lasts(m.turns.len(), now, |k| m.turns[k].t_aim, p, beat);
         lamp.breathe(d, now);
@@ -378,6 +414,7 @@ impl Lamp {
             run: None,
             bottles: s.bottles,
             red: 0.0,
+            star: None,
         }
     }
 

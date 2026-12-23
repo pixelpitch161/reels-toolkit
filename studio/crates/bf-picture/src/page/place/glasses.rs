@@ -15,7 +15,7 @@ const CREAM: [Rgb; 5] = [
     hx(0xFF_C5_48),
     hx(0xFF_F2_B8),
 ];
-const FOAM: [Rgb; 4] = [hx(0x7C_4C_40), hx(0xC0_8C_60), hx(0xE8_C8_90), hx(0xFF_F0_CC)];
+pub(super) const FOAM: [Rgb; 4] = [hx(0x7C_4C_40), hx(0xC0_8C_60), hx(0xE8_C8_90), hx(0xFF_F0_CC)];
 const CLEAR: [Rgb; 4] = [hx(0x3A_2A_48), hx(0x8A_7A_90), hx(0xE0_D8_D0), hx(0xFF_FF_FF)];
 const LIP: [Rgb; 3] = [hx(0x6A_5A_78), hx(0xC8_BC_C8), hx(0xFF_F8_E8)];
 const LOOP: [Rgb; 4] = [hx(0x4A_1C_10), hx(0xA8_58_1C), hx(0xF0_B0_50), hx(0xFF_F4_D0)];
@@ -46,12 +46,13 @@ fn light(t: &Tint, most: f64) -> Rgb {
     std::array::from_fn(|c| (t.amb[c] * 1.2 + t.key[c] * 1.05 + GLOW).min(most))
 }
 
-/// A mug of cream soda at `at`, its handle turned `turn` from the left, in the light `t`; `drift` moves its foam.
-pub(super) fn mug(layer: &mut Layer, cam: &Cam, at: (f64, f64), turn: f64, t: &Tint, drift: f64) {
+/// A mug of cream soda at `at`, held `up` over the counter, its handle turned `turn` from the left, in the light `t`;
+/// `drift` moves its foam.
+pub(super) fn mug(layer: &mut Layer, cam: &Cam, at: (f64, f64), up: f64, turn: f64, t: &Tint, drift: f64) {
     let lit = light(t, 1.0);
     let (tall, foot, lip, full) = MUG;
     let side = |s: &Side, bayer: f64| {
-        let (a, u) = (s.across, s.h / tall);
+        let (a, u) = (s.across, (s.h - up) / tall);
         let c = if u > full {
             tone(
                 &FOAM,
@@ -97,15 +98,16 @@ pub(super) fn mug(layer: &mut Layer, cam: &Cam, at: (f64, f64), turn: f64, t: &T
         };
         by(c, lit)
     };
-    let outline = [(0.0, foot), (0.08 * tall, foot), (tall, lip)];
+    let outline = [(up, foot), (up + 0.08 * tall, foot), (up + tall, lip)];
     turned::draw(layer, cam, &Turned { at, outline: &outline }, side, top);
-    layer.casts(at, SHADOW_OF.0);
-    handle(layer, cam, at, turn, lit);
-    layer.casts(at, SHADOW_OF.0);
+    layer.casts(at, up + SHADOW_OF.0);
+    handle(layer, cam, at, up, turn, lit);
+    layer.casts(at, up + SHADOW_OF.0);
 }
 
-/// The mug's handle: a thick loop of glass beside it, drawn from its top down as the camera sees it lean.
-fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), turn: f64, lit: Rgb) {
+/// The handle of the mug standing at `at`, or held `up` over it: a thick loop of glass beside it, drawn from its top
+/// down as the camera sees it lean.
+fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), up: f64, turn: f64, lit: Rgb) {
     const STEPS: usize = 46;
     layer.thing();
     let (tall, foot, lip, _) = MUG;
@@ -114,7 +116,7 @@ fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), turn: f64, lit: Rgb) {
     for i in (0..STEPS).rev() {
         let u = low + (high - low) * i as f64 / (STEPS - 1) as f64;
         let r = foot + (lip - foot) * u;
-        let (cx, cy, k) = cam.lean(at.0, at.1, u * tall);
+        let (cx, cy, k) = cam.lean(at.0, at.1, up + u * tall);
         let c = cam.at(cx, cy);
         let z = k * cam.z;
         // the loop's end stands off the mug; its two arms run in to it
@@ -152,13 +154,21 @@ fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), turn: f64, lit: Rgb) {
     layer.outline();
 }
 
-/// A short glass of the fizz `drink` with two lumps of ice at `at`, in the light `t`; `ring` (0 to 1) is how strongly the
-/// drink rings from a blow, `out` how far its rings have run.
-pub(super) fn short(layer: &mut Layer, cam: &Cam, at: (f64, f64), drink: &[Rgb; 4], t: &Tint, (ring, out): (f64, f64)) {
+/// A short glass of the fizz `drink` with two lumps of ice at `at`, held `up` over the counter, in the light `t`; `ring`
+/// (0 to 1) is how strongly the drink rings from a blow, `out` how far its rings have run.
+pub(super) fn short(
+    layer: &mut Layer,
+    cam: &Cam,
+    at: (f64, f64),
+    up: f64,
+    drink: &[Rgb; 4],
+    t: &Tint,
+    (ring, out): (f64, f64),
+) {
     let lit = light(t, 1.05);
     let (tall, r) = GLASS;
     let side = |s: &Side, bayer: f64| {
-        let (a, u) = (s.across, s.h / tall);
+        let (a, u) = (s.across, (s.h - up) / tall);
         let c = if u < 0.60 {
             tone(drink, 0.35 + 0.3 * (1.0 - u) - 0.25 * a.abs(), bayer)
         } else {
@@ -199,7 +209,7 @@ pub(super) fn short(layer: &mut Layer, cam: &Cam, at: (f64, f64), drink: &[Rgb; 
         }
         by(if s.q > 0.80 { times(c, 0.55) } else { c }, lit)
     };
-    let outline = [(0.0, 0.86 * r), (tall, r)];
+    let outline = [(up, 0.86 * r), (up + tall, r)];
     turned::draw(layer, cam, &Turned { at, outline: &outline }, side, top);
-    layer.casts(at, SHADOW_OF.1);
+    layer.casts(at, up + SHADOW_OF.1);
 }

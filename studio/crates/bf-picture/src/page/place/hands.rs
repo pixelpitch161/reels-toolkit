@@ -69,6 +69,8 @@ pub(super) enum Pose {
     Rest,
     /// Flat on the wood.
     Flat,
+    /// Round a glass, its fingers bent about it.
+    Grip,
 }
 
 /// What a hand does with its fingers.
@@ -153,6 +155,13 @@ const FLAT: Joints = [
     [(30.0, 26.0), (38.0, 56.0), (42.0, 78.0)],
     [(-34.0, -18.0), (-62.0, 6.0), (-74.0, 34.0)],
 ];
+const GRIP: Joints = [
+    [(-30.0, 28.0), (-52.0, 60.0), (-44.0, 92.0)],
+    [(-10.0, 36.0), (-26.0, 78.0), (-10.0, 106.0)],
+    [(12.0, 34.0), (6.0, 78.0), (22.0, 102.0)],
+    [(30.0, 24.0), (34.0, 58.0), (48.0, 76.0)],
+    [(-34.0, -20.0), (-70.0, -2.0), (-86.0, 30.0)],
+];
 const OPEN: Joints = [
     [(-30.0, 30.0), (-44.0, 68.0), (-52.0, 96.0)],
     [(-10.0, 38.0), (-15.0, 82.0), (-18.0, 112.0)],
@@ -196,7 +205,18 @@ const WIDE: usize = (2 * ACROSS) as usize;
 /// The arms, without and with a watch; and the fingers: in each pose still, and in each step of each movement.
 static ARMS: [OnceLock<Held>; 2] = [const { OnceLock::new() }; 2];
 const MOVES: usize = 6;
-static HANDS: [OnceLock<Held>; 2 * (1 + MOVES * HELD)] = [const { OnceLock::new() }; 2 * (1 + MOVES * HELD)];
+static HANDS: [OnceLock<Held>; 3 * (1 + MOVES * HELD)] = [const { OnceLock::new() }; 3 * (1 + MOVES * HELD)];
+
+impl Pose {
+    /// Its bones.
+    fn joints(self) -> Joints {
+        match self {
+            Pose::Rest => REST,
+            Pose::Flat => FLAT,
+            Pose::Grip => GRIP,
+        }
+    }
+}
 
 /// The hand's fingers as they are held in the `pose` and the movement `m`.
 fn held(pose: Pose, m: Move) -> &'static Held {
@@ -208,10 +228,10 @@ fn held(pose: Pose, m: Move) -> &'static Held {
         Move::Open(k) => (5, step(k)),
     };
     let at = if n == 0 { 0 } else { 1 + kind * HELD + n - 1 };
-    let slot = usize::from(pose == Pose::Flat) * (1 + MOVES * HELD) + at;
+    let slot = pose as usize * (1 + MOVES * HELD) + at;
     HANDS[slot].get_or_init(|| {
         let k = n as f64 / HELD as f64;
-        let mut joints = if pose == Pose::Flat { FLAT } else { REST };
+        let mut joints = pose.joints();
         let mut lift = [0.0; 4];
         match kind {
             5 => {
@@ -435,7 +455,7 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, hand: &Hand, m: Move, up: f64, 
     }
     let fingers = held(hand.pose, m);
     let arm = ARMS[usize::from(hand.watch)].get_or_init(|| Held::of(-ARM, FINGERS, |u, v| arm_at(hand.watch, u, v)));
-    let ring_at = if hand.pose == Pose::Flat { FLAT } else { REST }[2];
+    let ring_at = hand.pose.joints()[2];
     for sy in y0..y1 {
         for sx in x0..x1 {
             if !layer.free(sx, sy) {

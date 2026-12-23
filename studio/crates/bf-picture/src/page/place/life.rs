@@ -22,6 +22,8 @@ const THUMP: (f64, f64) = (0.55, 1.1);
 /// How long the hands stay open after a blow (seconds), how high a full one throws them (the place's lengths), and how
 /// high the K.O. does.
 const START: (f64, f64, f64) = (0.55, 14.0, 44.0);
+/// How far a full blow rocks a bottle to the side (the place's lengths), for how long (seconds) and how fast.
+const CLINK: (f64, f64, f64) = (2.6, 0.4, 38.0);
 /// How high the hands come up before they pound the counter on each beat after the K.O.
 const POUND: f64 = 24.0;
 
@@ -72,6 +74,14 @@ impl Life {
             let up = high * (0.35 + 0.65 * force) * (0.7 + 0.6 * dice) * 4.0 * u * (1.0 - u);
             (lift.max(up), turns + if ko { 2.0 } else { 1.0 } * u)
         })
+    }
+
+    /// How far the bottle `i` rocks to the side: a blow has the row clink.
+    pub(super) fn clink(&self, i: usize) -> f64 {
+        let (far, long, fast) = CLINK;
+        (self.blows.iter())
+            .map(|&(age, force, _)| far * force * (1.0 - age / long).max(0.0) * dmath::sin(fast * age + 1.9 * i as f64))
+            .sum()
     }
 
     /// How strongly the drinks ring, 0 to 1, and how far out their rings have run.

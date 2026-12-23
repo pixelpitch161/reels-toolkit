@@ -111,7 +111,14 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, what: Small, at: (f64, f64), t:
 
 /// Every free pixel within `r` of the point `at` at the height `h` that `shade` gives a colour, from where it lies from
 /// there and the dither's threshold.
-fn each(layer: &mut Layer, cam: &Cam, at: (f64, f64), h: f64, r: f64, shade: impl Fn(f64, f64, f64) -> Option<Rgb>) {
+pub(super) fn each(
+    layer: &mut Layer,
+    cam: &Cam,
+    at: (f64, f64),
+    h: f64,
+    r: f64,
+    shade: impl Fn(f64, f64, f64) -> Option<Rgb>,
+) {
     let (cx, cy, k) = cam.lean(at.0, at.1, h);
     let (c, z) = (cam.at(cx, cy), k * cam.z);
     let far = r * z + 1.0;

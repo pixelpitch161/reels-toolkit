@@ -11,6 +11,8 @@
 //!   leaning away from the frame's middle as the near camera sees it, lit from the lamp in a few tones ([`tone`]), with a
 //!   dark outline.
 //! - Nothing stands dead: the hands drum and the drinks ring on the beat, and a blow has the small things hop ([`life`]).
+//!   At the K.O. a glass goes over and its fizz runs out over the page ([`spill`]), and the regulars slam theirs down
+//!   round the winner ([`cheers`]).
 //!
 //! Lengths here are the look critic's own: half a page unit each ([`SMALL`]), a height up from the counter. He painted
 //! them for a camera half as near, so everything has the size on the screen that he gave it.
@@ -19,6 +21,7 @@ use super::lit::World;
 use crate::config::{BAYER, H, W};
 
 mod bottles;
+mod cheers;
 mod front;
 mod glasses;
 mod ground;
@@ -26,6 +29,7 @@ mod hands;
 mod life;
 mod motes;
 mod small;
+mod spill;
 #[cfg(test)]
 mod tests;
 mod turned;
@@ -230,6 +234,7 @@ const STEPS: [f64; 5] = [0.35, 0.5125, 0.675, 0.8375, 1.0];
 pub(super) struct Stands {
     layer: Layer,
     dark: Vec<f32>,
+    spill: Option<spill::Spill>,
 }
 
 impl Stands {
@@ -237,13 +242,20 @@ impl Stands {
     pub(super) fn new(w: &World) -> Stands {
         let mut layer = Layer::new();
         let mut dark = vec![0.0; W * H];
+        let spill = spill::Spill::of(w).filter(|_| BAR);
         if BAR {
-            let cam = Cam::of(w.d.view);
-            front::draw(&mut layer, &cam, w);
-            bottles::draw(&mut layer, &cam, w);
+            let (cam, life) = (Cam::of(w.d.view), life::Life::at(w));
+            cheers::draw(&mut layer, &cam, w);
+            front::draw(&mut layer, &cam, w, &life, spill.as_ref());
+            bottles::draw(&mut layer, &cam, w, &life);
             shadows(&layer, &cam, w.key.map(|v| v * SMALL), &mut dark);
         }
-        Stands { layer, dark }
+        Stands { layer, dark, spill }
+    }
+
+    /// The lit paper `c` at the page point (`x`, `y`) with what has been spilled on it.
+    pub(super) fn wet(&self, x: f64, y: f64, c: [f64; 3]) -> [f64; 3] {
+        self.spill.as_ref().map_or(c, |s| s.on(x * SMALL, y * SMALL, c))
     }
 
     /// The colour of what stands at the pixel; `None` where nothing does.

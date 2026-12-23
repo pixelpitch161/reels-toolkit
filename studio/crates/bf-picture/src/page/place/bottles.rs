@@ -4,6 +4,7 @@
 
 use super::super::lit::World;
 use super::super::lit::hash2;
+use super::life::Life;
 use super::turned::{self, Side, Top, Turned};
 use super::{Cam, Layer, Rgb, W, hx, times, tone};
 use bf_core::dmath;
@@ -95,8 +96,9 @@ const COUNT: usize = 24;
 /// How much of the shelf's light comes up through a bottle's foot.
 const SHELF: f64 = 0.70;
 
-/// Draws the bottles the camera sees, the last of the row first: each stands before the one on its left.
-pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
+/// Draws the bottles the camera sees, the last of the row first: each stands before the one on its left. They rock as
+/// `life` has them.
+pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World, life: &Life) {
     let (power, seed) = (w.lamp.bottles, w.d.m().seed);
     let mut row = Vec::with_capacity(COUNT);
     let mut x = FROM;
@@ -105,7 +107,7 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
         let r = 28.0 + 8.0 * dice(1);
         let tall = 400.0 + 140.0 * dice(2);
         let y = -112.0 - 16.0 * (i % 2) as f64 + 8.0 * dice(3) - 4.0;
-        row.push((i, x, y, r, tall));
+        row.push((i, x + life.clink(i), y, r, tall));
         x += 2.0 * r + 3.0 + 9.0 * dice(4);
     }
     for &(i, x, y, r, tall) in row.iter().rev() {
