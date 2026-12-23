@@ -384,7 +384,7 @@ throws back. Do not draw them again.
 ### Spare glasses
 
 With one ball a side a fighter has three glasses, with two a side each ball has two (with more it has the one it stands in). The
-spares wait small and full on the corners of its mat, 1.1 balls out and away from the enemy. When a glass is empty it bursts as a
+spares wait small and full on the corners of its mat, 1.2 balls out and away from the enemy. When a glass is empty it bursts as a
 popped ball does, only without the rest a pop has (`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is
 tossed up, the next glass hops into the middle within a quarter of a second and catches it, and there the ball stands again, full.
 The first glass is 12 % bigger than a plain ball, the second 6 %. All of that is the page's: a show draws such a blow as it draws any

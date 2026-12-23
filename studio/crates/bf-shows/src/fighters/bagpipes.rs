@@ -1029,9 +1029,11 @@ fn bag_burst(fx: &mut Fx, s: &Strike) {
         );
     } else {
         let age = s.since(0.0);
-        // (the bag's own cloth opens out: it covers at once what the bag did)
-        let front = lerp(c.0 + 0.6 * FULL * dir, far, eio(s.on(-0.05, 0.9)));
-        let near = lerp(mid, far, ei(s.on(PULLED.0, PULLED.1)));
+        // (the bag's own cloth opens out: it covers at once what the bag did, on both sides of it, or the lit page behind
+        // the bag would be back in one frame)
+        let front = lerp(c.0 + FULL * dir, far, eio(s.on(-0.05, 0.9)));
+        let behind = lerp(c.0 - 0.8 * FULL * dir, mid, eio(s.on(0.05, 0.9)));
+        let near = lerp(behind, far, ei(s.on(PULLED.0, PULLED.1)));
         if s.b < PULLED.1 {
             cloth(fx, s, near, front);
         }
@@ -1075,9 +1077,10 @@ fn burst(fx: &mut Fx, c: P, age: f64, seed: u64) {
     if u < 1.0 && big > 0.05 {
         // (it shrinks away: the picture must not jump from white to green)
         let mut t = Tool::new(Place::page(HIGH));
-        t.slab(&jagged(c, 5.0 * big, 13, 0.62, 0.3, 0.2, seed), mix(WHITE, LIGHT, 0.3))
+        // (and no bigger than a hit's own star: the cloth under it is dark, and the picture must not flash)
+        t.slab(&jagged(c, 2.9 * big, 13, 0.62, 0.3, 0.2, seed), mix(WHITE, LIGHT, 0.3))
             .flat();
-        t.slab(&jagged(c, 4.0 * big, 13, 0.6, 0.3, 0.2, seed), WHITE).flat();
+        t.slab(&jagged(c, 2.2 * big, 13, 0.6, 0.3, 0.2, seed), WHITE).flat();
         fx.tool(t);
     }
     fx.scraps(up(c, HIGH), age, 1.1, 16, 13.0, GREEN, seed);
