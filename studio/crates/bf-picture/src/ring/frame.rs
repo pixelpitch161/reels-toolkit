@@ -627,9 +627,15 @@ impl Picture {
             post::top_scrim(0.45, 100.0, 90.0),
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
-            // (what is in the arena's place has its own light: half the hall's darkness at the edges)
-            let dark = vig.data[i / 3] * scrim.data[i / 3];
-            *c = crate::np::clip(*c * (dark + (1.0 - dark) * 0.5 * away), 0.0, 255.0);
+            let (v, s) = (vig.data[i / 3], scrim.data[i / 3]);
+            let lit = if away > 0.0 {
+                // (what is in the arena's place has its own light: half the hall's darkness at the edges)
+                *c * (v * s + (1.0 - v * s) * 0.5 * away)
+            } else {
+                // (in the kit's order: v * s first is another last bit, and a pixel here and there another level)
+                *c * v * s
+            };
+            *c = crate::np::clip(lit, 0.0, 255.0);
         }
         if p.venue.is_some() && away < 1.0 {
             let clear = (away > 0.0).then(|| img64.clone());
