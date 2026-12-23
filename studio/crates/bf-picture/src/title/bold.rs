@@ -150,7 +150,7 @@ fn bytes(out: &RgbF) -> Rgb8 {
 }
 
 fn blend(out: &mut RgbF, x: i32, y: i32, col: [f64; 3], a: f64) {
-    if (0..W as i32).contains(&x) && (0..H as i32).contains(&y) {
+    if (0..out.w as i32).contains(&x) && (0..out.h as i32).contains(&y) {
         for (p, c) in out.px_mut(x as usize, y as usize).iter_mut().zip(col) {
             *p = over(*p, c, a);
         }
@@ -519,7 +519,7 @@ impl TitleCard {
                 }
                 for st in &self.stickers {
                     if let Some((cx, cy, _)) = self.bold_ball(st.ball, t) {
-                        self.stick(&mut out, st, t, (cx + sx, cy + sy), 1.0);
+                        self.stick(&mut out, None, st, t, (cx + sx, cy + sy), 1.0);
                     }
                 }
             }
@@ -528,8 +528,17 @@ impl TitleCard {
         out
     }
 
-    /// What lies on a ball ([`super::Sticker`]) at `t`, its middle at `at`, `k` times its size.
-    fn stick(&self, out: &mut RgbF, st: &super::Sticker, t: f64, at: (f64, f64), k: f64) {
+    /// What lies on a ball ([`super::Sticker`]) at `t`, its middle at `at`, `k` times its size. `alpha`: how much of each pixel
+    /// is covered, if that is wanted.
+    fn stick(
+        &self,
+        out: &mut RgbF,
+        mut alpha: Option<&mut Img<f64>>,
+        st: &super::Sticker,
+        t: f64,
+        at: (f64, f64),
+        k: f64,
+    ) {
         let g = &self.grid;
         let u = t - py_max(g.title[0], g.title[2]) - st.from;
         if u < 0.0 || st.pics.is_empty() || k <= 0.0 {
@@ -545,7 +554,13 @@ impl TitleCard {
                 let p = pic.px((u as usize).min(pic.w - 1), (v as usize).min(pic.h - 1));
                 if p[3] > 0 {
                     let col = [p[0], p[1], p[2]].map(f64::from);
-                    blend(out, x, y, col, f64::from(p[3]) / 255.0);
+                    let a = f64::from(p[3]) / 255.0;
+                    blend(out, x, y, col, a);
+                    let on = (0..out.w as i32).contains(&x) && (0..out.h as i32).contains(&y);
+                    if let Some(m) = alpha.as_deref_mut().filter(|_| on) {
+                        let v = &mut m.px_mut(x as usize, y as usize)[0];
+                        *v = py_max(*v, a);
+                    }
                 }
             }
         }
@@ -788,7 +803,7 @@ impl TitleCard {
         );
         self.wear(side, 1, out, &mut alpha, (cx, cy, r));
         for st in self.stickers.iter().filter(|st| st.ball == side) {
-            self.stick(out, st, t, (cx, cy), r / self.layout.balls[side].r);
+            self.stick(out, Some(&mut alpha), st, t, (cx, cy), r / self.layout.balls[side].r);
         }
         alpha
     }
@@ -797,8 +812,10 @@ impl TitleCard {
     /// fighters roll out of their entrances. `turned`: the instrument as it is seen now, instead of the close-up.
     pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64, turned: Option<&Img<u8>>) -> Img<u8> {
         // (what it wears reaches past the glass)
-        let worn = self.worn[side].as_ref().map_or(0.0, |w| w[0].w as f64 / 2.0 / self.layout.balls[side].r);
-        let half = (r * worn.max(1.0)).ceil() as usize + 4;
+        let worn = self.worn[side].iter().map(|w| w[0].w);
+        let stuck = self.stickers.iter().filter(|st| st.ball == side).flat_map(|st| st.pics.iter().map(|p| p.w.max(p.h)));
+        let far = worn.chain(stuck).max().map_or(0.0, |w| w as f64 / 2.0 / self.layout.balls[side].r);
+        let half = (r * far.max(1.0)).ceil() as usize + 4;
         let n = 2 * half + 1;
         let mut out: RgbF = Img::new(n, n, 3);
         let mid = half as f64 + 0.5;
