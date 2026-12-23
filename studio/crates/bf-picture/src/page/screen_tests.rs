@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bf_barfight::Match;
+use bf_barfight::kit::kit;
+use bf_barfight::time::clock_at;
+use bf_barfight::{Match, Setup, run};
 
 use super::balls::drawn_r;
 use super::camera::to_screen;
@@ -15,9 +17,25 @@ use super::{BarArt, BarPicture};
 use crate::config::{DUR, H, W, safe_overshoot};
 use crate::ui::Kind;
 
-/// The sample's `k`th match drawn with `art`.
+/// The match `m` of the sample played again on the clock the videos have: turn 1 aims while the card is still there. (The
+/// sample's own has a bar before it.)
+fn on_air(m: &Match) -> Match {
+    let kits = [0, 1].map(|i| kit(&m.names[i]).expect("a kit"));
+    let setup = Setup {
+        names: m.names.clone(),
+        kits,
+        bar: m.settings,
+        clock: clock_at(m.clock.bpm),
+        handicap: [1.0; 2],
+        dmg_scale: 1.0,
+        seed: m.seed,
+    };
+    run(&setup, true)
+}
+
+/// The sample's `k`th match on the videos' clock drawn with `art`.
 fn picture(k: usize, art: BarArt) -> BarPicture {
-    picture_of(Arc::new(MATCHES[k].clone()), art)
+    picture_of(Arc::new(on_air(&MATCHES[k])), art)
 }
 
 /// The last frame meets the first: over the video's last bar the room is drawn as it is before the video starts, on a
@@ -45,8 +63,9 @@ fn the_last_frame_meets_the_first() {
 
 /// Every word on the screen can be read on a phone and hides nothing that matters: it is 14 pixels high at the least with
 /// its ink, inside the phone's safe zone and clear of its buttons, and through the match no number, slip or NEXT lies over
-/// a ball that was struck a moment ago, shoots, or shoots next. Read off the draw log every quarter second of matches of 1
-/// to 4 a side, with and without a request; all there is to read is met.
+/// a ball that shoots or is aimed at, then over one struck a moment ago, nor over the one that comes next once NEXT says
+/// so. Read off the draw log every quarter second of matches of 1 to 4 a side, with and without a request; all there is to
+/// read is met.
 #[test]
 fn words_can_be_read() {
     let mut seen = BTreeSet::new();
@@ -84,12 +103,14 @@ fn words_can_be_read() {
             }
             // the balls that matter now, as they are drawn
             let next = m.turns.get(turn.index() + 1).and_then(|next| next.ball);
-            let struck = turn
-                .hits
-                .iter()
-                .filter(|h| h.t <= t && t < h.t + 2.0 * beat && !h.popped);
+            let next = next.filter(|_| t >= turn.t_aim + 6.0 * beat);
+            let aimed = turn.aim.as_ref().map(|aim| aim.ball);
+            let before = turn.ball.into_iter().chain(aimed).filter(|_| t < turn.t_one);
+            let struck = (turn.hits.iter())
+                .filter(|h| h.t <= t && t < h.t + 2.0 * beat && !h.popped)
+                .map(|h| h.ball);
             let view = pic.camera(t);
-            for ball in struck.map(|h| h.ball).chain(turn.ball).chain(next) {
+            for ball in struck.chain(before).chain(next) {
                 let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
                 for b in log.boxes.iter().filter(|b| b.y0 >= UNDER_RAIL) {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
@@ -135,7 +156,8 @@ fn the_ask_can_be_read() {
     let (from, to) = bf_barfight::time::KO_WINDOW;
     let in_window = |m: &&Match| m.t_ko.is_some_and(|ko| (from..=to).contains(&ko));
     let mut n = 0;
-    for m in MATCHES.iter().filter(in_window) {
+    let matches: Vec<Match> = MATCHES.iter().map(on_air).collect();
+    for m in matches.iter().filter(in_window) {
         let times = super::cards::Times::new(m);
         let (won, ask) = (times.won.expect("a headline"), times.ask.expect("an ask"));
         let gone = times.last + super::cards::FILLS_AT * times.bar / 4.0;

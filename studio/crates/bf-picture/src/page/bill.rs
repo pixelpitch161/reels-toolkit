@@ -141,7 +141,7 @@ const SPLAT: (V3, V3) = ([198.0, 20.0, 26.0], [60.0, 8.0, 14.0]);
 /// A number's box, and how far out from its ball's middle it stands, of the ball's whole reach, across and up.
 const NUMBER: ((usize, usize), (f64, f64)) = ((17, 20), (0.80, 0.74));
 /// The empty bill's two circles: their middles, their radius, how many dots each has and the question marks' size.
-const EMPTY: ([(f64, f64); 2], f64, u32, u32) = ([(92.0, 290.0), (268.0, 290.0)], 68.0, 34, 13);
+const EMPTY: ([(f64, f64); 2], f64, u32, u32) = ([(96.0, 290.0), (264.0, 290.0)], 68.0, 34, 13);
 
 /// How far over its place on the photo the ask's mat lies on the empty bill, and in how many beats it slides away as
 /// the bill fills up.
@@ -647,7 +647,7 @@ impl Bill {
             let d = ran * (320.0 + 60.0 * more) - far;
             let ink = p.full.read(x, y);
             if d > 0.0 && ink[3] > 0.0 && y < y1 {
-                let k = 1.0 - 0.40 * (-d / 3.2).exp();
+                let k = 1.0 - 0.40 * dmath::exp(f64::from(-d / 3.2)) as f32;
                 let col = [ink[0], ink[1], ink[2]].map(|v| f64::from(v * k));
                 img.mix(x, y, col, f64::from(ink[3]));
             }

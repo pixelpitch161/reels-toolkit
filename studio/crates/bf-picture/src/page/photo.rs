@@ -532,7 +532,10 @@ fn stamp(img: &mut Rgb8, log: &mut DrawLog, word: &str, who: &str, u: f64) {
             ..Letters::plain(size, RED)
         };
         let on = letters.write(img, words, (cx + down * k * s, cy + down * k * c), Stand::Middle, 1.0);
-        note(log, on, words);
+        // (while it is still coming down nobody reads it)
+        if k <= 1.0 {
+            note(log, on, words);
+        }
     }
 }
 

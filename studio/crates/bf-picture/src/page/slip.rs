@@ -3,12 +3,13 @@
 //!
 //! - **The special's slip**: a torn strip in its side's ink with the shooter's ball, LV2, LV3 or LOW on a dark tag, and
 //!   the special's name. It shoots out from under the rail on its side as the special is fired, sways a little, swells
-//!   on the one, and is torn off a beat after it.
+//!   on the one, and is torn off a beat after it. Where it would hide a ball its shot is about it does all that at the
+//!   foot of the fight's room.
 //! - **NEXT**: a small slip in its side's colour, stamped under the ball that shoots next on its turn's seventh beat,
 //!   an arrow up to the ball. It goes as that ball's turn starts.
 
 use bf_barfight::kit::Level;
-use bf_barfight::{Match, Play, Side, Turn};
+use bf_barfight::{Play, Side, Turn};
 use bf_core::dmath;
 
 use super::BarPicture;
@@ -23,8 +24,10 @@ use crate::config::{SAFE, SAFE_BUTTONS, W};
 use crate::img::{Img, Rgb8};
 use crate::ui::DrawLog;
 
-/// The slip's top; its height with a line of words and with two; and the part of the frame it is painted on.
+/// The slip's top; the row its foot stands on where it hangs at the foot of the fight's room; its height with a line of
+/// words and with two; and the part of the frame it is painted on.
 const TOP: i32 = 177;
+const FOOT: i32 = 497;
 const HIGH: (i32, i32) = (30, 41);
 const ON: [i32; 4] = [0, 160, W as i32, 234];
 /// The widest a slip is: across the safe zone.
@@ -40,6 +43,8 @@ const OUT: f64 = 0.15;
 const TORN: (f64, f64) = (1.0, 0.24);
 /// How much it swells on the one.
 const SWELLS: f64 = 0.15;
+/// How many pixels of a ball's rim it may hide.
+const HIDES: f64 = 2.0;
 
 /// NEXT's size; how far under its ball's mat it stands; on which of its turn's beats it comes, and how long it takes to
 /// be stamped, in seconds.
@@ -48,12 +53,14 @@ const NEXT_OFF: f64 = 9.0;
 const NEXT_ON: f64 = 6.0;
 const STAMPED: f64 = 0.10;
 
-/// A special's slip: its side, its tag, and its name's lines with the size of their letters.
+/// A special's slip: its side, its tag, its name's lines with the size of their letters, and how far it hangs from its
+/// place under the rail.
 struct Slip {
     side: Side,
     tag: &'static str,
     lines: Vec<String>,
     size: u32,
+    off: (i32, i32),
 }
 
 impl Slip {
@@ -73,6 +80,7 @@ impl Slip {
             },
             lines,
             size,
+            off: (0, 0),
         })
     }
 
@@ -102,7 +110,53 @@ impl Slip {
         }
     }
 
-    /// Paints it in its place, with its ball from `pic`, and says where its words are.
+    /// The box it hangs in `off` its place under the rail.
+    fn on(&self, off: (i32, i32)) -> [i32; 4] {
+        let (x0, y0) = (self.left() + off.0, TOP + off.1);
+        [x0, y0, x0 + self.wide().2, y0 + self.high()]
+    }
+
+    /// The slip where it hangs through its turn `turn` of `pic`'s match: under the rail, or, where it would hide a ball
+    /// there that it hides less of at the foot of the fight's room, there.
+    fn hung(mut self, pic: &BarPicture, turn: &Turn) -> Slip {
+        let across = if self.side == Side::A {
+            0
+        } else {
+            SAFE_BUTTONS.0 - SAFE.2
+        };
+        let foot = (across, FOOT - self.high() - TOP);
+        // (the widest reach under the phone's buttons there)
+        let fits = self.wide().2 <= SAFE_BUTTONS.0 - SAFE.0;
+        let hides = self.hides(pic, turn, (0, 0));
+        if fits && hides > HIDES && self.hides(pic, turn, foot) < hides {
+            self.off = foot;
+        }
+        self
+    }
+
+    /// The most pixels it hides of a ball that its turn is about, hanging `off` its place under the rail: of the shooter
+    /// and the ball aimed at until the one, then of those struck. Looked at every half beat.
+    fn hides(&self, pic: &BarPicture, turn: &Turn, off: (i32, i32)) -> f64 {
+        let m = &pic.m;
+        let beat = m.clock.bar / 4.0;
+        let [x0, y0, x1, y1] = self.on(off).map(f64::from);
+        let mut most = 0.0_f64;
+        for k in 0..=10 {
+            let t = (turn.t_aim + f64::from(k) * beat / 2.0).max(turn.t_aim + OUT);
+            let view = pic.camera(t);
+            let aimed = turn.aim.as_ref().map(|aim| aim.ball);
+            let before = turn.ball.into_iter().chain(aimed).filter(|_| t < turn.t_one);
+            let struck = (turn.hits.iter()).filter(|h| h.t <= t && !h.popped).map(|h| h.ball);
+            for ball in before.chain(struck) {
+                let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+                let off = dmath::hypot(x - x.clamp(x0, x1), y - y.clamp(y0, y1));
+                most = most.max(drawn_r(view.2) - off);
+            }
+        }
+        most
+    }
+
+    /// Paints it in its place under the rail, with its ball from `pic`, and says where its words are.
     fn paint(&self, pic: &BarPicture) -> (Layer, Vec<([i32; 4], String)>) {
         let mut on = Layer::new(ON);
         let ink = Ink::of(pic.art.colors)[self.side.index()];
@@ -203,26 +257,27 @@ fn set(name: &str) -> (Vec<String>, u32) {
     }
 }
 
-/// The turn whose special's slip shows at `t` in the match `m`, and the slip.
-fn showing(m: &Match, t: f64) -> Option<(&Turn, Slip)> {
+/// The turn whose special's slip shows at `t` in `pic`'s match, and the slip.
+fn showing(pic: &BarPicture, t: f64) -> Option<(&Turn, Slip)> {
+    let m = &*pic.m;
     let beat = m.clock.bar / 4.0;
     let gone = |turn: &Turn| turn.t_one + TORN.0 * beat + TORN.1;
     let turn = m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn))?;
     let slip = Slip::of(turn).filter(|_| m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat))?;
-    Some((turn, slip))
+    Some((turn, slip.hung(pic, turn)))
 }
 
 /// The box the slip that shows at `t` hangs in, with its ink: no number of a blow stands there.
-pub(super) fn hangs(m: &Match, t: f64) -> Option<[f64; 4]> {
-    let (_, slip) = showing(m, t)?;
-    let x0 = slip.left();
-    Some([x0 - 2, TOP - 2, x0 + slip.wide().2 + 2, TOP + slip.high() + 2].map(f64::from))
+pub(super) fn hangs(pic: &BarPicture, t: f64) -> Option<[f64; 4]> {
+    let (_, slip) = showing(pic, t)?;
+    let [x0, y0, x1, y1] = slip.on(slip.off);
+    Some([x0 - 2, y0 - 2, x1 + 2, y1 + 2].map(f64::from))
 }
 
 /// The slip of the special the turn now fires, over the finished frame at `t`.
 pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) {
     let beat = pic.m.clock.bar / 4.0;
-    let Some((turn, slip)) = showing(&pic.m, t) else {
+    let Some((turn, slip)) = showing(pic, t) else {
         return;
     };
     let (paper, words) = slip.paint(pic);
@@ -232,11 +287,15 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
         if slip.side == Side::A { 0.0 } else { W as f64 },
         f64::from(TOP) + f64::from(slip.high()) / 2.0,
     );
+    let place = (f64::from(slip.off.0), f64::from(slip.off.1));
     let (u, off) = (t - turn.t_aim, t - turn.t_one - TORN.0 * beat);
     if off >= 0.0 {
         // torn off: it drops and tumbles out at its side
         let v = off / TORN.1;
-        let by = (-out * (wide + 60.0) * dmath::pow(v, 1.6), 46.0 * v * v);
+        let by = (
+            place.0 - out * (wide + 60.0) * dmath::pow(v, 1.6),
+            place.1 + 46.0 * v * v,
+        );
         paper.lay_turned(img, outer, by, (out * 16.0 * v).to_radians(), 1.0);
         return;
     }
@@ -249,15 +308,16 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
         0.0
     };
     if left > 0.0 || swell > 0.01 {
-        paper.lay_turned(img, outer, (slides, 0.0), 0.0, 1.0 + swell);
+        paper.lay_turned(img, outer, (place.0 + slides, place.1), 0.0, 1.0 + swell);
     } else {
         // it hangs there and sways a pixel, twice a bar
         let sway = dmath::sin(u / beat * dmath::PI).round() as i32;
-        paper.lay(img, (0, sway), 1.0);
+        paper.lay(img, (slip.off.0, slip.off.1 + sway), 1.0);
     }
     if left <= 0.0 {
-        for (on, word) in &words {
-            note(log, *on, word);
+        let (dx, dy) = slip.off;
+        for ([x0, y0, x1, y1], word) in words {
+            note(log, [x0 + dx, y0 + dy, x1 + dx, y1 + dy], &word);
         }
     }
 }
@@ -288,7 +348,7 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
     } else {
         (y - mat - NEXT_OFF - half.1, false)
     };
-    let cy = cy.max(f64::from(UNDER_RAIL) + half.1 + 2.0);
+    let cy = cy.clamp(f64::from(UNDER_RAIL) + half.1 + 2.0, f64::from(SAFE.3) - half.1 - 2.0);
     let right = if cy + half.1 > f64::from(SAFE_BUTTONS.1) {
         SAFE_BUTTONS.0
     } else {
@@ -354,6 +414,7 @@ mod tests {
                 tag: "LV2",
                 lines,
                 size,
+                off: (0, 0),
             };
             assert!(size >= 2 && slip.lines.len() <= 2, "{name}");
             assert!(slip.wide().2 <= SAFE.2 - SAFE.0, "{name}: {} wide", slip.wide().2);

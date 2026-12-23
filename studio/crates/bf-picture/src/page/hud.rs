@@ -83,7 +83,7 @@ const KO: Poster = Poster {
     turn: -0.06,
     tones: KO_GOLD,
 };
-const KO_AT: (f64, f64) = (184.0, 230.0);
+const KO_AT: (f64, f64) = (175.0, 230.0);
 const KO_SLAMS: (f64, f64) = (0.75, 0.10);
 const KO_PUNCH: (f64, f64) = (0.05, 0.07);
 /// The blow's number under it: its middle, its letters' size, on which beat after the blow it comes, and from how much
@@ -381,7 +381,7 @@ impl Hud {
                 let there: Vec<[f64; 4]> = (self.nums[..k].iter().zip(&boxes))
                     .filter(|(o, _)| o.until > n.t && (o.ball != n.ball || o.t == n.t))
                     .map(|(_, &b)| b)
-                    .chain(slip::hangs(&pic.m, n.t))
+                    .chain(slip::hangs(pic, n.t))
                     .collect();
                 let (by, on) = self.beside(pic, n, &there);
                 out.push(by);
@@ -574,8 +574,8 @@ impl Hud {
                 ..KO
             };
             let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), 1.0);
-            // (on its way out it is not there to be read)
-            if gone <= 0.0 {
+            // (still landing or on its way out it is not there to be read)
+            if v >= KO_SLAMS.1 && gone <= 0.0 {
                 note(log, on, "K.O.!");
             }
         }
@@ -708,8 +708,8 @@ fn lamp_of(m: &Match, side: Side, level: Level) -> Vec<(f64, Lamp, usize)> {
 fn half_box(n: &Num, slider: f64) -> (f64, f64) {
     let size = sized(n.size, slider);
     let w = f64::from(opening::width(&n.text(), size));
-    // (turned a little it is a little higher, and its drop stands under it)
-    let (w, h) = (w / 2.0 + 4.0, 3.5 * f64::from(size) + 6.0);
+    // (turned a little it is a little wider and higher, and its drop stands under it)
+    let (w, h) = (w / 2.0 + 6.0, 3.5 * f64::from(size) + 7.0);
     if n.tells == Tells::Friendly {
         let words = f64::from(opening::width(FRIENDLY.0, 2)) / 2.0 + 2.0;
         (w.max(words), h + FRIENDLY.1 / 2.0)
