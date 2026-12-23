@@ -200,6 +200,7 @@ pub(super) struct Scene<'a> {
     pub me: W2,
     pub foe: W2,
     pub pose: Pose,
+    pub poses: &'a Poses,
     /// How the enemy's ball is drawn (its height is in it).
     pub foe_ball: Ball,
 }
@@ -300,6 +301,9 @@ pub(super) trait Act: Send + Sync {
 
     /// After the last one.
     fn finish(&mut self, p: &PictureCtx, k: usize) {}
+
+    /// Puts somebody elsewhere than the fight has them (`me`, `foe`, the heights in `pose`), before anything else is asked.
+    fn stage(&self, s: &mut Scene<'_>) {}
 
     /// How its body stands, if this move has it (else [`super::toe`] does). `Some(None)`: it is a plain ball now.
     fn body(&self, s: &Scene<'_>) -> Option<Option<Body>> {

@@ -113,7 +113,7 @@ impl Prima {
     }
 
     /// The moment `t` with the balls' spots at `at`.
-    fn scene<'a>(&self, p: &'a PictureCtx, t: f64, at: [W2; 2]) -> Scene<'a> {
+    fn scene<'a>(&'a self, p: &'a PictureCtx, t: f64, at: [W2; 2]) -> Scene<'a> {
         let phase = if t < p.show.grid.t_fight {
             Phase::Rev
         } else if t < p.t_hs {
@@ -132,10 +132,14 @@ impl Prima {
             me: at[self.k],
             foe: at[1 - self.k],
             pose: self.poses.at(t.min(p.t_ko)),
+            poses: &self.poses,
             foe_ball: Ball::up(0.0),
         };
         if phase != Phase::Fight {
             (s.pose.me_z, s.pose.foe_z) = (0.0, 0.0);
+        }
+        for a in self.all() {
+            a.stage(&mut s);
         }
         s.foe_ball = self
             .first(|a| a.ball(&s, false))
@@ -144,7 +148,7 @@ impl Prima {
     }
 
     /// The moment of a frame.
-    fn scene_of<'a>(&self, p: &'a PictureCtx, f: &FrameCtx<'_>) -> Scene<'a> {
+    fn scene_of<'a>(&'a self, p: &'a PictureCtx, f: &FrameCtx<'_>) -> Scene<'a> {
         let at = [0, 1].map(|kk| {
             let st = &f.fs[kk];
             match SPOT.map(|key| st.extra.get(key).copied()) {
@@ -191,7 +195,7 @@ impl Prima {
             }
             let Some(b) = self.body(&s) else { return };
             let q = s.place(&b);
-            st.p = [st.p[0] + q.off[0], st.p[1] + q.off[1]];
+            st.p = [s.me[0] + q.off[0], s.me[1] + q.off[1]];
             st.lift = st.lift.max(q.lift);
             st.scale *= q.scale;
             st.paint_h = Some(R + s.pose.me_z);
@@ -208,7 +212,7 @@ impl Prima {
             st.vis = false;
             return;
         }
-        st.p = [st.p[0] + b.off[0], st.p[1] + b.off[1]];
+        st.p = [s.foe[0] + b.off[0], s.foe[1] + b.off[1]];
         st.lift = st.lift.max(b.lift);
         if (b.sx, b.sy) != (1.0, 1.0) {
             (st.sx, st.sy) = (Some(b.sx), Some(b.sy));
@@ -233,7 +237,7 @@ impl Prima {
         }
         let s = self.scene(p, t, at);
         let turn = if kk == self.k {
-            self.body(&s).map_or(0.0, |b| b.lean)
+            self.body(&s).map_or(0.0, |b| b.lean + b.bend)
         } else {
             s.foe_ball.turn
         };

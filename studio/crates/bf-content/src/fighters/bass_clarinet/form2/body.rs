@@ -460,6 +460,8 @@ pub(in super::super) struct Body {
     pub up: f64,
     /// How far its axis leans on the picture, round the tip of its toe (radians, plus: to the right).
     pub lean: f64,
+    /// How much further its ball and its skirt are turned than that, over the straight standing leg: it bows (radians).
+    pub bend: f64,
     pub tutu: Tutu,
     pub stand: Leg,
     pub free: Leg,
@@ -513,6 +515,7 @@ impl Body {
         Body {
             up: UP_TOE,
             lean: 0.0,
+            bend: 0.0,
             tutu: Tutu::plate(layers),
             stand: Leg::new((-2.0, 36.0), (-2.0, 50.0), (0.0, 60.0), (1.0, 71.0), -1.0).on_peg(),
             free: Leg::new((8.0, 38.0), (24.0, 50.0), (9.0, 59.0), (2.0, 68.0), 1.0),
@@ -662,6 +665,7 @@ impl Body {
         Body {
             up: lerp(a.up, b.up, u),
             lean: lerp(a.lean, b.lean, u),
+            bend: lerp(a.bend, b.bend, u),
             tutu: Tutu::mix(&a.tutu, &b.tutu, u),
             stand: Leg::mix(&a.stand, &b.stand, u),
             free: Leg::mix(&a.free, &b.free, u),
@@ -704,11 +708,32 @@ impl Body {
     pub fn board(&self, foot: P2, k: f64) -> Board {
         let (s, c) = (dmath::sin(self.lean), dmath::cos(self.lean));
         let at = (foot.0 + self.up * k * s, foot.1 - self.up * k * c);
-        Board::new(at, k, self.lean, false)
+        Board::new(at, k, self.lean + self.bend, false)
+    }
+
+    /// Its standing leg: when it bows, its hip goes with the body and its foot stays where it stands.
+    fn standing(&self) -> Leg {
+        if self.bend.abs() < 1e-3 {
+            return self.stand;
+        }
+        let (s, c) = (dmath::sin(self.bend), dmath::cos(self.bend));
+        let turned = |p: P2| {
+            // (round the middle of the ball: the leg as it would hang without the bow)
+            (p.0 * c + p.1 * s, -p.0 * s + p.1 * c)
+        };
+        let leg = &self.stand;
+        let (ankle, toe) = (turned(leg.ankle), turned(leg.toe));
+        Leg {
+            knee: lerp_p(lerp_p(leg.hip, ankle, 0.52), turned(leg.knee), 0.4),
+            ankle,
+            toe,
+            ..*leg
+        }
     }
 
     pub fn draw(&self, b: &Board, part: Part) -> Lay {
         let mut l = Lay::new();
+        let stand = self.standing();
         match part {
             Part::Back => {
                 for a in &self.arms {
@@ -716,9 +741,9 @@ impl Body {
                 }
                 if self.behind {
                     self.free.draw(&mut l, b);
-                    self.stand.draw(&mut l, b);
+                    stand.draw(&mut l, b);
                 } else {
-                    self.stand.draw(&mut l, b);
+                    stand.draw(&mut l, b);
                     self.free.draw(&mut l, b);
                 }
                 if self.tutu.over < 0.3 {
