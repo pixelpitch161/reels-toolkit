@@ -241,6 +241,7 @@ impl Windup {
     }
 
     /// What is in the enemy's glass, over its instrument.
+    #[allow(clippy::too_many_arguments)] // the hook's own
     pub fn in_glass(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, arr: &mut Img<f32>, s: P2, rp: f64) {
         if !self.mine(kk) {
             let t = p.fx_clock(t);

@@ -200,9 +200,9 @@ pub(super) fn state(show: &Show, mine: bool, st: &mut BallState, t: f64, phase: 
         if e.won.is_some() {
             // it goes home from the stand
             let q = ud(ASIDE, 0.0);
-            for i in 0..2 {
-                st.p[i] += (q[i] - show.foe_last[i]) * (1.0 - gl);
-            }
+            let far = 1.0 - gl;
+            st.p[0] += (q[0] - show.foe_last[0]) * far;
+            st.p[1] += (q[1] - show.foe_last[1]) * far;
         }
         return;
     }

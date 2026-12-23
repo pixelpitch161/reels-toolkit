@@ -202,7 +202,7 @@ pub(super) fn now(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, t: f64) -> Now 
     };
     if show.gear(t) == 3 {
         // it shakes from top to toe
-        q.c.0 += if f.f % 2 == 0 { 1.0 } else { -1.0 };
+        q.c.0 += if f.f.is_multiple_of(2) { 1.0 } else { -1.0 };
     }
     if let Some(e) = show.empty_at(t) {
         empty::pose(&q, e, &mut pose);
@@ -295,7 +295,7 @@ fn claps(q: &mut Scene<'_>, pose: &mut Pose) {
         pose.hands = apart(34.0, 4.0 + d);
     }
     if Show::last(&show.shivers, t, |s| s.0).is_some_and(|s| t < s.1) {
-        q.c.0 += if q.f % 2 == 0 { 2.0 } else { -2.0 };
+        q.c.0 += if q.f.is_multiple_of(2) { 2.0 } else { -2.0 };
         (pose.eyes, pose.mouth) = (Eyes::Out, Mouth::Flat);
         pose.tail = Tail::Folded;
     }

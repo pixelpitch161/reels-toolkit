@@ -707,6 +707,7 @@ pub(crate) fn crash(c: P2, out: f64, inn: f64, n: usize, rot: f64) -> Vec<P2> {
 }
 
 /// Rays round `c` from `r0` to `r1`.
+#[allow(clippy::too_many_arguments)] // where, how far, how many, how they look
 pub(crate) fn rays(l: &mut Lay, c: P2, r0: f64, r1: f64, n: usize, rot: f64, w: f64, col: Rgb) {
     l.part(|l| {
         for i in 0..n {

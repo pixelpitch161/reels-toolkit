@@ -798,10 +798,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     if f.winner.is_some() {
         return;
     }
-    if lost(f, k) || (f.brain.drumkit[k].foe.is_some() && gripped(f, 1 - k)) {
-        if !idle(f, k) || f.brain.drumkit[k].me.is_some() || f.brain.drumkit[k].foe.is_some() {
-            drop_all(f, k);
-        }
+    let taken = lost(f, k) || (f.brain.drumkit[k].foe.is_some() && gripped(f, 1 - k));
+    if taken && (!idle(f, k) || f.brain.drumkit[k].me.is_some() || f.brain.drumkit[k].foe.is_some()) {
+        drop_all(f, k);
     }
     let n = counted(f);
     while f.brain.drumkit[k].count < n {
