@@ -547,10 +547,53 @@ fn bowling(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The lane slams down plank by plank, from the shooter to the page's edge.
+/// The plank `i` of the lane on its own page (along it, across it), `half` its half length: its parts and their colours,
+/// the undermost first.
+fn plank(i: usize, half: f64) -> Vec<(Vec<P>, Col)> {
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    let dot = |c: P, r: f64| -> Vec<P> { (0..14).map(|j| polar(c, PI * f64::from(j) / 7.0, r)).collect() };
+    let mut all = vec![
+        (bar(-half, -LANE - 0.30, half, LANE + 0.30), hex(0x4a2a66)),
+        (bar(-half, -LANE, half, LANE), MAPLE),
+    ];
+    for y in [-0.6, 0.0, 0.6_f64] {
+        all.push((
+            bar(-half, (y - 0.3) * LANE, half, (y + 0.3) * LANE),
+            mix(MAPLE, MAPLE_HI, 0.55 - 0.25 * y.abs()),
+        ));
+    }
+    for y in [-0.9, -0.3, 0.3, 0.9] {
+        all.push((bar(-half, LANE * y - 0.025, half, LANE * y + 0.025), MAPLE_LO));
+    }
+    // a fret, and the dots of a bass: the twelfth has two
+    all.push((bar(half - 0.16, -LANE, half, LANE), STEEL));
+    all.push((bar(half - 0.16, -LANE, half - 0.11, LANE), WHITE));
+    for y in dots(i) {
+        all.push((dot((-0.1, *y), 0.24), NIGHT));
+    }
+    // its four strings
+    for (j, y) in [-1.32, -0.44, 0.44, 1.32].into_iter().enumerate() {
+        let w = 0.028 + 0.012 * j as f64;
+        all.push((bar(-half, y - w, half, y + w), mix(STEEL, INK, 0.30)));
+    }
+    all
+}
+
+/// The dots of the plank `i`, how far each is across from its middle.
+fn dots(i: usize) -> &'static [f64] {
+    match i {
+        0 => &[],
+        _ if i.is_multiple_of(4) => &[-0.85, 0.85],
+        _ => &[0.0],
+    }
+}
+
+/// The lane slams down plank by plank, from the shooter to the page's edge. A plank that lies is painted on the paper: the
+/// balls' mats, which show their HP, lie on it.
 fn lay(fx: &mut Fx, s: &Strike, long: f64) {
     let n = (long / PLANK).ceil().max(3.0);
     let each = long / n;
+    let there = 1.0 - s.on(3.8, 4.4);
     for i in 0..n as usize {
         // (in three lots, on three eighths, each lot a rattle)
         let lot = (3.0 * i as f64 / n).floor();
@@ -560,41 +603,20 @@ fn lay(fx: &mut Fx, s: &Strike, long: f64) {
             continue;
         }
         let mid = polar(s.me, s.way, each * (i as f64 + 0.5));
-        let h = lerp(MID + 2.0, FLOOR, ei(u));
-        let half = 0.5 * each;
-        let mut t = Tool::new(Place::along(up(mid, h), s.way));
-        t.bar(-half, -LANE - 0.30, half, LANE + 0.30, hex(0x4a2a66));
-        t.bar(-half, -LANE, half, LANE, MAPLE);
-        for y in [-0.6, 0.0, 0.6_f64] {
-            t.bar(
-                -half,
-                (y - 0.3) * LANE,
-                half,
-                (y + 0.3) * LANE,
-                mix(MAPLE, MAPLE_HI, 0.55 - 0.25 * y.abs()),
-            )
-            .flat();
+        let parts = plank(i, 0.5 * each);
+        if u < 1.0 {
+            let mut t = Tool::new(Place::along(up(mid, lerp(MID + 2.0, FLOOR, ei(u))), s.way));
+            for (pts, col) in &parts {
+                t.slab(pts, *col).flat();
+            }
+            fx.tool(t);
+        } else {
+            let mut pen = fx.paper();
+            for (pts, col) in &parts {
+                let laid: Vec<P> = pts.iter().map(|p| off(mid, s.way, p.0, p.1)).collect();
+                pen.poly(&laid, *col, there);
+            }
         }
-        for y in [-0.9, -0.3, 0.3, 0.9] {
-            t.bar(-half, LANE * y - 0.025, half, LANE * y + 0.025, MAPLE_LO).flat();
-        }
-        // a fret, and the dots of a bass: the twelfth has two
-        t.bar(half - 0.16, -LANE, half, LANE, STEEL).flat();
-        t.bar(half - 0.16, -LANE, half - 0.11, LANE, WHITE).flat();
-        let dots: &[f64] = match i {
-            0 => &[],
-            _ if i % 4 == 0 => &[-0.85, 0.85],
-            _ => &[0.0],
-        };
-        for y in dots {
-            t.oval((-0.1, *y), 0.24, 0.24, NIGHT).flat();
-        }
-        // its four strings
-        for (j, y) in [-1.32, -0.44, 0.44, 1.32].into_iter().enumerate() {
-            let w = 0.028 + 0.012 * j as f64;
-            t.bar(-half, y - w, half, y + w, mix(STEEL, INK, 0.30)).flat();
-        }
-        fx.tool(t);
         let t = s.since(b0 + 0.22);
         if (0.0..0.6).contains(&t) {
             for side in [-1.0, 1.0] {
@@ -671,13 +693,13 @@ fn bowl(fx: &mut Fx, at: P, way: f64, turned: f64, r: f64) {
         let a = lon + turned;
         (r * sin(a) * cos(lat), r * sin(lat), cos(a) * cos(lat))
     };
-    // pearl: pale bands that turn with it
+    // pearl: thin pale veins that turn with it
     for (lon, lat, w) in [
-        (1.7, 0.45, 0.09),
-        (2.5, -0.35, 0.12),
-        (3.4, 0.35, 0.11),
-        (4.3, -0.45, 0.09),
-        (5.2, 0.5, 0.08),
+        (1.5, 0.55, 0.050),
+        (2.3, -0.40, 0.060),
+        (3.1, 0.25, 0.055),
+        (4.0, -0.55, 0.050),
+        (4.9, 0.45, 0.045),
     ] {
         let pts: Vec<P> = (0..=6)
             .map(|i| {
@@ -688,7 +710,7 @@ fn bowl(fx: &mut Fx, at: P, way: f64, turned: f64, r: f64) {
             .map(|q| (q.0, q.1))
             .collect();
         if pts.len() > 1 {
-            t.taper(&pts, w * r, 0.4 * w * r, mix(PEARL, PEARL_HI, 0.38)).flat();
+            t.taper(&pts, w * r, 0.3 * w * r, mix(PEARL, PEARL_HI, 0.45)).flat();
         }
     }
     for (lon, lat, k) in [(0.30, 0.30, 0.17), (0.30, -0.30, 0.17), (-0.34, 0.0, 0.24)] {
@@ -729,12 +751,7 @@ fn lane_mark(fx: &mut Fx, s: &Strike) {
                 0.55,
             );
         }
-        let dots: &[f64] = match i {
-            0 => &[],
-            _ if i % 4 == 0 => &[-0.85, 0.85],
-            _ => &[0.0],
-        };
-        for y in dots {
+        for y in dots(i) {
             pen.disc(off(s.me, s.way, d - 0.5 * each, *y), 0.2, MAPLE_LO, 0.5);
         }
     }
@@ -846,15 +863,15 @@ fn neck(t: &mut Tool, x0: f64, x1: f64, k: f64) {
         }
     }
     for (i, y) in [-0.21, -0.07, 0.07, 0.21].into_iter().enumerate() {
-        let post = head + (0.62 + 0.48 * i as f64) * k;
-        t.taper(
-            &[(x0, y * k), (head, y * k), (post, (0.18 + 0.05 * i as f64) * k)],
-            0.024 * k,
-            0.024 * k,
-            hex(0x6e7082),
-        )
-        .flat();
-        t.dot((post, (0.18 + 0.05 * i as f64) * k), 0.10 * k, STEEL).metal();
+        let post = (head + (0.62 + 0.48 * i as f64) * k, (0.18 + 0.05 * i as f64) * k);
+        // (all four on the neck would make the maple grey)
+        if i % 3 == 0 {
+            t.bar(x0, (y - 0.018) * k, head, (y + 0.018) * k, mix(MAPLE, NIGHT, 0.45))
+                .flat();
+        }
+        t.taper(&[(head, y * k), post], 0.022 * k, 0.022 * k, hex(0x6e7082))
+            .flat();
+        t.dot(post, 0.10 * k, STEEL).metal();
     }
 }
 
