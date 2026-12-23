@@ -18,8 +18,8 @@ use super::super::idiom::{Idiom, Kit};
 use super::super::writer::grinds;
 use super::tune::{Bar, along};
 
-/// How long a step's note is, seconds, about: short enough to walk.
-const SHORT: f64 = 0.2;
+/// How long a step's note is, sixteenths: half the beat to the next step, short enough to walk.
+const SHORT: i64 = 2;
 
 /// How long the note of a hit is held at the most, sixteenths.
 const LONGEST: i64 = 8;
@@ -29,6 +29,9 @@ const NEAR: f64 = 0.3;
 
 /// How many sixteenths come in a row at the most: after the big beat, and running up to it.
 const ROW: (usize, usize) = (4, 6);
+
+/// The quickest two notes of any instrument follow each other, seconds: quicker ones are heard as one.
+const QUICKEST: f64 = 0.075;
 
 /// What a note is there for, the lightest first: of two on one sixteenth the later in this list stays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -105,9 +108,10 @@ pub fn gap(sheet: &Idiom, s16: f64) -> i64 {
     ((sheet.fastest / s16 - 0.05).ceil() as i64).max(1)
 }
 
-/// The moments among `all` an instrument plays that needs `gap` sixteenths a note: one a sixteenth, the stronger role
-/// first, those on the beats before those on the eighths before the rest; `keep` always stays.
-fn thinned(all: Vec<Moment>, gap: i64, keep: Option<i64>) -> Vec<Moment> {
+/// The moments among `all` an instrument plays that needs `gap` sixteenths a note, `apart` of them to the hair: one a
+/// sixteenth, the stronger role first, those on the beats before those on the eighths before the rest, and what lies
+/// between two sixteenths last; the one where the music ends (`stop`) always stays.
+fn thinned(all: Vec<Moment>, gap: i64, apart: f64, stop: f64) -> Vec<Moment> {
     let mut all = all;
     let weight = |m: &Moment| {
         let place = match m.slot.rem_euclid(4) {
@@ -115,12 +119,16 @@ fn thinned(all: Vec<Moment>, gap: i64, keep: Option<i64>) -> Vec<Moment> {
             2 => 1,
             _ => 2,
         };
-        (keep != Some(m.slot), place, std::cmp::Reverse(m.role), m.slot)
+        let off = (m.at - m.slot as f64).abs() > 0.25;
+        (!ends(m, stop), off, place, std::cmp::Reverse(m.role), m.slot)
     };
     all.sort_by(|a, b| weight(a).cmp(&weight(b)).then(a.at.total_cmp(&b.at)));
     let mut out: Vec<Moment> = Vec::new();
     for m in all {
-        if out.iter().all(|o| (o.slot - m.slot).abs() >= gap) {
+        if out
+            .iter()
+            .all(|o| (o.slot - m.slot).abs() >= gap && (o.at - m.at).abs() >= apart)
+        {
             out.push(m);
         }
     }
@@ -128,9 +136,14 @@ fn thinned(all: Vec<Moment>, gap: i64, keep: Option<i64>) -> Vec<Moment> {
     out
 }
 
+/// Whether moment `m` is where the music ends.
+fn ends(m: &Moment, stop: f64) -> bool {
+    (m.at - stop).abs() < NEAR
+}
+
 /// Leaves at most `most` moments in a row a sixteenth apart: of a longer row its `most` at the big beat's end stay, and
-/// those of the rest that are on eighths (`keep` always does).
-fn calm(ms: &mut Vec<Moment>, most: usize, keep: Option<i64>) {
+/// those of the rest that are on eighths (the one where the music ends always does).
+fn calm(ms: &mut Vec<Moment>, most: usize, stop: f64) {
     let mut from = 0;
     let mut out: Vec<Moment> = Vec::new();
     while from < ms.len() {
@@ -142,7 +155,7 @@ fn calm(ms: &mut Vec<Moment>, most: usize, keep: Option<i64>) {
         let n = row.len();
         out.extend(row.iter().enumerate().filter_map(|(i, m)| {
             let by_the_beat = if m.slot < 0 { n - 1 - i } else { i };
-            let stays = n <= most || by_the_beat < most || m.slot % 2 == 0 || keep == Some(m.slot);
+            let stays = n <= most || by_the_beat < most || m.slot % 2 == 0 || ends(m, stop);
             stays.then_some(*m)
         }));
         from = to;
@@ -166,7 +179,7 @@ fn note_at(bar: &Bar, rel: i64) -> i32 {
     if far > 0 {
         let n = ((far + 1) * part + 2) / 4;
         along(&bar.scale, a, up * n.clamp(1, far) as i32)
-    } else if part == 2 {
+    } else if part >= 2 {
         // a step apart: over the next note first, to come to it from its other side
         along(&bar.scale, b, up)
     } else {
@@ -180,7 +193,7 @@ pub fn write(p: &Place) -> Vec<Placed> {
     let big = turn.bar as i64 * 16;
     let rel = |t: f64| t / p.s16 - big as f64;
     let gap = gap(p.sheet, p.s16);
-    let short = ((SHORT / p.s16).round() as i64).clamp(1, 2).max(gap);
+    let apart = 0.95 * p.sheet.fastest.max(QUICKEST) / p.s16;
     // where the music, or its fighter, ends; the hit that ends it still sounds
     let out = turn.out.map_or(f64::INFINITY, rel);
     let stop = p.stop - big as f64;
@@ -196,31 +209,36 @@ pub fn write(p: &Place) -> Vec<Placed> {
             })
             .collect()
     };
-    let last_hit = Some(stop.round() as i64);
     let (mut before, mut after) = (moments(&turn.steps, Role::Step), moments(&turn.steps, Role::RunOn));
     before.extend(moments(&turn.hits, Role::Lead));
     after.extend(moments(&turn.hits, Role::Follow));
-    before.retain(|m| m.at < -NEAR && m.slot <= -gap);
-    after.retain(|m| m.at > NEAR && m.slot >= gap && m.slot < 16);
-    let mut before = thinned(before, gap, last_hit);
-    calm(&mut before, ROW.1, last_hit);
+    before.retain(|m| m.at <= -apart && m.slot <= -gap);
+    after.retain(|m| (m.at >= apart && m.slot >= gap || ends(m, stop)) && m.at > NEAR && m.slot < 16);
+    let mut before = thinned(before, gap, apart, stop);
+    calm(&mut before, ROW.1, stop);
     let lands = turn.force != Force::Nothing && alive(0.0);
     if lands {
         lead_in(&mut before, p, gap);
     }
     between(&mut before, p, gap, lands);
     let next = p.next - big;
-    let mut after = thinned(after, gap, last_hit);
-    // (the note on the big beat is the row's first)
-    calm(&mut after, ROW.0 - 1, last_hit);
-    after.retain(|m| m.slot < next || m.slot % 4 == 0 || last_hit == Some(m.slot));
+    let mut after = thinned(after, gap, apart, stop);
+    // (the note on the big beat is the row's first; a row that ran up to it leaves less room after it)
+    let run = before
+        .iter()
+        .rev()
+        .zip(1_i64..)
+        .take_while(|(m, n)| m.slot == -n)
+        .count();
+    calm(&mut after, (ROW.0 - 1).min(ROW.1.saturating_sub(run)), stop);
+    after.retain(|m| m.slot < next || m.slot % 4 == 0 || ends(m, stop));
 
     let mut notes: Vec<Placed> = Vec::new();
     let mut put = |m: &Moment, midi: i32, tied: bool| {
         notes.push(Placed {
             slot: big + m.slot,
             at: tied.then_some(big as f64 + m.at),
-            len: short,
+            len: SHORT,
             midi,
             role: m.role,
             hit: matches!(m.role, Role::Lead | Role::Follow).then_some(Grade::Plain),
@@ -237,17 +255,20 @@ pub fn write(p: &Place) -> Vec<Placed> {
         at: 0.0,
         role: if lands { Role::Land } else { Role::Answer },
     };
-    let down = |n: i32| {
-        // so many notes of the chord under the landing, turning back up at the bottom of the instrument
-        let at = p.tones.partition_point(|&m| m < p.bar.land) as i32;
-        let i = (at - n).abs().min(p.tones.len() as i32 - 1).max(0);
-        p.tones.get(i as usize).copied().unwrap_or(p.bar.land)
+    // the chord's notes under the landing, the nearest first (over it where it is the instrument's lowest)
+    let mut under: Vec<i32> = p.tones.iter().rev().copied().filter(|&m| m < p.bar.land).collect();
+    if under.is_empty() {
+        under.extend(p.tones.iter().copied().find(|&m| m > p.bar.land));
+    }
+    let down = |n: usize| match n.checked_sub(1) {
+        Some(i) if !under.is_empty() => under[i % under.len()],
+        _ => p.bar.land,
     };
     if lands {
         put(&land, p.bar.land, true);
         let quick = after.windows(2).any(|w| w[1].slot - w[0].slot == 1);
         for (j, m) in after.iter().enumerate() {
-            const WAVE: [i32; 8] = [1, 0, 1, 2, 1, 2, 3, 2];
+            const WAVE: [usize; 8] = [1, 0, 1, 2, 1, 2, 3, 2];
             let midi = match m.role {
                 // steps walk on down the scale
                 Role::RunOn => along(&p.bar.scale, p.bar.land, -(j as i32 + 1)).max(p.sheet.tune.0),
@@ -258,9 +279,12 @@ pub fn write(p: &Place) -> Vec<Placed> {
         }
     } else if alive(0.0) {
         // a question nobody answers: the landing, short, and a note under it
-        let falls = if p.vary % 2 == 0 { 1 } else { 2 };
+        let falls = if p.vary.is_multiple_of(2) { 1 } else { 2 };
         put(&land, p.bar.land, true);
-        let second = Moment { slot: gap.max(2), ..land };
+        let second = Moment {
+            slot: gap.max(2),
+            ..land
+        };
         put(&second, down(falls), false);
     }
     if let Some(n) = notes.iter_mut().find(|n| n.role == Role::Land) {
@@ -272,7 +296,7 @@ pub fn write(p: &Place) -> Vec<Placed> {
             _ => None,
         };
     }
-    lengths(&mut notes, p.next, short);
+    lengths(&mut notes, p.next);
     if let Some(n) = notes.first_mut() {
         n.first = true;
     }
@@ -290,10 +314,14 @@ fn lead_in(before: &mut Vec<Moment>, p: &Place, gap: i64) {
     }
     const ALONE: [&[i64]; 4] = [&[-6, -4, -2], &[-4, -2], &[-4, -2, -1], &[-3, -2, -1]];
     const AFTER: [&[i64]; 2] = [&[-4, -2], &[-2]];
+    // where the hit plays on in sixteenths, the pickup leaves them to it
+    let big = p.turn.bar as f64 * 16.0;
+    let quick = p.turn.hits.iter().any(|&t| (NEAR..3.5).contains(&(t / p.s16 - big)));
+    let step = if quick { gap.max(2) } else { gap };
     let ways: Vec<&[i64]> = if last.is_none() { &ALONE[..] } else { &AFTER[..] }
         .iter()
         .copied()
-        .filter(|w| w.windows(2).all(|x| x[1] - x[0] >= gap) && w.last().is_some_and(|&s| -s >= gap))
+        .filter(|w| w.windows(2).all(|x| x[1] - x[0] >= step) && w.last().is_some_and(|&s| -s >= step))
         .filter(|w| last.is_none_or(|s| w[0] - s >= gap))
         .collect();
     let way = if ways.is_empty() {
@@ -382,7 +410,7 @@ fn walk_pitches(before: &[Moment], p: &Place, lands: bool) -> Vec<i32> {
 
 /// Every note's length: a step is short, a note between two steps joins them, a hit rings until the next note or the
 /// next fighter's first step.
-fn lengths(notes: &mut [Placed], next: i64, short: i64) {
+fn lengths(notes: &mut [Placed], next: i64) {
     for i in 0..notes.len() {
         let n = &notes[i];
         let room = match notes.get(i + 1) {
@@ -390,13 +418,11 @@ fn lengths(notes: &mut [Placed], next: i64, short: i64) {
             None if next > n.slot => next - n.slot,
             None => 4,
         };
-        let joins = notes.get(i + 1).is_some_and(|m| m.role == Role::Between);
         let most = match n.role {
             Role::Land => LONGEST,
             Role::Lead => 3,
             Role::Follow | Role::Boom => 4,
-            Role::Step if joins => 2,
-            _ => short,
+            _ => SHORT,
         };
         notes[i].len = room.min(most).max(1);
     }
@@ -418,7 +444,11 @@ pub fn cool(bar: &Bar, way: usize, sheet: &Idiom) -> Bar {
         }
         2 => {
             // the lowest note of the landing's name the instrument has under it, else a fourth under
-            let low = if inside(land - 12) { land - 12 } else { along(&bar.scale, land, -3) };
+            let low = if inside(land - 12) {
+                land - 12
+            } else {
+                along(&bar.scale, land, -3)
+            };
             [low, low, land - 1]
         }
         _ => [bar.walk[0], bar.walk[1], land + 1],

@@ -139,11 +139,13 @@ pub fn dive_voices(m: &Match) -> Vec<String> {
 }
 
 /// The first of the two victory bars after the last knock-out at `t_ko` seconds, counted from 0: the first bar line half
-/// a bar or more after it, and early enough for both in the video. The music and the picture both take the victory from
-/// here; it is Bar Fight's rule ([`bf_barfight::time::victory_bar`]) on a Stage Dive's clock.
+/// a bar or more after it, early enough for both in the video, and never before it. The music and the picture both take
+/// the victory from here; for a knock-out in time for a video it is Bar Fight's rule
+/// ([`bf_barfight::time::victory_bar`]).
 pub fn victory_bar(t_ko: f64, clock: &Clock) -> usize {
-    let first = (t_ko / clock.bar + VICTORY_AFTER - 1e-9).ceil().max(0.0) as usize;
-    first.min((clock.bars as usize).saturating_sub(VICTORY_BARS))
+    let line = |bars: f64| (bars - 1e-9).ceil().max(0.0) as usize;
+    let (ko, last) = (t_ko / clock.bar, (clock.bars as usize).saturating_sub(VICTORY_BARS));
+    line(ko + VICTORY_AFTER).min(last).max(line(ko))
 }
 
 /// What the log says about one turn: when its fighter steps, when its hits land, and when it goes out itself. Seconds, in

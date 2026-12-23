@@ -61,7 +61,7 @@ const SHIFT: i64 = 12;
 const DAMAGE: (f64, f64) = (10.0, 5.0);
 
 /// How many variations of a bar are tried before an instrument plays one again.
-const VARIATIONS: usize = 16;
+const VARIATIONS: usize = 32;
 
 /// Composer 2 for a Stage Dive: writes every instrument of `score.voices` (see the module notes) and hands the build
 /// the written score ([`MusicCtx::written`]), each instrument's part under its roster name.
@@ -127,7 +127,9 @@ pub fn write_dive_turns(
             hits_db: 0.0,
         };
         let graces = guide.grace && personality(name).is_some_and(|p| p.ornament == Ornament::Grace);
-        all.extend(perform(&parts[v], &map, &plan, sheet, guide, harmony, &clock, take, graces));
+        all.extend(perform(
+            &parts[v], &map, &plan, sheet, guide, harmony, &clock, take, graces,
+        ));
         all.sort_by(|a, b| a.t.total_cmp(&b.t));
         let solo = match score.winners.iter().find(|w| usize::from(w.0) == v) {
             Some(&(_, players)) => {
@@ -186,7 +188,11 @@ fn chord_in(sheet: &Idiom, harmony: &Harmony, bar: usize) -> Result<Vec<i32>, Co
 fn sets_off(t: &DiveTurn, s16: f64) -> i64 {
     let big = t.bar as i64 * 16;
     let first = t.steps.iter().chain(&t.hits).copied().fold(f64::INFINITY, f64::min);
-    let first = if first.is_finite() { (first / s16).round() as i64 } else { big };
+    let first = if first.is_finite() {
+        (first / s16).round() as i64
+    } else {
+        big
+    };
     if first < big { first } else { big - 6 }
 }
 
@@ -235,7 +241,9 @@ fn write_fight(
                 light,
                 vary,
             });
-            let line = notes.iter().map(|n| (n.slot - turn.bar as i64 * 16, n.midi)).collect();
+            // the bar is the way to the landing: what a hit plays on after it is its own
+            let to_the_landing = notes.iter().map(|n| (n.slot - turn.bar as i64 * 16, n.midi));
+            let line = to_the_landing.filter(|n| n.0 <= 0).collect();
             if heard.insert((turn.voice, line)) {
                 break;
             }
@@ -247,7 +255,11 @@ fn write_fight(
         let (done, rest) = out.split_at_mut(i);
         let walk = &rest[0];
         let tones = chord_in(sheets[usize::from(turns[i - 1].voice)], harmony, turns[i - 1].bar)?;
-        let at = |s: i64| walk.iter().find(|n| (n.slot..n.slot + n.len).contains(&s)).map(|n| n.midi);
+        let at = |s: i64| {
+            walk.iter()
+                .find(|n| (n.slot..n.slot + n.len).contains(&s))
+                .map(|n| n.midi)
+        };
         turns::clear(&mut done[i - 1], &tones, &at);
     }
     Ok(out)
@@ -263,12 +275,19 @@ fn parts_of(
     s16: f64,
 ) -> Result<Vec<Vec<Placed>>, ContentError> {
     let mut parts: Vec<Vec<Placed>> = vec![Vec::new(); sheets.len()];
-    let bar_of = |slot: i64| usize::try_from(slot.div_euclid(16)).unwrap_or(0).min(harmony.chords.len() - 1);
+    let bar_of = |slot: i64| {
+        usize::try_from(slot.div_euclid(16))
+            .unwrap_or(0)
+            .min(harmony.chords.len() - 1)
+    };
     for (notes, turn) in fight.into_iter().zip(&score.turns) {
         let v = usize::from(turn.voice);
         let mut notes = notes;
         if let Some(kit) = sheets[v].kit() {
-            let land = notes.iter().find(|n| matches!(n.role, Role::Land | Role::Answer)).map_or(60, |n| n.midi);
+            let land = notes
+                .iter()
+                .find(|n| matches!(n.role, Role::Land | Role::Answer))
+                .map_or(60, |n| n.midi);
             for n in &mut notes {
                 let chord = &harmony.chords[bar_of(n.slot)];
                 let root = harmony.root_above(chord, sheets[v].back.0).unwrap_or(sheets[v].centre);
@@ -281,7 +300,10 @@ fn parts_of(
         let sheet = sheets[usize::from(voice)];
         let slot = (t / s16).round() as i64;
         let tones = chord_in(sheet, harmony, bar_of(slot))?;
-        let low = tones.iter().copied().min_by_key(|&m| ((m - (sheet.centre - 5)).abs(), m));
+        let low = tones
+            .iter()
+            .copied()
+            .min_by_key(|&m| ((m - (sheet.centre - 5)).abs(), m));
         let chord = &harmony.chords[bar_of(slot)];
         let root = harmony.root_above(chord, sheet.back.0).unwrap_or(sheet.centre);
         let midi = match (sheet.kit(), low) {
@@ -309,6 +331,7 @@ fn parts_of(
             && n.at.is_some_and(|at| (at - ko).abs() < 0.3)
         {
             n.hit = Some(Grade::Heavy);
+            n.role = Role::Land;
         }
     }
     Ok(parts)
@@ -324,7 +347,10 @@ fn one_at_a_time(part: &mut Vec<Placed>, gap: i64) {
         match out.last_mut().filter(|p| n.slot - p.slot < gap) {
             Some(p) if n.role > p.role => {
                 let hit = p.hit.filter(|_| p.slot == n.slot);
-                *p = Placed { hit: n.hit.or(hit), ..n };
+                *p = Placed {
+                    hit: n.hit.or(hit),
+                    ..n
+                };
             }
             Some(p) => {
                 if p.slot == n.slot {
@@ -396,12 +422,13 @@ fn song(part: &[Placed], v: usize, score: &DiveScore, t_fight: f64, s16: f64) ->
     (map, plan)
 }
 
-/// How far over or under its instrument's usual level a note is, dB: the steps and the hit carry the tune, what lies
-/// between or comes after stands back.
+/// How far over or under its instrument's usual level a note is, dB: the steps and the hit carry the tune (a step's
+/// short note a little louder, to be heard as well as a held one), what lies between or comes after stands back.
 fn stand(role: Role) -> f64 {
     match role {
-        Role::Step | Role::Lead | Role::Land => 0.0,
-        Role::Pickup => -0.5,
+        Role::Step | Role::Lead => 1.0,
+        Role::Land => 0.0,
+        Role::Pickup => 0.5,
         Role::Boom => -1.0,
         Role::Follow => -1.5,
         Role::RunOn => -2.0,
