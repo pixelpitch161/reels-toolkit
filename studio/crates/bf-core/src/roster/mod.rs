@@ -549,6 +549,13 @@ pub const KNIGHTY_KNIGHT: &str = "KNIGHTY KNIGHT";
 pub const GUARD_OF_HONOR: &str = "GUARD OF HONOR";
 pub const IF_THE_CROWN_FITS: &str = "IF THE CROWN FITS";
 
+/// The names the FLUGELHORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE MOTH): the
+/// jumper, the cocoon and the moon took the places of FLANKING CALL, FEATHER SHOWER and TAKE WING, whose roster names stay
+/// form 1's.
+pub const LOOSE_THREAD: &str = "LOOSE THREAD";
+pub const GLOW_UP: &str = "GLOW UP";
+pub const BIG_LAMP: &str = "BIG LAMP";
+
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
 /// UKE-NADO, whose roster names stay form 1's.
@@ -593,6 +600,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
         ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
+        ("FLUGELHORN", "FLANKING CALL") if form >= 2 => LOOSE_THREAD,
+        ("FLUGELHORN", "FEATHER SHOWER") if form >= 2 => GLOW_UP,
+        ("FLUGELHORN", "TAKE WING") if form >= 2 => BIG_LAMP,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
         ("TRUMPET", "FANFARE") if form >= 2 => KNIGHTY_KNIGHT,
         ("TRUMPET", "DOUBLE TONGUE") if form >= 2 => GUARD_OF_HONOR,
