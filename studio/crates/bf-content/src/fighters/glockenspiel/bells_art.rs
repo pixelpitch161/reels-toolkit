@@ -1,8 +1,7 @@
-//! The things of MAGIC BELLS ([`super::bells`]) as they are drawn: the crimson shoe with its gold buckle, cold to white-hot,
+//! The things of MAGIC BELLS ([`super::bells`]) as they are drawn: the crimson shoe with its gold buckle, its sole cold to white-hot,
 //! the print it burns, the steam off the print, and the little frame with three bells.
 
 use bf_core::dmath;
-use bf_picture::bold::px::star_points;
 use bf_picture::camera::V3;
 use bf_picture::raster::Frame;
 
@@ -106,45 +105,35 @@ const PRINT_SOLE: &Shape = &[
 ];
 const PRINT_HEEL: &Shape = &[(0.0, -5.0), (9.5, -5.0), (9.5, 5.0), (0.0, 5.0)];
 
-/// Its colours cold, red-hot, brighter and pink-white: the shade, the leather, the light on it, the sole.
-const HEATS: [f64; 4] = [0.0, 0.4, 0.72, 1.0];
-const TONES: [[V3; 4]; 4] = [
-    [
-        [98.0, 10.0, 34.0],
-        [178.0, 20.0, 42.0],
-        [236.0, 84.0, 92.0],
-        [58.0, 30.0, 34.0],
-    ],
-    [
-        [140.0, 14.0, 38.0],
-        [222.0, 28.0, 50.0],
-        [255.0, 128.0, 128.0],
-        [168.0, 28.0, 44.0],
-    ],
-    [
-        [198.0, 34.0, 58.0],
-        [246.0, 78.0, 92.0],
-        [255.0, 190.0, 188.0],
-        [255.0, 138.0, 142.0],
-    ],
-    [
-        [240.0, 104.0, 118.0],
-        [255.0, 166.0, 168.0],
-        [255.0, 236.0, 230.0],
-        [255.0, 240.0, 234.0],
-    ],
+/// The colours of its leather, which stays as it is however hot it gets: the shade, the leather, the light on it.
+const LEATHER: [V3; 3] = [[98.0, 10.0, 34.0], [178.0, 20.0, 42.0], [236.0, 84.0, 92.0]];
+/// Its sole and heel, and the welt over them, as they heat up: cold, a dull red-orange, orange, yellow, nearly white.
+const HEATS: [f64; 5] = [0.1, 0.31, 0.5, 0.7, 0.88];
+const SOLES: [V3; 5] = [
+    [58.0, 30.0, 34.0],
+    [206.0, 58.0, 18.0],
+    [250.0, 122.0, 24.0],
+    [255.0, 196.0, 64.0],
+    [255.0, 246.0, 204.0],
 ];
-/// The welt and the worn part of the sole when they are cold; the gold of the buckle.
+const WELTS: [V3; 5] = [
+    [246.0, 226.0, 190.0],
+    [228.0, 98.0, 40.0],
+    [240.0, 92.0, 20.0],
+    [255.0, 146.0, 30.0],
+    [255.0, 204.0, 74.0],
+];
+/// The worn part of the sole when it is cold; the gold of the buckle.
 const WORN: V3 = [146.0, 92.0, 78.0];
-const WELT_COLD: V3 = [246.0, 226.0, 190.0];
 const GOLD: V3 = [255.0, 206.0, 84.0];
 const GOLD_DARK: V3 = [176.0, 116.0, 30.0];
+/// The edge of light round a sole that is hot.
+const HALO: V3 = [255.0, 112.0, 20.0];
 
-/// One of its four tones at `heat`.
-fn tone(heat: f64, i: usize) -> V3 {
-    let h = heat.clamp(0.0, 1.0);
-    let j = (1..3).rev().find(|&j| h >= HEATS[j]).unwrap_or(0);
-    mix(TONES[j][i], TONES[j + 1][i], (h - HEATS[j]) / (HEATS[j + 1] - HEATS[j]))
+/// The colour of `of` at `heat`.
+fn glow(of: &[V3; 5], heat: f64) -> V3 {
+    let j = (1..4).rev().find(|&j| heat >= HEATS[j]).unwrap_or(0);
+    mix(of[j], of[j + 1], ramp(HEATS[j], HEATS[j + 1], heat))
 }
 
 /// A shoe at one moment, on the screen.
@@ -158,7 +147,7 @@ pub(super) struct Shoe {
     pub face: f64,
     /// 0 standing, 1 lying on its side with its sole to the camera.
     pub lie: f64,
-    /// 0 cold, 1 pink-white.
+    /// How hot its sole is: 0 cold, 1 nearly white.
     pub heat: f64,
     /// Where a light runs over the leather, 0 at the heel to 1 at the toe, and how bright the buckle flashes.
     pub gleam: Option<f64>,
@@ -211,16 +200,26 @@ impl Shoe {
         }
     }
 
-    /// The colour of tone `i` where it is `low` (0 at its top, 1 at the sole): the heat comes up from the sole, and hot
-    /// leather needs no light.
-    fn colour(&self, i: usize, low: f64) -> V3 {
-        let h = (self.heat * (0.66 + 0.5 * low)).min(1.0);
-        let own = ramp(0.2, 0.8, h);
-        times(tone(h, i), self.lit.map(|v| v + (1.0 - v) * own))
+    /// The colour of tone `i` of its leather.
+    fn colour(&self, i: usize) -> V3 {
+        times(LEATHER[i], self.lit)
+    }
+
+    /// The colour of its sole or its welt: what is hot needs no light.
+    fn hot(&self, of: &[V3; 5]) -> V3 {
+        let own = ramp(0.12, 0.4, self.heat);
+        times(glow(of, self.heat), self.lit.map(|v| v + (1.0 - v) * own))
     }
 
     fn leather(&self, pen: &mut Pen<'_>) {
         let (upper, sole, heel) = (self.part(UPPER), self.part(SOLE), self.part(HEEL));
+        // the glow stands out round the hot edge, over its dark line
+        let shine = ramp(0.45, 0.88, self.heat);
+        if shine > 0.0 {
+            for q in [&sole, &heel] {
+                pen.path(q, true, 3.0 + 2.6 * shine, HALO, 1.0);
+            }
+        }
         for q in [&upper, &sole, &heel] {
             pen.path(q, true, 3.0, INK, 1.0);
         }
@@ -229,34 +228,22 @@ impl Shoe {
                 pen.path(&self.under(q, 1.0), true, 3.0, INK, 1.0);
             }
         }
-        let bottom = self.colour(3, 1.0);
+        let bottom = self.hot(&SOLES);
         pen.poly(&sole, bottom, 1.0);
         pen.poly(&heel, bottom, 1.0);
-        pen.poly(&upper, self.colour(1, 0.3), 1.0);
-        // its lower part is in the shade, or glows from the sole
-        pen.poly(
-            &self.part(HEEL_SHADE),
-            self.colour(if self.heat > 0.55 { 1 } else { 0 }, 1.0),
-            1.0,
-        );
-        pen.poly(&self.part(CUFF), self.colour(0, 0.2), 1.0);
-        pen.poly(&self.part(MOUTH), mix(INK, self.colour(0, 0.0), 0.45), 1.0);
-        pen.poly(&self.part(TOP_LIGHT), self.colour(2, 0.2), 1.0);
-        pen.poly(
-            &self.part(HEEL_LIGHT),
-            mix(self.colour(1, 0.0), self.colour(2, 0.0), 0.6),
-            1.0,
-        );
-        pen.poly(
-            &self.part(WELT),
-            mix(times(WELT_COLD, self.lit), self.colour(2, 1.0), ss(0.3, 0.9, self.heat)),
-            1.0,
-        );
+        pen.poly(&upper, self.colour(1), 1.0);
+        // its lower part is in the shade
+        pen.poly(&self.part(HEEL_SHADE), self.colour(0), 1.0);
+        pen.poly(&self.part(CUFF), self.colour(0), 1.0);
+        pen.poly(&self.part(MOUTH), mix(INK, self.colour(0), 0.45), 1.0);
+        pen.poly(&self.part(TOP_LIGHT), self.colour(2), 1.0);
+        pen.poly(&self.part(HEEL_LIGHT), mix(self.colour(1), self.colour(2), 0.6), 1.0);
+        pen.poly(&self.part(WELT), self.hot(&WELTS), 1.0);
         if let Some(g) = self.gleam {
             let x = -6.0 + 54.0 * g;
             pen.clip = Some(upper);
             let band = [(x, -30.0), (x + 5.0, -30.0), (x - 3.0, -8.0), (x - 8.0, -8.0)];
-            pen.poly(&self.part(&band), self.colour(2, 1.0), 1.0);
+            pen.poly(&self.part(&band), self.colour(2), 1.0);
             pen.poly(
                 &self.part(&[(x + 1.5, -30.0), (x + 3.5, -30.0), (x - 4.5, -8.0), (x - 6.5, -8.0)]),
                 WHITE,
@@ -266,7 +253,7 @@ impl Shoe {
         }
         if self.lie > 0.05 {
             // its sole: the leather's edge round it, and paler where it is worn
-            let worn = mix(times(WORN, self.lit), self.colour(2, 1.0), ss(0.2, 0.7, self.heat));
+            let worn = mix(times(WORN, self.lit), self.hot(&WELTS), ss(0.2, 0.7, self.heat));
             for q in [PRINT_SOLE, PRINT_HEEL] {
                 pen.poly(&self.under(q, 1.0), bottom, 1.0);
                 pen.poly(&self.under(q, 0.68), worn, 1.0);
@@ -275,7 +262,7 @@ impl Shoe {
     }
 
     fn metal(&self, pen: &mut Pen<'_>, f: usize) {
-        pen.poly(&self.part(STRAP), self.colour(0, 0.3), 1.0);
+        pen.poly(&self.part(STRAP), self.colour(0), 1.0);
         let c = BUCKLE_AT;
         let square = |r: f64| -> Vec<P2> {
             let t = [(-0.62, -1.1), (1.08, -0.42), (0.62, 1.1), (-1.08, 0.42)].map(|(x, y)| (c.0 + r * x, c.1 + r * y));
@@ -284,7 +271,7 @@ impl Shoe {
         let gold = times(GOLD, self.lit.map(|v| v.max(0.85)));
         pen.poly(&square(6.6), INK, 1.0);
         pen.poly(&square(5.4), gold, 1.0);
-        pen.poly(&square(2.9), mix(GOLD_DARK, self.colour(0, 0.0), 0.5), 1.0);
+        pen.poly(&square(2.9), mix(GOLD_DARK, self.colour(0), 0.5), 1.0);
         let (a, b) = (square(4.6)[0], square(4.6)[1]);
         pen.line(a, b, 1.0, BRASS_LIGHT, 1.0);
         if self.glint > 0.05 {
@@ -486,17 +473,17 @@ pub(super) fn wisp(pen: &mut Pen<'_>, at: P2, u: f64, tall: f64, seed: u64) {
     }
 }
 
-/// Flames off a hot shoe's heel and cuff, `k` high (0 to 1): hard-edged tongues that lick another way every other frame.
+/// Flames off a hot shoe's sole, up behind its heel, `k` high (0 to 1): hard-edged tongues that lick another way every other frame.
 pub(super) fn flames(pen: &mut Pen<'_>, s: &Shoe, k: f64, f: usize) {
-    /// From red outside to pink-white inside, each a smaller tongue.
+    /// From orange outside to nearly white inside, each a smaller tongue.
     const BURNS: [(f64, V3); 3] = [
-        (1.0, [224.0, 30.0, 70.0]),
-        (0.7, [255.0, 128.0, 146.0]),
-        (0.4, [255.0, 238.0, 232.0]),
+        (1.0, [240.0, 84.0, 16.0]),
+        (0.7, [255.0, 176.0, 40.0]),
+        (0.4, [255.0, 246.0, 204.0]),
     ];
     /// Where each comes out, how wide and how high it is.
     const TONGUES: [(f64, f64, f64, f64); 3] =
-        [(1.0, -12.0, 5.5, 17.0), (0.0, -3.0, 4.5, 13.0), (8.0, -20.0, 5.0, 15.0)];
+        [(0.0, -5.0, 5.0, 19.0), (3.0, -1.0, 4.5, 12.0), (15.0, -2.0, 4.0, 10.0)];
     if k <= 0.05 {
         return;
     }
@@ -505,7 +492,7 @@ pub(super) fn flames(pen: &mut Pen<'_>, s: &Shoe, k: f64, f: usize) {
         let h = h * k * s.k * (0.7 + 0.6 * rnd(s.seed, beat));
         let back = -s.face.signum() * (3.0 + 5.0 * rnd(s.seed + 1, beat));
         let (c, w) = (s.spot(x, y), w * s.k * (0.6 + 0.4 * k));
-        // it leaves the leather backward and curls up
+        // it leaves the sole backward and curls up
         let tongue = |g: f64| -> Vec<P2> {
             [
                 (-1.0, 0.0),
@@ -523,36 +510,6 @@ pub(super) fn flames(pen: &mut Pen<'_>, s: &Shoe, k: f64, f: usize) {
         for (g, col) in BURNS {
             pen.poly(&tongue(g), col, 1.0);
         }
-    }
-}
-
-/// The star where something is struck, `u` of its life (0 to 1) old.
-pub(super) fn struck(pen: &mut Pen<'_>, c: P2, r: f64, u: f64) {
-    const GOLD_STAR: V3 = [255.0, 226.0, 120.0];
-    if !(0.0..1.0).contains(&u) {
-        return;
-    }
-    let r = r * (1.0 - 0.45 * u);
-    let rot = 0.3 + 0.5 * u;
-    pen.poly(&star_points(c, r + 2.2, 0.44 * r + 1.6, 8, rot), INK, 1.0);
-    pen.poly(&star_points(c, r, 0.44 * r, 8, rot), GOLD_STAR, 1.0);
-    pen.poly(&star_points(c, 0.66 * r, 0.3 * r, 8, rot), WHITE, 1.0);
-}
-
-/// Strokes that fly out over the floor from under a ball of radius `r` that has come down hard, `u` of their life old.
-pub(super) fn burst(pen: &mut Pen<'_>, c: P2, r: f64, u: f64) {
-    if !(0.0..1.0).contains(&u) {
-        return;
-    }
-    let out = 1.0 - (1.0 - u) * (1.0 - u);
-    for j in 0..12 {
-        let a = dmath::TAU * (f64::from(j) + 0.5) / 12.0;
-        let (x, y) = (dmath::cos(a), 0.6 * dmath::sin(a));
-        let long = if j % 2 == 0 { 11.0 } else { 6.0 } * (1.0 - 0.7 * u);
-        let near = r * 0.95 + 16.0 * out;
-        let at = |q: f64| (c.0 + x * q, c.1 + y * q);
-        pen.line(at(near), at(near + long), 3.4, INK, 1.0);
-        pen.line(at(near), at(near + long), 1.6, CREAM, 1.0);
     }
 }
 

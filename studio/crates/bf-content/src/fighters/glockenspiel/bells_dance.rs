@@ -1,12 +1,13 @@
-//! How MAGIC BELLS ([`super::bells`]) moves: where each shoe is at any moment, from the first bell until it has fallen to ash,
-//! how the two balls ride, leap and tilt, and how hot, dim and bright it all is. In beats from the first bell, worked out from
-//! the events alone.
+//! How MAGIC BELLS ([`super::bells`]) moves: where each shoe is at any moment, from the first bell until the enemy is out of
+//! them (what comes then is in [`super::bells_kick`]) or they are thrown off, how the two balls ride, leap and tilt, and how
+//! hot, dim and bright it all is. In beats from the first bell, worked out from the events alone.
 
 use bf_core::dmath;
 use bf_core::event::Event;
 use bf_picture::scene::{POST, R_BALL as R};
 
 use super::bells_art::{BELL_MID, HANGS, LONG};
+use super::bells_kick::{HOLD, Kick};
 use super::scene::StickAt;
 use super::steel::{self, D, P2, U, W2, add, dot, lerp, mul, ramp, rnd, ss, sub, ud};
 
@@ -37,7 +38,7 @@ const PRESS: f64 = 0.15;
 
 /// How long a print stays after the dance, and how long it takes to wear off, in seconds.
 pub(super) const STAYS: f64 = 3.4;
-/// How long the shoes lie, and how long one takes to fall to ash.
+/// How long shoes that were thrown off lie, and how long one takes to fall to ash.
 const LIES: f64 = 1.5;
 const ASHES: f64 = 0.75;
 
@@ -53,7 +54,8 @@ const fn foot(out: f64, up: f64, toe: f64) -> Foot {
     Foot { out, up, toe }
 }
 
-/// Flat beside the other one; flat alone, under the middle of the ball; kicked out to the side, as it arrives there, a little past it, and held; drawn up before a stamp; left behind in a leap.
+/// Flat beside the other one; flat alone, under the middle of the ball; kicked out to the side, as it arrives there, a little
+/// past it, and held; drawn up before a stamp; left behind in a leap.
 const FLAT: Foot = foot(0.05, 0.0, 0.0);
 pub(super) const ALONE: Foot = foot(-0.12, 0.0, 0.0);
 const SWUNG: Foot = foot(0.6, 0.45, 16.0);
@@ -78,7 +80,7 @@ pub(super) struct Place {
 }
 
 /// A value between those at the times on either side, smoothly.
-fn keys(x: f64, k: &[(f64, f64)]) -> f64 {
+pub(super) fn keys(x: f64, k: &[(f64, f64)]) -> f64 {
     let Some(i) = k.iter().rposition(|q| q.0 <= x) else {
         return k.first().map_or(0.0, |q| q.1);
     };
@@ -94,6 +96,8 @@ pub(super) struct Route {
     pub foe: [W2; 6],
     pub out: W2,
     pub fall: W2,
+    /// From where the fighter watches the kick.
+    pub watch: W2,
     /// How much nearer to the camera than usual the shoes come down at each spot ([`rows`]).
     pub rows: [f64; 6],
 }
@@ -146,6 +150,8 @@ pub(super) struct Dance {
     /// When it ended, and whether with the kick (or broken off, or by the K.O.).
     pub end: f64,
     pub kicked: bool,
+    /// How far the enemy has gone from there at each [`FLIGHT_RATE`]th of a second after the kick.
+    pub flight: Vec<W2>,
     pub seed: u64,
 }
 
@@ -161,6 +167,7 @@ impl Dance {
             stamps: Vec::new(),
             end: k_o,
             kicked: false,
+            flight: Vec::new(),
             seed: (e.f(3) * 1000.0) as u64,
         }
     }
@@ -220,13 +227,11 @@ impl Dance {
             return 0.0;
         }
         let bob = |x: f64| dmath::exp(-x * 3.4) * dmath::cos(x * 15.0);
-        // it dips as they land, jumps when the enemy goes, and when they go
+        // it dips as they land, and throws them off when the enemy goes
         if b < 6.75 {
             PRESS * (1.0 + 0.9 * bob(b - EDGE)) * ss(EDGE - 0.02, EDGE + 0.08, b)
-        } else if b < 7.28 {
-            0.05 - 0.13 * bob(b - 6.75)
         } else {
-            0.1 * bob(b - 7.28)
+            -0.14 * bob(b - 6.75)
         }
     }
 
@@ -354,12 +359,6 @@ impl Dance {
             )
     }
 
-    /// Where the empty shoes stand to kick: the ring point of a heel, `back` units off the ball and `down` toward the camera.
-    pub fn beside(&self, r: &Route, back: f64, down: f64) -> W2 {
-        let side = dot(r.out, U).signum();
-        add(r.fall, ud(side * (back + LONG / ACROSS), down))
-    }
-
     /// Shoe `s` before the clamp: down from above onto its bell's beat, then a hop to the other one.
     pub fn arrive(&self, b: f64, s: usize) -> Option<Place> {
         let side = [-1.0, 1.0][s];
@@ -411,132 +410,17 @@ impl Dance {
         }
     }
 
-    /// Shoe `s` after the enemy has tipped out of it: alone on the rope, down, the kick.
-    pub fn alone(&self, r: &Route, b: f64, s: usize) -> Place {
-        let side = [-1.0, 1.0][s];
-        let (perch, y) = self.stand(b.min(7.3));
-        let along = steel::perp(r.out);
-        let along = mul(along, side * dot(along, U).signum() * 0.34);
-        // thrown up as the weight goes, they come down side by side and turn to look after it
-        let from = self.danced(LET_GO, s);
-        let u = ss(LET_GO, 6.98, b);
-        let way = -dot(r.out, U).signum();
-        let turn = ss(7.02 + 0.06 * s as f64, 7.2 + 0.06 * s as f64, b);
-        let on_rope = Place {
-            q: lerp(from.q, add(perch, along), u),
-            y: from.y + (y - from.y) * u + 0.45 * bump(LET_GO, 0.2, b),
-            toe: from.toe * (1.0 - u) - 24.0 * bump(7.1 + 0.05 * s as f64, 0.2, b),
-            face: side + (way - side) * turn,
-            lie: 0.0,
-        };
-        let v = ramp(DOWN_FROM, DOWN_AT, b);
-        if v <= 0.0 {
-            return on_rope;
-        }
-        let (land, kicks) = (
-            self.beside(r, 0.8 - 0.1 * dot(r.out, D).signum(), STANDS),
-            self.kicker(r) == s,
-        );
-        let arc = 1.5 * v * (1.0 - v);
-        if !kicks {
-            return Place {
-                q: lerp(on_rope.q, land, v),
-                y: on_rope.y * (1.0 - v * v) + arc,
-                toe: -22.0 * bump(DOWN_FROM, DOWN_AT - DOWN_FROM, b),
-                face: way,
-                lie: 0.0,
-            };
-        }
-        let (hit, back) = (self.toe_on(r), self.wound(r));
-        if b < SWING {
-            let u = ss(0.0, 1.0, ramp(DOWN_FROM, SWING - 0.06, b));
-            return Place {
-                q: lerp(on_rope.q, back.q, u),
-                y: on_rope.y + (back.y - on_rope.y) * u + 1.2 * u * (1.0 - u),
-                toe: back.toe * u,
-                face: way,
-                lie: 0.0,
-            };
-        }
-        let u = ramp(SWING, KICK, b);
-        between(&back, &hit, u * u)
+    /// The kick, when the dance has its way.
+    pub fn kick(&self) -> Option<Kick<'_>> {
+        Some(Kick::new(self, self.route.as_ref()?))
     }
 
-    /// Which shoe kicks: the one that is further off.
-    pub fn kicker(&self, r: &Route) -> usize {
-        usize::from(dot(r.out, U) > 0.0)
-    }
-
-    /// The kicking shoe with its toe on the ball, and swung back.
-    pub fn toe_on(&self, r: &Route) -> Place {
-        let side = dot(r.out, U).signum();
-        // the toe on the ball's edge, on the side it kicks from: a little below its middle's height
-        let down = 0.05;
-        let high = 15.0 / rise(r.fall) + down * slant(r.fall);
-        let toe = 6.0;
-        let a = f64::to_radians(toe);
-        let (dx, dy) = (
-            LONG * dmath::cos(a) + 6.0 * dmath::sin(a),
-            LONG * dmath::sin(a) - 6.0 * dmath::cos(a),
-        );
-        Place {
-            q: add(r.fall, ud(side * (BALL - 0.5 + dx) / ACROSS, down)),
-            y: high - dy / rise(r.fall),
-            toe,
-            face: -side,
-            lie: 0.0,
-        }
-    }
-
-    pub fn wound(&self, r: &Route) -> Place {
-        let h = self.toe_on(r);
-        let side = dot(r.out, U).signum();
-        Place {
-            q: add(h.q, ud(0.5 * side, 0.0)),
-            y: h.y + 0.55,
-            toe: h.toe - 46.0,
-            ..h
-        }
-    }
-
-    /// Shoe `s` once it is over: after the kick it comes down, waits, and topples; let go of too early it is thrown off.
-    pub fn after(&self, t: f64, s: usize) -> Option<Place> {
-        let age = t - self.end;
-        match self.route.as_ref().filter(|_| self.kicked) {
-            Some(r) => Some(self.empty(r, age, s)),
-            None => self.dropped(age, s),
-        }
-    }
-
-    pub fn empty(&self, r: &Route, age: f64, s: usize) -> Place {
-        let near = dot(r.out, D).signum();
-        let side = -dot(r.out, U).signum();
-        if self.kicker(r) == s {
-            let hit = self.toe_on(r);
-            let past = Place {
-                q: add(hit.q, ud(0.2 * side, 0.0)),
-                y: hit.y + 0.7,
-                toe: hit.toe + 34.0,
-                ..hit
-            };
-            let land = Place {
-                q: self.beside(r, 0.8, STANDS - 0.66 * near),
-                y: 0.0,
-                toe: 0.0,
-                ..hit
-            };
-            let p = between(&between(&hit, &past, ss(0.1, 0.22, age)), &land, ss(0.24, 0.42, age));
-            topple(p, age - TOPPLES[0])
-        } else {
-            let p = Place {
-                q: self.beside(r, 0.8 - 0.1 * dot(r.out, D).signum(), STANDS),
-                y: 0.0,
-                toe: 0.0,
-                face: side,
-                lie: 0.0,
-            };
-            topple(p, age - TOPPLES[1])
-        }
+    /// How far the kick has sent the enemy `age` seconds after it, over the floor.
+    pub fn flown(&self, age: f64) -> W2 {
+        let x = (age * FLIGHT_RATE).max(0.0);
+        let i = x as usize;
+        let at = |i: usize| self.flight.get(i).or(self.flight.last()).copied().unwrap_or([0.0; 2]);
+        lerp(at(i), at(i + 1), x - i as f64)
     }
 
     /// Shoe `s` thrown off when it is broken off, or left behind by a K.O.: it flies to its own side, turns over once and lies.
@@ -566,7 +450,7 @@ impl Dance {
     /// Shoe `s` at beat `b`, as long as it is on.
     pub fn held(&self, b: f64, s: usize) -> Option<Place> {
         match &self.route {
-            Some(r) if b >= LET_GO => Some(self.alone(r, b, s)),
+            Some(r) if b >= LET_GO => Some(Kick::new(self, r).before(b, s)),
             Some(_) if b >= 1.0 => Some(self.danced(b, s)),
             _ => self.arrive(b, s),
         }
@@ -574,17 +458,21 @@ impl Dance {
 
     /// Shoe `s` at `t`.
     pub fn shoe(&self, t: f64, s: usize) -> Option<Place> {
-        if t >= self.end {
-            self.after(t, s)
-        } else {
-            self.held(self.b(t), s)
+        if t < self.end {
+            return self.held(self.b(t), s);
+        }
+        match self.kick().filter(|_| self.kicked) {
+            Some(k) => k.after(t - self.end, s),
+            None => self.dropped(t - self.end, s),
         }
     }
 
-    /// How much of shoe `s` has fallen to ash.
+    /// How much of shoe `s` has fallen to ash, when it was thrown off.
     pub fn ash(&self, t: f64, s: usize) -> f64 {
-        let down = if self.kicked { TOPPLES[1] + 0.3 } else { 0.5 };
-        ramp(0.0, ASHES, t - self.end - down - LIES - 0.3 * s as f64)
+        if self.kicked {
+            return 0.0;
+        }
+        ramp(0.0, ASHES, t - self.end - 0.5 - LIES - 0.3 * s as f64)
     }
 
     /// How hot the shoes are: a little more with each stamp, at their hottest on the rope; then they cool.
@@ -608,16 +496,9 @@ impl Dance {
                 .filter(|(i, _)| i % 2 == s)
                 .map(|(_, q)| q.0),
         );
-        if self.kicked {
+        if let Some(k) = self.kick() {
             hits.push(self.at(EDGE));
-            hits.push(
-                self.end
-                    + if self.route.is_some_and(|r| self.kicker(&r) == s) {
-                        0.0
-                    } else {
-                        -0.5 * self.beat
-                    },
-            );
+            hits.push(self.at(k.shines(s)));
         }
         hits.into_iter()
             .filter(|&h| h <= t && h <= self.end)
@@ -726,10 +607,12 @@ impl Dance {
             return (0.0, 1.0 + 0.04 * hit, 1.0 - 0.05 * hit);
         }
         if b >= EDGE {
-            // it holds its breath; as the enemy goes down it takes its bow
-            let bow = bump(FALL - 0.06, 0.6, b);
-            let land = 1.0 - ramp(EDGE, EDGE + 0.2, b);
-            return (0.0, 1.0 + 0.1 * bow + 0.1 * land, 1.0 - 0.13 * bow - 0.1 * land);
+            // two hops aside; as the enemy goes down it takes its bow, and watches
+            let hops = ASIDE.map(|(from, long)| (bump(from, long, b), bump(from + long, 0.16, b)));
+            let up = 0.42 * (hops[0].0 + hops[1].0);
+            let flat =
+                0.1 * (hops[0].1 + hops[1].1 + 1.0 - ramp(EDGE, EDGE + 0.15, b)) + 0.1 * bump(FALL + 0.02, 0.5, b);
+            return (up, 1.0 + flat, 1.0 - 1.2 * flat);
         }
         let x = (b - 1.0).rem_euclid(1.0);
         let u = ramp(LEAVE, 1.0, x);
@@ -750,7 +633,7 @@ impl Dance {
             let age = t - self.end;
             if self.kicked {
                 let from = self.sway(FALL);
-                return from + (360.0 * from.signum() - from) * ss(0.0, 0.5, age);
+                return from + (360.0 * from.signum() - from) * ss(HOLD, 0.6, age);
             }
             return self.tilt_on(self.b(self.end)) * (1.0 - ss(0.0, 0.25, age));
         }
@@ -800,7 +683,7 @@ impl Dance {
         (0..2)
             .filter_map(|s| {
                 let q = self.shoe(t, s)?;
-                let k = heat * (1.0 - self.ash(t, s)) * (1.0 - 0.22 * q.y).clamp(0.25, 1.0);
+                let k = heat * (1.0 - self.ash(t, s)) * (1.0 - 0.26 * q.y).max(0.0);
                 (k > 0.02).then(|| (add(q.q, mul(U, 0.5 * q.face)), k))
             })
             .collect()
@@ -814,15 +697,11 @@ const DROP_FROM: f64 = 13.0;
 const DROP: f64 = 0.2;
 /// When the waiting shoes hop to the enemy, and when it is out of them.
 const CLOSING: f64 = 0.68;
-const LET_GO: f64 = 6.78;
-/// The empty shoes: when they jump down and land, when the kick swings; how far toward the
-/// camera from the ball the one stands that does not kick.
-const DOWN_FROM: f64 = 7.28;
-const DOWN_AT: f64 = 7.5;
-const SWING: f64 = 7.84;
-const STANDS: f64 = 0.35;
-/// When each of them topples (the kicking one first), in seconds after the kick.
-const TOPPLES: [f64; 2] = [0.66, 1.08];
+pub(super) const LET_GO: f64 = 6.78;
+/// The fighter's two hops to where it watches from: when, and how long.
+const ASIDE: [(f64, f64); 2] = [(6.15, 0.35), (6.5, 0.35)];
+/// How often a second the enemy's way after the kick is taken down.
+pub(super) const FLIGHT_RATE: f64 = 30.0;
 
 /// 0 at `from`, 1 half way through `long`, and 0 again.
 pub(super) fn bump(from: f64, long: f64, x: f64) -> f64 {
@@ -830,7 +709,8 @@ pub(super) fn bump(from: f64, long: f64, x: f64) -> f64 {
     4.0 * u * (1.0 - u)
 }
 
-fn between(a: &Place, b: &Place, u: f64) -> Place {
+/// The place `u` of the way from `a` to `b`.
+pub(super) fn between(a: &Place, b: &Place, u: f64) -> Place {
     let f = |a: f64, b: f64| a + (b - a) * u;
     Place {
         q: lerp(a.q, b.q, u),
@@ -841,19 +721,8 @@ fn between(a: &Place, b: &Place, u: f64) -> Place {
     }
 }
 
-/// A shoe that has stood long enough: it rocks on its sole, further each time, and goes over at `age` 0.26.
-fn topple(p: Place, age: f64) -> Place {
-    let rock = keys(age, &[(0.0, 0.0), (0.06, 9.0), (0.14, -7.0), (0.24, 11.0), (0.34, 0.0)]);
-    let over = ramp(0.22, 0.38, age);
-    Place {
-        toe: p.toe + rock,
-        lie: over * over - 0.18 * bump(0.38, 0.14, age),
-        ..p
-    }
-}
-
 /// How many of a shoe's pixels a ring unit is up from `q`: fewer near the camera, which looks down at it more steeply.
-fn rise(q: W2) -> f64 {
+pub(super) fn rise(q: W2) -> f64 {
     UP - dot(q, D)
 }
 

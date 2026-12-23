@@ -2,11 +2,11 @@
 //! floor; its stick strikes them. With each of the first two a crimson shoe slaps down beside the enemy, with the third they
 //! clamp shut under it and lift it off the floor. Then the shoes dance, and the enemy with them: they leap from foot to foot, a
 //! stamp a beat, hotter each time, and burn their prints into the canvas. The Glockenspiel leaps along up the screen and
-//! conducts with its stick. On the rope they teeter; the enemy tips off; the empty shoes look after it, hop down, kick it, and
-//! topple over one by one.
+//! conducts with its stick. On the rope they teeter; the enemy tips off; the empty shoes stride up to it and kick it away, click
+//! their heels and leap out of the picture.
 //!
 //! Everything is worked out from the events for the time that is asked, in beats from the first bell. The shapes are in
-//! [`super::bells_art`], the motion in [`super::bells_dance`].
+//! [`super::bells_art`] and [`super::bells_marks`], the motion in [`super::bells_dance`] and, of the kick, [`super::bells_kick`].
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
@@ -19,14 +19,17 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{POST, R_BALL as R};
 
-use super::bells_art::{LONG, Print, Rack, Shoe, burst, flames, struck, wisp};
+use super::bells_art::{LONG, Print, Rack, Shoe, flames, wisp};
 use super::bells_dance::{
-    ACROSS, ALONE, BALL, BELL, Dance, EDGE, FALL, FRONT, LEAVE, Place, ROPE, Route, STAYS, TIP, UP, bump, rows,
+    ACROSS, ALONE, BALL, BELL, Dance, EDGE, FALL, FLIGHT_RATE, FRONT, KICK, LEAVE, Place, ROPE, Route, STAYS, TIP, UP,
+    bump, keys, rows,
 };
+use super::bells_kick::{AWAY, CLICK, FLIES, HOLD, IN_AIR, Kick, PLANT, WOUND, kicked, turned};
+use super::bells_marks::{HOT, burst, scuff, stamp, star, streaks, strokes, sweat, sweep};
 use super::scene::{Scene, StickAt};
 use super::steel::{
-    self, CREAM, D, INK, P2, Pen, U, W2, WHITE, add, brightness, cast, dot, floor_colour, lit, mix, mul, norm,
-    on_screen, ramp, rnd, ss, sub, ud, unit, world,
+    self, D, P2, Pen, U, W2, add, brightness, cast, dot, floor_colour, lit, mix, mul, norm, on_screen, ramp, rnd, ss,
+    sub, ud, unit, world,
 };
 
 /// Steam off a print: how long, and how high, in pixels.
@@ -36,21 +39,39 @@ const STEAM_HIGH: f64 = 26.0;
 /// How long the strokes and sparks off a stamp show, in seconds.
 const MARKS: f64 = 0.34;
 
-/// The hot shoes' light.
+/// The burning prints' light. (The hot soles' is [`HOT`].)
 const RED: V3 = [236.0, 40.0, 66.0];
 
 const WEARS: f64 = 1.0;
+/// How long the scuffed canvas stays, in beats, and how long it takes to go, in seconds.
+const SCUFFED: f64 = 2.2;
+const UNSCUFFS: f64 = 0.5;
+/// How much deeper than the balls it lies: under every bar that stands on it.
+const UNDER: f64 = 3.0;
+/// Smoke off the hot soles: the beats between which it comes, a wisp every so many seconds from each, and how long one lasts.
+const SMOKES: (f64, f64) = (4.0, 7.3);
+const PUFFS: f64 = 0.075;
+const SMOKE: f64 = 0.5;
+/// The beats at which sweat flies off the enemy, and how many drops.
+const SWEATS: [(f64, u64); 5] = [(4.02, 4), (5.02, 7), (6.05, 6), (6.32, 5), (6.6, 6)];
 
 /// Every MAGIC BELLS of a fight, read off its events.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Bells {
     dances: Vec<Dance>,
+    /// The enemy's side.
+    foe: usize,
 }
 
 /// What it draws among the balls.
 const SHOE: u32 = 0;
 const RACK: u32 = 2;
 const SPARKS: u32 = 3;
+const STRUCK: u32 = 4;
+const SCUFF: u32 = 5;
+const SMOKY: u32 = 6;
+const SMOKY_TOO: u32 = 7;
+const SWEAT: u32 = 8;
 const PRINTS: u32 = 10;
 const WISPS: u32 = 20;
 /// Numbers to each dance.
@@ -75,16 +96,23 @@ impl Bells {
                         foe,
                         out: [e.f(16), e.f(17)],
                         fall: [e.f(18), e.f(19)],
+                        watch: [e.f(34), e.f(35)],
                         rows: rows(&foe),
                     });
                 }
                 "gm_step" => d.stamps.push((e.t, [e.f(4), e.f(5)])),
-                "gm_kick" => d.kicked = true,
+                "gm_kick" => {
+                    let at = |i: usize| p.run.p(p.sim_i((e.t + i as f64 / FLIGHT_RATE).min(p.t_ko)), 1 - k);
+                    d.kicked = true;
+                    d.flight = (0..=(FLIES * FLIGHT_RATE) as usize)
+                        .map(|i| sub(at(i), at(0)))
+                        .collect();
+                }
                 "gm_end" | "gm_break" => d.end = d.end.min(e.t),
                 _ => {}
             }
         }
-        Bells { dances }
+        Bells { dances, foe: 1 - k }
     }
 
     /// The one that has hold of the balls at `t`.
@@ -98,6 +126,25 @@ impl Bells {
             .iter()
             .enumerate()
             .filter(move |(_, d)| d.t0 - 0.35 <= t && t < d.gone())
+    }
+
+    /// What there is of dance `d` behind the balls and on the floor besides its prints, numbered from `no`.
+    fn behind(&self, f: &FrameCtx<'_>, d: &Dance, t: f64, no: u32, out: &mut Vec<(f64, u32)>) {
+        let (age, b) = (t - d.end, d.b(t));
+        if d.kicked && age >= 0.0 {
+            if age < FLIES {
+                out.push((depth(f.cam, f.fs[self.foe].p) + 0.5, no + STRUCK));
+            }
+            if age < SCUFFED * d.beat + UNSCUFFS {
+                out.push((behind_all(f) + UNDER, no + SCUFF));
+            }
+        }
+        if b >= SMOKES.0 && t < d.at(SMOKES.1).min(d.end) + SMOKE {
+            out.extend([SMOKY, SMOKY_TOO].map(|i| (behind_all(f), no + i)));
+        }
+        if b >= SWEATS[0].0 && t < d.end {
+            out.push((behind_all(f), no + SWEAT));
+        }
     }
 
     /// A shoe as it is drawn: its place on the screen, its heat, its light.
@@ -141,41 +188,6 @@ impl Bells {
         ramp(0.0, WEARS, t - d.end - STAYS - 0.25 * i as f64)
     }
 
-    /// Short strokes off the sole, and sparks off the heel, of a stamp `age` seconds old.
-    fn stamp_marks(pen: &mut Pen<'_>, c: P2, side: f64, age: f64, hot: f64, seed: u64) {
-        if age < 0.13 {
-            let u = age / 0.13;
-            for (j, (dx, dy)) in [(-10.0, 5.0), (3.0, 9.0), (19.0, 10.0), (35.0, 9.0), (50.0, 4.0)]
-                .into_iter()
-                .enumerate()
-            {
-                let (x, y) = (dx - 20.0, dy);
-                let n = dmath::hypot(x, 2.0 * y).max(1.0);
-                let way = (x / n, 2.0 * y / n);
-                let at = |r: f64| (c.0 + side * (dx + way.0 * r), c.1 + dy + way.1 * r - 3.0);
-                let (r0, r1) = (1.0 + 6.0 * u, 5.0 + 6.0 * u + if j % 2 == 0 { 2.0 } else { 0.0 });
-                pen.line(at(r0), at(r1), 3.0, INK, 1.0);
-                pen.line(at(r0), at(r1), 1.4, CREAM, 1.0);
-            }
-        }
-        // the sparks go backward off the heel, a few off the toe
-        for j in 0..8_u64 {
-            let life = 0.17 + 0.17 * rnd(seed, j);
-            if age >= life {
-                continue;
-            }
-            let (from, way) = if j < 6 { (-2.0, -1.0) } else { (42.0, 0.8) };
-            let vx = side * way * (70.0 + 120.0 * rnd(seed + 1, j));
-            let vy = -(35.0 + 120.0 * rnd(seed + 2, j));
-            let at = |x: f64| -> P2 { (c.0 + side * from + vx * x, c.1 - 3.0 + vy * x + 420.0 * x * x) };
-            let (a, b) = (at((age - 0.04).max(0.0)), at(age));
-            let hue = mix(CREAM, [255.0, 176.0, 184.0], hot * age / life);
-            pen.line(a, b, 3.0, INK, 1.0);
-            pen.line(a, b, 1.6, hue, 1.0);
-            pen.dot(b.0 as i64, b.1 as i64, WHITE, 1.0);
-        }
-    }
-
     fn draw_rack(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, d: &Dance, t: f64) {
         let mut rack = Rack {
             at: on_screen(f.cam, d.rack, 0.0),
@@ -201,20 +213,11 @@ impl Bells {
             let age = t - d.stamps[i].0;
             if age < MARKS {
                 let c = on_screen(f.cam, q, 0.0);
-                Self::stamp_marks(&mut pen, c, side, age, d.heat(t), d.seed + 17 * i as u64);
+                stamp(&mut pen, c, side, age, d.heat(t), d.seed + 17 * i as u64);
             }
         }
-        // the fall and the kick
-        let (b, z) = (t - d.at(FALL), pen.z);
-        if let Some(r) = d.route.filter(|_| d.kicked) {
-            let c = on_screen(f.cam, r.fall, 0.0);
-            let k = size(f.cam, r.fall);
-            burst(&mut pen, (c.0, c.1 + 6.0 * k), BALL * k, b / 0.2);
-            let hit = d.toe_on(&r);
-            let heel = on_screen(f.cam, hit.q, hit.y);
-            pen.z = z - 0.5;
-            let toe = (heel.0 + hit.face * (LONG + 1.0) * k, heel.1 - 9.0 * k);
-            struck(&mut pen, toe, 15.0 * k, (t - d.end) / 0.14);
+        if let Some(k) = d.kick() {
+            self.draw_steps(f, &mut pen, d, &k, t);
         }
         // the first two slaps, and the clamp
         for (s, side) in [-1.0, 1.0].into_iter().enumerate() {
@@ -222,7 +225,145 @@ impl Bells {
             if (0.0..0.13).contains(&age) && d.at(BELL[s]) <= d.end {
                 let (out, near) = d.waits(s);
                 let q = add(d.foe, ud(side * out, near));
-                Self::stamp_marks(&mut pen, on_screen(f.cam, q, 0.0), side, age, 0.0, d.seed + 5);
+                stamp(&mut pen, on_screen(f.cam, q, 0.0), side, age, 0.0, d.seed + 5);
+            }
+        }
+    }
+
+    /// The marks of the last beats, before the balls: the enemy's fall, the stamp of the shoe that plants itself, the bright middle
+    /// of the kick, the click of the heels.
+    fn draw_steps(&self, f: &FrameCtx<'_>, pen: &mut Pen<'_>, d: &Dance, kick: &Kick<'_>, t: f64) {
+        let fall = kick.fall;
+        let (c, k) = (on_screen(f.cam, fall, 0.0), size(f.cam, fall));
+        if d.end >= d.at(FALL) {
+            burst(pen, (c.0, c.1 + 6.0 * k), BALL * k, (t - d.at(FALL)) / 0.2);
+        }
+        let planted = t - d.at(PLANT);
+        if (0.0..0.34).contains(&planted) && d.at(PLANT) <= d.end {
+            let heel = on_screen(f.cam, kick.skid(0.0), 0.0);
+            stamp(pen, heel, -kick.side, planted, 0.5, d.seed + 71);
+        }
+        let age = t - d.end;
+        if !d.kicked {
+            return;
+        }
+        if (0.0..HOLD).contains(&age) {
+            let (at, high) = kick.meets();
+            let hit = on_screen(f.cam, add(at, d.flown(age)), high);
+            let u = age / HOLD;
+            star(
+                pen,
+                (hit.0 + 3.0 * kick.side * k, hit.1),
+                (1.0, 0.0),
+                (15.0 - 5.0 * u) * k,
+                0.2 + 0.3 * u,
+            );
+        }
+        let clicks = (age - CLICK) / 0.12;
+        if (0.0..1.0).contains(&clicks) {
+            let (at, high) = kick.heels();
+            star(
+                pen,
+                on_screen(f.cam, at, high),
+                (1.0, 0.0),
+                12.0 * (1.0 - 0.5 * clicks) * k,
+                0.4,
+            );
+        }
+    }
+
+    /// The marks of the kick behind the balls: the star, the strokes along its way, the streaks as the enemy flies.
+    fn draw_struck(&self, f: &FrameCtx<'_>, pen: &mut Pen<'_>, d: &Dance, kick: &Kick<'_>, t: f64) {
+        let (age, foe) = (t - d.end, &f.fs[self.foe]);
+        if foe.shattered || !foe.vis {
+            return;
+        }
+        let k = size(f.cam, foe.p);
+        let c = on_screen(f.cam, foe.p, foe.paint_h.unwrap_or(R + foe.lift));
+        let (a, b) = (
+            on_screen(f.cam, kick.fall, R),
+            on_screen(f.cam, add(kick.fall, kick.way), R),
+        );
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let n = dmath::hypot(dx, dy).max(1e-6);
+        let way = (dx / n, dy / n);
+        if age < HOLD {
+            let u = age / HOLD;
+            let (at, high) = kick.meets();
+            let hit = on_screen(f.cam, add(at, d.flown(age)), high);
+            star(pen, hit, (1.0, 0.0), (50.0 - 12.0 * u) * k, 0.12 * (3.0 * u).floor());
+            strokes(pen, c, way, BALL * k, u);
+        } else {
+            let was = add(kick.fall, d.flown((age - 0.2).max(HOLD - 0.1)));
+            let (from, now) = (on_screen(f.cam, was, 0.0), on_screen(f.cam, foe.p, 0.0));
+            let fades = 1.0 - ramp(0.38, FLIES, age);
+            let tail = (c.0 + (from.0 - now.0) * fades, c.1 + (from.1 - now.1) * fades);
+            streaks(pen, c, tail, BALL * k * 0.92);
+        }
+    }
+
+    /// The canvas the enemy and the standing shoe have scuffed on their ways.
+    fn draw_scuff(&self, p: &PictureCtx, f: &FrameCtx<'_>, pen: &mut Pen<'_>, d: &Dance, kick: &Kick<'_>, t: f64) {
+        const PIECES: usize = 12;
+        let age = t - d.end;
+        let worn = ramp(0.0, UNSCUFFS, age - SCUFFED * d.beat);
+        let k = size(f.cam, kick.fall);
+        let dark = 1.0 - ss(0.12, 0.4, brightness(floor_colour(p, kick.fall, t)));
+        let mut line = |from: f64, to: f64, at: &dyn Fn(f64) -> W2, fat: f64, seed: u64| {
+            let way: Vec<P2> = (0..=PIECES)
+                .map(|i| on_screen(f.cam, at(from + (to - from) * i as f64 / PIECES as f64), 0.0))
+                .collect();
+            // as far as it has come
+            let so_far = (PIECES as f64 * ramp(from, to, age)) as usize;
+            scuff(pen, &way, so_far, fat * k, (dark, worn), d.seed + seed);
+        };
+        let ball = |x: f64| add(kick.fall, d.flown(x));
+        line(0.05, IN_AIR.0, &ball, 1.9, 200);
+        line(IN_AIR.1, FLIES, &ball, 1.6, 230);
+        let shoe = |x: f64| kick.skid(ramp(HOLD, 0.4, x));
+        line(HOLD, 0.4, &shoe, 0.8, 260);
+    }
+
+    /// Smoke that hangs where the hot soles have just been.
+    fn draw_smoke(&self, f: &FrameCtx<'_>, fr: &mut Frame, d: &Dance, t: f64, s: usize, z: f64) {
+        let mut pen = Pen { fr, clip: None, z };
+        let first = d.at(SMOKES.0) + 0.5 * PUFFS * s as f64;
+        let last = ((t - first) / PUFFS).floor();
+        for j in 0..(SMOKE / PUFFS) as i64 + 2 {
+            let n = last as i64 - j;
+            let at = first + n as f64 * PUFFS;
+            // thin at first, thick after the fourth stamp
+            if n < 0 || at > d.at(SMOKES.1).min(d.end) || (d.b(at) < 5.0 && n % 2 == 1) {
+                continue;
+            }
+            let Some(q) = d.shoe(at, s) else { continue };
+            let seed = d.seed + 401 + 2 * n as u64 + s as u64;
+            let from = on_screen(f.cam, q.q, q.y);
+            let x = q.face * (4.0 + 26.0 * rnd(seed, 3));
+            wisp(
+                &mut pen,
+                (from.0 + x, from.1),
+                (t - at) / SMOKE,
+                28.0 + 14.0 * rnd(seed, 4),
+                seed,
+            );
+        }
+    }
+
+    /// The enemy's sweat: more off it with each of the last stamps, and as it teeters.
+    fn draw_sweat(&self, f: &FrameCtx<'_>, pen: &mut Pen<'_>, d: &Dance, t: f64) {
+        let q = d.enemy(d.b(t));
+        let c = on_screen(f.cam, q, R + d.carried(t).0);
+        for (i, (b, n)) in SWEATS.into_iter().enumerate() {
+            if d.at(b) <= d.end {
+                sweat(
+                    pen,
+                    c,
+                    (BALL + 3.0) * size(f.cam, q),
+                    t - d.at(b),
+                    n,
+                    d.seed + 300 + 10 * i as u64,
+                );
             }
         }
     }
@@ -239,10 +380,10 @@ impl Bells {
             clip: None,
             z: depth(f.cam, q),
         };
-        for j in 0..4_u64 {
+        for j in 0..[4, 4, 6, 8][i.min(3)] {
             let seed = d.seed + 31 * i as u64 + 7 * j;
             let u = (t - left - 0.05 * j as f64) / (STEAM * (0.8 + 0.4 * rnd(seed, 9)));
-            let x = [5.0, 20.0, 33.0, 12.0][j as usize];
+            let x = [5.0, 20.0, 33.0, 12.0, 27.0, 39.0, 1.0, 16.0][j as usize];
             wisp(
                 &mut pen,
                 (c.0 + side * k * x, c.1 - 3.0),
@@ -252,6 +393,25 @@ impl Bells {
             );
         }
     }
+}
+
+/// Behind both balls.
+fn behind_all(f: &FrameCtx<'_>) -> f64 {
+    f.fs.iter().map(|st| depth(f.cam, st.p)).fold(0.0, f64::max) + 0.05
+}
+
+/// Where the back of the kicking shoe has just been, from the latest back: its sole, and its cuff.
+fn blade(f: &FrameCtx<'_>, kick: &Kick<'_>, t: f64) -> Vec<(P2, P2)> {
+    (kick.trail(t).iter())
+        .map(|q| {
+            let (at, k) = (on_screen(f.cam, q.q, q.y), size(f.cam, q.q));
+            let on = |p: P2| {
+                let (x, y) = turned(p, q.toe);
+                (at.0 + q.face * k * x, at.1 - k * y)
+            };
+            (on((3.0, 0.0)), on((3.0, -23.0)))
+        })
+        .collect()
 }
 
 /// How many pixels one of the shoe's own is there: it grows with the balls as they come nearer.
@@ -270,7 +430,7 @@ fn depth(cam: &Cam, q: W2) -> f64 {
 fn shoe_depth(f: &FrameCtx<'_>, d: &Dance, t: f64, s: usize, at: &Place) -> f64 {
     if d.wears(t) {
         if d.tucked(t, s) {
-            return f.fs.iter().map(|st| depth(f.cam, st.p)).fold(0.0, f64::max) + 0.04;
+            return behind_all(f) - 0.01;
         }
         return depth(f.cam, d.enemy(d.b(t))) - 0.04;
     }
@@ -301,6 +461,15 @@ impl Scene for Bells {
             st.paint_h = Some(R);
             return;
         }
+        // kicked, it is flat against the toe, and flies
+        let sent = |d: &&Dance| d.kicked && (0.0..FLIES).contains(&(t - d.end));
+        if let Some(d) = self.dances.iter().find(sent).filter(|_| !mine && !st.shattered) {
+            let (lift, sx, sy) = kicked(t - d.end, norm(d.flown(FLIES)));
+            st.lift = lift;
+            st.sx = Some(sx);
+            st.sy = Some(sy);
+            return;
+        }
         // let go of in the air, it drops
         let let_go = self
             .dances
@@ -315,7 +484,7 @@ impl Scene for Bells {
     }
 
     fn roll(&self, mine: bool, t: f64) -> f64 {
-        let Some(d) = self.dances.iter().find(|d| d.t0 <= t && t < d.end + 0.5) else {
+        let Some(d) = self.dances.iter().find(|d| d.t0 <= t && t < d.end + 0.6) else {
             return 0.0;
         };
         let deg = if !mine {
@@ -348,7 +517,7 @@ impl Scene for Bells {
     }
 
     fn stick(&self, t: f64) -> Option<StickAt> {
-        let d = self.dances.iter().find(|d| d.t0 - 0.15 <= t && t < d.end)?;
+        let d = (self.dances.iter()).find(|d| d.t0 - 0.15 <= t && t < d.end + if d.kicked { HOLD } else { 0.0 })?;
         let b = d.b(t);
         if b < 1.2 {
             // it swings at the bells: over the next one, and down on its beat
@@ -357,9 +526,10 @@ impl Scene for Bells {
             return Some(d.aim(i, if down { 0.0 } else { 0.9 }));
         }
         if b >= FALL - 0.1 {
-            // it cuts them off, and points at the enemy
-            let to = d.route.map_or(D, |r| unit(sub(r.fall, d.me)));
-            return Some(StickAt::Points(to, 0.42));
+            // it holds it out, clear of the enemy; it lifts it as the shoe swings back, and brings it down
+            let away = (d.route).map_or(1.0, |r| if dot(sub(r.watch, r.fall), U) < 0.0 { -1.0 } else { 1.0 });
+            let up = keys(b, &[(PLANT, 0.0), (WOUND, 1.0), (KICK - 0.16, 1.0), (KICK, 0.0)]);
+            return Some(StickAt::Points(unit(ud(away, 0.5 - 0.5 * up)), 0.4 + 1.1 * up));
         }
         if b >= EDGE - 0.4 {
             let shiver = 0.12 * dmath::sin(b * 40.0);
@@ -385,7 +555,7 @@ impl Scene for Bells {
                 }
             }
             for (q, k) in d.glows(t) {
-                pool(ic, c, q, 1.35, light(RED), (0.62 - 0.27 * ss(0.8, 1.0, dim)) * k);
+                pool(ic, c, q, 1.35, light(HOT), (0.62 - 0.27 * ss(0.8, 1.0, dim)) * k);
             }
             for (i, q, side) in self.prints(d, t) {
                 let k = 0.6 * (1.0 - ramp(0.0, 1.1, t - d.stamps[i].0));
@@ -399,7 +569,7 @@ impl Scene for Bells {
         for (_, d) in self.seen(t) {
             for (q, k) in d.glows(t) {
                 let bright = ss(0.4, 0.7, brightness(floor_colour(p, q, t)));
-                stain(col, c, q, 1.15, 0.34 * k * bright);
+                stain(col, c, q, 0.95, (0.26 + 0.32 * bright) * k);
             }
         }
     }
@@ -458,13 +628,14 @@ impl Scene for Bells {
                 }
             }
             let new = d.stamps.iter().any(|q| (0.0..MARKS).contains(&(t - q.0)));
-            let ends = d.kicked && t >= d.at(FALL) && t < d.end + 0.2;
+            let ends = d.route.is_some() && t >= d.at(FALL) && t < d.end + AWAY;
             if new || ends || (0.0..0.8).contains(&d.b(t)) {
                 out.push((
                     depth(f.cam, add(d.enemy(d.b(t).min(EDGE)), mul(D, FRONT))) - 0.4,
                     no + SPARKS,
                 ));
             }
+            self.behind(f, d, t, no, &mut out);
         }
         out
     }
@@ -477,7 +648,12 @@ impl Scene for Bells {
             s @ (0 | 1) => {
                 if let Some((at, shoe)) = self.drawn(p, f, d, t, s as usize) {
                     let z = shoe_depth(f, d, t, s as usize, &at);
-                    let burns = ss(4.9, 5.3, d.b(t)) * (1.0 - ss(7.0, 7.6, d.b(t))) * (1.0 - ramp(0.0, 0.2, t - d.end));
+                    let b = d.b(t);
+                    let burns = (0.5 * ss(4.0, 4.2, b) + 0.5 * ss(4.95, 5.2, b)) * (1.0 - ss(7.0, 7.4, b));
+                    let burns = burns * (1.0 - ramp(0.0, 0.2, t - d.end));
+                    if let Some(kick) = d.kick().filter(|q| q.part(s as usize) == 0) {
+                        sweep(&mut Pen { fr, clip: None, z }, &blade(f, &kick, t));
+                    }
                     flames(&mut Pen { fr, clip: None, z }, &shoe, burns, f.f);
                     shoe.draw(fr, z, f.f);
                 }
@@ -486,6 +662,21 @@ impl Scene for Bells {
             SPARKS => {
                 let z = depth(f.cam, add(d.enemy(d.b(t).min(EDGE)), mul(D, FRONT))) - 0.4;
                 self.draw_marks(f, fr, d, t, z);
+            }
+            STRUCK | SCUFF => {
+                let Some(kick) = d.kick() else { return };
+                let z = depth(f.cam, kick.fall) + if id % EACH == SCUFF { UNDER } else { 0.5 };
+                let mut pen = Pen { fr, clip: None, z };
+                if id % EACH == SCUFF {
+                    self.draw_scuff(p, f, &mut pen, d, &kick, t);
+                } else {
+                    self.draw_struck(f, &mut pen, d, &kick, t);
+                }
+            }
+            s @ (SMOKY | SMOKY_TOO) => self.draw_smoke(f, fr, d, t, (s - SMOKY) as usize, behind_all(f)),
+            SWEAT => {
+                let z = behind_all(f);
+                self.draw_sweat(f, &mut Pen { fr, clip: None, z }, d, t);
             }
             n if n >= WISPS => self.draw_steam(f, fr, d, t, (n - WISPS) as usize),
             n => {
@@ -509,7 +700,7 @@ impl Scene for Bells {
     fn light(&self, _p: &PictureCtx, l: &mut Lights, t: f64) {
         for (_, d) in self.seen(t) {
             for (q, k) in d.glows(t) {
-                l.point(world(q, 0.6), light(RED).map(|v| 0.55 * v * k), 1.1);
+                l.point(world(q, 0.6), light(HOT).map(|v| 0.55 * v * k), 1.1);
             }
             for i in 0..3 {
                 let shine = d.bell(t, i).1;
@@ -531,7 +722,7 @@ impl Scene for Bells {
             "gm_step" => Some(0.4),
             "gm_edge" => Some(0.25),
             "gm_fall" => Some(0.9),
-            "gm_kick" => Some(0.5),
+            "gm_kick" => Some(0.9),
             _ => None,
         }
     }
@@ -558,7 +749,7 @@ fn pool(ic: &mut [V3], c: &CanvasCtx<'_>, at: W2, r: f64, tint: V3, k: f64) {
     }
 }
 
-/// The same in the canvas's own colour, for a floor too bright for light to show on.
+/// The same in the canvas's own colour, which is what makes it orange on a floor of another colour, or on a bright one.
 fn stain(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, r: f64, k: f64) {
     if k <= 0.02 {
         return;
@@ -567,7 +758,7 @@ fn stain(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, r: f64, k: f64) {
         let (x, y) = (c.sxp[j] - at[0], c.szp[j] - at[1]);
         let d2 = (x * x + y * y) / (r * r);
         if d2 < 1.0 {
-            *px = mix(*px, RED, k * steel::steps(c, j, 1.0 - d2));
+            *px = mix(*px, HOT, k * steel::steps(c, j, 1.0 - d2));
         }
     }
 }

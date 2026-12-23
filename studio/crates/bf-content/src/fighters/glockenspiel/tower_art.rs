@@ -1,6 +1,6 @@
 //! What RING THE BELL is built of ([`super::tower`] moves it): a steel bar that may stand, hang or tumble ([`Slab`]), the
-//! gold bell with a light sliding over it and the cracks that become its broken pieces ([`Bell`]), and the hole it knocks
-//! into the canvas ([`Crater`]).
+//! gold bell with a light sliding over it and the cracks that become its broken pieces ([`Bell`]), the wave of its shape that
+//! rolls over the floor when it rings ([`Wave`]), and the hole it knocks into the canvas ([`Crater`]).
 //!
 //! Places are the world's: across the screen, up, toward the camera.
 
@@ -431,6 +431,23 @@ impl Bell {
         self.draw_cracks(pen);
     }
 
+    /// Its clapper, which shows under the lip: swung by `a`, and `up` inside it (0 to 1). It comes before the bell.
+    pub fn draw_clapper(&self, pen: &mut Pen<'_>, a: f64, up: f64) {
+        // how high it hangs, how long it is, how thick its ball is
+        const FROM: f64 = 0.75;
+        const LONG: f64 = 1.02;
+        const BALL: f64 = 0.125;
+        let long = LONG - 0.5 * up;
+        let top = self.at((0.0, FROM));
+        let end = self.at((long * dmath::sin(a), FROM - long * dmath::cos(a)));
+        let r = BALL * self.px;
+        pen.line(top, end, 5.0, INK, 1.0);
+        pen.line(top, end, 2.4, scale(BRONZE, 0.8), 1.0);
+        for (k, off, col) in [(1.42, 0.0, INK), (1.0, 0.0, BRONZE), (0.55, -0.25, BRASS_LIGHT)] {
+            pen.oval((end.0 + off * r, end.1 + off * r), k * r, k * r, col, 1.0);
+        }
+    }
+
     fn draw_loop(&self, pen: &mut Pen<'_>) {
         let ring: Vec<P2> = (0..12)
             .map(|i| {
@@ -500,6 +517,49 @@ impl Bell {
                 pen.poly(&[on(a, 0.2), on(a - w, far * k), on(a + w, far * k)], col, 1.0);
             }
         }
+    }
+}
+
+/// How many ways out from its middle the outline of a [`Wave`] is known in.
+const WAYS: usize = 72;
+
+/// The bell's own shape laid on the floor, its crown away from the camera: the front of the gold wave it sends out.
+pub(super) struct Wave {
+    mid: P2,
+    /// How many times the bell's size it is.
+    pub far: f64,
+    /// How far its outline is from its middle each way round, at the bell's own size.
+    edge: [f64; WAYS],
+}
+
+impl Wave {
+    pub fn new(mid: P2, far: f64) -> Wave {
+        const MIDDLE: f64 = 0.42 * HIGH;
+        // (a little taller than the bell, as the camera sees the floor from the side)
+        let side = |s: f64| PROFILE.map(|q| (s * q.1 * HALF, 1.2 * (HIGH * (1.0 - q.0) - MIDDLE)));
+        let mut line: Vec<P2> = side(-1.0).into_iter().rev().chain(side(1.0)).collect();
+        line.push(line[0]);
+        let edge = from_fn(|i| {
+            let a = TAU * i as f64 / WAYS as f64;
+            let (x, y) = (dmath::cos(a), dmath::sin(a));
+            let hit = line.windows(2).filter_map(|q| {
+                let (p, d) = (q[0], (q[1].0 - q[0].0, q[1].1 - q[0].1));
+                let det = d.0 * y - d.1 * x;
+                let (r, u) = ((d.0 * p.1 - d.1 * p.0) / det, (x * p.1 - y * p.0) / det);
+                (det.abs() > 1e-9 && r > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(r)
+            });
+            hit.fold(0.0, f64::max)
+        });
+        Wave { mid, far, edge }
+    }
+
+    /// How far behind its front the floor's point `q` (across, toward the camera) lies; less than 0 before it gets there.
+    pub fn behind(&self, q: P2) -> f64 {
+        let (x, y) = (q.0 - self.mid.0, self.mid.1 - q.1);
+        let a = (dmath::atan2(y, x) / TAU).rem_euclid(1.0) * WAYS as f64;
+        let (i, u) = (a as usize % WAYS, a.fract());
+        let r = self.edge[i] + (self.edge[(i + 1) % WAYS] - self.edge[i]) * u;
+        self.far * r - dmath::hypot(x, y)
     }
 }
 
@@ -606,6 +666,8 @@ pub(super) struct Crater {
     pub open: f64,
     /// How far its cracks reach, 0 to 1.
     pub split: f64,
+    /// How long ago that was: at 1 its slabs are as dull as old dust.
+    pub cold: f64,
     /// The canvas's colour round it, as it is lit.
     pub canvas: V3,
 }
@@ -683,7 +745,10 @@ impl Crater {
             let feet = [self.round(outer - 0.06, a1, 0.0), self.round(outer - 0.06, a0, 0.0)].map(scr);
             // a slab that leans to the camera is lighter, one that leans away darker
             let k = 1.02 - 0.17 * toward + 0.14 * (r(8) - 0.5);
-            let top = scale(mix(self.canvas, WHITE, 0.1 - 0.06 * toward), k);
+            let top = scale(
+                mix(self.canvas, WHITE, 0.1 - 0.06 * toward),
+                k * (1.0 - 0.24 * self.cold),
+            );
             let under = scale(self.canvas, 0.36);
             let back = [q[3], q[2], feet[0], feet[1]];
             if self.up > 0.05 {

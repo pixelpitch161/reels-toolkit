@@ -21,6 +21,7 @@ use bf_picture::scene::R_BALL as R;
 use super::joust_art::{Horse, turned};
 use super::joust_fx as fx;
 use super::joust_lance as lance;
+use super::joust_sign::Sign;
 use super::scene::{Scene, StickAt};
 use super::steel::{self, P2, SKY, U, W2, WHITE, cast, lerp, mix, mul, on_screen, ramp, ss, to_ud, ud, world};
 
@@ -54,21 +55,26 @@ const ROPES: f64 = 3.95;
 /// Its own ball hops into the saddle from this beat on; the enemy is tossed into it from this one.
 const HOP: f64 = 0.62;
 const TOSS: f64 = 0.42;
-/// It vaults off its horse at this beat and lands with the enemy in the corner; when the fight ended with the lance, at once.
-const VAULT: f64 = 7.44;
-const VAULT_KO: (f64, f64) = (7.02, 7.75);
+/// It hops off its horse at this beat and lands as the enemy hits the corner; when the fight ended with the lance, at once.
+const VAULT: f64 = 7.5;
+const VAULT_KO: (f64, f64) = (7.28, 7.8);
 /// Broken off, it has its stick back so many beats later.
 const STICK_BACK: f64 = 0.6;
-/// Its horse turns once it is off, and is gone.
-const AWAY: f64 = 8.55;
-/// The steps of the horse nobody rides, running down: when (beats), how far.
-const STEPS: [(f64, f64); 5] = [(7.03, 1.4), (7.42, 1.2), (7.9, 0.52), (8.42, 0.3), (9.0, 0.12)];
-/// It hangs its head; it sinks; it is gone.
-const DROOP: f64 = 9.1;
-const SINKS: f64 = 9.55;
-const SUNK: f64 = 10.05;
-/// The burst holds for so long (seconds), and time all but stands still in it.
-const HOLD: f64 = 0.12;
+/// Its horse trots on alone: the beats its last steps begin at, when it stands still, and where (ring units from the middle).
+const TICKS: [f64; 5] = [8.1, 8.45, 8.85, 9.3, 9.75];
+const STOPS: f64 = 10.0;
+const STANDS: f64 = 2.8;
+/// How many strides it makes from the burst on: so many that it stops with a forefoot in the air.
+const STRIDES: f64 = 4.0;
+/// Its key ticks on twice while it stands. It sinks; it is gone.
+const LAST_TICKS: [f64; 2] = [10.14, 10.34];
+const SINKS: f64 = 10.5;
+const SUNK: f64 = 11.0;
+/// How far to the back the enemy's horse runs out of the ring.
+const RUNS_TO: f64 = -0.35;
+/// Beats everything stands still as the lance breaks, and how much of a second that is.
+const HOLD: f64 = 0.28;
+const HOLD_S: f64 = 0.12;
 /// How far down the light goes.
 const DIM: f64 = 0.62;
 const DIM_BEND: f64 = 0.36;
@@ -91,7 +97,9 @@ pub(super) struct Tilt {
     /// The beats of what has happened.
     pub crossed: Option<f64>,
     pub burst: Option<f64>,
-    slam: Option<(f64, W2)>,
+    slam: bool,
+    /// The sign that says it.
+    sign: Option<Sign>,
     /// The lance ended the fight.
     ko: bool,
     /// Where the engine has the two balls (its own, the enemy's), [`RATE`] times a second from the start.
@@ -136,7 +144,8 @@ impl Joust {
                     cut: None,
                     crossed: None,
                     burst: None,
-                    slam: None,
+                    slam: false,
+                    sign: None,
                     ko: false,
                     paths: [Vec::new(), Vec::new()],
                     up: 19.0,
@@ -150,17 +159,20 @@ impl Joust {
             match kind {
                 "gj_cross" => j.crossed = Some(CROSS),
                 "gj_shatter" => j.burst = Some(SHATTER),
-                "gj_slam" => j.slam = Some((SLAM, to_ud([e.f(3), e.f(4)]))),
+                "gj_slam" => j.slam = true,
                 "gj_break" => j.cut = Some(b),
-                "gj_end" if j.slam.is_none() => j.ko = true,
+                "gj_end" if !j.slam => j.ko = true,
                 _ => {}
             }
         }
         // the fight ended in the middle of one
         for j in &mut tilts {
             let end = j.beat_at(p.t_ko);
-            if j.cut.is_none() && !j.ko && j.slam.is_none() {
+            if j.cut.is_none() && !j.ko && !j.slam {
                 j.cut = Some(end.max(0.0));
+            }
+            if j.slam {
+                j.sign = Sign::read(p, k, |t| j.beat_at(t));
             }
             let steps = (SLAM * j.beat * RATE).ceil() as usize + 1;
             j.paths = [k, 1 - k].map(|k| {
@@ -204,7 +216,7 @@ impl Tilt {
         if b < SHATTER {
             return b;
         }
-        let (age, hold) = ((b - SHATTER) * self.beat, HOLD);
+        let (age, hold) = ((b - SHATTER) * self.beat, HOLD_S);
         let on = if age < hold { 0.12 * age } else { age - 0.88 * hold };
         SHATTER + on / self.beat
     }
@@ -375,9 +387,9 @@ impl Tilt {
                 h.rear = 0.2 * hard * ramp(BEND, SHATTER, b);
             }
         } else if mine {
-            return self.winner(b, out);
+            return self.runs_down(b, out);
         } else {
-            return self.run_down(b, out);
+            return self.runs_off(b, out);
         }
         out.horse = h;
         Some(out)
@@ -391,78 +403,88 @@ impl Tilt {
         0.16 * ramp(3.0, 3.06, b) * (1.0 - ss(3.1, 3.45, b))
     }
 
-    /// The white horse once its lance is gone: a last stretch, its rider off, round, and away over the ropes.
-    fn winner(&self, b: f64, mut out: Steed) -> Option<Steed> {
-        let s = self.way;
-        let mut h = out.horse;
-        let u = ramp(SHATTER, SLAM, b);
-        let x = HALF_BREAK - (HALF_BREAK + RIDE_ON) * (1.0 - (1.0 - u) * (1.0 - u));
-        out.u = x * s;
-        let g = 1.0 - ss(7.45, 7.95, b);
-        h.gait = g;
-        h.wind = g;
-        h.neck = 1.1 - 0.5 * g;
-        h.nod = 0.95 - 0.4 * g;
-        h.stride = 0.75 + 0.5 + 1.9 * (self.held(b.min(8.0)) - SHATTER);
-        h.brace = ss(7.6, 7.85, b) * (1.0 - ss(8.0, 8.15, b));
-        h.key = 6.6 + 1.6 * (b - SHATTER).min(1.0);
-        out.face = -s;
-        h.empty = b > self.vault().0 + 0.06;
-        if b > SLAM {
-            // up on its hind legs, round, and off
-            let (wide, over) = turned(ramp(8.05, 8.5, b));
-            out.wide = wide;
-            out.face = if over { s } else { -s };
-            let up = ss(8.0, 8.2, b) * (1.0 - ss(8.42, 8.6, b));
-            h.rear = 0.5 * up;
-            h.paws = up;
+    /// How far along the lane the white horse is, the way it rode at first: with its rider as the engine has them, and on
+    /// from there without it, step by step shorter, until its clockwork has run down.
+    fn trots(b: f64) -> f64 {
+        let ridden = |b: f64| {
+            let u = ramp(SHATTER + HOLD, SLAM, b);
+            HALF_BREAK - (HALF_BREAK + RIDE_ON) * (1.0 - (1.0 - u) * (1.0 - u))
+        };
+        // where its rider leaves it, and how fast it goes there (ring units a beat)
+        let (from, dt) = (ridden(VAULT), 1e-3);
+        if b < VAULT {
+            return ridden(b);
         }
-        out.horse = h;
-        if b > AWAY {
-            gallop_off(&mut out, b - AWAY, 0.3);
-            if out.u.abs() > OUTSIDE {
-                return None;
+        let speed = (from - ridden(VAULT + dt)) / dt;
+        let (far, long) = (from + STANDS, STOPS - VAULT);
+        let slows = speed * long / far;
+        let run = |b: f64| from - far * (1.0 - dmath::pow(1.0 - ramp(VAULT, STOPS, b), slows));
+        // the longer it goes, the more each step is a jerk and a halt
+        let i = TICKS.iter().rposition(|&at| b >= at);
+        match i.map(|i| (i, TICKS.get(i + 1).copied().unwrap_or(STOPS))) {
+            Some((i, next)) => {
+                let v = ramp(TICKS[i], next, b);
+                let halting = (0.3 * i as f64).min(1.0);
+                let e = v + (ss(0.0, 1.0 - 0.45 * halting, v) - v) * halting;
+                run(TICKS[i]) + (run(next) - run(TICKS[i])) * e
             }
+            None => run(b),
         }
-        Some(out)
     }
 
-    /// The black horse without its rider: a start of fright, then step by step slower, head down, still; it sinks.
-    fn run_down(&self, b: f64, mut out: Steed) -> Option<Steed> {
+    /// The white horse once its lance is gone: its rider hops off, it trots on alone, winds down, stops in the middle of a
+    /// step, stands, and sinks.
+    fn runs_down(&self, b: f64, mut out: Steed) -> Option<Steed> {
         if b > SUNK {
             return None;
         }
-        let s = -self.side(false);
         let mut h = out.horse;
-        out.face = s;
-        let b = self.held(b);
-        let mut x = -HALF_BREAK;
-        let mut stride = 1.25;
-        let mut busy = 0.0_f64;
-        for (i, &(at, far)) in STEPS.iter().enumerate() {
-            let len = 0.42 + 0.03 * i as f64;
-            let v = ramp(at, at + len, b);
-            let e = 1.0 - (1.0 - v) * (1.0 - v);
-            x += far * e;
-            stride += 0.5 * e;
-            busy = busy.max(4.0 * v * (1.0 - v) * (0.95 - 0.2 * i as f64));
-        }
-        out.u = x * s;
-        h.stride = stride;
-        h.gait = busy.max(0.0);
-        let fright = 1.0 - ss(7.1, 7.5, b);
-        let tired = ramp(7.6, 9.0, b);
-        let hang = ss(DROOP, DROOP + 0.3, b);
-        h.rear = 0.26 * ss(7.0, 7.06, b) * fright + 0.2 * (1.0 - ss(7.0, 7.1, b));
-        h.wind = 0.5 * busy;
-        h.neck = 1.0 + 0.3 * fright - 0.45 * tired - 1.15 * hang + 0.05 * hang * dmath::sin(26.0 * (b - DROOP));
-        h.nod = 0.75 + 0.2 * tired + 0.25 * hang;
-        h.key = 6.6 + 1.7 * (stride - 1.25);
-        h.eye = 2.0 * fright + (1.0 - fright) * (1.0 - 0.45 * tired - 0.6 * hang);
-        h.empty = true;
+        let x = Tilt::trots(b);
+        out.u = x * self.way;
+        out.face = -self.way;
+        // long strides as it is ridden, short ones as it runs down
+        let strides = |gone: f64| gone * (1.0 + 0.4 * gone);
+        let tired = ramp(VAULT, STOPS, b);
+        h.stride = 1.25 + STRIDES * strides(HALF_BREAK - x) / strides(HALF_BREAK + STANDS);
+        h.gait = 1.0 - 0.2 * ss(VAULT, 9.0, b);
+        h.wind = 1.0 - ss(VAULT, 9.2, b);
+        h.neck = 0.55 + 0.6 * ss(7.3, 8.1, b) - 0.3 * ss(8.8, STOPS, b);
+        h.nod = 0.6 + 0.35 * ss(7.3, 8.1, b);
+        h.eye = 1.0 - 0.45 * ss(9.0, 10.2, b);
+        // the key in its flank: slower and slower, and two last ticks once it stands
+        let [one, two] = LAST_TICKS.map(|at| b - at);
+        let ticked = |late: f64| ss(late, late + 0.05, one) + ss(late, late + 0.05, two);
+        h.key = 6.6 + 3.4 * (1.0 - (1.0 - tired) * (1.0 - tired)) + 0.16 * ticked(0.0);
+        h.nod += 0.05 * (ticked(0.0) - ticked(0.1));
+        h.empty = b > self.vault().0 + 0.06;
         out.sunk = dmath::pow(ramp(SINKS, SUNK, b), 1.6);
         out.horse = h;
         Some(out)
+    }
+
+    /// The black horse when its rider is knocked off it: a start of fright, then flat out straight on, over the ropes and away.
+    fn runs_off(&self, b: f64, mut out: Steed) -> Option<Steed> {
+        let mut h = out.horse;
+        let held = self.held(b);
+        let age = (b - SHATTER - HOLD).max(0.0);
+        let g = ss(0.0, 0.16, age);
+        out.face = self.way;
+        out.u = (-HALF_BREAK + 4.6 * age + 4.0 * age * age) * self.way;
+        // a little to the back of the ring, so that no rope cuts it
+        out.d = LANE + (RUNS_TO - LANE) * ss(0.1, 0.62, age);
+        h.stride = 1.25 + 0.5 * (held - SHATTER) + 2.7 * age;
+        h.gait = 0.46 + 0.7 * g;
+        h.wind = 0.5 + 0.6 * g;
+        h.rear = (0.2 + 0.06 * ss(SHATTER, SHATTER + 0.06, held)) * (1.0 - ss(0.0, 0.2, age));
+        h.brace = 0.9 * (1.0 - g);
+        h.neck = 1.3 - 0.85 * g;
+        h.nod = 0.75 - 0.2 * g;
+        h.key = 6.6 + 4.0 * age;
+        h.eye = 2.0;
+        h.empty = true;
+        out.y = leap(&out, &mut h, -1.0);
+        out.horse = h;
+        (out.u.abs() < OUTSIDE).then_some(out)
     }
 
     /// The middle of ball `mine` on the screen at beat `b`.
@@ -500,7 +522,7 @@ impl Tilt {
         }
         let b = if mine { b } else { self.held(b) };
         let v = ramp(off, down, b);
-        let high = if mine { 34.0 } else { 40.0 };
+        let high = if mine { 26.0 } else { 20.0 };
         seat * (1.0 - v) + 4.0 * high * v * (1.0 - v)
     }
 
@@ -523,8 +545,7 @@ impl Tilt {
             return -s * (rock * ss(5.0, 5.3, b) * (1.0 - hard) + lean * hard);
         }
         if mine {
-            let (off, down) = self.vault();
-            return s * -360.0 * ss(off, down, b);
+            return -s * 7.0 * (1.0 - ss(SHATTER + HOLD, VAULT, b));
         }
         // off its horse, head over heels
         s * (20.0 + 340.0 * ramp(SHATTER, SLAM, self.held(b)))
@@ -622,6 +643,7 @@ mod thing {
     pub const CHIPS: u32 = 7;
     pub const CLASH: u32 = 8;
     pub const CORNER: u32 = 9;
+    pub const LANDING: u32 = 10;
     pub const EACH: u32 = 32;
     /// The splinters in the air, one after another from here.
     pub const PIECE: u32 = 16;
@@ -803,8 +825,12 @@ impl Scene for Joust {
                     put(if q.lies { z + 2.2 } else { behind + 0.05 }, thing::PIECE + n as u32);
                 }
             }
-            if j.slam.is_some() && (SLAM..SLAM + 0.6).contains(&b) {
+            if j.slam && (SLAM..SLAM + 0.6).contains(&b) {
                 put(behind + 0.06, thing::CORNER);
+            }
+            let down = j.vault().1;
+            if j.burst.is_some() && j.cut.is_none() && (down..down + 1.0).contains(&b) {
+                put(near(self.k) + 0.04, thing::LANDING);
             }
             put(Joust::depth(cam, 0.0, 0.9), thing::CHIPS);
         }
@@ -828,17 +854,17 @@ impl Scene for Joust {
             thing::CLASH => go.clash(fr),
             thing::BURST => go.burst(fr),
             thing::CORNER => go.corner(fr),
+            thing::LANDING => go.landing(fr),
             thing::CHIPS => go.chips(fr),
             _ => go.piece(fr, (what - thing::PIECE) as usize),
         }
     }
 
-    fn after(&self, _p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Pic, drawn: &[DrawnBall], t: f64) {
+    fn after(&self, _p: &PictureCtx, _f: &FrameCtx<'_>, img: &mut Pic, drawn: &[DrawnBall], t: f64) {
         for (_, j, b) in self.shown(t) {
-            if let Some((at, q)) = j.slam {
-                let c = on_screen(f.cam, ud(q[0], q[1]), R);
-                let balls = drawn.iter().map(|b| b.s).collect();
-                fx::words(&mut fx::Behind { on: img, balls }, c, (b - at) * j.beat);
+            if let Some(s) = j.sign.filter(|s| s.shows(b)) {
+                let balls: Vec<P2> = drawn.iter().map(|b| b.s).collect();
+                s.draw(img, &balls, b, j.beat);
             }
         }
     }

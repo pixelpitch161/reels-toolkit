@@ -17,13 +17,26 @@ pub(super) const CLIP: f64 = 1.0;
 pub(super) const SMASH: f64 = 2.0;
 pub(super) const HANG: f64 = 4.0;
 pub(super) const TAP: f64 = 5.0;
-pub(super) const DING: f64 = 5.5;
-pub(super) const CRATER: f64 = 6.0;
-pub(super) const BURST: f64 = 7.0;
+pub(super) const DING: f64 = 6.0;
+pub(super) const CRATER: f64 = 7.0;
+pub(super) const BURST: f64 = 8.0;
+/// An event's own picture may lie a hair before its beat: all is that much early, so that a blow is always there with it.
+const EARLY: f64 = 0.02;
 /// And the picture's own: the bell comes into the picture, lands on its hook (whose thump topples the Glockenspiel), slips off it.
 pub(super) const BELL_IN: f64 = 1.22;
 pub(super) const BELL_ON: f64 = 1.6;
-pub(super) const SLIP: f64 = 5.36;
+pub(super) const SLIP: f64 = 5.72;
+/// When the light has climbed so far that the bell begins to shake on its hook.
+const SHAKES: f64 = 5.48;
+/// Five pictures long the bell stands still on the enemy's head; then they fall.
+const HOLD: f64 = 0.393;
+pub(super) const FALLS: f64 = DING + HOLD;
+/// When the gold wave from under the bell has run over the whole floor.
+pub(super) const ROLLED: f64 = 6.95;
+/// When the light of the tap gets to each bar, the lowest first: a little faster toward the top.
+pub(super) const CLIMB: [f64; BARS] = [5.0, 5.14, 5.27, 5.385, 5.485, 5.575, 5.655, 5.725];
+/// When the enemy's weapon begins to slow down.
+const TIRED: f64 = 3.3;
 /// The title's ribbon makes room for it.
 pub(super) const RIBBON: (f64, f64) = (1.2, 1.5);
 /// Where things stand (across, toward the camera) for a tower on the right, as the engine has them.
@@ -45,18 +58,22 @@ pub(super) const PASS: [f64; BARS - 1] = [2.25, 2.4, 2.55, 2.75, 3.0, 3.3, 3.7];
 /// Which bars end up on the floor, in the order the engine lays them.
 pub(super) const STAY: [usize; 4] = [2, 3, 4, 5];
 /// How high the enemy hangs, and how high the bell's lip.
-pub(super) const TOP: f64 = 4.97;
+pub(super) const TOP: f64 = 4.16;
 pub(super) const LIP: f64 = 6.98;
+/// How high the enemy is with the bell on its head.
+const STUCK: f64 = TOP - 0.22;
 /// How deep it sits in the hole.
 const SUNK: f64 = 0.4;
 /// The bell hangs a little before the bars.
 pub(super) const BEFORE: f64 = 0.06;
 /// How fast things fall: ring units a beat, every beat.
 pub(super) const FALL: f64 = 44.0;
-/// How long the hole and the bronze stay after the burst, and how long they take to go, in beats.
+/// How long the bronze stays after the burst, and how long it and the hole take to go, in beats.
 pub(super) const STAYS: f64 = 7.5;
 pub(super) const GOES: f64 = 1.1;
-/// Seconds after the K.O. they go at the latest.
+/// Beats from the burst until the slabs round the hole begin to lie down, and until they lie flat.
+const FLAT: (f64, f64) = (0.6, 1.6);
+/// Seconds after the K.O. the hole shuts, and the bronze goes at the latest.
 pub(super) const AFTER_KO: f64 = 1.6;
 /// The see-saw: its middle (across), half its length, how high it is hinged, how far it tilts.
 pub(super) const HINGE: f64 = 0.2;
@@ -98,6 +115,32 @@ pub(super) struct Bit {
     pub way: f64,
 }
 
+/// How the enemy's weapon turned while it was up there, as the fight has it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Spin {
+    /// The time of the first angle, the time from one to the next, and the angles.
+    pub from: f64,
+    pub step: f64,
+    pub th: Vec<f64>,
+}
+
+impl Spin {
+    /// The angle at `t`, between two of them.
+    fn at(&self, t: f64) -> f64 {
+        let u = ((t - self.from) / self.step).max(0.0);
+        let get = |i: usize| self.th.get(i).or(self.th.last()).copied().unwrap_or(0.0);
+        let (a, b) = (get(u as usize), get(u as usize + 1));
+        let turn = (b - a + PI).rem_euclid(TAU) - PI;
+        a + turn * u.fract()
+    }
+
+    /// How much further it is at `slow` than at `t`, where the fight takes the angle next to it.
+    fn off(&self, slow: f64, t: f64) -> f64 {
+        let near = self.from + ((t - self.from) / self.step).round() * self.step;
+        self.at(slow) - self.at(near + 1e-9)
+    }
+}
+
 /// One time it was played.
 #[derive(Clone, Debug)]
 pub(super) struct Run {
@@ -111,8 +154,10 @@ pub(super) struct Run {
     pub laid: Vec<Laid>,
     /// When it broke off, or ended early with the fight, in beats.
     pub stop: f64,
-    /// When all that is left of it goes, in beats.
+    /// When its bronze goes, and when the hole shuts, in beats.
     pub clear: f64,
+    pub shut: f64,
+    pub spin: Spin,
 }
 
 /// A swing that dies away: 0 until `b0`, then `turns` a beat, a third left after `tau` beats.
@@ -137,18 +182,38 @@ pub(super) fn between2(a: W2, b: W2, u: f64) -> W2 {
 impl Run {
     /// Notes that it broke off, or that the fight ended, at `b` beats: at one of its own blows when it is as good as there.
     pub fn stops(&mut self, b: f64) {
-        let on = [SMASH, DING, CRATER, BURST].into_iter().find(|w| (b - w).abs() < 0.04);
-        self.stop = self.stop.min(on.unwrap_or(b).max(0.0));
+        const NEAR: f64 = 0.07;
+        let b = match [SMASH, DING, CRATER, BURST].into_iter().find(|w| (b - w).abs() < NEAR) {
+            // (the last picture of the fight has the bell on the enemy's head)
+            Some(w) if w == DING => DING + NEAR,
+            Some(w) => w,
+            None => b.max(0.0),
+        };
+        self.stop = self.stop.min(b);
     }
 
     /// Beats since it began.
     pub fn beats(&self, t: f64) -> f64 {
-        (t - self.t0) / self.beat
+        (t - self.t0) / self.beat + EARLY
+    }
+
+    /// The beats of all that swings and rings: they stand still while the bell stands on the enemy's head.
+    fn clock(&self, b: f64) -> f64 {
+        b.min(DING).max(b - HOLD)
     }
 
     /// Whether anything of it is still there.
     pub fn alive(&self, b: f64) -> bool {
-        b >= 0.0 && b < self.clear + GOES
+        b >= 0.0 && b < self.shut + GOES
+    }
+
+    /// How much is left of what goes, within `over` beats, once it has broken off: 1 until then.
+    fn kept(&self, b: f64, over: f64) -> f64 {
+        if b < self.stop {
+            1.0
+        } else {
+            1.0 - ss(0.0, over, b - self.stop)
+        }
     }
 
     /// The place `q` of a tower on the right, `y` high, on this one's side.
@@ -211,15 +276,12 @@ impl Run {
         } else if b < HANG {
             let u = 1.0 - ramp(SMASH + 0.1, HANG, b);
             ride + (TOP - ride) * (1.0 - dmath::pow(u, 2.2))
-        } else if b < SLIP {
-            TOP - 0.06 * ramp(HANG, TAP, b)
         } else if b < DING {
-            TOP - 0.06
+            TOP - 0.06 * ramp(HANG, TAP, b)
         } else if b < CRATER {
-            // knocked down a little, held there a moment, then all the way
-            let hit = 0.3 * ss(0.0, 0.06, b - DING);
-            let u = ramp(DING + 0.17, CRATER, b);
-            (TOP - 0.06 - hit) * (1.0 - u * u)
+            // knocked down a little, held there, then all the way
+            let u = ramp(FALLS, CRATER, b);
+            STUCK * (1.0 - u * u)
         } else if b < BURST {
             0.0
         } else {
@@ -235,14 +297,20 @@ impl Run {
         }
         let blow =
             0.3 * dmath::sin(PI * ramp(SMASH, SMASH + 0.16, b)) - 0.2 * dmath::sin(PI * ramp(SMASH + 0.13, 2.8, b));
-        let bell = 0.24 * dmath::sin(PI * ramp(DING, DING + 0.22, b));
-        blow + bell - 0.16 * ramp(DING + 0.2, CRATER, b) * ss(0.0, 0.01, CRATER - b)
+        if !(DING..CRATER).contains(&b) {
+            return blow;
+        }
+        // flat under the bell as long as that stands still; then it springs back and grows long
+        0.3 - 0.46 * ss(0.0, 0.34, b - FALLS)
     }
 
     /// Its tilt, in turns: it dangles when it hangs there.
     pub fn foe_roll(&self, b: f64) -> f64 {
-        let dangle = ss(HANG - 0.4, HANG, b) * (1.0 - ss(DING - 0.1, DING, b));
-        -0.03 * dmath::sin(PI * ramp(SMASH, 3.6, b)) + 0.03 * dangle * dmath::sin(TAU * 1.0 * (b - HANG))
+        if b >= DING {
+            return -0.045 * (1.0 - ss(FALLS, CRATER, b));
+        }
+        let dangle = ss(HANG - 0.4, HANG, b);
+        -0.03 * dmath::sin(PI * ramp(SMASH, 3.6, b)) + 0.024 * dangle * dmath::sin(PI * (b - HANG))
     }
 
     /// Whether the bell is over the enemy, all the way.
@@ -252,7 +320,27 @@ impl Run {
 
     /// Whether the bell sits on the enemy's head.
     pub fn hatted(&self, b: f64) -> bool {
-        b >= SLIP + 0.06 && b < CRATER.min(self.stop)
+        b >= DING - 0.06 && b < CRATER.min(self.stop)
+    }
+
+    /// How still the enemy's weapon has become, 0 to 1: it hangs its head too.
+    pub fn calm(&self, b: f64) -> f64 {
+        if b >= CRATER {
+            return 0.0;
+        }
+        ss(TIRED, HANG, b.min(self.stop)) * self.kept(b, 0.6)
+    }
+
+    /// How far its weapon is turned from where the fight has it: it slows down, stands, and catches up when let go.
+    pub fn spun(&self, b: f64) -> f64 {
+        if b <= TIRED || b >= CRATER || self.spin.th.is_empty() {
+            return 0.0;
+        }
+        let u = ramp(TIRED, HANG, b.min(self.stop));
+        let slow = TIRED + (HANG - TIRED) * (u - 0.5 * u * u);
+        let late = (b.min(self.stop) - slow) * self.kept(b, 0.6);
+        let t = |b: f64| self.t0 + (b - EARLY) * self.beat;
+        self.spin.off(t(b - late), t(b))
     }
 
     /// Where the Glockenspiel is (across, toward the camera), as the engine moves it.
@@ -293,7 +381,9 @@ impl Run {
         } else {
             // two hops back
             let hop = (dmath::sin(TAU * ramp(2.4, 3.4, b))).abs();
-            down * (1.0 - ramp(2.4, 2.8, b)) + 0.34 * hop
+            // (and the crash lifts it off its feet)
+            let jolt = 0.2 * dmath::sin(PI * ramp(CRATER + 0.04, CRATER + 0.36, b));
+            down * (1.0 - ramp(2.4, 2.8, b)) + 0.34 * hop + jolt
         }
     }
 
@@ -390,20 +480,25 @@ impl Run {
             };
             return Some([c, foot]);
         }
-        if (4.5..5.4).contains(&b) {
+        if (4.6..5.4).contains(&b) {
             let rest = self.resting(b);
             // drawn back, then one polite touch of the lowest bar, held a moment
-            let bar = [self.side * (FOOT[0] - 0.5 * LONG.0 + 0.12), LOW, FOOT[1] + 0.05];
+            let bar = self.tapped();
             let back = go(rest[1], [-self.side, 0.35, 0.0], 0.36);
             let q = if b < TAP {
-                let q = between(rest[1], back, ss(4.5, 4.8, b));
-                between(q, bar, dmath::pow(ramp(4.86, TAP, b), 2.0))
+                let q = between(rest[1], back, ss(4.6, 4.84, b));
+                between(q, bar, dmath::pow(ramp(4.88, TAP, b), 2.0))
             } else {
-                between(bar, rest[1], ss(5.08, 5.4, b))
+                between(bar, rest[1], ss(5.12, 5.4, b))
             };
             return Some([c, q]);
         }
         None
+    }
+
+    /// Where it touches the lowest bar.
+    pub fn tapped(&self) -> V3 {
+        [self.side * (FOOT[0] - 0.5 * LONG.0 + 0.12), LOW, FOOT[1] + 0.05]
     }
 
     /// The stick's foot while it stands.
@@ -471,7 +566,7 @@ impl Run {
 
     /// How far its top leans from its place, in ring units: the blow and the bell shake it.
     pub fn sway(&self, b: f64) -> f64 {
-        let s = self.side;
+        let (s, b) = (self.side, self.clock(b));
         s * (0.12 * swing(b, SMASH, 2.6, 0.35) + 0.05 * swing(b, BELL_ON, 3.0, 0.2) - 0.14 * swing(b, DING, 3.0, 0.3))
     }
 
@@ -500,8 +595,10 @@ impl Run {
             [0.0, HALF, 0.0],
             [0.0, 0.0, 1.0],
         );
-        let shiver = TAP + 0.03 + 0.042 * i as f64;
-        q.light = 1.0 - 0.42 * self.dusk(b);
+        let (shiver, c) = (CLIMB[i], self.clock(b));
+        let dusk = self.dusk(b);
+        q.light = 1.0 - 0.5 * dusk;
+        q.dead = 0.6 * dusk;
         q.glint = (start + 0.2..start + 0.55)
             .contains(&b)
             .then(|| ramp(start + 0.2, start + 0.55, b));
@@ -514,19 +611,29 @@ impl Run {
             q.bend = 0.12 * swing(b, at, 5.0, 0.18);
             q.light = q.light.max(on);
         }
-        q.dead = 0.55 * self.dusk(b);
         if b >= shiver {
-            let left = 1.0 - ramp(shiver, shiver + 0.5, b);
+            let left = 1.0 - ramp(shiver, shiver + 0.5, c);
             q.ring = q.ring.max(0.85 * left);
             q.dead *= 1.0 - left;
             q.light = q.light.max(left);
-            q.bend = 0.09 * swing(b, shiver, 6.5, 0.3);
+            q.bend = 0.09 * swing(c, shiver, 6.5, 0.3);
             q.glint = (left > 0.5).then_some(2.0 * (1.0 - left));
         }
+        if i == BARS - 1 {
+            // the one it did not reach: the missing note
+            let lone = self.lone(b);
+            q.light = q.light.max(lone);
+            q.dead *= 1.0 - lone;
+            q.flash = q.flash.max(0.9 * lone);
+        }
         if b >= DING {
-            let left = 1.0 - ramp(DING, CRATER, b);
-            q.ring = q.ring.max(left);
-            q.flash = q.flash.max(1.0 - ramp(DING, DING + 0.14, b));
+            q.ring = q.ring.max(1.0 - ramp(FALLS, CRATER, b));
+            // each is struck once more as the two come down past it
+            let down = (1.0 - (y - R).max(0.0) / STUCK).max(0.0).sqrt();
+            let at = FALLS + (CRATER - FALLS) * down;
+            if i < BARS - 2 && b >= at {
+                q.flash = q.flash.max(1.0 - ramp(at, at + 0.16, b));
+            }
         }
         q
     }
@@ -583,10 +690,45 @@ impl Run {
         })
     }
 
-    /// How dark it has become while the enemy hangs there, 0 to 1.
+    /// How dark the tower has become while the enemy hangs there, 0 to 1.
     pub fn dusk(&self, b: f64) -> f64 {
-        let end = DING.min(self.stop);
-        ss(3.45, HANG, b) * (1.0 - ss(end, end + 0.12, b)) * ss(0.0, 0.01, self.stop - 3.45)
+        if b >= DING && self.stop >= DING {
+            return 0.0;
+        }
+        ss(3.45, HANG, b.min(self.stop)) * self.kept(b, 0.3)
+    }
+
+    /// How dark the floor is that the gold wave has not been over yet, 0 to 1.
+    pub fn gloom(&self, b: f64) -> f64 {
+        if b >= DING && self.stop >= DING {
+            f64::from(b < ROLLED)
+        } else {
+            self.dusk(b)
+        }
+    }
+
+    /// How far the gold wave has rolled, 0 to 1.
+    pub fn rolled(&self, b: f64) -> Option<f64> {
+        (self.stop >= DING && (DING..ROLLED).contains(&b)).then(|| (b - DING) / (ROLLED - DING))
+    }
+
+    /// How the top bar glows by itself under the bell, 0 to 1.
+    pub fn lone(&self, b: f64) -> f64 {
+        ss(3.72, 3.98, b.min(self.stop)) * self.kept(b, 0.3) * (1.0 - ss(FALLS, 6.6, b))
+    }
+
+    /// Whether the near slabs of the hole stand before what is in it: later all that comes by lies over them.
+    pub fn rimmed(&self, b: f64) -> bool {
+        b < self.burst() + 0.5
+    }
+
+    /// How bright it is inside the bell once it lies on the floor, 0 to 1.
+    pub fn hot(&self, b: f64) -> f64 {
+        if self.covered(b) {
+            ss(BURST - 0.5, BURST - 0.05, b)
+        } else {
+            0.0
+        }
     }
 
     // -------------------------------------------------------------- the bell
@@ -601,17 +743,15 @@ impl Run {
         } else if b < SLIP {
             // it hops on its hook, and works itself loose when the shiver gets there
             let hop = 0.26 * swing(b, BELL_ON, 2.2, 0.16).abs() + 0.05 * swing(b, SMASH, 4.0, 0.3).abs();
-            let loose = 0.1 * swing(b, 5.18, 9.0, 9.0).abs() + 0.14 * ss(5.3, SLIP, b);
+            let loose = 0.1 * swing(b, SHAKES, 9.0, 9.0).abs() + 0.14 * ss(SLIP - 0.08, SLIP, b);
             go(hook, [0.0, hop + loose, 0.0], 1.0)
         } else if b < CRATER {
             // onto its head, and down with it; at the bottom it slides on over it
-            let head = go(down, [0.0, R + self.foe_script(b) + 0.12, 0.0], 1.0);
-            let hop = 0.2 * dmath::sin(PI * ramp(DING, DING + 0.2, b));
-            let on = go(head, [0.0, hop, 0.0], 1.0);
+            let head = go(down, [0.0, R + self.foe_script(b.max(DING)) + 0.12, 0.0], 1.0);
             let q = between(
                 go(hook, [0.0, 0.14, 0.0], 1.0),
-                on,
-                dmath::pow(ramp(SLIP, DING - 0.01, b), 1.6),
+                head,
+                dmath::pow(ramp(SLIP, DING, b), 2.0),
             );
             between(
                 q,
@@ -620,12 +760,21 @@ impl Run {
             )
         } else {
             // the enemy knocks from inside, harder and harder
-            const KNOCKS: [(f64, f64); 4] = [(6.42, 0.12), (6.6, 0.16), (6.75, 0.2), (6.87, 0.24)];
+            const KNOCKS: [(f64, f64); 4] = [(7.42, 0.12), (7.6, 0.16), (7.75, 0.2), (7.87, 0.24)];
             let hop: f64 = (KNOCKS.iter())
                 .map(|k| k.1 * dmath::sin(PI * ramp(k.0, k.0 + 0.12, b)))
                 .sum();
             go(down, [0.0, hop - SUNK, 0.0], 1.0)
         }
+    }
+
+    /// How the bell's clapper swings (radians), and how far it has gone up into it, as the bell falls and it does not yet.
+    pub fn clapper(&self, b: f64) -> Option<(f64, f64)> {
+        let up = ss(SLIP, SLIP + 0.14, b.min(self.stop)) + 1.0 - self.kept(b, 0.1);
+        let push = 0.5 * swing(b, BELL_ON, 1.4, 0.6) + 0.55 * swing(b, SMASH, 1.2, 0.7);
+        // it goes on by itself in the silence
+        let quiet = 0.3 * ss(3.2, HANG, b) * dmath::sin(PI * (b - HANG));
+        (up < 1.0).then_some((push + quiet, up))
     }
 
     /// How the bell is turned, about its loop while it hangs and about its lip later.
@@ -634,14 +783,14 @@ impl Run {
         if b < SLIP {
             0.16 * swing(b, BELL_ON, 1.1, 0.45) * s
                 + 0.06 * swing(b, SMASH, 1.6, 0.5)
-                + 0.13 * ss(5.12, 5.34, b) * dmath::sin(TAU * 7.0 * b)
+                + 0.13 * ss(SHAKES, SLIP - 0.04, b) * dmath::sin(TAU * 7.0 * b)
         } else if b < CRATER {
             // askew on its head
-            0.24 * s * ss(DING, DING + 0.1, b) * (1.0 - ss(5.85, CRATER, b))
+            0.24 * s * ss(SLIP, DING, b) * (1.0 - ss(CRATER - 0.2, CRATER, b))
         } else {
             -0.2 * s * swing(b, CRATER + 0.02, 2.4, 0.22)
-                + 0.14 * swing(b, 6.42, 3.1, 0.3)
-                + 0.12 * ss(6.5, 6.9, b) * dmath::sin(TAU * 8.0 * b)
+                + 0.14 * swing(b, BURST - 0.58, 3.1, 0.3)
+                + 0.12 * ss(BURST - 0.5, BURST - 0.1, b) * dmath::sin(TAU * 8.0 * b)
         }
     }
 
@@ -667,27 +816,31 @@ impl Run {
         }
         let on_floor = b >= CRATER;
         let hit = 0.26 * swing(b, BELL_ON, 2.6, 0.12)
-            + 0.24 * swing(b, DING, 2.8, 0.1)
+            + if (DING..CRATER).contains(&b) {
+                0.24 * (1.0 - ss(0.0, 0.1, b - FALLS)) - 0.1 * swing(b, FALLS + 0.08, 2.8, 0.14)
+            } else {
+                0.0
+            }
             + if on_floor {
                 0.34 * (1.0 - ss(0.1, 0.24, b - CRATER)) - 0.2 * swing(b, CRATER + 0.16, 2.6, 0.14)
             } else {
                 0.0
             };
-        let swell = 0.07 * ss(6.55, BURST, b) * (1.0 + 0.8 * dmath::sin(TAU * 6.0 * b));
+        let swell = 0.07 * ss(BURST - 0.45, BURST, b) * (1.0 + 0.8 * dmath::sin(TAU * 6.0 * b));
         Some(Bell {
             lip,
             px,
             turn,
             sx: 1.0 + 0.6 * hit + swell,
             sy: 1.0 - hit + swell,
-            slide: 0.9 * turn + 0.06 * dmath::sin(TAU * b / 4.0),
-            glint: [(BELL_ON, 0.6), (4.15, 0.9), (DING, 0.3), (CRATER + 0.1, 0.4)]
+            slide: 0.9 * turn + 0.06 * dmath::sin(TAU * b.min(HANG) / 4.0),
+            glint: [(BELL_ON, 0.6), (3.0, 0.85), (FALLS, 0.3), (CRATER + 0.1, 0.4)]
                 .iter()
                 .find(|g| (g.0..g.0 + g.1).contains(&b))
                 .map(|g| (b - g.0) / g.1),
             light: 1.0,
-            crack: ramp(6.4, 6.92, b),
-            hot: ss(6.55, 6.95, b),
+            crack: ramp(BURST - 0.6, BURST - 0.08, b),
+            hot: ss(BURST - 0.45, BURST - 0.05, b),
         })
     }
 
@@ -753,21 +906,24 @@ impl Run {
 
     /// The hole, in a canvas of the colour `canvas`.
     pub fn crater(&self, canvas: V3, b: f64) -> Option<Crater> {
-        if b < CRATER || !self.crashed() || b > self.clear + GOES {
+        if b < CRATER || !self.crashed() || b > self.shut + GOES {
             return None;
         }
-        let u = b - CRATER;
-        // the slabs jump up, sink back a little and stand; the burst lifts them again; then they lie down and the hole shuts
+        let (u, on) = (b - CRATER, b - self.burst());
+        // the slabs jump up, sink back a little and stand; the burst lifts them again; then they lie down round the hole,
+        // which stays open until the fight is over
         let jump = ramp(0.0, 0.07, u) + 0.8 * dmath::sin(PI * ramp(0.02, 0.34, u));
-        let again = 0.7 * dmath::sin(PI * ramp(0.0, 0.3, b - self.burst()));
-        let shut = ss(self.clear, self.clear + 0.8, b);
+        let again = 0.7 * dmath::sin(PI * ramp(0.0, 0.3, on));
+        let lie = 1.0 - ss(FLAT.0, FLAT.1, on);
+        let shut = ss(self.shut, self.shut + 0.8, b);
         let at = self.w(PLATE, 0.0);
         Some(Crater {
             at: (at[0], at[2]),
-            up: (jump + again) * (1.0 - shut),
+            up: (jump * lie + again) * (1.0 - shut),
+            cold: 1.0 - lie,
             open: ramp(0.0, 0.05, u) * (1.0 - shut),
-            split: (0.75 * ramp(0.0, 0.14, u) + 0.25 * ramp(0.0, 0.12, b - self.burst()))
-                * (1.0 - ss(self.clear + 0.3, self.clear + GOES, b)),
+            split: (0.75 * ramp(0.0, 0.14, u) + 0.25 * ramp(0.0, 0.12, on))
+                * (1.0 - ss(self.shut + 0.3, self.shut + GOES, b)),
             canvas,
         })
     }

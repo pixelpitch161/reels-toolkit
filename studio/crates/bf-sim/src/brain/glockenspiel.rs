@@ -535,7 +535,6 @@ pub(crate) fn lay(f: &mut Fight, k: usize, at: V2, m: V2, len: f64) {
         dead: false,
     });
     s.every_next = true;
-    make_room(f, k, &[no]);
     f.ev(
         "gr_lay",
         k as i64,
