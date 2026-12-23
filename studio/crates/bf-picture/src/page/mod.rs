@@ -12,8 +12,8 @@
 //! - `bites`: the bites shots take out of the page, each a chipped hole in the ink with the paper round it scorched and,
 //!   while it is fresh, an ember on its rim in the shooter's colour.
 //! - `shots`, `balls` and `specials`: what lives on the page, drawn over it at the picture's time: the bites and the
-//!   cover the shots write, the shots in flight, the balls (never drawn under a floor of 14 pixels round, so a wide
-//!   view still shows their instruments) with their pops and states, and each special's own sight and its marks.
+//!   cover the shots write, the shots in flight, the balls with their pops and states, and each special's own sight
+//!   and its marks.
 //! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
 //! - `shatter`: the glass of every popped ball, Boxing's K.O. shatter seen from straight above, flying from its pop and
 //!   lying on the page from then on, and the K.O.'s light.
@@ -27,8 +27,8 @@
 //!   ([`BarPicture::kit_view`]).
 //!
 //! A frame maps the page to the screen as `sx = (x - cx) * z + 180`, `sy = (y - cy) * z + 320`
-//! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: 0.5 shows the whole
-//! page, the desk above and below it. Everything on the page is drawn on the picture's time, which the hit stop holds
+//! ([`camera::to_screen`]), the camera looking at the page point (`cx`, `cy`) with the zoom `z`: from 0.75, where a ball
+//! is 16 pixels round, to 1.85 on the winner. Everything on the page is drawn on the picture's time, which the hit stop holds
 //! still for a sixteenth note on each turn's first hit; the music never stops for it.
 //!
 //! What lives on the page (balls, bites, shots, specials) is drawn over this on the picture's time; what sits on the
@@ -128,7 +128,7 @@ pub struct BarArt {
 }
 
 /// A side's ball drawn ready at every whole radius from [`BallSprites::MIN_R`] to [`BallSprites::MAX_R`] pixels (the
-/// page shows a ball at its radius, 22, times the zoom, but never under 14 pixels round): RGBA squares of odd side with
+/// page shows a ball at its radius, 22, times the zoom): RGBA squares of odd side with
 /// the ball's middle on the middle pixel, as `sprite::render_sprite` makes them (side `2 r + 7`). A pixel belongs to
 /// the ball where its alpha is 255.
 #[derive(Clone, Debug, PartialEq)]

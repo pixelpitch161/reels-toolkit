@@ -90,8 +90,8 @@ const MIX_ENDS: [&str; 2] = ["All big notes", "All note heads"];
 const SHARE_STEP: f64 = 0.05;
 /// The page preview's name, for a screen reader.
 pub const PAGE_PREVIEW: &str = "The page before the first turn";
-/// The page preview's height for its width: the page is 720 by 640.
-const PAGE_ASPECT: f32 = 640.0 / 720.0;
+/// The page preview's height for its width.
+const PAGE_ASPECT: f32 = (bf_barfight::page::PAGE_H / bf_barfight::page::PAGE_W) as f32;
 
 /// The recipe column: the draft's game's rows (`RecipeRow::rows`), one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {

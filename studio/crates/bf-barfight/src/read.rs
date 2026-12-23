@@ -190,8 +190,7 @@ impl Match {
     /// where it hit none, its last bite.
     fn blast_of(&self, turn: &Turn, t: f64) -> Option<[f64; 2]> {
         let struck = (turn.hits.iter())
-            .filter(|h| h.from_turn == turn.n && h.kind == HitKind::Own && h.t <= t + SAME)
-            .next_back()
+            .rfind(|h| h.from_turn == turn.n && h.kind == HitKind::Own && h.t <= t + SAME)
             .map(|h| [self.balls[h.ball].x, self.balls[h.ball].y]);
         struck.or_else(|| turn.bites.iter().rfind(|b| b.t <= t + SAME).map(|b| [b.x, b.y]))
     }
