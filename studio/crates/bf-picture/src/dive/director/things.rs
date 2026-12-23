@@ -102,8 +102,9 @@ impl Show<'_> {
         }
     }
 
-    /// Lights up `squares` at `t` for `dur`, each `step` later than the one before; `lead` beats before it their edges.
-    fn area(&mut self, t: f64, squares: &[Sq], col: V3, k: f64, dur: f64, step: f64, lead: f64) {
+    /// Lights up `squares` at `t.0` for `t.1` beats, each `step` later than the one before; `lead` beats before it their
+    /// edges.
+    fn area(&mut self, (t, dur): (f64, f64), squares: &[Sq], col: V3, k: f64, step: f64, lead: f64) {
         // (a white side's are bright enough without the flash)
         let k = if col.iter().all(|&v| v > 200.0) { 0.7 * k } else { k };
         let mut i = 0.0;
@@ -412,15 +413,8 @@ impl Show<'_> {
             Plant::Pool { at } | Plant::Kettle { at, .. } => (round(*at, 1).collect(), Some(*at)),
             _ => return,
         };
-        self.area(
-            t,
-            &squares,
-            col,
-            if squares.len() > 20 { 0.25 } else { 0.45 },
-            0.8,
-            0.0,
-            0.0,
-        );
+        let k = if squares.len() > 20 { 0.25 } else { 0.45 };
+        self.area((t, 0.8), &squares, col, k, 0.0, 0.0);
         if let Some(q) = at {
             let k = Keys(vec![(t - 0.001, 0.0), (t, 1.0), (t + 0.9, 0.0)]);
             self.thing(Kind::Ring, Place::square(q), col, k).size = Keys::one(1.1);
@@ -543,11 +537,11 @@ impl Show<'_> {
         for e in &m.log {
             let t = e.beat;
             match &e.what {
-                What::Row { who, sq, .. } => self.area(t, sq, self.colour(*who), 0.42, 0.8, 0.04, 0.0),
+                What::Row { who, sq, .. } => self.area((t, 0.8), sq, self.colour(*who), 0.42, 0.04, 0.0),
                 What::Land { who, sq, r } => {
                     let squares: Vec<Sq> = round(*sq, *r as i8).collect();
                     let k = if *r > 1 { 0.32 } else { 0.45 };
-                    self.area(t, &squares, self.colour(*who), k, 0.7, 0.0, 1.0);
+                    self.area((t, 0.7), &squares, self.colour(*who), k, 0.0, 1.0);
                 }
                 What::Chain { sq, .. } => {
                     for w in sq.windows(2) {

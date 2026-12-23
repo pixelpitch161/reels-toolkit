@@ -709,7 +709,8 @@ fn beams_never_wash_out_a_fighter() {
 /// there is in the fights.
 #[test]
 fn things_are_seen_on_the_finished_picture() {
-    let kinds: [(&str, fn(&Thing) -> bool); 8] = [
+    type Is = fn(&Thing) -> bool;
+    let kinds: [(&str, Is); 8] = [
         ("fire", |k| matches!(k, Thing::Fire)),
         ("ice", |k| matches!(k, Thing::Ice)),
         ("a clamp", |k| matches!(k, Thing::Clamp)),
