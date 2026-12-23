@@ -36,11 +36,12 @@ pub use self::fx::{
     BRASS, BRASS_HI, BRASS_LO, DUST, FLASH_S, FRIENDLY, Fx, Pose, SCRAP, SILVER, SILVER_HI, SILVER_LO, SMOKE, STAR_S,
     inside, jagged, up,
 };
-pub use self::hit::{Hit, colour, jolt, land, thud};
+pub use self::hit::{Hit, charge, colour, jolt, land, thud};
 pub use self::pen::Pen;
 pub use self::scene::{Blow, Given, Shot, Spot, Stand, Strike, Wall, Wear, Worn};
 pub use self::show::{Act, Show, Shows};
 pub use self::tool::{Place, Tool};
+pub use crate::camera::V3 as Col;
 
 pub(crate) use self::air::Eye;
 pub(crate) use self::fx::Struck;

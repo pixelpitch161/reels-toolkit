@@ -8,9 +8,9 @@
 
 use super::air::{INK, WHITE, hex, mix};
 use super::fx::{FRIENDLY, Fx, Pose, SCRAP, up};
-use super::geom::{P, PI, bump, eo, fade, off, polar, ring, seg};
+use super::geom::{P, PI, TAU, bump, ei, eo, fade, off, polar, ring, rnd, seg, sin};
 use super::scene::Blow;
-use super::{MID, Strike};
+use super::{LOW, MID, Place, Strike, Tool};
 use crate::camera::V3;
 
 /// How a show's hits look: how much of each part of the shared hit they have (1 is the shared hit's own).
@@ -98,8 +98,13 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
         polar(b.at, b.way, -1.12)
     };
     if hit.star > 0.0 {
-        let big = if b.popped { 2.1 } else { 1.45 };
-        fx.star(up(touch, MID + 0.6), big * size * hit.star, col, age, seed);
+        // (one from above stands behind the ball, its spikes all round it)
+        let (big, h) = match (b.popped, b.above) {
+            (true, _) => (2.1, MID + 0.6),
+            (false, true) => (2.5, LOW),
+            (false, false) => (1.45, MID + 0.6),
+        };
+        fx.star(up(touch, h), big * size * hit.star, col, age, seed);
     }
     if hit.light > 0.0 {
         let k = hit.light;
@@ -169,4 +174,61 @@ pub fn thud(fx: &mut Fx, at: P, r: f64, age: f64, seed: u64) {
     fx.shock(at, r, 0.2 + 0.8 * seg(age, 0.0, 0.45), mix(SCRAP, INK, 0.15));
     fx.dust(at, 0.62 * r, seg(age, 0.0, 0.7), seed);
     fx.scraps(up(at, 0.3), age, 0.9, (5.0 * r) as u64, 5.0 + 1.6 * r, SCRAP, seed + 1);
+}
+
+/// The wind-up every special shares: strength gathers in the shooter through the aim bar. On each beat a ring closes in
+/// on it, sparks race in from all round, scraps of paper lift off the page and hang there, and the page takes the light
+/// of `col`. `k` is how strong it is (about 0.6 for LV2, 0.8 for LV3, 1 for the LOW), `until` the beat it lets go.
+pub fn charge(fx: &mut Fx, s: &Strike, col: V3, k: f64, until: f64) {
+    let gone = seg(s.b, until, until + 0.35);
+    if s.b >= until + 0.35 || s.b < -4.0 {
+        return;
+    }
+    let grown = seg(s.b, -4.0, until);
+    let left = 1.0 - gone;
+    fx.pool(
+        s.me,
+        (2.2 + 2.2 * grown) * (0.8 + 0.4 * k),
+        col,
+        0.85 * k * (0.35 + 0.65 * grown) * left,
+    );
+    fx.lit(up(s.me, 2.6), col, 0.9 * k * grown * left, 3.6);
+    let whole = s.b.floor();
+    if s.b < until {
+        // the beat's ring, closing fast and biting on the ball as the next one falls
+        let u = s.b - whole;
+        let r = 1.25 + (2.4 + 1.6 * k) * (1.0 - eo(u));
+        fx.ring3(up(s.me, LOW), r, 0.14 + 0.2 * k * u, col, (0.35 + 1.3 * u).min(1.0));
+    }
+    for i in 0..(5.0 + 7.0 * k) as u64 {
+        // sparks racing in, each on its own time
+        let own = s.b * 1.6 + 3.0 * rnd(s.seed, i);
+        let (n, u) = (own.floor() as i64 as u64, own - own.floor());
+        let an = rnd(s.seed + n, 20 + i) * TAU;
+        let (r0, r1) = (4.6 - 3.4 * ei(u), 4.6 - 3.4 * ei((u + 0.16).min(1.0)));
+        if s.b < until && r0 - r1 > 0.05 {
+            let (p, q) = (polar(s.me, an, r0 + 0.5), polar(s.me, an + 0.1, r1));
+            fx.trail(MID + 0.4, &[p, q], 0.2 + 0.1 * k, mix(col, WHITE, 0.4), 1.0);
+        }
+    }
+    for i in 0..(4.0 + 5.0 * k) as u64 {
+        // scraps hanging in the air, let fall as it lets go
+        let an = (i as f64 + 0.6 * rnd(s.seed, 40 + i)) * TAU / (4.0 + 5.0 * k).floor();
+        let out = 1.7 + 1.5 * rnd(s.seed, 50 + i);
+        let h = (0.2 + (1.2 + 2.6 * rnd(s.seed, 60 + i)) * eo(grown * 1.2)) * left;
+        let bob = 0.14 * sin(s.t * 3.0 + i as f64 * 2.0);
+        let r = 0.2 + 0.12 * rnd(s.seed, 70 + i);
+        let mut scrap = Tool::new(Place::facing(up(polar(s.me, an, out + bob), h), s.t * 0.8 + i as f64));
+        scrap.slab(
+            &[
+                (-r, -0.7 * r),
+                (0.3 * r, -r),
+                (r, 0.1 * r),
+                (0.2 * r, 0.9 * r),
+                (-0.8 * r, 0.5 * r),
+            ],
+            SCRAP,
+        );
+        fx.tool(scrap);
+    }
 }

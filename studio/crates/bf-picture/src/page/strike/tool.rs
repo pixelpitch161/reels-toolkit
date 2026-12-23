@@ -2,7 +2,7 @@
 
 use bf_core::dmath::{TAU, atan2, cos, sin};
 
-use super::air::{Finish, Form, P3, Part, grow};
+use super::air::{Finish, Form, INK, P3, Part, WHITE, grow, hex, mix};
 use super::geom::{P, lerp};
 use crate::camera::V3;
 
@@ -133,6 +133,31 @@ impl Tool {
         self.part(Form::Dot(c, r * grow(self.place.at.2)), col)
     }
 
+    /// A horn's bell lying along its page: from its throat at `x0`, `r0` in radius, flaring to its mouth at `x1`, `r1` in
+    /// radius, its dark mouth turned toward the eye by `open` (0 edge-on, 1 wide open). For everything of brass.
+    pub fn bell(&mut self, x0: f64, x1: f64, r0: f64, r1: f64, open: f64, col: V3) -> &mut Tool {
+        const N: i32 = 9;
+        let side = |up: f64| {
+            move |i: i32| {
+                let u = f64::from(i) / f64::from(N);
+                let flare = 0.16 * u + 0.84 * u * u * u;
+                (lerp(x0, x1, u), up * lerp(r0, r1, flare))
+            }
+        };
+        let mut pts: Vec<P> = (0..=N).map(side(1.0)).collect();
+        pts.extend((0..=N).rev().map(side(-1.0)));
+        let turned = (0.16 + 0.44 * open.clamp(0.0, 1.0)) * r1;
+        let deep = mix(col, INK, 0.45);
+        self.slab(&pts, col)
+            .metal()
+            // its rolled lip, its throat lit at the far side, its dark mouth
+            .oval((x1, 0.0), turned, 1.06 * r1, mix(col, WHITE, 0.35))
+            .oval((x1 + 0.06 * r1, 0.0), 0.8 * turned, 0.9 * r1, deep)
+            .flat()
+            .oval((x1 - 0.12 * turned, 0.0), 0.62 * turned, 0.72 * r1, hex(0x2a1016))
+            .flat()
+    }
+
     /// The last part is polished metal.
     pub fn metal(&mut self) -> &mut Tool {
         self.finish(Finish::Metal)
@@ -180,7 +205,7 @@ impl Tool {
     /// Every part mixed toward `col` by `k`: a thing that glows, reddens or whitens as a whole.
     pub fn tint(&mut self, col: V3, k: f64) -> &mut Tool {
         for part in &mut self.parts {
-            part.col = super::air::mix(part.col, col, k);
+            part.col = mix(part.col, col, k);
         }
         self
     }
