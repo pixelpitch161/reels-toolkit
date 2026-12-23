@@ -29,6 +29,7 @@ pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
 pub mod drumkit;
+pub mod electric;
 pub mod euphonium;
 pub mod flugel;
 pub mod flute;
@@ -238,6 +239,8 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What an ELECTRIC in its second form remembers, per fighter, with its specials.
+    pub electric: [electric::State; 2],
     /// What a TRUMPET in its second form remembers, per fighter, with its specials.
     pub trumpet: [trumpet::State; 2],
     /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
@@ -289,6 +292,7 @@ impl State {
             cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            electric: [electric::State::default(), electric::State::default()],
             trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
         }
