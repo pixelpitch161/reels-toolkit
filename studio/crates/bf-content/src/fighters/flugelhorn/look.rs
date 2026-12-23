@@ -7,22 +7,30 @@
 //! - FEATHER SHOWER: its shots drawn as drifting feathers;
 //! - TAKE WING: the wings spread across the ring while the clap gathers, then a ring of air where it lands;
 //! - its shatter parts (tube, valves, the bell) and a panel of feathers on the VS card.
+//!
+//! In its second form (`form2/`) it is somebody else: a moth.
 
 use bf_core::dmath;
+use bf_core::event::Event;
 use bf_core::py::{py_max, py_min};
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{FrameCtx, Look};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
+use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::ui::DrawLog;
 
 use super::state::{Clap, Flank, Take, claps, flanks, takes};
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// Its second form, the moth.
+#[path = "form2/mod.rs"]
+mod form2;
 
 /// The brass of the body.
 const BRASS: V3 = [228.0, 186.0, 84.0];
@@ -88,7 +96,7 @@ fn draw_wing(arr: &mut Img<f32>, cam: &Cam, c: [f64; 2], aim: f64, s: f64, phi: 
 }
 
 /// FLUGELHORN's look.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct FlugelLook {
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
@@ -100,6 +108,8 @@ pub struct FlugelLook {
     flanks: Vec<Flank>,
     /// Its TAKE WINGs.
     takes: Vec<Take>,
+    /// The moth, if that is who fights: then this look only passes everything on.
+    form2: Option<Box<form2::Moth>>,
 }
 
 impl FlugelLook {
@@ -216,6 +226,9 @@ impl FlugelLook {
 
 impl Look for FlugelLook {
     fn shards(&self) -> Vec<String> {
+        if let Some(m) = &self.form2 {
+            return m.shards();
+        }
         [("tube", 6), ("valve", 3), ("feather", 6), ("bell", 1)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -234,6 +247,15 @@ impl Look for FlugelLook {
         &["take_wing"]
     }
 
+    /// (nothing lies on the moth when it comes to the screen)
+    fn shards_behind(&self) -> bool {
+        self.form2.is_some()
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.form2.as_ref().and_then(|m| m.title_worn(side, r))
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -244,41 +266,99 @@ impl Look for FlugelLook {
         self.claps = claps(&p.rec.events, k);
         self.flanks = flanks(&p.rec.events, k);
         self.takes = takes(&p.rec.events, k);
+        self.form2 = if p.bold { form2::Moth::of(p, k) } else { None };
     }
 
-    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(m) = &self.form2 {
+            m.state(p, kk, st, t, phase, gl);
+        }
+    }
+
+    fn ball(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        match &self.form2 {
+            Some(m) => m.ball(p, kk, st, t, glass, roll),
+            None => (glass, roll),
+        }
+    }
+
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if let Some(m) = &self.form2 {
+            m.ball_after_sprite(p, kk, st, t, arr, s, rp);
+        }
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.form2.as_ref().and_then(|m| m.shake(p, e))
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.form2.as_ref().and_then(|m| m.rope(p, e))
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|m| m.hides_hp(p, kk, t))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(m) = &self.form2 {
+            m.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(m) = &self.form2 {
+            m.after_post(p, img, log, f, drawn);
+        }
+    }
+
+    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if p.bold && self.form2.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
 
-    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, bf_picture::look::Payload)> {
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(m) = &self.form2 {
+            return m.items_free(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
         Vec::new()
     }
 
-    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &bf_picture::look::Payload) {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(m) = &self.form2 {
+            m.draw_item(p, f, fr, payload);
+            return;
+        }
         if p.bold {
             self.bold_draw_item(p, f, fr, payload);
         }
     }
 
-    fn after_grade(
-        &self,
-        p: &PictureCtx,
-        img: &mut bf_picture::look::Pic,
-        f: &FrameCtx<'_>,
-        drawn: &[bf_picture::look::DrawnBall],
-    ) {
+    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(m) = &self.form2 {
+            m.after_grade(p, img, f, drawn);
+            return;
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
-        if p.bold {
+        if p.bold || self.form2.is_some() {
             // the bold wings and feathers are painter items and crisp overlays (`bold.rs`)
             return;
         }
@@ -315,6 +395,10 @@ impl Look for FlugelLook {
         _curl: f64,
     ) {
         let (sx, sz) = (pos[0], pos[2]);
+        if kind == "scale" {
+            form2::Moth::draw_scale(arr, cam, pos, rot, size);
+            return;
+        }
         if kind == "feather" {
             let pts = ring::screen(cam, &feather([sx, sz], rot, 0.3 * size.max(0.3), 0.1, pos[1]));
             ring::layer_blend(arr, &[pts], FEATHER, 1.0, None);
@@ -345,6 +429,10 @@ impl Look for FlugelLook {
 
     /// Soft feathers drifting down the panel, leaning toward its own corner.
     fn title_pattern(&self, base: &mut RgbF) {
+        if self.form2.is_some() {
+            crate::fighters::shared::panels::flugelhorn_moth(base);
+            return;
+        }
         let (w, h) = (base.w, base.h);
         let lean = if self.k == 0 { 0.5 } else { -0.5 };
         for y in 0..h {
