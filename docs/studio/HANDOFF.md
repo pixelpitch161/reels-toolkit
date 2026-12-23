@@ -1493,7 +1493,7 @@ ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of h
 - **The sound** is `sound/pick.rs` and `sound/wood.rs`: before he has his pick every note of his written part is a bare thumb over the
   neck, after it a pick by the bridge (`written_note`). TOCK means "here is the pick" and is used for nothing else. The times of the
   ending are in `ending.rs`, which picture and sound share.
-- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 54% wins, 3% without a K.O., K.O. after 40 s, with `TUNE` 2.1 and
+- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 52% wins, 2% without a K.O., K.O. after 39 s, with `TUNE` 2.1 and
   `FRAIL` 1.7. The quick hitters beat him nearly every time (Clarinet, Drums, Trombone, Trumpet, Oboe), the big slow ones lose. The
   dev fights are `fights/dev/rework_acoustic.toml` and `rework_acoustic_low.toml`.
 
