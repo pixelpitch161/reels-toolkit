@@ -47,7 +47,11 @@ const DMG_SHUT: f64 = 4.4;
 pub struct Dolls {
     pub(super) t0: f64,
     from: V2,
+    /// Which side of him it lands on.
+    side: V2,
     foe: V2,
+    /// Where it landed.
+    land: V2,
     has: bool,
     pulled: bool,
     kicks: usize,
@@ -61,13 +65,17 @@ pub struct Dolls {
 pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (on_beat(f, k), f.rules.beat);
     let from = f.balls[k].p;
+    let gap = geom::sub(from, f.balls[1 - k].p);
+    let side = if geom::norm(gap) > 0.3 { crate::brain::unit(gap) } else { D2 };
     let s = &mut f.brain.accordion[k];
     s.rows += 1;
     let n = s.rows;
     s.dolls = Some(Dolls {
         t0: t,
         from,
+        side,
         foe: [0.0; 2],
+        land: from,
         has: false,
         pulled: false,
         kicks: 0,
@@ -114,11 +122,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let foe = f.balls[o].p;
         let lead = super::super::lead(f, f.balls[k].p, o, (CLAP - b).max(0.0) * beat);
         let there = super::inside(geom::add(foe, lead), lim);
-        let side = {
-            let g = geom::sub(c.from, there);
-            if geom::norm(g) > 0.3 { crate::brain::unit(g) } else { D2 }
-        };
-        let to = geom::add(there, geom::scale(side, NEAR));
+        let to = geom::add(there, geom::scale(c.side, NEAR));
         let u = clamp(b / CLAP, 0.0, 1.0);
         carry_me(f, k, lerp(c.from, to, smooth(u)));
         f.brain.accordion[k].me_z = 1.1 * dmath::sin(PI * u);
@@ -148,6 +152,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             return;
         }
         c.foe = foe;
+        c.land = me;
         let dmg = DMG_CLAP * sway(f, k);
         soft_blow(f, k, foe, dmg, "fold");
     }
@@ -163,7 +168,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         p = mid;
     }
     take(f, k, p);
-    carry_me(f, k, geom::sub(p, geom::scale(ahead, NEAR)));
+    let along = geom::add(c.land, geom::sub(p, c.foe));
+    let behind = geom::sub(p, geom::scale(ahead, NEAR));
+    carry_me(f, k, lerp(along, behind, smooth((b - CLAP) / 0.6)));
     // its hands
     let wide = if b < PULL {
         SHUT_W

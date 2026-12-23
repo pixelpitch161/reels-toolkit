@@ -8,7 +8,8 @@
 //!
 //! - **The squeeze** ([`Hug`]), its standard attack, a bar: both arms fly open and stay open (0), it runs at its enemy (1), CLAP
 //!   (2), and lets go half a beat later. The clap reads the enemy: a round one FOLDS, a folded one SPRINGS out of its hands, off a
-//!   rope and back ([`Flight`]), and with a sprung one it does not let go: it PLAYS him ([`play`]), a bar long.
+//!   rope and back ([`Flight`]), and with a sprung one it does not let go: it PLAYS him ([`play`]), a bar long (or folds him up again, if it has had him in its hands
+//!   too long already ([`may_play`])).
 //! - No two claps alike ([`Kind`]): to his face, round his back, from above like a paper lantern, one board shot across the ring
 //!   that reels him in, against a rope; and when he runs into its open arms it is just glad.
 //! - A clap that finds nobody is a hug of its own: it goes square and stands there for a beat ([`Mode::Sulk`]).
@@ -95,7 +96,7 @@ const THEIRS: f64 = 7.0;
 pub const ROOM: f64 = 2.95;
 /// The share of a fight it may hold its enemy, and the beats a fight is taken to last at least when that is counted.
 pub const HELD_MOST: f64 = 0.29;
-const FIGHT_BEATS: f64 = 66.0;
+const FIGHT_BEATS: f64 = 84.0;
 /// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring units
 /// a second), for so many seconds.
 const LEASH: f64 = 13.0;
@@ -105,8 +106,8 @@ const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 1.6;
-pub(crate) const FRAIL: f64 = 1.4;
+pub(crate) const TUNE: f64 = 2.15;
+pub(crate) const FRAIL: f64 = 1.38;
 const DMG_FOLD: f64 = 3.0;
 const DMG_SPRING: f64 = 2.6;
 const DMG_ROPE: f64 = 2.6;
@@ -675,6 +676,14 @@ pub(super) fn may_hold(f: &Fight, k: usize, beats: f64) -> bool {
     f.brain.accordion[k].held / beat + beats <= HELD_MOST * gone.max(FIGHT_BEATS)
 }
 
+/// Whether there is time for a tune: the first of a fight always, and after it only what its two earned specials leave if they
+/// have not been yet.
+fn may_play(f: &Fight, k: usize) -> bool {
+    let s = &f.brain.accordion[k];
+    let kept = |n: i64, beats: f64| if n == 0 && f.rules.a >= ROOM { beats } else { 0.0 };
+    s.tunes == 0 || may_hold(f, k, play::HELD + kept(s.rows, dolls::HELD) + kept(s.falls, stairs::HELD))
+}
+
 /// `fire`'s branch for it: PAPER DOLLS ([`dolls`]), DOWNSTAIRS ([`stairs`]) and THE BIG SQUEEZE ([`big`]); says whether it took
 /// it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
@@ -1217,11 +1226,13 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
     let (t, beat) = (f.t, f.rules.beat);
     let foe = f.balls[o].p;
     let fold = f.brain.accordion[k].fold;
-    let plays = fold == Fold::Sprung && may_hold(f, k, play::HELD);
+    // (a sprung one it has no time to play is folded up again)
+    let plays = fold == Fold::Sprung && may_play(f, k);
+    let springs = fold == Fold::Folded;
     let (dmg, how) = match fold {
-        Fold::Round => (DMG_FOLD, "fold"),
+        Fold::Folded => (DMG_SPRING, "spring"),
         _ if plays => (play::DMG_SQUEEZE, "tune"),
-        _ => (DMG_SPRING, "spring"),
+        _ => (DMG_FOLD, "fold"),
     };
     if !blow(f, k, foe, dmg, how) {
         miss(f, k, foe, 1);
@@ -1257,7 +1268,7 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
     } else {
         screen_angle(hands[0].at, hands[1].at)
     };
-    let did = if plays { 2 } else { i64::from(fold != Fold::Round) };
+    let did = if plays { 2 } else { i64::from(springs) };
     f.ev(
         "acc_clap",
         k as i64,
@@ -1279,11 +1290,11 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
         t0,
         t1,
         kind,
-        springs: fold != Fold::Round,
+        springs,
         c,
         rocks,
     });
-    packet(f, k, c, kind == Kind::Lantern, if fold == Fold::Round { 4 } else { 7 });
+    packet(f, k, c, kind == Kind::Lantern, if springs { 7 } else { 4 });
 }
 
 /// He is a packet between its hands.
