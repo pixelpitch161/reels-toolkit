@@ -5,7 +5,9 @@
 //!
 //! Picture ([`loop_picture`], on the last 5 s and the first second; `mad` is the mean absolute RGB difference of
 //! two frames):
-//! - **seam**: the change from the last frame to frame 0 is at most 2.5 times a normal frame-to-frame change;
+//! - **seam**: the change from the last frame to frame 0 is at most 2.5 times a normal frame-to-frame change (in a
+//!   video that all but stands still, half a level is taken as normal, and a whole one once it is encoded:
+//!   [`LEAST_DRAWN`], [`LEAST_ENCODED`]);
 //! - **restart**: no one-off jump above 6 times normal in the last 5 s (jumps that recur at a similar size are
 //!   beat pulses, not a reset);
 //! - **repeat**: no frame of the last 5 s (its final second left out) already looks like frame 0.
@@ -22,6 +24,13 @@ use bf_core::py::py_max;
 pub const TAIL_S: f64 = 5.0;
 /// `HEAD_S`: the seconds after the start it looks at.
 pub const HEAD_S: f64 = 1.0;
+/// The least that is taken as a normal frame-to-frame change ([`mad`], in levels) in frames as they are drawn: the
+/// kit's.
+pub const LEAST_DRAWN: f64 = 0.5;
+/// The same in frames decoded from a finished video. The encoder makes the last frame and the first one a level or so
+/// unlike even where they are the very same picture (1.0 to 1.3 in a Bar Fight, whose end all but stands still), and
+/// that is no jump: one starts at 2.5 levels here.
+pub const LEAST_ENCODED: f64 = 1.0;
 /// The frames a second (`reelkit.config.FPS`).
 const FPS: usize = bf_picture::config::FPS as usize;
 
@@ -57,15 +66,16 @@ pub fn steps(tail: &[Rgb8], head: &[Rgb8]) -> Vec<f64> {
 /// The picture half of the loop check: `check_picture(tail, head, ..)`. `tail` holds the last frames of the
 /// video in order (the kit gives the last 5 s) and `head` its first (the first second), all of one size.
 ///
-/// Numbers: `seam`, `normal` (a normal step: the median of the steps, at least 0.5), `ratio` (seam / normal),
-/// `big_jumps` (steps above 4 times normal, in `tail` and `head`), `nearest_to_frame_0` (the smallest `mad` to
+/// Numbers: `seam`, `normal` (a normal step: the median of the steps, at least [`LEAST_DRAWN`]), `ratio` (seam /
+/// normal), `big_jumps` (steps above 4 times normal, in `tail` and `head`), `nearest_to_frame_0` (the smallest `mad` to
 /// frame 0 among the tail's frames before its last second) and `fails`.
 pub fn loop_picture(tail: &[Rgb8], head: &[Rgb8]) -> CheckResult {
-    loop_picture_at(tail, head, FPS)
+    loop_picture_at(tail, head, FPS, LEAST_DRAWN)
 }
 
-/// [`loop_picture`] for frames drawn at `fps` frames a second (30 or 60).
-pub fn loop_picture_at(tail: &[Rgb8], head: &[Rgb8], fps: usize) -> CheckResult {
+/// [`loop_picture`] for frames at `fps` frames a second (30 or 60), a normal step taken as `least` at the least
+/// ([`LEAST_DRAWN`], or [`LEAST_ENCODED`] for a finished video's).
+pub fn loop_picture_at(tail: &[Rgb8], head: &[Rgb8], fps: usize, least: f64) -> CheckResult {
     let fail = |text: &str| CheckResult::failed(PICTURE, format!("{PICTURE_TITLE}: {text}"));
     let (Some(last), Some(first)) = (tail.last(), head.first()) else {
         return fail(
@@ -84,8 +94,8 @@ pub fn loop_picture_at(tail: &[Rgb8], head: &[Rgb8], fps: usize) -> CheckResult 
         );
     }
     let steps = steps(tail, head);
-    // normal = max(float(np.median(steps)), 0.5); seam = mad(tail[-1], head[0])
-    let normal = py_max(median(&steps), 0.5);
+    // normal = max(float(np.median(steps)), 0.5), where `least` is the kit's 0.5; seam = mad(tail[-1], head[0])
+    let normal = py_max(median(&steps), least);
     let seam = mad(last, first);
     let r = seam / normal;
     let mut fails = 0usize;
@@ -295,6 +305,30 @@ mod tests {
         );
         // the seam, the jump into that frame and out of it, and the repeat
         assert_eq!(r.numbers["fails"], 4.0);
+    }
+
+    #[test]
+    fn a_still_video_has_its_least_normal_change() {
+        // nothing moves but the loop itself, by 2 levels: a jump in frames as they are drawn, no more than the
+        // encoder's own doing in a finished video. 3 levels are a jump there too
+        let still = |v: u8, n: usize| vec![grey(v); n];
+        for (fps, step, least, pass) in [
+            (30, 2, LEAST_DRAWN, false),
+            (60, 2, LEAST_DRAWN, false),
+            (30, 2, LEAST_ENCODED, true),
+            (60, 2, LEAST_ENCODED, true),
+            (30, 3, LEAST_ENCODED, false),
+            (60, 3, LEAST_ENCODED, false),
+        ] {
+            let r = loop_picture_at(&still(100 + step, 5 * fps), &still(100, fps), fps, least);
+            assert_eq!(r.numbers["normal"], least);
+            assert_eq!(
+                r.pass, pass,
+                "{step} levels at {fps}, {least} at the least: {}",
+                r.summary
+            );
+        }
+        assert!(!loop_picture(&still(102, 150), &still(100, 30)).pass);
     }
 
     #[test]

@@ -25,20 +25,36 @@ pub struct Reached {
 /// The mix `x` brought to `lufs` with its true peak at or under `peak` dB, and each of `stems` under the same
 /// gains. Silence is left alone.
 pub fn to_target(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64, peak: f64) -> Reached {
+    to_target_until(x, stems, lufs, peak, &|| false).expect("nobody asks it to stop")
+}
+
+/// [`to_target`] for work that can be cancelled: it asks `stop` before and after each time it measures the mix, which
+/// takes the longest, and once that says yes it gives `None`, with `x` and `stems` left as far as they had got. Asking
+/// changes no number.
+pub fn to_target_until(
+    x: &mut [[f64; 2]],
+    stems: &mut [&mut Vec<[f64; 2]>],
+    lufs: f64,
+    peak: f64,
+    stop: &dyn Fn() -> bool,
+) -> Option<Reached> {
     // the loudness and the true peak at once, on two threads (the same numbers as one after the other)
     let reached = |x: &[[f64; 2]]| {
+        if stop() {
+            return None;
+        }
         let (lufs, peak) = std::thread::scope(|s| {
             let peak = s.spawn(|| heard::true_peak(x));
             (heard::integrated(x), peak.join().expect("the true peak"))
         });
-        Reached {
+        (!stop()).then(|| Reached {
             lufs,
             true_peak: heard::db(peak),
-        }
+        })
     };
-    let mut now = reached(x);
+    let mut now = reached(x)?;
     if now.lufs <= -70.0 {
-        return now;
+        return Some(now);
     }
     let mut all = |x: &mut [[f64; 2]], curve: Option<&[f64]>, g: f64| {
         let one = |y: &mut [[f64; 2]]| {
@@ -69,15 +85,15 @@ pub fn to_target(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64
         if let Some(curve) = limit::curve(x, ceiling) {
             all(x, Some(&curve), 1.0);
         }
-        now = reached(x);
+        now = reached(x)?;
     }
     // Whatever the rounds left over the bar is taken off by a plain gain, which moves the true peak by exactly as
     // much (and the loudness by the same few hundredths of a dB).
     if now.true_peak > peak {
         all(x, None, heard::gain(peak - now.true_peak - 0.02));
-        now = reached(x);
+        now = reached(x)?;
     }
-    now
+    Some(now)
 }
 
 #[cfg(test)]
@@ -118,6 +134,31 @@ mod tests {
             );
             assert_eq!(r.lufs, heard::integrated(&x));
             assert_eq!(x, stem, "level {level}");
+        }
+    }
+
+    /// Asked before and after each time it measures the mix, the work ends at the look that says stop; asked and never
+    /// told so, it changes nothing.
+    #[test]
+    fn it_ends_at_the_look_that_says_stop() {
+        let mix = song(0.2);
+        let work = |last: usize| {
+            let (mut x, asked) = (mix.clone(), std::cell::Cell::new(0));
+            let reached = to_target_until(&mut x, &mut [], TARGET, PEAK, &|| {
+                asked.set(asked.get() + 1);
+                asked.get() >= last
+            });
+            (reached, asked.get(), x)
+        };
+        let (reached, looks, x) = work(usize::MAX);
+        let mut plain = mix.clone();
+        assert_eq!(reached, Some(to_target(&mut plain, &mut [], TARGET, PEAK)));
+        // measured, brought to the target, measured again
+        assert!(x == plain && looks >= 4, "{looks} looks");
+        for last in 1..=looks {
+            let (reached, asked, x) = work(last);
+            assert_eq!((reached, asked), (None, last), "it went on");
+            assert_eq!(x == mix, last <= 2, "after look {last}");
         }
     }
 

@@ -11,9 +11,10 @@
 //!   the last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
 //!   Starting the next job is the state's business: it sends one `RunJob` per job. A `RunJob` while another job
 //!   renders cancels the older one quietly (nothing more is sent for it).
-//! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once `run_job` has returned, so the
-//!   half-made video's temporary folder is already gone. `run_job` looks at the flag within about a second
-//!   everywhere except inside the soundtrack build (about 4 s), which runs to its end first.
+//! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once the render has returned, so the
+//!   half-made video's temporary folder is already gone. The render (`run_job` or `run_bar_job`) stops within about a
+//!   second everywhere, the sound's fixes and its band check included, except inside the soundtrack's build, which runs
+//!   to its end first (about 4 s in the Classic arrangement, several times that in the Composed one).
 //! - `CheckTools` looks for ffmpeg on a thread of its own: `Tools` with its version and where it came from
 //!   ("ffmpeg 9.0.2, comes with the app" or "ffmpeg 9.0.2, found on this PC"), or "ffmpeg was not found on this
 //!   PC.".

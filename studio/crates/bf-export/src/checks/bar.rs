@@ -190,7 +190,10 @@ fn pre_render_with(
     let m = pic.record();
     let (frames, (sounds, own)) = check_frames(draw_frame, pic.nf(), pic.fps(), workers, cancel, || {
         // the sound checks and then the match's own, beside the frames
-        Some((sound()?, in_turn(&[&|| hits_on_grid(m), &|| ko_in_window(m)], cancel)?))
+        Some((
+            sound()?,
+            in_turn(&[&|| Some(hits_on_grid(m)), &|| Some(ko_in_window(m))], cancel)?,
+        ))
     })?;
     let [levels_r, band_r, loudness_r, loop_audio_r] = sounds;
     let mut results = vec![

@@ -8,7 +8,7 @@
 //! | `mp4_streams` | exactly one h264 video stream, 1080 x 1920 at the render's frame rate, and one aac stream, 48 kHz stereo |
 //! | `mp4_keyframes` | the first and the last frame shown are keyframes (the loop seam decodes cleanly) |
 //! | `mp4_length` | the frames decoded are the frames rendered, and the sound is the whole soundtrack (2,928,640 samples) |
-//! | `mp4_loop_picture` | [`crate::checks::loop_picture`] on the decoded last 5 s and first second |
+//! | `mp4_loop_picture` | [`crate::checks::loop_picture`] on the decoded last 5 s and first second, with the encoder's own noise allowed for ([`LEAST_ENCODED`]) |
 //! | `mp4_loop_audio` | [`crate::checks::loop_audio`] on the decoded sound (mono, 16 bit, as the kit decodes it) |
 //!
 //! The decoded frames are scaled back to 360 x 640 with `flags=area`, as the kit does. Every name starts with
@@ -28,8 +28,7 @@ use bf_picture::Rgb8;
 use bf_picture::config::{FPS, H, NF, UP, W};
 use bf_sound::NA;
 
-use crate::checks::loopcheck::loop_picture_at;
-use crate::checks::loopcheck::{HEAD_S, TAIL_S};
+use crate::checks::loopcheck::{HEAD_S, LEAST_ENCODED, TAIL_S, loop_picture_at};
 use crate::checks::{CheckResult, loop_audio};
 use crate::encode::{Ffmpeg, Tail, end, ended, run_tool, spawn};
 
@@ -76,10 +75,7 @@ pub(crate) fn verify_until(
     out.push(length(&picture, &sound, nf, fps));
     if whole {
         out.push(match &picture {
-            Ok(p) => {
-                let tail: Vec<Rgb8> = p.tail.iter().cloned().collect();
-                renamed("mp4_loop_picture", loop_picture_at(&tail, &p.head, fps as usize))
-            }
+            Ok(p) => loop_picture(p, fps),
             Err(why) => unreadable("mp4_loop_picture", "Loop point of the finished video (picture)", why),
         });
         out.push(match &sound {
@@ -416,6 +412,14 @@ fn decode_sound(ff: &Ffmpeg, mp4: &Path, cancel: &AtomicBool) -> Result<Vec<[f64
         .collect())
 }
 
+/// The picture's loop check on what was decoded of a finished video at `fps`: what the encoder does to a picture that
+/// stands still over the loop is no jump ([`LEAST_ENCODED`]).
+fn loop_picture(p: &Picture, fps: u32) -> CheckResult {
+    let tail: Vec<Rgb8> = p.tail.iter().cloned().collect();
+    let r = loop_picture_at(&tail, &p.head, fps as usize, LEAST_ENCODED);
+    renamed("mp4_loop_picture", r)
+}
+
 fn length(
     picture: &Result<Picture, String>,
     sound: &Result<Vec<[f64; 2]>, String>,
@@ -514,6 +518,48 @@ mod tests {
             for words in ["not saved", "render it again"] {
                 assert!(!r.summary.contains(words), "{}: {}", r.name, r.summary);
             }
+        }
+    }
+
+    /// What is decoded of a finished video at `fps` whose end and start hold one still picture, the end `jump` levels
+    /// brighter: the encoder has every fortieth sample a level off, others in each frame, and the end's samples off the
+    /// start's by `noise` levels on average, to either side.
+    fn still(fps: u32, noise: f64, jump: f64) -> Picture {
+        let frame = |f: u32, end: bool| {
+            let sample = |i: u32| {
+                let flickers = f64::from(u8::from(i % 40 == f % 40));
+                // 3 levels off, as often as makes the average, spread over the picture
+                let off = match i * 7919 % 10_000 {
+                    k if f64::from(k) >= noise / 3.0 * 10_000.0 => 0.0,
+                    k => 6.0 * f64::from(k % 2) - 3.0,
+                };
+                (120.0 + flickers + if end { off + jump } else { 0.0 }) as u8
+            };
+            Rgb8::from_vec(40, 40, 3, (0..40 * 40 * 3).map(sample).collect())
+        };
+        Picture {
+            frames: 61 * fps as usize,
+            head: (0..fps).map(|f| frame(f, false)).collect(),
+            tail: (0..5 * fps).map(|f| frame(f, true)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_still_ending_passes_the_loop_check_and_a_jump_does_not() {
+        // a Bar Fight ends on a card that all but stands still, so what the encoder leaves over the loop is many times
+        // what changes from frame to frame. As much as it leaves of the sample (1.1 levels at 30 frames a second, 1.26
+        // at 60) is no jump; a real one of 3 levels is
+        for (fps, noise) in [(30, 1.1), (60, 1.26)] {
+            let r = loop_picture(&still(fps, noise, 0.0), fps);
+            assert!((r.numbers["seam"] - noise).abs() < 0.06, "at {fps}: {:?}", r.numbers);
+            assert!(r.pass && r.name == "mp4_loop_picture", "at {fps}: {}", r.summary);
+            let r = loop_picture(&still(fps, noise, 3.0), fps);
+            assert!(
+                !r.pass && r.summary.contains("from the last frame to the first"),
+                "at {fps}: {} {:?}",
+                r.summary,
+                r.numbers
+            );
         }
     }
 
