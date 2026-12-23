@@ -883,6 +883,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
+    /// behind the Main Event's health signs, not before them.
+    fn paints_hall(&self) -> bool {
+        false
+    }
+
     /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`
     /// frame. The reworked UKULELE: a sea all round.
     fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {}

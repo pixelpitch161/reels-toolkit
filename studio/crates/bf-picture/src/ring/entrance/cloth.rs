@@ -4,7 +4,7 @@
 //! Some fighters' panels are plain. Their cloth gets a weave of its own: slanted stripes with the instrument sewn on.
 
 use super::mood::{Cut, Look};
-use super::px::{self, Area, Px, bayer, clamp01, mixc, mul, outline, paint, put, rnd, sprite, tone};
+use super::px::{self, Area, Px, bayer, clamp01, mul, outline, paint, put, rnd, sprite, tone};
 use crate::config::{H, W};
 use crate::img::{Img, RgbF};
 use bf_core::dmath;
@@ -405,11 +405,6 @@ pub(super) fn plate(dye: Dye<'_>, (light, tint): (Px, Px), k: usize, txt: &str, 
         px::paste_mid(&mut a, ball, f64::from(cx), f64::from(h) / 2.0 + 1.0 - ball.h as f64 / 2.0);
     }
     a
-}
-
-/// The colour between a fighter's light and white that a lamp on its carpet has.
-pub(super) fn pale(c: Px) -> Px {
-    mixc(c, [255, 250, 240], 0.45)
 }
 
 #[cfg(test)]

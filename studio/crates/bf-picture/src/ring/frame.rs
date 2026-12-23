@@ -322,17 +322,26 @@ impl Picture {
             p.skirt(&mut fr, &cam, &l);
         }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
+        p.signs_behind(&mut fr.pil, t, &fs);
         // ---------------- canvas: per pixel
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         // (an arena) what the fighters' effects do to its floor (`floor_fx`); never in the original arena
         let lights_base = p.venue.as_ref().map(|_| p.lights_base(t, &cam));
         let mut floor_fx = lights_base.as_ref().map(FloorFx::new);
         p.canvas(&fc, &fs, axis, &mut arr, &mut depth, floor_fx.as_mut());
+        // (the Main Event) what the fighters put before its signs, which are drawn on the finished picture
+        let mut front = p.entrance.as_ref().map(|_| entrance::front::Front::new());
         // lines on the canvas
         let before = floor_fx.as_ref().map(|_| arr.clone());
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
-                look.canvas_overlay(p, &fc, &mut arr);
+                if let Some(x) = front.as_mut().filter(|_| !look.paints_hall()) {
+                    x.before(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                    look.canvas_overlay(p, &fc, &mut arr);
+                    x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                } else {
+                    look.canvas_overlay(p, &fc, &mut arr);
+                }
             }
         }
         if let (Some(x), Some(b)) = (floor_fx.as_mut(), &before) {
@@ -346,6 +355,9 @@ impl Picture {
         p.draw_post(&mut fr, &cam, &l, BACK, t);
         p.draw_rope_side(&mut fr, &cam, &l, t, 2);
         p.draw_rope_side(&mut fr, &cam, &l, t, 3);
+        if let Some(x) = &mut front {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+        }
         // ---------------- balls, the fighters' items, posts (painter by depth)
         let mut items: Vec<(f64, Item)> = Vec::new();
         // a late ball and its look's items_ball are drawn after the front ropes (opt-in `ball_late`)
@@ -446,6 +458,9 @@ impl Picture {
         }
         // the countdown's spot in the ring
         let cs = cam.wp(&[super::hud::COUNT_AT])[0];
+        if let Some(x) = &mut front {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+        }
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -631,6 +646,9 @@ impl Picture {
         if p.bold {
             p.bold_spotlight(&mut img, t, &drawn);
         }
+        if let Some(x) = &mut front {
+            x.before(|i| img.at(i));
+        }
         // crisp status overlays (after the grade)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
@@ -654,22 +672,31 @@ impl Picture {
             // (bold hit effects) the hits' numbers, over every mark
             p.bold_hits_over(&mut img, &cam, t);
         }
+        if let Some(x) = &mut front {
+            x.after(|i| img.at(i));
+        }
         stage!(Stage::PostFx, StagePic::from(&img), None);
         let mut out = img.to_bytes();
         drop(img);
         let mut log = DrawLog::new();
+        if let Some(x) = &mut front {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // the looks' overlays on the bytes (opt-in `after_post`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
                 look.after_post(p, &mut out, &mut log, &fc, &drawn);
             }
         }
+        if let Some(x) = &mut front {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
         p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
-        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed, front.as_ref());
         // the looks' overlays over all of that (opt-in `over_ui`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {

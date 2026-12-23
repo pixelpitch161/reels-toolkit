@@ -745,7 +745,7 @@ impl Card {
         }
         let u = t - g.title[1];
         let z = back_out(clamp01(u / 0.14), 2.2) * out;
-        if u >= 0.0 && z > 0.05 {
+        if u >= 0.0 && z > 0.25 {
             let (art, at) = &self.middle;
             let a = if (z - 1.0).abs() < 1e-9 { art.clone() } else { scaled(art, z, z) };
             let (x, y) = (at.0 + dx - a.w as f64 / 2.0, at.1 + dy - a.h as f64 / 2.0);

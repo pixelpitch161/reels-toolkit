@@ -849,8 +849,8 @@ pub(super) fn garlands(img: &mut Img<u8>, t: f64, (dx, dy): (i32, i32)) {
     }
 }
 
-/// The lamps along the edge of the winter hall's roofs.
-pub(super) fn roof_lamps(img: &mut Img<u8>, t: f64) {
+/// The lamps along the edge of the winter hall's roofs; `shifts`: how far each fighter's sign has jumped.
+pub(super) fn roof_lamps(img: &mut Img<u8>, t: f64, shifts: [(i32, i32); 2]) {
     let turn = (t * 3.0).floor() as i64;
     for k in 0..2_i64 {
         for (j, x) in (10..164).step_by(11).enumerate() {
@@ -858,7 +858,9 @@ pub(super) fn roof_lamps(img: &mut Img<u8>, t: f64) {
             let s = dmath::sin(j as f64 * 1.57);
             let y = (96.5 + rise(f64::from(x)) + 1.5 * s * s).round() as i32;
             let on = if (j + turn) % 3 != 0 { 1.0 } else { 0.5 };
-            bulb(img, if k == 0 { x } else { WI - 1 - x }, y, 2.0, LAMPS[((j + k) % 4) as usize], on);
+            let (dx, dy) = shifts[k as usize];
+            let x = if k == 0 { x } else { WI - 1 - x };
+            bulb(img, x + dx, y + dy, 2.0, LAMPS[((j + k) % 4) as usize], on);
         }
     }
 }

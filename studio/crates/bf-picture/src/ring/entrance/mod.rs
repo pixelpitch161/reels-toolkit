@@ -3,9 +3,9 @@
 //! their half burns brighter while they are ahead.
 //!
 //! The camera of this arena stands still ([`home`]), so everything that does not move is painted once for a fight.
-#![allow(dead_code)]
 
 mod cloth;
+pub(super) mod front;
 mod gates;
 mod hall;
 mod letters;
@@ -96,12 +96,11 @@ pub(super) fn print(mood: Mood, sx: f64, sz: f64) -> V3 {
     hall::print(Look::of(mood), sx, sz)
 }
 
-/// A fighter's special: when, whose, its name.
-#[derive(Clone, Debug)]
+/// A fighter's special: when, and whose.
+#[derive(Clone, Copy, Debug)]
 struct Move {
     t: f64,
     k: usize,
-    name: String,
 }
 
 /// How long a special lights its fighter's half up.
@@ -178,13 +177,7 @@ impl Entrance {
         let kit = kit(v.mood, card, &p.names, p.col, p.win);
         let hall = Hall::new(&kit);
         let canvas = canvas_seen(&kit);
-        let moves = (p.status.iter())
-            .map(|(t, k, name)| Move {
-                t: *t,
-                k: *k,
-                name: name.clone(),
-            })
-            .collect();
+        let moves = p.status.iter().map(|(t, k, _)| Move { t: *t, k: *k }).collect();
         let drops = drops(p, &kit, card);
         // the first one who asked stands on the side of the fighter they back
         let fx = p.opening.as_ref();
@@ -242,6 +235,9 @@ impl Entrance {
             let own = |img: &mut Rgb8, part, at: &crate::ui::HudSide<'_>| p.looks[1 - k].foe_hud(p, img, part, at, t);
             signs::sign(&self.kit, self.hall.signs(), k, &says, img, log, &own)
         });
+        if self.kit.look.gate == mood::Gate::Gala {
+            gates::roof_lamps(img, t, shifts);
+        }
         Hud {
             top: signs::FACE.0,
             bars: [0, 1].map(|k| {
@@ -262,8 +258,9 @@ impl Entrance {
     pub(super) fn big(&self, p: &PictureCtx, img: &mut Rgb8, log: &mut DrawLog, t: f64, gap: &dyn Fn(&str) -> Option<usize>) {
         let g = &p.show.grid;
         let ko = t - p.t_ko;
-        if ko >= 0.0 && t < g.t_glide + 0.6 && !p.looks[p.win].own_confetti() {
-            show::confetti(&self.kit, img, ko - 0.35, g.t_glide - p.t_ko - 0.9);
+        if ko >= 0.0 && t < g.t_glide + 0.6 {
+            let paper = !p.looks[p.win].own_confetti();
+            show::confetti(&self.kit, img, ko - 0.35, g.t_glide - p.t_ko - 0.9, paper);
         }
         self.words.draw(&self.kit, img, log, g, (t, ko), gap);
         let at = |caps: &[bf_core::show::Cap]| caps.first().map(|c| c.t0);
@@ -418,7 +415,6 @@ impl Entrance {
             beat: g.beat,
             ko,
             glide: t - g.t_glide,
-            fight: g.t_fight <= t && ko < 0.0,
             early: t < g.t_fight,
             lead,
             hit,

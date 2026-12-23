@@ -442,8 +442,60 @@ impl PictureCtx {
         self.looks.iter().any(|l| l.hides_hp(self, k, t))
     }
 
+    /// What the fight HUD says about the two fighters at `t`.
+    fn hud_fighters(&self, t: f64, fs: &[BallState; 2]) -> [Fighter; 2] {
+        let g = &self.show.grid;
+        std::array::from_fn(|k| {
+            let hp_lag = self.hp_at(k, py_max(0.0, t - 0.45));
+            let (status, status_k) = self.status(k, t);
+            let mut fl = 0.0;
+            for i in self.events_between(t - 0.12, t, &["hit"]) {
+                let e = &self.rec.events[i];
+                let how = e.s(7);
+                let quiet = owner(e).is_some_and(|a| self.looks[a].quiet_hits().contains(&how));
+                if e.i(3) == k as i64 && how != "key" && !quiet {
+                    fl = py_max(fl, 1.0 - (t - e.t) / 0.12);
+                }
+            }
+            let hp = self.hp_at(k, t);
+            Fighter {
+                name: self.looks[k]
+                    .hud_alias(self, t)
+                    .unwrap_or_else(|| crate::names::hud(&self.names[k]))
+                    .to_string(),
+                color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
+                hp,
+                hp_max: 100.0,
+                trail: Some(py_max(hp, hp_lag)),
+                level: if g.t_fight <= t {
+                    fs[k].level.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+                } else {
+                    1
+                },
+                max_level: 3,
+                status,
+                status_k,
+                flash: fl,
+                ko: k == self.lose && self.t_ko <= t && t < g.t_glide,
+                win: k == self.win && self.t_ko + 1.3 <= t && t < g.t_glide,
+                t,
+            }
+        })
+    }
+
+    /// (the Main Event) The signs with what they say, in the hall itself: where something stands before the finished ones,
+    /// what shows through it is this.
+    pub(super) fn signs_behind(&self, img: &mut Rgb8, t: f64, fs: &[BallState; 2]) {
+        if let Some(e) = &self.entrance {
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            e.signs(self, img, &mut DrawLog::new(), t, &self.hud_fighters(t, fs), [&rows[0], &rows[1]]);
+        }
+    }
+
     /// The HP numbers in the balls, the fight HUD with the ability list, and the six caption calls, in
     /// `render`'s order. `card_closed`: the title card covers the frame, so the numbers and the HUD are left out.
+    /// `front`: what stands before the Main Event's signs.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_ui(
         &self,
         img: &mut Rgb8,
@@ -452,6 +504,7 @@ impl PictureCtx {
         fs: &[BallState; 2],
         drawn: &[DrawnBall],
         card_closed: bool,
+        front: Option<&super::entrance::front::Front>,
     ) {
         let g = &self.show.grid;
         if let Some(e) = &self.entrance {
@@ -487,47 +540,14 @@ impl PictureCtx {
                 }
             }
         }
-        let hud: [Fighter; 2] = std::array::from_fn(|k| {
-            let hp_lag = self.hp_at(k, py_max(0.0, t - 0.45));
-            let (status, status_k) = self.status(k, t);
-            let mut fl = 0.0;
-            for i in self.events_between(t - 0.12, t, &["hit"]) {
-                let e = &self.rec.events[i];
-                let how = e.s(7);
-                let quiet = owner(e).is_some_and(|a| self.looks[a].quiet_hits().contains(&how));
-                if e.i(3) == k as i64 && how != "key" && !quiet {
-                    fl = py_max(fl, 1.0 - (t - e.t) / 0.12);
-                }
-            }
-            let hp = self.hp_at(k, t);
-            Fighter {
-                name: self.looks[k]
-                    .hud_alias(self, t)
-                    .unwrap_or_else(|| crate::names::hud(&self.names[k]))
-                    .to_string(),
-                color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
-                hp,
-                hp_max: 100.0,
-                trail: Some(py_max(hp, hp_lag)),
-                level: if g.t_fight <= t {
-                    fs[k].level.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
-                } else {
-                    1
-                },
-                max_level: 3,
-                status,
-                status_k,
-                flash: fl,
-                ko: k == self.lose && self.t_ko <= t && t < g.t_glide,
-                win: k == self.win && self.t_ko + 1.3 <= t && t < g.t_glide,
-                t,
-            }
-        });
+        let hud = self.hud_fighters(t, fs);
         if let Some(e) = self.entrance.as_deref().filter(|_| !card_closed) {
             // the Main Event's health stands on the signs over the entrances
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            let before = front.map_or_else(Vec::new, |f| f.take(img));
             let drawn = e.signs(self, img, log, t, &hud, [&rows[0], &rows[1]]);
             self.hud_marks(img, &drawn, t);
+            super::entrance::front::lay(img, &before);
         } else if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
             let drawn = ui::fight_hud_with(

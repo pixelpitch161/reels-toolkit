@@ -223,8 +223,8 @@ pub(super) fn fountain(kit: &Kit, img: &mut Rgb8, j: &Jet) {
 }
 
 /// What comes down for the winner: small pieces that turn, and long streamers. `d`: seconds since it began; nothing new
-/// comes down after `until`.
-pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64) {
+/// comes down after `until`. `paper`: with the small pieces (a winner may have its own).
+pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: bool) {
     if d < 0.0 {
         return;
     }
@@ -238,7 +238,7 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64) {
         Fall::Silver => [[248, 252, 255], [182, 206, 232], [130, 164, 204], light, own],
         Fall::Tape => [[250, 242, 220], [232, 214, 180], light, own, [206, 48, 44]],
     };
-    for i in 0..1000 {
+    for i in 0..if paper { 1000 } else { 0 } {
         let r = |q: i64| rnd([5, i, q]);
         let long = 2.6 + 2.2 * r(1);
         let born = if r(5) < 0.4 { r(0) * 1.1 } else { r(0) * 4.6 };

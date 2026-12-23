@@ -97,7 +97,6 @@ pub(super) struct Now {
     pub ko: f64,
     /// Seconds since the ring is put back for the next round, below 0 before it.
     pub glide: f64,
-    pub fight: bool,
     /// Before FIGHT!.
     pub early: bool,
     /// How far the first fighter is ahead, -1 to 1.

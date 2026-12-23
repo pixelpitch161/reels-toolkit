@@ -31,7 +31,6 @@ pub mod shards;
 pub mod state;
 pub mod venue;
 pub mod venue_draw;
-pub mod venue_main;
 
 #[cfg(test)]
 mod tests;
