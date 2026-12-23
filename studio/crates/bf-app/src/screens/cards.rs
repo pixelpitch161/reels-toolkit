@@ -6,8 +6,9 @@
 //! wraps when they do not fit, and the cards start under it. The cards are two to a row when the panel is 640 wide
 //! or more, else one. A card shows its three frames (grey boxes while they are drawn, none when they failed),
 //! "{Winner} wins by {hp} HP · K.O. {m:ss.s}" ("· K.O. turn {n}" in a Bar Fight; a Stage Dive's own words,
-//! "FLUTES win with 2 left · K.O. 0:50.8"), its story tags, its ribbon on the pair's scale (a Bar Fight's or a Stage
-//! Dive's turn strip) and a star; the tag chips are its game's (`story::tags_for`). A click
+//! "FLUTES win with 2 left · K.O. 0:50.8"), its story tags (`story::telling`; each whole or not at all) with its lead
+//! changes at the right, its ribbon on the pair's scale (a Bar Fight's or a Stage Dive's turn strip) as wide as its frames,
+//! and a star; the tag chips are its game's (`story::tags_for`). A click
 //! selects it (its take loads, `SelectSeed`); Enter and S are the desk's keys (`screens::desk::keys`). Each frame the
 //! panel pushes `CardsShown` with the seeds on screen when one of them has no pictures asked for yet, so only the
 //! cards in view are drawn. Before the search starts the panel says what it waits for: the balance, the owner
@@ -27,8 +28,8 @@ use crate::model::take::CardPics;
 use crate::screens::match_sheet;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
-    FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, PANEL, RADIUS, RAISED, SELECTED, TEXT, TEXT_STRONG, body, section,
-    small, strong, value as mono,
+    CONTROL_H, FAINT, GROUND, HOVER, LINE, LINE_SOFT, MUTED, PANEL, RADIUS, RAISED, SELECTED, TEXT, TEXT_STRONG, body,
+    section, small, strong, value as mono,
 };
 use crate::widgets::buttons;
 use crate::widgets::chips::picture;
@@ -47,15 +48,17 @@ pub const TWO_COLUMNS_FROM: f32 = 640.0;
 const CARD_PAD: f32 = 8.0;
 const FRAME_GAP: f32 = 4.0;
 const LINE_GAP: f32 = 6.0;
-/// A tag's height and padding; the star's size.
+/// A tag's height and padding, the gap between two and before the words at the line's right; the star's size.
 const TAG_H: f32 = 20.0;
 const TAG_PAD: f32 = 6.0;
+const TAG_GAP: f32 = 4.0;
+const FACTS_GAP: f32 = 8.0;
 const STAR: f32 = 18.0;
-/// A card's lines under its frames: the result, the tags, the ribbon (28) and the gaps.
-const LINES_H: f32 = 18.0 + LINE_GAP + TAG_H + LINE_GAP + 28.0;
-/// What the result's and the tags' lines take more than that (a line is `CONTROL_H` tall): without it the card ends before
-/// its strip does. Only Stage Dive's cards have it; the others stay as they are.
-const LINES_MORE: f32 = 16.0;
+/// The ribbon's or the turn strip's height.
+const STRIP_H: f32 = 28.0;
+/// A card's lines under its frames: the result and the tags (a line is `CONTROL_H` tall), the ribbon and the gaps. With
+/// less the card ends before its strip does.
+const LINES_H: f32 = CONTROL_H + LINE_GAP + CONTROL_H + LINE_GAP + STRIP_H;
 
 /// While the pair is balanced, before the search starts.
 pub const BALANCING: &str = "Balancing, then the search starts";
@@ -178,7 +181,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .max_rect(header)
             .layout(Layout::left_to_right(Align::Center).with_main_wrap(true)),
     );
-    header_row(&mut c, vm, out);
+    let all: Vec<&StoryView> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
+    let (counts, all) = (story::tag_counts(vm.draft.game, &all), all.len());
+    header_row(&mut c, vm, &counts, all, out);
     let header_bottom = (c.min_rect().max.y + HEADER_PAD_Y).max(full.min.y + HEADER_H);
     ui.painter()
         .hline(full.x_range(), header_bottom - 0.5, Stroke::new(1.0, LINE_SOFT));
@@ -191,6 +196,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     );
     c.set_clip_rect(list.intersect(ui.clip_rect()));
     let (fits, outside) = shown(vm);
+    let rare = Rare { counts, all };
     let before_the_search = vm.shortlist.state == SearchState::Idle && vm.shortlist.rows.is_empty();
     if vm.balance.running.is_some() || before_the_search {
         let words = match &vm.fight_problem {
@@ -226,7 +232,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                 ui.add(Label::new(RichText::new(words).font(body()).color(MUTED)).selectable(false));
             });
         }
-        grid(ui, vm, &fits, columns, width, &mut on_screen, out);
+        grid(ui, vm, &fits, &rare, (columns, width), &mut on_screen, out);
         if !outside.is_empty() {
             ui.add_space(CARD_GAP);
             ui.horizontal(|ui| {
@@ -234,7 +240,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                 ui.add(Label::new(RichText::new(OUTSIDE).font(section()).color(TEXT)).selectable(false));
             });
             ui.add_space(CARD_GAP);
-            grid(ui, vm, &outside, columns, width, &mut on_screen, out);
+            grid(ui, vm, &outside, &rare, (columns, width), &mut on_screen, out);
         }
         ui.add_space(PAD);
     });
@@ -243,8 +249,15 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     }
 }
 
-/// "Fights", the count, Stop search or Keep searching, and the tag chips; the line wraps in a narrow panel.
-fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+/// How rare each tag is among the pair's fights that fit: how many have it, and how many there are ([`story::telling`]).
+struct Rare {
+    counts: Vec<(StoryTag, usize)>,
+    all: usize,
+}
+
+/// "Fights", the count, Stop search or Keep searching, and the tag chips (`counts`, of `all` that fit); the line wraps in a
+/// narrow panel.
+fn header_row(ui: &mut Ui, vm: &ViewModel, counts: &[(StoryTag, usize)], all: usize, out: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
     ui.add(Label::new(RichText::new("Fights").font(section()).color(TEXT)).selectable(false));
     let count = format!(
@@ -273,16 +286,14 @@ fn header_row(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         SearchState::Idle | SearchState::Full => {}
     }
     ui.add_space(6.0);
-    let fits: Vec<&StoryView> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
     let all_on = vm.desk.tag.is_none() && !vm.desk.starred_only;
-    if buttons::toggle(ui, &format!("All {}", fits.len()), all_on).clicked() {
+    if buttons::toggle(ui, &format!("All {all}"), all_on).clicked() {
         out.push(Action::TagFilter(None));
         if vm.desk.starred_only {
             out.push(Action::StarredOnly(false));
         }
     }
-    for &tag in story::tags_for(vm.draft.game) {
-        let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
+    for &(tag, n) in counts {
         let on = vm.desk.tag == Some(tag);
         if buttons::toggle(ui, &format!("{} {n}", chip_words(tag)), on).clicked() {
             out.push(Action::TagFilter(if on { None } else { Some(tag) }));
@@ -305,8 +316,8 @@ fn grid(
     ui: &mut Ui,
     vm: &ViewModel,
     rows: &[&StoryView],
-    columns: usize,
-    width: f32,
+    rare: &Rare,
+    (columns, width): (usize, f32),
     on_screen: &mut Vec<u64>,
     out: &mut Vec<Action>,
 ) {
@@ -315,12 +326,7 @@ fn grid(
         .max(60.0);
     let frame_w = ((card_w - 2.0 * CARD_PAD - 2.0 * FRAME_GAP) / 3.0).floor();
     let frame_h = (frame_w * 16.0 / 9.0).round();
-    let more = if vm.draft.game == Game::StageDive {
-        LINES_MORE
-    } else {
-        0.0
-    };
-    let card_h = 2.0 * CARD_PAD + frame_h + LINE_GAP + LINES_H + more;
+    let card_h = 2.0 * CARD_PAD + frame_h + LINE_GAP + LINES_H;
     for chunk in rows.chunks(columns) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = CARD_GAP;
@@ -329,7 +335,7 @@ fn grid(
                 let (rect, _) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::hover());
                 if ui.is_rect_visible(rect) {
                     on_screen.push(s.seed);
-                    card(ui, vm, s, rect, vec2(frame_w, frame_h), out);
+                    card(ui, vm, s, rare, rect, vec2(frame_w, frame_h), out);
                 }
             }
         });
@@ -338,7 +344,7 @@ fn grid(
 }
 
 /// One card in `rect`.
-fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec2, out: &mut Vec<Action>) {
+fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rare: &Rare, rect: Rect, frame: egui::Vec2, out: &mut Vec<Action>) {
     let names = vm.names();
     let chosen = vm.draft.seed == Some(s.seed);
     let response = ui.interact(rect, ui.scope_id().with(("card", s.seed)), Sense::click());
@@ -406,17 +412,11 @@ fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec
             }
         });
     });
-    // the tags
-    c.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for tag in story::tags(s) {
-            tag_chip(ui, tag.words());
-        }
-        let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
-        ui.add(Label::new(RichText::new(changes).font(small()).color(MUTED)).selectable(false));
-    });
+    // the tags and the lead changes
+    let w = inner.width();
+    let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
+    tags_line(&mut c, w, &story::telling(s, &rare.counts, rare.all), &changes);
     // the pair's ribbon, or a Bar Fight's or a Stage Dive's turn strip
-    let w = c.available_width();
     match s.game {
         Game::Boxing => ribbon::small(&mut c, s, vm.colors(), w, vm.ribbon),
         Game::BarFight | Game::StageDive => {
@@ -429,6 +429,33 @@ fn card(ui: &mut Ui, vm: &ViewModel, s: &StoryView, rect: Rect, frame: egui::Vec
     }
     if response.has_focus() {
         buttons::widget_ring(ui, rect, f32::from(RADIUS));
+    }
+}
+
+/// A line `width` wide of a card or a review tile: `facts` ("7 lead changes") at its right, and from its left those of
+/// `tags` that fit beside them, each whole or not at all. The line never grows: what comes under it is as wide as the card.
+pub(super) fn tags_line(ui: &mut Ui, width: f32, tags: &[StoryTag], facts: &str) {
+    let (line, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    let mut right = ui.new_child(
+        UiBuilder::new()
+            .id_salt("facts")
+            .max_rect(line)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    let facts = Label::new(RichText::new(facts).font(small()).color(MUTED)).selectable(false);
+    let room = Rect::from_min_max(line.min, pos2(right.add(facts).rect.min.x - FACTS_GAP, line.max.y));
+    let mut left = ui.new_child(
+        UiBuilder::new()
+            .id_salt("tags")
+            .max_rect(room)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    left.spacing_mut().item_spacing.x = TAG_GAP;
+    for tag in tags {
+        let galley = left.painter().layout_no_wrap(tag.words().to_owned(), small(), TEXT);
+        if left.cursor().min.x + galley.size().x + 2.0 * TAG_PAD <= room.max.x {
+            tag_chip(&mut left, tag.words());
+        }
     }
 }
 
@@ -482,6 +509,8 @@ fn star(ui: &mut Ui, seed: u64, on: bool) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use egui::{Color32, Context, Pos2, RawInput, Vec2};
+
     use super::*;
 
     #[test]
@@ -510,6 +539,89 @@ mod tests {
         assert_eq!(result_words(&s, &names), "Trumpet wins by 412 HP · K.O. 0:52.9");
         s.winner = None;
         assert_eq!(result_words(&s, &names), "No K.O.");
+    }
+
+    /// What `draw` paints in a window `size` big.
+    fn painted(size: Vec2, mut draw: impl FnMut(&mut Ui)) -> Vec<Shape> {
+        let ctx = Context::default();
+        crate::theme::install(&ctx);
+        let mut shapes = Vec::new();
+        // a few frames, so the fonts are loaded and the layout has settled
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                ..RawInput::default()
+            };
+            let mut full = ctx.run_ui(input, |ui| draw(ui));
+            full.textures_delta.clear();
+            shapes = full.shapes.into_iter().map(|s| s.shape).collect();
+        }
+        shapes
+    }
+
+    /// A card's turn strip stands inside the card in a narrow and a wide panel, and ends with the K.O. turn where the
+    /// card's frames end.
+    #[test]
+    fn a_bar_fights_ko_turn_stands_inside_its_card() {
+        let mut vm = crate::fixtures::recipe::cards();
+        vm.draft.game = Game::BarFight;
+        vm.shortlist.rows = vec![crate::seam::sample::bar_story(890)];
+        for panel in [300.0, 420.0, 640.0] {
+            let shapes = painted(vec2(panel, 1400.0), |ui| show(ui, &vm, &mut Vec::new()));
+            let filled = |colour: Color32| {
+                let of = move |s: &Shape| match s {
+                    Shape::Rect(r) if r.fill == colour => Some(r.rect),
+                    _ => None,
+                };
+                shapes.iter().filter_map(of).collect::<Vec<Rect>>()
+            };
+            let ko = filled(turn_strip::GOLD);
+            assert_eq!(ko.len(), 1, "{panel}: {ko:?}");
+            let cards = filled(GROUND);
+            let card = (cards.iter().find(|c| c.width() > 200.0 && c.contains(ko[0].center())))
+                .unwrap_or_else(|| panic!("{panel}: no card round {:?} in {cards:?}", ko[0]));
+            let inner = card.shrink(CARD_PAD);
+            assert!(
+                inner.expand(0.5).contains_rect(ko[0]),
+                "{panel}: {:?} in {inner:?}",
+                ko[0]
+            );
+            assert!(inner.max.x - ko[0].max.x < 2.0, "{panel}: {:?} in {inner:?}", ko[0]);
+        }
+    }
+
+    /// The line of tags keeps its width whatever it holds: with no tag, one, two and all of them, as wide as in panels of
+    /// 300, 420 and 640, nothing is drawn outside it, the lead changes are always there and no tag is cut.
+    #[test]
+    fn a_line_of_tags_never_grows() {
+        let all = story::tags_for(Game::BarFight);
+        for width in [252.0, 372.0, 290.0] {
+            for n in [0, 1, 2, all.len()] {
+                let mut line = Rect::NOTHING;
+                let shapes = painted(vec2(900.0, 100.0), |ui| {
+                    let drawn = ui.scope(|ui| tags_line(ui, width, &all[..n], "7 lead changes"));
+                    line = drawn.response.rect;
+                });
+                assert!(line.width() <= width, "{width}, {n} tags: the line grew to {line:?}");
+                let words: Vec<(String, Rect)> = (shapes.iter())
+                    .filter_map(|s| match s {
+                        Shape::Text(t) => Some((t.galley.text().to_string(), s.visual_bounding_rect())),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(words.iter().any(|(w, _)| w == "7 lead changes"), "{words:?}");
+                assert!(words.len() > n.min(1), "{width}, {n} tags: {words:?}");
+                for (w, at) in &words {
+                    assert!(w == "7 lead changes" || all.iter().any(|t| t.words() == w), "{w}");
+                    // (half a pixel for a letter's soft edge)
+                    let side = line.x_range().expand(0.5);
+                    assert!(
+                        side.contains(at.min.x) && side.contains(at.max.x),
+                        "{width}, {n} tags: {w} at {at:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// The sample Stage Dive with its facts changed.

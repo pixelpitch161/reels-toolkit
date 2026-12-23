@@ -246,6 +246,12 @@ pub const BAR_PHOTO_FINISH: f64 = 12.0;
 pub const STOMP: f64 = 275.0;
 /// Lead changes for back and forth.
 const BACK_AND_FORTH: u32 = 4;
+/// The most tags a Bar Fight's card shows, the share of its pair's fights over which a tag tells none of them apart, and
+/// how many fights that share is read from at least. Tried on 80 fights each of five pairs: 1 card in 3 to 2 in 3 without
+/// a tag, 1 in 80 to 1 in 5 with two.
+const MOST_TAGS: usize = 2;
+const COMMON: f64 = 0.4;
+const ENOUGH_FITS: usize = 10;
 /// Seconds before the K.O. the last lead change must come for a last-second swing.
 const LAST_SECOND: f32 = 3.0;
 /// Seconds a Bar Fight's highlight moment starts before a turn's first hit and ends after the turn's end.
@@ -258,6 +264,37 @@ const EPS: f32 = 1e-4;
 /// The tags `s` earns, in [`tags_for`]'s order for its game.
 pub fn tags(s: &StoryView) -> Vec<StoryTag> {
     tags_for(s.game).iter().copied().filter(|&tag| earns(s, tag)).collect()
+}
+
+/// How many of `fits` earn each tag of `game`, in [`tags_for`]'s order: what the cards' chips count and what
+/// [`telling`] reads.
+pub fn tag_counts(game: Game, fits: &[&StoryView]) -> Vec<(StoryTag, usize)> {
+    let mut counts: Vec<(StoryTag, usize)> = tags_for(game).iter().map(|&tag| (tag, 0)).collect();
+    for tag in fits.iter().flat_map(|s| tags(s)) {
+        if let Some(count) = counts.iter_mut().find(|c| c.0 == tag) {
+            count.1 += 1;
+        }
+    }
+    counts
+}
+
+/// The tags of `s` that its card or its review tile shows. Boxing's and a Stage Dive's are all it earns. A Bar Fight's are
+/// the ones that set it apart among the pair's `fits` fights that fit, `counts` of which earn each: the rarest first, at
+/// most [`MOST_TAGS`], and none that more than [`COMMON`] of them have (nine in ten fights of one pair end with the last ball
+/// standing). With no counts (the review wall knows three fights of a pair) the first of its tags.
+pub fn telling(s: &StoryView, counts: &[(StoryTag, usize)], fits: usize) -> Vec<StoryTag> {
+    let mut own = tags(s);
+    if s.game != Game::BarFight {
+        return own;
+    }
+    let count = |tag: StoryTag| counts.iter().find(|c| c.0 == tag).map_or(0, |c| c.1);
+    if fits >= ENOUGH_FITS {
+        own.retain(|&tag| count(tag) as f64 <= COMMON * fits as f64);
+    }
+    // (a stable sort: tags as rare as each other keep their order)
+    own.sort_by_key(|&tag| count(tag));
+    own.truncate(MOST_TAGS);
+    own
 }
 
 /// Whether `s` earns `tag`. Bar Fight's own five are read off its turns, so a boxing fight (no turns) never earns them;
@@ -941,6 +978,37 @@ mod tests {
         s.turns[10].through_hole = true;
         s.winner_hp = 600.0;
         assert!(tags(&s).is_empty(), "{:?}", tags(&s));
+    }
+
+    /// A Bar Fight's card says what sets its fight apart: the rarest of its tags first, two at most, and none that most of
+    /// the pair's fights have. The other games' cards say all of theirs.
+    #[test]
+    fn a_bar_fights_card_shows_its_rarest_tags() {
+        use StoryTag::{BackAndForth, Comeback, LastBallStanding, PhotoFinish};
+        let mut s = bar_view();
+        s.lead[0].1 = -12.0;
+        s.winner_hp = BAR_PHOTO_FINISH;
+        s.lead_changes = 4;
+        s.turns[9].pops = 1;
+        assert_eq!(tags(&s), [Comeback, PhotoFinish, BackAndForth, LastBallStanding]);
+        let counted = tag_counts(Game::BarFight, &[&s, &bar_view()]);
+        assert_eq!(counted.iter().map(|c| c.0).collect::<Vec<_>>(), BAR_TAGS);
+        let earned: Vec<StoryTag> = counted.iter().filter(|c| c.1 == 1).map(|c| c.0).collect();
+        assert_eq!((earned, counted.iter().map(|c| c.1).sum::<usize>()), (tags(&s), 4));
+
+        let own = tags(&s);
+        let counts = |n: [usize; 4]| -> Vec<(StoryTag, usize)> { own.iter().copied().zip(n).collect() };
+        assert_eq!(telling(&s, &counts([30, 9, 12, 90]), 100), [PhotoFinish, BackAndForth]);
+        // four in ten have it: it still tells; one more and it does not
+        assert_eq!(telling(&s, &counts([41, 90, 40, 90]), 100), [BackAndForth]);
+        // among fewer than ten fights a share says nothing yet
+        assert_eq!(telling(&s, &counts([9, 8, 7, 9]), 9), [BackAndForth, PhotoFinish]);
+        // the review wall has no counts: the first two
+        assert_eq!(telling(&s, &[], 0), [Comeback, PhotoFinish]);
+        // as rare as each other: their own order
+        assert_eq!(telling(&s, &counts([5, 5, 5, 5]), 100), [Comeback, PhotoFinish]);
+        s.game = Game::Boxing;
+        assert_eq!(telling(&s, &counts([90, 90, 90, 90]), 100), tags(&s));
     }
 
     #[test]

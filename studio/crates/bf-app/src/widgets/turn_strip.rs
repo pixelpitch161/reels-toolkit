@@ -12,7 +12,9 @@
 //! outline. On the timeline a dot in the colour of each fighter it hit stands at the foot of the block.
 //!
 //! It is 61 tall on the timeline's Story lane (drawn there with [`paint`], where the timeline's scrub owns the input)
-//! and 28 tall on a fight card and a review tile ([`small`], which takes no input), with smaller stars and rings.
+//! and 28 tall on a fight card and a review tile ([`small`], which takes no input), with smaller stars and rings. There a
+//! Bar Fight's turns fill the whole width, from the first one's aim to the end of the K.O. turn: nothing comes after it, and
+//! on the 61 s of the video a sixth of a narrow card would stand empty.
 //!
 //! As the ribbon, it never panics and never paints outside its rect, whatever story it is handed: a turn whose time
 //! is not a finite number above zero is left out, a damage that is not a finite number counts as none, a block that
@@ -24,6 +26,7 @@ use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos
 use bf_core::fightfile::Game;
 use bf_dive::kit::Slot;
 use bf_dive::record::Play;
+use bf_story::TurnMark;
 
 use crate::model::roster::Roster;
 use crate::model::story::{StoryView, Told, turn_bar};
@@ -104,24 +107,26 @@ fn usable(rect: Rect) -> bool {
     rect.is_finite() && size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0
 }
 
-/// Where a strip's blocks stand: the strip's rect, the sizes of its marks and the room over the tallest block (with that
-/// under it).
+/// Where a strip's blocks stand: the strip's rect, from when to when it runs (seconds of the video), the sizes of its marks
+/// and the room over the tallest block (with that under it).
 #[derive(Clone, Copy)]
 struct Strip {
     rect: Rect,
+    span: (f32, f32),
     size: Size,
     room: f32,
 }
 
 impl Strip {
-    /// From when to when, in seconds, as the block's sides; `None` outside the video.
+    /// From when to when, in seconds, as the block's sides; `None` outside the strip's span.
     fn sides(self, from: f32, to: f32) -> Option<(f32, f32)> {
-        let (from, to) = (from.max(0.0), to.min(DUR));
-        if !(from < DUR && to > from) {
+        let (start, end) = self.span;
+        let (from, to) = (from.max(start), to.min(end));
+        if !(from < end && to > from) {
             return None;
         }
         let rect = self.rect;
-        let x = |t: f32| x_of(t, rect.min.x, rect.width());
+        let x = |t: f32| rect.min.x + (t - start) / (end - start) * rect.width();
         let (left, right) = (x(from) + GAP, (x(to) - GAP).max(x(from) + GAP + 1.0));
         Some((left.clamp(rect.min.x, rect.max.x), right.clamp(rect.min.x, rect.max.x)))
     }
@@ -167,11 +172,29 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: &[Color32], size: Size) -> 
         return Vec::new();
     }
     let room = if story.dive.is_some() { STAR_ROOM } else { ROOM };
-    let strip = Strip { rect, size, room };
+    let span = span_of(story, size);
+    let strip = Strip { rect, span, size, room };
     match (story.game, &story.dive) {
         (Game::StageDive, Some(told)) => dive_blocks(told, strip, colors),
         (Game::StageDive, None) => Vec::new(),
         _ => bar_blocks(story, strip, colors),
+    }
+}
+
+/// From when to when a strip runs, in seconds: the video's 61 s, as the timeline's other lanes; on a card or a review tile a
+/// Bar Fight's from its first turn's aim to the end of its K.O. turn (of its last turn, without one).
+fn span_of(story: &StoryView, size: Size) -> (f32, f32) {
+    let turns = || {
+        let of = |(i, m): (usize, &TurnMark)| {
+            let bar = turn_bar(i, m.t)?;
+            Some((m.ko, (m.t as f32 - bar).max(0.0), (m.t as f32 + bar).min(DUR)))
+        };
+        story.turns.iter().enumerate().filter_map(of)
+    };
+    let last = turns().find(|&(ko, ..)| ko).or_else(|| turns().last());
+    match (size, story.game, turns().next(), last) {
+        (Size::Small, Game::BarFight, Some((_, from, _)), Some((_, _, to))) if to > from => (from, to),
+        _ => (0.0, DUR),
     }
 }
 
@@ -400,8 +423,6 @@ pub fn small(ui: &mut Ui, story: &StoryView, colors: &[[u8; 3]], width: f32) -> 
 
 #[cfg(test)]
 mod tests {
-    use bf_story::TurnMark;
-
     use super::*;
 
     const LEFT: Color32 = Color32::from_rgb(0xf0, 0xc0, 0x40);
@@ -529,6 +550,38 @@ mod tests {
         // the highest ring stays inside: its middle a ring's radius and 1 below the top
         assert!(near(rings[3].y, 20.0 + 3.2 + 1.0), "{rings:?}");
         assert!(b.iter().all(|b| rect.contains_rect(b.rect)));
+    }
+
+    /// On a card a Bar Fight's turns fill the strip, from the first one's aim to the end of the K.O. turn; a fight without a
+    /// K.O. to the end of its last turn. On the timeline, and in a Stage Dive, the strip is the video's 61 s.
+    #[test]
+    fn a_cards_turns_fill_its_strip() {
+        let rect = Rect::from_min_size(pos2(8.0, 0.0), vec2(284.0, SMALL_H));
+        let ends = |s: &StoryView, size| {
+            let b = blocks(s, rect, &[LEFT, RIGHT], size);
+            (b[0].rect.min.x, b[b.len() - 1].rect.max.x)
+        };
+        for s in [
+            story(),
+            crate::seam::sample::bar_story(890),
+            StoryView {
+                t_ko: None,
+                turns: story().turns[..3].to_vec(),
+                ..story()
+            },
+        ] {
+            let (left, right) = ends(&s, Size::Small);
+            assert!(near(left, 8.0 + GAP) && near(right, 292.0 - GAP), "{left} to {right}");
+            let (left, right) = ends(&s, Size::Lane);
+            assert!(left > 14.0 && right < 280.0, "{left} to {right}");
+        }
+        let dive = crate::seam::sample::dive_story(7);
+        assert_eq!(ends(&dive, Size::Small), ends(&dive, Size::Lane));
+        // turns whose times make no sense leave the video's 61 s
+        let mut broken = story();
+        broken.turns.iter_mut().for_each(|m| m.t = f64::NAN);
+        assert_eq!(span_of(&broken, Size::Small), (0.0, DUR));
+        assert_eq!(span_of(&crate::seam::sample::story(890), Size::Small), (0.0, DUR));
     }
 
     #[test]
