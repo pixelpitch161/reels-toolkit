@@ -207,7 +207,7 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
     }
     // a line of a song, a word a beat, up where the crowd is; the last word is the kick
     let out = 1.0 - ss(end - 0.12, end, s.t);
-    let line = [("MY", l.t0, -57.0), ("DOG", i.t, -9.0), ("HAS", i.cock, 54.0)];
+    let line = [("MY", l.t0, -64.0), ("DOG", i.t, -9.0), ("HAS", i.cock, 56.0)];
     for (text, t0, x) in line {
         let k = pop(((s.t - t0) / 0.12).clamp(0.0, 1.0)) * out;
         if s.t >= t0 {
@@ -227,28 +227,33 @@ pub(super) fn notes(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let Some(d) = s.st.perches.iter().rev().find(|d| d.t <= s.t) else {
         return;
     };
-    let me = s.me_px();
-    let z = s.size(s.me);
-    for (n, q) in d.strokes.iter().enumerate().filter(|(_, q)| q.1 < 2) {
-        let age = s.t - q.0;
-        if !(0.0..0.5).contains(&age) {
-            continue;
-        }
-        let u = age / 0.5;
-        let way = if n % 2 == 0 { 1.0 } else { -1.0 };
-        let c = (
-            me.0 + z * way * (20.0 + 16.0 * u) + 3.0 * dmath::sin(9.0 * u),
-            me.1 - z * (26.0 + 30.0 * u),
-        );
-        let k = z * (1.0 - ss(0.7, 1.0, u)) * pop((age / 0.1).min(1.0));
-        let f = Fit::at(c).scaled(k.max(0.01));
-        let m = f
-            .ell((0.0, 0.0), 3.6, 2.8, -0.4)
-            .or(&f.line(&[(3.0, -1.0), (3.0, -12.0)], 1.8))
-            .or(&f.line(&[(3.0, -12.0), (7.0, -8.0)], 2.2));
-        if k > 0.2 {
-            pen.obj(&m, if q.1 == 0 { PINK } else { GOLD }, None, (0, 0), 1);
-        }
+    for q in d.strokes.iter().filter(|q| q.1 < 2) {
+        note(pen, s, s.t - q.0, q.1 == 0, q.0);
     }
+}
 
+/// One note that leaves its strings, `age` seconds after the stroke at `t0`: they go to the left and the right by turns.
+pub(super) fn note(pen: &mut Pen<'_>, s: &Scene<'_>, age: f64, down: bool, t0: f64) {
+    if !(0.0..0.5).contains(&age) {
+        return;
+    }
+    let (me, z) = (s.me_px(), s.size(s.me));
+    let u = age / 0.5;
+    let way = if ((t0 / (0.5 * s.beat)).round() as i64) % 4 < 2 { 1.0 } else { -1.0 };
+    let c = (
+        me.0 + z * way * (20.0 + 16.0 * u) + 3.0 * dmath::sin(9.0 * u),
+        me.1 - z * (26.0 + 30.0 * u),
+    );
+    let k = z * (1.0 - ss(0.7, 1.0, u)) * pop((age / 0.1).min(1.0));
+    if k > 0.2 {
+        let m = quaver(&Fit::at(c).scaled(k));
+        pen.obj(&m, if down { PINK } else { GOLD }, None, (0, 0), 1);
+    }
+}
+
+/// A quaver, its head at the fit's origin.
+pub(super) fn quaver(f: &Fit) -> Mask {
+    f.ell((0.0, 0.0), 3.6, 2.8, -0.4)
+        .or(&f.line(&[(3.0, -1.0), (3.0, -12.0)], 1.8))
+        .or(&f.line(&[(3.0, -12.0), (7.0, -8.0)], 2.2))
 }

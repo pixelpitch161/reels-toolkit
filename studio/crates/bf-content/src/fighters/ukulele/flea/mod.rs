@@ -6,7 +6,6 @@
 //! ([`scratch`], [`fetch`], [`circus`], [`sneeze`]).
 
 use bf_core::event::Event;
-use bf_picture::camera::Cam;
 use bf_picture::config::W;
 use bf_picture::img::Img;
 use bf_picture::look::{DrawnBall, FrameCtx, Payload, Phase, Pic};
@@ -18,6 +17,7 @@ use bf_picture::scene::R_BALL as R;
 mod acts;
 mod circus;
 mod fetch;
+pub(super) mod finale;
 mod hop;
 mod hound;
 mod ink;
@@ -28,8 +28,10 @@ mod sneeze;
 mod story;
 
 use acts::World;
+use finale::End;
+use hop::Hop;
 use ink::{Fit, Pen, ss};
-use mutt::Coat;
+use mutt::{Coat, Grown, Mutt};
 use scene::{Ball, Scene};
 use story::Story;
 
@@ -103,7 +105,26 @@ impl Flea {
         }
     }
 
-    /// How ball `kk` is drawn at `t` (on the moves' clock).
+    /// How the flea holds itself at the picture's `t`.
+    fn flea(&self, p: &PictureCtx, t: f64) -> Hop {
+        let now = acts::hop(&self.world(p), p.fx_clock(t).min(p.t_ko));
+        End::of(p, self.k, t).map_or(now, |e| e.hop(&now))
+    }
+
+    /// How the enemy does, how much of a dog it is, and how much of what the fight has left on it is still there.
+    fn dog(&self, p: &PictureCtx, t: f64) -> (Mutt, Grown, f64) {
+        let ta = p.fx_clock(t).min(p.t_ko);
+        let now = acts::mutt(&self.world(p), ta);
+        match End::of(p, self.k, t) {
+            Some(e) => {
+                let (grown, left) = e.grown();
+                (e.mutt(&now), grown, left)
+            }
+            None => (now, acts::grown(&self.st, ta), 1.0),
+        }
+    }
+
+    /// How ball `kk` is drawn at `t`, up to the K.O.
     fn ball_at(&self, p: &PictureCtx, kk: usize, t: f64) -> Ball {
         let w = self.world(p);
         let pose = self.st.pose(t);
@@ -134,30 +155,60 @@ impl Flea {
         }
     }
 
-    pub(super) fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase) {
-        if phase != Phase::Fight {
-            return;
+    pub(super) fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        match phase {
+            Phase::Rev => {}
+            Phase::Fight => {
+                let b = self.ball_at(p, kk, t.min(p.t_ko));
+                if b.hidden {
+                    st.vis = false;
+                    return;
+                }
+                let (q, h) = b.place(st.p);
+                st.p = q;
+                st.lift = st.lift.max(h);
+                if (b.sx, b.sy) != (1.0, 1.0) {
+                    st.sx = Some(b.sx);
+                    st.sy = Some(b.sy);
+                }
+                st.scale *= b.scale;
+                st.air_bias = st.air_bias.max(b.near);
+            }
+            Phase::Tail => {
+                let Some(e) = End::of(p, self.k, t).filter(|_| kk == p.win) else {
+                    return;
+                };
+                let was = self.ball_at(p, kk, p.t_ko);
+                let b = if kk == self.k {
+                    let h = self.flea(p, t);
+                    let (q, lift) = e.seat(st.p, gl, was.lift);
+                    st.p = q;
+                    Ball {
+                        off: h.off,
+                        sx: h.sx,
+                        sy: h.sy,
+                        ..Ball::up(lift)
+                    }
+                } else {
+                    let m = self.dog(p, t).0;
+                    Ball {
+                        off: m.off,
+                        sx: m.sx,
+                        sy: m.sy,
+                        ..Ball::up(was.lift * (1.0 - ss(p.t_hs, p.t_hs + 0.35, t)))
+                    }
+                };
+                (st.p, st.lift) = b.place(st.p);
+                (st.sx, st.sy) = (Some(b.sx), Some(b.sy));
+                st.air_bias = b.near;
+            }
         }
-        let b = self.ball_at(p, kk, t.min(p.t_ko));
-        if b.hidden {
-            st.vis = false;
-            return;
-        }
-        let (q, h) = b.place(st.p);
-        st.p = q;
-        st.lift = st.lift.max(h);
-        if (b.sx, b.sy) != (1.0, 1.0) {
-            st.sx = Some(b.sx);
-            st.sy = Some(b.sy);
-        }
-        st.scale *= b.scale;
-        st.air_bias = st.air_bias.max(b.near);
     }
 
     /// The flea does not roll; the dog does, and lies on its back.
     pub(super) fn roll(&self, p: &PictureCtx, kk: usize, t: f64, roll: f64) -> f64 {
         if t < p.show.grid.t_fight || t >= p.t_hs {
-            return if kk == self.k { 0.0 } else { roll };
+            return if kk == self.k { self.flea(p, t).turn } else { roll };
         }
         let b = self.ball_at(p, kk, t.min(p.t_ko));
         if kk == self.k { b.turn } else { roll + b.turn }
@@ -180,16 +231,17 @@ impl Flea {
                 out.push((d - 0.02, item(true)));
             }
         }
-        if f.t >= p.show.grid.t_fight && f.t < p.t_hs {
+        if f.t >= p.show.grid.t_fight {
             out.push((f64::MIN, Item::Over));
         }
         if let Some(d) = sneeze::deep(&s) {
             out.push((d, Item::Dog));
         }
-        if let Some(d) = self.show(s.t).filter(|_| f.t < p.t_hs) {
+        if let Some(d) = self.show(s.t) {
             out.push((circus::deep(&s, d), Item::Cannon));
-            let foe = s.ball_deep(1 - self.k);
-            out.push((foe + 0.04, Item::Lens));
+            if f.t < p.t_hs {
+                out.push((s.ball_deep(1 - self.k) + 0.04, Item::Lens));
+            }
         }
         out.into_iter()
             .map(|(d, i)| (d, Box::new(i) as Payload))
@@ -222,11 +274,15 @@ impl Flea {
                 sneeze::floor(s, pen);
             }
             Item::Over => {
+                sneeze::over(s, pen);
+                if let Some(e) = End::of(s.p, s.k, s.f.t) {
+                    e.over(s, pen);
+                    return;
+                }
                 scratch::notes(s, pen);
                 scratch::over(s, pen);
                 fetch::over(s, pen);
                 circus::over(s, pen);
-                sneeze::over(s, pen);
             }
             Item::Dog => sneeze::head(s, pen),
             Item::Cannon | Item::Lens => {
@@ -239,10 +295,10 @@ impl Flea {
                 }
             }
             Item::Me(front) => {
-                let h = acts::hop(&w, s.t);
+                let h = self.flea(s.p, s.f.t);
                 let fit = Fit::at(s.me_px()).scaled(s.size(s.me)).turned(h.lean);
                 let stick = |pen: &mut Pen<'_>| {
-                    if let Some(d) = self.st.fetch(s.t) {
+                    if let Some(d) = self.st.fetch(s.t).filter(|_| s.f.t < s.p.t_hs) {
                         fetch::held(s, d, pen, &fit, front);
                     }
                 };
@@ -255,13 +311,17 @@ impl Flea {
                 }
             }
             Item::Foe(front) => {
-                let m = acts::mutt(&w, s.t);
-                let g = acts::grown(&self.st, s.t);
+                let (m, g, left) = self.dog(s.p, s.f.t);
                 let fit = Fit::at(s.foe_px()).scaled(s.size(s.foe));
                 let side = self.st.itch(s.t).map_or(1.0, |i| i.side);
                 if front {
-                    self.marks(s, pen, &fit);
-                    mutt::before(pen, &fit, s.coat, &m, g, &acts::lumps(&w, s.t));
+                    let mut lumps = Vec::new();
+                    if left > 0.0 {
+                        self.marks(s, pen, &fit, left);
+                        lumps = acts::lumps(&w, s.t.min(s.p.t_ko));
+                        lumps.iter_mut().for_each(|l| l.k *= left);
+                    }
+                    mutt::before(pen, &fit, s.coat, &m, g, &lumps);
                 } else {
                     fetch::behind(s, pen);
                     mutt::behind(pen, &fit, s.coat, &m, g, s.t, side);
@@ -271,7 +331,7 @@ impl Flea {
     }
 
     /// The marks its own paw has left on it: the last six.
-    fn marks(&self, s: &Scene<'_>, pen: &mut Pen<'_>, fit: &Fit) {
+    fn marks(&self, s: &Scene<'_>, pen: &mut Pen<'_>, fit: &Fit, left: f64) {
         const AT: [(f64, f64); 6] = [
             (12.0, -13.0),
             (-13.0, 11.0),
@@ -289,7 +349,7 @@ impl Flea {
         for (n, k) in paws.iter().enumerate().skip(paws.len().saturating_sub(6)) {
             let at = AT[n % 6];
             let side = k.from_side();
-            let new = ss(0.1, 0.16, s.t - k.t);
+            let new = left * ss(0.1, 0.16, s.t - k.t);
             mutt::mark(
                 pen,
                 fit,
@@ -302,15 +362,19 @@ impl Flea {
 
     /// The words, over the finished ring.
     pub(super) fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
-        if f.t < p.show.grid.t_fight || f.t >= p.t_hs {
+        if f.t < p.show.grid.t_fight {
             return;
         }
         let s = self.scene(p, f);
         on_pic(img, |arr| {
             let mut pen = Pen::on(arr);
-            scratch::words(&s, &mut pen);
-            circus::words(&s, &mut pen);
             sneeze::words(&s, &mut pen);
+            if let Some(e) = End::of(p, self.k, f.t) {
+                e.words(&s, &mut pen);
+            } else {
+                scratch::words(&s, &mut pen);
+                circus::words(&s, &mut pen);
+            }
         });
     }
 
@@ -377,11 +441,11 @@ impl Flea {
     pub(super) fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
         let c = bf_picture::scene::CORNERS[corner];
         fetch::crooked(&self.st, corner, p.fx_clock(t))
-            .map_or([0.0; 2], |(_, k)| [0.3 * k * c[0].signum(), 0.3 * k * c[1].signum()])
-    }
-
-    pub(super) fn part(&self, arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: [f64; 3], rot: f64, size: f64) {
-        let _ = (arr, cam, kind, pos, rot, size);
+            .map_or([0.0; 2], |(_, k)| {
+                // (straight again when the video begins again)
+                let k = 0.3 * k * (1.0 - End::of(p, self.k, t).map_or(0.0, |e| e.home()));
+                [k * c[0].signum(), k * c[1].signum()]
+            })
     }
 }
 

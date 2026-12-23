@@ -358,10 +358,17 @@ impl UkuleleLook {
 
 impl Look for UkuleleLook {
     fn shards(&self) -> Vec<String> {
-        [("string", 4), ("top", 6), ("side", 2), ("fret", 3)]
+        let old: &[(&str, usize)] = &[("string", 4), ("top", 6), ("side", 2), ("fret", 3)];
+        self.flea
+            .as_ref()
+            .map_or(old, |_| &flea::finale::PARTS)
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
             .collect()
+    }
+
+    fn shards_behind(&self) -> bool {
+        self.flea.is_some()
     }
 
     fn spark_big(&self) -> &[&str] {
@@ -373,7 +380,11 @@ impl Look for UkuleleLook {
     }
 
     fn fringe_hits(&self) -> &[&str] {
-        &["surf", "spout"]
+        if self.flea.is_some() {
+            &["cannon", "sneeze"]
+        } else {
+            &["surf", "spout"]
+        }
     }
 
     fn rope_kinds(&self) -> &[(&str, f64)] {
@@ -410,9 +421,9 @@ impl Look for UkuleleLook {
     }
 
     /// The uke rides its wave: lifted on the crest, glowing.
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
         if let Some(fl) = &self.flea {
-            return fl.state(p, kk, st, t, phase);
+            return fl.state(p, kk, st, t, phase, gl);
         }
         if p.bold {
             return self.bold_state(p, kk, st, t, phase);
@@ -706,6 +717,9 @@ impl Look for UkuleleLook {
         size: f64,
         curl: f64,
     ) {
+        if self.flea.is_some() && flea::finale::part(arr, cam, kind, pos, rot) {
+            return;
+        }
         let (sx, sz) = (pos[0], pos[2]);
         let d = [dmath::cos(rot), dmath::sin(rot)];
         let nn = [-d[1], d[0]];

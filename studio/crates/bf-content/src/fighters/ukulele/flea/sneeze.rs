@@ -8,6 +8,7 @@ use bf_picture::img::Img;
 use bf_picture::scene::{AP, R_BALL as R};
 
 use super::acts::World;
+use super::finale::End;
 use super::hop::{self, Hop};
 use super::hound::{self, Alive, Face, between};
 use super::ink::{
@@ -19,11 +20,11 @@ use super::story::{Sneeze, Story};
 
 /// The ring's point its nose is over (as the brain has it), and how high the flea sits on it (ring units).
 const NOSE_AT: f64 = -2.05;
-const SEAT: f64 = 0.2;
+pub(super) const SEAT: f64 = 0.2;
 /// How far under the middle of the flea the nose is, in pixels.
 const UNDER: f64 = 19.0;
-/// Asleep behind the ring it lies this much lower.
-const LOW: f64 = 10.0;
+/// Asleep behind the ring it lies this much lower (minus: higher, so that its shut eyes look over the edge).
+const LOW: f64 = -17.0;
 /// How much light there is behind the ring.
 const DIM: f64 = 0.5;
 /// When things happen, in beats from the start (the brain's `sneeze`).
@@ -93,11 +94,61 @@ fn stirred(st: &Story, t: f64) -> (f64, f64) {
     (ear, eye)
 }
 
+/// Its nose, for whoever wants to sit there.
+pub(super) fn nose() -> [f64; 2] {
+    mul(D2, NOSE_AT)
+}
+
 fn dog(s: &Scene<'_>) -> Dog {
-    let bar = 4.0 * s.beat;
-    let breath = dmath::sin(TAU * s.t / bar);
+    let mut out = in_fight(s);
+    let Some(end) = End::of(s.p, s.k, s.f.t) else {
+        return out;
+    };
+    let t = s.f.t;
+    if end.won() {
+        if !out.front {
+            // it comes up to see who is playing; it is too much for it
+            let b = RISE + (t - end.dog_comes()) / s.beat;
+            if b >= RISE {
+                out = coming(s, b);
+                if b > CHIN {
+                    let face = between(&hound::ASLEEP, &hound::AWAKE, ss(CHIN + 0.3, CHIN + 0.5, b));
+                    out.face = between(&face, &hound::AGAIN, ss(CHIN + 1.7, CHIN + 2.4, b));
+                }
+            }
+        }
+        let (up, age) = end.paw();
+        out.live.thump = up;
+        out.down += super::finale::jump(age) + end.low();
+        if age < 0.5 * s.beat {
+            out.live.twitch = 1.0 - age / (0.5 * s.beat);
+        }
+    }
+    // back to where it slept: a video begins as it ends
+    let u = (t - end.dog_goes()) / 0.75;
+    if u > 0.0 && out.front {
+        let mut back = asleep(s);
+        if u < 0.45 {
+            back.front = true;
+            back.light = 1.0;
+            back.face = between(&out.face, &hound::ASLEEP, u / 0.3);
+            back.down = lerp(out.down, -98.0, ss(0.0, 0.45, u));
+        } else {
+            let v = ss(0.45, 1.0, u);
+            back.face = hound::ASLEEP;
+            back.down = lerp(-98.0, back.down, v);
+            back.light = lerp(1.0, DIM, v);
+        }
+        return back;
+    }
+    out
+}
+
+/// Behind the ring.
+fn asleep(s: &Scene<'_>) -> Dog {
+    let breath = dmath::sin(TAU * s.f.t / (4.0 * s.beat));
     let (ear, eye) = stirred(s.st, s.t);
-    let mut out = Dog {
+    Dog {
         face: between(&hound::ASLEEP, &hound::AWAKE, eye),
         live: Alive {
             twitch: ear,
@@ -107,7 +158,39 @@ fn dog(s: &Scene<'_>) -> Dog {
         big: 1.0,
         light: DIM,
         front: false,
-    };
+    }
+}
+
+/// On its way: down for a run-up, up behind the ropes, and its chin on the canvas. `b` counts as the brain's beats do.
+fn coming(s: &Scene<'_>, b: f64) -> Dog {
+    let mut out = asleep(s);
+    out.live = Alive::default();
+    out.face = hound::ASLEEP;
+    if b < OVER {
+        let sink = ss(RISE, RISE + 0.18, b);
+        let rise = ss(RISE + 0.18, OVER, b);
+        out.down = lerp(LOW + 20.0 * sink, -98.0, rise);
+        out.light = lerp(DIM, 1.0, rise);
+        return out;
+    }
+    out.front = true;
+    out.light = 1.0;
+    let fall = ((b - OVER) / (CHIN - OVER)).clamp(0.0, 1.0);
+    out.down = -98.0 * (1.0 - fall * fall);
+    out.live.paws = ss(CHIN - 0.12, CHIN, b);
+    if b >= CHIN {
+        let age = (b - CHIN) * s.beat;
+        out.down = 9.0 * spring(age, 5.0, 9.0);
+        out.live.slide = 0.5 * dmath::exp(-age / 0.15);
+    }
+    out
+}
+
+fn in_fight(s: &Scene<'_>) -> Dog {
+    let bar = 4.0 * s.beat;
+    let breath = dmath::sin(TAU * s.f.t / bar);
+    let (ear, _) = stirred(s.st, s.t);
+    let mut out = asleep(s);
     let Some(d) = s.st.sneeze.as_ref().filter(|d| s.t >= d.t0) else {
         return out;
     };
@@ -120,25 +203,9 @@ fn dog(s: &Scene<'_>) -> Dog {
         }
         return out;
     }
+    out = coming(s, b);
     if b < OVER {
-        // down for a run-up, then up behind the ropes
-        let sink = ss(RISE, RISE + 0.18, b);
-        let rise = ss(RISE + 0.18, OVER, b);
-        out.face = hound::ASLEEP;
-        out.down = lerp(LOW + 20.0 * sink, -98.0, rise);
-        out.light = lerp(DIM, 1.0, rise);
         return out;
-    }
-    out.front = true;
-    out.light = 1.0;
-    let fall = ((b - OVER) / (CHIN - OVER)).clamp(0.0, 1.0);
-    out.down = -98.0 * (1.0 - fall * fall);
-    out.live = Alive::default();
-    out.live.paws = ss(CHIN - 0.12, CHIN, b);
-    if b >= CHIN {
-        let age = (b - CHIN) * d.beat;
-        out.down = 9.0 * spring(age, 5.0, 9.0);
-        out.live.slide = 0.5 * dmath::exp(-age / 0.15);
     }
     // from one face to the next: when, how long it takes, which
     let q = 1.0 / d.beat;
@@ -185,7 +252,7 @@ fn dog(s: &Scene<'_>) -> Dog {
         out.down += -4.0 * spring((b - LEAVE) * d.beat, 4.0, 8.0);
         let doze = ss(LEAVE + 1.0, LEAVE + 3.0, b);
         out.down += 1.5 * doze * breath;
-        out.live.bubble = doze * (9.0 + 7.0 * dmath::sin(TAU * s.t / bar - 0.6));
+        out.live.bubble = doze * (9.0 + 7.0 * dmath::sin(TAU * s.f.t / bar - 0.6));
         out.live.twitch = ear * doze;
     }
     if let Some(age) = broken {
@@ -203,6 +270,12 @@ fn place(s: &Scene<'_>) -> (P2, f64) {
     let z = s.size(n);
     let c = s.px(n, R + SEAT);
     ((c.0, c.1 + UNDER * z), z)
+}
+
+/// The paw it thumps with, on the picture, and pixels a pixel.
+pub(super) fn paw_at(s: &Scene<'_>) -> (P2, f64) {
+    let (c, z) = place(s);
+    ((c.0 + 66.0 * z, c.1 + 30.0 * z), z)
 }
 
 fn paint(s: &Scene<'_>, d: &Dog, pen: &mut Pen<'_>) {
@@ -251,8 +324,7 @@ pub(super) fn head(s: &Scene<'_>, pen: &mut Pen<'_>) {
 
 /// Whether the head is in the ring, and how deep it is painted: behind everybody in there.
 pub(super) fn deep(s: &Scene<'_>) -> Option<f64> {
-    let d = s.st.sneeze.as_ref()?;
-    (beats(s, d) >= OVER && dog(s).front).then(|| s.deep(mul(D2, -4.4), 0.0))
+    dog(s).front.then(|| s.deep(mul(D2, -4.4), 0.0))
 }
 
 // ------------------------------------------------------------------ the two of them
@@ -485,12 +557,8 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
             let c = s.foe_px();
             let k = 2.6 * pop((age / 0.09).min(1.0)) * (1.0 - ss(0.36, 0.45, age));
             let f = Fit::at((c.0 + 26.0, c.1 - 34.0 - 26.0 * age)).scaled(k.max(0.01)).turned(0.2 * dmath::sin(30.0 * age));
-            let m = f
-                .ell((0.0, 0.0), 3.6, 2.8, -0.4)
-                .or(&f.line(&[(3.0, -1.0), (3.0, -12.0)], 1.8))
-                .or(&f.line(&[(3.0, -12.0), (7.0, -8.0)], 2.2));
             if k > 0.3 {
-                pen.obj(&m, GOLD, None, (0, 0), 2);
+                pen.obj(&super::scratch::quaver(&f), GOLD, None, (0, 0), 2);
             }
         }
     }
@@ -562,10 +630,10 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let (bless, you) = (show(WHO + 1.0, last), show(WHO + 1.5, last));
     let sway = |n: usize| (0.0, 2.5 * dmath::sin(TAU * (s.t / d.beat) + 0.7 * n as f64));
     if bless > 0.0 {
-        word(pen, "BLESS", (mid - 58.0, y), 6.0 * bless, [WHITE, GOLD], sway);
+        word(pen, "BLESS", (mid - 66.0, y), 5.6 * bless, [WHITE, GOLD], sway);
     }
     if you > 0.0 {
-        word(pen, "YOU", (mid + 94.0, y), 6.0 * you, [WHITE, GOLD], sway);
+        word(pen, "YOU", (mid + 98.0, y), 5.6 * you, [WHITE, GOLD], sway);
     }
     // it hit us too
     let long = 3.6;

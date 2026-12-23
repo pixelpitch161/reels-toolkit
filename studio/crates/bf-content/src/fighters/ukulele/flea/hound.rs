@@ -327,6 +327,8 @@ pub(super) struct Alive {
     /// Its paws: 0 not there, 1 on the ropes; and how far apart they slide.
     pub(super) paws: f64,
     pub(super) slide: f64,
+    /// How high it holds the right one (pixels).
+    pub(super) thump: f64,
     /// It trembles, in pixels.
     pub(super) shiver: P2,
 }
@@ -369,7 +371,7 @@ pub(super) fn draw(pen: &mut Pen<'_>, at: &Fit, f: &Face, live: &Alive) {
     // the paws
     if live.paws > 0.02 {
         for s in [-1.0, 1.0] {
-            let c = (s * (66.0 + 8.0 * live.slide), 24.0 + 6.0 * live.slide + 14.0 * (1.0 - live.paws));
+            let c = (s * (66.0 + 8.0 * live.slide), 24.0 + 6.0 * live.slide + 14.0 * (1.0 - live.paws) - if s > 0.0 { live.thump } else { 0.0 });
             pen.obj(&at.ell(c, 19.0, 12.0 * live.paws, 0.0), FUR, Some(FUR_D), (0, -5), 2);
             for t in [-7.0, s, 8.0] {
                 pen.put(&at.line(&[(c.0 + t, c.1 + 3.0), (c.0 + t, c.1 + 10.0)], 2.0), INK);
@@ -658,13 +660,16 @@ pub(super) fn snort(pen: &mut Pen<'_>, at: &Fit, u: f64) {
     let big = at.scaled(0.7 + 0.5 * u);
     for s in [-1.0, 1.0] {
         let q = |x: f64, y: f64| (s * x, y);
-        let mut m = big.poly(&[
-            q(17.0, 7.0),
-            q(26.0, 2.0),
-            q(70.0, 4.0),
-            q(72.0, 30.0),
-            q(40.0, 50.0),
-        ]);
+        let mut m = Mask::default();
+        if u < 0.45 {
+            m = big.poly(&[
+                q(17.0, 7.0),
+                q(26.0, 2.0),
+                q(70.0, 4.0),
+                q(72.0, 30.0),
+                q(40.0, 50.0),
+            ]);
+        }
         for (j, (x, y, r)) in [
             (72.0, 6.0, 8.0),
             (79.0, 17.0, 8.0),
@@ -676,11 +681,9 @@ pub(super) fn snort(pen: &mut Pen<'_>, at: &Fit, u: f64) {
         .into_iter()
         .enumerate()
         {
-            let r = r * (1.0 - 0.8 * u * rnd(j as u64, 3));
+            // (they come apart, smaller and smaller)
+            let r = r * (1.0 - u * (0.6 + 0.6 * rnd(j as u64, 3))).max(0.0);
             m = m.or(&big.ell(q(x, y), r, r, 0.0));
-        }
-        if u > 0.5 {
-            m = m.only(|x, y| rnd((x * 37 + y * 101) as u64 / 7, 5) > 2.0 * u - 1.0);
         }
         pen.obj(&m, WHITE, Some(CONE_D), (0, -4), 2);
     }

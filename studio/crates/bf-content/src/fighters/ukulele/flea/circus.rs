@@ -83,7 +83,7 @@ fn aim(s: &Scene<'_>, d: &Circus) -> Aim {
 
 /// Where the cannon is drawn, if it is there.
 fn gun(s: &Scene<'_>, d: &Circus) -> Option<Fit> {
-    let (t, away) = (s.t, d.end.min(s.p.t_ko + 9.0));
+    let (t, away) = (s.t, d.end.min(s.p.t_ko + 0.6));
     let come = d.thud() - 0.32;
     if t < come {
         return None;

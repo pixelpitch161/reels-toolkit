@@ -3,6 +3,7 @@
 //! so nothing snaps that should not.
 
 use bf_core::dmath::{self, PI, TAU};
+use bf_core::grid::Grid;
 use bf_picture::ring::PictureCtx;
 
 use super::hop::{self, Hop};
@@ -86,6 +87,18 @@ fn air(w: &World<'_>, l: &Leap, t: f64) -> Hop {
     h
 }
 
+/// It stands there and waits for the beat.
+pub(super) fn idle(g: &Grid, t: f64) -> Hop {
+    let bob = 1.0 - ((t - g.t_fight) / g.beat).rem_euclid(1.0);
+    Hop {
+        sy: 1.0 - 0.05 * bob * bob,
+        sx: 1.0 + 0.04 * bob * bob,
+        // (as often as makes a whole number of times in a video, which begins again where it ends)
+        head: 0.1 * dmath::sin(TAU * t * 36.0 / g.dur),
+        ..Hop::REST
+    }
+}
+
 fn hop_now(w: &World<'_>, t: f64) -> Hop {
     let st = w.st;
     let pose = st.pose(t);
@@ -93,19 +106,13 @@ fn hop_now(w: &World<'_>, t: f64) -> Hop {
     if let Some(l) = leap.filter(|l| t < l.t1) {
         return air(w, l, t);
     }
-    let bob = 1.0 - w.phase(t);
     let mut h = match pose.mode {
         2 => ride(w, t),
         3 => perch(w, t),
         4 => st.fetch(t).map_or(Hop::REST, |d| fetch::hop(d, t)),
         5 => st.circus(t).map_or(Hop::REST, |d| circus::hop(d, t)),
         6 => st.sneeze.as_ref().map_or(Hop::REST, |d| sneeze::hop(d, t)),
-        _ => Hop {
-            sy: 1.0 - 0.05 * bob * bob,
-            sx: 1.0 + 0.04 * bob * bob,
-            head: 0.1 * dmath::sin(TAU * t * 0.6),
-            ..Hop::REST
-        },
+        _ => idle(&w.p.show.grid, t),
     };
     if let Some(l) = leap {
         let age = t - l.t1;
@@ -257,7 +264,7 @@ const DOWN: f64 = 0.5 * PI;
 
 /// The leg is up, its pads on the lump (leaning a little).
 pub(super) const COCKED: Hind = Hind::new((9.0, 13.0), (46.0, 9.0), (55.0, -39.0), 2.7);
-const HIT: Hind = Hind::new((9.0, 15.0), (48.0, 0.0), (33.0, -25.0), 2.85);
+pub(super) const HIT: Hind = Hind::new((9.0, 15.0), (48.0, 0.0), (33.0, -25.0), 2.85);
 
 fn mutt_now(w: &World<'_>, t: f64) -> Mutt {
     let st = w.st;
