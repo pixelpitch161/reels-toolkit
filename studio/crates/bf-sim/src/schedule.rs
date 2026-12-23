@@ -530,6 +530,8 @@ impl Schedule {
                     line::beat(fight, k, self.kb);
                 } else if trap::is(fight, k) {
                     trap::beat(fight, k, self.kb);
+                } else if crate::brain::cfagott::on(fight, k) {
+                    crate::brain::cfagott::beat(fight, k, self.kb);
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -892,6 +894,9 @@ impl Schedule {
             }
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
+            }
+            if crate::brain::cfagott::on(fight, k) {
+                crate::brain::cfagott::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);

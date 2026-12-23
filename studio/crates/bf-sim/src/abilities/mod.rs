@@ -123,6 +123,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::boboe::holds(fight, 1 - k)
         || crate::brain::vibraphone::taken(fight, k, ab)
         || crate::brain::vibraphone::holds(fight, 1 - k)
+        || crate::brain::cfagott::taken(fight, k, ab)
+        || crate::brain::cfagott::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -207,6 +209,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::glockenspiel::fire(fight, k, ab)
         || crate::brain::boboe::fire(fight, k, ab)
         || crate::brain::vibraphone::fire(fight, k, ab)
+        || crate::brain::cfagott::fire(fight, k, ab)
     {
         return;
     }

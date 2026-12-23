@@ -491,6 +491,13 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
+/// METRES, whose roster names stay form 1's.
+pub const FISHBOWL: &str = "FISHBOWL";
+pub const THERES_YOUR_PROBLEM: &str = "THERE'S YOUR PROBLEM";
+pub const ROYAL_FLUSH: &str = "ROYAL FLUSH";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -500,6 +507,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("CONTRABASSOON", "WATER KEY") if form >= 2 => FISHBOWL,
+        ("CONTRABASSOON", "HOT PIPES") if form >= 2 => THERES_YOUR_PROBLEM,
+        ("CONTRABASSOON", "FIVE AND A HALF METRES") if form >= 2 => ROYAL_FLUSH,
         _ => name,
     }
 }

@@ -20,6 +20,7 @@ pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
@@ -200,6 +201,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a CONTRABASSOON in its second form remembers, per fighter, with its specials.
+    pub cfagott: [cfagott::State; 2],
 }
 
 impl State {
@@ -235,6 +238,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            cfagott: [cfagott::State::default(), cfagott::State::default()],
         }
     }
 }
