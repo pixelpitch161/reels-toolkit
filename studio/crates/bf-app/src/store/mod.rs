@@ -13,6 +13,7 @@ pub mod queue_file;
 pub mod requests;
 pub mod settings;
 pub mod shortlist_cache;
+pub mod stages;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -28,6 +29,7 @@ use crate::model::autopilot::AutopilotBook;
 use crate::model::health::HealthBook;
 use crate::model::history::History;
 use crate::model::queue::Queue;
+use crate::model::stages::StageBook;
 
 /// The app's storage folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +92,11 @@ impl Paths {
     /// `config/autopilot.toml`: the autopilot's house rules, usual run and run.
     pub fn autopilot(&self) -> PathBuf {
         self.config.join("autopilot.toml")
+    }
+
+    /// `config/stages.toml`: Stage Dive's stages of the user's own.
+    pub fn stages(&self) -> PathBuf {
+        self.config.join("stages.toml")
     }
 
     /// `cache/shortlists`.
@@ -236,6 +243,14 @@ const HISTORY_FILE: Kind = Kind {
     old_file: "the old history file",
     try_again: "Change the history again to try once more.",
     could_not: "The matchup history could not be saved to",
+};
+
+const STAGES_FILE: Kind = Kind {
+    unread_tag: "unread",
+    not_saved: "Your stages were not saved to",
+    old_file: "the old stages file",
+    try_again: "Change a stage again to try once more.",
+    could_not: "Your stages could not be saved to",
 };
 
 /// Saves one file to `path` with `save`, first keeping aside an old file there that could not be read at start.
@@ -414,6 +429,8 @@ struct State {
     health: Option<HealthBook>,
     /// The newest autopilot book not yet taken by the thread.
     autopilot: Option<AutopilotBook>,
+    /// The newest stages not yet taken by the thread.
+    stages: Option<StageBook>,
     /// How many writes have been asked for.
     asked: u64,
     /// `asked` as it was when the newest finished round of writes began.
@@ -529,6 +546,14 @@ impl Writer {
         self.shared.work.notify_one();
     }
 
+    /// Asks for the user's own stages to be saved. Returns at once.
+    pub fn stages(&self, book: &StageBook) {
+        let mut state = self.shared.lock();
+        state.stages = Some(book.clone());
+        state.asked += 1;
+        self.shared.work.notify_one();
+    }
+
     /// Waits until everything asked for so far is on disk, or has failed and is in `problems`.
     pub fn flush(&self) {
         let mut state = self.shared.lock();
@@ -611,7 +636,8 @@ fn run(shared: &Shared, paths: &Paths) {
                     || state.history.is_some()
                     || state.requests.is_some()
                     || state.health.is_some()
-                    || state.autopilot.is_some();
+                    || state.autopilot.is_some()
+                    || state.stages.is_some();
                 #[cfg(test)]
                 let pending = pending && !state.held;
                 if pending || state.closing {
@@ -626,6 +652,7 @@ fn run(shared: &Shared, paths: &Paths) {
                 && state.requests.is_none()
                 && state.health.is_none()
                 && state.autopilot.is_none()
+                && state.stages.is_none()
             {
                 return;
             }
@@ -644,6 +671,7 @@ struct InFlight<'a> {
     requests: Option<String>,
     health: Option<HealthBook>,
     autopilot: Option<AutopilotBook>,
+    stages: Option<StageBook>,
 }
 
 impl Drop for InFlight<'_> {
@@ -670,6 +698,9 @@ impl Drop for InFlight<'_> {
         if state.autopilot.is_none() {
             state.autopilot = self.autopilot.take();
         }
+        if state.stages.is_none() {
+            state.stages = self.stages.take();
+        }
     }
 }
 
@@ -683,6 +714,7 @@ fn write_pending(shared: &Shared, paths: &Paths) {
         requests: None,
         health: None,
         autopilot: None,
+        stages: None,
     };
     let mark = {
         let mut state = shared.lock();
@@ -692,6 +724,7 @@ fn write_pending(shared: &Shared, paths: &Paths) {
         in_flight.requests = state.requests.take();
         in_flight.health = state.health.take();
         in_flight.autopilot = state.autopilot.take();
+        in_flight.stages = state.stages.take();
         state.asked
     };
     let mut problems = Vec::new();
@@ -769,6 +802,14 @@ fn write_pending(shared: &Shared, paths: &Paths) {
             }
         }
         in_flight.autopilot = None;
+    }
+    if let Some(book) = &in_flight.stages {
+        let path = paths.stages();
+        match save_keeping_unread(&path, &STAGES_FILE, || stages::save_stages(&path, book)) {
+            None => files += 1,
+            Some(problem) => problems.push(problem),
+        }
+        in_flight.stages = None;
     }
     let mut state = shared.lock();
     for problem in problems {

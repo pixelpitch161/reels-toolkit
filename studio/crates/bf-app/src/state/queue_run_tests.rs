@@ -688,7 +688,7 @@ fn reopening_loads_the_fight() {
     let mut draft = s.vm.draft.clone();
     draft.seed = Some(20418);
     let fx = s.apply(Event::FightOpened {
-        draft: draft.clone(),
+        draft: Box::new(draft.clone()),
         title: "Flute vs Trombone, seed 20418".to_string(),
     });
     assert_eq!(s.generation(), before + 1);
@@ -716,7 +716,7 @@ fn reopening_loads_the_fight() {
     let generation = s.generation();
     assert!(
         s.apply(Event::FightOpened {
-            draft,
+            draft: Box::new(draft),
             title: "Flute vs Trombone, seed 20418".to_string(),
         })
         .is_empty()
@@ -739,7 +739,7 @@ fn an_opened_fight_is_late_once_the_owner_has_moved_on() {
     draft.fighters = ["TUBA".to_string(), "BASS DRUM".to_string()];
     assert!(
         s.apply(Event::FightOpened {
-            draft,
+            draft: Box::new(draft),
             title: "Tuba vs Bass drum, seed 9120".to_string(),
         })
         .is_empty()
@@ -766,7 +766,7 @@ fn open_in_music_lands_on_the_music_row() {
     let mut draft = s.vm.draft.clone();
     draft.seed = Some(9120);
     s.apply(Event::FightOpened {
-        draft,
+        draft: Box::new(draft),
         title: "Tuba vs Bass drum, seed 9120".to_string(),
     });
     assert_eq!(s.vm.view, View::Desk);
@@ -956,7 +956,7 @@ fn opened(s: &AppState, fighters: [&str; 2], seed: u64) -> Event {
     draft.handicap = [1.0, 1.0];
     draft.seed = Some(seed);
     Event::FightOpened {
-        draft,
+        draft: Box::new(draft),
         title: format!("{} vs {}, seed {seed}", fighters[0], fighters[1]),
     }
 }
@@ -1500,7 +1500,7 @@ fn a_free_for_all_won_on_side_two_or_more_records_its_winner() {
     let free_for_all = crate::model::draft::Kind::FreeForAll;
     assert_eq!(
         (dive.kind, dive.words()),
-        (free_for_all, "Free for all of 4".to_string())
+        (free_for_all, "Free For All of 4".to_string())
     );
     // the side it won on, mapped through the fight file's sides
     let ff = bf_core::fightfile::FightFile::parse(FREE_FOR_ALL).unwrap();

@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use bf_core::fightfile::{FightFile, Game};
 use serde::{Deserialize, Serialize};
 
-use crate::model::draft::{Kind, is_default, match_words};
+use crate::model::draft::{DiveDraft, Kind, is_default, match_words};
 
 /// One fight made.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,17 +121,30 @@ pub struct FightDetails {
     pub dive: Option<DiveMatch>,
 }
 
-/// A Stage Dive's match as the history keeps it: the kind and each side's head count, what Episodes' Mode column
-/// says ("Stage Dive · Squads 3 v 3") and a rematch keeps.
+/// A Stage Dive's match as the history keeps it: the kind, each side's head count and the stage. Episodes' Mode column
+/// says the first two ("Stage Dive · Teams 3 v 3"), and a rematch keeps them all.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiveMatch {
+    #[serde(deserialize_with = "kind_of_word")]
     pub kind: Kind,
     /// Each side's head count, in side order (a Free For All's one each).
     pub heads: Vec<u8>,
+    /// The name of the stage it was on; empty in a video of the first Stage Dive.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stage: String,
+}
+
+/// A kind of fight as the history has it: the first Stage Dive's squads and pairs were teams too.
+fn kind_of_word<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Kind, D::Error> {
+    let word = String::deserialize(d)?;
+    match word.as_str() {
+        "squads" | "pairs" => Ok(Kind::Teams),
+        word => Kind::from_word(word).ok_or_else(|| serde::de::Error::custom(format!("no kind of fight is {word:?}"))),
+    }
 }
 
 impl DiveMatch {
-    /// "Squads 3 v 3", "1 v 1", "Free for all of 4" (`draft::match_words`).
+    /// "Teams 3 v 3", "One on one", "Free For All of 4" (`draft::match_words`).
     pub fn words(&self) -> String {
         match_words(self.kind, &self.heads)
     }
@@ -146,17 +159,18 @@ impl FightDetails {
             handicap: ff.handicap.clone(),
             game: ff.game,
             dive: (ff.game == Game::StageDive).then(|| DiveMatch {
-                kind: Kind::from_word(&ff.dive.kind).unwrap_or_default(),
+                kind: Kind::from_word(&ff.dive.kind).unwrap_or(Kind::Teams),
                 heads: (ff.dive.sides.iter())
                     .map(|side| u8::try_from(side.len()).unwrap_or(u8::MAX))
                     .collect(),
+                stage: DiveDraft::of(&ff.dive).stage.name().to_string(),
             }),
         }
     }
 }
 
 /// The roster name of the winner of fight file `ff` whose winning side is `side`: a Stage Dive's side's first
-/// fighter (a squad's instrument, a mixed pair's lead, a Free For All's fighter on whatever side it is), else the
+/// fighter (a Free For All's on whatever side it is), else the
 /// fighter on that side of `fighters`; `None` for a side the fight does not have.
 pub fn winner_name(ff: Option<&FightFile>, fighters: &[String; 2], side: usize) -> Option<String> {
     match ff {

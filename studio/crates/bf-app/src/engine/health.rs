@@ -8,8 +8,8 @@
 //! `Event::HealthStopped` when `StopHealth`, a newer check or the engine's end stopped it (within a fight or two).
 //! The interface waits for that answer before it asks about the next pair.
 //!
-//! A Stage Dive draft (a request for two teams or many fighters, Task 21b) is checked by [`dive::health::check`]:
-//! Balance's test of its match, `Event::DiveHealth` when fair, else `Event::HealthFailed` with why.
+//! A Stage Dive draft is checked by [`dive::health::check`]: Balance of its match, `Event::DiveHealth` when nothing is
+//! wrong with it, else `Event::HealthFailed` with what is.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,9 +69,9 @@ fn stop(state: &mut State) {
 
 /// The check of `pair` and its answer.
 fn check(ctx: &Ctx, pair: [String; 2], draft: &Draft, cancel: &AtomicBool) -> Event {
-    // a Stage Dive request's match: Balance's test of it (`dive::health`)
+    // a Stage Dive has its own (`dive::health`)
     if draft.game == Game::StageDive {
-        return dive::health::check(pair, draft, health_workers(ctx.workers()), cancel);
+        return dive::health::check(pair, draft, cancel);
     }
     let t0 = Instant::now();
     let fought = match fight_of(draft, "checked") {

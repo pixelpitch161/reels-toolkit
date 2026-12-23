@@ -1,38 +1,31 @@
-//! Fighters that Stage Dive has no moves for: every new fighter goes to Boxing first (Aedan, 2026-12-22). As in Bar
-//! Fight (`moves_tests.rs`), a Mode switch keeps the pair, the desk says why nothing starts, and switching back brings
-//! everything back; and the same question is asked where only a Stage Dive names a fighter: the setup sheet's places and
-//! its auto fills, the requests of more than two, an opened file's sides.
+//! Fighters that Stage Dive has no moves for: every new fighter goes to Boxing first. As in Bar Fight
+//! (`moves_tests.rs`), a Mode switch keeps the pair, the desk says why nothing starts, and switching back brings
+//! everything back; and the same question is asked where only a Stage Dive names a fighter: the setup sheet's spots, the
+//! spots the app fills, the requests of more than two, an opened file's sides.
 
 use super::moves_tests::{assert_nothing_starts, makes_work, new_fighters, reopened};
 use super::tests::*;
 use super::*;
-use crate::model::draft::{DiveDraft, Fill, Kind, Place};
+use crate::model::draft::{DiveDraft, Kind};
 use crate::model::health::Health;
+use crate::model::stages::StageChoice;
 use crate::seam::sample;
-use crate::state::match_sheet::MatchAction;
+use crate::state::match_sheet::{MatchAction, StageAction};
 
 /// What the desk says of FLUTE vs TROMBONE in Stage Dive once the Trombone has no moves there.
 const SENTENCE: &str = "Trombone has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or \
                         set the Mode to Boxing.";
 
-fn is_fill(c: &Command) -> bool {
-    matches!(c, Command::FillPlaces { .. })
-}
-
-fn is_test(c: &Command) -> bool {
-    matches!(c, Command::TestMatch { .. })
-}
-
-fn placed(name: &str) -> Place {
-    Place {
-        name: Some(name.to_string()),
-        locked: false,
-    }
+fn put(spot: usize, name: &str) -> Action {
+    Action::Match(MatchAction::SetSpot {
+        spot,
+        name: name.to_string(),
+    })
 }
 
 /// The Mode turned to Stage Dive with no moves there for one of the two: the corner keeps its fighter, the desk says so
-/// at once, and nothing is searched, balanced, drawn or queued. Nor from the setup sheet: its fairness line plays no
-/// test fights, and an auto fill says why it cannot look for anybody. With another fighter in the corner it does.
+/// at once, and nothing is searched, balanced, drawn or queued, whatever is set on the setup sheet. With another fighter
+/// in the corner it is.
 #[test]
 fn a_stage_dive_without_moves_keeps_the_pair_and_starts_nothing() {
     let mut s = ready_with(new_fighters(&["TROMBONE"]));
@@ -49,29 +42,29 @@ fn a_stage_dive_without_moves_keeps_the_pair_and_starts_nothing() {
 
     s.dispatch(Action::Match(MatchAction::Open));
     for action in [
-        MatchAction::SetKind(Kind::Pairs),
-        MatchAction::SetFill(Fill::Fairest),
+        MatchAction::SetKind(Kind::Duel),
+        MatchAction::Stage(StageAction::Use(StageChoice::of_key("pit"))),
         MatchAction::SetKind(Kind::FreeForAll),
         MatchAction::SetPlayers(5),
+        MatchAction::Done,
     ] {
         let mut fx = s.dispatch(Action::Match(action.clone()));
         fx.extend(described(&mut s));
         assert_eq!(count(&fx, makes_work), 0, "{action:?}: {fx:?}");
     }
-    let sheet = s.vm.desk.sheet.as_ref().expect("the sheet is open");
-    assert_eq!(sheet.fill_problem.as_deref(), Some(SENTENCE));
-    let fx = s.dispatch(Action::Match(MatchAction::Done));
-    assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
     assert_eq!((&s.vm.draft.fighters, s.status()), (&pair, SENTENCE.to_string()));
 
-    // another fighter in the corner ends the matter: the places are looked for, as chosen on the sheet
     let mut fx = s.dispatch(pick(1, "TUBA"));
     fx.extend(described(&mut s));
-    assert_eq!((s.vm.fight_problem.as_ref(), count(&fx, is_fill)), (None, 1), "{fx:?}");
+    assert_eq!(
+        (s.vm.fight_problem.as_ref(), count(&fx, is_auto_balance)),
+        (None, 1),
+        "{fx:?}"
+    );
 }
 
-/// A Stage Dive left for a game that lacks one of the two is kept aside whole, its Balance too: switched back, the
-/// numbers and the fights found are there, nothing is tested a second time and the search goes on.
+/// A Stage Dive left for a game that lacks one of the two is kept aside whole, its dials too: switched back, the
+/// numbers and the fights found are there, nothing is balanced a second time and the search goes on.
 #[test]
 fn a_stage_dive_left_for_a_game_without_moves_comes_back() {
     let mut roster = sample::roster();
@@ -83,7 +76,7 @@ fn a_stage_dive_left_for_a_game_without_moves_comes_back() {
     described(&mut s);
     s.apply(Event::DiveBalanced {
         r#gen: s.generation(),
-        balance: super::dive_balance_tests::answer(&[0.48, 0.52], true),
+        balance: super::dive_balance_tests::answer(&[0.48, 0.52]),
     });
     s.apply(Event::Shortlist {
         r#gen: s.generation(),
@@ -98,60 +91,49 @@ fn a_stage_dive_left_for_a_game_without_moves_comes_back() {
     let mut fx = s.dispatch(Action::SetGame(Game::StageDive));
     fx.extend(described(&mut s));
     assert_eq!(s.vm.fight_problem, None);
-    assert_eq!(s.vm.draft, before.draft);
+    assert_eq!(s.vm.draft, before.draft, "its dials too");
     assert_eq!(s.vm.balance.dive, before.balance.dive);
     assert_eq!(s.vm.shortlist.rows, before.shortlist.rows);
     assert_eq!(count(&fx, is_auto_balance) + count(&fx, is_measure), 0, "{fx:?}");
     assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
 }
 
-/// In a Stage Dive a corner and a place take only a fighter that it has moves for, whoever puts it there.
+/// In a Stage Dive a corner and a spot take only a fighter that it has moves for, and the app itself never fills a spot
+/// with another.
 #[test]
-fn only_a_fighter_with_stage_dive_moves_can_be_picked() {
-    let mut s = ready_with(new_fighters(&["TUBA"]));
+fn only_a_fighter_with_stage_dive_moves_gets_a_spot() {
+    let left_out: Vec<String> = (sample::roster().fighters.iter())
+        .map(|f| f.name.clone())
+        .filter(|name| !["FLUTE", "TROMBONE", "OBOE", "HARP", "CELLO", "PIANO"].contains(&name.as_str()))
+        .collect();
+    let mut s = ready_with(new_fighters(&left_out.iter().map(String::as_str).collect::<Vec<_>>()));
     s.dispatch(Action::SetGame(Game::StageDive));
     described(&mut s);
-    let pair = s.vm.draft.fighters.clone();
+    let draft = s.vm.draft.clone();
     let fx = s.dispatch(pick(1, "TUBA"));
-    assert_eq!(s.vm.draft.fighters, pair, "the corner");
+    assert_eq!(s.vm.draft, draft, "the corner");
     assert!(sent(&fx).is_empty(), "{fx:?}");
-
-    let place = |place: usize, name: &str| {
-        Action::Match(MatchAction::SetPlace {
-            place,
-            name: name.to_string(),
-        })
-    };
     s.dispatch(Action::Match(MatchAction::Open));
-    s.dispatch(Action::Match(MatchAction::SetKind(Kind::Pairs)));
-    s.dispatch(place(0, "TUBA"));
-    assert_eq!(s.vm.draft.dive.places_in_use(), [None, None], "a place");
-    s.dispatch(place(0, "OBOE"));
-    assert_eq!(s.vm.draft.dive.places_in_use(), [Some("OBOE"), None]);
-    // not even by an engine that knows of moves this desk does not
-    s.dispatch(Action::Match(MatchAction::SetFill(Fill::Fairest)));
-    s.apply(Event::PlacesFilled {
-        r#gen: s.generation(),
-        fill: Fill::Fairest,
-        places: Ok(vec!["CLARINET".to_string(), "TUBA".to_string()]),
-    });
-    assert_eq!(s.vm.draft.dive.places_in_use(), [Some("CLARINET"), None]);
+    s.dispatch(put(1, "TUBA"));
+    assert_eq!(s.vm.draft, draft, "a spot");
+    s.dispatch(put(1, "OBOE"));
+    assert_eq!(s.vm.draft.dive.everyone(&s.vm.draft.fighters)[1], "OBOE");
+    // six with moves are left for a Free For All of six
+    s.dispatch(Action::Match(MatchAction::SetKind(Kind::FreeForAll)));
+    s.dispatch(Action::Match(MatchAction::SetPlayers(6)));
+    let everyone = s.vm.draft.dive.everyone(&s.vm.draft.fighters);
+    assert!(everyone.iter().all(|name| !left_out.contains(name)), "{everyone:?}");
+    assert_eq!(s.vm.fight_problem, None);
 }
 
-/// A Stage Dive file with such a fighter in a place opens as it is, with the sentence about that fighter and no work,
-/// though both leads have moves. Another fighter in the place, or a kind of match without the place, ends the matter.
+/// A Stage Dive file with such a fighter behind the first of a team opens as it is, with the sentence about that
+/// fighter and no work, though both leads have moves. Another fighter on the spot, or a kind of fight without it, ends
+/// the matter.
 #[test]
-fn an_opened_stage_dive_is_asked_about_its_places() {
+fn an_opened_stage_dive_is_asked_about_everybody() {
     let of_tuba = "Tuba has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or set the \
                    Mode to Boxing.";
-    let mends = [
-        MatchAction::SetPlace {
-            place: 1,
-            name: "PIANO".to_string(),
-        },
-        MatchAction::SetKind(Kind::Duel),
-    ];
-    for mend in mends {
+    for mend in [put(4, "PIANO"), Action::Match(MatchAction::SetKind(Kind::Duel))] {
         let mut s = ready_with(new_fighters(&["TUBA"]));
         let file = Draft {
             game: Game::StageDive,
@@ -159,8 +141,7 @@ fn an_opened_stage_dive_is_asked_about_its_places() {
             seed: Some(977),
             captions: sample::captions(),
             dive: DiveDraft {
-                kind: Kind::Pairs,
-                places: vec![placed("OBOE"), placed("TUBA")],
+                mates: [Vec::new(), vec!["TUBA".to_string()]],
                 ..DiveDraft::default()
             },
             ..s.vm.draft.clone()
@@ -171,10 +152,10 @@ fn an_opened_stage_dive_is_asked_about_its_places() {
         assert_eq!(s.vm.fight_problem.as_deref(), Some(of_tuba));
         assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
         s.dispatch(Action::Match(MatchAction::Open));
-        let mut fx = s.dispatch(Action::Match(mend.clone()));
+        let mut fx = s.dispatch(mend.clone());
         assert_eq!(s.vm.fight_problem, None, "{mend:?}");
         fx.extend(described(&mut s));
-        assert_eq!(count(&fx, is_test), 1, "{mend:?}: {fx:?}");
+        assert_eq!(count(&fx, is_auto_balance), 1, "{mend:?}: {fx:?}");
     }
 }
 

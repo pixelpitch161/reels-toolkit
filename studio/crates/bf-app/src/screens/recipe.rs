@@ -27,7 +27,7 @@ use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry, Section};
 use crate::model::shortlist::FilterSpec;
-use crate::screens::{balance, matchup, more, seeds, settings};
+use crate::screens::{balance, match_sheet, matchup, more, seeds, settings};
 use crate::state::queue_run::why_not_add;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -175,8 +175,9 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Fighters => {
             let pair = wording::versus(&vm.names());
             match vm.draft.game {
-                Game::Boxing | Game::StageDive => pair,
+                Game::Boxing => pair,
                 Game::BarFight => format!("{pair} · {} a side", vm.draft.bar.balls),
+                Game::StageDive => dive_sides(vm),
             }
         }
         RecipeRow::Show => {
@@ -198,7 +199,8 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
                 wording::percent(bar.mix)
             )
         }
-        RecipeRow::Match => vm.draft.dive.summary(),
+        RecipeRow::Match => vm.draft.dive.summary(&vm.draft.fighters),
+        RecipeRow::Balance if vm.draft.game == Game::StageDive => match_sheet::verdict(vm).words,
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
@@ -226,15 +228,21 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
     }
 }
 
-/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"). A Stage Dive's Balance in the setup sheet's
-/// words ("Fair · Flutes 48%", "Can't make as Stage Dive · Flutes 26%"), so the row and the fairness line agree.
+/// Who fights whom in a Stage Dive: "Flutes vs Trombones", "Flute's team vs Tuba's team"; a Free For All's first two and
+/// how many more, "Flute vs Trombone +2".
+fn dive_sides(vm: &ViewModel) -> String {
+    let sides = vm.draft.dive.lineup(&vm.draft.fighters);
+    let name = |i: usize| sides.get(i).map(|side| wording::side_name(side)).unwrap_or_default();
+    let more = match sides.len() {
+        0..=2 => String::new(),
+        n => format!(" +{}", n - 2),
+    };
+    format!("{} vs {}{more}", name(0), name(1))
+}
+
+/// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"); a Stage Dive's is the setup sheet's own
+/// ([`match_sheet::verdict`]).
 fn health_line(vm: &ViewModel) -> String {
-    if vm.draft.game == Game::StageDive
-        && let Some(d) = &vm.balance.dive
-        && let Some(line) = crate::screens::match_sheet::shares_line(vm, &d.shares, "Can't make as Stage Dive")
-    {
-        return line;
-    }
     let names = vm.names();
     health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
 }
@@ -514,7 +522,9 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             wrapped(ui, RichText::new(rule).font(body()).color(TEXT));
         }
     }
-    if let Some(words) = will_not_work(vm) {
+    if vm.draft.game == Game::StageDive && vm.fight_problem.is_none() && match_sheet::verdict(vm).wrong {
+        match_sheet::verdict_line(ui, vm, out);
+    } else if let Some(words) = will_not_work(vm) {
         wrapped(ui, RichText::new(words).font(body()).color(TEXT_STRONG));
         ui.horizontal_wrapped(|ui| {
             if buttons::boxed(ui, ANYWAY).clicked() {
@@ -558,7 +568,8 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 
 /// When the pair will not work (US23), why, in one line: its health is Uneven or Can't make, or a finished search
 /// found no fit. Nothing for a pair the draft's game has no moves for: no fight of it can be made anyway, and the desk
-/// says so with the ways out (`ViewModel::no_moves`).
+/// says so with the ways out (`ViewModel::no_moves`); nor for a Stage Dive its stage does not do for, which has a line
+/// of its own (`match_sheet::verdict`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
     if vm
         .no_moves(&vm.draft.everyone_in(vm.draft.game), vm.draft.game)
@@ -567,7 +578,7 @@ pub fn will_not_work(vm: &ViewModel) -> Option<String> {
         return None;
     }
     let h = vm.pair_health();
-    if matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
+    if vm.draft.game != Game::StageDive && matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
         return Some(format!("{}. The fights may not fit the story.", health_line(vm)));
     }
     seeds::finds_no_fit(vm).then(|| {
@@ -1053,18 +1064,19 @@ fn share_slider(
 // Balance, Music and Caption
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The health line and the win split.
-fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
+/// The health line and the win split. A Stage Dive has no win split: its line says who wins how often, or what is wrong,
+/// with a stage where it works.
+fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    if vm.draft.game == Game::StageDive {
+        match_sheet::verdict_line(ui, vm, out);
+        return;
+    }
     let words = match vm.balance.running {
         Some((done, total)) if total > 0 => format!("Balancing {done} of {total}"),
         Some(_) => "Balancing".to_string(),
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
-    // a Stage Dive has no handicap's win split: its line says the shares
-    if vm.draft.game == Game::StageDive {
-        return;
-    }
     let w = ui.available_width();
     ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
@@ -1320,35 +1332,38 @@ mod tests {
         assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Mix 80%");
     }
 
-    /// The Match row sums a Stage Dive's match up: the kind and its head count, the stage's size and the start, with
-    /// "moved" once a fighter was dragged off it (ruling 60).
+    /// A Stage Dive's rows sum its match up in a line each: who fights whom, and the kind of fight, its stage and whom
+    /// that likes.
     #[test]
-    fn match_summary_words() {
-        use crate::model::draft::{Kind, Start, StartChoice};
+    fn a_stage_dive_in_two_lines() {
+        use crate::model::draft::Kind;
+        use crate::model::stages::StageChoice;
 
         let mut vm = crate::fixtures::recipe::vm();
         vm.draft.game = Game::StageDive;
-        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 3 v 3 · 7 × 7 · Line");
-        let d = &mut vm.draft.dive;
-        d.start = Start::Hand(vec![[0, 0]; 6]);
-        d.moved_from = Some(StartChoice::Arrow);
-        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 3 v 3 · 7 × 7 · Arrow, moved");
-        let d = &mut vm.draft.dive;
-        d.counts = [2, 2];
-        d.stage = Some(8);
-        d.start = Start::Dice(vec![[1, 1]; 4]);
-        d.moved_from = None;
-        assert_eq!(summary(&vm, RecipeRow::Match), "Squads 2 v 2 · 8 × 8 · Dice");
-        let d = &mut vm.draft.dive;
-        (d.kind, d.stage, d.start) = (Kind::Duel, None, Start::Wall);
-        assert_eq!(summary(&vm, RecipeRow::Match), "1 v 1 · 5 × 5 · Wall");
-        vm.draft.dive.kind = Kind::Pairs;
-        assert_eq!(summary(&vm, RecipeRow::Match), "Pairs 2 v 2 · 6 × 6 · Wall");
-        let d = &mut vm.draft.dive;
-        (d.kind, d.players, d.start) = (Kind::FreeForAll, 5, Start::Ring);
-        assert_eq!(summary(&vm, RecipeRow::Match), "Free for all of 5 · 7 × 7 · Ring");
-        vm.draft.dive.start = Start::Hand(vec![[0, 0]; 5]);
-        assert_eq!(summary(&vm, RecipeRow::Match), "Free for all of 5 · 7 × 7 · By hand");
+        let lines = |vm: &ViewModel| [RecipeRow::Fighters, RecipeRow::Match].map(|row| summary(vm, row));
+        assert_eq!(lines(&vm)[0], "Flutes vs Trombones");
+        assert!(lines(&vm)[1].starts_with("Teams 3 v 3 · The plain square"));
+        let field = StageChoice::of_key("field");
+        let liked = crate::model::stages::liked(&field)[0];
+        vm.draft.fighters[1] = liked.to_string();
+        vm.draft.dive.mates[0] = vec!["CLARINET".to_string()];
+        vm.draft.dive.stage = field;
+        assert_eq!(
+            lines(&vm),
+            [
+                format!("Flute's team vs {}", wording::several(liked)),
+                format!("Teams 3 v 3 · The big field · likes {}", wording::display_name(liked)),
+            ]
+        );
+        vm.draft.fighters[1] = "EUPHONIUM".to_string();
+        vm.draft.dive.kind = Kind::FreeForAll;
+        vm.draft.dive.stage = StageChoice::of_key("corners");
+        assert_eq!(lines(&vm)[0], "Flute vs Euphonium +2");
+        assert!(lines(&vm)[1].starts_with("Free For All of 4 · Four corners"));
+        vm.draft.dive.kind = Kind::Duel;
+        assert_eq!(lines(&vm)[0], "Flute vs Euphonium");
+        assert!(lines(&vm)[1].starts_with("One on one · Four corners"));
     }
 
     /// Only the rows with more controls than the recipe shows offer More; the Mode and Page rows show all of theirs.

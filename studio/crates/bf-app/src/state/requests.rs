@@ -9,7 +9,7 @@
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
 //! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
 //!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
-//!   A request naming two teams or three or more fighters (Task 23a) starts as a Stage Dive instead (`dive_request`).
+//!   A request that asks for a Stage Dive (teams, a Free For All, a stage) starts as one instead (`dive_request`).
 //!   `NextRequest` starts the first open one that can start and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
@@ -22,12 +22,12 @@ use bf_core::fightfile::{BarSettings, Game};
 use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
 use crate::model::Notice;
-use crate::model::draft::{Draft, Request};
-use crate::model::draft::{Kind, Place};
+use crate::model::draft::{DiveDraft, Draft, Kind, Request};
 use crate::model::history::History;
 use crate::model::requests::{
-    Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests, state_of,
+    AskedKind, Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests, state_of,
 };
+use crate::model::stages::StageChoice;
 
 /// How often the list is fetched again, in seconds.
 pub const REFRESH_EVERY: u64 = 1_800;
@@ -80,7 +80,7 @@ pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
 }
 
 /// Whether `row` matches the search `needle` (any case): a part of its fight as written, of a fighter's roster or
-/// shown name (a Stage Dive request's partners and others too), or of a handle (with or without its "@"). An empty
+/// shown name (everybody a Stage Dive request names), or of a handle (with or without its "@"). An empty
 /// search matches every row.
 pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let needle = needle.trim().to_lowercase();
@@ -90,7 +90,7 @@ pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let bare = needle.trim_start_matches('@');
     let mut words: Vec<String> = vec![row.fight.to_lowercase()];
     if let Pair::Fighters(pair) = &row.pair {
-        for name in pair.iter().chain(row.extra.names()) {
+        for name in pair.iter().chain(&row.extra.names()) {
             words.push(name.to_lowercase());
             words.push(crate::wording::display_name(name).to_lowercase());
         }
@@ -380,6 +380,9 @@ impl AppState {
         };
         d.bass = first_bass_of(roster, &d);
         let notice = pair_start(roster, &mut d);
+        // a Stage Dive keeps its kind, its numbers and its stage, and nobody of the fight before
+        d.dive.new_pair(pair, &self.pool(), d.music_seed);
+        d.dive.settle(d.music_seed);
         // a new video: Settings' show choices, and a rematch's look (US21)
         self.rematch_look(&mut d);
         (d, notice)
@@ -413,15 +416,18 @@ impl AppState {
         }
         // in the desk's game, with its settings
         let (mut draft, notice) = self.paired_draft(pair, self.vm.draft.game);
-        let checked = if row.extra == Extra::None {
+        let checked = if row.extra.is_none() {
             // A pair this version checked starts at the handicap found, with its figures when fed the same
             // (`health.rs`).
             self.checked_start(pair, &draft)
         } else {
             let roll = self.next_roll();
-            dive_request(&mut draft, &row.extra, roll);
+            dive_request(&mut draft, &row.extra, &self.pool(), roll);
             None
         };
+        if draft.game == Game::StageDive && row.extra.stage.is_none() {
+            self.new_stage(&mut draft.dive);
+        }
         if let Some((handicap, _)) = &checked {
             draft.handicap = *handicap;
         }
@@ -449,31 +455,38 @@ impl AppState {
     }
 }
 
-/// A Stage Dive request's match on `draft` (Task 23a, ruling 65): the desk on Stage Dive with no handicap, the kind
-/// the request asks for (two teams: mixed pairs; many fighters: a Free For All of that many), and its other names in
-/// the places in order, each locked so an auto fill never replaces a requested fighter. The fighters start again
-/// from the start chosen, as when the sheet changes the kind (the kind's own when it does not have it; a roll of the
-/// dice from `roll`).
-pub(super) fn dive_request(draft: &mut Draft, extra: &Extra, roll: u64) {
-    if *extra == Extra::None {
+/// What the Stage Dive request `extra` asks for, on `draft`: Stage Dive with no handicap, the kind of fight it names (for
+/// one that names none, One on one or Teams as `draft` has them), the fighters it names, and its stage. Whoever a Free For
+/// All still needs comes from `pool`, by the dice of `roll`.
+pub(super) fn dive_request(draft: &mut Draft, extra: &Extra, pool: &[String], roll: u64) {
+    if extra.is_none() {
         return;
     }
-    let names = extra.names();
-    draft.game = bf_core::fightfile::Game::StageDive;
+    draft.game = Game::StageDive;
     draft.handicap = [1.0, 1.0];
-    let d = &mut draft.dive;
-    match extra {
-        Extra::Partners(_) => d.kind = Kind::Pairs,
-        _ => {
+    let (pair, d) = (&draft.fighters, &mut draft.dive);
+    d.new_pair(pair, &[], roll);
+    match &extra.fight {
+        AskedKind::Any if d.kind == Kind::FreeForAll => d.kind = Kind::Teams,
+        AskedKind::Any => {}
+        AskedKind::Duel => d.kind = Kind::Duel,
+        AskedKind::Teams { a_side, mates } => {
+            d.kind = Kind::Teams;
+            d.a_side = *a_side;
+            d.mates = mates.clone();
+        }
+        AskedKind::FreeForAll(others) => {
             d.kind = Kind::FreeForAll;
-            d.players = u8::try_from(names.len() + 2).unwrap_or(u8::MAX);
+            d.players = match others.len() {
+                0 => DiveDraft::default().players,
+                n => u8::try_from(n + 2).unwrap_or(u8::MAX),
+            };
+            d.others = others.clone();
         }
     }
-    d.places = (names.iter())
-        .map(|name| Place {
-            name: Some(name.clone()),
-            locked: true,
-        })
-        .collect();
-    super::match_sheet::reshaped(d, roll);
+    if let Some(key) = extra.stage {
+        d.stage = StageChoice::of_key(key);
+    }
+    d.fill_up(pair, pool, roll);
+    d.settle(roll);
 }

@@ -43,8 +43,8 @@
 //! also `TakeFailed` ("Something went wrong while making the take, so it stopped. Try again."), unless a newer take
 //! has replaced it. The engine's ending silences every take; a soundtrack being built then finishes by itself.
 //!
-//! **A Stage Dive take** is made the same way from its own parts ([`dive::take`]): its match, its story as Stage
-//! Dive's beat sheet judges it, its picture and its soundtrack.
+//! **A Stage Dive take** is made the same way from its own parts ([`dive::take`]): its match, its story, its
+//! picture and its soundtrack.
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -774,7 +774,7 @@ impl Worker {
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
-        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game);
+        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game, None);
         let colors = setup.fighters.map(|f| f.color);
         if !me.heard(ctx) {
             return Ok(());
@@ -843,7 +843,7 @@ impl Worker {
         }
         let sheet = BarSheet::new();
         let candidate = bf_story::bar::judge(&m, &sheet);
-        let view = story_view(&candidate, m.clock.t_aim(1), sheet.hp_x, Game::BarFight);
+        let view = story_view(&candidate, m.clock.t_aim(1), sheet.hp_x, Game::BarFight, None);
         if !me.heard(ctx) {
             return Ok(());
         }
@@ -958,7 +958,7 @@ impl Worker {
         let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
             return Ok(());
         };
-        let (audio, music) = dive::take::sound(&m, ff, &candidate)?;
+        let (audio, music) = dive::take::sound(&m, ff)?;
         drop(turn);
         if !me.heard(ctx) {
             return Ok(());
@@ -1857,7 +1857,7 @@ mod tests {
         let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
         assert_eq!(
             *story,
-            story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight)
+            story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight, None)
         );
         assert!(story.fits && !story.turns.is_empty(), "{story:?}");
         // the frame source draws the Bar Fight's own picture: the line-up card first, then the page

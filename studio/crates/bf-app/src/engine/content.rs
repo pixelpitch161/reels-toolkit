@@ -11,7 +11,7 @@ use bf_core::roster::FighterCfg;
 
 use super::convert::{self, Unusable};
 use crate::model::Gen;
-use crate::model::draft::{CaptionTexts, Draft, GAMES, Kind};
+use crate::model::draft::{CaptionTexts, Draft, GAMES};
 use crate::model::roster::{
     AbilityLine, FighterCard, Home, KitPair, OptionSet, OptionShape, PairMusic, PixelMask, Roster, RosterEntry,
     Section, Sprite, ThemeEntry, ThemeOptionEntry,
@@ -385,29 +385,25 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
     }
 }
 
-/// The post texts drafted for `draft` in its game (`bf_content::draft_captions_in`). A Stage Dive's name its sides as
-/// its kind makes them (design 8.7, `bf_content::draft_dive_captions`): the pair, one a side, in a one on one and in
-/// squads; mixed pairs each fighter with its partner; a Free For All the pair and every other fighter. A place that
-/// says Add is left out.
+/// The post texts drafted for `draft` in its game (`bf_content::draft_captions_in`). A Stage Dive's name every side of
+/// its match (`bf_content::draft_dive_captions`), each instrument of a side once. A spot nobody has yet is left out.
 pub(crate) fn drafted_captions(draft: &Draft) -> bf_core::fightfile::Captions {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     if draft.game != Game::StageDive {
         return bf_content::draft_captions_in(left, right, draft.game);
     }
-    let places = draft.dive.places_in_use();
-    let place = |i: usize| places.get(i).copied().flatten();
-    let sides: Vec<Vec<&str>> = match draft.dive.kind {
-        Kind::Duel | Kind::Squads => vec![vec![left], vec![right]],
-        Kind::Pairs => vec![
-            [Some(left), place(0)].into_iter().flatten().collect(),
-            [Some(right), place(1)].into_iter().flatten().collect(),
-        ],
-        Kind::FreeForAll => [left, right]
-            .into_iter()
-            .chain(places.iter().copied().flatten())
-            .map(|name| vec![name])
-            .collect(),
-    };
+    let lineup = draft.dive.lineup(&draft.fighters);
+    let mut sides: Vec<Vec<&str>> = Vec::new();
+    for side in &lineup {
+        let mut names: Vec<&str> = Vec::new();
+        for name in side.iter().filter(|name| !name.is_empty()) {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        sides.push(names);
+    }
+    sides.retain(|names| !names.is_empty());
     bf_content::draft_dive_captions(&sides)
 }
 
@@ -924,14 +920,10 @@ mod tests {
         assert_eq!(&title_card.expect("a card").rgb[..], &vs.data[..]);
     }
 
-    /// A Stage Dive's captions name its sides as its kind makes them; boxing's and Bar Fight's are drafted as before.
+    /// A Stage Dive's captions name every side of its match; boxing's and Bar Fight's are drafted as before.
     #[test]
     fn dive_captions_name_every_side() {
-        use crate::model::draft::Place;
-        let place = |name: Option<&str>| Place {
-            name: name.map(str::to_string),
-            locked: false,
-        };
+        use crate::model::draft::Kind;
         let mut d = crate::engine::tests::starting_draft();
         d.fighters = ["FLUTE".to_string(), "TUBA".to_string()];
         let shorts = |d: &Draft| drafted_captions(d).shorts[0].clone();
@@ -942,19 +934,17 @@ mod tests {
             bf_content::draft_captions_in("FLUTE", "TUBA", Game::BarFight)
         );
         d.game = Game::StageDive;
-        for kind in [Kind::Duel, Kind::Squads] {
+        for kind in [Kind::Duel, Kind::Teams] {
             d.dive.kind = kind;
             assert_eq!(shorts(&d), "Flute vs Tuba STAGE DIVE");
         }
-        d.dive.kind = Kind::Pairs;
-        d.dive.places = vec![place(Some("CLARINET")), place(Some("TRUMPET"))];
-        assert_eq!(shorts(&d), "Flute + Clarinet vs Tuba + Trumpet STAGE DIVE");
-        d.dive.places[1] = place(None);
+        // three a side: each instrument once
+        d.dive.mates = [vec!["CLARINET".to_string()], Vec::new()];
         assert_eq!(shorts(&d), "Flute + Clarinet vs Tuba STAGE DIVE");
         d.dive.kind = Kind::FreeForAll;
-        d.dive.players = 4;
-        d.dive.places = vec![place(Some("CLARINET")), place(Some("TRUMPET")), place(Some("HARP"))];
-        assert_eq!(shorts(&d), "Flute vs Tuba vs Clarinet vs Trumpet STAGE DIVE");
+        d.dive.players = 5;
+        d.dive.others = ["CLARINET", "", "HARP"].map(str::to_string).to_vec();
+        assert_eq!(shorts(&d), "Flute vs Tuba vs Clarinet vs Harp STAGE DIVE");
         assert!(drafted_captions(&d).tiktok.contains("#stagedive"));
     }
 
@@ -997,7 +987,7 @@ mod tests {
             let story = (1..=60)
                 .map(|seed| bf_content::bar_match(&fit, seed).expect("the match"))
                 .map(|m| bf_story::bar::judge(&m, &bf_story::BarSheet::new()))
-                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight))
+                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight, None))
                 .find(|story| story.winner == Some(winner))
                 .expect("a fight it wins");
             let line = crate::screens::cards::result_words(&story, &names);

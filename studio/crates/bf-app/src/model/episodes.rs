@@ -100,7 +100,7 @@ pub enum EpisodeKey {
 }
 
 impl EpisodeRow {
-    /// The Mode column's words: the game's name, and a Stage Dive's match after it ("Stage Dive · Squads 3 v 3").
+    /// The Mode column's words: the game's name, and a Stage Dive's match after it ("Stage Dive · Teams 3 v 3").
     pub fn mode_words(&self) -> String {
         match (self.game, &self.dive) {
             (Game::StageDive, Some(d)) => format!("{} · {}", game_name(self.game), d.words()),

@@ -544,7 +544,7 @@ mod tests {
         let ff = convert::fight_file(&d).expect("a fight file");
         let m = bf_content::bar_match(&ff, seed).expect("the match");
         let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
-        let story = super::super::search::story_view(&c, m.clock.t_aim(1), 10.0, ff.game);
+        let story = super::super::search::story_view(&c, m.clock.t_aim(1), 10.0, ff.game, None);
         let times = crate::model::story::card_times(&story).expect("a K.O.");
         let pic = bf_content::build_bar_picture(Arc::new(m), &ff).expect("the picture");
         let (engine, root) = test_engine();

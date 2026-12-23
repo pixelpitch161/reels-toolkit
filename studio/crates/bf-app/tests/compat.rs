@@ -638,7 +638,7 @@ fn open(engine: &EngineHandle, command: Command) -> Result<(Draft, String), Stri
     match wait_for(engine, "the answer to an open", |e| {
         matches!(e, Event::FightOpened { .. } | Event::Problem { .. })
     }) {
-        Event::FightOpened { draft, title } => Ok((draft, title)),
+        Event::FightOpened { draft, title } => Ok((*draft, title)),
         Event::Problem { text } => Err(text),
         _ => unreachable!(),
     }

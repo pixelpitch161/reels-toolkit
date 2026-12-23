@@ -16,7 +16,7 @@ use bf_core::fightfile::Game;
 use super::{AppState, Effect};
 use crate::model::history::{FightRecord, History};
 use crate::model::library::LibraryEntry;
-use crate::model::requests::{Extra, RequestKind, RequestState, can_start, state_of};
+use crate::model::requests::{RequestKind, RequestState, can_start, state_of};
 use crate::seam::Command;
 use crate::state::ViewModel;
 
@@ -130,7 +130,7 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
 pub fn next_request(vm: &ViewModel) -> Option<usize> {
     let dive_desk = vm.draft.game == Game::StageDive;
     vm.requests.rows.iter().position(|row| {
-        (dive_desk || row.extra == Extra::None)
+        (dive_desk || row.extra.is_none())
             && can_start(row, vm.roster.as_ref())
             && state_of(row, &vm.history) == RequestState::Open
             && !matches!(vm.health_of(row), crate::model::health::Health::CantMake { .. })

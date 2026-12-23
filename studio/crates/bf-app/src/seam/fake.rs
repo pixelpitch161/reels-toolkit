@@ -8,7 +8,8 @@
 //! - `AutoBalance`: 29 `BalanceProgress`, then `Balanced` with the handicap ×2.00 and ×0.40 and the sample numbers.
 //!   `Measure`: `Measured` with the sample numbers, the win share moved by `0.1 * ln(left / right)` from 0.47 and kept
 //!   in 0.05 to 0.95 (0.47 when the handicaps give no number). A Stage Dive's `AutoBalance` or `Measure`:
-//!   `DiveBalanced`, fair with no step, on 400 test matches with no K.O. in 2% of them, the shares `TestMatch`'s.
+//!   `DiveBalanced` with both dials even on 100 test fights, 48% and 52% (left, right) for two sides and an even share
+//!   each in a Free For All; for a match its stage has no room for, why, and the plain square in its place.
 //! - `StartSearch`: fourteen `Shortlist`s, each one sample fight longer in ranked order, `checked` rising by 1,303
 //!   from 1,301 to the mock-up's 18,240 and `fits_total` to its 212, the last one `Stopped`. The rows pass through the
 //!   filters: winner, K.O. bounds and finish only (`Close` is a winner at 12 HP or less, `Comeback` keeps none); the
@@ -19,13 +20,8 @@
 //!   music); for a seed ending in 13, `TakeFailed` instead.
 //! - `PagePreview`: the page as the engine draws it (`bf_picture::page::preview::empty_page`), in the sample roster's
 //!   colours.
-//! - `FillPlaces`: `PlacesFilled` with each place the kind uses filled from the sample roster's fighters that have a
-//!   Stage Dive row and are not in the match yet, in roster order (a locked place keeps its fighter): Same family
-//!   takes one of the side lead's section for mixed pairs and one of a section not yet in a Free For All, when there
-//!   is one; words when the roster runs out. `TestMatch`: `MatchTested` with 48% and 52% (left, right) for two sides and
-//!   an even share each in a Free For All.
 //! - `CheckHealth`: `Health` with the handicap ×2.00 and ×0.40 and the sample's figures for the pair; for a Stage
-//!   Dive's draft, `DiveHealth` with `TestMatch`'s shares.
+//!   Dive's draft, `DiveHealth` with its Balance's shares.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
 //! - `RunJob`: the game's check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
@@ -64,11 +60,12 @@ use bf_core::fightfile::{BarSettings, Game};
 
 use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, sample};
 use crate::model::balance::{BalanceStats, DiveBalance};
-use crate::model::draft::Draft;
+use crate::model::draft::{DiveDraft, Draft};
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
+use crate::model::stages::StageChoice;
 use crate::model::story::StoryView;
 use crate::model::take::{AudioTake, Frame};
 use crate::model::{Gen, JobId, NF, TakeId};
@@ -410,7 +407,7 @@ impl Engine {
             }
             Command::ScanLibrary { root } => self.scan_library(root),
             Command::OpenFight { .. } | Command::OpenFightText { .. } => {
-                let draft = self.starting_draft();
+                let draft = Box::new(self.starting_draft());
                 let title = format!("{}, seed {OPENED_SEED}", self.versus(&draft.fighters));
                 self.side.emit(Event::FightOpened { draft, title });
             }
@@ -492,12 +489,13 @@ impl Engine {
             Command::FindFights {
                 run,
                 pair,
+                draft,
                 balance,
                 filters,
                 ..
             } => {
                 self.stop_finding();
-                let items = self.find_items(run, pair, balance, &filters);
+                let items = self.find_items((run, pair), &draft, balance, &filters);
                 self.find = Some((run, pair, self.script(items)));
             }
             Command::StopFinding => self.stop_finding(),
@@ -520,58 +518,11 @@ impl Engine {
                 let items = takes.iter().flat_map(|t| self.take_items(t.take, &t.draft)).collect();
                 self.wall = Some(self.script(items));
             }
-            Command::FillPlaces { r#gen, draft } => {
-                let places = self.fill_places(&draft);
-                self.side.emit(Event::PlacesFilled {
-                    r#gen,
-                    fill: draft.dive.fill,
-                    places,
-                });
-            }
-            Command::TestMatch { r#gen, draft } => {
-                self.side.emit(Event::MatchTested {
-                    r#gen,
-                    shares: Ok(dive_shares(&draft)),
-                });
-            }
             // The sample opens nothing.
             Command::OpenFile { .. } => {}
             // The sample deletes nothing, and says the folder is gone, as the engine does for a folder it deleted.
             Command::DeleteVideo { folder } => self.side.emit(Event::VideoDeleted { folder, problem: None }),
         }
-    }
-
-    /// The places of a Stage Dive's auto fill (see the module's notes).
-    fn fill_places(&self, draft: &Draft) -> Result<Vec<String>, String> {
-        use crate::model::draft::{Fill, Kind};
-        let d = &draft.dive;
-        let mut used: Vec<String> = draft.fighters.to_vec();
-        used.extend(d.places_in_use().into_iter().flatten().map(str::to_string));
-        let mut out = Vec::new();
-        for i in 0..d.place_count() {
-            if let Some(place) = d.places.get(i).filter(|p| p.locked && p.name.is_some()) {
-                out.extend(place.name.clone());
-                continue;
-            }
-            let sections: Vec<_> = used.iter().filter_map(|n| self.entry(n)).map(|e| e.section).collect();
-            let candidates: Vec<&RosterEntry> = (self.roster.fighters.iter())
-                .filter(|f| f.available && f.has_moves(Game::StageDive) && !used.contains(&f.name))
-                .collect();
-            let family = match (d.fill, d.kind) {
-                (Fill::SameFamily, Kind::Pairs) => {
-                    let lead = self.entry(&draft.fighters[i.min(1)]).map(|e| e.section);
-                    candidates.iter().find(|f| Some(f.section) == lead)
-                }
-                (Fill::SameFamily, _) => candidates.iter().find(|f| !sections.contains(&f.section)),
-                _ => None,
-            };
-            let Some(f) = family.or(candidates.first()) else {
-                return Err("No fighter is left to fill a place.".to_string());
-            };
-            used.push(f.name.clone());
-            out.push(f.name.clone());
-        }
-        Ok(out)
     }
 
     fn entry(&self, name: &str) -> Option<&RosterEntry> {
@@ -622,8 +573,14 @@ impl Engine {
 
     /// A sample find's answers: three `FindProgress` (the first about the balance when it balances), then `Found`
     /// with the sample fights that fit `filters`, the handicap x2.00, x0.40 and, when it balanced, the sample
-    /// figures.
-    fn find_items(&self, run: u64, pair: usize, balance: bool, filters: &FilterSpec) -> Vec<(Duration, Event)> {
+    /// figures; a Stage Dive's match with its dials set.
+    fn find_items(
+        &self,
+        (run, pair): (u64, usize),
+        draft: &Draft,
+        balance: bool,
+        filters: &FilterSpec,
+    ) -> Vec<(Duration, Event)> {
         let fits: Vec<StoryView> = self
             .stories
             .iter()
@@ -660,7 +617,14 @@ impl Engine {
                 fits,
                 checked,
                 captions: sample::captions(),
-                places: Vec::new(),
+                dive: (draft.game == Game::StageDive).then(|| {
+                    let found = dive_balance(draft);
+                    Box::new(DiveDraft {
+                        pace: found.pace,
+                        home: found.home,
+                        ..draft.dive.clone()
+                    })
+                }),
             },
         ));
         items
@@ -868,27 +832,33 @@ impl Engine {
     }
 }
 
-/// A Stage Dive's made-up shares (`TestMatch`, `DiveBalanced`, `DiveHealth`): 48% and 52% (left, right) for two
-/// sides, an even share each in a Free For All.
+/// A Stage Dive's made-up shares (`DiveBalanced`, `DiveHealth`): 48% and 52% (left, right) for two sides, an even share
+/// each in a Free For All.
 fn dive_shares(draft: &Draft) -> Vec<f64> {
-    let sides = draft.dive.settings(&draft.fighters).sides.len().max(1);
-    if sides == 2 {
-        vec![0.48, 0.52]
-    } else {
-        vec![1.0 / sides as f64; sides]
+    match draft.dive.counts().len() {
+        2 => vec![0.48, 0.52],
+        n => vec![1.0 / n as f64; n],
     }
 }
 
-/// A Stage Dive's made-up Balance: [`dive_shares`], fair with no step, on 400 test matches, 2% of them with no K.O.
+/// A Stage Dive's made-up Balance: both dials even, [`dive_shares`] on 100 test fights; for a match that can't be fought
+/// on its stage, why, and the plain square.
 fn dive_balance(draft: &Draft) -> DiveBalance {
+    if let Some(why) = draft.dive.trouble(&draft.fighters) {
+        return DiveBalance {
+            offer: Some(StageChoice::Plain),
+            ..DiveBalance::refused(why)
+        };
+    }
     DiveBalance {
+        pace: 1.0,
+        home: vec![1.0; draft.dive.counts().len()],
         shares: dive_shares(draft),
-        no_ko: 0.02,
-        fights: 400,
-        fair: true,
-        step: None,
-        why: None,
+        fights: 100,
+        on_time: 0.8,
+        fits: 0.3,
         seconds: 0.9,
+        ..DiveBalance::default()
     }
 }
 
@@ -1247,63 +1217,6 @@ mod tests {
         assert!(wait_for(|| wakes.load(Ordering::SeqCst) == 1));
     }
 
-    /// A Stage Dive's auto fill and test fights are answered with the command's generation: the places from fighters
-    /// with a Stage Dive row not yet in the match (a lock kept, Same family's from the lead's section), the shares
-    /// even in a Free For All.
-    #[test]
-    fn a_stage_dive_sheet_is_answered() {
-        use crate::model::draft::{Fill, Kind, Place};
-
-        let handle = engine(Pace::Instant);
-        let mut d = flute_trombone(None);
-        d.game = Game::StageDive;
-        d.dive.kind = Kind::Pairs;
-        d.dive.fill = Fill::SameFamily;
-        d.dive.places = vec![
-            Place::default(),
-            Place {
-                name: Some("TUBA".to_string()),
-                locked: true,
-            },
-        ];
-        handle.send(Command::FillPlaces {
-            r#gen: 3,
-            draft: d.clone(),
-        });
-        let events = drain(&handle);
-        let [
-            Event::PlacesFilled {
-                r#gen: 3,
-                fill: Fill::SameFamily,
-                places: Ok(places),
-            },
-        ] = events.as_slice()
-        else {
-            panic!("{events:?}");
-        };
-        assert_eq!(places.len(), 2);
-        assert_eq!(places[1], "TUBA", "locked");
-        let section = |name: &str| {
-            sample::roster()
-                .fighters
-                .iter()
-                .find(|f| f.name == name)
-                .map(|f| f.section)
-        };
-        assert_eq!(section(&places[0]), section("FLUTE"), "{places:?}");
-        assert!(!["FLUTE", "TROMBONE", "TUBA"].contains(&places[0].as_str()));
-        assert!(bf_stagedive::kit::kit(&places[0]).is_some());
-
-        d.dive.kind = Kind::FreeForAll;
-        d.dive.players = 4;
-        handle.send(Command::TestMatch { r#gen: 5, draft: d });
-        let events = drain(&handle);
-        assert!(
-            matches!(events.as_slice(), [Event::MatchTested { r#gen: 5, shares: Ok(s) }] if *s == [0.25; 4]),
-            "{events:?}"
-        );
-    }
-
     #[test]
     fn a_fight_is_described_with_its_generation() {
         let handle = engine(Pace::Instant);
@@ -1418,7 +1331,7 @@ mod tests {
     }
 
     /// A Stage Dive's Balance (`AutoBalance` and `Measure`) and request health are answered the Stage Dive way, with
-    /// `TestMatch`'s made-up shares: fair, with no step.
+    /// made-up shares; one its stage is too small for with why and another stage.
     #[test]
     fn a_stage_dive_is_balanced_and_checked_as_stage_dive() {
         let handle = engine(Pace::Instant);
@@ -1432,11 +1345,8 @@ mod tests {
         let [Event::DiveBalanced { r#gen: 4, balance }] = events.as_slice() else {
             panic!("{events:?}");
         };
-        assert_eq!(
-            (&balance.shares, balance.fair, &balance.step),
-            (&vec![0.48, 0.52], true, &None)
-        );
-        assert_eq!(balance.fights, 400);
+        assert_eq!((&balance.shares, &balance.home), (&vec![0.48, 0.52], &vec![1.0, 1.0]));
+        assert_eq!((balance.fights, &balance.trouble), (100, &None));
         handle.send(Command::Measure {
             r#gen: 5,
             draft: d.clone(),
@@ -1446,6 +1356,16 @@ mod tests {
             matches!(events.as_slice(), [Event::DiveBalanced { r#gen: 5, .. }]),
             "{events:?}"
         );
+        let mut tight = d.clone();
+        tight.dive.a_side = 4;
+        tight.dive.stage = StageChoice::of_key("club");
+        handle.send(Command::AutoBalance { r#gen: 6, draft: tight });
+        let events = drain_until(&handle, |e| matches!(e, Event::DiveBalanced { .. }));
+        let [Event::DiveBalanced { r#gen: 6, balance }] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(balance.trouble.as_deref(), Some("This stage is too small for a 4 v 4."));
+        assert_eq!((balance.offer.clone(), balance.pace), (Some(StageChoice::Plain), 0.0));
         // a Free For All of four: an even share each
         d.dive.kind = crate::model::draft::Kind::FreeForAll;
         let pair = ["FLUTE".to_string(), "TROMBONE".to_string()];
@@ -2077,7 +1997,7 @@ mod tests {
             assert_eq!(events.len(), 1, "{events:?}");
             match &events[0] {
                 Event::FightOpened { draft, title } => {
-                    assert_eq!(*draft, starting);
+                    assert_eq!(**draft, starting);
                     assert_eq!(title, "Flute vs Trombone, seed 18433");
                 }
                 other => panic!("{other:?}"),

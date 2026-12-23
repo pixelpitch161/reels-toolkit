@@ -390,7 +390,7 @@ impl AppState {
                     self.vm.library.covers.insert(folder, cover);
                 }
             }
-            Event::FightOpened { draft, title } => self.on_fight_opened(draft, title, fx),
+            Event::FightOpened { draft, title } => self.on_fight_opened(*draft, title, fx),
             Event::Tools { ffmpeg } => self.vm.ffmpeg = Some(ffmpeg),
             Event::Folder { root, name, state } => {
                 let stem = wording::folder_stem(&self.vm.draft.fighters);

@@ -10,12 +10,12 @@
 //! - Every pair is made in boxing until the owner sets it to Bar Fight or Stage Dive with its row's switch (`SetGame`,
 //!   for this plan; the autopilot never sets a game itself, ruling 73). A Bar Fight pair is made at 3 a side with the
 //!   default cover and mix, has no arena or mood, and its health, its rematch and its finding are its Bar Fight ones.
-//! - A Stage Dive pair (Task 23c; design 8.6, AP4) has no arena or mood either, and a match chip (`PairShow::dive`):
-//!   the health lane tests each kind of match for it, its places filled by the chip's fill (`health.rs`), and the
-//!   chip starts on the fairest (`health::fairest_kind`) until the owner picks a kind (`SetMatchKind`); Same family
-//!   fills the places unless the owner picks Fairest (`SetMatchFill`). Its row's health is its chip's kind's. Its
-//!   videos are that kind on the stage on Auto, the fighters on the dice rolled from the video's music seed and the
-//!   pair (`dive_roll`), the places filled by the find (`Found::places`).
+//! - A Stage Dive pair has no arena or mood either, but a kind of fight and a stage (`PairShow::dive`): Teams until the
+//!   owner picks another kind (`SetMatchKind`), and any ready stage that fits until they pick one (`SetMatchStage`),
+//!   rolled for each video and never the one of the Stage Dive before (`ap::any_stage`). Everybody starts on the dice,
+//!   rolled from the desk's music seed, the run and the pair (`dive_roll`). Finding its fights makes it fair on its stage,
+//!   or takes a stage where it is by itself (`Event::Found`'s `dive`), so its row is not checked before
+//!   (`Health::MadeFair`).
 //! - A pair is only planned and found in a game that has moves for both its fighters (`ViewModel::no_moves`). In any
 //!   other game its row cannot be ticked (its health says who is left out), its switch does not turn, a pair typed in
 //!   is not added, no card is asked for, and a pair that a saved run has there fails with the sentence.
@@ -40,12 +40,13 @@ use crate::model::autopilot::{
     self as ap, AutopilotBook, FindLimits, MatchChip, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair,
     SelfStart, Stage, Trust, When,
 };
-use crate::model::draft::{DiveDraft, Draft, Fill, Kind, ShowChoices};
+use crate::model::draft::{DiveDraft, Draft, Kind, ShowChoices, Start};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
 use crate::model::requests::{Pair, RequestRow};
 use crate::model::shortlist::{FilterSpec, SearchState};
+use crate::model::stages::{StageBook, StageChoice};
 use crate::model::story::{self, StoryView};
 use crate::model::take::Frame;
 use crate::model::{JobId, Notice, View, balance::BalanceStats};
@@ -170,15 +171,15 @@ pub enum AutopilotAction {
         fighters: [String; 2],
         game: Game,
     },
-    /// A Stage Dive pair's match chip: make its videos as `kind` of match, for this plan.
+    /// A Stage Dive pair: make its video this kind of fight, for this plan.
     SetMatchKind {
         fighters: [String; 2],
         kind: Kind,
     },
-    /// A Stage Dive pair's match chip: fill its videos' extra places by `fill` (Same family or Fairest), for this plan.
-    SetMatchFill {
+    /// A Stage Dive pair: make its video on `stage`, or (`None`) on any that fits, for this plan.
+    SetMatchStage {
         fighters: [String; 2],
-        fill: Fill,
+        stage: Option<StageChoice>,
     },
     /// Keep this column's change as a house rule.
     SaveCell(CellKind),
@@ -224,11 +225,11 @@ struct HandCells {
     theme: Option<String>,
 }
 
-/// A Stage Dive pair's match chip as the owner set it for this plan: the kind and the fill picked, if any.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// A Stage Dive pair's kind of fight and stage as the owner set them for this plan, if they did.
+#[derive(Clone, Debug, Default, PartialEq)]
 struct HandChip {
     kind: Option<Kind>,
-    fill: Option<Fill>,
+    stage: Option<StageChoice>,
 }
 
 /// What the plan's rows were last read from.
@@ -237,6 +238,7 @@ struct Seen {
     rows: Vec<RequestRow>,
     games: BTreeMap<[String; 2], Game>,
     chips: BTreeMap<[String; 2], HandChip>,
+    stages: StageBook,
     book: HealthBook,
     running: Option<[String; 2]>,
     running_game: Game,
@@ -259,7 +261,7 @@ pub(crate) struct Lane {
     cells: BTreeMap<[String; 2], HandCells>,
     /// The pairs set to Bar Fight or Stage Dive by hand (`SetGame`), by their fighters: every other pair is boxing.
     games: BTreeMap<[String; 2], Game>,
-    /// The Stage Dive pairs' match chips set by hand, by their fighters.
+    /// The Stage Dive pairs' kinds and stages set by hand, by their fighters.
     chips: BTreeMap<[String; 2], HandChip>,
     /// Each column's last value set by hand (what `SaveCell` keeps).
     last_cell: BTreeMap<CellKind, String>,
@@ -271,14 +273,15 @@ pub(crate) struct Lane {
     paused: bool,
 }
 
-/// The dice's roll of a Stage Dive video of the autopilot: its music seed mixed with its pair's names (FNV-1a), so
-/// each pair of a run, whose videos share the desk's music seed, stands on dice of its own, the same each time.
-fn dive_roll(music_seed: u64, fighters: &[String; 2]) -> u64 {
+/// What the dice of a Stage Dive video of the autopilot roll from: the desk's music seed and the run, mixed with the
+/// pair's names (FNV-1a), so that each pair of a run has dice of its own, the same each time, and others in the next run.
+fn dive_roll(music_seed: u64, run: u64, fighters: &[String; 2]) -> u32 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in fighters.join("|").bytes() {
+    let words = format!("{music_seed}|{run}|{}", fighters.join("|"));
+    for byte in words.bytes() {
         h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    music_seed ^ h
+    (h >> 32) as u32
 }
 
 /// The request a draft names, as the history links it (`queue_run::video_facts`' rule).
@@ -412,19 +415,14 @@ impl AppState {
             AutopilotAction::SetCell { pair, cell } => self.set_cell(pair, cell),
             AutopilotAction::SetGame { fighters, game } => self.set_pair_game(fighters, game),
             AutopilotAction::SetMatchKind { fighters, kind } => {
-                // a kind that can't be made is greyed out on the chip's menu
-                let fill = self.chip_of(&fighters).fill;
-                let unfair = matches!(self.vm.kind_health(&fighters, kind, fill), Health::CantMake { .. });
-                if self.game_of(&fighters) == Game::StageDive && !unfair {
+                if self.game_of(&fighters) == Game::StageDive {
                     self.autopilot.chips.entry(fighters).or_default().kind = Some(kind);
-                    self.autopilot.seen = None;
                     self.autopilot.dirty = true;
                 }
             }
-            AutopilotAction::SetMatchFill { fighters, fill } => {
-                if self.game_of(&fighters) == Game::StageDive && ap::CHIP_FILLS.contains(&fill) {
-                    self.autopilot.chips.entry(fighters).or_default().fill = Some(fill);
-                    self.autopilot.seen = None;
+            AutopilotAction::SetMatchStage { fighters, stage } => {
+                if self.game_of(&fighters) == Game::StageDive {
+                    self.autopilot.chips.entry(fighters).or_default().stage = stage;
                     self.autopilot.dirty = true;
                 }
             }
@@ -587,8 +585,7 @@ impl AppState {
     }
 
     /// The pairs of the plan the owner set to `game`, in the plan's order (its request rows, then the pairs added by
-    /// hand), each once: the health lane checks those set to Bar Fight in Bar Fight, and each kind of match of those
-    /// set to Stage Dive (`health.rs`).
+    /// hand), each once: the health lane checks those set to Bar Fight in Bar Fight (`health.rs`).
     pub(crate) fn plan_pairs_in(&self, game: Game) -> Vec<[String; 2]> {
         let plan = &self.vm.autopilot.plan;
         let rows = plan.rows.iter().filter_map(|r| r.fighters.as_ref());
@@ -601,32 +598,34 @@ impl AppState {
         pairs
     }
 
-    /// The match chip of the plan's Stage Dive pair `fighters`: the kind the owner picked, else the fairest of the
-    /// kinds this version tested for it (`health::fairest_kind`), else squads; the fill the owner picked, else Same
-    /// family.
-    pub(crate) fn chip_of(&self, fighters: &[String; 2]) -> MatchChip {
-        let hand = self.autopilot.chips.get(fighters).copied().unwrap_or_default();
-        let usual = MatchChip::default();
-        let fill = hand.fill.unwrap_or(usual.fill);
-        let kind = hand.kind.or_else(|| {
-            let kinds: Vec<(Kind, Health)> = (Kind::ALL.into_iter())
-                .map(|kind| (kind, self.vm.kind_health(fighters, kind, fill)))
-                .collect();
-            health::fairest_kind(&kinds)
+    /// The kind of fight and the stage of the plan's Stage Dive pair `fighters`, as the owner set them; else Teams, on any
+    /// stage that fits but the one called `last`.
+    fn chip_of(&self, fighters: &[String; 2], last: Option<&str>) -> MatchChip {
+        let hand = self.autopilot.chips.get(fighters).cloned().unwrap_or_default();
+        let kind = hand.kind.unwrap_or(MatchChip::default().kind);
+        let run = self.vm.autopilot.book.next_run;
+        let roll = dive_roll(self.vm.draft.music_seed, run, fighters);
+        // (one of the user's own stages as it is now, or as it was when it is gone)
+        let stage = hand.stage.map(|stage| match stage {
+            StageChoice::Own(own) => StageChoice::Own(self.vm.stages.get(&own.name).cloned().unwrap_or(own)),
+            stage => stage,
         });
         MatchChip {
-            kind: kind.unwrap_or(usual.kind),
-            fill,
+            kind,
+            any: stage.is_none(),
+            stage: stage.unwrap_or_else(|| ap::any_stage(kind, last, roll)),
+            roll,
         }
     }
 
-    /// A plan row's health in `game`: a Stage Dive pair's its chip's kind's, else the request's in that game.
+    /// A plan row's health in `game`: a Stage Dive is made fair when its fights are found, or can't be made when Stage
+    /// Dive has no moves for someone.
     fn row_health(&self, row: &RequestRow, game: Game) -> Health {
         match (&row.pair, game) {
-            (Pair::Fighters(pair), Game::StageDive) => {
-                let chip = self.chip_of(pair);
-                self.vm.kind_health(pair, chip.kind, chip.fill)
-            }
+            (Pair::Fighters(pair), Game::StageDive) => match self.vm.left_out(pair, game) {
+                Some(reason) => Health::CantMake { reason },
+                None => Health::MadeFair,
+            },
             _ => self.vm.health_in(row, game),
         }
     }
@@ -698,7 +697,7 @@ impl AppState {
                 fits,
                 checked,
                 captions,
-                places,
+                dive,
             } => {
                 let picks = self.vm.autopilot.book.run.as_ref().is_some_and(|r| r.trust.picks());
                 let Some(p) = self.finding_pair(run, pair) else {
@@ -708,8 +707,10 @@ impl AppState {
                 if let Some(d) = p.draft.as_mut() {
                     d.handicap = handicap;
                     d.captions = captions;
-                    // a Stage Dive's places as its auto fill filled them: its video is that match
-                    d.dive.put_places(&places);
+                    // a Stage Dive with its dials, on another stage where its own did not do
+                    if let Some(dive) = dive {
+                        d.dive = *dive;
+                    }
                 }
                 if fits.is_empty() {
                     p.stage = Stage::NoFit {
@@ -794,6 +795,7 @@ impl AppState {
             rows: self.vm.requests.rows.clone(),
             games: self.autopilot.games.clone(),
             chips: self.autopilot.chips.clone(),
+            stages: self.vm.stages.clone(),
             book: self.vm.health.book.clone(),
             running: self.vm.health.running.clone(),
             running_game: self.vm.health.running_game,
@@ -829,7 +831,7 @@ impl AppState {
     /// Each run plan pair's show, in `pairs()` order: the house rules with the earlier pairs counting as used, a
     /// rematch's own look (a rematch is the same pair in the same game, and for a Stage Dive the same kind), and the
     /// cells set by hand. A Bar Fight and a Stage Dive have no arena or mood: they keep the starting draft's, and do
-    /// not count as using them. A Stage Dive's show holds its match chip (`chip_of`).
+    /// not count as using them. A Stage Dive's show holds its kind of fight and its stage (`chip_of`).
     fn plan_shows(&self) -> Vec<PairShow> {
         let Some(roster) = self.vm.roster.as_ref() else {
             return Vec::new();
@@ -840,13 +842,17 @@ impl AppState {
         let mut moods = ap::recent_moods(history);
         let week_ago = self.clock.now().saturating_sub(7 * 86_400);
         let mut themes = ap::themes_since(history, week_ago);
+        let mut last_stage = ap::last_stage(history);
         let mut shows = Vec::new();
         for pair in self.vm.autopilot.plan.pairs() {
             let fighters = &pair.fighters;
             let game = self.game_of(fighters);
             let d = self.request_draft(fighters, game);
-            let dive = (game == Game::StageDive).then(|| self.chip_of(fighters));
-            let rematch = history.has_uploaded(fighters, game, dive.map(|chip| chip.kind));
+            let dive = (game == Game::StageDive).then(|| self.chip_of(fighters, last_stage.as_deref()));
+            if let Some(chip) = &dive {
+                last_stage = Some(chip.stage.name().to_string());
+            }
+            let rematch = history.has_uploaded(fighters, game, dive.as_ref().map(|chip| chip.kind));
             let no_arena = game != Game::Boxing;
             let names = |ts: Vec<&crate::model::roster::ThemeEntry>| -> Vec<String> {
                 ts.into_iter().map(|t| t.name.clone()).collect()
@@ -905,15 +911,14 @@ impl AppState {
         shows
     }
 
-    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked. A
-    /// Stage Dive whose places are still empty is asked once its find has filled them (`ap::run_card_key`); a pair its
-    /// game has no moves for has none.
+    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked. A pair
+    /// its game has no moves for has none.
     fn ask_cards(&mut self, fx: &mut Vec<Effect>) {
         let mut wanted: Vec<(u64, Draft, bool)> = Vec::new();
         if let Some(run) = &self.vm.autopilot.book.run {
             for p in &run.pairs {
                 if let Some(d) = &p.draft {
-                    wanted.push((ap::run_card_key(p), d.clone(), p.show.rematch));
+                    wanted.push((ap::card_key(&p.fighters, &p.show), d.clone(), p.show.rematch));
                 }
             }
         }
@@ -931,10 +936,6 @@ impl AppState {
                 || self.vm.autopilot.cards.contains_key(&key)
                 || self.vm.no_moves(&draft.everyone_in(draft.game), draft.game).is_some()
             {
-                continue;
-            }
-            // a Stage Dive's places come with its find: no card can be drawn before (the run pair's key changes then)
-            if draft.game == Game::StageDive && draft.dive.places_in_use().iter().any(Option::is_none) {
                 continue;
             }
             self.autopilot.cards_asked.insert(key);
@@ -1098,7 +1099,7 @@ impl AppState {
             }
             let draft = p.draft.clone().expect("checked above");
             let one = p.one_lead_change;
-            // a Stage Dive's balance is its fairness test, always taken (its health is of the kind, not this roll)
+            // a Stage Dive's balance sets its dials: always taken
             let numbers = draft.game != Game::StageDive
                 && self
                     .checked_start(&p.fighters, &draft)
@@ -1435,16 +1436,27 @@ impl AppState {
     /// The whole fight of a run's pair, fixed at Start: the draft starting the pair in its game makes
     /// (`request_draft`: a rematch's look included, a Bar Fight at its default settings) with the pair's theme, tempo,
     /// the theme's first chord loop, arena and mood, the request's fields, and Settings' show choices as they stand
-    /// now (REMATCH kept for a rematch). The pair's game is its plan row's, never a Stage Dive desk's (design 8.6,
-    /// WS1; ruling 73): a Stage Dive row's match is its chip's (`DiveDraft::rolled`: the kind, its places left to the
-    /// chip's fill, the stage on Auto, the dice rolled by `dive_roll`), with no handicap; any other pair's Stage Dive
-    /// match is left at its default, as the autopilot never moves a pair to Stage Dive by itself.
+    /// now (REMATCH kept for a rematch). The pair's game is its plan row's, never a Stage Dive desk's (ruling 73): a Stage
+    /// Dive row's match is its chip's (the kind, the stage, and everybody on the dice, as far apart as can be in a Free
+    /// For All), with no handicap; any other pair's Stage Dive match is left at its default, as the autopilot never moves
+    /// a pair to Stage Dive by itself.
     pub(crate) fn new_run_draft(&self, fighters: &[String; 2], request: Option<&RequestRow>, show: &PairShow) -> Draft {
         let mut d = self.request_draft(fighters, show.game);
-        match show.dive.filter(|_| show.game == Game::StageDive) {
+        match show.dive.as_ref().filter(|_| show.game == Game::StageDive) {
             Some(chip) => {
+                let roll = u64::from(chip.roll);
                 d.handicap = [1.0, 1.0];
-                d.dive = DiveDraft::rolled(chip.kind, chip.fill, dive_roll(d.music_seed, fighters));
+                d.dive = DiveDraft {
+                    kind: chip.kind,
+                    stage: chip.stage.clone(),
+                    start: match chip.kind {
+                        Kind::Duel | Kind::Teams => Start::Dice,
+                        Kind::FreeForAll => Start::Apart,
+                    },
+                    ..DiveDraft::default()
+                };
+                d.dive.fill_up(fighters, &self.pool(), roll);
+                d.dive.settle(roll);
             }
             None => {
                 if d.game == Game::StageDive {

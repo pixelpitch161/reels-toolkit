@@ -58,6 +58,8 @@ pub struct Boot {
     /// The autopilot's house rules, usual run and run, as an earlier start saved them
     /// (`store::autopilot::load_autopilot`).
     pub autopilot: crate::model::autopilot::AutopilotBook,
+    /// Stage Dive's stages of the user's own, as an earlier start saved them (`store::stages::load_stages`).
+    pub stages: crate::model::stages::StageBook,
     /// What loading the settings, the queue and the history had to say.
     pub notices: Vec<Notice>,
     /// The PC's cores.
@@ -188,7 +190,7 @@ pub fn start_with(
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     engine::files::set_parent_window(cc);
     let mut notices = Vec::new();
-    let (settings, queue, history, requests, health, autopilot, writer) = match paths.clone() {
+    let (settings, queue, history, requests, health, autopilot, stages, writer) = match paths.clone() {
         Some(paths) => {
             let (settings, settings_notice) = load_settings(&paths.settings(), cores);
             let (queue, queue_notice) = load_queue(&paths.queue());
@@ -196,11 +198,13 @@ pub fn start_with(
             let requests = crate::store::requests::load_requests(&paths.requests());
             let (health, health_notice) = crate::store::health::load_health(&paths.health());
             let (autopilot, autopilot_notice) = crate::store::autopilot::load_autopilot(&paths.autopilot());
+            let (stages, stages_notice) = crate::store::stages::load_stages(&paths.stages());
             notices.extend(settings_notice);
             notices.extend(queue_notice);
             notices.extend(history_notice);
             notices.extend(health_notice);
             notices.extend(autopilot_notice);
+            notices.extend(stages_notice);
             (
                 settings,
                 queue,
@@ -208,6 +212,7 @@ pub fn start_with(
                 requests,
                 health,
                 autopilot,
+                stages,
                 Some(Writer::start(paths)),
             )
         }
@@ -222,6 +227,7 @@ pub fn start_with(
                 starter_history(),
                 None,
                 health,
+                Default::default(),
                 Default::default(),
                 None,
             )
@@ -242,6 +248,7 @@ pub fn start_with(
         requests,
         health,
         autopilot,
+        stages,
         notices,
         cores,
     };
@@ -348,6 +355,7 @@ impl BfApp {
             state.show_saved_requests(text, saved);
         }
         state.set_health_book(boot.health);
+        state.set_stages(boot.stages);
         // The PC's own idle reading (autopilot timing); tests keep the state's default, which never says.
         state.set_idle(crate::state::timing::Idle::system());
         state.set_autopilot_book(boot.autopilot);
@@ -611,6 +619,11 @@ fn carry_out(link: &mut Link, effects: Vec<Effect>) {
             (Link::Live(live), Effect::SaveAutopilot(book)) => {
                 if let Some(writer) = &live.writer {
                     writer.autopilot(&book);
+                }
+            }
+            (Link::Live(live), Effect::SaveStages(book)) => {
+                if let Some(writer) = &live.writer {
+                    writer.stages(&book);
                 }
             }
             (Link::Live(live), Effect::Wall(cmd)) => make_wall(live).run(cmd),

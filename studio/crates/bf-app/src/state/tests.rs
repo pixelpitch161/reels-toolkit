@@ -2593,182 +2593,121 @@ fn bar_fight_avoids_25_bars() {
     assert_eq!(s.generation(), before + 1, "in boxing 25 and 26 bars are two fights");
 }
 
-/// A Stage Dive's match feeds the fight, and another kind of match or another fighter in a place is a new match-up of
-/// the same pair (Task 20): described again, with the stars dropped. The squads' counts, a Free For
-/// All's places left as they were, the stage and the start feed the fight without describing it again; the lock and
-/// the fill do not feed it. Changes made while the draft is boxing feed nothing.
+/// A Stage Dive's match feeds the fight, and another kind of fight or another fighter on a spot is a new match-up of the
+/// same pair: described again, with the stars dropped. The stage and the start feed the fight without describing it
+/// again; the dials and a stage's name do not feed it. Changes made while the draft is boxing feed nothing.
 #[test]
 fn kind_change_redescribes() {
-    use crate::model::draft::{Fill, Kind, Place, Start};
+    use crate::model::draft::{Kind, Start};
+    use crate::model::stages::{OwnStage, StageChoice};
 
-    let place = |name: &str| Place {
-        name: Some(name.to_string()),
-        locked: false,
-    };
     let mut s = listed();
     regame(&mut s, |d| d.game = Game::StageDive);
     let fed = |s: &AppState| s.fight_key().and_then(|k| k.dive).expect("a Stage Dive's settings");
-    assert_eq!(fed(&s).kind, "squads");
+    assert_eq!(fed(&s).kind, "teams");
     let a = s.vm.shortlist.rows.first().map_or(1, |r| r.seed);
     s.dispatch(Action::Star(a));
     assert!(!s.vm.desk.stars.is_empty());
 
-    // another kind (and the places it brings): described again and the stars dropped
+    // another kind: described again and the stars dropped
     let before = s.generation();
     let fx = regame(&mut s, |d| {
-        d.dive.kind = Kind::Pairs;
-        d.dive.places = vec![place("CLARINET"), place("TUBA")];
+        d.dive.kind = Kind::FreeForAll;
+        d.dive.others = vec!["CLARINET".to_string(), "TUBA".to_string()];
+        d.dive.settle(1);
     });
     assert_eq!((s.generation(), count(&fx, is_describe)), (before + 1, 1));
     assert!(s.vm.desk.stars.is_empty());
     let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
     assert!(
         matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
-            if *r#gen == s.generation() && draft.dive.kind == Kind::Pairs),
+            if *r#gen == s.generation() && draft.dive.kind == Kind::FreeForAll),
         "{asked:?}"
     );
-    assert_eq!(fed(&s).sides[1], ["TROMBONE", "TUBA"]);
+    assert_eq!(fed(&s).sides.len(), 4);
 
-    // another fighter in a place: described again
-    let fx = regame(&mut s, |d| d.dive.places[1] = place("TRUMPET"));
+    // another fighter on a spot, and another number of them: described again
+    let fx = regame(&mut s, |d| d.dive.others[1] = "TRUMPET".to_string());
     assert_eq!((s.generation(), count(&fx, is_describe)), (before + 2, 1));
+    let fx = regame(&mut s, |d| d.dive.players = 3);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 3, 1));
 
     // the stage and the start: a new fight of the same match-up
-    let fx = regame(&mut s, |d| d.dive.stage = Some(7));
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 3, 0));
-    let fx = regame(&mut s, |d| {
-        d.dive.start = Start::Hand(vec![[1, 1], [1, 3], [5, 1], [5, 3]])
-    });
+    let own = |name: &str| {
+        StageChoice::Own(OwnStage {
+            name: name.to_string(),
+            rows: vec!["#######".to_string(); 7],
+        })
+    };
+    let fx = regame(&mut s, |d| d.dive.stage = own("Seven"));
     assert_eq!((s.generation(), count(&fx, is_describe)), (before + 4, 0));
+    let fx = regame(&mut s, |d| d.dive.start_from(Start::Dice, 5));
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 5, 0));
 
-    // the lock and the fill feed nothing
+    // the stage's name and the dials feed nothing
     let fx = regame(&mut s, |d| {
-        d.dive.places[0].locked = true;
-        d.dive.fill = Fill::Fairest;
+        d.dive.stage = own("Lucky seven");
+        d.dive.pace = 1.3;
+        d.dive.home = vec![1.0; 3];
     });
-    assert_eq!(s.generation(), before + 4);
+    assert_eq!(s.generation(), before + 5);
     assert!(sent(&fx).is_empty(), "{fx:?}");
-
-    // squads: the counts are the same match-up, the places unused
-    let fx = regame(&mut s, |d| d.dive.kind = Kind::Squads);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 5, 1));
-    let fx = regame(&mut s, |d| d.dive.counts = [4, 3]);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 6, 0));
-
-    // a Free For All: another head count brings in another place
-    let fx = regame(&mut s, |d| {
-        d.dive.kind = Kind::FreeForAll;
-        d.dive.players = 4;
-    });
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 7, 1));
-    let fx = regame(&mut s, |d| d.dive.players = 3);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 8, 1));
-    assert_eq!(fed(&s).sides.len(), 3);
 
     // in boxing the match feeds nothing, and is kept for the flip back
     let fx = regame(&mut s, |d| d.game = Game::Boxing);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 9, 1));
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 6, 1));
     assert_eq!(s.fight_key().and_then(|k| k.dive), None);
     let fx = regame(&mut s, |d| d.dive.kind = Kind::Duel);
-    assert_eq!(s.generation(), before + 9);
+    assert_eq!(s.generation(), before + 6);
     assert!(sent(&fx).is_empty(), "{fx:?}");
 }
 
-/// A swap moves what belongs to a side with its fighter (fix round 1 of Task 20): mixed pairs' partners and their
-/// locks, a squad's counts, and squares set by hand, the blocks swapped and mirrored so each side keeps its
-/// formation on its new corner; the swapped line-up is described again, and a second swap gives the draft back. A
-/// Free For All's places stay, and the pair's squares go with them as they are.
+/// A swap moves each side's team with its first fighter, and the swapped line-up is described again; a second swap gives
+/// the draft back. The squares stay the spots'.
 #[test]
-fn a_swap_takes_each_sides_stage_dive_parts() {
-    use crate::model::draft::{Kind, Place, Start};
+fn a_swap_takes_each_sides_team() {
+    use crate::model::draft::{Kind, Start};
 
-    let place = |name: &str, locked: bool| Place {
-        name: Some(name.to_string()),
-        locked,
-    };
-    let names = |side: &[&str]| side.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    let fed = |s: &AppState| s.fight_key().and_then(|k| k.dive).expect("a Stage Dive's settings");
     let mut s = listed();
-
-    // mixed pairs, FLUTE+CLARINET vs TROMBONE+TUBA, by hand on Auto's 6 by 6
     regame(&mut s, |d| {
         d.game = Game::StageDive;
-        d.dive.kind = Kind::Pairs;
-        d.dive.places = vec![place("CLARINET", true), place("TUBA", false)];
-        d.dive.start = Start::Hand(vec![[0, 1], [1, 2], [5, 1], [4, 3]]);
+        d.dive.mates = [vec!["CLARINET".to_string()], Vec::new()];
+        d.dive.start_from(Start::Hand, 0);
     });
     let before = s.vm.draft.dive.clone();
+    let squares = before.places().expect("everyone has a square");
     let generation = s.generation();
     let fx = s.dispatch(Action::SwapSides);
-    assert_eq!(s.vm.draft.fighters, ["TROMBONE", "FLUTE"]);
-    assert_eq!(s.vm.draft.dive.places, [place("TUBA", false), place("CLARINET", true)]);
-    assert_eq!(s.vm.draft.dive.start, Start::Hand(vec![[0, 1], [1, 3], [5, 1], [4, 2]]));
     assert_eq!(
-        fed(&s).sides,
-        [names(&["TROMBONE", "TUBA"]), names(&["FLUTE", "CLARINET"])]
+        s.vm.draft.dive.lineup(&s.vm.draft.fighters),
+        [["TROMBONE"; 3], ["FLUTE", "CLARINET", "FLUTE"]]
     );
+    assert_eq!(s.vm.draft.dive.places(), Some(squares));
     assert_eq!((s.generation(), count(&fx, is_describe)), (generation + 1, 1));
     s.dispatch(Action::SwapSides);
     assert_eq!(s.vm.draft.dive, before);
 
-    // a pairs draft with one partner set: the partner goes to the other side
-    regame(&mut s, |d| {
-        d.dive.places = vec![place("CLARINET", false)];
-        d.dive.start = Start::Arrow;
-    });
-    s.dispatch(Action::SwapSides);
-    assert_eq!(s.vm.draft.dive.places, [Place::default(), place("CLARINET", false)]);
-    assert_eq!(s.vm.draft.dive.start, Start::Arrow, "a preset needs nothing");
-    s.dispatch(Action::SwapSides);
-
-    // squads 3 v 2 by hand on Auto's 7 by 7: the 3 stay FLUTE's, each formation on its new corner
-    regame(&mut s, |d| {
-        d.dive.kind = Kind::Squads;
-        d.dive.counts = [3, 2];
-        d.dive.start = Start::Hand(vec![[0, 0], [0, 2], [1, 4], [6, 1], [5, 3]]);
-    });
-    assert_eq!(s.vm.draft.fighters, ["FLUTE", "TROMBONE"]);
-    let before = s.vm.draft.dive.clone();
-    let generation = s.generation();
-    let fx = s.dispatch(Action::SwapSides);
-    assert_eq!(s.vm.draft.dive.counts, [2, 3]);
-    assert_eq!(
-        s.vm.draft.dive.start,
-        Start::Hand(vec![[0, 1], [1, 3], [6, 0], [6, 2], [5, 4]])
-    );
-    assert_eq!(fed(&s).sides, [names(&["TROMBONE"; 2]), names(&["FLUTE"; 3])]);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (generation + 1, 1));
-    s.dispatch(Action::SwapSides);
-    assert_eq!(s.vm.draft.dive, before);
-
-    // a Free For All is not cornered: the places stay, each of the pair keeps its square
+    // in a Free For All the two change places, and nobody else moves
     regame(&mut s, |d| {
         d.dive.kind = Kind::FreeForAll;
         d.dive.players = 3;
-        d.dive.places = vec![place("TUBA", false)];
-        d.dive.start = Start::Dice(vec![[0, 0], [5, 5], [2, 3]]);
+        d.dive.others = vec!["TUBA".to_string()];
+        d.dive.settle(0);
     });
     s.dispatch(Action::SwapSides);
-    assert_eq!(s.vm.draft.dive.places, [place("TUBA", false)]);
-    assert_eq!(s.vm.draft.dive.start, Start::Dice(vec![[5, 5], [0, 0], [2, 3]]));
     assert_eq!(
-        fed(&s).sides,
-        [names(&["TROMBONE"]), names(&["FLUTE"]), names(&["TUBA"])]
+        s.vm.draft.dive.everyone(&s.vm.draft.fighters),
+        ["TROMBONE", "FLUTE", "TUBA"]
     );
 }
 
-/// A Stage Dive draft that cannot be built yet (places still saying Add after a switch to pairs or a Free For All,
-/// a start that does not fit the kind) is described again like any other, and the real description answers in words:
-/// the problem holds every request, and the fight it would kick (a balance, a search) refuses in the same words.
-/// Nothing on the way panics.
+/// A Stage Dive that cannot be built yet (a spot nobody has, too few start squares) is described again like any other, and
+/// the real description answers in words: the problem holds every request, and the fight it would kick refuses in the
+/// same words. Nothing on the way panics.
 #[test]
 fn a_stage_dive_that_cannot_be_built_is_answered_in_words() {
-    use crate::model::draft::{Kind, Place, Start};
+    use crate::model::draft::{Kind, Start};
 
-    let place = |name: &str| Place {
-        name: Some(name.to_string()),
-        locked: false,
-    };
     let mut s = ready();
     let answer = |s: &mut AppState, change: &dyn Fn(&mut Draft)| -> Option<String> {
         let fx = regame(s, change);
@@ -2785,93 +2724,53 @@ fn a_stage_dive_that_cannot_be_built_is_answered_in_words() {
         let built = crate::engine::convert::fight_file(draft);
         assert_eq!(built.as_ref().err(), problem.as_ref(), "{problem:?}");
         let fx = s.apply(event);
-        let kicked = fx.iter().filter_map(|e| match e {
-            Effect::Send(c) => Some(c),
-            _ => None,
-        });
-        let asked = kicked.filter(|c| is_measure(c) || matches!(c, Command::AutoBalance { .. }));
-        assert_eq!(asked.count(), usize::from(problem.is_none()), "{problem:?}");
+        assert_eq!(
+            count(&fx, is_auto_balance),
+            usize::from(problem.is_none()),
+            "{problem:?}"
+        );
         problem
     };
 
-    let empty = "This Stage Dive has a place with nobody in it yet: pick a fighter where it says Add.";
-    let empties = "This Stage Dive has places with nobody in it yet: pick a fighter where it says Add.";
     let problem = answer(&mut s, &|d| d.game = Game::StageDive);
-    assert_eq!(problem, None, "squads of the pair");
-    let problem = answer(&mut s, &|d| d.dive.kind = Kind::Pairs);
-    assert_eq!(problem.as_deref(), Some(empties));
-    let problem = answer(&mut s, &|d| d.dive.places = vec![place("CLARINET")]);
-    assert_eq!(problem.as_deref(), Some(empty));
-    let problem = answer(&mut s, &|d| d.dive.kind = Kind::FreeForAll);
-    assert_eq!(problem.as_deref(), Some(empty), "a Free For All of four, one place set");
-    let problem = answer(&mut s, &|d| d.dive.places.push(place("TUBA")));
-    let line = problem.expect("Line does not fit a Free For All");
-    assert!(line.starts_with("This fight cannot be used: "), "{line}");
-    let problem = answer(&mut s, &|d| d.dive.start = Start::Hand(vec![[0, 0]]));
-    assert!(problem.is_some(), "one square for four");
-    let problem = answer(&mut s, &|d| d.dive.start = Start::Ring);
-    assert_eq!(problem, None, "a Free For All of four from Ring");
-
-    // the start set right again before the refusal of the old one came back: that refusal is not this draft's,
-    // which is described instead
-    regame(&mut s, |d| d.dive.kind = Kind::Duel);
-    let fx = regame(&mut s, |d| {
+    assert_eq!(problem, None, "three a side of the pair");
+    let problem = answer(&mut s, &|d| {
         d.dive.kind = Kind::FreeForAll;
-        d.dive.start = Start::Line;
+        d.dive.start = Start::Apart;
     });
-    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
-    let [Command::DescribeFight { r#gen, draft, .. }] = &asked[..] else {
-        panic!("described again: {fx:?}");
-    };
-    let fx = regame(&mut s, |d| d.dive.start = Start::Ring);
-    assert_eq!((s.generation(), count(&fx, is_describe)), (*r#gen + 1, 0));
-    let fx = s.apply(crate::engine::content::describe(*r#gen, draft));
-    assert_eq!(s.vm.fight_problem, None);
-    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
-    assert!(
-        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
-            if *r#gen == s.generation() && draft.dive.start == Start::Ring),
-        "{asked:?}"
-    );
-    let fx = s.apply(crate::engine::content::describe(s.generation(), &s.vm.draft.clone()));
-    assert_eq!(s.vm.fight_problem, None);
-    assert_eq!(count(&fx, |c| matches!(c, Command::AutoBalance { .. })), 1);
+    assert_eq!(problem.as_deref(), Some(crate::wording::EVERY_SPOT));
+    let problem = answer(&mut s, &|d| {
+        d.dive.others = vec!["CLARINET".to_string(), "TUBA".to_string()]
+    });
+    assert_eq!(problem, None);
+    let problem = answer(&mut s, &|d| {
+        d.dive.kind = Kind::Teams;
+        d.dive.start = Start::Hand;
+        d.dive.squares = vec![[0, 0]];
+    });
+    let words = problem.expect("one square for six");
+    assert!(words.starts_with("This fight cannot be used: "), "{words}");
+    // the start alone is the same match-up, yet described again: only the description lifts the problem
+    let problem = answer(&mut s, &|d| d.dive.start_from(Start::Line, 0));
+    assert_eq!(problem, None);
 }
 
-/// A Stage Dive is never 25 bars, like a Bar Fight (`bf_core::turns::fit_bars`): the desk's 25 bars is the 26-bar
-/// fight, every bar count from 24 to 44 makes a file whose clock has a K.O. turn, a typed tempo goes to a bar count a
-/// Stage Dive is played at, and a file whose tempo snaps to 25 bars opens at 24 or 26.
+/// A Stage Dive's turns are one bar long, so the desk's 25 bars are 25 there, as in boxing: every bar count from 24 to 44
+/// makes a file whose fight opens at the same bars.
 #[test]
-fn stage_dive_avoids_25_bars() {
-    use bf_core::turns::Clock;
-
+fn stage_dive_plays_every_bar_count() {
     use crate::engine::convert::{draft_of, fight_file};
-    use crate::model::draft::{nearest_bars, tempo_of};
+    use crate::model::draft::nearest_bars;
 
     let mut s = ready();
     regame(&mut s, |d| d.game = Game::StageDive);
-    s.dispatch(Action::SetBars(26));
-    let before = s.generation();
-    let fx = s.dispatch(Action::SetBars(25));
-    assert_eq!(s.vm.draft.bars, 25);
-    assert_eq!(s.generation(), before, "the 26-bar fight still");
-    assert!(sent(&fx).is_empty(), "{fx:?}");
     let d = s.vm.draft.clone();
-    assert_eq!((d.game_bars(), d.tempo_bpm()), (26, tempo_of(&d, 26)));
     for bars in 24..=44 {
         let ff = fight_file(&Draft { bars, ..d.clone() }).expect("a Stage Dive");
         assert_eq!(ff.game, Game::StageDive);
-        let clock = Clock::of_tempo(ff.tempo_bpm);
-        assert_eq!(clock.bars, if bars == 25 { 26 } else { bars });
-        assert!(!clock.ko_turns().is_empty(), "{bars} bars");
+        assert_eq!(draft_of(&ff, &ff.to_toml()).bars, bars);
     }
-    assert_eq!(nearest_bars(&d, (24, 42), 97.0), 24);
-    assert_eq!(nearest_bars(&d, (24, 42), 99.0), 26);
-    let mut file = fight_file(&d).expect("a Stage Dive");
-    for (tempo, bars) in [(98.0, 24), (98.5, 26)] {
-        file.tempo_bpm = tempo;
-        assert_eq!(draft_of(&file, &file.to_toml()).bars, bars, "{tempo} bpm");
-    }
+    assert_eq!(nearest_bars(&d, (24, 42), 98.36), 25);
 }
 
 /// The Mode row (design 8.1): flipping the game starts Balance and Find fights over for the game chosen. The handicap

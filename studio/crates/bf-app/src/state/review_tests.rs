@@ -587,7 +587,7 @@ fn a_fight_that_opens_over_review_pauses_the_wall() {
         ..s.vm.draft.clone()
     };
     let fx = s.apply(Event::FightOpened {
-        draft,
+        draft: Box::new(draft),
         title: "Flute vs Trombone, seed 9120".to_string(),
     });
     assert_eq!(s.vm.view, View::Desk);

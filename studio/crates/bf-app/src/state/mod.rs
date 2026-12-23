@@ -52,7 +52,7 @@ use crate::wording::NO_DEVICE;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct BalanceView {
     pub stats: Option<BalanceStats>,
-    /// A Stage Dive's Balance (Task 21b): its test matches and verdict, in place of `stats`.
+    /// A Stage Dive's Balance: its two dials and how its fights go with them, in place of `stats`.
     pub dive: Option<DiveBalance>,
     /// A balance run in progress: steps done, of total (`(0, 0)` until the first progress arrives).
     pub running: Option<(u32, u32)>,
@@ -139,6 +139,8 @@ pub struct ViewModel {
     pub health: health::HealthView,
     /// What the desk shows open (UR1).
     pub desk: crate::model::desk::DeskView,
+    /// Stage Dive's stages of the user's own, and the stage menu's switch.
+    pub stages: crate::model::stages::StageBook,
 
     /// The To post drawer: the video its panel shows and what was copied (Task 13).
     pub post: post::PostView,
@@ -656,7 +658,7 @@ pub enum Action {
     Autopilot(autopilot::AutopilotAction),
     /// The review wall's actions (`review.rs`).
     Wall(review::WallAction),
-    /// A Stage Dive's setup sheet (`match_sheet.rs`, Task 22).
+    /// A Stage Dive's setup sheet (`match_sheet.rs`).
     Match(match_sheet::MatchAction),
 }
 
@@ -678,6 +680,8 @@ pub enum Effect {
     SaveRequests(String),
     /// Each requested pair's last health check (`store::health`).
     SaveHealth(crate::model::health::HealthBook),
+    /// The user's own stages (`store::stages`).
+    SaveStages(crate::model::stages::StageBook),
     /// Keep the autopilot's book in `config/autopilot.toml`.
     SaveAutopilot(crate::model::autopilot::AutopilotBook),
     /// Keep the PC from sleeping (true) or let it sleep again (false) (`platform::keep_awake`).
@@ -695,7 +699,8 @@ pub(crate) struct FightKey {
     /// A Bar Fight's balls a side, cover and mix; `None` in the other games, which they do not feed.
     pub bar: Option<BarSettings>,
     /// A Stage Dive's match as its fight file sets it (`DiveDraft::settings`: the kind, the sides, the stage and the
-    /// start); `None` in the other games. Its kind and its places' fighters are another match-up (described again).
+    /// start), without the dials the app sets; `None` in the other games. Its kind and its fighters are another match-up
+    /// (described again).
     pub dive: Option<DiveSettings>,
     /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
     pub bars: u32,
@@ -801,12 +806,7 @@ pub struct AppState {
     wall: review::Wall,
     /// Held videos, idle time and keeping the PC awake (`timing.rs`).
     timing: timing::Timing,
-    /// The generation whose match the setup sheet's fairness line was tested for (`match_sheet.rs`).
-    match_tested: Option<Gen>,
-    /// The generation and the auto fill the setup sheet's fill was last asked for, until it is answered
-    /// (`match_sheet.rs`).
-    fill_asked: Option<(Gen, crate::model::draft::Fill)>,
-    /// How many times the setup sheet's dice were rolled: each roll's seed (`match_sheet.rs`).
+    /// How many times a Stage Dive's dice were rolled: each roll's seed (`match_sheet.rs`).
     dice_rolls: u64,
 }
 
@@ -866,6 +866,7 @@ impl AppState {
                 ..Default::default()
             },
             desk: Default::default(),
+            stages: Default::default(),
 
             post: Default::default(),
             episodes: Default::default(),
@@ -930,8 +931,6 @@ impl AppState {
             autopilot: autopilot::Lane::default(),
             wall: review::Wall::default(),
             timing: timing::Timing::default(),
-            match_tested: None,
-            fill_asked: None,
             dice_rolls: 0,
         }
     }
@@ -1204,9 +1203,10 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers (a Stage Dive's test matches too): "Balanced on {n} fights in {s} s" (without the
-    ///    time when it is not a real one, widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet".
+    /// 8. a Stage Dive's balance found something wrong with the match: what;
+    /// 9. there are balance numbers (a Stage Dive's too): "Balanced on {n} fights in {s} s" (without the time when it is
+    ///    not a real one, widget rule 9);
+    /// 10. "{Left} vs {Right}, not balanced yet".
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1237,6 +1237,9 @@ impl AppState {
         }
         if let Some(story) = &vm.take.story {
             return format!("Seed {} is ready", story.seed);
+        }
+        if let Some(trouble) = vm.balance.dive.as_ref().and_then(|d| d.trouble.as_ref()) {
+            return trouble.clone();
         }
         let numbers = (vm.balance.stats.as_ref().map(|s| (s.fights, s.seconds)))
             .or_else(|| vm.balance.dive.as_ref().map(|d| (d.fights, d.seconds)));
