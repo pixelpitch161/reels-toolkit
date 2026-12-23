@@ -41,9 +41,8 @@ struct Go {
 #[derive(Clone, Copy, Debug)]
 struct Kick {
     t: f64,
-    /// Where the enemy is, and the ballerina.
+    /// Where the enemy is.
     foe: W2,
-    me: W2,
     there: f64,
 }
 
@@ -822,7 +821,6 @@ impl Act for Nut {
                 g.kick = Some(Kick {
                     t: e.t,
                     foe: [e.f(3), e.f(4)],
-                    me: [e.f(7), e.f(8)],
                     there: e.f(9).max(e.t + 0.1),
                 });
             }

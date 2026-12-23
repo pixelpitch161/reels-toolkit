@@ -47,6 +47,8 @@ Beats from the HIT (on beat 1 or 3 of a bar).
   flips over its head: it stands there blind for a bar half and starts again.
 - **It misses:** after a whirl it is DIZZY (it staggers in a spiral, axis leaning; if it runs into the enemy it falls on it) or
   its peg slides slowly, slowly away until it sits in the split; after a leap it lands in the split.
+- If something had hold of it on the strong beat it begins on the next weak one, with a short plié: one beat from TOK to the
+  shoe. It stands beside or behind its enemy in the picture rather than in front of it: its tutu is wide.
 - Never idle for more than a bar. The first three attacks show the three figures.
 
 ## CATCH ME (level 2; the roster's SLAP TONGUE)
@@ -66,7 +68,7 @@ Then the first again. If the enemy cannot be held: a long skid on its face (firs
 
 ## TOUGH NUT (level 3; the roster's MULTIPHONICS)
 
-A wooden nutcracker soldier as big as a house rises behind the top corner post: blue hat, red coat, white beard. Start on 1. 0
+A wooden nutcracker soldier as big as a house rises behind the top corner post: blue hat, red coat, white beard. Start on 1 or 3. 0
 to 2 he rises, 2 his jaw drops open; 3 it kicks the enemy into it; 4 in the teeth; it hops on to the end of his lever, which is a
 see-saw: **5 CRACK**, **6 CRACK** and the enemy flies up out of the picture; nothing, and at 7 one tooth, tink; **8 CRACK** as the
 enemy falls back in from the top. Two halves of a walnut shell fall left and right, and he spits the enemy across the ring (9).
@@ -75,7 +77,7 @@ someone with toothache, and after the last bite the jaw falls off. If the enemy 
 
 ## TIMBER (low; the roster's LIGHTS OUT)
 
-Fifteen beats, start on 3 so that the crash falls on a 1. The light goes down to one spot, the band stops. **0** a small Christmas
+Fifteen beats, start on 1 or 3 so that the crash falls on a 3 or a 1. The light goes down to one spot, the band stops. **0** a small Christmas
 tree in a pot stands in the middle, the Bass Clarinet on its tip on one toe, as the star. **1, 2, 3** the tree jumps, bigger
 each time, up to twice the height of the ball stack, and pushes everybody out. **4** a red ribbon shoots out and catches the
 enemy; **5** nothing. **6, 7, 8, 9** it whirls, the tree with it, and the enemy on the ribbon hits the four ropes; **10, 10.5, 11,
@@ -101,7 +103,7 @@ celesta (a miss repeats the bar). The answer is ours: 5 4 3 2, and 1 on the blow
 
 ## Numbers
 
-Shown HP before `TUNE`: shoe 45 (dice of 35%), early turn 12, frill 8, ropes 20, tocks 18, 12, 8, leap 50, bow 45, falling on
+One roll for the whole fight (`NIGHT`) and one for every blow. Shown HP before `TUNE`: shoe 45 (dice of 35%), early turn 12, frill 8, ropes 20, tocks 18, 12, 8, leap 50, bow 45, falling on
 the enemy 60; CATCH ME 130, TOUGH NUT 210 or 190, TIMBER 249. The numbers that count are in `HANDOFF.md`.
 
 ## The fight tells the picture and the sound
@@ -153,5 +155,5 @@ event after the side (in Rust `e.f(3 + n)`).
 | `bct_crash` (14) | 0, 1 where the tip is, 2 1 if the enemy is under it |
 | `bct_end` | |
 
-Hits (`hit`, by how): `toe`, `twirl` (an early turn), `frill`, `bcrope`, `tock`, `leap`, `bow`, `pratfall`, `splat`, `bouquet`,
+Hits (`hit`, by how): `toe`, `twirl` (an early turn), `frill`, `bcrope`, `tock`, `leap`, `bow`, `pratfall`, `sink`, `splat`, `bouquet`,
 `bonk`, `skid`, `teeth`, `crack`, `spat`, `ribbon`, `thwack`, `bauble`, `timber`.

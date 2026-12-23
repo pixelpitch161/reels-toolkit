@@ -763,7 +763,7 @@ impl Act for Catch {
             let q = lerp2(s.me, to, ss(0.15, 1.0, u));
             let mut b = Ball::up(from * (1.0 - v));
             b.off = [q[0] - s.foe[0], q[1] - s.foe[1]];
-            b.turn = PI * v * Catch::side(s, g) * -1.0;
+            b.turn = -(PI * v * Catch::side(s, g));
             (b.near, b.shadeless) = (1.2 * (1.0 - v), true);
             return Some(b.squash(1.0 - 0.1 * v, 1.0 + 0.14 * v));
         }
