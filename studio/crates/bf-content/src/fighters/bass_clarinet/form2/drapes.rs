@@ -121,9 +121,7 @@ impl Drapes {
                 let yy = f64::from(y) + 0.5;
                 let from = hem - yy;
                 let up = yy - (RAIL - 11.0 + off);
-                let col = if from < 0.0 {
-                    INK
-                } else if up < 1.4 {
+                let col = if from < 0.0 || up < 1.4 {
                     INK
                 } else if up < 7.0 {
                     GOLD[if up < 3.0 {

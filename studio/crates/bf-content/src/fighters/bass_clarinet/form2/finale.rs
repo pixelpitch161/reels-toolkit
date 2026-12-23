@@ -82,7 +82,9 @@ pub(in super::super) fn won(home: f64) -> Won {
     let leg = room > 4.4;
     let wants = if leg { 7.1 } else { 4.8 };
     let q = ((room - FROM) / (wants - FROM)).clamp(0.3, 1.0);
-    let at = |x: f64| FROM + (x - FROM) * q;
+    // (with hardly any time left it stays as it stands, and nothing of this comes)
+    let never = if home < 1.75 { 1e4 } else { 0.0 };
+    let at = |x: f64| never + FROM + (x - FROM) * q;
     let rest = at(7.3);
     let mut dances = Vec::new();
     if leg && room - rest > 2.4 {
@@ -94,7 +96,7 @@ pub(in super::super) fn won(home: f64) -> Won {
             .collect();
     }
     Won {
-        shut: [0.35, 1.15],
+        shut: [never + 0.35, never + 1.15],
         bow: at(1.72),
         bonk: at(2.25),
         up: at(2.8),
@@ -105,11 +107,13 @@ pub(in super::super) fn won(home: f64) -> Won {
     }
 }
 
-/// Its death, if there are `again` seconds until its pieces fly together, and `home` until it has to go.
+/// Its death, if there are `again` seconds until the ring puts broken balls together, and `home` until it has to go.
+/// After a late K.O. it takes its time all the same, and its pieces have to hurry.
 pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
     let long = again > 5.0;
     let wants = if long { 7.2 } else { 4.6 };
-    let q = ((again - 0.1) / wants).clamp(0.2, 1.0);
+    let room = again.max(home - 0.75).max(0.5 * home);
+    let q = ((room - 0.1) / wants).clamp(0.05, 1.0);
     let at = |x: f64| x * q;
     if long {
         Lost {
@@ -121,7 +125,7 @@ pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
             fallen: at(6.2),
             crack: at(6.45),
             breaks: at(6.85),
-            again,
+            again: again.max(at(6.85)),
             home,
         }
     } else {
@@ -134,7 +138,7 @@ pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
             fallen: at(3.5),
             crack: at(3.7),
             breaks: at(4.05),
-            again,
+            again: again.max(at(4.05) + 0.12 * home.min(2.0)),
             home,
         }
     }
@@ -151,6 +155,8 @@ pub(super) struct Finale {
     l: Lost,
     /// Where it dies the first time, and where it dies for good.
     lies: [W2; 2],
+    /// Which way its legs lie (1: to the right): out of the winner's way the first time, and for good at the winner's feet.
+    legs: f64,
     /// Where the ring puts it together again.
     whole: W2,
 }
@@ -544,20 +550,10 @@ impl Finale {
         lerp(a, b, i as f64 / (n - 1).max(1) as f64)
     }
 
-    /// Which side of the picture it dies on first: that way its legs lie, out of the winner's way, and the second time at the
-    /// winner's feet.
-    fn out(&self) -> f64 {
-        if self.lies[0][0] - self.lies[0][1] < 0.0 {
-            -1.0
-        } else {
-            1.0
-        }
-    }
-
     fn dies(&self, s: &Scene<'_>, age: f64) -> Body {
         let l = &self.l;
         let all = Finale::layers_of(s);
-        let x = self.out();
+        let x = self.legs;
         // the skirt it still has
         let off = (0..all - 1).filter(|&i| age >= self.drops(i, all - 1)).count();
         let skirt = |b: &mut Body, n: f64| b.tutu.layers = n;
@@ -631,7 +627,7 @@ impl Finale {
         let up = if fall > 0.0 { 1.0 - fall * fall } else { up };
         let after = spring(age - l.fallen, 4.0, 8.0) * f64::from(u8::from(age > l.fallen));
         let curl = pop(part(l.catch - 0.05, l.catch + 0.1, age));
-        let mut lies = flat(1.0, raised(up + 0.05 * after.abs(), curl), 0.0, self.out());
+        let mut lies = flat(1.0, raised(up + 0.05 * after.abs(), curl), 0.0, self.legs);
         lies.tiara.k = 0.0;
         if age < l.flat {
             let start = l.first.map_or(l.plates[1] + 0.05, |f| f[2]);
@@ -653,7 +649,7 @@ impl Finale {
                 Finale::from_ko(s, age, b)
             };
             b.tiara.k = 1.0;
-            b.lean *= x * self.out();
+            b.lean *= x * self.legs;
             return b;
         }
         settle(&mut lies, v);
@@ -682,7 +678,7 @@ impl Finale {
             );
             return Some((arc(from, toe, 90.0, u), 7.0 * (1.0 - u), k));
         }
-        let turn = 1.35 * self.out() * ss(l.fallen - 0.24, l.fallen, age);
+        let turn = 1.35 * self.legs * ss(l.fallen - 0.24, l.fallen, age);
         Some((toe, turn, k))
     }
 
@@ -817,9 +813,9 @@ impl Finale {
         }
         let at = s.px(self.lies[1], 0.0);
         let k = R * ppu(&s.cam, self.lies[1], R) / RIG_R;
-        let from = (at.0 - 10.0 * self.out() * k, at.1 - 50.0 * k);
+        let from = (at.0 - 10.0 * self.legs * k, at.1 - 50.0 * k);
         // round the front of it, to the side its feet are on
-        let x = self.out();
+        let x = self.legs;
         let rest = (at.0 + 50.0 * x * k, at.1 + 19.0 * k);
         let u = (since / 0.32).min(1.0);
         let v = part(0.32, 0.8, since);
@@ -880,19 +876,20 @@ fn frill(l: &mut Lay, b: &Board, (rx, ry): P2, i: i32) {
 /// The cracks in its glass, `u` of them, on a ball with the radius `r` round `c`.
 fn cracks(l: &mut Lay, c: P2, r: f64, u: f64) {
     let from = (c.0 + 0.3 * r, c.1 + 0.42 * r);
-    let ways: [&[f64]; 5] = [
-        &[-2.5, 0.5, -2.2, 0.45, -2.9, 0.4],
-        &[-1.2, 0.35, -1.7, 0.4, -1.1, 0.3],
-        &[2.9, 0.35, 2.4, 0.35, 3.1, 0.3],
-        &[-0.2, 0.3, 0.4, 0.25, -0.1, 0.2],
-        &[-1.9, 0.6, -1.4, 0.35, -2.0, 0.4],
+    // (each goes on by an angle and a length, three times)
+    let ways: [[P2; 3]; 5] = [
+        [(-2.5, 0.5), (-2.2, 0.45), (-2.9, 0.4)],
+        [(-1.2, 0.35), (-1.7, 0.4), (-1.1, 0.3)],
+        [(2.9, 0.35), (2.4, 0.35), (3.1, 0.3)],
+        [(-0.2, 0.3), (0.4, 0.25), (-0.1, 0.2)],
+        [(-1.9, 0.6), (-1.4, 0.35), (-2.0, 0.4)],
     ];
     let n = (u * ways.len() as f64).ceil() as usize;
     let b = Board::new((0.0, 0.0), 1.0, 0.0, false);
     for w in ways.iter().take(n) {
         let mut p = from;
-        for q in w.chunks_exact(2) {
-            let to = polar(p, q[0], q[1] * r);
+        for &(turn, long) in w {
+            let to = polar(p, turn, long * r);
             if pen::dist(to, c) > 0.97 * r {
                 break;
             }
@@ -947,11 +944,13 @@ impl Act for Finale {
         } else {
             across.signum()
         };
-        let first = ad(x * across.abs().clamp(2.0, 2.3), down.clamp(-0.5, 0.35));
-        let last = if self.l.first.is_some() {
-            ad(-1.55 * x, 1.85)
+        let far = |x: f64| ad(1.55 * x, 1.85);
+        let (first, last) = if self.l.first.is_some() {
+            self.legs = x;
+            (ad(x * across.abs().clamp(2.0, 2.3), down.clamp(-0.5, 0.35)), far(-x))
         } else {
-            first
+            self.legs = -x;
+            (far(x), far(x))
         };
         self.lies = [first, last];
     }
@@ -962,7 +961,13 @@ impl Act for Finale {
             if age < DOWN {
                 Finale::come(s, age, s.me);
             }
+            // (the heap has a shadow of its own)
+            s.aloft |= self.buried(age);
             return;
+        }
+        if age >= self.l.breaks {
+            // (what is left of it has none)
+            s.aloft = true;
         }
         if age >= self.l.home {
             return;
@@ -976,7 +981,8 @@ impl Act for Finale {
                 let front = ad(0.0, 1.1 * dmath::sin(PI * u));
                 s.me = [s.me[0] + front[0], s.me[1] + front[1]];
             }
-            _ => Finale::come(s, age, a),
+            _ if age < self.l.breaks => Finale::come(s, age, a),
+            _ => s.me = a,
         }
     }
 
@@ -1131,15 +1137,6 @@ impl Act for Finale {
         self.drapes(s, age).draw(&mut l);
         vec![l, self.encore(s, age)]
     }
-
-    fn crowd_up(&self, t: f64) -> f64 {
-        // (the moves' clock stands still for the freeze, and `t` is on it)
-        if !self.on || !self.won {
-            return 0.0;
-        }
-        let _ = t;
-        0.0
-    }
 }
 
 impl Finale {
@@ -1240,19 +1237,18 @@ mod tests {
     #[test]
     fn the_end_fits_into_any_tail() {
         for i in 0..260 {
-            let home = 1.0 + 0.05 * f64::from(i);
+            let home = 0.3 + 0.05 * f64::from(i);
             let w = won(home);
             let mut t = vec![w.bow, w.bonk, w.up, w.roses[1]];
             t.extend(w.leg.iter().flatten());
             t.extend(w.dances.iter().flatten());
             assert!(t.windows(2).all(|q| q[0] <= q[1]), "{home}: {w:?}");
             assert!(home < 3.0 || t.last().is_some_and(|&t| t <= home), "{home}: {w:?}");
-            let l = lost(home, home + 1.9);
+            let l = lost((home - 1.9).max(0.2), home);
             let mut t = vec![l.plates[0], l.plates[1]];
             t.extend(l.first.iter().flatten());
-            t.extend([l.flat, l.leg, l.catch, l.fallen, l.crack, l.breaks]);
+            t.extend([l.flat, l.leg, l.catch, l.fallen, l.crack, l.breaks, l.again, l.home]);
             assert!(t.windows(2).all(|q| q[0] <= q[1]), "{home}: {l:?}");
-            assert!(l.breaks <= home, "{home}: {l:?}");
         }
     }
 }
