@@ -271,7 +271,7 @@ impl Fx {
             let q = (f64::from(i) + 0.5) / 3.0;
             let r = now - w / 2.0 - wake * q;
             if r > 0.0 {
-                pen.ring(at, r, wake / 3.0, col, 0.34 * (1.0 - q) * on);
+                pen.ring(at, r, wake / 3.0, col, 0.26 * (1.0 - q) * on);
             }
         }
         pen.ring(at, now, w, col, 0.95 * on);
@@ -650,20 +650,10 @@ impl Fx {
                 speed * (0.6 + 0.4 * rnd(seed, i)),
                 seed.wrapping_mul(53) + i,
             );
-            let r = (0.16 + 0.14 * rnd(seed, 180 + i)) * (1.0 - seg(age, 0.8 * ends, ends));
+            let r = (0.18 + 0.16 * rnd(seed, 180 + i)) * (1.0 - seg(age, 0.8 * ends, ends));
             let flip = if p.2 > 0.12 { cos(9.0 * age + i as f64) } else { 0.9 };
-            let mut scrap = Tool::new(Place::facing(p, 0.4 * spin).scaled(1.0, flip.abs().max(0.25)));
-            scrap.slab(
-                &[
-                    (-r, -0.7 * r),
-                    (0.2 * r, -r),
-                    (r, -0.2 * r),
-                    (0.6 * r, 0.9 * r),
-                    (-0.7 * r, 0.6 * r),
-                ],
-                col,
-            );
-            self.loose(scrap);
+            let place = Place::facing(p, 0.4 * spin).scaled(1.0, flip.abs().max(0.25));
+            self.loose(torn(place, r, col, seed + i));
         }
     }
 
@@ -847,6 +837,8 @@ impl Fx {
         if !(0.0..life).contains(&age) {
             return;
         }
+        // (on a bright page a spark shows by its deep rim)
+        let deep = mix(col, hex(0xb03008), 0.5);
         for i in 0..n {
             let ends = life * (0.5 + 0.5 * rnd(seed, 90 + i));
             if age >= ends {
@@ -854,18 +846,18 @@ impl Fx {
             }
             let one = seed.wrapping_mul(97) + i;
             let (p, _) = thrown(at, way, age, speed, one);
-            let (q, _) = thrown(at, way, (age - 0.035).max(0.0), speed, one);
+            let (q, _) = thrown(at, way, (age - 0.06).max(0.0), speed, one);
             let left = 1.0 - age / ends;
-            let hot = mix(col, WHITE, left * left);
-            let pts = vec![((q.0, q.1), 0.015), ((p.0, p.1), 0.055)];
+            let w = 0.045 + 0.05 * left;
+            let pts = vec![((q.0, q.1), 0.02), ((p.0, p.1), w)];
             self.put(
                 p.2.max(MID),
                 false,
                 What::Band(Band {
                     pts: pts.into(),
-                    col: hot,
-                    core: 0.0,
-                    ink: true,
+                    col: deep,
+                    core: 0.55 * left,
+                    ink: false,
                     a: 1.0,
                 }),
             );
@@ -888,6 +880,24 @@ impl Fx {
     pub fn no_ring(&mut self) {
         self.out.unringed.push(self.turn);
     }
+}
+
+/// A torn scrap of the page at `place`, about `r` in radius: no two alike, some with a line of its staves on them.
+pub(super) fn torn(place: Place, r: f64, col: V3, seed: u64) -> Tool {
+    let mut t = Tool::new(place);
+    let pts: Vec<P> = (0..5u64)
+        .map(|i| {
+            let an = (i as f64 + 0.75 * (rnd(seed, 210 + i) - 0.5)) * TAU / 5.0;
+            polar((0.0, 0.0), an, r * (0.62 + 0.62 * rnd(seed, 220 + i)))
+        })
+        .collect();
+    t.slab(&pts, col);
+    if rnd(seed, 230) < 0.6 {
+        let y = 0.3 * r * (rnd(seed, 231) - 0.5);
+        t.rod((-0.5 * r, y), (0.5 * r, y), 0.02, mix(col, hex(0x57453a), 0.55))
+            .flat();
+    }
+    t
 }
 
 /// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the page (mostly toward

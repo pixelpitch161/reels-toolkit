@@ -7,10 +7,10 @@
 //! draws the whole of it itself.
 
 use super::air::{INK, WHITE, hex, mix};
-use super::fx::{FRIENDLY, Fx, Pose, SCRAP, up};
+use super::fx::{FRIENDLY, Fx, Pose, SCRAP, torn, up};
 use super::geom::{P, PI, TAU, bump, ei, eo, fade, off, polar, ring, rnd, seg, sin};
 use super::scene::Blow;
-use super::{LOW, MID, Place, Strike, Tool};
+use super::{LOW, MID, Place, Strike};
 use crate::camera::V3;
 
 /// How a show's hits look: how much of each part of the shared hit they have (1 is the shared hit's own).
@@ -111,26 +111,34 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
         // on the page: a jagged splash of light that is gone at once, and the ring that runs out
         fx.splat(
             polar(b.at, b.way, 0.25),
-            (2.3 + 0.5 * eo(age / 0.2)) * size * k.min(1.3).sqrt(),
+            (2.9 + 0.5 * eo(age / 0.2)) * size * k.min(1.3).sqrt(),
             mix(col, WHITE, 0.15),
-            0.95 * fade(age, 0.26),
+            0.95 * fade(age, 0.28),
             seed + 1,
         );
-        fx.shock(
-            b.at,
-            3.3 * size * k.min(1.4).sqrt(),
-            0.22 + seg(age, 0.0, 0.42) * 0.78,
-            col,
-        );
+        fx.shock(b.at, 3.3 * size * k.min(1.4).sqrt(), seg(age, -0.02, 0.42), col);
         fx.flash(up(touch, 1.9), col, 1.5 * size * k, 2.7, age);
         let hot = 1.0 - seg(age, 0.03, 0.2);
         fx.glow(up(touch, MID), 1.1 * size, col, 0.24 * k * hot);
     }
-    if hit.sparks > 0.0 {
-        let way = (!b.above).then_some(b.way);
-        let n = (13.0 * size * hit.sparks) as u64;
+    // (thrown after the held moment: until then they would all lie on one spot)
+    if hit.sparks > 0.0 && age > 0.02 {
+        // (to both sides and back, clear of the ball)
+        let n = (8.0 * size * hit.sparks) as u64;
         let warm = mix(col, hex(0xffd678), 0.4);
-        fx.embers(up(touch, MID), way, age, 0.5, n, 9.0 * size, warm, seed + 2);
+        for side in [-1.75, 1.75] {
+            let way = (!b.above).then_some(b.way + side);
+            fx.embers(
+                up(touch, MID),
+                way,
+                age,
+                0.5,
+                n,
+                11.0 * size,
+                warm,
+                seed + (side > 0.0) as u64,
+            );
+        }
     }
     if hit.dust > 0.0 {
         let k = size * hit.dust.sqrt();
@@ -217,18 +225,8 @@ pub fn charge(fx: &mut Fx, s: &Strike, col: V3, k: f64, until: f64) {
         let out = 1.7 + 1.5 * rnd(s.seed, 50 + i);
         let h = (0.2 + (1.2 + 2.6 * rnd(s.seed, 60 + i)) * eo(grown * 1.2)) * left;
         let bob = 0.14 * sin(s.t * 3.0 + i as f64 * 2.0);
-        let r = 0.2 + 0.12 * rnd(s.seed, 70 + i);
-        let mut scrap = Tool::new(Place::facing(up(polar(s.me, an, out + bob), h), s.t * 0.8 + i as f64));
-        scrap.slab(
-            &[
-                (-r, -0.7 * r),
-                (0.3 * r, -r),
-                (r, 0.1 * r),
-                (0.2 * r, 0.9 * r),
-                (-0.8 * r, 0.5 * r),
-            ],
-            SCRAP,
-        );
-        fx.tool(scrap);
+        let r = 0.22 + 0.14 * rnd(s.seed, 70 + i);
+        let place = Place::facing(up(polar(s.me, an, out + bob), h), s.t * 0.8 + i as f64);
+        fx.tool(torn(place, r, SCRAP, s.seed + i));
     }
 }

@@ -20,7 +20,11 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(valve_combo),
-    lv2: Act::new(fanfare).marks(confetti).hit(Hit::SOFT),
+    lv2: Act::new(fanfare).marks(confetti).hit(Hit {
+        dust: 0.0,
+        sparks: 0.0,
+        ..Hit::SOFT
+    }),
     lv3: Act::new(double_tongue).marks(licks),
     low: Act::new(high_c).marks(trench),
     wears: None,
@@ -34,7 +38,9 @@ const RED: Col = hex(0xc41f38);
 const RED_LO: Col = hex(0x7d1428);
 const NAVY: Col = hex(0x2c3f94);
 const TONGUE: Col = hex(0xf0607c);
-const TONGUE_LO: Col = hex(0xb42c4c);
+const TONGUE_LO: Col = hex(0x7a1634);
+/// Its spit.
+const WET: Col = hex(0x8fd0f5);
 
 // ---- Valve combo: the three valves are a gun's barrels, and their pistons are what it fires
 
@@ -52,7 +58,9 @@ fn valve_combo(fx: &mut Fx, s: &Strike) {
         if shot.flies() {
             let at = off(shot.head, shot.way, 0.0, side);
             let from = |p: P| off(p, shot.way, 0.0, side);
-            let tail: Vec<P> = shot.tail(5.5).into_iter().map(from).collect();
+            let tail: Vec<P> = (shot.tail_at(shot.u - 1.4 / shot.len, 5.5).into_iter())
+                .map(from)
+                .collect();
             fx.trail(MID, &tail, 0.75 * size, if gold { GOLD } else { SILVER }, 0.75);
             fx.streaks(
                 up(off(at, shot.way, -2.2 * size, 0.0), MID),
@@ -115,7 +123,7 @@ fn spent(fx: &mut Fx, at: P, way: f64, age: f64, i: usize, k: f64, gold: bool) {
     } else {
         0.3 + 0.7 * bump(again)
     };
-    let back = 0.12 + 3.0 * eo(fly) + 0.35 * again;
+    let back = 0.12 + if gold { 4.2 } else { 3.0 } * eo(fly) + 0.35 * again;
     let p = off(at, way, -back, side * (1.7 * fly + 0.2 * again));
     let roll = side * (1.35 * TAU * fly * (1.0 - 0.18 * fly) + 0.3 * eo(again));
     piston(
@@ -220,27 +228,27 @@ fn fanfare(fx: &mut Fx, s: &Strike) {
     );
     heralds(fx, s, c, r);
     for (i, col) in [RED, GOLD, NAVY, WHITE, hex(0xf07a2a)].into_iter().enumerate() {
-        fx.scraps(up(c, 1.6), s.age, 1.9, 9, 11.0 + i as f64, col, s.seed + 5 * i as u64);
+        fx.scraps(up(c, 1.6), s.age, 1.9, 7, 13.0 + i as f64, col, s.seed + 5 * i as u64);
     }
-    // streamers thrown out over the ring
-    for i in 0..9u64 {
-        let an = (i as f64 + 0.5 + 0.4 * rnd2(s.seed, i)) * TAU / 9.0;
-        let far = 1.0 + (0.75 + 0.5 * rnd(s.seed, 20 + i)) * r * eo(s.age / 0.42);
-        let near = (far - 2.6).max(0.9) + 1.2 * seg(s.age, 0.5, 1.2);
-        if far - near < 0.2 || s.b > 3.4 {
+    // streamers blown out of the heralds' bells
+    for i in 0..8u64 {
+        let an = i as f64 * TAU / 8.0 + 0.2 + 0.1 * s.age;
+        let far = r * (1.0 + (0.5 + 0.35 * rnd(s.seed, 20 + i)) * eo(s.age / 0.4));
+        let near = r + 0.5 * (far - r) * seg(s.age, 0.35, 1.0);
+        if far - near < 0.25 || s.b > 2.6 {
             continue;
         }
-        let pts: Vec<(P, f64)> = (0..=22)
+        let pts: Vec<(P, f64)> = (0..=18)
             .map(|j| {
-                let u = f64::from(j) / 22.0;
-                let curl = 0.24 * sin(u * 17.0 + 5.0 * s.age + i as f64);
+                let u = f64::from(j) / 18.0;
+                let curl = 0.22 * u * sin(u * 15.0 - 6.0 * s.age + i as f64);
                 (
-                    off(c, an + 0.12 * rnd2(s.seed, 40 + i), lerp(near, far, u), curl),
-                    0.07 + 0.03 * bump(u),
+                    off(c, an, lerp(near, far, u), curl + 0.5 * rnd2(s.seed, 40 + i) * u * u),
+                    0.08,
                 )
             })
             .collect();
-        fx.pipe(MID + 1.0, &pts, [RED, GOLD, NAVY][i as usize % 3], 0.0);
+        fx.pipe(MID + 0.2, &pts, [GOLD, WHITE, RED, GOLD, NAVY][i as usize % 5], 0.0);
     }
     for slot in 0..3 {
         let age = s.since_eighth(slot);
@@ -399,7 +407,7 @@ fn heralds(fx: &mut Fx, s: &Strike, c: P, r: f64) {
     let toot = (0..4).map(|i| fade(s.since_eighth(i), 0.2)).fold(0.0, f64::max);
     for i in 0..N {
         let an = f64::from(i) * TAU / f64::from(N) + 0.2 + 0.10 * s.age;
-        let mut t = Tool::new(Place::along(up(c, 1.5), an));
+        let mut t = Tool::new(Place::facing(up(c, 1.5), an));
         let k = 0.235 * r * out;
         let x1 = r * out * (1.0 + 0.05 * toot);
         long_horn(
@@ -514,16 +522,7 @@ fn lips(fx: &mut Fx, s: &Strike, mouth: P, way: f64) {
         .collect();
     fx.pipe(MID + 0.7, &pts, TONGUE, 0.0);
     let age = s.since(s.b.floor()).max(0.0);
-    fx.splash(
-        up(tip, MID + 0.6),
-        Some(way),
-        age,
-        0.5,
-        5,
-        4.5,
-        hex(0xcfeaff),
-        s.seed + 9,
-    );
+    fx.splash(up(tip, MID + 0.6), Some(way), age, 0.5, 5, 4.5, WET, s.seed + 9);
 }
 
 /// The tongue on the way of `shot`: out, the slap, home.
@@ -582,17 +581,6 @@ fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
     let tip = pts.last().map_or(touch, |p| p.0);
     if shot.flies() {
         fx.streaks(up(off(tip, shot.way, -0.4, 0.0), MID), shot.way, 3.2, 0.7, WHITE, 0.9);
-        let drip = (shot.gone * 5.0).fract() / 5.0;
-        fx.splash(
-            up(tip, MID),
-            None,
-            drip,
-            0.4,
-            4,
-            3.0,
-            hex(0xcfeaff),
-            s.seed + (shot.gone * 5.0) as u64,
-        );
     } else {
         fx.splash(
             up(touch, MID + 0.5),
@@ -601,7 +589,7 @@ fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
             0.7,
             16,
             9.0,
-            hex(0xcfeaff),
+            WET,
             s.seed + shot.i as u64,
         );
     }
