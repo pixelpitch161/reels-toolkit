@@ -26,6 +26,8 @@ mod fans;
 mod feats;
 pub mod festival;
 pub mod fighters;
+#[cfg(test)]
+mod fixtures;
 pub mod floor;
 pub mod fx;
 pub mod geo;
@@ -34,6 +36,7 @@ pub mod led;
 mod life;
 pub mod lines;
 mod neon;
+pub mod numbers;
 pub mod pen;
 pub mod people;
 pub mod places;
@@ -47,6 +50,7 @@ pub mod sheet;
 pub mod show;
 mod skin;
 pub mod specials;
+pub mod stand_in;
 mod sweeps;
 mod victory;
 mod waves;
@@ -56,6 +60,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use bf_core::grid::Grid;
+use bf_dive::record::Match as Fight;
 use bf_stagedive::lineup::Kind;
 use bf_stagedive::record::Match;
 use bf_stagedive::time::VIDEO;
@@ -105,6 +110,8 @@ pub struct DiveArt {
 #[derive(Clone)]
 pub struct DivePicture {
     m: Arc<Match>,
+    /// The same fight as the full health rules record it: what the top bar, the numbers, the names and the cards show.
+    fight: Arc<Fight>,
     art: DiveArt,
     geo: Geo,
     kit: Arc<Kit>,
@@ -179,9 +186,15 @@ pub fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
 const COVER: f64 = 0.58;
 
 impl DivePicture {
-    /// The video of the recorded match `m` with `art` and `balls`, each fighter's glass ball in the match's fighter
+    /// The video of the recorded match `m`, and of the same `fight` as the full health rules record it (one of them made
+    /// from the other: [`stand_in`]), with `art` and `balls`, each fighter's glass ball in the match's fighter
     /// order; an error when the look kit cannot draw them.
-    pub fn new(m: Arc<Match>, art: DiveArt, mut balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
+    pub fn new(
+        m: Arc<Match>,
+        fight: Arc<Fight>,
+        art: DiveArt,
+        mut balls: Vec<BallArt>,
+    ) -> Result<DivePicture, KitError> {
         let geo = Geo::new(m.stage);
         let stands = InBall::of(&mut balls, Geo::options().sprite_max);
         let grid = Grid::new(240.0 / m.clock.bar).at_fps(art.fps.max(1));
@@ -199,12 +212,13 @@ impl DivePicture {
         cards.wait_for_dives(&m, &fighters);
         cards.plan_wall(&cam, &fighters);
         cards.plan_photo(&cam, &fighters);
+        let ko = fighters.ko_shown(&m);
         Ok(DivePicture {
             victory: Victory::new(&m, &fighters, &rings),
             place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
-            top_bar: TopBar::new(&m, &art.names, &fighters),
+            top_bar: TopBar::new(&fight, &art.names, ko),
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo, &fighters),
@@ -221,6 +235,7 @@ impl DivePicture {
             stands,
             geo,
             m,
+            fight,
             art,
         })
     }
@@ -427,7 +442,7 @@ impl DivePicture {
         self.banners.draw_banner(img, log, t, &paint);
         self.cards.draw(img, log, t, view, &self.fighters, &self.places, &paint);
         // over a card's light, and over a fighter that lands on a square under it
-        self.top_bar.draw(img, log, t, &self.places, &paint);
+        self.top_bar.draw(img, log, t, &paint);
     }
 
     /// Whether the request's sign is held up on the right: the fighter it backs stands on the right half.
@@ -702,7 +717,8 @@ pub(super) mod tests {
 
     pub(crate) fn picture(m: &Match, art: DiveArt) -> DivePicture {
         let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
-        DivePicture::new(Arc::new(m.clone()), art, balls).expect("the picture")
+        let fight = Arc::new(stand_in::new_match(m));
+        DivePicture::new(Arc::new(m.clone()), fight, art, balls).expect("the picture")
     }
 
     /// A glass ball in colour `color` with a box in it.
@@ -1754,7 +1770,7 @@ pub(super) mod tests {
             } else {
                 assert!(words.contains(&"VS"), "match {i}: {words:?}");
                 for s in 0..2 {
-                    let name = hud::side_name(m, &pic.art.names, s);
+                    let name = hud::side_name(&pic.fight, &pic.art.names, s);
                     assert!(words.contains(&name.as_str()), "match {i}: {name} on the card");
                 }
             }
@@ -2267,68 +2283,6 @@ pub(super) mod tests {
         assert!(seen > 5, "{seen} side A takeovers");
     }
 
-    /// Stills #3 and TB2: a Free For All's bar has one row with every fighter's token, in the drawn turn order from
-    /// left to right, evenly spaced, through the play. Under the line-up card, at frame 0 and at the last, there is no bar:
-    /// the card names everyone.
-    #[test]
-    fn ffa_bar_has_one_row_of_every_token() {
-        let mut seen = 0;
-        for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
-            let pic = kept(m, false);
-            let row: Vec<f64> = m
-                .order
-                .iter()
-                .map(|&s| {
-                    pic.top_bar
-                        .token_x(m.fighters.iter().position(|f| f.side == s).unwrap())
-                })
-                .collect();
-            assert!(row.windows(2).all(|w| w[1] > w[0] + 40.0), "match {i}: {row:?}");
-            let steps: Vec<f64> = row.windows(2).map(|w| w[1] - w[0]).collect();
-            assert!(
-                steps.iter().all(|d| (d - steps[0]).abs() < 1e-9),
-                "match {i}: even, {row:?}"
-            );
-            assert!(row[0] >= 30.0 && row[row.len() - 1] <= 330.0, "match {i}: {row:?}");
-            for f in [0, pic.nf() - 1] {
-                assert_eq!(
-                    pic.top_bar.shown(f as f64 / 30.0),
-                    0.0,
-                    "match {i} frame {f}: a bar over the card"
-                );
-            }
-            for turn in m.turns.iter().take(3) {
-                let f = ((turn.t_start + 0.2) * 30.0) as usize;
-                let img = pic.frame(f);
-                for (k, &s) in m.order.iter().enumerate() {
-                    let who = m.fighters.iter().position(|x| x.side == s).unwrap();
-                    if pic.places.at(who, f as f64 / 30.0).is_none() {
-                        continue;
-                    }
-                    // its ring's colour round its token
-                    let want = pic.art.rings[usize::from(s)];
-                    let near = (-12..=12).any(|dx: i32| {
-                        (110..=142).any(|y: usize| {
-                            let p = img.px((row[k] as i32 + dx) as usize, y);
-                            // (or the danger's red: one that stands at the edge)
-                            [want, [255, 59, 59]]
-                                .iter()
-                                .any(|w| (0..3).all(|c| p[c].abs_diff(w[c]) <= 30))
-                        })
-                    });
-                    assert!(
-                        near,
-                        "match {i} frame {f}: the token of {} (turn {})",
-                        m.fighters[who].name,
-                        k + 1
-                    );
-                    seen += 1;
-                }
-            }
-        }
-        assert!(seen > 30, "{seen} tokens seen");
-    }
-
     /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with an
     /// ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's and the starter's
     /// chips on their plates at least 7; and the pills keep apart.
@@ -2348,7 +2302,7 @@ pub(super) mod tests {
             while t < VIDEO {
                 let mut img: Rgb8 = Img::new(W, H, 3);
                 let mut log = DrawLog::new();
-                pic.top_bar.draw(&mut img, &mut log, t, &pic.places, &paint);
+                pic.top_bar.draw(&mut img, &mut log, t, &paint);
                 pic.cards.draw(
                     &mut img,
                     &mut log,
