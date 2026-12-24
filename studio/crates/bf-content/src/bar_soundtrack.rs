@@ -741,8 +741,8 @@ pub(crate) mod tests {
     fn a_match_sounds_as_it_should() {
         let ff = bar_file(3);
         // (a match with room for the last blow once more)
-        let m = (1..)
-            .map(|from| ko_match(&ff, from))
+        let m = (1..100)
+            .map(|seed| bar_match(&ff, seed).expect("a Bar Fight"))
             .find(|m| BarSound::of(m).is_ok_and(|sound| sound.score.replay.is_some()))
             .expect("a match that ends early enough");
         let st = build_bar_soundtrack(&m, &ff).expect("the soundtrack");
