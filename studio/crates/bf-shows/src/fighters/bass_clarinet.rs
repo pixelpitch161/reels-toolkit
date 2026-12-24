@@ -741,7 +741,13 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
                     ..CRAB
                 };
                 for b in [1.0, 1.5, 2.0, 3.0] {
-                    strokes(fx, (at.0 + 2.1 * side, at.1 - 0.9), -PI / 2.0 + 0.4 * side, 0.4, s.since(b));
+                    strokes(
+                        fx,
+                        (at.0 + 2.1 * side, at.1 - 0.9),
+                        -PI / 2.0 + 0.4 * side,
+                        0.4,
+                        s.since(b),
+                    );
                 }
             }
         }
@@ -752,7 +758,10 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
             c.look = if s.b < 0.5 {
                 (0.0, 0.9)
             } else {
-                (0.8 * side * eo(s.on(0.9, 1.2)), if s.b < 1.5 { -0.2 * up_ } else { 0.7 })
+                (
+                    0.8 * side * eo(s.on(0.9, 1.2)),
+                    if s.b < 1.5 { -0.2 * up_ } else { 0.7 },
+                )
             };
             c.open = if (2.6..2.7).contains(&s.b) {
                 0.0
@@ -806,12 +815,24 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
                 glass.1 - 2.6 * (1.0 - ei(u)) + 0.1 * tock(0.5) - 2.6 * blown,
             );
             let smokes = s.on(0.95, 1.1) * (1.0 - blown);
-            roof(fx, up(p, MID + 0.7 + 4.0 * (1.0 - ei(u))), pose.roll.to_radians() + 2.0 * side * blown, 1.0 - blown, pop(s.on(0.8, 1.0)));
+            roof(
+                fx,
+                up(p, MID + 0.7 + 4.0 * (1.0 - ei(u))),
+                pose.roll.to_radians() + 2.0 * side * blown,
+                1.0 - blown,
+                pop(s.on(0.8, 1.0)),
+            );
             for i in 0..3 {
                 let v = (0.55 * s.b + f64::from(i) / 3.0).fract();
                 if smokes > 0.5 && s.b > 1.0 + 0.6 * f64::from(i) {
                     let q = (p.0 + 0.75 + 0.5 * v, p.1 - 2.3 - 1.5 * v);
-                    fx.puff(up(q, MID + 1.0), 0.32 + 0.3 * v, hex(0xf4eef4), 0.75 * v, s.seed + 80 + i as u64);
+                    fx.puff(
+                        up(q, MID + 1.0),
+                        0.32 + 0.3 * v,
+                        hex(0xf4eef4),
+                        0.75 * v,
+                        s.seed + 80 + i as u64,
+                    );
                 }
             }
         }
@@ -860,11 +881,31 @@ fn roof(fx: &mut Fx, at: P3, roll: f64, k: f64, stack: f64) {
     if stack > 0.05 {
         let top = lerp(1.1, 2.02, stack);
         p.plate(&[(0.52, 0.9), (0.52, top), (1.0, top), (1.0, 0.6)], hex(0xffb48c));
-        p.plate(&[(0.42, top - 0.02), (0.42, top + 0.22), (1.1, top + 0.22), (1.1, top - 0.02)], hex(0xfff2e2));
+        p.plate(
+            &[
+                (0.42, top - 0.02),
+                (0.42, top + 0.22),
+                (1.1, top + 0.22),
+                (1.1, top - 0.02),
+            ],
+            hex(0xfff2e2),
+        );
     }
-    p.plate(&[(-1.86, 0.3), (0.0, 2.14), (1.86, 0.3), (1.6, 0.12), (0.0, 0.62), (-1.6, 0.12)], WHITE);
-    p.plate(&[(-1.5, 0.38), (0.0, 1.84), (1.5, 0.38), (0.0, 0.8)], hex(0x4a86f5)).paint();
-    p.plate(&[(-1.12, 0.62), (0.0, 1.72), (0.0, 1.5), (-1.0, 0.55)], hex(0x9cc4ff)).paint();
+    p.plate(
+        &[
+            (-1.86, 0.3),
+            (0.0, 2.14),
+            (1.86, 0.3),
+            (1.6, 0.12),
+            (0.0, 0.62),
+            (-1.6, 0.12),
+        ],
+        WHITE,
+    );
+    p.plate(&[(-1.5, 0.38), (0.0, 1.84), (1.5, 0.38), (0.0, 0.8)], hex(0x4a86f5))
+        .paint();
+    p.plate(&[(-1.12, 0.62), (0.0, 1.72), (0.0, 1.5), (-1.0, 0.55)], hex(0x9cc4ff))
+        .paint();
     p.oval((0.0, 1.16), 0.27, 0.27, hex(0x26406e)).paint();
     p.oval((0.0, 1.16), 0.19, 0.19, hex(0xffe27a)).paint();
     p.draw(fx, Place::facing(at, roll).scaled(k, k), k);
@@ -949,7 +990,11 @@ fn too_late(fx: &mut Fx, s: &Strike, at: P, t: f64, stay: Stay) {
         seed: s.seed + 60,
         beat: s.beat,
         clock: s.now,
-        col: if stay == Stay::Taken && s.b - t > KICKED { LODGER } else { ARMOUR },
+        col: if stay == Stay::Taken && s.b - t > KICKED {
+            LODGER
+        } else {
+            ARMOUR
+        },
     };
     goes_home(fx, &h, t);
     if stay == Stay::Settles {

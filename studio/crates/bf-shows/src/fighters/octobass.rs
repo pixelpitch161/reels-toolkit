@@ -291,7 +291,11 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
         .into_iter()
         .chain(back[2..].iter().map(|c| c.0));
     let shakes: f64 = clicks.map(|b| fade(s.since(b), 0.12) * f64::from(s.b >= b)).sum();
-    let blown = if sneezed && s.b >= SNEEZE { fade(s.since(SNEEZE), 0.6) } else { 0.0 };
+    let blown = if sneezed && s.b >= SNEEZE {
+        fade(s.since(SNEEZE), 0.6)
+    } else {
+        0.0
+    };
     fx.pose(
         s.who,
         Pose {
@@ -322,7 +326,16 @@ fn sneeze(fx: &mut Fx, s: &Strike, ball: P, touch: P, way: f64) {
             );
         }
     }
-    fx.splash(up(mouth, MID + 1.0), Some(back), age, 0.6, 16, 11.0, hex(0xc8ecff), s.seed + 70);
+    fx.splash(
+        up(mouth, MID + 1.0),
+        Some(back),
+        age,
+        0.6,
+        16,
+        11.0,
+        hex(0xc8ecff),
+        s.seed + 70,
+    );
     for i in 0..6u64 {
         let v = seg(age, 0.02 * i as f64, 0.36 + 0.02 * i as f64);
         let a = back + 0.5 * rnd2(s.seed, 71 + i);
