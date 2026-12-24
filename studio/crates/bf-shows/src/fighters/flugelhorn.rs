@@ -1697,18 +1697,16 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     }
 
     // ---- the moth: it sees the lamp, and flies at us
-    if s.b < -1.1 {
+    if s.b < -0.85 {
         let sees = s.on(-3.8, -3.3);
-        let flies = s.on(-3.1, -1.1);
-        let near = ei(flies);
-        let (cx, cy) = (lerp(s.me.0, mid.0, 0.42), s.me.1.min(mid.1 + 3.0));
-        // (past the lens and far out of the picture)
-        let at = curve(s.me, (s.me.0, cy + 2.0), (cx, cy - 24.0), 24);
-        let i = (near * 24.0).min(23.99);
-        let at = along(at[i as usize], at[i as usize + 1], i.fract());
+        let flies = s.on(-3.1, -1.05);
+        // past the lens and far out of the picture, never so fast that the picture flashes
+        let u = ((s.b + 3.1) / 2.05).max(0.0);
+        let (cx, cy) = (lerp(s.me.0, mid.0, 0.42), s.me.1.min(mid.1 + 3.0) - 19.0);
+        let at = (lerp(s.me.0, cx, flies), s.me.1 + (cy - s.me.1) * u * (0.25 + 0.75 * u));
         Moth {
             at: (at.0, at.1 + 0.10 * sin(s.t * 20.0)),
-            size: 1.0 + 2.3 * near,
+            size: 1.0 + 1.7 * ei(flies),
             out: pop(s.on(-4.0, -3.5)),
             open: if flies > 0.0 {
                 flap(s.t, 0.4)
