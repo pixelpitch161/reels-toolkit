@@ -272,13 +272,20 @@ fn the_run_plan_cells_are_menus() {
     assert_eq!(pushed(&harness), [AutopilotAction::SaveCell(CellKind::Arena)]);
 }
 
-/// "Make them as" above the rows, and a Bar Fight's row in the run plan: its team and its cover are menus where a boxing
-/// pair has its arena and mood, and its tempo is a whole number. The words for both stand only while the plan has a Bar
+/// "Make them as" above the rows makes the plan again as Bar Fights, and such a row's team and cover are menus where a
+/// boxing pair has its arena and mood: they start with Settings' (here a cover that is none of the quarters), and a
+/// pick is this pair's alone. Its tempo is a whole number. The words for both games stand only while the plan has a Bar
 /// Fight.
 #[test]
 fn a_bar_fights_cells_are_its_team_and_cover() {
     let _gpu = gpu();
-    let mut harness = view(TALL, autopilot::plan());
+    let mut vm = autopilot::plan();
+    vm.settings.bar = BarSettings {
+        balls: 2,
+        cover: 0.95,
+        mix: 0.5,
+    };
+    let mut harness = view(TALL, vm);
     assert!(has(&harness, "Arena") && has(&harness, screen::MENUS_NOTE));
     assert!(!has(&harness, "Arena or team") && !has(&harness, screen::MENUS_NOTE_BAR));
     let make = |harness: &Harness<'_, Slot>, word: &str| {
@@ -292,50 +299,56 @@ fn a_bar_fights_cells_are_its_team_and_cover() {
     let at = make(&harness, "Bar Fight").0;
     assert!(at.y < first.min.y, "above the rows");
     press(&mut harness, at);
-    assert_eq!(pushed(&harness), [AutopilotAction::MakeAs(MakeAs::BarFight)]);
-
-    // the same plan as Bar Fights, one pair with a team and a page of its own
-    let mut vm = autopilot::plan();
-    vm.autopilot.plan.make_as = MakeAs::BarFight;
-    vm.autopilot.book.usual.make_as = MakeAs::BarFight;
-    for show in &mut vm.autopilot.plan.shows {
-        (show.game, show.bars) = (Game::BarFight, 34);
-    }
-    vm.autopilot.plan.shows[1].bar = BarSettings {
-        balls: 2,
-        cover: 0.95,
-        mix: 0.5,
-    };
-    let mut harness = view(TALL, vm);
+    assert_eq!(make(&harness, "Bar Fight").1, on);
     for words in ["Arena or team", "Mood or page", screen::MENUS_NOTE_BAR, "134 bpm"] {
         assert!(has(&harness, words), "{words}");
     }
-    assert!(
-        has_text(&harness, "fair requests, as Bar Fights."),
-        "the usual run's line"
-    );
+
     let menu = |harness: &Harness<'_, Slot>, name: &str| {
         let menu = harness.get_by_role_and_label(Role::ComboBox, name);
         menu.accesskit_node().value().unwrap_or_default()
     };
-    assert_eq!(menu(&harness, "Team for Alto sax vs French horn"), "3 a side");
-    assert_eq!(menu(&harness, "Cover for Alto sax vs French horn"), "Cover 50%");
-    assert_eq!(menu(&harness, "Team for Euphonium vs French horn"), "2 a side");
-    assert_eq!(menu(&harness, "Cover for Euphonium vs French horn"), "Cover 95%");
-    for (name, option) in [
-        ("Team for Alto sax vs French horn", "1 a side"),
-        ("Cover for Alto sax vs French horn", "Cover 25%"),
-    ] {
-        harness.get_by_role_and_label(Role::ComboBox, name).click();
+    let (sax, piano) = ("Alto sax vs French horn", "Piano vs Organ");
+    for pair in [sax, piano] {
+        assert_eq!(menu(&harness, &format!("Team for {pair}")), "2 a side", "{pair}");
+        assert_eq!(menu(&harness, &format!("Cover for {pair}")), "Cover 95%", "{pair}");
+    }
+    for (name, option) in [("Team", "1 a side"), ("Cover", "Cover 25%")] {
+        let name = format!("{name} for {sax}");
+        harness.get_by_role_and_label(Role::ComboBox, &name).click();
         harness.run();
         harness.get_by_role_and_label(Role::ListBoxOption, option).click();
         harness.run();
+        assert_eq!(menu(&harness, &name), option);
     }
-    let cells = [Cell::Team(1), Cell::Cover(0.25)];
+    assert_eq!(menu(&harness, &format!("Team for {piano}")), "2 a side");
+    assert_eq!(menu(&harness, &format!("Cover for {piano}")), "Cover 95%");
+    let pairs = harness.state().state.vm.autopilot.plan.pairs();
+    let pair = pairs
+        .iter()
+        .position(|p| p.fighters == ["ALTO SAX", "HORN"])
+        .expect("its row is in the plan");
+    let cell = |cell| AutopilotAction::SetCell { pair, cell };
     assert_eq!(
         pushed(&harness),
-        cells.map(|cell| AutopilotAction::SetCell { pair: 0, cell })
+        [
+            AutopilotAction::MakeAs(MakeAs::BarFight),
+            cell(Cell::Team(1)),
+            cell(Cell::Cover(0.25))
+        ]
     );
+}
+
+/// The line of the run that starts by itself says when the usual run makes Bar Fights.
+#[test]
+fn the_usual_runs_line_says_its_game() {
+    let _gpu = gpu();
+    let harness = view(TALL, autopilot::plan());
+    assert!(has_text(&harness, "fair requests.") && !has_text(&harness, "as Bar Fights"));
+    let mut vm = autopilot::plan();
+    vm.autopilot.book.usual.make_as = MakeAs::BarFight;
+    let harness = view(TALL, vm);
+    assert!(has_text(&harness, "fair requests, as Bar Fights."));
 }
 
 #[test]
