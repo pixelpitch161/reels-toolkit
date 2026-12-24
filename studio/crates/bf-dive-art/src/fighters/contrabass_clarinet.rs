@@ -53,6 +53,8 @@ const TIRE: V3 = [34.0, 34.0, 44.0];
 const FOAM: V3 = [226.0, 246.0, 255.0];
 const ORANGE: V3 = [255.0, 136.0, 34.0];
 const CREAM: V3 = [255.0, 236.0, 196.0];
+/// The colour of its bangs.
+const YELLOW: V3 = [255.0, 214.0, 70.0];
 
 // ---- the tugboat
 
@@ -506,14 +508,7 @@ fn tire_rolls(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if b >= 0.0 {
         let age = b * s.beat;
         fx.shock(foot, 140.0, seg(age, 0.0, 0.4), WHITE);
-        fx.blow(
-            (foot.0, foot.1 + 44.0, 46.0),
-            None,
-            [255.0, 214.0, 70.0],
-            1.15,
-            age,
-            p.sn.into(),
-        );
+        fx.blow((foot.0, foot.1 + 44.0, 46.0), None, YELLOW, 1.15, age, p.sn.into());
         fx.dust(foot, 70.0, seg(age, 0.0, 0.5), u64::from(p.sn) + 1);
     }
 }
@@ -548,14 +543,10 @@ fn in_the_tire(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         if (0.0..1.6).contains(&(b - t.b)) {
             wobble = wave(3.0 * (b - t.b)) * (1.0 - (b - t.b) / 1.6);
         }
-        fx.blow(
-            behind(up(c, MID + 10.0), -90.0),
-            None,
-            [255.0, 214.0, 70.0],
-            1.4,
-            age,
-            seed,
-        );
+        // (its star before both of them, where one sees it)
+        let at = up(c, MID + 10.0);
+        fx.blow(at, None, YELLOW, 1.3, age, seed);
+        fx.star(behind(at, -90.0), 74.0, YELLOW, age, seed);
         fx.shock(c, 150.0, seg(age, 0.0, 0.4), WHITE);
         // boing: rings of air on both sides
         for (from, late) in [(a, 0.0), (z, 0.0), (a, 0.16), (z, 0.16)] {
@@ -787,15 +778,10 @@ fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let (from, to) = (s.at(t.sq[0]), s.at(t.sq[1]));
         let (way, age) = (angle(from, to), (b - t.b) * s.beat);
         let seed = u64::from(it.id) * 9 + i as u64;
-        // (before the whole cloud, where one sees it)
-        fx.blow(
-            behind(up(polar(from, way, 40.0), 80.0), -240.0),
-            Some(way),
-            [255.0, 214.0, 70.0],
-            1.7,
-            age,
-            seed,
-        );
+        // (its star before the whole cloud, where one sees it)
+        let at = up(polar(from, way, 40.0), 80.0);
+        fx.blow(at, Some(way), YELLOW, 1.5, age, seed);
+        fx.star(behind(at, -240.0), 90.0, YELLOW, age, seed);
         if let Some(u) = after(b, t.b, 0.8) {
             cloud(
                 fx,
@@ -1082,7 +1068,7 @@ fn ship_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.blow(
             up((hit.0, hit.1 + 30.0), 76.0),
             None,
-            [255.0, 214.0, 70.0],
+            YELLOW,
             1.5,
             age,
             u64::from(p.sn) * 3 + i as u64,
@@ -1131,7 +1117,7 @@ fn ship_stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         fx.blow(
             up((from.0, from.1 + 10.0), 70.0),
             None,
-            [255.0, 214.0, 70.0],
+            YELLOW,
             1.3,
             age,
             u64::from(it.id) * 3 + i as u64,

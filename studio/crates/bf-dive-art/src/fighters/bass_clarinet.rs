@@ -243,9 +243,9 @@ fn danced(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     };
     let (u, k) = (seg(b, kick.b, kick.b + 1.5), hop(b, kick.b, kick.b + 0.6));
     let way = Leap::of(s, p).map_or(0.0, |l| angle(l.point, s.foot(who)));
-    let (x, y) = polar((0.0, 0.0), way, 34.0 * k);
+    let (x, y) = polar((0.0, 0.0), way, 46.0 * k);
     Body {
-        by: (x, y, 34.0 * k),
+        by: (x, y, 44.0 * k),
         turn: 1080.0 * eo(u),
         roll: 30.0 * dmath::cos(way) * k + 8.0 * wave(3.0 * u) * bump(u),
         ..Body::SAME
@@ -288,14 +288,11 @@ fn on_point(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let Some(&foe) = kick.who.first() else { continue };
         let ((x, y, h), way) = s.side(foe, point);
         let since = (b - kick.b) * s.beat;
-        fx.blow(
-            (x, y, h + 20.0),
-            Some(way),
-            ROSE,
-            1.15,
-            since,
-            u64::from(p.sn) * 5 + i as u64,
-        );
+        let seed = u64::from(p.sn) * 5 + i as u64;
+        // (its star before the ball that is kicked, where one sees it)
+        let at = (x, y, h + 14.0);
+        fx.blow(at, Some(way), ROSE, 1.2, since, seed);
+        fx.star(behind(at, -110.0), 74.0, ROSE, since, seed);
     }
     let k = dressed(b);
     if !s.there(p.who) || k < 0.05 {
