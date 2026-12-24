@@ -201,6 +201,9 @@ fn at_the_cape(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ..Body::SAME
         };
     }
+    if !p.blows.iter().any(|h| h.who == who) {
+        return Body::SAME;
+    }
     // crash: flat against the wood, and it hangs there and quivers until it gets off
     let flat = 1.0 - eo(seg(b, 0.02, 0.4));
     let twang = (1.0 - seg(b, 0.0, 1.1)) * f64::from(u8::from(b < FREE));
@@ -359,10 +362,10 @@ fn ole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             u64::from(p.sn) + hit.who as u64,
         );
     }
-    if b < 0.0 {
+    // CRASH (unless something else has got hold of it on its way)
+    if b < 0.0 || !p.blows.iter().any(|h| h.who == foe) {
         return;
     }
-    // CRASH
     let hard = 0.8 + 0.7 * seg(-run.starts, 0.0, 0.85);
     let age = b * s.beat;
     let at = (post.0, post.1 + 26.0, 62.0);
@@ -831,7 +834,7 @@ fn comes_down(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for beat in [-3.0, -2.0, -1.0] {
             if let Some(u) = after(b, beat, 0.6) {
                 // (outside of the shadow, whose horns are the point)
-                fx.shock(foot, 100.0 + 26.0 * (beat + 3.0), u, SMOKE);
+                fx.shock(foot, 100.0 + 26.0 * (beat + 3.0), 0.45 + 0.55 * u, SMOKE);
                 fx.dust(foot, 92.0 + 24.0 * (beat + 3.0), u, u64::from(p.sn));
             }
         }
@@ -877,9 +880,13 @@ fn faces(s: &Scene, foot: (f64, f64)) -> f64 {
     if foot.0 <= s.geo.whole().0 { 1.0 } else { -1.0 }
 }
 
-/// How long before the hit its eyes go red, and how long it takes to cross the stage.
-const RED_EYES: f64 = 1.0;
-const TRAIN: f64 = 0.36;
+/// How long before the hit its eyes go red.
+const RED_EYES: f64 = 1.1;
+
+/// How many beats it takes from `from` to `on`: like a train, but so that everybody sees it go by.
+fn train(from: (f64, f64), on: (f64, f64)) -> f64 {
+    lerp(0.3, 0.55, seg(dist(from, on), 100.0, 450.0))
+}
 
 /// Where the bull is at beat `b`, how high, and how it holds itself. It leaps where `gap` says that there are no boards.
 fn where_it_is(s: &Scene, it: &Stay, b: f64, gap: impl Fn((f64, f64)) -> bool) -> Option<((f64, f64), f64, Pose)> {
@@ -916,7 +923,8 @@ fn where_it_is(s: &Scene, it: &Stay, b: f64, gap: impl Fn((f64, f64)) -> bool) -
         let far = dist(from, on).max(1.0);
         let into = along(from, on, 1.0 - 62.0_f64.min(0.7 * far) / far);
         pose.red = there(u, -RED_EYES, 0.8, 0.2);
-        if u < -TRAIN {
+        let train = train(from, on);
+        if u < -train {
             let paws = seg(u, -RED_EYES, -RED_EYES + 0.15);
             pose.scrapes = paws * (0.5 + 0.5 * wave(3.1 * u));
             pose.low = 0.9 * paws;
@@ -925,9 +933,9 @@ fn where_it_is(s: &Scene, it: &Stay, b: f64, gap: impl Fn((f64, f64)) -> bool) -
         }
         pose.low = 1.0 - 0.8 * seg(u, 0.1, 0.6);
         if u < 0.0 {
-            let v = seg(u, -TRAIN, 0.0);
+            let v = seg(u, -train, 0.0);
             pose.runs = 1.0;
-            pose.strides = 3.4 * (u + TRAIN) / TRAIN * (dist(from, into) / 260.0).max(0.6);
+            pose.strides = 3.4 * v * (dist(from, into) / 260.0).max(0.6);
             pose.squash = (1.10, 0.93);
             let leaps = (1..8).any(|i| gap(along(from, into, f64::from(i) / 8.0)));
             let high = if leaps { 120.0 * bump(v) } else { 0.0 };
@@ -991,14 +999,15 @@ fn stands_and_stares(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             continue;
         };
         let (from, on) = (s.at(from), s.at(on));
+        let train = train(from, on);
         let (u, way, seed) = (b - t.b, angle(from, on), it.id * 7 + i as u32);
-        if (-TRAIN..0.0).contains(&u) {
+        if (-train..0.0).contains(&u) {
             fx.streaks((at.0, at.1, 46.0), way, 190.0, 44.0, WHITE, 0.9);
             fx.lane(from, at, 60.0, RED, 0.7);
         }
         for j in 0..7u32 {
             let v = f64::from(j) / 7.0;
-            if let Some(k) = after(u, -TRAIN * (1.0 - v), 1.0) {
+            if let Some(k) = after(u, -train * (1.0 - v), 1.0) {
                 fx.dust(along(from, on, v * 0.85), 56.0, k, u64::from(seed + j));
             }
         }
