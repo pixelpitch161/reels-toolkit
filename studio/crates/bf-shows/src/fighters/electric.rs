@@ -587,6 +587,7 @@ fn stroll(s: &Strike, c: P, tale: Tale, b: f64) -> P {
 }
 
 fn wait_for_it(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
@@ -611,6 +612,7 @@ fn wait_for_it(fx: &mut Fx, s: &Strike) {
     if opening(s) {
         it.face = -0.62 * d;
         it.out = pop(s.on(LANDED, 0.0));
+        in_the_air(fx, s, c);
     }
     let plants = eio(s.on(-2.75, -2.5)) * (1.0 - eio(s.on(-2.4, -2.0)));
     let carries = eo(s.on(-3.8, -3.5));
@@ -688,6 +690,22 @@ fn wait_for_it(fx: &mut Fx, s: &Strike) {
             s.seed + hit.i as u64,
         );
     }
+}
+
+/// A match's first turn: there is no time for a fuse, but the thunder is in the air already: the page crackles where the
+/// enemy will land, more and more.
+fn in_the_air(fx: &mut Fx, s: &Strike, c: P) {
+    let grown = s.on(-1.8, 0.0);
+    if grown <= 0.0 || s.b >= 0.0 {
+        return;
+    }
+    let flick = (s.t * 18.0).floor() as u64;
+    for i in 0..5u64 {
+        let a = TAU * (i as f64 + rnd(flick, i)) / 5.0;
+        let (p, q) = (polar(c, a, 1.0), polar(c, a, 1.6 + 1.7 * grown));
+        fx.bolt(LOW, &corners(p, q, 2, 0.35), 0.10 + 0.06 * grown, NEON, 1.0, flick + i);
+    }
+    fx.lit(up(c, 2.0), NEON, 0.35 * grown, 4.5);
 }
 
 /// The dud: the fuse is out, everything stops; it looks round, over its glasses, goes nearer, and has the bang in its face.
@@ -1017,6 +1035,7 @@ fn thrown(s: &Strike, it: &Cool, jack: P, d: f64) -> (P, f64, f64) {
 }
 
 fn distortion(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     if opening(s) && s.b < LANDED {
         return;
@@ -1103,18 +1122,9 @@ fn distortion(fx: &mut Fx, s: &Strike) {
     stands(fx, s, &it);
     // out comes a square: a square bang, and squares that run out over the page
     let now = s.now;
-    let k = eo(seg(now, -0.03, 0.05)) * (1.0 - ei(seg(now, 0.2, 0.36)));
-    if k > 0.04 {
-        let mut t = Tool::new(Place::facing(up(c, LOW + 0.6), 0.0));
-        for (r, col) in [(3.1, SOOT), (2.86, NEON), (2.2, PALE)] {
-            for turn in [0.0, PI / 4.0] {
-                let pts: Vec<P> = (0..4)
-                    .map(|i| polar((0.0, 0.0), turn + PI / 4.0 + f64::from(i) * PI / 2.0, r * k))
-                    .collect();
-                t.slab(&pts, col).flat();
-            }
-        }
-        fx.tool(t);
+    square_bang(fx, c, 3.1, now);
+    for hit in s.blows.iter().filter(|hit| hit.i > 0) {
+        square_bang(fx, hit.at, 2.4, hit.now);
     }
     for i in 0..3 {
         let u = seg(now, 0.05 + 0.09 * f64::from(i), 0.75 + 0.09 * f64::from(i));
@@ -1128,6 +1138,24 @@ fn distortion(fx: &mut Fx, s: &Strike) {
         }
     }
     fx.lit(up(c, 3.0), NEON, 0.8 * fade(now, 0.45), 6.0);
+}
+
+/// A square bang round `c`, `r` out to its corners, `now` seconds after it.
+fn square_bang(fx: &mut Fx, c: P, r: f64, now: f64) {
+    let k = eo(seg(now, -0.03, 0.05)) * (1.0 - ei(seg(now, 0.2, 0.36)));
+    if k < 0.04 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.6), 0.0));
+    for (share, col) in [(1.0, SOOT), (0.92, NEON), (0.71, PALE)] {
+        for turn in [0.0, PI / 4.0] {
+            let pts: Vec<P> = (0..4)
+                .map(|i| polar((0.0, 0.0), turn + PI / 4.0 + f64::from(i) * PI / 2.0, share * r * k))
+                .collect();
+            t.slab(&pts, col).flat();
+        }
+    }
+    fx.tool(t);
 }
 
 /// What it plays runs down the cable from `p` to `q`: a round, round wave.
@@ -1370,6 +1398,7 @@ fn leg(fx: &mut Fx, h: f64, hip: P, foot: P, out: f64, w: f64) {
 }
 
 fn tapping(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     if opening(s) && s.b < LANDED {
         return;
