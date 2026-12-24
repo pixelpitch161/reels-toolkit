@@ -1,6 +1,7 @@
 //! Contrabassoon, the worst plumber: Very proud, very big wrench, and after every job there is more water.
 
 use super::prelude::*;
+use crate::tape::CARD;
 
 pub(crate) const KIT: Kit = Kit {
     key: "CONTRABASSOON",
@@ -49,8 +50,6 @@ pub(crate) enum Own {
     Washer {
         /// Who is in it.
         on: u8,
-        /// Whether its last spin is over.
-        spun: bool,
     },
     /// The copper pipe of PIPE DREAM.
     Pipe {
@@ -63,6 +62,12 @@ pub(crate) enum Own {
 
 /// What a leak does to the one it squirts at.
 const SQUIRT: f64 = 0.2;
+
+/// How long an answer to a hit takes: `beats`, but it is there before the next turn starts, a beat after the big one.
+fn in_time(fight: &Fight, beats: f64) -> f64 {
+    let after = fight.tape.as_ref().map_or(0.0, |t| t.beat() - CARD - fight.now.hit);
+    beats.min(1.0 - after).max(0.0)
+}
 
 impl Lasts for Own {
     fn on(&self) -> Option<usize> {
@@ -97,7 +102,7 @@ impl Lasts for Own {
                     return;
                 };
                 fight.becomes(it, Own::Leak { at, sn: fight.now.sn });
-                fight.later(ANSWERS, |fight| {
+                fight.later(in_time(fight, ANSWERS), |fight| {
                     fight.does(it, say("squirts").on(foe).at(at.into()).at(fight.at(foe)));
                     fight.bites(it, foe, SQUIRT);
                 });
@@ -107,15 +112,7 @@ impl Lasts for Own {
         }
     }
 
-    fn turn_starts(&self, fight: &mut Fight, it: It, who: usize) {
-        if let Own::Washer { on, spun: false } = *self
-            && usize::from(on) == who
-        {
-            last_spin(fight, it, who);
-        }
-    }
-
-    /// (The rattle was its walk.)
+    /// (The rattle is its walk. On a turn that is missed, or that something else takes, the machine waits for the next one.)
     fn takes(&self, _: &Fight, _: It, who: usize) -> Takes {
         match *self {
             Own::Washer { on, .. } if usize::from(on) == who => Takes::Walk,
@@ -123,15 +120,8 @@ impl Lasts for Own {
         }
     }
 
-    fn plays(&self, fight: &mut Fight, it: It, _: usize) {
-        fight.later(OUT, |fight| fight.end(it));
-    }
-
-    fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
-        // (that turn was missed, or something else had it)
-        if matches!(*self, Own::Washer { on, spun: true } if usize::from(on) == who) {
-            fight.end(it);
-        }
+    fn plays(&self, fight: &mut Fight, it: It, who: usize) {
+        last_spin(fight, it, who);
     }
 
     fn worth(&self, fight: &Fight, it: It) -> f64 {
@@ -209,7 +199,7 @@ fn spin_cycle(fight: &mut Fight, me: usize, foe: usize) {
     let on = foe as u8;
     fight.tell(me, say("drops").on(foe).at(fight.at(foe)));
     fight.end_all(|by, own| matches!(*own, All::Contrabassoon(Own::Washer { on: v, .. }) if by == me || v == on));
-    let own = Own::Washer { on, spun: false };
+    let own = Own::Washer { on };
     fight.later(-3.0, |fight| {
         fight.comes_to_stay(me, own, Span::Open, say("washer").on(foe).at(fight.at(foe)));
     });
@@ -247,13 +237,6 @@ fn beside_the_way(fight: &Fight, v: usize, q: At, dir: Dir) -> Option<At> {
 /// It hops over the squares by itself, bumps everybody in its way and spits `on` out. Tells of every `hop` (from where, to where), of
 /// everybody it `bumps` (whom, where, and where that one jumps), and whom it `spits` out, and where.
 fn last_spin(fight: &mut Fight, it: It, on: usize) {
-    fight.becomes(
-        it,
-        Own::Washer {
-            on: on as u8,
-            spun: true,
-        },
-    );
     let best = best_of(Dir::ALL, |dir| rattles(fight, it.by, on, dir).1);
     let mut had = Heads::new();
     for i in 0..RATTLES {
@@ -279,6 +262,7 @@ fn last_spin(fight: &mut Fight, it: It, on: usize) {
     fight.later(OUT, |fight| {
         fight.does(it, say("spits").on(on).at(fight.at(on)));
         fight.bites(it, on, 0.4);
+        fight.end(it);
     });
 }
 
@@ -342,15 +326,16 @@ fn one_runs(fight: &Fight) -> bool {
 /// off: at whom, and to whom it runs.
 fn runs_through(fight: &mut Fight, it: It, ends: [u8; 2], blow: &Blow, took: u16) {
     let [a, b] = ends.map(usize::from);
-    if took == 0 || blow.foe != a && blow.foe != b || one_runs(fight) {
+    let to = if blow.foe == a { b } else { a };
+    let water = if a == b { 0.25 } else { 0.5 } * f64::from(took);
+    // (a few drops stay in it)
+    if water < 5.0 || blow.foe != a && blow.foe != b || one_runs(fight) {
         return;
     }
-    let to = if blow.foe == a { b } else { a };
-    let part = if a == b { 0.25 } else { 0.5 };
-    let share = part * f64::from(took) / (fight.field.average * fight.field.strength[it.by]);
+    let share = water / (fight.field.average * fight.field.strength[it.by]);
     fight.becomes(it, Own::Pipe { ends, runs: true });
     fight.does(it, say("bulge").on(blow.foe).on(to).n(f64::from(took)));
-    fight.later(RUNS, |fight| {
+    fight.later(in_time(fight, RUNS), |fight| {
         fight.bites(it, to, share);
     });
     fight.becomes(it, Own::Pipe { ends, runs: false });
