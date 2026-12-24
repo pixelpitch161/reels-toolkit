@@ -49,7 +49,7 @@ impl fmt::Display for BarError {
         match self {
             BarError::Boxing => write!(f, "This fight file is a boxing fight, not a Bar Fight"),
             BarError::Fighters => write!(f, "A Bar Fight needs exactly two fighters"),
-            BarError::NoKit(name) => write!(f, "{name} has no Bar Fight shots yet"),
+            BarError::NoKit(name) => write!(f, "{name} has no Bar Fight moves yet"),
             BarError::Tempo => write!(f, "Bar Fight needs a faster tempo (at least 77 bpm)"),
         }
     }
@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(s.names, ["TRUMPET", "TUBA"]);
         assert_eq!(
             [s.kits[0].attack.name, s.kits[1].attack.name],
-            ["Valve combo", "The bell"]
+            ["Red carpet", "The bell"]
         );
         assert_eq!(s.kits.map(|k| k.fighter), ["TRUMPET", "TUBA"]);
         assert_eq!(
@@ -148,7 +148,7 @@ mod tests {
         for (a, b) in [("TRUMPET", "TARGET DUMMY"), ("TARGET DUMMY", "TRUMPET")] {
             let e = Setup::from_fight_file(&bar_file(a, b, 118.0), 1).expect_err("TARGET DUMMY has no kit");
             assert_eq!(e, BarError::NoKit("TARGET DUMMY".to_string()));
-            assert_eq!(e.to_string(), "TARGET DUMMY has no Bar Fight shots yet");
+            assert_eq!(e.to_string(), "TARGET DUMMY has no Bar Fight moves yet");
         }
         // side A's is named where both have none
         let e = Setup::from_fight_file(&bar_file("NOBODY", "TARGET DUMMY", 118.0), 1);

@@ -1687,7 +1687,7 @@ fn bar_fight_refuses_a_fighter_without_moves() {
         assert_eq!(ran.stderr.trim().lines().count(), 1, "{what}: {}", ran.stderr);
         let said = ran.refused(&what);
         assert!(
-            said.ends_with("new.toml: fighters: TARGET DUMMY has no Bar Fight shots yet."),
+            said.ends_with("new.toml: fighters: TARGET DUMMY has no Bar Fight moves yet."),
             "{what}: {said}"
         );
     }

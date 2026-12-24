@@ -6,6 +6,7 @@
 
 pub mod autopilot;
 pub mod balance;
+pub mod bar;
 pub mod desk;
 pub mod draft;
 pub mod episodes;

@@ -48,7 +48,7 @@ use super::{Ctx, STOP_WAIT, convert, problem};
 use crate::model::Gen;
 use crate::model::draft::Draft;
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::{AbilityMark, StoryView};
+use crate::model::story::{self, AbilityMark, StoryTag, StoryView};
 use crate::seam::{Command, Event};
 use crate::store::shortlist_cache::{CachedShortlist, load_shortlist, save_shortlist};
 use crate::wording;
@@ -90,7 +90,7 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryVi
             .map(|(t, who, name)| AbilityMark {
                 t: *t as f32,
                 who: *who,
-                name: wording::display_name(name),
+                name: wording::move_name(name),
             })
             .collect(),
         hp_x,
@@ -109,18 +109,46 @@ fn capital(text: &str) -> String {
     }
 }
 
-/// The engine's filters for the interface's: `Close` is a close finish, `Comeback` a comeback, `show_outside`
-/// shows the fights that do not fit.
-pub fn filters(spec: &FilterSpec) -> bf_story::Filters {
+/// The engine's filters for the interface's, for a fight of `game` between `fighters` (roster names): `Close` is a close
+/// finish, `Comeback` a comeback, `show_outside` shows the fights that do not fit.
+///
+/// A Bar Fight's K.O. always lands on a turn, so it is looked for in the game's own window ([`FilterSpec::ko_window`]); its
+/// finishes are its tags' ([`finishes`]), which its stories say.
+pub fn filters(spec: &FilterSpec, game: Game, fighters: &[String; 2]) -> bf_story::Filters {
+    let boxing = game == Game::Boxing;
     bf_story::Filters {
         winner: spec.winner,
-        ko: Some(spec.ko),
+        ko: Some(spec.ko_window(game)),
         min_lead_changes: Some(spec.min_lead_changes),
-        close_finish: spec.finish == Finish::Close,
-        comeback: spec.finish == Finish::Comeback,
-        ability: spec.ability.clone(),
+        close_finish: boxing && spec.finish == Finish::Close,
+        comeback: boxing && spec.finish == Finish::Comeback,
+        ability: spec.ability.as_ref().map(|name| moves_named(name, game, fighters)),
         show_misfits: spec.show_outside,
     }
+}
+
+/// The fighters' moves a filter on `name` looks for, whose each is and its name as a fight of `game` writes it. In Boxing
+/// `name` is the roster's: a rework may have given the move a new one, and older fights write the old. A Bar Fight's is
+/// the kit's own.
+fn moves_named(name: &str, game: Game, fighters: &[String; 2]) -> Vec<(usize, String)> {
+    let names = |fighter: &str| match game {
+        Game::Boxing => vec![name, bf_core::roster::shown_move(fighter, i64::MAX, name)],
+        Game::BarFight => vec![name],
+    };
+    (fighters.iter().enumerate())
+        .flat_map(|(side, fighter)| names(fighter).into_iter().map(move |name| (side, name.to_string())))
+        .collect()
+}
+
+/// Whether a Bar Fight `s` ended as `finish` asks: the tags its cards show say the same.
+fn finishes(s: &StoryView, finish: Finish) -> bool {
+    let tag = match finish {
+        Finish::Any => return true,
+        Finish::Close => StoryTag::PhotoFinish,
+        Finish::Comeback => StoryTag::Comeback,
+        Finish::Stomp => StoryTag::Stomp,
+    };
+    story::tags(s).contains(&tag)
 }
 
 /// The search key of a fight file, as the cache is keyed: what feeds its fight (`FightFile::search_key`, with each
@@ -203,13 +231,24 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The rows the desk's list shows of a shortlist (`candidates`, ranked as `bf_story::shortlist` keeps them) through
 /// `spec`, in that order: the fights the cards list, best first. The autopilot's finding lane takes its fights from
 /// here too, so its "best" is the desk's.
-pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64, game: Game) -> Vec<StoryView> {
-    let keep = filters(spec);
+pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, shown: &Shown) -> Vec<StoryView> {
+    let keep = filters(spec, shown.game, &shown.fighters);
     candidates
         .iter()
         .filter(|c| keep.keep(c))
-        .map(|c| story_view(c, t_fight, hp_x, game))
+        .map(|c| story_view(c, shown.t_fight, shown.hp_x, shown.game))
+        .filter(|s| s.game == Game::Boxing || finishes(s, spec.finish))
         .collect()
+}
+
+/// How the stories of a draft's fights are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`) and whose they are (roster
+/// names).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shown {
+    pub t_fight: f64,
+    pub hp_x: f64,
+    pub game: Game,
+    pub fighters: [String; 2],
 }
 
 /// What a boxing fight needs before its seeds can be searched: its fight file, its set-up at seed 0 (`bf_sim::Setup
@@ -227,13 +266,11 @@ pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, Be
 pub(crate) type SeedFight = dyn Fn(u64) -> Result<Candidate, String> + Send + Sync;
 
 /// What the search (and the finder's) needs of a draft's fight, in either game: the fight of a seed, the search key
-/// its shortlist is cached under, and how its stories are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`).
+/// its shortlist is cached under, and how its stories are shown.
 pub(crate) struct Seeded {
     pub fight: Box<SeedFight>,
     pub key: String,
-    pub t_fight: f64,
-    pub hp_x: f64,
-    pub game: Game,
+    pub shown: Shown,
 }
 
 /// The draft's fight as its seeds are searched with the filters `spec`, by its game; or why it cannot be searched,
@@ -252,15 +289,18 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
     match draft.game {
         Game::Boxing => {
             let (ff, base, sheet, key) = searchable(draft)?;
-            let (t_fight, hp_x, game) = (ff.grid().t_fight, ff.hp_shown(), ff.game);
+            let shown = Shown {
+                t_fight: ff.grid().t_fight,
+                hp_x: ff.hp_shown(),
+                game: ff.game,
+                fighters: draft.fighters.clone(),
+            };
             let fight =
                 move |seed: u64| bf_story::fight(&Setup { seed, ..base.clone() }, &sheet).map_err(|e| e.to_string());
             Ok(Seeded {
                 fight: Box::new(fight),
                 key,
-                t_fight,
-                hp_x,
-                game,
+                shown,
             })
         }
         Game::BarFight => {
@@ -274,14 +314,17 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
             if sheet.min_lead_changes != BarSheet::new().min_lead_changes {
                 key.push_str(&format!("|lead_changes={}", sheet.min_lead_changes));
             }
-            let (t_fight, hp_x) = (base.clock.t_aim(1), sheet.hp_x);
+            let shown = Shown {
+                t_fight: base.clock.t_aim(1),
+                hp_x: sheet.hp_x,
+                game: Game::BarFight,
+                fighters: draft.fighters.clone(),
+            };
             let fight = move |seed: u64| bf_story::fight_bar(&bf_barfight::Setup { seed, ..base.clone() }, &sheet);
             Ok(Seeded {
                 fight: Box::new(fight),
                 key,
-                t_fight,
-                hp_x,
-                game: Game::BarFight,
+                shown,
             })
         }
     }
@@ -311,11 +354,8 @@ struct Memory {
     state: SearchState,
     /// Threads the last chunk ran on.
     workers: usize,
-    t_fight: f64,
-    /// The fight's `FightFile::hp_shown`.
-    hp_x: f64,
-    /// The fight file's game.
-    game: Game,
+    /// How its stories are shown, once the worker has made the fight file.
+    shown: Shown,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -330,9 +370,7 @@ impl Memory {
             next_seed: 1,
             state: SearchState::Searching,
             workers,
-            t_fight: 0.0,
-            hp_x: 1.0,
-            game: Game::Boxing,
+            shown: Shown::default(),
             running: true,
         }
     }
@@ -340,7 +378,7 @@ impl Memory {
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
         Shortlist {
-            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x, self.game),
+            rows: rows(&self.candidates, &self.filters, &self.shown),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -584,22 +622,14 @@ fn search_worker(
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    let Seeded {
-        fight,
-        key,
-        t_fight,
-        hp_x,
-        game,
-    } = match seeded(draft, spec) {
+    let Seeded { fight, key, shown } = match seeded(draft, spec) {
         Ok(found) => found,
         Err(words) => return me.fail(ctx, words),
     };
     {
         let mut m = lock(&me.memory);
         m.key = Some(key.clone());
-        m.t_fight = t_fight;
-        m.hp_x = hp_x;
-        m.game = game;
+        m.shown = shown;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
@@ -892,6 +922,8 @@ mod tests {
 
     #[test]
     fn filters_map_the_spec() {
+        let pair = ["FLUTE".to_string(), "TROMBONE".to_string()];
+        let filters = |spec: &FilterSpec| super::filters(spec, Game::Boxing, &pair);
         let spec = FilterSpec {
             winner: Some(1),
             ko: (45.0, 55.0),
@@ -908,7 +940,12 @@ mod tests {
                 min_lead_changes: Some(3),
                 close_finish: true,
                 comeback: false,
-                ability: Some("FLUTTER TONGUE".to_string()),
+                ability: Some(
+                    vec![(0, "FLUTTER TONGUE".to_string()); 2]
+                        .into_iter()
+                        .chain(vec![(1, "FLUTTER TONGUE".to_string()); 2])
+                        .collect()
+                ),
                 show_misfits: true,
             }
         );
@@ -923,6 +960,55 @@ mod tests {
             (any.winner, any.ko, any.min_lead_changes),
             (None, Some((49.0, 53.0)), Some(2))
         );
+        assert_eq!(any.ability, None);
+        // a Bar Fight's K.O. is looked for in its own window, whatever the seconds ask, and its finishes by its tags
+        let bar = super::filters(
+            &FilterSpec {
+                ko: (50.0, 51.0),
+                ..spec
+            },
+            Game::BarFight,
+            &pair,
+        );
+        assert_eq!((bar.ko, bar.close_finish), (Some(bf_barfight::time::KO_WINDOW), false));
+    }
+
+    /// A filter on a move finds it by the name it has now and by the one it had before its rework, for the fighter whose it
+    /// is. In a Bar Fight the names are the kit's own.
+    #[test]
+    fn a_move_is_found_by_both_its_names() {
+        let pair = ["ALTO SAX".to_string(), "FLUTE".to_string()];
+        let named = |name: &str, game| moves_named(name, game, &pair);
+        let of = |side: usize, name: &str| (side, name.to_string());
+        let found = named("OCTAVE KEY", Game::Boxing);
+        assert!(
+            found.contains(&of(0, "OCTAVE KEY")) && found.contains(&of(0, "CONSTELLATION")),
+            "{found:?}"
+        );
+        assert!(!found.contains(&of(1, "CONSTELLATION")), "{found:?}");
+        assert_eq!(
+            named("CONSTELLATION", Game::BarFight),
+            [of(0, "CONSTELLATION"), of(1, "CONSTELLATION")]
+        );
+    }
+
+    /// A Bar Fight's finishes are what its cards' tags say.
+    #[test]
+    fn a_bar_fights_finish_is_its_tag() {
+        let with = |winner_hp: f64, behind: f32| {
+            let s = crate::seam::sample::bar_story(890);
+            let behind = if s.winner == Some(0) { -behind } else { behind };
+            StoryView {
+                winner_hp,
+                lead: vec![(10.0, behind)],
+                ..s
+            }
+        };
+        let kept =
+            |s: &StoryView| [Finish::Any, Finish::Close, Finish::Comeback, Finish::Stomp].map(|f| finishes(s, f));
+        assert_eq!(kept(&with(6.0, 0.0)), [true, true, false, false]);
+        assert_eq!(kept(&with(100.0, 12.0)), [true, false, true, false]);
+        assert_eq!(kept(&with(400.0, 0.0)), [true, false, false, true]);
     }
 
     #[test]

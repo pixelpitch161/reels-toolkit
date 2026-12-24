@@ -317,7 +317,7 @@ fn bar_job_refuses_before_any_work() {
     let e = job(&new, m.clone(), None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(
-        e.to_string().contains("TARGET DUMMY has no Bar Fight shots yet."),
+        e.to_string().contains("TARGET DUMMY has no Bar Fight moves yet."),
         "{e}"
     );
 
@@ -335,12 +335,14 @@ fn bar_job_refuses_before_any_work() {
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(e.to_string().contains("do not belong together"), "{e}");
 
-    // the sample's seed 2 ends with no K.O.
-    let none = bf_content::bar_match(&s.ff, 2).expect("the match of seed 2");
-    assert_eq!(none.t_ko, None, "seed 2 has a K.O.");
-    let mut seed2 = s.ff.clone();
-    seed2.seed = Some(2);
-    let e = job(&seed2, none, None, 30);
+    // the sample's first seed that ends with no K.O. (which one it is moves with the fighters' numbers)
+    let none = (1..=400)
+        .map(|seed| bf_content::bar_match(&s.ff, seed).expect("the match"))
+        .find(|m| m.t_ko.is_none())
+        .expect("a match of the sample without a K.O. in 400 seeds");
+    let mut undecided = s.ff.clone();
+    undecided.seed = Some(none.seed);
+    let e = job(&undecided, none, None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(e.to_string().contains("no K.O."), "{e}");
 

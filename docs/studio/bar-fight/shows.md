@@ -118,10 +118,10 @@ target", there is no idea yet. The eight that are drawn:
 
 | Attack | What the rules say | What happens |
 |---|---|---|
-| TRUMPET, Valve combo | three quick blasts, an eighth apart | Its three valves are the barrels of a gun. It cocks them and fires its own pistons. |
-| FANFARE | a big ring where it lands | It rolls out the red carpet. Where that ends, eight heralds blow at whoever stands there. |
-| DOUBLE TONGUE | two blasts, on one and two | "Ta-ka": it sticks out a tongue as long as the page and slaps twice. |
-| HIGH C | a beam across the page | It climbs onto its ledger lines, becomes the note itself and burns a trench through the paper. |
+| TRUMPET, Red carpet | a plain hit, on the one and on 1.5 | It is a herald. A carpet roll as heavy as a steamroller goes right over the enemy; then the rug is pulled from under it, and a glove pins a medal on what is left. |
+| KNIGHTY KNIGHT | the target loses its next turn | It knights the enemy: ting, one shoulder, ting, the other, and for the third the sword is too heavy. It sleeps in its new helmet. |
+| GUARD OF HONOR | three shots, the last one late | Guards that are all bearskin hat bat the enemy down the carpet and back. It breathes out, and the big glove comes. |
+| IF THE CROWN FITS | a crash that hits its target four times | A crown four times too big drops round the enemy, and two giant gloves hammer it smaller until it fits. |
 | TUBA, The bell | a blast round the target | Three gulps of air and it blows its own bell off, which tolls on whom it hits. |
 | OOMPAH | two shots | In a felt hat it throws a full stein (oom) and a pretzel (pah). |
 | BRASS WALL | a dome over every ball of its side | A bank vault locks round each of them, wedge by wedge, and spins its wheel. |
@@ -383,7 +383,8 @@ The page draws some things itself round your show: the target's ring until the h
 a note or in the paper with its glowing rim, a beam's bright lane and the brown one it leaves (`Act::new(f).cold()` leaves both out,
 for a beam that burns nothing: OBOE's is a wire), the damage number, the special's name. Around the shooter: its side's colour on the
 paper while it aims, its lean away from the shot with its drink piled up behind it, a small star and two puffs at its rim as
-something leaves it, its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
+something leaves it (`fx.no_launch()` leaves both out, called in every frame: for a shooter that has got up from its mat itself, as
+TENOR SAX's goose, or whose blow comes from somewhere else), its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
 after: the struck ball's mates start, the side that landed one hops, the struck ball shakes the last drops off, the next shooter is
 called. And what goes from ball to ball with no shot of its own: the drink that flies on from a popped ball, the shot that a dome
 throws back. Do not draw them again.
@@ -410,7 +411,9 @@ hit on a ball that stays, and need not know. Only do not hide the ball in the fi
   that bursts into slabs; a block of ice with a fermata over it; a note with a burning flag on the mat's corner and an arc that runs
   down until it goes off; sinking arrows and a *p* for a weak one. With it none of these, nor their pieces, are drawn: yours says it
   all, how long it still lasts too (`left`). (`Healed` is in `s.given` only: HP that came back is not worn.) `side` is
-  the side that gave it (0 left, 1 right): what stands before a ball faces the other one.
+  the side that gave it (0 left, 1 right): what stands before a ball faces the other one. `at` is where the ball is in this very
+  frame: what it wears goes along where a later act carries the ball off or knocks it (`fx.pose`'s `off`), and is not drawn while the
+  act has the ball posed smaller than a fifth of its size: swallowed, in a pipe, down a drain.
 
 ## The verbs
 

@@ -61,7 +61,7 @@ use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::StoryView;
+use crate::model::story::{StoryTag, StoryView, tags};
 use crate::model::take::{AudioTake, Frame};
 use crate::model::{Gen, JobId, NF, TakeId};
 use crate::wording;
@@ -808,12 +808,13 @@ fn win_share(handicap: [f64; 2]) -> f64 {
 /// Whether a sample fight passes the filters the sample engine applies: the winner, the K.O. bounds and the finish.
 fn passes(story: &StoryView, filters: &FilterSpec) -> bool {
     let winner = filters.winner.is_none_or(|w| story.winner == Some(w));
-    let (lo, hi) = filters.ko;
+    let (lo, hi) = filters.ko_window(story.game);
     let ko = story.t_ko.is_some_and(|t| lo <= t && t <= hi);
     let finish = match filters.finish {
         Finish::Any => true,
         Finish::Close => story.winner.is_some() && story.winner_hp <= 12.0,
         Finish::Comeback => false,
+        Finish::Stomp => tags(story).contains(&StoryTag::Stomp),
     };
     winner && ko && finish
 }

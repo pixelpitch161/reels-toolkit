@@ -7,23 +7,23 @@
 use crate::kit::{Attack, Flight, Form, Kit, Landing, Level, Manner, Special, Trick};
 
 pub(crate) const TABLE: [Kit; 50] = [
-    // Trumpet (Brass): Valve combo, three quick blasts
+    // Trumpet (Brass): Red carpet, rolled out right over the enemy, and then pulled from under it
     Kit {
         fighter: "TRUMPET",
         attack: Attack {
-            name: "Valve combo",
+            name: "Red carpet",
             flight: Flight::Straight,
             landing: Landing::Plain,
-            beats: &[(0, 0.3833), (1, 0.3833), (2, 0.3833)],
+            beats: &[(0, 0.65), (3, 0.5)],
             lobs: false,
         },
         specials: [
-            // FANFARE: a ring of gold banners bursts where it lands
+            // KNIGHTY KNIGHT: a tap on the left shoulder, one on the right, and then the sword is too heavy: the ball it hits sleeps through its next turn
             Special {
                 level: Level::Lv2,
-                name: "FANFARE",
-                form: Form::BigRing,
-                beats: &[(0, 1.7)],
+                name: "KNIGHTY KNIGHT",
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -31,12 +31,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DOUBLE TONGUE: ta-ka: two blasts, on the one and on two
+            // GUARD OF HONOR: two pairs of guards bat it on, the third lets it by, and at the end waits the big glove
             Special {
                 level: Level::Lv3,
-                name: "DOUBLE TONGUE",
-                form: Form::TwoShots,
-                beats: &[(0, 0.9), (2, 0.9)],
+                name: "GUARD OF HONOR",
+                form: Form::ThreeShots,
+                beats: &[(0, 0.5), (1, 0.5), (4, 1.1)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -44,18 +44,18 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HIGH C: charges through the aim bar, then a gold beam across the page
+            // IF THE CROWN FITS: a crown four times too big comes down round one ball and is hammered till it fits
             Special {
                 level: Level::Low,
-                name: "HIGH C",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "IF THE CROWN FITS",
+                form: Form::Crash,
+                beats: &[(0, 1.0), (2, 0.3), (3, 0.3), (6, 0.4)],
                 power: 1.25,
                 ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: Some(Manner::SwingsOn),
+                how: None,
             },
         ],
         power: 1.0,
@@ -855,23 +855,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabass Clarinet (Woodwinds): Foghorn, a wide beam
+    // Contrabass Clarinet (Woodwinds): Tug life, a tiny tug shoves it along with the tyre on its bow, and into whoever stands behind
     Kit {
         fighter: "CONTRABASS CLARINET",
         attack: Attack {
-            name: "Foghorn",
+            name: "Tug life",
             flight: Flight::Straight,
             landing: Landing::Pierce,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // FOG BANK: a fog bank rolls in front of its side and blocks shots
+            // OH BUOY: a jolly buoy that is a sea mine is bumped to and fro, and goes off on the fourth touch: a ring of water
             Special {
                 level: Level::Lv2,
-                name: "FOG BANK",
-                form: Form::Cover,
-                beats: &[(0, 1.0)],
+                name: "OH BUOY",
+                form: Form::BigRing,
+                beats: &[(0, 1.7)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -879,10 +879,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MOTORBOAT: three foghorn blasts in a row
+            // SHIP AHOY: a kraken slams it left, right and left, and drops it in a fright
             Special {
                 level: Level::Lv3,
-                name: "MOTORBOAT",
+                name: "SHIP AHOY",
                 form: Form::ThreeShots,
                 beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
                 power: 1.0,
@@ -892,18 +892,18 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SHIP’S HORN: a wide beam across the page
+            // BIGGER BOAT: the bow of an ocean liner comes down the page and shoves every enemy before it
             Special {
                 level: Level::Low,
-                name: "SHIP’S HORN",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "BIGGER BOAT",
+                form: Form::Wave,
+                beats: &[(0, 1.0)],
                 power: 1.25,
-                ignore_cover: true,
+                ignore_cover: false,
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: None,
+                how: Some(Manner::Top),
             },
         ],
         power: 1.0,
@@ -2074,23 +2074,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Drums (Percussion): Drumhead rings, rings out
+    // Drums (Percussion): Clap trap, a toy monkey claps its two cymbals on the ball, and the crash rings out
     Kit {
         fighter: "DRUMS",
         attack: Attack {
-            name: "Drumhead rings",
+            name: "Clap trap",
             flight: Flight::Straight,
             landing: Landing::Area { r: 100.0 },
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // DRUM ROLL: a roll: three rings, one a beat
+            // HEAD EMPTY: the tiny monkey out of its head moves into the ball and claps in there: it skips its next turn
             Special {
                 level: Level::Lv2,
-                name: "DRUM ROLL",
-                form: Form::ThreeShots,
-                beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
+                name: "HEAD EMPTY",
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -2098,12 +2098,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // CRASH CYMBAL: a cymbal held up as a shield
+            // HAT TRICK: the shell game with three drum hats: one goes over the ball on the one, and it comes out again with a bang on four
             Special {
                 level: Level::Lv3,
-                name: "CRASH CYMBAL",
-                form: Form::Shield,
-                beats: &[(0, 1.0)],
+                name: "HAT TRICK",
+                form: Form::TwoShots,
+                beats: &[(0, 0.6), (6, 1.2)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -2111,12 +2111,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DOUBLE KICK: a marked spot, then two kicks crash down
+            // ROUND OF APPLAUSE: a monkey as big as the page claps its cymbals on one ball
             Special {
                 level: Level::Low,
-                name: "DOUBLE KICK",
+                name: "ROUND OF APPLAUSE",
                 form: Form::Crash,
-                beats: &[(0, 1.15), (1, 1.15)],
+                beats: &[(0, 2.3)],
                 power: 1.25,
                 ignore_cover: true,
                 weaken: false,
