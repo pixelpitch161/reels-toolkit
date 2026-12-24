@@ -286,7 +286,7 @@ mod tests {
         }
         let found = |s: &str| listed(&rows, EpisodeFilter::All, None, s, &vm.history, NOW).len();
         assert_eq!(found("bar fight"), 1, "its whole name");
-        assert_eq!(found("Bar"), 1, "its first letters");
+        assert_eq!(found("Bar"), 3, "its first letters, and the two with a bari sax");
         assert_eq!(found("boxing"), rows.len() - 1);
         assert_eq!(found("fight"), 0, "both games are fights: the word finds neither");
     }

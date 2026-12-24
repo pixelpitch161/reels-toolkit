@@ -43,6 +43,21 @@ fn more(mut vm: ViewModel, row: RecipeRow) -> ViewModel {
     bar(vm)
 }
 
+/// The page was changed after fights were found: the pair is balanced for the new one, and "Undo" waits.
+fn new_page() -> ViewModel {
+    let mut vm = cards(Some(RecipeRow::Page));
+    vm.desk.page_before = Some(vm.draft.bar);
+    vm.draft.bar.cover = 0.8;
+    vm.draft.seed = None;
+    vm.take = Default::default();
+    vm.shortlist.rows.clear();
+    (vm.shortlist.checked, vm.shortlist.fits_total) = (0, 0);
+    vm.shortlist.state = bf_app::model::shortlist::SearchState::Idle;
+    vm.balance.stats = None;
+    vm.balance.running = Some((3, 10));
+    vm
+}
+
 /// Row `id` of `vm`'s history as a Bar Fight, 3 a side with a full page.
 fn as_bar_fight(vm: &mut ViewModel, id: u64) {
     let row = vm.history.fights.iter_mut().find(|f| f.id == id).expect("the row");
@@ -71,6 +86,7 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("balance_more", more(balance::vm(), RecipeRow::Balance)),
         ("music", cards(Some(RecipeRow::Music))),
         ("music_more", more(music::composed(), RecipeRow::Music)),
+        ("new_page", new_page()),
         ("without_moves", desk::without_moves()),
         ("settings", settings::vm()),
     ];

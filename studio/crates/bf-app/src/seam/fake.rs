@@ -29,7 +29,8 @@
 //!   "Flute vs Trombone, seed 18433".
 //! - `CheckTools`: `Ok("ffmpeg (sample), found on this PC")`. `CheckFolder` and `CreateFolder`: the folder can be written and the name
 //!   is free, with the command's root and name (empty for `CreateFolder`). `PickFolder`: no folder picked.
-//! - `StopBalance`, `StopSearch`: the run stops and sends nothing more. `SetWorkers`: the searches' "cores" from then
+//! - `KeepSearch`: the list at `checked` seeds, stopped. `StopBalance`, `StopSearch`: the run stops and sends nothing more.
+//!   `SetWorkers`: the searches' "cores" from then
 //!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`, `RevealFile`: nothing. `Shutdown`: the thread
 //!   ends.
 //!
@@ -353,6 +354,24 @@ impl Engine {
                 if let Some(s) = &mut self.search {
                     s.running = false;
                 }
+            }
+            Command::KeepSearch {
+                r#gen,
+                filters,
+                checked,
+                ..
+            } => {
+                let steps = checked.saturating_sub(CHECKED_FIRST) / CHECKED_STEP;
+                let found = if checked < CHECKED_FIRST { 0 } else { steps as usize + 1 };
+                self.search = Some(Search {
+                    r#gen,
+                    filters,
+                    found: found.min(self.stories.len()),
+                    running: false,
+                    due: Instant::now(),
+                });
+                let list = self.list();
+                self.side.emit(Event::Shortlist { r#gen, list });
             }
             Command::SetFilters { r#gen, filters } => self.set_filters(r#gen, filters),
             Command::LoadTake { take, draft, .. } => {

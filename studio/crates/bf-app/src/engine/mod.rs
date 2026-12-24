@@ -8,7 +8,7 @@
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
-//! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
+//! - `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
@@ -331,9 +331,10 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         c @ (Command::AutoBalance { .. } | Command::Measure { .. } | Command::StopBalance) => {
             balance::handle(&mut h.balance, ctx, c)
         }
-        c @ (Command::StartSearch { .. } | Command::StopSearch | Command::SetFilters { .. }) => {
-            search::handle(&mut h.search, ctx, c)
-        }
+        c @ (Command::StartSearch { .. }
+        | Command::StopSearch
+        | Command::KeepSearch { .. }
+        | Command::SetFilters { .. }) => search::handle(&mut h.search, ctx, c),
         c @ (Command::LoadTake { .. } | Command::WallTakes { .. }) => takes::handle(&mut h.takes, ctx, c),
         c @ (Command::CardFrames { .. }
         | Command::ArenaPreviews { .. }
@@ -689,6 +690,12 @@ pub(crate) mod tests {
                 filters: Default::default(),
             },
             Command::StopSearch,
+            Command::KeepSearch {
+                r#gen: 2,
+                draft: d.clone(),
+                filters: Default::default(),
+                checked: 1,
+            },
             Command::LoadTake {
                 rematch: false,
                 intro: crate::seam::IntroPlan::default(),

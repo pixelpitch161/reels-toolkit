@@ -78,7 +78,7 @@ pub const FIND: &str = "Find a fighter";
 pub const PAIR_RULES: &str = "Pair rules";
 /// The Mode row's switch between the games, and what it says under it.
 pub const GAME: &str = "Game";
-pub const MODE_LINE: &str = "Balance and Find fights run again for the game chosen.";
+pub const MODE_LINE: &str = "Each game keeps its own balance, fights and stars.";
 /// A Bar Fight's team size, in the Fighters section.
 pub const BALLS_A_SIDE: &str = "Balls a side";
 /// The Page section's sliders, and the words at their ends (design 8.2): how much cover the page has, and how much of it
@@ -314,9 +314,16 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
         RecipeRow::Music => music(ui, vm, out),
         RecipeRow::Caption => captions(ui, vm, out),
     }
-    if has_more(row) && buttons::flat(ui, "More").clicked() {
+    // (there is nothing to balance for a pair that cannot fight)
+    let nothing = row == RecipeRow::Balance && cannot_fight(vm);
+    if has_more(row) && !nothing && buttons::flat(ui, "More").clicked() {
         out.push(Action::More(row));
     }
+}
+
+/// The draft's game has no moves for one of the pair (`ViewModel::no_moves`).
+fn cannot_fight(vm: &ViewModel) -> bool {
+    vm.no_moves(&vm.draft.fighters, vm.draft.game).is_some()
 }
 
 /// Whether the row has more controls than the recipe shows (the right panel's More).
@@ -352,8 +359,8 @@ fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
 // Mode
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The game, a switch between the games the app makes (`GAMES`), and what a flip does: Balance and Find fights run
-/// again for the game chosen (design 8.1).
+/// The game, a switch between the games the app makes (`GAMES`), and what a flip does: each game keeps what was found in
+/// it for the pair (`AppState::set_game`); or who the other game leaves out, as there is nothing to find there.
 fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let options: Vec<(&str, Option<&str>)> = GAMES.iter().map(|&game| (game_name(game), None)).collect();
     let chosen = GAMES.iter().position(|&game| game == vm.draft.game);
@@ -363,7 +370,10 @@ fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     {
         out.push(Action::SetGame(GAMES[i]));
     }
-    wrapped(ui, RichText::new(MODE_LINE).font(small()).color(MUTED));
+    let left_out =
+        (GAMES.iter().filter(|&&game| game != vm.draft.game)).find_map(|&game| vm.left_out(&vm.draft.fighters, game));
+    let words = left_out.unwrap_or_else(|| MODE_LINE.to_string());
+    wrapped(ui, RichText::new(words).font(small()).color(MUTED));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -556,7 +566,7 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 /// found no fit. Nothing for a pair the draft's game has no moves for: no fight of it can be made anyway, and the desk
 /// says so with the ways out (`ViewModel::no_moves`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
-    if vm.no_moves(&vm.draft.fighters, vm.draft.game).is_some() {
+    if cannot_fight(vm) {
         return None;
     }
     let h = vm.pair_health();
@@ -1050,7 +1060,7 @@ fn share_slider(
 // Balance, Music and Caption
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The health line and the win split.
+/// The health line and the win split; for a pair that cannot fight in this game only the line, which says why.
 fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
     let words = match vm.balance.running {
         Some((done, total)) if total > 0 => format!("Balancing {done} of {total}"),
@@ -1058,6 +1068,9 @@ fn balance_section(ui: &mut Ui, vm: &ViewModel, _out: &mut Vec<Action>) {
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    if cannot_fight(vm) {
+        return;
+    }
     let w = ui.available_width();
     ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);

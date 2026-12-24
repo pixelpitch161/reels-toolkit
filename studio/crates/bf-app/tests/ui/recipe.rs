@@ -381,9 +381,15 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
         .find(|n| n.accesskit_node().role() == Role::Button)
         .expect("Add to queue");
     assert!(add.accesskit_node().is_disabled());
+    // nothing to balance either: the Balance row says why and has no controls
+    open(&mut harness, RecipeRow::Balance);
+    assert!(!has(&harness, "More"), "no controls for a pair that cannot fight");
+    open(&mut harness, RecipeRow::Mode);
     harness.get_by_label("Boxing").click();
     harness.run();
     assert!(!has(&harness, sentence));
+    // back in Boxing the Mode row says who the other game leaves out
+    assert!(has(&harness, "Trombone is Boxing only for now.") && !has(&harness, recipe_screen::MODE_LINE));
     let vm = &harness.state().state.vm;
     assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
 }

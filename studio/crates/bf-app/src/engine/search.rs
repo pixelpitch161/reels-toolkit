@@ -1,4 +1,4 @@
-//! The seed search: `StartSearch`, `StopSearch` and `SetFilters`.
+//! The seed search: `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters`.
 //!
 //! **How a search runs.** `StartSearch` starts one worker thread for its generation. The worker makes the draft's
 //! fight in its game ([`seeded`]: a boxing fight judged against its beat sheet, or a Bar Fight's match against Bar
@@ -21,6 +21,11 @@
 //! whenever the search ends; a silenced search never saves over a cache that got further. A cache file that does
 //! not hold together (more fits or others than a shortlist keeps, a seed twice, a seed past its next seed, a
 //! `checked` that disagrees) is a miss.
+//!
+//! **A search that was left.** The desk leaves a fight (the Mode row, another page) and comes back to it as a new
+//! generation. `StartSearch` picks its search up where it was, from what the last [`OLDER`] searches had found or from
+//! the cache. `KeepSearch` does the same for one that stood still, and ends there: `Stopped`, or `Full`. It says how many
+//! seeds had been checked, so that a search that nothing remembers is run again up to there and gives the same list.
 //!
 //! **Filters.** `SetFilters` for the running search's generation stores the filters; while the worker runs, it
 //! sends the list again at its next seed (so only one thread ever sends a running search's lists, in order); once
@@ -62,6 +67,8 @@ const SEND_EVERY: Duration = Duration::from_millis(250);
 const REPLACE_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { STOP_WAIT };
 /// How many fights that do not fit the shortlist keeps (the best of them): the engine's own `KEEP_MISFITS`.
 pub const OTHERS: usize = bf_story::KEEP_MISFITS;
+/// What this many searches before the newest had found is remembered: a pair's other game, and the pages before this one.
+const OLDER: usize = 6;
 /// The cache is saved after every this many chunks (and when the search ends).
 const SAVE_EVERY: u64 = 8;
 /// The cache is kept per app version.
@@ -410,16 +417,32 @@ struct Run {
     done: Arc<AtomicBool>,
 }
 
-/// What this handler keeps between commands: the newest search.
+/// What this handler keeps between commands: the newest search, and what those before it had found.
 #[derive(Default)]
 pub struct State {
     run: Option<Run>,
+    /// The newest last, [`OLDER`] at most.
+    older: Vec<Arc<Mutex<Memory>>>,
+}
+
+/// How a search begins: it runs until it is full or stopped, or it was left when it stood still and stands still again
+/// once the seeds it had checked, 1 to `checked`, are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begin {
+    Search,
+    Keep { checked: u64 },
 }
 
 /// Takes one command and returns at once; the search runs on its own thread.
 pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     match command {
-        Command::StartSearch { r#gen, draft, filters } => start(state, ctx, r#gen, draft, filters),
+        Command::StartSearch { r#gen, draft, filters } => start(state, ctx, r#gen, draft, filters, Begin::Search),
+        Command::KeepSearch {
+            r#gen,
+            draft,
+            filters,
+            checked,
+        } => start(state, ctx, r#gen, draft, filters, Begin::Keep { checked }),
         Command::StopSearch => {
             if let Some(run) = &state.run {
                 run.stop.store(true, Ordering::SeqCst);
@@ -433,7 +456,7 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
                 .filter(|run| run.r#gen == r#gen && run.lead_changes.is_some_and(|n| n != filters.bar_lead_changes()))
             {
                 let draft = run.draft.clone();
-                return start(state, ctx, r#gen, draft, filters);
+                return start(state, ctx, r#gen, draft, filters, Begin::Search);
             }
             let list = match &state.run {
                 Some(run) if run.r#gen == r#gen => {
@@ -464,14 +487,20 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
 }
 
 /// Starts the search of `gen`, ending the one before it (silently when it was of another generation).
-fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: FilterSpec) {
-    // Only the newest search sends lists, so the old one is stopped and silenced whatever its generation; its
-    // memory is the new one's start when it was of the same search key (the same draft searched on).
+fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: FilterSpec, begin: Begin) {
+    // Only the newest search sends lists, so the old one is stopped and silenced whatever its generation; what it and
+    // those before it had found is where this one starts when one was of the same search key (the same draft searched
+    // on, or a fight that was left).
     let before = state.run.as_ref().map(|old| {
         old.silent.store(true, Ordering::SeqCst);
         old.stop.store(true, Ordering::SeqCst);
         (old.memory.clone(), old.done.clone())
     });
+    let (last, done) = before.unzip();
+    state.older.extend(last);
+    let gone = state.older.len().saturating_sub(OLDER);
+    state.older.drain(..gone);
+    let older = state.older.clone();
     let lead_changes = (draft.game == Game::BarFight).then(|| filters.bar_lead_changes());
     let spec = filters.clone();
     let run = Run {
@@ -495,7 +524,7 @@ fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: Filter
     if ctx.spawn(
         "engine: search",
         "searching seeds",
-        move |ctx| search_worker(&ctx, &me, &draft, &spec, before),
+        move |ctx| search_worker(&ctx, &me, &draft, &spec, begin, Before { done, older }),
         problem,
     ) {
         state.run = Some(run);
@@ -602,17 +631,17 @@ impl Drop for Done<'_> {
     }
 }
 
-/// The search's thread: the draft's fight searched with the filters `spec` ([`seeded`]).
-fn search_worker(
-    ctx: &Ctx,
-    me: &Worker,
-    draft: &Draft,
-    spec: &FilterSpec,
-    before: Option<(Arc<Mutex<Memory>>, Arc<AtomicBool>)>,
-) {
+/// What a new search finds of the searches before it: when the one it replaces has ended, and what each had found.
+struct Before {
+    done: Option<Arc<AtomicBool>>,
+    older: Vec<Arc<Mutex<Memory>>>,
+}
+
+/// The search's thread: the draft's fight searched with the filters `spec` ([`seeded`]), as `begin` says.
+fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, spec: &FilterSpec, begin: Begin, before: Before) {
     let _done = Done(me, ctx);
     // The search it replaces ends within one fight per worker; it is waited for so its last answer comes first.
-    if let Some((_, done)) = &before {
+    if let Some(done) = &before.done {
         let deadline = Instant::now() + REPLACE_WAIT;
         while !done.load(Ordering::SeqCst)
             && Instant::now() < deadline
@@ -633,11 +662,14 @@ fn search_worker(
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
-    // where an earlier search of this key got to
-    let earlier = before.and_then(|(memory, _)| {
-        let old = lock(&memory);
-        (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1).then(|| (old.candidates.clone(), old.next_seed))
-    });
+    // where the furthest earlier search of this key got to
+    let earlier = (before.older.iter())
+        .filter_map(|memory| {
+            let old = lock(memory);
+            (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1)
+                .then(|| (old.candidates.clone(), old.next_seed))
+        })
+        .max_by_key(|&(_, next_seed)| next_seed);
     let resumed = earlier.or_else(|| {
         let cached = load_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key).filter(sound)?;
         let gone = || me.silent.load(Ordering::SeqCst) || ctx.stopping();
@@ -658,11 +690,18 @@ fn search_worker(
     if me.stop.load(Ordering::SeqCst) {
         return me.finish(ctx, SearchState::Stopped);
     }
-    if lock(&me.memory).next_seed > 1 {
+    // the seeds this search checks at most (a kept one that has them all ends at once, below)
+    let most = match begin {
+        Begin::Search => ctx.config.search_limit,
+        Begin::Keep { checked } => Some(checked.min(ctx.config.search_limit.unwrap_or(u64::MAX))),
+    };
+    // a kept search says nothing until it stands where it was left: the desk shows its list already
+    let quiet = matches!(begin, Begin::Keep { .. });
+    if lock(&me.memory).next_seed > 1 && !quiet {
         me.send(ctx);
     }
     let progress = |_: bf_story::SearchProgress| {
-        if me.resend.load(Ordering::SeqCst) {
+        if me.resend.load(Ordering::SeqCst) && !quiet {
             me.send(ctx);
         }
     };
@@ -674,10 +713,7 @@ fn search_worker(
             (m.next_seed, m.fits)
         };
         let checked = from - 1;
-        let remaining = ctx
-            .config
-            .search_limit
-            .map_or(CHUNK, |limit| limit.saturating_sub(checked));
+        let remaining = most.map_or(CHUNK, |limit| limit.saturating_sub(checked));
         if remaining == 0 {
             return me.finish(ctx, SearchState::Stopped);
         }
@@ -710,7 +746,7 @@ fn search_worker(
             let cached = lock(&me.memory).cached();
             _ = save_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key, &cached);
         }
-        if last_sent.is_none_or(|t| t.elapsed() >= SEND_EVERY) {
+        if !quiet && last_sent.is_none_or(|t| t.elapsed() >= SEND_EVERY) {
             me.send(ctx);
             last_sent = Some(Instant::now());
         }

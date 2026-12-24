@@ -2,7 +2,7 @@
 //! drawers (a drawer's key toggles it), the right panel (the fight cards or a row's More), Theatre, the stars and the
 //! tag filter. None of them starts fight work; opening To post looks for the videos on disk. A drawer opened from
 //! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else
-//! closes More. Stars and the tag filter are forgotten when the fighters change (`begin_generation`), and a row the
+//! closes More. Stars and the tag filter are forgotten when the fighters change (`kept.rs`), and a row the
 //! new game does not show is closed when the game changes.
 
 use super::{Action, AppState, Effect};
@@ -56,14 +56,6 @@ impl AppState {
             }
             _ => {}
         }
-    }
-
-    /// The fighters changed: the stars and the tag filter were the other pair's.
-    pub(super) fn forget_stars(&mut self) {
-        let desk = &mut self.vm.desk;
-        desk.stars.clear();
-        desk.tag = None;
-        desk.starred_only = false;
     }
 
     /// A new match-up: the recipe's open row is closed when the draft's game does not show it (boxing's Show, a Bar
