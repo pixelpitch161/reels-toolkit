@@ -104,7 +104,7 @@ impl Fight {
                 .flatten()
                 .find(|w| w.0 == side && usize::from(w.1) == s);
             for t in next.chain(way.map(|w| usize::from(w.2))) {
-                let taken = !ghost && self.who(t).is_some_and(|v| v != me);
+                let taken = !ghost && !self.stood.over.has(t) && self.who(t).is_some_and(|v| v != me);
                 // (of two ways as long the one that costs less)
                 let steps = walks.steps[s] + 1;
                 if walks.steps[t] < steps || self.shut_to(t, me) || taken {
