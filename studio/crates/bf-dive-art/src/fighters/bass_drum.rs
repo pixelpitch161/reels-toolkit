@@ -1,6 +1,7 @@
 //! Bass Drum, the footballer: its ball stands on two striped socks with orange boots while it plays. Somebody who is kicked
 //! about, a mole with two cards, somebody flat on the glass, and a penalty with a golden boot.
 
+use bf_picture::dive::air::Band;
 use bf_picture::dive::tricks::{Crack, Viewer};
 
 use super::prelude::*;
@@ -12,7 +13,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => kick_drum(fx, s, p, b),
         Slot::Lv2 => foul_play(fx, s, p, b),
         Slot::Lv3 => drum_head(fx, s, p, b),
-        Slot::Low => {}
+        Slot::Low => sudden_death(fx, s, p, b),
     }
 }
 
@@ -28,7 +29,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => kicked(s, p, b, who),
         Slot::Lv2 => fouled(s, p, b, who),
         Slot::Lv3 => headed(s, p, b, who),
-        Slot::Low => Body::SAME,
+        Slot::Low => on_the_pitch(s, p, b, who),
     })
 }
 
@@ -50,6 +51,8 @@ const BLACK: V3 = [30.0, 26.0, 40.0];
 struct Leather(V3, V3, V3);
 
 const ORANGE: Leather = Leather([255.0, 104.0, 40.0], [168.0, 48.0, 28.0], [255.0, 214.0, 150.0]);
+
+const GOLDEN: Leather = Leather([246.0, 172.0, 14.0], [150.0, 82.0, 8.0], [255.0, 240.0, 150.0]);
 
 /// How high its legs hold its ball.
 const TALL: f64 = 76.0;
@@ -93,22 +96,41 @@ fn boot(t: &mut Tool, at: (f64, f64), side: f64, tip: f64, k: f64, of: &Leather)
         (at.0 + side * x, at.1 + y)
     };
     for x in [-20.0, 0.0, 18.0] {
-        t.slab(&[(x - 4.0, 2.0), (x + 5.0, 2.0), (x + 3.0, -8.0), (x - 2.0, -8.0)].map(p), STUD);
+        t.slab(
+            &[(x - 4.0, 2.0), (x + 5.0, 2.0), (x + 3.0, -8.0), (x - 2.0, -8.0)].map(p),
+            STUD,
+        );
     }
     let upper = [
         (-26.0, 36.0),
         (-3.0, 37.0),
         (1.0, 23.0),
         (17.0, 19.0),
-        (29.0, 11.0),
+        (25.0, 15.0),
+        (30.5, 9.0),
         (31.0, 3.0),
         (-27.0, 3.0),
         (-30.0, 14.0),
     ];
     t.slab(&upper.map(p), of.0);
+    if k > 3.0 {
+        // (so big a thing would be bleached by the light: it has its own)
+        let shade = [(-28.0, 4.0), (30.0, 4.0), (27.0, 11.0), (12.0, 13.0), (-29.0, 13.0)];
+        let shine = [(-24.0, 34.0), (-19.0, 34.0), (-20.0, 19.0), (-25.0, 17.0)];
+        t.flat().slab(&shade.map(p), mix(of.0, of.1, 0.55)).flat();
+        t.slab(&shine.map(p), of.2).flat();
+    }
     t.slab(&[(-29.0, 6.0), (32.0, 6.0), (29.0, -2.0), (-26.0, -2.0)].map(p), of.1);
-    t.slab(&[(-17.0, 7.0), (-9.0, 7.0), (1.0, 21.0), (-5.0, 23.0)].map(p), of.2).flat();
+    t.slab(&[(-17.0, 7.0), (-9.0, 7.0), (1.0, 21.0), (-5.0, 23.0)].map(p), of.2)
+        .flat();
     t.slab(&[(-29.0, 33.0), (0.0, 34.0), (0.0, 42.0), (-29.0, 41.0)].map(p), SOCK);
+    if k > 3.0 {
+        // (as big as that it has laces)
+        for i in 0..3 {
+            let (x, y) = (1.0 + 6.5 * f64::from(i), 25.0 - 3.0 * f64::from(i));
+            t.rod(p((x - 2.5, y - 5.0)), p((x + 3.5, y + 0.5)), 1.3 * k, SOCK);
+        }
+    }
 }
 
 /// A leg in a striped sock from `hip` by `knee` to `foot`, `r` in radius.
@@ -178,7 +200,11 @@ impl Legs {
             if before == first {
                 continue;
             }
-            let on = if before { behind(mid, -40.0) } else { up(s.foot(self.who), 0.0) };
+            let on = if before {
+                behind(mid, -40.0)
+            } else {
+                up(s.foot(self.who), 0.0)
+            };
             let hip = page(on, moved(mid, from));
             let sole = page(on, foot.at);
             let sole = along(hip, sole, self.out);
@@ -189,10 +215,7 @@ impl Legs {
                 sole.0 + self.side * k * (-15.0 * co - 34.0 * si),
                 sole.1 + k * (-15.0 * si + 34.0 * co),
             );
-            let bent = (
-                0.5 * (hip.0 + ankle.0) + 9.0 * self.side,
-                0.5 * (hip.1 + ankle.1) + 3.0,
-            );
+            let bent = (0.5 * (hip.0 + ankle.0) + 9.0 * self.side, 0.5 * (hip.1 + ankle.1) + 3.0);
             let mut t = Tool::new(Place::facing(on, 0.0));
             sock(&mut t, [hip, bent, ankle], 8.0 * k.clamp(0.8, 1.5));
             boot(&mut t, sole, self.side, foot.tip, k, of);
@@ -323,7 +346,11 @@ fn football(fx: &mut Fx, mid: P3, r: f64, way: f64, units: f64, k: f64) {
     let dot = |p: P3, q: P3| p.0 * q.0 + p.1 * q.1 + p.2 * q.2;
     let mut t = Tool::new(Place::facing(on, 0.0));
     for &c in tips.iter().filter(|&&c| near(c) > -0.1) {
-        let mut round: Vec<P3> = tips.iter().copied().filter(|&n| dot(c, n) > 0.2 && dot(c, n) < 0.9).collect();
+        let mut round: Vec<P3> = tips
+            .iter()
+            .copied()
+            .filter(|&n| dot(c, n) > 0.2 && dot(c, n) < 0.9)
+            .collect();
         for &n in &round {
             let (p, q) = (unit(between(c, n, 0.25)), unit(between(c, n, 0.5)));
             if near(q) > 0.0 && k > 0.6 {
@@ -362,13 +389,26 @@ fn board(fx: &mut Fx, at: (f64, f64), way: f64, k: f64, shakes: f64) {
     let mut t = Tool::new(Place::facing(up(at, 20.0), 0.0));
     for u in [-0.62, 0.62] {
         let foot = |u: f64, h: f64| (at.0 + 62.0 * u * across.0, at.1 + 62.0 * u * across.1, h * k);
-        t.side(&[foot(u - 0.08, 0.0), foot(u + 0.08, 0.0), foot(u + 0.08, 20.0), foot(u - 0.08, 20.0)], HOOP);
+        t.side(
+            &[
+                foot(u - 0.08, 0.0),
+                foot(u + 0.08, 0.0),
+                foot(u + 0.08, 20.0),
+                foot(u - 0.08, 20.0),
+            ],
+            HOOP,
+        );
     }
     t.side(&[(-1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (-1.0, 1.0)].map(p), WHITE);
     for i in 0..4 {
         let u = -1.25 + 0.62 * f64::from(i);
         let cut = |u: f64| u.clamp(-1.0, 1.0);
-        let stripe = [(cut(u), 0.0), (cut(u + 0.31), 0.0), (cut(u + 0.71), 1.0), (cut(u + 0.4), 1.0)];
+        let stripe = [
+            (cut(u), 0.0),
+            (cut(u + 0.31), 0.0),
+            (cut(u + 0.71), 1.0),
+            (cut(u + 0.4), 1.0),
+        ];
         t.side(&stripe.map(p), RED).flat();
     }
     fx.tool(t);
@@ -417,7 +457,12 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     } else if b < 0.0 {
         mix(back, hits, ei(seg(b, -0.2, 0.0)), -26.0)
     } else if b < 0.55 || !flies {
-        mix(mix(hits, through, eo(seg(b, 0.0, 0.16)), 0.0), rest, seg(b, 0.45, 0.8), 0.0)
+        mix(
+            mix(hits, through, eo(seg(b, 0.0, 0.16)), 0.0),
+            rest,
+            seg(b, 0.45, 0.8),
+            0.0,
+        )
     } else if b < 1.45 {
         mix(mix(hits, through, 1.0, 0.0), stops, seg(b, 0.6, 0.98), 10.0)
     } else {
@@ -443,7 +488,9 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         cloud(fx, at, 74.0, 7, WHITE, seg(b, 0.0, 0.9), p.sn);
     }
     if flies && (0.02..0.62).contains(&b) {
-        let tail: Vec<P3> = (0..=8).map(|i| s.mid_at(kick.foe, s.t - 0.034 * f64::from(8 - i))).collect();
+        let tail: Vec<P3> = (0..=8)
+            .map(|i| s.mid_at(kick.foe, s.t - 0.034 * f64::from(8 - i)))
+            .collect();
         fx.trail(&tail, 74.0, WHITE, 0.9 * (1.0 - seg(b, 0.45, 0.62)));
     }
     if !flies {
@@ -453,10 +500,23 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let struck = (kick.end.0 + 56.0 * co, kick.end.1 + 56.0 * si);
     if kick.wall < 0.5 {
         let k = spring(seg(b, 0.16, 0.42)) * (1.0 - ei(seg(b, 1.1, 1.4)));
-        board(fx, struck, kick.way, k, wave(3.0 * (b - 0.5)) * there(b, 0.5, 1.1, 0.02));
+        board(
+            fx,
+            struck,
+            kick.way,
+            k,
+            wave(3.0 * (b - 0.5)) * there(b, 0.5, 1.1, 0.02),
+        );
     }
     if let Some(u) = after(b, 0.5, 1.0) {
-        fx.blow(up(struck, 52.0), Some(kick.way + dmath::PI), GOLD, 1.3, u * s.beat, one + 1);
+        fx.blow(
+            up(struck, 52.0),
+            Some(kick.way + dmath::PI),
+            GOLD,
+            1.3,
+            u * s.beat,
+            one + 1,
+        );
     }
     if let Some(v) = kick.head {
         dizzy(fx, s.top(v), 1.2 * b, there(b, 0.6, 1.9, 0.2), GOLD);
@@ -529,9 +589,18 @@ fn card(fx: &mut Fx, at: P3, (roll, turn): (f64, f64), k: f64, col: V3) {
     };
     let mut t = Tool::sized(Place::facing(at, roll).turned(turn), k);
     t.slab(&sheet(22.0, 32.0, 8.0), mix(col, BLACK, 0.3))
-        .slab(&sheet(20.0, 31.0, 6.0).iter().map(|q| (q.0, q.1 + 1.5)).collect::<Vec<_>>(), col)
+        .slab(
+            &sheet(20.0, 31.0, 6.0)
+                .iter()
+                .map(|q| (q.0, q.1 + 1.5))
+                .collect::<Vec<_>>(),
+            col,
+        )
         .flat()
-        .slab(&[(-20.0, 4.0), (-3.0, 33.0), (9.0, 33.0), (-20.0, -17.0)], mix(col, WHITE, 0.6))
+        .slab(
+            &[(-20.0, 4.0), (-3.0, 33.0), (9.0, 33.0), (-20.0, -17.0)],
+            mix(col, WHITE, 0.6),
+        )
         .flat();
     fx.tool(t);
 }
@@ -549,7 +618,16 @@ fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64
         .limb((1.0, 0.0, 41.0), (2.0, 0.0, 44.0), 16.0, 15.0, WHITE)
         .limb((8.0, -side * 20.0, 32.0), (18.0, -side * 27.0, 16.0), 7.5, 7.0, SHIRT)
         .ball((20.0, -side * 28.0, 12.0), 9.0, PINK)
-        .bend(&[(0.0, side * 18.0, 36.0), (0.5 * hand.0, side * 25.0, 0.5 * (hand.2 + 36.0)), hand], 7.5, 7.0, SHIRT)
+        .bend(
+            &[
+                (0.0, side * 18.0, 36.0),
+                (0.5 * hand.0, side * 25.0, 0.5 * (hand.2 + 36.0)),
+                hand,
+            ],
+            7.5,
+            7.0,
+            SHIRT,
+        )
         .ball(hand, 10.0, PINK)
         .from((2.0, 0.0, 66.0), 0.0, -0.12 * blows)
         .ball((0.0, 0.0, 0.0), 23.0, FUR)
@@ -579,7 +657,13 @@ fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64
     fx.tool(back);
     c.draw(fx);
     let mut heap = Tool::new(Place::facing((at.0, at.1 + 24.0, 6.0), 0.0));
-    for (x, y, r) in [(-37.0, 6.0, 12.0), (36.0, 5.0, 13.0), (-20.0, -2.0, 15.0), (20.0, -3.0, 15.0), (0.0, -5.0, 16.0)] {
+    for (x, y, r) in [
+        (-37.0, 6.0, 12.0),
+        (36.0, 5.0, 13.0),
+        (-20.0, -2.0, 15.0),
+        (20.0, -3.0, 15.0),
+        (0.0, -5.0, 16.0),
+    ] {
         heap.dot((x * e, y * e), r * e, EARTH);
     }
     fx.tool(heap);
@@ -671,7 +755,11 @@ fn foul_play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 tip: lerp(foot.tip, up[i].tip, k),
                 size: lerp(foot.size, up[i].size, k),
             };
-            legs.hips[i] = between(legs.hips[i], (side * (20.0 + 8.0 * i as f64), 0.0, 24.0 - 26.0 * i as f64), k);
+            legs.hips[i] = between(
+                legs.hips[i],
+                (side * (20.0 + 8.0 * i as f64), 0.0, 24.0 - 26.0 * i as f64),
+                k,
+            );
         }
     }
     legs.draw(fx, s, &ORANGE, true);
@@ -691,7 +779,12 @@ fn foul_play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for (x, y) in [(-9.0, -5.0), (9.0, 6.0)] {
             t.dot((shin.0 + x, shin.1 + y), 11.0 * hurts, WHITE);
         }
-        t.rod((shin.0 - 6.0, shin.1 + 2.0), (shin.0 + 6.0, shin.1 + 8.0), 4.5 * hurts, WHITE);
+        t.rod(
+            (shin.0 - 6.0, shin.1 + 2.0),
+            (shin.0 + 6.0, shin.1 + 8.0),
+            4.5 * hurts,
+            WHITE,
+        );
         fx.tool(t);
         for i in 0..2 {
             let u = (2.0 * b + 0.5 * f64::from(i)).rem_euclid(1.0);
@@ -708,7 +801,10 @@ fn foul_play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let from = (11.0 * way, 20.0);
             let sway = 5.0 * wave(2.0 * b + 0.25 * way);
             let at = |u: f64| {
-                let (x, y) = (from.0 + way * (66.0 + sway) * u, from.1 + 4.0 * high * u * (1.0 - u) - 74.0 * u * u);
+                let (x, y) = (
+                    from.0 + way * (66.0 + sway) * u,
+                    from.1 + 4.0 * high * u * (1.0 - u) - 74.0 * u * u,
+                );
                 (x, y)
             };
             let long = cries * 0.98;
@@ -719,13 +815,23 @@ fn foul_play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             for i in 0..4 {
                 let u = (1.5 * b + 0.25 * f64::from(i)).rem_euclid(1.0) * long;
                 let (x, y) = at(u);
-                t.dot((x + 4.0 * way * wave(3.0 * u), y + 6.0), 7.5 * (0.5 + 0.5 * u), [180.0, 228.0, 255.0]);
+                t.dot(
+                    (x + 4.0 * way * wave(3.0 * u), y + 6.0),
+                    7.5 * (0.5 + 0.5 * u),
+                    [180.0, 228.0, 255.0],
+                );
             }
             fx.tool(t);
             let puddle = (mid.0 + way * 80.0, mid.1 + 14.0);
             let r = 30.0 * seg(b, -1.6, -0.6) * (1.0 - seg(b, 1.0, 1.8));
             fx.floor().disc(puddle, r, [40.0, 120.0, 220.0], 0.75);
-            fx.floor().ring(puddle, r * (0.4 + 0.5 * (2.0 * b).rem_euclid(1.0)), 4.0, [200.0, 238.0, 255.0], 0.8);
+            fx.floor().ring(
+                puddle,
+                r * (0.4 + 0.5 * (2.0 * b).rem_euclid(1.0)),
+                4.0,
+                [200.0, 238.0, 255.0],
+                0.8,
+            );
         }
     }
     // meanwhile, at the other end of the stage
@@ -765,7 +871,11 @@ fn yellow_card(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         } else {
             let down = (from.0 - side * 34.0, from.1 + 26.0, 5.0);
             let x = 24.0 * wave(1.5 * u) * (1.0 - u);
-            (moved(between(from, down, ei(u) * 0.4 + 0.6 * u), (x, 0.0, 0.0)), side * 0.22 + 0.6 * wave(1.5 * u), 1.1 * u)
+            (
+                moved(between(from, down, ei(u) * 0.4 + 0.6 * u), (x, 0.0, 0.0)),
+                side * 0.22 + 0.6 * wave(1.5 * u),
+                1.1 * u,
+            )
         };
         card(fx, at, (lean, turn), HANGS * (1.0 - seg(u, 0.8, 1.0)), YELLOW);
     }
@@ -779,7 +889,13 @@ fn yellow_card(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             let u = ei(seg(b, 0.35, 0.9));
             let mid = behind(s.mid(on), -46.0);
             let at = (mid.0 + side * 70.0 * u, mid.1, mid.2 + 10.0 - 30.0 * u);
-            card(fx, at, (side * (0.1 + 1.5 * u), 0.0), lerp(2.1, 1.7, spring(seg(b, 0.0, 0.3))) * (1.0 - seg(b, 0.7, 0.9)), RED);
+            card(
+                fx,
+                at,
+                (side * (0.1 + 1.5 * u), 0.0),
+                lerp(2.1, 1.7, spring(seg(b, 0.0, 0.3))) * (1.0 - seg(b, 0.7, 0.9)),
+                RED,
+            );
         }
     }
 }
@@ -946,7 +1062,9 @@ fn drum_head(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         cloud(fx, up(home, 10.0), 62.0, 6, WHITE, seg(b, CHIPS, CHIPS + 0.7), p.sn);
     }
     if (CHIPS..CHIPS + 0.5).contains(&b) {
-        let tail: Vec<P3> = (0..=8).map(|i| s.mid_at(foe, (s.t - 0.022 * f64::from(8 - i)).max(p.one + CHIPS * s.beat))).collect();
+        let tail: Vec<P3> = (0..=8)
+            .map(|i| s.mid_at(foe, (s.t - 0.022 * f64::from(8 - i)).max(p.one + CHIPS * s.beat)))
+            .collect();
         fx.trail(&tail, 70.0, WHITE, 0.85);
     }
     // its skin, and bonk
@@ -977,13 +1095,24 @@ fn drum_head(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             to: (0.5 + 0.012 * wave(2.0 * slid), lerp(0.43, 0.70, jerks)),
             r: 0.29,
             roll: 18.0 * slid + 240.0 * off * f64::from(u8::from(b > LETS_GO)),
-            flat: if b < 0.0 { 0.0 } else { lerp(1.0, 0.8, slid) * (1.0 - seg(b, LETS_GO - 0.05, LETS_GO + 0.05)) },
+            flat: if b < 0.0 {
+                0.0
+            } else {
+                lerp(1.0, 0.8, slid) * (1.0 - seg(b, LETS_GO - 0.05, LETS_GO + 0.05))
+            },
             squash: if b < 0.0 {
                 (0.9, 1.1)
             } else {
-                (1.0 + 0.24 * hits - 0.05 * slid, 1.0 - 0.2 * hits + 0.12 * slid * (1.0 - off))
+                (
+                    1.0 + 0.24 * hits - 0.05 * slid,
+                    1.0 - 0.2 * hits + 0.12 * slid * (1.0 - off),
+                )
             },
-            ..Viewer::new(foe, if b < 0.0 { meets } else { lands }, if b < 0.0 { seg(b, BONKS, 0.0) } else { 1.0 - off })
+            ..Viewer::new(
+                foe,
+                if b < 0.0 { meets } else { lands },
+                if b < 0.0 { seg(b, BONKS, 0.0) } else { 1.0 - off },
+            )
         });
     }
     if b >= 0.0 {
@@ -1000,11 +1129,562 @@ fn drum_head(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let foot = (at.0, at.1);
         if after(b, DOWN, 1.0).is_some() {
             let age = (b - DOWN) * s.beat;
-            fx.blow((at.0, at.1 + 20.0, at.2 - 24.0), None, GOLD, if under.is_some() { 1.5 } else { 1.0 }, age, seed + 2);
+            fx.blow(
+                (at.0, at.1 + 20.0, at.2 - 24.0),
+                None,
+                GOLD,
+                if under.is_some() { 1.5 } else { 1.0 },
+                age,
+                seed + 2,
+            );
             fx.shock(foot, 130.0, seg(b, DOWN, DOWN + 0.6), WHITE);
         }
         for v in std::iter::once(foe).chain(under) {
             dizzy(fx, s.top(v), 1.2 * b, there(b, DOWN + 0.3, DOWN + 1.5, 0.2), GOLD);
         }
+    }
+}
+
+// ---- SUDDEN DEATH
+
+const GRASS: [V3; 2] = [[72.0, 158.0, 58.0], [44.0, 122.0, 48.0]];
+/// When the ball is in the net, when that lets go of everybody, and when they are down.
+const IN: f64 = 0.25;
+const DROPS: f64 = 0.95;
+const FELL: f64 = 1.3;
+
+/// The pitch: where the goal is, where the spot, who is the ball, and who keeps goal.
+struct Pitch {
+    /// The floor point in the middle between the posts.
+    goal: (f64, f64),
+    /// How far each post is from there.
+    wide: f64,
+    /// How high the bar is.
+    high: f64,
+    spot: (f64, f64),
+    ball: usize,
+    keeper: Option<usize>,
+}
+
+impl Pitch {
+    fn of(s: &Scene, p: &Played) -> Option<Pitch> {
+        let told = p.told("pitch")?;
+        let (goal, spot) = (s.at(*told.sq.first()?), s.at(*told.sq.get(1)?));
+        let wide = (0.5 * s.geo.side() - 14.0).min(152.0);
+        let x = goal.0.clamp(wide + 12.0, (s.geo.side() - wide - 12.0).max(wide + 12.0));
+        let line = goal.1 + 46.0;
+        Some(Pitch {
+            goal: (x, line),
+            wide,
+            high: headroom(s, (x, line, 0.0)).clamp(110.0, 150.0) - 8.0,
+            spot,
+            ball: *told.who.first()?,
+            keeper: told.who.get(1).copied(),
+        })
+    }
+
+    /// Where the middle of who hangs in the net is: the ball, or the keeper.
+    fn hangs(&self, who: usize) -> P3 {
+        let side = match self.keeper {
+            None => 0.0,
+            Some(v) if v == who => 0.42,
+            Some(_) => -0.42,
+        };
+        (self.goal.0 + side * self.wide, self.goal.1 - 52.0, 0.56 * self.high)
+    }
+
+    /// The net at `u` (-1 left to 1 right) and `v` (0 at the bar to 1 at the floor behind it), blown out as far as `out`.
+    fn net(&self, u: f64, v: f64, up: f64, out: f64) -> P3 {
+        let (y, h) = if v < 0.3 {
+            (-34.0 * v / 0.3, lerp(1.0, 0.84, v / 0.3))
+        } else {
+            (lerp(-34.0, -46.0, (v - 0.3) / 0.7), 0.84 * (1.0 - (v - 0.3) / 0.7))
+        };
+        let mut far = 0.0;
+        for x in if self.keeper.is_some() {
+            vec![-0.42, 0.42]
+        } else {
+            vec![0.0]
+        } {
+            let d = (u - x) / 0.36;
+            far += dmath::exp(-d * d) * bump(v.clamp(0.0, 1.0));
+        }
+        let far = far * out;
+        (
+            self.goal.0 + self.wide * u,
+            self.goal.1 + y - 40.0 * far,
+            up * (self.high * h + 34.0 * far),
+        )
+    }
+}
+
+/// How far the roll of grass has come: over the floor, `(from, to)`: all between these two lies there.
+fn rolled(s: &Scene, b: f64) -> (f64, f64) {
+    let front = s.geo.front();
+    let out = front + 30.0 - (front + 60.0) * seg(b, -4.0, -2.95);
+    let back = -30.0 + (front + 60.0) * eo(seg(b, 1.15, 1.85));
+    (out.max(back), front + 30.0)
+}
+
+fn on_the_pitch(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(pitch) = Pitch::of(s, p) else {
+        return Body::SAME;
+    };
+    let foot = s.foot(who);
+    // (everybody hops over the roll as it comes by, and as it goes)
+    let front = s.geo.front();
+    let comes = -4.0 + 1.05 * (front + 30.0 - foot.1) / (front + 60.0);
+    let mut all = Body::up(34.0 * hop(b, comes - 0.13, comes + 0.17));
+    if who == p.who {
+        let lean = 14.0 * there(b, -1.0, 0.02, 0.4) - 20.0 * hop(b, -0.1, 0.7);
+        let side = if pitch.spot.0 < foot.0 { 1.0 } else { -1.0 };
+        return all.and(Body {
+            roll: side * lean,
+            ..Body::SAME
+        });
+    }
+    let is_ball = who == pitch.ball;
+    if !is_ball && pitch.keeper != Some(who) {
+        return all;
+    }
+    let plop = hop(b, -2.02, -1.7);
+    all.squash = (1.0 + 0.3 * plop, 1.0 - 0.3 * plop);
+    let base = s.mid(who);
+    let hangs = pitch.hangs(who);
+    let starts = if is_ball { 0.0 } else { IN };
+    if b < starts {
+        // it trembles, the one more than the other
+        let much = if is_ball { 1.6 } else { 3.4 };
+        all.by.0 += much * wave(7.0 * b) * there(b, -1.7, starts + 0.05, 0.3);
+        if !is_ball {
+            all.by.1 += (pitch.goal.1 - 10.0 - base.1) * eo(seg(b, -2.0, -1.6));
+            all.by.0 += (pitch.goal.0 - base.0) * eo(seg(b, -2.0, -1.6));
+        }
+        return all;
+    }
+    if b < DROPS {
+        let from = if is_ball {
+            up(pitch.spot, MID)
+        } else {
+            (pitch.goal.0, pitch.goal.1 - 10.0, MID)
+        };
+        let u = eo(seg(b, starts, if is_ball { IN } else { IN + 0.12 }));
+        let swings = 9.0 * wave(1.1 * (b - IN)) * (1.0 - 0.5 * seg(b, IN, DROPS)) * seg(b, IN, IN + 0.1);
+        let sinks = 16.0 * spring(seg(b, IN + 0.05, DROPS)) - 22.0 * hop(b, IN, IN + 0.3);
+        let at = moved(
+            between(from, hangs, u),
+            (swings, -18.0 * hop(b, IN, IN + 0.35), -sinks * seg(b, IN, IN + 0.1)),
+        );
+        let flat = 0.3 * hop(b, IN - 0.04, IN + 0.25);
+        return Body {
+            by: (at.0 - base.0, at.1 - base.1, at.2 - base.2),
+            roll: if is_ball && b < IN { -700.0 * u } else { 1.6 * swings },
+            squash: (1.0 + flat, 1.0 - flat),
+            ring: 0.0,
+            ..Body::SAME
+        };
+    }
+    // the net lets go
+    let was = s.mid_at(who, p.one + DROPS * s.beat);
+    let u = seg(b, DROPS, FELL);
+    let flat = hop(b, FELL - 0.03, FELL + 0.35);
+    Body {
+        by: (
+            (hangs.0 - was.0) * (1.0 - u),
+            (hangs.1 - was.1) * (1.0 - u),
+            (hangs.2 - 16.0 - was.2) * (1.0 - u * u) + 14.0 * hop(b, FELL + 0.1, FELL + 0.4),
+        ),
+        ring: u,
+        squash: (1.0 + 0.36 * flat, 1.0 - 0.36 * flat),
+        ..Body::SAME
+    }
+}
+
+/// Green grass in stripes, rolled out over the whole stage, with the lines of a pitch.
+fn grass(fx: &mut Fx, s: &Scene, pitch: &Pitch, b: f64) {
+    let (from, to) = rolled(s, b);
+    let rows = 0..(s.geo.depth() / Geo::SQ).round() as i32;
+    let runs = |r: i32| {
+        // the squares of a row that hang together
+        let mut runs: Vec<(i32, i32)> = Vec::new();
+        for c in (0..(s.geo.side() / Geo::SQ).round() as i32).filter(|&c| s.geo.on(c, r)) {
+            match runs.last_mut() {
+                Some(run) if run.1 == c => run.1 = c + 1,
+                _ => runs.push((c, c + 1)),
+            }
+        }
+        runs
+    };
+    for r in rows.clone() {
+        for (a, z) in runs(r) {
+            let (x0, y, ..) = s.geo.sq_rect(f64::from(a), f64::from(r), 0.0);
+            let x1 = x0 + Geo::SQ * f64::from(z - a);
+            for half in 0..2 {
+                let (y0, y1) = (y + 50.0 * f64::from(half), y + 50.0 * f64::from(half + 1));
+                let y0 = y0.max(from);
+                if y0 < y1.min(to) {
+                    let col = GRASS[usize::from(half == 1)];
+                    fx.floor().poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], col, 0.96);
+                }
+            }
+        }
+    }
+    // the lines: the box before the goal, and the spot
+    let far = pitch.spot.1.min(pitch.goal.1 + 118.0);
+    let (l, r) = (pitch.goal.0 - pitch.wide - 26.0, pitch.goal.0 + pitch.wide + 26.0);
+    let line = |fx: &mut Fx, p: (f64, f64), q: (f64, f64)| {
+        if p.1.min(q.1) > from {
+            fx.floor().line(p, q, 7.0, WHITE, 0.95);
+        }
+    };
+    line(
+        fx,
+        (l.max(4.0), pitch.goal.1),
+        (r.min(s.geo.side() - 4.0), pitch.goal.1),
+    );
+    line(fx, (l.max(4.0), pitch.goal.1), (l.max(4.0), far));
+    line(
+        fx,
+        (r.min(s.geo.side() - 4.0), pitch.goal.1),
+        (r.min(s.geo.side() - 4.0), far),
+    );
+    if pitch.spot.1 > far {
+        line(fx, (l.max(4.0), far), (r.min(s.geo.side() - 4.0), far));
+    }
+    if pitch.spot.1 > from {
+        fx.floor().disc(pitch.spot, 60.0, GRASS[0], 0.9);
+        fx.floor().ring(pitch.spot, 56.0, 7.0, WHITE, 0.95);
+        fx.floor().disc(pitch.spot, 15.0, WHITE, 1.0);
+    }
+    // and the roll, that gets thinner on its way
+    let y = from;
+    if (-10.0..s.geo.front() + 20.0).contains(&y) && (b < -2.9 || b > 1.1) {
+        let left = if b < 0.0 {
+            (y + 30.0) / (s.geo.front() + 60.0)
+        } else {
+            1.0 - (y + 30.0) / (s.geo.front() + 60.0)
+        };
+        let r = 17.0 + 17.0 * if b < 0.0 { left } else { 1.0 - left };
+        let row = ((y / Geo::SQ).floor() as i32).clamp(rows.start, rows.end - 1);
+        for (a, z) in runs(row) {
+            let (x0, ..) = s.geo.sq_rect(f64::from(a), f64::from(row), 0.0);
+            let x1 = x0 + Geo::SQ * f64::from(z - a);
+            let mid = 0.5 * (x0 + x1);
+            let w = mid - x0;
+            let mut t = Tool::new(Place::facing((mid, y, r), 0.0));
+            t.rod((-w, 0.0), (w, 0.0), r, GRASS[1]);
+            for i in 0..3 {
+                let u = (f64::from(i) / 3.0 - 0.8 * b).rem_euclid(1.0);
+                let h = r * dmath::cos(dmath::PI * u);
+                t.rod((-w, h * 0.86), (w, h * 0.86), 3.0, GRASS[0]).flat();
+            }
+            for side in [-1.0, 1.0] {
+                t.dot((side * w, 0.0), r, [122.0, 84.0, 56.0])
+                    .dot((side * w, 0.0), 0.55 * r, GRASS[0]);
+            }
+            fx.tool(t);
+        }
+    }
+}
+
+/// The white goal, `k` of it up, its net blown out by `out`.
+fn goal(fx: &mut Fx, pitch: &Pitch, k: f64, out: f64) {
+    if k < 0.03 {
+        return;
+    }
+    let thread = |fx: &mut Fx, pts: Vec<P3>, w: f64| {
+        fx.band(
+            Band {
+                pts: pts.into_iter().map(|p| (p, w)).collect(),
+                col: [214.0, 224.0, 244.0],
+                core: 0.6,
+                ink: false,
+                a: 0.72,
+            },
+            2,
+        );
+    };
+    for i in 0..=12 {
+        let u = -1.0 + f64::from(i) / 6.0;
+        thread(
+            fx,
+            (0..=8).map(|j| pitch.net(u, f64::from(j) / 8.0, k, out)).collect(),
+            1.5,
+        );
+    }
+    for v in [0.15, 0.3, 0.44, 0.58, 0.72, 0.86, 1.0] {
+        thread(
+            fx,
+            (0..=14)
+                .map(|i| pitch.net(-1.0 + f64::from(i) / 7.0, v, k, out))
+                .collect(),
+            1.5,
+        );
+    }
+    let on = (pitch.goal.0, pitch.goal.1, 0.0);
+    let high = pitch.high * k;
+    let mut back = Tool::new(Place::facing(behind(on, 60.0), 0.0));
+    for side in [-1.0, 1.0] {
+        let x = pitch.goal.0 + side * pitch.wide;
+        let p = |y: f64, h: f64| page(on, (x, pitch.goal.1 + y, h));
+        back.taper(
+            &[p(0.0, high), p(-34.0, 0.84 * high), p(-46.0, 0.0)],
+            4.0,
+            4.0,
+            [170.0, 176.0, 200.0],
+        );
+    }
+    fx.tool(back);
+    let mut t = Tool::new(Place::facing(on, 0.0));
+    let p = |x: f64, h: f64| page(on, (pitch.goal.0 + x * pitch.wide, pitch.goal.1, h));
+    t.taper(
+        &[p(-1.0, 0.0), p(-1.0, high), p(1.0, high), p(1.0, 0.0)],
+        9.0,
+        9.0,
+        WHITE,
+    );
+    fx.tool(t);
+}
+
+/// The keeper's cap and huge white gloves, on somebody's ball.
+fn keeper(fx: &mut Fx, s: &Scene, who: usize, k: f64, b: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mid = s.mid(who);
+    let shakes = 5.0 * wave(7.0 * b + 0.3);
+    for side in [-1.0, 1.0] {
+        let at = Place::facing(behind(mid, -44.0), 0.0).point((side * 60.0 + 0.6 * shakes, 6.0 + side * shakes));
+        let mut t = Tool::sized(Place::facing(at, side * 0.22), 1.25 * k);
+        for (x, y) in [(-13.0, 22.0), (-4.0, 27.0), (6.0, 26.0), (15.0, 20.0)] {
+            t.rod((0.6 * x, 4.0), (x, y), 6.2, WHITE);
+        }
+        t.rod((-side * 8.0, -2.0), (-side * 24.0, 8.0), 6.5, WHITE)
+            .oval((0.0, 0.0), 17.0, 17.0, WHITE)
+            .slab(&[(-13.0, -13.0), (13.0, -13.0), (15.0, -25.0), (-15.0, -25.0)], RED)
+            .oval((0.0, 1.0), 9.0, 8.0, [214.0, 218.0, 234.0])
+            .flat();
+        fx.tool(t);
+    }
+}
+
+/// The keeper's flat cap, at `at`.
+fn cap(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    const TWEED: V3 = [58.0, 92.0, 170.0];
+    let mut t = Tool::sized(Place::facing(at, roll), k);
+    t.slab(
+        &[
+            (-30.0, 0.0),
+            (-34.0, 10.0),
+            (-22.0, 23.0),
+            (4.0, 27.0),
+            (26.0, 18.0),
+            (32.0, 2.0),
+        ],
+        TWEED,
+    )
+    .slab(
+        &[(-31.0, 5.0), (31.0, 5.0), (31.0, -5.0), (-30.0, -5.0)],
+        mix(TWEED, BLACK, 0.45),
+    )
+    .slab(
+        &[(2.0, 0.0), (33.0, 1.0), (50.0, -8.0), (45.0, -13.0), (6.0, -8.0)],
+        mix(TWEED, BLACK, 0.25),
+    )
+    .dot((-2.0, 26.0), 5.5, GOLD);
+    fx.tool(t);
+}
+
+/// What holds somebody in the net: threads round its ball that hang from the bar.
+fn pouch(fx: &mut Fx, s: &Scene, who: usize, pitch: &Pitch, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let (mid, on) = (s.mid(who), behind(s.mid(who), -44.0));
+    let bar = page(mid, (mid.0 * 0.6 + 0.4 * pitch.goal.0, pitch.goal.1, pitch.high));
+    let knot = (0.35 * bar.0, 62.0);
+    let mut t = Tool::new(Place::facing(on, 0.0));
+    let white = [236.0, 240.0, 250.0];
+    for x in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+        let line: Vec<(f64, f64)> = (0..=8)
+            .map(|i| {
+                let u = f64::from(i) / 8.0;
+                let a = lerp(0.42, -0.5, u) * dmath::PI;
+                along(
+                    knot,
+                    (46.0 * x * dmath::cos(a), 47.0 * dmath::sin(a)),
+                    seg(u, 0.0, 0.16) * k,
+                )
+            })
+            .collect();
+        t.taper(&line, 1.7, 1.7, white).flat();
+    }
+    for h in [0.52, 0.08, -0.4] {
+        let w = 46.0 * (1.0_f64 - h * h).sqrt();
+        let line: Vec<(f64, f64)> = (0..=8)
+            .map(|i| {
+                let u = -1.0 + f64::from(i) / 4.0;
+                (w * u * k, 46.0 * h - 9.0 * (1.0 - u * u))
+            })
+            .collect();
+        t.taper(&line, 1.7, 1.7, white).flat();
+    }
+    t.rod(knot, bar, 3.0, white).dot(knot, 6.0, white);
+    fx.tool(t);
+}
+
+/// The golden boot, as long as the stage: it hangs from somewhere far up on the right, `back` radians behind the ball at `spot`.
+fn golden_boot(fx: &mut Fx, s: &Scene, spot: (f64, f64), back: f64) {
+    let k = 0.60 * (s.geo.side() / 58.0).clamp(7.0, 11.0);
+    let on = behind(up(spot, 44.0), -230.0);
+    const TOE: f64 = 0.82;
+    let (co, si) = (dmath::cos(TOE), dmath::sin(TOE));
+    // where its sole is as it hits, and where its leg hangs from
+    let sole = (
+        26.0 + 32.0 * k * co - 8.0 * k * si,
+        -20.0 - 32.0 * k * si - 8.0 * k * co,
+    );
+    let local = |x: f64, y: f64| (sole.0 - k * (x * co - y * si), sole.1 + k * (x * si + y * co));
+    let (ankle, hip) = (local(-15.0, 36.0), local(-15.0, 130.0));
+    let turned = |p: (f64, f64)| {
+        let (c, z) = (dmath::cos(back), dmath::sin(back));
+        let d = (p.0 - hip.0, p.1 - hip.1);
+        (hip.0 + d.0 * c - d.1 * z, hip.1 + d.0 * z + d.1 * c)
+    };
+    let mut t = Tool::new(Place::facing(on, 0.0));
+    let (a, h) = (turned(ankle), hip);
+    for i in 0..7 {
+        let p = |i: i32| along(a, h, f64::from(i) / 7.0);
+        t.rod(p(i), p(i + 1), 11.5 * k, if i % 2 == 0 { SOCK } else { HOOP });
+    }
+    boot(&mut t, turned(sole), -1.0, TOE - back, k, &GOLDEN);
+    fx.tool(t);
+    // it glints before it comes
+    let toe = turned(local(20.0, 16.0));
+    let place = Place::facing(behind(on, -30.0), 0.0);
+    if back > 0.15 {
+        let u = wave(4.0 * back).abs();
+        little_star(fx, place.point(toe), 34.0 * u, 0.4 * u, WHITE);
+    }
+}
+
+fn sudden_death(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(pitch) = Pitch::of(s, p) else { return };
+    let (age, seed) = (b * s.beat, u64::from(p.sn));
+    if b < 1.9 {
+        grass(fx, s, &pitch, b);
+    }
+    let k = spring(seg(b, -3.2, -2.55)) * (1.0 - ei(seg(b, 1.05, 1.4)));
+    let blown = 0.6 * hop(b, IN - 0.04, IN + 0.22) + 0.55 * there(b, IN, DROPS + 0.15, 0.12);
+    goal(fx, &pitch, k, blown);
+    fx.dust(pitch.goal, 120.0, seg(b, -3.1, -2.4), seed);
+    // its own little boot makes the same swing
+    let foot = s.foot(p.who);
+    let side = if pitch.spot.0 < foot.0 - 1.0 { -1.0 } else { 1.0 };
+    let mut legs = Legs::of(s, p, b, side);
+    let i = usize::from(side > 0.0);
+    let swing = eo(seg(b, -1.5, -0.9)) * (1.0 - ei(seg(b, -0.2, 0.0)));
+    let through = eo(seg(b, 0.0, 0.14)) * (1.0 - seg(b, 0.5, 0.9));
+    legs.feet[i].at = moved(
+        legs.feet[i].at,
+        (
+            side * (66.0 * through - 62.0 * swing),
+            0.0,
+            60.0 * swing + 84.0 * through,
+        ),
+    );
+    legs.feet[i].tip += 1.0 * through - 0.9 * swing;
+    legs.feet[i].size += 0.55 * swing.max(through);
+    legs.draw(fx, s, &ORANGE, true);
+    legs.draw(fx, s, &ORANGE, false);
+    // who is the ball, and who keeps goal
+    for (v, at) in [
+        (Some(pitch.ball), pitch.spot),
+        (pitch.keeper, (pitch.goal.0, pitch.goal.1 - 40.0)),
+    ] {
+        if v.is_some() {
+            fx.dust(at, 80.0, seg(b, -2.02, -1.3), seed + 1);
+        }
+    }
+    if s.there(pitch.ball) {
+        let k = spring(seg(b, -1.95, -1.4)) * (1.0 - seg(b, IN + 0.05, IN + 0.25));
+        let rolls = 260.0 * seg(b, 0.0, IN);
+        football(
+            fx,
+            s.mid(pitch.ball),
+            s.ball(pitch.ball).map_or(MID, |b| b.1),
+            -0.5 * dmath::PI,
+            rolls,
+            k,
+        );
+    }
+    if let Some(v) = pitch.keeper.filter(|&v| s.there(v)) {
+        let k = spring(seg(b, -1.95, -1.45)) * (1.0 - seg(b, 1.2, 1.5));
+        keeper(fx, s, v, k, if b < IN { b } else { 0.2 * b });
+        let top = s.top(v);
+        let on = behind((top.0, top.1, top.2 - 5.0), -30.0);
+        if b < IN {
+            let drop = 90.0 * (1.0 - ei(seg(b, -1.95, -1.65)));
+            cap(
+                fx,
+                up((on.0, on.1), on.2 + drop),
+                0.05 * wave(7.0 * b),
+                seg(b, -1.95, -1.85) * 1.1,
+            );
+        } else if let Some(u) = after(b, IN, 1.1) {
+            let from = (pitch.goal.0, pitch.goal.1 + 14.0, 2.0 * MID);
+            let to = (pitch.goal.0 + 1.35 * pitch.wide, pitch.goal.1 + 120.0, 8.0);
+            cap(
+                fx,
+                Throw::new(from, to, 120.0).in_view(s, 24.0).at(u),
+                7.0 * u,
+                1.1 * (1.0 - seg(u, 0.85, 1.0)),
+            );
+        }
+    }
+    // KICK
+    if after(b, 0.0, 1.2).is_some() {
+        let at = moved(up(pitch.spot, 30.0), (22.0, 24.0, 0.0));
+        fx.blow(at, Some(-0.6 * dmath::PI), GOLD, 2.5, age, seed);
+        fx.shock(pitch.spot, 330.0, seg(b, 0.0, 0.6), GOLD);
+        fx.shock(pitch.spot, 210.0, seg(b, 0.05, 0.5), WHITE);
+        cloud(fx, at, 110.0, 9, GRASS[0], seg(b, 0.0, 0.8), p.sn);
+        fx.chips(at, Some(-0.5 * dmath::PI), age, 0.8, 16, 420.0, GRASS[1], seed);
+    }
+    if (0.0..IN + 0.2).contains(&b) && s.there(pitch.ball) {
+        let tail: Vec<P3> = (0..=8)
+            .map(|i| s.mid_at(pitch.ball, (s.t - 0.018 * f64::from(8 - i)).max(p.one)))
+            .collect();
+        fx.trail(&tail, 84.0, WHITE, 0.95 * (1.0 - seg(b, IN, IN + 0.2)));
+    }
+    // both in the net
+    if let Some(u) = after(b, IN, 0.9) {
+        let at = pitch.hangs(pitch.ball);
+        let at = (pitch.goal.0, at.1 + 30.0, at.2);
+        fx.blow(at, None, WHITE, 1.7, 0.9 * u * s.beat, seed + 3);
+        fx.shock(pitch.goal, 170.0, u, WHITE);
+    }
+    let held = if b < DROPS { seg(b, IN + 0.02, IN + 0.1) } else { 0.0 };
+    for v in std::iter::once(pitch.ball).chain(pitch.keeper).filter(|&v| s.there(v)) {
+        pouch(fx, s, v, &pitch, held);
+        fx.dust(s.foot(v), 70.0, seg(b, FELL, FELL + 0.7), seed + 5 + v as u64);
+    }
+    // the golden boot
+    let back = if b < -0.2 {
+        lerp(
+            lerp(0.75, 0.14, eo(seg(b, -1.75, -1.15))),
+            0.27,
+            eo(seg(b, -1.05, -0.4)),
+        )
+    } else if b < 0.0 {
+        lerp(0.27, 0.0, ei(seg(b, -0.2, 0.0)))
+    } else {
+        lerp(lerp(0.0, -0.05, eo(seg(b, 0.0, 0.1))), 0.75, ei(seg(b, 0.12, 0.6)))
+    };
+    if (-1.75..0.6).contains(&b) {
+        golden_boot(fx, s, pitch.spot, back);
     }
 }

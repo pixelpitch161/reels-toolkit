@@ -143,7 +143,9 @@ fn molehill(fight: &Fight, v: usize) -> At {
     let on = fight.at(v);
     let (at, middle) = (fight.field.sq(on), middle(fight).0);
     let seen = |q: At| {
-        let hides = fight.step(q, Dir(2)).is_some_and(|before| fight.who(before).is_some_and(|w| w != v));
+        let hides = fight
+            .step(q, Dir(2))
+            .is_some_and(|before| fight.who(before).is_some_and(|w| w != v));
         let q = fight.field.sq(q);
         let row = [0.0, 3.0, 2.0][usize::from((q.r - at.r + 1) as u8)];
         row - 0.1 * (f64::from(q.c) - middle).abs() - if hides { 1.5 } else { 0.0 }
@@ -262,7 +264,10 @@ fn sudden_death(fight: &mut Fight, me: usize, aim: Aim) {
     let goals: Vec<At> = end_row(fight, false).into_iter().filter(room).collect();
     let goal = best_of(goals, |q| -off_middle(fight, q)).unwrap_or(0);
     let spots = (0..fight.field.stage.n()).filter(|q| *q != goal && room(q));
-    let Some(spot) = best_of(spots, |q| -off_middle(fight, q)) else {
+    // (of two as near to the middle the one that gives the shot more way)
+    let far =
+        |q: At| -off_middle(fight, q) + 0.5 * f64::from(fight.field.sq(q).r) / f64::from(fight.field.stage.map.h());
+    let Some(spot) = best_of(spots, far) else {
         return;
     };
     let whom = |say: Say| keeper.map_or(say.on(ball), |v| say.on(ball).on(v));
