@@ -16,14 +16,18 @@ use bf_picture::page::strike::geom::{
     seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE,
-    Wear, Worn, hex, mix, up,
+    Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, HitKind, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool,
+    WHITE, Wear, Worn, colour, hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(pad_bumpers),
-    lv2: Act::new(flippers),
+    lv2: Act::new(flippers).marks(swept).hit(Hit {
+        star: 0.0,
+        jolt: 0.0,
+        ..Hit::FULL
+    }),
     lv3: Act::new(multiball),
     low: Act::new(tilt).marks(groove).hit(Hit { dust: 0.4, ..Hit::FULL }),
     wears: Some(held),
@@ -36,6 +40,12 @@ const LEATHER: Col = hex(0xecdebe);
 const PEARL: Col = hex(0xf8f5ec);
 /// The light in its lamps.
 const LAMP: Col = hex(0xfff0a0);
+/// The rubber round a flipper, what it rubs off on the paper, and the star on its cap.
+const RUBBER: Col = hex(0xd8202f);
+/// An arrow light on the page, lit.
+const AMBER: Col = hex(0xffc928);
+const RUBBER_LO: Col = hex(0x7a2036);
+const CAP: Col = hex(0x2f6fe0);
 /// The gleam behind a rolling ball.
 const GLEAM: Col = hex(0xbfd6ff);
 
@@ -422,20 +432,30 @@ fn rolls(fx: &mut Fx, s: &Strike, shot: &Shot) {
     }
 }
 
-// ---- FLIPPERS
+// ---- FLIPPERS: this time the enemy is the ball
 
-/// A flipper, `long`, its pin at `pin`, its tip toward `ang`, `k` grown: brass in a pearl rubber.
-fn flipper(fx: &mut Fx, pin: P, h: f64, ang: f64, long: f64, k: f64) {
+/// A flipper, `long`, its pin at `pin`, its tip toward `ang`, `k` grown: cream in a red rubber, a star on the cap of its pin
+/// (`cap`; without it, the bare bolt).
+fn flipper(fx: &mut Fx, pin: P, h: f64, ang: f64, long: f64, k: f64, cap: bool) {
     if k <= 0.05 {
         return;
     }
+    let r = |x: f64| x * long * k;
     let mut t = Tool::new(Place::facing(up(pin, h), ang));
     let line = [(0.0, 0.0), (long * k, 0.0)];
-    t.taper(&line, 0.48 * k, 0.27 * k, PEARL)
-        .taper(&line, 0.33 * k, 0.14 * k, BRASS)
-        .metal()
-        .dot((0.0, 0.0), 0.2 * k, NAVY)
-        .dot((0.0, 0.0), 0.09 * k, BRASS_HI);
+    t.taper(&line, r(0.225), r(0.132), RUBBER)
+        .flat()
+        .taper(&line, r(0.155), r(0.066), PEARL)
+        .taper(&[(r(0.28), r(0.05)), (r(0.86), r(0.022))], r(0.026), r(0.014), WHITE)
+        .flat();
+    if cap {
+        t.dot((0.0, 0.0), r(0.165), PEARL).slab(&star(r(0.135)), CAP).flat();
+    } else {
+        t.dot((0.0, 0.0), r(0.1), SILVER)
+            .metal()
+            .oval((0.0, 0.0), r(0.045), r(0.045), NAVY_LO)
+            .flat();
+    }
     fx.tool(t);
 }
 
@@ -445,67 +465,395 @@ fn pair(fx: &mut Fx, at: P, h: f64, left: f64, right: f64, k: f64) {
         let pin = (at.0 + side * 2.15, at.1 + 0.55);
         let ang = lerp(0.52, -0.55, flip);
         let ang = if side < 0.0 { ang } else { PI - ang };
-        flipper(fx, pin, h, ang, 1.75, k);
+        flipper(fx, pin, h, ang, 1.75, k, true);
     }
 }
 
-fn flippers(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let go = leaves(s, shot);
-    for (i, m) in s.mates.iter().enumerate() {
-        let b0 = -4.0 + 0.25 * i as f64;
-        let k = pop(s.on(b0, b0 + 0.3));
-        // both once each, both together, and the shooter's bats the first ball in
-        let flap = |b: f64| bump(s.on(b, b + 0.42));
-        let mine = m.ball == s.who;
-        let l = flap(-3.4).max(flap(go - 0.05));
-        let r = flap(-3.1).max(flap(go - 0.05));
-        if s.age < 0.0 || !s.given.iter().any(|g| g.ball == m.ball) {
-            let left = if s.given.iter().any(|g| g.ball == m.ball) {
-                1.0
-            } else {
-                1.0 - ei(s.on(1.0, 1.6))
-            };
-            pair(fx, m.at, LOW, l, r, k * left);
+/// How long a giant flipper is, how far its pin stands from the middle between the two, and how far below the mat's middle.
+const LENGTH: f64 = 3.3;
+const PINS: (f64, f64) = (3.4, 0.2);
+/// A flipper's angle down from level: at rest, flipped, stretched as far up as it goes, and hanging.
+const RESTS: f64 = 0.5;
+const FLIPS: f64 = -0.5;
+const STRETCHED: f64 = -1.08;
+const HANGS: f64 = 1.2;
+/// Where the ball lies between the two, and where it comes to lie once it has gone down the middle.
+const CRADLE: f64 = 0.32;
+const DRAIN: f64 = 3.7;
+
+/// The beat the picture is at: it stands still on the one.
+fn seen(s: &Strike) -> f64 {
+    if s.b < 0.0 { s.b } else { s.age / s.beat }
+}
+
+/// Where the two giant flippers stand: the middle of the mat over them, and how far their table is turned (0 upright).
+struct Table {
+    at: P,
+    turn: f64,
+}
+
+impl Table {
+    /// Upright if there is room for them and for the ball going down the middle, else leaning a little toward the free side.
+    fn of(s: &Strike) -> Table {
+        let at = s.blows.first().map_or(s.to, |b| b.at);
+        let others: Vec<P> = (s.foes.iter().chain(&s.mates))
+            .map(|b| b.at)
+            .filter(|&p| dist(p, at) > 0.5)
+            .collect();
+        let room = |turn: f64| {
+            let t = Table { at, turn };
+            let ways = [
+                ((0.0, 1.8), (0.0, DRAIN)),
+                ((-PINS.0, PINS.1), (-0.5, 1.8)),
+                ((PINS.0, PINS.1), (0.5, 1.8)),
+            ];
+            let near = ways
+                .iter()
+                .flat_map(|&(p, q)| (0..=4).map(move |i| along(p, q, f64::from(i) / 4.0)))
+                .flat_map(|p| others.iter().map(move |&o| (p, o)))
+                .map(|((x, y), o)| dist(t.on(x, y), o))
+                .fold(2.0, f64::min);
+            let edge = |p: P| p.0 > 1.0 && p.1 > 1.0 && p.0 < s.page.0 - 1.0 && p.1 < s.page.1 - 1.0;
+            let off_page = if edge(t.on(0.0, DRAIN)) { 0.0 } else { 1.5 };
+            3.0 * near - turn.abs() - off_page
+        };
+        let turns = (-4..=4).map(|i| 0.14 * f64::from(i));
+        let turn = turns.max_by(|&a, &b| room(a).total_cmp(&room(b))).unwrap_or(0.0);
+        Table { at, turn }
+    }
+
+    /// The page point `x` to the right of the mat's middle and `y` down the table.
+    fn on(&self, x: f64, y: f64) -> P {
+        off(self.at, self.turn, x, y)
+    }
+
+    /// Where the pin of the flipper on the `side` (-1 left, 1 right) is.
+    fn pin(&self, side: f64) -> P {
+        self.on(side * PINS.0, PINS.1)
+    }
+
+    /// The angle over the page at which that flipper points, `a` down from level.
+    fn points(&self, side: f64, a: f64) -> f64 {
+        self.turn + if side < 0.0 { a } else { PI - a }
+    }
+}
+
+/// The beat at which the ball the flippers have is gone: it pops, it was never there, or a dome keeps it where it is.
+fn lost(s: &Strike) -> f64 {
+    let Some(first) = s.blows.first() else { return 0.0 };
+    if first.shielded {
+        return 0.0;
+    }
+    let gone = s.blows.iter().find(|b| b.ball == first.ball && b.popped);
+    gone.map_or(f64::INFINITY, |b| b.slot as f64 / 2.0)
+}
+
+/// How far the flipper on the `side` hangs down at the beat `b`; the ball they had is lost at the beat `lost`.
+fn swings(b: f64, side: f64, lost: f64) -> f64 {
+    let own = if side < 0.0 { 0.0 } else { 1.0 };
+    // a flip on the beat `t`: a breath down before it, up, and back
+    let flip = |t: f64, k: f64| {
+        let up_ = seg(b, t - 0.05, t + 0.07) * (1.0 - eio(seg(b, t + 0.24, t + 0.6)));
+        (FLIPS - RESTS) * k * up_ + 0.16 * bump(seg(b, t - 0.34, t - 0.04))
+    };
+    if b < lost + 0.3 || lost > 3.0 {
+        if b < 1.75 {
+            return RESTS + if own <= lost { flip(own, 1.0) } else { 0.0 };
         }
-        let hop = bump(s.on(go - 0.05, go + 0.5));
+        // both together, and they stay up: so proud
+        let up_ = seg(b, 1.95, 2.08);
+        let a = lerp(RESTS + 0.16 * bump(seg(b, 1.7, 1.96)), STRETCHED, up_) + 0.03 * sin(b * 40.0) * up_;
+        // down the middle! Far too late they flap like mad, and then they hang
+        let flap = |t: f64| bump(seg(b, t, t + 0.22));
+        let late = flap(3.16) + flap(3.4) + 0.8 * flap(3.64);
+        let down = seg(b, 3.08, 3.17);
+        let tired = eio(seg(b, 3.8, 4.05));
+        let a = lerp(a, RESTS, down) - 0.95 * late;
+        return lerp(a, HANGS, tired) - 0.35 * bump(seg(b, 4.12, 4.3));
+    }
+    // nothing there any more: they go on flapping, slower and slower, and droop
+    let b = b - lost;
+    let t = own * 0.25;
+    let flap = |t: f64, k: f64, long: f64| k * bump(seg(b, t, t + long));
+    let nothing = flap(0.5 + t, 1.0, 0.3) + flap(1.0 + t, 0.75, 0.36) + flap(1.5 + t, 0.4, 0.4);
+    lerp(RESTS, HANGS, eio(seg(b, 1.65, 2.1))) - 0.95 * nothing
+}
+
+fn flippers(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    small_flippers(fx, s);
+    lanes(fx, s);
+    let table = Table::of(s);
+    let b = seen(s);
+    let lost = lost(s);
+    let k = pop(s.on(-1.6, -1.25)) * (1.0 - ei(seg(b, lost + 2.6, lost + 3.1)));
+    if k <= 0.0 {
+        return;
+    }
+    let bare = if s.shots.len() > 1 { 0.0 } else { f64::INFINITY };
+    for side in [-1.0, 1.0] {
+        let a = swings(b, side, lost);
+        let pin = table.pin(side);
+        // the crescent of a flip, white, behind it
+        let was = swings(b - 0.12, side, lost);
+        if a < was - 0.12 && s.age > 0.0 {
+            let (from, to) = (table.points(side, was), table.points(side, a));
+            fx.blade(up(pin, LOW), 0.78 * LENGTH, from, to, 1.1, WHITE, 0.85);
+        }
+        let cap = side > 0.0 || b < bare;
+        flipper(fx, pin, LOW, table.points(side, a), LENGTH, k, cap);
+    }
+    batted(fx, s, &table, b, lost);
+    star_cap(fx, s, &table);
+}
+
+/// The enemy between the giant flippers: it lies in them and looks about, is batted up three times, and goes straight
+/// down the middle.
+fn batted(fx: &mut Fx, s: &Strike, table: &Table, b: f64, lost: f64) {
+    let Some(first) = s.blows.first().filter(|b| b.slot == 0) else {
+        return;
+    };
+    // where it is on their table, how high, how far rolled, and how much bigger than itself
+    let mut at = (0.0, 0.0);
+    let (mut lift, mut roll, mut squash, mut way) = (0.0, 0.0, 0.0, PI / 2.0);
+    if b < 0.0 {
+        // it slides down into them, and looks left, and looks right
+        let down = pop(seg(b, -1.3, -0.95));
+        let look = -bump(seg(b, -0.95, -0.52)) + bump(seg(b, -0.5, -0.06));
+        at = (0.34 * look, CRADLE * down);
+        roll = 34.0 * look;
+        squash = -0.1 * bump(seg(b, -1.15, -0.9));
+    } else if b < lost || (s.age <= 0.0 && !first.shielded) {
+        // from where to where, by what height over their table and over the page, and how many turns
+        let (from, to, high, lifts, turns) = match b {
+            _ if b < 1.0 => ((0.0, CRADLE), (0.75, 0.1), 2.2, 5.0, 1.0),
+            _ if b < 2.0 => ((0.75, 0.1), (0.0, CRADLE), 3.0, 8.0, -1.5),
+            _ => ((0.0, CRADLE), (0.0, CRADLE), 4.4, 14.0, 2.0),
+        };
+        if b < 3.0 {
+            let u = b.rem_euclid(1.0);
+            let u = if b >= 2.0 { lerp(u, eio(u), 0.35) } else { u };
+            let (x, y) = along(from, to, u);
+            at = (x, y - high * bump(u));
+            lift = lifts * bump(u);
+            roll = 360.0 * turns * u;
+            // (it is still in the flipper for the length of the blow)
+            let hit = if b < 2.0 { -0.34 } else { -0.4 };
+            squash = hit * fade(u, 0.16) - 0.16 * bump(seg(u, 0.9, 1.1)) + 0.14 * bump(seg(u, 0.1, 0.4));
+            way = PI / 2.0
+                + if b < 1.0 {
+                    0.45
+                } else if b < 2.0 {
+                    -0.45
+                } else {
+                    0.0
+                };
+            if b >= 2.55 {
+                // straight down the middle
+                let speed = seg(b, 2.55, 2.8);
+                let p = table.on(at.0, at.1 - 1.1);
+                fx.streaks(up(p, MID), table.turn + PI / 2.0, 3.2 * speed, 0.8, WHITE, 0.9 * speed);
+            }
+        } else {
+            // through between them, a bounce on the bare page, and there it lies; and it hops home by itself
+            let down = seg(b, 3.0, 3.18);
+            let home = seg(b, 3.55, 3.9);
+            let y = lerp(CRADLE, DRAIN, down) + 0.25 * bump(seg(b, 3.18, 3.34));
+            at = (0.0, lerp(y, 0.0, eio(home)));
+            lift = 0.8 * bump(seg(b, 3.18, 3.4)) + 2.6 * bump(home);
+            roll = 200.0 * eo(seg(b, 3.0, 3.5)) * (1.0 - home);
+            squash = -0.26 * fade(b - 3.18, 0.16) - 0.24 * fade(b - 3.9, 0.3);
+            if down < 1.0 {
+                let p = table.on(0.0, y - 1.1);
+                fx.streaks(up(p, MID), table.turn + PI / 2.0, 3.2, 0.8, WHITE, 0.9);
+            }
+            fx.dust(table.on(0.0, DRAIN + 0.4), 1.3, (b - 3.16) / 0.9, s.seed + 5);
+            fx.dust(first.at, 1.2, (b - 3.88) / 0.7, s.seed + 6);
+        }
+    } else if first.shielded {
+        // (its dome took it: it only hops)
+        lift = 0.9 * bump(seg(b, 0.0, 0.5));
+    } else {
+        return;
+    }
+    let at = table.on(at.0, at.1);
+    let shakes = if s.age <= 0.0 && s.now >= 0.0 {
+        0.07 * sin(s.t * 90.0)
+    } else {
+        0.0
+    };
+    fx.pose(
+        first.ball,
+        Pose {
+            off: (at.0 - first.at.0 + shakes, at.1 - first.at.1),
+            lift,
+            roll,
+            squash,
+            way: way + table.turn,
+            white: if b >= 0.0 && b < 3.0 {
+                fade(b.rem_euclid(1.0), 0.2)
+            } else {
+                0.0
+            },
+            ..Pose::REST
+        },
+    );
+    // the blow itself, where the rubber meets the glass
+    let clacks: &[(f64, f64, f64)] = &[(0.0, -0.75, 1.75), (1.0, 1.25, 1.75), (2.0, 0.0, 2.2)];
+    for &(t, x, r) in clacks {
+        let age = if t <= 0.0 { s.now } else { s.since(t) };
+        if t <= lost && age >= 0.0 && (t <= 0.0 || !first.shielded) {
+            let p = table.on(x, CRADLE + 1.05);
+            fx.star(up(p, LOW), r, colour(s, first, None), age, s.seed + 31 + t as u64);
+            fx.flash(up(p, 2.0), LAMP, 0.9, 3.0, age);
+        }
+    }
+}
+
+/// The cap of the left flipper's pin: the first clack knocks it off, over to the neighbour, tock, and off its head once more.
+fn star_cap(fx: &mut Fx, s: &Strike, table: &Table) {
+    let mut from = table.pin(-1.0);
+    let mut since = s.age;
+    if s.shots.len() < 2 || since <= 0.0 {
+        return;
+    }
+    let mut done = 0.0;
+    let own = |b: &&Blow| b.slot > 0 && !matches!(b.kind, HitKind::FlyOn(_) | HitKind::ThrownBack);
+    let first = s.blows.first().map_or(usize::MAX, |b| b.ball);
+    for (i, b) in s.blows.iter().filter(own).filter(|b| b.ball != first).enumerate() {
+        // against its rim the first time; then up off it, and down on it again
+        let touch = polar(b.at, angle(b.at, table.at), 1.0 + 0.5 * CAP_R);
+        let long = since - b.age;
+        if b.age < 0.0 {
+            let u = seg(since, 0.0, long);
+            let at = along(from, touch, u);
+            let way = angle(from, touch);
+            if i == 0 {
+                fx.streaks(up(off(at, way, -0.7, 0.0), MID), way, 2.0, 0.7, WHITE, 0.9);
+            }
+            cap(fx, up(at, MID + 0.8 + 5.0 * bump(u)), done + 15.0 * since, 1.0);
+            return;
+        }
+        fx.star(
+            up(touch, MID + 0.2),
+            1.2,
+            colour(s, b, None),
+            b.now,
+            s.seed + 51 + i as u64,
+        );
+        done += 15.0 * long;
+        (from, since) = (touch, b.age);
+    }
+    // it falls off, spins on its rim and lies
+    let u = seg(since, 0.0, 1.1 * s.beat);
+    let gone = ei(seg(since, 1.5 * s.beat, 2.0 * s.beat));
+    if gone >= 1.0 {
+        return;
+    }
+    let at = (from.0 - 1.1 * s.dir() * eo(u), from.1 + 1.7 * eo(u));
+    let rocks = ring(since, 3.0, 1.1 * s.beat);
+    let place = Place::facing(up(at, MID + 0.3 + 1.6 * bump(seg(u, 0.0, 0.5))), done + 4.0 * eo(u));
+    cap_at(fx, place.scaled(1.0 - 0.3 * rocks.abs(), 1.0 - gone), 1.0 - 0.4 * gone);
+}
+
+/// How big the cap is once it flies.
+const CAP_R: f64 = 0.78;
+
+/// The star cap in the air, spinning.
+fn cap(fx: &mut Fx, at: P3, spin: f64, k: f64) {
+    cap_at(fx, Place::facing(at, spin), k);
+}
+
+fn cap_at(fx: &mut Fx, place: Place, k: f64) {
+    let r = CAP_R * k;
+    let mut t = Tool::new(place);
+    t.oval((0.0, 0.0), r, r, PEARL)
+        .oval((0.0, 0.0), 0.84 * r, 0.84 * r, hex(0xffffff))
+        .slab(&star(0.8 * r), CAP)
+        .flat();
+    fx.tool(t);
+}
+
+/// The small flippers of its own balls: they spring out, clack, clack on the beats, and the shooter's clack once more as the
+/// lights start to run.
+fn small_flippers(fx: &mut Fx, s: &Strike) {
+    let go = s.shots.first().map_or(-2.5, |shot| leaves(s, shot));
+    for (i, m) in s.mates.iter().enumerate() {
+        let b0 = -4.0 + 0.2 * i as f64;
+        let k = pop(s.on(b0, b0 + 0.3));
+        let flap = |b: f64, high: f64| high * bump(s.on(b - 0.04, b + 0.34));
+        let mine = m.ball == s.who;
+        let last = if mine { flap(go, 1.0) } else { 0.0 };
+        let flip = flap(-3.0, 0.8) + flap(-2.0, 1.0) + last;
+        let given = s.given.iter().any(|g| g.ball == m.ball);
+        if s.age < 0.0 || !given {
+            let left = if given { 1.0 } else { 1.0 - ei(s.on(1.0, 1.6)) };
+            pair(fx, m.at, LOW, flip, flip, k * left);
+        }
+        let hop = 1.1 * bump(s.on(-3.0, -2.62)) + 2.2 * bump(s.on(-2.0, -1.45));
         fx.pose(
             m.ball,
             Pose {
-                lift: if mine { 1.2 } else { 2.2 } * hop,
-                size: 1.0,
-                squash: -0.12 * fade(s.since(b0 + 0.1), 0.2),
+                lift: hop + if mine { 1.4 * bump(s.on(go, go + 0.42)) } else { 0.0 },
+                squash: -0.14 * (fade(s.since(-2.6), 0.16) + fade(s.since(-1.45), 0.16)),
                 way: PI / 2.0,
                 ..Pose::REST
             },
         );
     }
-    kickers(fx, s, 1.9, BALL);
-    batted(fx, s, shot);
-    for b in &s.blows {
-        dinged(fx, b, (0.0, 0.0));
+}
+
+/// The arrow lights printed on the page, from the shooter to the enemy: they light up one after another as the shot would
+/// run, and go out behind it.
+fn lanes(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    const APART: f64 = 1.75;
+    let n = ((shot.len - 4.8) / APART).max(1.0) as usize;
+    for i in 0..n {
+        let u = (2.9 + APART * i as f64) / shot.len.max(1.0);
+        let (at, way) = shot.at(u);
+        let there = pop(s.on(-3.6 + 0.6 * u, -3.3 + 0.6 * u)) * (1.0 - ei(s.on(0.2 + 0.6 * u, 0.5 + 0.6 * u)));
+        if there <= 0.05 {
+            continue;
+        }
+        let since = shot.gone - u * flight(shot);
+        let lit = if since < 0.0 { 0.0 } else { 0.4 + 0.6 * fade(since, 0.5) };
+        let head = |k: f64| {
+            let k = k * there;
+            [
+                off(at, way, 0.78 * k, 0.0),
+                off(at, way, -0.42 * k, 0.72 * k),
+                off(at, way, -0.18 * k, 0.0),
+                off(at, way, -0.42 * k, -0.72 * k),
+            ]
+        };
+        let grown = 1.0 + 0.3 * fade(since, 0.3);
+        fx.paper()
+            .poly(&head(1.75 * grown), NAVY_LO, 1.0)
+            .poly(&head(1.42 * grown), PEARL, 1.0)
+            .poly(&head(1.0 * grown), hex(0x8a5a18), 1.0);
+        if lit > 0.0 {
+            fx.light()
+                .poly(&head(1.42 * grown), PEARL, lit)
+                .poly(&head(1.0 * grown), AMBER, lit);
+            fx.pool(at, 2.0, AMBER, 0.8 * (lit - 0.4));
+        }
     }
 }
 
-/// The ball of FLIPPERS: it drops in from above, on to the shooter's flippers, and off.
-fn batted(fx: &mut Fx, s: &Strike, shot: &Shot) {
-    if shot.gone >= 0.0 {
-        rolls(fx, s, shot);
-        return;
-    }
-    let way = shot.at(0.02).1;
-    let start = off(s.me, way, 1.0 + BALL, 0.0);
-    let u = s.on(-3.7, leaves(s, shot));
-    if u > 0.0 {
-        let p = (start.0 + 0.6 * s.dir() * (1.0 - u), start.1 - 5.0 * (1.0 - u * u));
-        fx.trail(MID, &[(p.0, p.1 - 1.6 * u), p], 0.6 * BALL, GLEAM, 0.7);
-        chrome(
-            fx,
-            up(p, MID + 0.4 + 3.0 * (1.0 - u)),
-            BALL * eo(seg(u, 0.0, 0.2)),
-            PI / 2.0,
-            1.3 * u,
-        );
+/// What FLIPPERS leaves: where the two giant ones have rubbed over the paper.
+fn swept(fx: &mut Fx, s: &Strike) {
+    let table = Table::of(s);
+    for side in [-1.0, 1.0] {
+        let pin = table.pin(side);
+        for (i, r) in [0.55, 0.7, 0.84, 0.97].into_iter().enumerate() {
+            let own = 0.12 * rnd(s.seed, 70 + i as u64 + if side < 0.0 { 0 } else { 10 });
+            let (a, b) = (
+                table.points(side, RESTS - own),
+                table.points(side, STRETCHED + 2.0 * own),
+            );
+            fx.paper().arc(pin, r * LENGTH, 0.13, a, b, RUBBER_LO, 0.42);
+        }
     }
 }
 
@@ -549,6 +897,7 @@ fn held(fx: &mut Fx, w: &Worn) {
                 ang,
                 1.75,
                 1.0 - ei(seg(u, 0.7, 1.0)),
+                true,
             );
         }
     }
