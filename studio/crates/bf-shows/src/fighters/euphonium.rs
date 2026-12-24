@@ -7,7 +7,8 @@
 //!
 //! What is drawn, out of its comic book (amber shells, crooked stars, dots of print), its circus, and its trouble that
 //! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape, and
-//! gives up; three striped bombs in shakos who march up, salute and blow up, so that only their boots stay; black glasses, a
+//! gives up; three bombs in the same helmet and cape who march up, bow and blow up, so that only their
+//! boots stay, and the capes, which come down last; black glasses, a
 //! pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a horn, shakes its head at,
 //! and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
 
@@ -52,6 +53,8 @@ const AMBER: Col = hex(0xf0ac20);
 const AMBER_LO: Col = hex(0x9c5e0a);
 /// What burns in a comic book: the outside of its stars, and their heart.
 const MOLTEN: Col = hex(0xff6a14);
+/// A fold of a cape of that colour.
+const FOLD: Col = hex(0xb63c08);
 const CREAM: Col = hex(0xfff4d6);
 /// The light it all throws.
 const GLOW: Col = hex(0xffa838);
@@ -331,7 +334,7 @@ fn daredevil(fx: &mut Fx, at: P3, points: f64, k: f64, t: f64, flying: f64) {
         &[(-0.5, 0.1), (-1.2, 0.24 + wave(1.6)), (-1.9, 0.30 + wave(2.6))],
         0.05 * k,
         0.03 * k,
-        hex(0xb63c08),
+        FOLD,
     )
     .flat();
     // its stem, its head
@@ -579,14 +582,14 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     }
 }
 
-// ---- MARCHING ORDERS: three bombs on boots
+// ---- MARCHING ORDERS: three daredevils with a fuse
 
 /// When the first bomb sets off (each later one a beat after the one before), and how long before its blow it is there and
-/// salutes: in beats.
+/// bows: in beats.
 const SETS_OFF: f64 = -2.0;
-const SALUTES: f64 = 0.6;
-/// How long a shako is in the air before it comes down on its boots, in beats.
-const HAT_FLIES: f64 = 1.05;
+const BOWS: f64 = 0.6;
+/// How long a cape is in the air before it lies on its boots, in beats.
+const CAPE_SAILS: f64 = 1.9;
 /// A bomb's boot from the side: its sole at 0, its toe ahead.
 const BOOT: [P; 8] = [
     (-0.20, 0.0),
@@ -598,15 +601,25 @@ const BOOT: [P; 8] = [
     (0.50, 0.14),
     (0.50, 0.0),
 ];
-/// Its shako from the side, the visor ahead.
-const SHAKO: [P; 6] = [
-    (-0.42, 0.0),
-    (-0.50, 0.84),
-    (0.46, 0.84),
-    (0.40, 0.10),
-    (0.72, -0.04),
-    (0.40, -0.06),
+/// A bomb's cape with nobody in it: its collar up, its hem in waves over the boots.
+const CAPE: [P; 13] = [
+    (0.32, 2.10),
+    (0.62, 1.62),
+    (0.92, 1.05),
+    (1.14, 0.50),
+    (0.70, 0.64),
+    (0.34, 0.44),
+    (-0.02, 0.62),
+    (-0.42, 0.42),
+    (-0.80, 0.60),
+    (-1.18, 0.46),
+    (-0.94, 1.08),
+    (-0.62, 1.66),
+    (-0.32, 2.12),
 ];
+/// Its folds, and its collar.
+const FOLDS: [[P; 2]; 2] = [[(0.14, 1.86), (0.50, 0.78)], [(-0.14, 1.86), (-0.52, 0.76)]];
+const COLLAR: [P; 2] = [(-0.34, 2.10), (0.34, 2.10)];
 
 /// One of the three bombs: which it is, its shot, when it goes off, where its feet stand when it does, what it stands before,
 /// its size.
@@ -625,7 +638,7 @@ fn bombs(s: &Strike) -> Vec<Bomb<'_>> {
     (s.shots.iter().filter(|shot| !shot.from_hit).enumerate())
         .map(|(i, shot)| {
             let lands = (2.0 * (s.age - shot.age) / s.beat).round() / 2.0;
-            let k = [0.82, 0.82, 1.12][i.min(2)];
+            let k = [0.95, 0.95, 1.25][i.min(2)];
             let touch = shot.at(1.0).0;
             let way = angle(s.me, touch);
             // they fan out round the ball, so that each has room for its boots
@@ -647,24 +660,24 @@ fn bombs(s: &Strike) -> Vec<Bomb<'_>> {
         .collect()
 }
 
-/// How a bomb holds itself: how far through its step it is (radians) and how much it steps, how far its hand is at its hat,
-/// how far its key has turned, how much of its fuse is left.
+/// How a bomb holds itself: how far through its step it is (radians) and how much it steps, how far its cape flies out behind
+/// it, how far it looks up at whom it stands before, how much of its fuse is left.
 struct Drill {
     step: f64,
     walks: f64,
-    salutes: f64,
-    key: f64,
+    flies: f64,
+    looks: f64,
     fuse: f64,
 }
 
-/// The turn: one after another the bombs are set down and wound up, march off in step, come to a stand before the enemy,
-/// salute, and blow up; their shakos go up and come down again on the boots that are left.
+/// The turn: one after another the bombs are set down, march off in step, come to a stand before the enemy, bow, and blow up;
+/// their capes sail down, slowly, on the boots that are left.
 fn marching_orders(fx: &mut Fx, s: &Strike) {
     let all = bombs(s);
     for bomb in &all {
         let set = -4.0 + bomb.i as f64;
         let leaves = SETS_OFF + bomb.i as f64;
-        let there = bomb.lands - SALUTES;
+        let there = bomb.lands - BOWS;
         if s.b >= bomb.lands {
             blown(fx, s, bomb);
             continue;
@@ -688,19 +701,14 @@ fn marching_orders(fx: &mut Fx, s: &Strike) {
             eio(seg(u, 0.72, 1.0)),
         );
         let marches = seg(s.b, leaves - 0.05, leaves + 0.1) * (1.0 - seg(s.b, there - 0.12, there));
-        let winds = seg(s.b, set + 0.15, set + 0.75);
-        // nobody left to salute: it looks about first
+        // nobody left to bow to: it looks about first
         let gone = (s.blows.iter()).any(|b| b.popped && 0.5 * (b.slot as f64) < bomb.lands - 0.1);
         let looks = gone && (0.12..0.36).contains(&(s.b - there));
         let drill = Drill {
             step: TAU * 2.5 * s.b,
-            walks: (0.45 + 0.55 * marches) * seg(s.b, set + 0.8, set + 0.9) * (1.0 - seg(s.b, there - 0.05, there)),
-            salutes: eo(seg(
-                s.b,
-                there + if gone { 0.34 } else { 0.06 },
-                there + if gone { 0.46 } else { 0.22 },
-            )),
-            key: 16.0 * eio(winds) + 3.0 * (s.b - set),
+            walks: (0.45 + 0.55 * marches) * seg(s.b, set + 0.3, set + 0.4) * (1.0 - seg(s.b, there - 0.05, there)),
+            flies: 0.35 + 0.65 * marches,
+            looks: eo(seg(s.b, there + 0.2, there + 0.35)),
             fuse: 1.0 - 0.85 * seg(s.b, set, bomb.lands),
         };
         let swells = 1.0 + 0.16 * ei(seg(s.b, bomb.lands - 0.3, bomb.lands));
@@ -708,7 +716,13 @@ fn marching_orders(fx: &mut Fx, s: &Strike) {
         let k = bomb.k * pop(seg(s.b, set, set + 0.25)) * swells;
         let dir = if looks { -bomb.dir } else { bomb.dir };
         let bob = 0.10 * drill.walks * sin(2.0 * drill.step).abs();
-        let lean = 0.16 * marches * bomb.dir - 0.12 * bomb.dir * bump(seg(s.b, there - 0.1, there + 0.2));
+        // (it bows before it goes)
+        let bows = if gone {
+            0.0
+        } else {
+            bump(seg(s.b, there + 0.02, there + 0.30))
+        };
+        let lean = 0.16 * marches * bomb.dir + 0.62 * bomb.dir * bows;
         let near = (s.foes.iter().chain(&s.mates)).any(|b| dist(b.at, (p.0, p.1 - bomb.k)) < 1.0 + 0.8 * bomb.k - 0.25);
         let h = if near && s.b < there - 0.1 { LOW } else { MID };
         bombardier(
@@ -746,7 +760,7 @@ fn marching_orders(fx: &mut Fx, s: &Strike) {
 }
 
 /// One of the bombs, standing on `at`, leaning by `lean`, facing `dir`, `k` of its size: round and striped, on two big boots,
-/// a key in its back, a fuse for a tail, a shako on top; the last one, `chief`, has gold on its shoulders and two plumes.
+/// in a crash helmet with goggles and an orange cape, a fuse for a plume.
 #[allow(clippy::too_many_arguments)]
 fn bombardier(fx: &mut Fx, at: P3, lean: f64, dir: f64, k: f64, d: &Drill, chief: bool, t: f64, seed: u64) {
     if k < 0.05 {
@@ -754,30 +768,32 @@ fn bombardier(fx: &mut Fx, at: P3, lean: f64, dir: f64, k: f64, d: &Drill, chief
     }
     let mut o = Tool::new(Place::facing(at, lean).scaled(dir * k, k));
     let mid = (0.0, 1.10);
-    // the fuse
-    let long = 0.35 + 0.75 * d.fuse;
-    let end = (
-        -0.52 - 0.72 * long,
-        0.62 + 0.30 * sin(4.0 * long) + 0.05 * sin(t * 20.0),
-    );
-    o.taper(
-        &smooth(&[(-0.44, 0.76), (-0.62 - 0.2 * long, 0.50), end], 4),
-        0.07 * k,
-        0.06 * k,
-        CREAM,
-    );
-    sparkle(&mut o, end, 0.40, t, seed);
-    // the key, turning
-    let wide = cos(d.key);
-    o.rod((-0.55, mid.1), (-0.98, mid.1), 0.07 * k, COAL_HI);
-    for up_ in [-1.0, 1.0] {
-        o.oval(
-            (-1.06, mid.1 + 0.22 * up_ * wide),
-            0.17,
-            0.20 * wide.abs().max(0.25),
-            AMBER_HI,
-        )
-        .metal();
+    // the cape, from its neck
+    let far = d.flies;
+    let wave = |i: f64| 0.12 * (0.4 + far) * sin(t * 17.0 - 1.4 * i);
+    let hem = |x: f64, y: f64, i: f64| {
+        // (it hangs down behind it, or flies out)
+        let hangs = (-0.55 - 0.30 * x, 1.45 - 1.25 * x);
+        let out = (-0.45 - 1.75 * x, 1.60 - 0.55 * x);
+        let p = along(hangs, out, far);
+        (p.0 - 0.10 * y, p.1 + y * lerp(0.25, 0.62, x) + wave(i))
+    };
+    let cape = [
+        (0.10, 1.72),
+        hem(0.30, 0.8, 1.0),
+        hem(0.70, 0.9, 2.0),
+        hem(1.05, 0.8, 3.0),
+        hem(0.90, 0.25, 3.2),
+        hem(1.10, -0.3, 3.6),
+        hem(0.88, -0.7, 3.4),
+        hem(0.95, -1.2, 3.0),
+        hem(0.45, -1.1, 2.0),
+        (0.0, 1.20),
+    ];
+    o.slab(&cape, MOLTEN);
+    for y in [0.25, -0.45] {
+        let fold = [hem(0.10, 0.6 * y, 0.6), hem(0.5, y, 1.8), hem(0.85, y, 3.0)];
+        o.taper(&smooth(&fold, 3), 0.05 * k, 0.03 * k, FOLD).flat();
     }
     // legs and boots
     for (side, tone) in [(PI, mix(LEATHER, INK, 0.35)), (0.0, LEATHER)] {
@@ -790,32 +806,52 @@ fn bombardier(fx: &mut Fx, at: P3, lean: f64, dir: f64, k: f64, d: &Drill, chief
         let boot: Vec<P> = BOOT.iter().map(|p| (foot.0 + p.0, foot.1 + p.1)).collect();
         o.slab(&boot, tone);
     }
-    // the far arm swings, the near one swings or salutes
-    let swing = 0.45 * d.walks * sin(d.step);
-    o.taper(&[(0.1, 1.30), (0.42 - swing, 0.92)], 0.10 * k, 0.09 * k, AMBER_LO);
     // its round body with two stripes
-    o.dot(mid, 0.64 * k, AMBER).metal();
+    o.dot(mid, 0.68 * k, AMBER).metal();
     for (from, to) in [(-0.34, -0.12), (0.14, 0.36)] {
-        o.slab(&belt(mid, 0.62, from, to, 0.5), COAL).flat();
+        o.slab(&belt(mid, 0.66, from, to, 0.5), COAL).flat();
     }
-    if chief {
-        for x in [-0.44, 0.40] {
-            o.oval((x, 1.52), 0.24, 0.12, AMBER_HI).metal();
-        }
-    }
-    let hand = along((0.34 + swing, 0.90), (0.50, 1.72), d.salutes);
-    let elbow = along((0.36 + 0.5 * swing, 1.06), (0.92, 1.24), d.salutes);
-    o.taper(&smooth(&[(0.08, 1.30), elbow, hand], 3), 0.10 * k, 0.09 * k, AMBER_HI);
-    o.dot(hand, 0.14 * k, AMBER_HI);
-    fx.tool(o);
-    shako(
-        fx,
-        Place::facing((at.0, at.1, at.2 + 0.02), lean).scaled(dir * k, k),
-        (0.0, 1.62),
-        k,
-        chief,
-        t,
+    // the fuse, out of the top of its helmet
+    let long = 0.30 + 0.80 * d.fuse;
+    let sways = 0.06 * sin(t * 20.0);
+    let end = (-0.10 - 0.62 * long, 1.98 + 0.62 * long + sways);
+    o.taper(
+        &smooth(&[(0.0, 1.80), (0.06, 2.02 + 0.25 * long), end], 4),
+        0.09 * k,
+        0.08 * k,
+        CREAM,
     );
+    // the crash helmet: cream with an amber stripe over it, and big goggles
+    let c = (0.02, 1.26);
+    let shell: Vec<P> = (0..=14)
+        .map(|i| -0.12 + f64::from(i) * (PI + 0.30) / 14.0)
+        .map(|a| (c.0 + 0.78 * cos(a), c.1 + 0.72 * sin(a)))
+        .collect();
+    o.slab(&shell, INK).flat();
+    let shell: Vec<P> = (0..=14)
+        .map(|i| -0.06 + f64::from(i) * (PI + 0.20) / 14.0)
+        .map(|a| (c.0 + 0.70 * cos(a), c.1 + 0.64 * sin(a)))
+        .collect();
+    o.slab(&shell, CREAM);
+    let stripe: Vec<P> = (1..=9)
+        .map(|i| 0.25 + f64::from(i) * (PI - 0.35) / 10.0)
+        .map(|a| (c.0 + 0.44 * cos(a), c.1 + 0.42 * sin(a)))
+        .collect();
+    o.taper(
+        &smooth(&stripe, 2),
+        0.10 * k,
+        0.10 * k,
+        if chief { MOLTEN } else { AMBER },
+    )
+    .flat();
+    o.rod((-0.62, 1.10), (0.30, 1.10), 0.07 * k, COAL);
+    for (x, r) in [(0.62, 0.20), (0.28, 0.25)] {
+        o.oval((x, 1.12), r, 0.27, INK).flat();
+        o.oval((x, 1.12), 0.72 * r, 0.20, hex(0xd8f0f4)).flat();
+        o.dot((x + 0.05, 1.08 + 0.08 * d.looks), 0.07 * k, INK).flat();
+    }
+    sparkle(&mut o, end, if chief { 0.52 } else { 0.42 }, t, seed);
+    fx.tool(o);
 }
 
 /// The part of a disc round `c`, `r` in radius, between two parallel lines `from` and `to` from its middle, turned by
@@ -836,42 +872,40 @@ fn belt(c: P, r: f64, from: f64, to: f64, turned: f64) -> Vec<P> {
     ]
 }
 
-/// A shako on the page `place`, its brim at `foot`: black, banded with brass, a plume (two on the `chief`'s).
-fn shako(fx: &mut Fx, place: Place, foot: P, k: f64, chief: bool, t: f64) {
+/// The cape of the bomb `bomb` on its own, `b` beats after it went off: thrown up by the blast, it sails down, to and fro, and
+/// comes down over the boots, as if somebody were in it.
+fn cape_sails(fx: &mut Fx, s: &Strike, bomb: &Bomb, b: f64) {
+    let (k, d) = (bomb.k, bomb.dir);
+    let up_ = eo(seg(b, 0.0, 0.28));
+    let down = eio(seg(b, 0.28, CAPE_SAILS));
+    let swing = TAU * 1.5 * seg(b, 0.28, CAPE_SAILS);
+    let calm = up_ * (1.0 - seg(b, 0.86 * CAPE_SAILS, CAPE_SAILS));
+    let p = (
+        bomb.feet.0 - 1.5 * d * sin(swing) * calm,
+        bomb.feet.1 - 3.4 * up_ * (1.0 - down) - 0.45 * calm * cos(2.0 * swing).abs(),
+    );
+    let tilt = -0.42 * d * cos(swing) * calm;
+    let place = Place::facing(up(p, MID + 0.6 + 1.6 * up_ * (1.0 - down)), tilt).scaled(d * k, k);
+    // full of air it spreads, its hem waving
+    let own = |i: usize| {
+        let p = CAPE[i];
+        let low = 1.0 - seg(p.1, 0.4, 2.0);
+        (
+            p.0 * (1.0 + 0.22 * calm * low),
+            p.1 + 0.14 * calm * low * sin(s.t * 13.0 + 1.3 * i as f64),
+        )
+    };
     let mut o = Tool::new(place);
-    let own = |p: P| (foot.0 + p.0, foot.1 + p.1);
-    let sway = 0.08 * sin(t * 11.0);
-    for (i, back) in [0.0, 0.42].into_iter().enumerate().take(if chief { 2 } else { 1 }) {
-        let plume = [
-            own((0.06 - back, 0.80)),
-            own((0.04 - back + sway, 1.25)),
-            own((-0.22 - back + 2.0 * sway, 1.55)),
-            own((-0.66 - back + 3.0 * sway, 1.46)),
-        ];
-        o.taper(
-            &smooth(&plume, 4),
-            0.13 * k,
-            0.17 * k,
-            if i == 0 { CREAM } else { MOLTEN },
-        );
+    let pts: Vec<P> = (0..CAPE.len()).map(own).collect();
+    o.slab(&pts, MOLTEN);
+    for fold in &FOLDS {
+        o.taper(fold, 0.04 * k, 0.07 * k, FOLD).flat();
     }
-    let hat: Vec<P> = SHAKO.iter().map(|&p| own(p)).collect();
-    o.slab(&hat, COAL);
-    o.slab(
-        &[
-            own((-0.49, 0.66)),
-            own((-0.51, 0.86)),
-            own((0.47, 0.86)),
-            own((0.45, 0.66)),
-        ],
-        AMBER,
-    )
-    .metal();
-    o.dot(own((0.06, 0.38)), 0.15 * k, AMBER_HI).metal();
+    o.rod(COLLAR[0], COLLAR[1], 0.13 * k, CREAM);
     fx.tool(o);
 }
 
-/// A bomb that has gone off: the star, its cogs, its shako high in the air and down again on its boots, which smoke.
+/// A bomb that has gone off: the star, its cogs, its cape high in the air and slowly down again on its boots, which smoke.
 fn blown(fx: &mut Fx, s: &Strike, bomb: &Bomb) {
     let (age, b) = (s.since(bomb.lands), s.b - bomb.lands);
     let body = (bomb.feet.0, bomb.feet.1 - 1.02 * bomb.k);
@@ -893,16 +927,8 @@ fn blown(fx: &mut Fx, s: &Strike, bomb: &Bomb) {
         AMBER,
         seed + 1,
     );
-    if b < HAT_FLIES {
-        let u = seg(b, 0.0, HAT_FLIES);
-        let from = (body.0, body.1 - 0.6 * bomb.k);
-        let to = (bomb.feet.0, bomb.feet.1 - 0.60 * bomb.k);
-        let p = along(from, to, u);
-        let high = 4.0 * u * (1.0 - u);
-        let turned = bomb.dir * (0.12 - 2.0 * TAU * u);
-        let place =
-            Place::facing(up((p.0, p.1 - 2.6 * high), MID + 3.0 * high), turned).scaled(bomb.dir * bomb.k, bomb.k);
-        shako(fx, place, (0.0, -0.4), bomb.k, bomb.i == 2, s.t);
+    if b < CAPE_SAILS {
+        cape_sails(fx, s, bomb, b);
     }
     // the boots smoke
     for j in 0..2u64 {
@@ -926,7 +952,7 @@ fn painted(pen: &mut Pen, pts: &[P], col: Col, a: f64) {
 }
 
 /// The mark: the prints of the boots all the way from the ball that sent them, three burnt stars, and three pairs of boots
-/// that stand there with a shako on top.
+/// that stand there with a cape over them.
 fn boots(fx: &mut Fx, s: &Strike) {
     let all = bombs(s);
     if let Some(first) = all.first() {
@@ -969,21 +995,15 @@ fn boots(fx: &mut Fx, s: &Strike) {
                 [(x - 0.19, 0.05), (x + 0.48, 0.05)].map(|p| (bomb.feet.0 + dir * k * p.0, bomb.feet.1 - k * p.1));
             pen.line(sole[0], sole[1], 0.10 * k, INK, 1.0);
         }
-        if b >= HAT_FLIES {
-            let sits = 0.12 * dir;
-            let own = |p: P| off((bomb.feet.0, bomb.feet.1 - 0.62 * k), sits, dir * k * p.0, -k * p.1);
-            let plume: Vec<P> = [(0.06, 0.80), (0.0, 1.22), (-0.26, 1.42), (-0.62, 1.28)]
-                .map(own)
-                .to_vec();
-            pen.stroke(&smooth(&plume, 4), 0.20 * k, 0.24 * k, INK, 1.0);
-            pen.stroke(&smooth(&plume, 4), 0.11 * k, 0.15 * k, CREAM, 1.0);
-            painted(&mut pen, &SHAKO.map(own), COAL, 1.0);
-            pen.poly(
-                &[(-0.49, 0.66), (-0.50, 0.82), (0.45, 0.82), (0.44, 0.66)].map(own),
-                AMBER,
-                1.0,
-            );
-            pen.disc(own((0.06, 0.38)), 0.14 * k, AMBER_HI, 1.0);
+        if b >= CAPE_SAILS {
+            let own = |p: P| (bomb.feet.0 + dir * k * p.0, bomb.feet.1 - k * p.1);
+            painted(&mut pen, &CAPE.map(own), MOLTEN, 1.0);
+            for fold in &FOLDS {
+                pen.stroke(&fold.map(own), 0.08 * k, 0.14 * k, FOLD, 1.0);
+            }
+            let collar = COLLAR.map(own);
+            pen.line(collar[0], collar[1], 0.36 * k, INK, 1.0)
+                .line(collar[0], collar[1], 0.24 * k, CREAM, 1.0);
         }
     }
 }
