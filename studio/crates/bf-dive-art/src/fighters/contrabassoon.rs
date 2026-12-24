@@ -82,67 +82,24 @@ fn block(tool: &mut Tool, page: Place, pts: &[(f64, f64)], thick: f64, [dark, co
     tool.side(&top, col);
 }
 
-/// A flat brass ring round a pipe, from `p` to `q` along it: the pipe is `inner` in radius and the ring `r`.
-fn collar(fx: &mut Fx, p: P3, q: P3, inner: f64, r: f64) {
-    let [dark, col, light]: Tones = [[168.0, 104.0, 30.0], BRASS, [252.0, 212.0, 108.0]];
-    let flat = |v: P3| (v.0, (v.2 - v.1) * std::f64::consts::FRAC_1_SQRT_2);
-    let axis = (q.0 - p.0, q.1 - p.1, q.2 - p.2);
-    let page = Place::axis(p, axis);
-    // (round the axis: the page's upright, and what is square to both)
-    let long = |v: P3| (v.0 * v.0 + v.1 * v.1 + v.2 * v.2).sqrt().max(1e-9);
-    let cross = |a: P3, b: P3| (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0);
-    let (a, u) = (page.x, page.y);
-    let w = cross(a, u);
-    let (lu, lw) = (long(u), long(w));
-    let disc = |c: P3, r: f64| -> Vec<P3> {
-        (0..14)
-            .map(|i| {
-                let (x, y) = polar((0.0, 0.0), f64::from(i) * dmath::TAU / 14.0, r);
-                let (x, y) = (x / lu, y / lw);
-                (
-                    c.0 + x * u.0 + y * w.0,
-                    c.1 + x * u.1 + y * w.1,
-                    c.2 + x * u.2 + y * w.2,
-                )
-            })
-            .collect()
-    };
-    let (one, two) = (disc(p, r), disc(q, r));
-    // its outline: the line round both faces, as they are seen
-    let mut all: Vec<P3> = one.iter().chain(&two).copied().collect();
-    all.sort_by(|a, b| {
-        flat(*a)
-            .0
-            .total_cmp(&flat(*b).0)
-            .then(flat(*a).1.total_cmp(&flat(*b).1))
-    });
-    let turns = |o: P3, a: P3, b: P3| {
-        let (o, a, b) = (flat(o), flat(a), flat(b));
-        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
-    };
-    let half = |pts: &mut dyn Iterator<Item = P3>| -> Vec<P3> {
-        let mut line: Vec<P3> = Vec::new();
-        for v in pts {
-            while line.len() > 1 && turns(line[line.len() - 2], line[line.len() - 1], v) <= 1e-6 {
-                line.pop();
-            }
-            line.push(v);
-        }
-        line.pop();
-        line
-    };
-    let mut round = half(&mut all.iter().copied());
-    round.extend(half(&mut all.iter().rev().copied()));
-    let mut t = Tool::new(Place::facing(between(p, q, 0.5), 0.0));
-    t.side(&round, col);
-    if (axis.1 + axis.2).abs() > 0.3 * long(axis) {
-        // the face that looks at us, and the pipe that comes out of it
-        let near = if axis.1 + axis.2 > 0.0 { q } else { p };
-        t.side(&disc(near, r), light).side(&disc(near, inner), COPPER[1]);
-    } else {
-        let low: Vec<P3> = round.iter().map(|v| (v.0, v.1, v.2.min(p.2 - 0.3 * r))).collect();
-        t.side(&low, dark);
-    }
+/// A brass sleeve round a pipe, from `p` to `q` along it, `r` thick: a band across it as it is seen.
+fn sleeve(fx: &mut Fx, p: P3, q: P3, r: f64) {
+    let (x, y) = seen(p, q);
+    let long = 0.5 * dmath::hypot(x, y);
+    let mut t = Tool::new(Place::facing(behind(between(p, q, 0.5), -3.0), -dmath::atan2(y, x)));
+    t.slab(
+        &[
+            (-long, -r + 2.0),
+            (-long + 2.0, -r),
+            (long - 2.0, -r),
+            (long, -r + 2.0),
+            (long, r - 2.0),
+            (long - 2.0, r),
+            (-long + 2.0, r),
+            (-long, r - 2.0),
+        ],
+        [246.0, 190.0, 78.0],
+    );
     fx.tool(t);
 }
 
@@ -360,7 +317,13 @@ fn wrench(fx: &mut Fx, at: P3, way: f64, open: f64, size: f64) {
         (-20.0, 104.0),
         (-20.0, 60.0),
     ]);
-    let shank = slid(&[(-40.0, 64.0), (70.0, 64.0), (70.0, 98.0), (-40.0, 98.0)]);
+    // (it reaches from the hook into the heel, however far that is open: they are one thing)
+    let shank: &[(f64, f64)] = &[
+        (-40.0 - 40.0 * open, 64.0),
+        (80.0, 64.0),
+        (80.0, 98.0),
+        (-40.0 - 40.0 * open, 98.0),
+    ];
     let nut: &[(f64, f64)] = &[(18.0, 52.0), (44.0, 52.0), (44.0, 110.0), (18.0, 110.0)];
     let bar = |tool: &mut Tool, h: f64, p: (f64, f64), q: (f64, f64), wide: f64, col: V3| {
         let long = dist(p, q).max(1.0);
@@ -391,11 +354,19 @@ fn wrench(fx: &mut Fx, at: P3, way: f64, open: f64, size: f64) {
     let mut parts: Vec<(&[(f64, f64)], f64, Tones)> = vec![
         (heel, 6.0, STEEL),
         (&hook, 6.0, STEEL),
-        (&shank, 0.0, [STEEL[0], STEEL[2], STEEL[2]]),
+        (shank, 0.0, [STEEL[0], STEEL[2], STEEL[2]]),
         (nut, 9.0, [[120.0, 78.0, 20.0], BRASS, GOLD]),
     ];
     let far = |pts: &[(f64, f64)]| pts.iter().map(|&p| page(0.0).point(p).1).sum::<f64>() / pts.len() as f64;
-    parts.sort_by(|a, b| far(a.0).total_cmp(&far(b.0)));
+    // (the nut goes round the shank: it always comes right after it)
+    let key = |pts: &[(f64, f64)]| {
+        if std::ptr::eq(pts, nut) {
+            far(shank) + 0.01
+        } else {
+            far(pts)
+        }
+    };
+    parts.sort_by(|a, b| key(a.0).total_cmp(&key(b.0)));
     let mut tool = Tool::new(page(0.0).moved(up((at.0, at.1 - 24.0), at.2)));
     for (pts, h, tones) in parts {
         block(&mut tool, page(h), pts, 22.0 * size, tones);
@@ -1057,58 +1028,98 @@ const CLACKS: f64 = 0.25;
 /// How long a bulge runs through the pipe.
 const RUNS: f64 = 0.5;
 
-/// The corners of the pipe between two bells, `a` and `b`: along the longer way of the two in three pieces, with far too many turns
-/// aside, up and down. For one alone it goes round to its own side.
-fn plumbing(a: P3, b: P3) -> Vec<P3> {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    if dx.abs().max(dy.abs()) < 1.0 {
-        let at = |x: f64, y: f64, h: f64| (a.0 + x, a.1 + y, a.2 + h);
-        return vec![
-            a,
-            at(0.0, 0.0, 42.0),
-            at(0.0, -54.0, 42.0),
-            at(-80.0, -54.0, 42.0),
-            at(-80.0, -54.0, 108.0),
-            at(82.0, -54.0, 108.0),
-            at(82.0, -54.0, 40.0),
-            at(82.0, 40.0, 40.0),
-            at(82.0, 40.0, -44.0),
-            at(82.0, 0.0, -44.0),
-            at(40.0, 0.0, -44.0),
-        ];
-    }
-    let high = a.2.max(b.2);
-    let point = |along: f64, across: f64, aside: f64, h: f64| {
-        if dx.abs() >= dy.abs() {
-            // (to the back first: before the ball it would hide what is in there)
-            (a.0 + along * dx, a.1 + across * dy - aside, high + h)
-        } else {
-            (a.0 + across * dx + aside, a.1 + along * dy, high + h)
-        }
+/// The way from `p` to `q` as it is seen: to the right, and up the picture.
+fn seen(p: P3, q: P3) -> (f64, f64) {
+    (q.0 - p.0, std::f64::consts::FRAC_1_SQRT_2 * ((q.2 - p.2) - (q.1 - p.1)))
+}
+
+/// How long that is.
+fn span(p: P3, q: P3) -> f64 {
+    let (x, y) = seen(p, q);
+    dmath::hypot(x, y)
+}
+
+/// The corners of the pipe between two bells, `a` and `b`, and which of its pieces has the red wheel. As it is seen each piece goes
+/// level or straight up or down, with more corners than it needs. It goes up and down between the columns, and level between
+/// the rows, where it hides nobody. For one alone it goes round to its own side.
+fn plumbing(s: &Scene, a: P3, b: P3) -> (Vec<P3>, usize) {
+    /// How high over a bell it goes aside, and how much higher it is in its middle.
+    const UP: f64 = 18.0;
+    const STEP: f64 = 56.0;
+    /// From one row to the next, as it is seen.
+    const ROW: f64 = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
+    // how high the pipe may go over `p` under the ribbon with the move's name
+    let room = |p: P3| std::f64::consts::FRAC_1_SQRT_2 * (headroom(s, p) - p.2) - PIPE.1 - 10.0;
+    let (x, y) = seen(a, b);
+    // a point of the picture with `a` in its middle, as far from the front as `u` of the way to `b`, and `deep` behind that
+    let put = |(px, py): (f64, f64), u: f64, deep: f64| {
+        let back = u * (b.1 - a.1) - deep;
+        (a.0 + px, a.1 + back, a.2 + py * std::f64::consts::SQRT_2 + back)
     };
-    vec![
+    let at = |p: (f64, f64), u: f64| put(p, u, 12.0);
+    // (aside it goes to where the stage is)
+    let aside = if a.0 > 0.5 * (s.geo.x0 + s.geo.x1()) { -1.0 } else { 1.0 };
+    if dist((a.0, a.1), (b.0, b.1)) < 1.0 {
+        let round = [
+            (-48.0, UP),
+            (-48.0, UP + STEP),
+            (70.0, UP + STEP),
+            (70.0, -34.0),
+            (37.0, -34.0),
+        ];
+        let tight = [(70.0, UP), (70.0, -34.0), (37.0, -34.0)];
+        let high = room(a) > UP + STEP;
+        let corners: &[(f64, f64)] = if high { &round } else { &tight };
+        let way = [a, at((0.0, UP), 0.0)]
+            .into_iter()
+            .chain(corners.iter().map(|&(x, y)| at((aside * x, y), 0.0)));
+        return (way.collect(), if high { 3 } else { 2 });
+    }
+    let end = y + UP;
+    let same = (y / ROW).abs() < 0.5;
+    if x.abs() < 150.0 && !(same && x.abs() > 50.0) {
+        // next to each other in two rows, or one behind the other
+        let out = if x.abs() < 50.0 { 52.0 * aside } else { 0.5 * x };
+        let way = [((0.0, UP), 0.0), ((out, UP), 0.0), ((out, end), 1.0), ((x, end), 1.0)];
+        let way = [a].into_iter().chain(way.map(|(p, u)| at(p, u))).chain([b]);
+        return (way.collect(), 2);
+    }
+    let (low, high) = (UP.min(end), UP.max(end));
+    let (mid, deep) = if high - low > 1.5 * ROW {
+        // (half way up)
+        let rows = ((high - low) / ROW).round();
+        (low + STEP + ROW * (0.5 * (rows - 1.0)).floor(), 12.0)
+    } else if room(a) > high + STEP && room(b) > high - y + STEP {
+        // over everybody's heads
+        (high + STEP, 12.0)
+    } else {
+        // in the back row there is no room for that: down, and behind whoever stands between them
+        (low - STEP, 60.0)
+    };
+    let next = same && x.abs() < 150.0;
+    let (one, two) = if next {
+        (0.32 * x, 0.68 * x)
+    } else {
+        (50.0 * x.signum(), x - 50.0 * x.signum())
+    };
+    let way = vec![
         a,
-        point(0.0, 0.0, 0.0, 44.0),
-        point(0.0, 0.0, 58.0, 44.0),
-        point(0.3, 0.0, 58.0, 44.0),
-        point(0.3, 0.0, 58.0, 108.0),
-        point(0.3, 0.4, -52.0, 108.0),
-        point(0.7, 0.4, -52.0, 108.0),
-        point(0.7, 0.4, -52.0, 38.0),
-        point(0.7, 0.75, 44.0, 38.0),
-        point(1.0, 0.75, 44.0, 38.0),
-        point(1.0, 0.75, 44.0, 92.0),
-        point(1.0, 1.0, 0.0, 92.0),
+        at((0.0, UP), 0.0),
+        put((one, UP), one / x, deep),
+        put((one, mid), one / x, deep),
+        put((two, mid), two / x, deep),
+        put((two, end), two / x, deep),
+        at((x, end), 1.0),
         b,
-    ]
+    ];
+    (way, if next { 3 } else { 2 })
 }
 
 /// The point `u` (0 to 1) of the way along the pipe.
 fn in_pipe(way: &[P3], u: f64) -> P3 {
-    let long = |w: &[P3]| (w[0].0 - w[1].0).abs() + (w[0].1 - w[1].1).abs() + (w[0].2 - w[1].2).abs();
-    let mut left = u.clamp(0.0, 1.0) * way.windows(2).map(long).sum::<f64>();
+    let mut left = u.clamp(0.0, 1.0) * way.windows(2).map(|w| span(w[0], w[1])).sum::<f64>();
     for w in way.windows(2) {
-        let l = long(w);
+        let l = span(w[0], w[1]);
         if left <= l {
             return between(w[0], w[1], left / l.max(1e-9));
         }
@@ -1120,23 +1131,16 @@ fn in_pipe(way: &[P3], u: f64) -> P3 {
 /// How a piece of the pipe is off its place: moved, and how much of its thickness there is.
 type Off = (P3, f64);
 
-/// Draws the pipe along `way`, each piece moved as `off` says, with its valve; `bulges` run in it, each at so much of its way.
+/// Draws the pipe along its way, each piece moved as `off` says, with its valve; `bulges` run in it, each at so much of its way.
 /// `turned`: how often the red wheel has been turned.
-fn draw_pipe(fx: &mut Fx, way: &[P3], off: impl Fn(usize) -> Off, bulges: &[f64], turned: f64) {
+fn draw_pipe(fx: &mut Fx, (way, valve): &(Vec<P3>, usize), off: impl Fn(usize) -> Off, bulges: &[f64], turned: f64) {
     let fat = |p: P3| -> f64 {
-        let near = bulges.iter().map(|&u| {
-            let q = in_pipe(way, u);
-            let far = (p.0 - q.0).abs() + (p.1 - q.1).abs() + (p.2 - q.2).abs();
-            bump(seg(far, -70.0, 70.0))
-        });
+        let near = bulges.iter().map(|&u| bump(seg(span(p, in_pipe(way, u)), -64.0, 64.0)));
         17.0 * near.fold(0.0, f64::max)
     };
     let steps = if bulges.is_empty() { 1 } else { 4 };
     // so far from `p` toward `q`
-    let toward = |p: P3, q: P3, far: f64| {
-        let long = (p.0 - q.0).abs() + (p.1 - q.1).abs() + (p.2 - q.2).abs();
-        between(p, q, (far / long.max(1.0)).min(0.5))
-    };
+    let toward = |p: P3, q: P3, far: f64| between(p, q, (far / span(p, q).max(1.0)).min(0.5));
     let n = way.len() - 1;
     for i in 0..n {
         let (by, k) = off(i);
@@ -1156,17 +1160,27 @@ fn draw_pipe(fx: &mut Fx, way: &[P3], off: impl Fn(usize) -> Off, bulges: &[f64]
         }
         let pts: Vec<(P3, f64)> = pts.into_iter().map(|p| (moved(p, by), k * (PIPE.0 + fat(p)))).collect();
         fx.pipe(&pts, COPPER[1], 0.3);
-        for (at, on) in [(from, to), (to, from)] {
-            let ring = [toward(at, on, 0.0), toward(at, on, 11.0)].map(|p| moved(p, by));
-            collar(fx, ring[0], ring[1], k * (PIPE.0 + fat(at)), k * (PIPE.1 + fat(at)));
+        // a sleeve where it begins, over the end of the piece before it, and one before its bend if there is room; the two
+        // on the bells are wider
+        let free = span(from, to);
+        for (at, on, last) in [(from, to, i == 0), (to, from, i + 1 == n)] {
+            if at == to && !last && free < 30.0 {
+                continue;
+            }
+            let ring = [between(at, on, -4.0 / free.max(8.0)), toward(at, on, 7.0)].map(|p| moved(p, by));
+            sleeve(
+                fx,
+                ring[0],
+                ring[1],
+                k * (PIPE.1 + fat(at) + if last { 4.0 } else { 0.0 }),
+            );
         }
     }
-    // the red wheel in its middle
-    let i = way.len() / 2 - 1;
-    let (by, k) = off(i);
-    if k > 0.9 {
-        let mid = moved(between(way[i], way[i + 1], 0.5), by);
-        red_wheel(fx, behind(mid, -18.0), turned, 1.0);
+    // the red wheel
+    let (by, k) = off(*valve);
+    if k > 0.3 {
+        let mid = moved(between(way[*valve], way[valve + 1], 0.5), by);
+        red_wheel(fx, behind(mid, -18.0), turned, 0.86 * k);
     }
 }
 
@@ -1247,8 +1261,8 @@ fn wheel(b: f64) -> f64 {
 fn pipe_dream(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(t) = p.told("builds") else { return };
     let [foe, other] = t.who[..] else { return };
-    let way = plumbing(s.top(foe), s.top(other));
-    let n = way.len() - 1;
+    let way = plumbing(s, s.top(foe), s.top(other));
+    let n = way.0.len() - 1;
     // (the last one is there before the wheel turns)
     let each = CLACKS * 9.0 / n as f64;
     let clack = |i: usize| -3.0 + each * i as f64;
@@ -1262,7 +1276,7 @@ fn pipe_dream(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let u = seg(b, -0.55, 0.0);
         let bulges = [0.5 - 0.5 * u, 0.5 + 0.5 * u];
         draw_pipe(fx, &way, off, if u > 0.0 { &bulges } else { &[] }, wheel(b));
-        for (i, &at) in way.iter().skip(1).enumerate() {
+        for (i, &at) in way.0.iter().skip(1).enumerate() {
             let age = (b - clack(i)) * s.beat;
             fx.star(behind(at, -14.0), 26.0, GOLD, age, u64::from(p.sn) + i as u64);
         }
@@ -1294,26 +1308,26 @@ fn turns_the_wheel(p: &Played, b: f64, who: usize) -> Body {
 }
 
 /// The pieces drop to the boards, `b` beats after the pipe was gone.
-fn falls_apart(fx: &mut Fx, way: &[P3], b: f64, seed: u32) {
+fn falls_apart(fx: &mut Fx, pipe: &(Vec<P3>, usize), b: f64, seed: u32) {
     if !(0.0..1.3).contains(&b) {
         return;
     }
     let off = |i: usize| {
         let d = |k: u64| dice(seed, 830 + 10 * i as u64 + k);
         let u = seg(b, 0.1 * d(1), 0.55 + 0.1 * d(1));
-        let low = way[i].2.min(way[i + 1].2) - 12.0;
+        let low = pipe.0[i].2.min(pipe.0[i + 1].2) - 12.0;
         let (x, y) = polar((0.0, 0.0), d(2) * dmath::TAU, 60.0 * b.min(1.0) * d(3));
         let bounce = 20.0 * hop(b, 0.65, 0.95);
         ((x, y, bounce - low * u * u), 1.0 - seg(b, 0.95, 1.3))
     };
-    draw_pipe(fx, way, off, &[], 1.5 + 0.8 * b);
+    draw_pipe(fx, pipe, off, &[], 1.5 + 0.8 * b);
 }
 
 /// The pipe between the two: a hit on one runs through it and bursts out of the other. As one of them moves it comes apart, and
 /// clacks together again behind.
 fn pipe(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let [one, two] = it.came.who[..] else { return };
-    let way = plumbing(s.top(one), s.top(two));
+    let way = plumbing(s, s.top(one), s.top(two));
     for (i, t) in it.all("bulge").enumerate() {
         gush(
             fx,
