@@ -1,8 +1,11 @@
 //! Harp, the harp seal: A round, vain seal with a glass ball on its nose: it does circus tricks, and everything that comes out of its ice bites.
 
 use super::prelude::*;
-use super::sousaphone::facets::Pose;
+use super::sousaphone::facets::{Cut, Pose};
+use letter::{PAPER, WAX, letter, splat};
 use seal::{Face, Pup, Seal, fish};
+
+mod letter;
 
 #[allow(dead_code)]
 mod orca;
@@ -22,7 +25,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => glissando(fx, s, p, b),
         Slot::Lv2 => harp_seal(fx, s, p, b),
-        Slot::Lv3 => {}
+        Slot::Lv3 => sealed(fx, s, p, b),
         Slot::Low => {}
     }
 }
@@ -31,6 +34,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => thrown_up(s, p, b, who),
         Slot::Lv2 if who == p.who => Body::up(calls(s, p, b).lifts),
+        Slot::Lv3 => folded(s, p, b, who),
         _ => Body::SAME,
     }
 }
@@ -39,6 +43,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "ice" => icy(fx, s, it, b),
         "pup" => pup(fx, s, it, b),
+        "letter" => posted(fx, s, it, b),
         _ => {}
     }
 }
@@ -47,6 +52,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "ice" => slipping(it, b, who),
         "pup" => stroking(s, it, b, who),
+        "letter" if it.came.who.contains(&who) => in_the_letter(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -799,6 +805,367 @@ fn stroking(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     Body {
         by: (to.0 + hangs * 7.0 * wave(4.0 * b), to.1, 0.0),
         roll: k * 11.0 * rubs + hangs * 13.0 * wave(2.0 * b),
+        ..Body::SAME
+    }
+}
+
+// ---- SEALED
+
+/// When the four flaps fold over: the back one, both sides, and the front one.
+const FOLDS: [(f64, &[usize]); 3] = [(-3.0, &[3]), (-2.0, &[0, 2]), (-1.0, &[1])];
+/// How long a flap is, and how far it goes over before it is pressed down.
+const FLAP: f64 = 93.0;
+const LEANS: f64 = 1.98;
+/// When the seal jumps, and when it hops off the letter again.
+const LEAPS: f64 = -0.85;
+const OFF: f64 = 0.22;
+
+/// The envelope that is folded in this move: on which square, and round whom.
+fn envelope(s: &Scene, p: &Played) -> Option<((f64, f64), usize)> {
+    let t = p.told("envelope")?;
+    Some((s.at(*t.sq.first()?), *t.who.first()?))
+}
+
+/// The seal at beat `b`: with its ball until it jumps, on the wax on the big beat, and into its ice beside it.
+fn flops(s: &Scene, p: &Played, b: f64, on: (f64, f64)) -> Host {
+    let to = angle(s.at(p.at), on);
+    let (calm, out) = calm(p, b.min(0.0), 9.0);
+    if b < LEAPS {
+        let k = eo(seg(b, LEAPS - 0.35, LEAPS - 0.05));
+        let crouches = Seal {
+            rise: calm.rise - 0.35 * k,
+            nose: calm.nose - 0.3 * k,
+            ..calm
+        };
+        return Host::new(s, p, looks(s, p, b, on), crouches, out);
+    }
+    let from = Host::new(s, p, looks(s, p, LEAPS, on), calm, 1.0);
+    let o = from.pose.at((0.0, 0.0, 0.0));
+    let flat = Seal {
+        rise: 0.05,
+        nose: 0.35,
+        tail: 0.55,
+        arms: 1.0,
+        ..Seal::SLIDES
+    };
+    let side = if dmath::cos(to).abs() < 0.3 {
+        from_the_side(to)
+    } else {
+        to
+    };
+    if b < 0.0 {
+        // (a high leap, all its flippers out)
+        let u = seg(b, LEAPS, 0.0);
+        let throw = Throw::new(up((o.0, o.1), 0.0), up(on, 46.0), 170.0).in_view(s, 60.0);
+        let way = turned(looks(s, p, LEAPS, on), side, eo(u));
+        let pose = Pose::new(throw.at(u), way, SIZE).nosed(lerp(0.75, -0.12, u));
+        return Host {
+            pose,
+            seal: from.seal.to(flat, eo(seg(u, 0.0, 0.3))),
+            ..from
+        };
+    }
+    // (it lies there pressed flat for a moment, hops off, and is gone through the ice)
+    let ground = beside(s, on, to + dmath::PI);
+    let hop = seg(b, OFF - 0.12, OFF + 0.3);
+    let dives = ei(seg(b, OFF + 0.3, OFF + 0.72));
+    let pressed = 1.0 - 0.45 * (1.0 - spring(seg(b, 0.0, 0.34)));
+    let at = Throw::new(up(on, 24.0), up(ground, 0.0), 46.0).at(hop);
+    let way = turned(side, angle(on, ground), eo(hop));
+    Host {
+        pose: Pose::new(at, way, SIZE)
+            .pressed(pressed)
+            .raised(-150.0 * dives)
+            .nosed(-1.1 * dives),
+        seal: flat.to(
+            Seal {
+                glad: true,
+                ..Seal::SLIDES
+            },
+            hop,
+        ),
+        out: 1.0 - dives,
+        ..from
+    }
+}
+
+/// A place on the floor beside `q`, toward `way` if there is one.
+fn beside(s: &Scene, q: (f64, f64), way: f64) -> (f64, f64) {
+    let ways = [0.0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, dmath::PI];
+    let all = ways.iter().map(|w| polar(q, way + w, 118.0));
+    all.clone().find(|&p| s.geo.holds(p)).unwrap_or(q)
+}
+
+/// One flap of the envelope round `on`, a piece of the floor beside it, `by` folded over; or paper, where there is no floor.
+fn flap(fx: &mut Fx, s: &Scene, on: (f64, f64), i: usize, by: f64) {
+    let way = i as f64 * dmath::PI / 2.0;
+    let edge = polar(on, way, Geo::SQ / 2.0);
+    let side = |d: f64| polar(edge, way + dmath::PI / 2.0, d);
+    let (a, z, tip) = (side(-49.0), side(49.0), polar(edge, way, FLAP));
+    if s.geo.holds(polar(edge, way, 20.0)) {
+        let there = 1.0 - seg(by, 0.0, 0.05);
+        if there < 1.0 {
+            let mut pen = fx.floor();
+            pen.poly(&[a, z, tip], INK, 1.0);
+            let inner = [a, z, tip].map(|p| along(p, polar(edge, way, 0.33 * FLAP), 0.12));
+            pen.poly(&inner, [72.0, 52.0, 58.0], 1.0);
+        }
+        Plate::cut(s, &[a, z, tip])
+            .hinged(up(edge, 0.0), way, by)
+            .thick(7.0)
+            .lined(PAPER.1)
+            .draw(fx);
+    } else if by > 0.02 {
+        let pose = Pose::new(up(edge, 0.0), way, 1.0).nosed(by);
+        let mut cut = Cut::new();
+        cut.part(5.0)
+            .sheet(&pose, &[(0.0, -49.0, 0.0), (FLAP, 0.0, 0.0), (0.0, 49.0, 0.0)], PAPER);
+        cut.draw(fx, pose.at((0.4 * FLAP, 0.0, 0.0)), None);
+    }
+}
+
+fn sealed(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some((on, foe)) = envelope(s, p) else { return };
+    let (foot, seed) = (s.foot(p.who), p.sn);
+    surfaces(fx, s, s.at(p.from), b, COMES, seed);
+    // the floor folds over the enemy, flap by flap
+    if b < 0.0 {
+        let pressed = ei(seg(b, -0.1, 0.0));
+        for (at, flaps) in FOLDS.into_iter().filter(|f| b > f.0 - 0.05) {
+            let over = spring(seg(b, at - 0.05, at + 0.75));
+            for &i in flaps {
+                flap(fx, s, on, i, lerp(LEANS * over, 3.0, pressed));
+            }
+        }
+    }
+    for (at, flaps) in FOLDS {
+        let Some(u) = after(b, at + 0.3, 0.6) else { continue };
+        for &i in flaps {
+            let edge = polar(on, i as f64 * dmath::PI / 2.0, 50.0);
+            fx.dust(edge, 56.0, u, u64::from(seed) + i as u64);
+        }
+    }
+    // a blob of wax falls on its tip
+    let blob = seg(b, -0.62, -0.3);
+    if blob > 0.0 && b < 0.0 {
+        let (h, big) = (
+            lerp(230.0, 86.0, ei(blob)),
+            if blob < 1.0 { 0.7 } else { spring(seg(b, -0.3, -0.05)) },
+        );
+        let mut t = Tool::sized(Place::facing((on.0, on.1 + 6.0, h + 6.0), 0.0), big);
+        t.oval((0.0, 0.0), 24.0, lerp(30.0, 15.0, seg(b, -0.34, -0.26)), WAX[1]);
+        t.oval((-7.0, 4.0), 8.0, 5.0, WAX[2]).flat();
+        fx.tool(t);
+    }
+    // the seal
+    let host = flops(s, p, b, on);
+    let o = host.pose.at((0.0, 0.0, 0.0));
+    if b < LEAPS {
+        host.draw(fx, foot);
+    } else {
+        if b >= 0.0 {
+            hole(
+                fx,
+                s,
+                beside(s, on, angle(s.at(p.at), on) + dmath::PI),
+                50.0,
+                there(b, OFF, OFF + 1.1, 0.2),
+                seed + 4,
+            );
+        }
+        host.seal.draw(fx, &host.pose, moved(o, (0.0, 40.0, 40.0)), Some(0.0));
+    }
+    if let Some(u) = after(b, OFF + 0.45, 0.7) {
+        let at = beside(s, on, angle(s.at(p.at), on) + dmath::PI);
+        fx.splash(up(at, 6.0), u * 0.7 * s.beat, 0.45, 11, 260.0, ICE, u64::from(seed) + 5);
+    }
+    if let Some(u) = after(b, LEAPS, 0.5) {
+        fx.dust(foot, 60.0, u, u64::from(seed) + 6);
+    }
+    // SPLAT
+    if let Some(u) = after(b, 0.0, 1.0) {
+        let (at, age) = (up(on, 30.0), b * s.beat);
+        fx.blow(behind(at, 18.0), None, WAX[1], 1.5, age, seed.into());
+        fx.splash(at, age, 0.6, 18, 400.0, WAX[1], u64::from(seed) + 7);
+        let wax = lerp(0.8, 1.0, spring(seg(b, 0.0, 0.2))) * (1.0 - ei(seg(b, 0.22, 0.42)));
+        splat(
+            fx,
+            up(on, 20.0),
+            128.0 * wax,
+            seed,
+            moved(up(on, 0.0), (0.0, 26.0, 26.0)),
+        );
+        fx.shock(on, 140.0, seg(u, 0.0, 0.5), WAX[2]);
+        if p.told("letter").is_none() && u < 0.5 {
+            // (whoever was in it is out of the fight, and out of it)
+            scraps(fx, up(on, 40.0), 2.0 * u, seed);
+        }
+    }
+    let _ = foe;
+}
+
+/// Scraps of paper that burst out of `at`.
+fn scraps(fx: &mut Fx, at: P3, u: f64, seed: u32) {
+    for i in 0..11u32 {
+        let d = |k: u64| dice(seed + 31 * i, k);
+        let a = (f64::from(i) + d(1)) * dmath::TAU / 11.0;
+        let far = eo(u) * (70.0 + 90.0 * d(2));
+        let h = at.2 + (90.0 + 70.0 * d(3)) * eo(u) - 190.0 * u * u;
+        let p = up(polar((at.0, at.1), a, far), h.max(6.0));
+        let size = 1.0 - ei(seg(u, 0.6, 1.0));
+        let place = Place::facing(p, 5.0 * u * (d(4) - 0.5) + 6.0 * d(5)).turned(0.8 * wave(1.5 * u + d(6)));
+        let mut t = Tool::sized(place, size.max(0.01));
+        let (w, h) = (15.0 + 9.0 * d(7), 11.0 + 5.0 * d(8));
+        t.slab(
+            &[(-w, -h), (w, -0.7 * h), (0.8 * w, h), (0.1 * w, 0.6 * h), (-0.9 * w, h)],
+            PAPER.0,
+        )
+        .flat();
+        fx.tool(t);
+    }
+}
+
+/// Whoever is in it gets tucked in, and its ball drops off the nose of the seal that jumps.
+fn folded(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some((on, foe)) = envelope(s, p) else {
+        return Body::SAME;
+    };
+    if who == p.who {
+        if b < LEAPS {
+            return Body::up(flops(s, p, b, on).lifts);
+        }
+        let high = flops(s, p, LEAPS - 1e-6, on).lifts;
+        let (down, again) = (seg(b, LEAPS, LEAPS + 0.42), seg(b, LEAPS + 0.42, LEAPS + 0.8));
+        return Body::up(high * (1.0 - down * down) + 22.0 * bump(again));
+    }
+    if who != foe || b >= 0.0 {
+        return Body::SAME;
+    }
+    let tucked = eo(seg(b, -2.0, -0.8));
+    Body {
+        by: (3.0 * wave(3.0 * b) * seg(b, -3.0, -2.6), 0.0, 0.0),
+        roll: 10.0 * wave(1.5 * b) * seg(b, -3.0, -2.6),
+        scale: lerp(1.0, 0.74, tucked),
+        bar: 1.0 - seg(b, -1.0, -0.7),
+        ring: 1.0 - tucked,
+        ..Body::SAME
+    }
+}
+
+/// When the letter flies off and is out of the picture, and when it comes back and is there. (There is little time if the one
+/// in it is the next to play.)
+fn post(it: &Stay) -> [f64; 4] {
+    if it.goes < 2.2 {
+        [0.26, 0.6, it.goes - 0.44, it.goes - 0.12]
+    } else {
+        [0.5, 1.15, it.goes - 1.1, it.goes - 0.35]
+    }
+}
+
+/// How it lies in the air at beat `b`. None while it is out of the picture.
+fn flies(s: &Scene, it: &Stay, b: f64) -> Option<Pose> {
+    let [off, gone, back, there] = post(it);
+    let (from, to) = (s.at(it.came.sq[0]), lands(s, it));
+    let middle = 0.5 * (s.geo.x0 + s.geo.x1());
+    let out = |x: f64| {
+        if x < middle {
+            s.geo.x0 - 330.0
+        } else {
+            s.geo.x1() + 330.0
+        }
+    };
+    // (its page toward the viewer)
+    let shown = |at: P3, k: f64, roll: f64| Pose::new(at, 0.0, 1.0).rolled(0.785 * k).turned(roll);
+    if b < off {
+        let shakes = seg(b, off - 0.15, off) * wave(6.0 * b);
+        return Some(shown(up(from, 0.0), 0.0, 0.06 * shakes));
+    }
+    if b < gone {
+        let u = seg(b, off, gone);
+        let at = (lerp(from.0, out(from.0), ei(ei(u))), from.1 - 30.0 * u, 110.0 * eo(u));
+        let lean = if out(from.0) < middle { 0.5 } else { -0.5 };
+        return Some(shown(at, eo(seg(u, 0.0, 0.4)), lean * eo(u)));
+    }
+    if b <= back || b >= it.goes {
+        return None;
+    }
+    let (comes, shakes) = (eo(seg(b, back, there)), seg(b, there, it.goes));
+    let stops = hovers(s, to);
+    let at = (
+        lerp(out(to.0), stops.0, comes) + 6.0 * shakes * wave(5.0 * b),
+        stops.1,
+        stops.2 + 60.0 * (1.0 - comes),
+    );
+    Some(shown(at, 1.0, 0.35 * (1.0 - comes) + 0.12 * shakes * wave(4.0 * b)))
+}
+
+/// Where it falls out.
+fn lands(s: &Scene, it: &Stay) -> (f64, f64) {
+    let fell = it.all("falls").next().and_then(|t| t.sq.first());
+    s.at(*fell.unwrap_or(&it.came.sq[1]))
+}
+
+/// Where the letter stops over `to`: as high as there is room for, and all of it in the picture.
+fn hovers(s: &Scene, to: (f64, f64)) -> P3 {
+    let high = 124.0_f64.min(headroom(s, up(to, 0.0)) - 40.0).max(40.0);
+    (to.0.clamp(s.geo.x0 + 76.0, s.geo.x1() - 76.0), to.1, high)
+}
+
+fn posted(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let [off, gone, back, there] = post(it);
+    let to = lands(s, it);
+    if let Some(pose) = flies(s, it, b) {
+        let o = pose.at((0.0, 0.0, 0.0));
+        letter(
+            fx,
+            &pose,
+            0.75 + 0.25 * wave(2.0 * b).abs(),
+            b > gone,
+            moved(o, (0.0, 16.0, 16.0)),
+        );
+        let fast = seg(b, off + 0.1, off + 0.2) * (1.0 - seg(b, 0.5 * (back + there), there));
+        if fast > 0.0 {
+            let toward = if b < gone { it.came.sq[0] } else { it.came.sq[1] };
+            let away = if (b < gone) == (o.0 < s.at(toward).0) {
+                dmath::PI
+            } else {
+                0.0
+            };
+            fx.streaks(o, away, 190.0, 80.0, SNOW, 0.7 * fast);
+        }
+    }
+    // the place it comes down on
+    let near = seg(b, back, there) * (1.0 - seg(b, it.goes, it.goes + 0.3));
+    if near > 0.0 {
+        fx.floor().ring(to, 46.0 * near, 6.0, PAPER.0, 0.9);
+    }
+    if let Some(u) = after(b, it.goes, 1.0) {
+        // it tears open
+        let at = hovers(s, to);
+        scraps(fx, at, u, it.id);
+        fx.star(at, 86.0, PAPER.0, u * s.beat, it.id.into());
+        if let Some(v) = after(b, it.goes + 0.34, 0.6) {
+            fx.dust(to, 74.0, v, u64::from(it.id) + 1);
+            fx.shock(to, 90.0, v, SNOW);
+        }
+    }
+}
+
+/// Whoever is in the letter: not to be seen, and then it falls out of it.
+fn in_the_letter(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    if b < it.goes {
+        return Body::HIDDEN;
+    }
+    let u = seg(b, it.goes, it.goes + 0.34);
+    let (from, now) = (hovers(s, lands(s, it)), s.foot(who));
+    let k = 1.0 - u;
+    Body {
+        by: (
+            k * (from.0 - now.0),
+            k * (from.1 - now.1),
+            (from.2 - MID).max(0.0) * (1.0 - u * u),
+        ),
+        roll: 200.0 * k * k,
         ..Body::SAME
     }
 }

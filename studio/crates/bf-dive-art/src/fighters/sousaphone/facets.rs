@@ -114,6 +114,17 @@ impl Pose {
         Pose { r, u, ..self }
     }
 
+    /// Pressed flat to `k` of its height, and wider for it.
+    pub fn pressed(self, k: f64) -> Pose {
+        let wide = 1.0 + 0.4 * (1.0 - k);
+        Pose {
+            a: times(self.a, wide),
+            r: times(self.r, wide),
+            u: times(self.u, k),
+            ..self
+        }
+    }
+
     /// `k` of its size.
     pub fn sized(self, k: f64) -> Pose {
         Pose {
