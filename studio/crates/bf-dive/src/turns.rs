@@ -435,7 +435,8 @@ impl Fight {
     /// Its ability done, `me` runs on for as many squares as it still can, to where it is safest.
     pub fn run_on(&mut self, me: usize, t: f64) {
         let most = self.field.runs_on[me];
-        if most == 0 || !self.alive(me) {
+        // (who can either walk or hit has hit)
+        if most == 0 || !self.alive(me) || self.limits(me, most).either {
             return;
         }
         let (walks, danger) = (self.walks(me, most, Walk::USUAL), self.danger(me));
