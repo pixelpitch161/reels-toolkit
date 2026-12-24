@@ -10,10 +10,8 @@ mod things;
 #[allow(dead_code)]
 mod walk;
 
-pub use critter::*;
-pub use floor::*;
-pub use things::*;
-pub use walk::*;
+#[allow(unused_imports)]
+pub use {critter::*, floor::*, things::*, walk::*};
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
