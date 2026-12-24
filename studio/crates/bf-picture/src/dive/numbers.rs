@@ -254,7 +254,7 @@ impl Pop {
         let y0 = y0.clamp(TOP_BAR as i32 + 2 + e, SAFE.3 - h - e);
         let beside = seg(
             f64::from(y0 + h + e),
-            f64::from(SAFE_BUTTONS.1) - 30.0,
+            f64::from(SAFE_BUTTONS.1) - 45.0,
             f64::from(SAFE_BUTTONS.1),
         );
         let right = f64::from(SAFE.2) - beside * f64::from(SAFE.2 - SAFE_BUTTONS.0);
@@ -414,10 +414,13 @@ impl Numbers {
         for i in 0..self.pops.len() {
             let (before, rest) = self.pops.split_at_mut(i);
             let p = &mut rest[0];
-            let steps = ((p.until() - p.from()) * 30.0).ceil() as usize;
+            // (looked at on the frames themselves, of a video of 60 a second as of one of 30)
             let mut moments: Vec<(f64, OnScreen, Vec<[i32; 4]>)> = Vec::new();
-            for k in 0..=steps {
-                let t = (p.from() + k as f64 / 30.0).min(p.until() - 1e-6);
+            for k in (p.from() * 60.0).ceil() as usize..=(p.until() * 60.0).floor() as usize {
+                let t = k as f64 / 60.0;
+                if !p.lives(t) {
+                    continue;
+                }
                 let Some(own) = ball(p.who, p.from(), t) else { continue };
                 let others = before.iter().filter(|q| q.lives(t));
                 let others = others.filter_map(|q| Some(q.drawn(t, ball(q.who, q.from(), t)?, q.off).bx));

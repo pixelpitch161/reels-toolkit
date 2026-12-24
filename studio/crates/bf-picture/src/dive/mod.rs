@@ -209,13 +209,18 @@ impl DivePicture {
         fighters.show_between(from, until);
         fighters.filmed(&cam);
         cards.plan(&cam, &|f, t| fighters.drawn3(f, picture_time(&cues, t)));
-        let ball = |f, then, now| {
-            let view = geo.view(cam_at(&cam, now), (0.0, 0.0));
-            ball_on(&fighters, &view, f, picture_time(&cues, then))
-        };
-        let banners = Banners::new(&m, &geo, &cam, ko, |f, t| ball(f, t, t));
+        let ball = |f, then, view: &View| ball_on(&fighters, view, f, picture_time(&cues, then));
+        let banners = Banners::new(&m, &geo, &cam, ko, |f, t| {
+            ball(f, t, &geo.view(cam_at(&cam, t), (0.0, 0.0)))
+        });
+        // (a number that the picture's edge holds doesn't shake with the others: they get their places as they are drawn)
+        let shakes = Shakes::new(&cues);
+        let drawn = |t| geo.view(cam_at(&cam, t), shakes.shake_at(t));
         let mut numbers = Numbers::new(&m, ko);
-        numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
+        numbers.place(
+            |t| banners.name_at(&drawn(t), t),
+            |f, then, now| ball(f, then, &drawn(now)),
+        );
         Ok(DivePicture {
             victory: Victory::new(&m, ko, &fighters, &rings),
             place: Festival::new(&geo, sides),
@@ -228,7 +233,7 @@ impl DivePicture {
             crowd: Crowd::new(&cues, &geo),
             people: People::new(&geo, sides),
             banners,
-            shakes: Shakes::new(&cues),
+            shakes,
             cues: Arc::new(cues),
             fighters,
             script,
