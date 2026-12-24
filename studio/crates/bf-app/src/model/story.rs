@@ -246,6 +246,10 @@ pub fn turn_words(s: &StoryView, i: usize, names: &[String; 2]) -> Option<String
     if own_pops > 0 {
         facts.push(popped(own_pops, "own "));
     }
+    // (one or two balls a side wear more than one glass: a ball whose last one holds is not popped)
+    if m.glasses > 0 {
+        facts.push(wording::plural(u64::from(m.glasses), "glass broken", "glasses broken"));
+    }
     if m.ko {
         facts.push("the K.O.".to_string());
     }
@@ -344,7 +348,7 @@ fn ko_end(s: &StoryView, ko: f32, (i, bar): (usize, f32)) -> f32 {
 /// after, each lead change from 1 s before to 0.8 s after, and the last 3 s before the K.O.; spans 0.4 s apart or
 /// closer are joined, and all are kept inside 0 to the K.O. Empty without a K.O.
 ///
-/// A Bar Fight's, in place of those: every turn that popped a ball or fired a special, from 0.6 s before its first
+/// A Bar Fight's, in place of those: every turn that popped a ball, broke a glass or fired a special, from 0.6 s before its first
 /// hit to 0.6 s after its end (a bar after its first hit, [`turn_bar`]), so that its later hits on the hit bar's
 /// eighths and the damage it left on a ball going off at the next turn's aim, which count in its pops, are in it;
 /// and the K.O. turn from its aim to its end; all kept inside 0 to that end.
@@ -357,7 +361,7 @@ pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     {
         let end = ko_end(s, ko, (i, bar));
         let moments = (s.turns.iter().enumerate())
-            .filter(|(_, m)| m.pops > 0 || m.special.is_some())
+            .filter(|(_, m)| m.pops > 0 || m.glasses > 0 || m.special.is_some())
             .filter_map(|(k, m)| {
                 let (t, bar) = (m.t as f32, turn_bar(k, m.t)?);
                 Some((t - BAR_MARGIN, t + bar + BAR_MARGIN))
@@ -394,7 +398,8 @@ fn joined(spans: impl Iterator<Item = (f32, f32)>, end: f32) -> Vec<(f32, f32)> 
 /// and the K.O. None without a K.O.
 ///
 /// A Bar Fight's: two turns at their first hits, in the order they happen, and the K.O. The two are the first one that popped
-/// a ball of the other side ([`APART`] turns before the K.O. turn at least; else the hardest hit of the first half), and
+/// a ball of the other side ([`APART`] turns before the K.O. turn at least; else the first that broke a glass, as a duel's
+/// balls pop only at its end; else the hardest hit of the first half), and
 /// the hardest hit on another ball than that one's, as far from both.
 pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
     let ko = ko(s)?;
@@ -426,7 +431,8 @@ fn card_turns(s: &StoryView, ko: usize) -> [usize; 2] {
     // (the first of two that took as much)
     let hardest =
         |turns: &mut dyn Iterator<Item = usize>| turns.reduce(|best, k| if taken(k) > taken(best) { k } else { best });
-    let pop = (0..ko).find(|&k| k + APART <= ko && s.turns[k].pops > s.turns[k].own_pops);
+    let early = |shows: fn(&TurnMark) -> bool| (0..ko).find(|&k| k + APART <= ko && shows(&s.turns[k]));
+    let pop = early(|m| m.pops > m.own_pops).or_else(|| early(|m| m.glasses > 0));
     let first = pop.or_else(|| hardest(&mut (0..ko.div_ceil(2)))).unwrap_or(0);
     let far = |k: &usize| k.abs_diff(first) >= APART && ko - k >= APART;
     let other_ball = |k: &usize| s.turns[*k].struck.is_some() && s.turns[*k].struck != s.turns[first].struck;
@@ -667,6 +673,7 @@ mod tests {
             friendly: 0.0,
             pops: 0,
             own_pops: 0,
+            glasses: 0,
             struck: Some((1 - side, ball)),
             special: None,
             ko: false,
@@ -947,6 +954,10 @@ mod tests {
         s.turns[3].damage = 150.0;
         s.turns[8].damage = 120.0;
         same(times(&s), [4.0, 9.0]);
+        // a duel's balls pop only at its end: the first glass broken (turn 6) stands for the pop, beside the hardest hit
+        s.turns[5].glasses = 1;
+        s.turns[8].glasses = 1;
+        same(times(&s), [4.0, 6.0]);
         // a side's own ball popped is no first pop
         let mut s = bar_view();
         s.turns[1].pops = 1;
@@ -1039,6 +1050,14 @@ mod tests {
         assert_eq!(
             words(&s, 6),
             "Turn 6, Tuba: 110 HP, and 90 off its own side, 2 balls popped, 1 own ball popped"
+        );
+        // a ball that lost one of its glasses is not popped
+        s.turns[9].glasses = 1;
+        assert_eq!(words(&s, 10), "Turn 10, Tuba: Tuba storm (LV3), 90 HP, 1 glass broken");
+        s.turns[9].glasses = 2;
+        assert_eq!(
+            words(&s, 10),
+            "Turn 10, Tuba: Tuba storm (LV3), 90 HP, 2 glasses broken"
         );
         s.turns[6].lost = true;
         assert_eq!(words(&s, 7), "Turn 7, Trumpet: frozen, no shot");

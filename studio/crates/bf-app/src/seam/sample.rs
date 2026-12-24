@@ -200,7 +200,8 @@ pub fn roster() -> Roster {
         .map(|&(section, display, hex)| {
             let name = display.to_uppercase();
             RosterEntry {
-                display: display.to_string(),
+                // (as the real roster is shown: "French horn")
+                display: crate::wording::display_name(&name),
                 section,
                 color: rgb(hex),
                 available: true,
@@ -399,6 +400,7 @@ pub fn bar_story(seed: u64) -> StoryView {
             friendly: 0.0,
             pops: u8::from(matches!(n, 5 | 8 | 11 | 13)),
             own_pops: 0,
+            glasses: 0,
             struck: (n != 3).then_some((if n % 2 == 1 { 1 - winners } else { winners }, ((n - 1) / 2 % 3) as u8)),
             special: special(n),
             ko: n == 13,
