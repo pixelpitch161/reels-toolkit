@@ -508,6 +508,13 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the BASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE PRIMA
+/// BALLERINA): the lift, the nutcracker soldier and the falling Christmas tree took the places of SLAP TONGUE, MULTIPHONICS
+/// and LIGHTS OUT, whose roster names stay form 1's.
+pub const CATCH_ME: &str = "CATCH ME";
+pub const TOUGH_NUT: &str = "TOUGH NUT";
+pub const TIMBER: &str = "TIMBER";
+
 /// The names the DRUMS' three specials are shown by from its second form on (its rework, Dec 23, 2026: the wind-up
 /// drummer): the tiny monkey in the enemy's glass, the ring as the drum on its head and the giant's cymbals took the places
 /// of DRUM ROLL, CRASH CYMBAL and DOUBLE KICK, whose roster names stay form 1's.
@@ -610,6 +617,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
         ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
         ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
+        ("BASS CLARINET", "SLAP TONGUE") if form >= 2 => CATCH_ME,
+        ("BASS CLARINET", "MULTIPHONICS") if form >= 2 => TOUGH_NUT,
+        ("BASS CLARINET", "LIGHTS OUT") if form >= 2 => TIMBER,
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,

@@ -1792,6 +1792,50 @@ the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it alw
   CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
   VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
 
+### The Bass Clarinet, reworked (Dec 23, second batch of ten): THE PRIMA BALLERINA
+
+Design: `2026-12-23-bass-clarinet-rework-design.md` (five designers, two rounds, no pick rounds; all five picked it). The most
+famous bass clarinet solo there is answers the celesta in the *Dance of the Sugar Plum Fairy*, and the instrument stands on one
+thin peg like a dancer on the tip of a shoe: so it is a ballerina who takes itself very seriously, and its shoe is as big as its
+enemy. `latest_form("BASS CLARINET")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the Bass Clarinet it always
+was, byte for byte.
+
+- **The engine** is `bf-sim/src/brain/bclar.rs` (POINTE: the hop, the plié, one of three figures, the way back off the ropes)
+  and `brain/bclar/{catch,nut,timber}.rs` (CATCH ME, TOUGH NUT, TIMBER). Two beats from the peg (`bc_tok`) to the shoe
+  (`bc_hit`); then the shoe stays where it is, and the enemy comes back off the ropes and runs into it by itself (`bc_tock`), up
+  to three times. `returns` looks for a way back that ends at the shoe on a half beat; about two kicks in three have one.
+- **The layers.** Every hit that throws its enemy gives the tutu a layer (four at most), and a hard hit on it tears one off. More
+  layers let it whirl round more often before the blow, every turn an early kick on the way (`bc_early`), and from three on the
+  rim shoves (`bc_frill`). A hard hit during the plié flips the whole tutu over its head, and it starts again.
+- **Kept from starting.** A strong beat that somebody spoils is made good on the next weak one, in one beat (`gate`). A due
+  special is waited for two beats and no longer.
+- **It may not hide its enemy.** The tutu is wide and stands in front of whatever is behind it: `covers` keeps it beside or
+  behind its enemy in the picture, in the standard attack and before the kick of TOUGH NUT.
+- **The names.** The specials show as CATCH ME, TOUGH NUT and TIMBER from form 2 on (`bf_core::roster::shown_move`); the
+  roster keeps form 1's. `fight.rs::waits` does not ask form 1's `snip::ready` for it.
+- **The picture** is `bf-content/src/fighters/bass_clarinet/form2/`: `act.rs` is what every move implements, `body.rs` the
+  ballerina, `lay.rs` the drawing board, `toe.rs` the standard attack, `catch.rs` and `sheet.rs` (the enemy with arms, legs and
+  a face of effort), `nut.rs` and `soldier.rs`, `timber.rs` and `fir.rs`, `before.rs` the countdown, `finale.rs` and `drapes.rs`
+  both ends, `panel.rs` the VS card.
+- **The sound** is `sound_form2.rs` and `sound_form2/`: the question is the tune of the Sugar Plum Fairy (1892, no longer
+  protected), a bar an attack; the answer is our own run, 5 4 3 2, and home on the blow. The note its shoe cut off is played by the
+  enemy, in the enemy's own voice, when its face comes back to the shoe (TOCK). `desk.rs` holds the levels: measured in real
+  fights the shoe stands 8 dB over everything else, the last CRACK and the TOCK 10 dB; the silences are silent.
+- **The two ends** (`finale.rs`, whose times the sound reads too): the winner is buried in roses, bursts out of the heap and wears
+  it as its skirt; the loser dies twice, and out of the wreck its leg goes up for an encore as long as there is time
+  (`Lost::encores`). A wreck lies on the floor (`FLOOR`): whoever comes along walks over it.
+- **It never speaks**, and nothing is written but the banners.
+- **Fights with everything in them:** `fights/dev/bass_clarinet_ballerina.toml` (v PICCOLO: three layers, both versions of
+  CATCH ME, all three specials, K.O. by the falling tree) and
+  `bass_clarinet_ballerina_lost.toml` (v FLUTE: all three specials and the longest death in ballet).
+- **Balance.** `ballfight pairs --only "BASS CLARINET" --dmg 0.45 --seeds 12`: it wins 61%, 2% end without a K.O.,
+  K.O. at 35 s, at `TUNE` 1.75 and `FRAIL` 1.7. CLARINET and SUB-CONTRABASS SAX beat it every time, and it beats eleven others
+  every time (ACOUSTIC, BAGPIPES, BASS SAX, CONTRABASSOON, ENGLISH HORN, MARIMBA, MELLOPHONE, PIANO, TIMPANI, TROMBONE,
+  TURNTABLES). The app's
+  Auto-balance evens the four most one-sided pairs that were tried (CLARINET 50%, SUB-CONTRABASS SAX 49%, TROMBONE 46%, TIMPANI 48%).
+- **Folded by the ACCORDION** it has no body of its own (`folded` in `form2.rs`: a ball under 0.05 is the Accordion's to draw), and it unfolds
+  before it kicks, leaps or plants its tree (`accordion::unfold`): its leg needs the room.
+
 ### The Marimba, reworked (Dec 23, second batch of ten): NO PEEKING
 
 Design: `2026-12-23-marimba-rework-design.md` (a marimbist, a fight designer, a video director and a pixel artist, two rounds, no pick

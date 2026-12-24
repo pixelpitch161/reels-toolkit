@@ -415,6 +415,7 @@ pub(super) fn moving(f: &Fight, o: usize) -> bool {
         || super::alto_clarinet::special(f, o)
         || super::sarrus::busy(&b.sarrus[o])
         || super::cello::busy(f, o)
+        || super::bclar::busy(f, o)
         || super::trombone::busy(f, o)
         || super::accordion::busy(f, o)
         || super::electric::busy(f, o)
