@@ -1101,6 +1101,10 @@ fn in_the_line(p: &Played, b: f64, who: usize) -> Body {
         squash: (1.0 - 0.06 * kicks, 1.0 + 0.08 * kicks),
         ..Body::SAME
     };
+    if p.told("kick").is_none() {
+        // (the Marimba is out, and the dance is over)
+        return dances.part(1.0 - seg(b, -1.0, -0.6));
+    }
     if place == 0 {
         // it dances on
         let on = there(b, 0.6, 2.4, 0.2) * wave(b).abs();
@@ -1189,6 +1193,9 @@ fn conga_line(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for (i, &v) in line.iter().enumerate().skip(1) {
             fx.dust(s.foot(v), 60.0, seg(b, -3.02, -2.2), seed + i as u64);
         }
+    }
+    if p.told("kick").is_none() {
+        return;
     }
     // KICK
     for (i, &v) in line.iter().enumerate() {

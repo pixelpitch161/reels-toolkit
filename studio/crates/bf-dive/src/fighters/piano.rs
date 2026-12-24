@@ -113,18 +113,7 @@ impl Lasts for Own {
             && from == usize::from(key.at)
             && to != from
         {
-            key.comes_up(fight, it);
-        }
-    }
-
-    fn ends(&self, fight: &mut Fight, _: It) {
-        if let Own::RedKey(key) = *self {
-            // (on a stage of keys that square is one of them `again`)
-            let keys = |s: &crate::lasting::Stay| matches!(s.own, All::Piano(Own::Keys { .. })).then(|| s.it());
-            let all: Vec<It> = fight.stays.iter().filter_map(keys).collect();
-            for it in all {
-                fight.does(it, say("again").at(key.at.into()));
-            }
+            key.is_left(fight, it);
         }
     }
 
@@ -192,18 +181,40 @@ impl RedKey {
         fight.end(it);
         fight.bites(it, on, self.share());
     }
+
+    /// Whoever stood on it is off it: up it comes, and if the hit that did this has an echo, after that.
+    fn is_left(self, fight: &mut Fight, it: It) {
+        let hitting = std::mem::take(&mut fight.now.hitting);
+        let waits = fight.still_hit(self.on.into());
+        fight.now.hitting = hitting;
+        fight.later(waits, |fight| {
+            if fight.stays_on(it) {
+                self.comes_up(fight, it);
+            }
+        });
+    }
+}
+
+/// The red key that `stay` is, if it is one.
+fn red_key(stay: &crate::lasting::Stay) -> Option<(It, RedKey)> {
+    match stay.own {
+        All::Piano(Own::RedKey(key)) => Some((stay.it(), key)),
+        _ => None,
+    }
 }
 
 /// The red keys of the side of `me` under some of these enemies.
 fn red_keys(fight: &Fight, me: usize, under: Heads) -> Vec<(It, RedKey)> {
-    let red = |s: &crate::lasting::Stay| match s.own {
-        All::Piano(Own::RedKey(key)) => Some((s.it(), key)),
-        _ => None,
-    };
     let under = |key: &RedKey| under.has(key.on.into()) && fight.at(key.on.into()) == usize::from(key.at);
-    let all = fight.stays.iter().filter_map(red);
+    let all = fight.stays.iter().filter_map(red_key);
     all.filter(|(it, key)| under(key) && !fight.against(it.by, me))
         .collect()
+}
+
+/// There lies a red `key` of `me` now (whom it is under, where; n: how many bombs are wired to it).
+fn lies(fight: &mut Fight, me: usize, key: RedKey) {
+    let it = say("key").on(key.on.into()).at(key.at.into()).n(key.bombs.into());
+    fight.comes_to_stay(me, Own::RedKey(key), Span::Open, it);
 }
 
 /// Tells of the `note` that flies there (from where, to where, at whom). The square under that one becomes a red `key`, or if
@@ -223,7 +234,7 @@ fn wrong_note(fight: &mut Fight, me: usize, foe: usize) {
             bombs: 1,
             until: fight.rounds(2),
         };
-        fight.comes_to_stay(me, Own::RedKey(key), Span::Open, say("key").on(foe).at(at).n(1.0));
+        lies(fight, me, key);
     }
     fight.hit(me, foe, 0.4);
 }
@@ -252,23 +263,22 @@ fn colours(fight: &Fight, me: usize) -> Vec<Aim> {
 fn black_and_white(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::Far(_, first) = aim else { return };
     let there = on_colour(fight, me, first);
-    let red = fight.stays.iter().filter_map(|s| match s.own {
-        All::Piano(Own::RedKey(key)) => Some(usize::from(key.at)),
-        _ => None,
-    });
-    let keys = say("keys").all(red).whom(there).n(first.into());
+    let red: Vec<(It, RedKey)> = fight.stays.iter().filter_map(red_key).collect();
+    let keys = say("keys").all(red.iter().map(|r| r.1.at.into()));
+    let keys = keys.whom(there).n(first.into());
     fight.comes_to_stay(me, Own::Keys { next: 1 - first }, Span::Open, keys);
-    // (whoever flies up is off its red key, too)
-    let up = red_keys(fight, me, there);
+    // (what has come last is drawn on top: the red keys are laid again on the new ones)
+    for (it, key) in red {
+        fight.does(it, say("again"));
+        fight.end(it);
+        lies(fight, it.by, key);
+    }
     for v in there {
         fight.hit(me, v, 1.1);
     }
-    for (red, key) in up {
-        fight.later(0.25, |fight| {
-            if fight.stays_on(red) {
-                key.comes_up(fight, red);
-            }
-        });
+    // whoever flies up is off its red key, too
+    for (it, key) in red_keys(fight, me, there) {
+        key.is_left(fight, it);
     }
 }
 
@@ -338,7 +348,7 @@ fn rides(fight: &Fight, me: usize) -> Vec<Aim> {
 
 /// It rolls on beats 2 and 3 and brakes on the big one. Tells of the `roll` as it sets off (from where, over which squares;
 /// n: how many beats it takes), of every `scoop` (whom, where), of the `brake` (where, who is on its lid, the one at the back
-/// first; n: which way it goes), and of everybody that `flies` off it.
+/// first; n: which way it goes), and of everybody that `flies` off it (whom, to where; n: how many flew before it).
 fn piano_roll(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::Spots(turn, end) = aim else { return };
     let start = fight.at(me);
@@ -380,14 +390,23 @@ fn piano_roll(fight: &mut Fight, me: usize, aim: Aim) {
     }
     // it stops dead, and off they go: the last one it has scooped up sits in front
     let front = in_front(fight, me, fight.at(me), dir, lid.len());
-    fight.tell(me, say("brake").at(fight.at(me)).whom(lid).n(dir.0.into()));
+    // (whoever is on its lid gets off it even if something on the way has put the Piano out)
+    let there = fight.alive(me);
+    if there {
+        fight.tell(me, say("brake").at(fight.at(me)).whom(lid).n(dir.0.into()));
+    }
     let off = lid.reversed();
+    let near = fight.step(fight.at(me), dir).unwrap_or(fight.at(me));
     for (i, v) in off.into_iter().enumerate() {
-        fight.later(FLIES * i as f64, |fight| {
-            let near = fight.step(fight.at(me), dir).unwrap_or(fight.at(me));
-            fight.back(v, front.get(i).unwrap_or(near), Way::flies(0.7, 0.9).turning(1.0));
+        // (all of them are off it on the big beat, before the first hit: the ones behind only fly longer)
+        let way = Way::flies(0.7 + FLIES * i as f64, 0.9);
+        fight.back(v, front.get(i).unwrap_or(near), way);
+        if there && fight.alive(v) {
             fight.tell(me, say("flies").on(v).at(fight.at(v)).n(i as f64));
-        });
+        }
+    }
+    if !there {
+        return;
     }
     let share = if lid.len() == 1 { 1.8 } else { 1.2 };
     for (i, v) in off.into_iter().enumerate() {
@@ -446,13 +465,18 @@ fn snaps(fight: &mut Fight, it: It, on: u8) {
         return;
     };
     let more = beside(fight, it.by, last);
-    let (from, to) = (fight.at(it.by), fight.at(last));
-    fight.does(it, say("snap").on(last).at(from).at(to).n(more.len() as f64));
-    fight.end(it);
-    fight.bites(it, last, 1.9);
-    for v in more {
-        fight.bites(it, v, 0.6);
-    }
+    // (the move of that beat may still be hitting them: the bomb waits for that)
+    let hit = more.into_iter().chain([last]).map(|v| fight.still_hit(v));
+    let waits = hit.fold(0.0, f64::max);
+    fight.later(waits, |fight| {
+        let (from, to) = (fight.at(it.by), fight.at(last));
+        fight.does(it, say("snap").on(last).at(from).at(to).n(more.len() as f64));
+        fight.end(it);
+        fight.bites(it, last, 1.9);
+        for v in more {
+            fight.bites(it, v, 0.6);
+        }
+    });
 }
 
 #[cfg(test)]

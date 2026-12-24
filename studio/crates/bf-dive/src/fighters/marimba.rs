@@ -353,6 +353,10 @@ fn conga_line(fight: &mut Fight, me: usize, aim: Aim) {
     fight.later(-3.5, |fight| fight.tell(me, say("line").whom(line)));
     for hop in 0..HOPS {
         fight.later(hop as f64 - 3.0, |fight| {
+            // (something it danced into may have put it out: then the line stops there)
+            if !fight.alive(me) {
+                return;
+            }
             line = line.only(|v| fight.alive(v));
             let head = first + way.len().min(hop + 1);
             let joins = if hop == 0 { JOINS } else { Way::HOP };
@@ -364,11 +368,17 @@ fn conga_line(fight: &mut Fight, me: usize, aim: Aim) {
                     .map(|(v, k)| (v, floor[head.saturating_sub(k)], joins)),
             );
             fight.send_all(&all);
-            let places: Vec<At> = all.iter().map(|a| fight.at(a.0)).collect();
+            if !fight.alive(me) {
+                return;
+            }
+            line = line.only(|v| fight.alive(v));
+            let places: Vec<At> = std::iter::once(me).chain(line).map(|v| fight.at(v)).collect();
             fight.tell(me, say("hop").whom(line).all(places).n(hop as f64));
         });
     }
-    line = line.only(|v| fight.alive(v));
+    if !fight.alive(me) {
+        return;
+    }
     fight.tell(me, say("kick").whom(line));
     let share = match line.len() {
         1 => 2.5,

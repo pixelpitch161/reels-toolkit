@@ -96,11 +96,11 @@ fn piano_key(fx: &mut Fx, place: Place, white: bool, size: f64) {
 /// A fat round bomb with its middle at `at`, `r` in radius; `left` of its fuse is still there. It sparks with every beat.
 fn bomb(fx: &mut Fx, at: P3, r: f64, left: f64, b: f64, roll: f64) {
     let (place, k) = (Place::facing(at, roll), r / 20.0);
-    let tip = (15.0 + 4.0 * left, 26.0 + 15.0 * left);
+    let tip = (12.0 + 12.0 * left, 26.0 + 16.0 * left);
     let mut t = Tool::sized(place, k);
-    t.taper(&[(8.0, 17.0), (13.0, 26.0), tip], 3.8, 3.2, FUSE)
+    t.taper(&[(7.0, 17.0), (9.0, 27.0), tip], 4.4, 3.8, FUSE)
         .dot((0.0, 0.0), 20.0, EBONY)
-        .rod((6.0, 14.5), (10.0, 21.5), 7.5, [98.0, 92.0, 122.0])
+        .rod((5.6, 14.0), (7.6, 18.5), 6.6, [98.0, 92.0, 122.0])
         .dot((-7.5, 7.5), 5.5, SHINE);
     fx.tool(t);
     let (x, y, h) = place.point((tip.0 * k, tip.1 * k));
@@ -192,7 +192,12 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     };
     let (out, seed) = (b - it.goes, it.id * 11);
-    let n = it.last("another", b.min(it.goes)).map_or(1, |t| t.n as u32);
+    if out >= 0.0 && it.all("again").next().is_some() {
+        // (it lies on the stage of keys now)
+        return;
+    }
+    let first = it.came.n as usize;
+    let n = it.last("another", b.min(it.goes)).map_or(first, |t| t.n as usize);
     let pulse = 1.0 - seg(b.rem_euclid(1.0), 0.0, 0.7);
     let bang = it.all("bang").next();
     // (the bombs stand before it, where the ball doesn't hide them)
@@ -200,11 +205,10 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if out < 0.0 {
         let down = 13.0 * spring(seg(b, 0.0, 0.35));
         red_square(fx, on, down, seg(b, -0.02, 0.05), 0.06 + 0.26 * pulse);
-        for (i, spot) in spots.into_iter().enumerate().take(n as usize) {
-            let came = if i == 0 {
-                0.0
-            } else {
-                it.all("another").nth(i - 1).map_or(b, |t| t.b)
+        for (i, spot) in spots.into_iter().enumerate().take(n) {
+            let came = match i.checked_sub(first) {
+                Some(later) => it.all("another").nth(later).map_or(b, |t| t.b),
+                None => 0.0,
             };
             let k = spring(seg(b, came + 0.08, came + 0.5));
             if k < 0.05 {
@@ -469,9 +473,9 @@ fn stage_of_keys(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let quick = |_: f64| 1.0 - seg(out, 0.0, 0.5);
     let pulse = 1.0 - seg(b.rem_euclid(1.0), 0.0, 0.8);
     let waits = seg(b, 0.6, 1.0) * (1.0 - seg(out, 0.0, 0.5));
-    let again = |q: Sq| it.all("again").any(|t| t.b <= b && t.sq.contains(&q));
     let look = Keys {
-        red: &|q| it.came.sq.contains(&q) && !again(q),
+        // (they have been laid again on top of it)
+        red: &|_| false,
         there: if second.is_some() { &folds } else { &quick },
         glows: (1 - first, waits * (0.5 + 0.5 * pulse) + down(out)),
         down: if out < 0.0 {
@@ -553,6 +557,9 @@ struct Ride {
 const GRAND: (f64, f64) = (-3.7, 1.6);
 /// How high its lid is.
 const LID: f64 = 66.0;
+/// How many beats after one another they fly off it, and how long each one is in the air.
+const FLIES: f64 = 0.25;
+const AWAY: f64 = 0.7;
 
 impl Ride {
     fn of(s: &Scene, p: &Played) -> Option<Ride> {
@@ -624,28 +631,23 @@ fn on_the_lid(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let Some(scoop) = p.all("scoop").find(|t| t.who.first() == Some(&who)) else {
         return Body::SAME;
     };
-    let Some(&was) = scoop.sq.first() else {
-        return Body::SAME;
-    };
-    let (was, n) = (up(s.at(was), MID), scoop.n as usize);
-    let off = p
-        .all("flies")
-        .find(|t| t.who.first() == Some(&who))
-        .map_or(9.0, |t| t.b);
+    let n = scoop.n as usize;
+    let flies = p.all("flies").find(|t| t.who.first() == Some(&who));
+    let off = flies.map_or(0.0, |t| t.b + FLIES * t.n);
     // on it goes over the keys, and off it flies from there
-    let k = eo(seg(b, scoop.b - 0.75 * ride.each, scoop.b + 0.08));
-    let flown = seg(b, off, off + 0.7);
+    let on = eo(seg(b, scoop.b - 0.75 * ride.each, scoop.b + 0.08));
+    let flown = seg(b, off, off + AWAY);
     let t = b.min(off);
     let foot = s.foot_at(p.who, p.one + t * s.beat);
     let seat = moved(Ride::seat(n, ride.way(t), t), (foot.0, foot.1, 0.0));
-    let k = k * (1.0 - flown);
+    let (here, k) = (s.mid(who), on * (1.0 - flown));
     Body {
         by: (
-            (seat.0 - was.0) * k,
-            (seat.1 - was.1) * k,
-            (seat.2 - was.2) * k + 46.0 * bump(k) * f64::from(u8::from(b < off)),
+            (seat.0 - here.0) * k,
+            (seat.1 - here.1) * k,
+            (seat.2 - here.2) * k + 46.0 * bump(on) + 40.0 * bump(flown),
         ),
-        roll: 12.0 * wave(b + 0.3 * n as f64) * k,
+        roll: 12.0 * wave(b + 0.3 * n as f64) * k + 360.0 * eo(flown) * f64::from(u8::from(flown < 1.0)),
         scale: 1.0 - 0.16 * k,
         ring: 1.0 - k,
         ..Body::SAME
@@ -724,7 +726,7 @@ fn piano_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.star(up(s.at(q), 60.0), 46.0, IVORY, (b - t.b) * s.beat, seed + t.n as u64);
         fx.dust(s.at(q), 70.0, seg(b, t.b, t.b + 0.8), seed + 5);
     }
-    if b < 0.0 {
+    if b < 0.0 || p.told("brake").is_none() {
         return;
     }
     // it stops dead
@@ -744,8 +746,8 @@ fn piano_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let (Some(&v), Some(&q)) = (t.who.first(), t.sq.first()) else {
             continue;
         };
-        let (to, now) = (s.at(q), b - t.b);
-        if (0.0..0.7).contains(&now) && s.there(v) {
+        let (to, now) = (s.at(q), b - t.b - FLIES * t.n);
+        if (0.0..AWAY).contains(&now) && s.there(v) {
             let (x, y, h) = s.mid(v);
             fx.streaks(
                 (x, y, h),
@@ -753,11 +755,11 @@ fn piano_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 110.0,
                 34.0,
                 WHITE,
-                0.6 * (1.0 - seg(now, 0.4, 0.7)),
+                0.6 * (1.0 - seg(now, 0.4, AWAY)),
             );
         }
-        fx.star(up(to, 30.0), 44.0, BLUE, (now - 0.7) * s.beat, seed + 20 + t.n as u64);
-        fx.dust(to, 84.0, seg(now, 0.7, 1.5), seed + 30 + t.n as u64);
+        fx.star(up(to, 30.0), 44.0, BLUE, (now - AWAY) * s.beat, seed + 20 + t.n as u64);
+        fx.dust(to, 84.0, seg(now, AWAY, 1.5), seed + 30 + t.n as u64);
     }
 }
 
@@ -873,12 +875,17 @@ fn high_strung(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
         let ang = dmath::TAU * (0.06 + 0.15 * f64::from(i % 3) + if i < 3 { 0.0 } else { 0.19 })
             + 0.25 * wave(0.5 * b + 0.2 * f64::from(i));
-        let pts: Vec<(P3, f64)> = (0..=9)
+        let side = if dmath::cos(ang) >= 0.0 { 1.0 } else { -1.0 };
+        // straight out, and curled up at its end
+        let pts: Vec<(P3, f64)> = (0..=16)
             .map(|j| {
-                let u = f64::from(j) / 9.0;
-                let (x, h) = polar((0.0, 0.0), ang, 88.0 * u * k);
-                let curl = 12.0 * u * wave(1.6 * u + b);
-                ((top.0 + x + curl, top.1 + 6.0, top.2 - 12.0 + h), 5.0 - 1.2 * u)
+                let u = f64::from(j) / 16.0;
+                let (straight, round) = (70.0 * k * seg(u, 0.0, 0.4), 1.4 * k * seg(u, 0.4, 1.0));
+                let r = 15.0 - 6.0 * seg(u, 0.4, 1.0);
+                let turned = |a: f64| polar((0.0, 0.0), ang + side * (dmath::TAU * a - dmath::PI / 2.0), r);
+                let (from, at, end) = (turned(0.0), turned(round), polar((0.0, 0.0), ang, straight));
+                let (x, h) = (end.0 + at.0 - from.0, end.1 + at.1 - from.1);
+                ((top.0 + x, top.1 + 6.0, top.2 - 12.0 + h), 4.2)
             })
             .collect();
         fx.pipe(&pts, STRING, 0.12);
