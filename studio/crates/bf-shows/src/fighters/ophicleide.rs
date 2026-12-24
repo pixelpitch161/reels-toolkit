@@ -2409,8 +2409,12 @@ struct Lady {
     crack: f64,
 }
 
-/// Where the parlour is: halfway between the snake's ball and the ones she will look at, clear of both.
+/// Where the parlour is: halfway between the snake's ball and the ones she will look at, clear of both. In the turn of the
+/// K.O. the camera goes to the last ball and to nothing else: there she sits close by that.
 fn parlour(s: &Strike) -> P {
+    if let Some(b) = s.blows.iter().find(|b| b.last) {
+        return (b.at.0 - 3.1 * s.dir(), (b.at.1 - 2.3).clamp(6.2, 13.2));
+    }
     (lerp(s.me.0, s.to.0, 0.5), s.me.1.clamp(6.2, 13.2))
 }
 
