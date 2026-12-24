@@ -524,8 +524,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N, A2, A2N], A3),
             // HAT TRICK: tok, tok on the hat, and the leap
             Wind::from(&[A1N, A2, A2N], A3N),
-            // ROUND OF APPLAUSE: clap, clap, ... clap; and then the big one's cymbals
-            Wind::from(&[A1, A1N, A2, A4], A4N),
+            // ROUND OF APPLAUSE: tink, tink, ... and it stands still; and then the big one's cymbals
+            Wind::from(&[A1N, A2, A3, A4], A4N),
         ],
     },
     Row {

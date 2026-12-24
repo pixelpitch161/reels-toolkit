@@ -3,7 +3,8 @@
 //! hat, its tail holds a stick and plays on it. You are what is between the cymbals.
 //!
 //! - Ordinary, Clap trap (straight, area): it hops over, stiff as a toy, opens its cymbals behind the enemy, krrk, and
-//!   claps. The enemy is as flat as a coin, and spins on its edge as one does on a table.
+//!   claps. The enemy is as flat as a coin, and spins on its edge as one does on a table. Or the cymbals stick, and it
+//!   pulls until it sits on its behind.
 //! - LV2, HEAD EMPTY (freeze): it lifts its hat, and in its head sits a tiny monkey, and nothing else. That one jumps into
 //!   the enemy's glass, throws out what was in there, and claps in it till the enemy has missed its turn.
 //! - LV3, HAT TRICK (2 shots): the shell game. Its hat goes over the enemy; then there are three hats, and they change
@@ -12,10 +13,10 @@
 //!   looks over the edge, and claps. The small one wakes up and applauds.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, seg, sin, smooth,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, rnd, seg, sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, land, mix, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, land, mix, up,
 };
 
 /// The show.
@@ -608,20 +609,129 @@ fn clap_trap(fx: &mut Fx, s: &Strike) {
         }
     }
     if let Some(b) = first.filter(|b| !(b.popped && b.landed()) && !b.shielded) {
-        pressed(fx, s, b.ball, b.glass, c);
+        if stuck(s) && s.b >= SPINS.0 {
+            comes_off(fx, s, b.ball, c);
+        } else {
+            pressed(fx, s, b.ball, b.glass, c);
+        }
     }
-    for b in s.blows.iter().filter(|b| b.slot > 0) {
-        land(
-            fx,
-            s,
-            b,
-            &Hit {
-                light: 0.0,
-                dust: 0.0,
-                ..Hit::FULL
+    lands(fx, s, &[0]);
+}
+
+/// The blows that it does not strike itself, a blast's or what flies on from a ball that popped, look as they do
+/// everywhere: all but those on the eighths `own`.
+fn lands(fx: &mut Fx, s: &Strike, own: &[usize]) {
+    for b in s.blows.iter().filter(|b| !own.contains(&b.slot)) {
+        let hit = Hit {
+            light: 0.0,
+            dust: 0.0,
+            ..Hit::FULL
+        };
+        land(fx, s, b, &hit);
+    }
+}
+
+/// Whether its cymbals stick together with the enemy between them, as they do two times in five.
+fn stuck(s: &Strike) -> bool {
+    let goes_on = |b: &Blow| b.ball != s.who && !b.shielded && !b.popped;
+    !opening(s) && rnd(s.seed, 5) < 0.4 && s.blows.iter().filter(|b| b.slot == 0).all(goes_on)
+}
+
+/// When it pulls, and when they come off, in beats.
+const TUGS: [P; 3] = [(0.35, 0.6), (0.65, 0.9), (0.95, 1.25)];
+const OFF: f64 = 1.25;
+
+/// How hard it pulls, 0 to 1.
+fn tugs(s: &Strike) -> f64 {
+    TUGS.iter().map(|&(b0, b1)| bump(s.on(b0, b1))).sum()
+}
+
+/// The ball `ball` at `c` between cymbals that stick to it; and then off they come, and it is as wide as it was thin.
+fn comes_off(fx: &mut Fx, s: &Strike, ball: usize, c: P) {
+    let since = s.since(OFF);
+    if since < 0.0 {
+        let u = tugs(s);
+        fx.pose(
+            ball,
+            Pose {
+                off: (0.09 * u * sin(80.0 * s.t), -0.12 * u),
+                squash: -0.5 + 0.12 * u,
+                ..Pose::REST
             },
         );
+        return;
     }
+    fx.pose(
+        ball,
+        Pose {
+            squash: 0.55 * ring(since, 3.5, 0.9),
+            ..Pose::REST
+        },
+    );
+    ting(fx, c, BEFORE, (1.1, 2.5), 14, 0.1, since / 0.28);
+}
+
+/// How the toy pulls its cymbals off the enemy: once, twice; and then it sits on its behind at `falls`, sees stars, and
+/// gets up again.
+fn pulls(fx: &mut Fx, s: &Strike, over: P, falls: P, shut: Toy) -> Toy {
+    let u = tugs(s);
+    if s.b < OFF {
+        let side = if s.b < TUGS[1].0 { 1.0 } else { -1.0 };
+        return Toy {
+            at: (over.0 + 0.2 * side * u, over.1 - 0.45 * u),
+            tip: 0.13 * side * u,
+            face: Face {
+                lids: 0.8 * u,
+                gape: 0.4 + 0.6 * u,
+                ..shut.face
+            },
+            whirl: u,
+            nod: (0.2 * u, 0.1 * side * u),
+            ..shut
+        };
+    }
+    let u = s.on(OFF, OFF + 0.4);
+    let gets_up = eo(s.on(2.15, 2.4));
+    let dazed = pop(u) * (1.0 - gets_up);
+    if (0.0..0.35).contains(&s.since(OFF + 0.4)) {
+        fx.dust((falls.0, falls.1 + 1.2), 1.0, s.since(OFF + 0.4) / 0.35, s.seed + 60);
+    }
+    let way = (falls.0 - over.0).signum();
+    let sits = Toy {
+        at: along(over, falls, eo(u)),
+        high: 1.3 * bump(u) + 0.25 * bump(s.on(OFF + 0.4, OFF + 0.6)),
+        tip: way * (0.5 * bump(u) + 0.12 * dazed * (1.0 + sin(TAU * s.b))),
+        face: Face {
+            look: (0.0, 0.0),
+            daze: dazed,
+            lids: 0.3 * dazed,
+            gape: 1.0 - u,
+        },
+        plates: [WIDE[0].to(&AT_REST[0], eo(u)), WIDE[1].to(&AT_REST[1], eo(u))],
+        sits: dazed.min(1.0),
+        hat: 0.9 * bump(u),
+        key: 2.0 * eo(s.on(OFF, 2.2)),
+        ..STANDS
+    };
+    let (at, high, tip) = hops(fx, s, (falls, s.me), (2.5, 3.5), 2, 1.1);
+    Toy {
+        at: if s.b < 2.5 { sits.at } else { at },
+        high: sits.high + high,
+        tip: sits.tip + tip,
+        out: 1.0 - ei(s.on(3.65, 4.0)),
+        ..sits
+    }
+}
+
+/// Whichever of the places `a` and `b` for the toy has more room round it.
+fn roomier(s: &Strike, a: P, b: P) -> P {
+    let room = |p: P| {
+        (s.foes.iter().chain(&s.mates))
+            .filter(|m| m.ball != s.who)
+            .map(|m| dist(m.at, (p.0, p.1 - 1.0)))
+            .fold(9.0, f64::min)
+    };
+    if room(a) >= room(b) { a } else { b }
 }
 
 /// The radius of the coin the enemy has become.
@@ -780,7 +890,7 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
             ..STANDS
         }
         .to(&STANDS, eo(s.on(-3.45, -3.1)));
-        let (at, high, tip) = hops(fx, s, (s.me, over), (-3.25, -1.6), 4, 1.0);
+        let (at, high, tip) = hops(fx, s, (s.me, over), (-3.5, -1.5), 4, 1.0);
         ting(
             fx,
             (s.me.0, s.me.1),
@@ -804,7 +914,7 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
     if s.b < -0.2 {
         // krr-r-r-k: three clicks of the ratchet
         let n = 3.0;
-        let u = s.on(-1.45, -0.95) * n;
+        let u = s.on(-1.45, -0.98) * n;
         let click = (u.floor() + pop(((u - u.floor()) * 2.2).min(1.0))) / n;
         let y = Toy {
             at: over,
@@ -835,6 +945,10 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
         hat,
         ..shut
     };
+    if stuck(s) && s.b > SPINS.0 {
+        let falls = |d: f64| (over.0 + 1.7 * d, over.1 + 0.3);
+        return pulls(fx, s, over, roomier(s, falls(-s.dir()), falls(s.dir())), shut);
+    }
     let away = Toy {
         at: over,
         hat,
@@ -847,7 +961,7 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
         return shut.to(&away, eo(s.on(0.18, 0.6)));
     }
     let y = away.to(&STANDS, eo(s.on(1.65, 1.95)));
-    let (at, high, tip) = hops(fx, s, (over, s.me), (1.9, 3.5), 4, 0.9);
+    let (at, high, tip) = hops(fx, s, (over, s.me), (2.0, 3.5), 3, 1.0);
     Toy {
         at,
         high,
@@ -1941,6 +2055,7 @@ fn applause(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let c = s.blows.first().map_or(s.spot(), |b| b.at);
     fx.dim(0.34 * s.on(-2.4, -0.6) * (1.0 - s.on(1.6, 3.4)));
+    lands(fx, s, &[0]);
     // the small one is nearer to us: it is drawn over the big one's cymbals
     the_big_one(fx, s, c);
     let stops = STOPS.map(|p| (c.0 + p.0 * s.dir(), c.1 + p.1));
@@ -2113,9 +2228,9 @@ fn runs_down(fx: &mut Fx, s: &Strike, stops: P) -> Toy {
         }
         // three hops, each one slower than the last
         const LEGS: [(P, P); 3] = [
-            ((-3.75, -3.4), (0.0, 0.42)),
-            ((-3.3, -2.85), (0.42, 0.78)),
-            ((-2.7, -2.05), (0.78, 1.0)),
+            ((-3.8, -3.5), (0.0, 0.4)),
+            ((-3.42, -3.0), (0.4, 0.76)),
+            ((-2.72, -2.0), (0.76, 1.0)),
         ];
         let mut at = s.me;
         let (mut high, mut tip) = (0.0, 0.0);
@@ -2133,12 +2248,11 @@ fn runs_down(fx: &mut Fx, s: &Strike, stops: P) -> Toy {
                 fx.dust((p.0, p.1 + 1.25), 0.7, age / 0.3, s.seed + i as u64);
             }
         }
-        let clap = claps(-3.75, 0.12, 0.25).max(claps(-3.25, 0.18, 0.3));
-        for b in [-3.75, -3.25] {
-            let p = if b < -3.5 { s.me } else { at };
-            ting(fx, p, BEFORE + 0.5, (1.1, 1.9), 9, 0.2, s.since(b) / 0.2);
+        let clap = claps(-3.5, 0.15, 0.25).max(claps(-3.0, 0.2, 0.3));
+        for b in [-3.5, -3.0] {
+            ting(fx, at, BEFORE + 0.5, (1.1, 1.9), 9, 0.2, s.since(b) / 0.2);
         }
-        let last = ei(s.on(-2.8, -1.95));
+        let last = ei(s.on(-2.75, -1.95));
         let rest = Toy {
             at,
             high,
