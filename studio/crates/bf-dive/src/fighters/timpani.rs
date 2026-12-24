@@ -226,9 +226,21 @@ fn across(fight: &Fight, mid: At, q: At) -> Option<At> {
     there.filter(|&t| is_whole(fight, t))
 }
 
-/// The squares it cuts out round `mid`: 3 by 3, but only those that fit into their hole again the other way round.
+/// The squares it cuts out round `mid`: 3 by 3, but only those that fit into their hole again the other way round. What
+/// stands there and can't ride along (a ship, say) keeps its squares: somebody might come down on it.
 fn piece(fight: &Fight, mid: At) -> Squares {
-    let fits = |&q: &At| is_whole(fight, q) && across(fight, mid, q).is_some();
+    let to = |q: At| across(fight, mid, q).unwrap_or(q);
+    let mut stuck = Squares::NONE;
+    for stay in &fight.stays {
+        let stands = stay.own.lasts().stands(fight, stay.it());
+        if stands.into_iter().any(|q| to(q) != q) && stay.own.lasts().carried(&to).is_none() {
+            stuck.join(stands);
+        }
+    }
+    let fits = |&q: &At| {
+        let other = across(fight, mid, q);
+        is_whole(fight, q) && !stuck.has(q) && other.is_some_and(|t| !stuck.has(t))
+    };
     fight.round_about(mid, 1).into_iter().filter(fits).collect()
 }
 
@@ -263,12 +275,6 @@ fn mothership(fight: &mut Fight, me: usize, aim: Aim) {
     let foes = fight.foes_on(me, piece);
     fight.tell(me, say("cuts").at(mid).all(piece).whom(on));
     fight.carry(&moved, Way::AT_ONCE);
-    for v in on {
-        // (a thing that doesn't ride along may stand there now)
-        if fight.shut(fight.at(v)) {
-            fight.put(v, fight.at(v), How::Push);
-        }
-    }
     for v in foes {
         fight.hit(me, v, 2.5);
     }
@@ -377,5 +383,25 @@ mod tests {
         is_about(lost(&fight, 0, 2), 2.5);
         is_about(lost(&fight, 0, 3), 2.5);
         assert!(losses(&fight, 1).is_empty(), "friends land softly");
+    }
+
+    #[test]
+    fn a_ship_is_too_much_for_the_saucer() {
+        let who = [
+            ("TIMPANI", (0, 6)),
+            ("OBOE", (3, 2)),
+            ("CONTRABASS CLARINET", (3, 5)),
+            ("TUBA", (6, 6)),
+        ];
+        let mut fight = on_stage(&who);
+        play_at(&mut fight, 2, Slot::Low, Aim::Far(Dir::ALL[2], 3));
+        let [ship] = &fight.stays[..] else {
+            panic!("{:?}", fight.stays)
+        };
+        let ship = ship.own.lasts().stands(&fight, ship.it());
+        assert_eq!(ship.many(), 9);
+        // Right before its bow it cuts out just the row that comes down where it was.
+        assert_eq!(piece(&fight, q(&fight, 3, 3)).many(), 3);
+        assert!((0..fight.field.stage.n()).all(|mid| piece(&fight, mid).both(ship).none()));
     }
 }

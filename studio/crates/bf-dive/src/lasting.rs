@@ -259,7 +259,8 @@ pub(crate) struct Stood {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Say {
     name: &'static str,
-    sq: List<SQUARES>,
+    /// (room for every square of a stage and where it gets to)
+    sq: List<{ 2 * SQUARES }>,
     who: Heads,
     n: f64,
 }
