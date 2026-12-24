@@ -184,6 +184,8 @@ pub(super) struct Move {
     word: Slab,
     /// The words are not on it: its look plays with them.
     bare: bool,
+    /// How much nearer to its outer end the ball and the name are, for a name that is too long for the safe area.
+    out: i32,
 }
 
 /// Where the ribbons are: the left fighter's higher, the right one's under it, so two can show at once.
@@ -237,9 +239,12 @@ impl Move {
                 } else {
                     width(name, set)
                 };
+                let room = crate::config::SAFE.2 - NAME_X;
+                let out = (w - room).clamp(0, BALL_X - 13);
+                let (long, ball_x) = (w + 62 - out, BALL_X - out);
                 let ends = if k == 0 { Ends::Right } else { Ends::Left };
-                let mut art = ribbon(kit, Some(k), (w + 62, h), 0.42, ends, 0.60);
-                let x = if k == 0 { BALL_X } else { w + 62 - BALL_X };
+                let mut art = ribbon(kit, Some(k), (long, h), 0.42, ends, 0.60);
+                let x = if k == 0 { ball_x } else { long - ball_x };
                 for (r, c) in [(12.4, INK), (11.4, kit.look.trim[2]), (10.4, INK)] {
                     paint(&mut art, Area::new(x - 13, 0, x + 14, h), |i, j| {
                         (hyp(f64::from(i - x), f64::from(j - h / 2)) < r).then_some(c)
@@ -260,6 +265,7 @@ impl Move {
                     art,
                     word,
                     bare,
+                    out,
                 }
             })
             .collect()
@@ -294,6 +300,7 @@ impl Move {
         let x = x + play.map_or(0, |q| q.shake.round() as i32);
         let (w, h) = (self.art.w as i32, self.art.h as i32);
         let y = MOVE_Y[self.k];
+        let (ball_x, name_x) = (BALL_X - self.out, NAME_X - self.out);
         paste(img, &self.art, x, y);
         let left = self.k == 0;
         if p.bold {
@@ -309,7 +316,7 @@ impl Move {
                     hold: self.to - self.from,
                     left,
                     body: [at(out, y), at(inn, y), at(inn + slant, y + h), at(out, y + h)],
-                    dot: at(if left { x + BALL_X } else { x + w - BALL_X }, y + h / 2),
+                    dot: at(if left { x + ball_x } else { x + w - ball_x }, y + h / 2),
                     dot_r: BALL_R,
                     col,
                     deep: crate::bold::deep(col),
@@ -319,7 +326,7 @@ impl Move {
         if self.bare {
             if inside > 0.85 {
                 let tw = crate::bold::opening::width(&self.name, 2);
-                let tx = if left { x + NAME_X } else { x + w - NAME_X - tw };
+                let tx = if left { x + name_x } else { x + w - name_x - tw };
                 banner_words(img, log, &self.name, play, 2, (tx, y + (h - 14) / 2));
             }
             return;
@@ -331,7 +338,7 @@ impl Move {
         };
         let a = word.paint(&self.name);
         let tw = width(&self.name, word.set);
-        let tx = if left { x + NAME_X } else { x + w - NAME_X - tw };
+        let tx = if left { x + name_x } else { x + w - name_x - tw };
         let ty = y + (h - word.set.h) / 2 - 1;
         paste(img, &a, tx - word.pad(), ty - word.pad());
         if inside > 0.99 {
