@@ -1,5 +1,5 @@
 # Slapback: it walks on, and where it stood its echo plays again
-* slapback; MELLOPHONE:a>1,3,a>2,1 | TUBA:-; plain 0,3 | 3,3; 1: -3..5.5 /0.5
+* slapback; MELLOPHONE:a>1,3,a>2,1 | TUBA:-; plain 0,3 | 3,3; 1: -2..9.75 /0.5
 slapback again; MELLOPHONE:a>1,3,a>2,1 | TUBA:-; plain 0,3 | 3,3; 1: 7..10.75 /0.25
 # HALFTIME: one on one, two against two, and on islands
 * halftime; MELLOPHONE:2 + FLUTE | TUBA + HARP; plain 0,2 1,5 | 5,3 4,1; 1: -3.5..2.5 /0.5
