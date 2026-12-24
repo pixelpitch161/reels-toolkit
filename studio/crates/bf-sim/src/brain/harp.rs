@@ -278,6 +278,7 @@ pub(super) fn moving(f: &Fight, o: usize) -> bool {
         || super::boboe::special(f, o)
         || super::vibraphone::holds(f, o)
         || super::electric::busy(f, o)
+        || super::marimba::busy(f, o)
         || special(f, o)
 }
 
