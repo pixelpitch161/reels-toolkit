@@ -293,6 +293,44 @@ pub fn glass(midis: &[i32]) -> Vec<[f64; 2]> {
     out
 }
 
+/// When a shell of glass gives way, seconds: it cracks, and cracks through.
+const CRACKS: [f64; 3] = [0.0, 0.026, 0.061];
+
+/// A shell of glass that breaks off a ball: it cracks, dry, and three pieces of it fall, the notes `midis`: shorter and
+/// fewer than a whole ball's ([`glass`]), which has the ring.
+pub fn shell(midis: [i32; 3]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let n = frames(0.05);
+    for (i, &t) in CRACKS.iter().enumerate() {
+        let hiss = synth::bp(&synth::noise(71 + i as u64, n), 2400.0, 9000.0, synth::FILTER_O);
+        let snap: Vec<f64> = (0..n)
+            .map(|k| hiss[k] * dmath::exp(-(k as f64 / SRF) / 0.006))
+            .collect();
+        lay(&mut out, &snap, t, 1.6, -0.3 + 0.3 * i as f64);
+    }
+    for (i, &m) in midis.iter().enumerate() {
+        let at = CRACKS[2] + 0.045 * (i + 1) as f64;
+        lay(&mut out, &glass_note(f64::from(m), 0.3), at, 0.8, 0.4 - 0.4 * i as f64);
+    }
+    out
+}
+
+/// Two glasses that meet, on the notes `midis`: hard on the rim, and both ring.
+pub fn clink(midis: [i32; 2]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for (i, &m) in midis.iter().enumerate() {
+        // (never quite at once)
+        lay(
+            &mut out,
+            &glass_note(f64::from(m), 0.7),
+            0.009 * i as f64,
+            1.0,
+            [-0.35, 0.35][i],
+        );
+    }
+    out
+}
+
 /// Bells one after another: `midis`, `apart` seconds from one to the next.
 pub fn bells(midis: &[i32], apart: f64) -> Vec<[f64; 2]> {
     let mut out = Vec::new();

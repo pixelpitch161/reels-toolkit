@@ -30,7 +30,7 @@ use super::idiom::{Idiom, Kit, Way};
 use super::performer::Told;
 use crate::error::ContentError;
 
-use self::rows::{Attack, N, Own, P};
+use self::rows::{N, Own, P};
 
 mod rows;
 
@@ -115,10 +115,7 @@ impl Call {
 
     /// How it is heard as itself, if it has a row of its own.
     fn own(&self) -> Option<&'static Own> {
-        match rows::attack(self.shown.fighter, self.shown.attack) {
-            Some(Attack::Heard(own)) => Some(own),
-            _ => None,
-        }
+        rows::attack(self.shown.fighter, self.shown.attack)
     }
 
     /// Whether it is heard as itself: its wind-up has the knocks of its gestures in it.
@@ -1379,22 +1376,6 @@ mod tests {
         }
     }
 
-    /// The fighters whose shows are still being drawn: whoever draws them writes their rows.
-    const TO_COME: [&str; 12] = [
-        "TIMPANI",
-        "ACOUSTIC",
-        "TENOR SAX",
-        "HARP",
-        "CELLO",
-        "BARITONE HORN",
-        "CONTRABASSOON",
-        "CONTRABASS CLARINET",
-        "UKULELE",
-        "OPHICLEIDE",
-        "SYNTH",
-        "PICCOLO",
-    ];
-
     /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else; all of its attacks are heard as
     /// themselves or say that they go by their path. What a row plays is in order, in its own part of the turn.
     #[test]
@@ -1412,12 +1393,8 @@ mod tests {
                     .all(|n| from <= n.at && n.at < to && n.long > 0.0 && n.long <= 4.0)
         };
         for row in rows::ROWS.into_iter().flatten() {
-            for (i, attack) in row.attacks.iter().enumerate() {
+            for (i, own) in row.attacks.iter().enumerate() {
                 let who = format!("{} {i}", row.fighter);
-                let Attack::Heard(own) = attack else {
-                    assert!(TO_COME.contains(&row.fighter), "{who} goes by its path");
-                    continue;
-                };
                 let through = THROUGH.contains(&(row.fighter, i));
                 let end = if through { 0.0 } else { BREATH };
                 assert!(
@@ -1602,9 +1579,7 @@ mod tests {
             };
             let plain = level(Told::plain(at, LOUD, p.sheet.centre)).0;
             for attack in 0..4 {
-                let Some(Attack::Heard(own)) = rows::attack(p.name, attack) else {
-                    continue;
-                };
+                let own = rows::attack(p.name, attack).expect("its row");
                 let parts = [own.wind, own.act, own.off]
                     .into_iter()
                     .chain(own.blows.iter().copied());

@@ -138,6 +138,7 @@ impl BarSound {
         let rec = recording(m, &show.grid, t_ko, winner);
         let mut score = bar_score(m);
         score.victory = Some(victory);
+        score.clinks = clinks(m, victory);
         let calls = (0..m.turns.len()).map(|k| Call::of(m, k)).collect();
         Ok(BarSound {
             rec,
@@ -215,8 +216,26 @@ pub fn bar_score(m: &Match) -> BarScore {
         turns,
         moments: moments(m),
         ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
+        clinks: Vec::new(),
         victory: None,
     }
+}
+
+/// When the winners' glasses meet in the two bars of victory from the bar `victory` on, seconds: two or three that are
+/// left lean together on every second beat, and their rims touch in the middle of it (as the picture's
+/// `page::pose::clinks` has it). One alone has nobody to clink with, four do not reach each other.
+fn clinks(m: &Match, victory: usize) -> Vec<f64> {
+    // (the last turn knows who is left)
+    let hp = m.turns.last().map_or(&[][..], |t| &t.hp);
+    let left = (m.balls.iter().zip(hp)).filter(|(b, hp)| m.winner == Some(b.side) && **hp > 0.0);
+    if !(2..=3).contains(&left.count()) {
+        return Vec::new();
+    }
+    let beat = m.clock.bar / 4.0;
+    let from = 4 * victory;
+    // (the winners start to cheer a beat into it)
+    let beats = (from + 1..from + 4 * VICTORY_BARS).filter(|n| n % 2 == 1);
+    beats.map(|n| (n as f64 + 0.5) * beat).collect()
 }
 
 /// How the blow of `call` rings on.
@@ -262,6 +281,7 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
             by: side(h.by),
             pops: 0,
             dome: true,
+            shells: 0,
         };
         let at = out.iter().position(|(b, _)| same(b.t, h.t)).unwrap_or(out.len());
         if at == out.len() {
@@ -289,6 +309,11 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
                 ..own
             };
             out.push((cover, 0.0));
+        }
+    }
+    for s in t.status.iter().filter(|s| s.what == StatusKind::Shell) {
+        if let Some((b, _)) = out.iter_mut().find(|(b, _)| same(b.t, s.t)) {
+            b.shells += 1;
         }
     }
     let special = matches!(t.play, Play::Special { .. });

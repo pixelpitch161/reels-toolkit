@@ -4,7 +4,7 @@ use bf_sound::voice::engine2::play::{Mute, Technique};
 
 use super::P::{C, H, L, S, T};
 use super::ways::*;
-use super::{OUT, Row, by_path, n, own, row};
+use super::{OUT, Row, n, own, row};
 use crate::composer2::idiom::Way;
 
 /// The band steps back for a voice that is alone in the picture.
@@ -24,80 +24,170 @@ const WHISTLES: &[Way] = &[Way::Mute(Mute::Cup), Way::Slide(-1200.0), Way::Hairp
 /// The sad trombone's: each wah opens and shuts, the last one sinks.
 const SAD: &[Way] = &[Way::Plunger(0.9, 0.1), Way::Slide(-60.0)];
 const SADDEST: &[Way] = &[Way::Plunger(1.0, 0.0), Way::Slide(-350.0), Way::Vibrato(45.0)];
-/// A tongue on the glass, and off it.
-const LICK: &[Way] = &[Way::Slide(350.0), Way::Tech(Technique::HalfValve)];
+/// A cape's flap; a hoof that scrapes the ground; a wet tongue; a whirl that tightens; a moo.
+const FLAPS: &[Way] = &[Way::Tongue(Technique::Breath), Way::Staccato];
+const SCRAPES: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(-150.0)];
+const SLURPS: &[Way] = &[Way::Tech(Technique::Flutter), Way::Slide(400.0)];
+const WHIRL: &[Way] = &[Way::Wobble(200.0, 5.0), Way::Slide(900.0), Way::Hairpin(0.4, 1.0)];
+const MOO: &[Way] = &[Way::Slide(-500.0), Way::Hairpin(1.0, 0.3)];
+/// It sings with nothing more to say.
+const SINGS: &[Way] = &[Way::Vibrato(28.0)];
+/// A moth: a wiggle; its wings, nearer, and further away; a purr; a hum that comes nearer; and what it flew into.
+const WIGGLES: &[Way] = &[Way::Wobble(110.0, 9.0), Way::Hairpin(0.7, 0.3)];
+const FRRR_NEARER: &[Way] = &[
+    Way::Tongue(Technique::Breath),
+    Way::Tech(Technique::Flutter),
+    Way::Slide(500.0),
+    Way::Hairpin(0.15, 1.0),
+];
+const FRRR_AWAY: &[Way] = &[
+    Way::Tongue(Technique::Breath),
+    Way::Tech(Technique::Flutter),
+    Way::Slide(700.0),
+    Way::Hairpin(0.9, 0.05),
+];
+const PURRS: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.4, 0.1)];
+const HUM_NEARER: &[Way] = &[
+    Way::Mute(Mute::Cup),
+    Way::Tech(Technique::Flutter),
+    Way::Hairpin(0.1, 0.8),
+];
+const BZZT: &[Way] = &[Way::Mute(Mute::Straight), Way::Tech(Technique::Flutter), Way::Stop];
+/// A head on glass, round and hollow; and the glass; and the light is gone.
+const BONK: &[Way] = &[Way::Mute(Mute::Cup), Way::Stop];
+const RINGS_OUT: &[Way] = &[Way::Mute(Mute::Cup), Way::Hairpin(1.0, 0.05)];
+const SOFT_SAG: &[Way] = &[
+    Way::Tongue(Technique::SoftTongue),
+    Way::Slide(-150.0),
+    Way::Hairpin(1.0, 0.2),
+];
+/// A herald's work: a carpet drops, rolls, lands on you, and is pulled from under you.
+const THUMP: &[Way] = &[Way::Tongue(Technique::Breath), Way::Tech(Technique::HalfValve)];
+const RUMBLES: &[Way] = &[
+    Way::Tech(Technique::Flutter),
+    Way::Slide(400.0),
+    Way::Hairpin(0.15, 1.0),
+];
+const CUP: &[Way] = &[Way::Mute(Mute::Cup)];
+const YANKS: &[Way] = &[Way::Slide(1200.0), Way::Hairpin(0.6, 1.0)];
+/// A sword on a shoulder, glass-clear; raised, and shaking; a cushion; a knight that snores: in, and out.
+const TING: &[Way] = &[Way::Mute(Mute::Straight), Way::Hairpin(1.0, 0.05)];
+const SWORD: &[Way] = &[Way::Slide(1200.0), Way::Vibrato(60.0), Way::Hairpin(0.4, 1.0)];
+const PUFF: &[Way] = &[Way::Tongue(Technique::Breath), Way::Hairpin(0.8, 0.05)];
+const SNORES_IN: &[Way] = &[
+    Way::Tongue(Technique::Breath),
+    Way::Tech(Technique::Flutter),
+    Way::Slide(300.0),
+    Way::Hairpin(0.1, 0.8),
+];
+const SNORES_OUT: &[Way] = &[
+    Way::Tongue(Technique::Breath),
+    Way::Slide(-300.0),
+    Way::Hairpin(0.8, 0.05),
+];
+/// Phew; and a shadow that looks for you.
+const PHEW: &[Way] = &[
+    Way::Tongue(Technique::Breath),
+    Way::Slide(300.0),
+    Way::Hairpin(0.8, 0.2),
+];
+const CREEPS: &[Way] = &[Way::Mute(Mute::Cup), Way::Slide(200.0), Way::Hairpin(0.3, 1.0)];
+/// A sly old snake: a jerk ("eh?"); a neck that trembles; a run over all its keys; dizzy, between two notes; a charmer's
+/// tune, played by the snake; a gulp; a pat; an ugly face; and that face going to a creak.
+const EH: &[Way] = &[Way::Fall(-250.0)];
+const TREMBLES: &[Way] = &[Way::Tech(Technique::Shake), Way::Hairpin(0.6, 0.2)];
+const RUNS_UP: &[Way] = &[
+    Way::Tech(Technique::HalfValve),
+    Way::Slide(1500.0),
+    Way::Hairpin(0.3, 1.0),
+];
+const DIZZY: &[Way] = &[Way::Wobble(200.0, 3.0), Way::Hairpin(1.0, 0.4)];
+const TEMPTS: &[Way] = &[Way::Tongue(Technique::SoftTongue), Way::Wobble(60.0, 3.0)];
+const GULP: &[Way] = &[Way::Slide(-700.0), Way::Hairpin(1.0, 0.4)];
+const PAT: &[Way] = &[Way::Tongue(Technique::SoftTongue), Way::Stop];
+const UGLY: &[Way] = &[Way::Tech(Technique::Growl), Way::Stop];
+const CREAKS_OUT: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(1.0, 0.05)];
 
 pub(super) const ROWS: [Row; 12] = [
     row(
         "TRUMPET",
         [
-            // Valve combo: it is cocked on the eighths; three blasts, and the last falls off
+            // Red carpet: something heavy drops; a bow, a polite little turn; a kick, and it rolls at you, nearer and
+            // nearer; whump; and it is yanked from under you; bonk; and here is your medal: ting
             own(
                 &[
-                    n(-3.5, 0.2, C(0)).by(POP),
-                    n(-3.0, 0.2, C(1)).by(POP),
-                    n(-2.5, 0.2, C(2)).by(POP),
-                    n(-1.0, 0.45, C(2)).by(RISES),
+                    n(-4.0, 0.3, L(0)).by(THUMP),
+                    n(-3.0, 0.15, C(1)),
+                    n(-2.84, 0.15, C(2)).slur(),
+                    n(-2.68, 0.4, C(1)).slur(),
+                    n(-2.0, 0.14, C(0)).by(POP).hard(),
+                    n(-1.85, 1.3, L(0)).by(RUMBLES),
                 ],
                 &[
-                    &[n(0.0, 0.3, C(0))],
-                    &[n(0.0, 0.3, C(2))],
-                    &[n(0.0, 0.9, C(3)).by(DROPS)],
+                    &[n(0.0, 0.45, L(0)).with(&[L(1)]).by(CUP)],
+                    &[n(0.0, 0.3, C(-1)).by(SHUT)],
                 ],
-            ),
-            // FANFARE: a herald, then a ring of heralds round the one it is about
+            )
+            .stays(&[n(1.0, 0.35, C(0)).by(YANKS), n(2.5, 0.7, T(0)).by(RINGS_OUT)]),
+            // KNIGHTY KNIGHT: a cushion; ting, on one shoulder; ting, on the other; the sword goes up, and up, and
+            // shakes; bonk, flat on your head, wowowow; your visor falls shut; and you snore
             own(
                 &[
-                    n(-3.0, 0.7, C(0)),
-                    n(-2.25, 0.2, C(0)).by(STAC),
-                    n(-2.0, 0.7, C(1)),
-                    n(-1.25, 0.2, C(2)).by(STAC),
-                    n(-1.0, 0.22, C(2)).by(STAC),
-                    n(-0.75, 0.22, C(2)).by(STAC),
+                    n(-4.0, 0.4, C(0)).by(PUFF),
+                    n(-3.0, 0.6, C(3)).by(TING),
+                    n(-2.0, 0.35, C(4)).by(TING),
+                    n(-1.6, 1.0, C(0)).by(SWORD),
                 ],
-                &[&[n(0.0, 0.17, C(2)).by(STAC), n(0.2, 1.1, C(3)).by(SHAKE)]],
+                &[&[n(0.0, 0.14, C(3)).by(TIN), n(0.15, 0.85, C(3)).by(BOING)]],
+            )
+            .act(&[
+                n(1.5, 0.14, C(0)).by(TIN),
+                n(2.0, 0.9, L(0)).by(SNORES_IN),
+                n(3.0, 0.9, L(1)).by(SNORES_OUT),
+            ]),
+            // GUARD OF HONOR: a carpet runs out; stamp, stamp, stamp; six trumpets go up; blat; blat; home, phew; and
+            // THEN; a hat comes down on you; and one more blat, much too late
+            own(
+                &[
+                    n(-4.0, 0.45, L(0)).by(RUMBLES).db(-4.0),
+                    n(-3.5, 0.15, L(0)).by(KA).hard(),
+                    n(-3.0, 0.15, L(0)).by(KA).hard(),
+                    n(-2.5, 0.15, L(0)).by(KA).hard(),
+                    n(-2.0, 0.15, C(2)).with(&[C(0), C(1)]).by(POP),
+                ],
+                &[
+                    &[n(0.0, 0.25, S(0)).with(&[S(2)]).pan(-0.7)],
+                    &[n(0.0, 0.25, S(1)).with(&[S(3)]).pan(0.7)],
+                    &[n(0.0, 0.9, C(3)).with(&[C(0), C(1), C(2)]).by(SHAKE)],
+                ],
             )
             .stays(&[
-                n(1.5, 0.2, C(2)).by(STAC).pan(-0.7),
-                n(2.0, 0.2, C(2)).by(STAC).pan(0.7),
-                n(2.5, 0.2, C(3)).by(STAC).pan(-0.7),
-                n(3.0, 0.7, C(4)).pan(0.7),
-            ]),
-            // DOUBLE TONGUE: it licks the bell once a beat; two wet slaps, ta-ka-ta-ka
+                n(1.4, 0.24, C(0)).by(PHEW),
+                n(1.65, 0.28, C(1)).by(SIGH).slur(),
+                n(3.1, 0.14, C(4)).by(POP).pan(-0.5),
+                n(3.35, 0.35, S(0)).with(&[S(2)]),
+            ])
+            .band(&[(-1.7, -0.5, -20.0)]),
+            // IF THE CROWN FITS: a herald, alone; it breaks off: a shadow creeps, and looks for you; CLANG: a crown as
+            // big as a house; it is hammered tight: mi; re; and it fits: do
             own(
                 &[
-                    n(-4.0, 0.5, C(0)).by(LICK),
-                    n(-3.0, 0.5, C(0)).by(LICK),
-                    n(-2.0, 0.5, C(1)).by(LICK),
-                    n(-1.0, 0.12, C(2)).by(STOP),
-                    n(-0.83, 0.12, C(2)).by(KA),
-                    n(-0.67, 0.12, C(2)).by(STOP),
+                    n(-4.0, 0.45, C(0)),
+                    n(-3.5, 0.2, C(0)).by(STAC),
+                    n(-3.25, 0.2, C(1)).by(STAC),
+                    n(-3.0, 0.24, C(2)),
+                    n(-2.75, 0.45, L(0)).by(CREEPS),
+                    n(-2.25, 0.45, H(-7)).by(CREEPS),
+                    n(-1.75, 0.8, L(1)).by(CREEPS),
                 ],
                 &[
-                    &[
-                        n(0.0, 0.12, C(1)).by(STOP),
-                        n(0.125, 0.12, C(1)).by(KA),
-                        n(0.25, 0.12, C(1)).by(STOP),
-                        n(0.375, 0.5, C(1)).by(SPLAT),
-                    ],
-                    &[
-                        n(0.0, 0.12, C(0)).by(STOP),
-                        n(0.125, 0.12, C(0)).by(KA),
-                        n(0.25, 0.12, C(0)).by(STOP),
-                        n(0.375, 0.7, C(0)).by(SPLAT),
-                    ],
+                    &[n(0.0, 0.9, L(0)).with(&[C(0), C(2)]).by(COIN)],
+                    &[n(0.0, 0.4, S(9)).by(TIN)],
+                    &[n(0.0, 0.4, S(8)).by(TIN)],
+                    &[n(0.0, 0.95, C(3)).with(&[L(0), C(0), C(1), C(2)])],
                 ],
-            ),
-            // HIGH C: a ledger line slams in on every beat, higher each; the note on top of them burns
-            own(
-                &[
-                    n(-4.0, 0.3, C(0)).by(STOP).hard(),
-                    n(-3.0, 0.3, C(1)).by(STOP).hard(),
-                    n(-2.0, 0.3, C(2)).by(STOP).hard(),
-                    n(-1.0, 0.45, C(3)).by(COMES),
-                ],
-                &[&[n(0.0, 2.5, T(0)).by(SHAKE)]],
-            ),
+            )
+            .band(&[(-4.0, -2.75, ALONE), (-0.9, -0.5, OUT)]),
         ],
     ),
     row(
@@ -170,68 +260,105 @@ pub(super) const ROWS: [Row; 12] = [
     row(
         "FLUGELHORN",
         [
-            // Wingbeat: a pillow with wings: it flutters over, whump; it wakes up and flutters home
+            // Lamp: click: a light; three wiggles; and it cannot help it: frrrr, nearer; bonk, a head on glass; ting;
+            // and the light is gone; click; tink
             own(
                 &[
-                    n(-4.0, 0.8, C(0)).by(SOFT),
-                    n(-3.0, 0.4, C(1)).by(FLUTTER).db(-3.0),
-                    n(-2.5, 0.4, C(2)).by(FLUTTER).db(-2.0),
-                    n(-2.0, 0.4, C(1)).by(FLUTTER).db(-1.0),
-                    n(-1.5, 0.4, C(2)).by(FLUTTER),
-                    n(-1.0, 0.45, C(3)).by(FLUTTER),
+                    n(-3.5, 0.12, C(3)).by(POP),
+                    n(-3.36, 0.34, C(3)).by(SOFT),
+                    n(-3.0, 0.4, C(0)).by(WIGGLES),
+                    n(-2.5, 0.35, C(0)).by(WIGGLES),
+                    n(-2.0, 0.3, C(0)).by(WIGGLES),
+                    n(-1.5, 0.95, C(0)).by(FRRR_NEARER),
                 ],
-                &[&[n(0.0, 0.5, C(-2)).by(SIGH)]],
+                &[&[n(0.0, 0.14, L(0)).by(BONK), n(0.15, 0.6, T(0)).by(RINGS_OUT)]],
             )
             .stays(&[
-                n(2.5, 0.22, C(1)).by(FLUTTER).db(-3.0),
-                n(2.75, 0.22, C(2)).by(FLUTTER),
-                n(3.0, 0.22, C(3)).by(FLUTTER),
-                n(3.25, 0.5, C(4)).by(FLUTTER),
+                n(1.0, 0.45, C(2)).by(SOFT),
+                n(1.5, 0.7, C(1)).by(SOFT_SAG).slur(),
+                n(2.5, 0.12, C(3)).by(POP),
+                n(3.0, 0.12, T(0)).by(TIN).db(-5.0),
             ]),
-            // FLANKING CALL: a salute, six steps on tiptoe left and right; hit from both sides; they fall on each other
+            // LOOSE THREAD: three jumpers, cosy; a thread: plink; rrrip; and each comes undone, down and round; nobody
+            // says a thing; and two cheeky notes
             own(
                 &[
-                    n(-4.0, 0.45, C(3)),
-                    n(-3.5, 0.2, C(0)).by(STAC).pan(-0.7),
-                    n(-3.0, 0.2, C(2)).by(STAC).pan(0.7),
-                    n(-2.5, 0.2, C(0)).by(STAC).pan(-0.7),
-                    n(-2.0, 0.2, C(2)).by(STAC).pan(0.7),
-                    n(-1.5, 0.2, C(1)).by(STAC).pan(-0.7),
-                    n(-1.0, 0.2, C(3)).by(STAC).pan(0.7),
+                    n(-4.0, 0.35, C(0)).with(&[C(-1)]).by(SOFT),
+                    n(-3.5, 0.35, C(1)).with(&[C(0)]).by(SOFT),
+                    n(-3.0, 0.7, C(2)).with(&[C(0), C(1)]).by(SOFT),
+                    n(-1.5, 0.15, C(3)).by(POP),
+                    n(-1.0, 0.1, S(0)).by(STAC),
+                    n(-0.88, 0.1, S(1)).by(STAC),
+                    n(-0.76, 0.1, S(2)).by(STAC),
+                    n(-0.64, 0.1, S(3)).by(STAC),
                 ],
                 &[
-                    &[n(0.0, 0.2, C(2)).pan(-0.7), n(0.22, 0.6, C(3)).pan(-0.7)],
-                    &[n(0.0, 0.2, C(1)).pan(0.7), n(0.22, 0.6, C(0)).pan(0.7)],
+                    &[
+                        n(0.0, 0.09, C(2)).by(STAC),
+                        n(0.1, 0.09, C(1)).by(STAC),
+                        n(0.2, 0.25, C(3)).by(RINGS_OUT),
+                    ],
+                    &[
+                        n(0.0, 0.09, C(3)).by(STAC),
+                        n(0.1, 0.09, C(2)).by(STAC),
+                        n(0.2, 0.25, C(4)).by(RINGS_OUT),
+                    ],
+                    &[
+                        n(0.0, 0.09, C(4)).by(STAC),
+                        n(0.1, 0.09, C(3)).by(STAC),
+                        n(0.2, 0.6, C(5)).by(RINGS_OUT),
+                    ],
+                ],
+            )
+            .stays(&[n(2.25, 0.2, C(0)).by(STAC), n(2.5, 0.6, C(2)).by(RISES)]),
+            // GLOW UP: round and round, closer and quieter; crack; and you have wings, how lovely; something hums; and
+            // comes nearer: BZZT; and it went in too: bzzt
+            own(
+                &[
+                    n(-3.5, 0.3, S(0)).by(SOFT),
+                    n(-3.17, 0.3, S(1)).by(SOFT),
+                    n(-2.83, 0.3, S(2)).by(SOFT),
+                    n(-2.5, 0.25, S(0)).by(SOFT).db(-2.0),
+                    n(-2.23, 0.25, S(1)).by(SOFT).db(-2.0),
+                    n(-1.96, 0.25, S(2)).by(SOFT).db(-2.0),
+                    n(-1.7, 0.2, S(0)).by(SOFT).db(-4.0),
+                    n(-1.48, 0.2, S(1)).by(SOFT).db(-4.0),
+                    n(-1.26, 0.3, S(2)).by(SOFT).db(-4.0),
+                    n(-0.7, 0.12, C(3)).by(POP).hard(),
+                ],
+                &[
+                    &[
+                        n(0.0, 0.12, C(0)),
+                        n(0.13, 0.12, C(1)),
+                        n(0.26, 0.12, C(2)),
+                        n(0.39, 0.5, C(3)).by(SHAKE),
+                    ],
+                    &[n(0.0, 0.8, L(0)).by(BZZT)],
+                ],
+            )
+            .stays(&[n(1.05, 0.8, L(0)).by(HUM_NEARER), n(3.0, 0.35, T(0)).by(BZZT).db(-3.0)]),
+            // BIG LAMP: it has seen it; frrrr, up and away, further and further; a shadow; tonk, a small one, high up;
+            // and below, a wing as big as the page, on everyone; click: dark; and it has its lamp, and purrs
+            own(
+                &[
+                    n(-4.0, 0.9, C(3)).by(SOFT),
+                    n(-3.0, 1.4, C(0)).by(FRRR_AWAY),
+                    n(-1.55, 0.5, L(0)).by(COMES),
+                    n(-1.0, 0.14, T(0)).by(TIN),
+                ],
+                &[
+                    &[n(0.0, 0.1, T(0)).with(&[L(0)]).by(TIN), n(0.1, 0.35, L(0)).by(SOFT)],
+                    &[n(0.0, 0.1, T(1)).with(&[L(0)]).by(TIN), n(0.1, 0.35, L(1)).by(SOFT)],
+                    &[n(0.0, 0.1, T(0)).with(&[L(0)]).by(TIN), n(0.1, 0.35, L(0)).by(SOFT)],
+                    &[n(0.0, 0.1, T(1)).with(&[L(0)]).by(TIN), n(0.1, 0.7, L(0)).by(SOFT)],
                 ],
             )
             .stays(&[
-                n(2.0, 0.3, C(0)).by(SIGH).pan(-0.4),
-                n(2.5, 0.3, C(-1)).by(SIGH).pan(0.4),
-                n(3.0, 0.5, C(-2)).by(SIGH),
-            ]),
-            // FEATHER SHOWER: shaken out; one feather floats down, and lands like a ton of stone; and is blown away
-            own(
-                &[
-                    n(-3.5, 0.4, C(3)).by(FLUTTER).db(-2.0),
-                    n(-3.0, 0.4, C(2)).by(FLUTTER).db(-2.0),
-                    n(-2.5, 0.4, C(3)).by(FLUTTER).db(-2.0),
-                    n(-2.0, 0.6, C(2)).by(FLUTTER).db(-3.0),
-                    n(-1.25, 0.75, C(4)).by(SIGH).db(-4.0),
-                ],
-                &[&[n(0.0, 0.9, L(0)).by(GROWL), n(1.0, 0.4, L(0)).by(STOP)]],
-            )
-            .stays(&[n(2.25, 1.1, C(1)).by(&[
-                Way::Tongue(Technique::Breath),
-                Way::Slide(900.0),
-                Way::Hairpin(0.9, 0.05),
-            ])]),
-            // TAKE WING: only a shadow; it drops, everybody at once; the owl turns its head: hoo, hooo
-            own(
-                &[n(-4.0, 3.4, C(0)).by(COMES)],
-                &[&[n(0.0, 1.6, C(1)).with(&[C(-1), C(-2)])]],
-            )
-            .stays(&[n(2.0, 0.35, C(0)).by(SOFT), n(2.5, 0.9, C(0)).by(SAGS)])
-            .band(&[(-4.0, -0.5, -5.0)]),
+                n(2.1, 0.12, C(2)).by(POP),
+                n(2.3, 0.9, C(3)).by(SOFT),
+                n(3.25, 0.5, C(0)).by(PURRS),
+            ])
+            .band(&[(2.1, 3.7, -14.0)]),
         ],
     ),
     row(
@@ -630,7 +757,88 @@ pub(super) const ROWS: [Row; 12] = [
             ]),
         ],
     ),
-    by_path("BARITONE HORN"),
+    row(
+        "BARITONE HORN",
+        [
+            // Ole!: a flap of the cape, and one; it scrapes the ground, longer, and longer; it gallops; and hits the
+            // door behind the cape; its own two horns come off, clonk, clonk
+            own(
+                &[
+                    n(-4.0, 0.15, C(0)).by(FLAPS),
+                    n(-3.5, 0.15, C(1)).by(FLAPS),
+                    n(-3.0, 0.15, C(2)).by(FLAPS),
+                    n(-2.5, 0.2, L(0)).by(SCRAPES),
+                    n(-2.0, 0.3, L(0)).by(SCRAPES),
+                    n(-1.5, 0.45, L(0)).by(SCRAPES),
+                    n(-1.0, 0.12, L(0)).by(STOP),
+                    n(-0.83, 0.12, L(1)).by(STOP),
+                    n(-0.67, 0.12, L(2)).by(STOP),
+                ],
+                &[&[n(0.0, 0.15, C(3)).with(&[L(0)]).by(TIN), n(0.16, 0.9, L(0)).by(QUIVERS)]],
+            )
+            .stays(&[
+                n(1.25, 0.2, C(1)).by(TIN).pan(-0.6),
+                n(1.75, 0.2, C(0)).by(TIN).pan(0.6),
+            ]),
+            // POINT TAKEN: ring the bull: a ring spins on a finger, faster; and flies; ting, on the left horn; it likes
+            // that; ting, it caught the next one with the right; it hops for joy; and the third one is a truck's tyre;
+            // again! again!
+            own(
+                &[
+                    n(-4.0, 0.2, C(1)).by(FLAPS),
+                    n(-3.0, 0.9, C(2)).by(COIN),
+                    n(-2.0, 0.9, C(2)).by(COIN_FAST),
+                    n(-1.0, 0.45, C(1)).by(RISES),
+                ],
+                &[
+                    &[n(0.0, 0.12, C(2)).by(TIN), n(0.13, 0.6, C(2)).by(QUIVERS)],
+                    &[n(0.0, 0.12, C(3)).by(TIN), n(0.13, 0.6, C(3)).by(QUIVERS)],
+                    &[n(0.0, 0.7, L(0)).with(&[L(2)]).by(SOFT)],
+                ],
+            )
+            .stays(&[n(3.0, 0.2, C(2)).by(STAC), n(3.5, 0.3, C(3)).by(STAC)]),
+            // LOVE AT FIRST SIGHT: soft hooves, one, two, three, four, five; it stands; and licks you; it turns round,
+            // and wiggles; and sits down on you: moo
+            own(
+                &[
+                    n(-3.5, 0.25, L(0)).by(SOFT),
+                    n(-3.0, 0.25, L(2)).by(SOFT),
+                    n(-2.5, 0.25, L(0)).by(SOFT),
+                    n(-2.0, 0.25, L(2)).by(SOFT),
+                    n(-1.5, 0.25, L(0)).by(SOFT),
+                ],
+                &[&[n(0.0, 0.6, C(0)).by(SLURPS)]],
+            )
+            .act(&[
+                n(1.2, 0.2, L(0)).by(SOFT),
+                n(1.5, 0.2, L(0)).by(SOFT),
+                n(2.0, 0.35, L(2)).by(WAH),
+                n(2.5, 0.35, L(1)).by(WAH),
+                n(3.0, 0.35, L(2)).by(WAH),
+                n(3.5, 0.35, L(1)).by(WAH),
+            ])
+            .off(&[n(0.0, 0.3, L(0)).by(SOFT).hard(), n(0.35, 1.4, L(2)).by(MOO)]),
+            // THE ROSE: the cape grows, a flap a beat, each deeper; it whirls shut; and nothing, only the little bell in
+            // it, clonk, clonk; and it opens: there is the note it always left out; it shuts, and spits you out
+            own(
+                &[
+                    n(-4.0, 0.3, C(2)).by(FLAPS),
+                    n(-3.0, 0.4, C(0)).by(FLAPS),
+                    n(-2.0, 0.2, L(0)).by(FLAPS),
+                    n(-1.75, 0.6, C(0)).by(WHIRL),
+                    n(-0.95, 0.12, C(3)).by(TIN).db(-6.0),
+                    n(-0.72, 0.12, C(3)).by(TIN).db(-6.0),
+                ],
+                &[&[n(0.0, 1.9, C(0)).with(&[L(0), C(1), C(2)]).by(SINGS)]],
+            )
+            .stays(&[
+                n(2.6, 0.25, C(0)).by(SHUT),
+                n(2.95, 0.15, C(2)).by(POP).hard(),
+                n(3.6, 0.2, L(0)).by(STAC),
+            ])
+            .band(&[(-1.1, -0.5, OUT)]),
+        ],
+    ),
     row(
         "SOUSAPHONE",
         [
@@ -711,5 +919,125 @@ pub(super) const ROWS: [Row; 12] = [
             ]),
         ],
     ),
-    by_path("OPHICLEIDE"),
+    row(
+        "OPHICLEIDE",
+        [
+            // Whiplash: a rattle on its tail; eh?; EH?; it hangs there trembling; all eleven keys; crack; dizzy, to and
+            // fro; clack, back together; and a stiff little walk home
+            own(
+                &[
+                    n(-4.0, 0.1, C(0)).by(CLICK),
+                    n(-3.87, 0.1, C(1)).by(CLICK),
+                    n(-3.74, 0.1, C(0)).by(CLICK),
+                    n(-3.61, 0.1, C(1)).by(CLICK),
+                    n(-3.48, 0.1, C(0)).by(CLICK),
+                    n(-3.0, 0.25, C(1)).by(EH),
+                    n(-2.0, 0.45, C(2)).by(EH),
+                    n(-1.5, 0.5, C(2)).by(TREMBLES).db(-4.0),
+                    n(-0.95, 0.42, C(-1)).by(RUNS_UP),
+                ],
+                &[&[n(0.0, 0.1, C(3)).with(&[C(0)]).by(KA)]],
+            )
+            .act(&[
+                n(0.6, 0.6, C(1)).by(DIZZY),
+                n(1.3, 0.12, C(-1)).by(CLICK),
+                n(1.75, 0.15, C(0)).by(STAC).db(-2.0),
+                n(2.25, 0.15, C(1)).by(STAC).db(-3.0),
+                n(2.75, 0.15, C(0)).by(STAC).db(-4.0),
+                n(3.25, 0.15, C(1)).by(STAC).db(-5.0),
+            ]),
+            // FORBIDDEN FRUIT: a tree rustles up; three soft, sweet notes: have one; chomp; a cloud; and THUNDER; a fig
+            // leaf rocks down, and down, and down; pat; and gulp
+            own(
+                &[
+                    n(-4.0, 0.12, S(0)).by(STAC),
+                    n(-3.87, 0.12, S(2)).by(STAC),
+                    n(-3.74, 0.12, S(4)).by(STAC),
+                    n(-3.61, 0.12, S(6)).by(STAC),
+                    n(-3.48, 0.2, S(7)).by(STAC),
+                    n(-3.0, 0.45, C(0)).by(TEMPTS),
+                    n(-2.5, 0.45, S(3)).by(TEMPTS).slur(),
+                    n(-2.0, 0.8, C(1)).by(TEMPTS).slur(),
+                    n(-1.0, 0.2, C(-1)).by(SPLAT).hard(),
+                    n(-0.7, 0.18, L(0)).by(SOFT).db(-8.0),
+                ],
+                &[&[n(0.0, 1.0, L(0)).with(&[L(2), L(3)]).by(FLUTTER)]],
+            )
+            .act(&[
+                n(1.1, 0.35, C(2)).by(SAGS),
+                n(1.5, 0.35, C(1)).by(SAGS).db(-1.0),
+                n(1.9, 0.35, C(0)).by(SAGS).db(-2.0),
+                n(2.35, 0.12, C(-1)).by(PAT).db(-3.0),
+                n(2.75, 0.4, C(0)).by(GULP),
+            ]),
+            // SNAKE: a telephone; beep, beep; a square, a square; faster; chomp; it runs round and round after you,
+            // higher every round; and bites itself, as it always ends
+            own(
+                &[
+                    n(-4.0, 0.15, L(0)).by(KA),
+                    n(-3.5, 0.15, C(0)).by(STOP),
+                    n(-3.25, 0.15, C(2)).by(STOP),
+                    n(-3.0, 0.15, S(0)).by(STOP),
+                    n(-2.5, 0.15, S(1)).by(STOP),
+                    n(-2.0, 0.12, S(2)).by(STOP),
+                    n(-1.75, 0.12, S(3)).by(STOP),
+                    n(-1.5, 0.12, S(4)).by(STOP),
+                    n(-1.25, 0.12, S(5)).by(STOP),
+                    n(-1.0, 0.12, S(6)).by(STOP),
+                    n(-0.75, 0.12, S(7)).by(STOP),
+                ],
+                &[&[
+                    n(0.0, 0.14, C(0)).with(&[C(-3)]).by(STOP),
+                    n(0.2, 0.14, C(0)).with(&[C(-3)]).by(STOP),
+                ]],
+            )
+            .act(&[
+                n(1.0, 0.12, S(0)).by(STOP),
+                n(1.25, 0.12, S(2)).by(STOP),
+                n(1.5, 0.12, S(4)).by(STOP),
+                n(1.75, 0.12, S(2)).by(STOP),
+                n(2.0, 0.12, S(1)).by(STOP),
+                n(2.2, 0.12, S(3)).by(STOP),
+                n(2.4, 0.12, S(5)).by(STOP),
+                n(2.6, 0.12, S(3)).by(STOP),
+                n(2.8, 0.12, S(2)).by(STOP),
+                n(2.97, 0.12, S(4)).by(STOP),
+                n(3.14, 0.12, S(6)).by(STOP),
+                n(3.31, 0.12, S(7)).by(STOP),
+            ])
+            .off(&[
+                n(0.0, 0.2, S(4)).with(&[S(0)]).by(STOP),
+                n(0.25, 0.2, S(2)).by(STOP),
+                n(0.5, 0.35, S(0)).by(SAGS),
+                n(1.0, 0.25, C(3)).by(POP),
+            ]),
+            // BAD HAIR DAY: a beauty parlour, a slow chord; two slices of cucumber: pop, pop; pat, pat on the eyes; and
+            // they open: the ugliest chord it has, short on everybody, each higher; a mirror: ting; her own chord; and
+            // she crumbles; and it eats the slice
+            own(
+                &[
+                    n(-4.0, 0.9, C(0)).with(&[C(1), C(2)]).by(SOFT),
+                    n(-3.0, 0.45, C(1)).with(&[C(2), C(3)]).by(SOFT),
+                    n(-2.5, 0.15, S(6)).by(POP),
+                    n(-1.5, 0.15, S(7)).by(POP),
+                    n(-1.0, 0.14, C(-1)).by(PAT),
+                    n(-0.8, 0.14, C(-1)).by(PAT),
+                ],
+                &[
+                    &[n(0.0, 0.48, C(0)).with(&[H(1), H(6), H(13)]).by(FLUTTER)],
+                    &[n(0.0, 0.4, H(2)).with(&[H(3), H(8), H(15)]).by(UGLY)],
+                    &[n(0.0, 0.4, H(4)).with(&[H(5), H(10)]).by(UGLY)],
+                    &[n(0.0, 0.6, H(6)).with(&[H(7), H(12)]).by(UGLY)],
+                ],
+            )
+            .stays(&[
+                n(2.1, 0.12, T(0)).by(STOP),
+                n(2.3, 0.7, C(0)).with(&[H(1), H(6)]).by(CREAKS_OUT).db(-2.0),
+                n(3.1, 0.12, L(2)).by(CLICK),
+                n(3.25, 0.12, L(1)).by(CLICK).db(-1.0),
+                n(3.42, 0.12, L(0)).by(CLICK).db(-2.0),
+                n(3.75, 0.15, C(0)).by(KA),
+            ]),
+        ],
+    ),
 ];

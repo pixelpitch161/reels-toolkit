@@ -46,6 +46,11 @@ const GLASS: f64 = -16.0;
 const STING: f64 = -13.0;
 const READY: f64 = -17.0;
 const THAW: f64 = -19.0;
+/// A shell of glass that breaks off a ball: a step under a whole ball's glass. The winners' glasses that meet.
+const SHELL: f64 = -17.0;
+const CLINK: f64 = -19.0;
+/// How far the sounds of a second act stay under the blow they come after, dB: it is the event, they are what comes of it.
+const ACT_UNDER: f64 = 3.0;
 /// A dome's glass under a ball's, dB.
 const DOME: f64 = -3.0;
 /// The dry ticks of stop time from the aim bar's first beat to its last, and those of a shot that sticks to a ball.
@@ -128,6 +133,7 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
     desk.acts();
     desk.moments(bed)?;
     desk.after_the_ko()?;
+    desk.clinks()?;
     let bars = score.victory.map_or(0..0, |v| v..score.n_bars);
     for t in bars.map(|b| b as f64 * score.bar) {
         desk.lid(t, t + score.bar, AFTER, TOP);
@@ -291,20 +297,30 @@ impl Desk<'_> {
         less + if b.dome { DOMED } else { 0.0 }
     }
 
+    /// Which of the shooter's attacks the blow `b` of `turn` is part of: 0 its ordinary one, 1 to 3 a special's level. What
+    /// an earlier shot left on a ball is no part of this turn's special.
+    fn level(&self, turn: &BarTurn, b: &Blow) -> u8 {
+        let left = b.t < turn.hit_bar() as f64 * self.score.bar - 1e-6;
+        if left { 0 } else { turn.level.unwrap_or(0) }
+    }
+
+    /// How loud the blow `b` of `turn` is, all in all, LUFS.
+    fn loud(&self, turn: &BarTurn, b: &Blow) -> f64 {
+        let whole = match self.level(turn, b) {
+            _ if self.score.is_ko(b.t) => KO,
+            0 => ORDINARY[self.score.weights[usize::from(b.by.min(1))] as usize],
+            l => SPECIAL[usize::from(l - 1).min(2)],
+        };
+        whole + self.less(turn, b)
+    }
+
     /// The blow `b` of `turn`.
     fn blow(&mut self, turn: &BarTurn, b: &Blow) -> Result<(), MusicError> {
         let beat = self.beat;
         let ko = self.score.is_ko(b.t);
         let k = usize::from(b.by.min(1));
         let weight = self.score.weights[k];
-        // what an earlier shot left on a ball is no part of this turn's special
-        let left = b.t < turn.hit_bar() as f64 * self.score.bar - 1e-6;
-        let special = if left { 0 } else { turn.level.unwrap_or(0) };
-        let whole = match special {
-            _ if ko => KO,
-            0 => ORDINARY[weight as usize],
-            l => SPECIAL[usize::from(l - 1).min(2)],
-        };
+        let special = self.level(turn, b);
         let full = matches!(b.force, Force::Full | Force::GoesOff | Force::FlyOn);
         // the shot's own blow rings on; what comes before and after it does not
         let first = matches!(b.force, Force::Full | Force::Sticks);
@@ -361,12 +377,12 @@ impl Desk<'_> {
             }
             blow::press(&mut x, PRESSED);
             let both = [0, 1].map(|k| self.struck(k, b.t));
-            self.push(b.t, x, both, Aim::Held(whole));
+            self.push(b.t, x, both, Aim::Held(self.loud(turn, b)));
             self.ride(b.t, b.t + beat / 2.0, Who::Band, UNDER);
             return Ok(());
         }
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
-        self.push(b.t, x, strikes, Aim::Blow(whole + self.less(turn, b)));
+        self.push(b.t, x, strikes, Aim::Blow(self.loud(turn, b)));
         // the tune is out of the blow's way, the band under it
         let (from, to) = (b.t, b.t + beat / 2.0);
         self.ride(from, to, Who::Sides, OUT);
@@ -385,6 +401,10 @@ impl Desk<'_> {
             let glass = blow::glass(&self.glass_of(b.t)?);
             let l = if b.pops > 0 { GLASS } else { GLASS + DOME };
             self.push(b.t + beat / 4.0, glass, [false; 2], Aim::Alone(l));
+        } else if b.shells > 0 {
+            let notes = self.glass_of(b.t)?;
+            let shell = blow::shell([notes[0], notes[2], notes[1]]);
+            self.push(b.t + beat / 4.0, shell, [false; 2], Aim::Alone(SHELL));
         }
         Ok(())
     }
@@ -404,10 +424,23 @@ impl Desk<'_> {
         Ok(vec![at(3) + 24, at(2) + 24, at(1) + 24, at(0) + 24, at(2) + 12])
     }
 
-    /// What happens after the blows, each sound by itself over a band that makes room for it.
+    /// The loudest blow of `side` in the hit bar the moment `t` lies in, LUFS.
+    fn struck_before(&self, side: u8, t: f64) -> Option<f64> {
+        let bar = |turn: &BarTurn| turn.hit_bar() as f64 * self.score.bar;
+        let turn = self
+            .score
+            .turns
+            .iter()
+            .find(|u| (0.0..self.score.bar).contains(&(t - bar(u))))?;
+        let its = turn.blows.iter().filter(|b| b.by == side && b.t > bar(turn) - 1e-6);
+        its.map(|b| self.loud(turn, b)).reduce(f64::max)
+    }
+
+    /// What happens after the blows, each sound by itself over a band that makes room for it, and under its blow.
     fn acts(&mut self) {
         for &(t, side, lufs) in &self.strikes.acts {
-            self.push(t, Vec::new(), [side == 0, side == 1], Aim::Alone(lufs));
+            let most = self.struck_before(side, t).map_or(lufs, |blow| blow - ACT_UNDER);
+            self.push(t, Vec::new(), [side == 0, side == 1], Aim::Act(lufs.min(most)));
         }
         for &(from, to, db) in &self.strikes.room {
             self.ride(from, to, Who::Band, db);
@@ -467,6 +500,16 @@ impl Desk<'_> {
                 // (above)
                 What::Low(_) => {}
             }
+        }
+        Ok(())
+    }
+
+    /// The winners' glasses, each time they meet: high up in the chord, over the victory they play themselves.
+    fn clinks(&mut self) -> Result<(), MusicError> {
+        for &t in &self.score.clinks {
+            let c = self.tones(t)?;
+            let at = |i: usize| c.get(i).or(c.last()).copied().unwrap_or(72) + 24;
+            self.push(t, blow::clink([at(0), at(2)]), [false; 2], Aim::Alone(CLINK));
         }
         Ok(())
     }

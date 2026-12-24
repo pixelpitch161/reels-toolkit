@@ -11,8 +11,8 @@
 //! - **what goes off** a bar later, of a shot that sticks or lies in wait.
 //!
 //! A row is written in the chord of the moment ([`P`]), never in fixed notes, so it is in key in every song, and in
-//! beats, so it keeps its place at every tempo. The families have a file each. An attack whose show has not said yet
-//! how it sounds goes by its path ([`Attack::ByPath`]): the figures of [`super`].
+//! beats, so it keeps its place at every tempo. The families have a file each. Every fighter a Bar Fight offers has a
+//! row; one that is not in the table yet is heard by its path: the figures of [`super`].
 
 use super::super::idiom::Way;
 
@@ -181,36 +181,16 @@ impl Own {
     }
 }
 
-/// One attack of the table.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Attack {
-    /// Heard as its path, its form and its landing are ([`super::Shape`]).
-    ByPath,
-    /// Heard as itself.
-    Heard(Own),
-}
-
 /// One fighter's four attacks: its ordinary one, then its LV2, LV3 and LOW special.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Row {
     pub fighter: &'static str,
-    pub attacks: [Attack; 4],
+    pub attacks: [Own; 4],
 }
 
-/// A fighter whose four attacks are heard as themselves.
-const fn row(fighter: &'static str, [a, b, c, d]: [Own; 4]) -> Row {
-    Row {
-        fighter,
-        attacks: [Attack::Heard(a), Attack::Heard(b), Attack::Heard(c), Attack::Heard(d)],
-    }
-}
-
-/// A fighter whose attacks still go by their paths.
-const fn by_path(fighter: &'static str) -> Row {
-    Row {
-        fighter,
-        attacks: [Attack::ByPath; 4],
-    }
+/// How `fighter`'s four attacks are heard.
+const fn row(fighter: &'static str, attacks: [Own; 4]) -> Row {
+    Row { fighter, attacks }
 }
 
 /// The table, a family after the other, in the kits' order.
@@ -225,7 +205,7 @@ pub(super) const ROWS: [&[Row]; 6] = [
 
 /// How `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its specials) is heard: `None` for one the table does not
 /// know.
-pub(super) fn attack(fighter: &str, attack: usize) -> Option<&'static Attack> {
+pub(super) fn attack(fighter: &str, attack: usize) -> Option<&'static Own> {
     let row = ROWS.into_iter().flatten().find(|r| r.fighter == fighter)?;
     row.attacks.get(attack)
 }
