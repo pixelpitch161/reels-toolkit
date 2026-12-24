@@ -3,8 +3,8 @@
 //! goes click before it goes bang. Every attack is another lever.
 //!
 //! - Ordinary, Lever punch (straight, plain hit): a scissor arm opens click by click until it is right before the
-//!   enemy's nose, waits, and lets go. What sits at its end takes turns: a boxing glove, which taps once more, very
-//!   softly, or polishes the spot till it gleams; a feather duster, which tickles until the enemy draws breath, once,
+//!   enemy's nose, waits, and lets go. What sits at its end takes turns: a boxing glove, and whoever it hits is a
+//!   punching ball on a spring, comes back and boxes it all the way home; a feather duster, which tickles until the enemy draws breath, once,
 //!   twice, and sneezes every feather off it; and a fly swatter, for the fly on the enemy's glass (which is quicker).
 //! - LV2, FOOT PEDAL (freeze): a pedal bin. A long lever leg treads its pedal, the enemy bounces on the lid like a pea
 //!   on a drum, goes up, comes down into the bin, and the lid claps on its head. It peeks out on every beat until its
@@ -139,6 +139,40 @@ fn reach(b: f64, head: Head, blown: Option<(f64, f64)>) -> f64 {
     stairs(b, &home(head, blown))
 }
 
+/// The beat on which whoever was boxed is back and boxes the glove.
+const BUTTS: f64 = 1.0;
+/// And the beat on which that is home, on its owner's own nose.
+const OWN: f64 = 1.4;
+
+/// How far a punching ball is over at the beat `b`: right over, back into the glove, and to and fro until it stands.
+fn swings(b: f64) -> f64 {
+    if b < 0.4 {
+        return 2.5 * eo(seg(b, 0.0, 0.4));
+    }
+    if b < BUTTS {
+        return lerp(2.5, -0.2, ei(seg(b, 0.4, BUTTS)));
+    }
+    let v = b - BUTTS;
+    -0.2 * fade(v, 0.2) + 0.85 * ring(v, 1.15, 0.75)
+}
+
+/// The spring a punching ball stands on, from its mat at `from` to the ball at `to`.
+fn coil(fx: &mut Fx, from: P, to: P) {
+    let long = dist(from, to);
+    if long < 0.3 {
+        return;
+    }
+    let way = angle(from, to);
+    let pts: Vec<P> = (0..=16)
+        .map(|i| {
+            let side = [0.0, 0.5, 0.0, -0.5][i % 4];
+            off(from, way, long * i as f64 / 16.0, side)
+        })
+        .collect();
+    let line: Vec<(P, f64)> = smooth(&pts, 3).into_iter().map(|p| (p, 0.12)).collect();
+    fx.pipe(1.2, &line, SILVER, 0.3);
+}
+
 fn lever_punch(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
@@ -162,10 +196,8 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
     let hit = s.blows.first();
     let there = hit.is_some_and(|b| !b.popped);
     let only = |yes: bool, v: f64| if yes { v } else { 0.0 };
-    let glove_ = head == Head::Glove;
-    // one more, very softly; and then it politely rubs the spot until it shines
-    let more = only(glove_ && there, ei(s.on(0.84, 1.0)) * (1.0 - eo(s.on(1.0, 1.25))));
-    let polish = only(glove_ && there, eio(s.on(1.3, 1.5)) * (1.0 - eio(s.on(2.2, 2.35))));
+    // whoever is boxed turns out to be a punching ball: over it goes on its spring, back it comes, and boxes the glove
+    let boxes = head == Head::Glove && there && hit.is_some_and(|b| !b.shielded);
     // there is nobody there any more: it pats the mat, left and right (and the duster dusts it)
     let pats = only(
         head != Head::Swatter && !there,
@@ -175,7 +207,11 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
     let sneezed = head == Head::Duster && there;
     let short = |by: f64| (1.0 - by / (far - 2.15).max(0.5)).clamp(0.2, 1.0);
     let blown_to = sneezed.then(|| (short(2.4), short(0.55)));
-    let r = reach(s.b, head, blown_to) + 0.2 * more + 0.17 * polish + 0.24 * pats;
+    let r = if boxes && s.b >= 0.0 {
+        1.0 - eo(s.on(BUTTS, OWN + 0.1))
+    } else {
+        reach(s.b, head, blown_to) + 0.24 * pats
+    };
     let kick = 0.14 * ring(s.since(0.0), 7.0, 0.5) * f64::from(s.b >= 0.0);
     // where the front of its head is
     let tip = lerp(2.3, far + 0.15, r).max(1.2) - 1.1 * (1.0 - looks) + kick;
@@ -188,24 +224,28 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
     };
     scissors(fx, s.me, way, (0.75, (tip - end).max(0.95)), n, s.since(0.0));
     let flat = fade(s.since(0.0), 0.55) * f64::from(s.b >= 0.0);
-    let next = s.since(1.0);
+    let butted = s.since(BUTTS);
     match head {
         Head::Glove => {
-            // round and round on the spot; or a pat to the left, one to the right
-            let round = 0.42 * polish;
-            let turn = TAU * 2.0 * (s.b - 1.5);
-            let side = round * sin(turn) + 0.8 * pats * if s.b < 1.45 { 1.0 } else { -1.0 };
-            let at = off(
-                s.me,
-                way,
-                tip - 1.15 + round * cos(turn) - 0.5 * pats * bump((2.0 * s.b).fract()),
-                side,
-            );
-            glove(fx, up(at, MID + 0.8), way, 1.2, flat.max(0.25 * polish));
-            if there {
-                fx.star(up(touch, MID + 1.4), 0.6, WHITE, next, s.seed);
-                gleam(fx, off(touch, way, 0.42, 0.0), s.since(2.4));
-            } else {
+            // (a pat to the left, one to the right)
+            let side = 0.8 * pats * if s.b < 1.45 { 1.0 } else { -1.0 };
+            let at = off(s.me, way, tip - 1.15 - 0.5 * pats * bump((2.0 * s.b).fract()), side);
+            let hurt = f64::from(boxes && s.b >= BUTTS) * fade(butted, 0.3);
+            glove(fx, up(at, MID + 0.8), way, 1.2, flat.max(hurt));
+            if let Some(b) = hit.filter(|_| boxes) {
+                fx.star(up(touch, MID + 1.4), 1.1, WHITE, butted, s.seed);
+                let burst = (s.blows.iter()).any(|o| o.ball == b.ball && o.popped && o.landed());
+                if !burst {
+                    coil(fx, b.at, off(b.at, way, swings(s.b), 0.0));
+                }
+                fx.star(
+                    up(polar(s.me, way, 1.0), MID + 1.4),
+                    0.9,
+                    WHITE,
+                    s.since(OWN),
+                    s.seed + 3,
+                );
+            } else if !there {
                 for (i, b) in [1.0, 1.5].into_iter().enumerate() {
                     let q = off(touch, way, 0.8, if i == 0 { 0.8 } else { -0.8 });
                     fx.dust(q, 0.9, s.since(b) / 0.4, s.seed + i as u64);
@@ -251,10 +291,14 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         };
         match head {
-            // one more turns it round; and it rolls a little as it is rubbed
+            // over, and back, and to and fro
             Head::Glove => {
-                pose.off = off(pose.off, way, 0.2 * fade(next, 0.3), 0.0);
-                pose.roll += 30.0 * ring(next, 2.4, 0.5) + 9.0 * polish * sin(TAU * 2.0 * s.b);
+                let out = if boxes { swings(s.b) } else { 0.0 };
+                pose.off = off(pose.off, way, out, 0.0);
+                pose.lift = 0.5 * out.abs();
+                pose.roll += 24.0 * out * s.dir();
+                pose.squash = -0.22 * fade(butted, 0.16) * f64::from(boxes && s.b >= BUTTS);
+                pose.way = way;
             }
             // it giggles; then it draws breath, and again, bigger and bigger; and it all comes out at once; one last hiccup
             Head::Duster => {
@@ -285,14 +329,16 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
         }
         fx.pose(b.ball, pose);
     }
-    // each click shakes it, and the punch throws it back
+    // each click shakes it, and the punch throws it back; as does its own glove, coming home
     let back = home(head, blown_to);
     let clicks = [-2.5, -2.0, -1.5, -1.0]
         .into_iter()
-        .chain(back[2..].iter().map(|c| c.0));
+        .chain(back[2..].iter().map(|c| c.0).filter(|_| !boxes));
     let shakes: f64 = clicks.map(|b| fade(s.since(b), 0.12) * f64::from(s.b >= b)).sum();
     let blown = if sneezed && s.b >= SNEEZE {
         fade(s.since(SNEEZE), 0.6)
+    } else if boxes && s.b >= OWN {
+        fade(s.since(OWN), 0.6)
     } else {
         0.0
     };
@@ -381,26 +427,6 @@ fn bald(fx: &mut Fx, at: P3, way: f64, falls: f64) {
         let p = off((at.0, at.1), way, 1.1, 0.35);
         feather(fx, up(p, at.2 + 0.1), way + 0.5, 0.95);
     }
-}
-
-/// A spot that shines, `t` seconds after it was rubbed: four points that open and close.
-fn gleam(fx: &mut Fx, at: P, t: f64) {
-    let k = pop(seg(t, 0.0, 0.14)) * (1.0 - eio(seg(t, 0.36, 0.56)));
-    if k <= 0.03 {
-        return;
-    }
-    let mut g = Tool::new(Place::facing(up(at, MID + 1.4), 0.5 * t).scaled(k, k));
-    let pts: Vec<P> = (0..8)
-        .map(|i| {
-            polar(
-                (0.0, 0.0),
-                PI * f64::from(i) / 4.0,
-                if i % 2 == 0 { 0.85 } else { 0.18 },
-            )
-        })
-        .collect();
-    g.slab(&pts, WHITE).flat();
-    fx.tool(g);
 }
 
 /// The feathers of the duster, and their shade.
