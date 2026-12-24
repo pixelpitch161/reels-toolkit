@@ -140,13 +140,14 @@ pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
 /// match's ink stood at the start.
 pub(super) fn printed(pic: &BarPicture) -> paper::Paper {
     let m = pic.record();
-    page_of(m, m.seed, true)
+    page_of(m, m.seed, true, None)
 }
 
-/// The page of the match `m` as the seed `seed` prints it, with its cover printed on it or bare.
-fn page_of(m: &Match, seed: u64, printed: bool) -> paper::Paper {
+/// The page of the match `m` as the seed `seed` prints it, with its cover printed on it or bare, washed in the colours
+/// `sides` or not.
+fn page_of(m: &Match, seed: u64, printed: bool, sides: Option<[[u8; 3]; 2]>) -> paper::Paper {
     let stand: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
-    paper::Paper::new(seed, &m.cover, &stand, printed)
+    paper::Paper::new(seed, &m.cover, &stand, printed, sides)
 }
 
 /// The picture of the sample's `k`th match at 30 fps.
@@ -437,9 +438,9 @@ fn frame_count_follows_fps() {
 #[test]
 fn page_prints_from_its_seed() {
     let m = &MATCHES[5];
-    let a = page_of(m, m.seed, true);
-    let b = page_of(m, m.seed, true);
-    let other = page_of(m, m.seed + 1, true);
+    let a = page_of(m, m.seed, true, None);
+    let b = page_of(m, m.seed, true, None);
+    let other = page_of(m, m.seed + 1, true, None);
     let whole = WHOLE;
     assert!(a.view(whole) == b.view(whole));
     assert!(a.view(whole) != other.view(whole), "the fibre does not follow the seed");
@@ -460,10 +461,11 @@ fn page_prints_from_its_seed() {
 
 #[test]
 fn the_lit_page_is_printed_bare() {
-    // the lit page's paper is the page printed with no cover (the cover stands in relief on it), through any camera
+    // the lit page's paper is the page printed with no cover (the cover stands in relief on it) and washed in its sides'
+    // colours, through any camera
     let pic = picture(5);
     let m = pic.record();
-    let (with_cover, bare) = (printed(&pic), page_of(m, m.seed, false));
+    let [with_cover, bare] = [true, false].map(|cover| page_of(m, m.seed, cover, Some(pic.art.colors)));
     for view in [WHOLE, (200.0, 150.0, 1.0), (500.0, 300.0, 1.8), (100.0, 380.0, 0.7)] {
         assert!(pic.paper.view(view) == bare.view(view), "{view:?}");
         assert!(

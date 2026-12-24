@@ -177,12 +177,12 @@ impl State {
     fn aims_special(s: usize, col: [f64; 3]) -> State {
         let tint = tinted(col);
         State {
-            amb: [0.155, 0.095, 0.33],
+            amb: [0.22, 0.145, 0.43],
             key: tint.map(|c| 0.62 * c),
             off: [-20.0, -30.0, 130.0],
             pool: (60.0, 200.0),
-            spill: 0.06,
-            cone: [92.0, 16.0, 0.52, NIGHT, 1.30],
+            spill: 0.10,
+            cone: [92.0, 16.0, 0.60, NIGHT, 1.30],
             sides: halves((0.55, 0.16), s),
             tubes: halves((1.7, 0.18), s),
             bottles: BOTTLES.1,
@@ -194,7 +194,7 @@ impl State {
     fn hits_special(s: usize, col: [f64; 3]) -> State {
         let tint = tinted(col);
         State {
-            amb: [0.20, 0.12, 0.36],
+            amb: [0.25, 0.16, 0.42],
             key: tint.map(|c| 0.94 * c),
             off: [-70.0, -55.0, 150.0],
             pool: (60.0, 240.0),
@@ -210,10 +210,10 @@ impl State {
     /// `self` in the last orders: the night turns red and the pool closes in.
     fn last_orders(self) -> State {
         State {
-            amb: [0.24, 0.075, 0.20],
-            key: [0.80, 0.50, 0.27],
-            pool: (self.pool.0 * 0.78, self.pool.1 * 0.86),
-            spill: 0.07,
+            amb: [0.34, 0.13, 0.27],
+            key: [0.92, 0.60, 0.33],
+            pool: (0.9 * self.pool.0, 0.95 * self.pool.1),
+            spill: 0.14,
             ..self
         }
     }

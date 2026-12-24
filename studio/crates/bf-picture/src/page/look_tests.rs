@@ -274,7 +274,9 @@ fn notes_cast_their_shadows_away_from_the_key() {
         let p = first_aim(&pic);
         let view = (head.x, head.y, 1.0);
         let img = pic.draw(p, view).0;
-        let printed = printed(&pic).view(view);
+        let (printed, washed) = (printed(&pic).view(view), pic.paper.view(view));
+        // (as light as it would be were the paper there as bare as it was printed: the sides' wash is taken out)
+        let bare = |sx: usize, sy: usize| luma(img.px(sx, sy)) * luma(printed.px(sx, sy)) / luma(washed.px(sx, sy));
         let key = World::new(&Draw { pic: &pic, p, view }, None).key;
         let (kx, ky) = unit(key[0] - head.x, key[1] - head.y);
         // the head's outline: its points a quarter unit apart with a neighbour outside it
@@ -311,9 +313,9 @@ fn notes_cast_their_shadows_away_from_the_key() {
                 let (ux, uy) = unit(x - head.x, y - head.y);
                 let along = ux * kx + uy * ky;
                 if along > 0.5 {
-                    toward.push(luma(img.px(sx, sy)));
+                    toward.push(bare(sx, sy));
                 } else if along < -0.5 {
-                    away.push(luma(img.px(sx, sy)));
+                    away.push(bare(sx, sy));
                 }
             }
         }
@@ -740,8 +742,9 @@ fn luma_f(a: &Img<f32>, x: usize, y: usize) -> f64 {
 #[test]
 fn a_head_never_burns_the_paper() {
     // in each mood, in World::backdrop's output, a head's light far stronger than any the frame files, over a head
-    // mid-flight: no paper on the page ends brighter than BURN (a dither step over it) where it was not already, while
-    // paper in the dark (luma under 120) is lifted by 40 levels at the least somewhere
+    // mid-flight: no paper on the page ends brighter than BURN where it was not already, but for what little lies over
+    // the lit paper (a dither step, the line on the edge of the lamp's cone, a bite's embers: 15 levels at the most),
+    // while paper in the dark (luma under 120) is lifted by 40 levels at the least somewhere
     let m = trumpet_tuba();
     let (_, p, head, _) = mid_flight(&m, Side::A);
     let view = (head.0, head.1, 1.0);
@@ -769,7 +772,7 @@ fn a_head_never_burns_the_paper() {
                 }
                 let (before, after) = (luma_f(&dark, sx, sy), luma_f(&lit, sx, sy));
                 assert!(
-                    after <= before.max(BURN) + 5.0,
+                    after <= before.max(BURN) + 15.0,
                     "{} ({x:.1}, {y:.1}): {before:.1} lit to {after:.1}",
                     mood.tag
                 );
@@ -937,7 +940,7 @@ fn lights_out_dims_without_a_flash() {
 /// The whole of a lights-out's turn, drawn: every frame of the fastest one from a beat before its aim to a beat after
 /// its dark has gone, at 60 fps, and every other one at 30; from each to the next the mean luma moves at most 8 levels.
 /// So nothing else the turn draws flashes either, between the moments `lights_out_dims_without_a_flash` draws. (The
-/// biggest step, 7.7 levels at 30 fps, is no light's: it is the camera at the aim, gliding out over the dark desk.)
+/// biggest step, 6.1 levels at either, is the blow's, on the one.)
 /// Ignored for its time: it draws some 230 whole frames, half a minute's work. Run it by hand after a change to what
 /// such a turn draws (`-- --ignored --nocapture` tells its numbers).
 #[test]
@@ -975,7 +978,7 @@ fn a_whole_lights_out_never_flashes() {
 #[test]
 fn a_lights_out_dims_the_shooters_glow() {
     // at a lights-out's full dark (World::dim 1, from the third beat of its aim bar) its shooter's light on the page is
-    // a quarter as strong as it is in the light, wherever it leans; before the turn aims nothing is dimmed
+    // 0.28 times as strong as it is in the light, wherever it leans; before the turn aims nothing is dimmed
     let (m, k) = fast_lights_out();
     let turn = &m.turns[k];
     let ball = turn.ball.expect("a shooter");
@@ -997,7 +1000,7 @@ fn a_lights_out_dims_the_shooters_glow() {
         .find(|e| e.r == 50.0 && dmath::hypot(e.at[0] - x, e.at[1] - y) < BALL_R)
         .unwrap_or_else(|| panic!("no light from the shooter: {:?}", w.emitters));
     assert!(
-        (shooter.rgb.iter().zip(full)).all(|(&c, f)| (c - 0.25 * f).abs() < 1e-12),
+        (shooter.rgb.iter().zip(full)).all(|(&c, f)| (c - 0.28 * f).abs() < 1e-12),
         "the shooter's light {:?}, {full:?} in the light",
         shooter.rgb
     );

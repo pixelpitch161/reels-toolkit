@@ -15,7 +15,7 @@
 //!   cover the shots write, the shots in flight, the balls with their pops and states, and each special's own sight
 //!   and its marks.
 //! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
-//! - `mat`, `glass`, `pose` and `spill`: the square mat each ball stands on, its band the ball's HP; the ball itself, a
+//! - `mat`, `glass`, `pose` and `spill`: the square mat each ball stands on, the ball's HP a gauge at its foot; the ball itself, a
 //!   glass of its side's drink with the instrument in it; how it stands (it leans, kicks, hops, is pressed and knocked);
 //!   and the drink it has lost, soaked into the page. `hops`: the notes that jump as a blow's ring reaches them.
 //!   `spares`: the glasses a ball has in hand with one or two balls a side.
@@ -42,7 +42,8 @@
 //! - `cards`: when each of its things comes and goes, and the two cards: `bill`, the fight bill the video opens on (its
 //!   cover), tears away and comes back to, empty, at the end, so the last frame meets the first.
 //! - `rail`: the board over the top: both sides' HP as strings, whose turn it is, when it hits and the specials.
-//! - `ring`: the target ring that closes on the ball aimed at. `slip`: the special's name and NEXT, on slips of paper.
+//! - `ring`: the target ring that closes on the ball aimed at (`way` dots the way there from the shooter, on the page).
+//!   `slip`: the special's name and NEXT, on slips of paper.
 //! - `hud`: what all of these read of the record, the damage numbers, the chords and the K.O. `replay`: the last blow once
 //!   more, in slow motion, before the winners' photo.
 //! - `paint` and `letters`: what all of it is painted with, the shapes, the layers and the app's font in ink, and the
@@ -96,6 +97,7 @@ mod specials;
 mod spill;
 pub mod strike;
 mod strings;
+mod way;
 mod world;
 
 #[cfg(test)]
@@ -268,7 +270,7 @@ impl BarPicture {
         let keys = cam_plan(&m, art.shows);
         // printed bare: the cover stands on it in relief
         let spots: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
-        let paper = paper::Paper::new(m.seed, &m.cover, &spots, false);
+        let paper = paper::Paper::new(m.seed, &m.cover, &spots, false, Some(art.colors));
         let bites = bites::Bites::new(&m);
         let lives = balls::Lives::new(&m);
         let scene = Scene {
