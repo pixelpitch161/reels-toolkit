@@ -8,7 +8,7 @@
 //! - LV2, FLUTTER TONGUE (2 shots): Boxing's blowpipe. The first snake sticks in the ball like a dart; the second one
 //!   misses and bites the first one's tail, and that makes it bite down.
 //! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, stand round their balls as clefs, and pull
-//!   themselves tight; let go, the ball jumps up like a cork.
+//!   themselves tight, until they break.
 //! - LOW, PICCOLO (wave): out of the basket comes a cobra as small as a finger in a crown far too big for it. Behind it,
 //!   without a sound, the right king rises, takes back its crown and bites one after another; with every bite the small
 //!   one bites, too.
@@ -1512,24 +1512,6 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
         } else {
             shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
         }
-    }
-    // round them they pull themselves tight; and what is let go jumps up like a cork
-    for b in (s.shots.iter())
-        .filter_map(|t| s.blows.iter().find(|b| b.of == t.i))
-        .filter(|b| b.landed() && !b.popped && !b.shielded)
-    {
-        let held = 1.0 - seg(s.b, last + 0.52, last + 0.6);
-        let free = s.on(last + 0.55, last + 1.35);
-        fx.pose(
-            b.ball,
-            Pose {
-                squash: -0.3 * held * (1.0 + 0.16 * sin(62.0 * s.now)),
-                way: 0.0,
-                lift: 2.4 * bump(free),
-                roll: 360.0 * eo(free),
-                ..Pose::REST
-            },
-        );
     }
     // the charmer keeps time, and hops when they snap
     let playing = 1.0 - eio(s.on(-0.6, 0.0));
