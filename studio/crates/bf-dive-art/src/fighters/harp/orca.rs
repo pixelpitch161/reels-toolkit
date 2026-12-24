@@ -40,7 +40,7 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
     let mut cut = Cut::new();
     // the fin on its back
     let fin = at.from((4.0, 0.0, 52.0));
-    blade(&mut cut, &fin, 0.8, 6.0);
+    blade(&mut cut, &fin, 0.8, 4.8);
     cut.nearer(-70.0);
     // the side fin it shows: a big paddle, held out before its white belly
     let side = if Cut::seen(at, (0.0, 1.0, 0.0)) { 1.0 } else { -1.0 };
@@ -58,7 +58,7 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
         let (front, back) = ([to(30.0, 20.0), to(62.0, 20.0)], [to(26.0, -18.0), to(60.0, -22.0)]);
         let tip = [to(84.0, 9.0), to(82.0, -10.0)];
         let mid = [to(28.0, 4.0), to(62.0, 1.0)];
-        cut.part(6.0)
+        cut.part(4.8)
             .sheet(at, &[root[0], front[0], mid[0], root[1]], LIT)
             .sheet(at, &[front[0], front[1], mid[1], mid[0]], LIT)
             .sheet(at, &[front[1], tip[0], mid[1]], LIT)
@@ -76,7 +76,7 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
             ((44.0, 0.0, -11.0), 13.0, 7.0),
             ((60.0, 0.0, -8.0), 5.0, 4.0),
         ];
-        cut.part(6.0)
+        cut.part(4.4)
             .loft(&low, &ring, 8, |_, up, _| match up {
                 u if u > 0.2 => Stone::plain(TONGUE),
                 _ => WHITE,
@@ -94,7 +94,7 @@ pub fn orca(fx: &mut Fx, at: &Pose, jaw: f64, flap: f64, sorted: P3, floor: Opti
     }
     // its body: black, with a white chin, throat and belly, and a white flame up its side low down
     let gapes = jaw > 0.04;
-    cut.part(7.0).loft(at, &BODY, 14, |i, up, _| match i {
+    cut.part(5.2).loft(at, &BODY, 14, |i, up, _| match i {
         7.. if gapes && up < -0.2 => Stone::plain(MOUTH),
         7.. if up < -0.2 => WHITE,
         _ if up < -0.6 => WHITE,
@@ -198,7 +198,7 @@ fn blade(cut: &mut Cut, at: &Pose, size: f64, line: f64) {
 /// Its fin alone, looking ahead, standing in the floor.
 pub fn fin(fx: &mut Fx, at: &Pose, sorted: P3, floor: Option<f64>) {
     let mut cut = Cut::new();
-    blade(&mut cut, at, 1.0, 5.5);
+    blade(&mut cut, at, 1.0, 4.6);
     cut.draw(fx, sorted, floor);
 }
 
@@ -211,7 +211,7 @@ pub fn tail(fx: &mut Fx, at: &Pose, waves: f64, sorted: P3, floor: Option<f64>) 
         ((0.0, 0.0, 30.0), 15.0, 20.0),
         ((0.0, 0.0, 66.0), 11.0, 12.0),
     ];
-    cut.part(6.0).loft(at, &stem, 10, |_, _, _| BLACK);
+    cut.part(4.6).loft(at, &stem, 10, |_, _, _| BLACK);
     let end = at.from((0.0, 0.0, 60.0)).nosed(0.7 * waves);
     for side in [-1.0, 1.0] {
         let p = |y: f64, z: f64, x: f64| (x, y * side, z);
@@ -224,7 +224,7 @@ pub fn tail(fx: &mut Fx, at: &Pose, waves: f64, sorted: P3, floor: Option<f64>) 
             p(20.0, 44.0, 6.0),
             p(0.0, 32.0, 0.0),
         ];
-        cut.part(6.0).sheet(&end, &fluke, BLACK);
+        cut.part(4.6).sheet(&end, &fluke, BLACK);
         cut.nearer(12.0);
     }
     cut.draw(fx, sorted, floor);

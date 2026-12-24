@@ -16,6 +16,7 @@ const NOSE: V3 = [38.0, 28.0, 38.0];
 const MOUTH: V3 = [122.0, 30.0, 46.0];
 const TONGUE: V3 = [232.0, 118.0, 122.0];
 const WHISKER: V3 = [70.0, 60.0, 76.0];
+const BLUSH: V3 = [255.0, 166.0, 184.0];
 const FISH: Stone = Stone([240.0, 248.0, 252.0], [176.0, 200.0, 224.0], [112.0, 138.0, 172.0]);
 
 type Ring = (P3, f64, f64);
@@ -144,10 +145,10 @@ impl Seal {
                 (-31.0, 13.0 * side, 3.0),
                 (-20.0, 3.0 * side, 2.0),
             ];
-            cut.part(4.0).sheet(&end, &fin, FLIPPER);
+            cut.part(3.2).sheet(&end, &fin, FLIPPER);
         }
         // Its body, with the dark harp on its back.
-        cut.part(5.0).loft(at, &rings, 10, |i, up, _| match i {
+        cut.part(3.8).loft(at, &rings, 10, |i, up, _| match i {
             _ if up < -0.3 => BELLY,
             1..=3 if up > 0.3 && up < 0.8 => HARP,
             4 if up > 0.3 => HARP,
@@ -187,7 +188,7 @@ impl Seal {
                 (wide.0 - 9.0, wide.1, wide.2 + 1.0),
                 (-7.0, 0.0, 2.0),
             ];
-            cut.part(4.5).sheet(&root, &fin, FLIPPER);
+            cut.part(3.4).sheet(&root, &fin, FLIPPER);
         }
         // Its head: big wet eyes, a cream muzzle, a dark nose.
         let head = self.head(at);
@@ -204,7 +205,7 @@ impl Seal {
                 |_, up, _| if up > 0.1 { Stone::plain(TONGUE) } else { BELLY },
             );
         }
-        cut.part(5.0).loft(&head, &SKULL, 10, |i, up, _| match i {
+        cut.part(3.8).loft(&head, &SKULL, 10, |i, up, _| match i {
             3.. => BELLY,
             _ if up < -0.3 => BELLY,
             _ => COAT,
@@ -287,6 +288,16 @@ impl Pup {
         at.from((24.0, 0.0, 41.0)).turned(self.look).nosed(self.nose)
     }
 
+    /// The top of its head, where it likes to be stroked.
+    pub fn crown(&self, at: &Pose) -> P3 {
+        self.head(at).at((-17.0, 0.0, 30.0))
+    }
+
+    /// How far to the right its face looks: below 0 to the left.
+    pub fn looks(&self, at: &Pose) -> f64 {
+        self.head(at).way((1.0, 0.0, 0.0)).0
+    }
+
     /// Between its teeth.
     pub fn teeth(&self, at: &Pose) -> P3 {
         self.head(at).at((27.0, 0.0, -9.0))
@@ -304,7 +315,7 @@ impl Pup {
                 (-23.0, 18.0 * side, 4.0),
                 (-20.0, 4.0 * side, 2.0),
             ];
-            cut.part(3.6).sheet(&end, &fin, FLIPPER);
+            cut.part(3.0).sheet(&end, &fin, FLIPPER);
         }
         let body = [
             ((-42.0 + 6.0 * k, 0.0, 10.0 + 24.0 * k), 6.0, 5.0),
@@ -313,7 +324,7 @@ impl Pup {
             ((8.0, 0.0, 28.0), 32.0, 27.0),
             ((22.0, 0.0, 33.0), 25.0, 23.0),
         ];
-        cut.part(4.6).loft(at, &body, 9, |_, _, _| FUR);
+        cut.part(3.4).loft(at, &body, 9, |_, _, _| FUR);
         for side in [-1.0, 1.0] {
             let f = self.flap;
             let fin = [
@@ -324,7 +335,7 @@ impl Pup {
                 (-6.0, 34.0 * side, 9.0 + 12.0 * f),
                 (3.0, 24.0 * side, 20.0),
             ];
-            cut.part(4.0).sheet(at, &fin, FUR);
+            cut.part(3.0).sheet(at, &fin, FUR);
         }
         let head = self.head(at);
         let open = 1.15 * self.jaw;
@@ -341,6 +352,8 @@ impl Pup {
                 6,
                 |_, up, _| if up > 0.1 { Stone::plain(TONGUE) } else { FUR },
             );
+            // (what one sees in its mouth is painted on its head: that goes over it)
+            cut.nearer(-60.0);
         }
         let skull = [
             ((-19.0, 0.0, 0.0), 15.0, 14.0),
@@ -349,7 +362,7 @@ impl Pup {
             ((15.0, 0.0, -2.0), 21.0, 17.0),
             ((23.0, 0.0, -5.0), 12.0, 9.0),
         ];
-        cut.part(4.6).loft(&head, &skull, 10, |_, _, _| FUR);
+        cut.part(3.4).loft(&head, &skull, 10, |_, _, _| FUR);
         cut.nearer(6.0);
         if self.jaw > 0.04 {
             // the maw, from cheek to cheek, with teeth above and below
@@ -358,12 +371,15 @@ impl Pup {
                 (hinge.0 + x * c + z * s, y, hinge.2 - x * s + z * c)
             };
             let front = [
-                (24.0, -11.0, -5.0),
                 (24.0, 11.0, -5.0),
-                low(33.0, 9.0, 1.0),
+                (24.0, -11.0, -5.0),
                 low(33.0, -9.0, 1.0),
+                low(33.0, 9.0, 1.0),
             ];
             cut.patch(&head, &front, MOUTH);
+            let lick = |y: f64, k: f64| between((24.0, y, -5.0), low(33.0, y, 1.0), k);
+            let tongue = [lick(3.5, 0.5), lick(-3.5, 0.5), lick(-6.5, 1.0), lick(6.5, 1.0)];
+            cut.patch(&head, &tongue, TONGUE);
             for side in [-1.0, 1.0] {
                 let mut inside = vec![
                     (0.0, 21.0 * side, -8.0),
@@ -394,8 +410,8 @@ impl Pup {
                 }
             }
             for y in [-7.0, 0.0, 7.0] {
-                let above = [(25.0, y - 4.2, -5.0), (25.0, y + 4.2, -5.0), (25.0, y, -19.0)];
-                let below = [low(34.0, y + 4.2, 1.0), low(34.0, y - 4.2, 1.0), low(34.0, y, 14.0)];
+                let above = [(25.0, y + 4.2, -5.0), (25.0, y - 4.2, -5.0), (25.0, y, -19.0)];
+                let below = [low(34.0, y - 4.2, 1.0), low(34.0, y + 4.2, 1.0), low(34.0, y, 14.0)];
                 cut.patch(&head, &above, SHINE).patch(&head, &below, SHINE);
             }
         }
@@ -408,26 +424,26 @@ impl Pup {
                     cut.dot(&head, moved(p, (3.0, -3.0 * side, -4.0)), n, 2.2, [150.0, 190.0, 255.0]);
                 }
                 Face::Glad => {
+                    // (two happy arcs, well apart, and pink cheeks under them)
                     let lid = [
-                        (10.0, 25.0 * side, 1.0),
-                        (14.0, 21.0 * side, 9.0),
-                        (18.0, 14.0 * side, 10.0),
-                        (22.0, 7.0 * side, 2.0),
+                        (11.0, 25.0 * side, 3.0),
+                        (14.0, 21.5 * side, 11.0),
+                        (16.5, 16.0 * side, 13.0),
+                        (18.5, 11.5 * side, 7.0),
                     ];
                     if Cut::seen(&head, n) {
-                        cut.rod(&head, &lid, 3.0, 3.0, EYE);
+                        cut.rod(&head, &lid, 2.5, 2.5, EYE);
                     }
+                    cut.dot(&head, (15.0, 20.0 * side, -5.0), n, 5.2, BLUSH);
                 }
                 Face::Bad => {
+                    // (two red eyes that slant to its nose, and a heavy brow over each)
                     if Cut::seen(&head, n) {
-                        // (a slanted slit, red in its corner)
-                        let slit = [
-                            (13.0, 25.0 * side, 13.0),
-                            (18.0, 16.0 * side, 8.0),
-                            (22.0, 7.0 * side, 2.0),
-                        ];
-                        cut.rod(&head, &slit, 4.0, 6.0, EYE);
-                        cut.dot(&head, (20.0, 12.0 * side, 5.6), n, 2.4, [255.0, 70.0, 60.0]);
+                        let brow = [(12.0, 24.0 * side, 17.0), (22.0, 5.0 * side, 5.5)];
+                        cut.dot(&head, (15.0, 17.0 * side, 6.0), n, 9.4, EYE);
+                        cut.dot(&head, (15.8, 16.5 * side, 5.4), n, 7.0, [255.0, 58.0, 48.0]);
+                        cut.dot(&head, (17.2, 14.5 * side, 5.0), n, 2.8, [255.0, 238.0, 150.0]);
+                        cut.rod(&head, &brow, 4.6, 3.6, EYE);
                     }
                 }
             }
@@ -435,6 +451,42 @@ impl Pup {
         cut.dot(&head, (24.0, 0.0, -1.0), (1.0, 0.0, 0.45), 5.4, NOSE);
         cut.draw(fx, sorted, floor);
     }
+}
+
+/// A white hand with a thin dark arm that comes out of a ball at `from` round by `elbow`, its palm on `at`, leaning by `roll`,
+/// at `size`.
+pub fn hand(fx: &mut Fx, from: P3, elbow: P3, at: P3, roll: f64, size: f64) {
+    const GLOVE: V3 = [255.0, 255.0, 255.0];
+    const SHADE: V3 = [206.0, 214.0, 236.0];
+    if size < 0.1 {
+        return;
+    }
+    let to = moved(at, (0.0, 14.0, 14.0));
+    let page = |p: P3| {
+        let y = (p.2 - to.2 - p.1 + to.1) * std::f64::consts::FRAC_1_SQRT_2;
+        (p.0 - to.0, y)
+    };
+    let (c, s) = (dmath::cos(roll), dmath::sin(roll));
+    let on = |x: f64, y: f64| (size * (x * c + y * s), size * (y * c - x * s));
+    // (the arm bends once, round like a hose)
+    let (a, m, z) = (page(from), page(elbow), on(0.0, 20.0));
+    let arm: Vec<(f64, f64)> = (0..=8)
+        .map(|i| {
+            let u = f64::from(i) / 8.0;
+            along(along(a, m, u), along(m, z, u), u)
+        })
+        .collect();
+    let mut t = Tool::new(Place::facing(to, 0.0));
+    t.taper(&arm, 4.6 * size, 4.6 * size, EYE);
+    // (its fingers hang down over what it strokes)
+    for (x, long) in [(-13.0, 12.0), (-4.5, 17.0), (4.5, 17.0), (13.0, 12.0)] {
+        t.rod(on(x, 0.0), on(1.15 * x, -long), 6.2 * size, GLOVE);
+    }
+    t.dot(on(0.0, 3.0), 17.5 * size, GLOVE)
+        .oval(on(4.0, -1.0), 9.0 * size, 7.0 * size, SHADE)
+        .flat()
+        .rod(on(-11.0, 19.0), on(11.0, 19.0), 5.6 * size, GLOVE);
+    fx.tool(t);
 }
 
 /// A silver fish, 46 long at size 1, its middle at `at`, that wags its tail; it hides what is less than `before` nearer.

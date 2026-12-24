@@ -4,7 +4,7 @@ use super::prelude::*;
 use super::sousaphone::facets::{Cut, Pose};
 use letter::{PAPER, WAX, letter, splat};
 use orca::{crown, fin, foam, orca, tail};
-use seal::{Face, Pup, Seal, fish};
+use seal::{Face, Pup, Seal, fish, hand};
 
 mod letter;
 
@@ -661,6 +661,59 @@ fn bites_from(s: &Scene, it: &Stay, who: usize, t: f64) -> f64 {
     [0.2, dmath::PI - 0.2].into_iter().find(room).unwrap_or(0.2)
 }
 
+/// How long before it bites its face changes, and how often it is stroked in a beat.
+const BAD: f64 = 0.6;
+const STROKES: f64 = 2.0;
+
+/// How near the hand of whoever comes to stroke the pup is to its head: 0 held out on the way, 1 on it. None while nobody
+/// means to.
+fn strokes(s: &Scene, it: &Stay, b: f64) -> Option<f64> {
+    let t = it.last("charmed", b)?;
+    let who = *t.who.first()?;
+    let ends = bite(it).map_or(t.b + 2.0, |b| b.0) - 0.16;
+    if b < t.b + 0.2 || b > ends {
+        return None;
+    }
+    let far = dist(s.at(it.came.sq[0]), s.foot(who));
+    Some(1.0 - seg(far, 150.0, 210.0))
+}
+
+/// How much the ball of `who` stands before the pup on `q`, 0 to 1.
+fn covered(s: &Scene, q: (f64, f64), who: usize) -> f64 {
+    let foot = s.foot(who);
+    seg(foot.1 - q.1, 40.0, 80.0) * (1.0 - seg((foot.0 - q.0).abs(), 40.0, 90.0))
+}
+
+/// The hand of whoever strokes the pup: it is held out from afar, goes over its head to and fro, and starts back as the pup
+/// shows its teeth.
+fn stroked(fx: &mut Fx, s: &Scene, it: &Stay, b: f64, pose: &Pose, pup: &Pup) {
+    let (Some(near), Some(t)) = (strokes(s, it, b), it.last("charmed", b)) else {
+        return;
+    };
+    let Some(&who) = t.who.first() else { return };
+    let ends = bite(it).map_or(t.b + 2.0, |b| b.0);
+    let shies = eo(seg(b, ends - BAD, ends - BAD + 0.15));
+    let (mid, crown) = (s.mid(who), pup.crown(pose));
+    // (its arm comes out on the side where the pup is, or if that is before it, on the one that the pup doesn't look to)
+    let dx = crown.0 - t.sq.first().map_or(mid.0, |&q| s.at(q).0);
+    let side = if dx.abs() > 40.0 {
+        dx.signum()
+    } else {
+        -pup.looks(pose).signum()
+    };
+    let goes = wave(STROKES * b);
+    let strokes = moved(crown, (12.0 * goes, 0.0, 3.0 * goes.abs()));
+    let way = angle((mid.0, mid.1), (crown.0, crown.1));
+    let out = polar((mid.0, mid.1), way, 74.0);
+    let held = up(out, mid.2 + 14.0 + 8.0 * wave(2.0 * b));
+    let at = between(held, strokes, eo(near));
+    let at = between(at, moved(mid, (32.0 * side, 0.0, 54.0)), shies);
+    let from = moved(mid, (30.0 * side, 8.0, 4.0));
+    let elbow = moved(between(from, at, 0.5), (34.0 * side, 0.0, 30.0));
+    let size = eo(seg(b, t.b + 0.2, t.b + 0.5)) * (1.0 - seg(b, ends - 0.24, ends - 0.16));
+    hand(fx, from, elbow, at, 0.2 * goes * near - 0.2 * side, size);
+}
+
 /// The pup at beat `b`: how it lies and what face it makes.
 fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
     let q = s.at(it.came.sq[0]);
@@ -689,10 +742,10 @@ fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
         };
         return (sits(way), if b > since + 0.9 && b < ends { glad } else { calm });
     };
-    let bad = eo(seg(b, t - 0.68, t - 0.46));
+    let bad = eo(seg(b, t - BAD, t - BAD + 0.2));
     let face = match () {
         _ if bad > 0.0 => Face::Bad,
-        _ if b > since + 0.8 => Face::Glad,
+        _ if strokes(s, it, b).is_some_and(|k| k > 0.9) => Face::Glad,
         _ => Face::Sweet,
     };
     let leaps = 0.16;
@@ -703,12 +756,19 @@ fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
             face,
             jaw: bad,
             look: calm.look * (1.0 - bad),
-            nose: calm.nose + 0.34 * bad - 0.2 * crouch,
+            nose: calm.nose + 0.5 * bad - 0.3 * crouch,
             tail: calm.tail + 0.5 * bad,
             flap: bad,
         };
         let way = turned(way, dmath::PI / 2.0, 0.5 * bad);
-        return (sits(way).sized(lerp(1.0, SWELLS, spring(bad))), pup);
+        let pressed = match strokes(s, it, b) {
+            Some(k) if face == Face::Glad => 0.09 * k * (0.5 + 0.5 * wave(STROKES * b)),
+            _ => 0.0,
+        };
+        // (behind a ball it rears up, to be seen over it)
+        let rears = 44.0 * covered(s, q, who) * bad;
+        let pose = sits(way).sized(lerp(1.0, SWELLS, spring(bad))).raised(rears);
+        return (pose.pressed(1.0 - pressed), pup);
     }
     // it jumps at the ball, and hangs on by its teeth
     let (foot, mid) = (s.foot(who), s.mid(who));
@@ -768,6 +828,7 @@ fn pup(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             10.0
         };
         pup.draw(fx, &dives, moved(o, (0.0, near, near)), Some(0.0));
+        stroked(fx, s, it, b, &pose, &pup);
     }
     if b < it.goes - 0.4 && pup.face == Face::Sweet {
         // (sparkles round it)
@@ -784,7 +845,9 @@ fn pup(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let Some(&who) = t.who.first() else { continue };
         let ends = bitten.map_or(t.b + 2.0, |b| b.0) - 0.45;
         if b >= t.b && b < ends + 1.0 && s.there(who) {
-            hearts(fx, s.top(who), b, (t.b, ends), 19.0, it.id + who as u32);
+            // (they go up beside its face, not over it)
+            let from = moved(s.top(who), (-66.0 * covered(s, q, who), 0.0, 0.0));
+            hearts(fx, from, b, (t.b, ends), 19.0, it.id + who as u32);
         }
     }
     // CHOMP
