@@ -529,6 +529,9 @@ impl Schedule {
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::accordion::on(fight, k) {
+                    crate::brain::accordion::beat(fight, k, self.kb);
+                }
                 if crate::brain::electric::on(fight, k) {
                     crate::brain::electric::beat(fight, k, self.kb);
                 }
@@ -635,7 +638,8 @@ impl Schedule {
                 }
                 if inflate::is(fight, k) {
                     inflate::grid16_fire(fight, k, k16b);
-                } else {
+                } else if !crate::brain::accordion::on(fight, k) {
+                    // (the second form's ACCORDION does not bite)
                     bite::grid16_fire(fight, k, k16b);
                 }
             }
@@ -972,6 +976,9 @@ impl Schedule {
             if crate::brain::cfagott::on(fight, k) {
                 crate::brain::cfagott::step(fight, k, dt);
             }
+            if crate::brain::accordion::on(fight, k) {
+                crate::brain::accordion::step(fight, k, dt);
+            }
             if crate::brain::tenor::on(fight, k) {
                 crate::brain::tenor::step(fight, k, dt);
             }
@@ -1280,6 +1287,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's ACCORDION holds
+        crate::brain::accordion::hold(fight);
         // and whoever an ELECTRIC of the second form has in its box, between its feet or over the gap
         crate::brain::electric::hold(fight);
         // and whoever a second form's TRUMPET has on its carpet, in its avenue or under its crown
