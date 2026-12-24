@@ -33,12 +33,13 @@ const RUN: u8 = 5;
 
 pub(crate) const MOVES: Option<Moves> = Some(
     Moves::new([
-        Act::All(|fight, me| !cut(fight, me).is_empty(), run_rings),
+        Act::All(|fight, me| !wire(fight, me).2.is_empty(), run_rings),
         Act::Foe(|fight, me| fight.near(me, 3), your_own_size),
         Act::All(|fight, me| !out_there(fight, me).is_empty(), small_world),
         Act::Foe(|fight, me| fight.near(me, 3), thirty_three_centimetres),
     ])
     .walk(Slot::Ability, Walk::far(RUN))
+    .ways(Slot::Ability, round_them)
     // (the wire has to get round it first)
     .lead(|slot, _| if slot == Slot::Lv3 { 1.0 } else { 0.0 }),
 );
@@ -187,12 +188,11 @@ impl Own {
 
 // ---- Run rings
 
-/// How near the middle of somebody the wire has to pass, in squares: then it goes right through its ball.
-const THROUGH: f64 = 0.4;
+/// How near the middle of somebody the wire has to pass, in squares: then it goes through its ball.
+const THROUGH: f64 = 0.5;
 
-/// The enemies between the first and the last square of its walk, the nearest to the first one first.
-fn cut(fight: &Fight, me: usize) -> Heads {
-    let (from, to) = (usize::from(fight.now.start), fight.at(me));
+/// The enemies between two squares, the nearest to the first one first.
+fn between(fight: &Fight, me: usize, from: At, to: At) -> Heads {
     let (a, b) = (fight.field.sq(from), fight.field.sq(to));
     let (x, y) = (f64::from(b.c - a.c), f64::from(b.r - a.r));
     let far = (x * x + y * y).sqrt();
@@ -203,17 +203,72 @@ fn cut(fight: &Fight, me: usize) -> Heads {
         let along = (u * x + v * y) / far;
         along > 0.0 && along < far && (u * y - v * x).abs() / far < THROUGH
     };
-    let whom = fight
-        .foes(me)
-        .only(|v| far > 0.0 && fight.body(v).into_iter().any(on_it));
+    // (nobody gets behind who stands in a corner: the wire is as tight round that one as it can be)
+    let in_a_corner = |v: usize| {
+        let round = fight.round_about(fight.at(v), 1);
+        round.many() <= 4 && round.has(from) && round.has(to)
+    };
+    let cuts = |v: usize| fight.body(v).into_iter().any(on_it) || in_a_corner(v);
+    let whom = fight.foes(me).only(|v| from != to && cuts(v));
     whom.sorted_by(|v| fight.far(from, v))
 }
 
-/// Tells of the `snap` with the two ends of the wire, and whom it cuts through.
+/// The wire that `me` has unrolled on its walk: the square where it begins, how many steps `me` had made by then, and the
+/// enemies between there and its last square. It begins on the first square, unless there are more of them that way.
+fn wire(fight: &Fight, me: usize) -> (At, usize, Heads) {
+    let (from, to) = (usize::from(fight.now.start), fight.at(me));
+    let mut best = (from, 0, between(fight, me, from, to));
+    for (i, q) in fight.now.path.into_iter().enumerate() {
+        let some = between(fight, me, q, to);
+        if some.len() > best.2.len() {
+            best = (q, i + 1, some);
+        }
+    }
+    best
+}
+
+/// Its ways end where the wire has somebody between its two ends. When that is nowhere to be had from where it stands, or
+/// only on other squares, it first goes to a square next to an enemy, and there the wire begins.
+fn round_them(fight: &Fight, me: usize, most: u8) -> Vec<Row> {
+    let first = fight.walks(me, most, Walk::USUAL);
+    let foes = fight.foes(me);
+    let near = |q: At| foes.into_iter().any(|v| fight.far(q, v) == 1);
+    let mut there = fight.imagined();
+    let mut ways: Vec<(usize, Row)> = Vec::new();
+    for from in first.ends {
+        let used = first.steps[from];
+        if used > 0 && (used + 2 > most || !near(from)) {
+            continue;
+        }
+        there.of_mut(me).at = from as u8;
+        let then = there.walks(me, if used > 0 { (most - used).min(3) } else { most }, Walk::USUAL);
+        for to in then.ends {
+            let many = between(fight, me, from, to).len();
+            let before = ways.iter().position(|w| w.1.last() == Some(to));
+            if many <= before.map_or(0, |i| ways[i].0) {
+                continue;
+            }
+            let mut way = first.path(from);
+            if then.steps[to] == 1 {
+                // (past a corner in an arc: the wire is not to be straight already)
+                let arc = fight.spots(from, 1).both(fight.spots(to, 1)).next();
+                arc.into_iter().for_each(|q| way.push(q));
+            }
+            then.path(to).into_iter().for_each(|q| way.push(q));
+            match before {
+                Some(i) => ways[i] = (many, way),
+                None => ways.push((many, way)),
+            }
+        }
+    }
+    ways.into_iter().map(|w| w.1).collect()
+}
+
+/// Tells of the `snap` with the two ends of the wire, and whom it cuts through. Its number is after how many of the steps the
+/// wire began.
 fn run_rings(fight: &mut Fight, me: usize) {
-    let some = cut(fight, me);
-    let (from, to) = (fight.now.start.into(), fight.at(me));
-    fight.tell(me, say("snap").at(from).at(to).whom(some));
+    let (from, steps, some) = wire(fight, me);
+    fight.tell(me, say("snap").at(from).at(fight.at(me)).whom(some).n(steps as f64));
     for foe in some {
         fight.hit(me, foe, 1.0);
     }
@@ -333,6 +388,19 @@ mod tests {
         let mut fight = on_stage(&who);
         turn(&mut fight, 0, &[(2, 2)], Some((Slot::Ability, Aim::All)));
         assert_eq!(losses(&fight, 2).len(), 0);
+    }
+
+    #[test]
+    fn even_an_edge_or_a_corner_is_no_way_out() {
+        // (who stands at the edge can only be cut along it, and the Soprillo stands in front of it)
+        for (at, from) in [((3, 0), (3, 1)), ((0, 0), (1, 1)), ((6, 6), (4, 6))] {
+            let mut fight = on_stage(&[(SAX, from), ("TUBA", at)]);
+            let plan = fight.choose(0, &[Slot::Ability], true, None);
+            assert_eq!(plan.play, Some((Slot::Ability, Aim::All)), "{at:?}");
+            fight.go(0, &plan);
+            play(&mut fight, 0, Slot::Ability);
+            assert_eq!(losses(&fight, 1).len(), 1, "{at:?}");
+        }
     }
 
     #[test]
