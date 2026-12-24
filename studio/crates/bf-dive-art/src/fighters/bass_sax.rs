@@ -136,9 +136,9 @@ fn bumpers(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     };
     // the four blows of the move itself, in turns, and the later ones: when, which one, where from, and how hard
-    let first = (0..4).filter(|_| !both.is_empty()).map(|k| {
-        let hard = if k == 0 { 1.25 } else { 0.95 };
-        (DING * f64::from(k) - POPS, k as usize % both.len(), from, hard)
+    let first = it.all("ding").filter(|_| !both.is_empty()).map(|t| {
+        let hard = if t.n < 0.5 { 1.25 } else { 0.95 };
+        (t.b, t.n as usize % both.len(), from, hard)
     });
     let later = it.all("bump").filter_map(|t| {
         let i = both.iter().position(|x| Some(&x.0) == t.sq.first())?;
@@ -1095,7 +1095,10 @@ fn drains(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let hit = (to.0, to.1 + 46.0, 14.0);
     fx.blow(hit, Some(-0.5 * dmath::PI), GOLD, 1.15, age, p.sn.into());
     fx.embers(hit, -0.5 * dmath::PI, age, 0.7, 12, 480.0, LAMP, p.sn.into());
-    let Some(&up_there) = t.sq.get(2) else { return };
+    // (whoever is out of the fight drains between them instead)
+    let Some(&up_there) = t.sq.get(2).filter(|_| s.health(foe).0 > 0.0) else {
+        return;
+    };
     let top = s.at(up_there);
     if (0.0..1.0).contains(&b) {
         // (it ends behind the ball)

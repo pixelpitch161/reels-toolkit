@@ -280,10 +280,12 @@ fn way_out(fight: &Fight, me: usize, q: At, at: Squares) -> Option<At> {
 }
 
 /// They pop up on both sides of it, and it rattles between them. The `bumpers` stay: whom they have between them, its square
-/// and theirs. Tells how it `rattles`: from which square, and where it shoots out.
+/// and theirs. Tells how it `rattles`: from which square, and where it shoots out; and of every `ding`, as long as there is
+/// somebody between them (n is its number, from 0).
 fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
     let q = fight.at(foe);
     let mut at = List::new();
+    let mut they = None;
     fight.later(-POPS, |fight| {
         fight.end_all(|by, own| by == me && matches!(own, All::BassSax(Own::Bumpers { .. })));
         at = both_sides(fight, q);
@@ -291,13 +293,16 @@ fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
             let own = Own::Bumpers {
                 at: at.into_iter().collect(),
             };
-            fight.comes_to_stay(me, own, Span::Open, say("bumpers").at(q).all(at).on(foe));
+            they = Some(fight.comes_to_stay(me, own, Span::Open, say("bumpers").at(q).all(at).on(foe)));
         }
     });
     let out = way_out(fight, me, q, at.into_iter().collect());
     fight.tell(me, say("rattles").at(q).all(out).on(foe));
     for i in 0..4 {
         fight.later(DING * f64::from(i), |fight| {
+            if let Some(it) = they.filter(|_| fight.alive(foe)) {
+                fight.does(it, say("ding").on(foe).n(f64::from(i)));
+            }
             fight.hit(me, foe, 0.25);
         });
     }
