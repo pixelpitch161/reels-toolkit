@@ -25,9 +25,11 @@ const DARK: f64 = 30.0;
 /// So little is no change, and so little colour is grey.
 const SAME: f64 = 8.0;
 const GREY: f64 = 14.0;
-/// A hole is closed when so many of its eight neighbours are covered, or when there is a cover so near on all four sides.
+/// A hole is closed when so many of its eight neighbours are covered, when there is a cover so near on all four sides, or
+/// when it is a slit with one very near on two opposite sides.
 const HOLE: usize = 5;
 const NEAR: i32 = 14;
+const SLIT: i32 = 6;
 
 /// The pixels before the signs on one frame.
 pub(in crate::ring) struct Front {
@@ -71,7 +73,8 @@ impl Front {
         }
         // (a lone pixel is a spark's or a light's, not a thing's)
         let lone = grown(&self.over, |on, n| on && n > 1);
-        let full = grown(&enclosed(&lone), |on, n| on || n >= HOLE);
+        // (twice: what the first round leaves of a wide hole is small enough for the second)
+        let full = grown(&enclosed(&enclosed(&lone)), |on, n| on || n >= HOLE);
         (Front::spots().zip(full))
             .filter(|(_, on)| *on)
             .map(|((_, p), _)| {
@@ -96,26 +99,31 @@ fn grown(on: &[bool], rule: impl Fn(bool, usize) -> bool) -> Vec<bool> {
         .collect()
 }
 
-/// `on` with every pixel that has one of them within [`NEAR`] on all four sides.
+/// `on` with every pixel that has one of them within [`NEAR`] on all four sides, or within [`SLIT`] on two opposite ones.
 fn enclosed(on: &[bool]) -> Vec<bool> {
-    let mut sides = vec![0u8; on.len()];
-    // along the rows and down the columns, there and back: how long ago the last one was
-    let mut run = |line: &mut dyn Iterator<Item = usize>| {
+    // how far away the last one was, going there and back along the rows and up and down the columns
+    let run = |line: &mut dyn Iterator<Item = usize>, far: &mut [i32]| {
         let mut ago = NEAR;
         for i in line {
             ago = if on[i] { 0 } else { ago + 1 };
-            sides[i] += u8::from(ago <= NEAR);
+            far[i] = ago;
         }
     };
+    let mut far = [0; 4].map(|_| vec![0; on.len()]);
     for y in 0..HIGH {
-        run(&mut (0..WIDE).map(|x| y * WIDE + x));
-        run(&mut (0..WIDE).rev().map(|x| y * WIDE + x));
+        run(&mut (0..WIDE).map(|x| y * WIDE + x), &mut far[0]);
+        run(&mut (0..WIDE).rev().map(|x| y * WIDE + x), &mut far[1]);
     }
     for x in 0..WIDE {
-        run(&mut (0..HIGH).map(|y| y * WIDE + x));
-        run(&mut (0..HIGH).rev().map(|y| y * WIDE + x));
+        run(&mut (0..HIGH).map(|y| y * WIDE + x), &mut far[2]);
+        run(&mut (0..HIGH).rev().map(|y| y * WIDE + x), &mut far[3]);
     }
-    sides.iter().map(|&n| n == 4).collect()
+    (0..on.len())
+        .map(|i| {
+            let [w, e, n, s] = [0, 1, 2, 3].map(|side| far[side][i]);
+            (w + e).min(n + s) <= SLIT + 1 || w.max(e).max(n).max(s) <= NEAR
+        })
+        .collect()
 }
 
 /// Lays `kept` over the signs.
@@ -203,21 +211,23 @@ mod tests {
         let mut img = Rgb8::new(WIDE, 640, 3);
         let mut f = Front::new();
         f.before(|_| [10.0; 3]);
-        // a square of 9 by 9 with a dark dot in it, and a lone spark
+        // a square of 9 by 9 with a dark dot in it, a wide board with a dark line along it, and a lone spark
         let y0 = ROWS.0 + 10;
-        let thing = |x: i32, y: i32| (40..49).contains(&x) && (y0..y0 + 9).contains(&y) && (x, y) != (44, y0 + 4);
+        let square = |x: i32, y: i32| (40..49).contains(&x) && (y0..y0 + 9).contains(&y) && (x, y) != (44, y0 + 4);
+        let board = |x: i32, y: i32| (100..180).contains(&x) && (y0..y0 + 12).contains(&y) && !(y0 + 4..y0 + 8).contains(&y);
+        let thing = |x: i32, y: i32| square(x, y) || board(x, y);
         let spark = |x: i32, y: i32| (x, y) == (200, y0);
         f.after(|p| {
             let (x, y) = ((p % WIDE) as i32, (p / WIDE) as i32);
             if thing(x, y) || spark(x, y) { [250.0, 40.0, 40.0] } else { [10.0; 3] }
         });
-        for y in y0..y0 + 9 {
-            for x in 40..49 {
+        for y in y0..y0 + 12 {
+            for x in 40..180 {
                 put(&mut img, x, y, [250, 40, 40]);
             }
         }
         let kept = f.take(&img);
-        assert_eq!(kept.len(), 81);
+        assert_eq!(kept.len(), 81 + 80 * 12);
         let mut signs = Rgb8::new(WIDE, 640, 3);
         lay(&mut signs, &kept);
         assert_eq!(signs.px(44, (y0 + 4) as usize), [250, 40, 40]);
