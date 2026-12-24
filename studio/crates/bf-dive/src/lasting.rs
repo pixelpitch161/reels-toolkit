@@ -193,6 +193,12 @@ pub(crate) trait Lasts {
         false
     }
 
+    /// How often `who` is hit by something that covers so many squares of its body at once ([`Fight::hit_on`]): once,
+    /// unless this says more.
+    fn times(&self, fight: &Fight, it: It, who: usize, covered: usize) -> usize {
+        1
+    }
+
     /// The squares it stands on: nobody gets onto them.
     fn stands(&self, fight: &Fight, it: It) -> Squares {
         Squares::NONE
@@ -590,6 +596,13 @@ impl Fight {
             stay.own.lasts().limits(self, stay.it(), who, &mut limits);
         }
         limits
+    }
+
+    /// How often something that covers `squares` hits `who`.
+    pub fn times(&self, who: usize, squares: Squares) -> usize {
+        let covered = self.body(who).both(squares).many();
+        let times = |s: &Stay| s.own.lasts().times(self, s.it(), who, covered);
+        self.stays.iter().map(times).max().unwrap_or(1)
     }
 
     /// What the floor means to `who`.

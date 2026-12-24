@@ -296,14 +296,20 @@ impl Fight {
 
     /// Shoves `v` one square towards `dir`, and whoever stands there along with it. Whether that worked.
     pub fn shove(&mut self, v: usize, dir: Dir) -> bool {
+        self.shove_on(v, dir, Heads::new())
+    }
+
+    /// The same, with all of `behind` shoving it: who is on several squares may stand in its own way, or in theirs.
+    fn shove_on(&mut self, v: usize, dir: Dir, mut behind: Heads) -> bool {
         let Some(next) = self.ahead(v, dir).filter(|&q| !self.shut_to(q, v)) else {
             return false;
         };
         if self.of(v).dug {
             return false;
         }
-        if let Some(w) = self.who(next)
-            && !self.shove(w, dir)
+        behind.push(v);
+        if let Some(w) = self.who(next).filter(|&w| w != v)
+            && (behind.has(w) || !self.shove_on(w, dir, behind))
         {
             return false;
         }

@@ -243,11 +243,14 @@ impl Fight {
         self.field.moves[me]?.along[slot as usize]
     }
 
-    /// `me` hits every foe on any of `squares` once, the nearest first. Whom.
+    /// `me` hits every foe on any of `squares`, the nearest first: once each, unless something that stays on the stage says
+    /// more ([`Lasts::times`]). Whom.
     pub fn hit_on(&mut self, me: usize, squares: Squares, share: f64) -> Heads {
         let foes = self.foes_on(me, squares);
         for foe in foes {
-            self.hit(me, foe, share);
+            for _ in 0..self.times(foe, squares) {
+                self.hit(me, foe, share);
+            }
         }
         foes
     }
