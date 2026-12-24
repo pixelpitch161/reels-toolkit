@@ -434,7 +434,7 @@ static EMERALD: Look = Look {
     seam: [9, 27, 23],
     line: [182, 226, 212],
     ground: Ground::Mats,
-    canvas: [50, 104, 60],
+    canvas: [78, 142, 96],
     rim: [20, 56, 49],
     edge: [232, 244, 240],
     mark: [158, 212, 194],
