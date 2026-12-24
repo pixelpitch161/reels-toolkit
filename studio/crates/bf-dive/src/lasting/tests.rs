@@ -40,3 +40,21 @@ fn the_number_of_the_last_hit_is_there_to_be_read() {
         (0, q(&fight, 0, 3) as u8, 1000)
     );
 }
+
+#[test]
+fn what_somebody_leaves_behind_stops_nobody_elses_move() {
+    let who = [
+        ("PICCOLO", (0, 3)),
+        ("FLUTE", (0, 6)),
+        ("VIOLIN", (3, 3)),
+        ("HARP", (6, 3)),
+    ];
+    let mut fight = on_stage(&who);
+    // The Piccolo has the Violin's blade over it, and shoots the Violin from the top of the LED wall: that is out, the
+    // blade falls, and the Piccolo is up there all the same.
+    play_at(&mut fight, 2, Slot::Low, Aim::Foe(0));
+    fight.of_mut(2).hp = 10;
+    play_at(&mut fight, 0, Slot::Lv3, Aim::Foe(2));
+    let its = fight.stays_of(0).count();
+    assert_eq!((fight.alive(2), fight.of(0).away, its), (false, true, 1));
+}

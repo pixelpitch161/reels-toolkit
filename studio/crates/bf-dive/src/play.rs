@@ -296,9 +296,6 @@ impl<'a> Game<'a> {
             } else {
                 turn.play = Play::Move(slot);
                 fight.play(me, slot, aim);
-                if slot == Slot::Ability {
-                    fight.run_on(me, hit);
-                }
             }
             if slot.special() {
                 self.played.push((me, slot));

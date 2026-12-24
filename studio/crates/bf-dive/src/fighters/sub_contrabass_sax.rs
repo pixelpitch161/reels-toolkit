@@ -612,31 +612,8 @@ mod tests {
     }
 
     #[test]
-    fn who_is_old_does_not_run_on_after_its_hit() {
-        for old in [false, true] {
-            let mut fight = on_stage(&[(SAX, (0, 3)), ("SOPRILLO SAX", (3, 3))]);
-            let mut ages = |by: usize, on: u8| {
-                let own = Own::Old {
-                    on,
-                    turns: TURNS,
-                    walked: false,
-                };
-                fight.comes_to_stay(by, own, Span::Open, say("old").on(on.into()));
-            };
-            // (the Sax gets nowhere: a square further away it is safe)
-            ages(1, 0);
-            if old {
-                ages(0, 1);
-            }
-            let t = fight.now.hit;
-            fight.run_on(1, t);
-            assert_eq!(sq(&fight, 1) == (3, 3), old);
-        }
-    }
-
-    #[test]
     fn who_is_old_is_no_danger_from_afar() {
-        let mut fight = on_stage(&[(SAX, (0, 0)), ("TUBA", (6, 6))]);
+        let mut fight = on_stage(&[(SAX, (0, 0)), ("SOPRILLO SAX", (6, 6))]);
         let near = q(&fight, 4, 4);
         assert_eq!(fight.danger(0)[near], 1);
         turn(&mut fight, 0, &[], Some((Slot::Low, Aim::All)));

@@ -1,6 +1,6 @@
 //! The start and the end of a turn: what was only up until then, what goes off, and what hurts.
 
-use crate::fighters::{Along, Walk};
+use crate::fighters::Along;
 use crate::list::best_of;
 use crate::moves::Aim;
 use crate::record::{Cause, Guard, How, Lay, Sign, What};
@@ -441,30 +441,5 @@ impl Fight {
             }
         }
         steps
-    }
-
-    /// Its ability done, `me` runs on for as many squares as it still can, to where it is safest.
-    pub fn run_on(&mut self, me: usize, t: f64) {
-        let most = self.field.runs_on[me];
-        // (who can either walk or hit has hit)
-        if most == 0 || !self.alive(me) || self.limits(me, most).either {
-            return;
-        }
-        let (walks, danger) = (self.walks(me, most, Walk::USUAL), self.danger(me));
-        let safe = |q: At| {
-            let cost = walks.cost[q] / self.field.average;
-            -f64::from(danger[q]) - cost - 0.05 * f64::from(walks.steps[q])
-        };
-        let end = best_of(walks.ends, safe).unwrap_or(self.at(me));
-        for (i, q) in walks.path(end).into_iter().enumerate() {
-            self.set_time(t + 0.5 * (i + 1) as f64);
-            self.put(me, q, How::Step);
-            self.step_on(me, q);
-            self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
-            if !self.alive(me) {
-                break;
-            }
-        }
-        self.set_time(t);
     }
 }

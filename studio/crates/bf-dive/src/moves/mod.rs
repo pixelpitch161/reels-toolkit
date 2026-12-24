@@ -129,11 +129,6 @@ pub(crate) fn acts(key: &str) -> [Act; 4] {
     acts.unwrap_or_else(|| panic!("{key} is a fighter with moves"))
 }
 
-/// How many squares a fighter may still walk after its ability: only one of them can.
-pub(crate) fn runs_on(key: &str) -> u8 {
-    if key == "SOPRILLO SAX" { 2 } else { 0 }
-}
-
 /// How many beats before the big one a fighter's move begins to hit, or to take it along, when it has walked `steps`
 /// squares first: by then it has to have arrived.
 fn lead(key: &str, slot: Slot, steps: u8) -> f64 {
