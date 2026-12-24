@@ -1,22 +1,25 @@
 //! BAGPIPES' show ([`Show`]): the four attacks of its kit as Bar Fight's page draws them: the Highland games on a sheet of
 //! music, in the tartan and with the drones of its Boxing.
 //!
-//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go: off it
-//!   tears like a balloon, its drones flailing, slaps on the ball like a wet cloth and lets out all it has left.
-//! - LV2, WAR CRY (big ring), new: a Highlander, seen from right above, comes over in three leaps and spins on the ball,
-//!   and his kilt opens into a wheel that knocks round whoever it reaches.
-//! - LV3, HIGHLAND FLING (2 shots), new: it tosses the caber: a tree trunk turns over in the air, lands on its end before
-//!   the ball, stands, sways, and on two it falls.
+//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go, in three
+//!   ways by turns: off it tears like a balloon and slaps on the ball like a wet cloth; it goes the wrong way first, round
+//!   its own piper, and ends as a cushion under whoever it was meant for; it is worn out, comes in five small hops, sits
+//!   down on the ball to get its breath, and has one toot left.
+//! - LV2, WAR CRY (big ring), new: a ram in a kilt scrapes the page, charges and butts; the kilt flies off it, opens into
+//!   the wheel and knocks round whoever it reaches, and there stands the ram, shorn, and one sees what it wears under it.
+//! - LV3, HIGHLAND FLING (2 shots), new: a stone rolls to the ball's feet: tock. Then the caber comes down across it, and
+//!   that is a seesaw: a second stone on the near end, and up goes who stands on the far one.
 //! - LOW, BAG BURST (wave), its Boxing's name and end: the bag swells over half of the page, a thistle pricks it, and
-//!   the whole tartan comes down over the enemies like a tablecloth, and is pulled away again from under them.
+//!   the whole tartan comes down over the enemies like a tablecloth, who is knocked out bursts through it, and it is
+//!   pulled away again from under them.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, jagged, mix,
-    thud, up,
+    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, blob, hex,
+    jagged, mix, thud, up,
 };
 
 /// The show.
@@ -40,7 +43,9 @@ const WOOD: Col = hex(0x2c2430);
 const BREATH: Col = hex(0xf4f8f2);
 
 /// Tartan over the tool `t` wherever `reach` says there is cloth: `reach(true, x)` gives the ends of the cloth up and down
-/// at `x`, `reach(false, y)` those from left to right at `y`. `wide` is one repeat of it, counted from `org`.
+/// at `x`, `reach(false, y)` those from left to right at `y`. `wide` is one repeat of it, counted from `org`; `holes` are
+/// torn in it (each round its middle, so far).
+#[allow(clippy::too_many_arguments)] // a cloth's own numbers
 fn weave(
     t: &mut Tool,
     org: P,
@@ -48,6 +53,7 @@ fn weave(
     y: (f64, f64),
     wide: f64,
     reach: &dyn Fn(bool, f64) -> Option<(f64, f64)>,
+    holes: &[(P, f64)],
 ) {
     let mut stripe = |upright: bool, at: f64, w: f64, col: Col| {
         let (lo, hi) = if upright { x } else { y };
@@ -59,12 +65,25 @@ fn weave(
         let (Some(p), Some(q)) = (reach(upright, a), reach(upright, b)) else {
             return;
         };
-        let pts = if upright {
-            [(a, p.0), (b, q.0), (b, q.1), (a, p.1)]
+        let whole = [(p, q)];
+        let torn: Vec<((f64, f64), (f64, f64))>;
+        let parts: &[((f64, f64), (f64, f64))] = if holes.is_empty() {
+            &whole
         } else {
-            [(p.0, a), (q.0, b), (q.1, b), (p.1, a)]
+            torn = apart((p.0.max(q.0), p.1.min(q.1)), (a, b), upright, holes)
+                .into_iter()
+                .map(|i| (i, i))
+                .collect();
+            &torn
         };
-        t.slab(&pts, col).flat();
+        for &(p, q) in parts {
+            let pts = if upright {
+                [(a, p.0), (b, q.0), (b, q.1), (a, p.1)]
+            } else {
+                [(p.0, a), (q.0, b), (q.1, b), (p.1, a)]
+            };
+            t.slab(&pts, col).flat();
+        }
     };
     let lines = |lo: f64, hi: f64| {
         let first = (lo / wide).floor() as i32;
@@ -90,6 +109,26 @@ fn weave(
     for i in lines(y.0, y.1) {
         stripe(false, wide * (f64::from(i) + 0.27), 0.06 * wide, GOLD);
     }
+}
+
+/// What is left of a strip of cloth from `ends.0` to `ends.1`, as wide as from `side.0` to `side.1`, between the `holes`.
+fn apart(ends: (f64, f64), side: (f64, f64), upright: bool, holes: &[(P, f64)]) -> Vec<(f64, f64)> {
+    let mut left = vec![ends];
+    for &(c, r) in holes {
+        let (o, m) = if upright { (c.0, c.1) } else { (c.1, c.0) };
+        let far = o.clamp(side.0, side.1) - o;
+        let h = r * r - far * far;
+        if h <= 0.0 {
+            continue;
+        }
+        let h = h.sqrt();
+        left = left
+            .into_iter()
+            .flat_map(|(a, b)| [(a, b.min(m - h)), (a.max(m + h), b)])
+            .filter(|(a, b)| b - a > 0.04)
+            .collect();
+    }
+    left
 }
 
 /// How a bag is just now: how full (its radius in balls), and how its drones wag.
@@ -190,6 +229,7 @@ fn bag(fx: &mut Fx, at: P3, way: f64, b: Bag) {
         (-0.95 * ry, 0.95 * ry),
         (0.74 * b.r).max(0.7),
         &reach,
+        &[],
     );
     fx.tool(t);
     // the light on it, and its seam
@@ -252,7 +292,7 @@ fn rag(fx: &mut Fx, at: P3, way: f64, k: f64, blows: f64, now: f64) {
         }
         ends.map(|(a, b)| (a + 0.06, b - 0.06)).filter(|(a, b)| b - a > 0.1)
     };
-    weave(&mut t, (0.1, 0.05), (-1.6, 1.6), (-1.3, 1.3), 0.95, &reach);
+    weave(&mut t, (0.1, 0.05), (-1.6, 1.6), (-1.3, 1.3), 0.95, &reach, &[]);
     // its folds
     for (p, q) in [
         ((-0.9, 0.35), (0.3, 0.1)),
@@ -284,17 +324,43 @@ fn lands_by(s: &Strike, shot: &Shot) -> P {
     }
 }
 
-// ---- Bag inflate: blown up, held, and let go
+// ---- Bag inflate: blown up, held, and let go; three ways, by turns
+
+/// When it lets go of the bag.
+const GOES: f64 = -2.5;
 
 fn lets_go(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
+    match s.nth % 3 {
+        0 => wet_slap(fx, s, shot),
+        1 => wrong_way(fx, s, shot),
+        _ => worn_out(fx, s, shot),
+    }
+    // ---- the piper: a breath, two, three; and out with it
+    let to = angle(s.me, shot.at(1.0).0);
+    let puffs = breath_in(s, &[-4.0, -3.5, -3.0]);
+    fx.pose(
+        s.who,
+        Pose {
+            size: 1.0 + 0.14 * puffs + 0.08 * seg(s.b, -2.8, -2.5) * f64::from(s.b < GOES),
+            off: polar((0.0, 0.0), to, -0.3 * bump(s.on(GOES, GOES + 0.5))),
+            ..Pose::REST
+        },
+    );
+}
+
+/// How full the bag is while it is blown up: `each` a breath.
+fn filled(s: &Strike, each: f64) -> f64 {
+    let breath = |b0: f64| pop(s.on(b0, b0 + 0.3));
+    0.45 + each * (breath(-4.0) + breath(-3.5) + breath(-3.0))
+}
+
+/// The first way: off like a balloon, loops and all, and SLAP, like a wet cloth.
+fn wet_slap(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let (touch, way) = shot.at(1.0);
     let to = angle(s.me, touch);
     let ball = lands_by(s, shot);
-    // one breath, two, three
-    let breath = |b0: f64| pop(s.on(b0, b0 + 0.3));
-    let full = 0.45 + 0.4 * breath(-4.0) + 0.42 * breath(-3.5) + 0.45 * breath(-3.0);
-    const GOES: f64 = -2.5;
+    let full = filled(s, 0.42);
     // twice round on its way, toward the middle of the page, smaller at the end
     let round = if touch.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
     let flies = |u: f64| -> (P, f64) {
@@ -371,15 +437,262 @@ fn lets_go(fx: &mut Fx, s: &Strike) {
             },
         );
     }
-    let puffs = breath_in(s, &[-4.0, -3.5, -3.0]);
+}
+
+/// The second way: it gets away the wrong way, twice round its own piper; and then the enemy sits down on it.
+fn wrong_way(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    const LEAVES: f64 = -1.0;
+    let (touch, way) = shot.at(1.0);
+    let to = angle(s.me, touch);
+    let ball = lands_by(s, shot);
+    let full = filled(s, 0.42);
+    let round = if touch.1 < s.me.1 { 1.0 } else { -1.0 };
+    let starts = 1.35 + 0.95 * full;
+    let from = polar(s.me, to - round * PI / 2.0, 2.35);
+    let last = angle(from, ball);
+    let flies = |b: f64| -> (P, f64) {
+        if b < LEAVES {
+            let u = seg(b, GOES, LEAVES);
+            let a = to + round * TAU * 1.75 * lerp(u, u * u, 0.5);
+            (
+                polar(s.me, a, lerp(starts, 2.35, eo(u))),
+                a + round * PI / 2.0 * seg(u, 0.0, 0.12),
+            )
+        } else {
+            let u = seg(b, LEAVES, 0.0);
+            let end = polar(ball, last, -2.5);
+            let p = along(from, end, lerp(u, u * u, 0.6));
+            (off(p, last, 0.0, 0.5 * round * sin(TAU * 1.5 * u) * (1.0 - u)), last)
+        }
+    };
+    let whiff = mix(BREATH, LIGHT, 0.3);
+    if s.b < 0.0 {
+        let u = s.on(GOES, 0.0);
+        let strained = seg(s.b, -3.2, -2.8) * (1.0 - s.on(GOES, GOES + 0.2));
+        for i in 0..14u64 {
+            let b0 = lerp(GOES, 0.0, i as f64 / 14.0);
+            let age = s.since(b0);
+            if age > 0.0 {
+                let (q, a) = flies(b0);
+                fx.puff(
+                    up(polar(q, a, -1.2), 1.1),
+                    0.95 - 0.03 * i as f64,
+                    BREATH,
+                    seg(age, 0.0, 0.7),
+                    s.seed + i,
+                );
+            }
+        }
+        let (at, turned) = flies(s.b);
+        let b = Bag {
+            r: lerp(full, 1.4, eio(u)) * (1.0 + strained * 0.05 * sin(80.0 * s.now)),
+            wag: 0.5 * sin(if s.b < GOES { 3.0 * s.now } else { 21.0 * s.now }) + if s.b < GOES { 0.0 } else { 0.4 },
+            tight: strained,
+        };
+        bag(fx, up(at, HIGH - 1.0), turned, b);
+    } else {
+        // under him it goes; up he goes; and down on it: at SITS
+        const SITS: f64 = 0.95;
+        let jet = room_beside(s, ball, PI / 2.0);
+        let slides = eo(s.on(0.0, 0.4));
+        let at = along(polar(ball, last, -2.5), ball, slides);
+        let turned = turn(last, jet + PI, eio(s.on(0.1, 0.7)));
+        let sat = s.b - SITS;
+        let shakes = seg(sat, 0.0, 0.1) * (1.0 - s.on(SITS + 0.8, SITS + 1.15));
+        let left = eio(s.on(SITS + 0.1, SITS + 1.15));
+        let r = lerp(1.4 + 0.2 * slides + 0.5 * pop(s.on(SITS, SITS + 0.12)), 1.1, left)
+            + 0.08 * shakes * sin(66.0 * s.now);
+        if left < 0.97 {
+            bag(
+                fx,
+                up(at, LOW),
+                turned,
+                Bag {
+                    r,
+                    wag: 0.25 * sin(5.0 * s.now) + 0.7 * shakes * sin(40.0 * s.now),
+                    tight: 1.0 - s.on(SITS, SITS + 0.5),
+                },
+            );
+        } else {
+            let k = (1.3 + 0.16 * bump(s.on(2.75, 3.0))) * (1.0 - ei(s.on(3.2, 3.5)));
+            rag(fx, up(at, LOW), turned, k, 0.5 * bump(s.on(2.7, 3.1)), s.now);
+        }
+        // pffffrrrt
+        let pipe = polar(ball, jet, 1.2 * r + 0.7);
+        for i in 0..11u64 {
+            let b0 = SITS + 0.1 * i as f64;
+            let u = seg(s.since(b0), 0.0, 0.6);
+            if u > 0.0 && u < 1.0 {
+                let a = jet + 0.22 * rnd2(s.seed, 30 + i);
+                let far = (4.4 - 0.2 * i as f64) * eo(u);
+                fx.puff(
+                    up(polar(pipe, a, far), MID + 0.2),
+                    0.62 + 0.75 * u - 0.03 * i as f64,
+                    whiff,
+                    u,
+                    s.seed + 20 + i,
+                );
+            }
+        }
+        fx.puff(
+            up(polar(pipe, jet, 0.7), 1.2),
+            0.6,
+            whiff,
+            seg(s.since(2.75), 0.0, 0.5),
+            s.seed + 61,
+        );
+        fx.blast(up(pipe, MID + 0.4), jet, 3.6, 0.45, WHITE, s.on(SITS, SITS + 0.9), 3);
+        fx.ripple(
+            ball,
+            1.0 + 9.0 * s.since(SITS).max(0.0),
+            1.0,
+            2.0,
+            0.32 * fade(s.since(SITS), 0.5),
+        );
+        thud(fx, ball, 1.9, s.since(SITS), s.seed + 7);
+        for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+            if b.slot == 0 {
+                // he is tossed, sits down, and is shaken by it
+                let flies = seg(s.b, 0.05, SITS);
+                fx.pose(
+                    b.ball,
+                    Pose {
+                        lift: 4.6 * bump(flies) + 0.6 * f64::from(s.b >= SITS) * (1.0 - left),
+                        roll: 360.0 * eio(flies) + 7.0 * shakes * sin(47.0 * s.now),
+                        off: (0.07 * shakes * sin(66.0 * s.now), 0.05 * shakes * sin(53.0 * s.now)),
+                        squash: -0.2 * fade(s.since(SITS), 0.2),
+                        way: PI / 2.0,
+                        ..Pose::REST
+                    },
+                );
+            } else {
+                // the others lean away from it
+                let leans = eio(s.on(1.3, 1.6)) * (1.0 - eio(s.on(2.5, 2.9)));
+                fx.pose(
+                    b.ball,
+                    Pose {
+                        off: polar((0.0, 0.0), angle(ball, b.at), 0.7 * leans),
+                        roll: 12.0 * leans * if b.at.0 > ball.0 { 1.0 } else { -1.0 },
+                        ..Pose::REST
+                    },
+                );
+            }
+        }
+    }
+    let u = s.on(GOES, LEAVES);
+    let dizzy = s.on(LEAVES, LEAVES + 0.2) * (1.0 - s.on(0.4, 1.0));
     fx.pose(
         s.who,
         Pose {
-            size: 1.0 + 0.14 * puffs + 0.08 * seg(s.b, -2.8, -2.5) * f64::from(s.b < GOES),
-            off: polar((0.0, 0.0), to, -0.3 * bump(s.on(GOES, GOES + 0.5))),
+            roll: round * 630.0 * lerp(u, u * u, 0.5) * f64::from(s.b < LEAVES)
+                - round * 90.0 * (1.0 - eo(s.on(LEAVES, LEAVES + 0.4))) * f64::from(s.b >= LEAVES),
+            off: (0.14 * dizzy * sin(9.0 * s.now), 0.14 * dizzy * cos(9.0 * s.now)),
             ..Pose::REST
         },
     );
+    let _ = way;
+}
+
+/// The third way: it is worn out. Five small hops, each with less in it; it sits down on the enemy, gets its breath, lets
+/// go; it is over; and then one last small toot.
+fn worn_out(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let (touch, way) = shot.at(1.0);
+    let ball = lands_by(s, shot);
+    let to = angle(s.me, ball);
+    let full = filled(s, 0.27);
+    let start = off(s.me, to, 1.35 + 0.95 * full, 0.0);
+    let sits = polar(ball, to, -1.15);
+    const HOPS: f64 = 5.0;
+    if s.b < 0.0 {
+        let u = HOPS * s.on(GOES, 0.0);
+        let i = u.floor().min(HOPS - 1.0);
+        let v = u - i;
+        let p = along(start, sits, (i + v * v * (3.0 - 2.0 * v)) / HOPS);
+        // (it takes off flat and lands flat)
+        let flat = fade(v, 0.2).max(seg(v, 0.86, 1.0)) * f64::from(s.b > GOES);
+        for j in 0..HOPS as u64 {
+            let b0 = GOES + 0.5 * j as f64;
+            let q = along(start, sits, j as f64 / HOPS);
+            let age = s.since(b0);
+            fx.puff(
+                up(polar(q, to + PI, 0.7), 1.0),
+                1.0 - 0.12 * j as f64,
+                BREATH,
+                seg(age, 0.0, 0.55),
+                s.seed + j,
+            );
+            if j > 0 {
+                fx.dust(q, 1.0, seg(age, 0.0, 0.4), s.seed + 10 + j);
+            }
+        }
+        bag(
+            fx,
+            up(p, MID + 0.4 + (2.6 - 0.3 * i) * bump(v) * f64::from(s.b > GOES)),
+            to + 0.3 * sin(PI * v) * if i as i32 % 2 == 0 { 1.0 } else { -1.0 } * f64::from(s.b > GOES),
+            Bag {
+                r: lerp(full, 0.86, s.on(GOES, 0.0)) * (1.0 + 0.2 * flat),
+                wag: 0.8 * sin(3.0 * s.now) * f64::from(s.b < GOES) + 0.9 * (0.5 - v) * f64::from(s.b > GOES),
+                tight: 0.0,
+            },
+        );
+    } else {
+        const LAST: f64 = 2.0;
+        let age = s.since(0.0);
+        let side = if ball.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+        // it pants, twice; then all that is left; nothing; toot
+        let pants = bump(s.on(0.15, 0.5)) + bump(s.on(0.5, 0.85));
+        let empty = eio(s.on(0.95, 1.2));
+        let jumps = s.on(LAST, LAST + 0.5);
+        let p = along(sits, off(ball, to, -2.3, 1.9 * side), eio(jumps));
+        let h = MID + 0.4 + 2.4 * bump(jumps);
+        let gone = 1.0 - ei(s.on(3.2, 3.5));
+        if empty < 0.6 {
+            bag(
+                fx,
+                up(p, h),
+                to,
+                Bag {
+                    r: 0.86 + 0.26 * fade(age, 0.14) + 0.16 * pants - 0.2 * empty,
+                    wag: 0.5 * ring(age, 3.0, 0.5) + 0.4 * pants,
+                    tight: 0.0,
+                },
+            );
+        } else {
+            rag(
+                fx,
+                up(p, if jumps >= 1.0 { LOW } else { h }),
+                to + 0.4 + PI * eio(jumps) * side,
+                (0.86 + 0.2 * bump(s.on(LAST - 0.1, LAST + 0.15))) * gone,
+                0.8 * fade(s.since(1.0), 0.4) + bump(jumps),
+                s.now,
+            );
+        }
+        gust(fx, s, ball, s.since(0.75));
+        fx.puff(
+            up(polar(sits, to + PI, 0.9), 1.2),
+            0.75,
+            BREATH,
+            seg(s.since(LAST), 0.0, 0.5),
+            s.seed + 60,
+        );
+        for b in s
+            .blows
+            .iter()
+            .filter(|b| b.landed() && !b.popped && !b.shielded && b.slot == 0)
+        {
+            // he starts at the toot
+            let starts = bump(s.on(LAST, LAST + 0.35));
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 1.5 * starts,
+                    off: polar((0.0, 0.0), to, 0.3 * starts),
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+    let _ = (touch, way);
 }
 
 /// How deep it breathes in just before each of these beats, and blows out on them.
@@ -411,7 +724,469 @@ fn gust(fx: &mut Fx, s: &Strike, at: P, age: f64) {
     fx.ripple(at, 1.0 + 4.0 * eo(u), 1.0, 1.5, 0.3 * (1.0 - u));
 }
 
-// ---- WAR CRY: a Highlander from right above, and his kilt
+// ---- WAR CRY: a ram in a kilt, and what it wears under it
+
+const WOOL: Col = hex(0xfaf4e4);
+const CURL: Col = hex(0xe4d8bc);
+const HORN: Col = hex(0xf0c478);
+const RIDGE: Col = hex(0x95642c);
+const FACE: Col = hex(0xf2dab2);
+const PINK: Col = hex(0xffa39c);
+const HOOF: Col = hex(0x2a2230);
+
+/// How the ram is just now.
+#[derive(Clone, Copy)]
+struct Ram {
+    /// The way it looks, and how big it is.
+    way: f64,
+    k: f64,
+    /// How far ahead each of its fore feet is, and both its hind ones: -1 to 1.
+    fore: [f64; 2],
+    hind: f64,
+    /// Its head down, horns first (1), or up (0); and turned round toward its own tail, by this much.
+    butts: f64,
+    looks: f64,
+    /// Pressed together along its way.
+    squash: f64,
+    kilt: bool,
+    wags: f64,
+    now: f64,
+}
+
+/// How far the middle of what it butts is before its own middle.
+const BUTTS: f64 = 2.95;
+
+impl Ram {
+    fn place(&self, at: P3) -> Place {
+        Place::along(at, self.way).scaled(self.k * (1.0 - self.squash), self.k * (1.0 + 0.45 * self.squash))
+    }
+
+    /// A point of its head, from its neck on.
+    fn head(&self, x: f64, y: f64) -> P {
+        off((0.8 + 0.3 * self.butts, 0.0), self.looks, x, y)
+    }
+}
+
+/// The ram from right above: a cloud of wool on four white socks, two great curled horns, a kilt; or what is under it.
+fn ram(fx: &mut Fx, at: P3, r: Ram) {
+    let k = r.k;
+    if k < 0.05 {
+        return;
+    }
+    let place = r.place(at);
+    let mut t = Tool::new(place);
+    for (i, y) in [-1.0, 1.0].into_iter().enumerate() {
+        let f = 0.5 + 0.5 * r.fore[i];
+        let h = 0.5 + 0.5 * r.hind;
+        for (hip, foot) in [
+            ((0.7, 0.5 * y), (lerp(0.2, 1.7, f), lerp(1.34, 1.16, f) * y)),
+            ((-1.2, 0.5 * y), (lerp(-2.6, -0.8, h), 1.4 * y)),
+        ] {
+            let a = angle(hip, foot);
+            t.taper(&[hip, foot], 0.25 * k, 0.2 * k, IVORY);
+            t.taper(&[polar(foot, a, -0.3), polar(foot, a, -0.2)], 0.25 * k, 0.25 * k, RED)
+                .flat();
+            t.taper(&[foot, polar(foot, a, 0.24)], 0.23 * k, 0.19 * k, HOOF);
+        }
+    }
+    let cloud: Vec<P> = (0..84)
+        .map(|i| {
+            let a = TAU * f64::from(i) / 84.0;
+            let b = 0.96 + 0.13 * sin(6.0 * a + 0.4).abs();
+            (-0.35 + 1.6 * b * cos(a), 1.06 * b * sin(a))
+        })
+        .collect();
+    t.slab(&cloud, WOOL);
+    for (i, c) in [(0.68, 0.46), (0.62, -0.52), (0.2, 0.02), (-0.14, 0.62), (-0.2, -0.6)]
+        .into_iter()
+        .enumerate()
+    {
+        let turned = 1.3 * f64::from(i as u32);
+        let curl: Vec<P> = (0..=8)
+            .map(|j| polar(c, turned + 0.55 * f64::from(j), 0.2 - 0.014 * f64::from(j)))
+            .collect();
+        t.taper(&curl, 0.05 * k, 0.035 * k, CURL).flat();
+    }
+    if r.kilt {
+        // round its hips, belted, wide at the hem
+        let flare = |x: f64| lerp(1.02, 1.56, seg(-0.7 - x, 0.0, 1.6));
+        let hem = |y: f64| -2.28 + 0.08 * sin(7.0 * y + 15.0 * r.now);
+        let mut skirt: Vec<P> = vec![(-0.7, -1.02), (-0.7, 1.02)];
+        skirt.extend((0..=12).map(|i| {
+            let y = lerp(1.56, -1.56, f64::from(i) / 12.0);
+            (hem(y), y)
+        }));
+        t.slab(&skirt, DARK);
+        let reach = |upright: bool, v: f64| -> Option<(f64, f64)> {
+            if upright {
+                let w = flare(v) - 0.05;
+                Some((-w, w))
+            } else {
+                let x = if v.abs() < 1.0 {
+                    -0.75
+                } else {
+                    -0.75 - 1.6 * (v.abs() - 1.0) / 0.54
+                };
+                (x > -2.2).then(|| (hem(v) + 0.05, x))
+            }
+        };
+        weave(&mut t, (-1.5, 0.0), (-2.2, -0.75), (-1.5, 1.5), 0.92, &reach, &[]);
+        for i in 0..6 {
+            let y = 1.02 * (f64::from(i) / 2.5 - 1.0) * 0.86;
+            t.taper(&[(-0.9, 0.9 * y), (-2.22, 1.5 * y)], 0.015 * k, 0.045 * k, INK)
+                .flat()
+                .glass(0.5);
+        }
+        t.bar(-0.92, -1.06, -0.62, 1.06, hex(0x38261e));
+        t.bar(-0.96, -0.24, -0.58, 0.24, GOLD).flat();
+        t.bar(-0.86, -0.13, -0.68, 0.13, hex(0x38261e)).flat();
+    } else {
+        // nothing. they have shorn it there: two pink cheeks and a tail
+        t.oval((-1.3, 0.0), 0.62, 1.04, hex(0xffd3c6)).flat();
+        for y in [-1.0, 1.0] {
+            t.oval((-1.5, 0.52 * y), 0.7, 0.6, PINK);
+            t.oval((-1.42, 0.62 * y), 0.3, 0.2, hex(0xffcfc8)).flat();
+        }
+        t.taper(&[(-2.16, 0.0), (-1.2, 0.0)], 0.07 * k, 0.04 * k, hex(0xa83c46))
+            .flat();
+        let w = 0.4 * r.wags;
+        t.taper(
+            &[(-0.85, 0.0), (-1.1, 0.3 * w), (-1.36, 0.8 * w)],
+            0.2 * k,
+            0.24 * k,
+            WOOL,
+        );
+    }
+    fx.tool(t);
+    // ---- its head: the horns first, then the face
+    let mut t = Tool::new(Place {
+        at: (at.0, at.1, at.2 + 0.1),
+        ..place
+    });
+    let ahead = 0.34 * r.butts;
+    for y in [-1.0, 1.0] {
+        let spiral = |v: f64, d: f64| {
+            let a = -1.25 - 7.0 * v;
+            let far = lerp(0.76, 0.16, v) + d;
+            r.head(0.02 + ahead + far * cos(a), (0.93 + far * sin(a)) * y)
+        };
+        let wide = |v: f64| lerp(0.32, 0.09, v);
+        t.dot(r.head(0.02 + ahead, 0.93 * y), 0.5 * k, hex(0x4e2f18)).flat();
+        let horn: Vec<P> = (0..=26).map(|j| spiral(f64::from(j) / 26.0, 0.0)).collect();
+        t.taper(&horn, 0.32 * k, 0.09 * k, HORN);
+        for j in 1..12 {
+            let v = f64::from(j) / 12.5;
+            let w = 0.86 * wide(v);
+            t.taper(&[spiral(v, -w), spiral(v, w)], 0.035 * k, 0.045 * k, RIDGE)
+                .flat();
+        }
+    }
+    let nose = lerp(1.12, 0.6, r.butts);
+    t.taper(&[r.head(0.18, 0.0), r.head(nose, 0.0)], 0.5 * k, 0.34 * k, FACE);
+    if r.butts < 0.6 {
+        t.oval(r.head(nose + 0.1, 0.0), 0.25, 0.27, hex(0xffeedd)).flat();
+        for y in [-1.0, 1.0] {
+            t.dot(r.head(nose + 0.22, 0.12 * y), 0.055 * k, HOOF).flat();
+        }
+    }
+    let scared = seg(r.looks.abs(), 0.2, 1.2);
+    let eye = lerp(0.62, 0.5, r.butts);
+    for y in [-1.0, 1.0] {
+        let big = 0.17 + 0.07 * scared;
+        t.dot(r.head(eye, 0.28 * y), big * k, WHITE).flat();
+        t.dot(r.head(eye + 0.05, 0.27 * y), 0.085 * k, INK).flat();
+        if scared < 0.5 {
+            t.taper(
+                &[r.head(eye + 0.22, 0.1 * y), r.head(eye - 0.06, 0.46 * y)],
+                0.07 * k,
+                0.05 * k,
+                HOOF,
+            )
+            .flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// Which way from `c` there is most room for the ram: near the way `from` that it came, and clear of the others.
+fn room_beside(s: &Strike, c: P, from: f64) -> f64 {
+    let mut best = (f64::MIN, from);
+    for i in 0..24 {
+        let a = TAU * f64::from(i) / 24.0;
+        let (p, tail) = (polar(c, a, 3.6), polar(c, a, 5.2));
+        if !(1.0..s.page.0 - 1.0).contains(&tail.0) || !(1.0..s.page.1 - 1.0).contains(&tail.1) {
+            continue;
+        }
+        let room = (s.foes.iter().chain(&s.mates))
+            .filter(|b| dist(b.at, c) > 0.5)
+            .map(|b| dist(b.at, p).min(dist(b.at, tail)))
+            .fold(4.0, f64::min);
+        let score = room + 0.7 * cos(a - from);
+        if score > best.0 {
+            best = (score, a);
+        }
+    }
+    best.1
+}
+
+/// Its bonnet: blue, a chequered band, a red pompom and two ribbons.
+fn bonnet(fx: &mut Fx, at: P3, way: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    for y in [-1.0, 1.0] {
+        t.slab(&[(-0.4, 0.1 * y), (-1.0, 0.34 * y), (-0.92, 0.08 * y)], HOOF)
+            .flat();
+    }
+    t.oval((0.0, 0.0), 0.5, 0.56, RED);
+    for i in 0..9 {
+        let a = TAU * f64::from(i) / 9.0;
+        t.dot((0.44 * cos(a), 0.5 * sin(a)), 0.065 * k, WHITE).flat();
+    }
+    t.oval((0.0, 0.0), 0.39, 0.45, hex(0x3466b4));
+    t.dot((0.0, 0.0), 0.18 * k, RED);
+    fx.tool(t);
+}
+
+fn war_cry(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let dir = s.dir();
+    let c = if shot.on == On::Ball {
+        lands_by(s, shot)
+    } else {
+        shot.at(1.0).0
+    };
+    const BIG: f64 = 1.06;
+    const GOES: f64 = -2.5;
+    let wide = s.reach.max(2.6) + 0.35;
+    let (touch, way) = shot.at(1.0);
+    let first_way = angle(s.me, shot.at(0.3).0);
+    let first = off(s.me, first_way, 3.0, 0.0);
+    // where its middle is as it butts
+    let butts = polar(touch, way, 1.0 - BUTTS * BIG);
+    let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+    let mut r = Ram {
+        way: first_way,
+        k: BIG,
+        fore: [0.0; 2],
+        hind: 0.0,
+        butts: 0.0,
+        looks: 0.0,
+        squash: 0.0,
+        kilt: true,
+        wags: sin(13.0 * s.now),
+        now: s.now,
+    };
+    // the furrows its hooves have torn
+    let heals = 1.0 - s.on(3.0, 3.8);
+    for (y, b0) in [(-1.0, -3.5), (1.0, -3.0)] {
+        let u = eo(s.on(b0, b0 + 0.22));
+        if u > 0.0 && heals > 0.0 {
+            let a = off(first, first_way, 1.75, 1.2 * y);
+            let b = off(first, first_way, 1.75 - 1.9 * u, 1.36 * y);
+            fx.paper()
+                .stroke(&[a, b], 0.3, 0.62, hex(0x6b4a2e), 0.55 * heals)
+                .stroke(&[a, b], 0.14, 0.42, SCRAP, 0.95 * heals);
+            fx.scraps(
+                up(b, 0.6),
+                s.since(b0 + 0.05),
+                0.8,
+                7,
+                7.0,
+                SCRAP,
+                s.seed + 40 + b0.abs() as u64,
+            );
+        }
+    }
+    let at;
+    if s.b < GOES {
+        // out it comes, and scrapes the page: left, right; steam; its head goes down
+        let out = pop(s.on(-4.0, -3.65));
+        r.k = BIG * out;
+        let scrape = |b0: f64| 1.0 - 2.0 * eio(s.on(b0, b0 + 0.22)) + s.on(b0 + 0.25, b0 + 0.42);
+        r.fore = [scrape(-3.5), scrape(-3.0)];
+        r.butts = eio(s.on(-2.95, -2.6));
+        let back = bump(s.on(-3.5, -3.1)) + bump(s.on(-3.0, -2.6));
+        at = up(
+            along(
+                s.me,
+                off(first, first_way, -0.22 * back - 0.35 * ei(s.on(-2.8, GOES)), 0.0),
+                eo(s.on(-4.0, -3.7)),
+            ),
+            MID + 0.3,
+        );
+        r.way = first_way + 0.1 * sin(TAU * (s.b + 3.5)) * s.on(-3.6, -3.4);
+        fx.puff(up(first, 1.0), 1.7, BREATH, seg(s.since(-4.0), 0.0, 0.4), s.seed + 1);
+        for (i, b0) in [-3.3, -2.8].into_iter().enumerate() {
+            let u = seg(s.since(b0), 0.0, 0.45);
+            if u > 0.0 && u < 1.0 {
+                for y in [-1.0, 1.0] {
+                    let nose = off(first, first_way, 2.3, 0.2 * y);
+                    let p = polar(nose, first_way + 0.75 * y, 0.3 + 1.2 * eo(u));
+                    fx.puff(up(p, MID + 0.6), 0.55, BREATH, u, s.seed + 3 + i as u64);
+                }
+            }
+        }
+    } else if s.b < 0.0 {
+        // horns first, four bounds along its way, faster and faster
+        let u = s.on(GOES, 0.0);
+        let f = lerp(u, u * u, 0.5);
+        let bound = 4.0 * f;
+        let v = bound - bound.floor();
+        let (p, a) = shot.at(f);
+        let p = polar(p, a, 1.0 - BUTTS * BIG);
+        let joins = eo(seg(f, 0.0, 0.3));
+        r.way = turn(first_way, a, joins);
+        r.butts = 1.0;
+        let out = cos(TAU * v);
+        r.fore = [-out, -out];
+        r.hind = out;
+        at = up(along(first, p, joins), MID + 0.3 + 1.1 * bump(v));
+        fx.streaks(up((at.0, at.1), 1.4), r.way, 4.2, 1.5, WHITE, 0.8 * s.on(GOES, -1.6));
+        for j in 0..4u64 {
+            let q = shot.at(j as f64 / 4.0 + 0.02);
+            // (when it was there: f = u/2 + u²/2)
+            let f0 = j as f64 / 4.0;
+            let u0 = 0.5 * ((1.0 + 8.0 * f0).sqrt() - 1.0);
+            thud(
+                fx,
+                polar(q.0, q.1, -3.2),
+                1.0,
+                s.since(lerp(GOES, 0.0, u0)),
+                s.seed + 5 + j,
+            );
+        }
+    } else {
+        // BONK. its kilt does not stop
+        let age = s.since(0.0);
+        let still = s.age <= 0.0;
+        r.kilt = still;
+        r.butts = 1.0 - eio(s.on(0.35, 0.7));
+        r.squash = 0.26 * fade(age, 0.22) + 0.06 * ring(age, 5.0, 0.5);
+        r.fore = [0.1, 0.1];
+        let bounced = eo(s.on(0.02, 0.5));
+        // a draught. it looks round. oh
+        let looks = eio(s.on(1.0, 1.25)) * (1.0 - eio(s.on(1.75, 1.95)));
+        r.looks = 2.35 * looks * side * dir;
+        let jumps = bump(s.on(1.4, 1.75));
+        r.hind = -0.8 * jumps;
+        r.fore = [0.1 + 0.9 * jumps; 2];
+        // and off, its bonnet where it is needed
+        let turns = eio(s.on(1.95, 2.35));
+        let runs = s.on(2.2, 3.5);
+        let trot = sin(TAU * 7.0 * runs);
+        // (the wheel carries it round to where nobody stands: one sees all of it)
+        let round = turn(way + PI, room_beside(s, c, way + PI), eio(s.on(0.05, 0.7)));
+        let stands = polar(c, round, BUTTS * BIG + 0.8 * bounced);
+        let home = angle(stands, s.me);
+        r.way = turn(round + PI, home, turns);
+        if runs > 0.0 {
+            r.fore = [trot, -trot];
+            r.hind = 0.6 * trot;
+        }
+        let p = polar(stands, r.way, 10.0 * runs * runs + 1.5 * runs);
+        r.k = BIG * (1.0 - s.on(3.4, 3.6));
+        at = up(p, MID + 0.3 + 1.8 * jumps + 0.25 * trot.abs());
+        // ---- the kilt: off its hips, over the enemy, open
+        let open = eio(seg(age, 0.0, 0.26));
+        let shuts = eio(s.on(1.7, 2.3));
+        let gone = 1.0 - ei(s.on(3.65, 3.95));
+        let spun = {
+            let w = 1.0 - seg(s.b, 0.0, 2.3);
+            TAU * 2.4 * (1.0 - w * w * w)
+        };
+        let fast = 1.0 - seg(s.b, 0.0, 2.3);
+        let steps = bump(s.on(2.45, 2.85)) + bump(s.on(2.95, 3.35));
+        let hips = polar(butts, way, -1.1 * BIG);
+        if !still {
+            let radius = lerp(lerp(1.45, wide, open), 1.6 + 0.4 * steps, shuts) * gone;
+            let swing = 0.5 * sin(TAU * (s.b - 2.4)) * s.on(2.3, 2.5);
+            kilt(
+                fx,
+                up(along(hips, c, eo(seg(age, 0.0, 0.14))), LOW - 0.2),
+                radius,
+                way + dir * spun + swing,
+                dir * 0.9 * fast * fast,
+                s.now,
+            );
+        }
+        if shuts < 0.4 {
+            // the wind of its hem
+            for i in 0..3 {
+                let a = dir * spun + TAU * f64::from(i) / 3.0;
+                let slow = 1.0 - seg(s.b, 1.0, 1.7);
+                fx.arc3(
+                    up(c, 0.9),
+                    wide + 0.2,
+                    a,
+                    a + 1.2 * slow,
+                    0.16,
+                    WHITE,
+                    0.8 * slow * open,
+                );
+            }
+        }
+        for (i, b) in s
+            .blows
+            .iter()
+            .filter(|b| b.landed() && !b.popped && !b.shielded)
+            .enumerate()
+        {
+            // whoever the hem takes is whipped round like a top; and the one in the middle has a kilt now, and dances in it
+            let his = if (b.at.0 - c.0).abs() + (b.at.1 - c.1).abs() < 0.1 && b.slot == 0 {
+                steps
+            } else {
+                0.0
+            };
+            fx.pose(
+                b.ball,
+                Pose {
+                    roll: dir * (720.0 + 90.0 * i as f64) * eo(s.on(0.02, 2.3))
+                        + 24.0 * his * if s.b < 2.9 { 1.0 } else { -1.0 },
+                    lift: 1.6 * his,
+                    ..Pose::REST
+                },
+            );
+        }
+        if s.b > 1.35 {
+            fx.puff(
+                up(polar(stands, round, 1.9), 1.0),
+                0.9,
+                BREATH,
+                seg(s.since(1.4), 0.0, 0.5),
+                s.seed + 13,
+            );
+        }
+    }
+    ram(fx, at, r);
+    // its bonnet: on its head; and then it is needed elsewhere
+    let place = r.place(at);
+    let on_head = place.point(r.head(-0.12, 0.0));
+    let on_rump = place.point((-1.5, 0.0));
+    let hops = bump(s.on(0.02, 0.7));
+    let u = s.on(1.8, 2.15);
+    let p = along(on_head, on_rump, eio(u));
+    bonnet(
+        fx,
+        up(p, at.2 + 0.3 + 2.2 * hops + 3.0 * bump(u)),
+        r.way + r.looks * (1.0 - u) + 5.0 * hops * f64::from(s.b < 0.7) + TAU * eio(u),
+        r.k * lerp(1.0, 1.5, u),
+    );
+    // ---- the piper: he fills himself, and there is the cry
+    let puffs = breath_in(s, &[-4.0, -3.5, -3.0]);
+    let blows = fade(s.since(GOES), 0.4);
+    streak_cry(fx, polar(s.me, first_way, 0.6), first_way, s.since(GOES), s.seed);
+    fx.pose(
+        s.who,
+        Pose {
+            size: 1.0 + 0.12 * puffs,
+            squash: -0.16 * blows,
+            way: first_way,
+            ..Pose::REST
+        },
+    );
+}
 
 /// The kilt spread out flat, `r` round `c` and turned by `turned`: a tartan of rings and pleats; its hem lags behind by
 /// `lag` as it spins.
@@ -466,223 +1241,6 @@ fn kilt(fx: &mut Fx, c: P3, r: f64, turned: f64, lag: f64, now: f64) {
         pleat(a + 0.5 * step, 0.03 * step, GOLD, 1.0);
     }
     fx.tool(t);
-}
-
-/// His legs under it: white socks with a red flash and black shoes, `out` how far they stick out from under the hem,
-/// left and right.
-fn legs(fx: &mut Fx, c: P3, turned: f64, r: f64, out: (f64, f64)) {
-    let mut t = Tool::new(Place::along(c, turned));
-    for (y, out) in [(-1.0, out.0), (1.0, out.1)] {
-        if out < 0.05 {
-            continue;
-        }
-        let a = 0.62 * y;
-        let foot = polar((0.0, 0.0), a, r - 0.35 + 0.95 * out);
-        t.taper(&[polar((0.0, 0.0), a, 0.3), foot], 0.24, 0.2, IVORY);
-        t.taper(&[polar(foot, a, -0.34), polar(foot, a, -0.2)], 0.24, 0.24, RED);
-        t.taper(&[polar(foot, a, -0.02), polar(foot, a + 0.25 * y, 0.5)], 0.25, 0.2, INK);
-    }
-    fx.tool(t);
-}
-
-/// The Highlander over his kilt: his shoulders across `turned`, both arms up, and his bonnet; `k` big.
-fn highlander(fx: &mut Fx, at: P3, turned: f64, k: f64, arms: f64, nod: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let mut t = Tool::new(Place::along(at, turned).scaled(k, k));
-    let skin = hex(0xf0bd94);
-    let shirt = hex(0xf6f2e8);
-    // his arms: out from the shoulders, then up over his head as they dance it
-    for y in [-1.0, 1.0] {
-        let shoulder = (0.0, 0.62 * y);
-        let elbow = (0.25 + 0.5 * arms, (1.05 + 0.12 * arms) * y);
-        let hand = (lerp(0.75, 0.62, arms), lerp(0.95, 0.42, arms) * y);
-        t.taper(&[shoulder, elbow], 0.24 * k, 0.19 * k, shirt);
-        t.taper(&[elbow, hand], 0.18 * k, 0.14 * k, skin);
-        t.dot(hand, 0.17 * k, skin);
-    }
-    // his back, a sash of tartan over it
-    t.oval((-0.05, 0.0), 0.42, 0.78, hex(0x2d3348));
-    t.slab(&[(-0.4, 0.3), (-0.3, 0.55), (0.32, -0.32), (0.22, -0.56)], RED)
-        .flat();
-    t.slab(&[(-0.36, 0.38), (-0.33, 0.47), (0.29, -0.4), (0.26, -0.48)], GOLD)
-        .flat();
-    // his red beard sticks out in front, his bonnet has a red pompom and two ribbons
-    t.oval((0.42 + 0.3 * nod, 0.0), 0.26, 0.22, hex(0xd9702a));
-    let head = (0.08 + 0.3 * nod, 0.0);
-    t.slab(
-        &[
-            (head.0 - 0.35, 0.05),
-            (head.0 - 0.85, 0.22),
-            (head.0 - 0.8, 0.02),
-            (head.0 - 0.35, -0.08),
-        ],
-        INK,
-    )
-    .flat();
-    t.oval(head, 0.46, 0.46, hex(0x24427a));
-    t.oval(head, 0.33, 0.33, hex(0x315a9e)).flat();
-    t.dot((head.0, head.1), 0.17 * k, RED);
-    fx.tool(t);
-}
-
-fn war_cry(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let dir = s.dir();
-    let to = angle(s.me, s.to);
-    let c = if shot.on == On::Ball {
-        lands_by(s, shot)
-    } else {
-        shot.at(1.0).0
-    };
-    let wide = s.reach.max(2.6) + 0.35;
-    let first = off(s.me, to, 1.9, 0.0);
-    const BIG: f64 = 1.22;
-    // how he is turned while he spins, and how fast
-    let spun = |b: f64| TAU * 2.4 * (1.0 - (1.0 - seg(b, 0.0, 2.3)).powi(3));
-    if s.b < -2.5 {
-        // out of the ball he comes, and stamps: left, right
-        let out = pop(s.on(-4.0, -3.7));
-        let p = along(s.me, first, eo(s.on(-4.0, -3.7)));
-        let left = bump(s.on(-3.55, -3.2));
-        let right = bump(s.on(-3.05, -2.7));
-        for (i, b0) in [-3.25, -2.75].into_iter().enumerate() {
-            let side = if i == 0 { -1.0 } else { 1.0 };
-            thud(fx, off(p, to, 1.0, 0.8 * side), 0.8, s.since(b0), s.seed + i as u64);
-        }
-        let sway = 0.32 * (right - left);
-        let h = MID + 0.2 + 0.7 * (left + right);
-        let r = 1.35 * out + 0.25 * (left + right);
-        legs(fx, up(p, h - 0.1), to + sway, r, (0.35 + left, 0.35 + right));
-        kilt(fx, up(p, h), r, to + sway, 0.0, s.now);
-        highlander(fx, up(p, h + 0.6), to + sway, BIG * out, eo(s.on(-3.6, -3.4)), 0.0);
-        streak_cry(fx, off(p, to, 0.9, 0.0), to, s.since(-2.85), s.seed);
-    } else if s.b < 0.0 {
-        // three leaps, a leg out on each
-        let f = s.on(-2.5, 0.0);
-        let i = (3.0 * f).floor().min(2.0);
-        let u = 3.0 * f - i;
-        let (p, _) = shot.at(f);
-        let p = along(first, p, eo(seg(f, 0.0, 0.3)));
-        let high = bump(u) * (1.5 + 0.6 * i);
-        for j in 1..3 {
-            let v = f64::from(j) / 3.0;
-            thud(
-                fx,
-                shot.at(v).0,
-                0.9,
-                s.since(lerp(-2.5, 0.0, v)),
-                s.seed + 5 + j as u64,
-            );
-        }
-        let turned = to + TAU * eio(u) * f64::from(i > 0.0) * dir;
-        let r = 1.35 + 0.85 * bump(u);
-        let kick = 0.4 + 0.8 * bump(u);
-        legs(
-            fx,
-            up(p, MID + 0.1 + high),
-            turned,
-            r,
-            if i == 1.0 { (0.3, kick) } else { (kick, 0.3) },
-        );
-        kilt(
-            fx,
-            up(p, MID + 0.2 + high),
-            r,
-            turned,
-            0.5 * dir * bump(u) * f64::from(i > 0.0),
-            s.now,
-        );
-        highlander(fx, up(p, MID + 0.8 + high), turned, BIG, 1.0, 0.0);
-    } else {
-        // (evenly over five frames: so big and dark a thing that is there at once is a flash)
-        let open = eio(seg(s.since(0.0), 0.0, 0.26));
-        let shuts = eio(s.on(1.7, 2.3));
-        let leaves = eio(s.on(2.25, 2.6));
-        let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
-        let beside = off(c, 0.0, -2.4 * dir, 1.3 * side);
-        let p = along(c, beside, leaves);
-        let turned = to + dir * spun(s.b);
-        let gone = 1.0 - ei(s.on(3.65, 3.95));
-        let r = lerp(lerp(1.6, wide, open), 1.35, shuts) * gone;
-        // the wheel turns under the balls, he on the one he landed on
-        let hop = bump(leaves);
-        let fast = 1.0 - seg(s.b, 0.0, 2.3);
-        let low = shuts < 0.5;
-        if !low {
-            let bows = bump(s.on(2.85, 3.5));
-            legs(
-                fx,
-                up(p, MID + 0.1 + hop),
-                to,
-                r,
-                (0.35 * gone, (0.35 + 0.5 * bows) * gone),
-            );
-        }
-        kilt(
-            fx,
-            up(p, if low { LOW - 0.2 } else { MID + 0.2 + hop }),
-            r,
-            turned,
-            dir * 0.9 * fast * fast,
-            s.now,
-        );
-        if shuts < 0.4 {
-            // the wind of its hem
-            for i in 0..3 {
-                let a = turned + TAU * f64::from(i) / 3.0;
-                let still = seg(s.b, 1.0, 1.7);
-                fx.arc3(
-                    up(p, 0.9),
-                    wide + 0.2,
-                    a,
-                    a + 1.2 * (1.0 - still),
-                    0.16,
-                    WHITE,
-                    0.8 * (1.0 - still),
-                );
-            }
-        }
-        // and he bows
-        let bow = bump(s.on(2.85, 3.5));
-        let k = gone * BIG;
-        let faces = if s.b > 2.2 {
-            turn(turned, PI / 2.0, eio(s.on(2.2, 2.6)))
-        } else {
-            turned
-        };
-        highlander(fx, up(p, MID + 0.8 + hop), faces, k, 1.0 - 0.9 * bow, bow);
-        streak_cry(fx, c, to, s.since(0.0), s.seed + 1);
-        for (i, b) in s
-            .blows
-            .iter()
-            .filter(|b| b.landed() && !b.popped && !b.shielded)
-            .enumerate()
-        {
-            // whoever the hem takes is whipped round like a top
-            fx.pose(
-                b.ball,
-                Pose {
-                    roll: dir * (720.0 + 90.0 * i as f64) * eo(s.on(0.02, 2.3)),
-                    ..Pose::REST
-                },
-            );
-        }
-        if s.b > 3.6 {
-            fx.puff(up(beside, MID), 1.2, BREATH, seg(s.since(3.75), 0.0, 0.4), s.seed + 13);
-        }
-    }
-    let hop = bump(s.on(-4.0, -3.7));
-    fx.pose(
-        s.who,
-        Pose {
-            squash: -0.16 * hop,
-            way: to,
-            off: polar((0.0, 0.0), to, -0.25 * hop),
-            ..Pose::REST
-        },
-    );
 }
 
 /// The cry: three thick lines out of his mouth.
@@ -745,213 +1303,339 @@ fn rosette(fx: &mut Fx, s: &Strike) {
     pen.ring(c, r, 0.08, hex(0x2c6b3c), 0.45);
 }
 
-// ---- HIGHLAND FLING: the caber
+// ---- HIGHLAND FLING: the caber, two stones, and a seesaw
 
-/// How long the trunk is and how thick, half.
-const TRUNK: (f64, f64) = (5.6, 0.56);
-const BARK: Col = hex(0x8a5a34);
-const CUT: Col = hex(0xecc98e);
+/// How long the birch trunk is, how thick (half), and how far from its far end it lies on the stone.
+const TRUNK: (f64, f64) = (6.0, 0.56);
+const RESTS: f64 = 2.55;
+const BIRCH: Col = hex(0xf6efe2);
+const BARK: Col = hex(0x3a2f33);
+const CUT: Col = hex(0xf0b878);
+const GRANITE: Col = hex(0xc9c6cf);
 
-/// The trunk seen from above: its foot at `foot`, leaning toward `way`, `tall` of it upright (0 it lies, 1 it stands).
-fn trunk(fx: &mut Fx, foot: P, h: f64, way: f64, tall: f64, near_end_up: bool) {
+/// The birch trunk seen from above, whole, its middle at `at`, pointing at `way`; its near end is nearer to the eye by
+/// `tips` (its far end where that is below 0), and `turned` is how far it has rolled.
+fn trunk(fx: &mut Fx, at: P3, way: f64, tips: f64, turned: f64) {
     let (long, r) = TRUNK;
-    let lies = long * (1.0 - tall * tall).max(0.0).sqrt();
-    let place = Place::along(up(foot, h), way);
-    let mut t = Tool::new(place);
-    // what stands up comes toward the eye: that end is bigger
-    let big = 1.0 + 0.35 * tall;
-    let (r0, r1) = if near_end_up { (r, r * big) } else { (r * big, r) };
-    if lies > 0.25 {
-        let arc = |x: f64, r: f64, side: f64| {
-            (0..=6).map(move |i| {
-                let a = side * (PI / 2.0 - PI * f64::from(i) / 6.0);
-                (x + side * r * (0.12 + 0.88 * tall) * cos(a) * 1.0, r * sin(a))
-            })
-        };
-        let mut pts: Vec<P> = arc(lies, r1, 1.0).collect();
-        pts.extend(arc(0.0, r0, -1.0));
-        t.slab(&pts, BARK);
-        // its round side: lit above, dark below, and the bark's cracks
-        for (y0, y1, col) in [
-            (-0.93, 0.93, BARK),
-            (-0.72, -0.3, mix(BARK, CUT, 0.32)),
-            (-0.6, -0.45, mix(BARK, CUT, 0.6)),
-            (0.45, 0.93, mix(BARK, INK, 0.3)),
-        ] {
-            t.slab(&[(0.0, r0 * y0), (lies, r1 * y0), (lies, r1 * y1), (0.0, r0 * y1)], col)
-                .flat();
-        }
-        for (i, y) in [-0.8, -0.12, 0.2, 0.7].into_iter().enumerate() {
-            let from = 0.12 * lies + 0.1 * i as f64;
+    let half = 0.5 * long;
+    let mut t = Tool::new(Place::along(at, way));
+    let wide = |x: f64| r * (1.0 - 0.3 * tips * x / half);
+    let n = 10;
+    let edge = |up: f64| {
+        (0..=n).map(move |i| {
+            let x = lerp(-half, half, f64::from(i) / f64::from(n));
+            (x, up * wide(x))
+        })
+    };
+    let mut pts: Vec<P> = edge(1.0).collect();
+    pts.extend(edge(-1.0).collect::<Vec<_>>().into_iter().rev());
+    t.slab(&pts, BIRCH);
+    // round: its lower side in the shade
+    let strip = |y0: f64, y1: f64| {
+        [
+            (-half, y0 * wide(-half)),
+            (half, y0 * wide(half)),
+            (half, y1 * wide(half)),
+            (-half, y1 * wide(-half)),
+        ]
+    };
+    t.slab(&strip(-0.98, -0.5), hex(0xc9bfb6)).flat();
+    t.slab(&strip(0.42, 0.72), WHITE).flat();
+    // birch: short dark bars across it, no two alike, that go round with it as it rolls
+    for i in 0..17u64 {
+        let x = lerp(-0.93, 0.93, (i as f64 + 0.5 * rnd(7, i)) / 17.0) * half;
+        let y = (2.0 * rnd(9, i) + turned).rem_euclid(2.0) - 1.0;
+        let tall = 0.22 + 0.3 * rnd(11, i);
+        let (y0, y1) = ((y - tall).max(-0.92) * wide(x), (y + tall).min(0.92) * wide(x));
+        if y1 - y0 > 0.08 {
+            let w = 0.07 + 0.09 * rnd(13, i);
             t.slab(
                 &[
-                    (from, r0 * y - 0.03),
-                    (0.93 * lies, r1 * y - 0.03),
-                    (0.93 * lies, r1 * y + 0.03),
-                    (from, r0 * y + 0.03),
+                    (x - w, y0),
+                    (x + 0.6 * w, y0 + 0.02),
+                    (x + w, y1),
+                    (x - 0.5 * w, y1 - 0.02),
                 ],
-                hex(0x5f3b20),
+                BARK,
             )
             .flat();
         }
-        // a branch that was sawn off
-        t.oval((0.42 * lies, 0.4 * r), 0.2 * (lies / long).max(0.3), 0.16, CUT);
     }
-    // the end one sees: rings
-    let (x, rr) = if near_end_up { (lies, r1) } else { (0.0, r0) };
-    let thin = (0.12 + 0.88 * tall).min(1.0);
-    t.oval((x, 0.0), rr * thin * 1.04, rr * 1.04, BARK);
-    t.oval((x, 0.0), 0.84 * rr * thin, 0.84 * rr, CUT).flat();
-    for k in [0.6, 0.34] {
-        t.oval((x, 0.0), k * rr * thin, k * rr, hex(0xc08a4c)).flat();
-        t.oval((x, 0.0), (k - 0.12) * rr * thin, (k - 0.12) * rr, CUT).flat();
+    // both cut ends, fresh and orange, with a ring
+    for e in [-1.0, 1.0] {
+        let x = e * half;
+        let w = wide(x);
+        t.oval((x, 0.0), 0.2, w, CUT);
+        t.oval((x + 0.03 * e, 0.0), 0.11, 0.6 * w, hex(0xd08c4c)).flat();
+        t.oval((x + 0.03 * e, 0.0), 0.06, 0.32 * w, CUT).flat();
     }
     fx.tool(t);
 }
 
+/// A stone for putting: pale granite, speckled, moss on one side, `r` big and rolled by `turned`.
+fn stone(fx: &mut Fx, at: P3, r: f64, turned: f64) {
+    if r < 0.08 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, turned));
+    let lump: Vec<P> = (0..22u64)
+        .map(|i| {
+            let a = TAU * i as f64 / 22.0;
+            polar((0.0, 0.0), a, r * (1.0 + 0.07 * rnd2(21, i / 2)))
+        })
+        .collect();
+    t.slab(&lump, GRANITE);
+    t.oval((-0.28 * r, 0.34 * r), 0.42 * r, 0.3 * r, hex(0xeceaf0)).flat();
+    let moss: Vec<P> = (0..9)
+        .map(|i| polar((0.0, 0.0), 3.6 + 0.2 * f64::from(i), 0.98 * r))
+        .chain((0..9).rev().map(|i| {
+            let k = if i % 2 == 0 { 0.62 } else { 0.76 };
+            polar((0.0, 0.0), 3.6 + 0.2 * f64::from(i), k * r)
+        }))
+        .collect();
+    t.slab(&moss, LIGHT).flat();
+    for i in 0..6u64 {
+        let p = polar((0.0, 0.0), 0.9 + 1.05 * i as f64, (0.35 + 0.4 * rnd(33, i)) * r);
+        t.dot(p, 0.055 * r, hex(0x8c8794)).flat();
+    }
+    fx.tool(t);
+}
+
+/// The seesaw as it stands before the enemy: where its stone lies, which way it runs, where its middle and its near end are.
+struct Seesaw {
+    way: f64,
+    stone: P,
+    mid: P,
+    near: P,
+}
+
+fn seesaw(s: &Strike, shot: &Shot) -> (Seesaw, P) {
+    let ball = lands_by(s, shot);
+    let way = angle(s.me, ball);
+    // (its far end is under the ball's middle)
+    let far = polar(ball, way, 0.35);
+    let mid = polar(far, way, -0.5 * TRUNK.0);
+    (
+        Seesaw {
+            way,
+            stone: polar(far, way, -RESTS),
+            mid,
+            near: polar(far, way, -TRUNK.0 + 0.8),
+        },
+        ball,
+    )
+}
+
 fn caber(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let (touch, way) = shot.at(1.0);
-    let to = angle(s.me, touch);
-    let ball = lands_by(s, shot);
-    let first = off(s.me, to, 1.75, 0.0);
-    let stands = polar(touch, way, -0.62);
+    let (w, ball) = seesaw(s, shot);
+    let to = angle(s.me, ball);
     let two = s.shots.get(1).map_or(1.0, |x| s.b - x.age / s.beat);
-    if s.b < -2.5 {
-        // up on its end before him; it sways, and he under it
-        let up_ = eo(s.on(-4.0, -3.6));
-        let sway = 0.35 * sin(TAU * 0.5 * (s.b + 3.6)) * seg(s.b, -3.6, -3.3);
-        let lean = eio(s.on(-2.9, -2.5));
-        let tall = lerp(0.2, 0.995, up_) - 0.12 * sway.abs() - 0.3 * lean;
-        trunk(
-            fx,
-            first,
-            MID + 0.5,
-            to + PI * f64::from(sway < 0.0) * (1.0 - lean),
-            tall,
-            true,
-        );
-        thud(fx, first, 1.1, s.since(-3.6), s.seed);
-    } else if s.b < 0.0 {
-        // over and over; the higher, the bigger
-        let f = s.on(-2.5, 0.0);
-        let p = along(first, stands, f);
-        let a = lerp(0.95, 0.5 * PI + TAU * 1.0, eio(f) * 0.35 + 0.65 * f);
-        let tall = sin(a).abs();
-        let lies = TRUNK.0 * cos(a).abs();
-        let turned = if cos(a) >= 0.0 { to } else { to + PI };
-        let mid = polar(p, turned, -0.5 * lies * bump(f).min(1.0));
-        let h = MID + 0.6 + 3.2 * bump(f);
-        trunk(fx, mid, h, turned, tall.min(0.997), sin(a) >= 0.0);
-    } else if s.b < two {
-        // it stands. it sways. oh no
-        let u = s.b / two;
-        let sway = 0.1 * ring(s.since(0.0), 4.0, 0.7);
-        let falls = ei(seg(u, 0.42, 1.0));
-        let a = (PI / 2.0 - 0.06 - sway.abs()) * (1.0 - falls);
-        let back = sway < 0.0 && falls <= 0.0;
-        trunk(
-            fx,
-            stands,
-            MID + 0.3,
-            if back { way + PI } else { way },
-            sin(a).min(0.997),
-            true,
-        );
-        thud(fx, stands, 1.5, s.since(0.0), s.seed + 1);
-        fx.ripple(stands, 9.0 * s.since(0.0), 1.2, 2.0, 0.3 * fade(s.since(0.0), 0.4));
-    } else {
-        // timber. and it rolls off him, and out of the picture
-        let hop = 0.5 * bump(s.on(two, two + 0.3));
-        let rolls = ei(s.on(two + 0.7, two + 2.4));
-        let side = if ball.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
-        let p = off(stands, way, 0.0, 9.0 * rolls * side);
-        let gone = 1.0 - s.on(two + 2.1, two + 2.5);
-        if gone > 0.0 {
-            trunk(fx, p, MID + 0.15 + hop, way, 0.0, true);
-        }
-        for i in 0..5u64 {
-            let q = polar(stands, way, 0.5 + 1.2 * i as f64);
-            fx.dust(q, 0.9, seg(s.since(two), 0.0, 0.6), s.seed + 20 + i);
-        }
-        fx.chips(up(ball, MID), None, s.since(two), 0.7, 10, 7.0, BARK, s.seed + 31);
-        fx.ridge(
-            &[off(stands, way, 0.0, -1.1), off(stands, way, TRUNK.0, -1.1)],
-            0.5,
-            0.6 * fade(s.since(two), 0.35),
-        );
-    }
-    // ---- him: knocked down; then flat as a pancake, and blop, round again
-    if let Some(b) = s
+    const TOSS: f64 = -2.5;
+    // when whoever sits on it comes down again (or, where nobody does any more, that end of it alone)
+    let bare = s
         .blows
         .iter()
-        .rev()
-        .find(|b| b.landed())
-        .filter(|b| !b.popped && !b.shielded)
-    {
-        let flat = if s.b >= two {
-            1.0 - pop(s.on(two + 1.5, two + 1.75))
+        .any(|b| b.popped && b.slot <= 2 && dist(b.at, ball) < 0.5);
+    let down = two + if bare { 1.0 } else { 1.5 };
+    // ---- the first stone: kicked off, it trundles over and stops before the enemy. was that all?
+    let kicked = -3.5;
+    let lies = -1.25;
+    let rolls = s.on(kicked, lies);
+    let gone = 1.0 - ei(s.on(3.3, 3.6));
+    let from = off(s.me, to, 1.95, 0.0);
+    let at = along(from, w.stone, 1.0 - (1.0 - rolls) * (1.0 - rolls));
+    let out = pop(s.on(-4.0, -3.7));
+    let hit = fade(s.since(0.0), 0.2) + fade(s.since(two), 0.2);
+    stone(
+        fx,
+        up((at.0 + 0.05 * hit * sin(70.0 * s.now), at.1), LOW - 0.25),
+        1.12 * out * gone,
+        5.2 * (1.0 - (1.0 - rolls) * (1.0 - rolls)) * s.dir(),
+    );
+    if rolls > 0.0 && rolls < 0.9 {
+        fx.dust(polar(at, to, -1.0), 0.8, (s.t * 3.0).fract(), s.seed + 1);
+    }
+    // ---- the trunk
+    let gone = 1.0 - s.on(3.4, 3.7);
+    if s.b < TOSS {
+        // across its own head: it staggers under it, left, right
+        let up_ = pop(s.on(-4.0, -3.65));
+        let tips = 0.42 * sin(TAU * 0.5 * (s.b + 3.5)) * seg(s.b, -3.7, -3.4);
+        let heave = eio(s.on(-2.85, TOSS));
+        let a = to + PI / 2.0 + 0.2 * tips - 0.9 * heave;
+        let p = off(s.me, to, -0.25 * heave, 1.1 * tips);
+        let mut place = up(p, MID + 0.6);
+        place.2 += 5.0 * (1.0 - up_);
+        if up_ > 0.05 {
+            trunk(fx, place, a, tips, 0.0);
+        }
+    } else if s.b < 0.0 {
+        // round and round like a blade, high over the page, and it comes down lengthwise
+        let u = s.on(TOSS, 0.0);
+        let f = lerp(u, u * u, 0.35);
+        let p = along(off(s.me, to, -0.25, 0.0), w.mid, f);
+        let a0 = to + PI / 2.0 - 0.9;
+        let a = a0 + (w.way + TAU * 1.5 - a0) * lerp(u, eo(u), 0.4);
+        // (in the end it goes in under the ball)
+        let h = if u > 0.9 { LOW } else { MID + 0.6 + 4.4 * bump(u) };
+        trunk(fx, up(p, h), a, 0.0, 3.0 * u);
+        fx.streaks(up(p, MID + 0.4), to, 3.0, 2.6, WHITE, 0.5 * bump(u));
+    } else {
+        // it lies across the stone: its far end under the enemy, its near one up in the air; then that one goes down
+        let shivers = 0.1 * ring(s.since(0.0), 5.0, 0.5);
+        let falls = f64::from(s.b >= two);
+        let back = pop(s.on(down, down + 0.2));
+        let tips = if s.b < two {
+            0.75 + shivers
+        } else if bare {
+            // creak, creak: nobody
+            0.7 * cos(TAU * s.on(two, two + 2.0)) * -1.0
         } else {
-            0.0
+            lerp(-0.7 + 0.12 * ring(s.since(two), 6.0, 0.4), 0.75, back)
         };
+        // (it rolls off when all is done)
+        let off_ = ei(s.on(down + 0.45, down + 1.35));
+        let side = if ball.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+        let p = off(w.mid, w.way, 0.0, 8.0 * off_ * side);
+        if gone > 0.0 {
+            trunk(fx, up(p, LOW), w.way, tips, 6.0 * off_ * side);
+        }
+        thud(fx, w.stone, 2.4, s.since(0.0), s.seed + 2);
+        fx.ripple(w.stone, 9.0 * s.since(0.0), 1.2, 2.0, 0.3 * fade(s.since(0.0), 0.4));
+        // ---- the second stone falls on its near end
+        let shade = s.on(0.25, two);
+        if shade > 0.0 && falls < 1.0 {
+            fx.paper()
+                .ring(w.near, lerp(2.4, 1.6, shade), 0.14, INK, 0.75 * shade)
+                .disc(w.near, 1.3 * shade, INK, 0.35 * shade);
+        }
+        let drops = s.on(two - 0.42, two);
+        if drops > 0.0 {
+            // (and is thrown home by it, when the enemy comes down)
+            let flung = if bare { 0.0 } else { s.on(down, down + 0.9) };
+            let hops = 1.6 * bump(s.on(down, down + 0.5)) * f64::from(bare);
+            let p = along(
+                w.near,
+                off(w.near, w.way, -11.0, 0.0),
+                ei(0.3 + 0.7 * flung) * f64::from(flung > 0.0),
+            );
+            let h = MID + 0.6 + 8.0 * (1.0 - ei(drops)) + 5.0 * bump(flung) + hops;
+            if flung < 1.0 {
+                stone(
+                    fx,
+                    up(p, h),
+                    1.5 * (1.0 - s.on(3.0, 3.3)),
+                    0.6 + 9.0 * flung + 0.4 * hops,
+                );
+            }
+        }
+        thud(fx, w.near, 3.0, s.since(two), s.seed + 3);
+        fx.star(up(w.near, LOW - 0.1), 2.8, WHITE, s.since(two), s.seed + 4);
+        fx.chips(up(w.near, MID), None, s.since(two), 0.7, 9, 8.0, BIRCH, s.seed + 31);
+        thud(fx, ball, 1.9, s.since(down), s.seed + 5);
+    }
+    // ---- he looks at the first stone: tock. that was all?
+    if let Some(b) = s.blows.iter().find(|b| b.slot == 0 && s.b < 0.0) {
+        let tock = fade(s.since(lies), 0.3);
+        let looks = bump(s.on(lies + 0.25, -0.4));
         fx.pose(
             b.ball,
             Pose {
-                squash: -0.34 * flat - 0.12 * fade(s.since(0.0), 0.2) * f64::from(s.b < two),
-                way: way + PI / 2.0,
+                off: polar((0.0, 0.0), to, 0.2 * tock - 0.3 * looks),
+                roll: -16.0 * looks * s.dir(),
                 ..Pose::REST
             },
         );
     }
-    let strain = s.on(-4.0, -3.7) * (1.0 - s.on(-2.5, -2.3));
+    // ---- the enemy sits on its far end; up he goes; and down
+    if let Some(b) = s.blows.iter().find(|b| b.landed() && b.slot == 0) {
+        let on = s.blows.iter().all(|x| x.ball != b.ball || !(x.popped && x.landed())) && !b.shielded;
+        if on {
+            let flies = seg(s.b, two, down);
+            // he looks about: that way, this way
+            let looks = bump(s.on(0.35, 0.65)) - bump(s.on(0.65, two));
+            let lands = fade(s.since(down), 0.22);
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 9.5 * bump(flies) + 0.35 * f64::from(s.b < two),
+                    roll: 14.0 * looks + 720.0 * flies * f64::from(flies < 1.0) * s.dir(),
+                    squash: -0.3 * lands,
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+            if flies > 0.0 && flies < 0.45 {
+                for i in 0..8 {
+                    let a = TAU * f64::from(i) / 8.0 + 0.2;
+                    fx.streaks(
+                        up(polar(ball, a, 1.9), MID + 0.2),
+                        a + PI,
+                        1.3,
+                        0.2,
+                        WHITE,
+                        0.9 * (1.0 - flies / 0.45),
+                    );
+                }
+            }
+        }
+    }
+    let strain = s.on(-4.0, -3.7) * (1.0 - s.on(TOSS, TOSS + 0.2));
+    let tips = sin(TAU * 0.5 * (s.b + 3.5)) * seg(s.b, -3.7, -3.4) * f64::from(s.b < TOSS);
+    let kick = bump(s.on(kicked - 0.1, kicked + 0.25));
     fx.pose(
         s.who,
         Pose {
-            off: (0.05 * strain * sin(40.0 * s.now), 0.0),
-            squash: -0.14 * strain + 0.16 * bump(s.on(-2.5, -2.1)),
+            off: {
+                let p = polar((0.0, 0.0), to + PI / 2.0, 0.3 * tips);
+                let q = polar((0.0, 0.0), to, 0.3 * kick - 0.2 * bump(s.on(TOSS, TOSS + 0.4)));
+                (p.0 + q.0, p.1 + q.1)
+            },
+            squash: -0.16 * strain + 0.18 * bump(s.on(TOSS, TOSS + 0.4)),
             way: to,
-            roll: 10.0 * strain * sin(TAU * 0.5 * (s.b + 3.6)),
+            roll: 14.0 * tips,
             ..Pose::REST
         },
     );
 }
 
-/// What the trunk leaves: the print of its cut end, and the dent it fell into.
+/// What it leaves: the dent of the trunk with its stone's round one across it, and the hollow where the second stone fell.
 fn dent(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let (touch, way) = shot.at(1.0);
-    let c = polar(touch, way, -0.62);
+    let (w, _) = seesaw(s, shot);
     let ink = hex(0x6b4426);
+    let two = s.shots.get(1).is_some_and(|x| x.age >= 0.0);
     let mut pen = fx.paper();
-    if s.shots.get(1).is_some_and(|x| x.age >= 0.0) {
-        let r = TRUNK.1;
-        for y in [-1.0, 1.0] {
-            pen.stroke(
-                &[
-                    off(c, way, 0.5, r * y),
-                    off(c, way, 0.5 * TRUNK.0, 1.04 * r * y),
-                    off(c, way, TRUNK.0, r * y),
-                ],
-                0.09,
-                0.09,
-                ink,
-                0.55,
-            );
-        }
-        for i in 0..9u64 {
-            let x = 0.7 + 0.55 * i as f64;
-            let y = 0.8 * r * rnd2(s.seed, 40 + i);
-            pen.line(
-                off(c, way, x, y),
-                off(c, way, x + 0.4 + 0.3 * rnd(s.seed, 50 + i), y),
-                0.07,
-                ink,
-                0.45,
-            );
-        }
+    let r = TRUNK.1;
+    for y in [-1.0, 1.0] {
+        pen.stroke(
+            &[
+                off(w.mid, w.way, -0.5 * TRUNK.0, r * y),
+                off(w.mid, w.way, 0.5 * TRUNK.0, r * y),
+            ],
+            0.09,
+            0.09,
+            ink,
+            0.5,
+        );
     }
-    for (r, a) in [(0.62, 0.75), (0.42, 0.6), (0.22, 0.6)] {
-        pen.ring(c, r, 0.08, ink, a);
+    for i in 0..8u64 {
+        let x = lerp(-0.45, 0.45, i as f64 / 7.0) * TRUNK.0;
+        let y = 0.5 * r * rnd2(s.seed, 40 + i);
+        pen.line(
+            off(w.mid, w.way, x, y - 0.18),
+            off(w.mid, w.way, x, y + 0.18),
+            0.09,
+            ink,
+            0.45,
+        );
+    }
+    pen.ring(w.stone, 1.0, 0.09, ink, 0.6);
+    if two {
+        let near = blob(w.near, 1.45, 0.12, s.seed + 9);
+        pen.poly(&near, ink, 0.3);
+        fx.cracks(w.near, 2.3, 7, 1.0, 0.7, s.seed + 10);
     }
 }
 
@@ -1175,7 +1859,40 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
         let y = lerp(y0, y1, f64::from(i) / f64::from(n));
         (wave(x1, y), y)
     }));
-    t.slab(&sheet, DARK).flat();
+    // whoever is gone has gone through it
+    let holes: Vec<(P, f64)> = (s.blows.iter())
+        .filter(|b| b.popped && b.age > 0.0)
+        .map(|b| (b.at, 2.15 * pop(seg(b.age, 0.0, 0.16))))
+        .collect();
+    if holes.is_empty() {
+        t.slab(&sheet, DARK).flat();
+    } else {
+        // (in strips where it is torn, whole beside that)
+        let from = holes.iter().map(|(c, r)| c.0 - r).fold(f64::INFINITY, f64::min);
+        let to = holes.iter().map(|(c, r)| c.0 + r).fold(f64::NEG_INFINITY, f64::max);
+        let (from, to) = (from.clamp(x0, x1), to.clamp(x0, x1));
+        let mut side = |a: f64, b: f64, waves: (bool, bool)| {
+            if b - a < 0.05 {
+                return;
+            }
+            let ys = |i: i32| lerp(y0, y1, f64::from(i) / f64::from(n));
+            let at = |x: f64, y: f64, waved: bool| if waved { wave(x, y) } else { x };
+            let mut pts: Vec<P> = (0..=n).map(|i| (at(a, ys(i), waves.0), ys(i))).collect();
+            pts.extend((0..=n).rev().map(|i| (at(b, ys(i), waves.1), ys(i))));
+            t.slab(&pts, DARK).flat();
+        };
+        side(x0, from + 0.01, (true, false));
+        side(to - 0.01, x1, (false, true));
+        let strips = ((to - from) / 0.2).ceil().max(1.0) as u32;
+        for i in 0..strips {
+            let a = lerp(from, to, f64::from(i) / f64::from(strips));
+            let b = lerp(from, to, f64::from(i + 1) / f64::from(strips));
+            let mid = 0.5 * (a + b);
+            for (p, q) in apart((y0, y1), (mid, mid), true, &holes) {
+                t.slab(&[(a, p), (b + 0.01, p), (b + 0.01, q), (a, q)], DARK).flat();
+            }
+        }
+    }
     let reach = |upright: bool, v: f64| -> Option<(f64, f64)> {
         if upright {
             Some((y0 + 0.05, y1 - 0.05))
@@ -1191,6 +1908,7 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
         (y0 + 0.1, y1 - 0.1),
         CHECK,
         &reach,
+        &holes,
     );
     // who is under it
     let mut humps = vec![];
@@ -1204,7 +1922,7 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             .filter(|x| x.ball == b.ball)
             .map(|x| x.age)
             .fold(f64::NEG_INFINITY, f64::max);
-        if s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.age > 0.1) {
+        if s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.age > 0.0) {
             continue;
         }
         let jump = bump(seg(struck, 0.0, 0.3));
@@ -1226,12 +1944,18 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             (c.1 - r, c.1 + r),
             CHECK * near,
             &round,
+            &[],
         );
         humps.push((c, r));
     }
     fx.tool(t);
     for (c, r) in humps {
         hump(fx, c, r);
+    }
+    for (i, &(c, r)) in holes.iter().enumerate() {
+        if c.0 - r > x0 && c.0 + r < x1 {
+            torn(fx, c, r, s.seed + 80 + i as u64);
+        }
     }
     // folds run over it as it goes
     for i in 0..4 {
@@ -1256,6 +1980,30 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             .collect();
         fx.band(MID + 0.4, roll, GREEN, 0.25, true, 1.0);
     }
+}
+
+/// The rags round a hole `r` big in the cloth: burst from below, they stand out all round, their pale lining up.
+fn torn(fx: &mut Fx, c: P, r: f64, seed: u64) {
+    let mut t = Tool::new(Place::page(MID + 0.36));
+    let n = 9;
+    for i in 0..n {
+        let wide = TAU / f64::from(n);
+        let a = wide * (f64::from(i) + 0.25 * rnd2(seed, i as u64));
+        let far = r * (1.42 + 0.3 * rnd(seed, 20 + i as u64));
+        let bend = 0.2 * rnd2(seed, 40 + i as u64);
+        let (p, q) = (polar(c, a - 0.52 * wide, 0.97 * r), polar(c, a + 0.52 * wide, 0.97 * r));
+        let tip = polar(c, a + bend, far);
+        t.slab(
+            &[p, polar(c, a - 0.2 * wide + 0.5 * bend, 0.6 * (r + far)), tip, q],
+            hex(0xe8f0cc),
+        );
+        t.slab(
+            &[p, along(p, tip, 0.62), along(q, tip, 0.35), q],
+            mix(hex(0xe8f0cc), GREEN, 0.45),
+        )
+        .flat();
+    }
+    fx.tool(t);
 }
 
 /// The light and the shade of a bump `r` round `c` in the cloth, and the folds that run down from it.
