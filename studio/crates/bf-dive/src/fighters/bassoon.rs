@@ -209,7 +209,7 @@ const RUNS: f64 = 0.75;
 // ---- BROOM SERVICE
 
 /// Tells of the `broom`: from where it hops off on the first beat, to where, and to whom. The two that come of it stay beside
-/// that one.
+/// that one, and come with the square it hopped off from.
 fn broom_service(fight: &mut Fight, me: usize) {
     let Some(foe) = fight.near(me, 4).first() else { return };
     let start = usize::from(fight.now.start);
@@ -218,7 +218,7 @@ fn broom_service(fight: &mut Fight, me: usize) {
     kick_in_passing(fight, BROOMS, fight.at(foe));
     if fight.alive(foe) && fight.alive(me) {
         let own = Own::Brooms { on: foe as u8, many: 2 };
-        fight.comes_to_stay(me, own, Span::Open, say("brooms").on(foe));
+        fight.comes_to_stay(me, own, Span::Open, say("brooms").on(foe).at(start));
     }
 }
 
