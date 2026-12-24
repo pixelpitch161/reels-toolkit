@@ -4,19 +4,20 @@
 //! - Ordinary, Piano roll (steps, plain hit): a pair of joke-shop chattering teeth, their teeth piano keys, is wound up
 //!   and hops along the steps, clack, clack, clack, bites, chatters on the enemy till its spring has run down, grins,
 //!   and falls over. One pair in three has a gold tooth.
-//! - LV2, SUSTAIN (trap): a grand piano hangs beside the enemy on a rope that loses a strand a beat. Then the last one
-//!   goes, for a moment nothing holds it, and it comes down: lid off, keys out, the ball in its belly.
+//! - LV2, SUSTAIN (trap): a grand piano comes in on a rope, its stool on its lid. The stool slides off, tonk, on the
+//!   enemy's head: was that all? But the rope loses a strand a beat. Then the last one goes, for a moment nothing holds
+//!   it, and the piano comes down: lid off, keys out, the ball in its belly.
 //! - LV3, GLISSANDO (fan): a keyboard that is a lady's folding fan: it fans itself, shuts it, and opens it once over the
 //!   whole other side, prrrt, a key under every ball; then it fans itself again.
 //! - LOW, 88 KEYS (wave): all eighty-eight stand on end as dominoes, round the shooter and past every enemy, where a
 //!   slab of ebony waits. The first gets a push. The last one stays up, thinks about it, and falls too.
 
 use bf_picture::page::strike::geom::{
-    P, PI, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
-    sin, smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, On, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
+    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
 };
 
 /// The show.
@@ -26,7 +27,10 @@ pub const SHOW: Show = Show {
         dust: 0.5,
         ..Hit::FULL
     }),
-    lv2: Act::new(sustain).marks(pressed).hit(Hit { star: 1.0, ..Hit::FULL }),
+    lv2: Act::new(sustain).marks(pressed).hit(Hit {
+        star: 0.55,
+        ..Hit::FULL
+    }),
     lv3: Act::new(glissando).marks(curve_of_keys).hit(Hit {
         star: 0.9,
         dust: 0.5,
@@ -407,7 +411,7 @@ fn bitten(fx: &mut Fx, s: &Strike) {
 /// Half as wide and half as long as the grand is on its own page, and how big that page hangs over the match's.
 const WIDTH: f64 = 2.35;
 const LENGTH: f64 = 3.35;
-const HUNG: f64 = 0.80;
+const HUNG: f64 = 0.68;
 /// How high it hangs, and how far from the ball its keys stay.
 const HANGS: f64 = MID + 2.2;
 const BESIDE: f64 = 0.35;
@@ -545,8 +549,13 @@ fn berth(at: P, balls: &[P], page: P) -> Berth {
         let covers: f64 = (balls.iter().map(|q| on(*q)).filter(|q| dist(*q, a) > 0.5))
             .map(|q| cover(&q))
             .sum();
-        let over =
-            (1.8 - c.0).max(0.0) + (c.0 - page.0 + 1.8).max(0.0) + (4.4 - c.1).max(0.0) + (c.1 - page.1 + 2.6).max(0.0);
+        // (all of it on the page and in the picture, which has the ball in its middle and the score board over it)
+        let (w, h) = ((LENGTH * cos(out)).abs() + 0.9, (LENGTH * sin(out)).abs() + 0.9);
+        let over = (HUNG * w + 0.4 - c.0).max(0.0)
+            + (c.0 - page.0 + HUNG * w + 0.4).max(0.0)
+            + (HUNG * h + 0.9 - c.1).max(0.0)
+            + (c.1 - page.1 + HUNG * h + 0.2).max(0.0)
+            + (-sin(out) - 0.8).max(0.0);
         6.0 * covers + 2.0 * over + 0.5 * (1.0 + sin(out))
     };
     let best = |all: u32, bad: &dyn Fn(f64) -> f64| {
@@ -676,8 +685,8 @@ enum Fate {
     Leaves,
 }
 
-/// The beat a piano that comes too late falls on: the show has to be over when the turn is.
-const TOO_LATE: f64 = 3.0;
+/// The beat a piano that comes too late falls on: at a K.O. the picture has gone on by two.
+const TOO_LATE: f64 = 1.5;
 
 /// Whom it is hung beside, and what becomes of it.
 fn meant_for(s: &Strike) -> (P, Fate) {
@@ -691,13 +700,123 @@ fn meant_for(s: &Strike) -> (P, Fate) {
     }
 }
 
-/// The wind-up: the piano comes in on its rope over the edge of the picture, hangs beside the enemy, swings back, and on
-/// the one its keys knock on the ball for the first time.
+/// How big the stool is.
+const STOOL: f64 = 1.12;
+
+/// The stool that goes with it, seen from its side, its middle at `at`: a velvet seat on a screw, three feet.
+fn stool(fx: &mut Fx, at: P3, roll: f64, k: f64, turned: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    let wood = hex(0xf0bd7c);
+    // (a line of its own, thick enough for a phone)
+    t.oval((0.0, 0.62), 0.92, 0.36, INK).flat();
+    t.taper(&[(0.0, 0.5), (0.0, -0.1)], 0.22 * k, 0.24 * k, INK).flat();
+    for x in [-0.78, 0.0, 0.78] {
+        t.taper(&[(0.0, -0.05), (0.7 * x, -0.3), (x, -0.86)], 0.22 * k, 0.2 * k, INK)
+            .flat();
+    }
+    for x in [0.0, -0.78, 0.78] {
+        t.taper(&[(0.0, -0.05), (0.7 * x, -0.3), (x, -0.8)], 0.14 * k, 0.11 * k, wood)
+            .dot((x, -0.84), 0.13 * k, BRASS)
+            .metal();
+    }
+    t.rod((0.0, 0.5), (0.0, 0.0), 0.12 * k, hex(0xe2e6f0)).metal();
+    for i in 0..4 {
+        let y = 0.36 - 0.12 * f64::from(i);
+        t.rod((-0.12, y - 0.03), (0.12, y + 0.03), 0.025 * k, INK).flat();
+    }
+    t.oval((0.0, 0.56), 0.84, 0.27, BRASS).metal();
+    t.oval((0.0, 0.67), 0.80, 0.25, hex(0xff6f8e));
+    // its button, which goes round with the seat
+    let x = 0.42 * sin(turned);
+    t.oval((x, 0.70), 0.17 * cos(turned).abs().max(0.25), 0.08, WHITE)
+        .flat();
+    fx.tool(t);
+}
+
+/// The stool's part: it stands on the lid, the piano sways, it slides; and on the one it is the stool that comes down on
+/// the enemy's head, tonk. It falls over, and its seat goes on turning.
+fn falls_first(fx: &mut Fx, s: &Strike, b: &Berth, c: P, sway: f64, come: f64) {
+    let away = if cos(b.out) > 0.0 { -1.0 } else { 1.0 };
+    // (where the piano does not hide it: as high up on the ball as the banner lets it, and rather not under the damage)
+    let want = if b.at.1 > 7.5 { -1.0 } else { -0.35 };
+    let bad = |a: f64| {
+        let p = polar(b.at, a, 2.0);
+        let near = s
+            .foes
+            .iter()
+            .chain(&s.mates)
+            .map(|q| dist(q.at, p))
+            .filter(|d| *d > 0.1);
+        (sin(a) - want).abs() + if cos(a) > 0.0 { 0.3 } else { 0.0 } + 0.6 * (2.2 - near.fold(2.2, f64::min))
+    };
+    let on = [-1.6, 1.6, -2.1, 2.1, -2.6, 2.6, PI]
+        .map(|a| b.out + a)
+        .into_iter()
+        .min_by(|x, y| bad(*x).total_cmp(&bad(*y)))
+        .unwrap_or(-PI / 2.0);
+    let head = polar(b.at, on, 1.0 + 0.92 * STOOL);
+    let stands = turn(0.0, on + PI / 2.0, 1.0);
+    let lid = polar(c, b.out, 0.55);
+    let edge = polar(c, b.out + PI, 0.86 * LENGTH * HUNG);
+    if s.age < 0.0 {
+        // (it does not slip at once: it slides a little on every beat, and then it does)
+        let slips = 0.2 * eo(s.on(-2.0, -1.7)) + 0.25 * eo(s.on(-1.5, -1.2)) + 0.55 * ei(s.on(-1.0, -0.5));
+        let falls = s.on(-0.5, 0.0);
+        let p = along(along(lid, edge, slips), head, falls);
+        let p = (p.0, p.1 - 0.9 * bump(falls));
+        let h = lerp(HANGS + 0.8, MID + 0.6, ei(falls));
+        let rocks = 0.5 * sway + 0.16 * bump(s.on(-2.0, -1.5)) - 0.2 * bump(s.on(-1.5, -1.0));
+        let roll = rocks * (1.0 - falls)
+            + away * 0.5 * ei(s.on(-0.9, -0.4)) * (1.0 - falls)
+            + (stands + TAU * away) * eio(falls);
+        stool(fx, up(p, h), roll, STOOL * seg(come, 0.05, 0.3), 0.0);
+        return;
+    }
+    // it stands on its head for a moment, and falls over, away from the piano
+    let (u, hop) = (seg(s.age, 0.16, 0.62), seg(s.age, 0.62, 0.84));
+    let lies = (b.at.0 + 2.35 * away, b.at.1 + 0.75);
+    let p = along(head, lies, 0.88 * u + 0.12 * hop);
+    let p = (p.0, p.1 - 1.1 * bump(u) - 0.35 * bump(hop) + 0.5 * u * (1.0 - u));
+    let h = MID + 0.6 + 1.5 * bump(u) - 1.5 * seg(s.age, 0.5, 0.84);
+    let tips = eio(seg(s.age, 0.1, 0.62));
+    let roll = lerp(stands, 1.95 * away, tips) + away * (0.14 * ring(s.now, 7.0, 0.4) + 0.12 * bump(hop));
+    let spin = 9.0 * eo(seg(s.age, 0.1, 2.4));
+    stool(fx, up(p, h), roll, STOOL * (1.0 - ei(s.on(3.7, 4.0))), spin);
+    fx.dust((lies.0, lies.1 + 0.4), 1.2, seg(s.age, 0.62, 1.1), s.seed + 3);
+    for side in [-1.0, 1.0] {
+        let way = on + 0.95 * side;
+        clack(fx, polar(b.at, way, 0.8), way, s.now - 0.04, 0.8);
+    }
+}
+
+/// The wind-up: the piano comes in on its rope over the edge of the picture and hangs beside the enemy, its stool on its
+/// lid. On the one it is only the stool that falls.
 fn sustain(fx: &mut Fx, s: &Strike) {
     fx.dim(0.22 * eo(s.on(-4.0, -3.0)) * (1.0 - s.on(0.6, 1.6)));
     let (at, fate) = meant_for(s);
     let balls: Vec<P> = s.foes.iter().chain(&s.mates).map(|b| b.at).collect();
     let b = berth(at, &balls, s.page);
+    if s.age >= 0.0 {
+        falls_first(fx, s, &b, b.c, 0.0, 1.0);
+        // that was all? it looks up
+        if let Some(hit) = s.blows.first().filter(|b| b.landed() && !b.popped && !b.shielded) {
+            let looks = eio(s.on(1.0, 1.4)) * (1.0 - eio(s.on(3.2, 3.6)));
+            let toward = if cos(b.out) > 0.0 { 1.0 } else { -1.0 };
+            fx.pose(
+                hit.ball,
+                Pose {
+                    squash: -0.14 * fade(s.age, 0.25),
+                    way: PI / 2.0,
+                    roll: 16.0 * toward * looks,
+                    off: polar((0.0, 0.0), b.out + PI, 0.18 * looks),
+                    ..Pose::REST
+                },
+            );
+        }
+    }
     if s.age >= 0.0 && fate == Fate::Stays {
         return;
     }
@@ -707,7 +826,7 @@ fn sustain(fx: &mut Fx, s: &Strike) {
             age: s.age,
             left: Some(left).filter(|l| *l > 0.0),
             ended: Some(-left).filter(|e| *e >= 0.0),
-            strand_s: 0.7 * s.beat,
+            strand_s: 0.36 * s.beat,
             seed: s.seed,
             page: s.page,
             ball: None,
@@ -715,18 +834,24 @@ fn sustain(fx: &mut Fx, s: &Strike) {
         hang(fx, &b, &h);
         return;
     }
-    let come = eo(s.on(-4.0, -2.3)) * (1.0 - ei(s.on(0.5, 2.2)));
-    let sway = (1.0 - come) * 0.5 + 0.22 * ring(s.since(-2.6), 0.9, 2.4) + 0.3 * ring(s.age, 1.1, 1.0);
-    let back = eio(s.on(-1.1, -0.45));
-    let hit = ei(s.on(-0.45, 0.0));
-    let away = 0.95 * back - (0.95 + BESIDE) * hit + (BESIDE + 0.8) * eo(s.on(0.0, 0.5));
-    let c = polar(polar(b.c, b.rope, 15.0 * (1.0 - come)), b.out, away);
-    let roll = b.roll + 0.35 * sway + 0.10 * back * (1.0 - hit);
+    let come = eo(s.on(-4.0, -2.3)) * (1.0 - ei(s.on(1.0, 2.6)));
+    let sway = (1.0 - come) * 0.5 + 0.22 * ring(s.since(-2.6), 0.9, 2.4);
+    // (it is the lighter by a stool)
+    let bob = -0.3 * bump(s.on(-0.5, 0.0)) + 0.25 * ring(s.age, 1.4, 0.8);
+    let c = polar(
+        polar(b.c, b.rope, 15.0 * (1.0 - come)),
+        b.out,
+        0.35 * (sway - 0.5 * (1.0 - come)) + bob,
+    );
+    let roll = b.roll + 0.35 * sway;
     let shade = (c.0 + 0.85 * (b.at.0 - b.c.0), c.1 + 0.85 * (b.at.1 - b.c.1));
     if come > 0.0 {
         shaded(fx, b.at, dist(shade, b.at));
         hung(fx, c, roll, HANGS, shade, 1.0);
         rope(fx, hook_of(c, roll, HANGS), b.rope, HANGS + 0.6, &[-1.0; STRANDS]);
+        if s.age < 0.0 {
+            falls_first(fx, s, &b, c, sway, come);
+        }
     }
 }
 
@@ -781,7 +906,7 @@ fn hang(fx: &mut Fx, b: &Berth, h: &Hang) {
     });
     let jolts: f64 = snapped.iter().map(|t| fade(*t, 0.35)).sum();
     let turns = 0.07 * sin(h.age * 2.3) + 0.09 * snapped.iter().map(|t| ring(*t, 2.2, 0.9)).sum::<f64>();
-    let bob = -BESIDE * fade(h.age, 0.5) * cos(h.age * 9.0) + 0.12 * sin(h.age * 1.7);
+    let bob = 0.12 * sin(h.age * 1.7);
     let fall = ei(seg(-left, -FALLS_S, 0.0));
     let c = along(polar(b.c, b.out, bob - 0.25 * jolts), b.at, fall);
     let roll = b.roll + turns * (1.0 - fall);
