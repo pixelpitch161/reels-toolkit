@@ -20,7 +20,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
-use super::autopilot::{pair_names, pair_title};
+use super::autopilot::pair_names;
 use super::cards::{named_line, result_parts, tags_line};
 use super::requests::key_cap;
 use crate::model::View;
@@ -88,8 +88,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         }
         return;
     };
-    let fight = pair.request.as_ref().map(|r| r.fight.as_str());
-    let names = pair_names(&pair.fighters, fight);
+    let names = pair_names(&pair.fighters);
     let inner = Rect::from_min_max(
         pos2(full.min.x + PAD_X, full.min.y + PAD_TOP),
         pos2(full.max.x - PAD_X, full.max.y),
@@ -107,9 +106,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         ui.spacing_mut().item_spacing.x = 12.0;
         plain(
             ui,
-            RichText::new(pair_title(&pair.fighters, fight))
-                .font(title())
-                .color(TEXT),
+            RichText::new(wording::pair(&pair.fighters)).font(title()).color(TEXT),
         );
         let first = pair.shown + 1;
         let last = pair.shown + vm.review.slots.len().max(1);
@@ -131,9 +128,14 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
             names[side.min(1)],
             (share * 100.0).round()
         ),
-        None => fight
-            .and_then(|f| vm.requests.rows.iter().find(|r| r.fight == f))
-            .map(|row| health::line(&vm.health_in(row, pair.show.game), [&names[0], &names[1]]))
+        None => (pair.request.as_ref())
+            .and_then(|link| vm.requests.rows.iter().find(|r| r.fight == link.fight))
+            .map(|row| {
+                health::line(
+                    &vm.health_on(row, pair.show.game, pair.show.bar),
+                    [&names[0], &names[1]],
+                )
+            })
             .unwrap_or_else(|| "Added by you, not checked".to_string()),
     };
     plain(&mut c, RichText::new(health_words).font(small()).color(MUTED));
@@ -222,7 +224,7 @@ fn next_words(run: &Run, at: usize) -> String {
         .enumerate()
         .skip(at + 1)
         .chain(run.pairs.iter().enumerate().take(at));
-    let title = |p: &RunPair| pair_title(&p.fighters, p.request.as_ref().map(|r| r.fight.as_str()));
+    let title = |p: &RunPair| wording::pair(&p.fighters);
     for (_, p) in later {
         match p.stage {
             Stage::OnWall | Stage::Skipped => return format!("Next: {} · ready", title(p)),

@@ -104,6 +104,7 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
         (Game::BarFight, true) => "bar fight rematch",
         (Game::BarFight, false) => "bar fight",
     };
+    let pair = crate::wording::pair(&row.fighters);
     link.handles
         .iter()
         .map(|h| h.trim())
@@ -122,7 +123,7 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
                 })
                 .map(|a| a.platform.clone())
                 .filter(|p| !p.is_empty());
-            (format!("{handle} your {} {what} is up!", link.fight.trim()), platform)
+            (format!("{handle} your {pair} {what} is up!"), platform)
         })
         .collect()
 }

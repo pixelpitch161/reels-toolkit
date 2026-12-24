@@ -19,8 +19,20 @@ pub fn display_name(roster_name: &str) -> String {
     }
 }
 
-/// The moves whose names are not plain words in sentence case: a note, a letter, an abbreviation and a proper name.
-const MOVES_AS_WRITTEN: [&str; 4] = ["High C", "LFO", "Neither English nor a horn", "Press F"];
+/// A pair as every screen writes it: "Flute vs French horn".
+pub fn pair(fighters: &[String; 2]) -> String {
+    let [a, b] = fighters;
+    format!("{} vs {}", display_name(a), display_name(b))
+}
+
+/// The moves whose names are not plain words in sentence case: a note, a letter, an abbreviation and proper names.
+const MOVES_AS_WRITTEN: [&str; 5] = [
+    "High C",
+    "LFO",
+    "Neither English nor a horn",
+    "Press F",
+    "River of Tuonela",
+];
 
 /// A move's name as shown, in sentence case: "DRUM ROLL" -> "Drum roll", "HIGH C" -> "High C".
 pub fn move_name(name: &str) -> String {
@@ -175,6 +187,7 @@ mod tests {
             ("LFO", "LFO"),
             ("NEITHER ENGLISH NOR A HORN", "Neither English nor a horn"),
             ("PRESS F", "Press F"),
+            ("RIVER OF TUONELA", "River of Tuonela"),
         ] {
             assert_eq!(move_name(name), shown);
         }
@@ -243,6 +256,10 @@ mod tests {
     fn the_wording_helpers_at_their_edges() {
         assert_eq!(display_name("FLUTE"), "Flute");
         assert_eq!(display_name("HORN"), "French horn");
+        assert_eq!(
+            super::pair(&["ALTO SAX", "HORN"].map(String::from)),
+            "Alto sax vs French horn"
+        );
         assert_eq!(display_name("ALTO SAX"), "Alto sax");
         assert_eq!(display_name(""), "");
         assert_eq!(thousands(0), "0");

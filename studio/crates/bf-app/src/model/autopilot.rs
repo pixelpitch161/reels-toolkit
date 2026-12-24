@@ -9,15 +9,15 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{BarSettings, Game, VENUE_MOODS, VENUES};
 use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::{Draft, is_default};
+use crate::model::draft::{Draft, game_name, is_default};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, state_of};
 
 /// How far a run may go on its own (the trust dial).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -135,6 +135,47 @@ pub struct HouseRules {
     pub post: PostRule,
 }
 
+/// The game the plan's pairs are made in until a row's own switch says otherwise ("Make them as", above the plan's
+/// rows).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MakeAs {
+    /// Each in the game its request asks for.
+    AsAsked,
+    #[default]
+    Boxing,
+    BarFight,
+}
+
+impl MakeAs {
+    pub const ALL: [MakeAs; 3] = [MakeAs::AsAsked, MakeAs::Boxing, MakeAs::BarFight];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            MakeAs::AsAsked => "As asked",
+            MakeAs::Boxing => game_name(Game::Boxing),
+            MakeAs::BarFight => game_name(Game::BarFight),
+        }
+    }
+
+    /// The game of a pair whose request asks for `asked`; none for a pair nobody asked for, which is boxing as asked.
+    pub fn game(self, asked: Option<Game>) -> Game {
+        match self {
+            MakeAs::AsAsked => asked.unwrap_or(Game::Boxing),
+            MakeAs::Boxing => Game::Boxing,
+            MakeAs::BarFight => Game::BarFight,
+        }
+    }
+
+    /// How the usual run's line ends: "the top 5 fair requests", and as what when that is not Boxing.
+    pub fn of_the_top(self) -> &'static str {
+        match self {
+            MakeAs::AsAsked => ", each as asked",
+            MakeAs::Boxing => "",
+            MakeAs::BarFight => ", as Bar Fights",
+        }
+    }
+}
+
 /// What "Save as my usual run" keeps, and whether it starts by itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,6 +184,8 @@ pub struct UsualRun {
     pub when: When,
     /// How many requests the plan ticks.
     pub count: usize,
+    /// The game it makes them in ("Make them as").
+    pub make_as: MakeAs,
     pub self_start: SelfStart,
 }
 
@@ -152,6 +195,7 @@ impl Default for UsualRun {
             trust: Trust::FindIPick,
             when: When::TONIGHT,
             count: 3,
+            make_as: MakeAs::Boxing,
             self_start: SelfStart::Off,
         }
     }
@@ -208,16 +252,19 @@ pub struct PairShow {
     /// A rematch: arena, mood and theme come from the fight it rematches (US21).
     #[serde(default)]
     pub rematch: bool,
-    /// The game the pair is made in, as the owner switched its row (boxing unless switched: the autopilot never
-    /// moves a pair to Bar Fight by itself). A Bar Fight is made at 3 a side and the default cover and has no arena
-    /// or mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
+    /// The game the pair is made in: "Make them as" (`MakeAs`), or its row's own switch. A Bar Fight has no arena or
+    /// mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
+    /// A Bar Fight's balls a side and page: what a new one starts with (Settings', or a rematch's first video's), or
+    /// the owner's menus. Left out of a boxing pair's saved run, and of a Bar Fight's at the game's own start.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bar: BarSettings,
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
 /// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
-/// changing them keeps the picture. A Bar Fight's card has no arena: its game stands in for it.
+/// changing them keeps the picture. A Bar Fight's card has no arena: its game and its balls a side stand in for it.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
@@ -226,7 +273,7 @@ pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
             let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
             (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
         }
-        Game::BarFight => (fighters, show.game.word(), show.rematch).hash(&mut hasher),
+        Game::BarFight => (fighters, show.game.word(), show.bar.balls, show.rematch).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -453,7 +500,8 @@ pub fn plan_rows(
             let (tickable, why) = match &h {
                 Health::Fair { .. } | Health::Unchecked | Health::Checking => (fighters.is_some(), None),
                 Health::Uneven { .. } => {
-                    let names = names_of(row, fighters.as_ref());
+                    let names = fighters.clone().unwrap_or_default();
+                    let names = names.map(|n| crate::wording::display_name(&n));
                     (fighters.is_some(), Some(health::line(&h, [&names[0], &names[1]])))
                 }
                 Health::CantMake { reason } => (false, Some(reason.clone())),
@@ -472,19 +520,17 @@ pub fn plan_rows(
         .collect()
 }
 
-/// A request's two names as its fight writes them ("French Horn"), else as the app shows its fighters.
-fn names_of(row: &RequestRow, fighters: Option<&[String; 2]>) -> [String; 2] {
-    match (split_fight(&row.fight), fighters) {
-        (Some((a, b)), _) => [a, b],
-        (None, Some(f)) => f.clone().map(|n| crate::wording::display_name(&n)),
-        (None, None) => [row.fight.clone(), String::new()],
-    }
-}
-
-/// The fights of the first `count` Fair rows: what the plan ticks to start with.
+/// The fights of the first `count` Fair rows: what the plan ticks to start with. A Bar Fight nobody has checked yet
+/// counts as well (the run balances it): turned to Bar Fight, the plan keeps its ticks while the checks come in, and a
+/// night never goes by for want of them.
 pub fn first_ticked(rows: &[PlanRow], count: usize) -> Vec<String> {
+    let takes = |r: &PlanRow| match r.health {
+        Health::Fair { .. } => true,
+        Health::Unchecked | Health::Checking => r.game == Game::BarFight,
+        _ => false,
+    };
     rows.iter()
-        .filter(|r| r.tickable && matches!(r.health, Health::Fair { .. }))
+        .filter(|r| r.tickable && takes(r))
         .take(count)
         .map(|r| r.fight.clone())
         .collect()
@@ -1204,6 +1250,7 @@ mod tests {
                 bars: 32,
                 rematch: false,
                 game: Game::Boxing,
+                bar: Default::default(),
             },
             uneven: None,
             stage,

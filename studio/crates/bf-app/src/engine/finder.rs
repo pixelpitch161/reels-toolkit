@@ -595,6 +595,33 @@ mod tests {
         // the captions are Bar Fight's
         let bar = bf_content::draft_captions_in("TRUMPET", "TUBA", bf_core::fightfile::Game::BarFight);
         assert_eq!(captions, convert::caption_texts(&bar));
+        // the desk, from the same draft: its balance finds the same handicap, and its search begins with the same fights
+        engine.send(Command::AutoBalance {
+            r#gen: 7,
+            draft: d.clone(),
+        });
+        let balanced = wait_for(&engine, 300.0, |e| {
+            matches!(e, Event::Balanced { .. } | Event::BalanceFailed { .. })
+        });
+        assert!(
+            matches!(balanced, Event::Balanced { handicap: desk, .. } if desk == handicap),
+            "{balanced:?} for {handicap:?}"
+        );
+        engine.send(Command::StartSearch {
+            r#gen: 7,
+            draft: Draft { handicap, ..d },
+            filters: FilterSpec::default(),
+        });
+        let list = wait_for(
+            &engine,
+            300.0,
+            |e| matches!(e, Event::Shortlist { list, .. } if list.checked >= TEST_SEEDS),
+        );
+        let Event::Shortlist { list, .. } = list else {
+            unreachable!()
+        };
+        assert_eq!(list.checked, TEST_SEEDS, "it goes on where the night stopped");
+        assert_eq!(list.rows, fits, "the same fights in the same order");
         close(engine, &root);
     }
 

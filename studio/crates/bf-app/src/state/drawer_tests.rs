@@ -252,10 +252,10 @@ fn post_replies_name_each_handle() {
     assert_eq!(
         replies(&vm, ids.tuba_euphonium),
         [(
-            "@sample_licorice your Alto Sax vs Clarinet fight is up!".to_string(),
+            "@sample_licorice your Tuba vs Euphonium fight is up!".to_string(),
             Some("IG".to_string())
         )],
-        "a New request's fight; a handle without its @"
+        "a New request's fight, by its video's names; a handle without its @"
     );
 }
 
