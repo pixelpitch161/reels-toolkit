@@ -315,6 +315,9 @@ fn runner(fx: &mut Fx, s: &Scene, laid: &Laid, a: f64, z: f64) {
             }
         }
     }
+    for q in pts.windows(2) {
+        hangs_over(fx, s, q[0], q[1], WIDE + 3.0, CRIMSON);
+    }
     // a pattern down its middle, so it is seen to run
     let mut far = (a / 50.0).ceil() * 50.0;
     while far < z - 14.0 {
@@ -335,18 +338,27 @@ fn runner(fx: &mut Fx, s: &Scene, laid: &Laid, a: f64, z: f64) {
         }
         far += 50.0;
     }
-    // over a gap it hangs in the air
-    for q in pts.windows(2) {
-        let mid = along(q[0], q[1], 0.5);
-        if !s.geo.holds(mid) {
-            cloth(
-                fx,
-                &[up(q[0], 1.0), up(q[1], 1.0)],
-                angle(q[0], q[1]) + dmath::PI / 2.0,
-                |_| WIDE,
-            );
-        }
+}
+
+/// Where a carpet `wide` across from `p` to `q` doesn't lie on the boards all over, it is drawn again as it hangs over the gap:
+/// `col` with gold edges.
+fn hangs_over(fx: &mut Fx, s: &Scene, p: (f64, f64), q: (f64, f64), wide: f64, col: V3) {
+    let way = angle(p, q) + dmath::PI / 2.0;
+    let quad = |w: f64| {
+        let side = |c: (f64, f64), k: f64| polar(c, way, 0.5 * k * w);
+        [side(p, -1.0), side(q, -1.0), side(q, 1.0), side(p, 1.0)]
+    };
+    let lies = |i: u32, k: u32| {
+        let c = along(p, q, 0.5 * f64::from(i));
+        s.geo.holds(polar(c, way, wide * (0.25 * f64::from(k) - 0.5)))
+    };
+    if (0..3).all(|i| (0..5).all(|k| lies(i, k))) {
+        return;
     }
+    let air = |w: f64| quad(w).into_iter().map(|c| up(c, 1.0)).collect();
+    let layers = [(wide + 6.0, INK), (wide, ROYAL), (wide - 12.0, col)];
+    let panes = layers.into_iter().map(|(w, col)| (air(w), col, 1.0)).collect();
+    pane(fx, up(along(p, q, 0.5), 1.0), panes);
 }
 
 /// A flat strip on the boards from `p` to `q`, `w` wide, a little longer than that so that two of them meet.
@@ -1560,8 +1572,8 @@ fn knight_school(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..n {
             let (u0, u1) = (i as f64 / n as f64 * long, (i + 1) as f64 / n as f64 * long);
             let (p0, p1) = (laid.spot(u0).0, laid.spot(u1).0);
-            if u0 >= a && u1 <= z && !s.geo.holds(along(p0, p1, 0.5)) {
-                cloth(fx, &[up(p0, 1.0), up(p1, 1.0)], way + dmath::PI / 2.0, |_| 50.0);
+            if u0 >= a && u1 <= z {
+                hangs_over(fx, s, p0, p1, 54.0, VELVET);
             }
         }
     }
