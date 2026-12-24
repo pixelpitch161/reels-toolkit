@@ -1,6 +1,8 @@
 //! Bass Drum, the footballer: its ball stands on two striped socks with orange boots while it plays. Somebody who is kicked
 //! about, a mole with two cards, somebody flat on the glass, and a penalty with a golden boot.
 
+use bf_picture::dive::tricks::{Crack, Viewer};
+
 use super::prelude::*;
 
 pub static ART: Art = Art { play, stay, body, held };
@@ -9,7 +11,8 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => kick_drum(fx, s, p, b),
         Slot::Lv2 => foul_play(fx, s, p, b),
-        _ => {}
+        Slot::Lv3 => drum_head(fx, s, p, b),
+        Slot::Low => {}
     }
 }
 
@@ -24,7 +27,8 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     own.and(match p.slot {
         Slot::Ability => kicked(s, p, b, who),
         Slot::Lv2 => fouled(s, p, b, who),
-        _ => Body::SAME,
+        Slot::Lv3 => headed(s, p, b, who),
+        Slot::Low => Body::SAME,
     })
 }
 
@@ -590,7 +594,8 @@ fn hill(s: &Scene, told: &Told, who: usize) -> ((f64, f64), f64) {
     // (right beside it, a little in front; or before it, but not right in its way)
     let at = along(on, to, 0.86);
     let aside = 46.0 * (1.0 - seg((to.0 - on.0).abs(), 0.0, 60.0));
-    ((at.0 - side * aside, at.1 + 14.0), side)
+    let x = (at.0 - side * aside).clamp(30.0, s.geo.side() - 30.0);
+    ((x, at.1 + 14.0), side)
 }
 
 /// The mole comes with a card of the colour `col`, `size` times the usual, whistles, and slaps it onto `who` at beat 0 of `b`.
@@ -775,6 +780,231 @@ fn yellow_card(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             let mid = behind(s.mid(on), -46.0);
             let at = (mid.0 + side * 70.0 * u, mid.1, mid.2 + 10.0 - 30.0 * u);
             card(fx, at, (side * (0.1 + 1.5 * u), 0.0), lerp(2.1, 1.7, spring(seg(b, 0.0, 0.3))) * (1.0 - seg(b, 0.7, 0.9)), RED);
+        }
+    }
+}
+
+// ---- DRUM HEAD
+
+/// When the boot chips somebody up, when its skin meets the ball, when that begins to slide down the glass, when it drops off,
+/// and when it is down again.
+const CHIPS: f64 = -1.0;
+const BONKS: f64 = -0.3;
+const SLIDES: f64 = 0.36;
+const LETS_GO: f64 = 0.95;
+const DOWN: f64 = 1.3;
+
+/// Where the middle of its ball is as it heads.
+fn head_at(s: &Scene, p: &Played) -> P3 {
+    up(s.at(p.at), MID + TALL + 34.0)
+}
+
+/// Where the one who drops off the glass lands first: on somebody's head, or on its square. And the one below it.
+fn lands_on(s: &Scene, drop: &Told) -> (P3, Option<usize>) {
+    let own = drop.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+    match drop.who.get(1).copied().zip(drop.sq.get(1)) {
+        Some((v, &q)) => (up(s.at(q), 3.0 * MID - 12.0), Some(v)),
+        None => (up(own, MID), None),
+    }
+}
+
+fn headed(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let foe = p.told("chip").and_then(|t| t.who.first().copied());
+    if who == p.who {
+        // down on its knees, and up
+        let by = 34.0 * hop(b, -0.52, 0.12) - 34.0 * there(b, -0.95, -0.42, 0.22);
+        let nods = -12.0 * there(b, -0.8, -0.3, 0.2) + 16.0 * hop(b, -0.34, 0.2);
+        return Body {
+            by: (0.0, 0.0, by),
+            roll: nods,
+            ..Body::SAME
+        };
+    }
+    if foe == Some(who) {
+        let (home, base) = (p.told("chip").and_then(|t| t.sq.first()).map(|&q| s.at(q)), s.mid(who));
+        let Some(home) = home else { return Body::SAME };
+        if (CHIPS..BONKS).contains(&b) {
+            // out of the picture, and down onto its head
+            let to = moved(head_at(s, p), (0.0, 6.0, 74.0));
+            let u = seg(b, CHIPS, BONKS);
+            let at = Throw::new(up(home, MID), to, 640.0).at(u);
+            return Body {
+                by: (at.0 - base.0, at.1 - base.1, at.2 - base.2),
+                roll: 900.0 * u,
+                ring: 1.0 - seg(u, 0.0, 0.3),
+                ..Body::SAME
+            };
+        }
+        if (BONKS..DOWN).contains(&b) && (b < 0.0 || p.told("drop").is_some()) {
+            return Body {
+                ring: 0.0,
+                ..Body::HIDDEN
+            };
+        }
+        let Some(drop) = p.told("drop") else { return Body::SAME };
+        if b < DOWN {
+            return Body::SAME;
+        }
+        // off the other one's head, and there it is again
+        let (first, _) = lands_on(s, drop);
+        let own = up(drop.sq.first().map_or((0.0, 0.0), |&q| s.at(q)), MID);
+        let u = seg(b, DOWN, DOWN + 0.4);
+        let at = Throw::new(first, own, 34.0).at(u);
+        let flat = 1.0 - spring(seg(b, DOWN, DOWN + 0.6));
+        return Body {
+            by: (at.0 - own.0, at.1 - own.1, at.2 - own.2),
+            squash: (1.0 + 0.45 * flat, 1.0 - 0.5 * flat),
+            roll: 9.0 * wave(1.5 * b) * there(b, DOWN + 0.2, DOWN + 1.2, 0.2),
+            ..Body::SAME
+        };
+    }
+    if let Some(drop) = p.told("drop")
+        && drop.who.get(1) == Some(&who)
+    {
+        let flat = hop(b, DOWN - 0.03, DOWN + 0.5);
+        return Body {
+            squash: (1.0 + 0.4 * flat, 1.0 - 0.42 * flat),
+            ..Body::SAME
+        };
+    }
+    Body::SAME
+}
+
+/// The white skin of a drum on its head, with a hoop round it, `k` of it; it shakes when something hits it.
+fn skin(fx: &mut Fx, at: P3, k: f64, hit: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::sized(Place::facing(at, 0.06 * wave(6.0 * hit) * (1.0 - hit)), k);
+    let dent = 9.0 * (1.0 - hit) * wave(3.0 * hit + 0.25);
+    t.oval((0.0, -10.0), 54.0, 31.0, [150.0, 52.0, 34.0])
+        .oval((0.0, 0.0), 54.0, 33.0, ORANGE.0)
+        .oval((0.0, 1.0), 45.0, 26.0, WHITE)
+        .oval((0.0, 1.0 - 0.4 * dent), 30.0, 16.0, [226.0, 226.0, 238.0])
+        .flat()
+        .oval((0.0, 1.0 - dent), 15.0, 8.0, WHITE)
+        .flat();
+    for i in 0..6 {
+        let (x, y) = (dmath::TAU * (f64::from(i) + 0.5) / 6.0, 5.0);
+        t.dot((50.0 * dmath::cos(x), 29.0 * dmath::sin(x) - 4.0), y, STUD);
+    }
+    fx.tool(t);
+}
+
+fn drum_head(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(chip) = p.told("chip") else { return };
+    let (Some(&foe), Some(&q)) = (chip.who.first(), chip.sq.first()) else {
+        return;
+    };
+    let (home, from, seed) = (s.at(q), s.foot(p.who), u64::from(p.sn));
+    let side = if home.0 < from.0 - 1.0 { -1.0 } else { 1.0 };
+    let aim = angle(from, home);
+    let mut legs = Legs::of(s, p, b, side);
+    // the boot goes under the enemy, and up
+    let i = if side > 0.0 { 1 } else { 0 };
+    let rest = legs.feet[i];
+    let poses = [
+        rest,
+        Foot {
+            at: up(polar(from, aim, -58.0), 42.0),
+            tip: -0.7,
+            size: 1.35,
+        },
+        Foot {
+            at: up(polar(from, aim, dist(from, home) - 34.0), 12.0),
+            tip: 0.2,
+            size: 1.5,
+        },
+        Foot {
+            at: up(polar(from, aim, 70.0), 128.0),
+            tip: 1.15,
+            size: 1.4,
+        },
+    ];
+    let go = |i: usize, j: usize, u: f64| Foot {
+        at: between(poses[i].at, poses[j].at, u),
+        tip: lerp(poses[i].tip, poses[j].tip, u),
+        size: lerp(poses[i].size, poses[j].size, u),
+    };
+    legs.feet[i] = if b < CHIPS - 0.14 {
+        go(0, 1, eo(seg(b, CHIPS - 0.6, CHIPS - 0.2)))
+    } else if b < CHIPS {
+        go(1, 2, ei(seg(b, CHIPS - 0.14, CHIPS)))
+    } else if b < CHIPS + 0.3 {
+        go(2, 3, eo(seg(b, CHIPS, CHIPS + 0.14)))
+    } else {
+        go(3, 0, eo(seg(b, CHIPS + 0.3, CHIPS + 0.55)))
+    };
+    legs.draw(fx, s, &ORANGE, true);
+    legs.draw(fx, s, &ORANGE, false);
+    for step in &p.steps {
+        fx.dust(s.at(step.1), 52.0, seg(b, step.0.1, step.0.1 + 0.7), seed);
+    }
+    if after(b, CHIPS, 0.8).is_some() {
+        let age = (b - CHIPS) * s.beat;
+        fx.blow(up(home, 26.0), Some(-0.5 * dmath::PI), ORANGE.0, 1.0, age, seed);
+        cloud(fx, up(home, 10.0), 62.0, 6, WHITE, seg(b, CHIPS, CHIPS + 0.7), p.sn);
+    }
+    if (CHIPS..CHIPS + 0.5).contains(&b) {
+        let tail: Vec<P3> = (0..=8).map(|i| s.mid_at(foe, (s.t - 0.022 * f64::from(8 - i)).max(p.one + CHIPS * s.beat))).collect();
+        fx.trail(&tail, 70.0, WHITE, 0.85);
+    }
+    // its skin, and bonk
+    let head = s.mid(p.who);
+    let k = spring(seg(b, -0.85, -0.5)) * (1.0 - ei(seg(b, 0.75, 1.0)));
+    skin(fx, (head.0, head.1 + 26.0, head.2 + 44.0), k, seg(b, BONKS, 0.6));
+    let meets = moved(head_at(s, p), (0.0, 20.0, 40.0));
+    if after(b, BONKS, 0.9).is_some() {
+        let age = (b - BONKS) * s.beat;
+        fx.star(meets, 92.0, GOLD, age, seed + 1);
+        fx.flash(meets, WHITE, 2.0, 180.0, age);
+        for i in 0..2 {
+            let u = seg(b, BONKS + 0.1 * f64::from(i), BONKS + 0.5 + 0.1 * f64::from(i));
+            fx.ring3(meets, 30.0 + 120.0 * eo(u), 9.0 * (1.0 - u), WHITE, 1.0 - u);
+        }
+        fx.chips(meets, None, age, 0.6, 9, 330.0, GOLD, seed + 1);
+    }
+    // it comes at us: splat, on the inside of the glass, slides down it, and drops off
+    let drop = p.told("drop");
+    let gone = if drop.is_some() { DOWN } else { 0.12 };
+    if (BONKS..gone).contains(&b) {
+        let slid = seg(b, SLIDES, LETS_GO + 0.1);
+        let jerks = slid - 0.055 * wave(3.0 * slid);
+        let lands = drop.map_or(up(home, MID), |t| lands_on(s, t).0);
+        let hits = 1.0 - spring(seg(b, 0.0, 0.32));
+        let off = seg(b, LETS_GO, DOWN);
+        fx.viewer(Viewer {
+            to: (0.5 + 0.012 * wave(2.0 * slid), lerp(0.43, 0.70, jerks)),
+            r: 0.29,
+            roll: 18.0 * slid + 240.0 * off * f64::from(u8::from(b > LETS_GO)),
+            flat: if b < 0.0 { 0.0 } else { lerp(1.0, 0.8, slid) * (1.0 - seg(b, LETS_GO - 0.05, LETS_GO + 0.05)) },
+            squash: if b < 0.0 {
+                (0.9, 1.1)
+            } else {
+                (1.0 + 0.24 * hits - 0.05 * slid, 1.0 - 0.2 * hits + 0.12 * slid * (1.0 - off))
+            },
+            ..Viewer::new(foe, if b < 0.0 { meets } else { lands }, if b < 0.0 { seg(b, BONKS, 0.0) } else { 1.0 - off })
+        });
+    }
+    if b >= 0.0 {
+        fx.crack(Crack {
+            at: (0.5, 0.43),
+            r: 0.56,
+            u: seg(b, 0.0, 0.1),
+            a: 1.0 - seg(b, 1.1, 1.6),
+            seed: p.sn,
+        });
+    }
+    if let Some(drop) = drop {
+        let (at, under) = lands_on(s, drop);
+        let foot = (at.0, at.1);
+        if after(b, DOWN, 1.0).is_some() {
+            let age = (b - DOWN) * s.beat;
+            fx.blow((at.0, at.1 + 20.0, at.2 - 24.0), None, GOLD, if under.is_some() { 1.5 } else { 1.0 }, age, seed + 2);
+            fx.shock(foot, 130.0, seg(b, DOWN, DOWN + 0.6), WHITE);
+        }
+        for v in std::iter::once(foe).chain(under) {
+            dizzy(fx, s.top(v), 1.2 * b, there(b, DOWN + 0.3, DOWN + 1.5, 0.2), GOLD);
         }
     }
 }
