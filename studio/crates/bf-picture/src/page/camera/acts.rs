@@ -31,7 +31,7 @@ pub(super) struct Act {
 }
 
 /// The attacks that want something.
-pub(super) const ACTS: [Act; 6] = [
+pub(super) const ACTS: [Act; 7] = [
     // Hammer throw: the chain winds its own thrower up, who stands there dizzy and bursts out of it
     act("BASS TRUMPET", None, Wants::Shooter((0.0, 0.0), 1.7), 2.0, 3.0),
     // CATHEDRAL: a little ghost rings the bell to one side of the shooter's window, on beats 1, 2 and 3
@@ -50,6 +50,8 @@ pub(super) const ACTS: [Act; 6] = [
     act("CLARINET", Some(Low), Wants::Foot(10.0), 2.0, 3.0),
     // GLASSES OFF: it comes toward us step by step, takes its glasses off, looks at everybody, and then at us
     act("ELECTRIC", Some(Low), Wants::Shooter((3.9, 0.6), 3.3), -4.0, 3.0),
+    // BAD HAIR DAY: Medusa sits between the shooter and all it strikes, wakes, and sees herself in the mirror
+    act("OPHICLEIDE", Some(Low), Wants::Shooter((4.4, 0.0), 2.9), -4.0, 3.4),
 ];
 
 /// A row of the table.
