@@ -35,8 +35,9 @@ pub(crate) const MOVES: Option<Moves> = Some(
         Act::Own(ways_round, tilt),
         Act::All(anybody, extra_ball),
     ])
-    // (it has a whole stage to tip)
-    .walk(Slot::Lv3, Walk::STILL),
+    // (it has a whole stage to tip, and jumps to its first edge before beat 2)
+    .walk(Slot::Lv3, Walk::STILL)
+    .lead(|slot, _| if slot == Slot::Lv3 { 2.0 + STAMPS } else { 0.0 }),
 );
 
 /// What its moves leave on the stage.
@@ -320,14 +321,13 @@ const KICK: Way = Way::flies(0.35, 0.25);
 fn bumps(fight: &mut Fight, it: It, who: usize, b: At) {
     let q = fight.at(who);
     let away = fight.field.stage.dir_to(b, q);
-    // (straight away from it if it can, and rather not against the next one)
-    let ways = [0, 1, -1].into_iter().filter_map(|k| {
-        let t = fight.step(q, away.turned(k));
-        t.filter(|&t| fight.free(t))
-    });
-    let (ways, pads): (Vec<At>, Squares) = (ways.collect(), pads(fight));
-    let clear = ways.iter().find(|&&t| bumper_at(fight, pads, t).is_none());
-    let out = clear.or(ways.first()).copied();
+    // (straight away from it if it can, and never against the next one: it would still be on its way on its own turn)
+    let pads = pads(fight);
+    let clear = |&t: &At| fight.free(t) && bumper_at(fight, pads, t).is_none();
+    let mut ways = [0, 1, -1, 2, -2]
+        .into_iter()
+        .filter_map(|k| fight.step(q, away.turned(k)));
+    let out = ways.find(clear);
     fight.halt(who);
     let wait = fight.still_comes(who).max(fight.still_hit(who));
     fight.later(wait, |fight| {
@@ -449,8 +449,7 @@ const ROLLS: f64 = 0.55;
 
 /// First to one side, then to one of the two next to it, then back: four sides to begin with, and two ways round.
 fn ways_round(fight: &Fight, me: usize) -> Vec<Aim> {
-    // (something may have made it walk, and then there is no time for it)
-    if !anybody(fight, me) || fight.now.steps > 0 {
+    if !anybody(fight, me) {
         return Vec::new();
     }
     let round = |d: Dir| [2, -2].map(|k| Aim::Bounce(d, d.turned(k)));
@@ -603,6 +602,8 @@ fn shoots_it_back(fight: &mut Fight, it: It, at: At) {
 mod tests {
     use super::super::testing::*;
     use super::*;
+    use crate::record::{Event, What};
+    use crate::tape::CARD;
 
     /// The squares of its bumpers.
     fn bumpers(fight: &Fight) -> Vec<(i8, i8)> {
@@ -642,6 +643,24 @@ mod tests {
         turn(&mut fight, 0, &[], Some((Slot::Ability, Aim::Foe(3))));
         assert_eq!(bumpers(&fight).len(), 2);
         assert!(!bumpers(&fight).contains(&(2, 3)));
+    }
+
+    #[test]
+    fn nobody_is_bumped_into_its_own_turn() {
+        let mut fight = on_stage(&[("BASS SAX", (3, 6)), ("TUBA", (3, 3))]);
+        play_at(&mut fight, 0, Slot::Ability, Aim::Foe(1));
+        walks(&mut fight, 0, &[]);
+        // The last thing that happens on this turn pushes it back between them.
+        let between = q(&fight, 3, 3);
+        fight.later(1.0, |fight| fight.put(1, between, How::Push));
+        let is_bump = |e: &&Event| matches!(&e.what, What::Does { name, .. } if name == "bump");
+        let bump = log(&fight).iter().find(is_bump).expect("a bump");
+        assert_eq!(bump.beat - CARD - fight.now.hit, 1.0, "it could walk from there on");
+        assert_eq!(losses(&fight, 1).len(), 5);
+        assert!(
+            bumper_at(&fight, pads(&fight), fight.at(1)).is_none(),
+            "clear of both of them"
+        );
     }
 
     #[test]
