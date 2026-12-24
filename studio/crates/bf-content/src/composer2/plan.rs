@@ -5,8 +5,13 @@
 //!
 //! The ends stay as they are: the intro bars, the K.O. moment, the victory solo and the build-back keep their
 //! structure, and the plan runs from FIGHT! to the K.O.
+//!
+//! A Bar Fight has its own plan ([`SongPlan::of_turns`], design `docs/studio/2026-12-17-bar-fight-design.md`
+//! section 7): a two-bar phrase a turn, the shooter's side's; its technique ramp climbs turn by turn while the
+//! busyness holds still.
 
 use bf_core::harmony::{Harmony, parse_chord};
+use bf_sound::music::bar::BarScore;
 
 use super::fight_map::FightMap;
 use super::guide::Guide;
@@ -40,6 +45,8 @@ pub const SHORT_FIGHT: usize = 24;
 pub const MIDDLE_FROM: (f64, f64) = (0.4, 0.7);
 /// The middle section ends at least this many bars before the bar of the K.O.
 pub const HOME_BARS: usize = 4;
+/// A Bar Fight's busyness, all match: the middle level (the ramp brings in cooler techniques, never more notes).
+pub const TURNS_LEVEL: usize = 1;
 
 /// The plan of the song from FIGHT! to the K.O.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +62,9 @@ pub struct SongPlan {
     pub phrases: Vec<Phrase>,
     /// The middle section, if the fight has one.
     pub middle: Option<Middle>,
+    /// A Bar Fight's ramp, bar by bar: each bar its turn's place on the technique ramp. Empty in boxing, where one
+    /// ramp runs from FIGHT! to the K.O. and drives the busyness too.
+    pub turn_ramps: Vec<f64>,
 }
 
 /// The note names chords are spelled with: flats, or sharps in a key written with a sharp.
@@ -144,6 +154,41 @@ impl SongPlan {
             end16: map.end16,
             phrases,
             middle,
+            turn_ramps: Vec::new(),
+        }
+    }
+
+    /// A Bar Fight's plan: a two-bar phrase for each turn, the shooter's side's (`BarTurn::side`), from the first aim
+    /// bar to the bar of the K.O.; no middle section; each turn's two bars at its own place on the technique ramp
+    /// (`BarTurn::ramp`), and the busyness at [`TURNS_LEVEL`] all match.
+    pub fn of_turns(map: &FightMap, score: &BarScore) -> SongPlan {
+        let fight_bar = map.fight16.div_euclid(16).max(0) as usize;
+        let end_bar = (map.end16.div_euclid(16).max(0) as usize).max(fight_bar);
+        let mut turn_ramps = vec![0.0; score.n_bars.max(end_bar + 1)];
+        let mut phrases = Vec::new();
+        for turn in score
+            .turns
+            .iter()
+            .filter(|t| (fight_bar..=end_bar).contains(&t.aim_bar))
+        {
+            let bars = 2.min(end_bar + 1 - turn.aim_bar);
+            phrases.push(Phrase {
+                bar: turn.aim_bar,
+                bars,
+                tune: usize::from(turn.side.min(1)),
+            });
+            for r in turn_ramps.iter_mut().skip(turn.aim_bar).take(2) {
+                *r = turn.ramp.clamp(0.0, 1.0);
+            }
+        }
+        SongPlan {
+            fight_bar,
+            end_bar,
+            fight16: map.fight16,
+            end16: map.end16,
+            phrases,
+            middle: None,
+            turn_ramps,
         }
     }
 
@@ -164,8 +209,16 @@ impl SongPlan {
         self.phrases = phrases;
     }
 
-    /// The ramp at sixteenth `s16` of the song: 0 at FIGHT!, 1 at the K.O.
+    /// The ramp at sixteenth `s16` of the song: 0 at FIGHT!, 1 at the K.O. (a Bar Fight's: its turn's).
     pub fn ramp(&self, s16: f64) -> f64 {
+        if !self.turn_ramps.is_empty() {
+            let bar = (s16 / 16.0).floor();
+            return if bar >= 0.0 {
+                self.turn_ramps.get(bar as usize).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+        }
         let span = (self.end16 - self.fight16) as f64;
         if span <= 0.0 {
             return 1.0;
@@ -173,8 +226,12 @@ impl SongPlan {
         ((s16 - self.fight16 as f64) / span).clamp(0.0, 1.0)
     }
 
-    /// The level of busyness at sixteenth `s16`: 0, 1 or 2, a third of the ramp each.
+    /// The level of busyness at sixteenth `s16`: 0, 1 or 2, a third of the ramp each ([`TURNS_LEVEL`] all through a
+    /// Bar Fight).
     pub fn level(&self, s16: f64) -> usize {
+        if !self.turn_ramps.is_empty() {
+            return TURNS_LEVEL;
+        }
         ((self.ramp(s16) * 3.0) as usize).min(2)
     }
 

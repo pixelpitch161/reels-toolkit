@@ -1,12 +1,13 @@
-//! The desk's own actions (UR1): which recipe row is open (one at a time), the drawers (a drawer's key toggles it),
-//! the right panel (the fight cards or a row's More), Theatre, the stars and the tag filter. None of them starts
-//! fight work; opening To post looks for the videos on disk. A drawer opened from Episodes or Settings opens on the
-//! desk. `Escape` closes the drawer, else leaves Theatre, else
-//! closes More. Stars and the tag filter are forgotten when the fighters change (`begin_generation`).
+//! The desk's own actions (UR1): which recipe row is open (one at a time, and only a row the draft's game shows), the
+//! drawers (a drawer's key toggles it), the right panel (the fight cards or a row's More), Theatre, the stars and the
+//! tag filter. None of them starts fight work; opening To post looks for the videos on disk. A drawer opened from
+//! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else
+//! closes More. Stars and the tag filter are forgotten when the fighters change (`kept.rs`), and a row the
+//! new game does not show is closed when the game changes.
 
 use super::{Action, AppState, Effect};
 use crate::model::View;
-use crate::model::desk::{Drawer, RightPanel};
+use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 
 impl AppState {
     /// One of the desk's own actions; any other action is left alone.
@@ -17,9 +18,10 @@ impl AppState {
         if elsewhere && matches!(action, Action::OpenDrawer(_)) {
             self.go(View::Desk, fx);
         }
+        let game = self.vm.draft.game;
         let desk = &mut self.vm.desk;
         match action {
-            Action::OpenRow(row) => desk.open = row,
+            Action::OpenRow(row) => desk.open = row.filter(|row| RecipeRow::rows(game).contains(row)),
             Action::OpenDrawer(drawer) => {
                 desk.drawer = if elsewhere {
                     Some(drawer)
@@ -56,12 +58,12 @@ impl AppState {
         }
     }
 
-    /// The fighters changed: the stars and the tag filter were the other pair's.
-    pub(super) fn forget_stars(&mut self) {
+    /// A new match-up: the recipe's open row is closed when the draft's game does not show it (boxing's Show, a Bar
+    /// Fight's Page); the rows both games show stay open.
+    pub(super) fn close_hidden_row(&mut self) {
+        let rows = RecipeRow::rows(self.vm.draft.game);
         let desk = &mut self.vm.desk;
-        desk.stars.clear();
-        desk.tag = None;
-        desk.starred_only = false;
+        desk.open = desk.open.filter(|row| rows.contains(row));
     }
 }
 

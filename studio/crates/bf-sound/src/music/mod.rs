@@ -32,10 +32,13 @@
 //! (`line_at`, `solo`, `run_at`) in `timeline`; Python's number rules that they share in `num`. Everything public
 //! is re-exported here.
 
+pub mod bar;
+pub mod blow;
 mod error;
 mod events;
 mod fx;
 pub mod groove;
+pub mod late;
 pub mod layers;
 mod num;
 mod played;

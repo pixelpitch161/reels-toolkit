@@ -7,14 +7,17 @@
 //!   failure, or text that is not the list, keeps the rows and sets `problem`, with a notice only when it is of
 //!   another kind than the last failure's (`failure_kind`), whatever git's own words in it.
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
-//! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
-//!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
-//!   `NextRequest` starts the first open one whose pair is in the app and is not Can't make.
+//! - `StartRequest` opens a new draft for a request in the game it asks for (`RequestRow::asked_game`), `StartRequestIn`
+//!   in the one picked: the one picking its pair makes (`request_draft`), with the request's handles, comment, pick and
+//!   count, at the handicap its pair's health check found (`health.rs`). The desk's Mode turns with it, before anything is
+//!   measured. `NextRequest` starts the first open one whose pair is in the app and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use bf_core::fightfile::Game;
 
 use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
@@ -74,7 +77,8 @@ pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
 }
 
 /// Whether `row` matches the search `needle` (any case): a part of its fight as written, of a fighter's roster or
-/// shown name, or of a handle (with or without its "@"). An empty search matches every row.
+/// shown name, of a handle (with or without its "@"), or of what they said ("bar fight"). An empty search matches every
+/// row.
 pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
@@ -92,7 +96,9 @@ pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     in_words
         || row.asks.iter().any(|a| {
             let handle = a.handle.to_lowercase();
-            handle.contains(&needle) || (!bare.is_empty() && handle.trim_start_matches('@').contains(bare))
+            handle.contains(&needle)
+                || (!bare.is_empty() && handle.trim_start_matches('@').contains(bare))
+                || a.said.to_lowercase().contains(&needle)
         })
 }
 
@@ -356,11 +362,12 @@ impl AppState {
         self.requests.refresh = true;
     }
 
-    /// The draft that starting the pair `pair` makes: the current draft with these two fighters, as picking them
-    /// would start them (`pair_start`'s rules: the kit pair's handicap, the bass, the theme they can play), with no
-    /// seed and no request; and the notice the theme change gives, if any.
-    fn paired_draft(&self, pair: &[String; 2]) -> (Draft, Option<String>) {
+    /// The draft that starting the pair `pair` in `game` makes: the current draft with these two fighters in that
+    /// game, as picking them would start them (`pair_start`'s rules: the kit pair's handicap in that game, the bass,
+    /// the theme they can play), with no seed and no request; and the notice the theme change gives, if any.
+    fn paired_draft(&self, pair: &[String; 2], game: Game) -> (Draft, Option<String>) {
         let mut d = self.vm.draft.clone();
+        d.game = game;
         d.fighters = pair.clone();
         d.handicap = [1.0, 1.0];
         d.base = None;
@@ -377,16 +384,17 @@ impl AppState {
         (d, notice)
     }
 
-    /// The draft that starting the pair `pair` makes (see `paired_draft`): Task 7's health check measures it, so a
-    /// checked handicap is the one the desk uses.
-    pub fn request_draft(&self, pair: &[String; 2]) -> Draft {
-        self.paired_draft(pair).0
+    /// The draft that starting the pair `pair` in `game` makes (see `paired_draft`): Task 7's health check measures it,
+    /// so a checked handicap is the one the desk uses, and the autopilot makes its pairs from it.
+    pub fn request_draft(&self, pair: &[String; 2], game: Game) -> Draft {
+        self.paired_draft(pair, game).0
     }
 
-    /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones): the
-    /// request names the row's fight, every handle, the example comment (else the first ask's words) and its pick,
-    /// and how many asked. The row is the one open in the drawer, and the Requests drawer closes over the fights.
-    pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
+    /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones), in the game it
+    /// asks for (`RequestRow::asked_game`), or in `game` (`StartRequestIn`): the request names the row's fight, every
+    /// handle, the example comment (else the first ask's words) and its pick, and how many asked. The row is the one open
+    /// in the drawer, and the Requests drawer closes over the fights.
+    pub(super) fn start_request(&mut self, i: usize, game: Option<Game>, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.requests.rows.get(i).cloned() else {
             return;
         };
@@ -396,7 +404,9 @@ impl AppState {
         if pair[0] == pair[1] || self.vm.roster.is_none() {
             return;
         }
-        let (mut draft, notice) = self.paired_draft(pair);
+        // its own game from the start, so nothing is balanced for another one first
+        let game = game.unwrap_or_else(|| row.asked_game());
+        let (mut draft, notice) = self.paired_draft(pair, game);
         // A pair this version checked starts at the handicap found, with its figures when fed the same (`health.rs`).
         let checked = self.checked_start(pair, &draft);
         if let Some((handicap, _)) = &checked {
@@ -404,7 +414,7 @@ impl AppState {
         }
         draft.request = request_of(&row);
         self.vm.requests.selected = Some(i);
-        // Started from the Requests drawer (Enter, "Make this video", a drag, N): it closes, so the fight cards show
+        // Started from the Requests drawer (Enter, "Make this fight", a drag, N): it closes, so the fight cards show
         // and the next Enter is a fight's, never this request again.
         if self.vm.desk.drawer == Some(crate::model::desk::Drawer::Requests) {
             self.vm.desk.drawer = None;
@@ -428,7 +438,7 @@ impl AppState {
                 && !self.cant_make(row)
         });
         if let Some(i) = next {
-            self.start_request(i, fx);
+            self.start_request(i, None, fx);
         }
     }
 }

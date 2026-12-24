@@ -26,9 +26,10 @@ use bf_sound::master::{MASTER_CEILING, Soundtrack};
 use crate::checks::band::sections;
 use crate::checks::evenout::limit;
 use crate::checks::flash::{AREA, FPS, LIMIT, per, rel_lum};
-use crate::checks::loopcheck::loop_picture_at;
-use crate::checks::loopcheck::{HEAD_S as HEAD_S_PICTURE, TAIL_S as TAIL_S_PICTURE, steps};
-use crate::checks::{BandPlan, CheckResult, Kept, SRF, as_wav16, band_of, loop_audio, median};
+use crate::checks::loopcheck::{
+    HEAD_S as HEAD_S_PICTURE, LEAST_DRAWN, TAIL_S as TAIL_S_PICTURE, loop_picture_at, steps,
+};
+use crate::checks::{BandPlan, CheckResult, Kept, SRF, as_wav16, band_of_until, loop_audio, median};
 use bf_sound::polish::loud;
 
 /// What a fix changed: the check it is for and a plain sentence.
@@ -64,6 +65,38 @@ const SOUND_ROUNDS: usize = 3;
 /// out ([`crate::checks::even_out`]), then the loop point joined ([`join_loop_audio`]). A soundtrack that passes
 /// every sound check already is not touched.
 pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed> {
+    fix_sound_until(st, show, plan, &|| false).unwrap_or_default()
+}
+
+/// The one fix of a Bar Fight's soundtrack: its loop point joined. Its loudness and its blows are the master's own work,
+/// and nothing may even them out after it (`bf_sound::polish::blows`). The joint may raise the end over the bar of the
+/// true peak: there it is held under it, where it stands ([`loud::hold_between`]), and the loop point looked at again.
+pub fn fix_bar_sound(st: &mut Soundtrack) -> Vec<Fixed> {
+    let mut fixes = Vec::new();
+    for _ in 0..SOUND_ROUNDS {
+        let Some(note) = join_loop_audio(&mut st.master) else {
+            break;
+        };
+        // (told once, as what it did the first time)
+        if fixes.is_empty() {
+            fixes.push(Fixed::new("loop_audio", note));
+        }
+        let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
+        loud::hold_between(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
+    }
+    fixes
+}
+
+/// [`fix_sound`] for a job that can be cancelled. The fixes can take many seconds, so it asks `stop` before each round
+/// of them, all through each band check ([`lift_fighters_until`]) and each time the loudness is measured
+/// ([`loud::to_target_until`]). Once that says yes it gives `None`, and the soundtrack is left half fixed, for nothing
+/// to use. Asking changes no sample and no note.
+pub(crate) fn fix_sound_until(
+    st: &mut Soundtrack,
+    show: &Show,
+    plan: &BandPlan,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Fixed>> {
     let mut fixes: Vec<Fixed> = Vec::new();
     // each fix is told once, as what it did the first time
     let add = |fixes: &mut Vec<Fixed>, name: &'static str, note: String| {
@@ -71,12 +104,15 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
             fixes.push(Fixed::new(name, note));
         }
     };
-    if let Some(note) = lift_fighters(st, show, plan) {
+    if let Some(note) = lift_fighters_until(st, show, plan, stop)? {
         add(&mut fixes, "band", note);
     }
     // Joining the loop point and setting the loudness move a window by a few tenths of a dB, and a mix that only just
     // passed can be over the limit of the levels after them: then it is evened out, joined and set again.
     for round in 0..SOUND_ROUNDS {
+        if stop() {
+            return None;
+        }
         match crate::checks::even_out(&st.master) {
             Some(e) => {
                 add(&mut fixes, "levels", e.note());
@@ -95,7 +131,7 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
         // fix did; a soundtrack no fix touched is already on it.
         if plan.composed {
             let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
-            let r = loud::to_target(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
+            let r = loud::to_target_until(&mut st.master, &mut stems, loud::TARGET, loud::PEAK, stop)?;
             fixes.retain(|f| f.name != "loudness");
             fixes.push(Fixed::new(
                 "loudness",
@@ -110,7 +146,7 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
             }
         }
     }
-    fixes
+    Some(fixes)
 }
 
 /// No fighter is lifted by more than this, in dB.
@@ -133,21 +169,29 @@ const LIFT_ROUNDS: usize = 6;
 /// passes already, or when nothing can be lifted (a fighter with no sound bus or that never sounds: the check then
 /// says why, and it is only noted).
 pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Option<String> {
+    lift_fighters_until(st, show, plan, &|| false).flatten()
+}
+
+/// [`lift_fighters`] for a job that can be cancelled: `Some` of what that gives, or `None` once `stop` says yes. It is
+/// asked before each band check, one a round, and all through it ([`band_of_until`]).
+pub(crate) fn lift_fighters_until(
+    st: &mut Soundtrack,
+    show: &Show,
+    plan: &BandPlan,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<String>> {
     let sounds = [plan.sounds[0].0.as_str(), plan.sounds[1].0.as_str()];
-    let mut r = band_of(st, show, plan);
-    if r.pass {
-        return None;
-    }
+    let mut r = band_of_until(st, show, plan, stop)?;
     // a check that could not measure (a fighter with no sound bus: it never placed a sound) has nothing to lift
     // and says why itself
-    if r.numbers.is_empty() {
-        return None;
+    if r.pass || r.numbers.is_empty() {
+        return Some(None);
     }
     let spans = sections(show);
-    let original: Vec<Vec<[f64; 2]>> = sounds
-        .iter()
-        .map(|bus| st.stems.get(*bus).cloned())
-        .collect::<Option<_>>()?;
+    let stem = |bus: &&str| st.stems.get(*bus).cloned();
+    let Some(original) = sounds.iter().map(stem).collect::<Option<Vec<_>>>() else {
+        return Some(None);
+    };
     let bed: Vec<String> = plan
         .bed()
         .into_iter()
@@ -209,7 +253,7 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
             }
         }
         st.master = limit(&m, MASTER_CEILING);
-        r = band_of(st, show, plan);
+        r = band_of_until(st, show, plan, stop)?;
         if r.pass {
             break;
         }
@@ -220,15 +264,15 @@ pub fn lift_fighters(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Optio
         .filter_map(|(k, row)| sections_text(row, &spans).map(|text| format!("the {} by up to {text}", show.names[k])))
         .collect();
     if parts.is_empty() {
-        return None;
+        return Some(None);
     }
     let down = sections_text(&duck, &spans).map_or(String::new(), |text| {
         format!(" Where that was not enough the music was turned down under it by up to {text}.")
     });
-    Some(format!(
+    Some(Some(format!(
         "Where the music covered a fighter it was turned up automatically before the render ({}).{down}",
         parts.join(", ")
-    ))
+    )))
 }
 
 /// "4.5 dB between 10 and 32 s" for the most of `row` and the sections it is above 0 in; `None` when it is 0
@@ -378,7 +422,7 @@ pub fn join_loop_picture(tail: &mut [Rgb8], head: &[Rgb8]) -> Option<String> {
 /// much time as at 30.
 pub fn join_loop_picture_at(tail: &mut [Rgb8], head: &[Rgb8], fps: usize) -> Option<String> {
     let k = per(fps);
-    let loop_picture = |tail: &[Rgb8], head: &[Rgb8]| loop_picture_at(tail, head, fps);
+    let loop_picture = |tail: &[Rgb8], head: &[Rgb8]| loop_picture_at(tail, head, fps, LEAST_DRAWN);
     let r = loop_picture(tail, head);
     if r.pass || !r.numbers.contains_key("fails") || head.is_empty() || tail.len() < 2 {
         return None;
@@ -386,7 +430,7 @@ pub fn join_loop_picture_at(tail: &mut [Rgb8], head: &[Rgb8], fps: usize) -> Opt
     let mut parts = Vec::new();
     // the one-off jumps, spread out
     let st = steps(tail, head);
-    let normal = median(&st).max(0.5);
+    let normal = median(&st).max(LEAST_DRAWN);
     let ntail = tail.len() - 1;
     let big: Vec<(usize, f64)> = st
         .iter()
@@ -466,7 +510,7 @@ pub fn fix_frames(
         && let (Some(mut tail), Some(head)) = (frames(kept, nf - nt..nf), frames(kept, 0..nh))
         && let Some(note) = join_loop_picture_at(&mut tail, &head, fps)
     {
-        let r = loop_picture_at(&tail, &head, fps);
+        let r = loop_picture_at(&tail, &head, fps, LEAST_DRAWN);
         for (j, img) in tail.into_iter().enumerate() {
             put(kept, &mut changed, nf - nt + j, img);
         }
@@ -640,10 +684,15 @@ fn worst(flashes: &[usize], fps: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use bf_picture::ring::FrameReport;
+    use bf_picture::ui::DrawLog;
+    use bf_sound::heard;
+
     use super::*;
-    use crate::checks::band;
     use crate::checks::flash;
-    use crate::checks::{levels, loop_picture};
+    use crate::checks::{band, band_of, check_frames, levels, loop_picture};
 
     fn plain(v: u8) -> Rgb8 {
         Rgb8::filled(8, 8, &[v, v, v])
@@ -681,6 +730,29 @@ mod tests {
         let note = join_loop_picture(&mut tail, &head).expect("a fix");
         let r = loop_picture(&tail, &head);
         assert!(r.pass, "{} / {note}", r.summary);
+    }
+
+    /// The frames given to the encoder are held to the kit's half a level: 2 levels over the loop of an ending that
+    /// stands still are a jump there and are joined, though the finished file's check would take them for the encoder's
+    /// noise.
+    #[test]
+    fn a_small_step_of_a_still_ending_is_joined_before_the_encoder() {
+        for fps in [30, 60] {
+            let nf = 61 * fps;
+            let draw = |f: usize| (plain(if f < nf / 2 { 100 } else { 102 }), DrawLog::new());
+            let (frames, ()) = check_frames(&draw, nf, fps as u32, 2, &AtomicBool::new(false), || Some(())).unwrap();
+            let mut results = vec![frames.loop_picture];
+            assert!(!results[0].pass, "at {fps}: {}", results[0].summary);
+            let mut kept: Kept = ((0..fps).chain(nf - 5 * fps..nf))
+                .map(|f| (f, (draw(f).0, FrameReport::default())))
+                .collect();
+            let (fixes, changed) = fix_frames(&mut results, &mut kept, nf, fps);
+            assert!(results[0].pass && fixes.len() == 1, "at {fps}: {}", results[0].summary);
+            assert!(
+                !changed.is_empty() && changed.keys().all(|&f| f >= nf - fps),
+                "at {fps}"
+            );
+        }
     }
 
     #[test]
@@ -792,6 +864,82 @@ mod tests {
             "{note}"
         );
         assert!(st.stems["drums"] != drums);
+    }
+
+    /// The fixes ask whether to stop before each of their steps and all through a band check, and the look that says
+    /// yes is the last one: nothing goes on after it, and nothing comes of what was done. Told so before the first band
+    /// check is done they have not touched the soundtrack; never told so they are [`fix_sound`]'s.
+    #[test]
+    fn the_fixes_end_at_the_look_that_says_stop() {
+        let rec = bf_core::recording::Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec"))
+            .unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let ff = bf_core::fightfile::FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let show = Show::new(&rec, &ff).unwrap();
+        // to a second after FIGHT!, the trombone 20 dB under the music there
+        let n = ((show.grid.t_fight + 1.0) * SRF) as usize;
+        let mut stems = std::collections::BTreeMap::new();
+        stems.insert("flute".to_string(), tone(n, 1000.0, 0.2));
+        stems.insert("trombone".to_string(), tone(n, 400.0, 0.01));
+        stems.insert("drums".to_string(), tone(n, 500.0, 0.1));
+        let master = (0..n)
+            .map(|i| [stems.values().map(|s| s[i][0]).sum::<f64>(); 2])
+            .collect();
+        let st = Soundtrack { master, stems };
+        // whether `work` came to its end when its `last`th look says stop, and how many looks it took
+        let looks = |last: usize, work: &mut dyn FnMut(&dyn Fn() -> bool) -> bool| -> (bool, usize) {
+            let asked = std::cell::Cell::new(0);
+            let done = work(&|| {
+                asked.set(asked.get() + 1);
+                asked.get() >= last
+            });
+            (done, asked.get())
+        };
+        for composed in [false, true] {
+            let plan = BandPlan {
+                sounds: [
+                    ("flute".to_string(), (600.0, 3200.0)),
+                    ("trombone".to_string(), (70.0, 700.0)),
+                ],
+                bed_buses: vec!["drums".to_string()],
+                composed,
+                floor: 0.0,
+            };
+            // a band check is asked about before it starts and before each of its two fighters' five sections; under
+            // Classic also before each fighter, since all buses go through a filter for each
+            let (done, check) = looks(usize::MAX, &mut |stop| band_of_until(&st, &show, &plan, stop).is_some());
+            let least = 1 + 2 * 5 + if composed { 0 } else { 2 };
+            assert!(
+                done && check >= least,
+                "composed {composed}: {check} looks in a band check"
+            );
+            // the lift's band checks, one before it and one after each of its rounds
+            let (_, lift) = looks(usize::MAX, &mut |stop| {
+                lift_fighters_until(&mut st.clone(), &show, &plan, stop).is_some()
+            });
+            assert!(lift >= 2 * check, "composed {composed}: {lift} looks in a lift");
+
+            let (mut fixed, mut fixes) = (st.clone(), None);
+            let (_, all) = looks(usize::MAX, &mut |stop| {
+                fixes = fix_sound_until(&mut fixed, &show, &plan, stop);
+                fixes.is_some()
+            });
+            let mut plain = st.clone();
+            assert_eq!(fixes, Some(fix_sound(&mut plain, &show, &plan)), "composed {composed}");
+            assert!(fixed == plain, "composed {composed}: asking changed the sound");
+            // then two rounds of the other fixes, the second of which finds nothing, and the loudness, measured before
+            // it is set and after, with two looks each time
+            let least = lift + 2 + if composed { 4 } else { 0 };
+            assert!(all >= least, "composed {composed}: {all} looks, {least} at the least");
+            for last in [1, check, check + 1, lift + 1, lift + 2, all] {
+                let told = looks(last, &mut |stop| {
+                    fixed = st.clone();
+                    fix_sound_until(&mut fixed, &show, &plan, stop).is_some()
+                });
+                assert_eq!(told, (false, last), "composed {composed}: it went on");
+                assert_eq!(fixed == st, last <= check, "composed {composed}: after look {last}");
+            }
+        }
     }
 
     /// The loudness comes last and scales the step from the end of the sound to its start with it: one that was just
@@ -1055,5 +1203,49 @@ mod tests {
         let mut again = x.clone();
         assert!(join_loop_audio(&mut again).is_none());
         assert_eq!(again, x);
+    }
+
+    /// A Bar Fight starts with a hit and may end on a thin high note. Raised to the hit's level, that note stands far
+    /// higher between its samples than in them: the joint must not leave it over the true peak's bar, nor move the
+    /// loudness.
+    #[test]
+    fn a_bar_fights_joint_stays_under_the_true_peak() {
+        let n = 48_000 * 8;
+        let mut x: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * i as f64;
+                let v = if i < 4_800 {
+                    0.8 * dmath::tanh(4.0 * dmath::sin(turn * 220.0 / SRF))
+                } else if i < n - 14_400 {
+                    0.2 * dmath::sin(turn * 220.0 / SRF)
+                } else {
+                    // (between two samples every time it is at its highest)
+                    0.1 * dmath::sin(turn / 4.0 + std::f64::consts::FRAC_PI_4)
+                };
+                [v, v]
+            })
+            .collect();
+        loud::to_target(&mut x, &mut [], loud::TARGET, loud::PEAK);
+        let mut st = Soundtrack {
+            stems: [("own".to_string(), x.clone())].into(),
+            master: x,
+        };
+        let peak = |x: &[[f64; 2]]| heard::db(heard::true_peak(x));
+        assert!(!loop_audio(&as_wav16(&st.master)).pass);
+        assert!(peak(&st.master) <= loud::PEAK);
+        let fixes = fix_bar_sound(&mut st);
+        assert_eq!(fixes.iter().map(|f| f.name).collect::<Vec<_>>(), ["loop_audio"]);
+        let r = loop_audio(&as_wav16(&st.master));
+        assert!(r.pass, "{}", r.summary);
+        assert!(peak(&st.master) <= loud::PEAK, "{:.2} dB", peak(&st.master));
+        let lufs = heard::integrated(&st.master);
+        assert!((lufs - loud::TARGET).abs() <= loud::WITHIN, "{lufs:.2} LUFS");
+        // the stems go with it
+        let (a, b) = (st.master[3 * 48_000 + 7][0], st.stems["own"][3 * 48_000 + 7][0]);
+        assert!((a - b).abs() < 1e-9, "{a} against {b}");
+        // a soundtrack that passes is left alone
+        let before = st.clone();
+        assert!(fix_bar_sound(&mut st).is_empty());
+        assert_eq!(st.master, before.master);
     }
 }

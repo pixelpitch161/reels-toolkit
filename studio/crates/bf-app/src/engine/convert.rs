@@ -10,7 +10,7 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{Captions, FightFile, Music, REWORK};
+use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, REWORK};
 use bf_sound::music::Style;
 
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
@@ -159,8 +159,13 @@ pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
     }
 }
 
-/// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music.
+/// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music. Everything the
+/// engine makes of a draft (its card, balance, search, take, pictures and job) starts here, so here the draft's game is
+/// asked first whether it has moves for the two ([`no_moves`]).
 pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
+    if let Some(problem) = no_moves(draft.game, &draft.fighters) {
+        return Err(Unusable::Other(problem));
+    }
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     let (mut ff, from_file) = base_and_origin(draft)?;
     // Opened from its file and then the corners changed over: what the file has for each side goes along.
@@ -181,6 +186,13 @@ pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
     // from its file. It only changes the picture.
     ff.picture.venue = draft.venue.clone();
     ff.picture.venue_mood = draft.venue_mood.clone();
+    // The game (Bar Fight, 2026-12-17). A boxing file always carries the default Bar Fight settings (ruling R10); the
+    // draft keeps its own for a flip back.
+    ff.game = draft.game;
+    ff.bar = match draft.game {
+        Game::Boxing => BarSettings::DEFAULT,
+        Game::BarFight => draft.bar,
+    };
     let written = written_parts(&ff, &draft.fighters);
     ff.fighters = vec![left.to_string(), right.to_string()];
     ff.handicap = draft.handicap.to_vec();
@@ -338,8 +350,8 @@ fn unusable(e: &dyn std::fmt::Display) -> Unusable {
 }
 
 /// The fight file of a draft: the file it was opened from (or, for a new match-up, the pair's written fight) with
-/// the draft's fighters in its order, handicap, tempo, the pair's rules, seed, theme, chord loop, who plays bass,
-/// music seed, captions and this app's version, checked against what this app has.
+/// the draft's game (and a Bar Fight's settings), fighters in its order, handicap, tempo, the pair's rules, seed,
+/// theme, chord loop, who plays bass, music seed, captions and this app's version, checked against what this app has.
 ///
 /// # Errors
 /// Why the draft cannot be a fight, as a sentence for the screen ("This fight cannot be used: The left fighter's
@@ -364,10 +376,26 @@ pub(crate) fn no_music_problem(fighters: &[String; 2]) -> String {
     )
 }
 
-/// The draft of a fight file read from `toml`: its fighters, theme, tempo as bars, handicap, seed, chord loop (its
-/// place among the theme's loops; one past the last when it is none of them, so the file's own loop is kept), who
-/// plays bass, music seed and captions; the captions count as the owner's own, and the text is kept as the draft's
-/// base.
+/// Why `fighters` cannot fight in `game` when it has no moves for one of them ([`bf_content::without_moves`]): the first
+/// such fighter in [`wording::no_moves`]'s sentence. A name the roster lacks is not that: it has words of its own.
+pub(crate) fn no_moves(game: Game, fighters: &[String]) -> Option<String> {
+    bf_content::without_moves(game, fighters).map(|name| wording::no_moves(game, name))
+}
+
+/// Why a fight file cannot be played as a Bar Fight, as the screen says it: a fighter with no Bar Fight kit by its name
+/// as shown, with the two ways out; anything else in `bf_barfight`'s own words, as a sentence.
+pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
+    match e {
+        bf_barfight::BarError::NoKit(name) => wording::no_moves(Game::BarFight, name),
+        other => plain(other),
+    }
+}
+
+/// The draft of a fight file read from `toml`: its game and a Bar Fight's settings, fighters, theme, tempo as bars
+/// (as the game plays it: a Bar Fight is never 25 bars), handicap, seed, chord loop (its place among the theme's loops;
+/// one past the last when it is none of them, so the file's own loop is kept), who plays bass, music seed and captions;
+/// the captions count as the owner's own (a Bar Fight's only where they differ from those the app drafts for its pair),
+/// and the text is kept as the draft's base.
 pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
     let name = |i: usize| ff.fighters.get(i).cloned().unwrap_or_default();
     let fighters = [name(0), name(1)];
@@ -383,16 +411,24 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
     let bass = fighters
         .iter()
         .position(|f| ff.music.roles.get(f).is_some_and(|r| r == BASS_ROLE));
+    let bars = u32::try_from(ff.grid().n_bars).unwrap_or(u32::MAX);
     Draft {
+        game: ff.game,
+        bar: ff.bar,
         theme: ff.music.theme.clone(),
-        bars: u32::try_from(ff.grid().n_bars).unwrap_or(u32::MAX),
+        bars: match ff.game {
+            Game::Boxing => bars,
+            // the bar count bf-barfight plays the file's tempo at
+            Game::BarFight => bf_barfight::time::fit_bars(bars, ff.tempo_bpm),
+        },
         handicap: [handicap(0), handicap(1)],
         seed: ff.seed,
         chord_loop,
         bass,
         music_seed: ff.music.music_seed,
         captions: caption_texts(&ff.captions),
-        captions_edited: true,
+        captions_edited: ff.game == Game::Boxing
+            || ff.captions != bf_content::draft_captions_in(&fighters[0], &fighters[1], ff.game),
         request: ff.picture.opening.as_ref().map_or_else(Request::default, |o| Request {
             by: o.requested_by.join(", "),
             comment: o.comment.clone(),
@@ -600,6 +636,11 @@ fn field_name(path: &str) -> Option<String> {
         // Its complaints name the format themselves.
         ("format", None) => named(""),
         ("arena", None) => named("the arena"),
+        ("game", None) => named("the game"),
+        ("bar_fight", None) => named("the Bar Fight settings"),
+        ("bar_fight.balls", None) => named("the team size"),
+        ("bar_fight.cover", None) => named("the page's cover"),
+        ("bar_fight.mix", None) => named("the cover's mix"),
         ("dmg_scale", None) => named("the damage scale"),
         ("tempo_bpm", None) => named("the tempo"),
         ("seed", None) => named("the seed"),
@@ -1069,6 +1110,26 @@ mod tests {
                 "line 3: expected a table",
                 "Line 3 of the fight file: expected a table.",
             ),
+            (
+                "This fight cannot be used: bar_fight.balls: must be from 1 to 4 balls a side, found 7",
+                "This fight cannot be used: The team size must be from 1 to 4 balls a side, found 7.",
+            ),
+            (
+                "bar_fight.cover: must be from 0 to 1, found 1.5",
+                "The page's cover must be from 0 to 1, found 1.5.",
+            ),
+            (
+                "bar_fight.mix: must be from 0 to 1, found -0.5",
+                "The cover's mix must be from 0 to 1, found -0.5.",
+            ),
+            (
+                "bar_fight: needs game = \"bar_fight\" beside it (only a Bar Fight has these settings)",
+                "The Bar Fight settings: needs game = \"bar_fight\" beside it (only a Bar Fight has these settings).",
+            ),
+            (
+                "game: must be one of boxing, bar_fight, found \"golf\"",
+                "The game must be one of boxing, bar_fight, found \"golf\".",
+            ),
         ];
         for (engine, screen) in cases {
             assert_eq!(plain(&engine), screen);
@@ -1212,6 +1273,7 @@ mod tests {
                 rematch_text: true,
                 intro: Default::default(),
                 number_size: 100,
+                bar: Default::default(),
             },
             crate::model::queue::Queue::new(),
             Vec::new(),
@@ -1548,5 +1610,206 @@ mod tests {
         own.picture.middle = Some(("AGAIN".to_string(), bf_core::fightfile::Middle::Divider));
         dress_card(&mut own, None, true);
         assert_eq!(own.picture.middle.as_ref().map(|(w, _)| w.as_str()), Some("AGAIN"));
+    }
+
+    /// `tests/compat`: the files earlier versions of the app saved, frozen (`tests/compat.rs`).
+    fn compat() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compat")
+    }
+
+    /// The render queue `version` saved (`tests/compat/<version>/queue.json`), read from a copy as the app reads its
+    /// own.
+    fn saved_queue(version: &str) -> crate::model::queue::Queue {
+        let temp = crate::store::TempRoot::new(&format!("saved queue {version}"));
+        let path = temp.0.join("queue.json");
+        std::fs::copy(compat().join(version).join("queue.json"), &path).expect("a copy of the queue");
+        crate::store::queue_file::load_queue(&path).0
+    }
+
+    /// Asserts that `ff` is a boxing fight and that its text is one as every fight before Bar Fight was written: no
+    /// `game` key and no `[bar_fight]` table.
+    #[track_caller]
+    fn assert_boxing(ff: &FightFile) {
+        assert_eq!((ff.game, ff.bar), (Game::Boxing, BarSettings::DEFAULT));
+        let text = ff.to_toml();
+        let table: toml::Table = text.parse().expect("TOML");
+        assert!(
+            !table.contains_key("game") && !table.contains_key("bar_fight"),
+            "{text}"
+        );
+    }
+
+    /// A Bar Fight draft becomes a Bar Fight file with its balls a side, cover and mix, and the file opens as the
+    /// same draft. The draft keeps its settings in its own TOML (the autopilot book's) and while it is a boxing draft,
+    /// whose file carries the defaults (ruling R10), so flipping back to Bar Fight brings them back. Settings no Bar
+    /// Fight has are refused in words.
+    #[test]
+    fn draft_round_trip_bar_fight() {
+        let bar = BarSettings {
+            balls: 2,
+            cover: 0.25,
+            mix: 0.75,
+        };
+        let mut d = starting_draft();
+        d.seed = Some(7);
+        d.game = Game::BarFight;
+        d.bar = bar;
+        let ff = fight_file(&d).expect("a Bar Fight file");
+        assert_eq!((ff.game, ff.bar), (Game::BarFight, bar));
+        let text = ff.to_toml();
+        let table: toml::Table = text.parse().expect("TOML");
+        assert_eq!(table.get("game").and_then(toml::Value::as_str), Some("bar_fight"));
+        assert!(table.contains_key("bar_fight"), "{text}");
+        let opened = draft_of(&FightFile::parse(&text).expect("read back"), &text);
+        assert_eq!((opened.game, opened.bar, opened.bars), (Game::BarFight, bar, d.bars));
+        assert_eq!(fight_file(&opened).expect("written again").to_toml(), text);
+        let saved = toml::to_string(&d).expect("a saved draft");
+        assert_eq!(toml::from_str::<Draft>(&saved).expect("read back"), d);
+
+        let boxing = Draft {
+            game: Game::Boxing,
+            ..d.clone()
+        };
+        assert_boxing(&fight_file(&boxing).expect("a boxing file"));
+        let saved = toml::to_string(&boxing).expect("a saved boxing draft");
+        let reread = toml::from_str::<Draft>(&saved).expect("read back");
+        assert_eq!((reread.game, reread.bar), (Game::Boxing, bar));
+        let back = Draft {
+            game: Game::BarFight,
+            ..reread
+        };
+        assert_eq!(fight_file(&back).expect("Bar Fight again").bar, bar);
+
+        let wrong = Draft {
+            bar: BarSettings { balls: 7, ..bar },
+            ..d.clone()
+        };
+        assert_eq!(
+            fight_file(&wrong).unwrap_err(),
+            "This fight cannot be used: The team size must be from 1 to 4 balls a side, found 7."
+        );
+        let wrong = Draft {
+            bar: BarSettings { cover: 1.5, ..bar },
+            ..d
+        };
+        assert_eq!(
+            fight_file(&wrong).unwrap_err(),
+            "This fight cannot be used: The page's cover must be from 0 to 1, found 1.5."
+        );
+    }
+
+    /// What was saved before Bar Fight loads as Boxing with the default settings and converts to boxing files: the
+    /// autopilot book as 1.28.0 saved it (`tests/compat/autopilot-1.28.0.toml`, the autopilot store tests' book: two
+    /// of its run's three pairs hold a draft), which is also written back byte for byte, and every job in every saved
+    /// version's queue (`tests/compat/<version>/queue.json`).
+    #[test]
+    fn old_drafts_load_as_boxing() {
+        use sha2::Digest as _;
+        let saved = std::fs::read(compat().join("autopilot-1.28.0.toml")).expect("the 1.28.0 autopilot book");
+        let sum: String = sha2::Sha256::digest(&saved)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            sum, "fad121ee20dad2e4878c4c91488c0882f103be4b92c52ca895341dbf04928e8e",
+            "the frozen book was changed"
+        );
+        let temp = crate::store::TempRoot::new("old_drafts_load_as_boxing");
+        let path = temp.0.join("autopilot.toml");
+        std::fs::write(&path, &saved).expect("a copy of the book");
+        let (book, notice) = crate::store::autopilot::load_autopilot(&path);
+        assert_eq!(notice, None);
+        let drafts: Vec<&Draft> = book
+            .run
+            .iter()
+            .flat_map(|run| &run.pairs)
+            .filter_map(|pair| pair.draft.as_ref())
+            .collect();
+        assert_eq!(drafts.len(), 2);
+        for d in drafts {
+            assert_eq!((d.game, d.bar), (Game::Boxing, BarSettings::DEFAULT));
+            assert_boxing(&fight_file(d).expect("a boxing fight"));
+        }
+        crate::store::autopilot::save_autopilot(&path, &book).expect("saved");
+        let (again, saved) = (
+            std::fs::read_to_string(&path).expect("the book again"),
+            String::from_utf8(saved).expect("text"),
+        );
+        for (n, (line, was)) in again.lines().zip(saved.lines()).enumerate() {
+            assert_eq!(line, was, "line {} of the book written back", n + 1);
+        }
+        assert!(again == saved, "written back byte for byte");
+
+        let mut versions = 0;
+        for entry in std::fs::read_dir(compat()).expect("tests/compat") {
+            let entry = entry.expect("an entry");
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            let version = entry.file_name().to_string_lossy().into_owned();
+            let queue = saved_queue(&version);
+            assert!(!queue.jobs.is_empty(), "{version}");
+            for job in &queue.jobs {
+                let text = &job.spec.fight_toml;
+                let ff = FightFile::parse(text).unwrap_or_else(|e| panic!("{version}: {e}"));
+                assert_eq!((ff.game, ff.bar), (Game::Boxing, BarSettings::DEFAULT), "{version}");
+                let d = draft_of(&ff, text);
+                assert_eq!((d.game, d.bar), (Game::Boxing, BarSettings::DEFAULT), "{version}");
+                assert_boxing(&fight_file(&d).unwrap_or_else(|e| panic!("{version}, job {}: {e}", job.id)));
+            }
+            versions += 1;
+        }
+        assert!(versions >= 24, "{versions}");
+    }
+
+    /// A fight file 1.28.0 wrote as today's version writes the same fight: with its own version stamp.
+    fn written_today(text: &str) -> String {
+        let stamp = |version: &str| format!("app_version = \"{version}\"");
+        text.replace(&stamp("1.28.0"), &stamp(env!("CARGO_PKG_VERSION")))
+    }
+
+    /// The new fight of the starting pair 1.28.0 queued, as today's version starts it: with its own version stamp, and
+    /// both fighters in the newest form they have by now (1.28.0's Trombone was in its first).
+    fn begun_today(text: &str) -> String {
+        use bf_sim::brain::starter::latest_form;
+        assert!(text.contains("\nforms = [2, 1]\n"), "{text}");
+        let forms = format!("forms = [{}, {}]", latest_form("FLUTE"), latest_form("TROMBONE"));
+        written_today(text).replace("forms = [2, 1]", &forms)
+    }
+
+    /// A boxing draft converts to the fight file the app wrote before Bar Fight, byte for byte but for the version
+    /// stamp, whatever Bar Fight settings the draft keeps (ruling R10): the two fights 1.28.0 queued (a new match-up
+    /// of the starting pair at an even handicap, `tests/compat.rs`), and 1.28.0's fight file opened and written again.
+    #[test]
+    fn boxing_file_unchanged() {
+        let queue = saved_queue("1.28.0");
+        assert_eq!(queue.jobs.len(), 2);
+        let kept = BarSettings {
+            balls: 1,
+            cover: 0.0,
+            mix: 1.0,
+        };
+        for job in &queue.jobs {
+            let text = &job.spec.fight_toml;
+            let queued = FightFile::parse(text).expect("a 1.28.0 fight");
+            for bar in [BarSettings::DEFAULT, kept] {
+                let d = Draft {
+                    handicap: [1.0, 1.0],
+                    seed: Some(job.spec.seed),
+                    captions: caption_texts(&queued.captions),
+                    bar,
+                    ..starting_draft()
+                };
+                let ff = fight_file(&d).expect("a boxing fight");
+                assert_boxing(&ff);
+                assert_eq!(ff.to_toml(), begun_today(text), "seed {}", job.spec.seed);
+            }
+        }
+        let text = std::fs::read_to_string(compat().join("1.28.0").join("fight.toml")).expect("1.28.0's fight file");
+        let d = draft_of(&FightFile::parse(&text).expect("a 1.28.0 fight"), &text);
+        assert_eq!((d.game, d.bar), (Game::Boxing, BarSettings::DEFAULT));
+        let again = fight_file(&d).expect("written again");
+        assert_boxing(&again);
+        assert_eq!(again.to_toml(), written_today(&text));
     }
 }

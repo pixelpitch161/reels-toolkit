@@ -4,10 +4,14 @@
 //! (made before the desk, or before its render finished) takes a Library folder of the same title and seed that no
 //! other row claims. A Library folder no row claims becomes a row of its own with no id: ticking it Uploaded records
 //! it in the history from its fight file (`LibraryEntry::fight`). The 27 episodes from before the app stay as rows.
+//! Each row knows its game (Mode): a row that names none is boxing.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use bf_core::fightfile::Game;
+
+use crate::model::draft::game_name;
 use crate::model::history::History;
 use crate::model::library::LibraryEntry;
 use crate::wording;
@@ -21,6 +25,8 @@ pub struct EpisodeRow {
     pub fighters: [String; 2],
     /// "Flute vs Tuba".
     pub title: String,
+    /// The game it was made in (the Mode column).
+    pub game: Game,
     /// The winner's roster name.
     pub winner: Option<String>,
     /// The winner's shown HP left at the K.O.
@@ -124,6 +130,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             id: Some(f.id),
             fighters: f.fighters.clone(),
             title,
+            game: f.game(),
             winner: f.winner.clone(),
             winner_hp: video.and_then(|v| v.winner_hp),
             seed: f.seed,
@@ -147,6 +154,7 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
             id: None,
             title: e.title.clone(),
             fighters,
+            game: e.fight.as_ref().map_or(Game::Boxing, |f| f.details.game),
             winner: None,
             winner_hp: None,
             seed: e.seed,
@@ -162,9 +170,14 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
     rows
 }
 
+/// The letters of a game's name that the search needs before it takes them for the game: fewer would keep every row of
+/// that game under a fighter's first letters.
+const GAME_LETTERS: usize = 3;
+
 /// Whether `row` matches the search `needle` (any case): a part of a fighter's roster or shown name or of the
-/// title, the seed's digits, or a part of a handle that asked for it (with or without its "@"). An empty search
-/// matches every row.
+/// title, the seed's digits, the game as the Mode column names it ("bar fight", from three letters on, so that "bar"
+/// finds it and "b" does not), a part of the name of a move of a Bar Fight's fighters ("oompah"), or a part of a handle
+/// that asked for it (with or without its "@"). An empty search matches every row.
 pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
@@ -182,6 +195,16 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
     if row.seed.is_some_and(|s| s.to_string().contains(&needle)) {
         return true;
     }
+    if needle.len() >= GAME_LETTERS && game_name(row.game).to_lowercase().starts_with(&needle) {
+        return true;
+    }
+    if needle.len() >= GAME_LETTERS && row.game == Game::BarFight {
+        let kits = row.fighters.iter().filter_map(|name| bf_barfight::kit::kit(name));
+        let mut moves = kits.flat_map(|kit| kit.specials.iter().map(|s| s.name).chain([kit.attack.name]));
+        if moves.any(|name| name.to_lowercase().contains(&needle)) {
+            return true;
+        }
+    }
     let handles = row
         .id
         .and_then(|id| history.fight(id))
@@ -195,16 +218,17 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
             .any(|h| h.to_lowercase().trim_start_matches('@').contains(bare))
 }
 
-/// The rows under `filter` that match `search`, in order.
+/// The rows under `filter` in `game` (either game when none) that match `search`, in order.
 pub fn listed<'a>(
     rows: &'a [EpisodeRow],
     filter: EpisodeFilter,
+    game: Option<Game>,
     search: &str,
     history: &History,
     now: u64,
 ) -> Vec<&'a EpisodeRow> {
     rows.iter()
-        .filter(|r| filter.keeps(r, now) && matches_search(r, search, history))
+        .filter(|r| filter.keeps(r, now) && game.is_none_or(|g| r.game == g) && matches_search(r, search, history))
         .collect()
 }
 
@@ -245,7 +269,7 @@ mod tests {
         let rows = episodes(&vm.history, &vm.library.entries);
         let h = &vm.history;
         let ids_of = |f: EpisodeFilter, s: &str| -> Vec<Option<u64>> {
-            listed(&rows, f, s, h, NOW).iter().map(|r| r.id).collect()
+            listed(&rows, f, None, s, h, NOW).iter().map(|r| r.id).collect()
         };
         assert_eq!(
             ids_of(EpisodeFilter::NotUploaded, ""),
@@ -258,5 +282,24 @@ mod tests {
         assert_eq!(ids_of(EpisodeFilter::All, "@sample_windy"), [Some(ids.flute_tuba)]);
         assert_eq!(ids_of(EpisodeFilter::All, "windy"), [Some(ids.flute_tuba)]);
         assert!(ids_of(EpisodeFilter::All, "kazoo").is_empty());
+    }
+
+    #[test]
+    fn the_search_knows_the_mode_column() {
+        let (vm, _) = drawers::episodes();
+        let mut rows = episodes(&vm.history, &vm.library.entries);
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.game = if i == 0 { Game::BarFight } else { Game::Boxing };
+        }
+        let found = |s: &str| listed(&rows, EpisodeFilter::All, None, s, &vm.history, NOW).len();
+        assert_eq!(found("bar fight"), 1, "its whole name");
+        assert_eq!(found("Bar"), 3, "its first letters, and the two with a bari sax");
+        assert_eq!(found("boxing"), rows.len() - 1);
+        assert_eq!(found("fight"), 0, "both games are fights: the word finds neither");
+        // a Bar Fight is found by its fighters' moves too, a boxing fight is not
+        let kit = bf_barfight::kit::kit(&rows[0].fighters[0]).expect("its moves");
+        for name in kit.specials.iter().map(|s| s.name).chain([kit.attack.name]) {
+            assert_eq!(found(name), 1, "{name}");
+        }
     }
 }

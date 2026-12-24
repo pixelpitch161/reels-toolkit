@@ -102,6 +102,35 @@ fn out_of_range_names_the_side() {
     }
 }
 
+/// The verdict stands under the half it speaks of, whole, in the panel of the smallest window too.
+#[test]
+fn a_verdict_stands_under_its_half() {
+    let _gpu = gpu();
+    for size in [REF, crate::common::MIN] {
+        for (share, words, left) in [
+            (0.71, "Flute wins too often", true),
+            (0.2, "Trombone wins too often", false),
+        ] {
+            let mut vm = balance::vm();
+            vm.balance.stats.as_mut().expect("numbers").win_share = share;
+            let mut harness = showing(size, vm);
+            harness.run();
+            let bar = (harness.query_all_by_label(WIN_SPLIT).map(|n| n.rect()))
+                .max_by(|a, b| a.width().total_cmp(&b.width()))
+                .expect("the panel's bar");
+            // (the recipe's Balance row has a small one of its own)
+            let at = (harness.query_all_by_label(words).map(|n| n.rect()))
+                .find(|at| at.max.x > bar.min.x)
+                .expect("the panel's verdict");
+            assert!(
+                at.min.x >= bar.min.x - 1.0 && at.max.x <= bar.max.x + 1.0,
+                "{at:?} in {bar:?}"
+            );
+            assert_eq!(at.center().x < bar.center().x, left, "{words}: {at:?} under {bar:?}");
+        }
+    }
+}
+
 #[test]
 fn the_window_bars_are_lighter() {
     let _gpu = gpu();

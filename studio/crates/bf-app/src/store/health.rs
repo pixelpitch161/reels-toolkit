@@ -53,6 +53,7 @@ mod tests {
         HealthBook {
             rows: vec![HealthRow {
                 pair: ["HORN".to_string(), "TROMBONE".to_string()],
+                game: Default::default(),
                 version: "1.25.0".to_string(),
                 handicap: [0.72, 1.0],
                 stats: crate::seam::sample::stats(),

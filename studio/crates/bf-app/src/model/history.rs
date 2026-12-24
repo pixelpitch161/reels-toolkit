@@ -11,11 +11,17 @@
 //! Since the desk (2026-12-13) a row made by a render also keeps its video's facts ([`VideoFacts`]): the arena, the
 //! story, the folder and the request it answered, which the newest render of that fight replaces. Its one uploaded
 //! tick is the only tick there is: To post and Episodes both show it.
+//!
+//! Since Bar Fight a row knows its game ([`FightRecord::game`]; a row that names none is boxing): a Bar Fight is
+//! never the same fight as a boxing one, and a rematch is the same pairing in the same game.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use bf_core::fightfile::{BarSettings, Game};
 use serde::{Deserialize, Serialize};
+
+use crate::model::draft::is_default;
 
 /// One fight made.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -46,6 +52,13 @@ pub struct FightRecord {
 /// What one video holds beyond its fight (theme, tempo and handicap stay in [`FightDetails`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VideoFacts {
+    /// The game it was made in; left out of a boxing video's facts.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game: Game,
+    /// A Bar Fight's page (balls a side, cover, note heads); none for a boxing video and for one made before it was
+    /// kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<BarSettings>,
     /// The arena (a `picture.venue` word).
     pub venue: String,
     /// The Main Event's mood; none in the other arenas.
@@ -103,6 +116,49 @@ pub struct FightDetails {
     pub theme: String,
     /// The fight file's handicap, left then right.
     pub handicap: Vec<f64>,
+    /// The fight file's game; left out of a boxing fight's details (a fight kept before the game was is boxing).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub game: Game,
+}
+
+impl FightRecord {
+    /// The game it was made in: its details' (else its video's), and boxing for a row that knows neither.
+    pub fn game(&self) -> Game {
+        match (&self.details, &self.video) {
+            (Some(details), _) => details.game,
+            (None, Some(video)) => video.game,
+            (None, None) => Game::Boxing,
+        }
+    }
+
+    /// A Bar Fight's page: its newest video's, and the game's own start for a video made before it was kept. None for
+    /// boxing.
+    pub fn page(&self) -> Option<BarSettings> {
+        (self.game() == Game::BarFight).then(|| {
+            self.video
+                .as_ref()
+                .and_then(|video| video.page)
+                .unwrap_or(BarSettings::DEFAULT)
+        })
+    }
+
+    /// How many of each fighter it had: a Bar Fight's balls a side, and one in boxing.
+    pub fn balls(&self) -> usize {
+        self.page().map_or(1, |page| usize::from(page.balls))
+    }
+
+    /// Whether this row is the fight `fighters` with `seed` and `details` (made again): the same fighters on the
+    /// same sides, the same seed, and the same details where both know them; a row or a fight that knows none is
+    /// that fight in its game (a Bar Fight is never a boxing row).
+    fn is_fight(&self, fighters: &[String; 2], seed: u64, details: Option<&FightDetails>) -> bool {
+        self.fighters == *fighters
+            && self.seed == Some(seed)
+            && match (&self.details, details) {
+                (Some(a), Some(b)) => a == b,
+                (None, Some(b)) => self.game() == b.game,
+                (_, None) => true,
+            }
+    }
 }
 
 /// Every fight made, in the order they were first made.
@@ -134,15 +190,7 @@ impl History {
         winner: Option<String>,
         made: u64,
     ) -> u64 {
-        let same = |row: &FightRecord| {
-            row.fighters == fighters
-                && row.seed == Some(seed)
-                && match (&row.details, &details) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => true,
-                }
-        };
-        if let Some(row) = self.fights.iter_mut().find(|row| same(row)) {
+        if let Some(row) = (self.fights.iter_mut()).find(|row| row.is_fight(&fighters, seed, details.as_ref())) {
             row.made = made;
             row.winner = winner;
             if row.details.is_none() {
@@ -238,8 +286,9 @@ impl History {
     }
 
     /// Whether the fight `fighters` with `seed` and `details` is a rematch: the same pairing (either sides) has a
-    /// fight ticked as uploaded that is not this same fight (a row of the same fighters, sides and seed, and the
-    /// same details where both know them, is this fight made again).
+    /// fight in the same game (`details`' game; boxing when none is known) ticked as uploaded that is not this same
+    /// fight (a row of the same fighters, sides and seed, and the same details where both know them, is this fight
+    /// made again).
     pub fn is_rematch(&self, fighters: &[String; 2], seed: u64, details: Option<&FightDetails>) -> bool {
         self.is_rematch_with(fighters, seed, details, &|_| false)
     }
@@ -257,13 +306,15 @@ impl History {
             let (a, b) = (f[0].as_str(), f[1].as_str());
             if a <= b { [a, b] } else { [b, a] }
         }
+        let game = details.map_or(Game::Boxing, |d| d.game);
         self.counted(Some((fighters, seed, details)), waiting)
-            .any(|row| pair(&row.fighters) == pair(fighters))
+            .any(|row| pair(&row.fighters) == pair(fighters) && row.game() == game)
     }
 
     /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
-    /// record. `this` (fighters, seed, details) is the fight being made, which does not count when it is already a
-    /// row (the same rule as `is_rematch`), so making a video again never changes its own card.
+    /// record. It is the fighter's, not a game's: its boxing fights and its Bar Fights count together. `this`
+    /// (fighters, seed, details) is the fight being made, which does not count when it is already a row (the same rule
+    /// as `is_rematch`), so making a video again never changes its own card.
     pub fn tally(&self, fighter: &str, this: Option<(&[String; 2], u64, Option<&FightDetails>)>) -> [u32; 2] {
         self.tally_with(fighter, this, &|_| false)
     }
@@ -298,14 +349,7 @@ impl History {
         waiting: &'a dyn Fn(&FightRecord) -> bool,
     ) -> impl Iterator<Item = &'a FightRecord> + 'a {
         let same = move |row: &FightRecord| {
-            this.is_some_and(|(fighters, seed, details)| {
-                row.fighters == *fighters
-                    && row.seed == Some(seed)
-                    && match (&row.details, details) {
-                        (Some(a), Some(b)) => a == b,
-                        _ => true,
-                    }
-            })
+            this.is_some_and(|(fighters, seed, details)| row.is_fight(fighters, seed, details))
         };
         // rows are kept in the order they were first made, so "before this" is "earlier in the list"
         let at = self.fights.iter().position(&same).unwrap_or(self.fights.len());
@@ -316,11 +360,12 @@ impl History {
             .map(|(_, row)| row)
     }
 
-    /// Whether the pairing `fighters` (either sides) has any fight ticked as uploaded: the preview card's rematch,
-    /// before a seed is chosen.
-    pub fn has_uploaded(&self, fighters: &[String; 2]) -> bool {
+    /// Whether the pairing `fighters` (either sides) has any fight in `game` ticked as uploaded: the preview card's
+    /// rematch, before a seed is chosen (a rematch is the same pair in the same game).
+    pub fn has_uploaded(&self, fighters: &[String; 2], game: Game) -> bool {
         self.fights.iter().any(|row| {
             row.uploaded
+                && row.game() == game
                 && (row.fighters == *fighters || (row.fighters[0] == fighters[1] && row.fighters[1] == fighters[0]))
         })
     }
@@ -351,6 +396,8 @@ mod tests {
     /// A video's facts in `venue`; the handle is an invented sample.
     fn facts(venue: &str, mood: Option<&str>) -> VideoFacts {
         VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: venue.to_string(),
             mood: mood.map(str::to_string),
             folder: Some(std::path::PathBuf::from("Videos").join("Flute vs Tuba 3")),
@@ -405,6 +452,7 @@ mod tests {
         let mut h = History::default();
         let details = || {
             Some(FightDetails {
+                game: bf_core::fightfile::Game::Boxing,
                 tempo_bpm: 120.0,
                 theme: "big_top".to_string(),
                 handicap: vec![1.0, 0.42],
@@ -508,6 +556,7 @@ mod tests {
 
     fn details(bpm: f64, theme: &str, handicap: [f64; 2]) -> Option<FightDetails> {
         Some(FightDetails {
+            game: bf_core::fightfile::Game::Boxing,
             tempo_bpm: bpm,
             theme: theme.to_string(),
             handicap: handicap.to_vec(),
@@ -702,6 +751,32 @@ mod tests {
         );
     }
 
+    /// A record is the fighter's, over both games: a batch's earlier videos count whichever game they are, as the
+    /// uploaded ones do. REMATCH still needs a video of the same game.
+    #[test]
+    fn a_batch_of_both_games_is_one_record() {
+        let in_game = |game: Game| FightDetails {
+            game,
+            ..details(120.0, "big_top", [1.0, 1.0]).unwrap()
+        };
+        let (boxing, bar) = (in_game(Game::Boxing), in_game(Game::BarFight));
+        let names = pair("FLUTE", "TROMBONE");
+        let mut h = History::default();
+        h.record_with(names.clone(), 7, Some(boxing.clone()), Some("FLUTE".to_string()), 100);
+        h.record_with(names.clone(), 7, Some(bar.clone()), Some("TROMBONE".to_string()), 200);
+        let to_post = |_: &FightRecord| true;
+        assert_eq!(h.tally_with("FLUTE", None, &to_post), [1, 1]);
+        // the Bar Fight of the boxing fight's seed is another fight: it counts that one, never itself
+        assert_eq!(h.tally_with("FLUTE", Some((&names, 7, Some(&bar))), &to_post), [1, 0]);
+        assert_eq!(
+            h.tally_with("FLUTE", Some((&names, 7, Some(&boxing))), &to_post),
+            [0, 0]
+        );
+        // a boxing video of the pair makes no Bar Fight a rematch; an earlier Bar Fight does
+        assert!(!h.is_rematch_with(&names, 7, Some(&bar), &to_post));
+        assert!(h.is_rematch_with(&names, 9, Some(&bar), &to_post));
+    }
+
     #[test]
     fn a_rematch_is_another_uploaded_fight_of_the_pairing() {
         let names = |a: &str, b: &str| [a.to_string(), b.to_string()];
@@ -719,5 +794,53 @@ mod tests {
             "the same fight again"
         );
         assert!(!h.is_rematch(&names("FLUTE", "TUBA"), 9, None), "another pairing");
+    }
+
+    #[test]
+    fn rematch_same_game() {
+        use bf_core::fightfile::Game;
+        let in_game = |game: Game| FightDetails {
+            game,
+            ..details(120.0, "big_top", [1.0, 1.0]).unwrap()
+        };
+        let (boxing, bar) = (in_game(Game::Boxing), in_game(Game::BarFight));
+        let mut h = History::default();
+        let flute = pair("FLUTE", "TROMBONE");
+        let swapped = pair("TROMBONE", "FLUTE");
+        let id = h.record_with(flute.clone(), 7, Some(boxing.clone()), Some("FLUTE".to_string()), 100);
+        h.set_uploaded(id, true);
+        // A boxing video of the pair: a boxing fight of it is a rematch, a Bar Fight is not.
+        assert!(h.is_rematch(&swapped, 9, Some(&boxing)));
+        assert!(!h.is_rematch(&swapped, 9, Some(&bar)));
+        assert!(h.has_uploaded(&flute, Game::Boxing));
+        assert!(!h.has_uploaded(&swapped, Game::BarFight));
+        // The same seed as a Bar Fight is another fight, with its own row.
+        let bar_id = h.record_with(flute.clone(), 7, Some(bar.clone()), Some("TROMBONE".to_string()), 200);
+        assert_ne!(bar_id, id);
+        assert_eq!(h.fight(bar_id).map(FightRecord::game), Some(Game::BarFight));
+        assert!(!h.is_rematch(&flute, 9, Some(&bar)), "not uploaded yet");
+        h.set_uploaded(bar_id, true);
+        assert!(h.is_rematch(&swapped, 9, Some(&bar)));
+        assert!(!h.is_rematch(&flute, 7, Some(&bar)), "the same fight again");
+        assert!(h.has_uploaded(&swapped, Game::BarFight));
+        // A row made before the details were kept is boxing: a Bar Fight is never taken as it.
+        let old = h.record(pair("OBOE", "BASSOON"), 5, None, 50);
+        h.set_uploaded(old, true);
+        assert_eq!(h.fight(old).map(FightRecord::game), Some(Game::Boxing));
+        let new = h.record_with(pair("OBOE", "BASSOON"), 5, Some(bar.clone()), None, 300);
+        assert_ne!(new, old, "a Bar Fight of the old row's seed is a new row");
+        assert!(
+            !h.is_rematch(&pair("OBOE", "BASSOON"), 5, Some(&boxing)),
+            "the old row is that fight"
+        );
+        assert!(
+            !h.is_rematch(&pair("OBOE", "BASSOON"), 6, Some(&bar)),
+            "no uploaded Bar Fight of the pair"
+        );
+        // A boxing record keeps no game key: the history file reads as before.
+        let text = toml::to_string(&h).unwrap();
+        assert_eq!(text.matches("game = \"bar_fight\"").count(), 2, "{text}");
+        assert!(!text.contains("game = \"boxing\""));
+        assert_eq!(toml::from_str::<History>(&text).unwrap(), h);
     }
 }

@@ -6,6 +6,8 @@
 
 use std::path::PathBuf;
 
+use bf_core::fightfile::Game;
+
 use super::{desk, drawers};
 use crate::model::View;
 use crate::model::autopilot::{PairShow, Run, RunPair, Stage, Trust, When, card_key, first_ticked, plan_rows};
@@ -28,6 +30,8 @@ fn show(venue: &str, mood: &str, rematch: bool) -> PairShow {
         theme: "big_top".to_string(),
         bars: 34,
         rematch,
+        game: Game::Boxing,
+        bar: Default::default(),
     }
 }
 
@@ -49,7 +53,7 @@ fn card(vm: &ViewModel, fighters: &[String; 2]) -> crate::model::take::Frame {
 pub fn plan() -> ViewModel {
     let mut vm = desk::vm();
     vm.view = View::Autopilot;
-    let rows = plan_rows(&vm.requests.rows, &vm.history, |r| vm.health_of(r));
+    let rows = plan_rows(&vm.requests.rows, &vm.history, |_| Game::Boxing, |r, _| vm.health_of(r));
     let ticked = first_ticked(&rows, vm.autopilot.book.usual.count);
     let plan = &mut vm.autopilot.plan;
     plan.rows = rows;
@@ -226,6 +230,8 @@ pub fn summary() -> (ViewModel, SummaryIds) {
         vm.history.set_video(
             id,
             VideoFacts {
+                game: p.show.game,
+                page: None,
                 venue: p.show.venue.clone(),
                 mood: (p.show.venue == "main_event").then(|| p.show.mood.clone()),
                 folder: Some(folder.clone()),

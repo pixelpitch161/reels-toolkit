@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use bf_sim::Setup;
 use bf_story::{
     BeatSheet, Candidate, Filters, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, Story, Verdict,
-    fight, rank, search, shortlist,
+    fight, rank, search, search_by, shortlist,
 };
 
 use support::{base, roster, sheet, with_seed};
@@ -69,7 +69,7 @@ fn same_shortlist_for_any_worker_count() {
             );
         }
     }
-    for workers in [7, 8] {
+    for workers in [2, 4, 7, 8] {
         let many = run(&base, &opts(workers));
         assert_eq!(
             seeds(&many),
@@ -266,12 +266,12 @@ fn search_can_be_cancelled() {
     );
     assert_eq!(r.end, SearchEnd::Stopped);
     assert!(r.checked >= 20, "checked {}", r.checked);
-    // Exact: the flag is set while the 20th seed is read, under the search's lock. A fight is started only by a
-    // worker that saw, under that lock, fewer than 4 * 7 seeds between its own and the first unread one; the last
-    // such look was while at most 19 seeds were read, so the fights started are of seeds 1 to 19 + 28 at most.
+    // The flag is set while the 20th seed is read, when the first block of 32 came in. A block is taken only while it is
+    // less than 2 * 7 blocks past the first unread seed, and no seed was read before: the fights started are of these
+    // blocks, and of one more that a worker had looked at just before the flag.
     let fought = fought.load(Ordering::SeqCst);
     assert!(
-        fought <= 19 + 4 * 7,
+        fought <= (2 * 7 + 1) * 32,
         "{fought} fights were started; 20 were checked when it was told to stop"
     );
     assert!(r.checked <= fought);
@@ -416,6 +416,92 @@ fn no_fits_asked_for_is_no_search() {
     assert_eq!((r.end, r.checked), (SearchEnd::OutOfSeeds, 2));
 }
 
+/// `search_by` with boxing's fight as the closure is `search`: the same shortlist, seeds checked, end and progress,
+/// however the search ends.
+#[test]
+fn search_by_matches_search() {
+    let roster = roster();
+    let base = base(&roster);
+    let sheet = sheet(&base);
+    // seed 9's rules are broken in the third set-up: both searches end there, in the same words
+    let setup = |seed, broken: Option<u64>| {
+        let mut setup = with_seed(&base, seed);
+        if broken == Some(seed) {
+            setup.rules.t_max = f64::NAN;
+        }
+        setup
+    };
+    let opts = |from, stop_fits, max_seeds, workers| SearchOpts {
+        from,
+        stop_fits,
+        max_seeds,
+        workers,
+    };
+    for (opts, broken, stopped, end) in [
+        (opts(1, 3, None, 4), None, false, SearchEnd::Full),
+        (opts(5, 200, Some(40), 3), None, false, SearchEnd::OutOfSeeds),
+        (
+            opts(1, usize::MAX, Some(30), 7),
+            Some(9),
+            false,
+            SearchEnd::Failed(String::new()),
+        ),
+        (opts(1, 0, None, 2), None, false, SearchEnd::Full),
+        (opts(1, 5, None, 2), None, true, SearchEnd::Stopped),
+    ] {
+        let heard = std::sync::Mutex::new(Vec::new());
+        let old = search(
+            &|seed| setup(seed, broken),
+            &sheet,
+            &opts,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        let old_heard = std::mem::take(&mut *heard.lock().unwrap());
+        // boxing's fight of a seed, as a game other than boxing hands its own to `search_by`
+        let by = search_by(
+            &|seed| fight(&setup(seed, broken), &sheet).map_err(|e| e.to_string()),
+            &opts,
+            &|p| heard.lock().unwrap().push(p),
+            &AtomicBool::new(stopped),
+        );
+        assert_eq!(by, old, "{opts:?}");
+        assert_eq!(heard.into_inner().unwrap(), old_heard, "{opts:?}");
+        match (&end, &old.end) {
+            (SearchEnd::Failed(_), SearchEnd::Failed(words)) => assert!(words.starts_with("seed 9: "), "{words}"),
+            _ => assert_eq!(old.end, end, "{opts:?}"),
+        }
+    }
+}
+
+/// A game's fight must be of the seed it was asked for (the shortlist's order reads its seed): one that comes back as
+/// another seed's ends the search at that seed, in words, as a fight that could not be fought, whatever the workers.
+#[test]
+fn a_fight_of_another_seed_ends_the_search() {
+    for workers in [1, 3] {
+        let opts = SearchOpts {
+            from: 1,
+            stop_fits: 100,
+            max_seeds: Some(20),
+            workers,
+        };
+        let heard = std::sync::Mutex::new(Vec::new());
+        let r = search_by(
+            &|seed| Ok(candidate(if seed == 5 { 6 } else { seed })),
+            &opts,
+            &|p| heard.lock().unwrap().push(p.checked),
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            r.end,
+            SearchEnd::Failed("seed 5: the game gave the fight of seed 6 instead".to_string()),
+            "{workers} workers"
+        );
+        assert_eq!((r.checked, seeds(&r)), (4, vec![1, 2, 3, 4]), "{workers} workers");
+        assert_eq!(heard.into_inner().unwrap(), [1, 2, 3, 4], "{workers} workers");
+    }
+}
+
 // ---- the filters, on candidates built by hand ----
 
 /// A fit: the right fighter wins at 50 s on 20 HP after two lead changes.
@@ -441,6 +527,7 @@ fn candidate(seed: u64) -> Candidate {
             lows: vec![],
             // the right fighter is hit first and trails by 10, then leads; the K.O. leaves it 20 ahead
             lead: vec![(5.0, 10.0), (20.0, -10.0), (41.0, -15.0), (50.0, -20.0)],
+            turns: vec![],
         },
         verdict: Verdict {
             fits: true,
@@ -534,13 +621,19 @@ fn the_close_finish_filter() {
 #[test]
 fn the_ability_filter() {
     let c = candidate(1);
-    let f = |name: &str| Filters {
-        ability: Some(name.to_string()),
+    let f = |moves: &[(usize, &str)]| Filters {
+        ability: Some(moves.iter().map(|&(who, name)| (who, name.to_string())).collect()),
         ..all()
     };
-    assert!(f("SAD TROMBONE").keep(&c));
-    assert!(!f("PICCOLO").keep(&c), "an ability nobody used");
-    assert!(!f("SAD").keep(&c), "the whole name");
+    assert!(f(&[(1, "SAD TROMBONE")]).keep(&c));
+    assert!(!f(&[(0, "PICCOLO")]).keep(&c), "an ability nobody used");
+    assert!(!f(&[(1, "SAD")]).keep(&c), "the whole name");
+    assert!(!f(&[(0, "SAD TROMBONE")]).keep(&c), "the other fighter's");
+    assert!(
+        f(&[(1, "LOOK DOWN"), (1, "SAD TROMBONE")]).keep(&c),
+        "either name of a move"
+    );
+    assert!(!f(&[]).keep(&c), "a move nobody has");
 }
 
 #[test]
@@ -604,7 +697,7 @@ fn filters_add_up() {
         min_lead_changes: Some(2),
         close_finish: false,
         comeback: false,
-        ability: Some("FLUTTER TONGUE".to_string()),
+        ability: Some(vec![(0, "FLUTTER TONGUE".to_string())]),
         show_misfits: false,
     };
     assert!(f.keep(&c));

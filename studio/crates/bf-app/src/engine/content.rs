@@ -1,17 +1,17 @@
 //! What the engine offers, in the interface's terms: the roster with its cards, portraits and pixel-letter names,
-//! the themes, and the description of a match-up (its pair rules, drafted captions, VS title card, or why it cannot
-//! fight).
+//! the themes, and the description of a match-up in its game (its pair rules, drafted captions, title card, or why it
+//! cannot fight).
 
 use std::sync::{Arc, OnceLock};
 
 use bf_content::themes::OptionKind;
 use bf_content::{FighterCard as ContentCard, Section as ContentSection};
-use bf_core::fightfile::{FightFile, OptionValue};
+use bf_core::fightfile::{FightFile, Game, OptionValue};
 use bf_core::roster::FighterCfg;
 
 use super::convert::{self, Unusable};
 use crate::model::Gen;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, GAMES};
 use crate::model::roster::{
     AbilityLine, FighterCard, Home, KitPair, OptionSet, OptionShape, PairMusic, PixelMask, Roster, RosterEntry,
     Section, Sprite, ThemeEntry, ThemeOptionEntry,
@@ -23,13 +23,7 @@ use crate::wording;
 /// The corner card's portrait (ruling M2-R32): a picture this many pixels square, holding the fighter's ball of
 /// this radius, drawn as the VS title card draws its balls.
 const PORTRAIT_SIDE: u32 = 52;
-const PORTRAIT_BALL: f64 = 24.0;
-/// The glow of the title card's ball at rest (`0.25 + 0.5 * flare`, with no flare).
-const PORTRAIT_GLOW: f64 = 0.25;
-/// Fighters whose model, at the portrait's size, reads better turned another way than the title card's view:
-/// (name, yaw, roll, sprite radius). At the roster view the TROMBONE is an edge-on line at 52 px; turned 60 degrees
-/// and rolled 45 its slide and bell both show. A fighter with a close-up of its own (the FLUTE's) keeps it.
-const PORTRAIT_VIEWS: [(&str, f64, f64, u32); 1] = [("TROMBONE", 60.0, 45.0, 22)];
+const PORTRAIT_BALL: u32 = 24;
 
 /// The match-up a new draft starts from.
 const START: [&str; 2] = ["FLUTE", "TROMBONE"];
@@ -62,6 +56,9 @@ fn make_roster() -> Roster {
                 section,
                 color: cfg.color,
                 available: on,
+                moves: (GAMES.into_iter())
+                    .filter(|&game| bf_content::has_moves(game, name))
+                    .collect(),
                 music_feeds_fight: bf_content::music_feeds_fight(name),
                 written: bf_content::composer2::idiom::sheet(name).is_some(),
                 // the pixel name is the name as shown (HORN is drawn FRENCH HORN)
@@ -315,80 +312,35 @@ fn card(cfg: &FighterCfg, c: &ContentCard) -> FighterCard {
     }
 }
 
-/// The fighter's ball with its instrument inside, as the VS title card draws it (`draw_big_ball`, with the same
-/// close-up: the look's own, else the model at its roster view's yaw and roll at 0.8 of the ball's radius, or at
-/// its `PORTRAIT_VIEWS` entry; the
-/// look's glass and the fighter's colour), at rest, on a transparent square of `PORTRAIT_SIDE`. `None` for a
-/// fighter without a model or a view. The fighter wears its newest colour design (`bf_content::designs`), as it
-/// does in a fight made today.
+/// The fighter's ball with its instrument inside, the one drawing of it that a Bar Fight's page shows too
+/// ([`bf_content::FighterBall`]: the VS title card's close-up in the look's glass, its rim in the fighter's colour),
+/// at rest, of radius `PORTRAIT_BALL` on a transparent square of `PORTRAIT_SIDE`. `None` for a fighter without a model
+/// or a view. The fighter wears its newest colour design ([`bf_content::latest_design`]), as it does in a fight made
+/// today.
 fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
-    let mesh = bf_content::worn_mesh(&cfg.name)?;
-    let view: Vec<f64> = cfg
-        .raw
-        .get("view")?
-        .as_array()?
-        .iter()
-        .filter_map(|v| v.as_f64())
-        .collect();
-    let [yaw, _, roll] = view[..] else {
-        return None;
-    };
-    let look = bf_content::worn_look(&cfg.name);
-    let (yaw, roll, r) = PORTRAIT_VIEWS
-        .iter()
-        .find(|(name, ..)| *name == cfg.name)
-        .map_or((yaw, roll, (PORTRAIT_BALL * 0.8) as u32), |&(_, y, rl, r)| (y, rl, r));
-    let closeup = look
-        .title_closeup(r)
-        .unwrap_or_else(|| bf_picture::sprite::render_sprite(&mesh, r, yaw, roll));
-    Some(ball(&closeup, look.glass(), cfg.color))
-}
-
-/// A ball of `PORTRAIT_BALL` on a transparent square of `PORTRAIT_SIDE` with `closeup` inside, its glass `glass`
-/// and its rim `color` (see [`ball_portrait`]).
-fn ball(closeup: &bf_picture::img::Img<u8>, glass: [f64; 3], color: [u8; 3]) -> Sprite {
-    use bf_picture::img::Img as Pic;
+    let ball = bf_content::FighterBall::of(&cfg.name, 0, bf_content::latest_design(&cfg.name)).ok()?;
     let side = PORTRAIT_SIDE as usize;
-    let mut layer: Pic<f64> = Pic::new(side, side, 3);
-    let mut alpha: Pic<f64> = Pic::new(side, side, 1);
-    let centre = (PORTRAIT_SIDE / 2) as i32;
-    bf_picture::title::panels::draw_big_ball(
-        &mut layer,
-        &mut alpha,
-        closeup,
-        glass,
-        f64::from(centre),
-        f64::from(centre),
-        PORTRAIT_BALL,
-        PORTRAIT_GLOW,
-        color.map(f64::from),
-    );
-    let rgba: Vec<u8> = layer
-        .data
-        .chunks(3)
-        .zip(&alpha.data)
-        .flat_map(|(rgb, &a)| {
-            let px = |v: f64| v.clamp(0.0, 255.0).round() as u8;
-            [px(rgb[0]), px(rgb[1]), px(rgb[2]), px(a * 255.0)]
-        })
-        .collect();
-    Sprite {
+    let drawn = ball.draw(PORTRAIT_BALL, side, f64::from(PORTRAIT_SIDE / 2));
+    Some(Sprite {
         w: side,
         h: side,
-        rgba: rgba.into(),
-    }
+        rgba: drawn.data.into(),
+    })
 }
 
-/// What the Match-up screen shows about the draft's fighters, for generation `gen`: the pair rules in words (a rule
-/// this app has no words for is shown by its key), the drafted captions and the VS title card when the two can
-/// fight; otherwise no rules, empty captions, no card and the problem in words ([`cannot_fight`]).
+/// What the Match-up screen shows about the draft's fighters in the draft's game, for generation `gen`: the pair rules
+/// in words (a rule this app has no words for is shown by its key; a Bar Fight has none, as boxing's rules are not
+/// its), the captions drafted for the game and its title card ([`title_card`]) when the two can fight; otherwise no
+/// rules, empty captions, no card and the problem in words ([`cannot_fight`]). A fighter the game has no moves for is
+/// that problem, said first ([`convert::no_moves`]).
 ///
 /// The card is drawn at the tempo of the draft being described, and the interface keeps it until the fighters or
 /// their order change: it is not redrawn on a tempo change (controller ruling M2-R28), since a take's own frames and
-/// the video's cover come from the real fight file. A `title_preview` that fails leaves the card absent on purpose,
-/// with no problem: the fight itself can still be used.
+/// the video's cover come from the real fight file. A card that cannot be drawn is left absent on purpose, with no
+/// problem: the fight itself can still be used.
 ///
-/// Drawing the card takes about 40 ms, so this runs on a thread of its own, never on the coordinator.
+/// Drawing the card takes about 40 ms (a Bar Fight's about 140 ms), so this runs on a thread of its own, never on the
+/// coordinator.
 pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
     describe_as(r#gen, draft, false, &crate::seam::IntroPlan::default())
 }
@@ -404,16 +356,19 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
                 .ok()
                 .map(|base| pair_music(&base, &draft.fighters)),
             r#gen,
-            pair_rules: ff
-                .pair_rules
-                .iter()
-                .filter(|(_, on)| **on != bf_core::event::Value::Bool(false))
-                // the fight rework's switches say how the fight is fought, they are not rules of this match-up
-                .filter(|(key, _)| !matches!(key.as_str(), "rework" | "forms" | "lab"))
-                .map(|(key, _)| bf_content::pair_rule_text(key).map_or_else(|| key.clone(), str::to_string))
-                .collect(),
-            captions: convert::caption_texts(&bf_content::draft_captions(left, right)),
-            title_card: rematch_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
+            pair_rules: match draft.game {
+                Game::Boxing => ff
+                    .pair_rules
+                    .iter()
+                    .filter(|(_, on)| **on != bf_core::event::Value::Bool(false))
+                    // the fight rework's switches say how the fight is fought, they are not rules of this match-up
+                    .filter(|(key, _)| !matches!(key.as_str(), "rework" | "forms" | "lab"))
+                    .map(|(key, _)| bf_content::pair_rule_text(key).map_or_else(|| key.clone(), str::to_string))
+                    .collect(),
+                Game::BarFight => Vec::new(),
+            },
+            captions: convert::caption_texts(&bf_content::draft_captions_in(left, right, draft.game)),
+            title_card: title_card(&convert::with_intro(&ff, intro), rematch).map(|img| Frame {
                 w: img.w as u32,
                 h: img.h as u32,
                 rgb: Arc::from(img.data),
@@ -430,8 +385,26 @@ pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam
     }
 }
 
+/// The seed a Bar Fight's title card is drawn from while no seed is chosen.
+const CARD_SEED: u64 = 1;
+
+/// The title card of `ff` in its game, `None` when it cannot be drawn: boxing's VS card ([`rematch_card`]), or a Bar
+/// Fight's line-up card, its video's cover (frame 0, with both teams, the turn order and VS). A line-up card shows
+/// the turn order the coin toss picked and the stamp's wear, both the seed's, so it is drawn from the match of the
+/// file's seed, or of seed 1 while none is chosen; it has no REMATCH, as a Bar Fight's video has none.
+pub(crate) fn title_card(ff: &FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
+    match ff.game {
+        Game::Boxing => rematch_card(ff, rematch),
+        Game::BarFight => {
+            let m = bf_content::bar_match(ff, ff.seed.unwrap_or(CARD_SEED)).ok()?;
+            let picture = bf_shows::build_bar_picture(Arc::new(m), ff).ok()?;
+            Some(picture.cover_frame())
+        }
+    }
+}
+
 /// The preview card of `ff`, with REMATCH in place of VS when `rematch` and the word fits; else the plain card.
-pub(crate) fn rematch_card(ff: &bf_core::fightfile::FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
+fn rematch_card(ff: &FightFile, rematch: bool) -> Option<bf_picture::Rgb8> {
     if rematch && ff.picture.middle.is_none() {
         let mut re = ff.clone();
         re.picture.middle = Some((
@@ -497,7 +470,16 @@ mod tests {
             let declared = bf_content::fighters::entry(&f.name).is_some_and(|e| e.music_feeds_fight);
             assert_eq!(f.music_feeds_fight, declared, "{}", f.name);
         }
+        // the games with moves for it: the one question's answers (`bf_content::has_moves`), in the Mode row's order
+        for f in &r.fighters {
+            let asked: Vec<Game> = (GAMES.into_iter())
+                .filter(|&game| bf_content::has_moves(game, &f.name))
+                .collect();
+            assert_eq!(f.moves, asked, "{}", f.name);
+            assert!(f.has_moves(Game::Boxing), "{} boxes", f.name);
+        }
         let get = |name: &str| r.fighters.iter().find(|f| f.name == name).expect(name);
+        assert!(get("FLUTE").has_moves(Game::BarFight), "the Flute has a Bar Fight kit");
         // and the facts known: FLUTE's and TROMBONE's music never feeds their fights; PIANO's roll does
         assert!(!get("FLUTE").music_feeds_fight && !get("TROMBONE").music_feeds_fight);
         assert!(
@@ -868,6 +850,144 @@ mod tests {
             "{text}"
         );
     }
+
+    #[test]
+    fn a_bar_fight_is_described_as_one() {
+        let d = crate::engine::tests::bar_draft();
+        let Event::FightInfo {
+            captions,
+            title_card,
+            problem,
+            ..
+        } = describe(4, &d)
+        else {
+            panic!("not a description");
+        };
+        assert_eq!(problem, None);
+        // Bar Fight's own captions: "Trumpet vs Tuba BAR FIGHT", "Comment the next bar fight", #barfight
+        let bar = bf_content::draft_captions_in("TRUMPET", "TUBA", bf_core::fightfile::Game::BarFight);
+        assert_eq!(captions, convert::caption_texts(&bar));
+        assert!(captions.shorts.starts_with("Trumpet vs Tuba BAR FIGHT"), "{captions:?}");
+        assert!(captions.tiktok.contains("#barfight"), "{captions:?}");
+        // its card is the video's cover, the line-up card, drawn from the draft's seed's match
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
+        let cover = bf_shows::build_bar_picture(Arc::new(m), &ff)
+            .expect("the picture")
+            .cover_frame();
+        let card = title_card.expect("a card");
+        assert_eq!((card.w, card.h), (360, 640));
+        assert_eq!(&card.rgb[..], &cover.data[..]);
+        // the same pair in boxing keeps boxing's captions and VS card
+        let boxing = Draft {
+            game: bf_core::fightfile::Game::Boxing,
+            ..d
+        };
+        let Event::FightInfo {
+            captions, title_card, ..
+        } = describe(5, &boxing)
+        else {
+            panic!("not a description");
+        };
+        assert_eq!(
+            captions,
+            convert::caption_texts(&bf_content::draft_captions("TRUMPET", "TUBA"))
+        );
+        let vs = bf_content::title_preview(&convert::fight_file(&boxing).expect("a fight file")).expect("a card");
+        assert_eq!(&title_card.expect("a card").rgb[..], &vs.data[..]);
+    }
+
+    /// A Bar Fight's words name its fighters as the screen does, never as the roster does: the VOICE is the Mic and the
+    /// HORN the French horn in its captions and tags, on its fight cards, on Music's lanes and in the sentence on moves
+    /// it lacks.
+    #[test]
+    fn a_bar_fight_says_the_mic_and_the_french_horn() {
+        use bf_core::fightfile::Game;
+        let mut ff = bf_content::starter("VOICE", "HORN").expect("the pair's own fight");
+        ff.game = Game::BarFight;
+        let d = convert::draft_of(&ff, &ff.to_toml());
+        let mut said = Vec::new();
+
+        // the captions, the title and the tags
+        let Event::FightInfo { captions, problem, .. } = describe(1, &d) else {
+            panic!("not a description");
+        };
+        assert_eq!(problem, None);
+        assert!(
+            captions.shorts.starts_with("Mic vs French horn BAR FIGHT"),
+            "{captions:?}"
+        );
+        for tags in [&captions.instagram, &captions.tiktok, &captions.shorts] {
+            assert!(tags.contains("#barfight #mic #frenchhorn "), "{tags}");
+        }
+        said.extend([captions.instagram, captions.tiktok, captions.shorts]);
+
+        // a fight card's result line, whichever of the two wins
+        let r = roster();
+        let names = d.fighters.each_ref().map(|name| {
+            let entry = r.fighters.iter().find(|f| f.name == *name);
+            entry.expect("in the roster").display.clone()
+        });
+        for (winner, shown) in [(0, "Mic wins by "), (1, "French horn wins by ")] {
+            // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+            let mut fit = ff.clone();
+            fit.bar.balls = 1;
+            fit.handicap[winner] = 1.5;
+            let story = (1..=60)
+                .map(|seed| bf_content::bar_match(&fit, seed).expect("the match"))
+                .map(|m| bf_story::bar::judge(&m, &bf_story::BarSheet::new()))
+                .map(|c| crate::engine::search::story_view(&c, 0.0, 10.0, Game::BarFight))
+                .find(|story| story.winner == Some(winner))
+                .expect("a fight it wins");
+            let line = crate::screens::cards::result_words(&story, &names);
+            assert!(line.starts_with(shown) && line.ends_with(" HP"), "{line}");
+            said.push(line);
+        }
+
+        // Music's lanes, and the sentence
+        let buses = bf_content::bar_fighter_buses(&ff).expect("the sides' buses");
+        let of = |names: [&str; 2]| names.map(str::to_string);
+        let lanes = [0, 1].map(|k| {
+            crate::engine::takes::lane_name(&buses[k], ["VOICE", "HORN"], [buses[0].as_str(), buses[1].as_str()])
+        });
+        assert_eq!(lanes, of(["Mic", "French horn"]));
+        let lacks = of(["VOICE", "HORN"]).map(|name| wording::no_moves(Game::BarFight, &name));
+        assert!(lacks[0].starts_with("Mic has no Bar Fight moves yet"), "{}", lacks[0]);
+        assert!(
+            lacks[1].starts_with("French horn has no Bar Fight moves yet"),
+            "{}",
+            lacks[1]
+        );
+        said.extend(lacks);
+        for text in said {
+            assert!(!text.to_lowercase().contains("voice"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_fighter_with_no_bar_fight_shots_is_said_at_once() {
+        // TARGET DUMMY, the developers' fighter, has no Bar Fight kit
+        let mut d = crate::engine::tests::bar_draft();
+        d.fighters[1] = "TARGET DUMMY".to_string();
+        let Event::FightInfo {
+            problem,
+            title_card,
+            captions,
+            ..
+        } = describe(2, &d)
+        else {
+            panic!("not a description");
+        };
+        assert_eq!(
+            problem.as_deref(),
+            Some(
+                "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+                 the Mode to Boxing."
+            )
+        );
+        assert!(title_card.is_none() && captions.shorts.is_empty());
+    }
+
     #[test]
     fn a_portrait_is_the_fighters_ball_with_its_instrument() {
         let r = roster();
@@ -885,20 +1005,11 @@ mod tests {
             // the rim is in the fighter's colour: some drawn pixel is close to it
             let near = |q: &[u8]| (0..3).all(|c| q[c].abs_diff(f.color[c]) < 40);
             assert!(p.rgba.chunks(4).any(|q| q[3] == 255 && near(q)), "{name}'s colour");
-            // the instrument is inside: against the same ball with nothing in it, many pixels differ
-            let empty = ball(
-                &bf_picture::img::Img::new(1, 1, 4),
-                bf_content::look_for(name).glass(),
-                f.color,
-            );
-            let differ = p
-                .rgba
-                .chunks(4)
-                .zip(empty.rgba.chunks(4))
-                .filter(|(a, b)| a != b)
-                .count();
-            // (the TROMBONE at the roster view showed 66; turned, 93; the FLUTE's close-up more)
-            assert!(differ > 80, "{name}: {differ} pixels show the instrument");
+            // the instrument is inside: the portrait is the fighter's ball as a Bar Fight's page draws it (ruling R51),
+            // at the portrait's size and in its newest design (`a_portrait_shows_its_instrument` in bf-content counts
+            // the instrument's pixels in it)
+            let ball = bf_content::FighterBall::of(name, 0, bf_content::latest_design(name)).expect("a ball");
+            assert!(p.rgba[..] == ball.draw(24, 52, 26.0).data[..], "{name}");
         }
     }
 }

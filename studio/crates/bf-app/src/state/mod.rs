@@ -13,6 +13,7 @@ pub mod events;
 pub mod fight;
 pub mod health;
 pub mod history;
+mod kept;
 pub mod pictures;
 pub mod post;
 pub mod queue_run;
@@ -25,6 +26,8 @@ pub mod upkeep;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+use bf_core::fightfile::{BarSettings, Game};
 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
@@ -50,6 +53,8 @@ pub struct BalanceView {
     pub stats: Option<BalanceStats>,
     /// A balance run in progress: steps done, of total (`(0, 0)` until the first progress arrives).
     pub running: Option<(u32, u32)>,
+    /// The numbers of the draft's own handicap are asked for and have not come yet.
+    pub measuring: bool,
 }
 
 /// The take of the chosen seed: its story once the picture is ready, its music once the sound is.
@@ -159,9 +164,39 @@ impl ViewModel {
         self.roster.as_ref()?.fighters.iter().find(|f| &f.name == name)
     }
 
+    /// Why `fighters` (roster names, left first) cannot play `game`: the sentence about the first of them that it has
+    /// no moves for ([`wording::no_moves`]). `None` when it has moves for both, before the roster is here, and for a
+    /// name the roster lacks (what is wrong with a lost fighter is said elsewhere).
+    pub fn no_moves(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+        let lacking = self.roster.as_ref()?.without_moves(fighters, game);
+        lacking.first().map(|f| wording::no_moves(game, &f.name))
+    }
+
+    /// Whether the draft's game has no moves for one of its pair. The fights panel says why, once on the screen, with the
+    /// way out; everything else is short or silent.
+    pub fn pair_has_no_moves(&self) -> bool {
+        self.no_moves(&self.draft.fighters, self.draft.game).is_some()
+    }
+
+    /// [`Self::no_moves`] in a few words, for a line of a list and a switch that cannot turn: who of `fighters` `game`
+    /// leaves out ("Trombone is Boxing only for now.").
+    pub fn left_out(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+        let lacking = self.roster.as_ref()?.without_moves(fighters, game);
+        wording::left_out_by_name(&lacking, game)
+    }
+
     /// The two fighters' colours, left then right.
     pub fn colors(&self) -> [[u8; 3]; 2] {
         [0, 1].map(|side| self.fighter(side).map_or(NO_COLOR, |f| f.color))
+    }
+
+    /// The kit pair's own handicap for the draft's fighters (ruling M3-R6), offered in boxing only: it was found for
+    /// boxing, so a Bar Fight never goes back to it (ruling R47). `None` for a pair with no kit config.
+    pub fn series_handicap(&self) -> Option<[f64; 2]> {
+        match self.draft.game {
+            Game::Boxing => self.roster.as_ref()?.series_handicap(&self.draft.fighters),
+            Game::BarFight => None,
+        }
     }
 
     /// The draft's theme.
@@ -323,10 +358,10 @@ impl ViewModel {
     }
 
     /// Whether the take plays the Composed arrangement: the owner's pick, else the fight file's own (Classic when
-    /// it names none).
+    /// it names none). A Bar Fight always does, whatever its file says (`bf_content::bar_soundtrack`).
     pub fn composed(&self) -> bool {
         let written = self.pair_music.as_ref().map(|m| m.arrangement.as_str());
-        self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
+        self.draft.game == Game::BarFight || self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
     }
 
     /// Whether the fighter without the tune plays quiet notes on its hits (the Music screen's "Backing hits").
@@ -427,6 +462,16 @@ pub enum Action {
     /// The Main Event's mood: a `picture.venue_mood` word (any other word changes nothing).
     SetVenueMood(String),
     SetBars(u32),
+    /// The recipe's Mode row: the game the video is (`model::draft::GAMES`).
+    SetGame(Game),
+    /// A Bar Fight's settings: the Fighters row's Balls a side, the Page row's Cover and Mix. `released` is false
+    /// while a slider is held, and nothing starts by itself until it is let go of.
+    SetBarSettings {
+        bar: BarSettings,
+        released: bool,
+    },
+    /// The fights panel's "Undo" after a change of a Bar Fight's page: the page before it, with all that was found on it.
+    UndoPage,
     SetHandicap {
         side: usize,
         value: f64,
@@ -497,10 +542,15 @@ pub enum Action {
     CardsShown(Vec<u64>),
     /// The Show section is open: the arena previews are wanted (US15).
     PreviewsWanted,
+    /// The Page section is open: the preview of the page a Bar Fight is fought on is wanted (design 8.2).
+    PageWanted,
     /// The Requests drawer's "Refresh": fetch the request list now (UF1).
     RefreshRequests,
-    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1).
+    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1), in the game it asks for
+    /// (`RequestRow::asked_game`).
     StartRequest(usize),
+    /// Start the request list's row as a new draft in this game, whatever it asks for.
+    StartRequestIn(usize, Game),
     /// Start the first open request whose pair is in the app (UF1).
     NextRequest,
     RefreshLibrary,
@@ -519,6 +569,9 @@ pub enum Action {
     SetIntroCard(crate::model::IntroCard),
     /// Settings' "Damage numbers", in percent (50 to 150, steps of 5), for the next video that starts and the preview.
     SetNumberSize(u32),
+    /// Settings' "Bar Fight": the balls a side and the page a new Bar Fight starts with (`ViewModel::start_bar`). The
+    /// fight on the desk keeps its own.
+    SetBarStart(BarSettings),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -585,6 +638,8 @@ pub enum Action {
     EpisodeSearch(String),
     /// Episodes' filter chips (Task 15).
     FilterEpisodes(crate::model::episodes::EpisodeFilter),
+    /// Episodes' game chips: only the videos of one game, or of both (`None`).
+    FilterEpisodeGame(Option<Game>),
     /// A row of Episodes clicked (Task 15).
     SelectEpisode(crate::model::episodes::EpisodeKey),
     /// A row's Uploaded tick in Episodes: the history's own; a folder with no row is recorded first (Task 15).
@@ -643,6 +698,11 @@ pub enum Effect {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FightKey {
     pub fighters: [String; 2],
+    /// The game: another one is another match-up of the same pair (described again, like other fighters).
+    pub game: Game,
+    /// A Bar Fight's balls a side, cover and mix; `None` in boxing, which they do not feed.
+    pub bar: Option<BarSettings>,
+    /// The bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26).
     pub bars: u32,
     pub handicap: [f64; 2],
     /// The theme (which gives the key and scale, and whose chord loops `chord_loop` indexes), the chord loop and
@@ -694,8 +754,6 @@ pub struct AppState {
     last_take: TakeId,
     /// The current pair's VS title card, shown while there is no take.
     title_card: Option<Frame>,
-    /// A measurement was asked for in this generation and has not come back.
-    measuring: bool,
     /// The owner stopped a balance run in this generation, or a balance run or measurement failed
     /// (`Event::BalanceFailed`), so no other starts by itself (`kick`).
     balance_stopped: bool,
@@ -706,12 +764,21 @@ pub struct AppState {
     fighters_known: bool,
     /// The draft's handicap was set by hand: measured, never balanced away.
     by_hand: bool,
-    /// A handicap slider or field is held: nothing starts by itself until it is let go.
+    /// What the pair on the desk had in the game the Mode row left and on the pages it left (`kept.rs`): put back when
+    /// they come again; a new match-up (a fighter picked, another draft opened) forgets it.
+    kept: kept::Kept,
+    /// A control that feeds the fight is held (a handicap slider or field, a Bar Fight's Cover or Mix slider): nothing
+    /// starts by itself until it is let go.
     held: bool,
     /// The pair's ribbon scale is fixed (`ViewModel.ribbon`); a change of fighters frees it.
     ribbon_fixed: bool,
     /// The arena previews were asked for in the pictures' generation (`pictures.rs`).
     previews_asked: bool,
+    /// The seed whose page the Page row's preview was asked for in the pictures' generation (`pictures.rs`).
+    page_asked: Option<u64>,
+    /// The pictures' generation the match-up on screen began in: a page drawn for an earlier one is of other fighters,
+    /// another order or another game, and never shows (`pictures.rs`).
+    page_since: Gen,
     /// The generation the current fighters were described for (`DescribeFight`): a description for it or any
     /// later generation is of these fighters.
     described: Gen,
@@ -837,14 +904,16 @@ impl AppState {
             retake: false,
             last_take: 0,
             title_card: None,
-            measuring: false,
             balance_stopped: false,
             balance_failed: false,
             fighters_known: false,
             by_hand: false,
+            kept: kept::Kept::default(),
             held: false,
             ribbon_fixed: false,
             previews_asked: false,
+            page_asked: None,
+            page_since: 0,
             described: 0,
             run: queue_run::QueueRun::default(),
             failed_frame: None,
@@ -894,6 +963,9 @@ impl AppState {
                 }
             }
             Action::SetBars(bars) => self.set_bars(bars),
+            Action::SetGame(game) => self.set_game(game, &mut fx),
+            Action::SetBarSettings { bar, released } => self.set_bar_settings(bar, released, &mut fx),
+            Action::UndoPage => self.undo_page(&mut fx),
             Action::SetHandicap { side, value, released } => self.set_handicap(side, value, released, &mut fx),
             Action::ResetHandicap => self.reset_handicap(&mut fx),
             Action::UseSeriesHandicap => self.use_series_handicap(&mut fx),
@@ -956,9 +1028,11 @@ impl AppState {
             }
             Action::CardsShown(seeds) => self.cards_shown(&seeds, &mut fx),
             Action::PreviewsWanted => self.previews_wanted(&mut fx),
+            Action::PageWanted => self.page_wanted(&mut fx),
             // The request list (`requests.rs`).
             Action::RefreshRequests => self.refresh_requests(),
-            Action::StartRequest(i) => self.start_request(i, &mut fx),
+            Action::StartRequest(i) => self.start_request(i, None, &mut fx),
+            Action::StartRequestIn(i, game) => self.start_request(i, Some(game), &mut fx),
             Action::NextRequest => self.next_request(&mut fx),
             Action::ToggleHighlights => {
                 self.retake_if_stale(&mut fx);
@@ -992,6 +1066,7 @@ impl AppState {
                 self.queue_action(a, &mut fx)
             }
             a @ (Action::SetIntroCard(_) | Action::SetNumberSize(_)) => self.queue_action(a, &mut fx),
+            a @ Action::SetBarStart(_) => self.queue_action(a, &mut fx),
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),
@@ -1026,6 +1101,7 @@ impl AppState {
             Action::ShowPostFile(id) => self.show_post_file(id, &mut fx),
             a @ (Action::EpisodeSearch(_)
             | Action::FilterEpisodes(_)
+            | Action::FilterEpisodeGame(_)
             | Action::SelectEpisode(_)
             | Action::TickEpisode { .. }
             | Action::ReopenEpisode(_)
@@ -1120,9 +1196,10 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s" (without the time when it is not a real one,
-    ///    widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet".
+    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n} fights in {s} s"
+    ///    (without the time when it is not a real one, widget rule 9);
+    /// 9. "{Left} vs {Right}, not balanced yet", or the names alone for a pair the game has no moves for
+    ///    ([`ViewModel::pair_has_no_moves`]).
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1130,7 +1207,10 @@ impl AppState {
             return String::new();
         }
         let vm = &self.vm;
-        if let Some(problem) = vm.fight_problem.as_ref().or(vm.take.problem.as_ref()) {
+        // (why a game has no moves for the pair stands in the fights panel, once)
+        let no_moves = vm.pair_has_no_moves();
+        let problem = vm.fight_problem.as_ref().filter(|_| !no_moves);
+        if let Some(problem) = problem.or(vm.take.problem.as_ref()) {
             return problem.clone();
         }
         if let Some(f) = self.failed_frame {
@@ -1156,13 +1236,21 @@ impl AppState {
         }
         if let Some(stats) = &vm.balance.stats {
             let n = wording::thousands(u64::from(stats.fights));
+            // (a Bar Fight starts from even hands, so its numbers are most often only measured)
+            let done = match vm.draft.game {
+                Game::Boxing => "Balanced on",
+                Game::BarFight => "Measured",
+            };
             return if stats.seconds.is_finite() && stats.seconds.is_sign_positive() {
-                format!("Balanced on {n} fights in {}", wording::seconds(stats.seconds))
+                format!("{done} {n} fights in {}", wording::seconds(stats.seconds))
             } else {
-                format!("Balanced on {n} fights")
+                format!("{done} {n} fights")
             };
         }
         let [left, right] = vm.names();
+        if no_moves {
+            return format!("{left} vs {right}");
+        }
         format!("{left} vs {right}, not balanced yet")
     }
 }
@@ -1171,6 +1259,8 @@ impl AppState {
 fn empty_draft() -> Draft {
     Draft {
         fighters: [String::new(), String::new()],
+        game: Game::Boxing,
+        bar: BarSettings::DEFAULT,
         theme: String::new(),
         bars: 34,
         handicap: [1.0, 1.0],
@@ -1224,6 +1314,10 @@ mod desk_tests;
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
+mod moves_tests;
 #[cfg(test)]
 mod recipe_tests;
 #[cfg(test)]

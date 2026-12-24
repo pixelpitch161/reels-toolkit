@@ -7,6 +7,12 @@
 //! `band`, beside each other) and makes the lanes, and sends `TakeSound` with the master as `f32` and the Music
 //! view. A fight that fits the story can still fail a check: that is a check line on Music, never a failed take.
 //!
+//! **A Bar Fight's take** is made the same way from its own parts, as its render job makes its video: the seed's
+//! match played by `bf_barfight` with its shots' paths (a match with no K.O. ends here, in words), its story judged
+//! against Bar Fight's beat sheet (`bf_story::bar::judge`, hit points shown times ten, ruling R50), its picture
+//! ([`bf_shows::build_bar_picture`], [`BarPictureSource`]) and its soundtrack ([`bf_content::build_bar_soundtrack`]),
+//! its loop joined and checked as a turn-based fight's ([`bf_export::checks::bar::sound_checks`]).
+//!
 //! **The newest take wins.** A newer `LoadTake` silences every older take at once (its cancel flag): an older
 //! worker stops before its next stage and sends nothing more. A soundtrack being built cannot be interrupted, so
 //! one that is replaced is finished and thrown away. The new worker first waits, up to a second (`HUSH_WAIT`; a
@@ -43,15 +49,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use bf_content::ContentError;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::show::{Show, ShowError};
 use bf_export::checks::{BandPlan, CheckResult, as_wav16, band_of, levels, loudness};
+use bf_export::fix::Fixed;
+use bf_picture::page::BarPicture;
 use bf_picture::ring::Picture;
 use bf_sound::master::Soundtrack;
-use bf_story::{BeatSheet, Candidate, Story};
+use bf_story::{BarSheet, BeatSheet, Candidate, Story};
 
 use super::convert::{self, plain};
 use super::search::story_view;
-use super::{Ctx, panic_sentence};
+use super::{Ctx, files, panic_sentence};
 use crate::model::TakeId;
 use crate::model::draft::Draft;
 use crate::model::story::StoryView;
@@ -91,6 +101,25 @@ impl FrameSource for PictureSource {
             "frame {f}: {} of its shapes could not be drawn the way the reference does",
             report.hull_errors
         );
+        Frame {
+            w: u32::try_from(img.w).unwrap_or(u32::MAX),
+            h: u32::try_from(img.h).unwrap_or(u32::MAX),
+            rgb: img.data.into(),
+        }
+    }
+}
+
+/// The frames of a Bar Fight take: its picture, drawn on demand on any thread, each frame `BarPicture::frame`, exactly
+/// as its render job draws it.
+pub struct BarPictureSource(pub Arc<BarPicture>);
+
+impl FrameSource for BarPictureSource {
+    fn frames(&self) -> u32 {
+        u32::try_from(self.0.nf()).unwrap_or(u32::MAX)
+    }
+
+    fn draw(&self, f: u32) -> Frame {
+        let img = self.0.frame(f as usize);
         Frame {
             w: u32::try_from(img.w).unwrap_or(u32::MAX),
             h: u32::try_from(img.h).unwrap_or(u32::MAX),
@@ -232,6 +261,32 @@ pub fn markers(story: &Story, show: &Show) -> Vec<(f32, String)> {
     }
     m.push((show.t_ko, "K.O."));
     m.push((show.grid.t_reassemble, "Reset"));
+    in_time_order(m)
+}
+
+/// A Bar Fight's moments on the Music screen, as [`markers`] marks a boxing fight's: the line-up card at 0, "Fight"
+/// where turn 1 aims, each lead change, each side's first desperation move (its first low special turn), the K.O.,
+/// and the reset where the music runs back into the opening (`bf_content::BarSound`'s show).
+pub fn bar_markers(story: &Story, show: &Show) -> Vec<(f32, String)> {
+    let mut m: Vec<(f64, &str)> = vec![(0.0, "Line-up card"), (show.grid.t_fight, "Fight")];
+    m.extend(story.lc_t.iter().map(|&t| (t, "Lead change")));
+    for side in 0..2 {
+        // a low special is the one a turn shows at level 0
+        let low = story
+            .turns
+            .iter()
+            .find(|t| t.side == side && matches!(t.special, Some((0, _))));
+        if let Some(turn) = low {
+            m.push((turn.t, "Desperation"));
+        }
+    }
+    m.push((show.t_ko, "K.O."));
+    m.push((show.grid.t_reassemble, "Reset"));
+    in_time_order(m)
+}
+
+/// Moments as Music shows them: in time order, a time that is not a finite, non-negative number left out.
+fn in_time_order(mut m: Vec<(f64, &str)>) -> Vec<(f32, String)> {
     m.retain(|(t, _)| t.is_finite() && *t >= 0.0);
     m.sort_by(|a, b| a.0.total_cmp(&b.0));
     m.into_iter().map(|(t, label)| (t as f32, label.to_string())).collect()
@@ -696,6 +751,9 @@ impl Worker {
             }
             return Ok(());
         }
+        if ff.game == Game::BarFight {
+            return self.make_bar(ctx, &ff, seed, key);
+        }
 
         // the fight, its show and its story
         let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed)
@@ -710,7 +768,7 @@ impl Worker {
         let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let verdict = bf_story::score(&story, &sheet);
         let candidate = Candidate { seed, story, verdict };
-        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown());
+        let view = story_view(&candidate, show.grid.t_fight, ff.hp_shown(), ff.game);
         let colors = setup.fighters.map(|f| f.color);
         if !me.heard(ctx) {
             return Ok(());
@@ -733,8 +791,9 @@ impl Worker {
         let mut st = bf_content::build_soundtrack(&rec, &ff).map_err(|e| plain(&e))?;
         // the render fixes a soundtrack that would fail a sound check (the fighters under the music, the
         // loudness, the loop point); Music plays and checks the same
-        let fixes = match BandPlan::of(&ff) {
-            Ok(plan) => bf_export::fix::fix_sound(&mut st, &show, &plan),
+        let plan = BandPlan::of(&ff);
+        let fixes = match &plan {
+            Ok(plan) => bf_export::fix::fix_sound(&mut st, &show, plan),
             Err(_) => Vec::new(),
         };
         if !me.heard(ctx) {
@@ -744,19 +803,12 @@ impl Worker {
         let names = [show.names[0].as_str(), show.names[1].as_str()];
         let buses = bf_content::fighter_buses(&ff).map_err(|e| plain(&e))?;
         let buses = [buses[0].as_str(), buses[1].as_str()];
-        let (mut checks, lanes) = sound_views(&st, &show, &ff, names, buses, colors);
-        for fix in &fixes {
-            if let Some(line) = checks.iter_mut().find(|l| l.title == check_title(fix.name)) {
-                line.note = format!("{} {}", line.note, fix.note);
-            }
-        }
+        let (mut checks, lanes) = sound_views(&st, &show, &plan, names, buses, colors);
+        note_fixes(&mut checks, &fixes);
         // as the render does (`bf_export::checks::never_stop`), a check its fix could not put right is only
         // noted: no check stops a video, so none keeps the take off the queue
         let_through(&mut checks);
-        let audio = AudioTake {
-            samples: st.master.iter().map(|f| [f[0] as f32, f[1] as f32]).collect(),
-            stems: stems_by_lane(&st.stems, names, buses),
-        };
+        let audio = audio_of(&st, names, buses);
         drop(st);
         drop(turn);
         let music = MusicView {
@@ -764,14 +816,87 @@ impl Worker {
             lanes,
             markers: markers(&candidate.story, &show),
         };
+        self.finish(ctx, key, view, frames, audio, music);
+        Ok(())
+    }
+
+    /// A Bar Fight's take of `seed` under its fight file `ff` (`key` its text), made as [`Worker::make`] makes a
+    /// boxing take, from the Bar Fight's own parts (see the module's words).
+    fn make_bar(&self, ctx: &Ctx, ff: &FightFile, seed: u64, key: String) -> Result<(), String> {
+        let me = &*self.me;
+        // the match, its story and its picture
+        let setup = bf_barfight::Setup::from_fight_file(ff, seed).map_err(|e| convert::bar_problem(&e))?;
         if !me.heard(ctx) {
             return Ok(());
+        }
+        let m = bf_barfight::run(&setup, true);
+        if m.winner.is_none() || m.t_ko.is_none() {
+            return Err(format!(
+                "Seed {seed} has no K.O., so it cannot be made into a video. Pick another seed."
+            ));
+        }
+        let sheet = BarSheet::new();
+        let candidate = bf_story::bar::judge(&m, &sheet);
+        let view = story_view(&candidate, m.clock.t_aim(1), sheet.hp_x, Game::BarFight);
+        if !me.heard(ctx) {
+            return Ok(());
+        }
+        let m = Arc::new(m);
+        let picture = bf_shows::build_bar_picture(Arc::clone(&m), ff).map_err(|e| plain(&e))?;
+        let frames: Arc<dyn FrameSource> = Arc::new(BarPictureSource(Arc::new(picture)));
+        if !self.picture(ctx, view.clone(), frames.clone()) {
+            return Ok(());
+        }
+
+        // the sound, as the render job makes it: one soundtrack at a time
+        let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
+            return Ok(());
+        };
+        let mut st = bf_content::build_bar_soundtrack(&m, ff).map_err(|e| plain(&e))?;
+        let show = bf_content::BarSound::of(&m).map_err(|e| plain(&e))?.show;
+        let fixes = bf_export::fix::fix_bar_sound(&mut st);
+        if !me.heard(ctx) {
+            // finished, and thrown away
+            return Ok(());
+        }
+        let names = [show.names[0].as_str(), show.names[1].as_str()];
+        let buses = bf_content::bar_fighter_buses(ff).map_err(|e| plain(&e))?;
+        let buses = [buses[0].as_str(), buses[1].as_str()];
+        let colors = names.map(files::color_of);
+        let lanes = lanes(&st.stems, names, buses, colors, show.grid.beat);
+        let mut checks = bar_checks(&m, ff, &st).map_err(|e| plain(&e))?;
+        note_fixes(&mut checks, &fixes);
+        let_through(&mut checks);
+        let audio = audio_of(&st, names, buses);
+        drop(st);
+        drop(turn);
+        let music = MusicView {
+            checks,
+            lanes,
+            markers: bar_markers(&candidate.story, &show),
+        };
+        self.finish(ctx, key, view, frames, audio, music);
+        Ok(())
+    }
+
+    /// Keeps the finished take and sends its sound, unless it was silenced meanwhile.
+    fn finish(
+        &self,
+        ctx: &Ctx,
+        key: String,
+        story: StoryView,
+        frames: Arc<dyn FrameSource>,
+        audio: AudioTake,
+        music: MusicView,
+    ) {
+        if !self.me.heard(ctx) {
+            return;
         }
         let gone = keep(
             &mut lock(&self.kept),
             Kept {
                 key,
-                story: view,
+                story,
                 frames,
                 audio: audio.clone(),
                 music: music.clone(),
@@ -779,8 +904,31 @@ impl Worker {
             self.keep,
         );
         drop(gone);
-        me.say(ctx, Event::TakeSound { take, audio, music });
-        Ok(())
+        self.me.say(
+            ctx,
+            Event::TakeSound {
+                take: self.take,
+                audio,
+                music,
+            },
+        );
+    }
+}
+
+/// Each fix's note after the note of the check line it fixed.
+fn note_fixes(checks: &mut [CheckLine], fixes: &[Fixed]) {
+    for fix in fixes {
+        if let Some(line) = checks.iter_mut().find(|l| l.title == check_title(fix.name)) {
+            line.note = format!("{} {}", line.note, fix.note);
+        }
+    }
+}
+
+/// What the player plays of a soundtrack: the master and each stem as `f32` ([`stems_by_lane`]).
+fn audio_of(st: &Soundtrack, names: [&str; 2], buses: [&str; 2]) -> AudioTake {
+    AudioTake {
+        samples: st.master.iter().map(|f| [f[0] as f32, f[1] as f32]).collect(),
+        stems: stems_by_lane(&st.stems, names, buses),
     }
 }
 
@@ -796,20 +944,28 @@ fn let_through(checks: &mut [CheckLine]) {
     }
 }
 
-/// The check lines and the lanes of a soundtrack: `band` (the slowest, about 3 s), `levels` with `loudness`, and
-/// the lanes run beside each other. The sound checks read the master as its 16-bit file holds it, as
-/// `bf_export::checks::pre_render` does.
+/// The check lines of a Bar Fight's soundtrack: its own checks' ([`bf_export::checks::bar::sound_checks`]) that Music
+/// has a line for, in Music's order.
+fn bar_checks(m: &bf_barfight::Match, ff: &FightFile, st: &Soundtrack) -> Result<Vec<CheckLine>, ContentError> {
+    let results = bf_export::checks::bar::sound_checks(m, ff, st, &AtomicBool::new(false))?.unwrap_or_default();
+    let line = |name: &str| results.iter().find(|r| r.name == name).cloned();
+    let shown: Vec<CheckResult> = ["levels", "loudness", "band"].into_iter().filter_map(line).collect();
+    Ok(check_lines(&shown))
+}
+
+/// The check lines and the lanes of a soundtrack: `band` (the slowest, about 3 s; by `plan`, the fight's band plan),
+/// `levels` with `loudness`, and the lanes run beside each other. The sound checks read the master as its 16-bit file
+/// holds it, as `bf_export::checks::pre_render` does.
 fn sound_views(
     st: &Soundtrack,
     show: &Show,
-    ff: &bf_core::fightfile::FightFile,
+    plan: &Result<BandPlan, ContentError>,
     names: [&str; 2],
     buses: [&str; 2],
     colors: [[u8; 3]; 2],
 ) -> (Vec<CheckLine>, Vec<Lane>) {
-    let plan = BandPlan::of(ff);
     std::thread::scope(|s| {
-        let band_r = s.spawn(|| match &plan {
+        let band_r = s.spawn(|| match plan {
             Ok(plan) => band_of(st, show, plan),
             Err(e) => CheckResult {
                 name: "band",
@@ -1360,6 +1516,7 @@ mod tests {
             max_gap: 3.0,
             lows: Vec::new(),
             lead: Vec::new(),
+            turns: Vec::new(),
         };
         let m = markers(&story, &show);
         let want: Vec<(f32, String)> = [
@@ -1634,6 +1791,62 @@ mod tests {
         assert!(marks.contains(&"K.O.") && marks.contains(&"Reset"), "{marks:?}");
         assert_eq!(music.checks.len(), 3, "{:?}", music.checks);
         assert!(!music.lanes.is_empty());
+        close(engine, root);
+    }
+
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "slow in debug; run with --release --include-ignored")]
+    fn bar_take_plays() {
+        let d = crate::engine::tests::bar_draft();
+        let seed = d.seed.expect("the sample's seed");
+        let (engine, root) = test_engine();
+        load(&engine, 1, &d);
+        let events = gather(&engine, 240.0, |e| {
+            matches!(e, Event::TakeSound { .. } | Event::TakeFailed { .. })
+        });
+        let [
+            Event::TakePicture { take: 1, story, frames },
+            Event::TakeSound { take: 1, audio, music },
+        ] = &events[..]
+        else {
+            panic!("not a picture then a sound: {events:?}");
+        };
+        // the match Bar Fight's engine plays, as the desk shows it: from the first turn's aim, HP times ten
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, seed).expect("the match");
+        let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
+        assert_eq!(
+            *story,
+            story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight)
+        );
+        // (whether this seed fits is the search's business: it changes with every change of the rules)
+        assert!(!story.turns.is_empty(), "{story:?}");
+        // the frame source draws the Bar Fight's own picture: the line-up card first, then the page
+        let pic = bf_shows::build_bar_picture(Arc::new(m.clone()), &ff).expect("the picture");
+        assert_eq!(frames.frames(), 1_830);
+        for f in [0, 700, 1_500] {
+            let drawn = frames.draw(f);
+            assert_eq!((drawn.w, drawn.h), (360, 640));
+            assert_eq!(&drawn.rgb[..], &pic.frame(f as usize).data[..], "frame {f}");
+        }
+        // the soundtrack is the Bar Fight's, the video's length, checked as the render checks it
+        let st = bf_content::build_bar_soundtrack(&m, &ff).expect("the soundtrack");
+        assert_eq!(audio.samples.len(), bf_sound::NA);
+        assert_eq!(st.master.len(), bf_sound::NA);
+        let titles: Vec<&str> = music.checks.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Loudness", "Perceived loudness", "Fighters above the music"]);
+        let fighters: Vec<&str> = music
+            .lanes
+            .iter()
+            .filter(|l| l.group == LaneGroup::Fighters)
+            .map(|l| l.name.as_str())
+            .collect();
+        assert_eq!(fighters, ["Trumpet", "Tuba"]);
+        let ko = music.markers.iter().find(|m| m.1 == "K.O.").expect("a K.O. marker");
+        assert_eq!(f64::from(ko.0), f64::from(m.t_ko.expect("a K.O.") as f32));
+        // the video opens on the line-up card, and the fight starts where turn 1 aims
+        let first: Vec<(f32, &str)> = music.markers.iter().take(2).map(|(t, l)| (*t, l.as_str())).collect();
+        assert_eq!(first, [(0.0, "Line-up card"), (m.clock.t_aim(1) as f32, "Fight")]);
         close(engine, root);
     }
 }

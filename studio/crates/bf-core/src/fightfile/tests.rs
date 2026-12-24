@@ -1517,3 +1517,270 @@ fn every_edition_of_the_ground_rules_is_the_rework() {
     assert_eq!(of(Some(REWORK + 1)), (1.0, 0, 0));
     assert_eq!(of(Some(0)), (1.0, 0, 0));
 }
+
+// ---------------------------------------------------------------- the game (Bar Fight, 2026-12-17)
+
+/// The example with `game = "bar_fight"` after the app version.
+fn bar_fight_example() -> String {
+    with(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"bar_fight\"\n",
+    )
+}
+
+/// The example as a Bar Fight with a `[bar_fight]` table of these lines before the pair rules: the canonical layout
+/// when all three settings are given.
+fn bar_fight_text(settings: &str) -> String {
+    let text = bar_fight_example();
+    assert_eq!(text.matches("\n[pair_rules]\n").count(), 1);
+    text.replace(
+        "\n[pair_rules]\n",
+        &format!("\n[bar_fight]\n{settings}\n[pair_rules]\n"),
+    )
+}
+
+#[test]
+fn bar_fight_round_trips() {
+    let text = bar_fight_text("balls = 2\ncover = 0.25\nmix = 1.0\n");
+    let ff = FightFile::parse(&text).expect("a Bar Fight parses");
+    assert_eq!(ff.game, Game::BarFight);
+    assert_eq!(
+        ff.bar,
+        BarSettings {
+            balls: 2,
+            cover: 0.25,
+            mix: 1.0
+        }
+    );
+    // everything else is the example's
+    let boxing = FightFile {
+        game: Game::Boxing,
+        bar: BarSettings::DEFAULT,
+        ..ff.clone()
+    };
+    assert_eq!(boxing, episode());
+    // the canonical text is the text read, and it reads back to the same fight
+    assert_eq!(ff.to_toml(), text);
+    assert_eq!(FightFile::parse(&ff.to_toml()), Ok(ff));
+    // each setting may be left out: it is the default's, and the canonical text says it
+    let bare = FightFile::parse(&bar_fight_example()).expect("a Bar Fight without its table");
+    assert_eq!(bare.bar, BarSettings::DEFAULT);
+    assert_eq!(bare.to_toml(), bar_fight_text("balls = 3\ncover = 0.5\nmix = 0.5\n"));
+    let some = FightFile::parse(&bar_fight_text("cover = 0.75\n")).expect("cover alone");
+    assert_eq!(
+        some.bar,
+        BarSettings {
+            cover: 0.75,
+            ..BarSettings::DEFAULT
+        }
+    );
+}
+
+/// Every boxing fight under `studio/fights/` is written back as boxing always was: no `game` key and no
+/// `[bar_fight]` table. A Bar Fight file there is not boxing and is left to the Bar Fight tests.
+#[test]
+fn boxing_text_unchanged() {
+    let fights = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights");
+    let mut files = Vec::new();
+    toml_files(&fights, &mut files);
+    let mut boxing = 0;
+    for file in &files {
+        let name = file.display();
+        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if ff.game != Game::Boxing {
+            continue;
+        }
+        assert_eq!(ff.bar, BarSettings::DEFAULT, "{name}");
+        let written = ff.to_toml();
+        let top: toml::Table = written.parse().expect("the canonical text is TOML");
+        assert!(
+            !top.contains_key("game") && !top.contains_key("bar_fight"),
+            "{name}:\n{written}"
+        );
+        assert_eq!(FightFile::parse(&written).as_ref(), Ok(&ff), "{name}");
+        boxing += 1;
+    }
+    assert!(boxing > 0, "no boxing fights under {}", fights.display());
+}
+
+/// Every `.toml` file under `dir`, sorted, recursively.
+fn toml_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
+        .map(|e| e.expect("a folder entry").path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            toml_files(&path, out);
+        } else if path.extension().is_some_and(|x| x == "toml") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn bad_bar_settings_refused() {
+    // the field the Bar Fight with these `[bar_fight]` lines is refused for
+    let field = |settings: &str| FightFile::parse(&bar_fight_text(settings)).expect_err(settings).field;
+    for balls in ["0", "5", "-1", "300"] {
+        assert_eq!(field(&format!("balls = {balls}\n")), "bar_fight.balls", "{balls}");
+    }
+    assert_eq!(
+        parse_err(&bar_fight_text("balls = 5\n")),
+        "bar_fight.balls: must be from 1 to 4 balls a side, found 5"
+    );
+    assert_eq!(
+        parse_err(&bar_fight_text("balls = 2.5\n")),
+        "bar_fight.balls: must be a whole number, found a decimal"
+    );
+    assert_eq!(
+        parse_err(&bar_fight_text("cover = 1.5\n")),
+        "bar_fight.cover: must be from 0 to 1, found 1.5"
+    );
+    for mix in ["-0.5", "nan", "inf"] {
+        assert_eq!(field(&format!("mix = {mix}\n")), "bar_fight.mix", "{mix}");
+    }
+    assert_eq!(
+        parse_err(&bar_fight_text("lives = 3\n")),
+        "bar_fight.lives: unknown setting (check the spelling)"
+    );
+    // the ends of every range are settings
+    for ends in ["balls = 1\ncover = 0\nmix = 1\n", "balls = 4\ncover = 1\nmix = 0\n"] {
+        FightFile::parse(&bar_fight_text(ends)).expect(ends);
+    }
+    // a word that is no game
+    let darts = with(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"darts\"\n",
+    );
+    assert_eq!(
+        parse_err(&darts),
+        r#"game: must be one of boxing, bar_fight, found "darts""#
+    );
+    // a Bar Fight built in code is checked the same way
+    let mut ff = FightFile::parse(&bar_fight_example()).expect("a Bar Fight");
+    ff.bar.balls = 0;
+    assert_eq!(ff.validate(&names).expect_err("0 balls").field, "bar_fight.balls");
+    ff.bar = BarSettings {
+        cover: 1.5,
+        ..BarSettings::DEFAULT
+    };
+    assert_eq!(validate_err(&ff), "bar_fight.cover: must be from 0 to 1, found 1.5");
+    // the game came in format 2
+    let old = with1(
+        "app_version = \"0.1.0\"\n",
+        "app_version = \"0.1.0\"\ngame = \"bar_fight\"\n",
+    );
+    assert!(
+        parse_err(&old).starts_with("game: not a setting of format 1 fight files"),
+        "{}",
+        parse_err(&old)
+    );
+}
+
+#[test]
+fn search_key_differs_by_game() {
+    let boxing = episode();
+    let bar = FightFile::parse(&bar_fight_example()).expect("the example as a Bar Fight");
+    for feeds in [[false, false], [true, false], [false, true], [true, true]] {
+        assert_ne!(bar.search_key(&feeds), boxing.search_key(&feeds), "{feeds:?}");
+    }
+    // a boxing key is today's, byte for byte (`search_key_is_a_fixed_string`)
+    let today = "fight-key 2;fighters=[5:FLUTE,8:TROMBONE];arena=4:ring;handicap=[4000000000000000,3fd999999999999a];\
+                 dmg_scale=3ff0000000000000;tempo_bpm=4060800000000000;pair_rules=[11:swat_cobras=b:true];music=none";
+    assert_eq!(boxing.search_key(&[false, false]), today);
+    // a Bar Fight's is the same key with the game and its settings after it, whether music feeds the fight or not
+    assert_eq!(
+        bar.search_key(&[false, false]),
+        format!("{today}|game=bar_fight|balls=3|cover=3fe0000000000000|mix=3fe0000000000000")
+    );
+    let fed = boxing.search_key(&[false, true]);
+    assert_eq!(
+        bar.search_key(&[false, true]),
+        format!("{fed}|game=bar_fight|balls=3|cover=3fe0000000000000|mix=3fe0000000000000")
+    );
+    // every setting feeds a Bar Fight; none feeds a boxing fight, which has none
+    for settings in [
+        BarSettings {
+            balls: 2,
+            ..BarSettings::DEFAULT
+        },
+        BarSettings {
+            cover: 0.25,
+            ..BarSettings::DEFAULT
+        },
+        BarSettings {
+            mix: 1.0,
+            ..BarSettings::DEFAULT
+        },
+    ] {
+        let other = FightFile {
+            bar: settings,
+            ..bar.clone()
+        };
+        assert_ne!(
+            other.search_key(&[false, false]),
+            bar.search_key(&[false, false]),
+            "{settings:?}"
+        );
+        let unused = FightFile {
+            bar: settings,
+            ..boxing.clone()
+        };
+        assert_eq!(unused.search_key(&[false, false]), today, "{settings:?}");
+    }
+}
+
+#[test]
+fn bar_table_needs_bar_game() {
+    // no game: the file is boxing, which has no Bar Fight settings
+    let text = with("\n[pair_rules]\n", "\n[bar_fight]\nballs = 2\n\n[pair_rules]\n");
+    assert_eq!(
+        parse_err(&text),
+        r#"bar_fight: needs game = "bar_fight" beside it (only a Bar Fight has these settings)"#
+    );
+    // nor has a file that says boxing
+    let said = "app_version = \"0.1.0\"\ngame = \"boxing\"\n";
+    let text = text.replacen("app_version = \"0.1.0\"\n", said, 1);
+    assert!(
+        parse_err(&text).starts_with("bar_fight: needs game"),
+        "{}",
+        parse_err(&text)
+    );
+    // a file that says boxing is boxing, written back as every boxing file is, without the word
+    let boxing = FightFile::parse(&with("app_version = \"0.1.0\"\n", said)).expect("boxing, said");
+    assert_eq!(boxing, episode());
+    assert_eq!(boxing.to_toml(), EPISODE);
+}
+
+/// The game and a Bar Fight's settings go through JSON and back (a saved draft and a match record keep them), the
+/// game as its fight-file word; settings left to their default are the fight file's defaults.
+#[test]
+fn game_and_bar_settings_round_trip_through_json() {
+    for (game, json) in [(Game::Boxing, r#""boxing""#), (Game::BarFight, r#""bar_fight""#)] {
+        assert_eq!(serde_json::to_string(&game).expect("a game is JSON"), json);
+        assert_eq!(json, format!("\"{}\"", game.word()));
+        assert_eq!(serde_json::from_str::<Game>(json).expect("the game reads back"), game);
+    }
+    let bar = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        mix: 1.0,
+    };
+    let json = serde_json::to_string(&bar).expect("settings are JSON");
+    assert_eq!(json, r#"{"balls":2,"cover":0.25,"mix":1.0}"#);
+    assert_eq!(
+        serde_json::from_str::<BarSettings>(&json).expect("the settings read back"),
+        bar
+    );
+    assert_eq!(
+        BarSettings::default(),
+        BarSettings {
+            balls: 3,
+            cover: 0.5,
+            mix: 0.5
+        }
+    );
+}

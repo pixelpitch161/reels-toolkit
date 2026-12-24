@@ -514,6 +514,7 @@ pub fn kit_vm(pair: &str, row: Option<RecipeRow>, take: bool) -> ViewModel {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     };
     let (mut state, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
     state.apply(Event::Roster(content::roster()));

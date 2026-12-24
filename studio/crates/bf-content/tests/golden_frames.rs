@@ -7,6 +7,10 @@
 //! that matches exactly is a stale entry and fails too. (The VS title card's own frames, drawn over noise, are
 //! held by `bf-picture/tests/picture/title_frames.rs`; the card as the episode shows it is in the first frames here.)
 //!
+//! Videos have gone without the kit's depth-of-field blur since 1.30.0 (`bf_picture::ring::LENS_BLUR`), and Python drew
+//! these frames with it, so the picture here draws it too ([`Picture::draw_lens_blur`]). What a video's frames look
+//! like without it is held by `studio/replay/render_hashes.txt`.
+//!
 //! Set `GOLDEN_OUT` to a folder to have every frame that differs written there as `f<frame>_rust.png`.
 //! `timings` (ignored: `cargo test --release -p bf-content --test golden_frames -- --ignored --nocapture`)
 //! measures a frame on one thread.
@@ -112,7 +116,11 @@ fn exceptions() -> BTreeMap<usize, String> {
 // ---------------------------------------------------------------- the picture
 fn picture() -> &'static Picture {
     static PIC: OnceLock<Picture> = OnceLock::new();
-    PIC.get_or_init(|| build_picture(Arc::new(EPISODE.rec.clone()), &EPISODE.ff).expect("the episode's picture builds"))
+    PIC.get_or_init(|| {
+        let mut pic = build_picture(Arc::new(EPISODE.rec.clone()), &EPISODE.ff).expect("the episode's picture builds");
+        pic.draw_lens_blur();
+        pic
+    })
 }
 
 /// Every golden frame drawn here against Python's, in the list's order; drawn once for the two tests.

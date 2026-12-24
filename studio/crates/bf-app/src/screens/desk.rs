@@ -320,7 +320,8 @@ pub fn open_requests(vm: &ViewModel) -> usize {
 }
 
 /// What runs in the background, in one line: "Balancing", "Searching 612 checked · 41 fit", "Checking request
-/// health 3 of 75", joined with " · "; empty when nothing runs.
+/// health 3 of 75", joined with " · "; empty when nothing runs. The health count is of the checks in the desk's game
+/// (`HealthView`), so a check in the other game says only "Checking request health".
 pub fn background_line(vm: &ViewModel) -> String {
     let mut parts = Vec::new();
     if vm.balance.running.is_some() {
@@ -334,9 +335,13 @@ pub fn background_line(vm: &ViewModel) -> String {
         ));
     }
     let health = &vm.health;
-    if health.running.is_some() && health.total > 0 {
-        let at = (health.done + 1).min(health.total);
-        parts.push(format!("Checking request health {at} of {}", health.total));
+    if health.running.is_some() {
+        if health.running_game == vm.draft.game && health.total > 0 {
+            let at = (health.done + 1).min(health.total);
+            parts.push(format!("Checking request health {at} of {}", health.total));
+        } else {
+            parts.push("Checking request health".to_string());
+        }
     }
     parts.join(" · ")
 }
@@ -648,6 +653,31 @@ mod tests {
 
     fn press(vm: &ViewModel, key: Key) -> Vec<Action> {
         pressed(vm, Modifiers::NONE, key, false)
+    }
+
+    /// The health count is the desk's game's (ruling R52): a check in the other game runs without it.
+    #[test]
+    fn the_health_lines_count_in_the_desks_game() {
+        use bf_core::fightfile::Game;
+
+        use super::{background_line, health_line};
+        use crate::model::shortlist::SearchState;
+
+        let mut vm = fixtures::desk::vm();
+        vm.balance.running = None;
+        vm.shortlist.state = SearchState::Idle;
+        vm.health.running = Some(["FLUTE".to_string(), "TUBA".to_string()]);
+        (vm.health.done, vm.health.total) = (2, 8);
+        assert_eq!(background_line(&vm), "Checking request health 3 of 8");
+        assert_eq!(health_line(&vm).as_deref(), Some("Request health: 2 of 8 checked"));
+        vm.health.running_game = Game::BarFight;
+        assert_eq!(background_line(&vm), "Checking request health");
+        vm.draft.game = Game::BarFight;
+        assert_eq!(background_line(&vm), "Checking request health 3 of 8");
+        vm.health.running_game = Game::Boxing;
+        assert_eq!(background_line(&vm), "Checking request health");
+        vm.health.running = None;
+        assert_eq!(background_line(&vm), "");
     }
 
     #[test]

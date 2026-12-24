@@ -147,6 +147,7 @@ pub struct EventsArgs {
 /// Fights a fight file and prints its events with their times in the video: for finding a clip's moment.
 pub fn events(a: &EventsArgs, _ctx: &Ctx) -> Done {
     let ff = crate::load_fight(&a.fight)?;
+    crate::boxing_only(&ff, &a.fight, "events")?;
     let seed = crate::seed_of(&ff, &a.fight, None)?;
     let rec = crate::fight(&ff, &a.fight, seed, true)?;
     let kinds: Vec<&str> = a.show.split(',').filter(|k| !k.is_empty()).collect();

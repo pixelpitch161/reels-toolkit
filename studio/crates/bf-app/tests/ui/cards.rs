@@ -8,6 +8,7 @@ use bf_app::model::shortlist::SearchState;
 use bf_app::model::story::{self, StoryTag};
 use bf_app::screens::{cards, more};
 use bf_app::state::{Action, ViewModel};
+use bf_core::fightfile::{BarSettings, Game};
 use egui::accesskit::Role;
 use egui::{Key, Rect, Ui};
 use egui_kittest::Harness;
@@ -52,7 +53,7 @@ fn cards_show_frames_tags_and_ribbon() {
     assert!(has(&harness, "Fights"));
     assert!(has(&harness, &format!("{fits} fit of 893 checked")));
     assert!(has(&harness, &format!("All {fits}")));
-    for tag in StoryTag::ALL {
+    for &tag in story::tags_for(Game::Boxing) {
         let n = rows.iter().filter(|s| s.fits && story::tags(s).contains(&tag)).count();
         let short = if tag == StoryTag::LastSecondSwing {
             "Last-second"
@@ -66,7 +67,11 @@ fn cards_show_frames_tags_and_ribbon() {
     for k in 1..=3 {
         assert!(has(&harness, &format!("Seed {} frame {k}", first.seed)), "frame {k}");
     }
-    assert!(has(&harness, &cards::result_words(first, &names)));
+    // the winner's name and the facts are two pieces, so that a long name gives way and the facts do not
+    let words = cards::result_words(first, &names);
+    let (who, facts) = words.split_at(words.find(" wins").expect("a winner"));
+    let says = |part: &str| harness.query_all_by_label_contains(part.trim()).next().is_some();
+    assert!(says(who) && says(facts), "{words}");
     // a card that failed has no frames, one still drawn has grey boxes: neither has picture nodes
     assert!(!has(&harness, &format!("Seed {} frame 1", rows[2].seed)));
     // the tags of the cards on screen
@@ -86,8 +91,9 @@ fn tag_chips_filter_the_cards() {
     let _gpu = gpu();
     let vm = recipe::cards();
     let rows = vm.shortlist.rows.clone();
-    let tag = StoryTag::ALL
-        .into_iter()
+    let tag = story::tags_for(Game::Boxing)
+        .iter()
+        .copied()
         .max_by_key(|t| rows.iter().filter(|s| s.fits && story::tags(s).contains(t)).count())
         .unwrap();
     let with: Vec<u64> = rows
@@ -330,7 +336,7 @@ fn music_more_says_where_the_tempo_is_set() {
 fn header_controls(vm: &ViewModel) -> Vec<String> {
     let fits: Vec<_> = vm.shortlist.rows.iter().filter(|s| s.fits).collect();
     let mut names = vec![format!("All {}", fits.len())];
-    for tag in StoryTag::ALL {
+    for &tag in story::tags_for(Game::Boxing) {
         let n = fits.iter().filter(|s| story::tags(s).contains(&tag)).count();
         let short = if tag == StoryTag::LastSecondSwing {
             "Last-second"
@@ -448,5 +454,43 @@ fn the_search_button_stops_and_resumes_the_search() {
             !has(&harness, cards::STOP_SEARCH) && !has(&harness, cards::KEEP_SEARCHING),
             "{state:?}"
         );
+    }
+}
+
+/// A Bar Fight's page is changed with fights found: a line under the header says that everything starts over, in one piece
+/// with its "Undo", which brings the page and its fights back; the line goes.
+#[test]
+fn a_new_page_says_so_and_undo_brings_the_last_one_back() {
+    let _gpu = gpu();
+    for size in [PANEL, PANEL_MIN] {
+        let mut vm = recipe::cards();
+        vm.draft.game = Game::BarFight;
+        let (seed, fights) = (vm.draft.seed, vm.shortlist.rows.len());
+        assert!(seed.is_some() && fights > 0);
+        let mut harness = slot_harness(size, vm, panel);
+        harness.run();
+        assert!(!has(&harness, cards::NEW_PAGE) && !has(&harness, cards::UNDO));
+        let old = harness.state().state.vm.draft.bar;
+        harness.state_mut().state.dispatch(Action::SetBarSettings {
+            bar: BarSettings { cover: 0.8, ..old },
+            released: true,
+        });
+        harness.run();
+        assert!(
+            harness.state().state.vm.shortlist.rows.is_empty(),
+            "everything starts over"
+        );
+        let line = harness.get_by_label(cards::NEW_PAGE).rect();
+        let undo = harness.get_by_label(cards::UNDO).rect();
+        assert!(
+            line.max.x <= undo.min.x && undo.max.x <= size.0,
+            "{line:?} beside {undo:?}"
+        );
+        harness.get_by_label(cards::UNDO).click();
+        harness.run();
+        let vm = &harness.state().state.vm;
+        assert_eq!((vm.draft.bar, vm.draft.seed), (old, seed));
+        assert_eq!(vm.shortlist.rows.len(), fights);
+        assert!(!has(&harness, cards::NEW_PAGE), "said once");
     }
 }

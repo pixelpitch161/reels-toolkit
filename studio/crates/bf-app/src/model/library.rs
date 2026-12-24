@@ -28,6 +28,8 @@ pub struct FolderFight {
     /// The roster names, left then right.
     pub fighters: [String; 2],
     pub details: crate::model::history::FightDetails,
+    /// A Bar Fight's page (balls a side, cover, note heads); none in boxing.
+    pub page: Option<bf_core::fightfile::BarSettings>,
     /// The arena (a `picture.venue` word) and, in the Main Event, its mood.
     pub venue: String,
     pub mood: Option<String>,

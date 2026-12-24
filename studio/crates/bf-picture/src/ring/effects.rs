@@ -102,6 +102,62 @@ fn spark_other(kind: &str) -> (V3, usize, f64, f64) {
     }
 }
 
+/// One spray of sparks: the per-event body of [`PictureCtx::sparks`] (`sparks` of `kit/picture.py`), lifted so the
+/// Boxing look kit draws the same spray at any point (`boxlook::fx::sparks`). `dt` seconds after the event at
+/// ring-frame point (`x`, `z`), from `Generator::new(seed)`: `n` sparks of `(col, n, speed, life)`, each flung at a
+/// seeded angle and speed from height `base_h` (Boxing: `R`) plus a seeded jitter, rising `2.5 dt` and falling
+/// `6 dt^2`, held at 0.02 or above, one pixel each, faded `1 - dt / life` over what is there; with `flash` a 3 x 3
+/// white point at the event for its first 0.08 s. Nothing once `dt` is past `life`. `to_screen(x, z, y)` puts a
+/// ring-frame point at height `y` on the screen (Boxing: `cam.wp(&[scene::to_world(x, z, y)])[0]`).
+#[allow(clippy::too_many_arguments)] // the per-event body's inputs
+pub(crate) fn spray(
+    arr: &mut Img<f32>,
+    x: f64,
+    z: f64,
+    base_h: f64,
+    dt: f64,
+    seed: u64,
+    (col, n, sp, life): (V3, usize, f64, f64),
+    flash: bool,
+    to_screen: &dyn Fn(f64, f64, f64) -> (f64, f64),
+) {
+    if dt > life {
+        return;
+    }
+    let mut rng = Generator::new(seed);
+    let fade = 1.0 - dt / life;
+    let keep = (1.0 - fade) as f32;
+    for _ in 0..n {
+        let a = rng.uniform(0.0, 2.0 * dmath::PI);
+        let v = sp * rng.uniform(0.4, 1.0);
+        let q = [x + v * dt * dmath::cos(a), z + v * dt * dmath::sin(a)];
+        let hgt = base_h + rng.uniform(-0.2, 0.3) + 2.5 * dt - 6.0 * dt * dt;
+        let s = to_screen(q[0], q[1], py_max(0.02, hgt));
+        let (xi, yi) = (np::f64_to_i64(s.0), np::f64_to_i64(s.1));
+        if 0 <= xi && xi < W as i64 - 1 && 0 <= yi && yi < H as i64 - 1 {
+            let px = arr.px_mut(xi as usize, yi as usize);
+            for c in 0..3 {
+                // np.clip(arr[yi, xi] * (1 - fade) + np.clip(col + 60, 0, 255) * fade, 0, 255)
+                let hot = np::clip(col[c] + 60.0, 0.0, 255.0) * fade;
+                px[c] = np::clip(f64::from(px[c] * keep) + hot, 0.0, 255.0) as f32;
+            }
+        }
+    }
+    if flash && dt < 0.08 {
+        let s = to_screen(x, z, base_h);
+        let (sx, sy) = (np::f64_to_i64(s.0), np::f64_to_i64(s.1));
+        let i32_of = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        // arr[max(0, int(s[1]) - 1):int(s[1]) + 2, max(0, int(s[0]) - 1):int(s[0]) + 2] = 255
+        let rows = py_slice(i32_of(sy.saturating_sub(1).max(0)), i32_of(sy.saturating_add(2)), H);
+        let cols = py_slice(i32_of(sx.saturating_sub(1).max(0)), i32_of(sx.saturating_add(2)), W);
+        for y in rows {
+            for x in cols.clone() {
+                arr.px_mut(x, y).fill(255.0);
+            }
+        }
+    }
+}
+
 impl PictureCtx {
     /// `events_between(t0, t1, kinds)`: the indices of the events with `t0 <= t <= t1` whose kind is one of
     /// `kinds`, in order.
@@ -146,38 +202,9 @@ impl PictureCtx {
             if dt > life {
                 continue;
             }
-            let mut rng = Generator::new(i as u64);
-            let fade = 1.0 - dt / life;
-            let keep = (1.0 - fade) as f32;
-            for _ in 0..n {
-                let a = rng.uniform(0.0, 2.0 * dmath::PI);
-                let v = sp * rng.uniform(0.4, 1.0);
-                let q = [x + v * dt * dmath::cos(a), z + v * dt * dmath::sin(a)];
-                let hgt = R + rng.uniform(-0.2, 0.3) + 2.5 * dt - 6.0 * dt * dt;
-                let s = cam.wp(&[scene::to_world(q[0], q[1], py_max(0.02, hgt))])[0];
-                let (xi, yi) = (np::f64_to_i64(s.0), np::f64_to_i64(s.1));
-                if 0 <= xi && xi < W as i64 - 1 && 0 <= yi && yi < H as i64 - 1 {
-                    let px = arr.px_mut(xi as usize, yi as usize);
-                    for c in 0..3 {
-                        // np.clip(arr[yi, xi] * (1 - fade) + np.clip(col + 60, 0, 255) * fade, 0, 255)
-                        let hot = np::clip(col[c] + 60.0, 0.0, 255.0) * fade;
-                        px[c] = np::clip(f64::from(px[c] * keep) + hot, 0.0, 255.0) as f32;
-                    }
-                }
-            }
-            if hit && self.looks[att].spark_flash().contains(&e.s(7)) && dt < 0.08 {
-                let s = cam.wp(&[scene::to_world(x, z, R)])[0];
-                let (sx, sy) = (np::f64_to_i64(s.0), np::f64_to_i64(s.1));
-                let i32_of = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-                // arr[max(0, int(s[1]) - 1):int(s[1]) + 2, max(0, int(s[0]) - 1):int(s[0]) + 2] = 255
-                let rows = py_slice(i32_of(sy.saturating_sub(1).max(0)), i32_of(sy.saturating_add(2)), H);
-                let cols = py_slice(i32_of(sx.saturating_sub(1).max(0)), i32_of(sx.saturating_add(2)), W);
-                for y in rows {
-                    for x in cols.clone() {
-                        arr.px_mut(x, y).fill(255.0);
-                    }
-                }
-            }
+            let flash = hit && self.looks[att].spark_flash().contains(&e.s(7));
+            let to_screen = |x: f64, z: f64, y: f64| cam.wp(&[scene::to_world(x, z, y)])[0];
+            spray(arr, x, z, R, dt, i as u64, (col, n, sp, life), flash, &to_screen);
         }
     }
 

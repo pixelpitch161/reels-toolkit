@@ -287,39 +287,8 @@ impl PictureCtx {
                             np::clip(CROWD_COLS[q.ci][c] * tone[c] * spill * lit, 0.0, 255.0)
                         }
                     });
-                    let pic = &mut fr.pil;
-                    pil::ellipse(
-                        pic,
-                        (x - 1.9 * rh, y + 0.6 * rh, x + 1.9 * rh, y + 3.4 * rh),
-                        Some(&ink(body.map(|v| v * 0.8))),
-                        None,
-                        1,
-                    );
-                    let head = if lk > 0.0 {
-                        (x - rh + sway, y - rh, x + rh + sway, y + rh)
-                    } else {
-                        (x - rh, y - rh, x + rh, y + rh)
-                    };
-                    pil::ellipse(pic, head, Some(&ink(body.map(|v| v * 0.62))), None, 1);
-                    // rim light from the ring on the heads (they face it)
-                    if rh >= 1.5 {
-                        let rim = body.map(|v| np::clip(v * 1.5 + 30.0, 0.0, 255.0));
-                        let ends = if lk > 0.0 {
-                            [(x - rh * 0.6 + sway, y - rh * 0.8), (x + rh * 0.6 + sway, y - rh * 0.8)]
-                        } else {
-                            [(x - rh * 0.6, y - rh * 0.8), (x + rh * 0.6, y - rh * 0.8)]
-                        };
-                        pil::line(pic, &ends, &ink(rim), 1);
-                    }
                     // (opt-in crowd_laugh) arms thrown up, every third person; (F30) in the final stretch too
                     let arms = py_max(lk, if duck > 0.3 || bow > 0.0 { 0.0 } else { fin });
-                    if arms > 0.3 && rh >= 1.2 && j % 3 == 0 {
-                        let ya = y + 0.9 * rh;
-                        let arm = ink(body.map(|v| v * 0.8));
-                        let up = ya - 1.6 * rh * arms;
-                        pil::line(pic, &[(x - 1.6 * rh, ya), (x - 2.1 * rh + sway, up)], &arm, 1);
-                        pil::line(pic, &[(x + 1.6 * rh, ya), (x + 2.1 * rh + sway, up)], &arm, 1);
-                    }
                     // (the opening's hooks) a requester's sign, held over their head through the fight
                     if duck <= 0.3
                         && self.sign_from() <= t
@@ -332,34 +301,26 @@ impl PictureCtx {
                     }
                     let ph = q.ph;
                     // phones up (lots more for the champion)
-                    if duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin) {
-                        let tw = 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / WP + ph * 11.0));
-                        let c2 = ink([255.0 * tw, 248.0 * tw, 226.0 * tw]);
-                        let py_ = y - 2.2 * rh;
-                        pil::rectangle(
-                            pic,
-                            (
-                                x + rh * 0.3,
-                                py_ - py_max(1.0, rh * 0.7),
-                                x + rh * 0.3 + py_max(1.0, rh * 0.5),
-                                py_,
-                            ),
-                            Some(&c2),
-                            None,
-                        );
-                    }
-                    if let Some(&last) = recent.last() {
+                    let phone = (duck <= 0.3 && ph < 0.07 + 0.45 * py_max(wk, 0.5 * fin))
+                        .then(|| 0.65 + 0.35 * dmath::sin(2.0 * dmath::PI * (t / WP + ph * 11.0)));
+                    let flash = recent.last().is_some_and(|&last| {
                         let roll = np::f64_to_i64(ph * 997.0) + np::f64_to_i64(last * 100.0);
-                        if py::imod_py(roll, 47) < 1 + nflash {
-                            pil::ellipse(
-                                pic,
-                                (x - 1.6, y - 2.6 * rh - 1.6, x + 1.6, y - 2.6 * rh + 1.6),
-                                Some(&[255, 255, 255]),
-                                None,
-                                1,
-                            );
-                        }
-                    }
+                        py::imod_py(roll, 47) < 1 + nflash
+                    });
+                    person(
+                        &mut fr.pil,
+                        &PersonDraw {
+                            x,
+                            y,
+                            rh,
+                            body,
+                            sway: (lk > 0.0).then_some(sway),
+                            arms,
+                            raise: j % 3 == 0,
+                            phone,
+                            flash,
+                        },
+                    );
                 }
             }
         }
@@ -367,5 +328,92 @@ impl PictureCtx {
         for (name, at, rh, body, light) in signs {
             crate::bold::opening::OpeningFx::held_sign(&mut fr.pil, name, at, rh, body, light);
         }
+    }
+}
+
+/// One person of the original arena's crowd as `PictureCtx::arena` has worked them out this frame: what
+/// [`person`] draws.
+pub(crate) struct PersonDraw {
+    /// The head's screen point (after the hop, the duck and the laugh's bob).
+    pub x: f64,
+    pub y: f64,
+    /// The head's radius, px (`0.15 cam.f / depth`).
+    pub rh: f64,
+    /// The body's colour (shirt x tone x spill x the attack lights, clipped).
+    pub body: V3,
+    /// The laugh's sideways rock: `Some` only while the crowd laughs (`lk > 0`), so the head and the rim keep
+    /// their two expressions (`x - rh + sway` against `x - rh`).
+    pub sway: Option<f64>,
+    /// How far the arms are up, 0..1 (thrown up past 0.3).
+    pub arms: f64,
+    /// Whether this person throws their arms up at all (every third person, `j % 3 == 0`).
+    pub raise: bool,
+    /// The phone held up, with its twinkle, or `None`.
+    pub phone: Option<f64>,
+    /// A flashbulb goes off over the head.
+    pub flash: bool,
+}
+
+/// One crowd person, as `PictureCtx::arena` draws one (the original arena's `Item::Person`): the body ellipse,
+/// the head, the rim light on the head, the arms, the phone, the flashbulb, in that order, on the frame's
+/// picture. Also the kit's people (`boxlook`).
+pub(crate) fn person(pic: &mut crate::img::Img<u8>, p: &PersonDraw) {
+    let (x, y, rh, body) = (p.x, p.y, p.rh, p.body);
+    // the arms rock by the sway, which is 0.0 when the crowd does not laugh (as Boxing's loop had it)
+    let sway = p.sway.unwrap_or(0.0);
+    pil::ellipse(
+        pic,
+        (x - 1.9 * rh, y + 0.6 * rh, x + 1.9 * rh, y + 3.4 * rh),
+        Some(&ink(body.map(|v| v * 0.8))),
+        None,
+        1,
+    );
+    let head = if let Some(sway) = p.sway {
+        (x - rh + sway, y - rh, x + rh + sway, y + rh)
+    } else {
+        (x - rh, y - rh, x + rh, y + rh)
+    };
+    pil::ellipse(pic, head, Some(&ink(body.map(|v| v * 0.62))), None, 1);
+    // rim light from the ring on the heads (they face it)
+    if rh >= 1.5 {
+        let rim = body.map(|v| np::clip(v * 1.5 + 30.0, 0.0, 255.0));
+        let ends = if let Some(sway) = p.sway {
+            [(x - rh * 0.6 + sway, y - rh * 0.8), (x + rh * 0.6 + sway, y - rh * 0.8)]
+        } else {
+            [(x - rh * 0.6, y - rh * 0.8), (x + rh * 0.6, y - rh * 0.8)]
+        };
+        pil::line(pic, &ends, &ink(rim), 1);
+    }
+    let arms = p.arms;
+    if arms > 0.3 && rh >= 1.2 && p.raise {
+        let ya = y + 0.9 * rh;
+        let arm = ink(body.map(|v| v * 0.8));
+        let up = ya - 1.6 * rh * arms;
+        pil::line(pic, &[(x - 1.6 * rh, ya), (x - 2.1 * rh + sway, up)], &arm, 1);
+        pil::line(pic, &[(x + 1.6 * rh, ya), (x + 2.1 * rh + sway, up)], &arm, 1);
+    }
+    if let Some(tw) = p.phone {
+        let c2 = ink([255.0 * tw, 248.0 * tw, 226.0 * tw]);
+        let py_ = y - 2.2 * rh;
+        pil::rectangle(
+            pic,
+            (
+                x + rh * 0.3,
+                py_ - py_max(1.0, rh * 0.7),
+                x + rh * 0.3 + py_max(1.0, rh * 0.5),
+                py_,
+            ),
+            Some(&c2),
+            None,
+        );
+    }
+    if p.flash {
+        pil::ellipse(
+            pic,
+            (x - 1.6, y - 2.6 * rh - 1.6, x + 1.6, y - 2.6 * rh + 1.6),
+            Some(&[255, 255, 255]),
+            None,
+            1,
+        );
     }
 }

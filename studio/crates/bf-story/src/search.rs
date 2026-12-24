@@ -6,25 +6,29 @@
 //! runs it has seen when it stops depends on timing. The Studio's rule is that no result depends on the number of
 //! workers: here the workers still take seeds in order, but results are **looked at in seed order**, and the search
 //! stops at the seed whose fight is the `stop_fits`-th fit. The seeds checked are then always `from` up to that
-//! seed, each one once, whatever the workers were doing.
+//! seed, each one once, whatever the workers were doing. (The workers take the seeds a block at a time.)
 //!
 //! A seed's fight is the Studio's own (`bf_sim::run`): the Rust engine agrees with the kit's fight of the same seed
 //! for 25 s or more and may then drift, so a Studio seed is not expected to be the kit's seed.
+//!
+//! The search takes the fight of a seed as a closure ([`search_by`]), so every game the Studio plays is searched the
+//! same way, each with its own fight and its own beat sheet; [`search`] is boxing's.
 //!
 //! Three things can end a run over seeds before its seeds are used up, and each is said, never guessed:
 //!
 //! - it has what it was looking for;
 //! - the caller's stop flag: tested before every fight, so a search stops within one fight per worker;
-//! - a fight that could not be fought: a set-up the engine refuses (`bf_sim::run` returns the reason in words) or a
-//!   fight that broke off (a panic, caught in its worker). That ends the run **at that seed** with the reason; it is
-//!   never counted as a fight that did not fit, and the seeds after it are not tried (rules that are wrong for one
-//!   seed are wrong for every seed).
+//! - a fight that could not be fought: a set-up the engine refuses (`bf_sim::run` returns the reason in words; a
+//!   game's closure says why in its own words), a fight that broke off (a panic, caught in its worker) or, in the
+//!   search, a game that gave the fight of another seed than the one asked for. That ends the run **at that seed**
+//!   with the reason; it is never counted as a fight that did not fit, and the seeds after it are not tried (rules
+//!   that are wrong for one seed are wrong for every seed).
 
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -181,21 +185,36 @@ pub fn shortlist(candidates: &mut Vec<Candidate>) {
     candidates.truncate(fits + KEEP_MISFITS);
 }
 
+/// [`search_by`] with boxing's fight: `setup_for` gives the set-up of a seed (the seed handed out is the seed
+/// fought, whatever seed the set-up comes back with), which the engine fights and [`fight`] judges against `sheet`.
+/// A set-up the engine refuses ends the search at its seed with the engine's words.
+pub fn search<'a>(
+    setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
+    sheet: &BeatSheet,
+    opts: &SearchOpts,
+    progress: &(dyn Fn(SearchProgress) + Sync),
+    cancel: &AtomicBool,
+) -> SearchResult {
+    search_by(&|seed| fight_of(setup_for, sheet, seed), opts, progress, cancel)
+}
+
 /// Fights the seeds from `opts.from` upward and returns the shortlist of the seeds checked (every fit, and the best
 /// [`KEEP_MISFITS`] of the rest: at most `stop_fits + KEEP_MISFITS` candidates however long it runs), ranked, with
-/// how far it got and why it ended. `setup_for` gives the fight of a seed (the seed handed out is the seed fought, whatever seed the set-up
-/// comes back with). `progress` hears of every seed, in seed order. `cancel` is tested before every fight: set it
-/// from any thread and the search returns what it has, which is whole (the shortlist of every seed from `from` to
-/// the last one checked). A fight starts after the flag only if its worker had been cleared to start it just
-/// before (at most one such fight per worker); a flag set from `progress` is exact: no fight starts after it.
+/// how far it got and why it ended. Any game's search: `fight` gives the candidate of a seed, its fight read and
+/// judged by the game's own rules (with that seed as its `seed`: the shortlist's order reads it, so a candidate of
+/// another seed ends the search at the seed asked for, in words), or why that seed cannot be fought, in words (one
+/// line). It is called on the worker threads, for one seed at a time and in no set order; a panic in it is a fight
+/// that broke off. `progress` hears of every seed, in seed order. `cancel` is tested before every fight: set it from
+/// any thread and the search returns what it has, which is whole (the shortlist of every seed from `from` to the
+/// last one checked). A fight starts after the flag only if its worker had looked at it just before (at most one such
+/// fight per worker).
 ///
 /// The result is the same for any number of workers: it is decided by the seeds alone, read in order (see the
 /// module's words). Only a stop by `cancel` depends on when it was set.
 ///
 /// A panic of `progress` is not caught: it ends the search and goes on to the caller.
-pub fn search<'a>(
-    setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
-    sheet: &BeatSheet,
+pub fn search_by(
+    fight: &(dyn Fn(u64) -> Result<Candidate, String> + Sync),
     opts: &SearchOpts,
     progress: &(dyn Fn(SearchProgress) + Sync),
     cancel: &AtomicBool,
@@ -204,6 +223,15 @@ pub fn search<'a>(
     let mut misfits: Vec<Candidate> = Vec::new();
     let mut checked = 0u64;
     let mut fits = 0usize;
+    // the shortlist is read by the candidates' seeds: a game that gives another seed's fight is a game gone wrong
+    let fight_of_seed = |seed: u64| {
+        let c = fight(seed)?;
+        if c.seed == seed {
+            Ok(c)
+        } else {
+            Err(format!("the game gave the fight of seed {} instead", c.seed))
+        }
+    };
     let end = if opts.stop_fits == 0 {
         End::Enough
     } else {
@@ -211,7 +239,7 @@ pub fn search<'a>(
             opts.from,
             opts.max_seeds,
             opts.workers,
-            &|seed| fight_of(setup_for, sheet, seed),
+            &fight_of_seed,
             &mut |_, c: Candidate| {
                 checked += 1;
                 if c.verdict.fits {
@@ -248,7 +276,8 @@ pub fn search<'a>(
     }
 }
 
-/// The fight of one seed, or why there is none, in words.
+/// Boxing's fight of one seed, or why there is none, in words: the set-up `setup_for` gives, with that seed, fought
+/// by the engine and judged against `sheet`. The closure the boxing forms hand to the `_by` ones.
 pub(crate) fn fight_of<'a>(
     setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
     sheet: &BeatSheet,
@@ -275,32 +304,73 @@ pub(crate) enum End {
 /// The most worker threads a run starts.
 const MAX_WORKERS: usize = 256;
 
-/// How far ahead of the reading the workers may fight, in seeds per worker: a worker whose next seed is this many
-/// times the worker count past the first seed not yet read waits for the reading to catch up. So a run never
-/// starts more than `AHEAD * workers` jobs past the seed it ends at (a failure is not followed by a walk through
-/// thousands of seeds while its own worker is waiting for a core), and never holds more results than that.
-const AHEAD: u64 = 4;
+/// The most seeds a worker takes at a time, its block: handing out, delivering and waking cost the same for a block as
+/// for a seed, and a Bar Fight's match is over in a millisecond.
+const BLOCK: u64 = 32;
+
+/// How far ahead of the reading the workers may fight, in blocks per worker: a worker that would take a block this many
+/// times the worker count past the first seed not yet read waits for the reading to catch up. So a run never starts
+/// more than `AHEAD * workers` blocks past the seed it ends at (a failure is not followed by a walk through thousands
+/// of seeds while its own worker is waiting for a core), and never holds more results than that.
+const AHEAD: u64 = 2;
+
+/// A run of few seeds is cut into at least this many blocks per worker, so that the last of them keep every worker busy.
+const BLOCKS_A_WORKER: u64 = 4;
 
 /// How long a waiting worker sleeps before it looks at the stop flag again.
 const WAIT: Duration = Duration::from_millis(2);
 
-/// What the workers of one run share behind its lock: the results that are waiting for an earlier seed, and how
-/// far the reading in seed order has got.
+/// What the workers of one run share behind its lock: the seeds not handed out yet, the results that are waiting for
+/// an earlier seed, and how far the reading in seed order has got.
 struct Line<'t, T> {
-    /// Results by index (seed minus `from`) that cannot be read yet.
-    waiting: BTreeMap<u64, Result<T, String>>,
+    /// The first index (seed minus `from`) no worker has taken.
+    hand: u64,
+    /// Fought blocks by their first index that cannot be read yet: the results from that index on. (A block that the
+    /// stop flag or a failure cut short has fewer than it was given.)
+    waiting: BTreeMap<u64, Vec<Result<T, String>>>,
     /// The index the reading waits for: every index below it has been given to `take`.
     next: u64,
     take: &'t mut (dyn FnMut(u64, T) -> bool + Send),
     end: Option<End>,
 }
 
+impl<T> Line<'_, T> {
+    /// Takes in the results from index `first` on and reads on as far as there are results, in seed order, up to the
+    /// run's end.
+    fn read(&mut self, first: u64, results: Vec<Result<T, String>>, from: u64, limit: u64) {
+        self.waiting.insert(first, results);
+        while self.end.is_none() {
+            let Some(block) = self.waiting.remove(&self.next) else {
+                return;
+            };
+            for out in block {
+                match out {
+                    Ok(value) => {
+                        let seed = from + self.next;
+                        self.next += 1;
+                        if (self.take)(seed, value) {
+                            self.end = Some(End::Enough);
+                        } else if self.next == limit {
+                            self.end = Some(End::Ran);
+                        }
+                    }
+                    Err(words) => self.end = Some(End::Failed(words)),
+                }
+                if self.end.is_some() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// Runs `one(seed)` for the seeds `from`, `from + 1`, ... (`count` of them; `None`: up to the largest `u64`) on
 /// `workers` threads and gives the results to `take` **in seed order**, one at a time. The run ends when `take`
 /// answers true (it has enough), at the first seed, in seed order, whose job returned an error or panicked, when
-/// the seeds are used up, or when `cancel` is set (tested before every job). Jobs past the end that were already
-/// running are finished and thrown away (there are at most [`AHEAD`] per worker), so what `take` saw is decided by
-/// the seeds alone, not by the number of workers or by timing.
+/// the seeds are used up, or when `cancel` is set (tested before every job). The workers take the seeds a block of
+/// [`BLOCK`] at a time and give a whole block back; jobs past the end that were already running are finished and thrown
+/// away (there are at most [`AHEAD`] blocks of them per worker), so what `take` saw is decided by the seeds alone, not
+/// by the number of workers, the blocks or the timing.
 pub(crate) fn run_seeds<T: Send>(
     from: u64,
     count: Option<u64>,
@@ -325,34 +395,49 @@ pub(crate) fn run_seeds<T: Send>(
         Ok(pool) => pool,
         Err(e) => return End::Failed(format!("could not start {workers} worker threads: {e}")),
     };
-    let ahead = AHEAD * workers as u64;
-    let hand = AtomicU64::new(0);
+    let block = (limit / (BLOCKS_A_WORKER * workers as u64)).clamp(1, BLOCK);
+    let ahead = AHEAD * workers as u64 * block;
     let halt = AtomicBool::new(false);
-    // told whenever the reading has moved on or the run has ended
+    // told when the reading has moved on (one waiting worker for every block it moved on by) or the run has ended (all)
     let moved = Condvar::new();
     let line = Mutex::new(Line {
+        hand: 0,
         waiting: BTreeMap::new(),
         next: 0,
         take,
         end: None,
     });
-    // Every worker thread runs this loop. A panic in it (only `take` can panic: a job's own are caught) poisons the
-    // lock; the other workers stop when they next come to it, and the panic goes on to the caller.
+    let stopped = || halt.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst);
+    let job = |i: u64| {
+        let seed = from + i;
+        catch_unwind(AssertUnwindSafe(|| one(seed)))
+            .unwrap_or_else(|panic| Err(format!("the fight broke off ({})", panic_words(panic.as_ref()))))
+            .map_err(|why| format!("seed {seed}: {why}"))
+    };
+    // Every worker thread runs this loop: it gives the block it has fought and takes the next one under one hold of the
+    // lock, then fights it. A panic in it (only `take` can panic: a job's own are caught) poisons the lock; the other
+    // workers stop when they next come to it, and the panic goes on to the caller.
     pool.broadcast(|_| {
+        let mut fought: Option<(u64, Vec<Result<T, String>>)> = None;
         loop {
-            if halt.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst) {
-                return;
-            }
-            let i = hand.fetch_add(1, Ordering::SeqCst);
-            if i >= limit {
-                return;
-            }
-            // not too far ahead of the reading (the worker that holds the seed the reading waits for never waits)
-            {
+            let (first, past) = {
                 let Ok(mut line) = line.lock() else {
                     return;
                 };
-                while line.end.is_none() && i.saturating_sub(line.next) >= ahead {
+                if let Some((first, results)) = fought.take() {
+                    let was = line.next;
+                    line.read(first, results, from, limit);
+                    if line.end.is_some() {
+                        halt.store(true, Ordering::SeqCst);
+                        moved.notify_all();
+                        return;
+                    }
+                    for _ in 0..(line.next - was).div_ceil(block) {
+                        moved.notify_one();
+                    }
+                }
+                // not too far ahead of the reading (the worker that holds the seed the reading waits for never waits)
+                while line.end.is_none() && line.hand < limit && line.hand - line.next >= ahead {
                     if cancel.load(Ordering::SeqCst) {
                         return;
                     }
@@ -361,42 +446,30 @@ pub(crate) fn run_seeds<T: Send>(
                     };
                     line = back;
                 }
-                // the stop flag is read once more here, under the lock: a worker that was woken because the
-                // reading moved on must not start a fight after the flag
-                if line.end.is_some() || cancel.load(Ordering::SeqCst) {
+                // the stop flag is read once more here, under the lock: a worker that was woken because the reading
+                // moved on must not start a fight after the flag
+                if line.end.is_some() || line.hand >= limit || cancel.load(Ordering::SeqCst) {
                     return;
                 }
-            }
-            let seed = from + i;
-            let out = catch_unwind(AssertUnwindSafe(|| one(seed)))
-                .unwrap_or_else(|panic| Err(format!("the fight broke off ({})", panic_words(panic.as_ref()))))
-                .map_err(|why| format!("seed {seed}: {why}"));
-            let Ok(mut line) = line.lock() else {
-                return;
+                let first = line.hand;
+                line.hand = limit.min(first.saturating_add(block));
+                (first, line.hand)
             };
-            line.waiting.insert(i, out);
-            while line.end.is_none() {
-                let next = line.next;
-                let Some(out) = line.waiting.remove(&next) else {
+            let mut results = Vec::with_capacity((past - first) as usize);
+            for i in first..past {
+                // (the first job of a block was cleared under the lock)
+                if i > first && stopped() {
                     break;
-                };
-                match out {
-                    Ok(value) => {
-                        line.next = next + 1;
-                        if (line.take)(from + next, value) {
-                            line.end = Some(End::Enough);
-                        } else if line.next == limit {
-                            line.end = Some(End::Ran);
-                        }
-                    }
-                    Err(words) => line.end = Some(End::Failed(words)),
+                }
+                let out = job(i);
+                let failed = out.is_err();
+                results.push(out);
+                // no seed after a failed one is looked at
+                if failed {
+                    break;
                 }
             }
-            moved.notify_all();
-            if line.end.is_some() {
-                halt.store(true, Ordering::SeqCst);
-                return;
-            }
+            fought = Some((first, results));
         }
     });
     let line = line.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -416,6 +489,8 @@ fn panic_words(panic: &(dyn Any + Send)) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU64;
+
     use super::*;
 
     fn collect(from: u64, count: Option<u64>, workers: usize, stop_at: Option<u64>) -> (Vec<u64>, End) {
@@ -448,6 +523,59 @@ mod tests {
             let (seen, end) = collect(7, None, workers, Some(31));
             assert_eq!(seen, (7..=31).collect::<Vec<_>>(), "{workers} workers");
             assert_eq!(end, End::Enough);
+        }
+    }
+
+    /// What the reader sees is one seed after another, whatever the workers and their blocks: every end a run can have,
+    /// at the first and the last seed of a block, in its middle and past it.
+    #[test]
+    fn blocks_of_seeds_are_read_as_one_seed_after_another() {
+        for (count, stop_at, bad) in [
+            (None, Some(1), None),
+            (None, Some(32), None),
+            (None, Some(33), None),
+            (None, Some(100), None),
+            (Some(31), None, None),
+            (Some(200), None, None),
+            (Some(512), Some(480), None),
+            (Some(512), None, Some(32)),
+            (Some(512), None, Some(33)),
+            (Some(512), Some(50), Some(51)),
+            (Some(512), Some(51), Some(50)),
+        ] {
+            let last = [count, stop_at].into_iter().flatten().min().unwrap_or(u64::MAX);
+            let (last, want) = match bad {
+                Some(bad) if bad <= last => (bad - 1, End::Failed(format!("seed {bad}: bad"))),
+                _ if stop_at.is_some_and(|at| at <= last) => (last, End::Enough),
+                _ => (last, End::Ran),
+            };
+            for workers in [1, 2, 4, 23] {
+                let what = format!("{count:?} seeds, stop at {stop_at:?}, bad {bad:?}, {workers} workers");
+                let mut seen = Vec::new();
+                let end = run_seeds(
+                    1,
+                    count,
+                    workers,
+                    &|seed| {
+                        if seed % 7 == 0 {
+                            std::thread::sleep(Duration::from_micros(300));
+                        }
+                        if Some(seed) == bad {
+                            Err("bad".to_string())
+                        } else {
+                            Ok(seed)
+                        }
+                    },
+                    &mut |seed, v| {
+                        assert_eq!(seed, v);
+                        seen.push(seed);
+                        Some(seed) == stop_at
+                    },
+                    &AtomicBool::new(false),
+                );
+                assert_eq!(seen, (1..=last).collect::<Vec<_>>(), "{what}");
+                assert_eq!(end, want, "{what}");
+            }
         }
     }
 
@@ -576,13 +704,14 @@ mod tests {
 
     #[test]
     fn workers_woken_by_the_reading_start_nothing_after_the_stop_flag() {
-        // The 20th seed is slow and every other job is done at once: the other six workers run to the bound (seed
-        // 19 + 28) and wait there with their next seeds in hand. When the 20th comes in, one reading takes seeds 20
-        // to 47 and sets the flag at the 20th; the reading has moved on, the waiting workers wake, and none of them
-        // may start its job now.
+        // The 20th seed is slow and every other job is done at once: the other six workers run to the bound (14 blocks)
+        // and wait there. When the first block comes in, one reading takes every block there is and sets the flag at the
+        // 20th seed; the reading has moved on, the waiting workers wake, and none of them may start a job now.
+        let bound = AHEAD * 7 * BLOCK;
         for _ in 0..20 {
             let cancel = AtomicBool::new(false);
             let started = AtomicU64::new(0);
+            let late = AtomicU64::new(0);
             let mut read = 0;
             let end = run_seeds(
                 1,
@@ -590,6 +719,7 @@ mod tests {
                 7,
                 &|seed| {
                     started.fetch_add(1, Ordering::SeqCst);
+                    late.fetch_add(u64::from(cancel.load(Ordering::SeqCst)), Ordering::SeqCst);
                     if seed == 20 {
                         std::thread::sleep(Duration::from_millis(30));
                     }
@@ -606,8 +736,11 @@ mod tests {
             );
             assert_eq!(end, End::Cancelled);
             let started = started.load(Ordering::SeqCst);
-            assert!(started <= 19 + 28, "{started} jobs were started");
-            assert_eq!(read, started, "every job that was started was read");
+            assert!(started <= bound, "{started} jobs were started");
+            assert!((20..=started).contains(&read), "{read} of {started} were read");
+            // (a worker still on its way to the bound may have looked at the flag just before it was set)
+            let late = late.load(Ordering::SeqCst);
+            assert!(late <= 6, "{late} jobs were started after the flag");
         }
     }
 
@@ -646,6 +779,7 @@ mod tests {
                 max_gap: 99.0,
                 lows: vec![],
                 lead: vec![],
+                turns: vec![],
             },
             verdict: Verdict {
                 fits,

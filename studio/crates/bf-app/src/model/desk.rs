@@ -3,36 +3,46 @@
 
 use std::collections::BTreeSet;
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use crate::model::story::StoryTag;
 
-/// The recipe's six sections, top to bottom.
+/// The recipe's sections. Each game shows seven of them, top to bottom ([`RecipeRow::rows`]): the Mode row first,
+/// then, in a Bar Fight, the Page row in place of Show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RecipeRow {
+    /// The game: Boxing or Bar Fight.
+    Mode,
     Request,
     Fighters,
+    /// The arena and this video's show choices (boxing).
     Show,
+    /// The page a Bar Fight is fought on: its cover and mix.
+    Page,
     Balance,
     Music,
     Caption,
 }
 
 impl RecipeRow {
-    /// Every row, in the recipe's order.
-    pub const ALL: [RecipeRow; 6] = [
-        RecipeRow::Request,
-        RecipeRow::Fighters,
-        RecipeRow::Show,
-        RecipeRow::Balance,
-        RecipeRow::Music,
-        RecipeRow::Caption,
-    ];
+    /// The rows the recipe shows for `game`, in its order (design 8.1): the Mode row first; a Bar Fight's Page row
+    /// in place of boxing's Show.
+    pub fn rows(game: Game) -> &'static [RecipeRow] {
+        use RecipeRow::{Balance, Caption, Fighters, Mode, Music, Page, Request, Show};
+        match game {
+            Game::Boxing => &[Mode, Request, Fighters, Show, Balance, Music, Caption],
+            Game::BarFight => &[Mode, Request, Fighters, Page, Balance, Music, Caption],
+        }
+    }
 
     /// The row's name, as the recipe shows it.
     pub fn name(self) -> &'static str {
         match self {
+            RecipeRow::Mode => "Mode",
             RecipeRow::Request => "Request",
             RecipeRow::Fighters => "Fighters",
             RecipeRow::Show => "Show",
+            RecipeRow::Page => "Page",
             RecipeRow::Balance => "Balance",
             RecipeRow::Music => "Music",
             RecipeRow::Caption => "Caption",
@@ -77,4 +87,7 @@ pub struct DeskView {
     pub starred_only: bool,
     /// The Fighters row's find field.
     pub find: String,
+    /// A Bar Fight's page was changed, and nothing was picked on the new one yet: the page before it, which "Undo" puts
+    /// back with all that was found on it.
+    pub page_before: Option<BarSettings>,
 }

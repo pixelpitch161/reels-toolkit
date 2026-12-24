@@ -1,0 +1,355 @@
+next_run = 8
+self_started = "2026-12-14"
+
+[rules]
+mood = "Auto"
+theme = "Auto"
+
+[rules.arena]
+Fixed = "rock_festival"
+
+[rules.post]
+hour = 18
+every = 1
+
+[usual]
+trust = "ReadyToPost"
+count = 5
+self_start = "Off"
+
+[usual.when.Tonight]
+hour = 23
+minute = 30
+
+[find]
+threads = 6
+seeds = 20480
+
+[run]
+id = 7
+version = "1.27.0"
+trust = "ReadyToPost"
+hold_at = 1765850400
+started = 1765800000
+
+[run.when.Tonight]
+hour = 2
+minute = 0
+
+[[run.pairs]]
+fighters = ["HORN", "TROMBONE"]
+uneven = [0, 0.63]
+stage = "Waiting"
+handicap = [0.72, 1.0]
+one_lead_change = true
+order = []
+shown = 3
+fixed = ["The loudness was evened out."]
+
+[run.pairs.request]
+fight = "Flute vs Trombone"
+handles = ["@sample_horns", "@sample_slide"]
+people = 4
+comment = "Slide wins"
+
+[run.pairs.show]
+venue = "jazz_club"
+mood = "ice_blue"
+theme = "big_top"
+bars = 34
+rematch = false
+
+[[run.pairs]]
+fighters = ["FLUTE", "TROMBONE"]
+uneven = [0, 0.63]
+handicap = [0.72, 1.0]
+one_lead_change = true
+order = [18433, 7, 1099511627788]
+shown = 3
+post_day = "2026-12-15"
+fixed = ["The loudness was evened out."]
+
+[run.pairs.request]
+fight = "Flute vs Trombone"
+handles = ["@sample_horns", "@sample_slide"]
+people = 4
+comment = "Slide wins"
+
+[run.pairs.show]
+venue = "jazz_club"
+mood = "ice_blue"
+theme = "big_top"
+bars = 34
+rematch = false
+
+[run.pairs.stage.Queued]
+job = 41
+
+[run.pairs.draft]
+fighters = ["FLUTE", "TROMBONE"]
+theme = "big_top"
+bars = 34
+handicap = [0.72, 1.0]
+seed = 18433
+chord_loop = 0
+bass = 1
+music_seed = 3141592653
+band_level = 2.0
+pinned = ["TROMBONE"]
+captions_edited = false
+venue = "jazz_club"
+venue_mood = "purple"
+base = """
+format = 2
+app_version = "1.28.0"
+fighters = ["FLUTE", "TROMBONE"]
+arena = "ring"
+handicap = [2.0, 0.4]
+dmg_scale = 1.0
+tempo_bpm = 133.7704918032787
+
+[pair_rules]
+swat_cobras = true
+
+[music]
+theme = "big_top"
+arrangement = "classic"
+key = "E"
+scale = "harmonic minor"
+chords_intro = ["Em", "B7"]
+chord_loop = ["Em", "Am", "B7", "Em", "C", "Am", "B7", "B7"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+FLUTE = "melody"
+TROMBONE = "bass"
+
+[music.lines]
+FLUTE = [
+    76, 79, 83, 79, 76, 75, 76, 71,
+    81, 84, 83, 81, 79, 76, 77, 76,
+    75, 78, 81, 78, 83, 81, 78, 75,
+    76, 71, 76, 79, 83, 84, 83, 79,
+    84, 83, 79, 76, 72, 76, 79, 84,
+    81, 76, 72, 76, 81, 84, 88, 84,
+    83, 87, 86, 87, 90, 87, 83, 81,
+    78, 75, 71, 75, 78, 81, 83, 75,
+]
+
+[music.solos]
+FLUTE = [
+    [0.0, 83, 0.5], [0.5, 84, 0.25], [0.75, 83, 0.25], [1.0, 81, 0.5],
+    [1.5, 79, 0.5], [2.0, 76, 0.5], [2.5, 75, 0.25], [2.75, 76, 0.25],
+    [3.0, 79, 0.5], [3.5, 83, 0.5], [4.0, 88, 0.75], [4.75, 87, 0.25],
+    [5.0, 84, 0.5], [5.5, 83, 0.5], [6.0, 76, 1.5],
+]
+TROMBONE = [
+    [0.0, 40, 0.5], [0.5, 47, 0.5], [1.0, 52, 1.0], [2.0, 55, 0.5],
+    [2.5, 52, 0.5], [3.0, 47, 0.5], [3.5, 51, 0.5], [4.0, 48, 0.5],
+    [4.5, 55, 0.5], [5.0, 60, 0.75], [5.75, 59, 0.25], [6.0, 55, 0.5],
+    [6.5, 52, 0.5], [7.0, 48, 0.5], [7.5, 47, 0.5], [8.0, 45, 0.5],
+    [8.5, 52, 0.5], [9.0, 57, 0.75], [9.75, 55, 0.25], [10.0, 52, 0.5],
+    [10.5, 48, 0.5], [11.0, 45, 1.0],
+]
+
+[music.title_hits]
+FLUTE = [76, 79, 83, 84, 86, 87, 88]
+TROMBONE = [40, 52]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+effects = "bold"
+venue = "main_event"
+designs = [1, 1]
+opening = ["together", "question"]
+
+[picture.title_lines]
+
+[captions]
+caption = ""
+instagram = ""
+tiktok = ""
+shorts = []
+"""
+
+[[run.pairs.draft.tuning]]
+fighter = "FLUTE"
+level = -1.5
+showy = 1
+busy = -1
+hits = 0.5
+limit = 4
+
+[run.pairs.draft.captions]
+instagram = ""
+tiktok = ""
+shorts = ""
+
+[run.pairs.draft.request]
+by = "@sample_horns, @sample_slide"
+comment = ""
+count = 4
+fight = "Flute vs Trombone"
+
+[run.pairs.draft.show]
+rematch_text = true
+number_size = 110
+frame_rate = "Fps30"
+
+[run.pairs.draft.show.intro]
+together = true
+question = true
+records = true
+
+[[run.pairs]]
+fighters = ["TROMBONE", "FLUTE"]
+uneven = [0, 0.63]
+handicap = [0.72, 1.0]
+one_lead_change = true
+order = [18433, 7, 1099511627788]
+shown = 3
+post_day = "2026-12-15"
+fixed = ["The loudness was evened out."]
+
+[run.pairs.request]
+fight = "Flute vs Trombone"
+handles = ["@sample_horns", "@sample_slide"]
+people = 4
+comment = "Slide wins"
+
+[run.pairs.show]
+venue = "jazz_club"
+mood = "ice_blue"
+theme = "big_top"
+bars = 34
+rematch = false
+
+[run.pairs.stage.Done]
+job = 42
+folder = "Videos/trombone_vs_flute"
+
+[run.pairs.draft]
+fighters = ["TROMBONE", "FLUTE"]
+theme = "big_top"
+bars = 34
+handicap = [0.72, 1.0]
+seed = 18433
+chord_loop = 0
+bass = 1
+music_seed = 3141592653
+band_level = 2.0
+pinned = ["FLUTE"]
+captions_edited = false
+venue = "jazz_club"
+venue_mood = "purple"
+base = """
+format = 2
+app_version = "1.28.0"
+fighters = ["FLUTE", "TROMBONE"]
+arena = "ring"
+handicap = [2.0, 0.4]
+dmg_scale = 1.0
+tempo_bpm = 133.7704918032787
+
+[pair_rules]
+swat_cobras = true
+
+[music]
+theme = "big_top"
+arrangement = "classic"
+key = "E"
+scale = "harmonic minor"
+chords_intro = ["Em", "B7"]
+chord_loop = ["Em", "Am", "B7", "Em", "C", "Am", "B7", "B7"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+FLUTE = "melody"
+TROMBONE = "bass"
+
+[music.lines]
+FLUTE = [
+    76, 79, 83, 79, 76, 75, 76, 71,
+    81, 84, 83, 81, 79, 76, 77, 76,
+    75, 78, 81, 78, 83, 81, 78, 75,
+    76, 71, 76, 79, 83, 84, 83, 79,
+    84, 83, 79, 76, 72, 76, 79, 84,
+    81, 76, 72, 76, 81, 84, 88, 84,
+    83, 87, 86, 87, 90, 87, 83, 81,
+    78, 75, 71, 75, 78, 81, 83, 75,
+]
+
+[music.solos]
+FLUTE = [
+    [0.0, 83, 0.5], [0.5, 84, 0.25], [0.75, 83, 0.25], [1.0, 81, 0.5],
+    [1.5, 79, 0.5], [2.0, 76, 0.5], [2.5, 75, 0.25], [2.75, 76, 0.25],
+    [3.0, 79, 0.5], [3.5, 83, 0.5], [4.0, 88, 0.75], [4.75, 87, 0.25],
+    [5.0, 84, 0.5], [5.5, 83, 0.5], [6.0, 76, 1.5],
+]
+TROMBONE = [
+    [0.0, 40, 0.5], [0.5, 47, 0.5], [1.0, 52, 1.0], [2.0, 55, 0.5],
+    [2.5, 52, 0.5], [3.0, 47, 0.5], [3.5, 51, 0.5], [4.0, 48, 0.5],
+    [4.5, 55, 0.5], [5.0, 60, 0.75], [5.75, 59, 0.25], [6.0, 55, 0.5],
+    [6.5, 52, 0.5], [7.0, 48, 0.5], [7.5, 47, 0.5], [8.0, 45, 0.5],
+    [8.5, 52, 0.5], [9.0, 57, 0.75], [9.75, 55, 0.25], [10.0, 52, 0.5],
+    [10.5, 48, 0.5], [11.0, 45, 1.0],
+]
+
+[music.title_hits]
+FLUTE = [76, 79, 83, 84, 86, 87, 88]
+TROMBONE = [40, 52]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+effects = "bold"
+venue = "main_event"
+designs = [1, 1]
+opening = ["together", "question"]
+
+[picture.title_lines]
+
+[captions]
+caption = ""
+instagram = ""
+tiktok = ""
+shorts = []
+"""
+
+[[run.pairs.draft.tuning]]
+fighter = "TROMBONE"
+level = -1.5
+showy = 1
+busy = -1
+hits = 0.5
+limit = 4
+
+[run.pairs.draft.captions]
+instagram = ""
+tiktok = ""
+shorts = ""
+
+[run.pairs.draft.request]
+by = "@sample_horns, @sample_slide"
+comment = ""
+count = 4
+fight = "Flute vs Trombone"
+
+[run.pairs.draft.show]
+rematch_text = true
+number_size = 110
+frame_rate = "Fps30"
+
+[run.pairs.draft.show.intro]
+together = true
+question = true
+records = true

@@ -199,6 +199,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     };
     let watched: Relay = Arc::default();
     let keep = watched.clone();
@@ -397,7 +398,9 @@ fn the_real_desk() {
         shows(h, "The left corner")
     });
     harness.run_ok();
-    let right = harness.state().layout.right;
+    // the list scrolls: a fighter below what the panel shows is in it all the same
+    let right = harness.state().layout.right.x_range();
+    let listed = |chip: Rect| right.contains(chip.center().x);
     for f in roster.fighters.iter().filter(|f| f.available) {
         let names = [
             f.display.clone(),
@@ -409,7 +412,7 @@ fn the_real_desk() {
             .find_map(|name| {
                 harness
                     .query_all_by_label(name)
-                    .find(|n| n.accesskit_node().role() == Role::Button && right.intersects(n.rect()))
+                    .find(|n| n.accesskit_node().role() == Role::Button && listed(n.rect()))
             })
             .unwrap_or_else(|| panic!("a chip named {}", f.display));
         assert!(!chip.accesskit_node().is_disabled(), "{} can be picked", f.display);
@@ -425,7 +428,7 @@ fn the_real_desk() {
     }
     let chips = harness
         .query_all_by_role(Role::Button)
-        .filter(|n| right.intersects(n.rect()))
+        .filter(|n| listed(n.rect()))
         .filter(|n| {
             let label = n.accesskit_node().label().unwrap_or_default();
             roster

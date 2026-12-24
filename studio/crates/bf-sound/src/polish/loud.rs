@@ -25,20 +25,36 @@ pub struct Reached {
 /// The mix `x` brought to `lufs` with its true peak at or under `peak` dB, and each of `stems` under the same
 /// gains. Silence is left alone.
 pub fn to_target(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64, peak: f64) -> Reached {
+    to_target_until(x, stems, lufs, peak, &|| false).expect("nobody asks it to stop")
+}
+
+/// [`to_target`] for work that can be cancelled: it asks `stop` before and after each time it measures the mix, which
+/// takes the longest, and once that says yes it gives `None`, with `x` and `stems` left as far as they had got. Asking
+/// changes no number.
+pub fn to_target_until(
+    x: &mut [[f64; 2]],
+    stems: &mut [&mut Vec<[f64; 2]>],
+    lufs: f64,
+    peak: f64,
+    stop: &dyn Fn() -> bool,
+) -> Option<Reached> {
     // the loudness and the true peak at once, on two threads (the same numbers as one after the other)
     let reached = |x: &[[f64; 2]]| {
+        if stop() {
+            return None;
+        }
         let (lufs, peak) = std::thread::scope(|s| {
             let peak = s.spawn(|| heard::true_peak(x));
             (heard::integrated(x), peak.join().expect("the true peak"))
         });
-        Reached {
+        (!stop()).then(|| Reached {
             lufs,
             true_peak: heard::db(peak),
-        }
+        })
     };
-    let mut now = reached(x);
+    let mut now = reached(x)?;
     if now.lufs <= -70.0 {
-        return now;
+        return Some(now);
     }
     let mut all = |x: &mut [[f64; 2]], curve: Option<&[f64]>, g: f64| {
         let one = |y: &mut [[f64; 2]]| {
@@ -69,15 +85,42 @@ pub fn to_target(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64
         if let Some(curve) = limit::curve(x, ceiling) {
             all(x, Some(&curve), 1.0);
         }
-        now = reached(x);
+        now = reached(x)?;
     }
     // Whatever the rounds left over the bar is taken off by a plain gain, which moves the true peak by exactly as
     // much (and the loudness by the same few hundredths of a dB).
     if now.true_peak > peak {
         all(x, None, heard::gain(peak - now.true_peak - 0.02));
-        now = reached(x);
+        now = reached(x)?;
     }
-    now
+    Some(now)
+}
+
+/// How far under the bar [`hold_between`] holds the tops, dB, and how often it goes over the mix.
+const UNDER: f64 = 0.05;
+const TURNS: usize = 3;
+
+/// The mix `x` brought to `lufs` with every true peak held under `peak` dB where it stands, and each of `stems` under the
+/// same gains. For a mix with single blows far over it: what the limiter has flattened rises between the samples, and
+/// [`to_target`] would turn the whole video down for the highest of them. After this it finds next to nothing to do.
+pub fn hold_between(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64, peak: f64) {
+    for _ in 0..TURNS {
+        let g = heard::gain(lufs - heard::integrated(x));
+        for f in x.iter_mut() {
+            *f = f.map(|v| v * g);
+        }
+        let tops: Vec<[f64; 2]> = heard::tops(x).into_iter().map(|t| [t; 2]).collect();
+        let curve = limit::curve(&tops, heard::gain(peak - UNDER));
+        if let Some(curve) = &curve {
+            limit::apply(x, curve);
+        }
+        for stem in stems.iter_mut() {
+            for (i, f) in stem.iter_mut().enumerate() {
+                let k = g * curve.as_ref().and_then(|c| c.get(i)).copied().unwrap_or(1.0);
+                *f = f.map(|v| v * k);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +161,51 @@ mod tests {
             );
             assert_eq!(r.lufs, heard::integrated(&x));
             assert_eq!(x, stem, "level {level}");
+        }
+    }
+
+    /// A blow far over the song it falls in, flattened as the limiter flattens it, takes nothing off the song: it is held
+    /// between the samples where it stands.
+    #[test]
+    fn a_blow_turns_nothing_else_down() {
+        let mut x = song(0.02);
+        let at = x.len() / 2;
+        for (i, f) in x[at..at + 9600].iter_mut().enumerate() {
+            // a wave whose tops fall between the samples
+            let v = 1.4 * dmath::sin(PI / 2.0 * i as f64 + PI / 4.0);
+            *f = [v.clamp(-1.0, 1.0); 2];
+        }
+        let mut stem = x.clone();
+        hold_between(&mut x, &mut [&mut stem], TARGET, PEAK);
+        let held = x.clone();
+        let r = to_target(&mut x, &mut [&mut stem], TARGET, PEAK);
+        assert!((r.lufs - TARGET).abs() <= WITHIN && r.true_peak <= PEAK, "{r:?}");
+        assert_eq!(x, held, "there was something left to do: {r:?}");
+        assert_eq!(x, stem);
+    }
+
+    /// Asked before and after each time it measures the mix, the work ends at the look that says stop; asked and never
+    /// told so, it changes nothing.
+    #[test]
+    fn it_ends_at_the_look_that_says_stop() {
+        let mix = song(0.2);
+        let work = |last: usize| {
+            let (mut x, asked) = (mix.clone(), std::cell::Cell::new(0));
+            let reached = to_target_until(&mut x, &mut [], TARGET, PEAK, &|| {
+                asked.set(asked.get() + 1);
+                asked.get() >= last
+            });
+            (reached, asked.get(), x)
+        };
+        let (reached, looks, x) = work(usize::MAX);
+        let mut plain = mix.clone();
+        assert_eq!(reached, Some(to_target(&mut plain, &mut [], TARGET, PEAK)));
+        // measured, brought to the target, measured again
+        assert!(x == plain && looks >= 4, "{looks} looks");
+        for last in 1..=looks {
+            let (reached, asked, x) = work(last);
+            assert_eq!((reached, asked), (None, last), "it went on");
+            assert_eq!(x == mix, last <= 2, "after look {last}");
         }
     }
 

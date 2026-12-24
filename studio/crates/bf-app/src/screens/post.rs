@@ -11,11 +11,13 @@
 //! The panel copies a text itself (egui's clipboard) and pushes `PostCopied`, which shows the file too; it pushes
 //! `SelectPost`, `ShowPostFile`, `SetUploaded` and `NextRequest`. The app never posts anything.
 
+use bf_core::fightfile::Game;
 use egui::{Align, Label, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2};
 
 use super::autopilot::day_at;
 use super::requests::{key_cap, now};
 use crate::model::autopilot::post_words;
+use crate::model::draft::game_name;
 use crate::model::history::FightRecord;
 use crate::state::post::{PostCopy, entry_of, next_request, replies, shown, to_post};
 use crate::state::requests::ago;
@@ -147,13 +149,25 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         .show(&mut panel_ui, |ui| panel(ui, vm, row, out));
 }
 
-/// One video of the list: its cover, its pair and how long ago it rendered.
+/// The height of a name's line in the list where a Bar Fight's row holds four lines beside its cover.
+const CLOSE_LINE: f32 = 18.0;
+
+/// A video's title: its fighters, and its game when it is not boxing ("Trumpet vs Tuba · Bar Fight").
+fn title(row: &FightRecord, names: [&str; 2]) -> String {
+    let pair = format!("{} vs {}", names[0], names[1]);
+    match row.game() {
+        Game::Boxing => pair,
+        game => format!("{pair} · {}", game_name(game)),
+    }
+}
+
+/// One video of the list: its cover, its pair (and its game, when it is not boxing) and how long ago it rendered.
 fn item(ui: &mut Ui, vm: &ViewModel, row: &FightRecord, chosen: bool, out: &mut Vec<Action>) {
     let width = ui.available_width();
     let ground = ui.painter().add(egui::Shape::Noop);
     let (rect, response) = ui.allocate_exact_size(vec2(width, ITEM_H), Sense::click());
     let names = row.fighters.clone().map(|n| fighter(vm, &n));
-    let name = format!("{} vs {}, to post", names[0].1, names[1].1);
+    let name = format!("{}, to post", title(row, [&names[0].1, &names[1].1]));
     response.widget_info(|| egui::WidgetInfo::selected(egui::accesskit::Role::Button, true, chosen, &name));
     if chosen {
         ui.painter().set(ground, egui::Shape::rect_filled(rect, 0.0, SELECTED));
@@ -176,12 +190,21 @@ fn item(ui: &mut Ui, vm: &ViewModel, row: &FightRecord, chosen: bool, out: &mut 
     }
     ui.vertical(|ui| {
         let colour = if chosen { TEXT_STRONG } else { TEXT };
+        let boxing = row.game() == Game::Boxing;
+        if !boxing {
+            // (a Bar Fight says so on a line of its own, in the same room: its names stand closer)
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().interact_size.y = CLOSE_LINE;
+        }
         for (c, n) in &names {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 fighter_bar(ui, *c, 14.0);
                 plain(ui, RichText::new(n).font(body()).color(colour));
             });
+        }
+        if !boxing {
+            plain(ui, RichText::new(game_name(row.game())).font(small()).color(MUTED));
         }
         // a video an autopilot run gave a posting day says the day; the others when they rendered
         let today = now(ui.ctx());
@@ -204,7 +227,7 @@ fn panel(ui: &mut Ui, vm: &ViewModel, row: &FightRecord, out: &mut Vec<Action>) 
         ui.spacing_mut().item_spacing.x = 12.0;
         plain(
             ui,
-            RichText::new(format!("{} vs {}", names[0], names[1]))
+            RichText::new(title(row, [&names[0], &names[1]]))
                 .font(section())
                 .color(TEXT),
         );
@@ -398,14 +421,22 @@ fn next(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
                         crate::model::requests::Pair::Missing(_) => [String::new(), String::new()],
                     };
                     let health = crate::model::health::line(&vm.health_of(row), [&names[0], &names[1]]);
-                    plain(ui, RichText::new("Next request:").font(body()).color(TEXT));
-                    plain(ui, RichText::new(&row.fight).font(strong()).color(TEXT_STRONG));
-                    plain(ui, RichText::new(format!("· {health}")).font(small()).color(MUTED));
+                    // (the names as the rest of the app writes them; the game N starts it in, unless it is boxing)
+                    let fight = match row.asked_game() {
+                        Game::Boxing => format!("{} vs {}", names[0], names[1]),
+                        game => format!("{} vs {}, a {}", names[0], names[1], game_name(game)),
+                    };
+                    // the button first, and the words in the room it leaves
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         key_cap(ui, "N");
                         if buttons::boxed(ui, "Start it").clicked() {
                             out.push(Action::NextRequest);
                         }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            plain(ui, RichText::new("Next request:").font(body()).color(TEXT));
+                            plain(ui, RichText::new(fight).font(strong()).color(TEXT_STRONG));
+                            plain(ui, RichText::new(format!("· {health}")).font(small()).color(MUTED));
+                        });
                     });
                 }
                 None => {

@@ -54,14 +54,35 @@ pub enum CardPics {
     Failed,
 }
 
-/// The fight cards' frames and the arena previews (US15) drawn for the fight on screen. `gen` is the pictures'
-/// own generation: a new fight, arena or mood starts a new one, and an answer for an older one is late.
+/// The fight cards' frames, the arena previews (US15) and a Bar Fight's page (design 8.2) drawn for the fight on
+/// screen. `gen` is the pictures' own generation: a new fight, arena or mood starts a new one, and an answer for an
+/// older one is late, except a page, which shows until a newer one comes (`state/pictures.rs`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PictureCache {
     pub r#gen: Gen,
     pub cards: BTreeMap<u64, CardPics>,
     /// Each arena's preview by (arena, the Main Event's mood).
     pub arenas: BTreeMap<(String, Option<String>), Frame>,
+    /// The Page row's preview: the fight's page, or an earlier fight's of the pair while the fight's own is drawn.
+    pub page: Option<PagePic>,
+}
+
+impl PictureCache {
+    /// Whether the page shown is the one wanted: drawn for the fight on screen (the pictures' generation), and of the
+    /// seed `chosen` when a seed is chosen. Until it is, the Page row asks for it (`Action::PageWanted`).
+    pub fn page_is_current(&self, chosen: Option<u64>) -> bool {
+        (self.page.as_ref()).is_some_and(|page| page.r#gen == self.r#gen && chosen.is_none_or(|seed| seed == page.seed))
+    }
+}
+
+/// The Page row's preview: a Bar Fight's page before its first turn (`Command::PagePreview`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PagePic {
+    /// The pictures' generation it was drawn for.
+    pub r#gen: Gen,
+    /// The seed whose page it is.
+    pub seed: u64,
+    pub frame: Frame,
 }
 
 /// Draws the frames of one take on demand, on whichever thread asks (the preview draws ahead on several).

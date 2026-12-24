@@ -1,12 +1,16 @@
-//! The recipe sections (Task 9): six one-line rows, one open at a time, drawn in the recipe column's own region
-//! (330 wide; 836 tall at the reference window, 736 at the smallest). The desk's keys go through
+//! The recipe sections (Task 9): seven one-line rows for each game, one open at a time, drawn in the recipe column's
+//! own region (330 wide; 836 tall at the reference window, 736 at the smallest). The desk's keys go through
 //! `screens::desk::keys` at the start of each frame, as the app does.
 
 use bf_app::fixtures::recipe;
 use bf_app::model::desk::{RecipeRow, RightPanel};
 use bf_app::model::draft::ShowChoices;
+use bf_app::model::take::Frame;
 use bf_app::screens::{cards, desk, more, recipe as recipe_screen};
+use bf_app::seam::Event;
 use bf_app::state::{Action, AppState, ViewModel};
+use bf_core::fightfile::Game;
+use egui::accesskit::Role;
 use egui::{Key, Rect, Ui, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -100,7 +104,8 @@ fn each_row_opens_alone() {
     let _gpu = gpu();
     let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
     harness.run();
-    for row in RecipeRow::ALL {
+    let game = harness.state().state.vm.draft.game;
+    for &row in RecipeRow::rows(game) {
         assert!(has(&harness, row.name()), "{} is a row", row.name());
     }
     assert!(!has(&harness, "Swap"), "every row closed");
@@ -296,6 +301,266 @@ fn typing_a_name_finds_a_fighter() {
     );
 }
 
+/// The Desk's fighter list is the draft's game's own (Task V13): in Bar Fight a new fighter, which plays Boxing only for
+/// now, is not in it, nor is a section with nobody left, and one quiet line at the foot says how many are left out.
+/// Looked for by name it is said to be Boxing only, and Enter picks nobody. In Boxing the list is whole, with no line.
+#[test]
+fn a_game_lists_only_the_fighters_it_has_moves_for() {
+    let _gpu = gpu();
+    let mut vm = recipe::vm();
+    let new = ["TUBA", "DRUMS", "BASS DRUM"];
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &new);
+    let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
+    open(&mut harness, RecipeRow::Fighters);
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    let foot = "3 fighters are Boxing only for now.";
+    let shown = |harness: &Harness<'_, Desk>, name: &str| {
+        harness
+            .query_all_by_role(Role::Button)
+            .any(|n| n.accesskit_node().label().as_deref() == Some(name))
+    };
+    for name in ["Tuba", "Drums", "Bass drum", "Trumpet"] {
+        assert!(shown(&harness, name), "{name} is in Boxing's list");
+    }
+    assert!(has(&harness, "Percussion") && !has(&harness, foot));
+
+    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
+    harness.run();
+    for name in ["Tuba", "Drums", "Bass drum"] {
+        assert!(!shown(&harness, name), "{name} is not in Bar Fight's list");
+    }
+    assert!(shown(&harness, "Trumpet"));
+    assert!(has(&harness, "Brass") && !has(&harness, "Percussion"));
+    // the line is under the list, inside the panel, in one piece
+    let line = harness.get_by_label(foot).rect();
+    let last = harness.get_by_label("Turntables").rect();
+    assert!(
+        line.min.y >= last.max.y && line.max.y <= 836.0 && line.min.x >= 330.0,
+        "{line:?} under {last:?}"
+    );
+
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    harness.get_by_label("Change the right corner").click();
+    harness.run();
+    type_keys(&mut harness, "tub");
+    harness.run();
+    assert!(has(&harness, "Tuba is Boxing only for now."));
+    assert!(!has(&harness, foot), "said once");
+    let before = harness.state().state.vm.draft.fighters.clone();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.fighters, before);
+}
+
+/// The Mode turned to a game without moves for one of the two (ruling R94): the corners keep both, the sentence stands
+/// where the fights would be and over "Add to queue", which waits. Turned back, the fights are there again.
+#[test]
+fn a_mode_without_moves_says_so_and_changes_nothing() {
+    let _gpu = gpu();
+    let mut vm = recipe::cards();
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["TROMBONE"]);
+    vm.desk.open = Some(RecipeRow::Mode);
+    let (seed, fights) = (vm.draft.seed, vm.shortlist.rows.len());
+    assert!(seed.is_some() && fights > 0);
+    let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
+    harness.run();
+    harness.get_by_label("Bar Fight").click();
+    harness.run();
+    let sentence = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+                    the Mode to Boxing.";
+    let at: Vec<Rect> = harness.query_all_by_label(sentence).map(|n| n.rect()).collect();
+    assert!(
+        at.len() == 1 && at[0].min.x >= 330.0,
+        "once, in the fights' place: {at:?}"
+    );
+    assert!(has(&harness, "Not in Bar Fight yet."), "the foot is short");
+    assert!(
+        !has(&harness, "All 0") && !has(&harness, "Starred 0"),
+        "no chips without fights"
+    );
+    assert!(has(&harness, "Flute vs Trombone · 3 a side"));
+    let add = harness
+        .query_all_by_label("Add to queue")
+        .find(|n| n.accesskit_node().role() == Role::Button)
+        .expect("Add to queue");
+    assert!(add.accesskit_node().is_disabled());
+    // nothing to balance either: the Balance row says why and has no controls
+    open(&mut harness, RecipeRow::Balance);
+    assert!(!has(&harness, "More"), "no controls for a pair that cannot fight");
+    open(&mut harness, RecipeRow::Mode);
+    // the way out that keeps the pair
+    harness.get_by_label("Make it Boxing").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
+    assert!(!has(&harness, sentence));
+    // back in Boxing the Mode row says who the other game leaves out
+    assert!(has(&harness, "Trombone is Boxing only for now.") && !has(&harness, recipe_screen::MODE_LINE));
+    let vm = &harness.state().state.vm;
+    assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
+}
+
+/// The Mode row (design 8.1): a switch between the games. A flip sets the game; the Page row takes Show's place, the
+/// Fighters row gains Balls a side, and the Mode row stays open to flip back.
+#[test]
+fn the_mode_row_switches_the_game() {
+    let _gpu = gpu();
+    let mut harness = slot_harness(COLUMN, recipe::vm(), recipe_screen::show);
+    open(&mut harness, RecipeRow::Mode);
+    assert!(has(&harness, recipe_screen::MODE_LINE));
+    assert!(has(&harness, "Boxing") && has(&harness, "Show") && !has(&harness, "Page"));
+    harness.get_by_label("Bar Fight").click();
+    harness.run();
+    assert!(harness.state().log.contains(&Action::SetGame(Game::BarFight)));
+    assert_eq!(harness.state().state.vm.draft.game, Game::BarFight);
+    assert!(has(&harness, "Page") && !has(&harness, "Show"));
+    assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
+    open(&mut harness, RecipeRow::Fighters);
+    assert!(
+        has(&harness, "Flute vs Trombone · 3 a side"),
+        "the row's line names the team size"
+    );
+    let two = harness
+        .query_all_by_label("2")
+        .find(|n| n.accesskit_node().role() == Role::RadioButton)
+        .expect("Balls a side's 2");
+    two.click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.bar.balls, 2);
+    assert!(has(&harness, "Flute vs Trombone · 2 a side"));
+    open(&mut harness, RecipeRow::Mode);
+    harness.get_by_label("Boxing").click();
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
+    assert!(!has(&harness, recipe_screen::BALLS_A_SIDE));
+}
+
+/// The Page row (design 8.2): the page before the first turn, and the Cover and Note heads sliders with their ends in words.
+/// A drag is held until it is let go of, and the page stays on screen while each step's is drawn; an arrow key steps
+/// and lets go.
+#[test]
+fn the_page_row_holds_the_page_and_its_sliders() {
+    let _gpu = gpu();
+    let mut vm = recipe::vm();
+    vm.draft.game = Game::BarFight;
+    let mut harness = slot_harness(COLUMN, vm, recipe_screen::show);
+    open(&mut harness, RecipeRow::Page);
+    assert!(
+        harness.state().log.contains(&Action::PageWanted),
+        "Page asks for the page"
+    );
+    // the page comes (nothing answers in a slot harness)
+    let r#gen = harness.state().state.vm.pictures.r#gen;
+    let frame = Frame {
+        w: 360,
+        h: 196,
+        rgb: vec![200; 360 * 196 * 3].into(),
+    };
+    harness
+        .state_mut()
+        .state
+        .apply(Event::PagePreview { r#gen, seed: 1, frame });
+    harness.run();
+    for words in ["A few notes", "Lots", "All big notes", "All note heads"] {
+        assert!(has(&harness, words), "{words}");
+    }
+    let cover = harness
+        .query_all_by_label(recipe_screen::COVER)
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Cover slider");
+    assert_eq!(cover.accesskit_node().numeric_value(), Some(0.5));
+    let rect = cover.rect();
+    let page = harness.get_by_label(recipe_screen::PAGE_PREVIEW);
+    assert_eq!(page.accesskit_node().role(), Role::Image);
+    let shown = page.rect();
+    assert!(
+        shown.left() < rect.left() && shown.right() > rect.right(),
+        "the page over the sliders and their values, wider than a slider: {shown:?} over {rect:?}"
+    );
+    assert!(
+        (shown.height() / shown.width() - 392.0 / 720.0).abs() < 0.01,
+        "the page's shape: {shown:?}"
+    );
+    // the last of the Bar Fight settings sent (the page is asked for again in the frames after them, as nothing
+    // answers here)
+    let last_sent = |log: &[Action]| {
+        log.iter().rev().find_map(|action| match action {
+            Action::SetBarSettings { bar, released } => Some((*bar, *released)),
+            _ => None,
+        })
+    };
+    harness.state_mut().log.clear();
+    harness.drag_at(rect.center());
+    harness.run();
+    harness.hover_at(pos2(rect.max.x - 2.0, rect.center().y));
+    harness.run();
+    let held = |a: &Action| matches!(a, Action::SetBarSettings { released: false, .. });
+    assert!(harness.state().log.iter().any(held), "{:?}", harness.state().log);
+    assert_eq!(
+        harness.state().state.vm.draft.bar.cover,
+        1.0,
+        "the drag moves the cover"
+    );
+    // each step is a new fight: its page is asked for, and the page shown stays until it comes
+    assert!(
+        harness.state().log.contains(&Action::PageWanted),
+        "the step's page: {:?}",
+        harness.state().log
+    );
+    assert!(
+        harness.state().state.vm.pictures.page.is_some(),
+        "the page stays on screen while the step's is drawn"
+    );
+    harness.drop_at(pos2(rect.max.x - 2.0, rect.center().y));
+    harness.run();
+    assert!(
+        matches!(last_sent(&harness.state().log), Some((bar, true)) if bar.cover == 1.0),
+        "let go: {:?}",
+        harness.state().log
+    );
+    let mix = harness
+        .query_all_by_label(recipe_screen::MIX)
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Mix slider");
+    mix.focus();
+    harness.run();
+    harness.state_mut().log.clear();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.bar.mix, 0.45, "a twentieth");
+    assert!(
+        matches!(last_sent(&harness.state().log), Some((bar, true)) if bar.mix == 0.45),
+        "an arrow key lets go: {:?}",
+        harness.state().log
+    );
+    assert!(has(&harness, "Cover 100% · Note heads 45%"), "the row's line");
+    // what Boxing's Show row has for this video stands under the page's own controls, and nothing starts over for it
+    assert!(has(&harness, recipe_screen::FOR_THIS_VIDEO));
+    let page = harness.state().state.vm.draft.bar;
+    harness.get_by_label("60 fps").click();
+    harness.run();
+    let numbers = harness
+        .query_all_by_label("Damage numbers")
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Damage numbers slider");
+    numbers.focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let vm = &harness.state().state.vm;
+    let show = vm.draft.show.expect("this video's own choices");
+    assert_eq!(
+        (show.frame_rate, show.number_size),
+        (bf_app::model::FrameRate::Fps60, 105)
+    );
+    assert_eq!(
+        (vm.settings.number_size, vm.draft.bar),
+        (100, page),
+        "Settings keep the defaults"
+    );
+}
+
 #[test]
 fn the_arena_pictures_pick_the_arena() {
     let _gpu = gpu();
@@ -332,6 +597,25 @@ fn a_rematch_says_how_the_last_one_ended() {
     let mut harness = slot_harness(COLUMN, recipe::rematch(), recipe_screen::show);
     open(&mut harness, RecipeRow::Show);
     assert!(has(&harness, "Last time: Flute won, in Colosseum"));
+}
+
+/// The pictures (the arenas, a Bar Fight's page) are sized for the rows' width with the scroll bar showing, whether
+/// it shows or not: at no height of the recipe does a picture row make the bar come and go every frame (a picture
+/// that grew when the bar went away would make the rows overflow again).
+#[test]
+fn pictures_keep_the_scroll_bar_still() {
+    let _gpu = gpu();
+    let mut bar_fight = recipe::vm();
+    bar_fight.draft.game = Game::BarFight;
+    for (vm, row) in [(recipe::rematch(), RecipeRow::Show), (bar_fight, RecipeRow::Page)] {
+        let mut harness = slot_harness(COLUMN, vm, recipe_screen::show);
+        open(&mut harness, row);
+        for height in 600..=900_u16 {
+            // `run` fails when the frames never settle
+            harness.set_size(vec2(COLUMN.0, f32::from(height)));
+            harness.run();
+        }
+    }
 }
 
 #[test]
@@ -391,6 +675,7 @@ fn the_recipe_fits_the_smallest_window() {
     open(&mut harness, RecipeRow::Request);
     let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(COLUMN_MIN.0, COLUMN_MIN.1));
     let controls = [
+        "Mode",
         "Request",
         "Fighters",
         "Show",
@@ -417,8 +702,9 @@ fn the_recipe_fits_the_smallest_window() {
             .next()
             .is_some()
     );
-    // every other row opened alone fits too
+    // every other row opened alone fits too, in each game
     for row in [
+        RecipeRow::Mode,
         RecipeRow::Fighters,
         RecipeRow::Show,
         RecipeRow::Balance,
@@ -429,6 +715,19 @@ fn the_recipe_fits_the_smallest_window() {
         for name in ["Caption", "Add to queue"] {
             let rect = harness.get_by_label(name).rect();
             assert!(inside.contains_rect(rect), "{name} with {row:?} open: {rect:?}");
+        }
+    }
+    let mut vm = recipe::asked(40, 600);
+    vm.draft.game = Game::BarFight;
+    let mut harness = slot_harness(COLUMN_MIN, vm, recipe_screen::show);
+    for row in [RecipeRow::Mode, RecipeRow::Fighters, RecipeRow::Page] {
+        open(&mut harness, row);
+        for name in ["Caption", "Add to queue"] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(
+                inside.contains_rect(rect),
+                "{name} with {row:?} open in a Bar Fight: {rect:?}"
+            );
         }
     }
 }
@@ -506,17 +805,26 @@ fn the_caption_more_says_the_folder_is_missing_and_creates_it() {
 #[test]
 fn the_recipe_foot_says_why_add_to_queue_waits() {
     let _gpu = gpu();
-    let vm = folder_missing();
-    let words = missing_words(&vm);
-    let mut harness = slot_harness(COLUMN_MIN, vm, recipe_screen::show);
     let inside = Rect::from_min_size(pos2(0.0, 0.0), vec2(COLUMN_MIN.0, COLUMN_MIN.1));
-    for row in RecipeRow::ALL {
-        open(&mut harness, row);
-        for name in [words.as_str(), "Create folder", "Add to queue", row.name()] {
-            let rect = harness.get_by_label(name).rect();
-            assert!(inside.contains_rect(rect), "{name} with {row:?} open: {rect:?}");
+    for game in bf_app::model::draft::GAMES {
+        let mut vm = folder_missing();
+        vm.draft.game = game;
+        let words = missing_words(&vm);
+        let mut harness = slot_harness(COLUMN_MIN, vm, recipe_screen::show);
+        for &row in RecipeRow::rows(game) {
+            open(&mut harness, row);
+            for name in [words.as_str(), "Create folder", "Add to queue", row.name()] {
+                let rect = harness.get_by_label(name).rect();
+                assert!(
+                    inside.contains_rect(rect),
+                    "{name} with {row:?} open ({game:?}): {rect:?}"
+                );
+            }
         }
     }
+    let vm = folder_missing();
+    let mut harness = slot_harness(COLUMN_MIN, vm, recipe_screen::show);
+    harness.run();
     harness.get_by_label("Create folder").click();
     harness.run();
     assert!(harness.state().log.contains(&Action::CreateFolder));

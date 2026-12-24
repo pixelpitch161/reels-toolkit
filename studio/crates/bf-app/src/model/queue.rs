@@ -3,12 +3,13 @@
 //! One job renders at a time (§9). The jobs are kept in one list: the waiting jobs' order in it is their order in
 //! line, and a job that finishes moves to its end, so the finished jobs' order in it is the order they finished in.
 
+use bf_core::fightfile::Game;
 use serde::{Deserialize, Serialize};
 
 use super::{JobId, NF};
 
-/// The eight lines of a job's check list, in the order a job goes through them. Focus and Flashes are no longer
-/// checked (the owner, Dec 18, 2026); their keys stay so a queue saved before still reads.
+/// The eight lines of a boxing job's check list, in the order a job goes through them. Focus and Flashes are no
+/// longer checked in either game (the owner, Dec 18, 2026); their keys stay so a queue saved before still reads.
 pub const STEP_ORDER: [StepKey; 8] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
@@ -19,6 +20,29 @@ pub const STEP_ORDER: [StepKey; 8] = [
     StepKey::Encode,
     StepKey::Verify,
 ];
+
+/// The ten lines of a Bar Fight job's check list, in the order it goes through them: a boxing job's, with the beat
+/// grid and the K.O. window after the loop point, the last of the checks before the render.
+pub const BAR_STEP_ORDER: [StepKey; 10] = [
+    StepKey::Soundtrack,
+    StepKey::SafeZone,
+    StepKey::Loudness,
+    StepKey::Band,
+    StepKey::LoopPoint,
+    StepKey::BeatGrid,
+    StepKey::KoWindow,
+    StepKey::Frames,
+    StepKey::Encode,
+    StepKey::Verify,
+];
+
+/// The lines of the check list of a job of `game`, in order.
+pub fn step_order(game: Game) -> &'static [StepKey] {
+    match game {
+        Game::Boxing => &STEP_ORDER,
+        Game::BarFight => &BAR_STEP_ORDER,
+    }
+}
 
 /// How many finished jobs the queue keeps.
 const KEEP_FINISHED: usize = 20;
@@ -109,6 +133,14 @@ pub struct JobSpec {
     pub hold: Option<Hold>,
 }
 
+impl JobSpec {
+    /// The game the video is, as its facts say (boxing for a job queued before the desk kept them, which is before Bar
+    /// Fight): its check list's lines are that game's ([`step_order`]).
+    pub fn game(&self) -> Game {
+        self.facts.as_ref().map_or(Game::Boxing, |f| f.game)
+    }
+}
+
 /// One line of a job's check list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum StepKey {
@@ -124,6 +156,21 @@ pub enum StepKey {
     Frames,
     Encode,
     Verify,
+    /// A Bar Fight's beat grid: every hit on its place on the music's grid (`bf_export`'s `hits_on_grid`).
+    BeatGrid,
+    /// A Bar Fight's K.O. window: the K.O. counts between 0:48.5 and 0:53.5 (`bf_export`'s `ko_in_window`).
+    KoWindow,
+}
+
+impl StepKey {
+    /// The queue file's format that first holds this line (`store::queue_file::QUEUE_FORMAT`): 2 for a Bar Fight's
+    /// own lines, 1 for the rest.
+    pub fn format(self) -> u32 {
+        match self {
+            StepKey::BeatGrid | StepKey::KoWindow => 2,
+            _ => 1,
+        }
+    }
 }
 
 /// Where one line of the check list is.
@@ -334,7 +381,7 @@ impl Queue {
             .count()
     }
 
-    /// Starts a job: it renders from frame 0 of 1,830, its ten check lines are to do, and it is no longer marked as
+    /// Starts a job: it renders from frame 0 of 1,830, its game's check lines are to do, and it is no longer marked as
     /// interrupted. Only a waiting job starts, and only while no other job renders; otherwise nothing changes.
     pub fn start(&mut self, id: JobId) {
         if self.rendering().is_some() {
@@ -347,7 +394,7 @@ impl Queue {
             return;
         }
         job.state = JobState::Rendering { done: 0, total: NF };
-        job.steps = STEP_ORDER
+        job.steps = step_order(job.spec.game())
             .iter()
             .map(|&key| StepLine {
                 key,
@@ -812,6 +859,38 @@ mod tests {
         q.apply(c, done());
         assert!(!q.requeue(c));
         assert!(!q.requeue(77));
+    }
+
+    /// A job's check list is its game's: a Bar Fight's has the beat grid and the K.O. window after the loop point
+    /// (final review C, Task 21 #1); a boxing job's is as it was. Neither has the Focus or the Flashes line, which are
+    /// no longer checked.
+    #[test]
+    fn a_job_starts_with_its_games_lines() {
+        let mut q = Queue::new();
+        let bar = q.add(JobSpec {
+            facts: Some(crate::model::history::VideoFacts {
+                game: Game::BarFight,
+                ..Default::default()
+            }),
+            ..spec("Trumpet vs Tuba")
+        });
+        let boxing = q.add(spec("Flute vs Trombone"));
+        let keys = |q: &Queue, id: JobId| q.job(id).unwrap().steps.iter().map(|l| l.key).collect::<Vec<_>>();
+        assert_eq!(q.job(bar).unwrap().spec.game(), Game::BarFight);
+        assert_eq!(q.job(boxing).unwrap().spec.game(), Game::Boxing);
+        q.start(bar);
+        assert_eq!(keys(&q, bar), BAR_STEP_ORDER.to_vec());
+        assert_eq!(step_order(Game::BarFight), BAR_STEP_ORDER);
+        for gone in [StepKey::Focus, StepKey::Flashes] {
+            assert!(
+                !STEP_ORDER.contains(&gone) && !BAR_STEP_ORDER.contains(&gone),
+                "{gone:?}"
+            );
+        }
+        q.apply(bar, done());
+        q.start(boxing);
+        assert_eq!(keys(&q, boxing), STEP_ORDER.to_vec());
+        assert_eq!(step_order(Game::Boxing), STEP_ORDER);
     }
 
     #[test]

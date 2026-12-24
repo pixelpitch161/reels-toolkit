@@ -3,11 +3,14 @@
 //! [`FETCHED`], and every listed pair's health checked by the sample engine (`seam::sample::health`) for this
 //! version. Each screen's own fixtures start from these.
 
+use bf_core::fightfile::Game;
+
+use crate::model::desk::{RecipeRow, RightPanel};
 use crate::model::health::{HealthBook, HealthRow};
 use crate::model::requests::{Pair, parse_requests};
 use crate::seam::sample;
-use crate::state::ViewModel;
 use crate::state::requests::RequestsView;
+use crate::state::{Action, AppState, ViewModel};
 
 /// When the sample list was fetched: 2026-12-13 18:00 UTC, in seconds since 1970.
 pub const FETCHED: u64 = 1_797_184_800;
@@ -20,6 +23,23 @@ pub fn vm() -> ViewModel {
 /// `vm` as the app opens: the pair waits for the owner.
 pub fn waiting() -> ViewModel {
     ViewModel { waiting: true, ..vm() }
+}
+
+/// The fighters [`without_moves`] has in Boxing only: the right corner's TROMBONE, two more, and the two that are all of
+/// the sample roster's Percussion.
+pub const NEW_FIGHTERS: [&str; 5] = ["TROMBONE", "TUBA", "HORN", "DRUMS", "BASS DRUM"];
+
+/// The desk in Bar Fight, which has no moves for [`NEW_FIGHTERS`] (each new fighter goes to Boxing first): the pair kept
+/// as it was, the sentence that says why it is no fight here, and the right corner's list open, without the five.
+pub fn without_moves() -> ViewModel {
+    let mut vm = vm();
+    let roster = vm.roster.as_mut().expect("the base fixture has the sample roster");
+    sample::boxing_only(roster, &NEW_FIGHTERS);
+    let mut s = AppState::showing(vm);
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.vm.desk.open = Some(RecipeRow::Fighters);
+    s.vm.desk.right = RightPanel::Roster { side: 1 };
+    s.vm
 }
 
 /// The base fixture with a take (`base::with_take`) on the desk, as `vm`.
@@ -38,6 +58,7 @@ fn on_desk(mut vm: ViewModel) -> ViewModel {
         {
             book.put(HealthRow {
                 pair: pair.clone(),
+                game: Default::default(),
                 version: vm.health.version.clone(),
                 handicap: [2.0, 0.4],
                 stats: sample::health(pair),
@@ -83,5 +104,11 @@ mod tests {
         );
         assert_eq!(vm.desk, Default::default());
         assert!(with_take().take.story.is_some());
+        let new = without_moves();
+        assert_eq!(new.draft.fighters, vm.draft.fighters);
+        assert!(
+            new.fight_problem
+                .is_some_and(|p| p.starts_with("Trombone has no Bar Fight moves yet"))
+        );
     }
 }

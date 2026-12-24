@@ -8,9 +8,9 @@
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
-//! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
+//! - `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
-//! - `CardFrames`, `ArenaPreviews` and `StopPictures` go to [`frames::handle`];
+//! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
 //! - `FindFights`, `PauseFinding`, `StopFinding` and `PlanCard` go to [`finder::handle`];
 //! - `Enqueue`, `RunJob`, `CancelJob` and `CheckTools` go to [`jobs::handle`];
@@ -331,13 +331,15 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         c @ (Command::AutoBalance { .. } | Command::Measure { .. } | Command::StopBalance) => {
             balance::handle(&mut h.balance, ctx, c)
         }
-        c @ (Command::StartSearch { .. } | Command::StopSearch | Command::SetFilters { .. }) => {
-            search::handle(&mut h.search, ctx, c)
-        }
+        c @ (Command::StartSearch { .. }
+        | Command::StopSearch
+        | Command::KeepSearch { .. }
+        | Command::SetFilters { .. }) => search::handle(&mut h.search, ctx, c),
         c @ (Command::LoadTake { .. } | Command::WallTakes { .. }) => takes::handle(&mut h.takes, ctx, c),
-        c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures) => {
-            frames::handle(&mut h.frames, ctx, c)
-        }
+        c @ (Command::CardFrames { .. }
+        | Command::ArenaPreviews { .. }
+        | Command::PagePreview { .. }
+        | Command::StopPictures) => frames::handle(&mut h.frames, ctx, c),
         c @ (Command::CheckHealth { .. } | Command::StopHealth) => health::handle(&mut h.health, ctx, c),
         c @ (Command::FindFights { .. }
         | Command::PauseFinding(_)
@@ -491,6 +493,7 @@ pub(crate) mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -507,6 +510,16 @@ pub(crate) mod tests {
         ff.pair_rules.remove("forms");
         d.base = Some(ff.to_toml());
         d
+    }
+
+    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.27 and 1.02,
+    /// seed 24 (a K.O. in the window).
+    pub(crate) const BAR_SAMPLE: &str = include_str!("../../../../fights/bar/trumpet_vs_tuba.toml");
+
+    /// [`BAR_SAMPLE`] as the desk opens it.
+    pub(crate) fn bar_draft() -> Draft {
+        let ff = bf_core::fightfile::FightFile::parse(BAR_SAMPLE).expect("the sample Bar Fight");
+        convert::draft_of(&ff, BAR_SAMPLE)
     }
 
     /// Waits up to 5 s until nothing but the test holds `probe`, so every engine thread has ended.
@@ -678,6 +691,12 @@ pub(crate) mod tests {
                 filters: Default::default(),
             },
             Command::StopSearch,
+            Command::KeepSearch {
+                r#gen: 2,
+                draft: d.clone(),
+                filters: Default::default(),
+                checked: 1,
+            },
             Command::LoadTake {
                 rematch: false,
                 intro: crate::seam::IntroPlan::default(),
@@ -719,6 +738,11 @@ pub(crate) mod tests {
                 times: [10.0, 20.0, 30.0],
             },
             Command::ArenaPreviews {
+                r#gen: 1,
+                draft: d.clone(),
+                seed: 1,
+            },
+            Command::PagePreview {
                 r#gen: 1,
                 draft: d.clone(),
                 seed: 1,
@@ -782,6 +806,195 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(100));
         _ = std::fs::remove_dir_all(root.join("cache"));
         std::fs::remove_dir(&root).expect("the engine left nothing else in its temp folder");
+    }
+
+    /// A pair that its game has no moves for (Task V13) is refused by every command that would fight, balance, search,
+    /// draw or queue it, in the Desk's one sentence, whichever way it got there (an opened file, a queue or a plan of
+    /// another day).
+    #[test]
+    fn a_pair_without_moves_is_refused_by_every_command() {
+        // TARGET DUMMY, the developers' fighter, has no Bar Fight kit
+        let mut d = bar_draft();
+        d.fighters[1] = "TARGET DUMMY".to_string();
+        let sentence = "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, \
+                        or set the Mode to Boxing.";
+        let (engine, root) = test_engine();
+        let unused = root.join("unused");
+        // each command, and what its answer says of the pair (`None` for any other event)
+        type Said = fn(&Event) -> Option<String>;
+        let balance: Said = |e| match e {
+            Event::BalanceFailed { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        let take: Said = |e| match e {
+            Event::TakeFailed { problem, .. } => Some(problem.clone()),
+            _ => None,
+        };
+        let asked: Vec<(Command, Said)> = vec![
+            (
+                Command::DescribeFight {
+                    r#gen: 1,
+                    draft: d.clone(),
+                    rematch: false,
+                    intro: Default::default(),
+                },
+                |e| match e {
+                    Event::FightInfo { problem, .. } => problem.clone(),
+                    _ => None,
+                },
+            ),
+            (
+                Command::AutoBalance {
+                    r#gen: 1,
+                    draft: d.clone(),
+                },
+                balance,
+            ),
+            (
+                Command::Measure {
+                    r#gen: 1,
+                    draft: d.clone(),
+                },
+                balance,
+            ),
+            (
+                Command::StartSearch {
+                    r#gen: 1,
+                    draft: d.clone(),
+                    filters: Default::default(),
+                },
+                |e| match e {
+                    Event::Problem { text } => Some(text.clone()),
+                    _ => None,
+                },
+            ),
+            (
+                Command::LoadTake {
+                    rematch: false,
+                    intro: crate::seam::IntroPlan::default(),
+                    number_size: 1.0,
+                    take: 1,
+                    draft: d.clone(),
+                },
+                take,
+            ),
+            (
+                Command::WallTakes {
+                    takes: vec![crate::seam::WallTake {
+                        take: 2,
+                        draft: d.clone(),
+                        rematch: false,
+                        intro: crate::seam::IntroPlan::default(),
+                        number_size: 1.0,
+                    }],
+                },
+                take,
+            ),
+            (
+                Command::Enqueue {
+                    draft: d.clone(),
+                    out_root: unused.clone(),
+                    facts: None,
+                    hold: None,
+                },
+                |e| match e {
+                    Event::EnqueueFailed { problem, .. } => Some(problem.clone()),
+                    Event::Enqueued { .. } => Some("queued".to_string()),
+                    _ => None,
+                },
+            ),
+            (
+                Command::CheckHealth {
+                    pair: d.fighters.clone(),
+                    draft: d.clone(),
+                },
+                |e| match e {
+                    Event::HealthFailed { text, .. } => Some(text.clone()),
+                    _ => None,
+                },
+            ),
+            (
+                Command::FindFights {
+                    run: 1,
+                    pair: 0,
+                    draft: d.clone(),
+                    balance: true,
+                    filters: Default::default(),
+                    threads: 2,
+                    seeds: 1_024,
+                },
+                |e| match e {
+                    Event::FindFailed { text, .. } => Some(text.clone()),
+                    _ => None,
+                },
+            ),
+        ];
+        for (command, said) in asked {
+            let what: String = format!("{command:?}").chars().take(40).collect();
+            engine.send(command);
+            let answer = wait_for(&engine, 20.0, |e| said(e).is_some());
+            assert_eq!(said(&answer).as_deref(), Some(sentence), "{what}");
+        }
+        // a plan's card and a seed's card frames are left out
+        engine.send(Command::PlanCard {
+            key: 7,
+            draft: d.clone(),
+            rematch: false,
+            intro: crate::seam::IntroPlan::default(),
+        });
+        let card = wait_for(&engine, 20.0, |e| matches!(e, Event::PlanCard { key: 7, .. }));
+        assert!(matches!(card, Event::PlanCard { frame: None, .. }), "{card:?}");
+        engine.send(Command::CardFrames {
+            r#gen: 3,
+            draft: d.clone(),
+            seed: 24,
+            times: [10.0, 20.0, 30.0],
+        });
+        wait_for(&engine, 20.0, |e| matches!(e, Event::CardFramesFailed { r#gen: 3, .. }));
+        // a job queued with such a pair ends in words
+        let queued = BAR_SAMPLE
+            .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
+            .replace("\"TUBA\"", "\"TARGET DUMMY\"");
+        engine.send(Command::RunJob {
+            id: 9,
+            fight_toml: queued,
+            out_root: unused.clone(),
+            speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
+        });
+        let ended = wait_for(&engine, 20.0, |e| {
+            matches!(
+                e,
+                Event::Job {
+                    id: 9,
+                    update: crate::model::queue::JobUpdate::Failed { .. }
+                }
+            )
+        });
+        let Event::Job {
+            update: crate::model::queue::JobUpdate::Failed { headline, detail, .. },
+            ..
+        } = ended
+        else {
+            unreachable!()
+        };
+        assert_eq!(headline, "The video could not be made");
+        assert_eq!(detail, format!("{sentence} Nothing was saved."));
+        assert!(!unused.exists(), "nothing was written");
+        // in Boxing nothing is said of moves, nor of a name the roster lacks in either game: those keep their own words
+        d.base = None;
+        let words = |d: &Draft| convert::fight_file(d).map(|_| ()).unwrap_err();
+        assert_eq!(words(&d), sentence);
+        d.game = bf_core::fightfile::Game::Boxing;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Target dummy yet.");
+        d.fighters[1] = "KAZOO".to_string();
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+        d.game = bf_core::fightfile::Game::BarFight;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+        engine.send(Command::Shutdown);
+        drop(engine);
+        std::thread::sleep(Duration::from_millis(100));
+        _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

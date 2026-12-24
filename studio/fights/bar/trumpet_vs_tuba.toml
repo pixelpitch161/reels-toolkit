@@ -1,0 +1,56 @@
+format = 2
+app_version = "1.28.0"
+game = "bar_fight"
+fighters = ["TRUMPET", "TUBA"]
+arena = "ring"
+handicap = [1.27, 1.02]
+dmg_scale = 1.0
+tempo_bpm = 118.0
+seed = 24
+
+[bar_fight]
+balls = 3
+cover = 0.5
+mix = 0.5
+
+[pair_rules]
+
+[music]
+theme = "heroic_fanfare"
+arrangement = "composed"
+key = "Bb"
+scale = "major"
+chords_intro = ["Bb", "F"]
+chord_loop = ["Bb", "Bb", "F", "Gm", "Eb", "Bb", "F", "F"]
+chords_tail = []
+music_seed = 1
+
+[music.roles]
+TRUMPET = "melody"
+TUBA = "bass"
+
+[music.lines]
+
+[music.solos]
+
+[music.title_hits]
+
+[music.mix]
+
+[music.theme_options]
+
+[picture]
+shard_seed = 271
+designs = [1, 1]
+
+[picture.title_lines]
+
+[captions]
+caption = "Trumpet vs Tuba BAR FIGHT 🎺🎺 Comment the next bar fight 👇"
+instagram = "#ballfight #barfight #trumpet #tuba #bandkids #marchingband #brassband #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music"
+tiktok = "#fyp #ballfight #barfight #trumpet #tuba #bandkid #musictok #pixelart #satisfying #bandtok #music"
+shorts = [
+    "Trumpet vs Tuba BAR FIGHT",
+    "Three trumpets against three tubas, two bars a turn, every shot on the beat. Comment the next bar fight",
+    "#shorts #ballfight #barfight #trumpet #tuba #music #pixelart",
+]

@@ -7,6 +7,9 @@ publish.workspace = true
 
 [dependencies]
 libm.workspace = true
+# Serialize and Deserialize for the types other crates keep in their records and saved drafts (the fight file's `Game`
+# and `BarSettings`, `turns::Clock`).
+serde.workspace = true
 # The roster reader (`roster`): the exported roster.json, each entry kept as it is.
 serde_json.workspace = true
 sha2.workspace = true

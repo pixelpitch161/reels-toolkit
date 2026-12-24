@@ -225,6 +225,24 @@ pub fn true_peak(x: &[[f64; 2]]) -> f64 {
     left.max(right)
 }
 
+/// How high `x` stands around each of its frames, between the samples too: the highest absolute level of the two
+/// channels, each 4 times oversampled, from half a sample before the frame to half a sample after it. The highest of
+/// all is its [`true_peak`].
+pub fn tops(x: &[[f64; 2]]) -> Vec<f64> {
+    let channel = |c: usize| -> Vec<f64> {
+        let ch: Vec<f64> = x.iter().map(|f| f[c]).collect();
+        let fine = dsp::resample_poly(&ch, 4, 1);
+        let near = |i: usize| &fine[(4 * i).saturating_sub(2).min(fine.len())..(4 * i + 3).min(fine.len())];
+        let top = |(i, v): (usize, &f64)| near(i).iter().fold(v.abs(), |m, v| m.max(v.abs()));
+        ch.iter().enumerate().map(top).collect()
+    };
+    let (left, right) = std::thread::scope(|s| {
+        let right = s.spawn(|| channel(1));
+        (channel(0), right.join().expect("the right channel's tops"))
+    });
+    left.iter().zip(&right).map(|(l, r)| l.max(*r)).collect()
+}
+
 /// `20 log10(x)`, with a floor of -200 dB.
 pub fn db(x: f64) -> f64 {
     20.0 * dmath::log10(x.max(1e-10))

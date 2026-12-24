@@ -11,13 +11,17 @@ use super::{clear_unread, keep_copy, mark_unread, move_aside, next_aside_name, r
 use crate::model::queue::{Job, JobState, Queue};
 use crate::model::{JobId, Notice};
 
-/// The queue file's format. A file with a higher number was written by a newer app and is left alone.
+/// The queue file's newest format. A file with a higher number was written by a newer app and is left alone.
 ///
 /// Within one format: a field the app does not know (at the top or in a job) is ignored when read and is not written
 /// back, while a job state, check-list step or other value it does not know makes the whole file unreadable (its
 /// bytes are kept aside as `queue.corrupt-N.json`). So a new field that must survive, or a new state or step, needs
 /// this number raised.
-pub const QUEUE_FORMAT: u32 = 1;
+///
+/// Format 2 adds a Bar Fight job's own check lines (`StepKey::BeatGrid`, `StepKey::KoWindow`). A queue is written in
+/// the lowest format that holds it (`StepKey::format`), so an app that reads only format 1 still reads every queue
+/// that holds none of them; every format up to this one is read.
+pub const QUEUE_FORMAT: u32 = 2;
 
 /// This app's version, written into the file: a fight is only promised to come out the same within one version.
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -62,7 +66,7 @@ fn parse(bytes: &[u8]) -> Read {
     // The format is looked at first: a newer file may hold its other values differently.
     match value.get("format").and_then(serde_json::Value::as_u64) {
         Some(format) if format > u64::from(QUEUE_FORMAT) => return Read::Newer,
-        Some(format) if format == u64::from(QUEUE_FORMAT) => {}
+        Some(format) if format >= 1 => {}
         _ => return Read::Corrupt,
     }
     let Ok(file) = serde_json::from_value::<QueueFileIn>(value) else {
@@ -165,8 +169,12 @@ pub fn save_queue(path: &Path, q: &Queue) -> io::Result<()> {
     let mut saved = q.clone();
     saved.rendering_waits_again();
     saved.trim();
+    // the lowest format that holds it, which earlier apps read as long as it is 1
+    let format = (saved.jobs.iter().flat_map(|job| &job.steps))
+        .map(|line| line.key.format())
+        .fold(1, u32::max);
     let file = QueueFileOut {
-        format: QUEUE_FORMAT,
+        format,
         app_version: APP_VERSION,
         paused: saved.paused,
         next_id: saved.next_id,
@@ -290,6 +298,51 @@ mod tests {
         assert_eq!(load_queue(&path), (paused, None));
     }
 
+    /// A Bar Fight job's own check lines (the beat grid and the K.O. window) are values an app that reads format 1
+    /// does not know, so a queue that holds them is written in format 2, which such an app leaves alone as a newer
+    /// file rather than calling it corrupt; a queue without them, a Bar Fight still waiting included, is still written
+    /// in format 1, which every earlier app reads. Both read back as they were.
+    #[test]
+    fn a_queue_with_a_bar_fights_own_lines_is_format_2() {
+        use bf_core::fightfile::Game;
+
+        use crate::model::history::VideoFacts;
+        use crate::model::queue::BAR_STEP_ORDER;
+        let root = TempRoot::new("a_queue_with_a_bar_fights_own_lines_is_format_2");
+        let path = root.paths().queue();
+        let format = |path: &std::path::Path| {
+            let text = fs::read_to_string(path).unwrap();
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["format"].clone()
+        };
+        let bar = JobSpec {
+            facts: Some(VideoFacts {
+                game: Game::BarFight,
+                ..Default::default()
+            }),
+            ..spec("Trumpet vs Tuba")
+        };
+        let mut q = Queue::new();
+        let id = q.add(bar);
+        save_queue(&path, &q).unwrap();
+        assert_eq!(format(&path), 1, "nothing in it that format 1 lacks");
+        assert_eq!(load_queue(&path), (q.clone(), None));
+        q.start(id);
+        for key in BAR_STEP_ORDER {
+            q.apply(
+                id,
+                JobUpdate::Step {
+                    key,
+                    state: StepState::Done,
+                    note: None,
+                },
+            );
+        }
+        q.apply(id, done());
+        save_queue(&path, &q).unwrap();
+        assert_eq!(format(&path), 2);
+        assert_eq!(load_queue(&path), (q, None));
+    }
+
     #[test]
     fn a_rendering_job_is_saved_as_waiting() {
         let root = TempRoot::new("a_rendering_job_is_saved_as_waiting");
@@ -360,7 +413,7 @@ mod tests {
         let config = root.paths().config;
         let path = root.paths().queue();
         fs::create_dir_all(&config).unwrap();
-        let newer = b"{\"format\": 2, \"app_version\": \"2.0.0\", \"queues\": [{\"name\": \"Tuesday\"}]}\n";
+        let newer = b"{\"format\": 3, \"app_version\": \"2.0.0\", \"queues\": [{\"name\": \"Tuesday\"}]}\n";
         fs::write(&path, newer).unwrap();
         assert_eq!(
             load_queue(&path),
@@ -836,7 +889,7 @@ mod tests {
         let root = TempRoot::new("a_newer_queue_that_cannot_be_kept_says_what_happens_next");
         let path = root.paths().queue();
         fs::create_dir_all(root.paths().config).unwrap();
-        fs::write(&path, b"{\"format\": 2}").unwrap();
+        fs::write(&path, b"{\"format\": 3}").unwrap();
         let (q, said) = load_while_nothing_can_be_kept(&path);
         assert_eq!(q, Queue::new());
         assert_eq!(
@@ -852,7 +905,7 @@ mod tests {
         assert!(writer.problems().is_empty());
         assert_eq!(
             fs::read(root.paths().config.join("queue.unread-1.json")).unwrap(),
-            b"{\"format\": 2}"
+            b"{\"format\": 3}"
         );
     }
 

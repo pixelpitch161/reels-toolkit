@@ -40,7 +40,7 @@ const PAD_X: f32 = 10.0;
 /// Side padding of a dropdown's value and of a menu item's label.
 const MENU_PAD_X: f32 = 8.0;
 /// A segment's height.
-const SEGMENT_H: f32 = 24.0;
+pub const SEGMENT_H: f32 = 24.0;
 /// A menu item's height.
 const ITEM_H: f32 = 24.0;
 /// The switch's outline.
@@ -116,6 +116,12 @@ pub(crate) fn named_id(ui: &Ui, kind: &str, name: &str) -> Id {
 /// itself `FAINT` with it.
 pub(crate) fn exact_painter(ui: &Ui) -> Painter {
     Painter::new(ui.ctx().clone(), ui.layer_id(), ui.clip_rect())
+}
+
+/// The width a button showing `label` takes.
+pub fn width(ui: &Ui, label: &str) -> f32 {
+    let w = ui.painter().layout_no_wrap(label.to_owned(), body(), TEXT).size().x;
+    (w + 20.0).ceil()
 }
 
 /// `label` laid out on one line in the body font and `colour`, at most `max_w` wide (ending in an ellipsis when it

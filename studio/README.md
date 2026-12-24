@@ -12,15 +12,17 @@ gives the one line the owner may ask a session to add to it.
 | Crate | Job | Depends on |
 |---|---|---|
 | `bf-core` | Shared types, the bar and beat grid, deterministic maths (`dmath`), the numpy-compatible random generator | nothing |
-| `bf-sim` | The fight engine | core |
-| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim |
-| `bf-picture` | The renderer | core |
+| `bf-sim` | The boxing fight engine | core |
+| `bf-barfight` | The Bar Fight engine: a fight file and a seed into a match, teams of balls trading two-bar turns of shots on a page of music | core |
+| `bf-story` | Story analysis, scoring, seed search, balance, filters | core, sim, barfight |
+| `bf-picture` | The renderer | core, barfight |
 | `bf-sound` | Synthesis and mixing | core |
-| `bf-content` | Fighters, themes, the registry and the pair rules | sim, picture, sound |
-| `bf-export` | Checks, encode, render job, output folders | story, picture, sound, content |
-| `bf-cli` | The `ballfight` command line | all |
+| `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, picture, sound |
+| `bf-shows` | Bar Fight's shows: how each fighter's four attacks are drawn, a file each, and the bench to look at them, `show` (guide: `docs/studio/bar-fight/shows.md`) | core, barfight, picture, content |
+| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, story, picture, sound, content, shows |
+| `bf-cli` | The `ballfight` command line | core, sim, barfight, story, picture, sound, content, shows, export |
 | `bf-pack` | Packaging: the pinned ffmpeg and its checked download, the package folder, the install and its shortcuts, removal, `update.toml` and version numbers; the `ballfight-pack` command | nothing |
-| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, story, sim, picture, sound, content, export, pack |
+| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, story, picture, sound, content, shows, export, pack |
 
 ## Building and testing
 
@@ -37,7 +39,9 @@ cargo test --workspace
 - `cargo test --workspace` runs every crate's unit tests and the parity tests. The parity tests read `reference/`
   through the dev-only crate `bf-testdata` and need nothing else: no Python, no network. `cargo test -p <crate>` runs
   one crate, `cargo test -p bf-core --test rng_vectors` one test file. CI
-  (`.github/workflows/studio.yml`, one Windows job) builds `bf-cli`, tests `bf-core`, `bf-sim` and `bf-pack`, fetches
+  (`.github/workflows/studio.yml`) runs two Windows jobs, after a short one that picks the machine: GitHub's Windows
+  machines, or the owner's PC for a manual run that asks for it while the repository variable `BF_PC_RUNNER` is "on".
+  The first builds `bf-cli`, tests `bf-core`, `bf-sim`, `bf-barfight` and `bf-pack`, fetches
   the app's own pinned ffmpeg with `ballfight-pack fetch-ffmpeg` (the archive named in `packaging/ffmpeg.toml`, about
   258 MB, downloaded only when the runner's cache does not hold it; every checksum is checked on each run), checks
   that it has the `libx264` and `aac` encoders, runs the command line's `render_is_reproducible` and, with
@@ -55,13 +59,19 @@ cargo test --workspace
   600 MB) is not uploaded anywhere.
   When the app's tests fail, a step after them repeats the failed tests, the panics, compile errors and the last 30
   lines of their output as annotations on the run, so the failure can be read without opening the log; a second such
-  step does the same for the `bf-core`/`bf-sim`/`bf-pack` tests, the ffmpeg fetch, the pinned encode and the package,
+  step does the same for the `bf-core`/`bf-sim`/`bf-barfight`/`bf-pack` tests, the ffmpeg fetch, the pinned encode
+  and the package,
   titled with the failed step's id. A test that
   needs something a hosted runner may lack says "not run here: <reason>" in its output instead of passing quietly
   (today: the render tests when no usable ffmpeg is found, and the two `store::library` tests of a folder that
   cannot be read, `a_folder_that_cannot_be_read_is_named` and `an_output_folder_that_cannot_be_read_is_named`, when
   the account can still list a folder everyone was denied, as an administrator account may; on the owner's PC
   they run fully).
+  The second job checks the formatting (`cargo fmt --all --check`), runs clippy with warnings as errors
+  (`cargo clippy --release --locked --workspace --all-targets -- -D warnings`) and tests `bf-story`, `bf-sound`,
+  `bf-picture`, `bf-content`, `bf-shows` and `bf-export`, all but
+  `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache and runs on the
+  owner's PC; each step runs even when an earlier one failed.
 - Ignored tests, run by name on the owner's PC (each needs minutes, ffmpeg, a sound device or a quiet PC):
   `cargo test -p bf-app --release --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
   by clicks, on the real engine), `cargo test -p bf-app --release --lib preview:: -- --ignored` (the preview's
@@ -90,13 +100,19 @@ ballfight sim     fights/flute_vs_trombone.toml --seed 7 --out fight7.bfrec
 ballfight story   fights/flute_vs_trombone.toml [--seed N | --rec F]
 ballfight search  fights/flute_vs_trombone.toml [--from 1] [--stop 200] [--max N] [--out shortlist.json]
 ballfight balance fights/flute_vs_trombone.toml [--write]     # --write stores only the handicap in the file
-ballfight frame   fights/flute_vs_trombone.toml --frame 500 --out f500.png [--up] [--rec F]
+ballfight frame   fights/flute_vs_trombone.toml (--frame N | --t SECONDS) --out f.png [--up] [--seed N | --rec F]
 ballfight sound   fights/flute_vs_trombone.toml --out audio.wav [--stems DIR] [--rec F]
 ballfight check   fights/flute_vs_trombone.toml [--rec F]
 ballfight render  fights/flute_vs_trombone.toml --out <folder> [--seed N] [--rec F] [--frames A:B]
 ballfight hash    fights/flute_vs_trombone.toml --seeds 1,2,3
 ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,frame,stages,draw,sound,render]
 ```
+
+- A Bar Fight fight file (`game = "bar_fight"`, sample `fights/bar/trumpet_vs_tuba.toml`) is taken by `sim` (its
+  `--out` is the match as `.json`), `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash`, fought
+  from the file's seed or `--seed N` (`--rec` is refused); `levels`, `bench`, `moves`, `events` and `arenas` are boxing
+  only and refuse it in one line. `frame --t SECONDS` draws the frame showing at that time, in either game. A new
+  fighter goes to Boxing first: a file of a fighter its game has no moves for is refused in one line by every command.
 
 - `bench` measures this PC: fights a second (record off, seeds 1 to 2,000, all workers and one), one frame on one
   thread (every 10th frame: mean, 95th percentile, slowest), the frame by stage, all 1,830 frames on all workers
@@ -124,11 +140,12 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 `bf-app` is BALLFIGHT Studio itself. `cargo build --release -p bf-app` makes `target/release/ballfight-studio.exe`;
 double-click it (or start it with no option) for the real app on the real engine: pick the match-up, balance it,
 search seeds, choose one with its picture and sound, then queue the video. Videos go to `Videos\BALLFIGHT` unless
-Settings says otherwise. Today (1.27.0) it offers 49 fighters and 62 themes, and every one of the 2,352 pairings
-starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older fighters (ACCORDION,
-BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are ported close
-enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home theme,
-and 19 fighters and 36 themes were made in the Studio itself (since Nov 16). A pair is
+Settings says otherwise. Today (1.32.0 and the seven fighters of Dec 22) it offers 57 fighters and 62 themes, and every
+one of the 3,192 pairings starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older
+fighters (ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are
+ported close enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home
+theme, and 27 fighters and 36 themes were made in the Studio itself (since Nov 16). That is Boxing, where every new
+fighter goes first: Bar Fight offers the fighters it has moves for. A pair is
 offered only the themes whose music has every hit its fighters' parts play (no Dark disco or Heist for a pair with
 the TROMBONE, ORGAN, TUBA, EUPHONIUM or HORN, which play a big drum hit those two lack). The seed finder balances an
 uneven pairing (Auto-balance). New pairings start on the Composed music (the story-driven arrangement with the

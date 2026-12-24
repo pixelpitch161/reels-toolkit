@@ -95,7 +95,7 @@ fn the_wall_draws_three_fights() {
     );
     // the key strip and the next pair (before the buttons below pick and move the wall on)
     assert!(has(&harness, "Sound follows the pointer"));
-    assert!(has(&harness, "Next: Alto Sax vs French Horn · ready"));
+    assert!(has(&harness, "Next: Alto sax vs French horn · ready"));
     // hovering the second tile moves the sound there
     harness.get_by_label("Fight 2").hover();
     harness.run();

@@ -480,6 +480,69 @@ pub fn shown_name(roster_name: &str) -> &str {
 /// text written by hand (the request sheet) may use either name.
 pub const SHOWN_NAMES: &[(&str, &str)] = &[("HORN", "FRENCH HORN"), ("VOICE", "MIC")];
 
+/// The name of a side of `balls` balls of the fighter shown as `shown`: the name for one ball, its plural for more.
+/// A name that is a plural already stays as it is (DRUMS, TIMPANI, BAGPIPES, TURNTABLES).
+pub fn team_name(shown: &str, balls: usize) -> String {
+    let hisses = ["SS", "X", "SH", "CH"].iter().any(|end| shown.ends_with(end));
+    if balls <= 1 || shown == "TIMPANI" || (shown.ends_with('S') && !hisses) {
+        shown.to_string()
+    } else if hisses {
+        format!("{shown}ES")
+    } else {
+        format!("{shown}S")
+    }
+}
+
+/// The longest name a scoreboard's half has room for, in letters.
+pub const SHORT_NAME: usize = 8;
+
+/// The short names of the fighters whose shown name is longer than [`SHORT_NAME`]: (shown name, short name).
+const SHORT_NAMES: &[(&str, &str)] = &[
+    ("ACCORDION", "ACCORD."),
+    ("BARITONE HORN", "BARITONE"),
+    ("BASS CLARINET", "BASS CL."),
+    ("BASS DRUM", "BASS DR."),
+    ("BASS GUITAR", "BASS GTR"),
+    ("BASS TRUMPET", "BASS TPT"),
+    ("CONTRA-ALTO CLARINET", "CA. CL."),
+    ("CONTRABASS", "C. BASS"),
+    ("CONTRABASS CLARINET", "CB. CL."),
+    ("CONTRABASSOON", "C. BSN."),
+    ("ENGLISH HORN", "ENG.HORN"),
+    ("EUPHONIUM", "EUPH."),
+    ("FLUGELHORN", "FLUGELS"),
+    ("FRENCH HORN", "FR. HORN"),
+    ("MELLOPHONE", "MELLOS"),
+    ("OPHICLEIDE", "OPHICL."),
+    ("SNARE DRUM", "SNARES"),
+    ("SOPRANO SAX", "SOP. SAX"),
+    ("SOPRILLO SAX", "SOPRILLO"),
+    ("SOUSAPHONE", "SOUSAS"),
+    ("SUB-CONTRABASS SAX", "SUB SAX"),
+    ("TENOR SAX", "TEN. SAX"),
+    ("TURNTABLES", "T.TABLES"),
+];
+
+/// The name of a side of `balls` balls of the fighter shown as `shown` where only [`SHORT_NAME`] letters have room:
+/// its [`team_name`] if that fits, else the name of one ball, else its short name (a name nobody has shortened yet is
+/// cut).
+pub fn short_team_name(shown: &str, balls: usize) -> String {
+    let fits = |name: &str| name.chars().count() <= SHORT_NAME;
+    let team = team_name(shown, balls);
+    if fits(&team) {
+        return team;
+    }
+    let short = SHORT_NAMES
+        .iter()
+        .find(|(long, _)| *long == shown)
+        .map(|(_, short)| *short);
+    match short {
+        _ if fits(shown) => shown.to_string(),
+        Some(short) => short.to_string(),
+        None => shown.chars().take(SHORT_NAME - 1).chain(['.']).collect(),
+    }
+}
+
 /// The name the HORN's low-HP move is shown by from its second form on (Aedan, 2026-12-09: "Final Flick should be
 /// renamed"); its roster name, FINAL FLICK, stays form 1's, so fights made before replay with the name they had.
 pub const FLASHOVER: &str = "FLASHOVER";
@@ -1293,6 +1356,33 @@ mod tests {
         "VIOLA",
         "VIOLIN",
     ];
+
+    /// A side is named one way everywhere: the plural of its shown name for two balls and more, a name that is one
+    /// already left alone; and short, in eight letters or fewer, with nobody's name merely cut.
+    #[test]
+    fn a_side_has_one_name() {
+        let team = |shown: &str, balls: usize| (team_name(shown, balls), short_team_name(shown, balls));
+        let of = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(team("TRUMPET", 1), of("TRUMPET", "TRUMPET"));
+        assert_eq!(team("TRUMPET", 3), of("TRUMPETS", "TRUMPETS"));
+        assert_eq!(team("DRUMS", 2), of("DRUMS", "DRUMS"));
+        assert_eq!(team("TIMPANI", 4), of("TIMPANI", "TIMPANI"));
+        assert_eq!(team("BASS SAX", 2), of("BASS SAXES", "BASS SAX"));
+        assert_eq!(team("TROMBONE", 3), of("TROMBONES", "TROMBONE"));
+        assert_eq!(team("CONTRABASS", 2), of("CONTRABASSES", "C. BASS"));
+        for f in parse_roster(ROSTER).expect("the roster loads") {
+            let shown = shown_name(&f.name);
+            for balls in 1..=4 {
+                let short = short_team_name(shown, balls);
+                assert!(short.chars().count() <= SHORT_NAME, "{short}");
+                let known = short == shown || short == team_name(shown, balls);
+                assert!(
+                    known || SHORT_NAMES.iter().any(|(_, s)| *s == short),
+                    "{shown}: {short}"
+                );
+            }
+        }
+    }
 
     /// The kit's 20 fighters: the roster without the older ten.
     fn kit_roster() -> Vec<FighterCfg> {

@@ -1,15 +1,19 @@
-//! The Balance row's More panel: one column 780 wide, centred, 28 above and below, 22 between its four blocks. The
+//! The Balance row's More panel: one column 780 wide, centred, 28 above and below, at least 12 at its sides, 22 between
+//! its four blocks. The
 //! recipe's Balance row shows the first block too (`win_split`).
 //!
 //! 1. The win split: who wins how often, a bar split at the left fighter's share with marks at 40 and 60 %, and
-//!    under it whether that is in range. While a balance runs the bar is a progress bar; with no numbers and nothing
+//!    under it whether that is in range: "In range" between the marks, or "Flute wins too often" under the half it speaks
+//!    of. While a balance runs the bar is a progress bar; with no numbers and nothing
 //!    running it is a line saying what to do.
 //! 2. The damage handicap: "Reset both to ×1.00", "Auto-balance" (or "Stop balancing" while one runs) and a slider
 //!    and value field for each fighter. The sliders run from 0.05 to 3.00 in steps of 0.01 (a handicap above 3 pins
 //!    the knob at the end); the value fields take 0.05 to 12.00. While a balance runs both rows and the reset wait.
-//! 3. Four numbers: the typical K.O., lead changes, fights with no K.O. by 58 s, the share that fits the beat sheet.
-//! 4. When the K.O. lands: 28 bars for the seconds 30 to 57, the beat sheet's window (49 to 52) lighter. The
-//!    histogram is 120 tall and gives up height, down to 60, when the panel is short.
+//! 3. Four numbers: the typical K.O. (a Bar Fight's is a turn), lead changes, fights with no K.O. by 58 s (in a Bar
+//!    Fight by its last turn), the share that fits the beat sheet.
+//! 4. When the K.O. lands: 28 bars for the seconds 30 to 57, those inside the beat sheet's window lighter; in a Bar
+//!    Fight which turn lands it, one bar a turn and one for the fights with none. The chart is 120 tall and gives up
+//!    height, down to 60, when the panel is short.
 //!
 //! It is a pure function of the view model: it keeps nothing of its own beyond egui's widget memory (a value field
 //! remembers that it was changed while it had the keyboard, so letting go of it releases the change once).
@@ -21,7 +25,13 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+use bf_barfight::time::{clock_of, ko_turns};
+use bf_core::fightfile::Game;
+
 use crate::model::balance::BalanceStats;
+use crate::model::bar;
+use crate::model::draft::Draft;
+use crate::model::shortlist::ko_window;
 use crate::state::{Action, ViewModel};
 use crate::theme::{
     BAR_DIM, CONTROL_H, FAINT, LINE, LINE_SOFT, MUTED, RADIUS, TEXT, TEXT_STRONG, VALUE_W, body, large_fill, rgb,
@@ -43,9 +53,15 @@ pub const PROGRESS: &str = "Balance progress";
 pub const NO_VALUE: &str = "–";
 /// In place of the bar with no numbers and nothing running.
 pub const NOT_MEASURED: &str = "Not measured yet. Auto-balance finds the handicap for you.";
-/// Under the two rows.
+/// In place of the bar in a Bar Fight while its first numbers are on their way: 3,000 fights are played for them, as
+/// Boxing's confirmation plays (`bf_story::BalanceOpts`).
+pub const MEASURING: &str = "Measuring 3,000 fights";
+/// Under the two rows, in Boxing and in a Bar Fight.
 pub const NOTE: &str =
     "Damage is the only thing you can change here. Reach, timing and abilities stay exactly as each fighter was built.";
+pub const BAR_NOTE: &str = "Damage is all you can change here. Every fighter keeps its shot and its three specials.";
+/// The turn chart's accessible name.
+pub const TURN_CHART: &str = "K.O.s, turn by turn";
 /// What hovering the reset says while a balance runs.
 pub const WAIT: &str = "Wait for the balance run to finish, or stop it.";
 /// The reset button's label.
@@ -65,6 +81,8 @@ pub fn series_words(series: [f64; 2]) -> String {
 /// The column's width and the padding above and below it.
 const COLUMN_W: f32 = 780.0;
 const PAD_Y: f32 = 28.0;
+/// The least room at the column's sides: a narrow panel's divider and scroll bar stay clear of the words.
+const PAD_X: f32 = 12.0;
 /// The gap between blocks.
 const BLOCK_GAP: f32 = 22.0;
 /// Heights: a line of `section` or `body`, of `small`, and of `title`.
@@ -98,17 +116,14 @@ const FIELD_RANGE: (f64, f64) = (0.05, 12.0);
 const CELL_PAD: (f32, f32) = (12.0, 10.0);
 const NOTE_ROWS: usize = 2;
 const BOX_H: f32 = 2.0 * CELL_PAD.1 + SMALL_H + TITLE_H + NOTE_ROWS as f32 * SMALL_H;
-/// The histogram: its tallest and shortest, the gap between bars, the first second and the bar count, the window,
-/// the gap under the title row and above the labels.
+/// The histogram: its tallest and shortest, the gap between bars, the first second and the bar count, the gap under
+/// the title row and above the labels.
 const HIST_MAX: f32 = 120.0;
 const HIST_MIN: f32 = 60.0;
 const HIST_GAP: f32 = 2.0;
 const FIRST_SECOND: u32 = 30;
 const BARS: usize = 28;
-const WINDOW: (u32, u32) = (49, 52);
 const AXIS_GAP: f32 = 4.0;
-/// A button's side padding (as `buttons` lays it out).
-const BUTTON_PAD: f32 = 10.0;
 
 /// Each block's height, the histogram's excepted.
 pub(crate) const SPLIT_BLOCK: f32 = LINE_H + SPLIT_GAP + BAR_H + SPLIT_GAP + SMALL_H;
@@ -122,14 +137,10 @@ const FIXED_H: f32 = 2.0 * PAD_Y + SPLIT_BLOCK + HANDICAP_BLOCK + BOX_H + KO_BLO
 /// The full controls, in one column: the win split, the handicap, the numbers and the K.O. times.
 pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ui.max_rect();
-    let w = COLUMN_W.min(area.width()).max(0.0).floor();
+    let w = COLUMN_W.min(area.width() - 2.0 * PAD_X).max(0.0).floor();
     let left = (area.center().x - w / 2.0).round();
     // A kit pair's series line gets a row of its own in the handicap block, clear of the numbers (US1).
-    let series = vm
-        .roster
-        .as_ref()
-        .and_then(|r| r.series_handicap(&vm.draft.fighters))
-        .is_some();
+    let series = vm.series_handicap().is_some();
     let series_h = if series { SERIES_ROW } else { 0.0 };
     let hist_h = (area.height() - FIXED_H - series_h).clamp(HIST_MIN, HIST_MAX).floor();
     let column = Rect::from_min_max(
@@ -145,9 +156,17 @@ pub(crate) fn controls(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     col.add_space(BLOCK_GAP);
     handicap(&mut block(col, "handicap", w, HANDICAP_BLOCK + series_h), vm, w, out);
     col.add_space(BLOCK_GAP);
-    numbers(&mut block(col, "numbers", w, BOX_H), stats, w);
+    let cells = match vm.draft.game {
+        Game::Boxing => numbers(stats),
+        Game::BarFight => bar_numbers(&vm.draft, stats),
+    };
+    number_box(&mut block(col, "numbers", w, BOX_H), cells, w);
     col.add_space(BLOCK_GAP);
-    ko_times(&mut block(col, "ko times", w, KO_BLOCK_REST + hist_h), stats, w, hist_h);
+    let ko = &mut block(col, "ko times", w, KO_BLOCK_REST + hist_h);
+    match vm.draft.game {
+        Game::Boxing => ko_times(ko, stats, w, hist_h),
+        Game::BarFight => ko_by_turn_chart(ko, &vm.draft, stats, w, hist_h),
+    }
 }
 
 /// The next `h` of the column, `w` wide, as a top-down `Ui` whose ids come from `salt` alone, so what one block
@@ -230,11 +249,6 @@ fn width_of(ui: &Ui, words: &str, font: FontId) -> f32 {
     ui.painter().layout_no_wrap(words.to_owned(), font, TEXT).size().x
 }
 
-/// The width `buttons` gives a button labelled `label`.
-fn button_w(ui: &Ui, label: &str) -> f32 {
-    (width_of(ui, label, body()) + 2.0 * BUTTON_PAD).ceil()
-}
-
 /// Takes the next `h` of the column, `w` wide.
 fn take(ui: &mut Ui, w: f32, h: f32) -> Rect {
     ui.allocate_exact_size(vec2(w, h), Sense::hover()).0
@@ -291,9 +305,13 @@ pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
         let room = (centre - row.min.x - width_of(ui, &left_words, section()))
             .min(row.max.x - centre - width_of(ui, &right_words, section()))
             - GAP;
-        if room > 0.0 {
-            let fights = wording::plural(u64::from(stats.fights), "fight", "fights");
-            let words = format!("{fights}, on seeds the search never uses");
+        // as much of it as stands there whole: the recipe's narrow row has no room for the end of it
+        let fights = wording::plural(u64::from(stats.fights), "fight", "fights");
+        let whole = [format!("{fights}, on seeds the search never uses"), fights];
+        if let Some(words) = whole
+            .into_iter()
+            .find(|words| width_of(ui, words, small()) <= 2.0 * room)
+        {
             text_in(
                 ui,
                 span(centre - room, centre + room, row.min.y, row.max.y),
@@ -331,7 +349,11 @@ pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
     let (Some(stats), Some(left_share)) = (stats, shares) else {
         let mut cell = child(ui, bar, Layout::top_down(Align::Center));
         cell.add_space(((BAR_H - LINE_H) / 2.0).floor());
-        text(&mut cell, NOT_MEASURED, body(), MUTED);
+        let words = match vm.draft.game {
+            Game::BarFight if vm.balance.measuring => MEASURING,
+            _ => NOT_MEASURED,
+        };
+        text(&mut cell, words, body(), MUTED);
         return;
     };
 
@@ -359,35 +381,44 @@ pub(crate) fn win_split(ui: &mut Ui, vm: &ViewModel, w: f32) {
         }
     }
 
-    // Under it: the two ends of the range on their marks, and the verdict between them.
-    let label_w = (HIGH - LOW) * w / 2.0;
-    for (mark, words) in [(LOW, "40%"), (HIGH, "60%")] {
-        let x = at(mark);
-        text_in(
-            ui,
-            span(x - label_w / 2.0, x + label_w / 2.0, under.min.y, under.max.y),
-            Align::Center,
-            words,
-            small(),
-            MUTED,
-        );
-    }
-    // `in_range()` decides; outside it the left fighter is above 60 % or the right one is.
-    let verdict = if stats.in_range() {
-        "In range".to_string()
+    // Under it: the two ends of the range on their marks, and the verdict: in range between them, else under the half it
+    // speaks of (`in_range()` decides; outside it the left fighter is above 60 % or the right one is).
+    let beside = width_of(ui, "40%", small()) / 2.0 + SMALL_GAP;
+    let (low, high) = (at(LOW), at(HIGH));
+    // the verdict, its place, a wider place over its half's mark, and how it stands there
+    let (words, place, wider, align) = if stats.in_range() {
+        let between = (low + beside, high - beside);
+        ("In range".to_string(), between, None, Align::Center)
     } else if left_share > WIN_RANGE.1 {
-        format!("{left_name} wins too often")
+        let words = format!("{left_name} wins too often");
+        let over = (bar.min.x, high - beside);
+        (words, (bar.min.x, low - beside), Some((LOW, over)), Align::Min)
     } else {
-        format!("{right_name} wins too often")
+        let words = format!("{right_name} wins too often");
+        let over = (low + beside, bar.max.x);
+        (words, (high + beside, bar.max.x), Some((HIGH, over)), Align::Max)
     };
-    {
-        let half = label_w - width_of(ui, "40%", small()) / 2.0 - SMALL_GAP;
-        let x = at(0.5);
+    // whole or not at all: the recipe's narrow row says it in the line above
+    let needs = width_of(ui, &words, small());
+    let fits = |(from, to): (f32, f32)| needs <= to - from;
+    let (place, hidden) = match wider {
+        _ if fits(place) => (Some(place), None),
+        Some((mark, over)) if fits(over) => (Some(over), Some(mark)),
+        _ => (None, None),
+    };
+    for (mark, words) in [(LOW, "40%"), (HIGH, "60%")] {
+        if hidden != Some(mark) {
+            let x = at(mark);
+            let rect = span(x - beside, x + beside, under.min.y, under.max.y);
+            text_in(ui, rect, Align::Center, words, small(), MUTED);
+        }
+    }
+    if let Some((from, to)) = place {
         text_in(
             ui,
-            span(x - half, x + half, under.min.y, under.max.y),
-            Align::Center,
-            verdict,
+            span(from, to, under.min.y, under.max.y),
+            align,
+            words,
             small(),
             TEXT,
         );
@@ -408,7 +439,7 @@ fn handicap(ui: &mut Ui, vm: &ViewModel, w: f32, out: &mut Vec<Action>) {
     // The heading, then the reset and the balance button at the right.
     let row = take(ui, w, CONTROL_H);
     let balance_label = if running { "Stop balancing" } else { "Auto-balance" };
-    let buttons_w = button_w(ui, RESET) + SMALL_GAP + button_w(ui, balance_label);
+    let buttons_w = buttons::width(ui, RESET) + SMALL_GAP + buttons::width(ui, balance_label);
     let heading_rect = span(row.min.x, row.max.x - buttons_w - GAP, row.min.y, row.max.y);
     let mut heading = child(ui, heading_rect, Layout::left_to_right(Align::Center));
     text(&mut heading, "Damage handicap", section(), TEXT);
@@ -463,14 +494,17 @@ fn handicap(ui: &mut Ui, vm: &ViewModel, w: f32, out: &mut Vec<Action>) {
     }
     ui.add_space(ROW_GAP);
     let note = take(ui, w, SMALL_H);
-    text_in(ui, note, Align::Min, NOTE, small(), MUTED);
+    let words = match vm.draft.game {
+        Game::Boxing => NOTE,
+        Game::BarFight => BAR_NOTE,
+    };
+    text_in(ui, note, Align::Min, words, small(), MUTED);
     // a kit pair: its series handicap, and the way back to it
-    let series = vm.roster.as_ref().and_then(|r| r.series_handicap(&vm.draft.fighters));
-    if let Some(series) = series {
+    if let Some(series) = vm.series_handicap() {
         ui.add_space(ROW_GAP);
         let row = take(ui, w, CONTROL_H);
         let back = vm.draft.handicap != series && !running;
-        let button = if back { button_w(ui, USE_SERIES) } else { 0.0 };
+        let button = if back { buttons::width(ui, USE_SERIES) } else { 0.0 };
         let words = span(row.min.x, row.max.x - button - GAP, row.min.y, row.max.y);
         text_in(ui, words, Align::Min, series_words(series), small(), MUTED);
         if back {
@@ -556,9 +590,12 @@ fn paint_line(painter: &Painter, rect: Rect, words: &str, colour: Color32) {
 // 3. The four numbers
 // ---------------------------------------------------------------------------------------------------------------
 
-fn numbers(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32) {
-    let frame = take(ui, w, BOX_H);
-    let cells: [(&str, String, String); 4] = match stats {
+/// The box's four numbers: what each is, the number, and the note under it.
+type Numbers = [(&'static str, String, String); 4];
+
+/// Boxing's four numbers.
+fn numbers(stats: Option<&BalanceStats>) -> Numbers {
+    match stats {
         Some(s) => {
             // Both ends written by `wording::seconds`, the unit said once; ends that cannot be shown, or that are the
             // wrong way round, read as no value.
@@ -594,7 +631,77 @@ fn numbers(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32) {
             ),
             ("Fit the beat sheet", NO_VALUE.to_string(), String::new()),
         ],
+    }
+}
+
+/// A Bar Fight's four numbers: its K.O. in turns, among the fights that have one.
+fn bar_numbers(draft: &Draft, stats: Option<&BalanceStats>) -> Numbers {
+    let turns = ko_by_turn(draft, stats);
+    let most = match (turn_by(&turns, 0.1), turn_by(&turns, 0.9)) {
+        (Some(from), Some(to)) if from == to => format!("Most fall on turn {to}"),
+        (Some(from), Some(to)) => format!("Most fall on turns {from} to {to}"),
+        _ => String::new(),
     };
+    [
+        (
+            "Typical K.O.",
+            turn_by(&turns, 0.5).map_or_else(|| NO_VALUE.to_string(), |n| format!("Turn {n}")),
+            most,
+        ),
+        (
+            "Lead changes",
+            stats.map_or_else(
+                || NO_VALUE.to_string(),
+                |s| shown(s.lead_changes_mean, |x| format!("{x:.1}")),
+            ),
+            "On average per fight".to_string(),
+        ),
+        (
+            "No K.O.",
+            stats.map_or_else(|| NO_VALUE.to_string(), |s| share(s.no_ko_share)),
+            "The turns run out. Not listed.".to_string(),
+        ),
+        (
+            "Fit the beat sheet",
+            stats.map_or_else(|| NO_VALUE.to_string(), |s| share(s.fit_rate)),
+            stats.map_or_else(String::new, |s| one_in(s.fit_rate)),
+        ),
+    ]
+}
+
+/// How many of a Bar Fight's measured fights each turn lands the K.O. of, from the first turn counted to the last one
+/// played: read from the seconds the engine counts them in (0:30 to 0:58), as a turn is two bars, over 3 s, long.
+fn ko_by_turn(draft: &Draft, stats: Option<&BalanceStats>) -> Vec<(u32, u32)> {
+    let bpm = draft.tempo_bpm();
+    // (the middle of a second stands for it)
+    let turn = |i: usize| bar::turn_of(bpm, f64::from(FIRST_SECOND) + i as f64 + 0.5);
+    let mut turns: Vec<(u32, u32)> = (turn(0)..=clock_of(draft.game_bars()).max_turns())
+        .map(|n| (n, 0))
+        .collect();
+    for (i, count) in stats.map_or(&[][..], |s| &s.ko_hist[..]).iter().enumerate() {
+        if let Some((_, fights)) = turns.iter_mut().find(|(n, _)| *n == turn(i)) {
+            *fights += count;
+        }
+    }
+    turns
+}
+
+/// The turn by which `share` of the K.O.s in `turns` had landed; none without any.
+fn turn_by(turns: &[(u32, u32)], share: f64) -> Option<u32> {
+    let all: u32 = turns.iter().map(|(_, fights)| fights).sum();
+    let mut landed = 0;
+    turns
+        .iter()
+        .find(|(_, fights)| {
+            landed += fights;
+            all > 0 && f64::from(landed) >= share * f64::from(all)
+        })
+        .map(|(n, _)| *n)
+}
+
+/// The box of the four numbers.
+fn number_box(ui: &mut Ui, cells: Numbers, w: f32) {
+    let frame = take(ui, w, BOX_H);
     let cell_w = w / cells.len() as f32;
     let painter = ui.painter().clone();
     for (i, (heading, number, note)) in cells.into_iter().enumerate() {
@@ -630,14 +737,16 @@ fn line_of(ui: &mut Ui, words: impl Into<String>, font: FontId, colour: Color32,
 // 4. When the K.O. lands
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Boxing's chart: one bar a second, those whole seconds inside the beat sheet's window lighter.
 fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
+    let (from, to) = ko_window(Game::Boxing);
     let row = take(ui, w, LINE_H);
     let mut heading = child(ui, row, Layout::left_to_right(Align::Center));
     text(&mut heading, "When the K.O. lands", section(), TEXT);
     heading.add_space(2.0);
     text(
         &mut heading,
-        "Lighter bars are inside the beat sheet's window, 49 to 53 s",
+        format!("Lighter bars are inside the beat sheet's window, {from} to {to} s"),
         small(),
         MUTED,
     );
@@ -662,12 +771,9 @@ fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
                 }
                 let height = (count as f32 / most as f32 * hist_h).round().max(1.0);
                 let x0 = rect.min.x + i as f32 * (bar_w + HIST_GAP);
-                let second = FIRST_SECOND + i as u32;
-                let colour = if (WINDOW.0..=WINDOW.1).contains(&second) {
-                    TEXT
-                } else {
-                    BAR_DIM
-                };
+                let second = f64::from(FIRST_SECOND + i as u32);
+                let light = second >= from && second + 1.0 <= to;
+                let colour = if light { TEXT } else { BAR_DIM };
                 painter.rect_filled(span(x0, x0 + bar_w, rect.max.y - height, rect.max.y), 0.0, colour);
             }
         }
@@ -692,6 +798,92 @@ fn ko_times(ui: &mut Ui, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
     }
 }
 
+/// A Bar Fight's chart: one bar for each turn, those that can land the K.O. in the game's window lighter, and one for the
+/// fights with none.
+fn ko_by_turn_chart(ui: &mut Ui, draft: &Draft, stats: Option<&BalanceStats>, w: f32, hist_h: f32) {
+    let row = take(ui, w, LINE_H);
+    let mut heading = child(ui, row, Layout::left_to_right(Align::Center));
+    text(&mut heading, "Which turn lands the K.O.", section(), TEXT);
+    heading.add_space(2.0);
+    let light = ko_turns(&clock_of(draft.game_bars()));
+    let window = bar::window_words();
+    let words = if light.len() == 1 {
+        format!("The light bar lands between {window}.")
+    } else {
+        format!("The light bars land between {window}.")
+    };
+    text(&mut heading, words, small(), MUTED);
+    ui.add_space(SPLIT_GAP);
+
+    let mut bars: Vec<(String, u32, bool)> = (ko_by_turn(draft, stats).into_iter())
+        .map(|(n, fights)| (n.to_string(), fights, light.contains(&n)))
+        .collect();
+    let none = stats.map_or(0.0, |s| s.no_ko_share.clamp(0.0, 1.0) * f64::from(s.fights));
+    bars.push(("None".to_string(), none.round() as u32, false));
+
+    let (rect, response) = ui.allocate_exact_size(vec2(w, hist_h), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, TURN_CHART));
+    let line = take(ui, w, 1.0);
+    ui.painter()
+        .hline(line.x_range(), line.min.y + 0.5, Stroke::new(1.0, LINE));
+    ui.add_space(AXIS_GAP);
+    let axis = take(ui, w, SMALL_H);
+    let most = bars.iter().map(|(_, fights, _)| *fights).max().unwrap_or(0);
+    let step = w / bars.len() as f32;
+    for (i, (name, fights, light)) in bars.into_iter().enumerate() {
+        let x0 = rect.min.x + i as f32 * step;
+        if fights > 0 {
+            // (a turn with any K.O. at all shows at least 1 px)
+            let height = (fights as f32 / most as f32 * hist_h).round().max(1.0);
+            let bar = span(x0 + HIST_GAP, x0 + step - HIST_GAP, rect.max.y - height, rect.max.y);
+            ui.painter().rect_filled(bar, 0.0, if light { TEXT } else { BAR_DIM });
+        }
+        let under = span(x0, x0 + step, axis.min.y, axis.max.y);
+        text_in(
+            ui,
+            under,
+            Align::Center,
+            name,
+            value(),
+            if light { TEXT } else { MUTED },
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // 5. The way on
 // ---------------------------------------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Bar Fight at 34 bars (17 turns, the K.O. on turn 15, at 0:52): its numbers count turns, and only the fights
+    /// with a K.O.
+    #[test]
+    fn a_bar_fights_kos_are_counted_in_turns() {
+        let mut draft = crate::fixtures::base::vm().draft;
+        draft.game = Game::BarFight;
+        draft.bars = 34;
+        let mut stats = crate::seam::sample::stats();
+        stats.ko_hist = vec![0; BARS];
+        // turn 13 lands at 0:44.9, turn 14 at 0:48.4 and turn 15 at 0:52.0
+        for (second, fights) in [(44, 5), (48, 30), (52, 60)] {
+            stats.ko_hist[(second - FIRST_SECOND) as usize] = fights;
+        }
+        stats.no_ko_share = 0.05;
+        let turns = ko_by_turn(&draft, Some(&stats));
+        assert_eq!(turns.last(), Some(&(17, 0)), "the last turn played");
+        let landed: Vec<(u32, u32)> = turns.into_iter().filter(|(_, n)| *n > 0).collect();
+        assert_eq!(landed, [(13, 5), (14, 30), (15, 60)]);
+        let words = |stats| bar_numbers(&draft, stats).map(|(_, number, note)| (number, note));
+        let [typical, _, no_ko, _] = words(Some(&stats));
+        assert_eq!(
+            typical,
+            ("Turn 15".to_string(), "Most fall on turns 14 to 15".to_string())
+        );
+        assert_eq!(no_ko.0, "5%");
+        // nothing measured yet
+        assert_eq!(words(None)[0], (NO_VALUE.to_string(), String::new()));
+    }
+}

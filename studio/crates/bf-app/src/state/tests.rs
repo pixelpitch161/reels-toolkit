@@ -18,6 +18,7 @@ pub(super) fn settings() -> Settings {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     }
 }
 
@@ -554,12 +555,14 @@ fn opening_a_view_starts_no_work() {
     // The description starts the balance, once; opening the desk or a recipe row adds nothing.
     assert_eq!(count(&described(&mut s), is_auto_balance), 1);
     assert_eq!(count(&go(&mut s, View::Desk), is_fight_work), 0);
-    for row in crate::model::desk::RecipeRow::ALL {
-        assert_eq!(
-            count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
-            0,
-            "{row:?}"
-        );
+    for game in crate::model::draft::GAMES {
+        for &row in crate::model::desk::RecipeRow::rows(game) {
+            assert_eq!(
+                count(&s.dispatch(Action::OpenRow(Some(row))), is_fight_work),
+                0,
+                "{row:?}"
+            );
+        }
     }
 
     // With numbers already there, the description starts the search instead.
@@ -1110,7 +1113,7 @@ pub(super) fn assert_cleared(s: &AppState, what: &str) {
     assert_eq!(s.vm.draft.seed, None, "{what}");
     assert!(s.vm.shortlist.rows.is_empty(), "{what}");
     assert_eq!(s.vm.shortlist.state, SearchState::Idle, "{what}");
-    assert_eq!(s.vm.balance, BalanceView::default(), "{what}");
+    assert_eq!((&s.vm.balance.stats, s.vm.balance.running), (&None, None), "{what}");
     assert_eq!(s.vm.take, TakeView::default(), "{what}");
 }
 
@@ -2370,9 +2373,12 @@ pub(super) fn listed() -> AppState {
 pub(super) fn picture_asks(fx: &[Effect]) -> Vec<Command> {
     fx.iter()
         .filter_map(|e| match e {
-            Effect::Send(c @ (Command::CardFrames { .. } | Command::ArenaPreviews { .. } | Command::StopPictures)) => {
-                Some(c.clone())
-            }
+            Effect::Send(
+                c @ (Command::CardFrames { .. }
+                | Command::ArenaPreviews { .. }
+                | Command::PagePreview { .. }
+                | Command::StopPictures),
+            ) => Some(c.clone()),
             _ => None,
         })
         .collect()
@@ -2473,6 +2479,430 @@ fn a_new_generation_forgets_the_pictures() {
     // The new fight's previews are asked for again.
     described(&mut s);
     assert_eq!(picture_asks(&s.dispatch(Action::PreviewsWanted)).len(), 1);
+}
+
+/// The draft's game or Bar Fight settings changed (as the desk's Mode and Page rows will change them, Task 22), and the
+/// state settled.
+fn regame(s: &mut AppState, change: impl FnOnce(&mut Draft)) -> Vec<Effect> {
+    change(&mut s.vm.draft);
+    let mut fx = Vec::new();
+    s.settle(&mut fx);
+    fx
+}
+
+/// The game feeds the fight, and another game is a new match-up of the same pair (Task 20): it is described again
+/// (the captions and the card name the game), the drafted captions take the place of edited ones, and the stars and
+/// the pictures are forgotten. A Bar Fight's settings feed a Bar Fight only, and flipping back to boxing keeps them.
+#[test]
+fn game_change_redescribes() {
+    let mut s = listed();
+    let a = s.vm.shortlist.rows[0].seed;
+    s.dispatch(Action::Star(a));
+    s.dispatch(Action::CardsShown(vec![a]));
+    s.dispatch(Action::SetCaption {
+        platform: Platform::Shorts,
+        text: "Mine".to_string(),
+    });
+    let (before, pictures) = (s.generation(), s.vm.pictures.r#gen);
+    let fx = regame(&mut s, |d| d.game = Game::BarFight);
+    assert_eq!(s.generation(), before + 1);
+    assert_cleared(&s, "Bar Fight");
+    assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1);
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
+    assert!(
+        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight),
+        "{asked:?}"
+    );
+    assert!(s.vm.desk.stars.is_empty());
+    assert!(picture_asks(&fx).contains(&Command::StopPictures), "{fx:?}");
+    assert!(s.vm.pictures.r#gen > pictures && s.vm.pictures.cards.is_empty());
+    assert!(!s.vm.draft.captions_edited);
+    // The boxing description comes too late and is dropped; the Bar Fight one brings its captions.
+    let drafted = CaptionTexts {
+        instagram: "Flute vs Trombone BAR FIGHT".to_string(),
+        tiktok: "Flute vs Trombone BAR FIGHT".to_string(),
+        shorts: "Flute vs Trombone BAR FIGHT".to_string(),
+    };
+    s.apply(fight_info(before, sample::captions()));
+    assert_eq!(s.vm.draft.captions.shorts, "Mine");
+    s.apply(fight_info(s.generation(), drafted.clone()));
+    assert_eq!(s.vm.draft.captions, drafted);
+
+    // The settings feed the Bar Fight: a new generation of the same match-up, not described again.
+    let before = s.generation();
+    let fx = regame(&mut s, |d| d.bar.cover = 0.8);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 1, 0));
+
+    // Back to boxing: described again, and the settings are kept for the next flip, feeding no boxing fight.
+    let fx = regame(&mut s, |d| d.game = Game::Boxing);
+    assert_eq!((s.generation(), count(&fx, is_describe)), (before + 2, 1));
+    assert_eq!(s.vm.draft.bar.cover, 0.8);
+    let fx = regame(&mut s, |d| d.bar.balls = 1);
+    assert_eq!(s.generation(), before + 2);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+}
+
+/// A Bar Fight is never played at 30 bars, where only one side could land the K.O. (`bf_barfight::time::fit_bars`): the
+/// desk's 30 bars is the 31-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
+/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 30 bars opens at the bar count the game
+/// plays it at. Boxing keeps its 30 bars.
+#[test]
+fn bar_fight_avoids_30_bars() {
+    use bf_barfight::time::{clock_at, ko_turns};
+    use bf_core::turns::Clock;
+
+    use crate::engine::convert::{draft_of, fight_file};
+    use crate::model::draft::{nearest_bars, tempo_of};
+
+    let mut s = ready();
+    regame(&mut s, |d| d.game = Game::BarFight);
+    s.dispatch(Action::SetBars(31));
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetBars(30));
+    assert_eq!(s.vm.draft.bars, 30);
+    assert_eq!(s.generation(), before, "the 31-bar fight still");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    let d = s.vm.draft.clone();
+    assert_eq!((d.game_bars(), d.tempo_bpm()), (31, tempo_of(&d, 31)));
+    for bars in 24..=44 {
+        let draft = Draft { bars, ..d.clone() };
+        let ff = fight_file(&draft).expect("a Bar Fight");
+        let clock = clock_at(ff.tempo_bpm);
+        assert_eq!(clock.bars, draft.game_bars(), "the desk and the game agree at {bars}");
+        assert!(!ko_turns(&clock).is_empty(), "{bars} bars");
+    }
+    // 30 bars is 118.03 bpm and 31 bars 121.97: a typed 118 bpm is played at 31, as a file of that tempo is
+    assert_eq!(nearest_bars(&d, (24, 42), 118.0), 31);
+    let mut file = fight_file(&d).expect("a Bar Fight");
+    file.tempo_bpm = 118.0;
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 31);
+
+    let boxing = Draft {
+        game: Game::Boxing,
+        ..d
+    };
+    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 118.0)), (30, 30));
+    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 30);
+    (file.tempo_bpm, file.game, file.bar) = (118.0, Game::Boxing, BarSettings::DEFAULT);
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 30);
+    regame(&mut s, |d| d.game = Game::Boxing);
+    let before = s.generation();
+    s.dispatch(Action::SetBars(31));
+    assert_eq!(s.generation(), before + 1, "in boxing 30 and 31 bars are two fights");
+}
+
+/// The Mode row (design 8.1): a game the pair has not been in yet starts Balance and Find fights over. The handicap
+/// starts where the pair starts in that game, as when a fighter is picked: even, or in boxing a kit pair's own. One set
+/// by hand or balanced for the other game is not taken along, so the new game is balanced, never only measured at the old
+/// game's handicap; then the search runs, as for a new pair. The same game again changes nothing, and back in the game it
+/// came from everything is there as it was (`kept_tests.rs`).
+#[test]
+fn mode_flip_reruns() {
+    let mut s = ready();
+    // A boxing handicap set by hand: measured and kept in boxing; its search runs.
+    s.dispatch(handicap(0, 1.5, true));
+    searching(&mut s);
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.draft.game, Game::BarFight);
+    assert_eq!(s.generation(), before + 1, "a new fight");
+    assert_eq!((s.vm.draft.handicap, s.vm.draft.base.as_deref()), ([1.0, 1.0], None));
+    assert_eq!(count(&fx, |c| matches!(c, Command::StopSearch)), 1, "{fx:?}");
+    assert_eq!(
+        count(&fx, is_describe),
+        1,
+        "the new game's match-up is described: {fx:?}"
+    );
+    let work = |fx: &[Effect]| count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search);
+    assert_eq!(work(&fx), 0, "nothing before the description: {fx:?}");
+    // Described: balanced afresh, in the new game.
+    let fx = described(&mut s);
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_auto_balance).collect();
+    assert!(
+        matches!(&asked[..], [Command::AutoBalance { r#gen, draft }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight && draft.handicap == [1.0, 1.0]),
+        "{fx:?}"
+    );
+    assert_eq!(count(&fx, is_measure), 0, "{fx:?}");
+    // Balanced: Find fights runs for the new game.
+    let fx = s.apply(Event::Balanced {
+        r#gen: s.generation(),
+        handicap: [1.2, 0.9],
+        stats: sample::stats(),
+    });
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_start_search).collect();
+    assert!(
+        matches!(&asked[..], [Command::StartSearch { draft, .. }]
+            if draft.game == Game::BarFight && draft.handicap == [1.2, 0.9]),
+        "{fx:?}"
+    );
+
+    // The same game again: nothing.
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    assert_eq!(s.generation(), before);
+
+    // Back to boxing: its own handicap, its numbers and its fights, whose search goes on.
+    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::Boxing, [1.5, 1.0]));
+    assert_eq!((count(&fx, is_describe), work(&fx)), (1, 0), "{fx:?}");
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_start_search), work(&fx)), (1, 1), "{fx:?}");
+
+    // A kit pair starts boxing from its kit's handicap (ruling M3-R6), as a new pick does; a Bar Fight starts even.
+    let mut s = real();
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+    s.dispatch(handicap(1, 0.7, true));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0]);
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.7], "the one set by hand in boxing");
+    let bar = s.request_draft(&s.vm.draft.fighters.clone(), Game::BarFight);
+    s.open_draft(bar, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4], "not in boxing before: the kit's");
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (0, 1), "{fx:?}");
+}
+
+/// Ruling R56 (design 8.1, "Flipping back to Boxing finds the boxing fights again"): flipping the game of a fight file
+/// that was opened (an episode reopened) keeps the file aside. The other game is a new match-up of the pair, balanced
+/// afresh, never measured at the file's handicap; flipping back with the same fighters brings the file's fight back
+/// as it was opened: its base, handicap, seed and captions, its take asked for, and measured at the file's handicap,
+/// never balanced away. A new pick, or another draft opened (a request started, a rematch), clears what was kept.
+#[test]
+fn mode_flip_keeps_an_opened_file() {
+    let mut s = ready();
+    let captions = CaptionTexts {
+        instagram: "The file's own words.".to_string(),
+        ..sample::captions()
+    };
+    let file = Draft {
+        handicap: [1.3, 0.8],
+        base: Some("format = 2".to_string()),
+        seed: Some(20418),
+        captions: captions.clone(),
+        captions_edited: true,
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(file.clone(), &mut Vec::new());
+
+    // A Bar Fight of the pair: new, balanced afresh at its even start, its captions drafted.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    let d = &s.vm.draft;
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+    assert!(!d.captions_edited);
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (1, 0), "{fx:?}");
+    assert_ne!(s.vm.draft.captions, captions);
+
+    // Back to boxing: the file's fight, as when it was opened.
+    let before = s.generation();
+    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.game, Game::Boxing);
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([1.3, 0.8], Some("format = 2"), Some(20418))
+    );
+    assert_eq!((&d.captions, d.captions_edited), (&captions, true));
+    assert_eq!(s.generation(), before + 1, "a new fight");
+    assert_eq!(count(&fx, is_describe), 1, "{fx:?}");
+    let takes: Vec<Command> = sent(&fx)
+        .into_iter()
+        .filter(|c| matches!(c, Command::LoadTake { .. }))
+        .collect();
+    assert!(
+        matches!(&takes[..], [Command::LoadTake { draft, .. }] if draft.seed == Some(20418)),
+        "the file's take: {fx:?}"
+    );
+    let work = |fx: &[Effect]| count(fx, is_auto_balance) + count(fx, is_measure) + count(fx, is_start_search);
+    assert_eq!(work(&fx), 0, "nothing before the description: {fx:?}");
+    // Described: its first work is a measurement at the file's handicap, and its captions stay the file's.
+    let fx = described(&mut s);
+    let first = sent(&fx)
+        .into_iter()
+        .find(|c| is_auto_balance(c) || is_measure(c) || is_start_search(c));
+    assert!(
+        matches!(&first, Some(Command::Measure { r#gen, draft })
+            if *r#gen == s.generation() && draft.handicap == [1.3, 0.8] && draft.seed == Some(20418)
+                && draft.base.as_deref() == Some("format = 2")),
+        "{fx:?}"
+    );
+    assert_eq!(s.vm.draft.captions, captions);
+    // Unfair numbers keep the file's handicap: the search runs at it.
+    let fx = measured(&mut s, 0.95, 0.0);
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (0, 1),
+        "{fx:?}"
+    );
+    assert_eq!((s.vm.draft.handicap, s.vm.draft.seed), ([1.3, 0.8], Some(20418)));
+
+    // Flipped again and back: kept and brought back again.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([1.3, 0.8], Some("format = 2"), Some(20418))
+    );
+
+    // A new pick while in Bar Fight clears what was kept, even when the pick comes back to the file's pair.
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(pick(1, "OBOE"));
+    s.dispatch(pick(1, "TROMBONE"));
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+    assert!(!d.captions_edited);
+    let fx = described(&mut s);
+    assert_eq!((count(&fx, is_auto_balance), count(&fx, is_measure)), (1, 0), "{fx:?}");
+
+    // Another draft opened while in Bar Fight (a request started, a rematch) clears it too.
+    let mut s = ready();
+    s.open_draft(file.clone(), &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::BarFight));
+    let new_one = Draft {
+        base: None,
+        seed: None,
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(new_one, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!((d.handicap, d.base.as_deref(), d.seed), ([1.0, 1.0], None, None));
+
+    // The corners changed over in Bar Fight: the file comes back with them changed over, as a swap in boxing leaves
+    // it (each side's handicap goes along); its seed was a fight of the other order.
+    let mut s = ready();
+    s.open_draft(file, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(Action::SwapSides);
+    s.dispatch(Action::SetGame(Game::Boxing));
+    let d = &s.vm.draft;
+    assert_eq!(d.fighters, ["TROMBONE".to_string(), "FLUTE".to_string()]);
+    assert_eq!(
+        (d.handicap, d.base.as_deref(), d.seed),
+        ([0.8, 1.3], Some("format = 2"), None)
+    );
+    assert_eq!((&d.captions, d.captions_edited), (&captions, true));
+}
+
+/// Ruling R47: a kit pair's series handicap was found for boxing, so a Bar Fight never goes back to it (the
+/// balance screen shows no series line); in boxing the way back is there again.
+#[test]
+fn a_bar_fight_has_no_series_handicap() {
+    let mut s = real();
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+    assert_eq!(s.vm.series_handicap(), Some([2.0, 0.4]));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(s.vm.series_handicap(), None);
+    s.dispatch(handicap(0, 1.3, true));
+    assert_eq!(s.vm.draft.handicap, [1.3, 1.0]);
+    let fx = s.dispatch(Action::UseSeriesHandicap);
+    assert_eq!(s.vm.draft.handicap, [1.3, 1.0]);
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.series_handicap(), Some([2.0, 0.4]));
+    s.dispatch(handicap(0, 1.3, true));
+    s.dispatch(Action::UseSeriesHandicap);
+    assert_eq!(s.vm.draft.handicap, [2.0, 0.4]);
+}
+
+/// Task 20's decision 5: a Bar Fight's music feeds no fight (every shot is the kit's, whoever plays), so for a PIANO
+/// pair too another theme or chord loop is the same Bar Fight: its search goes on.
+#[test]
+fn a_bar_fights_music_feeds_no_fight() {
+    let mut s = real();
+    s.dispatch(pick(0, "PIANO"));
+    s.dispatch(pick(1, "ORGAN"));
+    s.dispatch(Action::SetTheme("big_top".to_string()));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    searching(&mut s);
+    let generation = s.generation();
+    let fx = s.dispatch(Action::SetTheme("brass_trailer".to_string()));
+    assert_eq!(s.generation(), generation, "another theme");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    let fx = s.dispatch(Action::SetChordLoop(1));
+    assert_eq!(s.vm.draft.chord_loop, 1);
+    assert_eq!(s.generation(), generation, "another loop");
+    assert!(sent(&fx).is_empty(), "{fx:?}");
+    assert_eq!(s.vm.shortlist.state, SearchState::Searching);
+}
+
+/// Task 20's decision 4: a Bar Fight's card is its line-up card, which shows each side's balls, so another Balls a
+/// side draws it again (the new card is taken, as the same match-up's); Cover and Mix are not on it.
+#[test]
+fn a_bar_fights_card_shows_its_balls() {
+    let mut s = ready();
+    s.dispatch(Action::SetGame(Game::BarFight));
+    described(&mut s);
+    let bar = s.vm.draft.bar;
+    let fx = s.dispatch(Action::SetBarSettings {
+        bar: BarSettings { balls: 2, ..bar },
+        released: true,
+    });
+    let asked: Vec<Command> = sent(&fx).into_iter().filter(is_describe).collect();
+    assert!(
+        matches!(&asked[..], [Command::DescribeFight { r#gen, draft, .. }]
+            if *r#gen == s.generation() && draft.game == Game::BarFight && draft.bar.balls == 2),
+        "{fx:?}"
+    );
+    let card = sample::title_card(s.vm.colors(), [&sample::mask("FLUTE"), &sample::mask("TROMBONE")]);
+    let fx = s.apply(Event::FightInfo {
+        r#gen: s.generation(),
+        pair_rules: Vec::new(),
+        captions: sample::captions(),
+        title_card: Some(card.clone()),
+        problem: None,
+        music: None,
+    });
+    assert!(
+        matches!(&played(&fx)[..], [PlayerCmd::Still(f)] if *f == card),
+        "{fx:?}"
+    );
+    let fx = s.dispatch(Action::SetBarSettings {
+        bar: BarSettings {
+            cover: 0.8,
+            ..s.vm.draft.bar
+        },
+        released: true,
+    });
+    assert_eq!(count(&fx, is_describe), 0, "{fx:?}");
+}
+
+/// In a Bar Fight "Also accept 1 lead change" is another beat sheet, which the engine searches again
+/// (`engine::search`): a search that had stopped is searching again. In boxing the filters only choose among the
+/// fights found, so a stopped search stays stopped.
+#[test]
+fn a_bar_fights_lead_rule_searches_again() {
+    for game in [Game::BarFight, Game::Boxing] {
+        let mut s = ready();
+        s.dispatch(Action::SetGame(game));
+        searching(&mut s);
+        s.dispatch(Action::StopSearch);
+        assert_eq!(s.vm.shortlist.state, SearchState::Stopped);
+        let fx = s.dispatch(Action::SetFilters(FilterSpec {
+            min_lead_changes: 1,
+            ..s.vm.filters.clone()
+        }));
+        assert_eq!(count(&fx, |c| matches!(c, Command::SetFilters { .. })), 1, "{fx:?}");
+        let state = match game {
+            Game::BarFight => SearchState::Searching,
+            Game::Boxing => SearchState::Stopped,
+        };
+        assert_eq!(s.vm.shortlist.state, state, "{game:?}");
+        // the search's lists come in as it runs
+        s.apply(Event::Shortlist {
+            r#gen: s.generation(),
+            list: sample_list(),
+        });
+        assert_eq!(s.vm.shortlist.state, state, "{game:?}");
+    }
 }
 
 #[test]
@@ -2771,7 +3201,8 @@ fn starting_a_request_fills_the_draft() {
     want.request = s.vm.draft.request.clone();
     assert_eq!(s.vm.draft, want);
     assert_eq!(
-        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()]).fighters,
+        s.request_draft(&["FLUTE".to_string(), "TUBA".to_string()], Game::Boxing)
+            .fighters,
         want.fighters
     );
     // With no example, the first ask's words are the comment, and its pick the pick.
@@ -3013,7 +3444,12 @@ pub(super) fn answer_all(
 /// An app whose request list arrives while it searches (version "1.25.0"): no health check starts until the
 /// search is stopped, then the list's first pair is checked. With the handle that changes the list.
 pub(super) fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
-    let mut s = ready();
+    checking_with(sample::roster())
+}
+
+/// [`checking`] with `roster`.
+pub(super) fn checking_with(roster: Roster) -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
+    let mut s = ready_with(roster);
     s.set_health_version("1.25.0");
     test_clock(&mut s, 1_000);
     searching(&mut s);
@@ -3042,7 +3478,7 @@ fn health_checks_wait_for_quiet() {
     });
     assert_eq!(
         draft,
-        Some((horn_trombone(), quiet.request_draft(&horn_trombone()))),
+        Some((horn_trombone(), quiet.request_draft(&horn_trombone(), Game::Boxing))),
         "a quiet app checks as soon as the list arrives"
     );
     // One check at a time: nothing more starts while it runs.
@@ -3250,4 +3686,134 @@ fn next_request_skips_cant_make() {
     // It can still be started by hand.
     s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
     assert_eq!(s.vm.draft.fighters, horn_trombone());
+}
+
+/// The checks `CheckHealth` asked for among `effects`: each pair, and the game it is checked in.
+pub(super) fn checks_in(effects: &[Effect]) -> Vec<([String; 2], Game)> {
+    sent(effects)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::CheckHealth { pair, draft } => Some((pair, draft.game)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn request_health_is_checked_in_the_game_asked_for_first() {
+    use crate::model::health::Health;
+    let (mut s, _) = checking();
+    let pairs = listed_pairs(&s);
+    // While the first pair's boxing check runs, a new list comes in which people ask for a bar fight of Flute vs Tuba.
+    let asked = row_index(&s, "Flute vs Tuba");
+    s.vm.requests.rows[asked].asks[0].said.push_str(" in a Bar-Fight");
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
+    // The boxing check is kept. Then each request pair is checked in the game it asks for, in the list's order (boxing
+    // where nobody names one), which is what the count counts; then each in the desk's game, Bar Fight, and that one in
+    // boxing. A Bar Fight check finds the left fighter winning 55 %, a boxing one 50 %.
+    let share = |game: Game| if game == Game::BarFight { 0.55 } else { 0.5 };
+    let mut order = vec![(horn_trombone(), Game::Boxing)];
+    let mut counts = Vec::new();
+    let mut fx = s.apply(health_answer(horn_trombone(), share(Game::Boxing), 0.06));
+    assert!(s.vm.health.book.get(&horn_trombone(), "1.25.0").is_some());
+    loop {
+        counts.push((s.vm.health.done, s.vm.health.total));
+        let next = match &checks_in(&fx)[..] {
+            [] => break,
+            [next] => next.clone(),
+            more => panic!("one check at a time: {more:?}"),
+        };
+        order.push(next.clone());
+        fx = s.apply(health_answer(next.0, share(next.1), 0.06));
+    }
+    let tuba = pair_of("FLUTE", "TUBA");
+    let own = |p: &[String; 2]| if *p == tuba { Game::BarFight } else { Game::Boxing };
+    let want: Vec<([String; 2], Game)> = (pairs.iter().map(|p| (p.clone(), own(p))))
+        .chain((pairs.iter().filter(|p| **p != tuba)).map(|p| (p.clone(), Game::BarFight)))
+        .chain([(tuba.clone(), Game::Boxing)])
+        .collect();
+    assert_eq!(order, want);
+    let done = (1..=8).chain(std::iter::repeat_n(8, 8));
+    assert_eq!(counts, done.map(|n| (n, 8)).collect::<Vec<_>>());
+    // The drawer, N and Start read each request in the game it asks for, whatever the desk stands at.
+    let asked = s.vm.requests.rows[asked].clone();
+    let plain = s.vm.requests.rows[row_index(&s, "French Horn vs Trombone")].clone();
+    for game in [Game::BarFight, Game::Boxing] {
+        let fx = s.dispatch(Action::SetGame(game));
+        assert!(checks_in(&fx).is_empty(), "{fx:?}");
+        assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+        assert_eq!(s.vm.health_of(&asked), Health::Fair { left_share: 0.55 });
+        assert_eq!(s.vm.health_in(&asked, Game::Boxing), Health::Fair { left_share: 0.5 });
+        assert_eq!(s.vm.health_of(&plain), Health::Fair { left_share: 0.5 });
+    }
+}
+
+#[test]
+fn a_health_check_starts_requests_in_its_own_game_only() {
+    let (mut s, _) = checking();
+    let boxing_stats = BalanceStats {
+        win_share: 0.47,
+        ..sample::stats()
+    };
+    answer_all(&mut s, horn_trombone(), |pair| Event::Health {
+        pair,
+        handicap: [1.0, 0.42],
+        stats: boxing_stats.clone(),
+    });
+    // A successful boxing check is taken for a boxing draft, never for a Bar Fight one.
+    let tuba = pair_of("FLUTE", "TUBA");
+    let bar = s.request_draft(&tuba, Game::BarFight);
+    let checked = Some(([1.0, 0.42], Some(boxing_stats.clone())));
+    assert_eq!(s.checked_start(&tuba, &s.request_draft(&tuba, Game::Boxing)), checked);
+    assert_eq!(s.checked_start(&tuba, &bar), None);
+    assert_eq!(bar.handicap, [1.0, 1.0], "a Bar Fight starts from even");
+    // The desk turns to Bar Fight: the first pair's Bar Fight check, now wanted too, is fed and kept as a Bar Fight at
+    // the default settings.
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(checks_in(&fx), [(horn_trombone(), Game::BarFight)]);
+    let bar_stats = BalanceStats {
+        win_share: 0.52,
+        ..sample::stats()
+    };
+    s.apply(Event::Health {
+        pair: horn_trombone(),
+        handicap: [1.0, 0.9],
+        stats: bar_stats.clone(),
+    });
+    let row =
+        s.vm.health
+            .book
+            .get_in(&horn_trombone(), Game::BarFight, "1.25.0")
+            .cloned()
+            .unwrap();
+    assert_eq!(row.fed, "Bar Fight, 3 a side, cover 0.5, mix 0.5, 34 bars");
+    assert_eq!(s.vm.health.book.get(&horn_trombone(), "1.25.0").unwrap().fed, "34 bars");
+    let horn_bar = s.request_draft(&horn_trombone(), Game::BarFight);
+    assert_eq!(
+        s.checked_start(&horn_trombone(), &horn_bar),
+        Some(([1.0, 0.9], Some(bar_stats.clone())))
+    );
+    // Turned to a Bar Fight, a request takes its Bar Fight check: straight to the search.
+    let i = row_index(&s, "French Horn vs Trombone");
+    let mut fx = s.dispatch(Action::StartRequestIn(i, Game::BarFight));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::BarFight, [1.0, 0.9]));
+    assert_eq!(s.vm.balance.stats.as_ref(), Some(&bar_stats));
+    fx.extend(described(&mut s));
+    assert_eq!(
+        (count(&fx, is_start_search), count(&fx, is_auto_balance)),
+        (1, 0),
+        "{fx:?}"
+    );
+    // A pair checked in boxing only starts from even, and is balanced first.
+    let i = row_index(&s, "Flute vs Tuba");
+    let mut fx = s.dispatch(Action::StartRequestIn(i, Game::BarFight));
+    assert_eq!((s.vm.draft.game, s.vm.draft.handicap), (Game::BarFight, [1.0, 1.0]));
+    assert_eq!(s.vm.balance.stats, None);
+    fx.extend(described(&mut s));
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (1, 0),
+        "{fx:?}"
+    );
 }

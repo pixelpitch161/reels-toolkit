@@ -1,5 +1,7 @@
 //! The search, its filters, the chosen seed and its take.
 
+use bf_core::fightfile::Game;
+
 use super::{AppState, Effect, TakeView};
 use crate::model::desk::RecipeRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
@@ -54,18 +56,26 @@ impl AppState {
         }
     }
 
-    /// Stores the filters, the K.O. bounds kept inside 30 to 58 s and in order, and has the engine apply them.
+    /// Stores the filters, the K.O. bounds kept inside 30 to 58 s and in order, and has the engine apply them. In a
+    /// Bar Fight, filters that change the lead changes its fits need (`FilterSpec::bar_lead_changes`, "Also accept 1
+    /// lead change") have the engine search again, so a search that had ended is searching again.
     pub(super) fn set_filters(&mut self, mut filters: FilterSpec, fx: &mut Vec<Effect>) {
         let old = self.vm.filters.ko;
         let keep = |v: f64, was: f64| if v.is_finite() { v.clamp(KO.0, KO.1) } else { was };
         let (a, b) = (keep(filters.ko.0, old.0), keep(filters.ko.1, old.1));
         filters.ko = (a.min(b), a.max(b));
+        let again = self.vm.draft.game == Game::BarFight
+            && filters.bar_lead_changes() != self.vm.filters.bar_lead_changes()
+            && matches!(self.vm.shortlist.state, SearchState::Stopped | SearchState::Full);
         self.vm.filters = filters;
         if self.fed.is_some() {
             fx.push(Effect::Send(Command::SetFilters {
                 r#gen: self.generation,
                 filters: self.vm.filters.clone(),
             }));
+            if again {
+                self.vm.shortlist.state = SearchState::Searching;
+            }
         }
     }
 
@@ -74,6 +84,8 @@ impl AppState {
             return;
         }
         self.vm.draft.seed = Some(seed);
+        // a fight of the new page is picked: it stays (`kept.rs`)
+        self.vm.desk.page_before = None;
         self.ask_take(fx);
     }
 

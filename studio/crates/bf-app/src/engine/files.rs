@@ -795,7 +795,9 @@ fn summary(text: &str) -> Result<FightSummary, String> {
                 tempo_bpm: ff.tempo_bpm,
                 theme: ff.music.theme.clone(),
                 handicap: ff.handicap.clone(),
+                game: ff.game,
             },
+            page: (ff.game == bf_core::fightfile::Game::BarFight).then_some(ff.bar),
             venue: ff.picture.venue.clone(),
             mood: crate::model::draft::mood_in(&ff.picture.venue, &ff.picture.venue_mood),
         }),
@@ -824,7 +826,7 @@ pub fn post_texts(ff: &FightFile) -> PostTexts {
 }
 
 /// A fighter's colour from the roster.
-fn color_of(name: &str) -> [u8; 3] {
+pub(super) fn color_of(name: &str) -> [u8; 3] {
     bf_content::roster()
         .iter()
         .find(|f| f.name == name)

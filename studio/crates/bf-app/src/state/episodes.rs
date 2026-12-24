@@ -1,12 +1,13 @@
 //! Episodes as the state keeps them (Task 15): the filter, the search and the selected row, the one Uploaded tick,
 //! reopening, Rematch, Post, Show file and Delete after asking once.
 //!
+//! - The game chips list only one game's videos (the Mode column), or both; the selection closes when they hide it.
 //! - A history row's tick is the history's own (`SetUploaded`, `history.rs`); a folder the history has no row for is
 //!   recorded from its fight file (`History::record_with`) with its folder, then ticked, and saved.
 //! - Reopen opens the row's fight file as the Library's Reopen does (`Action::Reopen` of its folder); a row with no
 //!   video on disk has nothing to reopen.
-//! - Rematch starts a new draft of the same pair (`AppState::request_draft`, as picking them would).
-//!   Reopen is offered only for a video on disk whose fight file can be reopened ([`why_not_reopen`]).
+//! - Rematch starts a new draft of the same pair in the same game (`AppState::request_draft`, as picking them
+//!   would). Reopen is offered only for a video on disk whose fight file can be reopened ([`why_not_reopen`]).
 //! - Post opens To post on the row's video, only when it is in To post ([`why_not_post`]): else the drawer would
 //!   show another video.
 //! - Delete asks first. A row with its video on disk asks the engine to delete the folder (`Command::DeleteVideo`,
@@ -16,6 +17,8 @@
 //!   loses its history row at once.
 
 use std::path::PathBuf;
+
+use bf_core::fightfile::Game;
 
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::Notice;
@@ -70,6 +73,8 @@ pub fn why_not_post(vm: &ViewModel, row: &EpisodeRow) -> Option<&'static str> {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct EpisodesView {
     pub filter: EpisodeFilter,
+    /// Only the videos of this game; both when none.
+    pub game: Option<Game>,
     pub search: String,
     pub selected: Option<EpisodeKey>,
     /// The selected row's Delete is being asked about.
@@ -90,7 +95,14 @@ impl AppState {
     fn keep_episode_listed(&mut self) {
         let rows = episodes(&self.vm.history, &self.vm.library.entries);
         let view = &self.vm.episodes;
-        let shown = listed(&rows, view.filter, &view.search, &self.vm.history, self.clock.now());
+        let shown = listed(
+            &rows,
+            view.filter,
+            view.game,
+            &view.search,
+            &self.vm.history,
+            self.clock.now(),
+        );
         if let Some(key) = &view.selected
             && !shown.iter().any(|r| &r.key() == key)
         {
@@ -103,6 +115,10 @@ impl AppState {
         match action {
             Action::EpisodeSearch(text) => {
                 self.vm.episodes.search = text;
+                self.keep_episode_listed();
+            }
+            Action::FilterEpisodeGame(game) => {
+                self.vm.episodes.game = game;
                 self.keep_episode_listed();
             }
             Action::FilterEpisodes(filter) => {
@@ -126,7 +142,7 @@ impl AppState {
                     && row.fighters[0] != row.fighters[1]
                     && self.vm.roster.is_some()
                 {
-                    let draft = self.request_draft(&row.fighters);
+                    let draft = self.request_draft(&row.fighters, row.game);
                     // The new fight shows on the desk, nothing over it.
                     self.go(crate::model::View::Desk, fx);
                     self.vm.desk.drawer = None;
@@ -181,6 +197,8 @@ impl AppState {
                     entry.modified,
                 );
                 let facts = VideoFacts {
+                    game: fight.details.game,
+                    page: fight.page,
                     venue: fight.venue.clone(),
                     mood: fight.mood.clone(),
                     folder: Some(folder.clone()),

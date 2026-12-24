@@ -4,15 +4,17 @@
 //!   `EnqueueFailed` with the reason in words. It is quick, so it is answered on the coordinator, in order.
 //! - `RunJob` fights the job's fight file again (recording on) and renders it with `bf_export::run_job` on a thread
 //!   of its own, with `ctx.workers()` drawing threads (the render keeps them while the preview draws: the preview is
-//!   the one that may skip frames) and the engine's `clip` as the frames. Its [`JobEvent`]s become `Event::Job`
-//!   updates through [`Steps`]: a stage makes its line `Now` and the lines before it `Done`, a check makes its line
-//!   `Done` or `Failed` with the check's summary as the note, frame counts are sent ten a second at most (and the
-//!   last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
+//!   the one that may skip frames) and the engine's `clip` as the frames; a Bar Fight's file is played by
+//!   `bf_barfight` (its shots' paths kept) and rendered with `bf_export::run_bar_job`. Its [`JobEvent`]s become
+//!   `Event::Job` updates through [`Steps`]: a stage makes its line `Now` and the lines before it `Done`, a check makes
+//!   its line `Done` or `Failed` with the check's summary as the note, frame counts are sent ten a second at most (and
+//!   the last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
 //!   Starting the next job is the state's business: it sends one `RunJob` per job. A `RunJob` while another job
 //!   renders cancels the older one quietly (nothing more is sent for it).
-//! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once `run_job` has returned, so the
-//!   half-made video's temporary folder is already gone. `run_job` looks at the flag within about a second
-//!   everywhere except inside the soundtrack build (about 4 s), which runs to its end first.
+//! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once the render has returned, so the
+//!   half-made video's temporary folder is already gone. The render (`run_job` or `run_bar_job`) stops within about a
+//!   second everywhere, the sound's fixes and its band check included, except inside the soundtrack's build, which runs
+//!   to its end first (about 4 s in the Classic arrangement, several times that in the Composed one).
 //! - `CheckTools` looks for ffmpeg on a thread of its own: `Tools` with its version and where it came from
 //!   ("ffmpeg 9.0.2, comes with the app" or "ffmpeg 9.0.2, found on this PC"), or "ffmpeg was not found on this
 //!   PC.".
@@ -27,14 +29,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_job, stage};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job, stage};
 
 use super::Ctx;
-use super::convert::{fight_file, plain};
+use super::convert::{self, fight_file, plain};
 use crate::model::draft::Draft;
-use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
+use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::{EncodeChoice, FrameRate, JobId};
 use crate::seam::{Command, Event};
 use crate::wording;
@@ -44,6 +46,17 @@ const FRAMES_EVERY: Duration = Duration::from_millis(100);
 
 /// The four lines the checks before the render fill, in the check list's order.
 const CHECK_LINES: [StepKey; 4] = [StepKey::SafeZone, StepKey::Loudness, StepKey::Band, StepKey::LoopPoint];
+
+/// The six lines a Bar Fight's checks before the render fill, in its check list's order: boxing's, then the beat grid
+/// and the K.O. window.
+const BAR_CHECK_LINES: [StepKey; 6] = [
+    StepKey::SafeZone,
+    StepKey::Loudness,
+    StepKey::Band,
+    StepKey::LoopPoint,
+    StepKey::BeatGrid,
+    StepKey::KoWindow,
+];
 
 /// What `CheckTools` answers when ffmpeg cannot be used.
 const NO_FFMPEG: &str = "ffmpeg was not found on this PC.";
@@ -290,15 +303,15 @@ fn render(
     let t0 = Instant::now();
     // Nothing after its last word (one a newer job may have sent for it), nor once the engine is ending.
     let send = |update: JobUpdate| send_update(ctx, id, answered, update);
-    let (ff, rec) = match fight(fight_toml) {
+    let (ff, played) = match fight(fight_toml) {
         Ok(fought) if !cancel.load(Ordering::SeqCst) => fought,
         Ok(_) => return send(JobUpdate::Cancelled),
         Err(_) if cancel.load(Ordering::SeqCst) => return send(JobUpdate::Cancelled),
         Err(update) => return send(update),
     };
-    let winner = rec.winner;
+    let winner = played.winner();
     let opts = job_opts(out_root, ctx.workers(), ctx.config.clip.clone(), speed, fps);
-    let steps = Mutex::new(Steps::default());
+    let steps = Mutex::new(Steps::of(ff.game));
     let on = |e: JobEvent| {
         let updates = super::lock(&steps).on(e, Instant::now());
         // A cancelled job's last word is its `Cancelled`, with nothing in between.
@@ -306,7 +319,10 @@ fn render(
             updates.into_iter().for_each(send);
         }
     };
-    let result = run_job(&ff, Arc::new(rec), &opts, &on, cancel);
+    let result = match played {
+        Played::Boxing(rec) => run_job(&ff, Arc::new(rec), &opts, &on, cancel),
+        Played::BarFight(m) => run_bar_job(&ff, Arc::new(m), &opts, &on, cancel),
+    };
     let (ends, problem) = {
         let mut steps = super::lock(&steps);
         match result {
@@ -350,44 +366,77 @@ fn cancel_problem(e: &ExportError) -> Option<String> {
     (*e != ExportError::cancelled()).then(|| plain(e))
 }
 
-/// The fight of the job's fight file with its recording, or why there is none (as the job's failure).
-fn fight(fight_toml: &str) -> Result<(FightFile, Recording), JobUpdate> {
+/// What a job renders, by the fight file's game: a boxing fight's recording, or a Bar Fight's match.
+enum Played {
+    Boxing(Recording),
+    BarFight(bf_barfight::Match),
+}
+
+impl Played {
+    /// The winner's side, 0 or 1.
+    fn winner(&self) -> Option<usize> {
+        match self {
+            Played::Boxing(rec) => rec.winner,
+            Played::BarFight(m) => m.winner.map(|side| side.index()),
+        }
+    }
+}
+
+/// The fight of the job's fight file, recorded, in its game; or why there is none (as the job's failure). A job can be
+/// older than this app, so its game is asked here too whether it has moves for the two ([`convert::no_moves`]).
+fn fight(fight_toml: &str) -> Result<(FightFile, Played), JobUpdate> {
     let ff = FightFile::parse(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
+    if let Some(problem) = convert::no_moves(ff.game, &ff.fighters) {
+        return Err(not_made(&problem));
+    }
     let Some(seed) = ff.seed else {
         return Err(not_made("This fight file names no seed."));
     };
+    if ff.game == Game::BarFight {
+        let setup = bf_barfight::Setup::from_fight_file(&ff, seed).map_err(|e| not_made(&convert::bar_problem(&e)))?;
+        let m = bf_barfight::run(&setup, true);
+        if m.winner.is_none() || m.t_ko.is_none() {
+            return Err(no_ko(&format!("Seed {seed} has no K.O.")));
+        }
+        return Ok((ff, Played::BarFight(m)));
+    }
     let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed)
         .map_err(|e| not_made(&format!("This fight cannot be fought: {e}")))?;
     let rec = bf_sim::run(&setup, true).map_err(|e| not_made(&format!("Seed {seed} cannot be fought: {e}")))?;
     if rec.winner.is_none() || rec.t_ko.is_none() {
-        return Err(JobUpdate::Failed {
-            headline: NOT_MADE.to_string(),
-            detail: format!(
-                "Seed {seed} has no K.O. before 58 s, so it has no video. Nothing was saved. Try another seed, then \
-                 queue it again."
-            ),
-            hint: FailHint::OpenInSeeds,
-        });
+        return Err(no_ko(&format!("Seed {seed} has no K.O. before 58 s")));
     }
-    Ok((ff, rec))
+    Ok((ff, Played::Boxing(rec)))
+}
+
+/// The failure of a fight with no K.O. (`which`, "Seed 12 has no K.O."), with the way to another seed.
+fn no_ko(which: &str) -> JobUpdate {
+    JobUpdate::Failed {
+        headline: NOT_MADE.to_string(),
+        detail: format!("{which}, so it has no video. Nothing was saved. Try another seed, then queue it again."),
+        hint: FailHint::OpenInSeeds,
+    }
 }
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
-/// `band` the fighters-above-the-music line, `loop_picture` and `loop_audio` the loop point, `safezone` its own,
-/// every check of the finished file (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
+/// `band` the fighters-above-the-music line, `loop_picture` and `loop_audio` the loop point, `safezone` its own, a
+/// Bar Fight's `hits_on_grid` and `ko_in_window` the beat grid and the K.O. window, every check of the finished file
+/// (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
         "levels" | "loudness" => StepKey::Loudness,
         "band" => StepKey::Band,
         "loop_picture" | "loop_audio" => StepKey::LoopPoint,
+        "hits_on_grid" => StepKey::BeatGrid,
+        "ko_in_window" => StepKey::KoWindow,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
     })
 }
 
 /// The line of the check list a stage of the job is: the soundtrack, the frames, the encode and the check of the
-/// finished file. The checks before the render fill six lines at once, and the save has none: `None`.
+/// finished file. The checks before the render fill several lines at once, and the save has none: `None`.
 pub fn step_of_stage(name: &str) -> Option<StepKey> {
     Some(match name {
         stage::SOUNDTRACK => StepKey::Soundtrack,
@@ -450,6 +499,8 @@ pub fn failure(error: &ExportError) -> JobUpdate {
 /// expects, and nothing it would throw away (a line is sent only when it changes; frame counts ten a second).
 #[derive(Default)]
 struct Steps {
+    /// The game the job's video is: its check list's lines are that game's ([`step_order`]).
+    game: Game,
     /// Where each line is, as last sent (missing: to do).
     at: HashMap<StepKey, StepState>,
     /// The summaries of the checks that passed, by name.
@@ -459,6 +510,14 @@ struct Steps {
 }
 
 impl Steps {
+    /// The check list of a job of `game`, every line to do.
+    fn of(game: Game) -> Steps {
+        Steps {
+            game,
+            ..Steps::default()
+        }
+    }
+
     fn state(&self, key: StepKey) -> StepState {
         self.at.get(&key).copied().unwrap_or(StepState::Todo)
     }
@@ -475,8 +534,9 @@ impl Steps {
 
     /// The lines in progress, in the check list's order.
     fn now(&self) -> Vec<StepKey> {
-        STEP_ORDER
-            .into_iter()
+        step_order(self.game)
+            .iter()
+            .copied()
             .filter(|&k| self.state(k) == StepState::Now)
             .collect()
     }
@@ -491,7 +551,11 @@ impl Steps {
                     self.set(key, StepState::Done, None, &mut out);
                 }
                 if name == stage::CHECKS {
-                    for key in CHECK_LINES {
+                    let lines: &[StepKey] = match self.game {
+                        Game::Boxing => &CHECK_LINES,
+                        Game::BarFight => &BAR_CHECK_LINES,
+                    };
+                    for &key in lines {
                         self.set(key, StepState::Now, None, &mut out);
                     }
                 } else if let Some(key) = step_of_stage(name) {
@@ -550,7 +614,7 @@ impl Steps {
     /// The video is saved: every line not done yet is done, in the check list's order.
     fn all_done(&mut self) -> Vec<JobUpdate> {
         let mut out = Vec::new();
-        for key in STEP_ORDER {
+        for &key in step_order(self.game) {
             self.set(key, StepState::Done, None, &mut out);
         }
         out
@@ -577,7 +641,7 @@ mod tests {
 
     use super::*;
     use crate::engine::{EngineConfig, wait_for};
-    use crate::model::queue::{JobState, Queue};
+    use crate::model::queue::{BAR_STEP_ORDER, JobState, Queue, STEP_ORDER};
     use crate::seam::EngineHandle;
     use crate::store::Paths;
 
@@ -957,6 +1021,116 @@ mod tests {
         );
     }
 
+    /// A Bar Fight job's spec, as the desk and the autopilot queue one (its facts name its game).
+    fn bar_spec_of(title: &str) -> JobSpec {
+        JobSpec {
+            facts: Some(crate::model::history::VideoFacts {
+                game: Game::BarFight,
+                ..Default::default()
+            }),
+            ..spec_of(title)
+        }
+    }
+
+    /// A Bar Fight job's check list is its game's (final review C, Task 21 #1): its beat grid and K.O. window checks
+    /// fill lines of their own with their summaries, after the loop point. As in boxing there is no Focus or Flashes
+    /// line (none is ever started or ticked). Boxing's lines are as they were (`events_become_the_check_list`).
+    #[test]
+    fn a_bar_fight_jobs_events_fill_its_own_lines() {
+        let t = Instant::now();
+        let mut s = Steps::of(Game::BarFight);
+        let mut all = Vec::new();
+        all.extend(s.on(JobEvent::Stage(stage::SOUNDTRACK), t));
+        let checks = s.on(JobEvent::Stage(stage::CHECKS), t);
+        let now: Vec<StepKey> = checks
+            .iter()
+            .filter_map(|u| match u {
+                JobUpdate::Step {
+                    key,
+                    state: StepState::Now,
+                    ..
+                } => Some(*key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            now,
+            [
+                StepKey::SafeZone,
+                StepKey::Loudness,
+                StepKey::Band,
+                StepKey::LoopPoint,
+                StepKey::BeatGrid,
+                StepKey::KoWindow
+            ]
+        );
+        all.extend(checks);
+        for name in ["safezone", "levels", "band", "loudness", "loop_picture", "loop_audio"] {
+            all.extend(s.on(JobEvent::Check(result(name, true, "fine")), t));
+        }
+        // the bar job's own two, as `bf_export` makes them for the sample Bar Fight's match
+        let ff = FightFile::parse(include_str!("../../../../fights/bar/trumpet_vs_tuba.toml")).expect("the sample");
+        let m = bf_content::bar_match(&ff, ff.seed.expect("its seed")).expect("its match");
+        let (grid, window) = (
+            bf_export::checks::bar::hits_on_grid(&m),
+            bf_export::checks::bar::ko_in_window(&m),
+        );
+        assert!(grid.pass && window.pass, "{grid:?} {window:?}");
+        let (grid, window) = (plain(&grid.summary), plain(&window.summary));
+        for r in [
+            bf_export::checks::bar::hits_on_grid(&m),
+            bf_export::checks::bar::ko_in_window(&m),
+        ] {
+            all.extend(s.on(JobEvent::Check(r), t));
+        }
+        for name in [stage::FRAMES, stage::ENCODE, stage::VERIFY, stage::SAVE] {
+            all.extend(s.on(JobEvent::Stage(name), t));
+        }
+        all.extend(s.all_done());
+        assert!(
+            !all.iter().any(|u| matches!(
+                u,
+                JobUpdate::Step {
+                    key: StepKey::Focus | StepKey::Flashes,
+                    ..
+                }
+            )),
+            "{all:?}"
+        );
+        let mut q = Queue::new();
+        let id = q.add(bar_spec_of("Trumpet vs Tuba"));
+        q.start(id);
+        for u in all {
+            q.apply(id, u);
+        }
+        let job = q.job(id).unwrap();
+        assert_eq!(
+            job.steps.iter().map(|l| l.key).collect::<Vec<_>>(),
+            BAR_STEP_ORDER.to_vec()
+        );
+        assert!(job.steps.iter().all(|l| l.state == StepState::Done), "{:?}", job.steps);
+        let note = |key: StepKey| job.steps.iter().find(|l| l.key == key).and_then(|l| l.note.clone());
+        assert_eq!(note(StepKey::BeatGrid), Some(grid));
+        assert_eq!(note(StepKey::KoWindow), Some(window));
+        // Its checks' names.
+        assert_eq!(step_of_check("hits_on_grid"), Some(StepKey::BeatGrid));
+        assert_eq!(step_of_check("ko_in_window"), Some(StepKey::KoWindow));
+        // A boxing job never has them.
+        let mut s = Steps::default();
+        s.on(JobEvent::Stage(stage::CHECKS), t);
+        let ends = s.all_done();
+        assert!(
+            !ends.iter().any(|u| matches!(
+                u,
+                JobUpdate::Step {
+                    key: StepKey::BeatGrid | StepKey::KoWindow,
+                    ..
+                }
+            )),
+            "{ends:?}"
+        );
+    }
+
     #[test]
     fn enqueue_needs_a_seed() {
         let (engine, root) = clip_engine();
@@ -1066,6 +1240,63 @@ mod tests {
             assert_eq!(folder, std::path::absolute(&out).unwrap().join(name));
             assert_eq!(entries(&folder), [format!("{name}.mp4")]);
             assert_eq!(entries(&out), [name]);
+        }
+        engine.send(Command::Shutdown);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine:: -- --include-ignored"
+    )]
+    fn a_queued_bar_fight_renders_its_match() {
+        let _one = one_encode();
+        let d = crate::engine::tests::bar_draft();
+        let ff = fight_file(&d).expect("a fight file");
+        // a seed whose match and whose boxing fight of the same file end differently, so the video's winner says
+        // which game was rendered
+        let boxed = |seed: u64| {
+            let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed).ok()?;
+            bf_sim::run(&setup, false).ok()?.winner
+        };
+        let (seed, m) = (1..500)
+            .map(|seed| (seed, bf_content::bar_match(&ff, seed).expect("a match")))
+            .find(|(seed, m)| m.t_ko.is_some() && m.winner.map(|w| w.index()) != boxed(*seed))
+            .expect("a seed under 500");
+        let (engine, root) = clip_engine();
+        let out = root.join("Videos");
+        let spec = enqueued(&engine, Draft { seed: Some(seed), ..d }, out.clone());
+        if have_ffmpeg() {
+            engine.send(Command::RunJob {
+                id: 8,
+                fight_toml: spec.fight_toml.clone(),
+                out_root: out.clone(),
+                speed: crate::model::EncodeChoice::Best,
+                fps: crate::model::FrameRate::Fps30,
+            });
+            let updates = job_until_end(&engine, 8, 240.0);
+            let Some(JobUpdate::Done { folder, winner, .. }) = updates.last().cloned() else {
+                panic!("{updates:?}");
+            };
+            assert_eq!(winner, m.winner.map(|w| w.index()), "seed {seed}");
+            let name = "trumpet_vs_tuba_frames0-90";
+            assert_eq!(entries(&folder), [format!("{name}.mp4")]);
+            // Its check list is a Bar Fight's: never a Focus or a Flashes line, and the beat grid and the K.O. window
+            // done (a clip runs no checks before its frames, so they carry no results here:
+            // `a_bar_fight_jobs_events_fill_its_own_lines` has them).
+            let lines: Vec<(StepKey, StepState)> = updates
+                .iter()
+                .filter_map(|u| match u {
+                    JobUpdate::Step { key, state, .. } => Some((*key, *state)),
+                    _ => None,
+                })
+                .collect();
+            let gone = [StepKey::Focus, StepKey::Flashes];
+            assert!(!lines.iter().any(|(key, _)| gone.contains(key)), "{lines:?}");
+            for key in [StepKey::BeatGrid, StepKey::KoWindow] {
+                assert!(lines.contains(&(key, StepState::Done)), "{key:?}: {lines:?}");
+            }
         }
         engine.send(Command::Shutdown);
         let _ = std::fs::remove_dir_all(&root);

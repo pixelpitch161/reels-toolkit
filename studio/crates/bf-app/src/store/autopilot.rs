@@ -111,6 +111,8 @@ mod tests {
                 theme: "big_top".to_string(),
                 bars: 34,
                 rematch: false,
+                game: bf_core::fightfile::Game::Boxing,
+                bar: Default::default(),
             },
             uneven: Some((0, 0.63)),
             stage,

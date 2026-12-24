@@ -3,17 +3,23 @@
 //!
 //! The list is the Studio's shortlist: every fit, then the best 200 of the others, each group by story score
 //! downward, then by seed. `--out` saves it as JSON (the same value `--json` prints).
+//!
+//! A Bar Fight (`game = "bar_fight"`) searches its matches against Bar Fight's beat sheet (`bf_story::fight_bar`);
+//! its JSON names the game, and each candidate is a Bar Fight story (`story --json`'s).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use bf_core::fightfile::Game;
 use bf_sim::Setup;
-use bf_story::{BeatSheet, Candidate, SearchEnd, SearchOpts, SearchProgress, search};
+use bf_story::{
+    BarSheet, BeatSheet, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight_bar, search, search_by,
+};
 use serde_json::{Value, json};
 
-use crate::cmd::story::story_json;
+use crate::cmd::story::{bar_story_json, story_json};
 use crate::{Ctx, Done, Fail, fighters, json_text, load_fight, new_file, note, say, say_json, secs, write_new};
 
 #[derive(clap::Args)]
@@ -42,11 +48,6 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if let Some(out) = &a.out {
         new_file(out)?;
     }
-    let cfg = fighters(&ff)?;
-    let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
-    let base =
-        bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
-    let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     let opts = SearchOpts {
         from: a.from,
         stop_fits: a.stop,
@@ -62,7 +63,36 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         }
     };
     let t0 = Instant::now();
-    let found = search(&setup_for, &sheet, &opts, &progress, ctx.cancel);
+    let names = &ff.fighters;
+    // the game's search, and its candidates as JSON
+    let (found, list): (SearchResult, Vec<Value>) = match ff.game {
+        Game::Boxing => {
+            let cfg = fighters(&ff)?;
+            let sheet = BeatSheet::for_fight(cfg, ff.bold()).shown_hp(ff.hp_shown());
+            let base = bf_sim::setup_from(&ff, bf_content::roster(), 0)
+                .map_err(|e| Fail(format!("{}: {e}.", a.fight.display())))?;
+            let setup_for = |seed: u64| Setup { seed, ..base.clone() };
+            let found = search(&setup_for, &sheet, &opts, &progress, ctx.cancel);
+            let list = found
+                .candidates
+                .iter()
+                .map(|c| story_json(&c.story, &c.verdict, names))
+                .collect();
+            (found, list)
+        }
+        Game::BarFight => {
+            let base = crate::bar_setup(&ff, &a.fight, 0)?;
+            let sheet = BarSheet::new();
+            let fight = |seed: u64| fight_bar(&bf_barfight::Setup { seed, ..base.clone() }, &sheet);
+            let found = search_by(&fight, &opts, &progress, ctx.cancel);
+            let list = found
+                .candidates
+                .iter()
+                .map(|c| bar_story_json(&c.story, &c.verdict, names, &sheet))
+                .collect();
+            (found, list)
+        }
+    };
     let fits = found.candidates.iter().filter(|c| c.verdict.fits).count();
     let end = match &found.end {
         SearchEnd::Failed(why) => return Err(Fail(format!("{}: {why}.", a.fight.display()))),
@@ -76,9 +106,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         a.from,
         t0.elapsed().as_secs_f64()
     ));
-    let names = &ff.fighters;
-    let list: Vec<Value> = found.candidates.iter().map(|c| candidate_json(c, names)).collect();
-    let value = json!({
+    let mut value = json!({
         "fight": a.fight.display().to_string(),
         "from": a.from,
         "checked": found.checked,
@@ -87,18 +115,33 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         "best": list.first().cloned().unwrap_or(Value::Null),
         "candidates": list,
     });
+    // boxing's shortlist as it always was; any other game's names it
+    if ff.game != Game::Boxing {
+        value["game"] = json!(ff.game.word());
+    }
     if let Some(out) = &a.out {
         write_new(out, format!("{}\n", json_text(&value)).as_bytes())?;
     }
     if ctx.json {
         say_json(&value);
     } else {
-        say("seed       fits  score  winner     K.O.      lead changes");
+        // a Bar Fight's K.O. is a turn as well as a time
+        let bar = ff.game == Game::BarFight;
+        let turn = if bar { "turn  " } else { "" };
+        say(&format!(
+            "seed       fits  score  winner     K.O.      {turn}lead changes"
+        ));
         for c in found.candidates.iter().take(SHOWN) {
             let st = &c.story;
             let winner = st.winner.and_then(|w| names.get(w)).map_or("-", String::as_str);
+            let ko = st.turns.iter().position(|t| t.ko);
+            let turn = match ko {
+                Some(i) if bar => format!("{:<5} ", i + 1),
+                _ if bar => "-     ".to_string(),
+                _ => String::new(),
+            };
             say(&format!(
-                "{:<10} {:<5} {:<6.2} {:<10} {:<9} {}",
+                "{:<10} {:<5} {:<6.2} {:<10} {:<9} {turn}{}",
                 c.seed,
                 if c.verdict.fits { "yes" } else { "no" },
                 c.verdict.score,
@@ -125,9 +168,4 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         )));
     }
     Ok(())
-}
-
-/// A candidate as a JSON object: its story and verdict.
-fn candidate_json(c: &Candidate, names: &[String]) -> Value {
-    story_json(&c.story, &c.verdict, names)
 }

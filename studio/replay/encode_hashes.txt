@@ -19,7 +19,7 @@
 # file x264-threads sha256
 ffmpeg ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
 clip0-90-faster.mp4 threads=24 5a887e06749ac5ef7b1b281b8607e904dc021bc97e0cc5c7b6f418fb93eb1e73
-clip0-90-faster.mp4 threads=6 c587dd1978b4f3774291336e3bfc67e2737a17af0ba78ec517c33434f663d60b
+clip0-90-faster.mp4 threads=6 6cfa93bcf1ace8843f82e53ed8aa39ee7cee32231b2127a7f41923df6b802ac5
 clip0-90.mp4 threads=24 4032f4b233e39b9c8f683d5c98f06d89f6a7c71b704b277c68b7a8410fe5b69a
-clip0-90.mp4 threads=6 871ced7adbf1d1ef9a22657d599924501c2be15cc3f14b985e41d42192f3f7ac
+clip0-90.mp4 threads=6 923aec44135c1b6e99c563afcb6d30c05e796130b440a82303d961a4dca64919
 video.mp4 threads=24 4d183044c61a4f5517b0759443969ed6cfd06aef5e604d41e6dd5376987a38e2

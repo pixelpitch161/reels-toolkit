@@ -17,12 +17,14 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bf_barfight::{BarError, Match, Setup as BarSetup};
 use bf_content::roster;
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 mod cmd {
     pub mod arenas;
@@ -71,9 +73,9 @@ enum Command {
     Sim(cmd::sim::Args),
     /// Tell the story of one fight and whether it fits the series.
     Story(cmd::story::Args),
-    /// Search the seeds for fights that fit and list the best.
+    /// Search the seeds for fights that fit and list the best, in either game.
     Search(cmd::search::Args),
-    /// Find the damage handicap that makes the pairing even.
+    /// Find the damage handicap that makes the pairing even, in either game.
     Balance(cmd::balance::Args),
     /// Draw one frame of the video as a PNG.
     Frame(cmd::frame::Args),
@@ -294,19 +296,33 @@ pub fn note(text: &str) {
 
 // ---------------------------------------------------------------- inputs
 
-/// The fight file at `path`, read, parsed and checked against what this app has (the fighters, the theme, the
-/// chords, the parts in the score), with its text.
+/// The fight file at `path`, read, parsed and checked against what this app has (its game's moves for both fighters,
+/// the fighters, the theme, the chords, the parts in the score), with its text. Every command reads its fight file here.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Fail(format!("the fight file {} cannot be read ({e}).", path.display())))?;
     let ff = FightFile::parse(&text).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
-    bf_content::validate(&ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
+    bf_content::check_moves(&ff)
+        .and_then(|()| bf_content::validate(&ff))
+        .map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
     Ok((ff, text))
 }
 
 /// [`load_fight_text`] without the text.
 pub fn load_fight(path: &Path) -> Result<FightFile, Fail> {
     load_fight_text(path).map(|(ff, _)| ff)
+}
+
+/// Refuses the Bar Fight `ff` (read from `path`) for `command`, which works on boxing fights alone, in one line: a
+/// Bar Fight is never read as a boxing fight.
+pub fn boxing_only(ff: &FightFile, path: &Path, command: &str) -> Done {
+    match ff.game {
+        Game::Boxing => Ok(()),
+        Game::BarFight => Err(Fail(format!(
+            "{} is a Bar Fight, and ballfight {command} works on boxing fights only.",
+            path.display()
+        ))),
+    }
 }
 
 /// The two fighters' roster entries (the fight file has passed [`load_fight`]).
@@ -372,6 +388,69 @@ pub fn need_ko(rec: &Recording) -> Done {
         )));
     }
     Ok(())
+}
+
+/// The set-up of the Bar Fight `ff` (a fight file whose game is Bar Fight) with `seed`, or why it cannot be played,
+/// in a fight file's words (`field: what is wrong`, as `sound` says it).
+pub fn bar_setup(ff: &FightFile, path: &Path, seed: u64) -> Result<BarSetup, Fail> {
+    BarSetup::from_fight_file(ff, seed).map_err(|e| {
+        let field = match e {
+            BarError::Boxing => "game",
+            BarError::Fighters | BarError::NoKit(_) => "fighters",
+            BarError::Tempo => "tempo_bpm",
+        };
+        Fail(format!("{}: {field}: {e}.", path.display()))
+    })
+}
+
+/// The Bar Fight match of `seed` under the fight file `ff`, with what only the picture draws where `record` is true.
+pub fn bar_match(ff: &FightFile, path: &Path, seed: u64, record: bool) -> Result<Match, Fail> {
+    Ok(bf_barfight::run(&bar_setup(ff, path, seed)?, record))
+}
+
+/// The refusal of `--rec` for the Bar Fight at `path`: a Bar Fight is fought from its seed, and `--rec` reads a boxing
+/// recording.
+pub fn bar_rec_refused(path: &Path) -> Fail {
+    Fail(format!(
+        "{} is a Bar Fight, which is fought from its seed, and --rec reads a boxing recording; give --seed N or \
+         leave both out for the fight file's seed.",
+        path.display()
+    ))
+}
+
+/// Refuses a Bar Fight match that has no K.O.: it has no video, so no frame, sound or checks.
+pub fn bar_need_ko(m: &Match) -> Done {
+    if m.winner.is_none() || m.t_ko.is_none() {
+        return Err(Fail(format!(
+            "seed {} has no K.O., so it has no video; choose another seed.",
+            m.seed
+        )));
+    }
+    Ok(())
+}
+
+/// A Bar Fight's K.O. turn as the fight cards and the turn strip name it (from 1): the turn whose shot made the K.O.,
+/// its story's K ([`bf_story::TurnMark::ko`], on the story's turns, one a turn from turn 1). Damage left on a ball
+/// that goes off at the next turn's aim and makes the K.O. there is the turn's that left it, though the match has
+/// the K.O. in the next turn ([`Match::ko_turn`]). None without a K.O.
+pub fn ko_turn(st: &bf_story::Story) -> Option<u32> {
+    let i = st.turns.iter().position(|t| t.ko)?;
+    u32::try_from(i + 1).ok()
+}
+
+/// A Bar Fight match as JSON: what `sim --out` writes and `hash` hashes.
+pub fn match_json(m: &Match) -> Result<Vec<u8>, Fail> {
+    serde_json::to_vec(m).map_err(|e| Fail(format!("the match of seed {} cannot be written as JSON ({e}).", m.seed)))
+}
+
+/// The content hash of a Bar Fight match's JSON ([`match_json`]): the first 16 lowercase hex digits of its SHA-256,
+/// as a recording's is of its canonical bytes.
+pub fn match_hash(json: &[u8]) -> String {
+    Sha256::digest(json)
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 // ---------------------------------------------------------------- files
@@ -527,6 +606,53 @@ pub fn stopped(ctx: &Ctx, what: &str) -> Done {
         return Err(Fail(format!("{what} was stopped (Ctrl+C).")));
     }
     Ok(())
+}
+
+/// Bar Fight matches for the tests: the sample's, and one of a fighter whose damage goes off later.
+#[cfg(test)]
+pub(crate) mod bar_matches {
+    use std::path::{Path, PathBuf};
+
+    use bf_barfight::Match;
+
+    /// The sample Bar Fight (`studio/fights/bar/trumpet_vs_tuba.toml`): three TRUMPETs against three TUBAs at 118 bpm,
+    /// 30 bars, whose K.O. window holds turn 13's one (52.87 s).
+    pub fn sample_path() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/bar/trumpet_vs_tuba.toml")
+    }
+
+    /// The sample's match of `seed`.
+    pub fn sample(seed: u64) -> Match {
+        let path = sample_path();
+        let ff = crate::load_fight(&path).expect("the sample loads");
+        crate::bar_match(&ff, &path, seed, true).expect("the sample is fought")
+    }
+
+    /// SUB-CONTRABASS SAX against FLUTE on the sample's page, at 126 bpm (31 bars: the K.O. window holds turn 13's one,
+    /// 49.19 s, and turn 14's aim, 51.16 s) and even handicaps: the match of `seed`. SUB-CONTRABASS SAX's attack sticks:
+    /// the damage it leaves on a ball goes off at the next turn's aim, and there it ends one match in six inside the window.
+    pub fn sticky(seed: u64) -> Match {
+        let path = sample_path();
+        let mut ff = crate::load_fight(&path).expect("the sample loads");
+        ff.fighters = vec!["SUB-CONTRABASS SAX".to_string(), "FLUTE".to_string()];
+        ff.tempo_bpm = 126.0;
+        ff.handicap = vec![1.0, 1.0];
+        crate::bar_match(&ff, &path, seed, true).expect("SUB-CONTRABASS SAX against FLUTE is fought")
+    }
+
+    /// The first of the matches `of` makes, seed by seed, that is as `wanted`. (No seeds are pinned: they would change
+    /// with every number of the rules.)
+    pub fn first(of: fn(u64) -> Match, wanted: impl Fn(&Match) -> bool) -> Match {
+        (1..3000)
+            .map(of)
+            .find(wanted)
+            .expect("one of 3000 matches is like that")
+    }
+
+    /// Whether the damage left on a ball ended the match `m`, going off at a turn's aim.
+    pub fn went_off(m: &Match) -> bool {
+        m.turns.last().is_some_and(|t| t.play == bf_barfight::Play::Over)
+    }
 }
 
 #[cfg(test)]

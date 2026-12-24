@@ -5,7 +5,7 @@
 //!
 //! The figures are of the Studio's own fights. A Studio seed's fight may end otherwise than the kit's fight of
 //! that seed (the engines agree for 25 s or more of a fight, then drift in the last bits), so the two are compared
-//! as distributions over many seeds, never seed by seed: `tests/stats_parity.rs`.
+//! as distributions over many seeds, never seed by seed.
 
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
@@ -37,6 +37,10 @@ pub struct Stats {
     pub win_share: f64,
     /// The median K.O. time over all `n` fights, a fight with no K.O. counting as [`NO_KO_T`] (numpy's median).
     pub ko_median: f64,
+    /// The mean of the same times: a fight with no K.O. counts as [`NO_KO_T`] here too, late. Summed from the
+    /// earliest up, so its bits do not depend on the order of the fights. Not one of the kit's figures (it prints
+    /// none): the K.O. figure of a balance that aims by the mean ([`crate::KoBy::Mean`]).
+    pub ko_mean: f64,
     /// The 10th percentile of the same times (numpy's `percentile`, linear).
     pub ko_p10: f64,
     /// Their 90th percentile.
@@ -130,7 +134,7 @@ impl Stats {
     /// for no fights at all (a median of nothing is not a number).
     ///
     /// The order of the rows does not matter: every figure is a count, a sum of whole numbers or read off the
-    /// sorted K.O. times.
+    /// sorted K.O. times (the mean sums them in that order).
     pub fn of(rows: &[Outcome]) -> Option<Stats> {
         let n = rows.len();
         if n == 0 {
@@ -157,6 +161,7 @@ impl Stats {
                 left as f64 / decided as f64
             },
             ko_median: median(&tko),
+            ko_mean: tko.iter().sum::<f64>() / n as f64,
             ko_p10: percentile(&tko, 10.0),
             ko_p90: percentile(&tko, 90.0),
             no_ko_share: (n - decided) as f64 / n as f64,
@@ -168,7 +173,7 @@ impl Stats {
 }
 
 /// The pooled figures of the fights of `seeds` on `workers` threads (0 counts as 1; the figures do not depend on
-/// it). `setup_for` gives the fight of a seed, as for [`crate::search`].
+/// it). `setup_for` gives the fight of a seed, as for [`crate::search`]. Boxing's; [`stats_by`] counts any game's.
 ///
 /// A fight that cannot be fought (a set-up the engine refuses, a fight that broke off) is `Halt::Failed` with the
 /// seed and the reason, said once: the figures of the other fights are not given, since they would not be the
@@ -183,10 +188,27 @@ pub fn stats<'a>(
 }
 
 /// [`stats`] with a stop flag, tested before every fight: `Halt::Cancelled` when it was set before the last fight
-/// was fought.
+/// was fought. Boxing's [`stats_by`].
 pub fn stats_until<'a>(
     setup_for: &(dyn Fn(u64) -> Setup<'a> + Sync),
     sheet: &BeatSheet,
+    seeds: Range<u64>,
+    workers: usize,
+    cancel: &AtomicBool,
+) -> Result<Stats, Halt> {
+    stats_by(&|seed| fight_of(setup_for, sheet, seed), seeds, workers, cancel)
+}
+
+/// The pooled figures of the fights of `seeds` on `workers` threads (0 counts as 1; the figures do not depend on
+/// it), for any game: `fight` gives the candidate of a seed, or why that seed cannot be fought, as for
+/// [`crate::search_by`]. `cancel` is tested before every fight: `Halt::Cancelled` when it was set before the last
+/// fight was fought.
+///
+/// A fight that cannot be fought (`fight` says why, or panics) is `Halt::Failed` with the seed and the reason, said
+/// once: the figures of the other fights are not given, since they would not be the figures of `seeds`. So is an
+/// empty range.
+pub fn stats_by(
+    fight: &(dyn Fn(u64) -> Result<Candidate, String> + Sync),
     seeds: Range<u64>,
     workers: usize,
     cancel: &AtomicBool,
@@ -203,7 +225,7 @@ pub fn stats_until<'a>(
         seeds.start,
         Some(count),
         workers,
-        &|seed| fight_of(setup_for, sheet, seed).map(|c| Outcome::of(&c)),
+        &|seed| fight(seed).map(|c| Outcome::of(&c)),
         &mut |_, row| {
             rows.push(row);
             false
@@ -297,5 +319,37 @@ mod tests {
         let s = Stats::of(&[row(Some(1), Some(47.5), 1, true)]).unwrap();
         assert_eq!((s.ko_median, s.ko_p10, s.ko_p90), (47.5, 47.5, 47.5));
         assert_eq!((s.win_share, s.fit_rate, s.lead_changes_mean), (0.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn the_mean_ko_time_counts_a_fight_with_no_ko_as_late() {
+        // tko = [40, 50, 52, 99, 99]: (40 + 50 + 52 + 99 + 99) / 5
+        let rows = [
+            row(Some(0), Some(50.0), 2, true),
+            row(Some(1), Some(40.0), 0, false),
+            row(None, None, 1, false),
+            row(Some(0), Some(52.0), 3, false),
+            row(None, None, 0, false),
+        ];
+        assert_eq!(Stats::of(&rows).unwrap().ko_mean, 68.0);
+        // a K.O. at 0 s counts as none, as in the median (Python's `or 99`)
+        let zero = [row(Some(0), Some(0.0), 0, false), row(Some(1), Some(51.0), 0, false)];
+        assert_eq!(Stats::of(&zero).unwrap().ko_mean, (NO_KO_T + 51.0) / 2.0);
+        assert_eq!(Stats::of(&rows[1..2]).unwrap().ko_mean, 40.0);
+    }
+
+    #[test]
+    fn the_mean_ko_time_does_not_depend_on_the_order_of_the_fights() {
+        // summed in these rows' order the times give ...28, reversed ...29, from the latest down ...294: the mean
+        // is summed from the earliest up, whatever the order of the fights
+        let times = [41.94, 53.47, 54.35, 55.47, 40.66, 57.02];
+        let mut rows: Vec<Outcome> = times.iter().map(|&t| row(Some(0), Some(t), 0, false)).collect();
+        rows.push(row(None, None, 0, false));
+        let s = Stats::of(&rows).unwrap();
+        assert_eq!(s.ko_mean, 57.41571428571428);
+        rows.reverse();
+        assert_eq!(Stats::of(&rows).unwrap(), s);
+        rows.sort_by(|a, b| b.t_ko.unwrap_or(NO_KO_T).total_cmp(&a.t_ko.unwrap_or(NO_KO_T)));
+        assert_eq!(Stats::of(&rows).unwrap(), s);
     }
 }

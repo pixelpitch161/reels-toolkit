@@ -69,7 +69,7 @@ jobs:
           echo "The checks run on $where: $why." | tee -a "$GITHUB_STEP_SUMMARY"
 
   windows:
-    name: build bf-cli, test bf-core and bf-sim, render a clip (Windows)
+    name: test bf-core, bf-sim, bf-barfight and bf-pack, render and check a clip, build, test and package the app (Windows)
     needs: where
     runs-on: ${{ fromJSON(needs.where.outputs.runner) }}
     timeout-minutes: 180
@@ -126,11 +126,11 @@ jobs:
 
       # bf-pack's tests need no network (its one download test is ignored) and work in temp folders only. The output
       # is kept in the runner's temp folder, so "Name what failed in the packaging steps" can annotate a failure.
-      - name: Test bf-core, bf-sim and bf-pack
+      - name: Test bf-core, bf-sim, bf-barfight and bf-pack
         id: core-tests
         run: |
           log="$(cygpath -u '${{ runner.temp }}')/core-tests.log"
-          cargo test --release --locked --no-fail-fast -p bf-core -p bf-sim -p bf-pack 2>&1 | tee "$log"
+          cargo test --release --locked --no-fail-fast -p bf-core -p bf-sim -p bf-barfight -p bf-pack 2>&1 | tee "$log"
 
       # The command line end to end, with the app's own ffmpeg: the build pinned in studio/packaging/ffmpeg.toml (the
       # same exe the owner's PC renders with), not whatever a package manager has today. Only the archive is kept
@@ -488,8 +488,8 @@ jobs:
 
       # One test reads the git-ignored reference cache (`studio/reference/.cache`, made on the owner's PC by the
       # Python export) and is left out here; it runs on the PC.
-      - name: Test bf-story, bf-sound, bf-picture, bf-content and bf-export
+      - name: Test bf-story, bf-sound, bf-picture, bf-content, bf-shows and bf-export
         if: ${{ !cancelled() }}
         run: |
-          cargo test --release --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-export \
-            -- --skip the_crossovers_soundtracks_and_frames_are_the_kits
+          cargo test --release --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-shows \
+            -p bf-export -- --skip the_crossovers_soundtracks_and_frames_are_the_kits

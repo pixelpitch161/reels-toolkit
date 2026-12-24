@@ -7,19 +7,24 @@
 //! holds `encoding.txt`, saying so. The default, `best`, is the series' own encode, byte for byte. `--fps 60` makes
 //! a 60 fps video (the same fight and sound, its picture drawn twice as often: 3,660 frames, so `--frames` counts
 //! those).
+//!
+//! A Bar Fight file is rendered as a Bar Fight (`bf_export::run_bar_job`): the match of its seed, with the same
+//! folder, options and output; its `--json` also names the game. A Bar Fight is fought from its seed, so `--rec`,
+//! which reads a boxing recording, is refused for it.
 
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_job};
+use bf_core::fightfile::{FightFile, Game};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job};
 use bf_picture::config::NF;
 use serde_json::json;
 
 use crate::cmd::check::{check_json, check_line};
-use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, say, say_json, the_fight};
+use crate::{Ctx, Done, Fail, encode_speed, load_fight, need_ko, note, say, say_json, seed_of, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -31,7 +36,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's); the fight file saved beside the video names it.
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Render this recording instead of fighting the seed.
+    /// Render this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
     /// The arrangement to play: classic or composed (default: the fight file's); the saved fight file names it.
@@ -85,6 +90,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         ff.seed = Some(seed);
         bf_content::validate(&ff).map_err(|e| Fail(format!("--seed {seed}: {e}.")))?;
     }
+    if ff.game == Game::BarFight {
+        return bar_fight(a, ctx, ff);
+    }
     let rec = the_fight(&ff, &a.fight, a.rec.as_deref(), a.seed, true)?;
     match ff.seed {
         Some(s) if s != rec.seed => {
@@ -97,7 +105,33 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         _ => ff.seed = Some(rec.seed),
     }
     need_ko(&rec)?;
+    let rec = Arc::new(rec);
+    let (folder, checks) = render_with(a, ctx, |opts, on, cancel| run_job(&ff, rec, opts, on, cancel))?;
+    saved(a, ctx, &folder, ff.seed, &checks, None)
+}
 
+/// `ballfight render` of a Bar Fight file: the match of its seed (`--seed`, else the file's), rendered by the Bar
+/// Fight job.
+fn bar_fight(a: &Args, ctx: &Ctx, mut ff: FightFile) -> Done {
+    if a.rec.is_some() {
+        return Err(crate::bar_rec_refused(&a.fight));
+    }
+    let seed = seed_of(&ff, &a.fight, a.seed)?;
+    ff.seed = Some(seed);
+    let m = crate::bar_match(&ff, &a.fight, seed, true)?;
+    crate::bar_need_ko(&m)?;
+    let m = Arc::new(m);
+    let (folder, checks) = render_with(a, ctx, |opts, on, cancel| run_bar_job(&ff, m, opts, on, cancel))?;
+    saved(a, ctx, &folder, ff.seed, &checks, Some(Game::BarFight))
+}
+
+/// Runs the render job `job` (boxing's or a Bar Fight's) with the command's options, telling its stages, its frames
+/// (every 2 s) and its checks on stderr as they come, and gives the video's folder and the checks' results.
+fn render_with(
+    a: &Args,
+    ctx: &Ctx,
+    job: impl FnOnce(&JobOpts, &(dyn Fn(JobEvent) + Sync), &AtomicBool) -> Result<PathBuf, ExportError>,
+) -> Result<(PathBuf, Vec<CheckResult>), Fail> {
     let opts = JobOpts {
         out_root: a.out.clone(),
         workers: ctx.workers,
@@ -123,7 +157,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         JobEvent::Done(_) => {}
     };
     let cancel: &AtomicBool = ctx.cancel;
-    let folder = run_job(&ff, Arc::new(rec), &opts, &on, cancel).map_err(|e| match e {
+    let folder = job(&opts, &on, cancel).map_err(|e| match e {
         ExportError::Cancelled(why) => {
             let mut why = why;
             if let Some(c) = why.get(..1) {
@@ -136,14 +170,23 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if cancel.load(Ordering::SeqCst) {
         note("render: Ctrl+C came after the video was saved");
     }
-    let checks = checks.into_inner().unwrap_or_else(|e| e.into_inner());
+    Ok((folder, checks.into_inner().unwrap_or_else(|e| e.into_inner())))
+}
+
+/// Says where the video was saved: its folder (and the encoder setting when it is not the series' own), or as JSON
+/// the folder, the seed, the setting and every check, with the game for a Bar Fight (`game`).
+fn saved(a: &Args, ctx: &Ctx, folder: &Path, seed: Option<u64>, checks: &[CheckResult], game: Option<Game>) -> Done {
     if ctx.json {
-        say_json(&json!({
+        let mut v = json!({
             "folder": folder.display().to_string(),
-            "seed": ff.seed,
+            "seed": seed,
             "encode": a.encode.name(),
             "checks": checks.iter().map(check_json).collect::<Vec<_>>(),
-        }));
+        });
+        if let Some(game) = game {
+            v["game"] = json!(game.word());
+        }
+        say_json(&v);
     } else if a.encode == EncodeSpeed::Best {
         say(&format!("saved {}", folder.display()));
     } else {

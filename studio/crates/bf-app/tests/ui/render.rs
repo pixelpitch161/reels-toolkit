@@ -4,8 +4,9 @@
 use bf_app::app::BfApp;
 use bf_app::fixtures::render::{self, ALTO, CELLO, FAILED_DETAIL, FAILED_HEADLINE, OBOE, TUBA};
 use bf_app::model::JobId;
+use bf_app::model::history::VideoFacts;
 use bf_app::model::library::FolderState;
-use bf_app::model::queue::{FailHint, JobState, STEP_ORDER, StepKey};
+use bf_app::model::queue::{BAR_STEP_ORDER, FailHint, JobState, STEP_ORDER, StepKey, StepLine, StepState};
 use bf_app::screens::render::{step_note, step_title};
 use bf_app::seam::Command;
 use bf_app::state::{Action, QueueAction, TakeView, ViewModel};
@@ -148,6 +149,74 @@ fn the_check_list_follows_the_selected_job() {
     let harness = showing(REF, vm);
     assert!(has(&harness, NO_CHECKS));
     assert!(!has(&harness, CHECKS_NOTE));
+}
+
+/// A Bar Fight video's check list is its game's (final review C, Task 21 #1): the beat grid and the K.O. window, with
+/// what they look for until they have run and their results after, and no Focus or Flashes line, as they are no longer
+/// checked. A boxing video's is as it was (`the_step_table`).
+#[test]
+fn a_bar_fight_videos_check_list_is_its_own() {
+    let _gpu = gpu();
+    let grid = "Beat grid: all 84 hits of the 26 turns land on the beat grid.";
+    let mut vm = render::vm();
+    let job = vm
+        .queue
+        .jobs
+        .iter_mut()
+        .find(|j| j.id == TUBA)
+        .expect("the rendering video");
+    job.spec.facts = Some(VideoFacts {
+        game: bf_core::fightfile::Game::BarFight,
+        ..Default::default()
+    });
+    job.steps = BAR_STEP_ORDER
+        .iter()
+        .map(|&key| StepLine {
+            key,
+            state: if key == StepKey::BeatGrid {
+                StepState::Done
+            } else {
+                StepState::Todo
+            },
+            note: (key == StepKey::BeatGrid).then(|| grid.to_string()),
+        })
+        .collect();
+    let harness = showing(REF, vm.clone());
+    for words in [
+        "Beat grid",
+        grid,
+        "K.O. window",
+        "The K.O. counts between 0:48.5 and 0:53.5",
+    ] {
+        assert!(has(&harness, words), "{words}");
+    }
+    for words in [
+        "Focus",
+        "Both fighters sharp on every frame",
+        "Flashes",
+        "At most 3 flashes in any second",
+    ] {
+        assert!(!has(&harness, words), "{words}");
+    }
+    drop(harness);
+
+    // A Bar Fight still waiting, selected: its game's lines, none run yet.
+    let job = vm
+        .queue
+        .jobs
+        .iter_mut()
+        .find(|j| j.id == ALTO)
+        .expect("a waiting video");
+    job.spec.facts = Some(VideoFacts {
+        game: bf_core::fightfile::Game::BarFight,
+        ..Default::default()
+    });
+    vm.selected_job = Some(ALTO);
+    let harness = showing(REF, vm);
+    for words in ["Beat grid", "Every hit on its beat of the music", "K.O. window"] {
+        assert!(has(&harness, words), "{words}");
+    }
+    assert!(!has(&harness, "Focus"));
 }
 
 #[test]

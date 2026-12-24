@@ -6,9 +6,16 @@
 //!
 //! [`search`] fights seeds upward and keeps a ranked shortlist (`kit/search.py`); [`Filters`] narrow it;
 //! [`stats`] pools many fights into the figures `kit/tuning.py` prints, and [`auto_balance`] finds the handicap
-//! that makes a pairing even. All three give the same answer for any number of worker threads.
+//! that makes a pairing even. All three give the same answer for any number of worker threads. Each has a form that
+//! takes a game's own fight as a closure, [`search_by`], [`stats_by`] and [`auto_balance_by`] (with the game's
+//! [`BalanceTarget`]), so every game the Studio plays is searched, counted and balanced the same way; the forms
+//! without are boxing's.
+//!
+//! [`bar`] is Bar Fight's: a match's story and verdict ([`bar_story`], [`bar::judge`]), its fight of a seed for those
+//! forms ([`fight_bar`]) and its balance target ([`bar_balance_target`]).
 
 pub mod balance;
+pub mod bar;
 pub mod filters;
 pub mod score;
 pub mod search;
@@ -16,13 +23,15 @@ pub mod stats;
 pub mod story;
 
 pub use balance::{
-    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, auto_balance,
-    auto_balance_with, in_band,
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceRound, BalanceStep, BalanceTarget, KoBy, Pick,
+    auto_balance, auto_balance_by, auto_balance_with, in_band, in_band_for,
 };
+pub use bar::{BarSheet, TurnMark, bar_balance_target, bar_story, fight_bar};
 pub use filters::Filters;
 pub use score::{BeatSheet, Verdict, score};
 pub use search::{
-    Candidate, Halt, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight, rank, search, shortlist,
+    Candidate, Halt, KEEP_MISFITS, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight, rank, search, search_by,
+    shortlist,
 };
-pub use stats::{KO_BINS, KO_HIST_FROM, Outcome, Stats, ko_hist, stats, stats_until};
+pub use stats::{KO_BINS, KO_HIST_FROM, Outcome, Stats, ko_hist, stats, stats_by, stats_until};
 pub use story::{Story, story, story_at};

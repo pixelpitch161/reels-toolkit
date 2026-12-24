@@ -1,15 +1,23 @@
-//! Card frames and arena previews (UM4, US15): small stills drawn by the render's own picture.
+//! Card frames, arena previews and a Bar Fight's empty page (UM4, US15, design 8.2): small stills drawn by the render's
+//! own picture.
 //!
 //! `CardFrames` fights one seed with recording on, builds its picture as a take does ([`bf_content::build_picture`],
 //! focus widened as the render does) and draws the frames at the three times the state worked out
-//! (`story::card_times`), each scaled to 120 x 214. `ArenaPreviews` fights one seed (if it has no K.O., the first of
-//! seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at 20 s in every arena of
-//! [`VENUES`], one with moods in the draft's, and then in its other moods: 24 pictures of 180 x 320, each sent as soon
-//! as it is drawn.
+//! (`story::card_times`), each scaled to 120 x 214; a Bar Fight's seed is played by `bf_barfight` and drawn by its own
+//! picture ([`bf_shows::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
+//! has no K.O., the first of seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at
+//! 20 s in every arena of [`VENUES`], one with moods in the draft's, and then in its other moods: 24 pictures of
+//! 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
+//! to preview (its desk shows its page instead), so nothing is drawn for it. `PagePreview` draws the page a Bar Fight
+//! of the draft's settings is fought on with one seed, before its first turn
+//! ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster), 360 x 196; nothing is fought
+//! for it.
 //!
-//! **One lane.** Both run on one thread at a time, the newest request first. A request for an older generation than
+//! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
 //! the newest one asked is dropped before it starts, and a newer generation stops the running one before its next
-//! picture; `StopPictures` stops the running one and drops every request waiting. A frame the render would refuse
+//! picture; `StopPictures` stops the running one and drops every request waiting. A page, once drawn, is sent even
+//! when it was stopped meanwhile: the desk shows it until a newer page comes (`state/pictures.rs`), so the Page row's
+//! preview follows a drag on Cover or Mix, a page as often as one is drawn. A frame the render would refuse
 //! (a shape that could not be drawn the way the reference does) is left out, never shown. A panic while drawing a
 //! card answers `CardFramesFailed`; the lane goes on with the next request.
 
@@ -18,12 +26,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use bf_core::fightfile::{FightFile, VENUES, venue_moods};
+use bf_core::fightfile::{FightFile, Game, VENUES, venue_moods};
 use bf_core::recording::Recording;
 use bf_core::show::Show;
+use bf_picture::page::BarPicture;
 use bf_picture::ring::Picture;
 
-use super::{Ctx, convert, problem};
+use super::{Ctx, convert, files, problem};
 use crate::model::draft::{Draft, mood_in};
 use crate::model::take::Frame;
 use crate::model::{FPS, Gen};
@@ -46,6 +55,7 @@ const WHAT: &str = "drawing the fight cards";
 enum Job {
     Cards { seed: u64, times: [f32; 3] },
     Previews { seed: u64 },
+    Page { seed: u64 },
 }
 
 struct Request {
@@ -93,6 +103,11 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
             r#gen,
             draft,
             job: Job::Previews { seed },
+        },
+        Command::PagePreview { r#gen, draft, seed } => Request {
+            r#gen,
+            draft,
+            job: Job::Page { seed },
         },
         Command::StopPictures => {
             let mut lane = lock(&state.lane);
@@ -191,6 +206,8 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
                 _ => Event::CardFramesFailed { r#gen, seed },
             });
         }
+        // a Bar Fight has no arena: nothing to preview
+        Job::Previews { .. } if r.draft.game == Game::BarFight => {}
         Job::Previews { seed } => {
             let seeds = std::iter::once(seed).chain(SPARE_SEEDS.filter(|s| *s != seed));
             let Some((ff, rec)) = seeds.take_while(|_| !stopped()).find_map(|s| fought(&r.draft, s)) else {
@@ -219,11 +236,28 @@ fn draw(ctx: &Ctx, r: &Request, stopped: &dyn Fn() -> bool) {
                 });
             }
         }
+        Job::Page { seed } => {
+            let colors = r.draft.fighters.each_ref().map(|name| files::color_of(name));
+            let page = bf_picture::page::preview::empty_page(seed, &r.draft.bar, colors);
+            // sent even when a newer request stopped it: the desk shows it until a newer page comes
+            if ctx.stopping() {
+                return;
+            }
+            let frame = Frame {
+                w: u32::try_from(page.w).unwrap_or(u32::MAX),
+                h: u32::try_from(page.h).unwrap_or(u32::MAX),
+                rgb: page.data.into(),
+            };
+            ctx.emit(Event::PagePreview { r#gen, seed, frame });
+        }
     }
 }
 
 /// The card's frames, or `Some(None)` when the seed has none to show; `None` once stopped.
 fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> bool) -> Option<Option<Vec<Frame>>> {
+    if draft.game == Game::BarFight {
+        return bar_card_frames(draft, seed, times, stopped);
+    }
     let Some((ff, rec)) = fought(draft, seed) else {
         return Some(None);
     };
@@ -243,6 +277,51 @@ fn card_frames(draft: &Draft, seed: u64, times: [f32; 3], stopped: &dyn Fn() -> 
         }
     }
     Some(Some(frames))
+}
+
+/// A Bar Fight card's frames, as [`card_frames`]'s: the draft's match of `seed` drawn by its picture, when it has a
+/// K.O. (a match with none has no video, so no card).
+fn bar_card_frames(
+    draft: &Draft,
+    seed: u64,
+    times: [f32; 3],
+    stopped: &dyn Fn() -> bool,
+) -> Option<Option<Vec<Frame>>> {
+    let Some(picture) = bar_picture(draft, seed) else {
+        return Some(None);
+    };
+    let mut frames = Vec::with_capacity(times.len());
+    for t in times {
+        if stopped() {
+            return None;
+        }
+        frames.push(bar_still(&picture, t).shrink(CARD.0, CARD.1));
+    }
+    Some(Some(frames))
+}
+
+/// The draft's Bar Fight match of `seed`, drawn as its take and its video draw it, when it has a K.O.
+fn bar_picture(draft: &Draft, seed: u64) -> Option<BarPicture> {
+    let mut d = draft.clone();
+    d.seed = Some(seed);
+    let ff = convert::fight_file(&d).ok()?;
+    let m = bf_content::bar_match(&ff, seed).ok()?;
+    if m.winner.is_none() || m.t_ko.is_none() {
+        return None;
+    }
+    bf_shows::build_bar_picture(Arc::new(m), &ff).ok()
+}
+
+/// The Bar Fight frame at `t` seconds of the video (the first or the last frame outside it).
+fn bar_still(picture: &BarPicture, t: f32) -> Frame {
+    let at = (t * FPS as f32).round();
+    let f = if at.is_finite() && at > 0.0 { at as usize } else { 0 };
+    let img = picture.frame(f.min(picture.nf().saturating_sub(1)));
+    Frame {
+        w: u32::try_from(img.w).unwrap_or(u32::MAX),
+        h: u32::try_from(img.h).unwrap_or(u32::MAX),
+        rgb: img.data.into(),
+    }
 }
 
 /// Every arena once, those with moods in `mood` (their usual mood when `mood` is none of their own), then the other
@@ -435,5 +514,107 @@ mod tests {
         });
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// A Bar Fight's card frames are its own picture's (`build_bar_picture`), at the story's card times.
+    #[test]
+    fn bar_card_frames_are_the_pages() {
+        let d = crate::engine::tests::bar_draft();
+        let seed = d.seed.expect("the sample's seed");
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let m = bf_content::bar_match(&ff, seed).expect("the match");
+        let c = bf_story::bar::judge(&m, &bf_story::BarSheet::new());
+        let story = super::super::search::story_view(&c, m.clock.t_aim(1), 10.0, ff.game);
+        let times = crate::model::story::card_times(&story).expect("a K.O.");
+        let pic = bf_shows::build_bar_picture(Arc::new(m), &ff).expect("the picture");
+        let (engine, root) = test_engine();
+        engine.send(Command::CardFrames {
+            r#gen: 1,
+            draft: d,
+            seed,
+            times,
+        });
+        let Event::CardFrames { frames, .. } = wait_for(&engine, 60.0, is_card) else {
+            panic!("the card frames failed");
+        };
+        assert_eq!(frames.len(), 3);
+        for (frame, t) in frames.iter().zip(times) {
+            let img = pic.frame((t * FPS as f32).round() as usize);
+            let full = Frame {
+                w: 360,
+                h: 640,
+                rgb: img.data.into(),
+            };
+            assert_eq!(*frame, full.shrink(CARD.0, CARD.1), "the frame at {t} s");
+        }
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// The Page row's preview (design 8.2) is the empty page of the draft's settings and seed, in its fighters'
+    /// colours from the roster, 360 x 196, with the generation and the seed it was asked for.
+    #[test]
+    fn the_page_preview_is_the_empty_page() {
+        use bf_core::fightfile::{BarSettings, Game};
+
+        let (engine, root) = test_engine();
+        let mut draft = posted_draft();
+        draft.game = Game::BarFight;
+        draft.bar = BarSettings {
+            balls: 2,
+            cover: 0.8,
+            mix: 0.3,
+        };
+        engine.send(Command::PagePreview {
+            r#gen: 3,
+            draft: draft.clone(),
+            seed: 42,
+        });
+        let Event::PagePreview { r#gen, seed, frame } =
+            wait_for(&engine, 60.0, |e| matches!(e, Event::PagePreview { .. }))
+        else {
+            unreachable!()
+        };
+        assert_eq!((r#gen, seed), (3, 42));
+        assert_eq!((frame.w, frame.h, frame.rgb.len()), (360, 196, 360 * 196 * 3));
+        let colors = draft.fighters.each_ref().map(|name| files::color_of(name));
+        assert_ne!(colors[0], colors[1]);
+        let page = bf_picture::page::preview::empty_page(42, &draft.bar, colors);
+        assert!(*frame.rgb == *page.data, "the draft's page");
+        let other = bf_picture::page::preview::empty_page(42, &BarSettings::DEFAULT, colors);
+        assert!(*frame.rgb != *other.data, "another page for other settings");
+        drop(engine);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// A page is sent once drawn even when a newer request or `StopPictures` stopped it meanwhile (the desk shows it
+    /// until a newer page comes, so the Page row's preview follows a drag), but not once the engine is ending.
+    #[test]
+    fn a_stopped_page_is_still_sent() {
+        let (handle, side) = crate::seam::channel(Arc::new(|| {}));
+        let config = crate::engine::EngineConfig {
+            workers: 1,
+            paths: crate::store::Paths::under(std::path::Path::new("unused")),
+            clip: None,
+            search_limit: None,
+            search_stop: Some(200),
+        };
+        let ctx = Ctx::new(side.events.clone(), config);
+        let mut draft = posted_draft();
+        draft.game = bf_core::fightfile::Game::BarFight;
+        let page = Request {
+            r#gen: 2,
+            draft,
+            job: Job::Page { seed: 5 },
+        };
+        let stopped = || true;
+        draw(&ctx, &page, &stopped);
+        assert!(
+            matches!(handle.poll(), Some(Event::PagePreview { r#gen: 2, seed: 5, .. })),
+            "a stopped page is sent"
+        );
+        ctx.shutdown();
+        draw(&ctx, &page, &stopped);
+        assert!(handle.poll().is_none(), "nothing once the engine is ending");
     }
 }

@@ -118,6 +118,32 @@ fn the_tempo_slider_moves_in_bars() {
     assert!((harness.state().state.vm.draft.tempo_bpm() - tempo(32)).abs() < 1e-9);
 }
 
+/// A Bar Fight is never 25 bars (`Draft::game_bars`): at 25 the slider and its note read 26, the bars it is played
+/// at, and the arrows step over 25, so they never stick at 26.
+#[test]
+fn a_bar_fights_tempo_reads_the_bars_it_is_played_at() {
+    let _gpu = gpu();
+    let mut vm = matchup::vm();
+    vm.draft.game = bf_core::fightfile::Game::BarFight;
+    vm.draft.bars = 26;
+    let mut harness = showing(REF, vm, RecipeRow::Music);
+    let slider = control(&harness, "Tempo", Role::Slider);
+    assert_eq!(slider.accesskit_node().numeric_value(), Some(26.0));
+    let note = bf_app::model::bar::tempo_line(harness.state().state.vm.draft.tempo_bpm());
+    assert!(harness.query_all_by_label(&note).next().is_some(), "{note}");
+    slider.focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().log.last(), Some(&Action::SetBars(25)));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.game_bars(), 26);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().state.vm.draft.bars, 27, "on from 26");
+}
+
 #[test]
 fn a_click_on_a_chip_picks_the_corner() {
     let _gpu = gpu();

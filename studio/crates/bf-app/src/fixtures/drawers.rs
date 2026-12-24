@@ -66,6 +66,8 @@ pub fn made_for(history: &mut History, pair: [&str; 2], fight: &str, seed: u64, 
     history.set_video(
         id,
         VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: "concert_hall".to_string(),
             mood: None,
             folder: None,
@@ -138,6 +140,8 @@ pub fn rendered(vm: &mut ViewModel, pair: [&str; 2], seed: u64, made: u64, uploa
     vm.history.set_video(
         id,
         VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: "main_event".to_string(),
             mood: Some("purple".to_string()),
             folder: Some(folder.clone()),
@@ -283,7 +287,9 @@ pub fn episodes() -> (ViewModel, EpisodeIds) {
                     tempo_bpm: 120.0,
                     theme: "big_top".to_string(),
                     handicap: vec![1.0, 1.0],
+                    game: bf_core::fightfile::Game::Boxing,
                 },
+                page: None,
                 venue: "jazz_club".to_string(),
                 mood: None,
             }),

@@ -105,6 +105,14 @@ pub enum Command {
         filters: FilterSpec,
     },
     StopSearch,
+    /// The search of `draft` had checked seeds 1 to `checked` when its fight was left, and stood still; the fight is back
+    /// on the desk as generation `gen`: its list as it was, through `filters`, still at rest (`Event::Shortlist`, once).
+    KeepSearch {
+        r#gen: Gen,
+        draft: Draft,
+        filters: FilterSpec,
+        checked: u64,
+    },
     /// Show the search's results through other filters: `Event::Shortlist`.
     SetFilters {
         r#gen: Gen,
@@ -202,6 +210,14 @@ pub enum Command {
     /// arena, the Main Event in the draft's mood, and in the Main Event's other moods (US15): one
     /// `Event::ArenaPreview` each, 180 x 320.
     ArenaPreviews {
+        r#gen: Gen,
+        draft: Draft,
+        seed: u64,
+    },
+    /// Draw the page a Bar Fight of `draft`'s settings and pair is fought on with `seed`, before its first turn (design
+    /// 8.2): the page as printed, its cover in ink, each side's balls on their spots in its colour. One
+    /// `Event::PagePreview`, 360 x 196.
+    PagePreview {
         r#gen: Gen,
         draft: Draft,
         seed: u64,
@@ -366,6 +382,12 @@ pub enum Event {
         r#gen: Gen,
         venue: String,
         mood: Option<String>,
+        frame: Frame,
+    },
+    /// The page of `seed` (`Command::PagePreview`).
+    PagePreview {
+        r#gen: Gen,
+        seed: u64,
         frame: Frame,
     },
     /// A requested pair's health check found this handicap and these figures at it.

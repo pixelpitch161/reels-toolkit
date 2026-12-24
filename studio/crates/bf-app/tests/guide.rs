@@ -85,19 +85,25 @@ fn every_picture_exists() {
     }
 }
 
-/// The desk in the states the guide describes: each recipe row open, each More, the roster, the fight cards with
-/// a take, each drawer (a request open, a video to post, the queue with a stopped video).
+/// The desk in the states the guide describes: each recipe row of each game open, each More, the roster, the fight
+/// cards with a take, each drawer (a request open, a video to post, the queue with a stopped video).
 fn desk_states() -> Vec<ViewModel> {
     use bf_app::fixtures::{desk, drawers, recipe};
     let mut all = Vec::new();
-    for row in RecipeRow::ALL {
-        let mut vm = recipe::cards();
-        vm.desk.open = Some(row);
-        all.push(vm);
-        let mut vm = recipe::asked(3, 40);
-        vm.desk.open = Some(row);
-        all.push(vm);
+    for game in bf_app::model::draft::GAMES {
+        for &row in RecipeRow::rows(game) {
+            for mut vm in [recipe::cards(), recipe::asked(3, 40)] {
+                vm.draft.game = game;
+                vm.desk.open = Some(row);
+                all.push(vm);
+            }
+        }
     }
+    // a Bar Fight whose page was just changed: "Undo"
+    let mut new_page = recipe::cards();
+    new_page.draft.game = bf_core::fightfile::Game::BarFight;
+    new_page.desk.page_before = Some(new_page.draft.bar);
+    all.push(new_page);
     for row in [
         RecipeRow::Balance,
         RecipeRow::Fighters,
@@ -119,6 +125,13 @@ fn desk_states() -> Vec<ViewModel> {
     all.push(roster);
     all.push(desk::with_take());
     all.push(drawers::requests_open("Flute vs Tuba"));
+    // a request whose comments ask for a bar fight
+    let mut bar = drawers::requests_open("Flute vs Tuba");
+    let at = drawers::row_of(&bar, "Flute vs Tuba");
+    for ask in &mut bar.requests.rows[at].asks {
+        ask.said.push_str(" in a bar fight");
+    }
+    all.push(bar);
     all.push(drawers::requests_done());
     all.push(drawers::to_post().0);
     let mut queue = recipe::queue();
@@ -277,7 +290,8 @@ fn no_command_lines() {
 fn the_guide_is_short() {
     let html = page();
     let words = plain(body(&html)).split_whitespace().count();
-    assert!(words <= 1850, "{words} words");
+    // (1,850 for Boxing, and 300 for the second game's section)
+    assert!(words <= 2150, "{words} words");
 }
 
 #[test]

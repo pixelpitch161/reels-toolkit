@@ -146,6 +146,7 @@ fn list(a: &Args, ctx: &Ctx, events: &[Event], seed: u64) -> Done {
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let mut ff = load_fight(&a.fight)?;
+    crate::boxing_only(&ff, &a.fight, "moves")?;
     if let Some(effects) = &a.effects {
         ff.picture.effects = EFFECTS
             .iter()

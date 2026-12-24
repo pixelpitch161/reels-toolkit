@@ -20,10 +20,13 @@
 use std::sync::Arc;
 
 use crate::mix::{Mix, Sig};
+use crate::music::bar::BarScore;
 use crate::music::groove::Groove;
 use crate::music::signal::{MomentKind, Phase, StorySignal};
 use crate::music::{MusicCtx, MusicError, Samples};
 use crate::traits::{Bed, BedHook, Played};
+
+mod bar;
 
 /// General MIDI drum numbers a drum or percussion [`Instrument`] is struck with.
 pub const KICK: i32 = 36;
@@ -495,67 +498,106 @@ impl LayeredBed {
             if rests(layer.bus) {
                 continue;
             }
-            let lift = self.groove.map_or(0, |g| g.lift_of(layer.name));
-            let tones = if layer.kind.tonal() {
-                let (lo, hi) = (layer.range.0 + lift, layer.range.1 + lift);
-                let tones = ctx
-                    .harmony
-                    .chord_tones(lo, hi, &chord)
-                    .map_err(|e| MusicError::new("layers", e.to_string()))?;
-                if layer.kind == LayerKind::Bass {
-                    root_first(tones, &chord)
-                } else {
-                    tones
-                }
-            } else {
-                Vec::new()
-            };
+            let tones = self.tones(ctx, layer, &chord)?;
             let mut notes = Vec::new();
             if let Some(&(_, d)) = plan.layers.iter().find(|(j, _)| *j == i) {
-                let r = |salt: u64| draw(self.seed, bar, i, salt);
-                let fill = plan.fill.contains(&i);
-                notes = match self.groove.and_then(|g| g.part(layer.name)) {
-                    Some(part) => part.hits(layer.kind, d, &tones, fill, bar, &r),
-                    None => pattern(layer.kind, d, &tones, fill, &r),
-                };
+                notes = self.groove_hits(i, d, &tones, plan.fill.contains(&i), bar);
             }
             // the band hits land exactly on their sixteenth, the pattern's notes with the groove's feel
             let played = notes.len();
             for &(_, s) in plan.hits.iter().filter(|(j, _)| *j == i) {
                 notes.extend(band_hit(layer.kind, &tones, s));
             }
-            let gain = layer.gain * self.groove.map_or(1.0, |g| g.bus_gain(layer.bus));
             for (n, h) in notes.into_iter().enumerate() {
-                let (mut t, mut vel) = (t0 + h.s16 * grid.s16, h.vel);
-                if let Some(g) = self.groove.filter(|_| n < played) {
-                    let jitter = |salt: u64| 2.0 * draw(self.seed, bar, i, salt + 2 * n as u64) - 1.0;
-                    t = t0 + g.swung(h.s16) * grid.s16 + jitter(10_000) * g.push_ms / 1000.0;
-                    vel = (vel * (1.0 + jitter(10_001) * g.vel_spread)).clamp(0.0, 1.0);
-                    t = t.max(0.0);
-                }
-                let (mut midi, mut dur) = (h.midi, h.len * grid.s16);
-                if let Some(ko) = stop {
-                    // nothing at the K.O., and no note so close before it that it would be under a sample long
-                    // (a filter on an empty note panics; found on dark_disco's strings, sound upgrade)
-                    if t >= ko || (ko - t) * crate::SRF < 1.0 {
-                        continue;
-                    }
-                    dur = dur.min(ko - t);
-                    let sink = (t - (ko - grid.beat)) / grid.beat;
-                    if sink > 0.0 {
-                        if layer.kind.tonal() {
-                            midi -= (sink * 7.0).round() as i32;
-                        }
-                        vel *= 1.0 - 0.5 * sink;
-                    }
-                }
-                let x = layer.inst.strike(ctx, midi, dur, vel)?;
-                mix.place(layer.bus, &Sig::Mono(x), t, gain, layer.pan);
+                let (t, vel) = if n < played {
+                    self.felt(ctx, t0, bar, i, n, &h)
+                } else {
+                    (t0 + h.s16 * grid.s16, h.vel)
+                };
+                self.play_note(ctx, mix, i, (t, h.midi, h.len * grid.s16, vel), stop)?;
             }
         }
         if section == Section::Fight {
             self.kicks(ctx, mix, t0, &chord, stop)?;
         }
+        Ok(())
+    }
+
+    /// The chord tones `layer` plays `chord` with in its range (moved by the groove's lift), lowest first and a bass's
+    /// root first; none for a kit or percussion.
+    fn tones(&self, ctx: &MusicCtx, layer: &Layer, chord: &str) -> Result<Vec<i32>, MusicError> {
+        if !layer.kind.tonal() {
+            return Ok(Vec::new());
+        }
+        let lift = self.groove.map_or(0, |g| g.lift_of(layer.name));
+        let (lo, hi) = (layer.range.0 + lift, layer.range.1 + lift);
+        let tones = ctx
+            .harmony
+            .chord_tones(lo, hi, chord)
+            .map_err(|e| MusicError::new("layers", e.to_string()))?;
+        Ok(if layer.kind == LayerKind::Bass {
+            root_first(tones, chord)
+        } else {
+            tones
+        })
+    }
+
+    /// Layer `i`'s pattern in bar `bar` at density `d` over `tones`, with its fill when `fill`: the theme's groove's
+    /// part where the bed has one, else the shared [`pattern`].
+    fn groove_hits(&self, i: usize, d: u8, tones: &[i32], fill: bool, bar: usize) -> Vec<Hit> {
+        let layer = &self.layers[i];
+        let r = |salt: u64| draw(self.seed, bar, i, salt);
+        match self.groove.and_then(|g| g.part(layer.name)) {
+            Some(part) => part.hits(layer.kind, d, tones, fill, bar, &r),
+            None => pattern(layer.kind, d, tones, fill, &r),
+        }
+    }
+
+    /// When the `n`th note `h` of layer `i`'s pattern in bar `bar` (from `t0`) sounds and how hard: on its sixteenth,
+    /// or with the groove's swing, push and spread where the bed has one.
+    fn felt(&self, ctx: &MusicCtx, t0: f64, bar: usize, i: usize, n: usize, h: &Hit) -> (f64, f64) {
+        let s16 = ctx.show.grid.s16;
+        let (mut t, mut vel) = (t0 + h.s16 * s16, h.vel);
+        if let Some(g) = self.groove {
+            let jitter = |salt: u64| 2.0 * draw(self.seed, bar, i, salt + 2 * n as u64) - 1.0;
+            t = t0 + g.swung(h.s16) * s16 + jitter(10_000) * g.push_ms / 1000.0;
+            vel = (vel * (1.0 + jitter(10_001) * g.vel_spread)).clamp(0.0, 1.0);
+            t = t.max(0.0);
+        }
+        (t, vel)
+    }
+
+    /// Layer `i` strikes `(t, midi, dur, vel)` (seconds, note, seconds, velocity) into `mix`. With a K.O. at `stop`:
+    /// nothing at or after it, and the last beat before it sinks in pitch (a tonal layer) and in level.
+    fn play_note(
+        &self,
+        ctx: &MusicCtx,
+        mix: &mut Mix,
+        i: usize,
+        note: (f64, i32, f64, f64),
+        stop: Option<f64>,
+    ) -> Played {
+        let layer = &self.layers[i];
+        let beat = ctx.show.grid.beat;
+        let (t, mut midi, mut dur, mut vel) = note;
+        if let Some(ko) = stop {
+            // nothing at the K.O., and no note so close before it that it would be under a sample long
+            // (a filter on an empty note panics; found on dark_disco's strings, sound upgrade)
+            if t >= ko || (ko - t) * crate::SRF < 1.0 {
+                return Ok(());
+            }
+            dur = dur.min(ko - t);
+            let sink = (t - (ko - beat)) / beat;
+            if sink > 0.0 {
+                if layer.kind.tonal() {
+                    midi -= (sink * 7.0).round() as i32;
+                }
+                vel *= 1.0 - 0.5 * sink;
+            }
+        }
+        let gain = layer.gain * self.groove.map_or(1.0, |g| g.bus_gain(layer.bus));
+        let x = layer.inst.strike(ctx, midi, dur, vel)?;
+        mix.place(layer.bus, &Sig::Mono(x), t, gain, layer.pan);
         Ok(())
     }
 
@@ -728,6 +770,15 @@ impl Bed for LayeredBed {
         self.classic.last_bars(ctx, mix)?;
         let grid = &ctx.show.grid;
         self.play_bar(ctx, mix, Section::Build, grid.n_bars.saturating_sub(1), Some(grid.dur))
+    }
+    fn drummer(&self, ctx: &MusicCtx) -> Result<Vec<Vec<f64>>, MusicError> {
+        self.kick_and_snare(ctx)
+    }
+    fn rising(&self, ctx: &MusicCtx, t: f64, dur: f64) -> Result<Vec<Vec<f64>>, MusicError> {
+        self.three_rising(ctx, t, dur)
+    }
+    fn play_bar_fight(&self, ctx: &MusicCtx, mix: &mut Mix, score: &BarScore) -> Played {
+        self.play_match(ctx, mix, score)
     }
 }
 

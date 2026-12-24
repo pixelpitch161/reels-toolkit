@@ -88,6 +88,12 @@ fn share(r: f64) -> f64 {
     }
 }
 
+/// The share of tune notes that may carry a showy way in a Bar Fight at ramp `r`: a quarter from the first turn on,
+/// so the instruments show what they can before anybody scrolls on, up to seven in ten in the last ones.
+fn bold_share(r: f64) -> f64 {
+    0.25 + 0.45 * r
+}
+
 /// Whether a played note stands out: a special technique, a slide of its pitch, a wah.
 pub fn showy(play: &Play) -> bool {
     use Technique::{
@@ -218,11 +224,24 @@ struct Stage<'a> {
     turn: usize,
     /// The fighter's "Backing hits" tuning, in dB around the backing level.
     hits_db: f64,
+    /// It plays a Bar Fight's turns ([`Take::bold`]).
+    bold: bool,
 }
 
 impl Stage<'_> {
     fn level(&self, s: i64) -> usize {
-        (((self.ramp)(s) * 3.0) as usize).min(2)
+        let r = (self.ramp)(s);
+        if self.bold {
+            // the middle level's techniques from the start, all of them in the second half
+            return if r < 0.5 { 1 } else { 2 };
+        }
+        ((r * 3.0) as usize).min(2)
+    }
+
+    /// The share of tune notes that may carry a showy way at sixteenth `s`.
+    fn share(&self, s: i64) -> f64 {
+        let r = (self.ramp)(s);
+        if self.bold { bold_share(r) } else { share(r) }
     }
 
     /// The sheet's ways the ramp has reached at level `lvl`, the latest level's first.
@@ -458,8 +477,10 @@ impl Stage<'_> {
                 continue;
             }
             let s = notes[i].s;
-            credit = (credit + share((self.ramp)(s))).min(1.5);
-            if i > 0 && notes[i - 1].showy() {
+            let share = self.share(s);
+            credit = (credit + share).min(1.5);
+            // (never two in a row, but where more than every other note is to be one)
+            if i > 0 && notes[i - 1].showy() && share <= 0.5 {
                 continue;
             }
             let uses = self.uses(self.level(s));
@@ -663,6 +684,23 @@ impl Stage<'_> {
                             over: dur * 0.4,
                         });
                     }
+                    Way::Slide(cents) => {
+                        play.bend = Some(Bend {
+                            cents,
+                            at: 0.0,
+                            over: dur,
+                        });
+                    }
+                    Way::Hairpin(from, to) => play.swell = Some(Swell { from, to, over: dur }),
+                    Way::Plunger(from, to) => {
+                        play.mute = Mute::Plunger;
+                        play.expression = Some(Swell {
+                            from,
+                            to,
+                            over: dur * 0.8,
+                        });
+                    }
+                    Way::Wobble(cents, hz) => play.vibrato = Some(Vibrato { cents, hz, wait: 0.0 }),
                     Way::BendUp(cents) => {
                         // the string is plucked under the note and pushed up to it
                         play.midi -= cents / 100.0;
@@ -1109,6 +1147,9 @@ pub struct Take {
     pub showy: i32,
     /// The fighter's "Backing hits" tuning: its backing hits' level in dB around the backing level.
     pub hits_db: f64,
+    /// It plays a Bar Fight: a side has few bars to show itself, so its techniques come in from the first turn on and
+    /// more of its notes carry one.
+    pub bold: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1145,6 +1186,7 @@ pub fn perform(
         usual: map.usual(k),
         turn: (take.seed % 97) as usize + k,
         hits_db: take.hits_db,
+        bold: take.bold,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);
@@ -1166,7 +1208,75 @@ pub fn perform(
 
 /// A victory solo as played: `notes` (from [`super::writer::write_solo`]) at the heavy end of the ramp.
 pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock) -> Vec<WrittenNote> {
-    let mut work: Vec<Work> = notes.iter().map(|n| Work::of(n, clock, Some(NoteKind::Solo))).collect();
+    perform_alone(notes, sheet, guide, clock, 1.0, Some(NoteKind::Solo))
+}
+
+/// A note whose way of playing is told: a Bar Fight's flights and strikes, which show a shot and not a tune.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    /// When it starts and how long it is, seconds.
+    pub t: f64,
+    pub dur: f64,
+    pub midi: i32,
+    /// The ways it is played.
+    pub ways: Vec<Way>,
+    /// Slurred on from the note before.
+    pub slur: bool,
+    /// The notes struck with it, under it.
+    pub with: Vec<i32>,
+    /// It is a blow: as hard as the instrument goes.
+    pub hard: bool,
+    /// Its level over what the performer gives it, dB.
+    pub db: f64,
+    /// Where it lies beside its side's place in the stereo, -1 to 1.
+    pub pan: f64,
+}
+
+impl Told {
+    /// The note `midi` at `t` for `dur` seconds, played plainly.
+    pub fn plain(t: f64, dur: f64, midi: i32) -> Told {
+        Told {
+            t,
+            dur,
+            midi,
+            ways: Vec::new(),
+            slur: false,
+            with: Vec::new(),
+            hard: false,
+            db: 0.0,
+            pan: 0.0,
+        }
+    }
+}
+
+/// `notes` (in time order) as the instrument of `sheet` plays them, each with its place in the stereo beside its
+/// side's. A way the instrument does not have is the caller's mistake: it is played as the voice takes it.
+pub fn perform_told(notes: &[Told], sheet: &Idiom, guide: &Guide, clock: &Clock) -> Vec<(WrittenNote, f64)> {
+    let work: Vec<Work> = notes
+        .iter()
+        .map(|n| Work {
+            s: 0,
+            // (a length only tells the performer how much air to leave after a note)
+            len: ((n.dur / clock.s16).round() as i64).max(1),
+            t: n.t,
+            end: n.t + n.dur,
+            midi: n.midi,
+            src: if n.with.is_empty() { Kind::Tune } else { Kind::Chord },
+            kind: if n.hard { NoteKind::Heavy } else { NoteKind::Tune },
+            hit: None,
+            damage: 0.0,
+            first: false,
+            last: false,
+            peak: false,
+            grace: None,
+            with: n.with.clone(),
+            ways: n.ways.clone(),
+            slur: n.slur,
+            accent: None,
+            vel: None,
+            tap: false,
+        })
+        .collect();
     let stage = Stage {
         sheet,
         guide,
@@ -1176,6 +1286,43 @@ pub fn perform_solo(notes: &[Note], sheet: &Idiom, guide: &Guide, clock: &Clock)
         usual: 1.0,
         turn: 0,
         hits_db: 0.0,
+        bold: false,
+    };
+    // a chord's or a tremolo's notes, and a flam's grace a moment before its beat, are their note's
+    let of = |t: f64| notes.iter().rev().find(|n| n.t <= t + 0.04).or(notes.first());
+    stage
+        .render(&work)
+        .into_iter()
+        .map(|mut n| {
+            let told = of(n.t);
+            n.db += told.map_or(0.0, |told| told.db);
+            let pan = told.map_or(0.0, |told| told.pan);
+            (n, pan)
+        })
+        .collect()
+}
+
+/// `notes` as played on their own, with no fight around them (a solo, Bar Fight's opening), at point `ramp` of the
+/// technique ramp; every note of kind `kind`, else of its written kind.
+pub fn perform_alone(
+    notes: &[Note],
+    sheet: &Idiom,
+    guide: &Guide,
+    clock: &Clock,
+    ramp: f64,
+    kind: Option<NoteKind>,
+) -> Vec<WrittenNote> {
+    let mut work: Vec<Work> = notes.iter().map(|n| Work::of(n, clock, kind)).collect();
+    let stage = Stage {
+        sheet,
+        guide,
+        clock,
+        ramp: &|_| ramp,
+        phrase: &|_| None,
+        usual: 1.0,
+        turn: 0,
+        hits_db: 0.0,
+        bold: false,
     };
     stage.plain_ways(&mut work);
     stage.showy_ways(&mut work);

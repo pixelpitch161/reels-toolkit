@@ -247,6 +247,9 @@ pub struct Picture {
     /// The lens's sharp zone of each frame when the focus was widened ([`Picture::widen_focus`]); empty: the
     /// kit's [`SHARP`] on every frame.
     sharp: Vec<f64>,
+    /// Whether frames get the kit's depth-of-field blur: [`LENS_BLUR`], unless [`Picture::draw_lens_blur`] asked for
+    /// it.
+    blur: bool,
 }
 
 /// The lens's sharp zone (`sharp` of `reelkit.lens.coc_map`): the part of the depth around the focus that is not
@@ -256,7 +259,7 @@ pub const SHARP: f64 = 0.17;
 /// Whether frames get the kit's depth-of-field blur ([`crate::lens`]). Off since 2026-12-17: the owner chose to
 /// drop it ("Drop the blur"), as it softened only the front row of the crowd (about 1.5 % of the picture) and was
 /// close to half of every frame's drawing time. Off, every frame is sharp edge to edge, the focus check always
-/// passes and [`Picture::widen_focus`] has nothing to do.
+/// passes and [`Picture::widen_focus`] has nothing to do. [`Picture::draw_lens_blur`] turns it on for one picture.
 pub const LENS_BLUR: bool = false;
 
 /// `owner(e)`: the side an event belongs to (its attacker, user or owner), or `None`.
@@ -729,6 +732,7 @@ impl Picture {
             p,
             card,
             sharp: Vec::new(),
+            blur: LENS_BLUR,
         })
     }
 

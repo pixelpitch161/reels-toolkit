@@ -22,10 +22,14 @@ fn screens() -> Vec<(String, ViewModel, &'static [&'static str], bool)> {
     let mut none = desk::with_take();
     none.desk.open = None;
     all.push(("desk".to_string(), none, &["Add to queue"][..], false));
-    for row in RecipeRow::ALL {
-        let mut vm = desk::with_take();
-        vm.desk.open = Some(row);
-        all.push((format!("desk, {} open", row.name()), vm, &["Add to queue"][..], false));
+    for game in bf_app::model::draft::GAMES {
+        for &row in RecipeRow::rows(game) {
+            let mut vm = desk::with_take();
+            vm.draft.game = game;
+            vm.desk.open = Some(row);
+            let name = format!("desk ({}), {} open", bf_app::model::draft::game_name(game), row.name());
+            all.push((name, vm, &["Add to queue"][..], false));
+        }
     }
     let mut more = desk::with_take();
     more.desk.right = bf_app::model::desk::RightPanel::More(RecipeRow::Balance);
@@ -33,7 +37,7 @@ fn screens() -> Vec<(String, ViewModel, &'static [&'static str], bool)> {
     all.push((
         "Requests".to_string(),
         drawers::requests_open("Flute vs Tuba"),
-        &["Make this video"][..],
+        &["Make this fight"][..],
         true,
     ));
     all.push(("To post".to_string(), drawers::to_post().0, &[][..], true));

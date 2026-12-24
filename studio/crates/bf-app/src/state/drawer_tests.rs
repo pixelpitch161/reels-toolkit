@@ -252,10 +252,10 @@ fn post_replies_name_each_handle() {
     assert_eq!(
         replies(&vm, ids.tuba_euphonium),
         [(
-            "@sample_licorice your Alto Sax vs Clarinet fight is up!".to_string(),
+            "@sample_licorice your Tuba vs Euphonium fight is up!".to_string(),
             Some("IG".to_string())
         )],
-        "a New request's fight; a handle without its @"
+        "a New request's fight, by its video's names; a handle without its @"
     );
 }
 
@@ -426,4 +426,81 @@ fn episodes_filters_close_a_hidden_selection() {
     assert_eq!(s.vm.episodes.selected, None);
     s.dispatch(Action::EpisodeSearch("2207".to_string()));
     assert_eq!(s.vm.episodes.search, "2207");
+}
+
+#[test]
+fn episodes_filter_by_game() {
+    use crate::model::episodes::{EpisodeFilter, EpisodeKey, episodes, listed};
+    let (mut vm, ids) = drawers::episodes();
+    // Tuba vs Euphonium was made as a Bar Fight, and so was the Oboe vs Bassoon folder the history has no row for.
+    let row = vm
+        .history
+        .fights
+        .iter_mut()
+        .find(|f| f.id == ids.tuba_euphonium)
+        .unwrap();
+    row.video.as_mut().unwrap().game = Game::BarFight;
+    let oboe = vm
+        .library
+        .entries
+        .iter_mut()
+        .find(|e| e.title == "Oboe vs Bassoon")
+        .unwrap();
+    oboe.fight.as_mut().unwrap().details.game = Game::BarFight;
+    let oboe = EpisodeKey::Folder(oboe.folder.clone());
+    let rows = episodes(&vm.history, &vm.library.entries);
+    let game_of = |key: &EpisodeKey| rows.iter().find(|r| &r.key() == key).unwrap().game;
+    assert_eq!(game_of(&EpisodeKey::Fight(ids.tuba_euphonium)), Game::BarFight);
+    assert_eq!(game_of(&oboe), Game::BarFight, "a folder's game is its fight file's");
+    assert_eq!(
+        game_of(&EpisodeKey::Fight(ids.flute_tuba)),
+        Game::Boxing,
+        "a video that names none is boxing"
+    );
+    let keys_in = |game: Option<Game>| -> Vec<EpisodeKey> {
+        let shown = listed(&rows, EpisodeFilter::All, game, "", &vm.history, drawers::NOW);
+        shown.iter().map(|r| r.key()).collect()
+    };
+    assert_eq!(
+        keys_in(Some(Game::BarFight)),
+        [EpisodeKey::Fight(ids.tuba_euphonium), oboe.clone()]
+    );
+    assert_eq!(keys_in(Some(Game::Boxing)).len(), rows.len() - 2);
+    assert_eq!(keys_in(None).len(), rows.len());
+    let not_uploaded = listed(
+        &rows,
+        EpisodeFilter::NotUploaded,
+        Some(Game::Boxing),
+        "",
+        &vm.history,
+        drawers::NOW,
+    );
+    let not_uploaded: Vec<_> = not_uploaded.iter().map(|r| r.key()).collect();
+    assert_eq!(
+        not_uploaded,
+        [EpisodeKey::Fight(ids.flute_tuba)],
+        "with the other chips"
+    );
+    // The chips: a selection they hide closes; both games again lists every row.
+    let mut s = AppState::showing(vm);
+    s.set_clock(crate::state::requests::Clock::new(|| drawers::NOW));
+    s.dispatch(Action::SelectEpisode(EpisodeKey::Fight(ids.tuba_euphonium)));
+    s.dispatch(Action::FilterEpisodeGame(Some(Game::BarFight)));
+    assert_eq!(
+        (s.vm.episodes.game, s.vm.episodes.selected.clone()),
+        (Some(Game::BarFight), Some(EpisodeKey::Fight(ids.tuba_euphonium)))
+    );
+    s.dispatch(Action::FilterEpisodeGame(Some(Game::Boxing)));
+    assert_eq!(s.vm.episodes.selected, None);
+    s.dispatch(Action::FilterEpisodeGame(None));
+    assert_eq!(s.vm.episodes.game, None);
+    // Rematch makes the same pair in the same game.
+    s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(ids.tuba_euphonium)));
+    assert_eq!(s.vm.draft.fighters, ["TUBA".to_string(), "EUPHONIUM".to_string()]);
+    assert_eq!(
+        (s.vm.draft.game, s.vm.draft.bar),
+        (Game::BarFight, BarSettings::DEFAULT)
+    );
+    s.dispatch(Action::RematchEpisode(EpisodeKey::Fight(ids.flute_tuba)));
+    assert_eq!(s.vm.draft.game, Game::Boxing);
 }

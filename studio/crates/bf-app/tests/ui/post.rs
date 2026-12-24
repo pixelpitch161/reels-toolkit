@@ -176,7 +176,7 @@ fn replies_name_each_handle() {
     // the next request and N
     assert!(has(&harness, "Next request:"));
     assert!(
-        has(&harness, "Flute vs French Horn"),
+        has(&harness, "Flute vs French horn"),
         "the first open request that is not Can't make"
     );
     harness.get_by_label("Start it").click();

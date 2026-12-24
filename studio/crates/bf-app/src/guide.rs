@@ -218,6 +218,8 @@ impl Pictures {
                 theme: draft.theme.clone(),
                 bars: draft.bars,
                 rematch: false,
+                game: draft.game,
+                bar: draft.bar,
             },
             uneven: None,
             stage: Stage::OnWall,

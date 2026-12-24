@@ -42,10 +42,59 @@ pub struct PartAt<'a> {
     pub alpha: f64,
 }
 
+/// Where a shard's flight stops: the height it lands on and the walls it bounces off ([`shards_with`]). Boxing's are
+/// the canvas and the ropes ([`RingBounds`]); the Boxing look kit gives a game's own ground and walls.
+pub(crate) trait Bounds {
+    /// The height a part at `p` (moved there this step from `was`) lands on, if it is below it there: its height is
+    /// set to it and it bounces (`v[1] = -0.3 v[1]`, `v[0]` and `v[2]` x 0.7, its spin x 0.6).
+    fn land(&self, was: &V3, p: &V3) -> Option<f64>;
+    /// Where a part at `p` (moved there this step from `was`) is held on axis `ax` (0: x, 2: z), if it is past a
+    /// wall there: it is put there and bounces (`v[ax] = -0.4 v[ax]`).
+    fn wall(&self, ax: usize, was: &V3, p: &V3) -> Option<f64>;
+}
+
+/// Boxing's bounds: the canvas at 0.02 and the ropes at `A - 0.05` on both axes, the comparisons as `_shards` has
+/// them (`p[1] < 0.02`, `abs(p[ax]) > wall`).
+pub(crate) struct RingBounds {
+    wall: f64,
+}
+
+impl RingBounds {
+    /// The ring's: the ropes at `A - 0.05`.
+    pub(crate) fn new() -> RingBounds {
+        RingBounds { wall: A - 0.05 }
+    }
+}
+
+impl Bounds for RingBounds {
+    fn land(&self, _was: &V3, p: &V3) -> Option<f64> {
+        (p[1] < 0.02).then_some(0.02)
+    }
+    fn wall(&self, ax: usize, _was: &V3, p: &V3) -> Option<f64> {
+        let wall = self.wall;
+        (p[ax].abs() > wall).then(|| wall.copysign(p[ax]))
+    }
+}
+
 /// `_shards()`: the parts (24 glass shards, then the loser's look's kinds) drawn from
 /// `np.random.default_rng(shard_seed)`, and each part's flight integrated at 120 Hz over 7 s of particle time
-/// (gravity, the canvas's bounce, friction, the ropes as soft walls): `traj[j][i] = (x, y, z, rot)`.
+/// (gravity, the canvas's bounce, friction, the ropes as soft walls): `traj[j][i] = (x, y, z, rot)`. Boxing's flight
+/// from `p0` at the ball's height `R`, in the ring ([`RingBounds`]): [`shards_with`].
 pub(super) fn shards(shard_seed: u64, p0: [f64; 2], look_kinds: &[String]) -> (Vec<Part>, Vec<Vec<[f64; 4]>>) {
+    shards_with(shard_seed, [p0[0], R, p0[1]], look_kinds, &RingBounds::new())
+}
+
+/// The shatter's parts and flight of `_shards()` from any point and in any bounds: the parts drawn from
+/// `Generator::new(shard_seed)` round `p0` (x, height, z: Boxing's `[p0[0], R, p0[1]]`), each part's flight
+/// integrated at 120 Hz over 7 s of particle time under gravity, landing and bouncing where `bounds` says
+/// ([`Bounds::land`]) and held by its walls ([`Bounds::wall`]). Lifted from `_shards()` so the Boxing look kit's
+/// shatter (`boxlook::Shatter`) flies as Boxing's does: with [`RingBounds`] it is Boxing's flight to the bit.
+pub(crate) fn shards_with(
+    shard_seed: u64,
+    p0: V3,
+    look_kinds: &[String],
+    bounds: &dyn Bounds,
+) -> (Vec<Part>, Vec<Vec<[f64; 4]>>) {
     let mut rng = Generator::new(shard_seed);
     let kinds = std::iter::repeat_n("glass", 24).chain(look_kinds.iter().map(String::as_str));
     let mut parts = Vec::new();
@@ -59,7 +108,7 @@ pub(super) fn shards(shard_seed: u64, p0: [f64; 2], look_kinds: &[String]) -> (V
         // p = np.array([p0[0], R, p0[1]], float) + rng.normal(0, 0.12, 3) * [1, 0.6, 1]
         let mut jit = [0.0; 3];
         rng.fill_normal(0.0, 0.12, &mut jit);
-        let p = [p0[0] + jit[0] * 1.0, R + jit[1] * 0.6, p0[1] + jit[2] * 1.0];
+        let p = [p0[0] + jit[0] * 1.0, p0[1] + jit[1] * 0.6, p0[2] + jit[2] * 1.0];
         // v = np.array([sp * math.cos(a), rng.uniform(1.5, 3.8), sp * math.sin(a)])
         let vx = sp * dmath::cos(a);
         let vy = rng.uniform(1.5, 3.8);
@@ -80,7 +129,6 @@ pub(super) fn shards(shard_seed: u64, p0: [f64; 2], look_kinds: &[String]) -> (V
     }
     let dt = 1.0 / 120.0;
     let n = (7.0 / dt) as usize + 1;
-    let wall = A - 0.05;
     let traj = parts
         .iter()
         .map(|q| {
@@ -88,21 +136,22 @@ pub(super) fn shards(shard_seed: u64, p0: [f64; 2], look_kinds: &[String]) -> (V
             let mut out = Vec::with_capacity(n);
             for _ in 0..n {
                 out.push([p[0], p[1], p[2], rot]);
+                let was = p;
                 v[1] -= 9.0 * dt;
                 for c in 0..3 {
                     p[c] += v[c] * dt;
                 }
                 rot += w * dt;
-                if p[1] < 0.02 {
-                    p[1] = 0.02;
+                if let Some(ground) = bounds.land(&was, &p) {
+                    p[1] = ground;
                     v[1] = -v[1] * 0.3;
                     v[0] *= 0.7;
                     v[2] *= 0.7;
                     w *= 0.6;
                 }
                 for ax in [0, 2] {
-                    if p[ax].abs() > wall {
-                        p[ax] = wall.copysign(p[ax]);
+                    if let Some(at) = bounds.wall(ax, &was, &p) {
+                        p[ax] = at;
                         v[ax] = -v[ax] * 0.4;
                     }
                 }
@@ -176,39 +225,46 @@ impl PictureCtx {
                 self.looks[self.lose].draw_shard(self, arr, cam, part.kind, part.p, part.rot, part.size, part.curl);
                 continue;
             }
-            let d = [dmath::cos(part.rot), dmath::sin(part.rot)];
-            let nn = [-d[1], d[0]];
-            let size = part.size;
-            // tri = [c + d * size, c - d * size * 0.6 + nn * size * 0.7, c - d * size * 0.5 - nn * size * 0.6]
-            let tri = [
-                [sx + d[0] * size, sz + d[1] * size],
-                [
-                    sx - d[0] * size * 0.6 + nn[0] * size * 0.7,
-                    sz - d[1] * size * 0.6 + nn[1] * size * 0.7,
-                ],
-                [
-                    sx - d[0] * size * 0.5 - nn[0] * size * 0.6,
-                    sz - d[1] * size * 0.5 - nn[1] * size * 0.6,
-                ],
-            ];
+            let tri = shard_tri(sx, sz, part.rot, part.size);
             let world: Vec<V3> = tri.iter().map(|q| scene::to_world(q[0], q[1], part.p[1])).collect();
             let sp = screen(cam, &world);
-            layer_blend(
-                arr,
-                std::slice::from_ref(&sp),
-                col.map(|c| c * 0.35 + 170.0),
-                0.85,
-                None,
-            );
-            // for (xq, yq) in sp.astype(int): arr[yq, xq] = COL[LOSE] * 0.6 + 100
-            for &(x, y) in &sp {
-                let (xq, yq) = (np::f64_to_i64(x), np::f64_to_i64(y));
-                if 0 <= xq && xq < W as i64 && 0 <= yq && yq < H as i64 {
-                    let px = arr.px_mut(xq as usize, yq as usize);
-                    for c in 0..3 {
-                        px[c] = (col[c] * 0.6 + 100.0) as f32;
-                    }
-                }
+            glass_shard(arr, &sp, col);
+        }
+    }
+}
+
+/// A glass shard's triangle in its own plane round centre (`sx`, `sz`), turned `rot`, `size` long: the triangle of
+/// [`PictureCtx::draw_shards`], lifted so the Boxing look kit's shatter has the same shape.
+pub(crate) fn shard_tri(sx: f64, sz: f64, rot: f64, size: f64) -> [[f64; 2]; 3] {
+    let d = [dmath::cos(rot), dmath::sin(rot)];
+    let nn = [-d[1], d[0]];
+    // tri = [c + d * size, c - d * size * 0.6 + nn * size * 0.7, c - d * size * 0.5 - nn * size * 0.6]
+    [
+        [sx + d[0] * size, sz + d[1] * size],
+        [
+            sx - d[0] * size * 0.6 + nn[0] * size * 0.7,
+            sz - d[1] * size * 0.6 + nn[1] * size * 0.7,
+        ],
+        [
+            sx - d[0] * size * 0.5 - nn[0] * size * 0.6,
+            sz - d[1] * size * 0.5 - nn[1] * size * 0.6,
+        ],
+    ]
+}
+
+/// One glass shard of the shatter on the picture, from its corners on the screen `sp` (`screen(cam, tri)`): the
+/// triangle laid over at 0.85 in the ball's colour lightened (`col * 0.35 + 170`), then each corner's pixel set to
+/// `col * 0.6 + 100`. The glass triangle of [`PictureCtx::draw_shards`], lifted so the Boxing look kit draws its
+/// shards the same.
+pub(crate) fn glass_shard(arr: &mut Img<f32>, sp: &[(f64, f64)], col: V3) {
+    layer_blend(arr, &[sp.to_vec()], col.map(|c| c * 0.35 + 170.0), 0.85, None);
+    // for (xq, yq) in sp.astype(int): arr[yq, xq] = COL[LOSE] * 0.6 + 100
+    for &(x, y) in sp {
+        let (xq, yq) = (np::f64_to_i64(x), np::f64_to_i64(y));
+        if 0 <= xq && xq < W as i64 && 0 <= yq && yq < H as i64 {
+            let px = arr.px_mut(xq as usize, yq as usize);
+            for c in 0..3 {
+                px[c] = (col[c] * 0.6 + 100.0) as f32;
             }
         }
     }

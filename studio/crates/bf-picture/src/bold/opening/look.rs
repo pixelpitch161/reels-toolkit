@@ -174,8 +174,9 @@ fn heart<S: Surface + ?Sized>(s: &mut S, x: i32, y: i32, col: V3, a: f64) {
 
 /// The requester's comment as a chat comment with its centre at `c`, in `a`: a dark card, an avatar with the
 /// handle's first letter in the colour of the requester's pick, the handle, a heart with how many asked, the
-/// comment, and the pick on a pill in its fighter's colour. Its box, or `None` without a requester.
-pub(super) fn chat_card<S: Surface + ?Sized>(s: &mut S, fx: &OpeningFx, c: (i32, i32), a: f64) -> Option<[i32; 4]> {
+/// comment, and the pick on a pill in its fighter's colour. Its box, or `None` without a requester. (Bar Fight's
+/// line-up card pins it too.)
+pub(crate) fn chat_card<S: Surface + ?Sized>(s: &mut S, fx: &OpeningFx, c: (i32, i32), a: f64) -> Option<[i32; 4]> {
     let handle = fx.handle()?;
     let ch = Chat::of(fx)?;
     let (x0, y0) = (c.0 - ch.w / 2, c.1 - ch.h / 2);

@@ -59,6 +59,7 @@ use crate::ring::state::BallState;
 use crate::ring::{PictureCtx, owner};
 use crate::scene::{self, R_BALL as R};
 use crate::ui::hud::Hud;
+use crate::ui::{DrawLog, Kind};
 
 use super::shared::HitSize;
 
@@ -779,7 +780,7 @@ impl HitFx {
 /// Text in the game's 5 x 7 font, `scale` pixels to a font pixel, centred on `cx` with its top at `top`, with a
 /// dark outline `o` pixels wide; returns its box with the outline.
 #[allow(clippy::too_many_arguments)]
-fn text<S: px::Surface + ?Sized>(
+pub(crate) fn text<S: px::Surface + ?Sized>(
     img: &mut S,
     s: &str,
     cx: f64,
@@ -794,7 +795,7 @@ fn text<S: px::Surface + ?Sized>(
 
 /// [`text`] with one more edge of `outer` round the outline (HC2).
 #[allow(clippy::too_many_arguments)]
-fn text_ex<S: px::Surface + ?Sized>(
+pub(crate) fn text_ex<S: px::Surface + ?Sized>(
     img: &mut S,
     s: &str,
     cx: f64,
@@ -849,10 +850,38 @@ fn text_ex<S: px::Surface + ?Sized>(
 }
 
 /// A text's width and height with its outline, without drawing it.
-fn text_size(s: &str, scale: u32) -> (f64, f64) {
+pub(crate) fn text_size(s: &str, scale: u32) -> (f64, f64) {
     let m = font::text_mask(s, scale);
     let o = (f64::from(scale) * 0.6).round().max(1.0);
     (m.w as f64 + 2.0 * o, m.h as f64 + 2.0 * o)
+}
+
+/// A Bar Fight damage number in the hit impact look (HC2): `-value` in white digits, red for friendly fire, with an
+/// edge in the hitter's colour (a bright colour darkened so the digits stand off it) and a dark line outside it, at
+/// three font pixels a pixel times `size_x` (the number size slider, in whole font pixels as [`sized`] makes them),
+/// centred on `x` with its top at `y` (the top of its digits). Filed in `log` as a label, as the words on the page's
+/// screen are; returns its box, edges and all.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_number<S: px::Surface + ?Sized>(
+    img: &mut S,
+    log: &mut DrawLog,
+    x: f64,
+    y: f64,
+    value: i64,
+    hitter: [u8; 3],
+    size_x: f64,
+    friendly: bool,
+) -> (f64, f64, f64, f64) {
+    let digits = format!("-{value}");
+    let c = hitter.map(f64::from);
+    let l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let edge = if l > 150.0 { c.map(|v| v * 150.0 / l) } else { c };
+    let fill = if friendly { RED } else { WHITE };
+    let (x0, y0, x1, y1) = text_ex(img, &digits, x, y, sized(3, size_x), fill, edge, Some(INK), 1.0);
+    // the dark line outside reaches a pixel past the edge
+    let b = (x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0);
+    log.note(b.0 as i32, b.1 as i32, b.2 as i32, b.3 as i32, Kind::Label, &digits);
+    b
 }
 
 fn overlaps(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {

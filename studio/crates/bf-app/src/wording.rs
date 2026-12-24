@@ -1,5 +1,10 @@
 //! Shared text formatters, so every screen writes names, counts and numbers the same way.
 
+use bf_core::fightfile::Game;
+
+use crate::model::draft::game_name;
+use crate::model::roster::RosterEntry;
+
 /// What the preview says when the PC has no sound output that works, or the one it had was lost: the transport, the
 /// status bar and `open_audio` all use it.
 pub const NO_DEVICE: &str = "No sound device was found, so the preview is silent.";
@@ -12,6 +17,32 @@ pub fn display_name(roster_name: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
+}
+
+/// A pair as every screen writes it: "Flute vs French horn".
+pub fn pair(fighters: &[String; 2]) -> String {
+    let [a, b] = fighters;
+    format!("{} vs {}", display_name(a), display_name(b))
+}
+
+/// The moves whose names are not plain words in sentence case: a note, a letter, an abbreviation and proper names.
+const MOVES_AS_WRITTEN: [&str; 5] = [
+    "High C",
+    "LFO",
+    "Neither English nor a horn",
+    "Press F",
+    "River of Tuonela",
+];
+
+/// A move's name as shown, in sentence case: "DRUM ROLL" -> "Drum roll", "HIGH C" -> "High C".
+pub fn move_name(name: &str) -> String {
+    let written = MOVES_AS_WRITTEN.iter().find(|m| m.eq_ignore_ascii_case(name));
+    written.map_or_else(|| display_name(name), |m| (*m).to_string())
+}
+
+/// A side of `balls` balls of the fighter shown as `name`, in sentence case: ("Tuba", 3) -> "Tubas".
+pub fn team(name: &str, balls: usize) -> String {
+    display_name(&bf_core::roster::team_name(&name.to_uppercase(), balls))
 }
 
 /// A count with a comma between thousands: 18240 -> "18,240".
@@ -47,6 +78,16 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", thousands(n), if n == 1 { one } else { many })
 }
 
+/// How long something took, from its whole seconds: 24 -> "24 s", 324 -> "5 min 24 s", 3840 -> "1 h 4 min".
+pub fn took(seconds: u64) -> String {
+    let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{rest} s"),
+        (0, m) => format!("{m} min {rest} s"),
+        (h, m) => format!("{} h {m} min", thousands(h)),
+    }
+}
+
 /// The name of a match-up's folder and files: ["BASS CLARINET", "BASSOON"] -> "bass_clarinet_vs_bassoon".
 pub fn folder_stem(names: &[String; 2]) -> String {
     let stem = |name: &str| name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("_");
@@ -56,6 +97,60 @@ pub fn folder_stem(names: &[String; 2]) -> String {
 /// A match-up as shown: ["FLUTE", "TROMBONE"] -> "Flute vs Trombone".
 pub fn versus(names: &[String; 2]) -> String {
     format!("{} vs {}", display_name(&names[0]), display_name(&names[1]))
+}
+
+/// What a new fighter is until another game gets its moves.
+const BOXING_ONLY: &str = "Boxing only for now";
+/// The most fighters a line names; the rest are a number.
+const NAMED: usize = 3;
+
+/// Why a fight with the fighter `name` (its roster name) cannot be played as `game`, which has no moves for it, with
+/// the two ways out: "Cornet has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the
+/// Mode to Boxing." The Desk, the queue, the autopilot and the engine all say it so. A new game adds its own words here.
+pub fn no_moves(game: Game, name: &str) -> String {
+    let who = display_name(name);
+    match game {
+        // (no fighter is without them: every new one goes to Boxing first)
+        Game::Boxing => format!("{who} has no Boxing moves yet, so it cannot box. Pick another fighter."),
+        Game::BarFight => format!(
+            "{who} has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+             Boxing."
+        ),
+    }
+}
+
+/// Who `game` leaves out, by name, in one line: "Cornet is Boxing only for now.", "Cornet and Tuba are Boxing only for
+/// now.", and for more than three "Cornet, Tuba, Oboe and 7 more are Boxing only for now." `None` for nobody.
+pub fn left_out_by_name(fighters: &[&RosterEntry], game: Game) -> Option<String> {
+    let names: Vec<&str> = fighters.iter().map(|f| f.display.as_str()).collect();
+    let who = match &names[..] {
+        [] => return None,
+        [one] => (*one).to_string(),
+        many if many.len() <= NAMED => format!("{} and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+        many => format!("{} and {} more", many[..NAMED].join(", "), many.len() - NAMED),
+    };
+    Some(left_out(&who, fighters, game))
+}
+
+/// How many `game` leaves out, in one line: "10 fighters are Boxing only for now." `None` for nobody.
+pub fn left_out_by_number(fighters: &[&RosterEntry], game: Game) -> Option<String> {
+    let n = fighters.len() as u64;
+    (n > 0).then(|| left_out(&plural(n, "fighter", "fighters"), fighters, game))
+}
+
+/// "{who} are Boxing only for now.", for the `fighters` that `who` names. When some other game has moves for one of
+/// them that would not be true, so the line says what `game` lacks: "{who} have no Bar Fight moves yet."
+fn left_out(who: &str, fighters: &[&RosterEntry], game: Game) -> String {
+    let one = fighters.len() == 1;
+    if fighters.iter().all(|f| f.moves == [Game::Boxing]) {
+        format!("{who} {} {BOXING_ONLY}.", if one { "is" } else { "are" })
+    } else {
+        format!(
+            "{who} {} no {} moves yet.",
+            if one { "has" } else { "have" },
+            game_name(game)
+        )
+    }
 }
 
 #[cfg(test)]
@@ -81,10 +176,90 @@ mod tests {
         assert_eq!(versus(&pair("FLUTE", "TROMBONE")), "Flute vs Trombone");
     }
 
+    /// Moves and teams in sentence case, with the four names a plain sentence case would break.
+    #[test]
+    fn moves_and_teams_read_as_words() {
+        for (name, shown) in [
+            ("DRUM ROLL", "Drum roll"),
+            ("Drum roll", "Drum roll"),
+            ("HIGH C", "High C"),
+            ("High C", "High C"),
+            ("LFO", "LFO"),
+            ("NEITHER ENGLISH NOR A HORN", "Neither English nor a horn"),
+            ("PRESS F", "Press F"),
+            ("RIVER OF TUONELA", "River of Tuonela"),
+        ] {
+            assert_eq!(move_name(name), shown);
+        }
+        for (name, balls, shown) in [
+            ("Tuba", 3, "Tubas"),
+            ("Tuba", 1, "Tuba"),
+            ("French horn", 2, "French horns"),
+            ("Mic", 4, "Mics"),
+            ("Contrabass", 2, "Contrabasses"),
+            ("Drums", 3, "Drums"),
+            ("Sub-contrabass sax", 3, "Sub-contrabass saxes"),
+        ] {
+            assert_eq!(team(name, balls), shown);
+        }
+    }
+
+    /// A game that has no moves for a fighter: why, with the two ways out, and the short lines of the lists. The owner's
+    /// words are "Boxing only for now"; they are said of a fighter only while Boxing is the one game it is in.
+    #[test]
+    fn a_fighter_without_moves_is_said_in_plain_words() {
+        assert_eq!(
+            no_moves(Game::BarFight, "BASS CLARINET"),
+            "Bass clarinet has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
+             Mode to Boxing."
+        );
+        let mut r = crate::seam::sample::roster();
+        let new = ["FLUTE", "TUBA", "OBOE", "HORN", "PIANO"];
+        crate::seam::sample::boxing_only(&mut r, &new);
+        let some = |names: &[&str]| -> Vec<&RosterEntry> {
+            let find = |name: &&str| r.fighters.iter().find(|f| f.name == **name).unwrap();
+            names.iter().map(find).collect()
+        };
+        let named = |names: &[&str]| left_out_by_name(&some(names), Game::BarFight);
+        assert_eq!(named(&[]), None);
+        assert_eq!(named(&new[..1]).as_deref(), Some("Flute is Boxing only for now."));
+        assert_eq!(
+            named(&new[..2]).as_deref(),
+            Some("Flute and Tuba are Boxing only for now.")
+        );
+        assert_eq!(
+            named(&new[..3]).as_deref(),
+            Some("Flute, Tuba and Oboe are Boxing only for now.")
+        );
+        assert_eq!(
+            named(&new).as_deref(),
+            Some("Flute, Tuba, Oboe and 2 more are Boxing only for now.")
+        );
+        let number = |names: &[&str]| left_out_by_number(&some(names), Game::BarFight);
+        assert_eq!(number(&[]), None);
+        assert_eq!(number(&new[..1]).as_deref(), Some("1 fighter is Boxing only for now."));
+        assert_eq!(number(&new).as_deref(), Some("5 fighters are Boxing only for now."));
+        // a fighter with moves in a game that is not Boxing is not Boxing only: this one has none for it
+        let mut trumpet = r.fighters.iter().find(|f| f.name == "TRUMPET").unwrap().clone();
+        trumpet.moves = vec![Game::BarFight];
+        assert_eq!(
+            left_out_by_name(&[&trumpet], Game::Boxing).as_deref(),
+            Some("Trumpet has no Boxing moves yet.")
+        );
+        assert_eq!(
+            left_out_by_number(&[&trumpet, &trumpet], Game::Boxing).as_deref(),
+            Some("2 fighters have no Boxing moves yet.")
+        );
+    }
+
     #[test]
     fn the_wording_helpers_at_their_edges() {
         assert_eq!(display_name("FLUTE"), "Flute");
         assert_eq!(display_name("HORN"), "French horn");
+        assert_eq!(
+            super::pair(&["ALTO SAX", "HORN"].map(String::from)),
+            "Alto sax vs French horn"
+        );
         assert_eq!(display_name("ALTO SAX"), "Alto sax");
         assert_eq!(display_name(""), "");
         assert_eq!(thousands(0), "0");

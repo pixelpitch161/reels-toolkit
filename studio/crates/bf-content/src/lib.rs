@@ -9,6 +9,9 @@
 //! before any fight exists ([`title_preview`]).
 
 pub mod arena_check;
+mod bar_heard;
+mod bar_picture;
+pub mod bar_soundtrack;
 mod cards;
 pub mod composed_parts;
 pub mod composer;
@@ -18,6 +21,7 @@ mod error;
 pub mod fighters;
 pub mod fit;
 pub mod levels_table;
+mod moves;
 mod pair_rules;
 pub mod personality;
 mod picture;
@@ -26,16 +30,22 @@ mod soundtrack;
 mod starter;
 pub mod themes;
 
+pub use bar_heard::{Alike, BarHeard, TurnHeard, bar_heard};
+pub use bar_picture::{FighterBall, build_bar_picture_with};
+pub use bar_soundtrack::{BarSound, bar_fighter_buses, bar_match, bar_opening, build_bar_soundtrack};
 pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text, section, shown_order, theme_card};
 pub use designs::latest_design;
 pub use error::ContentError;
 pub use fighters::look_for;
+pub use moves::{check_moves, has_moves, offered, without_moves};
 pub use pair_rules::pair_rules;
 pub use personality::{Ornament, Personality, Role, Step, personality};
-pub use picture::{build_picture, mesh, title_preview, worn_look, worn_mesh};
+pub use picture::{ball_art, build_picture, mesh, title_preview};
 pub use registry::{PORTED, RETIRED, available, music_feeds_fight, name_status, roster};
 pub use soundtrack::{
     PlayedNotes, SoundBuild, build_soundtrack, build_soundtrack_played, fighter_buses, measure_level, validate,
 };
-pub use starter::{draft_captions, episode_pairs, home_config, home_fight, kit_pair_fights, starter, unique_tags};
+pub use starter::{
+    draft_captions, draft_captions_in, episode_pairs, home_config, home_fight, kit_pair_fights, starter, unique_tags,
+};
 pub use themes::{theme_names, themes_for};

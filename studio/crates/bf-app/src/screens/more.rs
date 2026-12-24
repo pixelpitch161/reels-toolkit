@@ -36,7 +36,7 @@ pub fn title(row: RecipeRow) -> &'static str {
         RecipeRow::Fighters => "Which fights: the filters",
         RecipeRow::Music => "Music: fine tuning",
         RecipeRow::Caption => "Where it saves",
-        RecipeRow::Request | RecipeRow::Show => "Nothing more here",
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => "Nothing more here",
     }
 }
 
@@ -80,7 +80,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, out: &mut Vec<Action>) 
             music::controls_column(&mut m, vm, out);
         }
         RecipeRow::Caption => caption(&mut c, vm, out),
-        RecipeRow::Request | RecipeRow::Show => {
+        RecipeRow::Mode | RecipeRow::Request | RecipeRow::Show | RecipeRow::Page => {
             let mut inner = c.new_child(UiBuilder::new().max_rect(body_rect.shrink(PAD)));
             inner.add(
                 Label::new(
@@ -96,13 +96,13 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, out: &mut Vec<Action>) 
 
 /// `add` drawn in a rect at most `max_w` wide and at least `min_h` tall, scrolled when the panel is shorter.
 fn page(ui: &mut Ui, salt: &str, max_w: f32, min_h: f32, add: impl FnOnce(&mut Ui)) {
-    let avail = ui.max_rect();
-    let w = max_w.min(avail.width());
-    let h = min_h.max(avail.height());
+    let h = min_h.max(ui.max_rect().height());
     let area = ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]);
     buttons::scrolled(ui, area, |ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(avail.width(), h), egui::Sense::hover());
-        let rect = Rect::from_min_size(rect.min, vec2(w, h));
+        // (what the scroll bar leaves, when there is one)
+        let room = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(vec2(room, h), egui::Sense::hover());
+        let rect = Rect::from_min_size(rect.min, vec2(max_w.min(room), h));
         let mut c = ui.new_child(UiBuilder::new().id_salt((salt, "page")).max_rect(rect));
         add(&mut c);
     });

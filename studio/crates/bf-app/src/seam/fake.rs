@@ -16,9 +16,11 @@
 //!   list.
 //! - `LoadTake`: `TakePicture` (the seed's sample story and frames), then `TakeSound` (the sample soundtrack and
 //!   music); for a seed ending in 13, `TakeFailed` instead.
+//! - `PagePreview`: the page as the engine draws it (`bf_picture::page::preview::empty_page`), in the sample roster's
+//!   colours.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
-//! - `RunJob`: the ten check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
+//! - `RunJob`: the game's check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
 //!   `seconds` rising by 0.2) while the frames are drawn, then `Done` in `<out_root>\<left>_vs_<right>` after 6 s. A job
 //!   whose fight file's seed ends in 2 fails at the encode instead (ffmpeg stopping; no check stops a render). `CancelJob` for the job running:
 //!   `Cancelled`, and nothing more for it.
@@ -27,7 +29,8 @@
 //!   "Flute vs Trombone, seed 18433".
 //! - `CheckTools`: `Ok("ffmpeg (sample), found on this PC")`. `CheckFolder` and `CreateFolder`: the folder can be written and the name
 //!   is free, with the command's root and name (empty for `CreateFolder`). `PickFolder`: no folder picked.
-//! - `StopBalance`, `StopSearch`: the run stops and sends nothing more. `SetWorkers`: the searches' "cores" from then
+//! - `KeepSearch`: the list at `checked` seeds, stopped. `StopBalance`, `StopSearch`: the run stops and sends nothing more.
+//!   `SetWorkers`: the searches' "cores" from then
 //!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`, `RevealFile`: nothing. `Shutdown`: the thread
 //!   ends.
 //!
@@ -50,15 +53,17 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
+use bf_core::fightfile::{BarSettings, Game};
+
 use super::{Command, EngineHandle, EngineSide, Event, FindStep, Waker, channel, sample};
 use crate::model::balance::BalanceStats;
 use crate::model::draft::Draft;
 use crate::model::library::FolderState;
-use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
+use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::StoryView;
-use crate::model::take::AudioTake;
+use crate::model::story::{StoryTag, StoryView, tags};
+use crate::model::take::{AudioTake, Frame};
 use crate::model::{Gen, JobId, NF, TakeId};
 use crate::wording;
 
@@ -350,6 +355,24 @@ impl Engine {
                     s.running = false;
                 }
             }
+            Command::KeepSearch {
+                r#gen,
+                filters,
+                checked,
+                ..
+            } => {
+                let steps = checked.saturating_sub(CHECKED_FIRST) / CHECKED_STEP;
+                let found = if checked < CHECKED_FIRST { 0 } else { steps as usize + 1 };
+                self.search = Some(Search {
+                    r#gen,
+                    filters,
+                    found: found.min(self.stories.len()),
+                    running: false,
+                    due: Instant::now(),
+                });
+                let list = self.list();
+                self.side.emit(Event::Shortlist { r#gen, list });
+            }
             Command::SetFilters { r#gen, filters } => self.set_filters(r#gen, filters),
             Command::LoadTake { take, draft, .. } => {
                 let items = self.take_items(take, &draft);
@@ -432,6 +455,16 @@ impl Engine {
                         frame: frame.clone(),
                     });
                 }
+            }
+            // The page is drawn as the engine draws it: it fights nothing.
+            Command::PagePreview { r#gen, draft, seed } => {
+                let page = bf_picture::page::preview::empty_page(seed, &draft.bar, self.colors(&draft.fighters));
+                let frame = Frame {
+                    w: u32::try_from(page.w).unwrap_or(u32::MAX),
+                    h: u32::try_from(page.h).unwrap_or(u32::MAX),
+                    rgb: page.data.into(),
+                };
+                self.side.emit(Event::PagePreview { r#gen, seed, frame });
             }
             // A health check answers at once, with the sample's figures for the pair.
             Command::CheckHealth { pair, .. } => {
@@ -756,6 +789,8 @@ impl Engine {
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars: theme.map_or(34, |t| 34u32.max(t.bars.0).min(t.bars.1)),
             fighters,
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             handicap: [1.0, 1.0],
             seed: Some(OPENED_SEED),
             chord_loop: 0,
@@ -792,21 +827,26 @@ fn win_share(handicap: [f64; 2]) -> f64 {
 /// Whether a sample fight passes the filters the sample engine applies: the winner, the K.O. bounds and the finish.
 fn passes(story: &StoryView, filters: &FilterSpec) -> bool {
     let winner = filters.winner.is_none_or(|w| story.winner == Some(w));
-    let (lo, hi) = filters.ko;
+    let (lo, hi) = filters.ko_window(story.game);
     let ko = story.t_ko.is_some_and(|t| lo <= t && t <= hi);
     let finish = match filters.finish {
         Finish::Any => true,
         Finish::Close => story.winner.is_some() && story.winner_hp <= 12.0,
         Finish::Comeback => false,
+        Finish::Stomp => tags(story).contains(&StoryTag::Stomp),
     };
     winner && ko && finish
 }
 
-/// The sample fight file of a draft: its seed, theme, tempo and music settings, and each fighter with its handicap.
+/// The sample fight file of a draft: its seed, theme, tempo and music settings, and each fighter with its handicap;
+/// and its game when it is a Bar Fight (as a real fight file says it), so its job's check list is a Bar Fight's.
 /// `None` when a number does not fit in a TOML integer.
 fn fight_toml(draft: &Draft) -> Option<String> {
     let int = |n: u64| i64::try_from(n).ok().map(toml::Value::Integer);
     let mut file = toml::Table::new();
+    if draft.game == Game::BarFight {
+        file.insert("game".into(), draft.game.word().into());
+    }
     file.insert("seed".into(), int(draft.seed?)?);
     file.insert("theme".into(), draft.theme.clone().into());
     file.insert("bars".into(), int(u64::from(draft.bars))?);
@@ -824,8 +864,8 @@ fn fight_toml(draft: &Draft) -> Option<String> {
     toml::to_string(&file).ok()
 }
 
-/// A job's answers: the ten check lines in order, the frame counts while the frames are drawn, then `Done`; or, for
-/// a fight file whose seed ends in 2, a failed encode. A file that cannot be read renders all the same.
+/// A job's answers: its game's check lines in order, the frame counts while the frames are drawn, then `Done`; or, for
+/// a fight file whose seed ends in 2, a failed encode. A file that cannot be read renders all the same, as boxing.
 /// When every sample video finishes: 2025-11-15 12:00 UTC, so the history the sample engine makes is the same each run.
 pub const SAMPLE_FINISHED_AT: u64 = 1_763_208_000;
 
@@ -856,8 +896,12 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
             note: note.map(str::to_string),
         })
     };
+    let game = (file.as_ref().and_then(|f| f.get("game")))
+        .and_then(toml::Value::as_str)
+        .and_then(Game::from_word)
+        .unwrap_or_default();
     let mut items = Vec::new();
-    for key in STEP_ORDER {
+    for &key in step_order(game) {
         items.push((Duration::ZERO, line(key, StepState::Now, None)));
         match key {
             StepKey::Frames => {
@@ -1031,6 +1075,8 @@ mod tests {
     fn draft(left: &str, right: &str, seed: Option<u64>) -> Draft {
         Draft {
             fighters: [left.to_string(), right.to_string()],
+            game: Game::Boxing,
+            bar: BarSettings::DEFAULT,
             theme: "big_top".to_string(),
             bars: 34,
             handicap: [1.0, 1.0],
@@ -2101,6 +2147,7 @@ mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

@@ -29,11 +29,18 @@
 //! format 1 file stays as it is on disk. The fight it reads to is a format 2 fight ([`FightFile::format`] is
 //! [`FIGHT_FORMAT`]), which [`FightFile::to_toml`] writes as format 2.
 //!
+//! The game (Bar Fight, 2026-12-17; `docs/studio/2026-12-17-bar-fight-design.md`): `game` says which [`Game`] the
+//! file holds, boxing when it says none, and a Bar Fight's `[bar_fight]` table holds its [`BarSettings`] (balls a
+//! side, cover and mix). Both are format 2 settings, written only for a Bar Fight, so every boxing file reads and
+//! writes as it did; a `[bar_fight]` table in a boxing file is refused.
+//!
 //! This file holds the types and the checks; `read.rs` is the TOML reader, `write.rs` the canonical writer, `key.rs`
 //! the search key, `tests.rs` the tests.
 
 use std::collections::BTreeMap;
 use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 use crate::event::Value;
 use crate::grid::Grid;
@@ -219,6 +226,13 @@ pub struct FightFile {
     pub format: u32,
     /// The version of the app that wrote the file.
     pub app_version: String,
+    /// The game (format 2, `game`; Bar Fight, 2026-12-17): Boxing when a file gives none, so every fight made
+    /// before Bar Fight is the boxing it was. Written only for a Bar Fight.
+    pub game: Game,
+    /// A Bar Fight's settings (format 2, the `[bar_fight]` table): the defaults ([`BarSettings::DEFAULT`]) where a
+    /// file gives none. Only a Bar Fight has them: a boxing file's `[bar_fight]` table is refused, and a boxing
+    /// fight's are never written, checked or part of its search key (they read back as the defaults).
+    pub bar: BarSettings,
     /// The fighters, left corner (screen left) first.
     pub fighters: Vec<String>,
     /// The arena (`ring`).
@@ -243,6 +257,69 @@ pub struct FightFile {
     /// An old episode's "BALLFIGHT #N" tag (new fights leave it out).
     pub series_tag: Option<String>,
 }
+
+/// The games this app makes (`docs/studio/2026-12-17-bar-fight-design.md`): boxing, two balls in the ring, and Bar
+/// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music. In JSON (a saved
+/// draft, a match record) a game is its fight-file word, [`Game::word`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Game {
+    /// Two balls in the ring: every fight made before Bar Fight.
+    #[default]
+    Boxing,
+    /// Teams of balls trading two-bar turns of shots on a page of music.
+    BarFight,
+}
+
+impl Game {
+    /// The game's word in a fight file (`game = "bar_fight"`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Game::Boxing => "boxing",
+            Game::BarFight => "bar_fight",
+        }
+    }
+
+    /// The game a fight file's word names, or `None` for a word that is no game.
+    pub fn from_word(word: &str) -> Option<Game> {
+        match word {
+            "boxing" => Some(Game::Boxing),
+            "bar_fight" => Some(Game::BarFight),
+            _ => None,
+        }
+    }
+}
+
+/// A Bar Fight's settings (the `[bar_fight]` table): the desk's Balls a side, and its Page row's Cover and Mix
+/// sliders (design section 8.2).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BarSettings {
+    /// Balls a side, both sides the same, from [`BALLS`]'s low to its high; each side's 1000 HP is split over them.
+    pub balls: u8,
+    /// How much cover the page has, from 0 (a few notes) to 1 (lots).
+    pub cover: f64,
+    /// The cover's two kinds, from 0 (all big notes) to 1 (all note heads).
+    pub mix: f64,
+}
+
+impl BarSettings {
+    /// A Bar Fight's settings where its file gives none: 3 balls a side, cover and mix halfway.
+    pub const DEFAULT: BarSettings = BarSettings {
+        balls: 3,
+        cover: 0.5,
+        mix: 0.5,
+    };
+}
+
+impl Default for BarSettings {
+    /// [`BarSettings::DEFAULT`], so a draft or record that holds no Bar Fight settings reads with the fight file's.
+    fn default() -> BarSettings {
+        BarSettings::DEFAULT
+    }
+}
+
+/// How many balls a side a Bar Fight may have (both ends included): one a side is a duel.
+pub const BALLS: (u8, u8) = (1, 4);
 
 /// The music of a fight.
 #[derive(Clone, Debug, PartialEq)]
@@ -667,6 +744,9 @@ impl FightFile {
                 return Err(err(path("pair_rules", k), "has no value (TOML cannot write one)"));
             }
         }
+        if self.game == Game::BarFight {
+            self.bar.check()?;
+        }
         let (lo, hi) = TEMPO_RANGE;
         if !(lo..=hi).contains(&self.tempo_bpm) {
             return Err(err(
@@ -1012,6 +1092,29 @@ impl PictureSeeds {
         }
         Ok(())
     }
+}
+
+impl BarSettings {
+    fn check(&self) -> Result<(), FightFileError> {
+        if !(BALLS.0..=BALLS.1).contains(&self.balls) {
+            return Err(balls_outside(self.balls));
+        }
+        for (field, x) in [("bar_fight.cover", self.cover), ("bar_fight.mix", self.mix)] {
+            if !(0.0..=1.0).contains(&x) {
+                return Err(err(field, format!("must be from 0 to 1, found {x:?}")));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The error for `n` balls a side, a number outside [`BALLS`] (the reader's too, for one no `u8` holds).
+fn balls_outside(n: impl fmt::Display) -> FightFileError {
+    let (lo, hi) = BALLS;
+    err(
+        "bar_fight.balls",
+        format!("must be from {lo} to {hi} balls a side, found {n}"),
+    )
 }
 
 fn path(prefix: &str, key: &str) -> String {

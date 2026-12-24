@@ -2,11 +2,18 @@
 //!
 //! The coordinator (`super`) routes these commands here. Both kinds of work run on a thread of their own:
 //!
-//! - `AutoBalance` runs `bf_story::auto_balance` from the draft's handicap, sends `BalanceProgress` after each of
-//!   its measurements (28 steps and the confirmation: 29), then `Balanced` with the handicap found and the figures
-//!   of its confirmation;
+//! - `AutoBalance` runs `bf_story::auto_balance_by` from the draft's handicap for the draft's game ([`Fought`]),
+//!   sends `BalanceProgress` after each of its measurements (boxing: 28 steps and the confirmation, 29; a Bar Fight:
+//!   42 steps, the confirmation and six measurements of its pick, 49), then `Balanced` with the handicap found and the
+//!   figures of its confirmation;
 //! - `Measure` fights the draft's handicap as it stands on the confirmation seeds (3,000 from
 //!   `BALANCE_SEED0 + CONFIRM_OFFSET`), the same fights a balance run is confirmed on, and sends `Measured`.
+//!
+//! **Each game its own.** A boxing fight is fought by `bf_sim` and judged against its beat sheet, for boxing's
+//! target, exactly as `bf_story::auto_balance` and `bf_story::stats_until` fight it; a Bar Fight by `bf_barfight`,
+//! judged against Bar Fight's beat sheet (`bf_story::fight_bar`), for Bar Fight's target at its clock
+//! (`bf_story::bar_balance_target`: half the wins and the mean K.O. at the K.O. turns' time, in the band at 40 to
+//! 60 % and within a bar of it). The Balance screen's Fair is the win share alone, 40 to 60 %, in either game.
 //!
 //! Only one of them runs at a time: a newer `AutoBalance` or `Measure`, or `StopBalance`, sets the running one's
 //! cancel flag. The engine tests it before every fight, so a stopped run ends within a fight or two (well under a
@@ -24,9 +31,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use bf_sim::Setup;
+use bf_core::fightfile::{FightFile, Game};
+use bf_sim::{Setup, SimError};
 use bf_story::balance::CONFIRM_OFFSET;
-use bf_story::{BALANCE_SEED0, BalancePlan, BalanceProgress, BeatSheet, Halt, Stats};
+use bf_story::{
+    BALANCE_SEED0, BalancePlan, BalanceProgress, BalanceResult, BalanceTarget, BarSheet, BeatSheet, Candidate, Halt,
+    Stats,
+};
 
 use super::{Ctx, convert};
 use crate::model::Gen;
@@ -119,22 +130,109 @@ fn send(ctx: &Ctx, cancel: &AtomicBool, e: Event) {
     }
 }
 
-/// The fight of the draft at seed 0 and its beat sheet, as `bf-cli`'s `balance` builds them; or why there is none,
-/// as a sentence.
-pub(super) fn fight_of(draft: &Draft, what: &str) -> Result<(Setup<'static>, BeatSheet), String> {
+/// A fight of either game as balancing, measuring, the health check, the search and the finder fight it: its set-up
+/// at seed 0 and the beat sheet its fights are judged against.
+pub(crate) enum Fought {
+    /// A boxing fight, fought by `bf_sim` and judged against its beat sheet (`bf_story::fight`). Its set-up is boxed:
+    /// inline it made this variant about 250 bytes bigger than the Bar Fight's (clippy's `large_enum_variant`).
+    Boxing {
+        base: Box<Setup<'static>>,
+        sheet: BeatSheet,
+    },
+    /// A Bar Fight, played by `bf_barfight` and judged against Bar Fight's beat sheet (`bf_story::fight_bar`).
+    BarFight { base: bf_barfight::Setup, sheet: BarSheet },
+}
+
+impl Fought {
+    /// The fight of the fight file `ff` at seed 0, by its game. A Bar Fight is judged against `bar_sheet`; `refused`
+    /// says in words why the engine refuses a boxing set-up, and a fight file that cannot be a Bar Fight is said in
+    /// [`convert::bar_problem`]'s words.
+    pub(crate) fn of_file(
+        ff: &FightFile,
+        bar_sheet: BarSheet,
+        refused: impl FnOnce(&SimError) -> String,
+    ) -> Result<Fought, String> {
+        match ff.game {
+            Game::Boxing => {
+                let base = bf_sim::setup_from(ff, bf_content::roster(), 0).map_err(|e| refused(&e))?;
+                let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
+                Ok(Fought::Boxing {
+                    base: Box::new(base),
+                    sheet,
+                })
+            }
+            Game::BarFight => {
+                let base = bf_barfight::Setup::from_fight_file(ff, 0).map_err(|e| convert::bar_problem(&e))?;
+                Ok(Fought::BarFight { base, sheet: bar_sheet })
+            }
+        }
+    }
+
+    /// The fight of `seed` under handicap `h` (left side first): only the handicap and the seed change. Boxing's is
+    /// the fight `bf_story::auto_balance` and `bf_story::stats_until` fight ([`under`]), so its figures are theirs.
+    pub(crate) fn under(&self, h: [f64; 2], seed: u64) -> Result<Candidate, String> {
+        match self {
+            Fought::Boxing { base, sheet } => bf_story::fight(&under(base, h, seed), sheet).map_err(|e| e.to_string()),
+            Fought::BarFight { base, sheet } => bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed,
+                    handicap: h,
+                    ..base.clone()
+                },
+                sheet,
+            ),
+        }
+    }
+
+    /// What a balance of it aims at: boxing's target, or Bar Fight's at the match's clock.
+    pub(crate) fn target(&self) -> BalanceTarget {
+        match self {
+            Fought::Boxing { .. } => BalanceTarget::BOXING,
+            Fought::BarFight { base, .. } => bf_story::bar_balance_target(&base.clock),
+        }
+    }
+
+    /// Its auto-balance with `plan` from `start`, as `AutoBalance` runs it (`BalancePlan::default()`): for boxing
+    /// exactly `bf_story::auto_balance`.
+    pub(crate) fn balance(
+        &self,
+        plan: &BalancePlan,
+        start: [f64; 2],
+        workers: usize,
+        progress: &(dyn Fn(BalanceProgress) + Sync),
+        cancel: &AtomicBool,
+    ) -> Result<BalanceResult, Halt> {
+        let fight = |h: [f64; 2], seed: u64| self.under(h, seed);
+        bf_story::auto_balance_by(plan, &self.target(), &fight, start, workers, progress, cancel)
+    }
+
+    /// The figures of its fights of `seeds` under handicap `h`: for boxing exactly `bf_story::stats_until`.
+    pub(crate) fn stats(
+        &self,
+        h: [f64; 2],
+        seeds: Range<u64>,
+        workers: usize,
+        cancel: &AtomicBool,
+    ) -> Result<Stats, Halt> {
+        bf_story::stats_by(&|seed| self.under(h, seed), seeds, workers, cancel)
+    }
+}
+
+/// The fight of the draft by its game, as `bf-cli`'s `balance` builds it (a Bar Fight judged against the design's
+/// beat sheet); or why there is none, as a sentence.
+pub(super) fn fight_of(draft: &Draft, what: &str) -> Result<Fought, String> {
     if !draft.handicap.iter().all(|x| x.is_finite() && *x > 0.0) {
         return Err(format!(
             "This handicap cannot be {what}: each fighter's handicap must be a number above 0."
         ));
     }
     let ff = convert::fight_file(draft)?;
-    let base = bf_sim::setup_from(&ff, bf_content::roster(), 0)
-        .map_err(|e| convert::plain(&format!("this fight cannot be {what}: {e}")))?;
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
-    Ok((base, sheet))
+    Fought::of_file(&ff, BarSheet::new(), |e| {
+        convert::plain(&format!("this fight cannot be {what}: {e}"))
+    })
 }
 
-/// The fight of `seed` under handicap `h`: only the damage handicap and the seed change.
+/// The boxing fight of `seed` under handicap `h`: only the damage handicap and the seed change.
 pub(super) fn under(base: &Setup<'static>, h: [f64; 2], seed: u64) -> Setup<'static> {
     let mut s = Setup { seed, ..base.clone() };
     s.rules.dmg_side = Some(h);
@@ -148,11 +246,10 @@ pub(super) fn failed(what: &str, why: &str) -> String {
 
 fn balance(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool) {
     let t0 = Instant::now();
-    let (base, sheet) = match fight_of(draft, "balanced") {
+    let fought = match fight_of(draft, "balanced") {
         Ok(f) => f,
         Err(text) => return send(ctx, cancel, Event::BalanceFailed { r#gen, text }),
     };
-    let setup_for = |h: [f64; 2], seed: u64| under(&base, h, seed);
     let progress = |p: BalanceProgress| {
         send(
             ctx,
@@ -164,7 +261,13 @@ fn balance(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool) {
             },
         );
     };
-    match bf_story::auto_balance(&setup_for, &sheet, draft.handicap, ctx.workers(), &progress, cancel) {
+    match fought.balance(
+        &BalancePlan::default(),
+        draft.handicap,
+        ctx.workers(),
+        &progress,
+        cancel,
+    ) {
         Ok(found) => send(
             ctx,
             cancel,
@@ -188,13 +291,11 @@ fn balance(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool) {
 
 fn measure(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool) {
     let t0 = Instant::now();
-    let (base, sheet) = match fight_of(draft, "measured") {
+    let fought = match fight_of(draft, "measured") {
         Ok(f) => f,
         Err(text) => return send(ctx, cancel, Event::BalanceFailed { r#gen, text }),
     };
-    let h = draft.handicap;
-    let setup_for = |seed: u64| under(&base, h, seed);
-    match bf_story::stats_until(&setup_for, &sheet, confirm_seeds(), ctx.workers(), cancel) {
+    match fought.stats(draft.handicap, confirm_seeds(), ctx.workers(), cancel) {
         Ok(s) => send(
             ctx,
             cancel,
@@ -264,6 +365,8 @@ mod tests {
             decided: 2_950,
             win_share: 0.47,
             ko_median: 50.6,
+            // not on the Balance screen, which shows boxing's median
+            ko_mean: 51.9,
             ko_p10: 44.2,
             ko_p90: 56.9,
             no_ko_share: 0.0167,
@@ -467,6 +570,130 @@ mod tests {
             (r#gen, text.as_str()),
             (3, "No music is written for Flute vs Flute yet.")
         );
+        engine.send(Command::Shutdown);
+        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
+    }
+
+    /// The sample Bar Fight at an even handicap.
+    fn bar_even() -> Draft {
+        Draft {
+            handicap: [1.0, 1.0],
+            ..crate::engine::tests::bar_draft()
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn bar_balance_runs() {
+        // a small plan: two halvings a round on 40 matches a step, confirmed on 200 matches
+        let plan = BalancePlan {
+            eval_seeds: 40,
+            steps: 2,
+            confirm_seeds: 200,
+        };
+        let d = bar_even();
+        let fought = fight_of(&d, "balanced").expect("a Bar Fight");
+        let Fought::BarFight { base, .. } = &fought else {
+            panic!("a Bar Fight is balanced as one");
+        };
+        assert_eq!(fought.target(), bf_story::bar_balance_target(&base.clock));
+        let steps = std::sync::Mutex::new(Vec::new());
+        let progress = |p: BalanceProgress| steps.lock().expect("the steps").push((p.done, p.total));
+        let cancel = AtomicBool::new(false);
+        let found = fought
+            .balance(&plan, d.handicap, 4, &progress, &cancel)
+            .expect("a balance");
+        let steps = steps.into_inner().expect("the steps");
+        // six rounds of two steps, the confirmation and up to six measurements of its pick (ruling R44)
+        assert!(steps.iter().all(|&(_, total)| total == 6 * 2 + 1 + 6), "{steps:?}");
+        assert_eq!(found.confirm.n, 200);
+        assert!(found.handicap.iter().all(|h| h.is_finite() && *h > 0.0), "{found:?}");
+        // the balance `bf-cli` makes of the file: `auto_balance_by` with Bar Fight's own fight and target
+        let fight = |h: [f64; 2], seed: u64| {
+            bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed,
+                    handicap: h,
+                    ..base.clone()
+                },
+                &bf_story::BarSheet::new(),
+            )
+        };
+        let target = bf_story::bar_balance_target(&base.clock);
+        let cli =
+            bf_story::auto_balance_by(&plan, &target, &fight, d.handicap, 4, &|_| {}, &cancel).expect("a balance");
+        assert_eq!(found.handicap, cli.handicap);
+        assert_eq!(stats_view(&found.confirm, 0.0), stats_view(&cli.confirm, 0.0));
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn a_bar_fight_is_balanced_and_measured_as_one() {
+        let (engine, root) = test_engine();
+        let d = bar_even();
+        engine.send(Command::AutoBalance {
+            r#gen: 2,
+            draft: d.clone(),
+        });
+        let progress = RefCell::new(Vec::new());
+        let Event::Balanced { handicap, stats, .. } = wait_for(&engine, 300.0, |e| {
+            assert!(
+                !matches!(e, Event::Problem { .. } | Event::BalanceFailed { .. }),
+                "{e:?}"
+            );
+            if let Event::BalanceProgress { done, total, .. } = e {
+                // Bar Fight's six rounds of seven steps, the confirmation and up to six measurements of its pick
+                assert_eq!(*total, 49, "{e:?}");
+                progress.borrow_mut().push((*done, *total));
+            }
+            matches!(e, Event::Balanced { .. })
+        }) else {
+            unreachable!()
+        };
+        eprintln!(
+            "Bar Fight auto-balance: {:.2} s, {handicap:?}, {stats:?}",
+            stats.seconds
+        );
+        let progress = progress.into_inner();
+        assert!(progress.windows(2).all(|w| w[0].0 < w[1].0), "{progress:?}");
+        assert_eq!(stats.fights, 3_000);
+        // the handicap found, measured: the figures of Bar Fight's own matches on the confirmation seeds
+        engine.send(Command::Measure {
+            r#gen: 3,
+            draft: Draft { handicap, ..d },
+        });
+        let Event::Measured { stats: measured, .. } = wait_for(&engine, 120.0, |e| matches!(e, Event::Measured { .. }))
+        else {
+            unreachable!()
+        };
+        let ff = convert::fight_file(&bar_even()).expect("a fight file");
+        let base = bf_barfight::Setup::from_fight_file(&ff, 0).expect("a Bar Fight");
+        let sheet = bf_story::BarSheet::new();
+        let fight = |seed: u64| {
+            bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed,
+                    handicap,
+                    ..base.clone()
+                },
+                &sheet,
+            )
+        };
+        let own = bf_story::stats_by(&fight, confirm_seeds(), 4, &AtomicBool::new(false)).expect("the figures");
+        assert_eq!(
+            BalanceStats {
+                seconds: 0.0,
+                ..measured
+            },
+            stats_view(&own, 0.0)
+        );
+        assert_eq!(BalanceStats { seconds: 0.0, ..stats }, stats_view(&own, 0.0));
         engine.send(Command::Shutdown);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
     }

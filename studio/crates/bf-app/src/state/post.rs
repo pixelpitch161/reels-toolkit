@@ -11,6 +11,8 @@
 
 use std::path::PathBuf;
 
+use bf_core::fightfile::Game;
+
 use super::{AppState, Effect};
 use crate::model::history::{FightRecord, History};
 use crate::model::library::LibraryEntry;
@@ -83,22 +85,26 @@ pub fn video_file(entry: &LibraryEntry) -> PathBuf {
 }
 
 /// The replies for the people who asked for row `id`'s video: "@handle your Flute vs Tuba rematch is up!" (a request
-/// that is not a rematch: "... fight is up!"), each with the platform they asked on when the request list knows it.
+/// that is not a rematch: "... fight is up!"; a Bar Fight says so, "... bar fight rematch is up!"), each with the
+/// platform they asked on when the request list knows it.
 pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
-    let Some(link) = vm
+    let Some((row, link)) = vm
         .history
         .fight(id)
-        .and_then(|r| r.video.as_ref())
-        .and_then(|v| v.request.as_ref())
+        .and_then(|r| Some((r, r.video.as_ref()?.request.as_ref()?)))
     else {
         return Vec::new();
     };
     let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
     let request = vm.requests.rows.iter().find(|r| same(&r.fight, &link.fight));
-    let what = match request.map(|r| r.kind) {
-        Some(RequestKind::Rematch) => "rematch",
-        _ => "fight",
+    let rematch = request.is_some_and(|r| r.kind == RequestKind::Rematch);
+    let what = match (row.game(), rematch) {
+        (Game::Boxing, true) => "rematch",
+        (Game::Boxing, false) => "fight",
+        (Game::BarFight, true) => "bar fight rematch",
+        (Game::BarFight, false) => "bar fight",
     };
+    let pair = crate::wording::pair(&row.fighters);
     link.handles
         .iter()
         .map(|h| h.trim())
@@ -117,7 +123,7 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
                 })
                 .map(|a| a.platform.clone())
                 .filter(|p| !p.is_empty());
-            (format!("{handle} your {} {what} is up!", link.fight.trim()), platform)
+            (format!("{handle} your {pair} {what} is up!"), platform)
         })
         .collect()
 }

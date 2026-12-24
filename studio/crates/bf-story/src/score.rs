@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use bf_core::py::{py_max, round_nd};
 use bf_core::roster::FighterCfg;
 
+use crate::stats::NO_KO_T;
 use crate::story::Story;
 
 /// The beat sheet: the hard windows a fight must meet to fit, and the caption targets the score aims at.
@@ -82,7 +83,13 @@ impl BeatSheet {
 /// `x` written with two decimals, or more when two would round it onto the right side of its limit: the shown
 /// value always still fails (`above`: it must show greater than `limit`; else less than it).
 fn past(x: f64, limit: f64, above: bool) -> String {
-    for digits in 2..=17 {
+    past_from(x, limit, above, 2)
+}
+
+/// [`past`] from `fewest` decimals: `x` written with `fewest` decimals, or more when that would round it onto the
+/// right side of its limit.
+fn past_from(x: f64, limit: f64, above: bool, fewest: usize) -> String {
+    for digits in fewest..=17 {
         let text = format!("{x:.digits$}");
         let shown: f64 = text.parse().unwrap_or(x);
         if (above && shown > limit) || (!above && shown < limit) {
@@ -99,17 +106,60 @@ pub struct Verdict {
     pub fits: bool,
     /// The soft story score, `round(s, 2)`: higher is a better story.
     pub score: f64,
-    /// One plain-words reason per failed window, in the order K.O., lead changes, winner HP, captions, longest gap
-    /// (empty exactly when `fits`). A fight with no K.O. gives only "no K.O.": the other windows mean nothing then.
-    /// The seed search adds one more after them for a fighter that left the ring (`search::fight`).
+    /// One plain-words reason per failed window, in the order K.O., lead changes, then the game's own (boxing's
+    /// winner HP, captions, longest gap; Bar Fight's in [`crate::bar`]), empty exactly when `fits`. A fight with no
+    /// K.O. gives only "no K.O.": the other windows mean nothing then. The seed search adds one more after them for a
+    /// fighter that left the ring (`search::fight`).
     pub misses: Vec<String>,
+}
+
+/// When a fight's K.O. counts in its verdict, against the window and in the score: its story's K.O. time, or
+/// [`NO_KO_T`] (99 s) for a fight with none (`tko = st['t_ko'] or 99` in `kit/story.py` `score()`).
+pub(crate) fn ko_time(st: &Story) -> f64 {
+    st.t_ko.filter(|&t| t != 0.0).unwrap_or(NO_KO_T)
+}
+
+/// A verdict's misses ([`Verdict::misses`]) on the story `st`, boxing's and Bar Fight's alike: "no K.O." alone where
+/// it has no K.O. and the K.O. window `window` does not take [`NO_KO_T`] (the other windows mean nothing then); else,
+/// in order, a K.O. outside `window`, its time written with `fewest` decimals or more ([`past_from`]), fewer lead
+/// changes than `min_lead_changes`, and the misses `rest` adds for the game's other windows.
+pub(crate) fn misses_with(
+    st: &Story,
+    window: (f64, f64),
+    min_lead_changes: u32,
+    fewest: usize,
+    rest: impl FnOnce(&mut Vec<String>),
+) -> Vec<String> {
+    let tko = ko_time(st);
+    let ko_ok = window.0 <= tko && tko <= window.1;
+    if !ko_ok && st.t_ko.is_none() {
+        return vec!["no K.O.".to_string()];
+    }
+    let mut misses = Vec::new();
+    if !ko_ok {
+        let shown = if tko < window.0 {
+            past_from(tko, window.0, false, fewest)
+        } else {
+            past_from(tko, window.1, true, fewest)
+        };
+        misses.push(format!("K.O. at {shown} s (needs {} to {} s)", window.0, window.1));
+    }
+    if st.lead_changes < min_lead_changes {
+        let plural = if st.lead_changes == 1 { "" } else { "s" };
+        misses.push(format!(
+            "{} lead change{plural} (needs {min_lead_changes})",
+            st.lead_changes
+        ));
+    }
+    rest(&mut misses);
+    misses
 }
 
 /// `kit/story.py` `score(st)`: the hard windows, then the soft score, term by term in the kit's order, rounded
 /// with Python's `round(s, 2)`.
 pub fn score(st: &Story, sheet: &BeatSheet) -> Verdict {
     // tko = st['t_ko'] or 99
-    let tko = st.t_ko.filter(|&t| t != 0.0).unwrap_or(99.0);
+    let tko = ko_time(st);
     let ko_ok = sheet.t_ko.0 <= tko && tko <= sheet.t_ko.1;
     let lc_ok = st.lead_changes >= sheet.min_lead_changes;
     let hp_ok = st.winner_hp <= sheet.max_winner_hp;
@@ -132,28 +182,8 @@ pub fn score(st: &Story, sheet: &BeatSheet) -> Verdict {
     s -= 2.0 * py_max(0.0, st.max_gap - 2.5);
     s -= 2.0 * (tko - 51.0).abs();
 
-    let mut misses = Vec::new();
-    if !ko_ok && st.t_ko.is_none() {
-        misses.push("no K.O.".to_string());
-    } else {
-        if !ko_ok {
-            let shown = if tko < sheet.t_ko.0 {
-                past(tko, sheet.t_ko.0, false)
-            } else {
-                past(tko, sheet.t_ko.1, true)
-            };
-            misses.push(format!(
-                "K.O. at {shown} s (needs {} to {} s)",
-                sheet.t_ko.0, sheet.t_ko.1
-            ));
-        }
-        if !lc_ok {
-            let plural = if st.lead_changes == 1 { "" } else { "s" };
-            misses.push(format!(
-                "{} lead change{plural} (needs {})",
-                st.lead_changes, sheet.min_lead_changes
-            ));
-        }
+    // every figure in two decimals or more, as `past` writes them
+    let misses = misses_with(st, sheet.t_ko, sheet.min_lead_changes, 2, |misses| {
         if !hp_ok {
             misses.push(format!(
                 "winner HP {} (needs {} or less)",
@@ -176,7 +206,7 @@ pub fn score(st: &Story, sheet: &BeatSheet) -> Verdict {
                 sheet.max_gap
             ));
         }
-    }
+    });
     Verdict {
         fits,
         score: round_nd(s, 2),
@@ -208,6 +238,7 @@ mod tests {
             max_gap: 1.3499999999999996,
             lows: vec!["PEDAL TONE".into(), "PICCOLO".into()],
             lead: vec![],
+            turns: vec![],
         }
     }
 

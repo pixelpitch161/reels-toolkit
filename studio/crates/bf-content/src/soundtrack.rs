@@ -36,22 +36,22 @@ use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2, levels_table};
 
 /// The theme a fight file names, or the error that it is none.
-fn theme_of(ff: &FightFile) -> Result<&'static Theme, ContentError> {
+pub(crate) fn theme_of(ff: &FightFile) -> Result<&'static Theme, ContentError> {
     themes::theme(&ff.music.theme)
         .ok_or_else(|| ContentError::field("music.theme", format!("{:?} is not a theme", ff.music.theme)))
 }
 
 /// What fighter `k` of a fight brings to its soundtrack: its roster entry, its instrument voice and its part.
-struct Player {
-    cfg: &'static FighterCfg,
-    voice: Arc<dyn Voice>,
-    part: Box<dyn Sound>,
+pub(crate) struct Player {
+    pub(crate) cfg: &'static FighterCfg,
+    pub(crate) voice: Arc<dyn Voice>,
+    pub(crate) part: Box<dyn Sound>,
 }
 
 /// The roster entry, voice and part of the fighter `name` on side `k` of the fight file `ff`, or the error that
 /// one of them is not in this app. The voice must be the one the roster entry names (its `pp`): another would
 /// play the part on the wrong instrument.
-fn player(name: &str, k: usize, ff: &FightFile) -> Result<Player, ContentError> {
+pub(crate) fn player(name: &str, k: usize, ff: &FightFile) -> Result<Player, ContentError> {
     let missing = || ContentError::field(format!("fighters[{k}]"), format!("{name} has no part in the score yet"));
     let cfg = roster().iter().find(|f| f.name == name).ok_or_else(missing)?;
     let voice = fighters::voice(name).ok_or_else(missing)?;
@@ -348,6 +348,13 @@ impl<'a> SoundBuild<'a> {
         }
     }
 
+    /// The master of a Bar Fight's `mix`, with what it lays on late (`bf_sound::polish::blows`). `None` under Classic,
+    /// which has no Bar Fight.
+    pub fn master_late(&self, mix: &Mix, late: &polish::Late) -> Option<Soundtrack> {
+        self.plan(None)
+            .map(|plan| polish::master_late(mix, &self.levels(), &plan, late).0)
+    }
+
     /// The Composed master with what it did (each fighter's trim, the loudness reached); `None` under Classic.
     pub fn master_report(&self, mix: &Mix) -> Option<(Soundtrack, polish::Report)> {
         self.plan(None)
@@ -492,7 +499,7 @@ fn compose_into(theme: &Theme, ctx: &mut MusicCtx) -> Result<Box<dyn Bed>, Conte
 ///
 /// # Errors
 /// What a part's `made` reports.
-fn make_parts(ctx: &MusicCtx, sounds: [&dyn Sound; 2]) -> Result<(), MusicError> {
+pub(crate) fn make_parts(ctx: &MusicCtx, sounds: [&dyn Sound; 2]) -> Result<(), MusicError> {
     for s in sounds {
         s.made(ctx)?;
     }
@@ -500,7 +507,7 @@ fn make_parts(ctx: &MusicCtx, sounds: [&dyn Sound; 2]) -> Result<(), MusicError>
 }
 
 /// What a caught panic said.
-fn panic_text(payload: Box<dyn Any + Send>) -> String {
+pub(crate) fn panic_text(payload: Box<dyn Any + Send>) -> String {
     match payload.downcast::<String>() {
         Ok(text) => *text,
         Err(payload) => match payload.downcast::<&'static str>() {

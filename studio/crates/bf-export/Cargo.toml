@@ -7,10 +7,12 @@ publish.workspace = true
 
 [dependencies]
 bf-core.workspace = true
+bf-barfight.workspace = true
 bf-story.workspace = true
 bf-picture.workspace = true
 bf-sound.workspace = true
 bf-content.workspace = true
+bf-shows.workspace = true
 bf-sim.workspace = true
 png.workspace = true
 

@@ -473,11 +473,13 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "bf-app"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-content",
  "bf-core",
  "bf-export",
  "bf-pack",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -497,13 +499,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bf-barfight"
+version = "1.32.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bf-cli"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-content",
  "bf-core",
  "bf-export",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -519,8 +532,11 @@ dependencies = [
 name = "bf-content"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-picture",
+ "bf-shows",
+ "bf-sim",
  "bf-sound",
  "bf-testdata",
  "serde_json",
@@ -533,6 +549,7 @@ name = "bf-core"
 version = "1.32.0"
 dependencies = [
  "libm",
+ "serde",
  "serde_json",
  "sha2",
  "toml",
@@ -543,10 +560,12 @@ dependencies = [
 name = "bf-export"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-content",
  "bf-core",
  "bf-export",
  "bf-picture",
+ "bf-shows",
  "bf-sim",
  "bf-sound",
  "bf-story",
@@ -590,12 +609,25 @@ dependencies = [
 name = "bf-picture"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-testdata",
  "png",
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "bf-shows"
+version = "1.32.0"
+dependencies = [
+ "bf-barfight",
+ "bf-content",
+ "bf-core",
+ "bf-picture",
+ "png",
+ "rayon",
 ]
 
 [[package]]
@@ -619,6 +651,7 @@ dependencies = [
 name = "bf-story"
 version = "1.32.0"
 dependencies = [
+ "bf-barfight",
  "bf-core",
  "bf-sim",
  "bf-testdata",

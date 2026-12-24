@@ -36,6 +36,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let mut rows: Vec<(String, Saved)> = Vec::new();
     for path in &a.fights {
         let ff = load_fight(path)?;
+        crate::boxing_only(&ff, path, "levels")?;
         let rec = the_fight(&ff, path, None, None, true)?;
         need_ko(&rec)?;
         stopped(ctx, "the levels")?;

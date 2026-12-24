@@ -6,8 +6,9 @@
 
 use bf_app::fixtures::drawers::{self, FETCH_FAILED, LONG_COMMENT, NOW};
 use bf_app::screens::{desk, requests};
-use bf_app::state::requests::RequestFilter;
+use bf_app::state::requests::{Clock, RequestFilter};
 use bf_app::state::{Action, AppState, ViewModel};
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::{Rect, Ui, pos2, vec2};
 use egui_kittest::Harness;
@@ -26,7 +27,8 @@ pub(crate) struct Slot {
 }
 
 /// A harness of `size` drawing `draw` each frame over a state showing `vm`: the desk's keys first, then the slot
-/// in the whole window; what they push is logged, then dispatched. The time the drawers count from is [`NOW`].
+/// in the whole window; what they push is logged, then dispatched. The time the drawers count from, and the state's
+/// clock, is [`NOW`] (13 December 2026, 21:00 UTC: never 1:00 to 6:00 AM in the Americas or in Europe).
 pub(crate) fn slot_harness<'a>(
     size: (f32, f32),
     vm: ViewModel,
@@ -50,10 +52,11 @@ fn harness_with<'a>(
     desk_keys: bool,
     mut draw: impl FnMut(&mut Ui, &ViewModel, &mut Vec<Action>) + 'a,
 ) -> Harness<'a, Slot> {
-    let slot = Slot {
-        state: AppState::showing(vm),
-        log: Vec::new(),
-    };
+    // The state's clock stands at NOW too, never the PC's: the usual run's Start by itself (Every night, from 1:00
+    // to 6:00 AM local) would otherwise start a run in the middle of a test run at night.
+    let mut state = AppState::showing(vm);
+    state.set_clock(Clock::new(|| NOW));
+    let slot = Slot { state, log: Vec::new() };
     let mut harness = Harness::builder()
         .with_size(vec2(size.0, size.1))
         .with_pixels_per_point(1.0)
@@ -157,10 +160,36 @@ fn requests_list_most_asked_first_with_health() {
         has(&harness, "3 asked · last Sun 8 Nov"),
         "Flute vs Tuba's count and date"
     );
-    for chip in ["Can make 8", "Not in the app yet 4", "Other ideas 1", "Done 0"] {
+    for chip in ["In the app 8", "Not in the app yet 4", "Other ideas 1", "Done 0"] {
         assert!(has(&harness, chip), "{chip}");
     }
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+/// In a game that has no moves for a request's pair the request is listed as ever, and where its row says how the pair
+/// stands it says who is Boxing only. In Boxing it says what it always did.
+#[test]
+fn a_request_without_moves_says_so_in_its_row() {
+    let _gpu = gpu();
+    // the request's own game counts, the one its comments ask for, and not the desk's
+    let shown = |game| {
+        let mut vm = drawers::requests();
+        bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["TUBA"]);
+        if game == Game::BarFight {
+            let at = drawers::row_of(&vm, "Flute vs Tuba");
+            vm.requests.rows[at].asks[0].said.push_str(" in a bar fight");
+        }
+        drawer(BODY, vm)
+    };
+    let (boxing, bar_fight) = (shown(Game::Boxing), shown(Game::BarFight));
+    assert_eq!(fights(&boxing), fights(&bar_fight));
+    let says = |harness: &Harness<'_, Slot>, words: &str| harness.query_all_by_label_contains(words).count();
+    let (fair, left_out) = (
+        "Fair \u{b7} Flute 47% / Tuba 53%",
+        "Can't make \u{b7} Tuba is Boxing only for now.",
+    );
+    assert_eq!((says(&boxing, fair), says(&boxing, left_out)), (1, 0));
+    assert_eq!((says(&bar_fight, fair), says(&bar_fight, left_out)), (0, 1));
 }
 
 #[test]
@@ -184,7 +213,7 @@ fn filters_and_search() {
     harness.get_by_label("Other ideas 1").click();
     harness.run();
     assert_eq!(fights(&harness), ["Everyone vs the band director"]);
-    harness.get_by_label("Can make 8").click();
+    harness.get_by_label("In the app 8").click();
     harness.run();
 
     // by a fighter's name
@@ -243,7 +272,7 @@ fn enter_starts_the_selected_request() {
         "@sample_tubatime (TT): Tuba flattens the flute this time · picks Tuba"
     ));
     assert!(has(&harness, "@sample_windy (TT): flute vs tuba part 2"));
-    assert!(has(&harness, requests::MAKE));
+    assert!(has(&harness, "Make this fight"));
     harness.key_press(egui::Key::Enter);
     harness.run();
     assert_eq!(
@@ -256,13 +285,54 @@ fn enter_starts_the_selected_request() {
 }
 
 #[test]
-fn make_this_video_starts_it_too() {
+fn make_this_fight_starts_it_too() {
     let _gpu = gpu();
     let mut harness = drawer(BODY, drawers::requests_open("Alto Sax vs Clarinet"));
     let i = drawers::row_of(&harness.state().state.vm, "Alto Sax vs Clarinet");
-    harness.get_by_label(requests::MAKE).click();
+    harness.get_by_label("Make this fight").click();
     harness.run();
     assert_eq!(harness.state().log, [Action::StartRequest(i)]);
+}
+
+/// A request whose comments ask for a bar fight says so: the tag, its health in that game, and "Make this Bar Fight" with
+/// the Enter cap, which turns the desk to it; "Make it Boxing" beside it. A game that leaves one of the two out is off.
+#[test]
+fn a_request_for_a_bar_fight_is_made_as_one() {
+    let _gpu = gpu();
+    let pair = "Alto Sax vs Clarinet";
+    let open = |fight: &str| {
+        let mut vm = drawers::requests_open(fight);
+        let i = drawers::row_of(&vm, fight);
+        vm.requests.rows[i].asks[0].said = "do a BAR-FIGHT with these two".to_string();
+        (i, vm)
+    };
+    let (i, vm) = open(pair);
+    let mut harness = drawer(BODY, vm);
+    assert!(has(&harness, "Bar Fight") && has(&harness, "Bar Fight: Not checked yet"));
+    let first = harness.get_by_label("Make this Bar Fight").rect();
+    assert!(first.max.x < harness.get_by_label("Make it Boxing").rect().min.x);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().log, [Action::StartRequest(i)]);
+    assert_eq!(harness.state().state.vm.draft.game, Game::BarFight);
+    // the same pair in boxing, whatever they ask for
+    let (i, vm) = open(pair);
+    let mut harness = drawer(BODY, vm);
+    harness.get_by_label("Make it Boxing").click();
+    harness.run();
+    assert_eq!(harness.state().log, [Action::StartRequestIn(i, Game::Boxing)]);
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
+    // without moves for one of the two the game is off, and the line says who is left out
+    let (_, mut vm) = open(pair);
+    bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["CLARINET"]);
+    let harness = drawer(BODY, vm);
+    let make = harness.get_by_label("Make this Bar Fight");
+    assert!(make.accesskit_node().is_disabled());
+    assert!(has(
+        &harness,
+        "Bar Fight: Can't make · Clarinet is Boxing only for now."
+    ));
+    assert!(!harness.get_by_label("Make it Boxing").accesskit_node().is_disabled());
 }
 
 #[test]
@@ -321,8 +391,13 @@ fn a_long_comment_wraps_at_the_smallest_window() {
     let comment = harness.get_by_label(&words).rect();
     assert!(comment.max.x <= BODY_MIN.0, "{comment:?}");
     assert!(comment.height() > 30.0, "it wraps onto more lines: {comment:?}");
-    let make = harness.get_by_label(requests::MAKE).rect();
-    assert!(make.max.x <= BODY_MIN.0 && make.max.y <= BODY_MIN.1, "{make:?}");
+    for words in ["Make this fight", "Make it a Bar Fight"] {
+        let make = harness.get_by_label(words).rect();
+        assert!(
+            make.max.x <= BODY_MIN.0 && make.max.y <= BODY_MIN.1,
+            "{words}: {make:?}"
+        );
+    }
 }
 
 #[test]
@@ -330,7 +405,7 @@ fn done_requests_leave_the_list() {
     let _gpu = gpu();
     let mut harness = drawer(BODY, drawers::requests_done());
     assert!(!fights(&harness).contains(&"Flute vs Tuba".to_string()));
-    assert!(has(&harness, "Can make 7") && has(&harness, "Done 1"));
+    assert!(has(&harness, "In the app 7") && has(&harness, "Done 1"));
     // a made request stays until its video is ticked Uploaded, and says Made
     assert!(fights(&harness).contains(&"Alto Sax vs Clarinet".to_string()));
     assert!(has(&harness, "Made"));

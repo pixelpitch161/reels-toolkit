@@ -6,9 +6,11 @@
 //! the request's fields push `SetRequestBy`, `SetRequestComment`, `SetRequestPick` and `SetRequestCount`. Nothing is
 //! kept beyond egui's widget memory.
 
+use bf_core::fightfile::Game;
 use egui::{Align, Label, Layout, RichText, Ui, vec2};
 
-use crate::model::draft::{Draft, nearest_bars, tempo_of};
+use crate::model::bar;
+use crate::model::draft::{Draft, nearest_bars, played_bars, tempo_of};
 use crate::model::roster::{Roster, Section};
 use crate::state::{Action, ViewModel};
 use crate::theme::{CONTROL_H, MUTED, body, small};
@@ -121,8 +123,13 @@ pub(crate) fn request_count(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Ve
 /// The recipe's Music row's tempo, on two lines. The first: "Tempo" in a column `label_w` wide, the slider over the
 /// theme's `bars` range in whole bars (as wide as the line allows, at most 220) and the value field in bpm. The
 /// second, under the slider: the note "{bars} bars fit in 61 seconds", or, when the recommended bar count `suggested`
-/// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). Items keep the
-/// caller's item spacing between them.
+/// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). In a Bar Fight the note
+/// says what the tempo does to the match ("134 bpm: 17 turns, the K.O. on turn 15.") and takes the whole line, for it is
+/// longer than the slider. Items keep the caller's item spacing between them.
+///
+/// The slider and the note show the bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26). An
+/// arrow key or a screen reader's step that lands on a count played as the one shown goes one further, so the
+/// keys never stick; the pointer sets the count it is at.
 pub(crate) fn tempo_controls(
     ui: &mut Ui,
     draft: &Draft,
@@ -132,7 +139,8 @@ pub(crate) fn tempo_controls(
     out: &mut Vec<Action>,
 ) {
     let range = (range.0.min(range.1), range.0.max(range.1));
-    let suggested = suggested.filter(|&b| b != draft.bars && (range.0..=range.1).contains(&b));
+    let played = draft.game_bars();
+    let suggested = suggested.filter(|&b| b != played && (range.0..=range.1).contains(&b));
     let gap = ui.spacing().item_spacing.x;
     let full = ui.available_width();
     let slider_w = (full - label_w - gap - gap - FIELD_W)
@@ -142,7 +150,7 @@ pub(crate) fn tempo_controls(
     ui.allocate_ui_with_layout(vec2(full, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap;
         cell(ui, label_w, CONTROL_H, RichText::new("Tempo").font(body()).color(MUTED));
-        let mut bars = f64::from(draft.bars);
+        let mut bars = f64::from(played);
         let moved = bar_slider(
             ui,
             "Tempo",
@@ -152,7 +160,11 @@ pub(crate) fn tempo_controls(
             slider_w,
         );
         if moved.changed {
-            wanted = Some(bars.round() as u32);
+            let mut to = bars.round() as u32;
+            if moved.stepped && played_bars(draft.game, to) == played {
+                to = if to < played { to.saturating_sub(1) } else { to + 1 };
+            }
+            wanted = Some(to.clamp(range.0, range.1));
         }
         let shown = draft.tempo_bpm();
         let mut bpm = shown;
@@ -164,7 +176,9 @@ pub(crate) fn tempo_controls(
     });
     ui.allocate_ui_with_layout(vec2(full, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        ui.add_space(label_w + gap);
+        if suggested.is_some() || draft.game == Game::Boxing {
+            ui.add_space(label_w + gap);
+        }
         match suggested {
             Some(bars) => {
                 let label = use_tempo_label(tempo_of(draft, bars));
@@ -173,7 +187,10 @@ pub(crate) fn tempo_controls(
                 }
             }
             None => {
-                let note = format!("{} bars fit in 61 seconds", draft.bars);
+                let note = match draft.game {
+                    Game::Boxing => format!("{played} bars fit in 61 seconds"),
+                    Game::BarFight => bar::tempo_line(draft.tempo_bpm()),
+                };
                 let w = ui.available_width();
                 cell(ui, w, CONTROL_H, RichText::new(note).font(small()).color(MUTED));
             }

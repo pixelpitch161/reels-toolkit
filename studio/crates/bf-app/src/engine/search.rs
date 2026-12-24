@@ -1,10 +1,11 @@
-//! The seed search: `StartSearch`, `StopSearch` and `SetFilters`.
+//! The seed search: `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters`.
 //!
 //! **How a search runs.** `StartSearch` starts one worker thread for its generation. The worker makes the draft's
-//! fight file and set-up, then picks up where an earlier search of the same search key got to: the search it
-//! replaces, when that was of the same key, or else the shortlist cache on disk (its seeds are fought again, since
-//! fights are reproducible, and the list is sent at once). Then it calls `bf_story::search` for [`CHUNK`] seeds at a
-//! time, merges each chunk into the shortlist it keeps (every fit and the best [`OTHERS`] of the rest) and sends a
+//! fight in its game ([`seeded`]: a boxing fight judged against its beat sheet, or a Bar Fight's match against Bar
+//! Fight's), then picks up where an earlier search of the same search key got to: the search it replaces, when that
+//! was of the same key, or else the shortlist cache on disk (its seeds are fought again, since fights are
+//! reproducible, and the list is sent at once). Then it calls `bf_story::search_by` for [`CHUNK`] seeds at a time,
+//! merges each chunk into the shortlist it keeps (every fit and the best [`OTHERS`] of the rest) and sends a
 //! `Shortlist` after each chunk. The seeds checked are always 1 to `next_seed - 1`, whatever the number of workers,
 //! so the shortlist is the same for any number of them. While the preview is drawing, a chunk runs on half the
 //! workers (at least one) so the preview keeps its frames; `PreviewBusy` and `SetWorkers` are read before each
@@ -21,12 +22,20 @@
 //! not hold together (more fits or others than a shortlist keeps, a seed twice, a seed past its next seed, a
 //! `checked` that disagrees) is a miss.
 //!
+//! **A search that was left.** The desk leaves a fight (the Mode row, another page) and comes back to it as a new
+//! generation. `StartSearch` picks its search up where it was, from what the last [`OLDER`] searches had found or from
+//! the cache. `KeepSearch` does the same for one that stood still, and ends there: `Stopped`, or `Full`. It says how many
+//! seeds had been checked, so that a search that nothing remembers is run again up to there and gives the same list.
+//!
 //! **Filters.** `SetFilters` for the running search's generation stores the filters; while the worker runs, it
 //! sends the list again at its next seed (so only one thread ever sends a running search's lists, in order); once
-//! it has ended, `handle` sends the list from memory itself. For any other generation the answer is an empty, idle
-//! list, as the sample engine's. A list resent at the next seed is built inside `bf_story::search`'s progress
-//! callback, under the story search's own lock: building it takes a few milliseconds at most (one row per fit kept,
-//! plus `OTHERS`) and happens once per filter change, so the search's workers wait that long at most, once.
+//! it has ended, `handle` sends the list from memory itself. In a Bar Fight the filters' lead changes also set the
+//! beat sheet's (`FilterSpec::bar_lead_changes`: "Also accept 1 lead change" accepts more fights), so filters that
+//! change that number start the search of the generation again, under its own key, as a `StartSearch` would. For any
+//! other generation the answer is an empty, idle list, as the sample engine's. A list resent at the next seed is
+//! built inside `bf_story::search_by`'s progress callback, under the story search's own lock: building it takes a few
+//! milliseconds at most (one row per fit kept, plus `OTHERS`) and happens once per filter change, so the search's
+//! workers wait that long at most, once.
 //!
 //! **How often the list goes out.** While a search runs, its list is sent after a chunk only when [`SEND_EVERY`] has
 //! passed since the last one (a shortlist with thousands of fits would otherwise be rebuilt many times a second),
@@ -36,15 +45,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bf_core::fightfile::FightFile;
+use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
-use bf_story::{BeatSheet, Candidate, SearchEnd, SearchOpts};
+use bf_story::{BarSheet, BeatSheet, Candidate, SearchEnd, SearchOpts};
 
 use super::{Ctx, STOP_WAIT, convert, problem};
 use crate::model::Gen;
 use crate::model::draft::Draft;
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::{AbilityMark, StoryView};
+use crate::model::story::{self, AbilityMark, StoryTag, StoryView};
 use crate::seam::{Command, Event};
 use crate::store::shortlist_cache::{CachedShortlist, load_shortlist, save_shortlist};
 use crate::wording;
@@ -58,15 +67,18 @@ const SEND_EVERY: Duration = Duration::from_millis(250);
 const REPLACE_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { STOP_WAIT };
 /// How many fights that do not fit the shortlist keeps (the best of them): the engine's own `KEEP_MISFITS`.
 pub const OTHERS: usize = bf_story::KEEP_MISFITS;
+/// What this many searches before the newest had found is remembered: a pair's other game, and the pages before this one.
+const OLDER: usize = 6;
 /// The cache is saved after every this many chunks (and when the search ends).
 const SAVE_EVERY: u64 = 8;
 /// The cache is kept per app version.
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
-/// each miss with a capital first letter ("No K.O."). `hp_x` is the fight's `FightFile::hp_shown`: the winner's hit
-/// points are the figure a person sees (times ten for a rework fight).
-pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
+/// each miss with a capital first letter ("No K.O."), and a Bar Fight's turns. `hp_x` is the fight's
+/// `FightFile::hp_shown`: the winner's hit points are the figure a person sees (times ten for a rework fight); `game`
+/// is the fight file's.
+pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryView {
     let st = &c.story;
     StoryView {
         seed: c.seed,
@@ -85,11 +97,13 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64) -> StoryView {
             .map(|(t, who, name)| AbilityMark {
                 t: *t as f32,
                 who: *who,
-                name: wording::display_name(name),
+                name: wording::move_name(name),
             })
             .collect(),
         hp_x,
         lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
+        game,
+        turns: st.turns.clone(),
     }
 }
 
@@ -102,18 +116,46 @@ fn capital(text: &str) -> String {
     }
 }
 
-/// The engine's filters for the interface's: `Close` is a close finish, `Comeback` a comeback, `show_outside`
-/// shows the fights that do not fit.
-pub fn filters(spec: &FilterSpec) -> bf_story::Filters {
+/// The engine's filters for the interface's, for a fight of `game` between `fighters` (roster names): `Close` is a close
+/// finish, `Comeback` a comeback, `show_outside` shows the fights that do not fit.
+///
+/// A Bar Fight's K.O. always lands on a turn, so it is looked for in the game's own window ([`FilterSpec::ko_window`]); its
+/// finishes are its tags' ([`finishes`]), which its stories say.
+pub fn filters(spec: &FilterSpec, game: Game, fighters: &[String; 2]) -> bf_story::Filters {
+    let boxing = game == Game::Boxing;
     bf_story::Filters {
         winner: spec.winner,
-        ko: Some(spec.ko),
+        ko: Some(spec.ko_window(game)),
         min_lead_changes: Some(spec.min_lead_changes),
-        close_finish: spec.finish == Finish::Close,
-        comeback: spec.finish == Finish::Comeback,
-        ability: spec.ability.clone(),
+        close_finish: boxing && spec.finish == Finish::Close,
+        comeback: boxing && spec.finish == Finish::Comeback,
+        ability: spec.ability.as_ref().map(|name| moves_named(name, game, fighters)),
         show_misfits: spec.show_outside,
     }
+}
+
+/// The fighters' moves a filter on `name` looks for, whose each is and its name as a fight of `game` writes it. In Boxing
+/// `name` is the roster's: a rework may have given the move a new one, and older fights write the old. A Bar Fight's is
+/// the kit's own.
+fn moves_named(name: &str, game: Game, fighters: &[String; 2]) -> Vec<(usize, String)> {
+    let names = |fighter: &str| match game {
+        Game::Boxing => vec![name, bf_core::roster::shown_move(fighter, i64::MAX, name)],
+        Game::BarFight => vec![name],
+    };
+    (fighters.iter().enumerate())
+        .flat_map(|(side, fighter)| names(fighter).into_iter().map(move |name| (side, name.to_string())))
+        .collect()
+}
+
+/// Whether a Bar Fight `s` ended as `finish` asks: the tags its cards show say the same.
+fn finishes(s: &StoryView, finish: Finish) -> bool {
+    let tag = match finish {
+        Finish::Any => return true,
+        Finish::Close => StoryTag::PhotoFinish,
+        Finish::Comeback => StoryTag::Comeback,
+        Finish::Stomp => StoryTag::Stomp,
+    };
+    story::tags(s).contains(&tag)
 }
 
 /// The search key of a fight file, as the cache is keyed: what feeds its fight (`FightFile::search_key`, with each
@@ -196,23 +238,103 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The rows the desk's list shows of a shortlist (`candidates`, ranked as `bf_story::shortlist` keeps them) through
 /// `spec`, in that order: the fights the cards list, best first. The autopilot's finding lane takes its fights from
 /// here too, so its "best" is the desk's.
-pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64) -> Vec<StoryView> {
-    let keep = filters(spec);
+pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, shown: &Shown) -> Vec<StoryView> {
+    let keep = filters(spec, shown.game, &shown.fighters);
     candidates
         .iter()
         .filter(|c| keep.keep(c))
-        .map(|c| story_view(c, t_fight, hp_x))
+        .map(|c| story_view(c, shown.t_fight, shown.hp_x, shown.game))
+        .filter(|s| s.game == Game::Boxing || finishes(s, spec.finish))
         .collect()
 }
 
-/// What a fight needs before its seeds can be searched: its fight file, its set-up at seed 0 (`bf_sim::Setup {
-/// seed, ..base }` is the fight of `seed`), its beat sheet and its search key; or why it cannot be searched, in words.
+/// How the stories of a draft's fights are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`) and whose they are (roster
+/// names).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shown {
+    pub t_fight: f64,
+    pub hp_x: f64,
+    pub game: Game,
+    pub fighters: [String; 2],
+}
+
+/// What a boxing fight needs before its seeds can be searched: its fight file, its set-up at seed 0 (`bf_sim::Setup
+/// { seed, ..base }` is the fight of `seed`), its beat sheet and its search key; or why it cannot be searched, in
+/// words.
 pub(crate) fn searchable(draft: &Draft) -> Result<(FightFile, Setup<'static>, BeatSheet, String), String> {
     let ff = convert::fight_file(draft)?;
     let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).map_err(|e| unsearchable(&e.field, &ff.fighters))?;
     let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
     let key = search_key(&ff);
     Ok((ff, base, sheet, key))
+}
+
+/// The fight of a seed, read and judged, or why it cannot be fought, as `bf_story::search_by` takes it.
+pub(crate) type SeedFight = dyn Fn(u64) -> Result<Candidate, String> + Send + Sync;
+
+/// What the search (and the finder's) needs of a draft's fight, in either game: the fight of a seed, the search key
+/// its shortlist is cached under, and how its stories are shown.
+pub(crate) struct Seeded {
+    pub fight: Box<SeedFight>,
+    pub key: String,
+    pub shown: Shown,
+}
+
+/// The draft's fight as its seeds are searched with the filters `spec`, by its game; or why it cannot be searched,
+/// in words.
+///
+/// - Boxing: `bf_sim`'s fight judged against its beat sheet, as `bf_story::search` fights it ([`searchable`]), keyed
+///   by [`search_key`]; the filters only choose among the fights it finds.
+/// - A Bar Fight: `bf_barfight`'s match judged against Bar Fight's beat sheet (`bf_story::fight_bar`), whose lead
+///   changes the filters set ([`FilterSpec::bar_lead_changes`]), so the shortlist holds the fits of that sheet. Its
+///   key is the fight file's with no music in it (a Bar Fight's music never changes its match), and with the
+///   one-lead-change sheet named when that is the sheet, so the two sheets' shortlists never mix; the game is in the
+///   key (`FightFile::search_key`), so a Bar Fight's never mix with a boxing fight's either. Its stories start when
+///   turn 1 aims, and their hit points are Bar Fight's shown HP, ten times the story's whatever the file's rework
+///   (ruling R50).
+pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String> {
+    match draft.game {
+        Game::Boxing => {
+            let (ff, base, sheet, key) = searchable(draft)?;
+            let shown = Shown {
+                t_fight: ff.grid().t_fight,
+                hp_x: ff.hp_shown(),
+                game: ff.game,
+                fighters: draft.fighters.clone(),
+            };
+            let fight =
+                move |seed: u64| bf_story::fight(&Setup { seed, ..base.clone() }, &sheet).map_err(|e| e.to_string());
+            Ok(Seeded {
+                fight: Box::new(fight),
+                key,
+                shown,
+            })
+        }
+        Game::BarFight => {
+            let ff = convert::fight_file(draft)?;
+            let base = bf_barfight::Setup::from_fight_file(&ff, 0).map_err(|e| convert::bar_problem(&e))?;
+            let sheet = BarSheet {
+                min_lead_changes: spec.bar_lead_changes(),
+                ..BarSheet::new()
+            };
+            let mut key = ff.search_key(&[false, false]);
+            if sheet.min_lead_changes != BarSheet::new().min_lead_changes {
+                key.push_str(&format!("|lead_changes={}", sheet.min_lead_changes));
+            }
+            let shown = Shown {
+                t_fight: base.clock.t_aim(1),
+                hp_x: sheet.hp_x,
+                game: Game::BarFight,
+                fighters: draft.fighters.clone(),
+            };
+            let fight = move |seed: u64| bf_story::fight_bar(&bf_barfight::Setup { seed, ..base.clone() }, &sheet);
+            Ok(Seeded {
+                fight: Box::new(fight),
+                key,
+                shown,
+            })
+        }
+    }
 }
 
 /// What the cache keeps of a shortlist whose seeds 1 to `next_seed - 1` were checked.
@@ -239,9 +361,8 @@ struct Memory {
     state: SearchState,
     /// Threads the last chunk ran on.
     workers: usize,
-    t_fight: f64,
-    /// The fight's `FightFile::hp_shown`.
-    hp_x: f64,
+    /// How its stories are shown, once the worker has made the fight file.
+    shown: Shown,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -256,8 +377,7 @@ impl Memory {
             next_seed: 1,
             state: SearchState::Searching,
             workers,
-            t_fight: 0.0,
-            hp_x: 1.0,
+            shown: Shown::default(),
             running: true,
         }
     }
@@ -265,7 +385,7 @@ impl Memory {
     /// The list as it stands, through the filters.
     fn list(&self) -> Shortlist {
         Shortlist {
-            rows: rows(&self.candidates, &self.filters, self.t_fight, self.hp_x),
+            rows: rows(&self.candidates, &self.filters, &self.shown),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
             state: self.state,
@@ -279,9 +399,13 @@ impl Memory {
     }
 }
 
-/// One search: its generation, what it shares with its worker, and its flags.
+/// One search: its generation, its draft, the lead changes a Bar Fight's fits need in it, what it shares with its
+/// worker, and its flags.
 struct Run {
     r#gen: Gen,
+    draft: Draft,
+    /// A Bar Fight's [`FilterSpec::bar_lead_changes`] as the search started; `None` for boxing.
+    lead_changes: Option<u32>,
     memory: Arc<Mutex<Memory>>,
     /// Set by `StopSearch`, a newer search or the engine's ending: the worker stops at its next fight.
     stop: Arc<AtomicBool>,
@@ -293,22 +417,47 @@ struct Run {
     done: Arc<AtomicBool>,
 }
 
-/// What this handler keeps between commands: the newest search.
+/// What this handler keeps between commands: the newest search, and what those before it had found.
 #[derive(Default)]
 pub struct State {
     run: Option<Run>,
+    /// The newest last, [`OLDER`] at most.
+    older: Vec<Arc<Mutex<Memory>>>,
+}
+
+/// How a search begins: it runs until it is full or stopped, or it was left when it stood still and stands still again
+/// once the seeds it had checked, 1 to `checked`, are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begin {
+    Search,
+    Keep { checked: u64 },
 }
 
 /// Takes one command and returns at once; the search runs on its own thread.
 pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
     match command {
-        Command::StartSearch { r#gen, draft, filters } => start(state, ctx, r#gen, draft, filters),
+        Command::StartSearch { r#gen, draft, filters } => start(state, ctx, r#gen, draft, filters, Begin::Search),
+        Command::KeepSearch {
+            r#gen,
+            draft,
+            filters,
+            checked,
+        } => start(state, ctx, r#gen, draft, filters, Begin::Keep { checked }),
         Command::StopSearch => {
             if let Some(run) = &state.run {
                 run.stop.store(true, Ordering::SeqCst);
             }
         }
         Command::SetFilters { r#gen, filters } => {
+            // In a Bar Fight the filters' lead changes are the beat sheet's: another number is another search.
+            if let Some(run) = state
+                .run
+                .as_ref()
+                .filter(|run| run.r#gen == r#gen && run.lead_changes.is_some_and(|n| n != filters.bar_lead_changes()))
+            {
+                let draft = run.draft.clone();
+                return start(state, ctx, r#gen, draft, filters, Begin::Search);
+            }
             let list = match &state.run {
                 Some(run) if run.r#gen == r#gen => {
                     let mut m = lock(&run.memory);
@@ -338,16 +487,26 @@ pub fn handle(state: &mut State, ctx: &Ctx, command: Command) {
 }
 
 /// Starts the search of `gen`, ending the one before it (silently when it was of another generation).
-fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: FilterSpec) {
-    // Only the newest search sends lists, so the old one is stopped and silenced whatever its generation; its
-    // memory is the new one's start when it was of the same search key (the same draft searched on).
+fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: FilterSpec, begin: Begin) {
+    // Only the newest search sends lists, so the old one is stopped and silenced whatever its generation; what it and
+    // those before it had found is where this one starts when one was of the same search key (the same draft searched
+    // on, or a fight that was left).
     let before = state.run.as_ref().map(|old| {
         old.silent.store(true, Ordering::SeqCst);
         old.stop.store(true, Ordering::SeqCst);
         (old.memory.clone(), old.done.clone())
     });
+    let (last, done) = before.unzip();
+    state.older.extend(last);
+    let gone = state.older.len().saturating_sub(OLDER);
+    state.older.drain(..gone);
+    let older = state.older.clone();
+    let lead_changes = (draft.game == Game::BarFight).then(|| filters.bar_lead_changes());
+    let spec = filters.clone();
     let run = Run {
         r#gen,
+        draft: draft.clone(),
+        lead_changes,
         memory: Arc::new(Mutex::new(Memory::new(filters, ctx.workers()))),
         stop: ctx.cancel_flag(),
         silent: Arc::new(AtomicBool::new(false)),
@@ -365,7 +524,7 @@ fn start(state: &mut State, ctx: &Ctx, r#gen: Gen, draft: Draft, filters: Filter
     if ctx.spawn(
         "engine: search",
         "searching seeds",
-        move |ctx| search_worker(&ctx, &me, &draft, before),
+        move |ctx| search_worker(&ctx, &me, &draft, &spec, begin, Before { done, older }),
         problem,
     ) {
         state.run = Some(run);
@@ -472,11 +631,17 @@ impl Drop for Done<'_> {
     }
 }
 
-/// The search's thread.
-fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mutex<Memory>>, Arc<AtomicBool>)>) {
+/// What a new search finds of the searches before it: when the one it replaces has ended, and what each had found.
+struct Before {
+    done: Option<Arc<AtomicBool>>,
+    older: Vec<Arc<Mutex<Memory>>>,
+}
+
+/// The search's thread: the draft's fight searched with the filters `spec` ([`seeded`]), as `begin` says.
+fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, spec: &FilterSpec, begin: Begin, before: Before) {
     let _done = Done(me, ctx);
     // The search it replaces ends within one fight per worker; it is waited for so its last answer comes first.
-    if let Some((_, done)) = &before {
+    if let Some(done) = &before.done {
         let deadline = Instant::now() + REPLACE_WAIT;
         while !done.load(Ordering::SeqCst)
             && Instant::now() < deadline
@@ -486,28 +651,29 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-    let (ff, base, sheet, key) = match searchable(draft) {
+    let Seeded { fight, key, shown } = match seeded(draft, spec) {
         Ok(found) => found,
         Err(words) => return me.fail(ctx, words),
     };
-    let setup_for = |seed: u64| Setup { seed, ..base.clone() };
     {
         let mut m = lock(&me.memory);
         m.key = Some(key.clone());
-        m.t_fight = ff.grid().t_fight;
-        m.hp_x = ff.hp_shown();
+        m.shown = shown;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
-    // where an earlier search of this key got to
-    let earlier = before.and_then(|(memory, _)| {
-        let old = lock(&memory);
-        (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1).then(|| (old.candidates.clone(), old.next_seed))
-    });
+    // where the furthest earlier search of this key got to
+    let earlier = (before.older.iter())
+        .filter_map(|memory| {
+            let old = lock(memory);
+            (old.key.as_deref() == Some(key.as_str()) && old.next_seed > 1)
+                .then(|| (old.candidates.clone(), old.next_seed))
+        })
+        .max_by_key(|&(_, next_seed)| next_seed);
     let resumed = earlier.or_else(|| {
         let cached = load_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key).filter(sound)?;
         let gone = || me.silent.load(Ordering::SeqCst) || ctx.stopping();
-        refight(ctx.workers(), &gone, &setup_for, &sheet, &cached).map(|c| (c, cached.next_seed))
+        refight(ctx.workers(), &gone, &*fight, &cached).map(|c| (c, cached.next_seed))
     });
     // What was resumed is installed first, so a stop that came at once keeps it (and saves it again).
     let full = resumed.is_some_and(|(mut candidates, next_seed)| {
@@ -524,11 +690,18 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     if me.stop.load(Ordering::SeqCst) {
         return me.finish(ctx, SearchState::Stopped);
     }
-    if lock(&me.memory).next_seed > 1 {
+    // the seeds this search checks at most (a kept one that has them all ends at once, below)
+    let most = match begin {
+        Begin::Search => ctx.config.search_limit,
+        Begin::Keep { checked } => Some(checked.min(ctx.config.search_limit.unwrap_or(u64::MAX))),
+    };
+    // a kept search says nothing until it stands where it was left: the desk shows its list already
+    let quiet = matches!(begin, Begin::Keep { .. });
+    if lock(&me.memory).next_seed > 1 && !quiet {
         me.send(ctx);
     }
     let progress = |_: bf_story::SearchProgress| {
-        if me.resend.load(Ordering::SeqCst) {
+        if me.resend.load(Ordering::SeqCst) && !quiet {
             me.send(ctx);
         }
     };
@@ -540,10 +713,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             (m.next_seed, m.fits)
         };
         let checked = from - 1;
-        let remaining = ctx
-            .config
-            .search_limit
-            .map_or(CHUNK, |limit| limit.saturating_sub(checked));
+        let remaining = most.map_or(CHUNK, |limit| limit.saturating_sub(checked));
         if remaining == 0 {
             return me.finish(ctx, SearchState::Stopped);
         }
@@ -554,7 +724,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             max_seeds: Some(remaining.min(CHUNK)),
             workers,
         };
-        let result = bf_story::search(&setup_for, &sheet, &opts, &progress, &me.stop);
+        let result = bf_story::search_by(&*fight, &opts, &progress, &me.stop);
         let full = {
             let mut m = lock(&me.memory);
             m.candidates.extend(result.candidates);
@@ -576,7 +746,7 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
             let cached = lock(&me.memory).cached();
             _ = save_shortlist(&ctx.config.paths.shortlists(), APP_VERSION, &key, &cached);
         }
-        if last_sent.is_none_or(|t| t.elapsed() >= SEND_EVERY) {
+        if !quiet && last_sent.is_none_or(|t| t.elapsed() >= SEND_EVERY) {
             me.send(ctx);
             last_sent = Some(Instant::now());
         }
@@ -587,16 +757,14 @@ fn search_worker(ctx: &Ctx, me: &Worker, draft: &Draft, before: Option<(Arc<Mute
     }
 }
 
-/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again on `workers` threads;
-/// None when a fight cannot be fought, or when `gone` says the search was silenced or the engine is ending
-/// meanwhile. A
-/// `StopSearch` does not cut it short (one fight per fit kept plus `OTHERS`, a second or so at most): the
-/// stopped list then still holds what was cached.
+/// The candidates of a cached shortlist (one [`sound`] says holds together), fought again (`fight`, [`Seeded`]'s) on
+/// `workers` threads; None when a fight cannot be fought, or when `gone` says the search was silenced or the engine
+/// is ending meanwhile. A `StopSearch` does not cut it short (one fight per fit kept plus `OTHERS`, a second or so
+/// at most): the stopped list then still holds what was cached.
 pub(crate) fn refight(
     workers: usize,
     gone: &(dyn Fn() -> bool + Sync),
-    setup_for: &(dyn Fn(u64) -> Setup<'static> + Sync),
-    sheet: &BeatSheet,
+    fight: &(dyn Fn(u64) -> Result<Candidate, String> + Sync),
     cached: &CachedShortlist,
 ) -> Option<Vec<Candidate>> {
     let seeds: Vec<u64> = cached.fit_seeds.iter().chain(&cached.other_seeds).copied().collect();
@@ -614,7 +782,7 @@ pub(crate) fn refight(
                     let Some(&seed) = seeds.get(i) else {
                         return;
                     };
-                    match bf_story::fight(&setup_for(seed), sheet) {
+                    match fight(seed) {
                         Ok(c) => lock(&out)[i] = Some(c),
                         Err(_) => failed.store(true, Ordering::SeqCst),
                     }
@@ -746,6 +914,7 @@ mod tests {
                 max_gap: 3.0,
                 lows: vec![],
                 lead: vec![(9.5, -10.0), (12.0, 4.5)],
+                turns: vec![],
             },
             verdict: Verdict {
                 fits: false,
@@ -753,7 +922,7 @@ mod tests {
                 misses: vec!["no K.O.".to_string(), "winner HP 31.00 (needs 30 or less)".to_string()],
             },
         };
-        let v = story_view(&c, 8.75, 1.0);
+        let v = story_view(&c, 8.75, 1.0, Game::Boxing);
         assert_eq!(
             v,
             StoryView {
@@ -781,12 +950,16 @@ mod tests {
                 ],
                 hp_x: 1.0,
                 lc_t: vec![20.0, 30.0, 41.0],
+                game: Game::Boxing,
+                turns: Vec::new(),
             }
         );
     }
 
     #[test]
     fn filters_map_the_spec() {
+        let pair = ["FLUTE".to_string(), "TROMBONE".to_string()];
+        let filters = |spec: &FilterSpec| super::filters(spec, Game::Boxing, &pair);
         let spec = FilterSpec {
             winner: Some(1),
             ko: (45.0, 55.0),
@@ -803,7 +976,12 @@ mod tests {
                 min_lead_changes: Some(3),
                 close_finish: true,
                 comeback: false,
-                ability: Some("FLUTTER TONGUE".to_string()),
+                ability: Some(
+                    vec![(0, "FLUTTER TONGUE".to_string()); 2]
+                        .into_iter()
+                        .chain(vec![(1, "FLUTTER TONGUE".to_string()); 2])
+                        .collect()
+                ),
                 show_misfits: true,
             }
         );
@@ -818,6 +996,55 @@ mod tests {
             (any.winner, any.ko, any.min_lead_changes),
             (None, Some((49.0, 53.0)), Some(2))
         );
+        assert_eq!(any.ability, None);
+        // a Bar Fight's K.O. is looked for in its own window, whatever the seconds ask, and its finishes by its tags
+        let bar = super::filters(
+            &FilterSpec {
+                ko: (50.0, 51.0),
+                ..spec
+            },
+            Game::BarFight,
+            &pair,
+        );
+        assert_eq!((bar.ko, bar.close_finish), (Some(bf_barfight::time::KO_WINDOW), false));
+    }
+
+    /// A filter on a move finds it by the name it has now and by the one it had before its rework, for the fighter whose it
+    /// is. In a Bar Fight the names are the kit's own.
+    #[test]
+    fn a_move_is_found_by_both_its_names() {
+        let pair = ["ALTO SAX".to_string(), "FLUTE".to_string()];
+        let named = |name: &str, game| moves_named(name, game, &pair);
+        let of = |side: usize, name: &str| (side, name.to_string());
+        let found = named("OCTAVE KEY", Game::Boxing);
+        assert!(
+            found.contains(&of(0, "OCTAVE KEY")) && found.contains(&of(0, "CONSTELLATION")),
+            "{found:?}"
+        );
+        assert!(!found.contains(&of(1, "CONSTELLATION")), "{found:?}");
+        assert_eq!(
+            named("CONSTELLATION", Game::BarFight),
+            [of(0, "CONSTELLATION"), of(1, "CONSTELLATION")]
+        );
+    }
+
+    /// A Bar Fight's finishes are what its cards' tags say.
+    #[test]
+    fn a_bar_fights_finish_is_its_tag() {
+        let with = |winner_hp: f64, behind: f32| {
+            let s = crate::seam::sample::bar_story(890);
+            let behind = if s.winner == Some(0) { -behind } else { behind };
+            StoryView {
+                winner_hp,
+                lead: vec![(10.0, behind)],
+                ..s
+            }
+        };
+        let kept =
+            |s: &StoryView| [Finish::Any, Finish::Close, Finish::Comeback, Finish::Stomp].map(|f| finishes(s, f));
+        assert_eq!(kept(&with(6.0, 0.0)), [true, true, false, false]);
+        assert_eq!(kept(&with(100.0, 12.0)), [true, false, true, false]);
+        assert_eq!(kept(&with(400.0, 0.0)), [true, false, false, true]);
     }
 
     #[test]
@@ -1342,5 +1569,117 @@ mod tests {
         assert_eq!(one.fits_total, eight.fits_total);
         assert!(!one.rows.is_empty());
         assert_eq!(seeds(&one), seeds(&eight));
+    }
+
+    /// The sample Bar Fight with no seed chosen, as the desk searches it.
+    fn bar_search_draft() -> Draft {
+        Draft {
+            seed: None,
+            ..crate::engine::tests::bar_draft()
+        }
+    }
+
+    /// The seeds a Bar Fight test's search checks: half a chunk. More than one in four fits, so a longer search would
+    /// end full, with the 200 fits it keeps, before it had checked them all.
+    const BAR_SEEDS: u64 = CHUNK / 2;
+
+    /// A Shortlist of generation `r#gen` that ended `Stopped` at [`BAR_SEEDS`].
+    fn bar_stopped(e: &Event, r#gen: Gen) -> bool {
+        matches!(e, Event::Shortlist { r#gen: g, list } if *g == r#gen
+            && list.state == SearchState::Stopped && list.checked == BAR_SEEDS)
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn bar_search_finds_fits() {
+        let root = temp_root("bar");
+        let (engine, waker) = engine_at(&root, 4, Some(BAR_SEEDS));
+        let d = bar_search_draft();
+        let ff = convert::fight_file(&d).expect("a fight file");
+        let base = bf_barfight::Setup::from_fight_file(&ff, 0).expect("a Bar Fight");
+        // a file made before the fight rework: boxing would show its HP at a tenth (ruling R50)
+        assert_eq!(ff.hp_shown(), 1.0);
+        start(&engine, 1, &d, FilterSpec::default());
+        let list = list_of(wait_for(&engine, 300.0, |e| bar_stopped(e, 1)));
+        eprintln!("{} Bar Fight fits in {BAR_SEEDS} seeds", list.fits_total);
+        assert!(!list.rows.is_empty(), "no Bar Fight fits in {BAR_SEEDS} seeds");
+        assert_eq!(list.fits_total as usize, list.rows.len());
+        let sheet = bf_story::BarSheet::new();
+        for row in &list.rows {
+            // the match Bar Fight's engine plays and its beat sheet judges, shown in shown HP times ten from the
+            // first turn's aim
+            let c = bf_story::fight_bar(
+                &bf_barfight::Setup {
+                    seed: row.seed,
+                    ..base.clone()
+                },
+                &sheet,
+            )
+            .expect("the match");
+            assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight));
+            assert!(row.fits && !row.turns.is_empty(), "{row:?}");
+            let (from, to) = bf_barfight::time::KO_WINDOW;
+            assert!(row.t_ko.is_some_and(|t| (from..=to).contains(&t)), "{row:?}");
+        }
+        // the cache is kept under the Bar Fight's own key, which holds the game, so caches never mix
+        let key = ff.search_key(&[false, false]);
+        assert!(key.contains("|game=bar_fight|"), "{key}");
+        close(engine, waker);
+        assert!(cache_file(&Paths::under(&root).shortlists(), APP_VERSION, &key).is_file());
+        std::fs::remove_dir_all(&root).expect("the temp folder");
+    }
+
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
+    )]
+    fn one_lead_change_finds_more() {
+        let root = temp_root("bar-leads");
+        let (engine, waker) = engine_at(&root, 4, Some(BAR_SEEDS));
+        let d = bar_search_draft();
+        start(&engine, 1, &d, FilterSpec::default());
+        let two = list_of(wait_for(&engine, 300.0, |e| bar_stopped(e, 1)));
+        // the desk's "Also accept 1 lead change" (`screens::recipe::ONE_LEAD_CHANGE`): the filters with 1
+        let one_filter = FilterSpec {
+            min_lead_changes: 1,
+            ..FilterSpec::default()
+        };
+        engine.send(Command::SetFilters {
+            r#gen: 1,
+            filters: one_filter.clone(),
+        });
+        let one = list_of(wait_for(&engine, 300.0, |e| bar_stopped(e, 1)));
+        eprintln!(
+            "{} fits with 1 lead change accepted, {} without",
+            one.fits_total, two.fits_total
+        );
+        assert!(
+            one.fits_total > two.fits_total,
+            "{} not above {}",
+            one.fits_total,
+            two.fits_total
+        );
+        let ones = seeds(&one);
+        assert!(
+            seeds(&two).iter().all(|s| ones.contains(s)),
+            "every fight that fit still fits"
+        );
+        assert!(one.rows.iter().all(|r| r.fits && r.lead_changes >= 1), "{:?}", one.rows);
+        assert!(one.rows.iter().any(|r| r.lead_changes == 1));
+        // the same search asked for with the filter from the start finds the same fights
+        start(&engine, 2, &d, one_filter);
+        let again = list_of(wait_for(&engine, 300.0, |e| bar_stopped(e, 2)));
+        assert_eq!(seeds(&again), ones);
+        // the two beat sheets' shortlists are cached apart
+        close(engine, waker);
+        let cached = std::fs::read_dir(Paths::under(&root).shortlists())
+            .expect("the cache")
+            .count();
+        assert_eq!(cached, 2);
+        std::fs::remove_dir_all(&root).expect("the temp folder");
     }
 }

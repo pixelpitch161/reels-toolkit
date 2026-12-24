@@ -15,6 +15,7 @@
 //! `kind` the app does not know reads as New, and the rows keep the file's order (the sheet's: most asked first).
 //! Only text that is not that JSON at all is refused, in a sentence.
 
+use bf_core::fightfile::Game;
 use serde::Deserialize;
 
 use crate::model::history::History;
@@ -81,6 +82,34 @@ pub struct RequestRow {
     /// The sheet's example comment.
     pub example: String,
     pub notes: String,
+}
+
+impl RequestRow {
+    /// The game the people ask for, the one their request starts in: a Bar Fight where any ask, the example comment or the
+    /// notes name it, else Boxing (nobody asks for that by name).
+    pub fn asked_game(&self) -> Game {
+        let mut texts = [&self.example, &self.notes]
+            .into_iter()
+            .chain(self.asks.iter().map(|a| &a.said));
+        if texts.any(|text| names_bar_fight(text)) {
+            Game::BarFight
+        } else {
+            Game::Boxing
+        }
+    }
+}
+
+/// Whether `text` names a bar fight: its two words side by side or written as one, in any case, however they are joined
+/// ("Bar Fight!", "bar-fight", "#barfight").
+fn names_bar_fight(text: &str) -> bool {
+    let (first, second) = ("bar", "fight");
+    let text = text.to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let as_one = |w: &&str| w.strip_prefix(first).is_some_and(|rest| rest.starts_with(second));
+    words.iter().any(as_one) || words.windows(2).any(|w| w[0] == first && w[1].starts_with(second))
 }
 
 /// Whether a request has been answered (`state_of`).
@@ -380,6 +409,39 @@ mod tests {
         );
     }
 
+    /// The game the comments name, in any case and however it is written, in an ask, the example or the notes; Boxing where
+    /// nobody names one.
+    #[test]
+    fn a_request_asks_for_the_game_its_comments_name() {
+        let row = |asks: &[&str], example: &str, notes: &str| {
+            let asks: Vec<_> = asks.iter().map(|said| serde_json::json!({ "said": said })).collect();
+            let row = serde_json::json!({ "fight": "Flute vs Tuba", "asks": asks, "example": example, "notes": notes });
+            let list = serde_json::json!({ "requests": [row] }).to_string();
+            let (mut rows, _) = parse_requests(&list, &sample::roster()).unwrap();
+            rows.remove(0).asked_game()
+        };
+        for said in [
+            "next Bar Fight: flute vs tuba!",
+            "bar-fight pls",
+            "#BARFIGHT",
+            "more barfights",
+            "a bar  fight",
+        ] {
+            assert_eq!(row(&["rematch", said], "", ""), Game::BarFight, "{said}");
+            assert_eq!(row(&["rematch"], said, ""), Game::BarFight, "{said}");
+            assert_eq!(row(&["rematch"], "", said), Game::BarFight, "{said}");
+        }
+        for said in [
+            "flute vs tuba",
+            "guitar fight",
+            "a fight at the bar",
+            "raise the bar",
+            "",
+        ] {
+            assert_eq!(row(&[said], said, said), Game::Boxing, "{said}");
+        }
+    }
+
     #[test]
     fn names_match_shown_or_roster_names_in_any_case() {
         let r = sample::roster();
@@ -417,6 +479,8 @@ mod tests {
         h.set_video(
             id,
             VideoFacts {
+                game: bf_core::fightfile::Game::Boxing,
+                page: None,
                 venue: "original".to_string(),
                 mood: None,
                 folder: None,
@@ -584,6 +648,8 @@ mod tests {
             "a fight of the pair made for no request"
         );
         let facts = VideoFacts {
+            game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: "original".to_string(),
             mood: None,
             folder: None,
@@ -628,6 +694,8 @@ mod tests {
             h.set_video(
                 id,
                 VideoFacts {
+                    game: bf_core::fightfile::Game::Boxing,
+                    page: None,
                     venue: "original".to_string(),
                     mood: None,
                     folder: None,

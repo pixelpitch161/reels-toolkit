@@ -19,8 +19,17 @@
 //! [`Picture`] is one fight's video, and [`Picture::frame`] a pure function of the frame's number. Each fighter
 //! draws its own layers through a [`Look`] ([`look`]: the hooks of `kit/fighters/base.py`); the looks themselves
 //! live in `bf-content`.
+//!
+//! [`page`] is Bar Fight's picture: one [`page::BarPicture`] is one match's video, the page of music in paper and ink
+//! seen through the follow cam, its frames pure functions of their numbers too.
+//!
+//! [`boxlook`] is the Boxing look kit: it lets another game mode draw its own arena and its own view in Boxing's art
+//! style (Boxing's camera and light, lit surfaces and solids with real shadows, the glass balls with their
+//! instruments, the crowd, the effects, the post chain, and text and panels at Boxing's quality), with none of
+//! Boxing's venues, ring or HUD layouts. Boxing never calls it, so Boxing's frames are as they were.
 
 pub mod bold;
+pub mod boxlook;
 pub mod camera;
 pub mod config;
 pub mod fft;
@@ -35,6 +44,7 @@ pub mod look;
 pub mod names;
 pub mod ndimage;
 pub mod np;
+pub mod page;
 pub mod pil;
 pub mod post;
 pub mod raster;

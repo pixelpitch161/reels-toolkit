@@ -8,6 +8,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bf_core::fightfile::BarSettings;
 use serde::Serialize;
 
 use super::{clear_unread, keep_copy, mark_unread, move_aside, next_aside_name, read_patiently, write_atomic};
@@ -30,6 +31,9 @@ struct SettingsFile<'a> {
     intro_question: bool,
     intro_records: bool,
     number_size: u32,
+    bar_balls: u8,
+    bar_cover: f64,
+    bar_mix: f64,
 }
 
 /// The settings a first run starts with: videos go in `<Videos>/BALLFIGHT` (else `<home>/Videos/BALLFIGHT`), and
@@ -44,6 +48,7 @@ pub fn default_settings(cores: usize) -> Settings {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     }
 }
 
@@ -133,6 +138,21 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         .map_or(100, |n| {
             crate::model::fit_number_size(u32::try_from(n.max(0)).unwrap_or(u32::MAX))
         });
+    // Not required keys either (from 1.33): a file without one, or with a value that is not a number, has the game's own
+    // start there; any other number is kept in range.
+    let own = BarSettings::DEFAULT;
+    let share = |key: &str, own: f64| {
+        let value = table.get(key);
+        value
+            .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
+            .unwrap_or(own)
+    };
+    let balls = table.get("bar_balls").and_then(toml::Value::as_integer);
+    let bar = crate::model::fit_bar(BarSettings {
+        balls: balls.map_or(own.balls, |n| u8::try_from(n.max(0)).unwrap_or(u8::MAX)),
+        cover: share("bar_cover", own.cover),
+        mix: share("bar_mix", own.mix),
+    });
     Read::Good(Settings {
         output_folder,
         workers,
@@ -142,6 +162,7 @@ fn parse(bytes: &[u8], cores: usize) -> Read {
         rematch_text,
         intro,
         number_size,
+        bar,
     })
 }
 
@@ -206,8 +227,8 @@ pub fn load_settings(path: &Path, cores: usize) -> (Settings, Option<Notice>) {
 }
 
 /// Writes the settings file (`format`, `output_folder`, `workers`, `encode`, `search_stop`, `frame_rate`,
-/// `rematch_text`, the intro switches, `number_size`) atomically, making its
-/// folder if needed.
+/// `rematch_text`, the intro switches, `number_size`, a new Bar Fight's `bar_balls`, `bar_cover` and `bar_mix`)
+/// atomically, making its folder if needed.
 pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     let file = SettingsFile {
         format: SETTINGS_FORMAT,
@@ -221,6 +242,9 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         intro_question: s.intro.question,
         intro_records: s.intro.records,
         number_size: s.number_size,
+        bar_balls: s.bar.balls,
+        bar_cover: s.bar.cover,
+        bar_mix: s.bar.mix,
     };
     let text = toml::to_string(&file).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     write_atomic(path, text.as_bytes())
@@ -243,6 +267,7 @@ mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         }
     }
 
@@ -302,6 +327,56 @@ mod tests {
         }
     }
 
+    /// What a new Bar Fight starts with, key by key: a file from before it, or with a value that is no number, has the
+    /// game's own start there, and a number out of range is kept inside it.
+    #[test]
+    fn a_new_bar_fights_start_is_kept_and_is_the_games_own_when_the_file_has_none() {
+        let root = TempRoot::new("a_new_bar_fights_start_is_kept");
+        let path = root.paths().settings();
+        let mut s = mine();
+        s.bar = BarSettings {
+            balls: 2,
+            cover: 0.15,
+            mix: 1.0,
+        };
+        save_settings(&path, &s).unwrap();
+        assert_eq!(load_settings(&path, 8), (s.clone(), None));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("bar_cover = 0.15"), "{text}");
+        let without: String = text
+            .lines()
+            .filter(|line| !line.starts_with("bar_"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_ne!(without, text);
+        let own = BarSettings::DEFAULT;
+        for (written, read) in [
+            ("", own),
+            ("bar_balls = 1\n", BarSettings { balls: 1, ..own }),
+            (
+                "bar_balls = 9\nbar_cover = 7\n",
+                BarSettings {
+                    balls: 4,
+                    cover: 1.0,
+                    ..own
+                },
+            ),
+            (
+                "bar_balls = -2\nbar_mix = 0.31\n",
+                BarSettings {
+                    balls: 1,
+                    mix: 0.3,
+                    ..own
+                },
+            ),
+            ("bar_balls = \"many\"\nbar_cover = nan\nbar_mix = \"all\"\n", own),
+        ] {
+            fs::write(&path, format!("{without}{written}")).unwrap();
+            s.bar = read;
+            assert_eq!(load_settings(&path, 8), (s.clone(), None), "{written}");
+        }
+    }
+
     #[test]
     fn the_intro_switches_are_kept_and_are_on_when_the_file_has_none() {
         let root = TempRoot::new("the_intro_switches_are_kept");
@@ -348,6 +423,7 @@ mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         save_settings(&path, &gone).unwrap();
         assert_eq!(load_settings(&path, 8), (gone.clone(), None));
@@ -765,6 +841,7 @@ mod tests {
                         rematch_text: true,
                         intro: Default::default(),
                         number_size: 100,
+                        bar: Default::default(),
                     },
                     None
                 ),
@@ -795,6 +872,7 @@ mod tests {
                     rematch_text: true,
                     intro: Default::default(),
                     number_size: 100,
+                    bar: Default::default(),
                 },
                 None
             )

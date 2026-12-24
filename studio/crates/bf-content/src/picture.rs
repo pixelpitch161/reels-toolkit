@@ -17,6 +17,7 @@ use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
 use bf_picture::Rgb8;
+use bf_picture::boxlook::BallArt;
 use bf_picture::config::{H, W};
 use bf_picture::look::Look;
 use bf_picture::ring::venue::Kind;
@@ -39,7 +40,7 @@ fn model_json(name: &str) -> Option<&'static str> {
 
 /// The roster entry and the model of the fighter `name` on side `k` wearing its colour design `design` (0: none;
 /// the painted model then, [`crate::designs`]), or the error that this app has none.
-fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static FighterCfg, Mesh), ContentError> {
+pub(crate) fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static FighterCfg, Mesh), ContentError> {
     let missing = || ContentError::field(format!("fighters[{k}]"), format!("{name} has no look yet"));
     let cfg = roster().iter().find(|f| f.name == name).ok_or_else(missing)?;
     let json = model_json(&cfg.name).ok_or_else(missing)?;
@@ -68,29 +69,54 @@ fn cast(
     Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
 }
 
-/// The model the app shows the roster fighter `name` with: its newest colour design's
-/// ([`crate::designs::latest_design`]), else its own ([`mesh`]).
-pub fn worn_mesh(name: &str) -> Option<Mesh> {
-    crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))
-}
-
-/// The look of the roster fighter `name` wearing its newest colour design, for the app's portraits: [`look_for`],
-/// told the design.
-pub fn worn_look(name: &str) -> Box<dyn Look> {
-    let mut look = look_for(name);
-    crate::designs::dress(look.as_mut(), name, crate::designs::latest_design(name));
-    look
-}
-
 /// The model of the roster fighter `name` (the mesh its sprites are drawn from), or `None` for a fighter whose
-/// model is not in this app or a name that is not in the roster. The app draws its corner-card portraits from it.
+/// model is not in this app or a name that is not in the roster.
 pub fn mesh(name: &str) -> Option<Mesh> {
     let cfg = roster().iter().find(|f| f.name == name)?;
     Mesh::from_json(model_json(&cfg.name)?).ok()
 }
 
+/// A roster fighter's ball art for the Boxing look kit ([`bf_picture::boxlook`]), wearing colour design `design`
+/// (0: none): its model, roster colours and view (yaw centre, yaw swing, roll), and its look dressed in the
+/// design, with the same steps as [`build_picture`] casts a fighter ([`fighter`], the roster's `view`,
+/// [`look_for`], `designs::dress`). The look's `setup` is not called: the kit reads only its fixed answers.
+///
+/// # Errors
+/// [`ContentError::FightFile`] for a fighter this app has no look for, or a design it does not have;
+/// [`ContentError::Picture`] for a model that cannot be read or a roster entry without a view.
+pub fn ball_art(name: &str, design: u32) -> Result<BallArt, ContentError> {
+    if design > 0 && crate::designs::painted(name, design).is_none() {
+        return Err(ContentError::field(
+            "picture.designs",
+            format!("{name} has no colour design {design}"),
+        ));
+    }
+    let (cfg, mesh) = fighter(name, 0, design)?;
+    let v: Vec<f64> = cfg
+        .raw
+        .get("view")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
+        .unwrap_or_default();
+    let [yaw, swing, roll] = v[..] else {
+        return Err(ContentError::Picture(PictureError::Roster(format!(
+            "{} has no view (yaw, swing, roll) in the roster",
+            cfg.name
+        ))));
+    };
+    let mut look = look_for(name);
+    crate::designs::dress(look.as_mut(), name, design);
+    Ok(BallArt {
+        look,
+        mesh,
+        color: cfg.color,
+        dark: cfg.dark,
+        view: (yaw, swing, roll),
+    })
+}
+
 /// What a caught panic said.
-fn panic_text(payload: Box<dyn Any + Send>) -> String {
+pub(crate) fn panic_text(payload: Box<dyn Any + Send>) -> String {
     match payload.downcast::<String>() {
         Ok(text) => *text,
         Err(payload) => match payload.downcast::<&'static str>() {
@@ -125,17 +151,18 @@ pub fn build_picture(rec: Arc<Recording>, ff: &FightFile) -> Result<Picture, Con
     }
 }
 
-/// The model of the fighter whose name the VS card shows, and the yaw and roll it is seen at; `None` if there is no such
-/// fighter in the roster.
+/// The model of the fighter whose name the VS card shows, in its newest colour design, and the yaw and roll it is seen
+/// at; `None` if there is no such fighter in the roster.
 pub(crate) fn portrait(name: &str) -> Option<(Mesh, f64, f64)> {
     let cfg = roster().iter().find(|f| f.name == name)?;
     let (yaw, roll) = view(cfg).ok()?;
-    Some((worn_mesh(name)?, yaw, roll))
+    let worn = crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))?;
+    Some((worn, yaw, roll))
 }
 
 /// The yaw and the roll of the fighter's view (`view[0]` and `view[2]` of its roster entry), as the picture reads
 /// them.
-fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
+pub(crate) fn view(cfg: &FighterCfg) -> Result<(f64, f64), ContentError> {
     let v: Vec<f64> = cfg
         .raw
         .get("view")
