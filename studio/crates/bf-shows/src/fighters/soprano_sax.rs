@@ -4,8 +4,10 @@
 //! - Ordinary, Hornet swarm (homing, split): a fat hornet has its needle ground to a point on a whetstone, turns round and
 //!   comes at you backwards, needle first, like a dart. The ball swells up in a throbbing bump; the other three go and look
 //!   for somebody else. (Boxing's hornets, new manners.)
-//! - LV2, KICK THE HIVE (swarm): it puts a papery nest down before it and boots it over the page like a football. The nest
-//!   breaks like an egg, and a cloud of hornets goes round every enemy's head. (Boxing's.)
+//! - LV2, KICK THE HIVE (swarm): it boots a papery nest over everybody's heads; there it breaks like an egg, and honey
+//!   comes down on them. Its hornets come home to the honey, a cloud on every hit, and settle as bees do on the men who
+//!   hold the world records: a moustache, a goatee, a full beard, Father Christmas's. The nest rolls home, and all the
+//!   beards take off after it. (New; Boxing's kick.)
 //! - LV3, BUZZ OFF (trap): builder hornets in hard hats drop a wax frame over a ball and build a honeycomb round it, a cell
 //!   every eighth; a bar later every lid pops and it hatches. (New.)
 //! - LOW, QUEEN (giant): between two rows of guards the crowned queen comes in person, turns round, and sits down on you.
@@ -23,7 +25,7 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(whetted),
-    lv2: Act::new(kick_the_hive).marks(honey),
+    lv2: Act::new(kick_the_hive).marks(honey).hit(Hit { star: 0.0, ..Hit::FULL }),
     lv3: Act::new(buzz_off).marks(comb_print),
     low: Act::new(queen).marks(pin_hole).hit(Hit { dust: 0.5, ..Hit::FULL }),
     wears: Some(comb),
@@ -38,6 +40,7 @@ const GREEN: Col = hex(0x2fe04a);
 /// Wax, and the honey in it.
 const WAX: Col = hex(0xf0bc48);
 const HONEY: Col = hex(0xe8921a);
+const RUNNY: Col = hex(0xffb428);
 /// A bump a sting leaves, and the plaster on it.
 const SORE: Col = hex(0xf0643c);
 const PLASTER: Col = hex(0xf6e2c4);
@@ -496,23 +499,334 @@ fn hexagon(c: P, r: f64) -> Vec<P> {
         .collect()
 }
 
-/// When the nest is booted, and when it breaks: beats.
-const BOOT: f64 = -3.3;
-const BREAKS: f64 = -2.3;
+/// When the nest is booted, when it breaks over them, and when it rolls home, their beards after it: beats.
+const BOOT: f64 = -3.0;
+const BREAKS: f64 = -1.0;
+const ROLLS: f64 = 2.5;
 
-/// Where the nest comes down and breaks: on the way to them, on a free spot of the page.
-fn lands(s: &Strike) -> P {
-    let to = s.aim.unwrap_or(s.to);
-    let c = along(s.me, to, 0.45);
-    (c.0.clamp(2.5, s.page.0 - 2.5), c.1.clamp(2.5, s.page.1 - 2.5))
+/// What a beard is made of: brown, a lighter brown for the lip's, and a cream rim that lifts it off the page.
+const BRISTLE: Col = hex(0x7a3c16);
+const LIP: Col = hex(0xa65a24);
+const RIM: Col = hex(0xfff1cc);
+
+/// The four beards, by the cloud that sits down to one.
+#[derive(Clone, Copy, PartialEq)]
+enum Beard {
+    /// A moustache a yard wide, its ends curled up.
+    Handlebar,
+    /// A pointed tuft on the chin.
+    Goatee,
+    /// From ear to ear.
+    Full,
+    /// Father Christmas's, down to the mat and over it.
+    Claus,
+}
+
+const BEARDS: [Beard; 4] = [Beard::Handlebar, Beard::Goatee, Beard::Full, Beard::Claus];
+
+impl Beard {
+    /// What hangs from the chin, in balls round the ball's middle, y up.
+    fn chin(self) -> Vec<P> {
+        let half: &[P] = match self {
+            Beard::Handlebar => &[],
+            Beard::Goatee => &[
+                (0.0, -0.82),
+                (0.44, -0.86),
+                (0.62, -1.18),
+                (0.44, -1.3),
+                (0.5, -1.66),
+                (0.3, -1.7),
+                (0.3, -2.1),
+                (0.12, -2.04),
+                (0.0, -2.62),
+            ],
+            Beard::Full => &[
+                (0.0, -0.62),
+                (0.5, -0.56),
+                (0.86, -0.15),
+                (0.96, 0.28),
+                (1.22, 0.22),
+                (1.32, -0.32),
+                (1.2, -0.42),
+                (1.52, -0.98),
+                (1.22, -1.05),
+                (1.34, -1.6),
+                (0.98, -1.54),
+                (0.92, -2.05),
+                (0.56, -1.86),
+                (0.38, -2.36),
+                (0.14, -2.04),
+                (0.0, -2.46),
+            ],
+            Beard::Claus => &[
+                (0.0, -0.62),
+                (0.5, -0.56),
+                (0.86, -0.15),
+                (0.96, 0.28),
+                (1.24, 0.22),
+                (1.38, -0.32),
+                (1.26, -0.46),
+                (1.64, -1.04),
+                (1.34, -1.12),
+                (1.58, -1.78),
+                (1.22, -1.78),
+                (1.32, -2.4),
+                (0.92, -2.28),
+                (0.88, -2.94),
+                (0.54, -2.72),
+                (0.38, -3.4),
+                (0.14, -3.04),
+                (0.0, -3.65),
+            ],
+        };
+        let left = half.iter().rev().filter(|p| p.0 > 0.0).map(|&(x, y)| (-x, y));
+        half.iter().copied().chain(left).collect()
+    }
+
+    /// The right half of what is on the lip, and how thick it is at its root and its end.
+    fn lip(self) -> (&'static [P], f64, f64) {
+        match self {
+            Beard::Handlebar => (
+                &[
+                    (0.0, -0.46),
+                    (0.45, -0.64),
+                    (0.95, -0.6),
+                    (1.42, -0.28),
+                    (1.62, 0.2),
+                    (1.42, 0.52),
+                    (1.14, 0.36),
+                ],
+                0.34,
+                0.13,
+            ),
+            Beard::Goatee => (&[(0.0, -0.48), (0.36, -0.54), (0.76, -0.38)], 0.2, 0.07),
+            Beard::Full | Beard::Claus => (&[(0.0, -0.46), (0.42, -0.56), (0.9, -0.94)], 0.27, 0.12),
+        }
+    }
+
+    /// Where its hornets sit.
+    fn seats(self) -> Vec<P> {
+        let (rows, on_lip): (&[(f64, u32, f64)], &[f64]) = match self {
+            Beard::Handlebar => (&[], &[0.22, 0.58]),
+            Beard::Goatee => (&[(-1.12, 1, 0.0), (-1.62, 1, 0.0)], &[]),
+            Beard::Full => (&[(-1.12, 2, 0.95), (-1.5, 1, 0.0), (-1.62, 2, 0.6)], &[]),
+            Beard::Claus => (
+                &[
+                    (-1.12, 2, 1.05),
+                    (-1.45, 1, 0.0),
+                    (-1.75, 2, 0.85),
+                    (-2.15, 1, 0.0),
+                    (-2.45, 2, 0.6),
+                    (-2.9, 1, 0.0),
+                ],
+                &[],
+            ),
+        };
+        let mut out: Vec<P> = Vec::new();
+        for &(y, n, x) in rows {
+            for i in 0..n {
+                let u = if n > 1 {
+                    2.0 * f64::from(i) / f64::from(n - 1) - 1.0
+                } else {
+                    0.0
+                };
+                out.push((u * x, y + 0.12 * u * u));
+            }
+        }
+        for &u in on_lip {
+            let p = along_path(self.lip().0, u).0;
+            out.extend([p, (-p.0, p.1)]);
+        }
+        out
+    }
+}
+
+/// A small hornet, a few strokes of one, in the tool `t` at `p`, its head toward `way`, `k` its size (0.9 long at 1).
+fn mite(t: &mut Tool, p: P, way: f64, k: f64, flap: f64) {
+    let q = |x: f64, y: f64| off(p, way, x * k, y * k);
+    for side in [-1.0, 1.0] {
+        let a = way + side * (2.0 + 0.4 * flap);
+        t.taper(
+            &[q(0.08, 0.12 * side), polar(q(0.08, 0.12 * side), a, 0.46 * k)],
+            0.05 * k,
+            0.12 * k,
+            hex(0xe6dcc4),
+        )
+        .flat();
+    }
+    t.taper(&[q(-0.36, 0.0), q(0.26, 0.0)], 0.19 * k, 0.25 * k, YELLOW);
+    for (x, w) in [(-0.3, 0.13), (-0.06, 0.18), (0.18, 0.18)] {
+        t.rod(q(x, -w), q(x, w), 0.065 * k, BLACK).flat();
+    }
+    t.dot(q(0.42, 0.0), 0.15 * k, BLACK).flat();
+}
+
+/// Beards that sit on a ball, or on nobody, with the brows over them: each of `on` with how far it has grown, the brows
+/// raised by `brows` (left, right), all of it round `at`, turned by `roll`.
+fn whiskers(fx: &mut Fx, at: P3, roll: f64, on: &[(Beard, f64)], brows: [f64; 2], t: f64) {
+    let Some(most) = on.iter().map(|o| o.1).reduce(f64::max).filter(|&k| k > 0.05) else {
+        return;
+    };
+    let mut b = Tool::new(Place::facing(at, roll));
+    let by = |k: f64| move |p: P| (1.06 * p.0 * k, 1.06 * p.1 * k);
+    // what hangs from the chin: only the longest that is there, the one before it under it while it grows
+    for &(style, k) in on.iter().filter(|o| o.1 > 0.05) {
+        let mut pts: Vec<P> = style.chin().into_iter().map(by(k)).collect();
+        if pts.is_empty() {
+            continue;
+        }
+        let hair = pts.clone();
+        pts.push(pts[0]);
+        pts.push(pts[1]);
+        b.taper(&pts, 0.12, 0.12, RIM).flat().slab(&hair, BRISTLE);
+        // a few strands
+        for x in [-0.62f64, -0.22, 0.22, 0.62] {
+            let (x, low) = match style {
+                Beard::Goatee => (0.4 * x, -1.95),
+                Beard::Claus => (1.1 * x, -2.7 + 0.8 * x.abs()),
+                _ => (x, -1.9 + 0.5 * x.abs()),
+            };
+            let line = [(1.5 * x, -1.0), (x, low)].map(by(k));
+            b.taper(&line, 0.07, 0.03, hex(0x532509)).flat();
+        }
+    }
+    // what is on the lip: the first one's
+    let (style, k) = on[0];
+    let (lip, r0, r1) = style.lip();
+    for (more, col) in [(0.11, RIM), (0.0, LIP)] {
+        for side in [-1.0, 1.0] {
+            let pts: Vec<P> = lip.iter().map(|&(x, y)| (side * x * k, y * k)).collect();
+            b.taper(&pts, r0 * k + more, r1 * k + more, col);
+            if more > 0.0 {
+                b.flat();
+            }
+        }
+    }
+    // the brows
+    for (side, raised) in [(-1.0, brows[0]), (1.0, brows[1])] {
+        let q = |x: f64, y: f64| (side * x * most, (y + raised) * most);
+        let line = [q(0.2, 0.32), q(0.46, 0.46), q(0.78, 0.3)];
+        b.taper(&line, 0.2, 0.16, RIM).flat().taper(&line, 0.12, 0.08, BRISTLE);
+    }
+    // who sits in it
+    for (i, &(style, k)) in on.iter().enumerate() {
+        if k < 0.98 {
+            continue;
+        }
+        for (j, p) in style.seats().into_iter().enumerate() {
+            let own = (13 * i + j) as f64;
+            let way = PI / 2.0 + 0.5 * sin(2.4 * own) + 0.14 * sin(5.0 * t + own);
+            mite(&mut b, p, way, SMALL, 0.3 * sin(t * 40.0 + own));
+        }
+    }
+    fx.tool(b);
+}
+
+/// How big the small ones are, and how many of them make a cloud.
+const SMALL: f64 = 0.66;
+const CLOUD: usize = 9;
+
+/// The honey on the ball at `at`: a cap of it over its crown that runs down its sides, `k` how far it has come, `run` how
+/// far it has run.
+fn glazed(fx: &mut Fx, at: P, k: f64, run: f64) {
+    if k <= 0.05 {
+        return;
+    }
+    let slides = ei(seg(run, 0.75, 1.0));
+    let mut t = Tool::new(Place::facing(up((at.0, at.1 + 1.6 * slides), MID + 0.3), 0.0).scaled(k, k));
+    let (thin, r) = (1.0 - 0.75 * slides, 1.12);
+    let mut cap: Vec<P> = (0..=14)
+        .map(|i| lerp(0.5, PI - 0.5, f64::from(i) / 14.0))
+        .map(|a| (r * cos(a), r * sin(a)))
+        .collect();
+    for i in 0..=12 {
+        let u = f64::from(i) / 6.0 - 1.0;
+        cap.push((0.98 * u, 0.62 + 0.16 * (1.0 - u * u) + 0.07 * cos(14.0 * u)));
+    }
+    let cap: Vec<P> = cap.iter().map(|&(x, y)| (x * thin, (y - 0.6) * thin + 0.6)).collect();
+    // the drops first, so that they hang out of the cap
+    for (x, y0, long, r) in [
+        (-0.99, 0.5, 1.15, 0.16),
+        (-0.62, 0.62, 0.3, 0.13),
+        (0.3, 0.72, 0.28, 0.12),
+        (0.74, 0.6, 0.5, 0.14),
+        (1.02, 0.46, 0.8, 0.15),
+    ] {
+        let y1 = y0 - long * eo(run.min(0.75) / 0.75);
+        t.taper(&[(x * thin, y0), (x * thin, y1)], 0.09 * k * thin, r * k * thin, HONEY);
+    }
+    t.slab(&cap, RUNNY);
+    t.rod((-0.62, 0.82), (-0.3, 0.98), 0.07 * k * thin, WHITE)
+        .flat()
+        .dot((-0.02, 1.0), 0.06 * k * thin, WHITE)
+        .flat();
+    fx.tool(t);
+}
+
+/// Who gets a beard.
+struct Face {
+    /// Whose it is: nobody's, where a cloud comes and there is no ball.
+    ball: Option<usize>,
+    at: P,
+    /// The beard each cloud that comes here makes, and how long it has been sitting there (negative before).
+    on: Vec<(Beard, f64)>,
+    /// How long nobody has been behind it: the ball popped, or there was none.
+    gone: Option<f64>,
+}
+
+/// All that get one, in the order the clouds come.
+fn bearded(s: &Strike) -> Vec<Face> {
+    let mut out: Vec<Face> = Vec::new();
+    for (i, shot) in s.shots.iter().enumerate() {
+        let hit = hit_of(s, shot);
+        let (ball, at) = (hit.map(|b| b.ball), hit.map_or(shot.at(1.0).0, |b| b.at));
+        let one = (BEARDS[i.min(3)], shot.age);
+        // (a cloud that comes too late to a ball sits down to the beard that has stayed there)
+        match out.iter_mut().find(|f| dist(f.at, at) < 1.6) {
+            Some(f) => f.on.push(one),
+            None => out.push(Face {
+                ball,
+                at,
+                on: vec![one],
+                gone: None,
+            }),
+        }
+    }
+    for f in &mut out {
+        let since = match f.ball {
+            Some(ball) => s.blows.iter().find(|b| b.ball == ball && b.popped).map(|b| b.age),
+            None => f.on.first().map(|o| o.1),
+        };
+        f.gone = since.filter(|&a| a >= 0.0);
+    }
+    out
+}
+
+/// Where the nest breaks: over the middle of them.
+fn over(s: &Strike) -> P {
+    let on = bearded(s);
+    if on.is_empty() {
+        return s.to;
+    }
+    let sum = on.iter().fold((0.0, 0.0), |m: P, f| (m.0 + f.at.0, m.1 + f.at.1));
+    (sum.0 / on.len() as f64, sum.1 / on.len() as f64)
+}
+
+/// Where its empty shell is from the moment it breaks: the two halves lie on its keeper's side of them, clap shut and roll
+/// home. The way it rolls, and how far it has come.
+fn shell(s: &Strike, c: P) -> (P, f64) {
+    let lies = (c.0 - 4.2 * s.dir(), c.1 + 0.4);
+    let u = ei(s.on(ROLLS, 4.1));
+    let way = angle(lies, s.me);
+    (off(lies, way, dist(lies, s.me) * u, 1.2 * bump(u)), u)
 }
 
 fn kick_the_hive(fx: &mut Fx, s: &Strike) {
-    let c = lands(s);
+    let c = over(s);
     let way = angle(s.me, c);
     let first = off(s.me, way, 2.5, 0.0);
     // the kick: it leans back, and lets fly
-    let lean = eio(s.on(-3.8, BOOT - 0.12)) * (1.0 - s.on(BOOT - 0.12, BOOT));
+    let lean = eio(s.on(-3.6, BOOT - 0.12)) * (1.0 - s.on(BOOT - 0.12, BOOT));
     let punt = fade(s.since(BOOT), 0.35);
     fx.pose(
         s.who,
@@ -534,8 +848,9 @@ fn kick_the_hive(fx: &mut Fx, s: &Strike) {
         );
         fx.dust(first, 2.0, s.since(-3.8) / 0.6, s.seed);
     } else if s.b < BREAKS {
+        // up and up it goes, over all their heads, and there it stops and looks down
         let u = s.on(BOOT, BREAKS);
-        let p = along(first, c, eo(u));
+        let p = along(first, c, eo(seg(u, 0.0, 0.8)));
         fx.star(
             up(off(first, way, -1.2, 0.0), MID + 0.4),
             1.6,
@@ -543,36 +858,182 @@ fn kick_the_hive(fx: &mut Fx, s: &Strike) {
             s.since(BOOT),
             s.seed,
         );
-        fx.streaks(up(off(p, way, -1.2, 0.0), MID), way, 3.0, 1.1, WHITE, 1.0 - u);
+        fx.streaks(up(off(p, way, -1.2, 0.0), MID), way, 3.0, 1.1, WHITE, 1.0 - 2.0 * u);
+        let shudder = 0.1 * sin(s.t * 60.0) * seg(u, 0.8, 1.0);
         nest(
             fx,
-            up(p, MID + 0.3 + 6.5 * bump(u)),
-            s.dir() * 2.0 * TAU * u,
+            up((p.0 + shudder, p.1), MID + 0.3 + 5.5 * eo(seg(u, 0.0, 0.5))),
+            s.dir() * 2.0 * TAU * eo(seg(u, 0.0, 0.8)),
             1.0 + 0.1 * fade(s.since(BOOT), 0.2),
-            1.0,
+            0.0,
         );
     } else {
-        // it breaks like an egg, and lies there
-        let u = eo(s.on(BREAKS, BREAKS + 0.4));
-        let k = 1.0 - ei(s.on(3.3, 4.0));
-        let rock = 0.25 * ring(s.since(BREAKS), 3.0, 0.8);
-        for side in [-1.0, 1.0] {
-            half_nest(
+        // it breaks like an egg; its halves lie there, clap shut, and off it rolls
+        let u = seg(s.b, BREAKS, BREAKS + 0.55);
+        let (lies, rolls) = shell(s, c);
+        let shut = ei(s.on(ROLLS - 0.35, ROLLS));
+        let home = 1.0 - ei(seg(rolls, 0.8, 1.0));
+        if rolls > 0.0 {
+            let turn = -s.dir() * 1.1 * dist(lies, shell_lies(s, c));
+            nest(
                 fx,
-                up((c.0 + side * (0.15 + 0.95 * u), c.1), 0.5),
-                side * (0.45 * u + rock),
-                side,
-                k,
+                up(lies, MID + 0.2 + 2.0 * bump(seg(rolls, 0.0, 0.12))),
+                turn,
+                0.9 * home,
+                0.0,
             );
+        } else {
+            for side in [-1.0, 1.0] {
+                let bed = (lies.0 + 0.25 * side, lies.1 + 1.75 * side);
+                let p = along(
+                    along((c.0 + 0.2 * side, c.1), bed, eo(u)),
+                    (lies.0 + 0.1 * side, lies.1),
+                    shut,
+                );
+                let h = lerp(MID + 5.8, LOW, u * u);
+                let rock = 0.3 * ring(s.since(BREAKS + 0.55), 2.0, 0.8);
+                let roll = side * (0.35 + rock) + TAU * side * (1.0 - eo(u));
+                half_nest(fx, up(p, h), lerp(roll, 0.0, shut), side, 0.9);
+            }
         }
-        fx.chips(up(c, MID), None, s.since(BREAKS), 1.0, 10, 8.0, NEST, s.seed + 1);
-        fx.lit(up(c, 3.0), GREEN, 1.6 * fade(s.since(BREAKS), 0.7), 4.5);
+        fx.chips(up(c, MID + 3.0), None, s.since(BREAKS), 1.0, 10, 8.0, NEST, s.seed + 1);
+        fx.crown(up(c, MID + 1.0), 3.6, s.on(BREAKS, -0.35), RUNNY, s.seed + 2);
+        fx.lit(up(c, 4.0), WAX, 1.0 * fade(s.since(BREAKS), 1.2), 5.5);
     }
-    if s.b < BREAKS - 0.05 {
+    for (i, f) in bearded(s).iter().enumerate() {
+        // the honey comes down on them, in thick ropes
+        let (head, tail) = (ei(s.on(-0.98, -0.5)), ei(s.on(-0.75, -0.25)));
+        if head > tail && f.ball.is_some() {
+            let d = angle(c, f.at);
+            let top = (f.at.0, f.at.1 - 0.7);
+            let path = curve(c, off(along(c, top, 0.5), d, 0.0, 0.8), top, 14);
+            let rope: Vec<(P, f64)> = (0..=10)
+                .map(|j| lerp(tail, head, f64::from(j) / 10.0))
+                .enumerate()
+                .map(|(j, u)| (along_path(&path, u).0, 0.12 + 0.034 * j as f64))
+                .collect();
+            fx.pipe(MID + 2.0, &rope, RUNNY, 0.3);
+        }
+        if f.ball.is_some() && f.gone.is_none() {
+            glazed(fx, f.at, pop(s.on(-0.55, -0.2)), s.on(-0.5, 4.0));
+            // the last drop off the chin
+            let drop = s.on(3.45, 3.8);
+            if drop > 0.0 && drop < 1.0 {
+                let y = f.at.1 + 0.9 + 1.1 * drop * drop;
+                fx.pipe(MID + 0.5, &[((f.at.0, y), 0.06), ((f.at.0, y + 0.3), 0.16)], RUNNY, 0.3);
+            }
+        }
+        beard(fx, s, i, f);
+    }
+    swarm(fx, s, first);
+}
+
+/// Where the shell lies before it rolls.
+fn shell_lies(s: &Strike, c: P) -> P {
+    (c.0 - 4.2 * s.dir(), c.1 + 0.4)
+}
+
+/// How far a beard has grown whose hit is `age` old: it is there in the very moment of the hit.
+fn grown(age: f64) -> f64 {
+    pop(seg(age, -0.16, 0.0))
+}
+
+/// The `i`th beard, on its ball. If that is gone it stays in the air, and looks about for its owner. When the nest rolls by
+/// it takes off after it, still a beard.
+fn beard(fx: &mut Fx, s: &Strike, i: usize, f: &Face) {
+    let on: Vec<(Beard, f64)> =
+        f.on.iter()
+            .map(|&(style, age)| (style, grown(age)))
+            .filter(|o| o.1 > 0.0)
+            .collect();
+    if on.is_empty() {
         return;
     }
+    let newest = f.on.iter().map(|o| o.1).filter(|&a| a >= 0.0).fold(9.0, f64::min);
+    let start = 0.3 * ring(newest, 2.0, 0.5).abs();
+    // (one brow goes up: it feels very wise)
+    let wise = 0.2 * bump(s.on(1.7, 2.6));
+    let mut brows = [start, start + if f.gone.is_none() { wise } else { 0.0 }];
+    let (mut p, mut roll, mut h) = (f.at, 0.05 * ring(newest, 3.0, 0.5), MID + 0.7);
+    if let Some(gone) = f.gone {
+        // nobody there: left? right?
+        let b = gone / s.beat;
+        let look = -bump(seg(b, 0.5, 1.2)) + bump(seg(b, 1.2, 1.9));
+        p.0 += 0.55 * look;
+        roll += 0.16 * look;
+        brows = [0.12 + 0.2 * bump(seg(b, 0.2, 2.0)); 2];
+        p.1 += 0.06 * sin(9.0 * s.t);
+    }
+    // off, after the nest
+    let b0 = ROLLS + 0.1 + 0.16 * i as f64;
+    let flies = eio(s.on(b0, 4.05));
+    if s.b > b0 - 0.25 {
+        let ducks = bump(s.on(b0 - 0.25, b0 + 0.15));
+        p.1 += 0.25 * ducks;
+    }
+    let mut k = 1.0;
+    if flies > 0.0 {
+        let (to, _) = shell(s, over(s));
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let d = angle(p, to);
+        p = off(along(p, to, flies), d, 0.0, side * 1.6 * bump(flies));
+        roll += 0.35 * sin(14.0 * s.t + i as f64) * bump(flies.min(0.5));
+        h += 3.0 * bump(flies.min(0.6));
+        k = 1.0 - ei(seg(flies, 0.75, 1.0));
+    }
+    let on: Vec<(Beard, f64)> = on.into_iter().map(|(style, g)| (style, g * k)).collect();
+    whiskers(fx, up(p, h), roll, &on, brows, s.t);
+}
+
+/// The hornets before they sit: the kick has left them hanging in the air, a nest without a nest; then they go after it, a
+/// cloud to a shot, each to its own seat.
+fn swarm(fx: &mut Fx, s: &Strike, first: P) {
+    if s.b < BOOT {
+        return;
+    }
+    let mut m = 0;
     for (i, shot) in s.shots.iter().enumerate() {
-        cloud(fx, s, shot, i, c);
+        let hit = hit_of(s, shot);
+        let style = BEARDS[i.min(3)];
+        let (touch, _) = shot.at(1.0);
+        let seat = hit.map_or(touch, |b| b.at);
+        let leaves = -2.55 + 0.3 * i as f64;
+        let lands = shot.age / s.beat;
+        if lands >= 0.0 {
+            m += CLOUD;
+            continue;
+        }
+        let mut t = Tool::new(Place::page(MID + 1.2));
+        let seats = style.seats();
+        for j in 0..CLOUD {
+            let q = seats[j % seats.len()];
+            let own = rnd(s.seed, 400 + m as u64);
+            // the nest's shape, filled
+            let (r, a) = (
+                ((m as f64 + 0.5) / (4.0 * CLOUD as f64)).sqrt().min(1.0),
+                2.4 * m as f64,
+            );
+            let hangs = (first.0 + 1.35 * r * cos(a), first.1 + 1.6 * r * sin(a));
+            m += 1;
+            let b0 = leaves + 0.25 * own;
+            let u = seg(s.b, b0, b0.max(s.b - lands) - 0.03);
+            let quiver = (0.07 * sin(s.t * 31.0 + 9.0 * own), 0.07 * sin(s.t * 37.0 + 5.0 * own));
+            let (head, way) = shot.at(eio(u));
+            let wave = 0.75 * sin(6.0 * s.t + TAU * own) * bump(u);
+            let fly = off(head, way, 0.6 * (own - 0.5), wave);
+            let p = along((hangs.0 + quiver.0, hangs.1 + quiver.1), fly, eo((3.0 * u).min(1.0)));
+            let p = along(p, (seat.0 + q.0, seat.1 - q.1), ei(seg(u, 0.7, 1.0)));
+            let looks = if u <= 0.0 { angle(first, over(s)) } else { way };
+            let k = SMALL * pop(seg(s.b, BOOT, BOOT + 0.15));
+            mite(
+                &mut t,
+                p,
+                looks + 0.3 * sin(7.0 * s.t + j as f64),
+                k,
+                sin(s.t * 60.0 + j as f64),
+            );
+        }
+        fx.tool(t);
     }
 }
 
@@ -582,100 +1043,18 @@ fn hit_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
     (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-6 && dist(b.at, touch) < 1.6)
 }
 
-/// A cloud of hornets out of the broken nest, along its shot's way, round its ball's head, and back into the nest.
-fn cloud(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, c: P) {
-    let b0 = BREAKS + 0.12 * i as f64;
-    let land = hit_of(s, shot);
-    let (touch, _) = shot.at(1.0);
-    let hit = land.map(|b| b.at);
-    let stays = 1.7 * s.beat;
-    for j in 0..4u64 {
-        let own = rnd(s.seed, 400 + 10 * i as u64 + j);
-        // (two clouds on one ball go round between each other)
-        let phase = TAU * (j as f64 / 4.0 + 0.125 * (i % 2) as f64 + 0.1 * own);
-        let wave = (0.75 * sin(7.0 * s.t + 9.0 * own), 0.6 * sin(9.0 * s.t + phase));
-        // out of the nest and on to the shot's way
-        let joins = eo(s.on(b0 + 0.05 * j as f64, b0 + 1.0));
-        let (head, way) = shot.at((shot.u - 0.04 * j as f64).max(0.0));
-        let fly = along(c, head, joins);
-        let fly = (fly.0 + wave.0 * joins, fly.1 + wave.1 * joins);
-        let w_fly = if joins < 1.0 { angle(c, head) } else { way };
-        let after = shot.age;
-        let (p, w) = if let Some(at) = hit.filter(|_| shot.u > 0.86 && after < stays) {
-            // they part before the ball; round and round it; and now and then one stabs, behind first
-            let a = phase + 9.0 * after;
-            let stab = bump(((after * 4.0 + own) % 1.0) * 2.0) * seg(after, 0.0, 0.1);
-            let ring = polar(at, a, 2.0 - 0.45 * stab);
-            let u = eo(seg(shot.u, 0.86, 1.0));
-            (along(fly, ring, u), if stab > 0.25 { a } else { a + PI / 2.0 })
-        } else if after <= 0.0 {
-            (fly, w_fly + 0.4 * sin(8.0 * s.t + phase))
-        } else {
-            let u = eio(seg(after, stays + 0.05 * j as f64, stays + 0.8));
-            if let Some(at) = hit {
-                (
-                    along(polar(at, phase + 9.0 * after.min(stays), 2.0), c, u),
-                    angle(at, c),
-                )
-            } else {
-                // nobody there any more: they sit down in a row, like birds on a wire, and look about
-                let seat = (touch.0 + 0.1 * own, touch.1 - 0.35 - 0.72 * j as f64);
-                let sits = along(fly, seat, eo(seg(after, 0.0, 0.25)));
-                let looks = -PI / 2.0 + 0.45 * sin(3.0 * s.t + 2.0 * j as f64);
-                (along(sits, c, u), if u > 0.0 { angle(seat, c) } else { looks })
-            }
-        };
-        let home = 1.0 - seg(after, stays + 0.7, stays + 0.85);
-        // (who sits keeps its wings still)
-        let flaps = if hit.is_none() && after > 0.25 && after < stays {
-            0.02
-        } else {
-            s.t + own
-        };
-        let k = 0.5 * pop(s.on(b0 + 0.05 * j as f64, b0 + 0.3 + 0.05 * j as f64)) * home;
-        hornet(fx, up(p, MID + 0.8 + 0.3 * own), w, k, flaps, Dress::Plain, 0.45);
-    }
-    if let Some(b) = land.filter(|b| stands(s, b)) {
-        let on = 1.0 - seg(b.age, stays - 0.2, stays);
-        for j in 0..5u64 {
-            let own = (b.age * 3.0 + j as f64 / 5.0).fract();
-            let a = TAU * rnd(s.seed, 500 + j) + 5.0 * b.age;
-            if on > 0.0 {
-                fx.puff(up(polar(b.at, a, 1.4 + 0.6 * own), MID), 0.6, WHITE, own, s.seed + j);
-            }
-        }
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (0.14 * sin(s.t * 70.0) * on, 0.1 * sin(s.t * 83.0) * on),
-                ..Pose::REST
-            },
-        );
-        for (j, (a, big)) in [(-1.1, 0.95), (2.5, 0.75), (0.75, 0.6)].into_iter().enumerate() {
-            let at = 0.12 + 0.22 * j as f64;
-            let k = big * pop(seg(b.age, at, at + 0.25)) * (1.0 - eio(s.on(3.2, 3.9)));
-            let stuck = pop(seg(b.age, stays, stays + 0.2));
-            sore(fx, b.at, a, k, stuck, s.b + 0.3 * j as f64);
-        }
-    }
-}
-
-/// What it leaves: the nest's honey on the paper, and the pieces of its comb in it.
+/// What it leaves: a puddle of honey round everybody it came down on, and pieces of the comb in it.
 fn honey(fx: &mut Fx, s: &Strike) {
-    let u = eo(s.on(BREAKS, 0.5));
-    if u <= 0.0 {
-        return;
-    }
-    let c = lands(s);
-    fx.pool(c, 2.6 * u, HONEY, 0.25);
-    fx.soak(c, 2.9 * u, HONEY, 0.95, s.seed);
-    fx.soak((c.0 + 1.6, c.1 + 1.2), 1.1 * u, HONEY, 0.8, s.seed + 1);
-    for i in 0..5u64 {
-        let p = (c.0 + 2.0 * rnd2(s.seed, 90 + i), c.1 + 1.2 * rnd2(s.seed, 95 + i));
-        let h = hexagon(p, 0.42 * u);
-        fx.paper()
-            .poly(&h, hex(0x9a5c10), 0.9)
-            .poly(&hexagon(p, 0.28 * u), WAX, 1.0);
+    let u = eo(s.on(0.0, 1.5));
+    for (i, f) in bearded(s).iter().enumerate() {
+        let seed = s.seed + i as u64;
+        fx.soak((f.at.0, f.at.1 + 0.5), lerp(1.4, 2.1, u), HONEY, 0.9, seed);
+        for j in 0..2u64 {
+            let p = polar(f.at, 0.6 + 2.0 * rnd(seed, 90 + j) + 1.2 * j as f64, 1.75);
+            fx.paper()
+                .poly(&hexagon(p, 0.36 * u), hex(0x9a5c10), 0.9)
+                .poly(&hexagon(p, 0.23 * u), WAX, 1.0);
+        }
     }
 }
 
