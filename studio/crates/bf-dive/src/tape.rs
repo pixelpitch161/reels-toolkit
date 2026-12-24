@@ -275,6 +275,19 @@ impl Fight {
         its.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
     }
 
+    /// For how many more beats `v` is on its way after it has just set off: what waits on the floor for somebody's feet answers when
+    /// they come down.
+    pub fn still_flies(&self, v: usize) -> f64 {
+        let Some(tape) = &self.tape else { return 0.0 };
+        let its = |e: &Event| match e.what {
+            What::Move { who, way, .. } if who == v => {
+                Some(e.beat - tape.beat() + way.filter(|w| !w.lands).map_or(0.0, |w| w.beats))
+            }
+            _ => None,
+        };
+        tape.log.iter().rev().find_map(its).unwrap_or(0.0).max(0.0)
+    }
+
     /// Moves the time on by a few `beats`, or back.
     pub fn nudge(&mut self, beats: f64) {
         if let Some(tape) = &mut self.tape {
