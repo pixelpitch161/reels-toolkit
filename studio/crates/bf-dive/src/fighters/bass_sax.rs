@@ -567,8 +567,8 @@ fn extra_ball(fight: &mut Fight, me: usize) {
         fight.comes_to_stay(me, own, Span::Open, say("flippers").at(at));
     });
     fight.later(-0.02, |fight| fight.send(foe, at, DRAINS));
-    let up = fight.field.stage.ray(at, Dir(6)).iter().map(|r| r.0);
-    let up = up.filter(|&q| fight.free(q)).last();
+    let mut behind = fight.field.stage.ray(at, Dir(6)).iter().map(|r| r.0);
+    let up = behind.rfind(|&q| fight.free(q));
     fight.tell(me, say("bat").at(from).at(at).all(up).on(foe));
     fight.hit(me, foe, 0.8);
     if let Some(up) = up {

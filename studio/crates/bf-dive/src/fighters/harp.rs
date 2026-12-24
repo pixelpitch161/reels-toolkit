@@ -285,7 +285,7 @@ fn way_to_it(fight: &Fight, who: usize, q: At) -> Option<Row> {
 /// `who` walks over to it and strokes it, and it bites. Tells whom it has `charmed`, whom it `bites`, and where that one is.
 fn how_sweet(fight: &mut Fight, it: It, who: usize, q: At) {
     fight.does(it, say("charmed").on(who).at(fight.at(who)));
-    if let Some(way) = way_to_it(fight, who, q).filter(|w| w.len() > 0) {
+    if let Some(way) = way_to_it(fight, who, q).filter(|w| !w.is_empty()) {
         // (it is there by the second beat, and strokes it for one)
         fight.walk(who, way, 1.5, None);
     }
@@ -436,13 +436,7 @@ mod tests {
     fn whoever_strokes_the_pup_is_bitten_and_may_still_hit() {
         let mut fight = on_stage(&[("HARP", (0, 3)), ("TRUMPET", (5, 3))]);
         let there = q(&fight, 2, 3);
-        assert!(
-            fight
-                .act(0, Slot::Lv2)
-                .aims(&fight, 0)
-                .iter()
-                .any(|a| *a == Aim::Square(there))
-        );
+        assert!(fight.act(0, Slot::Lv2).aims(&fight, 0).contains(&Aim::Square(there)));
         play_at(&mut fight, 0, Slot::Lv2, Aim::Square(there));
         assert!(!fight.free(there));
         // It has to walk over there, wherever it wants to go, and then it plays its move from there.

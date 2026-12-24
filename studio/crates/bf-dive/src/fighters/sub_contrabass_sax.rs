@@ -327,7 +327,7 @@ fn hit_of(fight: &Fight, who: usize, slot: Slot, aim: Aim) -> Option<(At, f32)> 
         Aim::Foe(v) | Aim::Dance(v, _) | Aim::At(v, _) | Aim::Pair(v, _) => Some(v),
         _ => None,
     };
-    let foe = aimed.filter(|&v| hurt.has(v)).or_else(|| best_of(hurt, |v| took(v)))?;
+    let foe = aimed.filter(|&v| hurt.has(v)).or_else(|| best_of(hurt, took))?;
     // (who would go out over it can't lose more than all it has)
     let share = match then.alive(foe) {
         true => took(foe) / (fight.field.average * fight.field.strength[who]),
@@ -593,7 +593,7 @@ mod tests {
             let mut plays = 0;
             for slot in Slot::ALL {
                 let plan = fight.choose(1, &[slot], true, None);
-                let both = plan.path.len() > 0 && plan.play.is_some();
+                let both = !plan.path.is_empty() && plan.play.is_some();
                 assert!(!both, "{key} walks and plays {slot:?}");
                 plays += usize::from(plan.play.is_some());
             }

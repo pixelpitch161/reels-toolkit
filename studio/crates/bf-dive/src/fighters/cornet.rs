@@ -208,7 +208,7 @@ fn pass_the_hat(fight: &mut Fight, me: usize, first: usize) {
 /// one that is lifted.
 fn round_it(fight: &Fight, me: usize, foe: usize) -> Option<[At; 3]> {
     let (q, from) = (fight.at(foe), fight.at(me));
-    let stands_there = |r: u8| Some(from).filter(|_| fight.dist(q, from) <= r);
+    let stands_there = |r: u8| (fight.dist(q, from) <= r).then_some(from);
     let mut free: Vec<At> = fight.spots(q, 1).chain(stands_there(1)).collect();
     if free.len() < 3 {
         free = fight.spots(q, 2).chain(stands_there(2)).collect();

@@ -100,7 +100,7 @@ impl Lasts for Own {
     fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
         match *self {
             Own::Plank { on } if usize::from(on) == who => fight.end(it),
-            Own::Bull(bull) if usize::from(it.by) == who && it.born != fight.now.sn => bull.has_waited(fight, it),
+            Own::Bull(bull) if it.by == who && it.born != fight.now.sn => bull.has_waited(fight, it),
             _ => {}
         }
     }

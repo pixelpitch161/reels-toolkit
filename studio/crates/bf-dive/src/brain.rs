@@ -167,12 +167,11 @@ impl Fight {
     pub fn danger(&self, me: usize) -> [u8; SQUARES] {
         let mut danger = [0; SQUARES];
         for foe in self.foes(me) {
-            let steps = self.most_steps(foe);
-            let limits = self.limits(foe, steps);
+            let limits = self.limits(foe, self.field.kit[foe].walk);
             if self.of(foe).freeze || !limits.hits {
                 continue;
             }
-            let steps = if limits.either { 0 } else { steps };
+            let steps = if limits.either { 0 } else { limits.steps };
             let reach = self.reach(foe).min(4);
             let mut reached = Squares::default();
             for end in self.walks(foe, steps, Walk::USUAL).ends {
@@ -205,15 +204,10 @@ impl Fight {
         let mut moods = Moods::new(self);
         let steps = self.most_steps(me).min(most.unwrap_or(FAR));
         let limits = self.limits(me, steps);
-        let mut slots = List::<4>::new();
+        let can = |slot: &&Slot| limits.hits && (limits.specials || !slot.special());
+        let slots: List<4> = moves.iter().filter(can).map(|&slot| slot as usize).collect();
         // (who can only do one of the two plays nothing once it has walked)
-        let may_play = |path: Row| !limits.either || path.len() == 0 && self.now.steps == 0;
-        for &slot in moves
-            .iter()
-            .filter(|slot| limits.hits && (limits.specials || !slot.special()))
-        {
-            slots.push(slot as usize);
-        }
+        let may_play = |path: Row| !limits.either || path.is_empty() && self.now.steps == 0;
         let (to_foes, danger, reach) = (self.steps_to_foes(me), self.danger(me), self.reach(me));
         // What it minds about a square to end up on.
         let fear = |q: At| if bold { 0.0 } else { FEAR * f64::from(danger[q]) };

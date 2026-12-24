@@ -267,10 +267,10 @@ fn laser_show(fight: &mut Fight, me: usize, aim: Aim) {
     let from = fight.at(foe);
     fight.later(-3.0, |fight| fight.tell(me, say("dot").on(foe).at(from).all(chase.way)));
     let mut led = true;
-    for i in 0..POUNCES - 1 {
-        fight.later(LANDS[i], |fight| fight.send(foe, chase.way[i], POUNCE));
+    for (&to, lands) in chase.way.iter().zip(LANDS).take(POUNCES - 1) {
+        fight.later(lands, |fight| fight.send(foe, to, POUNCE));
         // (something on its way may have got hold of it)
-        led = led && fight.alive(foe) && fight.at(foe) == chase.way[i];
+        led = led && fight.alive(foe) && fight.at(foe) == to;
         if !led {
             break;
         }
@@ -328,7 +328,7 @@ fn live_via_satellite(fight: &mut Fight, me: usize, aim: Aim) {
 // ---- SUNNY SIDE UP
 
 fn anybody_in_the_sun(fight: &Fight, me: usize) -> bool {
-    in_the_sun(fight, me).len() > 0
+    !in_the_sun(fight, me).is_empty()
 }
 
 /// The enemies who stand in nobody's shadow: with nobody in their column between them and the back wall.
