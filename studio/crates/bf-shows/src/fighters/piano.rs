@@ -3,7 +3,8 @@
 //!
 //! - Ordinary, Piano roll (steps, plain hit): a pair of joke-shop chattering teeth, their teeth piano keys, is wound up
 //!   and hops along the steps, clack, clack, clack, bites, chatters on the enemy till its spring has run down, grins,
-//!   and falls over. One pair in three has a gold tooth.
+//!   and falls over. The second time they are tired: they yawn and go to bed in the enemy's glass, as teeth do at night,
+//!   a bubble or two.
 //! - LV2, SUSTAIN (trap): a grand piano comes in on a rope, its stool on its lid. The stool slides off, tonk, on the
 //!   enemy's head: was that all? But the rope loses a strand a beat. Then the last one goes, for a moment nothing holds
 //!   it, and the piano comes down: lid off, keys out, the ball in its belly.
@@ -17,7 +18,7 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
+    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, up,
 };
 
 /// The show.
@@ -63,7 +64,7 @@ const WIDE: f64 = 0.86;
 /// The hops from the ball to the enemy, one an eighth.
 const HOPS: i32 = 6;
 
-/// Which of its upper teeth is a gold one, in one pair of three.
+/// Which of its upper teeth it loses, and gets a gold one for.
 const GOLD: usize = 5;
 
 /// How the teeth stand: how far each jaw is open, how far the key in their back is wound, how far their feet hang down,
@@ -73,7 +74,10 @@ struct Jaws {
     wound: f64,
     feet: f64,
     out: Option<usize>,
-    gold: bool,
+    /// How far its gold one has come down into its place (0: it has none).
+    gold: f64,
+    /// Whether they are only teeth, with no key in their back and no feet.
+    bare: bool,
 }
 
 /// A pair of teeth with their hinge at `at`, their mouth toward `way`; `flip` -1 keeps the pair of the right-hand side on
@@ -82,13 +86,15 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
     let mut t = Tool::new(Place::facing(up(at, h), way).scaled(k, k * flip));
     // the key in its back, a butterfly of brass that turns
     let wing = cos(j.wound);
-    t.rod((-0.4, 0.0), (-1.15, 0.0), 0.10 * k, BRASS).metal();
-    for side in [1.0, -1.0] {
-        t.oval((-1.38, side * 0.42 * wing), 0.30, 0.36 * wing.abs() + 0.07, BRASS)
-            .metal();
+    if !j.bare {
+        t.rod((-0.4, 0.0), (-1.15, 0.0), 0.10 * k, BRASS).metal();
+        for side in [1.0, -1.0] {
+            t.oval((-1.38, side * 0.42 * wing), 0.30, 0.36 * wing.abs() + 0.07, BRASS)
+                .metal();
+        }
     }
     // its feet, in patent leather and spats
-    for x in [0.55, 1.75] {
+    for x in [0.55, 1.75].into_iter().filter(|_| !j.bare) {
         let p = |dx: f64, dy: f64| {
             let (c, s) = (cos(j.open), sin(j.open));
             let (x, y) = (x + dx, -1.0 - j.feet * 0.35 + dy);
@@ -109,10 +115,9 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
                 continue;
             }
             let x = 0.16 + 0.37 * i as f64;
-            let gold = j.gold && side > 0.0 && i == GOLD;
             t.slab(
                 &plate(&[(x, 0.02), (x + 0.34, 0.02), (x + 0.34, 0.60), (x, 0.60)]),
-                if gold { BRASS } else { IVORY },
+                IVORY,
             );
             t.slab(
                 &plate(&[(x + 0.30, 0.02), (x + 0.37, 0.02), (x + 0.37, 0.60), (x + 0.30, 0.60)]),
@@ -144,6 +149,15 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
         );
         t.slab(&plate(&[(0.06, 0.52), (2.84, 0.52), (2.84, 0.66), (0.02, 0.66)]), FELT)
             .flat();
+        if j.out == Some(GOLD) && side > 0.0 {
+            // (a gap one can see from the other side of the bar)
+            let x = 0.16 + 0.37 * GOLD as f64;
+            t.slab(
+                &plate(&[(x - 0.06, -0.04), (x + 0.44, -0.04), (x + 0.44, 0.60), (x - 0.06, 0.60)]),
+                INK,
+            )
+            .flat();
+        }
         // the lamp along its back
         t.taper(
             &plate(&[(0.0, 0.84), (0.6, 0.98), (1.5, 1.03), (2.2, 0.90)]),
@@ -154,11 +168,27 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
         .flat();
     }
     t.dot((-0.18, 0.0), 0.24 * k, BRASS).metal();
+    if j.gold > 0.0 {
+        // twice as big as its place
+        let (x, y) = (0.16 + 0.37 * GOLD as f64 - 0.14, 2.4 * (1.0 - j.gold));
+        let q = |dx: f64, dy: f64| {
+            let (c, s) = (cos(j.open), sin(j.open));
+            let (x, y) = (x + dx, y + dy);
+            (x * c - y * s, y * c + x * s)
+        };
+        t.slab(&[q(-0.07, -0.37), q(0.69, -0.37), q(0.69, 0.71), q(-0.07, 0.71)], INK)
+            .flat()
+            .slab(&[q(0.0, -0.30), q(0.62, -0.30), q(0.62, 0.64), q(0.0, 0.64)], hex(0xffc93a))
+            .metal()
+            .slab(&[q(0.08, 0.30), q(0.24, 0.30), q(0.24, 0.56), q(0.08, 0.56)], WHITE)
+            .flat();
+    }
     fx.tool(t);
 }
 
-fn golden(s: &Strike) -> bool {
-    s.seed.is_multiple_of(3)
+/// Which of its three endings this turn has: they come one after the other.
+fn nth(s: &Strike) -> usize {
+    s.nth % 3
 }
 
 fn roll(fx: &mut Fx, s: &Strike) {
@@ -212,7 +242,8 @@ fn roll(fx: &mut Fx, s: &Strike) {
             wound: if going { -run * 13.0 } else { crank * PI / 2.0 },
             feet: air,
             out: None,
-            gold: golden(s),
+            gold: 0.0,
+            bare: false,
         };
         let h = MID + 0.3 + if last_leap { 1.6 } else { 0.9 } * air;
         teeth(fx, at, h, an, flip, k, &jaws);
@@ -277,8 +308,18 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
     // its spring: it runs down over three beats, clack by clack
     let slow = 1.0 - eo(s.on(0.0, 3.0));
     let wound = 1.4 + 9.0 * eo(s.on(0.0, 3.2));
+    // the second time they are tired and go to bed; the third time the bite has cost them a tooth
+    // (nobody has seen the third one drawn yet: it waits here, switched off, and then the pair ends as the first does.
+    // To switch it on: `nth(s) == 2 && !matches!(shot.on, On::Dome)`)
+    let (tired, loses) = (nth(s) == 1 && held, false);
+    if tired && s.b >= 1.0 {
+        to_bed(fx, s, grip, way, k, blow);
+        return;
+    }
     let lets_go = s.on(1.5, 2.0);
-    let topple = ei(s.on(3.05, 3.35));
+    let topple = if loses { 0.0 } else { ei(s.on(3.05, 3.35)) };
+    // (when the ball is gone the gold one comes in time for the K.O.)
+    let ting = if held { 2.5 } else { 1.5 };
     let clacks = [2.0, 2.5, 3.0];
     let snap = |b: f64| 1.0 - s.on(b - 0.32, b - 0.12) * (1.0 - s.on(b - 0.05, b));
     let open = match shot.on {
@@ -328,17 +369,43 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
         open: open.max(0.10 * topple),
         wound: wound + 0.5 * slow,
         feet: air.max(topple * (0.6 + 0.4 * sin(s.t * 40.0) * fade(s.since(3.35), 0.6))),
-        out: matches!(shot.on, On::Dome).then_some(4),
-        gold: golden(s),
+        out: if loses {
+            Some(GOLD)
+        } else {
+            matches!(shot.on, On::Dome).then_some(4)
+        },
+        gold: if loses { ei(s.on(ting - 0.4, ting)) } else { 0.0 },
+        bare: false,
+    };
+    // (it looks at the gap; and then it cannot look at anything else)
+    let roll = if loses {
+        roll + flip * (0.16 * eio(s.on(ting - 1.0, ting - 0.6)) * (1.0 - s.on(ting, ting + 0.1)))
+            - flip * 0.2 * eo(s.on(ting, ting + 0.3))
+            + 0.05 * flip * sin(PI * 2.0 * s.b) * s.on(ting + 0.3, ting + 0.5)
+    } else {
+        roll
     };
     teeth(fx, at, MID + 0.3 + 1.2 * air, roll, flip, k, &jaws);
+    if loses {
+        // there goes the tooth
+        let (u, hop) = (seg(s.age, 0.02, 0.6), seg(s.age, 0.6, 0.8));
+        let from = off(grip, way, 2.1, -0.5 * flip);
+        let to = off(grip, way, -0.6, 2.6 * flip);
+        let p = along(from, to, 0.9 * u + 0.1 * hop);
+        let p = (p.0, p.1 - 1.6 * bump(u) - 0.3 * bump(hop));
+        if s.b < ting + 1.6 {
+            key(fx, p, 0.4 + 3.0 * bump(u), 11.0 * eo(u) + 0.8 * hop, false);
+        }
+        glints(fx, off(at, way, 2.1 * k, -0.2 * flip), s.since(ting), 2.3, hex(0xffe07a));
+        glints(fx, off(at, way, 2.1 * k, -0.2 * flip), s.since(ting + 1.0), 1.5, hex(0xffe07a));
+    }
     for b in clacks.iter().chain(if held { &[][..] } else { &[0.5, 1.0, 1.5][..] }) {
         clack(fx, polar(at, way, 2.0), way, s.since(*b), 0.8);
     }
     // shut again it grins, and something in the grin catches the lamp
     let gleam = s.since(2.0);
     let shine = seg(gleam, 0.02, 0.10) * (1.0 - seg(gleam, 0.16, 0.42));
-    if shine > 0.0 && !matches!(shot.on, On::Dome) {
+    if shine > 0.0 && !loses && !matches!(shot.on, On::Dome) {
         let c = off(at, way, 2.2 * k, -0.25 * flip);
         let mut t = Tool::new(Place::facing(up(c, MID + 1.6), 0.5 * eo(gleam)));
         let points: Vec<P> = (0..8)
@@ -350,8 +417,7 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
                 )
             })
             .collect();
-        t.slab(&points, if golden(s) { mix(BRASS, WHITE, 0.55) } else { WHITE })
-            .flat();
+        t.slab(&points, WHITE).flat();
         fx.tool(t);
     }
     if let Some(b) = blow.filter(|_| held) {
@@ -371,6 +437,102 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
             },
         );
     }
+}
+
+/// A great glint of gold light at `at`, `age` seconds ago, `r` out.
+fn glints(fx: &mut Fx, at: P, age: f64, r: f64, col: Col) {
+    let shine = seg(age, 0.0, 0.08) * (1.0 - eio(seg(age, 0.2, 0.55)));
+    if shine <= 0.0 {
+        return;
+    }
+    let star = |r: f64, thin: f64| -> Vec<P> {
+        (0..8)
+            .map(|i| {
+                let d = if i % 2 == 0 { r } else { thin * r };
+                polar((0.0, 0.0), f64::from(i) * PI / 4.0, d * shine)
+            })
+            .collect()
+    };
+    let mut t = Tool::new(Place::facing(up(at, MID + 2.0), 0.9 * eo(age / 0.55)));
+    t.slab(&star(r, 0.20), col).flat().slab(&star(0.72 * r, 0.16), WHITE).flat();
+    fx.tool(t);
+    fx.lit(up(at, 2.6), col, 0.9 * shine, 2.6);
+}
+
+/// They are tired: they let go, yawn, hop into the ball's glass and sink, as teeth do at night; now and then a bubble.
+fn to_bed(fx: &mut Fx, s: &Strike, grip: P, way: f64, k: f64, blow: Option<&bf_picture::page::strike::Blow>) {
+    let Some(b) = blow else { return };
+    let flip = s.dir();
+    let yawns = bump(s.on(1.0, 1.9));
+    let hop = s.on(1.8, 2.25);
+    let sinks = eio(s.on(2.25, 2.75));
+    let leaves = 1.0 - eio(s.on(3.8, 4.3));
+    // from its place before the ball to where it lies in the glass
+    let level = if cos(way) >= 0.0 { 0.0 } else { PI };
+    let small = 0.55;
+    let above = off(b.at, level, -0.72, 0.0);
+    let lies = (above.0, above.1 + 0.26);
+    let p = if hop < 1.0 {
+        let q = along(grip, (above.0, above.1 - 0.35), eio(hop));
+        (q.0, q.1 - 1.5 * bump(hop))
+    } else {
+        let sway = 0.12 * sin(PI * 2.0 * (s.b - 2.25)) * (1.0 - sinks);
+        (above.0 + sway, lerp(above.1 - 0.35, lies.1, sinks))
+    };
+    // in the glass: three bubbles, and three more
+    let talks = |b0: f64| bump(s.on(b0, b0 + 0.45)) * (0.5 + 0.5 * sin(s.t * 62.0));
+    let open = 0.04 + WIDE * yawns + 0.16 * (talks(2.75) + talks(3.25));
+    let jaws = Jaws {
+        open,
+        wound: 1.4,
+        feet: hop.min(1.0),
+        out: None,
+        gold: 0.0,
+        bare: hop > 0.55,
+    };
+    let turned = turn(way, level, eio(hop)) + flip * (0.35 * bump(hop) - 0.3 * yawns);
+    let size = lerp(k, small, eio(hop)) * leaves;
+    let mut glass = Tool::new(Place::facing(up(b.at, MID + 0.2), 0.0));
+    let wet = eo(s.on(2.2, 2.4)) * leaves;
+    if wet > 0.0 {
+        glass.dot((0.0, 0.0), 0.99, hex(0xb9e8ff)).flat().glass(0.72 * wet);
+        fx.tool(glass);
+    }
+    teeth(fx, p, MID + 0.3 + 1.6 * bump(hop), turned, flip, size, &jaws);
+    if wet > 0.0 {
+        // the water over them, and the light in it
+        let mut t = Tool::new(Place::facing(up(b.at, MID + 0.5), 0.0));
+        t.dot((0.0, 0.0), 0.99, hex(0x8fd4ff)).flat().glass(0.34 * wet);
+        t.oval((-0.42, 0.52), 0.26, 0.14, WHITE).flat().glass(0.85 * wet);
+        fx.tool(t);
+        let line: Vec<(P, f64)> = (0..=24)
+            .map(|i| (polar(b.at, PI * 2.0 * f64::from(i) / 24.0, 1.0), 0.055))
+            .collect();
+        fx.band(MID + 0.55, line, WHITE, 0.0, true, wet);
+    }
+    fx.splash(up((b.at.0, b.at.1 - 0.4), MID + 1.0), None, s.since(2.25), 0.6, 12, 6.0, hex(0xbfeaff), s.seed + 31);
+    for i in 0..7u64 {
+        let b0 = 2.3 + [0.0, 0.15, 0.5, 0.62, 0.74, 1.0, 1.14][i as usize];
+        let u = s.on(b0, b0 + 0.7);
+        if u <= 0.0 || u >= 1.0 {
+            continue;
+        }
+        let x = 0.5 * rnd2(s.seed, 40 + i) + 0.09 * sin(u * 14.0 + i as f64);
+        let q = (b.at.0 + x, b.at.1 + 0.45 - 1.9 * u);
+        let r = (0.12 + 0.1 * rnd(s.seed, 50 + i)) * (1.0 + 0.5 * u) * (1.0 - ei(seg(u, 0.85, 1.0)));
+        let mut t = Tool::new(Place::facing(up(q, MID + 0.9), 0.0));
+        t.dot((0.0, 0.0), r, hex(0xdff5ff)).flat().dot((-0.3 * r, 0.3 * r), 0.35 * r, WHITE).flat();
+        fx.tool(t);
+    }
+    fx.pose(
+        b.ball,
+        Pose {
+            squash: -0.16 * fade(s.since(2.25), 0.3),
+            way: PI / 2.0,
+            off: (0.0, 0.1 * fade(s.since(2.25), 0.3)),
+            ..Pose::REST
+        },
+    );
 }
 
 /// The bite in the paper round what they bit: a print of every tooth.
