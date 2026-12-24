@@ -2,10 +2,11 @@
 //! row across the page come from its Boxing moves; the drill, the bell's catch and the trousers are new.
 //!
 //! - Ordinary, Drill set (straight, dig): a barber-striped drill in a shako marks time, dives into the paper and tunnels
-//!   along under the page. One only sees the shako ride over on the ridge. It ducks; the drill bursts out under the enemy
-//!   and spins it like a top; the shako comes down on its head. The second time it comes up too early, looks about, and dives
-//!   so fast that its hat hangs in the air; then it has the enemy spinning on its tip. The third time it strikes a water main:
-//!   the enemy dances on the jet with the shako on.
+//!   along under the page. One only sees the shako ride over on the ridge. It rides once round the enemy, ducks, the drill
+//!   bites: and the floor is sawn out. The enemy hangs in the air for a moment, and falls; the shako looks after it, jumps
+//!   in; and up comes the lift, the enemy on it with the shako on its head. The second time it comes up too early, looks
+//!   about, and dives so fast that its hat hangs in the air; then it has the enemy spinning on its tip. The third time it
+//!   strikes a water main: the enemy dances on the jet with the shako on, and a rubber duck comes up too.
 //! - LV2, HORN FLASH (fan): what a crowd throws into a bell that big (a rubber duck, a sneaker, a paper cup, a tennis
 //!   ball, a banana skin) goes in on the eighths, glup, glup; then the bell swings round and coughs it all up, each thing
 //!   landing as what it is. What flew at nobody is stuck, and drops out last, with a hiccup each.
@@ -373,13 +374,263 @@ fn tunnel_line(s: &Strike, shot: &Shot, u: f64) -> Vec<P> {
         .collect()
 }
 
-/// The ordinary attack, another one every time: it comes up beside the enemy and bores; it comes up too early, looks about and
-/// has it on its tip; it strikes a water main.
+/// Whether the enemy goes down with the floor: only one that is hit itself does, and none under a dome.
+fn falls_in(s: &Strike) -> bool {
+    s.nth.is_multiple_of(3) && s.blows.first().is_some_and(|b| b.landed() && !b.shielded)
+}
+
+/// The ordinary attack, another one every time: it saws the floor out from under the enemy; it comes up too early, looks about
+/// and has it on its tip; it strikes a water main.
 fn drill_set(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     match s.nth % 3 {
         1 => too_early(fx, s, shot),
+        0 if falls_in(s) => saws_round(fx, s, shot),
         n => bores(fx, s, shot, n == 2),
+    }
+}
+
+/// When the hat is at the enemy and begins its way round it, and when the ring is closed, in beats.
+const ROUND: f64 = -1.55;
+const CLOSED: f64 = -0.3;
+/// How far from the enemy's middle it saws: outside its mat, and what hangs on the mat's foot.
+const FLOOR: f64 = 2.1;
+/// When the floor gives way, when the one on it does, when the hat jumps after them, when all come up again and when they are up.
+const GIVES: f64 = 0.4;
+const HANGS: f64 = 0.72;
+const JUMPS: f64 = 1.2;
+const LIFTS: f64 = 1.7;
+/// When one hears it land.
+const FAR_DOWN: f64 = 1.15;
+const IS_UP: f64 = 2.0;
+
+/// The ring it saws round the one at `c`, `u` of it (0 to 1), begun on the side `a0`.
+fn sawn(c: P, a0: f64, dir: f64, u: f64) -> Vec<P> {
+    let n = (40.0 * u).ceil().max(1.0) as usize;
+    (0..=n)
+        .map(|i| polar(c, a0 + dir * TAU * u * i as f64 / n as f64, FLOOR))
+        .collect()
+}
+
+/// The floor that is sawn out from under the one at `c`, `k` big: in its place at 1, small and far down below it. `mat` is the
+/// colour of the mat on it. Under it is the dark.
+fn floor(fx: &mut Fx, c: P, k: f64, roll: f64, mat: Col) {
+    let round = |r: f64, y: f64| -> Vec<P> {
+        (0..36)
+            .map(|i| {
+                let p = polar(c, f64::from(i) * TAU / 36.0, r);
+                (p.0, p.1 + y)
+            })
+            .collect()
+    };
+    let mut t = Tool::new(Place::page(LOW));
+    // (one looks at the far wall of the shaft: the table is thick)
+    t.slab(&round(FLOOR, 0.0), hex(0x8a5638))
+        .slab(&round(FLOOR - 0.16, 0.14), hex(0x170b10))
+        .flat();
+    if k > 0.04 {
+        t.slab(&round((FLOOR - 0.06) * k, 0.0), hex(0xcfa06a));
+        for y in [-1.45, 1.45] {
+            let half = 1.25 * k;
+            t.rod(
+                (c.0 - half, c.1 + y * k),
+                (c.0 + half, c.1 + y * k),
+                0.035 * k,
+                hex(0x8a6540),
+            )
+            .flat();
+        }
+        let square = |half: f64| -> Vec<P> {
+            (0..4)
+                .map(|i| polar(c, roll - 0.08 + PI / 4.0 + f64::from(i) * PI / 2.0, half * 1.414 * k))
+                .collect()
+        };
+        t.slab(&square(1.34), mat).slab(&square(1.15), hex(0xf4ead4)).flat();
+    }
+    fx.tool(t);
+}
+
+/// The hat rides once round the enemy on its ridge, and what it leaves is a seam. The drill bites; and down goes the floor. The
+/// enemy hangs over the hole a moment longer, and follows. The hat looks after it and jumps in too: and up comes the lift, with
+/// the enemy on it and the hat on the enemy.
+fn saws_round(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let hole = dive(s, shot);
+    let dir = s.dir();
+    let (touch, end) = shot.at(1.0);
+    let c = off(touch, end, 1.0, 0.0);
+    let Some(blow) = s.blows.first() else { return };
+    // (a later blow of the bar may take it too)
+    let gone = s.blows.iter().any(|b| b.ball == blow.ball && b.popped && b.age >= 0.0);
+    if s.b < DIVES + 0.2 {
+        stands_to(fx, s, hole);
+    }
+    // the ridge over it, there and then round; and the hat that rides on it
+    let there = eio(s.on(DIVES + 0.12, ROUND));
+    let turn_ = s.on(ROUND, CLOSED);
+    let turn_ = lerp(turn_, eio(turn_), 0.4);
+    let sinks = 1.0 - eio(s.on(1.6, 2.6));
+    let ring_ = sawn(c, end + PI, dir, turn_.max(0.01));
+    if s.b > DIVES && sinks > 0.0 {
+        fx.ridge(&tunnel_line(s, shot, there.max(0.02)), 0.75, 1.15 * sinks);
+        if s.b < GIVES && turn_ > 0.0 {
+            // the last stretch of it stands up, behind it the paper is cut
+            let tail = ring_.len().saturating_sub(12);
+            if s.age < -BURST {
+                fx.ridge(&ring_[tail..], 0.6, 1.1);
+            }
+            fx.paper().stroke(&ring_, 0.17, 0.17, hex(0x2a1814), 1.0);
+        }
+        let moves = there > 0.0 && turn_ < 1.0;
+        let head = if turn_ > 0.0 {
+            ring_[ring_.len() - 1]
+        } else {
+            tunnel_at(s, shot, there)
+        };
+        if moves {
+            let n = (s.t * 9.0) as u64;
+            let age = (s.t * 9.0).fract() * 0.43;
+            fx.scraps(up(head, 0.4), age, 0.43, 6, 6.5, hex(0xf3e6cc), s.seed + n);
+            fx.dust(head, 1.0, (s.t * 5.0).fract(), s.seed + (s.t * 5.0) as u64);
+        }
+        if s.age < -BURST {
+            let on = f64::from(u8::from(moves));
+            let ride = 0.16 * (s.b * TAU).sin().abs() * on;
+            // it leans into the turn
+            let lean = 0.16 * sin(s.b * TAU) * dir + 0.26 * dir * on;
+            let duck = eio(s.on(-0.27, -0.1)) - 0.35 * bump(s.on(CLOSED - 0.05, -0.16));
+            hat_in_hole(fx, head, ride, lean, duck, -0.8 * dir * on);
+        }
+    }
+    if s.age < -BURST {
+        return;
+    }
+    // it bursts out and bites, and draws in its head
+    let out = 2.0;
+    let mouth = polar(touch, end, 0.22 - out);
+    let show = out * seg(s.now, -BURST, 0.0) * (1.0 - ei(s.on(0.3, 0.62)));
+    if s.b < LIFTS + 0.6 {
+        fx.paper().poly(
+            &blob(mouth, 0.95, 1.6, s.seed + 3),
+            hex(0x2a1814),
+            1.0 - s.on(LIFTS, LIFTS + 0.6),
+        );
+    }
+    // the floor: a jerk, and it is gone; and up again, a little too high
+    let falls = s.on(GIVES, GIVES + 0.5);
+    let k = if s.b < LIFTS {
+        (1.0 - eio(falls)) * (1.0 + 0.04 * bump(s.on(GIVES - 0.12, GIVES)))
+    } else {
+        pop(s.on(LIFTS, IS_UP + 0.1))
+    };
+    let lies = s.b >= IS_UP + 0.1;
+    if s.b >= GIVES - 0.05 && !lies {
+        floor(
+            fx,
+            c,
+            k,
+            0.5 * dir * falls * (1.0 - s.on(LIFTS, LIFTS + 0.01)),
+            blow.glass,
+        );
+        // far, far down: poof
+        if s.b >= FAR_DOWN {
+            let u = s.on(FAR_DOWN, FAR_DOWN + 0.6);
+            fx.puff(up((c.0, c.1 + 0.1), LOW + 0.1), 0.85, hex(0xf3e6cc), u, s.seed + 14);
+        }
+    }
+    if s.b >= IS_UP {
+        fx.dust(c, 2.5, s.on(IS_UP, IS_UP + 0.45), s.seed + 15);
+    }
+    if show > 0.06 {
+        let shake = 0.05 * sin(s.t * 90.0);
+        let tip = off(mouth, end, show, shake);
+        let spin = -(7.0 * s.now - 2.2 * s.now * s.now);
+        drill(fx, up(tip, MID + 0.5), end, 1.3, spin, 0.0, show / 1.3);
+        fx.scraps(up(mouth, 0.5), s.age, 1.0, 9, 9.0, hex(0xf3e6cc), s.seed + 8);
+        fx.dust(mouth, 1.7, seg(s.age, 0.0, 0.5), s.seed + 5);
+        if blow.landed() && s.b < 0.35 {
+            let n = (s.now * 9.0).floor();
+            let age = (s.now * 9.0).fract() / 3.0;
+            fx.chips(
+                up(touch, MID + 0.8),
+                Some(end + PI),
+                age,
+                0.34,
+                4,
+                9.0,
+                blow.glass,
+                s.seed + n as u64,
+            );
+        }
+    }
+    // the enemy: round and round; it hangs in the air; it falls; it is brought up again
+    let bitten = 1.0 - s.on(0.3, 0.5);
+    let size = if s.b < LIFTS {
+        1.0 - eio(s.on(HANGS, HANGS + 0.42))
+    } else {
+        k
+    };
+    let wakes = ring(s.since(IS_UP + 0.05), 1.7, 1.1);
+    if !gone {
+        let feels = bump(s.on(GIVES + 0.1, HANGS));
+        fx.pose(
+            blow.ball,
+            Pose {
+                off: (0.1 * bitten * sin(s.age * 47.0) + 0.3 * wakes, -0.35 * feels),
+                size: size.max(0.0) * (1.0 + 0.1 * feels),
+                roll: 360.0 * 3.0 * eo(seg(s.age, 0.0, GIVES * s.beat)) * dir
+                    + 720.0 * s.on(HANGS, LIFTS) * dir
+                    + 26.0 * wakes,
+                squash: 0.12 * bitten + 0.16 * feels - 0.22 * fade(s.since(IS_UP + 0.05), 0.22),
+                way: if bitten > 0.0 { end + PI / 2.0 } else { PI / 2.0 },
+                ..Pose::REST
+            },
+        );
+    }
+    // the hat: blown up, down on the hole's edge; it leans over, and jumps
+    let brow = if gone { (c.0, c.1 + 0.35) } else { (c.0, c.1 - 0.5) };
+    let edge = polar(c, end + PI - 0.55 * dir, FLOOR + 0.55);
+    let hat = 0.95;
+    if s.b >= LIFTS {
+        if s.b < IS_UP {
+            shako(
+                fx,
+                up((c.0 + (brow.0 - c.0) * k, c.1 + (brow.1 - c.1) * k), MID + 0.9),
+                0.16 * dir,
+                hat * k,
+                0.0,
+            );
+        } else {
+            hat_rests(fx, s, shot, mouth, brow, IS_UP, 2.72, hat, !gone);
+        }
+        return;
+    }
+    let fly = seg(s.now, -BURST, 0.72 * s.beat);
+    let (p, roll, size, sway) = if fly < 1.0 {
+        let p = along((mouth.0, mouth.1 - 1.2), edge, eio(fly));
+        let p = (p.0, p.1 - 2.4 * bump(fly));
+        (
+            p,
+            -dir * TAU * eio(fly),
+            hat * (1.0 + 0.2 * bump(fly)),
+            1.2 * cos(fly * 9.0),
+        )
+    } else {
+        let u = s.on(JUMPS, JUMPS + 0.42);
+        let looks = eio(s.on(0.8, 1.0));
+        let p = along(edge, c, eio(u));
+        let press = fade(s.since(0.72), 0.18) + 0.8 * bump(s.on(JUMPS - 0.16, JUMPS + 0.04));
+        (
+            (p.0 + 0.3 * dir * looks * (1.0 - u), p.1 - 1.9 * bump(u) + 0.2 * press),
+            dir * (0.55 * looks + (TAU + 1.0) * u),
+            hat * (1.0 - 0.14 * press) * (1.0 - ei(u)),
+            1.3 * looks,
+        )
+    };
+    if size > 0.05 {
+        shako(fx, up(p, MID + 1.0 + 2.0 * bump(fly)), roll, size, sway);
+    }
+    if fly >= 1.0 {
+        fx.dust(edge, 1.0, s.on(0.72, 1.0), s.seed + 6);
     }
 }
 
@@ -437,9 +688,13 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
     };
     let c = off(touch, end, 1.0, 0.0);
     let up_ = if main { jet(s.b) } else { 0.0 };
-    // (where the ball dances on the water; not higher than the page is)
-    let high = (c.1 - 2.2).clamp(1.3, 2.9);
-    let by = (0.34 * sin(5.3 * s.b) * up_, -(high + 0.18 * sin(9.0 * s.b)) * up_);
+    // (where the ball dances on the water: to the left, for over its place stands what it has lost; not higher than the page is)
+    let high = (c.1 - 2.2).clamp(1.3, 2.5);
+    let aside = (-2.1_f64).max(1.6 - c.0);
+    let by = (
+        (aside + 0.34 * sin(5.3 * s.b)) * up_,
+        -(high + 0.18 * sin(9.0 * s.b)) * up_,
+    );
     if main && s.b >= STRIKES {
         water_main(fx, s, c, by, up_);
         fx.paper()
@@ -450,8 +705,11 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
         let way = lerp(end, PI / 2.0 - 2.0 * TAU * dir, u);
         let mid = along(polar(mouth, end, 0.5 * out), (hole.0, hole.1 - 0.5 * LONG), u);
         let tip = polar((mid.0, mid.1 - 5.0 * bump(u)), way, 0.5 * LONG + cut);
-        drill(fx, up(tip, MID + 1.0 + 3.0 * bump(u)), way, 1.0, 0.0, cut, LONG);
-        fx.dust(hole, 1.4, s.on(STRIKES + 1.4, STRIKES + 1.9), s.seed + 12);
+        // (behind the one on the jet)
+        drill(fx, up(tip, LOW + 0.6), way, 1.0, 0.0, cut, LONG);
+        if s.b >= STRIKES + 1.4 {
+            fx.dust(hole, 1.4, s.on(STRIKES + 1.4, STRIKES + 1.9), s.seed + 12);
+        }
     } else if show > 0.06 {
         let shake = 0.05 * bores * sin(s.t * 90.0);
         let tip = off(mouth, end, show, shake);
@@ -509,6 +767,8 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
 /// The beat on which the drill strikes the water main, and the one on which the water is turned off.
 const STRIKES: f64 = 0.5;
 const DRY: f64 = 2.4;
+/// The beat on which a rubber duck comes up with the water.
+const QUACK: f64 = 1.0;
 const WATER: Col = hex(0x9fdcf8);
 
 /// How high the water stands at the beat `b`, 0 to 1.
@@ -530,6 +790,29 @@ fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
             0.5 * wet,
         )
         .oval(base, 0.8, 0.5, 0.0, hex(0x2a1814), 0.9 * wet);
+    // and who comes up with the water? it swims in the puddle for a while, and dives
+    let u = s.on(QUACK, QUACK + 0.55);
+    if u > 0.0 {
+        let pond = (c.0 + 2.0, c.1 + 1.55);
+        let swims = s.since(QUACK + 0.55);
+        let p = along(base, pond, u);
+        let p = (
+            p.0 + 0.3 * sin(2.6 * swims),
+            p.1 - 3.2 * bump(u) + 0.07 * sin(9.0 * swims),
+        );
+        let dives = s.on(3.15, 3.45);
+        thing(
+            fx,
+            DUCK,
+            up(p, MID + 0.3 + 3.0 * bump(u)),
+            TAU * eo(u) + 0.14 * sin(9.0 * swims) + 1.3 * dives,
+            1.02 * pop(seg(u, 0.0, 0.3)) * (1.0 - ei(dives)),
+            1.0,
+            0.5 * fade(swims, 0.16),
+        );
+        fx.splash(up(pond, 1.2), None, swims, 0.6, 9, 5.5, WATER, s.seed + 35);
+        fx.splash(up(pond, 1.2), None, s.since(3.35), 0.5, 7, 4.5, WATER, s.seed + 36);
+    }
     if k <= 0.05 {
         return;
     }
@@ -538,8 +821,8 @@ fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
     let side = |x: f64| {
         (0..=8).map(move |i| {
             let u = f64::from(i) / 8.0;
-            let p = along(base, top, u);
-            let wide = lerp(0.42, 0.72, u) + 0.09 * sin(7.0 * u - 30.0 * s.t);
+            let p = (lerp(base.0, top.0, u * u), lerp(base.1, top.1, u));
+            let wide = lerp(0.42, 0.78, u) + 0.09 * sin(7.0 * u - 30.0 * s.t);
             (p.0 + x * wide, p.1)
         })
     };
@@ -610,31 +893,27 @@ fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let show = (1.35 * seg(s.now, -BURST, 0.0) + lifts * pop(s.on(0.1, 0.5))) * goes;
     fx.paper().poly(&blob(mouth, 0.95, 1.6, s.seed + 3), hex(0x2a1814), 1.0);
     let sway = 0.13 * sin(6.0 * s.b) * s.on(0.4, 1.0) + 0.04 * sin(s.t * 90.0) * fade(s.now, 0.3);
-    let tip = (mouth.0 + 1.6 * sway, mouth.1 - show);
+    // (it leans to the left: over the enemy's place stands what it has lost)
+    let lean = 0.5 * pop(s.on(0.1, 0.5)) * goes * f64::from(u8::from(lifts > 0.0)) - 0.6 * sway;
+    let on_it = |far: f64| (mouth.0 - far * sin(lean), mouth.1 - far * cos(lean));
+    let tip = on_it(show);
     if show > 0.06 {
         let slows = 7.0 * s.now - 1.6 * s.now * s.now;
-        drill(
-            fx,
-            up(tip, LOW + 0.5),
-            -PI / 2.0 + 0.6 * sway,
-            1.12,
-            -slows,
-            0.0,
-            show / 1.12,
-        );
+        drill(fx, up(tip, LOW + 0.5), -PI / 2.0 - lean, 1.12, -slows, 0.0, show / 1.12);
         fx.scraps(up(mouth, 0.5), s.age, 1.0, 9, 9.0, hex(0xf3e6cc), s.seed + 8);
         fx.dust(mouth, 1.7, seg(s.age, 0.0, 0.5), s.seed + 5);
     }
     if let Some(b) = blow.filter(|b| b.landed() && !b.shielded && !gone) {
         // it spins on the tip like a plate on a stick, slower and slower, and drops back on its mat
         let falls = s.on(2.05, 2.4);
-        let rides = (1.0 - ei(falls)) * s.on(0.0, 0.1);
-        let raised = (show - 1.35).max(0.0) * s.on(0.05, 0.2);
+        let rides = (1.0 - ei(falls)) * s.on(0.05, 0.2);
+        let raised = (show - 1.35).max(0.0);
+        let sits = on_it(show + 0.7);
         let dizzy = ring(s.since(2.4), 1.7, 0.9);
         fx.pose(
             b.ball,
             Pose {
-                off: (1.6 * sway * rides + 0.3 * dizzy, -raised * rides),
+                off: ((sits.0 - c.0) * rides + 0.3 * dizzy, (sits.1 - c.1) * rides),
                 roll: dir * 360.0 * 6.0 * eo(seg(s.age, 0.0, 2.3 * s.beat)) + 26.0 * dizzy,
                 squash: 0.14 * fade(s.age, 0.4) - 0.22 * fade(s.since(2.4), 0.2),
                 way: PI / 2.0,
@@ -735,7 +1014,9 @@ fn looks_about(fx: &mut Fx, s: &Strike, p0: P, c: P) {
     fx.tool(t);
     fx.dust(p0, 1.3, s.on(-1.4, -0.9), s.seed + 41);
     fx.scraps(up(p0, 0.5), s.since(-1.4), 0.8, 8, 7.0, hex(0xf3e6cc), s.seed + 42);
-    fx.dust(p0, 1.1, s.on(-0.74, -0.35), s.seed + 43);
+    if s.b >= -0.74 {
+        fx.dust(p0, 1.1, s.on(-0.74, -0.35), s.seed + 43);
+    }
 }
 
 /// The hat where the paper is torn: `duck` how far it has gone under (1 all of it).
@@ -829,23 +1110,30 @@ fn flung_hat(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P, sits: bool, by: P) 
         );
         return;
     }
-    let since = s.since(1.0);
-    let home = eio(s.on(2.9, 3.85));
+    hat_rests(fx, s, shot, mouth, brow, 1.0, 2.45, k, sits);
+}
+
+/// The shako on the head at `brow` since the beat `since`; at the beat `leaves` it hops down into the drill's hole at `mouth`
+/// and rides home on its ridge. `sits`: that is somebody's head, which shakes.
+#[allow(clippy::too_many_arguments)] // where it comes from, where it goes, and when
+fn hat_rests(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P, brow: P, since: f64, leaves: f64, k: f64, sits: bool) {
+    let sat = s.since(since);
+    let home = eio(s.on(leaves + 0.45, 3.85));
     if home <= 0.0 {
         // on its head it turns with it, and stops askew
-        let down = ei(s.on(2.45, 2.75));
+        let down = ei(s.on(leaves, leaves + 0.3));
         let p = along(brow, (mouth.0, mouth.1), down);
-        let hop = 1.1 * bump(s.on(2.45, 2.75));
-        let press = fade(since, 0.18);
+        let hop = 1.1 * bump(s.on(leaves, leaves + 0.3));
+        let press = fade(sat, 0.18);
         shako(
             fx,
             up((p.0, p.1 + 0.2 * press - hop), MID + 0.9),
-            0.16 * s.dir() + 0.3 * ring(since, 2.4, 0.9) * f64::from(u8::from(sits)),
+            0.16 * s.dir() + 0.3 * ring(sat, 2.4, 0.9) * f64::from(u8::from(sits)),
             k * (1.0 - 0.12 * press),
-            1.1 * ring(since, 3.0, 1.0),
+            1.1 * ring(sat, 3.0, 1.0),
         );
-        if sits && s.b < 1.4 {
-            fx.dust(brow, 1.1, seg(since, 0.0, 0.3), s.seed + 6);
+        if sits && s.b < since + 0.4 {
+            fx.dust(brow, 1.1, seg(sat, 0.0, 0.3), s.seed + 6);
         }
     } else if home < 1.0 {
         let u = 1.0 - home;
@@ -898,6 +1186,13 @@ fn tunnel(fx: &mut Fx, s: &Strike) {
     let lit: Vec<P> = torn.iter().map(|p| (p.0 + 0.05, p.1 + 0.12)).collect();
     pen.stroke(&lit, 0.14, 0.14, WHITE, 0.5 * a)
         .stroke(&torn, 0.13, 0.09, hex(0x7a5c46), 0.8 * a);
+    if falls_in(s) {
+        // (the lid lies in its place again, and one sees the seam)
+        let ring_ = sawn(off(touch, end, 1.0, 0.0), end + PI, s.dir(), 1.0);
+        let lit: Vec<P> = ring_.iter().map(|p| (p.0 + 0.05, p.1 + 0.1)).collect();
+        pen.stroke(&lit, 0.12, 0.12, WHITE, 0.5 * a)
+            .stroke(&ring_, 0.12, 0.12, hex(0x6b4a36), 0.9 * a);
+    }
     for (at, r) in [(line[0], 0.42), (between, 0.42), (mouth, 0.5)] {
         // (torn open: its pale edge stands up round the dark)
         pen.poly(
