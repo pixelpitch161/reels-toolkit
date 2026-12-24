@@ -297,17 +297,27 @@ const SPLAT: f64 = 2.2;
 const TREADS: f64 = 0.4;
 
 /// The square on the outer edge of the stage that is farthest from `foe`, and over which edge the troll gets there: at the
-/// sides rather than at the front or the back, where nobody stands, if that can be.
+/// sides rather than at the front (never at the back, where the wall is), where nobody stands, if that can be.
 fn where_he_climbs_up(fight: &Fight, foe: usize) -> (At, Dir) {
     let (stage, to) = (&fight.field.stage, fight.at(foe));
-    let edges = (0..stage.n()).flat_map(|q| [Dir(0), Dir(4), Dir(2), Dir(6)].map(|dir| (q, dir)));
+    let edges = (0..stage.n()).flat_map(|q| [Dir(0), Dir(4), Dir(2)].map(|dir| (q, dir)));
     let edges = edges.filter(|&(q, dir)| stage.ray(q, dir).is_empty());
     let good = |(q, dir): (At, Dir)| {
         let far = 10.0 * f64::from(fight.dist(q, to)) + 0.1 * fight.straight(q, to);
         let free = if fight.who(q).is_none() { 5.0 } else { 0.0 };
-        far + free + if dir.dr() == 0 { 1.0 } else { 0.0 }
+        // (and where one sees him best)
+        far + free + if dir.dr() == 0 { 1.0 } else { 0.0 } + 0.01 * f64::from(fight.field.sq(q).r)
     };
     best_of(edges, good).unwrap_or((to, Dir(2)))
+}
+
+/// The nearest edge from `q`, or a gap, and rather to the front, where one sees him best: the square there and the way over it. There
+/// he wipes his foot and jumps down.
+fn where_he_goes_home(fight: &Fight, q: At) -> (At, Dir) {
+    let line = |dir: Dir| std::iter::successors(Some(q), move |&a| fight.field.stage.step(a, dir)).take(12);
+    let edges = [Dir(0), Dir(4), Dir(2)].map(|dir| (line(dir).last().unwrap_or(q), dir));
+    let far = |dir: Dir| line(dir).count() as f64 - if dir == Dir(2) { 2.5 } else { 0.0 };
+    best_of(edges, |(_, dir)| -far(dir)).unwrap_or((q, Dir(2)))
 }
 
 /// He comes with the first beat of the turn (n is the direction from the square to the edge he climbs over), and on the big beat
@@ -355,7 +365,8 @@ fn stamps_on(fight: &mut Fight, it: It, on_beat: bool, last: bool) {
         treads(fight, it, from, next);
         return;
     }
-    fight.does(it, say("splat").on(foe).at(from).at(next));
+    let (home, dir) = where_he_goes_home(fight, next);
+    fight.does(it, say("splat").on(foe).at(from).at(next).at(home).n(dir.0.into()));
     fight.bites(it, foe, SPLAT);
     fight.end(it);
 }

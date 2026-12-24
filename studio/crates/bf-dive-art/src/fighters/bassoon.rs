@@ -10,7 +10,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => under_the_rug(fx, s, p, b),
         Slot::Lv2 => hops_off(fx, s, p, b),
         Slot::Lv3 => kick_me(fx, s, p, b),
-        Slot::Low => {}
+        Slot::Low => calls_him(fx, s, p, b),
     }
 }
 
@@ -18,6 +18,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "brooms" => brooms(fx, s, it, b),
         "note" => note(fx, s, it, b),
+        "troll" => troll(fx, s, it, b),
         _ => {}
     }
 }
@@ -27,7 +28,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => swept_under(s, p, b, who),
         Slot::Lv2 => gets_wet(s, p, b, who),
         Slot::Lv3 => kicks(s, p, b, who),
-        Slot::Low => Body::SAME,
+        Slot::Low => plays_him(p, b, who),
     }
 }
 
@@ -35,6 +36,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "brooms" => whacks(s, it, b, who),
         "note" => is_kicked(s, it, b, who),
+        "troll" => stamped(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -1189,4 +1191,587 @@ fn is_kicked(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         body.roll -= 18.0 * side * k;
     }
     body
+}
+
+// ---- MOUNTAIN KING
+
+/// The troll: his skin in three tones, his fur, his nose, his apron, his tusks, and the dark he comes out of.
+const MOSS: V3 = [118.0, 176.0, 58.0];
+const MOSS_LIGHT: V3 = [188.0, 222.0, 104.0];
+const MOSS_DARK: V3 = [80.0, 122.0, 46.0];
+const FUR: V3 = [44.0, 80.0, 58.0];
+const SNOUT: V3 = [255.0, 134.0, 146.0];
+const HIDE: V3 = [218.0, 100.0, 40.0];
+const TUSK: V3 = [255.0, 246.0, 216.0];
+const CAVE: V3 = [14.0, 10.0, 26.0];
+
+/// Beats after he came: his hands slap on the edge, crown and nose look over it, and he heaves himself up. (His first step
+/// is told by the rules.)
+const HANDS: [f64; 2] = [0.3, 0.8];
+const PEEPS: f64 = 1.45;
+const HEAVES: f64 = 2.05;
+const KNEELS: f64 = 2.5;
+/// Beats after his last step: his foot comes off, he is at the edge, it is clean, and he is gone.
+const LIFTS: f64 = 0.5;
+const AT_EDGE: f64 = 0.9;
+const CLEAN: f64 = 1.45;
+const HOME: f64 = 2.0;
+
+/// The troll, as he stands, stamps or hangs there.
+#[derive(Clone, Copy)]
+struct Troll {
+    at: P3,
+    way: f64,
+    size: f64,
+    roll: f64,
+    pitch: f64,
+    /// His feet: each how far ahead of him, to his right and up, and how big.
+    feet: [(P3, f64); 2],
+    /// His hands, as seen from him.
+    hands: [P3; 2],
+    /// How far he is down in his knees, how far his crown has hopped off his head, and how dark it is where he is.
+    crouch: f64,
+    crown: f64,
+    dark: f64,
+    /// How far he turns his head to look about.
+    turn: f64,
+}
+
+impl Troll {
+    fn new(at: P3, way: f64, size: f64) -> Troll {
+        Troll {
+            at,
+            way,
+            size,
+            roll: 0.0,
+            pitch: 0.0,
+            feet: [-1.0, 1.0].map(|side| ((0.0, 27.0 * side, 0.0), 1.15)),
+            hands: [-1.0, 1.0].map(|side| (42.0, 38.0 * side, 64.0)),
+            crouch: 0.0,
+            crown: 0.0,
+            dark: 0.0,
+            turn: 0.0,
+        }
+    }
+
+    /// The point `w` of the world, as seen from him.
+    fn reach(&self, w: P3) -> P3 {
+        let (x, y, z) = (w.0 - self.at.0, w.1 - self.at.1, w.2 - self.at.2);
+        let (co, si) = (dmath::cos(self.way), dmath::sin(self.way));
+        let high = (0.71 * (z - y) + 0.475 * y) / 0.88;
+        (
+            (x * co + y * si) / self.size,
+            (y * co - x * si) / self.size,
+            high / self.size,
+        )
+    }
+
+    /// Draws him; his eyes look at `look`. While he hangs on the edge, only what one sees of him over it.
+    fn draw(&self, fx: &mut Fx, look: P3, b: f64) {
+        let t = |col: V3| mix(col, CAVE, self.dark);
+        // (the arm and the leg on his far side are darker)
+        let side_of = |col: V3, side: f64, dark: f64| {
+            let far = (-1.5 * side * dmath::cos(self.way)).clamp(0.0, 1.0);
+            mix(col, CAVE, dark).map(|v| v * (1.0 - 0.3 * far))
+        };
+        let down = 22.0 * self.crouch;
+        let hip = 57.0 - down;
+        let hangs = self.at.2 < -64.0;
+        let mut c = Critter::new(self.at, self.way, self.size);
+        c.leaning(self.roll, self.pitch);
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate().filter(|_| !hangs) {
+            let leg = |col: V3| side_of(col, side, self.dark);
+            let ((a, r, h), k) = self.feet[i];
+            let knee = (
+                0.5 * a + 9.0 + 0.5 * down,
+                0.5 * (18.0 * side + r) + 0.3 * down * side,
+                0.5 * (hip + h) + 7.0,
+            );
+            let heel = (a - 6.0, r, h + 14.0);
+            c.bend(&[(0.0, 17.0 * side, hip), knee, heel], 15.0, 12.5, leg(MOSS));
+            // a huge flat foot with three fat toes
+            let p = |x: f64, y: f64, z: f64| (a + k * x, r + k * y, h + k * z);
+            c.limb(p(-15.0, 0.0, 9.5), p(20.0, 0.0, 9.0), 11.5 * k, 14.0 * k, leg(MOSS));
+            for j in [-1.0, 0.0, 1.0_f64] {
+                let toe = p(34.0 - 4.0 * j.abs(), 11.5 * j, 7.5);
+                c.ball(toe, 7.8 * k, leg(MOSS_LIGHT)).nearer(1.0);
+                c.patch((toe.0 + 4.5 * k, toe.1, toe.2 + 3.0 * k), 3.4 * k, leg(TUSK))
+                    .nearer(1.0);
+            }
+        }
+        // a pear of a body, his apron, and a tail with a tuft
+        c.limb((-3.0, 0.0, hip + 12.0), (3.0, 0.0, hip + 42.0), 34.0, 28.0, t(MOSS))
+            .patch((25.0, 0.0, hip + 20.0), 20.0, t(MOSS_LIGHT));
+        if !hangs {
+            for side in [-1.0, 1.0] {
+                let round = [
+                    (28.0, 0.0, hip),
+                    (12.0, 29.0 * side, hip + 4.0),
+                    (-25.0, 20.0 * side, hip + 2.0),
+                ];
+                c.bend(&round, 9.0, 9.0, t(HIDE));
+            }
+            for r in [-21.0, 0.0, 21.0_f64] {
+                let a = 29.0 - 0.3 * r.abs();
+                c.limb((a, r, hip - 2.0), (a + 1.0, 1.1 * r, hip - 21.0), 9.5, 3.0, t(HIDE))
+                    .nearer(2.0);
+            }
+            let wag = 20.0 * wave(0.5 * b);
+            let tip = (-65.0, wag, hip + 8.0);
+            let tail = [(-32.0, 0.0, hip - 2.0), (-52.0, 0.4 * wag, hip - 10.0), tip];
+            c.bend(&tail, 5.5, 4.0, t(MOSS_DARK))
+                .limb(tip, moved(tip, (-4.0, 0.3 * wag, 18.0)), 9.0, 3.0, t(FUR));
+        }
+        // long hairy arms, and hands like shovels
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let arm = |col: V3| side_of(col, side, 0.3 * self.dark);
+            let (hand, top) = (self.hands[i], (2.0, 26.0 * side, hip + 46.0));
+            let elbow = (
+                0.5 * (top.0 + hand.0) - 8.0,
+                0.5 * (top.1 + hand.1) + 13.0 * side,
+                0.5 * (top.2 + hand.2) - 10.0,
+            );
+            c.bend(&[top, elbow, hand], 13.0, 10.5, arm(MOSS));
+            for (u, long) in [(0.15, 16.0), (0.55, 18.0)] {
+                let p = between(elbow, hand, u);
+                c.limb(p, (p.0 - 7.0, p.1 + 0.3 * long * side, p.2 - long), 9.0, 1.6, arm(FUR))
+                    .nearer(-1.0);
+            }
+            c.ball(hand, 15.0, arm(MOSS)).nearer(4.0);
+            for f in [-1.0, 0.0, 1.0_f64] {
+                let tip = (hand.0 + 17.0, hand.1 + 11.0 * f, hand.2 - 6.0 - 4.0 * f.abs());
+                c.limb((hand.0 + 6.0, hand.1 + 8.0 * f, hand.2), tip, 6.8, 6.0, arm(MOSS_LIGHT))
+                    .nearer(6.0);
+            }
+        }
+        // a mane like a haystack
+        for i in 0..6 {
+            let a = dmath::PI * (0.14 + 0.72 * f64::from(i) / 5.0);
+            let (co, si) = (dmath::cos(a), dmath::sin(a));
+            let from = (-8.0, 20.0 * co, hip + 48.0 + 14.0 * si);
+            c.limb(from, (-24.0, 40.0 * co, hip + 46.0 + 34.0 * si), 14.0, 2.0, t(FUR))
+                .nearer(-6.0);
+        }
+        self.head(&mut c, hip + 60.0, look, b);
+        c.draw(fx);
+    }
+
+    /// His head, `high`, always a little to the viewer: a broad jaw with tusks, a nose like a melon, and a crown.
+    fn head(&self, c: &mut Critter, high: f64, look: P3, b: f64) {
+        let t = |col: V3| mix(col, CAVE, self.dark);
+        let turn = 1.1 * dmath::cos(self.way) + self.turn;
+        c.from((15.0, 0.0, high), turn, 0.05 * wave(0.5 * b))
+            .limb((0.0, -8.0, 3.0), (0.0, 8.0, 3.0), 25.0, 25.0, t(MOSS))
+            .limb((8.0, -17.0, -14.0), (8.0, 17.0, -14.0), 13.0, 13.0, t(MOSS_DARK));
+        for side in [-1.0, 1.0] {
+            c.limb((20.0, 20.0 * side, -16.0), (22.0, 24.0 * side, 0.0), 5.4, 1.8, t(TUSK))
+                .nearer(3.0);
+            c.limb((26.0, 4.0 * side, 22.0), (17.0, 26.0 * side, 30.0), 5.6, 4.0, t(FUR))
+                .nearer(6.0);
+        }
+        c.ears((-2.0, 24.0, 4.0), 27.0, (9.5, 3.0), 0.75, t(MOSS), t(SNOUT))
+            .eyes((21.0, 13.0, 14.0), 9.2, look, b)
+            .limb((20.0, 0.0, -5.0), (37.0, 0.0, -17.0), 13.0, 22.0, t(SNOUT))
+            .nearer(8.0);
+        // a band of gold, and six points on it
+        let h = 29.0 + self.crown;
+        let on = |a: f64, r: f64, h: f64| (r * dmath::cos(a) - 2.0, r * dmath::sin(a), h);
+        let turns = |i: f64| i * dmath::TAU / 6.0;
+        let ring: Vec<P3> = (0..=6).map(|i| on(turns(i.into()), 19.0, h - 2.0)).collect();
+        c.bend(&ring, 5.5, 5.5, t(GOLD)).nearer(3.0);
+        for i in 0..6 {
+            let i = f64::from(i);
+            let tip = on(turns(i + 0.5), 24.0, h + 25.0);
+            c.plate(&[on(turns(i), 19.5, h), on(turns(i + 1.0), 19.5, h), tip], t(GOLD))
+                .nearer(4.0);
+            c.ball(tip, 3.7, t(RED)).nearer(5.0);
+        }
+    }
+}
+
+/// Which way he shows himself at floor point `p` when he looks at `foe`: never his back, but from the side when that one is behind
+/// him. (Straight behind him he looks over there from where he steps aside.)
+fn shown(s: &Scene, p: (f64, f64), foe: (f64, f64)) -> f64 {
+    let w = angle(p, foe).rem_euclid(dmath::TAU);
+    if w <= dmath::PI {
+        return w;
+    }
+    let off = 9.0 * (w - 1.5 * dmath::PI - 0.3 * inward(s, up(p, 0.0)));
+    1.5 * dmath::PI + 0.5 * dmath::PI * (off / (1.0 + off * off).sqrt())
+}
+
+/// How much somebody stands at the floor point `p` (0 to 1), and how much somebody is right behind it and would be hidden.
+fn who_is_there(s: &Scene, p: (f64, f64)) -> (f64, f64) {
+    let (mut on, mut behind) = (0.0_f64, 0.0_f64);
+    for f in (0..8).filter(|&f| s.there(f)) {
+        let q = s.foot(f);
+        let (dx, dy) = ((q.0 - p.0).abs(), p.1 - q.1);
+        on = on.max(1.0 - seg(dist(p, (q.0, q.1)), 40.0, 90.0));
+        behind = behind.max((1.0 - seg(dx, 60.0, 110.0)) * seg(dy, 40.0, 80.0) * (1.0 - seg(dy, 140.0, 280.0)));
+    }
+    (on, behind)
+}
+
+/// Where he stands `since` beats after the step `t`: aside, so that nobody is hidden; and on somebody he has trodden on, before he
+/// makes room.
+fn stands(s: &Scene, t: &Told, since: f64) -> P3 {
+    let q = t.sq.get(1).map_or((0.0, 0.0), |&q| s.at(q));
+    if t.name == "splat" {
+        let by = 62.0 * fits(s, up(q, 0.0));
+        return up((q.0 - by * dmath::cos(over(s, t)), q.1 + 5.0), 0.0);
+    }
+    let (on, behind) = who_is_there(s, q);
+    let off = if t.who.is_empty() { 1.0 } else { seg(since, 0.12, 0.4) };
+    (
+        q.0 + 62.0 * behind * inward(s, up(q, 0.0)),
+        q.1 + 4.0 - 52.0 * on * off,
+        24.0 * (1.0 - off),
+    )
+}
+
+/// Which way he looks for his last step `t`: to the right or to the left, from the side he comes from, so that one sees all of his foot.
+fn over(s: &Scene, t: &Told) -> f64 {
+    let at = |i: usize| t.sq.get(i).map_or((0.0, 0.0), |&q| s.at(q));
+    let (from, to) = (at(0), at(1));
+    let by = if (from.0 - to.0).abs() > 20.0 {
+        from.0 - to.0
+    } else {
+        inward(s, up(to, 0.0))
+    };
+    if by > 0.0 { dmath::PI } else { 0.0 }
+}
+
+/// Which of his feet is nearer to the viewer when he looks the way `way`, to a side.
+fn nearer_foot(way: f64) -> usize {
+    usize::from(dmath::cos(way) > 0.0)
+}
+
+/// How big he is at the floor point `p`: a little smaller in the back row, where there is less room for him.
+fn fits(s: &Scene, p: P3) -> f64 {
+    (headroom(s, p) / 196.0).clamp(0.72, 1.0)
+}
+
+/// How he stands, stamps or hangs there at beat `b`.
+fn his_pose(s: &Scene, it: &Stay, b: f64) -> Troll {
+    let steps: Vec<&Told> = (it.did.iter())
+        .filter(|t| t.name == "step" || t.name == "splat")
+        .collect();
+    let foe = it.came.who.first().map_or((0.0, 0.0), |&f| s.foot(f));
+    let out = it.came.n * dmath::PI / 4.0;
+    let first = it.came.sq.first().map_or((0.0, 0.0), |&q| s.at(q));
+    let edge = polar(first, out, 50.0);
+    // (at the front he turns his face to the viewer and his back to the stage)
+    let climbs = if it.came.n == 2.0 { out } else { out + dmath::PI };
+    let looks = |p: P3| shown(s, (p.0, p.1), foe);
+    let last = steps.iter().rposition(|t| t.b <= b + 1e-6);
+    let Some(last) = last else {
+        // up he climbs, out of the dark
+        let rises = eo(seg(b, 0.0, PEEPS));
+        let hangs = up(
+            polar(edge, out, -6.0),
+            lerp(-220.0, -122.0, rises) + 4.0 * wave(b) * rises,
+        );
+        let kneels = up(polar(edge, out, -14.0), 12.0);
+        let up_he_comes = eo(seg(b, HEAVES, KNEELS));
+        let mut at = between(hangs, kneels, up_he_comes);
+        let until = steps.first().map_or(3.0, |t| t.b);
+        let u = seg(b, KNEELS, until);
+        let mut way = climbs;
+        if let Some(t) = steps.first() {
+            let to = stands(s, t, b - t.b);
+            at = between(at, to, ei(u));
+            at.2 += 26.0 * bump(u);
+            way = turned(climbs, looks(to), u);
+        }
+        let mut k = Troll::new(at, way, fits(s, up(edge, 0.0)) * lerp(0.35, 1.0, rises));
+        k.dark = 0.85 * (1.0 - seg(b, 0.3, PEEPS - 0.1));
+        // (he looks to the left and to the right)
+        k.turn = 0.45 * wave(b - PEEPS + 0.2) * there(b, PEEPS - 0.2, HEAVES + 0.2, 0.2);
+        k.pitch = 0.3 * hop(b, HEAVES, until);
+        k.feet[1].0 = (40.0 * u * (1.0 - u) * 2.0, 27.0, 56.0 * bump(ei(u)));
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            // (which of the hands is which depends on the side he looks to)
+            let across = polar((0.0, 0.0), way + 0.5 * dmath::PI, 46.0 * side);
+            let on = moved(up(polar(edge, out, -46.0), 5.0), (across.0, across.1, 0.0));
+            let below = moved(
+                up(polar(edge, out, 16.0), -120.0),
+                (0.6 * across.0, 0.6 * across.1, 0.0),
+            );
+            let hand = Throw::new(below, on, 74.0).at(ei(seg(b, HANDS[i] - 0.3, HANDS[i])));
+            let off = eo(seg(b, KNEELS, until - 0.1));
+            k.hands[i] = between(k.reach(hand), k.hands[i], off);
+        }
+        return k;
+    };
+    let t = steps[last];
+    let since = b - t.b;
+    let mut at = stands(s, t, since);
+    let mut way = looks(at);
+    let mut k = Troll::new(at, way, 1.0);
+    let foot = last % 2;
+    if t.name == "splat" || b >= it.goes {
+        return goes_home(s, it, b - it.goes, at);
+    }
+    let (_, behind) = who_is_there(s, (at.0, at.1));
+    k.crouch = (0.7 * behind + 0.9 * hop(since, 0.0, 0.32)).min(1.0);
+    k.crown = 17.0 * hop(since, 0.03, 0.4);
+    // he rocks with the music while he waits
+    k.roll = 0.05 * wave(0.5 * b);
+    k.hands[0].2 += 6.0 * wave(0.5 * b);
+    k.hands[1].2 -= 6.0 * wave(0.5 * b);
+    if let Some(next) = steps.get(last + 1) {
+        let u = seg(b, (next.b - 0.5).max(t.b + 0.08), next.b);
+        let to = stands(s, next, b - next.b);
+        let splat = next.name == "splat";
+        let far = dist((at.0, at.1), (to.0, to.1));
+        let swings = bump(u);
+        let high = if splat { (40.0 + 0.3 * far).min(120.0) } else { 20.0 };
+        at = between(at, to, u * u * (3.0 - 2.0 * u));
+        at.2 += high * bump(dmath::pow(u, 1.3));
+        way = if splat {
+            turned(looks(at), over(s, next), seg(u, 0.0, 0.6))
+        } else {
+            looks(at)
+        };
+        let foot = if splat { nearer_foot(over(s, next)) } else { 1 - foot };
+        let side = 2.0 * foot as f64 - 1.0;
+        let lifts = bump(dmath::pow(u, 1.4));
+        if splat {
+            k.feet[foot] = big_foot(side, seg(u, 0.0, 0.6), 60.0 * lifts);
+            for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+                k.hands[i] = between(k.hands[i], (-6.0, 56.0 * side, 128.0), eo(u));
+            }
+        } else {
+            k.feet[foot].0 = (34.0 * swings, 27.0 * side, 52.0 * lifts);
+            k.feet[1 - foot].0 = (-22.0 * swings, -27.0 * side, 6.0 * swings);
+            k.hands[foot].2 -= 14.0 * swings;
+            k.hands[1 - foot].2 += 26.0 * swings;
+        }
+        k.pitch = 0.16 * swings;
+        k.roll *= 1.0 - seg(u, 0.0, 0.3);
+        k.crouch *= 1.0 - seg(u, 0.0, 0.3);
+    }
+    (k.at, k.way, k.size) = (at, way, fits(s, up((at.0, at.1), 0.0)));
+    k
+}
+
+/// The foot he treads on his enemy with, before him and much bigger, so far (0 to 1), and `high`.
+fn big_foot(side: f64, k: f64, high: f64) -> (P3, f64) {
+    ((64.0 * k, 27.0 * side * (1.0 - k), 13.0 * k + high), lerp(1.15, 1.9, k))
+}
+
+/// How far he stands beside the middle of the square `q` at the edge (`n`: 2 at the front), so that he hides nobody there.
+fn beside_edge(s: &Scene, q: Sq, n: f64) -> (f64, f64) {
+    let p = s.at(q);
+    let (on, behind) = who_is_there(s, p);
+    if n != 2.0 {
+        return (0.0, -48.0 * on);
+    }
+    // (to the side where there is an edge too and where fewer stand)
+    let side = inward(s, up(p, 0.0));
+    let room = |side: f64| {
+        let to = Sq::new(q.c + side as i8, q.r);
+        let edge = s.geo.on(to.c.into(), to.r.into()) && !s.geo.on(to.c.into(), i32::from(to.r) + 1);
+        edge.then(|| who_is_there(s, s.at(to)))
+            .map(|(on, behind)| on.max(behind))
+    };
+    let side = match (room(side), room(-side)) {
+        (Some(a), Some(b)) if b < a - 0.5 => -side,
+        (None, Some(_)) => -side,
+        (None, None) => 0.0,
+        _ => side,
+    };
+    (80.0 * side * on.max(behind), 0.0)
+}
+
+/// `since` beats after his last step, on the enemy: he takes his foot off, wipes it on the edge, and jumps down. (If somebody else has
+/// had that enemy, he goes back to where he came up.)
+fn goes_home(s: &Scene, it: &Stay, since: f64, at: P3) -> Troll {
+    let trod = it.did.iter().rfind(|t| t.name == "splat");
+    let home = trod.map_or((it.came.sq.first(), it.came.n), |t| (t.sq.get(2), t.n));
+    let (q, out) = (home.0.copied().unwrap_or(Sq::new(0, 0)), home.1 * dmath::PI / 4.0);
+    let aside = beside_edge(s, q, home.1);
+    let edge = polar(s.at(q), out, 50.0);
+    let edge = (edge.0 + aside.0, edge.1 + aside.1);
+    let foe = it.came.who.first().map_or((0.0, 0.0), |&f| s.foot(f));
+    let front = trod.map_or(shown(s, (at.0, at.1), foe), |t| over(s, t));
+    let since = if trod.is_some() { since } else { since + LIFTS };
+    let wipes = up(polar(edge, out, -42.0), 0.0);
+    let goes = seg(since, LIFTS, AT_EDGE);
+    let mut p = between(at, wipes, goes * goes * (3.0 - 2.0 * goes));
+    p.2 += (24.0 + 0.2 * dist((at.0, at.1), (wipes.0, wipes.1))).min(80.0) * bump(goes);
+    let u = seg(since, CLEAN, HOME);
+    let down = up(polar(edge, out, 60.0), -260.0);
+    p = (
+        lerp(p.0, down.0, eo(u)),
+        lerp(p.1, down.1, eo(u)),
+        lerp(p.2, down.2, u * u) + 90.0 * bump(u),
+    );
+    let mut k = Troll::new(p, turned(front, out, goes), fits(s, up((p.0, p.1), 0.0)));
+    k.size *= lerp(1.0, 0.45, seg(u, 0.4, 1.0));
+    k.dark = 0.95 * seg(u, 0.55, 0.95);
+    if trod.is_some() {
+        let foot = nearer_foot(front);
+        k.feet[foot] = big_foot(2.0 * foot as f64 - 1.0, 1.0 - goes, 36.0 * bump(goes));
+    }
+    // (rub, rub, on the edge)
+    let rubs = seg(since, AT_EDGE - 0.1, AT_EDGE) * (1.0 - u);
+    let wipe = wave((since - AT_EDGE) / 0.275);
+    let foot = &mut k.feet[nearer_foot(out)];
+    foot.0.0 += (30.0 + 19.0 * wipe) * rubs;
+    foot.0.2 += 6.0 * rubs * (1.0 - wipe);
+    foot.1 += 0.3 * rubs;
+    k.crouch = 0.6 * hop(since, 0.0, 0.34) + 0.3 * rubs;
+    k.crown = 26.0 * hop(since, 0.03, 0.45) + 60.0 * bump(seg(u, 0.1, 1.0));
+    k.roll = 0.05 * wave(2.0 * since) * (1.0 - goes);
+    // his arms up for joy, down to wipe, and up as he jumps
+    let joy = if trod.is_some() { 1.0 - goes } else { 0.0 }.max(eo(seg(u, 0.0, 0.3)));
+    for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+        k.hands[i] = between(k.hands[i], (-6.0, 56.0 * side, 128.0 + 8.0 * wave(2.0 * since)), joy);
+    }
+    k
+}
+
+fn troll(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let foe = it.came.who.first().map_or((0.0, 0.0, 0.0), |&f| s.mid(f));
+    let k = his_pose(s, it, b);
+    k.draw(fx, foe, b);
+    let first = it.came.sq.first().copied();
+    // his hands on the edge
+    if let Some(q) = first {
+        let out = it.came.n * dmath::PI / 4.0;
+        let edge = polar(s.at(q), out, 14.0);
+        for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let way = if it.came.n == 2.0 { out } else { out + dmath::PI };
+            let at = polar(edge, way + 0.5 * dmath::PI, 46.0 * side);
+            if let Some(u) = after(b, HANDS[i], 0.5) {
+                fx.shock(at, 60.0, u, MOSS_LIGHT);
+                fx.dust(at, 34.0, u, 40 + i as u64);
+            }
+        }
+    }
+    for (i, t) in it.did.iter().enumerate() {
+        let (at, Some(&q)) = (b - t.b, t.sq.get(1)) else {
+            continue;
+        };
+        let p = stands(s, t, 0.0);
+        let p = (p.0, p.1);
+        let seed = u64::from(it.id) * 64 + i as u64;
+        if t.name == "step" && (0.0..1.0).contains(&at) {
+            let big = i == 0 || !t.who.is_empty();
+            jumps(fx, s, q, at, if big { 20.0 } else { 13.0 });
+            fx.shock(p, if big { 210.0 } else { 150.0 }, seg(at, 0.0, 0.6), MOSS_LIGHT);
+            fx.dust(p, 64.0, seg(at, 0.0, 0.7), seed);
+            if big {
+                fx.blow(up(p, 12.0), None, MOSS_LIGHT, 1.2, at * s.beat, seed);
+            }
+        }
+        if t.name == "splat" && at >= 0.0 {
+            splat(fx, s, it, t, at);
+        }
+    }
+}
+
+/// The squares round `q` jump as he stamps on it, up to `high`, and tip away from him; those with somebody on them stay, the fighters
+/// jump themselves.
+fn jumps(fx: &mut Fx, s: &Scene, q: Sq, b: f64, high: f64) {
+    for i in (0..9).filter(|&i| i != 4) {
+        let to = Sq::new(q.c + i % 3 - 1, q.r + i / 3 - 1);
+        let late = 0.02 + 0.07 * dice(9, i as u64);
+        let k = hop(b, late, late + 0.32) * (0.65 + 0.35 * dice(10, i as u64));
+        let free = s.nearest(s.at(to), 80.0, |_| false).is_none();
+        if k > 0.03 && free && s.geo.on(to.c.into(), to.r.into()) {
+            let way = angle(s.at(q), s.at(to));
+            Plate::of(s, &[to]).up(high * k).tipped(way, -0.16 * k).draw(fx);
+        }
+    }
+}
+
+/// The last step `t`: a splash all round, and at the end crumbs as he wipes his foot.
+fn splat(fx: &mut Fx, s: &Scene, it: &Stay, t: &Told, b: f64) {
+    let (Some(&q), Some(&home), Some(&foe)) = (t.sq.get(1), t.sq.get(2), t.who.first()) else {
+        return;
+    };
+    let (p, col) = (s.at(q), s.color(foe));
+    let seed = u64::from(it.id) * 64 + 63;
+    jumps(fx, s, q, b, 24.0);
+    fx.blow(up(p, 16.0), None, col, 1.9, b * s.beat, seed);
+    fx.shock(p, 330.0, seg(b, 0.0, 0.7), WHITE);
+    fx.dust(p, 96.0, seg(b, 0.0, 0.8), seed);
+    fx.splash(up(p, 14.0), b * s.beat, 0.6, 16, 300.0, col, seed);
+    let (out, aside) = (t.n * dmath::PI / 4.0, beside_edge(s, home, t.n));
+    let edge = moved(up(polar(s.at(home), out, 48.0), 8.0), (aside.0, aside.1, 0.0));
+    for i in 0..4_u32 {
+        let at = AT_EDGE + 0.06 + 0.1375 * f64::from(i);
+        fx.chips(
+            edge,
+            Some(out),
+            (b - at) * s.beat,
+            0.5,
+            4,
+            190.0,
+            col,
+            seed + u64::from(i),
+        );
+        if let Some(u) = after(b, at, 0.4) {
+            fx.puff(edge, 15.0, DUST, u, seed + u64::from(i));
+        }
+    }
+}
+
+/// Flat under his foot, and round again; and everybody near jumps when he stamps.
+fn stamped(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let mut body = Body::SAME;
+    let m = s.foot(who);
+    for t in &it.did {
+        let (at, Some(&q)) = (b - t.b, t.sq.get(1)) else {
+            continue;
+        };
+        if !(-0.1..1.2).contains(&at) || (t.name != "step" && t.name != "splat") {
+            continue;
+        }
+        if t.who.contains(&who) {
+            let (lies, flat) = if t.name == "splat" {
+                (LIFTS, (1.55, 0.16))
+            } else {
+                (0.16, (1.35, 0.3))
+            };
+            let k = seg(at, -0.05, 0.0) * (1.0 - spring(seg(at, lies, lies + 0.5)));
+            body = body.and(Body {
+                squash: (lerp(1.0, flat.0, k), lerp(1.0, flat.1, k)),
+                by: (0.0, 0.0, 26.0 * hop(at, lies, lies + 0.45)),
+                ..Body::SAME
+            });
+        } else if dist((m.0, m.1), s.at(q)) < 190.0 {
+            let high = if t.name == "splat" { 30.0 } else { 17.0 };
+            body = body.and(Body::up(high * hop(at, 0.04, 0.4)));
+        }
+    }
+    body
+}
+
+/// The Bassoon plays his tune: with every note it bobs up, and the notes hop off to him.
+fn calls_him(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let me = s.mid(p.who);
+    for i in 0..6 {
+        let at = -3.0 + 0.5 * f64::from(i);
+        if let Some(u) = after(b, at, 1.0) {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let q = moved(me, (side * (30.0 + 40.0 * eo(u)), 0.0, 44.0 + 60.0 * u - 50.0 * u * u));
+            let k = there(u, 0.0, 1.0, 0.2);
+            fx.note(q, 40.0 * k, if i % 2 == 0 { SHOE_LIGHT } else { GOLD }, 0.25 * side);
+        }
+    }
+}
+
+fn plays_him(p: &Played, b: f64, who: usize) -> Body {
+    if who != p.who || !(-3.0..0.0).contains(&b) {
+        return Body::SAME;
+    }
+    let u = (2.0 * b).rem_euclid(1.0);
+    Body {
+        roll: 9.0 * wave(b),
+        squash: (1.0 - 0.06 * bump(u), 1.0 + 0.09 * bump(u)),
+        ..Body::up(9.0 * bump(u))
+    }
 }
