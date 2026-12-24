@@ -1,13 +1,14 @@
 //! The raised notes hop (the better version, r02 3.4). As the ring of a blow runs out over the page every note it
 //! reaches jumps, the harder the blow the higher; the match's last pop tosses them all. A note that a shot tears through
-//! on its way ([`torn`]), or that stops one (in a record of the old rules), leaps and tips. A note jumps whole, with the bites it has: its ink is looked up where it came from ([`Hops::ink`]). Its
-//! shadow stays on the paper, which is what says that it is in the air.
+//! on its way ([`torn`]), or that stops one (in a record of the old rules), leaps and tips. A ball that is knocked over the
+//! page tosses the notes it slides by. A note jumps whole, with the bites it has: its ink is looked up where it came from
+//! ([`Hops::ink`]). Its shadow stays on the paper, which is what says that it is in the air.
 
 use bf_barfight::Bite;
 use bf_barfight::page::{BALL_R, CoverPiece, PieceKind};
 use bf_core::dmath;
 
-use super::balls::Took;
+use super::balls::{Slid, Took};
 use super::relief::Fields;
 use super::strike::geom::{P, TAU, angle, bump, len};
 use super::strike::ring_reach;
@@ -33,6 +34,10 @@ const PASSED: f64 = 0.7;
 const HOLE: f64 = 12.0;
 /// How far from a note's box a shot may end that the note stopped, page units.
 const NEAR: f64 = 6.0;
+/// A ball that slides by, mat and all: how high it tosses a note, balls, how long the note is in the air, seconds, and from
+/// how near the ball's way, balls; and how far the thud of its stop is felt.
+const PASSES: (f64, f64, f64) = (0.55, 0.28, 2.1);
+const THUD: f64 = 4.0;
 /// Hops lower than this are not drawn, page units.
 const LEAST: f64 = 0.05;
 /// The box round a piece from its anchor, in units of its size: left, up, right and down. A note head's, a big note's.
@@ -66,8 +71,8 @@ impl Hops {
             up: Vec::new(),
             still: Vec::new(),
         };
-        let (blows, stops) = (blows(d, now), stops(d, now));
-        if blows.is_empty() && stops.is_empty() {
+        let (blows, stops, slides) = (blows(d, now), stops(d, now), slides(d, now));
+        if blows.is_empty() && stops.is_empty() && slides.is_empty() {
             return hops;
         }
         let m = d.m();
@@ -78,6 +83,9 @@ impl Hops {
             for b in &blows {
                 let toss = b.toss((piece.x, piece.y));
                 by = (by.0 + toss.0, by.1 + toss.1);
+            }
+            for slid in &slides {
+                by.1 -= passes(slid, (piece.x, piece.y), now);
             }
             for s in stops.iter().filter(|s| within(&grown(home, NEAR), (s.at.0, s.at.1))) {
                 let (leap, tipped) = s.leap();
@@ -166,15 +174,47 @@ impl Blow {
 /// The blows whose rings are running over the page in the frame `d`, which the video has at its time `now`.
 fn blows(d: &Draw, now: f64) -> Vec<Blow> {
     let mut out = Vec::new();
-    for (i, ball) in d.m().balls.iter().enumerate() {
+    for i in 0..d.m().balls.len() {
         for b in d.pic.scene.lives.took(i) {
             let free = now - b.t - b.held;
             if (0.0..1.0).contains(&free) {
-                out.push(Blow::of((ball.x, ball.y), b, free));
+                out.push(Blow::of(b.at, b, free));
             }
         }
     }
+    // (a ball that slid to another place comes to rest there with a thud)
+    out.extend(slides(d, now).into_iter().filter(|s| now >= s.until).map(|s| Blow {
+        at: s.to,
+        free: now - s.until,
+        high: HOPS[1] * BALL_R,
+        reach: THUD * BALL_R,
+        flies: FLIES,
+    }));
     out
+}
+
+/// The ways on which balls slide over the page in the frame `d`, which the video has at its time `now`, and those that have
+/// come to rest just now.
+fn slides(d: &Draw, now: f64) -> Vec<Slid> {
+    (0..d.m().balls.len())
+        .filter_map(|ball| d.pic.scene.lives.slid(ball, now).copied())
+        .filter(|s| now < s.until + 1.0)
+        .collect()
+}
+
+/// How high the note whose anchor is at `p` is in the air at the video's time `now`, page units, as a ball slides by on the
+/// way `slid`.
+fn passes(slid: &Slid, p: P, now: f64) -> f64 {
+    let (high, long, near) = PASSES;
+    let (dx, dy) = (slid.to.0 - slid.from.0, slid.to.1 - slid.from.1);
+    let k = ((p.0 - slid.from.0) * dx + (p.1 - slid.from.1) * dy) / (dx * dx + dy * dy).max(1e-6);
+    let at = slid.at(k.clamp(0.0, 1.0));
+    // (it goes up as the mat's edge reaches it)
+    let u = (now - slid.when(k)) / long + 0.3;
+    if len(p.0 - at.0, p.1 - at.1) > near * BALL_R || !(0.0..1.0).contains(&u) {
+        return 0.0;
+    }
+    high * BALL_R * bump(u)
 }
 
 /// A shot that struck a note: where, which way it flew, seconds since then and since the picture went on, and how much
@@ -229,8 +269,8 @@ pub(crate) fn torn(d: &Draw, k: usize) -> Vec<(P, f64, f64)> {
         if turn.bites.iter().filter(holes).any(|o| earlier(&o)) {
             continue;
         }
-        let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
-        let way = me.map_or_else(|| pose::shot_way(d, k), |me| angle(me, (b.x, b.y)));
+        let me = turn.ball.map(|i| m.place(i, turn.t_one));
+        let way = me.map_or_else(|| pose::shot_way(d, k), |[x, y]| angle((x, y), (b.x, b.y)));
         out.push(((b.x, b.y), way, d.p - b.t));
     }
     out
@@ -250,14 +290,18 @@ fn stops(d: &Draw, now: f64) -> Vec<Stop> {
             free: age,
             k: PASSED,
         }));
-        let balls = |b: &Bite| (m.balls.iter()).any(|q| len(q.x - b.x, q.y - b.y) < BALL_R);
+        let near = |i: usize, b: &Bite| {
+            let [x, y] = m.place(i, turn.t_one);
+            len(x - b.x, y - b.y) < BALL_R
+        };
+        let balls = |b: &Bite| (0..m.balls.len()).any(|i| near(i, b));
         for b in (turn.bites.iter()).filter(|b| !b.on_way && b.t <= d.p && !balls(b)) {
             let on_one = (b.t - turn.t_one).abs() < 1e-6 && camera::lands(turn);
             let age = now - b.t;
             let free = age - if on_one { d.bar() / 16.0 } else { 0.0 };
             if free < 1.0 {
-                let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
-                let way = me.map_or_else(|| pose::shot_way(d, k), |me| angle(me, (b.x, b.y)));
+                let me = turn.ball.map(|i| m.place(i, turn.t_one));
+                let way = me.map_or_else(|| pose::shot_way(d, k), |[x, y]| angle((x, y), (b.x, b.y)));
                 out.push(Stop {
                     at: (b.x, b.y),
                     way,

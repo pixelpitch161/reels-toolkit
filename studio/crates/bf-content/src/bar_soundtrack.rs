@@ -19,7 +19,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bf_barfight::kit::{Flight, Form, Landing, Level};
-use bf_barfight::time::{VICTORY_BARS, ko_turns, victory_bar};
+use bf_barfight::time::{VICTORY_AFTER, VICTORY_BARS, ko_turns, victory_bar};
 use bf_barfight::world::StatusKind;
 use bf_barfight::{BarError, HitKind, Match, Play, Setup, Side, Turn};
 use bf_core::event::{Event, Value};
@@ -30,7 +30,7 @@ use bf_core::show::Show;
 use bf_picture::page::OpeningTimes;
 use bf_sound::Bed;
 use bf_sound::master::Soundtrack;
-use bf_sound::music::bar::{BarScore, BarTurn, Blow, Force, Moment, Tail, What, score_bar};
+use bf_sound::music::bar::{BarScore, BarTurn, Blow, Force, Moment, Replay, Tail, What, score_bar};
 use bf_sound::music::blow::Weight;
 use bf_sound::music::{MusicCtx, fighter_bus};
 
@@ -138,6 +138,8 @@ impl BarSound {
         let rec = recording(m, &show.grid, t_ko, winner);
         let mut score = bar_score(m);
         score.victory = Some(victory);
+        score.clinks = clinks(m, victory);
+        score.replay = replay(m, victory);
         let calls = (0..m.turns.len()).map(|k| Call::of(m, k)).collect();
         Ok(BarSound {
             rec,
@@ -148,7 +150,7 @@ impl BarSound {
     }
 }
 
-/// The turns of the match `m` as the score reads them (its `victory` is left to [`BarSound::of`]).
+/// The turns of the match `m` as the score reads them (its `victory`, and what comes with it, is left to [`BarSound::of`]).
 ///
 /// The line-up is each ball's side in the order the balls take their turns: the opening side's first, then turn
 /// and turn about. A turn's ramp is its place on the technique ramp: 0 at the first turn, rising to 1 at the
@@ -215,8 +217,57 @@ pub fn bar_score(m: &Match) -> BarScore {
         turns,
         moments: moments(m),
         ko: m.t_ko.zip(m.winner).map(|(t, w)| (t, w.index() as u8)),
+        clinks: Vec::new(),
         victory: None,
+        replay: None,
     }
+}
+
+/// When the winners' glasses meet in the two bars of victory from the bar `victory` on, seconds: two or three that are
+/// left lean together on every second beat, and their rims touch in the middle of it (as the picture's
+/// `page::pose::clinks` has it). One alone has nobody to clink with, four do not reach each other.
+fn clinks(m: &Match, victory: usize) -> Vec<f64> {
+    // (the last turn knows who is left)
+    let hp = m.turns.last().map_or(&[][..], |t| &t.hp);
+    let left = (m.balls.iter().zip(hp)).filter(|(b, hp)| m.winner == Some(b.side) && **hp > 0.0);
+    if !(2..=3).contains(&left.count()) {
+        return Vec::new();
+    }
+    let beat = m.clock.bar / 4.0;
+    let from = 4 * victory;
+    // (the winners start to cheer a beat into it)
+    let beats = (from + 1..from + 4 * VICTORY_BARS).filter(|n| n % 2 == 1);
+    beats.map(|n| (n as f64 + 0.5) * beat).collect()
+}
+
+/// Where the picture shows the last blow once more (`bf_picture::page::replay`): so many beats after the winners' headline,
+/// for so many beats, the first of these that fits.
+const ROOMS: [(f64, f64); 4] = [(4.0, 8.0), (4.0, 6.0), (4.0, 4.0), (3.0, 4.0)];
+/// How many beats the winners' photo lies there after it at the least; how many before it the picture is the present again.
+const PHOTO: f64 = 2.0;
+const BACK: f64 = 0.5;
+/// How long the ask after that has to be on the screen, seconds, and the beat of the last bar that ends it
+/// (`bf_picture::page::cards`).
+const ASKED_FOR: f64 = 3.0;
+const FILLS_AT: f64 = 3.0;
+
+/// When the picture shows the K.O. of `m` once more, its victory in the bar `victory`: reckoned as the picture reckons it.
+/// `None` where the match ends too late for it.
+fn replay(m: &Match, victory: usize) -> Option<Replay> {
+    let (bar, beat) = (m.clock.bar, m.clock.bar / 4.0);
+    let last = f64::from(m.clock.bars.saturating_sub(1)) * bar;
+    let won = (victory as f64 * bar).max(m.t_ko? + VICTORY_AFTER * bar);
+    let by = last + FILLS_AT * beat - ASKED_FOR + 1e-6;
+    let fits = |&(after, long): &(f64, f64)| won < last && won + (after + long + PHOTO) * beat <= by;
+    let (after, long) = ROOMS.into_iter().find(fits)?;
+    let from = won + after * beat;
+    let back = from + long * beat;
+    Some(Replay {
+        from,
+        to: back - BACK * beat,
+        again: from + long / 2.0 * beat,
+        back,
+    })
 }
 
 /// How the blow of `call` rings on.
@@ -262,6 +313,7 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
             by: side(h.by),
             pops: 0,
             dome: true,
+            shells: 0,
         };
         let at = out.iter().position(|(b, _)| same(b.t, h.t)).unwrap_or(out.len());
         if at == out.len() {
@@ -271,7 +323,9 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
         if strength(force) > strength(b.force) {
             (b.force, b.by) = (force, blow.by);
         }
-        b.pops += u8::from(h.popped);
+        // (a ball that is knocked out of its burst glass to another place sounds as one that goes)
+        let knocked = t.knocks.iter().any(|k| k.ball == h.ball && same(k.t, h.t));
+        b.pops += u8::from(h.popped || knocked);
         b.dome &= h.shielded;
         *worth = worth.max(h.full);
     }
@@ -289,6 +343,11 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
                 ..own
             };
             out.push((cover, 0.0));
+        }
+    }
+    for s in t.status.iter().filter(|s| s.what == StatusKind::Shell) {
+        if let Some((b, _)) = out.iter_mut().find(|(b, _)| same(b.t, s.t)) {
+            b.shells += 1;
         }
     }
     let special = matches!(t.play, Play::Special { .. });
@@ -699,6 +758,67 @@ pub(crate) mod tests {
         assert!(heard.alike.is_none_or(|a| a.by < 0.6));
     }
 
+    /// The last blow once more, on the finished samples: about half as loud as the first time.
+    #[test]
+    fn the_last_blow_sounds_once_more() {
+        let ff = bar_file(3);
+        // (a match that ends early enough to have it)
+        let m = (1..100)
+            .map(|seed| bar_match(&ff, seed).expect("a Bar Fight"))
+            .find(|m| BarSound::of(m).is_ok_and(|sound| sound.score.replay.is_some()))
+            .expect("a match that ends early enough");
+        let st = build_bar_soundtrack(&m, &ff).expect("the soundtrack");
+        let sound = BarSound::of(&m).expect("the music's match");
+        let replay = sound.score.replay.expect("the last blow once more");
+        let weighed = bf_sound::heard::k_weight(&st.master);
+        let loud = |from: f64, to: f64| {
+            let x = bf_sound::heard::span(&weighed, from, to);
+            let sum: f64 = x.iter().flatten().map(|v| v * v).sum();
+            -0.691 + 10.0 * bf_core::dmath::log10(sum / x.len() as f64 + 1e-12)
+        };
+        let ko = sound.show.t_ko;
+        let once_more = loud(replay.again, replay.again + 0.4) - loud(ko, ko + 0.4);
+        assert!((-13.0..=-7.0).contains(&once_more), "{once_more:.1} dB beside the K.O.");
+    }
+
+    /// The music has the last blow once more when the picture has it: its numbers are the picture's own, read in its
+    /// sources (nobody outside the picture sees them); and every one of its moments is on a beat.
+    #[test]
+    fn the_replay_is_where_the_picture_has_it() {
+        let replays = include_str!("../../bf-picture/src/page/replay.rs");
+        let cards = include_str!("../../bf-picture/src/page/cards.rs");
+        for (file, line) in [
+            (replays, format!("const ROOMS: [(f64, f64); 4] = {ROOMS:?};")),
+            (replays, format!("const PHOTO: f64 = {PHOTO:?};")),
+            (replays, format!("const BACK: f64 = {BACK:?};")),
+            (cards, format!("const ASKED_FOR: f64 = {ASKED_FOR:?};")),
+            (cards, format!("const FILLS_AT: f64 = {FILLS_AT:?};")),
+        ] {
+            assert!(file.contains(&line), "the picture says no longer: {line}");
+        }
+        // (a match that ends too late has no room for it: in this fight, most do)
+        let mut seen = 0;
+        for (balls, seed) in (1..=4).flat_map(|balls| (1..40).map(move |seed| (balls, seed))) {
+            let m = bar_match(&bar_file(balls), seed).expect("a Bar Fight");
+            let Ok(sound) = BarSound::of(&m) else { continue };
+            let Some(r) = sound.score.replay else { continue };
+            seen += 1;
+            let beat = m.clock.bar / 4.0;
+            let on = |t: f64| (t / beat - (t / beat).round()).abs() < 1e-6;
+            assert!(on(r.from) && on(r.again) && on(r.back), "seed {seed}: {r:?}");
+            assert!(sound.show.t_ko + 4.0 * beat < r.from, "seed {seed}: {r:?}");
+            assert!(
+                r.from < r.again && r.again < r.to && r.to < r.back,
+                "seed {seed}: {r:?}"
+            );
+            assert!(
+                r.back + PHOTO * beat <= m.clock.bar * f64::from(m.clock.bars),
+                "seed {seed}: {r:?}"
+            );
+        }
+        assert!(seen > 4, "{seen} matches have it");
+    }
+
     /// The master's list and what the listener is told of it are one: every blow of the match is a moment at which a
     /// ball or cover is struck, in time order, one a moment; a turn that fires a special always has its blow on the one.
     #[test]
@@ -723,6 +843,33 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// In a duel a shell breaks with the blow that breaks it, and one alone has nobody to clink glasses with; two or three
+    /// that are left clink four times in their two bars of victory, on the eighths their rims meet on.
+    #[test]
+    fn shells_break_and_winners_clink() {
+        let mut broke = 0;
+        let mut clinked = 0;
+        for balls in [1, 3] {
+            for seed in 1..30 {
+                let m = bar_match(&bar_file(balls), seed).expect("a Bar Fight");
+                let score = bar_score(&m);
+                for (t, turn) in m.turns.iter().zip(&score.turns) {
+                    let shells = t.status.iter().filter(|s| s.what == StatusKind::Shell).count();
+                    let heard: usize = turn.blows.iter().map(|b| usize::from(b.shells)).sum();
+                    assert_eq!(heard, shells, "seed {seed}, turn {}", t.n);
+                    broke += shells;
+                }
+                let at = clinks(&m, 30);
+                assert!(at.is_empty() || (balls > 1 && at.len() == 4), "seed {seed}: {at:?}");
+                let eighth = m.clock.bar / 8.0;
+                let on = |t: &f64| (t / eighth - (t / eighth).round()).abs() < 1e-6 && *t > 30.0 * m.clock.bar;
+                assert!(at.iter().all(on), "seed {seed}: {at:?}");
+                clinked += at.len();
+            }
+        }
+        assert!(broke > 0 && clinked > 0, "{broke} shells, {clinked} clinks");
     }
 
     /// The parts read each side's level as boxing records it: 1, then 2 and 3 from the frames at which its LV2 and LV3

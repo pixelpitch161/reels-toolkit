@@ -1239,12 +1239,15 @@ mod tests {
         let place = |name: &str| KITS.iter().position(|k| k.fighter == name).expect("a kit");
         let (powers, mut shares) = (vec![[1.0; 4]; KITS.len()], vec![0.5; KITS.len()]);
         let mut worth = vec![[Some(1.4), Some(1.7), Some(2.2)]; KITS.len()];
-        let (trumpet, tuba, tables) = (place("TRUMPET"), place("TUBA"), place("TURNTABLES"));
-        shares[trumpet] = 0.4;
+        let (tuba, tables) = (place("TUBA"), place("TURNTABLES"));
+        // (a kit whose three specials do nothing but hit)
+        let hits_only = |k: &Kit| (k.specials.iter().zip(WORTH)).all(|(sp, worth)| aim_of(sp) == Some(worth));
+        let hitter = KITS.iter().position(hits_only).expect("a kit that only hits");
+        shares[hitter] = 0.4;
         shares[tuba] = 0.99;
-        worth[trumpet] = [Some(2.8), None, Some(0.01)];
+        worth[hitter] = [Some(2.8), None, Some(0.01)];
         let new = update(&powers, &shares, &worth, None);
-        assert_eq!(new[trumpet], [1.118, 0.707, 1.0, 1.8]);
+        assert_eq!(new[hitter], [1.118, 0.707, 1.0, 1.8]);
         assert_eq!(new[tuba][0], 0.8);
         for (k, kit) in KITS.iter().enumerate() {
             for (i, sp) in kit.specials.iter().enumerate() {
@@ -1252,8 +1255,8 @@ mod tests {
                     None => assert_eq!((k, new[k][i + 1]), (tables, 1.0)),
                     // (an LV3 of that kind is still to be worth a tenth more than its LV2)
                     Some(aim) if aim < WORTH[1] && i == 1 => assert_eq!(new[k][2], 0.952, "{}", sp.name),
-                    Some(aim) if aim < WORTH[i] && k != trumpet => assert_eq!(new[k][i + 1], 0.816, "{}", sp.name),
-                    Some(_) => assert!(k == trumpet || new[k][i + 1] == 1.0, "{}", sp.name),
+                    Some(aim) if aim < WORTH[i] && k != hitter => assert_eq!(new[k][i + 1], 0.816, "{}", sp.name),
+                    Some(_) => assert!(k == hitter || new[k][i + 1] == 1.0, "{}", sp.name),
                 }
             }
         }

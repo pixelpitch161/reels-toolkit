@@ -278,7 +278,8 @@ fn stands(f: &Fight, o: usize) -> Option<V2> {
 /// Whether nothing can reach fighter `o` now: in the air, sunk away, in pieces, rewinding.
 fn away(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
-    b.air || b.swan.is_some() || b.dive.is_some() || b.smashed > 0.0 || b.shadow > 0.0 || rewinding(f, o)
+    let flat = crate::brain::accordion::squeezes(f, o);
+    flat || b.air || b.swan.is_some() || b.dive.is_some() || b.smashed > 0.0 || b.shadow > 0.0 || rewinding(f, o)
 }
 
 /// How far `p` can go along the unit vector `u` until its middle is `lim` from the ring's.
@@ -995,8 +996,9 @@ impl Closing {
         if away(f, o) {
             return;
         }
-        if driven(f, o) || (f.balls[o].held && !ours) {
-            // it walks, or something else holds it fast: the hand hurts it and gives way
+        if driven(f, o) || (f.balls[o].held && !ours) || crate::brain::piano::special(f, o) {
+            // it walks, or something else holds it fast (or a PIANO is in the middle of a big piece): the hand hurts it and
+            // gives way
             self.yields(h, (deep, n, along));
             if live {
                 let at = geom::sub(f.balls[o].p, geom::scale(n, radius(f, o)));

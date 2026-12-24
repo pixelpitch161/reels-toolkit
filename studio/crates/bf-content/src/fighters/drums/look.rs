@@ -9,19 +9,21 @@
 //! every pulse. The winner's drum solo rings of the episode's tail are left out (the kit's tail is its own).
 
 use bf_core::dmath::{self, PI};
-use bf_core::event::Value;
+use bf_core::event::{Event, Value};
 use bf_core::py::{py_max, py_min};
 use bf_core::roster::{AbilityKind, FighterCfg, WeaponCfg};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::scene::{self, R_BALL as R};
+use bf_picture::title::layout::Layout;
 
+use super::windup::{Windup, panel};
 use crate::fighters::shared::older::{Poly, annulus_polys, blend_into, mask_of_all, mask_of_lines};
 use crate::fighters::shared::reeds::Num;
 
@@ -302,6 +304,10 @@ pub struct DrumsLook {
     speed: f64,
     /// CRASH CYMBAL's seconds.
     shield: Option<f64>,
+    /// Its second form, the wind-up drummer, when it fights as that (nothing else of this look is asked then).
+    windup: Option<Windup>,
+    /// It fights as its first form: the VS card shows its panel as it was. (Before there is a fight, the card is the newest form's.)
+    first: bool,
 }
 
 impl DrumsLook {
@@ -328,15 +334,43 @@ impl DrumsLook {
 
 impl Look for DrumsLook {
     fn spark_big(&self) -> &[&str] {
-        &["pulse", "slam"]
+        &["pulse", "slam", "snap", "boom", "crash"]
+    }
+
+    /// (its second form does not fly to pieces: it runs down)
+    fn shatters(&self) -> bool {
+        self.windup.is_none()
+    }
+
+    fn takes_ko(&self) -> bool {
+        self.windup.as_ref().is_some_and(Windup::takes_ko)
     }
 
     fn flash_hits(&self) -> &[&str] {
-        &["pulse", "slam"]
+        &["pulse", "slam", "boom", "crash"]
     }
 
     fn fringe_hits(&self) -> &[&str] {
-        &["slam"]
+        &["slam", "boom", "crash"]
+    }
+
+    /// (it stands up the screen from who it hits, with its face where the numbers would be)
+    fn numbers_low(&self, _p: &PictureCtx) -> bool {
+        self.windup.is_some()
+    }
+
+    fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
+        if !self.first {
+            panel::draw(base, card, panel::STILL);
+        }
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.first { 0 } else { panel::PICTURES }
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, _n: usize) {
+        panel::draw(base, card, i);
     }
 
     /// A hit on CRASH CYMBAL: a bronze spray.
@@ -354,6 +388,8 @@ impl Look for DrumsLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.windup = Windup::read(p, k);
+        self.first = self.windup.is_none();
         self.speed = match &cfg.weapon {
             WeaponCfg::Pulse(w) => w.speed,
             _ => 9.0,
@@ -382,7 +418,10 @@ impl Look for DrumsLook {
     }
 
     /// The drum ball thumps on every pulse.
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(w) = &self.windup {
+            return w.state(p, kk, st, t, phase, gl);
+        }
         if kk != self.k || phase != Phase::Fight || self.pulse_t.is_empty() {
             return;
         }
@@ -395,6 +434,9 @@ impl Look for DrumsLook {
 
     /// The drum's reach (a faint dashed ring), then each pulse lighting the canvas under its ring.
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if self.windup.is_some() {
+            return;
+        }
         if p.bold {
             return self.bold_canvas(p, ic, c);
         }
@@ -442,6 +484,9 @@ impl Look for DrumsLook {
 
     /// The drumhead rings, on the lit canvas.
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(w) = &self.windup {
+            return w.canvas_overlay(p, f, arr);
+        }
         if p.bold {
             return self.bold_canvas_overlay(p, f, arr);
         }
@@ -455,6 +500,9 @@ impl Look for DrumsLook {
     }
 
     fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if let Some(w) = &self.windup {
+            return w.items_ball(p, f, st);
+        }
         if p.bold {
             return self.bold_items_ball(p, f);
         }
@@ -468,7 +516,60 @@ impl Look for DrumsLook {
         vec![(dz + 0.05, back), (dz - 0.05, front)]
     }
 
+    // (these are its second form's alone)
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: V3, roll: f64) -> (V3, f64) {
+        (glass, roll + self.windup.as_ref().map_or(0.0, |w| w.roll(p, kk, t)))
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, _st: &BallState, _t: f64) -> bool {
+        self.windup.is_some()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if let Some(w) = &self.windup {
+            w.in_glass(p, kk, st, t, arr, s, rp);
+        }
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.windup.as_ref().map_or_else(Vec::new, |w| w.items_free(p, f))
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.windup.as_ref().is_some_and(|w| w.hides_hp(p, kk, t))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        self.windup
+            .as_ref()
+            .map_or_else(Vec::new, |w| w.before_rings(p, f, depth))
+    }
+
+    fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        self.windup.as_ref().map_or_else(Vec::new, |w| w.banner(p))
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.windup {
+            Some(w) => w.shake(p, e),
+            None => (e.kind == "slam").then_some(1.6),
+        }
+    }
+
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(w) = &self.windup {
+            return w.draw_item(fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(f, fr, payload);
         }
@@ -482,6 +583,10 @@ impl Look for DrumsLook {
 
     /// DOUBLE KICK: the beater, a tap an 8th early, then the stomp.
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if let Some(w) = &self.windup {
+            w.over_ring(p, f, arr);
+            return;
+        }
         if p.bold {
             // the bold beater is drawn after the grade
             return;
@@ -514,7 +619,9 @@ impl Look for DrumsLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if let Some(w) = &self.windup {
+            w.after_grade(p, img, f, drawn);
+        } else if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -525,6 +632,9 @@ impl Look for DrumsLook {
         e: &bf_core::event::Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if let Some(w) = &self.windup {
+            return w.hit_size(e, by_damage);
+        }
         Self::bold_hit(e, by_damage)
     }
 }

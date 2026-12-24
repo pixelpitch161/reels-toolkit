@@ -34,16 +34,38 @@ fn the_table_knows_every_attack() {
     let kits: Vec<&str> = KITS.iter().map(|k| k.fighter).collect();
     assert_eq!(names, kits);
     for name in names {
-        for attack in 0..4 {
-            let beats = gestures(name, attack);
-            assert!(!beats.is_empty(), "{name} {attack}: nothing is seen of it");
-            assert!(beats.windows(2).all(|w| w[0] < w[1]), "{name} {attack}: {beats:?}");
+        for (attack, nth) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (3, 0)] {
+            let beats = gestures(name, attack, nth);
+            assert!(!beats.is_empty(), "{name} {attack} {nth}: nothing is seen of it");
+            assert!(
+                beats.windows(2).all(|w| w[0] < w[1]),
+                "{name} {attack} {nth}: {beats:?}"
+            );
             assert!(
                 beats.iter().all(|b| (A1..=A4).contains(b)),
-                "{name} {attack}: {beats:?}"
+                "{name} {attack} {nth}: {beats:?}"
             );
         }
     }
+}
+
+/// An ordinary attack's endings that wind up another way are a kit's, one row an ending, and they come round again; a
+/// special has none.
+#[test]
+fn an_ending_has_its_own_wind_up() {
+    for (i, (who, nth, _)) in winds::AGAIN.iter().enumerate() {
+        assert!(KITS.iter().any(|k| k.fighter == *who), "{who} is nobody");
+        assert!((1..ENDINGS).contains(nth), "{who} {nth}");
+        let twice = winds::AGAIN[i + 1..].iter().any(|(w, n, _)| (w, n) == (who, nth));
+        assert!(!twice, "{who} {nth} is there twice");
+    }
+    let harp = |attack: usize, nth: usize| gestures("HARP", attack, nth);
+    assert_eq!(harp(0, 1), [A1N, A2, A2N, A3]);
+    assert_eq!(harp(0, 4), harp(0, 1));
+    assert_eq!(harp(0, 3), harp(0, 0));
+    assert_eq!(harp(2, 1), harp(2, 0));
+    assert_eq!(leaves("HARP", 0, 1, Flight::Straight), A2);
+    assert_eq!(leaves("HARP", 0, 2, Flight::Straight), A4);
 }
 
 /// A turn that fires something has one leaving between `a2` and `a4&`; its bounces and steps lie on sixteenths between

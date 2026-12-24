@@ -2,8 +2,13 @@
 //! all; here its wood is toys and games, and its slowest attack is the national animal of the country whose national
 //! instrument it is.
 //!
-//! - Ordinary, Mallet run (bank, plain hit): a marble run. Its bars roll out over the page like a mat, round the bend at
-//!   the page's edge; a mallet knocks a wooden ball off, which plays every bar, leaps off the last and bonks the enemy.
+//! - Ordinary, Marble run (bank, plain hit): a wooden marble at the fair, three stalls by turns.
+//!   (1) A high striker, its bars the rungs of the tower and the enemy the bell at its top: the mallet tries it, nearly, and
+//!   the third time the marble goes all the way up: ding. Then the tower keels over.
+//!   (2) Tin cans: they are stacked round the enemy, the marble comes off the page's edge, and they fly; the topmost comes
+//!   down last, on the enemy's head.
+//!   (3) The run itself: its bars roll out over the page like a mat, the marble plays them all and stops dead in the enemy's
+//!   place, which it has knocked into its neighbour; that comes home and wants its mat back.
 //! - LV2, TREMOLO (3 shots): whack-a-mole. The enemy ducks into a hole in the page and looks out of the next; the first
 //!   mallet falls for it, the second does not.
 //! - LV3, DEAD STROKE (freeze): a sloth. It comes down the line at great speed and with no expression, lays its mallet on
@@ -14,19 +19,16 @@
 //! From Boxing: only the mallets, their purple yarn and the rosewood. New: the rest.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix, up,
+    Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear,
+    Worn, hex, land, mix, thud, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(mallet_run).hit(Hit {
-        star: 0.85,
-        light: 0.35,
-        ..Hit::FULL.in_col(AMBER)
-    }),
+    ordinary: Act::new(marble_run).hit(Hit::NONE),
     lv2: Act::new(tremolo).marks(patched).hit(Hit {
         star: 0.0,
         light: 0.3,
@@ -50,7 +52,6 @@ pub const SHOW: Show = Show {
     wears: Some(hugged),
 };
 
-const ROSE: Col = hex(0xa04a34);
 const ROSE_LO: Col = hex(0x561e16);
 const AMBER: Col = hex(0xe0893c);
 const GOLD: Col = hex(0xf4c456);
@@ -121,7 +122,460 @@ fn keyed(b: f64, keys: &[(f64, P, f64, f64)]) -> (P, f64, f64) {
     }
 }
 
-// ---- Mallet run: a marble run
+// ---- Marble run: a wooden marble at the fair
+
+/// What a marble does to a ball.
+const KNOCK: Hit = Hit {
+    star: 0.85,
+    light: 0.35,
+    ..Hit::FULL.in_col(AMBER)
+};
+
+/// The ordinary attack: three stalls of the fair, by turns.
+fn marble_run(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    match s.nth % 3 {
+        0 => high_striker(fx, s, shot),
+        1 => tin_cans(fx, s, shot),
+        _ => mallet_run(fx, s, shot),
+    }
+}
+
+/// The blow the marble lands first, and the one on another ball that comes of it later.
+fn knocks(s: &Strike) -> (Option<&Blow>, Option<&Blow>) {
+    let first = s.blows.iter().find(|b| b.slot == 0);
+    let next =
+        first.and_then(|f| (s.blows.iter()).find(|b| b.slot > 0 && b.slot < 5 && b.ball != f.ball && !b.friendly));
+    (first, next)
+}
+
+/// How far under the middle of the ball at its top the tower's foot is, how high it is, and how many bars it has.
+const FOOT: f64 = 6.5;
+const TALL: f64 = 5.35;
+const RUNGS: usize = 8;
+/// The beats the mallet comes down on, how far up the marble goes each time, and the beat the tower keels over.
+const TRIES: [(f64, f64); 3] = [(-3.0, 0.3), (-2.0, 0.78), (-1.0, 1.0)];
+const KEELS: f64 = 2.3;
+
+/// The high striker: a tower of the marimba's own bars, and the ball on top of it is the bell.
+fn high_striker(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    fx.no_launch();
+    let b = s.b;
+    let d = s.dir();
+    let (first, next) = knocks(s);
+    let c = first.map_or_else(|| off(shot.at(1.0).0, shot.at(1.0).1, 1.0, 0.0), |f| f.at);
+    // it leans to where there is room for it
+    let down = |lean: f64, far: f64| (c.0 - far * sin(lean), c.1 + far * cos(lean));
+    let lean = (-3..=3)
+        .map(|i| {
+            let lean = 0.11 * f64::from(i);
+            let room = (s.foes.iter().chain(&s.mates))
+                .filter(|o| dist(o.at, c) > 0.5)
+                .flat_map(|o| (2..14).map(move |j| dist(o.at, down(lean, 0.5 * f64::from(j)))))
+                .fold(2.3, f64::min);
+            (room - 0.4 * lean.abs(), lean)
+        })
+        .fold((f64::MIN, 0.0), |m, q| if q.0 > m.0 { q } else { m })
+        .1;
+    let foot = down(lean, FOOT);
+    let there = pop(s.on(-4.0, -3.55));
+    let falls = ei(s.on(KEELS, KEELS + 0.7));
+    let lies = s.since(KEELS + 0.7);
+    let left = 1.0 - ei(s.on(3.45, 3.95));
+    if there < 0.03 || left < 0.03 {
+        return;
+    }
+    let sways = 0.05 * sin(s.t * 9.0) * s.on(1.5, KEELS) * (1.0 - falls);
+    let roll = lean + sways - d * (1.5 * falls - 0.1 * ring(lies.max(0.0), 5.0, 0.35) * f64::from(lies > 0.0));
+    let place = Place::facing(up(foot, LOW), roll).scaled(left, there * left);
+    // where the marble is: how far up the tower
+    let (rest, top) = (0.75, FOOT - 1.52);
+    let rises = |b: f64| -> f64 {
+        let Some(&(t, far)) = TRIES.iter().rfind(|q| q.0 <= b) else {
+            return 0.0;
+        };
+        if far >= 1.0 {
+            return seg(b, t, 0.0);
+        }
+        // up, it thinks about it, and down again
+        far * (eo(seg(b, t, t + 0.4)) - ei(seg(b, t + 0.45, t + 0.8)))
+    };
+    let gone = first.is_some_and(|f| f.popped);
+    let along_it = if b < 0.0 {
+        lerp(rest, top, rises(b))
+    } else if next.is_some() && !gone {
+        top
+    } else if gone {
+        // nobody there: it goes on up, comes down again, and is the bell itself
+        FOOT - 0.55 + 6.0 * bump(s.on(0.0, 1.4))
+    } else {
+        lerp(top, rest, ei(s.on(0.12, 0.8))) + 0.7 * bump(s.on(0.8, 1.1))
+    };
+    let lit = |i: usize| {
+        let y = rung(i);
+        let mut lit: f64 = 0.0;
+        for &(t, far) in &TRIES {
+            let u = (y - rest) / (top - rest) / far;
+            if (0.0..1.02).contains(&u) {
+                let at = if far >= 1.0 { lerp(t, 0.0, u) } else { t + 0.4 * u * u };
+                lit = lit.max(fade(s.since(at), 0.3));
+            }
+        }
+        // ding: from the top all the way down, again and again
+        for (j, t) in [0.0, 0.5, 1.0].into_iter().enumerate() {
+            let since = s.since(t + 0.045 * (RUNGS - 1 - i) as f64);
+            lit = lit.max(fade(since, 0.32) * (1.0 - 0.25 * j as f64));
+        }
+        lit
+    };
+    let press = TRIES.iter().map(|q| fade(s.since(q.0), 0.25)).fold(0.0, f64::max);
+    tower(fx, place, d, press, lit);
+    for &(t, _) in &TRIES {
+        let pad = place.point((-1.95 * d, -0.1));
+        fx.star(up(pad, MID), 1.0, YARN_HI, s.since(t), s.seed + 7);
+        fx.dust(pad, 1.3, seg(b, t, t + 0.8), s.seed + 8);
+    }
+    // the marble
+    let r = 0.56;
+    let flown = next.filter(|_| b > 0.12 && !gone);
+    if let Some(n) = flown {
+        let lands = 0.5 * n.slot as f64;
+        let from = place.point((0.0, top));
+        let u = s.on(0.12, lands);
+        let away = n.way + 1.3;
+        let v = s.on(lands, lands + 0.9);
+        let rim = off(n.at, angle(from, n.at), -1.3, 0.0);
+        let at = off(along(from, rim, u), away, 2.6 * eo(v), 0.0);
+        if v < 1.0 {
+            let h = MID + 0.8 + 3.0 * bump(u) + 1.6 * bump(v);
+            wooden(
+                fx,
+                up(at, h),
+                angle(from, n.at),
+                7.0 * u - 6.0 * v,
+                r * (1.0 - ei(v)).max(0.05),
+            );
+        }
+    } else if falls < 0.4 {
+        let at = place.point((0.0, along_it));
+        let h = MID - 0.3 + if gone { 4.5 * bump(s.on(0.0, 1.4)) } else { 0.0 };
+        if (-1.0..0.0).contains(&b) {
+            fx.streaks(up(at, LOW + 0.1), roll - PI / 2.0, 2.0, 0.8, WHITE, 0.9);
+        }
+        wooden(fx, up(at, h), roll - PI / 2.0, 1.4 * along_it, r * there.min(1.0));
+    }
+    if gone && b > 1.4 && b < 2.0 {
+        fx.star(up(c, MID + 0.5), 1.2, GOLD, s.since(1.4), s.seed + 21);
+    }
+    // the mallet that nobody holds: a try, a better one, and then it means it
+    let (swing, big) = strikes(s, &TRIES);
+    let k = pop(s.on(-3.75, -3.4)) - ei(s.on(0.3, 0.7));
+    if k > 0.03 {
+        let pad = place.point((-1.95 * d, 0.62 * big));
+        let hand = (pad.0 - 3.3 * d, pad.1 - 0.5);
+        let a = angle(hand, pad) - d * swing;
+        let head = polar(hand, a, dist(hand, pad));
+        mallet(fx, up(head, MID + 1.2 + 0.8 * swing), a + PI, 3.9, big * k);
+    }
+    // whom it is for: it looks down, jumps, trembles, and rings
+    if let Some(f) = first.filter(|f| !f.popped) {
+        let up_ = lean - PI / 2.0;
+        let fright = s.on(-1.0, -0.2) * f64::from(b < 0.0);
+        let rings = ring(s.age.max(0.0), 6.0, 1.3) * f64::from(b >= 0.0);
+        fx.pose(
+            f.ball,
+            Pose {
+                off: polar(
+                    (0.07 * fright * sin(s.t * 70.0), 0.0),
+                    up_,
+                    0.55 * bump(s.on(-1.75, -1.3)) + 0.3 * bump(s.on(-2.8, -2.4)),
+                ),
+                roll: if f.shielded { 0.0 } else { 24.0 * rings },
+                ..Pose::REST
+            },
+        );
+        if !f.shielded && f.landed() {
+            for t in [0.0, 0.5, 1.0] {
+                let u = s.on(t, t + 0.55);
+                if u > 0.0 && u < 1.0 {
+                    for side in [-1.0, 1.0] {
+                        let a = up_ + side * 1.35;
+                        let far = 1.55 + 1.0 * eo(u);
+                        let w = 0.42 * (1.0 - u) * (1.0 - 0.3 * t);
+                        fx.arc3(up(c, MID + 0.6), far, a - 0.55, a + 0.55, w, GOLD, 1.0);
+                    }
+                }
+            }
+        }
+    }
+    thud(fx, place.point((0.0, 2.6)), 2.4, lies, s.seed + 9);
+    for q in &s.blows {
+        let first = q.slot == 0;
+        let q = if first {
+            Blow {
+                way: lean - PI / 2.0,
+                rim: down(lean, 1.0),
+                ..*q
+            }
+        } else {
+            *q
+        };
+        land(fx, s, &q, &KNOCK);
+    }
+}
+
+/// How far back a mallet is swung that comes down on the beats of `tries` (radians), further each time; and how big it is.
+fn strikes(s: &Strike, tries: &[(f64, f64)]) -> (f64, f64) {
+    let b = s.b;
+    let n = tries.len() as f64;
+    let mut out = (0.0, 0.95);
+    for (i, &(t, _)) in tries.iter().enumerate() {
+        let v = (i as f64 + 1.0) / n;
+        let from = if i == 0 { t - 0.6 } else { tries[i - 1].0 + 0.2 };
+        if b >= from && b < t {
+            let (raised, falls) = (eio(seg(b, from, t - 0.32)), ei(seg(b, t - 0.24, t)));
+            out.0 = lerp(0.8, 2.1, v) * raised * (1.0 - falls);
+        }
+        out.1 += 0.22 * v * eio(seg(b, from, t - 0.3));
+    }
+    out
+}
+
+/// How far up the tower its bar `i` lies.
+fn rung(i: usize) -> f64 {
+    lerp(0.72, TALL - 0.5, i as f64 / (RUNGS - 1) as f64)
+}
+
+/// The tower with the middle of its foot at `place`: a cream board, the bars across it, two arms of brass at the top for the
+/// bell; its pad on the side `-d`, pressed by `press`.
+fn tower(fx: &mut Fx, place: Place, d: f64, press: f64, lit: impl Fn(usize) -> f64) {
+    let mut t = Tool::new(place);
+    // the pad, its lever and the foot
+    let y = -0.12 - 0.2 * press;
+    t.taper(&[(0.0, -0.3), (-1.95 * d, y - 0.12)], 0.17, 0.15, BRASS)
+        .metal();
+    t.oval((-1.95 * d, y), 0.72, 0.24, YARN);
+    t.oval((-1.95 * d, y + 0.1), 0.6, 0.14, YARN_HI).flat();
+    t.slab(&[(-1.45, -0.55), (1.45, -0.55), (1.12, 0.2), (-1.12, 0.2)], YARN);
+    for x in [-0.78, 0.0, 0.78] {
+        t.slab(
+            &[
+                (x - 0.2, -0.5),
+                (x + 0.2, -0.5),
+                (0.8 * x + 0.17, 0.15),
+                (0.8 * x - 0.17, 0.15),
+            ],
+            CORD,
+        )
+        .flat();
+    }
+    // the bell's two arms
+    for side in [-1.0, 1.0] {
+        let arm = [
+            (0.3, TALL - 0.35),
+            (0.95, TALL - 0.1),
+            (1.22, TALL + 0.55),
+            (1.2, TALL + 0.95),
+        ];
+        t.taper(&smooth(&arm.map(|(x, y)| (side * x, y)), 4), 0.17, 0.13, BRASS)
+            .metal();
+        t.dot((side * 1.2, TALL + 0.98), 0.2, BRASS_HI);
+    }
+    t.slab(&[(-0.86, 0.15), (0.86, 0.15), (0.5, TALL), (-0.5, TALL)], hex(0xfff4da));
+    for (i, wood) in TOWER.into_iter().enumerate() {
+        let (y, u) = (rung(i), i as f64 / (RUNGS - 1) as f64);
+        let (l, lit) = (lerp(1.42, 0.82, u), lit(i).clamp(0.0, 1.0));
+        let c = mix(wood, hex(0xfffbe0), 0.85 * lit);
+        let h = 0.215 + 0.05 * lit;
+        t.bar(-l, y - h, l, y + h, c);
+        t.bar(-l + 0.12, y + 0.02, l - 0.12, y + 0.12, mix(c, WHITE, 0.45))
+            .flat();
+        for x in [-0.8, 0.8] {
+            t.dot((x * l, y - 0.03), 0.085, hex(0x7a3a24)).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// Its bars from the bottom up: rosewood as light as the lamp makes it, amber, gold.
+const TOWER: [Col; RUNGS] = [
+    hex(0xe0603a),
+    hex(0xe8703a),
+    hex(0xf0823a),
+    hex(0xf6953e),
+    hex(0xfaa844),
+    hex(0xfdba4c),
+    hex(0xffcb58),
+    hex(0xffdc6c),
+];
+
+/// Where the tin cans stand round a ball's middle (to the right, up), and the beat each comes down on.
+const STACK: [(P, f64); 5] = [
+    ((-1.86, -0.1), -3.5),
+    ((1.86, -0.1), -3.5),
+    ((-0.98, 1.78), -3.0),
+    ((0.98, 1.78), -3.0),
+    ((0.0, 3.6), -2.5),
+];
+/// The beat the topmost comes down on the ball's head.
+const CLONK: f64 = 2.0;
+/// The bands round them.
+const TINS: [Col; 5] = [
+    hex(0xff5a6e),
+    hex(0x26b6c9),
+    hex(0xffc93c),
+    hex(0xa95fd0),
+    hex(0xff5a6e),
+];
+
+/// A tin can upright at `at`, turned by `roll`, `k` of its size, with a band of the colour `col`.
+fn tin(fx: &mut Fx, at: P3, roll: f64, k: f64, col: Col) {
+    if k < 0.05 {
+        return;
+    }
+    let steel = hex(0xe4eaf4);
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.oval((0.0, -0.78), 0.74, 0.22, steel).metal();
+    t.bar(-0.74, -0.78, 0.74, 0.74, steel).metal();
+    t.bar(-0.74, -0.5, 0.74, 0.44, col);
+    t.bar(-0.74, -0.17, 0.74, 0.11, hex(0xfffaf0)).flat();
+    for y in [-0.66, 0.58] {
+        t.bar(-0.74, y - 0.035, 0.74, y + 0.035, hex(0x8794ad)).flat();
+    }
+    t.oval((0.0, 0.76), 0.74, 0.25, hex(0xf8fbff));
+    t.oval((0.0, 0.75), 0.54, 0.15, hex(0xaab6ca)).flat();
+    fx.tool(t);
+}
+
+/// Tin cans: they are stacked round the enemy, and the marble comes off the cushion.
+fn tin_cans(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let b = s.b;
+    let d = s.dir();
+    let (first, next) = knocks(s);
+    let (rim, came) = shot.at(1.0);
+    let c = first.map_or_else(|| off(rim, came, 1.0, 0.0), |f| f.at);
+    let gone = first.is_some_and(|f| f.popped);
+    let left = 1.0 - ei(s.on(3.4, 3.9));
+    // they burst a frame before the picture stands still, so that it shows them flying
+    let blown = s.age + 0.07;
+    let free = |p: P| -> P {
+        let near = (s.foes.iter().chain(&s.mates)).min_by(|x, y| dist(x.at, p).total_cmp(&dist(y.at, p)));
+        match near {
+            Some(o) if dist(o.at, p) < 2.1 => polar(o.at, angle(o.at, p), 2.1),
+            _ => p,
+        }
+    };
+    // which of them goes for the neighbour: the one that stands nearest to it
+    let sent = next.map(|n| {
+        let far = |i: &usize| dist((c.0 + STACK[*i].0.0, c.1 - STACK[*i].0.1), n.at);
+        (0..4).min_by(|x, y| far(x).total_cmp(&far(y))).unwrap_or(0)
+    });
+    for (i, &((x, y), lands)) in STACK.iter().enumerate() {
+        let stands = (c.0 + x, c.1 - y);
+        let col = TINS[i];
+        if blown < 0.0 || first.is_none() {
+            // down it comes, clack
+            let u = s.on(lands - 0.42, lands);
+            if u <= 0.0 {
+                continue;
+            }
+            let shakes = 0.1 * ring(s.since(lands), 5.0, 0.3) + 0.03 * sin(s.t * 40.0 + x) * s.on(-0.8, 0.0);
+            let h = LOW + 6.5 * (1.0 - ei(u));
+            tin(fx, up(stands, h), shakes, left * u.clamp(0.3, 1.0), col);
+            continue;
+        }
+        let spin = if x == 0.0 { d } else { x.signum() };
+        if i == 4 {
+            // the topmost: high up, over and over, and down on the head of whoever sits there
+            let u = s.on(-0.05, CLONK);
+            let head = (c.0 + 0.1 * d, c.1 - if gone { 0.0 } else { 1.05 });
+            let at = along(stands, head, eio(u));
+            let wobble = ring(s.since(CLONK).max(0.0), 4.0, 0.6) * f64::from(b > CLONK);
+            let roll = 0.16 * d + d * 2.0 * TAU * (eo(u) - 1.0) + 0.35 * wobble;
+            let off_ = ei(s.on(3.1, 3.7));
+            let at = off(at, 0.0, 2.6 * d * off_, 1.2 * off_ * off_);
+            let h = lerp(LOW, MID + 0.8, u) + 7.0 * bump(u) + bump(off_);
+            tin(fx, up(at, h), roll + 1.7 * d * off_, left, col);
+            continue;
+        }
+        if let (Some(n), true) = (next, sent == Some(i)) {
+            // on to the neighbour's head
+            let lands = 0.5 * n.slot as f64;
+            let u = s.on(-0.05, lands);
+            let head = (n.at.0 - 0.15 * d, n.at.1 - if n.popped { 0.0 } else { 1.05 });
+            let wobble = ring(s.since(lands).max(0.0), 4.0, 0.5) * f64::from(b > lands);
+            let off_ = ei(s.on(2.9, 3.5));
+            let at = off(along(stands, head, u), 0.0, -2.6 * d * off_, 1.2 * off_ * off_);
+            let roll = -0.2 * d + spin * TAU * (u - 1.0) + 0.35 * wobble - 1.7 * d * off_;
+            let h = lerp(LOW, MID + 0.8, u) + 4.0 * bump(u) + bump(off_);
+            tin(fx, up(at, h), roll, left, col);
+            continue;
+        }
+        // the others: out to all sides, a bounce, and there they lie on their backs and roll
+        let way = angle(c, stands) + 0.25 * rnd(s.seed, i as u64) * spin;
+        let u = seg(blown, 0.0, 0.95);
+        let to = free(polar(stands, way, 3.4 + 0.8 * rnd(s.seed, 20 + i as u64)));
+        let at = along(stands, to, eo(u));
+        let h = LOW + 3.6 * bump(seg(u, 0.0, 0.7)) + 0.9 * bump(seg(u, 0.7, 1.0));
+        let roll = spin * (PI / 2.0 + TAU) * eo(u);
+        tin(fx, up(at, h), roll, left, col);
+    }
+    // the ball in the middle of it: it looks up at every can, and it is what is left standing
+    if let Some(f) = first.filter(|f| !f.popped) {
+        let clack: f64 = STACK.iter().map(|q| fade(s.since(q.1), 0.16)).fold(0.0, f64::max);
+        let clonk = fade(s.since(CLONK), 0.3);
+        fx.pose(
+            f.ball,
+            Pose {
+                squash: -0.14 * clack - 0.3 * clonk,
+                way: PI / 2.0,
+                off: (0.05 * sin(s.t * 60.0) * s.on(-1.5, -0.1) * f64::from(b < 0.0), 0.0),
+                ..Pose::REST
+            },
+        );
+    }
+    if first.is_some() {
+        let head = (c.0, c.1 - 1.2);
+        fx.star(up(head, MID + 0.5), 1.25, GOLD, s.since(CLONK), s.seed + 31);
+        if gone {
+            thud(fx, c, 1.5, s.since(CLONK), s.seed + 32);
+        }
+    }
+    // the marble: it takes a run on its own mat, and goes off the cushion
+    let r = 0.62;
+    if shot.gone < 0.0 {
+        let k = pop(s.on(-3.9, -3.6));
+        let u = s.on(-3.5, -2.5);
+        let back = -0.55 * bump(seg(u, 0.0, 0.5)) - 1.1 * bump(seg(u, 0.5, 1.0));
+        let at = off(shot.at(0.0).0, s.way, 1.0 + back, 0.0);
+        wooden(fx, up(at, MID + 1.0), s.way, 2.2 * back, r * k);
+        fx.pose(
+            s.who,
+            Pose {
+                off: polar((0.0, 0.0), s.way, 0.5 * back),
+                roll: 10.0 * back,
+                ..Pose::REST
+            },
+        );
+    } else if shot.flies() {
+        let (at, way) = shot.at(ei(shot.u).max(0.35 * shot.u));
+        fx.streaks(up(at, MID), way, 3.2, 0.9, CORD, 0.9);
+        wooden(fx, up(at, MID + 0.8), way, 14.0 * shot.u, r);
+        fx.pool(at, 1.8, GOLD, 0.35);
+    } else {
+        let u = seg(shot.age, 0.0, 0.9);
+        let at = off(rim, came + PI, 0.5 + 3.4 * eo(u), -1.4 * u);
+        if u < 1.0 {
+            let h = MID + 0.8 + 3.0 * bump(u);
+            wooden(fx, up(at, h), came, 14.0 - 8.0 * u, r * (1.0 - ei(u)).max(0.05));
+        }
+    }
+    for q in &s.blows {
+        land(fx, s, q, &KNOCK);
+    }
+}
+
+// ---- its third stall: the run itself
 
 /// The beats the ball is knocked off on, and leaps off the last bar.
 const OFF: f64 = -2.5;
@@ -170,12 +624,12 @@ impl Run<'_> {
     }
 }
 
-/// The wood of the bar `u` of the way up: rose, amber, gold.
+/// The wood of the bar `u` of the way up: rose, amber, gold, as light as those of the tower.
 fn wood(u: f64) -> Col {
     if u < 0.5 {
-        mix(ROSE, AMBER, 2.0 * u)
+        mix(TOWER[0], TOWER[5], 2.0 * u)
     } else {
-        mix(AMBER, GOLD, 2.0 * u - 1.0)
+        mix(TOWER[5], hex(0xffeeb0), 2.0 * u - 1.0)
     }
 }
 
@@ -256,14 +710,19 @@ fn wooden(fx: &mut Fx, at: P3, way: f64, turned: f64, r: f64) {
     fx.tool(t);
 }
 
-/// The ordinary attack.
-fn mallet_run(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
+/// The run: a mat of bars, a mallet that knocks the marble off, and what comes of it at the other end.
+fn mallet_run(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let run = Run::of(shot);
+    for q in &s.blows {
+        land(fx, s, q, &KNOCK);
+    }
+    // whom it knocks off its mat for good or for a while: there the marble stays
+    let (first, next) = knocks(s);
+    let ousted = first.filter(|f| !f.shielded && shot.on == On::Ball);
     let b = s.b;
     let out = eio(s.on(-3.95, -2.7)) - ei(s.on(2.5, 3.9));
     let front = lerp(run.from - 0.7, run.to + 0.6, out);
-    let len = |u: f64| lerp(1.25, 0.8, u);
+    let len = |u: f64| lerp(1.35, 1.05, u);
     if out > 0.0 {
         // the two cords it is strung on
         let last = front.min(run.to + 0.45);
@@ -296,7 +755,7 @@ fn mallet_run(fx: &mut Fx, s: &Strike) {
             sounds(fx, p, way, len(u), LOW, since);
             if spring {
                 dip = 0.9 * ring(since.max(0.0), 4.5, 0.4) * f64::from(since > 0.0);
-                for (j, plink) in PLINKS.into_iter().enumerate() {
+                for (j, plink) in PLINKS.into_iter().enumerate().filter(|_| ousted.is_none()) {
                     let since = s.since(plink);
                     lit += fade(since, 0.4) / (1.0 + j as f64);
                     dip -= 0.4 * fade(since, 0.14) / (1.0 + j as f64);
@@ -335,7 +794,11 @@ fn mallet_run(fx: &mut Fx, s: &Strike) {
     let (p0, _) = run.at(run.from);
     let (p1, way1) = run.at(run.to);
     let bonk = off(shot.at(1.0).0, shot.at(1.0).1, -0.5, 0.0);
-    let (stand, r) = (0.95, 0.52);
+    let (stand, r) = (1.15, 0.8);
+    if let (Some(f), true) = (ousted, b >= 0.0) {
+        in_its_place(fx, s, f, next, bonk, r);
+        return;
+    }
     let (at, h, way, turned) = if b < OFF {
         let u = s.on(-3.15, -2.85);
         let h = stand + 5.0 * (1.0 - ei(u)) + 0.35 * bump(s.on(-2.85, -2.68));
@@ -357,9 +820,56 @@ fn mallet_run(fx: &mut Fx, s: &Strike) {
         (along(bonk, p1, u), h, way1, -7.0 * u - 0.9 * s.on(1.0, 1.9))
     };
     if b > OFF && b < LEAP {
-        fx.streaks(up(at, h), way, 1.3, 0.6, CORD, 0.7);
+        fx.streaks(up(at, h), way, 1.6, 0.9, CORD, 0.8);
     }
     wooden(fx, up(at, h), way, turned, r);
+}
+
+/// The beat the ousted ball is home again on.
+const HOME: f64 = 2.6;
+
+/// The marble comes from `bonk` and stops dead in the place of the ball it hits, as in the toy with the five steel balls; that
+/// one rolls into its neighbour, looks back, sees who is lying on its mat, and comes and rolls it off.
+fn in_its_place(fx: &mut Fx, s: &Strike, f: &Blow, next: Option<&Blow>, bonk: P, r: f64) {
+    let b = s.b;
+    let sent = next.map_or(f.way, |n| angle(f.at, n.at));
+    let far = next.map_or(3.0, |n| (dist(f.at, n.at) - 1.95).max(0.6));
+    let there = next.map_or(0.9, |n| 0.5 * n.slot as f64);
+    let (mut c, mut way, mut turned) = (along(bonk, f.at, eo(s.on(0.0, 0.3))), sent, 2.0 * eo(s.on(0.0, 0.3)));
+    let mut left = 1.0;
+    if f.popped {
+        // nobody left to want it back: it turns on the spot, pleased with itself
+        turned += 9.0 * eo(s.on(0.3, 2.6));
+        left = 1.0 - ei(s.on(3.2, 3.7));
+    } else {
+        // away, a bump, a little way back; it sees; and home at a run
+        let out = far * eo(s.on(0.03, there)) - 0.45 * eo(s.on(there, there + 0.5));
+        let u = ei(s.on(1.75, HOME));
+        let d = out * (1.0 - u);
+        let sees = bump(s.on(1.45, 1.75));
+        fx.pose(
+            f.ball,
+            Pose {
+                off: polar((0.0, 0.0), sent, d),
+                roll: (d * 180.0 / PI) * cos(sent).signum()
+                    + 14.0 * ring(s.since(HOME).max(0.0), 4.0, 0.5) * f64::from(b > HOME),
+                lift: 1.1 * sees,
+                ..Pose::REST
+            },
+        );
+        let touch = 1.0 + r;
+        if b > 1.75 && d < touch {
+            // it is rolled off the mat, on over the page, and away
+            let on = (touch - d) + 2.6 * eo(s.on(HOME, 3.6));
+            way = sent + PI;
+            c = polar(f.at, way, on);
+            turned = on / r;
+            left = 1.0 - ei(s.on(3.1, 3.7));
+        }
+    }
+    if left > 0.05 {
+        wooden(fx, up(c, MID - 0.2), way, turned, r * left);
+    }
 }
 
 /// The mallet that knocks the ball off, as one does at croquet.

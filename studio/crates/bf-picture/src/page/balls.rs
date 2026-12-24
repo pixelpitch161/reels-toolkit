@@ -1,9 +1,10 @@
 //! The balls on the page (the better version, r02 3.3): each a glass with its side's drink in it, which is its HP, and
-//! its instrument; it stands on a square mat whose band runs down with the drink.
+//! its instrument; it stands on a square mat with a gauge at its foot that runs dry with the drink.
 //!
 //! - [`Lives`] is what the record says of every ball: the blows it took ([`Took`]), the HP it got back, when it popped,
-//!   the states it was in ([`Span`]) and the domes and the ice that burst ([`Burst`]). How full its glass is at a time
-//!   is [`level`]; what the shot in the air will take of it is pale already ([`forecast`]).
+//!   the states it was in ([`Span`]), the domes and the ice that burst ([`Burst`]), and where it is: a ball that is
+//!   knocked to another place slides there ([`Slid`]). How full its glass is at a time is [`level`]; what the shot in the
+//!   air will take of it is pale already ([`forecast`]).
 //! - Which balls stand on the page and how big they are drawn is [`on_page`]'s and [`drawn_r`]'s; how each stands in a
 //!   frame, moved by what happens to it, [`super::pose`]'s; what is drawn of it [`super::glass`]'s ([`draw`]), its mat
 //!   [`super::mat`]'s ([`mats`]), what it wears [`super::strike::signs`]', what it loses [`super::strike::litter`]'s and
@@ -11,7 +12,7 @@
 //! - A ball that shoots lights the page round it ([`shooters`]), as dim as a lights-out has the room.
 
 use bf_barfight::page::BALL_R;
-use bf_barfight::world::{StatusKind, shells};
+use bf_barfight::world::{self, StatusKind};
 use bf_barfight::{HitKind, Match, Side};
 
 use super::Draw;
@@ -31,8 +32,10 @@ const SHOOTER: (f64, f64) = (50.0, 0.22);
 /// The rest sign of a ball that popped: how long after it is written (beats), how long it grows (seconds) and from how
 /// big.
 const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
+/// From when to when its mat sinks into the dark, in beats after the pop.
+const DARKENS: (f64, f64) = (1.75, 3.75);
 
-/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
+/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's mats have dashed frames: closer ones are
 /// taken for one side at a glance.
 const ALIKE: f64 = 25.0;
 
@@ -70,7 +73,7 @@ impl Span {
     }
 }
 
-/// A blow a ball took, as its life remembers it: what the drink, the band, the cracks and the stain go by. Its times
+/// A blow a ball took, as its life remembers it: what the drink, the gauge, the cracks and the stain go by. Its times
 /// are the video's (which are the picture's too, but for the standstill on the one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Took {
@@ -90,8 +93,12 @@ pub(crate) struct Took {
     pub popped: bool,
     pub last: bool,
     pub shielded: bool,
-    /// How many of the ball's glasses it broke, where the ball goes on in the next ([`spares`]).
+    /// How many of the ball's glasses it broke, where the ball goes on in the next ([`spares`]); and whether it knocks the
+    /// ball to another place of the page ([`Slid`]).
     pub broke: usize,
+    pub knocked: bool,
+    /// Where the ball was as it landed, a page point.
+    pub at: (f64, f64),
     /// The turn it came in.
     pub turn: usize,
     /// Its own number, for what chance decides.
@@ -102,6 +109,41 @@ impl Took {
     /// Whether the glass the ball stood in bursts: it pops, or goes on in the next one.
     pub(crate) fn bursts(&self) -> bool {
         self.popped || self.broke > 0
+    }
+}
+
+/// A ball that a blow knocked to another place of the page, with the mat it stands on: it slides there as a glass does that
+/// somebody has given a push along a bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Slid {
+    /// When the blow lets it go, and when it comes to rest: a beat after the blow, as a chord's note rings.
+    pub t: f64,
+    pub until: f64,
+    /// From where to where, page points.
+    pub from: (f64, f64),
+    pub to: (f64, f64),
+}
+
+impl Slid {
+    /// How far along its way it is at the video's time `now`, 0 to 1: fast at first, and slower as evenly as what slides.
+    pub(crate) fn gone(&self, now: f64) -> f64 {
+        let left = 1.0 - ((now - self.t) / (self.until - self.t)).clamp(0.0, 1.0);
+        1.0 - left * left
+    }
+
+    /// When it has come the share `k` of its way.
+    pub(crate) fn when(&self, k: f64) -> f64 {
+        lerp(self.t, self.until, 1.0 - (1.0 - k.clamp(0.0, 1.0)).sqrt())
+    }
+
+    /// Where it is when it has come the share `k` of its way.
+    pub(crate) fn at(&self, k: f64) -> (f64, f64) {
+        (lerp(self.from.0, self.to.0, k), lerp(self.from.1, self.to.1, k))
+    }
+
+    /// Which way it slides over the page: 1 to the right, -1 to the left.
+    pub(crate) fn side(&self) -> f64 {
+        if self.to.0 >= self.from.0 { 1.0 } else { -1.0 }
     }
 }
 
@@ -127,8 +169,11 @@ pub(crate) struct Lives {
     took: Vec<Vec<Took>>,
     healed: Vec<Vec<Healed>>,
     spans: Vec<Span>,
-    /// How many glasses each ball has at the start.
-    glasses: usize,
+    /// Where each ball stood at the start, and where it was knocked, in order.
+    start: Vec<(f64, f64)>,
+    slid: Vec<Vec<Slid>>,
+    /// How many balls a side the match began with.
+    a_side: u8,
     /// The domes and the blocks of ice that burst.
     burst: Vec<Burst>,
     /// What flew on from a ball that was hit to the next.
@@ -256,12 +301,15 @@ impl Lives {
                 })
             })
             .collect();
+        let slid = took.iter().enumerate().map(|(i, took)| slides(m, i, took)).collect();
         Lives {
             out,
             took,
             healed,
             spans,
-            glasses: glasses(m),
+            start: m.balls.iter().map(|b| (b.x, b.y)).collect(),
+            slid,
+            a_side: a_side(m),
             burst,
             flung,
         }
@@ -290,7 +338,28 @@ impl Lives {
             .take_while(|b| b.t + b.held <= now)
             .map(|b| b.broke)
             .sum();
-        (self.glasses - 1).saturating_sub(broke)
+        self.ends().len().saturating_sub(broke)
+    }
+
+    /// Where each glass of a ball but its last is empty, shares of its HP.
+    pub(crate) fn ends(&self) -> &'static [f64] {
+        world::glass_ends(self.a_side)
+    }
+
+    /// The last way the ball `ball` was knocked by the video's time `now`, if it was.
+    pub(crate) fn slid(&self, ball: usize, now: f64) -> Option<&Slid> {
+        self.slid.get(ball)?.iter().rfind(|s| s.t <= now)
+    }
+
+    /// All the ways the ball `ball` is knocked in the match, in order.
+    pub(crate) fn slides(&self, ball: usize) -> &[Slid] {
+        self.slid.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// Where the ball `ball` is on the page at the video's time `now`: where the match put it, where it was knocked, or on
+    /// its way there.
+    pub(crate) fn place(&self, ball: usize, now: f64) -> (f64, f64) {
+        self.slid(ball, now).map_or(self.start[ball], |s| s.at(s.gone(now)))
     }
 
     /// How long ago the last glass of the ball `ball` burst that it went on from in the next one, seconds at the video's
@@ -308,11 +377,9 @@ impl Lives {
     pub(crate) fn drink(&self, ball: usize, now: f64) -> (f64, f64) {
         let (level, old) = self.level(ball, now);
         // (one that was brought back with less HP than its spares hold stands in its last)
-        let all = self.glasses as f64;
-        let spare = (self.spare(ball, now) as f64)
-            .min((level * all - 1e-9).ceil() - 1.0)
-            .max(0.0);
-        let of = |share: f64| (share * all - spare).clamp(0.0, 1.0);
+        let above = self.ends().iter().filter(|&&end| level > end + 1e-9).count();
+        let [empty, full] = world::glass(self.a_side, self.spare(ball, now).min(above));
+        let of = |share: f64| ((share - empty) / (full - empty)).clamp(0.0, 1.0);
         (of(level), of(old))
     }
 
@@ -373,14 +440,34 @@ impl Lives {
     }
 }
 
-/// How many glasses each ball of the match `m` has at its start, the one it stands in and its spares.
-fn glasses(m: &Match) -> usize {
-    1 + usize::from(shells((m.balls.len() / 2) as u8))
+/// How many balls a side the match `m` began with.
+fn a_side(m: &Match) -> u8 {
+    (m.balls.len() / 2) as u8
 }
 
-/// How much HP one glass of the ball `ball` of the match `m` holds: what a blow's size is measured by.
-pub(crate) fn a_glass(m: &Match, ball: usize) -> f64 {
-    m.balls[ball].hp0 / glasses(m) as f64
+/// How much HP the glass holds that the ball `ball` of the match `m` stands in with `spare` more in hand: what a blow's size
+/// is measured by.
+pub(crate) fn a_glass(m: &Match, ball: usize, spare: usize) -> f64 {
+    let [empty, full] = world::glass(a_side(m), spare);
+    m.balls[ball].hp0 * (full - empty)
+}
+
+/// The ways the ball `ball` of the match `m`, which took the blows `took`, was knocked over the page.
+fn slides(m: &Match, ball: usize, took: &[Took]) -> Vec<Slid> {
+    let mut from = (m.balls[ball].x, m.balls[ball].y);
+    let mut out = Vec::new();
+    for knock in m.turns.iter().flat_map(|turn| &turn.knocks).filter(|k| k.ball == ball) {
+        let held = took.iter().find(|b| b.t == knock.t).map_or(0.0, |b| b.held);
+        let to = (knock.x, knock.y);
+        out.push(Slid {
+            t: knock.t + held,
+            until: knock.t + m.clock.bar / 4.0,
+            from,
+            to,
+        });
+        from = to;
+    }
+    out
 }
 
 /// The blows each ball of the match `m` took and the HP it got back, each list in time.
@@ -422,20 +509,26 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                     let nth = took[ball].len() as u64;
                     // (of several blows at once the last one breaks the glass: the others' cracks are in the old one)
                     if let Some(b) = took[ball].last_mut().filter(|b: &&mut Took| b.t == t) {
-                        b.broke = 0;
+                        (b.broke, b.knocked) = (0, false);
                     }
+                    let broken: usize = took[ball].iter().map(|b| b.broke).sum();
+                    let spare = world::glass_ends(a_side(m)).len().saturating_sub(broken);
+                    let knocked = turn.knocks.iter().any(|k| k.ball == ball && k.t == t);
+                    let [x, y] = m.place(ball, t);
                     took[ball].push(Took {
                         t,
                         held: if on_one { stop } else { 0.0 },
                         way,
                         above,
-                        size: size_of(of, h, a_glass(m, ball)),
+                        size: size_of(of, h, a_glass(m, ball, spare), knocked),
                         from,
                         to: (hp[ball] / all).clamp(0.0, 1.0),
                         popped: h.popped,
                         last: h.popped && Some(h.t) == m.t_ko,
                         shielded: h.shielded,
                         broke: shells_off(ball, t),
+                        knocked,
+                        at: (x, y),
                         turn: k,
                         seed: m.seed.wrapping_mul(0x9E37_79B9) ^ ((k as u64) << 20) ^ (ball as u64 * 97 + nth * 13),
                     });
@@ -474,7 +567,7 @@ pub(crate) fn on_page(d: &Draw, now: f64) -> Vec<PageBall> {
         .map(|(i, b)| PageBall {
             ball: i,
             side: b.side,
-            at: (b.x, b.y),
+            at: lives.place(i, now),
             r: r * spares::size(lives.spare(i, now)),
             lift: 0.0,
         })
@@ -490,7 +583,8 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
     spares::draw(arr, w);
     for (b, s) in w.balls.iter().zip(&w.stances) {
         let (level, old) = drink(d, b.ball, w.now);
-        let (taken, maybe) = forecast(d, b.ball, w.now, level, a_glass(d.m(), b.ball));
+        let holds = a_glass(d.m(), b.ball, lives.spare(b.ball, w.now));
+        let (taken, maybe) = forecast(d, b.ball, w.now, level, holds);
         let cracks = glass::cracks(lives.marks(b.ball, w.now), w.now);
         let (along, across) = s.sides();
         glass::paint(
@@ -534,7 +628,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
     let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
     let alike = glass::apart(cols[0], cols[1]) < ALIKE;
     let beat = d.bar() / 4.0;
-    // (what is left of a low ball's band flashes on every beat)
+    // (a low ball's mat and what is left in its gauge flash on every beat)
     let flash = 0.9 * (1.0 - ss(0.05, 0.40, (now / beat).rem_euclid(1.0)));
     (m.balls.iter().enumerate())
         .map(|(i, b)| {
@@ -546,8 +640,8 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
             // (a mat whose ball is gone loses its colour)
             let gone = lives.popped(i, now).map_or(0.0, |t| ss(0.0, 0.5, now - t));
             Mat {
-                at: (b.x, b.y),
-                turn: mat::crooked(m.seed, i),
+                at: lives.place(i, now),
+                turn: mat::turned(d, i, now),
                 col: cols[b.side.index()],
                 dashed: alike && b.side == Side::B,
                 band: Band {
@@ -558,9 +652,10 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     gold: gold(d, i, now),
                     taken,
                     maybe,
-                    glasses: lives.glasses,
+                    ends: lives.ends(),
                 },
                 rest: lives.popped(i, now).map_or(0.0, |t| rest(now - t, beat)),
+                sunk: (lives.popped(i, now)).map_or(0.0, |t| ss(DARKENS.0, DARKENS.1, (now - t) / beat)),
             }
         })
         .collect()
@@ -570,7 +665,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
 const LOW: f64 = 0.20;
 
 /// How much of its HP the ball `ball` has at the video's time `now`, and how much the slice it is just losing still shows
-/// ([`Lives::level`]): what its mat's band tells; a winner's fills up again in a bar.
+/// ([`Lives::level`]): what its mat's gauge tells; a winner's fills up again in a bar.
 pub(crate) fn level(d: &Draw, ball: usize, now: f64) -> (f64, f64) {
     filled(d, ball, now, d.pic.scene.lives.level(ball, now))
 }
@@ -702,7 +797,7 @@ mod tests {
     use super::super::tests::{MATCHES, art, name, picture_of};
     use super::*;
 
-    /// The drink is the HP and the band on the mat is the drink: as a turn ends, once its last blow has run out, every
+    /// The drink is the HP and the gauge on the mat is the drink: as a turn ends, once its last blow has run out, every
     /// glass holds just what the record says its ball has left.
     #[test]
     fn a_glass_holds_its_balls_hp() {

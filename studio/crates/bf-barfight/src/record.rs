@@ -52,7 +52,8 @@ pub struct Match {
     pub t_ko: Option<f64>,
 }
 
-/// A ball as the match starts. It never moves.
+/// A ball as the match starts. It stays at its place until a blow knocks it to another ([`Knock`]): where it is at a time
+/// is [`Match::place`]'s to say.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BallInfo {
     /// Its side.
@@ -117,6 +118,10 @@ pub struct Turn {
     /// hunts none, and in a record written before it was kept.
     #[serde(default)]
     pub chord: Option<Chord>,
+    /// The balls that one of the turn's blows knocked to another place of the page, in time order: with one or two balls a
+    /// side, as a glass bursts. None in a record written before balls were knocked.
+    #[serde(default)]
+    pub knocks: Vec<Knock>,
 }
 
 impl Turn {
@@ -141,8 +146,22 @@ impl Turn {
             forecast: None,
             loud: loud_at(clock.t_aim(n)),
             chord: None,
+            knocks: Vec::new(),
         }
     }
+}
+
+/// A ball knocked to another free place of the page, mat and all, in the beat after the blow that did it. It fights on from
+/// there: whoever shoots at it after that shoots there.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Knock {
+    /// When the blow landed: until then, and for that blow, the ball is at its old place.
+    pub t: f64,
+    /// The ball.
+    pub ball: usize,
+    /// Its new place: its middle, across the page and down it.
+    pub x: f64,
+    pub y: f64,
 }
 
 /// A side's chord: shots of its own turns, one after the other, on one enemy ball.

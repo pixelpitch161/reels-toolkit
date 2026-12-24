@@ -90,7 +90,7 @@ pub fn clean(text: &str, max: usize) -> String {
 }
 
 /// `text` cut to `max` characters, the last two of them dots when something was cut.
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }
@@ -400,8 +400,23 @@ impl OpeningFx {
         }
     }
 
+    /// The team fighter `k` is in, when the fight file gives the teams.
+    pub(crate) fn team(&self, k: usize) -> Option<&str> {
+        self.teams.as_ref().map(|t| t[k].as_str())
+    }
+
+    /// How many asked for this fight.
+    pub(crate) fn asked(&self) -> u32 {
+        self.o.count.max(self.handles.len() as u32)
+    }
+
+    /// Whether the question WHO WINS? is on.
+    pub(crate) fn asks(&self) -> bool {
+        self.o.question
+    }
+
     /// Fighter `k`'s record as the block writes it.
-    fn record(&self, k: usize) -> Option<String> {
+    pub(crate) fn record(&self, k: usize) -> Option<String> {
         let [w, l] = self.o.records?[k];
         Some(if w + l == 0 {
             "NEW".to_string()
@@ -517,7 +532,7 @@ const BUBBLE_W: i32 = 252;
 
 /// `text` broken at its spaces into lines at most `avail` pixels wide at `scale` (a word too long for a line is
 /// broken inside it). `None` when `text` is empty.
-fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
+pub(crate) fn wrap(text: &str, avail: i32, scale: u32) -> Option<Vec<String>> {
     let per = ((avail / scale as i32 + 1) / ADV).max(1) as usize;
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();

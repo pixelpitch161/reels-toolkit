@@ -4,8 +4,8 @@
 //! names over them, numbered in turn order along a dotted line, and VS on a splat of red where they meet.
 //!
 //! - It stands clean and complete on frame 0, the video's cover ([`Bill::show`]). Through bar 1 the music plays it:
-//!   each ball jumps on its note, wet ink runs out from it and the line is inked on to the next; VS slams on beat 3 and
-//!   all balls hop, and once more on beat 4.
+//!   each ball jumps on its note, wet ink runs out from it and the line is inked on to the next; then the two sides pull
+//!   back and go for each other: glass bangs on glass as VS slams on beat 3, and once more on beat 4 ([`lunge`]).
 //! - A quarter of a beat after beat 4 it is torn along its bar line ([`Bill::tear`]): the halves fly apart, and the
 //!   balls drop to their places on the page, where turn 1's shot is on its way already.
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
@@ -34,7 +34,7 @@ use super::{BarArt, BarPicture, RequestArt, balls, camera};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{SAFE, W, ease, lerp};
+use crate::config::{SAFE, W, ease, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -136,6 +136,17 @@ const SECOND_LINE: f64 = 22.0;
 const VS_SIZE: u32 = 8;
 const SPLAT_R: f64 = 43.0;
 const OPENED: f64 = 1.38;
+/// How the two sides go for each other, on VS and on the beat after it ([`lunge`]): how far a ball comes, by how many a side has
+/// (as far as the glass of the other side, coming too); how long before the beat it pulls back, how long before it strikes,
+/// and how far back it goes, a share of that way; and how long it takes home again. Times in beats.
+const LUNGE: [f64; 4] = [42.0, 41.0, 54.0, 62.0];
+const PULLS: (f64, f64, f64) = (0.45, 0.14, 0.30);
+const HOME: f64 = 0.24;
+/// How high a ball jumps on its own note, in pixels, and for how long, in beats.
+const JUMPS: (f64, f64) = (15.0, 0.42);
+/// What flies where they bang: how far out of VS's middle it starts and how far it comes, how many drops a side, and for how
+/// long, in beats.
+const BANG: ((f64, f64), u64, f64) = ((46.0, 128.0), 9, 0.42);
 /// The splat's red and its shadow's.
 const SPLAT: (V3, V3) = ([198.0, 20.0, 26.0], [60.0, 8.0, 14.0]);
 /// A number's box, and how far out from its ball's middle it stands, of the ball's whole reach, across and up.
@@ -151,13 +162,23 @@ const ASK_GOES: f64 = 0.35;
 /// How the tearing goes, in beats: how long the halves fly, and when after the tear the balls start to drop and how
 /// long they take.
 const HALVES_FLY: f64 = 0.7;
+/// How bright the page is that the halves bare, as they begin to fly, and over how many rows that shadow ends: the lamp comes
+/// to it as they go, for so much lit paper bared in a frame or two would be a flash.
+const SHADED: (f64, f64) = (0.55, 30.0);
 const BALLS_DROP: (f64, f64) = (0.04, 0.55);
 /// From when until when in its fall a ball's glass fills with its side's soda.
 const POURED: (f64, f64) = (0.25, 0.85);
 /// How many beats after the tear the balls have all landed and the halves have gone.
 pub(super) const TORN_AFTER: f64 = 0.7;
 /// How many seconds the next bill takes to push the last picture up and out.
-const PUSHED_IN: f64 = 0.22;
+const PUSHED_IN: f64 = 0.42;
+/// How bright it is as it comes, how bright while it lies there empty, and in how many seconds the lamp comes to it: it is a
+/// bright sheet after a dark picture. Over the last beat it rises to the light of frame 0.
+const LAMP_COMES: (f64, f64, f64) = (0.42, 0.80, 0.9);
+/// What is left of each channel where there is no light at all: cream paper that only darkens turns olive.
+const SHADE: V3 = [0.22, 0.0, 0.34];
+/// How much of the last beat the inks take to run over it, and in how many steps their way is kept ([`Painted::runs`]).
+const RUNS: (f64, usize) = (0.72, 32);
 
 /// A ball on the bill.
 struct Spot {
@@ -206,6 +227,9 @@ struct Painted {
     /// For each pixel of them how far the ink of its side has to run to reach it, and how much further or less it
     /// runs there.
     way: Vec<(f32, f32)>,
+    /// How far the inks have run ([`Bill::run_out`]) where they cover none of the paper, one [`RUNS`] step of it more, and so
+    /// on to all of it.
+    runs: Vec<f32>,
     /// The title and the names, and the boxes they take.
     words: Layer,
     words_on: Vec<([i32; 4], String)>,
@@ -213,6 +237,16 @@ struct Painted {
     splat: Img<u8>,
     /// The two halves it is torn into, with all that is printed on it.
     halves: [Layer; 2],
+}
+
+impl Painted {
+    /// How far the inks have run where they cover the part `part` (0 to 1) of the paper that they will: so they take as much
+    /// more of it in every frame, wherever the balls lie.
+    fn ran(&self, part: f64) -> f64 {
+        let at = part.clamp(0.0, 1.0) * RUNS.1 as f64;
+        let i = (at as usize).min(RUNS.1 - 1);
+        lerp(f64::from(self.runs[i]), f64::from(self.runs[i + 1]), at - i as f64)
+    }
 }
 
 impl Bill {
@@ -316,11 +350,29 @@ impl Bill {
             _ => 1.0,
         };
         let open = if uv >= 0.0 { lerp(1.0, OPENED, uv / 0.05) } else { 1.0 };
-        let hop = [uv, u4]
-            .iter()
-            .filter(|u| (0.0..0.2).contains(*u))
-            .map(|u| 9.0 * dmath::sin(u / 0.2 * dmath::PI))
-            .fold(0.0, f64::max);
+        // both sides go for each other on VS and on beat 4
+        let goes = if playing {
+            lunge((t - self.vs) / beat) + lunge((t - four) / beat)
+        } else {
+            0.0
+        };
+        let far = LUNGE[(self.spots.len() / 2).clamp(1, LUNGE.len()) - 1] * goes;
+        // where each ball is off its place: that way, and up on its own note
+        let off_by = |spot: &Spot| {
+            let (dx, dy) = if self.spots.len() == 2 {
+                (self.vs_at.0 - spot.at.0, self.vs_at.1 - spot.at.1)
+            } else {
+                (self.vs_at.0 - spot.at.0, 0.0)
+            };
+            let long = dmath::hypot(dx, dy).max(1.0);
+            let u = since(spot.note) / (JUMPS.1 * beat);
+            let up = if (0.0..1.0).contains(&u) {
+                JUMPS.0 * dmath::sin(u * dmath::PI)
+            } else {
+                0.0
+            };
+            (far * dx / long, far * dy / long - up)
+        };
         p.full.lay(img, (0, 0), 1.0);
         self.order(img, if playing { self.played(t) } else { f64::INFINITY });
         self.splat(img, open.min(OPENED), 1.0);
@@ -345,9 +397,23 @@ impl Bill {
                     40 + i as u64,
                 );
             }
-            let off = (5.0 + hop * 0.5 + (k - 1.0) * 12.0, 8.0 + hop + (k - 1.0) * 20.0);
-            let at = (spot.at.0, spot.at.1 - hop);
+            let (dx, dy) = off_by(spot);
+            let high = (-dy).max(0.0) + 0.3 * far.abs();
+            let off = (5.0 + high * 0.5 + (k - 1.0) * 12.0, 8.0 + high + (k - 1.0) * 20.0);
+            let at = (spot.at.0 + dx, spot.at.1 + dy);
             self.glass(pic, spot, k, glow).draw(img, at, off, 0.5);
+        }
+        // what splashes out where glass bangs on glass
+        for (n, u) in [uv, u4].into_iter().enumerate() {
+            let ((from, to), drops, long) = BANG;
+            let q = u / (long * beat);
+            if (0.0..1.0).contains(&q) {
+                for (i, ink) in self.inks.iter().enumerate() {
+                    let out = lerp(from, to, 1.0 - (1.0 - q) * (1.0 - q));
+                    let dice = 70 + 2 * n as u64 + i as u64;
+                    paint::drops(img, self.vs_at, ink.light, (out, 6.5 * (1.0 - q) + 0.8), drops, dice);
+                }
+            }
         }
         self.letters(img, log, grow);
         p.words.lay(img, (0, 0), 1.0);
@@ -361,7 +427,7 @@ impl Bill {
             } else {
                 0.0
             };
-            self.number(img, log, spot, i, 1.0 + punch, hop);
+            self.number(img, log, spot, i, 1.0 + punch, off_by(spot));
         }
         // the title hit on frame 0, each note shakes it a little, VS hard
         let notes = self
@@ -369,7 +435,7 @@ impl Bill {
             .iter()
             .enumerate()
             .map(|(i, s)| (since(s.note), 1.6, i as u64));
-        let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 7.0, 2)]
+        let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 8.0, 2), (u4, 9.0, 3)]
             .into_iter()
             .chain(notes)
             .map(|(u, amp, dice)| paint::shake(u, amp, dice))
@@ -384,6 +450,13 @@ impl Bill {
         let u = (t - pic.screen.times.tears) / beat;
         let v = u / HALVES_FLY;
         if v < 1.0 {
+            let (k, soft) = SHADED;
+            dim(
+                img,
+                (EDGES[1] - soft / 2.0, self.foot + soft / 2.0),
+                soft,
+                lerp(k, 1.0, v),
+            );
             for (half, way) in self.painted().halves.iter().zip([-1.0, 1.0]) {
                 fly(img, half, way, v);
             }
@@ -427,16 +500,22 @@ impl Bill {
         let beat = pic.m.clock.bar / 4.0;
         let b = u / beat;
         let fill = b - FILLS_AT;
-        if fill <= 0.0 {
-            p.bare.lay(img, (0, 0), 1.0);
-            self.empty(img, log, b);
-        } else {
+        let (comes, lies, long) = LAMP_COMES;
+        let light = lerp(lerp(comes, lies, ss(0.0, long, u)), 1.0, fill.max(0.0));
+        p.bare.lay(img, (0, 0), 1.0);
+        if fill > 0.0 {
+            self.run_out(img, p.ran(fill / RUNS.0));
+        }
+        dim(img, (0.0, img.h as f64), 1e-3, light);
+        if fill > 0.0 {
             self.fill(img, log, pic, fill);
+        } else {
+            self.empty(img, log, b);
         }
         if u < PUSHED_IN {
             let before = self.before.get_or_init(|| pic.before_last_bar());
-            let left = 1.0 - u / PUSHED_IN;
-            let up = ((1.0 - left * left) * img.h as f64).round() as usize;
+            // (slow at both ends: it is a bright sheet and comes over a dark picture)
+            let up = (ss(0.0, PUSHED_IN, u) * img.h as f64).round() as usize;
             let new = std::mem::replace(img, before.clone());
             let cut = 3 * W * up;
             img.data.copy_within(cut.., 0);
@@ -479,13 +558,9 @@ impl Bill {
         ask(img, log, ASK_UP, 0);
     }
 
-    /// The empty bill filling up over the last beat, `fill` of it gone: the inks run out from the balls' places, the
-    /// balls drop into them, the words come and the title falls.
+    /// What comes onto the empty bill over the last beat, `fill` of it gone, as the inks run out over it from the balls'
+    /// places ([`Bill::run_out`]): the balls drop into them, the words come and the title falls.
     fn fill(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, fill: f64) {
-        let p = self.painted();
-        let ran = 1.0 - (1.0 - (fill / 0.55).min(1.0)) * (1.0 - (fill / 0.55).min(1.0));
-        p.bare.lay(img, (0, 0), 1.0);
-        self.run_out(img, ran);
         if fill > 0.8 {
             self.order(img, f64::INFINITY);
         }
@@ -507,7 +582,7 @@ impl Bill {
                 asked.lay(img);
             }
             for (i, spot) in self.spots.iter().enumerate() {
-                self.number(img, log, spot, i, 1.0, 0.0);
+                self.number(img, log, spot, i, 1.0, (0.0, 0.0));
             }
         }
         let v = ((fill - 0.62) / 0.38).min(1.0);
@@ -583,9 +658,9 @@ impl Bill {
         vs_letters(s, log, self.vs_at, VS_SIZE, grow);
     }
 
-    /// Ball `i`'s number in the turn order in its cream box on the ball's inner corner, `punch` times its size, `hop`
-    /// pixels up with its ball; none where only one turn can end the match, for then the order says who wins.
-    fn number(&self, img: &mut Rgb8, log: &mut DrawLog, spot: &Spot, i: usize, punch: f64, hop: f64) {
+    /// Ball `i`'s number in the turn order in its cream box on the ball's inner corner, `punch` times its size, `by` pixels
+    /// off its place with its ball; none where only one turn can end the match, for then the order says who wins.
+    fn number(&self, img: &mut Rgb8, log: &mut DrawLog, spot: &Spot, i: usize, punch: f64, by: (f64, f64)) {
         if !self.numbered {
             return;
         }
@@ -593,8 +668,8 @@ impl Bill {
         let whole = self.r + 4.0 + self.ring;
         let inner = if spot.at.0 < W as f64 / 2.0 { 1.0 } else { -1.0 };
         let c = (
-            spot.at.0 + inner * whole * across,
-            spot.at.1 + if spot.low { whole * up } else { -whole * up } - hop,
+            spot.at.0 + inner * whole * across + by.0,
+            spot.at.1 + if spot.low { whole * up } else { -whole * up } + by.1,
         );
         let card = paint::grown(&paint::slab(w, h, &[]), punch);
         let at = (
@@ -644,7 +719,7 @@ impl Bill {
             let w = (x1 - x0) as usize;
             let (x, y) = (x0 + (i % w) as i32, y0 + (i / w) as i32);
             // how far behind the ink's edge the pixel is; the edge itself is darkest, as wet ink's is
-            let d = ran * (320.0 + 60.0 * more) - far;
+            let d = ran * runs_to(more) - far;
             let ink = p.full.read(x, y);
             if d > 0.0 && ink[3] > 0.0 && y < y1 {
                 let k = 1.0 - 0.40 * dmath::exp(f64::from(-d / 3.2)) as f32;
@@ -675,7 +750,15 @@ impl Bill {
         if let Some(asked) = &self.asked {
             asked.lay(&mut whole);
         }
+        // (sorted, the pixels say how far the inks have to run for any part of them)
+        let mut reached: Vec<f32> = (way.iter().filter(|(far, _)| far.is_finite()))
+            .map(|&(far, more)| far / runs_to(more))
+            .collect();
+        reached.sort_by(f32::total_cmp);
+        let runs = (0..RUNS.1).map(|i| reached.get(i * reached.len() / RUNS.1).copied().unwrap_or(1.0));
+        let runs = runs.chain([1.0]).collect();
         Painted {
+            runs,
             halves: [torn(&whole, -1.0), torn(&whole, 1.0)],
             full,
             bare,
@@ -810,6 +893,20 @@ fn struck(u: f64) -> (f64, f64) {
     }
 }
 
+/// How far a ball that goes for the other side is on its way `u` beats after the beat it bangs on: below 0 while it pulls
+/// back, 1 as it bangs, 0 at home.
+fn lunge(u: f64) -> f64 {
+    let (pulls, strikes, back) = PULLS;
+    if u < -strikes {
+        -back * ss(-pulls, -strikes - 0.06, u)
+    } else if u < 0.0 {
+        let q = 1.0 + u / strikes;
+        lerp(-back, 1.0, q * q)
+    } else {
+        1.0 - ease(u / HOME)
+    }
+}
+
 /// The column of the double bar line on the bill's row `v`.
 fn seam(v: f64) -> f64 {
     let (x, row, lean) = SEAM;
@@ -886,6 +983,26 @@ fn spilled(paper: V3, ink: &Ink, side: usize, d: f64, at: (f64, f64), small: f64
     mix(paper, wet, (d / 1.2).min(1.0))
 }
 
+/// How far from the balls' places an ink that has run all its way is, where it runs `more` further or less than elsewhere.
+fn runs_to(more: f32) -> f32 {
+    320.0 + 60.0 * more
+}
+
+/// Dims the frame to `k` of its light between the rows `rows`, less and less over the last `soft` of them at either end; what
+/// is dark there is the room's violet ([`SHADE`]).
+fn dim(img: &mut Rgb8, rows: (f64, f64), soft: f64, k: f64) {
+    for y in 0..img.h {
+        let into = (y as f64 + 0.5 - rows.0).min(rows.1 - y as f64 - 0.5) / soft;
+        let k = lerp(1.0, k, into.clamp(0.0, 1.0));
+        if k < 1.0 {
+            let light = SHADE.map(|c| lerp(c, 1.0, k));
+            for px in img.row_mut(y).as_chunks_mut::<3>().0 {
+                *px = [0, 1, 2].map(|c| (f64::from(px[c]) * light[c]).round() as u8);
+            }
+        }
+    }
+}
+
 /// How much of its light the bill has at the frame's point (`x`, `y`), a channel each.
 fn lamplight(x: f64, y: f64) -> V3 {
     let ((cx, cy), (whole, far, down), warm) = LIGHT;
@@ -951,6 +1068,7 @@ fn lay_splat<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, c: (f64, f64), a: f64)
 /// VS in letters of `size` pixels a pixel with its middle at `c`, `grow` times that, filed in `log`.
 fn vs_letters<S: Surface + ?Sized>(s: &mut S, log: &mut DrawLog, c: (f64, f64), size: u32, grow: f64) {
     let letters = Letters {
+        tall: false,
         size,
         face: ([255.0, 252.0, 238.0], [255.0, 216.0, 154.0]),
         ink: 3,

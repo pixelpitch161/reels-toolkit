@@ -6,20 +6,27 @@
 //! - LOW, VIOLA JOKE (crash): the punchline: a giant viola drops on one ball.
 //!
 //! Everybody makes viola jokes, so it makes its own, with a straight face and the timing of a clock: nothing hurries, and
-//! the laugh comes on the beat. What is drawn: a wooden metronome hops from its own head onto the enemy's, clamps itself
-//! fast, tick, tock, prints a rest for every beat they both wait, and then its front falls off and a brass weight on a
-//! spring goes boing; two bows are a pair of chopsticks, which pick the enemy up, dunk it in a saucer of ink and put it
-//! back very neatly; when it gets the tune at last it gift-wraps the enemy in it, in a satin ribbon with the staff printed
-//! on, and unwraps it with one tug; and it shuts the enemy up in a viola case, and when that opens again the enemy is a
-//! viola, and all the notes of the page laugh.
+//! the laugh comes on the beat. What is drawn:
+//!
+//! - Ordinary: a clock hops from its own head onto the enemy's, holds on, tick, tock, prints a rest for every beat they both
+//!   wait, and ticks faster; then it goes off. Three clocks take turns: a wooden metronome (its front falls off, and a brass
+//!   weight on a spring hangs over the page and strikes), a cuckoo clock with its two weights left and right of the ball (the
+//!   cuckoo calls twice, looks at the ball and pecks), and a round alarm clock (it rings, hops up and comes down on the ball).
+//! - DOUBLE STOP: two bows are a pair of chopsticks, which pick the enemy up, dunk it in a saucer of ink and put it back very
+//!   neatly.
+//! - MELODY AT LAST: it has the tune at last, and it is a music box. The place on its pin is empty; so the enemy is put on it,
+//!   in a tutu, and turns a pirouette on each of the first three notes. On the fourth the lid falls on its head. If the enemy
+//!   is gone the tutu goes on turning alone, and the box shuts on it, a corner looking out.
+//! - VIOLA JOKE: it shuts the enemy up in a viola case, and when that opens again the enemy is a viola, and all the notes of
+//!   the page laugh.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     smooth,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, BRASS_HI, BRASS_LO, Col, Fx, Hit, INK, LOW, MID, Place, Pose, SILVER, Show, Strike, Tool, WHITE, Wear,
-    Worn, hex, mix, thud, up,
+    Act, BRASS, BRASS_HI, BRASS_LO, Col, Fx, Given, Hit, INK, LOW, MID, Place, Pose, SILVER, Show, Strike, Tool, WHITE,
+    Wear, Worn, hex, jolt, mix, thud, up,
 };
 
 use super::violin::{Bow, bow, quaver};
@@ -28,7 +35,7 @@ use super::violin::{Bow, bow, quaver};
 pub const SHOW: Show = Show {
     ordinary: Act::new(counting_rests).hit(CLAMP),
     lv2: Act::new(double_stop).marks(tidy).hit(NIP),
-    lv3: Act::new(melody_at_last).marks(unwrapped).hit(ZIP),
+    lv3: Act::new(melody_at_last).marks(danced).hit(PLINK),
     low: Act::new(viola_joke).marks(packed).hit(SLAM),
     wears: Some(ticking),
 };
@@ -50,10 +57,12 @@ const NIP: Hit = Hit {
     ..Hit::FULL
 };
 
-/// A ribbon pulled tight.
-const ZIP: Hit = Hit {
-    chips: 0.4,
+/// A tooth of a golden comb that rings; the show turns the ball itself.
+const PLINK: Hit = Hit {
+    star: 0.8,
+    chips: 0.3,
     dust: 0.0,
+    jolt: 0.0,
     ..Hit::FULL
 };
 
@@ -89,6 +98,8 @@ const HOPS: f64 = -1.45;
 /// turned, and whether its front is still on.
 #[derive(Clone, Copy)]
 struct Metronome {
+    /// Which of the three clocks it is: 0 a metronome, 1 a cuckoo clock, 2 an alarm clock.
+    kind: usize,
     arm: f64,
     claws: f64,
     key: f64,
@@ -116,17 +127,23 @@ fn swing(b: f64) -> f64 {
 /// The metronome with the middle of its foot at `place`: a varnished pyramid with a pale face, a teal key, brass feet that
 /// hold on to what it stands on, and the steel arm with its brass weight.
 fn metronome(fx: &mut Fx, place: Place, m: Metronome) {
+    match m.kind {
+        1 => return cuckoo_clock(fx, place, m),
+        2 => return alarm_clock(fx, place, m, 0.0),
+        _ => {}
+    }
     let mut t = Tool::new(place);
     let open = 1.0 - m.claws;
     for side in [-1.0, 1.0] {
         let claw = [
-            (0.72, 0.16),
-            (1.02 + 0.3 * open, -0.2),
-            (1.06 + 0.5 * open, -0.72),
-            (0.84 + 0.7 * open, -1.2),
+            (0.78, 0.16),
+            (1.02 + 0.22 * open, -0.22),
+            (1.08 + 0.34 * open, -0.7),
+            (0.95 + 0.42 * open, -1.02),
         ];
         let claw = claw.map(|(x, y)| (side * x, y));
-        t.taper(&smooth(&claw, 4), 0.17, 0.1, BRASS).metal();
+        t.taper(&smooth(&claw, 4), 0.21, 0.17, VARNISH_HI);
+        t.dot((side * claw[3].0.abs(), claw[3].1), 0.2, VARNISH);
     }
     // the key at its side
     let lobe = 0.3 * cos(m.key).abs().max(0.3);
@@ -165,6 +182,136 @@ fn metronome(fx: &mut Fx, place: Place, m: Metronome) {
     )
     .metal();
     t.dot(foot, 0.17, BRASS).metal();
+    fx.tool(t);
+}
+
+/// A white dial round `c`, `r` out: four strokes, and its two hands, `turned` round by now.
+fn dial(t: &mut Tool, c: P, r: f64, turned: f64) {
+    t.dot(c, r, hex(0xfffaf0)).flat();
+    for i in 0..4 {
+        let a = f64::from(i) * PI / 2.0;
+        t.taper(
+            &[polar(c, a, 0.72 * r), polar(c, a, 0.9 * r)],
+            0.075 * r,
+            0.075 * r,
+            TEAL_LO,
+        )
+        .flat();
+    }
+    for (a, long, w) in [
+        (PI / 2.0 - turned, 0.72, 0.075),
+        (PI / 2.0 + 0.9 - turned / 12.0, 0.48, 0.11),
+    ] {
+        t.taper(
+            &[polar(c, a + PI, 0.12 * r), polar(c, a, long * r)],
+            w * r,
+            0.7 * w * r,
+            INK,
+        )
+        .flat();
+    }
+    t.dot(c, 0.11 * r, BLUSH).flat();
+}
+
+/// The cuckoo clock with the middle of its foot at `place`: a pale little house under a teal roof, a white dial, a door in its
+/// gable, and its two brass pine cones hang left and right of the ball it stands on, one up as the other goes down.
+fn cuckoo_clock(fx: &mut Fx, place: Place, m: Metronome) {
+    let mut t = Tool::new(place);
+    let pale = hex(0xf7dfb4);
+    for side in [-1.0, 1.0] {
+        let y = -1.05 + 0.45 * side * m.arm / 0.74 + 0.75 * (1.0 - m.claws);
+        let x = side * (1.36 + 0.3 * (1.0 - m.claws));
+        t.taper(&[(side * 1.05, 0.45), (x, y + 0.45)], 0.06, 0.06, SILVER);
+        t.oval((x, y), 0.34, 0.56, BRASS).metal();
+        for i in 0..3 {
+            let v = y + 0.26 - 0.26 * f64::from(i);
+            t.taper(
+                &[(x - 0.26, v + 0.08), (x, v - 0.06), (x + 0.26, v + 0.08)],
+                0.045,
+                0.045,
+                BRASS_LO,
+            )
+            .flat();
+        }
+    }
+    t.slab(
+        &[(-1.12, 0.06), (1.12, 0.06), (1.12, 1.6), (0.0, 2.72), (-1.12, 1.6)],
+        pale,
+    );
+    t.bar(-1.3, -0.1, 1.3, 0.22, VARNISH_HI);
+    dial(&mut t, (0.0, 0.94), 0.62, m.key);
+    // the door in its gable: two shutters, and it is dark behind them
+    let open = f64::from(!m.front);
+    t.slab(
+        &[(-0.3, 1.62), (0.3, 1.62), (0.3, 2.12), (0.0, 2.36), (-0.3, 2.12)],
+        INK,
+    )
+    .flat();
+    for side in [-1.0, 1.0] {
+        let x = side * lerp(0.02, 0.32, open);
+        let to = side * lerp(0.3, 0.62, open);
+        t.slab(&[(x, 1.62), (to, 1.62), (to, 2.12), (x, lerp(2.34, 2.12, open))], TEAL);
+    }
+    for side in [-1.0, 1.0] {
+        t.taper(&[(0.0, 2.92), (side * 0.8, 2.12), (side * 1.62, 1.3)], 0.24, 0.2, TEAL);
+        t.taper(
+            &[(side * 0.12, 3.0), (side * 0.8, 2.32), (side * 1.55, 1.56)],
+            0.08,
+            0.06,
+            TEAL_HI,
+        )
+        .flat();
+    }
+    t.dot((0.0, 3.02), 0.26, BLUSH);
+    fx.tool(t);
+}
+
+/// The alarm clock with its feet at `place`: round and teal, a white dial, two brass bells with a hammer between them, which
+/// come off in the end, `loose`.
+fn alarm_clock(fx: &mut Fx, place: Place, m: Metronome, loose: f64) {
+    let c = (0.0, 1.2);
+    let mut t = Tool::new(place);
+    let open = 1.0 - m.claws;
+    for side in [-1.0, 1.0] {
+        t.taper(
+            &[
+                (side * 0.6, 0.45),
+                (side * (0.98 + 0.25 * open), -0.2),
+                (side * (1.1 + 0.35 * open), -0.62),
+            ],
+            0.18,
+            0.15,
+            BRASS,
+        )
+        .metal();
+    }
+    // the bells on their stalks, and the hammer that goes from one to the other
+    for side in [-1.0, 1.0] {
+        let struck = (side * m.arm / 0.6).max(0.0);
+        let at = (
+            side * (0.92 + 0.1 * struck + 2.4 * loose),
+            2.62 + 0.05 * struck + 1.6 * loose - 2.8 * loose * loose,
+        );
+        let turned = -side * (0.55 + 0.14 * struck + 2.0 * loose);
+        let (x, y) = (cos(turned), sin(turned));
+        let q = |p: P| (at.0 + p.0 * x - p.1 * y, at.1 + p.0 * y + p.1 * x);
+        if loose <= 0.0 {
+            t.taper(&[(side * 0.55, 1.9), at], 0.13, 0.13, SILVER).metal();
+        }
+        let dome: Vec<P> = (0..=12)
+            .map(|i| PI * f64::from(i) / 12.0)
+            .map(|a| q((0.78 * cos(a), 0.74 * sin(a) - 0.1)))
+            .collect();
+        t.slab(&dome, BRASS).metal();
+        t.taper(&[q((-0.8, -0.1)), q((0.8, -0.1))], 0.11, 0.11, BRASS_HI);
+        t.dot(q((0.0, 0.76)), 0.15, BRASS_LO);
+    }
+    let head = (0.42 * m.arm / 0.6, 3.16);
+    t.taper(&[(0.0, 2.1), head], 0.08, 0.08, SILVER).metal();
+    t.dot(head, 0.24, BLUSH);
+    t.dot(c, 1.3, TEAL);
+    t.dot(c, 1.06, TEAL_LO).flat();
+    dial(&mut t, c, 0.98, m.key);
     fx.tool(t);
 }
 
@@ -249,6 +396,7 @@ fn tick(fx: &mut Fx, at: P, arm: f64, since: f64) {
 fn counting_rests(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let d = s.dir();
+    let kind = s.nth % 3;
     let stuck = s.given.iter().find(|g| g.what == Wear::Left);
     let from = over(s.me, 0.0, HEAD);
     let to = stuck.map_or_else(|| shot.at(1.0).0, |g| over(g.at, 0.0, HEAD));
@@ -261,6 +409,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
             let place = Place::facing(up(from, MID + 0.8), lean(s.me))
                 .scaled(grown * (1.0 + 0.16 * duck), grown * (1.0 - 0.26 * duck));
             let m = Metronome {
+                kind,
                 arm: swing(s.b),
                 claws: 1.0 - duck,
                 key,
@@ -288,6 +437,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
         let spun = leans + d * TAU * eio(seg(u, 0.05, 0.9));
         let mid = polar(at, spun - PI / 2.0, -1.3 * bump(u));
         let m = Metronome {
+            kind,
             arm: swing(s.b),
             claws: 1.0 - bump(u),
             key: 0.0,
@@ -296,7 +446,9 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
         metronome(fx, Place::facing(up(mid, h), spun).scaled(BIG, BIG), m);
         return;
     }
-    if stuck.is_none() {
+    if let Some(g) = stuck {
+        waits(fx, s, g);
+    } else {
         // nobody there: it counts its rests all the same, and falls over
         let falls = ei(s.on(2.6, 3.0));
         let left = 1.0 - ei(s.on(3.6, 4.1));
@@ -307,6 +459,7 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
                 fx,
                 place,
                 Metronome {
+                    kind,
                     arm: swing(s.b) * (1.0 - falls),
                     claws: 0.0,
                     key: 0.0,
@@ -323,94 +476,212 @@ fn counting_rests(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The beat after the metronome is put on that its front falls off on, and the one the weight has come up by.
-const DING: f64 = 3.45;
-const ROSE: f64 = 3.75;
+/// The beats after the metronome is put on: from the first it ticks twice as fast; on the next its front falls off; by the
+/// third what was in it has come all the way out.
+const HURRIES: f64 = 2.0;
+const DING: f64 = 3.0;
+const OUT: f64 = 3.3;
 
-/// What the enemy wears until it goes off: tick, tock, and it nods along. After the third rest the arm stops upright;
-/// ding, the front falls off, and a brass weight rises out of it on a spring, looks round, and hits it on the head.
-fn ticking(fx: &mut Fx, w: &Worn) {
-    if w.what != Wear::Left {
+/// On which side of the ball at `at` there is room for what comes out: down the page where it leans over, else away from where
+/// the numbers stand.
+fn room(at: P) -> f64 {
+    let leans = lean(at);
+    if leans.abs() > 0.1 {
+        leans.signum()
+    } else if at.0 > 4.6 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// What the enemy wears until it goes off: tick, tock, and it nods along, three rests long, the last of them twice as fast.
+/// Ding: the front falls off, and what comes out of it stands over the bare page beside the ball for a beat, for all to see,
+/// before it strikes: a brass weight on a spring, a cuckoo, or two bells, for it is an alarm clock, in turn.
+fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
+    let b = g.age / s.beat;
+    let foot = over(g.at, 0.0, HEAD);
+    let leans = lean(g.at);
+    let side = room(g.at);
+    let kind = s.nth % 3;
+    let ding = g.age - DING * s.beat;
+    // (it goes with the ball if that is gone before it goes off)
+    if g.ended.is_some() && b < 3.9 {
         return;
     }
-    let b = w.age / w.beat;
-    let foot = over(w.at, 0.0, HEAD);
-    let leans = lean(w.at);
-    let side = if leans.abs() > 0.1 {
-        -leans.signum()
-    } else if w.seed.is_multiple_of(2) {
-        1.0
+    let struck = g.age - 4.0 * s.beat;
+    let arm = if b < HURRIES {
+        swing(b)
     } else {
-        -1.0
+        lerp(swing(2.0 * b), 0.0, eio(seg(b, DING - 0.1, DING + 0.1)))
     };
-    let ding = w.age - DING * w.beat;
-    // where the weight is when it has come up, and where it strikes
-    let high = over(w.at, 1.5 * side + 0.35 * sin(21.0 * w.age), HEAD + 3.9);
-    let struck = over(w.at, 0.0, 0.35);
-    let Some(gone) = w.ended else {
-        let stop = eio(seg(b, 3.0, 3.3));
-        let arm = lerp(swing(b.min(3.0)), 0.0, stop);
-        let clamp = fade(w.age, 0.22) + 0.6 * ring(ding, 7.0, 0.3);
-        counted(fx, w.at, b, 4);
-        let ducks = eio(seg(b, ROSE, 4.0));
-        fx.pose(
-            w.ball,
-            Pose {
-                roll: 15.0 * arm - 20.0 * side * seg(b, DING, ROSE),
-                size: 1.0 - 0.1 * ducks,
-                ..Pose::REST
-            },
-        );
-        let place = Place::facing(up(foot, MID + 0.8), leans + 0.07 * arm)
-            .scaled(BIG * (1.0 + 0.12 * clamp), BIG * (1.0 - 0.2 * clamp));
+    let clamp = fade(g.age, 0.22) + 0.6 * ring(ding, 7.0, 0.3);
+    if struck < 0.0 {
+        counted(fx, g.at, b, 3);
+    } else {
+        blown(fx, g.at, struck, 3, s.seed);
+    }
+    let out = seg(b, DING, OUT);
+    let rattle = if kind == 2 {
+        seg(b, DING + 0.1, DING + 0.3) * (1.0 - seg(b, 4.05, 4.2))
+    } else {
+        0.0
+    };
+    // the alarm clock hops higher and higher on the head it stands on, and comes down on it
+    let jump = if kind == 2 {
+        1.2 * bump(seg(b, 3.5, 4.0)) + 0.35 * rattle * sin(TAU * 4.0 * b).abs()
+    } else {
+        0.0
+    };
+    // (its arm is the hammer then)
+    let arm = if kind == 2 && ding > 0.0 {
+        0.6 * sin(TAU * 7.0 * g.age) * rattle
+    } else {
+        arm
+    };
+    let ducks = if ding > 0.0 && struck < 0.0 { 0.12 * out } else { 0.0 };
+    fx.pose(
+        g.ball,
+        Pose {
+            off: (0.09 * rattle * sin(s.t * 95.0), 0.0),
+            roll: 15.0 * arm * (1.0 - rattle) - 16.0 * side * f64::from(kind != 2) * out * (1.0 - seg(b, 3.9, 4.0)),
+            size: 1.0 - ducks,
+            ..Pose::REST
+        },
+    );
+    let at = over(g.at, 0.1 * rattle * sin(s.t * 95.0), HEAD + jump);
+    let roll = leans + 0.07 * arm * (1.0 - rattle) + 0.13 * rattle * sin(s.t * 80.0);
+    let place =
+        Place::facing(up(at, MID + 0.8 + jump), roll).scaled(BIG * (1.0 + 0.12 * clamp), BIG * (1.0 - 0.2 * clamp));
+    // (once it has gone off what is left of it is worn: [`ticking`])
+    if g.ended.is_none() {
+        // (a clock's hands go on with the beats, and round and round as it hurries)
+        let hands = 0.5 * b + 5.0 * (b - HURRIES).max(0.0);
         metronome(
             fx,
             place,
             Metronome {
+                kind,
                 arm,
-                claws: 1.0,
-                key: 0.0,
+                claws: 1.0 - jump.min(1.0),
+                key: if kind > 0 {
+                    hands
+                } else if ding > 0.0 {
+                    9.0 * ding
+                } else {
+                    0.0
+                },
                 front: ding < 0.0,
             },
         );
-        if b < DING {
-            tick(fx, w.at, arm, (b - b.floor()) * w.beat);
-            return;
+    }
+    if ding < 0.0 {
+        let (beat, hurried) = if b < HURRIES {
+            (b - b.floor(), arm)
+        } else {
+            ((2.0 * b).fract() / 2.0, arm)
+        };
+        tick(fx, g.at, hurried, beat * s.beat);
+        return;
+    }
+    if kind == 0 {
+        face(fx, foot, if leans.abs() > 0.1 { -leans.signum() } else { side }, ding);
+    }
+    let from = over(g.at, 0.0, HEAD + if kind == 1 { 2.05 } else { 1.3 } + jump);
+    // over the bare page beside the ball it stands, and strikes on four; after that it goes back in
+    let beside = over(g.at, 3.3 * side, HEAD + 1.0);
+    let nod = 0.3 * sin(TAU * 2.0 * b) * seg(b, OUT, OUT + 0.1);
+    let hangs = (beside.0, beside.1 + nod);
+    let hits = over(g.at, 0.55 * side, 0.75);
+    let back = seg(struck, 0.12 * s.beat, 0.75 * s.beat);
+    match kind {
+        0 => {
+            let q = along(from, hangs, pop(out));
+            let q = along(q, hits, ei(seg(b, 3.82, 4.0)));
+            let bounces = 0.35 * bump(seg(struck, 0.0, 0.4 * s.beat));
+            let q = along(along(q, hangs, bounces), from, ei(back));
+            spring(fx, from, q, 1.0 - 0.9 * ei(back));
         }
-        let p = over(w.at, 0.0, HEAD + 1.3);
-        let q = along(p, high, pop(seg(b, DING, ROSE)));
-        let q = along(q, struck, ei(seg(b, 3.82, 4.0)));
-        spring(fx, p, q, 1.0);
-        face(fx, foot, side, ding);
+        1 => {
+            // cuckoo, cuckoo: it opens its beak on the eighths, looks at the ball, and pecks
+            let u = pop(out) * (1.0 - ei(seg(b, 3.84, 4.0)));
+            let q = along(along(from, hits, 0.42), hangs, u);
+            let q = along(q, from, ei(back));
+            let calls = bump(seg(b, 3.3, 3.5)) + bump(seg(b, 3.55, 3.75));
+            let to = angle(
+                q,
+                if b < 3.72 {
+                    off(q, 0.0, side, -0.1)
+                } else {
+                    over(g.at, 0.0, 0.3)
+                },
+            );
+            cuckoo(fx, from, q, to, calls, 1.0 - 0.9 * ei(back));
+        }
+        _ => {
+            if rattle > 0.1 {
+                for i in 0..3 {
+                    let own = (3.0 * s.t + f64::from(i) / 3.0).fract();
+                    for on in [-1.0, 1.0] {
+                        let c = place.point((1.5 * on, 2.7));
+                        let a = leans - PI / 2.0 + 1.05 * on;
+                        fx.arc3(
+                            up(c, MID + 1.0),
+                            1.2 + 1.1 * own,
+                            a - 0.5,
+                            a + 0.5,
+                            0.17 * (1.0 - own),
+                            TEAL_HI,
+                            rattle,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if struck >= 0.0 {
+        fx.star(up(hits, MID + 0.6), 1.7, BRASS_HI, struck, s.seed + 5);
+        fx.chips(up(from, MID + 1.0), None, struck, 0.7, 7, 6.0, BRASS, s.seed);
+    }
+}
+
+/// Where the metronome lies once it has toppled off the ball at `at`: its foot.
+fn toppled(at: P, side: f64) -> P {
+    let foot = over(at, 0.0, HEAD);
+    (foot.0 + 2.0 * side, foot.1 + 1.6)
+}
+
+/// What is left of it when it has gone off: empty, it topples off the ball, lies there, and is put away.
+fn ticking(fx: &mut Fx, w: &Worn) {
+    if w.what != Wear::Left {
+        return;
+    }
+    // (until it goes off the act draws it, which knows what is in it)
+    let Some(gone) = w.ended.filter(|_| w.b >= 3.9) else {
         return;
     };
-    let left = 1.0 - ei(seg(gone, 0.92, 1.2));
+    let falls = ei(seg(gone, 0.3 * w.beat, 1.4 * w.beat));
+    let left = 1.0 - ei(seg(gone, 0.85, 1.15));
     if left <= 0.05 {
         return;
     }
-    blown(fx, w.at, gone, 4, w.seed);
-    face(fx, foot, side, ding);
-    // it topples off the ball
-    let falls = ei(seg(gone, 0.55, 0.95));
-    let base = (foot.0 - 1.9 * side * falls, foot.1 + 1.5 * falls);
-    let roll = leans - side * ((1.75 - leans.abs()) * falls + 0.12 * ring(gone, 6.0, 0.4));
-    let m = Metronome {
-        arm: 0.6 * side * sin(14.0 * gone),
-        claws: 1.0 - falls,
-        key: 0.0,
+    let side = room(w.at);
+    let at = along(over(w.at, 0.0, HEAD), toppled(w.at, side), falls);
+    let bounce = 0.12 * ring(gone - 1.4 * w.beat, 4.0, 0.4);
+    let roll = lean(w.at) - side * (1.5 * falls - bounce);
+    let place = Place::facing(up(at, MID + 0.8), roll).scaled(BIG * left, BIG * left);
+    let still = Metronome {
+        kind: w.nth % 3,
+        arm: 0.4 * sin(14.0 * gone) * fade(gone, 1.1),
+        claws: 1.0,
+        key: 9.0,
         front: false,
     };
-    metronome(
-        fx,
-        Place::facing(up(base, MID + 0.8), roll).scaled(BIG * left, BIG * left),
-        m,
-    );
-    // boing, oing, oing
-    let p = along(over(w.at, 0.0, HEAD + 1.3), base, falls);
-    let bounces = 0.75 * bump((gone / 0.21).rem_euclid(1.0)) * fade(gone, 0.62);
-    let q = along(along(struck, high, bounces), (p.0 + side, p.1 - 0.6), falls);
-    spring(fx, p, q, left);
-    fx.chips(up(p, MID + 1.0), None, gone, 0.9, 7, 6.0, BRASS, w.seed);
+    if still.kind == 2 {
+        alarm_clock(fx, place, still, eo(seg(gone, 0.0, 0.5 * w.beat)));
+    } else {
+        metronome(fx, place, still);
+    }
 }
 
 /// Its front, `since` seconds after it fell off: it comes at the viewer, turning over.
@@ -427,24 +698,79 @@ fn face(fx: &mut Fx, foot: P, side: f64, since: f64) {
     fx.tool(t);
 }
 
-/// A coil from `p` to `q` with a brass weight at its end.
+/// A coil from `p` to `q` with a brass weight at its end, `k` of its size.
 fn spring(fx: &mut Fx, p: P, q: P, k: f64) {
-    const COILS: f64 = 6.0;
+    const COILS: f64 = 7.0;
     let (way, far) = (angle(p, q), dist(p, q));
-    let coil: Vec<P> = (0..=72)
+    let coil: Vec<P> = (0..=84)
         .map(|i| {
-            let v = f64::from(i) / 72.0;
+            let v = f64::from(i) / 84.0;
             let a = TAU * COILS * v;
-            off(p, way, far * v + 0.12 * sin(a), 0.32 * k * cos(a))
+            off(p, way, far * v + 0.14 * sin(a), 0.42 * k * cos(a))
         })
         .collect();
     let mut t = Tool::new(Place::page(MID + 1.2));
-    t.taper(&coil, 0.085, 0.085, SILVER).metal();
-    t.dot(q, 0.66 * k, BRASS).metal();
-    t.oval((q.0 - 0.21 * k, q.1 - 0.24 * k), 0.18 * k, 0.12 * k, BRASS_HI)
+    t.taper(&coil, 0.11, 0.11, WHITE).metal();
+    t.dot(q, 1.12 * k, BRASS).metal();
+    t.dot(q, 0.62 * k, BRASS_LO).flat().dot(q, 0.5 * k, BRASS_HI).flat();
+    t.oval((q.0 - 0.42 * k, q.1 - 0.5 * k), 0.26 * k, 0.17 * k, WHITE)
         .flat();
     fx.tool(t);
 }
+
+/// A cuckoo at the end of a wooden slide out of `p`, its middle at `q`, looking at the angle `way`, its beak open by `calls`:
+/// white, with teal wings.
+fn cuckoo(fx: &mut Fx, p: P, q: P, way: f64, calls: f64, k: f64) {
+    let mut t = Tool::new(Place::page(MID + 1.1));
+    t.taper(&[p, q], 0.2 * k, 0.2 * k, VARNISH_HI);
+    fx.tool(t);
+    let h = MID + 1.3;
+    let mut t = Tool::new(Place::along(up(q, h), way).scaled(k, k));
+    let gape = 0.34 * calls.min(1.0);
+    // its tail, its beak, its body, its head
+    t.slab(
+        &[
+            (-0.8, 0.1),
+            (-2.1, 0.75),
+            (-2.25, 0.3),
+            (-1.95, 0.1),
+            (-2.1, -0.15),
+            (-0.8, -0.35),
+        ],
+        TEAL,
+    );
+    t.slab(&[(1.05, 0.62), (2.05, 0.42 + 1.2 * gape), (1.0, 0.3)], BEAK);
+    t.slab(&[(1.05, 0.36), (1.95, 0.3 - 1.2 * gape), (0.95, 0.06)], BEAK);
+    t.oval((-0.1, -0.1), 1.12, 0.82, CREAM);
+    t.dot((0.72, 0.42), 0.62, CREAM);
+    // a tuft, an eye, a wing that flaps as it calls
+    for (x, y) in [(0.3, 1.35), (0.62, 1.5), (0.92, 1.3)] {
+        t.taper(&[(0.7, 0.9), (x, y)], 0.12, 0.05, TEAL);
+    }
+    t.dot((0.86, 0.56), 0.17, INK)
+        .flat()
+        .dot((0.91, 0.62), 0.06, WHITE)
+        .flat();
+    let lift = 0.9 * calls.min(1.0);
+    t.slab(
+        &smooth(
+            &[
+                (0.25, 0.1),
+                (-0.35, 0.35 + lift),
+                (-1.15, 0.2 + 1.3 * lift),
+                (-0.75, -0.35),
+                (0.0, -0.45),
+                (0.25, 0.1),
+            ],
+            4,
+        ),
+        TEAL,
+    );
+    fx.tool(t);
+}
+
+/// The yellow of a beak.
+const BEAK: Col = hex(0xffb42e);
 
 // ---- DOUBLE STOP: a pair of chopsticks
 
@@ -704,355 +1030,457 @@ fn tidy(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- MELODY AT LAST: gift-wrapped
+// ---- MELODY AT LAST: a music box, and the enemy is its dancer
 
-/// Half as wide as its ribbon is; how far it runs from one twist to the next, and how much of that shows its back.
-const WIDE: f64 = 0.58;
-const TWISTS: f64 = 3.4;
-const BACK: f64 = 0.24;
-/// The tune, as it stands on the ribbon: how high each note sits.
-const TUNE: [f64; 8] = [-0.2, 0.0, 0.2, 0.1, 0.3, 0.1, -0.1, -0.3];
+/// The lacquer of the box, deep; its mirror; the dancer's satin, bright and deep.
+const LACQUER: Col = hex(0x1fa392);
+const LACQUER_LO: Col = hex(0x0f5f58);
+const MIRROR: Col = hex(0x7fb4dc);
+const SATIN: Col = hex(0xffa9c8);
+const SATIN_LO: Col = hex(0xe0608f);
+/// The beats its key is wound on; when its lid springs open; when it sets out for the enemy and when it is there; when
+/// the enemy stands on its pin and has its tutu; the note its lid falls shut on; when it is put away.
+const WOUND: [f64; 2] = [-3.5, -3.0];
+const SPRINGS: f64 = -2.5;
+const GOES: [f64; 2] = [-2.0, -1.0];
+const DRESSED: f64 = -0.5;
+const SHUTS: f64 = 3.0;
+const AWAY: [f64; 2] = [3.5, 3.95];
+/// How far the box's upper edge is under the middle of the ball that dances on it, how wide and how high the box is, and
+/// how high its open lid stands.
+const UNDER: f64 = 2.05;
+const HALF: f64 = 2.5;
+const DEEP: f64 = 1.85;
+const LID: f64 = 3.75;
+/// How often it turns round at each of its three notes, and how many pleats its tutu has.
+const TURNS: [f64; 3] = [1.5, 2.0, 3.0];
+const PLEATS: i32 = 12;
 
-/// A satin ribbon along `pts` at the height `h`, cream with the staff and its tune on the front, teal on its back; `on`
-/// is how far its twists have run along it.
-fn ribbon(fx: &mut Fx, h: f64, pts: &[P], on: f64) {
-    if pts.len() < 3 {
+/// How far the dancer has turned at the beat `b`, radians: fast at each note, then slower, further every time.
+fn pirouette(b: f64) -> f64 {
+    (TURNS.iter().enumerate())
+        .map(|(i, n)| TAU * n * eo(seg(b, i as f64, i as f64 + 1.0)))
+        .sum()
+}
+
+/// How the box stands: how far its lid is up (1 open, 0 shut), how far its key is turned, which tooth of its comb rings
+/// and how much, how big it all is, and on which side the key is (1: the right).
+#[derive(Clone, Copy)]
+struct Casket {
+    lid: f64,
+    key: f64,
+    tooth: usize,
+    rings: f64,
+    k: f64,
+    key_side: f64,
+}
+
+/// The front edge of its lid, over what is in it: `y` balls over the box's upper edge, `half` as wide.
+fn lid_edge(t: &mut Tool, y: f64, half: f64) {
+    t.bar(-half, y, half, y + 0.5, LACQUER);
+    t.bar(-half - 0.06, y - 0.08, half + 0.06, y + 0.12, BRASS).metal();
+    t.oval((0.0, y + 0.12), 0.32, 0.26, BRASS).metal();
+}
+
+/// The music box with the middle of its upper edge at `at`, seen from the front: teal lacquer with gold edges, in its front
+/// the golden comb behind a window, at its side the key, behind it the lid with the mirror.
+fn casket(fx: &mut Fx, at: P, m: Casket) {
+    if m.k < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::page(h));
-    let mut run: Vec<P> = vec![pts[0]];
-    let mut gone = 0.0;
-    let part = |x: f64| ((x - on) / TWISTS).rem_euclid(1.0) < BACK;
-    let mut back = part(0.0);
-    for (i, q) in pts.windows(2).enumerate() {
-        gone += dist(q[0], q[1]);
-        run.push(q[1]);
-        let next = part(gone);
-        if next != back || i + 2 == pts.len() {
-            piece(&mut t, &run, back, gone);
-            run = vec![q[0], q[1]];
-            back = next;
+    let mut t = Tool::new(Place::facing(up(at, LOW), 0.0).scaled(m.k * m.key_side, m.k));
+    // the key
+    let lobe = 0.42 * cos(m.key).abs().max(0.25);
+    t.taper(
+        &[(HALF - 0.1, -0.95), (HALF + 0.62, -0.95)],
+        0.12 * m.k,
+        0.12 * m.k,
+        BRASS,
+    )
+    .metal();
+    t.oval((HALF + 0.72, -0.95 + lobe), 0.2, lobe, BRASS)
+        .metal()
+        .oval((HALF + 0.72, -0.95 - lobe), 0.2, lobe, BRASS)
+        .metal();
+    // the lid, its mirror towards us; the lower it comes, the nearer and the wider its front edge is
+    let high = LID * m.lid;
+    let wide = lerp(HALF + 0.3, HALF + 0.35, m.lid);
+    if m.lid > 0.03 {
+        t.slab(
+            &[(-HALF, 0.1), (HALF, 0.1), (wide, high + 0.3), (-wide, high + 0.3)],
+            LACQUER,
+        );
+        let inset = |x: f64, y: f64| (x * (HALF - 0.32 + 0.3 * y), 0.3 + (high - 0.32) * y);
+        if high > 0.5 {
+            t.slab(
+                &[inset(-1.05, 0.0), inset(1.05, 0.0), inset(1.05, 1.0), inset(-1.05, 1.0)],
+                BRASS,
+            )
+            .metal();
+            t.slab(
+                &[inset(-1.0, 0.0), inset(1.0, 0.0), inset(1.0, 0.95), inset(-1.0, 0.95)],
+                MIRROR,
+            )
+            .flat();
+            for (x, w) in [(-0.62, 0.2), (-0.3, 0.09), (0.66, 0.13)] {
+                t.slab(
+                    &[
+                        inset(x - w, 0.04),
+                        inset(x + w, 0.04),
+                        inset(x + w + 0.3, 0.92),
+                        inset(x - w + 0.3, 0.92),
+                    ],
+                    mix(MIRROR, WHITE, 0.6),
+                )
+                .flat();
+            }
         }
+    }
+    // the plush inside, the plate that turns
+    t.bar(-HALF + 0.1, -0.1, HALF - 0.1, 0.34, LACQUER_LO).flat();
+    t.oval((0.0, 0.14), 0.95, 0.2, BRASS).metal();
+    // its front
+    t.bar(-HALF, -DEEP, HALF, 0.0, LACQUER);
+    t.bar(-HALF - 0.1, -0.26, HALF + 0.1, 0.02, BRASS).metal();
+    t.bar(-HALF - 0.1, -DEEP - 0.12, HALF + 0.1, -DEEP + 0.14, BRASS)
+        .metal();
+    for x in [-1.85, 1.85] {
+        t.slab(&[(x - 0.3, -0.98), (x, -0.6), (x + 0.3, -0.98), (x, -1.36)], BRASS)
+            .metal();
+    }
+    t.bar(-1.3, -1.5, 1.3, -0.5, BRASS).metal();
+    t.bar(-1.16, -1.38, 1.16, -0.62, INK).flat();
+    for i in 0..6usize {
+        let x = -0.93 + 0.37 * i as f64;
+        let rung = if i == m.tooth { m.rings } else { 0.0 };
+        t.bar(
+            x - 0.12,
+            -1.36,
+            x + 0.12,
+            -0.78 + 0.1 * rung - 0.05 * i as f64,
+            mix(BRASS_HI, WHITE, rung),
+        )
+        .flat();
     }
     fx.tool(t);
 }
 
-/// One piece of it between two twists: narrow at both ends.
-fn piece(t: &mut Tool, run: &[P], back: bool, gone: f64) {
-    let n = run.len();
-    if n < 3 {
+/// A white tutu round the middle of the ball at `c`: `flare` of it flung out by the turn, turned by `turned`; its `front` half
+/// lies over the ball, the other one behind it.
+fn tutu(fx: &mut Fx, c: P, k: f64, flare: f64, turned: f64, tilt: f64, front: bool) {
+    if k < 0.06 {
         return;
     }
-    let side = |run: &[P], y: f64| -> Vec<P> {
-        (0..run.len())
-            .map(|i| {
-                let a = angle(run[i.saturating_sub(1)], run[(i + 1).min(run.len() - 1)]);
-                let v = i as f64 / (run.len() - 1) as f64;
-                off(run[i], a, 0.0, y * WIDE * lerp(0.22, 1.0, bump(v).max(0.0).sqrt()))
-            })
+    let h = if front { MID + 0.35 } else { LOW + 0.3 };
+    let mut t = Tool::new(Place::facing(up(c, h), tilt).scaled(k, k));
+    let y0 = -0.34 + 0.3 * flare;
+    let (rx, ry) = (1.85 + 0.35 * flare, 0.62 - 0.12 * flare);
+    let from = if front { PI } else { 0.0 };
+    let rim = |a: f64, m: f64| {
+        let r = m * (1.0 + 0.055 * sin(f64::from(PLEATS) * (a - turned)));
+        (rx * r * cos(a), y0 - 0.12 * (1.0 - flare) * m + ry * r * sin(a))
+    };
+    let waist = |a: f64| (0.94 * cos(a), y0 + 0.1 + 0.24 * sin(a));
+    let half = |m: f64| -> Vec<P> {
+        (0..=36)
+            .map(|i| rim(from + PI * f64::from(i) / 36.0, m))
+            .chain((0..=12).rev().map(|i| waist(from + PI * f64::from(i) / 12.0)))
             .collect()
     };
-    let strip = |y0: f64, y1: f64| -> Vec<P> {
-        side(run, y0)
-            .into_iter()
-            .chain(side(run, y1).into_iter().rev())
-            .collect()
-    };
-    t.slab(&strip(-1.0, 1.0), if back { TEAL_LO } else { CREAM }).flat();
-    if back {
-        t.slab(&strip(0.2, 0.75), mix(TEAL_LO, TEAL, 0.55)).flat();
-        return;
+    t.slab(&half(1.0), if front { SATIN } else { mix(SATIN, SATIN_LO, 0.45) });
+    t.slab(&half(0.87), if front { WHITE } else { mix(WHITE, SATIN, 0.5) })
+        .flat();
+    for i in 0..PLEATS {
+        let a = (turned + TAU * f64::from(i) / f64::from(PLEATS)).rem_euclid(TAU);
+        if (a >= PI) == front {
+            let (p, q) = (waist(a), rim(a, 0.93));
+            t.taper(&[along(p, q, 0.12), q], 0.02 * k, 0.06 * k, mix(SATIN, SATIN_LO, 0.35))
+                .flat();
+        }
     }
-    // satin: its lower half a shade deeper, a teal hem on both sides, the staff and the tune
-    t.slab(&strip(0.1, 1.0), mix(CREAM, VARNISH, 0.14)).flat();
-    for y in [-0.88, 0.88] {
-        t.taper(&side(run, y), 0.08, 0.08, TEAL).flat();
+    if front {
+        // a satin belt
+        let belt: Vec<P> = (0..=12).map(|i| waist(PI + PI * f64::from(i) / 12.0)).collect();
+        t.taper(&belt, 0.11 * k, 0.11 * k, SATIN_LO);
     }
-    for y in [-0.46, 0.0, 0.46] {
-        t.taper(&side(run, y), 0.02, 0.02, INK).flat().glass(0.3);
-    }
-    let first = (gone / 0.9) as usize;
-    for (k, i) in (2..n - 2).step_by(5).enumerate() {
-        let a = angle(run[i - 1], run[i + 1]);
-        let p = off(run[i], a, 0.0, TUNE[(first + k) % TUNE.len()] * WIDE);
-        t.oval(p, 0.16, 0.13, INK).flat();
-        t.taper(&[off(p, a, 0.13, 0.0), off(p, a, 0.13, -0.45)], 0.035, 0.035, INK)
-            .flat();
-    }
+    fx.tool(t);
 }
 
-/// The line beside `pts`, `from` balls to its right at its start and `to` at its end.
-fn beside(pts: &[P], from: f64, to: f64) -> Vec<P> {
-    let n = pts.len();
-    (0..n)
-        .map(|i| {
-            let a = angle(pts[i.saturating_sub(1)], pts[(i + 1).min(n - 1)]);
-            off(pts[i], a, 0.0, lerp(from, to, i as f64 / (n - 1) as f64))
-        })
-        .collect()
+/// The dancer's legs under the ball at `c`: one on its point on the pin, the other bent, its knee going round.
+fn legs(fx: &mut Fx, c: P, k: f64, turned: f64, tilt: f64) {
+    if k < 0.06 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.2), tilt).scaled(k, k));
+    let foot = -UNDER + 0.2;
+    let knee = (0.95 * cos(turned + 0.5), -1.18);
+    let bent = |t: &mut Tool| {
+        t.taper(&[(0.12, -0.7), knee, (0.06, -1.62)], 0.18 * k, 0.1 * k, SATIN);
+        t.taper(
+            &[along(knee, (0.06, -1.62), 0.55), (0.04, -1.66)],
+            0.13 * k,
+            0.07 * k,
+            SATIN_LO,
+        );
+    };
+    let behind = sin(turned + 0.5) > 0.0;
+    if behind {
+        bent(&mut t);
+    }
+    t.taper(&[(-0.04, -0.7), (0.0, -1.5)], 0.2 * k, 0.13 * k, SATIN);
+    t.taper(&[(0.0, -1.42), (0.0, foot)], 0.17 * k, 0.06 * k, SATIN_LO);
+    if !behind {
+        bent(&mut t);
+    }
+    fx.tool(t);
+}
+
+/// Where it is first: beside the shooter, on its way, all of it on the page. (The point over its pin where the dancer stands.)
+fn beside(s: &Strike) -> P {
+    let p = polar(s.me, 0.6 * sin(s.way) + if s.dir() > 0.0 { 0.0 } else { PI }, 4.1);
+    (
+        p.0.clamp(HALF + 0.5, s.page.0 - HALF - 0.5),
+        (p.1 - 1.7).clamp(LID - UNDER + 0.6, s.page.1 - UNDER - DEEP - 0.4),
+    )
 }
 
 fn melody_at_last(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let held = s.blows.iter().find(|b| b.slot == 0);
     let c = held.map_or_else(|| shot.at(1.0).0, |b| b.at);
-    let (way, far) = (angle(s.me, c), dist(s.me, c));
-    // its moment: a warm spot, and it hums along
-    let warm = eio(s.on(-3.6, -2.2)) * (1.0 - eio(s.on(3.2, 4.3)));
-    fx.dim(0.3 * warm);
-    fx.pool(s.me, 3.2, hex(0xffe2a0), 0.55 * warm);
-    fx.lit(up(s.me, 3.0), hex(0xffd890), 0.9 * warm, 4.4);
-    let sways = sin(PI * s.b) * warm;
+    let gone = held.and_then(|h| s.blows.iter().find(|o| o.ball == h.ball && o.popped && o.landed()));
+    let alive = held.filter(|_| gone.is_none());
+    // the lamp goes down for it
+    let warm = eio(s.on(-3.6, -2.4)) * (1.0 - eio(s.on(3.0, 4.0)));
+    fx.dim(0.32 * warm);
+    // the shooter winds it up, looks into it, looks at the enemy
+    let clicks = WOUND.iter().map(|b| fade(s.since(*b), 0.22)).fold(0.0, f64::max);
+    let wound: f64 = WOUND.iter().map(|b| 0.75 * PI * pop(s.on(b - 0.12, b + 0.12))).sum();
+    let peers = eio(s.on(-2.4, -2.2)) * (1.0 - eio(s.on(-1.6, -1.3)));
     fx.pose(
         s.who,
         Pose {
-            roll: 12.0 * sways,
-            size: 1.0 + 0.08 * bump((s.b).rem_euclid(1.0)) * warm,
+            off: polar((0.0, 0.0), s.way, 0.22 * clicks + 0.5 * peers),
+            roll: s.dir() * (18.0 * clicks + 20.0 * peers)
+                + 9.0 * sin(PI * s.b) * s.on(-0.2, 0.2) * (1.0 - s.on(2.8, 3.2)),
+            squash: -0.08 * clicks,
+            way: s.way,
             ..Pose::REST
         },
     );
-    // no more rests: they drop off it
-    for i in 0..4 {
-        let i_ = i as f64;
-        let falls = seg(s.b, -3.7 + 0.22 * i_, -2.9 + 0.22 * i_);
-        if s.b < -4.0 || falls >= 1.0 {
-            continue;
+    // where the box is
+    let goes = eio(s.on(GOES[0], GOES[1]));
+    let hops = 0.55 * bump((2.0 * (s.b - GOES[0])).rem_euclid(1.0)) * f64::from((GOES[0]..GOES[1]).contains(&s.b));
+    let from = beside(s);
+    let at = along(from, c, goes);
+    let at = (at.0, at.1 - hops);
+    let away = ei(s.on(AWAY[0], AWAY[1]));
+    let k = pop(s.on(-4.0, -3.75)) * (1.0 - away);
+    // its lid: it springs open; it falls on the last note, onto the head of whom it finds
+    let fell = s.since(SHUTS);
+    let falls = ei(s.on(SHUTS - 0.3, SHUTS));
+    let rests = if alive.is_some() { 0.6 } else { 0.0 };
+    let bounce = 0.12 * bump(seg(fell, 0.02, 0.2));
+    let open = if s.b < SPRINGS {
+        0.0
+    } else {
+        pop(s.on(SPRINGS, SPRINGS + 0.28)) + 0.05 * ring(s.since(SPRINGS + 0.28), 3.0, 0.5)
+    };
+    let lid = lerp(open, rests, falls) + bounce;
+    let note = s.b.floor().clamp(0.0, 3.0);
+    let rung = if s.b >= 0.0 {
+        fade(s.now - note * s.beat, 0.35)
+    } else {
+        0.0
+    };
+    let m = Casket {
+        lid,
+        key: if s.b < 0.0 { wound } else { -0.8 * TAU * s.b },
+        tooth: [1, 4, 2, 5][note as usize],
+        rings: rung,
+        k,
+        // (where the shooter winds it)
+        key_side: -s.dir(),
+    };
+    let edge = (at.0, at.1 + UNDER);
+    casket(fx, edge, m);
+    // light falls out of it
+    fx.lit(
+        up((at.0, at.1), 2.6),
+        hex(0xfff0c4),
+        (0.3 + 0.35 * rung) * (lid * k).clamp(0.0, 1.0),
+        4.4,
+    );
+    let slammed = s.b >= SHUTS - 0.3;
+    if s.b < DRESSED {
+        // the place on its pin is empty; it turns, with nobody on it
+        let shows = seg(lid, 0.4, 0.9) * k;
+        if shows > 0.05 && s.b < GOES[1] + 0.1 {
+            let mut t = Tool::new(Place::facing(up(edge, LOW + 0.1), 0.0).scaled(k, k));
+            t.taper(&[(0.0, 0.15), (0.0, 0.15 + 1.0 * shows)], 0.1 * k, 0.07 * k, BRASS)
+                .metal();
+            t.oval(
+                (0.0, 0.15 + 1.12 * shows),
+                0.24 * cos(5.0 * s.t).abs().max(0.3),
+                0.2,
+                BRASS,
+            )
+            .metal();
+            fx.tool(t);
         }
-        let a = -PI / 2.0 + (i_ - 1.5) * 0.85;
-        let at = polar(s.me, a, 1.75);
-        let at = (
-            at.0 + 0.5 * (i_ - 1.5) * falls,
-            at.1 + 3.0 * ei(falls) - 0.5 * bump(falls),
+        fx.star(
+            up((edge.0 - 0.2, edge.1 - 2.2), LOW + 0.4),
+            1.0,
+            WHITE,
+            s.since(-2.1),
+            s.seed,
         );
-        let left = pop(s.on(-4.0, -3.8)) * (1.0 - ei(seg(falls, 0.6, 1.0)));
-        let mut t = Tool::new(Place::facing(up(at, MID + 0.4), 1.6 * falls * (i_ - 1.5)).scaled(left, left));
-        for (pts, w0, w1) in rest((0.0, 0.0), 1.2, 1.0) {
-            t.taper(&pts, w0, w1, WET);
-        }
+    }
+    if s.b > -1.3 {
+        fx.no_ring();
+    }
+    // the enemy hops up as the box comes under it, and stands on the pin
+    let up_ = s.on(-1.35, -0.75);
+    let turned = pirouette(s.b);
+    let speed = ((turned - pirouette(s.b - 0.05)) / 0.05 / 40.0).clamp(0.0, 1.0);
+    let flare = eo(speed);
+    let runs_down = eio(s.on(2.5, SHUTS - 0.1));
+    let tilt = 0.05 * sin(turned) * (1.0 - runs_down) - 0.2 * s.dir() * runs_down;
+    let squeezed = if s.b >= SHUTS { 1.0 - eio(s.on(3.4, 3.62)) } else { 0.0 };
+    let by = held.map_or((0.0, 0.0), |h| {
+        (s.blows.iter().filter(|b| b.ball == h.ball))
+            .map(|b| jolt(b, 0.45).off)
+            .fold((0.0, 0.0), |a, o| (a.0 + o.0, a.1 + o.1))
+    });
+    let leaps = 0.9 * bump(s.on(3.5, 3.9));
+    let stands = -0.12 + 0.42 * squeezed - leaps;
+    let body = (c.0 + by.0, c.1 + by.1 + stands);
+    if let Some(b) = alive {
+        let hop = bump(up_);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (by.0, by.1 + stands * s.on(-1.2, -0.8) * (1.0 - s.on(3.85, 4.1))),
+                lift: 1.6 * hop,
+                roll: 360.0 * s.dir() * eio(up_) + 57.0 * tilt + 10.0 * sin(turned) * flare,
+                squash: if squeezed > 0.0 { -0.42 * squeezed } else { 0.12 * flare },
+                way: PI / 2.0,
+                white: 0.9 * fade(s.now - note * s.beat, 0.1) * f64::from(s.b >= 0.0 && s.b < 3.4),
+                ..Pose::REST
+            },
+        );
+    }
+    // its tutu and its legs, pop
+    let dressed = pop(s.on(DRESSED - 0.12, DRESSED + 0.12)) * (1.0 - ei(s.on(3.6, 3.95)));
+    let bows = if squeezed > 0.0 { 0.35 * squeezed } else { 0.0 };
+    if gone.is_some() && s.b >= SHUTS {
+        // shut: a corner of the tutu looks out of it
+        frill(fx, edge, k);
+    } else if s.b >= DRESSED - 0.12 {
+        let flare = if gone.is_some() { flare.max(0.25) } else { flare } + bows;
+        legs(fx, body, dressed * (1.0 - squeezed), turned, tilt);
+        tutu(fx, body, dressed, flare, turned, tilt, false);
+        tutu(fx, body, dressed, flare, turned, tilt, true);
+    }
+    if slammed && k > 0.05 {
+        // the lid's edge in front of all of it
+        let mut t = Tool::new(Place::facing(up(edge, MID + 0.9), 0.0).scaled(k, k));
+        lid_edge(&mut t, LID * lid + 0.02, HALF + 0.3);
         fx.tool(t);
+        fx.dust((edge.0, edge.1 + 0.4), 2.8, seg(fell, 0.0, 0.5), s.seed + 3);
     }
-    // the ribbon: out in lazy waves, on with every turn, pulled tight, and home with one tug
-    let runs = eio(s.on(-2.9, 0.0));
-    let tug = ei(s.on(2.86, 3.0));
-    let back = eo(s.on(3.02, 3.6));
-    let taut = 0.55 * bump(seg(s.since(s.b.floor()), 0.0, 0.3)) * f64::from(s.b >= 0.0);
-    let wave = 0.95 * (1.0 - 0.55 * s.on(-0.4, 0.0)) * (1.0 - taut) * (1.0 - tug) + 1.5 * bump(back);
-    let reach = (far - 0.8) * runs * (1.0 - back);
-    if s.b > -2.9 && back < 1.0 {
-        let n = (reach / 0.2).ceil().max(3.0) as usize;
-        let pts: Vec<P> = (0..=n)
-            .map(|i| {
-                let x = reach * i as f64 / n as f64;
-                let v = x / far;
-                let loose = bump(0.08 + 0.84 * v) + 0.4 * (1.0 - s.on(-0.5, 0.0)) * v;
-                off(s.me, way, 0.8 + x, wave * loose * sin(1.25 * x - 7.0 * s.t))
-            })
-            .collect();
-        ribbon(fx, MID + 0.7, &pts, 1.1 * s.t + 2.0 * back);
-        if s.b < 0.0 {
-            // its end feels its way ahead in a curl
-            let tip = pts[n];
-            let a = angle(pts[n - 1], tip);
-            let curl: Vec<P> = (0..=18)
-                .map(|i| {
-                    let v = f64::from(i) / 18.0;
-                    let round = a + 5.2 * v;
-                    polar(polar(tip, a + PI / 2.0, 1.1), round - PI / 2.0, 1.1 - 0.7 * v)
-                })
-                .collect();
-            ribbon(fx, MID + 0.75, &curl, -0.4);
+    if s.b >= 0.0 {
+        whirl(fx, body, turned, flare * (1.0 - s.on(2.7, 2.9)));
+        for i in 0..3 {
+            plink(fx, s, body, i);
         }
-    }
-    let Some(b) = held else { return };
-    match s.blows.iter().find(|o| o.ball == b.ball && o.popped && o.landed()) {
-        // it was too tight: nothing left but confetti
-        Some(o) => confetti(fx, s, c, o.age),
-        None => parcel(fx, s, b.ball, c, way),
     }
 }
 
-/// The ball `ball` at `c` as a parcel: a turn round it on the one, one across on two, a bow on three; all of it off with
-/// one tug on four, which spins it like a top.
-fn parcel(fx: &mut Fx, s: &Strike, ball: usize, c: P, way: f64) {
-    let off_ = s.since(3.0);
-    if off_ < 0.0 {
-        let squeeze = fade(s.since(s.b.floor()), 0.2) * f64::from(s.b >= 0.0);
-        for (i, a) in [way + PI / 2.0 + 0.25, way + 0.25].into_iter().enumerate() {
-            let on = s.on(i as f64 - 0.08, i as f64 + 0.05);
-            if on > 0.0 {
-                strap(fx, c, a, on, 1.05 - 0.05 * squeeze);
-            }
-        }
-        let tied = pop(s.on(1.9, 2.15));
-        if tied > 0.05 {
-            gift_bow(fx, (c.0, c.1 - 0.95), 0.92 * tied, 0.12 * sin(5.0 * s.t));
-        }
+/// What a turn on the point leaves in the air: two bright swings round the tutu's edge, seen aslant, `k` strong.
+fn whirl(fx: &mut Fx, c: P, turned: f64, k: f64) {
+    if k < 0.06 {
         return;
     }
-    let spin = eo(s.on(3.0, 4.4));
-    fx.pose(
-        ball,
-        Pose {
-            roll: 360.0 * 5.0 * spin,
-            squash: -0.12 * bump(s.on(3.0, 3.5)),
-            way,
-            ..Pose::REST
-        },
+    for part in 0..2 {
+        let a0 = turned + PI * f64::from(part);
+        // (only its near side: the far one is behind the ball)
+        let pts: Vec<(P, f64)> = (0..=16)
+            .map(|j| {
+                let v = f64::from(j) / 16.0;
+                let a = a0 - 1.7 * v;
+                let near = sin(a).max(0.0);
+                (
+                    (c.0 + 2.45 * cos(a), c.1 + 0.3 + 0.8 * sin(a)),
+                    0.17 * (1.0 - v) * k * near.sqrt(),
+                )
+            })
+            .collect();
+        fx.band(MID + 0.5, pts, WHITE, 0.7, true, k);
+    }
+}
+
+/// The note `i` of its tune: it jumps out of the box and rises beside the ball, on the left and on the right in turn.
+fn plink(fx: &mut Fx, s: &Strike, c: P, i: usize) {
+    let u = s.on(i as f64, i as f64 + 1.35);
+    if s.b < i as f64 || u >= 1.0 {
+        return;
+    }
+    let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
+    let from = (c.0 + 1.7 * side, c.1 + 1.9);
+    let at = (
+        from.0 + side * (1.9 * eo(u) + 0.25 * sin(7.0 * u)),
+        from.1 - 0.6 - 2.6 * eo(u),
     );
-    let fast = 1.0 - spin;
-    for i in 0..3 {
-        let a = 9.0 * TAU * spin + TAU * f64::from(i) / 3.0;
-        let r = 1.35 + 0.22 * f64::from(i);
-        fx.arc3(
-            up(c, MID + 0.3),
-            r,
-            a,
-            a + 1.9,
-            0.2,
-            [CREAM, TEAL, WHITE][i as usize],
-            (2.0 * fast).min(1.0),
-        );
-    }
-    confetti(fx, s, c, off_);
-    // the bow is thrown off
-    let u = seg(off_, 0.0, 0.75);
-    if u < 1.0 {
-        let at = (c.0 - 2.2 * u * cos(way), c.1 - 0.95 - 3.4 * bump(0.8 * u) + 1.6 * u);
-        gift_bow(fx, at, 1.0 - ei(u), 7.0 * u);
-    }
-    // and it is dizzy
-    for i in 0..3 {
-        let k = pop(s.on(3.3, 3.6)) * (1.0 - ei(s.on(4.1, 4.4)));
-        let a = 5.5 * s.age + TAU * f64::from(i) / 3.0;
-        quaver(
-            fx,
-            up((c.0 + 1.5 * cos(a), c.1 - 1.0 + 0.5 * sin(a)), MID + 1.0),
-            0.95 * k,
-            0.2 * sin(a),
-            TEAL_HI,
-        );
-    }
+    let k = pop(seg(u, 0.0, 0.14)) * (1.0 - ei(seg(u, 0.7, 1.0)));
+    quaver(fx, up(at, MID + 0.8), 1.6 * k, 0.25 * sin(9.0 * u + i as f64), BRASS_HI);
 }
 
-/// What is left of a ribbon, `age` seconds after it was torn.
-fn confetti(fx: &mut Fx, s: &Strike, c: P, age: f64) {
-    fx.scraps(up(c, 1.4), age, 1.1, 16, 7.0, TEAL, s.seed);
-    fx.scraps(up(c, 1.4), age, 1.1, 14, 6.0, CREAM, s.seed + 5);
-}
-
-/// A turn of the ribbon round the ball at `c`, running at the angle `a`, `on` of the way round it.
-fn strap(fx: &mut Fx, c: P, a: f64, on: f64, r: f64) {
-    let half = 0.3;
-    let end = (r * r - half * half).sqrt();
-    let to = lerp(-end, end, on);
-    let mut t = Tool::new(Place::page(MID + 0.5));
-    let at = |x: f64, y: f64| off(c, a, x, y);
-    t.slab(
-        &[
-            at(-end, -half),
-            at(to, -half),
-            at(to + 0.05, 0.0),
-            at(to, half),
-            at(-end, half),
-            at(-end - 0.05, 0.0),
-        ],
-        CREAM,
-    )
-    .flat();
-    for y in [-0.84, 0.84] {
-        t.taper(&[at(-end, y * half), at(to, y * half)], 0.06, 0.06, TEAL)
-            .flat();
+/// A corner of the tutu that looks out of the shut box, its upper edge at `at`.
+fn frill(fx: &mut Fx, at: P, k: f64) {
+    let mut t = Tool::new(Place::facing(up(at, MID + 0.8), 0.0).scaled(k, k));
+    for (r, col) in [(1.0, SATIN), (0.8, WHITE)] {
+        let pts: Vec<P> = (0..=16)
+            .map(|i| {
+                let a = PI * (0.62 + 0.86 * f64::from(i) / 16.0);
+                let wave = 1.0 + 0.12 * sin(5.0 * a * 2.0);
+                (-HALF + 0.35 + 1.15 * r * wave * cos(a), 0.12 + 0.75 * r * wave * sin(a))
+            })
+            .chain([(-HALF + 0.5, 0.05), (-HALF + 0.5, 0.3)])
+            .collect();
+        t.slab(&pts, col);
     }
-    t.taper(&[at(-end, 0.0), at(to, 0.0)], 0.018, 0.018, INK)
-        .flat()
-        .glass(0.3);
-    for (i, y) in TUNE.iter().take(4).enumerate() {
-        let x = -end + 0.28 + 0.5 * i as f64;
-        if x < to - 0.1 {
-            t.dot(at(x, 0.5 * y), 0.1, INK).flat();
-        }
+    for a in [2.35, 2.9, 3.45, 4.0] {
+        let p = (-HALF + 0.3, 0.12);
+        t.taper(
+            &[p, (p.0 + 0.95 * cos(a), p.1 + 0.6 * sin(a))],
+            0.02 * k,
+            0.05 * k,
+            SATIN_LO,
+        )
+        .flat();
     }
     fx.tool(t);
 }
 
-/// The big bow on the parcel, its knot at `at`, `k` of its size: two loops, two ends.
-fn gift_bow(fx: &mut Fx, at: P, k: f64, roll: f64) {
-    let mut t = Tool::new(Place::facing(up(at, MID + 1.0), roll).scaled(k, k));
-    for side in [-1.0, 1.0] {
-        let x = |pts: &[P]| -> Vec<P> { pts.iter().map(|p| (side * p.0, p.1)).collect() };
-        t.taper(
-            &smooth(&x(&[(0.1, -0.05), (0.5, -0.55), (0.95, -0.7), (1.2, -1.2)]), 4),
-            0.16,
-            0.3,
-            CREAM,
-        );
-        t.taper(
-            &smooth(&x(&[(0.45, -0.5), (0.95, -0.7), (1.2, -1.2)]), 4),
-            0.05,
-            0.07,
-            TEAL,
-        )
-        .flat();
-        let round = [
-            (0.1, 0.0),
-            (0.7, 0.75),
-            (1.5, 0.95),
-            (1.85, 0.4),
-            (1.5, -0.12),
-            (0.7, -0.2),
-            (0.1, 0.0),
-        ];
-        t.slab(&smooth(&x(&round), 4), CREAM);
-        let hollow = [
-            (0.75, 0.16),
-            (1.15, 0.6),
-            (1.55, 0.55),
-            (1.5, 0.18),
-            (1.1, 0.06),
-            (0.75, 0.16),
-        ];
-        t.slab(&smooth(&x(&hollow), 4), TEAL_LO).flat();
-        t.taper(
-            &smooth(&x(&[(0.3, 0.32), (0.8, 0.72), (1.45, 0.82), (1.72, 0.42)]), 4),
-            0.05,
-            0.05,
-            TEAL,
-        )
-        .flat();
-    }
-    t.oval((0.0, 0.02), 0.32, 0.36, TEAL);
-    fx.tool(t);
-}
-
-/// What stays: the ribbon in loose curls round the ball's place, its tune still to be read.
-fn unwrapped(fx: &mut Fx, s: &Strike) {
-    let Some(m) = s.marks.first() else { return };
-    let k = 0.85 * s.on(3.2, 3.9);
+/// What stays: where it danced, its tutu printed in the paper like a doily, and the ring its point drew.
+fn danced(fx: &mut Fx, s: &Strike) {
+    let held = s.blows.iter().find(|b| b.slot == 0);
+    let Some(c) = held.map(|b| b.at).or(s.marks.first().map(|m| m.at)) else {
+        return;
+    };
+    let k = 0.6 * eio(s.on(3.3, 4.0));
     if k <= 0.02 {
         return;
     }
-    let way = angle(s.me, m.at);
-    let pts: Vec<P> = (0..=46)
-        .map(|i| {
-            let v = f64::from(i) / 46.0;
-            let a = way + PI + 1.35 * TAU * v;
-            polar(m.at, a, 3.0 - 1.15 * v + 0.35 * sin(5.0 * a))
-        })
-        .collect();
     let mut pen = fx.stain();
-    pen.stroke(&pts, 1.1, 0.9, hex(0x8a745c), 0.5 * k)
-        .stroke(&pts, 0.98, 0.78, hex(0xf3e2bd), k);
-    for y in [-0.42, 0.42] {
-        pen.stroke(&beside(&pts, y, 0.8 * y), 0.09, 0.08, TEAL_LO, 0.75 * k);
-    }
-    for y in [-0.2, 0.0, 0.2] {
-        pen.stroke(&beside(&pts, y, 0.8 * y), 0.04, 0.04, INK, 0.45 * k);
-    }
-    for (i, j) in (2..pts.len() - 2).step_by(3).enumerate() {
-        let a = angle(pts[j - 1], pts[j + 1]);
-        let p = off(pts[j], a, 0.0, 0.8 * TUNE[i % TUNE.len()]);
-        pen.disc(p, 0.12, WET, 0.8 * k);
-        pen.line(p, off(p, a, 0.0, -0.4), 0.05, WET, 0.8 * k);
+    pen.ring(c, 2.72, 0.12, SATIN_LO, k).ring(c, 1.75, 0.1, SATIN_LO, k);
+    for i in 0..PLEATS {
+        let a = TAU * f64::from(i) / f64::from(PLEATS) + 0.2;
+        pen.ring(polar(c, a, 3.0), 0.72, 0.14, SATIN_LO, 0.8 * k);
+        pen.line(polar(c, a + 0.26, 1.8), polar(c, a + 0.26, 2.7), 0.1, TEAL_LO, k);
+        pen.disc(polar(c, a, 2.25), 0.16, TEAL_LO, k);
     }
 }
 

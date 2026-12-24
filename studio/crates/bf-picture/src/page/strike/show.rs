@@ -2,12 +2,13 @@
 
 use bf_barfight::kit::Level;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play};
+use bf_barfight::{HitKind, Match, Play};
 
-use super::fx::Fx;
+use super::fx::{Fx, Pose};
 use super::hit::{self, Hit};
-use super::scene::{self, Strike, Worn};
+use super::scene::{self, Kept, Strike, Worn};
 use super::{Eye, LAST, signs};
+use crate::page::camera::{Wants, Wish};
 use crate::page::{Draw, camera, hops};
 
 use super::fx::Struck;
@@ -24,6 +25,10 @@ pub struct Act {
     hit: Hit,
     /// Whether what it bites out of the page is burnt: the paper scorched round it, embers along its rim.
     burns: bool,
+    /// Draws what the balls it hit keep of it to the end of the match.
+    keeps: Option<fn(&mut Fx, &Kept)>,
+    /// What it wants of the camera besides its blows.
+    wish: Option<Wish>,
 }
 
 impl Act {
@@ -33,6 +38,8 @@ impl Act {
         marks: None,
         hit: Hit::FULL,
         burns: true,
+        keeps: None,
+        wish: None,
     };
 
     /// An attack drawn by `draw`, its hits the shared ones, its mark (a special's) today's.
@@ -42,6 +49,8 @@ impl Act {
             marks: None,
             hit: Hit::FULL,
             burns: true,
+            keeps: None,
+            wish: None,
         }
     }
 
@@ -63,6 +72,25 @@ impl Act {
     pub const fn cold(mut self) -> Act {
         self.burns = false;
         self
+    }
+
+    /// Every ball it hits keeps something of it, drawn by `keeps` ([`Kept`]): a medal, a hat, small and at the ball's rim, for
+    /// it is there to the end of the match. Of all the acts of a show the one that hit a ball last draws all it has.
+    pub const fn keeps(mut self, keeps: fn(&mut Fx, &Kept)) -> Act {
+        self.keeps = Some(keeps);
+        self
+    }
+
+    /// The camera has what `wants` names in its picture from the beat `from` to the beat `to` (0 is the one), where its blows
+    /// leave it the time: a second act that plays away from the ball it struck, which nobody would see else.
+    pub const fn camera(mut self, wants: Wants, from: f64, to: f64) -> Act {
+        self.wish = Some(Wish { wants, from, to });
+        self
+    }
+
+    /// What it wants of the camera.
+    pub fn wish(&self) -> Option<Wish> {
+        self.wish
     }
 
     /// Whether a show draws it.
@@ -130,7 +158,7 @@ impl PartialEq for Shows {
 
 /// The show that draws the turn `k` of the match `m` and the level of the special in it: its fighter's own; for a
 /// special that fires the enemy's last one back (IDENTITY CRISIS), the enemy's, at the level it copied.
-fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<Level>)> {
+pub(crate) fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<Level>)> {
     let turn = &m.turns[k];
     let side = turn.side.index();
     match &turn.play {
@@ -139,6 +167,10 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
         Play::Lost | Play::Over => None,
     }
 }
+
+/// A turn whose show draws what it left on balls: which it is, the level it was fired at, what draws it, and how many
+/// things were in the air once its act was drawn.
+type Leaves = (usize, Option<Level>, fn(&mut Fx, &Worn), usize);
 
 /// Whether the show of the turn `k` of the frame `d`'s match draws what the turn leaves on balls itself.
 pub(super) fn wears(d: &Draw, k: usize) -> bool {
@@ -166,6 +198,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
     let eye = Eye { rp: u * d.z(), ox, oy };
     let mut fx = Fx::new(eye, (lamp.0 / u, lamp.1 / u));
     let beat = d.bar() / 4.0;
+    keepsakes(&mut fx, d, now, u, false);
+    // the turns whose show draws what they left on balls, each with how much was in the air once its act was drawn
+    let mut leaves = Vec::new();
     for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
         let Some((show, level)) = show_of(shows, m, k) else {
             continue;
@@ -196,6 +231,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             let seed = m.seed ^ (k as u64 * 6961 + i as u64 * 83 + 5);
             hit::tears(&mut fx, (at.0 / u, at.1 / u), way, age, &act.hit, seed);
         }
+        let posed = fx.out.poses.len();
         // (a blow plays to its end, also past the turn's; a shot that a note takes lands within the bar)
         let blows = now >= turn.t_one && now < turn.t_one + d.bar() + hit::LASTS_S;
         if (live.is_some() || marks.is_some() || blows)
@@ -206,8 +242,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 marks(&mut fx, &s);
             }
             if let Some(draw) = live {
-                // what is solid is gone by the end of the turn's stay
-                fx.solid = 1.0 - seg(s.b, 4.0, LAST);
+                // what is solid is gone by the end of the turn's stay; later where what it left goes off just then
+                let goes = if scene::leaves_a_blow(m, k) { 4.25 } else { 4.0 };
+                fx.solid = 1.0 - seg(s.b, goes, LAST);
                 draw(&mut fx, &s);
                 fx.solid = 1.0;
             }
@@ -245,14 +282,93 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 }
             }
         }
+        // (a ball that the turn knocks to another place is out of its act's hands from then on)
+        let away = |ball: usize| {
+            let slid = d.pic.scene.lives.slid(ball, now);
+            (turn.knocks.iter()).any(|knock| knock.ball == ball && slid.is_some_and(|s| s.t >= knock.t))
+        };
+        let poses = fx.out.poses.split_off(posed);
+        (fx.out.poses).extend(poses.into_iter().filter(|(ball, _)| !away(*ball)));
         if let Some(wears) = show.wears.filter(|_| act.drawn()) {
-            for (w, t0) in scene::worn(d, now, k, level, u) {
-                fx.out.worn.push((w.ball, t0));
-                wears(&mut fx, &w);
-            }
+            leaves.push((k, level, wears, fx.out.air.len()));
         }
     }
+    wear(&mut fx, d, now, u, &leaves);
+    keepsakes(&mut fx, d, now, u, true);
     fx.done(u)
+}
+
+/// A ball that an act draws smaller than this share of its size is gone from the page for as long: what it wears goes
+/// with it.
+const GONE: f64 = 0.2;
+
+/// What the turns `leaves` left on balls (each: which turn, the level it was fired at, what draws it, and how much was in
+/// the air once its act was drawn), drawn into `fx` once every act has said where its balls are: it goes with a ball that
+/// is carried off, and is not there while the ball is swallowed. In the air it lies over its own turn's act and under
+/// those of the turns after it.
+fn wear(fx: &mut Fx, d: &Draw, now: f64, u: f64, leaves: &[Leaves]) {
+    if leaves.is_empty() {
+        return;
+    }
+    let poses: Vec<Option<Pose>> = (0..d.m().balls.len()).map(|ball| fx.out.pose(ball)).collect();
+    let mut acts = std::mem::take(&mut fx.out.air).into_iter();
+    let (mut air, mut taken) = (Vec::new(), 0);
+    for &(k, level, wears, upto) in leaves {
+        air.extend(acts.by_ref().take(upto - taken));
+        taken = upto;
+        (fx.solid, fx.turn) = (1.0, k);
+        for (mut w, t0) in scene::worn(d, now, k, level, u) {
+            fx.out.worn.push((w.ball, t0));
+            let pose = poses[w.ball].unwrap_or(Pose::REST);
+            if pose.size >= GONE {
+                w.at = (w.at.0 + pose.off.0, w.at.1 + pose.off.1);
+                wears(fx, &w);
+            }
+        }
+        air.append(&mut fx.out.air);
+    }
+    air.extend(acts);
+    fx.out.air = air;
+}
+
+/// What the balls keep of the shows' hits ([`Act::keeps`]), each on its ball as that stands in this frame. Those the turn
+/// that is on hits or moves (`struck`) come last of all, when its show has moved them, those of the ball that shoots under
+/// all that its act puts on it; the others first, under all that flies over them.
+fn keepsakes(fx: &mut Fx, d: &Draw, now: f64, u: f64, struck: bool) {
+    let m = d.m();
+    let shows = d.pic.art.shows;
+    let on = m.turns.iter().rev().find(|turn| turn.t_aim <= d.p);
+    let moved =
+        |ball: usize| on.is_some_and(|turn| turn.ball == Some(ball) || turn.hits.iter().any(|h| h.ball == ball));
+    for ball in (0..m.balls.len()).filter(|&ball| moved(ball) == struck) {
+        let mut had = Vec::new();
+        let mut draws = None;
+        for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_one <= d.p) {
+            let Some((level, keeps)) =
+                show_of(shows, m, k).and_then(|(show, level)| Some((level, show.act(level).keeps?)))
+            else {
+                continue;
+            };
+            let hit = (turn.hits.iter()).find(|h| h.ball == ball && h.from_turn == turn.n && !h.shielded && h.t <= d.p);
+            if let Some(hit) = hit.filter(|h| h.kind == HitKind::Own) {
+                had.push((level, d.p - hit.t));
+                draws = Some(keeps);
+            }
+        }
+        if let Some(keeps) = draws
+            && let Some(kept) = scene::kept(d, now, &fx.out, ball, had, u)
+        {
+            fx.solid = 1.0;
+            let shoots = on.is_some_and(|turn| turn.ball == Some(ball));
+            let over = if shoots {
+                std::mem::take(&mut fx.out.air)
+            } else {
+                Vec::new()
+            };
+            keeps(fx, &kept);
+            fx.out.air.extend(over);
+        }
+    }
 }
 
 #[cfg(test)]

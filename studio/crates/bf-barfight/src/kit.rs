@@ -477,22 +477,22 @@ mod tests {
     fn form_counts() {
         let want = [
             (Form::TwoShots, 24),
-            (Form::Wave, 15),
-            (Form::Fan, 12),
-            (Form::ThreeShots, 14),
-            (Form::Crash, 11),
-            (Form::BigRing, 10),
+            (Form::Wave, 16),
+            (Form::Fan, 9),
+            (Form::ThreeShots, 15),
+            (Form::Crash, 12),
+            (Form::BigRing, 9),
             (Form::Trap, 10),
-            (Form::Shield, 9),
+            (Form::Shield, 7),
             (Form::Giant, 8),
-            (Form::Beam, 6),
-            (Form::Freeze, 7),
-            (Form::EveryBall, 7),
-            (Form::Swarm, 5),
+            (Form::Beam, 3),
+            (Form::Freeze, 11),
+            (Form::EveryBall, 11),
+            (Form::Swarm, 4),
             (Form::Trick, 5),
             (Form::ManyShots, 3),
             (Form::Chain, 3),
-            (Form::Cover, 1),
+            (Form::Cover, 0),
         ];
         for (form, n) in want {
             assert_eq!(specials().filter(|s| s.form == form).count(), n, "{form:?}");
@@ -586,21 +586,20 @@ mod tests {
         }
     }
 
-    /// Few specials do otherwise than their form, each one once but the runs over the strings, and three weaken what they
+    /// Few specials do otherwise than their form, each one once but the runs over the strings, and four weaken what they
     /// hit; only Euphonium's mortar and Timpani's saucer go over everything.
     #[test]
     fn the_few_that_do_otherwise() {
-        assert_eq!(special("TRUMPET", Level::Low).how, Some(Manner::SwingsOn));
         assert_eq!(special("BASS DRUM", Level::Low).how, Some(Manner::Walks));
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
-        assert_eq!(weaker, ["SAD TROMBONE", "ILL WIND", "YOUR OWN SIZE"]);
+        assert_eq!(weaker, ["SAD TROMBONE", "QUICK CHANGE", "ILL WIND", "YOUR OWN SIZE"]);
         let lobs: Vec<_> = KITS.iter().filter(|k| k.attack.lobs).map(|k| k.fighter).collect();
         assert_eq!(lobs, ["EUPHONIUM", "TIMPANI"]);
     }
 
     /// Cover stops none of the forms that always pass it (a beam, every ball, a crash) nor the tricks that slip
-    /// through it or go dark, nor the two giants whose descriptions go over or through it, nor what Timpani's saucer flies
-    /// over; no other special ignores it.
+    /// through it or go dark, nor the three giants whose descriptions go over or through it, nor what Timpani's saucer flies
+    /// over, nor a toy hammer; no other special ignores it.
     #[test]
     fn ignore_cover_by_form_and_words() {
         let passing = |s: &&Special| matches!(s.form, Form::Beam | Form::EveryBall | Form::Crash);
@@ -612,8 +611,9 @@ mod tests {
         assert_eq!(
             others,
             [
-                "TAKE WING",
                 "SHIELD CHARGE",
+                "SHAPE NOTES",
+                "QUICK CHANGE",
                 "LIGHTS OUT",
                 "33 CENTIMETRES",
                 "HOLY COW",

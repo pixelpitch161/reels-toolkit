@@ -792,8 +792,9 @@ fn summary(text: &str) -> Result<FightSummary, String> {
         fight: Some(FolderFight {
             fighters: names.clone(),
             details: crate::model::history::FightDetails::of(&ff),
+            page: (ff.game == bf_core::fightfile::Game::BarFight).then_some(ff.bar),
             venue: ff.picture.venue.clone(),
-            mood: (ff.picture.venue == bf_core::fightfile::VENUES[1]).then(|| ff.picture.venue_mood.clone()),
+            mood: crate::model::draft::mood_in(&ff.picture.venue, &ff.picture.venue_mood),
         }),
     })
 }

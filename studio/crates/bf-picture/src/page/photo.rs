@@ -3,7 +3,7 @@
 //!
 //! - **The headline** (TUBAS WIN, one a side TUBA WINS) lands on the first bar line after the K.O.'s bar in poster
 //!   letters of the winners' colour, punches on every beat and stays until the last bar.
-//! - **The photo** slams down a bar later: a print in a white border, turned a little, the winners' colour in rays and
+//! - **The photo** slams down a bar later, or after the last blow has been shown once more ([`super::replay`]): a print in a white border, turned a little, the winners' colour in rays and
 //!   the bar's counter behind the whole team, big. What each has left is the drink in its glass, who is out is grey
 //!   with a rest, under each stands the damage it did, counted up, and the best wears a star. Where the photo has more
 //!   than its one bar the team comes in a ball a beat, the best last. Then everybody still in hops on every beat.
@@ -193,7 +193,7 @@ impl Photo {
             return;
         };
         let beat = times.bar / 4.0;
-        if t < won || t >= times.last {
+        if t < won || t >= times.last || times.replay.is_some_and(|replay| replay.on(t)) {
             return;
         }
         let dims = (t - lands + ROOM.1 / 2.0) / ROOM.1;

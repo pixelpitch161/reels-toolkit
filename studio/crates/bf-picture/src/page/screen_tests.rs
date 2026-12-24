@@ -101,6 +101,10 @@ fn words_can_be_read() {
                     }
                 }
             }
+            // (a number goes along with a ball that is knocked away, past its mates)
+            if turn.knocks.iter().any(|k| k.t <= t && t < k.t + beat) {
+                continue;
+            }
             // the balls that matter now, as they are drawn
             let next = m.turns.get(turn.index() + 1).and_then(|next| next.ball);
             let next = next.filter(|_| t >= turn.t_aim + 6.0 * beat);
@@ -111,7 +115,8 @@ fn words_can_be_read() {
                 .map(|h| h.ball);
             let view = pic.camera(t);
             for ball in struck.chain(before).chain(next) {
-                let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+                let (x, y) = pic.scene.lives.place(ball, t);
+                let (x, y) = to_screen(view, x, y);
                 for b in log.boxes.iter().filter(|b| b.y0 >= UNDER_RAIL) {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));
@@ -150,13 +155,15 @@ fn words_can_be_read() {
 }
 
 /// The ask can be read: at every tempo, with the K.O. on any eighth inside its window, it is on the screen for three
-/// seconds at the least, and before it the winners' headline has a beat of its own.
+/// seconds at the least, and before it the winners' headline has a beat of its own. And nothing stands still for long before
+/// it: a photo that would lie there alone for four seconds waits for the last blow's second showing, which runs from
+/// before the K.O. to after it, never backwards and always slower than life.
 #[test]
 fn the_ask_can_be_read() {
     let (from, to) = bf_barfight::time::KO_WINDOW;
     let mut m = MATCHES[0].clone();
     m.winner = Some(Side::A);
-    let mut n = 0;
+    let (mut n, mut shown) = (0, 0);
     for bars in 24..=44 {
         m.clock = clock_of(bars);
         for (turn, eighth) in (1..=m.clock.max_turns()).flat_map(|turn| (0..8).map(move |e| (turn, e))) {
@@ -174,7 +181,27 @@ fn the_ask_can_be_read() {
                 "{bars} bars, a K.O. at {ko:.2}: headline {won:.2}, photo {photo:.2}, ask {ask:.2} to {gone:.2}"
             );
             n += 1;
+            let beat = times.bar / 4.0;
+            assert!(
+                ask - photo < 4.0,
+                "{bars} bars, a K.O. at {ko:.2}: the photo lies there alone"
+            );
+            let on: Vec<f64> = (0..1830)
+                .map(|f| f64::from(f) / 30.0)
+                .filter(|&t| times.replay.is_some_and(|replay| replay.on(t)))
+                .collect();
+            let (Some(replay), Some(&first), Some(&last)) = (times.replay, on.first(), on.last()) else {
+                continue;
+            };
+            shown += 1;
+            assert!(won + 3.0 * beat - 1e-6 <= first && last < photo && photo + 2.0 * beat - 1e-6 <= ask);
+            assert!(replay.room(first) < ko - 0.6 * beat && replay.room(last) > ko + 0.4 * beat);
+            for t in on.windows(2) {
+                let step = replay.room(t[1]) - replay.room(t[0]);
+                assert!(step > 0.0 && step < t[1] - t[0], "{bars} bars: {step} at {}", t[0]);
+            }
         }
     }
-    assert!(n >= 100, "{n} K.O.s");
+    println!("{shown} of {n} K.O.s are shown again");
+    assert!(n >= 100 && 2 * shown > n, "{shown} of {n} K.O.s are shown again");
 }

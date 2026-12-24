@@ -5,20 +5,64 @@
 
 use super::{A1, A1N, A2, A2N, A3, A3N, A4, A4N, Row, Wind};
 
+/// The ordinary attacks whose second or third ending (1 or 2, [`crate::Match::nth`] by threes) winds up another way than
+/// the first: whose, which, and how.
+#[rustfmt::skip]
+pub(super) const AGAIN: [(&str, usize, Wind); 19] = [
+    // the bottle: a glove shakes it on each, and off flies the cork
+    ("TRUMPET", 1, Wind::from(&[A1, A1N, A2, A2N], A3)),
+    // the plunger, handle first: it nudges you
+    ("CORNET", 2, Wind::from(&[A1N, A2N, A4], A3)),
+    // the giant baby: four stomps, and it leaps
+    ("ENGLISH HORN", 1, Wind::from(&[A2N, A3, A3N, A4], A4N)),
+    // the rake: two dashes on tiptoe, and down with it
+    ("BASSOON", 2, Wind::from(&[A1N, A2N, A3N, A4], A4N)),
+    // tomatoes: there it is, and there it flies
+    ("ALTO SAX", 1, Wind::from(&[A1, A1N, A2N, A3N], A3)),
+    // the burning glass: it comes, and its dot gets smaller and hotter
+    ("ALTO SAX", 2, Wind::from(&[A1, A1N, A3, A4], A4N)),
+    // the huge ball falls; it is pulled back, and further
+    ("BASS SAX", 2, Wind::from(&[A1, A1N, A2], A2N)),
+    // curling: a ring of the rink freezes on each, and the seal lets itself go
+    ("HARP", 1, Wind::from(&[A1N, A2, A2N, A3], A2)),
+    // salmon: its ball goes up, comes down on its own head, and out it pops
+    ("HARP", 2, Wind::from(&[A1, A2, A3, A4], A4)),
+    // the jump leads: snap, snap, the red one, the black one, and it bites
+    ("ELECTRIC", 1, Wind::from(&[A2, A2N, A3, A3N, A4], A4N)),
+    // the dark glasses: a bolt sticks to its headstock, and lies down in folds
+    ("ELECTRIC", 2, Wind::from(&[A2, A2N, A3, A3N, A4], A4N)),
+    // the giant football: the boot pumps it up on its own drum
+    ("BASS DRUM", 1, Wind::from(&[A1N, A2, A2N], A3)),
+    // tin cans: two, two more, and the last one
+    ("MARIMBA", 1, Wind::from(&[A1N, A2], A2N)),
+    // the marble run: the bars roll out over the page
+    ("MARIMBA", 2, Wind::from(&[A1], A2N)),
+    // headphones: it nods to its own bass
+    ("TURNTABLES", 1, Wind::from(&[A1N, A2, A2N], A3)),
+    // the roller skate: the foot steps on it
+    ("CONTRABASS", 2, Wind::by_path(&[A1N])),
+    // six red cups, each on the last
+    ("BASS GUITAR", 1, Wind::from(&[A1N, A2], A2N)),
+    // the machine hangs: click, bigger, click, bigger
+    ("SYNTH", 1, Wind::from(&[A2, A2N], A3)),
+    // the yo-yo: down and up, once right round, and off
+    ("TURNTABLES", 2, Wind::from(&[A1, A2], A3)),
+];
+
 /// The table: a row a fighter.
 #[rustfmt::skip]
 pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TRUMPET",
         winds: [
-            // Valve combo
-            Wind::from(&[A1N, A2, A2N], A4),
-            // FANFARE
-            Wind::from(&[A1, A2, A3], A4),
-            // DOUBLE TONGUE
-            Wind::from(&[A1, A2, A3, A4], A4N),
-            // HIGH C
-            Wind::from(&[A1, A2, A3, A4], A4N),
+            // Red carpet: the roll drops, the bow, the kick
+            Wind::from(&[A1, A2], A3),
+            // KNIGHTY KNIGHT: the cushion, one shoulder, the other; and over it goes
+            Wind::from(&[A1, A2, A3], A4N),
+            // GUARD OF HONOR: three pairs stamp in, the trumpets go up; the tug at the carpet
+            Wind::from(&[A1N, A2, A2N, A3], A4N),
+            // IF THE CROWN FITS: the fanfare, and the shadow stops
+            Wind::from(&[A1, A1N, A2, A4], A4N),
         ],
     },
     Row {
@@ -26,8 +70,8 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Plunger mute
             Wind::from(&[A1N, A2N], A4),
-            // WA-WA
-            Wind::from(&[A1N, A2, A3, A3N], A4N),
+            // WA-WA: open, shut, open; you take hold of it
+            Wind::from(&[A1, A1N, A2, A4], A3),
             // DERBY HAT
             Wind::from(&[A1N, A2N], A3N),
             // STOP-TIME
@@ -37,14 +81,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "FLUGELHORN",
         winds: [
-            // Wingbeat
-            Wind::from(&[A1N], A2),
-            // FLANKING CALL
-            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4N),
-            // FEATHER SHOWER
-            Wind::from(&[A1N, A2, A2N, A3], A3N),
-            // TAKE WING
-            Wind::from(&[A1], A4N),
+            // Lamp: the click, and three wiggles
+            Wind::from(&[A1N, A2, A2N, A3], A3),
+            // LOOSE THREAD: three jumpers, the thread found, and pulled
+            Wind::from(&[A1, A1N, A2, A3N, A4], A2N),
+            // GLOW UP: its silk comes out, over it goes, and round and round
+            Wind::from(&[A1N, A2N, A3, A3N, A4], A2N),
+            // BIG LAMP: it sees it, it goes, it is there
+            Wind::from(&[A1, A2, A4], A4N),
         ],
     },
     Row {
@@ -52,10 +96,10 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Hammer throw
             Wind::from(&[A1, A2, A3], A4),
-            // VALKYRIE RIDE
-            Wind::from(&[A1, A2, A3], A4),
-            // SHIELD CHARGE
-            Wind::from(&[A1, A2, A3, A4], A4),
+            // VALKYRIE RIDE: a rider rears up on each
+            Wind::from(&[A1N, A2, A2N], A4),
+            // SHIELD CHARGE: three shields; they lock
+            Wind::from(&[A1, A1N, A2, A3N], A4),
             // SPLITTING THE ANVIL
             Wind::from(&[A2, A3], A4N),
         ],
@@ -63,14 +107,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "MELLOPHONE",
         winds: [
-            // Slapback
-            Wind::from(&[A1N], A2N),
+            // Stadium snacks: the snack hops on its tray, twice
+            Wind::from(&[A1N, A2], A2N),
             // HORNS UP
             Wind::from(&[A2, A2N, A3], A4),
-            // PRESS BOX
-            Wind::from(&[A1N, A2, A2N, A3, A3N], A4N),
-            // STADIUM ECHO
-            Wind::from(&[A1, A2, A3N], A4N),
+            // KISS CAM: the screen comes down; lips in it, nearer
+            Wind::from(&[A1, A3, A3N], A4),
+            // STADIUM ECHO: four banks of lights; they paw the ground
+            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
         ],
     },
     Row {
@@ -80,8 +124,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A2, A3], A4),
             // STOPPED HORN
             Wind::from(&[A1, A2, A3, A4], A4),
-            // HORN RIP
-            Wind::from(&[A2, A4], A4N),
+            // HORN RIP: the bottle is put down, the fuse is lit, it fizzes, the bottle leans
+            Wind::from(&[A1N, A2, A2N, A3N], A4),
             // FLASHOVER
             Wind::from(&[A1, A3], A4N),
         ],
@@ -93,8 +137,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N, A2], A3),
             // SAD TROMBONE
             Wind::from(&[A2, A3, A3N, A4], A4N),
-            // POWER SLIDE
-            Wind::from(&[A1N, A2], A3),
+            // POWER SLIDE: it digs, and digs
+            Wind::from(&[A3, A4], A3),
             // PEDAL TONE
             Wind::from(&[A1N, A2N, A4], A4N),
         ],
@@ -102,40 +146,40 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TUBA",
         winds: [
-            // The bell
-            Wind::from(&[A2N, A3, A4], A4),
+            // The bell: three gulps of air, and it is blown out
+            Wind::from(&[A1, A1N, A2], A2N),
             // OOMPAH
             Wind::from(&[A1, A2], A4),
-            // BRASS WALL
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // SUBSONIC
-            Wind::from(&[A1, A2, A3], A4N),
+            // BRASS WALL: the four sides of the castle strike home
+            Wind::from(&[A1N, A2, A2N, A3], A3N),
+            // SUBSONIC: three bounces on the board
+            Wind::from(&[A2, A3, A4], A4),
         ],
     },
     Row {
         fighter: "EUPHONIUM",
         winds: [
-            // Bell mortar
+            // Human cannonball
             Wind::from(&[A2, A3], A3),
             // MARCHING ORDERS
             Wind::from(&[A1, A2, A3], A3),
             // IDENTITY CRISIS
             Wind::by_path(&[A1, A2]),
-            // NOT A TUBA
-            Wind::from(&[A2, A3, A3N], A4),
+            // NOT A TUBA: one blown up, a horn, its head shakes, a poodle
+            Wind::from(&[A1, A1N, A2, A2N], A3),
         ],
     },
     Row {
         fighter: "BARITONE HORN",
         winds: [
-            // Triad
-            Wind::from(&[A1, A2, A3], A4N),
-            // INVERSION
-            Wind::from(&[A1, A2, A3], A4N),
-            // SUSPENSION
-            Wind::from(&[A1], A4),
-            // NOT A EUPHONIUM
-            Wind::from(&[A2, A3, A4], A4N),
+            // Ole!
+            Wind::from(&[A2N, A3, A3N], A4),
+            // POINT TAKEN
+            Wind::from(&[A1N, A2, A2N], A3),
+            // LOVE AT FIRST SIGHT
+            Wind::from(&[A2, A2N, A3, A3N], A4N),
+            // THE ROSE
+            Wind::from(&[A1, A1N, A2], A2N),
         ],
     },
     Row {
@@ -154,14 +198,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "OPHICLEIDE",
         winds: [
-            // Keyed serpent
-            Wind::from(&[A1, A2, A2N], A3),
-            // SHED SKIN
-            Wind::from(&[A1, A2, A3], A4),
-            // CONSTRICT
-            Wind::from(&[A1, A2, A3], A4),
-            // THE SERPENT
-            Wind::from(&[A1, A2, A4], A4),
+            // Whiplash
+            Wind::from(&[A1, A2, A3], A4N),
+            // FORBIDDEN FRUIT
+            Wind::from(&[A1N, A2N, A4], A4N),
+            // SNAKE
+            Wind::from(&[A1, A2, A3, A3N, A4], A4N),
+            // BAD HAIR DAY
+            Wind::from(&[A1, A2N, A3N], A4N),
         ],
     },
     Row {
@@ -173,21 +217,21 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N, A3], A4),
             // SNAKE DANCE
             Wind::from(&[A2, A2N, A3], A3N),
-            // PICCOLO
-            Wind::from(&[A1, A2N], A3),
+            // PICCOLO: the basket, the small one hisses, the king's hood, his crown
+            Wind::from(&[A1, A2, A3N, A4], A4N),
         ],
     },
     Row {
         fighter: "PICCOLO",
         winds: [
-            // Piercing note
+            // Here comes the plane
             Wind::from(&[A1, A1N, A2], A2N),
-            // TRILL
-            Wind::by_path(&[A1, A2, A3]),
-            // OVER THE BAND
-            Wind::by_path(&[A1, A2, A3]),
+            // SHAPE NOTES
+            Wind::from(&[A1, A2, A2N, A4], A4N),
+            // QUICK CHANGE
+            Wind::from(&[A1, A2, A2N, A3, A3N, A4], A4N),
             // GLASS SHATTER
-            Wind::by_path(&[A1]),
+            Wind::from(&[A1N, A2, A2N, A3], A4N),
         ],
     },
     Row {
@@ -206,8 +250,8 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "BASS CLARINET",
         winds: [
-            // Endpin anchor
-            Wind::from(&[A1, A2], A4),
+            // Moving in: the hermit crab plops up, its cork pings off, and it runs
+            Wind::from(&[A1, A2], A3),
             // SLAP TONGUE
             Wind::from(&[A1, A2, A3], A4),
             // MULTIPHONICS
@@ -219,14 +263,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASS CLARINET",
         winds: [
-            // Foghorn
-            Wind::by_path(&[A1]),
-            // FOG BANK
-            Wind::by_path(&[A1, A2, A3]),
-            // MOTORBOAT
-            Wind::by_path(&[A1, A2, A3]),
-            // SHIP’S HORN
-            Wind::from(&[A1, A1N, A2, A2N, A4], A3),
+            // Tug life
+            Wind::from(&[A1, A2], A3),
+            // OH BUOY
+            Wind::from(&[A1, A1N, A2, A2N, A3N], A4N),
+            // SHIP AHOY
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // BIGGER BOAT
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {
@@ -236,8 +280,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N], A3N),
             // DOUBLE REED
             Wind::from(&[A1, A2, A2N, A3N, A4], A3N),
-            // ENDLESS NOTE
-            Wind::from(&[A1, A3N], A4N),
+            // ENDLESS NOTE: three gulps of air, and the belt runs
+            Wind::from(&[A1, A1N, A2, A2N], A3),
             // ILL WIND
             Wind::from(&[A2N, A3N], A4N),
         ],
@@ -249,10 +293,10 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A4], A2),
             // RIVER OF TUONELA
             Wind::from(&[A1, A4], A4),
-            // STILL WATER
-            Wind::from(&[A1N, A3], A2),
-            // NEITHER ENGLISH NOR A HORN
-            Wind::from(&[A2, A3], A4N),
+            // STILL WATER: the drop touches the page three times, a bigger one each time
+            Wind::from(&[A2, A3, A4], A1N),
+            // SWAN SONG: she staggers, staggers, and stretches up trembling
+            Wind::from(&[A2, A3, A4], A4N),
         ],
     },
     Row {
@@ -297,10 +341,10 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "SOPRANO SAX",
         winds: [
-            // Hornet swarm
-            Wind::from(&[A1, A1N, A2, A2N], A4),
-            // KICK THE HIVE
-            Wind::from(&[A1, A2], A2N),
+            // Hornet swarm: the stone, the sharpener or the ink; it is ground, and ground, and ground
+            Wind::from(&[A2, A2N, A3], A4),
+            // KICK THE HIVE: the nest thumps down, the boot, it breaks over them
+            Wind::from(&[A1, A2, A4], A4N),
             // BUZZ OFF
             Wind::from(&[A2, A3], A3),
             // QUEEN
@@ -314,8 +358,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1, A1N, A3N], A4N),
             // CONSTELLATION
             Wind::from(&[A2, A3], A4),
-            // SATELLITE
-            Wind::from(&[A2, A3, A4], A4),
+            // SATELLITE: a wing unfolds, the other; the four corners stand ready
+            Wind::from(&[A2, A2N, A4], A4N),
             // LAST DANCE
             Wind::by_path(&[A1, A2, A3]),
         ],
@@ -323,12 +367,12 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TENOR SAX",
         winds: [
-            // Finders keepers
-            Wind::from(&[A1, A3, A4], A2),
+            // Finders keepers: out of its ball, something in its beak, and over it waddles
+            Wind::from(&[A1, A1N, A3], A2),
             // MY KIDS!
             Wind::from(&[A1, A1N, A2, A4], A4N),
-            // DO NOT FEED
-            Wind::from(&[A1, A3, A3N, A4], A2),
+            // DO NOT FEED: the crumb falls, and lies there; one looks up, and all of them
+            Wind::from(&[A2, A3, A3N, A4], A2),
             // MINE NOW
             Wind::from(&[A1, A2, A3], A4N),
         ],
@@ -340,10 +384,10 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N, A3, A4], A2N),
             // GROWL
             Wind::from(&[A1N, A2N, A3, A4], A4N),
-            // SKANK
-            Wind::from(&[A1N], A4N),
-            // CABLE SNAP
-            Wind::from(&[A2, A3, A4], A4N),
+            // SKANK: the frame comes down; the ram goes up a notch, a notch, a notch
+            Wind::from(&[A1N, A2, A3, A4], A4N),
+            // CABLE SNAP: over you, something breaks out there, the house claps down flat; ping
+            Wind::from(&[A1N, A2, A3N], A4N),
         ],
     },
     Row {
@@ -351,21 +395,21 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Pad bumpers
             Wind::from(&[A1], A3),
-            // FLIPPERS
-            Wind::by_path(&[A2, A2N]),
-            // MULTIBALL
-            Wind::from(&[A1, A3], A3),
-            // TILT
-            Wind::from(&[A1, A2, A2N], A3),
+            // FLIPPERS: the two small ones clack, the giant ones rise
+            Wind::from(&[A2, A2N, A3, A3N], A2N),
+            // MULTIBALL: the triangle claps down; tok, tok, tok; the cue
+            Wind::from(&[A1N, A2, A2N, A3, A3N], A4N),
+            // TILT: two shoves at the table, and it tips
+            Wind::from(&[A1, A2, A3], A3),
         ],
     },
     Row {
         fighter: "SOPRILLO SAX",
         winds: [
-            // Run rings (live wire)
+            // Live wire
             Wind::from(&[A1], A3),
-            // YOUR OWN SIZE
-            Wind::from(&[A1, A2], A3),
+            // YOUR OWN SIZE: the machine thumps down, the sock, the door
+            Wind::from(&[A1N, A2, A3], A4),
             // SMALL WORLD
             Wind::from(&[A1N, A2, A2N], A3),
             // 33 CENTIMETRES
@@ -375,14 +419,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "SUB-CONTRABASS SAX",
         winds: [
-            // 26 Hertz (lacquer)
-            Wind::from(&[A1, A3, A4], A2),
+            // 26 Hertz: its head pops out and looks round; then one long breath
+            Wind::from(&[A1N, A2], A2),
             // 13 METRES
             Wind::from(&[A1, A1N, A2], A4N),
             // WORLD RECORD
             Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
-            // 164 YEARS
-            Wind::from(&[A1, A3, A3N, A4], A2),
+            // 164 YEARS: the plan falls open, four parts clonk into place
+            Wind::from(&[A1N, A2, A3, A3N, A4], A4N),
         ],
     },
     Row {
@@ -390,12 +434,12 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Bow blade
             Wind::from(&[A1N], A4),
-            // PIZZICATO
-            Wind::from(&[A1N, A2N, A3], A4),
+            // PIZZICATO: four cuts; the slices are flicked up
+            Wind::from(&[A1N, A2, A2N, A3, A3N], A4),
             // TREMOLO
             Wind::from(&[A1, A3], A4),
-            // SCREECH
-            Wind::from(&[A1N, A2N], A3N),
+            // SCREECH: the ear defenders, the bow, it stands up with a thump
+            Wind::from(&[A1, A2, A3], A3N),
         ],
     },
     Row {
@@ -405,8 +449,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A2, A3], A3N),
             // DOUBLE STOP
             Wind::from(&[A1N, A2N], A3),
-            // MELODY AT LAST
-            Wind::from(&[A1], A2),
+            // MELODY AT LAST: the key, the key, the lid; you hop, and are on the pin
+            Wind::from(&[A1N, A2, A2N, A3N, A4], A3),
             // VIOLA JOKE
             Wind::from(&[A2, A2N], A4),
         ],
@@ -418,8 +462,8 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1N, A2, A2N], A4),
             // LOVE AT FIRST SHOT
             Wind::from(&[A1N, A2, A2N], A3),
-            // TAKE A BOW
-            Wind::from(&[A1, A2, A3], A4N),
+            // TAKE A BOW: a polite bow, another; the great swing
+            Wind::from(&[A1, A2, A3], A4),
             // LAST TRY, HONEST
             Wind::from(&[A1N, A2, A2N], A3),
         ],
@@ -427,12 +471,12 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASS",
         winds: [
-            // Walking bass
-            Wind::by_path(&[A1]),
-            // SLAP BASS
-            Wind::from(&[A1N], A4),
-            // DOUBLE TIME
-            Wind::by_path(&[A1, A2, A2N]),
+            // Walking bass: the first step
+            Wind::by_path(&[A2]),
+            // SLAP BASS: the trunk pops out, and measures its blow twice
+            Wind::from(&[A1, A3, A3N], A4),
+            // BIG TOP: the elephant trots in, one foot on the ball, both
+            Wind::from(&[A1, A1N, A2, A2N, A3, A4], A4N),
             // THE ELEPHANT
             Wind::by_path(&[A1, A2, A3]),
         ],
@@ -442,10 +486,10 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Lever punch
             Wind::from(&[A2N, A3, A3N, A4], A4N),
-            // FOOT PEDAL
-            Wind::from(&[A2, A3], A3N),
-            // SEVEN LEVERS
-            Wind::from(&[A1N, A2, A2N, A3], A4),
+            // FOOT PEDAL: the bin is shoved under you; the pedal, the pedal
+            Wind::from(&[A1N, A2, A3], A4),
+            // JACKPOT: the machine, its lever; a reel stops, another
+            Wind::from(&[A1N, A2, A3, A3N], A4N),
             // BELOW HEARING
             Wind::from(&[A2, A3N, A4], A4N),
         ],
@@ -453,13 +497,13 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "HARP",
         winds: [
-            // The strings
+            // Glissando
             Wind::from(&[A1, A2], A4),
-            // PLUCK
-            Wind::by_path(&[A1]),
-            // ANGEL WINGS
-            Wind::by_path(&[A1]),
-            // 47 STRINGS
+            // HARP SEAL: the slide, the strings snap tight, and a lullaby
+            Wind::from(&[A1, A2, A2N, A3, A3N, A4], A4N),
+            // SEALED: the envelopes, the scoop, the lick, the flap, the drop of wax
+            Wind::from(&[A1, A2N, A3, A3N, A4], A4N),
+            // ORCA-STRA
             Wind::by_path(&[A1]),
         ],
     },
@@ -472,41 +516,41 @@ pub(super) const WINDS: [Row; 50] = [
             Wind::from(&[A1, A2, A3, A4], A4N),
             // FLOOR IS LAVA
             Wind::from(&[A1, A1N], A2),
-            // HANG TEN
-            Wind::from(&[A1, A2], A3),
+            // HANG TEN: the last small wave, the sea goes out, the shell, the ripple
+            Wind::from(&[A1, A1N, A3, A3N], A4N),
         ],
     },
     Row {
         fighter: "ACOUSTIC",
         winds: [
-            // Six-string rake
-            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
-            // CAPO
-            Wind::from(&[A2, A3, A4], A4),
-            // FINGERPICK
-            Wind::from(&[A1, A2, A3], A4N),
-            // BIG STRUM
-            Wind::from(&[A1, A2], A3),
+            // Smash hit
+            Wind::from(&[A1N, A2, A2N], A3),
+            // JUST TUNING
+            Wind::from(&[A1N, A2, A2N], A3),
+            // WRONG PICK
+            Wind::from(&[A1N, A2, A2N], A3),
+            // LOST PICK
+            Wind::from(&[A2, A2N, A3, A3N, A4], A4N),
         ],
     },
     Row {
         fighter: "ELECTRIC",
         winds: [
-            // Lightning riff
-            Wind::from(&[A1N, A2, A2N, A3], A4N),
+            // Wait for it
+            Wind::from(&[A1N, A2N, A3, A3N, A4], A4N),
             // DISTORTION
-            Wind::from(&[A1N, A2, A2N, A3], A3N),
+            Wind::from(&[A2, A3, A4], A4N),
             // TAPPING
-            Wind::from(&[A1N, A2], A3),
-            // GUITAR SMASH
-            Wind::from(&[A1N, A2], A4N),
+            Wind::from(&[A1N, A2, A3, A4], A4N),
+            // GLASSES OFF
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {
         fighter: "BASS GUITAR",
         winds: [
-            // Pick toss
-            Wind::from(&[A1N, A2], A3N),
+            // Pick toss: it swings back three times, a little further each time
+            Wind::from(&[A1, A1N, A2], A2N),
             // FRET SLIDE
             Wind::from(&[A1N, A2, A2N, A3], A3N),
             // HEADSTOCK SWING
@@ -518,23 +562,23 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "DRUMS",
         winds: [
-            // Drumhead rings
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // DRUM ROLL
-            Wind::from(&[A1, A3], A4),
-            // CRASH CYMBAL
-            Wind::from(&[A1, A1N, A2, A2N], A3),
-            // DOUBLE KICK
-            Wind::from(&[A1, A2, A3, A4], A3),
+            // Clap trap: tink; hop, hop, hop, hop; krr-r-rk; and shut
+            Wind::from(&[A1N, A2, A2N, A3, A3N, A4], A4N),
+            // HEAD EMPTY: the hat goes up; tink, tink; and the tiny one jumps
+            Wind::from(&[A1N, A2, A2N], A3),
+            // HAT TRICK: tok, tok on the hat, and the leap
+            Wind::from(&[A1N, A2, A2N], A3N),
+            // ROUND OF APPLAUSE: tink, tink, ... and it stands still; and then the big one's cymbals
+            Wind::from(&[A1N, A2, A3, A4], A4N),
         ],
     },
     Row {
         fighter: "SNARE DRUM",
         winds: [
-            // Paradiddle
-            Wind::from(&[A1, A2, A3], A3N),
-            // FLAM
-            Wind::from(&[A1, A2, A3], A3N),
+            // Paradiddle: it looks out of its ball, and clicks its heels
+            Wind::from(&[A2, A3], A3N),
+            // FLAM: the trap slides in; three hops nearer to the cheese
+            Wind::from(&[A1N, A2, A3, A4], A4N),
             // RIMSHOT
             Wind::from(&[A1, A3], A2),
             // BUZZ ROLL
@@ -544,12 +588,12 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "BASS DRUM",
         winds: [
-            // Steamroller
-            Wind::from(&[A1, A2, A3], A3N),
-            // HEARTBEAT
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // DRUM ROLL
-            Wind::from(&[A1, A2, A3, A4], A4),
+            // Kick drum: the football drops on its spot, the boot goes back
+            Wind::from(&[A1N, A2], A3),
+            // FOUL PLAY: it runs on the spot, and slides
+            Wind::from(&[A1N, A2, A2N], A3),
+            // FOOSBALL: the two rods come in; tick, tack; the men lean back
+            Wind::from(&[A1, A1N, A2, A3, A4], A4N),
             // 1812 OVERTURE
             Wind::from(&[A1], A4),
         ],
@@ -570,8 +614,8 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "MARIMBA",
         winds: [
-            // Mallet run
-            Wind::from(&[A1, A2, A3], A3N),
+            // Marble run, the high striker: the mallet tries it, tries it, and strikes
+            Wind::from(&[A2, A3], A4),
             // TREMOLO
             Wind::from(&[A1, A2, A3], A4),
             // DEAD STROKE
@@ -583,10 +627,10 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "PIANO",
         winds: [
-            // Piano roll
+            // The ivories
             Wind::from(&[A1], A2),
-            // SUSTAIN
-            Wind::from(&[A1, A2N], A4),
+            // SUSTAIN: it is hauled in; the stool on its lid slips, and again
+            Wind::from(&[A1, A3, A3N], A4N),
             // GLISSANDO
             Wind::from(&[A1N, A2N], A4N),
             // 88 KEYS
@@ -598,12 +642,12 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // The pipes
             Wind::from(&[A1, A2, A3], A3N),
-            // CATHEDRAL
-            Wind::from(&[A1, A2, A3], A3N),
+            // CATHEDRAL: two strokes of the bell; the neck jerks out; its cheeks fill
+            Wind::from(&[A1N, A2, A2N, A3, A3N, A4], A4N),
             // PULL ALL STOPS
             Wind::from(&[A1, A2, A3, A4], A4),
-            // TOCCATA
-            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4N),
+            // TOCCATA: a small bat for every note; they are one; the cape opens
+            Wind::from(&[A1, A1N, A2, A2N, A3, A4], A4N),
         ],
     },
     Row {
@@ -611,19 +655,19 @@ pub(super) const WINDS: [Row; 50] = [
         winds: [
             // Bellows bite
             Wind::from(&[A1, A2], A2N),
-            // POLKA
-            Wind::from(&[A1, A2, A3], A4),
-            // SQUEEZEBOX
-            Wind::from(&[A1, A2, A3, A4], A3),
-            // FULL BELLOWS
-            Wind::from(&[A1, A2], A3),
+            // POLKA: the coil stands up; it comes down, FLOP, three times
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // SQUEEZEBOX: the ruffs pop open, the shut one clacks down at your feet, it is open
+            Wind::from(&[A1, A1N, A2, A3], A4N),
+            // FULL BELLOWS: three strokes of a pump
+            Wind::from(&[A2, A3, A4], A4N),
         ],
     },
     Row {
         fighter: "SYNTH",
         winds: [
-            // Drag and drop
-            Wind::from(&[A1, A2, A2N], A3),
+            // Drag and drop: the pointer pops out, and clicks
+            Wind::from(&[A1, A2N], A3),
             // RESIZE
             Wind::from(&[A1, A2N, A3N, A4], A4N),
             // SCREENSAVER
@@ -635,8 +679,8 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TURNTABLES",
         winds: [
-            // The ring is the record
-            Wind::from(&[A1, A2, A3, A4], A4),
+            // The ring is the record: two sleeves thrown out of the crate, the green one found
+            Wind::from(&[A1, A1N, A2], A3),
             // SCRATCH
             Wind::from(&[A1, A2, A3], A2),
             // REWIND
@@ -648,12 +692,12 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "VOICE",
         winds: [
-            // Karaoke line
-            Wind::from(&[A1, A1N, A2, A3, A4], A4),
-            // DOO-WOP
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // WORD STEPS
-            Wind::from(&[A1, A2N, A3, A3N, A4], A2),
+            // Frog in the throat: two dry coughs, and it pops out
+            Wind::from(&[A1, A1N, A2], A4N),
+            // DOO-WOP: they slide in, sway, sway, and throw their quiffs back
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // YODEL: small, big, small, big, small, big
+            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
             // MIC DROP
             Wind::from(&[A1], A4N),
         ],

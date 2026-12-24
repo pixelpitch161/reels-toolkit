@@ -5,9 +5,7 @@
 //!   (`CoverPiece::contains`), then the page's steps up to the picture's time in the order the engine applies them, a
 //!   turn's tears (each cuts the samples inside its bites' chipped edges, [`super::bites`]) then its writes (each
 //!   inks its piece's samples), then the cover being written now (growing from 0.6 of its size to all of it over an
-//!   eighth and rising as it grows, as [`super::shots`] writes it), and over all the rests: a popped ball's quarter
-//!   rest at its spot, from half a beat after the hit that popped it ([`super::balls`] times it so), raised in ink
-//!   like a note.
+//!   eighth and rising as it grows, as [`super::shots`] writes it).
 //! - Its height is the mask box-blurred at a radius of 2 samples, twice; its soft copy, for the notes' shadows and
 //!   their ambient occlusion, at a radius of 5, three times. Each reads 0 to 1.
 //!
@@ -20,10 +18,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bf_barfight::Match;
-use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W};
+use bf_barfight::page::{CoverPiece, PAGE_H, PAGE_W};
 
 use super::bites::{Bite, Bites};
-use super::looks::REST;
 use super::paper;
 use crate::config::ease;
 
@@ -33,8 +30,8 @@ pub(crate) const FS: f64 = 2.0;
 pub(crate) const NOTE_H: f64 = 8.5;
 /// How steeply the ink's normal leans for its height's slope.
 pub(crate) const BEVEL_K: f64 = 10.0;
-/// The ink's colour before light: black lacquer.
-pub(crate) const INK_ALB: [f64; 3] = [24.0, 17.0, 38.0];
+/// The ink's colour before light: indigo lacquer (black, the notes looked like holes in the page).
+pub(crate) const INK_ALB: [f64; 3] = [48.0, 33.0, 79.0];
 
 /// The page's samples across and down.
 const COLS: usize = (PAGE_W * FS) as usize;
@@ -49,10 +46,6 @@ const REACH: usize = SOFT.0 * SOFT.1;
 const FULL: u8 = 255;
 /// How many states of the whole page's blurs are kept: the frames of a video are drawn in order, a few at a time.
 const KEPT: usize = 3;
-/// A rest's glyph: its size, a share of the ball's radius (as [`super::balls`] draws it); its stroke's half width, a
-/// share of its size, and the half of its ink edge (page units).
-const REST_SIZE: f64 = 0.8;
-const REST_HALF: (f64, f64) = (0.12, 1.0);
 
 /// A run of mask samples along a row: its row, its first column and the column after its last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,14 +127,12 @@ enum Step {
     Write { t: f64, piece: CoverPiece, runs: Runs },
 }
 
-/// The match's cover as it stands at any time: the printed mask, the steps that change it, and the rests.
+/// The match's cover as it stands at any time: the printed mask and the steps that change it.
 pub(crate) struct Relief {
     /// The printed mask, the page's samples row by row.
     printed: Vec<u8>,
     /// The tears and the written pieces in the order the engine applies them: each turn's tears, then its writes.
     steps: Vec<Step>,
-    /// The rests: from when each stands, its samples.
-    rests: Vec<(f64, Runs)>,
     /// An eighth of a bar, in seconds: how long a piece takes to be written.
     eighth: f64,
     /// The whole page's blurs in the last states a frame asked for ([`Relief::state`]).
@@ -176,28 +167,17 @@ impl Relief {
                 });
             }
         }
-        // a ball's rest from half a beat after the first hit that popped it, as its life keeps it
-        let half = m.clock.bar / 8.0;
-        let mut pops = vec![None; m.balls.len()];
-        for h in m.turns.iter().flat_map(|turn| &turn.hits).filter(|h| h.popped) {
-            pops[h.ball].get_or_insert(h.t);
-        }
-        let rests = (m.balls.iter().zip(pops))
-            .filter_map(|(b, pop)| pop.map(|t| (t + half, rest_runs(b.x, b.y))))
-            .collect();
         Relief {
             printed,
             steps,
-            rests,
             eighth: m.clock.bar / 8.0,
             kept: Mutex::new(Vec::new()),
         }
     }
 
     /// The fields of the relief at the picture's time `p` within the page rectangle `rect` (left, top, right and
-    /// bottom, page units): the mask as the steps due by then left it, with the pieces being written and the rests
-    /// standing, and its height and soft copy. They are the whole page's within `rect`; outside it everything reads as
-    /// bare paper.
+    /// bottom, page units): the mask as the steps due by then left it, with the pieces being written, and its height and
+    /// soft copy. They are the whole page's within `rect`; outside it everything reads as bare paper.
     pub(crate) fn at(&self, p: f64, rect: [f64; 4]) -> Fields {
         let [x0, y0, x1, y1] = rect;
         let (x0, x1, y0, y1) = (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1));
@@ -221,10 +201,10 @@ impl Relief {
         Fields { valid, sums }
     }
 
-    /// How many of the page's steps and rests are done at the picture's time `p`, which says all there is to know of the
-    /// cover while nothing is being written; `None` while a piece is.
+    /// How many of the page's steps are done at the picture's time `p`, which says all there is to know of the cover while
+    /// nothing is being written; `None` while a piece is.
     fn state(&self, p: f64) -> Option<usize> {
-        let mut done = self.rests.iter().filter(|(t, _)| *t <= p).count();
+        let mut done = 0;
         for step in &self.steps {
             match step {
                 Step::Tear { t, .. } if *t <= p => done += 1,
@@ -257,7 +237,7 @@ impl Relief {
     }
 
     /// The mask at the picture's time `p` within the box `near` (columns and rows, the first and one past the last),
-    /// row by row: the printed cover as the steps due by then left it, the pieces being written and the rests.
+    /// row by row: the printed cover as the steps due by then left it, and the pieces being written.
     fn mask(&self, p: f64, near: [usize; 4]) -> Vec<u8> {
         let mut mask = Vec::with_capacity((near[2] - near[0]) * (near[3] - near[1]));
         for j in near[1]..near[3] {
@@ -276,11 +256,6 @@ impl Relief {
         for (u, piece) in writing {
             let v = (u * f64::from(FULL)).round() as u8;
             piece_runs(piece, 0.6 + 0.4 * u).apply(&mut mask, near, |m| m.max(v));
-        }
-        for (t, runs) in &self.rests {
-            if *t <= p {
-                runs.apply(&mut mask, near, |_| FULL);
-            }
         }
         mask
     }
@@ -303,25 +278,6 @@ fn bite_runs(b: &Bite) -> Runs {
         let (dx, dy) = (x - b.x, y - b.y);
         let d2 = dx * dx + dy * dy;
         d2 < inner * inner || (d2 < outer * outer && b.edge(x, y) < 0.0)
-    })
-}
-
-/// The samples of a quarter rest standing at the page point (`cx`, `cy`): the rest glyph's stroke at the size a ball's
-/// radius makes it, with its ink edge.
-fn rest_runs(cx: f64, cy: f64) -> Runs {
-    let size = REST_SIZE * BALL_R;
-    let half = REST_HALF.0 * size + REST_HALF.1;
-    let pts: Vec<(f64, f64)> = REST.iter().map(|[u, v]| (cx + size * u, cy + size * v)).collect();
-    let r = size * 1.1 + half;
-    Runs::of([cx - r, cy - r, cx + r, cy + r], |x, y| {
-        pts.windows(2).any(|ab| {
-            let ((ax, ay), (bx, by)) = (ab[0], ab[1]);
-            let (vx, vy) = (bx - ax, by - ay);
-            let l2 = (vx * vx + vy * vy).max(1e-12);
-            let u = (((x - ax) * vx + (y - ay) * vy) / l2).clamp(0.0, 1.0);
-            let (ex, ey) = (x - ax - u * vx, y - ay - u * vy);
-            ex * ex + ey * ey <= half * half
-        })
     })
 }
 

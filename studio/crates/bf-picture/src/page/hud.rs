@@ -73,8 +73,9 @@ const NOTE: ((f64, f64), f64, f64) = ((5.2, 3.9), 12.0, 9.0);
 /// How long the third one's burst takes.
 const BURSTS: f64 = 0.25;
 
-/// K.O.!: its letters and its middle; from how much bigger it slams in (as wide as the frame, and no flash) and how long
-/// that takes; and its punch on every beat after the first.
+/// K.O.!: its letters and its middle; how many beats after the blow it comes, so that one sees the last ball burst, or the
+/// part of the time it has where that is short; from how much bigger it slams in (as wide as the frame, and no flash) and
+/// how long that takes; and its punch on every beat after the first.
 const KO: Poster = Poster {
     size: 113.0,
     wide: 0.86,
@@ -85,6 +86,7 @@ const KO: Poster = Poster {
     tones: KO_GOLD,
 };
 const KO_AT: (f64, f64) = (175.0, 230.0);
+const KO_WAITS: (f64, f64) = (0.5, 0.125);
 const KO_SLAMS: (f64, f64) = (0.55, 0.10);
 const KO_PUNCH: (f64, f64) = (0.05, 0.07);
 /// Over how many frames its gold comes up as it slams in: so much of it in one frame would be a flash.
@@ -402,7 +404,10 @@ impl Hud {
         let m = &pic.m;
         let view = pic.camera(n.t);
         let r = drawn_r(view.2);
-        let on_screen = |i: usize| to_screen(view, m.balls[i].x, m.balls[i].y);
+        let on_screen = |i: usize| {
+            let (x, y) = pic.scene.lives.place(i, n.t);
+            to_screen(view, x, y)
+        };
         let (c, from) = (on_screen(n.ball), on_screen(n.by));
         let half = half_box(n, pic.art.number_size);
         // the way the blow went, turned up out of what spills along it
@@ -451,8 +456,9 @@ impl Hud {
             if a <= 0.0 {
                 continue;
             }
-            let ball = &pic.m.balls[n.ball];
-            let c = to_screen(view, ball.x, ball.y);
+            // (it goes along with a ball that is knocked away)
+            let (x, y) = pic.scene.lives.place(n.ball, t);
+            let c = to_screen(view, x, y);
             let by = self.places(pic)[k];
             let half = half_box(n, pic.art.number_size);
             let (from, far, takes) = CLIMBS;
@@ -471,6 +477,7 @@ impl Hud {
             let at = (at.0, if friendly { at.1 + FRIENDLY.1 / 2.0 } else { at.1 });
             let frame = (u / F + 1e-6) as usize;
             let letters = Letters {
+                tall: false,
                 size: sized(n.size, pic.art.number_size),
                 face: match n.tells {
                     Tells::Blow => ([255.0, 252.0, 240.0], [255.0, 224.0, 160.0]),
@@ -525,7 +532,8 @@ impl Hud {
                 continue;
             }
             let info = &m.balls[ball];
-            let (x, y) = to_screen(view, info.x, info.y);
+            let (x, y) = pic.scene.lives.place(ball, t);
+            let (x, y) = to_screen(view, x, y);
             // on the side the shots come from: its number stands on the other
             let out = if info.side == Side::A { 1.0 } else { -1.0 };
             let ((rx, ry), apart, off) = NOTE;
@@ -574,7 +582,8 @@ impl Hud {
         } else {
             0.0
         };
-        let v = u - F;
+        let waits = KO_WAITS.0.min(KO_WAITS.1 * long) * beat;
+        let v = u - waits;
         if v >= 0.0 {
             let slam = if v < KO_SLAMS.1 {
                 KO_SLAMS.0 * dmath::pow(1.0 - v / KO_SLAMS.1, 1.4)
@@ -597,6 +606,7 @@ impl Hud {
         let v = (b - comes.min(long / 4.0)) * beat;
         if v >= 0.0 {
             let letters = Letters {
+                tall: false,
                 size,
                 face: ([255.0, 238.0, 150.0], [255.0, 190.0, 60.0]),
                 ink: 3,
@@ -610,8 +620,12 @@ impl Hud {
                 note(log, on, &format!("K.O. {text}"));
             }
         }
-        let (dx, dy) = paint::shake(u, KO_SHAKE, 3);
-        paint::jolt(img, (dx.round() as i32, dy.round() as i32));
+        // the blow shakes the picture, and the word a little as it lands
+        let (blow, word) = (paint::shake(u, KO_SHAKE, 3), paint::shake(u - waits, 0.6 * KO_SHAKE, 4));
+        paint::jolt(
+            img,
+            ((blow.0 + word.0).round() as i32, (blow.1 + word.1).round() as i32),
+        );
     }
 }
 

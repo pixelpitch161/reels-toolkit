@@ -55,6 +55,8 @@ const HELP: &str = "show FIGHTER [options]
   --end WORD      a turn that ends so: hit (the default: a ball that stays), pop, dome, friend, note (one stopped it),
                   miss, or many (three balls or more)
   --pick N        the Nth fitting turn instead of the first (1)
+  --nth N         only turns in which the attack is the first, second or third of its three endings (1, 2 or 3: what its
+                  show picks by `s.nth % 3`)
   --strip FILE    one attack moving, at 30 frames a second, into an .mp4 or a .gif (needs ffmpeg), or a folder of PNGs
   --slow N        the strip this many times slower
   --out FILE      where the sheet goes (/tmp/shows/<fighter>[_<attack>].png)
@@ -62,7 +64,7 @@ const HELP: &str = "show FIGHTER [options]
   show FIGHTER --told           says what the show of each attack is told: what flies, when it leaves and lands, what it
                                 hits, in beats from the hit and in balls (with --attack, --end, --balls ... as above)
   show FIGHTER --check          goes through every frame of its attacks, however they end, on both sides, and says what
-                                is wrong, what the show costs and whether it flashes
+                                is wrong, what the show costs and whether it flashes (with --attack that one alone)
   show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
 ";
 
@@ -102,6 +104,8 @@ struct Opts {
     bpm: f64,
     end: End,
     pick: usize,
+    /// Which of three endings: 0, 1 or 2.
+    nth: Option<usize>,
     check: bool,
     told: bool,
     strip: Option<PathBuf>,
@@ -134,7 +138,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
     if o.check {
-        return checked(&o.name);
+        return checked(&o.name, o.attack);
     }
     let wanted: Vec<(Which, &str)> = ATTACKS
         .into_iter()
@@ -181,8 +185,8 @@ fn run() -> Result<(), String> {
 }
 
 /// Goes through all the frames of the show of the fighter `name` and says what is wrong with it.
-fn checked(name: &str) -> Result<(), String> {
-    let found = check(name, 1, true)?;
+fn checked(name: &str, only: Option<Which>) -> Result<(), String> {
+    let found = check(name, only, 1, true)?;
     if found.turns == 0 {
         say(format!("{name} has no show yet: its attacks are drawn by their forms"));
         return Ok(());
@@ -201,6 +205,11 @@ fn checked(name: &str) -> Result<(), String> {
             "the whole picture gets brighter or darker by at most {:.1} levels of 255 from one frame to the next, where {} \
              are allowed ({at})",
             step.by, step.most
+        ));
+    }
+    for (attack, [seen, of], turns) in &found.seen {
+        say(format!(
+            "{attack}: the camera has what it wants of it in {seen} of {of} frames ({turns} turns)"
         ));
     }
     for fault in &found.faults {
@@ -238,6 +247,7 @@ fn opts() -> Result<Option<Opts>, String> {
         bpm: 118.0,
         end: End::Hit,
         pick: 1,
+        nth: None,
         check: false,
         told: false,
         strip: None,
@@ -296,6 +306,7 @@ fn opts() -> Result<Option<Opts>, String> {
                     .0;
             }
             "--pick" => o.pick = (number(&value()?)? as usize).max(1),
+            "--nth" => o.nth = Some((number(&value()?)? as usize).clamp(1, 3) - 1),
             "--check" => o.check = true,
             "--told" => o.told = true,
             "--strip" => o.strip = Some(value()?.into()),
@@ -401,7 +412,11 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
             };
             for (j, (which, _)) in wanted.iter().enumerate() {
                 for (k, turn) in m.turns.iter().enumerate() {
-                    if best[j].is_some() || turn.side.index() != me || !turns::plays(turn, *which) {
+                    if best[j].is_some()
+                        || turn.side.index() != me
+                        || !turns::plays(turn, *which)
+                        || !turns::ends_as(m, k, o.nth)
+                    {
                         continue;
                     }
                     if turns::fits(m, turn, o.end) {
@@ -475,8 +490,15 @@ fn all_verbs(to: &Path) -> Result<(), String> {
     let one = turn.t_one;
     let shows = Shows([&verbs::SHOW, &Show::STUB]);
     let pic = build_bar_picture_with(Arc::clone(&m), &ff, 30, shows).map_err(|e| e.to_string())?;
-    let me = turn.ball.map_or(PAGE, |b| (m.balls[b].x, m.balls[b].y));
-    let balls: Vec<_> = m.balls.iter().map(|b| (b.x / BALL_R, b.y / BALL_R)).collect();
+    let place = |b: usize| {
+        let [x, y] = m.place(b, one);
+        (x, y)
+    };
+    let me = turn.ball.map_or(PAGE, place);
+    let balls: Vec<_> = (0..m.balls.len())
+        .map(place)
+        .map(|(x, y)| (x / BALL_R, y / BALL_R))
+        .collect();
     for (i, v) in verbs::VERBS.iter().enumerate() {
         let (at, from) = verbs::spot(i, &balls);
         let (x, y) = at.map_or(me, |p| (p.0 * BALL_R, p.1 * BALL_R));
@@ -514,7 +536,11 @@ impl Scene {
     /// flies, what it hit after that; the shooter all the time for a turn about its own side.
     fn focus(&self, b: f64, look: Option<Look>) -> (f64, f64) {
         let (m, turn) = (self.pic.record(), self.turn());
-        let me = turn.ball.map_or(PAGE, |i| (m.balls[i].x, m.balls[i].y));
+        let place = |i: usize, t: f64| {
+            let [x, y] = m.place(i, t);
+            (x, y)
+        };
+        let me = turn.ball.map_or(PAGE, |i| place(i, turn.t_one));
         match look {
             Some(Look::Me) => return me,
             Some(Look::At(x, y)) => return (x, y),
@@ -523,7 +549,7 @@ impl Scene {
         }
         let landed = (turn.hits.iter().rev())
             .find(|h| h.from_turn == turn.n && h.t <= self.time(b.max(0.0)) + 1e-6)
-            .map(|h| (m.balls[h.ball].x, m.balls[h.ball].y))
+            .map(|h| place(h.ball, h.t))
             // (stopped by a note: there)
             .or_else(|| shot_head(m, turn, turn.t_one).map(|p| (p[0], p[1])))
             .or(turn.aim.as_ref().map(|a| (a.x, a.y)))

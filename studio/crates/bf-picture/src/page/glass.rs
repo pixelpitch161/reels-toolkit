@@ -25,7 +25,7 @@ pub(crate) const NOMINAL: f64 = 26.0;
 /// gets down on the right.
 const EMPTY: V3 = [226.0, 222.0, 226.0];
 const EMPTY_SHADE: f64 = 0.26;
-/// The slice of drink a blow just took, on the glass and on the mat's band: cream, the one pale thing in the glass.
+/// The slice of drink a blow just took, on the glass and in the mat's gauge: cream, the one pale thing in the glass.
 pub(crate) const LOST: V3 = [255.0, 246.0, 226.0];
 /// How wide the side's coloured rim is (pixels at [`NOMINAL`]), and as a blow whitens it.
 const RIM: (f64, f64) = (2.6, 3.4);
@@ -261,7 +261,7 @@ pub(crate) struct Glass<'a> {
     pub t: f64,
 }
 
-/// How a faded thing looks: a weakened ball's drink and band, a popped one's band.
+/// How a faded thing looks: a weakened ball's drink and gauge, a popped one's mat.
 pub(crate) const FADED: V3 = [140.0, 134.0, 140.0];
 /// The ice over a frozen drink.
 const ICE: V3 = [206.0, 236.0, 255.0];

@@ -117,6 +117,9 @@ const BLINKS: (f64, f64) = (0.62, 0.0834);
 /// The note that joins a chord on a ball: how much later each of its rings starts, how long it runs and how far, and how
 /// long the ball trembles and how far (seconds, balls).
 const CHORD: (f64, f64, f64, f64, f64) = (0.06, 0.34, 2.5, 0.20, 0.09);
+/// How far out its first ring stands on the very frame of the note, balls: clear of the glass, or the ball hides half of
+/// it.
+const RINGS_FROM: f64 = 1.2;
 /// The frame of ink behind a special's star and behind the last pop's: how long, seconds; and for each how far out, in
 /// pixels of the screen, and how many rays. It goes by the screen, not by the ball: however near the camera is, the
 /// whole picture darkens by less than what would be a flash (8 levels, the last pop's 18).
@@ -166,7 +169,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     let free = b.now - b.held;
     if let HitKind::Chord(notes) = b.kind {
         chord(fx, b, notes, hit, &heat);
-        if b.popped || b.shell {
+        if b.bursts() {
             rings(fx, s, b, k, &heat, free);
             burst_open(fx, b, free, seed);
         }
@@ -174,7 +177,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
     // (what comes later in the bar has no standstill: its star starts on its second drawing)
     let t = if b.held > 0.0 { b.now } else { b.now + burst::DRAWN[0] };
-    let bursts = b.popped || b.shell;
+    let bursts = b.bursts();
     let plain = match (bursts, b.last) {
         (true, true) => POPS.1,
         (true, false) => POPS.0,
@@ -266,7 +269,7 @@ pub(crate) fn ring_reach(size: Size, bursts: bool, last: bool) -> f64 {
 /// paper shivers under it.
 fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let own = heats(b.glass);
-    let bursts = b.popped || b.shell;
+    let bursts = b.bursts();
     let reach = ring_reach(b.size, bursts, b.last);
     let (runs, reach, wide, heat, inner) = match (bursts, b.last) {
         (true, true) => (RUNS.2, reach, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
@@ -343,7 +346,8 @@ fn chord(fx: &mut Fx, b: &Blow, notes: u8, hit: &Hit, heat: &[V3; 3]) {
             let u = (b.now - late * f64::from(i)) / runs;
             if (0.0..1.0).contains(&u) {
                 let w = (1.2 + 4.0 * (1.0 - u)) / 26.0;
-                fx.wave(b.at, 1.0 + (far - 1.0) * eo(u), w, heat, 1.0 - 0.9 * ss(0.55, 1.0, u));
+                let r = RINGS_FROM + (far - RINGS_FROM) * eo(u);
+                fx.wave(b.at, r, w, heat, 1.0 - 0.9 * ss(0.55, 1.0, u));
             }
         }
         let glow = 0.7 * TINT.0 * hit.light.min(1.4) * (1.0 - ss(TINT.1, TINT.2, b.now));
@@ -615,7 +619,7 @@ pub fn jolt(b: &Blow, k: f64) -> Pose {
     let k = k.max(0.0);
     if b.now < b.held {
         let odd = if frame % 2 == 1 { 1.0 } else { -1.0 };
-        let bursts = b.popped || b.shell;
+        let bursts = b.bursts();
         let shiver = TREMBLE[frame] * k.min(1.2) * if bursts { 1.25 } else { 1.0 };
         // (a glass about to burst stays white to the end of it)
         let white = if bursts { [1.0, 0.75, 0.75, 0.90][frame] } else { white };

@@ -3,16 +3,19 @@
 //! Layout, inside the drawer's body (810 wide): a header 52 tall, padded 16 at the sides ("Requests", "Updated
 //! {time ago}", Refresh at the right), the problem line under it when the last fetch failed, then the search field
 //! ("Search requests") and the four filter chips with their counts, then the rows in a scroll area. A row is 46
-//! tall: the pair as fighter bars and names, New or Rematch, Made when a video of it waits to be ticked, and at the
-//! right "{n} asked · last {date}"; under it the health line. A request naming two teams or three or more fighters
-//! (Task 23a) shows its fight as written in place of the pair. The open row grows to show each ask as "@handle (YT):
-//! words" with the pick, the rematch line (for a Stage Dive request that cannot start, why), and "Make this video"
-//! with its Enter cap.
+//! tall: the pair as fighter bars and names, the game it asks for ("Bar Fight", "Stage Dive"; nothing for boxing), New
+//! or Rematch, Made when a video of it waits to be ticked, and at the right "{n} asked · last {date}"; under it the
+//! health line in that game. A request naming two teams or three or more fighters (Task 23a) shows its fight as written in
+//! place of the pair. The open row grows to show each ask as "@handle (YT): words" with the pick, the rematch line (for a
+//! Stage Dive request that cannot start, why), and its buttons: the game it asks for ("Make this Bar Fight", "Make this
+//! fight") with the Enter cap, and the others beside it ("Make it Boxing", "Make it a Bar Fight"), which a request for
+//! teams, a Free For All or a stage has not. A game without moves for the pair is off, and says who is left out.
 //!
-//! The drawer pushes `RequestSearch`, `FilterRequests`, `SelectRequest`, `RefreshRequests` and `StartRequest` (the
-//! button). Enter is the desk's key (`desk::keys`). A row is also a drag source: dropped on the desk
-//! ([`take_dropped_request`]) it starts.
+//! The drawer pushes `RequestSearch`, `FilterRequests`, `SelectRequest`, `RefreshRequests`, `StartRequest` (the first
+//! button) and `StartRequestIn` (the other). Enter is the desk's key (`desk::keys`). A row is also a drag source:
+//! dropped on the desk ([`take_dropped_request`]) it starts.
 
+use bf_core::fightfile::Game;
 use chrono::{Datelike, NaiveDate};
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
@@ -20,9 +23,10 @@ use egui::{
     Ui, UiBuilder, vec2,
 };
 
+use crate::model::draft::{GAMES, game_name};
 use crate::model::health::line;
 use crate::model::requests::{
-    AskedKind, Pair, RequestKind, RequestRow, RequestState, can_start, dive_refusal, split_fight, state_of,
+    AskedKind, Pair, RequestKind, RequestRow, RequestState, dive_refusal, split_fight, state_of,
 };
 use crate::state::requests::{RequestFilter, ago};
 use crate::state::{Action, ViewModel};
@@ -37,8 +41,6 @@ use crate::wording;
 /// The search field's accessible name, and its hint.
 pub const SEARCH: &str = "Search requests";
 pub const SEARCH_HINT: &str = "Find a fighter or @handle";
-/// The open row's button.
-pub const MAKE: &str = "Make this video";
 /// Why a request whose fighters are not both in the app cannot be made.
 pub const CANT_START: &str = "Not both fighters are in the app yet.";
 
@@ -73,10 +75,28 @@ pub(crate) fn now(ctx: &Context) -> u64 {
         .unwrap_or_else(|| crate::state::requests::Clock::system().now())
 }
 
+/// The open row's first button: the video in the game the request asks for.
+pub fn make_words(game: Game) -> &'static str {
+    match game {
+        Game::Boxing => "Make this fight",
+        Game::BarFight => "Make this Bar Fight",
+        Game::StageDive => "Make this Stage Dive",
+    }
+}
+
+/// The button beside it, and the way out of a game the pair has no moves for: the same two fighters in another game.
+pub fn make_it_words(game: Game) -> &'static str {
+    match game {
+        Game::Boxing => "Make it Boxing",
+        Game::BarFight => "Make it a Bar Fight",
+        Game::StageDive => "Make it a Stage Dive",
+    }
+}
+
 /// The filter chips' words.
 fn filter_words(filter: RequestFilter) -> &'static str {
     match filter {
-        RequestFilter::CanMake => "Can make",
+        RequestFilter::CanMake => "In the app",
         RequestFilter::NotInApp => "Not in the app yet",
         RequestFilter::OtherIdeas => "Other ideas",
         RequestFilter::Done => "Done",
@@ -128,13 +148,19 @@ fn sides(vm: &ViewModel, row: &RequestRow) -> Option<[(String, [u8; 3]); 2]> {
     }
 }
 
-/// The health line of a row ("Fair · Flute 47% / Tuba 53%").
+/// The health line of a row ("Fair · Flute 47% / Tuba 53%"), which names a Bar Fight ("Bar Fight: Fair · Trumpet 50% /
+/// Tuba 50%"): the same two can be fair in one game and not in the other.
 fn health_words(vm: &ViewModel, row: &RequestRow) -> String {
     let names = sides(vm, row).map_or_else(|| [String::new(), String::new()], |s| s.map(|(n, _)| n));
-    line(&vm.health_of(row), [&names[0], &names[1]])
+    let words = line(&vm.health_of(row), [&names[0], &names[1]]);
+    match row.asked_game() {
+        Game::Boxing => words,
+        game => format!("{}: {words}", game_name(game)),
+    }
 }
 
-/// How the last video of the row's pair ended, from the history: "Last time: Tuba won, seed 890." `None` when the
+/// How the last video of the row's pair ended, from the history: "Last time: Tuba won, seed 890.", which names a game that
+/// was not boxing, and a Bar Fight's side as the team it is: "Last time, Bar Fight: Tubas won, seed 1966." `None` when the
 /// pair was never made.
 fn last_time(vm: &ViewModel, row: &RequestRow) -> Option<String> {
     let Pair::Fighters(pair) = &row.pair else {
@@ -147,9 +173,13 @@ fn last_time(vm: &ViewModel, row: &RequestRow) -> Option<String> {
         .into_iter()
         .find(|f| &f.fighters == pair || f.fighters == flipped)?;
     let seed = last.seed.map(|s| format!(", seed {s}")).unwrap_or_default();
+    let when = match last.game() {
+        Game::Boxing => "Last time".to_string(),
+        game => format!("Last time, {}", game_name(game)),
+    };
     Some(match &last.winner {
-        Some(w) => format!("Last time: {} won{seed}.", shown(vm, w)),
-        None => format!("Last time: no winner known{seed}."),
+        Some(w) => format!("{when}: {} won{seed}.", wording::team(&shown(vm, w), last.balls())),
+        None => format!("{when}: no winner known{seed}."),
     })
 }
 
@@ -401,6 +431,10 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
                 }
             }
             ui.add_space(4.0);
+            match row.asked_game() {
+                Game::Boxing => {}
+                game => tag(ui, game_name(game)),
+            }
             match row.kind {
                 RequestKind::Rematch => tag(ui, "Rematch"),
                 RequestKind::New => tag(ui, "New"),
@@ -417,7 +451,7 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
     plain(ui, RichText::new(health_words(vm, row)).font(small()).color(MUTED));
 }
 
-/// The open row's asks, rematch line and "Make this video".
+/// The open row's asks, rematch line and buttons.
 fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut Vec<Action>) {
     ui.style_mut().interaction.selectable_labels = false;
     ui.spacing_mut().item_spacing = vec2(GAP, 6.0);
@@ -434,22 +468,56 @@ fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut 
         vec2(w, crate::theme::CONTROL_H),
         Layout::left_to_right(Align::Center),
         |ui| {
-            let refusal = dive_refusal(row, vm.roster.as_ref());
-            if let Some(words) = refusal.clone().or_else(|| last_time(vm, row)) {
-                plain(ui, RichText::new(words).font(small()).color(MUTED));
-            }
+            // the buttons first, from the right, and the words in the room they leave
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                key_cap(ui, "Enter");
-                if can_start(row, vm.roster.as_ref()) {
-                    if buttons::boxed(ui, MAKE).clicked() {
-                        out.push(Action::StartRequest(i));
-                    }
-                } else {
-                    buttons::disabled(ui, MAKE, refusal.as_deref().unwrap_or(CANT_START));
+                make_buttons(ui, vm, row, i, out);
+                let words = dive_refusal(row, vm.roster.as_ref()).or_else(|| last_time(vm, row));
+                if let Some(words) = words {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        plain(ui, RichText::new(words).font(small()).color(MUTED));
+                    });
                 }
             });
         },
     );
+}
+
+/// The open row's buttons, from the right: the pair in the other games, flat, then the Enter cap and the filled one, the
+/// game it asks for. One that cannot be made is off and says why: the pair is not in the app, or who has no moves in it. A
+/// request for teams, a Free For All or a stage has the filled one alone, off with what is wrong with it.
+fn make_buttons(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut Vec<Action>) {
+    let asked = row.asked_game();
+    let pair = match &row.pair {
+        Pair::Fighters(pair) if pair[0] != pair[1] => Some(pair),
+        _ => None,
+    };
+    let plain_pair = row.extra.is_none();
+    if let Some(pair) = pair.filter(|_| plain_pair) {
+        for game in GAMES.into_iter().filter(|&game| game != asked) {
+            match vm.left_out(pair, game) {
+                Some(why) => {
+                    buttons::disabled(ui, make_it_words(game), &why);
+                }
+                None if buttons::flat(ui, make_it_words(game)).clicked() => {
+                    out.push(Action::StartRequestIn(i, game));
+                }
+                None => {}
+            }
+        }
+    }
+    key_cap(ui, "Enter");
+    let why = match pair {
+        None => Some(CANT_START.to_string()),
+        Some(pair) if plain_pair => vm.left_out(pair, asked),
+        Some(_) => dive_refusal(row, vm.roster.as_ref()),
+    };
+    match why {
+        Some(why) => {
+            buttons::disabled(ui, make_words(asked), &why);
+        }
+        None if buttons::primary(ui, make_words(asked)).clicked() => out.push(Action::StartRequest(i)),
+        None => {}
+    }
 }
 
 /// Takes a request row dropped inside `rect` (the recipe column): pushes `StartRequest` for it. While a row is

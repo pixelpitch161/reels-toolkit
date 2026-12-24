@@ -1,11 +1,14 @@
 //! The mats the balls stand on (the better version, r02 3.3): a square cream card a ball, laid on the page a little
-//! crooked. Round its edge runs a band in the side's colour that is the measure of the ball's HP: full it goes all the
-//! way round, clockwise from the middle of the top edge, and it runs down with the drink; what is lost stays dark, what
-//! a blow just took is cream for a moment. So a quarter of the band is one edge of the square, and anybody reads it off.
+//! crooked, framed in its side's colour. On its foot hangs the ball's gauge, a glass tube lying in ink: full it reaches from
+//! edge to edge in the side's colour, it runs dry from the right with the drink, what a blow just took is cream for a moment,
+//! and in its last quarter it turns red. So who is nearly gone is read at a glance, as over the heads of Stage Dive's fighters
+//! (the band round the card said it before, and nobody saw it: a cream band on a cream card).
 //!
 //! A mat covers what is printed under it. It lies in the balls' shadows and in the strikes' light as the paper does, but
-//! the lamp's pool does not touch it: a band reads as well outside the pool as in it. It stays where it is, whatever
-//! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now.
+//! the lamp's pool does not touch it: a gauge reads as well outside the pool as in it. It stays where it is, whatever
+//! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now; a moment
+//! later it sinks into the dark, loses its gauge and shrinks, for a cream card would draw the eye from those who still play.
+//! Only a blow that knocks its ball to another place takes it along ([`turned`]).
 
 use bf_core::dmath;
 
@@ -13,7 +16,7 @@ use super::Draw;
 use super::balls::drawn_r;
 use super::glass::{FADED, LOST, NOMINAL};
 use super::lit::{World, glass_lamp};
-use super::strike::geom::len;
+use super::strike::geom::{TAU, len};
 use super::strike::{INK, WHITE, mix};
 use crate::camera::V3;
 use crate::config::{H, W, ss};
@@ -21,14 +24,13 @@ use crate::img::Rgb8;
 
 /// Half a mat's side in balls (1 is the radius a ball is drawn with), and how far its corners reach.
 pub(crate) const HALF: f64 = 1.346;
-/// How round its corners are and how wide its band is, shares of half its side; how much of the band is its bright
+/// How round its corners are and how wide its frame is, shares of half its side; how much of the frame is its bright
 /// outer edge.
 const ROUND: f64 = 0.24;
 const BAND: f64 = 0.142;
 const EDGE: f64 = 0.38;
-/// The card, and the band where the ball lost it: that much of the side's colour.
+/// The card.
 const CARD: V3 = [244.0, 234.0, 212.0];
-const SPENT: f64 = 0.40;
 /// The most a mat is turned, radians.
 const CROOKED: f64 = 0.17;
 /// The mat's shadow on the paper: how far it falls (pixels at [`NOMINAL`]), how soft it is and how dark.
@@ -36,10 +38,25 @@ const SHADOW: ((f64, f64), f64, f64) = ((2.0, 3.0), 2.4, 0.42);
 /// The ball's shadow on its mat: how far it lies from under the ball, how much farther a ball lifted by its radius has
 /// it, how soft it is and how dark.
 const UNDER: (f64, f64, f64, f64) = (0.13, 0.85, 0.09, 0.46);
-/// How wide a notch in the band is, a share of the mat's half side.
+/// How wide a notch in the gauge is, a share of the mat's half side.
 const NOTCH: f64 = 0.075;
-/// How many dashes the band of side B has where the two sides look alike.
+/// How many dashes the frame of side B has where the two sides look alike.
 const DASHES: f64 = 24.0;
+/// The gauge on the mat's foot: half its width, a share of the mat's half side; how high it is, balls, but so many pixels
+/// at the least.
+const GAUGE: (f64, f64, f64) = (0.96, 0.42, 8.0);
+/// The ink round what it shows, a share of its height.
+const FRAMED: f64 = 0.17;
+/// The gauge's empty slot, and what is left of a ball that is nearly gone.
+const EMPTY: V3 = [34.0, 24.0, 42.0];
+const RED_HOT: V3 = [255.0, 58.0, 40.0];
+/// From which share of its HP down a ball is nearly gone.
+const NEARLY: f64 = 0.25;
+
+/// How far the gauge stands out of the mat's foot of a ball drawn `r` pixels round, pixels.
+pub(crate) fn foot(r: f64) -> f64 {
+    (GAUGE.1 * r).max(GAUGE.2)
+}
 
 /// The rest sign on the mat of a ball that is gone: its line, pixels at [`NOMINAL`] from the mat's middle, and half as
 /// wide as it is drawn.
@@ -52,24 +69,29 @@ const REST: [(f64, f64); 6] = [
     (3.0, 23.0),
 ];
 const STROKE: f64 = 3.4;
+/// The card of a ball that is gone and the sign on it, once they have sunk into the dark.
+const SUNK: [V3; 2] = [[70.0, 60.0, 66.0], [146.0, 132.0, 122.0]];
 
-/// What a mat's band shows.
+/// How much smaller such a card is then: who is out leaves the page to those who still play.
+const SHRINKS: f64 = 0.30;
+
+/// What a mat's gauge and its frame show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Band {
     /// How much of its HP the ball has, 0 to 1, and how much it had: the piece between is just lost, and cream.
     pub level: f64,
     pub old: f64,
-    /// How white the band is: it calls the ball that shoots, and the one that is nearly out.
+    /// How white both are: they call the ball that shoots, and the one that is nearly out.
     pub lit: f64,
-    /// How much colour it has lost, 0 to 1.
+    /// How much colour they have lost, 0 to 1.
     pub faded: f64,
-    /// How far it has turned to the winners' gold, 0 to 1.
+    /// How far they have turned to the winners' gold, 0 to 1.
     pub gold: f64,
-    /// The piece the shot in the air will take for sure, and what it may take besides, shares of the band.
+    /// The piece the shot in the air will take for sure, and what it may take besides, shares of the gauge.
     pub taken: f64,
     pub maybe: f64,
-    /// How many glasses the ball's HP are in: a notch cuts the band where one is empty and the next begins.
-    pub glasses: usize,
+    /// Where each of the ball's glasses but the last is empty, shares of the gauge: a notch cuts it there.
+    pub ends: &'static [f64],
 }
 
 /// A mat on the page.
@@ -78,12 +100,13 @@ pub(crate) struct Mat {
     /// Its middle, a page point, and how far it is turned, radians.
     pub at: (f64, f64),
     pub turn: f64,
-    /// Its side's colour, and whether its band is dashed with it (where the two sides look alike).
+    /// Its side's colour, and whether its frame is dashed with it (where the two sides look alike).
     pub col: V3,
     pub dashed: bool,
     pub band: Band,
-    /// How big the rest sign on it is, 0 (none) to 1.
+    /// How big the rest sign on it is, 0 (none) to 1, and how far it has sunk into the dark, 0 to 1.
     pub rest: f64,
+    pub sunk: f64,
 }
 
 /// How far the mat of the ball `ball` is turned, its own way in the match of the seed `seed`.
@@ -91,7 +114,14 @@ pub(crate) fn crooked(seed: u64, ball: usize) -> f64 {
     (super::strike::geom::rnd(seed ^ 0x6D61_7473, ball as u64) - 0.5) * 2.0 * CROOKED
 }
 
-/// The winners' gold on a band.
+/// How far the mat of the ball `ball` is turned in the frame `d`, which the video has at its time `now`: one that is knocked
+/// over the page turns round once on its way.
+pub(crate) fn turned(d: &Draw, ball: usize, now: f64) -> f64 {
+    let spun = (d.pic.scene.lives.slid(ball, now)).map_or(0.0, |s| s.side() * TAU * s.gone(now));
+    crooked(d.m().seed, ball) + spun
+}
+
+/// The winners' gold on a mat.
 pub(crate) const GOLD: V3 = [246.0, 184.0, 44.0];
 
 /// Where a point lies on a mat: `off` pixels out of its edge (below 0 inside) and which share of the way round it, 0 to
@@ -125,7 +155,8 @@ fn spot((x, y): (f64, f64), c: (f64, f64), s: f64, (cos, sin): (f64, f64)) -> Sp
 pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat]) {
     let r = drawn_r(d.z());
     let (s, px) = (HALF * r, (r / NOMINAL).max(0.8));
-    let reach = 1.42 * s + 4.0 * px;
+    let gauge = GAUGE.0 * s;
+    let reach = 1.42 * s + foot(r) + 4.0 * px;
     let around = |mat: &Mat| {
         let c = d.at(mat.at.0, mat.at.1);
         let (xa, ya) = ((c.0 - reach).floor().max(0.0), (c.1 - reach).floor().max(0.0));
@@ -133,15 +164,25 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let turned = (dmath::cos(mat.turn), dmath::sin(mat.turn));
         (xb > xa && yb > ya).then_some((c, turned, xa as usize..xb as usize, ya as usize..yb as usize))
     };
+    // (one whose ball is gone shrinks as it sinks into the dark, and its gauge is drawn in under it)
+    let sizes = |mat: &Mat| {
+        let tall = foot(r) * (1.0 - ss(0.0, 0.8, mat.sunk));
+        ([s, r, gauge].map(|v| v * (1.0 - SHRINKS * mat.sunk)), tall)
+    };
     let ((ox, oy), soft, dark) = SHADOW;
     for mat in mats {
         let Some((c, turned, xs, ys)) = around(mat) else {
             continue;
         };
+        let ([s, _, gauge], tall) = sizes(mat);
         for y in ys {
             for x in xs.clone() {
                 let at = (x as f64 + 0.5 - ox * px, y as f64 + 0.5 - oy * px);
-                let k = dark * ss(soft * px, -soft * px, spot(at, c, s, turned).off);
+                let mut off = spot(at, c, s, turned).off;
+                if tall > 1.0 {
+                    off = off.min(plate(at, c, (s, gauge, tall), turned).0);
+                }
+                let k = dark * ss(soft * px, -soft * px, off);
                 if k > 0.0 {
                     for o in paper.px_mut(x, y) {
                         *o = (f64::from(*o) * (1.0 - k)).round() as u8;
@@ -154,55 +195,118 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let Some((c, turned, xs, ys)) = around(mat) else {
             continue;
         };
+        let ([s, r, gauge], tall) = sizes(mat);
         let b = &mat.band;
         let col = mix(mix(mat.col, FADED, 0.7 * b.faded), GOLD, b.gold);
         let full = mix(col, WHITE, b.lit);
         let wide = (BAND * s).max(2.6);
         let line = mix(col, INK, 0.55);
+        let (card, sign) = (mix(CARD, SUNK[0], mat.sunk), mix(INK, SUNK[1], mat.sunk));
         let rest = REST.map(|(x, y)| (c.0 + x * mat.rest * r / NOMINAL, c.1 + y * mat.rest * r / NOMINAL));
-        // (the way round is eight half sides long)
-        let notched = |u: f64| (1..b.glasses).any(|i| (u - i as f64 / b.glasses as f64).abs() * 8.0 < 0.5 * NOTCH);
         let written = |x: f64, y: f64| mat.rest > 0.0 && near(&rest, (x, y)) < STROKE * mat.rest * r / NOMINAL;
+        let line_w = px.max(1.0);
         for y in ys {
             for x in xs.clone() {
-                let at = spot((x as f64 + 0.5, y as f64 + 0.5), c, s, turned);
-                if at.off > px.max(1.0) {
+                let p = (x as f64 + 0.5, y as f64 + 0.5);
+                let at = spot(p, c, s, turned);
+                if at.off > 0.0 {
+                    // outside the card: its line, or the gauge that hangs on its foot
+                    let (off, along, down) = plate(p, c, (s, gauge, tall), turned);
+                    if off <= line_w && tall > 1.0 {
+                        covers[y * W + x] = true;
+                        let ink = (FRAMED * tall).max(1.4);
+                        let c = if off > 0.6 - ink || at.off <= line_w.max(ink) {
+                            INK
+                        } else {
+                            b.gauge(along, down / tall, (8.0 * s) / (2.0 * gauge), col)
+                        };
+                        for (o, c) in paper.px_mut(x, y).iter_mut().zip(c) {
+                            *o = c.round().clamp(0.0, 255.0) as u8;
+                        }
+                        continue;
+                    }
+                }
+                if at.off > line_w {
                     continue;
                 }
                 covers[y * W + x] = true;
-                let c = if at.off > 0.0 || at.off > -wide && notched(at.round) {
+                let c = if at.off > 0.0 {
                     INK
                 } else if at.off > -wide {
                     let u = at.round;
                     let bright = at.off > -wide * EDGE;
                     let dash = mat.dashed && (u * DASHES).fract() < 0.5;
-                    let own = match (dash, bright) {
+                    match (dash, bright) {
                         (true, _) => WHITE,
                         (_, true) => mix(full, WHITE, 0.42),
                         _ => full,
-                    };
-                    if u < b.level - b.taken - b.maybe {
-                        own
-                    } else if u < b.level - b.taken {
-                        LOST
-                    } else if u < b.level {
-                        mix(col, WHITE, 0.55)
-                    } else if u < b.old {
-                        LOST
-                    } else {
-                        col.map(|c| c * SPENT)
                     }
-                } else if at.off > -wide - px.max(1.0) {
+                } else if at.off > -wide - line_w {
                     line
-                } else if written(x as f64 + 0.5, y as f64 + 0.5) {
-                    INK
+                } else if written(p.0, p.1) {
+                    sign
                 } else {
-                    CARD
+                    card
                 };
                 for (o, c) in paper.px_mut(x, y).iter_mut().zip(c) {
                     *o = c.round().clamp(0.0, 255.0) as u8;
                 }
             }
+        }
+    }
+}
+
+/// Where the point (`x`, `y`) of the screen lies on the gauge of the mat of half side `s` pixels at `c`, half as wide as
+/// `half` and `tall` high, `cos` and `sin` the mat's turn: how far out of the gauge's edge (below 0 inside), which share of the
+/// way along it, 0 to 1 from the left, and how far down it, pixels.
+fn plate(
+    (x, y): (f64, f64),
+    c: (f64, f64),
+    (s, half, tall): (f64, f64, f64),
+    (cos, sin): (f64, f64),
+) -> (f64, f64, f64) {
+    let (dx, dy) = (x - c.0, y - c.1);
+    let (a, b) = (dx * cos + dy * sin, dy * cos - dx * sin);
+    let down = b - s;
+    // (it is square at the top, where the mat covers it, and a little round at the foot)
+    let corner = 0.28 * tall;
+    let (qx, qy) = (a.abs() - (half - corner), down - (tall - corner));
+    let off = len(qx.max(0.0), qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
+    (off.max(-down), (a / half + 1.0) / 2.0, down)
+}
+
+impl Band {
+    /// The colour of the gauge `along` (0 to 1) it and `down` (0 to 1) its height, on the mat of a ball of the colour `col`;
+    /// the gauge is one `wide`th of the way round the mat long.
+    fn gauge(&self, along: f64, down: f64, wide: f64, col: V3) -> V3 {
+        if self
+            .ends
+            .iter()
+            .any(|end| (along - end).abs() * 8.0 < 0.5 * NOTCH * wide)
+        {
+            return INK;
+        }
+        let hot = self.level <= NEARLY && self.gold <= 0.0;
+        let own = if hot { RED_HOT } else { mix(col, WHITE, 0.24) };
+        let own = mix(own, WHITE, 0.6 * self.lit);
+        let c = if along < self.level - self.taken - self.maybe {
+            own
+        } else if along < self.level - self.taken {
+            mix(own, WHITE, 0.45)
+        } else if along < self.level {
+            mix(own, WHITE, 0.75)
+        } else if along < self.old {
+            return LOST;
+        } else {
+            return if down < 0.36 { EMPTY.map(|c| 0.6 * c) } else { EMPTY };
+        };
+        // (glossy: light along its upper edge, a shade darker at its foot)
+        if down < 0.36 {
+            mix(c, WHITE, 0.55)
+        } else if down > 0.68 {
+            c.map(|c| 0.80 * c)
+        } else {
+            c
         }
     }
 }
@@ -248,9 +352,10 @@ pub(crate) fn lit(w: &World, x: f64, y: f64, alb: V3) -> V3 {
 mod tests {
     use super::*;
 
-    /// The band is read clockwise from the middle of the top edge: a quarter of it ends in the middle of the right one.
+    /// The frame's dashes are counted clockwise from the middle of the top edge: a quarter of it ends in the middle of the
+    /// right one.
     #[test]
-    fn the_band_runs_clockwise_from_the_top() {
+    fn the_frame_is_counted_clockwise_from_the_top() {
         let at = |x: f64, y: f64| spot((x, y), (0.0, 0.0), 10.0, (1.0, 0.0)).round;
         assert!(at(0.01, -9.0) < 0.01);
         assert!((at(9.0, 0.0) - 0.25).abs() < 1e-9);

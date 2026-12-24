@@ -155,6 +155,13 @@ impl PictureCtx {
     pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
         let (xs, ys) = pixels();
         let (gx, gz, dd) = cam.ground_hit(xs, ys, FLOOR_Y);
+        if self.own_hall() {
+            // the hall is laid over the floor: only how far away it is counts
+            for (d, v) in depth.data.iter_mut().zip(&dd) {
+                *d = *v as f32;
+            }
+            return;
+        }
         for i in 0..W * H {
             let (x, z) = (gx[i], gz[i]);
             let rr = np::hypot(x, z);
@@ -210,6 +217,12 @@ impl PictureCtx {
         } else {
             [0.0; 3]
         };
+        if let Some(e) = &self.entrance {
+            return e.post(fr, cam, corner, shift);
+        }
+        if let Some(r) = &self.remaster {
+            return r.post(fr, cam, corner, shift);
+        }
         for f in &self.scene.posts[corner] {
             let ctr = v3::mean(&f.q);
             if v3::dot(f.n, v3::sub(cam.pos, ctr)) > 0.0 {
@@ -287,7 +300,11 @@ impl PictureCtx {
                     ]
                 })
                 .collect();
-            if !self.looks.iter().any(|l| l.shadeless(self, k, st)) {
+            if !self
+                .looks
+                .iter()
+                .any(|l| l.shadeless(self, k, st) || l.shadow_off(self, k, f.t))
+            {
                 polys.push(proj_point(&circ, spot, 0.93));
             }
             polys.extend(self.looks[k].shadows(self, st, spot));
@@ -343,9 +360,11 @@ impl PictureCtx {
             ys: &ys,
             xs: &xs,
         };
-        let mut alb: Vec<V3> = match &self.venue {
-            Some(v) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
-            None => (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect(),
+        let mut alb: Vec<V3> = match (&self.entrance, &self.remaster, &self.venue) {
+            (Some(e), ..) => (0..n).map(|j| e.canvas(sxp[j], szp[j])).collect(),
+            (_, Some(r), _) => (0..n).map(|j| r.canvas(sxp[j], szp[j])).collect(),
+            (.., Some(v)) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
+            _ => (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect(),
         };
         // (an arena) the floor the effects were made on, for their light: see `venue_fx` below
         let mut alb_fx: Option<Vec<V3>> = fx.as_ref().map(|_| (0..n).map(|j| fx_albedo(sxp[j], szp[j])).collect());

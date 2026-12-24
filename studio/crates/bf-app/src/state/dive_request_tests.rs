@@ -1,6 +1,6 @@
 //! State tests of requests that ask for a Stage Dive: two teams, three or more fighters, "free for all" or a stage.
 //! Starting one sets the desk to Stage Dive with the kind, the fighters and the stage it names; one that cannot start says
-//! why and starts nothing; a plain pair's request starts as ever in every game.
+//! why and starts nothing; a plain pair's request starts in the game it asks for, or in the one picked for it.
 
 #[allow(unused_imports)]
 use super::tests::*;
@@ -182,17 +182,19 @@ fn autopilot_leaves_stage_dive_requests_out() {
     assert_eq!(fights, ["Flute vs Tuba"]);
 }
 
+/// A plain pair starts in the game it asks for (boxing here), whatever the desk's, and in any game its other buttons give.
 #[test]
-fn a_plain_pair_request_starts_as_today_in_every_game() {
+fn a_plain_pair_request_starts_in_the_game_picked_for_it() {
     for game in [Game::Boxing, Game::BarFight, Game::StageDive] {
         let mut s = listing();
-        s.dispatch(Action::SetGame(game));
         let i = row_index(&s, "Flute vs Tuba");
         let mut want = s.request_draft(&pair_of("FLUTE", "TUBA"), game);
         want.request = crate::state::requests::request_of(&s.vm.requests.rows[i]);
-        s.dispatch(Action::StartRequest(i));
+        s.dispatch(Action::StartRequestIn(i, game));
         assert_eq!(s.vm.draft, want, "{game:?}");
         assert_eq!(s.vm.draft.game, game);
+        s.dispatch(Action::StartRequest(i));
+        assert_eq!(s.vm.draft.game, Game::Boxing, "from {game:?}");
     }
     // On a Stage Dive desk its kind, its number and its stage stay; whoever fought beside the old pair goes.
     let mut s = listing();
@@ -201,7 +203,7 @@ fn a_plain_pair_request_starts_as_today_in_every_game() {
     s.vm.draft.dive.players = 5;
     s.vm.draft.dive.others = names(&["TUBA", "CELLO", "OBOE"]);
     s.vm.draft.dive.stage = StageChoice::of_key("pit");
-    s.dispatch(Action::StartRequest(row_index(&s, "Flute vs Tuba")));
+    s.dispatch(Action::StartRequestIn(row_index(&s, "Flute vs Tuba"), Game::StageDive));
     let d = &s.vm.draft;
     assert_eq!(d.fighters, pair_of("FLUTE", "TUBA"));
     assert_eq!(
@@ -228,7 +230,7 @@ fn next_request_takes_stage_dive_requests_only_on_a_stage_dive_desk() {
             "To post says so too: {game:?}"
         );
         s.dispatch(Action::NextRequest);
-        assert_eq!(s.vm.draft.game, game);
+        assert_eq!(s.vm.draft.game, Game::Boxing, "the game it asks for");
         assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"), "{game:?}");
     }
     let mut s = listing();
@@ -284,7 +286,8 @@ fn a_plain_pair_with_no_stage_dive_row_is_answered_in_words() {
     s.apply(Event::Roster(roster));
     s.dispatch(Action::SetGame(Game::StageDive));
     s.vm.draft.dive.kind = Kind::Duel;
-    s.dispatch(Action::StartRequest(row_index(&s, "Oboe vs Target Dummy")));
+    let i = row_index(&s, "Oboe vs Target Dummy");
+    s.dispatch(Action::StartRequestIn(i, Game::StageDive));
     assert_eq!(s.vm.draft.game, Game::StageDive);
     assert_eq!(s.vm.draft.fighters, pair_of("OBOE", "TARGET DUMMY"));
     let Event::FightInfo { problem, .. } = crate::engine::content::describe(s.generation, &s.vm.draft) else {
@@ -418,7 +421,8 @@ fn a_pairs_request_is_not_started_from_its_boxing_check() {
     let (mut s, _) = checking_with(crate::seam::sample::roster());
     answer_all(&mut s, horn_trombone(), |pair| health_answer(pair, 0.5, 0.06));
     s.dispatch(Action::SetGame(Game::StageDive));
-    let mut fx = s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
+    let i = row_index(&s, "French Horn vs Trombone");
+    let mut fx = s.dispatch(Action::StartRequestIn(i, Game::StageDive));
     fx.extend(described(&mut s));
     assert_eq!(s.vm.draft.fighters, horn_trombone());
     assert_eq!(s.vm.draft.handicap, [1.0, 1.0], "a Stage Dive has no handicap");

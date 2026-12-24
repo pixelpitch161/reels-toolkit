@@ -1,6 +1,6 @@
 //! The drink a blow knocks out of a glass (the better version, r02 3.4 to 3.6): drops that fly in the way the ball was
-//! driven and the stain they leave, which stays on the paper to the end of the match, so the page tells who was hit
-//! where. A popped glass spills all it held, in tongues all round its mat.
+//! driven and the stain they leave, which stays on the paper to the end of the match, paler once it has dried, so the page
+//! tells who was hit where. A popped glass spills all it held, in tongues all round its mat.
 //!
 //! Which drops a blow throws and where they come down is one sum ([`drops`]) for both who draws them in the air
 //! ([`super::strike`]'s shared hit) and who draws the spots they make ([`Spills`]), so every drop lands on its spot.
@@ -10,11 +10,11 @@ use bf_barfight::page::BALL_R;
 use bf_core::dmath;
 
 use super::Draw;
-use super::balls::{Lives, Took, drawn_r};
+use super::balls::{Lives, Slid, Took, drawn_r};
 use super::glass::{drink, grain};
 use super::strike::geom::{TAU, eo, rnd};
 use super::strike::{Size, mix};
-use crate::config::{H, W};
+use crate::config::{H, W, ss};
 use crate::img::Rgb8;
 
 /// A drop knocked out of a glass. Lengths are in balls (1 is the radius a ball is drawn with).
@@ -41,6 +41,9 @@ const BURST: (u64, u64) = (16, 24);
 const TONGUES: u64 = 11;
 /// Drops smaller than this leave no spot, balls: a page of specks would bury the notes.
 const DRY: f64 = 0.08;
+/// A stain dries: from when to when after its blow, in bars, and how much of it is left then. (Fresh, it tells who was hit
+/// where; all of them as fresh to the end, nobody would find the balls among them.)
+const DRIES: ((f64, f64), f64) = ((1.5, 6.0), 0.42);
 /// The farthest from its ball a drop comes down, balls: a stain farther off would be taken for another ball's.
 const NEAR: f64 = 4.6;
 
@@ -109,8 +112,12 @@ impl Spills {
     pub(crate) fn new(m: &Match, lives: &Lives) -> Spills {
         let mut out = [Vec::new(), Vec::new()];
         for (ball, b) in m.balls.iter().enumerate() {
+            let out = &mut out[b.side.index()];
             for took in lives.took(ball) {
-                blots((b.x, b.y), took, &mut out[b.side.index()]);
+                blots(took.at, took, out);
+            }
+            for (i, slid) in lives.slides(ball).iter().enumerate() {
+                streak(slid, m.seed ^ (ball as u64 * 389 + i as u64 * 53 + 11), out);
             }
         }
         for side in &mut out {
@@ -125,6 +132,8 @@ impl Spills {
     pub(crate) fn soak(&self, paper: &mut Rgb8, d: &Draw, now: f64) {
         for (side, blots) in self.0.iter().enumerate() {
             let mut deep: Option<Vec<f32>> = None;
+            // (and how fresh the freshest spot is that lies there)
+            let mut fresh = Vec::new();
             // (as many page units as the floor draws a ball bigger than the zoom does)
             let grown = drawn_r(d.z()) / BALL_R;
             let mut seen = (W, H, 0, 0);
@@ -137,13 +146,22 @@ impl Spills {
                 if !(xb > xa && yb > ya) || r < 0.3 {
                     continue;
                 }
-                let deep = deep.get_or_insert_with(|| vec![0.0; W * H]);
+                let deep = deep.get_or_insert_with(|| {
+                    fresh = vec![0.0_f32; W * H];
+                    vec![0.0; W * H]
+                });
+                let ((from, to), left) = DRIES;
+                let now_wet = (1.0 - (1.0 - left) * ss(from, to, (now - b.t) / d.bar())) as f32;
                 for y in ya as usize..yb as usize {
                     for x in xa as usize..xb as usize {
                         let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
                         let into = (r - (dx * dx + dy * dy).sqrt()) as f32;
                         let o = &mut deep[y * W + x];
                         *o = o.max(into);
+                        if into > 0.0 {
+                            let o = &mut fresh[y * W + x];
+                            *o = o.max(now_wet);
+                        }
                     }
                 }
                 seen = (
@@ -167,15 +185,47 @@ impl Spills {
                     if into <= 0.0 {
                         continue;
                     }
-                    let k = 0.86 * if grain(x, y) > 0.5 { 1.0 } else { 0.90 };
+                    let k = 0.86 * f64::from(fresh[y * W + x]) * if grain(x, y) > 0.5 { 1.0 } else { 0.90 };
                     let edge = into < 1.0;
                     for (o, c) in paper.px_mut(x, y).iter_mut().zip(col) {
-                        let through = (1.0 - k + k * (0.9 * c + 0.10)) * if edge { 0.35 * c + 0.45 } else { 1.0 };
+                        let through =
+                            (1.0 - k + k * (0.9 * c + 0.10)) * if edge { 1.0 - k * (0.64 - 0.41 * c) } else { 1.0 };
                         *o = (f64::from(*o) * through).round() as u8;
                     }
                 }
             }
         }
+    }
+}
+
+/// The wet streak behind a ball that slides to where it was knocked: how far apart its spots lie, how big the first ones
+/// are, how far beside its way they lie at the most (balls), from which share of its way on it breaks up into drops, and
+/// how many of those are left out.
+const STREAK: (f64, f64, f64, f64, f64) = (0.30, 0.50, 0.17, 0.40, 0.45);
+
+/// The streak of what was left in the glass that burst under the ball sliding the way `slid`, with the chance `seed`: broad
+/// where it starts, a few drops at its end; added to `out`.
+fn streak(slid: &Slid, seed: u64, out: &mut Vec<Blot>) {
+    let (step, wide, aside, breaks, gaps) = STREAK;
+    let (dx, dy) = (slid.to.0 - slid.from.0, slid.to.1 - slid.from.1);
+    let far = (dx * dx + dy * dy).sqrt();
+    let n = (far / (step * BALL_R)) as u64;
+    for i in 1..n {
+        let r = |k: u64| rnd(seed, 8 * i + k);
+        let k = i as f64 / n as f64;
+        if k > breaks && r(0) < gaps {
+            continue;
+        }
+        let (x, y) = slid.at(k);
+        let off = (2.0 * r(1) - 1.0) * aside * BALL_R / far;
+        let at = (x - off * dy, y + off * dx);
+        out.push(Blot {
+            from: at,
+            to: at,
+            r: (wide * (1.0 - k) * (0.75 + 0.5 * r(2))).max(0.07) * BALL_R,
+            t: slid.when(k),
+            grows: 0.08,
+        });
     }
 }
 

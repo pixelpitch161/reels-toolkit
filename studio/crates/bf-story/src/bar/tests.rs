@@ -238,6 +238,8 @@ fn story_of_a_scripted_match() {
         friendly: 0.0,
         pops: 0,
         own_pops: 0,
+        glasses: 0,
+        struck: None,
         special: None,
         ko: false,
         cover_only: false,
@@ -258,7 +260,7 @@ fn story_of_a_scripted_match() {
         (e(5, 1), 8.0), (e(6, 0), 3.0), (c.t_aim(7), -3.0), (e(7, 0), 17.0), (e(10, 0), 3.0), (e(10, 1), -7.0),
         (e(11, 0), 8.0), (e(13, 0), 3.0), (e(13, 2), 20.0),
     ];
-    let want = Story {
+    let mut want = Story {
         seed: 7,
         winner: Some(0),
         t_ko: Some(c.t_one(13)),
@@ -318,6 +320,16 @@ fn story_of_a_scripted_match() {
             },
         ],
     };
+    // the ball each turn's hardest hit fell on: the first of two as hard (turn 4), and what goes off later counts (turn 6)
+    let (a1, a2, b1, b2) = (Some((0, 0)), Some((0, 1)), Some((1, 0)), Some((1, 1)));
+    let struck = [b1, a1, b2, a1, b1, a1, b2, None, None, a1, b2, None, b2];
+    for (mark, ball) in want.turns.iter_mut().zip(struck) {
+        mark.struck = ball;
+    }
+    assert!(
+        !struck.contains(&a2),
+        "TRUMPET's second ball takes the softer hit of every turn that hits it"
+    );
     assert_eq!(bar_story(&m), want);
     assert_eq!(m.t_ko, Some(e(13, 2)), "it landed later than it counts");
 }
@@ -735,7 +747,7 @@ fn setup(a: &str, b: &str, balls: u8, bars: u32, cover: f64, seed: u64) -> Setup
 #[test]
 fn the_engines_matches_tell_their_story_either_way() {
     let sheet = BarSheet::new();
-    let mut fits = 0;
+    let (mut fits, mut broken) = (0, 0);
     for (a, b, balls, bars, cover) in [
         ("TRUMPET", "TUBA", 3, 30, 0.5),
         ("FLUTE", "CLARINET", 1, 24, 0.0),
@@ -771,6 +783,12 @@ fn the_engines_matches_tell_their_story_either_way() {
             assert!((all - marked).abs() < 1e-6, "{what}: {all} against {marked}");
             let pops = st.turns.iter().map(|k| usize::from(k.pops)).sum::<usize>();
             assert_eq!(pops, hits.iter().filter(|h| h.popped).count(), "{what}");
+            // the glasses that broke with the ball still in: with one or two a side only, and each once
+            let broke = (m.turns.iter().flat_map(|t| &t.status)).filter(|s| s.what == StatusKind::Shell);
+            let glasses = st.turns.iter().map(|k| usize::from(k.glasses)).sum::<usize>();
+            assert_eq!(glasses, broke.count(), "{what}");
+            assert!(balls <= 2 || glasses == 0, "{what}: {glasses} glasses");
+            broken += glasses;
             let kos: Vec<usize> = (0..st.turns.len()).filter(|&i| st.turns[i].ko).collect();
             let last = st.turns.len().checked_sub(1);
             assert_eq!(kos, st.winner.and(last).into_iter().collect::<Vec<_>>(), "{what}");
@@ -786,7 +804,57 @@ fn the_engines_matches_tell_their_story_either_way() {
             assert_eq!(st.caps, st.firsts, "{what}");
         }
     }
+    assert!(broken > 0, "a duel breaks glasses");
     println!("{fits} of 60 matches fit");
+}
+
+/// The search is one match after another, whatever the workers and their blocks: the shortlist, the seeds checked and
+/// why it ended are those of a plain loop over the seeds, for 1, 2, 4 and 23 workers, whether it ends on a fit in the
+/// middle of a block, at the last of its seeds, or on its way over several blocks.
+#[test]
+fn a_bar_fights_search_is_one_match_after_another() {
+    use std::sync::atomic::AtomicBool;
+
+    use crate::{SearchEnd, SearchOpts, SearchResult, search_by, shortlist};
+
+    let sheet = BarSheet::new();
+    let base = setup("TRUMPET", "TUBA", 3, 33, 0.5, 0);
+    let fight = |seed: u64| fight_bar(&Setup { seed, ..base.clone() }, &sheet);
+    let plain = |from: u64, stop_fits: usize, max_seeds: u64| {
+        let (mut candidates, mut fits, mut checked) = (Vec::new(), 0, 0);
+        while fits < stop_fits && checked < max_seeds {
+            let c = fight(from + checked).expect("a Bar Fight");
+            fits += usize::from(c.verdict.fits);
+            checked += 1;
+            candidates.push(c);
+        }
+        shortlist(&mut candidates);
+        let end = if fits == stop_fits {
+            SearchEnd::Full
+        } else {
+            SearchEnd::OutOfSeeds
+        };
+        SearchResult {
+            candidates,
+            checked,
+            end,
+        }
+    };
+    for (from, stop_fits, max_seeds) in [(1, 1, 5000), (1, 12, 5000), (70, 200, 333), (513, 200, 512)] {
+        let want = plain(from, stop_fits, max_seeds);
+        for workers in [1, 2, 4, 23] {
+            let what = format!("from {from}, {stop_fits} fits, {max_seeds} seeds, {workers} workers");
+            let opts = SearchOpts {
+                from,
+                stop_fits,
+                max_seeds: Some(max_seeds),
+                workers,
+            };
+            let got = search_by(&fight, &opts, &|_| {}, &AtomicBool::new(false));
+            assert_eq!((got.checked, &got.end), (want.checked, &want.end), "{what}");
+            assert_eq!(got, want, "{what}");
+        }
+    }
 }
 
 /// A set-up whose handicap or damage scale is no finite number is refused in words, before any match.

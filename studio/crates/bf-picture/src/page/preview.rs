@@ -26,7 +26,7 @@ pub fn empty_page(seed: u64, bar: &BarSettings, colors: [[u8; 3]; 2]) -> Rgb8 {
     let balls = spots(bar.balls, &mut rng);
     let cover = cover_pieces(bar.cover, bar.mix, &balls, &mut rng);
     let stand: Vec<(f64, f64)> = balls.iter().map(|b| (b.x, b.y)).collect();
-    let frame = Paper::new(seed, &cover, &stand, true).view(WHOLE);
+    let frame = Paper::new(seed, &cover, &stand, true, None).view(WHOLE);
     // the page's rows of the frame, the desk above and below it left out
     let (_, top) = to_screen(WHOLE, 0.0, 0.0);
     let (w, h) = SIZE;
@@ -124,7 +124,7 @@ mod tests {
             assert_eq!((page.w, page.h, page.c), (360, 196, 3));
             assert_eq!(m.balls.len(), 2 * usize::from(bar.balls));
             let stand: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
-            let printed = Paper::new(seed, &m.cover, &stand, true).view(WHOLE);
+            let printed = Paper::new(seed, &m.cover, &stand, true, None).view(WHOLE);
             // (the page in the middle of that frame, the desk over it and under it)
             let above = (printed.h - page.h) / 2;
             let near_a_ball = |x: f64, y: f64| {

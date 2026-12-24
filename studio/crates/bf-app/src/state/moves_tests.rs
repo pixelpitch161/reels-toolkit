@@ -9,7 +9,7 @@ use crate::model::shortlist::FilterSpec;
 use crate::seam::sample;
 
 /// What the desk says of FLUTE vs TROMBONE in Bar Fight once the Trombone has no moves there.
-const SENTENCE: &str = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or \
+const SENTENCE: &str = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or \
                         set the Mode to Boxing.";
 
 /// The sample roster with `names` as new fighters are: with moves in Boxing only.
@@ -106,7 +106,11 @@ fn a_mode_without_moves_keeps_the_pair_and_starts_nothing() {
     let fx = described(&mut s);
     assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
     assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE), "and still said");
-    assert_eq!(s.status(), SENTENCE, "the status bar says it too");
+    assert_eq!(s.status(), "Flute vs Trombone", "the fights panel says why, once");
+    assert_eq!(
+        crate::state::queue_run::why_not_add(&s.vm).as_deref(),
+        Some("Not in Bar Fight yet.")
+    );
     assert_nothing_starts(&mut s);
     assert_eq!((s.vm.draft.game, &s.vm.draft.fighters), (Game::BarFight, &pair));
     assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));
@@ -285,7 +289,7 @@ fn only_a_fighter_with_moves_can_be_picked() {
     described(&mut s);
     assert_eq!(
         s.vm.fight_problem.as_deref().map(|p| &p[..34]),
-        Some("Tuba has no Bar Fight shots yet, s")
+        Some("Tuba has no Bar Fight moves yet, s")
     );
     // neither the third one without moves nor the other corner's: nothing changes
     let (generation, before) = (s.generation(), s.vm.clone());
@@ -306,19 +310,23 @@ fn only_a_fighter_with_moves_can_be_picked() {
     assert_eq!(s.vm.draft.fighters, ["FLUTE".to_string(), "OBOE".to_string()]);
 }
 
-/// A request whose pair the desk's game has no moves for is listed as ever. Where a request says what is wrong with it,
-/// it says who is Boxing only; it is no part of the checks made in that game, nor of their count, and N passes over it.
-/// In Boxing it is as it always was.
+/// A request whose pair the game it asks for has no moves for is listed as ever. Where a request says what is wrong with
+/// it, it says who is Boxing only; it is no part of the checks made in that game, nor of their count, and N passes over
+/// it. In Boxing it is as it always was.
 #[test]
 fn a_request_without_moves_is_listed_and_not_checked() {
     let (mut s, _) = checking_with(new_fighters(&["TROMBONE"]));
     // Boxing: the list's first pair is being checked, as every pair is
     let fight = "French Horn vs Trombone";
-    let row = s.vm.requests.rows[row_index(&s, fight)].clone();
     let listed = s.vm.requests.listed(&s.vm.history);
+    let row = s.vm.requests.rows[row_index(&s, fight)].clone();
     assert_eq!(s.vm.health_of(&row), Health::Checking);
     assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
-    // Bar Fight, while that boxing check runs: it goes on
+    // everybody asks for a Bar Fight, while that boxing check runs: it goes on
+    for row in &mut s.vm.requests.rows {
+        row.asks.iter_mut().for_each(|a| a.said.push_str(" (bar fight!)"));
+    }
+    let row = s.vm.requests.rows[row_index(&s, fight)].clone();
     let fx = s.dispatch(Action::SetGame(Game::BarFight));
     assert_eq!(count(&fx, is_stop_health), 0, "{fx:?}");
     assert_eq!(
@@ -362,10 +370,9 @@ fn a_request_without_moves_is_listed_and_not_checked() {
     assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));
     assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
     // in Boxing it is as it is today
-    s.dispatch(Action::SetGame(Game::Boxing));
-    assert_eq!(s.vm.fight_problem, None);
-    assert_eq!(s.vm.health_of(&row), Health::Fair { left_share: 0.5 });
-    assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+    s.dispatch(Action::StartRequestIn(i, Game::Boxing));
+    assert_eq!((s.vm.draft.game, s.vm.fight_problem.as_ref()), (Game::Boxing, None));
+    assert_eq!(s.vm.health_in(&row, Game::Boxing), Health::Fair { left_share: 0.5 });
 }
 
 /// How the desk's own pair stands is said the same way (the Balance row), and the warning that its fights may not fit

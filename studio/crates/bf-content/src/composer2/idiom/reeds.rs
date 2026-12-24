@@ -576,11 +576,32 @@ static BASS_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-220.0), Way::Fall(-450.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["anchor"],
+        // (from "toe" on: THE PRIMA BALLERINA, its second form)
+        plain_hits: &[
+            "anchor", "toe", "twirl", "frill", "bcrope", "tock", "leap", "bow", "pratfall",
+        ],
         lights: &["pull"],
-        moves: &[("SLAP TONGUE", 0.0), ("MULTIPHONICS", 0.7), ("LIGHTS OUT", 0.0)],
+        moves: &[
+            ("SLAP TONGUE", 0.0),
+            ("MULTIPHONICS", 0.7),
+            ("LIGHTS OUT", 0.0),
+            ("CATCH ME", 0.0),
+            ("TOUGH NUT", 0.0),
+            ("TIMBER", 0.0),
+        ],
         sounds: &[("snip", 0.3), ("erupt", 0.5)],
-        beats: &[("lights_out", 4.0)],
+        // the second form has a tune of its own: from its toe to the enemy's note on its sole; its specials are music
+        // from their first beat to their last
+        beats: &[
+            ("lights_out", 4.0),
+            ("bc_tok", 3.0),
+            ("bc_hit", 2.25),
+            ("bc_tock", 0.5),
+            ("bc_miss", 1.5),
+            ("bcc_start", 9.0),
+            ("bcn_start", 8.5),
+            ("bct_start", 18.0),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
@@ -676,11 +697,32 @@ static CONTRABASS_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Fall(-350.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["foghorn", "wall"],
+        plain_hits: &["foghorn", "wall", "bomp", "rope_trip", "rope_slam"],
         lights: &["horn"],
-        moves: &[("FOG BANK", 0.3), ("MOTORBOAT", 0.45), ("SHIP'S HORN", 0.0)],
+        // the reworked Contrabass Clarinet's (its second form, the tugboat) show as OH BUOY, SHIP AHOY and BIGGER BOAT
+        moves: &[
+            ("FOG BANK", 0.3),
+            ("MOTORBOAT", 0.45),
+            ("SHIP'S HORN", 0.0),
+            ("OH BUOY", 0.9),
+            ("SHIP AHOY", 0.9),
+            ("BIGGER BOAT", 0.9),
+        ],
         sounds: &[("beam", 1.4)],
-        beats: &[],
+        // a shove is a line of "Drunken Sailor", from its toots to the rope; the buoy's bell and the clock; the kraken, its
+        // silence and the toot that is too big; the ship from the five toots to the last one
+        beats: &[
+            ("kc_toot", 4.0),
+            ("kcm_start", 3.5),
+            ("kcm_touch", 2.0),
+            ("kcm_boom", 2.0),
+            ("kcf_start", 4.2),
+            ("kcf_slap", 1.0),
+            ("kcf_grab", 1.2),
+            ("kcf_slam", 2.2),
+            ("kcf_fling", 2.0),
+            ("kcs_start", 15.6),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

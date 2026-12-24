@@ -15,8 +15,10 @@
 
 use bf_core::dmath;
 use bf_core::event::{Event, Value};
-use bf_core::harmony::HarmonyError;
+use bf_core::grid::Grid;
+use bf_core::harmony::{Harmony, HarmonyError};
 use bf_core::py::{py_max, round_half_even, round_nd};
+use bf_core::recording::Recording;
 use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{
     MusicCtx, MusicError, Samples, Thinner, bend, clank, event_at, event_int, event_is, event_is_str, noise_seed,
@@ -25,6 +27,10 @@ use bf_sound::synth::{self, THUD_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
 
 use crate::fighters::shared::keyed::shift;
+
+/// Its second form, which plays *Für Elise* and never the A, and what that makes besides notes.
+mod form2;
+mod noises;
 
 /// The name the part's errors carry.
 const H: &str = "PIANO";
@@ -106,6 +112,17 @@ fn pitches(e: &Event) -> Result<Vec<i32>, MusicError> {
         .collect()
 }
 
+/// The bars that have the PIANO's own chords and not the theme's, in a fight of its second form: the bar, the chord's name.
+/// Nothing in any other fight.
+pub fn own_chords(rec: &Recording, harmony: &Harmony, grid: &Grid, k: usize) -> Vec<(usize, String)> {
+    form2::chords(rec, harmony, grid, k)
+}
+
+/// The bars in which the second form plays a tune of its own.
+pub fn own_bars(rec: &Recording, grid: &Grid, k: usize) -> Vec<usize> {
+    form2::bars(rec, grid, k)
+}
+
 impl PianoSound {
     /// The part of the fighter on side `k` (0 is the left corner).
     pub fn new(k: usize) -> PianoSound {
@@ -168,6 +185,9 @@ impl Sound for PianoSound {
     /// A hammered low chord: the key's root in octaves and the fifth, struck hard.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
+        if form2::dares_not(ctx, self.k) {
+            return form2::title_blast(ctx, mix, &bus, t);
+        }
         let r = ctx.harmony.key_root;
         let default = [r, r + 7, r + 12, r + 19, r + 24];
         let hits = ctx
@@ -187,6 +207,9 @@ impl Sound for PianoSound {
 
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
+        if form2::dares_not(ctx, self.k) {
+            return form2::count_in(ctx, mix, &bus);
+        }
         let grid = &ctx.show.grid;
         let ch = ctx
             .harmony
@@ -211,6 +234,9 @@ impl Sound for PianoSound {
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let k = self.k;
         let (name, bus) = (self.name(ctx), self.bus(ctx));
+        if form2::dares_not(ctx, k) {
+            return form2::play(ctx, mix, k, &bus);
+        }
         let grid = &ctx.show.grid;
         let (beat, s16) = (grid.beat, grid.s16);
         let cfg = ctx.cfg[k];
@@ -357,8 +383,24 @@ impl Sound for PianoSound {
         Ok(())
     }
 
+    /// Form 2's silences: where it does not dare, there is no band.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if form2::dares_not(ctx, self.k) {
+            return form2::give_way(ctx, mix, self.k, &self.bus(ctx));
+        }
+        Ok(())
+    }
+
+    /// Form 2 plays no victory solo, not even a written one: it is quiet until the A.
+    fn own_solo(&self, ctx: &MusicCtx) -> bool {
+        form2::dares_not(ctx, self.k)
+    }
+
     /// The piano falls apart: a cluster slumping down, strings twanging loose, keys clattering.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if form2::dares_not(ctx, self.k) {
+            return form2::fall_apart(ctx, mix, &self.bus(ctx));
+        }
         let t0 = ctx.show.t_hs;
         // a cluster of fourths, written on E: under Composed it stands on the fight's key note
         let by = shift(ctx, 4, false);
@@ -378,6 +420,9 @@ impl Sound for PianoSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if form2::dares_not(ctx, self.k) {
+            return form2::stinger(ctx, mix, tw);
+        }
         let ch = ctx
             .harmony
             .chords
@@ -392,6 +437,10 @@ impl Sound for PianoSound {
 
     /// The fight file's solo in the right hand, the chord of each bar in the left hand on the bar line.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        if form2::dares_not(ctx, self.k) {
+            // it has won, and waits for somebody to play the A
+            return Ok(());
+        }
         // written by the composer: the player plays the solo
         if ctx.writes(self.name(ctx)) {
             return Ok(());
@@ -428,6 +477,10 @@ impl Sound for PianoSound {
     }
 
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if form2::dares_not(ctx, self.k) {
+            // it is never in pieces
+            return Ok(());
+        }
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
         // T.scale_notes(52, 88, T.CHORDS[-2])[::2][:8]
@@ -450,6 +503,9 @@ impl Sound for PianoSound {
     /// The melody's run up the last chord into the title slam (16ths over the last beat).
     fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
+        if form2::dares_not(ctx, self.k) {
+            return form2::last_bar(ctx, mix, self.k, &bus);
+        }
         let grid = &ctx.show.grid;
         let t_last = (grid.n_bars as f64 - 1.0) * grid.bar;
         let ch = ctx

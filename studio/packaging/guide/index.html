@@ -30,8 +30,8 @@
 made-up samples.</p>
 <nav>
   <a href="#start">Starting</a> <a href="#desk">The desk</a> <a href="#request">Request</a>
-  <a href="#matchup">Match-up</a> <a href="#balance">Balance</a> <a href="#seed">Seed</a> <a href="#music">Music</a>
-  <a href="#render">Render</a> <a href="#post">Post</a> <a href="#stage-dive">Stage Dive</a>
+  <a href="#matchup">Match-up</a> <a href="#barfight">Bar Fight</a> <a href="#balance">Balance</a> <a href="#seed">Seed</a>
+  <a href="#music">Music</a> <a href="#render">Render</a> <a href="#post">Post</a> <a href="#stage-dive">Stage Dive</a>
   <a href="#drawers">Drawers</a> <a href="#episodes">Episodes</a>
   <a href="#settings">Settings</a> <a href="#updating">Updating</a> <a href="#keys">Keys</a>
   <a href="#wrong">Problems</a> <a href="#removing">Removing</a> <a href="#sounds">Sounds</a>
@@ -47,10 +47,10 @@ a time.</p>
 <ul>
   <li>The top bar: <b class="ui">Desk</b>, <b class="ui">Episodes</b> and <b class="ui">Settings</b> on the left;
   the drawers <b class="ui">Requests</b>, <b class="ui">To post</b> and <b class="ui">Queue</b> on the right.</li>
-  <li>The recipe on the left: seven rows, <b class="ui">Mode</b>, <b class="ui">Request</b>,
-  <b class="ui">Fighters</b>, <b class="ui">Show</b>, <b class="ui">Balance</b>, <b class="ui">Music</b> and
-  <b class="ui">Caption</b>. Click a row to open it; <b class="ui">More</b> in an open row shows all its controls on
-  the right.</li>
+  <li>The recipe on the left: seven rows, <b class="ui">Mode</b> (Boxing, <a href="#barfight">Bar Fight</a> or
+  <a href="#stage-dive">Stage Dive</a>), <b class="ui">Request</b>, <b class="ui">Fighters</b>, <b class="ui">Show</b>,
+  <b class="ui">Balance</b>, <b class="ui">Music</b> and <b class="ui">Caption</b>. Click a row to open it;
+  <b class="ui">More</b> in an open row shows all its controls on the right.</li>
   <li>The stage plays the fight, the right panel shows the fights to choose from as cards, and the timeline under
   them shows who leads, the specials and the K.O.</li>
 </ul>
@@ -65,12 +65,15 @@ Each has a health line, checked in the background:</p>
   <li><b>Can't make</b>: no test fight fits, and the line says why.</li>
   <li><b>Not in the app</b>: one of the two is not a fighter yet.</li>
 </ul>
-<p>The chips <b class="ui">Can make</b>, <b class="ui">Not in the app yet</b>, <b class="ui">Other ideas</b> and
+<p>The chips <b class="ui">In the app</b>, <b class="ui">Not in the app yet</b>, <b class="ui">Other ideas</b> and
 <b class="ui">Done</b> filter the list; <b class="ui">Search requests</b> finds a fighter or a handle.</p>
-<p>Press <b class="ui">Make this video</b> (or Enter, or drag the request onto the recipe). Both corners and the
+<p>Press <b class="ui">Make this fight</b> (or Enter, or drag the request onto the recipe). Both corners and the
 <b class="ui">Request</b> row fill in: <b class="ui">Asked by</b>, <b class="ui">In the opening</b> (the words the
 opening shows), <b class="ui">Pick</b> and <b class="ui">People</b>. Balancing starts at
 once.</p>
+<p>A request whose comments ask for a bar fight has the tag <b class="ui">Bar Fight</b>, and its button reads
+<b class="ui">Make this Bar Fight</b>. The button beside it makes the same two in the other game
+(<b class="ui">Make it Boxing</b>, <b class="ui">Make it a Bar Fight</b>).</p>
 
 <h2 id="matchup">2. Match-up</h2>
 <img src="pictures/2-matchup.png" alt="The Fighters row open and the fight cards on the right">
@@ -78,6 +81,25 @@ once.</p>
 <b class="ui">Find a fighter</b> and press Enter. <b class="ui">Swap</b> trades the corners.</p>
 <p>Open <b class="ui">Show</b> to pick the <b class="ui">Arena</b> from pictures of this pair, the
 <b class="ui">Mood</b> and the opening's switches. None of these restart the balance.</p>
+
+<h2 id="barfight">Bar Fight: the second game</h2>
+<p>Two teams of one instrument, 1 to 4 balls a side, float on a page of music and take turns. A turn is two bars: aim
+for a bar, hit on the one. Notes on the page are cover: a shot bites a hole in them, and the hole stays. Each side has
+1,000 HP, shared by its balls. The LV2 special opens at 0:08, the LV3 at 0:24, the low one under 250 HP. A side with no
+ball left has lost. With one or two a side a ball wears several glasses, and each that breaks knocks it away.</p>
+<ul>
+  <li>Open <b class="ui">Mode</b> and press <b class="ui">Bar Fight</b>. Each game keeps its own
+  balance, fights and stars.</li>
+  <li><b class="ui">Fighters</b> has <b class="ui">Balls a side</b>. <b class="ui">Page</b> stands in Show's place:
+  <b class="ui">Cover</b> sets how many notes stand in the way, <b class="ui">Note heads</b> how many of them are
+  small. A change finds new fights; <b class="ui">Undo</b> brings the last page back.</li>
+  <li>A card's strip shows the turns: one block each in the shooter's colour, as tall as the HP it took. An empty
+  outline hit cover, a star is a special, a ring a ball popped, the gold foot the K.O. Point at a block to read
+  it.</li>
+  <li>A rematch starts with the page and team size of the first video, a new pair with those in
+  <b class="ui">Settings</b>.</li>
+  <li>In the autopilot, <b class="ui">Make them as</b> sets every row, the switch in a row sets that one.</li>
+</ul>
 
 <h2 id="balance">3. Balance</h2>
 <img src="pictures/3-balance.png" alt="The Balance row open with the health line and the win split">

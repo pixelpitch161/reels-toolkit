@@ -9,15 +9,15 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{BarSettings, Game, VENUES, venue_moods};
 use chrono::{Datelike as _, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::model::JobId;
-use crate::model::draft::{DiveDraft, Draft, Kind, is_default};
+use crate::model::draft::{DiveDraft, Draft, Kind, game_name, is_default, mood_in};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, split_fight, state_of};
+use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, state_of};
 use crate::model::stages::{StageChoice, shapes_for};
 
 /// How far a run may go on its own (the trust dial).
@@ -126,7 +126,7 @@ impl Default for PostRule {
     }
 }
 
-/// The house rules that fill each pair of a run: arena, Main Event mood, theme and posting days.
+/// The house rules that fill each pair of a run: arena, mood, theme and posting days.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HouseRules {
@@ -134,6 +134,51 @@ pub struct HouseRules {
     pub mood: Rule,
     pub theme: Rule,
     pub post: PostRule,
+}
+
+/// The game the plan's pairs are made in until a row's own switch says otherwise ("Make them as", above the plan's
+/// rows).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MakeAs {
+    /// Each in the game its request asks for.
+    AsAsked,
+    #[default]
+    Boxing,
+    BarFight,
+    StageDive,
+}
+
+impl MakeAs {
+    pub const ALL: [MakeAs; 4] = [MakeAs::AsAsked, MakeAs::Boxing, MakeAs::BarFight, MakeAs::StageDive];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            MakeAs::AsAsked => "As asked",
+            MakeAs::Boxing => game_name(Game::Boxing),
+            MakeAs::BarFight => game_name(Game::BarFight),
+            MakeAs::StageDive => game_name(Game::StageDive),
+        }
+    }
+
+    /// The game of a pair whose request asks for `asked`; none for a pair nobody asked for, which is boxing as asked.
+    pub fn game(self, asked: Option<Game>) -> Game {
+        match self {
+            MakeAs::AsAsked => asked.unwrap_or(Game::Boxing),
+            MakeAs::Boxing => Game::Boxing,
+            MakeAs::BarFight => Game::BarFight,
+            MakeAs::StageDive => Game::StageDive,
+        }
+    }
+
+    /// How the usual run's line ends: "the top 5 fair requests", and as what when that is not Boxing.
+    pub fn of_the_top(self) -> &'static str {
+        match self {
+            MakeAs::AsAsked => ", each as asked",
+            MakeAs::Boxing => "",
+            MakeAs::BarFight => ", as Bar Fights",
+            MakeAs::StageDive => ", as Stage Dives",
+        }
+    }
 }
 
 /// What "Save as my usual run" keeps, and whether it starts by itself.
@@ -144,6 +189,9 @@ pub struct UsualRun {
     pub when: When,
     /// How many requests the plan ticks.
     pub count: usize,
+    /// The game it makes them in ("Make them as"); written only when it is not Boxing, as a draft's game is.
+    #[serde(skip_serializing_if = "is_default")]
+    pub make_as: MakeAs,
     pub self_start: SelfStart,
 }
 
@@ -153,6 +201,7 @@ impl Default for UsualRun {
             trust: Trust::FindIPick,
             when: When::TONIGHT,
             count: 3,
+            make_as: MakeAs::Boxing,
             self_start: SelfStart::Off,
         }
     }
@@ -209,11 +258,14 @@ pub struct PairShow {
     /// A rematch: arena, mood and theme come from the fight it rematches (US21).
     #[serde(default)]
     pub rematch: bool,
-    /// The game the pair is made in, as the owner switched its row (boxing unless switched: the autopilot never
-    /// moves a pair to Bar Fight by itself). A Bar Fight is made at 3 a side and the default cover and has no arena
-    /// or mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
+    /// The game the pair is made in: "Make them as" (`MakeAs`), or its row's own switch. A Bar Fight has no arena or
+    /// mood (`venue` and `mood` are the draft's own, unused). Left out of a boxing pair's saved run.
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
+    /// A Bar Fight's balls a side and page: what a new one starts with (Settings', or a rematch's first video's), or
+    /// the owner's menus. Left out of a boxing pair's saved run, and of a Bar Fight's at the game's own start.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bar: BarSettings,
     /// A Stage Dive pair's kind of fight and its stage. Only a Stage Dive pair has them, so a run saved before it is
     /// saved as it was.
     #[serde(default, deserialize_with = "chip_or_new", skip_serializing_if = "Option::is_none")]
@@ -280,18 +332,18 @@ pub fn last_stage(history: &History) -> Option<String> {
 }
 
 /// The key of a pair's card picture on the plan. The card shows the two fighters in the arena
-/// (with the mood in the Main Event) and REMATCH when it is one; theme and tempo don't show, so
-/// changing them keeps the picture. A Bar Fight's card has no arena: its game stands in for it, and a Stage Dive's
-/// kind of fight, stage and dice with it.
+/// (in its mood when it has moods) and REMATCH when it is one; theme and tempo don't show, so
+/// changing them keeps the picture. A Bar Fight's card has no arena: its game and its balls a side stand in for it, and
+/// a Stage Dive's kind of fight, stage and dice with its game.
 pub fn card_key(fighters: &[String; 2], show: &PairShow) -> u64 {
     use std::hash::{DefaultHasher, Hash as _, Hasher as _};
     let mut hasher = DefaultHasher::new();
     match show.game {
         Game::Boxing => {
-            let mood = (show.venue == VENUES[1]).then_some(show.mood.as_str());
+            let mood = mood_in(&show.venue, &show.mood);
             (fighters, show.venue.as_str(), mood, show.rematch).hash(&mut hasher);
         }
-        Game::BarFight => (fighters, show.game.word(), show.rematch).hash(&mut hasher),
+        Game::BarFight => (fighters, show.game.word(), show.bar.balls, show.rematch).hash(&mut hasher),
         // a Stage Dive's card shows its match's line-up
         Game::StageDive => (fighters, show.game.word(), &show.dive, show.rematch).hash(&mut hasher),
     }
@@ -527,7 +579,8 @@ pub fn plan_rows(
                 | Health::Unchecked
                 | Health::Checking => (fighters.is_some(), None),
                 Health::Uneven { .. } => {
-                    let names = names_of(row, fighters.as_ref());
+                    let names = fighters.clone().unwrap_or_default();
+                    let names = names.map(|n| crate::wording::display_name(&n));
                     (fighters.is_some(), Some(health::line(&h, [&names[0], &names[1]])))
                 }
                 Health::CantMake { reason } => (false, Some(reason.clone())),
@@ -546,19 +599,17 @@ pub fn plan_rows(
         .collect()
 }
 
-/// A request's two names as its fight writes them ("French Horn"), else as the app shows its fighters.
-fn names_of(row: &RequestRow, fighters: Option<&[String; 2]>) -> [String; 2] {
-    match (split_fight(&row.fight), fighters) {
-        (Some((a, b)), _) => [a, b],
-        (None, Some(f)) => f.clone().map(|n| crate::wording::display_name(&n)),
-        (None, None) => [row.fight.clone(), String::new()],
-    }
-}
-
-/// The fights of the first `count` Fair rows: what the plan ticks to start with.
+/// The fights of the first `count` Fair rows: what the plan ticks to start with. A Bar Fight nobody has checked yet
+/// counts as well (the run balances it): turned to Bar Fight, the plan keeps its ticks while the checks come in, and a
+/// night never goes by for want of them.
 pub fn first_ticked(rows: &[PlanRow], count: usize) -> Vec<String> {
+    let takes = |r: &PlanRow| match r.health {
+        Health::Fair { .. } => true,
+        Health::Unchecked | Health::Checking => r.game == Game::BarFight,
+        _ => false,
+    };
     rows.iter()
-        .filter(|r| r.tickable && matches!(r.health, Health::Fair { .. }))
+        .filter(|r| r.tickable && takes(r))
         .take(count)
         .map(|r| r.fight.clone())
         .collect()
@@ -566,7 +617,7 @@ pub fn first_ticked(rows: &[PlanRow], count: usize) -> Vec<String> {
 
 /// Videos the arena rule looks back over.
 const ARENA_LOOKBACK: usize = 5;
-/// Main Event videos the mood rule looks back over.
+/// Videos in an arena with moods that the mood rule looks back over.
 const MOOD_LOOKBACK: usize = 3;
 
 /// The arena by `rule`: a fixed arena this version knows, else one not used in the last 5 videos (`recent`, newest
@@ -583,17 +634,20 @@ pub fn pick_venue(rule: &Rule, recent: &[String]) -> String {
         .to_string()
 }
 
-/// The Main Event's mood by `rule`: a fixed mood this version knows, else one not used in the last 3 Main Event
-/// videos (`recent`, newest first), the one used longest ago as for arenas.
-pub fn pick_mood(rule: &Rule, recent: &[String]) -> String {
+/// The mood of the arena `venue` by `rule`: a fixed mood that arena has, else one of its own not used in the last 3
+/// videos with a mood (`recent`, newest first), the one used longest ago as for arenas. An arena without moods gets
+/// one of the Main Event's, which nothing draws.
+pub fn pick_mood(rule: &Rule, venue: &str, recent: &[String]) -> String {
+    let own = match venue_moods(venue) {
+        [] => venue_moods(VENUES[1]),
+        own => own,
+    };
     if let Rule::Fixed(word) = rule
-        && VENUE_MOODS.contains(&word.as_str())
+        && own.contains(&word.as_str())
     {
         return word.clone();
     }
-    least_recent(&VENUE_MOODS, recent, MOOD_LOOKBACK)
-        .unwrap_or(VENUE_MOODS[0])
-        .to_string()
+    least_recent(own, recent, MOOD_LOOKBACK).unwrap_or(own[0]).to_string()
 }
 
 /// Of `choices`, those not among the first `skip` of `recent` (newest first), the one used longest ago: one never
@@ -636,14 +690,14 @@ pub fn recent_venues(history: &History) -> Vec<String> {
         .collect()
 }
 
-/// The moods of the Main Event boxing videos made, newest first (a Bar Fight's video has no mood: see
+/// The moods of the boxing videos made in an arena that has moods, newest first (a Bar Fight's video has no mood: see
 /// [`recent_venues`]).
 pub fn recent_moods(history: &History) -> Vec<String> {
     history
         .newest_first()
         .into_iter()
         .filter_map(|f| f.video.as_ref())
-        .filter(|v| v.game == Game::Boxing && v.venue == VENUES[1])
+        .filter(|v| v.game == Game::Boxing && !venue_moods(&v.venue).is_empty())
         .filter_map(|v| v.mood.clone())
         .collect()
 }
@@ -922,8 +976,9 @@ mod tests {
     fn the_arena_is_one_not_used_in_the_last_five() {
         assert_eq!(pick_venue(&Rule::Auto, &[]), VENUES[1]);
         assert_eq!(pick_venue(&Rule::Auto, &venues(1..6)), VENUES[6]);
-        assert_eq!(pick_venue(&Rule::Auto, &venues(1..13)), VENUES[12]);
-        for recent in [venues(0..0), venues(1..6), venues(1..13), venues(0..13), venues(2..13)] {
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..13)), VENUES[13]);
+        assert_eq!(pick_venue(&Rule::Auto, &venues(1..14)), VENUES[13]);
+        for recent in [venues(0..0), venues(1..6), venues(1..13), venues(0..14), venues(2..14)] {
             assert_ne!(pick_venue(&Rule::Auto, &recent), VENUES[0], "{recent:?}");
         }
         assert_eq!(pick_venue(&Rule::Fixed(s(VENUES[3])), &venues(1..6)), VENUES[3]);
@@ -932,12 +987,25 @@ mod tests {
     }
 
     #[test]
-    fn the_mood_skips_the_last_three_main_event_moods() {
-        assert_eq!(pick_mood(&Rule::Auto, &moods(&[0, 1, 2])), VENUE_MOODS[3]);
-        assert_eq!(pick_mood(&Rule::Auto, &moods(&[3, 0, 1, 2])), VENUE_MOODS[4]);
-        assert_eq!(pick_mood(&Rule::Auto, &[]), VENUE_MOODS[0]);
-        assert_eq!(pick_mood(&Rule::Fixed(s(VENUE_MOODS[1])), &moods(&[1])), VENUE_MOODS[1]);
-        assert_eq!(pick_mood(&Rule::Fixed(s("disco")), &moods(&[0, 1, 2])), VENUE_MOODS[3]);
+    fn the_mood_skips_the_last_three_moods() {
+        for main in ["main_event", "remaster"] {
+            let pick = |rule: &Rule, at: &[usize]| pick_mood(rule, main, &moods(at));
+            assert_eq!(pick(&Rule::Auto, &[0, 1, 2]), VENUE_MOODS[3]);
+            assert_eq!(pick(&Rule::Auto, &[3, 0, 1, 2]), VENUE_MOODS[4]);
+            assert_eq!(pick(&Rule::Auto, &[]), VENUE_MOODS[0]);
+            assert_eq!(pick(&Rule::Fixed(s(VENUE_MOODS[1])), &[1]), VENUE_MOODS[1]);
+            assert_eq!(pick(&Rule::Fixed(s("disco")), &[0, 1, 2]), VENUE_MOODS[3]);
+        }
+    }
+
+    #[test]
+    fn an_arena_gets_only_a_mood_of_its_own() {
+        let five = moods(&[0, 1, 2, 3, 4]);
+        assert_eq!(pick_mood(&Rule::Auto, "main_event", &five), "winter_gala");
+        assert_eq!(pick_mood(&Rule::Auto, "remaster", &five), "emerald");
+        assert_eq!(pick_mood(&Rule::Fixed(s("emerald")), "remaster", &five), "emerald");
+        assert_eq!(pick_mood(&Rule::Fixed(s("emerald")), "main_event", &[]), "purple");
+        assert_eq!(pick_mood(&Rule::Auto, "ice_rink", &[]), "purple");
     }
 
     #[test]
@@ -1073,6 +1141,7 @@ mod tests {
                 details: None,
                 video: Some(VideoFacts {
                     game: bf_core::fightfile::Game::Boxing,
+                    page: None,
                     venue: s(VENUES[1]),
                     mood: None,
                     folder: None,
@@ -1207,6 +1276,7 @@ mod tests {
             }),
             video: Some(VideoFacts {
                 game: bf_core::fightfile::Game::Boxing,
+                page: None,
                 venue: s(venue),
                 mood: mood.map(s),
                 folder: None,
@@ -1303,6 +1373,7 @@ mod tests {
                 bars: 32,
                 rematch: false,
                 game: Game::Boxing,
+                bar: Default::default(),
                 dive: None,
             },
             uneven: None,

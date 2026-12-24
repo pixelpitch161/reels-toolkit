@@ -33,7 +33,8 @@
 //!   "Flute vs Trombone, seed 18433".
 //! - `CheckTools`: `Ok("ffmpeg (sample), found on this PC")`. `CheckFolder` and `CreateFolder`: the folder can be written and the name
 //!   is free, with the command's root and name (empty for `CreateFolder`). `PickFolder`: no folder picked.
-//! - `StopBalance`, `StopSearch`: the run stops and sends nothing more. `SetWorkers`: the searches' "cores" from then
+//! - `KeepSearch`: the list at `checked` seeds, stopped. `StopBalance`, `StopSearch`: the run stops and sends nothing more.
+//!   `SetWorkers`: the searches' "cores" from then
 //!   on (7, the mock-up's, until told). `PreviewBusy`, `RevealFolder`, `RevealFile`: nothing. `Shutdown`: the thread
 //!   ends.
 //!
@@ -66,7 +67,7 @@ use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step
 use crate::model::roster::{Roster, RosterEntry};
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
 use crate::model::stages::StageChoice;
-use crate::model::story::StoryView;
+use crate::model::story::{StoryTag, StoryView, tags};
 use crate::model::take::{AudioTake, Frame};
 use crate::model::{Gen, JobId, NF, TakeId};
 use crate::wording;
@@ -369,6 +370,24 @@ impl Engine {
                 if let Some(s) = &mut self.search {
                     s.running = false;
                 }
+            }
+            Command::KeepSearch {
+                r#gen,
+                filters,
+                checked,
+                ..
+            } => {
+                let steps = checked.saturating_sub(CHECKED_FIRST) / CHECKED_STEP;
+                let found = if checked < CHECKED_FIRST { 0 } else { steps as usize + 1 };
+                self.search = Some(Search {
+                    r#gen,
+                    filters,
+                    found: found.min(self.stories.len()),
+                    running: false,
+                    due: Instant::now(),
+                });
+                let list = self.list();
+                self.side.emit(Event::Shortlist { r#gen, list });
             }
             Command::SetFilters { r#gen, filters } => self.set_filters(r#gen, filters),
             Command::LoadTake { take, draft, .. } => {
@@ -876,12 +895,13 @@ fn win_share(handicap: [f64; 2]) -> f64 {
 /// Whether a sample fight passes the filters the sample engine applies: the winner, the K.O. bounds and the finish.
 fn passes(story: &StoryView, filters: &FilterSpec) -> bool {
     let winner = filters.winner.is_none_or(|w| story.winner == Some(w));
-    let (lo, hi) = filters.ko;
+    let (lo, hi) = filters.ko_window(story.game);
     let ko = story.t_ko.is_some_and(|t| lo <= t && t <= hi);
     let finish = match filters.finish {
         Finish::Any => true,
         Finish::Close => story.winner.is_some() && story.winner_hp <= 12.0,
         Finish::Comeback => false,
+        Finish::Stomp => tags(story).contains(&StoryTag::Stomp),
     };
     winner && ko && finish
 }
@@ -2246,6 +2266,7 @@ mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         let (mut s, fx) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         pump(&handle, &mut s, fx);

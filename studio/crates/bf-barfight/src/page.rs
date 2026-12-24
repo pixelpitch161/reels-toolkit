@@ -17,6 +17,7 @@ use bf_core::rng::Generator;
 use serde::{Deserialize, Serialize};
 
 use crate::Side;
+use crate::geom::dist;
 
 /// The page's width: two phone screens.
 pub const PAGE_W: f64 = 720.0;
@@ -28,7 +29,8 @@ pub const BALL_R: f64 = 22.0;
 /// A [`CoverGrid`] cell's side: the page is 360 cells across and 196 down.
 pub const CELL: f64 = 2.0;
 
-/// Where a ball floats. Balls never move: this is where it stays all match.
+/// Where a ball floats as the match starts. With three or four a side it stays there all match; with one or two a blow that
+/// bursts one of its glasses knocks it to another place ([`elsewhere`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BallSpot {
     /// Its side.
@@ -104,6 +106,53 @@ fn place(base: [f64; 2], nudge: [f64; 2], keep: [f64; 4], placed: &[BallSpot], r
         }
     }
     base
+}
+
+/// The places a ball of side A can be knocked to: columns from the first of these to the second and rows from the first of
+/// these to the second, so many of each; side B's are their mirror image. They reach farther to the middle and to the page's
+/// top and foot than the places a match starts from: a duel wanders over the whole page.
+const ELSEWHERE: ([f64; 2], [f64; 2]) = ([196.0, 316.0], [60.0, 336.0]);
+const PLACES: [u32; 2] = [7, 10];
+/// Below this row side B's places end this far across, clear of the phone's buttons.
+const BUTTONS: [f64; 2] = [250.0, 466.0];
+/// How far a ball is knocked at least and at most: far enough for other lines and other neighbours, and as far as a beat
+/// takes it without a rush.
+const KNOCKED: [f64; 2] = [4.4 * BALL_R, 9.0 * BALL_R];
+/// How near another ball's middle its new place may be (two mats, side by side), and how near and how far the nearest enemy:
+/// about as the sides stand at the start.
+const BESIDE: f64 = 3.6 * BALL_R;
+const ENEMY: [f64; 2] = [6.6 * BALL_R, 11.8 * BALL_R];
+
+/// Another free place of the page for a ball of `side` that stands at `from` and is knocked away, `draw` (0 to 1) picking one
+/// of those there are: far enough from its old one ([`KNOCKED`]), its mat on paper with no cover left on it, beside no
+/// other ball (`others`, their middles, also of those that are gone: their mats lie there), and the nearest of the enemies
+/// that stand (`enemies`) as far away as a shot is made for. `None` where there is none: then it stays.
+pub fn elsewhere(
+    side: Side,
+    from: [f64; 2],
+    others: &[[f64; 2]],
+    enemies: &[[f64; 2]],
+    cover: &CoverGrid,
+    draw: f64,
+) -> Option<[f64; 2]> {
+    let ([x0, x1], [y0, y1]) = ELSEWHERE;
+    let of = |i: u32, n: u32, a: f64, b: f64| a + (b - a) * f64::from(i) / f64::from(n - 1);
+    let fits = |&at: &[f64; 2]| {
+        let near = |p: &[f64; 2]| dist(*p, at);
+        let enemy = enemies.iter().map(near).fold(f64::INFINITY, f64::min);
+        (KNOCKED[0]..=KNOCKED[1]).contains(&near(&from))
+            && !(side == Side::B && at[1] > BUTTONS[0] && at[0] > BUTTONS[1])
+            && others.iter().all(|p| near(p) >= BESIDE)
+            && (ENEMY[0]..=ENEMY[1]).contains(&enemy)
+            && cover.bare(at[0], at[1], BALL_R + COVER_CLEAR)
+    };
+    let places: Vec<[f64; 2]> = (0..PLACES[1])
+        .flat_map(|r| (0..PLACES[0]).map(move |c| [of(c, PLACES[0], x0, x1), of(r, PLACES[1], y0, y1)]))
+        .map(|[x, y]| if side == Side::A { [x, y] } else { [PAGE_W - x, y] })
+        .filter(fits)
+        .collect();
+    let pick = (draw.clamp(0.0, 1.0) * places.len() as f64) as usize;
+    places.get(pick.min(places.len().saturating_sub(1))).copied()
 }
 
 /// The cover's two kinds, which the desk's Mix slider mixes.
@@ -333,6 +382,16 @@ impl CoverGrid {
         cell_at(x, y).is_some_and(|c| bit(&self.solid, c) && (own.is_empty() || !bit(own, c)))
     }
 
+    /// Whether no cover is left within `r` of (`x`, `y`).
+    pub fn bare(&self, x: f64, y: f64, r: f64) -> bool {
+        span(y - r, y + r, ROWS).all(|j| {
+            span(x - r, x + r, COLS).all(|i| {
+                let (dx, dy) = (middle(i) - x, middle(j) - y);
+                dx * dx + dy * dy > r * r || !bit(&self.solid, j * COLS + i)
+            })
+        })
+    }
+
     /// Opens the cover cells whose middles lie within `r` of (`x`, `y`), and returns how many it opened.
     pub fn bite(&mut self, x: f64, y: f64, r: f64) -> u32 {
         let mut n = 0;
@@ -409,6 +468,39 @@ fn bit(bits: &[u64], c: usize) -> bool {
 mod tests {
     use super::*;
     use PieceKind::{BigNote, NoteHead};
+
+    /// A ball knocked away lands far from its old place, on bare paper, beside nobody, with its enemy in reach, on its own side
+    /// of the page; every draw gives a place where there is one, and different draws different ones.
+    #[test]
+    fn a_ball_is_knocked_to_a_free_place() {
+        let mut found = 0;
+        for seed in 0..60 {
+            let (spots, pieces, _) = page(seed, 1 + (seed % 2) as u8, 0.5, 0.5);
+            let grid = CoverGrid::from_pieces(&pieces);
+            for b in &spots {
+                let at = |p: &BallSpot| [p.x, p.y];
+                let others: Vec<[f64; 2]> = spots.iter().filter(|o| *o != b).map(at).collect();
+                let enemies: Vec<[f64; 2]> = spots.iter().filter(|o| o.side != b.side).map(at).collect();
+                let to = |draw: f64| elsewhere(b.side, at(b), &others, &enemies, &grid, draw);
+                let (Some(one), Some(other)) = (to(0.0), to(1.0)) else {
+                    continue;
+                };
+                found += 1;
+                for q in [one, other, to(0.5).expect("between them")] {
+                    assert!(
+                        dist(q, at(b)) >= KNOCKED[0] && others.iter().all(|&o| dist(o, q) >= BESIDE),
+                        "{q:?}"
+                    );
+                    assert!(
+                        (q[0] < PAGE_W / 2.0) == (b.side == Side::A) && grid.bare(q[0], q[1], BALL_R),
+                        "{q:?}"
+                    );
+                }
+                assert!(one != other || to(0.5) == Some(one));
+            }
+        }
+        assert!(found > 150, "only {found} of 180 balls have somewhere to go");
+    }
 
     /// A page as a match draws it from its seed: the balls' spots, then the cover; with the generator's next draw (the
     /// coin toss's), which must not depend on the cover settings.

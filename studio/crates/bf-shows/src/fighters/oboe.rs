@@ -1,20 +1,24 @@
 //! OBOE's show ([`Show`]): its four attacks as Bar Fight's page draws them. In Boxing it is the one everybody tunes to;
 //! here it is that, and never pleased.
 //!
-//! - Ordinary, Tuning A (homing, plain hit): a giant tuning fork comes whirling like a hatchet, clacks round the ball like
-//!   a spanner and twists it, eek, eek, eek, till the tuner's needle over it stands in the green. It lets go, the ball
-//!   unwinds, and the needle with it.
+//! - Ordinary, Tuning A (homing, plain hit): a giant tuning fork, struck on its own player's glass, comes whirling like
+//!   a hatchet; and what it is by turns: a fork, that dips the enemy in a pot of cheese, stirs, and hauls it up a pull at a
+//!   time, until the cheese hauls it back; a spatula, that presses it flat, tosses it, and lays it on a plate of pancakes,
+//!   with butter and syrup, where it puffs up round again; a spanner, that turns it, eek, eek, eek, until a tuner's needle
+//!   stands in the green, and then lets go, and it springs back. (With the ball gone: cheese and no morsel; pancakes and one
+//!   too few; the needle goes into the green by itself, nobody is out of tune any more.)
 //! - LV2, DOUBLE REED (2 shots): a dotted line prints itself over the page and right across the ball, and scissors made of
-//!   two reeds come snipping along it; then once more crosswise.
-//! - LV3, ENDLESS NOTE (beam): it peels a line off the page's own staff and saws the ball with it like a cheese wire, for
-//!   as long as its breath holds.
+//!   two reeds come snipping along it; then once more crosswise; then right round, four quick ones; and the sheet
+//!   unfolds, and is a snowflake of paper with the enemy in its middle.
+//! - LV3, ENDLESS NOTE (beam): the staff's five lines under the enemy stand up as a treadmill, and it is on it. The oboe
+//!   blows into the motor through a hose; as long as it holds its note the belt runs, faster at every lamp, until the enemy
+//!   is flung off its end. Then the breath is out.
 //! - LOW, ILL WIND (wave; who is hit shoots weaker): the wind of the old sea charts is ill, ice bag, thermometer and all.
 //!   It sneezes, and who is hit has caught it until it has shot.
 
-use bf_barfight::page::PAGE_H;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin, turn,
+    rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SILVER, SILVER_HI, SILVER_LO, Show, Strike, Tool, WHITE, Wear,
@@ -25,7 +29,7 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(tuning_a).hit(CLACK),
     lv2: Act::new(double_reed).marks(cut_open).hit(SNIPPED),
-    lv3: Act::new(endless_note).marks(peeled).hit(SAWN).cold(),
+    lv3: Act::new(endless_note).marks(scuffed).hit(TRIPPED).cold(),
     low: Act::new(ill_wind).marks(sprayed).hit(SNEEZED),
     wears: Some(caught_it),
 };
@@ -45,12 +49,12 @@ const SNIPPED: Hit = Hit {
     ..Hit::FULL
 };
 
-/// A wire through glass: only what it grinds off flies.
-const SAWN: Hit = Hit {
+/// He bangs down on the belt: the show has its own stars, where he is by then.
+const TRIPPED: Hit = Hit {
     star: 0.0,
-    light: 0.3,
-    dust: 0.3,
-    jolt: 0.3,
+    light: 0.5,
+    dust: 0.0,
+    jolt: 0.35,
     ..Hit::FULL
 };
 
@@ -76,14 +80,30 @@ const THREAD: Col = hex(0x3f8f4a);
 /// The dark desk under the page, where it is cut through.
 const DESK: Col = hex(0x24140f);
 
-// ---- Tuning A
+// ---- Tuning A: a tuning fork is a fork
+
+/// What comes of it, by turns: it is dipped in a pot of cheese; it is a pancake; it is tuned, and everybody is pleased.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    Fondue,
+    Pancake,
+    Tuned,
+}
+
+fn ends(s: &Strike) -> Ends {
+    // (a dome cannot be dipped, nor tossed)
+    if s.blows.first().is_none_or(|b| b.shielded) {
+        return Ends::Tuned;
+    }
+    [Ends::Fondue, Ends::Pancake, Ends::Tuned][s.nth % 3]
+}
 
 /// The three turns the fork gives the ball: from which beat on, how far round it stands then (degrees), and what the tuner
 /// says to it (-1 flat, 1 sharp, 0 what everybody else has to be).
-const TURNS: [(f64, f64, f64); 3] = [(0.5, 65.0, -0.3), (1.0, 138.0, 0.8), (1.5, 112.0, 0.0)];
+const TURNS: [(f64, f64, f64); 3] = [(0.5, 65.0, -0.3), (1.0, 138.0, 0.85), (1.5, 112.0, 0.0)];
 /// What the tuner says to a ball that nobody has tuned.
 const FLAT: f64 = -0.92;
-/// When it is pleased, and when it lets go, beats from the one.
+/// When it is pleased, and when the fork lets go, beats from the one.
 const PLEASED: f64 = 1.62;
 const LETS_GO: f64 = 2.5;
 
@@ -103,6 +123,14 @@ fn tuned(s: &Strike) -> (f64, f64) {
     (deg, says)
 }
 
+/// The ball is what the needle says: flat, it is flat; sharp, it is drawn out to a point. How far it is pressed (below 0)
+/// or drawn (above 0) up the screen.
+fn shape(s: &Strike, says: f64) -> f64 {
+    let there = pop(s.on(0.03, 0.3));
+    let stays = 1.0 - seg(s.since(LETS_GO), 0.0, 0.05);
+    says.clamp(-1.1, 1.2) * there * stays
+}
+
 /// How a tuning fork is held: its prongs ring by `hum`, and hang apart by `sad`.
 #[derive(Clone, Copy)]
 struct Fork {
@@ -114,6 +142,9 @@ struct Fork {
 impl Fork {
     /// Drawn with the place between its prongs at `at`, pointing along `way`: a ball fits in there.
     fn draw(self, fx: &mut Fx, at: P3, way: f64) {
+        if self.k < 0.04 {
+            return;
+        }
         let mut t = Tool::new(Place::along(at, way).scaled(self.k, self.k));
         t.rod((-1.5, 0.0), (-4.0, 0.0), 0.21, SILVER).metal();
         t.oval((-4.25, 0.0), 0.42, 0.42, SILVER).metal();
@@ -142,7 +173,8 @@ impl Fork {
     }
 }
 
-/// The tuner, clipped on the ball: its needle stands at `says`, and its lamp is lit by `lit`.
+/// The tuner, clipped on the ball: where its needle stands, and how far its lamp is lit.
+#[allow(clippy::too_many_arguments)] // a dial's own numbers
 fn tuner(fx: &mut Fx, c: P, clip: P, k: f64, roll: f64, says: f64, lit: f64) {
     let mut arm = Tool::new(Place::page(MID + 0.5));
     arm.taper(&[along(c, clip, 0.25), clip], 0.16 * k, 0.1 * k, SILVER_LO)
@@ -162,27 +194,28 @@ fn tuner(fx: &mut Fx, c: P, clip: P, k: f64, roll: f64, says: f64, lit: f64) {
         ]
     };
     t.slab(&plate(1.95, 1.18), hex(0x33463a))
-        .slab(&plate(1.7, 0.94), hex(0xf4f0d8))
+        .slab(&plate(1.7, 0.94), mix(hex(0xf4f0d8), SOUR, 0.55 * lit))
         .flat();
     let hub = (0.0, -0.82);
     let at = |a: f64, r: f64| (hub.0 + r * sin(a), hub.1 + r * cos(a));
     // red has no business here: the wrong ends are ink, the right place green
     t.slab(
         &[
-            at(-0.13, 1.0),
-            at(-0.13, 1.6),
-            at(0.0, 1.63),
-            at(0.13, 1.6),
-            at(0.13, 1.0),
+            at(-0.16, 1.0),
+            at(-0.16, 1.62),
+            at(0.0, 1.66),
+            at(0.16, 1.62),
+            at(0.16, 1.0),
         ],
-        mix(SOUR, WHITE, 0.25 * lit),
+        mix(hex(0x8fc22a), WHITE, 0.25 * lit),
     )
     .flat();
     for i in -4..=4 {
         let a = 0.24 * f64::from(i);
         t.taper(&[at(a, 1.3), at(a, 1.58)], 0.045, 0.045, INK).flat();
     }
-    t.taper(&[hub, at(0.96 * says, 1.5)], 0.09, 0.045, INK)
+    let a = 0.96 * says.min(1.08);
+    t.taper(&[hub, at(a, 1.5)], 0.12, 0.06, INK)
         .flat()
         .dot(hub, 0.2, INK)
         .flat();
@@ -197,6 +230,50 @@ fn tuner(fx: &mut Fx, c: P, clip: P, k: f64, roll: f64, says: f64, lit: f64) {
             0.5 * lit,
         );
     }
+}
+
+/// The point the ball at `p` is drawn out to, `k` of it there, in its own glass: up the screen, or down (`up_` -1).
+fn thorn(fx: &mut Fx, p: P, up_: f64, k: f64, glass: Col) {
+    if k < 0.08 {
+        return;
+    }
+    let (w, y) = (0.74 * (1.0 - 0.2 * k), 1.0 + 0.32 * k);
+    let tip = y + 1.35 * k + 1.1 * (k - 0.8).max(0.0) / 0.4;
+    let mut t = Tool::new(Place::facing(up(p, LOW + 0.3), 0.0).scaled(1.0, up_));
+    t.slab(
+        &[
+            (-w, 0.35),
+            (-0.62 * w, 0.82 * y),
+            (-0.2, lerp(y, tip, 0.4)),
+            (0.0, tip),
+            (0.2, lerp(y, tip, 0.4)),
+            (0.62 * w, 0.82 * y),
+            (w, 0.35),
+        ],
+        glass,
+    );
+    t.taper(&[(-0.3 * w, y), (-0.03, lerp(y, tip, 0.7))], 0.07, 0.03, WHITE)
+        .flat();
+    fx.tool(t);
+}
+
+/// A gleam, four points, `k` big.
+fn gleam(fx: &mut Fx, p: P, k: f64, roll: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(p, MID + 1.0), roll).scaled(k, k));
+    let pts: Vec<P> = (0..8)
+        .map(|i| {
+            polar(
+                (0.0, 0.0),
+                TAU * f64::from(i) / 8.0,
+                if i % 2 == 0 { 1.0 } else { 0.24 },
+            )
+        })
+        .collect();
+    t.slab(&pts, WHITE).hot();
+    fx.tool(t);
 }
 
 fn tuning_a(fx: &mut Fx, s: &Strike) {
@@ -239,38 +316,26 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
         return;
     }
     // thrown: it whirls over the page, and its prongs are in front when it is there
-    let mut pts = vec![off(rest, shot.way, -0.9, 0.0)];
-    pts.extend((1..=12).map(|i| shot.at(f64::from(i) / 12.0).0));
-    pts.push(c);
-    let (deg, says) = tuned(s);
-    let (hand, desk) = handed(s, c, way);
-    let round = hand * deg * PI / 180.0;
-    let whirls = |b: f64| {
-        let u = seg(b, THROWN, 0.0);
-        let left = 1.0 - seg(b, THROWN, -0.42);
-        (
-            along_path(&pts, u * (0.5 + 0.5 * u)).0,
-            way - s.dir() * TAU * 2.25 * left,
-        )
+    let end = ends(s);
+    let (there, held) = match end {
+        Ends::Tuned => ((c, way), 0.0),
+        Ends::Fondue => (((c.0, c.1 - PERCH), dips(s)), -DUNK),
+        Ends::Pancake => ((c, lies(s)), 0.0),
     };
-    let held = s.b >= 0.0;
-    let gone = s.since(LETS_GO);
-    let (at, a) = if held {
-        // it lets go backwards, along its own handle
-        let a = way + hand * TURNS[2].1 * PI / 180.0;
-        let a = if gone > 0.0 { a } else { way + round };
-        (polar(c, a, -1.9 * eo(seg(gone, 0.0, 0.3))), a)
-    } else {
-        whirls(s.b)
-    };
-    let sags = eio(seg(gone, 0.42, 0.75));
-    Fork {
-        k: 1.0 - ei(s.on(3.35, 3.7)),
-        hum: hum(0.07 * (1.0 - s.on(0.0, 0.2)) + 0.12 * fade(s.age, 0.35) + 0.1 * fade(gone, 0.4)),
-        sad: sags,
-    }
-    .draw(fx, up(at, MID + if held { 0.2 } else { 1.0 }), a);
-    if !held {
+    if s.b < held {
+        let mut pts = vec![off(rest, shot.way, -0.9, 0.0)];
+        pts.extend((1..=11).map(|i| shot.at(f64::from(i) / 12.0).0));
+        pts.push(there.0);
+        let u = seg(s.b, THROWN, held);
+        let left = 1.0 - seg(s.b, THROWN, held - 0.36);
+        let at = along_path(&pts, u * (0.5 + 0.5 * u)).0;
+        let a = there.1 - s.dir() * TAU * 2.25 * left;
+        Fork {
+            k: 1.0,
+            hum: hum(0.07),
+            sad: 0.0,
+        }
+        .draw(fx, up(at, MID + 1.0), a);
         for side in [0.0, PI] {
             let (from, to) = (a + side + s.dir() * 1.9, a + side + s.dir() * 0.25);
             fx.arc3(
@@ -283,13 +348,38 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
                 0.55 * (1.0 - s.on(-0.8, -0.45)),
             );
         }
-        return;
     }
+    match end {
+        Ends::Tuned if s.b >= 0.0 => tunes(fx, s, c, way),
+        Ends::Fondue => fondue(fx, s, c),
+        Ends::Pancake if s.b >= 0.0 => tosses(fx, s, c),
+        _ => {}
+    }
+}
+
+/// The third way: eek, eek, eek, until the tuner is pleased; and then it lets go, and all was for nothing.
+fn tunes(fx: &mut Fx, s: &Strike, c: P, way: f64) {
+    let (deg, says) = tuned(s);
+    let last = TURNS[2].1;
+    let (hand, desk) = handed(s, c, way, last);
+    let gone = s.since(LETS_GO);
+    let hum = |k: f64| k * sin(88.0 * s.t);
+    // it lets go backwards, along its own handle
+    let a = way + hand * if gone > 0.0 { last } else { deg } * PI / 180.0;
+    let on = polar(c, a, -1.9 * eo(seg(gone, 0.0, 0.3)));
+    Fork {
+        k: 1.0 - ei(s.on(3.35, 3.7)),
+        hum: hum(0.07 * (1.0 - s.on(0.0, 0.2)) + 0.12 * fade(s.age, 0.35) + 0.1 * fade(gone, 0.4)),
+        sad: eio(seg(gone, 0.42, 0.75)),
+    }
+    .draw(fx, up(on, MID + 0.2), a);
+    let Some(b) = s.blows.first() else { return };
+    let empty = popped_since(s, b.ball);
     // eek: each turn is drawn beside the ball as a mechanic would draw it
     for (i, (from, to, _)) in TURNS.into_iter().enumerate() {
         let u = s.since(from);
-        if u > 0.0 {
-            let was = if i == 0 { 0.0 } else { TURNS[i - 1].1 };
+        let was = if i == 0 { 0.0 } else { TURNS[i - 1].1 };
+        if u > 0.0 && f64::abs(to - was) > 5.0 && empty.is_none() {
             let on = if to > was { hand } else { -hand };
             let a0 = way + 0.5;
             let far = on * 1.5 * eo(seg(u, 0.0, 0.14));
@@ -304,42 +394,553 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    let Some(b) = s.blows.first().filter(|b| !b.popped) else {
-        return;
-    };
-    let trembles = if gone > 0.0 {
-        0.0
+    let lets_go = 1.0 - s.on(LETS_GO + 0.1, LETS_GO + 0.2);
+    let (mut needle, lit) = if let Some(age) = empty {
+        // nobody there who could be out of tune: so it is pleased at last
+        (
+            lerp(FLAT, 0.0, pop(seg(age, 0.1, 0.45))),
+            pop(seg(age, 0.45, 0.55)) * lets_go,
+        )
     } else {
-        0.03 * (1.0 - s.on(PLEASED - 0.1, PLEASED))
+        (says, pop(s.on(PLEASED, PLEASED + 0.12)) * lets_go)
     };
-    let shake = trembles * sin(75.0 * s.t);
-    let lit = pop(s.on(PLEASED, PLEASED + 0.12)) * (1.0 - s.on(LETS_GO + 0.1, LETS_GO + 0.2));
-    fx.pose(
-        b.ball,
-        Pose {
+    if empty.is_none() {
+        let trembles = if gone > 0.0 {
+            0.0
+        } else {
+            0.03 * (1.0 - s.on(PLEASED - 0.1, PLEASED))
+        };
+        let shake = trembles * sin(75.0 * s.t);
+        let is = shape(s, says);
+        let p = Pose {
             roll: hand * deg,
             off: (shake, 0.5 * shake),
-            squash: 0.16 * bump(seg(s.age, 0.0, 0.16)),
-            way: way + PI / 2.0 + round,
+            squash: if is < 0.0 { 0.5 * is } else { 0.44 * is },
+            way: PI / 2.0,
             ..Pose::REST
-        },
-    );
-    // (a later blow of the bar may pop the ball: the tuner goes with it)
-    let gone_with = popped_since(s, b.ball).map_or(0.0, |age| ei(seg(age, 0.0, 0.3)));
-    let k = pop(s.on(0.06, 0.3)) * (1.0 - ei(s.on(3.7, 4.0))) * (1.0 - gone_with);
+        };
+        let at = (c.0 + p.off.0, c.1 + p.off.1);
+        // (its point is on the side where the tuner is not)
+        let points = if desk.1 > c.1 { 1.0 } else { -1.0 };
+        if is > 0.0 {
+            thorn(fx, at, points, is.min(1.2), b.glass);
+        }
+        fx.pose(b.ball, p);
+        gleam(
+            fx,
+            (c.0 - 0.62, c.1 - 0.62),
+            1.15 * bump(s.on(PLEASED, PLEASED + 0.8)),
+            0.6 * s.on(PLEASED, 2.6),
+        );
+    }
+    let k = pop(s.on(0.06, 0.3)) * (1.0 - ei(s.on(3.7, 4.0)));
     if k > 0.05 {
         let jogs: f64 = TURNS.iter().map(|&(at, _, _)| ring(s.since(at), 4.0, 0.3)).sum();
         let hops = 0.35 * bump(s.on(PLEASED, PLEASED + 0.3));
+        needle = (needle + 0.05 * sin(41.0 * s.t) * (1.0 - lit)).clamp(-1.0, 1.12);
         tuner(
             fx,
             along(c, desk, 1.0 + 0.35 * hops),
             polar(c, angle(c, desk), 0.9),
             k,
             0.12 * jogs + 0.1 * ring(gone, 3.0, 0.5),
-            (says + 0.05 * sin(41.0 * s.t) * (1.0 - lit)).clamp(-1.0, 1.0),
+            needle,
             lit.clamp(0.0, 1.0),
         );
     }
+}
+
+// (the first way: fondue)
+
+const ENAMELLED: Col = hex(0xe5402e);
+const ENAMELLED_LO: Col = hex(0x98222a);
+const CHEESE: Col = hex(0xffd84f);
+const CHEESE_HI: Col = hex(0xfff2ae);
+/// How long before the one the fork has it and drives it down; how far over the pot it stood until then, balls.
+const DUNK: f64 = 0.16;
+const PERCH: f64 = 1.5;
+/// When it is hauled up, a pull a beat's half and each higher, and when the cheese hauls it back.
+const HAULS: [(f64, f64); 3] = [(1.0, 1.15), (1.5, 1.0), (2.0, 0.85)];
+const BACK: f64 = 2.45;
+
+/// The way the fork points as it dips: down, its handle up on its player's side (what the blow took stands on the other).
+fn dips(s: &Strike) -> f64 {
+    PI / 2.0 - 0.42 * s.dir()
+}
+
+/// The pot round the ball at `c`, `k` of its size, turned by `roll`: what is behind the ball, or before it (`front`).
+fn pot(fx: &mut Fx, s: &Strike, c: P, roll: f64, k: f64, front: bool) {
+    if k < 0.04 {
+        return;
+    }
+    let h = if front { MID + 0.45 } else { LOW + 0.2 };
+    let mut t = Tool::new(Place::facing(up((c.0, c.1 + 1.0), h), roll).scaled(k * s.dir(), k));
+    let edge = |rx: f64, ry: f64, y: f64, a0: f64, n: i32| -> Vec<P> {
+        (0..=n)
+            .map(|i| {
+                let a = a0 + PI * f64::from(i) / f64::from(n);
+                (rx * cos(a), y + ry * sin(a))
+            })
+            .collect()
+    };
+    if !front {
+        // the burner's flame and legs, the far wall, the cheese
+        t.taper(&[(-1.0, -1.0), (-1.45, -1.95)], 0.13 * k, 0.13 * k, SILVER)
+            .taper(&[(1.0, -1.0), (1.45, -1.95)], 0.13 * k, 0.13 * k, SILVER);
+        for (x, w, tall) in [(0.0, 0.62, 1.15), (-0.62, 0.4, 0.75), (0.62, 0.4, 0.78)] {
+            let f = tall * (0.85 + 0.2 * sin(23.0 * s.t + 5.0 * x));
+            t.slab(
+                &smooth(
+                    &[
+                        (x - 0.6 * w, -1.95),
+                        (x - 0.5 * w, -1.95 + 0.45 * f),
+                        (x + 0.1 * w, -1.95 + f),
+                        (x + 0.5 * w, -1.95 + 0.45 * f),
+                        (x + 0.6 * w, -1.95),
+                        (x - 0.6 * w, -1.95),
+                    ],
+                    2,
+                ),
+                hex(0x3fb4ff),
+            )
+            .slab(
+                &[
+                    (x - 0.26 * w, -1.95),
+                    (x + 0.04 * w, -1.95 + 0.5 * f),
+                    (x + 0.26 * w, -1.95),
+                ],
+                hex(0xd9f6ff),
+            )
+            .flat();
+        }
+        t.oval((0.0, 0.5), 2.15, 0.66, ENAMELLED_LO)
+            .taper(&edge(2.12, 0.64, 0.5, 0.0, 12), 0.13 * k, 0.13 * k, ENAMEL)
+            .oval((0.0, 0.42), 1.92, 0.5, CHEESE)
+            .flat()
+            .oval((-0.9, 0.62), 0.6, 0.12, CHEESE_HI)
+            .flat();
+        // it bubbles
+        for i in 0..3u64 {
+            let u = (0.9 * s.t + 0.37 * i as f64).fract();
+            let x = [-1.35, 1.25, 0.75][i as usize];
+            t.dot((x, 0.5 + 0.1 * u), 0.24 * bump(u) * k, CHEESE_HI);
+        }
+        fx.tool(t);
+        return;
+    }
+    t.taper(&[(2.0, 0.12), (3.5, 0.5)], 0.24 * k, 0.17 * k, hex(0xd9994f));
+    // the cheese before the ball, and the wall before that
+    let mut lap: Vec<P> = (0..=10)
+        .map(|i| {
+            let x = 1.86 - 0.372 * f64::from(i);
+            (x, 0.44 + 0.05 * sin(4.0 * x + 6.0 * s.t))
+        })
+        .collect();
+    lap.extend(edge(1.95, 0.6, 0.42, PI, 10));
+    t.slab(&lap, CHEESE).flat();
+    let mut wall = edge(2.15, 0.66, 0.5, PI, 12);
+    wall.extend([
+        (2.06, -0.3),
+        (1.75, -0.86),
+        (1.1, -1.2),
+        (-1.1, -1.2),
+        (-1.75, -0.86),
+        (-2.06, -0.3),
+    ]);
+    t.slab(&wall, ENAMELLED);
+    t.taper(
+        &[(-1.62, -0.35), (-1.35, -0.75), (-0.9, -0.95)],
+        0.1 * k,
+        0.07 * k,
+        hex(0xff9a80),
+    )
+    .flat();
+    t.taper(&edge(2.12, 0.64, 0.5, PI, 12), 0.13 * k, 0.13 * k, ENAMEL);
+    // it has run over
+    t.slab(
+        &smooth(
+            &[
+                (0.55, 0.0),
+                (0.62, -0.6),
+                (0.82, -0.78),
+                (1.0, -0.56),
+                (1.06, -0.24),
+                (1.2, -0.46),
+                (1.38, -0.34),
+                (1.42, 0.12),
+                (0.95, 0.06),
+                (0.55, 0.0),
+            ],
+            2,
+        ),
+        CHEESE,
+    );
+    fx.tool(t);
+}
+
+/// The cheese on the ball at `p`: up to its middle from below, in drops; and what fell on its head, `k` of it.
+fn coat(fx: &mut Fx, p: P, h: f64, low: f64, top: f64, wide: f64) {
+    if low > 0.05 {
+        let mut t = Tool::new(Place::facing(up(p, h), 0.0).scaled(wide, 1.0));
+        let y = lerp(-1.0, 0.02, low);
+        let mut pts: Vec<P> = (0..=8)
+            .map(|i| {
+                let x = 0.98 - 0.245 * f64::from(i);
+                (x, y + 0.12 * sin(5.0 * x + 1.0))
+            })
+            .collect();
+        for (x, long) in [(-0.86_f64, 0.0), (-0.52, 0.5), (0.0, 0.32), (0.5, 0.55), (0.86, 0.0)] {
+            let foot = -(1.0 - (0.9 * x) * (0.9 * x)).max(0.0).sqrt();
+            pts.extend([(x - 0.13, foot), (x, foot - long * low), (x + 0.13, foot)]);
+        }
+        t.slab(&smooth(&pts, 2), CHEESE);
+        t.taper(&[(-0.62, y - 0.3), (-0.3, y - 0.55)], 0.08, 0.05, CHEESE_HI)
+            .flat();
+        fx.tool(t);
+    }
+    if top > 0.05 {
+        let mut t = Tool::new(Place::facing(up(p, h + 0.02), 0.0).scaled(wide, 1.0));
+        let mut pts: Vec<P> = (0..=8)
+            .map(|i| {
+                let a = 0.35 + (PI - 0.7) * f64::from(i) / 8.0;
+                (1.08 * cos(a), 1.08 * sin(a))
+            })
+            .collect();
+        for (x, long) in [(-0.72, 0.5), (-0.34, 0.2), (0.05, 0.62), (0.42, 0.24), (0.76, 0.42)] {
+            pts.extend([(x - 0.14, 0.5), (x, 0.5 - long * top), (x + 0.14, 0.5)]);
+        }
+        t.slab(&smooth(&pts, 2), CHEESE);
+        t.taper(&[(-0.5, 0.78), (-0.1, 0.92)], 0.08, 0.05, CHEESE_HI).flat();
+        fx.tool(t);
+    }
+}
+
+/// The first way: a tuning fork is a fork. It dips the enemy in a pot of cheese, stirs, and hauls it up; the cheese
+/// comes too, a pull, another pull; and has the last word.
+fn fondue(fx: &mut Fx, s: &Strike, c: P) {
+    let dir = s.dir();
+    // which way it is hauled: up, and away from the number
+    let pull: P = (-0.8 * dir, -0.8);
+    let ball = s.blows.first().map(|b| (b.ball, b.glass));
+    let empty = ball.and_then(|b| popped_since(s, b.0));
+    // the pot slides in under it, and it hops up
+    let comes = eo(s.on(-1.45, -0.85));
+    let goes = ei(s.on(3.05, 3.5));
+    let slop = ring(s.since(-0.85), 3.0, 0.5) * f64::from(s.b > -0.85) + 0.8 * ring(s.since(BACK), 3.0, 0.6);
+    let k = pop(s.on(-1.45, -1.1)) * (1.0 - goes);
+    let here = along((c.0 - 5.0 * dir, c.1 + 2.6), c, comes);
+    pot(fx, s, here, 0.05 * dir * slop, k, false);
+    pot(fx, s, here, 0.05 * dir * slop, k, true);
+    // how high it hangs: on its hop, driven down, stirred, hauled up, hauled back
+    let hop = eo(s.on(-1.25, -0.95)) * (1.0 - ei(s.on(-DUNK, 0.0)));
+    let stirs = seg(s.b, 0.4, 0.95);
+    let round = (0.62 * sin(TAU * stirs), 0.14 * (1.0 - cos(TAU * stirs)));
+    let hauled: f64 = HAULS
+        .iter()
+        .map(|&(at, far)| far * pop(s.on(at, at + 0.26)) - 0.3 * far * eio(s.on(at + 0.26, at + 0.5)))
+        .sum();
+    let back = ei(s.on(BACK - 0.12, BACK));
+    let high = hauled * (1.0 - back);
+    let there = (c.0 + round.0 + pull.0 * high, c.1 + round.1 + pull.1 * high);
+    let strains = 0.05 * seg(high, 1.4, 2.4) * sin(90.0 * s.t);
+    let left = s.since(BACK - 0.12);
+    // the fork: with it until then
+    if s.b >= -DUNK {
+        let a = dips(s) + 0.16 * dir * sin(TAU * stirs);
+        let at = if s.b < BACK - 0.12 {
+            (there.0 + strains, there.1 - PERCH * hop)
+        } else {
+            // it still has nothing in its prongs, and looks at that
+            let top = (c.0 + pull.0 * hauled, c.1 + pull.1 * hauled);
+            let u = ei(s.on(2.95, 3.45)) * 6.0 + 0.8 * eo(seg(left, 0.0, 0.12));
+            (top.0 + pull.0 * u, top.1 + pull.1 * u)
+        };
+        Fork {
+            k: 1.0,
+            hum: 0.14 * fade(left, 0.7) * sin(88.0 * s.t),
+            sad: 0.9 * eio(seg(left, 0.35, 0.6)),
+        }
+        .draw(fx, up(at, MID + 0.15 + if high > 0.3 { 0.5 } else { 0.0 }), a);
+    }
+    // the strings between it and the pot: the side ones break
+    if high > 0.12 {
+        let top = there.1 + 0.7;
+        for (i, x) in [-0.52, 0.5, 0.0].into_iter().enumerate() {
+            let breaks = [1.62, 1.55, 9.0][i];
+            let (p, q) = ((there.0 + strains + x, top), (c.0 + 1.35 * x, c.1 + 0.62));
+            let w = if i == 2 { 0.3 } else { 0.17 };
+            let thin = (1.0 / (1.0 + 0.75 * high)).max(0.34);
+            let pts: Vec<(P, f64)> = (0..=10)
+                .map(|j| {
+                    let v = f64::from(j) / 10.0;
+                    (along(p, q, v), w * lerp(1.25, thin, bump(v)))
+                })
+                .collect();
+            if s.b < breaks {
+                fx.pipe(MID + 0.3, &pts, CHEESE, 0.35);
+            } else {
+                // what is left of it hangs down, and gets shorter
+                let left = 1.0 - s.on(breaks, breaks + 0.5);
+                let n = (4.0 * left) as usize;
+                if n > 1 {
+                    fx.pipe(MID + 0.3, &pts[..n], CHEESE, 0.35);
+                }
+            }
+        }
+    }
+    // splotch, twice
+    for (at, r) in [(0.0, 3.4), (BACK, 3.9)] {
+        let u = seg(if at > 0.0 { s.since(at) } else { s.age }, 0.0, 0.42);
+        if s.b >= at && u < 1.0 {
+            // (behind the ball: it is what one is to see)
+            fx.crown(up((c.0, c.1 + 0.1), LOW + 0.3), r, 0.12 + 0.88 * u, CHEESE, s.seed + 1);
+            fx.splash(
+                up((c.0, c.1 + 0.3), MID + 0.7),
+                Some(-PI / 2.0),
+                if at > 0.0 { s.since(at) } else { s.now },
+                0.8,
+                12,
+                8.0,
+                CHEESE,
+                s.seed + 2,
+            );
+        }
+    }
+    // drops off it as it hangs there
+    for i in 0..4u64 {
+        let u = seg(s.since(1.2 + 0.32 * i as f64), 0.0, 0.32);
+        if u > 0.0 && u < 1.0 && s.b < BACK + 0.2 {
+            let x = there.0 + [0.55, -0.5, 0.35, -0.3][i as usize];
+            let y = lerp(there.1 + 1.0, c.1 + 0.7, ei(u));
+            fx.band(
+                MID + 0.35,
+                vec![((x, y - 0.3), 0.04), ((x, y), 0.15), ((x, y + 0.1), 0.05)],
+                CHEESE,
+                0.0,
+                true,
+                1.0,
+            );
+        }
+    }
+    let Some((ball, _)) = ball.filter(|_| empty.is_none()) else {
+        return;
+    };
+    let fear = 0.06 * s.on(-1.0, -0.7) * f64::from(s.b < -DUNK) * sin(80.0 * s.t);
+    let off_ = (
+        round.0 + strains + fear + pull.0 * high,
+        round.1 + pull.1 * high - PERCH * hop,
+    );
+    // it is drawn out as it is hauled, and pressed as it goes in again
+    let long = 0.1 * seg(high, 0.4, 2.0) + 0.16 * bump(s.on(BACK - 0.14, BACK)) - 0.24 * fade(s.since(BACK), 0.2);
+    fx.pose(
+        ball,
+        Pose {
+            off: off_,
+            lift: 0.9 * hop,
+            roll: 26.0 * dir * sin(TAU * stirs),
+            squash: long,
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+    let wipes = 1.0 - eio(s.on(3.2, 3.6));
+    let low = seg(s.b, 0.0, 0.1) * wipes * f64::from(s.b > 0.0);
+    let hat = pop(s.on(BACK + 0.1, BACK + 0.32)) * wipes;
+    coat(
+        fx,
+        (c.0 + off_.0, c.1 + off_.1),
+        MID + 0.25,
+        low * if high > 0.1 || s.b > BACK { 1.0 } else { 0.55 },
+        hat,
+        1.0 - 0.5 * long,
+    );
+}
+
+// (the second way: pancakes)
+
+const BATTER: Col = hex(0xffe2a2);
+const BROWNED: Col = hex(0xe39a45);
+const SYRUP: Col = hex(0x9c4a12);
+/// When it is tossed and when it is down again; and when it has got its breath back.
+const TOSS: (f64, f64) = (0.3, 1.12);
+const PUFFS: f64 = 2.45;
+
+/// The way the fork lies as it holds a pancake: level, its handle over at its player's side.
+fn lies(s: &Strike) -> f64 {
+    if s.dir() > 0.0 { -0.3 } else { PI + 0.3 }
+}
+
+/// A plate of three pancakes, the top one's top 1.0 under `c`, `k` of its size, pressed by `flat`; `runs` how far the
+/// syrup has run down them.
+fn stack(fx: &mut Fx, c: P, k: f64, flat: f64, runs: f64) {
+    if k < 0.04 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up((c.0, c.1 + 1.3), LOW + 0.4), 0.0).scaled(k, k));
+    t.oval((0.0, -1.02), 2.9, 0.56, WHITE)
+        .oval((0.0, -0.96), 2.25, 0.38, hex(0xcfd9e6))
+        .flat();
+    for (i, x) in [0.1, -0.12, 0.05].into_iter().enumerate() {
+        let y = -0.72 + 0.44 * i as f64 * (1.0 - flat);
+        let fat = 1.0 + 0.1 * flat;
+        t.oval((x, y - 0.1), 1.95 * fat, 0.46, BATTER)
+            .oval((x, y + 0.1), 1.9 * fat, 0.42, BROWNED)
+            .flat();
+    }
+    let y = -0.72 + 0.88 * (1.0 - flat) + 0.1;
+    if runs > 0.02 {
+        // the syrup: a pool on top, and fat drops down their front
+        let mut pool: Vec<P> = (0..=10)
+            .map(|i| {
+                let a = PI * f64::from(i) / 10.0;
+                (1.62 * cos(a), y + 0.24 * sin(a))
+            })
+            .collect();
+        for (x, long) in [(-1.25_f64, 0.9), (-0.7, 0.5), (-0.1, 1.25), (0.5, 0.62), (1.05, 1.05)] {
+            let foot = y - 0.3 * (1.0 - (x / 1.7) * (x / 1.7)).max(0.0).sqrt();
+            pool.extend([
+                (x - 0.2, foot),
+                (x - 0.17, foot - 0.7 * long * runs),
+                (x, foot - long * runs),
+                (x + 0.17, foot - 0.7 * long * runs),
+                (x + 0.2, foot),
+            ]);
+        }
+        t.slab(&smooth(&pool, 2), SYRUP);
+        t.taper(&[(-1.1, y + 0.06), (-0.5, y + 0.14)], 0.06 * k, 0.05 * k, hex(0xf2b066))
+            .flat();
+    }
+    fx.tool(t);
+}
+
+/// A pat of butter, its middle at `p`.
+fn butter(fx: &mut Fx, p: P3, roll: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(p, roll).scaled(1.3 * k, 1.3 * k));
+    t.slab(&[(-0.5, 0.1), (0.0, -0.14), (0.5, 0.1), (0.0, 0.34)], hex(0xfffbd0))
+        .slab(&[(-0.5, 0.1), (0.0, -0.14), (0.0, -0.46), (-0.5, -0.22)], hex(0xffe45e))
+        .flat()
+        .slab(&[(0.5, 0.1), (0.0, -0.14), (0.0, -0.46), (0.5, -0.22)], hex(0xf5c33a))
+        .flat();
+    fx.tool(t);
+}
+
+/// The second way: flat it is, quite flat; tossed, over in the air, and down on a plate of others like it, with butter and
+/// syrup. The fork is hungry; and then the pancake gets its breath back.
+fn tosses(fx: &mut Fx, s: &Strike, c: P) {
+    let dir = s.dir();
+    let ball = s.blows.first().map(|b| b.ball);
+    let empty = ball.is_none_or(|b| popped_since(s, b).is_some());
+    let flies = s.on(TOSS.0, TOSS.1);
+    let flop = s.since(TOSS.1);
+    let puffs = s.since(PUFFS);
+    // the plate comes from below on the side of the player, and is there in time
+    let comes = eo(s.on(0.45, 0.95));
+    let goes = ei(s.on(3.1, 3.5));
+    let k = pop(s.on(0.45, 0.75)) * (1.0 - goes);
+    let plate = along((c.0 - 4.5 * dir, c.1 + 3.0), c, comes);
+    let flat = 0.3 * fade(flop, 0.22) + 0.1 * bump(seg(puffs, 0.0, 0.2));
+    let runs = eo(s.on(1.72, 2.5));
+    stack(fx, plate, k, flat, runs);
+    if flop > 0.0 {
+        fx.dust((c.0, c.1 + 1.0), 2.6, seg(flop, 0.0, 0.5), s.seed + 4);
+    }
+    // the fork: a flick of the wrist; it waits; it bites; and there is nothing in its prongs
+    let level = lies(s);
+    let wrist = 0.9 * bump(s.on(TOSS.0 - 0.18, TOSS.0 + 0.04)) - 1.3 * bump(s.on(TOSS.0, TOSS.0 + 0.36));
+    let waits = eio(s.on(0.62, 0.95));
+    let lunges = ei(s.on(PUFFS - 0.2, PUFFS));
+    let licks = 0.16 * sin(TAU * 2.0 * s.b) * f64::from(s.b > 1.3 && s.b < PUFFS - 0.3);
+    let thrown = eo(seg(puffs, 0.0, 0.25));
+    let away = polar(c, level, -4.4 - licks);
+    let at = along(c, (away.0, away.1 - 0.9), waits * (1.0 - 0.64 * lunges));
+    let u = ei(s.on(3.0, 3.5));
+    Fork {
+        k: 1.0 - 0.3 * u,
+        hum: (0.1 * fade(s.age, 0.35) + 0.2 * fade(puffs, 0.6)) * sin(88.0 * s.t),
+        sad: eio(seg(puffs, 0.3, 0.6)),
+    }
+    .draw(
+        fx,
+        up(
+            (at.0 - dir * (1.6 * thrown + 7.0 * u), at.1 + wrist - 0.4 * thrown),
+            MID + if s.b < TOSS.0 { 0.1 } else { 0.9 },
+        ),
+        level - dir * (0.5 * bump(s.on(TOSS.0 - 0.05, TOSS.0 + 0.4)) - 0.5 * waits),
+    );
+    let sits = 0.42 * seg(flies, 0.4, 1.0) * (1.0 - eio(s.on(3.1, 3.5)));
+    if !empty && s.b > 1.72 && s.b < PUFFS {
+        // the syrup on it: a cap that runs down
+        let w = 0.95 * eo(s.on(1.72, 2.1));
+        let mut t = Tool::new(Place::facing(up((c.0, c.1 + sits), MID + 0.4), 0.0));
+        let mut cap: Vec<P> = (0..=8)
+            .map(|i| {
+                let a = PI * f64::from(i) / 8.0;
+                (w * cos(a), 0.16 + 0.3 * sin(a))
+            })
+            .collect();
+        for (x, long) in [(-0.7, 0.34), (-0.3, 0.16), (0.12, 0.46), (0.6, 0.26)] {
+            cap.extend([(w * x - 0.13, 0.1), (w * x, 0.1 - long * runs), (w * x + 0.13, 0.1)]);
+        }
+        t.slab(&smooth(&cap, 2), SYRUP);
+        fx.tool(t);
+    }
+    // butter
+    let falls = ei(s.on(1.2, 1.5));
+    let rests = c.1 + if empty { 0.85 } else { 0.3 };
+    if s.b > 1.2 {
+        let v = s.on(PUFFS, PUFFS + 0.85);
+        let p = (
+            c.0 - dir * 4.4 * v,
+            lerp(c.1 - 7.0, rests, falls) - 3.2 * bump(v) + 2.6 * v * v - 0.12 * bump(s.on(1.5, 1.66)),
+        );
+        butter(
+            fx,
+            up(p, MID + 1.4 + bump(v)),
+            -dir * 5.0 * v + 0.12 * ring(s.since(1.5), 3.0, 0.4),
+            1.0 - ei(s.on(3.1, 3.4)),
+        );
+    }
+    let Some(ball) = ball.filter(|_| !empty) else { return };
+    if flies > 0.0 && flies < 1.0 {
+        for x in [-0.8, 0.8] {
+            fx.streaks(
+                up((c.0 + x - 1.7 * dir * bump(flies), c.1 - 0.2 - 2.6 * bump(flies)), MID),
+                if flies < 0.5 { -PI / 2.0 } else { PI / 2.0 },
+                1.8 * (1.0 - bump(flies)),
+                0.4,
+                WHITE,
+                0.7,
+            );
+        }
+    }
+    // (from the edge it is as thin as a coin; from its face it is round)
+    let face = sin(TAU * 1.25 * flies).abs();
+    let was = pop(seg(s.age, 0.0, 0.12)) * f64::from(s.b >= 0.0);
+    let lying = -0.46 * was * (1.0 - pop(seg(puffs, 0.0, 0.14)));
+    let squash = if flies > 0.0 && flies < 1.0 {
+        lerp(lying, 0.12, face)
+    } else {
+        lying - 0.08 * fade(flop, 0.16)
+    };
+    fx.pose(
+        ball,
+        Pose {
+            off: (
+                -1.7 * dir * bump(flies),
+                sits - 3.1 * bump(flies) - 0.7 * bump(seg(puffs, 0.0, 0.3)),
+            ),
+            lift: 3.0 * bump(flies) + 0.7 * bump(seg(puffs, 0.0, 0.3)),
+            roll: dir * 540.0 * eio(flies),
+            squash: squash + 0.14 * ring(puffs - 0.1, 3.5, 0.5),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+    fx.star(up((c.0, c.1 + 0.3), MID + 0.2), 1.9, hex(0xffd84a), puffs, s.seed + 6);
+    fx.splash(up((c.0, c.1), MID + 0.6), None, puffs, 0.7, 9, 7.0, SYRUP, s.seed + 7);
 }
 
 /// How long ago a blow of this turn popped the ball `ball`, seconds: what is drawn on it goes with it.
@@ -354,7 +955,7 @@ const THROWN: f64 = -1.6;
 
 /// Which way round the fork turns the ball at `c` (1 clockwise), and where the tuner sits: the handle swings to one side
 /// of the ball, the tuner has the other, and neither lies on somebody else if there is a way round it.
-fn handed(s: &Strike, c: P, way: f64) -> (f64, P) {
+fn handed(s: &Strike, c: P, way: f64, ends_at: f64) -> (f64, P) {
     let room = |p: P, r: f64| {
         (s.foes.iter().filter(|f| dist(f.at, c) > 1.0))
             .map(|f| dist(f.at, p) - r)
@@ -362,7 +963,7 @@ fn handed(s: &Strike, c: P, way: f64) -> (f64, P) {
     };
     let mut best = (f64::MIN, 1.0, c);
     for (hand, over) in [(-s.dir(), -PI / 2.0), (s.dir(), PI / 2.0)] {
-        let handle = room(polar(c, way + hand * TURNS[2].1 * PI / 180.0, -4.2), 1.4);
+        let handle = room(polar(c, way + hand * ends_at * PI / 180.0, -4.2), 1.4);
         for lean in [0.0, 0.5, -0.5] {
             let at = polar(c, over + lean, 2.85);
             let on_page = (1.4..s.page.1 - 1.4).contains(&at.1);
@@ -380,6 +981,8 @@ fn handed(s: &Strike, c: P, way: f64) -> (f64, P) {
 /// When the blades shut on the way over the page, beats from the one: the last time on the ball. Then once crosswise.
 const SNIPS: [f64; 4] = [-1.5, -1.0, -0.5, 0.0];
 const CROSS: f64 = 1.0;
+/// And what all that was for: four quick ones, right round, and the sheet unfolds.
+const FRILLS: [f64; 4] = [1.5, 1.67, 1.83, 2.0];
 /// How far before the ball's middle their pivot stops.
 const PIVOT: f64 = 2.35;
 /// How far open they lie on the ball's rim there, and how far they squeeze it, radians.
@@ -523,6 +1126,44 @@ fn cut_open(fx: &mut Fx, s: &Strike) {
     slits(fx, s);
 }
 
+/// What the blades made of a folded sheet: a snowflake of paper round `c`, `open` how far it has unfolded (0 to 1), turned
+/// by `roll`, `k` of its size.
+fn snowflake(fx: &mut Fx, c: P, open: f64, roll: f64, k: f64) {
+    if open <= 0.0 || k < 0.05 {
+        return;
+    }
+    const SHEET: Col = hex(0xfffaf0);
+    // (it was folded twice: once across, once down)
+    let across = lerp(0.1, 1.0, pop(seg(open, 0.0, 0.5)));
+    let down = lerp(0.1, 1.0, pop(seg(open, 0.45, 1.0)));
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.1), roll).scaled(k * across, k * down));
+    let at = |i: f64, r: f64| polar((0.0, 0.0), TAU * i / 6.0 + PI / 6.0, r);
+    // (twice over: the second time without the ink, so that it is one piece)
+    for inked in [true, false] {
+        for i in 0..6 {
+            let i = f64::from(i);
+            let cuts = [
+                vec![at(i, 0.5), at(i, 3.75)],
+                vec![at(i - 0.2, 3.55), at(i, 2.85), at(i + 0.2, 3.55)],
+                vec![at(i - 0.3, 2.75), at(i, 2.0), at(i + 0.3, 2.75)],
+                vec![at(i, 1.5), at(i + 0.5, 1.85), at(i + 1.0, 1.5)],
+                vec![at(i + 0.5, 1.85), at(i + 0.5, 2.35)],
+            ];
+            for cut in &cuts {
+                t.taper(cut, 0.2 * k, 0.2 * k, SHEET);
+                if !inked {
+                    t.flat();
+                }
+            }
+            t.dot(at(i + 0.5, 2.5), 0.3 * k, SHEET);
+            if !inked {
+                t.flat();
+            }
+        }
+    }
+    fx.tool(t);
+}
+
 /// Where the second shot goes, and from where the blades take it: a quarter round, or on to who stands there now.
 fn second(s: &Strike, c: P, way: f64) -> Option<(P, f64)> {
     let (touch, on) = s.shots.get(1)?.at(1.0);
@@ -620,22 +1261,49 @@ fn double_reed(fx: &mut Fx, s: &Strike) {
     open = lerp(open, on_ball(0.0), grips(0.0));
     if let Some((c2, a2)) = next {
         let goes = eio(s.on(0.3, 0.8));
-        let round = turn(way, a2, goes);
+        // (round it once more, for the frills)
+        let frills = s.on(CROSS + 0.35, FRILLS[3]);
+        let round = turn(way, a2, goes) + s.dir() * TAU * eio(frills);
         let mid = along(c, c2, goes);
         if s.b > 0.0 {
-            p = polar(mid, round, -PIVOT);
+            p = polar(mid, round, -PIVOT - 0.7 * bump(frills));
             a = round;
         }
         open = lerp(open, on_ball(CROSS), grips(CROSS));
+        for (i, at) in FRILLS.into_iter().enumerate() {
+            open = lerp(
+                open,
+                0.06,
+                ei(seg(s.b, at - 0.08, at)) * (1.0 - eo(seg(s.b, at + 0.01, at + 0.09))),
+            );
+            let from = polar(c2, a2 + s.dir() * TAU * 0.25 * i as f64, -1.6);
+            fx.scraps(
+                up(from, MID + 0.2),
+                s.since(at),
+                0.7,
+                5,
+                6.5,
+                hex(0xfffaf0),
+                s.seed + 20 + i as u64,
+            );
+        }
+        let falls = ei(s.on(3.05, 3.5));
+        snowflake(
+            fx,
+            (c2.0, c2.1 + 6.0 * falls),
+            s.on(FRILLS[3] + 0.02, FRILLS[3] + 0.42),
+            0.12 * ring(s.since(FRILLS[3] + 0.42), 1.5, 0.6) + 0.9 * falls,
+            1.0 - 0.5 * falls,
+        );
     }
     // pleased with itself: it steps back and snaps at the air, twice
-    let done = if next.is_some() { CROSS + 0.4 } else { 0.4 };
-    let back = eio(s.on(done, done + 0.5));
-    p = polar(p, a, -1.9 * back);
-    for at in [done + 0.75, done + 1.0] {
+    let done = if next.is_some() { FRILLS[3] } else { 0.4 };
+    let back = eio(s.on(done, done + 0.4));
+    p = polar(p, a, -2.4 * back);
+    for at in [done + 0.62, done + 0.87] {
         open = lerp(open, 0.04, shut(at));
     }
-    let k = 0.92 * pop(s.on(-1.95, -1.68)) * (1.0 - ei(s.on(done + 1.3, done + 1.6)));
+    let k = 0.92 * pop(s.on(-1.95, -1.68)) * (1.0 - ei(s.on(done + 1.1, done + 1.4)));
     scissors(fx, p, if s.b > -0.4 { MID + 0.5 } else { LOW + 0.5 }, a, k, open);
     // the cuts through the glass
     for (i, b) in s.blows.iter().enumerate().take(2) {
@@ -659,271 +1327,399 @@ fn double_reed(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- ENDLESS NOTE
+// ---- ENDLESS NOTE: as long as it holds its note the belt runs, and somebody is standing on it
 
-/// The page's staves as it prints them, in page units: the top line of each, how far apart its lines are, and where they
-/// start and end across the page.
-const STAVES: [f64; 4] = [38.0, 130.0, 222.0, 314.0];
-const GAP: f64 = 9.0;
-const ENDS: (f64, f64) = (112.0, 608.0);
+/// Each of its four lamps: when it comes on, beats from the one, and how fast the belt runs from then on, balls a beat.
+/// Before the first it jogs; at the end the breath is out, and the belt stops with a jerk.
+const LAMPS: [(f64, f64); 4] = [(0.0, 3.4), (1.0, 5.6), (2.0, 9.0), (3.0, 12.0)];
+const JOGS: (f64, f64) = (-2.5, 1.7);
+const WHEEZE: f64 = 3.5;
+/// The belt's rollers, balls to each side of whoever runs on it, and how far under his middle the belt's own middle is.
+const ROLLER: f64 = 2.9;
+const UNDER: f64 = 1.38;
+/// Its frame and the stripe on it, its rail, the rubber.
+const ENAMEL: Col = hex(0xfff6df);
+const OLIVE: Col = hex(0x9ab82f);
+const RUBBER: Col = hex(0x2c2638);
+const SWEAT: Col = hex(0xa9def5);
 
-/// When its breath is out and the wire snaps, beats from the one.
-const SNAPS: f64 = 3.55;
-
-/// The wire: the ends of the staff line it is, and the ends of where it cuts, both from its player's side on.
-struct Wire {
-    line: (P, P),
-    cuts: (P, P),
-    /// Where on it the ball is, 0 to 1, and that ball's middle.
-    ball: P,
+/// How far the belt has run by the beat `b`, balls.
+fn belt_ran(b: f64) -> f64 {
+    let mut ran = JOGS.1 * (b.min(LAMPS[0].0) - JOGS.0).max(0.0);
+    for (i, &(from, speed)) in LAMPS.iter().enumerate() {
+        let to = LAMPS.get(i + 1).map_or(WHEEZE, |l| l.0);
+        ran += speed * (b.min(to) - from).max(0.0);
+    }
+    ran
 }
 
-impl Wire {
-    fn new(s: &Strike) -> Option<Wire> {
-        let shot = s.shots.first()?;
-        let c = s.blows.first().map_or(s.to, |b| b.at);
-        let way = shot.way;
-        let far = dist(s.me, c);
-        let a = polar(s.me, way, 1.5);
-        let b = polar(s.me, way, (far + 4.2).min(dist(s.me, shot.end()) - 0.4).max(far + 1.8));
-        // the staff line that lies nearest to it, as long as the wire is
-        let u = s.page.1 / PAGE_H;
-        let y = 0.5 * (a.1 + b.1);
-        let row = (STAVES.iter())
-            .flat_map(|top| (0..5).map(move |i| (top + GAP * f64::from(i)) * u))
-            .filter(|r| (r - y).abs() > 0.7)
-            .min_by(|p, q| (p - y).abs().total_cmp(&(q - y).abs()))?;
-        let x = |x: f64| x.clamp(ENDS.0 * u, ENDS.1 * u);
-        Some(Wire {
-            line: ((x(a.0), row), (x(b.0), row)),
-            cuts: (a, b),
-            ball: c,
-        })
+/// How fast it runs at the beat `b`.
+fn belt_speed(b: f64) -> f64 {
+    if b < JOGS.0 || b >= WHEEZE {
+        return 0.0;
     }
-
-    /// The wire's point `u` of the way from its player to its far end now, and how far it is off the paper there, 0 to 1.
-    fn at(&self, s: &Strike, u: f64) -> (P, f64) {
-        let lies = along(self.line.0, self.line.1, u);
-        // it comes off the paper from its near end to its far end, and hangs in waves
-        let off_paper = eio(s.on(-3.8 + 0.85 * u, -3.4 + 0.85 * u));
-        let over = eio(s.on(-2.35, -1.75));
-        let slack = 1.0 - eo(s.on(-1.85, -1.55));
-        let way = angle(self.cuts.0, self.cuts.1);
-        let wave = off_paper
-            * slack
-            * (0.42 * sin(9.0 * u + 9.0 * s.t) + 0.2 * sin(17.0 * u - 13.0 * s.t))
-            * bump(u).max(0.25);
-        // taut: it rings as a string does
-        let rings = (0.32 * fade(s.since(-1.6), 0.6) + 0.07 * s.on(-1.6, -1.2)) * sin(78.0 * s.t) * sin(PI * 3.0 * u);
-        let goes = along(self.cuts.0, self.cuts.1, u);
-        let p = along(lies, goes, over);
-        let p = off(p, way, saw(s), wave + rings);
-        (p, off_paper)
-    }
+    (LAMPS.iter().rev()).find(|l| b >= l.0).map_or(JOGS.1, |l| l.1)
 }
 
-/// How far the wire is pulled along its own line now: there and back once a beat, for as long as it lasts.
-fn saw(s: &Strike) -> f64 {
-    let runs = eio(s.on(-0.6, 0.0)) * (1.0 - s.on(SNAPS - 0.3, SNAPS));
-    0.85 * runs * sin(TAU * (s.b + 0.25))
+/// The treadmill, seen from the side: whoever is on it runs toward its console, and so toward its player.
+struct Mill {
+    /// The middle of the belt on the page, which way its far end is (1: right), and how it is tilted.
+    at: P,
+    d: f64,
+    tilt: f64,
+    /// How far it has risen out of the page, 0 to 1.
+    risen: f64,
+    /// The beat, for the belt and the lamps.
+    b: f64,
 }
 
-/// A cane peg with thread round it, as the ends of a cheese wire are held by.
-fn peg(fx: &mut Fx, p: P, h: f64, way: f64, k: f64) {
-    if k < 0.05 {
-        return;
+impl Mill {
+    fn place(&self, h: f64) -> Place {
+        Place::facing(up(self.at, h), self.tilt * self.d).scaled(self.d, self.risen)
     }
-    let mut t = Tool::new(Place::along(up(p, h), way + PI / 2.0).scaled(k, k));
-    t.taper(&[(-1.05, 0.0), (0.0, 0.0)], 0.13, 0.27, CANE)
-        .taper(&[(0.0, 0.0), (1.05, 0.0)], 0.27, 0.13, CANE);
-    t.dot((-1.1, 0.0), 0.2, CANE_LO).dot((1.1, 0.0), 0.2, CANE_LO);
-    for i in -1..=1 {
-        let x = 0.17 * f64::from(i);
+
+    fn draw(&self, fx: &mut Fx) {
+        if self.risen < 0.04 {
+            return;
+        }
+        let mut t = Tool::new(self.place(LOW + 0.35));
+        // the post and the rail behind the belt
+        t.taper(&[(-2.55, -0.2), (-3.0, 3.0)], 0.22, 0.18, ENAMEL);
         t.taper(
-            &[(x, -0.24), (x, 0.24)],
-            0.08,
-            0.08,
-            if i == 0 { THREAD } else { mix(THREAD, INK, 0.3) },
-        )
-        .flat();
+            &[(-2.92, 2.35), (-1.75, 2.2), (-1.42, 1.95), (-1.4, 1.35)],
+            0.17,
+            0.17,
+            hex(0xb5d53c),
+        );
+        t.dot((-1.4, 1.3), 0.21, OLIVE);
+        // the belt round its two rollers
+        let mut belt: Vec<P> = (0..=8)
+            .map(|i| polar((ROLLER, 0.0), -PI / 2.0 + PI * f64::from(i) / 8.0, 0.4))
+            .collect();
+        belt.extend((0..=8).map(|i| polar((-ROLLER, 0.0), PI / 2.0 + PI * f64::from(i) / 8.0, 0.4)));
+        t.slab(&belt, RUBBER);
+        // its white chevrons; the faster it runs the longer they get
+        let speed = belt_speed(self.b);
+        let long = 0.24 + 0.075 * speed;
+        let step = 1.16;
+        let ran = belt_ran(self.b).rem_euclid(step);
+        for i in -3..=3 {
+            let x = f64::from(i) * step + ran - 0.4;
+            let (x0, x1) = ((x - long).max(-ROLLER), (x + 0.1).min(ROLLER));
+            if x1 - x0 > 0.12 {
+                t.slab(
+                    &[
+                        (x0, 0.05),
+                        (x1 - 0.05, 0.05),
+                        (x1 + 0.1, 0.2),
+                        (x1 - 0.05, 0.33),
+                        (x0, 0.33),
+                        (x0 + 0.13, 0.2),
+                    ],
+                    mix(WHITE, RUBBER, (0.035 * speed).min(0.4)),
+                )
+                .flat();
+            }
+        }
+        // the frame before it, its stripe, its feet
+        for x in [-2.35, 2.35] {
+            t.bar(x - 0.32, -1.0, x + 0.32, -0.6, RUBBER);
+        }
+        t.slab(&[(-2.95, -0.78), (2.95, -0.78), (2.85, -0.1), (-2.85, -0.1)], ENAMEL);
+        t.bar(-2.8, -0.52, 2.8, -0.34, OLIVE).flat();
+        let turns = belt_ran(self.b) / 0.4;
+        for x in [-ROLLER, ROLLER] {
+            t.dot((x, 0.0), 0.33, ENAMEL);
+            for a in [0.0, TAU / 3.0, 2.0 * TAU / 3.0] {
+                t.taper(&[(x, 0.0), polar((x, 0.0), a - turns, 0.24)], 0.05, 0.05, RUBBER)
+                    .flat();
+            }
+        }
+        // the console, tipped toward him, and its four lamps
+        let c = (-3.02, 3.5);
+        let q = |x: f64, y: f64| off(c, 0.16, x, -y);
+        let round = |rx: f64, ry: f64| -> Vec<P> {
+            (0..24)
+                .map(|i| {
+                    let a = TAU * f64::from(i) / 24.0;
+                    let k = |v: f64| if v < 0.0 { -v.abs().sqrt() } else { v.sqrt() };
+                    q(rx * k(cos(a)), ry * k(sin(a)))
+                })
+                .collect()
+        };
+        t.slab(&round(1.38, 0.62), ENAMEL);
+        t.slab(&round(1.14, 0.4), RUBBER).flat();
+        for (i, &(at, _)) in LAMPS.iter().enumerate() {
+            let p = q(-0.78 + 0.52 * i as f64, 0.0);
+            let lit = self.b >= at && self.b < WHEEZE + 0.2;
+            let col = [hex(0xc6f04a), hex(0xffe14a), hex(0xffb02e), hex(0xff7a1e)][i];
+            if lit {
+                t.dot(p, 0.24, col).hot();
+            } else {
+                t.dot(p, 0.17, hex(0x5b536b)).flat();
+            }
+        }
+        fx.tool(t);
+        for (i, &(at, _)) in LAMPS.iter().enumerate() {
+            if self.b >= at && self.b < WHEEZE + 0.2 {
+                let p = self.place(MID).point(q(-0.78 + 0.52 * i as f64, 0.0));
+                fx.glow(up(p, MID + 0.6), 0.8, hex(0xffe14a), 0.45);
+            }
+        }
     }
-    fx.tool(t);
+}
+
+/// How whoever is on the belt fares: where he is from his place (along the belt, and up), how he is pressed and turned.
+struct Runner {
+    x: f64,
+    y: f64,
+    squash: f64,
+    roll: f64,
+}
+
+/// `ends`: when a blow bursts him, if one does.
+fn runner(s: &Strike, ends: Option<f64>) -> Runner {
+    let b = s.b;
+    // he runs: a hop at every step, and he turns as a wheel does on it
+    let runs = eio(s.on(JOGS.0, JOGS.0 + 0.3)) * (1.0 - s.on(3.0, 3.02));
+    let paces = if b < 0.0 { 1.0 } else { 2.0 };
+    let step = bump((paces * (b - JOGS.0) * 2.0).rem_euclid(1.0));
+    let mut y = 0.26 * runs * step * (1.0 - 0.5 * s.on(1.9, 2.3));
+    // he trips at every lamp, is carried off, and catches up; the last time he does not
+    let trips = |at: f64, far: f64, back: f64| far * (eo(s.on(at, at + 0.2)) - eio(s.on(at + 0.3, at + 0.85)) * back);
+    let mut x = trips(0.0, 0.75, 1.0) + trips(1.0, 1.05, 0.75) + 1.55 * eio(s.on(2.0, 2.95));
+    if let Some(at) = ends {
+        x *= 1.0 - eio(s.on(at - 0.4, at));
+    }
+    y += 0.85 * bump(s.on(0.1, 0.5)) + 0.5 * bump(s.on(1.08, 1.4));
+    x += 0.07 * sin(61.0 * s.t) * s.on(2.0, 2.4) * (1.0 - s.on(3.0, 3.02));
+    let slams = |at: f64| bump(s.on(at - 0.02, at + 0.3));
+    let mut squash = -0.3 * slams(0.0) - 0.22 * slams(1.0) - 0.18 * slams(2.0) + 0.1 * runs * (step - 0.5);
+    let mut roll = -belt_ran(b.min(3.0)) * 180.0 / PI;
+    if b > 3.0 {
+        // off the end: twice over in the air, and flat on his face; and home, while nobody looks
+        let u = s.on(3.0, 3.42);
+        let home = eio(s.on(3.66, 4.02));
+        x = lerp(x, 4.5, u) * (1.0 - home);
+        y = 2.3 * bump(u) - 0.75 * u * (1.0 - home) + 0.3 * bump(home);
+        squash = -0.42 * s.on(3.4, 3.44) * (1.0 - s.on(3.64, 3.72)) + 0.12 * ring(s.since(3.72), 5.0, 0.3);
+        roll = lerp(roll, (roll / 360.0).round() * 360.0 + 720.0, eo(u)) - 360.0 * home;
+    }
+    Runner { x, y, squash, roll }
 }
 
 fn endless_note(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
-    let Some(wire) = Wire::new(s) else { return };
-    let way = angle(wire.cuts.0, wire.cuts.1);
-    if s.b < 0.0 {
-        bare(fx, s, &wire);
-    }
-    let snapped = s.since(SNAPS);
-    let steel = s.on(-1.9, -1.5);
-    let col = mix(INK, SILVER, steel);
-    let r = 0.085;
-    let n = 34;
-    // one wire, or its two curling halves
-    let halves: &[f64] = if snapped < 0.0 { &[0.0] } else { &[0.0, 1.0] };
-    for &from in halves {
-        let whole = snapped < 0.0;
-        let left = if whole {
-            1.0
-        } else {
-            0.5 - 0.34 * eo(seg(snapped, 0.0, 0.3))
-        };
-        let k = 1.0 - ei(seg(snapped, 0.35, 0.6));
-        let line: Vec<(P, f64)> = (0..=n)
-            .map(|i| {
-                let v = f64::from(i) / f64::from(n);
-                let u = if whole {
-                    v
-                } else {
-                    lerp(from, from + (1.0 - 2.0 * from) * left, v)
-                };
-                let (p, loose) = wire.at(s, u);
-                let curl = if whole {
-                    0.0
-                } else {
-                    0.75 * v * eo(seg(snapped, 0.0, 0.2))
-                };
-                (off(p, way, curl * cos(15.0 * v), curl * sin(15.0 * v)), r * k * loose)
-            })
-            .collect();
-        let h = if s.b < -2.0 {
-            LOW + 0.3 + wire.at(s, 0.5).1
-        } else {
-            MID + 0.6
-        };
-        // (till it has come off, the page's own line lies there)
-        let line: Vec<(P, f64)> = line.into_iter().filter(|p| p.1 > 0.012).collect();
-        if line.len() < 2 {
-            continue;
+    let c = s.blows.first().map_or(s.to, |b| b.at);
+    let him = s.blows.first();
+    let d = s.dir();
+    let ends = (s.blows.iter())
+        .find(|b| him.is_some_and(|h| h.ball == b.ball) && b.popped)
+        .map(|b| 0.5 * b.slot as f64);
+    // the staff's lines under him thicken, close up, and stand up as a belt; and lie down again
+    let at = (c.0, c.1 + UNDER);
+    let (rises, sinks) = (s.on(-3.62, -3.2), s.on(3.62, 3.92));
+    let gathers = eio(s.on(-4.0, -3.55)) * (1.0 - eio(s.on(3.8, 4.15)));
+    if gathers > 0.0 && (rises <= 0.0 || sinks > 0.3) {
+        for i in -2..=2 {
+            let y = at.1 + f64::from(i) * 0.41 * (1.0 - gathers);
+            let half = (ROLLER + 0.4) * eo(gathers);
+            fx.paper().line(
+                (at.0 - half, y),
+                (at.0 + half, y),
+                0.07 + 0.28 * gathers,
+                RUBBER,
+                0.95 * gathers.sqrt(),
+            );
         }
-        fx.pipe(h, &line, col, 0.25 * steel);
     }
-    for (u, comes) in [(0.0, -3.95), (1.0, -3.2)] {
-        let (p, _) = wire.at(s, u);
-        let k = pop(s.on(comes, comes + 0.25)) * (1.0 - ei(seg(snapped, 0.3, 0.55)));
-        let flies = 2.2 * (2.0 * u - 1.0) * eo(seg(snapped, 0.0, 0.4));
-        peg(
-            fx,
-            polar(p, way, flies),
-            MID + 0.7,
-            way + 5.0 * flies * seg(snapped, 0.0, 0.4),
-            k,
-        );
+    let jerks: f64 = LAMPS.iter().map(|l| ring(s.since(l.0), 6.0, 0.28)).sum::<f64>() + ring(s.since(WHEEZE), 5.0, 0.3);
+    let hums = 0.004 * belt_speed(s.b);
+    let mill = Mill {
+        at: (at.0, at.1 + hums * sin(90.0 * s.t) * 2.0),
+        d,
+        tilt: 0.035 * jerks,
+        risen: pop(rises) * (1.0 - ei(sinks)),
+        b: s.b,
+    };
+    hose(fx, s, &mill);
+    mill.draw(fx);
+    breath(fx, s);
+    let Some(b) = him else { return };
+    let pops = ends.map(|t| s.since(t)).filter(|&a| a >= 0.0);
+    if let Some(age) = pops {
+        splinters(fx, s, &mill, b.glass, age, ends.unwrap_or(0.0));
     }
-    // it holds the note: its player swells, and trembles, and lets the last of it go
-    let holds = eio(s.on(-2.0, SNAPS - 0.2)) * (1.0 - s.on(SNAPS - 0.05, SNAPS + 0.05));
-    let empty = seg(snapped, 0.0, 0.5);
-    let flutter = 0.07 * holds * holds * sin(90.0 * s.t);
-    let gives = polar((0.0, 0.0), way, 0.3 * ring(snapped, 5.0, 0.5));
+    let r = runner(s, ends);
+    let p = (c.0 + d * r.x, c.1 - r.y);
     fx.pose(
-        s.who,
+        b.ball,
         Pose {
-            size: 1.0 + 0.24 * holds - if snapped > 0.0 { 0.2 * bump(empty.sqrt()) } else { 0.0 },
-            off: (gives.0 + flutter, gives.1 + 0.5 * flutter),
-            squash: 0.06 * holds * (0.5 + 0.5 * sin(31.0 * s.t)),
-            way: 0.0,
+            off: (p.0 - c.0, p.1 - c.1),
+            roll: d * r.roll,
+            squash: r.squash,
+            way: PI / 2.0,
             ..Pose::REST
         },
     );
-    if snapped > 0.0 {
-        for i in 0..4u64 {
-            let u = seg(snapped, 0.05 * i as f64, 0.05 * i as f64 + 0.45);
-            let p = polar(s.me, way + 0.25 * rnd2(s.seed, i), 1.2 + 2.6 * eo(u));
-            fx.puff(up(p, MID), 0.55, mix(SOUR, WHITE, 0.55), u, s.seed + i);
+    if pops.is_some() {
+        return;
+    }
+    // too fast to see what is in it; and the sweat flies off him
+    let blur = s.on(1.9, 2.3) * (1.0 - s.on(2.98, 3.05));
+    for i in 0..3 {
+        let a = -d * 23.0 * s.t + TAU * f64::from(i) / 3.0;
+        fx.arc3(up(p, MID + 0.1), 0.62, a, a + 1.2, 0.13, WHITE, 0.75 * blur);
+        fx.arc3(up(p, MID + 0.1), 0.3, a + 1.0, a + 2.4, 0.1, WHITE, 0.6 * blur);
+    }
+    for i in 0..9u64 {
+        let from = 1.0 + 0.25 * i as f64;
+        let was = 0.35 + 0.13 * i as f64;
+        fx.splash(
+            up((c.0 + d * (was + 0.5), c.1 - 0.75), MID + 0.5),
+            Some(if d > 0.0 { -0.5 } else { PI + 0.5 }),
+            s.since(from),
+            0.45,
+            3,
+            7.5,
+            SWEAT,
+            s.seed + i,
+        );
+    }
+    // the slap on the belt at every lamp
+    for (i, blow) in s.blows.iter().enumerate().filter(|(_, q)| q.ball == b.ball && !q.above) {
+        let x = if i == 0 { -0.35 } else { 0.1 };
+        let on = (p.0 + d * x, c.1 + 0.95);
+        if blow.now < 0.35 {
+            fx.star(up(on, MID - 0.2), 1.6, s.col, blow.now, s.seed + i as u64);
         }
     }
-    let Some(first) = s.blows.first() else { return };
-    sliced(fx, s, first.ball, wire.ball, way, first.glass);
+    let lands = s.since(3.42);
+    fx.dust((c.0 + 4.5 * d, c.1 + 0.9), 2.4, seg(lands, 0.0, 0.45), s.seed);
+    if s.b > 3.02 && s.b < 3.4 {
+        fx.streaks(up(p, MID), if d > 0.0 { 0.0 } else { PI }, 2.4, 0.9, WHITE, 0.8);
+    }
 }
 
-/// What the wire does to the ball: it grinds to and fro in it, and at every beat a slice drops off beside it, as off a
-/// sausage; the ball is none the smaller.
-fn sliced(fx: &mut Fx, s: &Strike, ball: usize, c: P, way: f64, glass: Col) {
-    let ends = (s.blows.iter())
-        .find(|b| b.popped && b.ball == ball)
-        .map_or(SNAPS, |b| 0.5 * b.slot as f64 + 0.01);
-    let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 } * if cos(way) > 0.0 { 1.0 } else { -1.0 };
-    let works = s.b >= 0.0 && s.b < ends;
-    if works {
-        let pull = saw(s);
-        fx.pose(
-            ball,
-            Pose {
-                off: off((0.0, 0.0), way, 0.2 * pull, 0.04 * sin(87.0 * s.t)),
-                squash: 0.1 * bump((2.0 * s.b).fract()),
-                way: way + PI / 2.0,
-                roll: 5.0 * pull,
-                ..Pose::REST
-            },
-        );
-        // what it grinds off flies out at both ends of the cut
-        for i in 0..8u64 {
-            let own = (5.0 * s.now + i as f64 / 8.0).fract();
-            let on = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let fly = polar(
-                polar(c, way, on),
-                way + if on > 0.0 { 0.0 } else { PI } + 0.7 * rnd2(s.seed, i + 40),
-                2.1 * eo(own),
-            );
-            let mut t = Tool::new(Place::facing(up(fly, MID + 0.8 * bump(own)), 7.0 * own + i as f64));
-            let k = 0.17 * (1.0 - own * own);
-            t.slab(
-                &[(-k, -k), (1.3 * k, -0.4 * k), (0.1 * k, 1.2 * k)],
-                mix(glass, WHITE, 0.35),
-            );
-            fx.tool(t);
-        }
+/// Its breath goes to the belt's motor through a hose, in gulps, as long as there is any.
+fn hose(fx: &mut Fx, s: &Strike, mill: &Mill) {
+    let out = eo(s.on(-3.0, -2.5)) * (1.0 - ei(s.on(3.65, 4.0)));
+    if out < 0.04 {
+        return;
     }
-    for i in 0..4 {
-        let at = f64::from(i);
-        if at >= ends {
-            break;
-        }
-        let u = s.since(at + 0.12);
-        if u <= 0.0 {
+    let to = mill.place(LOW).point((-ROLLER, 0.0));
+    let from = polar(s.me, angle(s.me, to), 0.9);
+    let far = dist(from, to);
+    let mid = off(along(from, to, 0.5), angle(from, to), 0.0, 0.16 * far * s.dir());
+    let pts = curve(from, mid, to, 40);
+    let limp = s.on(WHEEZE, WHEEZE + 0.2);
+    let blows = s.on(-2.6, -2.4) * (1.0 - limp);
+    let line: Vec<(P, f64)> = pts
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i as f64 / 40.0 <= out)
+        .map(|(i, &p)| {
+            let u = i as f64 / 40.0;
+            let gulp = |j: f64| fade(far * ((2.0 * s.b / 4.0 + j / 3.0).rem_euclid(1.0) - u).abs(), 0.95);
+            (
+                p,
+                0.17 - 0.07 * limp + 0.24 * blows * (gulp(0.0) + gulp(1.0) + gulp(2.0)).min(1.0),
+            )
+        })
+        .collect();
+    if line.len() > 1 {
+        fx.pipe(LOW + 0.15, &line, hex(0x5fae5a), 0.25);
+    }
+}
+
+/// What it costs its player: three deep gulps of air, and then it gets smaller, and redder, and smaller.
+fn breath(fx: &mut Fx, s: &Strike) {
+    let gulps: f64 = [-4.0, -3.5, -3.0].iter().map(|&b| pop(s.on(b, b + 0.35))).sum();
+    let left = 1.0 - s.on(JOGS.0, WHEEZE);
+    let back = eio(s.on(WHEEZE + 0.15, 4.2));
+    let full = 1.0 + 0.13 * gulps * left.sqrt() - 0.24 * (1.0 - left) * (1.0 - back);
+    let strain = (1.0 - left) * (1.0 - back);
+    let shake = 0.06 * strain * sin(90.0 * s.t);
+    fx.pose(
+        s.who,
+        Pose {
+            size: full,
+            off: (shake, 0.5 * shake),
+            ..Pose::REST
+        },
+    );
+    if strain > 0.05 {
+        let mut t = Tool::new(Place::facing(up((s.me.0 + shake, s.me.1), MID + 0.1), 0.0));
+        t.oval((0.0, 0.0), full, full, hex(0x8e1f3a)).flat().glass(0.6 * strain);
+        fx.tool(t);
+    }
+    let out = s.since(WHEEZE);
+    for i in 0..3u64 {
+        let u = seg(out, 0.06 * i as f64, 0.06 * i as f64 + 0.4);
+        let p = polar(s.me, s.way + 0.4 * rnd2(s.seed, i), 1.0 + 1.6 * eo(u));
+        fx.puff(up(p, MID), 0.4, mix(SOUR, WHITE, 0.55), u, s.seed + i);
+    }
+}
+
+/// He is gone, and the belt runs on: it carries what is left of him off its end, one after the other.
+fn splinters(fx: &mut Fx, s: &Strike, mill: &Mill, glass: Col, age: f64, from: f64) {
+    let rides = belt_ran(s.b) - belt_ran(from + 0.35);
+    for i in 0..7u64 {
+        let n = i as f64;
+        let x0 = -1.9 + 0.52 * n + 0.15 * rnd2(s.seed, i);
+        let lands = seg(age, 0.0, 0.35 * s.beat);
+        let x = lerp(0.4 * (x0 + 0.4), x0, lands) + rides.max(0.0);
+        let over = (x - ROLLER).max(0.0);
+        let y = 0.62 + 1.5 * bump(lands) - 0.55 * over * over;
+        if over > 3.4 {
             continue;
         }
-        let falls = seg(u, 0.0, 0.26);
-        let lies = off(c, way, -1.35 + 0.92 * at, side * 2.35);
-        let from = off(c, way, 0.0, side * 1.0);
-        let p = along(from, lies, eo(falls));
-        // it stands on its edge first, then flops over, and rocks
-        let flat = lerp(0.12, 1.0, eio(falls)) - 0.12 * ring(u - 0.26, 3.5, 0.35).abs();
-        let leaves = 1.0 - ei(s.on(3.75 + 0.08 * at, 4.0 + 0.08 * at));
-        let h = LOW + 0.1 + 0.12 * at + 1.5 * bump(falls);
-        let mut t = Tool::new(Place::along(up(p, h), way).scaled(leaves, flat * leaves));
-        t.oval((0.0, 0.0), 0.96, 0.96, mix(glass, WHITE, 0.12));
-        t.oval((0.0, 0.0), 0.78, 0.78, mix(glass, WHITE, 0.55)).flat();
-        t.oval((0.0, 0.0), 0.34, 0.34, mix(glass, WHITE, 0.25)).flat();
-        t.taper(&[(-0.55, 0.3), (-0.3, 0.55), (0.05, 0.63)], 0.05, 0.08, WHITE)
+        let k = (0.34 + 0.12 * rnd(s.seed, i + 9)) * mill.risen;
+        let p = mill.place(MID).point((x, y));
+        let mut t = Tool::new(Place::facing(up(p, MID + 0.2), mill.d * (2.0 * n + 5.0 * over)));
+        t.slab(
+            &[(-k, -0.8 * k), (1.1 * k, -0.5 * k), (0.1 * k, 1.2 * k)],
+            mix(glass, WHITE, 0.3),
+        );
+        t.taper(&[(-0.5 * k, -0.4 * k), (0.05 * k, 0.7 * k)], 0.05, 0.04, WHITE)
             .flat();
         fx.tool(t);
     }
 }
 
-/// The pale strip where the staff's line was: it is one short from now on.
-fn bare(fx: &mut Fx, s: &Strike, wire: &Wire) {
-    let gone = s.on(-3.7, -2.65);
-    if gone <= 0.0 {
+/// What stays of it: where its feet stood, the black its belt left, and the dent he made.
+fn scuffed(fx: &mut Fx, s: &Strike) {
+    let c = s.blows.first().map_or(s.to, |b| b.at);
+    let d = s.dir();
+    let a = s.on(3.7, 4.0);
+    if a <= 0.0 {
         return;
     }
-    let (p, q) = (wire.line.0, along(wire.line.0, wire.line.1, eio(gone)));
-    fx.paper().line(p, q, 0.2, hex(0xfff3d2), 0.95).line(
-        (p.0, p.1 + 0.11),
-        (q.0, q.1 + 0.11),
-        0.04,
-        hex(0xb79a6c),
-        0.8,
-    );
-}
-
-/// What stays of it.
-fn peeled(fx: &mut Fx, s: &Strike) {
-    if let Some(wire) = Wire::new(s) {
-        bare(fx, s, &wire);
+    let y = c.1 + UNDER + 0.85;
+    for x in [-2.35, 2.35] {
+        fx.paper()
+            .line((c.0 + x - 0.4, y), (c.0 + x + 0.4, y), 0.2, RUBBER, 0.45 * a);
+    }
+    if s.blows.iter().any(|b| b.popped) || s.blows.is_empty() {
+        return;
+    }
+    let at = (c.0 + 4.5 * d, c.1 + 0.75);
+    let dent: Vec<P> = (0..24)
+        .map(|i| {
+            let an = TAU * f64::from(i) / 24.0;
+            (at.0 + 1.25 * cos(an), at.1 + 0.6 * sin(an))
+        })
+        .collect();
+    fx.press(&dent, 0.7 * a);
+    for i in 0..3 {
+        let y = at.1 - 0.3 + 0.3 * f64::from(i);
+        fx.paper().line(
+            (at.0 - d * (1.5 + 0.2 * f64::from(i % 2)), y),
+            (at.0 - d * (2.6 + 0.3 * f64::from(i % 2)), y),
+            0.12,
+            RUBBER,
+            0.4 * a,
+        );
     }
 }
 

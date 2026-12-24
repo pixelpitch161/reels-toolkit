@@ -1,5 +1,5 @@
 //! The Bar Fight render job end to end (the Bar Fight plan's Task 19): short clips of the sample Bar Fight (three
-//! TRUMPETs against three TUBAs, seed 871) encoded for real at 30 and 60 frames a second, and what the job refuses
+//! TRUMPETs against three TUBAs, seed 24) encoded for real at 30 and 60 frames a second, and what the job refuses
 //! before any work. The whole 61 s video is `bf-cli`'s `bar_fight_whole_render`.
 //!
 //! Every test writes only under its own folder in Cargo's temporary folder for tests (`CARGO_TARGET_TMPDIR`), named
@@ -38,7 +38,7 @@ static SAMPLE: LazyLock<Sample> = LazyLock::new(|| {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let ff = FightFile::parse(&text).expect("the sample parses");
     let m = bf_content::bar_match(&ff, ff.seed.expect("the sample's seed")).expect("the sample's match");
-    assert_eq!((m.seed, m.ko_turn), (871, Some(13)), "the sample's match");
+    assert_eq!((m.seed, m.ko_turn), (24, Some(13)), "the sample's match");
     Sample { ff, m: Arc::new(m) }
 });
 
@@ -317,15 +317,15 @@ fn bar_job_refuses_before_any_work() {
     let e = job(&new, m.clone(), None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(
-        e.to_string().contains("TARGET DUMMY has no Bar Fight shots yet."),
+        e.to_string().contains("TARGET DUMMY has no Bar Fight moves yet."),
         "{e}"
     );
 
-    let other = bf_content::bar_match(&s.ff, 872).expect("the match of seed 872");
+    let other = bf_content::bar_match(&s.ff, 25).expect("the match of seed 25");
     let e = job(&s.ff, other, None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(
-        e.to_string().contains("seed 872") && e.to_string().contains("seed 871"),
+        e.to_string().contains("seed 25") && e.to_string().contains("seed 24"),
         "{e}"
     );
 
@@ -335,12 +335,14 @@ fn bar_job_refuses_before_any_work() {
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(e.to_string().contains("do not belong together"), "{e}");
 
-    // the sample's seed 2 ends with no K.O.
-    let none = bf_content::bar_match(&s.ff, 2).expect("the match of seed 2");
-    assert_eq!(none.t_ko, None, "seed 2 has a K.O.");
-    let mut seed2 = s.ff.clone();
-    seed2.seed = Some(2);
-    let e = job(&seed2, none, None, 30);
+    // the sample's first seed that ends with no K.O. (which one it is moves with the fighters' numbers)
+    let none = (1..=400)
+        .map(|seed| bf_content::bar_match(&s.ff, seed).expect("the match"))
+        .find(|m| m.t_ko.is_none())
+        .expect("a match of the sample without a K.O. in 400 seeds");
+    let mut undecided = s.ff.clone();
+    undecided.seed = Some(none.seed);
+    let e = job(&undecided, none, None, 30);
     assert!(matches!(e, ExportError::Content(_)), "{e:?}");
     assert!(e.to_string().contains("no K.O."), "{e}");
 

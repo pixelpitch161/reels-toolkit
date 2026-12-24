@@ -113,6 +113,7 @@ mod tests {
                 bars: 34,
                 rematch: false,
                 game: bf_core::fightfile::Game::Boxing,
+                bar: Default::default(),
                 dive: None,
             },
             uneven: Some((0, 0.63)),

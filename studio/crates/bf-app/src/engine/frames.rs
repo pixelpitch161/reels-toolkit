@@ -6,8 +6,8 @@
 //! (`story::card_times`), each scaled to 120 x 214; a Bar Fight's seed is played by `bf_barfight` and drawn by its own
 //! picture ([`bf_shows::build_bar_picture`]), as its take and its video are. `ArenaPreviews` fights one seed (if it
 //! has no K.O., the first of seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at
-//! 20 s in every arena of [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17
-//! pictures of 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
+//! 20 s in every arena of [`VENUES`], one with moods in the draft's, and then in its other moods: 24 pictures of
+//! 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
 //! to preview (its desk shows its page instead), so nothing is drawn for it. `PagePreview` draws the page a Bar Fight
 //! of the draft's settings is fought on with one seed, before its first turn
 //! ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster), 360 x 196; nothing is fought
@@ -26,14 +26,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use bf_core::fightfile::{FightFile, Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{FightFile, Game, VENUES, venue_moods};
 use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_picture::page::BarPicture;
 use bf_picture::ring::Picture;
 
 use super::{Ctx, convert, dive, files, problem};
-use crate::model::draft::Draft;
+use crate::model::draft::{Draft, mood_in};
 use crate::model::take::Frame;
 use crate::model::{FPS, Gen};
 use crate::seam::{Command, Event};
@@ -44,8 +44,8 @@ pub const CARD: (u32, u32) = (120, 214);
 pub const PREVIEW: (u32, u32) = (180, 320);
 /// Where an arena preview is taken, in seconds of the video: the fight is on by then.
 pub const PREVIEW_AT: f32 = 20.0;
-/// How many previews `ArenaPreviews` draws: every arena, and the Main Event's other moods.
-pub const PREVIEWS: usize = VENUES.len() + VENUE_MOODS.len() - 1;
+/// How many previews `ArenaPreviews` draws: every arena, and the other moods of the two that have six.
+pub const PREVIEWS: usize = VENUES.len() + 2 * 5;
 /// The seeds tried when the one asked for has no K.O.
 const SPARE_SEEDS: RangeInclusive<u64> = 1..=20;
 /// What the lane does, in the panic sentence.
@@ -342,25 +342,19 @@ fn bar_still(picture: &BarPicture, t: f32) -> Frame {
     }
 }
 
-/// Every arena once, the Main Event in `mood` (its usual mood when `mood` is none of its own), then the Main
-/// Event's other moods: [`PREVIEWS`] in all, each with the Main Event's mood or `None`.
+/// Every arena once, those with moods in `mood` (their usual mood when `mood` is none of their own), then the other
+/// moods of each: [`PREVIEWS`] in all, each with its mood, `None` in an arena without moods.
 pub fn arenas(mood: &str) -> Vec<(&'static str, Option<String>)> {
-    let main = VENUES[1];
-    let mood = VENUE_MOODS
-        .iter()
-        .copied()
-        .find(|m| *m == mood)
-        .unwrap_or(VENUE_MOODS[0]);
-    let mut out: Vec<(&'static str, Option<String>)> = VENUES
-        .iter()
-        .map(|&v| (v, (v == main).then(|| mood.to_string())))
-        .collect();
-    out.extend(
-        VENUE_MOODS
-            .iter()
-            .filter(|m| **m != mood)
-            .map(|m| (main, Some(m.to_string()))),
-    );
+    let first = |v: &'static str| (v, mood_in(v, mood));
+    let mut out: Vec<(&'static str, Option<String>)> = VENUES.iter().map(|v| first(v)).collect();
+    for v in VENUES {
+        for m in venue_moods(v) {
+            let one = (v, Some(m.to_string()));
+            if one != first(v) {
+                out.push(one);
+            }
+        }
+    }
     out
 }
 
@@ -480,11 +474,15 @@ mod tests {
             "every venue"
         );
         assert!(seen.contains(&("original".to_string(), None)));
-        assert_eq!(
-            seen.iter().filter(|(v, _)| v == "main_event").count(),
-            VENUE_MOODS.len()
-        );
-        assert!(seen.iter().all(|(v, m)| (v == "main_event") == m.is_some()));
+        for v in VENUES {
+            let moods = venue_moods(v).len();
+            assert_eq!(seen.iter().filter(|(s, _)| s == v).count(), moods.max(1), "{v}");
+            assert!(
+                seen.iter()
+                    .filter(|(s, _)| s == v)
+                    .all(|(_, m)| m.is_some() == (moods > 0))
+            );
+        }
         drop(engine);
         std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
     }

@@ -1,31 +1,36 @@
 //! HORN's show ([`Show`]): its four attacks as Bar Fight's page draws them.
 //!
-//! - Ordinary, Flamethrower (straight, area): bursts into flame.
-//! - LV2, STOPPED HORN (shield): a copper hand plugs the bell.
-//! - LV3, HORN RIP (2 shots): two flame bursts, on the one and on two.
-//! - LOW, FLASHOVER (wave): the flame rolls across the whole enemy side.
+//! What is drawn, all of it in its Boxing fire (four flat colours, twelve drawings a second):
 //!
-//! What is drawn, all of it in its Boxing fire (four flat colours, twelve drawings a second): a flamethrower that will not
-//! light (click, click, cough; a match; a chilli pepper) and then does, and whom it hits stands there black with soot, a
-//! little flame on its head; an oven mitt pulled over the bell and blown up like a balloon until it goes off as a rocket,
-//! while every ball of its side sits in a mitt of its own; two burning rips through the paper, into which the enemy falls
-//! on the one and is spat out again on two; and the staff lines as the rings of a gas hob, then a wall of fire: what is
-//! left of the enemy's half is toast, and it tosses a pat of butter on it.
+//! - Ordinary, Flamethrower (straight, area): it will not light, and then it does. (1) It swallows a chilli pepper, and
+//!   whom it hits stands there black with soot, a little flame on its head. (2) A match; but beside the enemy a fire
+//!   extinguisher has been waiting for just that, and drives the fire back with a mountain of foam. (3) A click and a
+//!   cough; and the enemy lies on a grate, among sausages, and is turned with a spatula.
+//! - LV2, STOPPED HORN (shield): an oven mitt pulled over the bell and blown up like a balloon until it goes off as a
+//!   rocket and leaves its print steaming on the glass, while every ball of its side sits in a mitt of its own.
+//! - LV3, HORN RIP (2 shots): a firework rocket out of an empty bottle that takes the enemy up on its nose and bursts in
+//!   every colour, and the ball comes down on the stick as a lollipop.
+//! - LOW, FLASHOVER (wave): the staff lines as the rings of a gas hob, then a wall of fire: what is left of the enemy's
+//!   half is toast, and a pat of butter melts on every ball that still stands there.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
     rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, SILVER, Shot, Show, Strike, Tool, WHITE, Wear,
-    Worn, hex, jolt, mix, thud, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wants, Wear,
+    Worn, hex, jagged, jolt, mix, thud, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(flamethrower).hit(BURNT),
-    lv2: Act::new(stopped_horn).marks(branded).hit(BURNT),
-    lv3: Act::new(horn_rip).marks(rips).hit(BURNT),
+    lv2: Act::new(stopped_horn).marks(branded).hit(SLAP),
+    lv3: Act::new(horn_rip)
+        .marks(printed)
+        .camera(Wants::Shooter((1.6, 1.4), 3.4), -4.0, -1.0)
+        .hit(BANG)
+        .cold(),
     low: Act::new(flashover).marks(toast).hit(BURNT),
     wears: Some(mitts),
 };
@@ -36,6 +41,23 @@ const BURNT: Hit = Hit {
     chips: 0.5,
     dust: 0.0,
     ..Hit::SOFT.in_col(ORANGE)
+};
+
+/// A slap: no fire here, a pale star as big as the mitt.
+const SLAP: Hit = Hit {
+    star: 1.2,
+    light: 0.8,
+    chips: 0.5,
+    dust: 0.8,
+    ..Hit::FULL.in_col(CUFF)
+};
+
+/// The firework is its own light: the ball's jolt, a pale ring, a little dust.
+const BANG: Hit = Hit {
+    light: 0.6,
+    chips: 0.5,
+    dust: 0.6,
+    ..Hit::SOFT.in_col(hex(0xcfeaff))
 };
 
 /// Its comic fire, from its edge to its heart.
@@ -59,11 +81,8 @@ const MITT: Col = hex(0x1d9296);
 const SEAM: Col = hex(0x0f5b63);
 const CUFF: Col = hex(0xf8ecd2);
 const HEM: Col = hex(0xf08a3c);
-/// The desk under a rip.
-const DESK: Col = hex(0x22130f);
-const DESK_HI: Col = hex(0x4a2c1e);
-/// The torn edge of the page.
-const LIP: Col = hex(0xfff6e0);
+/// What is burnt in the middle of a hole.
+const CHAR: Col = hex(0x4a2c1e);
 /// Toast, and what goes on it.
 const TOAST: Col = hex(0xd49a55);
 const CRUST: Col = hex(0xa8672f);
@@ -175,6 +194,8 @@ struct Jet {
     to: f64,
     long: f64,
     wide: (f64, f64),
+    /// Its layers, from its edge to its heart: fire, or foam.
+    cols: [Col; 4],
 }
 
 impl Jet {
@@ -199,7 +220,7 @@ impl Jet {
         let neck = to - round;
         let at = |s: f64, y: f64| off(self.p, self.way, s, y);
         let mut tool = Tool::new(Place::page(h));
-        for (j, col) in FIRE.iter().enumerate() {
+        for (j, col) in self.cols.iter().enumerate() {
             let k = [1.0, 0.74, 0.50, 0.26][j];
             let back = [0.0, 0.18, 0.45, 0.9][j];
             if neck - back <= from {
@@ -247,9 +268,9 @@ impl Jet {
             let y = y.signum() * (width(s.min(to)) + 0.35 + 0.5 * y.abs() * u);
             let r = 0.17 * (1.0 - 0.6 * u);
             let (p, q) = (at(s, y), at(s - 0.35, y));
-            tool.taper(&[q, p], 0.05, r, FIRE[0])
+            tool.taper(&[q, p], 0.05, r, self.cols[0])
                 .flat()
-                .taper(&[q, p], 0.02, 0.6 * r, FIRE[1])
+                .taper(&[q, p], 0.02, 0.6 * r, self.cols[1])
                 .flat();
         }
         fx.tool(tool);
@@ -293,7 +314,7 @@ enum Spark {
 
 fn flamethrower(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let spark = [Spark::Lighter, Spark::Match, Spark::Chilli][(s.seed % 3) as usize];
+    let spark = [Spark::Chilli, Spark::Match, Spark::Lighter][s.nth % 3];
     let mouth = horn(fx, s, spark);
     match spark {
         Spark::Lighter => {}
@@ -305,8 +326,17 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
     let far = dist(s.me, touch);
     let near = dist(s.me, mouth) - 0.35;
     let (begins, ends) = ROARS;
+    // who stands in it: beside one an extinguisher waits already; another lies on a grate with the sausages
+    let meant = s.blows.iter().find(|b| b.slot == 0 && !b.shielded);
+    let foams = spark == Spark::Match && meant.is_some();
+    let grills = spark == Spark::Lighter && meant.is_some();
+    if let Some(b) = meant.filter(|_| grills) {
+        grate(fx, s, b.at);
+    }
     // the jet: across the page within a beat, then cut off at the bell, its tail running after it
     let out = s.on(begins, 0.0);
+    // (foam drives it back to where it came from)
+    let back = if foams { eo(s.on(FOAMS.0 + 0.05, 1.3)) } else { 0.0 };
     if out > 0.0 && s.b < ends + 1.5 {
         let long = far - near;
         let cut = ei(s.on(ends, ends + 0.9));
@@ -314,9 +344,11 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
             p: polar(s.me, way, near),
             way,
             from: long * cut,
-            to: long * lerp(0.26, 1.0, lerp(out, out * out, 0.7)) + if s.age >= 0.0 { 0.7 } else { 0.0 },
+            to: (long * lerp(0.26, 1.0, lerp(out, out * out, 0.7)) + if s.age >= 0.0 { 0.7 } else { 0.0 })
+                * (1.0 - back),
             long,
             wide: (0.42, 1.05),
+            cols: FIRE,
         };
         lane(fx, s, jet.p, way, jet.to.min(long));
         jet.draw(fx, LOW, s.seed, s.t);
@@ -327,22 +359,59 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
         for i in 0..4u64 {
             let u = s.on(ends + 0.16 * i as f64, ends + 0.95 + 0.16 * i as f64);
             let at = off(jet.p, way, long * (0.12 + 0.2 * i as f64), 0.5 * rnd2(s.seed, 95 + i));
-            if u > 0.0 && dist(at, c) > 2.4 {
+            if u > 0.0 && !foams && dist(at, c) > 2.4 {
                 smoke(fx, up((at.0, at.1 - 1.3 * u), MID + 0.2), 0.62, REEK, u, s.seed + i);
             }
+        }
+        if back > 0.0 {
+            let foam = Jet {
+                p: c,
+                way: way + PI,
+                from: 1.0 + (long - 1.0) * ei(s.on(FOAMS.1 - 0.2, FOAMS.1 + 0.6)),
+                to: 1.0 + long * back,
+                long,
+                wide: (0.9, 0.95),
+                cols: [hex(0x8fc4ea), hex(0xcdeaff), LATHER, WHITE],
+            };
+            foam.draw(fx, LOW + 0.05, s.seed + 3, s.t);
         }
     } else if s.b >= ends {
         lane(fx, s, polar(s.me, way, near), way, far - near);
     }
     if shot.age >= 0.0 {
         let k = if shot.on == On::Ball { 1.0 } else { 0.72 };
-        engulf(fx, s, c, 1.3 * s.reach.max(1.9) * k, shot);
+        let r = 1.3 * s.reach.max(1.9) * k;
+        if grills {
+            // (a flare as the fat catches; then it burns as a good fire should, under the grate)
+            let flares = 1.0 - eio(s.on(0.0, 0.85));
+            blaze(fx, up(c, LOW - 0.15), 0.98 * r * flares, &FIRE, s.seed + 11, s.t);
+            let grows = 0.6 + 0.4 * seg(s.age, 0.0, 0.25);
+            fx.lit(up(c, 2.4), ORANGE, 1.2 * grows * (1.0 - s.on(1.8, 2.8)), r);
+        } else {
+            engulf(fx, s, c, r, shot, if foams { FOAMS.0 } else { 1.0 });
+        }
+    }
+    if let Some(b) = meant.filter(|b| foams && !b.landed()) {
+        put_out(fx, s, b);
     }
     for b in s.blows.iter().filter(|b| b.slot > 0) {
         catches(fx, s, c, b);
     }
+    let first = s
+        .blows
+        .iter()
+        .find(|b| b.slot == 0 && b.landed() && !b.shielded)
+        .map(|b| b.ball);
     for b in s.blows.iter().filter(|b| b.landed()) {
-        sooty(fx, s, b);
+        // (the ball that was struck first has an ending of its own, whatever else burns it after that)
+        if b.slot > 0 && Some(b.ball) == first {
+            continue;
+        }
+        match spark {
+            Spark::Match if b.slot == 0 => put_out(fx, s, b),
+            Spark::Lighter if b.slot == 0 => well_done(fx, s, b),
+            _ => sooty(fx, s, b),
+        }
     }
 }
 
@@ -375,11 +444,11 @@ fn catches(fx: &mut Fx, s: &Strike, from: P, b: &Blow) {
     }
 }
 
-/// The fire that opens round `c` as the jet gets there, `r` out: it stands while the jet feeds it, then burns down and
-/// goes up in smoke.
-fn engulf(fx: &mut Fx, s: &Strike, c: P, r: f64, shot: &Shot) {
+/// The fire that opens round `c` as the jet gets there, `r` out: it stands while the jet feeds it, till the beat `dies`,
+/// then burns down and goes up in smoke.
+fn engulf(fx: &mut Fx, s: &Strike, c: P, r: f64, shot: &Shot, dies: f64) {
     let grown = 0.72 + 0.28 * pop(seg(s.now - s.age + shot.age, 0.0, 0.12));
-    let left = 1.0 - eio(s.on(1.0, 2.1));
+    let left = 1.0 - eio(s.on(dies, dies + if dies < 1.0 { 0.45 } else { 1.1 }));
     let boils = 1.0 + 0.05 * sin(9.0 * s.t);
     blaze(fx, up(c, LOW), r * grown * boils * left, &FIRE, s.seed + 11, s.t);
     fx.lit(up(c, 2.4), ORANGE, 1.5 * left, r);
@@ -417,42 +486,22 @@ fn lane(fx: &mut Fx, s: &Strike, p: P, way: f64, to: f64) {
 }
 
 /// The ball that was in the fire: soot all round it but for a window wiped round its instrument, a little flame on its
-/// head like a candle's; on the third beat it shakes itself, and the soot is off.
+/// head like a candle's; on the third beat it shakes itself, and the soot is off. Of a ball that burst only the little
+/// flame is left, on its mat.
 fn sooty(fx: &mut Fx, s: &Strike, b: &Blow) {
-    if b.shielded || is_gone(s, b.ball) {
+    if b.shielded {
         return;
     }
-    let shake = s.since(3.0);
-    let on = seg(b.age, 0.05, 0.3) * (1.0 - seg(shake, 0.05, 0.25));
-    let sway = 0.17 * ring(shake, 9.0, 0.4);
-    let at = jolt(b, 1.0).off;
-    let c = (b.at.0 + at.0 + sway, b.at.1 + at.1);
-    if on > 0.0 {
-        let n = 26u64;
-        let pts: Vec<(P, f64)> = (0..=n)
-            .map(|i| {
-                let i = i % n;
-                let w = 0.12 + 0.13 * rnd(s.seed, 800 + i / 2) + 0.03 * rnd(s.seed, 830 + i);
-                (polar(c, i as f64 * TAU / n as f64, 1.0 - w), w * on)
-            })
-            .collect();
-        fx.band(MID + 0.05, pts, SOOT, 0.0, false, 0.92);
+    if is_gone(s, b.ball) {
+        if b.slot == 0 {
+            candle(fx, s, (b.at.0, b.at.1 + 0.7), s.on(0.5, 0.8) * (1.0 - s.on(2.0, 2.3)));
+        }
+        return;
     }
-    let burns = pop(seg(b.age, 0.35, 0.6)) * (1.0 - s.on(2.7, 3.0));
-    if burns > 0.05 {
-        let mut t = Tool::new(Place::facing(up((c.0, c.1 - 0.92), MID + 0.6), 0.0));
-        lick(&mut t, (0.0, 0.0), 1.15 * burns, lean(s.seed + 5, s.t), &FIRE[..3]);
-        fx.tool(t);
-    }
+    let (c, shake) = shaken(s, b);
+    black(fx, s, c, seg(b.age, 0.05, 0.3) * (1.0 - seg(shake, 0.05, 0.25)));
+    candle(fx, s, c, seg(b.age, 0.35, 0.6) * (1.0 - s.on(2.7, 3.0)));
     if (0.0..0.6).contains(&shake) {
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (sway, 0.0),
-                roll: 14.0 * ring(shake, 9.0, 0.4),
-                ..Pose::REST
-            },
-        );
         for i in 0..6u64 {
             let an = i as f64 * TAU / 6.0 + 0.4;
             let p = polar(c, an, 0.9 + 1.1 * eo(shake / 0.5));
@@ -466,6 +515,458 @@ fn sooty(fx: &mut Fx, s: &Strike, b: &Blow) {
             );
         }
     }
+}
+
+/// The struck ball on the third beat, as it shakes off what is on it: where its middle is, and how long that has gone on
+/// (seconds, below 0 before).
+fn shaken(s: &Strike, b: &Blow) -> (P, f64) {
+    let shake = s.since(3.0);
+    let at = jolt(b, 1.0).off;
+    let c = (b.at.0 + at.0 + 0.17 * ring(shake, 9.0, 0.4), b.at.1 + at.1);
+    (c, shake)
+}
+
+/// The shaking itself: the ball's part of [`shaken`].
+fn shakes(fx: &mut Fx, s: &Strike, ball: usize) {
+    let shake = s.since(3.0);
+    if (0.0..0.6).contains(&shake) {
+        fx.pose(
+            ball,
+            Pose {
+                off: (0.17 * ring(shake, 9.0, 0.4), 0.0),
+                roll: 14.0 * ring(shake, 9.0, 0.4),
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// Soot round the glass of a ball at `c`, `on` of it.
+fn black(fx: &mut Fx, s: &Strike, c: P, on: f64) {
+    if on <= 0.0 {
+        return;
+    }
+    let n = 26u64;
+    let pts: Vec<(P, f64)> = (0..=n)
+        .map(|i| {
+            let i = i % n;
+            let w = 0.12 + 0.13 * rnd(s.seed, 800 + i / 2) + 0.03 * rnd(s.seed, 830 + i);
+            (polar(c, i as f64 * TAU / n as f64, 1.0 - w), w * on)
+        })
+        .collect();
+    fx.band(MID + 0.05, pts, SOOT, 0.0, false, 0.92);
+}
+
+/// The little flame on the head of a ball at `c`, `burns` of it.
+fn candle(fx: &mut Fx, s: &Strike, c: P, burns: f64) {
+    let burns = pop(burns);
+    if burns > 0.05 {
+        let mut t = Tool::new(Place::facing(up((c.0, c.1 - 0.92), MID + 0.6), 0.0));
+        lick(&mut t, (0.0, 0.0), 1.15 * burns, lean(s.seed + 5, s.t), &FIRE[..3]);
+        fx.tool(t);
+    }
+}
+
+/// On which side of a ball at `c` a thing that stands `out` from it has most room: -1 left of it, 1 right.
+fn roomy(s: &Strike, c: P, out: f64) -> f64 {
+    let room = |side: f64| {
+        let p = (c.0 + side * out, c.1 + 0.4);
+        let near = s.foes.iter().chain(&s.mates).map(|b| dist(b.at, p)).fold(4.0, f64::min);
+        near + if (1.4..s.page.0 - 1.4).contains(&p.0) {
+            0.0
+        } else {
+            -6.0
+        }
+    };
+    if room(-s.dir()) > room(s.dir()) + 0.8 {
+        -s.dir()
+    } else {
+        s.dir()
+    }
+}
+
+/// From when to when the extinguisher hisses, in beats.
+const FOAMS: (f64, f64) = (0.25, 1.5);
+
+/// The second time it is put out: a fire extinguisher has hopped up beside the ball long before, and waits; no sooner is
+/// there a fire than it hisses, drives the whole jet back where it came from, and the ball sits there under a mountain of
+/// foam; on the third beat it shakes itself, and the foam flies.
+fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
+    /// When it stands there, from when to when it hisses, when it hops off again: beats.
+    const UP: f64 = -2.0;
+    const HISS: (f64, f64) = FOAMS;
+    const OFF: f64 = 2.5;
+    if b.shielded {
+        return;
+    }
+    let gone = is_gone(s, b.ball);
+    let (c, shake) = if gone { (b.at, -1.0) } else { shaken(s, b) };
+    let left = 1.0 - s.on(HISS.0, HISS.0 + 0.2);
+    if gone {
+        candle(fx, s, (c.0, c.1 + 0.7), s.on(0.4, 0.7) * left);
+    } else {
+        black(fx, s, c, seg(b.age, 0.05, 0.3) * (1.0 - seg(shake, 0.05, 0.25)));
+        candle(fx, s, c, seg(b.age, 0.35, 0.6) * left);
+    }
+    // the last of the smoke
+    for i in 0..3u64 {
+        let u = s.on(HISS.0 + 0.12 * i as f64, HISS.0 + 0.9 + 0.12 * i as f64);
+        let p = (c.0 + 0.5 * rnd2(s.seed, 70 + i), c.1 - 1.5 - 1.6 * u);
+        if u > 0.0 {
+            smoke(fx, up(p, MID + 0.9), 0.55, hex(0xf2eef6), u, s.seed + 70 + i);
+        }
+    }
+    let side = roomy(s, b.at, 2.8);
+    let comes = s.on(UP - 0.45, UP);
+    let goes = s.on(OFF, OFF + 0.45);
+    if comes > 0.0 && goes < 1.0 {
+        let stand = (b.at.0 + 2.8 * side, b.at.1 + 1.15);
+        let hiss = s.on(HISS.0, HISS.0 + 0.1) * (1.0 - s.on(HISS.1, HISS.1 + 0.1));
+        let at = (
+            stand.0 + side * (2.2 * (1.0 - comes) + 3.0 * goes) + 0.1 * side * hiss,
+            stand.1 - 1.3 * bump(comes) - 1.1 * bump(goes),
+        );
+        let turned = side * (0.16 * hiss + 0.02 * hiss * sin(60.0 * s.t) + 0.3 * ring(s.since(UP), 5.0, 0.3))
+            + side * 0.4 * goes;
+        let k = pop(comes) * (1.0 - ei(goes));
+        let place = Place::facing(up(at, MID + 0.5), turned).scaled(k.max(0.05), k.max(0.05));
+        extinguisher(fx, place, side);
+        if s.b < 0.0 {
+            fx.dust((stand.0, stand.1 + 1.2), 1.3, seg(s.since(UP), 0.0, 0.5), s.seed + 60);
+        }
+        if hiss > 0.0 {
+            // the jet: puff after puff, each bigger
+            let from = place.point((-1.1 * side, 0.95));
+            let to = (c.0, c.1 - 0.35);
+            let (long, an) = (dist(from, to), angle(from, to));
+            let mut t = Tool::new(Place::along(up(from, MID + 0.7), an));
+            for i in 0..9u64 {
+                let u = (3.4 * s.t + i as f64 / 9.0).fract();
+                if u < s.on(HISS.0, HISS.0 + 0.25) {
+                    t.dot(
+                        (long * u, 0.34 * u * rnd2(s.seed, 75 + i)),
+                        (0.2 + 0.5 * u) * hiss,
+                        LATHER,
+                    );
+                }
+            }
+            fx.tool(t);
+        }
+    }
+    lather(
+        fx,
+        c,
+        if gone { 0.5 } else { MID + 0.45 },
+        s.on(HISS.0 + 0.05, HISS.1 - 0.35),
+        shake,
+        s.on(2.9, 3.5),
+    );
+    // and all round it on the page
+    let lies = s.on(HISS.0 + 0.1, HISS.1);
+    let left = 1.0 - ei(s.on(2.6, 3.5));
+    if lies > 0.0 && left > 0.05 {
+        let mut t = Tool::new(Place::facing(up(c, LOW + 0.1), 0.0));
+        for i in 0..13u64 {
+            let a = TAU * (i as f64 + 0.4 * rnd(s.seed, 740 + i)) / 13.0;
+            let far = 1.45 + 0.75 * rnd(s.seed, 760 + i);
+            let grown = pop(seg(lies, 0.05 * i as f64, 0.05 * i as f64 + 0.35));
+            t.dot(
+                (far * cos(a), 0.92 * far * sin(a) - 0.2),
+                (0.46 + 0.3 * rnd(s.seed, 780 + i)) * grown * left,
+                LATHER,
+            );
+        }
+        fx.tool(t);
+    }
+    if !gone {
+        shakes(fx, s, b.ball);
+    }
+}
+
+/// The foam, and the extinguisher's steel.
+const LATHER: Col = hex(0xf4fbff);
+
+/// A fire extinguisher standing at `place`, its horn pointing away from `side`.
+fn extinguisher(fx: &mut Fx, place: Place, side: f64) {
+    const RED: Col = hex(0xe8322c);
+    const RUBBER: Col = hex(0x2c2a36);
+    let mut t = Tool::new(place);
+    let x = |x: f64| -side * x;
+    // its hose, out of the valve to the horn
+    t.taper(
+        &smooth(
+            &[
+                (x(0.0), 1.45),
+                (x(-0.62), 1.4),
+                (x(-0.8), 0.95),
+                (x(-0.45), 0.62),
+                (x(0.4), 0.72),
+            ],
+            4,
+        ),
+        0.1,
+        0.1,
+        RUBBER,
+    );
+    let mut can: Vec<P> = Vec::new();
+    for (cx, cy, r, a) in [
+        (0.3, -1.05, 0.25, 1.5 * PI),
+        (0.12, 0.72, 0.43, 0.0),
+        (-0.12, 0.72, 0.43, 0.5 * PI),
+        (-0.3, -1.05, 0.25, PI),
+    ] {
+        for i in 0..=4 {
+            can.push(polar((cx, cy), a + f64::from(i) * PI / 8.0, r));
+        }
+    }
+    t.slab(&can, RED);
+    t.bar(-0.53, -0.62, 0.53, 0.06, hex(0xfff4e2)).flat();
+    t.bar(-0.4, -1.1, -0.24, 0.8, hex(0xff8a78)).flat();
+    t.bar(-0.17, 1.08, 0.17, 1.42, SILVER).metal();
+    t.dot((0.0, 1.24), 0.15, WHITE);
+    t.rod((x(-0.5), 1.62), (x(0.2), 1.42), 0.1, RUBBER);
+    t.rod((x(-0.52), 1.88), (x(0.2), 1.54), 0.1, RUBBER);
+    // the horn lies before the can
+    t.taper(&[(x(0.3), 0.72), (x(0.62), 0.8)], 0.12, 0.14, RUBBER);
+    t.taper(&[(x(0.6), 0.8), (x(1.1), 0.95)], 0.16, 0.36, RUBBER);
+    fx.tool(t);
+}
+
+/// A heap of foam on a ball at `c`, as high over the page as `h`, `k` of it there: `shake` seconds after the ball began to
+/// shake it flies off (never, if that is below 0), and what lies on the page melts by `melts`.
+fn lather(fx: &mut Fx, c: P, h: f64, k: f64, shake: f64, melts: f64) {
+    const HEAP: [(f64, f64, f64); 12] = [
+        (-0.94, -0.3, 0.34),
+        (0.96, -0.26, 0.36),
+        (-0.8, 0.26, 0.46),
+        (0.84, 0.3, 0.46),
+        (-0.4, 0.0, 0.4),
+        (0.44, 0.02, 0.42),
+        (-0.44, 0.74, 0.5),
+        (0.42, 0.78, 0.5),
+        (0.0, 0.38, 0.52),
+        (0.02, 1.14, 0.44),
+        (-0.3, 1.36, 0.3),
+        (0.14, 1.58, 0.26),
+    ];
+    let flies = seg(shake, 0.0, 0.5);
+    let left = if shake < 0.0 { 1.0 - ei(melts) } else { 1.0 - ei(flies) };
+    if k <= 0.0 || left <= 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, h), 0.0));
+    for (i, (x, y, r)) in HEAP.into_iter().enumerate() {
+        let grown = pop(seg(k, 0.06 * i as f64, 0.06 * i as f64 + 0.3));
+        if grown > 0.05 {
+            let out = 1.0 + 2.4 * eo(flies);
+            t.dot((x * out, (y - 0.2) * out + 0.2), r * grown * left, LATHER);
+        }
+    }
+    fx.tool(t);
+}
+
+/// Its sausages and its corn: where they lie on the grate (the way from its middle), and when they come down on it, beats.
+const FARE: [(f64, f64); 3] = [(0.80, -2.0), (0.20, -1.5), (-0.80, -1.0)];
+
+/// The barbecue, which stands ready long before there is a fire: a round grate over coals with the enemy at `c` in its
+/// middle, two sausages and a corn cob beside it; once it is lit, flames lick up all round it.
+fn grate(fx: &mut Fx, s: &Strike, c: P) {
+    const R: f64 = 2.42;
+    let stands = pop(s.on(-3.0, -2.5)) * (1.0 - ei(s.on(3.1, 3.6)));
+    if stands < 0.05 {
+        return;
+    }
+    let burns = pop(s.on(0.0, 0.25)) * (1.0 - eio(s.on(2.2, 3.1)));
+    let mut t = Tool::new(Place::facing(up(c, LOW - 0.2), 0.0).scaled(stands, stands));
+    t.oval((0.0, 0.0), R + 0.16, R + 0.16, hex(0x2c222c));
+    for i in 0..15u64 {
+        let p = polar((0.0, 0.0), i as f64 * 2.4, 2.1 * ((i as f64 + 0.6) / 15.0).sqrt());
+        let glow = burns * (0.65 + 0.35 * sin(5.0 * s.t + i as f64));
+        t.dot(p, 0.36 * stands, mix(hex(0x5a4a50), mix(ORANGE, FIRE[2], 0.4), glow))
+            .flat();
+    }
+    fx.tool(t);
+    let flames = |fx: &mut Fx, front: bool| {
+        for i in 0..14u64 {
+            let a = i as f64 * TAU / 14.0 + 0.2;
+            if (sin(a) > 0.0) != front || burns < 0.05 {
+                continue;
+            }
+            let p = polar(c, a, R + 0.05);
+            let k = (0.95 + 0.6 * rnd(s.seed + drawing(s.t), 400 + i)) * burns;
+            let mut t = Tool::new(Place::facing(up(p, if front { MID + 0.5 } else { LOW - 0.1 }), 0.0));
+            lick(&mut t, (0.0, 0.0), k, lean(s.seed + i, s.t), &FIRE);
+            fx.tool(t);
+        }
+    };
+    flames(fx, false);
+    let steel = hex(0xa9afc4);
+    let mut t = Tool::new(Place::facing(up(c, LOW), 0.0).scaled(stands, stands));
+    for i in -4..=4 {
+        let x = 0.5 * f64::from(i);
+        let y = (R * R - x * x).max(0.0).sqrt();
+        t.rod((x, -y), (x, y), 0.075 * stands, steel).metal();
+    }
+    let hoop: Vec<P> = (0..=36)
+        .map(|i| polar((0.0, 0.0), f64::from(i) * TAU / 36.0, R))
+        .collect();
+    t.taper(&hoop, 0.14 * stands, 0.14 * stands, steel).metal();
+    fx.tool(t);
+    for (i, (a, lands)) in FARE.into_iter().enumerate() {
+        let falls = s.on(lands - 0.4, lands);
+        let there = 1.0 - ei(s.on(3.0, 3.4));
+        if falls <= 0.0 || there < 0.05 {
+            continue;
+        }
+        // (they hop as they come down, and once more as the ball is tossed)
+        let hop = 0.5 * bump(seg(s.since(lands), 0.0, 0.16)) + 1.2 * bump(s.on(1.35, 1.8));
+        let p = polar(c, a * PI, 1.68);
+        let turned = a * PI + PI / 2.0 + 2.6 * (1.0 - falls) + PI * eio(s.on(1.35, 1.8));
+        let place = Place::facing(up(p, LOW + 0.12 + hop + 6.0 * (1.0 - ei(falls))), turned).scaled(there, there);
+        let done = s.on(0.2, 1.6);
+        let mut t = Tool::new(place);
+        if i < 2 {
+            let skin = mix(hex(0xe86a4a), hex(0xa23c1e), done);
+            t.taper(
+                &smooth(&[(-0.62, 0.10), (0.0, -0.10), (0.62, 0.10)], 5),
+                0.29 * there,
+                0.29 * there,
+                skin,
+            );
+            for x in [-0.36, 0.0, 0.36] {
+                t.rod(
+                    (x - 0.08, -0.22),
+                    (x + 0.08, 0.16),
+                    0.045 * there,
+                    mix(skin, SOOT, 0.35 + 0.5 * done),
+                )
+                .flat();
+            }
+        } else {
+            t.taper(
+                &[(-0.62, 0.0), (0.0, 0.0), (0.66, 0.0)],
+                0.30 * there,
+                0.18 * there,
+                hex(0xffd23c),
+            );
+            for x in [-0.45, -0.2, 0.05, 0.3] {
+                t.rod((x, -0.2), (x, 0.2), 0.035 * there, hex(0xd8901c)).flat();
+            }
+            t.rod((-0.5, 0.0), (0.4, 0.0), 0.035 * there, hex(0xd8901c)).flat();
+        }
+        fx.tool(t);
+    }
+    flames(fx, true);
+}
+
+/// The third time it is a barbecue ([`grate`]): a spatula slides under the ball that lies there, tosses it, and on two it
+/// comes down turned over, with a grill's stripes across it; on the third beat it shakes itself, and they are off.
+fn well_done(fx: &mut Fx, s: &Strike, b: &Blow) {
+    /// When the ball is tossed, and when it is down again, beats.
+    const TOSS: f64 = 1.35;
+    const DOWN: f64 = 2.0;
+    if b.shielded {
+        return;
+    }
+    let gone = is_gone(s, b.ball);
+    let (c, shake) = if gone { (b.at, s.since(3.0)) } else { shaken(s, b) };
+    let u = s.on(TOSS, DOWN);
+    // the spatula: its blade slides in under the ball, flicks, waits for it, and is off
+    let side = roomy(s, b.at, 3.0);
+    let (comes, goes) = (eo(s.on(0.75, 1.2)), ei(s.on(2.35, 2.85)));
+    if s.b > 0.75 && goes < 1.0 {
+        let an = if side > 0.0 { 0.42 } else { PI - 0.42 };
+        let flick = bump(s.on(TOSS - 0.1, TOSS + 0.45));
+        let press = 0.12 * fade(s.since(DOWN), 0.25);
+        let at = off(b.at, an, 6.5 * (1.0 - comes) + 6.5 * goes - 0.5 * flick, 0.0);
+        spatula(
+            fx,
+            Place::along(up(at, 0.86), an).scaled(1.0 - 0.32 * flick, 1.0 - press),
+        );
+    }
+    let lift = 2.6 * bump(u);
+    if gone {
+        // only a lump of coal is left to turn, and that falls to dust
+        if s.b > 0.6 && s.b < DOWN {
+            let k = pop(s.on(0.6, 0.9));
+            let mut t = Tool::new(Place::facing(up(b.at, 1.0 + lift), TAU * u).scaled(k, k));
+            t.slab(&jag((0.0, 0.0), 0.95, s.seed), SOOT);
+            t.slab(&jag((-0.16, 0.18), 0.5, s.seed + 1), hex(0x4e3c3a)).flat();
+            fx.tool(t);
+        }
+        fx.scraps(up(b.at, 1.0), s.since(DOWN), 0.8, 14, 7.0, SOOT, s.seed + 61);
+    } else {
+        // (lifted, it is drawn bigger: so are its stripes)
+        let grown = 1.0 + 0.075 * lift;
+        let on = 1.0 - seg(shake, 0.05, 0.3);
+        let turned = TAU * eio(u);
+        grilled(fx, c, grown, 0.5 + side * turned, seg(b.age, 0.1, 0.3) * on);
+        if u > 0.5 {
+            grilled(fx, c, grown, 0.5 + 0.5 * PI + side * turned, on);
+        }
+        if u > 0.0 && s.b < DOWN + 0.6 {
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift,
+                    roll: side * 360.0 * eio(u),
+                    squash: -0.22 * fade(s.since(DOWN), 0.2),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+        shakes(fx, s, b.ball);
+    }
+    // it hisses as it comes down
+    for i in 0..4u64 {
+        let v = s.on(DOWN + 0.1 * i as f64, DOWN + 0.8 + 0.1 * i as f64);
+        let p = (c.0 + 1.1 * (i as f64 - 1.5) / 1.5, c.1 - 0.7 - 1.7 * v);
+        if v > 0.0 {
+            smoke(fx, up(p, MID + 0.6), 0.52, hex(0xf2eef6), v, s.seed + 80 + i);
+        }
+    }
+}
+
+/// A grill's stripes, burnt on the glass of a ball at `c` that is drawn `k` of its size, across it at `turned`.
+fn grilled(fx: &mut Fx, c: P, k: f64, turned: f64, on: f64) {
+    if on < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.05), turned).scaled(k, k));
+    for (r, col) in [(0.13, hex(0x8a4a22)), (0.085, hex(0x34180e))] {
+        for x in [-0.52, 0.0, 0.52f64] {
+            let y = (0.72 - x * x).sqrt() * on;
+            t.rod((x, -y), (x, y), r * k * on, col).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// A steel spatula with a wooden handle, its blade's middle at `place`, the handle along it.
+fn spatula(fx: &mut Fx, place: Place) {
+    let mut t = Tool::new(place);
+    t.taper(&[(1.2, 0.0), (2.6, 0.0)], 0.2, 0.15, SILVER).metal();
+    t.rod((2.6, 0.0), (5.0, 0.0), 0.3, WOOD);
+    t.rod((2.6, 0.0), (2.75, 0.0), 0.34, hex(0x4a4658));
+    t.dot((4.75, 0.0), 0.11, INK).flat();
+    t.slab(
+        &[
+            (-1.5, -1.15),
+            (-1.62, 0.0),
+            (-1.5, 1.15),
+            (0.9, 1.3),
+            (1.35, 0.7),
+            (1.35, -0.7),
+            (0.9, -1.3),
+        ],
+        hex(0xdfe8f2),
+    )
+    .metal();
+    for y in [-0.72, 0.0, 0.72] {
+        t.rod((-1.0, y), (0.6, y), 0.12, hex(0x4a4658)).flat();
+    }
+    fx.tool(t);
 }
 
 /// The horn's bell before the shooter, `hot` how red it glows: where its mouth's middle is.
@@ -771,6 +1272,7 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
             to: 1.5 * k + 3.6 * eo(gone / 0.12),
             long: 6.0,
             wide: (0.7, 0.75),
+            cols: FIRE,
         }
         .draw(fx, MID + 0.1, s.seed, s.t);
         fx.streaks(up(off(at, way, 0.6, 0.0), MID), way, 4.6, 1.7, WHITE, 0.9);
@@ -779,8 +1281,14 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
         fx.lit(up(at, 2.2), ORANGE, 1.1, 3.2);
         return;
     }
-    let c = off(touch, way, 0.95, 0.0);
-    engulf(fx, s, c, 2.7, shot);
+    // what drove it burns out behind it
+    for i in 0..4u64 {
+        let u = seg(shot.age, 0.03 * i as f64, 0.5 + 0.07 * i as f64);
+        if u > 0.0 {
+            let p = off(ends, way, -1.9 - 1.2 * i as f64, 0.5 * rnd2(s.seed, 90 + i));
+            smoke(fx, up(p, MID), 0.8, REEK, u, s.seed + 90 + i);
+        }
+    }
     // slap: flat against the ball, and it slides off and lies there with a hole burnt in it
     let age = shot.age;
     let press = fade(age, 0.12);
@@ -798,7 +1306,7 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
         let burns = seg(age, 0.3, 0.9);
         let mut t = Tool::new(Place::facing(up(at, h + 0.1), turned));
         t.slab(&jag((0.1, 0.35), 0.62 * burns, s.seed), SOOT).flat();
-        t.slab(&jag((0.1, 0.35), 0.44 * burns, s.seed + 1), DESK_HI).flat();
+        t.slab(&jag((0.1, 0.35), 0.44 * burns, s.seed + 1), CHAR).flat();
         fx.tool(t);
         let mut t = Tool::new(Place::facing(up(at, h + 0.3), 0.0));
         lick(
@@ -819,8 +1327,61 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
             s.seed,
         );
     }
-    for b in s.blows.iter().filter(|b| b.landed()) {
-        sooty(fx, s, b);
+    for b in s.blows.iter().filter(|b| b.landed() && b.slot == 0) {
+        slapped(fx, s, b, way);
+    }
+}
+
+/// The print of the mitt on the glass it slapped: red hot, then white, steaming; on the third beat the ball shakes itself,
+/// and it is off.
+fn slapped(fx: &mut Fx, s: &Strike, b: &Blow, way: f64) {
+    if b.shielded || is_gone(s, b.ball) {
+        return;
+    }
+    let shake = s.since(3.0);
+    let on = seg(b.age, 0.1, 0.22) * (1.0 - seg(shake, 0.05, 0.3));
+    let sway = 0.17 * ring(shake, 9.0, 0.4);
+    let at = jolt(b, 1.0).off;
+    let c = (b.at.0 + at.0 + sway, b.at.1 + at.1);
+    if on > 0.05 {
+        // (as big as the ball, and its fingers up: so one sees at once what it is)
+        let cool = seg(b.age, 0.3, 1.6);
+        let k = 0.45 * (1.0 + 0.12 * fade(b.age - 0.1, 0.2));
+        let turned = 0.24 * cos(way).signum() + (14.0 * ring(shake, 9.0, 0.4)).to_radians();
+        let mut t = Tool::new(Place::facing(up((c.0, c.1 + 0.04), MID + 0.3), turned).scaled(k * on, k * on));
+        let edge = mix(FIRE[0], hex(0xc8553c), cool);
+        let glow = mix(FIRE[2], hex(0xfff1e4), cool);
+        // (narrower than the mitt is, its thumb well off it and its cuff by itself, with no seams: a mitten's plain shape)
+        let palm: Vec<P> = smooth(&PALM, 3).iter().map(|p| (0.8 * p.0 - 0.12, p.1)).collect();
+        let thumb = smooth(&[(0.5, -0.75), (1.35, -0.2), (1.78, 0.62)], 3);
+        for (g, col) in [(0.0, edge), (0.2, glow)] {
+            let inner: Vec<P> = palm
+                .iter()
+                .map(|p| ((1.0 - g) * (p.0 + 0.12) - 0.12, (1.0 - 0.8 * g) * (p.1 - 0.2) + 0.2))
+                .collect();
+            t.taper(&thumb, (0.46 - g) * k, (0.42 - g) * k, col).flat();
+            t.slab(&inner, col).flat();
+            t.bar(-1.0 + g, -2.24 + 0.8 * g, 0.76 - g, -1.68 - 0.6 * g, col).flat();
+        }
+        fx.tool(t);
+        for i in 0..5u64 {
+            let u = (s.t * 1.1 + 0.2 * i as f64).fract();
+            let p = (
+                c.0 + 0.6 * rnd2(s.seed, 50 + i) + 0.2 * sin(6.0 * u),
+                c.1 - 1.25 - 1.7 * u,
+            );
+            smoke(fx, up(p, MID + 0.7), 0.52 * on, hex(0xf2eef6), u, s.seed + 50 + i);
+        }
+    }
+    if (0.0..0.6).contains(&shake) {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (sway, 0.0),
+                roll: 14.0 * ring(shake, 9.0, 0.4),
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -1110,369 +1671,542 @@ fn branded(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- HORN RIP: the page rips, the enemy falls through it and is spat out again
+// ---- HORN RIP: a firework rocket out of a soda bottle, and what the sticks of rockets do
 
-/// How long a rip takes from the shooter to where it goes, beats, and how far beside the first the second begins.
-const RUNS: f64 = 0.8;
-const BESIDE: f64 = 2.1;
+/// The rocket's red and its cream, its stick; the bottle's glass and its label.
+const RED: Col = hex(0xff3f4f);
+const CREAM: Col = hex(0xfff7e6);
+const STICK: Col = hex(0xf0cf98);
+const BOTTLE: Col = hex(0x2fa56a);
+const BOTTLE_HI: Col = hex(0x9ff0c0);
+/// The firework's own colours: no gold, for that is the winner's.
+const SPARKS: [Col; 4] = [hex(0xff4a5c), hex(0x45e07a), hex(0xffffff), hex(0x8fdcff)];
 
-/// A rip through the paper: its zigzag from where the horn burnt its hole to what it strikes, and how far it has run.
-struct Rip {
-    line: Vec<P>,
-    /// How far through its way its tip is, 0 to 1, and when that was full, seconds ago.
-    out: f64,
-    age: f64,
+/// When the bottle falls over, when the rocket goes, when it bursts, when its stick comes down and when the ball does:
+/// beats from the one.
+const TIPS: f64 = -1.92;
+const GOES: f64 = -1.0;
+const BURSTS: f64 = 1.0;
+const TOCK: f64 = 2.0;
+const PLOCK: f64 = 2.5;
+/// How big the rocket is and how far its nose is before its middle; how big the bottle is, and how far from its foot the
+/// rocket's middle sits in it.
+const ROCKET: f64 = 1.0;
+/// And as it strikes: it has come nearer to the eye.
+const FLIES: f64 = 1.62;
+const NOSE: f64 = 1.55;
+const BOTTLED: f64 = 0.92;
+const SITS: f64 = 3.65;
+/// How far over its mat the ball sits on the stick.
+const HIGH_UP: f64 = 2.35;
+
+/// Whom the rocket takes along on the one: the ball it hits, unless that is gone with it or a dome took it.
+fn carried(s: &Strike) -> Option<&Blow> {
+    s.blows.iter().find(|b| b.slot == 0 && !b.shielded && !b.popped)
 }
 
-/// Where the horn burns its hole: before the shooter.
-fn burnt_at(s: &Strike) -> P {
-    polar(s.me, s.way, 2.5)
+/// Where the one is: the ball's middle, or the page.
+fn struck(s: &Strike) -> P {
+    (s.blows.iter().find(|b| b.slot == 0)).map_or_else(|| s.shots.first().map_or(s.to, |shot| shot.at(1.0).0), |b| b.at)
 }
 
-fn rip(s: &Strike, shot: &Shot) -> Rip {
-    let (touch, way) = shot.at(1.0);
-    let to = off(touch, way, if shot.on == On::Ball { 1.0 } else { 0.3 }, 0.0);
-    let from = off(burnt_at(s), s.way, 0.0, if shot.i % 2 == 1 { BESIDE } else { 0.0 });
-    let long = dist(from, to);
-    let n = (long / 0.85).round().max(2.0) as u64;
-    let a = angle(from, to);
-    let line = (0..=n)
-        .map(|i| {
-            let u = i as f64 / n as f64;
-            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let wild = if i == 0 || i == n {
-                0.0
-            } else {
-                0.2 + 0.36 * rnd(s.seed + shot.i as u64, 400 + i)
-            };
-            off(from, a, long * u + 0.2 * wild * rnd2(s.seed, 430 + i), side * wild)
-        })
-        .collect();
-    let beats = shot.age / s.beat;
-    Rip {
-        line,
-        out: lerp(seg(beats, -RUNS, 0.0), ei(seg(beats, -RUNS, 0.0)), 0.4),
-        age: shot.age,
-    }
+/// Where the ball is on the rocket's nose while it climbs, `u` of the way from the one to the bang: hardly off its mat, for
+/// it goes straight at the lens, rocking.
+fn climb(s: &Strike, u: f64) -> P {
+    let c = struck(s);
+    let gone = s.blows.iter().any(|b| b.slot == 2 && b.popped);
+    let high = if gone { 0.0 } else { 1.3 };
+    (c.0 + 0.4 * sin(TAU * 1.5 * u) * bump(u), c.1 - high * u)
 }
 
-/// The rips as they are now: drawn on the paper, to the end of the match.
-fn rips(fx: &mut Fx, s: &Strike) {
-    // (the hole it was burnt from)
-    let hot = 1.0 - s.on(0.5, 6.0);
-    let hole = s.on(-2.2, -1.6);
-    if hole > 0.0 {
-        tear(
-            fx,
-            &jag(burnt_at(s), 0.95 * hole, s.seed + 5),
-            &|k| jag(burnt_at(s), (0.95 + k) * hole, s.seed + 5),
-            hot,
-        );
-    }
-    for shot in &s.shots {
-        let r = rip(s, shot);
-        if r.out <= 0.02 {
-            continue;
+/// Where the bottle stands: beside the shooter, where there is room for it and for the rocket in it; if the enemy stands so
+/// near that there is none to fly in, on the shooter's other side.
+fn stand(s: &Strike) -> P {
+    let (d, c) = (s.dir(), struck(s));
+    let low = (s.me.1 + 1.6).max(7.4).min(s.page.1 - 0.9);
+    let mut best = (f64::MIN, (s.me.0 + 2.4 * d, low));
+    for i in 0..8 {
+        let (behind, out) = (i >= 5, 0.7 * f64::from(i % 5));
+        let x = if behind { -1.9 - out } else { 2.0 + out };
+        for j in 0..4 {
+            let p = (s.me.0 + x * d, low + 0.8 * f64::from(j));
+            if p.1 > s.page.1 - 0.6 || !(1.2..s.page.0 - 1.2).contains(&p.0) {
+                continue;
+            }
+            // (from its foot to the rocket's nose)
+            let room = (s.mates.iter())
+                .flat_map(|m| (0..6).map(move |k| dist(m.at, (p.0, p.1 - f64::from(k)))))
+                .fold(2.0, f64::min);
+            let near = (6.2 - dist(p, c)).max(0.0) + if behind { 0.8 } else { 0.0 };
+            let score = room - 0.43 * out - 0.35 * f64::from(j) - near;
+            if score > best.0 {
+                best = (score, p);
+            }
         }
-        let edges = |k: f64| -> Vec<P> { sides(&r, k) };
-        tear(fx, &edges(0.0), &edges, 1.0 - seg(r.age, 0.6, 3.5));
     }
-}
-
-/// Both sides of a rip, `k` wider than its hole on each: open where it began, narrow at its tip.
-fn sides(r: &Rip, k: f64) -> Vec<P> {
-    let n = r.line.len() - 1;
-    let far = r.out * n as f64;
-    let whole = far.floor() as usize;
-    let mut mid: Vec<(P, f64)> = (0..=whole.min(n)).map(|i| (r.line[i], i as f64)).collect();
-    if whole < n && far > whole as f64 + 0.05 {
-        let (p, q) = (r.line[whole], r.line[whole + 1]);
-        let u = far - whole as f64;
-        mid.push(((lerp(p.0, q.0, u), lerp(p.1, q.1, u)), far));
-    }
-    let wide = |i: f64| {
-        let open = seg(far - i, 0.0, 2.6);
-        let began = 0.5 + 0.5 * seg(i, 0.0, 2.0);
-        (0.58 * eo(open) * began, k * (0.35 + 0.65 * open.sqrt()))
-    };
-    let way = angle(r.line[0], r.line[n]);
-    let edge = |up: f64| {
-        mid.iter().map(move |&(p, i)| {
-            let (w, more) = wide(i);
-            let wild = 0.82 + 0.36 * rnd((up > 0.0) as u64 + 3, i as u64);
-            off(p, way, 0.0, up * (w * wild + more))
-        })
-    };
-    let mut pts: Vec<P> = edge(1.0).collect();
-    if let Some(&(p, _)) = mid.last() {
-        pts.push(off(p, way, 0.3 + 1.2 * k, 0.0));
-    }
-    pts.extend(edge(-1.0).collect::<Vec<_>>().into_iter().rev());
-    pts
-}
-
-/// A burning hole in the page: `hole` the desk's own shape, `wider(k)` the same `k` balls wider all round: its torn lip
-/// stands up pale, charred inside, a line of ember along it as long as it is `hot`.
-fn tear(fx: &mut Fx, hole: &[P], wider: &dyn Fn(f64) -> Vec<P>, hot: f64) {
-    let mut pen = fx.paper();
-    let ember = mix(hex(0x4a2015), mix(ORANGE, FIRE[2], 0.25), hot);
-    pen.poly(&wider(0.46), hex(0x6b4a34), 0.4)
-        .poly(&wider(0.36), INK, 0.85)
-        .poly(&wider(0.31), LIP, 1.0)
-        .poly(&wider(0.19), hex(0x2c1710), 1.0)
-        .poly(&wider(0.09), ember, 1.0)
-        .poly(hole, DESK, 1.0);
-    let grain: Vec<P> = wider(-0.16);
-    pen.poly(&grain, DESK_HI, 0.75);
+    best.1
 }
 
 fn horn_rip(fx: &mut Fx, s: &Strike) {
-    if s.age < 0.0 {
-        browned(fx, s);
-        rips(fx, s);
+    fx.no_launch();
+    fx.dim(0.62 * eio(s.on(-1.6, 0.9)) * (1.0 - eio(s.on(1.9, 3.7))));
+    let c = struck(s);
+    let d = s.dir();
+    let foot = stand(s);
+    lights(fx, s, foot);
+    // the bottle: it drops in on the aim, wobbles, falls over
+    let falls = seg(s.b, TIPS, TIPS + 0.42);
+    let aims = angle(foot, c);
+    let wobble = 0.05 * sin(s.t * 26.0) * s.on(-3.0, -2.4) * (1.0 - falls) + 0.2 * ring(s.since(-2.5), 3.4, 0.6);
+    let axis = turn(-PI / 2.0, aims, ei(falls)) + wobble * d + 0.12 * ring(s.since(TIPS + 0.42), 5.0, 0.35);
+    let drop = 1.0 - ei(s.on(-4.0, -3.5));
+    let kick = eo(seg(s.since(GOES), 0.0, 0.5));
+    let h = MID + 0.4 + 5.0 * drop;
+    let left = 1.0 - ei(s.on(0.2, 0.9));
+    let base = off(foot, aims, -1.3 * kick, 0.0);
+    let gone = s.since(GOES);
+    if gone < 0.0 {
+        let shake = 0.05 * s.on(GOES - 0.4, GOES) * sin(s.t * 80.0);
+        let start = off(foot, axis, SITS, shake);
+        rocket(fx, up(start, h - 0.1), axis, d, ROCKET * pop(s.on(-4.0, -3.8)), 1.0);
+        fuse(fx, s, start, axis, s.on(-3.0, GOES), h + 0.2);
     }
-    torch(fx, s);
-    let last = s.shots.len().saturating_sub(1);
-    for shot in &s.shots {
-        let r = rip(s, shot);
-        if r.out <= 0.0 {
-            continue;
-        }
-        let seed = s.seed + 50 * shot.i as u64;
-        // flames stand along both its edges until it has burnt out
-        let left = 1.0 - s.on(2.2 + 0.4 * shot.i as f64, 3.4 + 0.4 * shot.i as f64);
-        let n = r.line.len() as u64;
-        for i in 0..2 * n {
-            let at = 0.5 * i as f64 + 0.3;
-            let grown = seg(r.out * n as f64, at, at + 0.8);
-            if grown * left > 0.1 && rnd(seed, 40 + i) < 0.72 {
-                let p = along_path(&r.line, at / n as f64).0;
-                let mut t = Tool::new(Place::facing(up((p.0 + 0.3 * rnd2(seed, 80 + i), p.1 - 0.3), LOW), 0.0));
-                let k = 0.45 + 1.25 * rnd(seed, i).powi(2);
-                lick(
-                    &mut t,
-                    (0.0, 0.0),
-                    k * pop(grown) * left,
-                    1.6 * lean(seed + i, s.t) + 0.2,
-                    &FIRE,
-                );
-                fx.tool(t);
-            }
-        }
-        let (touch, way) = shot.at(1.0);
-        let c = off(touch, way, if shot.on == On::Ball { 0.95 } else { 0.0 }, 0.0);
-        if shot.age < 0.0 {
-            // its head: the flame that cuts, scraps of the page torn up beside it
-            let (tip, bends) = along_path(&r.line, r.out);
-            let a = turn(way, bends, 0.35);
-            Jet {
-                p: off(tip, a, -2.6, 0.0),
-                way: a,
-                from: 0.0,
-                to: 3.0,
-                long: 2.4,
-                wide: (0.16, 0.72),
-            }
-            .draw(fx, LOW + 0.2, seed, s.t);
-            fx.pool(tip, 3.0, ORANGE, 0.8);
-            fx.lit(up(tip, 2.2), ORANGE, 1.2, 3.2);
-            for i in 0..5u64 {
-                let u = (i as f64 + 0.5) / 5.0;
-                let since = (r.out - u) * RUNS * s.beat;
-                if since > 0.0 {
-                    let p = along_path(&r.line, u).0;
-                    fx.scraps(up(p, 0.6), since, 0.6, 4, 6.5, SCRAP, seed + i);
-                }
-            }
-            continue;
-        }
-        let k = if shot.on == On::Ball { 1.0 } else { 0.66 };
-        let big = if shot.i == last && last > 0 { 4.1 } else { 3.0 };
-        let burns = 1.0 - eio(seg(shot.age, 0.75 * s.beat, 1.35 * s.beat));
-        let grown = 0.72 + 0.28 * pop(seg(shot.age, 0.0, 0.1));
-        blaze(fx, up(c, LOW), k * big * grown * burns, &FIRE, seed + 11, s.t);
-        fx.lit(up(c, 2.4), ORANGE, 1.6 * burns, big);
-        fx.embers(up(c, 1.8), None, shot.age, 0.9, 14, 8.0, ORANGE, seed + 6);
-        for i in 0..6u64 {
-            let u = seg(
-                shot.age,
-                (0.7 + 0.1 * i as f64) * s.beat,
-                (2.1 + 0.15 * i as f64) * s.beat,
-            );
-            let p = polar(c, i as f64 * TAU / 6.0 + rnd(seed, 60 + i), 1.3);
-            if u > 0.0 && shot.i == last {
-                smoke(fx, up((p.0, p.1 - 1.4 * eo(u)), 0.9), 0.8, REEK, u, seed + 20 + i);
-            }
-        }
-    }
-    for b in s
-        .blows
-        .iter()
-        .filter(|b| b.landed() && !b.shielded && !is_gone(s, b.ball))
-    {
-        let again = s.blows.iter().any(|o| o.ball == b.ball && o.i > b.i);
-        if again {
-            // it falls through the page: small and low in the hole, the torn lip before it
-            let next = (s.blows.iter())
-                .find(|o| o.ball == b.ball && o.i > b.i)
-                .map_or(1.0, |o| -o.age);
-            let down = eio(seg(b.age, 0.04, 0.26)) * seg(next, 0.0, 0.03);
-            if down > 0.0 {
-                fx.pose(
-                    b.ball,
-                    Pose {
-                        size: 1.0 - 0.36 * down,
-                        roll: 25.0 * down * sin(9.0 * s.t),
-                        ..Pose::REST
-                    },
-                );
-                pit(fx, b.at, pop(seg(b.age, 0.0, 0.16)), s.seed + 7 * b.ball as u64);
-            }
-        } else {
-            // spat out: high up over the page, head over heels, and down again with a bump
-            let u = seg(b.age, 0.05, 0.05 + 1.5 * s.beat);
-            if b.of > 1 && u < 1.0 {
-                fx.pose(
-                    b.ball,
-                    Pose {
-                        lift: 5.5 * bump(u),
-                        roll: 720.0 * eo(u),
-                        ..Pose::REST
-                    },
-                );
-            }
-            thud(fx, b.at, 2.4, b.age - 0.05 - 1.5 * s.beat, s.seed + 70);
-            if u >= 1.0 || b.of == 1 {
-                sooty(fx, s, b);
-            }
-        }
-    }
-}
-
-/// The hole a ball has fallen into, as open as `k`: torn like the rip that made it, its near edge up before the ball.
-fn pit(fx: &mut Fx, c: P, k: f64, seed: u64) {
-    const N: u64 = 18;
-    // (`r` out at angle `i`, torn in and out by turns, `more` balls wider than the hole itself)
-    let at = |i: u64, more: f64| {
-        let i = i % N;
-        let wild = if i.is_multiple_of(2) { 1.32 } else { 1.72 };
-        polar(
-            c,
-            i as f64 * TAU / N as f64 + 0.1 * rnd2(seed, i),
-            k * (wild + 0.26 * rnd2(seed, 30 + i) + more),
-        )
-    };
-    let shape = |more: f64| -> Vec<P> { (0..N).map(|i| at(i, more)).collect() };
-    let mut t = Tool::new(Place::page(LOW + 0.1));
-    t.slab(&shape(0.24), LIP).slab(&shape(0.10), hex(0x2c1710)).flat();
-    t.slab(&shape(0.02), ORANGE)
-        .flat()
-        .slab(&shape(-0.07), hex(0x140a08))
-        .flat();
-    fx.tool(t);
-    // (its near edge: from the hole's front up over the ball's lower third)
-    let front = 1..=(N / 2 - 1);
-    let low = |up: f64| {
-        front.clone().map(move |i| {
-            let wild = if i % 2 == 0 { 0.0 } else { 0.24 };
-            polar(c, i as f64 * TAU / N as f64, k * (0.52 + wild + up))
-        })
-    };
-    let mut t = Tool::new(Place::page(MID + 0.2));
-    let mut lip: Vec<P> = low(0.0).collect();
-    lip.extend(front.clone().rev().map(|i| at(i, 0.12)));
-    t.slab(&lip, LIP);
-    let mut burnt: Vec<P> = low(0.0).collect();
-    burnt.extend(low(0.16).collect::<Vec<_>>().into_iter().rev());
-    t.slab(&burnt, mix(hex(0x2c1710), ORANGE, 0.5)).flat();
-    if k > 0.5 {
-        fx.tool(t);
-    }
-}
-
-/// The wind-up on the page: the paper before the bell goes brown, then black, beat by beat, until there is a hole in it.
-fn browned(fx: &mut Fx, s: &Strike) {
-    let c = burnt_at(s);
-    let steps = [
-        (-3.5, 1.5, hex(0xe6bf83)),
-        (-3.0, 1.25, hex(0xb5793f)),
-        (-2.5, 1.0, hex(0x4a2a1a)),
-    ];
-    for (i, (b, r, col)) in steps.into_iter().enumerate() {
-        let on = eo(s.on(b, b + 0.35));
-        if on > 0.0 {
-            fx.stain().poly(&jag(c, 1.25 * r * on, s.seed + i as u64), col, 0.9);
-        }
-        let u = s.on(b, b + 1.5);
-        if u > 0.0 {
-            smoke(
-                fx,
-                up((c.0 + 0.4 * rnd2(s.seed, i as u64), c.1 - 0.4 - 1.8 * u), MID + 0.4),
-                0.5 + 0.2 * i as f64,
-                REEK,
-                u,
-                s.seed + i as u64,
-            );
-        }
-    }
-}
-
-/// The shooter as a welder's torch: its bell held down on the page, revving like an engine before it lets the rip go.
-fn torch(fx: &mut Fx, s: &Strike) {
-    let out = pop(s.on(-4.0, -3.6)) * (1.0 - ei(s.on(2.0, 2.8)));
-    let revs = [-2.0, -1.5, -1.0]
-        .map(|b| fade(s.since(b), 0.34))
-        .into_iter()
-        .fold(0.0, f64::max);
-    let kicks = (s.shots.iter())
-        .map(|shot| fade(shot.age + RUNS * s.beat, 0.35))
-        .fold(0.0, f64::max);
-    let burning = s.on(-3.7, -3.4) * (1.0 - s.on(0.6, 1.2));
-    let x1 = (0.9 + 0.85 * out - 0.3 * kicks) * out.min(1.0);
-    let mouth = polar(s.me, s.way, x1);
-    if out > 0.05 {
-        let shiver = 0.05 * revs.max(kicks) * sin(s.t * 80.0);
-        let mut t = Tool::new(Place::along(up(off(s.me, s.way, 0.0, shiver), MID + 0.5), s.way));
-        let hot = 0.3 + 0.6 * revs.max(kicks);
-        t.bell(0.35, x1, 0.26, 1.05 * out, 0.8, mix(COPPER, GLOWS, hot * burning));
-        t.bar(
-            x1 - 0.8,
-            -0.5 * out,
-            x1 - 0.66,
-            0.5 * out,
-            mix(COPPER_HI, GLOWS, hot * burning),
-        )
-        .metal();
-        fx.tool(t);
-    }
-    if burning > 0.05 {
-        // a short sharp flame on the paper: blue, then its own colours as it revs
-        let mut t = Tool::new(Place::facing(
-            up(off(mouth, s.way, 0.1, 0.0), MID + 0.4),
-            s.way + PI / 2.0,
-        ));
-        let k = burning * (0.95 + 0.9 * revs + 0.7 * kicks);
-        let cols: &[Col] = if s.b < -2.0 { &GAS } else { &FIRE };
-        lick(&mut t, (0.0, 0.1), k, 0.5 * lean(s.seed + 3, s.t), cols);
-        fx.tool(t);
-        fx.lit(
-            up(burnt_at(s), 2.0),
-            if s.b < -2.0 { GAS[1] } else { ORANGE },
-            0.8 * burning * (0.5 + revs),
-            2.6,
+    if left > 0.05 {
+        bottle(
+            fx,
+            up(base, h),
+            axis + 1.1 * kick * d,
+            BOTTLED * pop(s.on(-4.0, -3.8)) * left,
         );
     }
+    if s.b < TIPS + 0.42 && s.b >= TIPS {
+        let a = axis - PI / 2.0 * d;
+        fx.streaks(
+            up(off(off(foot, axis, 4.4, 0.0), a, -0.8, 0.0), MID),
+            a + PI,
+            1.8,
+            0.9,
+            WHITE,
+            0.8 * falls,
+        );
+    }
+    fx.dust(foot, 1.5, seg(s.since(-3.5), 0.0, 0.4), s.seed + 1);
+    fx.dust(foot, 1.5, seg(s.since(TIPS + 0.42), 0.0, 0.4), s.seed + 2);
+    if gone >= 0.0 && s.b < 0.0 {
+        flight(fx, s, foot, aims, c);
+    } else if s.b >= 0.0 && s.b < BURSTS {
+        climbs(fx, s, aims);
+    }
+    if s.b >= BURSTS {
+        let at = climb(s, 1.0);
+        blossom(fx, s, at, 0, BURSTS, 1.0);
+        // and two small ones after it, on either side
+        blossom(fx, s, (at.0 - 4.4, at.1 + 1.4), 1, BURSTS + 0.4, 0.6);
+        blossom(fx, s, (at.0 + 4.2, at.1 - 1.2), 2, BURSTS + 0.75, 0.6);
+        after(fx, s, c);
+    }
+    for b in s.blows.iter().filter(|b| b.slot == 0 && b.landed()) {
+        fx.star(up(off(b.at, aims, -1.0, 0.0), LOW + 0.3), 3.0, CREAM, b.now, s.seed + 4);
+        fx.embers(
+            up(off(b.at, aims, -1.0, 0.0), MID),
+            Some(aims + PI),
+            b.age,
+            0.6,
+            9,
+            7.0,
+            SPARKS[0],
+            s.seed + 5,
+        );
+    }
+}
+
+/// It goes: once head over heels, as they do, and then straight into the ball.
+fn flight(fx: &mut Fx, s: &Strike, foot: P, aims: f64, c: P) {
+    let from = off(foot, aims, SITS, 0.0);
+    let to = off(c, aims, -0.95 - NOSE * FLIES, 0.0);
+    // (the loop goes round up the page, a small one where the way is short)
+    let side = if cos(aims) >= 0.0 { -1.0 } else { 1.0 };
+    let wide = (0.35 + 0.55 * dist(from, to)).clamp(0.75, 1.55);
+    let at = |u: f64| {
+        let v = seg(u, 0.12, 0.78);
+        let a = TAU * v;
+        let p = along(from, to, 0.35 * u + 0.65 * u * u);
+        off(p, aims, wide * sin(a), side * wide * (1.0 - cos(a)))
+    };
+    let u = s.on(GOES, 0.0);
+    let k = lerp(ROCKET, FLIES, eo(u));
+    let way = angle(at((u - 0.03).max(0.0)), at((u + 0.03).min(1.0)));
+    let tail: Vec<P> = (0..=16)
+        .map(|i| {
+            let v = (u - 0.45 * (1.0 - f64::from(i) / 16.0)).max(0.0);
+            let way = angle(at((v - 0.03).max(0.0)), at((v + 0.03).min(1.0)));
+            off(at(v), way, -1.15 * k, 0.0)
+        })
+        .collect();
+    burning(fx, s, &tail, way, MID + 0.5);
+    rocket(fx, up(at(u), MID + 0.8), way, s.dir(), k, 1.0);
+}
+
+/// The rocket with the ball on its nose, from the one to the bang: it turns up, and up it goes, straight at the lens, a
+/// spout of sparks under it.
+fn climbs(fx: &mut Fx, s: &Strike, aims: f64) {
+    let u = seg(s.age, 0.02, BURSTS * s.beat);
+    let p = climb(s, u);
+    // (seen from above it is the shorter the steeper it goes)
+    let steep = eo(seg(u, 0.0, 0.35));
+    let way = turn(aims, -PI / 2.0 + 0.22 * sin(TAU * 1.5 * u + 1.0), steep);
+    let short = lerp(1.0, 0.72, steep);
+    let lift = 7.5 * u * (0.4 + 0.6 * u);
+    let k = 1.0 + 0.075 * lift;
+    let mid = off(p, way, -(0.9 + NOSE * FLIES * short) * k, 0.0);
+    let end = off(mid, way, -1.15 * FLIES * short * k, 0.0);
+    let from = off(struck(s), aims, -2.0, 0.0);
+    let tail = curve(from, off(end, way, -1.6 * u, 0.0), end, 12);
+    burning(fx, s, &tail, way, LOW + 0.4);
+    rocket(fx, up(mid, LOW + 0.6), way, s.dir(), FLIES * k, short);
+    let Some(b) = carried(s) else { return };
     fx.pose(
-        s.who,
+        b.ball,
         Pose {
-            off: polar((0.0, 0.0), s.way, -0.36 * kicks - 0.12 * revs),
-            squash: -0.16 * kicks + 0.07 * revs,
-            size: 1.0 + 0.07 * revs,
-            way: s.way,
-            glow: 0.7 * revs.max(kicks),
+            off: (p.0 - b.at.0, p.1 - b.at.1),
+            lift,
+            roll: 22.0 * sin(TAU * 1.5 * u),
+            squash: -0.16,
+            way,
             ..Pose::REST
         },
     );
+}
+
+/// The rocket's tail along `line`, its end at the rocket's: smoke, sparks, and a short white-hot flame.
+fn burning(fx: &mut Fx, s: &Strike, line: &[P], way: f64, h: f64) {
+    let Some(&end) = line.last() else { return };
+    let n = line.len() as f64;
+    for (w, col) in [(0.55, hex(0xe9d5e8)), (0.34, WHITE)] {
+        let pts: Vec<(P, f64)> = line
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, w * (0.10 + 0.90 * i as f64 / n)))
+            .collect();
+        fx.band(h - 0.2, pts, col, 0.0, w > 0.5, 0.95);
+    }
+    let new = drawing(2.0 * s.t);
+    for i in 0..9u64 {
+        let u = rnd(new, i);
+        let (p, a) = along_path(line, u);
+        let q = off(p, a, 0.0, 1.0 * rnd2(new, 20 + i) * (1.3 - u));
+        let mut t = Tool::new(Place::facing(up(q, h), rnd(new, 40 + i)));
+        t.slab(
+            &jagged((0.0, 0.0), 0.36, 4, 0.36, 0.0, 0.0, 1),
+            SPARKS[(i % 4) as usize],
+        )
+        .flat();
+        fx.tool(t);
+    }
+    let mut t = Tool::new(Place::facing(up(off(end, way, 0.2, 0.0), h + 0.1), way - PI / 2.0));
+    lick(&mut t, (0.0, 0.0), 2.0, lean(s.seed + 3, 2.0 * s.t), &FIRE);
+    fx.tool(t);
+    fx.lit(up(end, 2.4), ORANGE, 1.1, 3.4);
+}
+
+/// The rocket, its middle at `at`, its nose toward `way`, `k` its size and `short` of its length seen: red and cream stripes, a
+/// red point, its long stick on the side `side`.
+fn rocket(fx: &mut Fx, at: P3, way: f64, side: f64, k: f64, short: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let (co, si) = (cos(way), sin(way));
+    let place = Place {
+        at,
+        x: (co, si),
+        y: (si * side, -co * side),
+    };
+    let mut t = Tool::new(place.scaled(k * short, k));
+    t.bar(-3.9, -0.7, 0.3, -0.45, STICK);
+    t.bar(-0.95, -0.5, 0.75, 0.5, CREAM);
+    for x in [-0.78, -0.2, 0.38] {
+        t.slab(
+            &[(x - 0.12, -0.5), (x + 0.17, -0.5), (x + 0.37, 0.5), (x + 0.08, 0.5)],
+            RED,
+        )
+        .flat();
+    }
+    t.bar(-0.95, 0.26, 0.75, 0.4, WHITE).flat();
+    t.slab(&[(0.7, -0.68), (0.7, 0.68), (NOSE, 0.0)], RED);
+    t.slab(&[(0.78, 0.12), (0.78, 0.5), (1.3, 0.1)], hex(0xffb0a8)).flat();
+    t.bar(-1.1, -0.36, -0.92, 0.36, SOOT);
+    fx.tool(t);
+}
+
+/// Its fuse, `burnt` of it burnt, a spark at its end, for the rocket at `at` that points at `axis`.
+fn fuse(fx: &mut Fx, s: &Strike, at: P, axis: f64, burnt: f64, h: f64) {
+    let out = pop(s.on(-3.9, -3.6));
+    if out < 0.1 {
+        return;
+    }
+    let side = s.dir();
+    let line = smooth(
+        &[
+            (-1.15, 0.05),
+            (-1.6, 0.45),
+            (-1.35, 1.0),
+            (-1.75, 1.4),
+            (-2.3, 1.15),
+            (-2.5, 1.6),
+        ]
+        .map(|(x, y)| off(at, axis, ROCKET * x, -ROCKET * y * side)),
+        5,
+    );
+    let left = 1.0 - burnt;
+    let n = ((line.len() - 1) as f64 * left).ceil().max(1.0) as usize;
+    let mut pts: Vec<P> = line[..n].to_vec();
+    let end = along_path(&line, left).0;
+    pts.push(end);
+    let mut t = Tool::new(Place::page(h));
+    t.taper(&pts, 0.1, 0.1, hex(0xe9e2f2));
+    fx.tool(t);
+    if s.b >= -3.0 {
+        let new = drawing(2.0 * s.t);
+        let k = 0.75 + 0.35 * rnd(new, 3) + 0.5 * fade(s.since(-3.0), 0.25);
+        let mut t = Tool::new(Place::facing(up(end, h + 0.2), rnd(new, 4)));
+        t.slab(&jagged((0.0, 0.0), k, 7, 0.42, 0.3, 0.0, new), FIRE[1])
+            .flat()
+            .slab(&jagged((0.0, 0.0), 0.62 * k, 7, 0.45, 0.3, 0.0, new), FIRE[3])
+            .flat();
+        fx.tool(t);
+        fx.lit(up(end, 2.2), FIRE[2], 0.8, 2.6);
+    }
+}
+
+/// The soda bottle, its foot at `at`, its neck toward `axis`, `k` its size.
+fn bottle(fx: &mut Fx, at: P3, axis: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, axis + PI / 2.0).scaled(k, k));
+    let half = [
+        (0.0, 0.0),
+        (0.66, 0.05),
+        (0.72, 0.6),
+        (0.62, 1.05),
+        (0.7, 1.5),
+        (0.5, 2.0),
+        (0.25, 2.45),
+        (0.24, 2.95),
+    ];
+    let mut pts: Vec<P> = smooth(&half, 3);
+    let other: Vec<P> = pts.iter().rev().map(|p| (-p.0, p.1)).collect();
+    pts.extend(other);
+    t.slab(&pts, BOTTLE);
+    t.slab(&[(-0.66, 0.72), (0.66, 0.72), (0.68, 1.4), (-0.68, 1.4)], CREAM);
+    t.dot((0.0, 1.06), 0.24, RED).flat();
+    t.taper(&[(-0.44, 0.2), (-0.46, 0.6)], 0.07, 0.07, BOTTLE_HI).flat();
+    t.taper(&[(-0.4, 1.7), (-0.14, 2.6)], 0.07, 0.05, BOTTLE_HI).flat();
+    t.bar(-0.32, 2.85, 0.32, 3.1, mix(BOTTLE, WHITE, 0.35));
+    fx.tool(t);
+}
+
+/// The shooter: its bell breathes a little flame at the fuse; then it ducks away, and jumps as the bottle falls over.
+fn lights(fx: &mut Fx, s: &Strike, foot: P) {
+    // (it looks at the end of the fuse)
+    let look = angle(s.me, (foot.0 - 1.2 * s.dir(), foot.1 - 1.4));
+    let out = pop(s.on(-4.0, -3.6)) * (1.0 - ei(s.on(-2.4, -2.0)));
+    let x1 = (0.9 + 0.9 * out) * out.min(1.0);
+    let puff = bump(s.on(-3.35, -2.6));
+    if out > 0.05 {
+        let mut t = Tool::new(Place::along(up(s.me, MID + 0.3), look));
+        t.bell(0.35, x1, 0.26, 1.05 * out, 0.8, mix(COPPER, GLOWS, 0.6 * puff));
+        t.bar(x1 - 0.8, -0.5 * out, x1 - 0.66, 0.5 * out, COPPER_HI).metal();
+        fx.tool(t);
+        if puff > 0.05 {
+            let mut t = Tool::new(Place::facing(
+                up(off(s.me, look, x1 + 0.1, 0.0), MID + 0.5),
+                look + PI / 2.0,
+            ));
+            lick(&mut t, (0.0, 0.0), 1.5 * puff, lean(s.seed + 3, s.t), &FIRE);
+            fx.tool(t);
+        }
+    }
+    let duck = eo(s.on(-2.4, -1.9)) * (1.0 - eo(s.on(GOES, -0.4)));
+    let start = fade(s.since(TIPS), 0.3);
+    fx.pose(
+        s.who,
+        Pose {
+            off: polar(
+                (0.0, 0.0),
+                s.way,
+                -0.35 * duck - 0.12 * puff + 0.03 * duck * sin(s.t * 60.0),
+            ),
+            size: 1.0 - 0.14 * duck + 0.1 * puff,
+            lift: 1.4 * bump(seg(s.since(TIPS), 0.0, 0.3)),
+            squash: -0.12 * start,
+            way: s.way,
+            ..Pose::REST
+        },
+    );
+}
+
+/// The firework round `c`, the `nth` (0 is the one the rocket makes), on the beat `bursts` and `k` as big as that one: three
+/// shells of coloured stars that run out, hang there, sink and go out.
+fn blossom(fx: &mut Fx, s: &Strike, c: P, nth: usize, bursts: f64, k: f64) {
+    let age = s.since(bursts);
+    let left = 1.0 - ei(s.on(bursts + 0.75, bursts + 1.75));
+    if age < 0.0 || left <= 0.02 {
+        return;
+    }
+    let wide = k.sqrt() * left;
+    let out = eo(seg(age, -0.01, 0.42));
+    let sinks = 1.5 * k * seg(age, 0.2, 1.75 * s.beat) * seg(age, 0.2, 1.75 * s.beat);
+    let mut t = Tool::new(Place::page(LOW + 0.2));
+    for (n, far, a, b) in [(20u64, 6.5, 0usize, 2usize), (15, 4.9, 1, 3), (11, 3.4, 2, 0)] {
+        for i in 0..n {
+            let id = n * 40 + i + 900 * nth as u64;
+            let an = (i as f64 + 0.34 * rnd2(s.seed, id)) * TAU / n as f64 + 0.3 * n as f64;
+            let r = far * k * out * (0.88 + 0.2 * rnd(s.seed, id + 20));
+            let at = |on: f64| {
+                let p = polar(c, an, r * on);
+                (p.0, p.1 + sinks * on)
+            };
+            let blinks = if age > 0.6 && (drawing(s.t) + i).is_multiple_of(3) {
+                0.4
+            } else {
+                1.0
+            };
+            let col = SPARKS[((if i % 2 == 0 { a } else { b }) + nth) % 4];
+            t.taper(
+                &[at(lerp(0.30, 0.68, seg(age, 0.0, 1.4 * s.beat))), at(1.0)],
+                0.04,
+                0.19 * wide,
+                col,
+            )
+            .flat();
+            t.dot(at(1.0), 0.38 * wide * blinks, col).flat();
+            t.dot(at(1.0), 0.17 * wide * blinks, WHITE).flat();
+        }
+    }
+    fx.tool(t);
+    fx.star(up(c, LOW + 0.1), 2.2 * k, CREAM, age, s.seed + 21);
+    fx.lit(up(c, 3.0), hex(0xffd9e6), 1.3 * k * seg(age, 0.0, 0.16) * left, 6.0 * k);
+    if nth == 0 {
+        // paper of the rocket's flutters down
+        fx.scraps(up(c, 4.0), age, 1.4, 10, 5.0, RED, s.seed + 31);
+    }
+}
+
+/// After the bang: the ball is blown out of the picture, sprinkled all over; the stick comes down as they always do, and
+/// stands; and the ball comes down on it.
+fn after(fx: &mut Fx, s: &Strike, c: P) {
+    // the stick: its foot in the mat, its top under the ball
+    let foot = (c.0, c.1 + 1.05);
+    let lands = s.since(TOCK);
+    let ball = (s.blows.iter())
+        .filter(|b| b.landed() && !b.shielded && !is_gone(s, b.ball))
+        .find(|b| dist(b.at, c) < 0.5);
+    let sits = s.since(PLOCK);
+    let sway = 0.34 * ring(lands, 6.0, 0.5)
+        + if ball.is_some() {
+            0.3 * ring(sits, 2.3, 1.6)
+        } else {
+            0.0
+        };
+    let falls = s.on(TOCK - 0.42, TOCK);
+    let home = ei(s.on(4.05, 4.35));
+    if falls > 0.0 && home < 1.0 {
+        let p = (foot.0, foot.1 - 16.0 * (1.0 - falls));
+        let mut t = Tool::new(Place::facing(up(p, MID - 0.3), sway).scaled(1.0 - home, 1.0 - home));
+        t.bar(-0.21, 0.0, 0.21, 4.3, hex(0xd9984f));
+        t.bar(-0.21, 0.0, -0.05, 4.3, hex(0xf7cd8d)).flat();
+        t.slab(&[(-0.21, 3.8), (0.21, 3.5), (0.15, 4.4), (-0.12, 4.15)], SOOT);
+        fx.tool(t);
+        if lands < 0.0 {
+            fx.streaks(up((p.0, p.1 - 3.6), MID), PI / 2.0, 3.0, 0.7, WHITE, 0.9);
+        }
+    }
+    thud(fx, foot, 1.5, lands, s.seed + 40);
+    let Some(b) = ball else { return };
+    let top = |k: f64| {
+        (
+            foot.0 + (HIGH_UP + 1.05) * k * sin(sway),
+            foot.1 - (HIGH_UP + 1.05) * k * cos(sway),
+        )
+    };
+    let gone = s.since(BURSTS);
+    let (p, lift, squash, roll) = if s.b < TOCK {
+        // blown up out of the picture
+        let u = seg(gone, 0.16, 0.42);
+        let from = climb(s, 1.0);
+        ((from.0, from.1 - 17.0 * ei(u)), 6.0 + 3.0 * u, 0.0, 500.0 * u)
+    } else {
+        let u = s.on(PLOCK - 0.35, PLOCK);
+        let on = top(1.0);
+        if u < 1.0 {
+            ((on.0, on.1 - 16.0 * (1.0 - u)), 0.8, 0.12, 300.0 * u)
+        } else {
+            let p = along(on, b.at, home);
+            (
+                p,
+                0.8 * (1.0 - home),
+                -0.24 * fade(sits, 0.16),
+                300.0 + sway.to_degrees(),
+            )
+        }
+    };
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (p.0 - b.at.0, p.1 - b.at.1),
+            lift,
+            squash,
+            way: PI / 2.0,
+            roll: roll % 360.0,
+            ..Pose::REST
+        },
+    );
+    if s.b >= BURSTS + 0.1 {
+        sprinkles(fx, p, 1.0 + 0.075 * lift, roll.to_radians(), s.seed, 1.0 - home);
+    }
+    if (0.0..0.5).contains(&sits) {
+        fx.shock(top(1.0), 2.6, seg(sits, 0.0, 0.3), CREAM);
+    }
+}
+
+/// Coloured sugar sprinkles all over the ball round `c`, `k` its size, turned with it.
+fn sprinkles(fx: &mut Fx, c: P, k: f64, roll: f64, seed: u64, left: f64) {
+    if left < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.4), roll).scaled(k, k));
+    let cols = [SPARKS[0], SPARKS[1], SPARKS[2], SPARKS[3], hex(0xff9ad0)];
+    for i in 0..13u64 {
+        let p = polar(
+            (0.0, 0.0),
+            i as f64 * 2.4 + 0.3 * rnd(seed, i),
+            0.23 * (i as f64 + 0.4).sqrt(),
+        );
+        let a = rnd(seed, 30 + i) * PI;
+        let (q, r) = (polar(p, a, 0.11), polar(p, a, -0.11));
+        t.rod(q, r, 0.075 * k * left, cols[(i % 5) as usize]).flat();
+    }
+    fx.tool(t);
+}
+
+/// What the rocket leaves: its firework printed on the paper in its four colours, as if the page had been under it.
+fn printed(fx: &mut Fx, s: &Strike) {
+    let on = s.on(BURSTS + 0.3, BURSTS + 1.6);
+    if on <= 0.0 {
+        return;
+    }
+    let c = struck(s);
+    let mut pen = fx.stain();
+    for (n, far, a, b) in [(16u64, 4.2, 0usize, 3usize), (12, 2.9, 1, 0)] {
+        for i in 0..n {
+            let an = (i as f64 + 0.34 * rnd2(s.seed, n * 40 + i)) * TAU / n as f64;
+            let r = far * (0.86 + 0.24 * rnd(s.seed, n * 40 + i + 20));
+            let col = mix(SPARKS[if i % 2 == 0 { a } else { b }], INK, 0.12);
+            pen.stroke(&[polar(c, an, 0.5 * r), polar(c, an, r)], 0.06, 0.2, col, 0.6 * on);
+            pen.disc(polar(c, an, r), 0.26, col, 0.65 * on);
+        }
+    }
 }
 
 // ---- FLASHOVER: the staves are a gas hob; then all of it burns at once, and there is toast
@@ -1504,16 +2238,52 @@ fn flashover(fx: &mut Fx, s: &Strike) {
     cook(fx, s);
     hob(fx, s);
     wall(fx, s);
-    for b in s.blows.iter().filter(|b| b.landed()) {
-        sooty(fx, s, b);
+    // and it tosses butter on it: a pat on the head of every ball it has toasted, and one on the page if there is none
+    let on = toasted(s);
+    if on.is_empty() {
+        tossed(fx, s, pat(s), LANDS);
     }
-    // and it tosses a pat of butter on it
-    let (from, lands) = (1.5, 2.5);
-    let u = s.on(from, lands);
+    for (i, b) in on.iter().enumerate() {
+        let lands = LANDS + 0.5 * i as f64;
+        let c = (b.at.0, b.at.1 - 0.72);
+        let age = s.since(lands);
+        if age < 0.0 {
+            tossed(fx, s, c, lands);
+            continue;
+        }
+        melts(fx, s, b, age);
+        fx.pose(
+            b.ball,
+            Pose {
+                squash: -0.2 * fade(age, 0.18),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// When the first pat of butter lands, beats from the one: the next ones an eighth apart.
+const LANDS: f64 = 2.0;
+
+/// The balls that were in the fire and still stand, one blow of each, in the order it met them.
+fn toasted(s: &Strike) -> Vec<&Blow> {
+    let mut on: Vec<&Blow> = Vec::new();
+    for b in &s.blows {
+        let gone = s.blows.iter().any(|o| o.ball == b.ball && o.popped);
+        if !gone && !b.shielded && !b.friendly && !on.iter().any(|o| o.ball == b.ball) {
+            on.push(b);
+        }
+    }
+    on
+}
+
+/// A pat of butter on its way from the cook to `to`, where it lands on the beat `lands`, splashing on the bare page.
+fn tossed(fx: &mut Fx, s: &Strike, to: P, lands: f64) {
+    let u = s.on(lands - 1.0, lands);
     if u > 0.0 && u < 1.0 {
-        let to = pat(s);
         let p = (lerp(s.me.0, to.0, u), lerp(s.me.1, to.1, u));
-        let h = MID + 0.6 + 5.0 * bump(u) - 1.6 * u * u;
+        let h = MID + 0.6 + 5.0 * bump(u) - 0.4 * u * u;
         butter(
             fx,
             up(p, h),
@@ -1525,11 +2295,10 @@ fn flashover(fx: &mut Fx, s: &Strike) {
     if u >= 1.0 {
         let age = s.since(lands);
         let squash = 0.3 * ring(age + 0.05, 3.6, 0.5);
-        butter(fx, up(pat(s), 0.3), -0.2, 1.0 + 0.12 * squash, 1.0 - squash);
-        let c = pat(s);
+        butter(fx, up(to, 0.3), -0.2, 1.0 + 0.12 * squash, 1.0 - squash);
         for i in 0..7u64 {
             let u = seg(age, 0.0, 0.42);
-            let p = polar(c, i as f64 * TAU / 7.0, 1.1 + 0.9 * eo(u));
+            let p = polar(to, i as f64 * TAU / 7.0, 1.1 + 0.9 * eo(u));
             if u > 0.0 && u < 1.0 {
                 let mut t = Tool::new(Place::facing(up(p, 0.5 + 1.6 * bump(u)), 0.0));
                 t.dot((0.0, 0.0), 0.17 * (1.0 - 0.6 * u), BUTTER);
@@ -1537,6 +2306,57 @@ fn flashover(fx: &mut Fx, s: &Strike) {
             }
         }
     }
+}
+
+/// The butter on a ball's head, `age` seconds after it landed there: it runs down over the glass in fat drops, and the pat
+/// itself sinks into it.
+fn melts(fx: &mut Fx, s: &Strike, b: &Blow, age: f64) {
+    let left = 1.0 - ei(s.on(3.9, 4.35));
+    if left < 0.05 {
+        return;
+    }
+    let runs = eo(seg(age, 0.05, 1.5 * s.beat));
+    let mut t = Tool::new(Place::facing(up(b.at, MID + 0.35), 0.0).scaled(left, left));
+    let top = |g: f64| -> Vec<P> {
+        (0..=12)
+            .map(|i| polar((0.0, 0.0), PI * (0.14 + 0.72 * f64::from(i) / 12.0), 1.04 - g))
+            .collect()
+    };
+    // its lower edge: a drop hangs from it every so often, each as long as it likes
+    let long = [0.35, 0.95, 0.5, 1.25, 0.62, 0.85, 0.3];
+    let edge = |g: f64| -> Vec<P> {
+        let mut pts = Vec::new();
+        for (i, l) in long.iter().enumerate() {
+            let x = -0.84 + 0.28 * i as f64;
+            let y = 0.42 - 1.15 * l * runs + 0.6 * g;
+            pts.extend([
+                (x - 0.13, 0.36),
+                (x - 0.10 + 0.5 * g, y + 0.1),
+                (x, y),
+                (x + 0.10 - 0.5 * g, y + 0.1),
+            ]);
+        }
+        smooth(&pts, 3)
+    };
+    let mut pts = top(0.0);
+    pts.extend(edge(0.0));
+    t.slab(&pts, BUTTER);
+    t.taper(&[(-0.62, 0.62), (-0.2, 0.82)], 0.07, 0.07, hex(0xfff6c8))
+        .flat();
+    for (i, l) in long.iter().enumerate().skip(1).step_by(2) {
+        let x = -0.84 + 0.28 * i as f64;
+        t.dot((x - 0.03, 0.52 - 1.1 * l * runs), 0.05, hex(0xfff6c8)).flat();
+    }
+    fx.tool(t);
+    let squash = 0.3 * ring(age + 0.05, 3.6, 0.4);
+    let sunk = 0.35 * runs;
+    butter(
+        fx,
+        up((b.at.0, b.at.1 - 0.95 + 0.3 * sunk), MID + 0.6),
+        -0.16 + 0.1 * sin(2.0 * age),
+        (0.8 - 0.2 * sunk) * left.max(0.05),
+        (1.0 - squash) * (1.0 - sunk),
+    );
 }
 
 /// The cook: it clicks its lighter twice, turns the gas up, ducks as it goes off, and tosses the butter.
@@ -1573,7 +2393,7 @@ fn cook(fx: &mut Fx, s: &Strike) {
         );
     }
     let duck = eo(s.on(-0.6, -0.1)) * (1.0 - pop(s.on(0.9, 1.3)));
-    let toss = bump(s.on(1.35, 1.9));
+    let toss = bump(s.on(0.9, 1.4));
     fx.pose(
         s.who,
         Pose {
@@ -1824,10 +2644,25 @@ fn toast(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    let age = s.since(2.5);
+    let age = s.since(LANDS);
+    let on = toasted(s);
     if age > 0.0 {
-        let c = pat(s);
+        // under each ball it runs off, or round the pat on the page
         let melts = seg(age, 0.0, 14.0);
+        for (i, b) in on.iter().enumerate() {
+            let r = 1.5 + 0.7 * eo(seg(age, 0.4, 2.4)) + 0.4 * melts;
+            fx.soak(
+                b.at,
+                r,
+                hex(0xf7cf5a),
+                0.75 * seg(age, 0.3, 0.8),
+                s.seed + 77 + i as u64,
+            );
+        }
+        if !on.is_empty() {
+            return;
+        }
+        let c = pat(s);
         fx.soak(
             c,
             1.35 + 1.0 * eo(age / 3.0) + 0.6 * melts,

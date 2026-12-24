@@ -230,7 +230,7 @@ waiting on the wall), Episodes, Settings.
 
 - **The run** (`model/autopilot.rs` data and house rules, `state/autopilot.rs`): the plan lists the open requests
   (`plan_rows`), the first `usual.count` Fair ones ticked (`first_ticked`); each pair gets an arena not used in the
-  last 5 videos, a Main Event mood not used in the last 3 Main Event videos, the best recommended theme not used in
+  last 5 videos, a mood not used in the last 3 videos with one, the best recommended theme not used in
   7 days and the tempo nearest the theme's (`pick_venue`, `pick_mood`, `pick_theme`, `nearest_bars`), unless set by
   hand or fixed in the rules. Start fixes each pair's whole draft (`new_run_draft`) and finds one pair at a time; a
   pair the health check measured with the same feed skips the balance (`checked_start`). Found puts the pair on the
@@ -1607,6 +1607,52 @@ the same byte for byte. The BASS TRUMPET and the CORNET are other fighters and u
 - **Checked.** `ballfight arenas` on Trumpet v Horn: 33 moments in 17 arenas, none where the effects do not read. Dev fights: `fights/dev/bold_trumpet2.toml` (won v the HORN, all four moves; the last blow on the crown is
   the K.O.) and `bold_trumpet2_loss.toml` (lost v the OBOE).
 
+### The Accordion, reworked (Dec 23, one of the second ten)
+
+Design: `2026-12-23-accordion-rework-design.md`. Five designers, two rounds, all five with the same idea first: **it hugs you into an accordion, and
+then it plays you**. `latest_form("ACCORDION")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the old Accordion (BELLOWS BITE), the same
+byte for byte.
+
+- **What it is:** the magenta ball it always was, and its two halves are two big flat hands on pleated arms, a board of piano keys and a board of
+  buttons. Whoever it hugs is pleated: his colours, his instrument across the pleats, his rim as the two ends. The first clap folds him, the second makes
+  him spring, the third does not let go and plays a tune on him in his own voice.
+- **The engine** is `bf-sim/src/brain/accordion.rs` (the squeeze: six ways to clap, `Kind`; what becomes of him, `Fold`; the budget of holds, `HELD_MOST`)
+  and `brain/accordion/{play,dolls,stairs,big}.rs`; tests in `accordion/tests.rs`. Events: `acc_`, `accb_`, `accc_`, `accd_`, described at the head of each
+  file. `acc_pose` and `acc_foe` come 30 times a second and say where its hands are and how he looks: the picture works from those. `TUNE` scales every
+  damage number, `FRAIL` every hit on it; one die a fight, one a clap.
+- **Who may take whom.** `accordion::busy` is true while a special of its own is under way, and the fighters that pick somebody up ask it (Harp, Alto
+  Clarinet, Bass Oboe, Bass Flute, Contra-alto Clarinet, Glockenspiel, the Tuba's gulp). **A new fighter that carries its enemy off must ask it too**: the test
+  `nobody_takes_it_out_of_the_big_squeeze` fights every opponent in its newest form and fails if somebody does not.
+- **Who draws him.** A folded enemy's own ball gets a `scale` of 0.049 in `state`, too small to be drawn. A look that sets its own ball's scale outright (the
+  Bagpipes' swelling bag, the Contrabass Clarinet's tugboat) must leave it alone under 0.05, or the ball lies over the folds: all 59 opponents were
+  looked at, folded. The tug's rope stays tied to the packet.
+- **The names.** The specials show as PAPER DOLLS (POLKA), DOWNSTAIRS (SQUEEZEBOX) and THE BIG SQUEEZE (FULL BELLOWS) from form 2 on
+  (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/accordion/form2.rs` (who is in front of whom; the look's hooks) and `form2/`: `body.rs` its arms and boards,
+  `foe.rs` its enemy folded (one routine, `px::folded`, along any curve: packet, walk, arch, tune, wheel on the stairs), `fold.rs` a finished picture as a
+  bellows (the whole video, half a VS card), `hug.rs`, `dolls.rs`, `stairs.rs`, `big.rs` the moves, `end.rs` both ends. `accordion/when.rs` has every
+  time that picture and sound share; the beats of the moves are in the engine too: **change them together**.
+- **New hooks**, off by default: `Look::over_title` (something over the finished VS card), `Look::card_yaw` (the way its instrument is turned there).
+- **The ends.** Won: it comes up to the glass and hugs the video: a bar each of hugging, stroking a crease flat, rocking, clapping the video shut and
+  pulling it out as a row of paper dolls of itself, patting us on the back (`when::Bar`). Lost: one groan, two pats, and its limp arms round the winner, who
+  slips up out of them; after a late K.O. (from about 47 s on, where Auto-balance puts it) no pats, the arms at once. If the winner makes a picture of the
+  loser's end itself (`takes_ko`), that one is shown.
+- **The sound** is `form2_sound.rs` and `form2_sound/`: *Korobeiniki* (Russian folk song, 1861, public domain), a line a clap, the fourth line on the enemy
+  in his own voice; a tune stops one note short and the rope is the last note.
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only ACCORDION --dmg 0.45 --seeds 12`: **64% wins, 4% without a K.O., median K.O. 36.5 s**, with the new
+  Trumpet, Flugelhorn, Drums, Contrabass Clarinet and Electric Guitar in. At even settings it never beats the Bass Oboe, Clarinet, Oboe, Snare Drum and
+  Ukulele, and always beats 17 others; no fight with the Viola and only half of those with the Cornet end in a K.O. Auto-balance evens 17 of the 18 pairs
+  tried (Bass Oboe, Clarinet, Contrabass Clarinet, Cornet, Drums, Electric Guitar, Flugelhorn, Flute, Harp, Oboe, Organ, Piano, Snare Drum, Trumpet, Tuba,
+  Ukulele, Viola): 43 to 59% wins, K.O. at 50 s. Not the Bass Flute, which stays at 36%. It holds its enemy for 32% of a fight in the middle, 43% in one of
+  ten.
+- **Checked.** `ballfight arenas` in all 17 arenas, `specials --only ACCORDION`, the lib tests of the four crates, all of bf-sim's and bf-content's other tests, clippy.
+  Red in the cloud (Linux), all in code this rework does not touch: the comparisons with Python that differ in the last bit (rake, sprite, title, organ,
+  `libm_kinds`, `dmath_bits`), and the known `replay::hashes_are_stable`, drill's `the_footfalls_...` and `golden_frames`. Form 1's hashes and frames were compared with the build branch's program: the
+  same. Not run: bf-app's tests. Nobody has listened to it by ear.
+- **Seen, not fixed:** a shot of the reworked PICCOLO that is in the air at the K.O. stays where it is as a white glow until the video is over.
+- **Dev fights:** `fights/dev/accordion_hug.toml` (won, v the Bassoon) and `accordion_hug_lost.toml` (v the Bari Sax, Colosseum).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -1656,21 +1702,346 @@ moth on their own: *Fluegel* is a wing). It has nothing against its enemy: it wa
   2.36 and `FRAIL` 1.6. CLARINET, CONTRABASS, DRUMS, OBOE, ORGAN, SNARE DRUM and TUBA beat it every time; Auto-balance evens the DRUMS (56%) and the VIOLA
   (55%), and brings the reworked UKULELE to 60%. The TURNTABLES (form 1) stay at 75%: they lose to nearly every reworked fighter.
 
+### The Electric Guitar, reworked (Dec 23, second batch of ten): THE ONE WHO NEVER LOOKS BACK
+
+Design: `2026-12-23-electric-rework-design.md` (five designers, three rounds, no pick rounds). It sticks a lightning bolt on its
+enemy like a fuse, turns its back, strolls away and never looks at the explosion. One law runs through every move: **if it looks,
+it goes wrong**. `latest_form("ELECTRIC")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without
+`rework`, is the Electric it always was (the riff of bolts), byte for byte. The lightning, the fuzz pedal, the tapping and the
+smashed guitar are form 1's, grown up, and so are the four names.
+
+- **The moves.** WAIT FOR IT (standard: catch, plant, turn round, 4 beats, then 2, then 1, thunder always on the 1; the third
+  bolt is a dud, and it goes back to look), DISTORTION (a stomp box falls over the enemy and it comes out as a cube that must
+  be rolled over its edges), TAPPING (two bolts are its legs; it walks over the enemy and sits down on it), GUITAR SMASH (low:
+  the lamps out, the glasses off, the ring broken in two from post to post, the six strings pull it together again, and only then
+  the thunder it owed).
+- **The clock** is `bf-core/src/thunder.rs`: when what happens in a move and at both ends, in beats, for the engine, the picture
+  and the sound alike. Change a time there and all three follow.
+- **The engine** is `bf-sim/src/brain/electric.rs` (the bolts, `hold`, `el_pose` 30 times a second) and
+  `brain/electric/{square,stilts,split}.rs`; tests in `electric/tests.rs`. Events `el_*`, each described at the head of its file.
+  `TUNE` scales every damage number, `FRAIL` every hit on it. The small hits never kill: when the enemy has less left than a
+  long thunder takes, the next bolt is the long one.
+- **The picture** is `bf-content/src/fighters/electric/form2/`: `story.rs` reads the events, `scene.rs` is one moment, `man.rs` the
+  glasses, the neck and the cable, `wait.rs`, `square.rs`, `stilts.rs`, `split.rs` one move each, `finale.rs` both ends, `panel.rs` the VS
+  card, `art.rs` the folded lightning, the bursts and the cracks, `ink.rs` the pen, `sprites.txt` the pixel pictures as letters.
+- **The ring opens in the picture only.** `Look::ring_split` moves everything drawn along the way toward the camera by its side
+  of the line from post to post, so the fight itself does not know. `Look::shadow_off` takes away a ball's own shadow (it
+  stands on legs, hangs over the gap). Both answer "no" for every other fighter.
+- **The sound** is `electric/sound/form2.rs` and `things.rs` (what is no note: the box, the switch, the glasses). A thunder is only as
+  loud as what is before it, so the whole band is silent for half a beat before every one. The cube's own notes are fuzzed and
+  clipped as long as it is square. The clap of GUITAR SMASH is laid in `last_bar`, or a `give_way` of the enemy's would swallow it.
+- **It never speaks**, and nothing is written but the move names.
+- **Fights with everything in them:** `fights/dev/bold_electric2.toml` (v CORNET, won) and `bold_electric2_loss.toml` (v OBOE: the glasses
+  land on the winner).
+- **Balance.** `ballfight pairs --only ELECTRIC --dmg 0.45 --seeds 8`: it wins 63%, 4% end without a K.O., K.O. at 38 s,
+  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET, FLUGELHORN, DRUMS and CONTRABASS CLARINET are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
+  every time (and 94% of the fights with the VIOLA end without a K.O. at even settings, 44% with the OBOE); 14 fighters never do.
+  `ballfight balance` evens VIOLA (46%), CLARINET (45%) and the old TRUMPET (58%); OBOE ends at 40% and BASS FLUTE at 61%, a hair outside.
+- **Arenas.** `ballfight arenas` on four fights: no moment fails in any of the 17. A nearly black floor has no light to take away, so
+  there the box's landing place is lit instead of shaded, its dents have a lit lip and the light of GUITAR SMASH hangs in the air (`HAZE`).
+
+### The Contrabass Clarinet, the tugboat (reworked, Dec 23, second batch of ten)
+
+Design: `2026-12-23-contrabass-clarinet-rework-design.md` (THE TUGBOAT; no pick rounds: five designers, two rounds, and
+all five came back with the tug on their own). A small stubborn boat tows something out of a fog behind the far post, and
+every shove that lands hauls it a step nearer. `latest_form("CONTRABASS CLARINET")` is 2, so a new fight in the app gets
+the tug; a fight with `forms = [1, n]`, or without `rework`, is the foghorn it always was, byte for byte.
+
+- **The engine** is `bf-sim/src/brain/cbclar.rs` (its feet, its rudder, what it holds, the hooks) and
+  `brain/cbclar/{shove,mine,kraken,liner}.rs` (TUG LIFE, one bar; OH BUOY; SHIP AHOY; BIGGER BOAT). `TUNE` scales every
+  damage number, `FRAIL` every hit on it. Beats are counted from the fight's first (`zero`); the specials start on the
+  first beat of a bar.
+- **The names.** The specials show as OH BUOY, SHIP AHOY and BIGGER BOAT from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The events** start with `kc_`, `kcm_` (the mine), `kcf_` (the kraken) and `kcs_` (the ship); the design's table says
+  what each carries. Hits: `bomp`, `rope_trip`, `mine_touch`, `mine`, `kraken_slap`, `kraken_slam`, `tink`, `stem`,
+  `anchor`, `bow_wave`.
+- **The picture** is `bf-content/src/fighters/contrabass_clarinet/form2/`: `show.rs` reads the whole fight into what is
+  seen when, `mod.rs` places the tug, the enemy and the shake, `scene.rs` draws in depth order; `tug.rs` (a low-poly
+  solid at any heading), `rope.rs`, `fog.rs`, `water.rs`, `mine.rs`, `kraken.rs`, `ship.rs` and `panel.rs` (the VS card)
+  are the parts, `sheets.rs` draws each on a sheet (`cargo test … sheets -- --ignored`).
+- **The lights keep the secret.** The fog shows lights only, one more a step; steel is seen in BIGGER BOAT, or after a
+  win if BIGGER BOAT never came. After a loss the rope drags the tug away stern first and one white light is left.
+- **The sound** is `sound_form2.rs` and `sound_noises.rs`: *Drunken Sailor* in the fight's key, a line for every shove
+  that lands, the same line again after a miss; *up she rises* is the ship's. Theme that suits it: `sea_shanty`, dorian.
+  Nobody has listened to it yet.
+- **It never speaks**, and nothing is written in the ring: toots, puffs and lights say it.
+- **A shove that was broken off before its touch is owed** on the next free beat (`Shove::touched_nobody`): the UKULELE's
+  wave picks the tug up on the first beat after its toot in every bar, and it landed nothing in half of those fights.
+- **Fights with everything in them:** `fights/dev/contrabass_clarinet_tug.toml` (v VIOLIN: the four moves, a win at
+  46.6 s); with `--seed 108` the same fight is lost.
+- **Balance.** `ballfight pairs --only "CONTRABASS CLARINET" --dmg 0.45 --seeds 12`: it wins 58%, 5% end without a K.O.
+  (VIOLA, SOPRANO SAX and OBOE, which do that with everybody), K.O. at 35 s, at `TUNE` 2.15 and `FRAIL` 1.75. The CLARINET,
+  the SUB-CONTRABASS SAX and the UKULELE beat it every time at even corners. `ballfight balance` evens the UKULELE (48%),
+  CLARINET (51%), CELLO (43%), VIBRAPHONE (52%), BARI SAX (54%), VIOLA (53%) and SOPRANO SAX (54%).
+
+### The Drums, reworked (Dec 23, second batch of ten): THE WIND-UP DRUMMER
+
+Design: `2026-12-23-drums-rework-design.md` (four designers, two rounds and a vote, no pick rounds). The toy monkey with two cymbals and a key in
+its back; you are what is between the cymbals, and hitting it only winds it up. `latest_form("DRUMS")` is 2, so a new fight in the app gets
+the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it always was (the drumhead's rings).
+
+- **The engine** is `bf-sim/src/brain/drumkit.rs` (CLAP TRAP, the key and its four gears, the topple, the hoop, the slow claps; the hooks) and
+  `brain/drumkit/{empty,hat,applause}.rs` (HEAD EMPTY, HAT TRICK, ROUND OF APPLAUSE; tests in `tests.rs`). A gear changes on a bar's first beat only.
+  What a clap makes of the enemy depends on how far off it stood (`Out`: hat, coin, pancake, soap). Whoever is thrown is on a `Leg` and `Ball::carried`.
+- **The names.** The specials show as HEAD EMPTY, HAT TRICK and ROUND OF APPLAUSE from form 2 on (`bf_core::roster::shown_move`); CLAP TRAP
+  has a banner once.
+- **The picture** is `bf-content/src/fighters/drums/windup/`: `show.rs` reads the events into plain facts (all of them are known from the first frame,
+  so ask for the time before you use one), `monkey.rs` draws the toy as a `Pose` says, `act.rs` says which pose, `foe.rs` what the claps make of the enemy,
+  `empty`, `hat`, `applause` the specials, `ends` what comes before the bell and after the K.O., `panel` the VS card. All of it is drawn on
+  `fighters/shared/lay.rs`, the Bass Drum's small pixel canvas, which moved there.
+- **The giant** in ROUND OF APPLAUSE stands behind the ropes, so it is drawn under them, but the grade darkens that part of the picture: what is still to be
+  seen of it after the ropes (`before_all`) is laid on again after the grade.
+- **The times of both ends** are in `drums/when.rs`, for the picture and the sound alike. It does not fly to pieces when it loses (`shatters`), and draws the end of an enemy it
+  beat itself (`takes_ko`): that one is its ride cymbal.
+- **The sound** is `sound/windup.rs`, `sound/windup/` and `sound/toybox.rs` (the toy kit, the key's ratchet, the spring, the clapping crowd).
+- **It never speaks**, nothing is written but the banners, and no sound is a voice.
+- **Fights with everything in them:** `fights/dev/drums_windup.toml` (won, K.O. by the giant's cymbals) and `drums_windup_lost.toml`.
+- **Balance.** `ballfight pairs --only DRUMS --dmg 0.45 --seeds 6`: it wins 61%, 5% end without a K.O., the K.O. at 36 s on average, at `TUNE` 3.05 and `FRAIL` 1.4. ALTO CLARINET, BARI SAX, BASS FLUTE,
+  CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
+  VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
+
+### The Bass Clarinet, reworked (Dec 23, second batch of ten): THE PRIMA BALLERINA
+
+Design: `2026-12-23-bass-clarinet-rework-design.md` (five designers, two rounds, no pick rounds; all five picked it). The most
+famous bass clarinet solo there is answers the celesta in the *Dance of the Sugar Plum Fairy*, and the instrument stands on one
+thin peg like a dancer on the tip of a shoe: so it is a ballerina who takes itself very seriously, and its shoe is as big as its
+enemy. `latest_form("BASS CLARINET")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the Bass Clarinet it always
+was, byte for byte.
+
+- **The engine** is `bf-sim/src/brain/bclar.rs` (POINTE: the hop, the plié, one of three figures, the way back off the ropes)
+  and `brain/bclar/{catch,nut,timber}.rs` (CATCH ME, TOUGH NUT, TIMBER). Two beats from the peg (`bc_tok`) to the shoe
+  (`bc_hit`); then the shoe stays where it is, and the enemy comes back off the ropes and runs into it by itself (`bc_tock`), up
+  to three times. `returns` looks for a way back that ends at the shoe on a half beat; about two kicks in three have one.
+- **The layers.** Every hit that throws its enemy gives the tutu a layer (four at most), and a hard hit on it tears one off. More
+  layers let it whirl round more often before the blow, every turn an early kick on the way (`bc_early`), and from three on the
+  rim shoves (`bc_frill`). A hard hit during the plié flips the whole tutu over its head, and it starts again.
+- **Kept from starting.** A strong beat that somebody spoils is made good on the next weak one, in one beat (`gate`). A due
+  special is waited for two beats and no longer.
+- **It may not hide its enemy.** The tutu is wide and stands in front of whatever is behind it: `covers` keeps it beside or
+  behind its enemy in the picture, in the standard attack and before the kick of TOUGH NUT.
+- **The names.** The specials show as CATCH ME, TOUGH NUT and TIMBER from form 2 on (`bf_core::roster::shown_move`); the
+  roster keeps form 1's. `fight.rs::waits` does not ask form 1's `snip::ready` for it.
+- **The picture** is `bf-content/src/fighters/bass_clarinet/form2/`: `act.rs` is what every move implements, `body.rs` the
+  ballerina, `lay.rs` the drawing board, `toe.rs` the standard attack, `catch.rs` and `sheet.rs` (the enemy with arms, legs and
+  a face of effort), `nut.rs` and `soldier.rs`, `timber.rs` and `fir.rs`, `before.rs` the countdown, `finale.rs` and `drapes.rs`
+  both ends, `panel.rs` the VS card.
+- **The sound** is `sound_form2.rs` and `sound_form2/`: the question is the tune of the Sugar Plum Fairy (1892, no longer
+  protected), a bar an attack; the answer is our own run, 5 4 3 2, and home on the blow. The note its shoe cut off is played by the
+  enemy, in the enemy's own voice, when its face comes back to the shoe (TOCK). `desk.rs` holds the levels: measured in real
+  fights the shoe stands 8 dB over everything else, the last CRACK and the TOCK 10 dB; the silences are silent.
+- **The two ends** (`finale.rs`, whose times the sound reads too): the winner is buried in roses, bursts out of the heap and wears
+  it as its skirt; the loser dies twice, and out of the wreck its leg goes up for an encore as long as there is time
+  (`Lost::encores`). A wreck lies on the floor (`FLOOR`): whoever comes along walks over it.
+- **It never speaks**, and nothing is written but the banners.
+- **Fights with everything in them:** `fights/dev/bass_clarinet_ballerina.toml` (v PICCOLO: three layers, both versions of
+  CATCH ME, all three specials, K.O. by the falling tree) and
+  `bass_clarinet_ballerina_lost.toml` (v FLUTE: all three specials and the longest death in ballet).
+- **Balance.** `ballfight pairs --only "BASS CLARINET" --dmg 0.45 --seeds 12`: it wins 61%, 2% end without a K.O.,
+  K.O. at 35 s, at `TUNE` 1.75 and `FRAIL` 1.7. CLARINET and SUB-CONTRABASS SAX beat it every time, and it beats eleven others
+  every time (ACOUSTIC, BAGPIPES, BASS SAX, CONTRABASSOON, ENGLISH HORN, MARIMBA, MELLOPHONE, PIANO, TIMPANI, TROMBONE,
+  TURNTABLES). The app's
+  Auto-balance evens the four most one-sided pairs that were tried (CLARINET 50%, SUB-CONTRABASS SAX 49%, TROMBONE 46%, TIMPANI 48%).
+- **Folded by the ACCORDION** it has no body of its own (`folded` in `form2.rs`: a ball under 0.05 is the Accordion's to draw), and it unfolds
+  before it kicks, leaps or plants its tree (`accordion::unfold`): its leg needs the room.
+
+### The Marimba, reworked (Dec 23, second batch of ten): NO PEEKING
+
+Design: `2026-12-23-marimba-rework-design.md` (a marimbist, a fight designer, a video director and a pixel artist, two rounds, no pick
+rounds). It is at a piñata party, blindfolded and dizzy, with a mallet as big as itself, and sure that the enemy is the piñata. Every whack
+pops a paper cone out of the enemy until it is the famous star, and the next one bursts it. **Whoever holds the turquoise mallet has the
+turn.** `latest_form("MARIMBA")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the
+Marimba it always was (the mallets off the ropes), byte for byte.
+
+- **The moves.** NO PEEKING (standard, one bar: spin, stagger and two pokes, wind-up, WHACK on the beat; what else it may hit is a corner post,
+  the Dad who films, a rope or the floor), and the specials show as YOUR TURN, GRANDMA'S TURN and EVERYBODY'S TURN from form 2 on
+  (`bf_core::roster::shown_move`). The fourth turn is the Dad's: it is how a won fight ends.
+- **The engine** is `bf-sim/src/brain/marimba.rs` (the state, `hold`, `take` and `release`, `mb_pose` 30 times a second) and
+  `brain/marimba/{bar,your_turn,grandma,everybody}.rs`; tests in `marimba/tests.rs`. Events `mb_*`, `mba_*`, `mbb_*`, `mbc_*`, every number of them in
+  the design's last table. `TUNE` scales every damage number, `FRAIL` every hit on it.
+- **Things to know.** A swing goes on while something only carries the Marimba along (`swept`: a wave, a rug), and ends when it is held or stunned. The
+  first whack of a fight and the one after a miss are aimed at the enemy, not at a guess; the second miss in a row comes round with the back of
+  the mallet. A tell (`tells::publish`) is only given for a whack at a guess, or the enemy's DODGE would stand over a hit.
+- **The picture** is `bf-content/src/fighters/marimba/party.rs` and `party/`: `act.rs` says what a turn may draw (`Act`), `standard`, `your_turn`, `grandma`,
+  `everybody` and `finale` are the turns, `gear` the bandana and the mallet, `cones`, `sweets`, `dad`, `hung` (the little star), `wrecker` (the big one), `heap`, `kids`
+  the things of the party, `card` the VS card, `sprites.rs` and `sheet.rs` the pixel pictures. The little star hangs where the move names come in, so it is
+  pulled up while one is there, and EVERYBODY'S TURN is only named once the Marimba has hit it (`bold_banner_wait`).
+- **Folded by the second form's ACCORDION** (`Scene::folded`) it has no bandana and no eyes to be seen, but as long as it has a turn its mallet sticks out of
+  the folds: without it the whacks came out of nowhere.
+- **The times of both ends** are in `marimba/when.rs`, for the picture and the sound alike.
+- **The sound** is `party_sound.rs` and `party_sound/`: the standard attack plays the Mexican hat dance and leaves out its last note, which is the enemy.
+  The band holds its breath before every blow, and is silent for a beat before Grandma's.
+- **It never speaks**, nothing is written but the move names, and no sound is a voice.
+- **Fights with everything in them:** `fights/dev/bold_marimba2.toml` (v BASSOON: every special lands, won with the enemy on its last point) and
+  `bold_marimba2_loss.toml` (v ORGAN).
+- **Balance.** `TUNE` 2.15 and `FRAIL` 1.45: 64% wins over all 59 opponents at hits x0.45 (16 fights each), 3% without a K.O., the K.O. at 38 s. At
+  x0.45 it never beats the CLARINET, the CONTRA-ALTO CLARINET, the TIMPANI and the UKULELE, and about 19 opponents never beat it. Auto-balance evens the
+  one-sided pairs tried: CLARINET [1.31, 0.44], CONTRA-ALTO CLARINET [0.73, 0.45], PIANO [0.55, 0.78], BASS SAX [0.61, 1.75],
+  TIMPANI [1.27, 0.57], UKULELE [1.96, 0.48] (22% without a K.O.).
+- **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
+
+### The Piano, reworked (Dec 23, second batch of ten): THE NOTE IT DOES NOT DARE TO PLAY
+
+Design: `2026-12-23-piano-rework-design.md` (five designers, fifteen kits, two votes, no pick rounds). A crazy little grand piano wants to play *Für Elise* to its
+end, but the last key, the A, is red and wired to a bundle of dynamite. `latest_form("PIANO")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the
+old Piano (PIANO ROLL), the same byte for byte.
+
+- **What it is:** the piano itself round its ball: the lid is its hair, two candle flames are its eyes, its grin is keys on a lip of red felt, its pedals are its feet, its wax is its health. Its
+  teeth lie as two rows of giant keys along the back ropes; the red key stands behind the top corner. Blue is its own, red is the key's alone.
+- **It moves through the whole ring** (the owner, December 24, about the first version, which only ran up and down its two rows: "It's a little boring having the piano only stick to staying on its keys"). For every tune a row comes
+  off its rope and rolls out as a road (`road.rs`: `Round`, `Over`, `Snake`, `Orbit`, `Eight`; event `pn_road` with every key's place, `pn_rolled` when it goes back); it dances along it, over the enemy's head too (`pn_head`); it leaps across the ring and stamps in the
+  open (`pn_leap`, `pn_stamp`, any of sixteen directions); it struts round its enemy between tunes (`roam`); it walks on the chopsticks as on stilts and hops off (`pnc_off`). In the air its ball is `air`: nothing clashes with it.
+- **The engine** is `bf-sim/src/brain/piano.rs` (what it remembers, how it holds somebody: `take`, `Leg`, `Pin`; when a special's turn is: `due`, `turn_of`) and `brain/piano/`: `tune.rs`
+  WRONG NOTE (its rounds, four stages, six ways not to dare), `road.rs` the road it dances on, `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
+  `pnc_`, `pnj_`, `pnr_`, described at the head of each file. `pn_pose` comes 30 times a second. Everything is counted in the band's beats from the fight's first (`now`). `TUNE` scales
+  every damage number, `FRAIL` every hit on it; one die a tune, one a big blow.
+- **Who may take whom.** It takes nobody who is in the middle of a big move (`moving`), and `piano::special(f, o)` is true while a special of its own is under way: the fighters that pick somebody up
+  ask it. **A new fighter that carries its enemy off must ask it too**: the test `nobody_takes_it_out_of_a_special` fights every opponent in its newest form. In RIGHT NOTE it takes its enemy out of the ring, onto the red
+  key, for three and a half beats (`TAKES_OUT` in `tests/all_pairings.rs`).
+- **The song does not feed its fight** any more: with form 2 the same seed is the same fight in every theme. (`MUSIC_FEEDS_FIGHT` stays true for form 1.)
+- **The names.** The specials show as CHOPSTICKS (SUSTAIN), INSIDE JOB (GLISSANDO) and RIGHT NOTE (88 KEYS) from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key, `road.rs` the road, the piece of keyboard it stamps out of the floor and the red lane of a blow,
+  `hammers.rs`, `sticks.rs`, `grand.rs` the big piano, `boom.rs` the explosion and the keys that rain down, `cat.rs`, `finale.rs` the four endings, `panel.rs` the VS card, `mod.rs` who is in front of whom. All of it is drawn on
+  `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
+- **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
+  (`Data::hush`, `after_grade`); the banner of RIGHT NOTE has the key in its middle (`bold_banner_parted`, `over_ui`).
+- **The six ways not to dare** come in any order after the first (it has not seen the key), none twice before all have been (`State::holes`).
+- **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
+- **In the Main Event** the great cloth with the question hangs where the red key is, so `Look::needs_the_back` has it rolled up seven beats before the ending's A, if the question has hung for three seconds by then, at the latest at `t_reassemble`. The bomb's one white frame
+  is left out there (`PictureCtx::no_white_flash`). The Main Event Remaster does the same with its question, and its ribbon has the red key in its middle too (test
+  `the_pianos_red_key_is_seen_in_the_remaster`).
+- **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
+- **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
+  before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle
+  of a move ends the move (`Data::of`, `BREAKS`).
+- **The sound** is `sound/form2.rs`, `sound/form2/ends.rs` and `sound/noises.rs`: *Für Elise*, *Chopsticks* and *The Entertainer* (all public domain), in the fight's key. The A of the tune is the band's home note, and nobody plays it before
+  the Piano does: the bars it plays in get its chords instead of the theme's (`chords`), the composer's own line rests, and where it does not dare everybody is silent (`Mix::ride`, new in `bf-sound/src/mix.rs`).
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only PIANO --dmg 0.45 --seeds 8`: 58% wins over all 59 opponents, 4% of the fights end without a K.O., median K.O. 40 s, no shut-outs (`TUNE` 3.3, `FRAIL` 1.3). Snare Drum and Sub-contrabass Sax
+  always beat it, 15 fighters never do. Oboe and Viola are the pairs that seldom end at even settings (94% without a K.O.). Auto-balance evens eight of the nine one-sided pairs tried (3,000 fights each): Snare Drum [0.75, 0.57], Sub-contrabass Sax [0.91, 0.69], Clarinet [0.97, 0.55], Contrabass [0.75, 0.55], Oboe [1.19, 1.06], Viola [0.95, 1.17], Glockenspiel [0.47, 0.71] and Sousaphone [0.73, 1.73] (6% without a K.O.); the Bass Drum stays at 61% [0.5, 0.75], 7% without a K.O.
+- **Checked.** `ballfight arenas`, 14 moments of the road, the leap, the stamp, the stilts, a step on the head, INSIDE JOB and RIGHT NOTE: none that fails to read in any of the 17 arenas or in any mood of the Main Event. `ballfight check` on the dev fight: its `levels` line fails, because the band is
+  silent on purpose where it does not dare; the loop is even since its hands tremble into it (`last_bar`).
+- **Dev fights:** `fights/dev/bold_piano2.toml` (v the ELECTRIC GUITAR's second form: every move, won by the bomb with 64 of its 1000 health left) and `bold_piano2_lost.toml` (v the HARP: RIGHT NOTE goes off early and it loses all the same).
+
+### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
+
+Design: `2026-12-23-ophicleide-rework-design.md` (five designers, three rounds, no pick rounds). "Ophicleide" is Greek for snake with keys and form 1
+was a serpent already, so it stays a snake and plays every famous part a snake ever had. The glass ball hangs on the end of its tail: it is its rattle.
+`latest_form("OPHICLEIDE")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the KEYED SERPENT it always
+was, byte for byte.
+
+- **The moves.** WHIPLASH (standard, one bar: it slides to your flank, rattles, bites, a hump runs down its keys, and it cracks you like a whip; close
+  up it winds round you and you leave as a spinning top; a miss ends flat in the ropes, which fire it back; from 8 keys on it can crack twice, into the
+  near ropes and then to the other side), FORBIDDEN FRUIT (LV2: the apple tree; you bite, the cloud comes for the snake,
+  and it points at you), SNAKE (LV3: the ring is the computer game of 5 x 5 squares, and you are the last one),
+  BAD HAIR DAY (low: it was one of Medusa's hairs all along). Every crack that lands adds one of its keys, 4 to 11: it is longer and reaches further.
+  Once a fight each: it grows out of its skin, and it plays dead.
+- **The engine** is `bf-sim/src/brain/ophi.rs` (its feet, who holds whom, the hooks) and `brain/ophi/{whip,fruit,board,hair,once}.rs`; tests in
+  `ophi/tests.rs` and `bf-sim/tests/ophicleide_fights.rs`. The enemy is taken in one place (`take`) and put down in one (`put_down`); one that cannot be
+  taken is bitten all the same. Events `op_*`, `opa_*`, `opb_*`, `opc_*`: the table is in the design's section 8. The body is in nobody's way except on
+  the board of SNAKE, where it is a wall.
+- **The names.** The specials show as FORBIDDEN FRUIT, SNAKE and BAD HAIR DAY from form 2 on (`bf_core::roster::shown_move`), in the places of SHED SKIN,
+  CONSTRICT and THE SERPENT; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/ophicleide/form2/`: `show.rs` reads the events, `actor.rs` works the snake out once for the whole fight
+  (`spine.rs` how it lies, `head.rs` its five views and its face, `body.rs` the tube and the keys), `fruit.rs`, `board.rs` + `game.rs`, `medusa.rs` + `gorgon.rs` the
+  specials, `props.rs` what they are played with, `ends.rs` both ends, `poster.rs` its half of the VS card, `canvas.rs` the pen. It is worked out in the pixels of
+  the usual, still ring and moved with the ring afterwards.
+- **Behind the ring.** Medusa stands between the arena and the ring, with hooks that were there already: `Look::behind_ring` draws her, `Look::away` says how much
+  of the arena's light goes meanwhile (both are the Ukulele's), and `Look::shadeless` takes the ball's own shadow away while it hangs in the air (the Harp's).
+- **An enemy close behind its own ball** is bitten from the side (`CLOSE` in `actor.rs`), or the ball would hide the snake's head.
+- **An enemy in front of the tree** stands on the snake's face: `clear` in `fruit.rs` keeps the head above it. Folded up by the ACCORDION (its ball's `scale` under 0.6)
+  the snake is not drawn, but on its tree and on its board.
+- **SNAKE's board** is a bright green because of the every-arena check: a dark one cannot be seen on a black canvas.
+- **The times of both ends** are in `ophicleide/ending.rs`, for the picture and the sound alike.
+- **The sound** is `sound_form2.rs` and `sound_form2/{horn,moves,noises,quiet}.rs`: the *Dies irae* (Berlioz wrote it for this very horn) through the whole fight,
+  Grieg's *Mountain King* a note a square, Haydn's surprise for the bolt. `quiet.rs` is where the band is out: "nothing" in the design means nothing.
+- **It never speaks**, and nothing is written but the banners.
+- **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, two doubles, K.O. by BAD HAIR DAY) and `ophicleide_snake_lost.toml` (v VIOLIN:
+  misses, the statue, and it plays dead once too often).
+- **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 59%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
+  CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; nine never do. Auto-balance evens the ten hardest pairs: CLARINET 52% (0.65 and
+  0.38), FLUTE 49%, VIOLIN 52%, CONTRABASS 46%, VIOLA 51%, PIANO 54%, TENOR SAX 52%, MELLOPHONE 54%, TURNTABLES 52% (0.83 and 1.52); the EUPHONIUM stays at
+  34% the first time (0.56 and 0.47) and is even when it is balanced again from there (55%, 0.59 and 0.45).
+- **The TURNTABLES** (form 1) only hurt who slides into the ropes when the floor jerks, and this snake is heavy: it won 99% whatever the handicap. So a jerk
+  of the floor moves it in full and half as much again (`SLIDES`, instead of `POISE`).
+- **Arenas.** `ballfight arenas` on two fights: no moment fails in any of the 17.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
-Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (design
+Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink; Main Event Remaster since Dec 24 (design
 `2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
 (`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
-`picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
-classic_boxing). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
-purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
+`picture.venue_mood` the mood of an arena that has some (`venue_moods(venue)`: purple, red_hot, ice_blue, black_gold and
+classic_boxing in both, winter_gala only in the Main Event, emerald only in the remaster). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+purple; the Match-up screen's "Arena" row (with "Mood" while an arena with moods is chosen) changes it. Code:
 `bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
-`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer), `venue_main.rs` (the Main Event's
-board text, cold sparks, streamers); hooks in `ring/{mod,arena,canvas,state,frame}.rs` run only when the file
-names an arena. The Main Event never shows the app's name: its LED boards scroll the two fighters' names. The
-Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
-next run of the app's screen tests on the PC.
+`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer); hooks in
+`ring/{mod,arena,canvas,state,frame}.rs` run only when the file names an arena. The Main Event has a hall and a show of
+its own since Dec 23, the remaster since Dec 24 (next two sections).
+
+## The Main Event: "The entrance" (Dec 23)
+
+Aedan's pick ME5 of six refinements of the old Main Event (design `2026-12-23-main-event-entrance-design.md`, plan
+`...-plan.md`; idea page https://claude.ai/artifact/FtnMZv18JJogi1ARi9L2Rf). Half the hall belongs to each fighter: an
+entrance with a ramp, banners, ring sides and a crowd in the fighter's colours and **the cloth of its own card pattern**.
+Six moods, each with its own sign frames, canvas print, clothes, fountains and lamps. Old fights in the Main Event get
+the new look too. The original arena and the other eleven venues are untouched, byte for byte.
+
+- **Code:** `bf-picture/src/ring/entrance/`. `mood.rs` (every colour and choice of a mood), `cloth.rs` (cloth cut from the
+  card's panels), `hall.rs` (the still hall, the crowd, the boards of those who asked), `gates.rs` (entrances and sign frames),
+  `people.rs` + `people/` (the crowd's pictures, baked by `studio/tools/entrance_people/bake.py`), `signs.rs` (the health
+  signs and the specials' cloths), `front.rs` (what stands before the signs), `show.rs` (fountains, weather, confetti,
+  the great cloths), `words.rs` (count, FIGHT!, K.O.), `walk.rs` (the card, the walk in, the way back), `under.rs`
+  (comment, WHO WINS?, CALLED IT). `Entrance` in `mod.rs` holds it all; `PictureCtx::entrance` is `None` elsewhere.
+- **The card** is the Main Event's own (no shatter): it folds up into the two entrances and the balls roll down the ramps
+  into the ring. `title/` still lays it out (names, balls, plates, opening) and the looks' `title_*` hooks all work in it;
+  `ball_picture` draws a ball with all it wears and with its stickers. `ring::main_event_cover` is the desk's preview.
+- **Health** is on two signs over the entrances (y 96 to 164), drawn on the finished picture so no dimming reaches them.
+  They hang at the back of the hall: what a fighter or an effect puts there passes **before** them. `front.rs` notes
+  which pixels the looks' hooks have painted (it compares the picture before and after them, and knows a dimmed, tinted or
+  grey hall from a thing), and lays these back over the signs. A look whose `canvas_overlay` paints the *hall* (the Bass
+  Flute's umbrellas over the crowd) says so with `Look::paints_hall`. Damage numbers keep below the signs (`NUMBER_ROOM`).
+- **The halves' light** follows the health on screen only (`Now::power`), never the result; no half is under .5.
+- **The card's cut** runs along another line than the classic divider: a look that works on the card itself (`Look::over_title`,
+  the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
+  thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- **What hangs before the signs the whole fight long hides the health.** Such a thing goes behind them
+  (`Look::before_signs`, the Contrabass Clarinet's fog bank) or between them (x 164 to 196, the Contrabassoon's chain).
+- **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
+- Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
+  on every thread, the names' room on the signs, the desk's preview).
+- **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
+  now, `matchup` and `shell` above all): look at them and make them anew.
+
+## The Main Event Remaster (Dec 24)
+
+Aedan's second pick, ME1 of the same page: the old Main Event drawn anew in its own layout, as an arena beside "The
+entrance" (`picture.venue = "remaster"`, shown as Main Event Remaster; design `2026-12-24-main-event-remaster-design.md`, plan
+`...-plan.md`). The same camera, diamond ring, round bowl and round boards; a crowd of the fighters' two sides seen from
+the front above and from behind below; the health on a scoreboard under the ring. Six moods: canvas print, lamps, ropes'
+hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, not only its colours.
+
+- **Code:** `bf-picture/src/ring/remaster/`. `mood.rs` (every choice of a mood), `hall.rs` (the still hall and the `Kit`
+  of colours and cloths the rest is made from), `boards.rs`, `crowd.rs`, `air.rs` (lamps, fountains, what falls),
+  `score.rs` (the scoreboard), `letters.rs` (the enamel letters and the lamp letters), `panel.rs` (comment, WHO WINS?,
+  plates, CALLED IT), `words.rs` (the specials' ribbons, count, FIGHT!, K.O., winner, question), `card.rs`. `Remaster` in
+  `mod.rs` holds it all. `ring/still.rs` is what it shares with The entrance (still camera, shake, stirs, laughs), and
+  `PictureCtx::own_hall`, `own_banners` say that an arena draws those things itself.
+- **The card** is its own too: names slam in with the title hits, the VS lands last, and the card bursts like glass while the
+  balls leap from it into their corners; at the end its halves slide together again. `title/burst.rs` has the times
+  (`Burst`); `card.rs` draws. A ball stands before the names, what it wears or rides behind them.
+- **The scoreboard** (y 442 to 501) is drawn on the finished picture, so no dimming reaches it, and lies clear of the apps'
+  buttons. The looks' HUD hooks work in it through `ui::hud::HudPlan` (`block`: the names are lamp letters,
+  `NameFace::Block`). `ring::score_holds` says whether a name and a special have room; a new fighter's must.
+- **Moods in the app:** use `draft::mood_in(venue, mood)`: the mood that arena is drawn in, `None` for one without moods. A
+  mood of the other arena falls back to Purple. `draft::VENUES_SHOWN` puts it beside the Main Event in the lists;
+  `VENUES` keeps it last. The autopilot's Mood rule counts the last three videos of both arenas.
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- Tests: `cargo test --release -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
+- **At the next install on Windows** the stored UI pictures with the arena list, the Mood row or the autopilot's rules change:
+  look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 
@@ -1826,26 +2197,53 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `checks/mod.rs`. What both games' jobs share is in `job.rs` (`in_new_folder`, `sound_beside`, `Making`).
   - `bf-cli`: every command reads the file's `game` (below; the helpers `bar_setup`, `bar_match` and `boxing_only`
     are in `main.rs`).
-  - `bf-app`: the recipe's Mode row, Balls a side under Fighters and the Page row (Cover, Mix and the page preview)
-    in place of Show (`screens/recipe.rs`; `Draft.game` and `Draft.bar`, saved only when not boxing's defaults;
-    `engine/convert.rs` writes the fight file). The desk's engine fights each game's own fight: `Fought`
-    (`engine/balance.rs`: the balance, measuring, the request health, the finder) and `Seeded` (`engine/search.rs`:
-    the search and the finder); `engine/takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make a Bar Fight's
-    preview, card frames and page preview, render and line-up card. The story tags (`model/story.rs`, `tags_for`:
-    boxing's four, and Bar Fight's four beside them), the turn strip in place of the lead ribbon
-    (`widgets/turn_strip.rs`: the fight cards, the review tiles, the timeline's Story lane), the request health in
-    the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
-    (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
-    autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
+  - `bf-app`: "The app in this mode", below.
+- **The app in this mode** (Dec 24). Everything boxing has, for the second game; one desk, one autopilot, one list of videos.
+  - **The recipe** (`screens/recipe.rs`): Mode, the first row, turns the pair to the other game; Fighters has Balls a side;
+    Page stands in Show's place (Cover, Note heads, the page before the first turn, damage numbers, frame rate).
+    `Draft.game` and `Draft.bar` are saved only when not boxing's defaults; `engine/convert.rs` writes the fight file. A
+    pair the game has no moves for is said once, in the fights panel, with "Make it Boxing"
+    (`ViewModel::pair_has_no_moves`).
+  - **Nothing is lost** (`state/kept.rs`): each game of a pair keeps its balance, fights, stars, pick, captions and stopped
+    search, and so does each of the last four pages; "Undo" in the fights panel brings the last page that had fights back. A
+    new search setting goes on `Kept`'s one struct (`Found`), or it is lost on a Mode flip.
+  - **Where a page comes from** (`ViewModel::start_bar`): a rematch has the first video's balls and page, a new pair those in
+    Settings ("Bar Fight"). The desk and the autopilot ask the same function, so a video made at night is the one the desk
+    would make (`a_nights_bar_fight_is_the_desks`).
+  - **Health is of a page.** A check counts only for the balls, cover and note heads it was made with (`HealthRow::is_of`);
+    for any other page the desk says "Not measured for this page yet".
+  - **The autopilot** (`MakeAs`): "Make them as: As asked, Boxing, Bar Fight" sets every row, a row's own switch that one;
+    it starts on Boxing (Aedan's pick) until he saves another with "Save as my usual run", and the run that starts by itself
+    uses the saved one. A Bar Fight's row in the run plan has "3 a side" and "Cover 50%" where boxing has arena and mood.
+  - **Fights** are told by their turns (`model/story.rs`, `widgets/turn_strip.rs`): the strip stands on the cards, the
+    review wall and the Story lane, and a block says its turn in words. `TurnMark.pops` are balls that are out;
+    `TurnMark.glasses` are glasses that broke with the ball still in (one or two a side), which the words, the highlights
+    and a card's pictures count apart. Tags name what is rare among the pair's own fits.
+  - **Numbers are read, never typed:** the K.O. window of either game from `model/shortlist.rs` `ko_window`, move names from
+    the kits through `wording::move_name`, a pair's names through `wording::pair`. A retuned fighter needs nothing here.
+  - The engine's side: `Fought` (`engine/balance.rs`: balance, measuring, health, the finder) and `Seeded`
+    (`engine/search.rs`: the search and the finder); `takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make its preview,
+    card frames, render and line-up card.
+  - **Speed.** `bf_story`'s search hands out blocks of up to 32 seeds and wakes one worker a block; what it finds does not
+    depend on the workers (`a_bar_fights_search_is_one_match_after_another`). It has **not been measured on Aedan's PC**. To
+    do, once: `ballfight search studio/fights/bar/trumpet_vs_tuba.toml --stop 5000 --workers 1`, then with 4, 12 and 23, and
+    `ballfight balance` of the same file; write the five numbers here. Aim: with 23 at least 8 times one worker's speed.
 - **The look** (Dec 23; plan `docs/studio/2026-12-23-bar-fight-better-plan.md`, which replaced the desk of Dec 18). The page
   lies on the counter of a soda bar at closing time, seen from straight above: bottles behind it, neon along its edge, one
-  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`).
-  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, and what it
-  loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`). Nobody speaks, no hands, nothing alcoholic.
+  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`). It
+  is a sheet torn out of a book, each half washed in its side's colour, so every match looks another (`lit.rs`).
+  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, a gauge at the
+  mat's foot says the same at a glance, and what it loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`).
+  Nobody speaks, no hands, nothing alcoholic.
   - **Each fighter has a show** (guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its own file in
     `bf-shows/src/fighters/`, with the verbs of `page/strike/`. A show gets the turn as it was played and can change nothing
     about it. An attack left at `Act::OLD` is drawn by its form (`shots.rs`, `specials.rs`). The benches: `show NAME` for a
     show, `film NAME NAME` for moments of a whole match as its video has them (`--at 44:48:0.25`, `--strip`, `--told`).
+  - **An ordinary attack ends in three ways,** so a fighter that shoots it eight times in a video is not seen doing one
+    thing eight times. Which one comes is `Match::nth` (`bf-barfight/src/read.rs`) by threes, for the show, its wind-up
+    (`cues/winds.rs`, the table `AGAIN`) and its notes (`bf-content/src/composer2/strikes/`) alike. What each of the 200
+    attacks shows is said in a line in `docs/studio/bar-fight/attacks.csv` (`note`) and `specials.csv` (`what_it_does`):
+    read them before a new attack is drawn, no two fighters have the same one.
   - **The screen** (`cards.rs` has every time): the video opens on the fight bill, which the music plays and tears away in
     its first bar, and ends on the next fight's empty one, so it loops (`bill.rs`). Over the page: the board with both
     sides' HP and the turns (`rail.rs`), the slip with a special's name and NEXT (`slip.rs`), the ring (`ring.rs`), the
@@ -1862,8 +2260,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   - **The frame budget:** in release and on one thread, a Bar Fight frame costs at most 2.0 times Boxing's mean frame on
     average and 3.0 times at its slowest, on the sample and on the same fight at cover 1.0 with 4 a side. Check it
     after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
-    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 22 the sample
-    cost 1.51 times Boxing's mean on average and 1.77 at its slowest, cover 1.0 with 4 a side 1.52 and 1.87.
+    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 24 the sample
+    cost 1.41 times Boxing's mean on average and 2.58 at its slowest, cover 1.0 with 4 a side 1.36 and 2.61.
   - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored` draws the
     sample at five moments. Any other frame: `film` above, or `ballfight frame <fight file> --t <seconds> --up --out <file>`.
   - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next (the last pop may have 18). The quick tests draw the closest

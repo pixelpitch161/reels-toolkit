@@ -190,9 +190,150 @@ pub struct HudSide<'a> {
     /// The name's colour, and the bar's frame's.
     pub col: [u8; 3],
     pub ink: [u8; 3],
+    /// The colour a tall letter has at its foot.
+    pub foot: [u8; 3],
+    /// The letters the name is written in.
+    pub face: NameFace,
+    /// The bar as this arena draws it, for one that has its own.
+    pub strip: Option<&'a Rgb8>,
+}
+
+/// The letters a fighter's name has on the HUD.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NameFace {
+    /// The series' 5 x 7 letters.
+    #[default]
+    Small,
+    /// The tall ones on the Main Event's signs, twelve pixels high.
+    Tall,
+    /// The small ones drawn out to that height, for a name that has no room in the tall ones.
+    Narrow,
+    /// The block letters on the scoreboard of the remastered Main Event, so many steps narrower than the widest.
+    Block(u8),
+}
+
+impl NameFace {
+    /// The letters for `name` on a sign with `room` pixels for it.
+    pub fn of(name: &str, room: i32) -> NameFace {
+        if NameFace::Tall.width(name) <= room {
+            NameFace::Tall
+        } else {
+            NameFace::Narrow
+        }
+    }
+
+    /// How far the letter after `ch` stands from it.
+    pub fn step(self, ch: char) -> i32 {
+        match self {
+            NameFace::Small => ADV,
+            NameFace::Block(n) => crate::ring::block_size(n, ch).1,
+            _ => crate::ring::name_step(self, ch),
+        }
+    }
+
+    /// How wide `ch` is, and how high every letter.
+    pub fn size(self, ch: char) -> (i32, i32) {
+        match self {
+            NameFace::Small => (ADV - 1, 7),
+            NameFace::Block(n) => (crate::ring::block_size(n, ch).0, crate::ring::BLOCK_H),
+            _ => (crate::ring::name_letter_w(self, ch), 12),
+        }
+    }
+
+    pub fn width(self, name: &str) -> i32 {
+        let Some(last) = name.chars().last() else { return 0 };
+        name.chars().map(|c| self.step(c)).sum::<i32>() - self.step(last) + self.size(last).0
+    }
+
+    /// Draws the letter `ch` with its upper left corner at `at`.
+    /// A tall one goes over into `foot`.
+    pub fn letter(self, img: &mut Rgb8, ch: char, at: (i32, i32), col: [u8; 3], foot: [u8; 3]) {
+        match self {
+            NameFace::Small => {
+                let m = font::text_mask(&ch.to_string(), 1);
+                font::stamp(img, &m, at.0, at.1, col, Some(font::OUTLINE), true, 1.0);
+            }
+            NameFace::Block(n) => crate::ring::block_letter(img, n, ch, at, col),
+            _ => crate::ring::name_letter(img, self, ch, at, [col, foot, [6, 4, 12]]),
+        }
+    }
+}
+
+/// For each letter of `s`, from where to where its word reaches, when a letter takes `step` pixels. (A space belongs to the
+/// word before it.)
+pub(crate) fn words(s: &str, step: &dyn Fn(char) -> i32) -> Vec<(i32, i32)> {
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    let mut x = 0;
+    for part in s.split_inclusive(' ') {
+        let w: i32 = part.trim_end().chars().map(step).sum();
+        out.extend(part.chars().map(|_| (x, x + w)));
+        x += part.chars().map(step).sum::<i32>();
+    }
+    out
+}
+
+/// Where the names and the health bars of a fight stand, for a look that takes something off them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HudPlan {
+    /// As [`Hud::bars`].
+    pub bars: [PxBox; 2],
+    /// The top row of the names. A name starts at its bar's outer end.
+    pub name_y: i32,
+    /// How much room a name has in tall letters, where the arena has these.
+    pub tall: Option<i32>,
+    /// The same where it has block letters.
+    pub block: Option<i32>,
+}
+
+impl Default for HudPlan {
+    /// The HUD at the bottom of the picture.
+    fn default() -> Self {
+        let bars = fight_bars();
+        HudPlan {
+            bars,
+            name_y: bars[0].2 - ROW - 3,
+            tall: None,
+            block: None,
+        }
+    }
+}
+
+impl HudPlan {
+    /// The letters `name` is written in.
+    pub fn face(&self, name: &str) -> NameFace {
+        match (self.block, self.tall) {
+            (Some(room), _) => crate::ring::block_face(name, room),
+            (_, Some(room)) => NameFace::of(name, room),
+            _ => NameFace::Small,
+        }
+    }
+
+    /// How many pixels lower than told here the bars stand at the picture's column `x`.
+    pub fn lean(&self, x: i32) -> i32 {
+        self.tall.map_or(0, |_| crate::ring::sign_lean(x))
+    }
+
+    /// The same for each letter of fighter `side`'s name: a word stays level.
+    pub fn lows(&self, side: usize, name: &str) -> Vec<i32> {
+        let face = self.face(name);
+        let bar = self.bars[side];
+        let x0 = if side == 0 { bar.0 } else { bar.1 - face.width(name) };
+        words(name, &|c| face.step(c))
+            .into_iter()
+            .map(|(a, b)| self.lean(x0 + (a + b) / 2))
+            .collect()
+    }
 }
 
 impl HudSide<'_> {
+    /// How many pixels lower than `bar` says the bar stands at the picture's column `x`.
+    pub fn lean(&self, x: i32) -> i32 {
+        match self.face {
+            NameFace::Small | NameFace::Block(_) => 0,
+            _ => crate::ring::sign_lean(x),
+        }
+    }
+
     /// Where a name of `n` letters starts: at the bar's outer end.
     pub fn name_x(&self, n: usize) -> i32 {
         if self.side == 0 {
@@ -204,7 +345,19 @@ impl HudSide<'_> {
 
     /// Draws the bar as the HUD does.
     pub fn draw_bar(&self, img: &mut Rgb8) {
-        bar(img, self.f, self.side, self.bar, self.ink);
+        let Some(strip) = self.strip else {
+            bar(img, self.f, self.side, self.bar, self.ink);
+            return;
+        };
+        for x in 0..strip.w {
+            let px = self.bar.0 + x as i32;
+            for y in 0..strip.h {
+                let py = self.bar.2 + y as i32 + self.lean(px);
+                if (0..img.w as i32).contains(&px) && (0..img.h as i32).contains(&py) {
+                    img.px_mut(px as usize, py as usize).copy_from_slice(strip.px(x, y));
+                }
+            }
+        }
     }
 }
 
@@ -640,6 +793,9 @@ pub fn fight_hud_with(
             y: y0,
             col: tcol,
             ink,
+            foot: tcol,
+            face: NameFace::Small,
+            strip: None,
         };
         let hp = if own(img, HudPart::Bar, &at) {
             py_max(0.0, py_min(f.hp_max, f.hp))

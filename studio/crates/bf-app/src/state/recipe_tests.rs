@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::tests::*;
 use super::*;
+use bf_core::fightfile::{BarSettings, Game};
+
 use crate::model::desk::RightPanel;
 use crate::model::draft::ShowChoices;
 use crate::model::history::{FightDetails, VideoFacts};
@@ -30,6 +32,7 @@ fn uploaded_flute_tuba(s: &mut AppState, theme: &str, venue: &str, made: u64) {
         id,
         VideoFacts {
             game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: venue.to_string(),
             mood: None,
             folder: None,
@@ -97,6 +100,79 @@ fn a_rematch_keeps_the_last_arena_and_theme() {
     s.dispatch(pick(1, "TROMBONE"));
     assert_eq!(s.vm.draft.show, None);
     assert_eq!(s.vm.last_time(), None);
+}
+
+/// Settings' "Bar Fight": what a new Bar Fight starts with, whichever way it is started (the Mode row, a request, another
+/// pair, the day's first roster). The fight on the desk keeps its page, and a rematch takes the first video's.
+#[test]
+fn a_new_bar_fight_starts_as_settings_say() {
+    let mut s = desk();
+    let bar = |s: &AppState| (s.vm.draft.game, s.vm.draft.bar);
+    let mine = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        mix: 0.9,
+    };
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, BarSettings::DEFAULT));
+    // out of range and off the steps: kept in range, on a twentieth, and saved once
+    let fx = s.dispatch(Action::SetBarStart(BarSettings {
+        balls: 9,
+        cover: 0.2501,
+        mix: 7.0,
+    }));
+    let saved = |fx: &[Effect]| fx.iter().filter(|f| matches!(f, Effect::SaveSettings(_))).count();
+    let fitted = BarSettings {
+        balls: 4,
+        cover: 0.25,
+        mix: 1.0,
+    };
+    assert_eq!((s.vm.settings.bar, saved(&fx)), (fitted, 1), "{fx:?}");
+    assert_eq!(saved(&s.dispatch(Action::SetBarStart(fitted))), 0, "nothing changed");
+    s.dispatch(Action::SetBarStart(mine));
+    assert_eq!(
+        bar(&s),
+        (Game::BarFight, BarSettings::DEFAULT),
+        "the desk keeps its own"
+    );
+
+    // another pair
+    s.dispatch(pick(1, "TUBA"));
+    assert_eq!(bar(&s), (Game::BarFight, mine));
+    // a request
+    let mut s = desk();
+    s.dispatch(Action::SetBarStart(mine));
+    let row = (s.vm.requests.rows.iter()).position(|r| r.fight == "Flute vs Tuba");
+    let row = row.expect("the sample list asks for Flute vs Tuba");
+    s.dispatch(Action::StartRequestIn(row, Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, mine));
+    // the Mode row, after the first roster and after Settings changed under a boxing pair
+    let mut s = AppState::new(tests::settings(), crate::model::queue::Queue::new(), Vec::new(), 8).0;
+    s.vm.settings.bar = mine;
+    s.apply(Event::Roster(sample::roster()));
+    let later = BarSettings { balls: 1, ..mine };
+    s.dispatch(Action::SetBarStart(later));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, later));
+
+    // a rematch: the first video's page, by the Mode row too
+    let mut s = desk();
+    s.dispatch(Action::SetBarStart(mine));
+    let first = BarSettings {
+        balls: 4,
+        cover: 0.95,
+        mix: 0.1,
+    };
+    let theme = s.vm.draft.theme.clone();
+    uploaded_flute_tuba(&mut s, &theme, "main_event", 3);
+    let row = s.vm.history.fights.last_mut().expect("the row");
+    row.details.as_mut().expect("its details").game = Game::BarFight;
+    let video = row.video.as_mut().expect("its video");
+    (video.game, video.page) = (Game::BarFight, Some(first));
+    s.dispatch(pick(1, "TUBA"));
+    assert_eq!(s.vm.draft.game, Game::Boxing);
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, first));
 }
 
 #[test]
@@ -569,4 +645,63 @@ fn the_balance_row_reads_its_numbers_in_the_drafts_game() {
         reason(&s),
         "No test fight has every ball shoot and both sides fire their LV2 and LV3."
     );
+}
+
+/// A health check speaks of the desk's Bar Fight only when it was made with its balls a side on its page: for any other
+/// the pair is not measured yet, and the desk can say that it knows the pair from elsewhere. In both orders of the two.
+#[test]
+fn a_check_of_another_page_is_not_this_ones() {
+    use crate::model::health::{Health, HealthRow, page_words};
+    use bf_core::fightfile::{BarSettings, Game};
+    let mut s = ready();
+    let pair = s.vm.draft.fighters.clone();
+    let [a, b] = pair.clone();
+    s.vm.draft.game = Game::BarFight;
+    s.vm.balance.stats = None;
+    s.vm.balance.running = None;
+    let here = s.vm.draft.bar;
+    let row = |pair: [String; 2], bar: BarSettings| HealthRow {
+        pair,
+        game: Game::BarFight,
+        version: s.vm.health.version.clone(),
+        handicap: [1.0, 1.0],
+        stats: crate::model::balance::BalanceStats {
+            win_share: 0.44,
+            ..sample::stats()
+        },
+        failed: None,
+        checked: 100,
+        fed: format!("{}, 34 bars", page_words(bar)),
+        dive: None,
+        shares: Vec::new(),
+    };
+    let elsewhere = [
+        BarSettings { balls: 1, ..here },
+        BarSettings { cover: 0.95, ..here },
+        BarSettings { mix: 0.1, ..here },
+    ];
+    let (rows, flipped): (Vec<_>, Vec<_>) = (elsewhere.iter())
+        .map(|&bar| (row(pair.clone(), bar), row([b.clone(), a.clone()], bar)))
+        .unzip();
+    let (own, own_flipped) = (row(pair.clone(), here), row([b.clone(), a.clone()], here));
+    assert!(!s.vm.measured_elsewhere(), "nothing is known of the pair");
+    for other in rows.into_iter().chain(flipped) {
+        s.vm.health.book = Default::default();
+        s.vm.health.book.put(other.clone());
+        assert_eq!(s.vm.pair_health(), Health::Unchecked, "{}", other.fed);
+        assert!(s.vm.measured_elsewhere(), "{}", other.fed);
+        // boxing has no page, and knows nothing of a Bar Fight's check
+        s.vm.draft.game = Game::Boxing;
+        assert!(!s.vm.measured_elsewhere());
+        s.vm.draft.game = Game::BarFight;
+    }
+    for (row, left_share) in [(own, 0.44), (own_flipped, 0.56)] {
+        s.vm.health.book = Default::default();
+        s.vm.health.book.put(row);
+        let Health::Fair { left_share: share } = s.vm.pair_health() else {
+            panic!("this page's check counts: {:?}", s.vm.pair_health());
+        };
+        assert!((share - left_share).abs() < 1e-9, "{share}");
+        assert!(!s.vm.measured_elsewhere());
+    }
 }

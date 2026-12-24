@@ -6,8 +6,10 @@
 //! the request's fields push `SetRequestBy`, `SetRequestComment`, `SetRequestPick` and `SetRequestCount`. Nothing is
 //! kept beyond egui's widget memory.
 
+use bf_core::fightfile::Game;
 use egui::{Align, Label, Layout, RichText, Ui, vec2};
 
+use crate::model::bar;
 use crate::model::draft::{Draft, nearest_bars, played_bars, tempo_of};
 use crate::model::roster::{Roster, Section};
 use crate::state::{Action, ViewModel};
@@ -121,8 +123,9 @@ pub(crate) fn request_count(ui: &mut Ui, draft: &Draft, width: f32, out: &mut Ve
 /// The recipe's Music row's tempo, on two lines. The first: "Tempo" in a column `label_w` wide, the slider over the
 /// theme's `bars` range in whole bars (as wide as the line allows, at most 220) and the value field in bpm. The
 /// second, under the slider: the note "{bars} bars fit in 61 seconds", or, when the recommended bar count `suggested`
-/// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). Items keep the
-/// caller's item spacing between them.
+/// differs from the draft's, the flat button "Use {bpm} bpm" that sets it ([`use_tempo_label`]). In a Bar Fight the note
+/// says what the tempo does to the match ("134 bpm: 17 turns, the K.O. on turn 15.") and takes the whole line, for it is
+/// longer than the slider. Items keep the caller's item spacing between them.
 ///
 /// The slider and the note show the bars the game is played at (`Draft::game_bars`: a Bar Fight's 25 is its 26). An
 /// arrow key or a screen reader's step that lands on a count played as the one shown goes one further, so the
@@ -173,7 +176,9 @@ pub(crate) fn tempo_controls(
     });
     ui.allocate_ui_with_layout(vec2(full, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        ui.add_space(label_w + gap);
+        if suggested.is_some() || draft.game == Game::Boxing {
+            ui.add_space(label_w + gap);
+        }
         match suggested {
             Some(bars) => {
                 let label = use_tempo_label(tempo_of(draft, bars));
@@ -182,7 +187,10 @@ pub(crate) fn tempo_controls(
                 }
             }
             None => {
-                let note = format!("{played} bars fit in 61 seconds");
+                let note = match draft.game {
+                    Game::Boxing | Game::StageDive => format!("{played} bars fit in 61 seconds"),
+                    Game::BarFight => bar::tempo_line(draft.tempo_bpm()),
+                };
                 let w = ui.available_width();
                 cell(ui, w, CONTROL_H, RichText::new(note).font(small()).color(MUTED));
             }

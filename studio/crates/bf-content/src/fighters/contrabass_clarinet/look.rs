@@ -14,17 +14,22 @@ use bf_core::py::py_min;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{FrameCtx, Look};
+use bf_picture::look::{DefaultLook, FrameCtx, Look, Payload, Phase};
 use bf_picture::raster::Frame;
+use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::title::layout::Layout;
 
+use super::form2::{self, Second};
 use super::state::{Horn, horns};
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
 
+/// Its key in the roster.
+const NAME: &str = "CONTRABASS CLARINET";
 /// The silver of the body.
 const SILVER: V3 = [214.0, 216.0, 226.0];
 /// The gold of the key pads.
@@ -94,6 +99,10 @@ pub struct ContraLook {
     beams: Vec<Beam>,
     /// How long a SHIP'S HORN shaft holds (`abilities.low.hold`).
     hold: f64,
+    /// The form it fights in, for the VS card.
+    form: i64,
+    /// The tugboat, if this fight is fought in the second form: then it draws everything.
+    second: Option<Second>,
 }
 
 impl ContraLook {
@@ -201,6 +210,10 @@ impl ContraLook {
 }
 
 impl Look for ContraLook {
+    fn form(&mut self, form: i64) {
+        self.form = form;
+    }
+
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("key", 6), ("bell", 1)]
             .iter()
@@ -209,15 +222,104 @@ impl Look for ContraLook {
     }
 
     fn spark_big(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &[
+                "bomp",
+                "rope_trip",
+                "mine",
+                "kraken_slap",
+                "kraken_slam",
+                "stem",
+                "anchor",
+            ];
+        }
         &["wall"]
     }
 
     fn spark_flash(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["mine", "kraken_slam", "anchor"];
+        }
         &["wall", "beam"]
     }
 
     fn flash_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["mine", "kraken_slam", "anchor"];
+        }
         &["wall", "beam"]
+    }
+
+    fn fringe_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["mine", "anchor"];
+        }
+        &["wave", "shockwave"]
+    }
+
+    // ------------------------------------------------------------ the second form's
+
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(s) = &self.second {
+            s.state(p, kk, st, t, phase);
+        }
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.second {
+            Some(s) => s.shake(e),
+            None => DefaultLook.shake(p, e),
+        }
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.second
+            .as_ref()
+            .and_then(|s| s.rope(e))
+            .or_else(|| DefaultLook.rope(p, e))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        self.second.as_ref().map_or_else(Vec::new, |s| s.before_rings(p, f))
+    }
+
+    fn shadeless(&self, _p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        self.second.as_ref().is_some_and(|s| s.shadeless(kk, st))
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.second.as_ref().map_or_else(Vec::new, |s| s.items(p, f))
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(s) = &self.second {
+            s.draw(p, f, fr, payload);
+        }
+    }
+
+    fn before_signs(&self, _p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        self.second.as_ref().map(|s| s.before_signs(f))
+    }
+
+    fn bold_banners_more(&self, _p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        self.second.as_ref().map_or_else(Vec::new, Second::banner)
+    }
+
+    fn bold_banner_wait(&self, _p: &PictureCtx, name: &str) -> f64 {
+        self.second.as_ref().map_or(0.0, |s| s.waits(name))
+    }
+
+    /// From the second form on the VS card's ball sits in the tug, on its own sea.
+    fn title_own_panel(&self) -> bool {
+        self.form >= 2
+    }
+
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        (self.form >= 2).then(|| form2::deco(side, card))
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        (self.form >= 2).then(|| form2::worn(side, r))
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -231,6 +333,10 @@ impl Look for ContraLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
         self.nums = bold::Nums::of(cfg);
+        // (EUPHONIUM copies a look for its own ball: no tug under that)
+        self.second = (p.bold && p.rec.names[k] == NAME && p.rec.form(k) >= 2)
+            .then(|| Second::read(p, k))
+            .flatten();
         self.horns = horns(&p.rec.events, k);
         self.hold = cfg.low.get("hold").unwrap_or(0.3);
         let num = |e: &Event, i: usize| -> Option<f64> { (e.fields.len() > i - 2).then(|| e.f(i)) };
@@ -252,7 +358,7 @@ impl Look for ContraLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
@@ -264,7 +370,7 @@ impl Look for ContraLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -275,10 +381,16 @@ impl Look for ContraLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if self.second.is_some() {
+            return Some(by_damage);
+        }
         Self::bold_hit(e, by_damage)
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if let Some(s) = &self.second {
+            return s.over(p, f, arr);
+        }
         if p.bold {
             return self.bold_over_ring(p, f, arr);
         }
@@ -349,6 +461,9 @@ impl Look for ContraLook {
 
     /// Bands of sea fog across the panel and the rings of a foghorn round its corner.
     fn title_pattern(&self, base: &mut RgbF) {
+        if self.form >= 2 {
+            return form2::wall(base);
+        }
         let (w, h) = (base.w, base.h);
         let cx = if self.k == 0 { w as f64 * 0.12 } else { w as f64 * 0.88 };
         let cy = if self.k == 0 { h as f64 * 0.12 } else { h as f64 * 0.88 };

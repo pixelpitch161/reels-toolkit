@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use bf_core::fightfile::{FightFile, Game};
+use bf_core::fightfile::{BarSettings, FightFile, Game};
 use serde::{Deserialize, Serialize};
 
 use crate::model::draft::{DiveDraft, Kind, is_default, match_words};
@@ -55,6 +55,10 @@ pub struct VideoFacts {
     /// The game it was made in; left out of a boxing video's facts.
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
+    /// A Bar Fight's page (balls a side, cover, note heads); none for a boxing video and for one made before it was
+    /// kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<BarSettings>,
     /// The arena (a `picture.venue` word).
     pub venue: String,
     /// The Main Event's mood; none in the other arenas.
@@ -192,6 +196,22 @@ impl FightRecord {
             (None, Some(video)) => video.game,
             (None, None) => Game::Boxing,
         }
+    }
+
+    /// A Bar Fight's page: its newest video's, and the game's own start for a video made before it was kept. None for
+    /// boxing.
+    pub fn page(&self) -> Option<BarSettings> {
+        (self.game() == Game::BarFight).then(|| {
+            self.video
+                .as_ref()
+                .and_then(|video| video.page)
+                .unwrap_or(BarSettings::DEFAULT)
+        })
+    }
+
+    /// How many of each fighter it had: a Bar Fight's balls a side, and one in boxing.
+    pub fn balls(&self) -> usize {
+        self.page().map_or(1, |page| usize::from(page.balls))
     }
 
     /// Whether this row is the fight `fighters` with `seed` and `details` (made again): the same fighters on the
@@ -447,6 +467,7 @@ mod tests {
     fn facts(venue: &str, mood: Option<&str>) -> VideoFacts {
         VideoFacts {
             game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: venue.to_string(),
             mood: mood.map(str::to_string),
             folder: Some(std::path::PathBuf::from("Videos").join("Flute vs Tuba 3")),

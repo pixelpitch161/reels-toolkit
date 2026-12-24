@@ -2,7 +2,8 @@
 //! special's slip ([`draw`]) and NEXT ([`next`]).
 //!
 //! - **The special's slip**: a torn strip in its side's ink with the shooter's ball, LV2, LV3 or LOW on a dark tag, and
-//!   the special's name. It shoots out from under the rail on its side as the special is fired, sways a little, swells
+//!   the special's name. It shoots out from under the rail on its side as the special is fired (a beat later where
+//!   something that an earlier turn left goes off then: that has the page first), sways a little, swells
 //!   on the one, and is torn off a beat after it. Where it would hide the shooter or the ball aimed at it does all that at
 //!   the foot of the fight's room; and where it would hide a ball its blows land on it is torn off before the first of them:
 //!   its name has been read by then, and the blow is what everybody waits for.
@@ -15,7 +16,7 @@ use bf_core::dmath;
 
 use super::BarPicture;
 use super::balls::drawn_r;
-use super::camera::to_screen;
+use super::camera::{gone_off, to_screen};
 use super::hud::{UNDER_RAIL, note};
 use super::lit::vnoise;
 use super::paint::{self, Glass, INK, Ink, Layer, Letters, MAT, Stand, face, fat, mix, over};
@@ -53,20 +54,21 @@ const HIDES: f64 = 2.0;
 /// NEXT's size; how far under its ball's mat it stands; on which of its turn's beats it comes, and how long it takes to
 /// be stamped, in seconds.
 const NEXT: (i32, i32) = (56, 22);
-const NEXT_OFF: f64 = 9.0;
+const NEXT_OFF: f64 = 7.0;
 const NEXT_ON: f64 = 6.0;
 const STAMPED: f64 = 0.10;
 /// How far its arrow stands out of it, with its ink.
 const ARROW: f64 = 8.0;
 
 /// A special's slip: its side, its tag, its name's lines with the size of their letters, how far it hangs from its place
-/// under the rail, and when it is torn off.
+/// under the rail, when it comes, and when it is torn off.
 struct Slip {
     side: Side,
     tag: &'static str,
     lines: Vec<String>,
     size: u32,
     off: (i32, i32),
+    comes: f64,
     torn: f64,
 }
 
@@ -88,6 +90,7 @@ impl Slip {
             lines,
             size,
             off: (0, 0),
+            comes: turn.t_aim,
             torn: f64::INFINITY,
         })
     }
@@ -137,7 +140,10 @@ impl Slip {
         let foot = (across, FOOT - self.high() - TOP);
         // (the widest reach under the phone's buttons there)
         let fits = self.wide().2 <= SAFE_BUTTONS.0 - SAFE.0;
-        let aims = |off| self.hides(pic, off, (turn.t_aim + OUT, turn.t_one), |t| before(turn, t));
+        if !gone_off(turn).is_empty() {
+            self.comes += beat;
+        }
+        let aims = |off| self.hides(pic, off, (self.comes + OUT, turn.t_one), |t| before(turn, t));
         let blows = |off| {
             self.hides(pic, off, (turn.t_one, turn.t_one + TORN.0 * beat), |t| {
                 struck(turn, t, beat)
@@ -187,7 +193,8 @@ impl Slip {
         let hidden = |t: f64| {
             let view = pic.camera(t);
             let far = |ball: usize| {
-                let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+                let (x, y) = pic.scene.lives.place(ball, t);
+                let (x, y) = to_screen(view, x, y);
                 drawn_r(view.2) - dmath::hypot(x - x.clamp(x0, x1), y - y.clamp(y0, y1))
             };
             about(t).into_iter().map(far).fold(0.0, f64::max)
@@ -320,7 +327,7 @@ fn showing(pic: &BarPicture, t: f64) -> Option<(&Turn, Slip)> {
     let turn = m.turns.iter().find(|turn| turn.t_aim <= t && t < gone(turn))?;
     let slip = Slip::of(turn).filter(|_| m.t_ko.is_none_or(|ko| t < ko + 2.0 * beat))?;
     let slip = slip.hung(pic, turn);
-    (t < slip.torn + TORN.1).then_some((turn, slip))
+    (slip.comes <= t && t < slip.torn + TORN.1).then_some((turn, slip))
 }
 
 /// The box the slip that shows at `t` hangs in, with its ink: no number of a blow stands there.
@@ -344,7 +351,7 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
         f64::from(TOP) + f64::from(slip.high()) / 2.0,
     );
     let place = (f64::from(slip.off.0), f64::from(slip.off.1));
-    let (u, off) = (t - turn.t_aim, t - slip.torn);
+    let (u, off) = (t - slip.comes, t - slip.torn);
     if off >= 0.0 {
         // torn off: it drops and tumbles out at its side
         let v = off / TORN.1;
@@ -385,13 +392,13 @@ fn after(m: &Match, t: f64) -> Option<(usize, f64)> {
     Some((ball, m.turns[k].t_aim + NEXT_ON * m.clock.bar / 4.0))
 }
 
-/// Where NEXT's middle stands for the ball `ball`, the camera looking through `view`, and whether it stands under it:
-/// it does, but where that is too low.
-fn next_at(m: &Match, ball: usize, view: (f64, f64, f64)) -> ((f64, f64), bool) {
-    let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
+/// Where NEXT's middle stands for a ball at the page point `ball`, the camera looking through `view`, and whether it stands
+/// under it: it does, but where that is too low.
+fn next_at(ball: (f64, f64), view: (f64, f64, f64)) -> ((f64, f64), bool) {
+    let (x, y) = to_screen(view, ball.0, ball.1);
     let mat = MAT * drawn_r(view.2);
     let half = (f64::from(NEXT.0) / 2.0, f64::from(NEXT.1) / 2.0);
-    let under = y + mat + NEXT_OFF + half.1;
+    let under = y + mat + super::mat::foot(drawn_r(view.2)) + NEXT_OFF + half.1;
     let (cy, up) = if under + half.1 + 2.0 <= f64::from(SAFE.3) {
         (under, true)
     } else {
@@ -411,7 +418,7 @@ fn next_at(m: &Match, ball: usize, view: (f64, f64, f64)) -> ((f64, f64), bool) 
 /// no number of a blow at `t` that lasts until then stands there.
 pub(super) fn next_hangs(pic: &BarPicture, t: f64, until: f64) -> Option<[f64; 4]> {
     let (ball, _) = after(&pic.m, t).filter(|&(_, from)| from < until)?;
-    let ((cx, cy), up) = next_at(&pic.m, ball, pic.camera(t));
+    let ((cx, cy), up) = next_at(pic.scene.lives.place(ball, t), pic.camera(t));
     let (w, h) = (f64::from(NEXT.0) / 2.0 + 2.0, f64::from(NEXT.1) / 2.0 + 2.0);
     let (over, under) = if up { (ARROW, 0.0) } else { (0.0, ARROW) };
     Some([cx - w, cy - h - over, cx + w, cy + h + under])
@@ -425,10 +432,10 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
         return;
     };
     let u = t - from;
-    let ((cx, cy), up) = next_at(m, ball, view);
-    let ball = &m.balls[ball];
-    let ink = Ink::of(pic.art.colors)[ball.side.index()];
-    let (x, _) = to_screen(view, ball.x, ball.y);
+    let at = pic.scene.lives.place(ball, t);
+    let ((cx, cy), up) = next_at(at, view);
+    let ink = Ink::of(pic.art.colors)[m.balls[ball].side.index()];
+    let (x, _) = to_screen(view, at.0, at.1);
     let grow = 1.0 + 0.7 * (1.0 - u / STAMPED).max(0.0);
     let (w, h) = NEXT;
     let slip = paint::grown(&paint::slab(w as usize, h as usize, &[1]), grow);
@@ -491,6 +498,7 @@ mod tests {
                 lines,
                 size,
                 off: (0, 0),
+                comes: 0.0,
                 torn: 0.0,
             };
             assert!(size >= 2 && slip.lines.len() <= 2, "{name}");

@@ -45,12 +45,12 @@ pub struct Mood {
 /// camera half as near and are half as long here.
 pub const MOOD: Mood = Mood {
     tag: "last call",
-    amb: [0.165, 0.125, 0.30],
+    amb: [0.24, 0.19, 0.40],
     key: [0.70, 0.615, 0.375],
     key_off: [-25.0, -40.0, 310.0],
     pool: (66.0, 228.0),
     shade: 0.22,
-    spill: 0.16,
+    spill: 0.22,
     side_k: [0.40, 0.42],
     side_r: 150.0,
     side_h: 45.0,

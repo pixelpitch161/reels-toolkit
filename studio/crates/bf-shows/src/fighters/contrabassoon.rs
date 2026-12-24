@@ -3,13 +3,16 @@
 //! big as itself, and the same rubber duck, which turns up wherever there is water and is never in a hurry.
 //!
 //! - Ordinary, Lefty loosey (straight, plain hit): the wrench clamps the enemy like a nut; creak, creak, it comes up on
-//!   its thread; a glint, as on anything that is as good as new; and the water main under it blows it into the air. What
-//!   comes after changes: the duck comes up, or the wrench gets a leak of its own, or the duck rides on the ball.
+//!   its thread; a glint, as on anything that is as good as new; and then, by turns: the water main under it blows it into
+//!   the air, the duck too, which lands on its head; or a manhole beside it opens, which nobody had touched, and the
+//!   alligator that lives down there has it between its teeth (it had swallowed the duck); or it was wound up too far, and
+//!   wrench and enemy take off as a helicopter.
 //! - LV2, FISHBOWL (freeze): silver pipe lays itself over the page, elbow by elbow, up to a giant tap over the enemy.
 //!   Drip, drip, nothing, and then all of it. A goldfish plops in: the ball is its bowl till it has missed its turn, and
 //!   the duck sits on top and watches it.
-//! - LV3, THERE’S YOUR PROBLEM (2 shots): a folded pipe falls round the enemy, bang, bang, bang. The wrench putts it in
-//!   at one end, it goes round the bends as a bulge, and sticks. The pipe swells. Out comes: the duck. Then the enemy.
+//! - LV3, THERE’S YOUR PROBLEM (2 shots): a folded pipe falls round the enemy, bang, bang, bang: silver bends, and glass
+//!   between them. The wrench putts it in at one end, one sees it run, round and back and round, and stick behind the duck
+//!   that looks out at the other end. The pipe swells. Out comes: the duck. Then the enemy.
 //! - LOW, ROYAL FLUSH (every ball): it pulls a chain, and the enemy's half of the page is a toilet. Round and round they
 //!   go and down the drain, glug, glug, till only the duck is left; and then they fall out of the sky.
 
@@ -313,9 +316,11 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let d = s.dir();
+    let kind = s.nth % 3;
     let struck = s.blows.first();
     let c = struck.map_or(touch, |b| b.at);
     let domed = shot.on == On::Dome;
+    let (flies, high_up, whirls) = rotor(s, d);
     // what stands over the pipe: on a dome the jaws are open wider
     let wide = if domed { 1.0 } else { 0.0 };
     let grip = grips(s, c, way, d);
@@ -327,6 +332,7 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     let to_go = ((grip + PI / 2.0) * d).rem_euclid(TAU) + TAU;
     let fly = s.on(-3.0, -2.0);
     let (at, h, roll, open);
+    let mut size = 0.86 * (1.0 - s.on(1.0, 1.2));
     let home = (s.me.0 + 2.9 * d, s.me.1 - 2.2);
     if s.b < -2.0 {
         let clack = |b: f64| 1.0 - bump(s.on(b - 0.18, b + 0.1));
@@ -342,24 +348,25 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         h = MID + 0.4;
         open = wide + (0.8 - wide) * (1.0 - eo(s.on(-2.0, -1.93))) + 0.55 * off_it;
     } else {
-        // the main kicks it off, over and over, and out of the picture
         let from = grip - d * 2.0 * CREAK;
-        let start = polar(c, from + PI, 0.55);
-        let flown = eo(s.on(0.0, 1.2));
-        let mut high = 2.4 * bump(s.on(0.0, 1.2));
-        let mut turn = from + d * 1.62 * PI * flown;
-        if tag(s) == 1 {
-            // or it falls where the page is free; that is the next leak, and out it goes
-            let out = s.on(1.75, 2.9);
-            at = polar(along(start, lies(c, way, d), flown), way + PI + 0.9 * d, 11.0 * ei(out));
-            high += 4.0 * eo(out);
-            turn += d * 8.0 * out;
+        if kind == 2 {
+            // round and round it goes, up, and away without the ball
+            let lost = ei(s.on(LETS_GO, 2.6));
+            at = (c.0 + flies.0 - 9.0 * d * lost, c.1 + flies.1 - 7.0 * lost);
+            h = MID + 0.6 + high_up + 4.0 * lost;
+            roll = from + d * whirls;
+            open = wide + 0.5 * eo(s.on(LETS_GO, LETS_GO + 0.1));
+            size = lerp(0.86, 0.68, eo(s.on(0.0, 0.7))) * (1.0 - s.on(2.5, 2.6));
         } else {
-            at = along(start, polar(c, way + PI - 0.3 * d, 15.0), flown);
+            // it is kicked off, over and over, and out of the picture
+            let start = polar(c, from + PI, 0.55);
+            let flown = eo(s.on(0.0, 1.2));
+            let out = if kind == 1 { 1.0 } else { -0.3 };
+            at = along(start, polar(c, way + PI + out * d, 15.0), flown);
+            h = MID + 0.4 + 2.4 * bump(s.on(0.0, 1.2));
+            roll = from + d * 1.62 * PI * flown;
+            open = 0.6 + 0.2 * ring(s.since(1.2), 4.0, 0.4);
         }
-        h = MID + 0.4 + high;
-        roll = turn;
-        open = 0.6 + 0.2 * ring(s.since(1.2), 4.0, 0.4);
     }
     let shudder = if s.b > -1.5 && s.b < -0.74 {
         0.035 * sin(90.0 * s.t)
@@ -370,7 +377,10 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     let there = pop(s.on(-1.94, -1.7)) * (1.0 - ei(s.on(3.4, 3.85)));
     let gone = s.age > 0.0;
     if gone {
-        main_pipe(fx, c, there, 1.0);
+        main_pipe(fx, c, there, if kind == 0 { 1.0 } else { 0.35 });
+    }
+    if kind == 1 {
+        manhole(fx, s, c);
     }
     let hush = 1.0 - eo(s.on(-0.6, -0.5));
     for i in 0..5u64 {
@@ -418,62 +428,431 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         way: roll,
         side: d,
         open,
-        k: 0.86
-            * (1.0
-                - if tag(s) == 1 {
-                    ei(s.on(3.5, 3.85))
-                } else {
-                    s.on(1.0, 1.2)
-                }),
+        k: size,
     }
     .draw(fx);
+    if kind == 2 && gone {
+        blades(fx, s, up(at, h), roll, d, size);
+    }
     if (-3.7..-1.8).contains(&s.b) {
         let near = s.since(-2.0);
         bite(fx, c, near, grip);
     }
     // the glint: as good as new
-    if s.age < 0.0 {
+    if s.age < 0.0 && kind != 1 {
         glint(fx, off(c, grip - d * 2.0 * CREAK, 1.7, -1.6 * d), 2.0, s.since(-0.6));
     }
-    // the ball turns with it, and up it comes on its thread; then it rides on the water
-    let rides = s.on(0.0, 0.3) * (1.0 - ei(s.on(1.1, 1.5)));
+    // the ball turns with it, and up it comes on its thread
+    let turned_by = (-d * turned).to_degrees();
+    let clank = bump(s.on(-2.0, -1.7));
     if let Some(b) = struck.filter(|b| !(b.popped && b.landed())) {
-        let lands = ring(s.since(1.5), 3.0, 0.45);
-        let clank = bump(s.on(-2.0, -1.7));
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (
-                    shudder + 0.2 * rides * sin(11.0 * s.t),
-                    0.16 * rides * sin(13.0 * s.t + 1.0),
-                ),
-                lift: 0.5 * turned + 4.2 * eo(s.on(0.0, 0.4)) * rides + 0.4 * rides * sin(9.0 * s.t),
-                roll: (-d * turned).to_degrees() + if gone { 560.0 * d * eo(s.on(0.0, 1.7)) } else { 0.0 },
-                squash: -0.16 * clank - 0.24 * lands,
-                way: if gone { PI / 2.0 } else { way },
-                ..Pose::REST
-            },
-        );
+        let on_it = Pose {
+            off: (shudder, 0.0),
+            lift: 0.5 * turned,
+            roll: turned_by,
+            squash: -0.16 * clank,
+            way,
+            ..Pose::REST
+        };
+        let pose = match kind {
+            _ if !gone => on_it,
+            0 => {
+                // and then it rides on the water
+                let rides = s.on(0.0, 0.3) * (1.0 - ei(s.on(1.1, 1.5)));
+                Pose {
+                    off: (0.2 * rides * sin(11.0 * s.t), 0.16 * rides * sin(13.0 * s.t + 1.0)),
+                    lift: 4.2 * eo(s.on(0.0, 0.4)) * rides + 0.4 * rides * sin(9.0 * s.t),
+                    roll: turned_by + 560.0 * d * eo(s.on(0.0, 1.7)),
+                    squash: -0.24 * ring(s.since(1.5), 3.0, 0.45),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                }
+            }
+            1 => chewed(s, d, turned_by),
+            _ => {
+                // it is what the helicopter is about; and hangs there a moment longer than that does
+                let lands = s.since(DOWN);
+                Pose {
+                    off: flies,
+                    lift: high_up,
+                    roll: turned_by + (d * whirls.min(TAU * WINDS * 0.86)).to_degrees(),
+                    squash: -0.3 * fade(lands, 0.14) + 0.14 * bump(s.on(LETS_GO + 0.05, DOWN)),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                }
+            }
+        };
+        fx.pose(b.ball, pose);
     }
-    // POP
-    let spent = 1.0 - eio(s.on(1.05, 1.6));
-    if s.age >= 0.0 {
-        fx.crown(
-            up(c, LOW - 0.1),
-            3.7,
-            0.16 + 0.84 * seg(s.now, 0.0, 0.85),
-            WATER,
-            s.seed,
-        );
-        if s.age > 0.05 {
-            fountain(fx, c, 2.7 * spent * eo(s.on(0.1, 0.5)), s.t, s.seed);
+    if s.age < 0.0 {
+        if kind == 1 {
+            gator(fx, s, c, domed, false);
         }
-        fx.splash(up(c, MID), None, s.age, 0.9, 12, 9.0, WATER, s.seed);
-        fx.splash(up(c, LOW), None, s.since(1.5), 0.6, 9, 5.0, WATER, s.seed + 7);
-        let dry = 1.0 - s.on(2.6, 4.2);
-        fx.soak(c, 2.9 * eo(s.on(0.1, 0.9)), hex(0x8ec6dd), 0.75 * dry, s.seed);
+        return;
     }
-    after(fx, s, c, at);
+    match kind {
+        0 => {
+            // POP
+            let spent = 1.0 - eio(s.on(1.05, 1.6));
+            fx.crown(
+                up(c, LOW - 0.1),
+                3.7,
+                0.16 + 0.84 * seg(s.now, 0.0, 0.85),
+                WATER,
+                s.seed,
+            );
+            if s.age > 0.05 {
+                fountain(fx, c, 2.7 * spent * eo(s.on(0.1, 0.5)), s.t, s.seed);
+            }
+            fx.splash(up(c, MID), None, s.age, 0.9, 12, 9.0, WATER, s.seed);
+            fx.splash(up(c, LOW), None, s.since(1.5), 0.6, 9, 5.0, WATER, s.seed + 7);
+            let dry = 1.0 - s.on(2.6, 4.2);
+            fx.soak(c, 2.9 * eo(s.on(0.1, 0.9)), hex(0x8ec6dd), 0.75 * dry, s.seed);
+            comes_down_last(fx, s, c);
+        }
+        1 => alligator(fx, s, c, domed, struck.is_none_or(|b| b.popped)),
+        _ => {
+            // the wind of it: dust in rings, and whatever lay about
+            for i in 0..3 {
+                fx.dust(
+                    c,
+                    4.6,
+                    seg(s.b, 0.1 + 0.42 * f64::from(i), 0.9 + 0.42 * f64::from(i)),
+                    s.seed + i as u64,
+                );
+            }
+            fx.scraps(up(c, LOW), s.age, 1.1, 14, 7.0, hex(0xfff1cf), s.seed);
+            fx.dust(c, 2.6, s.on(DOWN, DOWN + 0.7), s.seed + 5);
+        }
+    }
+}
+
+// ---- Lefty loosey, the third time: a helicopter
+
+/// How many times round it goes, when it lets go of the ball, and when that is down again.
+const WINDS: f64 = 7.0;
+const LETS_GO: f64 = 1.3;
+const DOWN: f64 = 1.85;
+
+/// Where wrench and ball are as they fly: how far from their place, how high, and how far the wrench has gone round.
+fn rotor(s: &Strike, d: f64) -> (P, f64, f64) {
+    let up_ = eo(s.on(0.05, 0.8)) * (1.0 - ei(s.on(LETS_GO + 0.12, DOWN)));
+    // (a round over the bare page on its owner's side, and back over its mat)
+    let u = eio(s.on(0.1, DOWN));
+    let round = TAU * u;
+    let at = (-d * 1.9 * (1.0 - cos(round)), 1.5 * sin(round) - 0.7 * bump(u));
+    (at, 6.0 * up_, TAU * WINDS * s.on(0.0, 2.2).sqrt() * eo(s.on(0.0, 0.5)))
+}
+
+/// What one sees of the wrench where it has just been: two more handles, thinner and thinner, and the air it cuts.
+fn blades(fx: &mut Fx, s: &Strike, at: P3, way: f64, d: f64, k: f64) {
+    let fast = eo(s.on(0.02, 0.2)) * (1.0 - s.on(2.3, 2.6));
+    if fast < 0.05 || k < 0.05 {
+        return;
+    }
+    let grows = 1.0 + 0.09 * (at.2 - MID);
+    for (i, a) in [(1.0, 0.62), (2.0, 0.34)] {
+        let mut t = Tool::new(Place::facing((at.0, at.1, at.2 - 0.1 * i), way - d * 0.62 * i).scaled(k, k));
+        t.taper(&[(-2.2, 0.3), (-4.4, 0.2), (-6.7, 0.1)], 0.5, 0.42, RED)
+            .glass(a * fast);
+        fx.tool(t);
+    }
+    for (r, w, long) in [(6.0, 0.24, 1.9), (4.2, 0.16, 1.3)] {
+        for turn in [0.0, PI] {
+            let from = way + PI + turn;
+            let (a0, a1) = (from - d * long, from - d * 0.12);
+            fx.arc3(at, r * k * grows, a0.min(a1), a0.max(a1), w, FOAM, 0.95 * fast);
+        }
+    }
+}
+
+// ---- Lefty loosey, the second time: what lives down there
+
+const GATOR: Col = hex(0x62c83a);
+const GATOR_LO: Col = hex(0x2f8a3c);
+const BELLY: Col = hex(0xeef0a4);
+const GUMS: Col = hex(0xd8344a);
+
+/// How far its jaws are open with a ball between them, radians each; when it chews, spits it out, and goes home.
+const HOLDS: f64 = 0.33;
+const CHEWS: [f64; 2] = [0.5, 1.0];
+const SPITS: f64 = 1.5;
+const GOES: f64 = 2.35;
+
+/// Where the manhole is: beside the ball at `c`, on its owner's side, where nobody stands.
+fn lair(s: &Strike, c: P) -> P {
+    let d = s.dir();
+    let mut best = (f64::MIN, c);
+    for (i, y) in [2.0, 1.2, 2.8, -1.6].into_iter().enumerate() {
+        let p = (c.0 - 4.1 * d, c.1 + y);
+        let near = (s.foes.iter().chain(&s.mates))
+            .map(|b| dist(b.at, p))
+            .fold(2.6, f64::min);
+        let edge = (p.1 - 1.5).min(s.page.1 - 1.5 - p.1).min(0.0);
+        let good = near + 3.0 * edge - 0.2 * i as f64;
+        if good > best.0 {
+            best = (good, p);
+        }
+    }
+    best.1
+}
+
+/// The manhole beside the ball at `c`: its lid jumps at every creak, and somebody looks out; then it is blown off, and comes back
+/// when that somebody has gone home, with the duck on it.
+fn manhole(fx: &mut Fx, s: &Strike, c: P) {
+    let p = lair(s, c);
+    let d = s.dir();
+    let k = pop(s.on(-2.4, -2.1)) * (1.0 - ei(s.on(3.4, 3.8)));
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(LOW - 0.35));
+    t.dot(p, 1.62 * k, STEEL).metal();
+    t.dot(p, 1.34 * k, hex(0x1c1026)).flat();
+    let jumps: f64 = [-1.5, -1.0].iter().map(|&b| bump(s.on(b - 0.02, b + 0.42))).sum();
+    if s.b < -0.3 {
+        // who is there?
+        for x in [-0.45, 0.45] {
+            let q = (p.0 + x * k, p.1 + 0.62 * k);
+            t.dot(q, 0.34 * k * jumps.min(1.0), hex(0xfff06a)).flat();
+            t.dot((q.0 + 0.08 * d, q.1), 0.15 * k * jumps.min(1.0), INK).flat();
+        }
+    }
+    fx.tool(t);
+    let off_ = s.on(-0.42, 0.5);
+    let back = s.on(2.75, 3.0);
+    if off_ >= 1.0 && back <= 0.0 {
+        return;
+    }
+    let (at, h, turn, flat) = if back > 0.0 {
+        ((p.0, p.1), LOW + 3.0 * (1.0 - ei(back)), 0.0, 1.0)
+    } else {
+        let far = 11.0 * eo(off_);
+        (
+            (p.0 - 0.75 * d * far, p.1 - 0.8 * jumps + 0.6 * far),
+            LOW - 0.2 + 0.7 * jumps + 5.0 * bump(off_),
+            0.16 * jumps * sin(60.0 * s.t) + 5.0 * off_,
+            1.0 - 0.22 * jumps - 0.7 * (sin(9.0 * off_)).abs(),
+        )
+    };
+    lid(fx, up(at, h), turn, k, flat.max(0.2));
+}
+
+/// A manhole's lid: cast iron, a wheel pressed into it.
+fn lid(fx: &mut Fx, at: P3, turn: f64, k: f64, flat: f64) {
+    let mut t = Tool::new(Place::facing(at, turn).scaled(k, k * flat));
+    t.dot((0.0, 0.0), 1.42, STEEL).metal();
+    t.dot((0.0, 0.0), 1.12, STEEL_LO).flat();
+    for i in 0..3 {
+        let a = f64::from(i) * PI / 3.0;
+        t.rod(
+            polar((0.0, 0.0), a, 1.0),
+            polar((0.0, 0.0), a + PI, 1.0),
+            0.13,
+            STEEL_HI,
+        )
+        .flat();
+    }
+    t.dot((0.0, 0.0), 0.36, STEEL).metal();
+    fx.tool(t);
+}
+
+/// How the ball fares between its teeth.
+fn chewed(s: &Strike, d: f64, turned: f64) -> Pose {
+    let held = 1.0 - eo(s.on(SPITS, SPITS + 0.35));
+    let bites: f64 = CHEWS.iter().map(|&b| fade(s.since(b), 0.16)).sum();
+    let back = s.since(SPITS + 0.35);
+    let (o, tip) = heaves(s, d);
+    Pose {
+        off: (o.0 * held, o.1 * held - 0.9 * bump(s.on(SPITS, SPITS + 0.35))),
+        lift: 0.9 * held,
+        roll: turned * held - d * tip.to_degrees() * held,
+        squash: -0.24 * (bites + fade(s.age, 0.12)).min(1.0) - 0.2 * fade(back, 0.16),
+        way: PI / 2.0,
+        ..Pose::REST
+    }
+}
+
+/// How its head heaves with the ball in its mouth: how far it has lifted it, and how far it is tipped up.
+fn heaves(s: &Strike, d: f64) -> (P, f64) {
+    let up_ = eo(s.on(0.02, 0.35)) * (1.0 - eio(s.on(SPITS + 0.35, GOES)));
+    let shakes = up_ * (1.0 - s.on(1.1, 1.4)) * sin(TAU * 1.0 * s.b);
+    ((-0.25 * d * up_ + 0.3 * shakes, -0.75 * up_), 0.1 * up_ + 0.16 * shakes)
+}
+
+/// The alligator: up out of the manhole with its mouth open, CHOMP on the one, two bites more; it spits the ball out (or has
+/// swallowed one that is `gone`); there is a rubber duck on its tongue; and it goes home.
+fn alligator(fx: &mut Fx, s: &Strike, c: P, domed: bool, gone: bool) {
+    gator(fx, s, c, domed, gone);
+    if s.age < 0.35 {
+        // the bite: its teeth in the air
+        fx.star(up(c, LOW), 2.5, FOAM, s.now, s.seed);
+    }
+    let d = s.dir();
+    if !gone {
+        fx.splash(
+            up((c.0 - 0.6 * d, c.1 - 0.4), MID + 0.6),
+            None,
+            s.since(SPITS),
+            0.6,
+            10,
+            6.0,
+            WATER_HI,
+            s.seed + 3,
+        );
+    }
+}
+
+/// It, at any time of the turn.
+fn gator(fx: &mut Fx, s: &Strike, c: P, domed: bool, gone: bool) {
+    let d = s.dir();
+    let hole = lair(s, c);
+    let rises = eo(s.on(-0.46, -0.2));
+    let sinks = ei(s.on(GOES, GOES + 0.4));
+    let there = rises * (1.0 - sinks);
+    if there < 0.03 {
+        return;
+    }
+    let lunge = ei(seg(s.b, -0.2, 0.0));
+    let (o, tip) = heaves(s, d);
+    let far = 2.45 + if domed { 0.9 } else { 0.0 };
+    // the hinge of its jaws: down in the hole, up behind it, and on the ball
+    let ready = (hole.0 + 0.7 * d, hole.1 - 3.1);
+    let bites = (c.0 - far * d + o.0, c.1 + 0.1 + o.1);
+    let looks = eio(s.on(SPITS + 0.4, SPITS + 0.75));
+    let bites = along(bites, (hole.0 + 0.9 * d, hole.1 - 2.6), 0.75 * looks);
+    let at = along(along(hole, ready, rises), bites, lunge);
+    let at = along(at, (hole.0, hole.1 + 0.4), sinks);
+    // its jaws: agape, shut on it, chewing, agape
+    let chew: f64 = CHEWS.iter().map(|&b| 0.26 * bump(s.on(b - 0.3, b))).sum();
+    let shut = if gone && s.age > 0.0 {
+        lerp(HOLDS, 0.04, eo(s.on(0.02, 0.15))) + 0.4 * chew
+    } else {
+        HOLDS + chew
+    };
+    let spits = eo(s.on(SPITS - 0.1, SPITS + 0.05)) * (1.0 - eio(s.on(GOES - 0.25, GOES)));
+    let agape = lerp(lerp(0.75, shut, lunge), 0.62, spits);
+    let tip = tip + 0.35 * rises * (1.0 - lunge) + 0.12 * looks;
+    // its neck, out of the hole
+    let back = (at.0 - 0.45 * d, at.1 + 0.15);
+    let bow = (0.5 * (hole.0 + back.0) - 0.9 * d, 0.55 * hole.1 + 0.45 * back.1);
+    let neck: Vec<P> = (0..=10)
+        .map(|i| f64::from(i) / 10.0)
+        .map(|u| along(along(hole, bow, u), along(bow, back, u), u))
+        .collect();
+    let mut t = Tool::new(Place::page(MID + 0.3));
+    let n = neck.len();
+    for i in 1..n - 1 {
+        // the ridge on its back
+        let a = angle(neck[i - 1], neck[i + 1]);
+        let q = |x: f64, y: f64| off(neck[i], a, x, -y * d);
+        t.slab(&[q(-0.3, 0.7), q(0.0, 1.22), q(0.34, 0.7)], GATOR_LO);
+    }
+    let gulp = if gone { s.on(0.5, 1.3) } else { 0.0 };
+    let thick: Vec<(P, f64)> = neck
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            // (what it has swallowed goes down)
+            let u = i as f64 / (n - 1) as f64;
+            let lump = 0.5 * (1.0 - ((1.0 - gulp) - u).abs() * 4.0).max(0.0) * bump(gulp).sqrt();
+            (p, lerp(0.98, 0.86, u) + lump)
+        })
+        .collect();
+    fx.tool(t);
+    fx.pipe(MID + 0.32, &thick, GATOR, 0.0);
+    let mut b = Tool::new(Place::page(MID + 0.34));
+    for i in 1..n - 1 {
+        let a = angle(neck[i - 1], neck[i + 1]);
+        let q = |x: f64, y: f64| off(neck[i], a, x, y * d);
+        b.slab(&[q(-0.24, 0.2), q(0.18, 0.2), q(0.18, 0.78), q(-0.24, 0.78)], BELLY)
+            .flat();
+    }
+    fx.tool(b);
+    // the near rim of the hole over it
+    let mut r = Tool::new(Place::page(MID + 0.36));
+    let arc = |r: f64, i: i32| polar(hole, PI * f64::from(i) / 12.0, r);
+    let half: Vec<P> = (0..=12)
+        .map(|i| arc(1.62, i))
+        .chain((0..=12).rev().map(|i| arc(1.3, i)))
+        .collect();
+    r.slab(&half, STEEL).metal();
+    fx.tool(r);
+    // its head
+    let place = Place::facing(up(at, MID + 0.5), tip * d).scaled(d, 1.0);
+    let turn = |p: P, a: f64| (p.0 * cos(a) - p.1 * sin(a), p.0 * sin(a) + p.1 * cos(a));
+    let top = |x: f64, y: f64| turn((x, y), agape);
+    let low = |x: f64, y: f64| turn((x, -y), -agape);
+    let mut m = Tool::new(Place::facing(up(at, MID - 0.1), tip * d).scaled(d, 1.0));
+    m.slab(
+        &[
+            (-0.4, 0.0),
+            top(0.6, 0.12),
+            top(2.5, 0.12),
+            (1.3, 0.0),
+            low(2.5, 0.12),
+            low(0.6, 0.12),
+        ],
+        GUMS,
+    )
+    .flat();
+    fx.tool(m);
+    let duck_ = pop(s.on(SPITS + 0.3, SPITS + 0.55)) * (1.0 - sinks);
+    if duck_ > 0.05 {
+        // that is where it was
+        let q = place.point(low(1.75, -0.35));
+        duck(fx, up(q, MID + 0.45), d, tip + 0.1 * sin(9.0 * s.t), 0.78 * duck_);
+    }
+    let mut j = Tool::new(place);
+    for i in 0..5 {
+        // teeth first, so that the jaws hold them
+        let x = 0.75 + 0.52 * f64::from(i);
+        let long = if i % 2 == 0 { 0.46 } else { 0.34 };
+        j.slab(&[top(x - 0.2, 0.1), top(x + 0.02, -long), top(x + 0.24, 0.1)], WHITE);
+        j.slab(&[low(x - 0.05, 0.1), low(x + 0.17, -long), low(x + 0.39, 0.1)], WHITE);
+    }
+    j.slab(
+        &[
+            low(-0.7, -0.1),
+            low(0.2, 0.02),
+            low(3.0, 0.02),
+            low(3.2, 0.2),
+            low(2.9, 0.5),
+            low(1.0, 0.72),
+            low(-0.5, 0.75),
+        ],
+        BELLY,
+    );
+    j.slab(
+        &[
+            top(-0.9, -0.3),
+            top(0.3, 0.02),
+            top(3.15, 0.02),
+            top(3.38, 0.24),
+            top(3.3, 0.6),
+            top(2.95, 0.74),
+            top(2.6, 0.5),
+            top(1.4, 0.56),
+            top(0.95, 0.8),
+            top(0.6, 1.24),
+            top(0.1, 1.26),
+            top(-0.4, 0.85),
+            top(-0.95, 0.7),
+        ],
+        GATOR,
+    );
+    j.oval(top(3.05, 0.5), 0.13, 0.1, INK).flat();
+    for x in [1.35, 1.85, 2.35] {
+        j.dot(top(x, 0.3), 0.09, GATOR_LO).flat();
+    }
+    // a yellow eye; at the duck it looks down its own nose
+    let eye = top(0.42, 0.9);
+    j.dot(eye, 0.36, hex(0xfff06a)).flat();
+    let looks_at = if looks > 0.5 { (0.16, -0.12) } else { (0.12, 0.0) };
+    j.dot((eye.0 + looks_at.0, eye.1 + looks_at.1), 0.16, INK).flat();
+    j.taper(&[top(-0.05, 1.18), top(0.85, 0.98)], 0.13, 0.1, GATOR_LO)
+        .flat();
+    fx.tool(j);
 }
 
 /// Which way its jaws look as it clamps: as near as can be straight from its owner, but so that its long handle lies
@@ -505,63 +884,21 @@ fn grips(s: &Strike, c: P, way: f64, d: f64) -> f64 {
     best.1
 }
 
-/// Where the wrench falls when the main has kicked it off: between the two sides, a little down.
-fn lies(c: P, way: f64, d: f64) -> P {
-    polar(c, way + PI - 0.42 * d, 4.7)
-}
-
-/// Which of its three ends this turn has.
-fn tag(s: &Strike) -> u64 {
-    s.seed % 3
-}
-
-/// What comes after the bang.
-fn after(fx: &mut Fx, s: &Strike, c: P, wrench: P) {
+/// The duck was in the pipe, too: it comes down last, on the head of the ball at `c`, and stays a while.
+fn comes_down_last(fx: &mut Fx, s: &Strike, c: P) {
     let d = s.dir();
-    let goes = ei(s.on(3.45, 3.8));
-    match tag(s) {
-        0 => {
-            // the duck comes up beside it, looks round, and goes down with the last of the water
-            let k = 0.92 * pop(s.on(1.55, 1.8)) * (1.0 - goes);
-            let looks = if s.b < 2.4 || s.b > 3.0 { d } else { -d };
-            let at = (c.0 - 2.5 * d, c.1 + 1.5 + 0.1 * sin(6.0 * s.t));
-            fx.shock(at, 1.7, seg(s.since(1.55), 0.0, 0.5), WATER_HI);
-            duck(fx, up(at, LOW + 0.6), looks, 0.12 * sin(5.0 * s.t) + 5.0 * goes, k);
-        }
-        1 => {
-            // as good as new, too: and that was the next leak
-            glint(fx, (wrench.0 - 0.6, wrench.1 - 0.8), 1.5, s.since(1.28));
-            let u = s.since(1.75);
-            if u > 0.0 {
-                let p = lies(c, s.way, d);
-                let k = 1.0 - eio(s.on(2.7, 3.2));
-                main_pipe(fx, p, 0.7 * pop(seg(u, 0.0, 0.1)) * (1.0 - ei(s.on(3.4, 3.8))), 1.0);
-                fx.crown(up(p, LOW), 2.6, 0.16 + 0.84 * seg(u, 0.0, 0.7), WATER, s.seed + 3);
-                fountain(fx, p, 1.9 * k * eo(seg(u, 0.05, 0.25)), s.t, s.seed + 3);
-                fx.soak(
-                    p,
-                    2.0 * eo(seg(u, 0.0, 0.4)),
-                    hex(0x8ec6dd),
-                    0.7 * (1.0 - s.on(3.0, 4.2)),
-                    s.seed + 3,
-                );
-            }
-        }
-        _ => {
-            // the duck was in the pipe: it comes down last, on the ball's head, and stays a while
-            let falls = s.on(0.05, 0.9) + s.on(1.2, 2.0);
-            if falls > 0.0 {
-                let lands = s.on(1.2, 2.0);
-                let high = 5.5 * eo(s.on(0.05, 0.9)) * (1.0 - ei(lands));
-                let p = along((c.0 - 2.4 * d, c.1 - 2.6), (c.0, c.1 - 1.2), eio(lands));
-                let p = along(c, p, eo(s.on(0.05, 0.8)));
-                let k = 0.9 * (1.0 - goes) * eo(s.on(0.05, 0.3));
-                let nods = 0.1 * sin(5.0 * s.t) + 0.2 * ring(s.since(2.0), 4.0, 0.5);
-                let spins = if lands < 1.0 { 9.0 * s.on(0.05, 2.0) } else { 0.0 };
-                duck(fx, up(p, MID + 0.6 + high), d, spins + nods, k);
-            }
-        }
+    let falls = s.on(0.05, 0.9) + s.on(1.2, 2.0);
+    if falls <= 0.0 {
+        return;
     }
+    let lands = s.on(1.2, 2.0);
+    let high = 5.5 * eo(s.on(0.05, 0.9)) * (1.0 - ei(lands));
+    let p = along((c.0 - 2.4 * d, c.1 - 2.6), (c.0, c.1 - 1.2), eio(lands));
+    let p = along(c, p, eo(s.on(0.05, 0.8)));
+    let k = 0.9 * (1.0 - ei(s.on(3.45, 3.8))) * eo(s.on(0.05, 0.3));
+    let nods = 0.1 * sin(5.0 * s.t) + 0.2 * ring(s.since(2.0), 4.0, 0.5);
+    let spins = if lands < 1.0 { 9.0 * s.on(0.05, 2.0) } else { 0.0 };
+    duck(fx, up(p, MID + 0.6 + high), d, spins + nods, k);
 }
 
 /// The nut the ball stands in: brass, six-sided, so that one sees it turn; `dark` is the thread in it, seen while it is on.
@@ -625,9 +962,9 @@ fn bite(fx: &mut Fx, c: P, age: f64, way: f64) {
 
 // ---- FISHBOWL
 
-/// How high over the ball the tap's mouth is, and its crook's back.
-const MOUTH: f64 = 2.3;
-const CROOK: f64 = 4.6;
+/// How high over the ball the tap's mouth is, and its crook's back: under the bar with the names and the special's.
+const MOUTH: f64 = 2.15;
+const CROOK: f64 = 3.95;
 
 /// The way of the pipe from the shooter to the tap's mouth over the ball at `c`: straight on, up, across, and down.
 fn plumbing(s: &Strike, c: P) -> Vec<P> {
@@ -1024,7 +1361,7 @@ fn folded(v: f64) -> Vec<P> {
 fn swallowed(b: f64) -> f64 {
     let run = BENDS - GAP;
     let (first, second) = (run + 0.5 * PI * BEND, run + 1.5 * PI * BEND + 2.0 * BENDS);
-    let stuck = second + 0.5 * PI * BEND + 0.25;
+    let stuck = second + 0.5 * PI * BEND + 0.35;
     lerp(0.4, first, eio(seg(b, 0.18, 0.5)))
         + (second - first) * eio(seg(b, 0.55, 1.0))
         + (stuck - second) * eo(seg(b, 1.05, 1.2))
@@ -1062,7 +1399,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         } else {
             0.0
         };
-        THICK + full * 0.62 * eio(near) + behind
+        THICK + full * 0.5 * eio(near) + behind
     };
     for (i, &(l0, l1, lands)) in parts.iter().enumerate() {
         let u = s.on(lands - 0.55, lands);
@@ -1097,35 +1434,30 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         }
     }
     putter(fx, s, c, d, domed);
-    // the ball: it looks at one mouth and at the other; in it goes; it is gone; and there it is again
+    // the ball: it looks at one mouth and at the other; in it goes; it runs, it sticks; and there it is again
     if let Some(b) = struck.filter(|b| !(b.popped && b.landed())) {
         let looks = eio(s.on(-2.4, -2.2)) - 2.0 * eio(s.on(-1.9, -1.7)) + eio(s.on(-1.3, -1.1));
-        let goes = seg(s.age, 0.0, 0.1);
-        let back = seg(bursts, -0.1, 0.0);
-        let size = if !inside || s.age <= 0.0 {
-            1.0
-        } else if bursts < -0.1 {
-            1.0 - seg(s.age, 0.07, 0.12)
+        // how far it is in the pipe rather than in its place; the pipe is glass where it is straight, so one sees it run there
+        let goes = if inside && s.age > 0.0 {
+            seg(s.age, 0.0, 0.1) * (1.0 - seg(bursts, -0.1, 0.0))
         } else {
-            1.0
-        };
-        let x = if !inside {
             0.0
-        } else if bursts < -0.1 {
-            2.4 * goes
-        } else {
-            -2.0 * (1.0 - back)
         };
+        let runs = along_path(&way, lump / all).0;
+        // (nor does one see it while it is in a silver bend, only how that swells)
+        let bend = PI * BEND;
+        let in_silver = |from: f64| lump > from + 0.15 && lump < from + bend - 0.15;
+        let hidden = goes >= 1.0 && (in_silver(run) || in_silver(run + bend + 2.0 * BENDS));
         fx.pose(
             b.ball,
             Pose {
-                off: (d * (0.24 * looks + x), 0.0),
-                size,
+                off: (d * (0.24 * looks + goes * runs.0), goes * runs.1),
+                size: if hidden { 0.0 } else { 1.0 - 0.14 * goes },
                 roll: d * 14.0 * looks
                     + if bursts > 0.0 {
                         d * 900.0 * eo(seg(bursts, 0.0, 0.9))
                     } else {
-                        0.0
+                        d * 80.0 * goes * lump
                     },
                 ..Pose::REST
             },
@@ -1134,7 +1466,8 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
     // the duck: that was what stopped it up
     let comes = bang - 0.5;
     let hops = s.on(comes - 0.12, comes + 0.08);
-    if hops > 0.0 {
+    let peeps = s.on(1.08, 1.22);
+    if peeps > 0.0 {
         // the bang throws it up and out of the way; it comes down on the ball's head when that has stopped turning
         let away = s.on(bang, bang + 1.25);
         let from = (-GAP + 0.1, 0.0);
@@ -1161,7 +1494,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
             up(q((p.0, if inside { p.1 } else { p.1.max(0.3) })), MID + 0.5 + lift),
             looks,
             tilt,
-            lerp(0.95, 0.8, away) * pop(hops).max(0.3) * sinks,
+            lerp(0.95, 0.8, away) * lerp(0.62, 1.0, pop(hops)) * pop(peeps) * sinks,
         );
     }
     // BANG: what was behind it comes with it
@@ -1214,7 +1547,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The length of the folded pipe between two points of its way (balls along it): oxblood where it is straight, silver
+/// The length of the folded pipe between two points of its way (balls along it): glass where it is straight, silver
 /// round the bends, a flange at every joint, a bell at an open end. `hot` how near it is to bursting.
 #[allow(clippy::too_many_arguments)]
 fn length_of(
@@ -1256,13 +1589,29 @@ fn length_of(
             .map(|i| lerp(from, to, i as f64 / n as f64))
             .map(|l| (at(l), k * thick(l)))
             .collect();
-        let col = if silver { STEEL } else { RED };
-        fx.pipe(
-            h,
-            &pts,
-            mix(col, hex(0xff5a2a), 0.55 * hot),
-            if silver { 0.3 } else { 0.18 },
-        );
+        let glows = |col: Col| mix(col, hex(0xff5a2a), 0.55 * hot);
+        if silver {
+            fx.pipe(h, &pts, glows(STEEL), 0.3);
+            continue;
+        }
+        // glass, so that one sees what runs in it and what it is stuck at: two walls, and the lamp all along it
+        let wall = |side: f64, out: f64| -> Vec<P> {
+            (0..=n)
+                .map(|i| lerp(from, to, i as f64 / n as f64))
+                .map(|l| {
+                    let (p, a) = along_path(way, l / all);
+                    put(off(p, a, 0.0, tremble(l) + side * out * k * thick(l)))
+                })
+                .collect()
+        };
+        let mut pane = wall(-1.0, 1.0);
+        pane.extend(wall(1.0, 1.0).into_iter().rev());
+        let mut t = Tool::new(Place::page(h));
+        t.slab(&pane, glows(WATER_HI)).flat().glass(0.36);
+        t.taper(&wall(-1.0, 0.95), 0.1 * k, 0.1 * k, glows(FOAM)).flat();
+        t.taper(&wall(1.0, 0.95), 0.1 * k, 0.1 * k, glows(WATER_HI)).flat();
+        t.taper(&wall(-1.0, 0.55), 0.06 * k, 0.09 * k, FOAM).flat().glass(0.85);
+        fx.tool(t);
     }
     let mut t = Tool::new(Place::page(h + 0.02));
     let across = |l: f64, wide: f64| {
@@ -1486,7 +1835,9 @@ fn royal_flush(fx: &mut Fx, s: &Strike) {
         .map(|p| (s.foes.iter().map(|f| dist(f.at, p)).fold(9.0, f64::min), p))
         .fold((0.0, mid), |a, b| if b.0 > a.0 + 0.01 { b } else { a })
         .1;
-    let washed = eo(s.on(0.0, 0.7)) * (1.0 - eio(s.on(2.4, 3.2)));
+    // (and back to the middle, if nobody stands there)
+    let taken = s.foes.iter().any(|f| dist(f.at, mid) < 2.4);
+    let washed = eo(s.on(0.0, 0.7)) * if taken { 1.0 } else { 1.0 - eio(s.on(2.4, 3.2)) };
     let k_duck = 0.9 * pop(s.on(-3.4, -3.1)) * (1.0 - ei(s.on(3.6, 3.95)));
     let p = along(on(r, 2.2 + turned), free, washed);
     let faces = if sin(2.2 + turned) * d > 0.0 { -1.0 } else { 1.0 };

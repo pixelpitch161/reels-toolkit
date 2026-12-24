@@ -710,7 +710,7 @@ mod tests {
             for n in side.notes.iter().chain(&side.solo).chain(struck) {
                 let m = n.play.midi.round() as i32;
                 let fired = |t: &BarTurn| (t.aim_bar..t.aim_bar + 2).contains(&bar_of(&sound, n));
-                let turn = sound.score.turns.iter().position(|t| fired(t));
+                let turn = sound.score.turns.iter().position(fired);
                 let own = turn.is_some_and(|i| sound.calls[i].as_ref().is_some_and(Call::heard));
                 let range = if own {
                     s.tune.0.min(s.back.0)..=s.top

@@ -19,11 +19,14 @@
 //! - [`keyed`]: a fighter's own fixed sounds (title chord, count-in, stinger, the tunes of its moves) moved to the
 //!   fight's key under the Composed arrangement.
 //!
+//! - [`lay`]: the layer of hard pixels the reworked BASS DRUM and DRUMS draw their figures on.
+//!
 //! The Pixel Pitch voice blocks several voices share are in `bf_sound::voice::pp` (`brass`, `pluck`, `alto`), and
 //! `scipy.ndimage.gaussian_filter` (TRUMPET) in `bf_picture::ndimage`.
 
 pub mod hash;
 pub mod keyed;
+pub(crate) mod lay;
 pub mod older;
 pub mod padded;
 pub mod panels;

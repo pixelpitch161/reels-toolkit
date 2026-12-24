@@ -2,27 +2,33 @@
 //! cobras of cut crystal.
 //!
 //! - Ordinary, Crystal cobra (homing, plain hit): the lid pops off a wicker basket, a crystal cobra slithers over the
-//!   page, rears with its hood open, bites, and shatters like the glass it is.
+//!   page, rears with its hood open, bites, and shatters like the glass it is; its teeth were false ones, they bite on,
+//!   clack, clack, clack, and hop home. The second time the lid is stuck: the basket hops over by itself, and the lid is
+//!   their hat. The third time it wears spectacles as big as plates, and they stay on whom it has bitten.
 //! - LV2, FLUTTER TONGUE (2 shots): Boxing's blowpipe. The first snake sticks in the ball like a dart; the second one
 //!   misses and bites the first one's tail, and that makes it bite down.
-//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, and stand round their balls as clefs that strike.
-//! - LOW, PICCOLO (wave): the crowned king cobra sews itself through the page, up through a torn hole under each ball.
+//! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, take a rose between their teeth, stand round their
+//!   balls as clefs, and ask them for a tango: a long step to this side, a long step to that, and they whirl them till they
+//!   do not know where they are. The rose is for the partner. (Whom nobody can dance with is held till the clef breaks.)
+//! - LOW, PICCOLO (wave): out of the basket comes a cobra as small as a finger in a crown far too big for it. Behind it,
+//!   without a sound, the right king rises, takes back its crown and bites one after another; with every bite the small
+//!   one bites, too.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
     sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SILVER, SILVER_HI, SILVER_LO, Shot, Show, Strike, Tool, WHITE,
-    hex, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SILVER, SILVER_HI, SILVER_LO, Shot, Show, Strike,
+    Tool, WHITE, blob, hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(crystal_cobra).hit(BITE),
+    ordinary: Act::new(cobras).hit(BITE),
     lv2: Act::new(flutter_tongue).marks(board).hit(PHUT),
     lv3: Act::new(snake_dance).marks(foil).hit(PHUT),
-    low: Act::new(king).marks(torn).hit(BURST),
+    low: Act::new(king).marks(fangs).hit(BURST),
     ..Show::STUB
 };
 
@@ -36,9 +42,9 @@ const BITE: Hit = Hit {
 /// the camera is as near as here.
 const PHUT: Hit = Hit { star: 0.0, ..BITE };
 
-/// The king's blows: paper bursts under the ball. (A small star: the head that comes up is the show.)
+/// The king's blows: no star, the mouth round the ball is the picture.
 const BURST: Hit = Hit {
-    star: 0.55,
+    star: 0.0,
     chips: 0.5,
     ..Hit::FULL.in_col(ICE.mid)
 };
@@ -126,8 +132,6 @@ struct Snake<'a> {
     shock: f64,
     /// Where a lump runs through it, balls behind its head.
     lump: Option<f64>,
-    /// How big its crown is for its head: 0 is none.
-    crown: f64,
 }
 
 /// The middle line of a snake, measured from its head back.
@@ -383,30 +387,6 @@ impl Snake<'_> {
             )
             .flat();
         }
-        if self.crown > 0.0 {
-            // seen from above: its points stand out round the gold, a cushion inside
-            let c = q(CROWN, 0.0);
-            let k = k * self.crown;
-            let points: Vec<P> = (0..16)
-                .map(|i| {
-                    polar(
-                        c,
-                        way + f64::from(i) * TAU / 16.0,
-                        k * if i % 2 == 0 { 0.5 } else { 0.35 },
-                    )
-                })
-                .collect();
-            t.slab(&points, KING.band_lo).slab(&points, KING.band).flat();
-            t.oval(c, 0.34 * k, 0.34 * k, hex(0xffe28a))
-                .flat()
-                .oval(c, 0.25 * k, 0.25 * k, hex(0x5a3a8c))
-                .flat();
-            for i in 0..8 {
-                t.dot(polar(c, way + f64::from(i) * TAU / 8.0, 0.44 * k), 0.05 * k, ICE.hi)
-                    .flat();
-            }
-            t.oval(c, 0.08 * k, 0.08 * k, hex(0xffe28a)).flat();
-        }
         if self.shock > 0.05 {
             for side in [-1.0, 1.0] {
                 let r = lerp(0.1, 0.36, self.shock) * k;
@@ -420,9 +400,9 @@ impl Snake<'_> {
             }
         }
         if self.glasses {
-            t.taper(&[q(0.34, -0.2), q(0.34, 0.2)], 0.07 * k, 0.07 * k, RIMS).flat();
+            t.taper(&[q(0.4, -0.2), q(0.4, 0.2)], 0.09 * k, 0.09 * k, RIMS).flat();
             for side in [-1.0, 1.0] {
-                lens(&mut t, q(0.24, side * 0.4), 0.34 * k, self.skin.eye);
+                lens(&mut t, q(0.3, side * 0.62), 0.6 * k, self.skin.eye);
             }
         }
         fx.tool(t);
@@ -516,7 +496,7 @@ impl Snake<'_> {
         if self.glasses {
             let c = u(0.28, 0.32);
             t.taper(&[u(-0.5, 0.36), c], 0.06, 0.06, RIMS).flat();
-            lens(&mut t, c, 0.32, self.skin.eye);
+            lens(&mut t, c, 0.58, self.skin.eye);
         }
         fx.tool(t);
     }
@@ -759,6 +739,21 @@ const N: usize = 30;
 const REACH: f64 = 0.62;
 const HELD: f64 = 0.05;
 
+/// The three: it bites; its lid is stuck, and the basket goes by itself; it wears spectacles, and loses them.
+fn cobras(fx: &mut Fx, s: &Strike) {
+    if which(s) == 1 {
+        hops(fx, s);
+    } else {
+        crystal_cobra(fx, s);
+    }
+}
+
+/// Which of the three it is: 0, the cobra as one knows it, comes first; then the stuck lid (1) and the spectacles (2), in
+/// the order the match will have them.
+fn which(s: &Strike) -> usize {
+    s.nth % 3
+}
+
 fn crystal_cobra(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let seed = s.seed;
@@ -805,31 +800,25 @@ fn crystal_cobra(fx: &mut Fx, s: &Strike) {
         wall(fx, base, k_b * (1.0 + squash));
     }
     fx.dust(c, 1.7, seg(drop, 0.0, 0.5), seed + 2);
-    // the lid flies off; or the cobra comes out with it for a hat, and throws it off to bite
-    let hat = gag(s) == 1;
-    let flies = s.since(if hat { -0.98 } else { -3.4 });
-    let (head, looks) = match body.as_ref().map(|(line, _)| line.as_slice()) {
-        Some([.., p, q]) => (*q, angle(*p, *q)),
-        _ => (c, 0.0),
-    };
-    if s.b < -3.4 {
+    // the lid flies off
+    let flies = s.since(-3.4);
+    if flies < 0.0 {
         lid(fx, up((base.0, base.1 - 0.12), LOW + 0.2), 0.0, 1.0, k_b);
-    } else if flies < 0.0 {
-        let hop = bump(seg(s.b.rem_euclid(1.0), 0.0, 0.3));
-        let (shrunk, at) = (lerp(1.0, 0.5, eo(s.on(-3.4, -3.0))), off(head, looks, -0.42, 0.0));
-        lid(fx, up((at.0, at.1 - 0.12 * hop), MID - 0.1), 0.16 * sway, 0.92, shrunk);
     } else {
-        let (from, size) = if hat { (head, 0.5) } else { (c, 1.0) };
-        let side = PI / 2.0 + 0.35 * s.dir() + if hat { PI } else { 0.0 };
-        let (at, lies) = toss(up(from, 1.4), side, 9.5, 7.0, flies);
+        let (at, lies) = toss(up(c, 1.4), PI / 2.0 + 0.35 * s.dir(), 9.5, 7.0, flies);
         let tilt = if lies { 0.9 } else { cos(11.0 * flies).abs().max(0.2) };
-        lid(fx, at, if lies { 0.35 } else { 6.0 * flies }, tilt, k * size);
+        lid(fx, at, if lies { 0.35 } else { 6.0 * flies }, tilt, k);
     }
     if s.age >= HELD
         && let Some((line, sn)) = &body
     {
         shatter(fx, sn, line, s.age - HELD, 17.0, s.to, seed);
         bitten(fx, s);
+        if sn.glasses {
+            sees_well(fx, s, line[line.len() - 1]);
+        } else {
+            chatters(fx, s);
+        }
     }
 }
 
@@ -890,17 +879,11 @@ fn cobra_line<'a>(s: &Strike, shot: &Shot, far: f64, c: P) -> Option<(Vec<P>, Sn
             tongue: lick(-3.15) + lick(-2.2) + lick(-1.3) + lick(-0.7),
             nod: 0.0,
             h: if s.b < -0.36 { LOW + 0.3 } else { MID + 0.3 },
-            glasses: gag(s) == 2,
+            glasses: which(s) == 2,
             shock: 0.0,
             lump: None,
-            crown: 0.0,
         },
     ))
-}
-
-/// Which of three cobras comes out this time: a plain one, one with the lid for a hat, one with spectacles.
-fn gag(s: &Strike) -> u32 {
-    (3.0 * rnd(s.seed, 77)) as u32
 }
 
 /// The two holes its fangs leave in the ball's glass, for a second.
@@ -929,6 +912,372 @@ fn bitten(fx: &mut Fx, s: &Strike) {
             .flat();
         }
         fx.tool(t);
+    }
+}
+
+/// Its teeth were not its own: they are all that is left of it, they are wound up, and they bite on. Clack on every
+/// eighth; then they have had enough, and hop home.
+fn chatters(fx: &mut Fx, s: &Strike) {
+    let (Some(shot), Some(b)) = (s.shots.first(), s.blows.first()) else {
+        return;
+    };
+    let way = shot.at(1.0).1;
+    let leaves = 1.75;
+    let k = 1.2 * (1.0 - ei(s.on(3.3, 3.65)));
+    if k < 0.05 {
+        return;
+    }
+    // how far they are apart: slowly open, and shut on the eighth
+    let beat = (2.0 * s.b).fract();
+    let open = if s.b < 0.22 {
+        0.0
+    } else {
+        0.62 * eo(seg(beat, 0.05, 0.5)) * (1.0 - ei(seg(beat, 0.78, 0.98)))
+    };
+    let popped = s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.landed());
+    let at_it = polar(
+        b.at,
+        way,
+        if b.shielded {
+            -2.5
+        } else if popped {
+            -0.6
+        } else {
+            -1.62
+        },
+    );
+    if s.b < leaves {
+        let bite = [0.5, 1.0, 1.5].map(|e| fade(s.since(e), 0.2)).iter().sum::<f64>();
+        let p = polar(at_it, way, 0.2 * bite);
+        false_teeth(fx, Place::along(up(p, MID + 0.6), way).scaled(k, k), open, s.b, false);
+        if !popped && !b.shielded {
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: polar((0.0, 0.0), way, 0.2 * bite),
+                    squash: -0.18 * bite,
+                    way,
+                    ..Pose::REST
+                },
+            );
+        }
+        return;
+    }
+    // home: down off it, and hop, hop, hop, facing the way they go
+    let first = seg(s.b, leaves, 2.0);
+    let near = (at_it.0 - 0.9 * s.dir(), at_it.1 + 1.2);
+    let i = ((s.b - 2.0) * 2.0).floor().max(0.0);
+    let u = seg(s.b, 2.0 + 0.5 * i, 2.0 + 0.5 * i + 0.4);
+    let far = if s.b < 2.0 { 0.0 } else { 1.9 * (i + u) };
+    let hop = if s.b < 2.0 { 1.6 * bump(first) } else { 0.9 * bump(u) };
+    let p = along(at_it, near, eio(first));
+    let p = (p.0 - s.dir() * far, p.1 - hop);
+    let back = if s.dir() > 0.0 { PI } else { 0.0 };
+    let turned = if first < 0.5 { way } else { back };
+    let thin = (2.0 * first - 1.0).abs().max(0.12);
+    let place = Place::along(up(p, MID + 0.4 + hop), turned).scaled(k * thin, k);
+    false_teeth(fx, place, 0.7 * open.max(0.25), s.b, true);
+}
+
+/// A set of false teeth from the side at `place`, their front along x: pink gums, white teeth, a cobra's two long fangs in
+/// the upper ones, a key in their back that runs down as `b` runs on; on `feet`, when they walk.
+fn false_teeth(fx: &mut Fx, place: Place, open: f64, b: f64, feet: bool) {
+    const GUM: Col = hex(0xff7d9c);
+    const GUM_LO: Col = hex(0xd94a73);
+    let mut t = Tool::new(place);
+    // the key
+    t.rod((-0.9, 0.1), (-1.4, 0.1), 0.09, hex(0xc9912c));
+    let turns = cos(9.0 * b).abs().max(0.2);
+    for y in [-0.3, 0.3] {
+        t.oval((-1.58, 0.1 + y * turns), 0.2, 0.26 * turns, hex(0xffcf4a));
+    }
+    if feet {
+        for (x, step) in [(-0.35, 0.0), (0.35, 0.5)] {
+            let up_ = 0.16 * bump((2.0 * b + step).fract());
+            t.oval((x + 0.14, -1.0 + up_), 0.4, 0.2, hex(0xffcf4a));
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let a = side * 0.5 * open;
+        let q = |x: f64, y: f64| {
+            let (x, y) = (x + 0.95, side * y);
+            (x * cos(a) - y * sin(a) - 0.95, x * sin(a) + y * cos(a))
+        };
+        t.slab(
+            &[
+                q(-1.05, 0.0),
+                q(-1.08, 0.46),
+                q(-0.66, 0.84),
+                q(0.1, 0.92),
+                q(0.76, 0.74),
+                q(1.08, 0.4),
+                q(1.0, 0.24),
+                q(-0.5, 0.2),
+            ],
+            if side > 0.0 { GUM } else { mix(GUM, GUM_LO, 0.35) },
+        );
+        t.slab(
+            &[q(-0.6, 0.72), q(0.1, 0.8), q(0.6, 0.66), q(0.1, 0.68), q(-0.5, 0.6)],
+            WHITE,
+        )
+        .flat();
+        // the teeth: one white row, cut into teeth by thin lines
+        t.slab(
+            &[
+                q(-0.62, 0.03),
+                q(1.02, 0.03),
+                q(1.08, 0.44),
+                q(0.6, 0.54),
+                q(-0.1, 0.56),
+                q(-0.62, 0.46),
+            ],
+            FANG,
+        );
+        for i in 0..5 {
+            let x = -0.3 + 0.28 * f64::from(i);
+            t.taper(&[q(x, 0.06), q(x, 0.5)], 0.035, 0.035, INK).flat();
+        }
+        if side > 0.0 {
+            for x in [0.56, 0.98] {
+                t.slab(&[q(x - 0.2, 0.2), q(x + 0.12, 0.2), q(x - 0.02, -0.62)], FANG);
+            }
+        }
+    }
+    fx.tool(t);
+}
+
+// ---- the second time the lid is stuck, and the third it cannot see
+
+/// How big the basket is that hops.
+const HOPS: f64 = 1.15;
+
+/// The lid is stuck. The basket rattles, hops over by itself, and bumps into them; that opens it. The lid is their hat
+/// now, and the cobra comes out to find that it has all been done.
+fn hops(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let dir = if shot.at(1.0).0.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let hit = s.blows.first().filter(|b| b.landed()).copied();
+    let c = s.blows.first().map_or(shot.at(1.0).0, |b| b.at);
+    let wide = if hit.is_some_and(|b| b.shielded) { 1.8 } else { 1.0 };
+    let first = (s.me.0 + 2.5 * dir, s.me.1 + 0.3);
+    let last = (c.0 - dir * (wide + 1.22 * HOPS), c.1 + 0.25);
+    // it plays, and stops: that is not how it goes
+    let playing = eo(s.on(-4.0, -3.7)) * (1.0 - s.on(-3.0, -2.8));
+    fx.pose(
+        s.who,
+        Pose {
+            roll: 9.0 * sin(PI * s.b) * playing,
+            lift: 0.7 * bump(s.on(-2.6, -2.2)),
+            ..Pose::REST
+        },
+    );
+    // down it comes; the lid jumps and sits as before; and off it hops, higher each time
+    let drop = s.since(-3.75);
+    let fall = 7.0 * (1.0 - ei(s.on(-4.0, -3.75)));
+    let rattle = |b: f64| bump(s.on(b, b + 0.3));
+    let shake = rattle(-3.5) + rattle(-3.0);
+    let steps: [(f64, f64, f64, f64); 3] = [
+        (-2.6, -2.0, 0.0, 0.28),
+        (-1.85, -1.0, 0.28, 0.6),
+        (-0.85, 0.0, 0.6, 1.0),
+    ];
+    let mut far = 0.0;
+    let mut high = 0.0;
+    let mut sits = drop;
+    for (i, &(a, b, from, to)) in steps.iter().enumerate() {
+        let u = s.on(a, b);
+        if u > 0.0 {
+            far = lerp(from, to, u);
+            high = (1.5 + 0.8 * i as f64) * bump(u);
+            sits = s.since(b);
+        }
+    }
+    let rebound = eo(s.on(0.1, 0.6));
+    let p = along(first, last, far);
+    let p = (p.0 - 0.45 * dir * rebound, p.1);
+    let gone = ei(s.on(3.1, 3.6));
+    let k = HOPS * (1.0 - gone) * (1.0 + 0.16 * ring(sits.max(0.0), 4.0, 0.3)) * (1.0 + 0.04 * fall + 0.05 * high);
+    let wag = 0.09 * shake * sin(66.0 * s.t);
+    let base = (p.0 + wag, p.1 - high - 0.5 * fall);
+    if s.b < 0.0 && s.b > -0.8 {
+        fx.streaks(
+            up((base.0 - 1.3 * dir, base.1), MID),
+            angle(first, last),
+            3.0,
+            1.5,
+            WHITE,
+            0.9,
+        );
+    }
+    for (i, &(_, b, _, to)) in steps.iter().enumerate() {
+        fx.dust(
+            along(first, last, to),
+            1.7,
+            seg(s.since(b), 0.0, 0.5),
+            s.seed + 20 + i as u64,
+        );
+    }
+    fx.dust(first, 1.7, seg(drop, 0.0, 0.5), s.seed + 2);
+    if k < 0.05 {
+        return;
+    }
+    basket(fx, base, k);
+    // out at last, a bit giddy: at them; at the hat; at us. Well, then
+    let out = pop(s.on(0.75, 1.0)) * (1.0 - ei(s.on(2.7, 3.05)));
+    if out > 0.03 {
+        let c = base;
+        let giddy = 0.5 * sin(TAU * s.b) * (1.0 - s.on(0.9, 1.7));
+        let line = smooth(
+            &[
+                (c.0, c.1 + 0.2),
+                (c.0 - 0.3 * dir, c.1 - 0.95 * out),
+                (c.0 + 0.1 * dir + 0.3 * giddy, c.1 - 1.85 * out),
+                (c.0 + (0.75 + giddy) * dir * out, c.1 - 2.15 * out),
+            ],
+            8,
+        );
+        let looks = 0.55 * sin(PI * (s.b - 1.5)) * s.on(1.5, 1.7);
+        let sn = Snake {
+            skin: &ICE,
+            thick: 0.34,
+            long: 6.0,
+            head: 1.12,
+            hood: 0.55 * out,
+            jaw: 0.0,
+            tongue: bump(s.on(1.3, 1.6)) + bump(s.on(2.2, 2.5)),
+            nod: looks,
+            h: LOW + 0.3,
+            glasses: false,
+            shock: 0.75 * (1.0 - eo(s.on(1.5, 1.7))),
+            lump: None,
+        };
+        sn.draw(fx, &line, 0.0);
+    }
+    wall(fx, base, k);
+    // the lid: on; and by the bump off, up, and down on their head
+    let top = (base.0, base.1 - 0.12 * k - 0.32 * shake);
+    if s.b < 0.12 {
+        lid(fx, up(top, LOW + 0.2), 0.12 * shake * sin(50.0 * s.t), 1.0, k);
+        return;
+    }
+    // (a later blow of the bar may pop its head: then it falls on the mat)
+    let falls = hit.map_or(1.0, |b| {
+        (s.blows.iter().find(|x| x.ball == b.ball && x.popped && x.landed())).map_or(0.0, |x| ei(seg(x.age, 0.0, 0.18)))
+    });
+    let popped = falls > 0.0;
+    let u = s.on(0.12, 0.85);
+    let to = (c.0, c.1 - 0.86 * wide * (1.0 - falls));
+    let size = lerp(0.86 * wide, 1.0, falls);
+    let sway = if popped { 0.0 } else { 0.1 * sin(PI * s.b) };
+    let q = along((last.0, last.1 - 0.1), to, eio(u));
+    let settles = seg(s.since(0.85), 0.0, 0.25);
+    lid(
+        fx,
+        up((q.0, q.1 - 3.6 * bump(u)), MID + 0.4 + 2.0 * bump(u)),
+        if u < 1.0 { dir * TAU * u } else { sway + 0.12 * dir },
+        if u < 1.0 {
+            cos(9.0 * u).abs().max(0.3)
+        } else {
+            lerp(0.62, if popped { 0.95 } else { 0.72 }, settles)
+        },
+        lerp(HOPS, size, u) * (1.0 - ei(s.on(3.1, 3.5))),
+    );
+    if let Some(b) = hit.filter(|b| !popped && !b.shielded) {
+        fx.pose(
+            b.ball,
+            Pose {
+                squash: -0.2 * fade(s.since(0.85), 0.3) * f64::from(s.b > 0.85),
+                way: PI / 2.0,
+                roll: 8.0 * sway * s.on(0.85, 1.2) * 10.0 * (1.0 - s.on(3.0, 3.3)),
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// The spectacles without their snake, the middle between the glasses at `at`; with `eyes` somebody looks through them.
+fn specs(fx: &mut Fx, at: P3, roll: f64, k: f64, eyes: Option<(f64, P)>) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.taper(&[(-0.2, 0.08), (0.0, 0.16), (0.2, 0.08)], 0.1 * k, 0.1 * k, RIMS)
+        .flat();
+    for x in [-0.74, 0.74] {
+        t.oval((x, 0.0), 0.72, 0.72, RIMS)
+            .oval((x, 0.0), 0.54, 0.54, hex(0xeafcff))
+            .flat();
+        if let Some((open, look)) = eyes {
+            if open > 0.2 {
+                t.oval((x + 0.16 * look.0, 0.16 * look.1), 0.3, 0.3 * open, ICE.eye)
+                    .flat()
+                    .oval((x + 0.2 * look.0, 0.2 * look.1), 0.15, 0.17 * open, INK)
+                    .flat();
+            } else {
+                t.taper(&[(x - 0.32, 0.0), (x, -0.1), (x + 0.32, 0.0)], 0.06 * k, 0.06 * k, INK)
+                    .flat();
+            }
+        }
+        t.slab(
+            &[(x - 0.4, 0.12), (x - 0.12, 0.42), (x - 0.02, 0.38), (x - 0.34, 0.02)],
+            WHITE,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The third time its spectacles, twice as big as its head, fly on as it breaks, and sit down on whom it has bitten: they
+/// see everything twice as big.
+fn sees_well(fx: &mut Fx, s: &Strike, from: P) {
+    let Some(b) = s.blows.first().filter(|b| b.landed()) else {
+        return;
+    };
+    let dir = s.dir();
+    let u = s.on(0.12, 0.7);
+    let gone = ei(s.on(3.2, 3.6));
+    if u <= 0.0 || gone >= 1.0 {
+        return;
+    }
+    let lands = s.since(0.7);
+    // (a later blow of the bar may pop it: then nobody looks through them any more)
+    let popped = s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.landed());
+    let to = if popped {
+        (b.at.0, b.at.1 + 0.1)
+    } else {
+        (b.at.0, b.at.1 - 0.12)
+    };
+    let p = along(from, to, eio(u));
+    let nod = 0.12 * sin(PI * s.b) * s.on(0.9, 1.2);
+    let open = if (1.55..1.7).contains(&s.b) || (1.85..2.0).contains(&s.b) || (2.8..2.95).contains(&s.b) {
+        0.0
+    } else {
+        1.0
+    };
+    let look = match s.b {
+        b if b < 1.3 => (0.0, 0.0),
+        b if b < 1.9 => (-dir, 0.3),
+        b if b < 2.5 => (dir, 0.0),
+        _ => (0.0, -0.2),
+    };
+    let eyes = (!popped && u >= 1.0).then_some((open, look));
+    specs(
+        fx,
+        up((p.0, p.1 - 2.2 * bump(u)), MID + 0.4),
+        dir * TAU * (u - 1.0) + if popped { 0.35 } else { nod },
+        1.02 * (1.0 + 0.18 * ring(lands.max(0.0), 4.0, 0.3)) * (1.0 - gone),
+        eyes,
+    );
+    if !popped && !b.shielded && u >= 1.0 {
+        fx.pose(
+            b.ball,
+            Pose {
+                roll: 57.3 * nod * (1.0 - gone),
+                squash: -0.16 * fade(lands, 0.25),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -975,7 +1324,6 @@ fn flutter_tongue(fx: &mut Fx, s: &Strike) {
         glasses: false,
         shock: 0.0,
         lump: None,
-        crown: 0.0,
     };
     // the first: it looks out of the pipe, left and right, and is drawn in again with a gulp; then it is shot
     let same = s.shots.get(1).is_some_and(|b| dist(b.at(1.0).0, touch) < 1.2);
@@ -1254,6 +1602,11 @@ fn clef(shape: &[P], c: P, k: f64, lean: f64) -> Vec<P> {
         .collect()
 }
 
+/// A clef's points as a line.
+fn clef_line(pts: &[P]) -> Vec<P> {
+    smooth(pts, 5)
+}
+
 /// A line of [`M`] points as far apart from each other along `pts`.
 fn even(pts: &[P]) -> Vec<P> {
     let track = Track::new(pts.to_vec());
@@ -1261,11 +1614,19 @@ fn even(pts: &[P]) -> Vec<P> {
     (0..M).map(|i| track.0.at(i as f64 * step).0).collect()
 }
 
+/// The blow the shot `shot` lands with: the one at its end, at its time.
+fn blow_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let (end, _) = shot.at(1.0);
+    (s.blows.iter())
+        .filter(|b| (b.age - shot.age).abs() < 0.05 && dist(b.at, end) < 2.4)
+        .min_by(|a, b| dist(a.at, end).total_cmp(&dist(b.at, end)))
+}
+
 /// Where the curl of the clef closes at the end of the shot `shot`, and how big that clef is: round the ball it
 /// strikes, or round what stops it.
 fn curl(s: &Strike, shot: &Shot) -> (P, f64) {
     let (end, way) = shot.at(1.0);
-    match s.blows.iter().find(|b| b.of == shot.i) {
+    match blow_of(s, shot) {
         Some(b) if b.shielded => (b.at, 1.45),
         Some(b) => (b.at, 1.0),
         None => (polar(end, way, 0.6), 0.8),
@@ -1288,20 +1649,55 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             continue;
         };
         let clear = s.shots.get(i).map_or(s.me, |t| curl(s, t).0);
-        if breaks < 0.0 {
-            sn.draw(fx, &line, 0.0);
+        let partner = s.shots.get(i).and_then(|t| partner(s, t));
+        // a rose between its teeth
+        let (p, a) = Spine::new(&line).at(0.0);
+        let way = a + sn.nod;
+        let mouth = off(p, way, 0.78 * sn.head, 0.0);
+        if breaks < 0.0 || partner.is_some() {
+            if s.b < GONE {
+                sn.draw(fx, &line, 0.0);
+            }
+            let k = pop(s.on(-2.2, -2.0));
+            let thrown = if partner.is_some() {
+                s.on(LEAVES, LEAVES + 0.35)
+            } else {
+                0.0
+            };
+            if let Some(b) = partner {
+                dances(fx, s, b, i);
+            }
+            if thrown > 0.0 {
+                // it throws it to its partner
+                let lies = (clear.0 - 0.85 * s.dir(), clear.1 + 0.8);
+                let at = along(swung(s, i, LEAVES), lies, eo(thrown));
+                let k = 1.1 * (1.0 - ei(s.on(3.3, 3.6)));
+                rose(
+                    fx,
+                    up(at, MID + 0.5 + 1.8 * bump(thrown)),
+                    0.5 + 6.0 * (1.0 - thrown),
+                    k,
+                );
+            } else {
+                rose(
+                    fx,
+                    up(mouth, if s.b > 0.0 { MID + 0.4 } else { sn.h + 0.2 }),
+                    way + PI / 2.0,
+                    k,
+                );
+            }
         } else {
             shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
+            // (nobody to give it to: it falls on the page)
+            let falls = ei(seg(breaks, 0.0, 0.3));
+            let lies = (clear.0 + side * 1.1, clear.1 + 1.5);
+            rose(
+                fx,
+                up(along(mouth, lies, falls), lerp(MID + 0.4, LOW + 0.2, falls)),
+                turn(way + PI / 2.0, 0.4, falls),
+                1.0 - ei(s.on(3.2, 3.6)),
+            );
         }
-    }
-    for (shot, b) in s
-        .shots
-        .iter()
-        .filter_map(|t| Some((t, s.blows.iter().find(|b| b.of == t.i)?)))
-    {
-        let (c, k) = curl(s, shot);
-        let bite = polar(c, -0.95, k);
-        fx.star(up(bite, MID), 1.15 * b.force.max(0.8), ICE.mid, b.age, s.seed + 5);
     }
     // the charmer keeps time, and hops when they snap
     let playing = 1.0 - eio(s.on(-0.6, 0.0));
@@ -1315,6 +1711,100 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
+}
+
+/// When the dance is over and they go, and when they are out of sight.
+const LEAVES: f64 = 2.8;
+const GONE: f64 = 3.55;
+
+/// Whom the snake of `shot` has asked to dance: the ball it struck, if that is still there. Where both have struck the same
+/// one, the first has asked first, and the other goes to pieces.
+fn partner<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
+    let b = blow_of(s, shot)?;
+    let gone = s.blows.iter().any(|x| x.ball == b.ball && x.popped);
+    let taken = (s.shots.iter())
+        .filter(|t| t.i < shot.i)
+        .any(|t| blow_of(s, t).is_some_and(|x| x.ball == b.ball));
+    (!b.shielded && !gone && !taken && b.landed()).then_some(b)
+}
+
+/// How far the couple `i` has turned by the beat `b`: half round on 1, half round on 1.5, and then they whirl.
+fn turned(i: usize, b: f64) -> f64 {
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let half = |b0: f64| 0.5 * eio(seg(b, b0, b0 + 0.4));
+    side * TAU * (half(1.0) + half(1.5) + 2.0 * eio(seg(b, 1.95, LEAVES)))
+}
+
+/// How far the couple `i` stands from the mat at the beat `b`: a long step to this side, a long step to that, and then
+/// round it in a circle as they whirl. (The other couple does the same to the other side: they never meet.)
+fn steps(i: usize, b: f64) -> P {
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let to = |b0: f64| eio(seg(b, b0, b0 + 0.35));
+    let u = seg(b, 1.95, LEAVES);
+    let round = polar((0.0, 0.0), TAU * eio(u), 0.7 * bump(u));
+    (
+        side * (1.15 * (to(1.0) - 2.0 * to(1.5) + to(1.9)) + round.0),
+        0.5 * round.1 - 0.25 * (bump(seg(b, 1.0, 1.35)) + bump(seg(b, 1.5, 1.85))),
+    )
+}
+
+/// Where the head of dancer `i` is at the beat `b`, cheek to cheek with its partner.
+fn swung(s: &Strike, i: usize, b: f64) -> P {
+    let c = s.shots.get(i).map_or(s.to, |t| curl(s, t).0);
+    let (o, a) = (steps(i, b), turned(i, b));
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    polar((c.0 + o.0, c.1 + o.1), a + side * 0.55 - PI / 2.0, 2.5)
+}
+
+/// Dancer `i` wound round its partner at the beat `b`: its body once and a bit round it, its neck up beside it.
+fn embraces(s: &Strike, i: usize, b: f64) -> Vec<P> {
+    let c = s.shots.get(i).map_or(s.to, |t| curl(s, t).0);
+    let (o, a) = (steps(i, b), turned(i, b) - PI / 2.0);
+    let c = (c.0 + o.0, c.1 + o.1);
+    let side = if i == 0 { 1.0 } else { -1.0 };
+    let mut pts: Vec<P> = (0..=22)
+        .map(|j| f64::from(j) / 22.0)
+        .map(|v| polar(c, a - side * (0.75 + 1.2 * TAU * (1.0 - v)), lerp(2.15, 1.36, eo(v))))
+        .collect();
+    pts.push(polar(c, a - side * 0.3, 1.62));
+    pts.push(polar(c, a + side * 0.12, 2.2));
+    pts.push(swung(s, i, b));
+    smooth(&pts, 3)
+}
+
+/// The partner of dancer `i` is danced with: led to this side and to that, and whirled till it does not know where it is.
+fn dances(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
+    let o = steps(i, s.b);
+    let whirls = bump(s.on(1.95, LEAVES));
+    let giddy = s.on(LEAVES, LEAVES + 0.1) * (1.0 - s.on(3.4, 3.8));
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (o.0 + 0.16 * giddy * sin(TAU * 1.5 * s.b), o.1),
+            roll: 57.3 * turned(i, s.b) + 14.0 * giddy * sin(TAU * s.b),
+            lift: 0.7 * whirls,
+            squash: 0.12 * whirls,
+            ..Pose::REST
+        },
+    );
+}
+
+/// A red rose at `at`, its stem along `way`, `k` its size.
+fn rose(fx: &mut Fx, at: P3, way: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    const RED: Col = hex(0xe8203c);
+    const GREEN: Col = hex(0x3fae4a);
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    t.rod((-0.95, 0.0), (0.5, 0.0), 0.075 * k, GREEN);
+    t.slab(&[(-0.6, 0.0), (-0.42, 0.34), (-0.06, 0.38), (-0.2, 0.06)], GREEN);
+    for (x, y, r) in [(0.62, 0.24, 0.34), (0.62, -0.24, 0.34), (0.94, 0.0, 0.34)] {
+        t.oval((x, y), r, r, RED);
+    }
+    t.oval((0.7, 0.0), 0.3, 0.3, hex(0xff5a68)).flat();
+    t.oval((0.74, 0.02), 0.16, 0.16, hex(0xa3102a)).flat();
+    fx.tool(t);
 }
 
 /// Dancer `i` now: its line from the tail to the head, and how it is. Beside `home` it dances and snaps into a clef;
@@ -1335,7 +1825,6 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
         glasses: false,
         shock: 0.0,
         lump: None,
-        crown: 0.0,
     };
     let runs = -1.75 + 0.12 * i as f64;
     let shot = s.shots.get(i);
@@ -1383,6 +1872,14 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     let (c, k) = curl(s, shot);
     // the way it takes: its clef's own line, its shot's path, the line of the clef round the ball
     let from = clef(&TREBLE, home, 0.84, 0.0);
+    // (on the beat its curl snaps tight round what is in it)
+    let land = lands(s, shot);
+    let tight = match blow_of(s, shot) {
+        Some(b) if b.popped => 0.55,
+        Some(b) if b.shielded => 0.94,
+        _ => 0.74,
+    };
+    let (wide, k) = (k, k * lerp(1.0, tight, ei(seg(s.b, land - 0.2, land))));
     let to = clef(&TREBLE, c, k, 0.0);
     let mut pts = smooth(&from, 5);
     let own = Track::new(pts.clone()).long();
@@ -1401,26 +1898,48 @@ fn dancer<'a>(fx: &mut Fx, s: &Strike, i: usize, home: P) -> Option<(Vec<P>, Sna
     between.extend(
         (1..n)
             .map(|j| shot.at(f64::from(j) / f64::from(n)).0)
-            .filter(|p| dist(*p, to[0]) < ahead && dist(*p, c) > 3.6 * k),
+            .filter(|p| dist(*p, to[0]) < ahead && dist(*p, c) > 3.6 * wide),
     );
     between.extend([to[0], to[1]]);
     let mid = smooth(&between, 5);
     pts.extend(&mid[5..mid.len() - 5]);
     pts.extend(round);
     let track = Track::new(pts);
-    let land = lands(s, shot);
-    // it rushes round the ball, draws its head back, and bites
-    let u = seg(s.b, runs, land - 0.42);
-    let back = 0.55 * eo(seg(s.b, land - 0.42, land - 0.2));
-    let lunge = ei(seg(s.b, land - 0.16, land));
-    let head = lerp(own, track.long(), 0.25 * u * u + 0.75 * u) - back * (1.0 - lunge);
+    // it asks for a dance
+    if s.b > land + 0.3 && partner(s, shot).is_some() {
+        let held = even(&clef_line(&to));
+        let now = even(&embraces(s, i, s.b.min(LEAVES)));
+        let mut line = blend(&held, &now, eio(seg(s.b, land + 0.3, land + 0.72)));
+        if s.b > LEAVES {
+            // and home, its head first
+            let (own, end) = (Track::new(now.clone()).long(), now[now.len() - 1]);
+            let mut way = now;
+            way.extend(
+                curve(end, off(along(end, me, 0.5), angle(end, me), 0.0, side * 2.0), me, 12)
+                    .into_iter()
+                    .skip(1),
+            );
+            let track = Track::new(way);
+            let head = lerp(own, track.long() + own, ei(seg(s.b, LEAVES, GONE)));
+            line = track.piece((head - own).min(track.long() - 0.4), head.min(track.long()));
+        }
+        let looks = Spine::new(&line).at(0.0).1;
+        let at_it = 1.0 - seg(s.b, LEAVES, LEAVES + 0.1);
+        sn.long = STUMP * Spine::new(&line).long();
+        sn.nod = turn(0.0, angle(line[line.len() - 1], c) - looks, 0.85 * at_it);
+        sn.head = 1.2;
+        return Some((line, sn));
+    }
+    // it rushes round the ball; then it looks at what it has caught, and at us
+    let u = seg(s.b, runs, land - 0.2);
+    let head = lerp(own, track.long(), 0.25 * u * u + 0.75 * u);
     let line = track.piece((head - long).max(0.0), head);
     let looks = Spine::new(&line).at(0.0).1;
-    let bites = pop(seg(s.b, land - 0.4, land - 0.2));
+    let caught = eo(seg(s.b, land + 0.05, land + 0.25));
     sn.long = STUMP * Spine::new(&line).long();
-    sn.jaw = bites * (1.0 - 0.45 * lunge);
-    sn.nod = turn(0.0, angle(line[line.len() - 1], c) - looks, bites);
-    sn.head = 0.95 + 0.1 * bites;
+    sn.nod = 0.75 * turn(0.0, angle(line[line.len() - 1], c) - looks, caught);
+    sn.tongue = bump(seg(s.b, land + 0.15, land + 0.45));
+    sn.head = 0.95 + 0.22 * caught;
     Some((line, sn))
 }
 
@@ -1452,248 +1971,173 @@ fn foil(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- PICCOLO: the smallest flute calls the biggest snake
+// ---- PICCOLO: the smallest flute calls the smallest king; and behind it stands the right one
 
-/// How long the king is, and half its width, balls.
-const LONG: f64 = 17.0;
-const THICK: f64 = 0.8;
-/// How big its head is, and how far before its head's middle its crown sits for each of that size.
-const HEAD: f64 = 3.0;
-const CROWN: f64 = -0.2;
+/// How high over its basket the king holds its head, balls, and how big that is when it bites (1 is 3.2 balls wide).
+const TALL: f64 = 6.0;
+const BITING: f64 = 1.24;
+/// Where in its open mouth a ball sits, balls below the middle of its head for each of that size.
+const MOUTHFUL: f64 = 1.72;
+/// The king from the front: its hood's facets to the light and away from it, its belly and that one's scales.
+const HOOD: [Col; 4] = [hex(0x9fbcff), hex(0x6f92f0), hex(0x5674d6), hex(0x3d57ae)];
+const BELLY: Col = hex(0xf1f6ff);
+const SCALES: Col = hex(0xa9bdf0);
+const GOLD: Col = hex(0xffc93c);
+const GOLD_LO: Col = hex(0xb06f1c);
 
-/// The king's way: under and over the page, from behind its charmer to the last ball.
-struct Way {
-    track: Track,
-    /// Where it is over the page: from the hole it comes out of to the one it goes down, balls along its way.
-    out: Vec<(f64, f64)>,
-    /// Where its head is when: beats from the one, balls along its way.
-    when: Vec<(f64, f64)>,
+/// How the king holds itself now, seen from the front.
+#[derive(Clone, Copy)]
+struct Regal {
+    /// The middle of its head, how big that is, how far it is tilted.
+    at: P,
+    k: f64,
+    roll: f64,
+    /// How wide its hood is open, how far its jaws, how far its eyes and its tongue is out (0 to 1).
+    hood: f64,
+    jaw: f64,
+    eyes: f64,
+    tongue: f64,
+    /// Where its eyes look, -1 to 1 each way (right, up).
+    look: P,
+    /// Where a mouthful runs down its neck, balls behind its head.
+    lump: Option<f64>,
 }
 
-impl Way {
-    fn of(s: &Strike) -> Way {
-        const FINE: u32 = 5;
-        let mut balls: Vec<(P, f64)> = (s.blows.iter()).map(|b| (b.at, 0.5 * b.slot as f64)).collect();
-        balls.dedup_by(|a, b| a.1 == b.1);
-        if balls.is_empty() {
-            balls.push((s.to, 0.0));
-        }
-        // it stands up beside its charmer, where the page has room, dives, and goes to the first ball in an S
-        let room = if s.me.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
-        let x = s.me.0 + 3.4 * s.dir();
-        let y = |k: f64| s.me.1 + k * room;
-        // (the first point: where its hood's end lies while it stands)
-        let mut pts = vec![(x, y(9.4)), (x, y(5.4)), (x, y(2.9)), (x + 0.5 * s.dir(), y(-0.6))];
-        let from = pts[3];
-        let first = balls[0].0;
-        let (far, to) = (dist(from, first), angle(from, first));
-        for (k, side) in [(0.3, 1.0), (0.62, -1.0)] {
-            pts.push(off(from, to, k * far, side * 0.14 * far.min(9.0)));
-        }
-        let mut holes = vec![(1usize, 3usize)];
-        let mut hits = Vec::new();
-        for (i, &(c, b)) in balls.iter().enumerate() {
-            let from = if i == 0 { pts[pts.len() - 1] } else { balls[i - 1].0 };
-            let way = angle(from, c);
-            let room = |j: Option<&(P, f64)>| j.map_or(9.0, |n| dist(n.0, c));
-            let before = (0.44 * if i == 0 { 9.0 } else { room(balls.get(i - 1)) }).min(2.0);
-            let last = i + 1 == balls.len();
-            let after = if last {
-                5.4
-            } else {
-                (0.44 * room(balls.get(i + 1))).min(2.4)
-            };
-            pts.extend([polar(c, way, -before), c]);
-            if last {
-                pts.push(polar(c, way + 0.12, 0.5 * after));
-            }
-            pts.push(polar(c, way + if last { 0.3 } else { 0.0 }, after));
-            let end = pts.len() - 1;
-            holes.push((end - if last { 3 } else { 2 }, end));
-            hits.push((b, end - if last { 2 } else { 1 }));
-        }
-        let end = pts[pts.len() - 1];
-        let before = pts[pts.len() - 2];
-        pts.push(polar(end, angle(before, end), 3.0));
-        let track = Track::new(smooth(&pts, FINE));
-        let at = |i: usize| track.0.far[i * FINE as usize];
-        let out: Vec<(f64, f64)> = holes.iter().map(|&(a, b)| (at(a), at(b))).collect();
-        // up, a look round, down; along under the page beat by beat; up under each ball, which then sits in its crown
-        let (up_to, down) = (at(2), out[0].1);
-        let under = out[1].0;
-        let crown = -CROWN * HEAD;
-        let mut when = vec![
-            (-3.0, out[0].0 - 0.2),
-            (-2.65, up_to),
-            (-2.05, up_to - 0.4),
-            (-1.7, down + 0.6),
-            (-1.0, lerp(down, under, 0.5)),
-            (-0.17, under - 0.2),
-        ];
-        for (k, &(b, i)) in hits.iter().enumerate() {
-            when.push((b, at(i) + crown));
-            if k + 1 < hits.len() {
-                when.push((b + 0.24, at(i + 1) + 0.6));
-            }
-        }
-        let (b, i) = hits[hits.len() - 1];
-        let gone = out[out.len() - 1].1;
-        when.extend([
-            (b + 0.35, at(i) + 2.7),
-            (2.5, at(i) + 2.3),
-            (2.8, gone + 0.6),
-            (4.0, gone + LONG),
-        ]);
-        Way { track, out, when }
-    }
+/// One bite of the king: on which beat, where, how big its head is for it, and whether nothing is left of the ball.
+#[derive(Clone, Copy)]
+struct Bite {
+    b: f64,
+    at: P,
+    k: f64,
+    gone: bool,
+}
 
-    /// Where its head is at the beat `b`.
-    fn head(&self, b: f64) -> f64 {
-        let k = self.when.partition_point(|w| w.0 <= b);
-        if k == 0 {
-            return self.when[0].1;
-        }
-        let Some(to) = self.when.get(k) else {
-            return self.when[k - 1].1;
-        };
-        let from = self.when[k - 1];
-        lerp(from.1, to.1, eio(seg(b, from.0, to.0)))
-    }
+/// When things happen round the bites, beats from the one: the last of them, when the king leaves it, when it has gone
+/// down into the basket (its crown is too wide for that), and when the small one follows.
+struct After {
+    last: f64,
+    back: f64,
+    home: f64,
+    goes: f64,
+}
 
-    /// When its head has come to `at` first.
-    fn there(&self, at: f64) -> f64 {
-        let Some(k) = self.when.iter().position(|w| w.1 >= at) else {
-            return f64::MAX;
-        };
-        if k == 0 {
-            return self.when[0].0;
-        }
-        let (mut early, mut late) = (self.when[k - 1].0, self.when[k].0);
-        for _ in 0..12 {
-            let mid = 0.5 * (early + late);
-            if self.head(mid) < at { early = mid } else { late = mid }
-        }
-        late
+/// When the king wears its crown, beats from the one.
+const CROWNED: f64 = -1.0;
+
+fn bites(s: &Strike) -> Vec<Bite> {
+    let mut all: Vec<Bite> = (s.blows.iter())
+        .filter(|b| b.kind == HitKind::Own)
+        .map(|b| Bite {
+            b: 0.5 * b.slot as f64,
+            at: b.at,
+            // (a dome must fit in its mouth, too)
+            k: BITING * if b.shielded { 1.35 } else { 1.0 },
+            gone: b.popped,
+        })
+        .collect();
+    all.sort_by(|a, b| a.b.total_cmp(&b.b));
+    all.dedup_by(|a, b| a.b == b.b);
+    if all.is_empty() {
+        all.push(Bite {
+            b: 0.0,
+            at: s.to,
+            k: BITING,
+            gone: true,
+        });
+    }
+    all
+}
+
+fn after(all: &[Bite]) -> After {
+    let end = all[all.len() - 1];
+    // (what it has swallowed it chews first)
+    let back = end.b + if end.gone { 1.0 } else { 0.35 };
+    After {
+        last: end.b,
+        back,
+        home: back + 0.7,
+        goes: back + 1.65,
     }
 }
 
-/// The holes the king tears, each from the moment its head comes to it, and the crease its way leaves.
-fn torn(fx: &mut Fx, s: &Strike) {
-    let way = Way::of(s);
-    let ends = way.out.iter().flat_map(|&(a, b)| [(a, 1.0), (b, -1.0)]);
-    for (i, (at, inward)) in ends.enumerate() {
-        let open = pop(seg(s.b, way.there(at) - 0.02, way.there(at) + 0.16));
-        let (p, a) = way.track.0.at(at);
-        if open < 0.05 || !fx.seen(p, 2.4) {
-            continue;
-        }
-        let p = off(p, a, 0.25 * inward, 0.0);
-        let rim: Vec<P> = (0..11u64)
-            .map(|j| {
-                let an = j as f64 * TAU / 11.0;
-                let r = if j % 2 == 0 { 1.6 } else { 1.25 } * (0.88 + 0.24 * rnd(s.seed + 31 * i as u64, j)) * open;
-                off(p, a, 0.95 * r * cos(an), 1.05 * r * sin(an))
-            })
-            .collect();
-        fx.hole(&rim, s.seed + i as u64);
-    }
+/// Where the basket stands: half way to the enemy, and low enough that a king has room over it.
+fn throne(s: &Strike) -> P {
+    (lerp(s.me.0, s.to.0, 0.46), (s.me.1 + 0.9).clamp(12.4, 14.4))
 }
 
 fn king(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
-    if s.b < 0.0 {
-        torn(fx, s);
+    let dir = s.dir();
+    let c = throne(s);
+    let all = bites(s);
+    let then = after(&all);
+    fx.dim(0.4 * eio(s.on(-2.8, -1.3)) * (1.0 - eio(s.on(then.back, then.back + 1.6))));
+    // the basket comes down, and the page jumps
+    let drop = s.since(-3.75);
+    let h = 6.0 * (1.0 - ei(s.on(-4.0, -3.75)));
+    let size = (1.0 - ei(s.on(then.goes + 0.2, then.goes + 0.6))) * (1.0 + 0.05 * h);
+    let base = (c.0, c.1 - 0.5 * h);
+    let squash = 0.14 * ring(drop, 4.0, 0.3);
+    if size > 0.05 {
+        basket(fx, base, size * (1.0 + squash));
     }
-    let way = Way::of(s);
-    let head = way.head(s.b);
-    // under the page: a ridge that the staves and the notes ride over
-    let tail = head - LONG;
-    for w in way.out.windows(2) {
-        let (a, b) = ((w[0].1 + 0.3).max(tail), (w[1].0 - 0.3).min(head));
-        if b - a > 0.4 {
-            fx.ridge(&way.track.piece(a, b), 1.5, 1.5);
-        }
+    fx.dust(c, 1.8, seg(drop, 0.0, 0.5), s.seed + 2);
+    // the right king, from behind
+    let king = regal(s, c, &all, &then);
+    if let Some(r) = &king {
+        stands(fx, r, c);
     }
-    let (from, to) = (tail.max(0.0), head.min(way.track.long()));
-    let rears = pop(s.on(-2.85, -2.5)) * (1.0 - ei(s.on(-2.05, -1.85)));
-    let last = s.blows.iter().map(|b| 0.5 * b.slot as f64).fold(0.0, f64::max);
-    let stands = pop(s.on(last + 0.3, last + 0.6)) * (1.0 - ei(s.on(2.5, 2.7)));
-    if to > from + 0.2 {
-        let line = way.track.piece(from, to);
-        let spine = Spine::new(&line);
-        let mut sn = Snake {
-            skin: &KING,
-            thick: THICK,
-            long: LONG,
-            head: HEAD,
-            hood: rears.max(stands).max(0.35),
-            jaw: 0.0,
-            tongue: bump(s.on(-2.5, -2.2)) + bump(s.on(last + 0.7, last + 1.0)) + bump(s.on(last + 1.1, last + 1.4)),
-            nod: 0.32 * sin(PI * s.b) * rears.max(stands),
-            h: LOW + 0.4,
-            glasses: false,
-            shock: 0.0,
-            lump: None,
-            crown: 1.0,
-        };
-        for &(a, b) in &way.out {
-            // (what of it is out of this hole, behind its head)
-            let (d0, d1) = ((to - b).max(0.0), (to - a).min(spine.long()));
-            if d1 - d0 < 0.15 {
-                continue;
-            }
-            let heads = d0 <= 0.0;
-            let mut t = Tool::new(Place::page(sn.h));
-            sn.cuts(&mut t, &spine, (d0, d1), [!heads, to - a <= spine.long()]);
-            if heads {
-                // its head and hood come up out of the hole with it, and go down into the other
-                let k = lerp(0.5, 1.0, eo(seg(to - a, 0.0, 1.6))) * (1.0 - ei(seg(to - b, -1.6, 0.0)));
-                sn.head = HEAD * k;
-                sn.hood *= seg(to - a, 0.6, 2.2);
-                if k > 0.1 {
-                    sn.spread(&mut t, &spine);
-                }
-                fx.tool(t);
-                if k > 0.1 {
-                    let (p, an) = spine.at(0.0);
-                    sn.face(fx, p, an + sn.nod);
-                }
-            } else {
-                fx.tool(t);
-            }
-        }
+    // the small one before it, and the crown that is far too big for it
+    small_one(fx, s, c, &all, &then);
+    if size > 0.05 {
+        wall(fx, base, size * (1.0 + squash));
     }
-    small_one(fx, s, &way);
-    // its charmer plays on the beats, and starts when it sees what it has called
-    let starts = seg(s.b, -2.9, -2.6) * (1.0 - s.on(-2.1, -1.8));
+    crown_goes(fx, s, c, king.as_ref(), &then);
+    // its charmer plays on the beats; that one it has not called
+    let starts = seg(s.b, -1.5, -1.3) * (1.0 - s.on(-0.6, -0.2));
     fx.pose(
         s.who,
         Pose {
-            off: (0.08 * starts * sin(80.0 * s.t) - 0.35 * s.dir() * starts, 0.0),
-            lift: 0.9 * bump(s.on(-2.9, -2.45)),
-            roll: 12.0 * sin(TAU * s.b) * bump(s.on(-4.0, -2.8)),
+            off: (0.07 * starts * sin(80.0 * s.t) - 0.4 * dir * starts, 0.0),
+            lift: 1.1 * bump(s.on(-1.5, -1.0)),
+            roll: 11.0 * sin(PI * s.b) * eo(s.on(-4.0, -3.7)) * (1.0 - s.on(-1.8, -1.5)),
             ..Pose::REST
         },
     );
-    for b in &s.blows {
-        let trembles = seg(b.age, -0.45, 0.0) * f64::from(b.age < 0.0);
-        let tossed = bump(seg(b.age, 0.0, 0.42));
+    // the others get small on their mats
+    for f in &s.foes {
+        let hit = all.iter().find(|x| dist(x.at, f.at) < 0.5).map_or(0.0, |x| x.b);
+        let fear = eio(s.on(-1.6, -1.1)) * (1.0 - seg(s.b, hit - 0.08, hit));
         fx.pose(
-            b.ball,
+            f.ball,
             Pose {
-                off: (0.09 * trembles * sin(75.0 * s.t), 0.06 * trembles * cos(61.0 * s.t)),
-                lift: if b.shielded { 0.0 } else { 2.0 * tossed },
+                off: (
+                    0.3 * dir * fear + 0.07 * fear * sin(76.0 * s.t + f.ball as f64),
+                    0.05 * fear * cos(63.0 * s.t),
+                ),
+                size: 1.0 - 0.2 * fear,
                 ..Pose::REST
             },
         );
-        if b.age > 0.0 {
-            fx.dust(b.at, 2.6, seg(b.age, 0.0, 0.6), s.seed + b.i as u64);
+    }
+    for b in s.blows.iter().filter(|b| b.kind == HitKind::Own && b.landed()) {
+        if !b.shielded && !b.popped {
+            // let go, and spat up
+            let u = seg(b.age, 0.04, 0.55);
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 1.8 * bump(u),
+                    roll: 360.0 * dir * eo(u),
+                    ..Pose::REST
+                },
+            );
         }
         fx.scraps(
             up(b.at, LOW),
             b.age,
-            1.3,
-            9,
+            1.1,
+            7,
             7.0,
             hex(0xf3e7c8),
             s.seed + 40 + b.i as u64,
@@ -1701,33 +2145,612 @@ fn king(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The snake one expects of a piccolo: a tiny one with a tiny crown. What it stands on turns out to be the king's head.
-fn small_one(fx: &mut Fx, s: &Strike, way: &Way) {
-    let out = pop(s.on(-3.95, -3.7)) * (1.0 - ei(s.on(-2.16, -2.02)));
+/// The king now, over the basket at `c`, or nothing where it is not to be seen.
+fn regal(s: &Strike, c: P, all: &[Bite], then: &After) -> Option<Regal> {
+    if s.b < -2.6 || s.b > then.home {
+        return None;
+    }
+    let dir = s.dir();
+    // up, without a sound; on the eighth its hood snaps open, and its eyes; its tongue goes for the crown
+    let rise = eio(s.on(-2.6, -1.85));
+    let opens = pop(s.on(-1.65, -1.42));
+    let bow = bump(s.on(-1.5, -1.1));
+    let draws = eio(s.on(-0.7, -0.35));
+    let lands = ring(s.since(CROWNED), 3.0, 0.3);
+    let rest = (c.0 + 0.22 * sin(PI * s.b), c.1 - TALL * rise + 0.4 * (1.0 - rise));
+    let mut r = Regal {
+        at: (rest.0, rest.1 + 0.7 * bow + 0.2 * lands),
+        k: lerp(0.72, 1.0, rise),
+        roll: 0.06 * sin(PI * s.b),
+        hood: lerp(0.12, 1.0, opens),
+        jaw: 0.0,
+        eyes: opens,
+        tongue: bump(s.on(-1.5, -1.12)),
+        // (down at the small one, and then at them)
+        look: along((0.0, -1.0), (0.9 * dir, -0.2), eo(s.on(-1.0, -0.85))),
+        lump: None,
+    };
+    if s.b < -0.35 {
+        // it takes aim: over them it looms, and its mouth opens
+        r.at = (r.at.0 + 1.1 * dir * draws, r.at.1 - 0.2 * draws);
+        r.jaw = 0.55 * draws;
+        r.roll += 0.16 * dir * draws;
+        return Some(r);
+    }
+    // where its head is, and how tilted, with its mouth round a ball
+    let held = |x: &Bite| {
+        let lean = (x.at.0 - c.0).atan2_(c.1 - 1.0 - x.at.1);
+        let lean = lean * lerp(0.95, 0.42, seg(lean.abs(), 0.95, 1.4));
+        let down = polar((0.0, 0.0), PI / 2.0 + lean, MOUTHFUL * x.k);
+        ((x.at.0 - down.0, x.at.1 - down.1), lean, x.k)
+    };
+    let drawn = ((r.at.0 + 1.1 * dir, r.at.1 - 0.2), r.roll + 0.16 * dir, 1.0);
+    if s.b < then.last {
+        // from one to the next, an eighth each
+        let i = all.iter().position(|x| x.b > s.b).unwrap_or(0);
+        let to = held(&all[i]);
+        let (from, start) = if i == 0 {
+            (drawn, -0.35)
+        } else {
+            (held(&all[i - 1]), all[i - 1].b + 0.1)
+        };
+        let u = seg(s.b, start, all[i].b);
+        let go = if i == 0 { ei(u) } else { eio(u) };
+        let p = along(from.0, to.0, go);
+        r.at = (p.0, p.1 - 1.5 * bump(u));
+        r.roll = lerp(from.1, to.1, go);
+        r.k = lerp(from.2, to.2, go) + 0.12 * bump(u);
+        let open = if i == 0 { 0.55 } else { 0.98 };
+        r.jaw = lerp(open, 1.12, seg(u, 0.0, 0.5)) - 0.14 * ei(seg(u, 0.8, 1.0));
+        return Some(r);
+    }
+    // the last one: let go; or chewed, and down it goes
+    let end = &all[all.len() - 1];
+    let (at, lean, k) = held(end);
+    let gone = f64::from(end.gone);
+    let age = s.b - end.b;
+    let shut = if end.gone {
+        pop(seg(age, 0.08, 0.36))
+    } else {
+        eo(seg(age, 0.2, 0.4))
+    };
+    let chews = gone * bump(4.0 * age - (4.0 * age).floor()) * seg(age, 0.2, 0.25) * (1.0 - seg(age, 0.74, 0.76));
+    // (its head comes down as its mouth shuts: its chin stays where it was)
+    let drops = polar((0.0, 0.0), PI / 2.0 + lean, 1.1 * k * shut.min(1.0) * gone);
+    let there = (at.0 + drops.0, at.1 + drops.1 - 0.12 * chews);
+    // back over its basket, and down into it
+    let over = eio(s.on(then.back, then.back + 0.45));
+    let sinks = ei(s.on(then.back + 0.4, then.home));
+    let p = along(there, (c.0, c.1 - 3.4), over);
+    r.at = (p.0, p.1 - 1.2 * bump(over) + 3.7 * sinks);
+    r.roll = lerp(lean, 0.0, over);
+    r.k = lerp(lerp(k, 1.0, over), 0.75, sinks);
+    r.hood = lerp(1.0, 0.1, sinks);
+    r.jaw = (1.0 - shut).max(0.0) + 0.16 * chews;
+    r.look = (0.0, 0.0);
+    r.eyes = 1.0 - 0.75 * gone * seg(age, 0.2, 0.3) * (1.0 - seg(age, 0.72, 0.8));
+    r.tongue = gone * bump(seg(age, 0.72, 1.05));
+    r.lump = (end.gone && age > 0.6 && age < 1.5).then_some(lerp(2.5, 12.0, seg(age, 0.6, 1.5)));
+    Some(r)
+}
+
+/// The angle from straight up toward the right of a point `self` to the right and `up` above.
+trait Lean {
+    fn atan2_(self, up: f64) -> f64;
+}
+
+impl Lean for f64 {
+    fn atan2_(self, up: f64) -> f64 {
+        angle((0.0, 0.0), (up, self))
+    }
+}
+
+/// The king from the front: its neck out of the basket at `c`, its hood, its head; the fangs over what it bites.
+fn stands(fx: &mut Fx, r: &Regal, c: P) {
+    let h = LOW + 0.3;
+    // the neck: up out of the basket, and over to its head
+    let room = (c.1 + 0.1 - r.at.1).max(0.0);
+    let down = polar(r.at, PI / 2.0 + r.roll, 2.0 * r.k);
+    let down = if room < 2.4 * r.k && (down.0 - c.0).abs() < 2.0 {
+        (r.at.0, r.at.1 + 0.7 * room)
+    } else {
+        down
+    };
+    let far = dist(down, c);
+    let line = smooth(
+        &[
+            (c.0, c.1 + 0.2),
+            (c.0, c.1 - 0.3 * far.min(4.0)),
+            along((c.0, c.1 - 0.3 * far.min(4.0)), down, 0.55),
+            down,
+            r.at,
+        ],
+        8,
+    );
+    let spine = Spine::new(&line);
+    let neck = Snake {
+        skin: &KING,
+        thick: 0.82,
+        long: 90.0,
+        head: 1.0,
+        hood: 0.0,
+        jaw: 0.0,
+        tongue: 0.0,
+        nod: 0.0,
+        h,
+        glasses: false,
+        shock: 0.0,
+        lump: r.lump,
+    };
+    if spine.long() > 0.5 {
+        let mut t = Tool::new(Place::page(h));
+        neck.cuts(&mut t, &spine, (0.0, spine.long()), [false; 2]);
+        fx.tool(t);
+    }
+    let place = Place::facing(up(r.at, h), r.roll).scaled(r.k, r.k);
+    // (its hood ends where the basket begins)
+    let fits = if (r.at.0 - c.0).abs() < 2.0 {
+        (room / (5.8 * r.k)).clamp(0.05, 1.0)
+    } else {
+        1.0
+    };
+    hood(fx, place, r.hood, lerp(1.0, 0.7, r.jaw.min(1.0)).min(fits));
+    // the mouth: what is in it lies on it
+    let gape = 2.15 * r.jaw.max(0.0);
+    let mut t = Tool::new(place);
+    if gape > 0.05 {
+        let edge = |x: f64, y0: f64| {
+            [
+                (-x, y0),
+                (-x - 0.14, y0 - 0.5 * gape),
+                (-0.78 * x, y0 - 0.9 * gape),
+                (0.0, y0 - gape),
+                (0.78 * x, y0 - 0.9 * gape),
+                (x + 0.14, y0 - 0.5 * gape),
+                (x, y0),
+                (0.0, y0 + 0.12),
+            ]
+        };
+        t.slab(&edge(1.4, -0.48), MOUTH).flat();
+        t.slab(&edge(1.12, -0.56).map(|(x, y)| (x, y + 0.08 * gape)), THROAT)
+            .flat();
+    }
+    // the chin
+    let chin = |x: f64, y: f64| (x, y - gape);
+    t.slab(
+        &[
+            chin(-1.46, -0.42),
+            chin(-0.9, -0.72),
+            chin(0.0, -0.84),
+            chin(0.9, -0.72),
+            chin(1.46, -0.42),
+            chin(1.02, -1.2),
+            chin(0.0, -1.52),
+            chin(-1.02, -1.2),
+        ],
+        hex(0xc3d3fb),
+    )
+    .flat()
+    .slab(
+        &[
+            chin(0.0, -0.84),
+            chin(0.9, -0.72),
+            chin(1.46, -0.42),
+            chin(1.02, -1.2),
+            chin(0.0, -1.52),
+        ],
+        HOOD[1],
+    )
+    .flat();
+    if gape > 0.6 {
+        for x in [-0.72, 0.72] {
+            t.slab(&[chin(x - 0.17, -0.74), chin(x + 0.17, -0.74), chin(x, -0.28)], FANG)
+                .flat();
+        }
+    }
+    fx.tool(t);
+    if r.tongue > 0.05 {
+        let l = 1.5 * r.tongue;
+        let mut t = Tool::new(place);
+        for x in [-1.0, 1.0] {
+            t.taper(
+                &[
+                    (0.0, -0.72 - 0.3 * gape),
+                    (0.0, -0.8 - 0.62 * l - 0.3 * gape),
+                    (0.3 * x * r.tongue, -0.8 - l - 0.3 * gape),
+                ],
+                0.13 * r.k,
+                0.06 * r.k,
+                hex(0xff3b5e),
+            )
+            .flat();
+        }
+        fx.tool(t);
+    }
+    face_on(fx, place, r);
+    // its fangs hang over what it bites
+    let long = lerp(0.72, 1.55, r.jaw.min(1.0));
+    let mut t = Tool::new(Place::facing(up(r.at, if r.jaw > 0.5 { MID + 0.05 } else { h }), r.roll).scaled(r.k, r.k));
+    for x in [-1.0, 1.0] {
+        let at = lerp(0.52, 0.93, r.jaw.min(1.0)) * x;
+        t.slab(
+            &[
+                (at - 0.24, -0.5),
+                (at + 0.24, -0.5),
+                (at + 0.1 * x - 0.08 * x, -0.55 - 0.62 * long),
+                (at - 0.14 * x, -0.5 - long),
+            ],
+            FANG,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The king's hood from the front, `open` wide, `tall` high: a shield of cut glass, its pale belly down the middle.
+fn hood(fx: &mut Fx, place: Place, open: f64, tall: f64) {
+    const EDGE: [P; 9] = [
+        (0.7, 1.15),
+        (1.95, 1.2),
+        (3.0, 0.45),
+        (3.55, -0.75),
+        (3.5, -1.95),
+        (2.95, -3.1),
+        (2.1, -4.15),
+        (1.25, -5.0),
+        (0.84, -5.8),
+    ];
+    const BREAST: [f64; 9] = [0.6, 1.0, 1.35, 1.5, 1.5, 1.35, 1.12, 0.9, 0.72];
+    let open = open.max(0.0);
+    let edge = |i: usize, side: f64| {
+        (
+            side * lerp(0.84, EDGE[i].0, open).min(EDGE[i].0.max(0.84)),
+            EDGE[i].1 * tall,
+        )
+    };
+    let breast = |i: usize, side: f64| {
+        (
+            side * lerp(0.6, BREAST[i], open.min(1.0)).min(edge(i, 1.0).0),
+            EDGE[i].1 * tall,
+        )
+    };
+    let mut t = Tool::new(place);
+    let mut all: Vec<P> = (0..9).map(|i| edge(i, 1.0)).collect();
+    all.extend((0..9).rev().map(|i| edge(i, -1.0)));
+    t.slab(&all, HOOD[1]);
+    for (side, tones) in [(-1.0, [HOOD[0], HOOD[1]]), (1.0, [HOOD[2], HOOD[3]])] {
+        for i in 0..8 {
+            t.slab(&[breast(i, side), edge(i, side), edge(i + 1, side)], tones[i % 2])
+                .flat();
+            t.slab(
+                &[breast(i, side), edge(i + 1, side), breast(i + 1, side)],
+                tones[(i + 1) % 2],
+            )
+            .flat();
+        }
+    }
+    let mut middle: Vec<P> = (0..9).map(|i| breast(i, 1.0)).collect();
+    middle.extend((0..9).rev().map(|i| breast(i, -1.0)));
+    t.slab(&middle, BELLY).flat();
+    fx.tool(t);
+    // its belly's scales, right across
+    for i in 0..6 {
+        let y = -1.55 - 0.78 * f64::from(i);
+        let k = EDGE.iter().position(|e| e.1 <= y).unwrap_or(8).max(1);
+        let u = seg(y, EDGE[k - 1].1, EDGE[k].1);
+        let x = lerp(breast(k - 1, 1.0).0, breast(k, 1.0).0, u) - 0.1;
+        let pts: Vec<(P, f64)> = [(-x, y + 0.1), (0.0, y - 0.12), (x, y + 0.1)]
+            .iter()
+            .map(|&(x, y)| (place.point((x, y * tall)), 0.055))
+            .collect();
+        fx.band(place.at.2, pts, SCALES, 0.0, false, 1.0);
+    }
+}
+
+/// The king's head from the front without its chin: brow, cheeks and nose cut like a stone, and its eyes.
+fn face_on(fx: &mut Fx, place: Place, r: &Regal) {
+    let mut t = Tool::new(place);
+    t.slab(
+        &[
+            (-1.54, -0.4),
+            (-1.66, 0.45),
+            (-1.12, 1.3),
+            (1.12, 1.3),
+            (1.66, 0.45),
+            (1.54, -0.4),
+            (0.92, -0.68),
+            (0.0, -0.8),
+            (-0.92, -0.68),
+        ],
+        KING.mid,
+    )
+    .slab(&[(-1.12, 1.3), (1.12, 1.3), (0.44, 0.36), (-0.44, 0.36)], hex(0xdfe9ff))
+    .flat()
+    .slab(
+        &[(-0.44, 0.36), (0.44, 0.36), (0.66, -0.74), (0.0, -0.8), (-0.66, -0.74)],
+        hex(0xf7faff),
+    )
+    .flat()
+    .slab(&[(-1.12, 1.3), (-0.44, 0.36), (-1.66, 0.45)], hex(0xb9ccfb))
+    .flat()
+    .slab(
+        &[
+            (-1.66, 0.45),
+            (-0.44, 0.36),
+            (-0.66, -0.74),
+            (-0.92, -0.68),
+            (-1.54, -0.4),
+        ],
+        hex(0x9db5f4),
+    )
+    .flat()
+    .slab(&[(1.12, 1.3), (0.44, 0.36), (1.66, 0.45)], HOOD[1])
+    .flat()
+    .slab(
+        &[(1.66, 0.45), (0.44, 0.36), (0.66, -0.74), (0.92, -0.68), (1.54, -0.4)],
+        HOOD[2],
+    )
+    .flat();
+    for x in [-1.0, 1.0] {
+        let e = |a: f64, b: f64| (x * a, b);
+        let open = r.eyes.clamp(0.0, 1.05);
+        t.slab(
+            &[e(0.3, -0.02), e(0.42, 0.34), e(1.5, 0.86), e(1.56, 0.3), e(1.0, -0.2)],
+            INK,
+        )
+        .flat();
+        if open <= 0.15 {
+            t.slab(
+                &[e(0.42, 0.06), e(0.5, 0.3), e(1.42, 0.74), e(1.45, 0.4), e(0.98, 0.0)],
+                hex(0x86a2f2),
+            )
+            .flat();
+        } else {
+            let y = |v: f64| lerp(0.12, v, open);
+            t.slab(
+                &[
+                    e(0.42, y(0.02)),
+                    e(0.5, y(0.26)),
+                    e(1.42, y(0.68)),
+                    e(1.45, y(0.3)),
+                    e(0.98, y(-0.09)),
+                ],
+                hex(0xffdf3a),
+            )
+            .flat();
+            let c = (0.95 * x + 0.24 * r.look.0, 0.2 + 0.1 * r.look.1);
+            t.oval(c, 0.12, 0.3 * open, INK).flat();
+        }
+        t.slab(&[e(0.22, 0.24), e(0.3, 0.56), e(1.62, 1.12), e(1.72, 0.74)], HOOD[3])
+            .flat();
+        t.oval((0.24 * x, -0.42), 0.09, 0.07, INK).flat();
+    }
+    fx.tool(t);
+}
+
+/// The crown, the middle of its lower rim at `at`: gold, five points, a pearl on each.
+fn crown(fx: &mut Fx, at: P3, k: f64, roll: f64) {
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.slab(
+        &[
+            (-1.0, -0.12),
+            (-1.2, 1.0),
+            (-0.62, 0.52),
+            (0.0, 1.22),
+            (0.62, 0.52),
+            (1.2, 1.0),
+            (1.0, -0.12),
+            (0.5, -0.24),
+            (-0.5, -0.24),
+        ],
+        GOLD,
+    )
+    .slab(
+        &[
+            (-1.0, -0.12),
+            (-0.5, -0.24),
+            (0.5, -0.24),
+            (1.0, -0.12),
+            (1.05, 0.18),
+            (0.5, 0.05),
+            (-0.5, 0.05),
+            (-1.05, 0.18),
+        ],
+        hex(0xffe795),
+    )
+    .flat()
+    .slab(
+        &[
+            (0.0, 1.22),
+            (0.62, 0.52),
+            (1.2, 1.0),
+            (1.05, 0.18),
+            (0.5, 0.05),
+            (0.0, 0.05),
+        ],
+        mix(GOLD, GOLD_LO, 0.35),
+    )
+    .flat();
+    for (x, y) in [(-1.2, 1.02), (0.0, 1.26), (1.2, 1.02)] {
+        t.dot((x, y), 0.17 * k, WHITE);
+    }
+    t.dot((0.0, 0.32), 0.17 * k, hex(0xe8315a));
+    for x in [-0.62, 0.62] {
+        t.dot((x, 0.28), 0.12 * k, hex(0x3fd6c6));
+    }
+    fx.tool(t);
+}
+
+/// Where the small one's head is, seen from the basket at `c`: up out of it, a jab at every hiss, and down again; with
+/// it, how far out it is.
+fn small_head(s: &Strike, c: P, all: &[Bite], then: &After) -> (P, f64) {
+    let dir = s.dir();
+    let out = pop(s.on(-3.5, -3.2)) * (1.0 - ei(s.on(then.goes, then.goes + 0.25)));
+    let jab = |b: f64| bump(s.on(b - 0.12, b + 0.3));
+    let hiss = 0.35 * (jab(-3.0) + jab(then.home + 0.5)) + 0.55 * all.iter().map(|x| jab(x.b)).fold(0.0, f64::max);
+    let sway = 0.16 * sin(PI * s.b);
+    ((c.0 + sway + dir * hiss, c.1 - 1.55 * out + 0.35 + 0.18 * hiss), out)
+}
+
+/// The snake one expects of a piccolo. It hisses, nobody cares; behind it the king rises and everybody shakes. With
+/// every bite of the king's it bites, too.
+fn small_one(fx: &mut Fx, s: &Strike, c: P, all: &[Bite], then: &After) {
+    let (p, out) = small_head(s, c, all, then);
     if out < 0.05 {
         return;
     }
-    // (where the crown will be, and where it is)
-    let (p, a) = way.track.0.at(way.head(s.b).max(way.head(-2.65)));
-    let c = off(p, a, CROWN * HEAD, 0.0);
-    let sees = eo(s.on(-2.6, -2.45));
-    let wobble = 0.35 * sin(TAU * s.b) * (1.0 - sees);
-    let line = smooth(&[c, (c.0 - 0.1, c.1 - 0.75 * out), (c.0 + wobble, c.1 - 1.4 * out)], 8);
-    let sn = Snake {
-        skin: &KING,
-        thick: 0.2,
-        long: 3.0,
-        head: 0.72,
-        hood: 0.9 * out,
-        jaw: 0.0,
-        tongue: bump(s.on(-3.5, -3.3)) + bump(s.on(-3.15, -2.95)),
-        nod: 0.4 * wobble + 0.5 * sees * sin(30.0 * s.t),
-        h: LOW + 0.7,
-        glasses: false,
-        shock: sees,
-        lump: None,
-        crown: 0.72,
+    let dir = s.dir();
+    let lick = |b: f64| bump(s.on(b - 0.1, b + 0.4));
+    let tongue = lick(-3.0) + lick(then.home + 0.5) + all.iter().map(|x| lick(x.b)).fold(0.0, f64::max);
+    // (its crown is gone: it looks up after it)
+    let sees = eo(s.on(-1.35, -1.2)) * (1.0 - eo(s.on(-0.4, -0.2)));
+    let h = LOW + 0.5;
+    let mut t = Tool::new(Place::page(h));
+    let at = |x: f64, y: f64| (p.0 + x, p.1 - y);
+    t.taper(
+        &[(c.0, c.1 + 0.3), along((c.0, c.1 + 0.1), p, 0.5), p],
+        0.3,
+        0.26,
+        KING.mid,
+    );
+    // its hood, as wide as it can
+    let w = 0.86;
+    t.slab(
+        &[
+            at(0.0, 0.3),
+            at(w, -0.05),
+            at(0.8 * w, -0.5),
+            at(0.0, -1.1),
+            at(-0.8 * w, -0.5),
+            at(-w, -0.05),
+        ],
+        HOOD[1],
+    )
+    .slab(
+        &[at(0.0, 0.3), at(-w, -0.05), at(-0.8 * w, -0.5), at(0.0, -1.1)],
+        HOOD[0],
+    )
+    .flat();
+    if tongue > 0.05 {
+        let l = 0.75 * tongue.min(1.0);
+        for y in [-0.16, 0.16] {
+            t.taper(
+                &[
+                    at(0.2 * dir, -0.05),
+                    at(dir * (0.25 + 0.6 * l), -0.12),
+                    at(dir * (0.25 + l), -0.12 + y),
+                ],
+                0.08,
+                0.05,
+                hex(0xff3b5e),
+            )
+            .flat();
+        }
+    }
+    t.slab(
+        &[
+            at(-0.5, 0.42),
+            at(0.5, 0.42),
+            at(0.6, 0.1),
+            at(0.34, -0.24),
+            at(0.0, -0.34),
+            at(-0.34, -0.24),
+            at(-0.6, 0.1),
+        ],
+        hex(0xeef4ff),
+    );
+    // two round eyes on the enemy; and up
+    for x in [-0.25, 0.25] {
+        let r = 0.2 + 0.1 * sees;
+        let e = at(x, 0.1 + 0.14 * sees);
+        t.oval(e, r + 0.05, r + 0.05, INK)
+            .flat()
+            .oval(e, r, r, WHITE)
+            .flat()
+            .oval((e.0 + 0.09 * dir * (1.0 - sees), e.1 - 0.12 * sees), 0.1, 0.1, INK)
+            .flat();
+    }
+    fx.tool(t);
+}
+
+/// The crown: on the small one, far too big; hooked by a tongue, thrown up, and down on the head it was made for. It is
+/// too wide for the basket, and so the small one has it again.
+fn crown_goes(fx: &mut Fx, s: &Strike, c: P, king: Option<&Regal>, then: &After) {
+    if s.b < -3.75 {
+        return;
+    }
+    let (p, out) = small_head(s, c, &bites(s), then);
+    let dir = s.dir();
+    // on the small one's head, slipping about
+    let rise = pop(s.on(-3.75, -3.4));
+    let y = lerp(c.1 + 0.4, p.1 - 0.52, out.max(0.35 * rise * (1.0 - s.on(0.0, 1.0))));
+    let small = (p.0, y);
+    let slips = 0.16 * sin(PI * s.b + 0.6);
+    let taken = s.on(-1.38, CROWNED);
+    let Some(r) = king.filter(|_| taken > 0.0) else {
+        let bounce = 0.35 * ring(s.since(then.home), 3.0, 0.3);
+        let size = 0.98 * out.max(rise * f64::from(s.b < -3.0)).min(1.0);
+        if size > 0.05 {
+            crown(fx, up((small.0, small.1 - bounce.max(0.0)), LOW + 0.6), size, slips);
+        }
+        return;
     };
-    fx.dust(c, 0.9, seg(s.since(-3.95), 0.0, 0.4), s.seed);
-    sn.draw(fx, &line, 0.0);
+    let brow = |k: f64| polar(r.at, -PI / 2.0 + r.roll, k * r.k);
+    if taken < 1.0 {
+        let q = along((c.0, c.1 - 1.9), brow(1.24), eio(taken));
+        let side = -dir * 2.9 * bump(taken);
+        crown(
+            fx,
+            up((q.0 + side, q.1 - 1.2 * bump(taken)), MID + 2.0),
+            1.0,
+            -dir * TAU * eio(taken),
+        );
+        return;
+    }
+    let lands = s.since(CROWNED);
+    let on = brow(1.24);
+    // (going down it stays on what is already in the basket)
+    let left = s.b > then.back + 0.4 && on.1 > small.1;
+    crown(
+        fx,
+        up(if left { small } else { on }, LOW + 0.6),
+        r.k.max(0.98 * f64::from(left)),
+        r.roll + 0.05 * ring(lands, 3.0, 0.4),
+    );
+    // a perfect fit
+    let gleam = bump(seg(lands, 0.02, 0.4));
+    if gleam > 0.05 {
+        let g = polar(brow(2.0), -PI / 2.0 + 0.7 * -dir, 0.9);
+        let mut t = Tool::new(Place::facing(up(g, HIGH_UP), 0.6 * lands));
+        let pts: Vec<P> = (0..8)
+            .map(|i| {
+                polar(
+                    (0.0, 0.0),
+                    f64::from(i) * TAU / 8.0,
+                    if i % 2 == 0 { gleam } else { 0.2 * gleam },
+                )
+            })
+            .collect();
+        t.slab(&pts, WHITE).flat();
+        fx.tool(t);
+    }
+}
+
+/// Over all of it.
+const HIGH_UP: f64 = 4.0;
+
+/// What stays: the two holes of its fangs in the paper beside each ball it has bitten.
+fn fangs(fx: &mut Fx, s: &Strike) {
+    for (i, x) in bites(s).iter().enumerate() {
+        let open = pop(seg(s.b, x.b, x.b + 0.12));
+        if open < 0.05 || !fx.seen(x.at, 3.0) {
+            continue;
+        }
+        for (j, side) in [-1.0, 1.0].into_iter().enumerate() {
+            let p = (x.at.0 + side * 1.62, x.at.1 + 0.25);
+            let seed = s.seed + (2 * i + j) as u64;
+            fx.cracks(p, 1.3 * open, 5, open.min(1.0), 0.7, seed);
+            fx.hole(&blob(p, 0.4 * open, 0.8, seed), seed);
+        }
+    }
 }

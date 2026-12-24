@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bf_barfight::Side;
 use bf_content::{ball_art, bar_match, offered, roster, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
+use bf_core::roster::short_team_name;
 use bf_picture::img::Img;
 use bf_picture::title::INK;
 use bf_picture::ui::Kind;
@@ -126,17 +127,19 @@ fn builds_for_every_fighter() {
 }
 
 /// The picture writes a fighter's name as every video shows it, never its roster name: the VOICE is the MIC and the
-/// HORN the FRENCH HORN on the line-up card, in the top bar while they play, and on the photo of the one that wins.
+/// HORN the FRENCH HORN on the line-up card, in the top bar while they play (there in its short form, FR. HORN, where the
+/// whole name has no room), and on the photo of the one that wins.
 #[test]
 fn names_are_written_as_shown() {
     for (k, winner, shown) in [(0, Side::A, "MIC"), (1, Side::B, "FRENCH HORN")] {
-        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds; early
+        // enough for a photo of the winner
         let mut ff = bar_fight("VOICE", "HORN", 1);
         ff.handicap[k] = 1.5;
         let m = (1..=60)
             .map(|seed| bar_match(&ff, seed).expect("the match"))
-            .find(|m| m.winner == Some(winner))
-            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches"));
+            .find(|m| m.winner == Some(winner) && m.t_ko.is_some_and(|t| t < bf_barfight::time::KO_WINDOW.1))
+            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches in time"));
         let frame_at = |t: f64| (t * 30.0).ceil() as usize;
         let (turn, ko) = (frame_at(m.turns[1].t_one), frame_at(m.t_ko.expect("a K.O.")));
         let pic = build_bar_picture(Arc::new(m), &ff).expect("the picture");
@@ -149,18 +152,25 @@ fn names_are_written_as_shown() {
             assert_eq!(key, None, "frame {f}: {words:?}");
             words
         };
-        for (f, what) in [(0, "the line-up card"), (turn, "the top bar")] {
+        // (the top bar has room for eight letters: the shown name's short form where it is longer)
+        let balls = usize::from(ff.bar.balls);
+        for (f, what, room) in [(0, "the line-up card", false), (turn, "the top bar", true)] {
             let words = words(f);
             for name in ["MIC", "FRENCH HORN"] {
-                assert!(words.iter().any(|w| w == name), "{what} says no {name}: {words:?}");
+                let short = short_team_name(name, balls);
+                let written = |w: &String| w == name || (room && *w == short);
+                assert!(words.iter().any(written), "{what} says no {name}: {words:?}");
             }
         }
         let photo = (ko..pic.nf())
             .step_by(10)
             .map(words)
-            .find(|words| words.iter().any(|w| w == "WINS!"))
+            .find(|words| words.iter().any(|w| w.ends_with("WINS")))
             .expect("the winner photo");
-        assert!(photo.iter().any(|w| w == shown), "the photo says no {shown}: {photo:?}");
+        // (in one line, or in two where the name is long)
+        let whole = format!("{shown} WINS");
+        let written = |w: &String| w == shown || *w == whole;
+        assert!(photo.iter().any(written), "the photo says no {shown}: {photo:?}");
     }
 }
 

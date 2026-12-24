@@ -30,7 +30,7 @@ use super::idiom::{Idiom, Kit, Way};
 use super::performer::Told;
 use crate::error::ContentError;
 
-use self::rows::{Attack, N, Own, P};
+use self::rows::{N, Own, P};
 
 mod rows;
 
@@ -72,7 +72,8 @@ pub struct Call {
     pub leaves: f64,
     pub gestures: Vec<f64>,
     pub corners: Vec<f64>,
-    /// How often the side has fired this special before.
+    /// How often the side has fired this special before; of an ordinary attack, which ends another way every time, the
+    /// number the picture goes by ([`Match::nth`]).
     pub before: u32,
 }
 
@@ -92,10 +93,16 @@ impl Call {
         };
         let mut corners = beats(cues::What::Bounce);
         corners.extend(beats(cues::What::Step));
-        let before = m.turns[..k]
-            .iter()
-            .filter(|t| t.side == turn.side && matches!((&t.play, &turn.play), (Play::Special { level: a, .. }, Play::Special { level: b, .. }) if a == b))
-            .count() as u32;
+        let same = |t: &&bf_barfight::Turn| {
+            let levels = (&t.play, &turn.play);
+            t.side == turn.side
+                && matches!(levels, (Play::Special { level: a, .. }, Play::Special { level: b, .. }) if a == b)
+        };
+        let before = if form.is_some() {
+            m.turns[..k].iter().filter(same).count()
+        } else {
+            m.nth(k)
+        };
         Some(Call {
             shown,
             flight: turn.traces.first().map_or(kit.attack.flight, |t| t.flight),
@@ -104,7 +111,7 @@ impl Call {
             leaves: beats(cues::What::Leave).first().copied().unwrap_or(cues::A3),
             gestures: beats(cues::What::Gesture),
             corners,
-            before,
+            before: before as u32,
         })
     }
 
@@ -115,10 +122,7 @@ impl Call {
 
     /// How it is heard as itself, if it has a row of its own.
     fn own(&self) -> Option<&'static Own> {
-        match rows::attack(self.shown.fighter, self.shown.attack) {
-            Some(Attack::Heard(own)) => Some(own),
-            _ => None,
-        }
+        rows::attack(self.shown.fighter, self.shown.attack, self.before as usize)
     }
 
     /// Whether it is heard as itself: its wind-up has the knocks of its gestures in it.
@@ -253,12 +257,8 @@ impl Keys {
         }
         let (lo, hi) = self.range;
         let first = self.lower(p, 0);
-        let lower = (1..=self.down).map(|k| self.lower(p, k));
-        lower
-            .filter(|&m| lo <= m && m < first)
-            .last()
-            .unwrap_or(first)
-            .clamp(lo, hi)
+        let mut lower = (1..=self.down).map(|k| self.lower(p, k));
+        lower.rfind(|&m| lo <= m && m < first).unwrap_or(first).clamp(lo, hi)
     }
 
     /// The note `p`, `k` chord tones lower; under the instrument's range where there is none.
@@ -588,7 +588,8 @@ impl Figures<'_> {
         let gone = fired.iter().any(|b| b.pops > 0);
         // (what a dome of its own side does is no blow on anybody)
         let missed = first.dome || first.force == Force::Cover;
-        if missed || (gone && !own.stays) {
+        let notes = if gone { own.gone() } else { own.act };
+        if missed || notes.is_empty() {
             return Ok(Vec::new());
         }
         let end = one + self.score.bar - 0.02;
@@ -605,7 +606,7 @@ impl Figures<'_> {
             return Ok(Vec::new());
         }
         let mut out: Vec<Act> = Vec::new();
-        for n in own.act {
+        for n in notes {
             let t = one + n.at * beat;
             if !free(t) {
                 continue;
@@ -1277,14 +1278,33 @@ mod tests {
                     flight,
                     landing: kit.attack.landing,
                     form: special.map(|s| s.form),
-                    leaves: cues::leaves(kit.fighter, attack, flight),
-                    gestures: cues::gestures(kit.fighter, attack).to_vec(),
+                    leaves: cues::leaves(kit.fighter, attack, 0, flight),
+                    gestures: cues::gestures(kit.fighter, attack, 0).to_vec(),
                     corners: Vec::new(),
                     before: 0,
                 }
             })
         })
         .collect()
+    }
+
+    /// The ordinary attacks again, with their other endings.
+    fn every_ending() -> Vec<Call> {
+        let ordinary = every_call().into_iter().filter(|c| c.shown.attack == 0);
+        ordinary
+            .flat_map(|call| {
+                let row = rows::ROWS
+                    .into_iter()
+                    .flatten()
+                    .find(|r| r.fighter == call.shown.fighter);
+                (1..=row.map_or(0, |r| r.again.len())).map(move |nth| Call {
+                    before: nth as u32,
+                    leaves: cues::leaves(call.shown.fighter, 0, nth, call.flight),
+                    gestures: cues::gestures(call.shown.fighter, 0, nth).to_vec(),
+                    ..call.clone()
+                })
+            })
+            .collect()
     }
 
     /// The turn that fires `call`, with as many blows as it lands.
@@ -1332,8 +1352,8 @@ mod tests {
         let song = song();
         let one = (AIM + 1) as f64 * song.0.bar;
         let breath = one + BREATH * song.0.beat;
-        for call in every_call() {
-            let who = format!("{} {}", call.shown.fighter, call.shown.attack);
+        for call in every_call().into_iter().chain(every_ending()) {
+            let who = format!("{} {} {}", call.shown.fighter, call.shown.attack, call.before);
             let (flight, strikes) = figures(&call, &song);
             assert!(strikes.iter().any(|n| (n.t - one).abs() < 1e-9), "{who}: no strike");
             assert!(
@@ -1379,24 +1399,57 @@ mod tests {
         }
     }
 
-    /// The fighters whose shows are still being drawn: whoever draws them writes their rows.
-    const TO_COME: [&str; 12] = [
-        "TIMPANI",
-        "ACOUSTIC",
-        "TENOR SAX",
-        "HARP",
-        "CELLO",
-        "BARITONE HORN",
-        "CONTRABASSOON",
-        "CONTRABASS CLARINET",
-        "UKULELE",
-        "OPHICLEIDE",
-        "SYNTH",
-        "PICCOLO",
-    ];
+    /// An ordinary attack that ends another way is heard to: no two of its endings are the same notes after the blow, and
+    /// each still strikes unlike its fighter's specials.
+    #[test]
+    fn an_ordinary_attack_ends_another_way_each_time() {
+        let song = song();
+        let (calls, endings) = (every_call(), every_ending());
+        assert!(!endings.is_empty(), "no endings");
+        for four in calls.chunks(4) {
+            let who = four[0].shown.fighter;
+            let mut all = vec![four[0].clone()];
+            all.extend(endings.iter().filter(|c| c.shown.fighter == who).cloned());
+            assert!(all.len() <= 3, "{who}: more endings than the picture has");
+            let after = |c: &Call| c.own().map(|own| (own.blows, own.act));
+            for (i, a) in all.iter().enumerate() {
+                assert!(
+                    all[..i].iter().all(|b| after(a) != after(b)),
+                    "{who}: ending {i} is no other"
+                );
+                let sound = |c: &Call| {
+                    let strikes = figures(c, &song).1;
+                    (strikes[0].midi, strikes[0].with.clone(), strikes[0].ways.clone())
+                };
+                assert!(
+                    four[1..].iter().all(|special| sound(special) != sound(a)),
+                    "{who}: ending {i} strikes like a special"
+                );
+            }
+        }
+    }
 
-    /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else; all of its attacks are heard as
-    /// themselves or say that they go by their path. What a row plays is in order, in its own part of the turn.
+    /// Every gesture the picture shows in a wind-up is heard on its beat. Prints those that are not, and what a wind-up
+    /// strikes where nothing is seen.
+    #[test]
+    #[ignore = "a survey of the table beside the shows' beats: run it by name after a show or a row is changed"]
+    fn every_gesture_is_heard() {
+        const NEAR: f64 = 0.13;
+        let mut deaf = Vec::new();
+        for call in every_call().into_iter().chain(every_ending()) {
+            let who = format!("{} {} {}", call.shown.fighter, call.shown.attack, call.before);
+            let Some(own) = call.own() else { continue };
+            for &g in call.gestures.iter().filter(|&&g| g < BREATH) {
+                if !own.wind.iter().any(|n| (n.at - g).abs() < NEAR) {
+                    deaf.push(format!("{who}: nothing at {g}"));
+                }
+            }
+        }
+        assert!(deaf.is_empty(), "{deaf:#?}");
+    }
+
+    /// The table is whole: every fighter a Bar Fight offers has one row, and nobody else. What a row plays is in order, in
+    /// its own part of the turn.
     #[test]
     fn the_table_is_whole() {
         let names = crate::offered(Game::BarFight);
@@ -1412,12 +1465,9 @@ mod tests {
                     .all(|n| from <= n.at && n.at < to && n.long > 0.0 && n.long <= 4.0)
         };
         for row in rows::ROWS.into_iter().flatten() {
-            for (i, attack) in row.attacks.iter().enumerate() {
+            // (its other endings after its four attacks)
+            for (i, own) in row.attacks.iter().chain(row.again).enumerate() {
                 let who = format!("{} {i}", row.fighter);
-                let Attack::Heard(own) = attack else {
-                    assert!(TO_COME.contains(&row.fighter), "{who} goes by its path");
-                    continue;
-                };
                 let through = THROUGH.contains(&(row.fighter, i));
                 let end = if through { 0.0 } else { BREATH };
                 assert!(
@@ -1430,6 +1480,7 @@ mod tests {
                     assert!(within(blow, 0.0, 1.5), "{who}: a blow's notes");
                 }
                 assert!(within(own.act, 0.4, 4.0), "{who}: its second act");
+                assert!(within(own.alone, 0.4, 4.0), "{who}: its second act alone");
                 assert!(within(own.off, 0.0, 2.0), "{who}: what goes off");
                 let room = own
                     .band
@@ -1451,8 +1502,9 @@ mod tests {
             n_bars: song.0.n_bars,
             ..BarScore::default()
         };
-        for call in every_call().into_iter().filter(Call::acts) {
-            let who = format!("{} {}", call.shown.fighter, call.shown.attack);
+        let all = every_call().into_iter().chain(every_ending());
+        for call in all.filter(Call::acts) {
+            let who = format!("{} {} {}", call.shown.fighter, call.shown.attack, call.before);
             let figures = Figures {
                 sheet: idiom::sheet(call.shown.fighter).expect("a sheet"),
                 harmony: &song.1,
@@ -1469,7 +1521,7 @@ mod tests {
                     "{who}: under a blow"
                 );
             }
-            let stays = call.own().is_some_and(|own| own.stays);
+            let stays = call.own().is_some_and(|own| !own.gone().is_empty());
             turn.blows[0].pops = 1;
             let after = figures.act(&turn, &call).expect("its act");
             assert!(stays || after.is_empty(), "{who}: after a pop");
@@ -1601,16 +1653,15 @@ mod tests {
                 )
             };
             let plain = level(Told::plain(at, LOUD, p.sheet.centre)).0;
-            for attack in 0..4 {
-                let Some(Attack::Heard(own)) = rows::attack(p.name, attack) else {
-                    continue;
-                };
-                let parts = [own.wind, own.act, own.off]
+            let row = rows::ROWS.into_iter().flatten().find(|r| r.fighter == p.name);
+            let row = row.expect("its row");
+            for (attack, own) in row.attacks.iter().chain(row.again).enumerate() {
+                let parts = [own.wind, own.act, own.alone, own.off]
                     .into_iter()
                     .chain(own.blows.iter().copied());
                 for (part, notes) in parts.enumerate() {
                     for n in notes {
-                        let (db, ms) = level(figures.told(n, at, &keys, part > 1));
+                        let (db, ms) = level(figures.told(n, at, &keys, part > 2));
                         let line = format!("{}\t{attack}\t{part}\t{}\t{:.1}\t{ms:.0}", p.name, n.at, db - plain);
                         println!("{line}");
                         if db - plain - n.db < FAINT {

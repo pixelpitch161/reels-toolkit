@@ -5,11 +5,12 @@
 //! spacer, then "Highlights" (H) and "Theatre" (F) with their key caps, "Loop" and "Safe zone"; with Highlights on
 //! it says "Highlights: {n} moments, {s} of {ko}". Under it the story, 149 tall: a 120 wide column naming the four
 //! lanes, then the lanes, 0 to 61 s left to right: Highlights (the take's highlight moments as bars), the left
-//! fighter's first use of each ability, Who leads (the ribbon on the pair's scale, `vm.ribbon`; in a Bar Fight or a
-//! Stage Dive, Turns: its turn strip) and the right fighter's, with the 1 px playhead across them all. A Stage Dive can
-//! have eight fighters, so its two lanes are Specials (everybody's, in their colours) and Out (who went out), and
-//! hovering a turn says who hit whom and how hard. Before a seed is picked the story holds one line saying so and the
-//! controls are disabled.
+//! fighter's first use of each ability (in a Bar Fight every special it fired), Who leads (the ribbon on the pair's scale,
+//! `vm.ribbon`; in a Bar Fight or a Stage Dive, Turns: its turn strip, whose turns read in words under the pointer) and
+//! the right fighter's, with the 1 px playhead across them all. A Stage Dive can have eight fighters, so its two lanes are
+//! Specials (everybody's, in their colours) and Out (who went out). Before a seed is picked the story holds one line
+//! saying so and the controls are disabled. While a Bar Fight's pick is drawn its lanes are there already, read off its
+//! card, and the row says "Drawing seed {n}".
 //!
 //! The lanes are one control, "Story timeline" (a slider whose value is the playhead's time in seconds). Pressing on
 //! it pushes `ScrubTo` at once and again whenever the time under the pointer changes while it is held; `ScrubEnd`
@@ -38,6 +39,7 @@ use std::borrow::Cow;
 
 use bf_core::fightfile::Game;
 use bf_dive::record::Play;
+use bf_story::TurnMark;
 use bf_story::stage_dive::Mark;
 use egui::{
     Align, Color32, Context, EventFilter, Id, Key, Label, Layout, Modifiers, PointerButton, Rect, Response, RichText,
@@ -45,7 +47,7 @@ use egui::{
 };
 
 use crate::model::desk::RecipeRow;
-use crate::model::story::{StoryView, highlights};
+use crate::model::story::{AbilityMark, StoryView, highlights};
 use crate::model::take::{Lane, SoundState, TransportAction, TransportView};
 use crate::model::{FPS, NF};
 use crate::preview::clock::{TOTAL, timecode};
@@ -89,6 +91,22 @@ enum LaneKind {
     Moves(usize),
     /// The lead ribbon; a Bar Fight's or a Stage Dive's turn strip.
     Leads,
+}
+
+/// The moves the fighters' lanes name: the first use of each ability; in a Bar Fight every special, at its turn.
+fn marks(story: &StoryView) -> Cow<'_, [AbilityMark]> {
+    let special = |m: &TurnMark| {
+        let (_, name) = m.special.as_ref()?;
+        Some(AbilityMark {
+            t: m.t as f32,
+            who: usize::from(m.side),
+            name: wording::move_name(name),
+        })
+    };
+    match story.game {
+        Game::Boxing | Game::StageDive => Cow::Borrowed(&story.firsts),
+        Game::BarFight => story.turns.iter().filter_map(special).collect(),
+    }
 }
 
 /// The desk's four lanes (149 tall, the 180 timeline less its transport row): Highlights, the left fighter's
@@ -155,7 +173,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         let music_rect = Rect::from_min_max(pos2(full.min.x, story_bottom), full.max);
         music_lanes(ui, vm, music_rect, out);
     }
-    let scrubbed = match &vm.take.story {
+    let scrubbed = match vm.take.story.as_ref().or_else(|| picked(vm)) {
         Some(story) => {
             story_lanes(ui, vm, story, story_rect, &DESK_LANES, scrub_id, out);
             true
@@ -169,6 +187,12 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         // The lanes are gone (or never came): a scrub that was going on ends here.
         end_unseen_scrub(ui.ctx(), scrub_id, out);
     }
+}
+
+/// The Bar Fight that was picked and is being drawn: its story as its card has it.
+fn picked(vm: &ViewModel) -> Option<&StoryView> {
+    let picked = |s: &&StoryView| s.game == Game::BarFight && Some(s.seed) == vm.draft.seed;
+    vm.shortlist.rows.iter().find(picked).filter(|_| vm.take.loading)
 }
 
 /// Space and the arrows, taken from the widgets when they are the transport's (see the module's notes).
@@ -246,7 +270,8 @@ fn transport_row(ui: &mut Ui, vm: &ViewModel, row: Rect, out: &mut Vec<Action>) 
             SoundState::None | SoundState::Ready => None,
         }
         .map(str::to_string);
-        let line = highlights_words.or(sound);
+        let drawing = picked(vm).map(|s| format!("Drawing seed {}", s.seed));
+        let line = highlights_words.or(sound).or(drawing);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             if t.enabled {
@@ -347,16 +372,17 @@ fn story_lanes(
         }
     }
 
-    // The ribbon (a Bar Fight's or a Stage Dive's turn strip), then each fighter's first use of each ability; a Stage
-    // Dive's every special, and everybody who went out.
+    // The ribbon (a Bar Fight's or a Stage Dive's turn strip), then each fighter's first use of each ability (every one of
+    // a Bar Fight's); a Stage Dive's every special, and everybody who went out.
     let colors = vm.colors();
     let (r0, r1) = lane(LaneKind::Leads).unwrap_or((rect.min.y, rect.min.y));
     let ribbon_rect = Rect::from_x_y_ranges(lanes.x_range(), r0..=r1);
     let turn_colors = turn_strip::turn_colors(story, colors, vm.roster.as_ref());
     match story.game {
         Game::Boxing => ribbon::paint(&painter, ribbon_rect, story, colors, true, vm.ribbon),
-        Game::BarFight | Game::StageDive => turn_strip::paint(&painter, ribbon_rect, story, &turn_colors, true),
+        Game::BarFight | Game::StageDive => turn_strip::paint(&painter, ribbon_rect, story, &turn_colors),
     }
+    let pairs = marks(story);
     let marks: [Vec<LaneMark<'_>>; 2] = match told {
         Some(told) => {
             let color = |f: usize| turn_colors.get(f).map_or(MUTED, |&c| rgb(c));
@@ -374,7 +400,7 @@ fn story_lanes(
             [specials.collect(), outs.collect()]
         }
         None => [0, 1].map(|who| {
-            let its = story.firsts.iter().filter(|m| m.who == who);
+            let its = pairs.iter().filter(|m| m.who == who);
             its.map(|m| (m.t, m.name.as_str().into(), rgb(colors[who]))).collect()
         }),
     };
@@ -403,18 +429,19 @@ fn story_lanes(
             }
         }
     }
-    if let Some(told) = told
-        && let Some(now) = (response.hover_pos().filter(|p| ribbon_rect.contains(*p)))
-            .and_then(|p| told.words_at(ribbon::t_of(p.x, lanes.min.x, lanes.width()).into()))
-    {
-        response.clone().on_hover_text_at_pointer(now);
-    }
 
     // The playhead, over everything in the lanes.
     let x = x_of(seconds as f32).floor().clamp(lanes.min.x, lanes.max.x - 1.0);
     painter.rect_filled(Rect::from_x_y_ranges(x..=x + 1.0, rect.y_range()), 0.0, TEXT_STRONG);
     if response.has_focus() {
         focus_ring(&painter, lanes.shrink(RING_ROOM));
+    }
+    // The turn under the pointer, in words.
+    let turn = (response.hover_pos())
+        .filter(|p| ribbon_rect.contains(*p))
+        .and_then(|p| turn_strip::words_at(story, ribbon_rect, (0.0, DUR), p.x, &names));
+    if let Some(turn) = turn {
+        response.on_hover_text_at_pointer(turn);
     }
 }
 

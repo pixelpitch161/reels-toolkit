@@ -15,6 +15,10 @@ use bf_sound::traits::{Bed, Played, Sound};
 
 use super::state::horns;
 
+/// Its second form, the tugboat, and what that makes besides notes.
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "CONTRABASS CLARINET";
 
@@ -139,6 +143,9 @@ impl Sound for ContraSound {
 
     /// The foghorn call under the VS card.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.tug(ctx) {
+            return self.named(ctx, mix, t);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let r = self.root(ctx, 0.0)?;
         mix.place(&bus, &Sig::Mono(self.reed(ctx, r, 6.0, 1.0)?), t, 0.42, pan);
@@ -167,6 +174,9 @@ impl Sound for ContraSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.tug(ctx) {
+            return self.sails(ctx, mix);
+        }
         let k = self.k;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let (s16, t_ko) = (ctx.show.grid.s16, ctx.show.t_ko);
@@ -260,8 +270,19 @@ impl Sound for ContraSound {
         Ok(())
     }
 
+    /// The tug's silences ([`form2`]).
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.tug(ctx) {
+            return self.makes_way(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The tube coughs apart: three falling low notes and a puff of air.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.tug(ctx) {
+            return self.towed(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let m0 = self.line(ctx, t0)? + 12;
@@ -280,6 +301,10 @@ impl Sound for ContraSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.tug(ctx) {
+            // (the ship's horn is its stinger: `last_bar`)
+            return Ok(());
+        }
         let r = self.root(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         mix.place("solo", &Sig::Mono(self.reed(ctx, r, 4.0, 1.0)?), tw, 0.40, 0.0);
@@ -330,6 +355,14 @@ impl Sound for ContraSound {
             0.16,
             0.0,
         );
+        Ok(())
+    }
+
+    /// The ship's horn for the tug that won, when all the music of the end is there.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.tug(ctx) {
+            return self.answered(ctx, mix);
+        }
         Ok(())
     }
 }

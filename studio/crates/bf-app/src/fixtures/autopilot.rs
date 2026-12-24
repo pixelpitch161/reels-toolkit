@@ -31,6 +31,7 @@ fn show(venue: &str, mood: &str, rematch: bool) -> PairShow {
         bars: 34,
         rematch,
         game: Game::Boxing,
+        bar: Default::default(),
         dive: None,
     }
 }
@@ -231,6 +232,7 @@ pub fn summary() -> (ViewModel, SummaryIds) {
             id,
             VideoFacts {
                 game: p.show.game,
+                page: None,
                 venue: p.show.venue.clone(),
                 mood: (p.show.venue == "main_event").then(|| p.show.mood.clone()),
                 folder: Some(folder.clone()),

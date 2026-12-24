@@ -16,7 +16,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::fx::Emit;
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Fx, Look, Phase, Spark};
+use bf_picture::look::{DefaultLook, FrameCtx, Fx, Look, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
@@ -24,6 +24,7 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::shadows::proj_point;
 
+use super::form2::{Second, poster};
 use super::state::{self, Row};
 use crate::fighters::shared::reeds::{self, Num};
 
@@ -208,6 +209,10 @@ pub struct OphicleideLook {
     squeezes: Vec<f64>,
     /// Its great serpents' heads, frame by frame.
     track: Vec<Head>,
+    /// The most famous snake in the world, if this fight is fought in the second form: then it draws everything.
+    second: Option<Second>,
+    /// The form it has on the VS card.
+    form: i64,
 }
 
 impl std::fmt::Debug for OphicleideLook {
@@ -215,6 +220,7 @@ impl std::fmt::Debug for OphicleideLook {
         f.debug_struct("OphicleideLook")
             .field("k", &self.k)
             .field("coils", &self.coils.len())
+            .field("second", &self.second.is_some())
             .finish()
     }
 }
@@ -525,7 +531,38 @@ impl OphicleideLook {
 impl Look for OphicleideLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::ophicleide`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::ophicleide(base);
+        if self.form >= 2 {
+            poster::still(base);
+        } else {
+            crate::fighters::shared::panels::ophicleide(base);
+        }
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.form >= 2
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.form >= 2 { poster::FRAMES } else { 0 }
+    }
+
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _: &bf_picture::title::layout::Layout,
+        i: usize,
+        _: usize,
+    ) {
+        poster::panel(base, i);
+    }
+
+    /// It lies round its big ball there too.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        (self.form >= 2).then(|| poster::worn(side, r))
+    }
+
+    fn form(&mut self, form: i64) {
+        self.form = form;
     }
 
     fn shards(&self) -> Vec<String> {
@@ -535,8 +572,30 @@ impl Look for OphicleideLook {
             .collect()
     }
 
+    /// The snake does not break: it flops on its back.
+    fn shatters(&self) -> bool {
+        self.second.is_none()
+    }
+
     fn spark_big(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["crack", "rip", "double", "bolt", "pop", "gorgon"];
+        }
         &["butt", "constrict"]
+    }
+
+    fn flash_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["bolt", "pop", "gorgon"];
+        }
+        DefaultLook.flash_hits()
+    }
+
+    fn fringe_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["bolt", "gorgon"];
+        }
+        DefaultLook.fringe_hits()
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -550,6 +609,8 @@ impl Look for OphicleideLook {
     /// Everything it shows is in the recording (its rows carry their own sizes), so the roster entry is not read.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
+        // (EUPHONIUM copies a look for its own ball: no snake on that)
+        self.second = (p.bold && p.rec.names[k] == "OPHICLEIDE" && p.rec.form(k) >= 2).then(|| Second::read(p, k));
         let ev = &p.rec.events;
         self.coils = state::coils(ev, k, p.t_ko);
         self.squeezes = ev
@@ -587,7 +648,10 @@ impl Look for OphicleideLook {
     }
 
     /// A coiled enemy is squashed on every squeeze.
-    fn state(&self, _p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, _phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(s) = &self.second {
+            return s.state(p, kk, st, t, phase);
+        }
         if kk == self.k {
             return;
         }
@@ -602,6 +666,9 @@ impl Look for OphicleideLook {
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(s) = &self.second {
+            return s.shake(e);
+        }
         match (e.kind.as_str(), how(e)) {
             ("hit", "butt") => Some(1.2),
             ("hit", "constrict") => Some(0.5),
@@ -613,6 +680,9 @@ impl Look for OphicleideLook {
     }
 
     fn spark(&self, p: &PictureCtx, e: &Event) -> Spark {
+        if self.second.is_some() {
+            return Second::spark(how(e));
+        }
         let col = p.col[owner(e)];
         match how(e) {
             "butt" => (HOT, 14, 2.8, 0.3),
@@ -658,6 +728,9 @@ impl Look for OphicleideLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        if self.second.is_some() {
+            return;
+        }
         let sparks = Emit {
             n: Some(26),
             spread: Some(180.0),
@@ -670,7 +743,7 @@ impl Look for OphicleideLook {
 
     /// The body, the husks and the great serpent cast shadows.
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
-        if !f.in_fight || f.fs[self.k].shattered {
+        if self.second.is_some() || !f.in_fight || f.fs[self.k].shattered {
             return Vec::new();
         }
         let mut beads: Vec<(f64, f64, f64)> = Vec::new();
@@ -696,12 +769,15 @@ impl Look for OphicleideLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, bf_picture::look::Payload)> {
+        if let Some(s) = &self.second {
+            return s.items(f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -709,6 +785,9 @@ impl Look for OphicleideLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &bf_picture::look::Payload) {
+        if let Some(s) = &self.second {
+            return s.draw(p, f, fr, payload);
+        }
         if p.bold {
             self.bold_draw_item(f, fr, payload);
         }
@@ -721,7 +800,7 @@ impl Look for OphicleideLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -736,11 +815,39 @@ impl Look for OphicleideLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if self.second.is_some() {
+            return Some(by_damage);
+        }
         self.bold_hit(e, by_damage)
     }
 
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.second
+            .as_ref()
+            .and_then(|s| s.rope(e))
+            .or_else(|| DefaultLook.rope(p, e))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        self.second.as_ref().map_or_else(Vec::new, |s| s.before_rings(p, f))
+    }
+
+    fn shadeless(&self, _p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        self.second.as_ref().is_some_and(|s| s.shadeless(kk, st))
+    }
+
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.second.as_ref().and_then(|s| s.away(p, t))
+    }
+
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(s) = &self.second {
+            s.behind_ring(p, f, arr);
+        }
+    }
+
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
-        if p.bold || !f.in_fight || f.fs[self.k].shattered {
+        if self.second.is_some() || p.bold || !f.in_fight || f.fs[self.k].shattered {
             return;
         }
         // the husks: a pale line that fades as their time runs out

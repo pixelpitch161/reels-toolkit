@@ -1,6 +1,6 @@
 //! What a match's record means, read once for everybody: which special a turn really fired ([`Match::fired`]), whether it
-//! fired the fighter's normal attack ([`Match::fires_attack`]), and every blow with the way it came from
-//! ([`Match::blows`]). The picture, the shows, the band and the camera ask here instead of each working it out again.
+//! fired the fighter's normal attack ([`Match::fires_attack`]), which of its endings an attack has ([`Match::nth`]), and
+//! every blow with the way it came from ([`Match::blows`]). The picture, the shows, the band and the camera ask here instead of each working it out again.
 //!
 //! A turn is asked for by its place in [`Match::turns`] ([`Turn::index`]).
 
@@ -74,6 +74,18 @@ struct Touched {
 /// How near a hit lies to the touch that made it, in page units: rounding, squared.
 const SAME: f64 = 1e-6;
 
+/// Which ending an attack has that `side` has fired `before` times in the match of `seed`: 0 the first time; then, in
+/// every second match the other way round, 1 and 2; then 3 ... Hardly any match has a third time: so each of three
+/// endings is seen in some matches.
+pub(crate) fn ending(before: usize, seed: u64, side: Side) -> usize {
+    let round = before - before % 3;
+    if before > round && (seed ^ (side.index() as u64)) & 1 == 1 {
+        round + 3 - before % 3
+    } else {
+        before
+    }
+}
+
 impl Turn {
     /// Its place in [`Match::turns`].
     pub fn index(&self) -> usize {
@@ -103,6 +115,29 @@ impl Match {
                 special,
                 copied: true,
             })
+    }
+
+    /// Which time it is that the side that shoots in the turn `k` fires this attack (the ordinary one, or its special of
+    /// the same level), for an attack that is another one every time: see [`ending`].
+    pub fn nth(&self, k: usize) -> usize {
+        let what = |j: usize| self.fired(j).map(|f| f.special.level);
+        let shot = |turn: &Turn| turn.ball.is_some() && !matches!(turn.play, Play::Lost | Play::Over);
+        let side = self.turns[k].side;
+        let before = (self.turns[..k].iter().enumerate())
+            .filter(|(j, turn)| turn.side == side && shot(turn) && what(*j) == what(k))
+            .count();
+        ending(before, self.seed, side)
+    }
+
+    /// The middle of the ball `ball` at the time `t`: where the match put it, or where the last blow before then knocked it
+    /// ([`crate::record::Knock`]). A blow that knocks it still lands at the old place.
+    pub fn place(&self, ball: usize, t: f64) -> [f64; 2] {
+        let start = &self.balls[ball];
+        (self.turns.iter().flat_map(|turn| &turn.knocks))
+            .take_while(|k| k.t < t)
+            .filter(|k| k.ball == ball)
+            .last()
+            .map_or([start.x, start.y], |k| [k.x, k.y])
     }
 
     /// The special `turn` used up, as its own fighter's kit has it: for a copy, the copying one.
@@ -143,7 +178,7 @@ impl Match {
                 .filter(|c| dist(c.at, at) < SAME && c.t <= t + SAME)
                 .max_by(|a, b| a.t.total_cmp(&b.t))
         };
-        let middle = |b: usize| [self.balls[b].x, self.balls[b].y];
+        let middle = |b: usize, t: f64| self.place(b, t);
         let form = self.fired(k).map(|f| f.special.form);
         let mut blows: Vec<Blow> = Vec::with_capacity(turn.hits.len());
         for (i, h) in turn.hits.iter().enumerate() {
@@ -157,11 +192,11 @@ impl Match {
                 // its ring goes out from the ball it was left on
                 let bomb = (turn.hits.iter())
                     .find(|b| h.kind == HitKind::Ring && b.kind == HitKind::GoesOff && b.from_turn == h.from_turn);
-                bomb.map_or(([0.0, 0.0], How::LeftBefore), |b| through_the_air(middle(b.ball)))
+                bomb.map_or(([0.0, 0.0], How::LeftBefore), |b| through_the_air(middle(b.ball, h.t)))
             } else if let HitKind::FlyOn(popped) = h.kind {
-                through_the_air(middle(popped))
+                through_the_air(middle(popped, h.t))
             } else if h.kind == HitKind::ThrownBack {
-                through_the_air(middle(h.by))
+                through_the_air(middle(h.by, h.t))
             } else if let (HitKind::Chord(_), Some(b)) = (
                 h.kind,
                 blows.iter().rfind(|b| {
@@ -177,7 +212,7 @@ impl Match {
                 (c.way, How::Direct { trace: c.trace })
             } else if own && form == Some(Form::Wave) {
                 // (it strikes a ball on the edge it comes from)
-                (unit(sub(middle(h.ball), at)).unwrap_or([0.0, 0.0]), How::Rolled)
+                (unit(sub(middle(h.ball, h.t), at)).unwrap_or([0.0, 0.0]), How::Rolled)
             } else if own && matches!(form, Some(Form::EveryBall | Form::Crash)) {
                 ([0.0, 1.0], How::FromAbove)
             } else {

@@ -58,6 +58,12 @@ pub fn plays(turn: &Turn, which: Which) -> bool {
     }
 }
 
+/// Whether the turn `k` is the ending `wanted` of an attack that has three by turns (0, 1 or 2, what its show asks
+/// [`Match::nth`] for); every turn is where none is asked for.
+pub fn ends_as(m: &Match, k: usize, wanted: Option<usize>) -> bool {
+    wanted.is_none_or(|n| m.nth(k) % 3 == n)
+}
+
 /// Whether the turn ends as `end` says; a plain hit is one on the one, on no friend and no dome, that shows its attack
 /// well.
 pub fn fits(m: &Match, turn: &Turn, end: End) -> bool {

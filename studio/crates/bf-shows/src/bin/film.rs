@@ -209,6 +209,15 @@ fn told(m: &Match) {
                 h.damage
             ));
         }
+        for k in &t.knocks {
+            say(format_args!(
+                "       {:6.2}  {} is knocked away, to {:.0}, {:.0}",
+                k.t,
+                name(k.ball),
+                k.x,
+                k.y
+            ));
+        }
     }
     match (m.winner, m.t_ko) {
         (Some(side), Some(t)) => say(format_args!("K.O. at {t:.2} s: {} wins", m.names[side.index()])),

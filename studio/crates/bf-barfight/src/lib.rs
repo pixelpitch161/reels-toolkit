@@ -31,7 +31,7 @@ pub mod world;
 pub use moments::Moments;
 pub use play::{TEAM, run, scale};
 pub use read::{Blow, Fired, How};
-pub use record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Mark, Match, Play, Status, Turn, Unlock, Write};
+pub use record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Knock, Mark, Match, Play, Status, Turn, Unlock, Write};
 pub use setup::{BarError, Setup};
 
 /// A side of a Bar Fight: A is the left fighter (the fight file's first, `fighters[0]`), floating in the page's left

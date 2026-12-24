@@ -108,6 +108,14 @@ pub enum Command {
         filters: FilterSpec,
     },
     StopSearch,
+    /// The search of `draft` had checked seeds 1 to `checked` when its fight was left, and stood still; the fight is back
+    /// on the desk as generation `gen`: its list as it was, through `filters`, still at rest (`Event::Shortlist`, once).
+    KeepSearch {
+        r#gen: Gen,
+        draft: Draft,
+        filters: FilterSpec,
+        checked: u64,
+    },
     /// Show the search's results through other filters: `Event::Shortlist`.
     SetFilters {
         r#gen: Gen,

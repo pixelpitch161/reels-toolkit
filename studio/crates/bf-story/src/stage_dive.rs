@@ -657,6 +657,8 @@ fn turn_mark(m: &Match, mark: &Mark) -> TurnMark {
         friendly: 0.0,
         pops: mark.outs.len() as u8,
         own_pops: mark.outs.iter().filter(|&&f| own(f)).count() as u8,
+        glasses: 0,
+        struck: None,
         special: special.map(|level| (level, mark.name.unwrap_or_default().to_string())),
         ko: mark.ko,
         cover_only: false,

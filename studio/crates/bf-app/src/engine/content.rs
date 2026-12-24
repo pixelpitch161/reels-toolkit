@@ -991,7 +991,7 @@ mod tests {
                 .find(|story| story.winner == Some(winner))
                 .expect("a fight it wins");
             let line = crate::screens::cards::result_words(&story, &names);
-            assert!(line.starts_with(shown) && line.contains("K.O. turn "), "{line}");
+            assert!(line.starts_with(shown) && line.ends_with(" HP"), "{line}");
             said.push(line);
         }
 
@@ -1003,9 +1003,9 @@ mod tests {
         });
         assert_eq!(lanes, of(["Mic", "French horn"]));
         let lacks = of(["VOICE", "HORN"]).map(|name| wording::no_moves(Game::BarFight, &name));
-        assert!(lacks[0].starts_with("Mic has no Bar Fight shots yet"), "{}", lacks[0]);
+        assert!(lacks[0].starts_with("Mic has no Bar Fight moves yet"), "{}", lacks[0]);
         assert!(
-            lacks[1].starts_with("French horn has no Bar Fight shots yet"),
+            lacks[1].starts_with("French horn has no Bar Fight moves yet"),
             "{}",
             lacks[1]
         );
@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(
             problem.as_deref(),
             Some(
-                "Target dummy has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+                "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set \
                  the Mode to Boxing."
             )
         );

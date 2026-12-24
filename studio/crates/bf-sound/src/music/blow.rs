@@ -293,6 +293,164 @@ pub fn glass(midis: &[i32]) -> Vec<[f64; 2]> {
     out
 }
 
+/// When a shell of glass gives way, seconds: it cracks, and cracks through.
+const CRACKS: [f64; 3] = [0.0, 0.026, 0.061];
+
+/// A shell of glass that breaks off a ball: it cracks, dry, and three pieces of it fall, the notes `midis`: shorter and
+/// fewer than a whole ball's ([`glass`]), which has the ring.
+pub fn shell(midis: [i32; 3]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let n = frames(0.05);
+    for (i, &t) in CRACKS.iter().enumerate() {
+        let hiss = synth::bp(&synth::noise(71 + i as u64, n), 2400.0, 9000.0, synth::FILTER_O);
+        let snap: Vec<f64> = (0..n)
+            .map(|k| hiss[k] * dmath::exp(-(k as f64 / SRF) / 0.006))
+            .collect();
+        lay(&mut out, &snap, t, 1.6, -0.3 + 0.3 * i as f64);
+    }
+    for (i, &m) in midis.iter().enumerate() {
+        let at = CRACKS[2] + 0.045 * (i + 1) as f64;
+        lay(&mut out, &glass_note(f64::from(m), 0.3), at, 0.8, 0.4 - 0.4 * i as f64);
+    }
+    out
+}
+
+/// The same glass in slow motion, on the notes `midis`: a piece every `apart` seconds, and each rings longer.
+pub fn glass_slowly(midis: &[i32], apart: f64) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let last = midis.len().saturating_sub(1).max(1) as f64;
+    for (i, &m) in midis.iter().enumerate() {
+        let pan = -0.8 + 1.6 * i as f64 / last;
+        lay(
+            &mut out,
+            &glass_note(f64::from(m), 1.6 * GLASS),
+            i as f64 * apart,
+            1.0,
+            pan,
+        );
+    }
+    out
+}
+
+/// `x` played `by` times as slowly: so much longer and so much lower, and nothing in it brighter than a slowed record.
+pub fn slowed(x: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
+    if x.len() < 2 || by <= 0.0 {
+        return Vec::new();
+    }
+    let at = |i: isize| x[i.clamp(0, x.len() as isize - 1) as usize];
+    let n = (x.len() as f64 * by) as usize;
+    let long: Vec<[f64; 2]> = (0..n)
+        .map(|k| {
+            let u = k as f64 / by;
+            let (i, f) = (u.floor() as isize, u - u.floor());
+            let p = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+            // (a cubic through the four samples around it: a straight line between two would hiss)
+            [0, 1].map(|c| {
+                let [a, b, d, e] = p.map(|f| f[c]);
+                b + 0.5 * f * (d - a + f * (2.0 * a - 5.0 * b + 4.0 * d - e + f * (3.0 * (b - d) + e - a)))
+            })
+        })
+        .collect();
+    let top = (0.45 * SRF / by.max(1.0)).min(0.45 * SRF);
+    dsp::sosfilt_stereo(&butter_sos(FilterKind::Lp, &[top], 4, SRF), &long)
+}
+
+/// `x` cut off after `seconds`, the last `fade` of them dying away.
+pub fn cut(x: &mut Vec<[f64; 2]>, seconds: f64, fade: f64) {
+    let (n, out) = (frames(seconds).min(x.len()), frames(fade).max(1));
+    if n < x.len() {
+        x.truncate(n);
+        for (i, f) in x.iter_mut().rev().take(out).enumerate() {
+            let g = i as f64 / out as f64;
+            *f = [f[0] * g, f[1] * g];
+        }
+    }
+}
+
+/// The seeds of a board's air and of its weight.
+const BOARD: [u64; 2] = [81, 82];
+
+/// A big wooden board that sweeps by from the left to the right in `seconds`: the air it moves, brightest as it is in
+/// the middle, and its weight under it.
+pub fn board(seconds: f64) -> Vec<[f64; 2]> {
+    let n = frames(seconds);
+    let [air, weight] = BOARD.map(|seed| synth::noise(seed, n));
+    let weight = dsp::sosfilt(&butter_sos(FilterKind::Bp, &[70.0, 260.0], 2, SRF), &weight);
+    // (a band that moves with it: one step of a state filter a sample)
+    let (mut low, mut band) = (0.0, 0.0);
+    (0..n)
+        .map(|i| {
+            let u = i as f64 / n as f64;
+            let near = dmath::sin(PI * u);
+            let f = 2.0 * dmath::sin(PI * (350.0 + 2600.0 * near * near) / SRF);
+            low += f * band;
+            band += f * (air[i] - low - 0.9 * band);
+            let x = (0.5 * band + 1.6 * weight[i]) * near * near;
+            let a = u * PI / 2.0;
+            [x * dmath::cos(a), x * dmath::sin(a)]
+        })
+        .collect()
+}
+
+/// A heart as one hears one's own: two dull thuds, the second softer.
+pub fn heart() -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    lay(&mut out, &drum(0.3, 92.0, 48.0, 0.03, 0.10), 0.0, 1.0, 0.0);
+    lay(&mut out, &drum(0.25, 78.0, 44.0, 0.03, 0.08), 0.17, 0.6, 0.0);
+    dsp::sosfilt_stereo(&butter_sos(FilterKind::Lp, &[520.0], 2, SRF), &out)
+}
+
+/// How a drone throbs where time runs as it does, a beat; how far down it slides as time slows, and how long that takes.
+const THROBS: f64 = 6.0;
+const DROPS: (f64, f64) = (12.0, 1.1);
+
+/// The drone of a room in which time slows down: `beats` beats of `beat` seconds on the MIDI note `midi`. It slides
+/// down an octave into it and up again at the end, as a record does under a hand, and its throb is as slow as `pace` (how
+/// fast time runs, 1 its own speed, so many beats after the start) says.
+pub fn drone(midi: i32, beats: f64, beat: f64, pace: &dyn Fn(f64) -> f64) -> Vec<[f64; 2]> {
+    let n = frames(beats * beat);
+    let ease = |u: f64| {
+        let u = u.clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let (mut phase, mut throb) = ([0.0; 2], 0.0);
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / SRF / beat;
+            let (into, out) = (ease(t / DROPS.1), ease((beats - t) / (DROPS.1 / 2.0)));
+            let up = DROPS.0 * (1.0 - into.min(out));
+            let hz = synth::mtof(f64::from(midi) + up);
+            throb += 2.0 * PI * THROBS * pace(t) / (beat * SRF);
+            let g =
+                (0.68 + 0.32 * dmath::cos(throb)) * (t * beat / 0.04).min(1.0) * ((beats - t) * beat / 0.06).min(1.0);
+            [0, 1].map(|c| {
+                // (the two sides a hair apart: it is wide, and it beats)
+                phase[c] += 2.0 * PI * hz * [0.9985, 1.0015][c] / SRF;
+                let tone: f64 = (1..=9)
+                    .map(|k| dmath::sin(f64::from(k) * phase[c]) / f64::from(k))
+                    .sum();
+                0.4 * g * tone
+            })
+        })
+        .collect()
+}
+
+/// Two glasses that meet, on the notes `midis`: hard on the rim, and both ring.
+pub fn clink(midis: [i32; 2]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for (i, &m) in midis.iter().enumerate() {
+        // (never quite at once)
+        lay(
+            &mut out,
+            &glass_note(f64::from(m), 0.7),
+            0.009 * i as f64,
+            1.0,
+            [-0.35, 0.35][i],
+        );
+    }
+    out
+}
+
 /// Bells one after another: `midis`, `apart` seconds from one to the next.
 pub fn bells(midis: &[i32], apart: f64) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
@@ -370,6 +528,39 @@ mod tests {
             let loss = 10.0 * dmath::log10(power(first) / power(&heard::phone(first)));
             assert!(loss < 14.0, "{weight:?}: {loss:.1} dB");
         }
+    }
+
+    /// A slowed blow is an octave lower and as long again.
+    #[test]
+    fn a_slowed_blow_is_an_octave_lower() {
+        let x: Vec<[f64; 2]> = (0..frames(0.5))
+            .map(|i| [dmath::sin(2.0 * PI * 880.0 * i as f64 / SRF); 2])
+            .collect();
+        let slow = slowed(&x, 2.0);
+        assert_eq!(slow.len(), 2 * x.len());
+        assert!(heard::share(&slow, (400.0, 480.0)) > 0.95);
+    }
+
+    /// A board goes by from the left to the right, loudest in the middle of its way.
+    #[test]
+    fn a_board_goes_by_from_left_to_right() {
+        let x = board(0.45);
+        let of = |from: f64, to: f64| -> [f64; 2] {
+            let part = heard::span(&x, from, to);
+            [0, 1].map(|c| part.iter().map(|f| f[c] * f[c]).sum())
+        };
+        let (first, middle, last) = (of(0.0, 0.15), of(0.15, 0.3), of(0.3, 0.45));
+        assert!(first[0] > 2.0 * first[1] && last[1] > 2.0 * last[0]);
+        assert!(middle[0] + middle[1] > first[0] + first[1] + last[0] + last[1]);
+    }
+
+    /// The drone reaches a phone: what a phone plays of it is no more than 14 dB under the whole.
+    #[test]
+    fn a_drone_reaches_a_phone() {
+        let x = drone(36, 4.0, 0.48, &|_| 0.5);
+        let power = |x: &[[f64; 2]]| -> f64 { heard::k_weight(x).iter().flatten().map(|v| v * v).sum() };
+        let loss = 10.0 * dmath::log10(power(&x) / power(&heard::phone(&x)));
+        assert!(loss < 14.0, "{loss:.1} dB");
     }
 
     /// A buried blow has nothing bright.

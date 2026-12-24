@@ -450,12 +450,12 @@ mod tests {
     /// says where it went off (final review A, Minor 1).
     #[test]
     fn the_outcome_names_the_ko_turn_as_the_cards_do() {
-        use crate::bar_matches::{cornet, first, sample, went_off};
+        use crate::bar_matches::{first, sample, sticky, went_off};
         let told = |m: &Match| {
             let winner = m.names[m.winner.expect("a winner").index()].clone();
             (winner, m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."))
         };
-        let m = first(cornet, went_off);
+        let m = first(sticky, went_off);
         let (winner, n, _) = told(&m);
         assert_eq!(
             outcome(&m),

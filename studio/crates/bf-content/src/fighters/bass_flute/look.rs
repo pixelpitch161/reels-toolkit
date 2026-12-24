@@ -327,6 +327,10 @@ impl Look for BassFluteLook {
         }
     }
 
+    fn paints_hall(&self) -> bool {
+        true
+    }
+
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if f.t < p.show.grid.t_fight {
             return;

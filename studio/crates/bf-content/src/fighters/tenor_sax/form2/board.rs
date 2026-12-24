@@ -10,12 +10,11 @@ use bf_core::dmath::{self, PI, TAU};
 use bf_picture::bold::HitSize;
 use bf_picture::bold::hits::NUMBER_SAME;
 use bf_picture::config::SAFE;
-use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::look::FrameCtx;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
-use bf_picture::ui::{self, HudPart, HudSide};
+use bf_picture::ui::{self, HudPart, HudPlan, HudSide, NameFace};
 
 use super::ink::{OUT, P2, add, dice, lerp, mul, smooth};
 use super::loot::{Cut, Thing, sign};
@@ -59,6 +58,8 @@ struct Letter {
     falls: bool,
     /// It is on the heap at the end, and flies home from there (`things.rs`); if not, it comes up from below.
     heaped: bool,
+    /// How much lower it stands than the name's top row, where the board leans.
+    low: i32,
 }
 
 /// The enemy's new name, over the enemy.
@@ -102,6 +103,9 @@ pub(super) struct Board {
     ko: f64,
     /// When everything is as it was.
     end: f64,
+    /// Where the arena has the names and the bars, and the letters it has the enemy's name in.
+    plan: HudPlan,
+    face: NameFace,
 }
 
 /// Which characters of `from` are not in `to`, which has some fewer in the same order.
@@ -174,6 +178,7 @@ impl Board {
                 .collect(),
             ko: p.t_ko,
             end: g.t_glide,
+            plan: p.hud_plan(),
             ..Board::default()
         };
         b.bar = first("tn_grab").map(|e| {
@@ -201,9 +206,9 @@ impl Board {
         let (k, last) = (self.k, p.t_ko + 1e-6);
         let full = bf_picture::names::hud(&p.names[1 - k]);
         let never = f64::INFINITY;
-        self.name = full
-            .chars()
-            .map(|ch| Letter {
+        self.face = self.plan.face(full);
+        self.name = (full.chars().zip(self.plan.lows(1 - k, full)))
+            .map(|(ch, low)| Letter {
                 ch,
                 held: never,
                 out: never,
@@ -212,6 +217,7 @@ impl Board {
                 back: never,
                 falls: false,
                 heaped: false,
+                low,
             })
             .collect();
         for e in &p.rec.events {
@@ -309,14 +315,14 @@ impl Board {
 
     /// Where the O of K.O. is.
     pub fn o_spot(&self, p: &PictureCtx) -> Option<P2> {
-        Some(ui::caption_letter(&p.show.cap_ko.first()?.lines, 2)?.0)
+        Some(p.ko_letter(2)?.0)
     }
 
     /// The inner, empty end of the enemy's health bar.
     pub fn bar_spot(&self) -> P2 {
-        let (xa, xb, y0, y1) = ui::fight_bars()[1 - self.k];
+        let (xa, xb, y0, y1) = self.plan.bars[1 - self.k];
         let x = if self.k == 0 { xa } else { xb };
-        (f64::from(x), 0.5 * f64::from(y0 + y1))
+        (f64::from(x), 0.5 * f64::from(y0 + y1) + f64::from(self.plan.lean(x)))
     }
 
     /// Where letter `n` that goes to the heap (from 0, the F with them) belongs on the board, and when it is there: `None`
@@ -346,23 +352,26 @@ impl Board {
         let at = (self.name.iter())
             .map(|l| {
                 let was = x;
-                x += f64::from(font::ADV) * Board::room(l, t);
+                x += f64::from(self.face.step(l.ch)) * Board::room(l, t);
                 was
             })
             .collect();
-        (at, x - 1.0)
+        let gap = self.face.step('A') - self.face.size('A').0;
+        (at, x - f64::from(gap))
     }
 
     /// The middle of letter `i` on the screen at `t`.
     fn place(&self, i: usize, t: f64) -> P2 {
-        let (xa, xb, y0, _) = ui::fight_bars()[1 - self.k];
+        let (xa, xb, ..) = self.plan.bars[1 - self.k];
         let (at, long) = self.lay(t);
         let x0 = if self.k == 1 {
             f64::from(xa)
         } else {
             f64::from(xb) - long
         };
-        (x0 + at[i] + 2.5, f64::from(y0) - 10.0 + 3.5)
+        let (w, h) = self.face.size(self.name[i].ch);
+        let x = x0 + at[i] + 0.5 * f64::from(w);
+        (x, f64::from(self.plan.name_y + self.name[i].low) + 0.5 * f64::from(h))
     }
 
     /// The enemy's side of the HUD: true if nothing else is to be drawn there.
@@ -385,19 +394,19 @@ impl Board {
                 continue;
             }
             let c = self.place(i, t);
-            let (mut x, mut y) = ((c.0 - 2.5).round() as i32, at.y);
-            let mut col = at.col;
+            let half = 0.5 * f64::from(self.face.size(l.ch).0);
+            let (mut x, mut y) = ((c.0 - half).round() as i32, at.y + l.low);
+            let (mut col, mut foot) = (at.col, at.foot);
             if t >= l.held && t < l.out {
                 // it feels what is coming
                 x += (dmath::sin(t * 91.0) * 1.4).round() as i32;
                 y += (dmath::sin(t * 73.0) * 1.4).round() as i32;
-                col = [255, 246, 220];
+                (col, foot) = ([255, 246, 220], [255, 246, 220]);
             } else if t >= l.back && t < l.back + 0.12 {
-                col = [255; 3];
+                (col, foot) = ([255; 3], [255; 3]);
                 y -= 1;
             }
-            let m = font::text_mask(&l.ch.to_string(), 1);
-            font::stamp(img, &m, x, y, col, Some(font::OUTLINE), true, 1.0);
+            self.face.letter(img, l.ch, (x, y), col, foot);
         }
         true
     }
@@ -435,7 +444,8 @@ impl Board {
                 let d = ((sag + tug) * out).round() as i32;
                 // (the winner's frame is a pixel wider)
                 let m = if at.f.win { 2 } else { 1 };
-                for y in (y0 - m)..(y1 + m) {
+                let low = at.lean(x);
+                for y in (y0 - m + low)..(y1 + m + low) {
                     if x < xa - m || x >= xb + m || x < 0 || y + d < 0 || y + d >= img.h as i32 {
                         continue;
                     }
@@ -452,7 +462,7 @@ impl Board {
     fn screw(&self, at: &HudSide<'_>) -> P2 {
         let (xa, xb, y0, y1) = at.bar;
         let x = if self.k == 0 { xb - 4 } else { xa + 4 };
-        (f64::from(x), 0.5 * f64::from(y0 + y1))
+        (f64::from(x), 0.5 * f64::from(y0 + y1) + f64::from(at.lean(x)))
     }
 
     /// The outer half of the bar, its screw at `c`, its broken end `down` radians under level, at the board's scale times
@@ -482,13 +492,14 @@ impl Board {
             for x in (xa - 1)..(xb + 1) {
                 let edge = x == xa - 1 || x == xb || y == y0 - 1 || y == y1;
                 let c = if edge { [96, 88, 120] } else { [64, 56, 84] };
-                img.px_mut(x as usize, y as usize).copy_from_slice(&c);
+                img.px_mut(x as usize, (y + at.lean(x)) as usize).copy_from_slice(&c);
             }
         }
         for (x, y) in [(xa + 2, y0), (xb - 4, y0), (xa + 2, y1 - 2), (xb - 4, y1 - 2)] {
             for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let c = if j == 0 { [6, 4, 12] } else { [24, 18, 36] };
-                img.px_mut((x + i) as usize, (y + j) as usize).copy_from_slice(&c);
+                img.px_mut((x + i) as usize, (y + j + at.lean(x)) as usize)
+                    .copy_from_slice(&c);
             }
         }
     }
@@ -543,8 +554,7 @@ impl Board {
 
     fn loose_bar(&self, p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Img<u8>) {
         let (Some(b), t) = (self.bar, f.t) else { return };
-        let bars = ui::fight_bars();
-        let (xa, xb, y0, y1) = bars[1 - self.k];
+        let (xa, xb, y0, y1) = self.plan.bars[1 - self.k];
         let sgn = if self.k == 0 { 1.0 } else { -1.0 };
         // two little screws, out of its inner end
         for (n, &s) in b.screws.iter().enumerate() {
@@ -554,7 +564,7 @@ impl Board {
                 let up = 95.0 - 25.0 * n as f64;
                 let c = (
                     f64::from(x) + sgn * (26.0 + 22.0 * n as f64) * a,
-                    f64::from(y0 + 2) - up * a + 420.0 * a * a,
+                    f64::from(y0 + 2 + self.plan.lean(x)) - up * a + 420.0 * a * a,
                 );
                 let mut cv = Canvas::round(c, 7, 7);
                 cv.disc(c, 4.1, OUT);
@@ -574,9 +584,12 @@ impl Board {
             f: &foe,
             side: 1 - self.k,
             bar: (xa, xb, y0, y1),
-            y: y0 - 10,
+            y: self.plan.name_y,
             col: [0; 3],
             ink: [0; 3],
+            foot: [0; 3],
+            face: self.face,
+            strip: None,
         };
         // the outer half flies home
         if let Some((t0, from, hits)) = b.half {
@@ -613,14 +626,12 @@ impl Board {
             let v = ((t - b.mend) / (b.whole - b.mend)).min(1.0);
             let cut = if b.half.is_some() { Cut::Inner } else { Cut::Whole };
             let grip = 19.0;
-            let to = (
-                if self.k == 0 {
-                    f64::from(xa) + grip
-                } else {
-                    f64::from(xb) - grip
-                },
-                0.5 * f64::from(y0 + y1),
-            );
+            let x = if self.k == 0 {
+                f64::from(xa) + grip
+            } else {
+                f64::from(xb) - grip
+            };
+            let to = (x, 0.5 * f64::from(y0 + y1) + f64::from(self.plan.lean(x as i32)));
             if v < 1.0 {
                 let u = 1.0 - v;
                 let mut c = add(to, (-sgn * 30.0 * u, 190.0 * u * u));
@@ -762,6 +773,7 @@ mod tests {
                     back: never,
                     falls: false,
                     heaped: false,
+                    low: 0,
                 })
                 .collect(),
             ..Board::default()

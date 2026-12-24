@@ -7,9 +7,10 @@
 //!   failure, or text that is not the list, keeps the rows and sets `problem`, with a notice only when it is of
 //!   another kind than the last failure's (`failure_kind`), whatever git's own words in it.
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
-//! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
-//!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
-//!   A request that asks for a Stage Dive (teams, a Free For All, a stage) starts as one instead (`dive_request`).
+//! - `StartRequest` opens a new draft for a request in the game it asks for (`RequestRow::asked_game`), `StartRequestIn`
+//!   in the one picked: the one picking its pair makes (`request_draft`), with the request's handles, comment, pick and
+//!   count, at the handicap its pair's health check found (`health.rs`). A request that asks for teams, a Free For All or
+//!   a stage starts as that Stage Dive (`dive_request`). The desk's Mode turns with it, before anything is measured.
 //!   `NextRequest` starts the first open one that can start and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
@@ -17,7 +18,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::Game;
 
 use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
@@ -80,8 +81,8 @@ pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
 }
 
 /// Whether `row` matches the search `needle` (any case): a part of its fight as written, of a fighter's roster or
-/// shown name (everybody a Stage Dive request names), or of a handle (with or without its "@"). An empty
-/// search matches every row.
+/// shown name (everybody a Stage Dive request names), of a handle (with or without its "@"), or of what they said
+/// ("bar fight"). An empty search matches every row.
 pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
@@ -99,7 +100,9 @@ pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     in_words
         || row.asks.iter().any(|a| {
             let handle = a.handle.to_lowercase();
-            handle.contains(&needle) || (!bare.is_empty() && handle.trim_start_matches('@').contains(bare))
+            handle.contains(&needle)
+                || (!bare.is_empty() && handle.trim_start_matches('@').contains(bare))
+                || a.said.to_lowercase().contains(&needle)
         })
 }
 
@@ -388,23 +391,18 @@ impl AppState {
         (d, notice)
     }
 
-    /// The draft that starting the pair `pair` in `game` makes (see `paired_draft`), a Bar Fight at its default
-    /// settings (3 a side, the default cover and mix): Task 7's health check measures it, so a checked handicap is
-    /// the one the desk uses, and the autopilot makes its pairs from it.
+    /// The draft that starting the pair `pair` in `game` makes (see `paired_draft`): Task 7's health check measures it,
+    /// so a checked handicap is the one the desk uses, and the autopilot makes its pairs from it.
     pub fn request_draft(&self, pair: &[String; 2], game: Game) -> Draft {
-        let mut d = self.paired_draft(pair, game).0;
-        if game == Game::BarFight {
-            d.bar = BarSettings::DEFAULT;
-        }
-        d
+        self.paired_draft(pair, game).0
     }
 
-    /// `StartRequest(i)`: a new draft for row `i` when it can start (`can_start`: two different fighters in the app,
-    /// and for a Stage Dive request nothing `dive_refusal` names): the request names the row's fight, every handle,
-    /// the example comment (else the first ask's words) and its pick, and how many asked. A Stage Dive request sets
-    /// the desk to the match it asks for (`dive_request`). The row is the one open in the drawer, and the Requests
-    /// drawer closes over the fights.
-    pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
+    /// `StartRequest(i)`: a new draft for row `i` when it can start (`can_start`: two different fighters in the app, and
+    /// for a Stage Dive request nothing `dive_refusal` names), in the game it asks for (`RequestRow::asked_game`), or in
+    /// `game` (`StartRequestIn`): the request names the row's fight, every handle, the example comment (else the first
+    /// ask's words) and its pick, and how many asked. A Stage Dive request sets the desk to the match it asks for
+    /// (`dive_request`). The row is the one open in the drawer, and the Requests drawer closes over the fights.
+    pub(super) fn start_request(&mut self, i: usize, game: Option<Game>, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.requests.rows.get(i).cloned() else {
             return;
         };
@@ -414,8 +412,9 @@ impl AppState {
         if !can_start(&row, self.vm.roster.as_ref()) || self.vm.roster.is_none() {
             return;
         }
-        // in the desk's game, with its settings
-        let (mut draft, notice) = self.paired_draft(pair, self.vm.draft.game);
+        // its own game from the start, so nothing is balanced for another one first
+        let game = game.unwrap_or_else(|| row.asked_game());
+        let (mut draft, notice) = self.paired_draft(pair, game);
         let checked = if row.extra.is_none() {
             // A pair this version checked starts at the handicap found, with its figures when fed the same
             // (`health.rs`).
@@ -433,7 +432,7 @@ impl AppState {
         }
         draft.request = request_of(&row);
         self.vm.requests.selected = Some(i);
-        // Started from the Requests drawer (Enter, "Make this video", a drag, N): it closes, so the fight cards show
+        // Started from the Requests drawer (Enter, "Make this fight", a drag, N): it closes, so the fight cards show
         // and the next Enter is a fight's, never this request again.
         if self.vm.desk.drawer == Some(crate::model::desk::Drawer::Requests) {
             self.vm.desk.drawer = None;
@@ -450,7 +449,7 @@ impl AppState {
     /// `NextRequest`: starts the request the To post panel names as next (`post::next_request`), if there is one.
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
         if let Some(i) = super::post::next_request(&self.vm) {
-            self.start_request(i, fx);
+            self.start_request(i, None, fx);
         }
     }
 }

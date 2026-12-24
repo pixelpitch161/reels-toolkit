@@ -6,7 +6,7 @@
 //! before the blow (`a4&`), 0 the one (`h1`), 3.5 the last eighth of the hit bar. A list holds, in order:
 //!
 //! - [`What::Gesture`]: what the wind-up does on its beats (a valve pressed, a hammer struck): the table's
-//!   (`winds.rs`), a row for each of the 200 attacks;
+//!   (`winds.rs`), a row for each of the 200 attacks, and for the endings of the ordinary ones that wind up another way;
 //! - [`What::Leave`]: the thing leaves, once a turn. The table's too, and where it says nothing the flight's own time
 //!   ([`flight::beats`]); never before `a2` (the shooter is seen first) and never after `a4&` (something is on its way
 //!   in the breath before the blow);
@@ -114,24 +114,34 @@ struct Row {
     winds: [Wind; 4],
 }
 
-/// The table's entry for attack `attack` of `fighter`: 0 its ordinary one, 1 to 3 its LV2, LV3 and LOW special.
-fn wind(fighter: &str, attack: usize) -> Option<&'static Wind> {
+/// How many endings an ordinary attack has: it is another one every time.
+const ENDINGS: usize = 3;
+
+/// The table's entry for attack `attack` of `fighter` (0 its ordinary one, 1 to 3 its LV2, LV3 and LOW special), fired
+/// the `nth` time ([`Match::nth`]).
+fn wind(fighter: &str, attack: usize, nth: usize) -> Option<&'static Wind> {
+    let again = (attack == 0)
+        .then(|| (winds::AGAIN.iter()).find(|(who, ending, _)| *who == fighter && *ending == nth % ENDINGS))
+        .flatten();
+    if let Some((_, _, wind)) = again {
+        return Some(wind);
+    }
     let row = winds::WINDS.iter().find(|r| r.fighter == fighter)?;
     row.winds.get(attack)
 }
 
-/// When the thing of `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its LV2, LV3 and LOW special) leaves, in
-/// beats from the one, where it flies `flight`: the one number the page, the camera and the music share. Between
-/// [`A2`] and [`A4N`].
-pub fn leaves(fighter: &str, attack: usize, flight: Flight) -> f64 {
-    let own = wind(fighter, attack).and_then(|w| w.leaves);
+/// When the thing of `fighter`'s attack `attack` (0 its ordinary one, 1 to 3 its LV2, LV3 and LOW special), fired the
+/// `nth` time ([`Match::nth`]), leaves, in beats from the one, where it flies `flight`: the one number the page, the
+/// camera and the music share. Between [`A2`] and [`A4N`].
+pub fn leaves(fighter: &str, attack: usize, nth: usize, flight: Flight) -> f64 {
+    let own = wind(fighter, attack, nth).and_then(|w| w.leaves);
     own.unwrap_or(-flight::beats(flight)).clamp(A2, A4N)
 }
 
 /// The beats the gestures of `fighter`'s wind-up for its attack `attack` (counted as in [`leaves`]) strike on, in
 /// order; only its first beat for a fighter the table does not know.
-pub fn gestures(fighter: &str, attack: usize) -> &'static [f64] {
-    wind(fighter, attack).map_or(&[A1], |w| w.gestures)
+pub fn gestures(fighter: &str, attack: usize, nth: usize) -> &'static [f64] {
+    wind(fighter, attack, nth).map_or(&[A1], |w| w.gestures)
 }
 
 /// The attack a turn shows: whose it is, and which of its four (counted as in [`leaves`]).
@@ -195,8 +205,9 @@ pub fn of_turn(m: &Match, k: usize) -> Vec<Cue> {
         let own = kit::kit(shown.fighter).map_or(Flight::Straight, |k| k.attack.flight);
         let trace = turn.traces.first();
         let flight = trace.map_or(own, |t| t.flight);
-        let leaves = leaves(shown.fighter, shown.attack, flight);
-        cues.extend(gestures(shown.fighter, shown.attack).iter().map(|&beat| Cue {
+        let nth = m.nth(k);
+        let leaves = leaves(shown.fighter, shown.attack, nth, flight);
+        cues.extend(gestures(shown.fighter, shown.attack, nth).iter().map(|&beat| Cue {
             beat,
             what: What::Gesture,
             force: GESTURE,

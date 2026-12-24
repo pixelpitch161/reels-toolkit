@@ -15,6 +15,7 @@ use bf_content::build_bar_picture_with;
 use bf_core::fightfile::FightFile;
 use bf_picture::config::FPS;
 use bf_picture::img::Rgb8;
+use bf_picture::page::camera::wishes_seen;
 use bf_picture::page::strike::{LAST, Show, Shows, luma};
 use bf_picture::page::{BarPicture, shot_head};
 use rayon::prelude::*;
@@ -34,6 +35,9 @@ pub struct Checked {
     /// The most the whole picture's brightness moves from one frame to the next next to what it may there, levels of 255,
     /// and where; as `cost`.
     pub step: Option<(Step, String)>,
+    /// For each attack that wants something of the camera (`Act::camera`): in how many of the frames in which the camera can
+    /// be there it has that in its picture, of how many, and in how many turns.
+    pub seen: Vec<(&'static str, [usize; 2], usize)>,
     /// What is wrong, a line each: none for a show that holds up.
     pub faults: Vec<String>,
 }
@@ -43,7 +47,8 @@ pub const MEAN: f64 = 1.5;
 pub const SLOWEST: f64 = 2.0;
 
 /// The most the mean brightness of the whole picture moves from one frame to the next, levels of 255: more is a flash,
-/// and this mode has none; and as the match's last pop bursts, for a beat, whose light may fill the room.
+/// and this mode has none; and as the match's last pop bursts, for a beat and a half: its light may fill the room, and the
+/// room goes dark round it, so that whatever big thing is on its way off the page then leaves a darker picture behind it.
 pub const STEP: f64 = 8.0;
 pub const LAST_POP: f64 = 18.0;
 
@@ -62,6 +67,10 @@ impl Step {
     }
 }
 
+/// The least share of the frames in which the camera can be there that it has what an attack wants of it: less, and hardly
+/// anybody sees it.
+pub const SEEN: f64 = 0.35;
+
 /// How big the balls are close up, pixels.
 const CLOSE: f64 = 28.0;
 /// How big a part of what lies round a struck ball the frame of its hit changes at least, a share.
@@ -73,39 +82,50 @@ const ROUND: f64 = 2.4;
 struct Case {
     pic: Arc<BarPicture>,
     k: usize,
+    shows: Shows,
     /// Its attack; that, how it ends and from which side, for a fault's line.
     which: Which,
     name: String,
-    /// Whether it is gone through frame by frame, timed and looked at for a flash: one turn of each attack is, its plain
-    /// hit from the left if there is one.
+    /// Whether it is gone through frame by frame, timed and looked at for a flash: one turn of each special is, its plain
+    /// hit from the left if there is one, and one of each of the ordinary attack's three endings.
     first: bool,
     /// The fight file, for the same match's picture without the shows.
     ff: FightFile,
 }
 
-/// Checks the attacks that the show of the fighter `name` draws (none of a stub's), drawing every `every`th frame (1 for
-/// all of them); `cost` for what it costs and whether the whole picture flashes too, which takes a while longer.
+/// Checks the attacks that the show of the fighter `name` draws (none of a stub's), or `only` one of them, drawing every
+/// `every`th frame (1 for all of them); `cost` for what it costs and whether the whole picture flashes too, which takes a
+/// while longer.
 ///
 /// # Errors
 /// If its matches cannot be played or drawn.
-pub fn check(name: &str, every: usize, cost: bool) -> Result<Checked, String> {
-    check_show(name, show_of(name), every, cost)
+pub fn check(name: &str, only: Option<Which>, every: usize, cost: bool) -> Result<Checked, String> {
+    check_show(name, show_of(name), only, every, cost)
 }
 
 /// [`check`] of the show `show` as the fighter `name`'s.
 ///
 /// # Errors
 /// As [`check`].
-pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> Result<Checked, String> {
+pub fn check_show(
+    name: &str,
+    show: &'static Show,
+    only: Option<Which>,
+    every: usize,
+    cost: bool,
+) -> Result<Checked, String> {
     if show.blank() {
         return Ok(Checked::default());
     }
+    let attacks: Vec<(Which, &'static str)> = (ATTACKS.into_iter())
+        .filter(|(w, _)| show.act(*w).drawn() && only.is_none_or(|o| o == *w))
+        .collect();
     let mut cases = Vec::new();
     for (left, balls) in [(true, 3), (false, 4), (true, 1)] {
-        find(name, show, left, balls, &mut cases)?;
+        find(name, show, &attacks, (left, balls), &mut cases)?;
     }
     let mut all = Checked::default();
-    for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).drawn()) {
+    for (which, attack) in &attacks {
         if cases.iter().any(|c| c.which == *which && c.first) {
             continue;
         }
@@ -117,6 +137,7 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
             )),
         }
     }
+    camera(show, &attacks, &cases, &mut all);
     let every = every.max(1);
     let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
     let mut costs = Vec::new();
@@ -153,20 +174,77 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
     Ok(all)
 }
 
-/// Adds to `cases` a turn of the fighter's for each attack and end that its matches with `balls` a side have, on the
-/// left side or the right.
-fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<Case>) -> Result<(), String> {
-    let mut wanted: Vec<(Which, &str, End, &str)> = ATTACKS
-        .iter()
-        .filter(|(w, _)| show.act(*w).drawn())
-        .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
+/// Adds to `all` how much the camera sees of what the attacks of `show` want of it, over the whole matches of `cases`.
+fn camera(show: &Show, attacks: &[(Which, &'static str)], cases: &[Case], all: &mut Checked) {
+    for (which, attack) in attacks.iter().filter(|(w, _)| show.act(*w).wish().is_some()) {
+        let (mut seen, mut turns, mut gone) = ([0, 0], 0, Vec::new());
+        for c in cases {
+            if gone.iter().any(|p| Arc::ptr_eq(p, &c.pic)) {
+                continue;
+            }
+            gone.push(Arc::clone(&c.pic));
+            let (m, me) = (c.pic.record(), c.pic.record().turns[c.k].side);
+            for (k, _, [there, of]) in wishes_seen(m, c.shows) {
+                if m.turns[k].side == me && turns::plays(&m.turns[k], *which) {
+                    seen = [seen[0] + there, seen[1] + of];
+                    turns += 1;
+                }
+            }
+        }
+        if (seen[0] as f64) < SEEN * seen[1] as f64 {
+            all.faults.push(format!(
+                "{attack}: the camera has what it wants of it in {} of {} frames only",
+                seen[0], seen[1]
+            ));
+        }
+        all.seen.push((attack, seen, turns));
+    }
+}
+
+/// A turn that is looked for: its attack, how it ends, and which of three endings its show then has by turns.
+struct Wanted<'a> {
+    which: Which,
+    attack: &'a str,
+    end: End,
+    word: &'a str,
+    nth: Option<usize>,
+}
+
+/// Adds to `cases` a turn of the fighter's for each of `attacks` and each end that its matches with `balls` a side have, on
+/// the left side or the right.
+fn find(
+    name: &str,
+    show: &'static Show,
+    attacks: &[(Which, &'static str)],
+    (left, balls): (bool, u8),
+    cases: &mut Vec<Case>,
+) -> Result<(), String> {
+    let mut wanted: Vec<Wanted> = (attacks.iter())
+        .flat_map(|&(which, attack)| {
+            ENDS.iter().flat_map(move |&(end, word)| {
+                // (the ordinary attack ends in one of three ways, by turns: each of them is gone through frame by frame)
+                let three = which.is_none() && end == End::Hit && left && balls == 3;
+                let ways = if three {
+                    vec![Some(0), Some(1), Some(2)]
+                } else {
+                    vec![None]
+                };
+                ways.into_iter().map(move |nth| Wanted {
+                    which,
+                    attack,
+                    end,
+                    word,
+                    nth,
+                })
+            })
+        })
         .collect();
     // its first opponent; the others only for an attack that has not come up at all, and for the plain hit that is gone
     // through frame by frame
     for (i, vs) in turns::foes(name).enumerate() {
         if i > 0 {
             let first = |end: End| left && balls == 3 && end == End::Hit;
-            wanted.retain(|w| first(w.2) || !cases.iter().any(|c| c.which == w.0));
+            wanted.retain(|w| first(w.end) || !cases.iter().any(|c| c.which == w.which));
         }
         if !wanted.is_empty() {
             against(name, show, vs, left, balls, &mut wanted, cases)?;
@@ -182,7 +260,7 @@ fn against(
     vs: &str,
     left: bool,
     balls: u8,
-    wanted: &mut Vec<(Which, &str, End, &str)>,
+    wanted: &mut Vec<Wanted>,
     cases: &mut Vec<Case>,
 ) -> Result<(), String> {
     let (pair, shows) = if left {
@@ -195,16 +273,18 @@ fn against(
     let mut found: Vec<(Arc<Match>, u64, usize, Which, String, bool)> = Vec::new();
     turns::matches(&ff, 60, |m, seed| {
         for (k, turn) in m.turns.iter().enumerate().filter(|(_, t)| t.side.index() == me) {
-            let is = |w: &(Which, &str, End, &str)| turns::plays(turn, w.0) && turns::fits(m, turn, w.2);
+            let is =
+                |w: &Wanted| turns::plays(turn, w.which) && turns::fits(m, turn, w.end) && turns::ends_as(m, k, w.nth);
             let Some(at) = wanted.iter().position(is) else { continue };
-            let (which, attack, end, word) = wanted.remove(at);
+            let w = wanted.remove(at);
             let side = if left { 'A' } else { 'B' };
+            let ending = w.nth.map_or(String::new(), |n| format!(", ending {}", n + 1));
             let what = format!(
-                "{attack} ({word}, side {side} against {vs}, {balls} balls, match {seed}, turn {})",
-                turn.n
+                "{} ({}{ending}, side {side} against {vs}, {balls} balls, match {seed}, turn {})",
+                w.attack, w.word, turn.n
             );
-            let first = left && balls == 3 && end == End::Hit;
-            found.push((Arc::clone(m), seed, k, which, what, first));
+            let first = left && balls == 3 && w.end == End::Hit;
+            found.push((Arc::clone(m), seed, k, w.which, what, first));
         }
         wanted.is_empty()
     })?;
@@ -224,6 +304,7 @@ fn against(
         cases.push(Case {
             pic,
             k,
+            shows,
             which,
             name,
             first,
@@ -255,7 +336,13 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
             c.pic.strikes_alone(t, view)
         };
         let (_, page) = look((PAGE_W / 2.0, PAGE_H / 2.0, 0.5));
-        if of_it && b > -3.85 && b <= 0.0 && changed(&page, |_, _| true).0 < 12 {
+        // (it waits half a beat where something an earlier turn left goes off as it aims)
+        let begins = if turn.hits.iter().any(|h| h.t < one) {
+            -3.35
+        } else {
+            -3.85
+        };
+        if of_it && b > begins && b <= 0.0 && changed(&page, |_, _| true).0 < 12 {
             out.faults
                 .push(format!("{}: nothing to see {b:.2} beats from its hit", c.name));
         }
@@ -309,7 +396,7 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
 /// on its way over the page changes how bright the picture is too, and that is no flash.
 fn steps(c: &Case, turn: &Turn, beat: f64) -> (Step, f64) {
     let fps = f64::from(FPS);
-    let last_pop = |t: f64| (c.pic.record().t_ko).is_some_and(|ko| (ko..ko + beat).contains(&t));
+    let last_pop = |t: f64| (c.pic.record().t_ko).is_some_and(|ko| (ko..ko + 1.5 * beat).contains(&t));
     let frames = (turn.t_aim * fps).ceil() as usize..=((turn.t_one + LAST * beat) * fps) as usize;
     let mean = |t: f64, camera: f64| {
         let img = c.pic.look_at(t, c.pic.camera(camera));
@@ -343,8 +430,8 @@ fn steps(c: &Case, turn: &Turn, beat: f64) -> (Step, f64) {
 /// How big a part of what lies round the struck ball the frame of its hit changes from the one before, and whether that
 /// frame drawn again is the same.
 fn strikes(c: &Case, hit: &Hit) -> (f64, bool) {
-    let ball = &c.pic.record().balls[hit.ball];
-    let view = (ball.x, ball.y, 26.0 / BALL_R);
+    let [x, y] = c.pic.record().place(hit.ball, hit.t);
+    let view = (x, y, 26.0 / BALL_R);
     let at = |t: f64| c.pic.strikes_alone(t, view).1;
     let (before, now) = (at(hit.t - 1.0 / f64::from(FPS)), at(hit.t + 1e-6));
     let r = ROUND * 26.0;
@@ -386,7 +473,7 @@ fn focus(m: &Match, turn: &Turn, t: f64) -> (f64, f64) {
     let landed = (turn.hits.iter().rev()).find(|h| h.t <= t).map(|h| (h.x, h.y));
     landed
         .or_else(|| shot_head(m, turn, t.min(turn.t_one)).map(|p| (p[0], p[1])))
-        .or_else(|| turn.ball.map(|i| (m.balls[i].x, m.balls[i].y)))
+        .or_else(|| turn.ball.map(|i| m.place(i, turn.t_one)).map(|[x, y]| (x, y)))
         .unwrap_or((PAGE_W / 2.0, PAGE_H / 2.0))
 }
 
@@ -440,7 +527,7 @@ mod tests {
 
     /// What the check says of it.
     fn faults(draw: fn(&mut Fx, &Strike)) -> String {
-        let found = check_show("CORNET", show(draw), 5, false).expect("its matches play");
+        let found = check_show("CORNET", show(draw), None, 5, false).expect("its matches play");
         assert!(found.frames > 100, "{} frames", found.frames);
         found.faults.join("\n")
     }
@@ -478,7 +565,7 @@ mod tests {
     fn a_flash_of_the_whole_picture_is_found() {
         let step = |draw| {
             let mut cases = Vec::new();
-            find("CORNET", show(draw), true, 3, &mut cases).expect("its matches play");
+            find("CORNET", show(draw), &ATTACKS, (true, 3), &mut cases).expect("its matches play");
             let c = cases.iter().find(|c| c.first).expect("a plain hit");
             let m = c.pic.record();
             steps(c, &m.turns[c.k], m.clock.bar / 4.0).0.by
@@ -501,7 +588,7 @@ mod tests {
             low: Act::new(|fx, s| fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed)),
             ..Show::STUB
         }));
-        let found = check_show("TURNTABLES", rewind, 30, true).expect("its matches play");
+        let found = check_show("TURNTABLES", rewind, None, 30, true).expect("its matches play");
         assert!(found.step.is_some() && found.cost.is_some());
         assert!(
             !found.faults.iter().any(|f| f.contains("never came up")),

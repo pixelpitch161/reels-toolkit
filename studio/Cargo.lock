@@ -626,6 +626,7 @@ dependencies = [
  "bf-core",
  "bf-dive",
  "bf-testdata",
+ "png",
  "serde",
  "serde_json",
  "sha2",

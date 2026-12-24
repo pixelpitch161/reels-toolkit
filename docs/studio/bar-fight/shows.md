@@ -1,9 +1,9 @@
 # Bar Fight's shows: how a fighter's attacks are drawn
 
 Every fighter of Bar Fight has four attacks: an ordinary one and three specials (LV2, LV3, LOW). A **show** is the file that
-draws them. TRUMPET and TUBA have theirs; the other 48 files are stubs, and this page is for whoever writes them.
+draws them. All fifty have theirs. This page is for whoever changes one, or draws a new fighter's.
 
-What is there today for a fighter without a show, and what a show makes of it:
+What there is of a fighter without a show, and what a show makes of it:
 
 ![TROMBONE without a show: its four attacks in nine moments](before.png)
 
@@ -118,14 +118,14 @@ target", there is no idea yet. The eight that are drawn:
 
 | Attack | What the rules say | What happens |
 |---|---|---|
-| TRUMPET, Valve combo | three quick blasts, an eighth apart | Its three valves are the barrels of a gun. It cocks them and fires its own pistons. |
-| FANFARE | a big ring where it lands | It rolls out the red carpet. Where that ends, eight heralds blow at whoever stands there. |
-| DOUBLE TONGUE | two blasts, on one and two | "Ta-ka": it sticks out a tongue as long as the page and slaps twice. |
-| HIGH C | a beam across the page | It climbs onto its ledger lines, becomes the note itself and burns a trench through the paper. |
+| TRUMPET, Red carpet | a plain hit, on the one and on 1.5 | It is a herald. A carpet roll as heavy as a steamroller goes right over the enemy; then the rug is pulled from under it, and a glove pins a medal on what is left. |
+| KNIGHTY KNIGHT | the target loses its next turn | It knights the enemy: ting, one shoulder, ting, the other, and for the third the sword is too heavy. It sleeps in its new helmet. |
+| GUARD OF HONOR | three shots, the last one late | Guards that are all bearskin hat bat the enemy down the carpet and back. It breathes out, and the big glove comes. |
+| IF THE CROWN FITS | a crash that hits its target four times | A crown four times too big drops round the enemy, and two giant gloves hammer it smaller until it fits. |
 | TUBA, The bell | a blast round the target | Three gulps of air and it blows its own bell off, which tolls on whom it hits. |
 | OOMPAH | two shots | In a felt hat it throws a full stein (oom) and a pretzel (pah). |
-| BRASS WALL | a dome over every ball of its side | A bank vault locks round each of them, wedge by wedge, and spins its wheel. |
-| SUBSONIC | it hits every enemy ball | It pumps the page like a loudspeaker until the paper is water. A whale answers under every ball and blows it off its back. |
+| BRASS WALL | a dome over every ball of its side | A castle of brass goes up round each of them, and its drawbridge comes down: on you. |
+| SUBSONIC | it hits every enemy ball | In a bathing cap and goggles it bounces on a springboard, higher every time. The page is a swimming pool, the enemy bathes in it, and the heaviest one there is comes down on its belly. |
 
 ![TRUMPET's show](trumpet.png)
 
@@ -169,7 +169,7 @@ clockwise on the screen (0 is to the right, `PI / 2` down). Times are in seconds
 | `on(b0, b1)` | How far through the beats `b0` to `b1` it is, 0 to 1: `eo(s.on(-4.0, -3.5))` |
 | `since(b)`, `since_eighth(n)` | Seconds since the beat `b`, since the `n`th eighth from the hit |
 | `who`, `me`, `way` | The ball that shoots, its middle, the way it looks |
-| `aim`, `to`, `spot()` | The ball it aims at, if it does; where it goes, always; where its first hit or blast lands, on a note too |
+| `aim`, `to`, `spot()` | The ball it aims at, if it does; where it goes, always; where its first hit or blast lands, on a note too: the **rim** of the ball it strikes, not its middle |
 | `reach` | How far its blast reaches round where it lands (0 without one) |
 | `level` | Which special of its fighter's this is (a copied one says what it copies), none for the ordinary attack |
 | `held` | How long the picture stands still on the hit, seconds (0 where nothing lands) |
@@ -178,6 +178,7 @@ clockwise on the screen (0 is to the right, `PI / 2` down). Times are in seconds
 | `given`, `walls`, `marks` | What it gives to balls, the walls it writes, the places it marks on the page |
 | `foes`, `mates` | The balls standing as it lands: the other side's and its own (itself among them) |
 | `col`, `dark`, `seed` | Its side's colour and the dark one; this turn's own number for what chance decides |
+| `nth` | How many times this side has fired this very attack before in this match: 0, 1, 2 ... An ordinary attack comes six to ten times, so let it be another one each time: `match s.nth % 3`. Never by chance: chance shows the same twice running. (The first is always 0; in every other match, and on the other side, 2 comes before 1.) What a ball wears is told it too (`w.nth`) |
 | `side`, `dir()`, `page` | 0 on the left or 1 on the right; 1 or -1 to match; how big the page is |
 | `front(y, speed)` | Where a wave's front is in the page's row `y`, so that it meets every ball on that ball's own hit |
 
@@ -197,10 +198,11 @@ A **shot** (`s.shots`) is one thing in the air, from where it leaves to where it
 A **blow** (`s.blows`) is one hit on one ball: `ball`, `at` (the ball's middle), `rim` (where on it), `way` (which way it
 drives), `age`, `now`, `held` (how long the ball is pressed before it is let go: 0 for all but what lands on the one), `slot`
 (which eighth), `size` (`Small`, `Middle`, `Big`), `above` (from above: nothing flew), `kind` (why it was hit: `HitKind::Own`, or
-the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped`, `shell` (its glass bursts and the ball goes on in its next
-one, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and `s.marks` have
-`at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a special that gives
-domes gives this one none, so show that dome lock again).
+the blast's `Ring`, a `Piece`, a `Jump`, a `Glance` at the neighbour ...), and how it ends: `popped` (the ball is gone), `shell` and `knocked` (its glass
+bursts, and it goes on in its next one at another place, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a
+dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and
+`s.marks` have `at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a
+special that gives domes gives this one none, so show that dome lock again).
 
 **A turn can end in many ways, and the same function draws them all**: a hit, a pop, a dome, one of its own, a note in the
 way, nothing at all. Do not write "the target": go through `s.shots` and `s.blows`, and take what they say.
@@ -231,7 +233,7 @@ They leave at -2 (straight, boomerang), -2.5 (curve, bank), -3 (wave path, steps
 | Big ring | 11 | One shot, `reach` 3.6 | It lands, and something stands up all round. `fanfare`. |
 | Crash | 11 | No shot; `aim` and `reach` 1.8; a blow from above | Something heavy falls: its shadow and a lit mark grow through the aim, it comes down from `HIGH` with `HIGH * (1.0 - ei(u))`. |
 | Trap | 10 | One shot, `given: Left`; it goes off at 4 | What is put on the ball sits there and threatens (`wears`), then snaps. |
-| Shield | 9 | Its own ordinary shot, and a dome for every ball of its side at 0 | Build the dome through the aim (`given`, `age` below 0), keep it in `wears`, break it there. `brass_wall`. |
+| Shield | 7 | One shot, as strong as the ordinary one, and a dome for every ball of its side at 0 | **The shot is a thing of its own, never the ordinary attack once more**: best of all, what makes the dome hits the enemy too. Build the dome through the aim (`given`, `age` below 0), keep it in `wears`, break it there. `brass_wall`. |
 | Giant | 8 | One shot | The thing itself, far too big: 5 balls and more. |
 | Beam | 7 | One shot across the page, `marks` along it | From `me` to `shot.end()`, held while it burns. `high_c`. |
 | Every ball | 6 | No shot, no aim; blows from above an eighth apart, nearest first | It happens under or over each of them. `subsonic`. |
@@ -296,10 +298,19 @@ fn strum(fx: &mut Fx, s: &Strike) {
 
 **The camera** films a turn by what it strikes: the aim, then the ball the blow is meant for. Where a second act plays
 somewhere else (your own ball winds itself up, somebody rings a bell beside it, a cat lies on the page's edge), nobody sees
-it unless the attack has a row in `bf-picture/src/page/camera/acts.rs`: the fighter, the level, a circle round the shooter (its
-middle and radius in balls) or the page's lower edge, and from which beat to which. The camera goes there after the last blow
-in one glide, or takes it into the hit's picture where that costs little. A row only where it is needed: a turn has two
-pictures as it is.
+it unless the attack says so, in its own line of the table:
+
+```rust
+low: Act::new(scream).camera(Wants::Shooter((0.0, -1.0), 2.5), -4.0, -0.5),
+```
+
+- `Wants::Shooter((x, y), r)`: a circle beside the shooter, its middle and radius in balls (`x` is to the right on the left-hand
+  side and mirrored on the other). `Wants::Foes(r)`: every enemy ball that stands, each with `r` balls round it. `Wants::Foot(h)`: the
+  page's lower edge, `h` balls high.
+- The two numbers are the beats from which to which it counts. The camera goes there in one glide, or takes it into the hit's
+  picture where that costs little.
+- `--check` says in how many of these frames the camera has what it wants, and finds fault below a third. `--video` shows it.
+- A wish only where it is needed: a turn has two pictures as it is.
 
 ## Size
 
@@ -371,8 +382,8 @@ It is what makes a hit a hit, and it is the same for everybody. When your own pi
 | `.hit(Hit { dust: 0.0, ..Hit::FULL })` | Any part of it: `star`, `light` (its colour and its rings), `chips` (off a note that the shot tears), `dust`, `jolt` |
 | `.hit(Hit::FULL.in_col(GOLD))` | In another colour than the side's |
 
-**What the ball loses is the ball's.** Its drink in drops that leave stains, the chips of its glass, the band on its mat that runs
-down, and of one that pops the shards, the instrument thrown out of it and the pool: all that goes by the blow alone, and no `Hit`
+**What the ball loses is the ball's.** Its drink in drops that leave stains, the chips of its glass, the gauge on its mat that runs
+dry, and of one that pops the shards, the instrument thrown out of it and the pool: all that goes by the blow alone, and no `Hit`
 switches it off. Nor does it switch off a blow that the rules add to the turn (`blow.kind`): the note that joins a chord, the drink
 that flies on from a popped ball, a shot that a dome throws back always have the whole shared hit.
 
@@ -383,19 +394,27 @@ The page draws some things itself round your show: the target's ring until the h
 a note or in the paper with its glowing rim, a beam's bright lane and the brown one it leaves (`Act::new(f).cold()` leaves both out,
 for a beam that burns nothing: OBOE's is a wire), the damage number, the special's name. Around the shooter: its side's colour on the
 paper while it aims, its lean away from the shot with its drink piled up behind it, a small star and two puffs at its rim as
-something leaves it, its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
+something leaves it (`fx.no_launch()` leaves both out, called in every frame: for a shooter that has got up from its mat itself, as
+TENOR SAX's goose, or whose blow comes from somewhere else), its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
 after: the struck ball's mates start, the side that landed one hops, the struck ball shakes the last drops off, the next shooter is
 called. And what goes from ball to ball with no shot of its own: the drink that flies on from a popped ball, the shot that a dome
 throws back. Do not draw them again.
 
 ### Spare glasses
 
-With one ball a side a fighter has three glasses, with two a side each ball has two (with more it has the one it stands in). The
-spares wait small and full on the corners of its mat, 1.2 balls out and away from the enemy. When a glass is empty it bursts as a
-popped ball does, only without the rest a pop has (`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is
-tossed up, the next glass hops into the middle within a quarter of a second and catches it, and there the ball stands again, full.
-The first glass is 12 % bigger than a plain ball, the second 6 %. All of that is the page's: a show draws such a blow as it draws any
-hit on a ball that stays, and need not know. Only do not hide the ball in the first two beats after the hit: that is when it changes.
+With one ball a side a fighter has three glasses, which hold a quarter, a third and the rest of its HP; with two a side each ball
+has two, a third and the rest (with more it has the one it stands in). The spares wait small and full on the corners of its mat, 1.2
+balls out and away from the enemy. When a glass is empty it bursts as a popped ball does, only without the rest a pop has
+(`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is tossed up, the next glass hops into the middle within a
+quarter of a second and catches it. The first glass is 12 % bigger than a plain ball, the second 6 %.
+
+And the ball does not stay: the last blow of that turn on it knocks it away, and it slides, mat and all, to another free place of the
+page. It is there a beat after the blow, as a chord's note rings, and fights on from there. All of that is the page's. To a show such
+a ball is gone, as a popped one is: its blow says `popped` (and `knocked`, for one that wants to tell the two apart). So let go of it
+then, and let what held it fall on the bare page. A show's poses for that ball do nothing from the moment the blow lets it go.
+
+`s.me`, `s.foes`, `s.mates`, `blow.at` are where the balls are as the shot lands. `given.at` and the `at` of what a ball wears go along
+with a ball that slides. To look at it: `film A B --balls 1`, or `show NAME --balls 1`.
 
 ## What stays
 
@@ -410,7 +429,9 @@ hit on a ball that stays, and need not know. Only do not hide the ball in the fi
   that bursts into slabs; a block of ice with a fermata over it; a note with a burning flag on the mat's corner and an arc that runs
   down until it goes off; sinking arrows and a *p* for a weak one. With it none of these, nor their pieces, are drawn: yours says it
   all, how long it still lasts too (`left`). (`Healed` is in `s.given` only: HP that came back is not worn.) `side` is
-  the side that gave it (0 left, 1 right): what stands before a ball faces the other one.
+  the side that gave it (0 left, 1 right): what stands before a ball faces the other one. `at` is where the ball is in this very
+  frame: what it wears goes along where a later act carries the ball off or knocks it (`fx.pose`'s `off`), and is not drawn while the
+  act has the ball posed smaller than a fifth of its size: swallowed, in a pipe, down a drain.
 
 ## The verbs
 
@@ -515,7 +536,8 @@ A frame keeps its six strongest. `fx.dim(k)` takes the lamp down.
 ### The balls
 
 `pose` never moves a ball in the game: it is back in its place as soon as no show poses it. Several poses of one ball
-add up.
+add up: a loop over `s.blows` that poses by the turn's beat moves a ball twice as far when two blows strike it. Pose it once a ball,
+or by the blow's own `b.age`.
 
 | | |
 |---|---|
@@ -607,9 +629,21 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   thing the fighter beside it in its family throws.
 - Clear up. A second after the hit the page can be read again, and the next shooter starts on a clean one.
 - Put a joke where there is room for one. A good one is short.
+- **What hits is light**: white, cream or another light colour inside a thick dark line (black only with a bright rim). The page round the
+  ball is middle-bright on the hit and dark before it: steel grey, brass, oak and blue have a contrast of 1.2 to 2.3 there and are not seen on
+  a phone, cream has 2.8 on the hit and 10 before it.
+- **An ending for the ball that is gone.** Half of all specials burst a ball. What does one see then? The empty mat needs its own small joke
+  (the duck that sits down on the open pipe, the hat that hangs in the air), between beats 0.5 and 2: at the K.O. the camera stays two beats there
+  and goes to the winner.
+- **An ordinary attack is three.** One idea with three endings, by count (`s.nth % 3`), the first the clearest: the opening card lies over the
+  first attack's wind-up, and one sees it from the hit on only. An ending that winds up on other beats than the first has its own row in
+  the table of wind-ups (`AGAIN` in `bf-barfight/src/cues/winds.rs`): the sound and the camera go by it.
+- Keep clear of the page's own: the damage number stands at the ball's upper right, a special's banner over the picture's upper left until
+  beat 1.2. The joke goes below or to the left.
 
 **Don't**
 
+- **No special that fires the ordinary attack again**, bigger, twice or beside a dome. (`the_ordinary_attack_is_not_a_special` counts it.)
 - No glyph with a trail, no ball of light as the whole attack. `fx.shot` and `fx.trail` are for the small ones among many.
 - No whole white screen, no flicker, nothing that jumps to the beat over the whole picture. The mode has no flashes: the picture as
   a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it; the beat after the
@@ -618,8 +652,7 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   camera, and it should not feel as if it did.
 - **Nobody speaks.** The owner, on 23 December: "I don't want the fighters to "speak" during their attacks or moves." So no
   speech bubble, no written line, no spoken or shouted word, no stamp, sign or tag with letters on it: say it with a picture
-  (ENGLISH HORN's stamps are a cup of tea and a curled horn, each crossed out). Only MIC keeps the words it sings, because he
-  picked them himself.
+  (no crossed-out picture either: that is a sign). MIC sings without a word.
 - No names, no numbers either. The page has the special's name and the damage.
 - No ring, ropes, crowd, stage or lamps of a hall. This is a page of music on a desk: things fall on it, grow out of it, are
   printed on it.
@@ -643,6 +676,7 @@ real instruments in the balls. `--help` lists everything. What you will use:
 | `--attack ordinary` (`lv2`, `lv3`, `low`) | One attack, drawn bigger |
 | `--at=-3,-1,0,0.5` or `--at=-1:1:0.1` | These moments, in beats from the hit; a run of them |
 | `--end hit` (`pop`, `dome`, `friend`, `miss`, `many`; `note` finds none under the rules of today) | A turn that ends so |
+| `--nth 2` | The second of an ordinary attack's three endings (1, 2 or 3) |
 | `--side B`, `--balls 1`, `--vs PIANO`, `--bpm 160`, `--pick 2` | From the right-hand side; how many a side; the enemy; the tempo; the second turn that fits |
 | `--ball 26`, `--zoom 0.5` | How big the balls are (without it as big as the video's camera has them then); the whole page's zoom |
 | `--cell 240x200`, `--whole`, `--look me` | What each cell shows; the whole frame; the shooter all the time |
@@ -690,8 +724,8 @@ out of sight (`fx.seen(p, r)`).
 ## Before you say it is done
 
 1. The sheet of all four, at its plain size: would somebody who does not know the fighter say what happens in each row? Forget
-   what it should be and ask what you would **call** it. TUBA's whale was a mask with two eyes first, TRUMPET's tongue a pink
-   tube, the beer a heap of bones. It was never the details: the outline was wrong. Think it filled in black. If it is not what it
+   what it should be and ask what you would **call** it. A whale was a mask with two eyes first, a tongue a pink
+   tube, a beer a heap of bones. It was never the details: the outline was wrong. Think it filled in black. If it is not what it
    is then, draw its outline again.
 2. Beside TUBA's sheet above: as big, as solid, as colourful? Are the four as different from each other as those are?
 3. `--at 0`: would that one frame stop somebody who scrolls?

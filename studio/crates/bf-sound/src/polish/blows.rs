@@ -43,6 +43,8 @@ const STRIKE_MOST: f64 = -2.5;
 const KIT_LEAST: f64 = -6.0;
 /// The longest stretch a sound that stands alone or a blow that is held is measured over, seconds.
 const ALONE: f64 = 0.4;
+/// The longest a sound of a second act is looked at for its loudest moment, seconds.
+const ACTS: f64 = 2.0;
 /// Where a sound alone has a kit part and a strike, the kit lies this far under the strike, dB.
 const UNDER_ALONE: f64 = -3.0;
 /// How much of a stretch its loudness is measured over, seconds: a note, not a click.
@@ -61,6 +63,11 @@ const MOST: f64 = 6.0;
 const PRESSED: f64 = 3.0;
 /// What the blow bus sends to the room.
 const KIT_SEND: f64 = 0.1;
+
+/// What comes through a wall ([`Late::walls`]): the lows up to here, Hz; and how long the bed takes to go behind it, seconds
+/// (it is back at once).
+const WALL: f64 = 420.0;
+const GOES: f64 = 0.12;
 
 /// What a [`Ride`] moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,22 +113,31 @@ pub enum Aim {
     Held(f64),
     /// A single sound: by itself, over its first [`ALONE`] seconds, this loud, LUFS.
     Alone(f64),
+    /// A sound of a second act: by itself, this loud, LUFS, over the loudest [`FIRST`] seconds of it. It is measured as
+    /// its blow is, so that it can be kept under it: a click by [`Aim::Alone`] is as loud as a held note for the whole of
+    /// that stretch, and so much louder while it lasts.
+    Act(f64),
 }
 
 impl Aim {
     /// The stretch its loudness is measured over, seconds.
     fn over(self) -> f64 {
         match self {
-            Aim::Blow(_) => FIRST,
+            Aim::Blow(_) | Aim::Act(_) => FIRST,
             Aim::Held(_) | Aim::Alone(_) => ALONE,
         }
+    }
+
+    /// Whether the sound is weighed by itself, whatever else sounds then.
+    fn single(self) -> bool {
+        self.whole().is_none()
     }
 
     /// How loud everything that sounds then is to be, LUFS; `None` for a sound that is weighed by itself.
     fn whole(self) -> Option<f64> {
         match self {
             Aim::Blow(want) | Aim::Held(want) => Some(want),
-            Aim::Alone(_) => None,
+            Aim::Alone(_) | Aim::Act(_) => None,
         }
     }
 }
@@ -149,6 +165,9 @@ pub struct Late {
     /// The stretches of plain groove: where a side is heard over the band and nothing gives way, so where the two are
     /// weighed against each other.
     pub grooves: Vec<(f64, f64)>,
+    /// The stretches in which the bed is heard as if through a wall, from when to when, seconds: only its lows come
+    /// through. (How loud they are there is a [`Hush`]'s to say.)
+    pub walls: Vec<(f64, f64)>,
 }
 
 impl Late {
@@ -377,6 +396,41 @@ fn ridden(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, plan: &Plan, lat
     }
 }
 
+/// The bed behind the walls of `late`: the whole of it, `m`, and each of its buses, all through the same filter, so that they
+/// still add up.
+fn behind(m: &mut Stereo, stems: &mut BTreeMap<String, Stereo>, late: &Late) {
+    if late.walls.is_empty() {
+        return;
+    }
+    let wall = butter_sos(FilterKind::Lp, &[WALL], 2, SRF);
+    let (goes, back) = (frames(GOES) as f64, frames(EASE) as f64);
+    for x in std::iter::once(m).chain(stems.values_mut()) {
+        for &(from, to) in &late.walls {
+            let (a, b) = (frames(from).min(x.len()), frames(to).min(x.len()));
+            // (the filter settles before it is heard)
+            let lead = a.saturating_sub(frames(GOES));
+            if a >= b {
+                continue;
+            }
+            let dull = dsp::sosfilt_stereo(&wall, &x[lead..b]);
+            for (i, (f, d)) in x[a..b].iter_mut().zip(&dull[a - lead..]).enumerate() {
+                let w = (i as f64 / goes).min((b - a - i) as f64 / back).min(1.0);
+                f[0] += w * (d[0] - f[0]);
+                f[1] += w * (d[1] - f[1]);
+            }
+        }
+    }
+}
+
+/// The mean square of the loudest `block` frames in a row of `weighed`.
+fn loudest(weighed: &[[f64; 2]], block: usize) -> f64 {
+    let block = block.clamp(1, weighed.len().max(1));
+    (0..=weighed.len().saturating_sub(block))
+        .step_by((block / 4).max(1))
+        .map(|i| inner(&weighed[i..], &weighed[i..], block))
+        .fold(0.0, f64::max)
+}
+
 /// How far `x` is over `lid` LUFS in the stretch `hush`, dB, given that the master will turn it up by `g`: what comes
 /// off. Its loudest [`BLOCK`] counts, not its mean.
 fn over(weighed: &[[f64; 2]], hush: &Hush, lid: f64, g: f64) -> f64 {
@@ -385,13 +439,7 @@ fn over(weighed: &[[f64; 2]], hush: &Hush, lid: f64, g: f64) -> f64 {
     if part.is_empty() {
         return 0.0;
     }
-    let block = frames(BLOCK).min(part.len());
-    let hop = frames(BLOCK / 4.0).max(1);
-    let loudest = (0..=part.len() - block)
-        .step_by(hop)
-        .map(|i| inner(&part[i..], &part[i..], block))
-        .fold(0.0, f64::max);
-    (lufs(loudest * g * g) - lid).max(0.0)
+    (lufs(loudest(part, frames(BLOCK)) * g * g) - lid).max(0.0)
 }
 
 /// The mix brought to the loudness of the video and held under its peak, in place; the plain gain that took, without
@@ -427,6 +475,7 @@ pub(super) fn lay_on(
 ) {
     let n = m.len();
     ridden(m, stems, plan, late, &[]);
+    behind(m, stems, late);
     // the breaths and lids, measured on what the rides left. A side whose turns are the loud ones comes out of the rides
     // and from under the lids in another place over the band: it is put back, and what that lifts is held again
     let nothing = Late::default();
@@ -442,7 +491,7 @@ pub(super) fn lay_on(
     };
     let mut up = None;
     for _ in 0..HOLDS {
-        super::hold_balance(m, stems, plan, Some(late), &over_band, &[0.0; 2]);
+        super::hold_balance(m, stems, plan, Some(late), &over_band, false);
         let g = *up.get_or_insert_with(|| heard::gain(loud::TARGET - heard::integrated(m)));
         hold(m, stems, |h| h.lufs, g);
     }
@@ -560,8 +609,10 @@ fn settled(m: &Stereo, pieces: &[Piece], strikes: &[Stereo; 2], rounds: usize) -
 /// the bed as the ear weighs it and in [`SPEAKS`].
 fn known(hit: &LateHit, at: usize, until: [usize; 2], hold: usize, strikes: &[Stereo; 2], bed: [&Stereo; 2]) -> Known {
     let first = frames(hit.aim.over());
+    // a sound that swells is weighed where it is loudest: the whole of it is looked at
+    let act = matches!(hit.aim, Aim::Act(_));
     // the filters settle over what follows the stretch measured: a piece is cut a little longer
-    let long = first.max(frames(HOLD)) + frames(0.05);
+    let long = first.max(frames(if act { ACTS } else { HOLD })) + frames(0.05);
     let cut = |x: &[[f64; 2]], from: usize, to: usize| -> Stereo {
         let to = to.min(x.len()).min(from + long);
         x[from.min(to)..to].to_vec()
@@ -573,7 +624,7 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], hold: usize, strikes: &[St
     let mut even = [0.0; 2];
     let mut strike = vec![[0.0; 2]; long];
     for (k, x) in &sides {
-        even[*k] = evened(x, first);
+        even[*k] = if act { 1.0 } else { evened(x, first) };
         add(&mut strike, x, even[*k]);
     }
     let kit = cut(&hit.kit, 0, hit.kit.len());
@@ -584,11 +635,11 @@ fn known(hit: &LateHit, at: usize, until: [usize; 2], hold: usize, strikes: &[St
     let own = |x: &[[f64; 2]], n: usize| inner(x, x, n.min(x.len()).max(1));
     // (a kit shorter than the stretch is silent for the rest of it)
     let kk = inner(&kw, &kw, first);
-    let alone = matches!(hit.aim, Aim::Alone(_));
+    let alone = hit.aim.single();
     Known {
         bb: own(&bed[0], first),
         kk: if alone { own(&kw, first) } else { kk },
-        ss: own(&sw, first),
+        ss: if act { loudest(&sw, first) } else { own(&sw, first) },
         bk: inner(&bed[0], &kw, first),
         bs: inner(&bed[0], &sw, first),
         ks: inner(&kw, &sw, first),
@@ -610,7 +661,7 @@ impl Piece<'_> {
     fn gains(&self, off: f64, g: f64) -> Gains {
         match self.hit.aim {
             Aim::Blow(want) | Aim::Held(want) => self.known.solve(power(want + off) / (g * g).max(1e-12)),
-            Aim::Alone(want) => {
+            Aim::Alone(want) | Aim::Act(want) => {
                 let to = |own: f64, db: f64| {
                     if own > 0.0 {
                         (power(want + db) / own).sqrt() / g.max(1e-6)
@@ -760,7 +811,7 @@ mod tests {
                     top: -38.0,
                 })
                 .to_vec(),
-            grooves: Vec::new(),
+            ..Late::default()
         };
         let strikes = [tone(n, 3.0, 0.5, 700.0, 0.01), tone(n, 6.0, 0.5, 400.0, 0.4)];
         lay_on(&mut m, &mut stems, strikes, &plan(), &late, [None; 2], 0.0);
@@ -785,5 +836,32 @@ mod tests {
                 own - rest
             );
         }
+    }
+
+    /// Behind a wall the bed has only its lows, before and after it nothing changes, and the buses still add up to it.
+    #[test]
+    fn behind_a_wall_the_bed_is_dull() {
+        let n = frames(6.0);
+        let drums = noise(n, 0.2, 3);
+        let side = tone(n, 0.0, 6.0, 1500.0, 0.2);
+        let mut m = drums.clone();
+        add(&mut m, &side, 1.0);
+        let before = m.clone();
+        let mut stems: BTreeMap<String, Stereo> = [("drums".to_string(), drums), ("a".to_string(), side)].into();
+        let late = Late {
+            walls: vec![(2.0, 4.0)],
+            ..Late::default()
+        };
+        behind(&mut m, &mut stems, &late);
+        for (from, to) in [(0.0, 2.0), (4.0, 6.0)] {
+            assert_eq!(heard::span(&m, from, to), heard::span(&before, from, to));
+        }
+        let high = (1200.0, 8000.0);
+        let share = |x: &[[f64; 2]]| heard::share(heard::span(x, 2.2, 3.9), high);
+        assert!(share(&m) < 0.3 * share(&before), "{} of {}", share(&m), share(&before));
+        for x in stems.values() {
+            add(&mut m, x, -1.0);
+        }
+        assert!(m.iter().flatten().all(|v| v.abs() < 1e-9));
     }
 }

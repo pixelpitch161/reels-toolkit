@@ -1,26 +1,33 @@
 //! MARIMBA's card: what the Match-up corner card and the Music screen say about it.
+//!
+//! The weapon, its abilities and its music are the reworked Marimba's (its second form,
+//! `docs/studio/2026-12-23-marimba-rework-design.md`), the one a new fight gets: a piñata party.
 
 use crate::cards::FighterCard;
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "Mallet run",
-    text: "Every beat the marimba banks a mallet off the ropes at its enemy. Each wall it bounces off is the next note \
-           up the scale and makes it hit harder. Every fourth hit that lands puts another mallet in the air, up to four.",
+    weapon: "No peeking",
+    text: "It is at a piñata party, blindfolded, and sure that the enemy is the piñata. Every bar it spins round, pokes \
+           about for the enemy, winds up and whacks. Every whack that lands makes a paper cone pop out of the enemy. After \
+           five of them the next whack bursts it, and the mallet gets bigger.",
     abilities: [
-        "Tremolo: for 4 beats every mallet buzzes in a pair and lands twice",
-        "Dead stroke: the next mallet to land pins the enemy in place",
-        "Five octaves: 61 mallets fan out in one rising sweep, below 250 HP",
+        "Your turn: the enemy gets the blindfold and the mallet. It is spun round, and then it hits a corner post and its \
+         own head",
+        "Grandma's turn: the enemy hangs on a rope and the Marimba swings and misses. Then Grandma takes the mallet, waits, \
+         and does not miss",
+        "Everybody's turn: an enormous piñata comes down, breaks and buries the enemy in sweets, and forty children run in \
+         to get them, once, below 250 HP",
     ],
     colour: "Jacaranda",
     usually_plays: "Melody",
-    music_title: "Marimba, the mallet run",
-    music_text: "Every throw plays its line's note, every bounce the next note up the scale, and a hit lands on a \
-                 chord tone.",
+    music_title: "Marimba, the last note",
+    music_text: "It plays the Mexican hat dance, and the last note is always missing. That note is the enemy, so one hears \
+                 it only when the whack lands. The children bring La Cucaracha.",
     can_play_bass: false,
-    // There is no marimba emoji: the musical keyboard's nearest cousin, the notes.
-    emoji: "\u{1F3B5}",
-    tags: &["#marimba", "#percussion", "#mallets"],
+    // The piñata: what it takes the enemy for.
+    emoji: "\u{1FA85}",
+    tags: &["#marimba", "#percussion", "#pinata"],
 });
 
 /// [`CARD`], as the app asks for it.

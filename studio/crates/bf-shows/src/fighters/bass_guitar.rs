@@ -1,12 +1,13 @@
 //! BASS GUITAR's show ([`Show`]): its four attacks as Bar Fight's page draws them. The quiet one at the back, who turns
 //! out to be maddeningly good at every game there is.
 //!
-//! - Ordinary, Pick toss (bank): it skims its pick over the page like a flat stone over a pond: hop, hop, off the edge,
-//!   hop, hop, a ring in the paper each time. It sticks in the glass and hums, falls out, floats, and sinks. One time in
-//!   three a paper boat was on the pond. (Boxing's bouncing pick; the pond is new.)
+//! - Ordinary, Pick toss (bank): one purple pick, and every time it is something else. (1) A shark's fin: it cuts through
+//!   the paper, once round the enemy, goes under, and what was under it bites; glass, bah. (2) Six red cups in a triangle:
+//!   it flicks the enemy, once on the page, tock, and plop, into the first. (3) The tongue of a wheel of fortune, with the
+//!   enemy for its hub: fast, slower, one more, stop. (Boxing's bouncing pick; the three games are new.)
 //! - LV2, FRET SLIDE (beam): its neck, maple with black dots, is laid down plank by plank as a bowling lane. The enemy is
-//!   the head pin, and the ball rolling at it has three finger holes that look like a shocked face. Strike! But for one
-//!   pin in the corner, until it stamps its foot. (New.)
+//!   the head pin, neck and head and all, and the ball rolling at it has three finger holes that look like a shocked face.
+//!   Strike! But for one pin in the corner, until it stamps its foot. (New.)
 //! - LV3, HEADSTOCK SWING (fan): baseball, with its own neck for a bat. They duck, they duck again, and the third one is
 //!   a home run: the ball sails up with stitches on it and comes down in a leather mitt. (Boxing's swing, played out.)
 //! - LOW, SLINGSHOT (giant): it sits down in a slingshot, backs up creaking to the page's edge, and shoots itself.
@@ -14,16 +15,17 @@
 //!   swing its hips like with a hula hoop. (Boxing's slingshot, made of the ring's ropes there; the hoop is new.)
 
 use bf_picture::page::strike::geom::{
-    P, PI, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    smooth, turn,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
+    sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, mix, thud, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wants, blob, hex,
+    mix, thud, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(skim).marks(rings).hit(Hit {
+    ordinary: Act::new(games).hit(Hit {
         star: 0.9,
         dust: 0.3,
         ..Hit::FULL
@@ -34,7 +36,11 @@ pub const SHOW: Show = Show {
         dust: 0.4,
         ..Hit::FULL
     }),
-    low: Act::new(slingshot).marks(crater).hit(Hit { star: 1.2, ..Hit::FULL }),
+    // (it tumbles home, and its slingshot falls over)
+    low: Act::new(slingshot)
+        .marks(crater)
+        .hit(Hit { star: 1.2, ..Hit::FULL })
+        .camera(Wants::Shooter((0.0, 0.6), 2.2), 1.5, 3.0),
     wears: None,
 };
 
@@ -54,12 +60,6 @@ const WATER: Col = hex(0x5a3f9e);
 
 /// How big its pick is: half its length.
 const PICK: f64 = 1.02;
-/// How deep it sticks in the glass.
-const DEEP: f64 = 0.42;
-/// When it is thrown, falls out of the glass, and begins to sink, in beats.
-const THROWN: f64 = -1.5;
-const FALLS_OUT: f64 = 1.35;
-const SINKS: f64 = 2.35;
 
 /// A pick's edge, its point to the right: a triangle with round corners and sides a little full, `k` half its length.
 fn pick_edge(k: f64) -> Vec<P> {
@@ -78,18 +78,11 @@ fn pick_edge(k: f64) -> Vec<P> {
         .collect()
 }
 
-/// The pick on its tool's page, `k` half its length; what of it is under `water` on that page is not seen.
-fn pick(t: &mut Tool, k: f64, water: Option<f64>) {
-    let cut = |pts: Vec<P>| -> Vec<P> {
-        match water {
-            // (it stands on its point then: its own right looks down)
-            Some(w) => pts.into_iter().map(|p| (p.0.min(w), p.1)).collect(),
-            None => pts,
-        }
-    };
-    t.slab(&cut(pick_edge(k)), PEARL);
-    t.slab(&cut(pick_edge(0.80 * k)), mix(PEARL, PEARL_HI, 0.20)).flat();
-    let vein = |pts: &[P]| -> Vec<P> { cut(pts.iter().map(|p| (p.0 * k, p.1 * k)).collect()) };
+/// The pick on its tool's page, `k` half its length.
+fn pick(t: &mut Tool, k: f64) {
+    t.slab(&pick_edge(k), PEARL);
+    t.slab(&pick_edge(0.80 * k), mix(PEARL, PEARL_HI, 0.20)).flat();
+    let vein = |pts: &[P]| -> Vec<P> { pts.iter().map(|p| (p.0 * k, p.1 * k)).collect() };
     // pearl: two soft clouds in it, and the lamp on its shoulder
     t.taper(
         &vein(&[(-0.44, 0.10), (-0.10, 0.22), (0.30, 0.04)]),
@@ -136,35 +129,26 @@ fn hops(shot: &Shot) -> Vec<f64> {
     }
 }
 
-/// The beat the stone is at `u` of its way.
-fn beat_of(u: f64) -> f64 {
-    THROWN * (1.0 - u)
-}
+/// Its shot leaves it when the rules say so: two and a half beats before the hit.
+const THROWN: f64 = -2.5;
 
-fn skim(fx: &mut Fx, s: &Strike) {
+/// One purple pick, and every time it is something else: a shark's fin, what flicks the enemy into a cup, the tongue of a wheel of fortune.
+fn games(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let hops = hops(shot);
-    let (start, _) = shot.at(0.0);
-    for (i, u) in hops.iter().enumerate() {
-        let (at, _) = shot.at(*u);
-        plip(fx, at, s.since(beat_of(*u)), 1.0 - 0.12 * i as f64, s.seed + i as u64);
-    }
-    if s.seed.is_multiple_of(3) {
-        boat(fx, s, shot, &hops);
-    }
     // it swings its arm: forth, back, far back, and lets go
     let swing = |b: f64| {
         let k = |b0: f64, b1: f64| eio(seg(b, b0, b1));
-        let a = lerp(0.9, 2.5, k(-3.9, -3.45));
-        let a = lerp(a, 0.6, k(-3.4, -2.95));
-        let a = lerp(a, 2.9, k(-2.8, -2.0));
-        lerp(a, 0.0, ei(seg(b, -1.85, THROWN)))
+        let a = lerp(0.9, 2.5, k(-3.95, -3.65));
+        let a = lerp(a, 0.6, k(-3.6, -3.25));
+        let a = lerp(a, 2.9, k(-3.2, -2.8));
+        lerp(a, 0.0, ei(seg(b, -2.75, THROWN)))
     };
     if s.b < THROWN {
+        let (start, _) = shot.at(0.0);
         let a = s.way + s.dir() * swing(s.b);
-        let far = lerp(1.75, dist(s.me, start).max(1.3), seg(s.b, -1.85, THROWN));
+        let far = lerp(1.75, dist(s.me, start).max(1.3), seg(s.b, -2.75, THROWN));
         let mut t = Tool::new(Place::facing(up(polar(s.me, a, far), MID + 0.3), a + 0.5 * s.dir()));
-        pick(&mut t, PICK * pop(s.on(-4.0, -3.7)), None);
+        pick(&mut t, PICK * pop(s.on(-4.0, -3.7)));
         fx.tool(t);
         let lean = s.way + s.dir() * swing(s.b - 0.08);
         fx.pose(
@@ -175,219 +159,767 @@ fn skim(fx: &mut Fx, s: &Strike) {
                 ..Pose::REST
             },
         );
-        return;
+    } else {
+        fx.pose(
+            s.who,
+            Pose {
+                off: polar((0.0, 0.0), s.way, 0.28 * bump(s.on(THROWN, THROWN + 0.6))),
+                roll: 22.0 * s.dir() * bump(s.on(THROWN, THROWN + 0.7)),
+                ..Pose::REST
+            },
+        );
     }
-    fx.pose(
-        s.who,
-        Pose {
-            off: polar((0.0, 0.0), s.way, 0.28 * bump(s.on(THROWN, THROWN + 0.6))),
-            roll: 22.0 * s.dir() * bump(s.on(THROWN, THROWN + 0.7)),
-            ..Pose::REST
-        },
-    );
-    if s.b < 0.0 {
-        let u = s.on(THROWN, 0.0);
-        let (p, way) = shot.at(u);
-        // which hop it is on, and how high
-        let (i, from) = (hops.iter().enumerate().rev())
-            .find(|q| *q.1 <= u)
-            .map_or((0, 0.0), |(i, h)| (i + 1, *h));
-        let to = hops.get(i).copied().unwrap_or(1.0);
-        let v = seg(u, from, to);
-        let top = (0.30 * (to - from) * shot.len).clamp(0.5, 2.6);
-        let last = to >= 1.0;
-        let h = if last {
-            lerp(0.3, MID, eo(v))
-        } else {
-            0.3 + top * 4.0 * v * (1.0 - v)
-        };
-        let tail: Vec<(P, f64)> = {
-            let pts = shot.tail_at(u, 2.6);
-            let n = pts.len().max(2) as f64 - 1.0;
-            (pts.iter().enumerate())
-                .map(|(i, q)| (*q, 0.05 + 0.30 * i as f64 / n))
-                .collect()
-        };
-        if tail.len() > 1 {
-            fx.band(h.max(LOW), tail, PEARL_HI, 0.0, false, 0.55);
-        }
-        let mut t = Tool::new(Place::facing(up(p, h), way + 8.5 * (s.b - THROWN) * s.dir()));
-        pick(&mut t, PICK, None);
+    match s.nth % 3 {
+        0 => fin(fx, s, shot),
+        1 => cups(fx, s, shot),
+        _ => fortune(fx, s, shot),
+    }
+    // what jumps on to a neighbour is one more of them
+    for q in s.shots.iter().skip(1).filter(|q| q.flies() && q.gone > 0.0) {
+        let mut t = Tool::new(Place::facing(up(q.head, MID + 1.0), q.way + 22.0 * q.gone));
+        pick(&mut t, 0.66 * PICK);
         fx.tool(t);
-        return;
     }
-    stuck(fx, s, shot);
 }
 
-/// The stone touches the page: the staves run out in rings, and a crown of ink stands up. `t` seconds after.
+/// The page touched by a flat stone: the staves run out in rings, and a crown of ink stands up. `t` seconds after.
 fn plip(fx: &mut Fx, at: P, t: f64, k: f64, seed: u64) {
     if !(0.0..1.3).contains(&t) {
         return;
     }
     fx.ripple(at, 0.4 + 4.4 * t, 0.95, 2.4, 0.30 * k * (1.0 - t / 1.3));
     fx.crown(up(at, 0.3), 0.85 * k, t / 0.42, WATER, seed);
-    let mut pen = fx.paper();
-    for i in 0..3 {
-        let u = seg(t - 0.10 * f64::from(i), 0.0, 1.05);
-        if u > 0.0 {
-            pen.ring(
-                at,
-                k * (0.35 + 2.5 * eo(u)),
-                0.13 * (1.0 - 0.5 * u),
-                WATER,
-                0.75 * (1.0 - u) * (1.0 - 0.2 * f64::from(i)),
-            );
-        }
-    }
 }
 
-/// It sticks in the glass by its point and hums; then it falls out, floats a moment, stands up on its point like a ship,
-/// and sinks.
-fn stuck(fx: &mut Fx, s: &Strike, shot: &Shot) {
-    let (land, way) = shot.at(1.0);
+/// The pick in the air, skipping over the page: `u` of its way, as it is until the hit.
+fn skips(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let hops = hops(shot);
+    for (i, u) in hops.iter().enumerate() {
+        let (at, _) = shot.at(*u);
+        plip(
+            fx,
+            at,
+            s.since(THROWN * (1.0 - u)),
+            1.0 - 0.12 * i as f64,
+            s.seed + i as u64,
+        );
+    }
+    if s.b < THROWN || s.b >= 0.0 {
+        return;
+    }
+    let u = s.on(THROWN, 0.0);
+    let (p, way) = shot.at(u);
+    // which hop it is on, and how high
+    let (i, from) = (hops.iter().enumerate().rev())
+        .find(|q| *q.1 <= u)
+        .map_or((0, 0.0), |(i, h)| (i + 1, *h));
+    let to = hops.get(i).copied().unwrap_or(1.0);
+    let v = seg(u, from, to);
+    let top = (0.30 * (to - from) * shot.len).clamp(0.5, 2.6);
+    let h = if to >= 1.0 {
+        lerp(0.3, MID, eo(v))
+    } else {
+        0.3 + top * 4.0 * v * (1.0 - v)
+    };
+    let tail: Vec<(P, f64)> = {
+        let pts = shot.tail_at(u, 2.6);
+        let n = pts.len().max(2) as f64 - 1.0;
+        (pts.iter().enumerate())
+            .map(|(i, q)| (*q, 0.05 + 0.30 * i as f64 / n))
+            .collect()
+    };
+    if tail.len() > 1 {
+        fx.band(h.max(LOW), tail, PEARL_HI, 0.0, false, 0.55);
+    }
+    let mut t = Tool::new(Place::facing(up(p, h), way + 8.5 * (s.b - THROWN) * s.dir()));
+    pick(&mut t, PICK);
+    fx.tool(t);
+}
+
+/// Where there is room `far` balls beside `c`: as far as may be from every other ball and the page's edge, and rather
+/// below it and to its shooter's side than where the numbers stand. The angle to it.
+fn room(s: &Strike, c: P, far: f64) -> f64 {
+    let k = 27.0 / s.page.0;
+    let free = |a: &f64| -> f64 {
+        let p = polar(c, *a, far);
+        let near = (s.foes.iter().chain(&s.mates))
+            .map(|q| dist(q.at, p))
+            .filter(|d| (d - far).abs() > 0.01)
+            .fold(9.0, f64::min);
+        let edge = (p.0 - 1.5)
+            .min(27.0 / k - 1.5 - p.0)
+            .min(p.1 - 1.5)
+            .min(s.page.1 - 1.5 - p.1);
+        near.min(4.2) + 3.0 * edge.min(0.0) + 0.5 * sin(*a) - 0.3 * s.dir() * cos(*a)
+    };
+    (0..16)
+        .map(|i| PI * f64::from(i) / 8.0)
+        .max_by(|a, b| free(a).total_cmp(&free(b)))
+        .unwrap_or(PI / 2.0)
+}
+
+// (1) the fin
+
+const SHARK: Col = hex(0x9fb6f0);
+const SHARK_LO: Col = hex(0x6d84cc);
+const BELLY: Col = hex(0xf6f7ff);
+const GUM: Col = hex(0xff6f8c);
+const THROAT: Col = hex(0x9c1236);
+const SEA: Col = hex(0x62c2ff);
+const SEA_HI: Col = hex(0xb4e8ff);
+const SEA_LO: Col = hex(0x2470c8);
+/// When the fin has come to the enemy, when what is under it spits it out, and when that goes home, in beats.
+const COMES: f64 = -1.5;
+const SPITS: f64 = 1.45;
+const LEAVES: f64 = 2.1;
+
+/// The pick stands up in the paper and cuts through it like a shark's fin, once round the enemy; it goes under; and then
+/// one sees what was under it.
+fn fin(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let hit = s.blows.first();
-    let hangs = hit.is_some_and(|b| !b.popped);
-    let (rim, way) = hit.map_or((land, way), |b| (b.rim, b.way));
-    let k = PICK;
-    let hum = 0.34 * ring(s.age, 8.0, 0.75);
-    let deep = if hit.is_some() { DEEP } else { 0.25 };
-    let held = polar(rim, way, deep - 1.14 * k);
-    // (it falls to the side of the ball it stuck in that is nearer the lamp's foot, and clear of the glass)
-    let pond = (
-        held.0 + 0.55 * cos(way + PI),
-        held.1 + 0.9 + 0.5 * sin(way).min(0.0).abs(),
-    );
-    let out = s.on(FALLS_OUT, FALLS_OUT + 0.45);
-    if out <= 0.0 && hangs || s.b < 0.3 {
-        for (more, a) in [(0.20, 0.28), (-0.20, 0.28)] {
-            let wide = more * fade(s.age, 0.6);
-            if wide.abs() > 0.02 {
-                let mut t = Tool::new(Place::facing(up(rim, MID), way + wide));
-                t.slab(
-                    &pick_edge(k)
-                        .iter()
-                        .map(|p| (p.0 + deep - 1.14 * k, p.1))
-                        .collect::<Vec<_>>(),
-                    PEARL_HI,
-                )
-                .glass(a);
-                fx.tool(t);
+    let c = hit.map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let r = if hit.is_some_and(|b| b.shielded) { 1.75 } else { 1.0 };
+    let gone = hit.is_none_or(|b| b.popped);
+    // it comes up from below, on the shooter's side
+    let base = if s.dir() > 0.0 { 0.80 * PI } else { 0.20 * PI };
+    // the sea: a puddle under the enemy, that grows as the fin goes round it
+    let sea = pop(s.on(-2.0, -1.0)) * (1.0 - ei(s.on(2.6, 3.4)));
+    let mid = polar(c, base, 1.15);
+    if sea > 0.02 {
+        let edge = |k: f64, seed: u64| blob(mid, k * sea, 0.22, s.seed + seed);
+        fx.paper()
+            .poly(&edge(3.80, 1), SEA_LO, 1.0)
+            .poly(&edge(3.56, 1), SEA, 1.0);
+        for i in 0..3 {
+            let u = (0.55 * s.now + f64::from(i) / 3.0).rem_euclid(1.0);
+            fx.paper()
+                .ring(mid, 3.0 * u * sea, 0.10 * (1.0 - u) + 0.03, SEA_HI, 0.85 * (1.0 - u));
+        }
+    }
+    // where the fin is, by the beat
+    let enters = (0..50)
+        .map(|i| f64::from(i) / 50.0)
+        .find(|u| dist(shot.at(*u).0, c) < 2.5)
+        .unwrap_or(0.8);
+    let from = angle(c, shot.at(enters).0);
+    let round = {
+        let d = -s.dir();
+        let left = (d * (base - from)).rem_euclid(TAU);
+        d * (left + if left < 2.6 { TAU } else { 0.0 })
+    };
+    let fin_at = |b: f64| -> P {
+        if b < COMES {
+            shot.at(enters * eio(seg(b, THROWN, COMES))).0
+        } else {
+            let u = seg(b, COMES, -0.12);
+            polar(c, from + round * u, dist(c, shot.at(enters).0) + 0.12 * bump(u))
+        }
+    };
+    if s.b >= THROWN && s.b < -0.02 {
+        let p = fin_at(s.b);
+        let way = angle(fin_at(s.b - 0.05), p);
+        let up_it = pop(s.on(THROWN + 0.05, THROWN + 0.4)) * (1.0 - ei(s.on(-0.22, -0.02)));
+        // its wake: two long white lines that part behind it
+        for side in [-1.0, 1.0] {
+            let wake: Vec<P> = (0..14)
+                .map(|i| s.b - 0.055 * f64::from(i))
+                .filter(|b| *b > THROWN)
+                .enumerate()
+                .map(|(i, b)| {
+                    let q = fin_at(b);
+                    off(q, angle(fin_at(b - 0.05), q), 0.0, side * (0.12 + 0.085 * i as f64))
+                })
+                .collect();
+            if wake.len() > 2 {
+                fx.paper()
+                    .stroke(&wake, 0.42, 0.10, SEA_LO, 0.95)
+                    .stroke(&wake, 0.24, 0.02, WHITE, 1.0);
             }
         }
-        let c = polar(rim, way + hum, deep - 1.14 * k);
-        let mut t = Tool::new(Place::facing(up(c, MID + 0.05), way + hum));
-        pick(&mut t, k, None);
+        fx.ripple(p, 0.6, 1.1, 1.6, 0.28 * up_it);
+        // the pick, upright, leaning back as it runs; what of it is under the paper is not seen
+        let lean = -0.38 * cos(way).clamp(-1.0, 1.0);
+        let cut = |k: f64| -> Vec<P> {
+            pick_edge(k)
+                .iter()
+                .map(|q| {
+                    let a = PI / 2.0 - lean;
+                    let (x, y) = (q.0 * cos(a) - q.1 * sin(a), q.0 * sin(a) + q.1 * cos(a));
+                    (x, (y + 0.42 - 1.7 * (1.0 - up_it)).max(0.0))
+                })
+                .collect()
+        };
+        let mut t = Tool::new(Place::facing(up(p, MID + 0.4), 0.0));
+        t.slab(&cut(1.28), PEARL);
+        t.slab(&cut(1.02), mix(PEARL, PEARL_HI, 0.30)).flat();
+        t.oval((0.0, 0.0), 1.05 * up_it.max(0.05), 0.20, WHITE).flat();
         fx.tool(t);
+    }
+    // it has seen it, and trembles
+    if let Some(b) = hit.filter(|_| s.b < 0.0) {
+        let k = s.on(COMES, -0.4);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.07 * k * sin(s.t * 70.0), 0.0),
+                size: 1.0 - 0.07 * k,
+                ..Pose::REST
+            },
+        );
+    }
+    if s.b < -0.16 || s.b > 3.0 {
         return;
     }
-    // (a ball that is gone holds nothing: it drops at once)
-    let t0 = if hangs { FALLS_OUT } else { 0.3 };
-    let u = s.on(t0, t0 + 0.45);
-    let sinks = if hangs { SINKS } else { 1.3 };
-    let stand = eio(s.on(sinks, sinks + 0.45));
-    let down = ei(s.on(sinks + 0.40, sinks + 1.0));
-    plip(fx, pond, s.since(t0 + 0.42), 0.7, s.seed + 40);
-    plip(fx, pond, s.since(sinks + 0.95), 0.5, s.seed + 41);
-    if down < 1.0 {
-        let c = along(held, pond, eio(u));
-        let h = lerp(MID, 0.25, ei(u)) + 0.8 * bump(u);
-        let bob = 0.10 * sin(s.since(t0) * 9.0) * u;
-        let lies = way + 1.1 * eo(u) + bob;
-        // afloat it lies flat; then its point goes down and its broad end up
-        let roll = turn(lies, PI / 2.0, stand);
-        let y = c.1 + 2.1 * k * down - 0.75 * k * stand;
-        let mut t = Tool::new(Place::facing(up((c.0, y), h), roll));
-        let water = (stand > 0.6).then_some(pond.1 + 0.3 - y);
-        pick(&mut t, k, water);
+    // the shark: up in one go, worries it from side to side, spits it out, and goes home
+    let rises = ei(s.on(-0.16, 0.0));
+    let sinks = ei(s.on(LEAVES, LEAVES + 0.55));
+    let deep = 3.2 * (1.0 - rises) + 2.3 * sinks;
+    let shake = if gone {
+        0.0
+    } else {
+        0.13 * sin(PI * 4.0 * s.b.max(0.0)) * (1.0 - s.on(1.1, 1.4))
+    };
+    let grip = if gone {
+        // nothing left of it: it chews, and swallows
+        lerp(0.55, 0.10, eo(s.on(0.2, 0.5)))
+            + 0.16 * bump((2.0 * s.b).fract()) * s.on(0.4, 0.5) * (1.0 - s.on(1.7, 1.8))
+    } else {
+        let bites = 0.52 - 0.05 * bump((2.0 * s.b.max(0.0)).fract()) * (1.0 - s.on(1.2, 1.4));
+        lerp(bites, 0.80, bump(s.on(SPITS - 0.1, SPITS + 0.65)))
+    };
+    let d = r + 0.72;
+    let way = base + PI + shake;
+    let hinge = polar(c, base, d + deep);
+    let k = 1.0 - 0.88 * sinks;
+    let yuck = if gone { 0.0 } else { s.on(SPITS, SPITS + 0.1) };
+    shark(fx, hinge, way, k, grip + 0.25 * (1.0 - rises), yuck);
+    // the water it stands in, before it: a wave with a white crest
+    let foot = polar(c, base, d + 2.7);
+    let wet = rises * (1.0 - ei(s.on(2.5, 3.0)));
+    if wet > 0.05 {
+        let swell = |r: f64, up_it: f64| -> Vec<P> {
+            (0..=26)
+                .map(|i| {
+                    let a = TAU * f64::from(i) / 26.0;
+                    let crest = if sin(a) > 0.0 {
+                        0.20 * sin(5.0 * a + s.t * 6.0) + up_it
+                    } else {
+                        0.0
+                    };
+                    ((1.95 * r + crest) * cos(a), (0.95 * r + crest) * sin(a) - 0.25)
+                })
+                .collect()
+        };
+        let mut t = Tool::new(Place::facing(up(foot, MID + 0.9), 0.0).scaled(wet, wet));
+        t.slab(&swell(1.0, 0.16), BELLY).flat();
+        t.slab(&swell(0.90, 0.0), SEA).flat();
+        t.slab(&swell(0.55, -0.1), mix(SEA, SEA_LO, 0.35)).flat();
         fx.tool(t);
     }
-    for i in 0..3 {
-        let t = s.since(sinks + 1.0 + 0.16 * f64::from(i));
-        let u = t / 0.32;
-        if (0.0..1.0).contains(&u) {
-            let c = (pond.0 + 0.3 * rnd2(s.seed, 60 + i as u64), pond.1 - 0.35 * u);
-            fx.paper().ring(c, 0.10 + 0.10 * u, 0.06, WATER, 0.9);
-        }
+    fx.crown(up(foot, MID), 1.6, s.since(-0.1) / 0.5, SEA_HI, s.seed + 5);
+    fx.crown(up(foot, MID), 1.2, s.since(LEAVES + 0.35) / 0.5, SEA_HI, s.seed + 6);
+    // the enemy between its teeth
+    if let Some(b) = hit.filter(|b| !b.popped && b.landed()) {
+        let held = polar(hinge, way, d);
+        let out = s.on(SPITS, SPITS + 0.6);
+        let k = 1.0 - eo(out);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: ((held.0 - c.0) * k, (held.1 - c.1) * k),
+                lift: 2.6 * bump(out),
+                roll: 57.0 * shake + 360.0 * eo(out),
+                squash: 0.12 * bump(s.on(SPITS + 0.55, SPITS + 0.9)),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        fx.splash(
+            up(held, MID),
+            Some(base + PI),
+            s.since(SPITS),
+            0.6,
+            9,
+            7.0,
+            SEA_HI,
+            s.seed + 9,
+        );
     }
 }
 
-/// Where the boat lies: beside the stone's way, as far as may be from every ball, on the page. (Looked for on a page of
-/// one width: a zoom of the camera must not send it elsewhere.)
-fn mooring(s: &Strike, shot: &Shot) -> P {
-    let k = 27.0 / s.page.0;
-    let balls: Vec<P> = (s.foes.iter().chain(&s.mates))
-        .map(|q| (q.at.0 * k, q.at.1 * k))
-        .chain([(s.to.0 * k, s.to.1 * k + 1.4)])
+/// A closed shape with an ink line of its own round it.
+fn inked(t: &mut Tool, pts: &[P], col: Col) {
+    let closed: Vec<P> = pts.iter().chain(pts.first()).copied().collect();
+    t.taper(&closed, 0.075, 0.075, INK).flat();
+    t.slab(pts, col);
+}
+
+/// The shark's head, `k` its size: the hinge of its jaws at `at`, looking along `way`; `gape` half the angle they are
+/// apart, and how much it dislikes the taste.
+fn shark(fx: &mut Fx, at: P, way: f64, k: f64, gape: f64, yuck: f64) {
+    let turned = |pts: &[P], a: f64| -> Vec<P> {
+        pts.iter()
+            .map(|p| (p.0 * cos(a) - p.1 * sin(a), p.0 * sin(a) + p.1 * cos(a)))
+            .collect()
+    };
+    // under the ball: its back with the pick for a fin, its belly, its throat and tongue
+    let mut t = Tool::new(Place::along(up(at, LOW), way).scaled(k, k));
+    let back = 1.92;
+    let on_back: Vec<P> = pick_edge(1.25)
+        .iter()
+        .map(|p| {
+            let a = back;
+            (-1.75 + p.0 * cos(a) - p.1 * sin(a), 1.75 + p.0 * sin(a) + p.1 * cos(a))
+        })
         .collect();
-    let free = |p: &P| -> f64 {
-        let near = balls.iter().map(|q| dist(*q, *p)).fold(9.0, f64::min);
-        let edge = (p.0 - 1.4)
-            .min(27.0 - 1.4 - p.0)
-            .min(p.1 - 1.4)
-            .min(s.page.1 * k - 1.4 - p.1);
-        near.min(4.0) + 3.0 * edge.min(0.0)
-    };
-    let spots = (2..8).flat_map(|i| {
-        let (mid, way) = shot.at(0.1 * f64::from(i));
-        [-2.3, 2.3].map(|side| off((mid.0 * k, mid.1 * k), way, 0.0, side))
-    });
-    let best = spots.max_by(|a, b| free(a).total_cmp(&free(b))).unwrap_or((0.0, 0.0));
-    (best.0 / k, best.1 / k)
-}
-
-/// A boat folded out of a sheet of music, afloat by the stone's way: the rings rock it, more and more, and it goes over.
-fn boat(fx: &mut Fx, s: &Strike, shot: &Shot, hops: &[f64]) {
-    let side = -s.dir();
-    let c = mooring(s, shot);
-    let mut roll = 0.06 * sin(s.now * 2.2 + s.since(-4.0) * 2.2);
-    for u in hops {
-        let (at, _) = shot.at(*u);
-        let t = s.since(beat_of(*u)) - dist(at, c) / 9.0;
-        roll += 0.42 * ring(t, 1.5, 1.4) / (1.0 + 0.15 * dist(at, c));
-    }
-    let over = ei(s.on(0.6, 1.5));
-    let down = ei(s.on(1.5, 2.5));
-    if down >= 1.0 {
-        return;
-    }
-    let k = pop(s.on(-3.95, -3.6));
-    let lean = roll + side * 1.45 * over;
-    let mut t = Tool::new(Place::facing(up((c.0, c.1 + 1.5 * down), 0.35), lean).scaled(k, k));
-    // (what is under the water is not seen: its page is turned, so the line is laid through its own page)
-    let wet = |p: P| -> P {
-        let y = p.1 * cos(lean) - p.0 * sin(lean) - 1.5 * down + 0.42;
-        if y >= 0.0 || down <= 0.0 {
-            p
-        } else {
-            (p.0 + y * sin(lean), p.1 - y * cos(lean))
-        }
-    };
-    let cut = |pts: &[P]| -> Vec<P> { pts.iter().map(|p| wet(*p)).collect() };
-    let paper = hex(0xfffdf4);
-    t.slab(&cut(&[(-0.42, 0.0), (0.0, 0.86), (0.42, 0.0)]), hex(0xe4dcc8));
-    t.slab(
-        &cut(&[(-1.12, 0.22), (-0.62, -0.42), (0.62, -0.42), (1.12, 0.22), (0.0, 0.02)]),
-        paper,
+    inked(&mut t, &on_back, PEARL);
+    let trunk = smooth(
+        &[
+            (0.5, 1.25),
+            (-0.6, 1.72),
+            (-1.9, 1.62),
+            (-3.2, 1.05),
+            (-4.0, 0.2),
+            (-3.6, -0.9),
+            (-2.2, -1.45),
+            (-0.8, -1.45),
+            (0.4, -0.95),
+        ],
+        5,
     );
-    for y in [-0.08, -0.20, -0.32] {
-        t.taper(&cut(&[(-0.72, y), (0.72, y)]), 0.018, 0.018, hex(0x5a5048))
+    inked(&mut t, &trunk, SHARK);
+    let belly = smooth(
+        &[
+            (0.4, -0.95),
+            (-0.8, -1.45),
+            (-2.2, -1.45),
+            (-3.4, -1.0),
+            (-3.2, -0.62),
+            (-1.6, -0.55),
+            (0.0, -0.2),
+        ],
+        5,
+    );
+    t.slab(&belly, BELLY).flat();
+    for i in 0..3 {
+        let x = -0.95 - 0.36 * f64::from(i);
+        t.taper(
+            &[(x + 0.10, 0.62), (x - 0.06, 0.22), (x + 0.04, -0.20)],
+            0.055,
+            0.045,
+            INK,
+        )
+        .flat();
+    }
+    let maw = [
+        vec![(-0.45, 0.0)],
+        turned(&[(0.4, 0.1), (2.2, 0.1)], gape),
+        turned(&[(1.9, -0.1), (0.4, -0.1)], -gape),
+    ]
+    .concat();
+    inked(&mut t, &maw, THROAT);
+    let lick = smooth(
+        &[(-0.1, -0.05), (0.7, -0.16), (1.4 + 0.9 * yuck, -0.42 - 0.35 * yuck)],
+        6,
+    );
+    t.taper(&lick, 0.26, 0.34, GUM);
+    fx.tool(t);
+    // over the ball: two jaws, their teeth in it
+    let mut t = Tool::new(Place::along(up(at, MID + 0.8), way).scaled(k, k));
+    let lower = smooth(
+        &[
+            (-0.35, 0.02),
+            (0.7, 0.02),
+            (1.75, 0.04),
+            (2.12, -0.16),
+            (1.85, -0.52),
+            (1.0, -0.92),
+            (0.0, -1.18),
+            (-0.75, -0.9),
+            (-0.7, -0.3),
+            (-0.35, 0.02),
+        ],
+        5,
+    );
+    for i in 0..4 {
+        let x = 0.62 + 0.40 * f64::from(i);
+        inked(
+            &mut t,
+            &turned(&[(x - 0.20, -0.08), (x + 0.02, 0.40), (x + 0.20, -0.08)], -gape),
+            WHITE,
+        );
+    }
+    inked(&mut t, &turned(&lower, -gape), BELLY);
+    t.taper(&turned(&[(0.3, -0.04), (1.8, -0.04)], -gape), 0.07, 0.07, GUM)
+        .flat();
+    for i in 0..5 {
+        let x = 0.62 + 0.42 * f64::from(i);
+        inked(
+            &mut t,
+            &turned(&[(x - 0.21, 0.08), (x + 0.02, -0.46), (x + 0.21, 0.08)], gape),
+            WHITE,
+        );
+    }
+    let upper = smooth(
+        &[
+            (-0.35, -0.02),
+            (0.8, -0.02),
+            (2.2, 0.0),
+            (2.72, 0.24),
+            (2.60, 0.62),
+            (1.95, 0.98),
+            (1.0, 1.32),
+            (0.0, 1.55),
+            (-0.85, 1.40),
+            (-0.95, 0.6),
+            (-0.35, -0.02),
+        ],
+        5,
+    );
+    inked(&mut t, &turned(&upper, gape), SHARK);
+    t.taper(&turned(&[(0.4, 0.09), (2.3, 0.10)], gape), 0.08, 0.08, GUM)
+        .flat();
+    t.taper(
+        &turned(&[(0.1, 1.30), (1.1, 1.05), (2.0, 0.72)], gape),
+        0.10,
+        0.06,
+        mix(SHARK, WHITE, 0.55),
+    )
+    .flat();
+    let eye = turned(&[(0.72, 0.68)], gape)[0];
+    if yuck > 0.5 {
+        // squeezed shut: that was glass
+        for y in [0.24, -0.24] {
+            t.taper(&[(eye.0 - 0.26, eye.1 + y), (eye.0 + 0.24, eye.1)], 0.08, 0.08, INK)
+                .flat();
+        }
+    } else {
+        t.dot(eye, 0.42 * k, INK).flat();
+        t.dot(eye, 0.34 * k, WHITE).flat();
+        t.dot((eye.0 + 0.10, eye.1 - 0.06), 0.16 * k, INK).flat();
+        t.taper(&turned(&[(0.28, 1.12), (1.18, 0.80)], gape), 0.10, 0.10, INK)
             .flat();
     }
-    t.dot(wet((-0.20, -0.22)), 0.085, INK).flat();
-    t.taper(&cut(&[(-0.13, -0.20), (-0.13, 0.04)]), 0.02, 0.02, INK).flat();
+    t.dot(turned(&[(2.28, 0.42)], gape)[0], 0.07, SHARK_LO).flat();
     fx.tool(t);
-    plip(fx, (c.0, c.1 + 0.2), s.since(2.45), 0.6, s.seed + 50);
 }
 
-/// What the pond keeps: a thin ring where the stone touched.
-fn rings(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let mut pen = fx.stain();
-    for (i, u) in hops(shot).iter().enumerate() {
-        let (at, _) = shot.at(*u);
-        let k = 1.0 - 0.12 * i as f64;
-        pen.ring(at, 0.95 * k, 0.09, WATER, 0.42);
-        pen.ring(at, 0.45 * k, 0.07, WATER, 0.34);
+// (2) the cups
+
+const CUP: Col = hex(0xe8323c);
+const CUP_LO: Col = hex(0xa51a2e);
+const CUP_HI: Col = hex(0xff827a);
+const LIP: Col = hex(0xfff6e4);
+const ALE: Col = hex(0xffb42c);
+/// How far the first cup is from the enemy, and how far apart they stand, across and down the page.
+const THROW: f64 = 3.2;
+const CUPS: P = (2.10, 1.30);
+/// When the enemy bounces on the page, when it is in the cup, and when it comes out again, in beats.
+const TOCKS: f64 = 0.45;
+const PLOPS: f64 = 1.0;
+const COMES_OUT: f64 = 2.5;
+
+/// A red cup of ale, the middle of its mouth at `at`, `k` its size, leaning by `lean`: its mouth lies at the height `back`,
+/// its front at `front`, so that somebody can sit in it.
+fn cup(fx: &mut Fx, at: P, k: f64, lean: f64, (back, front): P) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(at, back), lean).scaled(k, k));
+    t.oval((0.0, 0.0), 1.06, 0.44, LIP)
+        .oval((0.0, 0.0), 0.91, 0.33, hex(0xd8bf98))
+        .flat()
+        .oval((0.0, -0.05), 0.86, 0.27, ALE)
+        .flat()
+        .oval((-0.24, -0.02), 0.36, 0.11, WHITE)
+        .flat()
+        .oval((0.32, -0.10), 0.22, 0.08, WHITE)
+        .flat();
+    fx.tool(t);
+    let edge: Vec<P> = (0..=12)
+        .map(|i| {
+            let a = PI + PI * f64::from(i) / 12.0;
+            (cos(a), 0.40 * sin(a))
+        })
+        .collect();
+    let mut body = edge.clone();
+    body.extend([(0.76, -1.80), (0.60, -1.94), (-0.60, -1.94), (-0.76, -1.80)]);
+    let mut t = Tool::new(Place::facing(up(at, front), lean).scaled(k, k));
+    t.slab(&body, CUP);
+    t.slab(
+        &[(-0.84, -0.40), (-0.56, -0.50), (-0.48, -1.74), (-0.66, -1.70)],
+        CUP_HI,
+    )
+    .flat();
+    t.slab(&[(0.50, -0.54), (0.90, -0.36), (0.72, -1.74), (0.44, -1.82)], CUP_LO)
+        .flat();
+    for y in [-1.05, -1.32] {
+        t.rod((-0.78, y), (0.78, y), 0.04, CUP_LO).flat();
+    }
+    t.taper(&edge, 0.12 * k, 0.12 * k, LIP);
+    fx.tool(t);
+}
+
+/// Six red cups have set themselves up in a triangle beside the enemy. The pick flicks it: once on the page, tock, and
+/// plop, into the first; there it sits, with froth on its head.
+fn cups(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let hit = s.blows.first();
+    let c = hit.map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let to = room(s, c, THROW);
+    let mouth = polar(c, to, THROW);
+    // the others stand behind the first, as the enemy sees it: up the page or down it
+    let v = if sin(to) > 0.3 { 1.0 } else { -1.0 };
+    let set = |i: usize| {
+        let b0 = -3.6 + 0.14 * i as f64;
+        pop(s.on(b0, b0 + 0.35)) * (1.0 - ei(s.on(3.2, 3.7)))
+    };
+    let shiver = |i: usize| {
+        0.05 * ring(s.since(PLOPS + 0.05 * i as f64), 6.0, 0.4) * if i.is_multiple_of(2) { 1.0 } else { -1.0 }
+    };
+    let mut rest: Vec<(usize, P)> = [(-0.5, 1.0), (0.5, 1.0), (-1.0, 2.0), (0.0, 2.0), (1.0, 2.0)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| (i + 1, (mouth.0 + CUPS.0 * x, mouth.1 + v * CUPS.1 * y)))
+        .collect();
+    rest.sort_by(|a, b| a.1.1.total_cmp(&b.1.1));
+    if v < 0.0 {
+        for (i, at) in &rest {
+            cup(fx, *at, set(*i), shiver(*i), (LOW, LOW + 0.05));
+        }
+    }
+    cup(
+        fx,
+        mouth,
+        set(0),
+        0.18 * ring(s.since(PLOPS), 3.2, 0.7),
+        (LOW + 0.1, MID + 0.3),
+    );
+    if v > 0.0 {
+        for (i, at) in &rest {
+            cup(fx, *at, set(*i), shiver(*i), (MID + 0.35, MID + 0.4));
+        }
+    }
+    skips(fx, s, shot);
+    // whoever goes into the cup: the enemy, or the pick itself if that is gone. Where it is, and how high
+    let sits: P = (mouth.0, mouth.1 - 0.42);
+    let flies = |b: f64| -> (P, f64) {
+        let q = along(c, mouth, 0.46);
+        let (p, high) = if b < TOCKS {
+            let u = seg(b, 0.0, TOCKS);
+            (along(c, q, u), 2.0 * bump(u))
+        } else {
+            let u = seg(b, TOCKS, PLOPS);
+            (along(q, sits, u), 4.4 * bump(u))
+        };
+        ((p.0, p.1 - 0.6 * high), high)
+    };
+    if let Some(b) = hit.filter(|b| b.landed() && !b.popped) {
+        let back = s.on(COMES_OUT, COMES_OUT + 0.6);
+        let (p, high) = if s.b < PLOPS {
+            flies(s.b)
+        } else {
+            let bobs = 0.35 * ring(s.since(PLOPS), 2.6, 0.6) + 0.06 * sin(TAU * 0.5 * s.b);
+            let p = along((sits.0, sits.1 + bobs), c, eio(back));
+            ((p.0, p.1 - 1.6 * bump(back)), 3.0 * bump(back))
+        };
+        let inside = s.on(PLOPS - 0.12, PLOPS) * (1.0 - s.on(COMES_OUT + 0.1, COMES_OUT + 0.4));
+        let flat =
+            fade(s.since(TOCKS), 0.10) * s.on(TOCKS - 0.01, TOCKS) + bump(s.on(COMES_OUT + 0.55, COMES_OUT + 0.9));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (p.0 - c.0, p.1 - c.1),
+                size: 1.0 - 0.20 * inside,
+                lift: high,
+                roll: if s.b < PLOPS {
+                    720.0 * s.on(0.0, PLOPS) * s.dir()
+                } else {
+                    9.0 * ring(s.since(PLOPS), 2.6, 0.7)
+                },
+                squash: -0.18 * flat,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        // froth on its head, till it is home again
+        let froth = pop(s.on(PLOPS + 0.08, PLOPS + 0.35)) * (1.0 - ei(s.on(COMES_OUT + 0.5, COMES_OUT + 0.9)));
+        if froth > 0.05 {
+            let mut t = Tool::new(Place::facing(up((p.0, p.1 - 0.62), MID + 0.2 + high), 0.0).scaled(froth, froth));
+            for (x, y, r) in [
+                (-0.52, -0.04, 0.27),
+                (0.54, -0.02, 0.25),
+                (-0.20, 0.16, 0.34),
+                (0.24, 0.18, 0.32),
+                (0.02, 0.44, 0.24),
+            ] {
+                t.dot((x, y), r * froth, WHITE);
+            }
+            fx.tool(t);
+        }
+    }
+    let bounce = along(c, mouth, 0.46);
+    fx.dust(
+        (bounce.0, bounce.1 + 0.7),
+        1.0,
+        seg(s.since(TOCKS), 0.0, 0.4),
+        s.seed + 14,
+    );
+    // the pick bounces off it, and lies there
+    if s.b >= 0.0 {
+        let gone = hit.is_none_or(|b| b.popped);
+        let (p, way) = shot.at(1.0);
+        let (at, h, roll, k) = if gone {
+            let (p, high) = flies(s.b);
+            (
+                p,
+                0.5 + high,
+                14.0 * eo(s.on(0.0, PLOPS)),
+                1.0 - s.on(PLOPS - 0.02, PLOPS + 0.08),
+            )
+        } else {
+            let u = s.on(0.0, 0.8);
+            // (not among the cups)
+            let away = [0.5, -0.5, 1.4, -1.4].map(|x| way + PI + x * s.dir());
+            let back = away.into_iter().find(|a| cos(a - to) < 0.2).unwrap_or(away[0]);
+            (
+                polar(p, back, 1.0 + 1.6 * eo(u)),
+                0.3 + 2.4 * bump(u),
+                9.0 * eo(u),
+                1.0 - ei(s.on(2.6, 3.2)),
+            )
+        };
+        if k > 0.02 {
+            let mut t = Tool::new(Place::facing(up(at, h), way + roll).scaled(k, k));
+            pick(&mut t, PICK);
+            fx.tool(t);
+        }
+    }
+    // plop: ale and froth
+    let top = up((mouth.0, mouth.1 - 0.2), MID + 0.6);
+    fx.splash(top, None, s.since(PLOPS), 0.8, 14, 9.0, ALE, s.seed + 3);
+    fx.splash(top, None, s.since(PLOPS + 0.04), 0.6, 9, 7.0, WHITE, s.seed + 4);
+    fx.shock((mouth.0, mouth.1 + 0.2), 2.4, seg(s.since(PLOPS), 0.0, 0.32), LIP);
+}
+
+// (3) the wheel of fortune
+
+const WEDGES: [Col; 8] = [
+    hex(0xf0343e),
+    hex(0xfff6dc),
+    hex(0x2f8df0),
+    hex(0xffcf2e),
+    hex(0xf0343e),
+    hex(0xfff6dc),
+    hex(0x38b85c),
+    hex(0xffcf2e),
+];
+/// How big it is, how many turns it makes, and when it stops, in beats.
+const WHEEL: f64 = 2.95;
+const TURNS: f64 = 1.55;
+const STOPS: f64 = 2.5;
+
+/// A wheel of fortune rolls in behind the enemy, who is its hub; the pick gives it a push and is then the tongue that
+/// clicks over its pegs: fast, slower, one more, stop.
+fn fortune(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let hit = s.blows.first();
+    let c = hit.map_or_else(|| shot.at(1.0).0, |b| b.at);
+    let comes = s.on(-3.4, -2.4);
+    let goes = ei(s.on(3.2, 3.75));
+    let d = s.dir();
+    // (turned by, in turns: it rolls in, and is let go at the hit)
+    let turned = |b: f64| -> f64 {
+        let u = seg(b, 0.0, STOPS);
+        d * (0.6 * eo(seg(b, -3.4, -2.4)) + TURNS * (1.0 - (1.0 - u) * (1.0 - u)))
+    };
+    let phi = TAU * turned(s.b) + 0.03 * ring(s.since(STOPS), 4.0, 0.5);
+    let r = WHEEL * pop(comes) * (1.0 - goes);
+    if r > 0.05 {
+        let mut t = Tool::new(Place::facing(up(c, LOW), phi).scaled(r, r));
+        t.oval((0.0, 0.0), 1.10, 1.10, hex(0xf2b632));
+        t.oval((0.0, 0.0), 0.975, 0.975, INK).flat();
+        for (i, col) in WEDGES.iter().enumerate() {
+            let a0 = TAU * i as f64 / 8.0;
+            let rim = (0..=5).map(|j| polar((0.0, 0.0), a0 + TAU * f64::from(j) / 40.0, 0.95));
+            let pts: Vec<P> = std::iter::once((0.0, 0.0)).chain(rim).collect();
+            t.slab(&pts, *col).flat();
+        }
+        for i in 0..8 {
+            let a = TAU * f64::from(i) / 8.0;
+            t.taper(&[(0.0, 0.0), polar((0.0, 0.0), a, 0.95)], 0.06, 0.06, INK)
+                .flat();
+            t.dot(polar((0.0, 0.0), a, 1.03), 0.21, INK).flat();
+            t.dot(polar((0.0, 0.0), a, 1.03), 0.14, WHITE).flat();
+        }
+        t.oval((0.0, 0.0), 0.44, 0.44, INK).flat();
+        t.oval((0.0, 0.0), 0.41, 0.41, hex(0xf2b632));
+        fx.tool(t);
+    }
+    // the enemy goes round with it, and goes on a while
+    if let Some(b) = hit.filter(|b| b.landed() && !b.popped) {
+        let dizzy = s.on(STOPS, STOPS + 0.2) * (1.0 - s.on(3.3, 3.8));
+        fx.pose(
+            b.ball,
+            Pose {
+                roll: 360.0 * (turned(s.b) - turned(0.0)) * 2.0 + 14.0 * dizzy * sin(s.t * 13.0),
+                off: polar((0.0, 0.0), s.t * 9.0, 0.16 * dizzy),
+                ..Pose::REST
+            },
+        );
+    }
+    if s.b < THROWN {
+        return;
+    }
+    if s.b < 0.0 {
+        skips(fx, s, shot);
+        return;
+    }
+    // the tongue: it springs from the ball's rim to the wheel's, and every peg bends it
+    let (p, way) = shot.at(1.0);
+    let seat = if d > 0.0 { -0.80 * PI } else { -0.20 * PI };
+    let hangs = pop(s.on(0.05, 0.4));
+    let out = polar(c, seat, WHEEL + 1.15);
+    let start = polar(p, way + PI, 0.7);
+    let at = along(start, out, hangs);
+    let clicks = 8.0 * (turned(s.b).abs() - (seat + PI) / TAU);
+    let near = clicks.rem_euclid(1.0);
+    let spins = s.b < STOPS;
+    let bend = if spins {
+        0.62 * near * near
+    } else {
+        0.5 * ring(s.since(STOPS), 7.0, 0.5)
+    };
+    let k = 1.0 - goes;
+    if k > 0.02 {
+        let look = way + (seat + PI - way) * hangs;
+        let mut t = Tool::new(Place::facing(up(at, MID + 1.0), look + d * bend * hangs).scaled(k, k));
+        pick(&mut t, 1.12 * PICK);
+        fx.tool(t);
+        if spins && near < 0.35 && s.b > 0.3 {
+            let tick = polar(c, seat, WHEEL + 0.1);
+            for i in 0..3 {
+                let a = seat + 0.55 * f64::from(i - 1);
+                fx.band(
+                    MID + 1.2,
+                    vec![(polar(tick, a, 0.3 + near), 0.03), (polar(tick, a, 0.75 + near), 0.07)],
+                    WHITE,
+                    0.9,
+                    true,
+                    1.0,
+                );
+            }
+        }
+    }
+    // it has won something: a shower of paper
+    for (i, col) in [WEDGES[0], WEDGES[2], WEDGES[3], WEDGES[6]].into_iter().enumerate() {
+        fx.scraps(
+            up(c, MID + 2.0),
+            s.since(STOPS + 0.1),
+            0.9,
+            9,
+            7.5,
+            col,
+            s.seed + 20 + i as u64,
+        );
     }
 }
 
@@ -467,6 +999,55 @@ fn pin(t: &mut Tool, k: f64) {
     .flat();
 }
 
+/// What makes the enemy at `c` the head pin: the neck and the head of a big one, set down on it with the others, its glass
+/// for a belly. The ball knocks it off, and it lies there; a dome (`holds`) keeps it on.
+fn kingpin(fx: &mut Fx, s: &Strike, c: P, holds: bool) {
+    /// When it sits, how far over the ball's middle its own is, and how long it flies, seconds.
+    const SITS: f64 = -2.10;
+    const OVER: f64 = 1.55;
+    const FLIES: f64 = 0.62;
+    let set = s.on(SITS - 0.32, SITS);
+    let k = 1.0 - ei(s.on(3.0, 3.5));
+    if set <= 0.0 || k < 0.05 {
+        return;
+    }
+    let down = if cos(s.way) >= 0.0 { 1.0 } else { -1.0 };
+    let from = (c.0, c.1 - OVER);
+    let (at, h, roll) = if s.age < 0.0 || holds {
+        let rattles = 0.10 * ring(s.since(SITS), 5.0, 0.5) + 0.22 * ring(s.age, 4.0, 0.5);
+        (from, lerp(MID + 4.5, MID + 0.3, ei(set)), rattles)
+    } else {
+        let u = seg(s.age, 0.0, FLIES);
+        let lands = off(c, s.way, 1.0, 2.75 * down);
+        let rocks = 0.30 * ring(s.age - FLIES, 2.6, 0.7);
+        (
+            along(from, lands, u),
+            if u < 1.0 { MID + 0.3 + 4.0 * bump(u) } else { LOW - 0.1 },
+            down * (4.5 * PI * eo(u) - 0.10 * PI) + rocks,
+        )
+    };
+    let side = [
+        (0.66, -0.80),
+        (0.52, -0.48),
+        (0.36, -0.12),
+        (0.33, 0.12),
+        (0.45, 0.45),
+        (0.46, 0.74),
+        (0.34, 0.98),
+        (0.12, 1.10),
+    ];
+    let mut pts: Vec<P> = side.to_vec();
+    pts.extend(side.iter().rev().map(|p| (-p.0, p.1)));
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k, k));
+    t.slab(&smooth(&pts, 2), hex(0xfffaf0));
+    for y in [-0.10, 0.10] {
+        t.bar(-0.34, y, 0.34, y + 0.12, PEARL).flat();
+    }
+    t.oval((-0.20, 0.66), 0.08, 0.18, WHITE).flat();
+    fx.tool(t);
+    thud(fx, (at.0, at.1 + 0.3), 0.9, s.age - FLIES, s.seed + 11);
+}
+
 fn bowling(fx: &mut Fx, s: &Strike) {
     let (long, to) = lane(s);
     lay(fx, s, long);
@@ -518,6 +1099,9 @@ fn bowling(fx: &mut Fx, s: &Strike) {
         let away = (foot.0 - s.to.0) * cos(s.way) + (foot.1 - s.to.1) * sin(s.way);
         let t = s.age - (away + 0.7) / (speed * STRIKES);
         one_pin(fx, s, i, foot, struck.is_some(), t);
+    }
+    if let Some(b) = struck {
+        kingpin(fx, s, b.at, b.shielded);
     }
     if size > 0.0 {
         let gone = d > long + 7.0;
@@ -771,10 +1355,11 @@ const BACK: f64 = 2.1;
 /// How long a ball is in the air, in beats, and how high it goes, in balls.
 const FLIES: f64 = 2.0;
 const HIGHEST: f64 = 6.5;
-/// Leather.
+/// The catcher's mitt, its pocket and its thread; and the slingshot's leather.
+const MITT: Col = hex(0xe58a3c);
+const MITT_LO: Col = hex(0x8a3f1c);
+const LACE: Col = hex(0xfff3d2);
 const HIDE: Col = hex(0xb86a34);
-const HIDE_LO: Col = hex(0x6e3614);
-const HIDE_HI: Col = hex(0xe8a468);
 
 /// How long the bat is: from the shooter's middle to past the farthest it hits.
 fn bat_long(s: &Strike) -> f64 {
@@ -911,9 +1496,13 @@ fn home_run(fx: &mut Fx, s: &Strike) {
         },
     );
     // they duck, and duck again
-    for b in &s.blows {
+    for (i, b) in s.blows.iter().enumerate() {
         let ducks: f64 = MISSES.iter().map(|m| bump(s.on(m - 0.42, m + 0.34))).sum();
         let peeks: f64 = MISSES.iter().map(|m| bump(s.on(m + 0.36, m + 0.72))).sum();
+        // (once a ball: one that is struck twice ducks no deeper, and flies once)
+        if s.blows[..i].iter().any(|q| q.ball == b.ball) {
+            continue;
+        }
         if s.b < -0.5 {
             fx.pose(
                 b.ball,
@@ -1005,7 +1594,21 @@ fn sails(fx: &mut Fx, s: &Strike, b: &Blow) {
         let shut = eo(seg(t, FLIES - 0.03, FLIES + 0.12)) * (1.0 - eio(seg(t, 3.1, 3.35)));
         mitt(fx, (b.at.0, b.at.1 + 0.45 * sinks), up_in, shut);
         if t >= FLIES {
-            fx.dust(b.at, 1.7, (b.age - FLIES * s.beat) / 0.7, s.seed + b.ball as u64);
+            // the leather has not been beaten for years
+            let age = b.age - FLIES * s.beat;
+            let seed = s.seed + b.ball as u64;
+            fx.dust(b.at, 2.7, age / 0.7, seed);
+            for i in 0..5u64 {
+                let an = TAU * (i as f64 + 0.5 * rnd(seed, 40 + i)) / 5.0 + 0.3;
+                let far = 1.9 + 1.2 * eo(seg(age, 0.0, 0.4));
+                fx.puff(
+                    up(polar(b.at, an, far), MID + 0.6),
+                    0.8,
+                    hex(0xf6e6c6),
+                    seg(age, 0.0, 0.4 + 0.15 * rnd(seed, 50 + i)),
+                    seed + 60 + i,
+                );
+            }
         }
     }
 }
@@ -1038,50 +1641,81 @@ fn stitches(fx: &mut Fx, at: P3, roll: f64, a: f64) {
     fx.tool(t);
 }
 
-/// A leather mitt lying open round `at`, `k` its size, its fingers over the ball's edge by `shut`.
+/// A catcher's mitt lying open round `at`, `k` its size: one thick round pad with no fingers, a thumb beside it, and the
+/// laced web that stands up between the two; its cuff below. By `shut` it closes round the ball.
 fn mitt(fx: &mut Fx, at: P, k: f64, shut: f64) {
+    /// Round it from the cuff: the pad, the web's tip, the thumb.
+    const EDGE: [P; 21] = [
+        (0.75, -2.45),
+        (0.95, -1.75),
+        (1.6, -1.2),
+        (1.98, -0.4),
+        (2.02, 0.5),
+        (1.75, 1.3),
+        (1.2, 1.9),
+        (0.5, 2.2),
+        (-0.1, 2.15),
+        (-0.42, 1.85),
+        (-1.42, 1.55),
+        (-1.72, 1.6),
+        (-2.05, 1.3),
+        (-2.2, 0.7),
+        (-2.12, 0.0),
+        (-1.85, -0.7),
+        (-1.45, -1.25),
+        (-0.95, -1.75),
+        (-0.75, -2.45),
+        (-0.3, -2.55),
+        (0.3, -2.55),
+    ];
+    let k = k * (1.0 - 0.17 * shut);
+    let arc = |r: f64, a0: f64, a1: f64, n: i32| -> Vec<P> {
+        (0..=n)
+            .map(|i| polar((0.0, 0.0), lerp(a0, a1, f64::from(i) / f64::from(n)), r))
+            .collect()
+    };
     let mut t = Tool::new(Place::facing(up(at, LOW), 0.0).scaled(k, k));
-    // four fingers up, the thumb to the side, the web between
-    let fingers = [(2.02, 1.75), (1.58, 2.02), (1.14, 2.0), (0.68, 1.72)];
-    for (an, far) in fingers {
-        let (p, q) = (polar((0.0, 0.0), an, 1.0), polar((0.0, 0.0), an, far));
-        t.rod(p, q, 0.36 * k, HIDE);
-    }
-    let thumb = [(-1.0, -0.4), (-1.75, 0.15), (-1.86, 0.85)];
-    t.taper(&thumb, 0.46 * k, 0.32 * k, HIDE);
+    // the web behind, two strips and three laces across
     t.slab(
-        &[(-1.72, 0.55), (-1.62, 1.15), (-0.95, 1.55), (-0.62, 0.95), (-1.1, 0.4)],
-        HIDE_LO,
-    );
-    for i in 0..3 {
-        let v = 0.25 * f64::from(i);
-        t.rod(
-            (-1.70 + 0.5 * v, 0.66 + 0.9 * v),
-            (-0.95 + 0.2 * v, 0.62 + 0.9 * v),
-            0.05 * k,
-            HIDE_HI,
-        )
+        &[
+            (-0.35, 1.2),
+            (-0.3, 2.35),
+            (-0.75, 2.75),
+            (-1.35, 2.6),
+            (-1.6, 1.4),
+            (-1.0, 0.9),
+        ],
+        MITT_LO,
+    )
+    .flat();
+    for (p, q) in [
+        ((-0.35, 1.9), (-1.5, 1.75)),
+        ((-0.4, 2.3), (-1.4, 2.15)),
+        ((-0.7, 2.68), (-1.0, 1.2)),
+    ] {
+        t.rod(p, q, 0.1 * k, LACE).flat();
+    }
+    // the leather, lit from above on the left (its parts are flat: the seam would throw lights and shades on it)
+    let pad = |by: f64, x: f64, y: f64| EDGE.map(|p| (by * p.0 + x, by * p.1 + y));
+    t.slab(&EDGE, mix(MITT, MITT_LO, 0.55))
+        .flat()
+        .slab(&pad(0.95, -0.08, 0.08), mix(MITT, LACE, 0.6))
+        .flat()
+        .slab(&pad(0.9, 0.0, -0.01), MITT)
+        .flat()
+        .oval((0.0, 0.0), 1.3, 1.26, MITT_LO)
+        .flat()
+        // the cuff, and where the thumb is parted from the pad
+        .bar(-0.82, -2.3, 0.82, -1.95, MITT_LO)
+        .flat()
+        .taper(&[(-0.95, 1.62), (-0.98, 0.95)], 0.12 * k, 0.05 * k, MITT_LO)
         .flat();
+    // the seam round its pocket
+    for i in 0..18 {
+        let an = 2.62 + 0.3 * f64::from(i);
+        t.taper(&arc(1.56, an, an + 0.15, 1), 0.05 * k, 0.05 * k, LACE).flat();
     }
-    t.oval((0.0, -0.15), 1.42, 1.38, HIDE);
-    t.oval((0.0, -0.05), 1.18, 1.12, HIDE_LO).flat();
-    // its heel, stitched
-    t.taper(
-        &[(-0.9, -1.38), (0.0, -1.66), (0.9, -1.38)],
-        0.24 * k,
-        0.24 * k,
-        HIDE_HI,
-    );
     fx.tool(t);
-    if shut > 0.0 {
-        let mut t = Tool::new(Place::facing(up(at, MID + 0.1), 0.0).scaled(k, k));
-        for (an, far) in fingers {
-            let tip = polar((0.0, 0.0), an, lerp(far, 0.98, shut));
-            t.rod(polar((0.0, 0.0), an, far), tip, 0.33 * k, HIDE);
-        }
-        t.rod((-1.86, 0.85), along((-1.86, 0.85), (-0.98, 0.22), shut), 0.30 * k, HIDE);
-        fx.tool(t);
-    }
 }
 
 /// Home plate under its feet, and the arc its bat scraped into the paper.

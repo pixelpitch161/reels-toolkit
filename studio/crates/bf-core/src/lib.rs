@@ -15,5 +15,6 @@ pub mod rng;
 pub mod roster;
 pub mod show;
 pub mod surfing;
+pub mod thunder;
 pub mod turns;
 pub mod ziggurat;

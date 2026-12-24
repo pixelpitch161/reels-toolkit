@@ -22,6 +22,7 @@ fn pair(s: &AppState, stage: Stage, order: &[u64]) -> RunPair {
             bars: s.vm.draft.bars,
             rematch: false,
             game: bf_core::fightfile::Game::Boxing,
+            bar: Default::default(),
             dive: None,
         },
         uneven: None,

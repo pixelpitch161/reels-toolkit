@@ -571,6 +571,20 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the BASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE PRIMA
+/// BALLERINA): the lift, the nutcracker soldier and the falling Christmas tree took the places of SLAP TONGUE, MULTIPHONICS
+/// and LIGHTS OUT, whose roster names stay form 1's.
+pub const CATCH_ME: &str = "CATCH ME";
+pub const TOUGH_NUT: &str = "TOUGH NUT";
+pub const TIMBER: &str = "TIMBER";
+
+/// The names the DRUMS' three specials are shown by from its second form on (its rework, Dec 23, 2026: the wind-up
+/// drummer): the tiny monkey in the enemy's glass, the ring as the drum on its head and the giant's cymbals took the places
+/// of DRUM ROLL, CRASH CYMBAL and DOUBLE KICK, whose roster names stay form 1's.
+pub const HEAD_EMPTY: &str = "HEAD EMPTY";
+pub const HAT_TRICK: &str = "HAT TRICK";
+pub const ROUND_OF_APPLAUSE: &str = "ROUND OF APPLAUSE";
+
 /// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
 /// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
 /// METRES, whose roster names stay form 1's.
@@ -595,6 +609,18 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the OPHICLEIDE's three specials are shown by from its second form on (its rework, Dec 23, 2026: the most
+/// famous snake in the world): the apple tree, the computer game and Medusa's hair took the places of SHED SKIN,
+/// CONSTRICT and THE SERPENT, whose roster names stay form 1's.
+pub const FORBIDDEN_FRUIT: &str = "FORBIDDEN FRUIT";
+pub const SNAKE: &str = "SNAKE";
+pub const BAD_HAIR_DAY: &str = "BAD HAIR DAY";
+/// The names the CONTRABASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// tugboat): what hangs on its tow rope took the places of FOG BANK, MOTORBOAT and SHIP'S HORN, whose roster names stay
+/// form 1's.
+pub const OH_BUOY: &str = "OH BUOY";
+pub const SHIP_AHOY: &str = "SHIP AHOY";
+pub const BIGGER_BOAT: &str = "BIGGER BOAT";
 /// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
 /// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
 pub const JUST_TUNING: &str = "JUST TUNING";
@@ -618,6 +644,25 @@ pub const IF_THE_CROWN_FITS: &str = "IF THE CROWN FITS";
 pub const LOOSE_THREAD: &str = "LOOSE THREAD";
 pub const GLOW_UP: &str = "GLOW UP";
 pub const BIG_LAMP: &str = "BIG LAMP";
+
+/// The names the MARIMBA's three specials are shown by from its second form on (its rework, Dec 23, 2026: NO PEEKING, the
+/// blindfolded one at a piñata party): whose turn it is, in the places of TREMOLO, DEAD STROKE and FIVE OCTAVES, whose
+/// roster names stay form 1's.
+pub const YOUR_TURN: &str = "YOUR TURN";
+pub const GRANDMAS_TURN: &str = "GRANDMA'S TURN";
+pub const EVERYBODYS_TURN: &str = "EVERYBODY'S TURN";
+
+/// The names the ACCORDION's specials are shown by from its second form on (its rework, Dec 23, 2026: it hugs its enemy into an
+/// accordion), in the places of POLKA, SQUEEZEBOX and FULL BELLOWS.
+pub const PAPER_DOLLS: &str = "PAPER DOLLS";
+pub const DOWNSTAIRS: &str = "DOWNSTAIRS";
+pub const THE_BIG_SQUEEZE: &str = "THE BIG SQUEEZE";
+
+/// The names the PIANO's three specials are shown by from its second form on (its rework, Dec 23, 2026: the piano that can't
+/// finish Für Elise), in the places of SUSTAIN, GLISSANDO and 88 KEYS, whose roster names stay form 1's.
+pub const CHOPSTICKS: &str = "CHOPSTICKS";
+pub const INSIDE_JOB: &str = "INSIDE JOB";
+pub const RIGHT_NOTE: &str = "RIGHT NOTE";
 
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
@@ -647,9 +692,15 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
         ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
         ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
+        ("BASS CLARINET", "SLAP TONGUE") if form >= 2 => CATCH_ME,
+        ("BASS CLARINET", "MULTIPHONICS") if form >= 2 => TOUGH_NUT,
+        ("BASS CLARINET", "LIGHTS OUT") if form >= 2 => TIMBER,
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
+        ("DRUMS", "DRUM ROLL") if form >= 2 => HEAD_EMPTY,
+        ("DRUMS", "CRASH CYMBAL") if form >= 2 => HAT_TRICK,
+        ("DRUMS", "DOUBLE KICK") if form >= 2 => ROUND_OF_APPLAUSE,
         ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
         ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
         ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
@@ -659,6 +710,12 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("OPHICLEIDE", "SHED SKIN") if form >= 2 => FORBIDDEN_FRUIT,
+        ("OPHICLEIDE", "CONSTRICT") if form >= 2 => SNAKE,
+        ("OPHICLEIDE", "THE SERPENT") if form >= 2 => BAD_HAIR_DAY,
+        ("CONTRABASS CLARINET", "FOG BANK") if form >= 2 => OH_BUOY,
+        ("CONTRABASS CLARINET", "MOTORBOAT") if form >= 2 => SHIP_AHOY,
+        ("CONTRABASS CLARINET", "SHIP'S HORN") if form >= 2 => BIGGER_BOAT,
         ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
@@ -667,9 +724,18 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("FLUGELHORN", "FEATHER SHOWER") if form >= 2 => GLOW_UP,
         ("FLUGELHORN", "TAKE WING") if form >= 2 => BIG_LAMP,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("PIANO", "SUSTAIN") if form >= 2 => CHOPSTICKS,
+        ("PIANO", "GLISSANDO") if form >= 2 => INSIDE_JOB,
+        ("PIANO", "88 KEYS") if form >= 2 => RIGHT_NOTE,
+        ("ACCORDION", "POLKA") if form >= 2 => PAPER_DOLLS,
+        ("ACCORDION", "SQUEEZEBOX") if form >= 2 => DOWNSTAIRS,
+        ("ACCORDION", "FULL BELLOWS") if form >= 2 => THE_BIG_SQUEEZE,
         ("TRUMPET", "FANFARE") if form >= 2 => KNIGHTY_KNIGHT,
         ("TRUMPET", "DOUBLE TONGUE") if form >= 2 => GUARD_OF_HONOR,
         ("TRUMPET", "HIGH C") if form >= 2 => IF_THE_CROWN_FITS,
+        ("MARIMBA", "TREMOLO") if form >= 2 => YOUR_TURN,
+        ("MARIMBA", "DEAD STROKE") if form >= 2 => GRANDMAS_TURN,
+        ("MARIMBA", "FIVE OCTAVES") if form >= 2 => EVERYBODYS_TURN,
         _ => name,
     }
 }

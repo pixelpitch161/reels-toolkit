@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 
 use crate::model::stage_builder::Builder;
 use crate::model::story::StoryTag;
@@ -92,6 +92,9 @@ pub struct DeskView {
     pub starred_only: bool,
     /// The Fighters row's find field.
     pub find: String,
+    /// A Bar Fight's page was changed, and nothing was picked on the new one yet: the page before it, which "Undo" puts
+    /// back with all that was found on it.
+    pub page_before: Option<BarSettings>,
     /// A Stage Dive's setup sheet, while it is open over the desk.
     pub sheet: Option<MatchSheet>,
 }

@@ -3,21 +3,25 @@
 //! way. All four come from its new world in Boxing (ABDUCTION, HOLY COW, CROP CIRCLE, MOTHERSHIP), told anew for a page
 //! that lies on a counter: things stand on it as in a picture book, up the page is up in the air.
 //!
-//! - ordinary [`abduction`]: the enemy goes up in its light, is dropped on the one, and the cow comes down after it, on
-//!   its head: on her feet, on her back, or with her pail over her face.
+//! - ordinary [`abduction`]: the enemy goes up in its light and is dropped on the one; and after it, on its head, the cow (on
+//!   her feet, on her back, or with her pail over her face); or the cow with a tractor, which she drives off in; or it is
+//!   dropped into a pail of milk that comes sliding down the bar.
 //! - LV2 [`holy_cow`]: the enemy goes up, and the cow that grazed beside it; the ship stirs; and out comes one cow with
 //!   the enemy's ball for a belly. She moos, bursts, and is a rug.
 //! - LV3 [`crop_circle`]: wheat comes up round the enemy, the light drags it round the field as the pen of a landing pad,
-//!   and the ship parks on it: askew, then once more properly; and locks itself.
+//!   and the ship parks on it: askew, then once more properly; and as it flies off, a cow's face lights up in the wheat, with
+//!   the enemy on its forehead, and winks.
 //! - LOW [`mothership`]: the little one calls, and a ship as big as the page comes with a giant cow at the wheel. She takes
-//!   every enemy away and leaves her calf; they fall out of the sky, and the light comes back for the right one.
+//!   every enemy away and leaves her calf; they fall out of the sky, each with a piece of a cow on it now (horns and ears,
+//!   a bell on its strap, a tail), and the light comes back for the right one.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg,
+    sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex, mix,
-    up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex,
+    inside, mix, up,
 };
 
 /// The show.
@@ -876,6 +880,9 @@ fn abduction(fx: &mut Fx, s: &Strike) {
     let (mut at, lean) = darts(s, &stops);
     // (rid of the weight it leaps up)
     let hangs = s.b > THERE && s.b < HOME - 0.3;
+    if s.nth % 3 == 1 {
+        at.1 -= 1.5 * eo(seg(n, 0.2, 0.5)) * (1.0 - eio(seg(n, 1.9, 2.5)));
+    }
     at.1 -= 0.8 * bump(seg(n, 0.0, 0.9)) + if hangs { 0.07 * sin(n * PI) } else { 0.0 };
     let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(HOME + 0.3, HOME + 0.55)));
     let leans = aims(high, c) * eo(s.on(THERE - 0.12, THERE + 0.1)) * (1.0 - eio(s.on(HOME - 0.4, HOME - 0.24)));
@@ -918,7 +925,11 @@ fn abduction(fx: &mut Fx, s: &Strike) {
     dome(fx, s, &ship);
     ship.draw(fx);
     slam(fx, s, c, 2.3, s.age, s.seed);
-    comes_after(fx, s, c, &ship);
+    match s.nth % 3 {
+        0 => comes_after(fx, s, c, &ship),
+        1 => the_tractor(fx, s, c, &ship),
+        _ => in_milk(fx, s, c, &ship),
+    }
 }
 
 /// When the cow falls out after the enemy, when she lands, when the light fetches her, and when she is in.
@@ -933,19 +944,19 @@ fn perched(on_ball: bool, k: f64) -> f64 {
     0.73 * k + if on_ball { 0.92 } else { -0.5 }
 }
 
-/// Half a beat after the enemy the cow comes down on its head: on her feet, on her back, or with her pail coming after
-/// her. Then the ship remembers what it came for.
+/// Half a beat after the enemy the cow comes down on its head: on her feet, or (the next time that it is her) on her back, or
+/// with her pail coming after her. Then the ship remembers what it came for.
 fn comes_after(fx: &mut Fx, s: &Strike, c: P, ship: &Saucer) {
     let n = clock(s);
     if !(FALLS..FETCHES.1).contains(&n) {
         return;
     }
-    let kind = (rnd(s.seed, 3) * 3.0) as u8;
+    let kind = (s.nth / 3) % 3;
     let mouth = ship.mouth();
     let perch = (c.0, c.1 - perched(stands(s, c), HER));
     let left = perch.0 < mouth.0 + 0.01 && rnd(s.seed, 4) < 0.5;
     let rolls = seg(n, LANDS, LANDS + 0.55);
-    fx.dust(c, 4.6, rolls, s.seed + 9);
+    fx.dust(c, 3.0, rolls, s.seed + 9);
     fx.ripple(c, 5.6 * eo(rolls), 1.3, 2.0, 0.24 * (1.0 - rolls));
     let u = seg(n, FALLS, LANDS);
     let flat = fade((n - LANDS) * s.beat, 0.24);
@@ -989,6 +1000,307 @@ fn comes_after(fx: &mut Fx, s: &Strike, c: P, ship: &Saucer) {
     cow.draw(fx);
     if kind == 2 {
         pail(fx, s, &cow, n);
+    }
+}
+
+const RED: Col = hex(0xe8392e);
+const RED_HI: Col = hex(0xff8a6a);
+const YELLOW: Col = hex(0xffd23f);
+const TIN: Col = hex(0xc3ccda);
+const ZINC: Col = hex(0x7f93b4);
+
+/// A red tractor from its side, the page under the middle of its belly at `at`: `k` across (below 0 it looks to the left) and
+/// up, leaning by `lean`, its wheels rolled as far as `rolled`.
+fn tractor(fx: &mut Fx, at: P3, k: P, lean: f64, rolled: f64) {
+    let small = k.0.abs().min(k.1);
+    if small < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, lean).scaled(k.0, k.1));
+    let bar = |t: &mut Tool, pts: &[P], r: f64, col: Col| {
+        t.taper(pts, r * small, r * small, col);
+    };
+    // its pipe, its steering wheel, the axle in front
+    bar(&mut t, &[(1.05, 2.1), (1.05, 3.3)], 0.12, STEEL);
+    bar(&mut t, &[(1.05, 3.3), (1.05, 3.42)], 0.19, PATCH);
+    bar(&mut t, &[(-0.5, 2.2), (-0.92, 2.95)], 0.08, STEEL);
+    bar(&mut t, &[(-1.22, 2.80), (-0.62, 3.12)], 0.10, PATCH);
+    bar(&mut t, &[(1.75, 1.5), (1.75, 0.8)], 0.17, STEEL);
+    // the bonnet, the light on it, its grille and its lamp
+    t.slab(
+        &smooth(
+            &[
+                (-2.2, 1.40),
+                (-2.2, 1.95),
+                (-0.8, 2.05),
+                (-0.6, 2.42),
+                (2.1, 2.36),
+                (2.55, 2.1),
+                (2.62, 1.40),
+            ],
+            2,
+        ),
+        RED,
+    );
+    t.taper(&[(-0.3, 2.18), (2.0, 2.14)], 0.09 * small, 0.09 * small, RED_HI)
+        .flat();
+    for i in 0..3 {
+        let x = 2.02 + 0.2 * f64::from(i);
+        t.taper(
+            &[(x, 1.95 - 0.05 * f64::from(i)), (x, 1.62)],
+            0.055 * small,
+            0.055 * small,
+            INK,
+        )
+        .flat();
+    }
+    t.dot((2.56, 2.02), 0.22 * small, MILK);
+    // the wheels, and the mudguard over the big one
+    for (c, r) in [((-1.95, 1.2), 1.2), ((1.75, 0.72), 0.72)] {
+        for i in 0..11 {
+            let a = TAU * f64::from(i) / 11.0 - rolled / r;
+            t.taper(
+                &[polar(c, a, 0.8 * r), polar(c, a, 1.05 * r)],
+                0.15 * r * small,
+                0.13 * r * small,
+                PATCH,
+            );
+        }
+        t.oval(c, r, r, PATCH);
+        t.oval(c, 0.62 * r, 0.62 * r, YELLOW);
+        for i in 0..5 {
+            let a = TAU * f64::from(i) / 5.0 - rolled / r;
+            t.oval(polar(c, a, 0.4 * r), 0.1 * r, 0.1 * r, PATCH).flat();
+        }
+        t.oval(c, 0.16 * r, 0.16 * r, RED).flat();
+    }
+    let guard: Vec<P> = (0..=10)
+        .map(|i| polar((-1.95, 1.2), 0.25 + (PI - 0.75) * f64::from(i) / 10.0, 1.42))
+        .collect();
+    t.taper(&guard, 0.17 * small, 0.17 * small, RED);
+    fx.tool(t);
+}
+
+/// When the tractor drives off, and when it is out of the picture.
+const DRIVES: (f64, f64) = (1.85, 3.0);
+
+/// Half a beat after the enemy a tractor falls out, the cow at the wheel: he is under it. It coughs, and starts; and she drives
+/// off, before the light has found her.
+fn the_tractor(fx: &mut Fx, s: &Strike, c: P, ship: &Saucer) {
+    let n = clock(s);
+    if !(FALLS..DRIVES.1).contains(&n) {
+        return;
+    }
+    let side = s.dir();
+    let mouth = ship.mouth();
+    let ground = (c.0 - 0.25 * side, c.1 + 1.0);
+    let u = seg(n, FALLS, LANDS);
+    let since = (n - LANDS) * s.beat;
+    let flat = fade(since, 0.22);
+    let k = 0.92 * lerp(0.3, 1.0, eo(seg(n, FALLS, 0.34)));
+    // off she goes, and the big wheel goes over him once more
+    let gone = 19.0 * ei(seg(n, DRIVES.0, DRIVES.1));
+    let over_him = bump(seg(gone, 0.6, 3.2));
+    let runs = seg(n, 0.95, 1.05);
+    let shakes = 0.05 * runs * sin(s.t * 95.0);
+    let p = along((mouth.0, mouth.1 + 0.6), ground, ei(u));
+    let p = (p.0 + side * gone, p.1 - 0.55 * over_him + shakes);
+    let lean = side
+        * (0.32 * (1.0 - ei(u)) + 0.05 * ring(since, 2.4, 0.4) + 0.16 * over_him - 0.10 * bump(seg(gone, 0.0, 0.9)));
+    let size = (side * k * (1.0 + 0.16 * flat), k * (1.0 - 0.24 * flat));
+    // the light comes for her, and stays where she was
+    let shines = eo(seg(n, 1.62, 1.8)) * (1.0 - seg(n, 2.55, 2.7));
+    light(fx, s, mouth, (c.0 + side * gone.min(2.4), c.1 + 0.4), 1.7, shines);
+    let turned = Place::facing(up(p, MID + 1.0), lean).scaled(size.0, size.1);
+    let mut cow = Cow::new(up(turned.point((-1.85, 3.28)), MID + 0.9));
+    cow.k = (0.98 * size.0, 0.98 * size.1);
+    cow.turn = lean;
+    cow.bell = ring(since, 2.2, 1.2) + 0.5 * runs * sin(n * TAU * 4.0);
+    if n < LANDS + 0.35 {
+        (cow.wide, cow.mouth) = (true, 2);
+    } else {
+        cow.mouth = u8::from((n * 4.0).rem_euclid(2.0) < 1.0);
+    }
+    cow.draw(fx);
+    tractor(fx, up(p, MID + 1.0), size, lean, gone / k.max(0.1));
+    fx.dust((c.0, c.1 + 0.9), 3.4, seg(n, LANDS, LANDS + 0.55), s.seed + 9);
+    // it coughs on every eighth, then smokes away
+    for i in 0..9u64 {
+        let on = 1.0 + 0.25 * i as f64;
+        let u = seg(n, on, on + 0.55);
+        if u > 0.0 && u < 1.0 {
+            let was = 19.0 * ei(seg(on, DRIVES.0, DRIVES.1));
+            let from = (ground.0 + side * (was + 1.05 * k), ground.1 - 3.5 * k);
+            fx.puff(
+                up((from.0 - 0.8 * side * u, from.1 - 1.3 * u), MID + 1.4),
+                if i % 2 == 0 { 0.72 } else { 0.5 },
+                hex(0xbdb8c8),
+                u,
+                s.seed + 60 + i,
+            );
+        }
+    }
+    if let Some(b) = (s.blows.iter())
+        .find(|b| dist(b.at, c) < 0.5 && !b.shielded)
+        .filter(|_| stands(s, c))
+    {
+        // flat under its belly; round again when it is off him
+        let pressed = eo(seg(n, LANDS - 0.02, LANDS + 0.04)) * (1.0 - eo(seg(n, 2.05, 2.3)));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.3 * shakes, 0.30 * pressed),
+                squash: -0.36 * pressed - 0.2 * ring((n - 2.3) * s.beat, 2.6, 0.5),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// One half of a big tin pail full of milk, the middle of its rim at `at`: the far one with the milk in it, or the near one
+/// (`front`). `k` of its size, tipped by `tip`; its handle stands up at 0, and lies on what is in there at 1.
+fn milk_pail(fx: &mut Fx, at: P, k: f64, tip: f64, front: bool, falls: f64) {
+    if k < 0.05 {
+        return;
+    }
+    const R: P = (1.72, 0.46);
+    let h = if front { MID + 0.9 } else { LOW + 0.2 };
+    let mut t = Tool::new(Place::facing(up(at, h), tip).scaled(k, k));
+    let arc = |c: f64, r: P, a0: f64, a1: f64| -> Vec<P> {
+        (0..=16)
+            .map(|i| {
+                let a = lerp(a0, a1, f64::from(i) / 16.0);
+                (r.0 * cos(a), c + r.1 * sin(a))
+            })
+            .collect()
+    };
+    let handle = |t: &mut Tool, high: f64| {
+        let line: Vec<P> = arc(0.0, (R.0 - 0.02, high), 0.0, PI);
+        t.taper(&line, 0.075 * k, 0.075 * k, mix(TIN, INK, 0.35));
+        t.taper(&line[6..=10], 0.17 * k, 0.17 * k, WOOD);
+    };
+    if front {
+        let mut wall = arc(0.0, R, PI, TAU);
+        wall.extend(arc(-1.75, (1.22, 0.3), TAU, PI));
+        t.slab(&wall, ZINC);
+        // the light on it, a hoop round it, the milk up to the brim, and what has run over
+        let lit = [(-1.36, -0.62), (-1.02, -0.72), (-0.86, -1.86), (-1.08, -1.78)];
+        t.slab(&lit, TIN).flat();
+        let hoop = arc(-1.36, (1.33, 0.32), PI + 0.03, TAU - 0.03);
+        t.taper(&hoop, 0.07 * k, 0.07 * k, mix(ZINC, INK, 0.4)).flat();
+        let mut milk = arc(0.0, (R.0 - 0.12, R.1 - 0.08), PI, TAU);
+        milk.push((R.0 - 0.12, 0.10));
+        milk.push((-R.0 + 0.12, 0.10));
+        t.slab(&milk, MILK).flat();
+        t.taper(&arc(0.0, R, PI, TAU), 0.10 * k, 0.10 * k, TIN);
+        for (x, long) in [(-0.35, 0.5), (0.85, 0.8)] {
+            let y = -R.1 * (1.0 - x * x / (R.0 * R.0)).max(0.0).sqrt();
+            t.taper(&[(x, y + 0.06), (x, y - long)], 0.13 * k, 0.17 * k, MILK)
+                .flat();
+        }
+        if falls > 0.4 {
+            handle(&mut t, lerp(1.95, 1.18, seg(falls, 0.4, 1.0)));
+        }
+    } else {
+        t.oval((0.0, 0.0), R.0, R.1, mix(TIN, INK, 0.35));
+        t.oval((0.0, 0.0), R.0 - 0.12, R.1 - 0.08, MILK).flat();
+        if falls <= 0.4 {
+            handle(&mut t, lerp(1.35, 1.95, seg(falls, 0.0, 0.4)));
+        }
+    }
+    fx.tool(t);
+}
+
+/// While he hangs in the light, a pail of milk comes sliding down the bar and stops under him. In he goes; and its handle comes
+/// down on his head. At last the light takes the pail.
+fn in_milk(fx: &mut Fx, s: &Strike, c: P, ship: &Saucer) {
+    const SLIDES: (f64, f64) = (-1.8, -0.7);
+    let n = clock(s);
+    if s.b < SLIDES.0 || n > 3.7 {
+        return;
+    }
+    let d = s.dir();
+    let mouth = ship.mouth();
+    let left = 13.0 * (1.0 - eo(seg(s.b, SLIDES.0, SLIDES.1)));
+    let up_ = eio(seg(n, FETCHES.0, FETCHES.1));
+    let rim = (c.0 + d * left, c.1 + 0.45);
+    let at = along(rim, (mouth.0, mouth.1 + 0.5), up_);
+    let k = 1.0 - 0.78 * ei(up_);
+    let splash = ring(s.age, 2.6, 0.4);
+    let tip = d * (0.13 * ring(s.since(SLIDES.1 - 0.25), 2.0, 0.45) - 0.05 * seg(left, 0.0, 3.0))
+        + 0.05 * splash
+        + 2.1 * d * bump(seg(n, FETCHES.0, FETCHES.1));
+    let falls = ei(seg(n, 0.2, LANDS)) - 0.12 * ring((n - LANDS) * s.beat, 3.0, 0.3).abs();
+    if n < FETCHES.1 {
+        milk_pail(fx, at, k, tip, false, falls);
+        milk_pail(fx, at, k, tip, true, falls);
+        if left > 0.3 {
+            let way = if d > 0.0 { PI } else { 0.0 };
+            fx.streaks(up((at.0 + 1.6 * d, at.1 + 0.9), LOW), way, 0.35 * left, 1.1, WHITE, 0.8);
+        }
+    }
+    let shines = eo(seg(n, FETCHES.0 - 0.2, FETCHES.0)) * (1.0 - seg(n, FETCHES.1, FETCHES.1 + 0.15));
+    light(fx, s, mouth, (c.0, c.1 + 1.0), 1.8, shines);
+    if s.b < 0.0 {
+        return;
+    }
+    // the milk: up it goes, and out over the bar
+    fx.crown(up((c.0, c.1 + 0.3), LOW), 4.0, seg(n, 0.0, 1.0), MILK, s.seed + 5);
+    fx.splash(
+        up((c.0, c.1 - 0.2), MID + 1.0),
+        None,
+        s.age,
+        1.1,
+        13,
+        9.5,
+        MILK,
+        s.seed + 6,
+    );
+    let puddle = eo(seg(n, 0.1, 0.6)) * (1.0 - s.on(3.0, 3.8));
+    fx.paper()
+        .oval((c.0, c.1 + 1.0), 2.9 * puddle, 1.35 * puddle, 0.0, MILK, 0.75 * puddle);
+    if n < FETCHES.0 {
+        fx.star(
+            up((c.0, c.1 - 0.85), MID + 1.2),
+            0.75,
+            WHITE,
+            (n - LANDS) * s.beat,
+            s.seed + 8,
+        );
+        fx.splash(
+            up((c.0, c.1 + 0.2), MID + 1.0),
+            None,
+            (n - LANDS) * s.beat,
+            0.8,
+            6,
+            6.5,
+            MILK,
+            s.seed + 7,
+        );
+    }
+    if let Some(b) = (s.blows.iter())
+        .find(|b| dist(b.at, c) < 0.5 && !b.shielded)
+        .filter(|_| stands(s, c))
+    {
+        // he bobs in it, white from top to toe; the pail gone, he sits in a puddle and shakes himself
+        let bobs = (1.0 - seg(n, FETCHES.0, FETCHES.0 + 0.2)) * eo(seg(n, 0.0, 0.1));
+        let shakes = seg(n, 2.75, 2.85) * (1.0 - seg(n, 3.2, 3.35));
+        let clonk = fade((n - LANDS) * s.beat, 0.16);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (
+                    0.12 * shakes * sin(s.t * 70.0),
+                    bobs * (0.26 * splash + 0.10 * sin(n * TAU * 0.75) + 0.3 * clonk) - 0.7 * bump(seg(n, 2.2, 2.6)),
+                ),
+                squash: -0.18 * clonk,
+                way: PI / 2.0,
+                roll: 9.0 * bobs * sin(n * TAU * 0.5),
+                white: 0.55 * eo(seg(n, 0.0, 0.1)) * (1.0 - s.on(2.8, 3.3)),
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -1323,22 +1635,102 @@ fn rug(fx: &mut Fx, s: &Strike) {
 
 // ---- CROP CIRCLE: the enemy draws the landing pad, and is what it lands on
 
-/// The field round the enemy: how far the wheat stands out, how far its ring and its four small rounds are, and how
-/// wide they are trodden, in balls.
-const FIELD: f64 = 5.3;
-const RINGED: f64 = 2.72;
-const TRODDEN: f64 = 0.46;
-const ROUNDS: (f64, f64) = (4.15, 0.8);
-/// When the wheat comes up, when the enemy is dragged round, when the mallets stamp the four small rounds, and when the
-/// ship sits down on the enemy, and again.
+/// The field round the enemy, how far the wheat stands out, in balls; and how wide a line is trodden.
+const FIELD: f64 = 5.5;
+const TRODDEN: f64 = 0.4;
+/// The picture is a cow's face, the enemy is the star on her forehead. The right half of her outline, from the enemy's
+/// middle, down the page; her ears and her horns (the mallets stamp them); her eyes, her patch, her muzzle and what is in it.
+const FACE: [P; 11] = [
+    (0.0, -2.15),
+    (1.2, -2.2),
+    (2.25, -1.8),
+    (2.72, -0.8),
+    (2.42, 0.4),
+    (1.8, 1.35),
+    (1.9, 2.1),
+    (2.12, 2.95),
+    (1.6, 3.75),
+    (0.65, 4.08),
+    (0.0, 4.12),
+];
+const EARS: P = (3.5, -1.5);
+const HORNS: P = (1.75, -3.0);
+const EYES: P = (1.98, -0.25);
+const NOSTRILS: P = (0.74, 2.55);
+/// When the wheat comes up, when the enemy is dragged round, when the mallets stamp her ears and her horns, when the
+/// ship sits down on the enemy, and again; and when it lifts off and shows what it has printed.
 const SPROUTS: (f64, f64) = (-3.7, -2.9);
 const DRAGS: (f64, f64) = (-1.95, -1.15);
 const STAMPS: [f64; 4] = [-1.0, -0.875, -0.75, -0.625];
 const PARKS: (f64, f64) = (0.0, 1.0);
+const SHOWN: f64 = 1.62;
 
-/// How far round the ring is trodden now, and where the enemy is on it.
+/// How much of her outline is trodden now: the enemy is at the end of it.
 fn dragged(s: &Strike) -> f64 {
-    TAU * eio(s.on(DRAGS.0, DRAGS.1))
+    eio(s.on(DRAGS.0, DRAGS.1))
+}
+
+/// Her outline all round, from the enemy's middle, the way the enemy is dragged.
+fn face(s: &Strike) -> Vec<P> {
+    let half = smooth(&FACE, 3);
+    let mut pts: Vec<P> = half.iter().map(|&(x, y)| (x * s.dir(), y)).collect();
+    pts.extend(half.iter().rev().skip(1).map(|&(x, y)| (-x * s.dir(), y)));
+    pts
+}
+
+/// Whether `q` lies in the oval round `c`, `rx` by `ry`, turned by `turn`.
+fn within(q: P, c: P, (rx, ry): P, turn: f64) -> bool {
+    let (x, y) = (q.0 - c.0, q.1 - c.1);
+    let (a, b) = (
+        (x * cos(turn) + y * sin(turn)) / rx,
+        (y * cos(turn) - x * sin(turn)) / ry,
+    );
+    a * a + b * b < 1.0
+}
+
+/// Where a mallet stamps an ear or a horn of hers, as `i` counts them: left ear, right ear, left horn, right horn.
+fn tip(i: usize) -> P {
+    let (x, y) = if i < 2 { EARS } else { HORNS };
+    (if i.is_multiple_of(2) { -x } else { x }, y)
+}
+
+/// Its outline.
+fn ear_or_horn(i: usize) -> Vec<P> {
+    let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
+    if i < 2 {
+        let turn = -0.32;
+        return (0..18)
+            .map(|j| f64::from(j) * TAU / 18.0)
+            .map(|a| (1.14 * cos(a), 0.52 * sin(a)))
+            .map(|(x, y)| {
+                (
+                    EARS.0 + x * cos(turn) - y * sin(turn),
+                    EARS.1 + x * sin(turn) + y * cos(turn),
+                )
+            })
+            .map(|(x, y)| (side * x, y))
+            .collect();
+    }
+    let horn = [
+        (1.0, -2.2),
+        (1.45, -2.85),
+        (1.55, -3.4),
+        (1.3, -4.15),
+        (1.95, -3.75),
+        (2.3, -3.0),
+        (2.15, -2.3),
+        (1.9, -1.95),
+    ];
+    horn.map(|(x, y)| (side * x, y)).to_vec()
+}
+
+/// Whether the wheat still stands at `q` (from the enemy's middle) though the ship has sat on it: her eyes, the patch
+/// round one of them, her nostrils and her mouth.
+fn stays_up(q: P) -> bool {
+    let mirrored = (q.0.abs(), q.1);
+    let patch = within(q, (2.05, -0.55), (0.95, 1.25), 0.15) && !within(q, EYES, (0.6, 0.68), 0.0);
+    let mouth = (q.1 - 3.32 - 0.1 * q.0 * q.0).abs() < 0.15 && q.0.abs() < 1.25;
+    within(mirrored, EYES, (0.4, 0.52), 0.0) || patch || within(mirrored, NOSTRILS, (0.29, 0.39), 0.0) || mouth
 }
 
 fn crop_circle(fx: &mut Fx, s: &Strike) {
@@ -1365,7 +1757,7 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
             at = along((square.0, square.1 - 1.1), square, sits);
         }
         lean *= 1.0 - again;
-        let home = 3.0;
+        let home = SHOWN;
         if n > home {
             at = darts(
                 s,
@@ -1386,17 +1778,15 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
         lean: lean + 0.02 * press,
         k: (out * (1.0 + 0.06 * press), out * (1.0 - 0.08 * press)),
         lamps: chase(n, 0.5),
-        legs: eo(s.on(-0.6, -0.45)) * (1.0 - eio(seg(n, 3.0, 3.3))),
+        legs: eo(s.on(-0.6, -0.45)) * (1.0 - eio(seg(n, SHOWN, SHOWN + 0.3))),
         ..Saucer::new(at)
     };
-    // the lamps: amber, on and off, as it backs up; dark once it stands; and twice all at once: locked
+    // the lamps: amber, on and off, as it backs up; all of them once it has it
     if s.b > -0.6 {
         let on = (n * 4.0).rem_euclid(1.0) < 0.5;
         ship.lamps = match n {
-            n if n < 1.35 => 0xff * u8::from(on),
-            n if n < 1.85 => 0,
-            n if n < 2.4 => 0xff * u8::from((n * 4.0).rem_euclid(1.0) > 0.35),
-            n if n < 2.95 => 0,
+            n if n < 1.1 => 0xff * u8::from(on),
+            n if n < SHOWN => 0xff,
             _ => chase(n, 0.5),
         };
     }
@@ -1404,10 +1794,10 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
     let ball = loose(s, c);
     let shines = eo(s.on(-2.2, -2.08)) * (1.0 - s.on(DRAGS.1 + 0.12, DRAGS.1 + 0.2));
     ship.hatch = eo(s.on(-2.26, -2.2)) * (1.0 - s.on(-0.9, -0.7));
-    // the enemy is the pen: out to the ring, all the way round, and home
-    let start = -PI / 2.0 + 0.6;
-    let far = RINGED * eio(s.on(DRAGS.0 - 0.15, DRAGS.0)) * (1.0 - eio(s.on(DRAGS.1, DRAGS.1 + 0.18)));
-    let pen = polar((0.0, 0.0), start + dragged(s) * s.dir(), far);
+    // the enemy is the pen: out to her outline, all the way round, and home
+    let far = eio(s.on(DRAGS.0 - 0.15, DRAGS.0)) * (1.0 - eio(s.on(DRAGS.1, DRAGS.1 + 0.18)));
+    let on_line = along_path(&face(s), dragged(s)).0;
+    let pen = (on_line.0 * far, on_line.1 * far);
     let foot = (c.0 + pen.0, c.1 + pen.1);
     if s.b < 0.0 {
         crop(fx, s);
@@ -1430,7 +1820,7 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
                 Pose {
                     off: pen,
                     lift: 0.35 * runs,
-                    roll: (dragged(s) * s.dir()).to_degrees() * 2.0 + 24.0 * dizzy * sin(n * TAU * 1.5),
+                    roll: 720.0 * dragged(s) * s.dir() + 24.0 * dizzy * sin(n * TAU * 1.5),
                     ..Pose::REST
                 },
             );
@@ -1446,7 +1836,7 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
         } else if stands(s, c) {
             // sat on: flat under the belly
             let under = |t: f64, to: f64| eo(seg(n, t, t + 0.06)) * (1.0 - eo(seg(n, to, to + 0.15)));
-            let flat = under(PARKS.0, 0.42).max(under(PARKS.1, 3.0));
+            let flat = under(PARKS.0, 0.42).max(under(PARKS.1, SHOWN));
             fx.pose(
                 ball,
                 Pose {
@@ -1458,11 +1848,12 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-    // the four small rounds: both mallets, tuck, tuck, tuck, tuck
+    // her ears and her horns: both mallets, tuck, tuck, tuck, tuck
     for (i, &t) in STAMPS.iter().enumerate() {
         let u = ei(s.on(t - 0.12, t)) * (1.0 - eo(s.on(t + 0.04, t + 0.2)));
         if u > 0.0 {
-            let q = small_round(c, i);
+            let q = tip(i);
+            let q = (c.0 + q.0, c.1 + q.1);
             let mut arm = Tool::new(Place::facing(
                 up((q.0, q.1 - 1.5 * (1.0 - u)), MID + 1.4 - u),
                 0.25 * s.dir(),
@@ -1474,7 +1865,7 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
     }
     dome(fx, s, &ship);
     ship.draw(fx);
-    if s.b > -0.3 && s.b < 3.0 {
+    if s.b > -0.3 && n < SHOWN {
         ship.sits(fx);
     }
     for t in [PARKS.0, PARKS.1] {
@@ -1491,11 +1882,6 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-}
-
-/// The middle of the `i`th small round.
-fn small_round(c: P, i: usize) -> P {
-    polar(c, PI / 4.0 + PI / 2.0 * i as f64, ROUNDS.0)
 }
 
 /// The cow is in the wheat too: she chews, and her head goes round after the enemy.
@@ -1522,15 +1908,70 @@ fn grazes(fx: &mut Fx, s: &Strike, c: P, foe: P) {
     let mut cow = Cow::new(up(at, LOW + 0.2));
     cow.k = (if foe.0 < at.0 { -k } else { k }, k);
     cow.mouth = u8::from((n * 4.0).rem_euclid(2.0) < 1.0);
-    cow.wide = n > 0.0 && n < 0.8;
-    cow.graze = eio(s.on(1.4, 1.7));
+    // she sees whom it is of; then she eats it
+    cow.wide = (n > 0.0 && n < 0.8) || (n > SHOWN + 0.2 && n < 2.7);
+    cow.graze = eio(s.on(2.7, 3.0));
     cow.draw(fx);
 }
 
-const EAR: Col = hex(0xe9b437);
-const STRAW: Col = hex(0xc48a24);
-const EARTH: Col = hex(0x8f5c18);
-const LAID: Col = hex(0xffeca6);
+/// The wheat is ripe: a gold field with pale ears, which shows in every light the room has; what is trodden into it is dark.
+const EAR: Col = hex(0xfff0b4);
+const STRAW: Col = hex(0xe6ae3a);
+const EARTH: Col = hex(0xb27a20);
+const LAID: Col = hex(0x52300f);
+
+/// The picture in the wheat, all lit up: a cow, `outline` and `tips` (ears and horns) round the enemy at `c`, `k` bright. She
+/// looks at whoever looks at her, and winks.
+fn shining(fx: &mut Fx, c: P, outline: &[P], tips: &[Vec<P>], n: f64, k: f64) {
+    let at = |q: P| (c.0 + q.0, c.1 + q.1);
+    let round = |q: P, rx: f64, ry: f64| -> Vec<P> {
+        (0..20)
+            .map(|i| f64::from(i) * TAU / 20.0)
+            .map(|a| at((q.0 + rx * cos(a), q.1 + ry * sin(a))))
+            .collect()
+    };
+    let mut t = Tool::new(Place::page(LOW - 0.35));
+    let mut lay = |pts: &[P], col: Col, a: f64| {
+        t.slab(pts, col).flat().glass(a * k);
+    };
+    for (i, tip) in tips.iter().enumerate() {
+        let tip: Vec<P> = tip.iter().map(|&q| at(q)).collect();
+        lay(&tip, if i < 2 { MINT } else { HORN }, 0.8);
+    }
+    lay(outline, WHITE, 0.62);
+    // a patch round one eye, her muzzle, and the eyes, one of which she shuts for a moment
+    lay(&round((2.0, -0.45), 0.66, 1.05), PATCH, 0.8);
+    lay(&round((0.0, 3.0), 1.85, 1.08), PINK, 0.9);
+    let wink = bump(seg(n, 2.3, 2.75)).min(0.92);
+    for side in [-1.0, 1.0] {
+        let shut = if side > 0.0 { wink } else { 0.0 };
+        let eye = (side * EYES.0, EYES.1);
+        lay(&round(eye, 0.62, 0.72 * (1.0 - shut)), WHITE, 1.0);
+        lay(
+            &round((eye.0 - 0.12 * side, eye.1 + 0.1), 0.32, 0.38 * (1.0 - shut)),
+            INK,
+            1.0,
+        );
+        lay(&round((side * NOSTRILS.0, NOSTRILS.1), 0.27, 0.36), ROSE, 1.0);
+    }
+    let smile: Vec<P> = (0..=20)
+        .map(|i| {
+            let x = if i <= 10 {
+                -1.2 + 0.24 * f64::from(i)
+            } else {
+                1.2 - 0.24 * f64::from(i - 10)
+            };
+            let low = if i <= 10 {
+                0.0
+            } else {
+                0.2 * (1.0 - (x / 1.2) * (x / 1.2))
+            };
+            at((x, 3.42 - 0.16 * x * x + low))
+        })
+        .collect();
+    lay(&smile, MOUTH, 1.0);
+    fx.tool(t);
+}
 
 /// The wheat: it comes up out of the page round the enemy's mat, is trodden flat where the enemy is dragged and where
 /// the mallets stamp, and once the ship is gone it is stubble, with the picture in it to the end.
@@ -1540,44 +1981,96 @@ fn crop(fx: &mut Fx, s: &Strike) {
     if up_now <= 0.0 || !fx.seen(c, FIELD + 1.0) {
         return;
     }
-    let cut = s.on(3.2, 4.4);
+    let cut = s.on(3.6, 4.4);
+    let n = clock(s);
     let r = FIELD * up_now;
-    let start = -PI / 2.0 + 0.6;
+    let line = face(s);
     let gone = dragged(s);
+    let at = |q: P| (c.0 + q.0, c.1 + q.1);
+    // how far from the enemy the ship has pressed it flat
+    let flat = 5.2 * eo(seg(n, PARKS.1, PARKS.1 + 0.3));
     let mut pen = fx.paper();
     pen.poly(&blob(c, r, 0.35, s.seed), EARTH, 0.9 - 0.5 * cut);
-    // (pale all through where it is trodden)
-    let bare = mix(LAID, STRAW, 0.45);
-    if gone > 0.0 {
-        let to = start + gone * s.dir();
-        pen.arc(c, RINGED, 2.0 * TRODDEN, start.min(to), start.max(to), bare, 1.0 - cut);
+    // (dark all through where it is trodden)
+    let bare = mix(LAID, STRAW, 0.08 * (1.0 - cut));
+    let trail = (gone * (line.len() - 1) as f64) as usize;
+    if flat <= 0.0 {
+        let trail: Vec<P> = line[..=trail].iter().map(|&q| at(q)).collect();
+        if trail.len() > 1 {
+            pen.stroke(&trail, 2.0 * TRODDEN, 2.0 * TRODDEN, bare, 1.0);
+        }
     }
-    for (i, &t) in STAMPS.iter().enumerate() {
+    let tips: Vec<Vec<P>> = (0..4).map(ear_or_horn).collect();
+    for (tip, &t) in tips.iter().zip(&STAMPS) {
         if s.b >= t {
-            pen.disc(small_round(c, i), ROUNDS.1, bare, 1.0 - cut);
+            let tip: Vec<P> = tip.iter().map(|&q| at(q)).collect();
+            pen.poly(&tip, bare, 1.0);
         }
     }
-    if cut > 0.0 {
-        // what stays of it: the bare picture
-        pen.ring(c, RINGED, 2.0 * TRODDEN, LAID, 0.6 * cut);
-        for i in 0..4 {
-            pen.disc(small_round(c, i), ROUNDS.1, LAID, 0.6 * cut);
-        }
-        if cut >= 1.0 {
-            return;
+    if flat > 0.0 {
+        let head: Vec<P> = (line.iter())
+            .map(|&q| {
+                let far = dist(q, (0.0, 0.0)).max(0.01);
+                at((q.0 * (flat / far).min(1.0), q.1 * (flat / far).min(1.0)))
+            })
+            .collect();
+        pen.poly(&head, bare, 1.0);
+        if flat > 4.0 {
+            // what stands: her patch, her eyes, her nostrils, her mouth
+            let dark = mix(STRAW, EAR, 0.25);
+            pen.oval(at((2.05, -0.55)), 0.95, 1.25, 0.15, dark, 1.0)
+                .oval(at(EYES), 0.6, 0.68, 0.0, bare, 1.0);
+            for side in [-1.0, 1.0] {
+                pen.oval(at((side * EYES.0, EYES.1)), 0.42, 0.54, 0.0, dark, 1.0).oval(
+                    at((side * NOSTRILS.0, NOSTRILS.1)),
+                    0.3,
+                    0.4,
+                    0.0,
+                    dark,
+                    1.0,
+                );
+            }
+            let smile: Vec<P> = (0..=10)
+                .map(|i| -1.25 + 0.25 * f64::from(i))
+                .map(|x| at((x, 3.32 + 0.1 * x * x)))
+                .collect();
+            pen.stroke(&smile, 0.32, 0.32, dark, 1.0);
+            let nose: Vec<P> = (0..=14)
+                .map(|i| PI + PI * f64::from(i) / 14.0)
+                .map(|a| at((1.85 * cos(a), 2.75 + 1.05 * sin(a))))
+                .collect();
+            pen.stroke(&nose, 0.2, 0.2, dark, 0.8);
         }
     }
+    // it shines as the ship lets go of it
+    let glows = seg(n, SHOWN, SHOWN + 0.2) * (1.0 - seg(n, 3.3, 3.9));
+    if glows > 0.0 {
+        let all: Vec<P> = line.iter().map(|&q| at(q)).collect();
+        let mut lamp = fx.light();
+        lamp.stroke(&all, 0.3, 0.3, MINT, 0.7 * glows);
+        for tip in &tips {
+            let round: Vec<P> = tip.iter().chain(tip.first()).map(|&q| at(q)).collect();
+            lamp.stroke(&round, 0.24, 0.24, MINT, 0.7 * glows);
+        }
+        shining(fx, c, &all, &tips, n, glows);
+    }
+    if cut >= 1.0 {
+        return;
+    }
+    let mut pen = fx.paper();
     // is a place trodden, and which way do the stalks lie there?
     let laid = |q: P| -> Option<f64> {
-        let (d, a) = (dist(q, c), angle(c, q));
-        if (d - RINGED).abs() < TRODDEN && ((a - start) * s.dir()).rem_euclid(TAU) < gone {
-            return Some(a + PI / 2.0);
+        let q = (q.0 - c.0, q.1 - c.1);
+        for (i, (tip, &t)) in tips.iter().zip(&STAMPS).enumerate() {
+            if s.b >= t && inside(q, tip) {
+                return Some(if i < 2 { 0.0 } else { PI / 2.0 });
+            }
         }
-        (0..4)
-            .filter(|&i| s.b >= STAMPS[i])
-            .map(|i| small_round(c, i))
-            .find(|&m| dist(q, m) < ROUNDS.1)
-            .map(|m| angle(m, q) + PI / 2.0)
+        if flat > 0.0 {
+            let there = dist(q, (0.0, 0.0)) < flat && inside(q, &line) && !stays_up(q);
+            return there.then(|| angle((0.0, 0.0), q) + PI / 2.0);
+        }
+        (gone > 0.0 && line[..=trail].iter().any(|&p| dist(p, q) < TRODDEN)).then_some(0.6)
     };
     // row by row, the far ones first: standing stalks with an ear, and flat ones
     let (dx, dy) = (0.30, 0.34);
@@ -1598,7 +2091,11 @@ fn crop(fx: &mut Fx, s: &Strike) {
             }
             let tone = rnd(s.seed, one + 13);
             if let Some(way) = laid(q) {
-                let col = if tone < 0.3 { mix(LAID, STRAW, 0.55) } else { LAID };
+                let col = if tone < 0.3 {
+                    mix(LAID, STRAW, 0.35)
+                } else {
+                    mix(LAID, STRAW, 0.12)
+                };
                 pen.line(polar(q, way, -0.24), polar(q, way, 0.24), 0.13, col, 1.0 - cut);
             } else {
                 let tall = 0.52 * lerp(up_now, 0.22, cut);
@@ -1734,8 +2231,127 @@ fn mothership(fx: &mut Fx, s: &Strike) {
             fx.tool(t);
         }
         slam(fx, s, foe.at, 2.7, s.since(lands), s.seed + 20 * i as u64);
+        if u > 0.0 {
+            let popped = s.blows.iter().any(|b| b.ball == foe.ball && b.popped && b.landed());
+            souvenir(fx, s, foe.at, i, lands, popped);
+        }
     }
     calf(fx, s, last.0);
+}
+
+/// What the ball that stood at `c` has brought back from up there, the `i`th of them: a piece of a cow. It has it on as it
+/// falls, and for the rest of the turn; where the ball bursts (`popped`), that is all that lies on its mat.
+fn souvenir(fx: &mut Fx, s: &Strike, c: P, i: usize, lands: f64, popped: bool) {
+    let u = s.on(lands - PLUNGE, lands);
+    let up_there = 1.0 - u * u;
+    let since = s.since(lands);
+    let lies = if popped { eo(seg(since, 0.0, 0.3)) } else { 0.0 };
+    let at = (c.0, c.1 - 3.4 * up_there + 0.35 * lies - 1.1 * bump(lies));
+    let turn = 240.0 / 360.0 * TAU * up_there * s.dir();
+    // it still swings from the fall
+    let swing = 0.5 * ring(since, 2.2, 1.1) + 0.1 * sin(s.t * 5.0);
+    let stand = |h: f64| Place::facing(up(at, MID + 9.0 * up_there + h), turn).scaled(1.0, 1.0 - 0.3 * lies);
+    match i % 3 {
+        0 => {
+            // her horns, and an ear to each side
+            let mut t = Tool::new(stand(0.25));
+            for x in [-1.0, 1.0] {
+                t.slab(
+                    &[
+                        (0.72 * x, 0.52),
+                        (1.3 * x, 0.72 + 0.3 * swing * x),
+                        (1.72 * x, 0.42 + 0.5 * swing * x),
+                        (1.34 * x, 0.2 + 0.4 * swing * x),
+                        (0.92 * x, 0.18),
+                    ],
+                    MILK,
+                );
+                t.slab(
+                    &[
+                        (0.98 * x, 0.46),
+                        (1.3 * x, 0.56 + 0.3 * swing * x),
+                        (1.5 * x, 0.42 + 0.45 * swing * x),
+                        (1.26 * x, 0.32 + 0.35 * swing * x),
+                    ],
+                    PINK,
+                )
+                .flat();
+                t.slab(
+                    &[
+                        (0.2 * x, 0.94),
+                        (0.3 * x, 1.3),
+                        (0.62 * x, 1.52),
+                        (0.72 * x, 1.98),
+                        (0.98 * x, 1.6),
+                        (0.92 * x, 1.12),
+                        (0.6 * x, 0.76),
+                    ],
+                    HORN,
+                );
+            }
+            t.oval((0.0, 0.95), 0.36, 0.2, PATCH);
+            fx.tool(t);
+        }
+        1 => {
+            // her bell on its red strap
+            let mut t = Tool::new(stand(0.25));
+            let strap: Vec<P> = (0..=8)
+                .map(|j| polar((0.0, 0.25), PI + 0.3 + (PI - 0.6) * f64::from(j) / 8.0, 1.04))
+                .collect();
+            t.taper(&strap, 0.17, 0.17, STRAP);
+            fx.tool(t);
+            let hang = stand(0.3);
+            let q = hang.point((0.0, -0.8));
+            let mut t = Tool::new(Place::facing(up(q, MID + 9.0 * up_there + 0.35), turn + 1.1 * swing));
+            t.dot((0.0, -0.98), 0.17, PATCH);
+            t.slab(
+                &[
+                    (-0.24, 0.05),
+                    (0.24, 0.05),
+                    (0.36, -0.5),
+                    (0.56, -0.92),
+                    (-0.56, -0.92),
+                    (-0.36, -0.5),
+                ],
+                BELL,
+            )
+            .metal();
+            t.rod((-0.16, 0.12), (0.16, 0.12), 0.1, STRAP);
+            fx.tool(t);
+        }
+        _ => {
+            // her tail, which goes on swishing
+            let swish = swing + 0.35 * sin(s.t * 7.0);
+            let place = stand(-0.2);
+            let line = [
+                (0.85, -0.3),
+                (1.35, -0.1),
+                (1.6, 0.5 + 0.3 * swish),
+                (1.95 + 0.2 * swish, 1.05 + 0.5 * swish),
+            ];
+            let line: Vec<(P, f64)> = smooth(&line, 4).iter().map(|&p| (place.point(p), 0.13)).collect();
+            fx.pipe(MID + 9.0 * up_there + 0.1, &line, MILK, 0.0);
+            let mut t = Tool::new(stand(0.2));
+            let end = (1.95 + 0.2 * swish, 1.05 + 0.5 * swish);
+            t.slab(
+                &[
+                    (end.0 - 0.2, end.1 - 0.1),
+                    (end.0 - 0.25, end.1 + 0.35),
+                    (end.0 + 0.1, end.1 + 0.85),
+                    (end.0 + 0.4, end.1 + 0.3),
+                    (end.0 + 0.2, end.1 - 0.1),
+                ],
+                PATCH,
+            );
+            // (and a patch of her hide)
+            t.slab(
+                &[(-0.75, 0.55), (-0.35, 0.86), (0.05, 0.7), (-0.05, 0.3), (-0.5, 0.15)],
+                PATCH,
+            )
+            .flat();
+            fx.tool(t);
+        }
+    }
 }
 
 /// Her calf stood in the middle of them all the time, grazing by the ball at `by`. It looks after the big one, it

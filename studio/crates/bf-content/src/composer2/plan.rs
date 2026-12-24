@@ -192,6 +192,23 @@ impl SongPlan {
         }
     }
 
+    /// Gives fighter `k` the tune in the bars `mine` and the other one everywhere else, in phrases of at most
+    /// `phrase_bars` bars. For a fighter that brings a tune of its own; without any bars nothing changes.
+    pub fn give(&mut self, k: usize, mine: &[usize], phrase_bars: usize) {
+        if mine.is_empty() {
+            return;
+        }
+        let mut phrases: Vec<Phrase> = Vec::new();
+        for bar in self.fight_bar..=self.end_bar {
+            let tune = if mine.contains(&bar) { k } else { 1 - k };
+            match phrases.last_mut() {
+                Some(p) if p.tune == tune && p.bars < phrase_bars.max(1) => p.bars += 1,
+                _ => phrases.push(Phrase { bar, bars: 1, tune }),
+            }
+        }
+        self.phrases = phrases;
+    }
+
     /// The ramp at sixteenth `s16` of the song: 0 at FIGHT!, 1 at the K.O. (a Bar Fight's: its turn's).
     pub fn ramp(&self, s16: f64) -> f64 {
         if !self.turn_ramps.is_empty() {
@@ -296,6 +313,29 @@ mod tests {
                 bars: 1,
                 tune: 0
             })
+        );
+    }
+
+    #[test]
+    fn a_fighter_that_brings_its_own_tune_has_it_in_its_own_bars() {
+        let (grid, h) = harmony("D", "minor", &["Dm", "Gm", "A7", "Dm"]);
+        let mut p = SongPlan::new(&map(&grid, 13), &h, &GENERAL, 1, false);
+        let as_it_was = p.clone();
+        p.give(0, &[], 2);
+        assert_eq!(p, as_it_was);
+        p.give(0, &[2, 3, 4, 9], 2);
+        let turns: Vec<(usize, usize, usize)> = p.phrases.iter().map(|x| (x.bar, x.bars, x.tune)).collect();
+        assert_eq!(
+            turns,
+            [
+                (2, 2, 0),
+                (4, 1, 0),
+                (5, 2, 1),
+                (7, 2, 1),
+                (9, 1, 0),
+                (10, 2, 1),
+                (12, 2, 1)
+            ]
         );
     }
 

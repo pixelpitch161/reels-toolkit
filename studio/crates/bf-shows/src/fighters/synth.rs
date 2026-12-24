@@ -3,7 +3,10 @@
 //! arrow everybody knows, which never turns, whichever way it goes. Each attack is a thing everybody has done with it.
 //!
 //! - Ordinary, Drag and drop (straight, chain): the pointer comes over, clicks on the ball, picks it up, hits its
-//!   friends with it, and puts it back on its mat.
+//!   friends with it, and puts it back on its mat. The second time the machine hangs: the coloured ball that it spins
+//!   then grows as big as a beach ball and bounces from head to head; the enemies like it, and play on, till the
+//!   pointer pricks it. The third time it throws the mouse itself, by its cable, click, click, click; and then that
+//!   has ears.
 //! - LV2, RESIZE (2 shots): the ball gets the eight little handles of a picture; one pull and it is WIDE, one more and it
 //!   is TALL; then it wobbles like jelly, and the pointer tries how it looks small.
 //! - LV3, SCREENSAVER (3 shots): the pointer draws a frame round the ball, which becomes a television. The ball bounces
@@ -14,16 +17,16 @@
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
-    sin,
+    sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, Pen, Place, Pose, Show, Strike, Tool, WHITE, hex, mix, thud,
-    up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Pen, Place, Pose, Show, Strike, Tool, WHITE, hex, mix,
+    thud, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(drag).hit(CLICKED),
+    ordinary: Act::new(ordinary).hit(CLICKED),
     lv2: Act::new(resize).marks(crop).hit(Hit { star: 0.0, ..CLICKED }),
     lv3: Act::new(screensaver).marks(burnt_in).hit(Hit::NONE),
     low: Act::new(lost).marks(pressed).hit(Hit { star: 0.0, ..CLICKED }),
@@ -46,6 +49,8 @@ const NIGHT: Col = hex(0x140f24);
 const ARROW: Col = hex(0xfbfdff);
 const ARROW_LO: Col = hex(0xb4d3ec);
 const CLICKED: Hit = Hit::FULL.in_col(CYAN);
+/// The shell of its mouse.
+const SHELL: Col = hex(0xf6f9fd);
 
 // ---- the pointer
 
@@ -180,6 +185,60 @@ fn own(b: &&Blow) -> bool {
 
 /// How high the pointer goes over the balls.
 const OVER: f64 = MID + 1.4;
+/// How long its left edge is in the ordinary attack.
+const LARGE: f64 = 2.6;
+
+/// The ordinary attack: the pointer, the ball that a machine spins when it hangs, and the mouse itself, by turns.
+fn ordinary(fx: &mut Fx, s: &Strike) {
+    match s.nth % 3 {
+        0 => drag(fx, s),
+        1 => hangs(fx, s),
+        _ => tail(fx, s),
+    }
+}
+
+/// One hit of the chain: its beat, the middle of the ball it strikes, and its blow, if there is one.
+struct Stop<'a> {
+    b: f64,
+    c: P,
+    blow: Option<&'a Blow>,
+}
+
+impl Stop<'_> {
+    /// Whether the ball stands there after it.
+    fn stands(&self) -> bool {
+        self.blow.is_some_and(|b| !b.popped)
+    }
+}
+
+/// The hits of the chain, one after the other.
+fn stops_of(s: &Strike) -> Vec<Stop<'_>> {
+    let mut all: Vec<Stop> = (s.shots.iter())
+        .map(|shot| {
+            let b = s.b - shot.age / s.beat;
+            let (touch, way) = shot.at(1.0);
+            let blow = s
+                .blows
+                .iter()
+                .find(|q| own(q) && (q.slot as f64 / 2.0 - b).abs() < 0.1 && dist(q.at, touch) < 2.6);
+            let deep = if shot.on == On::Page { 0.0 } else { 1.0 };
+            Stop {
+                b,
+                c: blow.map_or(polar(touch, way, deep), |q| q.at),
+                blow,
+            }
+        })
+        .collect();
+    all.sort_by(|p, q| p.b.total_cmp(&q.b));
+    all
+}
+
+/// From where the ball at `c` is struck, so that what strikes it lies over nobody: from the shooter's side, a little from
+/// above, or from below where the page's upper edge is near and the bars are.
+fn open_side(s: &Strike, c: P) -> f64 {
+    let tilt = if c.1 < 0.42 * s.page.1 { -0.42 } else { 0.42 };
+    if s.dir() > 0.0 { PI + tilt } else { -tilt }
+}
 
 fn drag(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -262,7 +321,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
         let p = along(from, c, u);
         (p.0, p.1 - 0.5 * hop)
     };
-    let kind = s.seed % 3;
+    let kind = s.nth / 3 % 3;
     // what is put down askew is put right: a finicky machine
     let (nudges, askew) = ([back + 0.75, back + 1.25], kind == 0);
     let crooked = |b: f64| -> (P, f64) {
@@ -384,7 +443,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
     }
     // the clicks: on the hit, on what a popped one leaves to it, as it lets go, and as it puts right
     let at = tip(s.b);
-    let k = SMALL * pop(s.on(-4.0, -3.72)) * (1.0 - eio(gone));
+    let k = LARGE * pop(s.on(-4.0, -3.72)) * (1.0 - eio(gone));
     let mut down = 0.0f64;
     let mut clicks = vec![(-2.5, tip(-2.5)), (-2.25, tip(-2.25)), (0.0, tip(0.0))];
     if held {
@@ -398,7 +457,7 @@ fn drag(fx: &mut Fx, s: &Strike) {
     }
     for &(b, p) in &clicks {
         let age = s.since(b);
-        click(fx, p, OVER, SMALL, age, CYAN);
+        click(fx, p, OVER, LARGE, age, CYAN);
         down = down.max(fade(age, 0.17));
     }
     if held {
@@ -420,6 +479,462 @@ fn drag(fx: &mut Fx, s: &Strike) {
     let step = 0.045 / s.beat;
     trails(fx, me, &[tip(s.b - step), tip(s.b - 2.0 * step)]);
     pointer(fx, me);
+}
+
+// ---- The machine hangs: the ball it spins then, as big as a beach ball
+
+/// The gores of a beach ball.
+const GORES: [Col; 6] = [hex(0xff3d46), WHITE, hex(0xffc928), WHITE, hex(0x2f8dff), WHITE];
+/// How big it is.
+const BEACH: f64 = 1.6;
+
+/// The beach ball round `at`, `turned` by now, pressed along `way` by `flat`.
+fn beach_ball(fx: &mut Fx, at: P3, r: f64, turned: f64, way: f64, flat: f64) {
+    if r < 0.08 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    let (c, n) = (cos(way), sin(way));
+    let pt = |p: P| -> P {
+        let (on, across) = (
+            (p.0 * c + p.1 * n) * (1.0 - flat),
+            (p.1 * c - p.0 * n) * (1.0 + 0.6 * flat),
+        );
+        (on * c - across * n, -(on * n + across * c))
+    };
+    let pole = polar((0.0, 0.0), turned + 0.9, 0.3 * r);
+    for (j, &col) in GORES.iter().enumerate() {
+        let from = turned + j as f64 * TAU / 6.0;
+        let mut gore = vec![pt(pole)];
+        gore.extend((0..=6).map(|i| pt(polar((0.0, 0.0), from + f64::from(i) * TAU / 36.0, r))));
+        t.slab(&gore, col).flat();
+    }
+    let cap: Vec<P> = (0..14)
+        .map(|i| pt(polar(pole, f64::from(i) * TAU / 14.0, 0.2 * r)))
+        .collect();
+    t.slab(&cap, hex(0xffe9b0)).flat();
+    // its side away from the lamp, and the window in it
+    let round = |from: f64, to: f64, k: f64| -> Vec<P> {
+        (0..=14)
+            .map(|i| pt(polar((0.0, 0.0), lerp(from, to, f64::from(i) / 14.0), k * r)))
+            .collect()
+    };
+    let mut shade = round(-0.35, 2.1, 0.99);
+    shade.extend((0..=14).rev().map(|i| {
+        let u = f64::from(i) / 14.0;
+        pt(polar((0.0, 0.0), lerp(-0.35, 2.1, u), (0.99 - 0.3 * bump(u)) * r))
+    }));
+    t.slab(&shade, hex(0x3a2a6a)).flat().glass(0.32);
+    let shine: Vec<P> = (0..12)
+        .map(|i| {
+            let a = f64::from(i) * TAU / 12.0;
+            pt((-0.42 * r + 0.24 * r * cos(a), -0.5 * r + 0.14 * r * sin(a)))
+        })
+        .collect();
+    t.slab(&shine, WHITE).flat().glass(0.85);
+    fx.tool(t);
+}
+
+fn hangs(fx: &mut Fx, s: &Strike) {
+    /// The beat it is pricked on.
+    const PRICK: f64 = 3.0;
+    let stops = stops_of(s);
+    let (Some(shot), Some(last)) = (s.shots.first(), stops.last()) else {
+        return;
+    };
+    let dir = s.dir();
+    // where the beach ball is as it touches the ball at `c`
+    let on = |c: P| polar(c, open_side(s, c), 0.86 + BEACH);
+    // from hit to hit, and then on, for those who still stand have found that it is fun
+    let mut way: Vec<(f64, P, f64, Option<usize>)> = (stops.iter())
+        .map(|p| {
+            let ball = p.blow.filter(|_| p.stands()).map(|b| b.ball);
+            (p.b, on(p.c), open_side(s, p.c), ball)
+        })
+        .collect();
+    let hits = way.len();
+    let fans: Vec<(P, f64, usize)> = way.iter().filter_map(|&(_, p, a, ball)| Some((p, a, ball?))).collect();
+    let mut b = last.b;
+    let mut i = fans.len();
+    let mut back = true;
+    while !fans.is_empty() && b + 0.5 < PRICK - 0.1 {
+        b += 0.5;
+        if fans.len() == 1 {
+            i = 0;
+        } else {
+            i = if i == fans.len() {
+                fans.len() - 2
+            } else if back && i > 0 {
+                i - 1
+            } else {
+                back = false;
+                i + 1
+            };
+            if i + 1 == fans.len() {
+                back = true;
+            }
+        }
+        way.push((b, fans[i].0, fans[i].1, Some(fans[i].2)));
+    }
+    let end = way[way.len() - 1];
+    let q = (end.1.0 - 1.5 * dir, end.1.1 + 0.7);
+    way.push((PRICK, q, end.2, None));
+    // where it is at the beat `b`, how high, how far it has turned
+    let start = polar(s.me, s.way, 2.75);
+    let off_at = s.b - shot.gone / s.beat;
+    let at = |b: f64| -> (P, f64) {
+        if b < off_at {
+            return (start, MID + 1.0);
+        }
+        if b < way[0].0 {
+            let u = seg(b, off_at, way[0].0);
+            let p = along(
+                along(start, shot.at(u).0, seg(u, 0.0, 0.3)),
+                way[0].1,
+                ei(seg(u, 0.45, 1.0)),
+            );
+            return (p, MID + 1.0 + 3.6 * bump(u));
+        }
+        for w in way.windows(2) {
+            if b < w[1].0 {
+                let u = seg(b, w[0].0, w[1].0);
+                let same = dist(w[0].1, w[1].1) < 0.5;
+                let bow = if same { 2.2 } else { 1.7 };
+                let mid = along(w[0].1, w[1].1, 0.5);
+                let line = curve(w[0].1, (mid.0 - 2.0 * bow * dir, mid.1 - 0.6), w[1].1, 14);
+                let j = ((u * 14.0) as usize).min(13);
+                return (
+                    along(line[j], line[j + 1], u * 14.0 - j as f64),
+                    MID + 1.0 + 2.4 * bump(u),
+                );
+            }
+        }
+        (q, MID + 1.0)
+    };
+    // the wind-up: the pointer clicks, and there it is, and grows with every click
+    const CLICKS: [f64; 3] = [-3.7, -3.0, -2.5];
+    let grown: f64 = [0.42, 0.33, 0.25]
+        .iter()
+        .zip(CLICKS)
+        .map(|(k, c)| k * pop(seg(s.since(c), 0.0, 0.2)))
+        .sum();
+    if s.b < PRICK && s.b > CLICKS[0] {
+        let (p, h) = at(s.b);
+        let turned = dir * (5.5 * s.b + 0.5 * TAU * s.on(-2.0, 0.0));
+        let (press, flat) = way
+            .iter()
+            .map(|w| (fade(s.since(w.0), 0.16), w.2))
+            .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+        if s.b > off_at && s.b < 0.0 {
+            let v = angle(at(s.b - 0.1).0, p);
+            fx.streaks(up(p, h - 0.2), v, 4.4, 1.9, WHITE, 0.8);
+        }
+        beach_ball(fx, up(p, h), BEACH * grown, turned, flat, 0.3 * press);
+    }
+    // whom it struck has got the idea: a hop toward it on each of its beats
+    for (i, &(b, p, open, ball)) in way.iter().enumerate().skip(hits) {
+        let Some(ball) = ball else { continue };
+        let u = seg(s.b, b - 0.22, b + 0.3);
+        if u > 0.0 && u < 1.0 {
+            let to = 0.5 * bump(u);
+            fx.pose(
+                ball,
+                Pose {
+                    off: polar((0.0, 0.0), open, to),
+                    lift: 1.1 * bump(u),
+                    squash: -0.22 * fade(s.since(b), 0.14),
+                    way: open,
+                    roll: 26.0 * bump(u) * if i % 2 == 0 { 1.0 } else { -1.0 },
+                    ..Pose::REST
+                },
+            );
+            fx.star(
+                up(polar(p, open + PI, BEACH), MID + 0.4),
+                0.9,
+                WHITE,
+                s.since(b),
+                s.seed + i as u64,
+            );
+        }
+    }
+    // the pointer: out of its ball, three clicks, a push; and at the end it comes over and pricks it
+    let button = (start.0 - 0.35 * dir, start.1 + 0.55);
+    let rest = (s.me.0 + 1.0, s.me.1 + 1.0);
+    let prick = polar(q, 0.5 * PI + 0.5 * dir, 0.93 * BEACH);
+    let tip = |b: f64| -> P {
+        if b < off_at + 0.4 {
+            let p = along(s.me, button, eo(seg(b, -4.0, -3.75)));
+            let push = bump(seg(b, off_at - 0.12, off_at + 0.3));
+            let p = along(p, rest, eio(seg(b, off_at + 0.1, off_at + 0.4)));
+            return polar(p, s.way, 1.1 * push);
+        }
+        let from = (q.0 - 6.5 * dir, q.1 + 4.6);
+        let p = along(rest, from, eio(seg(b, off_at + 0.4, off_at + 1.4)));
+        // (near by it stops for a moment, and thinks about it)
+        let near = (prick.0 - 1.0 * dir, prick.1 + 1.7);
+        let p = along(p, near, eio(seg(b, 1.9, 2.55)));
+        let p = along(p, prick, ei(seg(b, 2.8, PRICK)));
+        (p.0, p.1 + 0.35 * bump(seg(b, PRICK, PRICK + 0.3)))
+    };
+    let gone = eio(seg(s.b, 3.55, 3.9));
+    let mut down = 0.0f64;
+    for c in CLICKS {
+        click(fx, tip(c), OVER, LARGE, s.since(c), CYAN);
+        down = down.max(fade(s.since(c), 0.17));
+    }
+    let me = Pointer {
+        tip: tip(s.b),
+        h: OVER + 0.4,
+        k: LARGE * pop(s.on(-4.0, -3.75)) * (1.0 - gone),
+        down,
+    };
+    let step = 0.045 / s.beat;
+    trails(fx, me, &[tip(s.b - step), tip(s.b - 2.0 * step)]);
+    pointer(fx, me);
+    if s.b < off_at + 0.4 {
+        let jump = CLICKS.iter().map(|&c| fade(s.since(c), 0.2)).fold(0.0, f64::max);
+        fx.pose(
+            s.who,
+            Pose {
+                squash: -0.14 * jump,
+                ..Pose::REST
+            },
+        );
+    }
+    // bang: nothing left but rags; and everybody has jumped
+    let burst = s.since(PRICK);
+    if burst >= 0.0 {
+        fx.star(up(q, MID + 0.8), 2.3, WHITE, burst, s.seed + 40);
+        for (i, col) in [GORES[0], GORES[2], GORES[4], WHITE].into_iter().enumerate() {
+            fx.scraps(up(q, MID + 1.2), burst, 0.85, 7, 7.5, col, s.seed + 50 + i as u64);
+        }
+        for &(_, _, ball) in &fans {
+            let u = seg(burst, 0.02, 0.3);
+            fx.pose(
+                ball,
+                Pose {
+                    lift: 1.6 * bump(u),
+                    squash: 0.16 * bump(u) - 0.2 * fade(burst - 0.3, 0.15),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+}
+
+// ---- The mouse itself, thrown by its cable
+
+/// The mouse of a computer seen from above, the middle of its nose at `at`, pointing at `way`: its two buttons down by
+/// `down`, `ears` out of its head (0 to 1), its eyes looking to `look`.
+fn mouse(fx: &mut Fx, at: P3, way: f64, k: f64, down: f64, ears: f64, look: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    if ears > 0.02 {
+        for d in [-1.0, 1.0] {
+            let c = (-1.0 - 0.1 * ears, d * (0.6 + 0.62 * ears));
+            t.dot(c, 0.62 * ears * k, SHELL)
+                .dot(c, 0.38 * ears * k, hex(0xff9ccb))
+                .flat();
+        }
+    }
+    let half = [
+        (0.0, 0.0),
+        (-0.04, 0.5),
+        (-0.4, 0.84),
+        (-1.2, 0.98),
+        (-2.1, 0.94),
+        (-2.75, 0.62),
+        (-2.95, 0.0),
+    ];
+    let mut body: Vec<P> = half.to_vec();
+    body.extend(half.iter().rev().skip(1).map(|p| (p.0, -p.1)));
+    t.slab(&smooth(&body, 4), SHELL);
+    // its two buttons, the seam between them and across it, the wheel in its pink light
+    for d in [-1.0, 1.0] {
+        let button = [
+            (-0.1, 0.1 * d),
+            (-0.12, 0.44 * d),
+            (-0.44, 0.74 * d),
+            (-1.18, 0.86 * d),
+            (-1.22, 0.1 * d),
+        ];
+        t.slab(&button, mix(hex(0xd8e6f6), CYAN, 0.9 * down)).flat();
+    }
+    let seam = hex(0x5b6b86);
+    t.taper(&[(-1.28, -0.94), (-1.34, 0.0), (-1.28, 0.94)], 0.06 * k, 0.06 * k, seam)
+        .flat()
+        .rod((-0.06, 0.0), (-1.3, 0.0), 0.05 * k, seam)
+        .flat()
+        .rod((-0.42, 0.0), (-0.88, 0.0), 0.2 * k, PINK)
+        .flat()
+        .rod((-0.48, 0.0), (-0.82, 0.0), 0.12 * k, INK)
+        .flat();
+    t.oval((-2.1, 0.0), 0.26, 0.26, CYAN).flat();
+    if ears > 0.5 {
+        for d in [-1.0, 1.0] {
+            // whiskers, and two eyes wide open
+            for i in [-1.0, 0.0, 1.0] {
+                t.rod((-0.1, 0.36 * d), (0.22 + 0.16 * i, (1.0 - 0.1 * i) * d), 0.035 * k, INK)
+                    .flat();
+            }
+            t.dot((-0.62, 0.46 * d), 0.27 * k, INK)
+                .flat()
+                .dot((-0.62, 0.46 * d), 0.22 * k, WHITE)
+                .flat()
+                .dot((-0.55, 0.46 * d + 0.09 * look), 0.12 * k, INK)
+                .flat();
+        }
+        t.dot((0.02, 0.0), 0.16 * k, hex(0xff7fb0)).flat();
+    }
+    fx.tool(t);
+}
+
+/// How long it is.
+const MOUSE: f64 = 2.95;
+
+fn tail(fx: &mut Fx, s: &Strike) {
+    let stops = stops_of(s);
+    let (Some(shot), Some(last)) = (s.shots.first(), stops.last()) else {
+        return;
+    };
+    let dir = s.dir();
+    let off_at = s.b - shot.gone / s.beat;
+    let nose = |c: P| polar(c, open_side(s, c), 0.98);
+    let into = |c: P| open_side(s, c) + PI;
+    // it lands beside the last one, and is pulled home by its tail
+    let open = open_side(s, last.c);
+    let home = into(last.c);
+    let lies = polar(polar(nose(last.c), open, 1.1), open - 0.5 * PI * dir, 0.9);
+    let (down_at, tug) = (last.b + 0.45, 2.6);
+    // where its nose is at the beat `b`, and which way it looks
+    let at = |b: f64| -> (P, f64, f64) {
+        if b < off_at {
+            // round and round its own ball, wider with every turn
+            let u = seg(b, -4.0, off_at);
+            let a = s.way - dir * 0.5 * PI + dir * TAU * 2.5 * (u * u * 0.55 + 0.45 * u - 1.0);
+            let r = lerp(0.6, 2.7, eo(seg(b, -4.0, -3.2))) + 0.5 * u;
+            let p = polar(s.me, a, r);
+            return (
+                polar(p, a + 0.5 * PI * dir, 0.5 * MOUSE),
+                a + 0.5 * PI * dir - 0.25 * dir,
+                MID + 1.2,
+            );
+        }
+        if b < stops[0].b {
+            let u = seg(b, off_at, stops[0].b);
+            let a0 = s.way - 0.25 * dir;
+            let from = polar(polar(s.me, s.way - dir * 0.5 * PI, 3.2), s.way, 0.5 * MOUSE);
+            let to = nose(stops[0].c);
+            let line = curve(from, off(from, s.way, 0.4 * dist(from, to), 0.0), to, 16);
+            let v = lerp(u, ei(u), 0.5) * 16.0;
+            let j = (v as usize).min(15);
+            let p = along(line[j], line[j + 1], v - j as f64);
+            let a = turn(a0, into(stops[0].c), eio(seg(u, 0.3, 1.0)));
+            return (p, a, MID + 1.2 + 1.6 * bump(u));
+        }
+        for w in stops.windows(2) {
+            if b < w[1].b {
+                let u = seg(b, w[0].b, w[1].b);
+                let (p, q) = (nose(w[0].c), nose(w[1].c));
+                let mid = along(p, q, 0.5);
+                let line = curve(p, (mid.0 - 4.4 * dir, mid.1), q, 16);
+                let v = lerp(u, ei(u), 0.35) * 16.0;
+                let j = (v as usize).min(15);
+                let wag = 0.9 * bump(u) * if q.1 > p.1 { dir } else { -dir };
+                let a = turn(into(w[0].c), into(w[1].c), eio(u)) + wag;
+                return (along(line[j], line[j + 1], v - j as f64), a, MID + 1.2 + 1.2 * bump(u));
+            }
+        }
+        let u = seg(b, last.b, down_at);
+        let p = along(nose(last.c), lies, eo(u));
+        let far = ei(seg(b, tug, 3.35));
+        let to = along(p, polar(s.me, home, 1.0), far);
+        (
+            to,
+            home + 0.5 * dir * eo(u),
+            lerp(MID + 1.2, 1.0, u) + 2.6 * bump(u) + 1.2 * bump(seg(b, tug, 3.35)),
+        )
+    };
+    let shown = pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.3, 3.5)));
+    let (p, a, h) = at(s.b);
+    let ears = pop(s.on(1.75, 1.95));
+    // it looks about: at the ball, at us, and then it is pulled
+    let look = sin(TAU * 0.9 * (s.b - 1.9));
+    let sniff = 0.1 * bump((2.0 * s.b).fract()) * f64::from(s.b > 2.0 && s.b < tug);
+    let shake = 0.05 * sin(s.t * 70.0) * s.on(2.35, tug) * (1.0 - s.on(tug, tug + 0.1));
+    let turned = a + 0.22 * look * s.on(1.95, 2.1) * (1.0 - s.on(tug - 0.1, tug)) + shake;
+    let nose_at = polar(p, a, sniff);
+    // the cable: from its ball to its tail, slack, and then as tight as a string
+    let end = polar(nose_at, turned + PI, MOUSE * 0.98 * shown);
+    let tight = if s.b < off_at { 0.75 } else { s.on(2.35, tug) }.max(if s.b < last.b { 0.7 } else { 0.0 });
+    let from = polar(s.me, angle(s.me, end), 0.7);
+    let long = dist(from, end);
+    let mid = along(from, end, 0.55);
+    let sag = 0.24 * long * (1.0 - tight);
+    let line: Vec<(P, f64)> = curve(from, (mid.0, mid.1 + 2.0 * sag), end, 16)
+        .into_iter()
+        .map(|p| (p, 0.17))
+        .collect();
+    if shown > 0.05 {
+        fx.pipe(MID + 0.5, &line, hex(0xeaf2fb), 0.3);
+    }
+    if s.b < off_at && s.b > -3.6 {
+        // the wind it makes
+        let (r, n) = (dist(s.me, p), angle(s.me, p));
+        fx.blade(
+            up(s.me, MID + 0.6),
+            r,
+            n - 1.9 * dir,
+            n - 0.7 * dir,
+            0.5,
+            WHITE,
+            0.75 * s.on(-3.6, -3.0),
+        );
+    } else if s.b < 0.0 {
+        fx.streaks(up(polar(p, a + PI, MOUSE), h - 0.3), a, 3.4, 1.1, WHITE, 0.9);
+    }
+    let press = stops.iter().map(|q| fade(s.since(q.b), 0.24)).fold(0.0, f64::max);
+    for q in &stops {
+        click(fx, nose(q.c), h + 0.2, 2.6, s.since(q.b), CYAN);
+    }
+    mouse(fx, up(nose_at, h), turned, shown, press, ears, look);
+    fx.dust(
+        polar(lies, home + PI, 1.4),
+        1.6,
+        seg(s.since(down_at), 0.0, 0.5),
+        s.seed + 9,
+    );
+    // it swings it, and is swung by it; its mouse has ears, and everybody jumps
+    if s.b < off_at + 0.5 {
+        let pull = s.on(-3.8, -3.2) * (1.0 - s.on(off_at, off_at + 0.4));
+        fx.pose(
+            s.who,
+            Pose {
+                off: polar((0.0, 0.0), angle(s.me, p), 0.28 * pull),
+                ..Pose::REST
+            },
+        );
+    }
+    let scared = s.since(1.85);
+    if scared >= 0.0 {
+        for (i, q) in stops.iter().enumerate().filter(|(_, q)| q.stands()) {
+            let u = seg(scared, 0.03 * i as f64, 0.03 * i as f64 + 0.34);
+            let shiver = 0.05 * sin(s.t * 60.0 + i as f64) * s.on(2.1, 2.2) * (1.0 - s.on(tug, tug + 0.3));
+            fx.pose(
+                q.blow.map_or(s.who, |b| b.ball),
+                Pose {
+                    off: (0.35 * dir * eo(u) * (1.0 - s.on(3.0, 3.5)) + shiver, 0.0),
+                    lift: 1.9 * bump(u),
+                    squash: 0.14 * bump(u) - 0.18 * fade(scared - 0.34, 0.16),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
 }
 
 // ---- RESIZE: wide, tall, and how does it look small?
@@ -510,6 +1025,22 @@ fn resize(fx: &mut Fx, s: &Strike) {
     let now = pulled(s.b);
     let half = now.half();
     let mid = (c.0 + now.off.0, c.1 + now.off.1);
+    // the pointer always lies down and to the right of its tip: whether it is over another ball there
+    let others: Vec<P> = (s.foes.iter().chain(&s.mates))
+        .filter(|m| first.is_none_or(|f| f.ball != m.ball))
+        .map(|m| m.at)
+        .collect();
+    let in_way = |tip: P| {
+        let on = |x: f64, y: f64| (tip.0 + SMALL * x, tip.1 + SMALL * y);
+        let body = [on(0.15, 0.3), on(0.3, 0.65), on(0.45, 0.95)];
+        others.iter().any(|&o| body.iter().any(|&p| dist(p, o) < 1.9))
+    };
+    // so it takes the handle to the left of that one, to pull it tall and to make it small, where a neighbour stands
+    let tall = pulled(1.2).half().1;
+    let low = |x: f64| (c.0 + x, c.1 + 2.0 * tall - 0.84);
+    let left = in_way(low(0.0)) && !in_way(low(-0.9));
+    let aside = in_way((c.0 + 2.6, c.1 + 1.9)) || in_way((c.0 + 0.6, c.1 + 0.6));
+    let (pulls, takes) = (if left { -1.0 } else { 0.0 }, if aside { -1.0 } else { 1.0 });
     let there = !burst(first) && !burst(second) && first.is_some();
     // the box round it, its handles; round what has popped it closes and is gone
     let shut = first.filter(|f| f.popped).map_or(0.0, |f| seg(f.age, 0.0, 0.2))
@@ -538,7 +1069,9 @@ fn resize(fx: &mut Fx, s: &Strike) {
         for (x, y) in [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)] {
             let at = (mid.0 + f64::from(x) * r.0 * k, mid.1 + f64::from(y) * r.1 * k);
             // (the one that is held is lit)
-            let held = (x, y) == (1, 0) && (-1.0..0.9).contains(&s.b) || (x, y) == (0, 1) && (0.8..1.5).contains(&s.b);
+            let held = (x, y) == (1, 0) && (-1.0..0.9).contains(&s.b)
+                || (f64::from(x), y) == (pulls, 1) && (0.8..1.5).contains(&s.b)
+                || (f64::from(x), y) == (takes, 1) && (2.72..3.5).contains(&s.b);
             let q = if held { 0.25 } else { 0.18 } * now.size.clamp(0.55, 1.0);
             let mut t = Tool::new(Place::facing(up(at, MID + 0.7), 0.0));
             t.bar(-q, -q, q, q, if held { PINK } else { WHITE }).flat();
@@ -586,13 +1119,13 @@ fn resize(fx: &mut Fx, s: &Strike) {
             return along(handle(0.2, 1.0, 0.0), at, eio(seg(b, 0.25, 0.95)));
         }
         if b < 1.5 {
-            let (one, two) = (handle(b.min(0.6), 1.0, 0.0), handle(b, 0.0, 1.0));
+            let (one, two) = (handle(b.min(0.6), 1.0, 0.0), handle(b, pulls, 1.0));
             return along(one, two, eio(seg(b, 0.42, 0.85)));
         }
         // it lets go, steps back, looks; and takes a corner
-        let step = (c.0 + 2.6, c.1 + 1.9);
-        let p = along(handle(1.5, 0.0, 1.0), step, eio(seg(b, 1.55, 2.0)));
-        let corner = handle(b, 1.0, 1.0);
+        let step = (c.0 + if aside { -3.4 } else { 2.6 }, c.1 + 1.9);
+        let p = along(handle(1.5, pulls, 1.0), step, eio(seg(b, 1.55, 2.0)));
+        let corner = handle(b, takes, 1.0);
         let on = eio(seg(b, 2.35, 2.7)) - eio(seg(b, 3.6, 3.9));
         along(p, corner, on)
     };

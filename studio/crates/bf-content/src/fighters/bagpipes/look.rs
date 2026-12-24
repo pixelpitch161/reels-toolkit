@@ -263,6 +263,10 @@ impl Look for BagpipesLook {
         if kk != self.k || phase != Phase::Fight {
             return;
         }
+        if st.scale < 0.05 {
+            // (the second form's ACCORDION has folded it, and draws it itself)
+            return;
+        }
         if p.bold {
             return self.bold_state(p, st, t);
         }

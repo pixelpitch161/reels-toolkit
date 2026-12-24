@@ -41,7 +41,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's); the fight file saved beside the video names it.
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Render this recording instead of fighting the seed.
+    /// Render this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
     /// The arrangement to play: classic or composed (default: the fight file's); the saved fight file names it.

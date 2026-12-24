@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{Picture, SHARP};
+use super::{Picture, PictureCtx, SHARP, entrance, remaster};
 use crate::camera::{Cam, V3};
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -191,6 +191,28 @@ enum Item {
     Look(usize, Payload),
 }
 
+/// What `draw` changes on the frame, each time so many pixels lower than it puts it, instead of there
+/// ([`crate::look::Look::ring_split`]).
+fn moved(fr: &mut Frame, lower: &[i64], draw: impl FnOnce(&mut Frame)) {
+    let (pil, dep) = (fr.pil.clone(), fr.dep.clone());
+    draw(fr);
+    let new = std::mem::replace(&mut fr.pil, pil);
+    let far = std::mem::replace(&mut fr.dep, dep);
+    let put: Vec<usize> = (0..W * H)
+        .filter(|&i| new.data[3 * i..3 * i + 3] != fr.pil.data[3 * i..3 * i + 3] || far.data[i] != fr.dep.data[i])
+        .collect();
+    for d in lower {
+        for &i in &put {
+            let y = (i / W) as i64 + d;
+            if (0..H as i64).contains(&y) {
+                let j = y as usize * W + i % W;
+                fr.pil.data[3 * j..3 * j + 3].copy_from_slice(&new.data[3 * i..3 * i + 3]);
+                fr.dep.data[j] = far.data[i];
+            }
+        }
+    }
+}
+
 /// WC4: how much of a ball is laid back over the other fighter's effects.
 const BALL_OVER: f32 = 0.82;
 /// WC4: the soft edge of what is laid back, in pixels.
@@ -246,14 +268,7 @@ fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
 }
 
-/// The spot's beam and its can: a soft wedge of light from the can (the spot on the screen) down to the pool round
-/// `aim` (the cone's edge, `cos0` its outer cosine, at 0.92 of its radius at the spot's height), the convex hull of
-/// the can and the pool's 32 points filled as a mask, the light `floor((mask x fall x beam_k) x 10 + bayer x 0.9) /
-/// 10` fading down the screen (`fall = clip(1 - (y - can) / 520, 0.25, 1)`) added in `tint x 0.55`; then, when the
-/// can is near the top of the frame, its two glows (30 px warm, 10 px white). From `render` (from `s0 = cam.wp(spot)`
-/// through the can's glows), lifted so the Boxing look kit draws the same beam; Boxing calls it with its spot, its
-/// aim, `scene::spot_cos()`, `(0.10 + 0.04 wk)` x its venue's beam strength and its venue's tint. Reports a hull
-/// that scipy would refuse (the beam is then not drawn) or one drawn in the plain scan's order.
+/// The spot's beam ([`spot_cone`]) and its can ([`spot_can`]), as the Boxing look kit draws them.
 pub(crate) fn spot_beam(
     img64: &mut Img<f64>,
     cam: &Cam,
@@ -263,6 +278,19 @@ pub(crate) fn spot_beam(
     beam_k: f64,
     tint: V3,
 ) -> FrameReport {
+    let report = spot_cone(img64, cam, spot, aim, cos0, beam_k, tint);
+    spot_can(img64, cam, spot);
+    report
+}
+
+/// The spot's beam: a soft wedge of light from the can (the spot on the screen) down to the pool round
+/// `aim` (the cone's edge, `cos0` its outer cosine, at 0.92 of its radius at the spot's height), the convex hull of
+/// the can and the pool's 32 points filled as a mask, the light `floor((mask x fall x beam_k) x 10 + bayer x 0.9) /
+/// 10` fading down the screen (`fall = clip(1 - (y - can) / 520, 0.25, 1)`) added in `tint x 0.55`. From `render`
+/// (from `s0 = cam.wp(spot)`), lifted so the Boxing look kit draws the same beam; Boxing calls it with its spot, its
+/// aim, `scene::spot_cos()`, `(0.10 + 0.04 wk)` x its venue's beam strength and its venue's tint. Reports a hull
+/// that scipy would refuse (the beam is then not drawn) or one drawn in the plain scan's order.
+fn spot_cone(img64: &mut Img<f64>, cam: &Cam, spot: V3, aim: V3, cos0: f64, beam_k: f64, tint: V3) -> FrameReport {
     let mut report = FrameReport::default();
     let s0 = cam.wp(&[spot])[0];
     let pool_r = spot[1] * dmath::tan(dmath::acos(cos0)) * 0.92;
@@ -308,7 +336,12 @@ pub(crate) fn spot_beam(
             }
         }
     }
-    // the can + truss at the top of frame
+    report
+}
+
+/// The can of the spot and its truss, when they are near the top of the frame: two glows (30 px warm, 10 px white).
+fn spot_can(img64: &mut Img<f64>, cam: &Cam, spot: V3) {
+    let s0 = cam.wp(&[spot])[0];
     if -30.0 < s0.1 && s0.1 < 60.0 {
         let can = |r: f64, col: V3, inten: f64| Glow {
             x: s0.0,
@@ -325,7 +358,17 @@ pub(crate) fn spot_beam(
             ],
         );
     }
-    report
+}
+
+impl PictureCtx {
+    /// (opt-in `over_title`) A look at work on the card itself.
+    fn over_title(&self, img: &mut Rgb8, t: f64) {
+        for (k, look) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                look.over_title(self, img, t);
+            }
+        }
+    }
 }
 
 impl Picture {
@@ -346,6 +389,13 @@ impl Picture {
         }
         let mut report = FrameReport::default();
         let t = f as f64 / f64::from(g.fps);
+        if stop.is_none() && self.card.covers(t) {
+            // the hall's own card covers it: there is nothing else to draw
+            let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
+            self.draw_card(&mut out, &mut log, t);
+            p.over_title(&mut out, t);
+            return Rendered::Frame(out, log, report);
+        }
         let cam = p.camera(t);
         let l = p.lights(t, &cam);
         let mut fs = [p.fighter(0, t), p.fighter(1, t)];
@@ -395,19 +445,30 @@ impl Picture {
             }
         }
         // ---------------- ring skirt (front sides only face the camera)
-        p.skirt(&mut fr, &cam, &l);
+        if !p.own_hall() {
+            p.skirt(&mut fr, &cam, &l);
+        }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
+        p.signs_behind(&mut fr.pil, t, &fs);
         // ---------------- canvas: per pixel
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         // (an arena) what the fighters' effects do to its floor (`floor_fx`); never in the original arena
         let lights_base = p.venue.as_ref().map(|_| p.lights_base(t, &cam));
         let mut floor_fx = lights_base.as_ref().map(FloorFx::new);
         p.canvas(&fc, &fs, axis, &mut arr, &mut depth, floor_fx.as_mut());
+        // (the Main Event) what the fighters put before its signs, which are drawn on the finished picture
+        let mut near = p.entrance.as_ref().map(|_| entrance::front::Front::new());
         // lines on the canvas
         let before = floor_fx.as_ref().map(|_| arr.clone());
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
-                look.canvas_overlay(p, &fc, &mut arr);
+                if let Some(x) = near.as_mut().filter(|_| !look.paints_hall()) {
+                    x.before(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                    look.canvas_overlay(p, &fc, &mut arr);
+                    x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                } else {
+                    look.canvas_overlay(p, &fc, &mut arr);
+                }
             }
         }
         if let (Some(x), Some(b)) = (floor_fx.as_mut(), &before) {
@@ -421,6 +482,14 @@ impl Picture {
         p.draw_post(&mut fr, &cam, &l, BACK, t);
         p.draw_rope_side(&mut fr, &cam, &l, t, 2);
         p.draw_rope_side(&mut fr, &cam, &l, t, 3);
+        if let Some(x) = &mut near {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+        }
+        // (opt-in) the ring in two halves
+        let split = (0..2)
+            .filter(|&k| !p.fx_muted[k])
+            .find_map(|k| p.looks[k].ring_split(p, t))
+            .map(|(up, down)| (up.round() as i64, down.round() as i64));
         // ---------------- balls, the fighters' items, posts (painter by depth)
         let mut items: Vec<(f64, Item)> = Vec::new();
         // a late ball and its look's items_ball are drawn after the front ropes (opt-in `ball_late`)
@@ -455,7 +524,10 @@ impl Picture {
         let paint = |fr: &mut Frame, items: &[(f64, Item)], drawn: &mut Vec<DrawnBall>| {
             for (_, item) in items {
                 match item {
-                    Item::Post(corner) => p.draw_post(fr, &cam, &l, *corner, t),
+                    Item::Post(corner) => match split {
+                        Some((up, down)) => moved(fr, &[-up, down], |fr| p.draw_post(fr, &cam, &l, *corner, t)),
+                        None => p.draw_post(fr, &cam, &l, *corner, t),
+                    },
                     Item::Ball(k) => {
                         let (mut arr, mut depth) = (fr.array(), fr.depth());
                         let (s, rp) = p.draw_ball(&mut arr, &mut depth, &cam, *k, &fs[*k], t);
@@ -466,11 +538,25 @@ impl Picture {
                 }
             }
         };
-        paint(&mut fr, &items, &mut drawn);
+        let (far, items) = items.split_at(items.partition_point(|i| i.0 == f64::MAX));
+        paint(&mut fr, far, &mut drawn);
+        if let Some(x) = &mut near {
+            let look = (0..2).filter(|&k| !p.fx_muted[k]);
+            for (at, reach) in look.filter_map(|k| p.looks[k].before_signs(p, &fc)) {
+                x.behind(at, reach, |i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+            }
+        }
+        paint(&mut fr, items, &mut drawn);
         // ---------------- front ropes + posts
-        p.draw_rope_side(&mut fr, &cam, &l, t, 0);
-        p.draw_rope_side(&mut fr, &cam, &l, t, 1);
-        p.draw_post(&mut fr, &cam, &l, FRONT, t);
+        let front = |fr: &mut Frame| {
+            p.draw_rope_side(fr, &cam, &l, t, 0);
+            p.draw_rope_side(fr, &cam, &l, t, 1);
+            p.draw_post(fr, &cam, &l, FRONT, t);
+        };
+        match split {
+            Some((_, down)) => moved(&mut fr, &[down], front),
+            None => front(&mut fr),
+        }
         late_items.sort_by(by_depth);
         paint(&mut fr, &late_items, &mut drawn);
         let (mut arr, mut depth) = (fr.array(), fr.depth());
@@ -521,6 +607,9 @@ impl Picture {
         }
         // the countdown's spot in the ring
         let cs = cam.wp(&[super::hud::COUNT_AT])[0];
+        if let Some(x) = &mut near {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+        }
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -598,9 +687,13 @@ impl Picture {
         let mut img64 = img.to_f64();
         drop(img);
         if away < 1.0 {
-            let beam = spot_beam(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
+            let beam = spot_cone(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
             report.hull_errors += beam.hull_errors;
             report.hull_fallbacks += beam.hull_fallbacks;
+            // (a hall of its own has its own lamps)
+            if !p.own_hall() {
+                spot_can(&mut img64, &cam, spot);
+            }
         }
         if p.venue.is_some() && away < 1.0 {
             let clear = (away > 0.0).then(|| img64.clone());
@@ -612,9 +705,17 @@ impl Picture {
             *v = crate::np::clip(*v, 0.0, 255.0);
         }
         stage!(Stage::Beam, StagePic::F64(img64), None);
-        let img64 = post::bloom(&img64, 225.0, 0.22, None);
+        // (the arenas with their own halls have their own light)
+        let ((from, much), (contrast, sat), (edge, top)) = if p.entrance.is_some() {
+            (entrance::BLOOM, entrance::GRADE, (0.0, 0.0))
+        } else if p.remaster.is_some() {
+            (remaster::BLOOM, remaster::GRADE, remaster::EDGE)
+        } else {
+            ((225.0, 0.22), (0.18, 1.18), (0.45, 0.45))
+        };
+        let img64 = post::bloom(&img64, from, much, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
-        let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
+        let mut img64 = post::grade(&img64, contrast, sat, 0.0, 1.0);
         if let Some(v) = &p.venue {
             for (i, c) in img64.data.iter_mut().enumerate() {
                 *c *= v.pal.tint[i % 3];
@@ -622,10 +723,7 @@ impl Picture {
         }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
-        let (vig, scrim) = (
-            post::vignette(0.45, 0.55, 0.5, 0.47),
-            post::top_scrim(0.45, 100.0, 90.0),
-        );
+        let (vig, scrim) = (post::vignette(edge, 0.55, 0.5, 0.47), post::top_scrim(top, 100.0, 90.0));
         for (i, c) in img64.data.iter_mut().enumerate() {
             let (v, s) = (vig.data[i / 3], scrim.data[i / 3]);
             let lit = if away > 0.0 {
@@ -651,6 +749,9 @@ impl Picture {
         if p.bold {
             p.bold_spotlight(&mut img, t, &drawn);
         }
+        if let Some(x) = &mut near {
+            x.before(|i| img.at(i));
+        }
         // crisp status overlays (after the grade)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
@@ -674,22 +775,31 @@ impl Picture {
             // (bold hit effects) the hits' numbers, over every mark
             p.bold_hits_over(&mut img, &cam, t);
         }
+        if let Some(x) = &mut near {
+            x.after(|i| img.at(i));
+        }
         stage!(Stage::PostFx, StagePic::from(&img), None);
         let mut out = img.to_bytes();
         drop(img);
         let mut log = DrawLog::new();
+        if let Some(x) = &mut near {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // the looks' overlays on the bytes (opt-in `after_post`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
                 look.after_post(p, &mut out, &mut log, &fc, &drawn);
             }
         }
+        if let Some(x) = &mut near {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
         p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
-        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed, near.as_ref());
         // the looks' overlays over all of that (opt-in `over_ui`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
@@ -698,9 +808,20 @@ impl Picture {
         }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
-        self.card.draw_logged(&mut out, &mut log, t);
+        self.draw_card(&mut out, &mut log, t);
+        p.over_title(&mut out, t);
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
+    }
+
+    /// The VS card, or what of it is there at `t`: drawn by the hall that has its own.
+    fn draw_card(&self, out: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let p = &self.p;
+        match (&p.entrance, &p.remaster) {
+            (Some(e), _) => e.walk(p, &self.card, out, log, t),
+            (_, Some(r)) => r.card(p, &self.card, out, log, t),
+            _ => self.card.draw_logged(out, log, t),
+        }
     }
 
     /// The subject points of frame `f` with the circle of confusion of each, in pixels: the port of the focus

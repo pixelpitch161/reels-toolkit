@@ -69,7 +69,7 @@ fn same_shortlist_for_any_worker_count() {
             );
         }
     }
-    for workers in [7, 8] {
+    for workers in [2, 4, 7, 8] {
         let many = run(&base, &opts(workers));
         assert_eq!(
             seeds(&many),
@@ -266,12 +266,12 @@ fn search_can_be_cancelled() {
     );
     assert_eq!(r.end, SearchEnd::Stopped);
     assert!(r.checked >= 20, "checked {}", r.checked);
-    // Exact: the flag is set while the 20th seed is read, under the search's lock. A fight is started only by a
-    // worker that saw, under that lock, fewer than 4 * 7 seeds between its own and the first unread one; the last
-    // such look was while at most 19 seeds were read, so the fights started are of seeds 1 to 19 + 28 at most.
+    // The flag is set while the 20th seed is read, when the first block of 32 came in. A block is taken only while it is
+    // less than 2 * 7 blocks past the first unread seed, and no seed was read before: the fights started are of these
+    // blocks, and of one more that a worker had looked at just before the flag.
     let fought = fought.load(Ordering::SeqCst);
     assert!(
-        fought <= 19 + 4 * 7,
+        fought <= (2 * 7 + 1) * 32,
         "{fought} fights were started; 20 were checked when it was told to stop"
     );
     assert!(r.checked <= fought);
@@ -621,13 +621,19 @@ fn the_close_finish_filter() {
 #[test]
 fn the_ability_filter() {
     let c = candidate(1);
-    let f = |name: &str| Filters {
-        ability: Some(name.to_string()),
+    let f = |moves: &[(usize, &str)]| Filters {
+        ability: Some(moves.iter().map(|&(who, name)| (who, name.to_string())).collect()),
         ..all()
     };
-    assert!(f("SAD TROMBONE").keep(&c));
-    assert!(!f("PICCOLO").keep(&c), "an ability nobody used");
-    assert!(!f("SAD").keep(&c), "the whole name");
+    assert!(f(&[(1, "SAD TROMBONE")]).keep(&c));
+    assert!(!f(&[(0, "PICCOLO")]).keep(&c), "an ability nobody used");
+    assert!(!f(&[(1, "SAD")]).keep(&c), "the whole name");
+    assert!(!f(&[(0, "SAD TROMBONE")]).keep(&c), "the other fighter's");
+    assert!(
+        f(&[(1, "LOOK DOWN"), (1, "SAD TROMBONE")]).keep(&c),
+        "either name of a move"
+    );
+    assert!(!f(&[]).keep(&c), "a move nobody has");
 }
 
 #[test]
@@ -691,7 +697,7 @@ fn filters_add_up() {
         min_lead_changes: Some(2),
         close_finish: false,
         comeback: false,
-        ability: Some("FLUTTER TONGUE".to_string()),
+        ability: Some(vec![(0, "FLUTTER TONGUE".to_string())]),
         show_misfits: false,
     };
     assert!(f.keep(&c));

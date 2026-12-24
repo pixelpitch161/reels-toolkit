@@ -11,7 +11,7 @@ use bf_barfight::world::{StatusKind, shells};
 use bf_barfight::{Match, Play, Setup, run};
 use bf_core::fightfile::BarSettings;
 
-use super::camera::{WHOLE, landing, lands, to_page, to_screen};
+use super::camera::{WHOLE, landing, lands, to_screen};
 use super::*;
 use crate::boxlook::BallArt;
 use crate::config::{FPS, H, NF, W};
@@ -140,13 +140,14 @@ pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
 /// match's ink stood at the start.
 pub(super) fn printed(pic: &BarPicture) -> paper::Paper {
     let m = pic.record();
-    page_of(m, m.seed, true)
+    page_of(m, m.seed, true, None)
 }
 
-/// The page of the match `m` as the seed `seed` prints it, with its cover printed on it or bare.
-fn page_of(m: &Match, seed: u64, printed: bool) -> paper::Paper {
+/// The page of the match `m` as the seed `seed` prints it, with its cover printed on it or bare, washed in the colours
+/// `sides` or not.
+fn page_of(m: &Match, seed: u64, printed: bool, sides: Option<[[u8; 3]; 2]>) -> paper::Paper {
     let stand: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
-    paper::Paper::new(seed, &m.cover, &stand, printed)
+    paper::Paper::new(seed, &m.cover, &stand, printed, sides)
 }
 
 /// The picture of the sample's `k`th match at 30 fps.
@@ -191,7 +192,9 @@ fn a_glass_bursts_where_the_rules_break_it() {
                 let (drink, _) = lives.drink(ball, free);
                 assert!((0.0..=1.0).contains(&drink) && (drink > 0.0 || b.popped), "{}", name(m));
                 if b.broke > 0 {
-                    assert!(lives.marks(ball, free).is_empty(), "{}: cracks in a new glass", name(m));
+                    // (those still to come are in the list too: a glass shows none before it lands)
+                    let new = lives.marks(ball, free).iter().all(|k| k.t > b.t);
+                    assert!(new, "{}: cracks in a new glass", name(m));
                     assert!(lives.shed(ball, free + 1e-6).is_some_and(|t| t < 1e-5), "{}", name(m));
                 }
             }
@@ -199,6 +202,41 @@ fn a_glass_bursts_where_the_rules_break_it() {
         broken += told.len();
     }
     assert!(broken > 20, "only {broken} glasses burst in the sample");
+}
+
+/// A ball that a blow knocks to another place slides there: it is where the blow found it until that lets it go, and a beat
+/// after the blow it rests where the record has it, without a leap on the way.
+#[test]
+fn a_knocked_ball_slides_to_its_new_place() {
+    let mut knocked = 0;
+    for m in MATCHES.iter() {
+        let (lives, beat) = (balls::Lives::new(m), m.clock.bar / 4.0);
+        for turn in &m.turns {
+            for k in &turn.knocks {
+                let [x, y] = m.place(k.ball, k.t);
+                let here = lives.place(k.ball, k.t);
+                let off = bf_core::dmath::hypot(here.0 - x, here.1 - y);
+                assert!(off < 1e-9, "{}, turn {}: {off} from where it was hit", name(m), turn.n);
+                let there = lives.place(k.ball, k.t + beat);
+                let off = bf_core::dmath::hypot(there.0 - k.x, there.1 - k.y);
+                assert!(off < 1e-9, "{}, turn {}: {off} from {k:?}", name(m), turn.n);
+                let far = bf_core::dmath::hypot(k.x - x, k.y - y);
+                let frame = |i: u32| lives.place(k.ball, k.t + f64::from(i) / f64::from(FPS));
+                let leaps = (0..60).map(|i| (frame(i), frame(i + 1)));
+                let leap = leaps
+                    .map(|(a, b)| bf_core::dmath::hypot(b.0 - a.0, b.1 - a.1))
+                    .fold(0.0, f64::max);
+                assert!(
+                    leap < 0.3 * far,
+                    "{}, turn {}: {leap} of {far} in a frame",
+                    name(m),
+                    turn.n
+                );
+                knocked += 1;
+            }
+        }
+    }
+    assert!(knocked > 20, "only {knocked} balls are knocked away in the sample");
 }
 
 #[test]
@@ -400,9 +438,9 @@ fn frame_count_follows_fps() {
 #[test]
 fn page_prints_from_its_seed() {
     let m = &MATCHES[5];
-    let a = page_of(m, m.seed, true);
-    let b = page_of(m, m.seed, true);
-    let other = page_of(m, m.seed + 1, true);
+    let a = page_of(m, m.seed, true, None);
+    let b = page_of(m, m.seed, true, None);
+    let other = page_of(m, m.seed + 1, true, None);
     let whole = WHOLE;
     assert!(a.view(whole) == b.view(whole));
     assert!(a.view(whole) != other.view(whole), "the fibre does not follow the seed");
@@ -423,10 +461,11 @@ fn page_prints_from_its_seed() {
 
 #[test]
 fn the_lit_page_is_printed_bare() {
-    // the lit page's paper is the page printed with no cover (the cover stands in relief on it), through any camera
+    // the lit page's paper is the page printed with no cover (the cover stands in relief on it) and washed in its sides'
+    // colours, through any camera
     let pic = picture(5);
     let m = pic.record();
-    let (with_cover, bare) = (printed(&pic), page_of(m, m.seed, false));
+    let [with_cover, bare] = [true, false].map(|cover| page_of(m, m.seed, cover, Some(pic.art.colors)));
     for view in [WHOLE, (200.0, 150.0, 1.0), (500.0, 300.0, 1.8), (100.0, 380.0, 0.7)] {
         assert!(pic.paper.view(view) == bare.view(view), "{view:?}");
         assert!(
@@ -486,12 +525,10 @@ const LIT_INK: f64 = 60.0;
 const DOWN_S: f64 = 1.2;
 
 /// A pop leaves a rest: before the hit that popped it the ball stands on its spot (among the balls the kit draws,
-/// [`Lit::balls`], its middle less than a ball away from it: an earlier blow of the turn may have knocked it); half a
-/// beat after the hit the ball is gone from the frame's balls and a quarter rest stands there, raised in ink in the
-/// cover's relief: down the spot's middle, nearly every row holds the relief's ink. So it is from then on, and two beats
-/// after the hit, once what the pop threw up is down again ([`DOWN_S`]), the lit frame shows the rest sign on the mat
-/// dark down the spot's middle (at most [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the
-/// guests reach to cheer.
+/// [`Lit::balls`], its middle less than a ball away from it: an earlier blow of the turn may have driven it); half a
+/// beat after the hit the ball is gone from the frame's balls for good. Two beats after the hit, once what the pop threw
+/// up is down again ([`DOWN_S`]), the lit frame shows the rest sign on its mat dark down the spot's middle (at most
+/// [`LIT_INK`] on nearly every row): but for the last turn's pops, over which the guests reach to cheer.
 #[test]
 fn pop_leaves_a_rest() {
     let mut pops = 0;
@@ -501,8 +538,8 @@ fn pop_leaves_a_rest() {
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let hits = (m.turns.iter()).flat_map(|turn| turn.hits.iter().map(move |h| (turn.n, h)));
         for (n, h) in hits.filter(|(_, h)| h.popped) {
-            let b = &m.balls[h.ball];
-            let view = (b.x, b.y, 1.0);
+            let [x, y] = m.place(h.ball, h.t);
+            let view = (x, y, 1.0);
             // the rows down the spot's middle with ink on them
             let rows =
                 |ink: &dyn Fn(usize, usize) -> bool| (305..=335).filter(|&y| (173..=187).any(|x| ink(x, y))).count();
@@ -517,18 +554,12 @@ fn pop_leaves_a_rest() {
                 h.ball
             );
             for (p, after) in [h.t + m.clock.bar / 8.0, (h.t + end) / 2.0, end].map(|p| (p, balls(p))) {
-                let f = pic.scene.relief.at(p, [b.x - 20.0, b.y - 20.0, b.x + 20.0, b.y + 20.0]);
-                let raised = rows(&|x, y| {
-                    let (px, py) = to_page(view, x as f64 + 0.5, y as f64 + 0.5);
-                    f.ink(px, py)
-                });
                 let gone = after.iter().all(|s| s.ball != h.ball);
                 assert!(
-                    gone && raised >= 27,
-                    "{}: ball {} at {p:.3} after its pop: {} shown, {raised} rows of the rest",
+                    gone,
+                    "{}: ball {} still stands at {p:.3}, after its pop",
                     name(m),
-                    h.ball,
-                    if gone { "not" } else { "still" }
+                    h.ball
                 );
             }
             pops += 1;
@@ -588,7 +619,8 @@ fn shot_on_its_path() {
                         // eighth before it)
                         let same = |t: f64| (h_eighths(t - t0)).abs() < 1e-6 || (to == 7 && h_eighths(t - t0) == 1.0);
                         let left = (turn.hits.iter()).filter(|h| same(h.t)).any(|h| {
-                            let (dx, dy) = (m.balls[h.ball].x - pts[0][0], m.balls[h.ball].y - pts[0][1]);
+                            let [x, y] = m.place(h.ball, h.t);
+                            let (dx, dy) = (x - pts[0][0], y - pts[0][1]);
                             close(Some([h.x, h.y]), pts[0]) || (dx * dx + dy * dy).sqrt() <= BALL_R + 1e-6
                         });
                         assert!(

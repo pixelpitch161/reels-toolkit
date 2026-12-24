@@ -10,6 +10,8 @@
 //! - "Intro card": the switches "Both names first", "WHO WINS?" and "Records" (`SetIntroCard`), and what they do;
 //! - "Damage numbers": a slider from 50% to 150% in steps of 5 and a value field (`SetNumberSize`), and what it
 //!   means;
+//! - "Bar Fight": what a new Bar Fight starts with: the segments 1 to 4 of "Balls a side", and "Cover" and "Note heads",
+//!   each a slider from 0% to 100% in steps of 5 and a value field (`SetBarStart`), and where it counts;
 //! - "Stop the search at": the segments "200 fits", "1,000 fits", "5,000 fits" and "No limit" (`SetSearchStop`),
 //!   and what they mean;
 //! - "Video encoder": the engine's line for the ffmpeg that was found (it says where from), or what to do when
@@ -26,9 +28,12 @@
 //! The view reads the view model and pushes actions; it keeps nothing of its own beyond egui's widget memory (and
 //! whether the removal question has had its first frame, so the keyboard starts on "Keep it" once).
 
+use bf_core::fightfile::{BALLS, BarSettings, Game};
 use egui::{Align, Frame, Label, Layout, Margin, Response, RichText, ScrollArea, Ui, ViewportCommand, vec2};
 
+use crate::model::draft::game_name;
 use crate::model::{EncodeChoice, FrameRate, SearchStop};
+use crate::screens::recipe::{BALLS_A_SIDE, COVER, MIX};
 use crate::state::upkeep::{
     self, CHECKING, LOOKING_AT_REMOVAL, NOT_INSTALLED, REMOVING, RemovalView, UP_TO_DATE, why_not_go_back,
     why_not_remove, why_not_restart,
@@ -60,11 +65,11 @@ pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves 
 /// What "Rematch intro" does.
 pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either side, in Episodes) \
                                 shows REMATCH along the intro card's divider instead of VS. A change applies to the \
-                                next video that starts.";
+                                next video that starts. Boxing only.";
 /// The "Intro card" switches' words, and what the row says under them.
 pub const INTRO_SWITCHES: [&str; 3] = ["Both names first", "WHO WINS?", "Records"];
 pub const INTRO_NOTE: &str = "Both names land before VS, WHO WINS? shows in the countdown, and the records count the \
-                              fights ticked as uploaded. Only fights started in the app have this opening.";
+                              fights ticked as uploaded. Only fights started in the app have this opening. Boxing only.";
 /// The gap between two "Intro card" switches side by side.
 const INTRO_GAP: f32 = 20.0;
 /// The "Rematch intro" switch's words.
@@ -116,6 +121,13 @@ const PERCENT: Unit<'static> = Unit {
 const NUMBER_SIZE_NOTE: &str = "The size of the damage numbers and hit counts in the fight. The K.O. number keeps its \
      size. Applies to the next video that starts and to the preview.";
 
+/// Where Settings' "Bar Fight" counts.
+pub const BAR_START_NOTE: &str = "What a new Bar Fight starts with: on the desk, from a request and in the autopilot. \
+                                  A rematch takes the first video's page.";
+/// The label column of a row with several controls, and the width of "Balls a side"'s segments.
+const INNER_LABEL_W: f32 = 84.0;
+const BALLS_W: f32 = 180.0;
+
 /// Draws it into `ui` from `vm`, pushing what the owner does to `out`.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let area = ScrollArea::vertical()
@@ -149,6 +161,7 @@ fn settings_rows(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Rematch intro", |ui| rematch_text(ui, vm, out));
     row(ui, "Intro card", |ui| intro_card(ui, vm, out));
     row(ui, "Damage numbers", |ui| number_size(ui, vm, out));
+    row(ui, game_name(Game::BarFight), |ui| bar_start(ui, vm, out));
     row(ui, "Stop the search at", |ui| search_stop(ui, vm, out));
     row(ui, "Video encoder", |ui| {
         let text = match &vm.ffmpeg {
@@ -310,6 +323,68 @@ fn number_size(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         }
     });
     note(ui, NUMBER_SIZE_NOTE);
+}
+
+/// What a new Bar Fight starts with: its balls a side (1 to 4), and its page's cover and note heads, each a slider in
+/// steps of 5% with its value field, then where it counts. A change pushes `SetBarStart` with it changed.
+fn bar_start(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
+    let now = vm.settings.bar;
+    let mut push = |bar: BarSettings| {
+        let bar = crate::model::fit_bar(bar);
+        if bar != now {
+            out.push(Action::SetBarStart(bar));
+        }
+    };
+    let counts: Vec<u8> = (BALLS.0..=BALLS.1).collect();
+    let labels: Vec<String> = counts.iter().map(u8::to_string).collect();
+    let options: Vec<(&str, Option<&str>)> = labels.iter().map(|label| (label.as_str(), None)).collect();
+    let chosen = counts.iter().position(|&n| n == now.balls);
+    labelled(ui, BALLS_A_SIDE, |ui, w| {
+        if let Some(i) = buttons::segmented(ui, BALLS_A_SIDE, &options, chosen, w.min(BALLS_W)) {
+            push(BarSettings {
+                balls: counts[i],
+                ..now
+            });
+        }
+    });
+    if let Some(cover) = share(ui, COVER, now.cover) {
+        push(BarSettings { cover, ..now });
+    }
+    if let Some(mix) = share(ui, MIX, now.mix) {
+        push(BarSettings { mix, ..now });
+    }
+    note(ui, BAR_START_NOTE);
+}
+
+/// A share from 0 to 1 named `name`, as a slider in steps of 5% and a value field; its new value when it was changed.
+fn share(ui: &mut Ui, name: &str, share: f64) -> Option<f64> {
+    let range = (0.0, 100.0);
+    let current = (share * 100.0).round();
+    labelled(ui, name, |ui, w| {
+        let mut on_slider = current;
+        let moved = bar_slider(ui, name, &mut on_slider, range, 5.0, (w - VALUE_W - ITEM_GAP).floor());
+        let mut in_field = current;
+        value_field(ui, &format!("{name} value"), &mut in_field, range, PERCENT, VALUE_W);
+        let wanted = if moved.changed { on_slider } else { in_field };
+        (wanted != current).then_some(wanted / 100.0)
+    })
+}
+
+/// A control of a row that has several: `label` (body `MUTED`) in a cell of its own, then `add` with the width left.
+fn labelled<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32) -> R) -> R {
+    ui.horizontal(|ui| {
+        let width = ui.available_width();
+        ui.allocate_ui_with_layout(
+            vec2(INNER_LABEL_W, CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_min_size(vec2(INNER_LABEL_W, CONTROL_H));
+                ui.add(Label::new(RichText::new(label).font(body()).color(MUTED)).selectable(false));
+            },
+        );
+        add(ui, width - INNER_LABEL_W - ITEM_GAP)
+    })
+    .inner
 }
 
 /// "Best quality" and "Faster", the chosen one inverted, then what they mean. A click on the other pushes

@@ -441,8 +441,8 @@ pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
 /// The draft of a fight file read from `toml`: its game and a Bar Fight's or a Stage Dive's settings, fighters, theme,
 /// tempo as bars (as the game plays it: a Bar Fight is never 25 bars), handicap, seed, chord loop (its
 /// place among the theme's loops; one past the last when it is none of them, so the file's own loop is kept), who
-/// plays bass, music seed and captions; the captions count as the owner's own, and the text is kept as the draft's
-/// base.
+/// plays bass, music seed and captions; the captions count as the owner's own (a Bar Fight's only where they differ from
+/// those the app drafts for its pair), and the text is kept as the draft's base.
 pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
     let name = |i: usize| ff.fighters.get(i).cloned().unwrap_or_default();
     let fighters = [name(0), name(1)];
@@ -478,7 +478,8 @@ pub fn draft_of(ff: &FightFile, toml: &str) -> Draft {
         bass,
         music_seed: ff.music.music_seed,
         captions: caption_texts(&ff.captions),
-        captions_edited: true,
+        captions_edited: ff.game == Game::Boxing
+            || ff.captions != bf_content::draft_captions_in(&fighters[0], &fighters[1], ff.game),
         request: ff.picture.opening.as_ref().map_or_else(Request::default, |o| Request {
             by: o.requested_by.join(", "),
             comment: o.comment.clone(),
@@ -1330,6 +1331,7 @@ mod tests {
                 rematch_text: true,
                 intro: Default::default(),
                 number_size: 100,
+                bar: Default::default(),
             },
             crate::model::queue::Queue::new(),
             Vec::new(),

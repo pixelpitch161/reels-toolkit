@@ -227,7 +227,7 @@ impl StoryTag {
 }
 
 /// Shown HP the winner must have been behind for a comeback.
-const COMEBACK: f64 = 120.0;
+pub const COMEBACK: f64 = 120.0;
 /// Shown HP the winner may have left for a photo finish.
 const PHOTO_FINISH: f64 = 10.0;
 /// Shown HP a Bar Fight's winners may have left for a photo finish (of a side's 1000): set so the tag marks about as
@@ -248,6 +248,12 @@ const BACK_AND_FORTH: u32 = 4;
 const MOST_TAGS: usize = 2;
 const COMMON: f64 = 0.4;
 const ENOUGH_FITS: usize = 10;
+/// A side's shown HP in a Bar Fight, and what fills a turn's block where a side has one ball: half of it, since no turn of
+/// such a match takes a whole ball and most would stand low.
+const SIDE_HP: f64 = 1000.0;
+const HALF_BALL: f64 = 500.0;
+/// How many turns apart a Bar Fight card's three moments are at least.
+const APART: usize = 2;
 /// Seconds before the K.O. the last lead change must come for a last-second swing.
 const LAST_SECOND: f32 = 3.0;
 /// Seconds a Bar Fight's highlight moment starts before a turn's first hit and ends after the turn's end.
@@ -275,9 +281,9 @@ pub fn tag_counts(game: Game, fits: &[&StoryView]) -> Vec<(StoryTag, usize)> {
 }
 
 /// The tags of `s` that its card or its review tile shows. Boxing's and a Stage Dive's are all it earns. A Bar Fight's are
-/// the ones that set it apart among the pair's `fits` fights that fit, `counts` of which earn each: the rarest first, at
-/// most [`MOST_TAGS`], and none that more than [`COMMON`] of them have (nine in ten fights of one pair end with the last ball
-/// standing). With no counts (the review wall knows three fights of a pair) the first of its tags.
+/// the ones that set it apart among the pair's `fits` fights that fit, `counts` of which earn each: the rarest first, at most [`MOST_TAGS`], and
+/// none that more than [`COMMON`] of them have (nine in ten fights of one pair end with the last ball standing). With no
+/// counts (the review wall knows three fights of a pair) the first of its tags.
 pub fn telling(s: &StoryView, counts: &[(StoryTag, usize)], fits: usize) -> Vec<StoryTag> {
     let mut own = tags(s);
     if s.game != Game::BarFight {
@@ -291,6 +297,87 @@ pub fn telling(s: &StoryView, counts: &[(StoryTag, usize)], fits: usize) -> Vec<
     own.sort_by_key(|&tag| count(tag));
     own.truncate(MOST_TAGS);
     own
+}
+
+/// How many balls a side a Bar Fight's story has: one more than the highest place of a ball that shot or was struck
+/// (every ball shoots, so none is missed); 1 for a story with no turns.
+pub fn balls_a_side(s: &StoryView) -> usize {
+    let places = (s.turns.iter()).flat_map(|m| [(!m.lost).then_some(m.ball), m.struck.map(|(_, ball)| ball)]);
+    1 + places.flatten().max().map_or(0, usize::from)
+}
+
+/// The shown HP that fill a turn's block of the strip: one whole ball's, a side's 1000 over its balls; half of that where a
+/// side has one ball.
+pub fn whole_ball(s: &StoryView) -> f64 {
+    match balls_a_side(s) {
+        1 => HALF_BALL,
+        balls => SIDE_HP / balls as f64,
+    }
+}
+
+/// How many balls a side a Bar Fight had and how many of them its winners kept, read off the pops: each turn's count against
+/// the shooter's side (`own_pops`) and the other (the rest), and the losers lost every ball. None without a winner, for a
+/// boxing fight, or where the pops make no sense.
+pub fn winners_left(s: &StoryView) -> Option<(usize, usize)> {
+    let w = s.winner.filter(|&w| w < 2 && s.game == Game::BarFight)?;
+    let mut popped = [0usize; 2];
+    for m in &s.turns {
+        let side = usize::from(m.side.min(1));
+        popped[side] += usize::from(m.own_pops);
+        popped[1 - side] += usize::from(m.pops.saturating_sub(m.own_pops));
+    }
+    let balls = popped[1 - w];
+    let left = balls.checked_sub(popped[w])?;
+    (left > 0).then_some((balls, left))
+}
+
+/// What turn `i` of a Bar Fight (its place in the turns, from 0) did, in one line, its side by the fighters' `names`:
+/// "Turn 9, Tuba: Oompah (LV2), 219 HP, 1 ball popped". None where the story has no such turn.
+pub fn turn_words(s: &StoryView, i: usize, names: &[String; 2]) -> Option<String> {
+    let m = s.turns.get(i)?;
+    let head = format!("Turn {}, {}:", i + 1, names[usize::from(m.side.min(1))]);
+    if m.lost {
+        return Some(format!("{head} frozen, no shot"));
+    }
+    let special = m.special.as_ref().map(|(level, name)| {
+        let level = match level {
+            0 => "low".to_string(),
+            n => format!("LV{n}"),
+        };
+        format!("{} ({level})", wording::move_name(name))
+    });
+    if m.cover_only {
+        let shot = special.map(|s| format!("{s} ")).unwrap_or_default();
+        return Some(format!("{head} {shot}hits cover"));
+    }
+    let shown = |hp: f64| if hp.is_finite() { hp.max(0.0).round() as u64 } else { 0 };
+    let (theirs, own) = (shown(m.damage - m.friendly), shown(m.friendly));
+    let mut facts: Vec<String> = special.into_iter().collect();
+    match (theirs, own) {
+        (0, 0) => facts.push("no damage".to_string()),
+        (0, own) => facts.push(format!("{own} HP off its own side")),
+        (hp, 0) => facts.push(format!("{hp} HP")),
+        (hp, own) => facts.push(format!("{hp} HP, and {own} off its own side")),
+    }
+    let popped = |n: u8, whose: &str| {
+        let balls = if n == 1 { "ball" } else { "balls" };
+        format!("{n} {whose}{balls} popped")
+    };
+    let own_pops = m.own_pops.min(m.pops);
+    if m.pops > own_pops && !m.ko {
+        facts.push(popped(m.pops - own_pops, ""));
+    }
+    if own_pops > 0 {
+        facts.push(popped(own_pops, "own "));
+    }
+    // (one or two balls a side wear more than one glass: a ball whose last one holds is not popped)
+    if m.glasses > 0 {
+        facts.push(wording::plural(u64::from(m.glasses), "glass broken", "glasses broken"));
+    }
+    if m.ko {
+        facts.push("the K.O.".to_string());
+    }
+    Some(format!("{head} {}", facts.join(", ")))
 }
 
 /// Whether `s` earns `tag`. Bar Fight's own four are read off its turns, so a boxing fight (no turns) never earns them;
@@ -350,21 +437,9 @@ fn last_second_swing(s: &StoryView) -> bool {
     }
 }
 
-/// Whether a Bar Fight's winners were down to their last ball, in teams of 2 or more. Each turn's pops count against
-/// the shooter's side (`own_pops`) and the other (the rest); the losers lost every ball, so theirs count the balls a
-/// side.
+/// Whether a Bar Fight's winners were down to their last ball, in teams of 2 or more ([`winners_left`]).
 fn last_ball_standing(s: &StoryView) -> bool {
-    let Some(w) = s.winner.filter(|&w| w < 2) else {
-        return false;
-    };
-    let mut popped = [0u32; 2];
-    for m in &s.turns {
-        let side = usize::from(m.side.min(1));
-        popped[side] += u32::from(m.own_pops);
-        popped[1 - side] += u32::from(m.pops.saturating_sub(m.own_pops));
-    }
-    let balls = popped[1 - w];
-    balls >= 2 && balls.saturating_sub(popped[w]) == 1
+    winners_left(s).is_some_and(|(balls, left)| balls >= 2 && left == 1)
 }
 
 /// The winner's biggest deficit, in shown HP: how far the lead ran against them at worst (0 when it never did, and
@@ -401,10 +476,11 @@ fn dive_ko(d: &Told) -> Option<usize> {
 }
 
 /// A bar's length in seconds, read off a Bar Fight's turn `i` (its place in the turns, from 0) whose first hit lands
-/// at `t` s: turn `n` (from 1) lands it `2 n` bars in, so the turn runs from `t` less a bar (its aim) to `t` and a
-/// bar (its end). None where that makes no sense: a time that is not a finite number above zero.
+/// at `t` s: turn `n` (from 1) lands it `2 n - 1` bars after the game's lead-in (none), so the turn runs from `t` less a
+/// bar (its aim) to `t` and a bar (its end). None where that makes no sense: a time that is not a finite number above zero.
 pub fn turn_bar(i: usize, t: f64) -> Option<f32> {
-    let bar = (t / (2.0 * (i + 1) as f64)) as f32;
+    let bars = bf_barfight::time::LEAD_IN as usize + 2 * i + 1;
+    let bar = (t / bars as f64) as f32;
     (bar.is_finite() && bar > 0.0).then_some(bar)
 }
 
@@ -426,7 +502,7 @@ fn ko_end(s: &StoryView, ko: f32, (i, bar): (usize, f32)) -> f32 {
 /// after, each lead change from 1 s before to 0.8 s after, and the last 3 s before the K.O.; spans 0.4 s apart or
 /// closer are joined, and all are kept inside 0 to the K.O. Empty without a K.O.
 ///
-/// A Bar Fight's, in place of those: every turn that popped a ball or fired a special, from 0.6 s before its first
+/// A Bar Fight's, in place of those: every turn that popped a ball, broke a glass or fired a special, from 0.6 s before its first
 /// hit to 0.6 s after its end (a bar after its first hit, [`turn_bar`]), so that its later hits on the hit bar's
 /// eighths and the damage it left on a ball going off at the next turn's aim, which count in its pops, are in it;
 /// and the K.O. turn from its aim to its end; all kept inside 0 to that end.
@@ -452,7 +528,7 @@ pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     {
         let end = ko_end(s, ko, (i, bar));
         let moments = (s.turns.iter().enumerate())
-            .filter(|(_, m)| m.pops > 0 || m.special.is_some())
+            .filter(|(_, m)| m.pops > 0 || m.glasses > 0 || m.special.is_some())
             .filter_map(|(k, m)| {
                 let (t, bar) = (m.t as f32, turn_bar(k, m.t)?);
                 Some((t - BAR_MARGIN, t + bar + BAR_MARGIN))
@@ -488,8 +564,11 @@ fn joined(spans: impl Iterator<Item = (f32, f32)>, end: f32) -> Vec<(f32, f32)> 
 /// halfway to the K.O. when no hit landed), the last lead change (three quarters of the way when there was none)
 /// and the K.O. None without a K.O.
 ///
-/// A Bar Fight's: the first hit of the middle turn (of those up to the K.O. turn), the last lead change (the first hit
-/// of the turn three quarters of the way when there was none), and the K.O. A Stage Dive's are read the same way.
+/// A Bar Fight's: two turns at their first hits, in the order they happen, and the K.O. The two are the first one that popped
+/// a ball of the other side ([`APART`] turns before the K.O. turn at least; else the first that broke a glass, as a duel's
+/// balls pop only at its end; else the hardest hit of the first half), and
+/// the hardest hit on another ball than that one's, as far from both. A Stage Dive's: the first hit of the middle turn (of those
+/// up to the K.O. turn), the last lead change (three quarters of the way when there was none), and the K.O.
 pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
     let ko = ko(s)?;
     if let Some(d) = &s.dive
@@ -501,15 +580,10 @@ pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
         return Some([at(i / 2), change.copied().unwrap_or(at(3 * i / 4)), ko]);
     }
     if s.game == Game::BarFight
-        && let Some((i, bar)) = ko_mark(s)
+        && let Some((i, _)) = ko_mark(s)
     {
-        let at = |k: usize| s.turns[k].t as f32;
-        let end = ko_end(s, ko, (i, bar));
-        let change = match s.lc_t.last() {
-            Some(&t) if t.is_finite() && t <= end => t,
-            _ => at(3 * i / 4),
-        };
-        return Some([at(i / 2), change, ko]);
+        let [a, b] = card_turns(s, i).map(|k| s.turns[k].t as f32);
+        return Some([a, b, ko]);
     }
     let middle = match s.lead.first() {
         Some(&(t, _)) if t.is_finite() && t < ko => (t + ko) / 2.0,
@@ -520,6 +594,28 @@ pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
         _ => 0.75 * ko,
     };
     Some([middle, change, ko])
+}
+
+/// The two turns before the K.O. turn `ko` that a Bar Fight's card shows ([`card_times`]), the earlier one first: places in
+/// `s.turns`, from 0.
+fn card_turns(s: &StoryView, ko: usize) -> [usize; 2] {
+    let taken = |k: usize| {
+        let m = &s.turns[k];
+        let hp = m.damage - m.friendly;
+        if hp.is_finite() { hp } else { 0.0 }
+    };
+    // (the first of two that took as much)
+    let hardest =
+        |turns: &mut dyn Iterator<Item = usize>| turns.reduce(|best, k| if taken(k) > taken(best) { k } else { best });
+    let early = |shows: fn(&TurnMark) -> bool| (0..ko).find(|&k| k + APART <= ko && shows(&s.turns[k]));
+    let pop = early(|m| m.pops > m.own_pops).or_else(|| early(|m| m.glasses > 0));
+    let first = pop.or_else(|| hardest(&mut (0..ko.div_ceil(2)))).unwrap_or(0);
+    let far = |k: &usize| k.abs_diff(first) >= APART && ko - k >= APART;
+    let other_ball = |k: &usize| s.turns[*k].struck.is_some() && s.turns[*k].struck != s.turns[first].struck;
+    let second = hardest(&mut (0..ko).filter(far).filter(other_ball))
+        .or_else(|| hardest(&mut (0..ko).filter(far)))
+        .unwrap_or(first);
+    [first.min(second), first.max(second)]
 }
 
 /// The seeds of `rows` (ranked best first) in the review wall's order (UR3): in groups of three, the best left,
@@ -781,16 +877,18 @@ mod tests {
     }
 
     /// A turn of a scripted Bar Fight: side `side`'s ball `ball` shooting turn `n` (from 1) of a match whose bars are
-    /// 2 s long, its first hit landing at `4 n` s, doing `damage` shown HP and popping nothing.
+    /// 2 s long, its first hit landing at `4 n - 2` s, doing `damage` shown HP and popping nothing.
     fn turn(n: u32, side: u8, ball: u8, damage: f64) -> TurnMark {
         TurnMark {
-            t: 4.0 * f64::from(n),
+            t: 4.0 * f64::from(n) - 2.0,
             side,
             ball,
             damage,
             friendly: 0.0,
             pops: 0,
             own_pops: 0,
+            glasses: 0,
+            struck: Some((1 - side, ball)),
             special: None,
             ko: false,
             cover_only: false,
@@ -799,7 +897,7 @@ mod tests {
     }
 
     /// A scripted Bar Fight, 3 a side, bars 2 s long: side A (odd turns) beats side B (even turns) at turn 13
-    /// (0:52) with 212 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
+    /// (0:50) with 212 shown HP left, after two lead changes (turns 6 and 9), A 90 shown HP behind at worst. A pops
     /// one of B's balls in turns 5, 11 and 13 (the K.O.), B one of A's in turn 8; the specials are A's LV2 and LV3
     /// (turns 7 and 9) and B's LV2, LV3 and low (turns 8, 10 and 12); turn 3 only hits cover. It earns no tag.
     fn bar_view() -> StoryView {
@@ -821,7 +919,7 @@ mod tests {
         StoryView {
             seed: 1176,
             winner: Some(0),
-            t_ko: Some(52.0),
+            t_ko: Some(50.0),
             winner_hp: 212.0,
             lead_changes: 2,
             score: 3.0,
@@ -829,20 +927,20 @@ mod tests {
             misses: Vec::new(),
             t_fight: 2.0,
             lead: vec![
-                (4.0, -9.0),
-                (8.0, -4.0),
-                (24.25, 6.0),
-                (32.0, -6.5),
-                (36.0, 8.0),
-                (52.0, 21.2),
+                (2.0, -9.0),
+                (6.0, -4.0),
+                (22.25, 6.0),
+                (30.0, -6.5),
+                (34.0, 8.0),
+                (50.0, 21.2),
             ],
             firsts: vec![
-                mark(28.0, 0, "Drum roll"),
-                mark(32.0, 1, "Oompah"),
-                mark(36.0, 0, "Fanfare"),
+                mark(26.0, 0, "Drum roll"),
+                mark(30.0, 1, "Oompah"),
+                mark(34.0, 0, "Fanfare"),
             ],
             hp_x: 10.0,
-            lc_t: vec![24.25, 36.0],
+            lc_t: vec![22.25, 34.0],
             game: Game::BarFight,
             turns,
             dive: None,
@@ -894,10 +992,10 @@ mod tests {
         s.lead_changes = 3;
         assert!(!has(&s, StoryTag::BackAndForth));
 
-        // Last-second swing: a lead change in the K.O. turn (from 0:50) or the one before (turn 12, from 0:46)
-        for (last, swing) in [(52.5, true), (49.0, true), (46.0, true), (45.9, false), (44.0, false)] {
+        // Last-second swing: a lead change in the K.O. turn (from 0:48) or the one before (turn 12, from 0:44)
+        for (last, swing) in [(50.5, true), (47.0, true), (44.0, true), (43.9, false), (42.0, false)] {
             let mut s = bar_view();
-            s.lc_t = vec![24.25, last];
+            s.lc_t = vec![22.25, last];
             assert_eq!(has(&s, StoryTag::LastSecondSwing), swing, "a lead change at {last}");
         }
 
@@ -993,17 +1091,17 @@ mod tests {
     #[test]
     fn bar_highlights() {
         // every pop (turns 5, 8, 11, 13) and special (turns 7 to 10 and 12) from 0.6 s before its first hit to 0.6 s
-        // after its end (a bar after its first hit), and the K.O. turn from its aim (0:50) to its end (0:54); the
+        // after its end (a bar after its first hit), and the K.O. turn from its aim (0:48) to its end (0:52); the
         // lead changes and first uses are not moments of their own
         let spans = highlights(&bar_view());
         let want = [
-            (19.4, 22.6),
-            (27.4, 30.6),
-            (31.4, 34.6),
-            (35.4, 38.6),
-            (39.4, 42.6),
-            (43.4, 46.6),
-            (47.4, 54.0),
+            (17.4, 20.6),
+            (25.4, 28.6),
+            (29.4, 32.6),
+            (33.4, 36.6),
+            (37.4, 40.6),
+            (41.4, 44.6),
+            (45.4, 52.0),
         ];
         assert_eq!(spans.len(), want.len(), "{spans:?}");
         for (got, want) in spans.iter().zip(want) {
@@ -1012,7 +1110,7 @@ mod tests {
         // a cover-only or plain turn is no moment
         let mut s = bar_view();
         s.turns[4].pops = 0;
-        assert!(near(highlights(&s)[0].0, 27.4), "{:?}", highlights(&s));
+        assert!(near(highlights(&s)[0].0, 25.4), "{:?}", highlights(&s));
         // no K.O., no highlights
         let s = StoryView {
             t_ko: None,
@@ -1032,7 +1130,7 @@ mod tests {
             let bar = 61.0 / f64::from(bars);
             let mut turns: Vec<TurnMark> = (1..=ko)
                 .map(|n| TurnMark {
-                    t: 2.0 * f64::from(n) * bar,
+                    t: f64::from(2 * n - 1) * bar,
                     ..turn(n, if n % 2 == 1 { 0 } else { 1 }, 0, 90.0)
                 })
                 .collect();
@@ -1072,30 +1170,118 @@ mod tests {
         assert_eq!(turn_bar(3, -8.0), None);
     }
 
+    /// A Bar Fight card's three moments: the first ball popped, the hardest hit on another ball, the K.O., in their order.
     #[test]
     fn bar_card_times() {
-        // the middle turn (7 of 13), the last lead change, the K.O.
-        let [middle, change, ko] = card_times(&bar_view()).expect("a K.O.");
-        assert!(
-            near(middle, 28.0) && near(change, 36.0) && near(ko, 52.0),
-            "{middle} {change} {ko}"
-        );
-        // no lead change: the turn three quarters of the way (10 of 13)
-        let quiet = StoryView {
-            lc_t: Vec::new(),
-            ..bar_view()
+        let times = |s: &StoryView| card_times(s).expect("a K.O.");
+        let same = |got: [f32; 3], turns: [f32; 2]| {
+            let want = [4.0 * turns[0] - 2.0, 4.0 * turns[1] - 2.0, 50.0];
+            assert!(
+                got.iter().zip(want).all(|(g, w)| near(*g, w)),
+                "{got:?} is not {want:?}"
+            );
         };
-        let [middle, change, ko] = card_times(&quiet).expect("a K.O.");
-        assert!(
-            near(middle, 28.0) && near(change, 40.0) && near(ko, 52.0),
-            "{middle} {change} {ko}"
-        );
+        // turn 5 pops the first ball (B's third); every other turn takes 90 HP: turn 1 is the first of them
+        same(times(&bar_view()), [1.0, 5.0]);
+        // turn 9 hits hardest, on B's second ball
+        let mut s = bar_view();
+        s.turns[8].damage = 240.0;
+        same(times(&s), [5.0, 9.0]);
+        // ... but not where it is the ball that popped, or the turn before the K.O. turn
+        s.turns[8].struck = s.turns[4].struck;
+        s.turns[9].damage = 200.0;
+        s.turns[11].damage = 400.0;
+        same(times(&s), [5.0, 10.0]);
+        // no pop before the last two turns: the hardest hit of the first half (turn 4 of 1 to 6)
+        let mut s = bar_view();
+        for n in [5, 8, 11] {
+            s.turns[n - 1].pops = 0;
+        }
+        s.turns[3].damage = 150.0;
+        s.turns[8].damage = 120.0;
+        same(times(&s), [4.0, 9.0]);
+        // a duel's balls pop only at its end: the first glass broken (turn 6) stands for the pop, beside the hardest hit
+        s.turns[5].glasses = 1;
+        s.turns[8].glasses = 1;
+        same(times(&s), [4.0, 6.0]);
+        // a side's own ball popped is no first pop
+        let mut s = bar_view();
+        s.turns[1].pops = 1;
+        s.turns[1].own_pops = 1;
+        same(times(&s), [1.0, 5.0]);
         let none = StoryView {
             t_ko: None,
             winner: None,
             ..bar_view()
         };
         assert_eq!(card_times(&none), None);
+        // a match of three turns still has three
+        let mut s = bar_view();
+        s.turns.truncate(3);
+        s.turns[2].ko = true;
+        s.t_ko = Some(10.0);
+        assert!(card_times(&s).is_some_and(|t| t[0] <= t[1] && t[1] <= t[2]));
+    }
+
+    /// The balls a side, how many the winners kept, and the HP that fill a block, read off the turns.
+    #[test]
+    fn a_bar_fights_balls_are_read_off_its_turns() {
+        let s = bar_view();
+        assert_eq!((balls_a_side(&s), winners_left(&s)), (3, Some((3, 2))));
+        assert!((whole_ball(&s) - 1000.0 / 3.0).abs() < 1e-9);
+        let mut one = bar_view();
+        for m in &mut one.turns {
+            (m.ball, m.struck, m.pops) = (0, None, u8::from(m.ko));
+        }
+        assert_eq!((balls_a_side(&one), winners_left(&one)), (1, Some((1, 1))));
+        assert_eq!(whole_ball(&one), 500.0);
+        // a ball that was only struck counts too
+        one.turns[2].struck = Some((1, 1));
+        assert_eq!(balls_a_side(&one), 2);
+        let none = StoryView {
+            winner: None,
+            ..bar_view()
+        };
+        assert_eq!(winners_left(&none), None);
+        assert_eq!(winners_left(&seed_890()), None);
+    }
+
+    /// A turn in words, as pointing at its block says it.
+    #[test]
+    fn a_turn_reads_in_words() {
+        let names = ["Trumpet".to_string(), "Tuba".to_string()];
+        let mut s = bar_view();
+        let words = |s: &StoryView, n: usize| turn_words(s, n - 1, &names).expect("a turn");
+        assert_eq!(words(&s, 1), "Turn 1, Trumpet: 90 HP");
+        assert_eq!(words(&s, 3), "Turn 3, Trumpet: hits cover");
+        assert_eq!(words(&s, 8), "Turn 8, Tuba: Oompah (LV2), 90 HP, 1 ball popped");
+        assert_eq!(words(&s, 13), "Turn 13, Trumpet: 90 HP, the K.O.");
+        s.turns[8].cover_only = true;
+        assert_eq!(words(&s, 9), "Turn 9, Trumpet: Fanfare (LV3) hits cover");
+        s.turns[5].friendly = 90.0;
+        assert_eq!(words(&s, 6), "Turn 6, Tuba: 90 HP off its own side");
+        s.turns[5].damage = 200.0;
+        (s.turns[5].pops, s.turns[5].own_pops) = (3, 1);
+        assert_eq!(
+            words(&s, 6),
+            "Turn 6, Tuba: 110 HP, and 90 off its own side, 2 balls popped, 1 own ball popped"
+        );
+        // a ball that lost one of its glasses is not popped
+        s.turns[9].glasses = 1;
+        assert_eq!(words(&s, 10), "Turn 10, Tuba: Tuba storm (LV3), 90 HP, 1 glass broken");
+        s.turns[9].glasses = 2;
+        assert_eq!(
+            words(&s, 10),
+            "Turn 10, Tuba: Tuba storm (LV3), 90 HP, 2 glasses broken"
+        );
+        s.turns[6].lost = true;
+        assert_eq!(words(&s, 7), "Turn 7, Trumpet: frozen, no shot");
+        s.turns[12].special = Some((0, "HIGH C".to_string()));
+        assert_eq!(words(&s, 13), "Turn 13, Trumpet: High C (low), 90 HP, the K.O.");
+        s.turns[0].damage = 0.0;
+        assert_eq!(words(&s, 1), "Turn 1, Trumpet: no damage");
+        assert_eq!(turn_words(&s, 13, &names), None);
+        assert_eq!(turn_words(&seed_890(), 0, &names), None);
     }
 
     /// The sample Stage Dive ([`crate::seam::sample::dive_story`]): the FLUTES win with one left in turn 24 (0:50.8).

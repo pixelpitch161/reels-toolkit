@@ -7,6 +7,8 @@
 //!
 //! Buses: its own `accordion` (`self.bus`), the shared `fx` and `solo`. Its own noise: every random draw is a
 //! generator of its own seed.
+//!
+//! In its second form (`form2_sound.rs`) it plays another part: the fight's hooks hand over to it at the top.
 
 use std::sync::Arc;
 
@@ -23,6 +25,7 @@ use bf_sound::voice::engine2::play::{Play, Register};
 use bf_sound::voice::pp;
 use bf_sound::voice::real::{self, RealNotes};
 
+use super::form2_sound::Form2;
 use super::voice::{REWORK, reed};
 
 /// The name the part's errors carry.
@@ -299,6 +302,9 @@ impl Sound for AccordionSound {
     /// A full chord blast, every reed, the bellows wheezing.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
+        if let Some(part) = Form2::of(ctx, self.k) {
+            part.card(ctx, mix, &bus)?;
+        }
         let (vo, oom) = self.voicing(ctx, t)?;
         let mut ms = vec![oom, oom + 12.0];
         ms.extend(vo.iter().copied());
@@ -331,6 +337,9 @@ impl Sound for AccordionSound {
     /// Bites are oom (the opening) + pah (the snap); SQUEEZEBOX squeals; FULL BELLOWS inhales, then blasts.
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let (k, bus) = (self.k, self.bus(ctx));
+        if let Some(part) = Form2::of(ctx, k) {
+            return part.play(ctx, mix, &bus);
+        }
         let t_ko = ctx.show.t_ko;
         let mut main_open = true;
         // written by the composer: its part plays the bites' oom and pah; the chomp of a landed bite, the squeal
@@ -464,9 +473,20 @@ impl Sound for AccordionSound {
         Ok(())
     }
 
-    /// The bellows tear.
+    /// The second form's silences, and what sounds in them (the first form gives way to nobody).
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        match Form2::of(ctx, self.k) {
+            Some(part) => part.give_way(ctx, mix, &self.bus(ctx)),
+            None => Ok(()),
+        }
+    }
+
+    /// The bellows tear. (The second form falls open under its own weight.)
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         let bus = self.bus(ctx);
+        if let Some(part) = Form2::of(ctx, self.k) {
+            return part.lost(ctx, mix, &bus);
+        }
         // its reeds were written on A: under Composed they stand on the fight's key note
         let by = crate::fighters::shared::keyed::shift(ctx, 9, false);
         mix.place(&bus, &Sig::Mono(tear_in(1.4, 23, by)), ctx.show.t_hs, 0.36, 0.0);
@@ -479,9 +499,17 @@ impl Sound for AccordionSound {
         let mut ms = vec![oom + 12.0];
         ms.extend(vo.iter().copied());
         ms.push(vo[0] + 12.0);
+        // (the second form is looking for somebody by then: a short one)
+        let long = match Form2::of(ctx, self.k) {
+            Some(part) => {
+                part.won(ctx, mix)?;
+                0.3
+            }
+            None => 1.0,
+        };
         mix.place(
             "solo",
-            &Sig::Mono(self.chord(ctx, &ms, 1.0, 1.0, false, 0.4, 51)?),
+            &Sig::Mono(self.chord(ctx, &ms, long, 1.0, false, 0.4, 51)?),
             tw,
             0.36,
             0.0,
@@ -510,6 +538,14 @@ impl Sound for AccordionSound {
                 0.44,
                 0.0,
             );
+        }
+        Ok(())
+    }
+
+    /// The second form squeezes the video, and the music with it.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if let Some(part) = Form2::of(ctx, self.k) {
+            part.squeezes_the_music(ctx, mix);
         }
         Ok(())
     }

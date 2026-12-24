@@ -21,24 +21,31 @@ use bf_core::event::Event;
 use bf_core::py::{self, py_max, py_min};
 use bf_core::rng::Generator;
 use bf_core::roster::FighterCfg;
+use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
+use bf_picture::look::{
+    CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint,
+};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
 use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, BACK, BLUE, CORNERS, FRONT, POST_H, R_BALL as R, RED, ROPE_Y};
-use bf_picture::title::layout;
+use bf_picture::sprite::Mesh;
+use bf_picture::title::layout::{self, Layout};
 
 use crate::fighters::shared::reeds::{self, INK, Num, Px};
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
+/// Its second form, the one who never looks back.
+#[path = "form2/mod.rs"]
+pub(super) mod form2;
 
 /// `CORE`: the bolts' white-hot core.
 const CORE: V3 = [246.0, 255.0, 238.0];
@@ -320,6 +327,14 @@ fn img_set(arr: &mut Img<f32>, x: usize, y: usize, col: V3) {
 pub struct ElectricLook {
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
+    /// The form the fight file has it fight in ([`Look::form`]).
+    form: i64,
+    /// The model its colour design has.
+    painted: Option<Mesh>,
+    /// The second form for the VS card.
+    card: Option<form2::Card>,
+    /// Its second form, when the fight is one of its.
+    two: Option<Box<form2::Man>>,
     /// Its side.
     k: usize,
     /// `BOLTS`.
@@ -473,10 +488,21 @@ impl ElectricLook {
 impl Look for ElectricLook {
     /// `['body'] * 5 + ['neck'] * 3 + ['pickup'] * 3 + ['string'] * 4`.
     fn shards(&self) -> Vec<String> {
+        if self.two.is_some() {
+            return form2::shards();
+        }
         [("body", 5), ("neck", 3), ("pickup", 3), ("string", 4)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
             .collect()
+    }
+
+    fn takes_ko(&self) -> bool {
+        self.two.as_ref().is_some_and(|m| m.takes_ko())
+    }
+
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        self.two.as_ref().map_or(Vec::new(), |m| m.jolts(e))
     }
 
     fn spark_big(&self) -> &[&str] {
@@ -499,8 +525,56 @@ impl Look for ElectricLook {
         &[]
     }
 
+    fn title_own_panel(&self) -> bool {
+        self.card.is_some()
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.card.is_some() { form2::WALL_FRAMES } else { 0 }
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, _card: &Layout, i: usize, _n: usize) {
+        form2::wall(base, i);
+    }
+
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        self.card.as_ref().map(|_| form2::across(side, card))
+    }
+
+    fn title_worn(&self, _side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.card.as_ref().map(|c| c.worn(r))
+    }
+
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<bf_picture::title::Sticker> {
+        self.card.as_ref().and_then(|_| form2::seen_through(side, card))
+    }
+
+    fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
+        self.card.as_ref().map(|c| c.sprite(r))
+    }
+
+    fn wear(&mut self, _design: u32, painted: Option<&Mesh>) {
+        self.painted = painted.cloned();
+    }
+
     fn title_pattern(&self, base: &mut RgbF) {
+        if self.card.is_some() {
+            return form2::wall(base, 0);
+        }
         title_pattern(base);
+    }
+
+    fn form(&mut self, form: i64) {
+        self.form = form;
+        if form == 2 {
+            let own = || crate::picture::mesh("ELECTRIC");
+            self.card = self.painted.take().or_else(own).map(|m| form2::Card::of(&m));
+        }
+    }
+
+    /// The second form's guitar goes on outside its ball: inside is only the body.
+    fn sprite(&self, r: u32, _yaw: f64, _roll: f64) -> Option<Img<u8>> {
+        self.two.as_ref().and_then(|m| m.sprite(r))
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -510,6 +584,10 @@ impl Look for ElectricLook {
     /// `Look(P, k)` with `self.cfg = cfg`, then `setup()`: the look reads no roster number, only side `k`'s events.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.two = form2::Man::read(p, k);
+        if self.two.is_some() {
+            return;
+        }
         self.nums = bold::Nums::of(cfg);
         let ev = &p.rec.events;
         let mine = |e: &Event, kind: &str| e.kind == kind && e.who() == Some(k);
@@ -564,7 +642,10 @@ impl Look for ElectricLook {
     }
 
     // ------------------------------------------------------------ state
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(m) = &self.two {
+            return m.state(p, kk, st, t, phase, gl);
+        }
         if p.bold && kk == self.k && phase == Phase::Fight {
             self.bold_state(p, st, t);
         }
@@ -597,18 +678,64 @@ impl Look for ElectricLook {
     }
 
     fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if let Some(m) = &self.two {
+            return (glass, m.roll(kk, roll));
+        }
         if p.bold && kk == self.k {
             return (glass, self.bold_roll(p, t, roll));
         }
         (glass, roll)
     }
 
+    fn ball_glass(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, px: &GlassPx, inner: &mut V3) {
+        if let Some(m) = &self.two {
+            m.ball_glass(p, kk, t, px, inner);
+        }
+    }
+
+    fn ball_lit<'a>(&'a self, p: &'a PictureCtx, kk: usize, _st: &BallState, t: f64) -> Option<Tint<'a>> {
+        self.two.as_ref().and_then(|m| m.ball_lit(p, kk, t))
+    }
+
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if let Some(m) = &self.two {
+            m.ball_after_sprite(p, kk, t, arr, s, rp);
+        }
+    }
+
+    fn ring_split(&self, p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
+        self.two.as_ref().and_then(|m| m.ring_split(p, t))
+    }
+
+    fn shadow_off(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.two.as_ref().is_some_and(|m| m.shadow_off(p, kk, t))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        self.two.as_ref().map_or(Vec::new(), |m| m.before_rings(p, f))
+    }
+
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        if let Some(m) = &self.two {
+            return m.hides_hp(p, kk, t);
+        }
         kk == self.k && self.smash_at(p, t).is_some()
     }
 
     // ------------------------------------------------------------ events
-    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(m) = &self.two {
+            return m.shake(e).or_else(|| DefaultLook.shake(p, e));
+        }
         if e.kind == "smash" {
             return Some(2.5);
         }
@@ -619,7 +746,22 @@ impl Look for ElectricLook {
         if e.kind == "slam" { Some(1.6) } else { None }
     }
 
+    fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, size: HitSize) -> Option<HitSize> {
+        match &self.two {
+            Some(_) => form2::pops(how(e)).then_some(size),
+            None => Some(size),
+        }
+    }
+
     fn spark(&self, _p: &PictureCtx, e: &Event) -> Spark {
+        if self.two.is_some() {
+            return (
+                [200.0, 255.0, 210.0],
+                if form2::pops(how(e)) { 6 } else { 0 },
+                2.2,
+                0.16,
+            );
+        }
         match how(e) {
             "smash" => ([140.0, 255.0, 160.0], 18, 3.4, 0.32),
             "splinter" => ([226.0, 196.0, 140.0], 6, 2.0, 0.2),
@@ -628,6 +770,9 @@ impl Look for ElectricLook {
     }
 
     fn hit_glow(&self, _p: &PictureCtx, e: &Event) -> Option<(f64, f64)> {
+        if self.two.is_some() {
+            return None;
+        }
         match how(e) {
             "smash" => Some((16.0, 0.4)),
             "bolt" => Some((11.0, 0.35)),
@@ -635,7 +780,10 @@ impl Look for ElectricLook {
         }
     }
 
-    fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(m) = &self.two {
+            return m.rope(e).or_else(|| DefaultLook.rope(p, e));
+        }
         if e.kind == "smash" { Some(1.0) } else { None }
     }
 
@@ -797,6 +945,9 @@ impl Look for ElectricLook {
 
     // ------------------------------------------------------------ the canvas
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if self.two.is_some() {
+            return;
+        }
         if p.bold {
             return self.bold_canvas(p, ic, c);
         }
@@ -822,6 +973,9 @@ impl Look for ElectricLook {
     }
 
     fn canvas_wave(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, w: &Wave) {
+        if self.two.is_some() {
+            return;
+        }
         if p.bold {
             return self.bold_canvas_wave(p, ic, c, w);
         }
@@ -848,6 +1002,9 @@ impl Look for ElectricLook {
 
     // ------------------------------------------------------------ the painter pass: its pieces while smashed
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(m) = &self.two {
+            return m.items(p, f);
+        }
         if p.bold {
             // the four shards are drawn after the grade
             return Vec::new();
@@ -862,6 +1019,9 @@ impl Look for ElectricLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(m) = &self.two {
+            return m.draw(p, f, fr, payload);
+        }
         let Some(&Pieces { sm, u }) = payload.downcast_ref::<Pieces>() else {
             return;
         };
@@ -921,6 +1081,9 @@ impl Look for ElectricLook {
 
     // ------------------------------------------------------------ effects over the ring
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if self.two.is_some() {
+            return;
+        }
         if p.bold {
             return self.bold_over_ring(p, f, arr);
         }
@@ -1064,7 +1227,9 @@ impl Look for ElectricLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
-        if p.bold {
+        if let Some(m) = &self.two {
+            m.after_grade(p, img, f);
+        } else if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -1088,6 +1253,9 @@ impl Look for ElectricLook {
         size: f64,
         curl: f64,
     ) {
+        if let Some(m) = &self.two {
+            return m.shard(p, arr, cam, kind, pos, rot, size, curl);
+        }
         let d = [dmath::cos(rot), dmath::sin(rot)];
         let nn = [-d[1], d[0]];
         let c = [pos[0], pos[2]];

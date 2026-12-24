@@ -98,7 +98,7 @@ fn named(s: &Setup) -> String {
 
 /// What a special sends when it starts, for every fighter that cannot start one while another of its own is under way:
 /// the fighter, the ability's kind, the event.
-const STARTS: [(&str, &str, &str); 20] = [
+const STARTS: [(&str, &str, &str); 23] = [
     ("FLUTE", "haste", "blowpipe"),
     ("FLUTE", "dance", "dance"),
     ("FLUTE", "wave", "king"),
@@ -119,6 +119,9 @@ const STARTS: [(&str, &str, &str); 20] = [
     ("FLUGELHORN", "flank", "fha_start"),
     ("FLUGELHORN", "arc", "fhb_start"),
     ("FLUGELHORN", "take_wing", "fhc_start"),
+    ("BASS CLARINET", "snip", "bcc_start"),
+    ("BASS CLARINET", "twin", "bcn_start"),
+    ("BASS CLARINET", "lights_out", "bct_start"),
 ];
 
 /// The specials of fighter `k` that were announced and did nothing.
@@ -226,7 +229,8 @@ fn no_enemy_slips_through_a_ring() {
 }
 
 /// How long at most fighter `o` is held in one spot with the other right beside it: it stays within a third of a unit
-/// of where it was, and next to a rope, if `roped`. In seconds.
+/// of where it was, and next to a rope, if `roped`. In seconds. A special that carries it (the BASS CLARINET's nutcracker
+/// has it between its teeth for three seconds) is not it standing there.
 fn held(s: &Setup, o: usize, roped: bool) -> f64 {
     let mut f = Fight::new(s, false).expect("the fight starts");
     let mut sched = Schedule::new(&mut f);
@@ -237,7 +241,7 @@ fn held(s: &Setup, o: usize, roped: bool) -> f64 {
         let p = f.balls[o].p;
         let lim = f.rules.a - f.balls[o].rad.unwrap_or(f.rules.r) - 0.35;
         let there = !roped || p[0].abs() > lim || p[1].abs() > lim;
-        if there && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
+        if there && !f.balls[o].carried && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
             most = most.max(f.t - since);
         } else {
             (spot, since) = (p, f.t);
@@ -283,6 +287,16 @@ fn a_contrabassoon_gets_away_from_its_own_pipes() {
     }
     let first = of(1, 1);
     assert!(first[0].0 > 5.0, "the first edition never did: {:?}", first[0]);
+}
+
+/// A CONTRABASS CLARINET's tug (its second form steers itself: the engine never walks it) keeps moving, and so does whoever
+/// it shoves about.
+#[test]
+fn a_tugboat_does_not_lie_at_anchor() {
+    let all = longest(against_all(2, &["CONTRABASS CLARINET"], 2, |s, k| {
+        [k, 1 - k].map(|i| (held(s, i, false), named(s))).to_vec()
+    }));
+    assert!(all[0].0 < 4.0, "{:?}", &all[..5]);
 }
 
 /// A TUBA in the air over its enemy (SUBSONIC) or winded after it does not charge too. Under the first edition an

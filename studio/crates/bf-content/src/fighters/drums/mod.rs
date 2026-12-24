@@ -20,6 +20,8 @@ pub mod look;
 pub mod sound;
 pub mod state;
 pub mod voice;
+mod when;
+mod windup;
 
 pub use card::{CARD, card};
 

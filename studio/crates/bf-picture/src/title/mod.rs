@@ -43,10 +43,12 @@
 //! (`tests/title_frames.rs`).
 
 pub mod bold;
+pub(crate) mod burst;
 pub mod fx;
 pub mod layout;
 pub mod panels;
 pub mod patterns;
+pub mod walk;
 pub mod words;
 
 #[cfg(test)]
@@ -137,15 +139,24 @@ pub struct TitleCard {
     sprites: [Img<u8>; 2],
     /// `crack_pts()`.
     crack: Vec<Vec<(f64, f64)>>,
-    /// The looks' things across the divider on the bold card ([`Look::title_deco`]): pictures and opacities.
-    deco: Vec<(RgbF, Img<f64>)>,
-    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it.
-    worn: [Option<[Img<u8>; 2]>; 2],
+    /// The looks' things across the divider on the bold card ([`Look::title_deco`]): whose, pictures and opacities.
+    deco: Vec<(usize, (RgbF, Img<f64>))>,
+    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it; its pictures.
+    worn: [Vec<[Img<u8>; 2]>; 2],
+    /// Whether a panel stays where it is on the bold card ([`Look::title_panel_stays`]).
+    stays: [bool; 2],
     /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
     stickers: Vec<Sticker>,
+    /// Whose worn things are gone, and which stickers, once the card is broken ([`Look::title_bare_fall`]).
+    bare_fall: [bool; 2],
+    gone: Vec<bool>,
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
     /// card, the port of `title.py`.
     bold: Option<Box<bold::Bold>>,
+    /// When the Main Event's card opens and closes ([`TitleCard::into_walk`]); `None` is any other card.
+    walk: Option<walk::Walk>,
+    /// When the remaster's card breaks and comes back ([`TitleCard::into_burst`]); `None` is any other card.
+    burst: Option<burst::Burst>,
     /// The opening's hooks on the bold card ([`TitleCard::with_opening`]): the blocks, the requester's bubble,
     /// and with `together` the order of the slams.
     opening: Option<Box<crate::bold::opening::OpeningFx>>,
@@ -437,9 +448,20 @@ impl TitleCard {
         // that lighter tone; its panel keeps its own colour
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
         let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
-        let deco = (0..2).filter_map(|k| looks[k].look.title_deco(k, &layout)).collect();
-        let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
-        let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
+        let deco = (0..2)
+            .filter_map(|k| Some((k, looks[k].look.title_deco(k, &layout)?)))
+            .collect();
+        let worn = [0, 1].map(|k| {
+            let look = looks[k].look;
+            (0..look.title_worn_frames())
+                .map_while(|i| look.title_worn_frame(k, layout.balls[k].r, i))
+                .collect()
+        });
+        let stays = [0, 1].map(|k| looks[k].look.title_panel_stays());
+        let bare_fall = [0, 1].map(|k| looks[k].look.title_bare_fall());
+        let (gone, stickers) = (0..2)
+            .filter_map(|k| Some((bare_fall[k], looks[k].look.title_sticker(k, &layout)?)))
+            .unzip();
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,
@@ -454,10 +476,20 @@ impl TitleCard {
             crack: fx::crack_pts(),
             deco,
             worn,
+            stays,
             stickers,
+            bare_fall,
+            gone,
             bold: None,
+            walk: None,
+            burst: None,
             opening: None,
         })
+    }
+
+    /// What the Main Event cuts its cloth from: each side's panel with the fighter's pattern, and its big ball.
+    pub(crate) fn cloth(&self) -> (&[RgbF; 2], &[Img<u8>; 2]) {
+        (&self.panels, &self.sprites)
     }
 
     /// This card with the opening's hooks `fx` (the intro card hooks, 2026-12-09). With `together` the slams
@@ -492,8 +524,15 @@ impl TitleCard {
     /// gone, which every reader takes the same way: [`TitleCard::draw`] draws nothing from `OPEN_PX - 1` up, and
     /// the renderer's "the card is shut" is `door_offset(t) == 0.0`.
     ///
-    /// The bold card has no doors; it answers with [`bold::door_offset`], which reads the same way.
+    /// The bold card has no doors; it answers with [`bold::door_offset`], which reads the same way, and so does the Main
+    /// Event's.
     pub fn door_offset(&self, t: f64) -> f64 {
+        if let Some(w) = &self.walk {
+            return w.door_offset(t);
+        }
+        if let Some(b) = &self.burst {
+            return b.door_offset(t);
+        }
         if self.bold.is_some() {
             return bold::door_offset(&self.grid, t);
         }
@@ -519,9 +558,9 @@ impl TitleCard {
     /// tempos (up to 198 BPM) this is the last frame of the hold after the right name has landed; from 199 BPM the
     /// doors open while the last jolt still runs, and it is the last shut frame, with all three words up.
     ///
-    /// The bold card's is [`bold::cover_frame`]: the last frame before beat 4.
+    /// The bold card's is [`bold::cover_frame`]: the last frame before beat 4. So is the Main Event's.
     pub fn cover_frame(&self) -> usize {
-        if self.bold.is_some() {
+        if self.bold.is_some() || self.walk.is_some() || self.burst.is_some() {
             return bold::cover_frame(&self.grid);
         }
         cover_frame(&self.grid)
@@ -539,7 +578,13 @@ impl TitleCard {
     /// The frame under the card is dimmed to 55 %, each door is laid over it (its panel at 94 %, the ball, the
     /// tag, the words and the crack opaque) at its place for `t`, shaken as one piece; over the shut card come
     /// the slam effects. The result is clipped to 0..255 and cut to bytes.
+    ///
+    /// The Main Event's card ([`TitleCard::into_walk`]) and the remaster's ([`TitleCard::into_burst`]) are part of their
+    /// halls, which draw them: nothing is drawn here.
     pub fn draw_logged(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        if self.walk.is_some() || self.burst.is_some() {
+            return;
+        }
         assert!(
             (img.w, img.h, img.c) == (W, H, 3),
             "the title card is drawn on a {W} x {H} RGB frame, not {} x {} with {} channels",

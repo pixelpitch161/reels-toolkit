@@ -5,28 +5,35 @@
 //! - LV3, TREMOLO (3 shots): three quick bow strokes.
 //! - LOW, SCREECH (wave): a screech across the enemy side.
 //!
-//! In Boxing the ring is its violin: it bows the ropes, lets them fire it, saws at them and makes all four scream. Here
-//! the page is: the staff's lines are its strings, and one bow does everything. What is drawn: it salutes with the bow and
-//! throws it like a sabre, and a moment after the clean cut the ball's rind falls open along it and snaps shut; the bow hooks the
-//! staff's five lines and draws them back like rubber bands (Boxing's slingshot), and their notes burst on whom they meet,
-//! full of ink; it saws to and fro on the enemy until it smokes, sparks and burns, and toasts a marshmallow in the fire;
-//! and all its own balls put on ear defenders before a bow as long as the page is high is scraped over the staves: their
-//! lines go wild and all glass cracks.
+//! In Boxing the ring is its violin: it bows the ropes, lets them fire it, saws at them and makes all four scream. Here one
+//! bow does everything. What is drawn:
+//!
+//! - Ordinary: it salutes with the bow and throws it like a sabre; a moment after the clean cut the ball notices what it is:
+//!   an avocado, the ball its stone, an egg that fries on the page with the ball for its yolk, or an orange, peeled in one long
+//!   curl.
+//!   They take turns, and snap shut again; of a ball that is gone the rind stays on the mat.
+//! - PIZZICATO, taken at its word: pizza. In a baker's hat it cuts one with the bow, four times right through; the slices are
+//!   flicked up, hang on strings of cheese, are plucked off them, and land on the enemies' faces, point down.
+//! - TREMOLO: it saws to and fro on the enemy until it smokes, sparks and burns, and toasts a fat marshmallow in the fire:
+//!   white, golden, brown, and then that burns too.
+//! - SCREECH: all its own balls put on ear defenders; a bow comes in slantwise, stands up as high as the page and is scraped
+//!   over the staves: their lines go wild, the enemies huddle together, all glass cracks, and whoever it goes over, his hair
+//!   stands on end; one of them has ear defenders too, half a beat too late.
 
 use bf_barfight::page::PAGE_H;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
-    turn,
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, SMOKE, Shot, Show, Strike, Tool, WHITE, blob,
-    hex, jolt, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, SILVER, SMOKE, Shot, Show, Strike, Tool,
+    WHITE, blob, hex, jolt, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(bow_blade).hit(CUT),
-    lv2: Act::new(pizzicato).marks(blots).hit(Hit::SOFT),
+    lv2: Act::new(pizzicato).marks(greasy).hit(Hit::SOFT),
     lv3: Act::new(tremolo).marks(burnt).hit(RUB),
     low: Act::new(screech).marks(jangled).hit(CRAZE),
     wears: None,
@@ -60,8 +67,6 @@ const EBONY: Col = hex(0x3a3244);
 const PEARL: Col = hex(0xd8f0ff);
 const VIOLET: Col = hex(0xb062ff);
 const LILAC: Col = hex(0xe2c4ff);
-/// The paper, for what covers up its print.
-const PAPER: Col = hex(0xf4ecda);
 /// Printer's ink, wet.
 const WET: Col = hex(0x2c2340);
 /// Fire, from its edge to its heart.
@@ -206,7 +211,12 @@ fn bow_blade(fx: &mut Fx, s: &Strike) {
     // home it goes, twice round, and back into the glass
     let home = seg(s.b, 0.75, 2.0);
     let from = polar(arm, turned, ARM.1);
-    let at = off(along(from, s.me, eio(home)), slant, 0.0, -hand * 1.4 * bump(home));
+    let at = off(
+        along(from, s.me, eio(home)),
+        slant,
+        -0.8 * bump(home),
+        hand * 1.2 * bump(home),
+    );
     let k = 1.0 - ei(seg(home, 0.8, 1.0));
     if k > 0.05 {
         let spun = turned - hand * 2.0 * TAU * eio(home);
@@ -248,8 +258,8 @@ fn bow_blade(fx: &mut Fx, s: &Strike) {
     let open = eo(seg(age, 0.0, 0.1)) * (1.0 - s.on(2.2, 3.4));
     let long = if shot.on == On::Note { 1.9 } else { 3.2 };
     slit(fx, c, edge, long, 0.075 * open);
-    if let Some(b) = hit.filter(|b| !b.popped && !b.shell && !b.shielded) {
-        melon(fx, s, b, edge);
+    if let Some(b) = hit.filter(|b| !b.shielded && (b.popped || !b.shell)) {
+        notices(fx, s, b, edge);
     }
 }
 
@@ -319,32 +329,59 @@ fn slit(fx: &mut Fx, c: P, edge: f64, long: f64, wide: f64) {
         .poly(&lens(wide, 0.0), hex(0x1c1018), 1.0);
 }
 
-/// When the cut ball falls open and when it is shut again, in beats after the hit; how long before another blow on it it
-/// is shut in any case, and how long it is open at least, else it stays shut.
+/// When the cut ball falls open and when it is shut again, in beats after the hit.
 const OPENS: f64 = 0.42;
-const SHUTS: f64 = 1.72;
-const AHEAD: f64 = 0.08;
-const AT_LEAST: f64 = 0.35;
+const SHUTS: f64 = 1.85;
 
-/// How far the halves lie apart, how far each has rolled over to show its flesh, and how big the ball that sits between
-/// them is meanwhile, like the stone in the fruit: its instrument is seen all the time.
-const APART: f64 = 0.62;
-const ROLLED: f64 = 0.5;
-const STONE: f64 = 0.74;
+/// How big the ball is while it is an avocado's stone, and how far from it the other half of the avocado lies, balls.
+const STONE: f64 = 0.8;
+const APART: f64 = 2.25;
 
-/// The ball as it notices: a bright line across the glass first; then its rind falls open along it, a melon in two halves
-/// with notes for pips, which rock on the page beside it and snap shut again.
-fn melon(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
-    let at = jolt(b, 1.0).off;
+/// A ball that has fallen open: its middle, the angle of the cut, the colour of its glass; how long it has been open
+/// (seconds) and how far it is (1 all the way, a little more as it falls); whether the ball itself is gone, so that nothing
+/// but its rind is left on the mat, and how much of that is still there.
+struct Cut {
+    c: P,
+    edge: f64,
+    skin: Col,
+    falls: f64,
+    open: f64,
+    bare: bool,
+    left: f64,
+    seed: u64,
+}
+
+/// The ball as it notices: a bright line across the glass first; then it turns out what it is. An avocado, an egg, an orange, in
+/// turn: it lies there open, whatever else strikes it, and snaps shut again. If the ball is gone, what it was in stays on
+/// its mat for a while.
+fn notices(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
+    let gone = (s.blows.iter()).find(|x| x.ball == b.ball && x.popped && x.landed());
+    let at = if gone.is_some() { (0.0, 0.0) } else { shaken(s, b.ball) };
     let c = (b.at.0 + at.0, b.at.1 + at.1);
-    let falls = s.since(OPENS);
-    // (a note that joins in, a shot thrown back: whatever strikes it next strikes a whole ball)
-    let next = (s.blows.iter().filter(|x| x.ball == b.ball && x.age < b.age))
-        .map(|x| (b.age - x.age) / s.beat - AHEAD)
-        .fold(SHUTS, f64::min);
-    let shut = s.since(if next < OPENS + AT_LEAST { OPENS } else { next });
+    let mut cut = Cut {
+        c,
+        edge,
+        skin: b.glass,
+        falls: s.since(OPENS),
+        open: 0.0,
+        bare: gone.is_some(),
+        left: 1.0,
+        seed: s.seed,
+    };
+    if let Some(x) = gone {
+        // (what it lay in, from the moment there is room on the mat)
+        cut.falls = s.since(if b.popped { 0.45 } else { OPENS });
+        let since = (b.age - x.age) / s.beat;
+        cut.left = 1.0 - ei(s.on((since + 1.3).max(2.7), (since + 1.8).max(3.3)));
+        cut.open = pop(seg(cut.falls, 0.0, 0.18));
+        if cut.falls >= 0.0 && cut.left > 0.05 {
+            opened(fx, s, &cut, b);
+        }
+        return;
+    }
+    let shut = s.since(SHUTS);
     let line = eo(seg(b.now, 0.0, 0.07)) * (1.0 - seg(shut, 0.1, 0.35));
-    if falls < 0.0 || shut >= 0.0 {
+    if cut.falls < 0.0 || shut >= 0.0 {
         // the line the edge went along
         let ends = [-1.0, -0.4, 0.4, 1.0].map(|x| (off(c, edge, 1.04 * x * line, 0.0), 0.075 - 0.04 * f64::abs(x)));
         fx.band(MID + 0.5, ends.to_vec(), WHITE, 1.0, false, line);
@@ -363,219 +400,804 @@ fn melon(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
         );
         return;
     }
-    // how far the halves have rolled back from each other, showing what is inside
-    let open = pop(seg(falls, 0.0, 0.16)) * (1.0 - ei(seg(shut, -0.09, 0.0))) + 0.14 * ring(falls - 0.12, 2.6, 0.5);
-    let tilt = ROLLED * open.max(0.0);
-    let gap = APART * open.clamp(0.0, 1.2);
-    let place = Place::facing(up(c, LOW), edge);
-    let skin = b.glass;
-    for side in [-1.0, 1.0] {
-        let mid = side * (gap + tilt);
-        let mut t = Tool::new(place);
-        let dome: Vec<P> = (0..=16)
-            .map(|i| {
-                let a = PI * f64::from(i) / 16.0;
-                (cos(a), mid + side * sin(a))
-            })
-            .chain((1..16).map(|i| {
-                let a = PI * f64::from(i) / 16.0;
-                (-cos(a), mid - side * tilt * sin(a))
-            }))
-            .collect();
-        t.slab(&dome, skin);
-        // skin, rind, flesh, and its pips
-        for (rx, ry, col) in [
-            (0.99, 0.99, mix(skin, INK, 0.28)),
-            (0.91, 0.86, RIND),
-            (0.77, 0.68, FLESH),
-            (0.4, 0.34, mix(FLESH, WHITE, 0.3)),
-        ] {
-            t.oval((0.0, mid), rx, (ry * tilt).max(0.02), col).flat();
+    cut.open =
+        pop(seg(cut.falls, 0.0, 0.16)) * (1.0 - ei(seg(shut, -0.09, 0.0))) + 0.14 * ring(cut.falls - 0.12, 2.6, 0.5);
+    opened(fx, s, &cut, b);
+}
+
+/// The ball of the blow `b` lies open.
+fn opened(fx: &mut Fx, s: &Strike, cut: &Cut, b: &Blow) {
+    let juice = match s.nth % 3 {
+        0 => {
+            avocado(fx, s, cut);
+            FLESH
         }
-        if tilt > 0.2 {
-            for i in 0..7 {
-                let a = TAU * (f64::from(i) + 0.25) / 7.0;
-                let p = (0.58 * cos(a), mid + 0.5 * tilt * sin(a));
-                t.oval(p, 0.085, 0.06, WET).flat();
-            }
+        1 => {
+            egg(fx, cut, s.t);
+            YOLK
+        }
+        _ => {
+            orange(fx, cut);
+            JUICE
+        }
+    };
+    fx.splash(up(cut.c, MID + 0.6), None, cut.falls, 0.45, 6, 6.5, juice, s.seed + 3);
+    if !cut.bare {
+        let small = if s.nth.is_multiple_of(3) { STONE } else { 0.86 };
+        fx.pose(
+            b.ball,
+            Pose {
+                size: lerp(1.0, small, cut.open.clamp(0.0, 1.0)),
+                squash: if s.nth % 3 == 1 {
+                    0.12 * ring(cut.falls, 3.2, 0.9)
+                } else {
+                    0.0
+                },
+                way: cut.edge,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// An avocado, halved: in the one half the ball sits as its stone, in the other, which slides off to where there is more
+/// room and rocks there, is the hollow it left.
+fn avocado(fx: &mut Fx, s: &Strike, cut: &Cut) {
+    let open = cut.open.clamp(0.0, 1.15);
+    let k = cut.left * lerp(0.6, 1.0, open);
+    // (its stalk up the page)
+    let edge = if sin(cut.edge) > 0.0 { cut.edge + PI } else { cut.edge };
+    let near = |side: f64| {
+        let p = off(cut.c, edge, 0.0, side * (APART + 0.6));
+        let wall = p.0.min(s.page.0 - p.0) + 1.5;
+        (s.foes.iter().chain(&s.mates))
+            .map(|b| dist(b.at, p))
+            .filter(|d| *d > 0.1)
+            .fold(wall, f64::min)
+    };
+    let side = if near(1.0) >= near(-1.0) { 1.0 } else { -1.0 };
+    let rocks = 0.16 * ring(cut.falls - 0.12, 2.6, 0.6);
+    for (half, empty) in [(0.0, cut.bare), (side, true)] {
+        let c = off(cut.c, edge, 0.0, half * APART * open);
+        let mut t = Tool::new(Place::along(up(c, LOW), edge + half * (0.22 * open + rocks)).scaled(k, k));
+        // a pear, round where its stone sits: its skin, its flesh, greener and yellower
+        let pear = |w: f64| -> Vec<P> {
+            (0..28)
+                .map(|i| TAU * f64::from(i) / 28.0)
+                .map(|a| {
+                    let on = cos(a);
+                    let wide = 1.12 - 0.36 * seg(on, -0.35, 1.0);
+                    (0.42 + (1.62 - w) * on, (1.3 * wide - w) * sin(a))
+                })
+                .collect()
+        };
+        t.slab(&pear(0.0), SKIN);
+        for (w, col) in [(0.13, RIND), (0.24, FLESH), (0.46, mix(FLESH, YOLK, 0.35))] {
+            t.slab(&pear(w), col).flat();
+        }
+        if empty {
+            t.dot((0.0, 0.0), 0.82, HOLLOW).flat();
+            t.oval((0.1, 0.12), 0.6, 0.56, mix(HOLLOW, FLESH, 0.55)).flat();
         }
         fx.tool(t);
     }
-    fx.splash(up(c, MID + 0.6), None, falls, 0.45, 5, 6.5, FLESH, s.seed + 3);
-    fx.pose(
-        b.ball,
-        Pose {
-            size: lerp(1.0, STONE, open.clamp(0.0, 1.0)),
-            ..Pose::REST
-        },
+}
+
+/// An egg: its shell cracks in two, its white runs out over the page and fries there, and the ball is the yolk.
+fn egg(fx: &mut Fx, cut: &Cut, t: f64) {
+    let k = cut.left * cut.open.clamp(0.0, 1.1);
+    let runs = k * eo(seg(cut.falls, 0.0, 0.3));
+    // the white, crisp and brown at its edge, not quite still
+    let wobble = 1.0 + 0.02 * sin(t * 23.0);
+    let mut w = Tool::new(Place::page(LOW));
+    w.slab(
+        &blob(cut.c, 2.3 * runs * wobble, 0.9, cut.seed),
+        mix(CRUST, WHITE, 0.15),
     );
+    w.slab(&blob(cut.c, 2.12 * runs * wobble, 0.9, cut.seed), hex(0xfffdf4))
+        .flat();
+    w.oval((cut.c.0 + 0.16, cut.c.1 + 0.2), 1.24 * runs, 1.16 * runs, hex(0xe6dfe4))
+        .flat();
+    for i in 0..7u64 {
+        // it bubbles
+        let own = (t * (1.6 + rnd(cut.seed, i)) + rnd(cut.seed, 10 + i)).fract();
+        let p = polar(cut.c, TAU * (i as f64 + 0.6 * rnd(cut.seed, 20 + i)) / 7.0, 1.66 * runs);
+        w.dot(p, 0.2 * own * k, mix(CRUST, WHITE, 0.45)).flat();
+        w.dot(p, 0.12 * own * k, WHITE).flat();
+    }
+    fx.tool(w);
+    if cut.bare {
+        let mut y = Tool::new(Place::facing(up(cut.c, MID), 0.0));
+        y.dot((0.0, 0.0), 0.86 * k * (1.0 + 0.05 * ring(cut.falls, 3.2, 0.9)), YOLK);
+        y.oval((-0.3 * k, 0.34 * k), 0.24 * k, 0.15 * k, WHITE).flat();
+        fx.tool(y);
+    }
+    for i in 0..3u64 {
+        let own = (0.9 * t + i as f64 / 3.0).fract();
+        let p = (cut.c.0 + 1.3 * rnd2(cut.seed, 40 + i), cut.c.1 - 1.0 - 1.4 * own);
+        fx.puff(up(p, MID + 0.8), 0.34 * k, WHITE, own, cut.seed + i);
+    }
+    // the two halves of its shell, their edges jagged
+    for side in [-1.0, 1.0] {
+        let out = cut.edge + side * PI / 2.0;
+        let at = polar(cut.c, out, 0.35 + 1.95 * cut.open);
+        let rocks = 0.5 * side + 0.35 * ring(cut.falls - 0.1, 2.4, 0.7);
+        let mut t =
+            Tool::new(Place::facing(up(at, MID + 0.2), out + PI / 2.0 + rocks * cut.open).scaled(cut.left, cut.left));
+        let half = |r: f64, y: f64| -> Vec<P> {
+            (0..=14)
+                .map(|i| PI * f64::from(i) / 14.0)
+                .map(|a| (r * cos(a), 0.92 * r * sin(a) + y))
+                .chain((0..=8).map(|i| {
+                    let x = -1.0 + 0.25 * f64::from(i);
+                    (r * x, y + if i % 2 == 0 { 0.2 } else { -0.2 })
+                }))
+                .collect()
+        };
+        t.slab(&half(0.92, -0.2), hex(0xfffdf4));
+        t.slab(&half(0.98, 0.0), cut.skin);
+        t.taper(&[(-0.52, 0.5), (-0.16, 0.76)], 0.05, 0.09, WHITE).flat();
+        fx.tool(t);
+    }
 }
 
-/// A melon's rind and its flesh.
-const RIND: Col = hex(0xf6ffe0);
-const FLESH: Col = hex(0xff7f92);
-
-// ---- PIZZICATO: the staff's lines as five rubber bands
-
-/// The page's staves as it prints them, in page units: the top line of each, how far apart its five lines are, and where
-/// they start and end across the page.
-const STAVES: [f64; 4] = [38.0, 130.0, 222.0, 314.0];
-const GAP: f64 = 9.0;
-const ENDS: (f64, f64) = (112.0, 608.0);
-
-/// How many balls a page unit is.
-fn unit(s: &Strike) -> f64 {
-    s.page.1 / PAGE_H
+/// An orange, peeled in one go: its peel springs open round it in one long curl, its end still the little cap with the
+/// navel, and the glass shows the fruit. If the ball is gone the curl lies empty on the mat.
+fn orange(fx: &mut Fx, cut: &Cut) {
+    const N: i32 = 60;
+    const WOUND: f64 = 1.62 * TAU;
+    let open = cut.open.max(0.0);
+    let out = open * (1.0 + 0.2 * ring(cut.falls - 0.08, 2.2, 1.0));
+    let k = cut.left * open.min(1.0);
+    let near = if cut.bare { 0.3 } else { 1.22 };
+    // the free end comes to lie down and away from where the numbers stand
+    let curl = |v: f64, aside: f64| {
+        let a = 0.72 * PI - WOUND * (1.0 - v) * (0.5 + 0.5 * open);
+        polar(cut.c, a, cut.left * (near + 1.5 * out * v) + aside * k)
+    };
+    let line = |from: i32, to: i32, aside: f64| -> Vec<P> {
+        (from..=to).map(|i| curl(f64::from(i) / f64::from(N), aside)).collect()
+    };
+    let mut t = Tool::new(Place::page(MID + 0.3));
+    // its white inside, its outside with the pores
+    t.taper(&line(0, N, -0.13), 0.17 * k, 0.32 * k, PITH);
+    t.taper(&line(0, N, 0.07), 0.15 * k, 0.3 * k, ORANGE);
+    let end = curl(1.0, 0.0);
+    t.dot(end, 0.52 * k, ORANGE);
+    t.taper(&line(N / 3, N - 6, 0.22), 0.02 * k, 0.045 * k, mix(ORANGE, WHITE, 0.6))
+        .flat();
+    for i in (6..N - 4).step_by(4) {
+        let aside = if i % 8 == 2 { 0.12 } else { -0.02 };
+        t.dot(
+            curl(f64::from(i) / f64::from(N), aside),
+            0.05 * k,
+            mix(ORANGE, CRUST_LO, 0.55),
+        )
+        .flat();
+    }
+    t.dot(end, 0.17 * k, GREEN).flat();
+    for i in 0..5 {
+        let a = TAU * f64::from(i) / 5.0;
+        t.taper(&[end, polar(end, a, 0.3 * k)], 0.06 * k, 0.03 * k, BASIL)
+            .flat();
+    }
+    fx.tool(t);
+    if cut.bare {
+        return;
+    }
+    // the fruit: its slices, and the white between them
+    let mut t = Tool::new(Place::page(MID + 0.45));
+    t.dot(cut.c, 0.8 * k, JUICE).flat().glass(0.34);
+    for i in 0..8 {
+        let a = TAU * (f64::from(i) + 0.3) / 8.0;
+        t.taper(&[polar(cut.c, a, 0.14), polar(cut.c, a, 0.8)], 0.02, 0.055, WHITE)
+            .flat()
+            .glass(0.8 * k);
+    }
+    fx.tool(t);
 }
 
-/// The height of the line `i` of the staff that runs nearest to the page's row `y`.
-fn line_near(s: &Strike, y: f64, i: usize) -> f64 {
-    let u = unit(s);
-    let top = (STAVES.into_iter())
-        .min_by(|a, b| {
-            let far = |t: &f64| ((t + 2.0 * GAP) * u - y).abs();
-            far(a).total_cmp(&far(b))
-        })
-        .unwrap_or(STAVES[0]);
-    (top + GAP * i as f64) * u
+/// An avocado's skin, the green under it, its flesh, and where its stone was; the yolk of an egg; an orange's juice and the
+/// white of its peel.
+const SKIN: Col = hex(0x3f5f3a);
+const RIND: Col = hex(0x9ed04c);
+const FLESH: Col = hex(0xe3ee93);
+const HOLLOW: Col = hex(0xb39a4a);
+const YOLK: Col = hex(0xffb52e);
+const JUICE: Col = hex(0xffa63a);
+const ORANGE: Col = hex(0xff8a22);
+const PITH: Col = hex(0xfff0cc);
+
+// ---- PIZZICATO: a pizza
+
+/// What it is baked of, and the board it lies on.
+const CRUST: Col = hex(0xe9a048);
+const CRUST_LO: Col = hex(0xb06428);
+const SAUCE: Col = hex(0xf2662a);
+const CHEESE: Col = hex(0xffdb5c);
+const CHEESE_HI: Col = hex(0xfff4b8);
+const SALAMI: Col = hex(0xd23c38);
+const SALAMI_LO: Col = hex(0x8c1f2c);
+const OLIVE: Col = hex(0x3b3a52);
+const GREEN: Col = hex(0x9cb83a);
+const BASIL: Col = hex(0x46b04c);
+const BOARD: Col = hex(0xc98a4e);
+
+/// How far from its ball the pizza lies, how big it is (its radius), and the angle of one of its eight slices.
+const TABLE: f64 = 3.35;
+const PAN: f64 = 2.05;
+const EIGHTH: f64 = TAU / 8.0;
+/// The beats it is cut on, each time right through; the one the slices are flicked up on; how long before it lands each is
+/// plucked off its strings of cheese, in beats.
+const CUTS: [f64; 4] = [-3.5, -3.0, -2.5, -2.0];
+const FLICK: f64 = -1.5;
+const PLUCK: f64 = 1.0;
+/// How far from a slice's middle its point is, and how far its crust; how far from the middle of a ball the middle of the
+/// slice lies that has hit it, its point over the ball's face.
+const POINT: f64 = 1.5;
+const RIM: f64 = 1.42;
+const SITS: f64 = 1.3;
+
+/// A slice of it: where its middle is, how high, how it is turned (0: its point down the screen), how big it is, and which
+/// side of it is up (1 its cheese, -1 its bottom, between them it turns over).
+#[derive(Clone, Copy)]
+struct Slice {
+    at: P,
+    h: f64,
+    roll: f64,
+    k: f64,
+    face: f64,
 }
 
-/// How many beats before a note lands its line lets go of it.
-const TWANG: f64 = 1.0;
-/// How far apart the lines are where the bow has them, and how far before its ball the notes sit on them: in two rows,
-/// so that they do not cover each other.
-const LINES: f64 = 0.8;
-const SEATS: [f64; 5] = [1.75, 2.85, 1.75, 2.85, 1.75];
+/// The roll that points a slice's point at the angle `way`.
+fn pointing(way: f64) -> f64 {
+    way - PI / 2.0
+}
 
-fn pizzicato(fx: &mut Fx, s: &Strike) {
-    let d = s.dir();
-    // the notes sit in the order they fly in, so that none cross; every line lets go of its own, one without a note goes
-    // with the first
+fn slice(fx: &mut Fx, s: Slice) {
+    if s.k < 0.08 {
+        return;
+    }
+    let wide = s.k * s.face.abs().max(0.14);
+    let mut t = Tool::new(Place::facing(up(s.at, s.h), s.roll).scaled(wide, s.k));
+    let edge = |x: f64, y: f64| -> [P; 5] {
+        [
+            (0.0, -POINT),
+            (0.5 * x, 0.5 * (y - POINT)),
+            (x, y),
+            (-x, y),
+            (-0.5 * x, 0.5 * (y - POINT)),
+        ]
+    };
+    let crust = [(-1.16, 0.86), (-0.62, 1.12), (0.0, 1.2), (0.62, 1.12), (1.16, 0.86)];
+    if s.face < 0.0 {
+        // its bottom, baked brown and black, the cheese and the sauce coming out all round it
+        for (x, y, long) in [
+            (-0.7, 0.1, 0.5),
+            (-0.42, -0.55, 0.5),
+            (0.36, -0.75, 0.55),
+            (0.78, 0.0, 0.45),
+            (0.0, -1.3, 0.4),
+        ] {
+            t.taper(&[(0.7 * x, y), (1.5 * x, y - long)], 0.26 * s.k, 0.2 * s.k, CHEESE);
+        }
+        t.slab(&edge(1.12, 0.95), CRUST);
+        t.slab(&edge(0.86, 0.72), CRUST_LO).flat();
+        t.taper(&smooth(&crust, 3), 0.27 * s.k, 0.27 * s.k, CRUST);
+        for (x, y, r) in [(-0.36, 0.42, 0.17), (0.3, 0.3, 0.22), (0.02, -0.34, 0.15)] {
+            t.oval((x, y), r, 0.7 * r, mix(CRUST_LO, INK, 0.55)).flat();
+        }
+        fx.tool(t);
+        return;
+    }
+    // cheese hangs off it
+    for (x, y, long) in [(-0.5, -0.45, 0.4), (0.36, -0.75, 0.46), (0.78, 0.1, 0.3)] {
+        t.taper(&[(x, y), (1.04 * x, y - long)], 0.17 * s.k, 0.13 * s.k, CHEESE);
+    }
+    t.slab(&edge(1.14, 0.95), SAUCE);
+    t.slab(&edge(1.0, 0.82), CHEESE).flat();
+    t.taper(&[(-0.62, 0.35), (-0.1, -0.9)], 0.05 * s.k, 0.09 * s.k, CHEESE_HI)
+        .flat();
+    for (x, y, r) in [(0.36, 0.34, 0.4), (-0.42, 0.5, 0.33), (-0.02, -0.52, 0.3)] {
+        t.dot((x, y), r * s.k, SALAMI_LO).flat();
+        t.dot((x, y), 0.8 * r * s.k, SALAMI).flat();
+        t.dot((x - 0.3 * r, y + 0.3 * r), 0.22 * r * s.k, mix(SALAMI, WHITE, 0.6))
+            .flat();
+    }
+    t.oval((-0.13, 0.06), 0.24, 0.13, BASIL).flat();
+    t.dot((0.24, -0.16), 0.16 * s.k, OLIVE)
+        .flat()
+        .dot((0.24, -0.16), 0.07 * s.k, CHEESE)
+        .flat();
+    t.taper(&smooth(&crust, 3), 0.27 * s.k, 0.27 * s.k, CRUST);
+    t.taper(
+        &smooth(&crust.map(|(x, y)| (0.9 * x, y + 0.08)), 3),
+        0.07 * s.k,
+        0.07 * s.k,
+        mix(CRUST, WHITE, 0.55),
+    )
+    .flat();
+    fx.tool(t);
+}
+
+/// Where the pizza lies: beside the shooter, on its way.
+fn table(s: &Strike) -> P {
+    let c = polar(s.me, s.way, TABLE);
+    (c.0, c.1.clamp(PAN + 0.4, s.page.1 - PAN - 0.4))
+}
+
+/// The angle of the `i`th of `n` slices that fly: side by side towards the enemy, the uppermost first.
+fn eighth(s: &Strike, i: usize, n: usize) -> f64 {
+    let first = if s.dir() > 0.0 { 0.0 } else { PI };
+    first + s.dir() * EIGHTH * (i as f64 - 0.5 * (n as f64 - 1.0))
+}
+
+/// The shots in the order their balls stand in down the page, so that no slice crosses another's way.
+fn in_rows(s: &Strike) -> Vec<&Shot> {
     let mut shots: Vec<&Shot> = s.shots.iter().take(5).collect();
     shots.sort_by(|a, b| a.at(1.0).0.1.total_cmp(&b.at(1.0).0.1));
-    let first = -TWANG * s.beat;
-    let gone: Vec<f64> = (0..5)
-        .map(|i| shots.get(i).map_or(s.age - first, |shot| shot.age - first))
-        .collect();
-    let last = gone.iter().copied().fold(f64::MAX, f64::min);
-    let held = last < 0.0;
-    // three tugs, and it is held
-    let pull = 0.34 * eo(s.on(-3.5, -3.2)) + 0.33 * eo(s.on(-2.75, -2.45)) + 0.33 * eo(s.on(-2.0, -1.7));
-    let snap = if held { 0.0 } else { eo(last / 0.09) };
-    let tight = pull * (1.0 - snap);
-    let hook = eo(s.on(-4.0, -3.6));
-    let tremble = if held { 0.05 * s.on(-1.7, -1.4) } else { 0.0 };
-    let x_bow = s.me.0 - d * (1.35 + 1.75 * tight - 0.9 * snap);
-    fx.pool(s.me, 3.2 + 1.2 * tight, VIOLET, 0.75 * tight);
-    strings(fx, s, x_bow, hook, tight, &gone, tremble);
-    // the bow stands across them, its hair in the lines; let go, it jumps, tumbles and goes home
-    let fall = seg(last, 0.05, 1.3 * s.beat);
-    if fall < 1.0 {
-        let at = (
-            x_bow - d * 1.2 * bump(fall) + tremble * sin(s.t * 80.0),
-            s.me.1 - 0.6 * bump(fall),
+    shots
+}
+
+/// How far everything that has struck the ball so far has it off its place now.
+fn shaken(s: &Strike, ball: usize) -> P {
+    (s.blows.iter().filter(|b| b.ball == ball))
+        .map(|b| jolt(b, 1.0).off)
+        .fold((0.0, 0.0), |a, o| (a.0 + o.0, a.1 + o.1))
+}
+
+fn pizzicato(fx: &mut Fx, s: &Strike) {
+    let shots = in_rows(s);
+    let n = shots.len();
+    let pan = table(s);
+    if s.b > -0.3 {
+        fx.no_ring();
+    }
+    pizza(fx, s, pan, n);
+    baker(fx, s, pan, n);
+    for (i, shot) in shots.iter().enumerate() {
+        served(fx, s, shot, pan, eighth(s, i, n));
+    }
+}
+
+/// The pizza on its board: whole, cut, and without the slices that fly.
+fn pizza(fx: &mut Fx, s: &Strike, c: P, n: usize) {
+    let comes = s.on(-4.0, -3.7);
+    let k = pop(comes) * (1.0 - ei(s.on(2.2, 2.8)));
+    if k < 0.05 {
+        return;
+    }
+    let flop = s.since(-3.7);
+    let flick = s.since(FLICK);
+    let hop = 0.5 * bump(seg(flick, -0.02, 0.22));
+    let base = if s.dir() > 0.0 { 0.0 } else { PI };
+    // the peel: a round board, its handle back past the shooter
+    let back = angle(c, s.me);
+    let mut t = Tool::new(Place::page(LOW));
+    t.taper(
+        &[polar(c, back, 1.6 * k), polar(c, back, (TABLE + 3.0) * k)],
+        0.34,
+        0.27,
+        BOARD,
+    );
+    t.dot(c, (PAN + 0.36) * k, BOARD);
+    t.dot(c, (PAN + 0.2) * k, mix(BOARD, WHITE, 0.22)).flat();
+    fx.tool(t);
+    let k = k * (1.0 + 0.07 * ring(flop, 4.0, 0.4) + 0.05 * hop);
+    // what is left of it once the slices are up
+    let gone = if flick < 0.0 { 0.0 } else { 0.5 * EIGHTH * n as f64 };
+    let mut t = Tool::new(Place::page(MID + 0.15 + hop));
+    let part = |r: f64| -> Vec<P> {
+        let mut pts: Vec<P> = (0..=40)
+            .map(|i| lerp(base + gone, base + TAU - gone, f64::from(i) / 40.0))
+            .map(|a| polar(c, a, r * k))
+            .collect();
+        if gone > 0.0 {
+            pts.push(c);
+        }
+        pts
+    };
+    t.slab(&part(PAN), CRUST);
+    t.slab(&part(0.86 * PAN), SAUCE).flat();
+    t.slab(&part(0.81 * PAN), CHEESE).flat();
+    for j in 0..8 {
+        let a = base + gone + EIGHTH * (f64::from(j) + 0.5);
+        if gone > 0.0 && f64::from(j) > 7.9 - n as f64 {
+            break;
+        }
+        let a = if gone > 0.0 { a } else { a + 0.5 * EIGHTH * n as f64 };
+        t.dot(polar(c, a, 0.56 * PAN * k), 0.33 * k, SALAMI_LO).flat();
+        t.dot(polar(c, a, 0.56 * PAN * k), 0.26 * k, SALAMI).flat();
+        if j % 2 == 0 {
+            t.dot(polar(c, a + 0.3, 0.25 * PAN * k), 0.13 * k, OLIVE).flat();
+        } else {
+            t.dot(polar(c, a - 0.32, 0.3 * PAN * k), 0.13 * k, BASIL).flat();
+        }
+    }
+    // the cuts
+    for (j, beat) in CUTS.iter().enumerate() {
+        let long = eo(s.on(*beat - 0.06, *beat + 0.06));
+        if long <= 0.0 {
+            continue;
+        }
+        let a = base + 0.5 * EIGHTH * n as f64 + EIGHTH * j as f64;
+        for side in [0.0, PI] {
+            let a = a + side;
+            let off_ = ((a - base + PI).rem_euclid(TAU) - PI).abs();
+            if gone > 0.0 && off_ < gone + 0.01 {
+                continue;
+            }
+            t.taper(
+                &[c, polar(c, a, 1.02 * PAN * k * long)],
+                0.05,
+                0.075,
+                mix(CRUST_LO, INK, 0.5),
+            )
+            .flat();
+        }
+    }
+    fx.tool(t);
+    // it steams
+    for i in 0..4u64 {
+        let own = (0.55 * s.t + i as f64 / 4.0).fract();
+        let p = (
+            c.0 + 1.1 * rnd2(s.seed, i) + 0.25 * sin(7.0 * own + i as f64),
+            c.1 - 0.6 - 2.4 * own,
         );
-        let k = pop(s.on(-4.0, -3.7)) * (1.0 - ei(seg(fall, 0.75, 1.0)));
-        let b = Bow {
-            long: 5.0 * k,
-            k: 1.05 * k,
-            hair: -d,
-            bend: -0.55 * tight,
-            ..BOW
-        };
-        let h = MID + 1.0 + 2.0 * bump(fall);
-        bow(
-            fx,
-            up(along(at, s.me, ei(fall)), h),
-            -PI / 2.0 - d * 1.5 * TAU * eio(fall),
-            b,
+        fx.puff(up(p, MID + 1.0), 0.42 * k, WHITE, own, s.seed + i);
+    }
+    // crumbs at every cut
+    for (j, beat) in CUTS.iter().enumerate() {
+        fx.chips(
+            up(c, MID + 0.6),
+            None,
+            s.since(*beat),
+            0.45,
+            5,
+            6.0,
+            CRUST,
+            s.seed + 7 * j as u64,
         );
     }
-    // its ball leans back into the pull
+}
+
+/// The shooter: a baker's hat and a moustache, and the bow, that cuts and plucks.
+fn baker(fx: &mut Fx, s: &Strike, c: P, n: usize) {
+    let base = if s.dir() > 0.0 { 0.0 } else { PI };
+    let nods = CUTS.iter().map(|b| fade(s.since(*b), 0.2)).fold(0.0, f64::max);
+    let flick = s.since(FLICK);
+    let tips = 0.22 * ring(flick, 2.2, 0.7);
     fx.pose(
         s.who,
         Pose {
-            off: (
-                d * (-0.55 * tight + 0.8 * ring(last, 2.2, 0.7)) + tremble * sin(s.t * 80.0),
-                0.0,
-            ),
-            squash: 0.16 * tight,
+            off: (0.0, 0.1 * nods),
+            squash: -0.1 * nods,
+            way: PI / 2.0,
+            roll: 57.0 * tips * s.dir(),
             ..Pose::REST
         },
     );
-    for (i, gone) in gone.iter().enumerate() {
-        // it hops up on its line and slides back with it; one nobody shoots drops off as the lines let go
-        let hop = s.on(-3.6 + 0.12 * i as f64, -3.3 + 0.12 * i as f64);
-        let seat = (
-            s.me.0 + d * (SEATS[i] + 1.5 * (1.0 - pull)),
-            s.me.1 + LINES * (i as f64 - 2.0) - 0.32,
-        );
-        if *gone < 0.0 {
-            quaver(
-                fx,
-                up(seat, MID + 0.6 + 1.6 * bump(hop)),
-                1.5 * pop(hop),
-                0.14 * d,
-                VIOLET,
+    let k = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(2.4, 3.0)));
+    if k > 0.05 {
+        let at = (s.me.0, s.me.1 + 0.1 * nods);
+        let mut t = Tool::new(Place::facing(up(at, MID + 0.5), tips * s.dir()).scaled(k, k));
+        // the hat: a tall band and its cloud of cloth
+        for (x, y, r) in [(-0.62, 1.95, 0.5), (0.62, 1.95, 0.5), (0.0, 2.2, 0.62)] {
+            t.dot((x, y + 0.12 * nods), r * k, WHITE);
+        }
+        t.slab(&[(-0.74, 0.62), (0.74, 0.62), (0.84, 1.85), (-0.84, 1.85)], WHITE);
+        t.bar(-0.76, 0.6, 0.76, 0.86, VIOLET).flat();
+        for x in [-0.34, 0.06, 0.44] {
+            t.taper(&[(x, 1.0), (1.12 * x, 1.7)], 0.03, 0.03, mix(WHITE, INK, 0.35))
+                .flat();
+        }
+        // the moustache
+        for side in [-1.0, 1.0] {
+            t.taper(
+                &smooth(
+                    &[
+                        (0.04 * side, -0.4),
+                        (0.45 * side, -0.56),
+                        (0.86 * side, -0.4),
+                        (1.08 * side, -0.02),
+                    ],
+                    4,
+                ),
+                0.2 * k,
+                0.05 * k,
+                INK,
             );
-        } else if let Some(shot) = shots.get(i) {
-            flies(fx, s, shot, seat, seg(*gone, 0.0, TWANG * s.beat));
+        }
+        fx.tool(t);
+    }
+    // the bow, across the whole of it
+    let grows = pop(s.on(-3.95, -3.6));
+    let home = ei(s.on(0.3, 1.0));
+    let k = grows * (1.0 - home);
+    if k < 0.05 {
+        return;
+    }
+    let first = base + 0.5 * EIGHTH * n as f64;
+    let (mut turned, mut stroke, mut lifted) = (first - EIGHTH, 0.0, 1.0);
+    for (j, beat) in CUTS.iter().enumerate() {
+        let u = s.on(*beat - 0.3, *beat);
+        turned += EIGHTH * eio(u);
+        let way = if j % 2 == 0 { 1.0 } else { -1.0 };
+        stroke += way * 1.5 * eio(s.on(*beat - 0.12, *beat + 0.14)) * if j == 0 { 0.5 } else { 1.0 };
+        lifted *= 1.0 - (seg(s.b, *beat - 0.1, *beat) - seg(s.b, *beat + 0.12, *beat + 0.24)).max(0.0);
+    }
+    // then upright before the strings, and down over them
+    let upright = eio(s.on(-1.9, -1.35));
+    let plucks = s
+        .shots
+        .iter()
+        .map(|x| fade(x.age + PLUCK * s.beat, 0.18))
+        .fold(0.0, f64::max);
+    let stands = PI / 2.0 + 0.22 * s.dir() * plucks;
+    let way = turn(turned, stands, upright);
+    let at = polar(c, base, 2.35 * upright - 0.5 * plucks);
+    let at = off(at, way, stroke * (1.0 - upright), -0.33 * (1.0 - upright));
+    bow(
+        fx,
+        up(along(at, s.me, home), MID + 1.0 + 0.9 * lifted),
+        way,
+        Bow {
+            long: 5.6 * k,
+            k,
+            hair: s.dir(),
+            ..BOW
+        },
+    );
+}
+
+/// One of the slices, from the pizza to the ball it is served on: up, held by its strings of cheese, plucked off them, and
+/// splat. Then it slips off the ball and lies there.
+fn served(fx: &mut Fx, s: &Strike, shot: &Shot, pan: P, a: f64) {
+    let seed = s.seed + 31 * shot.i as u64;
+    let flick = s.since(FLICK);
+    if flick < 0.0 {
+        return;
+    }
+    let (touch, way) = shot.at(1.0);
+    let hit = s
+        .blows
+        .iter()
+        .find(|b| b.slot == shot_slot(s, shot) && dist(b.rim, touch) < 1.2);
+    let k0 = PAN / (POINT + RIM);
+    let small = |on: f64, k: f64| polar(pan, a, on + POINT * k);
+    let lands = hit.map_or(off(touch, way, -0.4, 0.0), |b| polar(b.at, way, -SITS));
+    if shot.age < 0.0 {
+        let u = 1.0 + shot.age / (PLUCK * s.beat);
+        let hover = pop(seg(flick, 0.0, 0.2));
+        let k = lerp(k0, 0.9, hover);
+        let shiver = 0.05 * sin(s.t * 70.0 + 2.0 * a) * hover;
+        let from = off(small(1.75 * hover, k), a, 0.25 * seg(flick, 0.2, 0.6), shiver);
+        let (roll0, roll1) = (a + PI / 2.0, pointing(way));
+        if u <= 0.0 {
+            strands(fx, s, pan, polar(from, a, -0.9 * k), 0.0, seed);
+            let one = Slice {
+                at: from,
+                h: MID + 0.5 + 1.2 * hover,
+                roll: roll0,
+                k,
+                face: 1.0,
+            };
+            slice(fx, one);
+            return;
+        }
+        let at = along(from, lands, 0.35 * u + 0.65 * ei(u));
+        strands(fx, s, pan, polar(at, a, -0.6), u, seed);
+        fx.pool(at, 2.4, CHEESE, 0.4);
+        fx.streaks(up(polar(at, way, -1.2), MID), way, 2.4, 1.3, CHEESE_HI, 0.8 * bump(u));
+        let whirl = turn(roll0, roll1, 1.0) + s.dir() * TAU * (eio(seg(u, 0.05, 0.92)) - 1.0);
+        let one = Slice {
+            at,
+            h: MID + 0.7 + 2.2 * bump(u),
+            roll: lerp(roll0, whirl, seg(u, 0.0, 0.1)),
+            k: lerp(k, 1.0, u),
+            face: 1.0,
+        };
+        slice(fx, one);
+        return;
+    }
+    let now = shot.age + s.now - s.age;
+    let ball = hit.filter(|b| !b.shielded);
+    let left = 1.0 - ei(s.on(3.5, 4.1));
+    // sauce and cheese under it
+    let c = hit.map_or(touch, |b| off(b.at, way, -0.3, 0.0));
+    let big = if hit.is_some() { 2.5 } else { 1.9 };
+    fx.crown(up(c, LOW), big, seg(now, -0.03, 0.62), SAUCE, seed);
+    fx.crown(up(c, LOW + 0.05), 0.72 * big, seg(now, -0.03, 0.56), CHEESE, seed + 3);
+    if shot.age > 0.012 {
+        fx.splash(up(c, 1.7), None, shot.age, 0.7, 6, 7.0, SAUCE, seed + 1);
+    }
+    let Some(b) = ball else {
+        // nobody there: on its cheese side, of course
+        let u = seg(shot.age, 0.0, 0.3);
+        slice(fx, dropped(lands, touch, pointing(way), u, left, seed));
+        return;
+    };
+    let gone = (s.blows.iter()).find(|x| x.ball == b.ball && x.popped && x.landed());
+    let free = now - b.held;
+    let since = gone.map_or(shot.age, |x| (b.age - x.age).max(0.0));
+    let hat = worn(b, way, since, s.beat, left);
+    if let Some(x) = gone {
+        // its ball is gone: it turns over and lies on the empty mat, on its cheese side
+        let u = seg(x.age, 0.0, 0.34);
+        slice(fx, dropped(hat.at, b.at, hat.roll, u, left, seed));
+        olive(fx, b.at, x.age, left, seed);
+        return;
+    }
+    let by = shaken(s, b.ball);
+    if free > 0.0 {
+        streak(fx, (b.at.0 + by.0, b.at.1 + by.1), way, free, s.on(2.4, 3.4), seed);
+    }
+    slice(
+        fx,
+        Slice {
+            at: (hat.at.0 + by.0, hat.at.1 + by.1),
+            ..hat
+        },
+    );
+    olive(fx, b.at, shot.age - 0.25, left, seed);
+}
+
+/// The eighth of the hit bar the shot lands on.
+fn shot_slot(s: &Strike, shot: &Shot) -> usize {
+    ((s.age - shot.age) / (0.5 * s.beat) + 0.5).max(0.0) as usize
+}
+
+/// How a slice lies `age` seconds after it struck the ball of the blow `b` flying at the angle `way`: its point over the
+/// ball's face; then it flops down over it like a hood, hangs there, and slips off round the ball's side.
+fn worn(b: &Blow, way: f64, age: f64, beat: f64, left: f64) -> Slice {
+    let flop = eio(seg(age, 0.16, 0.42));
+    let wobble = 0.2 * ring(age - 0.36, 2.6, 0.6);
+    // (the angle its middle lies at, seen from the ball's)
+    let from = way + PI;
+    let over = turn(from, -PI / 2.0, flop) + wobble;
+    let slips = ei(seg(age, 1.1 * beat, 2.5 * beat));
+    let side = if cos(way) > 0.0 { -1.0 } else { 1.0 };
+    let at = over + side * 0.72 * PI * slips;
+    let on = SITS + 0.95 * slips;
+    Slice {
+        at: polar(b.at, at, on),
+        h: MID + 0.7 - 0.6 * slips,
+        roll: pointing(at + PI) + side * 0.5 * slips,
+        k: left,
+        face: 1.0,
+    }
+}
+
+/// A slice that falls from `from` to the page at `to`, turning over: it lands on its cheese side.
+fn dropped(from: P, to: P, roll: f64, u: f64, left: f64, seed: u64) -> Slice {
+    Slice {
+        at: along(from, to, eio(u)),
+        h: if u < 1.0 { MID + 0.7 + 2.4 * bump(u) } else { LOW + 0.2 },
+        roll: roll + 1.1 * u * if seed.is_multiple_of(2) { 1.0 } else { -1.0 },
+        k: left,
+        face: cos(PI * eio(u)),
+    }
+}
+
+/// The strings of cheese between the pizza and a slice whose point is at `end`: they stretch and thin, hum, and once it is
+/// plucked (`u` of its way gone) they snap.
+fn strands(fx: &mut Fx, s: &Strike, pan: P, end: P, u: f64, seed: u64) {
+    let whole = u < 0.4;
+    let shrinks = seg(u, 0.4, 0.75);
+    if shrinks >= 1.0 {
+        return;
+    }
+    let (way, far) = (angle(pan, end), dist(pan, end));
+    for i in 0..3u64 {
+        let side = i as f64 - 1.0;
+        let hum = (0.1 + 0.34 * fade(u, 0.5) * f64::from(u > 0.0)) * sin(s.t * 85.0 + 2.0 * side);
+        let line = |v: f64| {
+            let wide = 0.3 * side * (1.0 - 0.7 * bump(v));
+            off(
+                pan,
+                way,
+                0.3 + (far - 0.3) * v,
+                wide + hum * bump(v) * if i == 1 { 1.0 } else { 0.6 },
+            )
+        };
+        let thin = 1.0 / (1.0 + 0.1 * far);
+        let mut draw = |from: f64, to: f64| {
+            let pts: Vec<(P, f64)> = (0..=14)
+                .map(|j| {
+                    let v = lerp(from, to, f64::from(j) / 14.0);
+                    // (thick where it hangs on, a thread in the middle)
+                    (line(v), thin * (0.05 + 0.2 * (1.0 - bump(v)) * (1.0 - bump(v))))
+                })
+                .collect();
+            fx.pipe(MID + 0.4, &pts, CHEESE, 0.25);
+        };
+        if whole {
+            draw(0.0, 1.0);
+        } else {
+            let ends = 0.5 + 0.16 * rnd2(seed, i);
+            draw(0.0, ends * (1.0 - shrinks));
+            draw(1.0 - (1.0 - ends) * (1.0 - shrinks), 1.0);
         }
     }
 }
 
-/// The staff's five lines, from the bow at `x` past the ball and back down into the page: `hook` of them lifted, drawn
-/// `pull` tight, each let go its `gone` seconds ago.
-fn strings(fx: &mut Fx, s: &Strike, x: f64, hook: f64, pull: f64, gone: &[f64], tremble: f64) {
-    let (d, u) = (s.dir(), unit(s));
-    let (near, far) = if d > 0.0 { ENDS } else { (ENDS.1, ENDS.0) };
-    let (near, far) = (near * u, far * u);
-    for (i, gone) in gone.iter().copied().enumerate() {
-        let printed = line_near(s, s.me.1, i);
-        let lifted = s.me.1 + LINES * (i as f64 - 2.0);
-        // let go, it swings to rest and is a printed line again
-        let rests = seg(gone, 0.9 * s.beat, 2.6 * s.beat);
-        if rests >= 1.0 {
-            continue;
-        }
-        let there = if gone < 0.0 { hook } else { 1.0 - ei(rests) };
-        let from = if gone < 0.0 { x } else { near };
-        fx.paper().line((near, printed), (far, printed), 0.11, PAPER, there);
-        let swing = if gone < 0.0 {
-            0.0
-        } else {
-            (1.15 - 0.12 * i as f64) * fade(gone, 1.9 * s.beat)
-        };
-        let speed = 5.2 + 0.9 * i as f64;
-        let pts: Vec<(P, f64)> = (0..=34)
-            .map(|j| {
-                let v = f64::from(j) / 34.0;
-                let q = lerp(from, far, v);
-                // (it comes down to its place in the page a few balls before the shooter)
-                let down = eio(seg((q - s.me.0) * d, 3.2, 8.5));
-                let y = if gone < 0.0 {
-                    lerp(printed, lerp(lifted, printed, down), hook)
-                } else {
-                    printed
-                };
-                let wave = swing * sin(PI * 3.0 * v) * cos(TAU * speed * gone.max(0.0));
-                let hum = 0.05 * pull * sin(TAU * 9.0 * v + s.t * 90.0);
-                let wide = (0.075 + 0.02 * pull) * (1.0 - 0.6 * rests);
-                ((q, y + wave + hum + tremble * sin(s.t * 70.0 + i as f64)), wide)
-            })
-            .collect();
-        let col = mix(VIOLET, INK, 0.6 * rests);
-        fx.band(
-            LOW,
-            pts,
-            col,
-            0.3 + 0.4 * pull,
-            true,
-            (3.0 * there).min(1.0) * (1.0 - 0.6 * rests),
-        );
+/// Sauce and cheese on the glass at `c`, `age` seconds after a slice struck it from `way`: a smear on the side it came from,
+/// and two drips that run down. `dry` of it is gone.
+fn streak(fx: &mut Fx, c: P, way: f64, age: f64, dry: f64, seed: u64) {
+    let left = 1.0 - dry;
+    if left <= 0.02 {
+        return;
     }
-    let first = gone.iter().copied().fold(f64::MIN, f64::max);
-    fx.flash(up(s.me, 2.4), VIOLET, 1.2, 3.4, first);
+    let run = seg(age, 0.1, 1.2);
+    let mut t = Tool::new(Place::page(MID + 0.4));
+    t.slab(&blob(polar(c, way + PI, 0.42), 0.5 * left.sqrt(), 0.9, seed), SAUCE)
+        .flat();
+    for (i, (x, long)) in [(-0.36, 0.55), (0.12, 0.95)].into_iter().enumerate() {
+        let foot = (c.0 + x, (c.1 - 0.1 + long * run).min(c.1 + 0.88));
+        // (dry from the top down)
+        let top = (c.0 + x, lerp(c.1 - 0.35, foot.1, dry));
+        let col = if i == 1 { CHEESE } else { SAUCE };
+        t.taper(&[top, foot], 0.06 * left, 0.12 * left, col).flat();
+        t.dot(foot, 0.15 * left, col).flat();
+    }
+    fx.tool(t);
+}
+
+/// An olive that jumps off a slice and rolls away over the page.
+fn olive(fx: &mut Fx, c: P, age: f64, left: f64, seed: u64) {
+    if age < 0.0 {
+        return;
+    }
+    let way = PI * (0.62 + 0.3 * rnd(seed, 3));
+    let u = eo(seg(age, 0.0, 1.3));
+    let p = polar(c, way, 0.7 + 2.5 * u);
+    let hop = 1.6 * bump(seg(age, 0.0, 0.3)) + 0.5 * bump(seg(age, 0.3, 0.5));
+    let mut t = Tool::new(Place::facing(up(p, MID + hop), 7.0 * u).scaled(left, left));
+    t.dot((0.0, 0.0), 0.36 * left, GREEN);
+    t.dot((0.1, 0.02), 0.15 * left, SALAMI).flat();
+    t.dot((-0.12, 0.14), 0.07 * left, WHITE).flat();
+    fx.tool(t);
+}
+
+/// What the pizza leaves: where each slice lay, its print in fat and sauce, the salami's rings still to be seen.
+fn greasy(fx: &mut Fx, s: &Strike) {
+    for shot in s.shots.iter().filter(|shot| shot.age >= 0.0) {
+        let seed = s.seed + 31 * shot.i as u64;
+        let (touch, way) = shot.at(1.0);
+        let hit = s
+            .blows
+            .iter()
+            .find(|b| b.slot == shot_slot(s, shot) && dist(b.rim, touch) < 1.2);
+        let a = eio(s.on(3.1, 3.8));
+        let (at, roll) = match hit {
+            Some(b) if !b.popped && !b.shielded => {
+                let lies = worn(b, way, 9.0, s.beat, 1.0);
+                (lies.at, lies.roll)
+            }
+            Some(b) => (b.at, pointing(way)),
+            None => (touch, pointing(way)),
+        };
+        let place = Place::facing(up(at, 0.0), roll);
+        let side = |k: f64| {
+            [
+                (0.0, -POINT * k),
+                (1.14 * k, 0.95 * k),
+                (0.0, 1.3 * k),
+                (-1.14 * k, 0.95 * k),
+            ]
+            .map(|p| place.point(p))
+        };
+        let mut pen = fx.stain();
+        pen.poly(&side(1.12), hex(0xb9843a), 0.45 * a)
+            .poly(&side(0.95), hex(0xe29a3e), 0.6 * a);
+        for (x, y, r) in [(0.36, 0.34, 0.4), (-0.42, 0.5, 0.33), (-0.02, -0.52, 0.3)] {
+            pen.ring(place.point((x, y)), r, 0.1, SALAMI_LO, 0.55 * a);
+        }
+        for j in 0..5u64 {
+            let p = polar(at, rnd(seed, j) * TAU, 1.5 + 0.9 * rnd(seed, 20 + j));
+            pen.disc(p, 0.08 + 0.12 * rnd(seed, 40 + j), hex(0xd0702c), 0.6 * a);
+        }
+    }
 }
 
 /// A quaver, solid and black with a rim of `edge`, `size` high, leaning by `tilt`.
@@ -598,82 +1220,6 @@ pub(super) fn quaver(fx: &mut Fx, at: P3, size: f64, tilt: f64, edge: Col) {
     }
     t.oval((-0.16, -0.48), 0.2, 0.1, mix(WET, WHITE, 0.6)).flat();
     fx.tool(t);
-}
-
-/// One of the five, `u` of its way from its `seat` on its line: it whirls over the page and bursts on what it meets, full
-/// of ink.
-fn flies(fx: &mut Fx, s: &Strike, shot: &Shot, seat: P, u: f64) {
-    let seed = s.seed + 31 * shot.i as u64;
-    let (touch, way) = shot.at(1.0);
-    if shot.age < 0.0 {
-        let at = |u: f64| along(seat, touch, 0.5 * u + 0.5 * u * u);
-        let p = at(u);
-        let h = MID + 0.6 + 2.2 * bump(u);
-        let tail: Vec<P> = (0..6).map(|i| at((u - 0.32 + 0.064 * f64::from(i)).max(0.0))).collect();
-        fx.trail(MID, &tail, 0.7, VIOLET, 0.7);
-        quaver(fx, up(p, h), 1.5 + 0.5 * u, 9.0 * u * s.dir(), VIOLET);
-        return;
-    }
-    let now = shot.age + s.now - s.age;
-    let hit = s
-        .blows
-        .iter()
-        .find(|b| dist(b.rim, touch) < 0.6 || dist(b.at, touch) < 1.3);
-    let (c, big) = if hit.is_some() {
-        (off(touch, way, 0.25, 0.0), 2.6)
-    } else {
-        (touch, 1.7)
-    };
-    // ink, violet along its edge
-    fx.crown(up(c, LOW), 1.12 * big, seg(now, -0.03, 0.62), VIOLET, seed);
-    fx.crown(up(c, LOW + 0.05), big, seg(now, -0.03, 0.6), WET, seed);
-    if shot.age > 0.012 {
-        fx.splash(up(c, 1.6), None, shot.age, 0.8, 7, 8.0, WET, seed + 1);
-    }
-    if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
-        wet_glass(fx, s, b, seed);
-    }
-}
-
-/// Ink on the ball's glass: a blot on the side it was hit from, that runs down and drips off.
-fn wet_glass(fx: &mut Fx, s: &Strike, b: &Blow, seed: u64) {
-    let left = 1.0 - s.on(2.2, 3.4);
-    if left <= 0.0 || b.age < 0.0 {
-        return;
-    }
-    let at = jolt(b, 1.0).off;
-    let c = off((b.at.0 + at.0, b.at.1 + at.1), b.way, -0.34, 0.0);
-    let run = seg(b.age, 0.15, 1.3);
-    let mut t = Tool::new(Place::page(MID + 0.5));
-    t.slab(&blob(c, 0.62 * left.sqrt() * eo(b.now / 0.08 + 0.3), 0.8, seed), WET)
-        .flat();
-    for (i, (x, long)) in [(-0.34, 0.5), (0.02, 0.85), (0.32, 0.62)].into_iter().enumerate() {
-        let y = c.1 + 0.2 + long * run * left;
-        let foot = (c.0 + x, y.min(b.at.1 + 0.98));
-        t.taper(&[(c.0 + x, c.1), foot], 0.1 * left, 0.13 * left, WET).flat();
-        if i == 1 {
-            t.dot((foot.0, foot.1), 0.15 * left, WET).flat();
-        }
-    }
-    t.oval((c.0 - 0.2, c.1 - 0.24), 0.16 * left, 0.09 * left, mix(WET, WHITE, 0.65))
-        .flat();
-    fx.tool(t);
-}
-
-/// What the pizzicato leaves: an ink blot where each note burst.
-fn blots(fx: &mut Fx, s: &Strike) {
-    for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
-        let seed = s.seed + 71 * i as u64;
-        let r = 1.35 * eo(m.age / 0.3 + 0.3);
-        fx.stain()
-            .poly(&blob(m.at, 1.12 * r, 1.3, seed), mix(VIOLET, WHITE, 0.35), 0.8)
-            .poly(&blob(m.at, r, 1.3, seed), mix(WET, WHITE, 0.12), 0.85);
-        let mut pen = fx.stain();
-        for j in 0..7u64 {
-            let p = polar(m.at, rnd(seed, j) * TAU, r * (1.25 + 0.7 * rnd(seed, 20 + j)));
-            pen.disc(p, 0.08 + 0.1 * rnd(seed, 40 + j), mix(WET, WHITE, 0.12), 0.85);
-        }
-    }
 }
 
 // ---- TREMOLO: a fire drill
@@ -743,7 +1289,8 @@ fn tremolo(fx: &mut Fx, s: &Strike) {
         bow(fx, up(at, MID + 0.8 + 2.2 * bump(u)), turned, hair);
         return;
     }
-    let hit = s.blows.iter().rev().find(|b| b.age >= 0.0);
+    // (its own: the fire does not jump to whom the drink of a popped ball strikes)
+    let hit = (s.blows.iter().rev()).find(|b| b.age >= 0.0 && b.kind == HitKind::Own);
     let c = hit.map_or(off(touch, way, 1.0, 0.0), |b| b.at);
     let third = s.b >= 2.0;
     let x = SAW * stroke(s.b);
@@ -829,17 +1376,32 @@ fn rub(fx: &mut Fx, s: &Strike, c: P, way: f64, x: f64, hot: f64) {
         let own = (s.t * 1.5 + i as f64 / 9.0).fract();
         if (i as f64) < 3.0 + 7.0 * hot {
             let q = (
-                p.0 + 0.35 * rnd2(s.seed, i) + 0.5 * own * rnd2(s.seed, 20 + i),
-                p.1 - 0.4 - (1.6 + 1.6 * hot) * own,
+                c.0 + 0.7 * rnd2(s.seed, i) + 0.6 * own * rnd2(s.seed, 20 + i),
+                c.1 - 0.9 - (1.7 + 1.6 * hot) * own,
             );
             fx.puff(
                 up(q, MID + 1.2),
-                0.45 + 0.35 * hot,
+                0.40 + 0.30 * hot,
                 mix(SMOKE, WHITE, 0.45 - 0.4 * hot),
                 own,
                 s.seed + i,
             );
         }
+    }
+    // first a little flame, then three, behind the glass
+    for (i, (x, from, high)) in [(-0.15, 0.5, 2.0), (-0.85, 1.0, 1.5), (0.75, 1.5, 1.6)]
+        .into_iter()
+        .enumerate()
+    {
+        let k = pop(s.on(from, from + 0.3)) * (0.75 + 0.35 * s.on(from, 2.0));
+        flame(
+            fx,
+            up((c.0 + x, c.1 - 0.25), LOW),
+            high * k,
+            1.0 * k,
+            s.t + 0.6 * i as f64,
+            s.seed + 40 + i as u64,
+        );
     }
     let to = if x > 0.0 { across } else { across + PI };
     for i in 0..3u64 {
@@ -893,10 +1455,10 @@ fn flame(fx: &mut Fx, at: P3, h: f64, w: f64, t: f64, seed: u64) {
     fx.tool(tool);
 }
 
-/// On three it burns: the ball sits in a fire, sooty, and the bow comes round with a marshmallow on its point. When that is
-/// golden the fire goes out and the bow takes it home.
+/// On three it burns: the ball sits in a fire, sooty, and the bow comes round at once with a fat marshmallow on its point.
+/// White, golden, brown ... it looks away for a moment, and the marshmallow has caught fire itself. It goes home like a torch.
 fn campfire(fx: &mut Fx, s: &Strike, c: P, ball: Option<usize>) {
-    let lit = pop(seg(s.since(2.0), 0.0, 0.14)) * (1.0 - ei(s.on(3.45, 3.85)));
+    let lit = pop(seg(s.since(2.0), 0.0, 0.14)) * (1.0 - ei(s.on(3.55, 3.95)));
     for (i, (x, y, h)) in [
         (-0.95, 0.15, 1.5),
         (0.95, 0.15, 1.6),
@@ -929,33 +1491,40 @@ fn campfire(fx: &mut Fx, s: &Strike, c: P, ball: Option<usize>) {
         s.seed + 5,
     );
     // out it goes, in a puff
-    for i in (0..4u64).filter(|_| s.b > 3.45) {
-        let q = (c.0 + 0.9 * rnd2(s.seed, 60 + i), c.1 - 0.9 - 1.6 * s.on(3.5, 4.5));
+    for i in (0..4u64).filter(|_| s.b > 3.55) {
+        let q = (c.0 + 0.9 * rnd2(s.seed, 60 + i), c.1 - 0.9 - 1.6 * s.on(3.6, 4.5));
         fx.puff(
             up(q, MID + 0.6),
             0.75,
             mix(SMOKE, WHITE, 0.55),
-            s.on(3.35 + 0.1 * i as f64, 4.4),
+            s.on(3.5 + 0.1 * i as f64, 4.45),
             s.seed + i,
         );
     }
     if ball.is_some() {
         soot(fx, c, s.on(1.4, 2.2) * (1.0 - s.on(3.6, 4.3)), s.seed);
     }
-    // the bow, gone off to the shooter's side, holds its point into the flames from below and goes home
+    // the bow, gone off to the shooter's side, holds its point into the flames, away from the numbers
     let d = s.dir();
-    let comes = eo(s.on(2.25, 2.65));
-    let goes = eio(s.on(3.4, 4.1));
-    let held = -0.5 + 0.05 * sin(s.t * 6.0);
+    let comes = eo(s.on(1.98, 2.3));
+    let goes = eio(s.on(3.7, 4.3));
+    let burns = pop(s.on(3.35, 3.55));
+    // (it starts: it burns! and it is waved about, which does not help)
+    let waves = 0.34 * sin(TAU * 3.0 * (s.b - 3.45)) * s.on(3.45, 3.5) * (1.0 - s.on(3.75, 3.85));
+    let held = -0.42 + 0.05 * sin(s.t * 6.0) + waves;
     let way = if d > 0.0 { held } else { PI - held };
-    let over = (c.0 - 1.45 * d, c.1 - 0.95);
+    let over = if d > 0.0 {
+        (c.0 - 1.75, c.1 - 1.25)
+    } else {
+        (c.0 + 2.05, c.1 - 0.35)
+    };
     let near = off(over, way, -7.0 * (1.0 - comes), 0.0);
     let point = along(near, off(s.me, way, 2.0, 0.0), goes);
-    let k = pop(s.on(2.2, 2.5)) * (1.0 - ei(s.on(3.9, 4.15)));
+    let k = pop(s.on(1.95, 2.15)) * (1.0 - ei(s.on(4.1, 4.35)));
     if k <= 0.05 {
         return;
     }
-    let spun = way - d * TAU * eio(s.on(3.4, 4.0));
+    let spun = way - d * TAU * eio(s.on(3.7, 4.25));
     let b = Bow {
         long: 4.6 * k,
         k,
@@ -965,14 +1534,20 @@ fn campfire(fx: &mut Fx, s: &Strike, c: P, ball: Option<usize>) {
     };
     let h = MID + 1.4 + 2.0 * bump(goes);
     bow(fx, up(polar(point, spun, -0.5 * b.long), h), spun, b);
-    marshmallow(
-        fx,
-        up(polar(point, spun, 0.42 * k), h + 0.1),
-        spun,
-        k,
-        s.on(2.65, 3.35),
-        s.t,
-    );
+    let fat = 1.55 * k;
+    let sits = polar(point, spun, 0.4 * fat);
+    if burns > 0.05 {
+        flame(
+            fx,
+            up((sits.0, sits.1 + 0.3), h + 0.05),
+            2.7 * burns * k,
+            1.9 * k,
+            1.3 * s.t,
+            s.seed + 9,
+        );
+        fx.lit(up(sits, h), FIRE[1], 0.8 * burns * k, 2.6);
+    }
+    marshmallow(fx, up(sits, h + 0.1), spun, fat, s.on(2.4, 3.3), s.t);
 }
 
 /// A marshmallow on the point of the bow, `done` from white to golden brown, turning as it toasts.
@@ -986,7 +1561,12 @@ fn marshmallow(fx: &mut Fx, at: P3, way: f64, k: f64, done: f64, t: f64) {
             .collect()
     };
     let white = hex(0xfff6ee);
-    let toast = mix(white, hex(0xe0963c), done);
+    // (white, golden, and in the end nearly black)
+    let toast = if done < 0.6 {
+        mix(white, hex(0xf2b04e), done / 0.6)
+    } else {
+        mix(hex(0xf2b04e), hex(0x6e3a1e), (done - 0.6) / 0.4)
+    };
     let mut m = Tool::new(Place::facing(at, way).scaled(k, k));
     m.slab(&body(0.52, 0.44, (0.0, 0.0)), toast);
     // the browned side of it comes round and goes again
@@ -1044,9 +1624,20 @@ fn burnt(fx: &mut Fx, s: &Strike) {
 
 // ---- SCREECH: a bow as long as the page is high
 
+/// The page's staves as it prints them, in page units: the top line of each, how far apart its five lines are, and where
+/// they start and end across the page.
+const STAVES: [f64; 4] = [38.0, 130.0, 222.0, 314.0];
+const GAP: f64 = 9.0;
+const ENDS: (f64, f64) = (112.0, 608.0);
+
+/// How many balls a page unit is.
+fn unit(s: &Strike) -> f64 {
+    s.page.1 / PAGE_H
+}
+
 /// When the great bow lands on the page, starts and has run off it, in beats; how many beats of its way before the first
 /// ball it stands.
-const LANDS: f64 = -2.6;
+const LANDS: f64 = -2.0;
 const STARTS: f64 = -1.5;
 const LEAVES: f64 = 1.25;
 const BEFORE: f64 = 1.9;
@@ -1066,6 +1657,9 @@ struct Great {
     stood: f64,
     /// How far it is drawn down the page.
     drawn: f64,
+    /// The rows its tip and its frog are in: past the first and the last of those it runs over, so that one sees all of it.
+    top: f64,
+    foot: f64,
 }
 
 impl Great {
@@ -1100,8 +1694,18 @@ impl Great {
             let more = (s.b - LEAVES).max(0.0);
             s.b + 3.0 * more * more
         };
+        // over all it strikes, and no farther: its tip would be under the bars
+        let rows = |i: &dyn Fn(f64, f64) -> f64, from: f64| {
+            (s.blows.iter().map(|b| b.at.1))
+                .chain(s.foes.iter().map(|f| f.at.1))
+                .fold(from, i)
+        };
+        let (first, last) = (rows(&|a, y| a.min(y), s.to.1), rows(&|a, y| a.max(y), s.to.1));
+        let spare = (3.6 - 0.5 * (last - first)).max(0.0);
+        let top = (first - 2.0 - spare).max(-0.6);
+        let foot = (last + 3.4 + spare).min(s.page.1 + 0.6);
         // one short scratch to try it, then to and fro without a rest
-        let tries = bump(s.on(-2.2, -1.9)) * 0.7;
+        let tries = bump(s.on(-1.9, -1.6)) * 0.6;
         let goes = seg(s.b, STARTS, STARTS + 0.3);
         Great {
             speed,
@@ -1109,6 +1713,8 @@ impl Great {
             ahead: speed * way,
             stood: -speed * BEFORE,
             drawn: DRAWN * goes * sin(TAU * STROKES * (s.b - STARTS)) + tries,
+            top,
+            foot,
         }
     }
 
@@ -1146,24 +1752,112 @@ fn nearest_line(pts: &[P]) -> (f64, f64) {
 fn screech(fx: &mut Fx, s: &Strike) {
     let great = Great::new(s);
     for (i, m) in s.mates.iter().enumerate() {
-        muffs(fx, s, m.ball, m.at, i);
+        let b = -4.0 + 0.22 * i as f64;
+        muffs(fx, s, m.ball, m.at, [b, 3.5], i == 0, VIOLET);
     }
     jagged_staves(fx, s, &great);
-    for b in &s.blows {
+    shiver(fx, s);
+    for (i, b) in s.blows.iter().enumerate() {
         crazed(fx, s, b);
+        if !s.blows[..i].iter().any(|x| x.ball == b.ball) {
+            on_end(fx, s, b, i);
+        }
+    }
+    // and one of them has ear defenders too, and puts them on half a beat too late
+    let gone = |b: &Blow| (s.blows.iter()).any(|x| x.ball == b.ball && (x.popped || x.shell));
+    if let Some(b) = (s.blows.iter().rev()).find(|b| b.kind == HitKind::Own && !gone(b) && !b.friendly && !b.shielded) {
+        let on = 0.5 * b.slot as f64 + 0.5;
+        muffs(fx, s, b.ball, b.at, [on, 3.3], false, mix(b.glass, WHITE, 0.25));
     }
     great_bow(fx, s, &great);
 }
 
-/// The great bow over the whole height of the page: down it comes with a thump, is tried once, and runs over the enemy.
-fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
-    let d = s.dir();
-    let falls = s.on(LANDS - 0.5, LANDS);
-    if falls <= 0.0 || s.b > 2.6 {
+/// How hard the enemies shiver as they hear it coming.
+fn afraid(s: &Strike) -> f64 {
+    eio(s.on(STARTS, STARTS + 0.6)) * (1.0 - s.on(1.6, 2.2))
+}
+
+/// Where the ball `ball` at `at` leans to then: over to the one that stands nearest; how far from its place that takes it, and
+/// at what angle.
+fn huddles(s: &Strike, ball: usize, at: P) -> (P, f64) {
+    let near = (s.foes.iter())
+        .filter(|o| o.ball != ball)
+        .min_by(|a, b| dist(a.at, at).total_cmp(&dist(b.at, at)));
+    let to = near.map_or(if s.dir() > 0.0 { 0.0 } else { PI }, |o| angle(at, o.at));
+    let k = afraid(s);
+    let shakes = 0.06 * sin(s.t * 92.0 + 2.0 * ball as f64);
+    (off((0.0, 0.0), to, 0.42 * k, shakes * k), to)
+}
+
+/// The enemies hear it coming: each of them shivers, and leans over to the one that stands nearest.
+fn shiver(fx: &mut Fx, s: &Strike) {
+    let k = afraid(s);
+    if k <= 0.0 {
         return;
     }
-    let (top, foot) = (-0.6, s.page.1 + 0.6);
-    let h = MID + 0.9 + 9.0 * (1.0 - ei(falls)) + 0.5 * bump(s.on(LANDS, LANDS + 0.25));
+    for (i, f) in s.foes.iter().enumerate() {
+        let (by, to) = huddles(s, f.ball, f.at);
+        fx.pose(
+            f.ball,
+            Pose {
+                off: by,
+                roll: 5.0 * k * sin(s.t * 77.0 + i as f64),
+                squash: -0.08 * k,
+                way: to,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// How thick the great bow is next to the one it fights with, how far its stick is bent away from the hair, and the beats it
+/// comes in from beyond the page's upper edge and is there, slantwise, all of it to be seen from its tip to its frog.
+const HUGE: f64 = 2.6;
+const BENT: f64 = 0.75;
+const COMES: [f64; 2] = [-3.6, -3.1];
+
+/// The great bow over the whole height of the page: it comes in slantwise, all of it, stands up with a thump, is tried once,
+/// and runs over the enemy.
+fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
+    let d = s.dir();
+    if s.b < COMES[0] || s.b > 2.6 {
+        return;
+    }
+    if s.b < LANDS {
+        let mid = 0.5 * (g.top + g.foot);
+        let comes = eo(s.on(COMES[0], COMES[1]));
+        let stands = ei(s.on(-2.4, LANDS));
+        // (where it will stand; where it lies in the picture before)
+        let last = (g.hair(s, mid) - 0.33 * HUGE * d, mid);
+        // (the camera is on its way from the shooter to the enemies: the bow goes along, so that all of it is seen)
+        let first = (
+            s.me.0 + (1.3 + 1.3 * s.on(COMES[1], -2.4)) * d,
+            0.5 * (s.me.1 + 0.62 * s.page.1),
+        );
+        let at = along((first.0 - 7.0 * d, first.1 - 21.0), first, comes);
+        let at = along(at, last, stands);
+        let slant = 0.66 + 0.05 * ring(s.since(COMES[1]), 2.0, 0.5);
+        let way = -PI / 2.0 + d * slant * (1.0 - stands);
+        let long = lerp(12.6, g.foot - g.top, stands);
+        bow(
+            fx,
+            up(at, MID + 1.2 + 2.0 * (1.0 - comes) + 1.5 * bump(stands)),
+            way,
+            Bow {
+                long,
+                k: HUGE * lerp(0.8, 1.0, stands),
+                hair: d,
+                bend: BENT,
+                ..BOW
+            },
+        );
+        // a glint runs to its tip
+        let tip = polar(at, way, 0.5 * long);
+        fx.star(up(tip, MID + 3.0), 2.0, WHITE, s.since(COMES[1]), s.seed + 2);
+        return;
+    }
+    let (top, foot) = (g.top, g.foot);
+    let h = MID + 0.9 + 0.5 * bump(s.on(LANDS, LANDS + 0.25));
     let row = |y: f64| g.hair(s, y.clamp(1.0, s.page.1 - 1.0));
     const N: i32 = 16;
     let rows: Vec<P> = (0..=N)
@@ -1205,7 +1899,7 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         .metal();
     fx.tool(t);
     // it thumps down, and rosin snows off it
-    let c = (row(0.5 * s.page.1), 0.5 * s.page.1);
+    let c = (row(0.5 * (top + foot)), 0.5 * (top + foot));
     let down = s.since(LANDS);
     for i in 0..5u64 {
         let p = rows[2 + 3 * i as usize];
@@ -1316,27 +2010,27 @@ fn jangled(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Ear defenders, clapped on the ball `ball` at `at`; when all is quiet the first of them lifts one side to listen, and
-/// off they come.
-fn muffs(fx: &mut Fx, s: &Strike, ball: usize, at: P, i: usize) {
-    let b = -4.0 + 0.22 * i as f64;
+/// Ear defenders in the colour `col`, clapped on the ball `ball` at `at` at the first of the two beats `when` and taken off at
+/// the second; when all is quiet the first of its own side lifts one side of them to listen (`curious`).
+fn muffs(fx: &mut Fx, s: &Strike, ball: usize, at: P, when: [f64; 2], curious: bool, col: Col) {
+    let b = when[0];
     let on = ei(s.on(b, b + 0.22));
-    let away = ei(s.on(3.5, 4.0));
+    let away = ei(s.on(when[1], when[1] + 0.5));
     if on <= 0.0 || away >= 1.0 {
         return;
     }
     let clapped = s.since(b + 0.22);
     let shut = ring(clapped, 6.0, 0.3);
-    let listens = if i == 0 {
+    let listens = if curious {
         eio(s.on(2.5, 2.75)) * (1.0 - eio(s.on(3.2, 3.4)))
     } else {
         0.0
     };
-    let wince = 0.07 * (s.on(STARTS, STARTS + 0.2) - s.on(1.6, 2.0) + bump(s.on(-2.25, -1.85)));
+    let wince = 0.07 * (s.on(STARTS, STARTS + 0.2) - s.on(1.6, 2.0) + bump(s.on(-2.0, -1.6)));
     let y = -3.0 * (1.0 - on) - 3.0 * away;
     let wide = 1.12 + 0.35 * (1.0 - on) + 0.12 * shut + 0.3 * away - wince;
     let k = 1.0 - away;
-    let shake = wince * sin(s.t * 88.0 + i as f64);
+    let shake = wince * sin(s.t * 88.0 + ball as f64);
     let mut t = Tool::new(Place::facing(up((at.0 + shake, at.1 + y), MID + 0.7), 0.0).scaled(k, k));
     let band: Vec<P> = (0..=12)
         .map(|j| {
@@ -1350,8 +2044,8 @@ fn muffs(fx: &mut Fx, s: &Strike, ball: usize, at: P, i: usize) {
         let x = side * (wide + 0.75 * lifted);
         let y = 0.55 * lifted;
         t.oval((x - 0.14 * side, y), 0.26, 0.56, EBONY)
-            .oval((x + 0.12 * side, y), 0.32, 0.64, VIOLET)
-            .oval((x + 0.18 * side, y + 0.1), 0.1, 0.3, LILAC);
+            .oval((x + 0.12 * side, y), 0.32, 0.64, col)
+            .oval((x + 0.18 * side, y + 0.1), 0.1, 0.3, mix(col, WHITE, 0.6));
     }
     fx.tool(t);
     fx.pose(
@@ -1365,6 +2059,86 @@ fn muffs(fx: &mut Fx, s: &Strike, ball: usize, at: P, i: usize) {
         },
     );
 }
+
+/// The screech goes through them to the bone: a short stubble as they hear it coming, and as the bow goes over the ball all
+/// its hair stands on end, a shock of it in a colour of its own (the `i`th); then it goes limp and hangs down.
+fn on_end(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
+    if b.shielded || b.friendly {
+        return;
+    }
+    const TUFTS: usize = 9;
+    let d = s.dir();
+    // (if the ball goes, its hair still stands there for a moment, and then drops on the bare mat)
+    let bare = (s.blows.iter()).find(|x| x.ball == b.ball && x.popped && x.landed());
+    let drops = bare.map_or(0.0, |x| ei(seg(x.age, 0.5, 0.74)));
+    let limp = eio(s.on(2.3, 2.75)).max(0.8 * drops);
+    let (long, blown) = if b.age < 0.0 {
+        (0.3 * pop(s.on(-1.35, -1.1)), 0.05 * sin(s.t * 90.0 + i as f64))
+    } else {
+        (
+            lerp(0.3, 1.0, pop(seg(b.now, 0.0, 0.16))) * (1.0 - 0.45 * limp),
+            0.42 * d * ring(b.now, 3.2, 0.35) + 0.03 * sin(s.t * 96.0) * (1.0 - limp),
+        )
+    };
+    let k = 1.0 - ei(s.on(3.0, 3.4));
+    if long <= 0.02 || k <= 0.03 {
+        return;
+    }
+    let by = if b.age < 0.0 {
+        huddles(s, b.ball, b.at).0
+    } else {
+        (0.12 * sin(b.now * 190.0) * fade(b.now, 1.3), 0.0)
+    };
+    let by = (by.0, by.1 + drops);
+    let one = s.seed + 31 * b.ball as u64;
+    // a tuft's root, or its tip: in the middle they are the longest; as they go limp they part and hang down on both sides
+    let at = |v: f64, out: f64| {
+        let a = PI * (0.5 - 0.4 * v);
+        let far = 1.0 + out * (1.0 - 0.35 * v * v);
+        let p = (
+            far * cos(a) * (1.0 + 0.35 * limp) + blown * out,
+            far * sin(a) - limp * out * (0.35 + 1.3 * v * v),
+        );
+        (p.0 * k, p.1 * k)
+    };
+    let part = |j: usize| (j as f64 + 0.5) / TUFTS as f64 * 2.0 - 1.0;
+    let tip = |j: usize| at(part(j), long * (1.65 + 0.55 * rnd(one, j as u64)));
+    let mut edge = vec![
+        at(-1.0, 0.0),
+        at(-0.6, -0.25),
+        at(0.0, -0.3),
+        at(0.6, -0.25),
+        at(1.0, 0.0),
+    ];
+    edge.reverse();
+    let mut crown: Vec<P> = Vec::new();
+    for j in 0..TUFTS {
+        crown.push(tip(j));
+        if j + 1 < TUFTS {
+            crown.push(at(0.5 * (part(j) + part(j + 1)), 0.78 * long));
+        }
+    }
+    crown.extend(edge);
+    let col = HAIRS[(i + (s.seed % 4) as usize) % HAIRS.len()];
+    let mut t = Tool::new(Place::facing(up((b.at.0 + by.0, b.at.1 + by.1), LOW + 0.1), 0.0));
+    t.slab(&crown, col);
+    for j in 0..TUFTS {
+        let v = part(j);
+        t.taper(&[at(v, 0.0), at(v, 0.9 * long)], 0.09 * k, 0.03 * k, mix(col, INK, 0.3))
+            .flat();
+        t.taper(
+            &[at(v + 0.07, 0.3 * long), at(v + 0.05, 1.05 * long)],
+            0.05 * k,
+            0.02 * k,
+            mix(col, WHITE, 0.6),
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The colours their hair turns out to have: no two beside each other have the same, and each time others.
+const HAIRS: [Col; 4] = [hex(0xff7ab8), hex(0xb6e34c), hex(0x6aa8ff), hex(0x4fe0c8)];
 
 /// The ball's glass crazed from rim to rim, trembling; it has healed by the end of the bar.
 fn crazed(fx: &mut Fx, s: &Strike, b: &Blow) {

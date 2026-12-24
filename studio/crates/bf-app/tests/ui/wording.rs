@@ -86,7 +86,7 @@ const NAMES: [&str; 51] = [
 
 /// The arenas' names as the Match-up's "Arena" dropdown shows them (2026-12-09): names, like the fighters' and
 /// themes', so "Main Event" keeps its capitals.
-const ARENAS: [&str; 13] = [
+const ARENAS: [&str; 14] = [
     "Original",
     "Main Event",
     "Concert Hall",
@@ -100,6 +100,7 @@ const ARENAS: [&str; 13] = [
     "Warehouse Cage",
     "Cathedral",
     "Ice Rink",
+    "Main Event Remaster",
 ];
 
 const MONTHS: [&str; 12] = [

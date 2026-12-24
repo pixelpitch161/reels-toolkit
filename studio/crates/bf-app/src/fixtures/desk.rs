@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(new.draft.fighters, vm.draft.fighters);
         assert!(
             new.fight_problem
-                .is_some_and(|p| p.starts_with("Trombone has no Bar Fight shots yet"))
+                .is_some_and(|p| p.starts_with("Trombone has no Bar Fight moves yet"))
         );
     }
 }

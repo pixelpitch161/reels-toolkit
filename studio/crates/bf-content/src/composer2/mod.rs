@@ -23,6 +23,7 @@ pub mod writer;
 
 use bf_core::fightfile::FightFile;
 use bf_core::py::round_half_even;
+use bf_core::show::Show;
 use bf_sound::music::written::{Written, WrittenPart};
 use bf_sound::music::{ComposedPart, MusicCtx};
 
@@ -34,15 +35,37 @@ use self::writer::{Brief, Kind, Line, Note};
 use crate::composed_parts;
 use crate::composer::PER_BAR;
 use crate::error::ContentError;
+use crate::fighters::piano;
 use crate::personality::personality;
 
 /// The longest victory solo the composer writes, bars.
 const SOLO_BARS: usize = 4;
 
 /// How many bars a winner's written solo waits, because the winner has notes of its own there: TROMBONE's second form is
-/// still on the last of its four sad notes (`fighters/trombone/artist_sound.rs`).
-fn solo_waits(name: &str, form: i64) -> usize {
-    usize::from(name == "TROMBONE" && form == 2)
+/// still on the last of its four sad notes (`fighters/trombone/artist_sound.rs`), MARIMBA's has yet to be struck itself
+/// (`fighters/marimba/party_sound.rs`).
+fn solo_waits(name: &str, form: i64, show: &Show) -> usize {
+    match (name, form) {
+        ("TROMBONE", 2) => 1,
+        ("MARIMBA", 2) => crate::fighters::marimba::party_sound::solo_waits(show),
+        _ => 0,
+    }
+}
+
+/// PIANO's second form plays a tune everybody knows, over the chords that tune has
+/// (`fighters/piano/sound/form2.rs`): they go into the fight's, a bar at a time. No other fight has any.
+fn own_chords(ctx: &mut MusicCtx) -> Result<(), ContentError> {
+    for k in 0..2 {
+        if ctx.show.names[k] != "PIANO" {
+            continue;
+        }
+        for (bar, chord) in piano::sound::own_chords(ctx.rec, &ctx.harmony, &ctx.show.grid, k) {
+            ctx.harmony
+                .set_chords(bar, &[chord])
+                .map_err(|e| ContentError::Sound(format!("the PIANO's own chords: {e}")))?;
+        }
+    }
+    Ok(())
 }
 
 /// The idiom sheet fighter `name` is written from in a fight of `ff`: its instrument's, unless the fight file pins
@@ -100,7 +123,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
     let names = ctx.show.names.clone();
     let sheets: [Option<&'static Idiom>; 2] = [0, 1].map(|k| sheet_of(ff, &names[k]));
     if sheets.iter().all(Option::is_none) {
-        return Ok(());
+        return own_chords(ctx);
     }
     let grid = ctx.show.grid.clone();
     let reads: [Reads; 2] = [0, 1].map(|k| idiom::sheet(&names[k]).map_or(Reads::ANY, |s| s.reads));
@@ -113,12 +136,17 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
         (false, true) => 1,
         _ => map.first().unwrap_or(0),
     };
-    let plan = SongPlan::new(&map, &ctx.harmony, guide, first, both);
+    let mut plan = SongPlan::new(&map, &ctx.harmony, guide, first, both);
+    for k in (0..2).filter(|&k| names[k] == "PIANO" && both) {
+        // (where its second form plays its own tune, that is the tune, and the other one's part is under it)
+        plan.give(k, &piano::sound::own_bars(ctx.rec, &grid, k), guide.phrase_bars);
+    }
     if let Some(m) = &plan.middle {
         ctx.harmony
             .set_chords(m.bar, &m.chords)
             .map_err(|e| ContentError::Sound(format!("the middle section: {e}")))?;
     }
+    own_chords(ctx)?;
     let (win, t_solo) = (ctx.show.win, ctx.show.t_solo);
     // (each written fighter's side, its part and, for a pitched one, its line)
     type Made = Vec<(usize, WrittenPart, Option<ComposedPart>)>;
@@ -184,7 +212,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)
             let solo = if k == win && sheet.kit().is_none_or(|kit| kit.solo) {
-                let wait = solo_waits(&names[k], ctx.rec.form(k));
+                let wait = solo_waits(&names[k], ctx.rec.form(k), ctx.show);
                 let bar = round_half_even(t_solo / grid.bar) as i64 + wait as i64;
                 let room = ((grid.t_reassemble - t_solo) / grid.bar).floor() as usize;
                 let bars = if wait > 0 && room <= wait {

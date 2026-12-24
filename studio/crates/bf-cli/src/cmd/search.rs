@@ -138,15 +138,26 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     if ctx.json {
         say_json(&value);
     } else {
-        say("seed       fits  score  winner     K.O.      lead changes");
+        // a Bar Fight's K.O. is a turn as well as a time
+        let bar = ff.game == Game::BarFight;
+        let turn = if bar { "turn  " } else { "" };
+        say(&format!(
+            "seed       fits  score  winner     K.O.      {turn}lead changes"
+        ));
         for c in found.candidates.iter().take(SHOWN) {
             let st = &c.story;
             let winner = match st.winner {
                 Some(w) if ff.game == Game::StageDive => dive::letter(w).to_string(),
                 w => w.and_then(|w| names.get(w)).map_or("-", String::as_str).to_string(),
             };
+            let ko = st.turns.iter().position(|t| t.ko);
+            let turn = match ko {
+                Some(i) if bar => format!("{:<5} ", i + 1),
+                _ if bar => "-     ".to_string(),
+                _ => String::new(),
+            };
             say(&format!(
-                "{:<10} {:<5} {:<6.2} {:<10} {:<9} {}",
+                "{:<10} {:<5} {:<6.2} {:<10} {:<9} {turn}{}",
                 c.seed,
                 if c.verdict.fits { "yes" } else { "no" },
                 c.verdict.score,

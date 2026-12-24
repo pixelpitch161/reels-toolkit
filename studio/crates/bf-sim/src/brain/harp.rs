@@ -136,49 +136,49 @@ pub struct State {
     t_pose: f64,
 }
 
-fn fv(x: f64) -> Value {
+pub(super) fn fv(x: f64) -> Value {
     Value::Float(x)
 }
 
-fn iv(x: i64) -> Value {
+pub(super) fn iv(x: i64) -> Value {
     Value::Int(x)
 }
 
-fn ang(v: V2) -> f64 {
+pub(super) fn ang(v: V2) -> f64 {
     dmath::atan2(v[1], v[0])
 }
 
-fn dirv(a: f64) -> V2 {
+pub(super) fn dirv(a: f64) -> V2 {
     [dmath::cos(a), dmath::sin(a)]
 }
 
-fn smooth(u: f64) -> f64 {
+pub(super) fn smooth(u: f64) -> f64 {
     let u = clamp(u, 0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
 }
 
 /// Quick at first, slow at the end.
-fn ease_out(u: f64) -> f64 {
+pub(super) fn ease_out(u: f64) -> f64 {
     let v = 1.0 - clamp(u, 0.0, 1.0);
     1.0 - v * v
 }
 
-fn between(a: V2, b: V2, u: f64) -> V2 {
+pub(super) fn between(a: V2, b: V2, u: f64) -> V2 {
     geom::add(a, geom::scale(geom::sub(b, a), u))
 }
 
-fn dist(a: V2, b: V2) -> f64 {
+pub(super) fn dist(a: V2, b: V2) -> f64 {
     geom::norm(geom::sub(a, b))
 }
 
 /// `p` kept `m` inside the ropes, wherever they are now (the SOPRILLO SAX shrinks the ring).
-fn inside(f: &Fight, p: V2, m: f64) -> V2 {
+pub(super) fn inside(f: &Fight, p: V2, m: f64) -> V2 {
     let lim = (f.rules.a - m).max(0.0);
     [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)]
 }
 
 /// How far it is from `p` along `w` until a ball's middle is at the ropes.
-fn to_rope(f: &Fight, p: V2, w: V2, r: f64) -> f64 {
+pub(super) fn to_rope(f: &Fight, p: V2, w: V2, r: f64) -> f64 {
     let lim = f.rules.a - r;
     let mut far = f64::MAX;
     for ax in 0..2 {
@@ -229,7 +229,7 @@ fn stopped(f: &Fight, k: usize) -> bool {
 
 /// Whether fighter `o` is out of anybody's hands: in somebody's arms, in pieces, rewinding, or off the floor in a move of
 /// its own.
-fn gone(f: &Fight, o: usize) -> bool {
+pub(super) fn gone(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
     b.grabbed
         || b.pinned
@@ -252,7 +252,7 @@ fn free(f: &Fight, o: usize) -> bool {
 
 /// Whether fighter `o` is in the middle of a move of its own that takes its body along: taken now, it would be in two
 /// places.
-fn moving(f: &Fight, o: usize) -> bool {
+pub(super) fn moving(f: &Fight, o: usize) -> bool {
     let b = &f.brain;
     f.wrecking.wreck[o].is_some()
         || b.violin[o].stroke.is_some()
@@ -268,6 +268,9 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::bflute::busy(f, o)
         || super::btrombone::busy(f, o)
         || super::trumpet::busy(f, o)
+        || super::piano::special(f, o)
+        || super::bclar::busy(f, o)
+        || super::accordion::busy(f, o)
         || super::flugel::busy(f, o)
         || super::btrumpet::charge::busy(&b.btrumpet[o])
         || super::btrumpet::anvil::busy(&b.btrumpet[o])
@@ -276,16 +279,18 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::glockenspiel::special(f, o)
         || super::boboe::special(f, o)
         || super::vibraphone::holds(f, o)
+        || super::electric::busy(f, o)
+        || super::marimba::busy(f, o)
         || special(f, o)
 }
 
 /// Whether enemy `o` is already reaching for the ball: a breath being drawn, a rush, a hold.
-fn reaching(f: &Fight, o: usize) -> bool {
+pub(super) fn reaching(f: &Fight, o: usize) -> bool {
     f.grapple.gr[o].is_some() || f.swallow.sw[o].as_ref().is_some_and(|s| !s.done)
 }
 
 /// Whether the enemy has announced an attack that is still to come down where fighter `k` is.
-fn warned(f: &Fight, k: usize) -> bool {
+pub(super) fn warned(f: &Fight, k: usize) -> bool {
     let (me, r) = (f.balls[k].p, radius(f, k));
     f.brain.tells.iter().any(|tell| {
         tell.who != k
@@ -301,12 +306,12 @@ fn warned(f: &Fight, k: usize) -> bool {
 }
 
 /// Whether fighter `o` gets about by hops or steps (BASSOON, CONTRABASS, SOUSAPHONE, VOICE) and is on nothing bigger.
-fn steps(f: &Fight, o: usize) -> bool {
+pub(super) fn steps(f: &Fight, o: usize) -> bool {
     (tiptoe::is(f, o) || walk::is(f, o) || drill::is(f, o) || voice::on(f, o)) && f.stampede.stamp[o].is_none()
 }
 
 /// Takes fighter `o` out of the hop or the step it is in, so that it stays where it is put.
-fn pluck(f: &mut Fight, o: usize) {
+pub(super) fn pluck(f: &mut Fight, o: usize) {
     if !steps(f, o) || !(f.balls[o].air || f.balls[o].walking) {
         return;
     }

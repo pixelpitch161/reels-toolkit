@@ -7,6 +7,10 @@
 //! DRUM ROLL ends on a crash and a kick, CRASH CYMBAL is a crash, DOUBLE KICK a whoosh, then the beater's tap an 8th
 //! early and the stomp (kick, thud, crash). It falls apart as the kit collapsing; the stinger is crash, kick and
 //! tom, the solo #28's drum solo, the reassembly a snare roll swelling.
+//!
+//! In its second form it is the wind-up drummer: [`windup`] plays all of it.
+
+use std::sync::Arc;
 
 use bf_core::dmath;
 use bf_core::rng::Generator;
@@ -15,6 +19,10 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, Samples, event_is_str};
 use bf_sound::synth::{self, THUD_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::Play;
+
+mod toybox;
+pub(crate) mod windup;
 
 /// The name the part's errors carry.
 const H: &str = "DRUMS";
@@ -144,6 +152,9 @@ impl Sound for DrumsSound {
 
     /// A crash and a kick.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_card(ctx, mix, t);
+        }
         let bus = self.bus(ctx);
         mix.place(&bus, &Sig::Mono(self.drum(ctx, "C", 1.0)?), t, 0.40, 0.0);
         mix.place(&bus, &Sig::Mono(self.drum(ctx, "K", 1.0)?), t, 0.50, 0.0);
@@ -152,6 +163,9 @@ impl Sound for DrumsSound {
 
     /// The sticks on each count, a snare pickup into FIGHT!.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_count(ctx, mix);
+        }
         let bus = self.bus(ctx);
         let s16 = ctx.show.grid.s16;
         let count = ctx.show.grid.count;
@@ -167,6 +181,10 @@ impl Sound for DrumsSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.wound_up(ctx) {
+            // (it waits until everything it is to drown is there: [`Sound::give_way`])
+            return Ok(());
+        }
         let k = self.k;
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
@@ -274,8 +292,24 @@ impl Sound for DrumsSound {
         Ok(())
     }
 
+    /// The wind-up drummer's groove follows its claps, not a composer: a written note of its kit is silent.
+    fn written_note(&self, ctx: &MusicCtx, _: &Play, _: f64, _: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        self.wound_up(ctx).then(|| Ok(vec![0.0; 48].into()))
+    }
+
+    /// The wind-up drummer plays when all the others have, so that they make room for it.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The kit collapsing, crash to kick.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_lost(ctx, mix);
+        }
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
         for (j, pc) in ["C", "T1", "T2", "T3", "S", "K"].iter().enumerate() {
@@ -293,6 +327,9 @@ impl Sound for DrumsSound {
 
     /// Crash, kick and the floor tom, then the floor tom again.
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_wins(ctx, mix, tw);
+        }
         for (pc, v) in [("C", 1.0), ("K", 1.0), ("T3", 0.9)] {
             mix.place("solo", &Sig::Mono(self.drum(ctx, pc, v)?), tw, 0.40, 0.0);
         }
@@ -303,6 +340,9 @@ impl Sound for DrumsSound {
 
     /// #28's drum solo; it stops at the reassembly.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_solo(ctx, mix);
+        }
         let grid = &ctx.show.grid;
         for (bt, pc, vel) in SOLO {
             let ts = t0 + bt * grid.beat;
@@ -322,6 +362,9 @@ impl Sound for DrumsSound {
 
     /// Its pieces fly home: a snare roll swelling into the glide.
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.wound_up(ctx) {
+            return self.wind_up_again(ctx, mix);
+        }
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
         let (t0, t1) = (grid.t_reassemble, grid.t_glide);
