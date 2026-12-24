@@ -681,56 +681,74 @@ mod tests {
         }
     }
 
-    /// Every move holds everybody's ball somewhere else, and makes it small. Whoever is knocked out stays there until
-    /// it flies off, and goes from there straight into the hands that wait for it; it is as big as ever soon after the
-    /// hit.
+    /// Every move holds everybody's ball somewhere else and makes it small, until well after its big beat or just up to
+    /// it. Whoever is knocked out stays where its ball was seen as the hit landed until it flies off, and goes straight
+    /// from there into the hands that wait for it; it is as big as ever soon after the hit. What was down a hole comes
+    /// up on its square.
     #[test]
     fn the_knocked_out_fly_off_from_where_they_are_seen() {
-        const ASIDE: Art = Art {
-            body: |_, _, _, _| Body {
-                by: (70.0, -40.0, 90.0),
-                scale: 0.6,
-                ..Body::SAME
-            },
+        const ASIDE: Body = Body {
+            by: (70.0, -40.0, 90.0),
+            scale: 0.6,
+            ..Body::SAME
+        };
+        /// `there` from a beat on which nobody is ever hit up to beat `to`.
+        fn until(to: f64, b: f64, there: Body) -> Body {
+            if b > -2.93 && b < to { there } else { Body::SAME }
+        }
+        const LONG: Art = Art {
+            body: |_, _, b, _| until(2.93, b, ASIDE),
             ..Art::NONE
         };
-        let mut seen = 0;
-        for s in few() {
-            let (grey, mut fs) = (vec![[200.0; 3]; s.m.fighters.len()], s.fighters.clone());
-            fs.moved_by(Arc::new(Script::new(
-                s.m,
-                &s.cues,
-                Arts(|_| Some(&ASIDE)),
-                &grey,
-                &grey,
-            )));
-            for o in &s.cues.outs {
-                // how far it is from where the rules have it
-                let off = |t: f64| {
-                    let (p, q) = (fs.pose(o.who, t).expect("a ball"), fs.bare(o.who, t).expect("a ball"));
-                    [p.c - q.c, p.r - q.r, p.lift - q.lift]
-                };
-                // (some are hurt by what stands on the stage while nobody plays a move)
-                let there = off(o.t);
-                if there == [0.0; 3] {
-                    continue;
-                }
-                for k in 1..=40 {
-                    let t = lerp(o.t, o.lands - 1e-6, f64::from(k) / 40.0);
-                    let left = 1.0 - seg(t, o.leaves, o.lands);
-                    let same = |i: usize| (off(t)[i] - left * there[i]).abs() < 1e-6;
-                    assert!(
-                        (0..3).all(same),
-                        "{} at {t:.2}: {:?}, {left:.2} of {there:?}",
-                        o.who,
-                        off(t)
-                    );
+        const SHORT: Art = Art {
+            body: |_, _, b, _| until(0.0, b, ASIDE),
+            ..Art::NONE
+        };
+        const HOLE: Art = Art {
+            body: |_, _, b, _| until(0.0, b, Body::up(-150.0)),
+            ..Art::NONE
+        };
+        for (arts, hole) in [
+            (Arts(|_| Some(&LONG)), false),
+            (Arts(|_| Some(&SHORT)), false),
+            (Arts(|_| Some(&HOLE)), true),
+        ] {
+            let mut seen = 0;
+            for s in few() {
+                let (grey, mut fs) = (vec![[200.0; 3]; s.m.fighters.len()], s.fighters.clone());
+                fs.moved_by(Arc::new(Script::new(s.m, &s.cues, arts, &grey, &grey)));
+                for o in &s.cues.outs {
+                    // where the rules have it, and how far from there it is
+                    let bare = |t: f64| fs.bare(o.who, t).map(|p| [p.c, p.r, p.lift]).expect("a ball");
+                    let off = |t: f64| {
+                        let (p, q) = (fs.pose(o.who, t).expect("a ball"), bare(t));
+                        [p.c - q[0], p.r - q[1], p.lift - q[2]]
+                    };
+                    let (was, there) = (bare(o.t - 1e-6), off(o.t - 1e-6));
+                    // (some are hurt while no move holds them, and some are sent elsewhere at that very moment)
+                    let sent = (0..3).any(|i| (was[i] - bare(o.t)[i]).abs() > 1e-3);
+                    let let_go = s.cues.acts.iter().any(|a| a.t_one == o.t);
+                    if there == [0.0; 3] || sent || hole && !let_go {
+                        continue;
+                    }
+                    let there = if hole { [0.0; 3] } else { there };
+                    for k in 0..=40 {
+                        let t = lerp(o.t, o.lands - 1e-6, f64::from(k) / 40.0);
+                        let left = 1.0 - seg(t, o.leaves, o.lands);
+                        let same = |i: usize| (off(t)[i] - left * there[i]).abs() < 1e-6;
+                        assert!(
+                            (0..3).all(same),
+                            "{} at {t:.2}: {:?}, {left:.2} of {there:?}",
+                            o.who,
+                            off(t)
+                        );
+                    }
+                    assert_eq!(fs.pose(o.who, o.t + 0.13).expect("a ball").scale, 1.0);
                     seen += 1;
                 }
-                assert_eq!(fs.pose(o.who, o.t + 0.13).expect("a ball").scale, 1.0);
             }
+            assert!(seen > 50, "{seen} knock-outs looked at");
         }
-        assert!(seen > 4000, "{seen} moments looked at");
     }
 
     /// A hit ball's flash: at most two frames to the core, then its tint and squash stay small.

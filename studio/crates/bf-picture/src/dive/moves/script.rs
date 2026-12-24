@@ -8,6 +8,7 @@ use bf_dive::kit::Slot;
 use bf_dive::record::{CARRIED, Cause, Match, What};
 use bf_dive::stage::Sq;
 
+use super::super::air::P3;
 use super::super::cue::{Cues, Exit};
 use super::super::fighters::Fighters;
 use super::super::fx::{DUST, Fx, MID, Struck, angle, dist, polar, seg, up};
@@ -375,17 +376,37 @@ impl Script {
     }
 
     /// What is done to the ball of fighter `who` at `t`. Whoever is knocked out flies off from where its ball is seen
-    /// at that moment; whatever else was done to it is over soon after.
+    /// at that moment ([`Script::held`]); whatever else was done to it is over soon after.
     pub(in super::super) fn body(&self, geo: &Geo, fighters: &Fighters, who: usize, t: f64) -> Body {
-        let Some(out) = self.outs.iter().find(|o| o.who == who && t > o.t) else {
-            return self.together(geo, fighters, who, t);
+        let now = self.together(geo, fighters, who, t);
+        let Some(out) = self.outs.iter().find(|o| o.who == who && t >= o.t) else {
+            return now;
         };
-        let by = self.together(geo, fighters, who, out.t).by;
-        let left = 1.0 - seg(t, out.leaves, out.lands);
-        let rest = self.together(geo, fighters, who, t);
+        let (by, left) = (self.held(geo, fighters, out), 1.0 - seg(t, out.leaves, out.lands));
         Body {
             by: (by.0 * left, by.1 * left, by.2 * left),
-            ..rest.part(1.0 - seg(t, out.t, out.t + OVER))
+            ..now.part(1.0 - seg(t, out.t, out.t + OVER))
+        }
+    }
+
+    /// How far from its square the ball of `out` is seen as the hit lands that knocks it out. A drawing may let go of
+    /// it just then, as the rules have brought whoever stays on the stage to that place by now. They bring nobody who
+    /// is out: its ball is still where it was until the hit, if it was to be seen there.
+    fn held(&self, geo: &Geo, fighters: &Fighters, out: &Exit) -> P3 {
+        let at = |t: f64| {
+            let stands = fighters.ball_now(out.who, t, true).map_or(Body::SAME.by, |b| b.0);
+            (self.together(geo, fighters, out.who, t), stands)
+        };
+        // (just before the hit and just after it: rounding may put the hit itself on either side)
+        let ((was, stood), (now, stands)) = (at(out.t - 1e-9), at(out.t + 1e-9));
+        let far = |a: P3, b: P3| dmath::hypot(dist((a.0, a.1), (b.0, b.1)), a.2 - b.2);
+        let lets_go = far(was.by, Body::SAME.by) > far(now.by, Body::SAME.by) + 1.0;
+        // (not one down a hole or rubbed out: that comes up on its square)
+        let seen = !was.hidden && was.scale > 0.5 && was.by.2 >= 0.0;
+        if lets_go && seen && far(stood, stands) < 1.0 {
+            was.by
+        } else {
+            now.by
         }
     }
 
