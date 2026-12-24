@@ -12,7 +12,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => pecking_order(fx, s, p, b),
         Slot::Lv2 => out_of_the_sky(fx, s, p, b),
         Slot::Lv3 => lays_an_egg(fx, s, p, b),
-        Slot::Low => {}
+        Slot::Low => tune_up(fx, s, p, b),
     }
 }
 
@@ -28,7 +28,8 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => pecks_on(s, p, b, who),
         Slot::Lv3 if who == p.who => lays(b),
-        Slot::Lv2 | Slot::Lv3 | Slot::Low => Body::SAME,
+        Slot::Low => in_tune(p, b, who),
+        Slot::Lv2 | Slot::Lv3 => Body::SAME,
     }
 }
 
@@ -1310,5 +1311,249 @@ fn duckling(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
                 heart(fx, p, [1.1, 0.8, 0.95][i as usize], u);
             }
         }
+    }
+}
+
+// ---- TUNE UP
+
+/// When the two health bars leave their balls and when they are up there; when they go home and when they are there.
+const LEAVE: f64 = -3.3;
+const UP: f64 = -2.45;
+const HOME: (f64, f64) = (0.75, 1.35);
+
+/// Whose bar comes down, and how much of a whole one slides over to the Oboe's.
+fn tunes(p: &Played) -> Option<(usize, f64)> {
+    let t = p.told("tunes")?;
+    Some((*t.who.first()?, t.n / 1000.0))
+}
+
+/// How much of it has slid by beat `b`: a third with every beat, and it is level on the big one.
+fn slid(b: f64) -> f64 {
+    let third = |a: f64| ei(0.4 + 0.6 * seg(b, a, a + 0.86)).max(0.4) - 0.4;
+    [-2.3, -1.6, -0.86]
+        .iter()
+        .map(|&a| third(a) / 0.6 / 3.0)
+        .sum::<f64>()
+        .clamp(0.0, 1.0)
+}
+
+/// How far the two bars are out, 0 to 1.
+fn bars_out(b: f64) -> f64 {
+    let u = seg(b, LEAVE, UP);
+    (u * u * (3.0 - 2.0 * u)) * (1.0 - eo(seg(b, HOME.0, HOME.1)))
+}
+
+/// The one whose health goes down sinks into itself, the Oboe swells; both hum along, and on the big beat they ring.
+fn in_tune(p: &Played, b: f64, who: usize) -> Body {
+    let Some((foe, much)) = tunes(p) else { return Body::SAME };
+    if who != foe && who != p.who {
+        return Body::SAME;
+    }
+    let less = if who == foe { -0.13 } else { 0.13 };
+    let k = if much > 0.0 {
+        slid(b) * (1.0 - spring(seg(b, 0.0, 0.7)))
+    } else {
+        0.0
+    };
+    let sour = seg(b, UP, UP + 0.4) * (1.0 - seg(b, -0.05, 0.0));
+    Body {
+        scale: 1.0 + less * k,
+        roll: 5.0 * sour * (1.0 - 0.6 * slid(b)) * wave(3.5 * b),
+        glow: if who == p.who { 0.25 * sour } else { 0.0 },
+        bar: if bars_out(b) > 0.0 { 0.0 } else { 1.0 },
+        ..Body::SAME
+    }
+}
+
+/// How long the two bars are, up there, and how far each of them is from the middle between them.
+const LONG: f64 = 300.0;
+const ROW: f64 = 56.0;
+
+/// The page both bars hang on: over the middle of the stage, or up or down from it, where it hides neither of the two as they
+/// stand on the big beat.
+fn over_the_stage(s: &Scene, p: &Played, foe: usize) -> Place {
+    const FLAT: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    let (x, y, _) = s.geo.whole();
+    let page = Place::facing((x, y, 0.0), 0.0);
+    let two = [p.who, foe].map(|v| {
+        let q = s.mid_at(v, p.one);
+        (q.0 - x, FLAT * (q.2 - (q.1 - y)))
+    });
+    // how much of the two balls the two bars would hide there
+    let hides = |high: f64| -> f64 {
+        let off = |&(x, y): &(f64, f64)| {
+            let bar = |row: f64| (58.0 - (y - high - row).abs()).max(0.0);
+            if x.abs() < 220.0 { bar(ROW) + bar(-ROW) } else { 0.0 }
+        };
+        two.iter().map(off).sum()
+    };
+    let far = (0.5 * FLAT * s.geo.depth() - 78.0).max(0.0);
+    let price = |high: f64| hides(high) + 0.02 * (high - far).abs();
+    let places = (-6..=6).map(|i| far * f64::from(i) / 6.0);
+    let best = places.min_by(|&a, &b| price(a).total_cmp(&price(b))).unwrap_or(0.0);
+    // (nearer to the viewer than everybody, and as big as it is there)
+    let near = behind((x, y, 0.0), -260.0);
+    let view = s.geo.view((x, y, 1.0), (0.0, 0.0));
+    let k = view.px_per_unit(x, y, 0.0) / view.px_per_unit(near.0, near.1, near.2);
+    let less = |v: P3| (k * v.0, k * v.1, k * v.2);
+    let page = Place {
+        at: near,
+        x: less(page.x),
+        y: less(page.y),
+    };
+    page.moved(page.point((0.0, best)))
+}
+
+fn tune_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some((foe, much)) = tunes(p) else { return };
+    let k = bars_out(b);
+    let night = seg(b, -3.4, -2.6) * (1.0 - seg(b, 0.7, 1.5));
+    fx.out.dark = fx.out.dark.max(0.8 * night);
+    if night > 0.0 {
+        fx.lit(up(s.foot(p.who), 150.0), GOLD, 1.5 * night, 95.0);
+        fx.lit(up(s.foot(foe), 150.0), s.ring(foe), 1.3 * night, 95.0);
+    }
+    // the note it holds goes out from it in rings, crooked at first and rounder and rounder
+    let me = s.mid(p.who);
+    for i in 0..6 {
+        let at = -3.0 + 0.5 * f64::from(i);
+        if let Some(u) = after(b, at, 0.9) {
+            fx.ring3((me.0, me.1, me.2), 46.0 + 52.0 * eo(u), 7.0, GOLD, 0.9 * (1.0 - u));
+        }
+    }
+    if k > 0.0 {
+        two_bars(fx, s, p, (foe, much), k, b);
+    }
+    if b >= 0.0 {
+        let (age, seed) = (b * s.beat, u64::from(p.sn));
+        let (x, y, _) = s.geo.whole();
+        let hit = s.mid(foe);
+        fx.blow((hit.0, hit.1 + 24.0, hit.2 + 10.0), None, GOLD, 1.0, age, seed);
+        // a gold ring runs over the whole stage
+        let far = 0.75 * (s.geo.side() + s.geo.depth()) / 2.0;
+        let u = seg(b, 0.0, 1.3);
+        fx.shock((x, y), far, u, GOLD);
+        if u < 1.0 {
+            fx.ring3((x, y, 16.0), far * eo(u), 13.0 * (1.0 - 0.6 * u), GOLD, 1.0 - u * u);
+        }
+        fx.sparks(up((me.0, me.1), me.2 + 30.0), GOLD, 26, age, seed);
+        fx.glow(me, 70.0, GOLD, 0.8 * (1.0 - seg(b, 0.0, 0.8)));
+    }
+}
+
+/// The two health bars, one over the other, as wide as three squares, and the gold string from the end of the one to the end
+/// of the other: it hangs crooked and trembles until both are level; then it snaps straight and shines.
+fn two_bars(fx: &mut Fx, s: &Scene, p: &Played, (foe, much): (usize, f64), k: f64, b: f64) {
+    let page = over_the_stage(s, p, foe);
+    let mut ends = [(0.0, 0.0); 2];
+    for (i, (who, side)) in [(foe, 1.0), (p.who, -1.0)].into_iter().enumerate() {
+        // from over its ball to its place on the page
+        let (x, y, h) = s.top(who);
+        let (a, z) = ((x - 30.0, y, h + 13.0), (x + 30.0, y, h + 13.0));
+        let sag = 4.0 * wave(1.5 * b + 0.2 * side) * k * (1.0 - seg(b, -0.3, 0.0));
+        let row = side * ROW;
+        let (from, to) = (
+            between(a, page.point((-0.5 * LONG + 26.0, row - 0.5 * sag)), k),
+            between(z, page.point((0.5 * LONG + 26.0, row + 0.5 * sag)), k),
+        );
+        let (now, _) = s.health(who);
+        let full = if b < 0.0 {
+            (now - side * much * slid(b)).clamp(0.0, 1.0)
+        } else {
+            now
+        };
+        ends[i] = (-0.5 * LONG + 26.0 + LONG * full, row);
+        let at = behind(page.at, -8.0);
+        let bar = Bar::of(s, who, from, to).thick(lerp(1.0, 2.9, k));
+        // (white is what has slid: off the end of the one, on to the end of the other)
+        let was = if b < 0.0 {
+            now
+        } else {
+            (now + side * much).clamp(0.0, 1.0)
+        };
+        let left = 1.0 - seg(b, 0.35, 0.7);
+        if side > 0.0 {
+            fx.bar_among(
+                at,
+                Bar {
+                    full,
+                    white: full + left * (was - full).max(0.0),
+                    ..bar
+                },
+            );
+        } else {
+            fx.bar_among(
+                at,
+                Bar {
+                    full,
+                    white: full,
+                    ..bar
+                },
+            );
+            if full > was + 0.004 && left > 0.0 {
+                let on = |u: f64| between(from, to, u);
+                fx.bar_among(
+                    behind(at, -4.0),
+                    Bar {
+                        col: mix(bar.col, WHITE, 0.75 * left),
+                        full: 1.0,
+                        from: on(was),
+                        to: on(full),
+                        ..bar
+                    },
+                );
+            }
+        }
+        // whose it is: its ball at the left end
+        if k > 0.1 {
+            let mid = between(s.mid(who), page.point((-0.5 * LONG - 12.0, row)), k);
+            fx.card(Card::new(who, Place::facing(mid, 0.0)).size(0.72 * k));
+        }
+    }
+    if k < 0.98 {
+        return;
+    }
+    // the string
+    let place = page.moved(behind(page.at, -30.0));
+    let [top, low] = ends;
+    let (p0, p1) = ((top.0, top.1 - 8.0), (low.0, low.1 + 8.0));
+    let grown = seg(b, UP, UP + 0.25);
+    let sour = (1.0 - 0.75 * slid(b)) * (1.0 - seg(b, -0.04, 0.0));
+    let rings = if b < 0.0 { 0.0 } else { dmath::exp(-5.0 * b) };
+    let line: Vec<(f64, f64)> = (0..=16)
+        .map(|i| {
+            let u = f64::from(i) / 16.0;
+            let (x, y) = along(p0, p1, u * grown);
+            let sway = 15.0 * sour * wave(1.5 * u) * wave(4.0 * b) + 5.0 * sour * wave(3.5 * u + 0.3) * wave(7.0 * b);
+            let ring = 9.0 * rings * wave(0.5 * u) * wave(9.0 * b);
+            (x + sway + ring, y)
+        })
+        .collect();
+    let shine = 1.0 - seg(b, 0.0, 0.55);
+    let mut t = Tool::new(place);
+    let thick = 4.4 + 5.0 * rings;
+    t.taper(&line, thick, thick, GOLD);
+    if b >= 0.0 {
+        t.hot();
+    } else {
+        t.flat();
+    }
+    for q in [p0, p1] {
+        t.dot(q, 11.0 + 4.0 * rings, GOLD).metal();
+    }
+    // the health runs down along it in drops
+    if much > 0.0 && b < -0.1 && grown >= 1.0 {
+        for i in 0..3 {
+            let u = (1.5 * b + f64::from(i) / 3.0).rem_euclid(1.0);
+            let at = line[(u * 16.0) as usize];
+            t.dot(at, 9.0 * (4.0 * u.min(1.0 - u)).min(1.0), mix(s.ring(foe), WHITE, 0.25));
+        }
+    }
+    fx.tool(t);
+    if b >= 0.0 && shine > 0.0 {
+        for i in 0..5 {
+            fx.glow(place.point(along(p0, p1, f64::from(i) / 4.0)), 60.0, GOLD, 0.7 * shine);
+        }
+        fx.star(place.point(along(p0, p1, 0.5)), 46.0, GOLD, b * s.beat, p.sn.into());
     }
 }

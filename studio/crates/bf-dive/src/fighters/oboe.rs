@@ -284,7 +284,8 @@ fn waddles_to_its_mother(fight: &mut Fight, it: It, who: usize) {
 const SLIDES: f64 = 1.25;
 
 /// Everybody `tunes` from the first beat on: to whom it goes, and how much health slides (0: nobody has more than it, and the
-/// note itself is the hit). On the big beat they are level, or as near to that as it gets.
+/// note itself is the hit). On the big beat they are level, or as near to that as it gets, and it `rings` over the whole
+/// stage, to its corners.
 fn tune_up(fight: &mut Fight, me: usize) {
     let fullest = fight.foes(me).sorted_by(|v| (HEALTH - fight.hp(v), fight.apart(me, v)));
     let Some(foe) = fullest.first() else { return };
@@ -292,6 +293,17 @@ fn tune_up(fight: &mut Fight, me: usize) {
     let most = SLIDES * fight.field.average * fight.field.strength[me];
     let d = (0.5 * gap).min(most).floor();
     fight.later(-3.0, |fight| fight.tell(me, say("tunes").on(foe).n(d)));
+    let stage = &fight.field.stage;
+    let corner = |(x, y)| {
+        best_of(0..stage.n(), |q| {
+            x * f64::from(stage.sq[q].c) + y * f64::from(stage.sq[q].r)
+        })
+    };
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        .into_iter()
+        .filter_map(corner);
+    let rings = say("rings").all(corners);
+    fight.tell(me, rings);
     if d < 1.0 {
         fight.hit(me, foe, 1.3);
         return;
