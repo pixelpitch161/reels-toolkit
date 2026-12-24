@@ -1054,7 +1054,7 @@ const IN: f64 = 3.27;
 /// being up, and how high off the page.
 fn rebounds(t: f64, dir: f64) -> (P, f64) {
     let ((_, y), (rx, ry)) = RIM;
-    let on = |a: f64, k: f64| (0.66 * k * rx * cos(a), y + 0.85 + 0.9 * k * ry * sin(a));
+    let on = |a: f64, k: f64| (0.66 * k * rx * cos(a), y + 0.62 + 0.9 * k * ry * sin(a));
     let a0 = if dir > 0.0 { PI } else { 0.0 };
     if t < 1.0 {
         // up past the board's top, and down on the rim
