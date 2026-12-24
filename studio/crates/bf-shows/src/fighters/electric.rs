@@ -8,11 +8,11 @@
 //! - LV2, DISTORTION (freeze): a guitar pedal clanks down round the enemy, which is its switch. It throws its plug over
 //!   its shoulder, right into the jack; a round wave goes in, a square one comes out: the enemy is a cube, and a cube
 //!   does not roll when it is its turn.
-//! - LV3, TAPPING (many shots): two bolts are its legs. High over everybody it taps the enemy with its toes and does not
-//!   look; then it looks at its feet, they cross, and it sits down on the enemy.
-//! - LOW, GLASSES OFF (every ball): four slow steps toward us. It takes the glasses off, turns round and looks: two bolts
-//!   out of its eyes, from enemy to enemy, right through to their bones, which cover themselves. It looks at us. The
-//!   glasses are on again.
+//! - LV3, TAPPING (many shots): two bolts are its legs. It stands beside the enemy on one of them, taps it on the shoulder
+//!   with the toe of the other and does not look; then it looks at its feet, they cross, it falls and sits on the enemy.
+//! - LOW, GLASSES OFF (every ball): three steps toward us. It pushes its glasses up, turns round and looks: two bolts out
+//!   of its eyes, from enemy to enemy, right through to their bones, which cover themselves. Then it looks at us, and its
+//!   eyes begin to spark. The glasses are on again.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
@@ -651,7 +651,7 @@ fn wait_for_it(fx: &mut Fx, s: &Strike) {
         );
     }
     fuse(fx, s, c, d, tale, &it);
-    if b < -2.6 && b > -3.45 {
+    if !opening(s) && b < -2.6 && b > -3.45 {
         let u = bump(s.on(-3.45, -2.6));
         fx.streaks(
             up(off(it.at, angle(c, s.me), 1.2, 0.0), MID),
@@ -692,13 +692,13 @@ fn wait_for_it(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// A match's first turn: there is no time for a fuse, but the thunder is in the air already: the page crackles where the
-/// enemy will land, more and more.
+/// A match's first turn: there is no time for a fuse, but the thunder is in the air already: under the fight bill the page
+/// crackles where the enemy will land, more and more.
 fn in_the_air(fx: &mut Fx, s: &Strike, c: P) {
-    let grown = s.on(-1.8, 0.0);
-    if grown <= 0.0 || s.b >= 0.0 {
+    if s.b >= 0.0 {
         return;
     }
+    let grown = ei(s.on(-4.0, 0.0));
     let flick = (s.t * 18.0).floor() as u64;
     for i in 0..5u64 {
         let a = TAU * (i as f64 + rnd(flick, i)) / 5.0;
