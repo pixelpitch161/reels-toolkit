@@ -124,6 +124,16 @@ impl Pose {
         }
     }
 
+    /// The same way at `at`.
+    pub fn placed(self, at: P3) -> Pose {
+        Pose { at, ..self }
+    }
+
+    /// `h` higher.
+    pub fn raised(self, h: f64) -> Pose {
+        self.placed(moved(self.at, (0.0, 0.0, h)))
+    }
+
     /// Counted from its own point `p` from now on.
     pub fn from(self, p: P3) -> Pose {
         Pose { at: self.at(p), ..self }
