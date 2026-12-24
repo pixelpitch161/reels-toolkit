@@ -3,14 +3,15 @@
 //!
 //! - Ordinary, 26 Hertz (wave, sticky): one breath in, the longest there is. Its hose sets off over the page like a vacuum
 //!   cleaner, crumbs, peanuts and confetti jump into it and run up it as bumps; on the one its mouth is on you. Three ends
-//!   by count: it beats you like a carpet, to this side, to that side and back onto your mat; it has a cocktail, and that is
-//!   you, with a slice of lemon, a straw and a paper umbrella; it blows, for once, and you swell to a balloon with a knot. On
-//!   your next turn it all comes out again. (New; it was Boxing's lacquer.)
+//!   by count: it beats you like a carpet, to this side, to that side and back onto your mat, till you sparkle; it has a
+//!   cocktail, and that is you, with a slice of lemon, a straw and a paper umbrella; it blows, for once, and you swell to a
+//!   balloon with a knot. On your next turn it all comes out again. (New; it was Boxing's lacquer.)
 //! - LV2, 13 METRES (beam): somebody wants to measure it. A tape measure as big as a ball shoots out under everything to
 //!   the far edge of the page and throws you up; on its way home its hook takes you along, clean across the page. You do not
 //!   fit into the case. It squeezes, and squeezes, and you shoot out like a cherry stone, back onto your mat. (New.)
 //! - LV3, WORLD RECORD (giant): the tallest saxophone in the world stands up, is given its sash and its rosette, sways,
-//!   and falls over like a tree. You sit in its bell like an egg in its cup, till it blows. (Boxing's timber.)
+//!   and falls over like a tree. You sit in its bell like an egg in its cup, till it blows; and as you come down, the
+//!   rosette is pinned on you. (Boxing's timber.)
 //! - LOW, 164 YEARS (trap): its plan of 1846 falls open beside the enemy, and nothing happens for 164 years: sun and moon
 //!   chase each other, the horn gets a part, the enemy gets a white beard down to the paper. Finished at last! Its first
 //!   note: dust. A spider has a look. The second note takes the beard clean off, and it suits a neighbour. (Boxing's plan.)
@@ -540,6 +541,26 @@ fn breath(fx: &mut Fx, s: &Strike) {
                 s.since(i as f64),
                 s.seed + 50 + i as u64,
             );
+        }
+        // and now it is clean: it sparkles
+        for (i, (x, y)) in [(-0.45, -0.6), (0.65, -0.1), (-0.2, 0.55)].into_iter().enumerate() {
+            let b0 = 3.12 + 0.17 * i as f64;
+            let u = s.on(b0, b0 + 0.5);
+            if u > 0.0 && u < 1.0 {
+                let r = 0.85 * bump(u);
+                let star: Vec<P> = (0..8)
+                    .map(|j| {
+                        polar(
+                            (0.0, 0.0),
+                            f64::from(j) * PI / 4.0,
+                            if j % 2 == 0 { r } else { 0.24 * r },
+                        )
+                    })
+                    .collect();
+                let mut t = Tool::new(Place::facing(up((c.0 + x, c.1 + y), MID + 1.1), 0.6 * u));
+                t.slab(&star, WHITE);
+                fx.tool(t);
+            }
         }
     }
     if kind == 2 {
@@ -1371,8 +1392,9 @@ fn timber(fx: &mut Fx, s: &Strike) {
         }
     }
     fx.ripple(c, 13.0 * eo(seg(s.now, 0.0, 0.9)), 1.2, 3.0, 0.5 * fade(s.now, 0.9));
-    // the rosette has come off, and rolls away till it falls over
+    // the rosette has come off, and rolls away till it falls over; but who broke its fall is honoured with it
     let (from, to) = rolls_to(s, c);
+    let honoured = honours(s);
     let roll = eo(s.on(0.0, 2.2));
     let falls = s.on(2.2, 3.4);
     let p = along(from, to, roll);
@@ -1382,13 +1404,26 @@ fn timber(fx: &mut Fx, s: &Strike) {
         lerp(cos(9.0), 1.0, eo(falls))
     };
     let wob = 0.3 * sin(26.0 * falls * falls) * (1.0 - falls);
-    rosette(
-        fx,
-        up((p.0, p.1 - 1.6 * bump(s.on(0.0, 0.6))), LOW + 0.3),
-        0.25 * side * roll + wob,
-        1.0,
-        spin.abs().max(0.2),
-    );
+    if honoured && s.b > PINNED - 0.7 {
+        let u = eio(s.on(PINNED - 0.7, PINNED));
+        let on_it = (c.0 - 0.45, c.1 + 0.55);
+        let lands = 1.0 + 0.35 * bump(seg(s.since(PINNED), 0.0, 0.22));
+        rosette(
+            fx,
+            up(along(p, on_it, u), lerp(LOW + 0.3, MID + 1.0, u) + 2.4 * bump(u)),
+            lerp(0.25 * side * roll, 0.12, u) + side * TAU * u,
+            lerp(1.0, 0.72, u) * lands * (1.0 - ei(s.on(3.5, 3.8))),
+            lerp(spin.abs().max(0.2), 1.0, u),
+        );
+    } else {
+        rosette(
+            fx,
+            up((p.0, p.1 - 1.6 * bump(s.on(0.0, 0.6))), LOW + 0.3),
+            0.25 * side * roll + wob,
+            1.0,
+            spin.abs().max(0.2),
+        );
+    }
     // and then it blows, with you in it
     let blows = s.since(BLOWS);
     if blows > 0.0 && blows < 0.8 {
@@ -1411,7 +1446,7 @@ fn timber(fx: &mut Fx, s: &Strike) {
         fx.pose(
             b.ball,
             Pose {
-                lift: 0.9 * bump(seg(s.age, 0.0, 0.28)) + 4.4 * bump(fly),
+                lift: 0.9 * bump(seg(s.age, 0.0, 0.28)) + 4.4 * bump(fly) + 0.4 * bump(s.on(3.0, 3.3)),
                 squash: -0.4 * ring(s.age, 3.0, 0.45) + 0.22 * bump(s.on(BLOWS - 0.4, BLOWS))
                     - 0.3 * ring(s.since(BLOWS + 1.1), 4.0, 0.4),
                 way: PI / 2.0,
@@ -1423,9 +1458,20 @@ fn timber(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// When the rosette is pinned on whom the horn has fallen on: as that comes down again.
+const PINNED: f64 = 2.6;
+
+/// Whether there is somebody to pin it on.
+fn honours(s: &Strike) -> bool {
+    s.shots.first().is_some_and(|t| t.on == On::Ball) && s.blows.first().is_some_and(|b| !b.popped && !b.shielded)
+}
+
 /// What it leaves: the rosette, lying where it fell over.
 fn rosette_left(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
+    if honours(s) {
+        return;
+    }
     let c = match (s.blows.first(), shot.on) {
         (Some(b), On::Ball) => b.at,
         _ => shot.at(1.0).0,
