@@ -1891,7 +1891,7 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
         let swims = ahead + PI;
         let (u, v) = (s.on(TRICK.0 - 0.75, TRICK.0), eio(s.on(TRICK.0, TRICK.1)));
         let home = b.at;
-        c.0 -= d * 5.0 * v;
+        c.0 -= d * 2.8 * v;
         let throws = bump(s.on(TRICK.1 - 0.25, TRICK.1 + 0.25));
         let on = (c.0 + 0.95 * d + 9.0 * d * (1.0 - u), c.1 + 0.18 * sin(5.0 * s.t));
         let leaves = ei(s.on(TRICK.1 + 0.1, 3.7));
