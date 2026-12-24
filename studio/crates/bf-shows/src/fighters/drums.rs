@@ -4,8 +4,8 @@
 //!
 //! - Ordinary, Clap trap (straight, area): it hops over, stiff as a toy, opens its cymbals behind the enemy, krrk, and
 //!   claps. (1) The enemy is as flat as a coin, and spins on its edge as one does on a table. (2) It squirts out like a
-//!   cake of soap, close past the lamp, and comes down on the toy's own head, boing, bonk. (3) The cymbals stick to it from
-//!   both sides, and there it is: a yo-yo. Down, twice round the world, and snap, back in the hand.
+//!   cake of soap, close past the lamp, and comes down on the toy's own head, boing, bonk. (3) The cymbals are the
+//!   two halves of a shell. It opens, and there lies the loveliest pearl in the world. And snap.
 //! - LV2, HEAD EMPTY (freeze): it lifts its hat, and in its head sits a tiny monkey, and nothing else. That one jumps into
 //!   the enemy's glass, throws out what was in there, and claps in it till the enemy has missed its turn.
 //! - LV3, HAT TRICK (2 shots): the shell game. Its hat goes over the enemy; then there are three hats, and they change
@@ -608,7 +608,7 @@ fn clap_trap(fx: &mut Fx, s: &Strike) {
     if let Some(b) = first.filter(|b| !(b.popped && b.landed()) && !b.shielded) {
         match ends(s) {
             Ends::Soap if s.b >= SPINS.0 => slips(fx, s, b.ball, c),
-            Ends::YoYo if s.b >= SPINS.0 => yoyo(fx, s, b.ball, c, &y),
+            Ends::Pearl if s.b >= SPINS.0 => pearl(fx, s, b.ball, c),
             _ => pressed(fx, s, b.ball, b.glass, c),
         }
     }
@@ -638,8 +638,8 @@ enum Ends {
     Coin,
     /// As slippery as a cake of soap: out it squirts, and comes down on the toy's own head.
     Soap,
-    /// The middle of a yo-yo.
-    YoYo,
+    /// A pearl: the cymbals are a shell, it opens, and there it lies; and it snaps shut.
+    Pearl,
 }
 
 /// Which it is this time. (A ball that is gone, a dome and one of its own have ways of their own.)
@@ -651,7 +651,7 @@ fn ends(s: &Strike) -> Ends {
     match s.nth % 3 {
         0 => Ends::Coin,
         1 => Ends::Soap,
-        _ => Ends::YoYo,
+        _ => Ends::Pearl,
     }
 }
 
@@ -785,7 +785,7 @@ fn bonked(fx: &mut Fx, s: &Strike, over: P, c: P, shut: Toy) -> Toy {
             gape: 0.3 + 0.7 * hit,
         },
         nod: (-0.45 * hit - 0.15 * dazed.min(1.0), 0.0),
-        plates: pair(2.0, 0.15, (0.5, 1.05), 0.55).map(|p| p.to(&p, 0.0)),
+        plates: pair(2.0, 0.15, (0.5, 1.05), 0.55),
         sits: dazed.clamp(0.0, 1.0),
         key: 1.5 * eo(s.on(BONKS.0, CLIMBS)),
         ..STANDS
@@ -801,45 +801,46 @@ fn bonked(fx: &mut Fx, s: &Strike, over: P, c: P, shut: Toy) -> Toy {
     }
 }
 
-/// When the yo-yo drops to the end of its string, when it goes round the toy, and when it is back in the hand: beats.
-const DROPS: P = (0.4, 0.75);
-const WORLD: P = (0.75, 2.15);
+/// The shell: when it stirs, when it opens, when it snaps shut, and when it is a pair of cymbals again, in beats.
+const STIRS: P = (0.45, 0.75);
+const PARTS: P = (0.75, 1.0);
+const BITES: f64 = 1.95;
 const SNAPS: f64 = 2.6;
 
-/// How a yo-yo goes, by the beat: how much of its string is out (0 to 1), and which way that points from the hand.
-/// Down; twice round the world; and up again. `side` is the side it swings out to first.
-fn string_at(b: f64, side: f64) -> (f64, f64) {
-    let u = seg(b, DROPS.0, DROPS.1);
-    let round = seg(b, WORLD.0, WORLD.1);
-    (
-        u * u * (1.0 - ei(seg(b, WORLD.1, SNAPS))),
-        PI / 2.0 - side * 2.0 * TAU * lerp(round, eio(round), 0.4),
+/// The edge of a scallop shell on its hinge `c`, `rx` to either side and `ry` high (below 0 it hangs down), in eight ribs.
+fn scallop(c: P, rx: f64, ry: f64) -> Vec<P> {
+    (0..=48)
+        .map(|i| {
+            let a = PI * f64::from(i) / 48.0;
+            let r = 0.92 + 0.10 * sin(8.0 * a).abs();
+            (c.0 + rx * r * cos(a), c.1 + ry * r * sin(a))
+        })
+        .collect()
+}
+
+/// One half of the shell on `t`: brass as the cymbal it was, its ribs from the hinge to the edge.
+fn half_shell(t: &mut Tool, c: P, rx: f64, ry: f64) {
+    t.slab(&scallop(c, rx, ry), BRASS);
+    t.slab(
+        &scallop((c.0 - 0.10 * rx, c.1 + 0.10 * ry), 0.62 * rx, 0.74 * ry),
+        BRASS_HI,
     )
-}
-
-/// A yo-yo that looks at us, all but its middle, where the enemy is: a broad brass rim, `wide` of it turned to us (1: all),
-/// spun by `an`.
-fn rim(fx: &mut Fx, at: P3, wide: f64, an: f64) {
-    const R: f64 = 1.42;
-    const W: f64 = 0.36;
-    let round = |r: f64, a0: f64, sweep: f64, n: u32| egg((0.0, 0.0), (r * wide, r), 0.0, a0, sweep, n);
-    let mut t = Tool::new(Place::facing(at, 0.0));
-    t.taper(&round(R, 0.0, TAU, 40), W, W, BRASS);
-    t.taper(&round(R, 0.0, TAU, 40), 0.68 * W, 0.68 * W, BRASS_LO).flat();
-    t.taper(&round(R, 0.0, TAU, 40), 0.56 * W, 0.56 * W, RED).flat();
-    for i in 0..2 {
-        let a = an + PI * f64::from(i);
-        t.taper(&round(R, a, 0.7, 8), 0.56 * W, 0.56 * W, hex(0xff9a88)).flat();
-        t.taper(&round(R, a + 1.6, 0.8, 8), 0.56 * W, 0.56 * W, RED_LO).flat();
+    .flat();
+    for i in 1..8 {
+        let a = PI * f64::from(i) / 8.0;
+        let on = |r: f64| (c.0 + rx * r * cos(a), c.1 + ry * r * sin(a));
+        t.rod(on(0.18), on(0.90), 0.05, GROOVE).flat();
     }
-    fx.tool(t);
 }
 
-/// The cymbals have stuck to the enemy from both sides, and there it is: a yo-yo, on a string from the toy's hand; and
-/// round the world it goes.
-fn yoyo(fx: &mut Fx, s: &Strike, ball: usize, c: P, y: &Toy) {
-    /// How long its string is.
-    const LONG: f64 = 3.3;
+/// The cymbals have shut on the enemy like the two halves of a shell. It stirs; it opens; and on pink velvet there lies the
+/// loveliest pearl in the world. And snap.
+fn pearl(fx: &mut Fx, s: &Strike, ball: usize, c: P) {
+    /// The pink inside, and the same in the shade.
+    const VELVET: Col = hex(0xff8fbe);
+    const SHADE: Col = hex(0xd9588f);
+    /// Where the two halves meet, under the ball's middle.
+    const LIP: P = (0.0, -0.42);
     if s.b >= SNAPS {
         fx.pose(
             ball,
@@ -851,101 +852,153 @@ fn yoyo(fx: &mut Fx, s: &Strike, ball: usize, c: P, y: &Toy) {
         ting(fx, c, BEFORE, (1.1, 2.3), 12, 0.1, s.since(SNAPS) / 0.26);
         return;
     }
-    let side = s.dir();
-    let hand = y.place(BEFORE).point(y.plates[1].at);
-    let from = |b: f64| {
-        let (u, a) = string_at(b, side);
-        // (in the hand it is where it was clapped)
-        along(c, polar(hand, a, LONG), u)
-    };
-    let p = from(s.b);
-    // (it swings between us and the page)
-    let high = 2.6 * string_at(s.b, side).0;
+    let open = pop(s.on(PARTS.0, PARTS.1)) * (1.0 - s.on(BITES - 0.06, BITES + 0.02));
+    let stirs = bump(s.on(STIRS.0, STIRS.1)) + bump(s.on(BITES + 0.15, SNAPS));
+    let roll = 0.10 * stirs * sin(s.t * 46.0);
+    let k = lerp(0.62, 1.0, pop(s.on(SPINS.0, SPINS.0 + 0.2))) * (1.0 + 0.10 * fade(s.since(BITES), 0.2));
+    let place = |h: f64| Place::facing(up(c, h), roll).scaled(k, k);
+    let lies = seg(open, 0.3, 1.0);
     fx.pose(
         ball,
         Pose {
-            off: (p.0 - c.0, p.1 - c.1),
-            lift: 0.8 + high,
-            squash: -0.36 * (1.0 - s.on(0.4, 0.6)),
-            roll: (-side * s.t * 1100.0).rem_euclid(360.0),
+            off: (0.0, -0.10 * lies),
+            size: lerp(0.80, 0.96, lies),
+            white: 0.42 * lies,
+            roll: 5.0 * sin(TAU * 0.5 * s.b) * lies,
             ..Pose::REST
         },
     );
-    // where it has just been: a bright band after it
-    if s.b > DROPS.0 + 0.1 {
-        let tail: Vec<(P, f64)> = (0..=12)
-            .map(|i| {
-                let n = f64::from(i) / 12.0;
-                (from((s.b - 0.30 * (1.0 - n)).max(DROPS.0)), 0.06 + 0.8 * n)
-            })
-            .collect();
-        fx.band(MID, tail, BRASS_HI, 0.0, false, 0.6);
-    }
-    if dist(p, hand) > 1.7 {
-        let end = along(p, hand, 1.5 / dist(p, hand));
-        fx.band(
-            BEFORE + 0.4 + 0.5 * high,
-            vec![(hand, 0.10), (end, 0.10)],
-            WHITE,
-            0.0,
-            true,
-            1.0,
-        );
-    }
-    let wide = pop(s.on(0.42, 0.62));
-    if wide > 0.25 {
-        rim(fx, up(p, BEFORE + 0.5 + high), wide, -side * 19.0 * s.t);
-    } else {
-        for sg in [-1.0, 1.0] {
-            let twist = 0.05 * sin(s.t * 31.0);
-            cymbal(
-                fx,
-                up((p.0 + sg * 0.66, p.1), BEFORE + 0.5),
-                (0.36, 1.45),
-                0.06 * sg + twist,
-            );
+    if open > 0.3 {
+        // the upper half stands up behind it
+        let mut t = Tool::new(place(LOW));
+        half_shell(&mut t, LIP, 2.20, 2.08 * open);
+        t.slab(&scallop(LIP, 1.90, 1.79 * open), SHADE).flat();
+        t.slab(&scallop(LIP, 1.72, 1.60 * open), VELVET).flat();
+        for i in 1..8 {
+            let a = PI * f64::from(i) / 8.0;
+            t.rod(
+                (LIP.0 + 0.5 * cos(a), LIP.1 + 0.5 * open * sin(a)),
+                (LIP.0 + 1.60 * cos(a), LIP.1 + 1.48 * open * sin(a)),
+                0.05,
+                SHADE,
+            )
+            .flat();
         }
+        t.oval(LIP, 1.80, 0.42, SHADE)
+            .flat()
+            .oval((LIP.0, LIP.1 + 0.05), 1.55, 0.30, VELVET)
+            .flat();
+        fx.tool(t);
     }
+    let mut t = Tool::new(place(BEFORE + 0.5));
+    if open <= 0.3 {
+        half_shell(&mut t, LIP, 1.95, 1.85 * (1.0 - open));
+    }
+    half_shell(&mut t, LIP, 2.0, -1.05);
+    t.rod((-1.75, LIP.1), (1.75, LIP.1), 0.07, BRASS_LO).flat();
+    fx.tool(t);
+    if lies > 0.0 {
+        // how it gleams: rays behind it, and a star that wanders over it
+        let gleam = lies * (1.0 - s.on(BITES - 0.1, BITES));
+        let mut t = Tool::new(Place::facing(up((c.0, c.1 - 0.1), BEFORE + 0.6), 0.0));
+        t.taper(
+            &egg((0.0, 0.0), (0.80, 0.80), 0.0, 1.9, 1.1, 8),
+            0.10 * gleam,
+            0.03,
+            WHITE,
+        )
+        .flat();
+        for (i, (x, y)) in [(-0.55, 0.62), (0.68, 0.30), (0.05, 0.90)].into_iter().enumerate() {
+            let twinkles = bump(s.on(1.0 + 0.28 * i as f64, 1.4 + 0.28 * i as f64)) * gleam;
+            if twinkles > 0.05 {
+                let r = 0.62 * twinkles;
+                let star: Vec<P> = (0..8)
+                    .map(|j| polar((x, y), PI * f64::from(j) / 4.0, if j % 2 == 0 { r } else { 0.24 * r }))
+                    .collect();
+                t.slab(&star, WHITE).flat();
+            }
+        }
+        fx.tool(t);
+        ting(
+            fx,
+            (c.0, c.1 - 0.4),
+            BEFORE,
+            (2.2, 3.5),
+            15,
+            0.05,
+            s.since(PARTS.0 + 0.1) / 0.34,
+        );
+        fx.lit(up(c, 2.6), hex(0xffd0e4), 0.7 * gleam, 3.4);
+    }
+    ting(fx, c, BEFORE + 0.6, (1.7, 3.0), 12, 0.2, s.since(BITES) / 0.26);
 }
 
-/// How the toy plays with it.
-fn plays(fx: &mut Fx, s: &Strike, over: P, shut: Toy) -> Toy {
-    let (u, a) = string_at(s.b, s.dir());
-    let to = (u * cos(a), -u * sin(a));
-    let bare = [
-        Plate {
-            at: (-1.45, 0.15),
-            ..AT_REST[0]
-        },
-        Plate {
-            at: (1.15 + 0.3 * to.0, -0.6 + 0.3 * to.1),
-            ..AT_REST[1]
-        },
-    ];
-    let y = Toy {
-        at: over,
+/// How the toy takes that: puzzled; then it claps its paws to its cheeks and bends over it; and jumps out of its skin.
+fn adores(fx: &mut Fx, s: &Strike, over: P, shut: Toy) -> Toy {
+    let paws = |x: f64, y: f64| {
+        [
+            Plate {
+                at: (-x, y),
+                ..AT_REST[0]
+            },
+            Plate {
+                at: (x, y),
+                ..AT_REST[1]
+            },
+        ]
+    };
+    let puzzled = Toy {
+        // (half a step back: there is something in it)
+        at: (over.0, over.1 - 0.5),
         face: Face {
-            look: along((0.0, -1.0), to, u),
-            gape: 0.15 + 0.75 * u,
+            look: (0.0, -1.0),
+            gape: 0.1,
             ..GRIN
         },
-        nod: (0.16 * to.1, 0.12 * to.0),
-        hat: 0.0,
-        plates: bare,
+        nod: (-0.25, 0.10 * sin(TAU * s.b)),
+        plates: paws(1.35, -0.35),
         held: false,
-        tip: 0.07 * to.0,
-        tail: 0.5 + 0.5 * cos(TAU * 2.0 * s.b),
-        key: 1.2 * s.b,
         ..STANDS
+    };
+    let smitten = Toy {
+        face: Face {
+            look: (0.0, -1.0),
+            gape: 0.85,
+            ..GRIN
+        },
+        nod: (-0.40, 0.10 * sin(TAU * 0.5 * s.b)),
+        plates: paws(1.02, 0.95),
+        tail: 1.0,
+        ..puzzled
+    };
+    let leaps = bump(s.on(BITES, BITES + 0.45));
+    let shocked = Toy {
+        face: Face {
+            look: (0.0, -1.0),
+            gape: 1.0,
+            ..GRIN
+        },
+        hat: 0.7 * leaps,
+        high: 1.5 * leaps,
+        plates: paws(1.75, 1.45),
+        ..puzzled
     };
     if s.b < SNAPS {
         let grip = Toy { held: false, ..shut };
-        return grip.to(&y, eo(s.on(SPINS.0, 0.45)));
+        let y = grip.to(&puzzled, eo(s.on(SPINS.0, 0.5)));
+        let y = y.to(&smitten, eo(s.on(PARTS.0 + 0.1, PARTS.1 + 0.1)));
+        let y = y.to(&shocked, eo(s.on(BITES, BITES + 0.08)));
+        let reaches = Toy {
+            at: over,
+            plates: paws(1.0, -1.6),
+            ..puzzled
+        };
+        return y.to(&reaches, eio(s.on(BITES + 0.42, SNAPS)));
     }
     let y = Toy {
         plates: SHUT,
         held: true,
-        ..y
+        ..puzzled
     }
     .to(&STANDS, eo(s.on(SNAPS, 2.9)));
     let (at, high, tip) = hops(fx, s, (over, s.me), (2.9, 3.65), 2, 1.0);
@@ -1172,7 +1225,7 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
     if s.b > SPINS.0 {
         match ends(s) {
             Ends::Soap => return bonked(fx, s, over, (over.0, over.1 + BACK), shut),
-            Ends::YoYo => return plays(fx, s, over, shut),
+            Ends::Pearl => return adores(fx, s, over, shut),
             Ends::Coin => {}
         }
     }
