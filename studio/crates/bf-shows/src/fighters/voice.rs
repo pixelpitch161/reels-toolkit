@@ -19,8 +19,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, Kept, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool,
-    WHITE, Wants, Wear, Worn, hex, jagged, mix, thud, up,
+    Act, Col, Fx, HIGH, Hit, HitKind, Kept, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool, WHITE, Wants,
+    Wear, Worn, hex, jagged, mix, thud, up,
 };
 
 /// The show.
@@ -1423,7 +1423,14 @@ fn peak(fx: &mut Fx, foot: P, w: f64, h: f64, up_: f64, snow: f64, crack: f64) {
         (-0.18, 0.69),
         (0.0, 1.0),
     ];
-    const RIGHT: [P; 6] = [(0.0, 1.0), (0.2, 0.74), (0.33, 0.73), (0.55, 0.38), (0.7, 0.36), (1.0, 0.0)];
+    const RIGHT: [P; 6] = [
+        (0.0, 1.0),
+        (0.2, 0.74),
+        (0.33, 0.73),
+        (0.55, 0.38),
+        (0.7, 0.36),
+        (1.0, 0.0),
+    ];
     const RIDGE: [P; 5] = [(0.0, 1.0), (0.09, 0.72), (0.0, 0.5), (0.22, 0.24), (0.12, 0.0)];
     let size = |p: &P| (p.0 * w, p.1 * h);
     // (where one of these lines is at the height `y`)
@@ -1479,11 +1486,10 @@ fn snowball(fx: &mut Fx, at: P3, r: f64, roll: f64) {
     if r < 0.05 {
         return;
     }
-    let mut t = Tool::new(Place::facing(at, roll).scaled(r, r));
-    t.oval((0.0, 0.0), 1.0, 1.0, SNOW)
-        .oval((0.3, -0.34), 0.42, 0.3, SNOW_LO)
+    let mut t = Tool::new(Place::facing(at, 0.12 * sin(roll)).scaled(r, r));
+    t.oval((0.0, 0.0), 1.0, 1.0, SNOW_LO)
         .flat()
-        .oval((-0.42, 0.3), 0.18, 0.12, SNOW_LO)
+        .oval((-0.09, 0.11), 0.87, 0.86, SNOW)
         .flat();
     fx.tool(t);
 }
@@ -1556,10 +1562,25 @@ fn avalanche(fx: &mut Fx, c: P, v: f64, t: f64, seed: u64) {
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
             let x = side * (0.75 * wide + 1.1 * age + 0.4 * rnd(seed, 580 + i));
             let y = lerp(-1.6, 2.2, seg(at, -0.4, 0.5)) + 0.5 * rnd2(seed, 590 + i);
-            fx.puff(up((c.0 + x, c.1 + y), MID + 3.0), 1.15, hex(0xeaf4ff), age, seed + 600 + i);
+            fx.puff(
+                up((c.0 + x, c.1 + y), MID + 3.0),
+                1.15,
+                hex(0xeaf4ff),
+                age,
+                seed + 600 + i,
+            );
         }
     }
-    fx.chips(up((c.0, c.1 - 0.6), MID + 3.0), None, v.max(-1.0) * 0.5, 0.7, 12, 8.0, SNOW, seed + 620);
+    fx.chips(
+        up((c.0, c.1 - 0.6), MID + 3.0),
+        None,
+        v.max(-1.0) * 0.5,
+        0.7,
+        12,
+        8.0,
+        SNOW,
+        seed + 620,
+    );
 }
 
 fn yodel(fx: &mut Fx, s: &Strike) {
@@ -1573,7 +1594,14 @@ fn yodel(fx: &mut Fx, s: &Strike) {
     let comes = burst.map_or(COMES, |b| b + 1.0);
     // small, big; small, big; small, big: and it listens
     let mut size = 1.0;
-    for (i, big) in [(-4.0, 0.0), (-3.5, 1.0), (-3.0, 0.0), (-2.5, 1.0), (-2.0, 0.0), (-1.5, 1.0)] {
+    for (i, big) in [
+        (-4.0, 0.0),
+        (-3.5, 1.0),
+        (-3.0, 0.0),
+        (-2.5, 1.0),
+        (-2.0, 0.0),
+        (-1.5, 1.0),
+    ] {
         size += lerp(0.1, 0.3, big) * fade(s.since(i), 0.3) - 0.1 * (1.0 - big) * bump(seg(s.since(i), -0.12, 0.0));
         let peak_ = (c.0, c.1 - 2.4);
         for n in 0..3 {
@@ -1586,7 +1614,15 @@ fn yodel(fx: &mut Fx, s: &Strike) {
                 }
                 let an = angle(from, to);
                 let far = lerp(1.3, 0.62 * dist(from, to), u);
-                fx.arc3(up(from, MID + 1.0), far, an - 0.36, an + 0.36, w, hex(0xfff3c4), 1.0 - u * u);
+                fx.arc3(
+                    up(from, MID + 1.0),
+                    far,
+                    an - 0.36,
+                    an + 0.36,
+                    w,
+                    hex(0xfff3c4),
+                    1.0 - u * u,
+                );
             }
         }
     }
@@ -1606,19 +1642,43 @@ fn yodel(fx: &mut Fx, s: &Strike) {
     // the peaks: they stand up out of the paper, each on its beat, and they tremble before the end
     let v = if buried { s.b - comes } else { -9.0 };
     let shiver = 0.07 * cos(70.0 * s.t) * seg(v, -1.0, -0.5) * (1.0 - seg(v, 0.2, 0.5));
-    let down = if buried { ei(seg(v, 0.1, 0.6)) } else { ei(s.on(2.6, 3.2)) };
+    let down = if buried {
+        ei(seg(v, 0.1, 0.6))
+    } else {
+        ei(s.on(2.6, 3.2))
+    };
     for (i, &(foot, w, h, b)) in PEAKS.iter().enumerate() {
         let up_ = pop(s.on(b, b + 0.32)) * (1.0 - down);
         let at = (c.0 + s.dir() * foot.0 + shiver, c.1 + foot.1);
         let runs = seg(v, -2.0 + [0.22, 0.0, 0.5][i], -1.75 + [0.25, 0.0, 0.5][i]);
         peak(fx, at, w, h, up_, still_up(v), runs);
         let age = s.since(b + 0.1);
-        fx.dust((at.0 - 0.5 * w, at.1), 1.1, seg(age, 0.0, 0.45), s.seed + 700 + i as u64);
+        fx.dust(
+            (at.0 - 0.5 * w, at.1),
+            1.1,
+            seg(age, 0.0, 0.45),
+            s.seed + 700 + i as u64,
+        );
         // a beam of snow dust off the top as it stands up
-        fx.chips(up((at.0, at.1 - h), 1.5), None, age, 0.6, 4, 3.0, SNOW, s.seed + 710 + i as u64);
+        fx.chips(
+            up((at.0, at.1 - h), 1.5),
+            None,
+            age,
+            0.6,
+            4,
+            3.0,
+            SNOW,
+            s.seed + 710 + i as u64,
+        );
     }
     if (-1.0..0.6).contains(&v) {
-        fx.ripple(c, 5.0, 1.3, 4.0, 0.1 * seg(v, -1.0, -0.2) * (0.6 + 0.4 * sin(s.t * 40.0)));
+        fx.ripple(
+            c,
+            5.0,
+            1.3,
+            4.0,
+            0.1 * seg(v, -1.0, -0.2) * (0.6 + 0.4 * sin(s.t * 40.0)),
+        );
     }
     // two snowballs, and that was all
     let top = (c.0 + 0.15 * s.dir(), c.1 + PEAKS[0].0.1 - PEAKS[0].2);
@@ -1643,11 +1703,37 @@ fn yodel(fx: &mut Fx, s: &Strike) {
         let age = s.since(b);
         if age >= 0.0 && s.b < b + 0.16 {
             let k = fade(age, 0.2);
-            snowball(fx, up((rests.0, rests.1 + 0.35 * (1.0 - k)), MID + 1.2), r * (0.9 + 0.1 * k), 0.0);
+            snowball(
+                fx,
+                up((rests.0, rests.1 + 0.35 * (1.0 - k)), MID + 1.2),
+                r * (0.9 + 0.1 * k),
+                0.0,
+            );
         }
-        fx.chips(up((c.0, c.1 - 1.0), MID + 1.4), Some(-PI / 2.0), age, 0.55, 8, 5.0, SNOW, s.seed + 720 + i as u64);
-        fx.puff(up((c.0 - 0.9, c.1 - 1.1), MID + 1.4), 0.6, SNOW, seg(age, 0.0, 0.45), s.seed + 730);
-        fx.puff(up((c.0 + 0.9, c.1 - 1.1), MID + 1.4), 0.6, SNOW, seg(age, 0.0, 0.45), s.seed + 731);
+        fx.chips(
+            up((c.0, c.1 - 1.0), MID + 1.4),
+            Some(-PI / 2.0),
+            age,
+            0.55,
+            8,
+            5.0,
+            SNOW,
+            s.seed + 720 + i as u64,
+        );
+        fx.puff(
+            up((c.0 - 0.9, c.1 - 1.1), MID + 1.4),
+            0.6,
+            SNOW,
+            seg(age, 0.0, 0.45),
+            s.seed + 730,
+        );
+        fx.puff(
+            up((c.0 + 0.9, c.1 - 1.1), MID + 1.4),
+            0.6,
+            SNOW,
+            seg(age, 0.0, 0.45),
+            s.seed + 731,
+        );
     }
     if let Some(b) = struck.filter(|b| !b.popped && !b.shielded && buried) {
         // that was all? it shrugs; then it feels it too
@@ -1707,8 +1793,18 @@ fn snowman(fx: &mut Fx, w: &Kept, up_: f64, melt: f64) {
             (belly.0 + x * 2.45 * k, belly.1 - 1.15 - wave),
         );
         t.taper(&[a, b], 0.13 * k, 0.09 * k, TWIG)
-            .taper(&[along(a, b, 0.7), (b.0 - 0.1 * x, b.1 - 0.5)], 0.08 * k, 0.05 * k, TWIG)
-            .taper(&[along(a, b, 0.8), (b.0 + 0.45 * x, b.1 + 0.2)], 0.08 * k, 0.05 * k, TWIG);
+            .taper(
+                &[along(a, b, 0.7), (b.0 - 0.1 * x, b.1 - 0.5)],
+                0.08 * k,
+                0.05 * k,
+                TWIG,
+            )
+            .taper(
+                &[along(a, b, 0.8), (b.0 + 0.45 * x, b.1 + 0.2)],
+                0.08 * k,
+                0.05 * k,
+                TWIG,
+            );
     }
     t.dot(belly, 1.42 * k, SNOW)
         .oval((belly.0 + 0.45 * k, belly.1 + 0.72 * k), 0.62 * k, 0.3 * k, SNOW_LO)
