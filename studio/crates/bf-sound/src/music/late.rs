@@ -16,7 +16,7 @@ use crate::synth;
 use crate::traits::Bed;
 
 /// How loud the first blow of an ordinary shot is, by the instrument's weight, LUFS over its first instant.
-const ORDINARY: [f64; 3] = [-11.3, -11.0, -10.5];
+const ORDINARY: [f64; 3] = [-11.0, -10.7, -10.2];
 /// How loud a special's is: its LV2, its LV3, its last resort.
 const SPECIAL: [f64; 3] = [-10.0, -9.8, -9.8];
 /// The K.O., the loudest thing of the video, over the whole time it is held.
