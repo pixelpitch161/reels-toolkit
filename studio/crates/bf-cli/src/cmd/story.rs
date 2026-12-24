@@ -376,13 +376,13 @@ mod tests {
             let c = bf_story::bar::judge(m, &sheet);
             (bar_story_lines(&c.story, &c.verdict, m, &sheet), turn_strip(&c.story))
         };
-        use crate::bar_matches::{cornet, first, sample, went_off};
+        use crate::bar_matches::{first, sample, sticky, went_off};
         let told = |m: &Match| {
             let winner = m.names[m.winner.expect("a winner").index()].clone();
             (winner, m.ko_turn.expect("a K.O."))
         };
         // damage left in one turn goes off at the next one's aim and makes the K.O.: it is the turn's that left it
-        let m = first(cornet, went_off);
+        let m = first(sticky, went_off);
         let ((said, strip), (winner, n)) = (lines(&m), told(&m));
         let (left, aim) = (n - 1, secs(m.clock.t_aim(n)));
         let ko = format!("{winner} wins by K.O. in turn {left} at {aim} with ");

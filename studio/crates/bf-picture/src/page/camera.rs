@@ -58,8 +58,10 @@ const SLIP_COSTS: f64 = 0.86;
 /// shooter aims at too.
 const TARGET_COSTS: f64 = 0.75;
 /// How much of its zoom a hit keeps at least where it shows the second act its attack plays elsewhere too ([`acts`]); where
-/// that would cost more, the camera goes there after the hit.
+/// that would cost more, the camera goes there after the hit. The second for an attack whose sight is its own side (domes
+/// that go up): there the blow is the lesser thing.
 const ACT_COSTS: f64 = 0.8;
+const ACT_AT_HOME: f64 = 0.58;
 /// How far off the picture of a blow that goes on to others may be for the blow to land in the middle.
 const NEAR_ENOUGH: f64 = 0.95;
 /// Where on the screen the page's lower edge lies where an attack plays on it.
@@ -460,7 +462,7 @@ fn dear(x: f64, y: f64, r: f64, top: f64) -> f64 {
 }
 
 /// The view `v`, `k` times as close, the page point `on` staying where it is on the screen.
-fn closer(v: View, on: [f64; 2], k: f64) -> View {
+pub(super) fn closer(v: View, on: [f64; 2], k: f64) -> View {
     let (sx, sy) = to_screen(v, on[0], on[1]);
     let z = v.2 * k;
     (on[0] - (sx - MID.0) / z, on[1] - (sy - MID.1) / z, z)
@@ -860,9 +862,16 @@ impl<'m> Plan<'m> {
         };
         let eighth = self.bar / 8.0;
         let from = self.eighth(last) + eighth;
-        let takes = self.eighths(way_px(self.at(from), to), HURRIED.0).max(2.0) * eighth;
+        let starts = turn.t_one + act.from * self.beat;
+        let takes = |most: f64| self.eighths(way_px(self.at(from), to), most).max(2.0) * eighth;
+        // (it hurries where it would come too late otherwise)
+        let takes = if from + takes(HURRIED.0) > starts + 1e-6 {
+            takes(HURRIED.1)
+        } else {
+            takes(HURRIED.0)
+        };
         // (as late as it can: the blow has the picture until then)
-        let from = from.max(turn.t_one + act.from * self.beat - takes);
+        let from = from.max(starts - takes);
         let from = self.eighth(from);
         if from + takes < turn.t_end {
             self.glide(from, from + takes, to);
@@ -1134,7 +1143,8 @@ impl<'m> Plan<'m> {
                 next: None,
                 ..ask
             })?;
-            (act.from < 1.0 || both.2 >= ACT_COSTS * view.2).then_some(both)
+            let least = if filmed == Filmed::Home { ACT_AT_HOME } else { ACT_COSTS };
+            (act.from < 1.0 || both.2 >= least * view.2).then_some(both)
         });
         Some((both.unwrap_or(view), on, punch))
     }
@@ -1168,7 +1178,7 @@ impl<'m> Plan<'m> {
     /// goes, but never away from another ball that is struck until then: from an eighth after that on. Where that leaves too
     /// little time, in on the empty place as K.O.! slams in (the last ball is in the picture either way). `view` is the
     /// picture of the last ball, `on` its middle. Gives when the camera stands there.
-    fn to_the_last_ball(&mut self, ko: &Ko, (view, on): (View, [f64; 2])) -> f64 {
+    fn go_to_the_last_ball(&mut self, ko: &Ko, (view, on): (View, [f64; 2])) -> f64 {
         let (t, eighth) = (ko.t, self.bar / 8.0);
         let others = (self.m.turns.iter().flat_map(|turn| &turn.hits))
             .filter(|h| h.ball != ko.last && h.t <= t)
@@ -1201,7 +1211,7 @@ impl<'m> Plan<'m> {
         let (t, (view, on)) = (ko.t, last);
         let stands = t + self.bar / 16.0;
         let stands = if !self.is_the_hit(&ko) {
-            self.to_the_last_ball(&ko, last)
+            self.go_to_the_last_ball(&ko, last)
         } else {
             if t > first_blow(ko.turn) + 1e-6 {
                 // (its turn's hit has the camera on it already, and a hair farther off)
