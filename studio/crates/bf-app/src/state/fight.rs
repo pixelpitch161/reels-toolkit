@@ -6,7 +6,7 @@
 //! the sentence about it is `ViewModel::fight_problem` from the moment its generation begins, so nothing is asked of the
 //! engine but the description (ruling R94).
 
-use bf_core::fightfile::{BALLS, BarSettings, Game};
+use bf_core::fightfile::{BarSettings, Game};
 
 use super::kept::Found;
 use super::{AppState, Effect, FightKey, MusicKey, TakeView, TuningAsk};
@@ -21,8 +21,6 @@ use crate::seam::Command;
 
 /// The lowest and highest damage multiplier.
 const HANDICAP: (f64, f64) = (0.05, 12.0);
-/// A Bar Fight's Cover and Mix are set in twentieths, the Page row's sliders' steps (ruling R45).
-const SHARE_STEPS: f64 = 20.0;
 
 impl AppState {
     /// The one place every action and event goes through, at its end (and wherever an action must ask the engine
@@ -427,17 +425,12 @@ impl AppState {
     /// it was before comes back with it (`page_again`).
     pub(super) fn set_bar_settings(&mut self, bar: BarSettings, released: bool, fx: &mut Vec<Effect>) {
         let now = self.vm.draft.bar;
-        let share = |v: f64, now: f64| {
-            if v.is_nan() || v == now {
-                now
-            } else {
-                (v.clamp(0.0, 1.0) * SHARE_STEPS).round() / SHARE_STEPS
-            }
-        };
+        let fitted = crate::model::fit_bar(bar);
+        let moved = |v: f64, now: f64, fitted: f64| if v.is_nan() || v == now { now } else { fitted };
         let next = BarSettings {
-            balls: bar.balls.clamp(BALLS.0, BALLS.1),
-            cover: share(bar.cover, now.cover),
-            mix: share(bar.mix, now.mix),
+            balls: fitted.balls,
+            cover: moved(bar.cover, now.cover, fitted.cover),
+            mix: moved(bar.mix, now.mix, fitted.mix),
         };
         if next != now {
             self.leave_page();

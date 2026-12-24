@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::tests::*;
 use super::*;
+use bf_core::fightfile::{BarSettings, Game};
+
 use crate::model::desk::RightPanel;
 use crate::model::draft::ShowChoices;
 use crate::model::history::{FightDetails, VideoFacts};
@@ -97,6 +99,79 @@ fn a_rematch_keeps_the_last_arena_and_theme() {
     s.dispatch(pick(1, "TROMBONE"));
     assert_eq!(s.vm.draft.show, None);
     assert_eq!(s.vm.last_time(), None);
+}
+
+/// Settings' "Bar Fight": what a new Bar Fight starts with, whichever way it is started (the Mode row, a request, another
+/// pair, the day's first roster). The fight on the desk keeps its page, and a rematch takes the first video's.
+#[test]
+fn a_new_bar_fight_starts_as_settings_say() {
+    let mut s = desk();
+    let bar = |s: &AppState| (s.vm.draft.game, s.vm.draft.bar);
+    let mine = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        mix: 0.9,
+    };
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, BarSettings::DEFAULT));
+    // out of range and off the steps: kept in range, on a twentieth, and saved once
+    let fx = s.dispatch(Action::SetBarStart(BarSettings {
+        balls: 9,
+        cover: 0.2501,
+        mix: 7.0,
+    }));
+    let saved = |fx: &[Effect]| fx.iter().filter(|f| matches!(f, Effect::SaveSettings(_))).count();
+    let fitted = BarSettings {
+        balls: 4,
+        cover: 0.25,
+        mix: 1.0,
+    };
+    assert_eq!((s.vm.settings.bar, saved(&fx)), (fitted, 1), "{fx:?}");
+    assert_eq!(saved(&s.dispatch(Action::SetBarStart(fitted))), 0, "nothing changed");
+    s.dispatch(Action::SetBarStart(mine));
+    assert_eq!(
+        bar(&s),
+        (Game::BarFight, BarSettings::DEFAULT),
+        "the desk keeps its own"
+    );
+
+    // another pair
+    s.dispatch(pick(1, "TUBA"));
+    assert_eq!(bar(&s), (Game::BarFight, mine));
+    // a request
+    let mut s = desk();
+    s.dispatch(Action::SetBarStart(mine));
+    let row = (s.vm.requests.rows.iter()).position(|r| r.fight == "Flute vs Tuba");
+    let row = row.expect("the sample list asks for Flute vs Tuba");
+    s.dispatch(Action::StartRequestIn(row, Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, mine));
+    // the Mode row, after the first roster and after Settings changed under a boxing pair
+    let mut s = AppState::new(tests::settings(), crate::model::queue::Queue::new(), Vec::new(), 8).0;
+    s.vm.settings.bar = mine;
+    s.apply(Event::Roster(sample::roster()));
+    let later = BarSettings { balls: 1, ..mine };
+    s.dispatch(Action::SetBarStart(later));
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, later));
+
+    // a rematch: the first video's page, by the Mode row too
+    let mut s = desk();
+    s.dispatch(Action::SetBarStart(mine));
+    let first = BarSettings {
+        balls: 4,
+        cover: 0.95,
+        mix: 0.1,
+    };
+    let theme = s.vm.draft.theme.clone();
+    uploaded_flute_tuba(&mut s, &theme, "main_event", 3);
+    let row = s.vm.history.fights.last_mut().expect("the row");
+    row.details.as_mut().expect("its details").game = Game::BarFight;
+    let video = row.video.as_mut().expect("its video");
+    (video.game, video.page) = (Game::BarFight, Some(first));
+    s.dispatch(pick(1, "TUBA"));
+    assert_eq!(s.vm.draft.game, Game::Boxing);
+    s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(bar(&s), (Game::BarFight, first));
 }
 
 #[test]

@@ -35,6 +35,7 @@ mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 1);
         s.vm.history = crate::store::history::starter();

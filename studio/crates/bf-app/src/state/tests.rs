@@ -18,6 +18,7 @@ pub(super) fn settings() -> Settings {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     }
 }
 

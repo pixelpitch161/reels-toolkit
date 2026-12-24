@@ -184,8 +184,8 @@ impl AppState {
     ///
     /// A game the pair has not been in yet starts as when a fighter is picked: the handicap where the pair starts in
     /// that game ([`start_handicap`]), balanced, never measured at a handicap found or set for the other game and kept
-    /// (`keeps_handicap`), and with no base, so its file is never written over the other game's. Everything else the
-    /// owner chose stays: the music, the arena, a Bar Fight's settings.
+    /// (`keeps_handicap`), and with no base, so its file is never written over the other game's. A Bar Fight takes the
+    /// page a new one starts with (`ViewModel::start_bar`). Everything else the owner chose stays: the music, the arena.
     ///
     /// The pair stays in its corners, also when the new game has no moves for one of them (ruling R94): the desk then
     /// says so and starts nothing (`begin_generation`).
@@ -203,7 +203,9 @@ impl AppState {
         }
         let even = [1.0, 1.0];
         let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
+        let page = (game == Game::BarFight).then(|| self.vm.start_bar(&self.vm.draft.fighters));
         let d = &mut self.vm.draft;
+        d.bar = page.unwrap_or(d.bar);
         d.base = None;
         d.game = game;
         d.handicap = handicap;

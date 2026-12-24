@@ -273,6 +273,11 @@ impl AppState {
                 fx.push(Effect::SaveSettings(self.vm.settings.clone()));
                 self.redraw_card(fx);
             }
+            // The fight on the desk, and those in the queue, keep theirs; the next new Bar Fight takes this.
+            Action::SetBarStart(bar) if crate::model::fit_bar(bar) != self.vm.settings.bar => {
+                self.vm.settings.bar = crate::model::fit_bar(bar);
+                fx.push(Effect::SaveSettings(self.vm.settings.clone()));
+            }
             // A video already rendering keeps the opening it started with; the next one takes this.
             Action::SetIntroCard(card) if card != self.vm.settings.intro => {
                 self.vm.settings.intro = card;

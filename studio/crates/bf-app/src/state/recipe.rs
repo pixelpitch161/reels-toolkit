@@ -4,7 +4,7 @@
 //! None of these starts work: the show choices only draw the card again, and the find field and the corner only
 //! change what the right panel shows.
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::desk::RightPanel;
@@ -16,6 +16,13 @@ impl ViewModel {
     /// This video's show choices: the draft's own, else Settings' (the defaults).
     pub fn show_choices(&self) -> ShowChoices {
         self.draft.show.unwrap_or_else(|| ShowChoices::of(&self.settings))
+    }
+
+    /// The balls a side and the page a new Bar Fight of `fighters` starts with, wherever it is started: those of their
+    /// last uploaded one (a rematch), else Settings'.
+    pub fn start_bar(&self, fighters: &[String; 2]) -> BarSettings {
+        let last = last_uploaded_of(&self.history, fighters, Game::BarFight);
+        last.and_then(FightRecord::page).unwrap_or(self.settings.bar)
     }
 
     /// How the draft's pair stands: Can't make, and who is left out, when the draft's game has no moves for it;
@@ -139,13 +146,12 @@ impl AppState {
 
     /// A new pair's draft `d` takes a new video's show choices (Settings'), and, when the pair has a fight ticked
     /// as uploaded, that fight's arena, mood and theme with REMATCH on (US21).
-    /// A Bar Fight takes that fight's page as well, and the game's own start when there is none: the page the desk had
-    /// for another pair is not this one's.
+    /// A Bar Fight takes its page by `ViewModel::start_bar`: the page the desk had for another pair is not this one's.
     pub(super) fn rematch_look(&self, d: &mut Draft) {
         d.show = None;
         let last = last_uploaded_of(&self.vm.history, &d.fighters, d.game);
         if d.game == Game::BarFight {
-            d.bar = last.and_then(FightRecord::page).unwrap_or_default();
+            d.bar = self.vm.start_bar(&d.fighters);
         }
         let Some(row) = last else {
             return;

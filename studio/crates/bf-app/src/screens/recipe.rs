@@ -76,6 +76,8 @@ pub const ONE_LEAD_CHANGE: &str = "Also accept 1 lead change";
 pub const FIND: &str = "Find a fighter";
 /// The label over the pair's own rules in the Fighters section, shown only when the pair has some.
 pub const PAIR_RULES: &str = "Pair rules";
+/// What stands under this video's own size of the damage numbers and frame rate.
+pub const FOR_THIS_VIDEO: &str = "For this video. Settings keep the defaults.";
 /// The Mode row's switch between the games, and what it says under it.
 pub const GAME: &str = "Game";
 pub const MODE_LINE: &str = "Each game keeps its own balance, fights and stars.";
@@ -933,6 +935,12 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         }
     });
+    video_settings(ui, now, &mut push);
+}
+
+/// This video's choices that both games have (the Show row's last two, and the Page row's): the size of the damage
+/// numbers and the frame rate, from `now`, each change given to `push`, and the line that says whose they are.
+fn video_settings(ui: &mut Ui, now: ShowChoices, push: &mut impl FnMut(ShowChoices)) {
     field_row(ui, "Damage numbers", |ui, w| {
         let (lo, hi, step) = crate::model::NUMBER_SIZE_PCT;
         let range = (f64::from(lo), f64::from(hi));
@@ -978,12 +986,7 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             });
         }
     });
-    plain(
-        ui,
-        RichText::new("For this video. Settings keep the defaults.")
-            .font(small())
-            .color(MUTED),
-    );
+    plain(ui, RichText::new(FOR_THIS_VIDEO).font(small()).color(MUTED));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -994,7 +997,7 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 /// grey box until the first comes), and under it the two sliders, each with its value and its ends in words. The preview
 /// follows a drag: each step is a new fight whose page is drawn again, and the page on screen stays until a newer one
 /// comes. Balance and Find fights run again when a slider is let go. The page wanted is the chosen fight's, else the
-/// one asked for first (`AppState::page_wanted`).
+/// one asked for first (`AppState::page_wanted`). Under them what Boxing has in its Show row for this video.
 fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
     if !vm.pictures.page_is_current(vm.draft.seed) {
         out.push(Action::PageWanted);
@@ -1021,6 +1024,12 @@ fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
         out,
     );
     share_slider(ui, MIX, bar.mix, MIX_ENDS, |mix| BarSettings { mix, ..bar }, out);
+    let now = vm.show_choices();
+    video_settings(ui, now, &mut |c| {
+        if c != now {
+            out.push(Action::SetShow(c));
+        }
+    });
 }
 
 /// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths with its value beside it, and the

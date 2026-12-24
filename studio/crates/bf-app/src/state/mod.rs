@@ -563,6 +563,9 @@ pub enum Action {
     SetIntroCard(crate::model::IntroCard),
     /// Settings' "Damage numbers", in percent (50 to 150, steps of 5), for the next video that starts and the preview.
     SetNumberSize(u32),
+    /// Settings' "Bar Fight": the balls a side and the page a new Bar Fight starts with (`ViewModel::start_bar`). The
+    /// fight on the desk keeps its own.
+    SetBarStart(BarSettings),
     /// Settings' "Stop the search at": saved, and the engine told for the next search.
     SetSearchStop(SearchStop),
     /// A request for the upkeep seam ("Look again", "Build version {v}", "Restart now", "Remove the app", ...),
@@ -1052,6 +1055,7 @@ impl AppState {
                 self.queue_action(a, &mut fx)
             }
             a @ (Action::SetIntroCard(_) | Action::SetNumberSize(_)) => self.queue_action(a, &mut fx),
+            a @ Action::SetBarStart(_) => self.queue_action(a, &mut fx),
             a @ Action::SetSearchStop(_) => self.queue_action(a, &mut fx),
             // Updates, the guide and removal (`upkeep.rs`).
             Action::Upkeep(r) => self.upkeep_request(r),

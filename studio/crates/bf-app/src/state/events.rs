@@ -1,7 +1,7 @@
 //! What the engine's answers change. An answer for another generation, or for a take that is no longer wanted,
 //! is late: it changes nothing and asks for nothing (Review Focus 3).
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::Game;
 
 use super::{AppState, Effect};
 use crate::model::draft::Draft;
@@ -192,7 +192,7 @@ impl AppState {
         self.vm.draft = Draft {
             fighters: roster.start.clone(),
             game: Game::Boxing,
-            bar: BarSettings::DEFAULT,
+            bar: self.vm.settings.bar,
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars,
             handicap: [1.0, 1.0],

@@ -528,6 +528,30 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         harness.state().log
     );
     assert!(has(&harness, "Cover 100% · Note heads 45%"), "the row's line");
+    // what Boxing's Show row has for this video stands under the page's own controls, and nothing starts over for it
+    assert!(has(&harness, recipe_screen::FOR_THIS_VIDEO));
+    let page = harness.state().state.vm.draft.bar;
+    harness.get_by_label("60 fps").click();
+    harness.run();
+    let numbers = harness
+        .query_all_by_label("Damage numbers")
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Damage numbers slider");
+    numbers.focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let vm = &harness.state().state.vm;
+    let show = vm.draft.show.expect("this video's own choices");
+    assert_eq!(
+        (show.frame_rate, show.number_size),
+        (bf_app::model::FrameRate::Fps60, 105)
+    );
+    assert_eq!(
+        (vm.settings.number_size, vm.draft.bar),
+        (100, page),
+        "Settings keep the defaults"
+    );
 }
 
 #[test]
