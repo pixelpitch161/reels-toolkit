@@ -395,7 +395,8 @@ fn halftime(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // (before whom it hits)
         let mid = behind(s.mid(me), -52.0 * eo(seg(b, -0.3, -0.05)) * (1.0 - seg(b, 0.35, 0.8)));
         // up it goes, waving; back; and down on the other one
-        let rest = its_side * (0.62 + 0.28 * wave(b * 0.5 + 0.25 * i as f64));
+        // (held out to its sides, so that nobody takes them for a crown)
+        let rest = its_side * (1.12 + 0.30 * wave(b * 0.5 + 0.25 * i as f64));
         // (the short way round)
         let far = screen(up(spot(me), MID), up(spot(foe), MID)) - rest;
         let goal = rest + far - dmath::TAU * (far / dmath::TAU).round();
@@ -403,10 +404,10 @@ fn halftime(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let swing = ei(seg(b, -0.25, 0.0));
         let home = eo(seg(b, 0.28, 0.9));
         let turn = lerp(lerp(back, goal, swing), rest, home);
-        let reach = 30.0 + 24.0 * swing * (1.0 - home);
+        let reach = 37.0 + 5.0 * swing * (1.0 - home);
         let base = Place::facing(mid, turn).point((0.0, reach));
         let flat = hop(b, -0.04, 0.2);
-        foam_hand(fx, base, turn, 1.12 * k, 1.0 + 0.22 * flat);
+        foam_hand(fx, base, turn, 0.92 * k, its_side * (1.0 + 0.22 * flat));
     }
     for t in p.all("five") {
         let Some(&foe) = t.who.first() else { continue };
@@ -537,11 +538,13 @@ fn turf(fx: &mut Fx, s: &Scene, all: &[Runner], b: f64) {
     }
 }
 
-/// A huge foam hand, wide open, its wrist at `base` and its fingers toward `turn` (clockwise from up on the screen).
+/// A huge foam hand, wide open, its wrist at `base` and its fingers toward `turn` (clockwise from up on the screen). `wide` is how
+/// wide it is, less than 0 for the left one: the thumb is on the other side.
 fn foam_hand(fx: &mut Fx, base: P3, turn: f64, size: f64, wide: f64) {
-    let light = mix(ROYAL, WHITE, 0.22);
+    let (light, dark) = (mix(ROYAL, WHITE, 0.22), mix(ROYAL, INK, 0.45));
     let mut t = Tool::sized(Place::facing(base, turn), size);
-    let x = |x: f64| x * wide;
+    // (thumbs up, whichever side it is on)
+    let x = |x: f64| -x * wide;
     t.taper(&[(x(20.0), 26.0), (x(40.0), 44.0), (x(47.0), 58.0)], 10.5, 9.5, ROYAL);
     for (at, long, tilt) in [
         (-22.0, 84.0, -7.0),
@@ -564,9 +567,11 @@ fn foam_hand(fx: &mut Fx, base: P3, turn: f64, size: f64, wide: f64) {
         ],
         ROYAL,
     )
-    .dot((x(0.0), 39.0), 14.0, WHITE)
+    .taper(&[(x(-24.0), 44.0), (x(-4.0), 47.0), (x(12.0), 54.0)], 1.8, 1.8, dark)
     .flat()
-    .dot((x(0.0), 39.0), 8.5, ROYAL)
+    .taper(&[(x(-23.0), 33.0), (x(-4.0), 35.0), (x(8.0), 29.0)], 1.8, 1.8, dark)
+    .flat()
+    .taper(&[(x(22.0), 46.0), (x(12.0), 36.0), (x(10.0), 20.0)], 1.8, 1.8, dark)
     .flat()
     .slab(
         &[(x(-27.0), 0.0), (x(-27.0), 13.0), (x(27.0), 13.0), (x(27.0), 0.0)],
