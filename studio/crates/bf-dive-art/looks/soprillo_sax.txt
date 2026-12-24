@@ -3,7 +3,7 @@
 run rings at the back; SOPRILLO SAX:a>4,0 | TUBA; plain 1,0 | 3,0; 1: -1.5..1 /0.25
 run rings in a corner; SOPRILLO SAX:a | TUBA; plain 2,2 | 4,4; 1: -3.5..1.5 /0.5
 # YOUR OWN SIZE: with the turn of the marble, and until both are as big as ever
-* your own size; SOPRILLO SAX:2>0,3,a>3,3 | TUBA:>2,3; plain 0,2 | 2,2; 1: -3..9.5 /0.5
+* your own size; SOPRILLO SAX:2>1,2,a>3,4 | TUBA:>2,3; plain 0,2 | 2,2; 1: -3..9.5 /0.5
 your own size at the back; SOPRILLO SAX:2>1,0 | TUBA; plain 0,0 | 3,0; 1: -1..3 /0.5
 # SMALL WORLD: one stays out there, and the next one comes in
 * small world; SOPRILLO SAX:3>2,2 | TUBA:- | HARP:>3,2; plain 2,3 | 5,0 | 5,4; 1: -2.2..9.7 /0.5

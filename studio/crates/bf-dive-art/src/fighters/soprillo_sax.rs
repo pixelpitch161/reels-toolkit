@@ -128,7 +128,9 @@ fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, teeth: f64, flick: u64) {
     if let Some(first) = line.first_mut() {
         first.1 = 0.25 * w;
     }
-    for (p, _) in line.iter().step_by(2) {
+    // (a little one is one piece: there are many of them)
+    let small = w < 12.0;
+    for (p, _) in line.iter().skip(1).step_by(if small { 4 } else { 2 }) {
         fx.glow(*p, 2.2 * w, CANARY, 0.4);
     }
     let band = Band {
@@ -138,7 +140,7 @@ fn zigzag(fx: &mut Fx, pts: &[P3], w: f64, teeth: f64, flick: u64) {
         ink: true,
         a: 1.0,
     };
-    fx.band(band, 1);
+    fx.band(band, if small { 99 } else { 1 });
 }
 
 /// What a shock does to somebody, `u` beats after it: a hop, and the glass goes light and dark in turns.
@@ -655,11 +657,13 @@ fn world(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let flick = (12.0 * b).floor() as u64;
     for i in 0..many {
         let u = 2.0 * b + 0.5 * (i % 2) as f64;
-        let of = |n: u64| dice(it.id, 7919 * u.floor() as u64 + 5000 * n + n.min(1) * 13 * i as u64);
-        // (never two on the same square: every other one of them for the odd ones)
-        let Some(&q) = out.get(2 * (((of(0) * half as f64) as usize + 11 * (i / 2)) % half) + i % 2) else {
+        let tick = 7919 * u.floor() as u64;
+        // (never two on one square: the odd ones have every other square for themselves)
+        let first = (dice(it.id, tick) * half as f64) as usize;
+        let Some(&q) = out.get(2 * ((first + 11 * (i / 2)) % half) + i % 2) else {
             continue;
         };
+        let of = |n: u64| dice(it.id, tick + 5000 * n + 13 * i as u64);
         let v = u - u.floor();
         let high = 6.0 + (6.0 + 22.0 * of(2)) * bump(v);
         let (x, y) = s.at(q);
