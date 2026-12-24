@@ -482,7 +482,11 @@ fn the_last_knock_out(m: &Match, log: &[Event], now: &str) {
         "{now} ends by {how:?}"
     );
     let turn = m.turns.last().unwrap();
-    assert!(matches!(turn.play, Play::Move(_)), "{now} ends with {turn:?}");
+    // (something of its own may play that turn for it)
+    assert!(
+        matches!(turn.play, Play::Move(_) | Play::Taken),
+        "{now} ends with {turn:?}"
+    );
     assert_eq!(log[last].sn, turn.sn, "{now} goes on after its end");
     // (the hits of a move come up to three beats before or after the big one)
     assert!(

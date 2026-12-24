@@ -252,6 +252,7 @@ impl<'a> Game<'a> {
         let most = (told == Given::Nothing).then_some(0);
         let bold = self.bold[me];
         let mut plan = Plan::NOTHING;
+        let so_far = fight.written_so_far();
         if let Some((it, _)) = taken {
             // (it walks by itself, and then the fighter does what it can from there)
             fight.let_play(it, me);
@@ -266,7 +267,7 @@ impl<'a> Game<'a> {
             planned = plan.play;
         }
         let slot = planned.map(|(slot, _)| slot);
-        fight.note(|_| What::Turn { who: me, slot });
+        fight.note_before(so_far, What::Turn { who: me, slot });
         if taken.is_none() {
             fight.go(me, &plan);
             // What it met on its way may have changed what it can do.

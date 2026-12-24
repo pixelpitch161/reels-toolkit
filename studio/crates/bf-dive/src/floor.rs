@@ -115,13 +115,17 @@ impl Fight {
     /// there is pushed off towards `dir`, or wherever there is room; without any, the floor holds.
     pub fn hole(&mut self, me: usize, q: At, dir: Dir, n: u16) {
         let n = if n > 2 && self.cuts(q) { 2 } else { n };
-        if let Some(v) = self.who(q)
-            && self.push_exactly(v, dir, 1, How::Push).squares == 0
-            && self.alive(v)
-        {
-            let room = best_of(self.spots(q, 1), |t| -self.straight(t, q));
-            let Some(room) = room else { return };
-            self.put(v, room, How::Push);
+        if let Some(v) = self.who(q) {
+            self.push_exactly(v, dir, 1, How::Push);
+            // (something may have sent it back at once)
+            if self.who(q) == Some(v) {
+                let room = best_of(self.spots(q, 1), |t| -self.straight(t, q));
+                let Some(room) = room else { return };
+                self.put(v, room, How::Push);
+            }
+            if self.who(q).is_some() {
+                return;
+            }
         }
         let until = self.rounds(n);
         self.board.hole[q] = until;

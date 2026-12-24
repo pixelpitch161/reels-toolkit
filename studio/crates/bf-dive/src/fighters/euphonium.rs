@@ -35,7 +35,9 @@ pub(crate) const MOVES: Option<Moves> = Some(
         Act::Foe(movable, identity_crisis),
         Act::Foe(with_room, not_a_tuba),
     ])
-    .walk(Slot::Lv3, Walk::STILL),
+    .walk(Slot::Lv3, Walk::STILL)
+    // (its first shell lands two beats early)
+    .lead(|slot, _| if slot == Slot::Ability { 2.0 } else { 0.0 }),
 );
 
 /// What its moves leave on the stage.

@@ -204,6 +204,9 @@ fn gropes(fight: &mut Fight, it: It, who: usize) {
         return;
     }
     fight.beats(who, 3);
+    if !fight.alive(who) {
+        return;
+    }
     fight.set_time(fight.now.hit);
     let q = fight.at(who);
     let found = touched(fight, who, q);

@@ -62,9 +62,17 @@ impl Tape {
         (self.t + self.later) + CARD
     }
 
-    fn write(&mut self, what: What) {
-        let (beat, sn) = (self.beat(), self.sn);
+    /// Writes `what` down, and says at which beat.
+    fn write(&mut self, what: What) -> f64 {
+        let sn = self.sn;
+        let lately = self.log.iter().rev().take_while(|e| e.sn + 1 >= sn);
+        // (a later hit may have been played before this)
+        let beat = lately
+            .filter(|e| what.follows(&e.what))
+            .map(|e| e.beat)
+            .fold(self.beat(), f64::max);
         self.log.push(Event { beat, sn, what });
+        beat
     }
 
     fn on(&mut self, who: usize, sign: Sign, n: u8, by: usize) {
@@ -114,7 +122,7 @@ impl Tape {
 
     /// `who` is out: with that every sign on it ends, and everything that sits on it or is its own is gone.
     fn out(&mut self, who: usize, by: Option<usize>) {
-        self.write(What::Out { who, by });
+        let beat = self.write(What::Out { who, by });
         self.up[who].clear();
         self.unseen[who].clear();
         let gone = |t: &Thing| t.kind.on() == Some(who) || usize::from(t.by) == who;
@@ -122,7 +130,7 @@ impl Tape {
         for thing in all.filter(gone).collect::<Vec<_>>() {
             self.gone(thing.id);
         }
-        self.lights.out(self.beat(), who);
+        self.lights.out(beat, who);
     }
 
     /// The log and the lights, in time order.
@@ -153,6 +161,29 @@ impl Tape {
     /// What is written down so far, in the order it was played.
     pub fn written(&self) -> &[Event] {
         &self.log
+    }
+}
+
+impl What {
+    /// Whether this can't come before `other`, that is written down already, in the time of the fight either: nobody goes
+    /// back to where it was, and nothing goes away before the last thing it did.
+    fn follows(&self, other: &What) -> bool {
+        let moves = |what: &What| match *what {
+            What::Move { who, .. } => [Some(who), None],
+            What::Swap { who, with } => [Some(who), Some(with)],
+            _ => [None; 2],
+        };
+        match (self, other) {
+            (What::Move { .. } | What::Swap { .. }, _) => {
+                let mine = moves(self);
+                moves(other).iter().any(|who| who.is_some() && mine.contains(who))
+            }
+            (What::Goes { id, .. }, What::Does { id: Some(it), .. } | What::Comes { id: it, .. }) => id == it,
+            (What::Does { id: Some(id), .. }, What::Comes { id: it, .. }) => id == it,
+            // (the hit that knocks somebody out is its last one)
+            (What::Hurt { who, hp: 0, .. } | What::Out { who, .. }, What::Hurt { who: it, .. }) => who == it,
+            _ => false,
+        }
     }
 }
 
@@ -251,6 +282,19 @@ impl Fight {
         }
     }
 
+    /// How much is written down so far, for [`Fight::note_before`].
+    pub fn written_so_far(&self) -> usize {
+        self.tape.as_ref().map_or(0, |t| t.log.len())
+    }
+
+    /// Writes something down before what came after the first `so_far` things.
+    pub fn note_before(&mut self, so_far: usize, what: What) {
+        if let Some(tape) = &mut self.tape {
+            tape.write(what);
+            tape.log[so_far..].rotate_right(1);
+        }
+    }
+
     /// Writes something down, if this fight is really played.
     pub fn note(&mut self, what: impl FnOnce(&Field) -> What) {
         if let Some(tape) = &mut self.tape {
@@ -332,7 +376,8 @@ impl Fight {
     /// The light of `who`'s LOW follows its health.
     pub fn show_health(&mut self, who: usize) {
         let hp = self.hp(who);
-        if let Some(tape) = &mut self.tape {
+        // (all lights of one that goes out do so with the word of it)
+        if let Some(tape) = self.tape.as_mut().filter(|_| hp > 0) {
             tape.lights.health(tape.beat(), who, hp);
         }
     }
