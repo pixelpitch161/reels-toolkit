@@ -383,9 +383,10 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
         let r = 1.3 * s.reach.max(1.9) * k;
         if grills {
             // (a flare as the fat catches; then it burns as a good fire should, under the grate)
-            let flares = 1.0 - eo(s.on(0.1, 0.55));
-            blaze(fx, up(c, LOW - 0.15), 1.12 * r * flares, &FIRE, s.seed + 11, s.t);
-            fx.lit(up(c, 2.4), ORANGE, 1.3 * (1.0 - s.on(1.8, 2.8)), r);
+            let flares = 1.0 - eio(s.on(0.0, 0.85));
+            blaze(fx, up(c, LOW - 0.15), 0.98 * r * flares, &FIRE, s.seed + 11, s.t);
+            let grows = 0.6 + 0.4 * seg(s.age, 0.0, 0.25);
+            fx.lit(up(c, 2.4), ORANGE, 1.2 * grows * (1.0 - s.on(1.8, 2.8)), r);
         } else {
             engulf(fx, s, c, r, shot, if foams { FOAMS.0 } else { 1.0 });
         }
