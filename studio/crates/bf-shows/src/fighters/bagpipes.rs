@@ -1,14 +1,17 @@
 //! BAGPIPES' show ([`Show`]): the four attacks of its kit as Bar Fight's page draws them: the Highland games on a sheet of
 //! music, in the tartan and with the drones of its Boxing.
 //!
-//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go: off it
-//!   tears like a balloon, its drones flailing, slaps on the ball like a wet cloth and lets out all it has left.
-//! - LV2, WAR CRY (big ring), new: a Highlander, seen from right above, comes over in three leaps and spins on the ball,
-//!   and his kilt opens into a wheel that knocks round whoever it reaches.
-//! - LV3, HIGHLAND FLING (2 shots), new: it tosses the caber: a tree trunk turns over in the air, lands on its end before
-//!   the ball, stands, sways, and on two it falls.
+//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go, in three
+//!   ways by turns: off it tears like a balloon and slaps on the ball like a wet cloth; it goes the wrong way first, round
+//!   its own piper, and ends as a cushion under whoever it was meant for; it is worn out, comes in five small hops, sits
+//!   down on the ball to get its breath, and has one toot left.
+//! - LV2, WAR CRY (big ring), new: a ram in a kilt scrapes the page, charges and butts; the kilt flies off it, opens into
+//!   the wheel and knocks round whoever it reaches, and there stands the ram, shorn, and one sees what it wears under it.
+//! - LV3, HIGHLAND FLING (2 shots), new: a stone rolls to the ball's feet: tock. Then the caber comes down across it, and
+//!   that is a seesaw: a second stone on the near end, and up goes who stands on the far one.
 //! - LOW, BAG BURST (wave), its Boxing's name and end: the bag swells over half of the page, a thistle pricks it, and
-//!   the whole tartan comes down over the enemies like a tablecloth, and is pulled away again from under them.
+//!   the whole tartan comes down over the enemies like a tablecloth, who is knocked out bursts through it, and it is
+//!   pulled away again from under them.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -40,7 +43,9 @@ const WOOD: Col = hex(0x2c2430);
 const BREATH: Col = hex(0xf4f8f2);
 
 /// Tartan over the tool `t` wherever `reach` says there is cloth: `reach(true, x)` gives the ends of the cloth up and down
-/// at `x`, `reach(false, y)` those from left to right at `y`. `wide` is one repeat of it, counted from `org`.
+/// at `x`, `reach(false, y)` those from left to right at `y`. `wide` is one repeat of it, counted from `org`; `holes` are
+/// torn in it (each round its middle, so far).
+#[allow(clippy::too_many_arguments)] // a cloth's own numbers
 fn weave(
     t: &mut Tool,
     org: P,
@@ -48,6 +53,7 @@ fn weave(
     y: (f64, f64),
     wide: f64,
     reach: &dyn Fn(bool, f64) -> Option<(f64, f64)>,
+    holes: &[(P, f64)],
 ) {
     let mut stripe = |upright: bool, at: f64, w: f64, col: Col| {
         let (lo, hi) = if upright { x } else { y };
@@ -59,12 +65,25 @@ fn weave(
         let (Some(p), Some(q)) = (reach(upright, a), reach(upright, b)) else {
             return;
         };
-        let pts = if upright {
-            [(a, p.0), (b, q.0), (b, q.1), (a, p.1)]
+        let whole = [(p, q)];
+        let torn: Vec<((f64, f64), (f64, f64))>;
+        let parts: &[((f64, f64), (f64, f64))] = if holes.is_empty() {
+            &whole
         } else {
-            [(p.0, a), (q.0, b), (q.1, b), (p.1, a)]
+            torn = apart((p.0.max(q.0), p.1.min(q.1)), (a, b), upright, holes)
+                .into_iter()
+                .map(|i| (i, i))
+                .collect();
+            &torn
         };
-        t.slab(&pts, col).flat();
+        for &(p, q) in parts {
+            let pts = if upright {
+                [(a, p.0), (b, q.0), (b, q.1), (a, p.1)]
+            } else {
+                [(p.0, a), (q.0, b), (q.1, b), (p.1, a)]
+            };
+            t.slab(&pts, col).flat();
+        }
     };
     let lines = |lo: f64, hi: f64| {
         let first = (lo / wide).floor() as i32;
@@ -90,6 +109,26 @@ fn weave(
     for i in lines(y.0, y.1) {
         stripe(false, wide * (f64::from(i) + 0.27), 0.06 * wide, GOLD);
     }
+}
+
+/// What is left of a strip of cloth from `ends.0` to `ends.1`, as wide as from `side.0` to `side.1`, between the `holes`.
+fn apart(ends: (f64, f64), side: (f64, f64), upright: bool, holes: &[(P, f64)]) -> Vec<(f64, f64)> {
+    let mut left = vec![ends];
+    for &(c, r) in holes {
+        let (o, m) = if upright { (c.0, c.1) } else { (c.1, c.0) };
+        let far = o.clamp(side.0, side.1) - o;
+        let h = r * r - far * far;
+        if h <= 0.0 {
+            continue;
+        }
+        let h = h.sqrt();
+        left = left
+            .into_iter()
+            .flat_map(|(a, b)| [(a, b.min(m - h)), (a.max(m + h), b)])
+            .filter(|(a, b)| b - a > 0.04)
+            .collect();
+    }
+    left
 }
 
 /// How a bag is just now: how full (its radius in balls), and how its drones wag.
@@ -190,6 +229,7 @@ fn bag(fx: &mut Fx, at: P3, way: f64, b: Bag) {
         (-0.95 * ry, 0.95 * ry),
         (0.74 * b.r).max(0.7),
         &reach,
+        &[],
     );
     fx.tool(t);
     // the light on it, and its seam
@@ -252,7 +292,7 @@ fn rag(fx: &mut Fx, at: P3, way: f64, k: f64, blows: f64, now: f64) {
         }
         ends.map(|(a, b)| (a + 0.06, b - 0.06)).filter(|(a, b)| b - a > 0.1)
     };
-    weave(&mut t, (0.1, 0.05), (-1.6, 1.6), (-1.3, 1.3), 0.95, &reach);
+    weave(&mut t, (0.1, 0.05), (-1.6, 1.6), (-1.3, 1.3), 0.95, &reach, &[]);
     // its folds
     for (p, q) in [
         ((-0.9, 0.35), (0.3, 0.1)),
@@ -790,7 +830,7 @@ fn ram(fx: &mut Fx, at: P3, r: Ram) {
                 (x > -2.2).then(|| (hem(v) + 0.05, x))
             }
         };
-        weave(&mut t, (-1.5, 0.0), (-2.2, -0.75), (-1.5, 1.5), 0.92, &reach);
+        weave(&mut t, (-1.5, 0.0), (-2.2, -0.75), (-1.5, 1.5), 0.92, &reach, &[]);
         for i in 0..6 {
             let y = 1.02 * (f64::from(i) / 2.5 - 1.0) * 0.86;
             t.taper(&[(-0.9, 0.9 * y), (-2.22, 1.5 * y)], 0.015 * k, 0.045 * k, INK)
@@ -1819,7 +1859,40 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
         let y = lerp(y0, y1, f64::from(i) / f64::from(n));
         (wave(x1, y), y)
     }));
-    t.slab(&sheet, DARK).flat();
+    // whoever is gone has gone through it
+    let holes: Vec<(P, f64)> = (s.blows.iter())
+        .filter(|b| b.popped && b.age > 0.0)
+        .map(|b| (b.at, 2.15 * pop(seg(b.age, 0.0, 0.16))))
+        .collect();
+    if holes.is_empty() {
+        t.slab(&sheet, DARK).flat();
+    } else {
+        // (in strips where it is torn, whole beside that)
+        let from = holes.iter().map(|(c, r)| c.0 - r).fold(f64::INFINITY, f64::min);
+        let to = holes.iter().map(|(c, r)| c.0 + r).fold(f64::NEG_INFINITY, f64::max);
+        let (from, to) = (from.clamp(x0, x1), to.clamp(x0, x1));
+        let mut side = |a: f64, b: f64, waves: (bool, bool)| {
+            if b - a < 0.05 {
+                return;
+            }
+            let ys = |i: i32| lerp(y0, y1, f64::from(i) / f64::from(n));
+            let at = |x: f64, y: f64, waved: bool| if waved { wave(x, y) } else { x };
+            let mut pts: Vec<P> = (0..=n).map(|i| (at(a, ys(i), waves.0), ys(i))).collect();
+            pts.extend((0..=n).rev().map(|i| (at(b, ys(i), waves.1), ys(i))));
+            t.slab(&pts, DARK).flat();
+        };
+        side(x0, from + 0.01, (true, false));
+        side(to - 0.01, x1, (false, true));
+        let strips = ((to - from) / 0.2).ceil().max(1.0) as u32;
+        for i in 0..strips {
+            let a = lerp(from, to, f64::from(i) / f64::from(strips));
+            let b = lerp(from, to, f64::from(i + 1) / f64::from(strips));
+            let mid = 0.5 * (a + b);
+            for (p, q) in apart((y0, y1), (mid, mid), true, &holes) {
+                t.slab(&[(a, p), (b + 0.01, p), (b + 0.01, q), (a, q)], DARK).flat();
+            }
+        }
+    }
     let reach = |upright: bool, v: f64| -> Option<(f64, f64)> {
         if upright {
             Some((y0 + 0.05, y1 - 0.05))
@@ -1835,6 +1908,7 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
         (y0 + 0.1, y1 - 0.1),
         CHECK,
         &reach,
+        &holes,
     );
     // who is under it
     let mut humps = vec![];
@@ -1848,7 +1922,7 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             .filter(|x| x.ball == b.ball)
             .map(|x| x.age)
             .fold(f64::NEG_INFINITY, f64::max);
-        if s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.age > 0.1) {
+        if s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.age > 0.0) {
             continue;
         }
         let jump = bump(seg(struck, 0.0, 0.3));
@@ -1870,12 +1944,18 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             (c.1 - r, c.1 + r),
             CHECK * near,
             &round,
+            &[],
         );
         humps.push((c, r));
     }
     fx.tool(t);
     for (c, r) in humps {
         hump(fx, c, r);
+    }
+    for (i, &(c, r)) in holes.iter().enumerate() {
+        if c.0 - r > x0 && c.0 + r < x1 {
+            torn(fx, c, r, s.seed + 80 + i as u64);
+        }
     }
     // folds run over it as it goes
     for i in 0..4 {
@@ -1900,6 +1980,30 @@ fn cloth(fx: &mut Fx, s: &Strike, near: f64, front: f64) {
             .collect();
         fx.band(MID + 0.4, roll, GREEN, 0.25, true, 1.0);
     }
+}
+
+/// The rags round a hole `r` big in the cloth: burst from below, they stand out all round, their pale lining up.
+fn torn(fx: &mut Fx, c: P, r: f64, seed: u64) {
+    let mut t = Tool::new(Place::page(MID + 0.36));
+    let n = 9;
+    for i in 0..n {
+        let wide = TAU / f64::from(n);
+        let a = wide * (f64::from(i) + 0.25 * rnd2(seed, i as u64));
+        let far = r * (1.42 + 0.3 * rnd(seed, 20 + i as u64));
+        let bend = 0.2 * rnd2(seed, 40 + i as u64);
+        let (p, q) = (polar(c, a - 0.52 * wide, 0.97 * r), polar(c, a + 0.52 * wide, 0.97 * r));
+        let tip = polar(c, a + bend, far);
+        t.slab(
+            &[p, polar(c, a - 0.2 * wide + 0.5 * bend, 0.6 * (r + far)), tip, q],
+            hex(0xe8f0cc),
+        );
+        t.slab(
+            &[p, along(p, tip, 0.62), along(q, tip, 0.35), q],
+            mix(hex(0xe8f0cc), GREEN, 0.45),
+        )
+        .flat();
+    }
+    fx.tool(t);
 }
 
 /// The light and the shade of a bump `r` round `c` in the cloth, and the folds that run down from it.
