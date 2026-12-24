@@ -673,11 +673,17 @@ fn slapped(fx: &mut Fx, s: &Strike) {
     let at = (b.at.0 + reels.0, b.at.1 + reels.1);
     let mut t = Tool::new(Place::facing(up(at, MID + 0.6), spin - 0.3 * d).scaled(stays * throbs, stays * throbs));
     let red = mix(hex(0xff4a52), WHITE, 0.7 * fade(s.since(0.1), 0.35));
+    // its two flukes, spread, with the gaps between their toes, and the root of the tail
+    let gap = mix(b.glass, WHITE, 0.25);
     for side in [-1.0, 1.0] {
-        t.slab(&leaf((0.0, -0.38), PI / 2.0 - 0.62 * side, 1.22, 0.62), red)
-            .flat();
+        let (from, a) = ((0.1 * side, -0.3), PI / 2.0 - 0.72 * side);
+        t.slab(&leaf(from, a, 1.3, 0.56), red).flat();
+        for v in [-0.13, 0.11] {
+            t.taper(&[off(from, a, 0.55, v), off(from, a, 1.32, 1.5 * v)], 0.05, 0.075, gap)
+                .flat();
+        }
     }
-    t.slab(&leaf((0.0, 0.1), -PI / 2.0, 0.86, 0.4), red).flat();
+    t.slab(&leaf((0.0, -0.42), -PI / 2.0, 0.62, 0.5), red).flat();
     fx.tool(t);
 }
 
