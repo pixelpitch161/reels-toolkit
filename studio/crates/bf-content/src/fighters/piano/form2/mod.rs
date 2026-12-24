@@ -196,7 +196,7 @@ impl Elise {
     fn grand(&self, s: &Scene<'_>) -> Option<Grand> {
         let j = self.d.grand(s.t)?;
         let n = &s.now;
-        let big = self.d.poses.at(s.t).big;
+        let big = self.d.big(s.t);
         Some(Grand::of(j, s.t, big, n.foe.0 - n.c.0, n.hp, n.v.0, self.d.sooty(s.t)))
     }
 
@@ -319,13 +319,13 @@ impl Elise {
 
     /// How far the red key is down (pixels).
     fn sinks(&self, t: f64) -> f64 {
+        if let Some(a) = self.d.last.filter(|a| t > a - 0.1) {
+            return 7.0 * ss(a - 0.05, a, t);
+        }
         if let Some(r) = self.d.right.as_ref().filter(|r| r.thrown.is_some_and(|a| t > a)) {
             // under the enemy: a little, a little more, and all the way
             let step = |a: Option<f64>, by: f64| a.map_or(0.0, |a| by * ss(a, a + 0.12, t));
             return step(r.sit, 1.0) + step(r.sinks[0], 2.0) + step(r.sinks[1], 2.0);
-        }
-        if let Some(a) = self.d.last.filter(|a| t > a - 0.1) {
-            return 7.0 * ss(a - 0.05, a, t);
         }
         self.d
             .rounds
@@ -408,7 +408,7 @@ impl Hooks for Elise {
                 items.push((d - 0.03, Box::new(Item::Front)));
             }
         }
-        if let Some(c) = self.d.waltz(s.t).filter(|_| f.t < p.t_hs + 0.6) {
+        if let Some(c) = self.d.waltz(s.t) {
             let d = if self.d.poses.at(s.t).foe_is == is::PINCHED {
                 Self::depth(f.cam, &f.fs[1 - self.k])
             } else {

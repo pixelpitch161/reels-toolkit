@@ -535,16 +535,18 @@ fn land(f: &mut Fight, k: usize, dmg: f64, how: &str, at: V2, sub: i64) -> bool 
     hurt
 }
 
-/// [`land`], but it leaves them on their feet: nobody goes down out of the picture, a beat before the blow that shows it.
-fn land_light(f: &mut Fight, k: usize, dmg: f64, how: &str, at: V2, sub: i64) -> bool {
+/// The most a blow may do that leaves them on their feet.
+fn spares(f: &Fight, k: usize) -> f64 {
     let b = &f.balls[1 - k];
     let guard = if b.resting { b.guard } else { 1.0 };
     let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[k]) * guard;
-    let most = (b.hp - 0.6) / scale.max(1e-9);
-    if most <= 0.0 {
-        return false;
-    }
-    land(f, k, dmg.min(most), how, at, sub)
+    (b.hp - 0.6) / scale.max(1e-9)
+}
+
+/// [`land`], but it leaves them on their feet: nobody goes down out of the picture, a beat before the blow that shows it.
+fn land_light(f: &mut Fight, k: usize, dmg: f64, how: &str, at: V2, sub: i64) -> bool {
+    let most = spares(f, k);
+    most > 0.0 && land(f, k, dmg.min(most), how, at, sub)
 }
 
 /// Where the enemy will be `secs` from now, kept in the ring (a guess: most of its way, straight on).

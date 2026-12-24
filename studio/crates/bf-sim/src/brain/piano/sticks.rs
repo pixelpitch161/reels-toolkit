@@ -14,7 +14,7 @@
 
 use super::{
     Does, End, Is, Leg, STEP, TUNE, X, between, clamp, dist, done, free, fv, give_back, go, guess, hindered, iv,
-    land_light, now, over, release, roll, smooth, spot, take, to_ropes, unfold, when,
+    land_light, now, over, release, roll, smooth, spares, spot, take, to_ropes, unfold, when,
 };
 use crate::brain::tells::{self, Shape};
 use crate::fight::Fight;
@@ -225,7 +225,11 @@ fn tap(f: &mut Fight, k: usize, s: &mut Sticks) {
     }
     let pecks = (part == 2 || part == 1 && i % 2 == 0) && (s.slipped || s.grip.is_none());
     if pecks && f.brain.piano[k].foe.is_none() && dist(s.mid, foe) <= 0.5 * GAPS[part] + 0.6 {
-        f.damage(k, o, DMG_PECK * s.dice, "peck", foe, i as i64);
+        // (nobody goes down in the middle of the waltz: that is for the clap)
+        let dmg = (DMG_PECK * s.dice).min(spares(f, k));
+        if dmg > 0.0 {
+            f.damage(k, o, dmg, "peck", foe, i as i64);
+        }
     }
 }
 

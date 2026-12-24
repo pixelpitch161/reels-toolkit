@@ -228,6 +228,15 @@ fn no_enemy_slips_through_a_ring() {
 /// How long at most fighter `o` is held in one spot with the other right beside it: it stays within a third of a unit
 /// of where it was, and next to a rope, if `roped`. In seconds.
 fn held(s: &Setup, o: usize, roped: bool) -> f64 {
+    held_while(s, o, |f| {
+        let p = f.balls[o].p;
+        let lim = f.rules.a - f.balls[o].rad.unwrap_or(f.rules.r) - 0.35;
+        !roped || p[0].abs() > lim || p[1].abs() > lim
+    })
+}
+
+/// The same, of the steps `counts` lets count.
+fn held_while(s: &Setup, o: usize, counts: impl Fn(&Fight) -> bool) -> f64 {
     let mut f = Fight::new(s, false).expect("the fight starts");
     let mut sched = Schedule::new(&mut f);
     let (mut spot, mut since, mut most) = (f.balls[o].p, f.t, 0.0f64);
@@ -235,9 +244,7 @@ fn held(s: &Setup, o: usize, roped: bool) -> f64 {
     while f.t < 61.0 && f.balls.iter().all(|b| b.hp > 0.0) {
         sched.step(&mut f);
         let p = f.balls[o].p;
-        let lim = f.rules.a - f.balls[o].rad.unwrap_or(f.rules.r) - 0.35;
-        let there = !roped || p[0].abs() > lim || p[1].abs() > lim;
-        if there && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
+        if counts(&f) && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
             most = most.max(f.t - since);
         } else {
             (spot, since) = (p, f.t);
@@ -269,12 +276,13 @@ fn a_walking_bass_gives_its_enemy_room() {
 
 /// A CONTRABASSOON keeps its footing when it bounces off its own pipes. Under the first edition a bounce took its
 /// footwork away for a moment: between a pipe and its enemy the bounces never end, and it stood there for seconds. The
-/// pipes are its first form's. Its second form, the plumber, has none, and does not stand there for seconds either.
+/// pipes are its first form's. Its second form, the plumber, has none, and does not stand there for seconds either. (What it
+/// does while somebody carries it is that one's affair: a PIANO has it under its lid for seven beats.)
 #[test]
 fn a_contrabassoon_gets_away_from_its_own_pipes() {
     let of = |n: i64, form: i64| {
         longest(against_all(n, &["CONTRABASSOON"], 2, |s, k| {
-            vec![(held(&in_form(s, k, form), k, false), named(s))]
+            vec![(held_while(&in_form(s, k, form), k, |f| !f.balls[k].carried), named(s))]
         }))
     };
     for form in [1, 2] {

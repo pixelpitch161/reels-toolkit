@@ -20,6 +20,9 @@ pub(super) mod is {
     pub(crate) const BLOWN: i64 = 5;
 }
 
+/// How long after a K.O. what it was in the middle of is gone (seconds).
+const BREAKS: f64 = 0.7;
+
 /// How it does not dare (`bf_sim::brain::piano::tune::HOLES`); 6: it dares; 7: the tune of RIGHT NOTE.
 pub(super) const DARES: i64 = 6;
 pub(super) const RIGHT: i64 = 7;
@@ -174,6 +177,19 @@ pub(super) struct Sticks {
     pub(super) end: f64,
 }
 
+impl Sticks {
+    /// The K.O. at `ko` comes in the middle of it: they let go, and up they go.
+    fn breaks_off(&mut self, ko: f64) {
+        self.end = ko + BREAKS;
+        self.at.retain(|a| a.0 <= ko);
+        self.taps.retain(|a| *a <= ko);
+        if let Some(&(_, q, gap, up)) = self.at.last() {
+            self.at.push((ko + 0.1, q, gap, up));
+            self.at.push((ko + BREAKS, q, gap + 0.8, up + 15.0));
+        }
+    }
+}
+
 /// INSIDE JOB: its claps (when, whether that one got them), the keys that go down by themselves, the bump nobody has played.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Job {
@@ -297,6 +313,16 @@ impl Data {
         // and in the end somebody goes down that one
         let end = &mut d.open[finale::ROW];
         *end = Some(end.unwrap_or(f64::MAX).min(d.ko + 0.5));
+        // what the K.O. comes in the middle of does not go on: the sticks go up out of the picture, the lid flies open
+        for c in d.sticks.iter_mut().filter(|c| c.end > d.ko) {
+            c.breaks_off(d.ko);
+        }
+        for j in d.jobs.iter_mut().filter(|j| j.end > d.ko) {
+            j.end = d.ko + BREAKS;
+            if j.claps.iter().any(|c| c.1) && j.pop.is_none() {
+                j.pop = Some((d.ko, [0.0; 2]));
+            }
+        }
         d.last = matches!(d.ending.kind, Kind::Cat | Kind::Dares).then_some(d.ending.a - HITSTOP);
         d.flights = d.poses.flights();
         if let Some((a, b)) = d.right.as_ref().and_then(|r| r.thrown.zip(r.sit)) {
@@ -317,7 +343,12 @@ impl Data {
     /// The INSIDE JOB under way at `t`.
     pub(super) fn grand(&self, t: f64) -> Option<&Job> {
         let j = self.jobs.iter().rfind(|j| t >= j.t0)?;
-        (t < j.end + 0.4 && self.poses.at(t).big > 0.03).then_some(j)
+        (t < j.end + 0.4 && self.big(t) > 0.03).then_some(j)
+    }
+
+    /// How far it has swollen up to a grand piano at `t`; after a K.O. it goes down again.
+    pub(super) fn big(&self, t: f64) -> f64 {
+        self.poses.at(t).big * (1.0 - ss(self.ko + 0.25, self.ko + BREAKS, t))
     }
 
     /// The CHOPSTICKS under way at `t`.
