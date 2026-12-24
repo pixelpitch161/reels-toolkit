@@ -1968,23 +1968,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Electric (Plucked): Lightning riff
+    // Electric (Plucked): Wait for it, a bolt for a fuse; it does not look at the bang
     Kit {
         fighter: "ELECTRIC",
         attack: Attack {
-            name: "Lightning riff",
+            name: "Wait for it",
             flight: Flight::Straight,
             landing: Landing::Chain,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // DISTORTION: the bolt forks and jumps to two balls at once
+            // DISTORTION: a guitar pedal turns the ball into a cube, which cannot roll: it skips its next turn
             Special {
                 level: Level::Lv2,
                 name: "DISTORTION",
-                form: Form::Chain,
-                beats: &[(0, 1.0)],
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1992,12 +1992,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TAPPING: four quick bolts, one a beat
+            // TAPPING: on two bolts for legs it taps the ball with its toes, three times, and sits down on it
             Special {
                 level: Level::Lv3,
                 name: "TAPPING",
                 form: Form::ManyShots,
-                beats: &[(0, 0.35), (2, 0.35), (4, 0.35), (6, 0.35)],
+                beats: &[(0, 0.3), (2, 0.3), (4, 0.3), (6, 0.5)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -2005,14 +2005,14 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // GUITAR SMASH: smashes the guitar: a big ring and flying splinters
+            // GLASSES OFF: it takes its glasses off and looks at every enemy ball
             Special {
                 level: Level::Low,
-                name: "GUITAR SMASH",
-                form: Form::BigRing,
-                beats: &[(0, 1.7)],
+                name: "GLASSES OFF",
+                form: Form::EveryBall,
+                beats: &[(0, 0.9)],
                 power: 1.25,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
