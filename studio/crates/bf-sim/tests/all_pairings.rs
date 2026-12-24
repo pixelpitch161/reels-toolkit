@@ -42,8 +42,10 @@ const STAYS: usize = 30;
 const GOES_OUT: [&str; 5] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE", "BASS DRUM"];
 /// The fighters with a move that takes their enemy out over the ropes, and for how many frames at most: the shredder has
 /// it for 2.4 beats, 51 frames at 84 bpm, and coughs it back into the ring; the goal's net stands behind the ropes, and
-/// holds it for a beat and a half.
-const TAKES_OUT: [(&str, usize); 2] = [("CONTRA-ALTO CLARINET", 55), ("BASS DRUM", 45)];
+/// holds it for a beat and a half; and the last key of the PIANO (RIGHT NOTE) stands behind the corner of the ring: they sit
+/// on it for three beats, 65 frames at 84 bpm, and up to 28 more of the throw there and the way back, from and to wherever
+/// they are in the ring, are outside.
+const TAKES_OUT: [(&str, usize); 3] = [("CONTRA-ALTO CLARINET", 55), ("BASS DRUM", 45), ("PIANO", 93)];
 
 fn roster() -> Vec<FighterCfg> {
     let mut all = parse_roster(include_str!("../../bf-content/data/roster.json")).expect("the roster loads");

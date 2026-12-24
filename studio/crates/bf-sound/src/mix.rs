@@ -61,6 +61,47 @@ impl Sig {
     }
 }
 
+/// A finished bus is turned down for a while, as a hand on its fader does it ([`Mix::ride`]): to `gain` from the beat at
+/// `from` to the beat at `to` (seconds). It is down before the first of the two, because what a band plays on a beat is
+/// loudest right at its start, and all the way up again on the second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ride {
+    pub from: f64,
+    pub to: f64,
+    pub gain: f64,
+}
+
+/// How long before its first beat a [`Ride`] begins to go down, how long that takes, and how long before its last one it
+/// begins to come back, in seconds.
+pub const RIDE_EARLY: f64 = 0.07;
+pub const RIDE_DOWN: f64 = 0.06;
+pub const RIDE_BACK: f64 = 0.03;
+
+impl Ride {
+    /// The gain at `t` seconds.
+    pub fn at(&self, t: f64) -> f64 {
+        let down = ((t - self.from + RIDE_EARLY) / RIDE_DOWN).clamp(0.0, 1.0);
+        let back = ((t - self.to + RIDE_BACK) / RIDE_BACK).clamp(0.0, 1.0);
+        1.0 - (1.0 - self.gain) * (down - back).max(0.0)
+    }
+
+    /// Turns the bus `x` down through `rides`. Where two of them meet the lower one counts.
+    pub fn over(rides: &[Ride], x: &mut [[f64; 2]]) {
+        let mut gains = vec![1.0f64; if rides.is_empty() { 0 } else { x.len() }];
+        for r in rides {
+            let from = ((r.from - RIDE_EARLY).max(0.0) * SRF) as usize;
+            let end = ((r.to.max(0.0) * SRF) as usize).saturating_add(1).min(gains.len());
+            for (i, g) in gains.iter_mut().enumerate().take(end).skip(from) {
+                *g = g.min(r.at(i as f64 / SRF));
+            }
+        }
+        for (f, g) in x.iter_mut().zip(gains) {
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+}
+
 /// A one-voice note waiting for [`Mix::settle`]: its start sample and its frames.
 type Waiting = (i64, Vec<[f64; 2]>);
 
@@ -76,6 +117,8 @@ pub struct Mix {
     queue: BTreeMap<String, Vec<Waiting>>,
     /// Whether a sound that stops while it still sounds is given a soft end ([`Mix::soft_ends`]).
     soft: bool,
+    /// Where buses are turned down once they are finished, by bus ([`Mix::ride`]).
+    rides: BTreeMap<String, Vec<Ride>>,
 }
 
 /// How long a one-voice note takes to fade out when the next one begins ([`Mix::note`]), in seconds.
@@ -99,6 +142,7 @@ impl Mix {
             order: Vec::new(),
             queue: BTreeMap::new(),
             soft: false,
+            rides: BTreeMap::new(),
         }
     }
 
@@ -143,6 +187,18 @@ impl Mix {
     /// The names of the buses, in the order they were created (as Python's `mix.buses` iterates).
     pub fn bus_names(&self) -> Vec<&str> {
         self.order.iter().map(String::as_str).collect()
+    }
+
+    /// Turns the bus `name` down through `rides` when the mix is mastered: the polish does it once each fighter has its place
+    /// over the band ([`crate::polish`]), so a silence is no reason to turn anybody up or down for the rest of the fight.
+    /// The bus itself is left as it is. (Only the Composed arrangement's master knows rides.)
+    pub fn ride(&mut self, name: &str, rides: &[Ride]) {
+        self.rides.entry(name.to_string()).or_default().extend_from_slice(rides);
+    }
+
+    /// The rides of every bus that has any.
+    pub fn rides(&self) -> &BTreeMap<String, Vec<Ride>> {
+        &self.rides
     }
 
     /// `mix.place(bus, sig, t, gain, pan)`: adds `sig * gain` to the bus, starting at sample `round(t * SR)`
@@ -312,6 +368,28 @@ mod tests {
             [[1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [1.0, 2.0], [0.0, 0.0]]
         );
         assert_eq!(mix.bus_names(), ["y"]);
+    }
+
+    #[test]
+    fn a_ride_is_down_before_its_first_beat_and_back_on_its_last() {
+        let r = |from: f64, to: f64, gain: f64| Ride { from, to, gain };
+        let one = r(1.0, 2.0, 0.25);
+        assert_eq!((one.at(0.92), one.at(0.995), one.at(1.96)), (1.0, 0.25, 0.25));
+        assert!((one.at(2.0) - 1.0).abs() < 1e-9 && one.at(1.985) < 0.7);
+        // where two meet the lower one counts, and nothing leaks between them
+        let mut x = vec![[1.0, -1.0]; 3 * SR];
+        Ride::over(&[r(0.5, 1.0, 0.5), r(1.0, 1.5, 0.0), r(1.2, 1.4, 0.5)], &mut x);
+        let at = |t: f64| x[(t * SRF) as usize];
+        assert_eq!(
+            (at(0.2), at(0.7), at(0.995), at(1.3)),
+            ([1.0, -1.0], [0.5, -0.5], [0.0, 0.0], [0.0, 0.0])
+        );
+        assert_eq!(at(1.6), [1.0, -1.0]);
+        assert!((0..SR).all(|i| i as f64 / SRF < 0.5 || x[i][0] <= 0.5 + 1e-9));
+        // none: nothing changes
+        let before = x.clone();
+        Ride::over(&[], &mut x);
+        assert_eq!(x, before);
     }
 
     /// (code review, Dec 16) In a mix with soft ends a sound that stops while it still sounds goes out over its

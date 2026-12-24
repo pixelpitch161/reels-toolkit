@@ -595,6 +595,12 @@ pub const PAPER_DOLLS: &str = "PAPER DOLLS";
 pub const DOWNSTAIRS: &str = "DOWNSTAIRS";
 pub const THE_BIG_SQUEEZE: &str = "THE BIG SQUEEZE";
 
+/// The names the PIANO's three specials are shown by from its second form on (its rework, Dec 23, 2026: the piano that can't
+/// finish Für Elise), in the places of SUSTAIN, GLISSANDO and 88 KEYS, whose roster names stay form 1's.
+pub const CHOPSTICKS: &str = "CHOPSTICKS";
+pub const INSIDE_JOB: &str = "INSIDE JOB";
+pub const RIGHT_NOTE: &str = "RIGHT NOTE";
+
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
 /// UKE-NADO, whose roster names stay form 1's.
@@ -655,6 +661,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("FLUGELHORN", "FEATHER SHOWER") if form >= 2 => GLOW_UP,
         ("FLUGELHORN", "TAKE WING") if form >= 2 => BIG_LAMP,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("PIANO", "SUSTAIN") if form >= 2 => CHOPSTICKS,
+        ("PIANO", "GLISSANDO") if form >= 2 => INSIDE_JOB,
+        ("PIANO", "88 KEYS") if form >= 2 => RIGHT_NOTE,
         ("ACCORDION", "POLKA") if form >= 2 => PAPER_DOLLS,
         ("ACCORDION", "SQUEEZEBOX") if form >= 2 => DOWNSTAIRS,
         ("ACCORDION", "FULL BELLOWS") if form >= 2 => THE_BIG_SQUEEZE,

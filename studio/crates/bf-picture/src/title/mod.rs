@@ -140,8 +140,10 @@ pub struct TitleCard {
     crack: Vec<Vec<(f64, f64)>>,
     /// The looks' things across the divider on the bold card ([`Look::title_deco`]): whose, pictures and opacities.
     deco: Vec<(usize, (RgbF, Img<f64>))>,
-    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it.
-    worn: [Option<[Img<u8>; 2]>; 2],
+    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it; its pictures.
+    worn: [Vec<[Img<u8>; 2]>; 2],
+    /// Whether a panel stays where it is on the bold card ([`Look::title_panel_stays`]).
+    stays: [bool; 2],
     /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
     stickers: Vec<Sticker>,
     /// Whose worn things are gone, and which stickers, once the card is broken ([`Look::title_bare_fall`]).
@@ -446,7 +448,13 @@ impl TitleCard {
         let deco = (0..2)
             .filter_map(|k| Some((k, looks[k].look.title_deco(k, &layout)?)))
             .collect();
-        let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
+        let worn = [0, 1].map(|k| {
+            let look = looks[k].look;
+            (0..look.title_worn_frames())
+                .map_while(|i| look.title_worn_frame(k, layout.balls[k].r, i))
+                .collect()
+        });
+        let stays = [0, 1].map(|k| looks[k].look.title_panel_stays());
         let bare_fall = [0, 1].map(|k| looks[k].look.title_bare_fall());
         let (gone, stickers) = (0..2)
             .filter_map(|k| Some((bare_fall[k], looks[k].look.title_sticker(k, &layout)?)))
@@ -465,6 +473,7 @@ impl TitleCard {
             crack: fx::crack_pts(),
             deco,
             worn,
+            stays,
             stickers,
             bare_fall,
             gone,

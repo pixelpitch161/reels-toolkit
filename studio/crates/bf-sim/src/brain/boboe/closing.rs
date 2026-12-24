@@ -996,8 +996,9 @@ impl Closing {
         if away(f, o) {
             return;
         }
-        if driven(f, o) || (f.balls[o].held && !ours) {
-            // it walks, or something else holds it fast: the hand hurts it and gives way
+        if driven(f, o) || (f.balls[o].held && !ours) || crate::brain::piano::special(f, o) {
+            // it walks, or something else holds it fast (or a PIANO is in the middle of a big piece): the hand hurts it and
+            // gives way
             self.yields(h, (deep, n, along));
             if live {
                 let at = geom::sub(f.balls[o].p, geom::scale(n, radius(f, o)));

@@ -9,7 +9,7 @@
 //! 3. each fighter is trimmed to stand [`OVER_BAND`] dB over this fight's band to the ear, less the Band slider's
 //!    [`Plan::band_level`], more its own Volume slider's [`Plan::fighter_levels`] and less half of what its lows
 //!    add on full-range speakers ([`MEET`]), by at most [`TRIM`] dB up and [`TRIM_DOWN`] down (M1, second layer);
-//!    the solo bus takes the winner's trim;
+//!    the solo bus takes the winner's trim; then come the silences a fighter's part has asked for ([`Mix::ride`]);
 //! 4. the room ([`room`], F3): each bus sends by the kind of instrument, and the room lies [`room::UNDER`] LU
 //!    under the dry mix;
 //! 5. the fold onto the loop;
@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 
 use crate::master::{Levels, Soundtrack};
-use crate::mix::Mix;
+use crate::mix::{Mix, Ride};
 use crate::music::style::FIGHTER;
 use crate::voice::engine2::amp;
 use crate::voice::engine2::space::{self, Space};
@@ -307,7 +307,19 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
         }
     }
     drop(band);
-    let intro = intro(&mut buses, plan, [0, 1].map(|k| over_band[k].map(|o| o + trims[k])));
+    let mut stands = [0, 1].map(|k| over_band[k].map(|o| o + trims[k]));
+    let intro = intro(&mut buses, plan, stands);
+    // the silences, now that everybody has their place: what they leave is what the next step has to hold
+    let rides = !mix.rides().is_empty();
+    if rides {
+        ride(&mut buses, mix, plan);
+        let band = self::band(&buses, plan);
+        stands = [0, 1].map(|k| {
+            buses
+                .get(&plan.parts[k].bus)
+                .and_then(|x| heard::over_a_band_that_rests(x, &band, from, to))
+        });
+    }
 
     // F3: what each bus sends to the room. A fighter sends by its kind; the band's buses keep their own sends.
     let mut send = vec![[0.0; 2]; len];
@@ -348,7 +360,7 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
     let before: Option<[Vec<[f64; 2]>; 2]> =
         detail.then(|| [0, 1].map(|k| stems.get(&plan.parts[k].bus).cloned().unwrap_or_default()));
     bands::compress(&mut m, stems.values_mut());
-    let held = hold_balance(&mut m, &mut stems, plan, over_band, trims);
+    let held = hold_balance(&mut m, &mut stems, plan, stands, rides);
     // how far F2 pulls each fighter down while the other is loud (F2's "done when"), from the stems either side
     let pulls = before.map(|before| {
         [0, 1].map(|k| {
@@ -378,6 +390,18 @@ pub fn master_detail(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool) -> (
             intro,
         },
     )
+}
+
+/// Turns the buses down where a fighter's part has asked for it ([`Mix::ride`]). The band's room is made of the band's buses
+/// and goes down with them.
+fn ride(buses: &mut BTreeMap<String, Vec<[f64; 2]>>, mix: &Mix, plan: &Plan) {
+    let rides = mix.rides();
+    let room = plan.band_room.iter().flat_map(|r| r.buses).find_map(|b| rides.get(*b));
+    for (name, x) in buses.iter_mut() {
+        if let Some(r) = if name == BAND_ROOM { room } else { rides.get(name) } {
+            Ride::over(r, x);
+        }
+    }
 }
 
 /// The title card's balance: where the fighters stand lower over the band before FIGHT! than in the fight (`stands`,
@@ -427,26 +451,32 @@ pub const HOLD: f64 = 3.0;
 
 /// After F2 each fighter is brought back to where M1 left it against the band, by at most [`HOLD`] dB: the three
 /// ranges are compressed by the mix's level, which the band leads, so a fighter in other ranges than the band's
-/// can come out a little louder or softer against it. The stem moves and the mix by the same sound (the mix
+/// can come out a little louder or softer against it. `stands` is where that was, measured as `rides` says (a band that falls
+/// silent is measured where it sounds). The stem moves and the mix by the same sound (the mix
 /// after F2 is the sum of its stems and the room, so this is exact). Returns each fighter's move, in dB.
 fn hold_balance(
     m: &mut [[f64; 2]],
     stems: &mut BTreeMap<String, Vec<[f64; 2]>>,
     plan: &Plan,
-    over_band: [Option<f64>; 2],
-    trims: [f64; 2],
+    stands: [Option<f64>; 2],
+    rides: bool,
 ) -> [f64; 2] {
     let (from, to) = plan.window;
     let band = band(stems, plan);
+    let over = if rides {
+        heard::over_a_band_that_rests
+    } else {
+        heard::over_band
+    };
     let mut held = [0.0; 2];
     for k in 0..2 {
-        let (Some(before), Some(x)) = (over_band[k], stems.get(&plan.parts[k].bus)) else {
+        let (Some(before), Some(x)) = (stands[k], stems.get(&plan.parts[k].bus)) else {
             continue;
         };
-        let Some(now) = heard::over_band(x, &band, from, to) else {
+        let Some(now) = over(x, &band, from, to) else {
             continue;
         };
-        held[k] = (before + trims[k] - now).clamp(-HOLD, HOLD);
+        held[k] = (before - now).clamp(-HOLD, HOLD);
     }
     drop(band);
     for (k, &d) in held.iter().enumerate() {

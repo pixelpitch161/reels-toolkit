@@ -127,7 +127,7 @@ pub(super) fn driven(f: &Fight, o: usize) -> bool {
 
 /// Whether nothing drives fighter `o` now and nothing holds it.
 pub(super) fn free(f: &Fight, o: usize) -> bool {
-    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o)
+    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o) && !super::piano::special(f, o)
 }
 
 /// Whether a special can take hold of fighter `o` now: it is free, or a walking bass in mid-step, which is nearly always

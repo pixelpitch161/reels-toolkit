@@ -529,13 +529,17 @@ impl ViolaSound {
         let h = &ctx.harmony;
         let c = h.chord_at(t);
         let enemy = &ctx.show.names[self.enemy()];
-        let line = ctx.line_at(enemy, t)?.ok_or_else(|| {
-            MusicError::new(
-                H,
-                format!("{enemy}'s line has a rest at {t} s: this part plays a fifth under a note there"),
-            )
-        })?;
-        let tgt = line - 7;
+        let tgt = match ctx.line_at(enemy, t)? {
+            Some(line) => line - 7,
+            // an enemy whose tune is not a written one (PIANO's second form): the middle of its own range
+            None if ctx.written.is_some() => 57,
+            None => {
+                return Err(MusicError::new(
+                    H,
+                    format!("{enemy}'s line has a rest at {t} s: this part plays a fifth under a note there"),
+                ));
+            }
+        };
         let cands = h.chord_tones(48, 67, c).map_err(bad)?;
         cands
             .into_iter()

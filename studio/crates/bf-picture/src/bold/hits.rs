@@ -896,12 +896,8 @@ impl PictureCtx {
             if !(0.0..hold).contains(&u) {
                 continue;
             }
-            let scale: u32 = if b.low && b.name.chars().count() <= 14 { 3 } else { 2 };
-            let m = font::text_mask(&b.name, scale);
-            let tw = m.w as f64;
-            let hgt = m.h as f64 + 14.0;
-            let wd = (tw + 68.0).max(150.0);
-            let y = if b.who == 0 { 100.0 } else { 140.0 };
+            let super::shared::BannerShape { scale, y, wd, .. } = self.banner_shape(b);
+            let hgt = font::text_mask(&b.name, scale).h as f64 + 14.0;
             let (x0, x1) = if b.who == 0 {
                 (0.0, wd)
             } else {

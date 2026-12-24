@@ -67,10 +67,19 @@ static PIANO: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["key"],
         lights: &["roll"],
-        // SUSTAIN rings under the part; the glissando is a beat long; 88 KEYS is the cluster and the run down
-        moves: &[("SUSTAIN", 0.0), ("GLISSANDO", 0.5), ("88 KEYS", 1.6)],
+        // SUSTAIN rings under the part; the glissando is a beat long; 88 KEYS is the cluster and the run down. The second
+        // form brings a tune of its own and plays nothing else (`fighters/piano/sound/form2.rs`): from the moment its teeth
+        // unfold it is written nothing, for as long as a fight can be
+        moves: &[
+            ("SUSTAIN", 0.0),
+            ("GLISSANDO", 0.5),
+            ("88 KEYS", 1.6),
+            ("CHOPSTICKS", 8.0),
+            ("INSIDE JOB", 6.0),
+            ("RIGHT NOTE", 8.0),
+        ],
         sounds: &[],
-        beats: &[],
+        beats: &[("pn_open", 400.0)],
     },
     aside: &[
         (

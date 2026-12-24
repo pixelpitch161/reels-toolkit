@@ -1871,6 +1871,48 @@ Marimba it always was (the mallets off the ropes), byte for byte.
   TIMPANI [1.27, 0.57], UKULELE [1.96, 0.48] (22% without a K.O.).
 - **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
 
+### The Piano, reworked (Dec 23, second batch of ten): THE NOTE IT DOES NOT DARE TO PLAY
+
+Design: `2026-12-23-piano-rework-design.md` (five designers, fifteen kits, two votes, no pick rounds). A crazy little grand piano wants to play *Für Elise* to its
+end, but the last key, the A, is red and wired to a bundle of dynamite. `latest_form("PIANO")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the
+old Piano (PIANO ROLL), the same byte for byte.
+
+- **What it is:** the piano itself round its ball: the lid is its hair, two candle flames are its eyes, its grin is keys on a lip of red felt, its pedals are its feet, its wax is its health. Its
+  teeth lie as two rows of giant keys along the back ropes; the red key stands behind the top corner. Blue is its own, red is the key's alone.
+- **It moves through the whole ring** (the owner, December 24, about the first version, which only ran up and down its two rows: "It's a little boring having the piano only stick to staying on its keys"). For every tune a row comes
+  off its rope and rolls out as a road (`road.rs`: `Round`, `Over`, `Snake`, `Orbit`, `Eight`; event `pn_road` with every key's place, `pn_rolled` when it goes back); it dances along it, over the enemy's head too (`pn_head`); it leaps across the ring and stamps in the
+  open (`pn_leap`, `pn_stamp`, any of sixteen directions); it struts round its enemy between tunes (`roam`); it walks on the chopsticks as on stilts and hops off (`pnc_off`). In the air its ball is `air`: nothing clashes with it.
+- **The engine** is `bf-sim/src/brain/piano.rs` (what it remembers, how it holds somebody: `take`, `Leg`, `Pin`; when a special's turn is: `due`, `turn_of`) and `brain/piano/`: `tune.rs`
+  WRONG NOTE (its rounds, four stages, six ways not to dare), `road.rs` the road it dances on, `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
+  `pnc_`, `pnj_`, `pnr_`, described at the head of each file. `pn_pose` comes 30 times a second. Everything is counted in the band's beats from the fight's first (`now`). `TUNE` scales
+  every damage number, `FRAIL` every hit on it; one die a tune, one a big blow.
+- **Who may take whom.** It takes nobody who is in the middle of a big move (`moving`), and `piano::special(f, o)` is true while a special of its own is under way: the fighters that pick somebody up
+  ask it. **A new fighter that carries its enemy off must ask it too**: the test `nobody_takes_it_out_of_a_special` fights every opponent in its newest form. In RIGHT NOTE it takes its enemy out of the ring, onto the red
+  key, for three and a half beats (`TAKES_OUT` in `tests/all_pairings.rs`).
+- **The song does not feed its fight** any more: with form 2 the same seed is the same fight in every theme. (`MUSIC_FEEDS_FIGHT` stays true for form 1.)
+- **The names.** The specials show as CHOPSTICKS (SUSTAIN), INSIDE JOB (GLISSANDO) and RIGHT NOTE (88 KEYS) from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key, `road.rs` the road, the piece of keyboard it stamps out of the floor and the red lane of a blow,
+  `hammers.rs`, `sticks.rs`, `grand.rs` the big piano, `boom.rs` the explosion and the keys that rain down, `cat.rs`, `finale.rs` the four endings, `panel.rs` the VS card, `mod.rs` who is in front of whom. All of it is drawn on
+  `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
+- **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
+  (`Data::hush`, `after_grade`); the banner of RIGHT NOTE has the key in its middle (`bold_banner_parted`, `over_ui`).
+- **The six ways not to dare** come in any order after the first (it has not seen the key), none twice before all have been (`State::holes`).
+- **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
+- **In the Main Event** the great cloth with the question hangs where the red key is, so `Look::needs_the_back` has it rolled up seven beats before the ending's A, if the question has hung for three seconds by then, at the latest at `t_reassemble`. The bomb's one white frame
+  is left out there (the Main Event has no white flashes).
+- **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
+- **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
+  before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle
+  of a move ends the move (`Data::of`, `BREAKS`).
+- **The sound** is `sound/form2.rs`, `sound/form2/ends.rs` and `sound/noises.rs`: *Für Elise*, *Chopsticks* and *The Entertainer* (all public domain), in the fight's key. The A of the tune is the band's home note, and nobody plays it before
+  the Piano does: the bars it plays in get its chords instead of the theme's (`chords`), the composer's own line rests, and where it does not dare everybody is silent (`Mix::ride`, new in `bf-sound/src/mix.rs`).
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only PIANO --dmg 0.45 --seeds 8`: 58% wins over all 59 opponents, 4% of the fights end without a K.O., median K.O. 40 s, no shut-outs (`TUNE` 3.3, `FRAIL` 1.3). Snare Drum and Sub-contrabass Sax
+  always beat it, 15 fighters never do. Oboe and Viola are the pairs that seldom end at even settings (94% without a K.O.). Auto-balance evens eight of the nine one-sided pairs tried (3,000 fights each): Snare Drum [0.75, 0.57], Sub-contrabass Sax [0.91, 0.69], Clarinet [0.97, 0.55], Contrabass [0.75, 0.55], Oboe [1.19, 1.06], Viola [0.95, 1.17], Glockenspiel [0.47, 0.71] and Sousaphone [0.73, 1.73] (6% without a K.O.); the Bass Drum stays at 61% [0.5, 0.75], 7% without a K.O.
+- **Checked.** `ballfight arenas`, 14 moments of the road, the leap, the stamp, the stilts, a step on the head, INSIDE JOB and RIGHT NOTE: none that fails to read in any of the 17 arenas or in any mood of the Main Event. `ballfight check` on the dev fight: its `levels` line fails, because the band is
+  silent on purpose where it does not dare; the loop is even since its hands tremble into it (`last_bar`).
+- **Dev fights:** `fights/dev/bold_piano2.toml` (v the ELECTRIC GUITAR's second form: every move, won by the bomb with 64 of its 1000 health left) and `bold_piano2_lost.toml` (v the HARP: RIGHT NOTE goes off early and it loses all the same).
+
 ### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
 
 Design: `2026-12-23-ophicleide-rework-design.md` (five designers, three rounds, no pick rounds). "Ophicleide" is Greek for snake with keys and form 1
