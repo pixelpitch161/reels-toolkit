@@ -184,7 +184,7 @@ fn points(f: &Fight, k: usize, row: usize, figure: Figure, n: usize) -> Vec<V2> 
         Figure::Snake => {
             way.push(seen(-0.9 * side, 2.0));
             way.push(seen(1.1 * side, 1.5));
-            way.push(seen(-1.0 * side, -0.4));
+            way.push(seen(-side, -0.4));
         }
         Figure::Eight => {
             way.push(seen(0.0, 0.0));

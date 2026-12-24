@@ -367,7 +367,7 @@ impl Look for PianoLooks {
         self.now().bold_banner_parted(p, name)
     }
 
-    fn needs_the_back(&self) -> bool {
+    fn needs_the_back(&self) -> Option<f64> {
         self.now().needs_the_back()
     }
 

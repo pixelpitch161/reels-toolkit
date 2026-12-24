@@ -816,9 +816,10 @@ impl Hooks for Elise {
         })
     }
 
-    /// The red key stands where the Main Event lets down its great cloth.
-    fn needs_the_back(&self) -> bool {
-        true
+    /// The red key stands where the Main Event lets down its great cloth: the cat washes itself there, and whoever comes down
+    /// the row has the last two keys to go.
+    fn needs_the_back(&self) -> Option<f64> {
+        Some(self.d.ending.at(-7.0))
     }
 
     /// The number of whoever is shut in stands on their bump.

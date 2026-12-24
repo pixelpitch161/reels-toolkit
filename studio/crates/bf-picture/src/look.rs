@@ -940,10 +940,11 @@ pub trait Look: Send + Sync {
         None
     }
 
-    /// (the Main Event) Its ending is played behind the great cloth: the cloth is rolled up as soon as the question's words
-    /// are gone in the other arenas, not only when the fighters go back. The reworked PIANO, whose last key stands there.
-    fn needs_the_back(&self) -> bool {
-        false
+    /// (the Main Event) From when on its ending is played where the great cloth hangs, in seconds of the video: the cloth is
+    /// rolled up then, not only when the fighters go back, if the question has hung there for three seconds. The reworked
+    /// PIANO, whose last key stands there.
+    fn needs_the_back(&self) -> Option<f64> {
+        None
     }
 
     /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
