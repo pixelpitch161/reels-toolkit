@@ -169,19 +169,20 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
     let at = (b.at.0 + by.0, b.at.1 + by.1);
     let out = pop(seg(b.now, 0.0, 0.14)) * (1.0 - ei(seg(b.age, 0.75, 1.1)));
     if out > 0.05 {
-        let r = 1.8 * out;
+        let r = 2.4 * out;
         let mut t = Tool::new(Place::facing(up(at, LOW), 0.0));
-        t.slab(&scallops(r, 14), BRASS)
-            .oval((0.0, 0.0), 0.8 * r, 0.8 * r, NAVY)
+        t.slab(&scallops(r, 14), RUBBER)
+            .oval((0.0, 0.0), 0.82 * r, 0.82 * r, PEARL)
+            .oval((0.0, 0.0), 0.56 * r, 0.56 * r, RUBBER_LO)
             .flat();
         let step = (b.now * 16.0) as i64;
         for i in 0..12i64 {
             let on = (i + step).rem_euclid(3) == 0;
             t.oval(
                 polar((0.0, 0.0), i as f64 * TAU / 12.0, 0.69 * r),
-                0.09 * r,
-                0.09 * r,
-                if on { WHITE } else { hex(0x9a7a38) },
+                0.1 * r,
+                0.1 * r,
+                if on { LAMP } else { RUBBER_LO },
             );
             if on {
                 t.hot();
@@ -195,7 +196,7 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
     fx.pose(
         b.ball,
         Pose {
-            size: 1.0 + 0.16 * wob,
+            size: 1.0 + 0.2 * wob,
             squash: 0.2 * wob,
             way: b.way,
             off: shoved,
@@ -207,7 +208,7 @@ fn dinged(fx: &mut Fx, b: &Blow, by: P) {
 // ---- Pad bumpers: its own ball is the plunger
 
 /// How big the chrome ball is.
-const BALL: f64 = 0.8;
+const BALL: f64 = 0.95;
 
 /// The corners of a shot's way, each with how far along it is.
 fn corners(shot: &Shot) -> Vec<(P, f64)> {
@@ -578,7 +579,10 @@ fn steamrolls(fx: &mut Fx, s: &Strike, shot: &Shot) {
         (along(far, c, eio(u)), lerp(2.5 * PI, -PI, eio(u)))
     } else {
         let u = seg(b, PEELS, OFF);
-        (polar(c, way_out(s, c, head + PI, first.ball), 13.0 * u * (0.45 + 0.55 * u)), -PI)
+        (
+            polar(c, way_out(s, c, head + PI, first.ball), 13.0 * u * (0.45 + 0.55 * u)),
+            -PI,
+        )
     };
     let sticks = b >= FLAT && b < PEELS && !first.popped;
     let h = if sticks { UNDER } else { OVER };
@@ -650,7 +654,10 @@ fn way_out(s: &Strike, c: P, back: f64, own: usize) -> f64 {
     };
     (0..12)
         .map(|i| back + 0.5 * f64::from((i + 1) / 2) * if i % 2 == 0 { 1.0 } else { -1.0 })
-        .fold((back, 0.0), |best, a| if room(a) > best.1 + 0.1 { (a, room(a)) } else { best })
+        .fold(
+            (back, 0.0),
+            |best, a| if room(a) > best.1 + 0.1 { (a, room(a)) } else { best },
+        )
         .0
 }
 
@@ -1946,7 +1953,7 @@ fn chalked(fx: &mut Fx, s: &Strike) {
 // ---- TILT: the table tips, and their own drink runs out of them
 
 /// How far the page goes crooked, radians, from which beat to which it tips, and the beat on which it is let go again.
-const CROOKED: f64 = 0.1;
+const CROOKED: f64 = 0.15;
 const TIPS: (f64, f64) = (-2.35, -1.7);
 const LET_GO: f64 = 3.0;
 
@@ -2002,6 +2009,10 @@ fn tilt(fx: &mut Fx, s: &Strike) {
     if turn != 0.0 || by.0 != 0.0 || by.1 != 0.0 {
         fx.slide(&page(s), turn, by);
     }
+    // the lamp over the table swings down the slope with everything else, and shows it
+    let hangs = eio(s.on(TIPS.0 - 0.2, -0.9)) * (1.0 - eio(s.on(LET_GO + 0.3, LET_GO + 1.5)));
+    let under = polar(midst(s), downhill(s), 2.2 * sin(0.25 * TAU * s.b));
+    fx.lit(up(under, 4.5), hex(0xffdca8), 2.2 * hangs, 8.5);
     shoves(fx, s);
     // what runs out of them is as bright as they are, and lies over the page, under everything else
     for (b, long) in runs_out(s) {
@@ -2092,7 +2103,7 @@ fn topples(fx: &mut Fx, s: &Strike, ball: usize, at: P) {
     }
     let slid = pop(s.on(TIPS.0 + 0.15, TIPS.1 + 0.15)) * f64::from(u8::from(s.b < LET_GO));
     let holds = slid * (1.0 - first.map_or(0.0, |b| seg(b.age, 0.0, 0.05)));
-    let mut on = 0.5 * slid;
+    let mut on = 0.6 * slid;
     let mut roll = -14.0 * slid + 3.0 * sin(s.t * 34.0) * holds;
     let mut squash = 0.0;
     if let Some(b) = first.filter(|b| b.landed()) {
@@ -2135,7 +2146,7 @@ fn topples(fx: &mut Fx, s: &Strike, ball: usize, at: P) {
 /// cube, by `which`; it bumps into it from above the slope, waits, and slides on past it.
 fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
     let g = downhill(s);
-    let r = [1.2, 1.4, 1.25, 1.2][which % 4];
+    let r = [1.75, 1.95, 1.8, 1.7][which % 4];
     let t = b.slot as f64 * 0.5;
     let beat = seen(s);
     let run = seg(beat, t - 1.25, t);
@@ -2146,7 +2157,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
     let others = s.foes.iter().filter(|f| f.ball != b.ball);
     // (round it on the side where nobody stands)
     let free = |side: f64| {
-        let p = off(b.at, g, 3.0, 2.8 * side);
+        let p = off(b.at, g, 3.0, (1.2 + r) * side);
         others.clone().map(|f| dist(f.at, p)).fold(9.0, f64::min)
     };
     let side = if free(1.0) >= free(-1.0) { 1.0 } else { -1.0 };
@@ -2163,7 +2174,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
             b.at,
             g,
             -touch - back + 17.0 * goes,
-            2.9 * side * eio(seg(on, 0.0, 0.42)),
+            (1.35 + r) * side * eio(seg(on, 0.0, 0.42)),
         );
         (p, 0.5 * back + 5.0 * goes)
     };
@@ -2180,7 +2191,7 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
         let mouth = off(b.at, g, 2.0, 0.0);
         fx.crown(
             up(mouth, LOW),
-            2.3,
+            2.7,
             b.now / 0.75,
             drink(b.glass),
             s.seed + 40 + b.i as u64,
@@ -2201,7 +2212,7 @@ fn drink(glass: Col) -> Col {
     mix(glass, WHITE, 0.14)
 }
 
-/// What stands about on a bar: a die, a slice of lime, a bottle cap, an ice cube, `r` big.
+/// What stands about on a bar: a die, a slice of lime, a bottle cap, an ice cube, an olive on its stick, `r` big.
 fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
     let mut t = Tool::new(place);
     // a square with its corners cut round, `k` big
@@ -2211,7 +2222,7 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
             .map(|(p, q)| (p + x * r, q + y * r))
             .to_vec()
     };
-    match which % 4 {
+    match which % 5 {
         0 => {
             t.slab(&square(1.0, 0.0, 0.0), hex(0xcfc4b0))
                 .slab(&square(0.9, -0.06, 0.07), hex(0xfffaf0));
@@ -2245,23 +2256,29 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
                 .slab(&star(0.56 * r), WHITE)
                 .flat();
         }
-        _ => {
+        3 => {
             t.slab(&square(1.0, 0.0, 0.0), hex(0x9fd8f4))
                 .slab(&square(0.78, 0.0, 0.0), hex(0xd9f2ff))
                 .flat()
                 .slab(&square(0.3, -0.3, 0.34), WHITE)
                 .flat();
         }
+        _ => {
+            t.rod((-1.7 * r, 0.0), (1.5 * r, 0.0), 0.1 * r, hex(0xe8c088))
+                .oval((0.0, 0.0), 0.95 * r, 0.74 * r, hex(0x7fae2c))
+                .oval((0.62 * r, 0.0), 0.2 * r, 0.27 * r, RUBBER)
+                .flat();
+        }
     }
     fx.tool(t);
 }
 
-/// What else slides down the table, small: dice, limes and caps, and at last some of the page's own notes.
+/// What else slides down the table, smaller: dice, limes, caps and olives, and some of the page's own notes with them.
 fn slides(fx: &mut Fx, s: &Strike) {
     let g = downhill(s);
     let c = midst(s);
-    for i in 0..15u64 {
-        let t = -2.0 + 0.27 * i as f64;
+    for i in 0..21u64 {
+        let t = -2.1 + 0.2 * i as f64;
         let u = s.on(t, t + 1.5);
         if u <= 0.0 || u >= 1.0 {
             continue;
@@ -2273,12 +2290,13 @@ fn slides(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let spin = s.dir() * -(0.7 * far + i as f64);
-        if i % 5 == 4 || i > 11 {
+        let kind = [0, 1, 4, 2, 5, 3][i as usize % 6];
+        if kind > 4 {
             // (a note, off its staff)
             fx.note(up(at, LOW), 4.6, INK, spin);
         } else {
-            let r = 0.62 + 0.16 * rnd(s.seed, 30 + i);
-            bar_thing(fx, Place::facing(up(at, LOW), spin), i as usize % 4, r);
+            let r = 0.85 + 0.3 * rnd(s.seed, 30 + i);
+            bar_thing(fx, Place::facing(up(at, LOW), spin), kind, r);
         }
     }
 }
