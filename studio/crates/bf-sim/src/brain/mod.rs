@@ -13,6 +13,7 @@
 //!
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
+pub mod accordion;
 pub mod acoustic;
 pub mod alto;
 pub mod alto_clarinet;
@@ -239,6 +240,8 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What an ACCORDION in its second form remembers ([`accordion`]).
+    pub accordion: [accordion::State; 2],
     /// What an ELECTRIC in its second form remembers, per fighter, with its specials.
     pub electric: [electric::State; 2],
     /// What a TRUMPET in its second form remembers, per fighter, with its specials.
@@ -292,6 +295,7 @@ impl State {
             cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            accordion: [accordion::State::default(), accordion::State::default()],
             electric: [electric::State::default(), electric::State::default()],
             trumpet: [trumpet::State::default(), trumpet::State::default()],
             flugel: [flugel::State::default(), flugel::State::default()],
