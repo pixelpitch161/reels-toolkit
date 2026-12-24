@@ -1,13 +1,17 @@
 //! Bass Sax, the pinball machine: pad bumpers that pop up out of the floor, steel balls that roll on and on, a whole stage that
 //! tips like a marble maze, and two giant flippers at its front edge.
 
+use bf_picture::dive::tricks::*;
+
 use super::prelude::*;
 
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    if p.slot == Slot::Ability {
-        rattles(fx, s, p, b);
+    match p.slot {
+        Slot::Ability => rattles(fx, s, p, b),
+        Slot::Lv3 => tilt(fx, s, p, b),
+        _ => {}
     }
 }
 
@@ -23,6 +27,7 @@ fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => works_the_buttons(b),
         Slot::Lv2 if who == p.who => serves(b),
+        Slot::Lv3 => tipped(p, b, who),
         _ => Body::SAME,
     }
 }
@@ -521,4 +526,256 @@ fn clonked(it: &Stay, b: f64, who: usize) -> Body {
         roll: 12.0 * wave(1.5 * u) * (1.0 - u),
         ..Body::SAME
     }
+}
+
+// ---- TILT
+
+/// How long before a crash the Bass Sax comes down on the edge, how long the stage takes to go over, and how far it goes each
+/// time, in degrees.
+const STAMPS: f64 = 0.6;
+const GOES_OVER: f64 = 0.5;
+const TIPS: [f64; 3] = [7.0, 8.5, 11.0];
+/// How far the edge's rails stick out of the floor.
+const RAIL: f64 = 30.0;
+
+/// One of the three times: when they crash, and which way it goes down.
+fn tips(p: &Played) -> Vec<(f64, f64, &Told)> {
+    let way = |t: &Told| t.n * dmath::PI / 4.0;
+    p.all("tips").map(|t| (t.b, way(t), t)).collect()
+}
+
+/// When it is level again.
+fn level(p: &Played) -> f64 {
+    p.told("level").map_or(0.75, |t| t.b)
+}
+
+/// How far the stage is over: its right side and its front side down, in degrees.
+fn slope(p: &Played, b: f64) -> (f64, f64) {
+    let mut now = (0.0, 0.0);
+    for (i, (t, way, _)) in tips(p).into_iter().enumerate() {
+        let k = spring(seg(b, t - STAMPS, t - STAMPS + GOES_OVER));
+        // (to the front and to the back it takes more to be seen)
+        let much = TIPS[i.min(2)];
+        let to = (much * dmath::cos(way), 1.5 * much * dmath::sin(way));
+        now = (lerp(now.0, to.0, k), lerp(now.1, to.1, k));
+    }
+    // it drops back, and rings out a little to the other side
+    let z = level(p);
+    let k = if b < z {
+        1.0 - ei(seg(b, z - 0.25, z))
+    } else {
+        let u = seg(b, z, z + 0.9);
+        -0.16 * wave(1.5 * u) * (1.0 - u)
+    };
+    (now.0 * k, now.1 * k)
+}
+
+fn tilt(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let (tip, nod) = slope(p, b);
+    let z = level(p);
+    fx.stage(Moved::tipped(tip, nod));
+    red_lamp(fx, p, b);
+    for (i, (t, way, told)) in tips(p).into_iter().enumerate() {
+        let (seed, hard) = (p.sn * 17 + i as u32, [0.9, 1.05, 1.4][i.min(2)]);
+        let lands = t - STAMPS;
+        // down it comes on the edge
+        let age = (b - lands) * s.beat;
+        if let Some(&on) = told.sq.first().filter(|_| (0.0..1.0).contains(&(b - lands))) {
+            let on = s.at(on);
+            fx.shock(on, 120.0 * hard, seg(age, 0.0, 0.32), GOLD);
+            fx.dust(on, 66.0 * hard, seg(b, lands, lands + 0.8), seed.into());
+            fx.flash(up(on, 40.0), GOLD, 1.0, 100.0, age);
+        }
+        // the rails come up at that edge, and catch them
+        let away = if i == 2 {
+            seg(b, z, z + 0.35)
+        } else {
+            seg(b, t + 0.35, t + 0.6)
+        };
+        rails(fx, s, way, spring(seg(b, lands, lands + 0.4)) * (1.0 - ei(away)), b - t);
+        for (k, (&who, &end)) in told.who.iter().zip(told.sq.iter().skip(1)).enumerate() {
+            let (end, age) = (s.at(end), (b - t) * s.beat);
+            if (-0.5..0.0).contains(&(b - t)) {
+                fx.streaks(s.mid(who), way, 90.0, 34.0, WHITE, 0.7);
+            }
+            let on = up(polar(end, way, MID), 0.8 * MID);
+            let one = u64::from(seed) * 7 + k as u64;
+            fx.blow(on, Some(way + dmath::PI), GOLD, hard, age, one);
+            fx.chips(on, Some(way + dmath::PI), age, 0.8, 7, 260.0 * hard, WOOD, one);
+        }
+    }
+    // level again: bang, and dust shoots out from under its edges
+    if b >= z {
+        let (left, right, front) = (s.geo.x0, s.geo.x1(), s.geo.depth());
+        let mid = 0.5 * (left + right);
+        let spots = [
+            (left, 10.0),
+            (right, 10.0),
+            (left, front),
+            (mid, front + 12.0),
+            (right, front),
+        ];
+        for (i, &at) in spots.iter().enumerate() {
+            let seed = p.sn * 5 + i as u32;
+            cloud(fx, up(at, 2.0), 74.0, 6, SMOKE, seg(b, z, z + 0.9), seed);
+        }
+    }
+}
+
+/// The red lamp on the wall blinks for as long as the stage is not level, and arrows show where it goes down.
+fn red_lamp(fx: &mut Fx, p: &Played, b: f64) {
+    const ALARM: V3 = [255.0, 34.0, 40.0];
+    let z = level(p);
+    let on = there(b, -2.75, z + 0.35, 0.12);
+    if on <= 0.0 {
+        return;
+    }
+    let blink = if (2.0 * b).rem_euclid(1.0) < 0.55 { 1.0 } else { 0.15 };
+    let way = tips(p)
+        .into_iter()
+        .rfind(|t| b >= t.0 - STAMPS - 0.2)
+        .map_or(0.0, |t| t.1);
+    let mut wall = fx.lamps();
+    wall.fill([110.0, 6.0, 20.0], 0.9 * on)
+        .fill(ALARM, 0.55 * on * blink)
+        .disc((0.0, 0.0), 0.86, [90.0, 0.0, 10.0], on)
+        .disc(
+            (0.0, 0.0),
+            0.7,
+            mix([150.0, 10.0, 20.0], [255.0, 120.0, 96.0], blink),
+            on,
+        )
+        .disc((-0.2, 0.24), 0.2, WHITE, on * blink);
+    let (c, sn) = (dmath::cos(way), dmath::sin(way));
+    for i in 0..6 {
+        // (three on either side of the lamp, and they run the way it goes)
+        let x = [-3.2, -2.35, -1.5, 1.5, 2.35, 3.2][i];
+        let run = (1.0 * b - f64::from(i as u32) / 3.0 * if c.abs() > 0.5 { c.signum() } else { 1.0 }).rem_euclid(1.0);
+        let lit = 0.35 + 0.65 * (1.0 - run);
+        // (up the wall is away from us)
+        let slim = if c.abs() > 0.5 { 1.0 } else { 0.62 };
+        let at = |u: f64, v: f64| (x + 0.44 * (u * c - slim * v * sn), -0.62 * (u * sn + v * c));
+        for v in [-1.0, 1.0] {
+            wall.line(at(-0.5, 0.95 * v), at(0.6, 0.0), 0.3, [255.0, 226.0, 90.0], on * lit);
+        }
+    }
+}
+
+/// The rails along the edge on the side of `way`, `up_` out of the floor: a plank for every square, `since` the crash.
+fn rails(fx: &mut Fx, s: &Scene, way: f64, up_: f64, since: f64) {
+    if up_ <= 0.03 {
+        return;
+    }
+    let (dx, dy) = (dmath::cos(way).round(), dmath::sin(way).round());
+    let shakes = 5.0 * wave(3.0 * since) * (1.0 - seg(since, 0.0, 0.5)) * if since > 0.0 { 1.0 } else { 0.0 };
+    let high = RAIL * up_;
+    for r in 0..i32::from(s.geo.rows) {
+        for c in 0..i32::from(s.geo.cols) {
+            if !s.geo.on(c, r) || s.geo.on(c + dx as i32, r + dy as i32) {
+                continue;
+            }
+            let m = s.at(Sq::new(c as i8, r as i8));
+            let m = (m.0 + dx * (54.0 + shakes), m.1 + dy * (54.0 + shakes));
+            // half its width and half its length
+            let (hx, hy) = if dx != 0.0 { (8.0, 50.0) } else { (50.0, 8.0) };
+            let at = |x: f64, y: f64, h: f64| (m.0 + x * hx, m.1 + y * hy, h);
+            let mut t = Tool::new(Place::level(up(m, 0.5 * high), 0.0));
+            // the side to the front, the one towards the stage, its top, and the rubber on that
+            t.side(
+                &[
+                    at(-1.0, 1.0, 0.0),
+                    at(1.0, 1.0, 0.0),
+                    at(1.0, 1.0, high),
+                    at(-1.0, 1.0, high),
+                ],
+                mix(WOOD, INK, 0.3),
+            );
+            if dx != 0.0 {
+                t.side(
+                    &[
+                        at(-dx, -1.0, 0.0),
+                        at(-dx, 1.0, 0.0),
+                        at(-dx, 1.0, high),
+                        at(-dx, -1.0, high),
+                    ],
+                    mix(WOOD, INK, 0.15),
+                );
+            }
+            t.side(
+                &[
+                    at(-1.0, -1.0, high),
+                    at(1.0, -1.0, high),
+                    at(1.0, 1.0, high),
+                    at(-1.0, 1.0, high),
+                ],
+                [228.0, 172.0, 104.0],
+            );
+            let (a, z) = if dx != 0.0 {
+                ((-dx, -1.0), (0.0, 1.0))
+            } else {
+                ((-1.0, -dy), (1.0, 0.0))
+            };
+            t.side(
+                &[
+                    at(a.0, a.1, high + 0.5),
+                    at(z.0, a.1, high + 0.5),
+                    at(z.0, z.1, high + 0.5),
+                    at(a.0, z.1, high + 0.5),
+                ],
+                CHERRY,
+            );
+            fx.tool(t);
+        }
+    }
+}
+
+fn tipped(p: &Played, b: f64, who: usize) -> Body {
+    let z = level(p);
+    let (tip, _) = slope(p, b);
+    // the bang when it is level again throws everybody up a little
+    let bang = Body::up(16.0 * hop(b, z, z + 0.45));
+    if who == p.who {
+        // big jumps, and it comes down like a stone
+        let mut all = bang;
+        for (t, ..) in tips(p) {
+            let lands = t - STAMPS;
+            let (air, down) = (hop(b, lands - 0.4, lands), hop(b, lands - 0.02, lands + 0.35));
+            all = all.and(Body {
+                squash: (1.0 - 0.10 * air + 0.24 * down, 1.0 + 0.14 * air - 0.28 * down),
+                ..Body::SAME
+            });
+        }
+        return all;
+    }
+    let mut all = bang;
+    let mut rolled = false;
+    for (i, (t, way, told)) in tips(p).into_iter().enumerate() {
+        if !told.who.contains(&who) {
+            continue;
+        }
+        rolled = true;
+        // crash: flat against what stopped it, and back a little
+        let (hit, back) = (hop(b, t - 0.05, t + 0.22), hop(b, t + 0.12, t + 0.5));
+        let far = (9.0 + 3.0 * i as f64) * hit - 12.0 * back;
+        let side = dmath::cos(way).abs();
+        let sways = hop(b, t - 0.55, t) * wave(3.0 * (b - t));
+        all = all.and(Body {
+            by: (far * dmath::cos(way), far * dmath::sin(way), 0.0),
+            roll: 16.0 * sways * (1.0 - side),
+            squash: (
+                lerp(1.0 + 0.16 * hit, 1.0 - 0.3 * hit, side),
+                lerp(1.0 - 0.2 * hit, 1.0 + 0.14 * hit, side),
+            ),
+            glow: 0.5 * hit,
+            ..Body::SAME
+        });
+    }
+    if !rolled {
+        // its own side holds on, and leans against it
+        all = all.and(Body {
+            roll: -2.2 * tip,
+            ..Body::SAME
+        });
+    }
+    all
 }
