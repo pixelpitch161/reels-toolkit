@@ -3593,7 +3593,7 @@ fn a_rematch_asked_after_its_video_is_open_again() {
     let row = s.vm.requests.rows[flute_tuba].clone();
     assert_eq!(state_of(&row, &s.vm.history), RequestState::Open);
     assert_eq!(
-        requests::filter_of(&row, &s.vm.history),
+        requests::filter_of(&row, &crate::model::requests::Answers::of(&s.vm.history)),
         requests::RequestFilter::CanMake
     );
     // Every other request that can be made is made today: N offers Flute vs Tuba.

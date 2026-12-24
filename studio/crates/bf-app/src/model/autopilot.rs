@@ -17,7 +17,7 @@ use crate::model::JobId;
 use crate::model::draft::{DiveDraft, Draft, Kind, game_name, is_default, mood_in};
 use crate::model::health::{self, Health};
 use crate::model::history::{History, RequestLink};
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, state_of};
+use crate::model::requests::{Answers, Pair, RequestKind, RequestRow, RequestState};
 use crate::model::stages::{StageChoice, shapes_for};
 
 /// How far a run may go on its own (the trust dial).
@@ -560,10 +560,11 @@ pub fn plan_rows(
     game: impl Fn(&[String; 2]) -> Game,
     health: impl Fn(&RequestRow, Game) -> Health,
 ) -> Vec<PlanRow> {
+    let answers = Answers::of(history);
     rows.iter()
         .enumerate()
         .filter(|(_, row)| {
-            row.kind != RequestKind::OtherIdea && row.extra.is_none() && state_of(row, history) == RequestState::Open
+            row.kind != RequestKind::OtherIdea && row.extra.is_none() && answers.state_of(row) == RequestState::Open
         })
         .map(|(index, row)| {
             let fighters = match &row.pair {

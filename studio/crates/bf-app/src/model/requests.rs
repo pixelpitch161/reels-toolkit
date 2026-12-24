@@ -15,10 +15,14 @@
 //! `kind` the app does not know reads as New, and the rows keep the file's order (the sheet's: most asked first).
 //! Only text that is not that JSON at all is refused, in a sentence.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use bf_core::fightfile::Game;
 use serde::Deserialize;
 
-use crate::model::history::History;
+use crate::model::history::{FightRecord, History};
 use crate::model::roster::Roster;
 use crate::model::stages::spoken;
 
@@ -606,6 +610,8 @@ pub fn roster_name(name: &str, roster: &Roster) -> Option<String> {
 /// name, in title case ("Drums vs Mic", "French Horn and Tuba vs Trombone and Mic"); unchanged when no name needs it,
 /// and when it names no two fighters ([`split_match`], whose words between the names these are).
 pub fn as_shown(fight: &str) -> String {
+    #[cfg(test)]
+    FIGHTS_READ.set(FIGHTS_READ.get() + 1);
     if split_match(fight).is_none() {
         return fight.to_string();
     }
@@ -645,6 +651,12 @@ pub fn as_shown(fight: &str) -> String {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: how many fights' words `as_shown` has read on this thread.
+    pub(crate) static FIGHTS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// "FRENCH HORN" -> "French Horn".
 fn title_case(name: &str) -> String {
     name.split_whitespace()
@@ -667,34 +679,73 @@ fn squeeze(text: &str) -> String {
         .join(" ")
 }
 
-/// Whether `row` has been made, or made and posted: Done when a history row made for it (its video's request names
-/// the same fight, in any case) is ticked as uploaded, Made when one is not; the newest such row is named. A video
-/// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
-/// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
-pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
-    // (a video made while the sheet wrote "Drums vs Voice" answers the row "Drums vs Mic")
-    let want = squeeze(&as_shown(&row.fight));
-    let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
-    let made = history.fights.iter().filter(|f| {
-        f.video
-            .as_ref()
-            .and_then(|v| v.request.as_ref())
-            .is_some_and(|r| squeeze(&as_shown(&r.fight)) == want)
-            && asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked))
-    });
-    let newest = |uploaded: bool| {
-        made.clone()
-            .filter(|f| !uploaded || f.uploaded)
-            .max_by_key(|f| (f.made, f.id))
-            .map(|f| f.id)
-    };
-    if let Some(fight_id) = newest(true) {
-        RequestState::Done { fight_id }
-    } else if let Some(fight_id) = newest(false) {
-        RequestState::Made { fight_id }
-    } else {
-        RequestState::Open
+/// What a request's fight and a video's request are matched by: the fight as shown, in any case and spacing. Each
+/// fight's words are read once and kept, as the desk asks for every request's on every frame.
+fn fight_key(fight: &str) -> Rc<str> {
+    /// More fights than any list and history hold: past it the kept keys are dropped and read again.
+    const KEPT: usize = 10_000;
+    thread_local! {
+        static KEYS: RefCell<HashMap<String, Rc<str>>> = RefCell::default();
     }
+    KEYS.with_borrow_mut(|keys| {
+        if let Some(key) = keys.get(fight) {
+            return key.clone();
+        }
+        if keys.len() >= KEPT {
+            keys.clear();
+        }
+        let key: Rc<str> = squeeze(&as_shown(fight)).into();
+        keys.insert(fight.to_string(), key.clone());
+        key
+    })
+}
+
+/// The history's videos by the request they were made for: how a whole list's requests are looked up ([`Self::state_of`])
+/// without going through the history for each.
+pub struct Answers<'a>(HashMap<Rc<str>, Vec<&'a FightRecord>>);
+
+impl<'a> Answers<'a> {
+    pub fn of(history: &'a History) -> Answers<'a> {
+        let mut by_fight: HashMap<Rc<str>, Vec<&FightRecord>> = HashMap::new();
+        for f in &history.fights {
+            if let Some(request) = f.video.as_ref().and_then(|v| v.request.as_ref()) {
+                // (a video made while the sheet wrote "Drums vs Voice" answers the row "Drums vs Mic")
+                by_fight.entry(fight_key(&request.fight)).or_default().push(f);
+            }
+        }
+        Answers(by_fight)
+    }
+
+    /// Whether `row` has been made, or made and posted: Done when a history row made for it (its video's request names
+    /// the same fight, in any case) is ticked as uploaded, Made when one is not; the newest such row is named. A video
+    /// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
+    /// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
+    pub fn state_of(&self, row: &RequestRow) -> RequestState {
+        let Some(videos) = self.0.get(&fight_key(&row.fight)) else {
+            return RequestState::Open;
+        };
+        let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
+        let made =
+            (videos.iter()).filter(|f| asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked)));
+        let newest = |uploaded: bool| {
+            made.clone()
+                .filter(|f| !uploaded || f.uploaded)
+                .max_by_key(|f| (f.made, f.id))
+                .map(|f| f.id)
+        };
+        if let Some(fight_id) = newest(true) {
+            RequestState::Done { fight_id }
+        } else if let Some(fight_id) = newest(false) {
+            RequestState::Made { fight_id }
+        } else {
+            RequestState::Open
+        }
+    }
+}
+
+/// [`Answers::state_of`] for one row; for a whole list make the [`Answers`] once.
+pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
+    Answers::of(history).state_of(row)
 }
 
 /// The day `secs` (seconds since 1970 UTC) falls on, on this PC's clock.

@@ -26,7 +26,7 @@ use egui::{
 use crate::model::draft::{GAMES, game_name};
 use crate::model::health::line;
 use crate::model::requests::{
-    AskedKind, Pair, RequestKind, RequestRow, RequestState, dive_refusal, split_fight, state_of,
+    Answers, AskedKind, Pair, RequestKind, RequestRow, RequestState, dive_refusal, split_fight,
 };
 use crate::state::requests::{RequestFilter, ago};
 use crate::state::{Action, ViewModel};
@@ -102,13 +102,6 @@ fn filter_words(filter: RequestFilter) -> &'static str {
         RequestFilter::Done => "Done",
     }
 }
-
-const FILTERS: [RequestFilter; 4] = [
-    RequestFilter::CanMake,
-    RequestFilter::NotInApp,
-    RequestFilter::OtherIdeas,
-    RequestFilter::Done,
-];
 
 /// "2026-12-08" as "Tue 8 Dec"; any other text as it is.
 pub fn short_date(iso: &str) -> String {
@@ -284,8 +277,8 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         if text_line(ui, SEARCH, &mut search, SEARCH_HINT, SEARCH_W).changed() {
             out.push(Action::RequestSearch(search));
         }
-        for filter in FILTERS {
-            let words = format!("{} {}", filter_words(filter), view.count(filter, &vm.history));
+        for (filter, count) in RequestFilter::ALL.into_iter().zip(view.counts(&vm.history)) {
+            let words = format!("{} {count}", filter_words(filter));
             if buttons::toggle(ui, &words, view.filter == filter).clicked() && view.filter != filter {
                 out.push(Action::FilterRequests(filter));
             }
@@ -296,6 +289,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     ui.painter().hline(area.x_range(), line_y, Stroke::new(1.0, LINE_SOFT));
     ui.add_space(8.0);
 
+    let answers = Answers::of(&vm.history);
     let listed = view.listed(&vm.history);
     let room = ui.available_rect_before_wrap();
     if listed.is_empty() {
@@ -322,7 +316,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, ROW_GAP);
                 for i in listed {
-                    request_row(ui, vm, i, out);
+                    request_row(ui, vm, &answers, i, out);
                 }
             });
     });
@@ -337,7 +331,7 @@ fn buttons_h() -> f32 {
 }
 
 /// One row: its 46-tall head (clicked to open, dragged to start) and, when open, its asks and button.
-fn request_row(ui: &mut Ui, vm: &ViewModel, i: usize, out: &mut Vec<Action>) {
+fn request_row(ui: &mut Ui, vm: &ViewModel, answers: &Answers<'_>, i: usize, out: &mut Vec<Action>) {
     let row = &vm.requests.rows[i];
     let open = vm.requests.selected == Some(i);
     let width = ui.available_width() - crate::widgets::buttons::SCROLL_BAR_ROOM;
@@ -380,14 +374,16 @@ fn request_row(ui: &mut Ui, vm: &ViewModel, i: usize, out: &mut Vec<Action>) {
         } else if response.hovered() {
             painter.set(ground, egui::Shape::rect_filled(whole, RADIUS_ROW, HOVER));
         }
-        // the head's words, on top of the ground
-        let mut words = ui.new_child(
-            UiBuilder::new()
-                .id_salt("request head")
-                .max_rect(head.shrink2(vec2(ROW_PAD, 5.0)))
-                .layout(Layout::top_down(Align::Min)),
-        );
-        head_words(&mut words, vm, row, open);
+        // the head's words, on top of the ground; a row scrolled out of sight needs none
+        if ui.is_rect_visible(head) {
+            let mut words = ui.new_child(
+                UiBuilder::new()
+                    .id_salt("request head")
+                    .max_rect(head.shrink2(vec2(ROW_PAD, 5.0)))
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            head_words(&mut words, vm, answers, row, open);
+        }
         if bottom > head.max.y {
             ui.allocate_rect(
                 Rect::from_min_max(egui::pos2(head.min.x, head.max.y), egui::pos2(head.max.x, bottom)),
@@ -401,7 +397,7 @@ fn request_row(ui: &mut Ui, vm: &ViewModel, i: usize, out: &mut Vec<Action>) {
 }
 
 /// The head's two lines: the pair, its kind and state, the count and date; then the health line.
-fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
+fn head_words(ui: &mut Ui, vm: &ViewModel, answers: &Answers<'_>, row: &RequestRow, open: bool) {
     ui.style_mut().interaction.selectable_labels = false;
     ui.spacing_mut().item_spacing = vec2(6.0, 2.0);
     let w = ui.available_width();
@@ -440,7 +436,7 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
                 RequestKind::New => tag(ui, "New"),
                 RequestKind::NotInApp | RequestKind::OtherIdea => {}
             }
-            match state_of(row, &vm.history) {
+            match answers.state_of(row) {
                 RequestState::Open => {}
                 RequestState::Made { .. } => tag(ui, "Made"),
                 RequestState::Done { .. } => tag(ui, "Done"),

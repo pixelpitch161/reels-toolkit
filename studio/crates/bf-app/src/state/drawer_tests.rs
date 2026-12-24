@@ -4,6 +4,7 @@
 use super::tests::*;
 use super::*;
 use crate::fixtures::drawers;
+use crate::model::requests::Answers;
 use crate::seam::Command;
 use crate::state::requests::{RequestFilter, ago, filter_of, matches_search};
 
@@ -21,13 +22,7 @@ fn fights(s: &AppState) -> Vec<String> {
 fn the_filters_count_and_list_their_rows_most_asked_first() {
     let s = AppState::showing(drawers::requests_done());
     let v = &s.vm.requests;
-    let counts = [
-        RequestFilter::CanMake,
-        RequestFilter::NotInApp,
-        RequestFilter::OtherIdeas,
-        RequestFilter::Done,
-    ]
-    .map(|f| v.count(f, &s.vm.history));
+    let counts = v.counts(&s.vm.history);
     assert_eq!(counts.iter().sum::<usize>(), v.rows.len());
     assert_eq!(counts[3], 1);
     let listed = fights(&s);
@@ -36,11 +31,11 @@ fn the_filters_count_and_list_their_rows_most_asked_first() {
     assert!(listed.contains(&"Alto Sax vs Clarinet".to_string()), "made stays");
     let row = |f: &str| &v.rows[drawers::row_of(&s.vm, f)];
     assert_eq!(
-        filter_of(row("Everyone vs the band director"), &s.vm.history),
+        filter_of(row("Everyone vs the band director"), &Answers::of(&s.vm.history)),
         RequestFilter::OtherIdeas
     );
     assert_eq!(
-        filter_of(row("Marimba vs Xylophone"), &s.vm.history),
+        filter_of(row("Marimba vs Xylophone"), &Answers::of(&s.vm.history)),
         RequestFilter::NotInApp
     );
 }
@@ -650,4 +645,29 @@ fn rematch_same_game_kind_and_stage() {
     };
     assert!(h.is_rematch(&pair, 99, Some(&details(Kind::Teams))));
     assert!(!h.is_rematch(&pair, 99, Some(&details(Kind::Duel))));
+}
+
+/// The drawer and the toolbar ask how every request stands on every frame, so a frame may not read the fights' words
+/// again for each request and each video (24 December 2026: 195 requests and 40 videos took 330 ms a frame).
+#[test]
+fn a_frame_of_the_list_reads_no_fights_words_again() {
+    use crate::model::requests::FIGHTS_READ;
+    let mut vm = drawers::requests();
+    let fights: Vec<String> = vm.requests.rows.iter().map(|r| r.fight.clone()).collect();
+    for n in 0..60 {
+        let fight = &fights[n % fights.len()];
+        drawers::made_for(&mut vm.history, ["FLUTE", "TUBA"], fight, n as u64, 0, false);
+    }
+    let frame = || {
+        let before = FIGHTS_READ.get();
+        let counts = vm.requests.counts(&vm.history);
+        let listed = vm.requests.listed(&vm.history);
+        let open = crate::screens::desk::open_requests(&vm);
+        let next = crate::state::post::next_request(&vm);
+        assert!(!listed.is_empty() && counts.iter().sum::<usize>() == fights.len() && open > 0 && next.is_some());
+        FIGHTS_READ.get() - before
+    };
+    let first = frame();
+    assert!(first <= fights.len(), "each fight's words once, not {first} times");
+    assert_eq!(frame(), 0, "nothing to read again");
 }

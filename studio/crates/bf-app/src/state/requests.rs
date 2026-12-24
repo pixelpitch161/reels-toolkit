@@ -26,7 +26,7 @@ use crate::model::Notice;
 use crate::model::draft::{DiveDraft, Draft, Kind, Request};
 use crate::model::history::History;
 use crate::model::requests::{
-    AskedKind, Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests, state_of,
+    Answers, AskedKind, Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests,
 };
 use crate::model::stages::StageChoice;
 
@@ -45,6 +45,16 @@ pub enum RequestFilter {
     OtherIdeas,
     /// Requests whose video was posted.
     Done,
+}
+
+impl RequestFilter {
+    /// Every filter, in the order the drawer shows them.
+    pub const ALL: [RequestFilter; 4] = [
+        RequestFilter::CanMake,
+        RequestFilter::NotInApp,
+        RequestFilter::OtherIdeas,
+        RequestFilter::Done,
+    ];
 }
 
 /// The request list as the desk shows it.
@@ -68,8 +78,8 @@ pub struct RequestsView {
 /// Which filter a row is listed under: Done once its video is ticked Uploaded, else Other ideas for a request
 /// that is not a one-on-one fight, else Not in the app yet when a name is not a fighter, else Can make (Made rows
 /// too: they stay until ticked).
-pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
-    if matches!(state_of(row, history), RequestState::Done { .. }) {
+pub fn filter_of(row: &RequestRow, answers: &Answers<'_>) -> RequestFilter {
+    if matches!(answers.state_of(row), RequestState::Done { .. }) {
         RequestFilter::Done
     } else if row.kind == RequestKind::OtherIdea {
         RequestFilter::OtherIdeas
@@ -110,19 +120,22 @@ impl RequestsView {
     /// The rows the drawer lists (indexes into `rows`): those under the filter that match the search, most asked
     /// first (rows asked by as many people keep the list's order).
     pub fn listed(&self, history: &History) -> Vec<usize> {
+        let answers = Answers::of(history);
         let mut at: Vec<usize> = (0..self.rows.len())
             .filter(|&i| {
                 let row = &self.rows[i];
-                filter_of(row, history) == self.filter && matches_search(row, &self.search)
+                filter_of(row, &answers) == self.filter && matches_search(row, &self.search)
             })
             .collect();
         at.sort_by_key(|&i| std::cmp::Reverse(self.rows[i].people));
         at
     }
 
-    /// How many rows `filter` holds, whatever the search.
-    pub fn count(&self, filter: RequestFilter, history: &History) -> usize {
-        self.rows.iter().filter(|r| filter_of(r, history) == filter).count()
+    /// How many rows each of [`RequestFilter::ALL`] holds, in its order, whatever the search.
+    pub fn counts(&self, history: &History) -> [usize; 4] {
+        let answers = Answers::of(history);
+        let of: Vec<RequestFilter> = self.rows.iter().map(|row| filter_of(row, &answers)).collect();
+        RequestFilter::ALL.map(|filter| of.iter().filter(|f| **f == filter).count())
     }
 }
 

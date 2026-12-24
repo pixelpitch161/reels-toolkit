@@ -27,7 +27,7 @@ use egui::{
 
 use crate::model::View;
 use crate::model::desk::{Drawer, RecipeRow, RightPanel};
-use crate::model::requests::{Pair, RequestState, state_of};
+use crate::model::requests::{Answers, Pair, RequestState};
 use crate::model::shortlist::SearchState;
 use crate::screens::{
     autopilot, cards, episodes, match_sheet, more, post, queue_drawer, recipe, requests, review, settings, shell,
@@ -320,11 +320,12 @@ fn which_salt(which: Drawer) -> &'static str {
 
 /// The open requests whose two fighters are in the app (two different ones): the toolbar's "Requests {n}".
 pub fn open_requests(vm: &ViewModel) -> usize {
+    let answers = Answers::of(&vm.history);
     vm.requests
         .rows
         .iter()
         .filter(|row| matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]))
-        .filter(|row| state_of(row, &vm.history) == RequestState::Open)
+        .filter(|row| answers.state_of(row) == RequestState::Open)
         .count()
 }
 
