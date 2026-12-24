@@ -1,6 +1,8 @@
 //! Turntables, the stage is the record: a giant record on the floor with a needle for whoever rides under it, headphones with a
 //! stack of records growing on them, a tape that runs back, and a bass that is a fish.
 
+use bf_picture::dive::tricks::Bar;
+
 use super::prelude::*;
 
 pub static ART: Art = Art { play, stay, body, held };
@@ -46,6 +48,11 @@ fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 /// A record `r` in radius on `page`, turned by `spin`.
 fn record(page: Place, r: f64, spin: f64) -> Tool {
+    labelled(page, r, spin, LIME)
+}
+
+/// The same with a label in this colour.
+fn labelled(page: Place, r: f64, spin: f64, label: V3) -> Tool {
     let mut t = Tool::new(page);
     let mid = (0.0, 0.0);
     t.oval(mid, r, r, VINYL);
@@ -61,9 +68,9 @@ fn record(page: Place, r: f64, spin: f64) -> Tool {
         )
         .flat();
     }
-    t.oval(mid, 0.40 * r, 0.40 * r, LIME).flat();
+    t.oval(mid, 0.40 * r, 0.40 * r, label).flat();
     let on = |k: f64| polar(mid, spin + 1.2, k * r);
-    t.rod(on(0.18), on(0.30), 0.05 * r, mix(LIME, INK, 0.75))
+    t.rod(on(0.18), on(0.30), 0.05 * r, mix(label, INK, 0.75))
         .flat()
         .dot(mid, 0.07 * r, INK)
         .flat();
@@ -248,18 +255,25 @@ fn scratch(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let way = deck.needle + deck.side * 0.5 * dmath::PI;
         fx.blow(spot, Some(way), LIME, if i == 0 { 1.25 } else { 0.95 }, age, seed);
         fx.sparks(spot, GOLD, 22, age, seed);
-        // a white scratch right over its glass
+        // three white scratches right over its glass
         let k = seg(b, at + 0.02, at + 0.1) * (1.0 - seg(b, at + 1.7, at + 2.2));
         if k > 0.0 && s.there(who) {
             let (x, y, h) = s.mid(who);
             let mut line = Tool::sized(Place::facing((x, y + 34.0, h + 34.0), 0.0), k);
-            line.taper(
-                &[(-37.0, 6.0), (-16.0, 15.0), (8.0, 15.0), (37.0, 1.0)],
-                1.6,
-                3.4,
-                WHITE,
-            )
-            .taper(&[(-23.0, 1.0), (-4.0, 6.0), (20.0, 0.0)], 1.2, 2.4, WHITE);
+            for (off, half) in [(-15.0, 19.0), (0.0, 30.0), (15.0, 21.0)] {
+                // (each from the upper left down to the right, thin at its ends)
+                let at = |far: f64, out: f64| (0.7 * (far + off + out), 0.7 * (off + out - far));
+                line.slab(
+                    &[
+                        at(-half, 0.0),
+                        at(-0.2 * half, 3.6),
+                        at(half, 0.0),
+                        at(0.1 * half, -3.6),
+                    ],
+                    WHITE,
+                )
+                .flat();
+            }
             fx.tool(line);
         }
     }
@@ -584,20 +598,24 @@ fn at_the_disco(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     Body::SAME
 }
 
-/// How thick a record on the stack is, and how big.
-const THICK: f64 = 10.0;
-const DISC: f64 = 34.0;
+/// How thick a record on the stack is, and how big; and the colours of their labels, so that one sees how many there are.
+const THICK: f64 = 14.0;
+const DISC: f64 = 35.0;
+const LABELS: [V3; 4] = [LIME, [255.0, 96.0, 176.0], [70.0, 196.0, 255.0], [255.0, 176.0, 44.0]];
 
-/// When each record of the stack lands on it. One for a weak hit, four for a strong one.
+/// When each record of the stack lands on it. Three to begin with, and up to four for every hit it does not feel.
 fn landings(it: &Stay) -> Vec<f64> {
     let mut all = Vec::new();
     for t in it.all("drop") {
         // (the first one waits until the headphones are on)
-        let first = if t.b < 0.1 { 0.55 } else { 0.12 };
-        let n = (2.4 * t.n).round().clamp(1.0, 4.0) as u32;
+        let (first, n) = if t.b < 0.1 {
+            (0.55, 3)
+        } else {
+            (0.12, (3.0 * t.n).round().clamp(1.0, 4.0) as u32)
+        };
         all.extend((0..n).map(|i| t.b + first + 0.16 * f64::from(i)));
     }
-    all.truncate(14);
+    all.truncate(10);
     all
 }
 
@@ -605,13 +623,13 @@ fn landings(it: &Stay) -> Vec<f64> {
 fn hangs_at(s: &Scene, foot: (f64, f64), n: usize) -> P3 {
     let h = 2.0 * MID + 62.0 + THICK * n as f64;
     let most = headroom(s, up(foot, 0.0)) - 22.0;
-    (foot.0 + 46.0, foot.1, h.min(most))
+    (foot.0 + 66.0, foot.1, h.min(most))
 }
 
 /// How far record `i` of `n` leans over with the stack, `b` beats after that came.
 fn sways(i: usize, n: usize, b: f64) -> f64 {
     let u = (i + 1) as f64 / 5.0;
-    let much = 2.0 + 1.7 * n as f64;
+    let much = 3.0 + 2.6 * n as f64;
     much * u * wave(0.5 * b + 0.06 * i as f64)
 }
 
@@ -639,7 +657,7 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
         // the stack
         let n = lands.iter().filter(|&&l| l <= b).count();
-        let base = h + 70.0 - 16.0 * off;
+        let base = h + 72.0 - 12.0 * off;
         for (i, &l) in lands.iter().enumerate() {
             let falls = seg(b, l - 0.4, l);
             if falls <= 0.0 {
@@ -648,11 +666,15 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             let drop = 260.0 * (1.0 - falls * falls) + 9.0 * hop(b, l, l + 0.25);
             let lean = sways(i, n.max(1), b) * (1.0 + 0.8 * still);
             let at = (x + lean, y, base + THICK * i as f64 + drop);
-            on_the_stack(fx, at, 0.9 * i as f64 + 0.6 * (1.0 - falls), DISC);
+            on_the_stack(fx, at, 0.9 * i as f64 + 0.6 * (1.0 - falls), DISC, LABELS[i % 4]);
             if let Some(u) = after(b, l, 0.35) {
                 fx.ring3((at.0, at.1, at.2), DISC + 26.0 * eo(u), 6.0 * (1.0 - u), WHITE, 1.0 - u);
             }
         }
+        // (its health goes down to its foot: the stack is where that hangs)
+        let low = eo(seg(b, 0.1, 0.5));
+        let bar = |side: f64| (x + 30.0 * side, y, h + lerp(MID + 12.0, 6.0 - MID, low));
+        fx.bar(Bar::of(s, who, bar(-1.0), bar(1.0)));
         let at = hangs_at(s, foot, n);
         mirror_ball(
             fx,
@@ -703,7 +725,7 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         if u < hit {
             let v = u / hit;
             let page = Place::facing(throw.at(v), 6.0 * v * (d(4) - 0.5)).turned(1.2 * wave(v + d(5)));
-            fx.tool(record(page, DISC, 9.0 * v));
+            fx.tool(labelled(page, DISC, 9.0 * v, LABELS[i % 4]));
         } else {
             let v = seg(u, hit, 1.0);
             for part in 0..4 {
@@ -712,7 +734,7 @@ fn phones_on(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
                 let mut shard = Tool::sized(Place::facing(at, a + 5.0 * v), 1.0 - 0.8 * v);
                 shard
                     .slab(&[(0.0, 2.0), (30.0, 6.0), (24.0, 24.0), (6.0, 30.0)], VINYL)
-                    .slab(&[(1.0, 3.0), (12.0, 5.0), (4.0, 13.0)], LIME)
+                    .slab(&[(1.0, 3.0), (12.0, 5.0), (4.0, 13.0)], LABELS[i % 4])
                     .flat();
                 fx.tool(shard);
             }
@@ -727,12 +749,14 @@ fn nods(b: f64) -> f64 {
     0.13 * wave(0.5 * b) * seg(b, 0.4, 1.0)
 }
 
-/// One record lying on the stack at `at`.
-fn on_the_stack(fx: &mut Fx, at: P3, spin: f64, r: f64) {
-    let mut under = Tool::new(Place::level(moved(at, (0.0, 0.0, -5.0)), 0.0));
-    under.oval((0.0, 0.0), r, r, mix(VINYL, INK, 0.5));
-    fx.tool(under);
-    fx.tool(record(Place::level(at, 0.0), r, spin));
+/// One record lying on the stack at `at`: a thick one, with a stripe round its edge in the colour of its label.
+fn on_the_stack(fx: &mut Fx, at: P3, spin: f64, r: f64, label: V3) {
+    for (down, col) in [(THICK - 3.0, VINYL), (0.55 * THICK, label), (0.3 * THICK, VINYL)] {
+        let mut under = Tool::new(Place::level(moved(at, (0.0, 0.0, -down)), 0.0));
+        under.oval((0.0, 0.0), r, r, col).flat();
+        fx.tool(under);
+    }
+    fx.tool(labelled(Place::level(at, 0.0), r, spin, label));
 }
 
 fn nodding(it: &Stay, b: f64, who: usize) -> Body {
@@ -755,7 +779,7 @@ fn nodding(it: &Stay, b: f64, who: usize) -> Body {
     Body {
         roll: nods(b).to_degrees(),
         squash: (1.0 + 0.05 * pulse + 0.12 * dips, 1.0 - 0.07 * pulse - 0.14 * dips),
-        ..Body::SAME
+        ..Body::NO_BAR
     }
 }
 

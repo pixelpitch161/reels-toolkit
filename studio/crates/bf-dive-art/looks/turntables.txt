@@ -4,6 +4,7 @@ scratch close; TURNTABLES:a>2,3 + FLUTE | TUBA + HARP; plain 2,4 2,1 | 4,3 3,2; 
 scratch at the edge; TURNTABLES:a>0,2 | TUBA; plain 0,3 | 1,1; 1: -3..2 /0.5
 # SILENT DISCO: its own next hit goes on the stack as well; and a friend's
 * silent disco; TURNTABLES:2,a | TUBA:-; plain 0,2 | 3,2; 1: -2..9.75 /0.5
+silent disco in small steps; TURNTABLES:2,a | TUBA:-; plain 0,2 | 3,2; 1: 7..9.875 /0.125
 silent disco with a friend; TURNTABLES:2,- + FLUTE:a | TUBA:- + HARP:-; plain 0,2 0,4 | 3,3 5,1; 1: 6..18.75 /0.75
 # REWIND: what we just saw
 * rewind; TURNTABLES:-,3 | MELLOPHONE:a>2,2; plain 0,2 | 4,3; 3: -7.5..2.5 /0.5
