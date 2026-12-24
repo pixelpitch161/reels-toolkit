@@ -3,10 +3,11 @@
 //! feet slap under it. It takes what does not belong to it and hits you with it.
 //!
 //! - Ordinary, Finders keepers (straight, split): it gets up from its mat, looks over its shoulder, and has a kitchen knife,
-//!   with which it cuts the enemy in slices (two roll on and sit on his mates' rims as on a glass); or a bottle off the bar,
-//!   which it smashes over his head (he stands there with a head of foam and the hiccups); or it pulls the target ring off
-//!   him with its beak and hits him with that, or flings it over him: it breaks into its quarters, which fly on into his
-//!   mates, and the last one it carries home.
+//!   with which it cuts the enemy in slices like an onion (two roll on to his mates, and all are in tears, the goose too); or a
+//!   bottle off the bar, which it smashes over his head (he stands there with a head of foam and the hiccups); or a bar stool
+//!   (its legs fly on, and he looks out through its seat). And once in a while it pulls the target ring off him with its beak
+//!   and hits him with that, or flings it over him: it breaks into its quarters, which fly on into his mates, and the last one
+//!   it carries home.
 //! - LV2, MY KIDS! (3 shots): three goslings waddle over and cuddle up to the enemy. Their mother counts them, sees it,
 //!   and charges with her wings up. The goslings take that for a game and charge too.
 //! - LV3, DO NOT FEED (2 shots): a slice of toast flops on the enemy's head. A white neck comes in from outside the
@@ -508,14 +509,16 @@ const LETS_GO: f64 = -0.34;
 /// Whether it flings the ring over his head this time, as at the fair, in place of hitting him with it: every second time
 /// that it is the ring.
 fn flings(s: &Strike) -> bool {
-    s.nth % 6 == 5
+    s.nth % 12 == 11
 }
 
-/// The turn, one of three: it has a kitchen knife; it has a bottle off the bar; it takes the ring the enemy is aimed at with.
+/// The turn, one of three: it has a kitchen knife; it has a bottle off the bar; it has a bar stool, or (every second time) it
+/// takes the ring the enemy is aimed at with.
 fn finders(fx: &mut Fx, s: &Strike) {
-    match s.nth % 3 {
-        0 => with_a_knife(fx, s),
-        1 => with_a_bottle(fx, s),
+    match s.nth % 6 {
+        0 | 3 => with_a_knife(fx, s),
+        1 | 4 => with_a_bottle(fx, s),
+        2 => with_a_stool(fx, s),
         _ => with_his_ring(fx, s),
     }
 }
@@ -600,26 +603,45 @@ fn knife(fx: &mut Fx, g: &Goose, a: f64, k: f64) {
     fx.tool(t);
 }
 
-/// A slice of him on `t`, round the middle of its page, `r` big: rind, pith and the wedges, as of an orange, in his colour.
+/// A slice of him on `t`, round the middle of its page, `r` big: ring in ring, as of an onion, in his colour.
 fn slice(t: &mut Tool, r: f64, glass: Col) {
+    let (pale, line) = (mix(glass, WHITE, 0.86), mix(glass, WHITE, 0.22));
     t.dot((0.0, 0.0), r, glass);
-    t.dot((0.0, 0.0), 0.85 * r, mix(glass, WHITE, 0.82)).flat();
-    for i in 0..8 {
-        let a = TAU * (f64::from(i) + 0.5) / 8.0;
-        let wedge = [
-            polar((0.0, 0.0), a, 0.12 * r),
-            polar((0.0, 0.0), a - 0.31, 0.62 * r),
-            polar((0.0, 0.0), a - 0.24, 0.74 * r),
-            polar((0.0, 0.0), a, 0.77 * r),
-            polar((0.0, 0.0), a + 0.24, 0.74 * r),
-            polar((0.0, 0.0), a + 0.31, 0.62 * r),
-        ];
-        t.slab(&wedge, mix(glass, WHITE, 0.16)).flat();
+    t.dot((0.0, 0.0), 0.87 * r, pale).flat();
+    for far in [0.70, 0.46, 0.22] {
+        t.dot((0.0, 0.0), far * r, line).flat();
+        t.dot((0.0, 0.0), (far - 0.09) * r, pale).flat();
     }
 }
 
-/// It has a knife. Chop: and he is in slices like an orange, two of which roll on to his mates and sit on their rims as on a
-/// glass. Then he pulls himself together.
+/// What an onion does to whoever stands by.
+const TEAR: Col = hex(0x9be4ff);
+
+/// Tears out of the eye at `p`, to both sides, from the beat `from` to the beat `to`.
+fn weeps(fx: &mut Fx, s: &Strike, p: P3, (from, to): (f64, f64), seed: u64) {
+    for i in 0..12u32 {
+        let on = from + 0.25 * f64::from(i);
+        if on >= to {
+            break;
+        }
+        for side in [-1.0, 1.0] {
+            let way = -PI / 2.0 + 0.75 * side;
+            fx.splash(
+                p,
+                Some(way),
+                s.since(on),
+                0.7,
+                3,
+                5.5,
+                TEAR,
+                seed + u64::from(2 * i) + u64::from(side > 0.0),
+            );
+        }
+    }
+}
+
+/// It has a knife. Chop: and he is in slices like an onion, two of which roll on to his mates and sit on their rims. The goose
+/// is in tears, and so are they. Then he pulls himself together.
 fn with_a_knife(fx: &mut Fx, s: &Strike) {
     /// When the slices close up again.
     const JOINS: f64 = 1.95;
@@ -654,7 +676,14 @@ fn with_a_knife(fx: &mut Fx, s: &Strike) {
     } else {
         knife(fx, &g, a, k);
     }
-    goose(fx, s, &g);
+    goose(
+        fx,
+        s,
+        &Goose {
+            eye: g.eye * (1.0 - 0.95 * s.on(0.7, 0.8) * (1.0 - s.on(3.0, 3.1))),
+            ..g
+        },
+    );
     // it flashes: when one first sees it, before it strikes, and once more after
     for (i, on) in [-3.05, -1.2, 0.9].into_iter().enumerate() {
         let age = s.since(on);
@@ -747,7 +776,18 @@ fn with_a_knife(fx: &mut Fx, s: &Strike) {
         slice(&mut t, r * k, b.glass);
         fx.tool(t);
         fx.splash(up(p, MID), Some(w + PI), q.age, 0.6, 6, 5.0, juice, s.seed + 14);
+        if q.age > 0.0 {
+            weeps(fx, s, up((mate.0, mate.1 - 0.35), MID + 0.5), (1.0, 2.4), s.seed + 90);
+        }
     }
+    let eye = on_head(g.head, g.tilt, HEAD, (0.12, 0.08), 0.0);
+    weeps(
+        fx,
+        s,
+        up(g.place(NECK_H).point(eye), NECK_H + 0.3),
+        (0.8, 3.0),
+        s.seed + 60,
+    );
 }
 
 /// A glint at `at`: four thin rays, `r` long, turned by `a`.
@@ -851,21 +891,28 @@ fn shard(t: &mut Tool, n: usize) {
     }
 }
 
-/// It has a bottle off the bar, a full one, and smashes it over his head. The pieces fly on into his mates; he stands there
-/// with a head of foam and the hiccups.
-fn with_a_bottle(fx: &mut Fx, s: &Strike) {
-    /// When it opens its beak, and drops what it has left; and when he hiccups.
-    const DROPS: f64 = 0.7;
-    const HICCUPS: [f64; 3] = [1.25, 2.0, 2.75];
-    let Some(shot) = s.shots.first() else { return };
-    let (touch, way) = shot.at(1.0);
+/// Something it swings over his head: the goose, how it stands after the blow, which way it looks, where he is; how the thing
+/// points in its beak, how much of it is there, and how far down it has come.
+struct Swing {
+    g: Goose,
+    low: Goose,
+    d: f64,
+    c: P,
+    a: f64,
+    k: f64,
+    down: f64,
+}
+
+/// How what it swings points as it hits him.
+const SWUNG: f64 = -0.52;
+
+/// It comes over with something in its beak that hits `long` before that, holds it up behind it, and brings it down on him.
+fn swings(fx: &mut Fx, s: &Strike, long: f64) -> Option<Swing> {
+    let (touch, way) = s.shots.first()?.at(1.0);
     let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
-    let hit = s.blows.first();
-    let c = hit.map_or(s.aim.unwrap_or(polar(touch, way, 1.0)), |b| b.at);
+    let c = (s.blows.first()).map_or(s.aim.unwrap_or(polar(touch, way, 1.0)), |b| b.at);
     fx.no_launch();
-    // how it lies as it hits him, and where its neck is then
-    let falls = -0.52;
-    let grip = (c.0 - d * (0.15 + 2.75 * cos(falls)), c.1 - 1.45 + 2.75 * sin(falls));
+    let grip = (c.0 - d * (0.15 + long * cos(SWUNG)), c.1 - 1.45 + long * sin(SWUNG));
     let over = STRIKES.there(s.me, d).bites(grip);
     let low = Goose {
         head: (2.0, 1.6),
@@ -882,8 +929,252 @@ fn with_a_bottle(fx: &mut Fx, s: &Strike) {
     slaps(fx, s, (over.at, s.me), (1.6 * s.beat, 3.4 * s.beat));
     let lifted = eio(s.on(-1.0, -0.5)) * (1.0 - ei(s.on(-0.4, 0.0)));
     let down = s.on(-0.4, 0.0);
-    let a = lerp(0.25, falls, ei(down)) + 1.75 * lifted + 0.05 * sin(TAU * 1.7 * s.b) * g.run;
-    let k = if opening(s) { 1.0 } else { pop(s.on(-3.42, -3.2)) };
+    Some(Swing {
+        g,
+        low,
+        d,
+        c,
+        a: lerp(0.25, SWUNG, ei(down)) + 1.75 * lifted + 0.05 * sin(TAU * 1.7 * s.b) * g.run,
+        k: if opening(s) { 1.0 } else { pop(s.on(-3.42, -3.2)) },
+        down,
+    })
+}
+
+/// What is left in its beak after the blow falls out of it as it honks: where that is now, held by a goose that nobody draws,
+/// and how it points, and how much of it is still there. `low` is the goose after the blow; it opens its beak on `drops`.
+fn falls_out(s: &Strike, low: &Goose, drops: f64) -> (Goose, f64, f64) {
+    let u = seg(s.b, drops, drops + 0.45);
+    let from = low.mouth();
+    let lies = (from.0 + 0.7 * low.dir, low.at.1 + 1.3);
+    let hop = 0.5 * bump(seg(s.b, drops + 0.45, drops + 0.75));
+    let at = (lerp(from.0, lies.0, u), lerp(from.1, lies.1, u * u) - hop);
+    let nobody = Goose {
+        head: (0.0, 0.0),
+        tilt: 0.0,
+        ..UP
+    }
+    .there(at, low.dir)
+    .bites(at);
+    (nobody, SWUNG + 5.6 * eo(u), 1.0 - ei(s.on(2.9, 3.3)))
+}
+
+/// What has broken on him flies on into his mates, and falls down beside them: `piece` draws the `n`th.
+fn pieces_fly(fx: &mut Fx, s: &Strike, piece: impl Fn(&mut Tool, usize)) {
+    for (n, q) in s.shots.iter().filter(|q| q.from_hit).enumerate() {
+        let seed = s.seed + 20 + n as u64;
+        let spin = (9.0 + 5.0 * rnd(seed, 1)) * if n % 2 == 0 { 1.0 } else { -1.0 };
+        let (at, h, turned, k) = if q.age < 0.0 {
+            (q.head, MID + 0.8 * bump(q.u), spin * s.age, 1.0)
+        } else {
+            let (p, w) = q.at(1.0);
+            let u = seg(q.age, 0.0, 0.5);
+            (
+                off(p, w, -0.4 - 1.3 * eo(u), rnd2(seed, 3) * 1.2 * u),
+                MID * (1.0 - u) + LOW * u + 1.4 * bump(u),
+                spin * 0.4 * (0.6 + u),
+                1.0 - s.on(2.4, 2.9),
+            )
+        };
+        if k > 0.03 {
+            let mut t = Tool::new(Place::facing(up(at, h), turned).scaled(k, k));
+            piece(&mut t, n);
+            fx.tool(t);
+        }
+    }
+}
+
+/// A bar stool's wood, the light on it, its blue cushion, the light on that, and what is in it.
+const TIMBER: Col = hex(0xdca25c);
+const TIMBER_HI: Col = hex(0xffe0ac);
+const CUSHION: Col = hex(0x2c8fe6);
+const CUSHION_HI: Col = hex(0xa8dcff);
+const WOOL: Col = hex(0xfffaf0);
+
+/// A bar stool in its beak, by the middle one of its legs, its seat away from it, that points `a` up, `k` of its size; or only
+/// that leg, if it is `broken`.
+fn stool(fx: &mut Fx, g: &Goose, a: f64, k: f64, broken: bool) {
+    if k < 0.05 {
+        return;
+    }
+    let at = |x: f64, y: f64| held(g, a, (k * x, k * y));
+    let mut t = Tool::new(g.place(NECK_H - 0.05));
+    if broken {
+        t.taper(&[at(-0.5, 0.0), at(1.5, 0.0)], 0.17 * k, 0.21 * k, TIMBER);
+        t.slab(
+            &[
+                at(1.35, 0.26),
+                at(2.05, 0.12),
+                at(1.62, 0.0),
+                at(2.2, -0.16),
+                at(1.35, -0.26),
+            ],
+            TIMBER_HI,
+        );
+        fx.tool(t);
+        return;
+    }
+    // its legs and the rungs between them
+    for y in [-1.0, 1.0] {
+        t.taper(&[at(-0.35, 1.32 * y), at(2.3, 0.92 * y)], 0.17 * k, 0.17 * k, TIMBER);
+    }
+    t.taper(&[at(0.75, -1.12), at(0.75, 1.12)], 0.12 * k, 0.12 * k, TIMBER_HI);
+    t.taper(&[at(-0.5, 0.0), at(2.3, 0.0)], 0.18 * k, 0.18 * k, TIMBER);
+    // its seat: a board and a fat cushion with buttons
+    t.slab(&[at(2.1, 1.35), at(2.45, 1.4), at(2.45, -1.4), at(2.1, -1.35)], TIMBER);
+    t.slab(
+        &[
+            at(2.42, 1.42),
+            at(2.78, 1.5),
+            at(3.06, 1.2),
+            at(3.14, 0.0),
+            at(3.06, -1.2),
+            at(2.78, -1.5),
+            at(2.42, -1.42),
+        ],
+        CUSHION,
+    );
+    t.taper(
+        &[at(2.86, 1.05), at(2.94, 0.0), at(2.86, -1.05)],
+        0.07 * k,
+        0.07 * k,
+        CUSHION_HI,
+    )
+    .flat();
+    for y in [-0.9, -0.3, 0.3, 0.9] {
+        t.dot(at(2.56, y), 0.08 * k, FOIL).flat();
+    }
+    fx.tool(t);
+}
+
+/// It has a bar stool, and smashes that over his head: its legs fly on into his mates, and he looks out through its seat, which
+/// goes round and round on him.
+fn with_a_stool(fx: &mut Fx, s: &Strike) {
+    /// When it opens its beak, and drops the leg it has left; and when the seat falls off him.
+    const DROPS: f64 = 0.7;
+    const OFF: f64 = 2.75;
+    let hit = s.blows.first();
+    let Some(Swing {
+        g,
+        low,
+        d,
+        c,
+        a,
+        k,
+        down,
+    }) = swings(fx, s, 2.6)
+    else {
+        return;
+    };
+    if s.b < DROPS && !not_there_yet(s) {
+        stool(fx, &g, a, k, s.b >= 0.0 && s.age > 0.0);
+    }
+    goose(fx, s, &g);
+    honk(fx, &g, s.on(DROPS, 1.45));
+    if s.b >= DROPS {
+        let (nobody, a, k) = falls_out(s, &low, DROPS);
+        stool(fx, &nobody, a, 0.92 * k, true);
+    }
+    if down > 0.0 && s.b < 0.0 {
+        let m = g.place(NECK_H).point(held(&g, a, (2.8, 0.0)));
+        fx.streaks(up(m, NECK_H), PI / 2.0 - 0.7 * d, 3.0 * down, 1.5, WHITE, 0.8 * down);
+    }
+    let Some(b) = hit.filter(|b| b.landed()) else {
+        return;
+    };
+    // splinters, and the wool out of the cushion
+    let top = (c.0 - 0.2 * d, c.1 - 0.9);
+    fx.chips(up(top, MID + 0.6), None, b.age, 1.1, 14, 9.0, TIMBER, s.seed + 1);
+    fx.chips(up(top, MID + 0.6), None, b.age, 0.9, 8, 7.0, TIMBER_HI, s.seed + 2);
+    for i in 0..7u64 {
+        let a = TAU * (i as f64 + 0.6 * rnd(s.seed, 40 + i)) / 7.0;
+        let u = seg(b.age, 0.0, 0.7 + 0.25 * rnd(s.seed, 50 + i));
+        let p = polar(top, a, 0.6 + 2.6 * eo(u));
+        fx.puff(up((p.0, p.1 - 0.5 * u), MID + 0.8), 0.55, WOOL, u, s.seed + 60 + i);
+    }
+    pieces_fly(fx, s, |t, n| {
+        t.taper(&[(-1.05, 0.0), (0.85, 0.0)], 0.16, 0.2, TIMBER);
+        t.slab(
+            &[(0.7, 0.24), (1.35, 0.1), (0.98, -0.02), (1.45, -0.14), (0.7, -0.24)],
+            TIMBER_HI,
+        );
+        if n.is_multiple_of(2) {
+            t.taper(&[(-0.2, -0.5), (-0.15, 0.55)], 0.11, 0.11, TIMBER_HI);
+        }
+    });
+    // he shakes his head, and the seat goes round him like a hoop
+    let worn = !b.popped && !b.shielded;
+    let sways = s.on(0.4, 0.8) * (1.0 - s.on(OFF - 0.2, OFF));
+    let turns = TAU * 1.0 * s.b;
+    let by = (0.20 * cos(turns) * sways, 0.10 * sin(turns) * sways);
+    let sits = eo(seg(b.age, 0.0, 0.08));
+    let lies = ei(s.on(OFF, OFF + 0.25));
+    let gone = 1.0 - ei(s.on(3.3, 3.7));
+    if worn {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: by,
+                squash: -0.30 * fade(b.now, 0.12) - 0.12 * ring(s.since(OFF + 0.25), 2.6, 0.3),
+                way: PI / 2.0,
+                roll: 12.0 * sin(turns) * sways,
+                white: 0.7 * fade(b.now, 0.12),
+                ..Pose::REST
+            },
+        );
+        for i in 0..3u32 {
+            let a = TAU * (f64::from(i) / 3.0 + 0.8 * s.b);
+            let q = (c.0 + by.0 + 1.15 * cos(a), c.1 - 1.35 + 0.36 * sin(a));
+            if sways > 0.3 {
+                fx.star(
+                    up(q, NECK_H + 0.3),
+                    0.32 * sways,
+                    FOIL,
+                    0.05,
+                    s.seed + 30 + u64::from(i),
+                );
+            }
+        }
+    }
+    let ends = if worn { 0.95 } else { 0.55 };
+    let y = lerp(-1.1, lerp(0.22, ends, lies), sits);
+    let tilt = 0.20 * sin(turns + 0.8) * sways + 0.07 * d;
+    let round = (1.52 * gone, 0.56 * gone);
+    if gone > 0.05 && b.age > 0.0 {
+        let arc = |from: f64| -> Vec<P> {
+            (0..=16)
+                .map(|i| from + PI * f64::from(i) / 16.0)
+                .map(|a| (round.0 * cos(a), round.1 * sin(a)))
+                .collect()
+        };
+        let middle = (c.0 - 0.5 * by.0, c.1 + y - 0.5 * by.1);
+        for (h, from) in [(LOW, 0.0), (if lies > 0.5 { LOW + 0.1 } else { MID + 0.45 }, PI)] {
+            let mut t = Tool::new(Place::facing(up(middle, h), tilt));
+            t.taper(&arc(from), 0.30 * gone, 0.30 * gone, CUSHION);
+            t.taper(&arc(from), 0.07 * gone, 0.07 * gone, CUSHION_HI).flat();
+            fx.tool(t);
+        }
+    }
+}
+
+/// It has a bottle off the bar, a full one, and smashes it over his head. The pieces fly on into his mates; he stands there
+/// with a head of foam and the hiccups.
+fn with_a_bottle(fx: &mut Fx, s: &Strike) {
+    /// When it opens its beak, and drops what it has left; and when he hiccups.
+    const DROPS: f64 = 0.7;
+    const HICCUPS: [f64; 3] = [1.25, 2.0, 2.75];
+    let hit = s.blows.first();
+    let Some(Swing {
+        g,
+        low,
+        d,
+        c,
+        a,
+        k,
+        down,
+    }) = swings(fx, s, 2.75)
+    else {
+        return;
+    };
     let broke = s.b >= 0.0 && s.age > 0.0;
     if s.b < DROPS && !not_there_yet(s) {
         bottle(fx, &g, a, k, broke);
@@ -892,21 +1183,8 @@ fn with_a_bottle(fx: &mut Fx, s: &Strike) {
     honk(fx, &g, s.on(DROPS, 1.45));
     if s.b >= DROPS {
         // what is left of it falls out of its beak
-        let u = seg(s.b, DROPS, DROPS + 0.45);
-        let from = low.mouth();
-        let lies = (from.0 + 0.7 * d, over.at.1 + 1.3);
-        let gone = 1.0 - ei(s.on(2.9, 3.3));
-        let hop = 0.5 * bump(seg(s.b, DROPS + 0.45, DROPS + 0.75));
-        let at = (lerp(from.0, lies.0, u), lerp(from.1, lies.1, u * u) - hop);
-        // (a goose that is not drawn holds it)
-        let nobody = Goose {
-            head: (0.0, 0.0),
-            tilt: 0.0,
-            ..UP
-        }
-        .there(at, d)
-        .bites(at);
-        bottle(fx, &nobody, falls + 5.6 * eo(u), 0.92 * gone, true);
+        let (nobody, a, k) = falls_out(s, &low, DROPS);
+        bottle(fx, &nobody, a, 0.92 * k, true);
     }
     if down > 0.0 && s.b < 0.0 {
         let m = g.place(NECK_H).point(held(&g, a, (3.4, 0.0)));
@@ -921,28 +1199,7 @@ fn with_a_bottle(fx: &mut Fx, s: &Strike) {
     fx.chips(up(top, MID + 0.6), None, b.age, 0.9, 7, 7.0, BOTTLE_HI, s.seed + 2);
     fx.crown(up(c, LOW), 3.1, seg(b.age, 0.0, 0.62), FOAM, s.seed + 3);
     fx.splash(up(top, MID + 0.6), None, b.age, 0.9, 16, 7.5, FOAM, s.seed + 5);
-    for (n, q) in s.shots.iter().filter(|q| q.from_hit).enumerate() {
-        let seed = s.seed + 20 + n as u64;
-        let spin = (9.0 + 5.0 * rnd(seed, 1)) * if n % 2 == 0 { 1.0 } else { -1.0 };
-        let (at, h, turned, k) = if q.age < 0.0 {
-            (q.head, MID + 0.8 * bump(q.u), spin * s.age, 1.0)
-        } else {
-            let (p, w) = q.at(1.0);
-            let u = seg(q.age, 0.0, 0.5);
-            let at = off(p, w, -0.4 - 1.3 * eo(u), rnd2(seed, 3) * 1.2 * u);
-            (
-                at,
-                MID * (1.0 - u) + LOW * u + 1.4 * bump(u),
-                spin * 0.4 * (0.6 + u),
-                1.0 - s.on(2.4, 2.9),
-            )
-        };
-        if k > 0.03 {
-            let mut t = Tool::new(Place::facing(up(at, h), turned).scaled(k, k));
-            shard(&mut t, n);
-            fx.tool(t);
-        }
-    }
+    pieces_fly(fx, s, shard);
     if b.popped || b.shielded {
         // nobody under it: the foam lies there, and one bubble comes out of it
         let u = seg(s.b, 0.7, 1.7);
