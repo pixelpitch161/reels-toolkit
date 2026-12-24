@@ -137,15 +137,16 @@ fn anybody(fight: &Fight, me: usize) -> Heads {
     fight.foes(me)
 }
 
-/// Where the mole comes up beside `v`: rather left or right of it than in front of it, and never behind it if it can, where
-/// nobody would see it; and on the side where there is more room.
+/// Where the mole comes up beside `v`: rather left or right of it than in front of it, and never behind it or behind somebody
+/// else if it can, where nobody would see it; and on the side where there is more room.
 fn molehill(fight: &Fight, v: usize) -> At {
     let on = fight.at(v);
     let (at, middle) = (fight.field.sq(on), middle(fight).0);
     let seen = |q: At| {
+        let hides = fight.step(q, Dir(2)).is_some_and(|before| fight.who(before).is_some_and(|w| w != v));
         let q = fight.field.sq(q);
         let row = [0.0, 3.0, 2.0][usize::from((q.r - at.r + 1) as u8)];
-        row - 0.1 * (f64::from(q.c) - middle).abs()
+        row - 0.1 * (f64::from(q.c) - middle).abs() - if hides { 1.5 } else { 0.0 }
     };
     best_of(fight.spots(on, 1), seen).unwrap_or(on)
 }
