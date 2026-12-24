@@ -515,6 +515,7 @@ fn finders(fx: &mut Fx, s: &Strike) {
     let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
     fx.no_ring();
+    fx.no_launch();
     let red = s.col;
     // where its beak takes hold of the ring, and where the ring is as it hits
     let grip = polar(c, way + PI, STEPS[2]);
@@ -922,6 +923,7 @@ fn my_kids(fx: &mut Fx, s: &Strike) {
     let (touch, way) = shot.at(1.0);
     let d = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    fx.no_launch();
     let rests = UP.there((s.me.0, s.me.1 - 0.25), d);
     let rams = Goose {
         head: (2.0, 0.95),
