@@ -193,7 +193,8 @@ impl Search {
                 wins.add(&shares, near * tally.ends.len() as f64);
             }
             let top = wins.mean().into_iter().fold(0.0, f64::max);
-            let good = fits / fights * (1.0 - 3.0 * (top - most(home.len())).max(0.0));
+            // (even where one side wins nearly always, a pace that is right is better than one that isn't)
+            let good = fits / fights * (1.0 - 3.0 * (top - most(home.len()))).clamp(0.1, 1.0);
             if good > best.0 {
                 best = (good, self.now.clone());
             }
