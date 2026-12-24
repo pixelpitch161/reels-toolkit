@@ -268,6 +268,7 @@ pub(super) fn moving(f: &Fight, o: usize) -> bool {
         || super::bflute::busy(f, o)
         || super::btrombone::busy(f, o)
         || super::trumpet::busy(f, o)
+        || super::bclar::busy(f, o)
         || super::accordion::busy(f, o)
         || super::flugel::busy(f, o)
         || super::btrumpet::charge::busy(&b.btrumpet[o])
@@ -278,6 +279,7 @@ pub(super) fn moving(f: &Fight, o: usize) -> bool {
         || super::boboe::special(f, o)
         || super::vibraphone::holds(f, o)
         || super::electric::busy(f, o)
+        || super::marimba::busy(f, o)
         || special(f, o)
 }
 

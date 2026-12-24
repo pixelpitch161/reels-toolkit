@@ -511,6 +511,9 @@ impl Schedule {
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
+                if crate::brain::bclar::on(fight, k) {
+                    crate::brain::bclar::beat(fight, k, self.kb);
+                }
                 if crate::brain::bdrum::on(fight, k) {
                     crate::brain::bdrum::beat(fight, k, self.kb);
                 }
@@ -537,6 +540,9 @@ impl Schedule {
                 }
                 if crate::brain::trumpet::on(fight, k) {
                     crate::brain::trumpet::beat(fight, k, self.kb);
+                }
+                if crate::brain::marimba::on(fight, k) {
+                    crate::brain::marimba::beat(fight, k, self.kb);
                 }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
@@ -731,7 +737,12 @@ impl Schedule {
         );
         // 6030 to 6034: anchor
         fight.socket("tick.anchor");
-        self.counter(fight, anchor::is, |s| &mut s.n16a, anchor::tick);
+        self.counter(
+            fight,
+            |f, k| anchor::is(f, k) && !crate::brain::bclar::on(f, k),
+            |s| &mut s.n16a,
+            anchor::tick,
+        );
         //   6035 to 6039  rattle (`n16r`, a frozen kind)
         // 6040 to 6044: wrecking (`n16w`, BARI SAX, milestone 4)
         fight.socket("tick.wrecking");
@@ -802,7 +813,13 @@ impl Schedule {
         self.counter(fight, plunger::is, |s| &mut s.n16p, plunger::tick);
         // MARIMBA's mallets (a Studio kind, after every kit kind)
         fight.socket("tick.mallets");
-        self.counter(fight, mallets::is, |s| &mut s.n16x, mallets::tick);
+        self.counter(
+            fight,
+            // (the second form has one mallet, and swings it itself: `brain::marimba`)
+            |f, k| mallets::is(f, k) && !crate::brain::marimba::on(f, k),
+            |s| &mut s.n16x,
+            mallets::tick,
+        );
         // PICCOLO's needles (a Studio kind, after every kit kind)
         fight.socket("tick.needle");
         self.counter(fight, needle::is, |s| &mut s.n16n, needle::tick);
@@ -895,6 +912,10 @@ impl Schedule {
                 && !crate::brain::trombone::step(fight, k, dt)
             {
                 blade::step(fight, k, dt);
+            }
+            // the second form's MARIMBA (`brain::marimba`), blindfolded, with one enormous mallet
+            if mallets::is(fight, k) {
+                crate::brain::marimba::step(fight, k, dt);
             }
             // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
             if needle::is(fight, k) {
@@ -1102,6 +1123,9 @@ impl Schedule {
                 anchor::step(fight, k, dt);
             }
         }
+        for k in which(fight, crate::brain::bclar::on) {
+            crate::brain::bclar::step(fight, k);
+        }
         // 6163 to 6164
         fight.socket("later.hook");
         for k in which(fight, |f, k| has(f, k, AbilityKind::Hook)) {
@@ -1277,6 +1301,8 @@ impl Schedule {
         crate::brain::ukulele::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
+        // and whoever a second form's BASS CLARINET has on its sole, in its arms, in the jaw or on the ribbon
+        crate::brain::bclar::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
         // and whoever the second form's DRUMS has between its cymbals
@@ -1295,6 +1321,8 @@ impl Schedule {
         crate::brain::trumpet::hold(fight);
         // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
         crate::brain::flugel::hold(fight);
+        // and whoever a MARIMBA of the second form has in hand
+        crate::brain::marimba::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

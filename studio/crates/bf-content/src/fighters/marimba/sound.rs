@@ -6,6 +6,9 @@
 //! under the Composed arrangement from its built instrument (Mc, Voice Engine 2), where TREMOLO is the bar's own roll
 //! and DEAD STROKE's pin a dead stroke, the mallet left on the bar, and a note goes into the part's tone stage at
 //! [`HEAD`] of its level.
+//!
+//! All of this is the first form's. The second one's part is in `party_sound.rs`, and it plays instead of this one when the
+//! recording has that form's events.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -18,6 +21,7 @@ use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::{Play, Technique};
 
+use super::party_sound::{PartyPart, free_from};
 use super::state;
 use super::voice::bar;
 
@@ -205,6 +209,9 @@ impl Sound for MarimbaSound {
 
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
         let bus = self.bus(ctx);
+        if let Some(party) = PartyPart::of(ctx, self.k) {
+            party.card(ctx, mix, &bus)?;
+        }
         let top = self.top(ctx);
         let hits = match ctx.ff.music.title_hits.get(self.name(ctx)) {
             Some(h) => h.clone(),
@@ -218,6 +225,9 @@ impl Sound for MarimbaSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if let Some(party) = PartyPart::of(ctx, self.k) {
+            return party.play(ctx, mix, &self.bus(ctx));
+        }
         let k = self.k;
         let ev = &ctx.rec.events;
         let t_ko = ctx.show.t_ko + 0.01;
@@ -388,8 +398,19 @@ impl Sound for MarimbaSound {
         Ok(())
     }
 
+    /// The second form's silences are everybody's.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        match PartyPart::of(ctx, self.k) {
+            Some(party) => party.give_way(ctx, mix, &self.bus(ctx)),
+            None => Ok(()),
+        }
+    }
+
     /// A falling glissando down the bars.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if let Some(party) = PartyPart::of(ctx, self.k) {
+            return party.lost(ctx, mix, &self.bus(ctx));
+        }
         let top = self.top(ctx);
         let notes = ctx.harmony.scale_notes(top - 24, top, None).map_err(bad)?;
         for (j, m) in notes.iter().rev().enumerate() {
@@ -406,6 +427,10 @@ impl Sound for MarimbaSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if let Some(party) = PartyPart::of(ctx, self.k) {
+            // (the Dad's turn is its fanfare)
+            return party.won(ctx, mix);
+        }
         let top = f64::from(self.top(ctx));
         for (j, d) in [-12.0, -8.0, -5.0, 0.0].into_iter().enumerate() {
             let x = self.played(ctx, top + d, 0.8, 1.0)?;
@@ -420,10 +445,15 @@ impl Sound for MarimbaSound {
             return Ok(());
         }
         let grid = &ctx.show.grid;
+        // (the second form's last note is the Dad's: the solo joins in after it)
+        let from = PartyPart::of(ctx, self.k).map_or(f64::NEG_INFINITY, |_| free_from(ctx.show));
         for (bt, m, d) in ctx.solo(self.name(ctx))? {
             let ts = t0 + bt * grid.beat;
             if ts > grid.t_reassemble - 0.05 {
                 break;
+            }
+            if ts < from {
+                continue;
             }
             let x = self.played(ctx, f64::from(m), d * grid.beat, 0.95)?;
             mix.place("solo", &Sig::Mono(x.to_vec()), ts, 0.50, 0.0);

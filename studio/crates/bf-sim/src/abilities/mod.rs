@@ -131,6 +131,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::tenor::holds(fight, 1 - k)
         || crate::brain::cello::taken(fight, k, ab)
         || crate::brain::cello::holds(fight, 1 - k)
+        || crate::brain::bclar::taken(fight, k, ab)
+        || crate::brain::bclar::holds(fight, 1 - k)
         || crate::brain::bdrum::taken(fight, k, ab)
         || crate::brain::bdrum::holds(fight, 1 - k)
         || crate::brain::drumkit::taken(fight, k, ab)
@@ -157,6 +159,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::trumpet::holds(fight, 1 - k)
         || crate::brain::flugel::taken(fight, k, ab)
         || crate::brain::flugel::holds(fight, 1 - k)
+        || crate::brain::marimba::taken(fight, k, ab)
+        || crate::brain::marimba::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -201,6 +205,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Flugelhorn has its own three specials and no other
         return;
     }
+    if crate::brain::marimba::on(fight, k) && !crate::brain::marimba::takes(fight, k, &ab.kind) {
+        // the second form's Marimba has its own three specials and no other
+        return;
+    }
     if crate::brain::alto::on(fight, k) && !crate::brain::alto::takes(fight, k, &ab.kind) {
         // the second form's Alto has its own three specials and no other
         return;
@@ -215,6 +223,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::cello::on(fight, k) && !crate::brain::cello::takes(fight, k, &ab.kind) {
         // the second form's Cello has its own three specials and no other
+        return;
+    }
+    if crate::brain::bclar::on(fight, k) && !crate::brain::bclar::takes(&ab.kind) {
+        // the second form's Bass Clarinet has its own three specials and no other
         return;
     }
     if crate::brain::bdrum::on(fight, k) && !crate::brain::bdrum::takes(fight, k, &ab.kind) {
@@ -309,6 +321,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::cfagott::fire(fight, k, ab)
         || crate::brain::tenor::fire(fight, k, ab)
         || crate::brain::cello::fire(fight, k, ab)
+        || crate::brain::bclar::fire(fight, k, ab)
         || crate::brain::bdrum::fire(fight, k, ab)
         || crate::brain::drumkit::fire(fight, k, ab)
         || crate::brain::timpani::fire(fight, k, ab)
@@ -322,6 +335,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::electric::fire(fight, k, ab)
         || crate::brain::trumpet::fire(fight, k, ab)
         || crate::brain::flugel::fire(fight, k, ab)
+        || crate::brain::marimba::fire(fight, k, ab)
     {
         return;
     }
