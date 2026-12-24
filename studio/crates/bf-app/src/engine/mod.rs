@@ -808,7 +808,7 @@ pub(crate) mod tests {
         // TARGET DUMMY, the developers' fighter, has no Bar Fight kit
         let mut d = bar_draft();
         d.fighters[1] = "TARGET DUMMY".to_string();
-        let sentence = "Target dummy has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, \
+        let sentence = "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, \
                         or set the Mode to Boxing.";
         let (engine, root) = test_engine();
         let unused = root.join("unused");

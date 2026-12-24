@@ -333,13 +333,7 @@ impl Worker {
         }
 
         // the search, from where the cache got to
-        let Seeded {
-            fight,
-            key,
-            t_fight,
-            hp_x,
-            game,
-        } = match seeded(&draft, filters) {
+        let Seeded { fight, key, shown } = match seeded(&draft, filters) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
@@ -359,7 +353,7 @@ impl Worker {
                 None => {}
             }
         }
-        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game).len();
+        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, &shown).len();
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);
@@ -405,7 +399,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let fits = rows(&candidates, filters, t_fight, hp_x, game);
+        let fits = rows(&candidates, filters, &shown);
         let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
         Event::Found {
             run: self.run,
@@ -426,7 +420,7 @@ mod tests {
     use bf_sim::Setup;
 
     use super::*;
-    use crate::engine::search::searchable;
+    use crate::engine::search::{Shown, searchable};
     use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;
@@ -524,13 +518,13 @@ mod tests {
             &|_| {},
             &AtomicBool::new(false),
         );
-        let desk = rows(
-            &all.candidates,
-            &FilterSpec::default(),
-            ff.grid().t_fight,
-            ff.hp_shown(),
-            ff.game,
-        );
+        let shown = Shown {
+            t_fight: ff.grid().t_fight,
+            hp_x: ff.hp_shown(),
+            game: ff.game,
+            fighters: d.fighters.clone(),
+        };
+        let desk = rows(&all.candidates, &FilterSpec::default(), &shown);
         let seeds = |rows: &[crate::model::story::StoryView]| rows.iter().map(|r| r.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&fits), seeds(&desk[..fits.len()]));
         assert!(fits.windows(2).all(|w| w[0].score >= w[1].score));

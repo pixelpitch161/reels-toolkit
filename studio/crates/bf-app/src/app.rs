@@ -39,6 +39,12 @@ pub const NO_FOLDER: &str =
 pub const LOG_CAP: usize = 10_000;
 /// How many of the newest actions `log` keeps when it reaches `LOG_CAP`.
 pub const LOG_KEEP: usize = 5_000;
+/// How a wall picture is drawn: pixel for pixel as large as it is, and smoothed where a narrow window makes it smaller,
+/// so no letter in it loses a column.
+const WALL_LOOK: TextureOptions = TextureOptions {
+    minification: egui::TextureFilter::Linear,
+    ..TextureOptions::NEAREST
+};
 
 /// What the app starts with, made in the creator passed to `eframe::run_native` (where the window's context
 /// exists, so the engine's waker can wake it).
@@ -539,10 +545,10 @@ impl BfApp {
         }
         let image = egui::ColorImage::from_rgb([w, h], &frame.rgb);
         match &mut self.wall_textures[slot] {
-            Some(texture) => texture.set(image, TextureOptions::NEAREST),
+            Some(texture) => texture.set(image, WALL_LOOK),
             None => {
                 let name = format!("wall {slot}");
-                self.wall_textures[slot] = Some(self.ctx.load_texture(name, image, TextureOptions::NEAREST));
+                self.wall_textures[slot] = Some(self.ctx.load_texture(name, image, WALL_LOOK));
             }
         }
     }

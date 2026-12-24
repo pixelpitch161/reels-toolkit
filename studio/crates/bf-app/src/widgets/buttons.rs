@@ -118,6 +118,12 @@ pub(crate) fn exact_painter(ui: &Ui) -> Painter {
     Painter::new(ui.ctx().clone(), ui.layer_id(), ui.clip_rect())
 }
 
+/// The width a button showing `label` takes.
+pub fn width(ui: &Ui, label: &str) -> f32 {
+    let w = ui.painter().layout_no_wrap(label.to_owned(), body(), TEXT).size().x;
+    (w + 20.0).ceil()
+}
+
 /// `label` laid out on one line in the body font and `colour`, at most `max_w` wide (ending in an ellipsis when it
 /// does not fit), its left edge `left` points into `rect` (or centred, when `left` is `None`) and in the middle of
 /// its height, on whole pixels, never painted outside `rect`.

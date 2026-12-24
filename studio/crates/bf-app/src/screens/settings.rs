@@ -60,11 +60,11 @@ pub const FRAME_RATE_NOTE: &str = "30 fps is the series' own rate. 60 fps moves 
 /// What "Rematch intro" does.
 pub const REMATCH_NOTE: &str = "A fight of a pairing that already has an uploaded fight (either side, in Episodes) \
                                 shows REMATCH along the intro card's divider instead of VS. A change applies to the \
-                                next video that starts.";
+                                next video that starts. Boxing only.";
 /// The "Intro card" switches' words, and what the row says under them.
 pub const INTRO_SWITCHES: [&str; 3] = ["Both names first", "WHO WINS?", "Records"];
 pub const INTRO_NOTE: &str = "Both names land before VS, WHO WINS? shows in the countdown, and the records count the \
-                              fights ticked as uploaded. Only fights started in the app have this opening.";
+                              fights ticked as uploaded. Only fights started in the app have this opening. Boxing only.";
 /// The gap between two "Intro card" switches side by side.
 const INTRO_GAP: f32 = 20.0;
 /// The "Rematch intro" switch's words.
