@@ -26,3 +26,4 @@ mountain king in small steps; BASSOON:a,a,a,a,-,-,low>1,1 | TUBA:a,a,a,a,a,>4,2,
 mountain king in the back row; BASSOON:a,a,a,a,-,-,low>1,3 | TUBA:a,a,a,a,a,a,-; plain 1,3 | 2,2; 13: 3..8.5 /0.25
 mountain king over the pit; BASSOON:a,a,a,a,-,-,low | TUBA:a,a,a,a,a,a,-; pit; 13: -1..7.5 /0.5
 mountain king treads on others; BASSOON:a,a,a,a,-,-,low + FLUTE:- | TUBA:a,a,a,a,a,>3,2,>5,1 + HARP:-,-,-,-,-,>4,2; plain 1,3 0,1 | 2,2 3,3; 25: 3.75..9.5 /0.25
+mountain king from far away; BASSOON:a,a,a,a,-,-,low,- | TUBA:a,a,a,a,>1,8,>2,9,>1,9,>0,9; field; 13: 8.25..11.125 /0.125
