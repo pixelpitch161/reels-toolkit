@@ -4,7 +4,7 @@ use bf_barfight::kit::Level;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play};
 
-use super::fx::Fx;
+use super::fx::{Fx, Pose};
 use super::hit::{self, Hit};
 use super::scene::{self, Strike, Worn};
 use super::{Eye, LAST, signs};
@@ -140,6 +140,10 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
     }
 }
 
+/// A turn whose show draws what it left on balls: which it is, the level it was fired at, what draws it, and how many
+/// things were in the air once its act was drawn.
+type Leaves = (usize, Option<Level>, fn(&mut Fx, &Worn), usize);
+
 /// Whether the show of the turn `k` of the frame `d`'s match draws what the turn leaves on balls itself.
 pub(super) fn wears(d: &Draw, k: usize) -> bool {
     show_of(d.pic.art.shows, d.m(), k).is_some_and(|(show, level)| show.wears.is_some() && show.act(level).drawn())
@@ -166,6 +170,8 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
     let eye = Eye { rp: u * d.z(), ox, oy };
     let mut fx = Fx::new(eye, (lamp.0 / u, lamp.1 / u));
     let beat = d.bar() / 4.0;
+    // the turns whose show draws what they left on balls, each with how much was in the air once its act was drawn
+    let mut leaves = Vec::new();
     for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_aim <= d.p) {
         let Some((show, level)) = show_of(shows, m, k) else {
             continue;
@@ -246,13 +252,44 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
         }
         if let Some(wears) = show.wears.filter(|_| act.drawn()) {
-            for (w, t0) in scene::worn(d, now, k, level, u) {
-                fx.out.worn.push((w.ball, t0));
-                wears(&mut fx, &w);
-            }
+            leaves.push((k, level, wears, fx.out.air.len()));
         }
     }
+    wear(&mut fx, d, now, u, &leaves);
     fx.done(u)
+}
+
+/// A ball that an act draws smaller than this share of its size is gone from the page for as long: what it wears goes
+/// with it.
+const GONE: f64 = 0.2;
+
+/// What the turns `leaves` left on balls (each: which turn, the level it was fired at, what draws it, and how much was in
+/// the air once its act was drawn), drawn into `fx` once every act has said where its balls are: it goes with a ball that
+/// is carried off, and is not there while the ball is swallowed. In the air it lies over its own turn's act and under
+/// those of the turns after it.
+fn wear(fx: &mut Fx, d: &Draw, now: f64, u: f64, leaves: &[Leaves]) {
+    if leaves.is_empty() {
+        return;
+    }
+    let poses: Vec<Option<Pose>> = (0..d.m().balls.len()).map(|ball| fx.out.pose(ball)).collect();
+    let mut acts = std::mem::take(&mut fx.out.air).into_iter();
+    let (mut air, mut taken) = (Vec::new(), 0);
+    for &(k, level, wears, upto) in leaves {
+        air.extend(acts.by_ref().take(upto - taken));
+        taken = upto;
+        (fx.solid, fx.turn) = (1.0, k);
+        for (mut w, t0) in scene::worn(d, now, k, level, u) {
+            fx.out.worn.push((w.ball, t0));
+            let pose = poses[w.ball].unwrap_or(Pose::REST);
+            if pose.size >= GONE {
+                w.at = (w.at.0 + pose.off.0, w.at.1 + pose.off.1);
+                wears(fx, &w);
+            }
+        }
+        air.append(&mut fx.out.air);
+    }
+    air.extend(acts);
+    fx.out.air = air;
 }
 
 #[cfg(test)]
