@@ -2013,15 +2013,22 @@ fn cup(fx: &mut Fx, at: P3, open: f64, behind: bool) {
         return;
     }
     let mut t = Tool::new(Place::facing(at, 0.0).scaled(open, open));
-    // (a petal's lip is its inner edge: round, and bent in over the ball)
+    // (a petal's lip is its inner edge: round, and bent in over the ball; its corners run out thin)
     let lip = |a: f64, half: f64, inner: f64, outer: f64| -> Vec<P> {
         const N: i32 = 8;
-        let side = |r: f64, bend: f64, i: i32| {
+        let side = |near: bool, i: i32| {
             let v = f64::from(i) / f64::from(N);
-            polar((0.0, 0.0), a + half * v, r * (1.0 + bend * v * v * v.abs()))
+            let bent = 0.2 * v * v * v.abs();
+            let far = outer * (1.0 - bent);
+            let r = if near {
+                (inner * (1.0 + bent)).min(far - 0.03)
+            } else {
+                far
+            };
+            polar((0.0, 0.0), a + half * v, r)
         };
-        let mut line: Vec<P> = (-N..=N).map(|i| side(inner, 0.2, i)).collect();
-        line.extend((-N..=N).rev().map(|i| side(outer, -0.2, i)));
+        let mut line: Vec<P> = (-N..=N).map(|i| side(true, i)).collect();
+        line.extend((-N..=N).rev().map(|i| side(false, i)));
         line
     };
     let all: &[(f64, f64, usize)] = if behind {
@@ -2166,7 +2173,7 @@ fn the_rose(fx: &mut Fx, s: &Strike) {
     let swallowed = shut > 0.75 && s.b < 2.95;
     rose(
         fx,
-        up(at, if swallowed || s.b < -0.16 { MID + 1.2 } else { LOW }),
+        up(at, if swallowed { MID + 1.2 } else { LOW }),
         open,
         breath * (1.0 - gone) * (1.0 + 0.12 * bump(s.on(2.85, 3.1))),
         dir * 0.1 * (1.0 - blooms.min(1.0)) + dir * 2.6 * gone,
@@ -2187,12 +2194,7 @@ fn the_rose(fx: &mut Fx, s: &Strike) {
         }
     }
     if !swallowed {
-        cup(
-            fx,
-            up(at, if s.b < -0.16 { MID + 1.2 } else { LOW }),
-            eo(s.on(OPENS, 0.0)) * (1.0 - shut),
-            true,
-        );
+        cup(fx, up(at, LOW), eo(s.on(OPENS, 0.0)) * (1.0 - shut), true);
     }
     let there = stands(s, at);
     if there {
@@ -2206,6 +2208,11 @@ fn the_rose(fx: &mut Fx, s: &Strike) {
             roll: 0.13 * sin(PI * s.b) * s.on(0.5, 1.0) * (1.0 - shut) + dir * TAU * eio(spat),
             flat: 0.16 * fade(s.now, 0.5) - 0.34 * fade(thud, 0.3) + 0.14 * bump(spat),
         };
+        // (it comes up out of the heart as that opens)
+        if let Some(i) = ball_at(s, at).filter(|_| s.b < -0.05) {
+            let size = lerp(0.45, 1.0, eo(s.on(OPENS, -0.05)));
+            fx.pose(i, Pose { size, ..Pose::REST });
+        }
         if k > 0.05 {
             who.wear(fx, s, at, lerp(0.8, 1.0, glad) * (1.0 - ei(s.on(3.7, 4.0))));
         }
