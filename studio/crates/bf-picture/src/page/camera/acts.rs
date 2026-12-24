@@ -30,7 +30,7 @@ pub(super) struct Act {
 }
 
 /// The attacks that want something.
-pub(super) const ACTS: [Act; 5] = [
+pub(super) const ACTS: [Act; 6] = [
     // Hammer throw: the chain winds its own thrower up, who stands there dizzy and bursts out of it
     act("BASS TRUMPET", None, Wants::Shooter((0.0, 0.0), 1.7), 2.0, 3.0),
     // CATHEDRAL: a little ghost rings the bell to one side of the shooter's window, on beats 1, 2 and 3
@@ -47,6 +47,8 @@ pub(super) const ACTS: [Act; 5] = [
     act("BASS GUITAR", Some(Low), Wants::Shooter((0.0, 0.6), 2.2), 1.5, 3.0),
     // RHAPSODY: the cat with its chin on the page's edge pulls the yarn tight
     act("CLARINET", Some(Low), Wants::Foot(10.0), 2.0, 3.0),
+    // BIG LAMP: it comes home with the lamp and hugs it, and everybody else sits in the dark
+    act("FLUGELHORN", Some(Low), Wants::Shooter((0.0, 0.0), 3.4), 2.0, 3.6),
 ];
 
 /// A row of the table.
