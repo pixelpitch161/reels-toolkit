@@ -557,7 +557,7 @@ fn flown(e: &Take, t: f64) -> f64 {
 
 /// A move's `name` in the letters the pixel font has.
 pub(super) fn capitals(name: &str) -> String {
-    name.to_uppercase().replace('\u{2019}', "'")
+    name.to_uppercase().replace('\u{2019}', "'").replace('É', "E")
 }
 
 /// Where a special's `name` stands on the wall seen through `view`.
