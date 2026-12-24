@@ -29,7 +29,7 @@ use super::{clamp, contralto, unit, voice};
 use crate::ball::Slot;
 use crate::fight::{Fight, radius, rewinding, stunned};
 use crate::geom::{self, V2};
-use crate::kinds::{drill, grapple, tiptoe, walk};
+use crate::kinds::{drill, grapple, scratch_floor, tiptoe, walk};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod board;
@@ -63,8 +63,10 @@ const TEMPER: f64 = 0.3;
 /// Of what a single hit has over so many hit points, only this much counts.
 const SOFT: f64 = 4.0;
 const DENTED: f64 = 0.2;
-/// How much of a knock reaches it, coiled round its own ball; its weight in a bump.
+/// How much of a knock reaches it, coiled round its own ball; how much of a jerk of the floor under it (the TURNTABLES
+/// only ever hurt who slides into the ropes); its weight in a bump.
 const POISE: f64 = 0.5;
+const SLIDES: f64 = 1.5;
 const MASS: f64 = 1.3;
 /// Its keys: at the start, all there are, and how many it takes to grow out of its skin and to crack twice in a bar.
 const FEWEST: i64 = 4;
@@ -714,11 +716,12 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     watch(f, k, dt);
     let (t, was, guard) = (f.t, f.brain.ophi[k].boost, guard(f, k));
+    let poise = if scratch_floor::is(f, 1 - k) { SLIDES } else { POISE };
     let b = &mut f.balls[k];
     b.resting = true;
     b.guard = guard;
     if b.boost > was + 0.05 {
-        b.boost = was.max(b.boost * POISE);
+        b.boost = was.max(b.boost * poise);
     }
     let boost = b.boost;
     let waiting = due(f, k);

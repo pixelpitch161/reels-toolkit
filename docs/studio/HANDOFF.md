@@ -1827,8 +1827,12 @@ was, byte for byte.
 - **It never speaks**, and nothing is written but the banners.
 - **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, two doubles, K.O. by BAD HAIR DAY) and `ophicleide_snake_lost.toml` (v VIOLIN:
   misses, the statue, and it plays dead once too often).
-- **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 60%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
-  CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; ten never do.
+- **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 59%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
+  CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; nine never do. Auto-balance evens the ten hardest pairs: CLARINET 52% (0.65 and
+  0.38), FLUTE 49%, VIOLIN 52%, CONTRABASS 46%, VIOLA 51%, PIANO 54%, TENOR SAX 52%, MELLOPHONE 54%, TURNTABLES 52% (0.83 and 1.52); the EUPHONIUM stays at
+  34% the first time (0.56 and 0.47) and is even when it is balanced again from there (55%, 0.59 and 0.45).
+- **The TURNTABLES** (form 1) only hurt who slides into the ropes when the floor jerks, and this snake is heavy: it won 99% whatever the handicap. So a jerk
+  of the floor moves it in full and half as much again (`SLIDES`, instead of `POISE`).
 - **Arenas.** `ballfight arenas` on two fights: no moment fails in any of the 17.
 
 ## The arenas (Dec 9)
