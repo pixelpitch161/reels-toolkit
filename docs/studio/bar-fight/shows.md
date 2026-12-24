@@ -118,10 +118,10 @@ target", there is no idea yet. The eight that are drawn:
 
 | Attack | What the rules say | What happens |
 |---|---|---|
-| TRUMPET, Valve combo | three quick blasts, an eighth apart | Its three valves are the barrels of a gun. It cocks them and fires its own pistons. |
-| FANFARE | a big ring where it lands | It rolls out the red carpet. Where that ends, eight heralds blow at whoever stands there. |
-| DOUBLE TONGUE | two blasts, on one and two | "Ta-ka": it sticks out a tongue as long as the page and slaps twice. |
-| HIGH C | a beam across the page | It climbs onto its ledger lines, becomes the note itself and burns a trench through the paper. |
+| TRUMPET, Red carpet | a plain hit, on the one and on 1.5 | It is a herald. A carpet roll as heavy as a steamroller goes right over the enemy; then the rug is pulled from under it, and a glove pins a medal on what is left. |
+| KNIGHTY KNIGHT | the target loses its next turn | It knights the enemy: ting, one shoulder, ting, the other, and for the third the sword is too heavy. It sleeps in its new helmet. |
+| GUARD OF HONOR | three shots, the last one late | Guards that are all bearskin hat bat the enemy down the carpet and back. It breathes out, and the big glove comes. |
+| IF THE CROWN FITS | a crash that hits its target four times | A crown four times too big drops round the enemy, and two giant gloves hammer it smaller until it fits. |
 | TUBA, The bell | a blast round the target | Three gulps of air and it blows its own bell off, which tolls on whom it hits. |
 | OOMPAH | two shots | In a felt hat it throws a full stein (oom) and a pretzel (pah). |
 | BRASS WALL | a dome over every ball of its side | A bank vault locks round each of them, wedge by wedge, and spins its wheel. |
