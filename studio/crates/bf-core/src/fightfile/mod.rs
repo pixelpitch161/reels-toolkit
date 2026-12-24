@@ -84,7 +84,14 @@ pub const VENUES: [&str; 13] = [
 ];
 
 /// The Main Event's moods (`purple` the default); the other arenas have none.
-pub const VENUE_MOODS: [&str; 5] = ["purple", "red_hot", "ice_blue", "black_gold", "classic_boxing"];
+pub const VENUE_MOODS: [&str; 6] = [
+    "purple",
+    "red_hot",
+    "ice_blue",
+    "black_gold",
+    "classic_boxing",
+    "winter_gala",
+];
 
 /// The newest edition of the fight rework's ground rules (`rework` in the pair rules): what a fight made today is
 /// fought under. An edition is frozen once it has shipped, so that every fight made under it replays as it was; what

@@ -395,6 +395,14 @@ impl Form2 {
         let shut = kit::lerp(far, 0.52, u * u);
         let age = (b - card::SPRING).max(0.0);
         let half = shut + (1.02 - shut) * ss(0.0, 0.3, age);
-        fold::half_card(img, self.k == 1, 330.0 * half);
+        let above = self.k == 1;
+        // (the Main Event's card is cut along another line, and its balls stand elsewhere)
+        let mid = match (p.is_main_event(), above) {
+            (true, true) => 225.0,
+            (true, false) => 190.0,
+            (false, true) => 250.0,
+            (false, false) => 175.0,
+        };
+        fold::half_card(img, above, 330.0 * half, p.card_divider(), mid);
     }
 }

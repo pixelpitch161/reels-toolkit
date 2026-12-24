@@ -174,13 +174,13 @@ impl Fold {
 }
 
 /// Folds one half of a VS card, the one above its divider (`above`) or below it: pleats across the divider's way, two
-/// boards that push them together along it. `half` is how far each is from the middle of that half, in pixels.
-pub(super) fn half_card(img: &mut Img<u8>, above: bool, half: f64) {
-    use bf_picture::title::layout::{DA, dd, normal};
-    let (d, n) = (dd(), normal());
-    // the middle of the half (its big ball and its name are on both sides of it), and how much of the picture is on
-    // each side
-    let (mid, all) = if above { (250.0, 330.0) } else { (175.0, 330.0) };
+/// boards that push them together along it. `half` is how far each is from the middle of that half, in pixels. The divider:
+/// its left end `da` and its direction `d`; `mid`: how far along it the middle of the half is (its big ball and its name are
+/// on both sides of it).
+pub(super) fn half_card(img: &mut Img<u8>, above: bool, half: f64, (da, d): ([f64; 2], [f64; 2]), mid: f64) {
+    let n = [d[1], -d[0]];
+    // how much of the picture is on each side
+    let all = 330.0;
     if half >= all {
         return;
     }
@@ -201,14 +201,14 @@ pub(super) fn half_card(img: &mut Img<u8>, above: bool, half: f64) {
         (if v < 0.0 { back } else { most - back }) as usize
     };
     let read = |s: f64, m: f64| -> V3 {
-        let (x, y) = (DA[0] + s * d[0] + m * n[0], DA[1] + s * d[1] + m * n[1]);
+        let (x, y) = (da[0] + s * d[0] + m * n[0], da[1] + s * d[1] + m * n[1]);
         let i = (turn(y, H) * W + turn(x, W)) * c;
         [0, 1, 2].map(|j| f64::from(src[i + j]))
     };
     let sgn = if above { 1.0 } else { -1.0 };
     for y in 0..H {
         for x in 0..W {
-            let q = (x as f64 + 0.5 - DA[0], y as f64 + 0.5 - DA[1]);
+            let q = (x as f64 + 0.5 - da[0], y as f64 + 0.5 - da[1]);
             let m = q.0 * n[0] + q.1 * n[1];
             if m * sgn < 2.0 {
                 continue;
@@ -392,11 +392,11 @@ mod tests {
     /// The VS card's fold touches the enemy's half alone.
     #[test]
     fn the_card_is_folded_on_one_side_of_its_divider() {
-        use bf_picture::title::layout::{DA, normal};
+        use bf_picture::title::layout::{DA, dd, normal};
         let grey = Img::<u8>::filled(W, H, &[90, 90, 90]);
         for above in [true, false] {
             let mut img = grey.clone();
-            half_card(&mut img, above, 150.0);
+            half_card(&mut img, above, 150.0, (DA, dd()), if above { 250.0 } else { 175.0 });
             let mut changed = 0;
             for y in 0..H {
                 for x in 0..W {
@@ -411,7 +411,7 @@ mod tests {
             }
             assert!(changed > W * H / 4);
             let mut open = grey.clone();
-            half_card(&mut open, above, 330.0);
+            half_card(&mut open, above, 330.0, (DA, dd()), 250.0);
             assert!(open.data == grey.data);
         }
     }

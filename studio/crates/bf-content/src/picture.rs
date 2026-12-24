@@ -19,9 +19,11 @@ use bf_core::show::Show;
 use bf_picture::Rgb8;
 use bf_picture::config::{H, W};
 use bf_picture::look::Look;
-use bf_picture::ring::{Picture, PictureError};
+use bf_picture::ring::venue::Kind;
+use bf_picture::ring::{Picture, PictureError, main_event_cover};
 use bf_picture::sprite::Mesh;
 use bf_picture::title::layout::Layout;
+use bf_picture::title::walk::big_balls;
 use bf_picture::title::{CardLook, TitleCard};
 
 use crate::error::ContentError;
@@ -174,6 +176,9 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
     let drawn = catch_unwind(AssertUnwindSafe(|| {
         // the fight file's title opt-ins (two-line names, moved balls, a middle word), as the picture's card has
         let layout = Layout::new(&show.names[0], &show.names[1], &ff.picture)?;
+        // the Main Event has a card of its own, with bigger balls
+        let main = Kind::from_word(&ff.picture.venue) == Some(Kind::Main);
+        let layout = if main { big_balls(layout) } else { layout };
         let card = TitleCard::with_layout(
             &show,
             cfg.map(|c| c.color.map(f64::from)),
@@ -196,6 +201,11 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
             }
             None => card,
         };
+        if main {
+            let col = cfg.map(|c| c.color.map(f64::from));
+            let names = [show.names[0].clone(), show.names[1].clone()];
+            return Ok(main_event_cover(&ff.picture.venue_mood, card, &names, col));
+        }
         // a fight with the bold effects has the bold card (no ring under a preview: no landing)
         let card = if ff.bold() {
             card.into_bold(ff.picture.shard_seed, None)
@@ -254,6 +264,101 @@ mod tests {
         let card = pic.card();
         card.draw(&mut want, card.cover_frame() as f64 / 30.0);
         assert_eq!(title_preview(&ff).expect("the preview").data, want.data);
+    }
+
+    #[test]
+    fn a_main_event_fights_preview_is_its_cover_frame() {
+        // with a requester's card, and as it is without one; in two moods
+        let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the episode");
+        ff.picture.venue = "main_event".into();
+        let rec =
+            Arc::new(Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392"));
+        let mut seen = Vec::new();
+        for (mood, asked) in [("purple", false), ("ice_blue", true)] {
+            ff.picture.venue_mood = mood.into();
+            if asked {
+                ff.picture.opening = Some(bf_core::fightfile::Opening {
+                    together: true,
+                    question: true,
+                    requested_by: vec!["maya.plays".into()],
+                    comment: "flute wins".into(),
+                    ..Default::default()
+                });
+            }
+            let pic = build_picture(rec.clone(), &ff).expect("the picture");
+            let want = pic.frame(pic.card().cover_frame());
+            let have = title_preview(&ff).expect("the preview");
+            assert_eq!(have.data, want.data, "{mood}");
+            seen.push(have.data);
+        }
+        assert_ne!(seen[0], seen[1]);
+    }
+
+    /// A fight in the Main Event: a trombone, whose moustache is painted on the other ball on the card.
+    fn main_event() -> (Arc<Recording>, FightFile) {
+        let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the episode");
+        ff.picture.venue = "main_event".into();
+        ff.picture.effects = "bold".into();
+        let rec = Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392");
+        (Arc::new(rec), ff)
+    }
+
+    #[test]
+    fn the_main_events_last_frame_leads_to_its_first() {
+        let (rec, ff) = main_event();
+        let pic = build_picture(rec, &ff).expect("the picture");
+        // how many pixels change clearly from one frame to another, but for the left name, which has just slammed in
+        let changed = |a: &Rgb8, b: &Rgb8| {
+            let far = |y: usize, x: usize| (0..3).any(|c| a.px(x, y)[c].abs_diff(b.px(x, y)[c]) > 40);
+            (240..H).map(|y| (0..W).filter(|&x| far(y, x)).count()).sum::<usize>()
+        };
+        let [last, first, next] = [pic.nf() - 1, 0, 1].map(|f| pic.frame(f));
+        let (seam, step) = (changed(&last, &first), changed(&first, &next));
+        assert!(
+            seam < 2 * step + 400,
+            "{seam} pixels change over the seam, {step} between the first two frames"
+        );
+    }
+
+    #[test]
+    fn a_main_event_frame_is_the_same_on_every_thread() {
+        let (rec, ff) = main_event();
+        let pic = build_picture(rec.clone(), &ff).expect("the picture");
+        // another picture of the fight, whose frames are drawn at the same time and in another order
+        let other = build_picture(rec, &ff).expect("the picture again");
+        let at = [40, 300, 1500];
+        std::thread::scope(|s| {
+            let drawn: Vec<_> = at
+                .iter()
+                .rev()
+                .map(|&f| {
+                    (
+                        f,
+                        s.spawn({
+                            let o = &other;
+                            move || o.frame(f)
+                        }),
+                    )
+                })
+                .collect();
+            for (f, d) in drawn {
+                assert!(d.join().expect("a frame").data == pic.frame(f).data, "frame {f}");
+            }
+        });
+    }
+
+    #[test]
+    fn every_name_has_room_on_the_main_events_signs() {
+        for f in roster() {
+            let name = bf_core::roster::shown_name(&f.name);
+            assert!(bf_picture::ring::sign_holds(name, ""), "{name}");
+            for form in 1..=3 {
+                for a in [&f.unlock1, &f.unlock2, &f.low] {
+                    let special = bf_core::roster::shown_move(&f.name, form, &a.name);
+                    assert!(bf_picture::ring::sign_holds(name, special), "{special}");
+                }
+            }
+        }
     }
 
     #[test]

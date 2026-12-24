@@ -294,6 +294,9 @@ impl Look for Spy {
     fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
         self.inner.tip(p, t)
     }
+    fn paints_hall(&self) -> bool {
+        self.inner.paints_hall()
+    }
     fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         self.inner.away(p, t)
     }

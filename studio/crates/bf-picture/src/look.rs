@@ -714,6 +714,12 @@ pub trait Look: Send + Sync {
     /// is red while it records.
     fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
 
+    /// Opt-in: letters of its own name that are lit in a colour of their own on the Main Event's sign, whose letters are not
+    /// the HUD's: from, to, and the colour. What [`Look::hud_name`] draws on every other HUD.
+    fn hud_name_lit(&self, p: &PictureCtx, t: f64) -> Option<(usize, usize, [u8; 3])> {
+        None
+    }
+
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
     fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &crate::bold::BannerAt<'_>) {}
@@ -902,6 +908,19 @@ pub trait Look: Send + Sync {
     /// reworked UKULELE: the ring is a surfboard.
     fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
         None
+    }
+
+    /// (the Main Event) What the look's farthest items (those at the depth `f64::MAX`) paint hangs behind the health signs,
+    /// but for what is within this circle: its middle and its radius, in pixels. `None` (the default): all of it is before
+    /// them. For what hangs there the whole fight long: it would hide the fighters' health.
+    fn before_signs(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<((f64, f64), f64)> {
+        None
+    }
+
+    /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
+    /// behind the Main Event's health signs, not before them.
+    fn paints_hall(&self) -> bool {
+        false
     }
 
     /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`

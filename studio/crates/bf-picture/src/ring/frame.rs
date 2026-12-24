@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{LENS_BLUR, Picture, SHARP};
+use super::{LENS_BLUR, Picture, PictureCtx, SHARP, entrance};
 use crate::camera::V3;
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -265,6 +265,17 @@ fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
 }
 
+impl PictureCtx {
+    /// (opt-in `over_title`) A look at work on the card itself.
+    fn over_title(&self, img: &mut Rgb8, t: f64) {
+        for (k, look) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                look.over_title(self, img, t);
+            }
+        }
+    }
+}
+
 impl Picture {
     /// `render(f)`: the frame, or the buffers after `stop`.
     pub(super) fn render(&self, f: usize, stop: Option<Stage>) -> Rendered {
@@ -283,6 +294,15 @@ impl Picture {
         }
         let mut report = FrameReport::default();
         let t = f as f64 / f64::from(g.fps);
+        if let (None, Some(e), Some(w)) = (stop, &p.entrance, self.card.walk())
+            && w.covers(t)
+        {
+            // the Main Event's card covers the hall: there is nothing else to draw
+            let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
+            e.walk(p, &self.card, &mut out, &mut log, t);
+            p.over_title(&mut out, t);
+            return Rendered::Frame(out, log, report);
+        }
         let cam = p.camera(t);
         let l = p.lights(t, &cam);
         let mut fs = [p.fighter(0, t), p.fighter(1, t)];
@@ -332,19 +352,30 @@ impl Picture {
             }
         }
         // ---------------- ring skirt (front sides only face the camera)
-        p.skirt(&mut fr, &cam, &l);
+        if p.entrance.is_none() {
+            p.skirt(&mut fr, &cam, &l);
+        }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
+        p.signs_behind(&mut fr.pil, t, &fs);
         // ---------------- canvas: per pixel
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         // (an arena) what the fighters' effects do to its floor (`floor_fx`); never in the original arena
         let lights_base = p.venue.as_ref().map(|_| p.lights_base(t, &cam));
         let mut floor_fx = lights_base.as_ref().map(FloorFx::new);
         p.canvas(&fc, &fs, axis, &mut arr, &mut depth, floor_fx.as_mut());
+        // (the Main Event) what the fighters put before its signs, which are drawn on the finished picture
+        let mut near = p.entrance.as_ref().map(|_| entrance::front::Front::new());
         // lines on the canvas
         let before = floor_fx.as_ref().map(|_| arr.clone());
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
-                look.canvas_overlay(p, &fc, &mut arr);
+                if let Some(x) = near.as_mut().filter(|_| !look.paints_hall()) {
+                    x.before(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                    look.canvas_overlay(p, &fc, &mut arr);
+                    x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+                } else {
+                    look.canvas_overlay(p, &fc, &mut arr);
+                }
             }
         }
         if let (Some(x), Some(b)) = (floor_fx.as_mut(), &before) {
@@ -358,6 +389,9 @@ impl Picture {
         p.draw_post(&mut fr, &cam, &l, BACK, t);
         p.draw_rope_side(&mut fr, &cam, &l, t, 2);
         p.draw_rope_side(&mut fr, &cam, &l, t, 3);
+        if let Some(x) = &mut near {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+        }
         // (opt-in) the ring in two halves
         let split = (0..2)
             .filter(|&k| !p.fx_muted[k])
@@ -411,7 +445,15 @@ impl Picture {
                 }
             }
         };
-        paint(&mut fr, &items, &mut drawn);
+        let (far, items) = items.split_at(items.partition_point(|i| i.0 == f64::MAX));
+        paint(&mut fr, far, &mut drawn);
+        if let Some(x) = &mut near {
+            let look = (0..2).filter(|&k| !p.fx_muted[k]);
+            for (at, reach) in look.filter_map(|k| p.looks[k].before_signs(p, &fc)) {
+                x.behind(at, reach, |i| [0, 1, 2].map(|c| f64::from(fr.pil.data[i * 3 + c])));
+            }
+        }
+        paint(&mut fr, items, &mut drawn);
         // ---------------- front ropes + posts
         let front = |fr: &mut Frame| {
             p.draw_rope_side(fr, &cam, &l, t, 0);
@@ -472,6 +514,9 @@ impl Picture {
         }
         // the countdown's spot in the ring
         let cs = cam.wp(&[super::hud::COUNT_AT])[0];
+        if let Some(x) = &mut near {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(arr.data[i * 3 + c])));
+        }
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -593,7 +638,7 @@ impl Picture {
             }
         }
         // the can + truss at the top of frame
-        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 {
+        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 && p.entrance.is_none() {
             let can = |r: f64, col: V3, inten: f64| Glow {
                 x: s0.0,
                 y: s0.1,
@@ -619,9 +664,12 @@ impl Picture {
             *v = crate::np::clip(*v, 0.0, 255.0);
         }
         stage!(Stage::Beam, StagePic::F64(img64), None);
-        let img64 = post::bloom(&img64, 225.0, 0.22, None);
+        let main = p.entrance.is_some();
+        let (from, much) = if main { entrance::BLOOM } else { (225.0, 0.22) };
+        let img64 = post::bloom(&img64, from, much, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
-        let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
+        let (contrast, sat) = if main { entrance::GRADE } else { (0.18, 1.18) };
+        let mut img64 = post::grade(&img64, contrast, sat, 0.0, 1.0);
         if let Some(v) = &p.venue {
             for (i, c) in img64.data.iter_mut().enumerate() {
                 *c *= v.pal.tint[i % 3];
@@ -629,9 +677,11 @@ impl Picture {
         }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
+        // (the Main Event's hall has its own light)
+        let edge = if main { 0.0 } else { 0.45 };
         let (vig, scrim) = (
-            post::vignette(0.45, 0.55, 0.5, 0.47),
-            post::top_scrim(0.45, 100.0, 90.0),
+            post::vignette(edge, 0.55, 0.5, 0.47),
+            post::top_scrim(edge, 100.0, 90.0),
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
             // (what is in the arena's place has its own light: half the hall's darkness at the edges)
@@ -651,6 +701,9 @@ impl Picture {
         // (bold effects, S7) the ring dims round a low-HP move's fighter, under every crisp mark
         if p.bold {
             p.bold_spotlight(&mut img, t, &drawn);
+        }
+        if let Some(x) = &mut near {
+            x.before(|i| img.at(i));
         }
         // crisp status overlays (after the grade)
         for (k, look) in p.looks.iter().enumerate() {
@@ -675,22 +728,31 @@ impl Picture {
             // (bold hit effects) the hits' numbers, over every mark
             p.bold_hits_over(&mut img, &cam, t);
         }
+        if let Some(x) = &mut near {
+            x.after(|i| img.at(i));
+        }
         stage!(Stage::PostFx, StagePic::from(&img), None);
         let mut out = img.to_bytes();
         drop(img);
         let mut log = DrawLog::new();
+        if let Some(x) = &mut near {
+            x.before(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // the looks' overlays on the bytes (opt-in `after_post`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
                 look.after_post(p, &mut out, &mut log, &fc, &drawn);
             }
         }
+        if let Some(x) = &mut near {
+            x.after(|i| [0, 1, 2].map(|c| f64::from(out.data[i * 3 + c])));
+        }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
         p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
-        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed, near.as_ref());
         // the looks' overlays over all of that (opt-in `over_ui`)
         for (k, look) in p.looks.iter().enumerate() {
             if !p.fx_muted[k] {
@@ -699,13 +761,11 @@ impl Picture {
         }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
-        self.card.draw_logged(&mut out, &mut log, t);
-        // (opt-in `over_title`) a look at work on the card itself
-        for (k, look) in p.looks.iter().enumerate() {
-            if !p.fx_muted[k] {
-                look.over_title(p, &mut out, t);
-            }
+        match &p.entrance {
+            Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
+            None => self.card.draw_logged(&mut out, &mut log, t),
         }
+        p.over_title(&mut out, t);
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
     }

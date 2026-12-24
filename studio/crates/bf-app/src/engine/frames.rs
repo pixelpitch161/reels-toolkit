@@ -4,7 +4,7 @@
 //! focus widened as the render does) and draws the frames at the three times the state worked out
 //! (`story::card_times`), each scaled to 120 x 214. `ArenaPreviews` fights one seed (if it has no K.O., the first of
 //! seeds 1 to 20 that has one; a fight is the same in every arena) and draws its frame at 20 s in every arena of
-//! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 17 pictures of 180 x 320,
+//! [`VENUES`], the Main Event in the draft's mood, and in the Main Event's other moods: 18 pictures of 180 x 320,
 //! each sent as soon as it is drawn.
 //!
 //! **One lane.** Both run on one thread at a time, the newest request first. A request for an older generation than

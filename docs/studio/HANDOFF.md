@@ -1921,14 +1921,47 @@ Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (desi
 `2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
 (`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
 `picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
-classic_boxing). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+classic_boxing, winter_gala). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
 purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
 `bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
-`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer), `venue_main.rs` (the Main Event's
-board text, cold sparks, streamers); hooks in `ring/{mod,arena,canvas,state,frame}.rs` run only when the file
-names an arena. The Main Event never shows the app's name: its LED boards scroll the two fighters' names. The
-Match-up strip grew a row, so the matchup snapshots (`matchup_*`, `real_matchup_1440x900`) need updating at the
-next run of the app's screen tests on the PC.
+`venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer); hooks in
+`ring/{mod,arena,canvas,state,frame}.rs` run only when the file names an arena. The Main Event has a hall and a show of
+its own since Dec 23 (next section).
+
+## The Main Event: "The entrance" (Dec 23)
+
+Aedan's pick ME5 of six refinements of the old Main Event (design `2026-12-23-main-event-entrance-design.md`, plan
+`...-plan.md`; idea page https://claude.ai/artifact/FtnMZv18JJogi1ARi9L2Rf). Half the hall belongs to each fighter: an
+entrance with a ramp, banners, ring sides and a crowd in the fighter's colours and **the cloth of its own card pattern**.
+Six moods, each with its own sign frames, canvas print, clothes, fountains and lamps. Old fights in the Main Event get
+the new look too. The original arena and the other eleven venues are untouched, byte for byte.
+
+- **Code:** `bf-picture/src/ring/entrance/`. `mood.rs` (every colour and choice of a mood), `cloth.rs` (cloth cut from the
+  card's panels), `hall.rs` (the still hall, the crowd, the boards of those who asked), `gates.rs` (entrances and sign frames),
+  `people.rs` + `people/` (the crowd's pictures, baked by `studio/tools/entrance_people/bake.py`), `signs.rs` (the health
+  signs and the specials' cloths), `front.rs` (what stands before the signs), `show.rs` (fountains, weather, confetti,
+  the great cloths), `words.rs` (count, FIGHT!, K.O.), `walk.rs` (the card, the walk in, the way back), `under.rs`
+  (comment, WHO WINS?, CALLED IT). `Entrance` in `mod.rs` holds it all; `PictureCtx::entrance` is `None` elsewhere.
+- **The card** is the Main Event's own (no shatter): it folds up into the two entrances and the balls roll down the ramps
+  into the ring. `title/` still lays it out (names, balls, plates, opening) and the looks' `title_*` hooks all work in it;
+  `ball_picture` draws a ball with all it wears and with its stickers. `ring::main_event_cover` is the desk's preview.
+- **Health** is on two signs over the entrances (y 96 to 164), drawn on the finished picture so no dimming reaches them.
+  They hang at the back of the hall: what a fighter or an effect puts there passes **before** them. `front.rs` notes
+  which pixels the looks' hooks have painted (it compares the picture before and after them, and knows a dimmed, tinted or
+  grey hall from a thing), and lays these back over the signs. A look whose `canvas_overlay` paints the *hall* (the Bass
+  Flute's umbrellas over the crowd) says so with `Look::paints_hall`. Damage numbers keep below the signs (`NUMBER_ROOM`).
+- **The halves' light** follows the health on screen only (`Now::power`), never the result; no half is under .5.
+- **The card's cut** runs along another line than the classic divider: a look that works on the card itself (`Look::over_title`,
+  the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
+  thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- **What hangs before the signs the whole fight long hides the health.** Such a thing goes behind them
+  (`Look::before_signs`, the Contrabass Clarinet's fog bank) or between them (x 164 to 196, the Contrabassoon's chain).
+- **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
+- Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
+  on every thread, the names' room on the signs, the desk's preview).
+- **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
+  now, `matchup` and `shell` above all): look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 

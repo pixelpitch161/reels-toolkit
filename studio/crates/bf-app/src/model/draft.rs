@@ -192,7 +192,14 @@ pub const VENUE_NAMES: [&str; 13] = [
 ];
 
 /// The Main Event's moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
-pub const MOOD_NAMES: [&str; 5] = ["Purple", "Red hot", "Ice blue", "Black and gold", "Classic boxing"];
+pub const MOOD_NAMES: [&str; 6] = [
+    "Purple",
+    "Red hot",
+    "Ice blue",
+    "Black and gold",
+    "Classic boxing",
+    "Winter gala",
+];
 
 /// An arena's shown name ("Main Event"); the word itself for one this version does not know.
 pub fn venue_name(word: &str) -> String {
