@@ -2014,8 +2014,10 @@ fn rosette(fx: &mut Fx, s: &Strike) {
 
 /// How long the birch trunk is, and how thick (half).
 const TRUNK: (f64, f64) = (6.6, 0.54);
-/// How far from its middle one sits on it, and how far it leans, one end down, the other up.
+/// How far from its middle one sits on it, how far on the other side the stone falls (nearer, or the frame would cut it in
+/// two), and how far it leans, one end down, the other up.
 const SEAT: f64 = 2.7;
+const LOAD: f64 = 1.8;
 const LEANS: f64 = 0.27;
 const BIRCH: Col = hex(0xf6efe2);
 const BARK: Col = hex(0x3a2f33);
@@ -2190,7 +2192,7 @@ fn seesaw(s: &Strike, shot: &Shot) -> (Seesaw, P) {
             side,
             stone: (mid.0, mid.1 + TRUNK.1 + 0.85),
             mid,
-            near: (mid.0 - SEAT * side, mid.1 + SEAT * sin(LEANS) + 0.5),
+            near: (mid.0 - LOAD * side, mid.1 + SEAT * sin(LEANS) + 0.5),
         },
         ball,
     )
@@ -2283,7 +2285,7 @@ fn caber(fx: &mut Fx, s: &Strike) {
         if drops > 0.0 {
             // (and is thrown home by it, when the enemy comes down)
             let flung = if bare { 0.0 } else { s.on(down, down + 0.9) };
-            let p = w.top(-SEAT, tips);
+            let p = w.top(-LOAD, tips);
             let p = (
                 p.0 - w.side * 9.0 * flung,
                 p.1 - 8.5 * (1.0 - ei(drops)) - 4.0 * bump(flung) + 3.0 * flung,
