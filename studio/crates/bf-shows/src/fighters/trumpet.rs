@@ -1554,7 +1554,7 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
         },
     );
     // it gets dark, for something is over them; its shadow looks here, looks there, and there it is
-    let night = eio(s.on(LOOKS - 0.4, LOOKS + 0.2)) * (1.0 - s.on(-0.05, 0.1));
+    let night = eio(s.on(LOOKS - 0.4, LOOKS + 0.2)) * (1.0 - eio(s.on(0.0, 0.8)));
     if night > 0.01 {
         fx.dim(0.42 * night);
     }
