@@ -382,7 +382,7 @@ pub(super) fn mask(s: &str, set: Set) -> Img<u8> {
                     })
                     .collect();
                 cross.sort_by(f64::total_cmp);
-                for pair in cross.chunks_exact(2) {
+                for pair in cross.as_chunks::<2>().0 {
                     let at = |a: f64| ((x0 + a * k * set.sx + lean) * FINE as f64).round().max(0.0) as usize;
                     let (from, to) = (at(pair[0]).min(row.len()), at(pair[1]).min(row.len()));
                     row[from..to].fill(*on);

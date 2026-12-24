@@ -239,7 +239,7 @@ impl Boards {
             say(kit, &mut o, &self.v, MID - 19, white);
             say(kit, &mut o, &self.s, MID + 20, white);
             // arrows that run towards the ring's corners
-            for k in 0..2 {
+            for (k, lit) in lit.iter().enumerate() {
                 let (sg, e) = if k == 0 {
                     (-1, ends[0].0 - 7)
                 } else {
@@ -248,7 +248,7 @@ impl Boards {
                 for i in 0..9 {
                     let p = e + sg * i * 9;
                     let bright = (now.t / now.beat * 2.0 - f64::from(i)).rem_euclid(4.0) < 1.0;
-                    let c = mul(lit[k], if bright { 1.0 } else { 0.30 });
+                    let c = mul(*lit, if bright { 1.0 } else { 0.30 });
                     for r in 0..9 {
                         let q = p + sg * (4 - i32::abs(r - 4));
                         for x in q.min(q + sg * 3)..q.max(q + sg * 3) {

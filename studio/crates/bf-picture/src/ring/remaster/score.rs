@@ -577,7 +577,7 @@ fn golden(kit: &Kit, base: &Img<u8>, k: usize) -> Layer {
     let mut o = sprite(W, H);
     for y in Y0..=Y1 {
         for x in if k == 0 { X0..180 } else { 180..X1 + 1 } {
-            let edge = y < Y0 + 5 || y > Y1 - 5 || x < X0 + 5 || x > X1 - 5;
+            let edge = !(Y0 + 5..=Y1 - 5).contains(&y) || !(X0 + 5..=X1 - 5).contains(&x);
             let p = base.px(x as usize, y as usize);
             let c = match &p[..3] {
                 c if p[3] == 0 || !edge || c == kit.look.led => continue,

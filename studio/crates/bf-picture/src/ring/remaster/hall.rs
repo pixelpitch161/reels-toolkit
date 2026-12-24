@@ -54,7 +54,7 @@ pub(super) struct Kit {
 
 impl Kit {
     pub(super) fn new(look: &'static Look, panels: &[RgbF; 2], names: &[String; 2], col: [V3; 2], win: usize) -> Kit {
-        let own = col.map(|c| u3(c));
+        let own = col.map(u3);
         let bright = own.map(|c| vivid(c, 246.0));
         Kit {
             look,
@@ -734,7 +734,7 @@ pub(super) fn canvas(kit: &Kit) -> Vec<[f32; 3]> {
     let scuffs: Vec<[f64; 5]> = (0..26)
         .map(|i| {
             let r = |q: i64| rnd([77, i, q]);
-            let a = r(3) * 3.14;
+            let a = r(3) * dmath::PI;
             [
                 r(0) * 5.2 - 2.6,
                 r(1) * 5.2 - 2.6,

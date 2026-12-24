@@ -86,7 +86,7 @@ fn lay(img: &mut Rgb8, sp: &Img<u8>, (x, y): (f64, f64), z: f64) {
 fn half(kit: &Kit, card: &TitleCard, k: usize, n: usize) -> Img<u8> {
     let look = kit.look;
     let p = card.pattern(k, n);
-    let l: Vec<f64> = p.data.chunks_exact(3).map(|c| luma([c[0], c[1], c[2]])).collect();
+    let l: Vec<f64> = p.data.as_chunks::<3>().0.iter().map(|c| luma(*c)).collect();
     let (bx, by) = BALL[k];
     let mut o = sprite(W, H);
     paint(&mut o, Area::FRAME, |x, y| {
@@ -723,7 +723,7 @@ impl Card {
     /// The balls leap from the card to their corners, and raise the dust there.
     fn leap(&self, kit: &Kit, card: &TitleCard, img: &mut Rgb8, now: &Moment<'_>, b: &Burst) {
         let t = now.t;
-        for k in 0..2 {
+        for (k, from) in BALL.iter().enumerate() {
             let ((x, y), r) = now.spots[k];
             if t >= b.land {
                 let v = (t - b.land) / 0.3;
@@ -755,7 +755,7 @@ impl Card {
                 });
             }
             let high = 46.0 * dmath::sin(dmath::PI * v) * if k == 0 { 1.0 } else { 0.6 };
-            let at = (lerp(BALL[k].0, x, e), lerp(BALL[k].1, y, e) - high);
+            let at = (lerp(from.0, x, e), lerp(from.1, y, e) - high);
             let r = lerp(BALL_R, r, e);
             // one whole turn on the way, so it stands in the ring as it stood on the card
             let way = 360.0 * (v - 1.0) * if k == 0 { 1.0 } else { -1.0 };
