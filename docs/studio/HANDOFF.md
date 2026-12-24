@@ -2095,9 +2095,8 @@ loses: the search keeps the matches whose K.O. lands between 0:48.5 and 0:53.5 o
 writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
 
 **The switches show the games in `OFFERED`** (`bf-app/src/model/draft.rs`). A game that is in the code before it is ready
-is left out there and nowhere else: a file of it still opens, and the command line still makes one. Bar Fight was left
-out that way while the build branch had it only because Stage Dive (#126) is built on its code (Aedan, Dec 23, of Bar
-Fight's own pull request #124: "Don't merge. Finish what you're working on."). Bar Fight's own branch offers it.
+is left out there and nowhere else: a file of it still opens, and the command line still makes one. All three games are
+offered since Dec 24, 2026, when Aedan asked to merge Bar Fight (#124) and Stage Dive (#126) and to install both.
 
 **Bar Fight is outside the every-arena rule** (the section above): it has one look, the counter of a soda bar, and no arenas
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything

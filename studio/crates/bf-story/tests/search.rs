@@ -277,11 +277,18 @@ fn search_can_be_cancelled() {
     assert!(r.checked <= fought);
     let mut got = seeds(&r);
     got.sort_unstable();
-    assert_eq!(
-        got,
-        (1..=r.checked).collect::<Vec<_>>(),
-        "the seeds checked are 1 to `checked`"
-    );
+    // (of the fights that do not fit only the best are kept, and quick workers read more than that before they stop)
+    if r.candidates.iter().filter(|c| !c.verdict.fits).count() < KEEP_MISFITS {
+        assert_eq!(
+            got,
+            (1..=r.checked).collect::<Vec<_>>(),
+            "the seeds checked are 1 to `checked`"
+        );
+    } else {
+        got.dedup();
+        assert_eq!(got.len(), r.candidates.len(), "no seed twice");
+        assert!(got.iter().all(|s| (1..=r.checked).contains(s)));
+    }
     let sheet = sheet(&base);
     for c in &r.candidates {
         assert_eq!(*c, fight(&with_seed(&base, c.seed), &sheet).unwrap());

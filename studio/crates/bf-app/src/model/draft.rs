@@ -720,8 +720,7 @@ pub fn new_venue_mood() -> String {
 pub const GAMES: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
 /// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). A game that is in
-/// the code before it is ready is left out here and nowhere else, as Bar Fight was while only Stage Dive was in the
-/// build branch (Dec 23, 2026); on Bar Fight's own branch it is offered.
+/// the code before it is ready is left out here and nowhere else. All three are offered (since Dec 24, 2026).
 pub const OFFERED: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
 /// What a switch shows while it stands at `current`: the games offered ([`OFFERED`]), and `current` itself if it is not
