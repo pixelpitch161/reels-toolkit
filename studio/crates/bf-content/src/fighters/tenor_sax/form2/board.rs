@@ -206,8 +206,8 @@ impl Board {
         let (k, last) = (self.k, p.t_ko + 1e-6);
         let full = bf_picture::names::hud(&p.names[1 - k]);
         let never = f64::INFINITY;
-        self.face = self.plan.face(&full);
-        self.name = (full.chars().zip(self.plan.lows(1 - k, &full)))
+        self.face = self.plan.face(full);
+        self.name = (full.chars().zip(self.plan.lows(1 - k, full)))
             .map(|(ch, low)| Letter {
                 ch,
                 held: never,

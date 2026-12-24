@@ -122,9 +122,9 @@ fn half(kit: &Kit, card: &TitleCard, k: usize, n: usize) -> Img<u8> {
     let mut p: Vec<[f64; 3]> = vec![[0.0; 3]; W * H];
     for c in 0..3 {
         let one: Vec<f32> = panel.data.iter().skip(c).step_by(3).map(|&v| v as f32).collect();
-        for (i, wide) in box_blur(&one, 30).into_iter().enumerate() {
-            let v = f64::from(one[i]);
-            p[i][c] = (v + (v - f64::from(wide)) * 0.45).clamp(0.0, 255.0);
+        for ((to, wide), v) in p.iter_mut().zip(box_blur(&one, 30)).zip(&one) {
+            let v = f64::from(*v);
+            to[c] = (v + (v - f64::from(wide)) * 0.45).clamp(0.0, 255.0);
         }
     }
     let mean = p.iter().map(|c| c[0] + c[1] + c[2]).sum::<f64>() / (3 * p.len()) as f64;
@@ -506,10 +506,10 @@ impl Card {
             if end || u < 0.0 { 0.0 } else { dmath::exp(-u / 0.07) }
         });
         if seen {
-            for k in 0..2 {
+            for (k, hit) in hit.iter().enumerate() {
                 let n = card.picture_at(k, tt);
                 let art = self.halves[k][n].get_or_init(|| half(kit, card, k, n));
-                self.lay_half(kit, img, art, k, q, jolt, (tt, g.beat, hit[k]));
+                self.lay_half(kit, img, art, k, q, jolt, (tt, g.beat, *hit));
             }
             let heat = Heat {
                 beat: tt / g.beat,
@@ -525,8 +525,8 @@ impl Card {
                 paste(img, tag, 180 - tag.w as i32 / 2 + jolt.0 as i32, SAFE.1 + jolt.1 as i32);
             }
         }
-        for k in 0..2 {
-            self.ball(kit, card, img, k, now, w, (q, seen, end), hit[k], jolt);
+        for (k, hit) in hit.iter().enumerate() {
+            self.ball(kit, card, img, k, now, w, (q, seen, end), *hit, jolt);
         }
         for k in (0..2).filter(|_| seen) {
             self.lay_name(kit, img, log, k, 1.0 - big, (jolt.0, jolt.1 + hop), hit[k], tt);
@@ -861,14 +861,16 @@ impl Card {
 /// The light that stays behind a ball: where it was in the last moments, bright in the middle.
 fn comet(kit: &Kit, img: &mut Rgb8, k: usize, was: &dyn Fn(f64) -> (f64, f64, f64), t: f64, strong: f64) {
     const N: i32 = 26;
-    let spots: Vec<(f64, f64, f64, f64)> = (0..=N)
+    /// Where, how big, and how old.
+    type Spot = (f64, f64, f64, f64);
+    let spots: Vec<Spot> = (0..=N)
         .map(|j| {
             let (x, y, r) = was(t - 0.016 * f64::from(j));
             let old = f64::from(j) / f64::from(N);
             (x, y, r * (1.0 - 0.45 * old), old)
         })
         .collect();
-    let ends = |f: &dyn Fn(&(f64, f64, f64, f64)) -> f64| {
+    let ends = |f: &dyn Fn(&Spot) -> f64| {
         spots
             .iter()
             .map(f)

@@ -612,7 +612,9 @@ fn bowl(kit: &Kit) -> Rgb8 {
     const SEGMENTS: usize = 112;
     let (hall, cam) = (&kit.look.hall, &kit.cam);
     let mut img = Img::filled(W, H, &hall[0]);
-    let mut all: Vec<(f64, [(f64, f64); 4], Px)> = Vec::new();
+    /// How far away, the corners and the colour.
+    type Piece = (f64, [(f64, f64); 4], Px);
+    let mut all: Vec<Piece> = Vec::new();
     for row in 0..ROWS {
         let (ra, y) = (SEAT_R0 + row as f64 * ROW_W, FLOOR_Y + row as f64 * ROW_H);
         let rb = ra + ROW_W;

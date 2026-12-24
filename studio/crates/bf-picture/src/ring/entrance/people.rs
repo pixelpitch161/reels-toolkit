@@ -377,7 +377,7 @@ impl Seat {
             hop = (amp * dmath::sin(dmath::PI * (u * 1.7).min(1.0))).round() as i32;
         } else if h(1) < 0.7 {
             let slow = if h(2) < 0.4 { 1.0 } else { 2.0 };
-            let z = dmath::sin(dmath::PI * b / slow + 6.28 * h(3));
+            let z = dmath::sin(dmath::PI * b / slow + 2.0 * dmath::PI * h(3));
             sway = i32::from(z > 0.5) - i32::from(z < -0.5);
         }
         let swing = (b * 2.0).floor().rem_euclid(4.0) as usize;
