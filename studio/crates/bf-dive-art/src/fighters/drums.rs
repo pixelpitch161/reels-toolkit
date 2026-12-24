@@ -1205,7 +1205,9 @@ fn jack_in_the_box(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let hit = s.mid(victim);
     let reach = eo(seg(on, -BURSTS + 0.02, 0.0)) * (1.0 - ei(seg(on, 0.62, 1.15)));
     if (-BURSTS..1.15).contains(&on) && s.there(victim) {
-        let over = up((hit.0, hit.1 + 4.0), hit.2 + 66.0);
+        // (its head is over the number, but at the very back the picture ends there)
+        let tall = lerp(62.0, 112.0, seg(hit.1, 60.0, 130.0));
+        let over = up((hit.0, hit.1 + 4.0), hit.2 + tall);
         let way = Throw::new(mouth, over, 60.0).in_view(s, 40.0);
         let now = way.at(reach);
         // the spring as long as the stage
@@ -1238,7 +1240,7 @@ fn jack_in_the_box(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             }
         }
         let shake = 5.0 * wave(5.0 * on) * there(on, 0.0, 0.6, 0.1);
-        springer(fx, (now.0 + shake, now.1, now.2), ei(seg(on, -0.16, 0.0)), on);
+        springer(fx, (now.0 + shake, now.1, now.2), tall, ei(seg(on, -0.16, 0.0)), on);
     }
     if on >= 0.0 {
         let age = on * s.beat;
@@ -1253,15 +1255,15 @@ fn jack_in_the_box(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
 }
 
-/// The monkey out of the box with its head at `at`: its cymbals are `shut` round whoever is under it.
-fn springer(fx: &mut Fx, at: P3, shut: f64, b: f64) {
+/// The monkey out of the box with its head at `at`: its cymbals are `shut` round whoever is `tall` floor units under it.
+fn springer(fx: &mut Fx, at: P3, tall: f64, shut: f64, b: f64) {
     let page = |near: f64| Place::facing(behind(at, -near), 0.0);
     let mut coat = Tool::new(page(24.0));
     coat.oval((0.0, -30.0), 24.0, 14.0, BOX_RED)
         .rod((-20.0, -28.0), (20.0, -28.0), 3.5, BOX_YELLOW);
     fx.tool(coat);
     for side in [-1.0, 1.0] {
-        let hand = (side * lerp(92.0, 34.0, shut), -66.0);
+        let hand = (side * lerp(92.0, 34.0, shut), -20.0 - 0.7 * tall);
         let mut arm = Tool::new(page(58.0));
         arm.taper(
             &[(20.0 * side, -28.0), (side * lerp(70.0, 56.0, shut), -34.0), hand],
