@@ -242,8 +242,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 marks(&mut fx, &s);
             }
             if let Some(draw) = live {
-                // what is solid is gone by the end of the turn's stay
-                fx.solid = 1.0 - seg(s.b, 4.0, LAST);
+                // what is solid is gone by the end of the turn's stay; later where what it left goes off just then
+                let goes = if scene::leaves_a_blow(m, k) { 4.25 } else { 4.0 };
+                fx.solid = 1.0 - seg(s.b, goes, LAST);
                 draw(&mut fx, &s);
                 fx.solid = 1.0;
             }
@@ -331,8 +332,8 @@ fn wear(fx: &mut Fx, d: &Draw, now: f64, u: f64, leaves: &[Leaves]) {
 }
 
 /// What the balls keep of the shows' hits ([`Act::keeps`]), each on its ball as that stands in this frame. Those the turn
-/// that is on hits or moves (`struck`) come last of all, when its show has moved them; the others first, under all that
-/// flies over them.
+/// that is on hits or moves (`struck`) come last of all, when its show has moved them, those of the ball that shoots under
+/// all that its act puts on it; the others first, under all that flies over them.
 fn keepsakes(fx: &mut Fx, d: &Draw, now: f64, u: f64, struck: bool) {
     let m = d.m();
     let shows = d.pic.art.shows;
@@ -358,7 +359,14 @@ fn keepsakes(fx: &mut Fx, d: &Draw, now: f64, u: f64, struck: bool) {
             && let Some(kept) = scene::kept(d, now, &fx.out, ball, had, u)
         {
             fx.solid = 1.0;
+            let shoots = on.is_some_and(|turn| turn.ball == Some(ball));
+            let over = if shoots {
+                std::mem::take(&mut fx.out.air)
+            } else {
+                Vec::new()
+            };
             keeps(fx, &kept);
+            fx.out.air.extend(over);
         }
     }
 }

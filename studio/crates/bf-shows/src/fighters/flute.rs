@@ -747,15 +747,10 @@ fn cobras(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Which of the three it is: 0, the cobra as one knows it, comes first; then the stuck lid (1) or the spectacles (2), as
-/// the match will have it, and then the other. A match has seldom more than two: in a fixed order nobody would ever see
-/// the third. (A side's turns are all odd or all even, so the last bit of their numbers is one for the whole match.)
+/// Which of the three it is: 0, the cobra as one knows it, comes first; then the stuck lid (1) and the spectacles (2), in
+/// the order the match will have them.
 fn which(s: &Strike) -> usize {
-    match s.nth % 3 {
-        0 => 0,
-        n if s.seed % 2 == 0 => n,
-        n => 3 - n,
-    }
+    s.nth % 3
 }
 
 fn crystal_cobra(fx: &mut Fx, s: &Strike) {

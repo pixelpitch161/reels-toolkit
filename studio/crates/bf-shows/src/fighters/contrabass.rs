@@ -422,11 +422,13 @@ fn sticks(fx: &mut Fx, s: &Strike, b: &Blow, way: f64) {
 /// spins on the spot; and after a while somebody gets up and goes, very quietly.
 fn slips(fx: &mut Fx, s: &Strike, c: P, way: f64, left: Option<&Blow>) {
     const SITS: f64 = 0.75;
+    // (more across the page than up or down it: that is where the picture has room)
+    let way = turn(if cos(way) >= 0.0 { 0.0 } else { PI }, way, 0.35);
     let out = eo(seg(s.b, 0.12, 0.55));
     let a = 1.0 - s.on(3.2, 4.1);
     // the skid: two broad smears, the paper crumpled up at their end
     if out > 0.0 {
-        let long = 1.6 + 4.0 * out;
+        let long = 1.6 + 3.6 * out;
         let mut pts = Vec::with_capacity(24);
         for i in 0..=8 {
             let a = -PI / 2.0 + PI * f64::from(i) / 8.0;
@@ -459,7 +461,7 @@ fn slips(fx: &mut Fx, s: &Strike, c: P, way: f64, left: Option<&Blow>) {
         }
     }
     // it sits down
-    let seat = off(c, way, 5.1, 0.0);
+    let seat = off(c, way, 4.8, 0.0);
     let fell = s.since(SITS);
     if fell < 0.0 {
         looming(fx, seat, 2.6, way, seg(s.b, 0.2, SITS), 0.0);

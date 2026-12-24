@@ -4,7 +4,7 @@
 //! - Ordinary, Piano roll (steps, plain hit): a pair of joke-shop chattering teeth, their teeth piano keys, is wound up
 //!   and hops along the steps, clack, clack, clack, bites, chatters on the enemy till its spring has run down, grins,
 //!   and falls over. The second time they are tired: they yawn and go to bed in the enemy's glass, as teeth do at night,
-//!   a bubble or two.
+//!   a bubble or two. The third time the bite costs them a tooth, and they get a gold one for it, far too big, ting.
 //! - LV2, SUSTAIN (trap): a grand piano comes in on a rope, its stool on its lid. The stool slides off, tonk, on the
 //!   enemy's head: was that all? But the rope loses a strand a beat. Then the last one goes, for a moment nothing holds
 //!   it, and the piano comes down: lid off, keys out, the ball in its belly.
@@ -84,6 +84,12 @@ struct Jaws {
 /// its feet.
 fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
     let mut t = Tool::new(Place::facing(up(at, h), way).scaled(k, k * flip));
+    // (lacquered; without key and feet they are somebody's false teeth, and those are pink)
+    let (gum, felt, shine) = if j.bare {
+        (hex(0xff86a6), hex(0xc93f68), hex(0xffd3df))
+    } else {
+        (LACQUER, FELT, hex(0x9a9ab8))
+    };
     // the key in its back, a butterfly of brass that turns
     let wing = cos(j.wound);
     if !j.bare {
@@ -145,9 +151,9 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
                 (0.10, 0.54),
                 (0.0, 0.0),
             ]),
-            LACQUER,
+            gum,
         );
-        t.slab(&plate(&[(0.06, 0.52), (2.84, 0.52), (2.84, 0.66), (0.02, 0.66)]), FELT)
+        t.slab(&plate(&[(0.06, 0.52), (2.84, 0.52), (2.84, 0.66), (0.02, 0.66)]), felt)
             .flat();
         if j.out == Some(GOLD) && side > 0.0 {
             // (a gap one can see from the other side of the bar)
@@ -163,11 +169,14 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
             &plate(&[(0.0, 0.84), (0.6, 0.98), (1.5, 1.03), (2.2, 0.90)]),
             0.035 * k,
             0.035 * k,
-            hex(0x9a9ab8),
+            shine,
         )
         .flat();
     }
-    t.dot((-0.18, 0.0), 0.24 * k, BRASS).metal();
+    let hinge = t.dot((-0.18, 0.0), 0.24 * k, if j.bare { gum } else { BRASS });
+    if !j.bare {
+        hinge.metal();
+    }
     if j.gold > 0.0 {
         // twice as big as its place
         let (x, y) = (0.16 + 0.37 * GOLD as f64 - 0.14, 2.4 * (1.0 - j.gold));
@@ -178,7 +187,10 @@ fn teeth(fx: &mut Fx, at: P, h: f64, way: f64, flip: f64, k: f64, j: &Jaws) {
         };
         t.slab(&[q(-0.07, -0.37), q(0.69, -0.37), q(0.69, 0.71), q(-0.07, 0.71)], INK)
             .flat()
-            .slab(&[q(0.0, -0.30), q(0.62, -0.30), q(0.62, 0.64), q(0.0, 0.64)], hex(0xffc93a))
+            .slab(
+                &[q(0.0, -0.30), q(0.62, -0.30), q(0.62, 0.64), q(0.0, 0.64)],
+                hex(0xffc93a),
+            )
             .metal()
             .slab(&[q(0.08, 0.30), q(0.24, 0.30), q(0.24, 0.56), q(0.08, 0.56)], WHITE)
             .flat();
@@ -309,9 +321,7 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
     let slow = 1.0 - eo(s.on(0.0, 3.0));
     let wound = 1.4 + 9.0 * eo(s.on(0.0, 3.2));
     // the second time they are tired and go to bed; the third time the bite has cost them a tooth
-    // (nobody has seen the third one drawn yet: it waits here, switched off, and then the pair ends as the first does.
-    // To switch it on: `nth(s) == 2 && !matches!(shot.on, On::Dome)`)
-    let (tired, loses) = (nth(s) == 1 && held, false);
+    let (tired, loses) = (nth(s) == 1 && held, nth(s) == 2 && !matches!(shot.on, On::Dome));
     if tired && s.b >= 1.0 {
         to_bed(fx, s, grip, way, k, blow);
         return;
@@ -396,8 +406,20 @@ fn after(fx: &mut Fx, s: &Strike, shot: &Shot, k: f64) {
         if s.b < ting + 1.6 {
             key(fx, p, 0.4 + 3.0 * bump(u), 11.0 * eo(u) + 0.8 * hop, false);
         }
-        glints(fx, off(at, way, 2.1 * k, -0.2 * flip), s.since(ting), 2.3, hex(0xffe07a));
-        glints(fx, off(at, way, 2.1 * k, -0.2 * flip), s.since(ting + 1.0), 1.5, hex(0xffe07a));
+        glints(
+            fx,
+            off(at, way, 2.1 * k, -0.2 * flip),
+            s.since(ting),
+            2.3,
+            hex(0xffe07a),
+        );
+        glints(
+            fx,
+            off(at, way, 2.1 * k, -0.2 * flip),
+            s.since(ting + 1.0),
+            1.5,
+            hex(0xffe07a),
+        );
     }
     for b in clacks.iter().chain(if held { &[][..] } else { &[0.5, 1.0, 1.5][..] }) {
         clack(fx, polar(at, way, 2.0), way, s.since(*b), 0.8);
@@ -454,7 +476,10 @@ fn glints(fx: &mut Fx, at: P, age: f64, r: f64, col: Col) {
             .collect()
     };
     let mut t = Tool::new(Place::facing(up(at, MID + 2.0), 0.9 * eo(age / 0.55)));
-    t.slab(&star(r, 0.20), col).flat().slab(&star(0.72 * r, 0.16), WHITE).flat();
+    t.slab(&star(r, 0.20), col)
+        .flat()
+        .slab(&star(0.72 * r, 0.16), WHITE)
+        .flat();
     fx.tool(t);
     fx.lit(up(at, 2.6), col, 0.9 * shine, 2.6);
 }
@@ -510,18 +535,32 @@ fn to_bed(fx: &mut Fx, s: &Strike, grip: P, way: f64, k: f64, blow: Option<&bf_p
             .collect();
         fx.band(MID + 0.55, line, WHITE, 0.0, true, wet);
     }
-    fx.splash(up((b.at.0, b.at.1 - 0.4), MID + 1.0), None, s.since(2.25), 0.6, 12, 6.0, hex(0xbfeaff), s.seed + 31);
+    fx.splash(
+        up((b.at.0, b.at.1 - 0.4), MID + 1.0),
+        None,
+        s.since(2.25),
+        0.4,
+        8,
+        6.0,
+        hex(0xbfeaff),
+        s.seed + 31,
+    );
     for i in 0..7u64 {
         let b0 = 2.3 + [0.0, 0.15, 0.5, 0.62, 0.74, 1.0, 1.14][i as usize];
         let u = s.on(b0, b0 + 0.7);
         if u <= 0.0 || u >= 1.0 {
             continue;
         }
-        let x = 0.5 * rnd2(s.seed, 40 + i) + 0.09 * sin(u * 14.0 + i as f64);
-        let q = (b.at.0 + x, b.at.1 + 0.45 - 1.9 * u);
-        let r = (0.12 + 0.1 * rnd(s.seed, 50 + i)) * (1.0 + 0.5 * u) * (1.0 - ei(seg(u, 0.85, 1.0)));
+        // (beside them, out of the corners of the mouth: one wants to see the teeth)
+        let out = if i % 2 == 0 { 0.74 } else { -0.8 };
+        let x = out + 0.09 * sin(u * 14.0 + i as f64);
+        let q = (b.at.0 + x, b.at.1 + 0.3 - 1.7 * u);
+        let r = (0.10 + 0.07 * rnd(s.seed, 50 + i)) * (1.0 + 0.5 * u) * (1.0 - ei(seg(u, 0.85, 1.0)));
         let mut t = Tool::new(Place::facing(up(q, MID + 0.9), 0.0));
-        t.dot((0.0, 0.0), r, hex(0xdff5ff)).flat().dot((-0.3 * r, 0.3 * r), 0.35 * r, WHITE).flat();
+        t.dot((0.0, 0.0), r, hex(0xdff5ff))
+            .flat()
+            .dot((-0.3 * r, 0.3 * r), 0.35 * r, WHITE)
+            .flat();
         fx.tool(t);
     }
     fx.pose(

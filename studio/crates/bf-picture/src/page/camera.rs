@@ -471,7 +471,12 @@ pub fn wishes_seen(m: &Match, shows: Shows) -> Vec<(usize, Wish, [usize; 2])> {
             continue;
         };
         let me = m.place(shooter, turn.t_one);
-        let rounds = act.round(me, &plan.foes(k));
+        let foes = if act.from < 1.0 {
+            plan.foes(k)
+        } else {
+            plan.foes_after(k)
+        };
+        let rounds = act.round(me, &foes);
         let blow = blows(turn).map(|h| h.t).fold(turn.t_one, f64::max);
         let frame = |b: f64| (turn.t_one + b * beat) * f64::from(FPS);
         let mut seen = [0, 0];
@@ -733,6 +738,16 @@ impl<'m> Plan<'m> {
         foes.map(|b| self.ball(k, b)).collect()
     }
 
+    /// The same balls where they stand once the turn's blows are over.
+    fn foes_after(&self, k: usize) -> Vec<[f64; 2]> {
+        let turn = &self.m.turns[k];
+        let foes = self
+            .standing(k)
+            .into_iter()
+            .filter(|&b| self.m.balls[b].side != turn.side);
+        foes.map(|b| self.m.place(b, turn.t_end)).collect()
+    }
+
     /// The balls that stand as the turn `k` shoots.
     fn standing(&self, k: usize) -> Vec<usize> {
         let turn = &self.m.turns[k];
@@ -932,7 +947,8 @@ impl<'m> Plan<'m> {
         };
         let few = crowd(self.standing(k).len());
         let (me, q) = (self.ball(k, shooter), self.ball(k, first));
-        let rounds = act.round(me, &self.foes(k));
+        // (one that a blow of the turn knocked away stands at its new place by then)
+        let rounds = act.round(me, &self.foes_after(k));
         let (to, on) = match act.wants {
             Wants::Foot(balls) => {
                 let on = [lerp(me[0], q[0], 0.5), PAGE_H];

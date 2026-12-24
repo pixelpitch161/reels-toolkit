@@ -311,6 +311,8 @@ const TWIN: f64 = 1.35;
 const GAP: f64 = 0.95;
 /// The beats on which the enemy is thrown against one of them, first the one, then the other: faster and faster.
 const DINGS: [f64; 7] = [0.32, 0.68, 0.98, 1.22, 1.42, 1.58, 1.72];
+/// The beats on which they run into each other when there is no enemy left between them.
+const CLASHES: [f64; 3] = [0.6, 1.1, 1.45];
 
 /// Two bumpers jump up on both sides of the enemy, and it is thrown from one to the other, ding, ding, ding, ding.
 fn between(fx: &mut Fx, s: &Strike) {
@@ -326,7 +328,11 @@ fn between(fx: &mut Fx, s: &Strike) {
     let others = || s.foes.iter().chain(&s.mates).filter(move |f| f.ball != ball);
     let room = |an: f64| {
         let near = |p: P| {
-            let edge = (p.1 - 0.4).min(s.page.1 - 0.4 - p.1).min(p.0 - 0.4).min(s.page.0 - 0.4 - p.0) + 1.0;
+            let edge = (p.1 - 0.4)
+                .min(s.page.1 - 0.4 - p.1)
+                .min(p.0 - 0.4)
+                .min(s.page.0 - 0.4 - p.0)
+                + 1.0;
             others().map(|f| dist(f.at, p)).fold(1.0 + TWIN, f64::min).min(edge)
         };
         near(polar(first.at, an, out)).min(near(polar(first.at, an + PI, out)))
@@ -352,12 +358,26 @@ fn between(fx: &mut Fx, s: &Strike) {
     if b > last {
         at = from * (1.0 - eo(seg(b, last, last + 0.4)));
     }
+    // (with the enemy gone they run into each other instead: ding, ding, ding)
+    let mut out = out;
+    if first.popped {
+        let last = CLASHES.iter().rev().find(|&&t| b >= t);
+        since = [last.map_or(f64::INFINITY, |t| (b - t) * s.beat); 2];
+        let near = ei(seg(b, 0.2, CLASHES[0]));
+        let back = 0.4 * bump(seg(b, CLASHES[0], CLASHES[1])) + 0.2 * bump(seg(b, CLASHES[1], CLASHES[2]));
+        out = lerp(out, TWIN, near * (1.0 - back));
+    }
     for (i, side) in [1.0, -1.0].into_iter().enumerate() {
         let lit = fade(since[i], 0.26);
-        let kick = 0.25 * bump(seg(since[i], 0.0, 0.16));
+        let kick = if first.popped {
+            0.0
+        } else {
+            0.25 * bump(seg(since[i], 0.0, 0.16))
+        };
         let p = polar(first.at, line, side * (out - kick));
         if lit > 0.0 {
-            fx.light().ring(p, TWIN * (1.1 + 1.3 * (1.0 - lit)), 0.36 * lit, LAMP, lit);
+            fx.light()
+                .ring(p, TWIN * (1.1 + 1.3 * (1.0 - lit)), 0.36 * lit, LAMP, lit);
         }
         let cap = if i == 0 { RUBBER } else { hex(0x1f8a8a) };
         bumper(fx, p, MID + 0.2, TWIN * k * (1.0 + 0.22 * lit), cap, lit);
@@ -387,7 +407,7 @@ const COIL: Col = hex(0xe4ebf7);
 /// A coil spring from `p` to `q`, `wide` to each side, with a cream plate in red rubber at `q`.
 fn spring(fx: &mut Fx, p: P, q: P, wide: f64, h: f64) {
     let way = angle(p, q);
-    let n = 11;
+    let n = 8;
     let coil: Vec<(P, f64)> = (0..=n)
         .map(|i| {
             let side = match i {
@@ -396,7 +416,7 @@ fn spring(fx: &mut Fx, p: P, q: P, wide: f64, h: f64) {
                 _ if i % 2 == 0 => wide,
                 _ => -wide,
             };
-            (off(along(p, q, f64::from(i) / f64::from(n)), way, 0.0, side), 0.17)
+            (off(along(p, q, f64::from(i) / f64::from(n)), way, 0.0, side), 0.13)
         })
         .collect();
     fx.pipe(h, &coil, COIL, 0.6);
@@ -424,7 +444,11 @@ fn pulled_off(fx: &mut Fx, s: &Strike, shot: &Shot, way: f64) {
         s.who,
         Pose {
             off: off((0.0, 0.0), way, -pull, if since < 0.0 { shakes } else { 0.0 }),
-            squash: if since >= 0.0 { -0.42 * fade(since, 0.4) } else { -0.16 * pull },
+            squash: if since >= 0.0 {
+                -0.42 * fade(since, 0.4)
+            } else {
+                -0.16 * pull
+            },
             way,
             ..Pose::REST
         },
@@ -460,7 +484,9 @@ fn boing(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let long = lerp(long, 1.5, seg(s.now, 0.0, 0.08));
         let (p, way) = shot.at(shot.u);
         let tail = shot.tail_at(shot.u, 1.4);
-        let back = tail.first().map_or(way, |&q| if dist(p, q) > 0.3 { angle(q, p) } else { way });
+        let back = tail
+            .first()
+            .map_or(way, |&q| if dist(p, q) > 0.3 { angle(q, p) } else { way });
         let from = off(s.me, way, -2.0, 0.0);
         let k = seg(shot.gone, 0.0, 0.1);
         let p = along(from, p, k);
@@ -477,7 +503,8 @@ fn boing(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let lets_go = seg(b, 2.2, 2.45);
     if b < 2.2 {
         let end = off(touch, head, swing - 0.12, 0.0);
-        fx.paper().poly(&blob(anchor, 0.55, 1.4, s.seed + 2), hex(0x2a1814), 0.9);
+        fx.paper()
+            .poly(&blob(anchor, 0.55, 1.4, s.seed + 2), hex(0x2a1814), 0.9);
         spring(fx, anchor, end, 0.8, MID - 0.2);
         fx.scraps(up(anchor, 0.5), s.age, 0.8, 6, 6.0, hex(0xf3e6cc), s.seed + 4);
     } else {
@@ -523,11 +550,23 @@ fn late_ball(fx: &mut Fx, s: &Strike) {
     if b.age < 0.0 {
         let at = along(from, to, u);
         fx.trail(MID, &[off(at, way, -2.2 * u, 0.0), at], 0.7 * BALL, GLEAM, 0.7);
-        chrome(fx, up(at, MID + 0.3), BALL * eo(seg(u, 0.0, 0.2)), way, u * far / (TAU * BALL));
+        chrome(
+            fx,
+            up(at, MID + 0.3),
+            BALL * eo(seg(u, 0.0, 0.2)),
+            way,
+            u * far / (TAU * BALL),
+        );
     } else {
         let on = seg(b.age, 0.0, 1.6 * s.beat);
         let at = off(to, way, -2.4 * eo(on), 1.6 * eo(on));
-        chrome(fx, up(at, MID + 0.3), BALL * (1.0 - ei(seg(on, 0.7, 1.0))), way + PI, 0.5 * eo(on));
+        chrome(
+            fx,
+            up(at, MID + 0.3),
+            BALL * (1.0 - ei(seg(on, 0.7, 1.0))),
+            way + PI,
+            0.5 * eo(on),
+        );
     }
 }
 
@@ -1846,7 +1885,11 @@ fn tipped(s: &Strike) -> f64 {
 fn midst(s: &Strike) -> P {
     let n = s.foes.len().max(1) as f64;
     let sum = s.foes.iter().fold((0.0, 0.0), |a, f| (a.0 + f.at.0, a.1 + f.at.1));
-    if s.foes.is_empty() { s.to } else { (sum.0 / n, sum.1 / n) }
+    if s.foes.is_empty() {
+        s.to
+    } else {
+        (sum.0 / n, sum.1 / n)
+    }
 }
 
 /// How the page lies: how far it is turned, and how far it is moved.
@@ -1876,6 +1919,20 @@ fn tilt(fx: &mut Fx, s: &Strike) {
         fx.slide(&page(s), turn, by);
     }
     shoves(fx, s);
+    // what runs out of them is as bright as they are, and lies over the page, under everything else
+    for (b, long) in runs_out(s) {
+        let dry = s.on(LET_GO, LET_GO + 0.8);
+        stream(
+            fx,
+            b.at,
+            downhill(s),
+            long,
+            dry,
+            drink(b.glass),
+            s.t,
+            s.seed + b.i as u64,
+        );
+    }
     slides(fx, s);
     let mut seen_: Vec<usize> = Vec::new();
     for b in &s.blows {
@@ -2018,7 +2075,12 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
         let back = 0.5 * bump(seg(u, 0.0, 0.35));
         let on = seg(u, 0.4, 1.7);
         let goes = on * on;
-        let p = off(b.at, g, -touch - back + 17.0 * goes, 2.9 * side * eio(seg(on, 0.0, 0.42)));
+        let p = off(
+            b.at,
+            g,
+            -touch - back + 17.0 * goes,
+            2.9 * side * eio(seg(on, 0.0, 0.42)),
+        );
         (p, 0.5 * back + 5.0 * goes)
     };
     if !fx.seen(at, 2.0 * r) {
@@ -2032,9 +2094,21 @@ fn knocks(fx: &mut Fx, s: &Strike, b: &Blow, which: usize) {
     // its drink bursts out on the other side of it
     if b.landed() {
         let mouth = off(b.at, g, 2.0, 0.0);
-        fx.crown(up(mouth, LOW), 2.3, b.now / 0.75, drink(b.glass), s.seed + 40 + b.i as u64);
+        fx.crown(
+            up(mouth, LOW),
+            2.3,
+            b.now / 0.75,
+            drink(b.glass),
+            s.seed + 40 + b.i as u64,
+        );
         let col = colour(s, b, None);
-        fx.star(up(off(b.at, g, -1.1, 0.0), LOW), 1.6, col, b.now, s.seed + 20 + b.i as u64);
+        fx.star(
+            up(off(b.at, g, -1.1, 0.0), LOW),
+            1.6,
+            col,
+            b.now,
+            s.seed + 20 + b.i as u64,
+        );
     }
 }
 
@@ -2057,7 +2131,13 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
         0 => {
             t.slab(&square(1.0, 0.0, 0.0), hex(0xcfc4b0))
                 .slab(&square(0.9, -0.06, 0.07), hex(0xfffaf0));
-            for (x, y) in [(-0.42, 0.42), (0.36, 0.42), (-0.03, 0.03), (-0.42, -0.36), (0.36, -0.36)] {
+            for (x, y) in [
+                (-0.42, 0.42),
+                (0.36, 0.42),
+                (-0.03, 0.03),
+                (-0.42, -0.36),
+                (0.36, -0.36),
+            ] {
                 t.oval((x * r, y * r), 0.165 * r, 0.165 * r, NAVY_LO).flat();
             }
         }
@@ -2068,8 +2148,11 @@ fn bar_thing(fx: &mut Fx, place: Place, which: usize, r: f64) {
             for i in 0..8 {
                 let a = f64::from(i) * TAU / 8.0;
                 let q = |a: f64, d: f64| polar((0.0, 0.0), a, d * r);
-                t.slab(&[q(a, 0.13), q(a - 0.31, 0.7), q(a, 0.77), q(a + 0.31, 0.7)], hex(0xa8e23c))
-                    .flat();
+                t.slab(
+                    &[q(a, 0.13), q(a - 0.31, 0.7), q(a, 0.77), q(a + 0.31, 0.7)],
+                    hex(0xa8e23c),
+                )
+                .flat();
             }
         }
         2 => {
@@ -2151,83 +2234,90 @@ fn afterthought(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The drink that runs out of them, side by side across the page; it stays as their stains.
+/// Out of whom the drink runs, and how far down the page it has come.
+fn runs_out(s: &Strike) -> Vec<(&Blow, f64)> {
+    let mut out: Vec<(&Blow, f64)> = Vec::new();
+    for b in &s.blows {
+        let first = !out.iter().any(|(o, _)| o.ball == b.ball);
+        if first && b.landed() && !b.shielded && !matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_)) {
+            let left = 1.0 - seg(b.age, 0.0, 2.1 * s.beat);
+            out.push((b, (10.5 - 1.6 * rnd(s.seed, 80 + b.i as u64)) * (1.0 - left * left)));
+        }
+    }
+    out
+}
+
+/// What is left of it: their stains, side by side across the page.
 fn spilt(fx: &mut Fx, s: &Strike) {
     let g = downhill(s);
-    let mut had: Vec<usize> = Vec::new();
-    for b in &s.blows {
-        if matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_) | HitKind::ThrownBack) || had.contains(&b.ball) {
-            continue;
+    for (b, long) in runs_out(s) {
+        if long > 0.6 {
+            let run = river(b.at, g, long, 1.0, s.seed + b.i as u64);
+            fx.stain().poly(&run(0.1), mix(drink(b.glass), WHITE, 0.25), 0.62);
         }
-        had.push(b.ball);
-        if !b.landed() || b.shielded {
-            continue;
-        }
-        let long = 10.5 - 1.6 * rnd(s.seed, 80 + b.i as u64);
-        let u = 1.0 - (1.0 - seg(b.age, 0.0, 2.1 * s.beat)) * (1.0 - seg(b.age, 0.0, 2.1 * s.beat));
-        let dry = s.on(3.2, 6.5);
-        stream(fx, b.at, g, long * u, dry, drink(b.glass), s.t, s.seed + b.i as u64);
     }
 }
 
-/// One of them: from the ball at `at` down the way `g`, `long` by now, `dry` as it soaks in.
+/// The outline of a drink that has run from the ball at `at` down the way `g`, `long` by now and `full` so broad: a function
+/// of how much further out it is wanted.
+fn river(at: P, g: f64, long: f64, full: f64, seed: u64) -> impl Fn(f64) -> Vec<P> {
+    move |more| {
+        let head = off(bed(at, g, long, seed), g, 0.3, 0.0);
+        let half = |d: f64| {
+            let wide = (0.46 + 0.34 * seg(d, 0.0, 4.0)) * (1.0 + 0.16 * sin(1.7 * d + 12.0 * rnd(seed, 1)));
+            (wide * full * seg(long - d, -0.1, 0.5).sqrt() + more).max(0.02)
+        };
+        let n = 26;
+        let edge = |side: f64| -> Vec<P> {
+            (0..=n)
+                .map(|i| long * f64::from(i) / f64::from(n))
+                .map(|d| off(bed(at, g, d, seed), g, 0.0, side * half(d)))
+                .collect()
+        };
+        let mut out = edge(1.0);
+        out.extend((0..=10).map(|i| {
+            let a = g + PI / 2.0 - PI * f64::from(i) / 10.0;
+            polar(head, a, (0.92 * full + more).max(0.02))
+        }));
+        out.extend(edge(-1.0).into_iter().rev());
+        out
+    }
+}
+
+/// The middle of its bed, `d` down the way.
+fn bed(at: P, g: f64, d: f64, seed: u64) -> P {
+    off(
+        at,
+        g,
+        1.0 + d,
+        0.42 * sin(0.75 * d + 6.0 * rnd(seed, 1)) * seg(d, 0.0, 2.5),
+    )
+}
+
+/// A drink running from the ball at `at` down the way `g`, `long` by now; it soaks in as `dry` goes to 1.
 #[allow(clippy::too_many_arguments)] // a puddle's own numbers
 fn stream(fx: &mut Fx, at: P, g: f64, long: f64, dry: f64, col: Col, t: f64, seed: u64) {
-    if long < 0.6 {
+    let full = (1.0 - dry).sqrt();
+    if long < 0.6 || full < 0.12 {
         return;
     }
-    let from = 1.15;
-    let own = 6.0 * rnd(seed, 1);
-    // its middle line and half its width, `d` down the way
-    let line = |d: f64| off(at, g, from + d, 0.42 * sin(0.75 * d + own) * seg(d, 0.0, 2.5));
-    let half = |d: f64| (0.42 + 0.3 * seg(d, 0.0, 4.0)) * (1.0 + 0.16 * sin(1.7 * d + 2.0 * own)) * seg(long - d, -0.1, 0.5).sqrt();
-    let n = 26;
-    // the outline of the stream, `more` wider all round
-    let shape = |more: f64| -> Vec<P> {
-        let head = off(line(long), g, 0.35, 0.0);
-        let edge = |side: f64| {
-            (0..=n).map(move |i| {
-                let d = long * f64::from(i) / f64::from(n);
-                (d, side)
-            })
-        };
-        let place = |(d, side): (f64, f64)| {
-            let p = line(d);
-            off(p, g, 0.0, side * (half(d) + more))
-        };
-        let tip = (0..=10).map(|i| {
-            let a = g + PI / 2.0 - PI * f64::from(i) / 10.0;
-            polar(head, a, 0.86 + more)
-        });
-        let mut out: Vec<P> = edge(1.0).map(place).collect();
-        out.extend(tip);
-        out.extend(edge(-1.0).map(place).collect::<Vec<_>>().into_iter().rev());
-        out
-    };
-    let wet = 1.0 - dry;
-    fx.stain().poly(&shape(0.12), mix(col, WHITE, 0.25), 0.62);
-    if wet <= 0.0 {
-        return;
-    }
-    fx.paper()
-        .poly(&shape(0.15), mix(col, INK, 0.72), 0.9 * wet)
-        .poly(&shape(0.0), col, 0.92 * wet)
-        .poly(&shape(-0.3), mix(col, WHITE, 0.22), 0.7 * wet);
-    // the light on it, running along
+    let run = river(at, g, long, full, seed);
+    let mut tool = Tool::new(Place::page(0.1));
+    tool.slab(&run(0.0), col).flat();
+    tool.slab(&run(-0.26 * full), mix(col, WHITE, 0.35)).flat();
+    // the light on it, running along, and drops beside it
     let mut d = 0.4 + (1.6 * t).fract() * 1.5;
-    while d < long - 0.5 {
-        let across = |d: f64| off(line(d), g, 0.0, 0.42 * half(d));
-        let end = (d + 0.7).min(long);
-        fx.paper().line(across(d), across(end), 0.14, WHITE, 0.85 * wet);
+    while d < long - 0.6 {
+        let edge = |d: f64, y: f64| off(bed(at, g, d, seed), g, 0.0, (0.26 + y) * full);
+        let glint = [edge(d, 0.08), edge(d + 0.7, 0.08), edge(d + 0.7, -0.08), edge(d, -0.08)];
+        tool.slab(&glint, WHITE).flat();
         d += 1.5;
     }
-    for i in 0..4u64 {
-        let d = long * (0.25 + 0.22 * i as f64);
+    for i in 0..5u64 {
+        let d = long * (0.2 + 0.18 * i as f64);
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let p = off(line(d), g, 0.0, side * (half(d) + 0.5 + 0.3 * rnd(seed, 10 + i)));
-        let r = 0.16 + 0.12 * rnd(seed, 20 + i);
-        fx.paper()
-            .disc(p, r + 0.1, mix(col, INK, 0.72), 0.9 * wet)
-            .disc(p, r, col, wet);
+        let p = off(bed(at, g, d, seed), g, 0.0, side * (1.35 + 0.35 * rnd(seed, 10 + i)));
+        tool.dot(p, (0.17 + 0.13 * rnd(seed, 20 + i)) * full, col);
     }
+    fx.tool(tool);
 }

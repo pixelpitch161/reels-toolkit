@@ -7,6 +7,7 @@ use bf_barfight::kit::{Form, Level};
 use bf_barfight::{Match, Play, Turn};
 use bf_content::{bar_match, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
+use bf_picture::page::strike::nth;
 
 /// One of a fighter's four attacks: the ordinary one or a special.
 pub type Which = Option<Level>;
@@ -56,6 +57,12 @@ pub fn plays(turn: &Turn, which: Which) -> bool {
         (Play::Special { level, .. }, Some(w)) => *level == w,
         _ => false,
     }
+}
+
+/// Whether the turn `k` is the ending `wanted` of an attack that has three by turns (0, 1 or 2, what its show asks
+/// [`nth`] for); every turn is where none is asked for.
+pub fn ends_as(m: &Match, k: usize, wanted: Option<usize>) -> bool {
+    wanted.is_none_or(|n| nth(m, k) % 3 == n)
 }
 
 /// Whether the turn ends as `end` says; a plain hit is one on the one, on no friend and no dome, that shows its attack

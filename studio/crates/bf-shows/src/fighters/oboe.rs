@@ -248,7 +248,12 @@ fn tuner(fx: &mut Fx, c: P, clip: P, k: f64, roll: f64, dial: Dial) {
             })
             .collect();
         t.taper(&coil, 0.075, 0.075, SILVER_HI).metal();
-        t.taper(&[tip, polar(tip, -PI / 2.0 + side * (0.35 + sways), 1.15)], 0.14, 0.05, hex(0xff8a2a));
+        t.taper(
+            &[tip, polar(tip, -PI / 2.0 + side * (0.35 + sways), 1.15)],
+            0.14,
+            0.05,
+            hex(0xff8a2a),
+        );
         t.dot(hub, 0.2, SILVER_LO).flat();
     } else {
         // red has no business here: the wrong ends are ink, the right place green
@@ -317,7 +322,8 @@ fn thorn(fx: &mut Fx, p: P, up_: f64, k: f64, glass: Col) {
         ],
         glass,
     );
-    t.taper(&[(-0.3 * w, y), (-0.03, lerp(y, tip, 0.7))], 0.07, 0.03, WHITE).flat();
+    t.taper(&[(-0.3 * w, y), (-0.03, lerp(y, tip, 0.7))], 0.07, 0.03, WHITE)
+        .flat();
     fx.tool(t);
 }
 
@@ -328,7 +334,13 @@ fn gleam(fx: &mut Fx, p: P, k: f64, roll: f64) {
     }
     let mut t = Tool::new(Place::facing(up(p, MID + 1.0), roll).scaled(k, k));
     let pts: Vec<P> = (0..8)
-        .map(|i| polar((0.0, 0.0), TAU * f64::from(i) / 8.0, if i % 2 == 0 { 1.0 } else { 0.24 }))
+        .map(|i| {
+            polar(
+                (0.0, 0.0),
+                TAU * f64::from(i) / 8.0,
+                if i % 2 == 0 { 1.0 } else { 0.24 },
+            )
+        })
         .collect();
     t.slab(&pts, WHITE).hot();
     fx.tool(t);
@@ -361,15 +373,27 @@ fn butter(fx: &mut Fx, p: P, k: f64, slides: f64) {
             ]);
         }
         t.slab(&smooth(&pool, 3), hex(0x9c4a12));
-        t.taper(&[(r(-0.4), 0.2), (r(0.1), 0.25)], 0.05, 0.05, hex(0xf2b066)).flat();
+        t.taper(&[(r(-0.4), 0.2), (r(0.1), 0.25)], 0.05, 0.05, hex(0xf2b066))
+            .flat();
     }
     let y = 0.32 + 4.0 * (1.0 - ei(seg(k, 0.0, 0.35)));
     let (x, tip) = (1.5 * slides, 0.5 * slides);
     let m = 1.0 - ei(slides);
     let q = |u: f64, v: f64| off((x, y - 0.8 * slides * slides), -tip, m * u, m * v);
-    t.slab(&[q(-0.42, 0.0), q(0.0, -0.2), q(0.42, 0.0), q(0.0, 0.2)].map(|p| (p.0, p.1 + 0.18)), hex(0xfff3a8));
-    t.slab(&[q(-0.42, 0.18), q(0.0, -0.02), q(0.0, -0.26), q(-0.42, -0.06)], hex(0xffdf5a)).flat();
-    t.slab(&[q(0.42, 0.18), q(0.0, -0.02), q(0.0, -0.26), q(0.42, -0.06)], hex(0xf0bf38)).flat();
+    t.slab(
+        &[q(-0.42, 0.0), q(0.0, -0.2), q(0.42, 0.0), q(0.0, 0.2)].map(|p| (p.0, p.1 + 0.18)),
+        hex(0xfff3a8),
+    );
+    t.slab(
+        &[q(-0.42, 0.18), q(0.0, -0.02), q(0.0, -0.26), q(-0.42, -0.06)],
+        hex(0xffdf5a),
+    )
+    .flat();
+    t.slab(
+        &[q(0.42, 0.18), q(0.0, -0.02), q(0.0, -0.26), q(0.42, -0.06)],
+        hex(0xf0bf38),
+    )
+    .flat();
     fx.tool(t);
 }
 
@@ -437,7 +461,8 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
         let a = if gone > 0.0 { a } else { way + round };
         // (a pancake is tossed out of the wrist, and caught)
         let wrist = if end == Ends::Pancake {
-            0.75 * bump(s.on(TOSS.0 - 0.3, TOSS.0)) - 0.6 * bump(s.on(TOSS.0, TOSS.0 + 0.3)) + 0.35 * bump(s.on(TOSS.1, TOSS.1 + 0.25))
+            0.75 * bump(s.on(TOSS.0 - 0.3, TOSS.0)) - 0.6 * bump(s.on(TOSS.0, TOSS.0 + 0.3))
+                + 0.35 * bump(s.on(TOSS.1, TOSS.1 + 0.25))
         } else {
             0.0
         };
@@ -540,7 +565,12 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
         }
         fx.pose(b.ball, p);
         match end {
-            Ends::Tuned => gleam(fx, (c.0 - 0.62, c.1 - 0.62), 1.15 * bump(s.on(PLEASED, PLEASED + 0.8)), 0.6 * s.on(PLEASED, 2.6)),
+            Ends::Tuned => gleam(
+                fx,
+                (c.0 - 0.62, c.1 - 0.62),
+                1.15 * bump(s.on(PLEASED, PLEASED + 0.8)),
+                0.6 * s.on(PLEASED, 2.6),
+            ),
             Ends::Sharp => {
                 let tip = (c.0, c.1 - points * (1.3 + 2.4 * is.max(0.0)));
                 gleam(fx, tip, 1.1 * bump(s.on(1.62, 2.2)), 0.3);
@@ -963,7 +993,14 @@ impl Mill {
             let (x0, x1) = ((x - long).max(-ROLLER), (x + 0.1).min(ROLLER));
             if x1 - x0 > 0.12 {
                 t.slab(
-                    &[(x0, 0.05), (x1 - 0.05, 0.05), (x1 + 0.1, 0.2), (x1 - 0.05, 0.33), (x0, 0.33), (x0 + 0.13, 0.2)],
+                    &[
+                        (x0, 0.05),
+                        (x1 - 0.05, 0.05),
+                        (x1 + 0.1, 0.2),
+                        (x1 - 0.05, 0.33),
+                        (x0, 0.33),
+                        (x0 + 0.13, 0.2),
+                    ],
                     mix(WHITE, RUBBER, (0.035 * speed).min(0.4)),
                 )
                 .flat();
@@ -973,10 +1010,7 @@ impl Mill {
         for x in [-2.35, 2.35] {
             t.bar(x - 0.32, -1.0, x + 0.32, -0.6, RUBBER);
         }
-        t.slab(
-            &[(-2.95, -0.78), (2.95, -0.78), (2.85, -0.1), (-2.85, -0.1)],
-            ENAMEL,
-        );
+        t.slab(&[(-2.95, -0.78), (2.95, -0.78), (2.85, -0.1), (-2.85, -0.1)], ENAMEL);
         t.bar(-2.8, -0.52, 2.8, -0.34, OLIVE).flat();
         let turns = belt_ran(self.b) / 0.4;
         for x in [-ROLLER, ROLLER] {
@@ -1172,7 +1206,10 @@ fn hose(fx: &mut Fx, s: &Strike, mill: &Mill) {
         .map(|(i, &p)| {
             let u = i as f64 / 40.0;
             let gulp = |j: f64| fade(far * ((2.0 * s.b / 4.0 + j / 3.0).rem_euclid(1.0) - u).abs(), 0.95);
-            (p, 0.17 - 0.07 * limp + 0.24 * blows * (gulp(0.0) + gulp(1.0) + gulp(2.0)).min(1.0))
+            (
+                p,
+                0.17 - 0.07 * limp + 0.24 * blows * (gulp(0.0) + gulp(1.0) + gulp(2.0)).min(1.0),
+            )
         })
         .collect();
     if line.len() > 1 {
@@ -1225,8 +1262,12 @@ fn splinters(fx: &mut Fx, s: &Strike, mill: &Mill, glass: Col, age: f64, from: f
         let k = (0.34 + 0.12 * rnd(s.seed, i + 9)) * mill.risen;
         let p = mill.place(MID).point((x, y));
         let mut t = Tool::new(Place::facing(up(p, MID + 0.2), mill.d * (2.0 * n + 5.0 * over)));
-        t.slab(&[(-k, -0.8 * k), (1.1 * k, -0.5 * k), (0.1 * k, 1.2 * k)], mix(glass, WHITE, 0.3));
-        t.taper(&[(-0.5 * k, -0.4 * k), (0.05 * k, 0.7 * k)], 0.05, 0.04, WHITE).flat();
+        t.slab(
+            &[(-k, -0.8 * k), (1.1 * k, -0.5 * k), (0.1 * k, 1.2 * k)],
+            mix(glass, WHITE, 0.3),
+        );
+        t.taper(&[(-0.5 * k, -0.4 * k), (0.05 * k, 0.7 * k)], 0.05, 0.04, WHITE)
+            .flat();
         fx.tool(t);
     }
 }
@@ -1241,7 +1282,8 @@ fn scuffed(fx: &mut Fx, s: &Strike) {
     }
     let y = c.1 + UNDER + 0.85;
     for x in [-2.35, 2.35] {
-        fx.paper().line((c.0 + x - 0.4, y), (c.0 + x + 0.4, y), 0.2, RUBBER, 0.45 * a);
+        fx.paper()
+            .line((c.0 + x - 0.4, y), (c.0 + x + 0.4, y), 0.2, RUBBER, 0.45 * a);
     }
     if s.blows.iter().any(|b| b.popped) || s.blows.is_empty() {
         return;

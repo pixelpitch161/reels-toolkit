@@ -3,7 +3,9 @@
 //!
 //! - Ordinary, Spotlight solo (straight, pierce): a stage lamp's pool of light goes looking for you, left, right, there
 //!   you are; and then the whole lamp comes flying down its own beam into your face. (Boxing's follow spot, taken at its
-//!   word.)
+//!   word.) The second time it goes round where it lies like a bottle in a bar, slower and slower, and stops on you; the
+//!   third time its bulb is dead, it comes over to see whether you are there and falls on you, and that mends it: you
+//!   take a bow in the limelight.
 //! - LV2, CONSTELLATION (chain): night falls on the page, stars come out and join up into a giant saxophone, and its bell
 //!   fires a shooting star that goes from ball to ball and ties them into a constellation of its own. (Boxing's.)
 //! - LV3, SATELLITE (trap): a satellite in gold foil unfolds its wings and shoots four steel corners into the paper round
@@ -14,7 +16,7 @@
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2,
-    seg, sin,
+    seg, sin, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, SILVER, SILVER_LO, SMOKE, Shot, Show,
@@ -122,15 +124,22 @@ fn spotlight_solo(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     fx.dim(0.34 * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(1.4, 3.0))));
     let gel = gel(s);
-    if s.age < 0.0 {
-        follow(fx, s, shot, gel);
-    } else {
+    if s.age >= 0.0 {
         crash(fx, s, shot, gel);
+    } else if nth(s) == 2 {
+        peers(fx, s, shot, gel);
+    } else {
+        follow(fx, s, shot, gel);
     }
     // what stands behind gets its bulb
     for w in s.blows.windows(2).filter(|w| w[1].slot > w[0].slot) {
         bulb(fx, s, &w[0], &w[1]);
     }
+}
+
+/// Which of its three endings this turn has: they come one after the other.
+fn nth(s: &Strike) -> usize {
+    s.nth % 3
 }
 
 /// The middle of what the shot lands on.
@@ -219,6 +228,90 @@ fn follow(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
         Pose {
             off: polar((0.0, 0.0), s.way, -0.3 * fade(s.since(JUMPS), 0.3)),
             squash: -0.14 * fade(s.since(JUMPS), 0.3),
+            way: s.way,
+            ..Pose::REST
+        },
+    );
+}
+
+/// The third time its bulb goes out while it looks for you. It shakes itself, once, twice, no light; it comes hopping
+/// over to see whether you are there, leans over you, a little too far, and falls.
+fn peers(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
+    let out = pop(s.on(-4.0, -3.6));
+    let len = shot.len.max(1.0);
+    let mut turned = 0.0;
+    for (b, to) in [(-3.6, 0.8), (-3.0, -0.6), (-1.6, 0.0)] {
+        turned = lerp(turned, to, eio(s.on(b, b + 0.34)));
+    }
+    let on = [(-3.6, -2.6), (-2.52, -2.46), (-2.1, -2.0), (-1.7, -1.64)]
+        .iter()
+        .any(|&(a, b)| (a..b).contains(&s.b));
+    let shakes = bump(s.on(-2.25, -1.95)) + bump(s.on(-1.85, -1.6));
+    let hops = [s.on(-1.45, -1.15), s.on(-1.0, -0.7)];
+    let walks = 0.5 * (eio(hops[0]) + eio(hops[1]));
+    let falls = ei(s.on(-0.42, 0.0));
+    let k = lerp(lerp(1.0, 1.25, walks), 1.42, falls) * out;
+    // it stops before you, and one sees both
+    let near = (len - 3.1).max(1.25);
+    let (p, way) = shot.at(lerp(lerp(1.25, near, walks), len - NOSE * 1.42, falls) / len);
+    let p = off(p, way, 0.0, 0.16 * shakes * sin(s.t * 70.0));
+    // (it totters before it falls)
+    let totters = 0.2 * s.on(-0.8, -0.65) * (1.0 - falls) * sin((s.b + 0.8) * 26.0);
+    let side = s.dir();
+    let head = way + turned + totters - side * TAU * eio(s.on(-0.42, 0.0));
+    let h = MID + 0.6 + 1.3 * (bump(hops[0]) + bump(hops[1])) + 1.8 * bump(falls);
+    if on {
+        let pool = polar(p, head, 4.0_f64.min(len - 1.0));
+        beam(
+            fx,
+            polar(p, head, 0.95 * k),
+            0.62 * k,
+            pool,
+            1.75 * eo(s.on(-3.6, -3.4)),
+            gel,
+            0.8,
+        );
+        fx.lit(up(pool, 2.4), gel, 0.7, 2.2);
+    }
+    if falls > 0.0 {
+        fx.streaks(up(off(p, way, -1.4 * k, 0.0), MID), way, 4.0, 0.85, WHITE, 1.0);
+    }
+    cable(fx, s, p, way, k, falls, shot);
+    lamp(
+        fx,
+        up(p, h),
+        head,
+        k,
+        gel,
+        if on { 1.0 } else { 0.0 },
+        0.55 + 0.35 * bump(shakes),
+    );
+    // pfft: a little smoke out of its nose
+    for i in 0..2u64 {
+        let u = s.on(-2.55 + 0.2 * i as f64, -1.7 + 0.2 * i as f64);
+        if u > 0.0 {
+            let q = polar(p, head, 1.2);
+            fx.puff(up((q.0, q.1 - 1.2 * u), MID + 1.5), 0.5, SMOKE, u, s.seed + 74 + i);
+        }
+    }
+    if let Some(b) = s.blows.first() {
+        // it hears something, there in the dark
+        let afraid = s.on(-1.15, -0.9);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.07 * afraid * sin(s.t * 75.0), 0.0),
+                squash: -0.12 * afraid - 0.1 * eo(s.on(-0.7, -0.5)),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+    fx.pose(
+        s.who,
+        Pose {
+            off: polar((0.0, 0.0), s.way, -0.3 * fade(s.since(-0.42), 0.3)),
+            squash: -0.14 * fade(s.since(-0.42), 0.3),
             way: s.way,
             ..Pose::REST
         },
@@ -328,8 +421,16 @@ fn crash(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
     let start = off(touch, way, -NOSE * k * (1.0 - 0.14 * flat), 0.0);
     let lies = roomy(s, off(touch, way, 1.0, 0.0), way);
     let side = if sin(angle(touch, lies) - way) > 0.0 { -1.0 } else { 1.0 };
+    // the second time it goes round and round where it lies, slower and slower, like a bottle in a bar, and stops on you.
+    // The third time the fall has mended it: its light is on, right in your face
+    let there = s.blows.first().filter(|b| !b.popped);
+    let ending = if there.is_some() { nth(s) } else { 0 };
     // ... and then home, by the cable
-    let home = ei(s.on(3.0, 3.9));
+    let home = if ending == 0 {
+        ei(s.on(3.0, 3.9))
+    } else {
+        ei(s.on(3.5, 4.15))
+    };
     let p = along(along(start, lies, 0.88 * eo(fly) + 0.12 * again), s.me, home);
     let h = if fly < 1.0 {
         lerp(MID + 0.6, 0.6, fly) + 3.4 * bump(fly)
@@ -337,11 +438,26 @@ fn crash(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
         0.6 + 0.8 * bump(again)
     };
     // (it comes to lie with its nose toward you still)
-    let roll = way + side * (TAU * eo(fly) + 0.55 * eio(seg(age, 0.1, 0.86)) - 0.9 * home);
+    let roll = match there.filter(|_| ending > 0) {
+        Some(b) => {
+            let to = angle(lies, b.at);
+            let rest = turn(way, to, eio(seg(age, 0.1, 0.62))) + side * TAU * eo(fly);
+            if ending == 1 {
+                rest + side * bottle(s) - side * 0.9 * home
+            } else {
+                rest - side * 0.9 * home
+            }
+        }
+        None => way + side * (TAU * eo(fly) + 0.55 * eio(seg(age, 0.1, 0.86)) - 0.9 * home),
+    };
     let size = k * lerp(1.0, 0.86, fly) * (1.0 - 0.75 * home);
     if home < 1.0 && fly >= 1.0 {
         // the cable lies there in a curl, and goes tight
-        let tight = eio(s.on(2.5, 3.0));
+        let tight = if ending == 0 {
+            eio(s.on(2.5, 3.0))
+        } else {
+            eio(s.on(3.2, 3.5))
+        };
         let from = polar(s.me, angle(s.me, p), 0.9);
         let tail = polar(p, roll, -1.3 * size);
         let d = angle(from, tail);
@@ -357,14 +473,31 @@ fn crash(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
         fx.pipe(0.5, &line, CAN_LO, 0.0);
     }
     // its last light: on, off, on, off, on ... no
-    let on = [(1.25, 1.5), (1.75, 1.85), (2.1, 2.5), (2.75, 2.82)]
-        .iter()
-        .any(|&(a, b)| (a..b).contains(&s.b));
+    let on = match ending {
+        0 => [(1.25, 1.5), (1.75, 1.85), (2.1, 2.5), (2.75, 2.82)]
+            .iter()
+            .any(|&(a, b)| (a..b).contains(&s.b)),
+        1 => (1.0..3.5).contains(&s.b),
+        _ => s.b < 3.5,
+    };
     if on {
         let lens = polar(p, roll, 0.95 * size);
-        let k = 0.75 * (0.8 + 0.2 * sin(s.t * 90.0));
-        beam(fx, lens, 0.6 * size, polar(p, roll, 3.6), 1.15, gel, k);
-        fx.lit(up(polar(p, roll, 2.4), 2.0), gel, 0.7, 2.2);
+        let (far, r, k) = match there.filter(|_| ending > 0) {
+            // as far as you are, whatever it points at
+            Some(b) => (dist(p, b.at).max(2.4), 1.45, 0.95),
+            None => (3.6, 1.15, 0.75 * (0.8 + 0.2 * sin(s.t * 90.0))),
+        };
+        let pool = polar(p, roll, far);
+        beam(fx, lens, 0.6 * size, pool, r, gel, k * s.on(0.0, 0.15));
+        let shines = if ending == 0 {
+            (along(p, pool, 0.67), 2.0)
+        } else {
+            (pool, 2.4)
+        };
+        fx.lit(up(shines.0, shines.1), gel, 0.7, 2.2);
+    }
+    if let Some(b) = there {
+        limelight(fx, s, b, ending);
     }
     let hit = age < 0.03;
     lamp(
@@ -379,7 +512,7 @@ fn crash(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
     if fly >= 1.0 {
         fx.dust(p, 1.5, seg(age, 0.62, 1.05), s.seed + 5);
     }
-    let smoke = s.on(2.82, 3.9);
+    let smoke = if ending == 0 { s.on(2.82, 3.9) } else { 0.0 };
     for i in 0..3u64 {
         let u = seg(smoke, 0.2 * i as f64, 0.55 + 0.2 * i as f64);
         if u > 0.0 {
@@ -394,6 +527,64 @@ fn crash(fx: &mut Fx, s: &Strike, shot: &Shot, gel: Col) {
         fx.embers(at, None, age, 0.55, 12, 12.0, STAR, s.seed + 3);
     }
     fx.flash(up(touch, 2.6), gel, 2.6, 4.2, s.now);
+}
+
+/// How far the lamp has gone round where it lies, with the light on: two turns and slower and slower, past you and
+/// nearly to you ... there it stands; and then, clack, it is you after all.
+fn bottle(s: &Strike) -> f64 {
+    let last = 0.95;
+    (2.0 * TAU - last) * sin(PI / 2.0 * s.on(1.0, 2.5)) + last * pop(s.on(2.9, 3.08))
+}
+
+/// What the ball does with a lamp in its face: it is relieved that it is not the one, and then it is; or it takes a bow,
+/// one to each side, and a turn for the gallery.
+fn limelight(fx: &mut Fx, s: &Strike, b: &Blow, ending: usize) {
+    let rays = |fx: &mut Fx, since: f64| {
+        for i in 0..7 {
+            let an = -PI / 2.0 + 0.42 * f64::from(i - 3);
+            let u = seg(since, 0.0, 0.32);
+            if since > 0.0 && u < 1.0 {
+                let line =
+                    [1.6 + 0.7 * eo(u), 2.4 + 1.0 * eo(u)].map(|r| (polar(b.at, an, r), 0.13 * (1.0 - u) + 0.03));
+                fx.band(MID + 2.0, line, WHITE, 0.3, true, 1.0);
+            }
+        }
+    };
+    match ending {
+        1 => {
+            let (phew, me) = (s.on(2.5, 2.88), s.since(3.0));
+            rays(fx, me);
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 1.6 * bump(s.on(3.0, 3.4)),
+                    squash: -0.16 * bump(phew) + 0.2 * fade(me, 0.2),
+                    way: PI / 2.0,
+                    white: 0.3 * fade(me, 0.3),
+                    ..Pose::REST
+                },
+            );
+        }
+        2 => {
+            let bows = [(1.5, 1.95, -1.0), (2.0, 2.45, 1.0)].map(|(a, z, side)| side * bump(s.on(a, z)));
+            let bow = bows[0] + bows[1];
+            let turn_ = s.on(2.5, 3.1);
+            rays(fx, s.since(2.5));
+            rays(fx, s.since(3.1));
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (0.24 * bow, 0.3 * bow.abs()),
+                    lift: 2.2 * bump(turn_),
+                    roll: 32.0 * bow + 360.0 * eio(turn_),
+                    squash: -0.2 * bow.abs() - 0.16 * fade(s.since(3.1), 0.25),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+        _ => {}
+    }
 }
 
 /// Its bulb, knocked out of the lamp: over to the next ball, on which it goes pop.
@@ -800,15 +991,28 @@ fn corner(fx: &mut Fx, at: P3, turn: f64, k: f64, hot: f64) {
     let arm = 1.05;
     let ell = |g: f64| {
         let w = 0.23 + g;
-        [(w, -w), (w, arm + g), (-w, arm + g), (-w, w), (-arm - g, w), (-arm - g, -w)]
+        [
+            (w, -w),
+            (w, arm + g),
+            (-w, arm + g),
+            (-w, w),
+            (-arm - g, w),
+            (-arm - g, -w),
+        ]
     };
     let mut t = Tool::new(Place::facing(at, turn).scaled(k, k));
     t.slab(&ell(0.09), INK)
         .flat()
         .slab(&ell(0.0), hex(0xf1f3fb))
-        .slab(&[(-0.23, arm), (0.23, arm), (0.23, arm - 0.2), (-0.23, arm - 0.2)], ORCHID)
+        .slab(
+            &[(-0.23, arm), (0.23, arm), (0.23, arm - 0.2), (-0.23, arm - 0.2)],
+            ORCHID,
+        )
         .flat()
-        .slab(&[(-arm, -0.23), (-arm, 0.23), (0.2 - arm, 0.23), (0.2 - arm, -0.23)], ORCHID)
+        .slab(
+            &[(-arm, -0.23), (-arm, 0.23), (0.2 - arm, 0.23), (0.2 - arm, -0.23)],
+            ORCHID,
+        )
         .flat()
         .dot((0.0, 0.0), 0.2 * k, mix(ORCHID, WHITE, 0.1 + 0.9 * hot))
         .flat();
@@ -837,13 +1041,24 @@ fn struck_in(fx: &mut Fx, c: P, age: f64, seed: u64) {
     for i in 0..4 {
         let (p, an) = corner_at(c, LOCK, i);
         let out = an + PI / 4.0;
-        fx.cracks(polar(p, out, 0.1), 1.0, 4, seg(age, 0.0, 0.08), 0.9 * (1.0 - seg(age, 0.9, 1.4)), seed + i as u64);
+        fx.cracks(
+            polar(p, out, 0.1),
+            1.0,
+            4,
+            seg(age, 0.0, 0.08),
+            0.9 * (1.0 - seg(age, 0.9, 1.4)),
+            seed + i as u64,
+        );
         fx.dust(p, 0.75, seg(age, 0.02, 0.5), seed + 7 + i as u64);
         let u = seg(age, 0.0, 0.24);
         if u < 1.0 {
             for a in [-0.55, 0.0, 0.55] {
                 let q = polar(p, out + a, 0.4 + 0.7 * eo(u));
-                let line = [(q, 0.03), (polar(q, out + a, 0.3), 0.11 * (1.0 - u) + 0.02), (polar(q, out + a, 0.8), 0.02)];
+                let line = [
+                    (q, 0.03),
+                    (polar(q, out + a, 0.3), 0.11 * (1.0 - u) + 0.02),
+                    (polar(q, out + a, 0.8), 0.02),
+                ];
                 fx.band(MID + 2.0, line, WHITE, 0.0, true, 1.0);
             }
         }
@@ -889,7 +1104,13 @@ fn satellite(fx: &mut Fx, s: &Strike) {
                 let (from, _) = corner_at((p.0, p.1 + bob), 0.95, i);
                 let at = along(from, to, ei(flies));
                 let h = lerp(MID + 4.0, MID, ei(flies));
-                corner(fx, up(at, h), an + TAU * (1.0 - flies) * f64::from(u8::from(flies > 0.0)), 0.8 + 0.2 * flies, 1.0);
+                corner(
+                    fx,
+                    up(at, h),
+                    an + TAU * (1.0 - flies) * f64::from(u8::from(flies > 0.0)),
+                    0.8 + 0.2 * flies,
+                    1.0,
+                );
             }
         }
         for (b, side) in [(-3.0, -1.0), (-2.5, 1.0)] {
@@ -952,14 +1173,30 @@ fn satellite(fx: &mut Fx, s: &Strike) {
             let since = s.since(1.15);
             let burns = (1.0 - ei(seg(since, 0.2, 0.32))) * f64::from(u8::from(since >= 0.0));
             if burns > 0.0 {
-                column(fx, &Ray { at: c, t: s.t, seed: s.seed }, at, burns, since);
+                column(
+                    fx,
+                    &Ray {
+                        at: c,
+                        t: s.t,
+                        seed: s.seed,
+                    },
+                    at,
+                    burns,
+                    since,
+                );
             }
             if since > 0.1 {
                 let hole = eo(seg(since, 0.1, 0.25)) * (1.0 - s.on(3.6, 4.2));
                 fx.scorch(c, 1.7 * hole, 0.95, s.seed);
                 for i in 0..3u64 {
                     let u = seg(since, 0.2 + 0.16 * i as f64, 0.9 + 0.16 * i as f64);
-                    fx.puff(up((c.0 + 0.3 * rnd2(s.seed, i), c.1 - 1.2 * u), 1.0 + u), 0.6, SMOKE, u, s.seed + 60 + i);
+                    fx.puff(
+                        up((c.0 + 0.3 * rnd2(s.seed, i), c.1 - 1.2 * u), 1.0 + u),
+                        0.6,
+                        SMOKE,
+                        u,
+                        s.seed + 60 + i,
+                    );
                 }
             }
         }
@@ -975,7 +1212,10 @@ fn homeward(fx: &mut Fx, at: P, look: f64, goes: f64, dir: f64, blink: bool, t: 
     }
     let folds = 1.0 - eo(seg(goes, 0.0, 0.22));
     let u = seg(goes, 0.12, 1.0);
-    let q = (at.0 - dir * 9.0 * u * u, at.1 - 5.0 * u * u - 0.5 * bump(seg(goes, 0.0, 0.3)));
+    let q = (
+        at.0 - dir * 9.0 * u * u,
+        at.1 - 5.0 * u * u - 0.5 * bump(seg(goes, 0.0, 0.3)),
+    );
     if u > 0.0 {
         let back = angle((q.0 - dir * 9.0, q.1 - 5.0), q);
         for i in 0..5u64 {
@@ -984,7 +1224,15 @@ fn homeward(fx: &mut Fx, at: P, look: f64, goes: f64, dir: f64, blink: bool, t: 
             fx.puff(up(p, MID + 1.0), 0.45, WHITE, own, seed + i);
         }
     }
-    craft(fx, up(q, MID + 3.6), look + dir * 0.9 * eio(u), CRAFT, (folds, folds), blink, 0.0);
+    craft(
+        fx,
+        up(q, MID + 3.6),
+        look + dir * 0.9 * eio(u),
+        CRAFT,
+        (folds, folds),
+        blink,
+        0.0,
+    );
 }
 
 /// A ping from the dish at `from` on to the ball at `c`, `age` seconds after it.
@@ -1055,7 +1303,11 @@ fn orbit(fx: &mut Fx, w: &Worn) {
     let way = angle(p, w.at);
     let burns = 1.0 - ei(seg(gone, 0.3, 0.46));
     if burns > 0.0 {
-        let ray = Ray { at: w.at, t: w.t, seed: w.seed };
+        let ray = Ray {
+            at: w.at,
+            t: w.t,
+            seed: w.seed,
+        };
         column(fx, &ray, p, burns, gone);
     }
     // its corners jump out of the paper
@@ -1071,7 +1323,16 @@ fn orbit(fx: &mut Fx, w: &Worn) {
     let shake = if gone < 0.46 { 0.07 * sin(w.t * 90.0) } else { 0.0 };
     // ... and that was that: it goes home
     let dir = if w.side == 0 { 1.0 } else { -1.0 };
-    homeward(fx, (p.0 + shake, p.1), way, seg(gone, 0.5, 1.18), dir, gone < 0.46, w.t, w.seed);
+    homeward(
+        fx,
+        (p.0 + shake, p.1),
+        way,
+        seg(gone, 0.5, 1.18),
+        dir,
+        gone < 0.46,
+        w.t,
+        w.seed,
+    );
     let smokes = seg(gone, 0.4, 1.2);
     for i in 0..3u64 {
         let u = seg(smokes, 0.2 * i as f64, 0.5 + 0.2 * i as f64);
@@ -1116,7 +1377,11 @@ fn cross_hairs(fx: &mut Fx, s: &Strike) {
     let Some(m) = s.marks.first() else { return };
     let c = s.blows.first().map_or(m.at, |b| b.at);
     // (one that burst had its column sooner)
-    let from = if s.blows.first().is_some_and(|b| b.popped) { 1.2 } else { 3.9 };
+    let from = if s.blows.first().is_some_and(|b| b.popped) {
+        1.2
+    } else {
+        3.9
+    };
     let k = s.on(from, from + 0.7);
     if k <= 0.0 {
         return;

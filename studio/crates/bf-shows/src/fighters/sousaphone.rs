@@ -430,7 +430,11 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
     let out = 2.0;
     let mouth = polar(touch, end, 0.22 - out);
     let show = out * seg(s.now, -BURST, 0.0) * (1.0 - ei(s.on(1.5, 2.1)));
-    let bores = if main { 1.0 - s.on(STRIKES, STRIKES + 0.05) } else { 1.0 - s.on(1.2, 1.6) };
+    let bores = if main {
+        1.0 - s.on(STRIKES, STRIKES + 0.05)
+    } else {
+        1.0 - s.on(1.2, 1.6)
+    };
     let c = off(touch, end, 1.0, 0.0);
     let up_ = if main { jet(s.b) } else { 0.0 };
     // (where the ball dances on the water; not higher than the page is)
@@ -517,7 +521,14 @@ fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
     let base = (c.0, c.1 + 0.75);
     let wet = s.on(STRIKES, STRIKES + 0.5) * (1.0 - s.on(2.9, 3.9));
     fx.paper()
-        .oval(base, 2.5 * wet.sqrt(), 1.5 * wet.sqrt(), 0.0, mix(WATER, WHITE, 0.3), 0.5 * wet)
+        .oval(
+            base,
+            2.5 * wet.sqrt(),
+            1.5 * wet.sqrt(),
+            0.0,
+            mix(WATER, WHITE, 0.3),
+            0.5 * wet,
+        )
         .oval(base, 0.8, 0.5, 0.0, hex(0x2a1814), 0.9 * wet);
     if k <= 0.05 {
         return;
@@ -566,7 +577,15 @@ fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let head = tunnel_at(s, shot, u);
         if s.b < -1.4 || s.b > -0.62 && s.age < 0.0 {
             let n = (s.t * 7.0) as u64;
-            fx.scraps(up(head, 0.4), (s.t * 7.0).fract() * 0.43, 0.43, 5, 6.0, hex(0xf3e6cc), s.seed + n);
+            fx.scraps(
+                up(head, 0.4),
+                (s.t * 7.0).fract() * 0.43,
+                0.43,
+                5,
+                6.0,
+                hex(0xf3e6cc),
+                s.seed + n,
+            );
             fx.dust(head, 1.0, (s.t * 5.0).fract(), s.seed + n);
         }
         if s.b < -1.4 {
@@ -594,7 +613,15 @@ fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let tip = (mouth.0 + 1.6 * sway, mouth.1 - show);
     if show > 0.06 {
         let slows = 7.0 * s.now - 1.6 * s.now * s.now;
-        drill(fx, up(tip, LOW + 0.5), -PI / 2.0 + 0.6 * sway, 1.12, -slows, 0.0, show / 1.12);
+        drill(
+            fx,
+            up(tip, LOW + 0.5),
+            -PI / 2.0 + 0.6 * sway,
+            1.12,
+            -slows,
+            0.0,
+            show / 1.12,
+        );
         fx.scraps(up(mouth, 0.5), s.age, 1.0, 9, 9.0, hex(0xf3e6cc), s.seed + 8);
         fx.dust(mouth, 1.7, seg(s.age, 0.0, 0.5), s.seed + 5);
     }
@@ -619,7 +646,16 @@ fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
         if s.b < 1.2 {
             let at = (tip.0, tip.1 + 0.2);
             let age = (s.now * 9.0).fract() / 3.0;
-            fx.chips(up(at, MID + 0.8), Some(PI / 2.0), age, 0.34, 4, 8.0, b.glass, s.seed + n as u64);
+            fx.chips(
+                up(at, MID + 0.8),
+                Some(PI / 2.0),
+                age,
+                0.34,
+                4,
+                8.0,
+                b.glass,
+                s.seed + n as u64,
+            );
         }
     }
     if gone && s.b > 0.5 {
@@ -628,7 +664,13 @@ fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let p = along(p0, (tip.0, tip.1 + 0.15), eio(u));
         if goes > 0.05 {
             let at = up((p.0, p.1 - 2.0 * bump(u)), MID + 1.0 + 2.0 * bump(u));
-            shako(fx, at, dir * TAU * eio(u) + 0.8 * sway, 0.82 * goes, 1.1 * sin(6.0 * s.b));
+            shako(
+                fx,
+                at,
+                dir * TAU * eio(u) + 0.8 * sway,
+                0.82 * goes,
+                1.1 * sin(6.0 * s.b),
+            );
         }
     }
 }
@@ -646,12 +688,26 @@ fn looks_about(fx: &mut Fx, s: &Strike, p0: P, c: P) {
     let out = pop(s.on(-1.4, -1.15)) * (1.0 - ei(s.on(-0.74, -0.62)));
     let shown = 1.5 * out;
     let home = s.on(2.7, 3.1);
-    fx.paper()
-        .oval((p0.0, p0.1 + 0.2), 0.95, 0.45, 0.0, hex(0x2a1814), 0.9 * (1.0 - s.on(3.1, 3.6)));
+    fx.paper().oval(
+        (p0.0, p0.1 + 0.2),
+        0.95,
+        0.45,
+        0.0,
+        hex(0x2a1814),
+        0.9 * (1.0 - s.on(3.1, 3.6)),
+    );
     let foot = p0.1 + 0.3;
     if shown > 0.05 {
         let cut = LONG - shown;
-        drill(fx, up((p0.0, foot + cut), MID + 0.4), PI / 2.0, 1.0, 2.0 * s.b, cut, LONG);
+        drill(
+            fx,
+            up((p0.0, foot + cut), MID + 0.4),
+            PI / 2.0,
+            1.0,
+            2.0 * s.b,
+            cut,
+            LONG,
+        );
     }
     let gone = s.blows.first().is_none_or(|b| b.popped);
     if gone && s.b > 0.5 || home >= 1.0 {
@@ -664,7 +720,11 @@ fn looks_about(fx: &mut Fx, s: &Strike, p0: P, c: P) {
     let start = 0.35 * bump(s.on(-0.92, -0.74));
     let hangs = s.on(-0.74, -0.7);
     let drops = ei(s.on(-0.36, -0.12));
-    let high = if hangs > 0.0 { 1.5 * (1.0 - drops) + 0.25 * bump(s.on(-0.12, 0.1)) } else { shown };
+    let high = if hangs > 0.0 {
+        1.5 * (1.0 - drops) + 0.25 * bump(s.on(-0.12, 0.1))
+    } else {
+        shown
+    };
     // it looks after the drill, and hops into the hole
     let peeps = 0.4 * bump(s.on(1.0, 1.25)) + 0.4 * bump(s.on(1.5, 1.75)) + 0.9 * bump(s.on(2.5, 2.8));
     let lies_ = 0.42 * dir * drops * (1.0 - s.on(0.9, 1.1));
@@ -829,7 +889,11 @@ fn tunnel(fx: &mut Fx, s: &Strike) {
     } else {
         polar(touch, end, -1.78)
     };
-    let between = if early { tunnel_at(s, shot, short_of(shot)) } else { line[0] };
+    let between = if early {
+        tunnel_at(s, shot, short_of(shot))
+    } else {
+        line[0]
+    };
     let mut pen = fx.paper();
     let lit: Vec<P> = torn.iter().map(|p| (p.0 + 0.05, p.1 + 0.12)).collect();
     pen.stroke(&lit, 0.14, 0.14, WHITE, 0.5 * a)

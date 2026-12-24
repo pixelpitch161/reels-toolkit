@@ -1210,33 +1210,22 @@ fn slapped(fx: &mut Fx, s: &Strike, b: &Blow, way: f64) {
     if on > 0.05 {
         // (as big as the ball, and its fingers up: so one sees at once what it is)
         let cool = seg(b.age, 0.3, 1.6);
-        let k = 0.47 * (1.0 + 0.12 * fade(b.age - 0.1, 0.2));
+        let k = 0.45 * (1.0 + 0.12 * fade(b.age - 0.1, 0.2));
         let turned = 0.24 * cos(way).signum() + (14.0 * ring(shake, 9.0, 0.4)).to_radians();
         let mut t = Tool::new(Place::facing(up((c.0, c.1 + 0.04), MID + 0.3), turned).scaled(k * on, k * on));
-        let edge = mix(FIRE[0], hex(0xff9a7a), cool);
+        let edge = mix(FIRE[0], hex(0xc8553c), cool);
         let glow = mix(FIRE[2], hex(0xfff1e4), cool);
-        for (g, col) in [(1.0, edge), (0.8, glow)] {
-            let grown = |pts: &[P], c: P| -> Vec<P> {
-                pts.iter()
-                    .map(|p| (c.0 + g * (p.0 - c.0), c.1 + g * (p.1 - c.1)))
-                    .collect()
-            };
-            t.taper(
-                &[(0.95, -0.55), (1.45, -0.05), (1.75, 0.65)],
-                0.5 * g * k,
-                0.4 * g * k,
-                col,
-            )
-            .flat();
-            t.slab(&grown(&smooth(&PALM, 3), (0.0, 0.2)), col).flat();
-        }
-        for (p, q) in [
-            ((-1.0, 0.3), (0.5, 1.5)),
-            ((-0.9, -0.9), (1.1, 0.7)),
-            ((1.0, 0.3), (-0.5, 1.5)),
-            ((0.9, -0.9), (-1.1, 0.7)),
-        ] {
-            t.rod(p, q, 0.07 * k, edge).flat();
+        // (narrower than the mitt is, its thumb well off it and its cuff by itself, with no seams: a mitten's plain shape)
+        let palm: Vec<P> = smooth(&PALM, 3).iter().map(|p| (0.8 * p.0 - 0.12, p.1)).collect();
+        let thumb = smooth(&[(0.5, -0.75), (1.35, -0.2), (1.78, 0.62)], 3);
+        for (g, col) in [(0.0, edge), (0.2, glow)] {
+            let inner: Vec<P> = palm
+                .iter()
+                .map(|p| ((1.0 - g) * (p.0 + 0.12) - 0.12, (1.0 - 0.8 * g) * (p.1 - 0.2) + 0.2))
+                .collect();
+            t.taper(&thumb, (0.46 - g) * k, (0.42 - g) * k, col).flat();
+            t.slab(&inner, col).flat();
+            t.bar(-1.0 + g, -2.24 + 0.8 * g, 0.76 - g, -1.68 - 0.6 * g, col).flat();
         }
         fx.tool(t);
         for i in 0..5u64 {
@@ -1594,22 +1583,26 @@ fn climb(s: &Strike, u: f64) -> P {
     (c.0 + 0.4 * sin(TAU * 1.5 * u) * bump(u), c.1 - high * u)
 }
 
-/// Where the bottle stands: beside the shooter, where there is room for it and for the rocket in it.
+/// Where the bottle stands: beside the shooter, where there is room for it and for the rocket in it; if the enemy stands so
+/// near that there is none to fly in, on the shooter's other side.
 fn stand(s: &Strike) -> P {
-    let d = s.dir();
+    let (d, c) = (s.dir(), struck(s));
     let low = (s.me.1 + 1.6).max(7.4).min(s.page.1 - 0.9);
     let mut best = (f64::MIN, (s.me.0 + 2.4 * d, low));
-    for i in 0..5 {
+    for i in 0..8 {
+        let (behind, out) = (i >= 5, 0.7 * f64::from(i % 5));
+        let x = if behind { -1.9 - out } else { 2.0 + out };
         for j in 0..4 {
-            let p = (s.me.0 + (2.0 + 0.7 * f64::from(i)) * d, low + 0.8 * f64::from(j));
-            if p.1 > s.page.1 - 0.6 {
+            let p = (s.me.0 + x * d, low + 0.8 * f64::from(j));
+            if p.1 > s.page.1 - 0.6 || !(1.2..s.page.0 - 1.2).contains(&p.0) {
                 continue;
             }
             // (from its foot to the rocket's nose)
             let room = (s.mates.iter())
                 .flat_map(|m| (0..6).map(move |k| dist(m.at, (p.0, p.1 - f64::from(k)))))
                 .fold(2.0, f64::min);
-            let score = room - 0.3 * f64::from(i) - 0.35 * f64::from(j);
+            let near = (6.2 - dist(p, c)).max(0.0) + if behind { 0.8 } else { 0.0 };
+            let score = room - 0.43 * out - 0.35 * f64::from(j) - near;
             if score > best.0 {
                 best = (score, p);
             }
@@ -1692,13 +1685,14 @@ fn horn_rip(fx: &mut Fx, s: &Strike) {
 fn flight(fx: &mut Fx, s: &Strike, foot: P, aims: f64, c: P) {
     let from = off(foot, aims, SITS, 0.0);
     let to = off(c, aims, -0.95 - NOSE * FLIES, 0.0);
-    // (the loop goes round up the page)
+    // (the loop goes round up the page, a small one where the way is short)
     let side = if cos(aims) >= 0.0 { -1.0 } else { 1.0 };
+    let wide = (0.35 + 0.55 * dist(from, to)).clamp(0.75, 1.55);
     let at = |u: f64| {
         let v = seg(u, 0.12, 0.78);
         let a = TAU * v;
         let p = along(from, to, 0.35 * u + 0.65 * u * u);
-        off(p, aims, 1.55 * sin(a), side * 1.55 * (1.0 - cos(a)))
+        off(p, aims, wide * sin(a), side * wide * (1.0 - cos(a)))
     };
     let u = s.on(GOES, 0.0);
     let k = lerp(ROCKET, FLIES, eo(u));

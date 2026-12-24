@@ -702,6 +702,10 @@ fn to_edge(s: &Strike, p: P, way: f64) -> f64 {
 /// stands where the case does and what it brings home.
 fn lane(s: &Strike, to: P) -> (P, f64) {
     let (far, straight) = (dist(s.me, to), angle(s.me, to));
+    if s.blows.iter().any(|b| b.ball != s.blows[0].ball) {
+        // (it goes through others too: they stand on the straight way)
+        return (s.me, straight);
+    }
     for turned in [0.0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6] {
         let way = straight + turned;
         let from = polar(to, way, -far);

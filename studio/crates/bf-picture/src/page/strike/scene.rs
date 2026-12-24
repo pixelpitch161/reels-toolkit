@@ -280,8 +280,9 @@ pub struct Strike {
     pub beat: f64,
     /// This turn's own number, for what chance decides: the same in every frame, another in every turn.
     pub seed: u64,
-    /// How many times its side has fired this same attack before (the ordinary one, or the special of this level): 0 the first
-    /// time, then 1, 2 ...: what an attack that is another one every time picks by (`s.nth % 3`).
+    /// Which time it is that its side fires this same attack (the ordinary one, or the special of this level): 0 the first
+    /// time, then 1 and 2 (2 and 1 in every second match), 3 ...: what an attack that is another one every time picks by
+    /// (`s.nth % 3`).
     pub nth: usize,
     /// How long the picture stands still on the one, seconds: a sixteenth, or 0 for a turn in which nothing lands.
     pub held: f64,
@@ -376,6 +377,8 @@ pub struct Worn {
     pub what: Wear,
     /// Which special of the show gave it; none for the ordinary attack.
     pub level: Option<Level>,
+    /// Which time it was that its side fired that attack ([`Strike::nth`] of the turn that gave it).
+    pub nth: usize,
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
@@ -444,7 +447,7 @@ pub(super) fn kept(
         return None;
     }
     let m = d.m();
-    let b = &m.balls[ball];
+    let (x, y) = d.pic.scene.lives.place(ball, now);
     let s = crate::page::pose::stance(d, now, struck, ball);
     let gone = d
         .pic
@@ -460,7 +463,7 @@ pub(super) fn kept(
     };
     Some(Kept {
         ball,
-        at: (b.x / u + s.off.0, b.y / u + s.off.1),
+        at: (x / u + s.off.0, y / u + s.off.1),
         lift: s.lift.max(0.0),
         size: s.size * crate::page::spares::size(d.pic.scene.lives.spare(ball, now)),
         roll: s.turn,
@@ -471,7 +474,7 @@ pub(super) fn kept(
         t: now,
         beat: d.bar() / 4.0,
         seed: (m.seed ^ (0x6b70 + 977 * ball as u64)) & 0xFFFF_FFFF,
-        side: b.side.index(),
+        side: m.balls[ball].side.index(),
     })
 }
 
@@ -507,7 +510,8 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         let [x, y] = m.place(i, turn.t_one);
         to_p(x, y)
     };
-    let (age, beat) = (d.p - turn.t_one, d.bar() / 4.0);
+    let beat = d.bar() / 4.0;
+    let age = beat * waits(turn, (d.p - turn.t_one) / beat);
     let side = turn.side.index();
     let me = ball(who);
     let shots = shots_of(d, k, u);
@@ -598,9 +602,39 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
     })
 }
 
+/// The beat `b` of the turn `turn` as its act is told it. Where something that an earlier turn left on a ball goes off as
+/// this one aims, that has the first half beat to itself: the act waits, and has caught up a beat after its aim.
+fn waits(turn: &Turn, b: f64) -> f64 {
+    let (aim, half) = (-4.0, 0.5);
+    if b >= aim + 2.0 * half || crate::page::camera::gone_off(turn).is_empty() {
+        b
+    } else {
+        aim + 2.0 * (b - aim - half).max(0.0)
+    }
+}
+
+/// Whether what the turn `k` left on balls goes off as the next turn aims.
+pub(super) fn leaves_a_blow(m: &Match, k: usize) -> bool {
+    let n = m.turns[k].n;
+    (m.turns.get(k + 1)).is_some_and(|next| next.hits.iter().any(|h| h.from_turn == n && h.t < next.t_one))
+}
+
+/// Which time it is that the side that shoots in the turn `k` fires this attack (the ordinary one, or its special of the
+/// same level), for an attack that is another one every time: 0 the first time; then, in every second match the other
+/// way round, 1 and 2; then 3 ... Hardly any match has a third time: so each of three endings is seen in some matches.
+pub fn nth(m: &Match, k: usize) -> usize {
+    let n = times_before(m, k);
+    let round = n - n % 3;
+    if n > round && (m.seed ^ (m.turns[k].side.index() as u64)) & 1 == 1 {
+        round + 3 - n % 3
+    } else {
+        n
+    }
+}
+
 /// How many times the side that shoots in the turn `k` has fired the same attack before it: the ordinary one, or its special
 /// of the same level.
-fn nth(m: &Match, k: usize) -> usize {
+fn times_before(m: &Match, k: usize) -> usize {
     let what = |j: usize| m.fired(j).map(|f| f.special.level);
     let shot = |turn: &Turn| turn.ball.is_some() && !matches!(turn.play, Play::Lost | Play::Over);
     (m.turns[..k].iter().enumerate())
@@ -816,6 +850,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
             let w = Worn {
                 what,
                 level,
+                nth: nth(m, k),
                 ball: st.ball,
                 at: place(st.ball),
                 glass: lifted(d.color(m.balls[st.ball].side)),

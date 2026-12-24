@@ -85,8 +85,8 @@ struct Case {
     /// Its attack; that, how it ends and from which side, for a fault's line.
     which: Which,
     name: String,
-    /// Whether it is gone through frame by frame, timed and looked at for a flash: one turn of each attack is, its plain
-    /// hit from the left if there is one.
+    /// Whether it is gone through frame by frame, timed and looked at for a flash: one turn of each special is, its plain
+    /// hit from the left if there is one, and one of each of the ordinary attack's three endings.
     first: bool,
     /// The fight file, for the same match's picture without the shows.
     ff: FightFile,
@@ -200,6 +200,15 @@ fn camera(show: &Show, attacks: &[(Which, &'static str)], cases: &[Case], all: &
     }
 }
 
+/// A turn that is looked for: its attack, how it ends, and which of three endings its show then has by turns.
+struct Wanted<'a> {
+    which: Which,
+    attack: &'a str,
+    end: End,
+    word: &'a str,
+    nth: Option<usize>,
+}
+
 /// Adds to `cases` a turn of the fighter's for each of `attacks` and each end that its matches with `balls` a side have, on
 /// the left side or the right.
 fn find(
@@ -209,15 +218,32 @@ fn find(
     (left, balls): (bool, u8),
     cases: &mut Vec<Case>,
 ) -> Result<(), String> {
-    let mut wanted: Vec<(Which, &str, End, &str)> = (attacks.iter())
-        .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
+    let mut wanted: Vec<Wanted> = (attacks.iter())
+        .flat_map(|&(which, attack)| {
+            ENDS.iter().flat_map(move |&(end, word)| {
+                // (the ordinary attack ends in one of three ways, by turns: each of them is gone through frame by frame)
+                let three = which.is_none() && end == End::Hit && left && balls == 3;
+                let ways = if three {
+                    vec![Some(0), Some(1), Some(2)]
+                } else {
+                    vec![None]
+                };
+                ways.into_iter().map(move |nth| Wanted {
+                    which,
+                    attack,
+                    end,
+                    word,
+                    nth,
+                })
+            })
+        })
         .collect();
     // its first opponent; the others only for an attack that has not come up at all, and for the plain hit that is gone
     // through frame by frame
     for (i, vs) in turns::foes(name).enumerate() {
         if i > 0 {
             let first = |end: End| left && balls == 3 && end == End::Hit;
-            wanted.retain(|w| first(w.2) || !cases.iter().any(|c| c.which == w.0));
+            wanted.retain(|w| first(w.end) || !cases.iter().any(|c| c.which == w.which));
         }
         if !wanted.is_empty() {
             against(name, show, vs, left, balls, &mut wanted, cases)?;
@@ -233,7 +259,7 @@ fn against(
     vs: &str,
     left: bool,
     balls: u8,
-    wanted: &mut Vec<(Which, &str, End, &str)>,
+    wanted: &mut Vec<Wanted>,
     cases: &mut Vec<Case>,
 ) -> Result<(), String> {
     let (pair, shows) = if left {
@@ -246,16 +272,18 @@ fn against(
     let mut found: Vec<(Arc<Match>, u64, usize, Which, String, bool)> = Vec::new();
     turns::matches(&ff, 60, |m, seed| {
         for (k, turn) in m.turns.iter().enumerate().filter(|(_, t)| t.side.index() == me) {
-            let is = |w: &(Which, &str, End, &str)| turns::plays(turn, w.0) && turns::fits(m, turn, w.2);
+            let is =
+                |w: &Wanted| turns::plays(turn, w.which) && turns::fits(m, turn, w.end) && turns::ends_as(m, k, w.nth);
             let Some(at) = wanted.iter().position(is) else { continue };
-            let (which, attack, end, word) = wanted.remove(at);
+            let w = wanted.remove(at);
             let side = if left { 'A' } else { 'B' };
+            let ending = w.nth.map_or(String::new(), |n| format!(", ending {}", n + 1));
             let what = format!(
-                "{attack} ({word}, side {side} against {vs}, {balls} balls, match {seed}, turn {})",
-                turn.n
+                "{} ({}{ending}, side {side} against {vs}, {balls} balls, match {seed}, turn {})",
+                w.attack, w.word, turn.n
             );
-            let first = left && balls == 3 && end == End::Hit;
-            found.push((Arc::clone(m), seed, k, which, what, first));
+            let first = left && balls == 3 && w.end == End::Hit;
+            found.push((Arc::clone(m), seed, k, w.which, what, first));
         }
         wanted.is_empty()
     })?;
@@ -307,7 +335,13 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
             c.pic.strikes_alone(t, view)
         };
         let (_, page) = look((PAGE_W / 2.0, PAGE_H / 2.0, 0.5));
-        if of_it && b > -3.85 && b <= 0.0 && changed(&page, |_, _| true).0 < 12 {
+        // (it waits half a beat where something an earlier turn left goes off as it aims)
+        let begins = if turn.hits.iter().any(|h| h.t < one) {
+            -3.35
+        } else {
+            -3.85
+        };
+        if of_it && b > begins && b <= 0.0 && changed(&page, |_, _| true).0 < 12 {
             out.faults
                 .push(format!("{}: nothing to see {b:.2} beats from its hit", c.name));
         }

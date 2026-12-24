@@ -55,6 +55,8 @@ const HELP: &str = "show FIGHTER [options]
   --end WORD      a turn that ends so: hit (the default: a ball that stays), pop, dome, friend, note (one stopped it),
                   miss, or many (three balls or more)
   --pick N        the Nth fitting turn instead of the first (1)
+  --nth N         only turns in which the attack is the first, second or third of its three endings (1, 2 or 3: what its
+                  show picks by `s.nth % 3`)
   --strip FILE    one attack moving, at 30 frames a second, into an .mp4 or a .gif (needs ffmpeg), or a folder of PNGs
   --slow N        the strip this many times slower
   --out FILE      where the sheet goes (/tmp/shows/<fighter>[_<attack>].png)
@@ -102,6 +104,8 @@ struct Opts {
     bpm: f64,
     end: End,
     pick: usize,
+    /// Which of three endings: 0, 1 or 2.
+    nth: Option<usize>,
     check: bool,
     told: bool,
     strip: Option<PathBuf>,
@@ -243,6 +247,7 @@ fn opts() -> Result<Option<Opts>, String> {
         bpm: 118.0,
         end: End::Hit,
         pick: 1,
+        nth: None,
         check: false,
         told: false,
         strip: None,
@@ -301,6 +306,7 @@ fn opts() -> Result<Option<Opts>, String> {
                     .0;
             }
             "--pick" => o.pick = (number(&value()?)? as usize).max(1),
+            "--nth" => o.nth = Some((number(&value()?)? as usize).clamp(1, 3) - 1),
             "--check" => o.check = true,
             "--told" => o.told = true,
             "--strip" => o.strip = Some(value()?.into()),
@@ -406,7 +412,11 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
             };
             for (j, (which, _)) in wanted.iter().enumerate() {
                 for (k, turn) in m.turns.iter().enumerate() {
-                    if best[j].is_some() || turn.side.index() != me || !turns::plays(turn, *which) {
+                    if best[j].is_some()
+                        || turn.side.index() != me
+                        || !turns::plays(turn, *which)
+                        || !turns::ends_as(m, k, o.nth)
+                    {
                         continue;
                     }
                     if turns::fits(m, turn, o.end) {

@@ -7,8 +7,8 @@
 //! - LV2, SAD TROMBONE (big ring): paints a giant sad face on the page round the enemy; its ball is the nose. Honk, and wah,
 //!   wah, wah, waaah: the face gets sadder and cries the whole ring wet. Who was hit has a small rain cloud of its own for as
 //!   long as it is weak.
-//! - LV3, LOOK DOWN (2 shots): paints a black hole under the enemy, and the hole is real. It looks down, falls in, and a
-//!   beat later it falls out of the sky, back onto the page.
+//! - LV3, LOOK DOWN (2 shots): paints a black hole under the enemy, and the hole is real: the paper's edge, the counter's
+//!   wood, and then nothing. It looks down, falls in, and a beat later it falls out of the sky, back onto the page.
 //! - LOW, JUST PAINT (crash): paints a tunnel and a railway. Nothing happens. Then a real steam train comes out of the
 //!   paint, and the enemy bounces along over all its wagons.
 
@@ -953,8 +953,28 @@ fn painted_hole(fx: &mut Fx, s: &Strike, hole: P) {
     }
     t.slab(&round(1.0), mix(TAR, WHITE, 0.34)).flat();
     t.slab(&round(0.9), hex(0x05040a)).flat();
+    // it was only paint; but as somebody looks down there are walls in it: the paper is so thick, under it is the counter's
+    // wood, and then comes nothing
+    let deep = eo(s.on(-0.55, -0.25));
+    if deep > 0.0 {
+        let wall = |d: f64| -> Vec<P> {
+            let a = |i: i32| PI * (0.03 + 0.94 * f64::from(i) / 24.0);
+            let rim = (0..=24).map(|i| at(a(i), 0.9));
+            let foot = (0..=24).rev().map(|i| {
+                let (x, y) = at(a(i), 0.9);
+                (0.98 * x, y - d * deep * r * sin(a(i)))
+            });
+            rim.chain(foot).collect()
+        };
+        for (d, col) in [(0.62, WOOD[0]), (0.46, WOOD[1]), (0.15, WOOD[2])] {
+            t.slab(&wall(d), col).flat();
+        }
+    }
     fx.tool(t);
 }
+
+/// What one sees in the hole's wall, from below: wood in the dark, wood, and the page's cut edge.
+const WOOD: [Col; 3] = [hex(0x24121c), hex(0x5c3322), hex(0xe6d3a8)];
 
 /// How many tongues of paint leap up round it.
 const TONGUES: u64 = 13;
