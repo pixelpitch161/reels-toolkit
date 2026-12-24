@@ -2,12 +2,12 @@
 //! out to be maddeningly good at every game there is.
 //!
 //! - Ordinary, Pick toss (bank): one purple pick, and every time it is something else. (1) A shark's fin: it cuts through
-//!   the paper, once round the enemy, goes under, and what was under it bites; glass, bah. (2) Golf: it putts the enemy
-//!   over a green, round the rim, round, and in. (3) The tongue of a wheel of fortune, with the enemy for its hub: fast,
-//!   slower, one more, stop. (Boxing's bouncing pick; the three games are new.)
+//!   the paper, once round the enemy, goes under, and what was under it bites; glass, bah. (2) Six red cups in a triangle:
+//!   it flicks the enemy, once on the page, tock, and plop, into the first. (3) The tongue of a wheel of fortune, with the
+//!   enemy for its hub: fast, slower, one more, stop. (Boxing's bouncing pick; the three games are new.)
 //! - LV2, FRET SLIDE (beam): its neck, maple with black dots, is laid down plank by plank as a bowling lane. The enemy is
-//!   the head pin, neck and head and all, and the ball rolling at it has three finger holes that look like a shocked face. Strike! But for one
-//!   pin in the corner, until it stamps its foot. (New.)
+//!   the head pin, neck and head and all, and the ball rolling at it has three finger holes that look like a shocked face.
+//!   Strike! But for one pin in the corner, until it stamps its foot. (New.)
 //! - LV3, HEADSTOCK SWING (fan): baseball, with its own neck for a bat. They duck, they duck again, and the third one is
 //!   a home run: the ball sails up with stitches on it and comes down in a leather mitt. (Boxing's swing, played out.)
 //! - LOW, SLINGSHOT (giant): it sits down in a slingshot, backs up creaking to the page's edge, and shoots itself.
@@ -132,7 +132,7 @@ fn hops(shot: &Shot) -> Vec<f64> {
 /// Its shot leaves it when the rules say so: two and a half beats before the hit.
 const THROWN: f64 = -2.5;
 
-/// One purple pick, and every time it is something else: a shark's fin, a golf ball, the tongue of a wheel of fortune.
+/// One purple pick, and every time it is something else: a shark's fin, what flicks the enemy into a cup, the tongue of a wheel of fortune.
 fn games(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     // it swings its arm: forth, back, far back, and lets go
@@ -171,7 +171,7 @@ fn games(fx: &mut Fx, s: &Strike) {
     }
     match s.nth % 3 {
         0 => fin(fx, s, shot),
-        1 => golf(fx, s, shot),
+        1 => cups(fx, s, shot),
         _ => fortune(fx, s, shot),
     }
     // what jumps on to a neighbour is one more of them
@@ -604,87 +604,177 @@ fn shark(fx: &mut Fx, at: P, way: f64, k: f64, gape: f64, yuck: f64) {
     fx.tool(t);
 }
 
-// (2) golf
+// (2) the cups
 
-const GRASS: Col = hex(0x3fb24e);
-const GRASS_HI: Col = hex(0x74d65e);
-const GRASS_LO: Col = hex(0x1c6a34);
-/// How far the hole is from the enemy, how big it is, and when it falls in and comes out again, in beats.
-const PUTT: f64 = 3.0;
-const HOLE: f64 = 1.22;
-const DROPS: f64 = 1.5;
+const CUP: Col = hex(0xe8323c);
+const CUP_LO: Col = hex(0xa51a2e);
+const CUP_HI: Col = hex(0xff827a);
+const LIP: Col = hex(0xfff6e4);
+const ALE: Col = hex(0xffb42c);
+/// How far the first cup is from the enemy, and how far apart they stand, across and down the page.
+const THROW: f64 = 3.2;
+const CUPS: P = (2.10, 1.30);
+/// When the enemy bounces on the page, when it is in the cup, and when it comes out again, in beats.
+const TOCKS: f64 = 0.45;
+const PLOPS: f64 = 1.0;
 const COMES_OUT: f64 = 2.5;
 
-/// A green rolls itself out under the enemy, with a hole and a flag; the pick putts it: round the rim it goes, round,
-/// and in.
-fn golf(fx: &mut Fx, s: &Strike, shot: &Shot) {
+/// A red cup of ale, the middle of its mouth at `at`, `k` its size, leaning by `lean`: its mouth lies at the height `back`,
+/// its front at `front`, so that somebody can sit in it.
+fn cup(fx: &mut Fx, at: P, k: f64, lean: f64, (back, front): P) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(at, back), lean).scaled(k, k));
+    t.oval((0.0, 0.0), 1.06, 0.44, LIP)
+        .oval((0.0, 0.0), 0.91, 0.33, hex(0xd8bf98))
+        .flat()
+        .oval((0.0, -0.05), 0.86, 0.27, ALE)
+        .flat()
+        .oval((-0.24, -0.02), 0.36, 0.11, WHITE)
+        .flat()
+        .oval((0.32, -0.10), 0.22, 0.08, WHITE)
+        .flat();
+    fx.tool(t);
+    let edge: Vec<P> = (0..=12)
+        .map(|i| {
+            let a = PI + PI * f64::from(i) / 12.0;
+            (cos(a), 0.40 * sin(a))
+        })
+        .collect();
+    let mut body = edge.clone();
+    body.extend([(0.76, -1.80), (0.60, -1.94), (-0.60, -1.94), (-0.76, -1.80)]);
+    let mut t = Tool::new(Place::facing(up(at, front), lean).scaled(k, k));
+    t.slab(&body, CUP);
+    t.slab(
+        &[(-0.84, -0.40), (-0.56, -0.50), (-0.48, -1.74), (-0.66, -1.70)],
+        CUP_HI,
+    )
+    .flat();
+    t.slab(&[(0.50, -0.54), (0.90, -0.36), (0.72, -1.74), (0.44, -1.82)], CUP_LO)
+        .flat();
+    for y in [-1.05, -1.32] {
+        t.rod((-0.78, y), (0.78, y), 0.04, CUP_LO).flat();
+    }
+    t.taper(&edge, 0.12 * k, 0.12 * k, LIP);
+    fx.tool(t);
+}
+
+/// Six red cups have set themselves up in a triangle beside the enemy. The pick flicks it: once on the page, tock, and
+/// plop, into the first; there it sits, with froth on its head.
+fn cups(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let hit = s.blows.first();
     let c = hit.map_or_else(|| shot.at(1.0).0, |b| b.at);
-    let to = room(s, c, PUTT);
-    let hole = polar(c, to, PUTT);
-    let k = pop(s.on(-3.5, -2.9)) * (1.0 - ei(s.on(3.3, 3.8)));
-    if k > 0.02 {
-        let g = along(c, hole, 0.55);
-        let r = 3.45 * k;
-        let row = |r: f64, x0: f64, x1: f64| -> Vec<P> {
-            let edge = |x: f64| (r * r - x * x).max(0.0).sqrt();
-            let xs: Vec<f64> = (0..=6).map(|i| r * lerp(x0, x1, f64::from(i) / 6.0)).collect();
-            (xs.iter().map(|x| (g.0 + x, g.1 - edge(*x))))
-                .chain(xs.iter().rev().map(|x| (g.0 + x, g.1 + edge(*x))))
-                .collect()
-        };
-        let mut pen = fx.paper();
-        pen.disc(g, r + 0.30, GRASS_LO, 1.0).disc(g, r + 0.14, GRASS, 1.0);
-        for i in 0..4 {
-            let x = -0.96 + 0.50 * f64::from(i);
-            pen.poly(&row(r, x, x + 0.25), GRASS_HI, 0.75);
+    let to = room(s, c, THROW);
+    let mouth = polar(c, to, THROW);
+    // the others stand behind the first, as the enemy sees it: up the page or down it
+    let v = if sin(to) > 0.3 { 1.0 } else { -1.0 };
+    let set = |i: usize| {
+        let b0 = -3.6 + 0.14 * i as f64;
+        pop(s.on(b0, b0 + 0.35)) * (1.0 - ei(s.on(3.2, 3.7)))
+    };
+    let shiver =
+        |i: usize| 0.05 * ring(s.since(PLOPS + 0.05 * i as f64), 6.0, 0.4) * if i % 2 == 0 { 1.0 } else { -1.0 };
+    let mut rest: Vec<(usize, P)> = [(-0.5, 1.0), (0.5, 1.0), (-1.0, 2.0), (0.0, 2.0), (1.0, 2.0)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| (i + 1, (mouth.0 + CUPS.0 * x, mouth.1 + v * CUPS.1 * y)))
+        .collect();
+    rest.sort_by(|a, b| a.1.1.total_cmp(&b.1.1));
+    if v < 0.0 {
+        for (i, at) in &rest {
+            cup(fx, *at, set(*i), shiver(*i), (LOW, LOW + 0.05));
         }
-        let h = HOLE * pop(s.on(-3.1, -2.8)) * (1.0 - s.on(3.2, 3.4));
-        pen.disc(hole, h + 0.13, hex(0xf7f4e4), 1.0)
-            .disc(hole, h, hex(0x0c1a10), 1.0);
+    }
+    cup(
+        fx,
+        mouth,
+        set(0),
+        0.18 * ring(s.since(PLOPS), 3.2, 0.7),
+        (LOW + 0.1, MID + 0.3),
+    );
+    if v > 0.0 {
+        for (i, at) in &rest {
+            cup(fx, *at, set(*i), shiver(*i), (MID + 0.35, MID + 0.4));
+        }
     }
     skips(fx, s, shot);
-    // whoever goes to the hole: the enemy, or the pick itself if that is gone
-    let run = |b: f64| -> P {
-        let d = s.dir();
-        let far = 1.0;
-        let enter = to + PI - 0.75 * d;
-        let first = polar(hole, enter, far);
-        if b < 0.6 {
-            along(c, first, seg(b, 0.0, 0.6))
+    // whoever goes into the cup: the enemy, or the pick itself if that is gone. Where it is, and how high
+    let sits: P = (mouth.0, mouth.1 - 0.42);
+    let flies = |b: f64| -> (P, f64) {
+        let q = along(c, mouth, 0.46);
+        let (p, high) = if b < TOCKS {
+            let u = seg(b, 0.0, TOCKS);
+            (along(c, q, u), 2.0 * bump(u))
         } else {
-            let u = seg(b, 0.6, DROPS);
-            polar(hole, enter + d * TAU * 1.5 * u, far * (1.0 - 0.72 * ei(u)))
-        }
+            let u = seg(b, TOCKS, PLOPS);
+            (along(q, sits, u), 4.4 * bump(u))
+        };
+        ((p.0, p.1 - 0.6 * high), high)
     };
-    let falls = ei(s.on(DROPS - 0.05, DROPS + 0.12));
     if let Some(b) = hit.filter(|b| b.landed() && !b.popped) {
         let back = s.on(COMES_OUT, COMES_OUT + 0.6);
-        let p = if s.b < DROPS {
-            run(s.b)
+        let (p, high) = if s.b < PLOPS {
+            flies(s.b)
         } else {
-            along(hole, c, eio(back))
+            let bobs = 0.35 * ring(s.since(PLOPS), 2.6, 0.6) + 0.06 * sin(TAU * 0.5 * s.b);
+            let p = along((sits.0, sits.1 + bobs), c, eio(back));
+            ((p.0, p.1 - 1.6 * bump(back)), 3.0 * bump(back))
         };
-        let pops = if s.b < DROPS { 0.0 } else { bump(back) };
+        let inside = s.on(PLOPS - 0.12, PLOPS) * (1.0 - s.on(COMES_OUT + 0.1, COMES_OUT + 0.4));
+        let flat =
+            fade(s.since(TOCKS), 0.10) * s.on(TOCKS - 0.01, TOCKS) + bump(s.on(COMES_OUT + 0.55, COMES_OUT + 0.9));
         fx.pose(
             b.ball,
             Pose {
                 off: (p.0 - c.0, p.1 - c.1),
-                size: 1.0 - 0.30 * falls * (1.0 - eo(3.0 * back)),
-                lift: 3.0 * pops,
-                roll: 900.0 * eo(s.on(0.0, DROPS)) * s.dir(),
-                squash: 0.16 * bump(s.on(COMES_OUT + 0.55, COMES_OUT + 0.9)),
+                size: 1.0 - 0.20 * inside,
+                lift: high,
+                roll: if s.b < PLOPS {
+                    720.0 * s.on(0.0, PLOPS) * s.dir()
+                } else {
+                    9.0 * ring(s.since(PLOPS), 2.6, 0.7)
+                },
+                squash: -0.18 * flat,
                 way: PI / 2.0,
                 ..Pose::REST
             },
         );
+        // froth on its head, till it is home again
+        let froth = pop(s.on(PLOPS + 0.08, PLOPS + 0.35)) * (1.0 - ei(s.on(COMES_OUT + 0.5, COMES_OUT + 0.9)));
+        if froth > 0.05 {
+            let mut t = Tool::new(Place::facing(up((p.0, p.1 - 0.62), MID + 0.2 + high), 0.0).scaled(froth, froth));
+            for (x, y, r) in [
+                (-0.52, -0.04, 0.27),
+                (0.54, -0.02, 0.25),
+                (-0.20, 0.16, 0.34),
+                (0.24, 0.18, 0.32),
+                (0.02, 0.44, 0.24),
+            ] {
+                t.dot((x, y), r * froth, WHITE);
+            }
+            fx.tool(t);
+        }
     }
+    let bounce = along(c, mouth, 0.46);
+    fx.dust(
+        (bounce.0, bounce.1 + 0.7),
+        1.0,
+        seg(s.since(TOCKS), 0.0, 0.4),
+        s.seed + 14,
+    );
     // the pick bounces off it, and lies there
     if s.b >= 0.0 {
         let gone = hit.is_none_or(|b| b.popped);
         let (p, way) = shot.at(1.0);
         let (at, h, roll, k) = if gone {
-            (run(s.b), 0.5, 14.0 * eo(s.on(0.0, DROPS)), 1.0 - falls)
+            let (p, high) = flies(s.b);
+            (
+                p,
+                0.5 + high,
+                14.0 * eo(s.on(0.0, PLOPS)),
+                1.0 - s.on(PLOPS - 0.02, PLOPS + 0.08),
+            )
         } else {
             let u = s.on(0.0, 0.8);
             let back = way + PI + 0.5 * s.dir();
@@ -701,51 +791,11 @@ fn golf(fx: &mut Fx, s: &Strike, shot: &Shot) {
             fx.tool(t);
         }
     }
-    // the flag: it stands in the hole, and shakes when something falls in
-    let k = pop(s.on(-3.0, -2.6)) * (1.0 - ei(s.on(3.1, 3.5)));
-    let out = if hole.0 < c.0 { -1.0 } else { 1.0 };
-    if k > 0.02 {
-        let shiver = 0.22 * ring(s.since(DROPS + 0.08), 5.0, 0.7);
-        let mut t =
-            Tool::new(Place::facing(up((hole.0, hole.1 - 0.1), MID + 1.6), 0.05 * out + shiver).scaled(out * k, k));
-        t.rod((0.0, 0.0), (0.0, 3.1), 0.085, hex(0xfff8e8)).flat();
-        for i in 0..3 {
-            let y = 0.35 + 0.62 * f64::from(i);
-            t.rod((0.0, y), (0.0, y + 0.28), 0.085, hex(0xe8323c)).flat();
-        }
-        let wave = 0.14 * sin(s.t * 11.0);
-        t.slab(
-            &[
-                (0.05, 3.15),
-                (0.9, 2.95 + wave),
-                (1.75, 2.45 + 1.3 * wave),
-                (0.9, 2.12 + wave),
-                (0.05, 1.85),
-            ],
-            PEARL,
-        );
-        t.taper(
-            &[(0.2, 2.85), (0.8, 2.70 + wave), (1.35, 2.45 + wave)],
-            0.09,
-            0.05,
-            PEARL_HI,
-        )
-        .flat();
-        t.dot((0.0, 3.2), 0.16, hex(0xffd040));
-        fx.tool(t);
-    }
-    let top = (hole.0, hole.1 - 2.6);
-    for (i, col) in [hex(0xffd040), hex(0xf0343e), WHITE].into_iter().enumerate() {
-        fx.scraps(
-            up(top, MID + 2.0),
-            s.since(DROPS + 0.15),
-            0.9,
-            8,
-            9.0,
-            col,
-            s.seed + 3 + i as u64,
-        );
-    }
+    // plop: ale and froth
+    let top = up((mouth.0, mouth.1 - 0.2), MID + 0.6);
+    fx.splash(top, None, s.since(PLOPS), 0.8, 14, 9.0, ALE, s.seed + 3);
+    fx.splash(top, None, s.since(PLOPS + 0.04), 0.6, 9, 7.0, WHITE, s.seed + 4);
+    fx.shock((mouth.0, mouth.1 + 0.2), 2.4, seg(s.since(PLOPS), 0.0, 0.32), LIP);
 }
 
 // (3) the wheel of fortune
