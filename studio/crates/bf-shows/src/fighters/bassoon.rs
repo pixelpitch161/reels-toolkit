@@ -3,9 +3,11 @@
 //!
 //! - Ordinary, Tiptoe (steps, plain hit): grandmother's footsteps. A note of the page gets up on two legs in striped
 //!   stockings and elf shoes and comes over; on every beat the ball turns round to look, and it lies there, just a note.
-//!   Then it kicks with a leg longer than all of it, and lies there again as if nothing had been. The second time it is two
-//!   notes under one beam, in a three-legged race: one kicks, and both go over. The third time the ball knows, and stares:
-//!   the note stands there with one leg in the air, sweats, and is an ornament; it kicks when the ball turns away.
+//!   Then it kicks with a leg longer than all of it, and a boot that swells as it comes, and the ball goes up like a
+//!   football. (Every other time the ball knows, and stares: the note stands there with one leg in the air, sweats, and is
+//!   an ornament.) The second time it is two notes under one beam, in a three-legged race: one kicks, and both go over. The
+//!   third time it brings a rake and lays it down before the ball, teeth up: whack. Proud of it, it struts up, and treads on
+//!   the rake itself.
 //! - LV2, STACCATO (3 shots): staccato is a dot over a note, so a red hole punch comes hopping like a frog and punches
 //!   the ball like a ticket. The ball runs out of its holes, then the pressure gets up: round it goes like a lawn
 //!   sprinkler, and washes the punch away.
@@ -150,8 +152,11 @@ impl Sneak {
     }
 }
 
-/// The ribbon that ties two legs together.
+/// The ribbon that ties two legs together, and the rings on their stockings.
 const RIBBON: Col = hex(0xf04a5a);
+/// Their shoes: lighter than its own green, or nobody sees them on the page.
+const FELT: Col = hex(0x4cc05c);
+const FELT_LO: Col = hex(0x1c6a34);
 
 /// Two printed notes under one beam, their heads `up_by` high.
 fn joined(t: &mut Tool, up_by: f64, dir: f64) {
@@ -186,7 +191,7 @@ fn leg(t: &mut Tool, p: P, q: P, k: f64) {
     shoe(t, q, k);
 }
 
-/// A white stocking with green rings along `pts`, `r` thick, `n` rings between each two points.
+/// A white stocking with red rings along `pts`, `r` thick, `n` rings between each two points.
 fn stocking(t: &mut Tool, pts: &[P], r: f64, n: u32) {
     t.taper(pts, r, r, WHITE);
     for (p, q) in pts.iter().zip(&pts[1..]) {
@@ -195,7 +200,7 @@ fn stocking(t: &mut Tool, pts: &[P], r: f64, n: u32) {
             // (cut straight across: with round ends they would run together into one green leg)
             let mid = along(*p, *q, (f64::from(i) + 0.5) / f64::from(n));
             let c = |on: f64, across: f64| off(mid, a, on * half, across * r);
-            t.slab(&[c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)], GREEN)
+            t.slab(&[c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)], RIBBON)
                 .flat();
         }
     }
@@ -215,7 +220,7 @@ fn shoe(t: &mut Tool, q: P, k: f64) {
             p(0.46, 0.08),
             p(0.2, 0.26),
         ],
-        GREEN,
+        FELT,
     )
     .dot(p(0.88, 0.42), 0.13 * k, BRASS);
 }
@@ -264,8 +269,12 @@ const CAUGHT: [(f64, f64, f64); 2] = [(-2.78, -2.1, 0.68), (-0.92, -0.2, 1.0)];
 /// second time it is two, under one beam and tied by a leg, and the kick has them both over; the third time the enemy knows,
 /// and looks it straight in the face.
 fn tiptoe(fx: &mut Fx, s: &Strike) {
+    if s.nth % 3 == 2 {
+        return the_rake(fx, s);
+    }
     let Some(shot) = s.shots.first() else { return };
-    let (two, caught) = (s.nth % 3 == 1, s.nth % 3 == 2);
+    // (one, or two; and every other time it is one, the enemy knows)
+    let (two, caught) = (s.nth % 3 == 1, s.nth % 6 == 3);
     let watched = s.blows.first().is_some_and(|q| !q.popped);
     let d = s.dir();
     let b = s.b;
@@ -373,7 +382,7 @@ fn tiptoe(fx: &mut Fx, s: &Strike) {
     if leg_out > 0.02 {
         let front = if two { PAIR } else { 0.0 };
         let hip = (p.0 + (front + 0.25) * d, p.1 - STANDS + 0.45);
-        long_leg(fx, hip, touch, leg_out, d);
+        long_leg(fx, hip, touch, leg_out, d, if two { 1.15 } else { 1.65 });
     }
     if frozen > 0.0 {
         // the sweat runs down it
@@ -433,6 +442,12 @@ fn tiptoe(fx: &mut Fx, s: &Strike) {
     } else {
         0.0
     };
+    // (one boot as big as it is, and up it goes like a football, and comes down where it was)
+    let punt = if two || q.shielded { 0.0 } else { seg(s.b, 0.12, 0.88) };
+    let fly = bump(punt);
+    if punt > 0.0 && !q.popped {
+        fx.dust(c, 1.7, s.since(0.88) / 0.45, s.seed + 31);
+    }
     // (the third time it comes closer to look, and then, well, turns away)
     let (near, away) = if caught {
         (0.62, eio(s.on(-0.98, -0.82)) * (1.0 - s.on(-0.05, 0.0)))
@@ -442,20 +457,223 @@ fn tiptoe(fx: &mut Fx, s: &Strike) {
     fx.pose(
         q.ball,
         Pose {
-            off: polar((0.0, 0.0), toward, near * look - 0.22 * away),
+            off: {
+                let o = polar((0.0, 0.0), toward, near * look - 0.22 * away);
+                (o.0 + 0.9 * d * fly, o.1 - 2.1 * fly)
+            },
+            lift: 3.2 * fly,
+            squash: -0.2 * fade(s.since(0.88), 0.18) * f64::from(punt >= 1.0),
+            way: PI / 2.0,
             roll: spin + side * 16.0 * look - side * 22.0 * away + 6.0 * ring(s.age - 0.6, 3.0, 0.5),
             ..Pose::REST
         },
     );
 }
 
-/// The leg it kicks with, from the hip `hip` to the ball's rim at `touch`, `out` of its length, and its whole sole.
-fn long_leg(fx: &mut Fx, hip: P, touch: P, out: f64, d: f64) {
+// ---- The rake
+
+/// How long its handle is; how far from the ball's middle its teeth lie, and how low.
+const HANDLE: f64 = 3.5;
+const TEETH: P = (1.18, 0.92);
+const WOOD: Col = hex(0xffdc96);
+const IRON: Col = hex(0xf0402e);
+/// When it goes off the second time.
+const AGAIN: f64 = 1.5;
+
+/// A garden rake, its teeth's bar at `at`, its handle leaning by `lean` from upright toward `dir`: -90 degrees and it lies.
+fn rake(fx: &mut Fx, at: P3, lean: f64, dir: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, lean * dir).scaled(k, k));
+    t.rod((0.0, 0.0), (0.0, HANDLE), 0.17 * k, WOOD);
+    t.rod((0.0, HANDLE - 0.5), (0.0, HANDLE), 0.2 * k, RIBBON);
+    for i in 0..5 {
+        let x = 0.42 * (f64::from(i) - 2.0);
+        t.taper(&[(x, 0.0), (x, -0.62)], 0.12 * k, 0.07 * k, IRON);
+    }
+    t.bar(-1.05, -0.14, 1.05, 0.18, IRON);
+    fx.tool(t);
+}
+
+/// The third time it brings something: it lays a rake before the ball, teeth up, and goes and stands well back. The ball
+/// comes to see. Whack. It comes to see too, and is so pleased with itself that it does not look where it treads.
+fn the_rake(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let (d, b) = (s.dir(), s.b);
+    let (touch, way) = shot.at(1.0);
+    let hit = s.blows.first();
+    let c = hit.map_or(polar(touch, way, 1.0), |q| q.at);
+    let pivot = (c.0 - TEETH.0 * d, c.1 + TEETH.1);
+    let start = (s.me.0 + 2.0 * d, s.me.1 + 0.5);
+    let lays = (c.0 - 4.3 * d, c.1 + 1.15);
+    let waits = (c.0 - 5.1 * d, c.1 + 0.9);
+    // over in two dashes, down with the rake, and back out of its reach
+    let near = 0.5 * eio(s.on(-2.75, -2.1)) + 0.5 * eio(s.on(-1.8, -1.25));
+    let mut p = along(start, lays, near);
+    p = along(p, waits, eio(s.on(-0.95, -0.55)));
+    // it treads nearer, on the eighths, its nose in the air
+    let struts = (0..3)
+        .map(|i| eio(s.on(0.55 + 0.32 * f64::from(i), 0.75 + 0.32 * f64::from(i))))
+        .sum::<f64>()
+        / 3.0;
+    p = along(p, (pivot.0 - 0.1 * d, pivot.1 + 0.05), struts);
+    let up_and = |b0: f64, b1: f64| pop(s.on(b0, b0 + 0.14)) * (1.0 - ei(s.on(b1 - 0.1, b1)));
+    let stands = up_and(-3.68, 9.0);
+    let thrown = s.on(AGAIN, AGAIN + 0.75);
+    let moving = [(-2.75, -2.1), (-1.8, -1.25), (-0.95, -0.55), (0.55, 1.4)]
+        .iter()
+        .any(|&(b0, b1)| b > b0 && b < b1);
+    // it laughs behind its hand, if it had one: up and down on its heels
+    let laughs = f64::from(b > 0.12 && b < 0.55 || b > -0.5 && b < -0.1);
+    let hops = 0.16 * laughs * sin(TAU * 4.0 * b).abs();
+    // the rake: over its shoulder, then down before the ball, then up, and up again
+    let lies = -PI / 2.0;
+    let laid = eio(s.on(-1.3, -1.0));
+    let first = if b < 0.0 { ei(s.on(-0.14, 0.0)) } else { 1.0 };
+    let falls = |from: f64| ei(s.on(from, from + 0.35)) - 0.16 * bump(s.on(from + 0.35, from + 0.55));
+    let second = ei(s.on(AGAIN - 0.12, AGAIN));
+    let stuck = 0.14;
+    let trembles = 0.09 * ring(s.age, 7.0, 0.4) * f64::from(s.age > 0.0)
+        + 0.08 * ring(s.since(AGAIN), 7.0, 0.4) * f64::from(b > AGAIN);
+    let lean = if b < 0.35 {
+        lerp(lies, stuck, first) + trembles
+    } else if b < AGAIN {
+        lerp(lerp(stuck, lies, falls(0.35)), 0.3, second)
+    } else {
+        lerp(0.3, lies, falls(AGAIN + 0.55)) + trembles
+    };
+    let k = pop(s.on(-3.3, -3.05)) * (1.0 - ei(s.on(3.45, 3.75)));
+    let shoulder = (p.0 + 0.2 * d, p.1 - 1.25);
+    let at = along(shoulder, pivot, laid);
+    // (carried, its teeth in the air behind it)
+    let lean = lerp(2.2 + 0.1 * sin(TAU * 3.0 * b) * f64::from(moving), lean, laid);
+    let h = if b < -1.0 {
+        MID + 0.9
+    } else if b < 0.5 {
+        MID + 0.3
+    } else {
+        MID + 0.6
+    };
+    rake(fx, up((at.0, at.1 - 1.2 * bump(laid)), h), lean, d, k);
+    for (at, reach) in [(0.0, 1.0), (AGAIN, 0.8)] {
+        // the way its handle came
+        let u = seg(b, at - 0.12, at + 0.28);
+        if u > 0.0 && u < 1.0 {
+            let top = -PI / 2.0 + 0.14 * d;
+            let far = lerp(-1.4 * d, 0.0, seg(u, 0.0, 0.3));
+            fx.blade(
+                up(pivot, MID + 0.2),
+                0.86 * HANDLE,
+                top - 1.4 * d,
+                top + far,
+                0.6 * (1.0 - 0.8 * u) * reach,
+                WHITE,
+                0.95,
+            );
+        }
+    }
+    // what is left of it, once it has been hit too: it goes over the ball head over heels, and stands on its head
+    let lands = (c.0 + 3.1 * d, c.1 + 1.25);
+    let spin = if b < AGAIN {
+        0.0
+    } else {
+        TAU * 1.5 * lerp(thrown, eo(thrown), 0.5)
+    };
+    let mid_up = 0.72 * STANDS;
+    let mid = {
+        let from = (p.0, p.1 - mid_up);
+        let to = (lands.0, lands.1 - 0.75);
+        let mut q = along(from, to, thrown);
+        q.1 -= 2.9 * bump(thrown);
+        q
+    };
+    let sinks = ei(s.on(3.2, 3.6));
+    let settled = 0.16 * ring(s.since(AGAIN + 0.75), 3.0, 0.4) * f64::from(thrown >= 1.0);
+    let lean_it = if b < AGAIN {
+        d * (0.1 * f64::from(moving) - 0.16 * struts * (1.0 - s.on(1.3, 1.45)) + 0.3 * s.on(1.35, 1.5))
+    } else {
+        d * (spin + settled)
+    };
+    let feet = if b < AGAIN {
+        (p.0, p.1 - hops)
+    } else {
+        (mid.0 - mid_up * sin(lean_it), mid.1 + mid_up * cos(lean_it))
+    };
+    let step = if thrown >= 1.0 {
+        2.2 * b
+    } else if b > AGAIN {
+        4.0 * b
+    } else if moving {
+        3.0 * b
+    } else {
+        0.08
+    };
+    Sneak {
+        at: feet,
+        stands,
+        step,
+        lean: lean_it,
+        dir: if b > -0.95 && b < -0.6 { -d } else { d },
+        k: pop(s.on(-4.05, -3.85)) * (1.0 - sinks),
+        two: false,
+    }
+    .draw(
+        fx,
+        if b < AGAIN {
+            MID + 0.15
+        } else {
+            MID + 0.8 + 1.6 * bump(thrown)
+        },
+    );
+    fx.dust((lands.0, lands.1 + 0.1), 1.5, s.since(AGAIN + 0.75) / 0.5, s.seed + 5);
+    fx.star(
+        up((pivot.0 + 0.1 * d, pivot.1 - 2.1), MID + 1.0),
+        1.5,
+        WHITE,
+        s.since(AGAIN),
+        s.seed + 6,
+    );
+    fx.star(
+        up((pivot.0 + 0.55 * d, pivot.1 - 1.7), MID + 0.8),
+        1.7,
+        WHITE,
+        if s.age < 0.0 { -1.0 } else { s.now },
+        s.seed + 7,
+    );
+    let Some(q) = hit.filter(|q| !q.shielded) else { return };
+    // the ball: it hops up to have a look, and is sorry
+    let sees = pop(s.on(-0.85, -0.7)) * (1.0 - ei(s.on(-0.1, 0.0)));
+    let hop = bump(s.on(-0.42, -0.1));
+    let steps_on = eio(s.on(-0.42, -0.1)) * (1.0 - eo(seg(s.age, 0.0, 0.08)));
+    let knocked = fade(s.age, 0.8) * f64::from(s.age >= 0.0);
+    fx.pose(
+        q.ball,
+        Pose {
+            off: (
+                -d * 0.42 * steps_on + 0.75 * d * eo(seg(s.age, 0.0, 0.1)) * knocked,
+                -0.5 * hop,
+            ),
+            lift: 0.5 * hop,
+            roll: -14.0 * d * sees
+                + d * 520.0 * eo(seg(s.age, 0.0, 0.8))
+                + 9.0 * ring(s.age - 0.8, 3.0, 0.6) * f64::from(s.age > 0.8),
+            squash: -0.1 * fade(s.since(-0.1), 0.1) * f64::from(b > -0.1 && b < 0.0),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+}
+
+/// The leg it kicks with, from the hip `hip` to the ball's rim at `touch`, `out` of its length, and its whole sole, its boot
+/// `k` times a plain one: it swells on its way.
+fn long_leg(fx: &mut Fx, hip: P, touch: P, out: f64, d: f64, k: f64) {
     let a = angle(hip, touch);
-    let ankle = along(hip, polar(touch, a, -0.92), out);
+    let k = k * (0.45 + 0.55 * out);
+    let ankle = along(hip, polar(touch, a, -0.92 * k), out);
     let mut t = Tool::new(Place::page(MID + 1.2));
-    stocking(&mut t, &[hip, ankle], 0.22, 4);
-    let q = |x: f64, y: f64| off(ankle, a, x, y * d);
+    stocking(&mut t, &[hip, ankle], 0.22 * k, 4);
+    let q = |x: f64, y: f64| off(ankle, a, k * x, k * y * d);
     t.slab(
         &[
             q(-0.24, -0.24),
@@ -469,11 +687,21 @@ fn long_leg(fx: &mut Fx, hip: P, touch: P, out: f64, d: f64) {
             q(0.5, -0.95),
             q(0.42, -0.42),
         ],
-        GREEN,
+        FELT,
     )
-    .taper(&[q(0.82, 0.45), q(0.82, -0.8)], 0.08, 0.08, GREEN_LO)
+    .taper(&[q(0.8, 0.45), q(0.8, -0.8)], 0.1 * k, 0.1 * k, FELT_LO)
     .flat()
-    .dot(q(0.2, -1.32), 0.17, BRASS);
+    .slab(
+        &[
+            q(-0.34, -0.34),
+            q(-0.34, 0.36),
+            q(-0.02, 0.44),
+            q(0.08, 0.0),
+            q(-0.02, -0.42),
+        ],
+        BRASS,
+    )
+    .dot(q(0.2, -1.36), 0.2 * k, BRASS);
     fx.tool(t);
 }
 
