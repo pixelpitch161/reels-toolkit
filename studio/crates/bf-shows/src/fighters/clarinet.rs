@@ -3,7 +3,9 @@
 //! Boxing it keeps the claw cuts in threes and the leaps that are over before one sees them; the cat is new.
 //!
 //! - Ordinary, Twelfth jump (steps): a small black cat wiggles, leaps from step to step, lands on the ball with its
-//!   claws out, sits down beside it and licks its paw as if nothing had been.
+//!   claws out, sits down beside it and licks its paw as if nothing had been. The second time it walks up, sits down,
+//!   looks at us and pushes the ball off its mat, slowly, as cats do with every glass on every table. The third time it
+//!   leaps too far, slides past on its belly, and comes back as if it had meant to.
 //! - LV2, SQUEAK (freeze): a tin mouse is wound up, whirrs over the steps and runs into the enemy at full tilt. It goes to
 //!   pieces, and now the enemy has its ears, its whiskers and its tail, and likes them; until beside it two yellow eyes
 //!   open. That is why it misses its turn.
@@ -22,7 +24,7 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(leaps).hit(CLAWS),
+    ordinary: Act::new(jumps).hit(CLAWS),
     lv2: Act::new(squeak).marks(tracks).hit(Hit { star: 0.0, ..CLAWS }),
     lv3: Act::new(clarion).marks(swatted).hit(CLAWS),
     // (the cat with its chin on the page's edge pulls the yarn tight)
@@ -187,7 +189,7 @@ fn cat(fx: &mut Fx, spot: Spot, c: &Cat, open: f64, lit: f64) {
     t.dot((bell.0, bell.1 - 0.06), 0.11 * k, SILVER).metal();
     // eyes, nose
     let eye = |x: f64| at(x, 0.06);
-    let glow = mix(LAVENDER, WHITE, 0.35 * lit);
+    let glow = mix(EYES, WHITE, 0.35 * lit);
     if open > 0.12 {
         for x in [-0.14, 0.26] {
             t.oval(eye(x), 0.13, 0.15 * open, glow).flat();
@@ -214,7 +216,7 @@ fn cat(fx: &mut Fx, spot: Spot, c: &Cat, open: f64, lit: f64) {
         );
     }
     if lit > 0.0 && open > 0.5 {
-        fx.glow(up(place.point(at(0.06, 0.06)), spot.h), 1.1, LAVENDER, 0.6 * lit);
+        fx.glow(up(place.point(at(0.06, 0.06)), spot.h), 1.1, EYES, 0.45 * lit);
     }
 }
 
@@ -421,10 +423,346 @@ fn leaps(fx: &mut Fx, s: &Strike) {
         let p = (seat.0 + 0.38 * dir * SMALL, seat.1 - 1.82 * SMALL);
         let mut t = Tool::new(Place::facing(up(p, HIGH), 0.0));
         for x in [-0.24, 0.24] {
-            t.oval((x, 0.0), 0.17, 0.19, LAVENDER).flat();
+            t.oval((x, 0.0), 0.17, 0.19, EYES).flat();
             t.oval((x, 0.0), 0.055, 0.17, hex(0x120f18)).flat();
         }
         fx.tool(t);
+    }
+}
+
+/// The three: it leaps on them; it walks up and pushes them off their mat, as cats do with every glass on every table;
+/// it leaps too far.
+fn jumps(fx: &mut Fx, s: &Strike) {
+    let meant = s.shots.first().is_some_and(|x| x.on == On::Ball);
+    match s.nth % 3 {
+        1 if meant => pushes(fx, s),
+        2 if meant => skids(fx, s),
+        _ => leaps(fx, s),
+    }
+}
+
+/// Four legs at a stroll, `v` steps on, its tail straight up: nobody has called it.
+fn stroll(v: f64) -> Cat {
+    let (a, b) = (sin(TAU * v), cos(TAU * v));
+    let up_ = |x: f64| 0.08 + 0.22 * x.max(0.0);
+    Cat {
+        hip: (-0.72, 0.92 + 0.04 * a),
+        chest: (0.42, 0.9 - 0.04 * a),
+        head: (0.98, 1.42 + 0.05 * b),
+        hind: [(-0.72 + 0.42 * a, up_(b)), (-0.72 - 0.42 * a, up_(-b))],
+        fore: [(0.55 - 0.42 * a, up_(-b)), (0.55 + 0.42 * a, up_(b))],
+        tail: [(-1.12, 1.4), (-1.1, 2.1), (-1.32 + 0.18 * b, 2.65)],
+    }
+}
+
+/// How big the cat is that pushes.
+const GRAND: f64 = 1.55;
+
+/// It walks up, sits down before them, looks at us, and pushes them off their mat: a little; a little more; and off.
+fn pushes(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let c = lands_by(s, shot);
+    let dir = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let hit = s.blows.first().copied();
+    let gone = hit.is_none_or(|b| b.popped || b.shielded);
+    // its paw is this far out as it touches them, in its own measure
+    let touch = 1.2;
+    let seat = (c.0 - dir * (0.98 + touch * GRAND), c.1 + 1.12 * GRAND);
+    let home = (s.me.0 + 0.6 * dir, s.me.1 + 1.6);
+    let went = 1.0 - ei(s.on(3.45, 3.75));
+    let spot = |at: P, h: f64| Spot {
+        at,
+        h,
+        k: GRAND * went.max(0.02),
+        dir,
+        roll: 0.0,
+    };
+    // the shooter whistles after it, and looks away
+    fx.pose(
+        s.who,
+        Pose {
+            roll: 12.0 * sin(PI * s.b) * (1.0 - s.on(-0.5, 0.0)),
+            off: (-0.15 * dir * eo(s.on(-4.0, -3.6)) * (1.0 - s.on(2.5, 3.0)), 0.0),
+            ..Pose::REST
+        },
+    );
+    if s.b < -1.1 {
+        let u = s.on(-4.0, -1.1);
+        let go = lerp(u, eio(u), 0.5);
+        let p = along(home, seat, go);
+        let come = pop(s.on(-4.0, -3.7));
+        let v = dist(home, seat) * go / 2.3;
+        cat(
+            fx,
+            Spot {
+                k: GRAND * come.max(0.05),
+                ..spot(p, LOW)
+            },
+            &stroll(v),
+            1.0,
+            0.5,
+        );
+        return;
+    }
+    // three pushes, on the eighths, and off they go
+    let far = [(0.5, 0.78), (1.0, 1.25), (1.5, 1.72)]
+        .iter()
+        .map(|&(a, b)| 0.64 * eio(s.on(a, b)))
+        .sum::<f64>();
+    let far = if gone { 0.0 } else { far };
+    let sits = eio(s.on(-1.1, -0.75));
+    let lifts = eio(s.on(-0.6, -0.12));
+    let down = eio(s.on(1.85, 2.1));
+    let reach = if gone { eo(s.on(1.05, 1.3)) } else { down };
+    let lean = 0.42 * far / 1.92;
+    let paw = (touch + far / GRAND, 1.12);
+    let mut how = stroll(0.0).to(&SITS, sits);
+    // it takes aim with a paw in the air, and puts it there
+    let ready = (0.85, 1.55);
+    let fore = along(
+        along(SITS.fore[0], ready, eo(s.on(-0.6, -0.3))),
+        paw,
+        ei(s.on(-0.3, 0.0)),
+    );
+    let fore = along(fore, SITS.fore[0], reach);
+    how.fore[0] = along(how.fore[0], fore, lifts.max(f64::from(s.b > -0.12)));
+    how.chest.0 += lean * (1.0 - reach);
+    how.head.0 += 0.7 * lean * (1.0 - reach);
+    how.tail[2].0 += 0.4 * sin(PI * s.b);
+    // it has seen where they went; and it was not the cat
+    let peers = bump(s.on(1.95, 2.5));
+    how.head = (how.head.0 + 0.3 * peers, how.head.1 - 0.22 * peers);
+    let lick = if gone {
+        eio(s.on(1.35, 1.5))
+    } else {
+        eio(s.on(2.55, 2.7))
+    };
+    if lick > 0.0 {
+        let lap = bump(4.0 * s.b - (4.0 * s.b).floor()) * lick;
+        how = how.to(&LICKS, lick);
+        how.head.1 -= 0.12 * lap;
+    }
+    // (all the while it looks at us)
+    let stares = if lick > 0.5 {
+        0.0
+    } else {
+        1.0 + 0.35 * s.on(-0.75, -0.6)
+    };
+    if s.b >= 3.45 {
+        let mid = (seat.0, seat.1 - 1.8);
+        fx.puff(
+            up(mid, MID),
+            2.2,
+            mix(LAVENDER, WHITE, 0.45),
+            s.on(3.45, 4.0),
+            s.seed + 7,
+        );
+    }
+    if went > 0.03 {
+        cat(fx, spot(seat, LOW), &how, stares, 0.6);
+        // (its paw lies on the glass, not under it)
+        if s.b > -0.3 && reach < 0.5 {
+            let place = Place::facing(up(seat, MID + 0.1), 0.0).scaled(dir * GRAND, GRAND);
+            let mut t = Tool::new(place);
+            let p = how.fore[0];
+            t.taper(&[along(how.chest, p, 0.55), p], 0.2 * GRAND, 0.19 * GRAND, FUR)
+                .oval((p.0 + 0.03, p.1), 0.25, 0.23, FUR);
+            fx.tool(t);
+            let line: Vec<(P, f64)> = [(-0.05, 0.2), (0.14, 0.18), (0.25, 0.05)]
+                .map(|(x, y)| (place.point((p.0 + x, p.1 + y)), 0.05))
+                .to_vec();
+            fx.band(MID + 0.1, line, EDGE, 0.0, false, 1.0);
+        }
+    }
+    if gone {
+        return;
+    }
+    let Some(b) = hit.filter(|b| b.landed()) else { return };
+    // off the mat, plonk; and back up on it before anybody has seen
+    let falls = ei(s.on(1.72, 1.95));
+    let back = eio(s.on(2.85, 3.25));
+    let x = (far + 0.55 * falls) * (1.0 - back);
+    let plonk = s.since(1.95);
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (dir * x, 0.3 * falls * (1.0 - back)),
+            lift: 1.7 * bump(s.on(2.85, 3.25)),
+            roll: dir * (52.0 * (far + 0.55 * falls) * (1.0 - back) + 14.0 * bump(s.on(0.2, 0.5))),
+            size: 1.0 - 0.1 * falls * (1.0 - back),
+            squash: -0.26 * fade(plonk, 0.3) * f64::from(plonk > 0.0)
+                - 0.16 * fade(s.since(3.25), 0.25) * f64::from(s.b > 3.25),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+    let at = (b.at.0 + dir * 2.47, b.at.1 + 0.3);
+    fx.dust(at, 2.0, seg(plonk, 0.0, 0.5), s.seed + 11);
+    if (0.0..0.4).contains(&plonk) {
+        fx.ripple(at, 12.0 * plonk, 0.9, 3.0, 0.25 * fade(plonk, 0.4));
+    }
+}
+
+/// Flat on its belly, all fours out.
+const FLAT: Cat = Cat {
+    hip: (-0.8, 0.36),
+    chest: (0.5, 0.32),
+    head: (1.15, 0.5),
+    hind: [(-1.95, 0.3), (-1.7, -0.12)],
+    fore: [(1.85, -0.05), (1.75, 0.3)],
+    tail: [(-1.35, 0.7), (-1.9, 1.0), (-2.4, 0.75)],
+};
+/// One paw out to slap.
+const SLAPS: Cat = Cat {
+    head: (0.5, 1.72),
+    chest: (0.25, 1.1),
+    fore: [(1.35, 1.05), (0.28, 0.08)],
+    ..SITS
+};
+
+/// It leaps too far: right over them, and past them on its belly. It comes back as if it had meant to, and slaps them.
+fn skids(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let c = lands_by(s, shot);
+    let dir = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let home = (s.me.0 + 2.55 * dir, s.me.1 + 0.95);
+    let k = 1.3;
+    // where it comes down, where it stops, and where it sits to slap: on their far side
+    let lands = (c.0 + 0.7 * dir, c.1 + 2.0);
+    let stops = (c.0 + 3.4 * dir, c.1 + 2.15);
+    let seat = (c.0 + dir * (0.95 + 1.35 * k), c.1 + 1.05 * k);
+    let spot = |at: P, h: f64, way: f64, roll: f64| Spot {
+        at,
+        h,
+        k,
+        dir: way,
+        roll: roll * dir,
+    };
+    shooter_wiggles(fx, s);
+    // the marks of its claws where it slid
+    let slid = eo(s.on(-2.0, -1.3));
+    let dry = 1.0 - s.on(1.0, 2.6);
+    if slid > 0.0 && dry > 0.0 {
+        let mut pen = fx.paper();
+        for y in [-0.42, -0.14, 0.2, 0.46] {
+            let q = along(lands, stops, slid);
+            pen.stroke(
+                &[(lands.0 + 0.5 * dir * y, lands.1 + y), (q.0 + 0.9 * dir, q.1 + y)],
+                0.05,
+                0.12,
+                hex(0xf4ead4),
+                0.9 * dry,
+            );
+        }
+    }
+    if s.b < -4.0 {
+        return;
+    }
+    if s.b < -3.0 {
+        let come = eo(s.on(-4.0, -3.75));
+        let at = (lerp(s.me.0, home.0, come), home.1);
+        let wag = s.on(-3.75, -3.05);
+        let x = if wag > 0.0 && wag < 1.0 {
+            sin(TAU * 4.0 * wag)
+        } else {
+            0.0
+        };
+        cat(
+            fx,
+            spot(at, LOW, dir, 0.0),
+            &LANDS.to(&CROUCH, come).wiggle(1.3 * x),
+            pop(s.on(-3.8, -3.6)),
+            s.on(-3.4, -3.1),
+        );
+        return;
+    }
+    if s.b < -2.0 {
+        // high, and much too far
+        let u = s.on(-3.0, -2.0);
+        let how = CROUCH.to(&LEAP, eo(seg(u, 0.0, 0.25))).to(&FLAT, eio(seg(u, 0.7, 1.0)));
+        let p = along(home, lands, u);
+        let high = 4.2 * (1.0 - (2.0 * u - 1.0) * (2.0 * u - 1.0));
+        let roll = lerp(-0.55, 0.5, u) * bump(seg(u, -0.05, 1.1));
+        cat(
+            fx,
+            spot((p.0, p.1 - high), MID + 0.6 + 3.0 * bump(u), dir, roll),
+            &how,
+            1.0,
+            1.0,
+        );
+        return;
+    }
+    if s.b < -0.95 {
+        // on its belly, past them, and a moment of thought
+        let p = along(lands, stops, slid);
+        let flat = ring(s.since(-2.0), 3.0, 0.3);
+        fx.dust(p, 1.6, s.on(-2.0, -1.2), s.seed + 3);
+        let mut how = FLAT;
+        how.head.1 += 0.5 * eio(s.on(-1.35, -1.15)) - 0.1 * flat;
+        let open = if (-1.1..-1.03).contains(&s.b) {
+            0.0
+        } else {
+            1.0 + 0.3 * s.on(-1.35, -1.2)
+        };
+        cat(fx, spot(p, LOW, dir, 0.0), &how, open, 0.4);
+        return;
+    }
+    // back it comes, its tail up; it sits down; slap
+    let goes = eio(s.on(3.0, 3.6));
+    if s.b < -0.35 {
+        let u = s.on(-0.95, -0.35);
+        let v = 1.6 * u;
+        let how = FLAT.to(&stroll(v), eo(seg(u, 0.0, 0.2)));
+        cat(fx, spot(along(stops, seat, eio(u)), LOW, -dir, 0.0), &how, 1.0, 0.4);
+        return;
+    }
+    let sits = eo(s.on(-0.35, -0.2));
+    let draws = eo(s.on(-0.3, -0.1)) * (1.0 - ei(s.on(-0.1, 0.0)));
+    let slap = ei(s.on(-0.1, 0.0)) * (1.0 - eio(s.on(0.3, 0.6)));
+    let mut how = stroll(0.0).to(&SITS, sits).to(&SLAPS, slap);
+    how.fore[0] = along(how.fore[0], (0.75, 1.85), draws);
+    let lick = eio(s.on(0.95, 1.1)) * (1.0 - goes);
+    let lap = bump(4.0 * s.b - (4.0 * s.b).floor()) * lick;
+    how = how.to(&LICKS, lick);
+    how.head.1 -= 0.12 * lap;
+    how.tail[2].0 += 0.3 * sin(PI * s.b);
+    if goes < 1.0 {
+        let k = 1.0 - ei(goes);
+        cat(
+            fx,
+            Spot {
+                k: 1.3 * k.max(0.02),
+                ..spot(seat, if slap > 0.2 { MID + 0.2 } else { LOW }, -dir, 0.0)
+            },
+            &how,
+            if lick > 0.5 { 0.0 } else { 1.0 },
+            0.5 * slap,
+        );
+    }
+    if s.b > 3.0 {
+        fx.puff(
+            up((seat.0, seat.1 - 1.5), MID),
+            1.9,
+            mix(LAVENDER, WHITE, 0.45),
+            s.on(3.0, 3.6),
+            s.seed + 7,
+        );
+    }
+    let Some(b) = s.blows.first().filter(|b| b.landed()) else {
+        return;
+    };
+    cuts(fx, b.at, PI / 2.0 + 0.5 * dir, 2.9, s.since(0.0), s.seed);
+    if !b.popped && !b.shielded {
+        // it spins on its mat like a coin
+        let u = eo(seg(b.age, 0.0, 0.9));
+        fx.pose(
+            b.ball,
+            Pose {
+                roll: -dir * 720.0 * u,
+                off: (-0.5 * dir * bump(seg(b.age, 0.0, 0.5)), 0.0),
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -930,10 +1268,10 @@ fn mouse(fx: &mut Fx, at: P3, way: f64, k: f64, key: f64, flat: f64) {
 
 /// The squeak: long uneven spikes from where its nose met him along `way`, never the same for two frames; none over him.
 fn shriek(fx: &mut Fx, s: &Strike, c: P, way: f64, age: f64) {
-    if !(0.0..0.34).contains(&age) {
+    if !(0.0..0.24).contains(&age) {
         return;
     }
-    let on = 1.0 - ei(seg(age, 0.12, 0.34));
+    let on = 1.0 - ei(seg(age, 0.08, 0.24));
     let flick = (s.now * 20.0) as u64;
     let n = 9u32;
     for i in 0..n {
@@ -1578,8 +1916,8 @@ fn big_cat(fx: &mut Fx, c: P, look: P, wide: f64, open: f64) {
         if open > 0.1 {
             // (an eye: bright, its lid straight over it)
             t.oval(at(1.85 * x, -0.15), 1.22, 1.12 * open, hex(0x0c0a10)).flat();
-            t.oval(at(1.85 * x, -0.15), 1.08, 0.98 * open, hex(0x9a78ee)).flat();
-            t.oval(at(1.85 * x, 0.12), 0.88, 0.68 * open, LAVENDER).flat();
+            t.oval(at(1.85 * x, -0.15), 1.08, 0.98 * open, hex(0xe0a31c)).flat();
+            t.oval(at(1.85 * x, 0.12), 0.88, 0.68 * open, EYES).flat();
             let p = at(
                 1.85 * x + 0.42 * look.0.clamp(-1.0, 1.0),
                 -0.12 + 0.3 * look.1.clamp(-1.0, 1.0) * open,
@@ -1632,7 +1970,7 @@ fn big_cat(fx: &mut Fx, c: P, look: P, wide: f64, open: f64) {
     }
     if open > 0.4 {
         for x in [-1.85, 1.85] {
-            fx.glow(up(at(x, -0.1), h), 2.0, LAVENDER, 0.22 * open);
+            fx.glow(up(at(x, -0.1), h), 2.0, EYES, 0.2 * open);
         }
     }
 }
