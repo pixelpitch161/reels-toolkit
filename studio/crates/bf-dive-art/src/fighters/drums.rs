@@ -446,11 +446,17 @@ fn clap_trap(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         -56.0,
     );
     let in_hand = |b: f64| clap.spot(camp, -first, b);
-    if clap.tent && b < HOME + 0.1 {
-        let flat = if b < -0.03 { 1.0 } else { 0.34 };
+    if clap.tent && b < HOME + 0.9 {
+        // (squeezed between its hands, and springs open again as soon as it is let go)
+        let flat = if b < -0.03 {
+            1.0
+        } else {
+            lerp(0.46, 1.0, spring(seg(b, LETS_GO, LETS_GO + 0.5)))
+        };
         let roll = 2.0 * dmath::PI * -first * seg(b, LETS_GO, HOME);
-        let grows = spring(seg(b, OUT - 1.0, OUT - 0.4));
-        tent(fx, in_hand(b), grows, flat, roll, p.sn);
+        let grows = spring(seg(b, -3.2, -2.6)) * (1.0 - ei(seg(b, HOME + 0.4, HOME + 0.9)));
+        // (its door to the middle, where no hand is before it)
+        tent(fx, in_hand(b), grows, -first * flat, roll, p.sn);
     }
     // two arms on springs, a big hand at the end of each
     let back = seg(b, LETS_GO, LETS_GO + 0.45);
@@ -472,20 +478,22 @@ fn clap_trap(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                     (x, y, h + 40.0)
                 }
             };
-            let out = lerp(44.0, 27.0, ei(seg(b, WIDE, 0.0)));
+            let out = lerp(44.0, 34.0, ei(seg(b, WIDE, 0.0)));
             (x + out * side, y + 6.0, h)
         };
         for side in [-1.0, 1.0] {
             let from = (monkey.mid.0 + 36.0 * side, monkey.mid.1 + 6.0, monkey.mid.2 + 8.0);
             let to = between(from, reach(side), eo(seg(b, OUT, GRABS)) * (1.0 - ei(back)));
-            spring_arm(fx, from, to, 11.0);
-            mitt(
-                fx,
-                to,
+            let mitt = Mitt {
+                at: to,
                 side,
-                seg(b, GRABS - 0.08, GRABS),
-                eo(seg(b, WIDE - 0.05, WIDE + 0.08)),
-            );
+                shut: seg(b, GRABS - 0.08, GRABS),
+                flat: eo(seg(b, WIDE - 0.05, WIDE + 0.08)),
+            };
+            // (short springs bend: its elbows go out as it claps)
+            let bends = 58.0 * seg(b, WIDE, 0.0) * (1.0 - back);
+            spring_arm(fx, from, mitt.wrist(), 10.0, bends * side);
+            mitt.draw(fx);
         }
     }
     if b < 0.0 {
@@ -511,91 +519,164 @@ fn clap_trap(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-/// A coiled spring from one point to another, `wide` to either side.
-fn spring_arm(fx: &mut Fx, from: P3, to: P3, wide: f64) {
+/// A coiled spring from one point to another, `wide` to either side and bent by `bends` to the right (or to the left, below 0).
+/// It goes behind whoever stands on its way.
+fn spring_arm(fx: &mut Fx, from: P3, to: P3, wide: f64, bends: f64) {
     let (dx, dy, dh) = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
     let long = (dx * dx + dy * dy + dh * dh).sqrt();
     if long < 14.0 {
         return;
     }
-    let mut t = Tool::new(Place::axis(behind(between(from, to, 0.5), -44.0), (dx, dy, dh)));
-    let n = (long / 11.0).round().clamp(8.0, 22.0) as u32;
+    let place = Place::axis(behind(between(from, to, 0.5), 40.0), (dx, dy, dh));
+    // (sideways on the screen, as far as that is across the arm)
+    let bow = bends * place.y.0;
+    let mut t = Tool::new(place);
+    let n = ((long + bow.abs()) / 11.0).round().clamp(8.0, 22.0) as u32;
     let pts: Vec<(f64, f64)> = (0..=n)
         .map(|i| {
             let u = f64::from(i) / f64::from(n);
             let ends = if i == 0 || i == n { 0.0 } else { 1.0 };
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            (long * (u - 0.5), wide * side * ends)
+            (long * (u - 0.5), wide * side * ends + bow * 4.0 * u * (1.0 - u))
         })
         .collect();
     t.taper(&pts, 4.4, 4.4, STEEL).metal();
     fx.tool(t);
 }
 
-/// A big orange hand at `at`; `side` is the one it comes from (-1 left, 1 right). It is `shut` round something on its inner side
-/// (0 to 1), or `flat` for a clap, the fingers up.
-fn mitt(fx: &mut Fx, at: P3, side: f64, shut: f64, flat: f64) {
-    let mut t = Tool::new(Place::facing(behind(at, -50.0), 0.0));
-    let p = |held: (f64, f64), up: (f64, f64)| (-side * lerp(held.0, up.0, flat), lerp(held.1, up.1, flat));
-    for (i, y) in [17.0, 3.0, -11.0].into_iter().enumerate() {
-        let i = i as f64;
-        let long = 32.0 - 3.0 * i;
-        let x = -7.0 + 7.0 * i;
-        t.taper(
-            &[
-                p((4.0, y * 0.8), (x, 8.0)),
-                p((0.62 * long, y * lerp(1.7, 1.1, shut)), (x + 1.0, 32.0)),
-                p(
-                    (long, y * lerp(2.0, 0.8, shut)),
-                    (x + 4.0, 56.0 - 4.0 * (i - 1.0).abs()),
-                ),
-            ],
-            8.0,
-            7.0,
-            FUR,
-        );
-    }
-    t.oval((0.0, 0.0), lerp(20.0, 14.0, flat), lerp(20.0, 26.0, flat), FUR);
-    if flat < 0.5 {
-        t.dot(p((-3.0, 2.0), (-3.0, 2.0)), 11.0, mix(FUR, WHITE, 0.28));
-    } else {
-        t.taper(
-            &[
-                p((0.0, 0.0), (-2.0, -8.0)),
-                p((0.0, 0.0), (7.0, 4.0)),
-                p((0.0, 0.0), (6.0, 22.0)),
-            ],
-            8.0,
-            6.5,
-            FUR,
-        );
-    }
-    t.rod(
-        p((-18.0, -13.0), (-12.0, -28.0)),
-        p((-18.0, 13.0), (12.0, -28.0)),
-        6.0,
-        DARK_FUR,
-    );
-    fx.tool(t);
+/// One of its two big hands, at the end of a spring.
+struct Mitt {
+    /// Its palm.
+    at: P3,
+    /// On which arm it is: -1 the left one on the screen, 1 the right one.
+    side: f64,
+    /// How far its fingers are shut round something on its inner side, 0 to 1.
+    shut: f64,
+    /// 0 as it grabs, its fingers to the inside; 1 as it claps, its fingers up and its wrist low and outside.
+    flat: f64,
 }
 
-/// A tent from the camp of the festival at `at`, `size` of its size and `wide` of its width, turned by `roll`.
+impl Mitt {
+    /// A point of it between the one while it grabs and the one while it claps: to the inside and up from its palm.
+    fn p(&self, grabs: (f64, f64), claps: (f64, f64)) -> (f64, f64) {
+        (
+            -self.side * lerp(grabs.0, claps.0, self.flat),
+            lerp(grabs.1, claps.1, self.flat),
+        )
+    }
+
+    fn place(&self) -> Place {
+        Place::facing(behind(self.at, -50.0), 0.0)
+    }
+
+    /// Where the spring is fixed to it.
+    fn wrist(&self) -> P3 {
+        behind(self.place().point(self.p((-26.0, 0.0), (-19.0, -40.0))), 50.0)
+    }
+
+    fn draw(&self, fx: &mut Fx) {
+        let mut t = Tool::new(self.place());
+        // its wrist, with a brass ring round it
+        t.taper(
+            &[
+                self.p((0.0, 0.0), (0.0, -10.0)),
+                self.p((-14.0, 0.0), (-11.0, -28.0)),
+                self.p((-23.0, 0.0), (-17.0, -39.0)),
+            ],
+            15.0,
+            11.0,
+            FUR,
+        )
+        .rod(
+            self.p((-21.0, -13.0), (-28.0, -29.0)),
+            self.p((-21.0, 13.0), (-4.0, -39.0)),
+            6.0,
+            CYMBAL,
+        )
+        .metal();
+        // three fingers with a dark line between them, and a thumb
+        let shut = self.shut;
+        let fingers = [
+            ((17.0, 31.0), (-9.0, 4.0), (-15.0, 28.0), (-17.0, 45.0)),
+            ((2.0, 35.0), (0.0, 10.0), (-1.0, 34.0), (0.0, 58.0)),
+            ((-13.0, 29.0), (9.0, 4.0), (12.0, 28.0), (16.0, 47.0)),
+        ];
+        for ((y, long), root, mid, tip) in fingers {
+            t.taper(
+                &[
+                    self.p((4.0, 0.8 * y), root),
+                    self.p((0.62 * long, y * lerp(1.7, 1.1, shut)), mid),
+                    self.p((long, y * lerp(2.0, 0.85, shut)), tip),
+                ],
+                8.5,
+                7.0,
+                FUR,
+            );
+        }
+        t.oval(
+            (0.0, self.p((0.0, 0.0), (0.0, -8.0)).1),
+            19.0,
+            lerp(20.0, 23.0, self.flat),
+            FUR,
+        );
+        for (y, foot, top) in [(9.0, (-6.0, 6.0), (-8.5, 38.0)), (-6.0, (6.0, 6.0), (7.5, 38.0))] {
+            t.rod(
+                self.p((8.0, 0.9 * y), foot),
+                self.p((28.0, y * lerp(1.9, 0.95, shut)), top),
+                1.6,
+                mix(FUR, INK, 0.75),
+            )
+            .flat();
+        }
+        t.taper(
+            &[
+                self.p((-6.0, 10.0), (1.0, -20.0)),
+                self.p((4.0, 27.0), (14.0, -9.0)),
+                self.p((lerp(12.0, 18.0, shut), lerp(38.0, 30.0, shut)), (20.0, 9.0)),
+            ],
+            8.5,
+            7.0,
+            mix(FUR, WHITE, 0.16),
+        );
+        fx.tool(t);
+    }
+}
+
+/// A tent from the camp of the festival at `at`, `size` of its size and `wide` of its width, turned by `roll`: its open front with
+/// the flaps tied back (to the left, and to the right with a `wide` below 0), one long side, and a small flag on top.
 fn tent(fx: &mut Fx, at: P3, size: f64, wide: f64, roll: f64, seed: u32) {
     if size < 0.1 {
         return;
     }
     let cloth: V3 = [[255.0, 84.0, 160.0], [40.0, 200.0, 214.0], [140.0, 214.0, 60.0]][(seed / 2 % 3) as usize];
-    let dark = mix(cloth, INK, 0.45);
+    let light = mix(cloth, WHITE, 0.45);
     let mut t = Tool::sized(Place::facing(behind(up((at.0, at.1), at.2 + 44.0), -4.0), roll), size);
-    let p = |x: f64, y: f64| (x * wide, y - 46.0);
-    t.rod(p(-60.0, 0.0), p(8.0, 104.0), 3.4, [120.0, 90.0, 60.0])
-        .rod(p(60.0, 0.0), p(-8.0, 104.0), 3.4, [120.0, 90.0, 60.0])
-        .slab(&[p(-60.0, 0.0), p(0.0, 94.0), p(60.0, 0.0)], cloth)
-        .slab(&[p(-60.0, 0.0), p(0.0, 94.0), p(-34.0, 0.0)], mix(cloth, WHITE, 0.4))
-        .slab(&[p(60.0, 0.0), p(0.0, 94.0), p(34.0, 0.0)], mix(cloth, WHITE, 0.4))
-        .slab(&[p(-20.0, 0.0), p(0.0, 66.0), p(20.0, 0.0)], [52.0, 28.0, 62.0])
-        .slab(&[p(-24.0, 0.0), p(0.0, 66.0), p(-10.0, 0.0)], dark)
-        .slab(&[p(24.0, 0.0), p(0.0, 66.0), p(10.0, 0.0)], dark);
+    // (squeezed, it is a little taller)
+    let p = |x: f64, y: f64| (x * wide, y * lerp(1.18, 1.0, wide.abs().min(1.0)) - 46.0);
+    let (top, far) = (p(-14.0, 84.0), p(38.0, 90.0));
+    let wood = [120.0, 90.0, 60.0];
+    // its pole with the flag
+    t.rod(p(-14.0, 80.0), p(-14.0, 112.0), 2.6, wood)
+        .slab(&[p(-13.0, 112.0), p(16.0, 103.0), p(-13.0, 94.0)], GOLD)
+        .flat();
+    // the long side, in broad stripes
+    t.slab(&[top, far, p(78.0, 8.0), p(28.0, 0.0)], mix(cloth, INK, 0.22));
+    for k in [0.2, 0.62] {
+        let edge = |k: f64| (p(-14.0 + 52.0 * k, 84.0 + 6.0 * k), p(28.0 + 50.0 * k, 8.0 * k));
+        let ((a, b), (c, d)) = (edge(k), edge(k + 0.2));
+        t.slab(&[a, c, d, b], mix(light, INK, 0.1));
+    }
+    // the front, dark inside, with a flap to either side
+    t.slab(&[p(-62.0, 0.0), top, p(28.0, 0.0)], cloth)
+        .slab(&[p(-46.0, 0.0), p(-14.0, 70.0), p(14.0, 0.0)], [46.0, 24.0, 58.0])
+        .flat()
+        .slab(&[p(-46.0, 0.0), p(-14.0, 72.0), p(-38.0, 24.0), p(-37.0, 0.0)], light)
+        .slab(&[p(14.0, 0.0), p(-14.0, 72.0), p(7.0, 24.0), p(5.0, 0.0)], light);
+    // pegs
+    for x in [-62.0, 28.0, 78.0] {
+        let foot = if x > 50.0 { 8.0 } else { 0.0 };
+        t.rod(p(x, foot + 2.0), p(x + 5.0 * x.signum(), foot - 7.0), 2.6, wood);
+    }
     fx.tool(t);
 }
 

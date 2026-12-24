@@ -3,6 +3,7 @@
 clap two; DRUMS:a>2,3 + HARP | TUBA + FLUTE; plain 1,4 0,1 | 0,3 5,2; 1: -3.5..2 /0.5
 clap a basket; FLUTE:2>1,2 | DRUMS:a; plain 0,2 | 3,1; 2: -3.5..2 /0.5
 clap over a gap; DRUMS:a>1,3 | TUBA; twin 1,1 | 1,6; 1: -3.5..2 /0.5
+clap from the right in small steps; TUBA:- | DRUMS:a>3,3; plain 0,2 | 4,4; 2: -1.25..1.5 /0.125
 # MONKEY BUSINESS: the peel sticks, and the next special slips on it
 * monkey business; DRUMS:2>1,3 | EUPHONIUM:low>3,1; plain 1,4 | 4,2; 1: -3.75..7.25 /0.5
 the peel dries up; DRUMS:2>1,3 | EUPHONIUM:>4,3,>4,2,>4,1; plain 0,3 | 4,2; 1: 19..23.5 /0.5
