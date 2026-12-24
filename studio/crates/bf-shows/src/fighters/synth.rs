@@ -510,6 +510,22 @@ fn resize(fx: &mut Fx, s: &Strike) {
     let now = pulled(s.b);
     let half = now.half();
     let mid = (c.0 + now.off.0, c.1 + now.off.1);
+    // the pointer always lies down and to the right of its tip: whether it is over another ball there
+    let others: Vec<P> = (s.foes.iter().chain(&s.mates))
+        .filter(|m| first.is_none_or(|f| f.ball != m.ball))
+        .map(|m| m.at)
+        .collect();
+    let in_way = |tip: P| {
+        let on = |x: f64, y: f64| (tip.0 + SMALL * x, tip.1 + SMALL * y);
+        let body = [on(0.15, 0.3), on(0.3, 0.65), on(0.45, 0.95)];
+        others.iter().any(|&o| body.iter().any(|&p| dist(p, o) < 1.9))
+    };
+    // so it takes the handle to the left of that one, to pull it tall and to make it small, where a neighbour stands
+    let tall = pulled(1.2).half().1;
+    let low = |x: f64| (c.0 + x, c.1 + 2.0 * tall - 0.84);
+    let left = in_way(low(0.0)) && !in_way(low(-0.9));
+    let aside = in_way((c.0 + 2.6, c.1 + 1.9)) || in_way((c.0 + 0.6, c.1 + 0.6));
+    let (pulls, takes) = (if left { -1.0 } else { 0.0 }, if aside { -1.0 } else { 1.0 });
     let there = !burst(first) && !burst(second) && first.is_some();
     // the box round it, its handles; round what has popped it closes and is gone
     let shut = first.filter(|f| f.popped).map_or(0.0, |f| seg(f.age, 0.0, 0.2))
@@ -538,7 +554,9 @@ fn resize(fx: &mut Fx, s: &Strike) {
         for (x, y) in [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)] {
             let at = (mid.0 + f64::from(x) * r.0 * k, mid.1 + f64::from(y) * r.1 * k);
             // (the one that is held is lit)
-            let held = (x, y) == (1, 0) && (-1.0..0.9).contains(&s.b) || (x, y) == (0, 1) && (0.8..1.5).contains(&s.b);
+            let held = (x, y) == (1, 0) && (-1.0..0.9).contains(&s.b)
+                || (f64::from(x), y) == (pulls, 1) && (0.8..1.5).contains(&s.b)
+                || (f64::from(x), y) == (takes, 1) && (2.72..3.5).contains(&s.b);
             let q = if held { 0.25 } else { 0.18 } * now.size.clamp(0.55, 1.0);
             let mut t = Tool::new(Place::facing(up(at, MID + 0.7), 0.0));
             t.bar(-q, -q, q, q, if held { PINK } else { WHITE }).flat();
@@ -586,13 +604,13 @@ fn resize(fx: &mut Fx, s: &Strike) {
             return along(handle(0.2, 1.0, 0.0), at, eio(seg(b, 0.25, 0.95)));
         }
         if b < 1.5 {
-            let (one, two) = (handle(b.min(0.6), 1.0, 0.0), handle(b, 0.0, 1.0));
+            let (one, two) = (handle(b.min(0.6), 1.0, 0.0), handle(b, pulls, 1.0));
             return along(one, two, eio(seg(b, 0.42, 0.85)));
         }
         // it lets go, steps back, looks; and takes a corner
-        let step = (c.0 + 2.6, c.1 + 1.9);
-        let p = along(handle(1.5, 0.0, 1.0), step, eio(seg(b, 1.55, 2.0)));
-        let corner = handle(b, 1.0, 1.0);
+        let step = (c.0 + if aside { -3.4 } else { 2.6 }, c.1 + 1.9);
+        let p = along(handle(1.5, pulls, 1.0), step, eio(seg(b, 1.55, 2.0)));
+        let corner = handle(b, takes, 1.0);
         let on = eio(seg(b, 2.35, 2.7)) - eio(seg(b, 3.6, 3.9));
         along(p, corner, on)
     };

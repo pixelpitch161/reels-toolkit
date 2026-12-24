@@ -2268,8 +2268,9 @@ struct Course {
 /// When it has come to rest, when it answers, when it goes astern: beats after the one.
 const ANSWERS: f64 = 2.5;
 const ASTERN: f64 = 3.05;
-/// Where it is before anybody sees it, over the page's upper edge.
-const ABOVE: f64 = -13.0;
+/// When it sets out toward the one, beats, and how far above the first ball it is then: over the picture's upper edge.
+const COMES: f64 = -1.4;
+const FROM: f64 = 14.0;
 
 impl Course {
     fn of(s: &Strike) -> Course {
@@ -2302,8 +2303,9 @@ impl Course {
     fn foot(&self, b: f64) -> f64 {
         let (t0, y0) = self.at[0];
         if b <= t0 {
-            // it slides in like a cliff, and leans on it at the end
-            return lerp(ABOVE, y0, ei(seg(b, -1.15, t0)));
+            // it slides in like a cliff, slowly enough to be seen coming, and leans on it at the end
+            let u = seg(b, COMES, t0);
+            return y0 - FROM * (1.0 - lerp(u, u * u, 0.6));
         }
         let last = self.at[self.at.len() - 1];
         let mut y = last.1;
@@ -2314,7 +2316,9 @@ impl Course {
                 y = lerp(w[0].1, w[1].1, v);
             }
         }
-        lerp(y, ABOVE, ei(seg(b, ASTERN, 4.0)))
+        // (and as slowly out of the picture again)
+        let u = seg(b, ASTERN, 4.0);
+        y - (FROM + 3.0) * lerp(u, u * u, 0.6)
     }
 
     /// Where the ball at `p`, struck at the beat `t` as the `rank`th of `n` by its column, is `b` beats after the one.
@@ -2388,7 +2392,9 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
         tug.lid = 0.0;
     }
     // the ship leaves, and it was the one on the rope all along
-    let towed = ei(s.on(ASTERN + 0.2, ASTERN + 0.85));
+    // (slowly enough that it is seen to go: it is as bright as a lamp)
+    let towed = s.on(ASTERN + 0.05, ASTERN + 0.85);
+    let towed = lerp(towed, towed * towed, 0.4);
     let gone = s.b > ASTERN + 0.85;
     let back = s.on(ASTERN + 0.87, 4.35);
     if gone {
@@ -2397,21 +2403,23 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
         tug.k = 0.0;
         fx.pose(
             s.who,
+            // (small at first: a ball that big and that near, all at once, would be a flash)
             Pose {
-                lift: 7.0 * (1.0 - ei(seg(back, 0.0, 0.55))),
+                lift: 5.0 * (1.0 - ei(seg(back, 0.0, 0.55))),
+                size: lerp(0.3, 1.0, eio(seg(back, 0.0, 0.5))),
                 squash: -0.3 * ring(s.since(ASTERN + 0.87 + 0.55 * (4.35 - ASTERN - 0.87)), 3.0, 0.4).max(-0.5),
                 way: PI / 2.0,
                 ..Pose::REST
             },
         );
     } else {
-        tug.at = along(tug.at, (course.x - d * 3.0, -9.0), towed);
+        tug.at = along(tug.at, (course.x - d * 3.0, tug.at.1 - FROM - 3.0), towed);
         tug.tilt += 0.9 * bump(towed.min(0.5)) + 0.2 * towed * sin(30.0 * s.t);
     }
 
     // ---- the ship
-    let shown = s.b > -1.15 && s.b < 4.0;
-    let runs = s.on(-1.1, -0.8) * (1.0 - s.on(1.6, 2.3)) + 0.5 * s.on(ASTERN, ASTERN + 0.2);
+    let shown = s.b > COMES && s.b < 4.0;
+    let runs = s.on(-1.3, -0.9) * (1.0 - s.on(1.6, 2.3)) + 0.5 * s.on(ASTERN, ASTERN + 0.2);
     let answer = s.on(ANSWERS, ANSWERS + 0.06) * (1.0 - s.on(ANSWERS + 0.42, ANSWERS + 0.52));
     let quake = 0.09 * answer * sin(90.0 * s.t);
     if shown {
