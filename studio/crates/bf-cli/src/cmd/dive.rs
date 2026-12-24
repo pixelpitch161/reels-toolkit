@@ -129,8 +129,8 @@ fn slot_word(slot: Slot) -> &'static str {
 }
 
 /// One turn as one line: "t13 A1 FLUTE walks 2, plays LV2 FLUTTER TONGUE: B3 EUPHONIUM -120, B1 EUPHONIUM -88; B3
-/// EUPHONIUM is out". The fighters its move hurts follow the move's name. What somebody else had set up, who lost health
-/// to nobody's, who got some back and who went out come after semicolons.
+/// EUPHONIUM is out". The fighters its move hurts follow the move's name. Whom somebody else's hurts in it, who gets
+/// some health back and who goes out come after semicolons.
 pub fn turn_line(m: &Match, turn: &Turn, mark: &Mark) -> String {
     let who = fighter_label(m, turn.who);
     let mut line = match turn.steps {
@@ -139,7 +139,7 @@ pub fn turn_line(m: &Match, turn: &Turn, mark: &Mark) -> String {
         k => format!("t{} {who} walks {k}", turn.sn),
     };
     let losses = |its: bool| {
-        let all = mark.hurt.iter().filter(|h| (h.2 == Some(turn.who)) == its);
+        let all = mark.hurt.iter().filter(|h| (h.2 == turn.who) == its);
         all.map(|&(f, dmg, _)| format!("{} -{dmg}", fighter_label(m, f)))
             .collect::<Vec<_>>()
     };
@@ -162,7 +162,7 @@ pub fn turn_line(m: &Match, turn: &Turn, mark: &Mark) -> String {
         Play::Taken => line.push_str(", led by something else"),
         Play::Walk | Play::Missed => {}
     }
-    // (something it had set up before went off)
+    // (what stays of an earlier move of its own hits even when it plays none)
     if !matches!(turn.play, Play::Move(_)) && !its.is_empty() {
         line.push_str(&format!("; {}", its.join(", ")));
     }

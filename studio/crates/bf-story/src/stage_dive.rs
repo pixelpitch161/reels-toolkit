@@ -318,7 +318,7 @@ pub struct Sums {
     pub heads: u32,
     /// The health it has left.
     pub left: u32,
-    /// The health it took off the other sides, with everything it set up.
+    /// The health it took off the other sides, by its moves and by what stays of them on the stage.
     pub dealt: u32,
     /// The health it lost, from anything.
     pub lost: u32,
@@ -410,7 +410,7 @@ fn hits(m: &Match) -> Vec<Hit> {
             who,
             by: Some(by),
             dmg,
-            from: Cause::Hit | Cause::Flam,
+            from: Cause::Hit,
             ..
         } = e.what
         else {
@@ -509,9 +509,9 @@ pub struct Mark {
     pub name: Option<&'static str>,
     /// How much health it took off the other sides on this turn.
     pub dealt: u32,
-    /// Everybody who lost health on this turn, how much, and to whom: this fighter, somebody who had set something up
-    /// before, or nobody.
-    pub hurt: Vec<(usize, u32, Option<usize>)>,
+    /// Everybody who lost health on this turn, how much, and to whom: this fighter, or somebody whose earlier move is
+    /// still on the stage.
+    pub hurt: Vec<(usize, u32, usize)>,
     /// Everybody who got health back, and how much.
     pub healed: Vec<(usize, u32)>,
     /// Who went out, in order.
@@ -530,9 +530,11 @@ pub fn marks(m: &Match) -> Vec<Mark> {
             continue;
         };
         match e.what {
-            What::Hurt { who, by, dmg, .. } => {
+            What::Hurt {
+                who, by: Some(by), dmg, ..
+            } => {
                 let dmg = u32::from(dmg);
-                if by == Some(mark.who) && m.side(who) != mark.side {
+                if by == mark.who && m.side(who) != mark.side {
                     mark.dealt += dmg;
                 }
                 match mark.hurt.iter_mut().find(|h| (h.0, h.2) == (who, by)) {

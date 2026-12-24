@@ -237,7 +237,7 @@ fn dive_blocks(told: &Told, strip: Strip, colors: &[Color32]) -> Vec<Block> {
         let its: Vec<usize> = m
             .hurt
             .iter()
-            .filter(|h| h.2 == Some(m.who) && h.0 != m.who)
+            .filter(|h| h.2 == m.who && h.0 != m.who)
             .map(|h| h.0)
             .collect();
         let (rect, fill) = if its.is_empty() && !m.ko {

@@ -370,7 +370,7 @@ mod tests {
 
         // (one thirty-second and a half late)
         let mut late = m.clone();
-        let hit = |e: &&mut bf_dive::record::Event| matches!(e.what, What::Hurt { by: Some(_), .. });
+        let hit = |e: &&mut bf_dive::record::Event| matches!(e.what, What::Hurt { .. });
         late.log.iter_mut().find(hit).expect("a hit").beat += 0.19;
         let r = hits_on_beat(&late, &cues, &score);
         assert!(!r.pass && r.summary.contains("off the beat grid"), "{}", r.summary);

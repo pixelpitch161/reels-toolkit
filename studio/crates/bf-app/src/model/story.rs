@@ -60,7 +60,7 @@ impl Told {
     pub fn turn_words(&self, m: &Mark) -> String {
         let who = self.name_of(m.who);
         let list = |hits: &[String]| wording::list(&hits.iter().map(String::as_str).collect::<Vec<_>>());
-        let by_it = |h: &&(usize, u32, Option<usize>)| h.2 == Some(m.who);
+        let by_it = |h: &&(usize, u32, usize)| h.2 == m.who;
         let hits: Vec<String> = (m.hurt.iter().filter(by_it))
             .map(|h| format!("{} for {}", self.name_of(h.0), h.1))
             .collect();
@@ -72,7 +72,7 @@ impl Told {
             (Play::Taken, _) => format!("{who} has no say in its turn."),
             _ => format!("{who} moves."),
         };
-        // (what somebody else left on the floor went off meanwhile)
+        // (what stays of somebody else's move hit meanwhile)
         for (whom, dmg, _) in m.hurt.iter().filter(|h| !by_it(h)) {
             words.push_str(&format!(" {} loses {dmg}.", self.name_of(*whom)));
         }

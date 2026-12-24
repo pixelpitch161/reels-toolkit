@@ -527,7 +527,7 @@ pub fn dive_story(seed: u64) -> StoryView {
             play,
             name,
             dealt,
-            hurt: hits.iter().map(|&(whom, dmg)| (whom, dmg, Some(who))).collect(),
+            hurt: hits.iter().map(|&(whom, dmg)| (whom, dmg, who)).collect(),
             healed: Vec::new(),
             outs,
             ko,
