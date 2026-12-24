@@ -873,6 +873,7 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
     let long = (out * line.long()).max(1.0);
     // The way it takes, with a loop for every knot; what comes after the top of a loop goes over what came before.
     const R: f64 = 17.0;
+    // (the first and the last point: where the knot begins and ends, half of the room that it takes)
     const LOOP: [P3; 11] = [
         (-1.5, 0.0, 0.0),
         (-0.8, 0.0, 0.0),
@@ -886,18 +887,27 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
         (0.8, 0.0, 0.0),
         (1.5, 0.0, 0.0),
     ];
-    let shape = smooth(&LOOP, 3);
     let side = ((pts[4].0 - pts[0].0) / (20.0 * k)).clamp(-1.0, 1.0);
-    // (the more of them there are, the smaller each is, and the nearer to its tip)
-    let many: f64 = knots.iter().map(|k| k.room).sum();
-    let size = (2.6 / many.max(1.0)).min(1.0);
-    let r = R * size;
+    // The more of them there are, the tighter it is: thinner, and each of them smaller, with less room, and nearer to its tip.
+    let many = knots.iter().map(|k| k.room).sum::<f64>().max(1.0);
+    let tight = seg(many, 2.0, 5.0);
+    let fat = |u: f64| thick(u) * lerp(1.0, 0.64, tight);
     let tail = 15.0 + 17.0 * (3.0 - many).clamp(0.0, 2.0);
-    let at = |i: usize| long - tail - (2 * i + 1) as f64 * 1.5 * r;
+    // (and they all fit on it, also when it only reaches to somebody right beside it)
+    const LEAST: f64 = 0.85;
+    let room = (long - tail - 4.0).max(8.0) / many;
+    let r = (133.0 / (many * lerp(3.0, 2.2, tight)))
+        .min(R)
+        .min(room / (2.0 * LEAST));
+    let half = (0.5 * room / r).clamp(LEAST, lerp(1.5, 1.1, tight));
+    let mut turn = LOOP;
+    (turn[0].0, turn[10].0) = (-half, half);
+    let shape = smooth(&turn, 3);
+    let at = |i: usize| long - tail - (2 * i + 1) as f64 * half * r;
     let smooth_from = knots
         .iter()
         .rposition(|k| k.tied > 0.02)
-        .map_or(long, |i| at(i) - 1.6 * r);
+        .map_or(long, |i| at(i) - (half + 0.1) * r);
     let mut strands: Vec<Vec<((f64, f64), f64)>> = vec![Vec::new()];
     let plain = |strand: &mut Vec<((f64, f64), f64)>, from: f64, to: f64| {
         let n = ((to - from) / 5.0).ceil().max(1.0);
@@ -911,14 +921,14 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
     let mut ties = vec![page.at; knots.len()];
     for (i, knot) in knots.iter().enumerate().rev().filter(|(_, k)| k.tied > 0.02) {
         let mid = at(i);
-        if mid - 1.5 * r > from {
+        if mid - half * r > from {
             let last = strands.len() - 1;
-            plain(&mut strands[last], from, mid - 1.5 * r);
+            plain(&mut strands[last], from, mid - half * r);
         }
-        from = mid + 1.5 * r;
+        from = mid + half * r;
         let over = side * if i % 2 == 0 { 1.0 } else { -1.0 };
         for (j, q) in shape.iter().enumerate() {
-            let even = lerp(-1.5, 1.5, j as f64 / (shape.len() - 1) as f64);
+            let even = lerp(-half, half, j as f64 / (shape.len() - 1) as f64);
             let d = mid + r * lerp(even, q.0, knot.tied);
             let (p, _) = line.at(d);
             let p = polar(p, line.at(mid).1 + dmath::PI / 2.0, over * r * knot.tied * q.1);
@@ -942,7 +952,7 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
         let (Some(a), Some(z)) = (strand.first(), strand.last()) else {
             continue;
         };
-        let (r0, r1) = (thick(a.1), thick(z.1));
+        let (r0, r1) = (fat(a.1), fat(z.1));
         if pts.len() > 3 {
             t.taper(&pts[1..], r0 + 1.7, r1 + 1.7, dark).flat();
         }
@@ -954,7 +964,7 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
         for i in 1..n as u32 {
             let d = far * f64::from(i) / n;
             let (p, way) = line.at(d);
-            let r = thick(d / long);
+            let r = fat(d / long);
             let foot = if side < 0.0 { -r } else { r };
             let on = |a: f64, c: f64| polar(polar(p, way, a), way - dmath::PI / 2.0, c * foot);
             t.taper(&[on(0.0, 0.85), on(1.6, 0.3), on(1.2, -0.3)], 1.1, 1.1, DARK)
@@ -975,14 +985,14 @@ fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot
             })
             .collect()
     };
-    let r = thick(1.0);
+    let r = fat(1.0);
     t.slab(&round(1.5, r + 2.4), dark).flat();
     t.slab(&round(1.2, r + 1.6), PALE).flat();
     t.slab(&round(0.75, r + 0.6), [150.0, 74.0, 112.0]).flat();
     fx.tool(t);
     // a bow round every knot
     for (knot, p) in knots.iter().zip(&ties).filter(|(k, _)| k.tied > 0.02) {
-        bow(fx, behind(*p, -6.0), k * knot.tied * lerp(0.6, 1.0, size), knot.col);
+        bow(fx, behind(*p, -6.0), k * knot.tied * lerp(1.0, 0.62, tight), knot.col);
     }
     (world(tip), ties)
 }
