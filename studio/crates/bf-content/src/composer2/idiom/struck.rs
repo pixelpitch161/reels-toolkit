@@ -312,8 +312,15 @@ static DRUMS: Idiom = Idiom {
         plain_hits: &["pulse"],
         lights: &[],
         // DRUM ROLL is a bar of sixteenths into a crash; CRASH CYMBAL rings under the part; DOUBLE KICK's whoosh
-        // leads to its stomp
-        moves: &[("DRUM ROLL", 1.8), ("CRASH CYMBAL", 0.0), ("DOUBLE KICK", 0.0)],
+        // leads to its stomp. The other three are its second form's (the wind-up drummer, whose part plays its groove itself)
+        moves: &[
+            ("DRUM ROLL", 1.8),
+            ("CRASH CYMBAL", 0.0),
+            ("DOUBLE KICK", 0.0),
+            ("HEAD EMPTY", 4.1),
+            ("HAT TRICK", 6.5),
+            ("ROUND OF APPLAUSE", 8.7),
+        ],
         sounds: &[("slam", 0.6)],
         beats: &[],
     },
