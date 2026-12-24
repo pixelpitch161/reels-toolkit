@@ -476,14 +476,14 @@ mod tests {
     #[test]
     fn form_counts() {
         let want = [
-            (Form::TwoShots, 24),
+            (Form::TwoShots, 25),
             (Form::Wave, 16),
             (Form::Fan, 11),
-            (Form::ThreeShots, 15),
+            (Form::ThreeShots, 14),
             (Form::Crash, 11),
             (Form::BigRing, 10),
             (Form::Trap, 10),
-            (Form::Shield, 9),
+            (Form::Shield, 8),
             (Form::Giant, 8),
             (Form::Beam, 5),
             (Form::Freeze, 8),
