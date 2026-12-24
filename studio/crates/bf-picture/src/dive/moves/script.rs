@@ -1,4 +1,4 @@
-//! What the fighters' own moves do in a fight, in their own words, ready for their drawings: every move that is played
+//! What the fighters' moves do in a fight, in their own words, ready for their drawings: every move that is played
 //! ([`Played`]) and everything that stays on the stage ([`Stay`]), taken from the record once ([`Script`]).
 
 use std::fmt;
@@ -8,7 +8,8 @@ use bf_dive::kit::Slot;
 use bf_dive::record::{CARRIED, Cause, Match, What};
 use bf_dive::stage::Sq;
 
-use super::super::cue::Cues;
+use super::super::air::P3;
+use super::super::cue::{Cues, Exit};
 use super::super::fighters::Fighters;
 use super::super::fx::{DUST, Fx, MID, Struck, angle, dist, polar, seg, up};
 use super::super::geo::Geo;
@@ -40,8 +41,6 @@ pub struct Blow {
     pub b: f64,
     /// Whom it hits.
     pub who: usize,
-    /// How much of its health it takes (0: something has saved it).
-    pub dmg: u16,
 }
 
 /// A move that is played.
@@ -134,7 +133,10 @@ impl Stay {
     }
 }
 
-/// The fighters' own moves in one fight, and their drawings.
+/// How long it takes until nothing is left of what was done to the ball of somebody knocked out, seconds.
+const OVER: f64 = 0.12;
+
+/// The fighters' moves in one fight, and their drawings.
 #[derive(Clone, Default)]
 pub struct Script {
     /// Each fighter's drawings, if it has some.
@@ -147,8 +149,8 @@ pub struct Script {
     stays: Vec<Stay>,
     /// Those that the floor has taken along: which of the stays, from which beat after it came, and as it is from then on.
     rides: Vec<(usize, f64, Stay)>,
-    /// When whoever is knocked out sets off: nothing is done to its ball any more.
-    outs: Vec<(usize, f64)>,
+    /// Whoever is knocked out: from then on nothing more is done to its ball.
+    outs: Vec<Exit>,
     /// Who is sent over the boards.
     skids: Vec<Skid>,
 }
@@ -187,12 +189,12 @@ impl Script {
             arts: (0..m.fighters.len()).map(own).collect(),
             colors: colors.to_vec(),
             rings: rings.to_vec(),
-            health: Health::new(m, &|f, t| cues.shows(f, t)),
+            health: Health::new(m),
             beat: cues.beat(),
             plays: Vec::new(),
             stays: Vec::new(),
             rides: Vec::new(),
-            outs: cues.outs.iter().map(|o| (o.who, o.t)).collect(),
+            outs: cues.outs.clone(),
             skids: (cues.extras.jumps.iter().filter(|j| j.slides))
                 .map(|j| Skid {
                     who: j.who,
@@ -224,10 +226,8 @@ impl Script {
                 _ => None,
             });
             for e in log() {
-                match e.what {
-                    What::Move { who, to, .. } => at[who] = to,
-                    What::Swap { who, with } => at.swap(who, with),
-                    _ => {}
+                if let What::Move { who, to, .. } = e.what {
+                    at[who] = to;
                 }
             }
             let Some((one, slot)) = strike.filter(|_| self.arts[me].is_some()) else {
@@ -257,19 +257,9 @@ impl Script {
                 What::Hurt {
                     who,
                     by: Some(by),
-                    dmg,
                     from,
                     ..
-                } if by == me && from != Cause::Own => Some(Blow {
-                    b: e.beat - one,
-                    who,
-                    dmg,
-                }),
-                What::Block { who, by, .. } if by == me => Some(Blow {
-                    b: e.beat - one,
-                    who,
-                    dmg: 0,
-                }),
+                } if by == me && from != Cause::Own => Some(Blow { b: e.beat - one, who }),
                 _ => None,
             });
             let act = cues.acts.iter().find(|a| a.sn == turn.sn);
@@ -353,16 +343,6 @@ impl Script {
         stays
     }
 
-    /// The moves that are played.
-    pub fn plays(&self) -> &[Played] {
-        &self.plays
-    }
-
-    /// What stays on the stage.
-    pub fn stays(&self) -> &[Stay] {
-        &self.stays
-    }
-
     /// The stage at `t`, seconds.
     fn scene<'a>(&'a self, geo: &'a Geo, fighters: &'a Fighters, t: f64, bare: bool) -> Scene<'a> {
         Scene {
@@ -395,8 +375,43 @@ impl Script {
             })
     }
 
-    /// What all of them do to the ball of fighter `who` at `t`.
+    /// What is done to the ball of fighter `who` at `t`. Whoever is knocked out flies off from where its ball is seen
+    /// at that moment ([`Script::held`]); whatever else was done to it is over soon after.
     pub(in super::super) fn body(&self, geo: &Geo, fighters: &Fighters, who: usize, t: f64) -> Body {
+        let now = self.together(geo, fighters, who, t);
+        let Some(out) = self.outs.iter().find(|o| o.who == who && t >= o.t) else {
+            return now;
+        };
+        let (by, left) = (self.held(geo, fighters, out), 1.0 - seg(t, out.leaves, out.lands));
+        Body {
+            by: (by.0 * left, by.1 * left, by.2 * left),
+            ..now.part(1.0 - seg(t, out.t, out.t + OVER))
+        }
+    }
+
+    /// How far from its square the ball of `out` is seen as the hit lands that knocks it out. A drawing may let go of
+    /// it just then, as the rules have brought whoever stays on the stage to that place by now. They bring nobody who
+    /// is out: its ball is still where it was until the hit, if it was to be seen there.
+    fn held(&self, geo: &Geo, fighters: &Fighters, out: &Exit) -> P3 {
+        let at = |t: f64| {
+            let stands = fighters.ball_now(out.who, t, true).map_or(Body::SAME.by, |b| b.0);
+            (self.together(geo, fighters, out.who, t), stands)
+        };
+        // (just before the hit and just after it: rounding may put the hit itself on either side)
+        let ((was, stood), (now, stands)) = (at(out.t - 1e-9), at(out.t + 1e-9));
+        let far = |a: P3, b: P3| dmath::hypot(dist((a.0, a.1), (b.0, b.1)), a.2 - b.2);
+        let lets_go = far(was.by, Body::SAME.by) > far(now.by, Body::SAME.by) + 1.0;
+        // (not one down a hole or rubbed out: that comes up on its square)
+        let seen = !was.hidden && was.scale > 0.5 && was.by.2 >= 0.0;
+        if lets_go && seen && far(stood, stands) < 1.0 {
+            was.by
+        } else {
+            now.by
+        }
+    }
+
+    /// What all the moves together do to the ball of fighter `who` at `t`.
+    fn together(&self, geo: &Geo, fighters: &Fighters, who: usize, t: f64) -> Body {
         let mut body = Body::SAME;
         if self.plays.is_empty() && self.stays.is_empty() {
             return body;
@@ -408,10 +423,7 @@ impl Script {
         for (p, b, art) in self.playing(t) {
             body = body.and((art.body)(&s, p, b, who));
         }
-        match self.outs.iter().find(|o| o.0 == who) {
-            Some(&(_, out)) if t > out => body.part(1.0 - seg(t, out, out + 0.12)),
-            _ => body,
-        }
+        body
     }
 
     /// Draws all of them at `t` on the stage's `sheet` and off it; `pics` shows the fighters' pictures.
@@ -448,7 +460,7 @@ fn rides(stays: &mut [Stay]) -> Vec<(usize, f64, Stay)> {
         it.did.retain(|t| t.name != CARRIED);
         let mut now = it.clone();
         for w in went {
-            let to = |q: Sq| w.sq.chunks_exact(2).find(|p| p[0] == q).map_or(q, |p| p[1]);
+            let to = |q: Sq| w.sq.as_chunks::<2>().0.iter().find(|p| p[0] == q).map_or(q, |p| p[1]);
             // (what is said once the ride has begun knows of it)
             let before = now.did.iter_mut().filter(|t| t.b < w.b - w.n - 1e-6);
             for q in before.chain([&mut now.came]).flat_map(|t| &mut t.sq) {

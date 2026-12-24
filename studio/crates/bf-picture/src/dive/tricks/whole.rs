@@ -201,7 +201,8 @@ pub(super) fn star(s: &mut dyn Surface, c: (f64, f64), far: f64, u: f64, a: f64,
             .collect()
     };
     let rays: Vec<Vec<(f64, f64)>> = (0..N).map(ray).collect();
-    let mut lines: Vec<((f64, f64), (f64, f64), f64)> = Vec::new();
+    type At = (f64, f64);
+    let mut lines: Vec<(At, At, f64)> = Vec::new();
     let reach = 5.0 * u;
     for (i, pts) in rays.iter().enumerate() {
         for (j, q) in pts.windows(2).enumerate() {

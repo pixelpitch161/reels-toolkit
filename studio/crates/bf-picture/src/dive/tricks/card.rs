@@ -647,18 +647,17 @@ impl Page {
 
 // ---- its shape in points
 
-/// One of the points an instrument is made of: see [`Fx::dots`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Dot {
+/// One of the points an instrument is made of as [`Sparks`].
+struct Dot {
     /// Where it is from the instrument's middle, in ball's radii: to the right, and up.
-    pub at: (f64, f64),
+    at: (f64, f64),
     /// Its colour there, at full strength.
-    pub col: V3,
+    col: V3,
     /// Whether it lies on the instrument's edge.
-    pub edge: bool,
+    edge: bool,
 }
 
-/// Instrument `who` as points `step` ball's radii apart, row by row from the top.
+/// Instrument `who` as points `step` ball's radii apart (0.12 gives about a hundred), row by row from the top.
 fn dots(pics: &Pictures, who: usize, step: f64) -> Vec<Dot> {
     const R: f64 = 44.0;
     let art = pics.art(who);
@@ -775,13 +774,6 @@ impl Fx<'_> {
     /// A fighter's instrument as a firework: see [`Sparks`].
     pub fn sparks_of(&mut self, sparks: Sparks) {
         self.air(sparks.place.at, What::Sparks(sparks));
-    }
-
-    /// The instrument of fighter `who` as points `step` ball's radii apart (0.12 gives about a hundred): to build it of
-    /// anything, bulbs, coins, sparks. `Place::point((r * dot.at.0, r * dot.at.1))` is where each belongs in one with a
-    /// ball's radius of `r`.
-    pub fn dots(&self, who: usize, step: f64) -> Vec<Dot> {
-        self.pics.map_or(Vec::new(), |pics| dots(&pics, who, step))
     }
 
     /// `card` as a film on the floor: the `squares` go dark, `k` of the way, and show it as lit lamps do; what stands on them

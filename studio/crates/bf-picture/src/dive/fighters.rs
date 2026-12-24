@@ -1,10 +1,12 @@
-//! The fighters on the stage (design 5.5, 6.2; the kit's `drawBall7`, `fxOf`, `pos7`): each fighter's ball in its
-//! colour (its sprite when it has one) inside its side's ring, every move played back from the cue sheet: hops on the
-//! steps, slides square by square, throws and swaps in an arc, a spinner's turn, and its own ways through the air
-//! ([`super::cue::Jump`]), the last of them into the crowd, which has it from then on ([`super::crowd`]). The mover's ring
-//! fills while it winds up and nothing else shows its aim (IA4: no target ring, no ghost, no thinking lines, no name);
-//! as it strikes a pale ring runs out from its own. A struck fighter's rim goes white-hot and it squashes a little, but it
-//! stays who it is: its own colour and instrument, its side's ring round it.
+//! The fighters on the stage: each fighter's ball in its colour (its sprite when it has one) inside its side's ring,
+//! every way it goes played back from the cue sheet: hops on the steps, a slide along the squares when a hit drives it
+//! off its own, and the ways its own and the others' moves send it ([`super::cue::Jump`]), the last of them into the
+//! crowd, which has it from then on ([`super::crowd`]). What the moves do to its ball beside that is their drawings'
+//! ([`Body`]).
+//!
+//! The mover's ring fills while it winds up and nothing else shows its aim (IA4: no target ring, no ghost, no thinking
+//! lines, no name); as it strikes a pale ring runs out from its own. A struck fighter's rim goes white-hot and it
+//! squashes a little, but it stays who it is: its own colour and instrument, its side's ring round it.
 //!
 //! Positions are in squares (fractions between them) and become world points through [`Geo`]. Every time here is
 //! the picture's time (the hit stop held).
@@ -13,15 +15,13 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
-use super::arts::{Shape, art};
 use super::camera::CamKey;
-use super::cue::{Cues, Deed, Did, Keys, Plays, Sq};
+use super::cue::{Cues, Hit, Sq};
 use super::geo::Geo;
 use super::life::{Life, Living};
 use super::moves::{Body, Script};
 use super::pen::mix;
 use super::places::Places;
-use super::powers::slide_s;
 use super::sheet::Sheet;
 use crate::boxlook::Ball;
 use crate::camera::V3;
@@ -43,9 +43,7 @@ enum How {
     Hop(Sq, Sq),
     /// A slide along squares.
     Slide(Vec<Sq>),
-    /// Through the air from one square to another, `lift` squares high at the top, turning `turns` times.
-    Arc { from: Sq, to: Sq, lift: f64, turns: f64 },
-    /// A way of its own from place to place ([`super::cue::Jump`]).
+    /// A way from place to place ([`super::cue::Jump`]).
     Free {
         from: (f64, f64),
         to: (f64, f64),
@@ -89,14 +87,6 @@ pub struct Fighters {
     windups: Vec<Windup>,
     /// The blows that land: on whom, when.
     hits: Vec<(usize, f64)>,
-    /// The movers' strikes: who, when.
-    strikes: Vec<(usize, f64)>,
-    /// Stopped by the LED wall: who, when.
-    bonks: Vec<(usize, f64)>,
-    /// A spinning mover: who, from, to.
-    spins: Vec<(usize, f64, f64)>,
-    /// Whose ball shrinks or grows, and its size.
-    sizes: Vec<(usize, Keys)>,
     /// From when the crowd has each fighter that is knocked out.
     gone: Vec<f64>,
     /// When the fighters stand on the stage to be drawn: from landing off the line-up card until they fly back to
@@ -104,7 +94,7 @@ pub struct Fighters {
     shown: (f64, f64),
     /// What they do of their own while nothing plays.
     life: Life,
-    /// Their own moves: what those do to anybody's ball.
+    /// Their moves: what those do to anybody's ball.
     script: Arc<Script>,
 }
 
@@ -150,17 +140,18 @@ pub(super) fn hop_s(beat: f64) -> f64 {
     (0.4 * beat).min(0.3)
 }
 
-/// How long what a strike does to whom it moves takes, seconds, at a `beat` (0 when it moves nobody).
-pub(super) fn takes(what: &Did, beat: f64) -> f64 {
-    match what {
-        Did::Hit { path, .. } if path.len() > 1 => slide_s(path.len(), beat),
-        Did::Threw { .. } | Did::Swapped(_) | Did::Rewound(_) => beat / 2.0,
-        _ => 0.0,
-    }
+/// How long a slide along a path of `n` squares takes, at a `beat`.
+pub(super) fn slide_s(n: usize, beat: f64) -> f64 {
+    (n.saturating_sub(1) as f64 * beat / 4.0).clamp(beat / 4.0, beat / 2.0)
 }
 
-/// How high each of the two goes who trade places, squares: the one that does it, and the other.
-const SWAP: (f64, f64) = (0.8, 0.4);
+/// How long whom `hit` hits slides, at a `beat` (0 when it stays where it is).
+pub(super) fn slides(hit: &Hit, beat: f64) -> f64 {
+    match hit.path.len() {
+        0 | 1 => 0.0,
+        n => slide_s(n, beat),
+    }
+}
 
 impl Fighters {
     /// The fighters' moves in `cues` on the stage `geo`, standing where `places` has them between.
@@ -182,27 +173,8 @@ impl Fighters {
             for s in &act.steps {
                 push(act.who, s.t.0, s.t.1, How::Hop(from(act.who, s.t.1), s.to));
             }
-            for d in &act.does {
-                let t1 = d.t + takes(&d.what, beat);
-                let arc = |from: Sq, to: Sq, lift: f64, turns: f64| How::Arc { from, to, lift, turns };
-                match &d.what {
-                    Did::Hit { who, path, .. } if path.len() > 1 => push(*who, d.t, t1, How::Slide(path.clone())),
-                    Did::Threw { who, path } => {
-                        let to = path.last().copied().unwrap_or_else(|| from(*who, d.t));
-                        push(*who, d.t, t1, arc(from(*who, d.t), to, 2.2, 1.0));
-                    }
-                    Did::Swapped(b) => {
-                        let (mine, its) = (from(act.who, d.t), from(*b, d.t));
-                        push(act.who, d.t, t1, arc(mine, its, SWAP.0, 0.0));
-                        push(*b, d.t, t1, arc(its, mine, SWAP.1, 0.0));
-                    }
-                    Did::Rewound(back) => {
-                        for &(f, was, to) in back {
-                            push(f, d.t, t1, arc(was, to, 0.0, 0.0));
-                        }
-                    }
-                    _ => {}
-                }
+            for h in act.does.iter().filter(|h| h.path.len() > 1) {
+                push(h.who, h.t, h.t + slides(h, beat), How::Slide(h.path.clone()));
             }
         }
         for j in &cues.extras.jumps {
@@ -216,7 +188,8 @@ impl Fighters {
             push(j.who, j.t.0, j.t.1, how);
         }
         for list in &mut segs {
-            list.sort_by(|a, b| a.t0.total_cmp(&b.t0));
+            // (a way in no time comes before the step that sets off from there)
+            list.sort_by(|a, b| a.t0.total_cmp(&b.t0).then(a.t1.total_cmp(&b.t1)));
             // (whatever comes next finds it there)
             for i in 1..list.len() {
                 list[i - 1].t1 = list[i - 1].t1.min(list[i].t0);
@@ -235,10 +208,6 @@ impl Fighters {
             segs,
             windups: Vec::new(),
             hits: Vec::new(),
-            strikes: Vec::new(),
-            bonks: Vec::new(),
-            spins: Vec::new(),
-            sizes: cues.extras.sizes.clone(),
             gone: (0..cues.fighters.len())
                 .map(|f| gone(f).map_or(f64::INFINITY, |w| w.0))
                 .collect(),
@@ -251,46 +220,20 @@ impl Fighters {
         fs
     }
 
-    /// The wind-ups, the strikes, the hits and a spinner's turn.
+    /// The wind-ups, up to each strike, and the hits.
     fn looks(&mut self, cues: &Cues) {
-        for act in cues.acts.iter().filter(|a| a.plays != Plays::Nothing) {
-            let mover = act.who;
-            // (a move with drawings of its own strikes on the big beat, whatever it does before)
-            let strikes = act.does.iter().map(|d| d.struck).filter(|_| !act.own);
-            let mut strikes: Vec<f64> = strikes.collect();
-            let first = strikes.iter().copied().fold(act.t_one, f64::min);
+        for act in cues.acts.iter().filter(|a| a.plays.is_some()) {
             self.windups.push(Windup {
-                who: mover,
+                who: act.who,
                 t0: act.t_start,
-                t1: first,
+                t1: act.t_one,
             });
-            strikes.push(first);
-            strikes.sort_by(f64::total_cmp);
-            strikes.dedup();
-            self.strikes.extend(strikes.into_iter().map(|t| (mover, t)));
-            for d in &act.does {
-                match &d.what {
-                    Did::Hit { who, wall, .. } => {
-                        self.hits.push((*who, d.t));
-                        if *wall {
-                            self.bonks.push((*who, d.t + takes(&d.what, self.beat)));
-                        }
-                    }
-                    Did::Threw { who, .. } | Did::Swapped(who) => self.hits.push((*who, d.t)),
-                    Did::Rewound(back) => self.hits.extend(back.iter().map(|b| (b.0, d.t))),
-                    _ => {}
-                }
-            }
-            let shape = art(&cues.fighters[mover].name).map(|a| a.shape);
-            if shape == Some(Shape::Spin) && act.plays == Plays::Ability && !act.own {
-                let half = self.beat / 2.0;
-                self.spins.push((mover, act.t_one - half, act.t_one + half));
-            }
+            self.hits.extend(act.does.iter().map(|h| (h.who, h.t)));
         }
         self.hits.extend(&cues.extras.hurts);
     }
 
-    /// Their own moves `script` in this fight.
+    /// The moves `script` of this fight.
     pub fn moved_by(&mut self, script: Arc<Script>) {
         self.script = script;
     }
@@ -320,20 +263,17 @@ impl Fighters {
         let mut busy: Vec<Vec<(f64, f64)>> = (self.segs.iter())
             .map(|l| l.iter().filter(|s| s.t1 > s.t0).map(|s| (s.t0, s.t1)).collect())
             .collect();
-        // each turn's strikes, until everything they do is done
-        let done = |d: &Deed| d.t + takes(&d.what, self.beat);
+        // each turn's hits, from the first one until the last one's slide is over
+        let done = |h: &Hit| h.t + slides(h, self.beat);
         let still: Vec<(f64, f64)> = (cues.acts.iter())
-            .filter(|a| a.plays != Plays::Nothing)
+            .filter(|a| a.plays.is_some())
             .map(|a| {
-                let from = a.does.iter().map(|d| d.struck).fold(a.t_one, f64::min);
+                let from = a.does.iter().map(|h| h.t).fold(a.t_one, f64::min);
                 (from, a.does.iter().map(done).fold(a.t_one, f64::max))
             })
             .collect();
         for w in &self.windups {
             busy[w.who].push((w.t0, w.t1 + 0.1));
-        }
-        for &(who, a, b) in &self.spins {
-            busy[who].push((a, b));
         }
         // the dance starts once the last one out is in the crowd's hands and every winner stands
         let over = cues.ko().map(|o| o.lands);
@@ -423,7 +363,7 @@ impl Fighters {
             scale: 1.0,
             grounded: true,
         };
-        let mut pose = match &s.how {
+        let pose = match &s.how {
             How::Stand(q) => stand(sq_f(*q)),
             How::Hop(a, b) => {
                 let (a, b, e) = (sq_f(*a), sq_f(*b), ease(u));
@@ -444,19 +384,6 @@ impl Fighters {
                 let (a, b, w) = (sq_f(path[j]), sq_f(path[j + 1]), f - j as f64);
                 stand((lerp(a.0, b.0, w), lerp(a.1, b.1, w)))
             }
-            How::Arc { from, to, lift, turns } => {
-                let (a, b, e) = (sq_f(*from), sq_f(*to), ease(u));
-                Pose {
-                    lift: if u < 1.0 {
-                        lift * ch * dmath::sin(u * dmath::PI)
-                    } else {
-                        0.0
-                    },
-                    angle: turns * dmath::TAU * u,
-                    grounded: *lift == 0.0,
-                    ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
-                }
-            }
             How::Free {
                 from,
                 to,
@@ -473,14 +400,6 @@ impl Fighters {
                 }
             }
         };
-        for &(who, a, b) in &self.spins {
-            if who == f && t >= a && t < b {
-                pose.angle += dmath::TAU * ease(seg(t, a, b));
-            }
-        }
-        for (_, k) in self.sizes.iter().filter(|z| z.0 == f) {
-            pose.scale *= k.at(t);
-        }
         Some(pose)
     }
 
@@ -527,11 +446,8 @@ impl Fighters {
             white = white.max(flash(t, h, 0.24));
             sq *= 1.0 - SQUASH * flash(t, h, 0.3);
         }
-        for &(_, s) in self.strikes.iter().filter(|s| s.0 == f) {
-            sq *= 1.0 + 0.08 * flash(t, s, 0.3);
-        }
-        for &(_, b) in self.bonks.iter().filter(|b| b.0 == f) {
-            sq *= 1.0 - SQUASH * flash(t, b, 0.3);
+        for w in self.windups.iter().filter(|w| w.who == f) {
+            sq *= 1.0 + 0.08 * flash(t, w.t1, 0.3);
         }
         (white, sq.clamp(1.0 - SQUASH, 1.0 + SQUASH))
     }
@@ -551,8 +467,8 @@ impl Fighters {
         Some((seg(t, w.t0, w.t1), flash(t, w.t1, 0.25)))
     }
 
-    /// Whether fighter `f` is in the core flash of a push: the first [`CORE`] seconds of the video's own time `now` after
-    /// it (the picture's time `t` stands still in the hit stop).
+    /// Whether fighter `f` is in the core flash of a hit: the first [`CORE`] seconds of the video's own time `now`
+    /// after it (the picture's time `t` stands still in the hit stop).
     fn core_flash(&self, f: usize, t: f64, now: f64) -> bool {
         self.hits
             .iter()
@@ -579,9 +495,9 @@ impl Fighters {
     }
 
     /// How much of its colour fighter `f`'s glass holds against the white of the blow it takes at `t`, 0 to 1: all of it
-    /// as it is struck or slides into the wall, none again half a second later.
+    /// as it is struck, none again half a second later.
     pub(super) fn hold(&self, f: usize, t: f64) -> f64 {
-        (self.hits.iter().chain(&self.bonks))
+        (self.hits.iter())
             .filter(|h| h.0 == f && t >= h.1)
             .map(|h| 1.0 - seg(t, h.1 + 0.25, h.1 + 0.5))
             .fold(0.0, f64::max)
@@ -673,9 +589,9 @@ impl Fighters {
 
 /// How far a hit flattens a ball and a strike stretches it, at most: past this a ball is an egg.
 const SQUASH: f64 = 0.10;
-/// How long a pushed ball flashes to its core, seconds of the video: two frames at 30 a second.
+/// How long a struck ball flashes to its core, seconds of the video: two frames at 30 a second.
 const CORE: f64 = 2.0 / 30.0 - 1e-6;
-/// The tint of a pushed ball after its core flash, at its strongest.
+/// The tint of a struck ball after its core flash, at its strongest.
 const TINT: f64 = 1.15;
 /// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
 const ROLL_STEP: f64 = 6.0;
@@ -739,6 +655,7 @@ mod tests {
     use bf_dive::stage::StageMap;
 
     use super::super::fixtures::few;
+    use super::super::moves::{Art, Arts};
     use super::super::picture_time;
     use super::*;
 
@@ -761,6 +678,76 @@ mod tests {
                     assert!(lit <= 45.0, "{windup:?}: light {lit} between the squares at {p:?}");
                 }
             }
+        }
+    }
+
+    /// Every move holds everybody's ball somewhere else and makes it small, until well after its big beat or just up to
+    /// it. Whoever is knocked out stays where its ball was seen as the hit landed until it flies off, and goes straight
+    /// from there into the hands that wait for it; it is as big as ever soon after the hit. What was down a hole comes
+    /// up on its square.
+    #[test]
+    fn the_knocked_out_fly_off_from_where_they_are_seen() {
+        const ASIDE: Body = Body {
+            by: (70.0, -40.0, 90.0),
+            scale: 0.6,
+            ..Body::SAME
+        };
+        /// `there` from a beat on which nobody is ever hit up to beat `to`.
+        fn until(to: f64, b: f64, there: Body) -> Body {
+            if b > -2.93 && b < to { there } else { Body::SAME }
+        }
+        const LONG: Art = Art {
+            body: |_, _, b, _| until(2.93, b, ASIDE),
+            ..Art::NONE
+        };
+        const SHORT: Art = Art {
+            body: |_, _, b, _| until(0.0, b, ASIDE),
+            ..Art::NONE
+        };
+        const HOLE: Art = Art {
+            body: |_, _, b, _| until(0.0, b, Body::up(-150.0)),
+            ..Art::NONE
+        };
+        for (arts, hole) in [
+            (Arts(|_| Some(&LONG)), false),
+            (Arts(|_| Some(&SHORT)), false),
+            (Arts(|_| Some(&HOLE)), true),
+        ] {
+            let mut seen = 0;
+            for s in few() {
+                let (grey, mut fs) = (vec![[200.0; 3]; s.m.fighters.len()], s.fighters.clone());
+                fs.moved_by(Arc::new(Script::new(s.m, &s.cues, arts, &grey, &grey)));
+                for o in &s.cues.outs {
+                    // where the rules have it, and how far from there it is
+                    let bare = |t: f64| fs.bare(o.who, t).map(|p| [p.c, p.r, p.lift]).expect("a ball");
+                    let off = |t: f64| {
+                        let (p, q) = (fs.pose(o.who, t).expect("a ball"), bare(t));
+                        [p.c - q[0], p.r - q[1], p.lift - q[2]]
+                    };
+                    let (was, there) = (bare(o.t - 1e-6), off(o.t - 1e-6));
+                    // (some are hurt while no move holds them, and some are sent elsewhere at that very moment)
+                    let sent = (0..3).any(|i| (was[i] - bare(o.t)[i]).abs() > 1e-3);
+                    let let_go = s.cues.acts.iter().any(|a| a.t_one == o.t);
+                    if there == [0.0; 3] || sent || hole && !let_go {
+                        continue;
+                    }
+                    let there = if hole { [0.0; 3] } else { there };
+                    for k in 0..=40 {
+                        let t = lerp(o.t, o.lands - 1e-6, f64::from(k) / 40.0);
+                        let left = 1.0 - seg(t, o.leaves, o.lands);
+                        let same = |i: usize| (off(t)[i] - left * there[i]).abs() < 1e-6;
+                        assert!(
+                            (0..3).all(same),
+                            "{} at {t:.2}: {:?}, {left:.2} of {there:?}",
+                            o.who,
+                            off(t)
+                        );
+                    }
+                    assert_eq!(fs.pose(o.who, o.t + 0.13).expect("a ball").scale, 1.0);
+                    seen += 1;
+                }
+            }
+            assert!(seen > 50, "{seen} knock-outs looked at");
         }
     }
 

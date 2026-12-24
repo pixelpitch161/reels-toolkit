@@ -241,14 +241,14 @@ impl Parts {
         out
     }
 
-    /// Everything solid of the frame: the place's `own`, of which the stage's body are the first `body`, the `walls` between
-    /// squares and what the moves have `put` there; and the pieces' bodies and the holes they leave.
-    pub fn solids(&mut self, own: &[Solid], body: usize, walls: &[Solid], put: &[Solid]) -> Vec<Solid> {
+    /// Everything solid of the frame: the place's `own`, of which the stage's body are the first `body`, and what the
+    /// moves have `put` there; and the pieces' bodies and the holes they leave.
+    pub fn solids(&mut self, own: &[Solid], body: usize, put: &[Solid]) -> Vec<Solid> {
         let mut out = own.to_vec();
         self.solids = (0..own.len())
             .map(|i| if i < body { Of::Stage } else { Of::Place })
             .collect();
-        for s in walls.iter().chain(put) {
+        for s in put {
             let mid = s.faces.first().map(|f| {
                 let n = f.0.len().max(1) as f64;
                 (

@@ -9,7 +9,7 @@
 //! The camera's whole-stage view (the game's zoom 1) is worked out here for every stage ([`Geo::whole`]) and any other
 //! view from it ([`Geo::view`]).
 
-use bf_dive::stage::{Dir, Sq, StageMap};
+use bf_dive::stage::{Sq, StageMap};
 
 use crate::boxlook::{Eye, FloorSpec, KitOptions, View};
 use crate::config::W;
@@ -138,10 +138,8 @@ impl Geo {
     pub const SQ: f64 = 100.0;
     /// A ball's radius.
     pub const BALL_R: f64 = 42.0;
-    /// How high the stage stands over the field.
-    pub const STAGE_H: f64 = 80.0;
-    /// The field's height: the stage's under the boards.
-    pub const FIELD_H: f64 = -Geo::STAGE_H;
+    /// The field's height: as far under the boards as the stage stands over it.
+    pub const FIELD_H: f64 = -80.0;
 
     /// The plain square of `n` by `n` squares.
     pub fn new(n: u8) -> Geo {
@@ -376,19 +374,6 @@ impl Geo {
             self.cw - 2.0 * ins,
             self.ch - 2.0 * ins,
         )
-    }
-
-    /// The square `k` on from `s` along `d`, held to the map's columns and rows.
-    pub fn ahead(&self, s: Sq, d: Dir, k: i8) -> Sq {
-        Sq::new(
-            (s.c + k * d.dc()).clamp(0, self.cols as i8 - 1),
-            (s.r + k * d.dr()).clamp(0, self.rows as i8 - 1),
-        )
-    }
-
-    /// A fighter's ball radius: [`Geo::BALL_R`].
-    pub fn ball_r(&self) -> f64 {
-        Geo::BALL_R
     }
 
     /// The floor point a fighter's ball stands over on square `(c, r)`: the square's middle.

@@ -11,10 +11,11 @@
 //! again (Ruling 43). Every time here is the picture's time; only the sway and the hops go by the music's.
 
 use bf_core::dmath;
+use bf_dive::kit::Slot;
 
 use super::camera::{CamKey, cam_at};
 use super::cards::RequestArt;
-use super::cue::{Cues, Plays};
+use super::cue::Cues;
 use super::festival::{LIGHT, OWN};
 use super::fighters::{Fighters, seg};
 use super::fx::DUST;
@@ -127,9 +128,9 @@ pub struct Crowd {
     geo: Geo,
     /// Every catch, in landing order.
     pub catches: Vec<Catch>,
-    /// When each special lands its first push (its one).
+    /// When each special strikes: its big beat.
     specials: Vec<f64>,
-    /// When each turn's play strikes on its one.
+    /// The big beat of each turn that hits somebody.
     strikes: Vec<f64>,
     /// The K.O.
     ko: Option<f64>,
@@ -165,7 +166,7 @@ impl Crowd {
                 way,
             }
         });
-        let specials = cues.acts.iter().filter(|a| matches!(a.plays, Plays::Special { .. }));
+        let specials = cues.acts.iter().filter(|a| a.plays.is_some_and(Slot::special));
         Crowd {
             geo: *geo,
             catches: catches.collect(),

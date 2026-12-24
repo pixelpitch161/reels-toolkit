@@ -7,25 +7,22 @@
 //! - [`Tear`] and the other things done to the whole picture ([`whole`]).
 //! - [`Bar`]: a health bar as a thing.
 //! - [`Moved`]: the stage, or a piece cut out of it, tipped, dropped, lifted or turned.
-//! - [`Tumble`]: a block that tips over its edge.
 //! - [`Lamps`]: what a move shows on the LED wall, and the big sun behind it.
 //!
-//! Nothing here is drawn unless a move asks for it, and a frame without any of it is the frame it always was.
+//! Nothing here is drawn unless a move asks for it.
 
-pub mod bar;
-pub mod card;
-pub mod inside;
-pub mod lamps;
-pub mod piece;
-pub mod tumble;
-pub mod whole;
+pub(super) mod bar;
+mod card;
+pub(super) mod inside;
+mod lamps;
+pub(super) mod piece;
+pub(super) mod whole;
 
 pub use self::bar::Bar;
-pub use self::card::{Card, Dot, Sparks};
+pub use self::card::{Card, Sparks};
 pub use self::inside::Filling;
 pub use self::lamps::Lamps;
 pub use self::piece::Moved;
-pub use self::tumble::Tumble;
 pub use self::whole::{Crack, Tear, Viewer};
 
 use super::air::P3;

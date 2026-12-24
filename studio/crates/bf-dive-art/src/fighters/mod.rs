@@ -7,7 +7,7 @@ mod prelude {
     pub use bf_picture::boxlook::{Ball, Solid};
     pub use bf_picture::camera::V3;
     pub use bf_picture::dive::air::P3;
-    pub use bf_picture::dive::cue::{Dir, Sq, Ways as _};
+    pub use bf_picture::dive::cue::{Dir, Sq};
     pub use bf_picture::dive::fx::{
         Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
     };

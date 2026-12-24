@@ -1,44 +1,43 @@
-//! The engine every strike draws with ([`Fx`]).
+//! The engine every move draws with ([`Fx`]).
 //!
-//! A strike is one function of its age: `fn my_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
-//! age: f64, t: f64)`, called once a frame, `age` seconds after the strike lands (below 0: its lead-in). It says side by
-//! side what lies on the floor, what flies in the air and what light it throws, all in floor units (a square is 100, a
-//! ball's radius [`Geo::BALL_R`], its middle at height [`MID`]), and the frame puts each where it belongs:
+//! A drawing is a function of its moment alone ([`super::moves::Art`]), called once a frame. It says side by side what
+//! lies on the floor, what flies in the air and what light it throws, all in floor units (a square is 100, a ball's
+//! radius [`Geo::BALL_R`], its middle at height [`MID`]), and the frame puts each where it belongs:
 //!
 //! - **On the boards** ([`Fx::floor`] a pen the show's light falls on, [`Fx::light`] a pen that adds light of its own,
 //!   and [`Fx::square`], [`Fx::pool`], [`Fx::lane`], [`Fx::shock`], [`Fx::scorch`]): under the fighters and under their
-//!   rings: nothing of it is seen inside a ring.
-//! - **In the air** ([`Fx::tool`], [`Fx::blade`], [`Fx::beam`], [`Fx::bolt`], [`Fx::shot`], [`Fx::star`], [`Fx::puff`],
+//!   rings.
+//! - **In the air** ([`Fx::tool`], [`Fx::blade`], [`Fx::beam`], [`Fx::bolt`], [`Fx::star`], [`Fx::puff`],
 //!   [`Fx::chips`], [`Fx::ring3`], [`Fx::note`], [`Fx::streaks`]): outlined shapes at points with a height, each hidden
 //!   by the balls nearer the camera. The rings behind them show through all but the solid things (tools, chips, notes),
 //!   and those cast a shadow on the boards under them.
 //! - **Light** ([`Fx::glow`] blooms on the picture, [`Fx::flash`] and [`Fx::lit`] light the boards, the balls and the
 //!   front rows, [`Fx::sparks`], [`Fx::embers`]).
 //!
-//! The contact, the skid, the dust and the streaks of whoever it pushes are drawn for every
-//! strike ([`super::push`]): a strike draws only what is its own. Lead-ins start no earlier than [`super::shapes::lead`]
-//! says. The hit stop holds the frame a strike lands on (age 0): what strikes has to be there on it. An example, a thing
-//! thrown at the first one it hits (`touch` is [`super::push::touch`]):
+//! The hit stop holds the frame a blow of a big move lands on (age 0): what strikes has to be there on it. An example,
+//! a mallet thrown at the first one a move hits:
 //!
 //! ```ignore
-//! let (me, to) = (scene.at(s.from), scene.at(s.hits[0].at));
-//! let way = angle(me, to);
-//! let blow = touch(to, way);                                     // beside the ball, not on its middle
-//! if (-0.3..0.15).contains(&age) {
-//!     // it flies out, is at the ball as the strike lands (the frame the picture holds) and springs back a little
-//!     let u = eo(seg(age, -0.3, 0.0)) - 0.4 * eo(seg(age, 0.0, 0.15));
-//!     let at = along(me, (blow.0, blow.1), u);
-//!     let mut mallet = Tool::new(Place::along(up(at, MID), way + age * 24.0)); // spinning, in full view
-//!     mallet
-//!         .rod((-40.0, 0.0), (0.0, 0.0), 3.5, look.hi)
-//!         .slab(&[(-6.0, -18.0), (14.0, -18.0), (14.0, 18.0), (-6.0, 18.0)], look.col);
-//!     fx.tool(mallet);
-//!     if age < 0.0 {
-//!         fx.streaks(up(at, MID), way, 60.0, 14.0, look.hi, 1.0); // it is fast
+//! fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+//!     let Some(hit) = p.blows.first() else { return };
+//!     let (me, age) = (s.foot(p.who), (b - hit.b) * s.beat);             // seconds since it landed
+//!     let (blow, way) = s.side(hit.who, me);                             // beside the ball, not on its middle
+//!     if (-0.3..0.15).contains(&age) {
+//!         // it flies out, is at the ball as the blow lands and springs back a little
+//!         let u = eo(seg(age, -0.3, 0.0)) - 0.4 * eo(seg(age, 0.0, 0.15));
+//!         let at = up(along(me, (blow.0, blow.1), u), MID);
+//!         let mut mallet = Tool::new(Place::along(at, way + age * 24.0)); // spinning, in full view
+//!         mallet
+//!             .rod((-40.0, 0.0), (0.0, 0.0), 3.5, WHITE)
+//!             .slab(&[(-6.0, -18.0), (14.0, -18.0), (14.0, 18.0), (-6.0, 18.0)], s.color(p.who));
+//!         fx.tool(mallet);
+//!         if age < 0.0 {
+//!             fx.streaks(at, way, 60.0, 14.0, WHITE, 1.0);                // it is fast
+//!         }
 //!     }
+//!     fx.blow(blow, Some(way), s.ring(p.who), 1.0, age, p.sn.into());    // its star, its light and its dust
+//!     fx.shock(s.foot(hit.who), 130.0, seg(age, 0.0, 0.4), s.color(p.who)); // a ring of light over the boards
 //! }
-//! fx.shock(to, 130.0, seg(age, 0.0, 0.4), look.col);             // a ring of light over the boards
-//! fx.flash(blow, look.col, 1.2, 100.0, age);                     // and the light it throws
 //! ```
 
 use std::sync::Arc;
@@ -65,10 +64,10 @@ pub const WHITE: V3 = [255.0, 255.0, 255.0];
 /// The height of a standing ball's middle.
 pub const MID: f64 = Geo::BALL_R;
 
-/// How long a strike's light takes to go, seconds.
-pub const FLASH_S: f64 = 0.4;
+/// How long a blow's light takes to go, seconds.
+const FLASH_S: f64 = 0.4;
 
-/// The most lights the strikes throw at once: the strongest are kept.
+/// The most lights the moves throw at once: the strongest are kept.
 const MOST_LIGHTS: usize = 6;
 
 /// How things thrown fall, floor units a second a second.
@@ -353,25 +352,6 @@ impl Tool {
         (self.place.at, self.parts)
     }
 
-    /// All of it `k` of its size, round its page's middle.
-    fn shrink(&mut self, k: f64) {
-        let c = self.place.at;
-        let to = |p: &mut P3| *p = (lerp(c.0, p.0, k), lerp(c.1, p.1, k), lerp(c.2, p.2, k));
-        for part in &mut self.parts {
-            match &mut part.form {
-                Form::Poly(pts) => pts.iter_mut().for_each(to),
-                Form::Rod(pts, r0, r1) => {
-                    pts.iter_mut().for_each(to);
-                    (*r0, *r1) = (*r0 * k, *r1 * k);
-                }
-                Form::Dot(p, r) => {
-                    to(p);
-                    *r *= k;
-                }
-            }
-        }
-    }
-
     fn finish(&mut self, finish: Finish) -> &mut Tool {
         if let Some(p) = self.parts.last_mut() {
             p.finish = finish;
@@ -406,7 +386,7 @@ pub struct Light {
     pub r: f64,
 }
 
-/// What the strikes of a frame draw off the boards, made before the world is drawn.
+/// What the moves of a frame draw off the boards, made before the world is drawn.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Struck {
     /// Shapes in the air, drawn among the balls each at its own point.
@@ -417,7 +397,7 @@ pub struct Struck {
     pub lights: Vec<Light>,
     /// The kit's sparks.
     pub sprays: Vec<Spray>,
-    /// How far the show's own lights are down, 0 to 1 (LIGHTS OUT).
+    /// How far the show's own lights are down, 0 to 1.
     pub dark: f64,
     /// More glass balls beside the fighters': doubles of somebody, or small ones.
     pub balls: Vec<Ball>,
@@ -440,7 +420,7 @@ impl Struck {
         self.tricks.join(other.tricks);
     }
 
-    /// The show's rig with the strikes' strongest lights in it.
+    /// The show's rig with the moves' strongest lights in it.
     pub fn rig(&self, show: &ShowNow) -> Rig {
         let mut lights = self.lights.clone();
         lights.sort_by(|a, b| (b.k * b.r).total_cmp(&(a.k * a.r)));
@@ -533,16 +513,12 @@ fn kept_off(s: (f64, f64), r: f64, k: f64, drawn: &[DrawnBall]) -> Vec<((f64, f6
     out
 }
 
-/// What a strike draws with: see the module.
+/// What a move draws with: see the module.
 pub struct Fx<'a> {
     sheet: &'a mut Sheet,
+    geo: Geo,
     /// What it has drawn off the boards so far.
     pub out: Struck,
-    /// Where what is thrown can land.
-    ground: Ground,
-    /// How much of their size solid things ([`Fx::tool`], [`Fx::pipe`]) have, 1 to 0: those of a strike whose play is
-    /// already winding up for its next one shrink away ([`super::shapes::draw_strike`]).
-    pub solid: f64,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
     /// What shows the fighters' pictures, for those who draw on the boards with them.
@@ -554,11 +530,7 @@ impl<'a> Fx<'a> {
     pub fn new(sheet: &'a mut Sheet, geo: &Geo, clear: Vec<((f64, f64), f64)>) -> Fx<'a> {
         Fx {
             out: Struck::default(),
-            ground: Ground {
-                geo: *geo,
-                open: sheet.open.clone(),
-            },
-            solid: 1.0,
+            geo: *geo,
             sheet,
             clear,
             pics: None,
@@ -573,12 +545,12 @@ impl<'a> Fx<'a> {
 
     /// The stage's measures.
     pub(super) fn geo(&self) -> &Geo {
-        &self.ground.geo
+        &self.geo
     }
 
     /// Whether there are boards at floor point `p`: no gap, and not past the stage's edge.
     pub fn over_boards(&self, p: (f64, f64)) -> bool {
-        self.ground.boards(p)
+        boards(&self.geo, p)
     }
 
     // ---- on the boards
@@ -595,7 +567,7 @@ impl<'a> Fx<'a> {
 
     /// Square `q` lit up in `col`, `k` strong (0 to 1): soft at its edges, brighter in the middle.
     pub fn square(&mut self, q: Sq, col: V3, k: f64) {
-        let (x, y, ..) = self.ground.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
+        let (x, y, ..) = self.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
         // (the boards take the colour first, as it is under any light: light alone would only bleach them)
         let col = lying(col);
         let mut pen = self.sheet.lit();
@@ -715,18 +687,7 @@ impl<'a> Fx<'a> {
 
     /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes, and casts a
     /// shadow on the boards under it ([`Fx::done`]).
-    pub fn tool(&mut self, mut tool: Tool) {
-        if self.solid < 0.1 {
-            return;
-        }
-        if self.solid < 1.0 {
-            tool.shrink(self.solid);
-        }
-        self.loose(tool);
-    }
-
-    /// A solid thing already on its way: drawn whatever its strike does.
-    fn loose(&mut self, tool: Tool) {
+    pub fn tool(&mut self, tool: Tool) {
         let at = behind(tool.place.at, -8.0);
         self.air(at, What::Body(tool.parts));
     }
@@ -853,17 +814,6 @@ impl<'a> Fx<'a> {
         );
     }
 
-    /// A ball of stuff flying: at the last of `path` (oldest first) with its trail behind it, `r` in radius.
-    pub fn shot(&mut self, path: &[P3], r: f64, col: V3) {
-        let Some(&at) = path.last() else { return };
-        self.trail(path, 1.7 * r, col, 0.55);
-        let mut ball = Tool::new(Place::facing(at, 0.0));
-        ball.dot((0.0, 0.0), r, col)
-            .dot((-0.28 * r, 0.30 * r), 0.34 * r, mix(col, WHITE, 0.85));
-        self.tool(ball);
-        self.glow(at, 3.0 * r, col, 0.5);
-    }
-
     /// An impact star at `at`, `r` out to its spikes: big and white hot for two frames, broken open for one more, gone
     /// after a tenth of a second. The hit stop holds its first frame, so set it beside the ball it strikes, not on its
     /// middle.
@@ -895,7 +845,7 @@ impl<'a> Fx<'a> {
             if age >= ends {
                 continue;
             }
-            let Some((p, spin)) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i, &self.ground) else {
+            let Some((p, spin)) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i, &self.geo) else {
                 continue;
             };
             let long = (5.0 + 7.0 * rnd(seed, 80 + i)) * (1.0 - 0.6 * seg(age, 0.7 * ends, ends));
@@ -905,7 +855,7 @@ impl<'a> Fx<'a> {
                 &[(-long, -2.0), (long * 0.6, -3.0), (long, 0.5), (-long * 0.4, 3.0)],
                 tone,
             );
-            self.loose(chip);
+            self.tool(chip);
         }
     }
 
@@ -916,7 +866,7 @@ impl<'a> Fx<'a> {
             return;
         }
         for i in 0..n {
-            let fly = |age: f64| thrown(at, None, age, speed, seed.wrapping_mul(43) + i, &self.ground);
+            let fly = |age: f64| thrown(at, None, age, speed, seed.wrapping_mul(43) + i, &self.geo);
             let (Some((p, _)), Some((q, _))) = (fly(age), fly((age - 0.03).max(0.0))) else {
                 continue;
             };
@@ -930,7 +880,7 @@ impl<'a> Fx<'a> {
                 .dot((0.0, 0.0), r, col)
                 .dot((0.1 * r, 0.35 * r), 0.42 * r, WHITE)
                 .hot();
-            self.loose(drop);
+            self.tool(drop);
         }
     }
 
@@ -1077,7 +1027,7 @@ impl<'a> Fx<'a> {
     }
 
     /// A block or a panel that stands in the world as the stage does, with its light on every face and its shadow. (A
-    /// [`Tool`] has the dark outline of the strikes instead.)
+    /// [`Tool`] has a dark outline instead.)
     pub fn block(&mut self, block: Solid) {
         self.out.solids.push(block);
     }
@@ -1128,7 +1078,7 @@ impl<'a> Fx<'a> {
         }
     }
 
-    /// A strike's light: up at once as it lands, gone after [`FLASH_S`].
+    /// A blow's light: up at once as it lands, gone after [`FLASH_S`].
     pub fn flash(&mut self, at: P3, col: V3, k: f64, r: f64, age: f64) {
         if (0.0..FLASH_S).contains(&age) {
             let left = 1.0 - age / FLASH_S;
@@ -1163,7 +1113,7 @@ impl<'a> Fx<'a> {
                 continue;
             }
             let one = seed.wrapping_mul(97) + i;
-            let fly = |age: f64| thrown(at, Some(way), age, speed, one, &self.ground);
+            let fly = |age: f64| thrown(at, Some(way), age, speed, one, &self.geo);
             let (Some((p, _)), Some((q, _))) = (fly(age), fly((age - 0.035).max(0.0))) else {
                 continue;
             };
@@ -1194,11 +1144,8 @@ impl<'a> Fx<'a> {
     /// [`Fx::band`] is, so it winds round a ball; no ring shows through it and it casts a shadow. `shine` is how much of
     /// its width is a white streak, 0 for wood or rubber.
     pub fn pipe(&mut self, pts: &[(P3, f64)], col: V3, shine: f64) {
-        if self.solid < 0.1 {
-            return;
-        }
         let band = Band {
-            pts: pts.iter().map(|&(p, r)| (p, r * self.solid)).collect(),
+            pts: pts.into(),
             col,
             core: shine,
             ink: true,
@@ -1212,7 +1159,7 @@ impl<'a> Fx<'a> {
     }
 }
 
-// ---- see-through things, for the specials
+// ---- see-through things
 impl Fx<'_> {
     /// A dome of glass `r` in radius over the fighter at floor point `foot`: before it, but behind whoever stands nearer.
     pub fn dome(&mut self, dome: Dome) {
@@ -1230,110 +1177,41 @@ impl Fx<'_> {
             self.air(at, What::Ghost(who, r, col, a));
         }
     }
-
-    /// A wave of sound standing on the boards: a wall of light curved round floor point `at`, `r` out, from angle `a0` to
-    /// `a1`, `h` high in its middle and running out to its ends, its crest burning. `a` its strength.
-    #[allow(clippy::too_many_arguments)]
-    pub fn standing(&mut self, at: (f64, f64), r: f64, (a0, a1): (f64, f64), h: f64, col: V3, a: f64) {
-        const N: usize = 8;
-        if a <= 0.0 || r <= 0.0 {
-            return;
-        }
-        let u = |i: usize| i as f64 / N as f64;
-        let foot = |i: usize| polar(at, lerp(a0, a1, u(i)), r);
-        let top = |i: usize| up(foot(i), h * (0.62 + 0.38 * bump(u(i))));
-        for i in (0..N).step_by(2) {
-            let mid = foot(i + 1);
-            let panes = (i..i + 2)
-                .flat_map(|j| {
-                    let half = |i: usize| {
-                        let (p, q) = (foot(i), top(i));
-                        up(p, 0.5 * q.2)
-                    };
-                    [
-                        (
-                            vec![up(foot(j), 0.0), up(foot(j + 1), 0.0), half(j + 1), half(j)],
-                            col,
-                            0.40 * a,
-                        ),
-                        (
-                            vec![half(j), half(j + 1), top(j + 1), top(j)],
-                            mix(col, WHITE, 0.25),
-                            0.55 * a,
-                        ),
-                    ]
-                })
-                .collect();
-            self.panes(
-                up(mid, 10.0),
-                Panes {
-                    edge: Vec::new(),
-                    panes,
-                    glint: 0.0,
-                },
-            );
-        }
-        let crest: Arc<[(P3, f64)]> = (0..=N).map(|i| (top(i), 2.0 + 4.0 * bump(u(i)))).collect();
-        self.band(
-            Band {
-                pts: crest,
-                col,
-                core: 0.3,
-                ink: true,
-                a: (1.5 * a).min(1.0),
-            },
-            2,
-        );
-    }
 }
 
 /// How long an impact star lives, seconds.
-pub const STAR_S: f64 = 0.1;
+const STAR_S: f64 = 0.1;
 
 /// The stage dust's colour.
 pub const DUST: V3 = [194.0, 176.0, 202.0];
 
-/// Where what is thrown can land: the stage, but not its open squares.
-struct Ground {
-    geo: Geo,
-    /// The open squares' back-left corners.
-    open: Vec<(f64, f64)>,
+/// Whether something lands on the boards of the stage `geo` at floor point `p`. (What flies behind the stage lands at
+/// the LED wall's foot.)
+fn boards(geo: &Geo, p: (f64, f64)) -> bool {
+    geo.holds((p.0, p.1.max(geo.y0)))
 }
 
-impl Ground {
-    /// Whether floor point `p` is over an open square.
-    fn hole(&self, p: (f64, f64)) -> bool {
-        let over = |v: f64, from: f64| (from..from + Geo::SQ).contains(&v);
-        self.open.iter().any(|q| over(p.0, q.0) && over(p.1, q.1))
+/// `to`, or where a thing that slides there from `from` stops at the edge of the boards of the stage `geo`.
+fn kept(geo: &Geo, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+    if boards(geo, to) {
+        return to;
     }
-
-    /// Whether something lands on boards at floor point `p`. (What flies behind the stage lands at the LED wall's foot.)
-    fn boards(&self, p: (f64, f64)) -> bool {
-        self.geo.holds((p.0, p.1.max(self.geo.y0)))
-    }
-
-    /// `to`, or where a thing that slides there from `from` stops at the edge of the boards.
-    fn kept(&self, from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
-        if self.boards(to) {
-            return to;
+    let (mut on, mut off) = (0.0, 1.0);
+    for _ in 0..12 {
+        let u = 0.5 * (on + off);
+        if boards(geo, along(from, to, u)) {
+            on = u
+        } else {
+            off = u
         }
-        let (mut on, mut off) = (0.0, 1.0);
-        for _ in 0..12 {
-            let u = 0.5 * (on + off);
-            if self.boards(along(from, to, u)) {
-                on = u
-            } else {
-                off = u
-            }
-        }
-        along(from, to, on)
     }
+    along(from, to, on)
 }
 
-/// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly toward
-/// `way`), up, down, one bounce, and still. What flies past the side or the front of the stage falls on, to the field, and
-/// is gone there: None. So is what comes down in an open hole, as it goes into it.
-fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Ground) -> Option<(P3, f64)> {
+/// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly
+/// toward `way`), up, down, one bounce, and still. What flies past the side or the front of the stage `geo` falls on,
+/// to the field, and is gone there: None.
+fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, geo: &Geo) -> Option<(P3, f64)> {
     let r = |i: u64| rnd(one, i);
     let ang = match way {
         Some(w) => w + (r(1) - 0.5) * 1.5,
@@ -1348,11 +1226,8 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Gro
     let vb = 0.35 * (FALL * land - vh);
     let again = 2.0 * vb / FALL;
     let first = polar((at.0, at.1), ang, gone(land));
-    let boards = ground.boards(first);
-    if ground.hole(first) && age >= land {
-        return None;
-    }
-    let (h, out) = if age < land || !boards {
+    let on = boards(geo, first);
+    let (h, out) = if age < land || !on {
         (h0 + vh * age - FALL * age * age / 2.0, gone(age))
     } else {
         let b = (age - land).min(again);
@@ -1362,21 +1237,17 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Gro
         )
     };
     let mut p = polar((at.0, at.1), ang, out);
-    if boards && age >= land {
+    if on && age >= land {
         // (what bounces on the boards comes to rest on them)
-        p = ground.kept(first, p);
-        if ground.hole(p) {
-            // (its bounce takes it into a hole)
-            return None;
-        }
+        p = kept(geo, first, p);
     }
-    let (rests, low) = if boards {
+    let (rests, low) = if on {
         (land + again, 3.0)
     } else {
         (f64::INFINITY, Geo::FIELD_H)
     };
     let spin = r(4) * dmath::TAU + (r(5) - 0.5) * 40.0 * age.min(rests);
-    (h >= low - 1e-6 || boards).then(|| (up(p, h.max(low)), spin))
+    (h >= low - 1e-6 || on).then(|| (up(p, h.max(low)), spin))
 }
 
 #[cfg(test)]
@@ -1449,37 +1320,12 @@ mod tests {
         assert!(light(&sheet) / light(&bare) < 0.6, "a tube's shadow");
     }
 
-    /// A stage of five squares a side with these ones open.
-    fn stage(open: &[(f64, f64)]) -> Ground {
-        Ground {
-            geo: Geo::new(5),
-            open: open.to_vec(),
-        }
-    }
-
-    /// What comes down in an open square goes into it: nothing lies or bounces over a hole.
-    #[test]
-    fn nothing_thrown_rests_over_a_hole() {
-        let ground = stage(&[(200.0, 200.0), (300.0, 200.0)]);
-        let mut into = 0;
-        for one in 0..80 {
-            let at = |age: f64| thrown((190.0, 250.0, 42.0), Some(0.0), age, 260.0, one, &ground);
-            for i in 0..100 {
-                if let Some((p, _)) = at(f64::from(i) * 0.02) {
-                    assert!(p.2 > 3.0 || !ground.hole((p.0, p.1)), "{p:?} lies over a hole");
-                }
-            }
-            into += usize::from(at(3.0).is_none());
-        }
-        assert!(into > 20, "{into} went into it");
-    }
-
     /// What is thrown falls, bounces and comes to rest on the boards, never under them.
     #[test]
     fn what_is_thrown_comes_to_rest() {
         for one in 0..40 {
             let at = |age: f64| {
-                thrown((250.0, 250.0, 42.0), None, age, 260.0, one, &stage(&[]))
+                thrown((250.0, 250.0, 42.0), None, age, 260.0, one, &Geo::new(5))
                     .expect("on the boards")
                     .0
             };
@@ -1494,7 +1340,7 @@ mod tests {
         let mut past = 0;
         for one in 0..80 {
             let way = if one % 2 == 0 { 0.0 } else { dmath::PI / 2.0 };
-            let at = |age: f64| thrown((450.0, 450.0, 42.0), Some(way), age, 260.0, one, &stage(&[]));
+            let at = |age: f64| thrown((450.0, 450.0, 42.0), Some(way), age, 260.0, one, &Geo::new(5));
             if let Some((p, _)) = at(3.0) {
                 assert!(p.0 <= 500.0 && p.1 <= 500.0 && p.2 <= 3.0, "{p:?}");
             } else {
@@ -1562,7 +1408,7 @@ mod tests {
         assert!(brighter(near(1.4)) > 60.0, "{} beside it", brighter(near(1.4)));
     }
 
-    /// A strike's light is up as it lands and gone in 0.4 s.
+    /// A blow's light is up as it lands and gone in 0.4 s.
     #[test]
     fn a_flash_goes_in_time() {
         let geo = Geo::new(5);

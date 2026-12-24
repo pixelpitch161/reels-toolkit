@@ -1,9 +1,9 @@
-//! What a strike draws in the air ([`Air`]), in the bold look of Boxing's attacks: every shape stands at real floor
+//! What a move draws in the air ([`Air`]), in the bold look of Boxing's attacks: every shape stands at real floor
 //! points with a height, is put on the screen by the frame's camera and drawn there pixel by pixel with hard edges, a
 //! one-pixel dark outline, a body lit from above (a pale upper edge, a darker foot) and, where it is hot, a white
 //! core. The frame draws each at its own point among the balls ([`super::scene`]), so a nearer ball hides it.
 //!
-//! Strikes do not make these by hand: [`super::fx::Fx`] has a method for each.
+//! [`super::fx::Fx`] has a method for each.
 
 use std::sync::Arc;
 
@@ -50,17 +50,13 @@ pub enum What {
     Puff(f64, V3, f64, u64),
     /// A stretch of a solid tube along a line (a cable, a snake): a band no ring shows through, with a shadow.
     Pipe(Band, usize, usize),
-    /// A stretch of a bent sheet of stuff ([`super::skin`]), from one of its cuts to another.
-    Skin(super::skin::Skin, usize, usize),
     /// A dome of glass over a round of the boards.
     Dome(Dome),
-    /// Flat panes one can see through, in one dark outline: ice, a mirror, a standing wave.
+    /// Flat panes one can see through, in one dark outline: a window, water, a cone of light.
     Panes(Panes),
     /// A see-through picture of fighter `.0`'s own ball, `.1` in radius (floor units), its glass in the light of `.2`,
     /// `.3` strong. The frame draws it ([`super::scene`]): the ball's art is not known here.
     Ghost(usize, f64, V3, f64),
-    /// A [`What::Body`] the rings behind it show through: a thing so wide that it passes everyone on the stage.
-    Passing(Vec<Part>),
     /// A flat picture of a fighter. The frame draws it, as all from here on.
     Card(Box<Card>),
     /// A fighter's instrument as a firework.
@@ -232,9 +228,8 @@ impl Air {
             },
         };
         match &self.what {
-            What::Body(parts) | What::Passing(parts) => body(&mut img, view, parts),
+            What::Body(parts) => body(&mut img, view, parts),
             What::Band(b, i0, i1) | What::Pipe(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
-            What::Skin(skin, i0, i1) => super::skin::draw(&mut img, view, skin, *i0, *i1),
             What::Star(r, col, u, seed) => star(
                 &mut img,
                 view.to_screen(self.at.0, self.at.1, self.at.2),
@@ -610,12 +605,7 @@ impl Surface for Shade {
 /// Casts the shadows of the solid things of `air` straight down on the boards of `sheet`, so it is seen where over them
 /// a thing is: the lower, the darker and the sharper. What is hot casts none.
 pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
-    let solid = |a: &Air| {
-        matches!(
-            a.what,
-            What::Body(_) | What::Passing(_) | What::Pipe(..) | What::Card(_)
-        )
-    };
+    let solid = |a: &Air| matches!(a.what, What::Body(_) | What::Pipe(..) | What::Card(_));
     if !air.iter().any(solid) {
         return;
     }
@@ -626,7 +616,7 @@ pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
         to: (-1, -1),
     };
     for a in air {
-        if let What::Body(parts) | What::Passing(parts) = &a.what {
+        if let What::Body(parts) = &a.what {
             parts
                 .iter()
                 .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))

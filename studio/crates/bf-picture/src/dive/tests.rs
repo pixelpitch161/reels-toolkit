@@ -6,59 +6,13 @@ use bf_core::dmath;
 use bf_dive::kit::Slot;
 use bf_dive::stage::{READY, StageMap};
 
-use super::cue::Kind as Thing;
+use super::cue::Flare;
 use super::fighters::ring_mid;
 use super::fixtures::{Staged, art, few, moves, picture, pictures, recorded};
-use super::pen::View as Flat;
 use super::*;
 use crate::config::{H, W};
 use crate::img::Img;
 use crate::sprite::{Face, Mesh};
-
-/// The stage as the tests of the strikes look at it, the biggest one whole: from right above.
-pub(crate) fn flat_page() -> Flat {
-    Flat::frame(500.0, 600.0, 0.35)
-}
-
-/// What `sheet` shows of what was drawn on it, on the page of [`flat_page`].
-pub(crate) fn flat_sheet(sheet: &Sheet, geo: &Geo) -> Rgb8 {
-    let mut img: Rgb8 = Img::new(360, 640, 3);
-    for y in 0..img.h {
-        for x in 0..img.w {
-            let p = flat_floor(x, y);
-            if geo.holds(p) {
-                img.px_mut(x, y)
-                    .copy_from_slice(&sheet.shown(p.0 as usize, p.1 as usize));
-            }
-        }
-    }
-    img
-}
-
-/// The powers `pw` alone at `t`, on a black stage: the stage's top on the page of [`flat_page`], and the rest.
-pub(crate) fn flat_powers(s: &Staged, pw: &Powers, t: f64, cols: &[V3], rings: &[V3]) -> (Rgb8, Struck) {
-    let mut sheet = Sheet::black(&s.geo);
-    let struck = pw.draw(&mut sheet, t, &s.fighters, cols, rings);
-    (flat_sheet(&sheet, &s.geo), struck)
-}
-
-/// The pixels of `img` that are not black.
-pub(crate) fn lit(img: &Rgb8) -> usize {
-    img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
-}
-
-/// A ball's floor point and radius on the page of [`flat_page`].
-pub(crate) fn flat_ball((at, r): ((f64, f64), f64)) -> ((f64, f64), f64) {
-    let v = flat_page();
-    (v.at(at), r * v.z)
-}
-
-/// The floor point under the middle of pixel `(x, y)` of the page of [`flat_page`].
-pub(crate) fn flat_floor(x: usize, y: usize) -> (f64, f64) {
-    let v = flat_page();
-    let back = |p: usize, half: f64, c: f64| (p as f64 + 0.5 - half) / v.z + c;
-    (back(x, v.w / 2.0, v.cx), back(y, v.h / 2.0, v.cy))
-}
 
 /// A glass ball in colour `color` with a box in it.
 pub(crate) fn plain_ball(color: [u8; 3]) -> BallArt {
@@ -377,7 +331,7 @@ fn others(pic: &DivePicture, who: usize, now: &Now) -> Vec<OnScreen> {
 
 /// The rule from the first stills' review: on every hit's landing (and the 0.15 s after it) the finished frame still shows
 /// who was hit: its side's colour round it, its own colour and its instrument in it, never a blank disc. Only now and then
-/// what hits it, the ice round it or a number stands before it.
+/// what hits it or a number stands before it.
 #[test]
 fn a_hit_fighter_stays_who_it_is() {
     let (seen, hidden, all) = (AtomicUsize::new(0), AtomicUsize::new(0), pictures());
@@ -405,7 +359,7 @@ fn a_hit_fighter_stays_who_it_is() {
                     continue;
                 };
                 let ((x, y), rp) = geo::on_screen(&now.view, at, r);
-                // (what floats over it, a sign or a number, is not looked at: only a clear ball is)
+                // (what floats over it, stars or a number, is not looked at: only a clear ball is)
                 if pic.geo.off((at.0, at.1)) > 0.0
                     || x < 1.4 * rp
                     || x > 358.0 - 1.4 * rp
@@ -447,7 +401,7 @@ fn a_hit_fighter_stays_who_it_is() {
 }
 
 /// The mover's ring is its side's colour also as it strikes: across the ring's own width white is only the thin edge. Only
-/// now and then what it strikes with, or what is set up beside it, stands before the ring.
+/// now and then what it strikes with stands before the ring.
 #[test]
 fn a_strikers_ring_keeps_its_colour() {
     let (seen, hidden, all) = (AtomicUsize::new(0), AtomicUsize::new(0), pictures());
@@ -466,7 +420,7 @@ fn a_strikers_ring_keeps_its_colour() {
                     continue;
                 }
                 let others = others(pic, who, &now);
-                let img = painted(&pic, &now, &pic.led(t));
+                let img = painted(pic, &now, &pic.led(t));
                 // the ring's near half, a line of pixels across its width at each of eleven places
                 let (mut own, mut white, mut all) = (0, 0, 0);
                 for k in 1..12 {
@@ -534,19 +488,30 @@ fn no_strike_whites_out_the_picture() {
 }
 
 /// A strike never paints over a standing fighter's ring: its band on the sheet is the same with the strikes and without
-/// them (but for a shadow or a light that just touches it).
+/// them, but for the twentieth of a light on the boards that a ring lets through.
 #[test]
 fn a_strike_never_paints_over_a_ring() {
     let mut seen = 0;
     for (name, s, sn) in acts_of(Slot::Ability).into_iter().step_by(4) {
         let act = s.cues.acts.iter().find(|a| a.sn == sn).expect("its act");
-        let pic = picture(s.m, art(s.m));
+        let with = art(s.m);
+        let without = picture(
+            s.m,
+            DiveArt {
+                moves: Arts::default(),
+                ..with.clone()
+            },
+        );
+        let pic = picture(s.m, with);
         for t in [0.02, 0.2].map(|d| act.t_one + d) {
             let now = pic.now(t, [0.0; 3]);
-            let (with, _) = pic.sheet(&now);
-            let mut bare = pic.marked(&now);
-            pic.fighters.draw_rings(&mut bare, now.tp, &pic.rings);
-            for (x, y) in pic.ringed(now.tp) {
+            let ((with, _), (bare, _)) = (pic.sheet(&now), without.sheet(&now));
+            assert!(with != bare, "{name} at {t:.2}: it paints");
+            let stands = |f: &usize| pic.fighters.pose(*f, now.tp).is_some_and(|p| p.lift.abs() < 1.0);
+            for (x, y) in (0..s.m.fighters.len())
+                .filter(stands)
+                .filter_map(|f| Some(pic.fighters.ball(f, now.tp)?.0))
+            {
                 let mid = Geo::BALL_R * ring_mid();
                 for a in 0..32 {
                     let a = f64::from(a) * dmath::TAU / 32.0;
@@ -555,7 +520,7 @@ fn a_strike_never_paints_over_a_ring() {
                         let q = (p.0 as usize, p.1 as usize);
                         let (with, bare) = (with.shown(q.0, q.1), bare.shown(q.0, q.1));
                         let far = with.iter().zip(&bare).map(|(a, b)| a.abs_diff(*b)).max();
-                        assert!(far <= Some(4), "{name} at {t:.2}: {with:?} for {bare:?}");
+                        assert!(far <= Some(13), "{name} at {t:.2}: {with:?} for {bare:?}");
                         seen += 1;
                     }
                 }
@@ -588,29 +553,6 @@ fn words_keep_inside_the_safe_zone_and_off_the_floor() {
     assert!(words > 7_000 && names > 50, "{words} words, {names} names checked");
     // (where the camera has no room for the wall's strip a name stands over the stage's back row)
     assert!(on * 50 <= names, "{on} of {names} names over the floor");
-}
-
-/// [`landings`] says when each knocked out fighter is in the crowd's hands: a frame before it still flies, a frame after it
-/// lies there.
-#[test]
-fn the_landings_are_the_pictures() {
-    let mut all = 0;
-    for s in few() {
-        let crowd = Crowd::new(&s.cues, &s.geo);
-        // (from the last bar on the line-up card has them all)
-        let last = (f64::from(s.m.clock.bars) - 1.0) * s.m.clock.bar;
-        for (who, t, shown) in landings(s.m).into_iter().filter(|l| l.2 < last) {
-            assert!(
-                shown > t && shown < t + 3.3 * s.m.clock.beat(),
-                "{who}: {t:.3}, seen at {shown:.3}"
-            );
-            assert!(s.fighters.pose(who, shown - 0.02).is_some_and(|p| p.lift != 0.0));
-            assert!(s.fighters.pose(who, shown + 0.001).is_none());
-            assert!(crowd.balls(shown + 0.001).iter().any(|b| b.0 == who));
-            all += 1;
-        }
-    }
-    assert!(all > 80, "{all}");
 }
 
 /// The whole of `stage` with everyone of `m` on it, at `t`: the world without the screen's bar and cards, and without the
@@ -694,8 +636,7 @@ fn neighbouring_squares_differ() {
 }
 
 /// All the lamps' beams together lay at most 18 of 255 on what the bar's foot and the stage show, so no fighter is
-/// washed out, until they cross on the winners; over the bar they are stronger. (Where a spotlight of the fight stands on
-/// somebody they are to be seen.)
+/// washed out, until they cross on the winners; over the bar they are stronger.
 #[test]
 fn beams_never_wash_out_a_fighter() {
     let mut over = 0.0f32;
@@ -703,48 +644,36 @@ fn beams_never_wash_out_a_fighter() {
         let ko = pic.cues.ko().map_or(f64::INFINITY, |o| o.t);
         for k in (0..61).map(f64::from).filter(|&k| k < ko) {
             let now = pic.now(k, [40.0, 20.0, 90.0]);
-            let spot = pic.cues.extras.spots.iter().any(|s| s.k.at(now.tp) > 0.0);
             let most = pic.place.beams_most(&now.view, &now.show, banner::TOP_BAR as usize..H);
-            assert!(spot || most <= 18.001, "{:?} at {k}: a beam of {most}", m.kind);
+            assert!(most <= 18.001, "{:?} at {k}: a beam of {most}", m.kind);
             over = over.max(pic.place.beams_most(&now.view, &now.show, 0..90));
         }
     }
     assert!(over > 40.0, "the beams show against the sky: {over}");
 }
 
-/// What is set up on the stage is drawn: a frame with it differs from the same frame without it, for every kind of thing
-/// there is in the fights.
+/// What flares up on a ball is drawn: a frame with it differs from the same frame without it, for every kind there is.
 #[test]
-fn things_are_seen_on_the_finished_picture() {
-    type Is = fn(&Thing) -> bool;
-    let kinds: [(&str, Is); 8] = [
-        ("fire", |k| matches!(k, Thing::Fire)),
-        ("ice", |k| matches!(k, Thing::Ice)),
-        ("a clamp", |k| matches!(k, Thing::Clamp)),
-        ("a shield", |k| matches!(k, Thing::Shield)),
-        ("a cable", |k| matches!(k, Thing::Cable { .. })),
-        ("a kettle", |k| matches!(k, Thing::Kettle { .. })),
-        ("a hive", |k| matches!(k, Thing::Hive)),
-        ("a hat", |k| matches!(k, Thing::Hat)),
-    ];
-    for (name, is) in kinds {
+fn moments_are_seen_on_the_finished_picture() {
+    for flare in [Flare::Stars, Flare::Burst, Flare::Glow, Flare::Ring] {
         let with = few().find_map(|s| {
-            let t = s
+            let m = s
                 .cues
                 .extras
-                .things
+                .moments
                 .iter()
-                .find(|t| is(&t.what) && t.k.over() - t.k.0[0].0 > 1.0)?;
-            Some((s, t.k.0[0].0 + 0.6, t.clone()))
+                .find(|m| m.what == flare && !s.cues.outs.iter().any(|o| o.who == m.who))?;
+            Some((s, m.clone()))
         });
-        let (s, t, thing) = with.unwrap_or_else(|| panic!("{name} in the fights"));
+        let (s, moment) = with.unwrap_or_else(|| panic!("{flare:?} in the fights"));
+        let t = moment.k.0[0].0 + 0.12;
         let mut pic = picture(s.m, art(s.m));
         let now = pic.now(t, [0.0; 3]);
         let a = painted(&pic, &now, &pic.led(t));
-        Arc::make_mut(&mut pic.cues).extras.things.retain(|o| *o != thing);
+        Arc::make_mut(&mut pic.cues).extras.moments.retain(|m| *m != moment);
         let b = painted(&pic, &now, &pic.led(t));
         let other = a.data.chunks(3).zip(b.data.chunks(3)).filter(|(a, b)| a != b).count();
-        assert!(other > 40, "{name}: {other} pixels at {t:.2}");
+        assert!(other > 40, "{flare:?}: {other} pixels at {t:.2}");
     }
 }
 
