@@ -6,11 +6,12 @@ mod critter;
 #[allow(dead_code)]
 mod floor;
 #[allow(dead_code)]
+mod things;
+#[allow(dead_code)]
 mod walk;
 
-pub use critter::*;
-pub use floor::*;
-pub use walk::*;
+#[allow(unused_imports)]
+pub use {critter::*, floor::*, things::*, walk::*};
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
