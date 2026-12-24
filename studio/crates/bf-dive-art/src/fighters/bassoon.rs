@@ -651,7 +651,7 @@ fn crack(fx: &mut Fx, s: &Scene, at: P3, size: f64, b: f64, seed: u32) {
 
 /// Where number `i` of the small brooms stands beside the fighter whose foot is at `foe`: two before it, two behind them.
 fn beside(fx: &Fx, foe: (f64, f64), i: usize) -> (f64, f64) {
-    let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
     let (x, y) = if i < 2 { (62.0, 34.0) } else { (76.0, -22.0) };
     let q = (foe.0 + side * x, foe.1 + y);
     // (nobody stands on nothing)

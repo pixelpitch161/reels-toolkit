@@ -990,7 +990,7 @@ fn soldier_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let u = seg(b, n - 4.0 + 0.45, n - 3.0);
         let (here, next) = (stop(n), stop((n + 1.0).min(3.0)));
         if b < -0.42 {
-            let rocks = if (n as u32) % 2 == 0 { 1.0 } else { -1.0 };
+            let rocks = if (n as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
             let step = bump(u);
             let flies = 13.0 + 0.10 * dist(here, next);
             let him = Soldier {

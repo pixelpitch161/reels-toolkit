@@ -301,7 +301,7 @@ fn holds_its_breath(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         return sits;
     }
     let soot = seg(out, 0.0, 0.08) * (1.0 - seg(out, 1.3, 2.0));
-    let off = if it.id % 2 == 0 { 1.0 } else { -1.0 };
+    let off = if it.id.is_multiple_of(2) { 1.0 } else { -1.0 };
     Body {
         by: (0.0, 0.0, 78.0 * bump(seg(out, 0.0, 0.8))),
         roll: 360.0 * off * eo(seg(out, 0.0, 0.85)),
@@ -337,14 +337,21 @@ fn strikes(b: f64) -> Body {
 
 fn thrown_up(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let chord = it.all("chord").next();
-    if usize::from(it.by) == who {
+    if it.by == who {
         // the second chord
         return chord.map_or(Body::SAME, |t| strikes(b - t.b));
     }
     let hits = std::iter::once(&it.came).chain(chord);
     let mut all = Body::SAME;
     for t in hits.filter(|t| t.who.contains(&who)) {
-        let (b, off) = (b - t.b, if (who + it.id as usize) % 2 == 0 { 1.0 } else { -1.0 });
+        let (b, off) = (
+            b - t.b,
+            if (who + it.id as usize).is_multiple_of(2) {
+                1.0
+            } else {
+                -1.0
+            },
+        );
         let lands = hop(b, AIR - 0.02, AIR + 0.4);
         all = all.and(Body {
             by: (0.0, 0.0, high(s, s.foot(who), b)),
@@ -466,7 +473,7 @@ impl Keys<'_> {
 fn stage_of_keys(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let (first, out) = (it.came.n as i32, b - it.goes);
     let second = it.all("chord").next();
-    let by = usize::from(it.by);
+    let by = it.by;
     let from = s.foot(by);
     let down = |b: f64| eo(seg(b, 0.0, 0.07)) * (1.0 - eo(seg(b, 0.55, 0.95)));
     let folds = |d: f64| 1.0 - eo(seg(out, 1.0 + d / 1100.0, 1.25 + d / 1100.0));
@@ -908,7 +915,7 @@ fn high_strung(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 
 /// Who is still tied to it at beat `b`, and how far away each one is; the furthest is the last.
 fn still_tied(s: &Scene, it: &Stay) -> Vec<(usize, f64)> {
-    let from = s.foot(it.by.into());
+    let from = s.foot(it.by);
     let there = it.came.who.iter().copied().filter(|&v| s.there(v));
     let mut all: Vec<(usize, f64)> = there.map(|v| (v, dist(from, s.foot(v)))).collect();
     all.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -935,7 +942,7 @@ fn on_a_string(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     if !it.came.who.contains(&who) || out >= 0.0 {
         return Body::SAME;
     }
-    let way = angle(s.foot(who), s.foot(it.by.into()));
+    let way = angle(s.foot(who), s.foot(it.by));
     let tug = hop(b.rem_euclid(1.0), 0.0, 0.5) * seg(b, 0.6, 1.0);
     let (x, y) = polar((0.0, 0.0), way, 9.0 * tug);
     Body {
@@ -946,7 +953,7 @@ fn on_a_string(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 }
 
 fn strings(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    let (by, out) = (usize::from(it.by), b - it.goes);
+    let (by, out) = (it.by, b - it.goes);
     let snap = it.all("snap").next();
     let last = snap.and_then(|t| t.who.first().copied());
     let top = s.top(by);

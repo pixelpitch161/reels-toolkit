@@ -287,10 +287,7 @@ fn by_the_pillow(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let Some(&q) = it.came.sq.first() else {
         return Body::SAME;
     };
-    let hit = it
-        .all("wakes")
-        .filter(|t| t.who.first() == Some(&who) && b >= t.b)
-        .last();
+    let hit = it.all("wakes").rfind(|t| t.who.first() == Some(&who) && b >= t.b);
     let Some(t) = hit else { return Body::SAME };
     let u = b - t.b;
     let way = angle(s.at(q), s.foot(who));
@@ -1025,7 +1022,7 @@ fn as_white_as_chalk(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             ..pale(s, who, k, b).and(Body::up(24.0 * hop(u, 0.0, 0.5)))
         };
     }
-    let cold = it.all("cold").filter(|t| b >= t.b && t.who.contains(&who)).last();
+    let cold = it.all("cold").rfind(|t| b >= t.b && t.who.contains(&who));
     let Some(t) = cold else { return Body::SAME };
     let k = there(b - t.b, 0.0, 1.4, 0.1);
     Body {

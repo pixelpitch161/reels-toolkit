@@ -1522,8 +1522,7 @@ fn lights_out(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.shock(spot, 200.0, seg(age, 0.0, 0.5), FIRE);
     }
     if let [foe] = foes.as_slice()
-        && b >= 0.0
-        && b < STILL_AT_IT + 0.7
+        && (0.0..STILL_AT_IT + 0.7).contains(&b)
     {
         // all alone it has got hold of a tent, or the other way round
         let (x, y, _) = s.mid(*foe);

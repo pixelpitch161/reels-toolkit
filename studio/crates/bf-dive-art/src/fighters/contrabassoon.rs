@@ -45,6 +45,8 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 // ---- what it works with
 
+/// A point of a flat drawing.
+type P2 = (f64, f64);
 /// Dark, middle and light.
 type Tones = [V3; 3];
 const WATER: Tones = [[14.0, 84.0, 140.0], [32.0, 158.0, 206.0], [128.0, 220.0, 240.0]];
@@ -388,7 +390,7 @@ fn wrench(fx: &mut Fx, at: P3, way: f64, open: f64, size: f64) {
     tool.side(&hole, INK);
     fx.tool(tool);
     // its head, what is farther back first
-    let mut parts: Vec<(&[(f64, f64)], f64, Tones)> = vec![
+    let mut parts: Vec<(&[P2], f64, Tones)> = vec![
         (heel, 6.0, STEEL),
         (&hook, 6.0, STEEL),
         (&shank, 0.0, [STEEL[0], STEEL[2], STEEL[2]]),

@@ -896,7 +896,7 @@ fn buzz_off(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.shock(foot, 150.0, seg(age, 0.0, 0.42), YELLOW);
         fx.flash(up(foot, 50.0), YELLOW, 1.8, 150.0, age);
         for i in 0..8u32 {
-            let d = |k: u64| dice(p.sn.into(), 100 * v as u64 + 10 * u64::from(i) + k);
+            let d = |k: u64| dice(p.sn, 100 * v as u64 + 10 * u64::from(i) + k);
             let u = 0.09 * f64::from(i);
             let q = up(
                 polar((foot.0, foot.1 + 26.0), dmath::TAU * d(0), 20.0 + 34.0 * d(1)),
@@ -1060,7 +1060,7 @@ fn stinging(s: &Scene, home: P3, foe: usize, u: f64, i: usize, b: f64) -> Hornet
     let to = s.mid(foe);
     let looks = if (to.0 - home.0).abs() > 20.0 {
         (to.0 - home.0).signum()
-    } else if i % 2 == 0 {
+    } else if i.is_multiple_of(2) {
         1.0
     } else {
         -1.0
@@ -1144,10 +1144,10 @@ impl Flight {
                 (t.b - 0.3, t.b)
             };
             let before: Vec<Sq> = all.iter().map(last).collect();
-            for (i, leg) in t.sq.chunks_exact(2).enumerate() {
-                let its = |(k, f): &(usize, &mut Flight)| f.ends.is_infinite() && before[*k] == leg[0];
+            for (i, &[from, to]) in t.sq.as_chunks().0.iter().enumerate() {
+                let its = |(k, f): &(usize, &mut Flight)| f.ends.is_infinite() && before[*k] == from;
                 if let Some((_, f)) = all.iter_mut().enumerate().find(its) {
-                    f.legs.push((a, z, leg[0], leg[1], t.who.get(i).copied()));
+                    f.legs.push((a, z, from, to, t.who.get(i).copied()));
                 }
             }
         }

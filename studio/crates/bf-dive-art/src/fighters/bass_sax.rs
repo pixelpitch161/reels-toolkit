@@ -228,7 +228,7 @@ fn works_the_buttons(b: f64) -> Body {
     let press = hop(b, POPS - 0.02, POPS + 0.4);
     let nudge = |i: u32| {
         let at = DING * f64::from(i);
-        hop(b, at - 0.06, at + 0.14) * if i % 2 == 0 { 1.0 } else { -1.0 }
+        hop(b, at - 0.06, at + 0.14) * if i.is_multiple_of(2) { 1.0 } else { -1.0 }
     };
     Body {
         squash: (1.0 + 0.14 * press, 1.0 - 0.2 * press),
@@ -950,7 +950,7 @@ fn flippers(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             LAMP,
             (0.18 + 0.4 * lit) * there * (1.0 - dark),
         );
-        flipper(fx, pivot, way, size * there.min(1.0).max(0.02), lit * (1.0 - dark));
+        flipper(fx, pivot, way, size * there.clamp(0.02, 1.0), lit * (1.0 - dark));
         cloud(
             fx,
             up(pivot, 0.0),

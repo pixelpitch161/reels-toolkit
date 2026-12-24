@@ -473,7 +473,7 @@ fn assembly(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let stands = last.map_or(-1.0, |at| b - at);
     if falls.is_none() || stands < 0.12 {
         let left = 1.0 - seg(gone, 0.0, 0.4);
-        for i in 0..PARTS {
+        for (i, (x, y)) in MIDDLE.into_iter().enumerate() {
             let (when, on) = match i {
                 0 => (it.came.b, it.came.who.first()),
                 _ => match it.all("part").find(|t| t.n as usize == i + 1) {
@@ -486,7 +486,7 @@ fn assembly(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             if left >= 1.0 {
                 comes_down(fx, s, i, mid, on, b - when);
             } else {
-                set(fx, i, (mid.0 + MIDDLE[i].0, mid.1 - MIDDLE[i].1, 10.0), 0.0, 0.0, left);
+                set(fx, i, (mid.0 + x, mid.1 - y, 10.0), 0.0, 0.0, left);
             }
         }
         if stands < 0.0 {

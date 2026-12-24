@@ -1528,7 +1528,7 @@ fn at_school(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         let k = hop(b, t.b - 0.03, t.b + 0.36);
         all = all.and(Body {
             squash: (1.0 + 0.24 * k, 1.0 - 0.30 * k),
-            roll: 9.0 * k * if t.n as u32 % 2 == 0 { 1.0 } else { -1.0 },
+            roll: 9.0 * k * if (t.n as u32).is_multiple_of(2) { 1.0 } else { -1.0 },
             ..Body::SAME
         });
     }

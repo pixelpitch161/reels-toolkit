@@ -574,8 +574,7 @@ fn side_at(swings: &[(f64, f64)], b: f64) -> f64 {
 fn knocked(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let Some(t) = it
         .all("knocks")
-        .filter(|t| t.who.first() == Some(&who) && t.b <= b + 0.02)
-        .last()
+        .rfind(|t| t.who.first() == Some(&who) && t.b <= b + 0.02)
     else {
         return Body::SAME;
     };
@@ -911,7 +910,7 @@ fn youre_toast(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             .glowing(GLOWS, hot)
             .draw(fx);
         lip(fx, s, sq, deep);
-    } else if b >= 0.0 && b < 0.5 {
+    } else if (0.0..0.5).contains(&b) {
         Plate::of(s, sq)
             .up(16.0 * hop(b, 0.05, 0.45))
             .glowing(HEAT, 0.5 * hot)

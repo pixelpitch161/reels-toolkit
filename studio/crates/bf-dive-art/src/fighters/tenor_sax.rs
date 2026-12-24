@@ -445,7 +445,7 @@ fn falls_down(u: f64) -> f64 {
 /// The number of the last hit, which lies there until she takes it, or until another one falls down.
 fn lying_number(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let all = || std::iter::once(&it.came).chain(it.all("drops"));
-    let Some(now) = all().filter(|t| t.b <= b).last() else {
+    let Some(now) = all().rfind(|t| t.b <= b) else {
         return;
     };
     let Some(&q) = now.sq.first() else { return };
@@ -454,7 +454,7 @@ fn lying_number(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let age = b - now.b;
     let at = before(s, q);
     // the one before it is swept away
-    if let Some(old) = all().filter(|t| t.b < now.b - 0.9).last()
+    if let Some(old) = all().rfind(|t| t.b < now.b - 0.9)
         && it.last("taken", b).is_none_or(|t| t.b < old.b)
         && age < 0.35
         && let Some(&q) = old.sq.first()

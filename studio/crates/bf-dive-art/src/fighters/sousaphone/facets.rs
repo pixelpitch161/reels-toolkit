@@ -424,16 +424,19 @@ fn clipped(pts: &[P3], h: f64) -> Vec<P3> {
     out
 }
 
+/// A corner of a face, rounded, so that two faces can be seen to share it.
+type Corner = (i64, i64, i64);
+
 /// The sides that only one of the faces has: the line round all of them.
 fn rim(faces: &[(Vec<P3>, V3)]) -> Vec<(P3, P3)> {
-    let key = |p: P3| {
+    let key = |p: P3| -> Corner {
         (
             (p.0 * 20.0).round() as i64,
             (p.1 * 20.0).round() as i64,
             (p.2 * 20.0).round() as i64,
         )
     };
-    let mut sides: Vec<((i64, i64, i64), (i64, i64, i64), P3, P3)> = Vec::new();
+    let mut sides: Vec<(Corner, Corner, P3, P3)> = Vec::new();
     let mut lone: Vec<bool> = Vec::new();
     for (pts, _) in faces {
         for i in 0..pts.len() {

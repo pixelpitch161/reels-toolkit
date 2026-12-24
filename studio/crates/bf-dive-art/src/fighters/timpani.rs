@@ -402,10 +402,10 @@ fn holy_cow(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         );
         thud(fx, s, foot, 0.9, b, seed);
         // (it was the end of this one: there is nobody in the costume any more)
-        if p.all("cow").count() < 2 {
-            if let Some(u) = after(b, 0.0, 1.3) {
-                bursts(fx, up(foot, MID + LEGS), u, seed);
-            }
+        if p.all("cow").count() < 2
+            && let Some(u) = after(b, 0.0, 1.3)
+        {
+            bursts(fx, up(foot, MID + LEGS), u, seed);
         }
     }
 }
@@ -485,14 +485,14 @@ fn in_the_cow(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             ..Body::SAME
         });
     }
-    if let Some(t) = it.all("butts").next() {
-        if let Some(&v) = t.who.first() {
-            let (x, y) = polar((0.0, 0.0), angle(s.foot(who), s.foot(v)), lunges(b - t.b));
-            body = body.and(Body {
-                by: (x, y, 0.0),
-                ..Body::SAME
-            });
-        }
+    if let Some(t) = it.all("butts").next()
+        && let Some(&v) = t.who.first()
+    {
+        let (x, y) = polar((0.0, 0.0), angle(s.foot(who), s.foot(v)), lunges(b - t.b));
+        body = body.and(Body {
+            by: (x, y, 0.0),
+            ..Body::SAME
+        });
     }
     if let Some(u) = after(b, it.goes, 0.7) {
         body.roll += 360.0 * eo(u);

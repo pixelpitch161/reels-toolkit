@@ -662,7 +662,10 @@ fn dragged(b: f64) -> f64 {
 }
 
 /// One of the two in the heart: who, from where, to where, and where the other one is going to be.
-fn sweethearts(s: &Scene, p: &Played) -> Vec<(usize, (f64, f64), (f64, f64), (f64, f64))> {
+type Sweetheart = (usize, (f64, f64), (f64, f64), (f64, f64));
+
+/// The two in the heart, or the one who is alone in it.
+fn sweethearts(s: &Scene, p: &Played) -> Vec<Sweetheart> {
     if let Some(t) = p.told("couple").filter(|t| t.sq.len() == 4 && t.who.len() == 2) {
         let q: Vec<(f64, f64)> = t.sq.iter().map(|&q| s.at(q)).collect();
         return vec![(t.who[0], q[0], q[2], q[3]), (t.who[1], q[1], q[3], q[2])];
@@ -865,7 +868,7 @@ fn kiss_cam(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 }
 
 /// The big screen: all pink, both of them in one heart. Alone in it, the heart breaks.
-fn big_screen(fx: &mut Fx, p: &Played, both: &[(usize, (f64, f64), (f64, f64), (f64, f64))], b: f64) {
+fn big_screen(fx: &mut Fx, p: &Played, both: &[Sweetheart], b: f64) {
     let k = seg(b, -3.2, -2.9) * (1.0 - seg(b, 2.4, 2.9));
     if k <= 0.0 {
         return;

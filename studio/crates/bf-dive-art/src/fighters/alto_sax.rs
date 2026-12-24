@@ -218,8 +218,8 @@ fn boxer(fx: &mut Fx, foe: usize, page: Place, size: f64, stands: f64, gloves: [
     fx.card(card.tint([0.95, 0.42, 3.2]));
     let mut t = Tool::sized(nearer(3.0 + 13.0 * stands), size);
     for (more, col) in edges {
-        for i in 0..2 {
-            let wrist = polar(gloves[i].at, gloves[i].way + PI, 24.0 * gloves[i].big);
+        for (i, glove) in gloves.iter().enumerate() {
+            let wrist = polar(glove.at, glove.way + PI, 24.0 * glove.big);
             let arm = [own(shoulder(i)), own(elbow(i)), own(wrist)];
             t.taper(&arm, 8.0 + more, 8.0 + more, col).flat();
         }
@@ -249,8 +249,11 @@ fn boxer(fx: &mut Fx, foe: usize, page: Place, size: f64, stands: f64, gloves: [
     fx.tool(t);
 }
 
+/// A place on the floor.
+type Foot = (f64, f64);
+
 /// The two squares it is about: that of the one in the light, and that of its shadow, and who stands there.
-fn lit_and_shaded(s: &Scene, p: &Played) -> Option<((f64, f64), (f64, f64), Option<usize>)> {
+fn lit_and_shaded(s: &Scene, p: &Played) -> Option<(Foot, Foot, Option<usize>)> {
     let t = p.told("shadow")?;
     let (at, on) = (s.at(*t.sq.first()?), s.at(*t.sq.get(1)?));
     // (with nothing behind it, it stands right behind its owner)

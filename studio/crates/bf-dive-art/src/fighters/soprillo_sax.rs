@@ -529,8 +529,11 @@ const OFF: f64 = -2.6;
 /// How high it hangs.
 const HANGS: f64 = 26.0;
 
+/// A place on the floor.
+type Foot = (f64, f64);
+
 /// The line round the squares inside, with a point every bit of the way, and where its corners are, as shares of the way.
-fn rim(s: &Scene, squares: &[Sq]) -> (Vec<(f64, f64)>, Vec<((f64, f64), f64)>) {
+fn rim(s: &Scene, squares: &[Sq]) -> (Vec<Foot>, Vec<(Foot, f64)>) {
     let line = outline(s, squares);
     let total: f64 = line.windows(2).map(|l| dist(l[0], l[1])).sum();
     let (mut pts, mut corners, mut gone) = (Vec::new(), Vec::new(), 0.0);

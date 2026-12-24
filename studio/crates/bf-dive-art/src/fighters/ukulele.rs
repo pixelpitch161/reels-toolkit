@@ -302,8 +302,11 @@ fn far_out(out: (f64, f64)) -> f64 {
     if out.0.abs() > 0.5 { 74.0 } else { 116.0 }
 }
 
+/// A place on the floor, or a way over it.
+type Foot = (f64, f64);
+
 /// The way back in: where the wave is at beat `b` (on the floor), the way it goes, and how high it stands.
-fn wave_at(s: &Scene, p: &Played, b: f64) -> Option<((f64, f64), (f64, f64), f64)> {
+fn wave_at(s: &Scene, p: &Played, b: f64) -> Option<(Foot, Foot, f64)> {
     let t = p.told("wave")?;
     let (over, foe) = (s.at(t.sq[0]), *t.who.first()?);
     let way = way_of(t.n);
@@ -1277,7 +1280,7 @@ fn ridden(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         if u <= 0.0 || u >= 1.0 {
             return Body::SAME;
         }
-        let side = if who % 2 == 0 { 1.0 } else { -1.0 };
+        let side = if who.is_multiple_of(2) { 1.0 } else { -1.0 };
         return Body {
             by: (34.0 * side * bump(u), 0.0, 170.0 * u * (1.0 - u) * 2.6),
             roll: side * 720.0 * eo(u),

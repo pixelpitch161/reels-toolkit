@@ -399,7 +399,7 @@ fn boo(it: &Stay) -> Option<&Told> {
 fn looks(it: &Stay, b: f64) -> f64 {
     let end = boo(it).map_or(it.goes, |t| t.b);
     let stops = 1.0 - seg(b, end - 0.55, end - 0.3);
-    match it.all("sneaks").filter(|t| b >= t.b).last() {
+    match it.all("sneaks").rfind(|t| b >= t.b) {
         Some(t) => -wave(b - t.b) * stops,
         None => 0.7 * wave(0.25 * b) * seg(b, 0.3, 1.0) * stops,
     }
@@ -533,7 +533,7 @@ fn lurks(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         );
     }
     // it looks for it with a torch
-    if let Some(t) = it.all("sneaks").filter(|t| t.n > 0.0 && b >= t.b).last() {
+    if let Some(t) = it.all("sneaks").rfind(|t| t.n > 0.0 && b >= t.b) {
         torch(fx, s, on, looks(it, b), there(b, t.b, end - 0.25, 0.2));
     }
     if let Some(t) = boo(it) {

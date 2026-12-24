@@ -665,7 +665,7 @@ fn bites_from(s: &Scene, it: &Stay, who: usize, t: f64) -> f64 {
 fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
     let q = s.at(it.came.sq[0]);
     // (it keeps its face to the viewer, and turns it to whoever comes)
-    let rest = dmath::PI / 2.0 + if it.id % 2 == 0 { 0.5 } else { -0.5 };
+    let rest = dmath::PI / 2.0 + if it.id.is_multiple_of(2) { 0.5 } else { -0.5 };
     let comes = it.last("charmed", b).and_then(|t| Some((t.b, *t.who.first()?)));
     let breath = 0.5 + 0.5 * wave(b);
     let calm = Pup {

@@ -292,7 +292,7 @@ fn pick_toss(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let hums = b - 0.42;
     let goes = 1.0 - ei(seg(b, 1.5, 1.9));
     let roll = if hums < 0.0 {
-        side * 6.28 * (1.0 - u)
+        side * dmath::TAU * (1.0 - u)
     } else {
         0.34 * dmath::exp(-2.2 * hums) * wave(4.0 * hums)
     };
@@ -387,7 +387,7 @@ fn hangs_on(fx: &mut Fx, from: P3, to: P3, slack: f64, b: f64, i: usize) {
             )
         }),
         4.6,
-        if i % 3 == 0 { VIOLET } else { PLUM },
+        if i.is_multiple_of(3) { VIOLET } else { PLUM },
     );
     let mut t = Tool::new(Place::facing(behind(to, -5.0), 0.0));
     t.dot((0.0, 0.0), 8.0, STEEL).metal().dot((0.0, 0.0), 3.4, NIGHT);
@@ -1207,7 +1207,7 @@ fn shot(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     if p.all("bowls").any(|t| t.who.contains(&who)) {
         let foot = s.foot(who);
         let u = b - passes(s, from.0, foot.1);
-        let side = if who % 2 == 0 { 1.0 } else { -1.0 };
+        let side = if who.is_multiple_of(2) { 1.0 } else { -1.0 };
         return Body {
             by: (side * 40.0 * hop(u, 0.0, 0.95), 0.0, 84.0 * hop(u, 0.0, 0.8)),
             roll: side * 360.0 * eo(seg(u, 0.0, 0.85)),

@@ -206,7 +206,8 @@ impl Critter {
 
     /// Pairs of legs, each pair at `(how far ahead, how far to the side)`, from its hips `high` over the ground down,
     /// `r` thick, with shoes, hooves or paws of `shoe`. `(run, much)`: where they are in their run, whole numbers being
-    /// whole runs, and how far they stride (0 while it stands). The first pair goes against the second, as animals trot.
+    /// whole runs, and how far they stride (0 while it stands). The first pair goes against the second, as animals
+    /// trot.
     pub fn legs(
         &mut self,
         pairs: &[(f64, f64)],

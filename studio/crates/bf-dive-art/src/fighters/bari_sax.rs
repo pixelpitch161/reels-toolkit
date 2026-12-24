@@ -1337,7 +1337,7 @@ fn click_clack(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if !(0.0..0.8).contains(&u) {
             continue;
         }
-        let first = t.n as u32 % 2 == 0;
+        let first = (t.n as u32).is_multiple_of(2);
         let (size, age) = ([0.8, 0.95, 1.5, 0.6][(t.n as usize).min(3)], u * s.beat);
         let (i, j) = if first { (0, 1) } else { (4, 3) };
         let q = between(cradle.ball(i, 0.0), cradle.ball(j, 0.0), 0.5);

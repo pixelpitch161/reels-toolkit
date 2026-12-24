@@ -274,7 +274,7 @@ fn hammer_lies(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if b < STANDS {
         return;
     }
-    let side = if it.id % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if it.id.is_multiple_of(2) { 1.0 } else { -1.0 };
     let out = b - it.goes;
     let home = it.all("home").next();
     let fetched = it.all("fetched").next();

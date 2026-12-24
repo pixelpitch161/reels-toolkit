@@ -192,7 +192,7 @@ fn feelers(fx: &mut Fx, place: Place, size: f64, nods: f64) {
         let rib = |u: f64| (side * (13.0 + 47.0 * u), 33.0 + 58.0 * dmath::pow(u, 1.4) + nods * u);
         let edge = |i: usize, k: f64| {
             let u = i as f64 / N as f64;
-            let w = (2.0 + 11.0 * bump(dmath::pow(u, 1.3))) * if i % 2 == 0 { 1.0 } else { 0.66 };
+            let w = (2.0 + 11.0 * bump(dmath::pow(u, 1.3))) * if i.is_multiple_of(2) { 1.0 } else { 0.66 };
             let (x, y) = rib(u);
             (x + side * 0.72 * k * w, y - 0.70 * k * w)
         };

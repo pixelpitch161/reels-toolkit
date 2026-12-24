@@ -165,8 +165,11 @@ const PTOO: f64 = -0.34;
 /// How big the Tuba is with somebody in it.
 const FULL: f64 = 1.9;
 
+/// A place on the floor.
+type Foot = (f64, f64);
+
 /// Whom it eats, from where on the floor, and onto which place of it that one is spat.
-fn meal(s: &Scene, p: &Played) -> Option<(usize, (f64, f64), (f64, f64))> {
+fn meal(s: &Scene, p: &Played) -> Option<(usize, Foot, Foot)> {
     let t = p.told("eats")?;
     let [_, at, to] = t.sq.as_slice() else { return None };
     Some((*t.who.first()?, s.at(*at), s.at(*to)))
@@ -969,7 +972,7 @@ fn hic(fx: &mut Fx, s: &Scene, who: usize, t: &Told, b: f64, seed: u32) {
     }
     if b >= lands {
         let age = (b - lands) * s.beat;
-        let hits = t.who.first().is_some();
+        let hits = !t.who.is_empty();
         let size = if hits { 1.35 } else { 0.7 };
         fx.blow(up((to.0, to.1 + 24.0), 22.0), None, SUN, size, age, u64::from(seed) + 5);
         fx.shock(to, 235.0 * size, seg(b, lands, lands + 0.95), SUN);

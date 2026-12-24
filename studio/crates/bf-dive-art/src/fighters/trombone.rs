@@ -382,9 +382,8 @@ fn arrow(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 }
 
 fn sent(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
-    let on = it.all("sends").filter(|t| t.who.contains(&who) && t.b <= b);
-    on.last()
-        .map_or(Body::SAME, |t| on_an_arrow(s.color(who), way_of(it.came.n), b - t.b))
+    let on = it.all("sends").rfind(|t| t.who.contains(&who) && t.b <= b);
+    on.map_or(Body::SAME, |t| on_an_arrow(s.color(who), way_of(it.came.n), b - t.b))
 }
 
 // ---- SAD TROMBONE

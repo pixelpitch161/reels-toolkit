@@ -113,7 +113,7 @@ fn scissors(fx: &mut Fx, at: P3, side: f64, open: f64) {
             .collect();
         t.taper(&ring, 9.0, 9.0, MAGENTA);
         t.slab(
-            &[(10.0, -8.0), (-80.0, -1.0 * v), (-70.0, 4.0 * v), (10.0, 8.0)].map(on),
+            &[(10.0, -8.0), (-80.0, -v), (-70.0, 4.0 * v), (10.0, 8.0)].map(on),
             STEEL,
         )
         .metal();
@@ -254,7 +254,7 @@ fn rips(fx: &mut Fx, foe: usize, at: P3, since: f64, i: u32) {
         fx.card(
             Card::paper(foe, place)
                 .size(0.95)
-                .torn(left, seed.into())
+                .torn(left, seed)
                 .fade(1.0 - seg(u, 0.75, 1.0)),
         );
     }

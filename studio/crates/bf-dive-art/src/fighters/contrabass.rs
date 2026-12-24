@@ -290,7 +290,7 @@ fn backing_track(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let lit = [-3.0, -2.0, -1.0]
             .iter()
             .filter_map(|&at| after(b, at - 0.04, 0.5))
-            .last();
+            .next_back();
         let near = 0.5 * dmath::sin(it.way);
         let mut c = Critter::new(behind(up(it.foot, 0.0), -30.0 * near - 14.0), it.way, k);
         c.leaning(it.roll.to_radians(), 0.0);
@@ -1065,10 +1065,10 @@ fn whacked(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             ..Body::SAME
         };
     }
-    let whacks = it
+    let whack = it
         .all("undone")
-        .filter(|t| t.who.first() == Some(&who) && t.b <= b + 0.05);
-    match whacks.last() {
+        .rfind(|t| t.who.first() == Some(&who) && t.b <= b + 0.05);
+    match whack {
         Some(t) => slapped(b - t.b, s.foot(who).0 - s.foot(it.by).0),
         None => Body::SAME,
     }
