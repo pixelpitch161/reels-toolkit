@@ -1103,7 +1103,8 @@ fn mitt(fx: &mut Fx, at: P, k: f64, shut: f64) {
             (-1.0, 0.9),
         ],
         MITT_LO,
-    );
+    )
+    .flat();
     for (p, q) in [
         ((-0.35, 1.9), (-1.5, 1.75)),
         ((-0.4, 2.3), (-1.4, 2.15)),
@@ -1111,7 +1112,14 @@ fn mitt(fx: &mut Fx, at: P, k: f64, shut: f64) {
     ] {
         t.rod(p, q, 0.1 * k, LACE).flat();
     }
-    t.slab(&EDGE, MITT)
+    // the leather, lit from above on the left (its parts are flat: the seam would throw lights and shades on it)
+    let pad = |by: f64, x: f64, y: f64| EDGE.map(|p| (by * p.0 + x, by * p.1 + y));
+    t.slab(&EDGE, mix(MITT, MITT_LO, 0.55))
+        .flat()
+        .slab(&pad(0.95, -0.08, 0.08), mix(MITT, LACE, 0.6))
+        .flat()
+        .slab(&pad(0.9, 0.0, -0.01), MITT)
+        .flat()
         .oval((0.0, 0.0), 1.3, 1.26, MITT_LO)
         .flat()
         // the cuff, and where the thumb is parted from the pad
@@ -1122,7 +1130,7 @@ fn mitt(fx: &mut Fx, at: P, k: f64, shut: f64) {
     // the seam round its pocket
     for i in 0..18 {
         let an = 2.62 + 0.3 * f64::from(i);
-        t.taper(&arc(1.62, an, an + 0.13, 1), 0.045 * k, 0.045 * k, LACE).flat();
+        t.taper(&arc(1.56, an, an + 0.15, 1), 0.05 * k, 0.05 * k, LACE).flat();
     }
     fx.tool(t);
 }
