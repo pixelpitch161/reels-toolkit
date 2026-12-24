@@ -909,8 +909,17 @@ fn mixer(fx: &mut Fx, at: P3, roll: f64, round: f64, size: f64) {
             .collect();
         t.slab(&pts, [255.0, 244.0, 226.0]).flat();
     }
+    // wet concrete hangs from its mouth, whichever way that looks
+    for (x, long) in [(-20.0, 17.0), (-7.0, 30.0), (9.0, 21.0), (22.0, 12.0)] {
+        let long = long * (1.0 + 0.25 * wave(1.3 * round + 0.05 * x));
+        let (p, q) = (
+            (x, -66.0),
+            (x + long * dmath::sin(roll), -66.0 - long * dmath::cos(roll)),
+        );
+        t.taper(&[p, q], 4.5, 6.0, CONCRETE);
+    }
     t.oval((0.0, -66.0), 33.0, 11.0, STEEL)
-        .oval((0.0, -67.0), 25.0, 7.0, [40.0, 36.0, 50.0])
+        .oval((0.0, -67.0), 25.0, 7.0, CONCRETE)
         .dot((-64.0, -6.0), 9.0, BLACK)
         .dot((64.0, -6.0), 9.0, BLACK);
     fx.tool(t);
@@ -918,8 +927,9 @@ fn mixer(fx: &mut Fx, at: P3, roll: f64, round: f64, size: f64) {
 
 /// Half a side of the cube.
 const SIDE: f64 = 44.0;
-/// How far the ball in it looks out.
-const LOOKS: f64 = 33.0;
+/// How far the middle of the ball in it is from the cube's own, and how big that ball is.
+const LOOKS: f64 = 29.0;
+const CAST: f64 = 0.82;
 /// How long it takes to tip over, beats.
 const FALLS: f64 = 0.62;
 
@@ -964,7 +974,7 @@ fn pose(s: &Scene, it: &Stay, b: f64, bare: P3) -> (P3, Ways) {
 /// Where the one in the cube is: in its middle, looking out of the side it was poured with on top.
 fn looks_out(at: P3, sides: &Ways) -> P3 {
     // (a little further when it lies on its side: half of it is to be seen then)
-    let far = LOOKS + 13.0 * (1.0 - (sides[2].2 / SIDE).abs());
+    let far = LOOKS + 17.0 * (1.0 - (sides[2].2 / SIDE).abs());
     let out = times(sides[2], far / SIDE);
     // (not when it lies on that)
     let k = 1.0 - seg(-out.2, 4.0, 20.0);
@@ -993,7 +1003,7 @@ fn in_the_cube(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     Body {
         by: (now.0 - bare.0, now.1 - bare.1, now.2 - bare.2 + 5.0 * lands),
         roll: dmath::atan2(sides[2].0, sides[2].2.abs().max(1e-6)) * 180.0 / dmath::PI,
-        scale: 0.82,
+        scale: CAST,
         ..Body::SAME
     }
 }
@@ -1054,16 +1064,29 @@ fn cube(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
 }
 
-/// A cube of concrete, its middle at `at`; the face the last of its `sides` leads to has a hole in it for the `ball`.
+/// A cube of concrete, its middle at `at`; the `ball` is cast into the face the last of its `sides` leads to.
 fn solid_cube(fx: &mut Fx, at: P3, sides: &Ways, ball: Option<P3>) {
     // what the one in it hides, and what hides that one
     let mut behind_it: Vec<Part> = Vec::new();
     let mut before_it: Vec<Part> = Vec::new();
     let open = times(sides[2], 1.0 / SIDE);
-    for (out, face) in faces(at, sides, CONCRETE) {
+    let flat = |form: Form, col: V3| Part {
+        form,
+        col,
+        finish: Finish::Flat,
+    };
+    // where the ball comes out of that face: a ring so far from its middle
+    let far = LOOKS + 17.0 * (1.0 - open.2.abs());
+    let deep = (SIDE - far).abs() / (CAST * MID);
+    let ring = CAST * MID * (1.0 - deep * deep).max(0.0).sqrt() / SIDE;
+    for (n, (out, face)) in faces(at, sides, CONCRETE).into_iter().enumerate() {
         let is_open = dist3(out, sides[2]) < 1.0;
-        // (looking out on top it is only behind the front; out of the front nothing hides it; otherwise all of the cube does)
-        let to = if (open.2 > 0.6 && out.1 < 0.5 * SIDE) || (open.2 <= 0.6 && open.1 > 0.5) {
+        // (looking out on top it is only behind the front; out of the front nothing hides it; otherwise all of the cube does, but
+        // never the side it looks out of, as long as one sees that)
+        let to = if (is_open && nearness(open) > 0.0)
+            || (open.2 > 0.6 && out.1 < 0.5 * SIDE)
+            || (open.2 <= 0.6 && open.1 > 0.5)
+        {
             &mut behind_it
         } else {
             &mut before_it
@@ -1083,40 +1106,59 @@ fn solid_cube(fx: &mut Fx, at: P3, sides: &Ways, ball: Option<P3>) {
         });
         let &[u, v] = runs.as_slice() else { continue };
         let on_it = |x: f64, y: f64| moved(moved(mid, times(u, x)), times(v, y));
+        // the seams the boards of its mould have left, grains, and a crack that runs in from its edge
+        let line = |pts: &[(f64, f64)]| pts.iter().map(|&(x, y)| on_it(x, y)).collect::<Vec<P3>>();
+        for y in [-0.34, 0.33] {
+            to.push(flat(
+                Form::Rod(line(&[(-0.96, y), (0.96, y)]), 1.3, 1.3),
+                mix(col, INK, 0.22),
+            ));
+        }
+        if !is_open {
+            for i in 0..7u64 {
+                let d = |k: u64| dice(61 + n as u32, 5 * i + k);
+                let (x, y) = (1.7 * d(0) - 0.85, 1.7 * d(1) - 0.85);
+                let grain = if i % 3 == 0 { WHITE } else { INK };
+                to.push(flat(Form::Dot(on_it(x, y), 1.5 + 1.3 * d(2)), mix(col, grain, 0.36)));
+            }
+            let k = if n % 2 == 0 { 1.0 } else { -1.0 };
+            let crack = [(0.52, 0.97), (0.38, 0.66), (0.56, 0.42), (0.40, 0.16)].map(|(x, y)| (k * x, y));
+            to.push(flat(Form::Rod(line(&crack), 2.2, 0.8), mix(col, INK, 0.62)));
+            // (and a corner is gone)
+            let chip = [(-0.98, -0.98), (-0.56, -0.98), (-0.66, -0.76), (-0.98, -0.60)].map(|(x, y)| (k * x, y));
+            to.push(flat(Form::Poly(line(&chip)), mix(col, INK, 0.36)));
+        }
         let edge =
-            [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| on_it(0.98 * x, 0.98 * y));
-        to.push(Part {
-            form: Form::Rod(edge.to_vec(), 2.2, 2.2),
-            col: mix(col, INK, 0.55),
-            finish: Finish::Flat,
-        });
-        if is_open {
-            let round = |r: f64| {
-                Form::Poly(
-                    (0..20)
-                        .map(|i| dmath::TAU * f64::from(i) / 20.0)
-                        .map(|a| on_it(r * dmath::cos(a), r * dmath::sin(a)))
-                        .collect(),
-                )
-            };
-            to.push(Part {
-                form: round(0.80),
-                col: mix(col, INK, 0.62),
-                finish: Finish::Flat,
-            });
-        } else {
-            // a few holes, as concrete has them, one of them big
-            for (x, y, r) in [
-                (-0.55, 0.42, 8.0),
-                (0.42, 0.15, 5.4),
-                (-0.12, -0.5, 6.0),
-                (0.62, -0.62, 4.6),
-            ] {
-                to.push(Part {
-                    form: Form::Dot(on_it(x, y), r),
-                    col: mix(col, INK, 0.42),
-                    finish: Finish::Flat,
-                });
+            [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| (0.98 * x, 0.98 * y));
+        to.push(flat(Form::Rod(line(&edge), 2.2, 2.2), mix(col, INK, 0.55)));
+        if is_open && ball.is_some() {
+            // the front of that face hides the foot of the ball, and a lumpy collar of it has crept up the glass
+            if open.2 > 0.9 {
+                let mut front: Vec<(f64, f64)> = (0..=10)
+                    .map(|i| dmath::PI * f64::from(i) / 10.0)
+                    .map(|a| (-ring * dmath::cos(a), ring * dmath::sin(a)))
+                    .collect();
+                front.extend([(0.96, 0.0), (0.96, 0.96), (-0.96, 0.96), (-0.96, 0.0)]);
+                let (right, near) = ((u.0 > 0.5 * SIDE) as u8, (v.1 > 0.5 * SIDE) as u8);
+                if (right, near) == (1, 1) {
+                    before_it.push(flat(Form::Poly(line(&front)), col));
+                }
+            }
+            for i in 0..19u64 {
+                let a = dmath::TAU * (i as f64 + 0.5 * dice(72, i)) / 19.0;
+                let (x, y) = ((ring + 0.03) * dmath::cos(a), (ring + 0.03) * dmath::sin(a));
+                let p = on_it(x, y);
+                let lump = Part {
+                    form: Form::Dot(p, 4.6 + 5.4 * dice(71, i)),
+                    col: mix(col, WHITE, 0.10),
+                    finish: Finish::Plain,
+                };
+                let near = nearness(moved(times(u, x), times(v, y))) > 0.0;
+                if near || open.1 > 0.5 {
+                    before_it.push(lump);
+                } else {
+                    behind_it.push(lump);
+                }
             }
         }
     }
