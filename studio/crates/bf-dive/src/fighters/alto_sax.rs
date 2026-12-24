@@ -57,15 +57,21 @@ impl Lasts for Own {
         Some(on.into())
     }
 
-    /// (However it got there, and whoever it is.)
+    /// (However it got there, and whoever it is. In the middle of a move, which may be its own, nobody goes out over a step.)
     fn moved(&self, fight: &mut Fight, it: It, who: usize, _: At, to: At, _: How) {
         let Own::Film { on, nine } = *self;
-        if nine.has(to) {
-            fight.later(lands_in(fight, who), |fight| {
-                fight.does(it, say("step").on(on.into()).on(who).at(to));
-                fight.bites(it, on.into(), STEP);
-            });
+        if !nine.has(to) {
+            return;
         }
+        let on = usize::from(on);
+        let last = 2.0 * STEP * fight.field.average * fight.field.strength[it.by];
+        let hurts = !fight.now.hitting || f64::from(fight.hp(on)) > last;
+        fight.later(lands_in(fight, who), |fight| {
+            fight.does(it, say("step").on(on).on(who).at(to));
+            if hurts {
+                fight.bites(it, on, STEP);
+            }
+        });
     }
 
     /// (Its own side and everybody who is against it see that differently.)
