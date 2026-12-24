@@ -9,12 +9,7 @@ use drill::{LONG, drill};
 mod drill;
 pub mod facets;
 
-pub static ART: Art = Art {
-    play,
-    stay,
-    body,
-    held,
-};
+pub static ART: Art = Art { play, stay, body, held };
 
 const YELLOW: V3 = [255.0, 196.0, 40.0];
 const HOT: V3 = [255.0, 226.0, 120.0];
@@ -129,10 +124,17 @@ impl Trip {
             return None;
         }
         // (under who is about to fly it rattles)
-        let shakes = if q == self.on { seg(b, self.there() - 0.1, 0.0) } else { 0.0 };
+        let shakes = if q == self.on {
+            seg(b, self.there() - 0.1, 0.0)
+        } else {
+            0.0
+        };
         let jolt = shakes * 7.0 * wave(4.0 * b).abs();
         let plate = (Plate::of(s, &[q]).glowing(YELLOW, 0.75 * k))
-            .tipped(self.way() + dmath::PI, 0.26 * k * ahead / 105.0 + 0.09 * shakes * wave(3.0 * b))
+            .tipped(
+                self.way() + dmath::PI,
+                0.26 * k * ahead / 105.0 + 0.09 * shakes * wave(3.0 * b),
+            )
             .up(30.0 * k + jolt);
         Some((plate, k))
     }
@@ -146,7 +148,14 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let grown = eo(seg(b, trip.dives - 0.5, trip.dives - 0.1));
     if b < trip.dives + DOWN && grown > 0.0 {
         let mid = s.mid(me);
-        drill(fx, up((mid.0, mid.1), mid.2 - 26.0), (0.0, 0.0, -1.0), spin, grown, Some(0.0));
+        drill(
+            fx,
+            up((mid.0, mid.1), mid.2 - 26.0),
+            (0.0, 0.0, -1.0),
+            spin,
+            grown,
+            Some(0.0),
+        );
     }
     let foot = up(trip.from, 6.0);
     if let Some(u) = after(b, trip.dives, 0.9) {
@@ -157,7 +166,12 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.dust(trip.from, 62.0, u, seed.into());
     }
     // its square lets it through and clacks shut again
-    flaps(fx, s, trip.start, there(b, trip.dives - 0.08, trip.dives + DOWN + 0.35, 0.16));
+    flaps(
+        fx,
+        s,
+        trip.start,
+        there(b, trip.dives - 0.08, trip.dives + DOWN + 0.35, 0.16),
+    );
     // the squares lift one after the other, light in the cracks under them
     if let Some(now) = trip.under(b) {
         for (c, r) in s.geo.squares() {
@@ -192,7 +206,9 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     for (c, r) in s.geo.squares() {
         let q = Sq::new(c as i8, r as i8);
         let left = (1..=6).map(|i| f64::from(i) * 0.1);
-        let k = left.fold(0.0, |k: f64, ago| k.max(trip.lifts(s.at(q), b - ago).0 * (1.0 - ago / 0.7)));
+        let k = left.fold(0.0, |k: f64, ago| {
+            k.max(trip.lifts(s.at(q), b - ago).0 * (1.0 - ago / 0.7))
+        });
         if k > 0.05 && trip.lifts(s.at(q), b).0 < 0.02 {
             fx.square(q, YELLOW, 0.8 * k);
         }
@@ -210,7 +226,14 @@ fn drill_set(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let size = out_of_it(b);
     if size > 0.0 {
         let mid = s.mid(me);
-        drill(fx, up((mid.0, mid.1), mid.2 + 26.0), (0.0, 0.0, 1.0), spin, size, Some(0.0));
+        drill(
+            fx,
+            up((mid.0, mid.1), mid.2 + 26.0),
+            (0.0, 0.0, 1.0),
+            spin,
+            size,
+            Some(0.0),
+        );
     }
 }
 
@@ -294,7 +317,8 @@ fn under_way(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let foot = s.foot(who);
     let (c, r) = s.geo.square_at(foot);
     let q = Sq::new(c as i8, r as i8);
-    trip.plate(s, q, b).map_or(Body::SAME, |(plate, _)| plate.rides(s, who, foot))
+    trip.plate(s, q, b)
+        .map_or(Body::SAME, |(plate, _)| plate.rides(s, who, foot))
 }
 
 // ---- SCREW LOOSE
@@ -303,7 +327,7 @@ fn under_way(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 const TURNS: [f64; 3] = [-2.0, -1.0, 0.0];
 const NECK: f64 = 47.0;
 /// How big its drill is for that.
-const BIT: f64 = 0.62;
+const BIT: f64 = 0.76;
 
 /// How far the screw has turned at beat `b`, in thirds: each on its beat.
 fn thirds(b: f64) -> f64 {
@@ -322,7 +346,13 @@ fn washer(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64, turned: f64) {
     pen.disc(at, out - 5.0, mix(STEEL, INK, 0.52), 1.0);
     for i in 0..8 {
         let a = turned + f64::from(i) * dmath::TAU / 8.0;
-        pen.line(polar(at, a, MID), polar(at, a + 0.4, out - 2.0), 5.0, mix(STEEL, INK, 0.86), 1.0);
+        pen.line(
+            polar(at, a, MID),
+            polar(at, a + 0.4, out - 2.0),
+            5.0,
+            mix(STEEL, INK, 0.86),
+            1.0,
+        );
     }
     Hole::round(s, at, MID + 2.0).rim(mix(STEEL, INK, 0.2)).draw(fx);
 }
@@ -360,7 +390,16 @@ fn screw_loose(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for k in 0..6u64 {
             let a = k as f64 * dmath::TAU / 6.0 + 3.0 * u;
             let from = up(polar(at, a, MID + 6.0), 8.0);
-            fx.embers(from, a + 1.0, age, 0.45, if last { 7 } else { 4 }, 330.0, HOT, seed * 31 + k + 7 * i as u64);
+            fx.embers(
+                from,
+                a + 1.0,
+                age,
+                0.45,
+                if last { 7 } else { 4 },
+                330.0,
+                HOT,
+                seed * 31 + k + 7 * i as u64,
+            );
         }
         fx.shock(at, if last { 125.0 } else { 88.0 }, seg(u, 0.0, 0.6), HOT);
         if last {
@@ -411,9 +450,13 @@ fn screwing(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 
 /// How deep somebody still is, and how far it has turned back: three spins, and out like a cork.
 fn unscrewed(it: &Stay, b: f64) -> (f64, f64) {
-    let Some(t) = it.last("unscrews", b) else { return (1.0, 0.0) };
+    let Some(t) = it.last("unscrews", b) else {
+        return (1.0, 0.0);
+    };
     let step = ((it.goes - t.b) / 3.0).max(0.1);
-    let n: f64 = (0..3).map(|i| eo(seg(b, t.b + step * f64::from(i), t.b + step * (f64::from(i) + 0.75)))).sum();
+    let n: f64 = (0..3)
+        .map(|i| eo(seg(b, t.b + step * f64::from(i), t.b + step * (f64::from(i) + 0.75))))
+        .sum();
     (1.0 - 0.8 * n / 3.0, n)
 }
 
@@ -436,7 +479,13 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         slot(fx, s.mid(foe), turned, 0.55 + 0.3 * wave(b).max(0.0));
         if back > 0.0 && back < 3.0 {
             let way = turned + 0.6;
-            fx.puff(up(polar(at, way, MID + 10.0), 10.0), 20.0, CRUMB, (3.0 * back).rem_euclid(1.0), u64::from(it.id));
+            fx.puff(
+                up(polar(at, way, MID + 10.0), 10.0),
+                20.0,
+                CRUMB,
+                (3.0 * back).rem_euclid(1.0),
+                u64::from(it.id),
+            );
         }
         return;
     }
@@ -487,7 +536,11 @@ fn sinks_in(p: &Played) -> (f64, f64) {
 /// The floor tipped inwards round `at`, `k` of the way, and the glowing hole with the steel point in it.
 fn draw_funnel(fx: &mut Fx, s: &Scene, at: Sq, k: f64, b: f64) {
     let foot = s.at(at);
-    Hole::of(s, &[at]).deep(90.0).glowing(EMBER, 0.75 * k).rim(EMBER).draw(fx);
+    Hole::of(s, &[at])
+        .deep(90.0)
+        .glowing(EMBER, 0.75 * k)
+        .rim(EMBER)
+        .draw(fx);
     for (q, plate) in funnel(s, at, k, EMBER, VIOLET) {
         if k > 0.15 {
             Hole::of(s, &[q]).rim([60.0, 30.0, 70.0]).draw(fx);
@@ -534,7 +587,10 @@ fn rides(s: &Scene, at: Sq, k: f64, who: usize, by: (f64, f64), back: f64) -> Bo
                 ..Body::SAME
             }
         }
-        None if q == at => Body { ring: 0.0, ..moved.and(lies) },
+        None if q == at => Body {
+            ring: 0.0,
+            ..moved.and(lies)
+        },
         None => moved,
     }
 }
@@ -558,7 +614,14 @@ fn sinkhole(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let mid = s.mid(p.who);
         let spin = 1.6 * dmath::TAU * b;
         let base = (mid.2 + 24.0).max(-52.0);
-        drill(fx, up((mid.0, mid.1), base), UPWARD, spin, 1.05 * eo(seg(b, from - 0.6, from - 0.1)), Some(2.0));
+        drill(
+            fx,
+            up((mid.0, mid.1), base),
+            UPWARD,
+            spin,
+            1.05 * eo(seg(b, from - 0.6, from - 0.1)),
+            Some(2.0),
+        );
         for i in 0..4u64 {
             let a = i as f64 * dmath::TAU / 4.0 + 5.0 * b;
             let u = (2.0 * b + 0.25 * i as f64).rem_euclid(1.0);
@@ -636,14 +699,25 @@ fn slope(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         if b < it.goes && s.there(it.by) {
             // its bar hangs over the point
             let h = 118.0;
-            fx.bar(Bar::of(s, it.by, (foot.0 - 30.0, foot.1, h), (foot.0 + 30.0, foot.1, h)));
+            fx.bar(Bar::of(
+                s,
+                it.by,
+                (foot.0 - 30.0, foot.1, h),
+                (foot.0 + 30.0, foot.1, h),
+            ));
         }
         // crumbs run down to it
         for i in 0..5u32 {
             let u = (0.5 * b + f64::from(i) / 5.0).rem_euclid(1.0);
             let a = 2.4 * f64::from(i) + 0.7 * u;
             let far = lerp(230.0, 40.0, u);
-            fx.puff(up(polar(foot, a, far), 12.0 + 0.3 * far), 14.0, VIOLET, u, u64::from(it.id * 9 + i));
+            fx.puff(
+                up(polar(foot, a, far), 12.0 + 0.3 * far),
+                14.0,
+                VIOLET,
+                u,
+                u64::from(it.id * 9 + i),
+            );
         }
     }
     for t in it.all("skids").filter(|t| t.n > 0.5) {
@@ -659,7 +733,9 @@ fn slope(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 }
 
 fn on_the_slope(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
-    let Some(&at) = it.came.sq.first() else { return Body::SAME };
+    let Some(&at) = it.came.sq.first() else {
+        return Body::SAME;
+    };
     if who == it.by {
         let up_again = eo(it.out(b, 0.45));
         return Body {
@@ -754,20 +830,51 @@ fn cut_time(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // its drill on the way round, sawdust flying
         let mid = s.mid(p.who);
         let size = 0.6 * eo(seg(b, -3.4, -3.1)) * (1.0 - seg(b, CRACK - 0.12, CRACK));
-        drill(fx, up((mid.0, mid.1), mid.2 - 24.0), DOWNWARD, 1.6 * dmath::TAU * b, size, Some(0.0));
+        drill(
+            fx,
+            up((mid.0, mid.1), mid.2 - 24.0),
+            DOWNWARD,
+            1.6 * dmath::TAU * b,
+            size,
+            Some(0.0),
+        );
         fx.lit(up(now, 30.0), HOT, 0.9, 90.0);
         for i in 0..5u64 {
             let t = (3.0 * b + 0.2 * i as f64).rem_euclid(1.0);
             let from = along_path(&line, (u - 0.05 * t).max(0.0)).0;
-            fx.puff(up(polar(from, way + dmath::PI + 0.4 * (i as f64 - 2.0), 10.0 + 34.0 * t), 8.0 + 18.0 * t), 15.0, DUSTY, t, seed + i);
-            fx.chips(up(now, 8.0), Some(way + dmath::PI), t * 0.3, 0.3, 2, 240.0, DUSTY, seed * 3 + i);
+            fx.puff(
+                up(
+                    polar(from, way + dmath::PI + 0.4 * (i as f64 - 2.0), 10.0 + 34.0 * t),
+                    8.0 + 18.0 * t,
+                ),
+                15.0,
+                DUSTY,
+                t,
+                seed + i,
+            );
+            fx.chips(
+                up(now, 8.0),
+                Some(way + dmath::PI),
+                t * 0.3,
+                0.3,
+                2,
+                240.0,
+                DUSTY,
+                seed * 3 + i,
+            );
         }
     }
     if let Some(u) = after(b, CRACK, 0.5) {
         // crack
         trace(fx, &line, 1.0, 7.0 * (1.0 - u) + 2.0, WHITE, 0.0);
         fx.chips(up(now, 12.0), None, u * 0.5 * s.beat, 0.3, 9, 260.0, DUSTY, seed);
-        fx.star(up((s.at(at).0 + 50.0, s.at(at).1 + 50.0), 14.0), 34.0, WHITE, u * 0.5 * s.beat, seed);
+        fx.star(
+            up((s.at(at).0 + 50.0, s.at(at).1 + 50.0), 14.0),
+            34.0,
+            WHITE,
+            u * 0.5 * s.beat,
+            seed,
+        );
     }
     if deep > 0.0 {
         fx.stage(Moved::up(-FLOOR * deep));
@@ -786,7 +893,13 @@ fn cut_time(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         for i in 0..12u64 {
             let v = (i as f64 + 0.5) / 12.0;
             let q = (lerp(x0, x1, v), front - 8.0);
-            fx.puff(up(q, 10.0 + 40.0 * u), 46.0 + 14.0 * dice(p.sn, i), SMOKE, u, seed + 40 + i);
+            fx.puff(
+                up(q, 10.0 + 40.0 * u),
+                46.0 + 14.0 * dice(p.sn, i),
+                SMOKE,
+                u,
+                seed + 40 + i,
+            );
         }
     }
     chains(fx, s, b);
@@ -807,8 +920,13 @@ fn chains(fx: &mut Fx, s: &Scene, b: f64) {
             let foot = lerp(620.0, low, k);
             // a hook, and links over it
             let mut hook = Tool::new(Place::facing(up((x, y), foot + 16.0), 0.0));
-            hook.taper(&[(0.0, 16.0), (0.0, 4.0), (9.0, -6.0), (2.0, -15.0), (-9.0, -9.0)], 5.0, 2.6, [226.0, 170.0, 60.0])
-                .metal();
+            hook.taper(
+                &[(0.0, 16.0), (0.0, 4.0), (9.0, -6.0), (2.0, -15.0), (-9.0, -9.0)],
+                5.0,
+                2.6,
+                [226.0, 170.0, 60.0],
+            )
+            .metal();
             fx.tool(hook);
             for i in 0..20 {
                 let h = foot + 42.0 + 24.0 * f64::from(i);
@@ -841,7 +959,11 @@ fn falling(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
                 turn: 900.0 * (b + 3.4).max(0.0) * k,
                 ring: 1.0 - k,
                 ..Body {
-                    by: (k * (q.0 - foot.0), k * (q.1 - foot.1), k * 52.0 + 20.0 * hop(b, CRACK, CRACK + 0.35)),
+                    by: (
+                        k * (q.0 - foot.0),
+                        k * (q.1 - foot.1),
+                        k * 52.0 + 20.0 * hop(b, CRACK, CRACK + 0.35),
+                    ),
                     ..Body::SAME
                 }
             };

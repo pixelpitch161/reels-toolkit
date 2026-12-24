@@ -75,7 +75,11 @@ impl Pose {
     /// At `at`, looking the way `dir` in the world, `by` turned about that.
     pub fn axis(at: P3, dir: P3, by: f64, size: f64) -> Pose {
         let a = one(dir);
-        let side = if a.2.abs() > 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) };
+        let side = if a.2.abs() > 0.9 {
+            (1.0, 0.0, 0.0)
+        } else {
+            (0.0, 0.0, 1.0)
+        };
         let r = one(cross(side, a));
         let pose = Pose {
             at,
@@ -245,11 +249,12 @@ impl Cut {
                 let t = one((q.0 - p.0, q.1 - p.1, q.2 - p.2));
                 let side = one(moved((0.0, 1.0, 0.0), times(t, -t.1)));
                 // (its up is across the way it goes)
-                let back = one(moved(
-                    (0.0, 0.0, 1.0),
-                    moved(times(t, -t.2), times(side, -side.2)),
-                ));
-                let back = if t.2.abs() > 0.97 { (-t.2.signum(), 0.0, 0.0) } else { back };
+                let back = one(moved((0.0, 0.0, 1.0), moved(times(t, -t.2), times(side, -side.2))));
+                let back = if t.2.abs() > 0.97 {
+                    (-t.2.signum(), 0.0, 0.0)
+                } else {
+                    back
+                };
                 (0..n)
                     .map(|j| {
                         let a = (j as f64 + 0.5) * dmath::TAU / n as f64;
@@ -405,7 +410,13 @@ fn clipped(pts: &[P3], h: f64) -> Vec<P3> {
 
 /// The sides that only one of the faces has: the line round all of them.
 fn rim(faces: &[(Vec<P3>, V3)]) -> Vec<(P3, P3)> {
-    let key = |p: P3| ((p.0 * 20.0).round() as i64, (p.1 * 20.0).round() as i64, (p.2 * 20.0).round() as i64);
+    let key = |p: P3| {
+        (
+            (p.0 * 20.0).round() as i64,
+            (p.1 * 20.0).round() as i64,
+            (p.2 * 20.0).round() as i64,
+        )
+    };
     let mut sides: Vec<((i64, i64, i64), (i64, i64, i64), P3, P3)> = Vec::new();
     let mut lone: Vec<bool> = Vec::new();
     for (pts, _) in faces {

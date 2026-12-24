@@ -171,7 +171,9 @@ fn only_as_far_as_needed(fight: &Fight, me: usize, steps: u8) -> Vec<Row> {
 fn drill_set(fight: &mut Fight, me: usize, foe: usize) {
     let (from, on) = (fight.at(me), fight.at(foe));
     let takes = lead(Slot::Ability, fight.now.steps);
-    fight.later(-takes, |fight| fight.tell(me, say("drill").at(from).at(on).on(foe).n(takes)));
+    fight.later(-takes, |fight| {
+        fight.tell(me, say("drill").at(from).at(on).on(foe).n(takes))
+    });
     let dir = fight.field.stage.dir_to(from, on);
     fight.hit(me, foe, 1.0);
     if !fight.alive(me) {
@@ -255,7 +257,11 @@ fn slides(fight: &mut Fight, it: It, foe: usize, at: At, hit: impl FnOnce(&mut F
             hit(fight);
             let rim = fight.spots(at, SLOPE).filter(|&q| fight.dist(at, q) == SLOPE);
             let rim = best_of(rim, |q| -fight.straight(q, from));
-            let out = rim.or_else(|| best_of(fight.spots(at, FAR).filter(|&q| fight.dist(at, q) > 1), |q| -fight.straight(q, from)));
+            let out = rim.or_else(|| {
+                best_of(fight.spots(at, FAR).filter(|&q| fight.dist(at, q) > 1), |q| {
+                    -fight.straight(q, from)
+                })
+            });
             if let Some(q) = out.filter(|_| !dug) {
                 fight.send(foe, q, FLUNG);
             }
@@ -327,7 +333,12 @@ mod tests {
 
     #[test]
     fn it_goes_below_walls_and_people() {
-        let mut fight = on_stage(&[("SOUSAPHONE", (0, 3)), ("TUBA", (1, 3)), ("FLUTE", (4, 3)), ("VIOLIN", (2, 3))]);
+        let mut fight = on_stage(&[
+            ("SOUSAPHONE", (0, 3)),
+            ("TUBA", (1, 3)),
+            ("FLUTE", (4, 3)),
+            ("VIOLIN", (2, 3)),
+        ]);
         let wall = [q(&fight, 3, 2), q(&fight, 3, 3), q(&fight, 3, 4)];
         fight.wall(2, wall);
         let on: Vec<Aim> = fight.act(0, Slot::Ability).aims(&fight, 0);
@@ -364,7 +375,12 @@ mod tests {
 
     #[test]
     fn the_funnel_leads_down_to_the_drill() {
-        let mut fight = on_stage(&[("SOUSAPHONE", (3, 3)), ("TUBA", (0, 0)), ("TRUMPET", (4, 3)), ("FLUTE", (1, 3))]);
+        let mut fight = on_stage(&[
+            ("SOUSAPHONE", (3, 3)),
+            ("TUBA", (0, 0)),
+            ("TRUMPET", (4, 3)),
+            ("FLUTE", (1, 3)),
+        ]);
         play(&mut fight, 0, Slot::Lv3);
         // The one next to it is at the drill already, and up on the rim again. The other one has slid a square down.
         assert_eq!((sq(&fight, 2), sq(&fight, 3)), ((5, 3), (2, 3)));
@@ -389,7 +405,12 @@ mod tests {
         let mut fight = on_stage(&[("SOUSAPHONE", (3, 3)), ("TUBA", (0, 0))]);
         play(&mut fight, 0, Slot::Low);
         let alone = shares(&fight, 1);
-        let mut fight = on_stage(&[("SOUSAPHONE", (3, 3)), ("FLUTE", (4, 4)), ("TUBA", (0, 0)), ("TUBA", (6, 6))]);
+        let mut fight = on_stage(&[
+            ("SOUSAPHONE", (3, 3)),
+            ("FLUTE", (4, 4)),
+            ("TUBA", (0, 0)),
+            ("TUBA", (6, 6)),
+        ]);
         play(&mut fight, 0, Slot::Low);
         let two = shares(&fight, 2);
         assert_eq!((alone.len(), two.len()), (1, 1));
