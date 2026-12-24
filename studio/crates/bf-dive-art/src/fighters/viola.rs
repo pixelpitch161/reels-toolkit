@@ -34,7 +34,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     if who == it.by {
         hiding(s, it, b)
     } else if it.came.who.first() == Some(&who) {
-        followed(it, b)
+        followed(s, it, b, who)
     } else {
         Body::SAME
     }
@@ -458,7 +458,7 @@ fn hiding(s: &Scene, it: &Stay, b: f64) -> Body {
 }
 
 /// The one before it looks round and round, and never the right way; then it is white as chalk and stiff as a board.
-fn followed(it: &Stay, b: f64) -> Body {
+fn followed(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let look = looks(it, b);
     let Some(t) = boo(it).filter(|t| b >= t.b) else {
         let shivers = boo(it).map_or(0.0, |t| there(b, t.b - 0.45, t.b, 0.1));
@@ -469,9 +469,9 @@ fn followed(it: &Stay, b: f64) -> Body {
         };
     };
     let since = b - t.b;
-    if since < 0.06 {
+    if since < 0.06 || scared_out(s, who) {
         Body {
-            glow: 0.8,
+            glow: 0.8 * (1.0 - seg(since, 0.06, 0.4)),
             ..Body::SAME
         }
     } else if since < STANDS_UP {
@@ -487,6 +487,11 @@ fn followed(it: &Stay, b: f64) -> Body {
             ..Body::SAME
         }
     }
+}
+
+/// Whether the fright was the last thing that happened to it: then its ball flies off the stage, and there is no board.
+fn scared_out(s: &Scene, who: usize) -> bool {
+    s.health(who).0 <= 0.0
 }
 
 /// In beats after the fright: when it begins to fall, when it hits the boards, when it begins to get up, and when it is
@@ -532,7 +537,8 @@ fn lurks(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         torch(fx, s, on, looks(it, b), there(b, t.b, end - 0.25, 0.2));
     }
     if let Some(t) = boo(it) {
-        frightens(fx, s, on, b - t.b, it.id);
+        let foot = t.sq.first().map_or(s.foot(on), |&q| s.at(q));
+        frightens(fx, s, (on, foot), b - t.b, it.id);
     }
 }
 
@@ -593,11 +599,11 @@ fn jagged(at: P3, r: f64, roll: f64, seed: u32) -> (Place, Vec<(f64, f64)>) {
 }
 
 /// One terrible chord right behind it, `b` beats ago: it turns white, and over it goes.
-fn frightens(fx: &mut Fx, s: &Scene, on: usize, b: f64, seed: u32) {
+fn frightens(fx: &mut Fx, s: &Scene, (on, foot): (usize, (f64, f64)), b: f64, seed: u32) {
     if b < 0.0 {
         return;
     }
-    let (foot, age) = (s.foot(on), b * s.beat);
+    let age = b * s.beat;
     // (behind both of them)
     let from = behind((foot.0, foot.1 - 20.0, 78.0), 190.0);
     let shows = eo(seg(b, 0.0, 0.1)) * (1.0 - ei(seg(b, 0.42, 0.62)));
@@ -620,7 +626,7 @@ fn frightens(fx: &mut Fx, s: &Scene, on: usize, b: f64, seed: u32) {
             }
         }
     }
-    fx.blow(s.mid(on), None, ACID, 1.3, age, seed.into());
+    fx.blow(up(foot, MID), None, ACID, 1.3, age, seed.into());
     for i in 0..5u32 {
         let Some(u) = after(b, 0.02 * f64::from(i), 0.8) else {
             continue;
@@ -636,7 +642,7 @@ fn frightens(fx: &mut Fx, s: &Scene, on: usize, b: f64, seed: u32) {
         fx.note(at, 38.0 * (1.0 - ei(u)), col, 0.9 * wave(1.5 * u + 0.2 * f64::from(i)));
     }
     // white as chalk, stiff as a board, and over it goes
-    if !(0.06..STANDS_UP).contains(&b) {
+    if !(0.06..STANDS_UP).contains(&b) || scared_out(s, on) {
         return;
     }
     let stiff = spring(seg(b, 0.06, 0.24)) * (1.0 - ei(seg(b, RISES + 0.1, STANDS_UP)));
