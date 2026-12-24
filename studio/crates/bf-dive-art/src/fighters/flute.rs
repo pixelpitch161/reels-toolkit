@@ -867,11 +867,24 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&q) = it.came.sq.first() else { return };
     let at = s.at(q);
     // the bottle drops far away and glows; whoever gets there drinks it
+    let size = (headroom(s, up(at, 0.0)) * std::f64::consts::FRAC_1_SQRT_2 / 78.0).clamp(0.88, 1.15);
+    // (it stands a step aside, to the stage's middle, for whoever stands right before it)
+    let spot = (at.0, at.1 + 100.0);
+    let hidden = s.nearest(spot, 90.0, |_| false).map_or(0.0, |f| {
+        let near = 1.0 - dist(s.foot(f), spot) / 90.0;
+        eo((2.0 * near).min(1.0))
+    });
+    let inner = if at.0 > 0.5 * (s.geo.x0 + s.geo.x1()) {
+        -1.0
+    } else {
+        1.0
+    };
+    let stands = (at.0 + 50.0 * hidden * inner, at.1);
     let falls = seg(b, 0.6, 1.3);
     if b < 0.6 {
         return;
     }
-    fx.dust(at, 46.0, seg(b, 1.3, 2.1), u64::from(it.id));
+    fx.dust(stands, 46.0, seg(b, 1.3, 2.1), u64::from(it.id));
     let drinker = drinks.and_then(|t| t.who.first().copied()).filter(|_| out > 0.0);
     let pulse = 0.75 + 0.25 * wave(b);
     let left = 1.0 - seg(out, 0.6, 0.9);
@@ -892,11 +905,34 @@ fn poison(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         Some(who) => {
             let (x, y, top) = s.top(who);
             let u = eo(seg(out, 0.0, 0.3));
-            (between(up(at, h), (x + 34.0, y, top + 8.0), u), -2.1 * u)
+            (between(up(stands, h), (x + 40.0, y, top + 20.0), u), -2.1 * u)
         }
-        None => (up(at, h), 0.0),
+        None => (up(stands, h), 0.0),
     };
-    bottle(fx, foot, 1.15 * left, roll);
+    let shut = drinker.is_none() || out < 0.08;
+    if !shut {
+        // glug, glug, glug out of its neck into the glass
+        let far = 62.0 * size * left;
+        let (x, y) = (
+            far * dmath::sin(roll),
+            far * dmath::cos(roll) * std::f64::consts::FRAC_1_SQRT_2,
+        );
+        let mouth = behind(moved(foot, (x, -y, y)), -4.0);
+        for i in 0..3 {
+            let k = seg(out, 0.18 + 0.12 * f64::from(i), 0.42 + 0.12 * f64::from(i));
+            if k > 0.0 && k < 1.0 {
+                let fall = 0.707 * (4.0 + 34.0 * k * k);
+                let mut t = Tool::sized(
+                    Place::facing(moved(mouth, (-3.0, fall, -fall)), 0.0),
+                    bump(0.25 + 0.6 * k),
+                );
+                t.slab(&[(-6.0, 1.0), (0.0, 14.0), (6.0, 1.0)], BREW)
+                    .dot((0.0, 0.0), 6.5, BREW);
+                fx.tool(t);
+            }
+        }
+    }
+    bottle(fx, foot, size * left, roll, shut);
 }
 
 /// A bubble of the poison.
@@ -908,27 +944,52 @@ fn bubble(fx: &mut Fx, at: P3, r: f64) {
     fx.tool(t);
 }
 
-/// The antidote: a fat green bottle with a cork and a white label.
-fn bottle(fx: &mut Fx, at: P3, size: f64, roll: f64) {
+/// What is in the bottle.
+const BREW: V3 = [132.0, 236.0, 150.0];
+
+/// The antidote: a fat green bottle with a red cross on its white label, and with its cork if it is `shut`.
+fn bottle(fx: &mut Fx, at: P3, size: f64, roll: f64, shut: bool) {
     if size < 0.05 {
         return;
     }
-    const GLASS: V3 = [40.0, 168.0, 84.0];
+    const GLASS: V3 = [48.0, 184.0, 92.0];
+    const DEEP: V3 = [22.0, 118.0, 70.0];
+    const RED: V3 = [228.0, 40.0, 54.0];
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    t.oval((0.0, 23.0), 25.0, 23.0, GLASS)
-        .slab(&[(-10.0, 40.0), (-7.5, 60.0), (7.5, 60.0), (10.0, 40.0)], GLASS)
-        .rod((-8.0, 60.0), (8.0, 60.0), 3.0, mix(GLASS, WHITE, 0.35))
+    if shut {
+        t.slab(
+            &[(-7.0, 60.0), (-8.5, 76.0), (8.5, 76.0), (7.0, 60.0)],
+            [206.0, 150.0, 92.0],
+        );
+    }
+    t.slab(&[(-13.0, 38.0), (-9.0, 60.0), (9.0, 60.0), (13.0, 38.0)], GLASS)
+        .slab(&[(2.0, 40.0), (2.0, 60.0), (9.0, 60.0), (12.0, 40.0)], DEEP)
+        .flat()
+        .rod((-10.0, 60.5), (10.0, 60.5), 3.6, BREW)
+        .oval((0.0, 24.0), 28.0, 25.0, GLASS);
+    // its dark side
+    let round = |r: f64, a: f64| (r * 28.0 * dmath::cos(a), 24.0 + r * 25.0 * dmath::sin(a));
+    let mut side: Vec<(f64, f64)> = (0..=8).map(|i| round(0.98, -1.9 + 2.6 * f64::from(i) / 8.0)).collect();
+    side.push((10.0, 24.0));
+    t.slab(&side, DEEP)
+        .flat()
         .slab(
-            &[(-6.0, 62.0), (-7.0, 73.0), (7.0, 73.0), (6.0, 62.0)],
-            [198.0, 144.0, 90.0],
+            &[
+                (-20.0, 9.0),
+                (-22.0, 23.0),
+                (-20.0, 37.0),
+                (20.0, 37.0),
+                (22.0, 23.0),
+                (20.0, 9.0),
+            ],
+            [255.0, 253.0, 244.0],
         )
-        .slab(
-            &[(-15.0, 12.0), (-15.0, 31.0), (15.0, 31.0), (15.0, 12.0)],
-            [250.0, 250.0, 240.0],
-        )
-        .rod((-7.0, 21.5), (7.0, 21.5), 2.8, [226.0, 52.0, 60.0])
-        .rod((0.0, 14.5), (0.0, 28.5), 2.8, [226.0, 52.0, 60.0])
-        .taper(&[(-17.0, 34.0), (-20.0, 24.0)], 2.6, 2.0, WHITE)
+        .flat()
+        .rod((-9.0, 23.0), (9.0, 23.0), 3.8, RED)
+        .flat()
+        .rod((0.0, 14.0), (0.0, 32.0), 3.8, RED)
+        .flat()
+        .taper(&[(-14.0, 42.0), (-7.5, 47.0), (-6.0, 56.0)], 2.6, 1.8, WHITE)
         .hot();
     fx.tool(t);
 }

@@ -12,3 +12,5 @@ the snake goes; FLUTE:3>1,2 | TUBA; plain 1,1 | 4,1; 1: 11..14.5 /0.25
 # PICCOLO: the poison, the bottle, and somebody drinks it
 * piccolo; FLUTE:low>0,1 | TUBA:-; plain 0,2 | 3,3; 1: -3.75..2.25 /0.5
 the antidote; FLUTE:low>0,1 | TUBA:>1,2,>0,0; plain 0,2 | 3,3; 1: 8..13.5 /0.5
+the antidote to the right; FLUTE:low>4,2 | TUBA:>1,1; plain 4,3 | 1,1; 1: 0.5..6 /0.5
+a friend drinks the antidote; FLUTE:low>0,1 + HARP | TUBA:>5,5 + OBOE; plain 0,2 5,3 | 3,3 2,0; 1: 1.5..4.375 /0.125
