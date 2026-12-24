@@ -331,10 +331,10 @@ fn no_blow_lands_out_of_sight() {
 /// a little. The camera leaves an eighth after the last blow and takes one to two and a half beats, so CATHEDRAL is there
 /// for its end only in half its turns, and SLINGSHOT, whose second blow comes late, in hardly any. A better plan raises
 /// these; nothing lowers them.
-const SEEN: [f64; 5] = [0.95, 0.4, 0.75, 0.0, 0.7];
+const ACT_SEEN: [f64; 5] = [0.95, 0.4, 0.75, 0.0, 0.7];
 
 /// Every attack that wants more of the camera than its blow gets it: in real matches, one to four a side, what its row of
-/// [`acts::ACTS`] names is in the picture over the beats it names, from the frame the camera can be there on ([`SEEN`]).
+/// [`acts::ACTS`] names is in the picture over the beats it names, from the frame the camera can be there on ([`ACT_SEEN`]).
 #[test]
 fn every_second_act_is_seen() {
     let (mut told, mut good) = (Vec::new(), true);
@@ -382,7 +382,7 @@ fn every_second_act_is_seen() {
                 }
             }
         }
-        good &= turns >= 3 && seen as f64 >= SEEN[i] * all as f64;
+        good &= turns >= 3 && seen as f64 >= ACT_SEEN[i] * all as f64;
         told.push(format!("{act:?}: {turns} turns, {seen} of {all} frames"));
     }
     println!("{}", told.join("\n"));

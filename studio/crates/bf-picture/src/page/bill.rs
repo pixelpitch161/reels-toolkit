@@ -4,8 +4,8 @@
 //! names over them, numbered in turn order along a dotted line, and VS on a splat of red where they meet.
 //!
 //! - It stands clean and complete on frame 0, the video's cover ([`Bill::show`]). Through bar 1 the music plays it:
-//!   each ball jumps on its note, wet ink runs out from it and the line is inked on to the next; VS slams on beat 3 and
-//!   all balls hop, and once more on beat 4.
+//!   each ball jumps on its note, wet ink runs out from it and the line is inked on to the next; then the two sides pull
+//!   back and go for each other: glass bangs on glass as VS slams on beat 3, and once more on beat 4 ([`lunge`]).
 //! - A quarter of a beat after beat 4 it is torn along its bar line ([`Bill::tear`]): the halves fly apart, and the
 //!   balls drop to their places on the page, where turn 1's shot is on its way already.
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
@@ -34,7 +34,7 @@ use super::{BarArt, BarPicture, RequestArt, balls, camera};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{SAFE, W, ease, lerp};
+use crate::config::{SAFE, W, ease, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -136,6 +136,17 @@ const SECOND_LINE: f64 = 22.0;
 const VS_SIZE: u32 = 8;
 const SPLAT_R: f64 = 43.0;
 const OPENED: f64 = 1.38;
+/// How the two sides go for each other, on VS and on the beat after it ([`lunge`]): how far a ball comes, by how many a side has
+/// (as far as the glass of the other side, coming too); how long before the beat it pulls back, how long before it strikes,
+/// and how far back it goes, a share of that way; and how long it takes home again. Times in beats.
+const LUNGE: [f64; 4] = [42.0, 41.0, 54.0, 62.0];
+const PULLS: (f64, f64, f64) = (0.45, 0.14, 0.30);
+const HOME: f64 = 0.24;
+/// How high a ball jumps on its own note, in pixels, and for how long, in beats.
+const JUMPS: (f64, f64) = (15.0, 0.42);
+/// What flies where they bang: how far out of VS's middle it starts and how far it comes, how many drops a side, and for how
+/// long, in beats.
+const BANG: ((f64, f64), u64, f64) = ((46.0, 128.0), 9, 0.42);
 /// The splat's red and its shadow's.
 const SPLAT: (V3, V3) = ([198.0, 20.0, 26.0], [60.0, 8.0, 14.0]);
 /// A number's box, and how far out from its ball's middle it stands, of the ball's whole reach, across and up.
@@ -157,7 +168,7 @@ const POURED: (f64, f64) = (0.25, 0.85);
 /// How many beats after the tear the balls have all landed and the halves have gone.
 pub(super) const TORN_AFTER: f64 = 0.7;
 /// How many seconds the next bill takes to push the last picture up and out.
-const PUSHED_IN: f64 = 0.22;
+const PUSHED_IN: f64 = 0.42;
 
 /// A ball on the bill.
 struct Spot {
@@ -316,11 +327,29 @@ impl Bill {
             _ => 1.0,
         };
         let open = if uv >= 0.0 { lerp(1.0, OPENED, uv / 0.05) } else { 1.0 };
-        let hop = [uv, u4]
-            .iter()
-            .filter(|u| (0.0..0.2).contains(*u))
-            .map(|u| 9.0 * dmath::sin(u / 0.2 * dmath::PI))
-            .fold(0.0, f64::max);
+        // both sides go for each other on VS and on beat 4
+        let goes = if playing {
+            lunge((t - self.vs) / beat) + lunge((t - four) / beat)
+        } else {
+            0.0
+        };
+        let far = LUNGE[(self.spots.len() / 2).clamp(1, LUNGE.len()) - 1] * goes;
+        // where each ball is off its place: that way, and up on its own note
+        let off_by = |spot: &Spot| {
+            let (dx, dy) = if self.spots.len() == 2 {
+                (self.vs_at.0 - spot.at.0, self.vs_at.1 - spot.at.1)
+            } else {
+                (self.vs_at.0 - spot.at.0, 0.0)
+            };
+            let long = dmath::hypot(dx, dy).max(1.0);
+            let u = since(spot.note) / (JUMPS.1 * beat);
+            let up = if (0.0..1.0).contains(&u) {
+                JUMPS.0 * dmath::sin(u * dmath::PI)
+            } else {
+                0.0
+            };
+            (far * dx / long, far * dy / long - up)
+        };
         p.full.lay(img, (0, 0), 1.0);
         self.order(img, if playing { self.played(t) } else { f64::INFINITY });
         self.splat(img, open.min(OPENED), 1.0);
@@ -345,9 +374,23 @@ impl Bill {
                     40 + i as u64,
                 );
             }
-            let off = (5.0 + hop * 0.5 + (k - 1.0) * 12.0, 8.0 + hop + (k - 1.0) * 20.0);
-            let at = (spot.at.0, spot.at.1 - hop);
+            let (dx, dy) = off_by(spot);
+            let high = (-dy).max(0.0) + 0.3 * far.abs();
+            let off = (5.0 + high * 0.5 + (k - 1.0) * 12.0, 8.0 + high + (k - 1.0) * 20.0);
+            let at = (spot.at.0 + dx, spot.at.1 + dy);
             self.glass(pic, spot, k, glow).draw(img, at, off, 0.5);
+        }
+        // what splashes out where glass bangs on glass
+        for (n, u) in [uv, u4].into_iter().enumerate() {
+            let ((from, to), drops, long) = BANG;
+            let q = u / (long * beat);
+            if (0.0..1.0).contains(&q) {
+                for (i, ink) in self.inks.iter().enumerate() {
+                    let out = lerp(from, to, 1.0 - (1.0 - q) * (1.0 - q));
+                    let dice = 70 + 2 * n as u64 + i as u64;
+                    paint::drops(img, self.vs_at, ink.light, (out, 6.5 * (1.0 - q) + 0.8), drops, dice);
+                }
+            }
         }
         self.letters(img, log, grow);
         p.words.lay(img, (0, 0), 1.0);
@@ -361,7 +404,7 @@ impl Bill {
             } else {
                 0.0
             };
-            self.number(img, log, spot, i, 1.0 + punch, hop);
+            self.number(img, log, spot, i, 1.0 + punch, off_by(spot));
         }
         // the title hit on frame 0, each note shakes it a little, VS hard
         let notes = self
@@ -369,7 +412,7 @@ impl Bill {
             .iter()
             .enumerate()
             .map(|(i, s)| (since(s.note), 1.6, i as u64));
-        let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 7.0, 2)]
+        let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 8.0, 2), (u4, 9.0, 3)]
             .into_iter()
             .chain(notes)
             .map(|(u, amp, dice)| paint::shake(u, amp, dice))
@@ -435,8 +478,8 @@ impl Bill {
         }
         if u < PUSHED_IN {
             let before = self.before.get_or_init(|| pic.before_last_bar());
-            let left = 1.0 - u / PUSHED_IN;
-            let up = ((1.0 - left * left) * img.h as f64).round() as usize;
+            // (slow at both ends: it is a bright sheet and comes over a dark picture)
+            let up = (ss(0.0, PUSHED_IN, u) * img.h as f64).round() as usize;
             let new = std::mem::replace(img, before.clone());
             let cut = 3 * W * up;
             img.data.copy_within(cut.., 0);
@@ -507,7 +550,7 @@ impl Bill {
                 asked.lay(img);
             }
             for (i, spot) in self.spots.iter().enumerate() {
-                self.number(img, log, spot, i, 1.0, 0.0);
+                self.number(img, log, spot, i, 1.0, (0.0, 0.0));
             }
         }
         let v = ((fill - 0.62) / 0.38).min(1.0);
@@ -583,9 +626,9 @@ impl Bill {
         vs_letters(s, log, self.vs_at, VS_SIZE, grow);
     }
 
-    /// Ball `i`'s number in the turn order in its cream box on the ball's inner corner, `punch` times its size, `hop`
-    /// pixels up with its ball; none where only one turn can end the match, for then the order says who wins.
-    fn number(&self, img: &mut Rgb8, log: &mut DrawLog, spot: &Spot, i: usize, punch: f64, hop: f64) {
+    /// Ball `i`'s number in the turn order in its cream box on the ball's inner corner, `punch` times its size, `by` pixels
+    /// off its place with its ball; none where only one turn can end the match, for then the order says who wins.
+    fn number(&self, img: &mut Rgb8, log: &mut DrawLog, spot: &Spot, i: usize, punch: f64, by: (f64, f64)) {
         if !self.numbered {
             return;
         }
@@ -593,8 +636,8 @@ impl Bill {
         let whole = self.r + 4.0 + self.ring;
         let inner = if spot.at.0 < W as f64 / 2.0 { 1.0 } else { -1.0 };
         let c = (
-            spot.at.0 + inner * whole * across,
-            spot.at.1 + if spot.low { whole * up } else { -whole * up } - hop,
+            spot.at.0 + inner * whole * across + by.0,
+            spot.at.1 + if spot.low { whole * up } else { -whole * up } + by.1,
         );
         let card = paint::grown(&paint::slab(w, h, &[]), punch);
         let at = (
@@ -807,6 +850,20 @@ fn struck(u: f64) -> (f64, f64) {
         (1.0 + 0.26 * dmath::exp(-u / 0.075), (1.0 - u / 0.16).max(0.0))
     } else {
         (1.0, 0.0)
+    }
+}
+
+/// How far a ball that goes for the other side is on its way `u` beats after the beat it bangs on: below 0 while it pulls
+/// back, 1 as it bangs, 0 at home.
+fn lunge(u: f64) -> f64 {
+    let (pulls, strikes, back) = PULLS;
+    if u < -strikes {
+        -back * ss(-pulls, -strikes - 0.06, u)
+    } else if u < 0.0 {
+        let q = 1.0 + u / strikes;
+        lerp(-back, 1.0, q * q)
+    } else {
+        1.0 - ease(u / HOME)
     }
 }
 
