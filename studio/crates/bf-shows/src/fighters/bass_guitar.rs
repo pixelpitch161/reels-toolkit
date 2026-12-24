@@ -14,8 +14,8 @@
 //!   swing its hips like with a hula hoop. (Boxing's slingshot, made of the ring's ropes there; the hoop is new.)
 
 use bf_picture::page::strike::geom::{
-    P, PI, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    smooth, turn,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
+    sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wants, hex, mix,
@@ -776,10 +776,11 @@ const BACK: f64 = 2.1;
 /// How long a ball is in the air, in beats, and how high it goes, in balls.
 const FLIES: f64 = 2.0;
 const HIGHEST: f64 = 6.5;
-/// Leather.
+/// The catcher's mitt, its pocket and its thread; and the slingshot's leather.
+const MITT: Col = hex(0xe58a3c);
+const MITT_LO: Col = hex(0x8a3f1c);
+const LACE: Col = hex(0xfff3d2);
 const HIDE: Col = hex(0xb86a34);
-const HIDE_LO: Col = hex(0x6e3614);
-const HIDE_HI: Col = hex(0xe8a468);
 
 /// How long the bat is: from the shooter's middle to past the farthest it hits.
 fn bat_long(s: &Strike) -> f64 {
@@ -1010,7 +1011,21 @@ fn sails(fx: &mut Fx, s: &Strike, b: &Blow) {
         let shut = eo(seg(t, FLIES - 0.03, FLIES + 0.12)) * (1.0 - eio(seg(t, 3.1, 3.35)));
         mitt(fx, (b.at.0, b.at.1 + 0.45 * sinks), up_in, shut);
         if t >= FLIES {
-            fx.dust(b.at, 1.7, (b.age - FLIES * s.beat) / 0.7, s.seed + b.ball as u64);
+            // the leather has not been beaten for years
+            let age = b.age - FLIES * s.beat;
+            let seed = s.seed + b.ball as u64;
+            fx.dust(b.at, 2.7, age / 0.7, seed);
+            for i in 0..5u64 {
+                let an = TAU * (i as f64 + 0.5 * rnd(seed, 40 + i)) / 5.0 + 0.3;
+                let far = 1.9 + 1.2 * eo(seg(age, 0.0, 0.4));
+                fx.puff(
+                    up(polar(b.at, an, far), MID + 0.6),
+                    0.8,
+                    hex(0xf6e6c6),
+                    seg(age, 0.0, 0.4 + 0.15 * rnd(seed, 50 + i)),
+                    seed + 60 + i,
+                );
+            }
         }
     }
 }
@@ -1043,50 +1058,81 @@ fn stitches(fx: &mut Fx, at: P3, roll: f64, a: f64) {
     fx.tool(t);
 }
 
-/// A leather mitt lying open round `at`, `k` its size, its fingers over the ball's edge by `shut`.
+/// A catcher's mitt lying open round `at`, `k` its size: one thick round pad with no fingers, a thumb beside it, and the
+/// laced web that stands up between the two; its cuff below. By `shut` it closes round the ball.
 fn mitt(fx: &mut Fx, at: P, k: f64, shut: f64) {
+    /// Round it from the cuff: the pad, the web's tip, the thumb.
+    const EDGE: [P; 21] = [
+        (0.75, -2.45),
+        (0.95, -1.75),
+        (1.6, -1.2),
+        (1.98, -0.4),
+        (2.02, 0.5),
+        (1.75, 1.3),
+        (1.2, 1.9),
+        (0.5, 2.2),
+        (-0.1, 2.15),
+        (-0.42, 1.85),
+        (-1.42, 1.55),
+        (-1.72, 1.6),
+        (-2.05, 1.3),
+        (-2.2, 0.7),
+        (-2.12, 0.0),
+        (-1.85, -0.7),
+        (-1.45, -1.25),
+        (-0.95, -1.75),
+        (-0.75, -2.45),
+        (-0.3, -2.55),
+        (0.3, -2.55),
+    ];
+    let k = k * (1.0 - 0.17 * shut);
+    let arc = |r: f64, a0: f64, a1: f64, n: i32| -> Vec<P> {
+        (0..=n)
+            .map(|i| polar((0.0, 0.0), lerp(a0, a1, f64::from(i) / f64::from(n)), r))
+            .collect()
+    };
     let mut t = Tool::new(Place::facing(up(at, LOW), 0.0).scaled(k, k));
-    // four fingers up, the thumb to the side, the web between
-    let fingers = [(2.02, 1.75), (1.58, 2.02), (1.14, 2.0), (0.68, 1.72)];
-    for (an, far) in fingers {
-        let (p, q) = (polar((0.0, 0.0), an, 1.0), polar((0.0, 0.0), an, far));
-        t.rod(p, q, 0.36 * k, HIDE);
-    }
-    let thumb = [(-1.0, -0.4), (-1.75, 0.15), (-1.86, 0.85)];
-    t.taper(&thumb, 0.46 * k, 0.32 * k, HIDE);
+    // the web behind, two strips and three laces across
     t.slab(
-        &[(-1.72, 0.55), (-1.62, 1.15), (-0.95, 1.55), (-0.62, 0.95), (-1.1, 0.4)],
-        HIDE_LO,
-    );
-    for i in 0..3 {
-        let v = 0.25 * f64::from(i);
-        t.rod(
-            (-1.70 + 0.5 * v, 0.66 + 0.9 * v),
-            (-0.95 + 0.2 * v, 0.62 + 0.9 * v),
-            0.05 * k,
-            HIDE_HI,
-        )
+        &[
+            (-0.35, 1.2),
+            (-0.3, 2.35),
+            (-0.75, 2.75),
+            (-1.35, 2.6),
+            (-1.6, 1.4),
+            (-1.0, 0.9),
+        ],
+        MITT_LO,
+    )
+    .flat();
+    for (p, q) in [
+        ((-0.35, 1.9), (-1.5, 1.75)),
+        ((-0.4, 2.3), (-1.4, 2.15)),
+        ((-0.7, 2.68), (-1.0, 1.2)),
+    ] {
+        t.rod(p, q, 0.1 * k, LACE).flat();
+    }
+    // the leather, lit from above on the left (its parts are flat: the seam would throw lights and shades on it)
+    let pad = |by: f64, x: f64, y: f64| EDGE.map(|p| (by * p.0 + x, by * p.1 + y));
+    t.slab(&EDGE, mix(MITT, MITT_LO, 0.55))
+        .flat()
+        .slab(&pad(0.95, -0.08, 0.08), mix(MITT, LACE, 0.6))
+        .flat()
+        .slab(&pad(0.9, 0.0, -0.01), MITT)
+        .flat()
+        .oval((0.0, 0.0), 1.3, 1.26, MITT_LO)
+        .flat()
+        // the cuff, and where the thumb is parted from the pad
+        .bar(-0.82, -2.3, 0.82, -1.95, MITT_LO)
+        .flat()
+        .taper(&[(-0.95, 1.62), (-0.98, 0.95)], 0.12 * k, 0.05 * k, MITT_LO)
         .flat();
+    // the seam round its pocket
+    for i in 0..18 {
+        let an = 2.62 + 0.3 * f64::from(i);
+        t.taper(&arc(1.56, an, an + 0.15, 1), 0.05 * k, 0.05 * k, LACE).flat();
     }
-    t.oval((0.0, -0.15), 1.42, 1.38, HIDE);
-    t.oval((0.0, -0.05), 1.18, 1.12, HIDE_LO).flat();
-    // its heel, stitched
-    t.taper(
-        &[(-0.9, -1.38), (0.0, -1.66), (0.9, -1.38)],
-        0.24 * k,
-        0.24 * k,
-        HIDE_HI,
-    );
     fx.tool(t);
-    if shut > 0.0 {
-        let mut t = Tool::new(Place::facing(up(at, MID + 0.1), 0.0).scaled(k, k));
-        for (an, far) in fingers {
-            let tip = polar((0.0, 0.0), an, lerp(far, 0.98, shut));
-            t.rod(polar((0.0, 0.0), an, far), tip, 0.33 * k, HIDE);
-        }
-        t.rod((-1.86, 0.85), along((-1.86, 0.85), (-0.98, 0.22), shut), 0.30 * k, HIDE);
-        fx.tool(t);
-    }
 }
 
 /// Home plate under its feet, and the arc its bat scraped into the paper.
