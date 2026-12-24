@@ -3,10 +3,11 @@
 //! fat black tyre on its bow. A striped rope runs from its stern out of the picture, and every attack asks the same thing:
 //! what is on the other end?
 //!
-//! - Ordinary, Tug life (straight, pierce): it chugs over, BOMPs the enemy with its tyre and shoves it along. Then the
-//!   rope is out, TWANG, and it hauls. What comes changes: something stronger, which has it home stern first (the smoke
-//!   stays hanging there, and then goes after it); somebody's washing line, whose polka-dot drawers land on the enemy's
-//!   head; the piece of the quay it never was untied from.
+//! - Ordinary, Tug life (straight, pierce): it chugs over and BOMPs the enemy with its tyre. It stops; what it has in tow
+//!   does not, and comes down on the enemy. That changes: somebody's washing line, whose polka-dot drawers the enemy then
+//!   wears, until they SNAP on to the tug's own head; a shark that has bitten on, a fin behind the tug all the way, which
+//!   chews on the enemy till all its teeth fall out; the piece of the quay it never was untied from, with a gull asleep on
+//!   it.
 //! - LV2, OH BUOY (big ring): a jolly buoy with a bell slides in on the rope. The tug bumps it over, its hat flies off, and
 //!   it is a sea mine. A hot potato: every touch lights a quarter of its lamp, tug, enemy, tug, enemy, BOOM. The hat comes
 //!   down on the enemy, and now it is the buoy: ding, ding.
@@ -410,7 +411,7 @@ fn toot(fx: &mut Fx, at: P, age: f64, k: f64) {
 /// The four strokes of its engine on the way over: how far it is on each half beat.
 const CHUGS: [f64; 5] = [0.0, 0.1, 0.27, 0.54, 1.0];
 /// When the rope is out, beats after the one.
-const OUT: f64 = 1.5;
+const OUT: f64 = 1.0;
 
 /// How far it is on its way, `b` beats from the one.
 fn chugs(b: f64) -> f64 {
@@ -457,13 +458,17 @@ impl Voyage {
         });
         let (to, by) = match behind {
             Some(b) => (along(b.at, c, 2.0 / dist(b.at, c).max(2.0)), 0.5 * b.slot as f64),
-            None => (
+            None => {
+                // (a short way: something is to come down on it)
+                let far = 1.2;
                 (
-                    (c.0 + 2.6 * d * cos(tilt)).clamp(1.4, s.page.0 - 1.4),
-                    (c.1 - 2.6 * sin(tilt)).clamp(1.4, s.page.1 - 1.4),
-                ),
-                1.0,
-            ),
+                    (
+                        (c.0 + far * d * cos(tilt)).clamp(1.4, s.page.0 - 1.4),
+                        (c.1 - far * sin(tilt)).clamp(1.4, s.page.1 - 1.4),
+                    ),
+                    1.0,
+                )
+            }
         };
         Some(Voyage {
             d,
@@ -530,43 +535,56 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
 
     // ---- TWANG: the rope is out, and it leans into it
     let end = away(s, tug.cleat());
+    let which = tow(s);
     let tight = eo(s.on(OUT - 0.3, OUT));
-    let strains = s.on(OUT, OUT + 0.1) * (1.0 - s.on(2.45, 2.5));
+    let strains = s.on(OUT, OUT + 0.1) * (1.0 - s.on(1.45, 1.5));
     let mut ahead = if s.b < -2.0 { -0.4 } else { 1.0 };
-    let mut hauled = 0.0;
     if s.b > OUT {
         tug.lid = 0.7;
         tug.tilt += 0.2 * strains;
         tug.at.0 += 0.08 * strains * sin(70.0 * s.t);
     }
-    let which = tag(s);
-    if which == 0 {
-        // whatever it is, it is stronger: home it goes, stern first
-        let goes = ei(s.on(2.0, 2.45));
-        tug.at = along(tug.at, s.me, goes);
-        tug.tilt += 0.5 * bump(goes) + 0.24 * ring(s.since(2.45), 3.0, 0.5) * if s.b > 2.45 { 1.0 } else { 0.0 };
-        if s.b > 1.75 {
-            tug.look = (-1.0, 0.1);
+    match which {
+        Tow::Shark if s.b > 0.0 => {
+            // so that is what was behind it: it gets out of the way, and dares not stir
+            tug.look = (0.4, 1.0);
             tug.lid = 0.0;
-        }
-        if s.b > 2.0 {
-            ahead = -1.0;
-        }
-    } else if s.b > OUT {
-        // two hauls, and here it comes
-        hauled = 0.5 * pop(s.on(1.75, 1.95)) + 0.5 * pop(s.on(2.2, 2.4));
-        let pulls = bump(s.on(1.7, 2.0)) + bump(s.on(2.15, 2.45));
-        tug.at.0 += 0.5 * d * pulls;
-        tug.tilt += 0.16 * pulls;
-        if s.b > 2.4 {
-            tug.look = (0.5, 1.0);
-            tug.lid = 0.1;
-        }
-        let back = eio(s.on(3.05, 3.8));
-        tug.at = along(tug.at, s.me, back);
-        if back > 0.0 {
+            let scared = s.on(0.4, 0.5) * (1.0 - s.on(2.7, 2.9));
+            tug.at.0 += 0.06 * scared * sin(85.0 * s.t);
+            tug.at.0 -= 1.1 * d * eo(s.on(0.45, 0.9));
+            let back = eio(s.on(2.9, 3.8));
+            tug.at = along(tug.at, s.me, back);
             ahead = -0.8;
         }
+        Tow::Washing if s.b > OUT => {
+            // it wants its washing back, and backs away with it, till it gets it: in the face
+            let pulls = eio(s.on(OUT, SNAPS - 0.1)) * (1.0 - ei(s.on(SNAPS - 0.05, SNAPS + 0.2)));
+            tug.at.0 -= 1.1 * d * pulls;
+            tug.tilt -= 0.16 * pulls;
+            tug.at.0 += 0.05 * pulls * sin(80.0 * s.t);
+            ahead = -1.0;
+            let hit = s.since(SNAPS + 0.18);
+            if hit > 0.0 {
+                tug.tilt += 0.45 * ring(hit, 2.5, 0.5);
+                tug.at.0 -= 0.9 * d * bump(seg(hit, 0.0, 0.35));
+            }
+            let back = eio(s.on(2.7, 3.8));
+            tug.at = along(tug.at, s.me, back);
+            // (blind, it wobbles all the way)
+            tug.tilt += 0.16 * sin(9.0 * s.t) * bump(back);
+        }
+        Tow::Quay if s.b > OUT => {
+            // it looks up at what has flown over it
+            tug.look = (0.5, 1.0);
+            tug.lid = 0.1;
+            let pulls = bump(s.on(1.95, 2.2)) + bump(s.on(2.45, 2.75));
+            tug.at.0 -= 0.6 * d * pulls;
+            tug.tilt -= 0.14 * pulls;
+            let back = eio(s.on(3.0, 3.8));
+            tug.at = along(tug.at, s.me, back);
+            ahead = -0.8;
+        }
+        _ => {}
     }
 
     tug.lost = s.shots.iter().any(|q| q.from_hit && q.gone >= 0.0);
@@ -575,10 +593,28 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
     let slack = 0.75 * (1.0 - tight) * (1.0 - 0.8 * s.on(-3.0, -2.4) * (1.0 - s.on(-2.0, -1.6)));
     let out = s.since(OUT);
     let hum = if out > 0.0 { 0.26 * fade(out, 0.45) } else { 0.0 };
-    let pier = Quay::of(s, &tug, end, hauled, c).filter(|_| which == 2);
+    // the struck ball: along on the tyre, a little farther by itself, and home
+    let mut head = v.shoved(s.b.max(0.0));
+    let on = angle(c, v.to);
+    head = off(head, on, 0.45 * eo(s.on(OUT, 1.3)), 0.0);
+    let comes_home = s.on(2.0, 2.6);
+    head = along(head, c, eio(comes_home));
+    let gnawed = if which == Tow::Shark { gnaws(s) } else { 0.0 };
+    head.0 += 0.3 * gnawed;
+    let pier = Quay::of(s, &v, &tug, head).filter(|_| which == Tow::Quay);
+    let bites = Shark::of(s, &v, &tug, head).filter(|_| which == Tow::Shark);
     let line = match &pier {
-        Some(q) => hangs(tug.cleat(), q.knot(), 0.1 + 1.3 * s.on(2.3, 2.7), hum, s.t),
-        None => hangs(tug.cleat(), end, slack, hum, s.t),
+        Some(q) => hangs(
+            tug.cleat(),
+            q.knot(),
+            0.1 + 0.9 * bump(s.on(0.0, 0.5)) + 0.5 * s.on(0.3, 0.5),
+            hum,
+            s.t,
+        ),
+        None => match &bites {
+            Some(q) => hangs(tug.cleat(), q.tail(), 0.2 + 0.6 * s.on(0.3, 0.5), 0.0, s.t),
+            None => hangs(tug.cleat(), end, slack, hum, s.t),
+        },
     };
     if tug.k > 0.3 {
         rope(fx, LOW - 0.3, &line, 0.17 * tug.k);
@@ -634,40 +670,32 @@ fn tug_life(fx: &mut Fx, s: &Strike) {
         }
         let (p, tilt) = v.sails(s, b);
         let from = Tug { tilt, ..Tug::new(p, d) }.point(bell);
-        let mut p = (from.0 - 0.1 * d, from.1 - 0.5 - 0.35 * eo(seg(u, 0.0, 1.0)));
+        let p = (from.0 - 0.1 * d, from.1 - 0.5 - 0.35 * eo(seg(u, 0.0, 1.0)));
         let mut k = 0.5 + 0.09 * f64::from(i);
-        let fetched = ei(s.on(2.45 + 0.13 * f64::from(4 - i), 2.75 + 0.13 * f64::from(4 - i)));
-        if which == 0 {
-            p = along(p, (s.me.0 - 0.5 * d, s.me.1 - 2.6), fetched);
-            k *= 1.0 - fetched;
-        } else {
-            k *= 1.0 - ei(s.on(1.4 + 0.2 * f64::from(i), 2.0 + 0.2 * f64::from(i)));
-        }
+        k *= 1.0 - ei(s.on(1.4 + 0.2 * f64::from(i), 2.0 + 0.2 * f64::from(i)));
         cloud(fx, p, k * pop(seg(u, 0.0, 0.14)), 0.3, s.seed + u64::from(i));
     }
 
-    // ---- the struck ball: along on the tyre, a little farther by itself, and home
-    let mut head = v.shoved(s.b.max(0.0));
-    let slid = eo(s.on(OUT, 1.8));
-    let on = angle(c, v.to);
-    head = off(head, on, 0.45 * slid, 0.0);
-    head = along(head, c, eio(s.on(1.85, 2.45)));
-    let mut knock = 0.0;
-    match which {
-        1 => knock = laundry(fx, s, &tug, &line, hauled, head, rest),
-        2 => {
-            if let Some(q) = &pier {
-                knock = q.draw(fx, s, head);
-            }
-        }
-        _ => {}
-    }
+    // ---- what it has in tow, and the struck ball under that
+    let knock = match which {
+        Tow::Washing => laundry(fx, s, &tug, &line, head),
+        Tow::Quay => pier.as_ref().map_or(0.0, |q| q.draw(fx, s, head)),
+        Tow::Shark => bites.as_ref().map_or(0.0, |q| q.draw(fx, s, head)),
+    };
     if let Some(b) = struck.filter(|_| s.b >= 0.0) {
+        // (blind, it staggers)
+        let blind = if which == Tow::Washing {
+            s.on(LANDS, LANDS + 0.2) * (1.0 - s.on(SNAPS, SNAPS + 0.1))
+        } else {
+            0.0
+        };
         fx.pose(
             b.ball,
             Pose {
-                off: (head.0 - c.0, head.1 - c.1),
-                roll: 50.0 * d * (s.on(0.0, v.by) - eio(s.on(1.85, 2.45))),
+                off: (head.0 - c.0 + 0.16 * blind * sin(TAU * s.b), head.1 - c.1),
+                roll: 50.0 * d * (s.on(0.0, v.by) - eio(comes_home))
+                    + 14.0 * blind * sin(TAU * s.b + 1.0)
+                    + 13.0 * gnawed,
                 squash: -0.16 * (1.0 - s.on(0.0, OUT)) - knock,
                 way: if knock > 0.01 { PI / 2.0 } else { on },
                 ..Pose::REST
@@ -694,42 +722,86 @@ fn tyre(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
     fx.tool(t);
 }
 
-/// What the rope's other end is this time: something stronger, somebody's washing line, or the quay itself.
-fn tag(s: &Strike) -> u64 {
-    s.seed % 3
+/// What it has in tow this time: somebody's washing, something that has bitten on, or the quay itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Tow {
+    Washing,
+    Shark,
+    Quay,
 }
 
-/// When what it hauled in lands on the struck ball, beats after the one.
-const LANDS: f64 = 2.9;
+fn tow(s: &Strike) -> Tow {
+    match s.nth % 3 {
+        0 => Tow::Washing,
+        1 => Tow::Shark,
+        _ => Tow::Quay,
+    }
+}
 
-/// A pair of drawers with polka dots, its waistband at the tool's own `(0, 0)` and its legs up, `flap` how they swing.
-fn drawers(at: P3, roll: f64, k: f64, flap: f64) -> Tool {
+/// The tug stops dead on the one, and what it has in tow does not: when that is on the struck ball, beats after the one.
+const LANDS: f64 = 0.5;
+/// When the washing has had enough of being pulled at, and lets go.
+const SNAPS: f64 = 2.0;
+
+/// A pair of drawers with polka dots, its waistband at the tool's own `(0, 0)` and its legs up, `flap` how they swing; `pull` how far
+/// the one end of its waistband is pulled out, to the side it is signed for.
+fn drawers(at: P3, roll: f64, k: f64, flap: f64, pull: f64) -> Tool {
     let mut t = Tool::new(Place::facing(at, roll));
     let q = |x: f64, y: f64| ((x + flap * y * 0.35) * k, y * k);
+    let cloth = hex(0xfdfdff);
     t.slab(
         &[
-            q(-1.0, 0.0),
-            q(1.0, 0.0),
-            q(1.42, 1.75),
-            q(0.42, 1.95),
-            q(0.0, 1.0),
-            q(-0.42, 1.95),
-            q(-1.42, 1.75),
+            q(-1.04, 0.0),
+            q(1.04, 0.0),
+            q(1.36, 0.85),
+            q(1.62, 1.95),
+            q(0.34, 2.12),
+            q(0.0, 1.22),
+            q(-0.34, 2.12),
+            q(-1.62, 1.95),
+            q(-1.36, 0.85),
         ],
-        hex(0xfdfdff),
-    );
+        cloth,
+    )
+    .flat();
     for (x, y) in [
-        (-0.62, 0.62),
-        (0.0, 0.62),
-        (0.64, 0.66),
-        (-0.92, 1.24),
-        (0.94, 1.28),
-        (-0.5, 1.3),
-        (0.52, 1.36),
+        (-0.70, 0.62),
+        (0.02, 0.72),
+        (0.74, 0.62),
+        (-1.08, 1.22),
+        (-0.48, 1.24),
+        (0.52, 1.24),
+        (1.10, 1.22),
     ] {
-        t.dot(q(x, y), 0.17 * k, RED).flat();
+        t.dot(q(x, y), 0.2 * k, RED).flat();
     }
-    t.slab(&[q(-1.06, -0.16), q(1.06, -0.16), q(1.04, 0.2), q(-1.04, 0.2)], RED);
+    // its hems, and its elastic
+    for x in [-1.0, 1.0] {
+        t.slab(
+            &[
+                q(1.55 * x, 1.70),
+                q(0.26 * x, 1.86),
+                q(0.34 * x, 2.14),
+                q(1.64 * x, 1.98),
+            ],
+            RED,
+        )
+        .flat();
+    }
+    let (left, right) = (-1.12 + pull.min(0.0), 1.12 + pull.max(0.0));
+    t.slab(
+        &[
+            q(left, -0.06),
+            q(-1.1, -0.24),
+            q(1.1, -0.24),
+            q(right, -0.06),
+            q(right, 0.10),
+            q(1.1, 0.24),
+            q(-1.1, 0.24),
+            q(left, 0.10),
+        ],
+        RED,
+    );
     t
 }
 
@@ -787,57 +859,330 @@ fn hung(fx: &mut Fx, at: P3, which: usize, sway: f64, k: f64) {
     fx.tool(t);
 }
 
-/// The washing line, hauled in: the drawers on it come down on the head of the ball at `head`, the rest of it hangs from
-/// there across the tug. How hard they press the ball.
-fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], hauled: f64, head: P, last: P) -> f64 {
+/// The washing line it has got its rope mixed up with: on the way over the washing flaps behind it, and as it stops the drawers
+/// do not: they come down on the head of the ball at `head`, the rest of it hangs from there across the tug. How hard they press
+/// the ball.
+fn laundry(fx: &mut Fx, s: &Strike, tug: &Tug, line: &[P], head: P) -> f64 {
     let d = s.dir();
-    if s.b < OUT {
-        return 0.0;
-    }
     let long = dist(line[0], line[line.len() - 1]).max(1.0);
-    let u = s.on(2.42, LANDS);
-    // on their way in, behind the tug
-    for (i, back) in [(0, 2.6), (1, 5.2)] {
-        let l = 15.5 - 13.0 * hauled + back;
-        if l < long && u <= 0.0 && tug.k > 0.3 {
-            let (p, _) = along_path(line, l / long);
-            let sway = 0.16 * sin(9.0 * s.t + 2.0 * i as f64) + 0.5 * d * bump(s.on(1.75, 2.1));
-            hung(fx, up((p.0, p.1 + 0.12), LOW + 0.1), i, sway, 1.0);
+    let u = s.on(0.0, LANDS);
+    let big = 1.22;
+    // on the way: drawers, sock, shirt, towel, and all of it flaps the more the faster it goes
+    let runs = s.on(-4.0, -3.7) * (1.0 - s.on(0.0, 0.12));
+    let stroke = bump((2.0 * (s.b + 2.0)).clamp(0.0, 4.0).fract());
+    let blown = d * (0.25 + 0.55 * stroke);
+    if u <= 0.0 && runs > 0.0 {
+        for (i, l) in [(2usize, 6.7), (1, 5.2), (0, 3.6)] {
+            if l < long {
+                let (p, _) = along_path(line, l / long);
+                let sway = blown + 0.16 * sin(9.0 * s.t + 2.0 * i as f64);
+                hung(fx, up((p.0, p.1 + 0.1), LOW + 0.1), i, sway, runs);
+            }
         }
     }
-    let goes = ei(s.on(3.55, 3.95));
+    let hangs_at = along_path(line, (1.9 / long).min(1.0)).0;
+    if u <= 0.0 {
+        let mut t = drawers(
+            up((hangs_at.0, hangs_at.1 + 0.1), LOW + 0.2),
+            PI + blown,
+            big,
+            0.35 * sin(11.0 * s.t),
+            0.0,
+        );
+        t.shrink(runs);
+        fx.tool(t);
+        return 0.0;
+    }
     let lands = s.since(LANDS);
-    if u > 0.0 && goes < 1.0 {
-        let from = (last.0 - 3.2 * d, last.1 + 0.6);
-        let on = (head.0, head.1 - 0.12);
-        let p = along(from, on, u);
-        let p = (p.0, p.1 - 4.6 * bump(u) * (1.0 - 0.2 * u));
-        let flap = if u < 1.0 {
-            0.9 * sin(20.0 * s.t)
-        } else {
-            0.7 * ring(lands, 3.0, 0.7) + 0.12 * sin(5.0 * s.t)
-        };
-        let roll = d * (1.0 - u) * 5.5 + 0.1 * d;
-        // the line they hang on, over the tug's funnel, with a sock and a shirt
-        let tied = (p.0 - 0.9 * d, p.1 - 0.1);
-        let far = tug.mouth(0.1);
-        let sag = 0.5 + 0.9 * ring(s.since(LANDS).max(0.0), 2.0, 0.5).max(0.0);
+    // and away again: they give, and give, and let go
+    let given = eio(s.on(OUT, SNAPS)) * (1.0 - s.on(SNAPS, SNAPS + 0.04));
+    let back = ei(s.on(SNAPS, SNAPS + 0.18));
+    let gone = ei(s.on(3.55, 3.95));
+    if gone >= 1.0 {
+        return 0.0;
+    }
+    // worn as one wears them, up to the middle; and over the head, on the other one
+    let on = (head.0, head.1 + 0.10);
+    let blind = tug.point((0.0, 0.42));
+    let (p, roll) = if back > 0.0 {
+        (along(on, blind, back), PI - d * PI * back)
+    } else {
+        let p = along(hangs_at, on, u);
+        (
+            (p.0, p.1 - 4.2 * bump(u) * (1.0 - 0.2 * u)),
+            PI + d * (1.0 - u) * TAU - 0.12 * d * given,
+        )
+    };
+    let flap = if u < 1.0 {
+        0.9 * sin(20.0 * s.t)
+    } else {
+        0.7 * ring(lands, 3.0, 0.7)
+            + 0.12 * sin(5.0 * s.t)
+            + 0.9 * ring(s.since(SNAPS + 0.18).max(0.0), 3.0, 0.5) * back
+    };
+    // the line they hang on, over the tug's funnel, with a sock and a shirt
+    let far = tug.mouth(0.1);
+    let sag = 0.5 + 0.9 * ring(lands.max(0.0), 2.0, 0.5).max(0.0) - 0.4 * given;
+    let h = MID + 1.3 + 1.6 * bump(u);
+    let left = 1.0 - gone;
+    let pull = 1.5 * given;
+    if back < 1.0 {
+        let tied = (p.0 - (1.05 + pull) * d * big, p.1 - 0.25 * given);
         let down = hangs(far, tied, sag, 0.0, s.t);
-        let h = MID + 1.3 + 1.6 * bump(u);
-        let left = 1.0 - goes;
         rope(fx, h, &down, 0.12 * left);
-        for (i, v) in [(1, 0.42), (0, 0.74)] {
+        for (i, v) in [(1, 0.40), (0, 0.74)] {
             let (q, _) = along_path(&down, v);
             let sway = 0.2 * sin(8.0 * s.t + 2.0 * i as f64)
                 + 0.7 * d * (1.0 - u)
                 + 0.5 * ring(lands.max(0.0), 3.0, 0.5) * if lands > 0.0 { 1.0 } else { 0.0 };
-            hung(fx, up(q, h + 0.1), i, sway, 0.9 * left * pop(s.on(2.42, 2.6)));
+            hung(fx, up(q, h + 0.1), i, sway, 0.95 * pop(s.on(0.0, 0.25)) * (1.0 - back));
         }
-        let mut t = drawers(up(p, MID + 0.7 + 2.0 * bump(u)), roll, 1.0, flap);
-        t.shrink(1.0 - goes);
-        fx.tool(t);
     }
-    if lands >= 0.0 { 0.16 * fade(lands, 0.25) } else { 0.0 }
+    let mut t = drawers(
+        up(p, MID + 0.9 + 2.0 * bump(u) + 1.4 * bump(back)),
+        roll,
+        big * (1.0 - 0.10 * back),
+        flap,
+        d * pull,
+    );
+    t.shrink(left);
+    fx.tool(t);
+    if back >= 1.0 {
+        fx.star(up(blind, MID + 0.8), 1.5, WHITE, s.since(SNAPS + 0.18), s.seed + 14);
+    }
+    if lands >= 0.0 { 0.2 * fade(lands, 0.25) } else { 0.0 }
+}
+
+/// When the shark's teeth come down on the glass, in beats after the one; the last time they come out.
+const BITES: [f64; 4] = [LANDS, 1.0, 1.5, 2.0];
+
+/// How far the shark has the struck ball to one side as it shakes it, like a dog a slipper.
+fn gnaws(s: &Strike) -> f64 {
+    s.on(0.6, 0.7) * (1.0 - s.on(1.85, 1.97)) * sin(TAU * 2.0 * (s.b - 0.6))
+}
+
+/// The shark that has bitten on, the rope round its tail: a fin on the page behind the tug, all the way; then the tug stops,
+/// and it does not. It has the struck ball in its mouth, chews, and the glass is harder: all its teeth fall out.
+struct Shark {
+    /// Where its mouth is, how high, how it is turned, how big, which way it swims.
+    at: P,
+    lift: f64,
+    roll: f64,
+    k: f64,
+    d: f64,
+    /// How far its mouth is open, and how much of it has come up out of the page.
+    gape: f64,
+    up: bool,
+}
+
+impl Shark {
+    fn of(s: &Strike, v: &Voyage, tug: &Tug, head: P) -> Option<Shark> {
+        let d = v.d;
+        let u = s.on(0.0, LANDS);
+        let climbs = v.tilt.0 * s.on(-2.5, -1.0);
+        let lag = 0.7 * bump((2.0 * (s.b + 2.0)).clamp(0.0, 4.0).fract());
+        let mid = if s.b < 0.0 { tug.at } else { v.sails(s, 0.0).0 };
+        let far = 5.2 + lag;
+        let from = (mid.0 - far * d * cos(climbs), mid.1 + far * sin(climbs) + 0.9);
+        // away again, backwards, and off with nothing but its fin to be seen
+        let lets_go = eio(s.on(2.25, 2.8));
+        let home = (head.0 - 6.4 * d - 5.0 * d * ei(s.on(2.8, 3.8)), head.1 + 0.9);
+        let at = along(from, head, if u < 1.0 { 0.3 * u + 0.7 * ei(u) } else { 1.0 });
+        let at = along(at, home, lets_go);
+        let chews: f64 = BITES.iter().map(|b| bump(s.on(b - 0.2, *b))).sum();
+        Some(Shark {
+            at: (at.0, at.1 - 2.6 * bump(u) - 2.2 * bump(lets_go)),
+            lift: 1.5 * bump(u) + bump(lets_go),
+            roll: d * (0.9 * bump(u) - 0.55 * ei(u) + 0.5 * lets_go) + 0.12 * gnaws(s),
+            k: 1.0,
+            d,
+            gape: if u < 1.0 {
+                0.75 * eo(s.on(0.05, 0.3)) * (1.0 - ei(s.on(0.4, LANDS)))
+            } else {
+                0.3 * chews + 0.3 * s.on(BITES[3], BITES[3] + 0.1)
+            },
+            up: s.b > 0.02 && lets_go < 0.97,
+        })
+    }
+
+    fn place(&self, h: f64) -> Place {
+        Place::facing(up(self.at, h + self.lift), self.roll).scaled(self.d * self.k, self.k)
+    }
+
+    /// Where the rope is tied to it.
+    fn tail(&self) -> P {
+        if self.up {
+            self.place(MID).point((-4.4, 0.98))
+        } else {
+            (self.at.0 - 0.5 * self.d, self.at.1)
+        }
+    }
+
+    /// It, and how hard it bites the ball, whose middle is at `head`.
+    fn draw(&self, fx: &mut Fx, s: &Strike, head: P) -> f64 {
+        let (skin, dark, pale) = (hex(0x8aa8cc), hex(0x5d7a9e), hex(0xf4f8fc));
+        if !self.up {
+            // its fin, and the page's water on both sides of it
+            let k = pop(s.on(-3.9, -3.5)) * (1.0 - ei(s.on(3.5, 3.85)));
+            if k > 0.05 {
+                let mut t = Tool::new(Place::facing(up(self.at, LOW), 0.0).scaled(self.d * k, k));
+                t.slab(&[(0.95, 0.0), (-0.45, 1.75), (-0.3, 0.8), (-0.6, 0.0)], skin);
+                t.taper(&[(0.5, 0.28), (-0.2, 1.2)], 0.05 * k, 0.09 * k, pale).flat();
+                for i in 0..5 {
+                    let x = 1.0 - 0.55 * f64::from(i);
+                    let wave = 0.06 * sin(9.0 * s.t + 1.7 * f64::from(i));
+                    t.dot((x, -0.08 + wave), (0.24 - 0.02 * f64::from(i)) * k, FOAM);
+                }
+                t.shrink(k);
+                fx.tool(t);
+            }
+        } else {
+            let sore = s.b >= BITES[3];
+            // its throat, behind the ball, and close behind its jaws once it has let go of that
+            let deep = if s.b < 2.25 { LOW + 0.2 } else { MID + 0.8 };
+            let mut t = Tool::new(self.place(deep));
+            t.slab(
+                &[
+                    (-1.3, -0.2),
+                    (-0.7, 1.1),
+                    (0.4, 1.3),
+                    (0.8, 0.4),
+                    (0.7, -0.6),
+                    (0.2, -1.2),
+                    (-0.7, -1.0),
+                ],
+                hex(0xa8384e),
+            );
+            fx.tool(t);
+            // the lower jaw hangs on a hinge
+            let hinge = (-1.2, -0.25);
+            let low = |x: f64, y: f64| {
+                let (x, y) = (x - hinge.0, y - hinge.1);
+                let (c, n) = (cos(self.gape), -sin(self.gape));
+                (x * c - y * n + hinge.0, x * n + y * c + hinge.1)
+            };
+            let tooth = |a: f64| {
+                [
+                    polar((0.0, 0.0), a - 0.17, 1.1),
+                    polar((0.0, 0.0), a, 0.62),
+                    polar((0.0, 0.0), a + 0.17, 1.1),
+                ]
+            };
+            let mut t = Tool::new(self.place(MID + 0.9));
+            if !sore {
+                for a in [-2.2, -1.75, -1.3, -0.88] {
+                    let pts = tooth(a).map(|p| low(p.0, p.1));
+                    t.slab(&pts, WHITE);
+                }
+                for a in [2.5, 2.05, 1.6, 1.15, 0.72] {
+                    t.slab(&tooth(a), WHITE);
+                }
+            }
+            let jaw = [
+                (-1.4, -0.1),
+                (-0.98, -0.5),
+                (-0.72, -0.8),
+                (-0.3, -1.05),
+                (0.2, -1.1),
+                (0.72, -0.98),
+                (0.92, -1.12),
+                (0.7, -1.5),
+                (0.0, -1.72),
+                (-0.9, -1.6),
+                (-1.8, -1.0),
+            ]
+            .map(|p| low(p.0, p.1));
+            t.slab(&jaw, pale);
+            t.slab(
+                &[
+                    (1.32, 0.76),
+                    (1.22, 1.38),
+                    (0.4, 2.05),
+                    (-0.9, 2.36),
+                    (-1.7, 2.3),
+                    (-2.75, 3.45),
+                    (-2.95, 2.05),
+                    (-4.4, 1.35),
+                    (-5.6, 2.55),
+                    (-5.15, 1.0),
+                    (-5.6, -0.4),
+                    (-4.4, 0.6),
+                    (-3.0, -0.4),
+                    (-2.0, -1.0),
+                    (-1.35, -0.8),
+                    (-1.12, -0.2),
+                    (-1.03, 0.28),
+                    (-0.75, 0.78),
+                    (-0.26, 1.07),
+                    (0.3, 1.07),
+                    (0.82, 0.86),
+                ],
+                skin,
+            );
+            t.slab(
+                &[
+                    (-1.25, -0.3),
+                    (-1.42, -0.68),
+                    (-2.0, -0.88),
+                    (-3.0, -0.28),
+                    (-4.3, 0.66),
+                    (-3.0, 0.34),
+                    (-1.9, 0.06),
+                ],
+                pale,
+            )
+            .flat();
+            t.slab(&[(-2.0, 0.2), (-2.7, -1.45), (-3.15, -1.4), (-2.85, 0.2)], dark);
+            for x in [-1.62, -1.92, -2.22] {
+                t.taper(&[(x, 1.45), (x - 0.16, 0.62)], 0.05, 0.05, dark).flat();
+            }
+            // its eye: it means it; and then it does not know what has happened to it
+            let e = (-0.92, 1.3);
+            let wide = if sore { 0.4 } else { 0.3 };
+            t.dot(e, wide + 0.07, INK).flat();
+            t.dot(e, wide, WHITE).flat();
+            t.dot((e.0 + 0.08, e.1 - 0.04), if sore { 0.12 } else { 0.16 }, INK)
+                .flat();
+            if !sore {
+                t.slab(&[(-1.42, 1.8), (-0.4, 1.74), (-0.4, 1.34), (-1.42, 1.64)], skin)
+                    .flat();
+                t.taper(&[(-1.4, 1.62), (-0.4, 1.32)], 0.07, 0.07, INK).flat();
+            }
+            fx.tool(t);
+        }
+        // CRACK: there they lie
+        let out = s.since(BITES[3]);
+        let left = 1.0 - ei(s.on(3.3, 3.6));
+        if out > 0.0 && left > 0.05 {
+            for i in 0..9u64 {
+                let r = |n: u64| rnd(s.seed + 40 + n, i);
+                let u = s.on(BITES[3], BITES[3] + 0.45 + 0.35 * r(0));
+                let to = (head.0 + 5.2 * (r(1) - 0.5), head.1 + 1.5 + 1.1 * r(2));
+                let from = polar(head, TAU * i as f64 / 9.0, 0.9);
+                let p = along(from, to, u);
+                let mut t = Tool::new(
+                    Place::facing(
+                        up((p.0, p.1 - 1.9 * bump(u)), MID + 1.2),
+                        9.0 * (r(3) - 0.5) * (1.0 + u),
+                    )
+                    .scaled(left, left),
+                );
+                t.slab(&[(-0.24, 0.26), (0.24, 0.26), (0.0, -0.36)], WHITE);
+                fx.tool(t);
+            }
+            fx.star(up(head, MID + 1.6), 1.2, WHITE, out, s.seed + 15);
+        }
+        let since = s.since(LANDS);
+        if since < 0.0 {
+            return 0.0;
+        }
+        fx.star(up(head, MID + 1.6), 1.1, GOLD, since, s.seed + 16);
+        (BITES.iter())
+            .map(|b| s.since(*b))
+            .filter(|t| *t >= 0.0)
+            .map(|t| 0.24 * fade(t, 0.16))
+            .sum()
+    }
 }
 
 /// The piece of the quay it was tied to all along: planks on broken piles, the bollard with the rope's eye round it, and a
@@ -853,33 +1198,46 @@ struct Quay {
 }
 
 impl Quay {
-    /// Where it is: hauled in on the rope from `end` to `tug`, over the tug, and down on the head of the ball at home in `c`.
-    fn of(s: &Strike, tug: &Tug, end: P, hauled: f64, c: P) -> Option<Quay> {
-        if s.b < 1.75 || hauled < 0.02 {
-            return None;
-        }
-        let d = s.dir();
-        let u = s.on(2.2, LANDS);
+    /// Where it is: dragged along behind the tug on `v`, a jerk behind every stroke of it; then the tug stops, and it goes on, over
+    /// the tug and down on the head of the ball at `head`.
+    fn of(s: &Strike, v: &Voyage, tug: &Tug, head: P) -> Option<Quay> {
+        let d = v.d;
+        let u = s.on(0.0, LANDS);
         let lands = s.since(LANDS);
-        let slips = eo(s.on(3.3, 3.7));
-        let from = along(end, tug.cleat(), 0.72 * hauled.min(1.0));
-        let p = along(from, (c.0, c.1 - 1.55), eio(u));
-        let flies = eio(s.on(3.2, 3.75));
+        let slips = eo(s.on(2.75, 3.2));
+        let climbs = v.tilt.0 * s.on(-2.5, -1.0);
+        let lag = 0.9 * bump((2.0 * (s.b + 2.0)).clamp(0.0, 4.0).fract()) - 0.4 * s.on(-4.0, -3.6);
+        let (far, sinks) = (5.4 + lag, 0.55);
+        let mid = if s.b < 0.0 { tug.at } else { v.sails(s, 0.0).0 };
+        let from = (mid.0 - far * d * cos(climbs), mid.1 + far * sin(climbs) + sinks);
+        let p = along(
+            from,
+            (head.0, head.1 - 1.32),
+            if u < 1.0 { 0.35 * u + 0.65 * ei(u) } else { 1.0 },
+        );
+        let flies = eio(s.on(2.2, 2.9));
         Some(Quay {
             at: (
                 p.0 - 2.4 * d * slips,
-                p.1 - 4.4 * bump(u) + 2.6 * slips - 0.8 * bump(slips),
+                p.1 - 3.6 * bump(u) + 2.6 * slips - 0.8 * bump(slips),
             ),
             lift: 2.0 * bump(u),
-            roll: -d * 0.9 * bump(u) - d * 0.55 * slips + if lands > 0.0 { 0.1 * ring(lands, 4.0, 0.35) } else { 0.0 },
-            k: 1.0 - ei(s.on(3.7, 3.98)),
+            roll: d * 1.1 * bump(u) - d * 0.55 * slips - 0.10 * d * lag
+                + if lands > 0.0 { 0.1 * ring(lands, 4.0, 0.35) } else { 0.0 },
+            k: 0.9 * pop(s.on(-4.05, -3.7)) * (1.0 - ei(s.on(3.4, 3.8))),
             gull: (-1.5 * d * flies + 5.0 * d * flies * flies, 7.5 * flies),
             wakes: s.on(LANDS, LANDS + 0.06),
         })
     }
 
     fn place(&self) -> Place {
-        Place::facing(up(self.at, MID + 0.9 + self.lift), self.roll).scaled(self.k, self.k)
+        // (on the page behind the tug, over everything as it flies)
+        let h = if self.wakes > 0.0 || self.lift > 0.02 {
+            MID + 0.9
+        } else {
+            LOW
+        };
+        Place::facing(up(self.at, h + self.lift), self.roll).scaled(self.k, self.k)
     }
 
     /// Where the rope's eye is.
