@@ -462,8 +462,8 @@ fn the_page_row_holds_the_page_and_its_sliders() {
     assert_eq!(page.accesskit_node().role(), Role::Image);
     let shown = page.rect();
     assert!(
-        shown.left() < rect.left() && shown.right() <= rect.right() && shown.width() > rect.width(),
-        "the page over the sliders, wider than one: {shown:?} over {rect:?}"
+        shown.left() < rect.left() && shown.right() > rect.right(),
+        "the page over the sliders and their values, wider than a slider: {shown:?} over {rect:?}"
     );
     assert!(
         (shown.height() / shown.width() - 392.0 / 720.0).abs() < 0.01,
