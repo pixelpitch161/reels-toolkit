@@ -81,6 +81,8 @@ const SHEEN: Col = hex(0x70669c);
 const COAT: Col = hex(0xe02238);
 const SAPPHIRE: Col = hex(0x2868f0);
 const DUSTY: Col = hex(0xe2d6ce);
+const CANE: Col = hex(0xd99a4a);
+const CANE_LO: Col = hex(0x7c4a1c);
 
 /// Nothing stays on the page: what stays, stays on the enemy.
 fn nothing(_: &mut Fx, _: &Strike) {}
@@ -613,20 +615,18 @@ fn beater(fx: &mut Fx, s: &Strike, l: &Lane) {
     let to = angle(hand, (l.c.0 - 0.7 * cos(l.way), l.c.1 + 0.2));
     let a = to - s.dir() * 1.15 * (1.0 - down);
     let mut t = Tool::new(Place::along(up(hand, MID + 1.0 + 1.4 * (1.0 - down)), a).scaled(k, k));
-    const CANE: Col = hex(0xd99a4a);
     t.taper(&[(-0.4, 0.0), (2.2, 0.0)], 0.15, 0.13, CANE);
     let leaf = |a: f64, r: f64| (3.2 + r * 1.25 * cos(a), r * (0.98 + 0.1 * cos(3.0 * a)) * sin(a));
     let ring = |r: f64| -> Vec<P> { (0..28).map(|i| leaf(TAU * f64::from(i) / 28.0, r)).collect() };
     t.slab(&ring(1.0), CANE);
-    t.slab(&ring(0.78), hex(0x7c4a1c)).flat();
+    t.slab(&ring(0.78), CANE_LO).flat();
     for i in 0..3 {
         let y = 0.42 * (f64::from(i) - 1.0);
         t.rod((2.3, y), (4.1, y), 0.1, CANE).flat();
         t.rod((3.2 + 1.3 * y, -0.75), (3.2 + 1.3 * y, 0.75), 0.1, CANE).flat();
     }
     fx.tool(t);
-    let from = polar(hand, a, 0.0);
-    glove(fx, up(from, MID + 1.1), l.way, 0.62 * k, l.long - 5.0);
+    glove(fx, up(hand, MID + 1.1), l.way, 0.62 * k, l.long - 5.0);
 }
 
 /// The little roll seen from its end, a log to run on: `r` thick, its layers winding inward, turned by `turn`.
@@ -736,6 +736,8 @@ fn pins(fx: &mut Fx, s: &Strike, l: &Lane) {
 const BLADE: f64 = 0.55;
 const HILT: f64 = 3.1;
 const PAST: f64 = 1.7;
+/// How far to each side of the ball it is bent once it has hit it.
+const DENTED: f64 = 1.7;
 /// How high the blade goes for the third tap, radians, and how fast its weight takes it down again, beats.
 const RAISED: f64 = 1.05;
 const TOPPLES: f64 = 0.42;
@@ -758,27 +760,21 @@ impl Sword {
             return;
         }
         let mut t = Tool::new(Place::along(self.at, self.way).scaled(self.k, self.k));
+        // the line its ridge runs on, bent up over the ball, and its edges on both sides of that
         const N: i32 = 26;
-        let mid = |i: i32| {
-            let x = self.long * f64::from(i) / f64::from(N);
-            let over = seg((x - self.over).abs(), 1.7, 0.0);
+        let ridge = |x: f64| {
             let u = x / self.long;
-            (
-                x,
-                self.dent * over_soft(1.0 - ((x - self.over).abs() / 1.7).min(1.0), over) + self.wobble * u * u,
-            )
+            self.dent * bulge(1.0 - (x - self.over).abs() / DENTED) + self.wobble * u * u
         };
-        let wide = |x: f64| BLADE * (1.0 - seg(x, self.long - 1.5, self.long));
-        let line = |k: f64| {
-            (0..=N)
-                .map(move |i| (i, k))
-                .map(|(i, k)| (mid(i).0, mid(i).1 + k * wide(mid(i).0)))
+        let edge = |k: f64, i: i32| {
+            let x = self.long * f64::from(i) / f64::from(N);
+            (x, ridge(x) + k * BLADE * (1.0 - seg(x, self.long - 1.5, self.long)))
         };
         let half = |a: f64, b: f64| -> Vec<P> {
-            let mut pts: Vec<P> = line(a).collect();
-            let back: Vec<P> = line(b).collect();
-            pts.extend(back.into_iter().rev());
-            pts
+            (0..=N)
+                .map(|i| edge(a, i))
+                .chain((0..=N).rev().map(|i| edge(b, i)))
+                .collect()
         };
         // one side of its ridge in the light, the other in the shade
         t.slab(&half(1.0, -1.0), STEEL);
@@ -806,9 +802,9 @@ impl Sword {
     }
 }
 
-/// How far the blade is up at `u` of its dent (0 at the edge of it, 1 over the ball), round like the ball.
-fn over_soft(u: f64, _: f64) -> f64 {
-    let v = 1.0 - u;
+/// How far a blade bent round a ball is up, 0 to 1, at `u`: 0 where the dent begins, 1 over the ball's middle.
+fn bulge(u: f64) -> f64 {
+    let v = 1.0 - u.max(0.0);
     (1.0 - v * v).max(0.0).sqrt() * eio(u)
 }
 
@@ -1789,6 +1785,10 @@ fn dent(fx: &mut Fx, s: &Strike) {
 
 // ---- the honours
 
+/// How high on a head a hat sits, balls from its middle; and when the helmet is on, beats after the sword.
+const HEAD: f64 = 0.62;
+const HELMETED: f64 = 0.34;
+
 /// A glint at `at`, `r` balls long, `age` seconds old.
 fn glint(fx: &mut Fx, at: P, r: f64, age: f64) {
     let u = seg(age, 0.0, 0.45);
@@ -1999,10 +1999,6 @@ fn honours(fx: &mut Fx, k: &Kept) {
         }
     }
 }
-
-/// How high on a head a hat sits, balls from its middle; and when the helmet is on, beats after the sword.
-const HEAD: f64 = 0.62;
-const HELMETED: f64 = 0.34;
 
 /// Where a thing is that flew off `from` when its ball popped, `gone` seconds ago, and lies at `to` in the end, and how far
 /// it is turned.
