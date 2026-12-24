@@ -4,25 +4,27 @@
 //! - Ordinary, Run rings (straight, chain): a striped live wire that nobody holds thrashes about, winds itself round you,
 //!   and you light up like a light bulb, screw base and all. Then the next one, then the next: a string of coloured fairy
 //!   lights, until the fuse goes. (Boxing's live wire, and what it does to a glass ball.)
-//! - LV2, YOUR OWN SIZE (weaker): it throws a lasso round the big one and pulls, eek, eek, until that is as small as
-//!   itself; and small it stays until it has shot. (Boxing's.)
+//! - LV2, YOUR OWN SIZE (weaker): a washing machine comes down over the enemy, whose glass door is just as big as that is.
+//!   One red sock flies in at the door, click; it is washed, it is spun, and the whole machine hops about as they do; and
+//!   out comes what everybody has done to a jumper once: tiny, and pink. So it stays until it has shot. (New; that it is
+//!   shrunk to the soprillo's own size is Boxing's.)
 //! - LV3, SMALL WORLD (big ring): it puts you in a snow globe and shakes it. (New.)
 //! - LOW, 33 CENTIMETRES (trick): a school ruler as long as the page is bent back, creak, creak, creak, and let go: twang.
 //!   (New; in Boxing it is a speck one hardly sees.)
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
+    seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, BRASS_LO, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, Place, Pose, SMOKE, Shot, Show, Strike, Tool,
-    WHITE, Wear, Worn, hex, mix, up,
+    Act, BRASS, BRASS_LO, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SMOKE, Shot, Show, Strike,
+    Tool, WHITE, Wear, Worn, hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(live_wire),
-    lv2: Act::new(lasso),
+    lv2: Act::new(washed).marks(wet).hit(Hit { star: 0.0, ..Hit::FULL }),
     lv3: Act::new(snow_globe).marks(snow).hit(Hit { dust: 0.0, ..Hit::FULL }),
     low: Act::new(ruler).marks(measured),
     wears: Some(tiny),
@@ -49,13 +51,22 @@ fn wire(fx: &mut Fx, h: f64, pts: &[P], w: f64) {
     }
 }
 
-/// The bare end of the cable at `p`: copper strands, and what they spit.
+/// The bare end of the cable at `p`: its strands, splayed like a broom, and what they spit.
 fn bare(fx: &mut Fx, s: &Strike, p: P, way: f64, k: f64) {
-    let copper = hex(0xe8925a);
+    let copper = hex(0xffa845);
     let mut t = Tool::new(Place::along(up(p, MID + 0.9), way).scaled(k, k));
-    t.bar(-0.3, -0.3, 0.08, 0.3, SOOT);
-    for (y, x) in [(0.16, 0.42), (0.05, 0.52), (-0.06, 0.48), (-0.17, 0.4)] {
-        t.rod((0.05, y), (x, 1.7 * y), 0.055 * k, copper).metal();
+    t.bar(-0.3, -0.24, 0.04, 0.24, SOOT);
+    for i in -3..=3 {
+        let u = f64::from(i) / 3.0;
+        let (long, a) = (1.0 - 0.3 * u.abs(), 1.05 * u);
+        let bend = polar((0.02, 0.13 * u), 0.55 * a, 0.45 * long);
+        t.taper(
+            &[(0.0, 0.13 * u), bend, polar(bend, a, 0.5 * long)],
+            0.06 * k,
+            0.035 * k,
+            copper,
+        )
+        .metal();
     }
     fx.tool(t);
     let q = polar(p, way, 0.5);
@@ -295,151 +306,496 @@ fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
 
 // ---- YOUR OWN SIZE
 
-/// How small the ball gets, and the two tugs that do it: beats after the hit.
+/// How small the ball gets.
 const SMALL: f64 = 0.52;
-const TUGS: [f64; 2] = [1.0, 2.0];
+/// The wash, in beats: the machine stands, the sock is thrown, the door shuts, it is spun (a hop on every eighth), the door opens, and the machine
+/// is off.
+const STANDS: f64 = -3.5;
+const SOCK: f64 = -3.0;
+const SHUTS: f64 = -2.0;
+const HOPS: [f64; 4] = [0.0, 0.5, 1.0, 1.5];
+const HOP: f64 = 0.15;
+const OPENS: f64 = 2.0;
+const LEAVES: f64 = 3.1;
 
-/// How far over its ball the lasso goes round.
-const OVER: f64 = 2.3;
+/// The machine's enamel, its drum, what is in it, and the one red sock.
+const ENAMEL: Col = hex(0xf6f8fc);
+const DRUM: Col = hex(0x18243f);
+const WATER: Col = hex(0x4db4f5);
+const RED: Col = hex(0xe5322d);
+/// What a red sock makes of everybody else in the drum.
+const PINK: Col = hex(0xff6fae);
 
-/// The noose lying round `c`, `r` out, `flat` across its way (1 a circle), its long side toward `an`.
-fn noose(fx: &mut Fx, h: f64, c: P, r: f64, flat: f64, an: f64, turn: f64) {
-    let pts: Vec<P> = (0..=28)
-        .map(|i| f64::from(i) * TAU / 28.0 + turn)
-        .map(|a| off(c, an, r * cos(a), flat * r * sin(a)))
-        .collect();
-    wire(fx, h, &pts, 0.22);
+/// The red sock, the middle of it at `at`, turned by `roll`, `k` its size (2.6 long at 1), `limp` how far it lies flat.
+fn sock(fx: &mut Fx, at: P3, roll: f64, k: f64, limp: f64) {
+    if k <= 0.03 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k * (1.0 - 0.35 * limp)));
+    t.slab(
+        &[
+            (-0.42, 1.2),
+            (0.42, 1.2),
+            (0.44, 0.1),
+            (0.62, -0.16),
+            (1.2, -0.34),
+            (1.46, -0.62),
+            (1.42, -0.98),
+            (1.1, -1.16),
+            (0.1, -1.18),
+            (-0.32, -0.98),
+            (-0.48, -0.55),
+        ],
+        RED,
+    )
+    .slab(
+        &[
+            (1.0, -0.28),
+            (1.2, -0.34),
+            (1.46, -0.62),
+            (1.42, -0.98),
+            (1.1, -1.16),
+            (0.94, -1.16),
+        ],
+        hex(0xff8f86),
+    )
+    .slab(
+        &[(0.08, -1.17), (-0.32, -0.98), (-0.48, -0.55), (-0.1, -0.62)],
+        hex(0xff8f86),
+    )
+    .bar(-0.54, 0.92, 0.54, 1.36, ENAMEL);
+    fx.tool(t);
 }
 
-fn lasso(fx: &mut Fx, s: &Strike) {
+/// How the machine stands: how far it has walked, hop by hop, toward its keeper, how high it is, and how far it is tipped.
+fn walks(s: &Strike) -> (P, f64) {
+    let (mut x, mut y, mut tip) = (0.0, 0.0, 0.0);
+    for (i, b0) in HOPS.into_iter().enumerate() {
+        // (in the very moment of the hit it is in the air, and leaning)
+        let u = s.on(b0 - HOP, b0 - HOP + 0.42);
+        x -= 0.74 * s.dir() * eio(u);
+        y -= 0.5 * bump(u);
+        tip += if i % 2 == 0 { -0.13 } else { 0.13 } * bump(s.on(b0 - HOP, b0 - HOP + 0.46));
+    }
+    // it rattles in the slow wash, and once more as it runs down
+    let rattle = 0.03 * s.on(-1.0, -0.1) * (1.0 - s.on(-0.1, 0.0)) + 0.06 * bump(s.on(1.65, 2.0));
+    ((x + rattle * sin(s.t * 61.0), y), tip)
+}
+
+fn washed(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let (touch, way) = shot.at(1.0);
+    fx.no_ring();
+    fx.no_launch();
     let hit = s.blows.first();
-    let c = hit.map_or(touch, |b| b.at);
-    let grown = pop(s.on(-4.0, -3.5));
-    if s.b < -2.0 {
-        // round and round over its head
-        let spin = TAU * (s.b + 4.0);
-        let r = 2.0 * grown + 0.7 * s.on(-3.0, -2.0);
-        let o = polar((s.me.0, s.me.1 - OVER * grown), spin, 0.4);
-        noose(fx, HIGH, o, r, 0.42 + 0.08 * sin(spin), 0.22 * sin(spin), 1.5 * spin);
-        let hold = off(o, 0.0, 0.7 * r * cos(spin), 0.3 * r * sin(spin).abs());
-        let hand = (s.me.0 + 0.3 * cos(spin), s.me.1 - 0.85);
-        wire(fx, HIGH - 0.1, &curve(hand, (hand.0, hand.1 - 0.9), hold, 8), 0.17);
+    let c = hit.map_or(shot.at(1.0).0, |b| b.at);
+    // its throw: the sock dangles from its rim, swings back, and is off
+    let swing = s.on(SOCK - 0.45, SOCK - 0.05);
+    let thrown = s.on(SOCK, SHUTS - 0.08);
+    let rim = off(s.me, s.way, 0.9, 0.0);
+    if thrown <= 0.0 {
+        let k = pop(s.on(-4.0, -3.7));
+        let wag = 0.35 * sin(s.b * PI * 2.0) + s.dir() * 1.5 * bump(swing);
+        sock(
+            fx,
+            up((rim.0 + 0.7 * sin(wag), rim.1 + 1.1 * cos(wag)), MID + 0.6),
+            -wag,
+            0.85 * k,
+            0.0,
+        );
         fx.pose(
             s.who,
             Pose {
-                off: polar((0.0, 0.0), spin, 0.16),
-                roll: 10.0 * sin(spin),
+                off: polar((0.0, 0.0), s.way, -0.5 * eio(swing)),
+                roll: -s.dir() * 20.0 * eio(swing),
                 ..Pose::REST
             },
         );
+    } else if s.b < SOCK + 0.6 {
+        let punch = fade(s.since(SOCK), 0.3);
+        fx.pose(
+            s.who,
+            Pose {
+                off: polar((0.0, 0.0), s.way, 0.7 * punch),
+                roll: s.dir() * 22.0 * punch,
+                ..Pose::REST
+            },
+        );
+    }
+    let gone = hit.is_some_and(|b| b.landed() && !stands(s, b));
+    let small = hit.is_some_and(|b| s.given.iter().any(|g| g.ball == b.ball && g.what == Wear::Weak));
+    machine(fx, s, c, thrown, gone || hit.is_none());
+    comes_out(fx, s, c, gone, small);
+}
+
+/// The machine round the ball at `c`: down over it, washing, spinning, and off. `thrown` is how far the sock has flown;
+/// `empty`: nobody is in it.
+fn machine(fx: &mut Fx, s: &Strike, c: P, thrown: f64, empty: bool) {
+    let (o, tip) = walks(s);
+    let falls = s.on(-3.95, STANDS);
+    let up_and_off = s.on(LEAVES, LEAVES + 0.8);
+    if up_and_off >= 1.0 {
         return;
     }
-    let from = polar(s.me, way, 0.9);
-    if s.age < 0.0 {
-        let u = s.on(-2.0, 0.0);
-        let p = along((s.me.0, s.me.1 - OVER), c, eo(u) * 0.35 + 0.65 * u);
-        let h = lerp(HIGH, MID + 0.8, u * u) + 2.5 * bump(u);
-        let r = lerp(2.7, 2.0, u * u * u);
-        noose(fx, h, p, r, lerp(0.45, 1.0, u), way * u, 7.0 * u);
-        let tail = off(p, way, -r, 0.0);
-        let d = angle(from, tail);
-        let rope: Vec<P> = (0..=14)
-            .map(|i| f64::from(i) / 14.0)
-            .map(|v| off(along(from, tail, v), d, 0.0, 0.7 * sin(v * 7.0 - 9.0 * s.t) * bump(v)))
-            .collect();
-        wire(fx, h - 0.3, &rope, 0.2);
+    let h = LOW + (HIGH + 2.0) * (1.0 - falls * falls) + 5.0 * ei(up_and_off);
+    let at = (c.0 + o.0, c.1 + o.1 - 3.5 * ei(up_and_off));
+    let ducks = 0.12 * bump(s.on(LEAVES - 0.35, LEAVES));
+    let squat = 0.1 * ring(s.since(STANDS), 3.0, 0.45) + ducks
+        - 0.07 * HOPS.iter().map(|&b| bump(s.on(b - HOP, b - HOP + 0.42))).sum::<f64>()
+        + 0.1 * HOPS.iter().map(|&b| bump(s.on(b + 0.25, b + 0.42))).sum::<f64>();
+    // (it goes slowly smaller: so much white gone at once would be a flash)
+    let k = 1.0 - eio(up_and_off);
+    // (it stands on its feet: what squats goes down, not together)
+    let place = |h: f64| {
+        let foot = 2.4 * squat;
+        Place::facing(up((at.0, at.1 + foot), h), tip).scaled(k * (1.0 + 0.6 * squat), k * (1.0 - squat))
+    };
+    fx.dust((c.0, c.1 + 2.3), 3.2, s.since(STANDS) / 0.6, s.seed);
+    for (i, b) in HOPS.into_iter().enumerate() {
+        fx.dust((at.0, c.1 + 2.4), 2.4, s.since(b + 0.26) / 0.45, s.seed + i as u64);
+    }
+    // the wash: how high the water stands, the suds, how fast the drum goes
+    let water = s.on(SHUTS, -1.0) * (1.0 - s.on(1.75, OPENS + 0.2));
+    let suds = (0.25 * s.on(-1.2, -0.5) + 0.75 * eo(s.on(1.05, 1.5))) * (1.0 - s.on(OPENS + 0.3, OPENS + 0.8));
+    let spins = s.b >= 0.0 && s.b < 1.8;
+    let mut t = Tool::new(place(h));
+    t.bar(-1.75, -2.62, -1.05, -2.2, SOOT)
+        .bar(1.05, -2.62, 1.75, -2.2, SOOT);
+    t.slab(
+        &[
+            (-2.15, -2.3),
+            (-2.0, -2.45),
+            (2.0, -2.45),
+            (2.15, -2.3),
+            (2.15, 2.95),
+            (1.9, 3.2),
+            (-1.9, 3.2),
+            (-2.15, 2.95),
+        ],
+        ENAMEL,
+    )
+    .slab(
+        &[
+            (-2.15, 2.0),
+            (2.15, 2.0),
+            (2.15, 2.95),
+            (1.9, 3.2),
+            (-1.9, 3.2),
+            (-2.15, 2.95),
+        ],
+        CANARY,
+    )
+    .bar(-2.15, -2.05, 2.15, -1.78, CANARY)
+    .flat();
+    // the drawer for the powder, three lamps that come on as the wash goes, a knob
+    t.bar(-1.85, 2.3, -0.75, 2.9, ENAMEL)
+        .bar(-1.55, 2.5, -1.05, 2.62, SOOT)
+        .flat()
+        .bar(-0.45, 2.32, 0.75, 2.88, SOOT)
+        .flat();
+    for (i, b0) in [SHUTS, -1.0, 0.0].into_iter().enumerate() {
+        let on = s.b >= b0 && s.b < OPENS;
+        let col = if on { hex(0x8dff6a) } else { hex(0x4a4560) };
+        t.dot((-0.17 + 0.32 * i as f64, 2.6), 0.11 * k, col).flat();
+    }
+    let knob = (1.4, 2.6);
+    let points = PI / 2.0 - 1.6 * s.on(SHUTS, OPENS) * PI;
+    t.dot(knob, 0.36 * k, ENAMEL)
+        .rod(knob, polar(knob, points, 0.26), 0.07 * k, SOOT)
+        .flat();
+    // the seal, and the drum
+    t.oval((0.0, 0.0), 1.62, 1.62, hex(0x8f9aad))
+        .oval((0.0, 0.0), 1.38, 1.38, DRUM)
+        .flat();
+    fx.tool(t);
+    if k < 0.3 || falls < 1.0 {
         return;
     }
-    // on: tight; then two tugs, and the big one is not so big
-    let tug = |b: f64| fade(s.since(b), 0.35);
-    let pull = tug(TUGS[0]).max(tug(TUGS[1])).max(0.7 * fade(s.age, 0.25));
-    let gone = ei(s.on(2.9, 3.6));
-    let small = shrunk(s.b.max(0.0));
-    let ends = polar(c, way + PI, 1.12 * small);
-    let far = along(ends, from, gone);
-    let d = angle(from, far);
-    let slack = 0.9 * (1.0 - pull) * (1.0 - s.on(-0.1, 0.0) * 0.4);
-    let rope: Vec<P> = (0..=14)
-        .map(|i| f64::from(i) / 14.0)
-        .map(|v| {
-            off(
-                along(from, far, v),
-                d,
-                0.0,
-                slack * bump(v) * (0.6 + 0.4 * sin(3.0 * s.t)),
-            )
-        })
+    let mut front = Tool::new(place(MID + 0.8));
+    if water > 0.0 {
+        // (rocked by the slow wash, thrown against the rim by the fast one)
+        let rock = if spins {
+            0.0
+        } else {
+            0.22 * sin(s.b * PI * 2.0) * s.on(-1.0, -0.6)
+        };
+        let level = lerp(-1.3, 0.35, water);
+        let mut pts: Vec<P> = Vec::new();
+        for i in 0..=10 {
+            let x = 1.0 - f64::from(i) / 5.0;
+            let y = level + rock * x + 0.07 * sin(9.0 * x + 11.0 * s.t);
+            let most = (1.0 - x * x).max(0.0).sqrt() * 1.3;
+            pts.push((1.3 * x, y.clamp(-most, most)));
+        }
+        for i in 0..=10 {
+            let a = PI + PI * f64::from(i) / 10.0;
+            let q = polar((0.0, 0.0), a, 1.3);
+            if q.1 < level + rock * q.0 / 1.3 {
+                pts.push(q);
+            }
+        }
+        front.slab(&pts, WATER).glass(0.5);
+    }
+    fx.tool(front);
+    if spins {
+        // all one blur: the water, and the sock in it
+        let fast = 26.0 * s.t;
+        let (a0, slow) = (fast, 1.0 - s.on(1.4, 1.8));
+        let q = |r: f64, a: f64| {
+            let p = polar((0.0, 0.0), a, r);
+            place(MID + 0.9).point(p)
+        };
+        for (r, a, long, w, col) in [
+            (1.12, 0.0, 2.2, 0.13, RED),
+            (0.82, 2.1, 1.7, 0.09, WHITE),
+            (0.5, 4.0, 1.9, 0.08, SPARK),
+            (1.0, 3.6, 1.2, 0.08, SPARK),
+        ] {
+            let line: Vec<(P, f64)> = (0..=8)
+                .map(|i| f64::from(i) / 8.0)
+                .map(|u| (q(r, -(a0 + a + long * slow * u)), (0.02 + w * u) * slow))
+                .collect();
+            fx.band(MID + 0.9, line, col, 0.2, false, 0.9);
+        }
+    } else if thrown >= 1.0 && s.b < 0.0 {
+        // the sock goes round once
+        let a = -PI / 2.0 + TAU * eio(s.on(-1.6, -0.1));
+        let p = place(MID).point(polar((0.0, 0.0), a, 0.86));
+        sock(fx, up(p, MID + 0.9), a + 0.6, 0.42, 0.0);
+    }
+    if suds > 0.02 {
+        let mut foam = Tool::new(place(MID + 1.0));
+        for i in 0..24u64 {
+            let own = rnd(s.seed, 40 + i);
+            if own > suds * 1.05 {
+                continue;
+            }
+            let a = 2.4 * i as f64 + if spins { 9.0 * s.t } else { 0.5 * sin(2.0 * s.t) };
+            let r = 1.12 * ((i as f64 + 0.5) / 24.0).sqrt();
+            // (the first of them swim on the water, along the glass)
+            let few = 1.0 - seg(suds, 0.25, 0.4);
+            let round = if spins { -20.0 * s.t } else { 0.2 * sin(s.t + own) };
+            let swims = polar((0.0, 0.0), -PI / 2.0 + 2.4 * (own / 0.27 - 0.5) + round, 1.08);
+            let p = along(polar((0.0, 0.0), a, r), swims, few);
+            foam.dot(p, (0.2 + 0.2 * rnd(s.seed, 70 + i)) * (0.7 + 0.5 * suds), WHITE);
+        }
+        fx.tool(foam);
+    }
+    // the door, on its hinge
+    let shut = ei(s.on(SHUTS - 0.2, SHUTS)) * (1.0 - eo(s.on(OPENS, OPENS + 0.25)));
+    let sway = 0.12 * ring(s.since(OPENS + 0.25), 2.0, 0.6);
+    let turn = lerp(-0.42 + sway, 1.0, shut);
+    // (hinged on the side it walks to, so that the other one is free)
+    let hx = -1.6 * s.dir();
+    let hinge = |x: f64, y: f64| (hx + (x - hx) * turn, y);
+    let mut door = Tool::new(place(MID + 1.1));
+    let round = |r: f64| -> Vec<P> {
+        (0..=26)
+            .map(|i| f64::from(i) * TAU / 26.0)
+            .map(|a| hinge(r * cos(a), r * sin(a)))
+            .collect()
+    };
+    door.taper(&round(1.43), 0.22 * k, 0.22 * k, hex(0xc9d2e0)).metal();
+    door.slab(&round(1.25), hex(0xd8efff)).glass(0.14);
+    let shine: Vec<P> = (0..=6)
+        .map(|i| lerp(1.9, 2.9, f64::from(i) / 6.0))
+        .map(|a| (1.1 * cos(a), 1.1 * sin(a)))
+        .chain(
+            (0..=6)
+                .rev()
+                .map(|i| lerp(1.9, 2.9, f64::from(i) / 6.0))
+                .map(|a| (0.92 * cos(a), 0.92 * sin(a))),
+        )
+        .map(|p| hinge(p.0, p.1))
         .collect();
-    if gone < 0.97 {
-        wire(fx, MID + 0.6, &rope, 0.2);
-    }
-    fx.pose(
-        s.who,
-        Pose {
-            off: polar((0.0, 0.0), way, -0.9 * pull),
-            squash: 0.18 * pull,
-            way,
-            ..Pose::REST
-        },
-    );
-    for (i, b0) in TUGS.into_iter().enumerate() {
-        let since = s.since(b0);
-        if hit.is_some_and(|b| stands(s, b)) {
-            // eek
-            for j in 0..6 {
-                let a = f64::from(j) * TAU / 6.0 + 0.4 * i as f64;
-                let u = seg(since, 0.0, 0.28);
-                if u > 0.0 && u < 1.0 {
-                    let q = |r: f64| polar(c, a, r - 0.9 * eo(u));
-                    fx.band(
-                        MID + 1.0,
-                        [(q(2.9), 0.03), (q(2.2), 0.14 * (1.0 - u) + 0.03)],
-                        WHITE,
-                        0.4,
-                        true,
-                        1.0,
-                    );
-                }
+    door.slab(&shine, WHITE).glass(0.8);
+    let grip = hinge(1.62 * s.dir(), 0.0);
+    door.rod((grip.0, -0.32), (grip.0, 0.32), 0.13 * k, SOOT);
+    fx.tool(door);
+    for b in HOPS {
+        // and both its sides shake
+        let u = s.on(b - 0.05, b + 0.3);
+        if u > 0.0 && u < 1.0 {
+            for (a, r) in [(0.0, 2.75), (PI, 2.75), (0.0, 3.35), (PI, 3.35)] {
+                let line: Vec<(P, f64)> = (-3..=3)
+                    .map(|i| a + 0.11 * f64::from(i))
+                    .map(|a| (polar(at, a, r + 0.4 * u), 0.11 * (1.0 - u) + 0.02))
+                    .collect();
+                fx.band(MID + 1.2, line, WHITE, 0.4, true, 1.0);
             }
         }
     }
-    if hit.is_none() && gone < 0.97 {
-        noose(fx, LOW, touch, 1.6 * (1.0 - gone), 0.7, way, 0.0);
+    // drops fly from the seal at every hop
+    for (i, b) in HOPS.into_iter().enumerate() {
+        let from = up(at, MID + 1.2);
+        fx.splash(
+            from,
+            None,
+            s.since(b),
+            0.6,
+            8,
+            8.0,
+            hex(0xa8dcff),
+            s.seed + 20 + i as u64,
+        );
+    }
+    // whoever is in it goes along with it, over and over
+    let hit = s.blows.first();
+    if let Some(b) = hit.filter(|b| !empty && (!b.landed() || stands(s, b))) {
+        let slow = 80.0 * sin(PI * s.on(-1.0, 0.0) * 2.0);
+        let out = s.b >= OUT;
+        fx.pose(
+            b.ball,
+            Pose {
+                off: if out { (0.0, 0.0) } else { o },
+                roll: if out { 0.0 } else { slow + 2160.0 * s.on(0.0, 1.8) },
+                ..Pose::REST
+            },
+        );
+    }
+    // click
+    if s.b >= SHUTS && s.b < SHUTS + 0.6 {
+        let u = s.on(SHUTS, SHUTS + 0.6);
+        for i in -1..=1 {
+            let a = if s.dir() > 0.0 { 0.0 } else { PI } + 0.4 * f64::from(i);
+            let p = polar(at, a, 1.9 + 0.7 * eo(u));
+            let q = polar(at, a, 2.5 + 0.9 * eo(u));
+            fx.band(MID + 1.2, [(p, 0.12 * (1.0 - u)), (q, 0.03)], WHITE, 0.4, true, 1.0);
+        }
     }
 }
 
-/// How big the ball is `b` beats after the noose went on.
-fn shrunk(b: f64) -> f64 {
-    let one = eo(seg(b, TUGS[0], TUGS[0] + 0.16));
-    let two = eo(seg(b, TUGS[1], TUGS[1] + 0.16));
-    lerp(lerp(1.0, 0.76, one), SMALL, two)
+/// When what is left of the ball is out of the door.
+const OUT: f64 = OPENS + 0.15;
+
+/// The door is open: water, suds, and what is left. A ball hops out, back on its mat, tiny and pink, the sock after it; of one
+/// that is `gone` there is a soap bubble with its soul in it; and where nobody was in it, the sock itself has shrunk.
+fn comes_out(fx: &mut Fx, s: &Strike, c: P, gone: bool, small: bool) {
+    let thrown = s.on(SOCK, SHUTS - 0.08);
+    if thrown > 0.0 && thrown < 1.0 {
+        // the sock on its way in, end over end
+        let Some(shot) = s.shots.first() else { return };
+        let (p, way) = shot.at(lerp(thrown, thrown * thrown, 0.5));
+        let p = along(p, c, seg(thrown, 0.85, 1.0));
+        fx.streaks(up(off(p, way, -1.2, 0.0), MID), way, 2.6, 0.8, WHITE, 0.9);
+        let k = 0.85 * (1.0 - 0.5 * seg(thrown, 0.85, 1.0));
+        sock(
+            fx,
+            up(p, MID + 1.4 + 2.5 * bump(thrown)),
+            s.dir() * 11.0 * thrown,
+            k,
+            0.0,
+        );
+    }
+    if s.b < OPENS {
+        return;
+    }
+    let (o, _) = walks(s);
+    let door = (c.0 + o.0, c.1);
+    let since = s.since(OPENS);
+    fx.splash(
+        up((door.0, door.1 + 0.8), MID + 0.6),
+        Some(PI / 2.0),
+        since,
+        0.8,
+        12,
+        7.0,
+        hex(0xa8dcff),
+        s.seed + 31,
+    );
+    for i in 0..4u64 {
+        // suds tumble out
+        let u = seg(since, 0.04 * i as f64, 0.55 + 0.06 * i as f64);
+        let p = (
+            door.0 + 1.6 * rnd2(s.seed, 90 + i) * eo(u),
+            door.1 + 0.9 + 2.0 * eo(u) + 0.3 * i as f64 * u,
+        );
+        fx.puff(up(p, MID + 0.4), 0.75, WHITE, u, s.seed + i);
+    }
+    let hit = s.blows.first();
+    let nobody = hit.is_none();
+    if let Some(b) = hit.filter(|b| stands(s, b) && s.b >= OUT) {
+        let u = s.on(OUT, OUT + 0.4);
+        // from the door in a bow back to its place, two bounces
+        let bounce = 0.35 * bump(s.on(OUT + 0.4, OUT + 0.65));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: ((1.0 - u) * o.0, -1.7 * bump(u) - bounce),
+                roll: 360.0 * (1.0 - eo(u)),
+                squash: -0.25 * fade(s.since(OUT + 0.4), 0.16),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        if !small {
+            // (a dome has kept it as it was: it is only clean)
+            for (i, (x, y)) in [(-0.7, -0.75), (0.75, -0.3), (-0.2, 0.8)].into_iter().enumerate() {
+                let since = s.since(2.5 + 0.3 * i as f64);
+                fx.star(
+                    up((b.at.0 + x, b.at.1 + y), MID + 1.0),
+                    0.8,
+                    WHITE,
+                    since,
+                    s.seed + i as u64,
+                );
+            }
+        }
+    }
+    if gone && since > 0.0 {
+        let u = s.on(OPENS, 3.5);
+        let r = 0.85 * pop(s.on(OPENS, OPENS + 0.35));
+        // (home, to its own mat)
+        let p = along(door, c, eio(u));
+        let p = (p.0, p.1 - 0.9 * bump(u) + 0.15 * sin(9.0 * u));
+        if u < 1.0 {
+            fx.ghost(1 - s.side, up(p, MID + 2.6), 0.62 * r, 0.55);
+            let mut t = Tool::new(Place::facing(up(p, MID + 2.8), 0.0));
+            t.oval((0.0, 0.0), r, r, hex(0xcdefff)).glass(0.35);
+            t.oval((-0.4 * r, 0.42 * r), 0.24 * r, 0.14 * r, WHITE).glass(0.95);
+            fx.tool(t);
+            fx.band(MID + 2.9, circle(p, r * 1.16), hex(0xbfe9ff), 0.4, true, 1.0);
+        } else {
+            fx.star(up(p, MID + 2.6), 1.0, WHITE, s.since(3.5), s.seed);
+        }
+    }
+    // the sock: flop. Alone in there it has shrunk itself
+    let u = s.on(OPENS + 0.3, OPENS + 0.75);
+    if u > 0.0 {
+        let lies = (door.0 - 0.6 * s.dir(), c.1 + 3.3);
+        let p = along((door.0, door.1 + 0.4), lies, eo(u));
+        let k = if nobody { 0.3 } else { 0.8 } * (1.0 - ei(s.on(3.6, 4.0)));
+        let h = MID + 0.6 + 1.6 * bump(u) - 1.4 * u;
+        sock(fx, up(p, h), 1.2 - 4.0 * (1.0 - u), k, u);
+    }
 }
 
-/// What a ball so treated wears: itself, half its size, in the noose, in the place it filled before; until it has shot, and
-/// then it pops up again like a cork.
+/// A round of points at `c`, `r` out, for a band.
+fn circle(c: P, r: f64) -> Vec<(P, f64)> {
+    (0..=24)
+        .map(|i| (polar(c, f64::from(i) * TAU / 24.0, r), 0.07))
+        .collect()
+}
+
+/// How big the ball is `b` beats after the hit: what goes on in there one does not see for suds.
+fn shrunk(b: f64) -> f64 {
+    lerp(1.0, SMALL, seg(b, 1.5, 1.8))
+}
+
+/// What a ball so treated wears: itself, half its size and pink, in the place it filled before; until it has shot, and then
+/// it pops up again like a cork.
 fn tiny(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Weak {
         return;
     }
     let b = w.age / w.beat;
-    let small = shrunk(b);
     let (size, back) = match w.ended {
-        None => (small, 0.0),
+        None => (shrunk(b), 0.0),
         Some(gone) => (lerp(SMALL, 1.0, pop(seg(gone, 0.25, 0.5))), seg(gone, 0.25, 0.4)),
     };
-    let since = TUGS
-        .iter()
-        .map(|&t| (b - t) * w.beat)
-        .filter(|&t| t >= 0.0)
-        .fold(9.0, f64::min);
     fx.pose(
         w.ball,
         Pose {
             size,
-            squash: 0.25 * ring(since, 4.0, 0.4),
-            way: 0.0,
             lift: match w.ended {
                 Some(gone) => 2.4 * bump(seg(gone, 0.25, 0.6)),
                 None => 0.0,
@@ -447,17 +803,38 @@ fn tiny(fx: &mut Fx, w: &Worn) {
             ..Pose::REST
         },
     );
+    let dyed = seg(b, 1.7, 1.8) * (1.0 - back);
+    if dyed > 0.0 {
+        let mut t = Tool::new(Place::facing(up(w.at, MID + 0.05), 0.0));
+        t.oval((0.0, 0.0), 1.03 * size, 1.03 * size, PINK).glass(0.7 * dyed);
+        fx.tool(t);
+    }
     if back < 1.0 {
         // where its rim was
-        let k = seg(b, TUGS[0], TUGS[0] + 0.3) * (1.0 - back);
+        let k = seg(b, 2.6, 3.0) * (1.0 - back);
         let mut pen = fx.paper();
         for i in 0..10 {
             let a = f64::from(i) * TAU / 10.0 + 0.3 * w.t;
             pen.arc(w.at, 1.0, 0.09, a, a + 0.36, SOOT, 0.75 * k);
         }
-        noose(fx, LOW + 0.1, w.at, 1.2 * size * (1.0 - back), 1.0, 0.0, 0.0);
     } else if let Some(gone) = w.ended {
         fx.star(up(w.at, LOW), 2.2, CANARY, gone - 0.4, w.seed);
+    }
+}
+
+/// What it leaves: a wet patch where the machine stood, and suds that dry on it.
+fn wet(fx: &mut Fx, s: &Strike) {
+    let k = s.on(OPENS, OPENS + 0.8);
+    if k <= 0.0 {
+        return;
+    }
+    let c = s.blows.first().map_or(s.to, |b| b.at);
+    let c = (c.0 - 2.4 * s.dir(), c.1 + 2.5);
+    fx.soak(c, 1.9 * eo(k), hex(0x7fa9c9), 0.6, s.seed);
+    let mut pen = fx.paper();
+    for i in 0..9u64 {
+        let p = polar(c, TAU * rnd(s.seed, 200 + i), 1.8 * rnd(s.seed, 220 + i).sqrt());
+        pen.disc(p, 0.1 + 0.16 * rnd(s.seed, 240 + i), WHITE, 0.75 * k);
     }
 }
 
