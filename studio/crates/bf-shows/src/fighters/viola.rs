@@ -387,35 +387,40 @@ fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
     };
     // the alarm clock hops higher and higher on the head it stands on, and comes down on it
     let jump = if kind == 2 {
-        1.8 * bump(seg(b, 3.5, 4.0)) + 0.35 * rattle * sin(TAU * 4.0 * b).abs()
+        1.2 * bump(seg(b, 3.5, 4.0)) + 0.35 * rattle * sin(TAU * 4.0 * b).abs()
     } else {
         0.0
+    };
+    // (its arm is the hammer then)
+    let arm = if kind == 2 && ding > 0.0 {
+        0.6 * sin(TAU * 7.0 * g.age) * rattle
+    } else {
+        arm
     };
     let ducks = if ding > 0.0 && struck < 0.0 { 0.12 * out } else { 0.0 };
     fx.pose(
         g.ball,
         Pose {
             off: (0.09 * rattle * sin(s.t * 95.0), 0.0),
-            roll: 15.0 * arm - 16.0 * side * f64::from(kind != 2) * out * (1.0 - seg(b, 3.9, 4.0)),
+            roll: 15.0 * arm * (1.0 - rattle) - 16.0 * side * f64::from(kind != 2) * out * (1.0 - seg(b, 3.9, 4.0)),
             size: 1.0 - ducks,
             ..Pose::REST
         },
     );
     let at = over(g.at, 0.1 * rattle * sin(s.t * 95.0), HEAD + jump);
-    let roll = leans + 0.07 * arm + 0.13 * rattle * sin(s.t * 80.0);
+    let roll = leans + 0.07 * arm * (1.0 - rattle) + 0.13 * rattle * sin(s.t * 80.0);
     let place =
         Place::facing(up(at, MID + 0.8 + jump), roll).scaled(BIG * (1.0 + 0.12 * clamp), BIG * (1.0 - 0.2 * clamp));
+    if kind == 2 {
+        bells(fx, place, pop(out), arm, eo(seg(struck, 0.0, 0.5 * s.beat)));
+    }
     // (once it has gone off what is left of it is worn: [`ticking`])
     if g.ended.is_none() {
         metronome(
             fx,
             place,
             Metronome {
-                arm: if kind == 2 && ding > 0.0 {
-                    0.5 * sin(TAU * 7.0 * g.age) * rattle
-                } else {
-                    arm
-                },
+                arm,
                 claws: 1.0 - jump.min(1.0),
                 key: if ding > 0.0 { 9.0 * ding } else { 0.0 },
                 front: ding < 0.0,
@@ -464,19 +469,18 @@ fn waits(fx: &mut Fx, s: &Strike, g: &Given) {
             cuckoo(fx, from, q, to, calls, 1.0 - 0.9 * ei(back));
         }
         _ => {
-            bells(fx, place, pop(out), rattle, s.t);
             if rattle > 0.1 {
                 for i in 0..3 {
                     let own = (3.0 * s.t + f64::from(i) / 3.0).fract();
                     for on in [-1.0, 1.0] {
-                        let c = place.point((0.75 * on, 3.0));
-                        let a = leans - PI / 2.0 + 0.75 * on;
+                        let c = place.point((1.9 * on, 2.4));
+                        let a = leans - PI / 2.0 + 1.05 * on;
                         fx.arc3(
                             up(c, MID + 1.0),
-                            0.9 + 1.0 * own,
+                            1.2 + 1.1 * own,
                             a - 0.5,
                             a + 0.5,
-                            0.15 * (1.0 - own),
+                            0.17 * (1.0 - own),
                             TEAL_HI,
                             rattle,
                         );
@@ -613,30 +617,33 @@ fn cuckoo(fx: &mut Fx, p: P, q: P, way: f64, calls: f64, k: f64) {
 /// The yellow of a beak.
 const BEAK: Col = hex(0xffb42e);
 
-/// Two brass bells on the head of the metronome that stands at `place`, `k` of them out, ringing `rings`, and the hammer
-/// between them.
-fn bells(fx: &mut Fx, place: Place, k: f64, rings: f64, t_: f64) {
+/// Two brass bells, one on each side of the metronome that stands at `place`, `k` of them out: its arm is the hammer between
+/// them, and the one it strikes (`arm`, as in [`Metronome`]) swings away from it. In the end they come `loose`.
+fn bells(fx: &mut Fx, place: Place, k: f64, arm: f64, loose: f64) {
     if k < 0.05 {
         return;
     }
     let mut t = Tool::new(place);
-    let beats = rings * sin(TAU * 13.0 * t_);
-    t.taper(&[(0.0, 2.7), (0.42 * beats, 3.7 * k.min(1.0))], 0.1, 0.1, SILVER)
-        .metal();
-    t.dot((0.42 * beats, 3.75 * k.min(1.0)), 0.24 * k, SILVER).metal();
     for side in [-1.0, 1.0] {
-        let c = (side * (0.45 + 0.75 * k), 2.55 + 0.75 * k);
-        let turned = -side * 0.5 + 0.12 * beats;
+        let struck = (side * arm / 0.6).max(0.0);
+        let c = (
+            side * (0.5 + (1.15 + 0.12 * struck) * k + 2.6 * loose),
+            2.05 + 0.12 * k + 1.4 * loose - 2.6 * loose * loose,
+        );
+        let turned = -side * (0.3 + 0.22 * struck + 2.0 * loose);
         let (x, y) = (cos(turned), sin(turned));
         let at = |p: P| (c.0 + (p.0 * x - p.1 * y) * k, c.1 + (p.0 * y + p.1 * x) * k);
-        t.taper(&[(side * 0.3, 2.6), at((0.0, 0.0))], 0.11, 0.11, BRASS_LO);
+        if loose <= 0.0 {
+            t.taper(&[(side * 0.4, 1.7), at((0.0, 0.1))], 0.13, 0.13, SILVER)
+                .metal();
+        }
         let dome: Vec<P> = (0..=14)
             .map(|i| PI * f64::from(i) / 14.0)
-            .map(|a| at((0.98 * cos(a), 0.95 * sin(a) - 0.1)))
+            .map(|a| at((1.08 * cos(a), 1.06 * sin(a) - 0.1)))
             .collect();
         t.slab(&dome, BRASS).metal();
-        t.taper(&[at((-1.05, -0.1)), at((1.05, -0.1))], 0.13 * k, 0.13 * k, BRASS_HI);
-        t.dot(at((0.0, 0.95)), 0.17 * k, BRASS_LO);
+        t.taper(&[at((-1.14, -0.1)), at((1.14, -0.1))], 0.15 * k, 0.15 * k, BRASS_HI);
+        t.dot(at((0.0, 1.06)), 0.2 * k, BRASS_LO);
     }
     fx.tool(t);
 }
