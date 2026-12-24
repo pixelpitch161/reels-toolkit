@@ -1,22 +1,25 @@
-//! VOICE's show ([`Show`]), shown to viewers as MIC: its four attacks as Bar Fight's page draws them. All four are its
-//! Boxing moves in their karaoke neon: dark plates, glass tubes in cyan, pink and gold. Its words are the things it
-//! throws, and whoever stands in their way ends up as the O.
+//! VOICE's show ([`Show`]), shown to viewers as MIC: its four attacks as Bar Fight's page draws them. It is the only fighter
+//! that could speak, and it does not: no word, no letter, no syllable. It has a frog in its throat, three gentlemen with
+//! quiffs behind it, a mountain that does not like to be yodelled at, and a microphone to drop.
 //!
-//! - Ordinary, Karaoke line (steps, area (small)): the bouncing ball of a sing-along hops from word to word, each
-//!   lighting up under it, and the last word has a hole in it where the enemy stands: Y(O)U!
-//! - LV2, DOO-WOP (3 shots): three backing singers in quiffs and bow ties slide in behind it and sway; each throws its
-//!   word, a neon sign, DOO, WOP, and all together SH-BOOM!; the signs break and their O's stay on the ball like hoops.
-//! - LV3, WORD STEPS (trap): it sings the ball up a stair of blocks, DO RE MI FA SO LA TI, a step an eighth; then the
-//!   stair pops away under it, it hangs in the air for a moment, looks down, and falls.
+//! - Ordinary, Frog in the throat (steps, area (small)): it clears its throat, and out pops a fat green frog, sees a fly on
+//!   the enemy's glass, and out goes its tongue, right across the page. Three endings: it gets the fly and its throat swells
+//!   as big as itself; the tongue sticks fast and the frog is pulled over, belly first; it brings home a note of the page,
+//!   chews, and spits it out.
+//! - LV2, DOO-WOP (3 shots): three microphones in dinner jackets and quiffs sway in a row, glide over and butt the enemy with
+//!   their heads: one, two, all three. That has flattened their quiffs. Out come the combs; and the enemy gets a quiff too.
+//! - LV3, YODEL (trap): three mountains stand up behind the enemy, one snowball falls on its head, and a second. That was
+//!   all? Then the avalanche; and what is left is a snowman, whose head is the enemy's ball.
 //! - LOW, MIC DROP (crash): its microphone rises before the lens until it is longer than the page is high, and is let go:
 //!   it lands on its head, everything on the page hops, it topples and feeds back.
 
+use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd2,
-    seg, sin, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
+    rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, Kept, LOW, MID, P3, Pen, Place, Pose, SILVER, SMOKE, Shot, Show, Strike, Tool,
+    Act, Col, Fx, HIGH, Hit, HitKind, Kept, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Show, Strike, Tool,
     WHITE, Wants, Wear, Worn, hex, jagged, mix, thud, up,
 };
 
@@ -27,255 +30,23 @@ pub const SHOW: Show = Show {
         .marks(lost_comb)
         .hit(Hit { dust: 0.6, ..Hit::FULL })
         .cold()
-        .keeps(quiffed),
-    lv3: Act::new(word_steps).marks(last_step).hit(NEON),
+        .keeps(souvenirs),
+    lv3: Act::new(yodel).marks(melted).hit(FLURRY).cold().keeps(souvenirs),
     low: Act::new(mic_drop).marks(waffle).hit(NEON),
-    wears: Some(stairs),
+    wears: Some(snowed),
 };
 
-/// What a neon sign does as it breaks.
+/// How a snowball hits, and what falls on a glass with all the snow of three mountains.
+const FLURRY: Hit = Hit {
+    star: 0.0,
+    light: 0.7,
+    ..Hit::FULL
+}
+.in_col(hex(0xa8d8ff));
+/// How a dropped microphone does.
 const NEON: Hit = Hit::FULL.in_col(hex(0xff8ae0));
 const CYAN: Col = hex(0x46beff);
 const PINK: Col = hex(0xff46c8);
-/// A plate not lit yet, and lit.
-const NIGHT: Col = hex(0x150d2e);
-
-// ---- the neon: letters bent out of glass tube
-
-/// The tubes of the letter `c`, a capital 1 high, and how wide it is.
-fn letter(c: char) -> (&'static [&'static [P]], f64) {
-    match c {
-        'A' => (
-            &[
-                &[
-                    (0.0, 0.0),
-                    (0.0, 0.62),
-                    (0.2, 1.0),
-                    (0.44, 1.0),
-                    (0.64, 0.62),
-                    (0.64, 0.0),
-                ],
-                &[(0.0, 0.4), (0.64, 0.4)],
-            ],
-            0.64,
-        ),
-        'B' => (
-            &[
-                &[
-                    (0.4, 0.53),
-                    (0.0, 0.53),
-                    (0.0, 1.0),
-                    (0.4, 1.0),
-                    (0.55, 0.87),
-                    (0.55, 0.66),
-                    (0.4, 0.53),
-                ],
-                &[
-                    (0.4, 0.53),
-                    (0.6, 0.38),
-                    (0.6, 0.14),
-                    (0.42, 0.0),
-                    (0.0, 0.0),
-                    (0.0, 0.53),
-                ],
-            ],
-            0.6,
-        ),
-        'D' => (
-            &[&[
-                (0.0, 0.0),
-                (0.0, 1.0),
-                (0.36, 1.0),
-                (0.62, 0.74),
-                (0.62, 0.26),
-                (0.36, 0.0),
-                (0.0, 0.0),
-            ]],
-            0.62,
-        ),
-        'E' => (
-            &[
-                &[(0.54, 1.0), (0.0, 1.0), (0.0, 0.0), (0.54, 0.0)],
-                &[(0.0, 0.52), (0.44, 0.52)],
-            ],
-            0.54,
-        ),
-        'F' => (
-            &[&[(0.54, 1.0), (0.0, 1.0), (0.0, 0.0)], &[(0.0, 0.52), (0.42, 0.52)]],
-            0.54,
-        ),
-        'G' => (
-            &[&[
-                (0.6, 0.82),
-                (0.42, 1.0),
-                (0.2, 1.0),
-                (0.0, 0.76),
-                (0.0, 0.24),
-                (0.2, 0.0),
-                (0.44, 0.0),
-                (0.62, 0.2),
-                (0.62, 0.44),
-                (0.36, 0.44),
-            ]],
-            0.62,
-        ),
-        'H' => (
-            &[
-                &[(0.0, 0.0), (0.0, 1.0)],
-                &[(0.6, 0.0), (0.6, 1.0)],
-                &[(0.0, 0.52), (0.6, 0.52)],
-            ],
-            0.6,
-        ),
-        'I' => (&[&[(0.06, 0.0), (0.06, 1.0)]], 0.12),
-        'L' => (&[&[(0.0, 1.0), (0.0, 0.0), (0.5, 0.0)]], 0.5),
-        'M' => (&[&[(0.0, 0.0), (0.0, 1.0), (0.4, 0.42), (0.8, 1.0), (0.8, 0.0)]], 0.8),
-        'N' => (&[&[(0.0, 0.0), (0.0, 1.0), (0.62, 0.0), (0.62, 1.0)]], 0.62),
-        'O' => (
-            &[&[
-                (0.22, 0.0),
-                (0.0, 0.24),
-                (0.0, 0.76),
-                (0.22, 1.0),
-                (0.46, 1.0),
-                (0.68, 0.76),
-                (0.68, 0.24),
-                (0.46, 0.0),
-                (0.22, 0.0),
-            ]],
-            0.68,
-        ),
-        'P' => (
-            &[&[
-                (0.0, 0.0),
-                (0.0, 1.0),
-                (0.4, 1.0),
-                (0.58, 0.84),
-                (0.58, 0.6),
-                (0.4, 0.44),
-                (0.0, 0.44),
-            ]],
-            0.58,
-        ),
-        'R' => (
-            &[
-                &[
-                    (0.0, 0.0),
-                    (0.0, 1.0),
-                    (0.4, 1.0),
-                    (0.58, 0.84),
-                    (0.58, 0.62),
-                    (0.4, 0.46),
-                    (0.0, 0.46),
-                ],
-                &[(0.3, 0.46), (0.6, 0.0)],
-            ],
-            0.6,
-        ),
-        'S' => (
-            &[&[
-                (0.57, 0.84),
-                (0.42, 1.0),
-                (0.16, 1.0),
-                (0.0, 0.84),
-                (0.0, 0.68),
-                (0.14, 0.55),
-                (0.44, 0.46),
-                (0.58, 0.32),
-                (0.58, 0.16),
-                (0.42, 0.0),
-                (0.14, 0.0),
-                (0.0, 0.16),
-            ]],
-            0.58,
-        ),
-        'T' => (&[&[(0.0, 1.0), (0.64, 1.0)], &[(0.32, 1.0), (0.32, 0.0)]], 0.64),
-        'U' => (
-            &[&[
-                (0.0, 1.0),
-                (0.0, 0.22),
-                (0.2, 0.0),
-                (0.42, 0.0),
-                (0.62, 0.22),
-                (0.62, 1.0),
-            ]],
-            0.62,
-        ),
-        'W' => (
-            &[&[(0.0, 1.0), (0.18, 0.0), (0.45, 0.66), (0.72, 0.0), (0.9, 1.0)]],
-            0.9,
-        ),
-        'Y' => (
-            &[&[(0.0, 1.0), (0.32, 0.48), (0.64, 1.0)], &[(0.32, 0.48), (0.32, 0.0)]],
-            0.64,
-        ),
-        '-' => (&[&[(0.0, 0.48), (0.36, 0.48)]], 0.36),
-        _ => (&[&[(0.08, 1.0), (0.08, 0.36)], &[(0.08, 0.04), (0.08, 0.0)]], 0.16),
-    }
-}
-
-/// Between two letters.
-const GAP: f64 = 0.3;
-
-/// Where each letter of `word` begins, its capitals 1 high, and how wide it is all together.
-fn set(word: &str) -> (Vec<(char, f64)>, f64) {
-    let mut x = 0.0;
-    let mut out = Vec::new();
-    for c in word.chars() {
-        out.push((c, x));
-        x += letter(c).1 + GAP;
-    }
-    (out, (x - GAP).max(0.0))
-}
-
-/// How a tube is lit: its colour, how much of it is white hot, how thick it is (its radius), and whether it stands free
-/// (outlined, throwing a shadow) or lies on a dark plate.
-#[derive(Clone, Copy)]
-struct Tube {
-    col: Col,
-    core: f64,
-    r: f64,
-    free: bool,
-}
-
-/// The letter `c` with its foot at `at` of the page of `place`, `k` high.
-fn glyph(fx: &mut Fx, place: Place, c: char, at: P, k: f64, tube: Tube) {
-    let coats: &[bool] = if tube.free { &[true, false] } else { &[false] };
-    for &ink in coats {
-        for line in letter(c).0 {
-            let pts: Vec<(P, f64)> = line
-                .iter()
-                .map(|p| (place.point((at.0 + k * p.0, at.1 + k * p.1)), tube.r))
-                .collect();
-            let core = if ink { 0.0 } else { tube.core };
-            fx.band(place.at.2, pts, tube.col, core, ink, 1.0);
-        }
-    }
-}
-
-/// A dark plate `w` to each side and `h` up and down, its corners cut, a tube of `rim` round it.
-fn plate(fx: &mut Fx, place: Place, w: f64, h: f64, fill: Col, rim: Col, core: f64) {
-    let cut = 0.24_f64.min(0.4 * h);
-    let shape = |g: f64| {
-        let (w, h) = (w - g, h - g);
-        vec![
-            (cut - w, h),
-            (w - cut, h),
-            (w, h - cut),
-            (w, cut - h),
-            (w - cut, -h),
-            (cut - w, -h),
-            (-w, cut - h),
-            (-w, h - cut),
-        ]
-    };
-    let mut t = Tool::new(place);
-    t.slab(&shape(0.0), fill);
-    fx.tool(t);
-    let mut line: Vec<(P, f64)> = shape(0.17).into_iter().map(|p| (place.point(p), 0.055)).collect();
-    line.push(line[0]);
-    fx.band(place.at.2, line, rim, core, false, 1.0);
-}
 
 // ---- the frog in the throat
 
@@ -948,13 +719,13 @@ fn goes_along(fx: &mut Fx, s: &Strike, all: &[Lick]) {
             }
             (Some(i), Some(l)) if s.b > lerp(all[i].b, l.b, 0.5) => {
                 let u = s.on(lerp(all[i].b, l.b, 0.5), l.b);
-                let p = on(&all[i], if i == 0 { seat } else { all[i - 1].c }).0;
+                let p = on(&all[i], seat).0;
                 let (q, w) = on(l, seat);
                 let line = curve(p, (lerp(p.0, seat.0, 0.35), lerp(p.1, q.1, 0.4) - 1.2), q, 14);
                 (along_path(&line, u * u).0, turn(w0, w, eo(u)), 0.0, 2.2 * bump(u))
             }
             (Some(i), _) => {
-                let (p, w) = on(&all[i], if i == 0 { seat } else { seat });
+                let (p, w) = on(&all[i], seat);
                 (p, w, 1.0 - 0.25 * fade(s.since(all[i].b) - 0.1, 0.3), 0.0)
             }
         };
@@ -1546,10 +1317,9 @@ fn doo_wop(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// What it leaves on whoever lived through it: a quiff, black and shiny, for the rest of the evening.
-fn quiffed(fx: &mut Fx, w: &Kept) {
-    let Some(&(_, age)) = w.had.first() else { return };
-    let b = age / w.beat;
+/// What it leaves on whoever lived through it: a quiff, black and shiny, for the rest of the evening; `b` beats after the
+/// first of them butted him.
+fn quiffed(fx: &mut Fx, w: &Kept, b: f64) {
     if w.gone.is_some() || b < FLAT || w.size < 0.2 {
         return;
     }
@@ -1610,355 +1380,434 @@ fn lost_comb(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- WORD STEPS: up the scale, a step an eighth, and no step at the end of it
+// ---- YODEL: never do that in the mountains
 
-/// The scale, and what its steps shine in.
-const SCALE: [(&str, Col); 7] = [
-    ("DO", hex(0x3cc8ff)),
-    ("RE", hex(0x5a8cff)),
-    ("MI", hex(0x8c6eff)),
-    ("FA", hex(0xc85aff)),
-    ("SO", hex(0xff50d2)),
-    ("LA", hex(0xff5f8c)),
-    ("TI", hex(0xff9646)),
+/// Snow and its shaded side, the mountains in the light and in the shade, a crack, a carrot, a coal and a twig.
+const SNOW: Col = hex(0xfafdff);
+const SNOW_LO: Col = hex(0xb4d0f4);
+const ROCK: Col = hex(0x8f9be0);
+const ROCK_LO: Col = hex(0x5560ac);
+const CRACK: Col = hex(0x27376e);
+const CARROT: Col = hex(0xff8c2a);
+const COAL: Col = hex(0x221b2e);
+const TWIG: Col = hex(0x8a5a34);
+/// The three peaks behind the enemy: where their foot is, from the middle of its ball, how wide they are to each side, how
+/// high, and the beat they stand up on. The high one stands behind the other two.
+const PEAKS: [(P, f64, f64, f64); 3] = [
+    ((0.15, 0.75), 2.7, 4.4, -2.6),
+    ((-2.75, 1.05), 2.15, 3.1, -3.6),
+    ((2.95, 1.1), 2.2, 3.4, -3.1),
 ];
-/// Half a step's width and its height, and how far the next is from it: along, and up.
-const STEP: P = (0.9, 1.02);
-const RISE: P = (1.76, 0.5);
-/// How many steps are to be seen at once: the lowest folds away as a new one comes, as on an escalator.
-const SEEN: usize = 5;
-/// When the stair goes, and when the ball has noticed, beats since the one.
-const POPS: f64 = 3.1;
-const FALLS: f64 = 3.68;
+/// When the snow comes down, if it has not come before.
+const COMES: f64 = 4.0;
+/// How long the snowman stands: until whoever it is has had a turn, beats from the one.
+const MELTS: f64 = 9.2;
 
-fn word_steps(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    // it sings higher and higher, on its toes; then it can't look
-    let sung = (2.0 * s.b).floor().clamp(-1.0, 6.0);
-    let on = s.b >= 0.0 && s.b < POPS;
-    let note_ = fade(s.since(0.5 * sung), 0.2);
-    let high = if on { (sung + 1.0) / 7.0 } else { 0.0 };
-    let duck = bump(s.on(3.7, 4.5));
+/// How much of the snow is still up there `v` beats from when it is down at the ball.
+fn still_up(v: f64) -> f64 {
+    1.0 - eio(seg(v, -0.95, -0.35))
+}
+
+/// A mountain with snow on top: `up_` how far it has stood up, `snow` how much of it lies there, `crack` how far the crack
+/// has run through it.
+fn peak(fx: &mut Fx, foot: P, w: f64, h: f64, up_: f64, snow: f64, crack: f64) {
+    if up_ < 0.04 {
+        return;
+    }
+    // its ragged line from the left foot over the top to the right one, and the ridge that comes down towards us
+    const LEFT: [P; 6] = [
+        (-1.0, 0.0),
+        (-0.72, 0.3),
+        (-0.56, 0.31),
+        (-0.3, 0.68),
+        (-0.18, 0.69),
+        (0.0, 1.0),
+    ];
+    const RIGHT: [P; 6] = [(0.0, 1.0), (0.2, 0.74), (0.33, 0.73), (0.55, 0.38), (0.7, 0.36), (1.0, 0.0)];
+    const RIDGE: [P; 5] = [(0.0, 1.0), (0.09, 0.72), (0.0, 0.5), (0.22, 0.24), (0.12, 0.0)];
+    let size = |p: &P| (p.0 * w, p.1 * h);
+    // (where one of these lines is at the height `y`)
+    let at = |line: &[P], y: f64| -> f64 {
+        line.windows(2)
+            .find(|q| (q[0].1 - y) * (q[1].1 - y) <= 0.0 && (q[0].1 - q[1].1).abs() > 1e-9)
+            .map_or(line[0].0, |q| lerp(q[0].0, q[1].0, (y - q[0].1) / (q[1].1 - q[0].1)))
+    };
+    let mut t = Tool::new(Place::facing(up(foot, 0.4), 0.0).scaled(1.0, up_));
+    let whole: Vec<P> = LEFT.iter().chain(&RIGHT[1..]).map(size).collect();
+    t.slab(&whole, ROCK).flat();
+    let shade: Vec<P> = RIGHT.iter().chain(RIDGE.iter().rev()).map(size).collect();
+    t.slab(&shade, ROCK_LO).flat();
+    if snow > 0.02 {
+        // all above the snow line, which goes down in tongues
+        let low = lerp(0.97, 0.4, snow);
+        let cap = |edge: &[P], n: i32, flip: f64| -> Vec<P> {
+            let mut pts: Vec<P> = (0..=6)
+                .map(|i| {
+                    let y = lerp(1.0, low, f64::from(i) / 6.0);
+                    size(&(at(edge, y), y))
+                })
+                .collect();
+            for i in 1..n {
+                let u = f64::from(i) / f64::from(n);
+                let y = low + 0.085 * snow * flip * if i % 2 == 0 { 1.0 } else { -1.0 };
+                pts.push(size(&(lerp(at(edge, low), at(&RIDGE, low), u), y)));
+            }
+            pts.extend((0..=6).map(|i| {
+                let y = lerp(low, 1.0, f64::from(i) / 6.0);
+                size(&(at(&RIDGE, y), y))
+            }));
+            pts
+        };
+        t.slab(&cap(&RIGHT, 4, 1.0), SNOW_LO).flat();
+        t.slab(&cap(&LEFT, 5, 1.0), SNOW).flat();
+        if crack > 0.0 {
+            let line: Vec<P> = (0..=7)
+                .map(|i| {
+                    let u = f64::from(i) / 7.0 * crack;
+                    let y = 0.66 + if i % 2 == 0 { 0.05 } else { -0.05 };
+                    size(&(lerp(at(&LEFT, y), at(&RIGHT, y), u), y))
+                })
+                .collect();
+            t.taper(&line, 0.12, 0.09, CRACK).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// A snowball, `r` in radius, turned by `roll`.
+fn snowball(fx: &mut Fx, at: P3, r: f64, roll: f64) {
+    if r < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(r, r));
+    t.oval((0.0, 0.0), 1.0, 1.0, SNOW)
+        .oval((0.3, -0.34), 0.42, 0.3, SNOW_LO)
+        .flat()
+        .oval((-0.42, 0.3), 0.18, 0.12, SNOW_LO)
+        .flat();
+    fx.tool(t);
+}
+
+/// The snow that lies on the head of the ball at `at`: `n` snowballs of it.
+fn heap(fx: &mut Fx, at: P, h: f64, n: f64, roll: f64) {
+    if n < 0.05 {
+        return;
+    }
+    let k = 0.56 + 0.2 * n;
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k, k));
+    t.oval((-0.55, 0.92), 0.42, 0.3, SNOW)
+        .oval((0.6, 0.9), 0.4, 0.28, SNOW)
+        .oval((0.0, 1.08), 0.68, 0.24 + 0.2 * n, SNOW)
+        .oval((0.3, 0.92), 0.4, 0.13, SNOW_LO)
+        .flat();
+    fx.tool(t);
+}
+
+/// When all of it lies still, a heap over the ball, and when that has become a snowman: beats from its coming down.
+const HEAPED: f64 = 0.24;
+const BUILT: f64 = 0.72;
+
+/// The avalanche, `v` beats from its coming down on the ball at `c`: billow over billow down the slope, over it, and there
+/// it stops, a heap, out of which something comes (it is up there at -0.85 and gone at [`BUILT`]).
+fn avalanche(fx: &mut Fx, c: P, v: f64, t: f64, seed: u64) {
+    if !(-0.85..1.3).contains(&v) {
+        return;
+    }
+    let u = seg(v, -0.85, 0.0);
+    // its front, its back and how wide it is
+    let front = if v < 0.0 {
+        lerp(-3.4, -1.5, ei(u))
+    } else {
+        lerp(-1.5, 2.4, eo(seg(v, 0.0, HEAPED)))
+    };
+    let back = lerp(-3.7, -0.9, eio(seg(v, -0.15, HEAPED + 0.06)));
+    let settle = ei(seg(v, HEAPED + 0.14, BUILT));
+    let rolls = 1.0 - seg(v, HEAPED - 0.05, HEAPED + 0.1);
+    let wide = lerp(1.5, 2.5, u);
+    let rows = 5;
+    if settle < 1.0 && front > back {
+        let mut mass = Tool::new(Place::page(MID + 2.4));
+        for j in 0..rows {
+            let far = f64::from(j) / f64::from(rows - 1);
+            let y = lerp(back, front, far);
+            // (the rows in front reach out less far to the sides, as a tongue does)
+            let half = wide * (1.0 - 0.34 * far * far) * (1.0 - 0.3 * (1.0 - far));
+            for i in 0..5 + j % 2 {
+                let n = 540 + 10 * i as u64 + j as u64;
+                let across = f64::from(i) / f64::from(4 + j % 2) * 2.0 - 1.0;
+                let r = (0.66 + 0.34 * rnd(seed, n)) * lerp(0.6, 1.0, u) * (1.0 - settle);
+                let boils = rolls * 0.24 * sin(t * (12.0 + 6.0 * rnd(seed, n + 100)) + 2.3 * f64::from(i + j));
+                let p = (
+                    c.0 + across * half * (1.0 - 0.45 * settle),
+                    c.1 + y + 0.32 * (1.0 - across * across) + boils + 0.8 * settle * (1.0 - far),
+                );
+                // (each a round cloud, lit from above)
+                mass.dot(p, r, SNOW_LO).flat();
+                mass.dot((p.0 - 0.1 * r, p.1 - 0.17 * r), 0.85 * r, SNOW).flat();
+            }
+        }
+        fx.tool(mass);
+    }
+    // the powder ahead of it, to its sides, and where it lies
+    for i in 0..9u64 {
+        let at = -0.5 + 0.14 * i as f64;
+        let age = seg(v, at, at + 0.6);
+        if age > 0.0 && age < 1.0 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let x = side * (0.75 * wide + 1.1 * age + 0.4 * rnd(seed, 580 + i));
+            let y = lerp(-1.6, 2.2, seg(at, -0.4, 0.5)) + 0.5 * rnd2(seed, 590 + i);
+            fx.puff(up((c.0 + x, c.1 + y), MID + 3.0), 1.15, hex(0xeaf4ff), age, seed + 600 + i);
+        }
+    }
+    fx.chips(up((c.0, c.1 - 0.6), MID + 3.0), None, v.max(-1.0) * 0.5, 0.7, 12, 8.0, SNOW, seed + 620);
+}
+
+fn yodel(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    // (a ball that is knocked to another place takes the snow with it, and the mountains)
+    let left = s.given.iter().find(|g| g.what == Wear::Left);
+    let c = left.map_or(s.aim.unwrap_or(s.to), |g| g.at);
+    let struck = s.blows.iter().find(|b| b.landed() && dist(b.at, c) < 0.1);
+    let burst = if left.is_some() { None } else { gone_by(s, c, s.b) };
+    let buried = burst.is_some() || left.is_some();
+    let comes = burst.map_or(COMES, |b| b + 1.0);
+    // small, big; small, big; small, big: and it listens
+    let mut size = 1.0;
+    for (i, big) in [(-4.0, 0.0), (-3.5, 1.0), (-3.0, 0.0), (-2.5, 1.0), (-2.0, 0.0), (-1.5, 1.0)] {
+        size += lerp(0.1, 0.3, big) * fade(s.since(i), 0.3) - 0.1 * (1.0 - big) * bump(seg(s.since(i), -0.12, 0.0));
+        let peak_ = (c.0, c.1 - 2.4);
+        for n in 0..3 {
+            let late = 0.13 * f64::from(n);
+            // out it goes, and half a beat later it comes back
+            for (from, to, at, w) in [(s.me, peak_, i, 0.24), (peak_, s.me, i + 0.75, 0.15)] {
+                let u = s.on(at + late, at + late + 0.8);
+                if u <= 0.0 || u >= 1.0 || (big < 0.5 && (w < 0.2 || n > 0)) {
+                    continue;
+                }
+                let an = angle(from, to);
+                let far = lerp(1.3, 0.62 * dist(from, to), u);
+                fx.arc3(up(from, MID + 1.0), far, an - 0.36, an + 0.36, w, hex(0xfff3c4), 1.0 - u * u);
+            }
+        }
+    }
+    let ears = bump(s.on(-1.0, -0.2));
+    let oops = bump(s.on(comes - 1.0, comes + 0.2));
     fx.pose(
         s.who,
         Pose {
-            off: (0.0, -0.5 * high - 0.12 * note_),
-            squash: 0.18 * high + 0.12 * note_ - 0.2 * duck,
+            size,
+            squash: 0.12 * (size - 1.0) - 0.16 * oops,
             way: PI / 2.0,
-            roll: 5.0 * if sung.rem_euclid(2.0) < 0.5 { 1.0 } else { -1.0 } * note_ - 12.0 * s.dir() * duck,
-            size: 1.0 + 0.1 * fade(s.since(-3.0), 0.3),
+            roll: 10.0 * s.dir() * ears - 9.0 * s.dir() * oops,
+            off: (0.0, -0.5 * (size - 1.0)),
             ..Pose::REST
         },
     );
-    cube(fx, s, shot);
-    if let Some(b) = s.blows.first().filter(|b| b.landed() && !b.shielded && !b.popped) {
-        // (the steps are its state's: see `stairs`)
-        fx.pool(b.at, 3.0, SCALE[0].1, fade(b.age, 0.4));
+    // the peaks: they stand up out of the paper, each on its beat, and they tremble before the end
+    let v = if buried { s.b - comes } else { -9.0 };
+    let shiver = 0.07 * cos(70.0 * s.t) * seg(v, -1.0, -0.5) * (1.0 - seg(v, 0.2, 0.5));
+    let down = if buried { ei(seg(v, 0.1, 0.6)) } else { ei(s.on(2.6, 3.2)) };
+    for (i, &(foot, w, h, b)) in PEAKS.iter().enumerate() {
+        let up_ = pop(s.on(b, b + 0.32)) * (1.0 - down);
+        let at = (c.0 + s.dir() * foot.0 + shiver, c.1 + foot.1);
+        let runs = seg(v, -2.0 + [0.22, 0.0, 0.5][i], -1.75 + [0.25, 0.0, 0.5][i]);
+        peak(fx, at, w, h, up_, still_up(v), runs);
+        let age = s.since(b + 0.1);
+        fx.dust((at.0 - 0.5 * w, at.1), 1.1, seg(age, 0.0, 0.45), s.seed + 700 + i as u64);
+        // a beam of snow dust off the top as it stands up
+        fx.chips(up((at.0, at.1 - h), 1.5), None, age, 0.6, 4, 3.0, SNOW, s.seed + 710 + i as u64);
     }
-}
-
-/// DO, a block that tumbles over the page a quarter turn an eighth, and is right way up as it runs under the ball.
-fn cube(fx: &mut Fx, s: &Strike, shot: &Shot) {
-    let (word, col) = SCALE[0];
-    let grown = pop(s.on(-3.7, -3.2));
-    let hit = s.blows.iter().any(|b| b.landed() && !b.shielded);
-    if grown <= 0.0 || (shot.age >= 0.0 && hit) || shot.age > 0.9 {
-        return;
+    if (-1.0..0.6).contains(&v) {
+        fx.ripple(c, 5.0, 1.3, 4.0, 0.1 * seg(v, -1.0, -0.2) * (0.6 + 0.4 * sin(s.t * 40.0)));
     }
-    let half = 0.86;
-    let v = 6.0 * s.on(-3.0, 0.0);
-    let (k, f) = (v.floor().min(5.0), v - v.floor().min(5.0));
-    // (it stands on its edge for a moment and falls over it)
-    let g = if f < 0.45 {
-        0.35 * eo(f / 0.45)
-    } else {
-        0.35 + 0.65 * ei((f - 0.45) / 0.55)
-    };
-    let u = (k + g) / 6.0;
-    let (end, way) = shot.at(1.0);
-    let (p, _) = shot.at(u);
-    let back = half * u;
-    let mut at = polar(p, way, -back);
-    let mut turn_ = (k + g - 6.0) * 0.5 * PI * s.dir();
-    let mut high = 0.42 * bump(g) * half;
-    let mut size = grown;
-    if shot.age >= 0.0 && !hit {
-        // it met something harder: it drops where it is
-        at = polar(end, way, -half - 1.2 * eo(seg(shot.age, 0.0, 0.3)));
-        turn_ = -0.5 * PI * s.dir() * eo(seg(shot.age, 0.0, 0.4));
-        high = 0.0;
-        size = 1.0 - ei(seg(shot.age, 0.6, 0.85));
+    // two snowballs, and that was all
+    let top = (c.0 + 0.15 * s.dir(), c.1 + PEAKS[0].0.1 - PEAKS[0].2);
+    for (i, b) in [0.0, 1.0].into_iter().enumerate() {
+        let side = if i == 0 { -1.0 } else { 1.0 };
+        if i == 1 && (burst.is_some() || !buried) {
+            continue;
+        }
+        let u = s.on(b - 0.95, b);
+        let r = lerp(0.35, 0.86, u);
+        let rests = (c.0 + 0.12 * side, c.1 - 0.95 - r);
+        if u > 0.0 && s.b < b {
+            // down the slope in three hops
+            let n = (3.0 * u).min(2.999);
+            let g = u.max(0.0);
+            let p = along(top, rests, g * (0.35 + 0.65 * g));
+            let hop = [0.5, 0.75, 0.55][n as usize] * bump(n - n.floor());
+            let at = (p.0 + side * 1.1 * bump(g), p.1 - hop);
+            snowball(fx, up(at, MID + 1.2), r, side * 9.0 * g);
+        }
+        // plop
+        let age = s.since(b);
+        if age >= 0.0 && s.b < b + 0.16 {
+            let k = fade(age, 0.2);
+            snowball(fx, up((rests.0, rests.1 + 0.35 * (1.0 - k)), MID + 1.2), r * (0.9 + 0.1 * k), 0.0);
+        }
+        fx.chips(up((c.0, c.1 - 1.0), MID + 1.4), Some(-PI / 2.0), age, 0.55, 8, 5.0, SNOW, s.seed + 720 + i as u64);
+        fx.puff(up((c.0 - 0.9, c.1 - 1.1), MID + 1.4), 0.6, SNOW, seg(age, 0.0, 0.45), s.seed + 730);
+        fx.puff(up((c.0 + 0.9, c.1 - 1.1), MID + 1.4), 0.6, SNOW, seg(age, 0.0, 0.45), s.seed + 731);
     }
-    if size < 0.05 {
-        return;
-    }
-    let place = Place::facing(up((at.0, at.1 - high), 0.5 + high), turn_).scaled(size, size);
-    fx.pool(at, 2.2, col, 0.6);
-    let lit = s.b < -3.0 || f < 0.5 || shot.age >= 0.0;
-    plate(
-        fx,
-        place,
-        half,
-        half,
-        mix(NIGHT, col, 0.12),
-        col,
-        if lit { 0.4 } else { 0.0 },
-    );
-    let (letters, wide) = set(word);
-    for &(c, x) in &letters {
-        glyph(
-            fx,
-            place,
-            c,
-            (0.72 * (x - wide / 2.0), -0.36),
-            0.72,
-            Tube {
-                col,
-                core: 0.6,
-                r: 0.1 * size,
-                free: false,
+    if let Some(b) = struck.filter(|b| !b.popped && !b.shielded && buried) {
+        // that was all? it shrugs; then it feels it too
+        let shrug = bump(s.on(1.35, 1.7));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (shiver, -0.28 * shrug),
+                squash: 0.12 * shrug,
+                way: PI / 2.0,
+                roll: 14.0 * ring(s.since(1.35), 2.6, 0.6),
+                ..Pose::REST
             },
         );
     }
-    if k >= 1.0 && f < 0.4 && s.b < 0.0 {
-        fx.dust((at.0, at.1 + half), 0.7, f / 0.4, s.seed + k as u64);
+    if burst.is_some() {
+        avalanche(fx, c, v, s.t, s.seed);
     }
 }
 
-/// One step of the stair, the middle of its front edge at `at`: a dark block with its word, and its top lit.
-fn stair(fx: &mut Fx, at: P, h: f64, i: usize, lit: f64, size: f64) {
-    let (word, col) = SCALE[i];
-    let place = Place::facing(up(at, h), 0.0).scaled(size, size);
-    let (w, d) = STEP;
-    let mut block = Tool::new(place);
-    block
-        .slab(
-            &[(-w, 0.0), (w, 0.0), (w, -d), (-w, -d)],
-            mix(NIGHT, col, 0.1 + 0.16 * lit),
-        )
-        .slab(
-            &[(-0.86 * w, 0.42), (0.86 * w, 0.42), (w, 0.0), (-w, 0.0)],
-            mix(mix(col, NIGHT, 0.35), mix(col, WHITE, 0.45), lit),
-        );
-    fx.tool(block);
-    let (letters, wide) = set(word);
-    let cap = 0.66;
-    for &(c, x) in &letters {
-        glyph(
-            fx,
-            place,
-            c,
-            (cap * (x - wide / 2.0), -0.5 * d - 0.5 * cap),
-            cap,
-            Tube {
-                col,
-                core: 0.35 + 0.35 * lit,
-                r: 0.088 * size,
-                free: false,
-            },
-        );
-    }
-}
-
-/// The ball is sung up the stair: a step comes up under it each eighth and the others move down one; then they pop from
-/// the bottom, it stands on nothing, looks, and falls.
-fn stairs(fx: &mut Fx, w: &Worn) {
+/// What the ball wears while the snow is still up there: what lay on its head already; and then all of it.
+fn snowed(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Left {
         return;
     }
-    // (the page is about 26 balls wide; the stair comes from the other side)
-    let from = if w.at.0 > 12.9 { -1.0 } else { 1.0 };
+    if w.ended.is_none() {
+        let n = pop(seg(w.b, 0.12, 0.3)) + pop(seg(w.b, 1.12, 1.3));
+        heap(fx, w.at, MID + 1.0, n, 0.0);
+    }
+    if w.ended.is_none() || w.b > 3.5 {
+        avalanche(fx, w.at, w.b - COMES, w.t, w.seed);
+    }
+}
+
+/// The snowman whose head is the ball at `at` (or who has none), `up_` how far it has risen, `melt` how far it is gone.
+fn snowman(fx: &mut Fx, w: &Kept, up_: f64, melt: f64) {
+    let dir = if w.side == 0 { 1.0 } else { -1.0 };
     let c = w.at;
-    if let Some(age) = w.ended {
-        if w.blow.is_some() || w.b > 3.5 {
-            crash(fx, w, c, from, age);
-        }
+    let h = LOW - 0.1;
+    let k = up_ * (1.0 - 0.75 * melt);
+    if k < 0.05 {
         return;
     }
-    let b = w.b;
-    let top = (2.0 * b).floor().clamp(0.0, 6.0);
-    let since = (b - 0.5 * top) * w.beat;
-    // the escalator: how far the steps have moved down since the last one came
-    let come = eo(seg(since, 0.0, 0.13));
-    let high = top + come;
-    let gone = |i: usize| s_on(b, POPS + 0.06 * i as f64, POPS + 0.06 * i as f64 + 0.1);
-    let foot = (c.0, c.1 + 0.72);
-    for i in (0..=top as usize).rev() {
-        let down = top - i as f64 - (1.0 - come);
-        let at = (foot.0 + from * RISE.0 * down.max(0.0), foot.1 + RISE.1 * down.max(0.0));
-        // the new one shoves up from under the page; the last one folds
-        let new = i as f64 == top;
-        let at = match (new, i) {
-            // (the first is the block that has just run into it)
-            (true, 0) => along((c.0 + from * 1.9, c.1 - 0.5), at, come),
-            (true, _) => (at.0, at.1 + 0.9 * (1.0 - come)),
-            _ => at,
-        };
-        let fold = 1.0 - eo(seg(down, SEEN as f64 - 1.0, SEEN as f64 - 0.2));
-        let pops = gone(i);
-        let size = fold * (1.0 + 0.25 * bump(pops)) * if pops >= 1.0 { 0.0 } else { 1.0 - 0.6 * ei(pops) };
-        if size < 0.06 {
-            if pops >= 1.0 && fold > 0.1 {
-                let age = (b - POPS - 0.06 * i as f64 - 0.1) * w.beat;
-                let mid = (at.0, at.1 + 0.4);
-                fx.scraps(up(mid, 0.6), age, 0.5, 7, 6.0, SCALE[i].1, w.seed + i as u64);
-                fx.puff(
-                    up(mid, 0.6),
-                    0.9,
-                    mix(SCALE[i].1, WHITE, 0.6),
-                    seg(age, 0.0, 0.35),
-                    w.seed + 9 + i as u64,
-                );
+    let sink = 1.5 * melt;
+    let mut t = Tool::new(Place::page(h));
+    // the heap it stands on, its belly, its arms of twigs, its buttons
+    t.oval((c.0, c.1 + 3.35), 2.35 * k, 0.85 * k, SNOW)
+        .dot((c.0 - 1.5 * k, c.1 + 3.3), 0.62 * k, SNOW)
+        .dot((c.0 + 1.6 * k, c.1 + 3.4), 0.55 * k, SNOW)
+        .oval((c.0 + 0.5, c.1 + 3.75), 1.5 * k, 0.28 * k, SNOW_LO)
+        .flat();
+    let belly = (c.0, c.1 + 1.95 + sink);
+    for x in [-1.0, 1.0] {
+        let wave = 0.22 * sin(5.0 * w.t + x);
+        let (a, b) = (
+            (belly.0 + x * 1.1 * k, belly.1 - 0.25),
+            (belly.0 + x * 2.45 * k, belly.1 - 1.15 - wave),
+        );
+        t.taper(&[a, b], 0.13 * k, 0.09 * k, TWIG)
+            .taper(&[along(a, b, 0.7), (b.0 - 0.1 * x, b.1 - 0.5)], 0.08 * k, 0.05 * k, TWIG)
+            .taper(&[along(a, b, 0.8), (b.0 + 0.45 * x, b.1 + 0.2)], 0.08 * k, 0.05 * k, TWIG);
+    }
+    t.dot(belly, 1.42 * k, SNOW)
+        .oval((belly.0 + 0.45 * k, belly.1 + 0.72 * k), 0.62 * k, 0.3 * k, SNOW_LO)
+        .flat();
+    for y in [-0.35, 0.2, 0.75] {
+        t.dot((belly.0 - 0.1 * dir, belly.1 + y * k), 0.17 * k, COAL).flat();
+    }
+    fx.tool(t);
+    let carrot = |fx: &mut Fx, at: P, h: f64, roll: f64, k: f64| {
+        let mut n = Tool::new(Place::along(up(at, h), roll).scaled(k, k));
+        n.slab(&[(0.0, 0.26), (1.25, 0.0), (0.0, -0.26), (-0.12, 0.0)], CARROT)
+            .slab(&[(0.1, 0.2), (0.7, 0.05), (0.1, 0.04)], hex(0xffc27a))
+            .flat();
+        fx.tool(n);
+    };
+    if let Some(gone) = w.gone {
+        // nobody is under the snow: the nose and the eyes have come down on the heap in front
+        let u = seg(gone - 1.35 * w.beat, 0.0, 0.7 * w.beat);
+        let falls = |x: f64, y: f64| (c.0 + x * eo(u), lerp(c.1 + 0.4, c.1 + y, u) - 1.1 * bump(u));
+        let turn_ = if dir < 0.0 { PI } else { 0.0 } + dir * (0.25 + 5.0 * (1.0 - u));
+        carrot(fx, falls(-0.2 * dir, 3.35), MID, turn_, 1.25 * k);
+        let mut e = Tool::new(Place::page(MID));
+        for (x, y) in [(-0.85, 3.1), (-1.3, 3.5)] {
+            e.dot(falls(x * dir, y), 0.2 * k, COAL);
+        }
+        fx.tool(e);
+        return;
+    }
+    // its face is on the glass: two coals, a carrot, and what is left of the snow for a hat
+    let r = w.size * (1.0 - melt);
+    if r < 0.1 || up_ < 0.3 {
+        return;
+    }
+    let h = MID + 0.9 + w.lift;
+    heap(fx, w.at, h, 2.0 * (1.0 - melt), w.roll);
+    let place = Place::facing(up(w.at, h), w.roll).scaled(r, r);
+    let mut e = Tool::new(place);
+    for x in [-1.0, 1.0] {
+        e.dot((0.4 * x + 0.1 * dir, 0.3), 0.17 * r, COAL);
+    }
+    for (x, y) in [(-0.42, -0.42), (-0.16, -0.58), (0.14, -0.6), (0.42, -0.46)] {
+        e.dot((x + 0.1 * dir, y), 0.1 * r, COAL);
+    }
+    fx.tool(e);
+    let nose = place.point((0.05 * dir, -0.05));
+    carrot(fx, nose, h + 0.1, w.roll + if dir < 0.0 { PI - 0.12 } else { 0.12 }, r);
+}
+
+/// What the balls keep of it all: a quiff for the rest of the evening, and for a turn the snowman they are the head of.
+fn souvenirs(fx: &mut Fx, w: &Kept) {
+    for &(level, age) in &w.had {
+        let b = age / w.beat;
+        match level {
+            Some(Level::Lv2) => quiffed(fx, w, b),
+            Some(Level::Lv3) => {
+                // (the snow came at once on one that burst)
+                let burst = w.gone.map(|g| b - g / w.beat);
+                let comes = burst.map_or(COMES, |at| if at < COMES - 0.2 { at + 1.0 } else { COMES });
+                let ends = if burst.is_some() { comes + 3.6 } else { MELTS };
+                if burst.is_none_or(|at| at < COMES + 0.3) && b > comes + HEAPED && b < ends {
+                    let up_ = pop(seg(b, comes + HEAPED + 0.12, comes + BUILT));
+                    snowman(fx, w, up_, ei(seg(b, ends - 1.0, ends)));
+                }
             }
+            _ => {}
+        }
+    }
+}
+
+/// What is left on the page when it has melted: a puddle, a carrot, three coals and a twig.
+fn melted(fx: &mut Fx, s: &Strike) {
+    for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0).take(1) {
+        let seed = s.seed + 800 + i as u64;
+        let c = s.aim.unwrap_or(m.at);
+        let burst = s.blows.iter().any(|b| b.popped && dist(b.at, c) < 0.1);
+        let from = if burst { 4.4 } else { MELTS - 0.6 };
+        let k = eo(seg(m.age / s.beat, from, from + 1.0));
+        if k <= 0.0 {
             continue;
         }
-        let lit = if new { fade(since, 0.4).max(0.35) } else { 0.25 };
-        fx.pool(
-            (at.0, at.1 + 0.6),
-            1.9,
-            SCALE[i].1,
-            0.35 + 0.5 * if new { fade(since, 0.3) } else { 0.0 },
-        );
-        stair(fx, at, LOW + 0.03 * (top - i as f64), i, lit, size);
-    }
-    // the ball: up a step with a hop; it hangs; it looks; it falls
-    let hop = if b < POPS { bump(seg(since, 0.0, 0.2)) } else { 0.0 };
-    let fall = ei(s_on(b, FALLS, 4.0));
-    let hang = s_on(b, POPS + 0.3, FALLS);
-    let up_ = 0.5 * high * (1.0 - fall);
-    let shake = if hang > 0.35 && fall <= 0.0 {
-        0.06 * cos(60.0 * w.t)
-    } else {
-        0.0
-    };
-    fx.pose(
-        w.ball,
-        Pose {
-            off: (shake, (-0.1 * high - 0.3 * hop) * (1.0 - fall)),
-            lift: up_ + 0.5 * hop,
-            roll: from * (-26.0 * eio(seg(hang, 0.15, 0.4)) * (1.0 - fall)) + 300.0 * from * fall,
-            squash: 0.16 * bump(seg(since, 0.0, 0.12)) * f64::from(b < POPS) + 0.3 * fall,
-            way: PI / 2.0,
-            ..Pose::REST
-        },
-    );
-    if fall > 0.0 {
-        fx.streaks(
-            up((c.0, c.1 - 1.0), MID + 1.0),
-            PI / 2.0,
-            2.6 * fall,
-            0.9,
-            WHITE,
-            0.9 * fall,
-        );
-    }
-}
-
-/// How far `b` is from `a` to `z`, 0 to 1.
-fn s_on(b: f64, a: f64, z: f64) -> f64 {
-    seg(b, a, z)
-}
-
-/// It comes down: the page gives, and there is the last note of the scale.
-fn crash(fx: &mut Fx, w: &Worn, c: P, from: f64, age: f64) {
-    thud(fx, c, 1.9, age, w.seed);
-    fx.cracks(
-        c,
-        2.6,
-        9,
-        eo(seg(age, 0.0, 0.12)),
-        0.8 * (1.0 - seg(age, 0.8, 1.2)),
-        w.seed,
-    );
-    fx.ripple(c, 9.0 * age, 1.6, 2.0, 0.28 * fade(age, 0.6));
-    fx.pose(
-        w.ball,
-        Pose {
-            squash: -0.42 * fade(age, 0.22) + 0.1 * ring(age, 6.0, 0.6),
-            way: PI / 2.0,
-            roll: 14.0 * ring(age, 5.0, 0.7),
-            ..Pose::REST
-        },
-    );
-    // DO!, an octave up
-    let size = 1.35 * pop(seg(age, 0.02, 0.16)) * (1.0 - ei(seg(age, 0.45, 0.62)));
-    if size > 0.05 {
-        let (letters, wide) = set("DO!");
-        let out = eo(seg(age, 0.0, 0.3));
-        let at = up((c.0 - from * (1.9 + 1.3 * out), c.1 - 1.1 * out), HIGH);
-        let place = Place::facing(at, -0.12 + 0.1 * ring(age, 5.0, 0.5)).scaled(size, size);
-        for &(ch, x) in &letters {
-            glyph(
-                fx,
-                place,
-                ch,
-                (x - wide / 2.0, -0.5),
-                1.0,
-                Tube {
-                    col: SCALE[0].1,
-                    core: 0.55,
-                    r: 0.15 * size,
-                    free: true,
-                },
-            );
-        }
-        fx.glow(at, 2.4, SCALE[0].1, 0.7 * fade(age, 0.6));
-    }
-}
-
-/// What it leaves: the dent, and beside it the last step, broken off, its word gone out.
-fn last_step(fx: &mut Fx, s: &Strike) {
-    for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 4.0 * s.beat) {
-        let seed = s.seed + 400 + i as u64;
-        fx.cracks(m.at, 2.0, 7, 1.0, 0.5, seed);
-        fx.scorch(m.at, 1.3, 0.3, seed);
-        let (at, a) = ((m.at.0 + 1.9 * s.dir(), m.at.1 + 1.75), 0.35 + 0.3 * rnd2(seed, 1));
-        let q = |x: f64, y: f64| off(at, a, x, y);
+        let at = (c.0 - 0.2, c.1 + 2.6);
+        fx.soak(at, 1.9 * k, hex(0xb8dcff), 0.6 * k, seed);
         let mut pen = fx.paper();
-        pen.poly(
-            &[
-                q(-0.95, -0.5),
-                q(0.4, -0.55),
-                q(0.62, -0.1),
-                q(0.9, -0.2),
-                q(0.95, 0.5),
-                q(-0.9, 0.52),
-            ],
-            hex(0x3a3148),
-            0.85,
-        )
-        .poly(
-            &[
-                q(-0.86, -0.42),
-                q(0.34, -0.46),
-                q(0.56, 0.0),
-                q(0.84, -0.08),
-                q(0.87, 0.42),
-                q(-0.82, 0.44),
-            ],
-            hex(0x4d4160),
-            0.9,
-        );
-        let (letters, wide) = set("TI");
-        for (c, x) in letters {
-            painted(
-                &mut pen,
-                c,
-                q(0.62 * (x - wide / 2.0) - 0.12, 0.3),
-                a,
-                0.62,
-                hex(0x9a8a78),
+        for (x, y) in [(-0.9, 0.2), (0.75, -0.35), (0.2, 0.55)] {
+            pen.disc((at.0 + x, at.1 + y), 0.19, COAL, k);
+        }
+        let a = 0.5 + 0.5 * rnd2(seed, 2);
+        for (g, col) in [(0.07, COAL), (0.0, CARROT)] {
+            pen.poly(
+                &[
+                    off(at, a, -0.35 - g, -0.24 - g),
+                    off(at, a, 0.85 + 2.0 * g, 0.0),
+                    off(at, a, -0.35 - g, 0.24 + g),
+                ],
+                col,
+                k,
             );
         }
-    }
-}
-
-/// The letter `c` painted on the page, its foot at `at`, `k` high and turned by `a`: a tube gone out.
-fn painted(pen: &mut Pen, c: char, at: P, a: f64, k: f64, col: Col) {
-    for line in letter(c).0 {
-        let pts: Vec<P> = line.iter().map(|p| off(at, a, k * p.0, -k * p.1)).collect();
-        pen.stroke(&pts, 0.2 * k, 0.2 * k, hex(0x2c2436), 0.75)
-            .stroke(&pts, 0.11 * k, 0.11 * k, col, 0.9);
+        pen.line(off(at, a + 1.4, 0.7, 0.9), off(at, a + 1.2, 1.9, 0.7), 0.12, TWIG, k);
     }
 }
 
