@@ -6,12 +6,12 @@
 //! - LOW, THE ELEPHANT (wave): an elephant stampedes across the enemy side.
 //!
 //! There is an elephant in the room, and for most of the video nobody says so: it arrives piece by piece. What is drawn:
-//! first only its footprints, one a beat, the last one on the enemy (which lies there flat as a coin; or thinks they went
-//! past, and goes on two steps farther stuck to the sole; or is what they slip on); then its trunk, which uncoils out of
-//! the ball, slaps the page flat and lifts the enemy with a pop; then all of it, from the side, in a paper hat: it trots
-//! up, tries the ball with one foot, leaps, and trots on the ball until the ball shoots out from under it like soap; and
-//! at last from above, with a blanket on: it tramples the enemy's half and runs off the page, because behind it comes a
-//! mouse.
+//! first only its legs, from above the picture (they sneak up in slippers with a rabbit's face, and one of these stays on
+//! the enemy's head; or tread on him with a bare foot, and he sticks to the sole like chewing gum; or come on a roller skate
+//! and cannot brake); then its trunk, with a red bat in it, on which the enemy bounces on a rubber band until the band snaps
+//! and he comes down on its nose; then all of it, from the side, in a paper hat: it trots up, tries the ball with one foot,
+//! leaps, and trots on the ball until the ball shoots out from under it like soap; and at last from above, with a blanket
+//! on: it tramples the enemy's half and runs off the page, because behind it comes a mouse.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -198,24 +198,271 @@ fn step(fx: &mut Fx, s: &Strike, c: P, r: f64, way: f64, on: f64, stays: f64, se
     }
 }
 
-// ---- Walking bass: nobody is there
+// ---- Walking bass: one sees its legs, and never whose they are
 
-/// How big its feet are.
+/// Its legs, and what it has on its feet.
+const LEG: Col = hex(0xc0bad0);
+const BUNNY: Col = hex(0xff9cc6);
+const FLUFF: Col = hex(0xfff4fa);
+const NOSE: Col = hex(0xe0457c);
+const GUM: Col = hex(0xff7fb4);
+const ROLLER: Col = hex(0xffd23a);
+/// How far up a leg is out of the picture.
+const OUT: f64 = 13.0;
+/// How big its feet are, in the prints they leave.
 const FOOT: f64 = 1.75;
-/// How many beats the ball lies there flat.
-const FLAT: f64 = 2.0;
 
-/// The turn, one of three: the last print is on the enemy, which lies there flat as a coin; or the prints go past it, stop,
-/// turn round on the spot, and tread on it from behind, and it sticks to the sole for two more steps; or the last step slips
-/// on it: a long skid, and the print of what one sits down on.
+/// One of its legs: where its sole's middle comes down on the page, how far over that it is (up the page), how far the leg
+/// leans, and how it is pressed (0 as it is, 0.1 a tenth flatter).
+#[derive(Clone, Copy)]
+struct Leg {
+    at: P,
+    over: f64,
+    lean: f64,
+    press: f64,
+}
+
+impl Leg {
+    /// Its own page: the sole's middle at 0, up along the leg.
+    fn place(&self, more: f64) -> Place {
+        let p = (
+            self.at.0 + self.over * sin(self.lean),
+            self.at.1 - self.over * cos(self.lean),
+        );
+        Place::facing(up(p, MID + 0.9 + more), self.lean).scaled(1.0 + 0.6 * self.press, 1.0 - self.press)
+    }
+
+    /// The leg itself, as thick as a tree, and its foot: a round sole and four toenails.
+    fn draw(&self, fx: &mut Fx) {
+        if self.over > OUT {
+            return;
+        }
+        let mut t = Tool::new(self.place(0.0));
+        shank(&mut t, 0.0, 0.7);
+        let foot = [
+            (-1.62, 0.0),
+            (-1.78, 0.42),
+            (-1.52, 1.10),
+            (-1.22, 1.62),
+            (1.22, 1.62),
+            (1.52, 1.10),
+            (1.78, 0.42),
+            (1.62, 0.0),
+        ];
+        t.slab(&foot, LEG);
+        t.taper(&[(-1.15, 1.42), (0.0, 1.24), (1.15, 1.42)], 0.05, 0.05, INK)
+            .flat()
+            .glass(0.34);
+        for i in 0..4 {
+            let x = -1.14 + 0.76 * f64::from(i);
+            t.oval((x, 0.32), 0.36, 0.40, INK).flat();
+            t.oval((x, 0.30), 0.28, 0.32, IVORY).flat();
+        }
+        fx.tool(t);
+    }
+
+    /// The same in a pink slipper with a rabbit's face, that looks to `look` with its eyes `wide` open, its ears `flop`
+    /// to the side. `foot` in it, or nobody's foot any more.
+    fn slippered(&self, fx: &mut Fx, foot: bool, look: P, wide: f64, flop: f64) {
+        if self.over > OUT {
+            return;
+        }
+        if foot {
+            let mut t = Tool::new(self.place(0.0));
+            shank(&mut t, 0.0, 0.9);
+            fx.tool(t);
+        }
+        let mut t = Tool::new(self.place(0.05));
+        // the fluff round the ankle, the slipper, its sole
+        for x in [-1.12, -0.56, 0.0, 0.56, 1.12] {
+            t.dot((x, 1.62 + 0.10 * (1.2 - x * x)), 0.44, FLUFF);
+        }
+        t.slab(
+            &smooth(
+                &[
+                    (-1.75, 0.10),
+                    (-1.98, 0.62),
+                    (-1.62, 1.36),
+                    (-0.80, 1.68),
+                    (0.0, 1.72),
+                    (0.80, 1.68),
+                    (1.62, 1.36),
+                    (1.98, 0.62),
+                    (1.75, 0.10),
+                ],
+                3,
+            ),
+            BUNNY,
+        );
+        t.slab(&[(-1.78, -0.10), (1.78, -0.10), (1.84, 0.16), (-1.84, 0.16)], FLUFF);
+        // its ears: long, and they do as they like
+        for side in [-1.0, 1.0] {
+            let bend = 0.22 * side + flop;
+            let tip = |r: f64, w: f64| -> Vec<P> {
+                let root = (0.62 * side, 1.42);
+                let mid = (root.0 + 0.55 * bend, root.1 + 0.9);
+                let end = (root.0 + 1.9 * bend, root.1 + 2.05 - 0.55 * bend * bend);
+                let line = smooth(&[root, mid, end], 5);
+                let n = line.len() - 1;
+                let edge = |k: f64| -> Vec<P> {
+                    (0..=n)
+                        .map(|i| {
+                            let a = angle(line[i.max(1) - 1], line[i.max(1)]);
+                            let u = i as f64 / n as f64;
+                            off(line[i], a, 0.0, k * w * (0.62 + 1.1 * u - 1.35 * u * u * u))
+                        })
+                        .collect()
+                };
+                let mut pts = edge(r);
+                pts.extend(edge(-r).into_iter().rev());
+                pts
+            };
+            t.slab(&tip(1.0, 0.56), INK).flat();
+            t.slab(&tip(1.0, 0.47), BUNNY);
+            t.slab(&tip(1.0, 0.24), FLUFF).flat();
+        }
+        // its face
+        for side in [-1.0, 1.0] {
+            let eye = (0.66 * side, 0.98);
+            if wide < 0.2 {
+                // screwed up: > <
+                let pts = [
+                    (eye.0 + 0.28 * side, eye.1 + 0.26),
+                    (eye.0 - 0.22 * side, eye.1),
+                    (eye.0 + 0.28 * side, eye.1 - 0.26),
+                ];
+                t.taper(&pts, 0.085, 0.085, INK).flat();
+            } else {
+                t.oval(eye, 0.38, 0.42 * wide.max(0.75), INK).flat();
+                t.oval(eye, 0.30, 0.34 * wide.max(0.75), WHITE).flat();
+                t.dot((eye.0 + 0.13 * look.0, eye.1 + 0.13 * look.1), 0.15, INK).flat();
+            }
+            for y in [-0.12, 0.10] {
+                t.taper(
+                    &[(0.42 * side, 0.50 + 0.5 * y), (1.35 * side, 0.52 + 1.6 * y)],
+                    0.045,
+                    0.03,
+                    INK,
+                )
+                .flat();
+            }
+        }
+        t.slab(&[(-0.24, 0.20), (0.24, 0.20), (0.22, 0.52), (-0.22, 0.52)], INK)
+            .flat();
+        t.slab(&[(-0.17, 0.25), (-0.02, 0.25), (-0.02, 0.5), (-0.17, 0.5)], WHITE)
+            .flat();
+        t.slab(&[(0.02, 0.25), (0.17, 0.25), (0.17, 0.5), (0.02, 0.5)], WHITE)
+            .flat();
+        t.slab(&[(-0.27, 0.72), (0.27, 0.72), (0.0, 0.46)], NOSE).flat();
+        fx.tool(t);
+    }
+
+    /// The same on a red roller skate that looks to `dir`, its wheels turned by `rolled`; `foot` in it, or nobody's.
+    fn skating(&self, fx: &mut Fx, foot: bool, dir: f64, rolled: f64) {
+        if self.over > OUT {
+            return;
+        }
+        let place = |more: f64| self.place(more).scaled(dir, 1.0);
+        if foot {
+            let mut t = Tool::new(place(0.0));
+            shank(&mut t, -0.42, 2.1);
+            fx.tool(t);
+        }
+        let mut t = Tool::new(place(0.05));
+        // the wheels, the plate they hang on
+        for x in [-1.02, 1.42] {
+            t.dot((x, 0.46), 0.60, INK).flat();
+            t.dot((x, 0.46), 0.52, ROLLER);
+            t.dot((x, 0.46), 0.22, WHITE).flat();
+            t.dot(polar((x, 0.46), -rolled, 0.34), 0.10, INK).flat();
+        }
+        t.bar(-1.60, 0.86, 2.05, 1.10, WHITE);
+        // the boot, its cuff, its laces, a stripe
+        t.slab(
+            &smooth(
+                &[
+                    (-1.60, 1.10),
+                    (-1.68, 1.80),
+                    (-1.62, 2.75),
+                    (0.78, 2.75),
+                    (0.86, 2.10),
+                    (1.70, 1.92),
+                    (2.18, 1.50),
+                    (2.10, 1.10),
+                ],
+                2,
+            ),
+            HAT,
+        );
+        t.slab(&[(-1.70, 2.55), (0.88, 2.55), (0.88, 2.95), (-1.70, 2.95)], FLUFF);
+        t.slab(&[(-1.28, 1.10), (-0.70, 1.10), (-0.16, 2.55), (-0.74, 2.55)], WHITE)
+            .flat();
+        for i in 0..3 {
+            let (x, y) = (0.42 + 0.34 * f64::from(i), 2.34 - 0.26 * f64::from(i));
+            t.taper(&[(x - 0.22, y - 0.30), (x + 0.22, y + 0.04)], 0.075, 0.075, WHITE)
+                .flat();
+        }
+        fx.tool(t);
+    }
+}
+
+/// The leg of an elephant on `t`, its middle at `x`, from the height `y` up out of the picture: pale, with folds.
+fn shank(t: &mut Tool, x: f64, y: f64) {
+    t.taper(&[(x, y), (x, y + 3.0), (x, y + 17.0)], 1.24, 1.95, LEG);
+    for (i, up_) in [2.1, 2.5, 3.9, 5.7, 6.1].into_iter().enumerate() {
+        let r = 1.0 + 0.05 * up_;
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        t.taper(
+            &smooth(
+                &[
+                    (x - side * r, up_ + 0.14),
+                    (x - side * 0.4 * r, up_ - 0.06),
+                    (x + side * 0.15 * r, up_ - 0.04),
+                ],
+                3,
+            ),
+            0.05,
+            0.03,
+            INK,
+        )
+        .flat()
+        .glass(0.34);
+    }
+}
+
+/// How far its legs lean, so that they stand on `c` and stand before nobody else: toward the side it comes from.
+fn leans(s: &Strike, c: P) -> f64 {
+    let free = |lean: f64| {
+        let axis = (sin(lean), -cos(lean));
+        (s.foes.iter().chain(&s.mates))
+            .filter(|b| dist(b.at, c) > 0.5)
+            .map(|b| {
+                let q = (b.at.0 - c.0, b.at.1 - c.1);
+                let up_ = q.0 * axis.0 + q.1 * axis.1;
+                if up_ < 0.5 {
+                    9.0
+                } else {
+                    (q.0 * axis.1 - q.1 * axis.0).abs()
+                }
+            })
+            .fold(9.0, f64::min)
+    };
+    let d = -s.dir();
+    [0.22, 0.42, 0.06, 0.62, -0.18]
+        .into_iter()
+        .map(|a| a * d)
+        .find(|&a| free(a) > 2.6)
+        .unwrap_or(0.62 * d)
+}
+
+/// The turn, one of three: it sneaks up in slippers, and has lost one on the enemy's head; it treads on him and has him under
+/// its sole like chewing gum; it comes on a roller skate and cannot brake.
 fn walking(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let first = s.b - shot.gone / s.beat;
-    let lands = s.b - shot.age / s.beat;
-    let (touch, way) = shot.at(1.0);
     let hit = s.blows.first();
-    let end = hit.map_or(touch, |b| b.at);
-    // it stands up beside its ball, which cannot see it either
+    let c = hit.map_or(shot.at(1.0).0, |b| b.at);
+    // it stands up beside its ball, which cannot see whose they are either
     let nerves = s.on(-4.0, -3.4) * (1.0 - s.on(-2.0, -1.0));
     fx.pose(
         s.who,
@@ -224,304 +471,443 @@ fn walking(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    let which = if hit.is_some() { s.nth % 3 } else { 0 };
-    let steps = if which == 1 {
-        goes_past(s, shot, end, first)
-    } else {
-        goes_up(shot, end, first, lands)
-    };
-    for (k, (on, p, turned)) in steps.iter().enumerate() {
-        step(fx, s, *p, FOOT, *turned, *on, 2.2, s.seed + 7 * k as u64);
-    }
     // the enemy feels it come
     if let Some(b) = hit.filter(|_| s.age < 0.0) {
-        let fear = if which == 1 { s.on(-0.8, 0.0) } else { s.on(-2.0, 0.0) };
-        // (it has gone past: it breathes out)
-        let relief = if which == 1 {
-            bump(seg(s.b, -1.75, -1.25)) - 1.2 * bump(seg(s.b, -1.35, -0.75))
-        } else {
-            0.0
-        };
+        let fear = s.on(-2.0, 0.0);
         fx.pose(
             b.ball,
             Pose {
                 off: (0.09 * fear * sin(s.t * 75.0), 0.0),
-                size: 1.0 - 0.07 * fear + 0.13 * relief,
+                size: 1.0 - 0.07 * fear,
                 ..Pose::REST
             },
         );
-        if which == 1 {
-            let u = seg(s.b, -1.35, -0.7);
-            for i in 0..3u64 {
-                let p = (b.at.0 - s.dir() * (0.9 + 1.3 * u), b.at.1 + 0.4 - 0.3 * i as f64);
-                fx.puff(
-                    up(p, MID),
-                    0.24 + 0.1 * i as f64,
-                    WHITE,
-                    (u + 0.12 * i as f64).min(1.0),
-                    s.seed + 40 + i,
-                );
-            }
-        }
-        shaded(fx, b.at, seg(s.b, -0.6, 0.0));
-    }
-    let way = if which == 1 { way + PI } else { way };
-    let big = if hit.is_some() { 2.35 } else { FOOT };
-    step(fx, s, end, big, way, lands, 2.6, s.seed + 91);
-    if s.b >= lands {
-        fx.cracks(
-            end,
-            2.1 * big,
-            9,
-            seg(s.now, 0.0, 0.12),
-            0.75 * (1.0 - s.on(2.6, 3.8)),
-            s.seed,
-        );
     }
     let left = hit.filter(|b| !b.popped && !b.shielded);
-    match (which, left) {
-        (2, _) => slips(fx, s, end, way, left),
-        (1, Some(b)) => sticks(fx, s, b, way),
-        (_, left) => {
-            if let Some(b) = left {
-                flattened(fx, s, b, FLAT, way);
-            }
-            tiptoe(fx, s, end, lands + 1.0);
-        }
+    let walk = Walk {
+        c,
+        lean: leans(s, c),
+        steps: goes_up(shot, c, first),
+        left,
+        gone: hit.is_some_and(|b| b.popped),
+    };
+    match s.nth % 3 {
+        0 => in_slippers(fx, s, &walk),
+        1 => barefoot(fx, s, &walk),
+        _ => on_a_skate(fx, s, &walk),
     }
+}
+
+/// A walk over the page: whom it treads on (its middle), how the legs lean, the steps before, and the ball if it is still one.
+struct Walk<'a> {
+    c: P,
+    lean: f64,
+    steps: Vec<Step>,
+    left: Option<&'a Blow>,
+    gone: bool,
 }
 
 /// A step: the beat it comes down on, where, and which way its toes look.
 type Step = (f64, P, f64);
 
-/// Straight up to it: a print a beat, left and right of the way.
-fn goes_up(shot: &Shot, end: P, first: f64, lands: f64) -> Vec<Step> {
-    let n = (lands - first).round().max(1.0) as u32;
+/// Up to the enemy at `end`: a step a beat from the beat `first` on, left and right of the way.
+fn goes_up(shot: &Shot, end: P, first: f64) -> Vec<Step> {
+    let n = (-first).round().max(1.0) as u32;
     let near = (2.5 / shot.len.max(1.0)).min(0.6);
     (0..n)
         .map(|k| {
-            let (p, way) = shot.at(lerp(near, 1.0, f64::from(k) / f64::from(n)));
+            let u = f64::from(k) / f64::from(n);
+            let (p, way) = shot.at(lerp(near, 1.0, u));
             let side = if k.is_multiple_of(2) { 0.8 } else { -0.8 };
-            let p = if dist(p, end) < 0.1 { p } else { off(p, way, 0.0, side) };
+            // (the last one before him stands well clear of him)
+            let p = off(p, way, 0.0, side);
+            let far = dist(p, end);
+            let p = if far < 3.9 {
+                along(end, p, 3.9 / far.max(0.1))
+            } else {
+                p
+            };
             (first + f64::from(k), p, way)
         })
         .collect()
 }
 
-/// Past it, wide of it, in eighths; there it stops and turns round on the spot.
-fn goes_past(s: &Strike, shot: &Shot, end: P, first: f64) -> Vec<Step> {
-    let way = shot.at(1.0).1;
-    let start = shot.at((2.5 / shot.len.max(1.0)).min(0.6)).0;
-    // on the side where nobody stands in the way
-    let lane = |wide: f64| {
-        let beyond = off(end, way, 2.5, wide);
-        let edge = (beyond.0.min(s.page.0 - beyond.0)).min(beyond.1.min(s.page.1 - beyond.1));
-        let free = (s.foes.iter().chain(&s.mates))
-            .filter(|b| b.ball != s.who && dist(b.at, end) > 0.5)
-            .flat_map(|b| [0.3, 0.65, 1.0].map(|u| dist(along(start, beyond, u), b.at)))
-            .fold(4.0, f64::min);
-        (free.min(1.2 * edge), beyond)
-    };
-    let (one, other) = (lane(3.0), lane(-3.0));
-    let beyond = if other.0 > one.0 { other.1 } else { one.1 };
-    let line = angle(start, beyond);
-    let mut all: Vec<Step> = (0..4)
-        .map(|k| {
-            let u = f64::from(k) / 3.0;
-            let side = if k % 2 == 0 { 0.7 } else { -0.7 };
-            (
-                first + 0.45 * f64::from(k),
-                off(along(start, beyond, u), line, 0.0, side),
-                line,
-            )
-        })
-        .collect();
-    let back = angle(beyond, end);
-    all.push((-1.05, off(beyond, line, 0.3, 0.0), turn(line, back, 0.5)));
-    all.push((-0.60, beyond, back));
-    all
-}
-
-/// It has the ball stuck to its sole: from the blow `b` on it is in the next print too, flat, and in the one after that; then
-/// it is shaken off, spins home, and is round again.
-fn sticks(fx: &mut Fx, s: &Strike, b: &Blow, way: f64) {
-    const STEPS: [f64; 2] = [0.80, 1.60];
-    const SHAKES: f64 = 2.0;
-    const FLIES: f64 = 2.35;
-    const HOME: f64 = 2.95;
-    if b.age < 0.0 {
-        return;
-    }
-    // (across the page, where the picture is)
-    let way = if cos(way) >= 0.0 { 0.0 } else { PI };
-    let place = |i: usize| off(b.at, way, 2.75 * i as f64, if i % 2 == 1 { 1.1 } else { 0.0 });
-    for (i, on) in STEPS.iter().enumerate() {
-        step(fx, s, place(i + 1), 2.1, way, *on, 1.7, s.seed + 50 + i as u64);
-    }
-    if s.b < FLIES {
-        // where it is: under the foot, which is in the air between two steps
-        let at = STEPS.iter().filter(|on| s.b >= **on).count();
-        let next = STEPS.get(at).copied();
-        let u = next.map_or(0.0, |on| eio(seg(s.b, on - 0.42, on)));
-        let p = along(place(at), place((at + 1).min(2)), u);
-        let lift = 1.6 * bump(u);
-        let shakes = seg(s.b, SHAKES, SHAKES + 0.05);
-        let p = (p.0 + 0.55 * shakes * sin(s.t * 44.0), p.1 - 0.35 * lift);
-        let press = eo(seg(b.now, -0.01, 0.05));
-        let size = 1.0 + 0.42 * press + 0.05 * ring(b.age, 5.0, 0.6);
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (p.0 - b.at.0, p.1 - b.at.1),
-                size,
-                lift,
-                white: 0.7 * fade(b.now, 0.12),
-                ..Pose::REST
-            },
-        );
-        coin(fx, p, size * (1.0 + 0.10 * lift), b.glass);
-        // the foot it sticks to, in the air: only its shadow
-        if u > 0.0 || shakes > 0.0 {
-            looming(fx, p, 2.1, way, 0.8, 0.0);
-        }
-        return;
-    }
-    // off it comes, end over end like a coin
-    let u = seg(s.b, FLIES, HOME);
-    let p = along(place(2), b.at, eio(u));
-    let up_ = s.since(HOME);
-    if u < 1.0 {
-        let spin = cos(TAU * 2.0 * u);
-        let high = 2.2 * bump(u);
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (p.0 - b.at.0, p.1 - b.at.1 - high),
-                size: 1.0 + 0.42 * (1.0 - ei(u)),
-                squash: -0.62 * (1.0 - spin.abs()),
-                way: PI / 2.0,
-                lift: high,
-                ..Pose::REST
-            },
-        );
-        fx.streaks(up((p.0, p.1 - high), MID), angle(place(2), b.at), 2.4, 1.0, WHITE, 0.8);
-        return;
-    }
+/// Trodden on: the ball of the blow `b` flat under a sole, `k` of the way (1 flat), moved by `by`.
+fn under_the_sole(fx: &mut Fx, b: &Blow, k: f64, by: P, roll: f64) {
     fx.pose(
         b.ball,
         Pose {
-            size: 1.0 + 0.2 * ring(up_, 3.2, 0.5),
-            squash: 0.18 * ring(up_, 3.0, 0.5),
+            off: (by.0, by.1 + 0.42 * k),
+            size: 1.0 + 0.27 * k,
+            squash: -0.48 * k,
             way: PI / 2.0,
+            roll,
+            white: 0.7 * fade(b.now, 0.12),
             ..Pose::REST
         },
     );
 }
 
-/// It treads on the ball as on a marble: the foot shoots out ahead, a skid as long as three balls, and down it sits. The ball
-/// spins on the spot; and after a while somebody gets up and goes, very quietly.
-fn slips(fx: &mut Fx, s: &Strike, c: P, way: f64, left: Option<&Blow>) {
-    const SITS: f64 = 0.75;
-    // (more across the page than up or down it: that is where the picture has room)
-    let way = turn(if cos(way) >= 0.0 { 0.0 } else { PI }, way, 0.35);
-    let out = eo(seg(s.b, 0.12, 0.55));
-    let a = 1.0 - s.on(3.2, 4.1);
-    // the skid: two broad smears, the paper crumpled up at their end
-    if out > 0.0 {
-        let long = 1.6 + 3.6 * out;
-        let mut pts = Vec::with_capacity(24);
-        for i in 0..=8 {
-            let a = -PI / 2.0 + PI * f64::from(i) / 8.0;
-            pts.push(off(c, way, long - 1.5 + 1.5 * cos(a), 1.5 * sin(a)));
+/// How high over the ball's middle a sole stands that presses it flat, and one that stands on it.
+const ON_FLAT: f64 = 0.12;
+const ON_ROUND: f64 = 0.78;
+
+/// It sneaks up on tiptoe, in slippers with a rabbit's face, and on the one puts its foot down on him. It goes on, and has lost
+/// the slipper: he has it on his head. The bare foot comes back and feels about for it with its toes; and finds it.
+fn in_slippers(fx: &mut Fx, s: &Strike, w: &Walk) {
+    const LIFTS: f64 = 0.85;
+    const TAPS: [f64; 2] = [1.75, 2.15];
+    const FINDS: f64 = 2.65;
+    let d = s.dir();
+    for (k, (on, p, _)) in w.steps.iter().enumerate() {
+        let goes = ei(seg(s.b, on + 1.1, on + 1.55));
+        if s.b < on - 1.0 || goes >= 1.0 {
+            continue;
         }
-        pts.push(off(c, way, 0.4, 1.1));
-        pts.push(off(c, way, 0.4, -1.1));
-        fx.press(&pts, 0.9 * a);
-        let mut pen = fx.paper();
-        for side in [-1.1, -0.45, 0.25, 0.95] {
-            let (p, q) = (off(c, way, 1.3, 0.75 * side), off(c, way, long - 0.35, side));
-            pen.stroke(&[p, q], 0.10, 0.26, PRESSED, 0.9 * a);
-            pen.stroke(
-                &[off(p, way, 0.0, 0.18), off(q, way, 0.0, 0.2)],
-                0.05,
-                0.09,
-                SCRAP,
-                0.9 * a,
-            );
+        let comes = 1.0 - eo(seg(s.b, on - 1.0, on - 0.3));
+        let hangs = 1.0 - eio(seg(s.b, on - 0.22, *on));
+        let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+        Leg {
+            at: *p,
+            over: OUT * (comes + goes) + 0.9 * hangs,
+            lean: w.lean,
+            press: 0.10 * ring(s.since(*on), 2.4, 0.4),
         }
-        for i in 0..5u64 {
-            let far = 1.8 + 0.8 * i as f64;
+        .slippered(
+            fx,
+            true,
+            (d, -0.2),
+            1.0,
+            0.35 * side * bump(comes) + 0.25 * ring(s.since(*on), 2.0, 0.6),
+        );
+        for i in 0..4u64 {
+            let x = if i % 2 == 0 { 1.0 } else { -1.0 } * (1.7 + 0.5 * (i / 2) as f64);
             fx.puff(
-                up(off(c, way, far, if i % 2 == 0 { 1.7 } else { -1.7 }), LOW),
-                0.7,
+                up((p.0 + x, p.1 - 0.1), LOW),
+                0.36,
                 DUSTY,
-                seg(s.b, 0.15 + 0.08 * i as f64, 1.0 + 0.08 * i as f64),
-                s.seed + 60 + i,
+                seg(s.b, *on, on + 0.6),
+                s.seed + i + 9 * k as u64,
             );
         }
     }
-    // it sits down
-    let seat = off(c, way, 4.8, 0.0);
-    let fell = s.since(SITS);
-    if fell < 0.0 {
-        looming(fx, seat, 2.6, way, seg(s.b, 0.2, SITS), 0.0);
+    let c = w.c;
+    let rounds = pop(seg(s.b, LIFTS, LIFTS + 0.3));
+    let flat = eo(seg(s.now, 0.0, 0.05)) * (1.0 - rounds);
+    let taken = eio(seg(s.b, FINDS + 0.2, FINDS + 0.7));
+    // the foot that is on him; it goes, and comes back without its slipper
+    if s.b < LIFTS {
+        let comes = 1.0 - eo(seg(s.b, -0.75, -0.36));
+        let hangs = 1.0 - ei(seg(s.b, -0.16, 0.0));
+        let foot = Leg {
+            at: (c.0, c.1 - ON_FLAT),
+            over: OUT * comes + 1.5 * hangs,
+            lean: w.lean,
+            press: 0.16 * fade(s.now, 0.25) + 0.05 * ring(s.age, 3.0, 0.5),
+        };
+        if s.b > -0.75 {
+            let shut = s.b >= 0.0 && s.now < 0.35;
+            let looks = if s.b < 0.0 { (0.0, -1.0) } else { (0.5 * d, -0.9) };
+            foot.slippered(
+                fx,
+                true,
+                looks,
+                if shut { 0.0 } else { 1.0 },
+                0.5 * ring(s.age, 1.8, 0.8),
+            );
+            shaded(fx, c, 0.7 * seg(s.b, -0.6, -0.1) * (1.0 - s.on(-0.02, 0.0)));
+        }
     } else {
-        behind(fx, seat, way, eo(seg(fell, -0.02, 0.04)) * a);
-        pounded(fx, seat, 3.0, fell, s.seed + 77);
-        fx.ripple(seat, 2.0 + 12.0 * fell, 1.8, 2.0, 0.70 * fade(fell, 0.6));
-        hop(fx, s, seat, fell, None);
+        let head = c.1 - lerp(ON_FLAT, if w.gone { -0.9 } else { ON_ROUND }, rounds);
+        // the slipper, which nobody is in
+        let wobble = 0.16 * ring(s.since(LIFTS), 2.2, 0.8);
+        let sees = if s.b < TAPS[0] - 0.2 { (0.0, 0.0) } else { (-d, 0.1) };
+        Leg {
+            at: (c.0, head),
+            over: OUT * ei(seg(s.b, FINDS + 0.35, FINDS + 0.85)),
+            lean: if taken > 0.0 { w.lean * taken } else { wobble },
+            press: 0.10 * ring(s.since(LIFTS + 0.1), 2.5, 0.5) + 0.14 * bump(seg(s.b, FINDS, FINDS + 0.3)),
+        }
+        .slippered(fx, s.b >= FINDS, sees, 1.25, 0.6 * ring(s.since(LIFTS), 1.6, 1.0));
+        // the bare foot: gone, back, a tap here, a tap there, and in
+        let places = [(c.0 - 4.3 * d, c.1 + 1.6), (c.0 - 3.2 * d, c.1 + 0.2)];
+        if s.b < LIFTS + 0.5 {
+            Leg {
+                at: (c.0, c.1 - ON_ROUND - 0.5),
+                over: OUT * ei(seg(s.b, LIFTS, LIFTS + 0.45)) + 1.2 * eo(seg(s.b, LIFTS, LIFTS + 0.1)),
+                lean: w.lean,
+                press: 0.0,
+            }
+            .draw(fx);
+        } else if s.b < FINDS {
+            let comes = 1.0 - eo(seg(s.b, 1.4, TAPS[0]));
+            let to = seg(s.b, TAPS[0] + 0.14, TAPS[1]);
+            let last = eio(seg(s.b, TAPS[1] + 0.14, FINDS));
+            let p = along(places[0], places[1], eio(to));
+            let p = along(p, (c.0, head - 0.4), last);
+            let since = if s.b < TAPS[1] { TAPS[0] } else { TAPS[1] };
+            Leg {
+                at: p,
+                over: OUT * comes + 1.1 * bump(to) + 2.6 * bump(last),
+                lean: w.lean + 0.14 * sin(TAU * 2.0 * s.b),
+                press: 0.10 * ring(s.since(since), 2.6, 0.3).max(0.0),
+            }
+            .draw(fx);
+            for (i, on) in TAPS.iter().enumerate() {
+                fx.dust(places[i], 1.7, seg(s.b, *on, on + 0.5), s.seed + 70 + i as u64);
+            }
+        }
     }
-    if s.b > 2.0 {
-        tiptoe(fx, s, off(seat, way, -1.5, 0.0), 2.0);
-    }
-    // the ball spins like a top, and slower, and reels
-    if let Some(b) = left.filter(|b| b.landed()) {
-        let press = eo(seg(b.now, 0.0, 0.05)) * (1.0 - eo(seg(s.b, 0.25, 0.4)));
-        let slows = 1.0 - seg(s.b, 0.2, 3.0);
-        let spins = 1.0 - slows * slows;
-        let reels = seg(s.b, 0.25, 0.5) * (1.0 - s.on(2.4, 3.4));
+    // the ball: flat, round again, and tapped on the head once more
+    if let Some(b) = w.left.filter(|b| b.landed()) {
+        let again = 0.5 * bump(seg(s.b, FINDS, FINDS + 0.3));
+        under_the_sole(fx, b, flat + again, (0.0, 0.0), 0.0);
+        let up_ = seg(s.b, LIFTS, LIFTS + 0.5);
         fx.pose(
             b.ball,
             Pose {
-                size: 1.0 + 0.30 * press,
-                roll: -1800.0 * spins * cos(way).signum(),
-                off: (0.34 * reels * cos(TAU * 1.1 * s.b), 0.22 * reels * sin(TAU * 1.1 * s.b)),
-                white: 0.7 * fade(b.now, 0.12),
+                squash: 0.2 * ring(s.since(LIFTS), 2.6, 0.5) * f64::from(u8::from(up_ > 0.0)),
+                way: PI / 2.0,
                 ..Pose::REST
             },
         );
-        if press > 0.0 {
-            coin(fx, b.at, 1.0 + 0.30 * press, b.glass);
-        }
-        for i in 0..3 {
-            let a = TAU * (0.9 * s.b + f64::from(i) / 3.0);
-            fx.arc3(up(b.at, MID + 0.4), 1.4, a, a + 0.9, 0.09, WHITE, 0.9 * reels);
+        if s.b > FINDS + 0.6 {
+            let hop = bump(seg(s.b, FINDS + 0.6, FINDS + 1.0));
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 0.7 * hop,
+                    ..Pose::REST
+                },
+            );
         }
     }
 }
 
-/// The print of what it sat down on: two round dents side by side and a short tail, `k` deep.
-fn behind(fx: &mut Fx, c: P, way: f64, k: f64) {
-    if k <= 0.03 {
+/// How high a bare foot is, 1 to 0, that comes down on the beat `on`: into the picture, there it hangs, and STOMP.
+fn raised(b: f64, on: f64) -> f64 {
+    (1.0 - 0.6 * eo(seg(b, on - 1.0, on - 0.5))) * (1.0 - ei(seg(b, on - 0.4, on)))
+}
+
+/// Barefoot, and nobody could call it sneaking: STOMP. It lifts its foot, and he is stuck to the sole like chewing gum. It
+/// shakes it, once, twice, and he comes off.
+fn barefoot(fx: &mut Fx, s: &Strike, w: &Walk) {
+    const LIFTS: f64 = 0.8;
+    const HELD: f64 = 1.25;
+    const FLIES: f64 = 2.3;
+    const HOME: f64 = 2.7;
+    for (k, (on, p, way)) in w.steps.iter().enumerate() {
+        step(fx, s, *p, FOOT, *way, *on, 2.2, s.seed + 7 * k as u64);
+        let goes = eio(seg(s.b, on + 0.8, on + 1.65));
+        if s.b < on - 1.0 || goes >= 1.0 {
+            continue;
+        }
+        Leg {
+            at: *p,
+            over: OUT * (raised(s.b, *on) + goes),
+            lean: w.lean,
+            press: 0.16 * ring(s.since(*on), 2.6, 0.35).max(0.0),
+        }
+        .draw(fx);
+    }
+    let c = w.c;
+    // it goes up with him, and shakes
+    let lifts = eio(seg(s.b, LIFTS, HELD));
+    let shakes = seg(s.b, HELD, HELD + 0.1) * (1.0 - seg(s.b, FLIES + 0.05, FLIES + 0.2));
+    let swing = sin(TAU * 1.9 * (s.b - HELD)) * shakes;
+    let high = 2.1 * lifts;
+    let sole = (c.0 + 0.95 * swing, c.1 - ON_FLAT - high);
+    if s.b > -1.0 {
+        shaded(fx, c, 0.7 * seg(s.b, -0.9, -0.1) * (1.0 - s.on(-0.02, 0.0)));
+        Leg {
+            at: sole,
+            over: OUT * (raised(s.b, 0.0) + ei(seg(s.b, FLIES + 0.1, FLIES + 0.6))),
+            lean: w.lean + 0.10 * swing,
+            press: 0.18 * fade(s.now, 0.22) + 0.05 * ring(s.age, 3.0, 0.5),
+        }
+        .draw(fx);
+    }
+    if s.b >= 0.0 {
+        fx.cracks(c, 4.4, 9, seg(s.now, 0.0, 0.12), 0.8 * (1.0 - s.on(2.6, 3.8)), s.seed);
+        pounded(fx, (c.0, c.1 + 0.6), 1.9, s.age, s.seed + 91);
+        fx.ripple(c, 1.8 + 11.0 * s.age, 1.7, 2.0, 0.55 * fade(s.age, 0.6));
+        hop(fx, s, c, s.age, w.left.map(|b| b.ball));
+    }
+    let Some(b) = w.left.filter(|b| b.landed()) else {
+        return;
+    };
+    if s.b < FLIES {
+        // under the sole, and strings from the mat up to him, which get longer and thinner and snap
+        let press = eo(seg(s.now, 0.0, 0.05));
+        let by = (sole.0 - c.0, sole.1 - c.1 + ON_FLAT);
+        under_the_sole(fx, b, press, by, 26.0 * swing);
+        let long = seg(s.b, LIFTS, HELD + 0.15);
+        if long > 0.0 && long < 1.0 {
+            for (i, x) in [-1.15, -0.4, 0.45, 1.2].into_iter().enumerate() {
+                let (p, q) = (
+                    (c.0 + 0.85 * x, c.1 + 0.95),
+                    (c.0 + by.0 + x, c.1 + by.1 + 0.85 - 0.12 * x * x),
+                );
+                let thin = (1.0 - long) * (0.10 + 0.03 * (i % 2) as f64) + 0.05;
+                let line: Vec<(P, f64)> = (0..=8)
+                    .map(|j| f64::from(j) / 8.0)
+                    .map(|u| (along(p, q, u), thin * (0.55 + 1.8 * (u - 0.5) * (u - 0.5) * 2.0)))
+                    .collect();
+                fx.pipe(MID + 0.5, &line, GUM, 0.4);
+            }
+        }
         return;
     }
-    for side in [-1.0, 1.0] {
-        let cheek = sole(off(c, way, 0.0, side * 1.5), 1.72, way);
-        fx.press(&cheek, k);
-        fx.stain().poly(&cheek, PRESSED, 0.4 * k);
+    // off he comes, over and over, and is round again
+    let u = seg(s.b, FLIES, HOME);
+    let from = (sole.0 - c.0, -2.1);
+    let since = s.since(HOME);
+    if u < 1.0 {
+        let p = along(from, (0.0, 0.0), u);
+        let high = 1.1 * bump(u);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (p.0, p.1 - high),
+                size: 1.0 + 0.22 * (1.0 - u),
+                squash: -0.42 * (1.0 - u),
+                way: TAU * u,
+                roll: 540.0 * u * s.dir(),
+                ..Pose::REST
+            },
+        );
+        return;
     }
-    let tail = smooth(
-        &[
-            off(c, way, -1.5, 0.0),
-            off(c, way, -2.3, 0.35),
-            off(c, way, -2.9, -0.2),
-            off(c, way, -3.5, 0.25),
-        ],
-        5,
+    fx.pose(
+        b.ball,
+        Pose {
+            squash: -0.24 * ring(since, 2.6, 0.5),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
     );
-    let mut pen = fx.stain();
-    pen.stroke(&tail, 0.12, 0.08, hex(0x8a745c), 0.8 * k);
-    pen.disc(off(c, way, -3.6, 0.28), 0.2, hex(0x8a745c), 0.8 * k);
+    fx.dust((c.0, c.1 + 0.5), 1.8, seg(since, 0.0, 0.4), s.seed + 5);
+}
+
+/// On one roller skate, faster than it can stand on it, straight into him. The foot shoots up; somewhere outside the picture
+/// something very big sits down; and the skate comes down by itself, and he goes for a ride in it.
+fn on_a_skate(fx: &mut Fx, s: &Strike, w: &Walk) {
+    const SITS: f64 = 0.8;
+    const FALLS: f64 = 1.0;
+    const LANDS: f64 = 1.3;
+    const STOPS: f64 = 3.0;
+    let d = s.dir();
+    let c = w.c;
+    // its toe is at his rim on the one, the wheels a little under him
+    let floor = c.1 + 1.05;
+    let stops = c.0 - 3.05 * d;
+    let slip = eo(seg(s.b, 0.06, 0.62));
+    let runs = seg(s.b, -3.1, 0.0);
+    let far = 7.6 * (1.0 - (0.35 * runs + 0.65 * runs * runs * runs));
+    let x = stops - far * d;
+    if s.b < 0.95 {
+        // it sways, more and more, forward and back
+        let sway = (0.10 + 0.24 * runs) * sin(TAU * 0.9 * s.b + 0.6) * (1.0 - s.on(-0.5, 0.0));
+        let lean = -0.10 * d + sway - 0.95 * d * slip;
+        Leg {
+            at: (x + 2.0 * d * bump(0.5 * slip), floor - 4.6 * slip),
+            over: 9.0 * eio(seg(s.b, 0.2, 0.95)) + 9.0 * (1.0 - eo(seg(s.b, -4.0, -3.3))),
+            lean,
+            press: 0.12 * fade(s.now, 0.2) * f64::from(u8::from(s.b >= 0.0)),
+        }
+        .skating(fx, true, d, 3.4 * (x + 30.0 * slip));
+        if s.b < 0.0 {
+            fx.streaks(
+                up((x - 1.9 * d, floor - 0.8), LOW),
+                if d > 0.0 { 0.0 } else { PI },
+                1.2 + 3.4 * runs,
+                1.6,
+                WHITE,
+                0.9 * runs,
+            );
+            for i in 0..4u64 {
+                let own = (s.b * 2.0 + i as f64 / 4.0).rem_euclid(1.0);
+                fx.puff(
+                    up((x - d * (1.4 + 2.6 * own), floor - 0.1), LOW),
+                    0.42 * runs,
+                    DUSTY,
+                    own,
+                    s.seed + i,
+                );
+            }
+        }
+    }
+    // it sits down, over there
+    let fell = s.since(SITS);
+    if fell >= 0.0 {
+        let seat = (c.0 - 9.5 * d, c.1 + 0.5);
+        fx.ripple(seat, 2.0 + 24.0 * fell, 2.4, 3.0, 0.9 * fade(fell, 0.8));
+        for i in 0..7u64 {
+            let u = seg(fell, 0.03 * i as f64, 0.55 + 0.05 * i as f64);
+            let p = (
+                seat.0 + d * (2.4 + 3.6 * eo(u) * (0.7 + 0.5 * rnd(s.seed, 30 + i))),
+                seat.1 + 1.35 * (i as f64 - 3.0),
+            );
+            fx.puff(up(p, MID + 1.2), 1.15 - 0.4 * u, DUSTY, u, s.seed + 40 + i);
+        }
+        hop(fx, s, seat, fell - 0.05, w.left.map(|b| b.ball));
+        hop(fx, s, (c.0 - 3.0 * d, c.1), fell - 0.05, w.left.map(|b| b.ball));
+    }
+    // the ride: there and back, once more a little, and out of it (first to the side where nobody stands)
+    let crowd = |side: f64| {
+        (s.foes.iter().chain(&s.mates))
+            .filter(|b| {
+                let (x, y) = (side * (b.at.0 - c.0), b.at.1 - c.1);
+                (1.0..6.0).contains(&x) && (-1.5..4.5).contains(&y)
+            })
+            .count()
+    };
+    let there = if crowd(d) <= crowd(-d) { d } else { -d };
+    let rides = |b: f64| {
+        let u = seg(b, LANDS + 0.08, STOPS);
+        2.7 * sin(PI * 2.0 * u) * (1.0 - 0.55 * u) * eio(seg(u, 0.0, 0.12))
+    };
+    let on_it = s.b >= LANDS && s.b < STOPS;
+    if s.b >= FALLS && s.b < 3.95 {
+        let falls = 1.0 - ei(seg(s.b, FALLS, LANDS));
+        let away = 13.0 * ei(seg(s.b, STOPS + 0.05, 3.9));
+        let x = c.0 + if w.left.is_some() { there * rides(s.b) } else { 0.0 } + there * away;
+        let bumps = 0.12 * ring(s.since(LANDS), 3.0, 0.4);
+        Leg {
+            at: (x + 0.42 * d, c.1 + 3.15),
+            over: OUT * falls,
+            lean: 0.9 * falls * d + 0.05 * d * sin(TAU * 1.2 * s.b) * f64::from(u8::from(on_it)),
+            press: bumps,
+        }
+        .skating(fx, false, d, 3.4 * x);
+        fx.dust((c.0, c.1 + 3.1), 2.0, seg(s.b, LANDS, LANDS + 0.5), s.seed + 6);
+    }
+    let Some(b) = w.left.filter(|b| b.landed()) else {
+        return;
+    };
+    // the ball: rammed, spun, up in the air, and into the boot
+    let rammed = eo(seg(s.now, 0.0, 0.05)) * (1.0 - s.on(0.1, 0.35));
+    let shoved = eo(s.on(0.02, 0.4)) * (1.0 - eio(s.on(0.5, 1.0)));
+    let up_ = bump(seg(s.b, 0.85, LANDS));
+    let out = bump(seg(s.b, STOPS, STOPS + 0.4));
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (
+                1.5 * d * shoved + if on_it { there * rides(s.b) } else { 0.0 },
+                -0.5 * up_,
+            ),
+            lift: 2.0 * up_ + 1.0 * out,
+            squash: -0.36 * rammed - 0.18 * ring(s.since(LANDS), 2.6, 0.4),
+            way: if s.b < 0.6 { 0.0 } else { PI / 2.0 },
+            roll: d
+                * (720.0 * eo(s.on(0.05, 0.9))
+                    + 360.0 * eo(s.on(STOPS, STOPS + 0.4))
+                    + if on_it { 8.0 * sin(TAU * 1.2 * s.b) } else { 0.0 }),
+            white: 0.7 * fade(b.now, 0.12),
+            ..Pose::REST
+        },
+    );
 }
 
 /// The shadow on the ball at `c` of what is over it, `k` near.
@@ -595,43 +981,14 @@ fn coin(fx: &mut Fx, c: P, size: f64, glass: Col) {
     fx.tool(t);
 }
 
-/// And away it goes from `c` on the points of its toes, from the beat `from`, as if nobody had noticed.
-fn tiptoe(fx: &mut Fx, s: &Strike, c: P, from: f64) {
-    // off towards the far edge, a little to the side that has more room
-    let lean = if c.1 < s.page.1 / 2.0 { 0.3 } else { -0.3 };
-    let way = if s.dir() > 0.0 { lean } else { PI - lean };
-    for k in 0..9u32 {
-        let on = from + 0.25 * f64::from(k);
-        let age = s.since(on);
-        if age < 0.0 {
-            break;
-        }
-        let side = if k % 2 == 0 { 0.75 } else { -0.75 };
-        let p = off(c, way, 2.9 + 1.0 * f64::from(k), side);
-        let left = eo(seg(age, -0.03, 0.04)) * (1.0 - seg(s.b, on + 1.8, on + 2.8));
-        if left > 0.03 {
-            let mut pen = fx.stain();
-            pen.arc(p, 0.72, 0.42, way - 1.15, way + 1.15, PRESSED, 0.85 * left);
-            for i in 0..4 {
-                pen.poly(&nail(p, 1.02, way, i), hex(0x7c664a), 0.95 * left);
-            }
-        }
-        fx.puff(
-            up(off(p, way, 0.9, 0.0), LOW),
-            0.5,
-            DUSTY,
-            seg(age, -0.02, 0.3),
-            s.seed + u64::from(k),
-        );
-    }
-}
-
 /// Dust.
 const DUSTY: Col = hex(0xe8dcc0);
 
-/// What the walk leaves: the last print, for good.
+/// What the walk leaves: the last print, for good, where it had nothing on its foot.
 fn trodden(fx: &mut Fx, s: &Strike) {
-    let Some(m) = s.marks.first() else { return };
+    let Some(m) = s.marks.first().filter(|_| s.nth % 3 == 1) else {
+        return;
+    };
     let way = s.shots.first().map_or(s.way, |shot| shot.at(1.0).1);
     let c = s.blows.first().map_or(m.at, |b| b.at);
     footprint(fx, c, 2.2, way, 0.5 * s.on(2.6, 3.4));
@@ -643,16 +1000,29 @@ fn trodden(fx: &mut Fx, s: &Strike) {
 const ROOT: f64 = 1.1;
 const TIP: f64 = 0.7;
 
+/// How far before its tip the middle of its bat is, and how big the bat.
+const GRIP: f64 = 3.1;
+const BAT: f64 = 1.78;
+/// The beats of its slaps (the fourth sends the ball up for good), when the rubber band snaps, when the ball comes down on
+/// its nose, and when it is on its mat again.
+const SLAPS: [f64; 4] = [0.0, 1.0, 1.5, 2.0];
+const SNAPS: f64 = 2.32;
+const BONKS: f64 = 2.75;
+const LIES: f64 = 3.3;
+
+/// The turn: an elephant's trunk with a red bat in it. It measures, twice, and SLAP. Then the enemy hangs on the bat by a rubber
+/// band, like the ball of the toy: slap, slap, slap; until the band snaps, and he comes down on its own nose.
 fn slap(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, _) = shot.at(1.0);
     let hit = s.blows.iter().find(|b| dist(b.at, touch) < 1.6 && !b.shielded);
     let c = hit.map_or(touch, |b| b.at);
     let to = geom_angle(s.me, c);
-    let far = dist(s.me, c) - if hit.is_some() { 0.45 } else { 0.0 };
+    let far = (dist(s.me, c) - GRIP).max(1.6);
     // it swings through the page's middle, where it is seen
     let hand = if s.me.1 < s.page.1 / 2.0 { s.dir() } else { -s.dir() };
-    let (way, long, curl, tail) = pose_of(s, to, far, hand);
+    let hurt = hit.is_some_and(|b| !b.popped);
+    let (way, long, curl, tail) = pose_of(s, to, far, hand, hurt);
     // out of the ball's rim, so that the ball is seen all the while; with a pair of ears it is the head
     let root = polar(s.me, way, 1.15);
     let line = trunk_line(root, way, (long - 1.15).max(0.0), curl, tail);
@@ -670,15 +1040,52 @@ fn slap(fx: &mut Fx, s: &Strike) {
     if s.b >= 0.0 {
         let flat = eo(seg(s.now, 0.0, 0.05));
         fx.ripple(c, 1.2 + 13.0 * age, 1.9, 1.0, 0.7 * fade(age, 0.7));
-        pounded(fx, c, 1.5, age, s.seed + 3);
+        pounded(fx, c, 1.9, age, s.seed + 3);
         hop(fx, s, c, age, hit.map(|b| b.ball));
         fx.lit(up(c, 2.2), PALE, 1.2 * flat * fade(s.now, 0.4), 4.0);
     }
-    let lift = sucked(s);
-    let h = MID + 0.7 + 1.5 * lift + 2.4 * seg(s.b, -1.6, -1.0) * (1.0 - ei(s.on(-0.35, 0.0)));
-    trunk(fx, s, h, &line);
-    if let Some(b) = hit.filter(|b| !b.popped) {
-        sucker(fx, s, b, lift, to);
+    // the bat in its grip
+    let n = line.len();
+    let (nose, last) = (line[n - 1].0, geom_angle(line[n - 2].0, line[n - 1].0));
+    let there = pop(s.on(-3.8, -3.4)) * (1.0 - ei(s.on(3.45, 3.85)));
+    let bat = off(nose, last, GRIP * there.min(1.0), 0.0);
+    let burst = hit.is_some_and(|b| b.popped && b.landed());
+    paddle(fx, bat, last, there, burst);
+    trunk(fx, s, MID + 0.7, &line);
+    if let Some(b) = hit.filter(|b| !b.popped && b.landed()) {
+        // where on it he comes down
+        let sore = line[(n * 3) / 4];
+        bounces(fx, s, b, bat, sore.0);
+        let lump = pop(s.on(BONKS + 0.1, BONKS + 0.35));
+        if lump > 0.05 && long > 2.0 {
+            // a lump on its nose, that throbs, and what one sees round one
+            let r = (0.62 + 0.07 * sin(s.t * 14.0)) * lump;
+            let mut t = Tool::new(Place::page(MID + 0.9));
+            t.dot(sore.0, r, SORE);
+            t.dot((sore.0.0 - 0.18 * r, sore.0.1 - 0.3 * r), 0.3 * r, hex(0xffc3b4))
+                .flat();
+            fx.tool(t);
+            for i in 0..3 {
+                let a = TAU * (f64::from(i) / 3.0 + 0.9 * s.b);
+                let q = (sore.0.0 + 1.25 * cos(a), sore.0.1 - 0.75 + 0.42 * sin(a));
+                fx.star(up(q, MID + 1.6), 0.34, GOLD, 0.05, s.seed + 20 + i as u64);
+            }
+        }
+        fx.star(
+            up((sore.0.0, sore.0.1 + 0.3), MID + 0.8),
+            1.05,
+            WHITE,
+            s.since(BONKS),
+            s.seed + 4,
+        );
+    } else if hit.is_none_or(|b| b.popped) && s.b >= 0.0 && s.b < 3.4 {
+        // nobody on it any more: the band dangles
+        band_to(
+            fx,
+            bat,
+            (bat.0 + 0.5 * sin(5.0 * s.b), bat.1 + 1.5 + 0.4 * ring(age, 3.0, 1.0)),
+            0.6,
+        );
     }
     // its ball holds on tight
     let swing = s.on(-1.0, 0.0) * (1.0 - s.on(0.0, 0.5));
@@ -687,10 +1094,146 @@ fn slap(fx: &mut Fx, s: &Strike) {
         Pose {
             squash: 0.14 * swing,
             way,
-            roll: 25.0 * hand * (s.on(-2.4, -1.2) - s.on(-0.6, 0.1)),
+            roll: 25.0 * hand * (s.on(-1.25, -0.55) - s.on(-0.4, 0.05)),
             ..Pose::REST
         },
     );
+}
+
+/// The bat's colours, its rubber band, and a nose that hurts.
+const FACE_RED: Col = hex(0xee2f3a);
+const LIMEWOOD: Col = hex(0xffe2a6);
+const RUBBER: Col = hex(0xfff3b8);
+const SORE: Col = hex(0xff6a5a);
+
+/// The bat under the balls, its middle at `c`, its handle against `way`, `k` of its size; with a round hole in it where a ball
+/// went right through it (`holed`).
+fn paddle(fx: &mut Fx, c: P, way: f64, k: f64, holed: bool) {
+    if k <= 0.04 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(up(c, LOW + 0.1), way).scaled(k, k));
+    t.taper(&[(-1.4, 0.0), (-3.5, 0.0)], 0.36 * k, 0.30 * k, LIMEWOOD);
+    t.taper(&[(-2.1, 0.0), (-3.1, 0.0)], 0.38 * k, 0.36 * k, STEEL_HI);
+    let round = |r: f64| -> Vec<P> {
+        (0..=26)
+            .map(|i| polar((0.0, 0.0), TAU * f64::from(i) / 26.0, r))
+            .collect()
+    };
+    if holed {
+        t.taper(&round(1.42), 0.42 * k, 0.42 * k, LIMEWOOD);
+        t.taper(&round(1.40), 0.27 * k, 0.27 * k, FACE_RED).flat();
+        for i in 0..7 {
+            let a = TAU * (f64::from(i) + 0.3) / 7.0;
+            let tooth = [
+                polar((0.0, 0.0), a - 0.22, 1.06),
+                polar((0.0, 0.0), a + 0.22, 1.06),
+                polar((0.0, 0.0), a + 0.05, 0.62),
+            ];
+            t.slab(&tooth, LIMEWOOD);
+        }
+    } else {
+        t.dot((0.0, 0.0), BAT * k, LIMEWOOD);
+        t.dot((0.0, 0.0), (BAT - 0.2) * k, FACE_RED).flat();
+        t.taper(
+            &(0..=8)
+                .map(|i| polar((0.0, 0.0), 1.9 + 0.13 * f64::from(i), 1.26))
+                .collect::<Vec<P>>(),
+            0.09 * k,
+            0.09 * k,
+            hex(0xff9a92),
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The rubber band from the bat's middle at `p` to `q`, `slack` (0 tight).
+fn band_to(fx: &mut Fx, p: P, q: P, slack: f64) {
+    let a = geom_angle(p, q);
+    let line: Vec<(P, f64)> = (0..=12)
+        .map(|i| f64::from(i) / 12.0)
+        .map(|u| {
+            (
+                off(along(p, q, u), a, 0.0, 0.8 * slack * sin(TAU * u) * (1.0 - 0.4 * u)),
+                0.10,
+            )
+        })
+        .collect();
+    fx.pipe(MID - 0.1, &line, RUBBER, 0.2);
+}
+
+/// The ball on its band: down on the bat at every slap, up between them; and after the last one the band snaps, and it comes
+/// down on the trunk at `sore`, and hops home. The bat's middle is at `bat`.
+fn bounces(fx: &mut Fx, s: &Strike, b: &Blow, bat: P, sore: P) {
+    let from = (bat.0 - b.at.0, bat.1 - b.at.1);
+    let press = eo(seg(s.now, 0.0, 0.05));
+    let flat = |on: f64| {
+        if on == 0.0 {
+            press * (1.0 - s.on(0.08, 0.22))
+        } else {
+            fade(s.since(on), 0.13)
+        }
+    };
+    let n = SLAPS.iter().filter(|on| s.b >= **on).count().max(1) - 1;
+    let (t0, t1) = (
+        SLAPS[n] + if n == 0 { 0.12 } else { 0.02 },
+        SLAPS.get(n + 1).copied().unwrap_or(BONKS),
+    );
+    let mut pose = Pose {
+        white: 0.7 * fade(b.now, 0.12),
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    if s.b < BONKS {
+        let u = seg(s.b, t0, t1);
+        let high = [2.7, 1.5, 1.5, 3.6][n] * bump(u);
+        let side = if n == 3 {
+            along(from, (sore.0 - b.at.0, sore.1 - b.at.1), eio(u))
+        } else {
+            from
+        };
+        pose.off = (side.0 * s.on(0.0, 0.1), side.1 * s.on(0.0, 0.1) - high);
+        pose.lift = 0.9 * high;
+        pose.size = 1.0 + 0.24 * flat(SLAPS[n]);
+        pose.squash = 0.12 * bump(seg(u, 0.0, 0.4));
+        pose.roll = s.dir() * 360.0 * (n as f64 + eo(u));
+        fx.pose(b.ball, pose);
+        let end = (b.at.0 + pose.off.0, b.at.1 + pose.off.1 + 0.8);
+        if s.b < SNAPS {
+            band_to(fx, bat, end, (1.0 - 0.8 * high).clamp(0.0, 0.7) * s.on(0.1, 0.2));
+        } else {
+            // twang: two ends of it, one on the bat and one on him
+            let v = seg(s.b, SNAPS, SNAPS + 0.35);
+            let curl = 1.0 - eo(v);
+            band_to(fx, bat, (bat.0 + 0.6, bat.1 - 0.7 - 1.6 * curl), 0.5 + 0.5 * v);
+            band_to(fx, end, (end.0 - 0.3, end.1 + 0.6 + 1.4 * curl), 0.5 + 0.5 * v);
+            fx.star(
+                up(along(bat, end, 0.5), MID + 1.0),
+                1.0,
+                WHITE,
+                s.since(SNAPS),
+                s.seed + 14,
+            );
+        }
+        for (i, on) in SLAPS.iter().enumerate().skip(1) {
+            let since = s.since(*on);
+            if (0.0..0.4).contains(&since) {
+                fx.shock(bat, 3.0, seg(since, 0.0, 0.4), WHITE);
+                fx.dust(bat, 2.4, seg(since, 0.0, 0.4), s.seed + 30 + i as u64);
+            }
+        }
+        return;
+    }
+    // bonk; off it rolls, and hops onto its mat
+    let u = seg(s.b, BONKS + 0.06, LIES);
+    let from = (sore.0 - b.at.0, sore.1 - b.at.1 - 0.7);
+    let p = along(from, (0.0, 0.0), u);
+    pose.off = (p.0, p.1 - 1.3 * bump(u));
+    pose.lift = 1.4 * bump(u);
+    pose.squash = -0.26 * fade(s.since(BONKS), 0.14) - 0.18 * ring(s.since(LIES), 2.6, 0.4);
+    pose.roll = s.dir() * (1440.0 + 360.0 * u);
+    fx.pose(b.ball, pose);
 }
 
 /// The angle from `p` to `q`.
@@ -699,29 +1242,38 @@ fn geom_angle(p: P, q: P) -> f64 {
 }
 
 /// How the trunk is held: the angle at its root, how long it is, how much it bends all along it and how much more its last
-/// third curls up, in radians; `to` and `far` are the enemy's angle and distance, `hand` the side it swings from.
-fn pose_of(s: &Strike, to: f64, far: f64, hand: f64) -> (f64, f64, f64, f64) {
+/// third curls up, in radians; `to` and `far` are the enemy's angle and distance, `hand` the side it swings from. Somebody
+/// comes down on it, if it is `hurt`.
+fn pose_of(s: &Strike, to: f64, far: f64, hand: f64, hurt: bool) -> (f64, f64, f64, f64) {
     if s.b < 0.0 {
-        // out it comes and sniffs to the left, to the right
+        // out it comes, holds the bat to him and measures, once, twice; draws back; and round it comes like a whip, its tip
+        // far behind
         let out = pop(s.on(-4.0, -3.65));
-        let uncoils = eio(s.on(-3.5, -2.3));
-        let sniff = sin(TAU * 0.9 * (s.b + 3.7)) * s.on(-3.7, -3.4) * (1.0 - s.on(-2.5, -2.0));
-        // back it swings, curls up tight, and comes round like a whip, its tip far behind
-        let back = eio(s.on(-2.4, -1.35));
-        let whip = ei(s.on(-1.15, 0.0));
-        let lag = bump(seg(s.b, -1.1, 0.0));
-        let way = to + 0.5 * sniff + hand * 1.7 * back * (1.0 - whip);
-        let long = lerp(1.9 * out + 3.6 * uncoils, far, eio(s.on(-1.3, -0.1)));
-        let curl = 0.5 * sniff + hand * (0.5 * back * (1.0 - whip) + 1.5 * lag);
-        let tail = 0.9 * sniff + hand * (3.4 * (1.0 - uncoils) + 2.2 * back * (1.0 - whip));
+        let uncoils = eio(s.on(-3.6, -2.5));
+        let pats = bump(seg(s.b, -2.3, -1.7)) + bump(seg(s.b, -1.8, -1.2));
+        let back = eio(s.on(-1.25, -0.55));
+        let whip = ei(s.on(-0.42, -0.04));
+        let lag = bump(seg(s.b, -0.42, 0.0));
+        let beside = 3.0 / (far + GRIP);
+        let way = to + hand * (lerp(1.2, beside, uncoils) - 0.62 * beside * pats + 0.22 * back) * (1.0 - whip);
+        let long = lerp(1.9 * out, far, uncoils) - 0.05 * far * back * (1.0 - whip);
+        let curl = hand * (0.35 * (1.0 - uncoils) + 0.18 * back * (1.0 - whip) + 0.8 * lag);
+        let tail = hand * (2.0 * (1.0 - uncoils) + 0.5 * back * (1.0 - whip));
         return (way, long, curl, tail);
     }
-    // it lies there, sucks the ball up, lets it go and slides home
-    let home = eio(s.on(2.3, 3.7));
-    let quiver = 0.05 * ring(s.since(0.0), 5.0, 0.5);
-    let long = lerp(far, 0.0, home) + 0.5 * bump(s.on(1.9, 2.3));
-    let curl = hand * (0.9 * bump(home) + quiver) + 0.5 * hand * bump(s.on(1.75, 2.4));
-    (to - 0.25 * hand * bump(home), long, curl, hand * 2.4 * s.on(1.9, 2.6))
+    // it nods at every slap; the ball comes down on it; and home it goes
+    let home = eio(s.on(if hurt { BONKS + 0.35 } else { 2.3 }, 3.75));
+    let nods =
+        SLAPS.iter().map(|on| bump(seg(s.b, on - 0.16, on + 0.14))).sum::<f64>() * f64::from(u8::from(s.b > 0.2));
+    let hit = if hurt { ring(s.since(BONKS), 3.0, 0.5) } else { 0.0 };
+    let quiver = 0.05 * ring(s.since(0.0), 5.0, 0.5) + 0.05 * nods + 0.16 * hit;
+    let curl = hand * (0.9 * bump(home) + quiver);
+    (
+        to - hand * (0.25 * bump(home) + 0.5 * quiver),
+        lerp(far, 0.0, home),
+        curl,
+        hand * 1.8 * s.on(if hurt { BONKS + 0.1 } else { 2.0 }, 3.2),
+    )
 }
 
 /// The trunk's line from `root`: `long` from there, setting out at `way`, bent by `curl` over its length and by `tail` more
@@ -825,43 +1377,7 @@ fn tip(t: &mut Tool, p: P, a: f64, r: f64) {
     );
 }
 
-/// How far the trunk holds the ball up, 0 to 1: on two it is sucked up, and let go half a beat later.
-fn sucked(s: &Strike) -> f64 {
-    pop(s.on(1.0, 1.3)) * (1.0 - ei(s.on(1.72, 1.9)))
-}
-
-/// The ball under the slap: pressed, sucked up with the trunk on two, let go with a pop, with a round wet mark on its
-/// glass.
-fn sucker(fx: &mut Fx, s: &Strike, b: &Blow, lift: f64, to: f64) {
-    if b.age < 0.0 {
-        return;
-    }
-    let gone = s.since(1.9);
-    let shakes = lift * sin(s.t * 45.0);
-    let pressed = eo(seg(b.now, 0.0, 0.05)) * (1.0 - s.on(0.7, 1.05));
-    fx.pose(
-        b.ball,
-        Pose {
-            lift: 1.9 * lift + 0.9 * bump(seg(gone, 0.05, 0.35)) * f64::from(u8::from(gone > 0.0)),
-            squash: 0.16 * lift + 0.2 * pressed + 0.2 * ring(gone, 4.0, 0.5),
-            way: if lift > 0.0 { to } else { to + PI / 2.0 },
-            off: (0.06 * shakes, 0.05 * shakes),
-            ..Pose::REST
-        },
-    );
-    fx.star(up(polar(b.at, to, -1.0), MID + 1.2), 1.15, WHITE, gone, s.seed + 4);
-    let wet = s.on(1.9, 1.95) * (1.0 - s.on(3.0, 3.9));
-    if wet > 0.0 {
-        let c = polar(b.at, to, -0.4);
-        let round = |r: f64| -> Vec<P> { (0..=20).map(|i| polar(c, TAU * f64::from(i) / 20.0, r)).collect() };
-        let mut t = Tool::new(Place::page(MID + 0.4));
-        t.taper(&round(0.42), 0.07, 0.07, hex(0x8f6f96)).flat().glass(0.7 * wet);
-        t.dot(polar(c, -PI / 2.0, 0.36), 0.08, WHITE).flat().glass(wet);
-        fx.tool(t);
-    }
-}
-
-/// What the slap leaves: a flat print of the trunk, crease by crease, and the round fold where the wave stopped.
+/// What the slap leaves: the print of the bat, and the round fold where the wave stopped.
 fn crease(fx: &mut Fx, s: &Strike) {
     let Some(m) = s.marks.first() else { return };
     let k = 0.55 * s.on(0.2, 0.8);
@@ -873,26 +1389,13 @@ fn crease(fx: &mut Fx, s: &Strike) {
     for (r, col) in [(0.0, hex(0xa98f6c)), (0.09, hex(0xfffaf0))] {
         pen.ring(m.at, 0.97 * m.r.max(2.0) + r, 0.08, col, 0.7 * k);
     }
-    let print: Vec<P> = (0..=8)
-        .map(|i| off(m.at, way, -4.2 + 0.5 * f64::from(i), -TIP))
-        .chain((0..=6).map(|i| {
-            let a = way - PI / 2.0 + PI * f64::from(i) / 6.0;
-            polar(polar(m.at, way, -0.2), a, TIP)
-        }))
-        .chain((0..=8).map(|i| off(m.at, way, -0.2 - 0.5 * f64::from(i), TIP)))
+    let mut print: Vec<P> = (0..=22)
+        .map(|i| way + PI - 0.22 - (TAU - 0.44) * f64::from(i) / 22.0)
+        .map(|a| polar(m.at, a, BAT))
         .collect();
+    print.extend([off(m.at, way, -3.5, 0.32), off(m.at, way, -3.5, -0.32)]);
     fx.press(&print, k);
-    let mut pen = fx.stain();
-    for i in 0..8 {
-        let p = off(m.at, way, -0.6 - 0.45 * f64::from(i), 0.0);
-        pen.line(
-            off(p, way, 0.0, -0.85 * TIP),
-            off(p, way, 0.0, 0.85 * TIP),
-            0.05,
-            hex(0x8a745c),
-            0.8 * k,
-        );
-    }
+    fx.stain().ring(m.at, BAT - 0.2, 0.09, hex(0x8a745c), 0.8 * k);
 }
 
 // ---- BIG TOP: the elephant on the ball
