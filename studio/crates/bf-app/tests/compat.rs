@@ -511,6 +511,23 @@ const FROZEN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "1.33.1",
+        &[
+            (
+                "settings.toml",
+                "e7e4a446df6050d5efc848588ff46a792e4477411bc8850b74be25f0e0c0a817",
+            ),
+            (
+                "queue.json",
+                "28d7f12a27427de13f2ea6ae6544c3ef9521b39f6183ffd846ec401591f08d95",
+            ),
+            (
+                "fight.toml",
+                "446395e15ec9a7c5c3aaa0777d0353d80afbb9a7eb065070145d45a49ff9131f",
+            ),
+        ],
+    ),
+    (
         "1.9.0",
         &[
             (
