@@ -6,7 +6,7 @@
 //!   over a green, round the rim, round, and in. (3) The tongue of a wheel of fortune, with the enemy for its hub: fast,
 //!   slower, one more, stop. (Boxing's bouncing pick; the three games are new.)
 //! - LV2, FRET SLIDE (beam): its neck, maple with black dots, is laid down plank by plank as a bowling lane. The enemy is
-//!   the head pin, and the ball rolling at it has three finger holes that look like a shocked face. Strike! But for one
+//!   the head pin, neck and head and all, and the ball rolling at it has three finger holes that look like a shocked face. Strike! But for one
 //!   pin in the corner, until it stamps its foot. (New.)
 //! - LV3, HEADSTOCK SWING (fan): baseball, with its own neck for a bat. They duck, they duck again, and the third one is
 //!   a home run: the ball sails up with stitches on it and comes down in a leather mitt. (Boxing's swing, played out.)
@@ -946,6 +946,55 @@ fn pin(t: &mut Tool, k: f64) {
     .flat();
 }
 
+/// What makes the enemy at `c` the head pin: the neck and the head of a big one, set down on it with the others, its glass
+/// for a belly. The ball knocks it off, and it lies there; a dome (`holds`) keeps it on.
+fn kingpin(fx: &mut Fx, s: &Strike, c: P, holds: bool) {
+    /// When it sits, how far over the ball's middle its own is, and how long it flies, seconds.
+    const SITS: f64 = -2.10;
+    const OVER: f64 = 1.55;
+    const FLIES: f64 = 0.62;
+    let set = s.on(SITS - 0.32, SITS);
+    let k = 1.0 - ei(s.on(3.0, 3.5));
+    if set <= 0.0 || k < 0.05 {
+        return;
+    }
+    let down = if cos(s.way) >= 0.0 { 1.0 } else { -1.0 };
+    let from = (c.0, c.1 - OVER);
+    let (at, h, roll) = if s.age < 0.0 || holds {
+        let rattles = 0.10 * ring(s.since(SITS), 5.0, 0.5) + 0.22 * ring(s.age, 4.0, 0.5);
+        (from, lerp(MID + 4.5, MID + 0.3, ei(set)), rattles)
+    } else {
+        let u = seg(s.age, 0.0, FLIES);
+        let lands = off(c, s.way, 1.0, 2.75 * down);
+        let rocks = 0.30 * ring(s.age - FLIES, 2.6, 0.7);
+        (
+            along(from, lands, u),
+            if u < 1.0 { MID + 0.3 + 4.0 * bump(u) } else { LOW - 0.1 },
+            down * (4.5 * PI * eo(u) - 0.10 * PI) + rocks,
+        )
+    };
+    let side = [
+        (0.66, -0.80),
+        (0.52, -0.48),
+        (0.36, -0.12),
+        (0.33, 0.12),
+        (0.45, 0.45),
+        (0.46, 0.74),
+        (0.34, 0.98),
+        (0.12, 1.10),
+    ];
+    let mut pts: Vec<P> = side.to_vec();
+    pts.extend(side.iter().rev().map(|p| (-p.0, p.1)));
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k, k));
+    t.slab(&smooth(&pts, 2), hex(0xfffaf0));
+    for y in [-0.10, 0.10] {
+        t.bar(-0.34, y, 0.34, y + 0.12, PEARL).flat();
+    }
+    t.oval((-0.20, 0.66), 0.08, 0.18, WHITE).flat();
+    fx.tool(t);
+    thud(fx, (at.0, at.1 + 0.3), 0.9, s.age - FLIES, s.seed + 11);
+}
+
 fn bowling(fx: &mut Fx, s: &Strike) {
     let (long, to) = lane(s);
     lay(fx, s, long);
@@ -997,6 +1046,9 @@ fn bowling(fx: &mut Fx, s: &Strike) {
         let away = (foot.0 - s.to.0) * cos(s.way) + (foot.1 - s.to.1) * sin(s.way);
         let t = s.age - (away + 0.7) / (speed * STRIKES);
         one_pin(fx, s, i, foot, struck.is_some(), t);
+    }
+    if let Some(b) = struck {
+        kingpin(fx, s, b.at, b.shielded);
     }
     if size > 0.0 {
         let gone = d > long + 7.0;
