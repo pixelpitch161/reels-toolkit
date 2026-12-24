@@ -1,0 +1,14 @@
+# Drill set: up under an enemy; below a friend, a wall and an enemy; over a gap; and after a walk, in the back row
+* drill set; SOUSAPHONE:a | TUBA; plain 0,3 | 4,2; 1: -3.5..1.5 /0.5
+drill under everybody; SOUSAPHONE:a + OBOE | TUBA + HARP; plain 0,3 1,3 | 4,3 2,3; 1: -3.5..1.5 /0.5
+drill over the pit; SOUSAPHONE:a | TUBA; pit 1,2 | 4,2; 1: -3..2 /0.5
+drill after a walk; SOUSAPHONE:a + OBOE | TUBA + HARP; plain 0,0 0,5 | 5,0 5,5; 1: -3.25..1 /0.25
+# SCREW LOOSE: and the enemy unscrews itself; in the back row; and at a gap
+* screw loose; SOUSAPHONE:2>2,2 | TUBA:a; plain 1,2 | 3,2; 1: -3.5..5 /0.5
+screw loose at the back; SOUSAPHONE:2 | TUBA:-; plain 1,0 | 2,0; 1: -3..1.5 /0.5
+# SINKHOLE: one is at the drill at once, one slides down; and both once more after their turns
+* sinkhole; SOUSAPHONE:3>2,3 + OBOE:- | TUBA:- + HARP:-; plain 1,4 5,5 | 3,3 0,2; 1: -3.5..8 /0.5
+sinkhole by the pit; SOUSAPHONE:3>1,1 | TUBA:-; pit 0,2 | 2,1; 1: -3..8.5 /0.5
+# CUT TIME: on a whole stage, and on one with gaps
+* cut time; SOUSAPHONE:low | TUBA; plain 1,3 | 3,1; 1: -3.5..2 /0.5
+cut time on islands; SOUSAPHONE:low + OBOE | TUBA + HARP; twin 1,2 2,1 | 1,6 2,8; 1: -3..2 /0.5

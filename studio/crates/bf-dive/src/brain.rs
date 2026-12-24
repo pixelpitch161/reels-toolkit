@@ -449,10 +449,16 @@ impl Fight {
         search.best
     }
 
-    /// Whether `me` can walk along `path` before its move in `slot` begins, with at most eight steps a beat.
+    /// Whether `me` can walk along `path` before its move in `slot` begins, with at most eight steps a beat. (Who has walked
+    /// before it could choose only has the time after its last step, and no move that comes without a walk.)
     fn in_time(&self, me: usize, slot: Slot, path: Row) -> bool {
-        let steps = path.len();
-        steps as f64 * 0.125 <= 3.0 - self.lead(me, slot, steps as u8)
+        let (so_far, steps) = (self.now.steps, path.len());
+        let lead = self.lead(me, slot, so_far + steps as u8);
+        if so_far == 0 {
+            return steps as f64 * 0.125 <= 3.0 - lead;
+        }
+        let too_far = self.walk_before(me, slot).most.is_some_and(|most| so_far > most);
+        !too_far && (steps + 1) as f64 * 0.125 <= self.now.stepped - lead
     }
 
     /// Where `me` may want to walk to: anywhere it can, or, on the run from somebody, only as far from that one as it gets.
