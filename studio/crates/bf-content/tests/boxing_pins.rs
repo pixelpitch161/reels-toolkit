@@ -15,6 +15,8 @@
 //! every frame that differs. The pins were written at `d12d6bd7` itself, the build branch just before Bar Fight was
 //! joined to it (1.31.0 with the Voice, no lens blur), with this test copied into a checkout of it, in the Linux
 //! container. The pins before them (`bd481cf7`, with the blur) also held on the joined tree with `LENS_BLUR` on.
+//! The Main Event's twenty were written again on 2026-12-24, when it got its new look (The entrance): the build branch
+//! without Bar Fight (`b6940d635`) draws the very same.
 //!
 //! The 60 fps picture was at first the episode's fight simulated live at 60 fps. The fight engine's last bits depend
 //! on the platform's maths library, so that fight went another way on Windows (its K.O. frame 3001, on Linux 2911)

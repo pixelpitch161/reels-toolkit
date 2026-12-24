@@ -132,13 +132,14 @@ fn builds_for_every_fighter() {
 #[test]
 fn names_are_written_as_shown() {
     for (k, winner, shown) in [(0, Side::A, "MIC"), (1, Side::B, "FRENCH HORN")] {
-        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds; early
+        // enough for a photo of the winner
         let mut ff = bar_fight("VOICE", "HORN", 1);
         ff.handicap[k] = 1.5;
         let m = (1..=60)
             .map(|seed| bar_match(&ff, seed).expect("the match"))
-            .find(|m| m.winner == Some(winner))
-            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches"));
+            .find(|m| m.winner == Some(winner) && m.t_ko.is_some_and(|t| t < bf_barfight::time::KO_WINDOW.1))
+            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches in time"));
         let frame_at = |t: f64| (t * 30.0).ceil() as usize;
         let (turn, ko) = (frame_at(m.turns[1].t_one), frame_at(m.t_ko.expect("a K.O.")));
         let pic = build_bar_picture(Arc::new(m), &ff).expect("the picture");
@@ -164,9 +165,12 @@ fn names_are_written_as_shown() {
         let photo = (ko..pic.nf())
             .step_by(10)
             .map(words)
-            .find(|words| words.iter().any(|w| w == "WINS!"))
+            .find(|words| words.iter().any(|w| w.ends_with("WINS")))
             .expect("the winner photo");
-        assert!(photo.iter().any(|w| w == shown), "the photo says no {shown}: {photo:?}");
+        // (in one line, or in two where the name is long)
+        let whole = format!("{shown} WINS");
+        let written = |w: &String| w == shown || *w == whole;
+        assert!(photo.iter().any(written), "the photo says no {shown}: {photo:?}");
     }
 }
 
