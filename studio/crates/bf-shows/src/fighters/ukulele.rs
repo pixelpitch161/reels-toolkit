@@ -6,27 +6,34 @@
 //!   starfish, or two soles.
 //! - LV2 FACEPALM (area): a palm tree on an island of sand; it hauls the crown back by the leash of its board, a beat a
 //!   notch, and lets go: on the way over the crown becomes a hand. Coconuts for whoever stands near, the last one for
-//!   itself. The green print of the hand stays.
+//!   itself. The print of its leaf stays, seven narrow blades.
 //! - LV3 FLOOR IS LAVA (two shots): the page between the two glows, the enemy hops on a rock; the board burns away
 //!   under its feet, so it leaps on to the enemy and surfs that for two beats, a figure of eight over the lava with the
 //!   second blow in its middle. A crab takes the stump. Black crust stays, with a seedling in it.
-//! - LOW HANG TEN (wave): the tide goes out, and a ripple as high as a toe tickles the enemy. Then the giant comes, with
-//!   the Ukulele in its barrel, ten toes over the nose. Afterwards the ripple comes once more: they all jump.
+//! - LOW HANG TEN (wave): the sea goes out, further than it should, and the enemies roll off their mats to look: one puts a
+//!   shell on, one pokes a starfish. Behind them stands the giant, with the Ukulele in its barrel, ten toes over the nose.
+//!   An old boot comes down last, the shells stay on for good, and as the ripple comes once more they all jump.
 
+use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, blob, hex, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, Kept, LOW, MID, Place, Pose, Show, Strike, Tool, WHITE, Wants, blob, grow,
+    hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(surfs_up).hit(SPLASH),
-    lv2: Act::new(facepalm).marks(hand_print).hit(SLAP),
-    lv3: Act::new(floor_is_lava).marks(cooled).hit(STOMP),
-    low: Act::new(hang_ten).marks(tide_mark).hit(SPLASH),
+    ordinary: Act::new(surfs_up).hit(SPLASH).keeps(souvenir),
+    lv2: Act::new(facepalm).marks(hand_print).hit(SLAP).keeps(souvenir),
+    lv3: Act::new(floor_is_lava).marks(cooled).hit(STOMP).keeps(souvenir),
+    low: Act::new(hang_ten)
+        .marks(tide_mark)
+        .hit(SPLASH)
+        .keeps(souvenir)
+        .camera(Wants::Foes(3.2), -3.8, 1.0),
     ..Show::STUB
 };
 
@@ -1295,16 +1302,35 @@ fn curve_at(a: P, b: P, c: P, u: f64) -> P {
     along(along(a, b, u), along(b, c, u), u)
 }
 
-/// A green hand on the page, where it slapped.
+/// What it leaves where it slapped: the print of its leaf, seven narrow blades from one stalk (no hand has seven).
 fn hand_print(fx: &mut Fx, s: &Strike) {
     let Some(b) = s.blows.iter().find(|b| b.kind == HitKind::Own) else {
         return;
     };
     let dir = if b.at.0 >= s.me.0 { 1.0 } else { -1.0 };
     let a = 0.55 * eo(s.now / 0.15);
+    let palm = in_its_palm(b.at, dir, 1.5);
     let mut pen = fx.stain();
-    for part in in_its_palm(b.at, dir, 1.5).shape(dir) {
-        pen.poly(&part, LEAF_LO, a);
+    pen.stroke(&[polar(palm.at, palm.way, -1.5), palm.at], 0.12, 0.2, LEAF_LO, a);
+    for i in -3..=3 {
+        let k = f64::from(i) / 3.0;
+        let long = 3.5 - 1.1 * k * k;
+        let bends = 0.35 * k;
+        // its middle line, and how wide it is along it: a blade, pointed at both ends
+        let rib: Vec<(P, f64, f64)> = (0..=8)
+            .map(|j| {
+                let u = f64::from(j) / 8.0;
+                let an = palm.way + 1.25 * k + bends * u;
+                (
+                    polar(palm.at, an, 0.3 + long * u),
+                    an,
+                    0.27 * bump(0.06 + 0.94 * u.sqrt()),
+                )
+            })
+            .collect();
+        let side = |x: f64| rib.iter().map(move |&(p, an, w)| off(p, an, 0.0, x * w));
+        let blade: Vec<P> = side(1.0).chain(side(-1.0).rev()).collect();
+        pen.poly(&blade, LEAF_LO, a);
     }
 }
 
@@ -1787,14 +1813,26 @@ fn cooled(fx: &mut Fx, s: &Strike) {
 
 // ---- HANG TEN
 
+/// The beats: the last small wave runs up the beach, the sea goes out, they go and look, they see it, they run.
+const SWASH: (f64, f64) = (-4.0, -3.55);
+const EBBS: (f64, f64) = (-3.55, -2.85);
+const LOOKS: (f64, f64) = (-2.95, -2.35);
+const HAT: (f64, f64) = (-2.35, -2.05);
+const SEES: f64 = -0.95;
+const RUNS: (f64, f64) = (-0.5, -0.03);
 /// The beats the ripple touches the enemy on, before and after; and the wave: out of the sea, hanging, gone.
-const BLIP: f64 = -3.0;
-const AGAIN: f64 = 3.0;
-const RISES: f64 = -2.6;
+const BLIP: f64 = -1.5;
+const AGAIN: f64 = 3.4;
+const RISES: f64 = -2.5;
 const HANGS_ON: f64 = -0.7;
 const GONE: f64 = 2.5;
 /// How high the wave is.
 const GIANT: f64 = 13.5;
+/// The sand as it is dry and wet, and the old boot in it.
+const DRY: Col = hex(0xe9c683);
+const WET: Col = hex(0xb08a58);
+const BOOT: Col = hex(0x5b3a2e);
+const BOOT_HI: Col = hex(0x9a6a4c);
 
 /// The giant wave at the beat `b`: its crest's own page, for whoever rides on it.
 fn giant(s: &Strike, first: P, dir: f64) -> Breaker {
@@ -1867,19 +1905,240 @@ fn blip(fx: &mut Fx, s: &Strike, e: P, dir: f64, touches: f64) {
     );
 }
 
+/// A scallop shell `k` of its size, its hinge at the lower side of `at`: a ball's hat.
+fn scallop(fx: &mut Fx, at: P, h: f64, roll: f64, k: f64, col: Col) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k, k));
+    let rim = |i: u32| {
+        let r = if i % 2 == 1 { 1.0 } else { 0.86 };
+        let a = lerp(-0.12 * PI, 1.12 * PI, f64::from(i) / 14.0);
+        (1.02 * r * cos(a), 0.1 + r * sin(a))
+    };
+    let mut fan: Vec<P> = (0..=14).map(rim).collect();
+    fan.extend([(-0.3, -0.36), (0.3, -0.36)]);
+    t.slab(
+        &[(-0.46, -0.5), (0.46, -0.5), (0.34, -0.16), (-0.34, -0.16)],
+        mix(col, INK, 0.25),
+    )
+    .slab(&fan, col);
+    for i in 0..7 {
+        // its ribs, light, and the dark between them
+        let p = rim(2 * i + 1);
+        t.taper(
+            &[(0.16 * p.0, -0.24), (0.86 * p.0, 0.86 * p.1)],
+            0.03,
+            0.1 * k,
+            mix(col, WHITE, 0.55),
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The colour of the shell that the ball `ball` has found.
+fn shell_of(ball: usize) -> Col {
+    [PINK, hex(0xffb066), hex(0xb99cff)][ball % 3]
+}
+
+/// What the sea gave whoever it rolled over: the shell stays on its head to the end of the match; with the ball gone it lies
+/// on the empty mat.
+fn souvenir(fx: &mut Fx, k: &Kept) {
+    let Some(&(_, age)) = k.had.iter().find(|(level, _)| *level == Some(Level::Low)) else {
+        return;
+    };
+    let col = shell_of(k.ball);
+    match k.gone {
+        // it was on in time, and it stays on
+        None => {
+            let r = k.size * grow(MID + k.lift);
+            let flat = 1.0 + k.squash * sin(k.way) * sin(k.way);
+            let at = polar(k.at, k.roll - 0.5 * PI, 0.98 * r * flat);
+            let bounce = 0.12 * ring(age, 4.0, 0.4);
+            scallop(fx, at, MID + 0.5, k.roll + bounce, 0.72 * r, col);
+        }
+        // it comes home by itself, on the last foam
+        Some(gone) if age >= gone => {
+            let u = eo(seg(gone, 0.2 * k.beat, 2.4 * k.beat));
+            let side = if k.side == 0 { 1.0 } else { -1.0 };
+            let at = (
+                k.at.0 + side * 3.6 * bump(0.5 + 0.5 * u),
+                k.at.1 + 0.15 + 0.5 * sin(TAU * u) * (1.0 - u),
+            );
+            if u > 0.0 {
+                scallop(fx, at, LOW, side * (0.5 + 5.0 * (1.0 - u)), 0.72, col);
+            }
+        }
+        Some(_) => {}
+    }
+}
+
+/// An old boot, `k` of its size, its sole at the lower side of `at`; its toe gapes by `gapes`.
+fn old_boot(fx: &mut Fx, at: P, h: f64, roll: f64, dir: f64, k: f64, gapes: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(dir * k, k));
+    let low = -0.24 * gapes;
+    t.slab(
+        &[
+            (-0.6, -0.5),
+            (0.5, -0.5),
+            (1.25, -0.5 + low),
+            (1.2, -0.28 + low),
+            (-0.6, -0.26),
+        ],
+        SHELL,
+    )
+    .slab(
+        &[
+            (-0.62, -0.3),
+            (-0.66, 1.05),
+            (-0.5, 1.15),
+            (0.0, 1.08),
+            (0.16, 1.14),
+            (0.14, 0.3),
+            (0.7, 0.16),
+            (1.12, -0.02),
+            (1.2, -0.26),
+        ],
+        BOOT,
+    )
+    .slab(&[(0.66, 0.16), (1.12, -0.02), (1.2, -0.26), (0.62, -0.28)], BOOT_HI)
+    .flat()
+    .slab(
+        &[
+            (-0.62, 0.86),
+            (-0.65, 1.05),
+            (-0.5, 1.15),
+            (0.0, 1.08),
+            (0.16, 1.14),
+            (0.15, 0.86),
+        ],
+        BOOT_HI,
+    )
+    .flat();
+    for i in 0..3 {
+        let y = 0.3 + 0.2 * f64::from(i);
+        t.taper(&[(-0.12, y + 0.06), (0.16, y - 0.04)], 0.05 * k, 0.05 * k, CREAM)
+            .flat();
+    }
+    fx.tool(t);
+}
+
+/// The edge of the sea down the whole page, at `x`.
+fn shore(s: &Strike, x: f64) -> Vec<P> {
+    (0..=20u64)
+        .map(|i| {
+            let y = -1.0 + (s.page.1 + 2.0) * i as f64 / 20.0;
+            (
+                x + 0.55 * sin(0.8 * y + rnd(s.seed, 1) * TAU) + 0.3 * sin(2.1 * y + 1.0),
+                y,
+            )
+        })
+        .collect()
+}
+
+/// The beach: the last small wave runs up it, and then the sea goes out, further than it should.
+fn beach(fx: &mut Fx, s: &Strike, wave: &Breaker, dir: f64) {
+    let far = if dir > 0.0 { s.page.0 + 1.0 } else { -1.0 };
+    let home = if dir > 0.0 { -1.0 } else { s.page.0 + 1.0 };
+    let near = s.foes.iter().map(|f| dir * f.at.0).fold(dir * s.to.0, f64::min);
+    let (low, high) = (dir * (near - 5.4), dir * (near + 5.0));
+    let start = s.me.0 - 6.0 * dir;
+    let mut x = lerp(
+        lerp(start, high, eo(s.on(SWASH.0, SWASH.1))),
+        low,
+        eio(s.on(EBBS.0, EBBS.1)),
+    );
+    x += 0.25 * dir * sin(1.6 * s.t) * s.on(EBBS.1, EBBS.1 + 0.3);
+    // the giant takes the sand with it
+    let foot = wave.at.0 + 0.55 * dir * wave.high;
+    if s.b > RISES && dir * foot > dir * x {
+        x = foot;
+    }
+    let gone = s.on(0.4, 1.8);
+    let seen = |x: f64| (x - far) * dir < 0.0;
+    let fill = |edge: &[P], to: f64| -> Vec<P> {
+        let mut pts = edge.to_vec();
+        pts.extend([(to, s.page.1 + 1.0), (to, -1.0)]);
+        pts
+    };
+    // the sand is where the water has been: wet, and from a little further up on dry
+    let bared = s.on(EBBS.0, EBBS.0 + 0.1);
+    if bared > 0.0 && seen(x) {
+        let edge = shore(s, x);
+        let top = high + 1.2 * dir;
+        let up_ = shore(s, top);
+        // (it ends in a ragged line up the beach)
+        let strip = |a: &[P], b: &[P]| -> Vec<P> { a.iter().copied().chain(b.iter().rev().copied()).collect() };
+        let dries = lerp(high, dir * (near - 2.2), eo(s.on(EBBS.0 + 0.35, EBBS.1 + 0.4)));
+        let dries = if dir * dries > dir * x { dries } else { x };
+        let mut inner = shore(s, dries + 0.3 * dir);
+        for (i, p) in inner.iter_mut().enumerate() {
+            p.0 += 0.4 * dir * sin(1.9 * i as f64);
+        }
+        let dry = (dir * (top - dries) > 0.4).then(|| strip(&inner, &shore(s, top - 0.35 * dir)));
+        // (painted, and with some light of its own: the bar is red by now, and sand must be sand)
+        for (glows, a) in [(false, 0.92), (true, 0.3)] {
+            let mut pen = if glows { fx.light() } else { fx.paper() };
+            pen.poly(&strip(&edge, &up_), WET, a * bared);
+            if let Some(dry) = &dry {
+                pen.poly(dry, DRY, a * bared);
+            }
+        }
+        let mut pen = fx.paper();
+        for i in 0..26u64 {
+            // pebbles and broken shell
+            let p = (
+                dir * (near + lerp(-4.6, 5.0, rnd(s.seed, 300 + i))),
+                s.page.1 * rnd(s.seed, 340 + i),
+            );
+            if (p.0 - x) * dir > 0.5 {
+                let col = [CREAM, WHORL, WET][(i % 3) as usize];
+                pen.disc(p, 0.07 + 0.07 * rnd(s.seed, 380 + i), col, 0.9 * bared);
+            }
+        }
+    }
+    // the water itself, thin, with the light in it
+    let a = 0.62 * s.on(SWASH.0, SWASH.0 + 0.3) * (1.0 - gone);
+    if a > 0.0 {
+        let edge = shore(s, x);
+        fx.paper()
+            .poly(&fill(&edge, home), BODY, a)
+            .stroke(&edge, 0.66, 0.66, INK, 0.7 * a);
+        let mut pen = fx.light();
+        pen.poly(&fill(&edge, home), TEAL, 0.32 * a);
+        for i in 1..4 {
+            let d = 1.3 * f64::from(i) + 0.4 * sin(2.0 * s.t + f64::from(i));
+            let line: Vec<P> = edge.iter().map(|p| (p.0 - dir * d, p.1)).collect();
+            pen.stroke(&line, 0.5 / f64::from(i), 0.5 / f64::from(i), THIN, 0.5 * a);
+        }
+        pen.stroke(&edge, 0.42, 0.42, FOAM, a);
+    }
+}
+
+/// Where one of them is while the sea is out, from its mat: over to what lies there, and back as fast as it can. How far it is
+/// (0 at home, 1 there) comes with it.
+fn strolls(s: &Strike, dir: f64, i: usize) -> (P, f64) {
+    let late = 0.14 * i as f64;
+    let there = eio(s.on(LOOKS.0 + late, LOOKS.1 + late));
+    let runs = s.on(RUNS.0, RUNS.1);
+    let u = there * (1.0 - runs * (0.4 + 0.6 * runs));
+    let hop = 0.55 * sin(PI * (2.0 * runs)).abs() * f64::from(runs > 0.0 && runs < 1.0);
+    ((-1.5 * dir * u, 0.25 * u - hop), u)
+}
+
 fn hang_ten(fx: &mut Fx, s: &Strike) {
     let own: Vec<&Blow> = s.blows.iter().filter(|b| b.kind == HitKind::Own).collect();
     let first = own.first().map_or(s.to, |b| b.at);
     let dir = if first.0 >= s.me.0 { 1.0 } else { -1.0 };
-    // the tide goes out
-    let out = s.on(-4.0, -3.3);
-    if out < 1.0 {
-        let x = lerp(first.0 + 5.0 * dir, s.me.0 - 6.0 * dir, eio(out));
-        tide_line(fx, x, s.page.1, 0.24, 1.0, s.seed);
-    }
+    let wave = giant(s, first, dir);
+    // the sea goes out
+    beach(fx, s, &wave, dir);
     blip(fx, s, first, dir, BLIP);
     // the wave, and its shadow before it
-    let wave = giant(s, first, dir);
     if s.b > RISES && s.b < GONE {
         let dark = s.on(-2.0, HANGS_ON) * (1.0 - s.on(0.0, 1.0));
         let x = wave.at.0 + dir * 0.5 * wave.high;
@@ -1974,40 +2233,113 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
         fx.tool(t);
         crab(fx, (p.0, p.1 - 0.3), LOW + 0.35, -0.7 * a * dir, dir, 1.15, 0.0, 1.0);
     }
-    // whoever is under it goes round and round in it, and comes down where it was
-    for (i, b) in own.iter().enumerate() {
-        if b.landed() {
-            fx.crown(
-                up(b.at, LOW + 0.3),
-                2.8,
-                seg(b.age, 0.0, 0.7),
-                WATER,
-                s.seed + 24 + i as u64,
-            );
-            if !b.popped {
-                let u = seg(b.age, 0.0, (2.6 - 0.5 * b.slot as f64).max(1.2) * s.beat);
-                fx.pose(
-                    b.ball,
-                    Pose {
-                        off: (2.6 * dir * sin(TAU * u) * (1.0 - u), -2.0 * bump(u)),
-                        lift: 4.0 * bump(u),
-                        roll: dir * 720.0 * eio(u),
-                        ..Pose::REST
-                    },
-                );
+    // what lies there now that the sea is out, and who finds it: the shell is for one that will live to wear it
+    let vain = own.iter().position(|b| !b.popped).unwrap_or(0);
+    let mut rest = 0;
+    for (i, q) in own.iter().enumerate() {
+        let (e, hit) = (q.at, 0.5 * q.slot as f64);
+        let (at, u) = strolls(s, dir, i);
+        let c = (e.0 + at.0, e.1 + at.1);
+        let find = (e.0 - 3.0 * dir, e.1 + 0.55);
+        let mine = i == vain;
+        if !mine {
+            rest += 1;
+        }
+        // (the wave takes along what still lies there)
+        let washed = dir * (wave.at.0 + 0.6 * dir * wave.high) > dir * find.0;
+        let bare = s.on(EBBS.0, EBBS.0 + 0.2);
+        let pokes = bump(s.on(-2.0, -1.75)) + bump(s.on(-1.6, -1.35));
+        let looks_up = eio(s.on(SEES, SEES + 0.2)) * (1.0 - s.on(RUNS.0, RUNS.1));
+        if s.b < hit {
+            // the groove its ball leaves in the sand
+            if u > 0.02 && !washed {
+                fx.stain().stroke(&[e, (c.0, c.1 + 0.5)], 0.5, 0.62, WET, 0.5);
             }
-        } else if s.b > -1.9 {
-            // it looks up
-            let u = s.on(-1.9, -0.8);
+            if mine {
+                // it puts the shell on, and turns to one side and to the other: it suits it
+                let on = s.on(HAT.0, HAT.1);
+                let shows = 9.0 * (bump(s.on(-2.0, -1.6)) - bump(s.on(-1.6, -1.2)));
+                let up_ = 0.4 * looks_up;
+                let head = (c.0, c.1 - 0.98 - up_);
+                let p = along(find, head, eio(on));
+                let p = (p.0, p.1 - 1.3 * bump(on));
+                let lean = lerp(-0.5 * dir, shows.to_radians(), on);
+                if on > 0.0 || !washed {
+                    scallop(fx, p, MID + 0.5, lean, 0.72 * bare.max(on), shell_of(q.ball));
+                }
+            } else if !washed && s.b < 0.0 {
+                if rest == 1 {
+                    // it is poked at, and squirms
+                    starfish(
+                        fx,
+                        find,
+                        LOW,
+                        0.85 * bare * (1.0 + 0.16 * pokes),
+                        0.5 + 0.5 * pokes * dir,
+                    );
+                } else {
+                    old_boot(fx, find, LOW, -0.12 * dir, -dir, 0.9 * bare, 1.0 + 2.0 * pokes);
+                }
+            }
+            let poke = if mine { 0.0 } else { -0.45 * dir * pokes };
+            let shows = if mine {
+                9.0 * (bump(s.on(-2.0, -1.6)) - bump(s.on(-1.6, -1.2)))
+            } else {
+                0.0
+            };
+            let quake = 0.05 * sin(s.t * 60.0 + i as f64) * f64::from(s.b > SEES);
             fx.pose(
-                b.ball,
+                q.ball,
                 Pose {
-                    off: (0.45 * dir * u + 0.05 * u * sin(s.t * 55.0 + i as f64), 0.0),
-                    squash: -0.10 * u,
+                    off: (at.0 + poke + quake, at.1),
+                    squash: -0.12 * looks_up - 0.16 * bump(s.on(HAT.1 - 0.05, HAT.1 + 0.15)) * f64::from(mine),
+                    way: PI / 2.0,
+                    roll: 57.0 * at.0 + shows,
                     ..Pose::REST
                 },
             );
         }
+        if q.landed() {
+            fx.crown(
+                up(e, LOW + 0.3),
+                2.8,
+                seg(q.age, 0.0, 0.7),
+                WATER,
+                s.seed + 24 + i as u64,
+            );
+        }
+    }
+    // it rolls them round and round and drops them where it likes: two of them on each other's mats
+    let calm = |q: &&&Blow| {
+        let again = |o: &Blow| o.ball == q.ball && o.i != q.i;
+        !q.popped && !q.shielded && !s.blows.iter().any(again)
+    };
+    let two: Vec<&&Blow> = own.iter().filter(calm).take(2).collect();
+    for b in own.iter().filter(|b| b.landed() && !b.popped) {
+        let wrong = match two.as_slice() {
+            [p, q] if p.ball == b.ball => (q.at.0 - p.at.0, q.at.1 - p.at.1),
+            [p, q] if q.ball == b.ball => (p.at.0 - q.at.0, p.at.1 - q.at.1),
+            _ => (0.0, 0.0),
+        };
+        let u = seg(b.age, 0.0, (2.5 - 0.5 * b.slot as f64).max(1.2) * s.beat);
+        let back = s.on(2.85, 3.3);
+        let there = eio(u) * (1.0 - eio(back));
+        // (they pass each other, one a little above, one a little below)
+        let side = if wrong.1 > 0.0 { 1.0 } else { -1.0 };
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (
+                    2.6 * dir * sin(TAU * u) * (1.0 - u)
+                        + wrong.0 * there
+                        + 1.3 * side * bump(back) * f64::from(wrong.1 != 0.0),
+                    -2.0 * bump(u) + wrong.1 * there - 0.5 * bump(back) * f64::from(wrong.1 != 0.0),
+                ),
+                lift: 4.0 * bump(u) + 0.8 * bump(back) * f64::from(wrong.1 != 0.0),
+                roll: dir * 720.0 * eio(u),
+                ..Pose::REST
+            },
+        );
     }
     let nudged = fade(s.since(BLIP), 0.35);
     if let (Some(b), true) = (own.first(), nudged > 0.0) {
@@ -2020,24 +2352,63 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
             },
         );
     }
+    // and last of all the old boot comes down on somebody's head
+    let stands = |ball: usize| !s.blows.iter().any(|b| b.popped && b.ball == ball);
+    let falls = s.blows.iter().find(|b| b.above && b.slot > 2 && b.kind != HitKind::Own);
+    let (bonks, on) = match falls {
+        Some(b) => (0.5 * b.slot as f64, Some((b.ball, b.at))),
+        None => {
+            let one = s.foes.iter().rfind(|f| stands(f.ball));
+            (2.5, one.map(|f| (f.ball, f.at)))
+        }
+    };
+    let onto = on.map_or(first, |(_, at)| at);
+    if s.b > bonks - 1.3 {
+        let u = s.on(bonks - 1.3, bonks);
+        let hit = (onto.0 + 0.15 * dir, onto.1 - if on.is_some() { 1.35 } else { 0.3 });
+        let from = (onto.0 - 3.5 * dir, onto.1 - 5.0);
+        let since = s.since(bonks);
+        if since < 0.0 {
+            let p = along(from, hit, u * (0.4 + 0.6 * u));
+            let h = MID + 1.0 + 5.0 * (1.0 - ei(u));
+            old_boot(fx, p, h, dir * (7.5 * (1.0 - u)), dir, 0.95 * eo(seg(u, 0.0, 0.2)), 1.0);
+        } else {
+            let v = eo(s.on(bonks, bonks + 0.6));
+            let lies = (onto.0 + 2.3 * dir, onto.1 + 1.0);
+            let p = along(hit, lies, v);
+            let p = (p.0, p.1 - 1.2 * bump(s.on(bonks, bonks + 0.6)));
+            let k = 0.95 * (1.0 - ei(s.on(3.7, 4.0)));
+            old_boot(
+                fx,
+                p,
+                lerp(MID + 1.0, LOW, v),
+                dir * 6.4 * v,
+                dir,
+                k,
+                1.0 + 2.0 * fade(since, 0.3),
+            );
+            fx.star(up(hit, MID + 0.3), 1.2, CREAM, since, s.seed + 60);
+            if let Some((ball, _)) = on.filter(|&(ball, _)| stands(ball)) {
+                fx.pose(
+                    ball,
+                    Pose {
+                        squash: -0.26 * fade(since, 0.16),
+                        way: PI / 2.0,
+                        ..Pose::REST
+                    },
+                );
+            }
+        }
+    }
     // the same ripple once more, at whoever is left: and now they all jump
     let left = own.iter().find(|b| !b.popped).map(|b| b.at);
-    let left = left.or_else(|| {
-        s.foes
-            .iter()
-            .find(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball))
-            .map(|f| f.at)
-    });
+    let left = left.or_else(|| s.foes.iter().find(|f| stands(f.ball)).map(|f| f.at));
     if let Some(at) = left {
         blip(fx, s, at, dir, AGAIN);
     }
-    let u = s.on(AGAIN, AGAIN + 0.7);
+    let u = s.on(AGAIN, AGAIN + 0.55);
     if u > 0.0 && u < 1.0 {
-        for foe in s
-            .foes
-            .iter()
-            .filter(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball))
-        {
+        for foe in s.foes.iter().filter(|f| stands(f.ball)) {
             let k = 0.8 + 0.4 * rnd(s.seed, 30 + foe.ball as u64);
             fx.pose(
                 foe.ball,
@@ -2050,19 +2421,6 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-}
-
-/// A line of foam down the whole page at `x`, `w` wide.
-fn tide_line(fx: &mut Fx, x: f64, tall: f64, w: f64, a: f64, seed: u64) {
-    let pts: Vec<P> = (0..=22u64)
-        .map(|i| {
-            let y = tall * i as f64 / 22.0;
-            (x + 0.5 * sin(0.9 * y + rnd(seed, 1) * TAU) + 0.35 * sin(2.3 * y), y)
-        })
-        .collect();
-    fx.paper()
-        .stroke(&pts, 1.8 * w, 1.8 * w, INK, 0.5 * a)
-        .stroke(&pts, w, w, FOAM, a);
 }
 
 /// How far the water came stays on the page, and a starfish's print.
