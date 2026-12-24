@@ -35,6 +35,13 @@ pub struct Look {
     pub open: f64,
     /// How far somebody in there kicks its belly out, 0 to 1, and on which side (-1 left, 1 right).
     pub kick: (f64, f64),
+    /// How much of its two mallets is gone elsewhere, 0 to 1.
+    pub bare: f64,
+}
+
+/// Where the mallets of the saucer at `at` that leans by `lean` stick in it.
+pub fn roots(at: P3, lean: f64) -> [P3; 2] {
+    [-1.0, 1.0].map(|side| Place::facing(at, lean).point((20.0 * side, 40.0)))
 }
 
 /// The saucer round the ball at `at`. Its lamps run with the beats `b`.
@@ -44,6 +51,7 @@ pub fn saucer(fx: &mut Fx, at: P3, look: Look, b: f64) {
         lean,
         open,
         kick,
+        bare,
     } = look;
     if k < 0.06 {
         return;
@@ -61,7 +69,7 @@ pub fn saucer(fx: &mut Fx, at: P3, look: Look, b: f64) {
     // everything behind the ball: the aerials, the kettle, the rim and the skin (as far behind as if it stood on the floor, so
     // that whoever hangs below it is before it)
     let mut hull = Tool::sized(Place::facing(behind(at, 0.5 * at.2), lean), k);
-    for side in [-1.0, 1.0] {
+    for side in [-1.0, 1.0].into_iter().filter(|_| bare < 0.02) {
         let sway = 5.0 * wave(0.5 * b + 0.1 * side);
         hull.taper(
             &[(14.0 * side, 26.0), (24.0 * side, 52.0), (40.0 * side + sway, 76.0)],

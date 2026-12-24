@@ -1,10 +1,12 @@
 //! Timpani, the flying saucer: A copper saucer that picks up whatever it likes, you or a piece of the stage, and puts it down again all wrong.
 
 mod cow;
+mod crop;
 mod saucer;
 
 use super::prelude::*;
 use cow::{LEGS, Pose, bursts, cow, shows};
+use crop::Crop;
 use saucer::{COPPER_LIT, Look, MINT, light, saucer};
 
 pub static ART: Art = Art {
@@ -18,6 +20,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => abduction(fx, s, p, b),
         Slot::Lv2 => holy_cow(fx, s, p, b),
+        Slot::Lv3 => crop_circle(fx, s, p, b),
         _ => {}
     }
 }
@@ -26,6 +29,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => abducted(s, p, b, who),
         Slot::Lv2 => sucked_in(s, p, b, who),
+        Slot::Lv3 => drawn_with(s, p, b, who),
         _ => Body::SAME,
     }
 }
@@ -43,6 +47,15 @@ fn put(s: &Scene, who: usize, to: P3) -> Body {
 fn soft(u: f64) -> f64 {
     let u = u.clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
+}
+
+/// Pressed flat `b` beats ago: `k` of the way (0 to 1), for as long as it `lies`, and then it springs up again.
+fn flattened(b: f64, k: f64, lies: f64) -> Body {
+    let k = k * (1.0 - spring(seg(b, lies, lies + 0.8)));
+    Body {
+        squash: (1.0 + 0.5 * k, 1.0 - 0.7 * k),
+        ..Body::SAME
+    }
 }
 
 /// Something heavy has come down at floor point `at`, `b` beats ago: dust and crumbs, and a dent in the boards.
@@ -179,17 +192,10 @@ fn abducted(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ..put(s, who, f.hangs(s, b))
         };
     }
-    let flat = |b: f64, k: f64, lies: f64| {
-        let k = k * (1.0 - spring(seg(b, lies, lies + 0.8)));
-        Body {
-            squash: (1.0 + 0.5 * k, 1.0 - 0.7 * k),
-            ..Body::SAME
-        }
-    };
     if who == f.foe && b < 1.0 {
         // off the other one's head it rolls
         if f.below.is_none() {
-            return flat(b, 0.8, 0.25);
+            return flattened(b, 0.8, 0.25);
         }
         let u = seg(b, 0.06, 0.62);
         let (x, y) = along(f.down, f.ends, u);
@@ -200,7 +206,7 @@ fn abducted(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ring: seg(u, 0.7, 1.0),
             ..put(s, who, (x, y, h))
         }
-        .and(flat(b - 0.62, if b < 0.62 { 0.0 } else { 0.4 }, 0.0));
+        .and(flattened(b - 0.62, if b < 0.62 { 0.0 } else { 0.4 }, 0.0));
     }
     if f.below == Some(who) && b < 1.4 {
         let bar = 1.0 - there(b, THERE - 0.6, 0.6, 0.2);
@@ -209,7 +215,7 @@ fn abducted(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         } else {
             Body {
                 bar,
-                ..flat(b, 1.0, 0.4)
+                ..flattened(b, 1.0, 0.4)
             }
         };
     }
@@ -355,6 +361,7 @@ fn holy_cow(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         lean,
         open: on,
         kick: (kicks, if kick(0) > 0.0 { -1.0 } else { 1.0 }),
+        ..Look::default()
     };
     saucer(fx, at, look, b + 2.0 * seg(b, IN, FALLS));
     let foot = s.foot(foe);
@@ -508,6 +515,100 @@ fn the_cow(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         if age >= 0.0 {
             let (at, way) = s.side(v, s.foot(on));
             fx.blow(at, Some(way), [255.0, 238.0, 200.0], 1.0, age, u64::from(it.id) + 77);
+        }
+    }
+}
+
+// ---- CROP CIRCLE
+
+/// The middle of its own ball at beat `b`: over the pen, then over the forehead for the stamping, and home.
+fn writes(s: &Scene, p: &Played, c: &Crop, b: f64) -> P3 {
+    let home = up(s.at(p.at), MID);
+    let high = |q: (f64, f64)| (MID + 250.0).min(headroom(s, up(q, 0.0)) + 4.0);
+    let over = c.over(b.clamp(-3.2, -0.8));
+    let pen = up(over, high(over));
+    let top = (c.mid.0, c.mid.1 - 20.0);
+    let stamps = up(top, high(top) - 16.0 * hop(b, -0.12, 0.3) + 14.0 * hop(b, -0.6, -0.1));
+    let at = between(home, pen, soft(seg(b, -4.0, -3.1)));
+    let at = between(at, stamps, soft(seg(b, -1.1, -0.55)));
+    let (x, y, h) = between(at, home, soft(seg(b, 0.85, 1.75)));
+    (x, y, h + 4.0 * wave(0.5 * b) * there(b, -3.4, 1.0, 0.4))
+}
+
+fn drawn_with(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(c) = Crop::of(s, p) else {
+        return Body::SAME;
+    };
+    if who == p.who && b < 1.8 {
+        return put(s, who, writes(s, p, &c, b));
+    }
+    if who == c.pen {
+        if b < 0.0 {
+            // it ploughs, and rolls as it does
+            let u = seg(b, -2.4, -0.8);
+            return Body {
+                roll: 540.0 * u + 360.0 * seg(b, -0.8, 0.0),
+                ring: 1.0 - there(b, -3.2, 0.0, 0.2),
+                bar: 1.0 - there(b, -3.2, 0.0, 0.2),
+                ..put(s, who, c.pen_at(b))
+            };
+        }
+        return flattened(b, 0.8, 0.25);
+    }
+    if c.under.contains(&who) {
+        let at = c.ploughs(s.foot(who));
+        if b >= at {
+            return flattened(b - at, 1.0, (0.35 - at).max(0.35));
+        }
+    }
+    Body::SAME
+}
+
+fn crop_circle(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(c) = Crop::of(s, p) else { return };
+    let seed = p.sn * 43;
+    c.field(fx, b, seed);
+    c.straw(fx, s, b, seed);
+    let at = s.mid(p.who);
+    let next = writes(s, p, &c, b + 0.12);
+    let lean = ((next.0 - writes(s, p, &c, b).0) / 60.0).clamp(-0.3, 0.3);
+    let on = there(b, -3.2, -0.75, 0.15);
+    let bare = there(b, -1.35, 0.95, 0.05);
+    let look = Look {
+        out: spring(seg(b, -4.0, -3.5)) * (1.0 - eo(seg(b, 1.6, 2.0))),
+        lean,
+        open: on,
+        bare,
+        ..Look::default()
+    };
+    saucer(fx, at, look, b);
+    if on > 0.0 {
+        light(fx, at, lean, c.over(b), 66.0, c.pen_at(b).2, on, b);
+    }
+    if bare > 0.0 {
+        c.mallets(fx, saucer::roots(at, lean), b);
+    }
+    for (i, (t, eye)) in c.eyes().into_iter().enumerate() {
+        if b >= t {
+            let (age, seed) = ((b - t) * s.beat, u64::from(seed) + i as u64);
+            fx.star(up((eye.0, eye.1 + 24.0), 10.0), 58.0, [255.0, 230.0, 130.0], age, seed);
+            fx.shock(eye, 84.0, seg(age, 0.0, 0.35), [255.0, 226.0, 140.0]);
+            fx.chips(up(eye, 14.0), None, age, 0.7, 9, 330.0, [255.0, 214.0, 84.0], seed + 7);
+        }
+    }
+    if b >= 0.0 {
+        let age = b * s.beat;
+        let nose = s.foot(c.pen);
+        fx.blow(
+            up(nose, MID + 30.0),
+            None,
+            [255.0, 246.0, 214.0],
+            1.2,
+            age,
+            u64::from(seed) + 3,
+        );
+        for (i, &v) in c.under.iter().enumerate() {
+            fx.star(s.top(v), 40.0, GOLD, age, u64::from(seed) + 20 + i as u64);
         }
     }
 }
