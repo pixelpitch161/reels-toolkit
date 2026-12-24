@@ -41,9 +41,9 @@ const CUT: Hit = Hit {
     ..Hit::SOFT.in_col(GLOW)
 };
 const RIDDEN: Hit = Hit {
-    star: 1.0,
-    dust: 0.4,
-    ..Hit::SOFT.in_col(GLOW)
+    star: 0.8,
+    dust: 0.5,
+    ..Hit::SOFT.in_col(hex(0xb9ccff))
 };
 const RAMMED: Hit = Hit {
     star: 0.0,
@@ -534,70 +534,113 @@ fn cut(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
 // ---- VALKYRIE RIDE: black notes in winged helmets, on burning horses
 
 /// How big a horse is, and how far before its middle the tip of its rider's lance is.
-const RIDES: f64 = 0.82;
+const RIDES: f64 = 1.2;
 const LANCE: f64 = 2.75 * RIDES;
 /// How fast a rider gallops, balls a beat, and how long before its hit it sets off at the most, beats.
-const GALLOP: f64 = 6.5;
+const GALLOP: f64 = 7.5;
 const SETS_OFF: f64 = 1.15;
+/// How far it comes on past where its lance strikes to stamp on what it struck.
+const COMES_ON: f64 = LANCE - 0.95;
 
-/// The line a rider keeps to: from before the shooter through the ball it rides down and on off the page.
+/// One rider: every shot on the same ball is its own: the lance, and then its horse's hooves. It keeps to a line from before
+/// the shooter through the ball it rides down and on off the page.
 struct Lane {
+    /// Which of the turn's shots it is there for, by when they land (beats from the one).
+    lands: Vec<f64>,
+    on: On,
+    /// The ball's middle, or where it finds none.
+    aims: P,
     from: P,
     way: f64,
     /// Where its horse's middle is as its lance touches.
     meets: f64,
     /// How long before that it set off, beats.
     lasts: f64,
+    seed: u64,
 }
 
 impl Lane {
-    /// How far along it the horse's middle is `beats` after its hit.
-    fn ran(&self, beats: f64) -> f64 {
-        let u = seg(beats, -self.lasts, 0.0);
-        self.meets * lerp(u, u * u, 0.4) + (1.2 * GALLOP).max(self.meets / self.lasts) * beats.max(0.0)
+    /// Where along it the horse's middle is at the beat `b`.
+    fn ran(&self, b: f64) -> f64 {
+        let (first, last) = (self.lands[0], self.lands[self.lands.len() - 1]);
+        let fast = (1.2 * GALLOP).max(self.meets / self.lasts);
+        if b <= first {
+            let u = seg(b, first - self.lasts, first);
+            self.meets * lerp(u, u * u, 0.4)
+        } else if last > first {
+            self.meets + COMES_ON * eo(seg(b, first, first + 0.3)) + fast * (b - last - 0.12).max(0.0)
+        } else {
+            self.meets + fast * (b - first)
+        }
     }
 }
 
-fn lane(s: &Strike, shot: &Shot) -> Lane {
-    let touch = shot.at(1.0).0;
-    // (they stand side by side before the shooter, in the order their balls stand)
+/// The riders, each on its line, in the order in which they strike.
+fn riders(s: &Strike) -> Vec<Lane> {
     let ahead = angle(s.me, s.to);
-    let across = |q: &Shot| {
-        let t = q.at(1.0).0;
-        (t.1 - s.me.1) * cos(ahead) - (t.0 - s.me.0) * sin(ahead)
-    };
-    let rank = s
-        .shots
-        .iter()
-        .filter(|q| (across(q), q.i) < (across(shot), shot.i))
-        .count() as f64;
-    let mid = 0.5 * (s.shots.len() as f64 - 1.0);
-    let from = off(s.me, ahead, 3.0f64.min(0.4 * dist(s.me, touch)), 2.7 * (rank - mid));
-    let way = angle(from, touch);
-    let meets = (dist(from, touch) - LANCE).max(0.6);
-    Lane {
-        from,
-        way,
-        meets,
-        lasts: (meets / GALLOP).clamp(0.45, SETS_OFF),
+    let mut out: Vec<Lane> = vec![];
+    for shot in &s.shots {
+        let touch = shot.at(1.0).0;
+        let lands = s.b - shot.age / s.beat;
+        let struck = s
+            .blows
+            .iter()
+            .find(|b| (b.age - shot.age).abs() < 0.05 && !b.above)
+            .map(|b| b.at);
+        let aims = struck.unwrap_or(touch);
+        if let Some(l) = out.iter_mut().find(|l| dist(l.aims, aims) < 1.6) {
+            l.lands.push(lands);
+            continue;
+        }
+        out.push(Lane {
+            lands: vec![lands],
+            on: shot.on,
+            aims,
+            from: s.me,
+            way: 0.0,
+            meets: 0.6,
+            lasts: 0.45,
+            seed: s.seed + 31 * shot.i as u64,
+        });
     }
+    // (they stand side by side before the shooter, in the order their balls stand)
+    let across = |q: P| (q.1 - s.me.1) * cos(ahead) - (q.0 - s.me.0) * sin(ahead);
+    let places: Vec<f64> = out.iter().map(|l| across(l.aims)).collect();
+    let mid = 0.5 * (out.len() as f64 - 1.0);
+    for (i, l) in out.iter_mut().enumerate() {
+        l.lands.sort_by(f64::total_cmp);
+        let rank = (places.iter().enumerate())
+            .filter(|&(j, p)| (*p, j) < (places[i], i))
+            .count() as f64;
+        l.from = off(
+            s.me,
+            ahead,
+            2.6f64.min(0.35 * dist(s.me, l.aims)),
+            3.7 * (rank - mid) + 0.4,
+        );
+        l.way = angle(l.from, l.aims);
+        let rim = if l.on == On::Ball || l.on == On::Dome { 1.0 } else { 0.0 };
+        l.meets = (dist(l.from, l.aims) - rim - LANCE).max(0.6);
+        l.lasts = (l.meets / GALLOP).clamp(0.45, SETS_OFF);
+    }
+    out
 }
 
 fn valkyries(fx: &mut Fx, s: &Strike) {
-    herald(fx, s);
-    for shot in &s.shots {
-        let l = lane(s, shot);
-        let seed = s.seed + 31 * shot.i as u64;
-        let beats = shot.age / s.beat;
+    let all = riders(s);
+    herald(fx, s, all.len());
+    for (n, l) in all.iter().enumerate() {
+        let first = l.lands[0];
+        let last = l.lands[l.lands.len() - 1];
         // its lane lights up on the paper, arrows running along it
-        let comes = -3.5 + 0.5 * (shot.i % 4) as f64;
-        let lit = s.on(comes, comes + 0.4) * (1.0 - seg(beats, 0.0, 0.8));
-        if lit > 0.0 {
+        let comes = -3.5 + 0.5 * n as f64;
+        let lit = s.on(comes, comes + 0.4) * (1.0 - seg(s.b, first, first + 0.8));
+        if lit > 0.0 && s.b < first - 0.05 {
             for i in 0..9 {
                 let x = (f64::from(i) + (s.t * 2.2).fract()) * 1.05 - 0.8;
                 let near = seg(x, 0.0, 1.2) * (1.0 - seg(x, l.meets + LANCE - 1.0, l.meets + LANCE - 0.2));
                 let on = lit * near * seg(12.0 * s.on(comes, comes + 0.5) - x, 0.0, 1.5);
-                if on > 0.05 && beats < -0.05 {
+                if on > 0.05 {
                     let p = off(l.from, l.way, x, 0.0);
                     let c = |x: f64, y: f64| off(p, l.way, x, y);
                     let arrow = [
@@ -618,9 +661,8 @@ fn valkyries(fx: &mut Fx, s: &Strike) {
             continue;
         }
         // it rears up out of a burst of fire, paws the air, and is off
-        let ran = beats + l.lasts;
-        let x = l.ran(beats);
-        let end = if cos(l.way) >= 0.0 { s.page.0 + 2.5 } else { -2.5 };
+        let x = l.ran(s.b);
+        let end = if cos(l.way) >= 0.0 { s.page.0 + 3.2 } else { -3.2 };
         let p = off(l.from, l.way, x, 0.0);
         if (p.0 - end) * cos(l.way).signum() > 0.0 {
             continue;
@@ -629,22 +671,41 @@ fn valkyries(fx: &mut Fx, s: &Strike) {
         blaze(
             fx,
             up(off(l.from, l.way, -0.2, 0.0), LOW),
-            2.1 * fade(burst, 0.5),
+            2.3 * fade(burst, 0.5),
             &FORGE,
-            seed,
+            l.seed,
             s.t,
         );
         // over the ball in one jump
-        let over = seg(x, l.meets + 0.5, l.meets + LANCE + 3.4);
-        let jump = if shot.on == On::Ball || shot.on == On::Dome {
+        let goes = if last > first {
+            l.meets + COMES_ON + 0.2
+        } else {
+            l.meets + 0.5
+        };
+        let over = seg(x, goes, l.meets + LANCE + 3.9);
+        let jump = if l.on == On::Ball || l.on == On::Dome {
             bump(over)
         } else {
             0.35 * bump(over)
         };
-        let c = (p.0, p.1 - 0.35 - 2.3 * jump);
-        let gallops = (s.t / s.beat * 4.0).floor() as i64 + shot.i as i64;
-        let pose = if ran < 0.0 {
-            Gait::Rears((s.t / s.beat * 2.0 + 0.5 * shot.i as f64).fract())
+        let c = (p.0, p.1 - 0.45 - 2.7 * jump);
+        let gallops = (s.t / s.beat * 4.0).floor() as i64 + n as i64;
+        let stamps = s.b > first + 0.04 && s.b < last + 0.12;
+        let pose = if s.b < first - l.lasts {
+            Gait::Rears((s.t / s.beat * 2.0 + 0.5 * n as f64).fract())
+        } else if stamps {
+            // up on its hind legs, and down with both hooves on each of the later hits
+            let down = (l.lands[1..].iter())
+                .map(|&t| {
+                    if s.b <= t {
+                        let u = seg(s.b, t - 0.2, t);
+                        u * u
+                    } else {
+                        1.0 - seg(s.b, t + 0.06, t + 0.22)
+                    }
+                })
+                .fold(0.0, f64::max);
+            Gait::Stamps(down)
         } else if over > 0.0 && over < 1.0 {
             Gait::Runs(2)
         } else {
@@ -655,27 +716,50 @@ fn valkyries(fx: &mut Fx, s: &Strike) {
         } else {
             0.0
         };
-        // (it gallops past every ball behind it, and only leaps over its own)
-        let h = if jump > 0.02 { MID + 0.4 + 0.8 * jump } else { LOW } + 0.02 * shot.i as f64;
-        horse(fx, up(c, h), l.way, nod, RIDES * shown, pose, s.t, seed);
-        // fire and dust where its hooves strike
-        if ran > 0.0 && jump < 0.1 {
-            let back = off(p, l.way, -1.5, 0.0);
+        // (it gallops past every ball behind it, and only stamps on its own and leaps over it)
+        let h = if jump > 0.02 {
+            MID + 0.4 + 0.8 * jump
+        } else if stamps {
+            MID + 0.3
+        } else {
+            LOW
+        } + 0.02 * n as f64;
+        horse(fx, up(c, h), l.way, nod, RIDES * shown, pose, s.t, l.seed);
+        // dust where its hooves strike
+        if s.b > first - l.lasts && jump < 0.1 && !stamps {
+            let back = off(p, l.way, -2.0, 0.0);
             for i in 0..3u64 {
                 let u = (s.t * 3.0 + i as f64 / 3.0).fract();
-                let q = off(back, l.way, -1.3 * u, 0.3 * rnd2(seed + drawing(s.t), i));
-                smoke(fx, up((q.0, q.1 + 0.55 - 0.5 * u), 0.8), 0.5, REEK, u, seed + i);
+                let q = off(back, l.way, -1.5 * u, 0.3 * rnd2(l.seed + drawing(s.t), i));
+                smoke(fx, up((q.0, q.1 + 0.85 - 0.5 * u), 0.8), 0.55, REEK, u, l.seed + i);
             }
-            fx.pool(p, 2.0, GLOW, 0.6);
         }
-        if shot.on == On::Page || shot.on == On::Note {
+        if l.on == On::Page || l.on == On::Note {
             fx.star(
                 up(off(l.from, l.way, l.meets + LANCE, 0.0), LOW),
                 1.8,
-                HOT,
-                shot.age,
-                seed,
+                PALE,
+                s.since(first),
+                l.seed,
             );
+        }
+        // whoever it rode down is gone: one of its shoes comes down on the bare mat, rings, and lies there for luck
+        if s.blows
+            .iter()
+            .any(|b| b.popped && b.landed() && dist(b.at, l.aims) < 0.6)
+        {
+            let falls = s.on(first + 0.6, first + 1.25);
+            let rings = 0.35 * ring(s.since(first + 1.25), 4.0, 0.4) * f64::from(falls >= 1.0);
+            let k = 1.0 - s.on(3.3, 3.6);
+            if falls > 0.0 && k > 0.0 {
+                let mut t = Tool::new(
+                    Place::facing(up(l.aims, 0.6 + 5.0 * bump(0.5 + 0.5 * falls)), 9.0 * (1.0 - falls))
+                        .scaled(1.0 - rings.abs(), 1.0),
+                );
+                iron_shoe(&mut t, 0.85 * k, k, 0.0);
+                fx.tool(t);
+                fx.dust(l.aims, 1.2, s.on(first + 1.25, first + 1.9), l.seed + 9);
+            }
         }
     }
     for b in s.blows.iter().filter(|b| b.landed()) {
@@ -683,11 +767,40 @@ fn valkyries(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// A horseshoe on `t`'s own page, `r` out, its two ends to the right: iron, or as hot as `hot` says.
+fn iron_shoe(t: &mut Tool, r: f64, k: f64, hot: f64) {
+    if r < 0.1 {
+        return;
+    }
+    let line = |r: f64| -> Vec<P> {
+        (0..=16)
+            .map(|i| {
+                let a = 0.62 + (TAU - 1.24) * f64::from(i) / 16.0;
+                (1.12 * r * cos(a) + 0.12 * r, r * sin(a))
+            })
+            .collect()
+    };
+    let w = 0.3 * r;
+    let ends = line(r);
+    for e in [ends[0], ends[16]] {
+        t.dot(e, 1.12 * w, mix(IRON_HI, HOT, hot));
+    }
+    t.taper(&ends, w, w, mix(IRON_HI, HOT, hot));
+    t.taper(&line(r), 0.62 * w, 0.62 * w, mix(hex(0x8d889a), GOLD, hot))
+        .flat();
+    t.taper(&line(0.985 * r), 0.26 * w, 0.26 * w, mix(IRON, PALE, hot))
+        .flat();
+    for i in [3usize, 5, 7, 9, 11, 13] {
+        t.dot(line(r)[i], 0.24 * w * k.min(1.0), mix(IRON_LO, EMBER, hot))
+            .flat();
+    }
+}
+
 /// The shooter blows the call: its bell up, a gust of sound with every rider that comes.
-fn herald(fx: &mut Fx, s: &Strike) {
+fn herald(fx: &mut Fx, s: &Strike, riders: usize) {
     let ahead = angle(s.me, s.to);
     let out = pop(s.on(-4.0, -3.65)) * (1.0 - ei(s.on(0.2, 0.7)));
-    let calls = (0..s.shots.len().clamp(1, 4))
+    let calls = (0..riders.clamp(1, 4))
         .map(|i| fade(s.since(-3.5 + 0.5 * i as f64), 0.3))
         .fold(0.0, f64::max);
     if out > 0.05 {
@@ -697,7 +810,7 @@ fn herald(fx: &mut Fx, s: &Strike) {
         t.bell(0.35, x1, 0.24, (0.95 + 0.15 * calls) * out, 0.75, hex(0xd9912f));
         t.bar(x1 - 0.8, -0.44 * out, x1 - 0.66, 0.44 * out, PALE).metal();
         fx.tool(t);
-        for i in 0..s.shots.len().clamp(1, 4) {
+        for i in 0..riders.clamp(1, 4) {
             let u = s.on(-3.5 + 0.5 * i as f64, -2.9 + 0.5 * i as f64);
             fx.blast(up(polar(s.me, ahead, x1), MID + 0.3), ahead, 2.4, 0.5, GOLD, u, 2);
         }
@@ -719,6 +832,8 @@ fn herald(fx: &mut Fx, s: &Strike) {
 enum Gait {
     Rears(f64),
     Runs(usize),
+    /// On its hind legs over whom it struck (0), and down on him with both fore hooves (1).
+    Stamps(f64),
 }
 
 /// A burning horse seen from the side with its rider, its middle at `at`, going toward `way`, its nose up by `nod`.
@@ -730,6 +845,7 @@ fn horse(fx: &mut Fx, at: bf_picture::page::strike::P3, way: f64, nod: f64, k: f
     let (pitch, bob) = match gait {
         Gait::Rears(u) => (0.62 + 0.06 * sin(u * TAU), 0.35),
         Gait::Runs(i) => ([-0.07, 0.14, 0.04, -0.12][i], [0.0, 0.1, 0.24, 0.08][i]),
+        Gait::Stamps(u) => (lerp(0.7, 0.02, u), lerp(0.45, 0.15, u)),
     };
     let place = Place::along(
         (at.0, at.1 - bob * k, at.2),
@@ -766,6 +882,12 @@ fn horse(fx: &mut Fx, at: bf_picture::page::strike::P3, way: f64, nod: f64, k: f
             [(1.1, -0.45), (1.65, -0.85)],
             [(-1.05, -0.55), (-1.65, -0.95)],
         ],
+        Gait::Stamps(u) => [
+            [(1.4, lerp(0.1, -0.35, u)), (lerp(1.75, 1.6, u), lerp(-0.4, -0.95, u))],
+            [(-0.85, -0.7), (-0.6, -1.4)],
+            [(1.3, lerp(0.25, -0.4, u)), (lerp(1.95, 1.35, u), lerp(-0.1, -1.05, u))],
+            [(-1.05, -0.65), (-0.95, -1.4)],
+        ],
         Gait::Runs(_) => [
             [(1.1, -0.6), (1.4, -1.25)],
             [(-0.9, -0.6), (-1.1, -1.1)],
@@ -777,7 +899,7 @@ fn horse(fx: &mut Fx, at: bf_picture::page::strike::P3, way: f64, nod: f64, k: f
     let leg = |o: &mut Tool, i: usize, col: Col| {
         o.taper(&[hips[i], legs[i][0]], 0.24 * k, 0.14 * k, col);
         o.taper(&[legs[i][0], legs[i][1]], 0.13 * k, 0.10 * k, col);
-        o.dot(legs[i][1], 0.17 * k, hex(0x2a1a18));
+        o.dot(legs[i][1], 0.18 * k, hex(0x33262e));
     };
     let new = drawing(t);
     leg(&mut o, 2, COAT_LO);
@@ -811,91 +933,92 @@ fn horse(fx: &mut Fx, at: bf_picture::page::strike::P3, way: f64, nod: f64, k: f
     }
     o.taper(&[(1.16, 1.18), (1.55, 1.02), (1.92, 0.74)], 0.29 * k, 0.17 * k, COAT);
     o.slab(&[(1.02, 1.35), (1.1, 1.72), (1.28, 1.36)], COAT);
-    o.dot((1.42, 1.16), 0.075 * k, GOLD).flat();
-    o.rod((1.3, 0.92), (1.62, 1.22), 0.045 * k, GOLD).flat();
+    o.dot((1.42, 1.16), 0.085 * k, INK).flat();
+    o.dot((1.86, 0.78), 0.05 * k, hex(0x7a5a60)).flat();
+    o.rod((1.3, 0.92), (1.62, 1.22), 0.05 * k, hex(0xc23a2a)).flat();
     rider(&mut o, k, t, seed);
     fx.tool(o);
     fx.lit((at.0, at.1, 2.4), GLOW, 0.8, 2.6);
 }
 
-/// A burning horse's coat: near side and far side.
-const COAT: Col = hex(0x7c2b1f);
-const COAT_LO: Col = hex(0x4c1a18);
+/// A horse's coat: white, and its far side.
+const COAT: Col = hex(0xfbf6f0);
+const COAT_LO: Col = hex(0xb4acc2);
 
-/// The rider: a black note in a winged helmet, two blond braids flying behind it, its lance couched.
+/// The rider: a suit of silver with a shut helmet, a slit to look out of and two great wings, two gold braids out of it
+/// behind, its lance couched.
 fn rider(o: &mut Tool, k: f64, t: f64, seed: u64) {
     let wave = |i: f64| 0.13 * sin(t * 17.0 - 1.6 * i + (seed % 5) as f64);
+    let steel = hex(0xe6ebf5);
     // the braids, fat and tied with red
-    for (y, far) in [(1.62, 0.12), (1.22, 0.0)] {
+    for (y, far) in [(1.36, 0.1), (1.05, 0.0)] {
         let pts = [
-            (-0.35, y),
-            (-0.85, y + 0.10 + wave(1.0)),
-            (-1.35, y + wave(2.0)),
-            (-1.8 - far, y + 0.12 + wave(3.0)),
+            (-0.3, y),
+            (-0.8, y + 0.10 + wave(1.0)),
+            (-1.25, y + wave(2.0)),
+            (-1.65 - far, y + 0.12 + wave(3.0)),
         ];
-        o.taper(&smooth(&pts, 3), 0.19 * k, 0.13 * k, hex(0xffd75e));
-        o.dot(pts[3], 0.17 * k, hex(0xd23a2a));
+        o.taper(&smooth(&pts, 3), 0.17 * k, 0.12 * k, hex(0xffd75e));
+        o.dot(pts[3], 0.15 * k, hex(0xd23a2a));
     }
-    // the note it is
-    let head: Vec<P> = (0..20)
-        .map(|i| {
-            let a = f64::from(i) * TAU / 20.0;
-            off((0.03, 1.36), 0.32, 0.72 * cos(a), 0.60 * sin(a))
-        })
-        .collect();
-    o.slab(&head, hex(0x1b161d));
-    o.oval((-0.26, 1.36), 0.09, 0.15, hex(0x6d6472)).flat();
-    // its helmet, a wing on each side
-    let dome: Vec<P> = (0..=8)
-        .map(|i| {
-            let a = f64::from(i) * PI / 8.0;
-            (0.03 + 0.55 * cos(a), 1.78 + 0.56 * sin(a))
-        })
-        .collect();
-    o.slab(&dome, IRON_HI).metal();
-    o.bar(-0.60, 1.70, 0.66, 1.88, GOLD).metal();
-    o.dot((0.03, 2.38), 0.12 * k, GOLD).metal();
+    // its breastplate, and a leg down the horse's side
+    o.taper(&[(-0.02, 0.25), (0.28, -0.35)], 0.2 * k, 0.15 * k, steel)
+        .metal();
+    o.taper(&[(-0.05, 0.45), (0.02, 1.0)], 0.36 * k, 0.42 * k, steel)
+        .metal();
+    o.rod((-0.2, 0.62), (0.3, 0.55), 0.06 * k, GOLD).flat();
+    // the lance, and its guard over the hand that is not there
+    o.rod((-0.9, 0.62), (2.4, 0.92), 0.09 * k, hex(0xf0cf9a));
+    o.taper(&[(0.5, 0.73), (0.88, 0.77)], 0.34 * k, 0.12 * k, IRON_HI)
+        .metal();
+    o.slab(&[(2.18, 0.68), (2.78, 0.96), (2.16, 1.14)], steel).metal();
+    // the helmet: round, shut, a gold band and a dark slit
+    o.oval((0.06, 1.62), 0.56, 0.6, steel).metal();
+    o.slab(
+        &[(0.12, 1.28), (0.66, 1.34), (0.74, 1.62), (0.6, 1.78), (0.12, 1.78)],
+        hex(0xc3cad9),
+    );
+    o.bar(0.2, 1.6, 0.74, 1.72, INK).flat();
+    for x in [0.3, 0.46, 0.6] {
+        o.dot((x, 1.46), 0.045 * k, INK).flat();
+    }
+    o.rod((-0.47, 1.8), (0.6, 1.84), 0.075 * k, GOLD).metal();
+    o.dot((0.06, 2.26), 0.13 * k, GOLD).metal();
+    // a wing on it
     o.slab(
         &[
-            (0.02, 1.78),
-            (0.06, 2.16),
-            (-0.20, 3.0),
-            (-0.46, 2.55),
-            (-0.80, 2.76),
-            (-0.82, 2.32),
-            (-1.16, 2.32),
-            (-0.62, 1.80),
+            (0.1, 1.72),
+            (0.12, 2.16),
+            (-0.14, 3.05),
+            (-0.42, 2.6),
+            (-0.78, 2.84),
+            (-0.82, 2.38),
+            (-1.2, 2.4),
+            (-0.6, 1.78),
         ],
         WHITE,
     );
-    // the lance under it
-    o.rod((-0.9, 0.62), (2.4, 0.92), 0.085 * k, hex(0xe8c088));
-    o.taper(&[(0.55, 0.74), (0.85, 0.77)], 0.30 * k, 0.12 * k, IRON).metal();
-    o.slab(&[(2.18, 0.70), (2.78, 0.96), (2.16, 1.12)], IRON_HI).metal();
+    for (p, q) in [
+        ((-0.1, 2.0), (-0.2, 2.7)),
+        ((-0.3, 1.95), (-0.66, 2.55)),
+        ((-0.42, 1.88), (-0.95, 2.25)),
+    ] {
+        o.rod(p, q, 0.035 * k, hex(0xaab4cc)).flat();
+    }
 }
 
 /// A ball that was ridden down: hit by the lance, then hoof by hoof pressed into the page; two horseshoes stay on its
 /// glass until its turn is over.
 fn trampled(fx: &mut Fx, s: &Strike, b: &Blow) {
     let hooves = [0.10, 0.22, 0.34];
-    for (i, at) in hooves.into_iter().enumerate() {
-        let age = b.age - at * s.beat;
-        fx.star(
-            up((b.at.0 - 0.3 + 0.3 * i as f64, b.at.1), LOW),
-            2.2 + 0.4 * i as f64,
-            HOT,
-            age,
-            s.seed + 60 + i as u64,
-        );
-    }
-    fx.embers(
+    fx.chips(
         up(b.at, 1.9),
         Some(b.way),
         b.age,
-        0.8,
-        12,
-        10.0,
-        HOT,
+        0.7,
+        7,
+        9.0,
+        WHITE,
         s.seed + 66 + b.i as u64,
     );
     if b.shielded || is_gone(s, b.ball) {
@@ -938,22 +1061,20 @@ fn shoe(c: P, r: f64, turned: f64) -> Vec<P> {
 
 /// What VALKYRIE RIDE leaves: every rider's hoofprints, burnt into the page all along its lane.
 fn hoofprints(fx: &mut Fx, s: &Strike) {
-    for shot in &s.shots {
-        let l = lane(s, shot);
-        let beats = shot.age / s.beat;
-        let x = l.ran(beats) - 1.0;
+    for l in riders(s) {
+        let x = l.ran(s.b) - 1.0;
         let end = l.meets + LANCE;
         let mut pen = fx.paper();
         for i in 0..14 {
-            let at = 0.6 + 1.0 * f64::from(i);
+            let at = 0.6 + 1.1 * f64::from(i);
             if at > x || at > end - 1.3 {
                 break;
             }
-            let c = off(l.from, l.way, at, if i % 2 == 0 { 0.34 } else { -0.34 });
-            let heat = 1.0 - seg(beats, 0.0, 3.5);
-            let pts = shoe(c, 0.27, l.way + PI / 2.0);
-            pen.stroke(&pts, 0.22, 0.22, hex(0xa9713c), 0.45);
-            pen.stroke(&pts, 0.13, 0.13, mix(hex(0x3a2015), HOT, heat), 0.9);
+            let c = off(l.from, l.way, at, if i % 2 == 0 { 0.4 } else { -0.4 });
+            let heat = 1.0 - seg(s.b - l.lands[0], 0.0, 3.5);
+            let pts = shoe(c, 0.33, l.way + PI / 2.0);
+            pen.stroke(&pts, 0.25, 0.25, hex(0xa9713c), 0.45);
+            pen.stroke(&pts, 0.15, 0.15, mix(hex(0x3a2015), HOT, heat), 0.9);
         }
     }
 }
