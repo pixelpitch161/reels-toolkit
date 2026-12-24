@@ -6,7 +6,7 @@
 use crate::kit::Slot;
 use crate::lights::Lights;
 use crate::luck::Luck;
-use crate::record::{Event, Light, Plant, Sign, What};
+use crate::record::{Event, How, Light, Plant, Sign, What};
 use crate::state::{Field, Fight, HEADS, Thing, ThingKind};
 
 /// The video is four beats ahead of the fight's own time: its first bar is the line-up card.
@@ -273,6 +273,20 @@ impl Fight {
             _ => false,
         });
         its.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
+    /// For how many more beats `v` is on its way to where it was sent last, as written down so far: when it gets there, not when
+    /// it sets off as [`Fight::still_moves`] has it. What stands there meets it after that.
+    pub fn still_comes(&self, v: usize) -> f64 {
+        let Some(tape) = &self.tape else { return 0.0 };
+        let there = tape.log.iter().rev().find_map(|e| match e.what {
+            What::Move { who, way: Some(w), .. } if who == v => Some(e.beat + if w.lands { 0.0 } else { w.beats }),
+            What::Move { who, how: How::Step, .. } if who == v => Some(e.beat),
+            // (the picture takes half a beat for any other way)
+            What::Move { who, .. } if who == v => Some(e.beat + 0.5),
+            _ => None,
+        });
+        there.map_or(0.0, |t| (t - tape.beat()).max(0.0))
     }
 
     /// Moves the time on by a few `beats`, or back.
