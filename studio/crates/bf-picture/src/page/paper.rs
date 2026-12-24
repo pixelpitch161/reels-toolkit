@@ -59,11 +59,12 @@ const FIBRE_TONES: [[u8; 3]; 3] = [[198, 170, 128], [248, 232, 202], [184, 150, 
 const GRAIN: (f32, f32) = (0.10, 0.10);
 const OLD_EDGE: ([f32; 3], f32, f64, f64) = ([176.0, 122.0, 78.0], 0.42, 17.0, 9.0);
 /// The sides' colours on the page: how strong each lies where it is thin and where it is deep, and how much more along its
-/// shore; and the shore: how far it lies off the page's middle and how far it runs out from there, in wide bays and in small
-/// ones (page units).
+/// shore.
 const WASH: (f64, f64, f64) = (0.28, 0.50, 0.30);
 /// How wide the bare margin round the page is, and how far the colour runs over it or stays behind (page units).
 const MARGIN: (f64, f64) = (9.5, 2.6);
+/// The colours' shores: how far they lie off the page's middle, and how far they run out from there, in wide bays and in
+/// small ones (page units).
 const SHORE: (f64, f64, f64) = (13.0, 9.0, 3.5);
 /// The tune: its ink's strength, a note's head (half as wide and half as tall), the width of its stem and how long that
 /// is, and how thick a beam is.
