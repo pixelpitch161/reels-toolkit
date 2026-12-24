@@ -30,13 +30,15 @@ fn pair(other: &str) -> [FighterCfg; 2] {
     [find(NAME), find(other)]
 }
 
+/// One step of a fight: the time, its place while it moves itself, the enemy's while it carries that, and whether it was in
+/// no attack and no special (`None` for the last where it is stunned).
+type Step = (f64, Option<V2>, Option<V2>, Option<bool>);
+
 /// One fight, step by step: every step's places of both and the fight at its end.
 struct Fought {
     f: Fight<'static>,
     beat: f64,
-    /// The time, its place while it moves itself, the enemy's while it carries that, and whether it was in no attack and
-    /// no special; `None` for the last where it is stunned.
-    track: Vec<(f64, Option<V2>, Option<V2>, Option<bool>)>,
+    track: Vec<Step>,
 }
 
 /// A rework fight with the Bass Clarinet in its second form on the left, as long as a video's or until somebody has won.

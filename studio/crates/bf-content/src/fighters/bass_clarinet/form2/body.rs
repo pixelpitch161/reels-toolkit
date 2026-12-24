@@ -792,6 +792,8 @@ impl Body {
             Part::Front => {
                 if self.tutu.over >= 0.3 {
                     self.tutu.draw(&mut l, b);
+                    // (only its tiara looks out at the top)
+                    self.tiara.draw(&mut l, b);
                     return l;
                 }
                 if self.tutu.seats() {

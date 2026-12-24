@@ -91,9 +91,9 @@ anyway.
 - Countdown: 3 the leg grows, 2 the tutu flops open, 1 the tiara drops on.
 - VS card: it stands on the slanting line on one toe, its other shoe in the enemy's face.
 - Win: red curtains close behind it, it curtsies so deep that its ball bonks on the floor, roses bury it, a leg pokes out for
-  one last rose.
+  one last rose. Then it bursts out at the top: the heap is its new skirt, and it runs from side to side in it and curtsies.
 - Loss: the longest death in ballet. The layers drop one by one, it sinks, it rises again, dies better, one leg goes up,
-  the toes catch a bouquet, over. Then the glass breaks.
+  the toes catch a bouquet, over. Then the glass breaks. The leg comes up out of the wreck once more. And once more.
 
 ## Music
 
