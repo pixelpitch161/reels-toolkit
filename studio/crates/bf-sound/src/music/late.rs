@@ -7,13 +7,13 @@
 
 use bf_core::dmath;
 
-use crate::music::bar::{BarScore, BarTurn, Blow, Force, SEAM_IN, Strikes, Tail, What};
+use crate::music::bar::{BarScore, BarTurn, Blow, Force, Replay, SEAM_IN, Strikes, Tail, What};
 use crate::music::blow::{self, Kit, Weight};
 use crate::music::{MusicCtx, MusicError};
 use crate::polish::Late;
 use crate::polish::blows::{Aim, Hush, LateHit, Ride, Who};
-use crate::synth;
 use crate::traits::Bed;
+use crate::{heard, synth};
 
 /// How loud the first blow of an ordinary shot is, by the instrument's weight, LUFS over its first instant.
 const ORDINARY: [f64; 3] = [-11.0, -10.7, -10.2];
@@ -65,6 +65,24 @@ const TIMPANI: f64 = -16.0;
 const RAIL: f64 = -20.0;
 const PICK_UP: [f64; 3] = [-21.0, -19.0, -17.0];
 
+/// The last blow once more ([`Replay`]), LUFS each by itself: the boards that sweep across at both its ends, the drone of
+/// a room in which time has slowed down, a heart on its beats, the glass that bursts slowly.
+const BOARD: f64 = -14.5;
+const DRONE: f64 = -25.0;
+const HEART: f64 = -20.5;
+const SLOW_GLASS: f64 = -22.5;
+/// How far its blow is under the K.O.'s, dB (half as loud, to the ear), and how many times as slow: an octave lower.
+const HALF: f64 = -10.0;
+pub(crate) const SLOWED: f64 = 2.0;
+/// How loud the band is there, LUFS: behind the wall ([`Late::walls`]) and far away.
+const FAR: f64 = -36.0;
+/// How many beats a board takes to cross, how far apart the pieces of the slow glass fall, seconds, and how many fall.
+const CROSSES: f64 = 0.9;
+const PIECES: (f64, usize, usize) = (0.13, 4, 10);
+/// How fast time runs in it, as the picture has it (`bf_picture::page::replay`): far from the blow, on it, and how many
+/// beats from the blow it is halfway between the two.
+const PACE: (f64, f64, f64) = (0.9, 0.12, 1.2);
+
 /// How the bed leans into a blow: its level on the aim bar's four beats, dB.
 const LEAN: [f64; 4] = [-2.5, -1.5, -0.5, 0.0];
 /// What the band gives in the first eighth of a blow, and of a special's, dB.
@@ -111,17 +129,25 @@ const PRESSED: f64 = 6.0;
 /// How near to a blow no other single sound may start, seconds.
 const CLEAR: f64 = 0.1;
 
-/// The master's list for `score`, whose sides strike `strikes`: see the module notes.
+/// The master's list for `score`, whose sides strike `strikes`: see the module notes. `struck` is what their instruments
+/// give at the K.O., as they play it, from its instant on: it is heard once more in the replay.
 ///
 /// # Errors
 /// The band's own drummer or its brightest layer cannot sound, or a chord has no tones.
-pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) -> Result<Late, MusicError> {
+pub fn late(
+    ctx: &MusicCtx,
+    bed: &dyn Bed,
+    score: &BarScore,
+    strikes: &Strikes,
+    struck: &[Vec<[f64; 2]>; 2],
+) -> Result<Late, MusicError> {
     let mut desk = Desk {
         ctx,
         score,
         strikes,
         beat: score.bar / 4.0,
         drummer: bed.drummer(ctx)?,
+        ko: Vec::new(),
         out: Late::default(),
     };
     desk.opening()?;
@@ -138,9 +164,20 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
     desk.moments(bed)?;
     desk.after_the_ko()?;
     desk.clinks()?;
+    if let Some(replay) = score.replay {
+        desk.once_more(&replay, struck)?;
+    }
     let bars = score.victory.map_or(0..0, |v| v..score.n_bars);
     for t in bars.map(|b| b as f64 * score.bar) {
-        desk.lid(t, t + score.bar, AFTER, TOP);
+        let end = t + score.bar;
+        // (behind its wall the band has a lid of its own)
+        let parts = match score.replay {
+            Some(r) => vec![(t, end.min(r.from)), (t.max(r.back), end)],
+            None => vec![(t, end)],
+        };
+        for (a, b) in parts.into_iter().filter(|(a, b)| b - a > 1e-6) {
+            desk.lid(a, b, AFTER, TOP);
+        }
     }
     let mut out = desk.out;
     out.grooves = score.grooves();
@@ -156,6 +193,8 @@ struct Desk<'a> {
     beat: f64,
     /// The band's own kick and snare, if it has a drummer.
     drummer: Vec<Vec<f64>>,
+    /// The kit of the K.O.'s blow, once it has fallen, before it winds down.
+    ko: Vec<[f64; 2]>,
     out: Late,
 }
 
@@ -386,6 +425,7 @@ impl Desk<'_> {
         };
         let mut x = blow::kit(&kit);
         if ko {
+            self.ko.clone_from(&x);
             // all the glass there is, then everything winds down with the music
             let glass = blow::glass(&self.glass_of(b.t)?);
             let at = (beat / 4.0 * crate::SRF) as usize;
@@ -529,9 +569,72 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// The winners' glasses, each time they meet: high up in the chord, over the victory they play themselves.
+    /// The last blow once more. A board sweeps by, and behind it the room is slow: the band as if through a wall, a low
+    /// drone that throbs slower and slower, a heart. Then the K.O.'s own blow, what the instruments strike in it too, an
+    /// octave lower and half as loud, and its glass falls a piece at a time. Another board, and the band is back.
+    fn once_more(&mut self, r: &Replay, struck: &[Vec<[f64; 2]>; 2]) -> Result<(), MusicError> {
+        let beat = self.beat;
+        self.out.walls.push((r.from, r.back));
+        self.lid(r.from, r.back, FAR, FAR + LIFTED);
+        for t in [r.from, r.to] {
+            let by = blow::board(CROSSES * beat);
+            self.push(t - CROSSES / 2.0 * beat, by, [false; 2], Aim::Alone(BOARD));
+        }
+        let harmony = &self.ctx.harmony;
+        let root = harmony
+            .root_above(harmony.chord_at(r.from + 1e-6), 34)
+            .map_err(|e| MusicError::new("late", e.to_string()))?;
+        let pace = |t: f64| {
+            let (fast, slow, half) = PACE;
+            let x = (t * beat + r.from - r.again) / beat / half;
+            fast - (fast - slow) / (1.0 + x * x)
+        };
+        let drone = blow::drone(root, (r.back - r.from) / beat, beat, &pace);
+        self.push(r.from, drone, [false; 2], Aim::Alone(DRONE));
+        for t in (1..)
+            .map(|k| r.from + f64::from(k) * beat)
+            .take_while(|t| *t < r.again - 1e-6)
+        {
+            self.push(t, blow::heart(), [false; 2], Aim::Alone(HEART));
+        }
+        // as loud as each other, the kit and each side's strike, and pressed together as they were
+        let left = r.back - r.again;
+        let mut x: Vec<[f64; 2]> = Vec::new();
+        for part in struck.iter().chain([&self.ko]) {
+            let part = heard::span(part, 0.0, left / SLOWED);
+            let first = heard::k_weight(heard::span(part, 0.0, 0.2));
+            let power: f64 = first.iter().flatten().map(|v| v * v).sum();
+            if power <= 0.0 {
+                continue;
+            }
+            x.resize(x.len().max(part.len()), [0.0; 2]);
+            for (o, v) in x.iter_mut().zip(part) {
+                o[0] += v[0] / power.sqrt();
+                o[1] += v[1] / power.sqrt();
+            }
+        }
+        blow::press(&mut x, PRESSED / 2.0);
+        let mut x = blow::slowed(&x, SLOWED);
+        blow::cut(&mut x, left - 0.01, left / 3.0);
+        self.push(r.again, x, [false; 2], Aim::Alone(KO + HALF));
+        let high = self.glass_of(r.again)?;
+        let mut notes: Vec<i32> = high.iter().flat_map(|n| [n - 12, n - 24]).collect();
+        notes.sort_unstable_by(|a, b| b.cmp(a));
+        notes.dedup();
+        let (apart, least, most) = PIECES;
+        let falls = r.again + beat / 2.0;
+        let pieces = (((r.to - falls) / apart) as usize).clamp(least, most).min(notes.len());
+        let glass = blow::glass_slowly(&notes[..pieces], (r.to - falls) / pieces as f64);
+        self.push(falls, glass, [false; 2], Aim::Alone(SLOW_GLASS));
+        Ok(())
+    }
+
+    /// The winners' glasses, each time they meet: high up in the chord, over the victory they play themselves; not where
+    /// the picture shows the past.
     fn clinks(&mut self) -> Result<(), MusicError> {
-        for &t in &self.score.clinks {
+        let (score, beat) = (self.score, self.beat);
+        let past = |t: f64| score.replay.is_some_and(|r| (r.from - beat / 2.0..r.back).contains(&t));
+        for &t in score.clinks.iter().filter(|t| !past(**t)) {
             let c = self.tones(t)?;
             let at = |i: usize| c.get(i).or(c.last()).copied().unwrap_or(72) + 24;
             self.push(t, blow::clink([at(0), at(2)]), [false; 2], Aim::Alone(CLINK));
