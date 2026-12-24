@@ -2,9 +2,9 @@
 //! of the deep, and so does all that it throws: under the page there is sea.
 //!
 //! - Ordinary, Endpin anchor (straight, sticky), new: a hermit crab that has outgrown the crown cork it wore backs into
-//!   the enemy's glass, clack, and lives there: it takes it for a walk; or somebody lives there already; or it puts a
-//!   pot on the roof and what is in it grows and grows. Next turn the glass comes off it, pop, and it goes home with a
-//!   beer mat before its behind.
+//!   the enemy's glass, clack, and lives there: it takes it for a walk; or somebody lives there already, a cross teal one
+//!   that throws it out; or it puts a roof on the glass, and a chimney, and a flower at the door that grows and grows. Next
+//!   turn the glass comes off whoever wears it, pop, and that one goes home with a beer mat before its behind.
 //! - LV2, SLAP TONGUE (giant), new: a wet flatfish as long as two balls (the sort is called a tongue) jumps out of the
 //!   page and slaps the ball round with its tail; it falls on its belly, leaves its print in ink, and dives.
 //! - LV3, MULTIPHONICS (2 shots), new: a yellow submarine under the paper. Up comes its tower, and a periscope, bent like the
@@ -177,6 +177,9 @@ struct Crab {
     lean: f64,
     /// Which side its big claw is on: 1 to the right.
     big: f64,
+    /// Its armour, and whether it is cross.
+    col: Col,
+    cross: bool,
 }
 
 const CRAB: Crab = Crab {
@@ -192,6 +195,8 @@ const CRAB: Crab = Crab {
     blush: 0.0,
     lean: 0.0,
     big: -1.0,
+    col: ARMOUR,
+    cross: false,
 };
 
 /// A claw at the wrist `at`, pointing at the angle `way` (y up), `z` big, its fingers `gape` apart (radians).
@@ -331,19 +336,19 @@ fn crab(fx: &mut Fx, at: P, c: &Crab) {
             let hip = (side * 0.5, -0.92);
             let knee = (side * (1.5 - 0.28 * j) + 0.5 * swing, -0.62 - 0.24 * j + lift);
             let foot = (side * (1.98 - 0.42 * j) + swing, -1.42 - 0.17 * j + lift);
-            low.limb(&[hip, knee], 0.17, 0.14, ARMOUR);
-            low.limb(&[knee, foot], 0.13, 0.06, mix(ARMOUR, TIPS, 0.35));
+            low.limb(&[hip, knee], 0.17, 0.14, c.col);
+            low.limb(&[knee, foot], 0.13, 0.06, mix(c.col, TIPS, 0.35));
         }
     }
-    low.oval((0.0, -0.95), 0.95, 0.5, ARMOUR);
+    low.oval((0.0, -0.95), 0.95, 0.5, c.col);
     low.draw(fx, place(if c.bare { 0.6 } else { LOW }), c.k);
     // ---- what is before the glass
     let mut face = Parts(Vec::new());
-    face.oval((0.0, -1.08), 0.78, 0.36, ARMOUR);
-    face.oval((0.0, -1.2), 0.5, 0.17, mix(ARMOUR, TIPS, 0.55)).paint();
+    face.oval((0.0, -1.08), 0.78, 0.36, c.col);
+    face.oval((0.0, -1.2), 0.5, 0.17, mix(c.col, TIPS, 0.55)).paint();
     if c.blush > 0.0 {
         for side in [-1.0, 1.0] {
-            face.oval((side * 0.56, -1.12), 0.16, 0.11, mix(ARMOUR, hex(0xf0285a), c.blush))
+            face.oval((side * 0.56, -1.12), 0.16, 0.11, mix(c.col, hex(0xf0285a), c.blush))
                 .paint();
         }
     }
@@ -356,8 +361,19 @@ fn crab(fx: &mut Fx, at: P, c: &Crab) {
         0.31 * if c.open > 1.05 { 1.14 } else { 1.0 },
         (c.look.0 * c.big, c.look.1),
         c.open,
-        ARMOUR,
+        c.col,
     );
+    if c.cross {
+        // it is not amused
+        let top = (0.38, -1.05 + 0.33 * c.stalks);
+        for side in [-1.0, 1.0] {
+            let q = |x: f64, y: f64| (side * (top.0 + x), top.1 + y);
+            face.plate(
+                &[q(-0.27, -0.02), q(-0.29, 0.2), q(0.36, 0.52), q(0.42, 0.3)],
+                mix(c.col, INK, 0.45),
+            );
+        }
+    }
     for (side, z) in [(-1.0, 0.86), (1.0, 1.12)] {
         let u = c.claws;
         let elbow = (side * lerp(1.42, 1.5, u), lerp(-0.42, -0.95, u));
@@ -367,8 +383,8 @@ fn crab(fx: &mut Fx, at: P, c: &Crab) {
             if side > 0.0 { 1.7 } else { PI - 1.7 },
             u,
         );
-        face.limb(&[(side * 0.72, -1.0), elbow, wrist], 0.17, 0.17, ARMOUR);
-        claw(&mut face, wrist, way, z, -side, c.gape, ARMOUR);
+        face.limb(&[(side * 0.72, -1.0), elbow, wrist], 0.17, 0.17, c.col);
+        claw(&mut face, wrist, way, z, -side, c.gape, c.col);
     }
     face.draw(fx, place(if c.bare { 0.8 } else { MID + 0.3 }), c.k);
 }
@@ -492,9 +508,9 @@ fn free_side(s: &Strike, at: P) -> f64 {
 enum Stay {
     /// It takes you for a walk.
     Walks,
-    /// Somebody lives there already.
+    /// Somebody lives there already, and throws it out.
     Taken,
-    /// It brings a flower.
+    /// It builds a house of you, with a flower at the door.
     Settles,
 }
 
@@ -570,6 +586,7 @@ fn hermit(fx: &mut Fx, s: &Strike) {
             blush: shy,
             lean: 0.1 * way * bump(s.on(-2.0, -0.5)) + 0.35 * dir * bump(hop),
             big: -dir,
+            ..CRAB
         };
         crab(fx, at, &c);
         if stay == Stay::Settles {
@@ -623,6 +640,21 @@ fn hermit(fx: &mut Fx, s: &Strike) {
             .map(|o| o.age / s.beat)
             .fold(f64::NEG_INFINITY, f64::max);
         let holds = shot.on == On::Ball && hit.is_none_or(|b| !b.shielded);
+        if holds && stay == Stay::Taken && (gone < 0.0 || s.b - gone > KICKED) {
+            // (the new one has been thrown out by then, and goes home with nothing)
+            let h = Homeward {
+                at: ball,
+                side: free_side(s, ball),
+                out: 2.9,
+                all: 3.0,
+                big: -dir,
+                seed: s.seed + 50,
+                beat: s.beat,
+                clock: s.now,
+                col: ARMOUR,
+            };
+            goes_home(fx, &h, s.b - KICKED);
+        }
         if holds && gone < 0.0 {
             lives(fx, s, ball, hit.map(|b| b.ball), stay);
         } else if holds {
@@ -663,67 +695,75 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
     };
     match stay {
         Stay::Walks => {
-            // it fits! three steps one way, a look at us, three steps back
-            let (there, back) = (s.on(1.0, 2.2), s.on(2.8, 3.8));
+            // it fits! off they go: three steps one way, a look at us, snip, snap, and three steps back
+            let (there, back) = (s.on(0.4, 1.5), s.on(2.6, 3.6));
             let out = eio(there) * (1.0 - eio(back));
             let goes = bump(there).max(bump(back)).min(1.0);
             c.steps = 3.0 * eio(there) + 3.0 * eio(back);
             c.stride = goes.sqrt();
             let step = (2.0 * c.steps).fract();
-            pose.off.0 += side * 1.75 * out;
-            pose.off.1 += 0.2 * out - 0.16 * bump(step) * c.stride;
-            pose.roll = 9.0 * sin(TAU * c.steps) * c.stride;
-            c.lean = 0.12 * sin(TAU * c.steps) * c.stride;
+            pose.off.0 += side * 2.3 * out;
+            pose.off.1 += 0.2 * out - 0.22 * bump(step) * c.stride;
+            pose.roll = 13.0 * sin(TAU * c.steps) * c.stride;
+            c.lean = 0.16 * sin(TAU * c.steps) * c.stride;
             let way = side * (there.ceil() - 2.0 * back.ceil());
             c.look = if goes > 0.01 { (0.9 * way, 0.0) } else { (0.0, -0.25) };
-            if (0.45..0.55).contains(&s.b) || (2.45..2.55).contains(&s.b) {
+            if (1.62..1.72).contains(&s.b) || (2.42..2.52).contains(&s.b) {
                 c.open = 0.0;
             }
             // snip, snap: how do I look
-            c.gape += 0.6 * (tock(0.5) + tock(1.0) + tock(2.25) + tock(2.5)).min(1.0);
+            c.gape += 0.6 * (tock(0.2) + tock(1.75) + tock(2.0) + tock(2.25)).min(1.0);
         }
         Stay::Taken => {
-            // somebody knocks, from inside
-            let knocks = tock(1.0) + tock(1.5);
-            pose.off.1 -= 0.16 * knocks;
-            pose.roll = 7.0 * (tock(1.0) - tock(1.5));
-            let looks_up = eio(s.on(2.0, 2.3));
-            c.look = along(
-                (0.8 * (if s.b < 1.5 { -1.0 } else { 1.0 }) * eo(s.on(1.05, 1.2)), 0.0),
-                (0.0, 0.95),
-                looks_up,
-            );
-            c.open = if s.b > 2.3 { 1.35 } else { c.open };
-            c.stalks += 0.3 * eo(s.on(1.05, 1.2));
-            // (it makes itself small)
-            c.claws = 1.0 - 0.45 * looks_up;
-            pose.off.0 += 0.05 * eo(s.on(2.4, 2.6)) * sin(75.0 * s.t);
-            for b in [1.0, 1.5] {
-                strokes(
-                    fx,
-                    (at.0, at.1),
-                    -PI / 2.0 + 0.5 * dir * (b - 1.25) * 4.0,
-                    1.15,
-                    s.since(b),
-                );
+            // a knock from inside; and the next moment the new one flies out, and there sits who has lived here all the time
+            pose.off.1 -= 0.2 * tock(0.25) + 0.7 * bump(s.on(KICKED, KICKED + 0.45));
+            pose.roll = -11.0 * side * tock(0.25) + 20.0 * side * ring(s.since(KICKED), 2.6, 0.6);
+            pose.squash = 0.2 * tock(KICKED);
+            pose.way = PI / 2.0;
+            strokes(fx, at, -PI / 2.0, 1.15, s.since(0.25));
+            strokes(fx, at, if side > 0.0 { -0.2 } else { PI + 0.2 }, 1.4, s.since(KICKED));
+            if s.b < KICKED {
+                c.open = 1.35;
+                c.stalks = 1.5;
+            } else {
+                let snaps = tock(1.0) + tock(1.5) + tock(2.0) + tock(3.0);
+                c = Crab {
+                    k: pop(s.on(KICKED, KICKED + 0.2)),
+                    bare: false,
+                    col: LODGER,
+                    cross: true,
+                    // (after it: and don't come back)
+                    look: (0.85 * side * (1.0 - s.on(3.3, 3.5)), -0.1),
+                    stalks: 1.15,
+                    gape: 0.75 * (1.0 - snaps.min(1.0)),
+                    lean: 0.09 * side * snaps,
+                    big: side,
+                    ..CRAB
+                };
+                for b in [1.0, 1.5, 2.0, 3.0] {
+                    strokes(fx, (at.0 + 2.1 * side, at.1 - 0.9), -PI / 2.0 + 0.4 * side, 0.4, s.since(b));
+                }
             }
         }
         Stay::Settles => {
-            // a pot on the roof; and then it grows, and grows
-            let up_ = bump(s.on(0.55, 1.0));
+            // a roof over its head, a fire in the chimney, a flower at the door
+            let up_ = bump(s.on(0.9, 1.5));
             c.claws = 1.0;
-            c.look = (0.0, if s.b < 1.4 { 0.7 * up_ } else { 0.9 });
-            c.open = if (1.5..2.0).contains(&s.b) {
-                0.55
+            c.look = if s.b < 0.5 {
+                (0.0, 0.9)
+            } else {
+                (0.8 * side * eo(s.on(0.9, 1.2)), if s.b < 1.5 { -0.2 * up_ } else { 0.7 })
+            };
+            c.open = if (2.6..2.7).contains(&s.b) {
+                0.0
             } else if s.b > 3.0 {
                 1.3
             } else {
                 c.open
             };
-            pose.squash = -0.1 * (tock(1.0) + 0.8 * tock(3.0));
+            pose.squash = -0.12 * (tock(0.5) + 0.5 * tock(3.0));
             pose.way = PI / 2.0;
-            pose.roll = -dir * 9.0 * eio(s.on(3.0, 3.9)) + 3.0 * sin(TAU * 0.5 * s.b) * s.on(1.2, 1.6);
-            c.lean = -0.1 * dir * eio(s.on(3.0, 3.9));
+            pose.roll = 3.0 * sin(TAU * 0.5 * s.b) * s.on(1.2, 1.6);
         }
     }
     // it struggles to get out of it before it does
@@ -743,42 +783,58 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
     if stay == Stay::Walks {
         for i in 0..6u64 {
             let b0 = if i < 3 {
-                1.15 + 0.38 * i as f64
+                0.55 + 0.35 * i as f64
             } else {
-                2.9 + 0.3 * (i - 3) as f64
+                2.7 + 0.3 * (i - 3) as f64
             };
-            let v = eio(seg(b0, 1.0, 2.2)) * (1.0 - eio(seg(b0, 2.8, 3.8)));
+            let v = eio(seg(b0, 0.4, 1.5)) * (1.0 - eio(seg(b0, 2.6, 3.6)));
             fx.dust(
-                (at.0 + side * 1.75 * v, at.1 + 1.6),
+                (at.0 + side * 2.3 * v, at.1 + 1.6),
                 0.55,
                 s.on(b0, b0 + 0.5),
                 s.seed + 21 + i,
             );
         }
     }
-    if stay == Stay::Taken {
-        lodger(fx, s, glass, dir);
-    }
     if stay == Stay::Settles {
-        // out of its claws, up on the roof
-        let set = s.on(0.5, 1.0);
+        // the roof comes down on it from above, and goes when the glass does
+        let u = s.on(0.12, 0.5);
+        let blown = eo(s.on(4.0, 4.45));
+        if u > 0.0 {
+            let p = (
+                glass.0 + 0.9 * side * blown,
+                glass.1 - 2.6 * (1.0 - ei(u)) + 0.1 * tock(0.5) - 2.6 * blown,
+            );
+            let smokes = s.on(0.95, 1.1) * (1.0 - blown);
+            roof(fx, up(p, MID + 0.7 + 4.0 * (1.0 - ei(u))), pose.roll.to_radians() + 2.0 * side * blown, 1.0 - blown, pop(s.on(0.8, 1.0)));
+            for i in 0..3 {
+                let v = (0.55 * s.b + f64::from(i) / 3.0).fract();
+                if smokes > 0.5 && s.b > 1.0 + 0.6 * f64::from(i) {
+                    let q = (p.0 + 0.75 + 0.5 * v, p.1 - 2.3 - 1.5 * v);
+                    fx.puff(up(q, MID + 1.0), 0.32 + 0.3 * v, hex(0xf4eef4), 0.75 * v, s.seed + 80 + i as u64);
+                }
+            }
+        }
+        strokes(fx, (glass.0, glass.1 - 0.4), -0.35, 1.5, s.since(0.5));
+        strokes(fx, (glass.0, glass.1 - 0.4), PI + 0.35, 1.5, s.since(0.5));
+        // out of its claws the pot, down beside the door; and then it grows, and grows
+        let set = s.on(0.95, 1.4);
         let from = (glass.0 - 1.5 * dir, glass.1 - 0.9);
-        let roof = (glass.0, glass.1 - 1.3);
-        let grown = [2.0, 2.5, 3.0].iter().map(|b| pop(s.on(*b, b + 0.3))).sum::<f64>();
+        let there = (at.0 + 2.75 * side, at.1 + 1.05);
+        let grown = [1.5, 2.0, 2.5].iter().map(|b| pop(s.on(*b, b + 0.3))).sum::<f64>();
         let falls = ei(s.on(3.8, 4.3));
-        let p = along(from, roof, eio(set));
-        let p = (p.0 - 1.1 * dir * falls, p.1 - 0.9 * bump(set) - 0.12 * tock(1.0));
-        let lean = 0.35 * sin(PI * s.b) * s.on(1.2, 2.0) + -dir * 1.5 * eio(s.on(3.0, 3.9));
+        let p = along(from, there, eio(set));
+        let p = (p.0 + 0.8 * side * falls, p.1 - 1.5 * bump(set) - 0.12 * tock(1.4));
+        // (in the end it is so big that it looks in at the top)
+        let lean = 0.3 * sin(PI * s.b) * s.on(1.2, 2.0) - side * 0.9 * eio(s.on(2.9, 3.6));
         pot(
             fx,
-            up(p, HIGH - 3.0),
-            -dir * (0.10 * eio(s.on(3.0, 3.9)) + 1.7 * falls),
-            0.62 + 0.2 * eo(set),
+            up(p, MID + 0.9),
+            side * 1.5 * falls,
+            0.62 + 0.24 * eo(set),
             grown,
             lean,
         );
-        strokes(fx, (roof.0, roof.1 + 0.4), -PI / 2.0 - 1.35, 0.8, s.since(1.0));
-        strokes(fx, (roof.0, roof.1 + 0.4), -PI / 2.0 + 1.35, 0.8, s.since(1.0));
     }
     for side in [-1.0, 1.0] {
         strokes(
@@ -791,54 +847,27 @@ fn lives(fx: &mut Fx, s: &Strike, at: P, ball: Option<usize>, stay: Stay) {
     }
 }
 
-/// The one that lives there already: its eyes come up over the glass at two, and look down; at three its claw.
-fn lodger(fx: &mut Fx, s: &Strike, at: P, dir: f64) {
-    let rise = pop(s.on(1.95, 2.2));
-    if rise < 0.05 {
+/// When whoever lives there already has thrown out the new one: beats from the one.
+const KICKED: f64 = 0.5;
+
+/// A roof for the glass whose middle is at `at`: blue with a white edge, a lit window in its gable, and a chimney, `stack` of it
+/// up.
+fn roof(fx: &mut Fx, at: P3, roll: f64, k: f64, stack: f64) {
+    if k < 0.05 {
         return;
     }
-    let shakes = fade(s.since(3.0), 0.2) + fade(s.since(3.5), 0.2);
-    let place = |h: f64| Place::facing(up(at, h), 0.1 * dir * shakes).scaled(-dir, 1.0);
-    // (its shoulders behind the glass, its eyes over it)
     let mut p = Parts(Vec::new());
-    p.oval((0.0, 0.95 * rise), 0.72, 0.42, LODGER);
-    p.draw(fx, place(LOW + 0.1), 1.0);
-    let mut p = Parts(Vec::new());
-    let arm = pop(s.on(2.8, 3.0));
-    if arm > 0.05 {
-        let snap = 1.0 - (s.on(3.0, 3.06) * (1.0 - s.on(3.25, 3.4)) + s.on(3.5, 3.56) * (1.0 - s.on(3.75, 3.9)));
-        let wrist = (lerp(0.8, 1.45, arm), lerp(0.7, 1.35, arm));
-        p.limb(&[(0.55, 1.0), (1.0, 1.0 + 0.1 * arm), wrist], 0.17, 0.17, LODGER);
-        claw(&mut p, wrist, 1.25 - 0.4 * shakes, 1.2 * arm, 1.0, 0.75 * snap, LODGER);
+    if stack > 0.05 {
+        let top = lerp(1.1, 2.02, stack);
+        p.plate(&[(0.52, 0.9), (0.52, top), (1.0, top), (1.0, 0.6)], hex(0xffb48c));
+        p.plate(&[(0.42, top - 0.02), (0.42, top + 0.22), (1.1, top + 0.22), (1.1, top - 0.02)], hex(0xfff2e2));
     }
-    let top = (0.35, 0.95 + 0.5 * rise);
-    eyes(
-        &mut p,
-        (0.26, 0.98),
-        top,
-        0.32,
-        (0.0, -0.95 * s.on(2.1, 2.25)),
-        1.0,
-        LODGER,
-    );
-    // it is not amused
-    for side in [-1.0, 1.0] {
-        let q = |x: f64, y: f64| (side * (top.0 + x), top.1 + y);
-        p.plate(
-            &[q(-0.27, -0.02), q(-0.29, 0.2), q(0.36, 0.52), q(0.42, 0.3)],
-            mix(LODGER, INK, 0.45),
-        );
-    }
-    p.draw(fx, place(MID + 0.5), 1.0);
-    for b in [3.0, 3.5] {
-        strokes(
-            fx,
-            (at.0 - 1.6 * dir, at.1 - 1.9),
-            -PI / 2.0 - 0.6 * dir,
-            0.3,
-            s.since(b),
-        );
-    }
+    p.plate(&[(-1.86, 0.3), (0.0, 2.14), (1.86, 0.3), (1.6, 0.12), (0.0, 0.62), (-1.6, 0.12)], WHITE);
+    p.plate(&[(-1.5, 0.38), (0.0, 1.84), (1.5, 0.38), (0.0, 0.8)], hex(0x4a86f5)).paint();
+    p.plate(&[(-1.12, 0.62), (0.0, 1.72), (0.0, 1.5), (-1.0, 0.55)], hex(0x9cc4ff)).paint();
+    p.oval((0.0, 1.16), 0.27, 0.27, hex(0x26406e)).paint();
+    p.oval((0.0, 1.16), 0.19, 0.19, hex(0xffe27a)).paint();
+    p.draw(fx, Place::facing(at, roll).scaled(k, k), k);
 }
 
 /// How it goes home with nothing: `t` beats after its glass has left it at `at`, thrown `out` balls clear of it to
@@ -854,6 +883,8 @@ struct Homeward {
     beat: f64,
     /// The video's time.
     clock: f64,
+    /// Which of the two it is.
+    col: Col,
 }
 
 fn goes_home(fx: &mut Fx, h: &Homeward, t: f64) {
@@ -894,6 +925,7 @@ fn goes_home(fx: &mut Fx, h: &Homeward, t: f64) {
         blush: covers,
         lean: h.side * (0.12 * stride - 0.5 * bump(thrown)) + 0.05 * sin(TAU * step),
         big: h.big,
+        col: h.col,
         ..CRAB
     };
     let at = (p.0, p.1 - 0.12 * bump((2.0 * step).fract()) * stride);
@@ -917,6 +949,7 @@ fn too_late(fx: &mut Fx, s: &Strike, at: P, t: f64, stay: Stay) {
         seed: s.seed + 60,
         beat: s.beat,
         clock: s.now,
+        col: if stay == Stay::Taken && s.b - t > KICKED { LODGER } else { ARMOUR },
     };
     goes_home(fx, &h, t);
     if stay == Stay::Settles {
@@ -975,6 +1008,7 @@ fn shut_out(fx: &mut Fx, s: &Strike, brim: P, ball: P, dome: bool) {
             seed: s.seed + 60,
             beat: s.beat,
             clock: s.now,
+            col: ARMOUR,
         };
         goes_home(fx, &h, s.b - 2.0);
     }
@@ -1011,6 +1045,7 @@ fn moved_out(fx: &mut Fx, w: &Worn) {
         seed: w.seed + 7,
         beat: w.beat,
         clock: w.t,
+        col: if w.nth % 3 == 1 { LODGER } else { ARMOUR },
     };
     goes_home(fx, &h, age / w.beat);
     fx.pose(
