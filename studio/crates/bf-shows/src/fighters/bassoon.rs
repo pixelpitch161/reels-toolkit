@@ -1002,9 +1002,17 @@ fn troll(fx: &mut Fx, at: P3, dir: f64, k: f64, step: f64, flat: f64, seed: u64)
         t.taper(&[(0.2 - 0.4 * f64::from(i), 0.5), (x, y + 0.15)], 0.13, 0.12, skin);
         t.oval((x + 0.18, y + 0.1), 0.36, 0.16, skin);
     }
-    // his tail, his fur in chunks
-    t.taper(&[(-0.6, 0.7), (-1.1, 0.75), (-1.25, 1.2)], 0.08, 0.06, skin)
-        .dot((-1.28, 1.32), 0.2, fur);
+    // his tail, low and long with a pointed tuft (short and raised it was an arm with a fist), his fur in chunks
+    t.taper(
+        &[(-0.45, 0.5), (-1.05, 0.24), (-1.55, 0.36), (-1.78, 0.8)],
+        0.1,
+        0.06,
+        skin,
+    )
+    .slab(
+        &[(-1.6, 0.74), (-1.48, 1.0), (-1.76, 1.5), (-2.04, 1.02), (-1.94, 0.74)],
+        fur,
+    );
     let body: Vec<P> = (0..18)
         .map(|i| {
             let a = TAU * f64::from(i) / 18.0;
@@ -1074,8 +1082,8 @@ const SOLE: [P; 14] = [
 /// that nobody could hold him with. `wiggle` lifts its toes, `k` is how big it is.
 fn foot(fx: &mut Fx, c: P, h: f64, way: f64, wiggle: impl Fn(f64) -> f64, k: f64) {
     let mut t = Tool::new(Place::along(up(c, h), way).scaled(k, k));
-    let skin = hex(0x8fbf62);
-    let (light, dark, line) = (hex(0xc4e294), hex(0x5f8c45), hex(0x2f5230));
+    let skin = hex(0x78a94e);
+    let (light, dark, line) = (hex(0xb0d680), hex(0x4f7c3a), hex(0x274829));
     let mut sole = vec![(-1.5, 0.4)];
     sole.extend(smooth(&SOLE, 4));
     sole.push((-1.5, -1.6));
@@ -1163,7 +1171,7 @@ fn foot(fx: &mut Fx, c: P, h: f64, way: f64, wiggle: impl Fn(f64) -> f64, k: f64
 const DANCE: [f64; 5] = [0.86, 0.2, 1.12, 0.52, 0.0];
 /// The beats they look up on, and run; the beat his shadow is there.
 const LOOK_UP: P = (2.45, 2.72);
-const SHADOW: f64 = 2.7;
+const SHADOW: f64 = 2.4;
 
 fn mountain_king(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
@@ -1247,11 +1255,12 @@ fn mountain_king(fx: &mut Fx, s: &Strike) {
     if let Some(at) = king {
         let from = foot_way(s, c);
         // first his shadow, the length of a page; then he stands over them all, on one leg, and one sees his toes; and then
-        // straight down. (It comes in over the picture's edge, high up: so big and light a thing must not be there at once.)
-        let comes = eio(s.on(SHADOW, 3.2));
+        // straight down. (It comes in over the picture's edge at a walk, and goes as it came: so big and light a thing must
+        // not be there at once.)
+        let comes = s.on(SHADOW, 3.3);
         let falls = ei(seg(s.b, at - 0.2, at));
         let after = s.since(at);
-        let lifts = eio(seg(s.b, at + 0.55, at + 1.0));
+        let lifts = seg(s.b, at + 0.5, at + 1.15);
         let shade = eio(s.on(SHADOW - 0.15, 3.1)) * (1.0 - lifts);
         if shade > 0.0 {
             let k = lerp(1.18, 1.02, falls);
