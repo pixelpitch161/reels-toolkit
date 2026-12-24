@@ -1031,16 +1031,17 @@ fn hops(fx: &mut Fx, s: &Strike) {
         lid(fx, up(top, LOW + 0.2), 0.12 * shake * sin(50.0 * s.t), 1.0, k);
         return;
     }
-    let popped = hit.is_none_or(|b| b.popped);
+    // (a later blow of the bar may pop its head: then it falls on the mat)
+    let falls = hit.map_or(1.0, |b| {
+        (s.blows.iter().find(|x| x.ball == b.ball && x.popped && x.landed())).map_or(0.0, |x| ei(seg(x.age, 0.0, 0.18)))
+    });
+    let popped = falls > 0.0;
     let u = s.on(0.12, 0.85);
-    let (to, size) = if popped {
-        ((c.0, c.1), 1.0)
-    } else {
-        ((c.0, c.1 - 0.86 * wide), 0.86 * wide)
-    };
+    let to = (c.0, c.1 - 0.86 * wide * (1.0 - falls));
+    let size = lerp(0.86 * wide, 1.0, falls);
     let sway = if popped { 0.0 } else { 0.1 * sin(PI * s.b) };
     let q = along((last.0, last.1 - 0.1), to, eio(u));
-    let falls = seg(s.since(0.85), 0.0, 0.25);
+    let settles = seg(s.since(0.85), 0.0, 0.25);
     lid(
         fx,
         up((q.0, q.1 - 3.6 * bump(u)), MID + 0.4 + 2.0 * bump(u)),
@@ -1048,11 +1049,11 @@ fn hops(fx: &mut Fx, s: &Strike) {
         if u < 1.0 {
             cos(9.0 * u).abs().max(0.3)
         } else {
-            lerp(0.62, if popped { 0.95 } else { 0.72 }, falls)
+            lerp(0.62, if popped { 0.95 } else { 0.72 }, settles)
         },
         lerp(HOPS, size, u) * (1.0 - ei(s.on(3.1, 3.5))),
     );
-    if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
+    if let Some(b) = hit.filter(|b| !popped && !b.shielded) {
         fx.pose(
             b.ball,
             Pose {
@@ -1110,7 +1111,9 @@ fn sees_well(fx: &mut Fx, s: &Strike, from: P) {
         return;
     }
     let lands = s.since(0.7);
-    let to = if b.popped {
+    // (a later blow of the bar may pop it: then nobody looks through them any more)
+    let popped = s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.landed());
+    let to = if popped {
         (b.at.0, b.at.1 + 0.1)
     } else {
         (b.at.0, b.at.1 - 0.12)
@@ -1128,15 +1131,15 @@ fn sees_well(fx: &mut Fx, s: &Strike, from: P) {
         b if b < 2.5 => (dir, 0.0),
         _ => (0.0, -0.2),
     };
-    let eyes = (!b.popped && u >= 1.0).then_some((open, look));
+    let eyes = (!popped && u >= 1.0).then_some((open, look));
     specs(
         fx,
         up((p.0, p.1 - 2.2 * bump(u)), MID + 0.4),
-        dir * TAU * (u - 1.0) + if b.popped { 0.35 } else { nod },
+        dir * TAU * (u - 1.0) + if popped { 0.35 } else { nod },
         1.02 * (1.0 + 0.18 * ring(lands.max(0.0), 4.0, 0.3)) * (1.0 - gone),
         eyes,
     );
-    if !b.popped && !b.shielded && u >= 1.0 {
+    if !popped && !b.shielded && u >= 1.0 {
         fx.pose(
             b.ball,
             Pose {
