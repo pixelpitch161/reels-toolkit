@@ -447,10 +447,10 @@ fn anybody(fight: &Fight, me: usize) -> bool {
 }
 
 /// When the picture is whole again.
-const WHOLE: f64 = 0.75;
+const WHOLE: f64 = 0.9;
 
-/// Every row with an enemy `slips` as many squares to the right as that says, below 0 to the left. Whoever slides out at one
-/// end and comes in again at the other goes `round`.
+/// Every row with an enemy `slips` as many of its squares to the right as that says, below 0 to the left: it tells of those
+/// that do. Whoever slides out at one end and comes in again at the other goes `round`.
 fn white_noise(fight: &mut Fight, me: usize) {
     let mut moved: Vec<(At, At)> = Vec::new();
     for r in 0..fight.field.stage.map.h() as i8 {
@@ -476,7 +476,7 @@ fn white_noise(fight: &mut Fight, me: usize) {
         });
         let by = by.unwrap_or(0);
         let round = there.only(|v| goes_round(v, by));
-        fight.tell(me, say("slips").all(all.iter().copied()).n(by.into()));
+        fight.tell(me, say("slips").all(row.iter().copied()).n(by.into()));
         fight.tell(me, say("round").whom(round).n(by.into()));
         let to = |i: usize| row[(i as i8 + by).rem_euclid(n) as usize];
         moved.extend(row.iter().enumerate().map(|(i, &q)| (q, to(i))).filter(|m| m.0 != m.1));

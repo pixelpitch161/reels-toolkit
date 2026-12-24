@@ -11,7 +11,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => sequencer(fx, s, p, b),
         Slot::Lv2 => cuts(fx, s, p, b),
         Slot::Lv3 => goes_to_sleep(fx, s, p, b),
-        _ => {}
+        Slot::Low => breaks_the_picture(fx, s, p, b),
     }
 }
 
@@ -28,7 +28,8 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => goes_off(s, p, b, who),
         Slot::Lv2 => is_cut_out(s, p, b, who),
-        _ => Body::SAME,
+        Slot::Lv3 => Body::SAME,
+        Slot::Low => is_torn(s, p, b, who),
     }
 }
 
@@ -970,4 +971,223 @@ fn burst(fx: &mut Fx, at: P3, r: f64, u: f64, col: V3, seed: u64) {
         fx.glow(p(a, long), 16.0, hot, 0.8 * left);
     }
     fx.flash(at, col, 0.7, 2.0 * r, u);
+}
+
+// ---- WHITE NOISE
+
+/// When the rules have everybody where its row has slipped to: the picture is whole again.
+const WHOLE: f64 = 0.9;
+/// When it tears, so that it is torn on the big beat, and until when it stands still then: somebody is in two halves.
+const TEARS: f64 = -0.06;
+const HALVES: f64 = 0.66;
+
+/// A row that slips.
+struct Strip {
+    row: i8,
+    /// How many squares to the right, and how many when somebody in it is cut in two at the edge (or half of it).
+    by: f64,
+    half: f64,
+    /// Who goes round the edge.
+    round: Vec<usize>,
+}
+
+/// The rows that slip.
+fn strips(s: &Scene, p: &Played) -> Vec<Strip> {
+    let wide = f64::from(s.geo.cols);
+    let column = |who: usize| (s.foot_at(who, p.one - 0.01).0 - s.geo.x0) / 100.0 - 0.5;
+    let mut all = Vec::new();
+    for (slips, round) in p.all("slips").zip(p.all("round")) {
+        let Some(row) = slips.sq.first().map(|q| q.r) else {
+            continue;
+        };
+        // (whatever stands in a row stays there, and the others slip past it: the picture slips as the first one does)
+        let on = |who: usize| slips.sq.iter().position(|q| (f64::from(q.c) - column(who)).abs() < 0.3);
+        let goes = |who: usize| {
+            let (i, n) = (on(who)? as i32, slips.sq.len() as i32);
+            let to =
+                f64::from(slips.sq[(i + slips.n as i32).rem_euclid(n) as usize].c) - f64::from(slips.sq[i as usize].c);
+            Some(if to * slips.n < 0.0 {
+                to + wide * slips.n.signum()
+            } else {
+                to
+            })
+        };
+        let first = round.who.first().copied();
+        let by = first.and_then(goes).unwrap_or(slips.n);
+        let half = first.map_or(0.5 * by, |who| {
+            if by > 0.0 {
+                wide - 0.5 - column(who)
+            } else {
+                -0.5 - column(who)
+            }
+        });
+        all.push(Strip {
+            row,
+            by,
+            half,
+            round: round.who.clone(),
+        });
+    }
+    all
+}
+
+/// The picture flickers, its colours come apart, and then it tears: every row for itself.
+fn breaks_the_picture(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    if !(-3.2..2.0).contains(&b) {
+        return;
+    }
+    // (everything jumps from one eighth of a beat to the next)
+    let slot = (8.0 * (b + 4.0)).floor() as u64;
+    let d = |k: u64| dice(p.sn, 1000 * slot + k);
+    let rows = s.geo.rows as i8;
+    // (it crackles as it tears)
+    let crackles = seg(b, -0.2, -0.1) * (1.0 - seg(b, -0.06, 0.01));
+    if b < TEARS {
+        // it holds its breath just before
+        let grows = seg(b, -3.2, -0.4) * (1.0 - seg(b, -0.36, -0.28));
+        let on = if d(0) < 0.4 + 0.5 * grows { 1.0 } else { 0.3 };
+        fx.snow((0.1 + 0.26 * grows) * on * seg(grows, 0.0, 0.05) + 0.6 * crackles);
+        fx.apart((1.0 + 4.0 * grows) * on * seg(grows, 0.0, 0.05) + 5.0 * crackles);
+        for r in 0..rows {
+            let k = 10 + 2 * r as u64;
+            if d(k) < 0.1 + 0.3 * grows && grows > 0.0 {
+                let by = (d(k + 1) - 0.5) * (0.3 + 0.9 * grows);
+                fx.tear(Tear { row: r.into(), by });
+            }
+        }
+        bits(
+            fx,
+            s,
+            (2.0 + 9.0 * grows) as u64,
+            seg(grows, 0.0, 0.05).max(crackles),
+            &d,
+        );
+        return;
+    }
+    // KRRK: the strips jump, stand still for a moment, and jump on
+    let all = strips(s, p);
+    let (to, on) = (seg(b, TEARS, -0.01), ei(seg(b, HALVES, HALVES + 0.13)));
+    let jumps = crackles.max(hop(b, HALVES - 0.05, 0.88));
+    fx.snow(0.55 * jumps + 0.05 * (1.0 - seg(b, 0.8, 1.1)));
+    fx.apart(5.0 * jumps + 2.0 * (1.0 - seg(b, 0.8, 1.2)));
+    bits(fx, s, (12.0 * jumps) as u64, 1.0, &d);
+    for r in 0..rows {
+        let own = all.iter().find(|a| a.row == r);
+        let shakes = 0.03 * (d(200 + r as u64) - 0.5);
+        let by = match own {
+            Some(a) if b < WHOLE => (a.half + shakes) * to + (a.by - a.half) * on,
+            // (the two halves don't fit at once)
+            Some(a) if !a.round.is_empty() && d(300 + r as u64) < 0.4 * (1.0 - seg(b, 1.0, 1.6)) => 0.12,
+            Some(_) => 0.0,
+            None => (off_line(s, p, r) + shakes) * to * (1.0 - on),
+        };
+        fx.tear(Tear { row: r.into(), by });
+        // the edges of the torn strips
+        let white = to * (1.0 - on);
+        if white > 0.0 && r > 0 {
+            let y = 100.0 * f64::from(r);
+            fx.beam((s.geo.x0, y, MID), (s.geo.x1(), y, MID), 7.0, WHITE, 0.75 * white);
+        }
+    }
+    let round = |who: usize| all.iter().any(|a| a.round.contains(&who));
+    for (i, hit) in p.blows.iter().enumerate() {
+        let (at, seed) = (s.mid_at(hit.who, p.one), u64::from(p.sn) + 7 * i as u64);
+        if b < WHOLE {
+            fx.blow(
+                at,
+                None,
+                if round(hit.who) { WHITE } else { CYAN },
+                0.9,
+                b * s.beat,
+                seed,
+            );
+        }
+        if round(hit.who) && b < HALVES {
+            // where it is cut
+            let flick = slot + 5 * i as u64;
+            fx.bolt(
+                &[(at.0, at.1, at.2 - 44.0), at, (at.0, at.1, at.2 + 44.0)],
+                6.0,
+                WHITE,
+                1.0,
+                flick,
+            );
+        }
+        if let Some(u) = after(b, WHOLE, 0.6).filter(|_| s.there(hit.who)) {
+            fx.shock(s.foot(hit.who), 90.0, u, if round(hit.who) { WHITE } else { CYAN });
+        }
+    }
+}
+
+/// How far a row without an enemy is off for a moment: so that nobody who stands at its end is cut in two.
+fn off_line(s: &Scene, p: &Played, row: i8) -> f64 {
+    let far = 0.22 + 0.33 * dice(p.sn, 40 + row as u64);
+    let y = 100.0 * f64::from(row) + 50.0;
+    let stands = |x: f64| s.nearest((x, y), 45.0, |_| false).is_some();
+    match (stands(s.geo.x0 + 50.0), stands(s.geo.x1() - 50.0)) {
+        (true, true) => 0.06,
+        (true, false) => far,
+        (false, true) => -far,
+        _ if row % 2 == 0 => far,
+        _ => -far,
+    }
+}
+
+/// Bits of the picture that are wrong: `n` of them, `k` strong.
+fn bits(fx: &mut Fx, s: &Scene, n: u64, k: f64, d: &dyn Fn(u64) -> f64) {
+    if k <= 0.0 {
+        return;
+    }
+    let (left, right, deep) = (s.geo.x0, s.geo.x1(), s.geo.depth());
+    let mut pen = fx.light();
+    for i in 0..n {
+        let at = |k: u64| d(500 + 10 * i + k);
+        let (long, wide) = (50.0 + 150.0 * at(0), 12.0 + 24.0 * at(1));
+        let (x, y) = (lerp(left, right - long, at(2)), lerp(0.0, deep - wide, at(3)));
+        pen.rect(x, y, long, wide, [CYAN, PINK, WHITE][(i % 3) as usize], 0.8 * k);
+    }
+}
+
+fn is_torn(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    if b < TEARS {
+        // the Synth itself is what makes it
+        let grows = seg(b, -3.0, -0.4) * (1.0 - seg(b, -0.36, -0.28));
+        let d = |k: u64| dice(p.sn, 1000 * (8.0 * (b + 4.0)).floor() as u64 + k) - 0.5;
+        return if who == p.who && grows > 0.0 {
+            Body {
+                by: (16.0 * grows * d(900), 0.0, 8.0 * grows * (d(901) + 0.5)),
+                glow: 0.3 * grows * (d(902) + 0.5),
+                ..Body::SAME
+            }
+        } else {
+            Body::SAME
+        };
+    }
+    // (a bar doesn't slip with the picture)
+    let no_bar = if b < WHOLE { Body::NO_BAR } else { Body::SAME };
+    let row = ((s.foot(who).1 / 100.0).floor()) as i8;
+    let Some(strip) = strips(s, p).into_iter().find(|a| a.row == row) else {
+        return no_bar;
+    };
+    if b < WHOLE {
+        // (it is all on its strip, and nothing of it on the next one)
+        return Body {
+            by: (0.0, 0.0, 7.0),
+            scale: 0.84,
+            ring: 0.0,
+            ..no_bar
+        };
+    }
+    let k = if strip.round.contains(&who) {
+        1.0 - seg(b, WHOLE, WHOLE + 0.9)
+    } else {
+        0.0
+    };
+    Body {
+        squash: (
+            1.0 + 0.2 * k * wave(3.0 * (b - WHOLE)),
+            1.0 - 0.2 * k * wave(3.0 * (b - WHOLE)),
+        ),
+        ..Body::SAME
+    }
 }
