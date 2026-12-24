@@ -58,6 +58,7 @@ pub(super) struct Keys {
 }
 
 /// A block on the floor: its top and the two sides of it that are seen. `cols`: top, front, side.
+#[allow(clippy::too_many_arguments)]
 fn block(b: &mut Board, cam: &Cam, row: usize, s: [f64; 2], d: [f64; 2], h: [f64; 2], cols: [Rgb; 3], grow: f64) {
     let f = |i: usize, j: usize, k: usize| at(cam, row, s[i], d[j], h[k]);
     b.poly_by(&[f(0, 1, 0), f(1, 1, 0), f(1, 1, 1), f(0, 1, 1)], cols[1], grow);

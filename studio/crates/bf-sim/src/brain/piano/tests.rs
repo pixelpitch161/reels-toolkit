@@ -264,10 +264,10 @@ fn nobody_jumps() {
         let mut was = [f.balls[0].p, f.balls[1].p];
         while f.t < 40.0 {
             sched.step(&mut f);
-            for i in 0..2 {
-                let far = dist(was[i], f.balls[i].p);
+            for (i, (old, ball)) in was.iter_mut().zip(&f.balls).enumerate() {
+                let far = dist(*old, ball.p);
                 assert!(far < 0.26, "{i} jumps {far} at {:.2}, seed {seed}", f.t);
-                was[i] = f.balls[i].p;
+                *old = ball.p;
             }
         }
     }

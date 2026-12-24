@@ -312,7 +312,7 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
     };
     let turned = |f: usize| if f == 0 { 12.0 } else { -12.0 };
     for f in 0..2 {
-        let last = own().filter(|m| m.t <= n.t && foot(m.key) == f).last();
+        let last = own().rfind(|m| m.t <= n.t && foot(m.key) == f);
         let next = own().find(|m| m.t > n.t && foot(m.key) == f);
         let on = |key: i64, up: f64| n.foot(sole(n.cam, r.row, key), turned(f), up);
         let rest = |key: i64| on(key, 9.0);
@@ -342,7 +342,7 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
     }
     // it leans to what it plays; its lid comes half a beat later
     let lean = |t: f64| {
-        let m = own().filter(|m| m.t <= t).last();
+        let m = own().rfind(|m| m.t <= t);
         let q = own().find(|m| m.t > t);
         let deg = |m: Option<&super::read::Note>| m.map_or(0.0, |m| way * leans(m.key));
         let u = q.map_or(0.0, |q| ss(q.t - 0.13, q.t, t));
@@ -351,7 +351,7 @@ fn play(n: &Now<'_>, i: usize, r: &Round) -> Look {
     let big = if one { 0.5 } else { 1.0 };
     s.tilt = big * lean(n.t);
     s.lid_tilt = 0.8 * big * (lean(n.t - 0.4 * d.beat) - lean(n.t));
-    let last = own().filter(|m| m.t <= n.t).last();
+    let last = own().rfind(|m| m.t <= n.t);
     let next = own().find(|m| m.t > n.t);
     let since = last.map_or(9.0, |m| n.t - m.t);
     let kick = dmath::exp(-since / 0.09);
@@ -470,8 +470,28 @@ fn hole(n: &Now<'_>, r: &Round) -> Look {
         // from as far away as it can it pokes the key with the handle of its own hammer; then it is so proud
         3 => {
             s.tilt = 11.0 * way;
-            s.feet[inn] = stands(if r.row == 0 { keys::F } else { keys::DS });
             s.feet[1 - inn] = stands(if r.row == 0 { keys::G } else { keys::F });
+            let hand = (-34.0 * way, 26.0);
+            s.feet[inn] = if (0.05..holes::POKE + 0.5).contains(&x) {
+                (hand, 50.0 * way)
+            } else {
+                stands(if r.row == 0 { keys::F } else { keys::DS })
+            };
+            if (0.05..holes::POKE + 0.5).contains(&x) {
+                // it comes nearer, loses heart, comes nearer again: *tok*. And away with it
+                let at = (red.0 - n.c.0, red.1 + 12.0 - n.c.1);
+                let gap = match x {
+                    x if x < 1.1 => lerp(34.0, 9.0, ss(0.4, 1.0, x)),
+                    x if x < 1.4 => lerp(9.0, 24.0, ss(1.1, 1.25, x)),
+                    x if x < holes::POKE + 0.2 => 24.0 * (1.0 - ss(1.45, holes::POKE, x)),
+                    x => 50.0 * ss(holes::POKE + 0.2, holes::POKE + 0.5, x),
+                };
+                let (dx, dy) = (at.0 - hand.0, at.1 - hand.1);
+                let long = (dx * dx + dy * dy).sqrt().max(1.0);
+                let u = ss(0.05, 0.4, x) * (1.0 - gap / long).max(0.0);
+                let shy = if x < holes::POKE { 1.2 * shiver } else { 0.0 };
+                s.pole = Some((hand, (hand.0 + dx * u + shy, hand.1 + dy * u)));
+            }
             if x > holes::POKE + 0.15 {
                 // to you: it tips its lid like a hat
                 let u = ss(holes::POKE + 0.15, holes::POKE + 0.4, x);

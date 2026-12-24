@@ -205,7 +205,7 @@ fn tap(f: &mut Fight, k: usize, s: &mut Sticks) {
     let o = 1 - k;
     let foe = f.balls[o].p;
     let near = dist(s.mid, foe) <= NEAR;
-    if part == 0 && s.grip.is_none() && i % 2 == 0 {
+    if part == 0 && s.grip.is_none() && i.is_multiple_of(2) {
         if near && free(f, o) && f.brain.piano[k].foe.is_none() {
             s.grip = Some(TAPS + i as f64 * 0.5);
             s.ever = true;
@@ -223,7 +223,7 @@ fn tap(f: &mut Fight, k: usize, s: &mut Sticks) {
         }
         return;
     }
-    let pecks = (part == 2 || part == 1 && i % 2 == 0) && (s.slipped || s.grip.is_none());
+    let pecks = (part == 2 || part == 1 && i.is_multiple_of(2)) && (s.slipped || s.grip.is_none());
     if pecks && f.brain.piano[k].foe.is_none() && dist(s.mid, foe) <= 0.5 * GAPS[part] + 0.6 {
         // (nobody goes down in the middle of the waltz: that is for the clap)
         let dmg = (DMG_PECK * s.dice).min(spares(f, k));

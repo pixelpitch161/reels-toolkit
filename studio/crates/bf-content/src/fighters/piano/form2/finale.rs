@@ -536,7 +536,7 @@ fn lies(n: &Tail<'_>) -> Look {
     s.size = 0.8;
     // the flame nearer the red key
     s.eyes[1] = eye(kind, lean, look);
-    if b >= -1.2 && b < 0.0 {
+    if (-1.2..0.0).contains(&b) {
         // three keys of a grin
         s.mouth = Mouth::Grin;
         s.bend = 13.0;

@@ -132,7 +132,7 @@ fn teeth(b: &mut Board, side: usize, i: usize) {
         };
         let (a, z) = (m - 19.0, m + 19.0);
         let (face, light, dark, edge) = match k {
-            0 if i >= UP && i % 2 == 0 => ([255, 78, 70], RED[1], RED[2], RED[2]),
+            0 if i >= UP && i.is_multiple_of(2) => ([255, 78, 70], RED[1], RED[2], RED[2]),
             0 => (RED[0], RED[1], RED[2], RED[2]),
             _ => (IV[0], WHITE, IV[1], IV[2]),
         };
@@ -185,7 +185,7 @@ fn leg(b: &mut Board, side: usize, ball: &layout::Ball, i: usize) {
     let way = if side == 0 { -1.0 } else { 1.0 };
     let down = (red.0 + 3.0 * way, red.1 - 9.0);
     // it trembles
-    let shy = if i % 2 == 0 { 2.0 } else { -2.0 };
+    let shy = if i.is_multiple_of(2) { 2.0 } else { -2.0 };
     let over = (red.0 + 24.0 * way + shy, red.1 - 24.0 - shy);
     let u = match i {
         _ if i >= DOWN => 1.0,

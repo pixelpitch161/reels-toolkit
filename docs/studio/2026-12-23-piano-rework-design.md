@@ -34,7 +34,7 @@ E D# E D# E B D C, and then not the A.
 | what happens | sound |
 |---|---|
 | Its foot comes down on a key of the row, a felt hammer flies out of that key straight across the ring, down that key's lane. Eight notes, eight hammers. | the key's note, on the band's eighths; a hammer that lands is felt on strings |
-| **It does not dare.** The band stops, its foot hangs over the red key. | nothing |
+| **It does not dare.** The band stops, its foot hangs over the red key, and the light goes down round the two of them. | nothing |
 | It leaps to the key in front of its enemy and stamps **that one**, a white and a black key together: a big hammer, the keylid snaps. | a sour second, the band comes back in |
 
 - **Four stages**: a beginner (a note a beat), a pupil (eighths), in concert from two thirds of the fight on (its other row plays the low E's), and once the passage of the score in which the E D# really
@@ -63,7 +63,7 @@ chord, the lid flies open.
 
 ## 4. Low special: RIGHT NOTE (sixteen beats, once)
 
-It begins like every other time. But the C throws the enemy up **onto the red key**. Nothing happens. The key sinks a little under them, and a little more. The piano shuts its lid, and only a slit of light looks out. Then the A.
+The banner reads RIGHT, then the red key itself, then NOTE. It begins like every other time. But the C throws the enemy up **onto the red key**. Nothing happens. The key sinks a little under them, and a little more. The piano shuts its lid, and only a slit of light looks out. Then the A.
 
 - KABOOM. The bundle, the red key and the whole row go up. The crowd is black and has white eyes; the enemy is black; the piano is black for the rest of the fight.
 - And **for the first time the piece goes on**: the keys of its row come down again one by one, each of them a note of the next line, and two of them on the enemy.

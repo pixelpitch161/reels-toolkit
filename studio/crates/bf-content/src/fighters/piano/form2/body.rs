@@ -8,6 +8,7 @@
 use bf_core::dmath;
 
 use super::board::*;
+use super::hammers;
 
 /// The shapes of a flame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -521,6 +522,8 @@ pub(super) struct Look {
     pub(super) away: f64,
     /// Its lid is down, and it looks out through the slit: where to (-1 to 1).
     pub(super) slit: Option<f64>,
+    /// A hammer its foot holds by the head, to poke with: where the head and the end of the handle are (from the middle of the ball).
+    pub(super) pole: Option<(P2, P2)>,
 }
 
 impl Default for Look {
@@ -545,6 +548,7 @@ impl Default for Look {
             soot: 0.0,
             away: 1.0,
             slit: None,
+            pole: None,
         }
     }
 }
@@ -590,10 +594,15 @@ pub(super) fn legs(at: P2, s: &Look) -> Board {
     let far = s
         .feet
         .iter()
-        .map(|(p, _)| p.0.abs().max(p.1.abs()))
+        .map(|(p, _)| *p)
+        .chain(s.pole.map(|p| p.1))
+        .map(|p| p.0.abs().max(p.1.abs()))
         .fold(60.0, f64::max);
     let r = far as i32 + 20;
     let mut b = Board::new(at, r, r);
+    if let Some((head, end)) = s.pole {
+        hammers::pole(&mut b, head, end);
+    }
     for (i, (p, deg)) in s.feet.iter().enumerate() {
         let side = if i == 0 { -1.0 } else { 1.0 };
         let hip = turn((side * 11.0, 28.0), s.tilt, (0.0, 0.0));

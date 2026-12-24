@@ -70,6 +70,25 @@ pub(super) fn on(b: &mut Board, c: P2, deg: f64, k: f64, sour: bool) {
     b.stamp(&q);
 }
 
+/// One with a very long handle, on board `b`: its head at `head`, the handle's end at `end`.
+pub(super) fn pole(b: &mut Board, head: P2, end: P2) {
+    let mid = lerp2(head, end, 0.5);
+    let far = (end.0 - head.0).abs().max((end.1 - head.1).abs()) * 0.5 + 12.0;
+    let mut q = b.part(mid, far, far);
+    q.rod(head, end, 2.6, 2.2, MAPLE[0]);
+    q.rod(
+        (head.0 - 0.8, head.1 - 0.8),
+        (end.0 - 0.8, end.1 - 0.8),
+        0.9,
+        0.8,
+        MAPLE[1],
+    );
+    q.outline(INK);
+    b.stamp(&q);
+    let deg = bf_core::dmath::atan2(end.1 - head.1, end.0 - head.0) * 180.0 / bf_core::dmath::PI;
+    on(b, head, deg, 0.8, false);
+}
+
 pub(super) fn hammer(arr: &mut Img<f32>, c: P2, deg: f64, k: f64, sour: bool) {
     let r = (58.0 * k).ceil() as i32;
     let mut b = Board::new(c, r, r);
@@ -91,6 +110,7 @@ fn strokes(arr: &mut Img<f32>, c: P2, way: P2, k: f64) {
 }
 
 /// One in the air over the ring point `q`, `h` high, on its way `way` (ring), with its shadow.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn flying(arr: &mut Img<f32>, cam: &Cam, q: W2, way: W2, h: f64, deg: f64, k: f64, sour: bool) {
     shadow(arr, cam, q, 17.0 * k, 7.0 * k, 0.4);
     let c = px(cam, q, h);

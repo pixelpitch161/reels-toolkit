@@ -516,7 +516,7 @@ pub(super) fn plank(arr: &mut Img<f32>, cam: &Cam, d: &Data, i: usize, t: f64) {
     } else {
         [IV[0], WHITE, IV[2]]
     };
-    let turns = if i % 2 == 0 { 1.0 } else { -1.0 };
+    let turns = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let deg = if t < p.t1 {
         // (it lands across the picture)
         60.0 + turns * 620.0 * (p.t1 - t)
