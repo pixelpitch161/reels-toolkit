@@ -15,6 +15,11 @@ const FIGHTS: u64 = 400;
 
 /// Any kind of fight on any ready stage or the plain square, at any tempo, by any fighters.
 fn drawn(seed: u64) -> Setup {
+    drawn_among(seed, &[])
+}
+
+/// The same, with one of `keys` on about every second spot, if there are any.
+fn drawn_among(seed: u64, keys: &[String]) -> Setup {
     let mut rng = Generator::new(seed);
     let kind = Kind::ALL[rng.choice_index(3)];
     let counts = match kind {
@@ -24,7 +29,10 @@ fn drawn(seed: u64) -> Setup {
     };
     // (some teams are the same fighter on every spot)
     let squads = rng.random() < 0.2;
-    let mut any = || KITS[rng.choice_index(KITS.len())].key.to_string();
+    let mut any = || match !keys.is_empty() && rng.random() < 0.5 {
+        true => keys[rng.choice_index(keys.len())].clone(),
+        false => KITS[rng.choice_index(KITS.len())].key.to_string(),
+    };
     let side = |&n: &usize| match squads {
         true => vec![any(); n],
         false => (0..n).map(|_| any()).collect(),
@@ -49,14 +57,70 @@ fn drawn(seed: u64) -> Setup {
 
 #[test]
 fn every_fight_keeps_the_rules() {
-    let won = (0..FIGHTS).filter(|&seed| keeps_the_rules(seed)).count() as u64;
+    let won = (0..FIGHTS).filter(|&seed| keeps_the_rules(&drawn(seed))).count() as u64;
     assert!(won > FIGHTS / 2, "only {won} fights had a winner");
 }
 
-/// Plays fight `seed` and looks at it after every turn, and at the whole of it. Whether somebody won.
-fn keeps_the_rules(seed: u64) -> bool {
-    let setup = drawn(seed);
-    let mut game = begin(&setup);
+/// Many more of them, to find what rarely happens after a fighter's moves have changed: `DIVE_FIGHTS` says how many, and
+/// `DIVE_KEYS` who shall be in most of them (roster keys with commas between them). Says which of them break a rule, and how.
+#[test]
+#[ignore = "a long look, by hand"]
+fn a_long_look() {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let many: u64 = var("DIVE_FIGHTS").parse().unwrap_or(5000);
+    let keys: Vec<String> = var("DIVE_KEYS")
+        .split(',')
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
+        .collect();
+    let broken = std::sync::Mutex::new(Vec::new());
+    std::panic::set_hook(Box::new(|_| {}));
+    std::thread::scope(|threads| {
+        for part in 0..4 {
+            let (keys, broken) = (&keys, &broken);
+            threads.spawn(move || {
+                for seed in (part..many).step_by(4) {
+                    let setup = drawn_among(seed, keys);
+                    if let Err(said) = std::panic::catch_unwind(|| keeps_the_rules(&setup)) {
+                        let said = said.downcast_ref::<String>().cloned().unwrap_or_default();
+                        broken.lock().unwrap().push((seed, said));
+                    }
+                }
+            });
+        }
+    });
+    let _ = std::panic::take_hook();
+    let mut broken = broken.into_inner().unwrap();
+    broken.sort();
+    for (seed, said) in &broken {
+        let setup = drawn_among(*seed, &keys);
+        let names: Vec<&str> = setup.sides.iter().flatten().map(|k| k.key).collect();
+        let words: Vec<&str> = said.split_whitespace().collect();
+        let turn = words.iter().position(|w| *w == "turn").and_then(|i| words.get(i + 1));
+        let turn = turn.and_then(|n| n.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().ok());
+        println!("fight {seed}: {names:?}\n    {}", said.replace('\n', " "));
+        let mut game = begin(&setup);
+        while turn.is_some()
+            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| game.next_turn())).unwrap_or(false)
+        {
+            let last = game.turns.last().unwrap();
+            if Some(last.sn) == turn {
+                let stays: Vec<String> = game.fight.stays.iter().map(|s| format!("{s:?}")).collect();
+                println!(
+                    "    in the turn of {} ({}), {:?}; {stays:?}",
+                    last.who, names[last.who], last.play
+                );
+                break;
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} of {many} fights break a rule", broken.len());
+}
+
+/// Plays a fight and looks at it after every turn, and at the whole of it. Whether somebody won.
+fn keeps_the_rules(setup: &Setup) -> bool {
+    let seed = setup.seed;
+    let mut game = begin(setup);
     let mut hp = vec![HEALTH; game.fight.field.heads];
     let mut seen = 0;
     while game.next_turn() {
@@ -66,7 +130,7 @@ fn keeps_the_rules(seed: u64) -> bool {
         in_the_order_of_play(&log[seen..], turn, &mut hp, &now);
         seen = log.len();
         the_board(&game.fight, &hp, &now);
-        the_squares(&game.fight, log, &setup, &now);
+        the_squares(&game.fight, log, setup, &now);
         the_walk(log, turn, &now);
         the_floor(&game.fight, log, &now);
         the_signs(&game.fight, &now);
