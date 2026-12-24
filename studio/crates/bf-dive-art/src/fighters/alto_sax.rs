@@ -14,7 +14,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => shadow_boxing(fx, s, p, b),
         Slot::Lv2 => laser_show(fx, s, p, b),
         Slot::Lv3 => live_via_satellite(fx, s, p, b),
-        Slot::Low => {}
+        Slot::Low => sunny_side_up(fx, s, p, b),
     }
 }
 
@@ -29,7 +29,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => punched(s, p, b, who),
         Slot::Lv2 => pounces(s, p, b, who),
         Slot::Lv3 => stomps(s, p, b, who),
-        Slot::Low => Body::SAME,
+        Slot::Low => fries(s, p, b, who),
     }
 }
 
@@ -909,4 +909,223 @@ fn the_film(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             fx.star(up((top.0, top.1), top.2), 40.0, ORCHID, age * s.beat, u64::from(it.id) + (t.b * 4.0) as u64);
         }
     }
+}
+
+// ---- SUNNY SIDE UP
+
+/// When the sun sets again, and when it is down.
+const SETS: f64 = 0.8;
+const DOWN: f64 = 1.5;
+/// The sun red, gold and white, and what it fries on.
+const RED_SUN: V3 = [255.0, 74.0, 34.0];
+const GOLD_SUN: V3 = [255.0, 170.0, 40.0];
+const WHITE_SUN: V3 = [255.0, 236.0, 170.0];
+const HOT: V3 = [255.0, 112.0, 14.0];
+/// Half as wide as somebody's shadow.
+const WIDE: f64 = 41.0;
+
+/// How far the sun is up: a push on each of the three beats before the big one, and down again after it.
+fn sun_up(b: f64) -> f64 {
+    let push = |i: u32| eo(seg(b, f64::from(i) - 3.5, f64::from(i) - 2.95)) / 3.0;
+    (0..3).map(push).sum::<f64>() * (1.0 - ei(seg(b, SETS, DOWN)))
+}
+
+/// The sun's colour, as far as it is up.
+fn sunlight(up: f64) -> V3 {
+    mix(mix(RED_SUN, GOLD_SUN, seg(up, 0.35, 0.65)), WHITE_SUN, seg(up, 0.7, 1.0))
+}
+
+/// Who throws a shadow down the stage: where from.
+fn in_its_way(s: &Scene) -> Vec<(f64, f64)> {
+    let stand = everybody(s).into_iter().filter(|&f| s.mid(f).2 > 0.4 * MID);
+    stand.map(|f| s.foot(f)).collect()
+}
+
+/// How far down the stage the light comes at `x`, if nothing stops it before `front`.
+fn light_ends(them: &[(f64, f64)], x: f64, front: f64) -> f64 {
+    let over = them.iter().filter(|p| (x - p.0).abs() < WIDE);
+    let ends = over.map(|p| p.1 - 0.6 * (WIDE * WIDE - (x - p.0) * (x - p.0)).sqrt());
+    ends.fold(front, f64::min).max(0.0)
+}
+
+/// The line across the stage where the light ends, from left to right.
+fn line_of_light(s: &Scene, them: &[(f64, f64)], front: f64) -> Vec<(f64, f64)> {
+    let side = s.geo.side();
+    let mut xs = vec![0.0, side];
+    for p in them {
+        xs.extend((0..=8).map(|i| p.0 + 0.999 * WIDE * (f64::from(i) / 4.0 - 1.0)));
+        xs.extend([p.0 - WIDE - 0.1, p.0 + WIDE + 0.1]);
+    }
+    xs.retain(|x| (0.0..=side).contains(x));
+    xs.sort_by(f64::total_cmp);
+    xs.into_iter().map(|x| (x, light_ends(them, x, front))).collect()
+}
+
+/// Whether somebody stands between fighter `who` and the sun.
+fn shaded(s: &Scene, who: usize) -> bool {
+    let (x, y) = s.foot(who);
+    in_its_way(s).into_iter().any(|p| (p.0 - x).abs() < 50.0 && p.1 < y - 50.0)
+}
+
+/// How flat an egg is that broke on the big beat.
+fn broken(b: f64) -> f64 {
+    1.0 - spring(seg(b, 0.0, 0.4))
+}
+
+/// The white of a fried egg on the floor round `at`, `k` of its size: with a brown crisp edge, and bubbles in it.
+fn egg_white(fx: &mut Fx, at: (f64, f64), k: f64, b: f64, seed: u32) {
+    if k <= 0.02 {
+        return;
+    }
+    let own = 6.0 * dice(seed, 1);
+    let edge = |more: f64| -> Vec<(f64, f64)> {
+        let one = |i: u32| {
+            let a = f64::from(i) * dmath::TAU / 48.0;
+            let lobes = 0.11 * dmath::sin(3.0 * a + own) + 0.07 * dmath::sin(5.0 * a + 2.0 * own + 0.5 * wave(b));
+            polar(at, a, k * (78.0 * (1.0 + lobes) + more))
+        };
+        (0..48).map(one).collect()
+    };
+    fx.floor().poly(&edge(9.0), INK, 1.0);
+    fx.floor().poly(&edge(4.0), [222.0, 128.0, 46.0], 1.0);
+    fx.floor().poly(&edge(-4.0), [255.0, 250.0, 240.0], 1.0);
+    fx.light().poly(&edge(-4.0), [255.0, 246.0, 226.0], 0.55);
+    for i in 0..5u32 {
+        let q = polar(at, own + 1.3 * f64::from(i), k * 62.0);
+        let u = (2.0 * b + dice(seed, 10 + u64::from(i))).rem_euclid(1.0);
+        fx.floor().ring(q, 3.0 + 7.0 * u, 3.0, [214.0, 190.0, 160.0], k * (1.0 - u));
+    }
+}
+
+/// Half of an eggshell at `at`, its broken edge up at `roll` 0.
+fn shell(fx: &mut Fx, at: P3, roll: f64, size: f64) {
+    if size <= 0.02 {
+        return;
+    }
+    let mut t = Tool::sized(Place::facing(at, roll), size);
+    let mut line: Vec<(f64, f64)> = (0..=10).map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 10.0, 40.0)).collect();
+    let teeth = [(40.0, 0.0), (28.0, 12.0), (16.0, -2.0), (4.0, 13.0), (-9.0, -2.0), (-22.0, 12.0), (-32.0, -1.0), (-40.0, 4.0)];
+    line.extend(teeth);
+    t.slab(&line, [252.0, 246.0, 234.0]);
+    t.slab(&[(16.0, -36.0), (31.0, -25.0), (39.0, -6.0), (28.0, 2.0), (24.0, -16.0)], [214.0, 196.0, 180.0]);
+    fx.tool(t);
+}
+
+fn sunny_side_up(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(fried) = p.told("fried") else { return };
+    let up = sun_up(b);
+    fx.out.dark = fx.out.dark.max(0.62 * eo(seg(b, -3.6, -2.9)) * (1.0 - seg(b, 1.1, 1.7)));
+    if up <= 0.0 {
+        return;
+    }
+    let col = sunlight(up);
+    let beats = hop(b, 0.0, 0.5);
+    fx.lamps().sun((up + 0.12 * beats).min(1.0), col, seg(up, 0.0, 0.12));
+    // it shines down the stage, and everybody is in its way
+    let them = in_its_way(s);
+    let front = s.geo.depth() * up;
+    let sizzles = seg(b, -0.15, 0.0) * (1.0 - seg(b, 0.6, 1.3));
+    let floor = mix(col, HOT, 0.85 * sizzles);
+    let side = s.geo.side();
+    let edge = line_of_light(s, &them, front);
+    let lit: Vec<(f64, f64)> = edge.iter().copied().chain([(side, 0.0), (0.0, 0.0)]).collect();
+    let dark: Vec<(f64, f64)> = edge.iter().copied().chain([(side, front), (0.0, front)]).collect();
+    fx.floor().poly(&lit, mix(floor, GOLD_SUN, 0.4 * (1.0 - sizzles)), 0.75);
+    fx.light().poly(&lit, floor, 0.42);
+    fx.floor().poly(&dark, BLACK, 0.86 * seg(up, 0.0, 0.2));
+    // the boards sizzle
+    let seed = p.sn;
+    for i in 0..52u32 {
+        let n = u64::from(i) * 7;
+        let (born, lasts) = (-0.4 + 1.3 * dice(seed, n), 0.45 + 0.3 * dice(seed, n + 1));
+        let u = seg(b, born, born + lasts);
+        let at = (side * dice(seed, n + 2), s.geo.depth() * dice(seed, n + 3));
+        if u <= 0.0 || u >= 1.0 || at.1 > light_ends(&them, at.0, front) - 14.0 || !s.geo.holds(at) {
+            continue;
+        }
+        let r = 11.0 + 12.0 * dice(seed, n + 4);
+        if u < 0.75 {
+            let r = r * eo(u / 0.75);
+            fx.floor().disc(at, r, mix(floor, WHITE, 0.55), 0.9);
+            fx.floor().ring(at, r, 4.0, INK, 0.7);
+            fx.light().disc((at.0 - 0.3 * r, at.1 - 0.3 * r), 0.3 * r, WHITE, 0.9);
+        } else {
+            let k = (u - 0.75) / 0.25;
+            for j in 0..5 {
+                let a = f64::from(j) * dmath::TAU / 5.0;
+                let (from, to) = (polar(at, a, r * (1.0 + 0.5 * k)), polar(at, a, r * (1.2 + 1.0 * k)));
+                fx.light().line(from, to, 4.0, WHITE, 1.0 - k);
+            }
+        }
+    }
+    // and whoever stands in the sun is a fried egg
+    for (i, &v) in fried.who.iter().enumerate() {
+        if b < 0.0 {
+            continue;
+        }
+        let own = seed.wrapping_add(31 * (i as u32 + 1));
+        let foot = s.foot_at(v, s.t - b * s.beat);
+        let mid = s.mid(v);
+        let k = (0.8 + 0.2 * spring(seg(b, 0.0, 0.35))) * (1.0 - ei(seg(b, 1.15, 1.6)));
+        egg_white(fx, foot, k, b, own);
+        let flat = broken(b);
+        let page = Place::facing((mid.0, mid.1, mid.2 - 13.0 * flat), 0.0);
+        let round = |(x, y): (f64, f64)| page.point((x * (1.0 + 0.28 * flat), y * (1.0 - 0.34 * flat)));
+        let yolk: Vec<P3> = (0..24).map(|j| round(polar((0.0, 0.0), f64::from(j) * dmath::TAU / 24.0, 40.0))).collect();
+        let shine = [(-26.0, 10.0), (-20.0, 24.0), (-8.0, 31.0), (-12.0, 20.0), (-19.0, 8.0)].map(round);
+        let a = if s.there(v) { 1.0 - seg(b, 1.1, 1.5) } else { 0.0 };
+        fx.panes(
+            behind(mid, -26.0),
+            Panes {
+                edge: Vec::new(),
+                panes: vec![(yolk, [255.0, 184.0, 20.0], 0.62 * a), (shine.to_vec(), WHITE, 0.8 * a)],
+                glint: 0.0,
+            },
+        );
+        for x in [-1.0, 1.0] {
+            let u = seg(b, 0.0, 0.85);
+            let at = (foot.0 + x * (74.0 + 66.0 * eo(u)), foot.1 + 10.0, MID + 170.0 * u - 250.0 * u * u);
+            if u < 1.0 {
+                shell(fx, at, x * (75.0 + 230.0 * u), 0.95 - 0.95 * ei(seg(u, 0.7, 1.0)));
+            }
+        }
+        if let Some(age) = after(b, 0.0, 1.5) {
+            fx.blow((foot.0, foot.1, 12.0), None, HOT, 0.9, age * s.beat, u64::from(own));
+        }
+    }
+}
+
+/// Who fries hops like an egg in a pan, who stands in a shadow stays dark and cool, and the Alto lifts the sun up.
+fn fries(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let up = sun_up(b);
+    if up <= 0.0 {
+        return Body::SAME;
+    }
+    let own = p.told("fried").is_some_and(|t| t.who.contains(&who));
+    if own && b >= 0.0 {
+        let flat = broken(b);
+        let hops = 30.0 * bump(seg(b, 0.3, 0.7)) + 20.0 * bump(seg(b, 0.75, 1.1));
+        return Body {
+            by: (0.0, 0.0, hops),
+            roll: 9.0 * wave(2.0 * b) * (1.0 - seg(b, 0.9, 1.3)),
+            squash: (1.0 + 0.28 * flat, 1.0 - 0.34 * flat),
+            ..Body::SAME
+        };
+    }
+    if who == p.who {
+        let lifts: f64 = (-3..=0).map(|i| hop(b, f64::from(i) - 0.45, f64::from(i) + 0.3)).sum();
+        return Body {
+            by: (0.0, 0.0, 16.0 * lifts),
+            roll: -9.0 * lifts,
+            ..Body::SAME
+        };
+    }
+    if !own && shaded(s, who) {
+        let k = seg(up, 0.0, 0.5);
+        return Body {
+            tint: [1.0 - 0.5 * k, 1.0 - 0.48 * k, 1.0 - 0.25 * k],
+            ..Body::SAME
+        };
+    }
+    Body::SAME
 }
