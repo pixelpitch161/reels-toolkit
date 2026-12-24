@@ -7,6 +7,7 @@ kick from the right in small steps; TUBA:- | BASS DRUM:a>3,3; plain 2,3 | 4,3; 2
 # FOUL PLAY: a red card for who hits, and none for who doesn't
 * foul play; BASS DRUM:2>1,3 | TUBA:a>2,3; plain 0,3 | 4,2; 1: -3.75..5.75 /0.5
 foul play at the back; BASS DRUM:2 | TUBA:>1,0; plain 2,4 | 0,0; 1: -3..5.5 /0.5
+foul play in small steps; TUBA:- | BASS DRUM:2; plain 2,2 | 4,4; 2: -1.2..1.5 /0.125
 # DRUM HEAD: onto somebody in the front row, and with nobody there
 * drum head; BASS DRUM:3>2,2 + HARP | TUBA + FLUTE; plain 1,2 0,0 | 3,2 3,5; 1: -3.75..2.25 /0.5
 drum head at the back; BASS DRUM:3 | TUBA; plain 1,0 | 2,0; 1: -3..2.5 /0.5

@@ -547,8 +547,10 @@ fn kick_drum(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 const TEARS: V3 = [96.0, 190.0, 255.0];
 const YELLOW: V3 = [255.0, 220.0, 40.0];
 const EARTH: V3 = [150.0, 102.0, 66.0];
-const FUR: V3 = [228.0, 204.0, 190.0];
+const FUR: V3 = [142.0, 104.0, 92.0];
+const MUZZLE: V3 = [232.0, 204.0, 184.0];
 const PINK: V3 = [255.0, 134.0, 164.0];
+const CLAW: V3 = [255.0, 246.0, 226.0];
 const LENS: V3 = [206.0, 240.0, 255.0];
 const SHIRT: V3 = [48.0, 44.0, 66.0];
 
@@ -623,69 +625,140 @@ fn card(fx: &mut Fx, at: P3, (roll, turn): (f64, f64), k: f64, col: V3) {
 }
 
 /// The referee, a mole that hardly sees anything, in its hill at `at`: `out` of it, looking to the side `side` (1 right). Its arm
-/// is `swung`: -1 far back, 0 straight up, 1 right in front of it; it `blows` into its whistle. Where its hand is.
-fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64) -> P3 {
+/// is `swung`: -1 far back, 0 straight up, 1 right in front of it; it `blows` into its whistle. Where its hand is, and its whistle.
+fn mole(fx: &mut Fx, at: (f64, f64), side: f64, out: f64, swung: f64, blows: f64) -> (P3, P3) {
     let k = 1.22 * out.max(0.0);
-    let way = if side > 0.0 { 0.24 } else { 0.76 } * dmath::PI;
+    let way = if side > 0.0 { 0.17 } else { 0.83 } * dmath::PI;
     let mut c = Critter::new(up(at, 0.0), way, k);
     // its arm swings over its head to the front
     let turn = 0.5 * dmath::PI * (1.0 - swung);
-    let hand = (40.0 * dmath::cos(turn), side * 20.0, 44.0 + 52.0 * dmath::sin(turn));
-    c.limb((0.0, 0.0, 2.0), (0.0, 0.0, 34.0), 24.0, 19.0, SHIRT)
-        .limb((1.0, 0.0, 41.0), (2.0, 0.0, 44.0), 16.0, 15.0, WHITE)
-        .limb((8.0, -side * 20.0, 32.0), (18.0, -side * 27.0, 16.0), 7.5, 7.0, SHIRT)
-        .ball((20.0, -side * 28.0, 12.0), 9.0, PINK)
+    let (co, si) = (dmath::cos(turn), dmath::sin(turn));
+    let hand = (40.0 * co, side * 22.0, 44.0 + 52.0 * si);
+    c.limb((0.0, 0.0, 2.0), (-2.0, 0.0, 34.0), 24.0, 19.0, SHIRT)
+        .limb((-3.0, 0.0, 42.0), (-2.0, 0.0, 45.0), 16.0, 15.0, WHITE)
         .bend(
             &[
-                (0.0, side * 18.0, 36.0),
-                (0.5 * hand.0, side * 25.0, 0.5 * (hand.2 + 36.0)),
+                (-8.0, side * 18.0, 36.0),
+                (0.4 * hand.0 - 6.0, side * 31.0, 0.5 * (hand.2 + 36.0)),
                 hand,
             ],
             7.5,
-            7.0,
+            6.5,
             SHIRT,
-        )
-        .ball(hand, 10.0, PINK)
-        .from((2.0, 0.0, 66.0), 0.0, -0.12 * blows)
-        .ball((0.0, 0.0, 0.0), 23.0, FUR)
-        .ears((-6.0, 16.0, 12.0), 8.0, (8.0, 8.0), 0.8, FUR, PINK)
-        .limb((14.0, 0.0, -6.0), (33.0, 0.0, -6.0), 13.0, 7.5, mix(FUR, WHITE, 0.35))
-        .ball((40.0, 0.0, -4.0), 7.5, PINK)
-        .disc((17.0, 12.5, 7.0), (1.0, 0.35, 0.25), 14.0, BLACK)
-        .disc((19.0, 12.5, 7.2), (1.0, 0.35, 0.25), 11.0, LENS)
-        .disc((17.0, -12.5, 7.0), (1.0, -0.35, 0.25), 14.0, BLACK)
-        .disc((19.0, -12.5, 7.2), (1.0, -0.35, 0.25), 11.0, LENS)
-        .patch((27.0, 12.0, 7.0), 3.2, BLACK)
-        .patch((27.0, -12.0, 7.0), 3.2, BLACK)
-        .limb((28.0, 0.0, -16.0), (38.0, 0.0, -17.0), 4.0, 4.0, RED)
-        .ball((41.0, 0.0, -21.0), 8.5 + 1.5 * blows, RED)
-        .patch((44.0, 0.0, -18.0), 2.6, BLACK);
-    let spot = {
+        );
+    // a digger's hand: broad and pink, with long claws
+    for i in 0..4 {
+        let a = turn + 0.52 * (f64::from(i) - 1.5);
+        let tip = |far: f64| (hand.0 + far * dmath::cos(a), hand.1, hand.2 + far * dmath::sin(a));
+        c.limb(tip(9.0), tip(22.0), 3.2, 1.4, CLAW).nearer(-1.0);
+    }
+    c.ball(hand, 12.5, PINK);
+    // its head runs out into a long snout with a big pink nose; ears it has none
+    c.from((-6.0, 0.0, 69.0), side * 0.2, -0.06 - 0.12 * blows)
+        .limb((-3.0, 0.0, 1.0), (30.0, 0.0, -9.0), 25.0, 10.5, FUR)
+        .limb((28.0, 0.0, -11.0), (41.0, 0.0, -10.0), 9.5, 6.5, MUZZLE)
+        .nearer(2.0)
+        .ball((48.0, 0.0, -6.0), 8.5, PINK)
+        .patch((50.0, side * 2.0, -2.0), 2.4, mix(PINK, WHITE, 0.7))
+        .nearer(6.0);
+    // its thick glasses, with a pinprick of an eye in each
+    c.limb((8.0, side * 21.0, 8.0), (-10.0, side * 24.0, 7.0), 2.0, 2.0, BLACK)
+        .nearer(9.0);
+    for y in [-10.5, 10.5] {
+        let face = (1.0, 0.04 * y, 0.3);
+        c.disc((19.0, y, 7.0), face, 11.0, BLACK)
+            .nearer(4.0)
+            .disc((21.0, y, 7.4), face, 8.6, LENS)
+            .nearer(4.0)
+            .patch((25.0, y, 6.0), 2.8, BLACK)
+            .nearer(4.0);
+    }
+    // the whistle in its mouth, on a red cord round its neck
+    c.limb((27.0, 0.0, -19.0), (41.0, 0.0, -24.0), 3.6, 3.6, STUD)
+        .nearer(4.0)
+        .disc((41.0, side * 2.0, -30.0), (0.1, side, 0.3), 9.0 + blows, STUD)
+        .nearer(5.0)
+        .patch((36.0, side * 5.0, -23.0), 2.2, BLACK)
+        .nearer(8.0)
+        .limb((41.0, side * 6.0, -38.0), (8.0, side * 13.0, -31.0), 1.8, 1.8, RED)
+        .nearer(6.0);
+    let (hand, whistle) = {
         let mut body = c.clone();
-        body.from((0.0, 0.0, 0.0), 0.0, 0.0).spot(hand)
+        let whistle = body.spot((52.0, 0.0, -27.0));
+        (body.from((0.0, 0.0, 0.0), 0.0, 0.0).spot(hand), whistle)
     };
     // its hill: a dark hole behind it, and the earth it has thrown up before it
     let e = out.clamp(0.0, 1.0);
-    fx.floor().disc(at, 46.0 * e, EARTH.map(|v| 0.45 * v), 1.0);
-    let mut back = Tool::new(Place::facing((at.0, at.1 - 16.0, 6.0), 0.0));
-    for x in [-30.0, -12.0, 10.0, 29.0] {
-        back.dot((x * e, 0.0), 12.0 * e, mix(EARTH, BLACK, 0.25));
-    }
-    fx.tool(back);
+    let (light, dark) = (mix(EARTH, WHITE, 0.2), mix(EARTH, BLACK, 0.34));
+    fx.floor().disc(at, 40.0 * e, EARTH.map(|v| 0.45 * v), 1.0);
+    let hill = |fx: &mut Fx, on: P3, rim: &[(f64, f64)], clods: &[(f64, f64, f64, V3)]| {
+        let mut t = Tool::sized(Place::facing(on, 0.0), (HEAP / 60.0 * e).max(0.02));
+        t.slab(rim, EARTH);
+        for &(x, y, r, col) in clods {
+            t.dot((x, y), r, col).flat();
+        }
+        fx.tool(t);
+    };
+    hill(
+        fx,
+        (at.0, at.1 - 20.0, 6.0),
+        &[
+            (-44.0, -10.0),
+            (-36.0, 8.0),
+            (-20.0, 14.0),
+            (2.0, 11.0),
+            (22.0, 15.0),
+            (37.0, 7.0),
+            (44.0, -10.0),
+        ],
+        &[(-28.0, 3.0, 5.0, dark), (24.0, 4.0, 5.0, dark)],
+    );
     c.draw(fx);
-    let mut heap = Tool::new(Place::facing((at.0, at.1 + 24.0, 6.0), 0.0));
-    for (x, y, r) in [
-        (-37.0, 6.0, 12.0),
-        (36.0, 5.0, 13.0),
-        (-20.0, -2.0, 15.0),
-        (20.0, -3.0, 15.0),
-        (0.0, -5.0, 16.0),
-    ] {
-        heap.dot((x * e, y * e), r * e, EARTH);
+    hill(
+        fx,
+        (at.0, at.1 + 26.0, 6.0),
+        &[
+            (-60.0, -13.0),
+            (-52.0, 1.0),
+            (-43.0, 11.0),
+            (-31.0, 9.0),
+            (-21.0, 15.0),
+            (-8.0, 10.0),
+            (6.0, 14.0),
+            (18.0, 9.0),
+            (31.0, 13.0),
+            (43.0, 9.0),
+            (52.0, 0.0),
+            (60.0, -13.0),
+            (38.0, -21.0),
+            (0.0, -24.0),
+            (-38.0, -21.0),
+        ],
+        &[
+            (-40.0, 1.0, 4.5, light),
+            (-26.0, 4.0, 5.5, light),
+            (-31.0, -11.0, 4.5, dark),
+            (-12.0, -5.0, 4.5, dark),
+            (-3.0, 4.0, 5.0, light),
+            (8.0, -14.0, 5.0, dark),
+            (17.0, 1.0, 4.0, light),
+            (28.0, -13.0, 4.5, dark),
+            (43.0, -9.0, 4.0, dark),
+        ],
+    );
+    // the other hand lies on the edge of the hole
+    let mut paw = Tool::sized(Place::facing((at.0 + 28.0 * side, at.1 + 32.0, 13.0), 0.0), e.max(0.02));
+    for i in 0..4 {
+        let x = side * (-9.0 + 6.4 * f64::from(i));
+        paw.taper(&[(x, -4.0), (1.35 * x, -17.0)], 4.0, 2.0, CLAW);
     }
-    fx.tool(heap);
-    spot
+    paw.oval((0.0, 2.0), 15.0, 9.5, PINK);
+    fx.tool(paw);
+    (hand, whistle)
 }
+
+/// Half as wide as its hill is.
+const HEAP: f64 = 48.0;
 
 /// Where the hill of the mole is that comes up beside `who`, as `told`, and to which side it looks from there.
 fn hill(s: &Scene, told: &Told, who: usize) -> ((f64, f64), f64) {
@@ -693,9 +766,9 @@ fn hill(s: &Scene, told: &Told, who: usize) -> ((f64, f64), f64) {
     let (to, on) = (s.at(q), s.foot(who));
     let side = if to.0 > on.0 + 1.0 { -1.0 } else { 1.0 };
     // (right beside it, a little in front; or before it, but not right in its way)
-    let at = along(on, to, 0.86);
+    let at = along(on, to, if to.1 > on.1 + 1.0 { 1.15 } else { 0.96 });
     let aside = 46.0 * (1.0 - seg((to.0 - on.0).abs(), 0.0, 60.0));
-    let x = (at.0 - side * aside).clamp(30.0, s.geo.side() - 30.0);
+    let x = (at.0 - side * aside).clamp(HEAP, s.geo.side() - HEAP);
     ((x, at.1 + 14.0), side)
 }
 
@@ -708,13 +781,13 @@ fn books(fx: &mut Fx, s: &Scene, told: &Told, who: usize, b: f64, (col, size): (
         let swung = if b < 0.0 {
             lerp(lerp(-0.2, -0.75, eo(seg(b, -0.55, -0.2))), 1.0, ei(seg(b, -0.16, 0.0)))
         } else {
-            lerp(1.0, 0.2, eo(seg(b, 0.3, 0.8)))
+            lerp(1.0, 1.35, eo(seg(b, 0.3, 0.8)))
         };
         let blows = there(b, -0.72, -0.2, 0.08);
-        let hand = mole(fx, at, side, out, swung, blows);
+        let (hand, whistle) = mole(fx, at, side, out, swung, blows);
         if blows > 0.0 {
             for (i, r) in [16.0, 28.0].into_iter().enumerate() {
-                let from = (at.0 + side * 52.0, at.1 + 18.0, 62.0);
+                let from = behind(whistle, -30.0);
                 let way = if side > 0.0 { 0.0 } else { dmath::PI };
                 let u = (6.0 * b + 0.5 * i as f64).rem_euclid(1.0);
                 fx.arc3(from, r + 10.0 * u, way - 0.6, way + 0.6, 5.0, WHITE, blows * (1.0 - u));
