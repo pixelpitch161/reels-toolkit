@@ -369,6 +369,31 @@ fn every_moment_is_the_records() {
     assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
 }
 
+/// Whoever loses health is seen to be struck, by the act or beside it: also in a turn that something on the stage plays
+/// for a fighter.
+#[test]
+fn every_hurt_is_seen() {
+    let mut seen = [0; 3];
+    for s in all() {
+        for e in &s.m.log {
+            let What::Hurt { who, .. } = e.what else {
+                continue;
+            };
+            let t = s.m.clock.at(e.beat);
+            let does = s.cues.acts.iter().filter(|a| a.sn == e.sn).flat_map(|a| &a.does);
+            // (a hit waits until the one before it is over)
+            let act = does
+                .filter(|h| h.who == who)
+                .any(|h| (t - 1e-6..t + 0.3).contains(&h.t));
+            let beside = s.cues.extras.hurts.iter().any(|h| h.0 == who && same(h.1, t));
+            assert!(act || beside, "{}: {who} at {t:.2}", of(s));
+            let taken = s.m.turns.iter().any(|t| t.sn == e.sn && t.play == Play::Taken);
+            seen[if act { 0 } else { 1 + usize::from(taken) }] += 1;
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
+}
+
 /// Every fighter's ability and three specials: the act plays that move, and the cue sheet has what it does: a hit, a
 /// way somebody goes, a square it tells of, or somebody healed. What it only puts on somebody is all its drawings'.
 #[test]

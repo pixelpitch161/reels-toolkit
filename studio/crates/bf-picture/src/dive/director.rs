@@ -244,16 +244,18 @@ impl<'m> Show<'m> {
         }
     }
 
-    /// The hits by what stands on the stage.
+    /// The hits that no act shows: by what stands on the stage, whether by itself or in a turn it plays for a fighter, and
+    /// what a move does to the very one that plays it.
     fn hurts(&mut self) {
+        let shown = |sn: u32, by: usize, who: usize| who != by && self.acts.iter().any(|a| a.sn == sn && a.who == by);
         let its = |e: &Event| match e.what {
-            What::Hurt {
-                who, from: Cause::Own, ..
-            } => Some((who, e.beat)),
+            What::Hurt { who, by, from, .. } if from == Cause::Own || !shown(e.sn, by, who) => Some((who, e.beat)),
             _ => None,
         };
-        self.extras.hurts = self.m.log.iter().filter_map(its).collect();
-        self.extras.hurts.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut hurts: Vec<(usize, f64)> = self.m.log.iter().filter_map(its).collect();
+        hurts.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        hurts.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() < 1e-6);
+        self.extras.hurts = hurts;
     }
 
     /// The colour of fighter `f`'s side.

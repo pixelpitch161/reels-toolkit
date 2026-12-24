@@ -137,7 +137,7 @@ pub struct Extras {
     pub jumps: Vec<Jump>,
     /// The knocked out on the crowd's hands.
     pub carries: Vec<Carry>,
-    /// Hits by what stands on the stage, whoever's turn it is: on whom, and when.
+    /// Hits that no act shows, by what stands on the stage most of all, whoever's turn it is: on whom, and when.
     pub hurts: Vec<(usize, f64)>,
     /// Squares a move tells of, and when: what happens there is to be seen.
     pub told: Vec<(Sq, f64)>,

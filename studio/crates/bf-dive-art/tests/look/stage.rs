@@ -130,8 +130,9 @@ impl Shown {
     /// borrows it from there.
     pub fn fights(&self) -> (Match, Option<Match>) {
         let m = self.fight(1.0);
-        let other = m.ko().is_none().then(|| self.fight(3.0));
-        (m, other)
+        let over = |harder| Some(self.fight(harder)).filter(|m| m.ko().is_some());
+        let other = m.ko().is_none().then(|| [3.0, 6.0, 12.0].into_iter().find_map(over));
+        (m, other.flatten())
     }
 
     /// Its fight with every hit `harder` times as hard: from the first seed with a knock-out at the end, or the first one.
