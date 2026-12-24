@@ -630,18 +630,22 @@ const TINY: f64 = 0.58;
 /// When it leaps, and when it sits.
 const LEAP: (f64, f64) = (-3.1, -2.2);
 
-/// The middle of its ball on its ledge at the top of the LED wall, beside the ribbon with the move's name.
-fn seat(s: &Scene) -> P3 {
+/// The middle of its ball on its ledge on the LED wall, right of the ribbon with the move's name, when it shoots at somebody on
+/// square `q`.
+fn seat(s: &Scene, q: Option<&Sq>) -> P3 {
     let w = s.geo.wall();
-    (lerp(w.x0, w.x1, 0.83), w.y + 32.0, 73.0)
+    let at = |u: f64| lerp(w.x0, w.x1, u);
+    // (who stands in the back row would hide it)
+    let clear = |x: f64| q.is_none_or(|&q| q.r > 0 || (s.at(q).0 - x).abs() > 68.0);
+    let x = [0.83, 0.9, 0.72].map(at).into_iter().find(|&x| clear(x));
+    (x.unwrap_or(at(0.72)), w.y + 32.0, 73.0)
 }
 
 /// The ledge at the edge of the wall, `k` of it there.
-fn ledge(fx: &mut Fx, s: &Scene, k: f64, b: f64) {
+fn ledge(fx: &mut Fx, (x, y, h): P3, k: f64, b: f64) {
     if k < 0.05 {
         return;
     }
-    let (x, y, h) = seat(s);
     let mut t = Tool::sized(Place::facing((x, y - 4.0, h - 1.41 * MID * TINY - 7.0), 0.0), k);
     t.slab(&[(-66.0, -8.0), (66.0, -8.0), (66.0, 8.0), (-66.0, 8.0)], STEEL);
     for i in 0..6 {
@@ -652,12 +656,13 @@ fn ledge(fx: &mut Fx, s: &Scene, k: f64, b: f64) {
     fx.tool(t);
 }
 
-/// The target ring round a ball: four pieces of a ring with a line in each gap, `open` times as wide as it closes.
-fn target_ring(fx: &mut Fx, at: P3, r: f64, roll: f64, col: V3) {
-    if r < 8.0 {
+/// The target ring round a ball, `r` in radius: four pieces of a ring with a line in each gap, `thick` of their thickness.
+fn target_ring(fx: &mut Fx, at: P3, (r, thick): (f64, f64), roll: f64, col: V3) {
+    if r < 8.0 || thick < 0.1 {
         return;
     }
-    let mut t = Tool::new(Place::facing(behind(at, -40.0), roll));
+    let r = r / thick;
+    let mut t = Tool::sized(Place::facing(behind(at, -40.0), roll), thick);
     for i in 0..4 {
         let a0 = f64::from(i) * dmath::PI / 2.0 + 0.2;
         let bow = |k: i32, r: f64| polar((0.0, 0.0), a0 + f64::from(k) * (dmath::PI / 2.0 - 0.4) / 7.0, r);
@@ -673,12 +678,12 @@ fn target_ring(fx: &mut Fx, at: P3, r: f64, roll: f64, col: V3) {
 }
 
 fn over_the_band(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(&foe) = p.told("shot").and_then(|t| t.who.first()) else {
+    let Some((&foe, q)) = p.told("shot").and_then(|t| Some((t.who.first()?, t.sq.first()))) else {
         return;
     };
     let mid = s.mid(p.who);
     if b < 0.0 {
-        ledge(fx, s, spring(seg(b, -3.4, -2.7)), b);
+        ledge(fx, seat(s, q), spring(seg(b, -3.4, -2.7)), b);
         // one thin leap
         let (from, sits) = LEAP;
         let line: Vec<P3> = (0..=8)
@@ -708,7 +713,7 @@ fn over_the_band(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         };
         let grown = eo(seg(b, -2.7, -2.3));
         let r = lerp(86.0, 60.0, spring(seg(b, -1.1, -0.6))) * grown;
-        target_ring(fx, at, r, 0.5 * dmath::PI * eo(seg(b, -2.4, -0.6)), LEMON);
+        target_ring(fx, at, (r, 1.0), 0.5 * dmath::PI * eo(seg(b, -2.4, -0.6)), LEMON);
         fx.pool((at.0, at.1), 74.0, LEMON, 0.7 * grown);
         return;
     }
@@ -746,7 +751,7 @@ fn pings(fx: &mut Fx, s: &Scene, (from, to): (P3, P3), b: f64, seed: u32) {
 
 /// It crouches, leaps, and sits up there; the one it hits is spun by the shot.
 fn leaps(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let Some(&foe) = p.told("shot").and_then(|t| t.who.first()) else {
+    let Some((&foe, q)) = p.told("shot").and_then(|t| Some((t.who.first()?, t.sq.first()))) else {
         return Body::SAME;
     };
     if who == foe {
@@ -763,7 +768,7 @@ fn leaps(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ..Body::SAME
         };
     }
-    let (mid, to, u) = (s.mid(who), seat(s), seg(b, from, sits));
+    let (mid, to, u) = (s.mid(who), seat(s, q), seg(b, from, sits));
     let at = Throw::new(mid, to, 90.0).at(eo(u));
     let on = seg(b, sits - 0.05, sits);
     let lands = hop(b, sits - 0.02, sits + 0.35);
@@ -801,7 +806,7 @@ fn sits(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         let its = again.filter(|t| t.who.first() == Some(&who) && b >= t.b);
         return its.map_or(Body::SAME, |t| spun(b - t.b));
     }
-    let (mid, up_there) = (s.mid(who), seat(s));
+    let (mid, up_there) = (s.mid(who), seat(s, it.came.sq.get(1)));
     if let Some((at, to)) = jumps(it).filter(|j| b >= j.0) {
         // down it dives, and lands on one point
         let u = seg(b, at, at + 0.95);
@@ -844,7 +849,12 @@ fn sits(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 fn up_there(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let down = jumps(it).map_or(it.goes, |j| j.0);
-    ledge(fx, s, 1.0 - ei(seg(b, down + 0.3, down + 0.9)), b);
+    ledge(
+        fx,
+        seat(s, it.came.sq.get(1)),
+        1.0 - ei(seg(b, down + 0.3, down + 0.9)),
+        b,
+    );
     if let Some((at, to)) = jumps(it) {
         if (at..at + 1.1).contains(&b) {
             let line: Vec<P3> = (0..=8)
@@ -870,20 +880,15 @@ fn up_there(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             if soon > 0.0 { 0.5 + 0.5 * wave(3.0 * b) } else { 0.0 },
         );
         let foot = s.foot(foe);
-        target_ring(fx, s.mid(foe), r, 0.25 * dmath::PI * b, col);
+        target_ring(fx, s.mid(foe), (r, 1.0), 0.25 * dmath::PI * b, col);
         fx.pool(foot, 70.0, LEMON, 0.55);
     } else if let Some(t) = again {
         let to = s.mid_at(foe, it.from + t.b * s.beat);
         pings(fx, s, (s.mid(it.by), to), b - t.b, it.id * 3 + 1);
         // and the ring flies apart
         if let Some(u) = after(b, t.b, 0.5) {
-            target_ring(
-                fx,
-                to,
-                (50.0 + 60.0 * eo(u)) * (1.0 - ei(u)),
-                1.5 * u,
-                mix(LEMON, WHITE, u),
-            );
+            let ring = (50.0 + 70.0 * eo(u), 1.0 - u);
+            target_ring(fx, to, ring, 1.5 * u, mix(LEMON, WHITE, u));
         }
     }
 }

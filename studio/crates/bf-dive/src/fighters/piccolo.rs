@@ -281,8 +281,8 @@ fn anybody(fight: &Fight, me: usize) -> Heads {
     fight.foes(me)
 }
 
-/// It is out of everybody's reach up there. Tells of the `shot`, and of its `perch` (from where it jumped, and who has the ring
-/// on it).
+/// It is out of everybody's reach up there. Tells of the `shot`, and of its `perch` (from where it jumped, where it shoots,
+/// and who has the ring on it).
 fn over_the_band(fight: &mut Fight, me: usize, foe: usize) {
     let (from, at) = (fight.at(me), fight.at(foe));
     fight.tell(me, say("shot").at(at).on(foe));
@@ -290,7 +290,7 @@ fn over_the_band(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 0.8);
     let ring = fight.alive(foe).then_some(foe as u8);
     let own = Own::Perch { ring, down: false };
-    fight.comes_to_stay(me, own, Span::Open, say("perch").at(from).on(foe));
+    fight.comes_to_stay(me, own, Span::Open, say("perch").at(from).at(at).on(foe));
 }
 
 /// The second shot, and the ring is gone. Tells of it: `again`.
