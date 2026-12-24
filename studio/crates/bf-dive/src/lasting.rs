@@ -330,6 +330,12 @@ impl Fight {
             n: say.n,
         });
         let it = stay.it();
+        // (nobody is left in the middle of what it shuts: something may have sent one back there meanwhile)
+        for v in self.living() {
+            if !self.of(v).away && self.stood.shut.has(self.at(v)) {
+                self.later(self.still_moves(v), |fight| fight.put(v, fight.at(v), How::Push));
+            }
+        }
         // (its fighter, or the one it sits on, may have gone out over the hit that came with it)
         if self.is_lost(&stay) {
             self.end(it);
