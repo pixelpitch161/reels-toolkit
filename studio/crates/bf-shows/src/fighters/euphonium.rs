@@ -7,10 +7,10 @@
 //!
 //! What is drawn, out of its comic book (amber shells, crooked stars, dots of print), its circus, and its trouble that
 //! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape, and
-//! gives up; three bombs in the same helmet and cape who march up, bow and blow up, so that only their
-//! boots stay, and the capes, which come down last; black glasses, a
-//! pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a horn, shakes its head at,
-//! and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
+//! gives up with a white flag, or opens its parachute when it is far too late, or goes clean through the page; three bombs
+//! in the same helmet and cape who march up, bow and blow up, so that only their boots stay, and the capes, which come down
+//! last; black glasses, a pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a
+//! horn, shakes its head at, and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
 
 use super::horn::{drawing, flare, smoke};
 use bf_picture::page::strike::geom::{
@@ -484,8 +484,9 @@ fn target(fx: &mut Fx, s: &Strike, at: P) {
     }
 }
 
-/// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, sticks head down in the
-/// page, quivers, and waves a white flag.
+/// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, and comes down, one of
+/// three ways: it sticks head down in the page, quivers, and waves a white flag; or it sticks there, and only then its
+/// parachute opens, and comes down over it like a tent; or it goes clean through the page.
 fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     const K: f64 = 0.72;
     // where it is on which beat: its hops, and its grave
@@ -502,7 +503,14 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         }
     }
     let sticks = hops[hops.len() - 1].0 + STICKS;
-    let grave = room(s, last, 2.7, PI / 2.0 + 1.1 * faces(way), 0.3);
+    let which = s.nth % 3;
+    // (the parachute and the hole need room: they are back beside the one it hit)
+    let (by, far) = if which == 0 {
+        (last, 2.7)
+    } else {
+        (s.aim.unwrap_or(touch), 3.0)
+    };
+    let grave = room(s, by, far, PI / 2.0 + 1.1 * faces(way), 0.3);
     hops.push((sticks, grave));
     let hop = (hops.windows(2).rev())
         .find(|h| s.b >= h[0].0)
@@ -511,9 +519,15 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     let dir = if grave.0 >= touch.0 { 1.0 } else { -1.0 };
     let stuck = s.since(sticks);
     let p = along(hop[0].1, hop[1].1, if hop[1].0 < sticks { u } else { eo(u) });
-    let high = 1.6 * bump(u);
+    let high = if which == 2 { 2.4 } else { 1.6 } * bump(u);
     let quiver = 0.30 * ring(stuck, 5.0, 0.7);
-    let points = lerp(way, PI / 2.0 + dir * TAU, eio(s.on(0.0, sticks))) + quiver;
+    // flat on its belly, its head up the page, or head down
+    let ends = if which == 2 { -PI / 2.0 + 0.35 * dir } else { PI / 2.0 };
+    let points = lerp(way, ends + dir * TAU, eio(s.on(0.0, sticks))) + quiver;
+    if which == 2 && stuck >= 0.0 {
+        falls_through(fx, s, grave, ends, sticks);
+        return;
+    }
     let limp = if stuck < 0.0 { 1.0 } else { 0.35 };
     // the hole its head is in
     if stuck >= 0.0 {
@@ -557,11 +571,15 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         rim.rod((x, -0.05), (x + 0.12, -0.34), 0.03, hex(0xa98a5c)).flat();
     }
     fx.tool(rim);
+    let top = (grave.0 + 0.1 * dir, grave.1 + sinks - 2.55 * K);
+    if which == 1 {
+        too_late(fx, s, top, sticks);
+        return;
+    }
     // the white flag on the end of its stem
     let raised = pop(seg(s.b, sticks + 0.7, sticks + 0.95));
     if raised > 0.05 {
         let sway = 0.35 * sin(TAU * (s.b - sticks - 0.7));
-        let top = (grave.0 + 0.1 * dir, grave.1 + sinks - 2.55 * K);
         let mut f = Tool::new(Place::facing(up(top, MID + 0.6), sway).scaled(dir * raised, raised));
         f.rod((0.0, -0.1), (0.0, 1.55), 0.06, hex(0x8a5a2a));
         let w = |x: f64| 0.10 * sin(s.t * 13.0 - 3.0 * x);
@@ -579,6 +597,104 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
             WHITE,
         );
         fx.tool(f);
+    }
+}
+
+/// The parachute of the note that sticks head down in the page since the beat `sticks`: it shoots up out of its back, over
+/// the end of its stem at `top`, opens with a pop, hangs there in all its glory, and comes down over it like a tent, in which
+/// somebody looks for the way out.
+fn too_late(fx: &mut Fx, s: &Strike, top: P, sticks: f64) {
+    const SEAMS: [f64; 6] = [-1.0, -0.64, -0.22, 0.22, 0.64, 1.0];
+    let when = |u: f64| lerp(sticks, 3.75, u);
+    let shot = eo(s.on(when(0.13), when(0.18)));
+    if shot <= 0.0 {
+        return;
+    }
+    let open = pop(s.on(when(0.18), when(0.27)));
+    let down = eio(s.on(when(0.46), when(0.74)));
+    let inside = s.since(when(0.76));
+    let wide = lerp(0.20, lerp(1.95, 1.45, down), open);
+    let tall = lerp(lerp(0.8, 1.35, open), 2.25, down);
+    let hem = lerp(lerp(0.5 * shot, 1.35, open), -1.55, down);
+    let sway = 0.16 * open * (1.0 - down) * sin(TAU * 0.75 * (s.b - when(0.18))) + 0.10 * ring(inside, 4.0, 0.9);
+    let mut o = Tool::new(Place::facing(up(top, MID + 0.9), sway));
+    if down < 0.55 {
+        for f in SEAMS {
+            o.rod((0.0, 0.05), (wide * f, hem + 0.05), 0.045, CREAM).flat();
+        }
+    }
+    // (the one inside pushes the cloth out, here and there)
+    let bulge = 0.34 * ring(inside, 2.6, 1.1);
+    let seam = |f: f64, u: f64| {
+        let a = u * PI / 2.0;
+        (wide * f * cos(a) + bulge * sin(2.0 * a), hem + tall * sin(a))
+    };
+    for (i, two) in SEAMS.windows(2).enumerate() {
+        let mut gore: Vec<P> = (0..=7).map(|j| seam(two[0], f64::from(j) / 7.0)).collect();
+        gore.extend((0..7).rev().map(|j| seam(two[1], f64::from(j) / 7.0)));
+        gore.push((0.5 * wide * (two[0] + two[1]), hem + 0.22 * open));
+        o.slab(&gore, if i.is_multiple_of(2) { MOLTEN } else { CREAM });
+    }
+    o.dot((0.0, hem + tall), 0.16, AMBER);
+    fx.tool(o);
+    if (0.0..0.35).contains(&s.since(when(0.18))) {
+        fx.streaks(up((top.0, top.1 - 1.0), MID + 0.8), -PI / 2.0, 2.2, 1.4, WHITE, 0.7);
+    }
+}
+
+/// The hole that the note leaves at `c`, which went clean through the page on the beat `at`, its head at the angle `way`: its
+/// helmet, its cape, its stem. For a while nothing; far below, a thud; dust; and two eyes that look up.
+fn falls_through(fx: &mut Fx, s: &Strike, c: P, way: f64, at: f64) {
+    let age = s.since(at);
+    // the page is whole again when the turn is over
+    let k = 1.22 * eo(seg(age, -0.01, 0.04)) * (1.0 - ei(s.on(3.65, 4.15)));
+    if k < 0.05 {
+        return;
+    }
+    let spot = |x: f64, y: f64| off(c, way, k * x, k * y);
+    let mut shape: Vec<P> = (0..=10)
+        .map(|i| lerp(-2.35, 2.35, f64::from(i) / 10.0))
+        .map(|a| spot(0.85 + 0.64 * cos(a), 0.64 * sin(a)))
+        .collect();
+    let half = [
+        (0.24, 0.40),
+        (-0.52, 1.18),
+        (-0.42, 0.72),
+        (-0.72, 0.62),
+        (-0.52, 0.17),
+        (-1.62, 0.17),
+    ];
+    shape.extend(half.iter().map(|p| spot(p.0, p.1)));
+    shape.extend(half.iter().rev().map(|p| spot(p.0, -p.1)));
+    fx.hole(&shape, s.seed + 5);
+    thud(fx, c, 1.2, age, s.seed + 7);
+    fx.scraps(up(c, 0.3), age, 1.0, 11, 9.0, CREAM, s.seed + 90);
+    // it is a long way down
+    let lands = lerp(at, 3.6, 0.36);
+    let fell = s.since(lands);
+    if fell >= 0.0 {
+        fx.ripple(c, 1.6 + 9.0 * fell, 1.2, 1.4, 0.55 * fade(fell, 0.5));
+        for i in 0..5u64 {
+            let p = spot(0.9 - 0.45 * i as f64, 0.35 * rnd2(s.seed, 110 + i));
+            fx.puff(
+                up((p.0, p.1 - 0.9 * eo(seg(fell, 0.0, 0.8))), MID),
+                0.62,
+                REEK,
+                seg(fell, 0.03 * i as f64, 0.9),
+                s.seed + 120 + i,
+            );
+        }
+    }
+    let wakes = lerp(at, 3.6, 0.62);
+    let open = pop(s.on(wakes, wakes + 0.15)) * (1.0 - bump(s.on(wakes + 0.42, wakes + 0.62)));
+    if open > 0.05 {
+        let looks = 0.09 * sin(TAU * 0.8 * (s.b - wakes));
+        let mut pen = fx.paper();
+        for side in [-0.24, 0.24] {
+            let eye = spot(0.88, side);
+            pen.oval(eye, 0.21 * k, 0.27 * k * open, 0.0, WHITE, 1.0);
+            pen.disc((eye.0 + looks, eye.1 - 0.05), 0.10 * k * open.min(1.0), INK, 1.0);
+        }
     }
 }
 
@@ -1157,8 +1273,8 @@ const RUBBER: [Col; 5] = [
 ];
 /// When the long balloon is bent into a horn, when the ball shakes its head at that, when it is a poodle: beats.
 const HORN: f64 = -3.5;
-const NO: f64 = -3.1;
-const POODLE: f64 = -2.6;
+const NO: f64 = -3.0;
+const POODLE: f64 = -2.5;
 /// How long the first poodle is on its way, another that jumps at a ball, and one that is left over (the picture of the first
 /// one's leap is its own); how long it stands on its forepaws before it pops: in beats.
 const PRANCES: f64 = 2.0;
