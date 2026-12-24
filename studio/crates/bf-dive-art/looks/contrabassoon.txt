@@ -4,3 +4,8 @@ lefty close; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: -2.25..0.0 /0.25
 lefty pop; CONTRABASSOON:a>1,3 | TUBA; plain 0,3 | 3,3; 1: 0.0..1.375 /0.125
 the leak squirts; CONTRABASSOON:a>1,3,a>1,3 | TUBA:-,-; plain 0,3 | 3,3; 1: 7.25..10 /0.25
 lefty at the back; CONTRABASSOON:a>1,1 | TUBA; twin 0,1 | 2,0; 1: -3.5..2 /0.5
+# SPIN CYCLE: the wash and the last spin through its friend, then both of them slower, and one with gaps in its way
+* spin cycle; CONTRABASSOON:2>0,3 + OBOE | TUBA:- + HARP; plain 0,3 0,0 | 2,3 4,3; 1: -3.75..4.25 /0.5
+the wash; CONTRABASSOON:2 | TUBA; plain 0,3 | 2,3; 1: -3.75..1.0 /0.25
+the last spin; CONTRABASSOON:2>0,3 + OBOE | TUBA:- + HARP; plain 0,3 0,0 | 2,3 4,3; 1: 1.0..4.75 /0.25
+spin over gaps; CONTRABASSOON:2>1,3 + OBOE | TUBA:- + HARP; pit 1,3 0,0 | 3,4 5,4; 1: 0.0..4.5 /0.5

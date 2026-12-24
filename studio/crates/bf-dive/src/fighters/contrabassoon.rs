@@ -204,9 +204,10 @@ fn within_three(fight: &Fight, me: usize) -> Heads {
     fight.near(me, 3)
 }
 
-/// The `washer` comes down on the first beat, round the enemy.
+/// It `drops` on the enemy: the `washer` is there from the first beat on.
 fn spin_cycle(fight: &mut Fight, me: usize, foe: usize) {
     let on = foe as u8;
+    fight.tell(me, say("drops").on(foe).at(fight.at(foe)));
     fight.end_all(|by, own| matches!(*own, All::Contrabassoon(Own::Washer { on: v, .. }) if by == me || v == on));
     let own = Own::Washer { on, spun: false };
     fight.later(-3.0, |fight| {
@@ -244,7 +245,7 @@ fn beside_the_way(fight: &Fight, v: usize, q: At, dir: Dir) -> Option<At> {
 }
 
 /// It hops over the squares by itself, bumps everybody in its way and spits `on` out. Tells of every `hop` (from where, to where), of
-/// everybody it `bumps` (whom, where), and whom it `spits` out, and where.
+/// everybody it `bumps` (whom, where, and where that one jumps), and whom it `spits` out, and where.
 fn last_spin(fight: &mut Fight, it: It, on: usize) {
     fight.becomes(
         it,
@@ -283,12 +284,13 @@ fn last_spin(fight: &mut Fight, it: It, on: usize) {
 
 /// The machine runs into `v` on `q`, which jumps aside.
 fn bumps(fight: &mut Fight, it: It, v: usize, q: At, dir: Dir, had: &mut Heads) {
-    fight.does(it, say("bumps").on(v).at(q));
+    let to = beside_the_way(fight, v, q, dir);
+    fight.does(it, say("bumps").on(v).at(q).at(to.unwrap_or(q)));
     if fight.against(it.by, v) && !had.has(v) {
         had.push(v);
         fight.bites(it, v, 0.5);
     }
-    if let Some(t) = beside_the_way(fight, v, q, dir).filter(|_| fight.alive(v) && fight.at(v) == q) {
+    if let Some(t) = to.filter(|_| fight.alive(v) && fight.at(v) == q) {
         fight.send(v, t, ASIDE);
     }
 }
