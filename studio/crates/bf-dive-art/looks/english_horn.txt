@@ -2,3 +2,6 @@
 * the swan; ENGLISH HORN:a>2,1 | TUBA; plain 4,1 | 4,3; 1: -3.75..2.25 /0.5
 the swan in the back row, over a gap; ENGLISH HORN:a>3,8 | TUBA; twin 3,9 | 1,0; 1: -3.5..2 /0.5
 the swan strikes; ENGLISH HORN:a>2,1 | TUBA; plain 4,1 | 4,3; 1: -0.5..0.875 /0.125
+# SWAN BOAT: it comes slowly, and on its turn the Tuba pedals round one corner on every beat and rams the Harp
+* swan boat; ENGLISH HORN:2>1,3 + OBOE | TUBA:- + HARP; plain 0,3 0,0 | 3,2 4,3; 1: -3.5..6.5 /0.5
+the boat alone up in the back row; ENGLISH HORN:2>1,1 | TUBA:a; plain 0,2 | 3,0; 1: -3.5..6.5 /0.5

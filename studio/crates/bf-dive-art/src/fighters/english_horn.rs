@@ -3,8 +3,10 @@
 
 use super::prelude::*;
 
+mod boat;
 mod swan;
 
+use boat::{Boat, boat};
 use swan::{SHADE, SWAN, Swan, feather, swan};
 
 pub static ART: Art = Art { play, stay, body, held };
@@ -12,24 +14,33 @@ pub static ART: Art = Art { play, stay, body, held };
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => still_water(fx, s, p, b),
-        Slot::Lv2 => {}
+        Slot::Lv2 => boat_comes(fx, s, p, b),
         Slot::Lv3 => {}
         Slot::Low => {}
     }
 }
 
-fn stay(_: &mut Fx, _: &Scene, _: &Stay, _: f64) {}
+fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    match it.came.name.as_str() {
+        "boat" => boat_goes_round(fx, s, it, b),
+        _ => {}
+    }
+}
 
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => pirouette(s, p, b, who),
         _ if who == p.who => sways(b),
+        Slot::Lv2 => scooped(p, b, who),
         _ => Body::SAME,
     }
 }
 
-fn held(_: &Scene, _: &Stay, _: f64, _: usize) -> Body {
-    Body::SAME
+fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    match it.came.name.as_str() {
+        "boat" => in_the_boat(it, b, who),
+        _ => Body::SAME,
+    }
 }
 
 /// It plays its slow tune and looks sad.
@@ -144,40 +155,45 @@ fn rings(t: &mut Tool, r: f64, b: f64, (from, to): (f64, f64)) {
     }
 }
 
-/// The near half of [`water`], over something that is in it: whatever of that is under the water is hidden. Where it comes out it is
-/// `wide` and `deep` to each side, with a line of foam round it.
-fn before(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, (wide, deep): (f64, f64), b: f64, seed: u32) {
+/// The near half of [`water`], over something that is in it and `hides` to each side: whatever of that is under the water is hidden.
+/// Where it comes out it is `wide` and `deep` to each side, with a line of foam round it.
+fn before(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, (hides, wide, deep): (f64, f64, f64), b: f64, seed: u32) {
     if r < 8.0 {
         return;
     }
+    // (a little less than all of it: when the camera comes nearer it doesn't quite fit)
+    let r = 0.9 * r;
+    let (hides, wide) = (hides.min(0.97 * r), wide.min(0.8 * r));
     let edge = shore(at, r, b, seed);
-    let on = |p: (f64, f64)| (p.0 - at.0, at.1 - p.1);
-    let wide = wide.min(0.8 * r);
-    let (near, k) = set_back(s, up(at, 0.6), -44.0);
+    let (near, k) = set_back(s, up(at, 0.6), -84.0);
     let mut t = Tool::sized(Place::level(near, 0.0), k);
-    const N: u32 = 10;
-    let inner = |u: f64| {
-        let x = lerp(-1.0, 1.0, u);
-        (at.0 + wide * x, at.1 + deep * (1.0 - x * x).max(0.0).sqrt())
-    };
-    // (at its two ends it goes right to the shore)
-    let from = |u: f64| {
-        if u <= 0.0 {
-            along(at, edge(dmath::PI), 0.98)
-        } else if u >= 1.0 {
-            along(at, edge(0.0), 0.98)
+    const N: u32 = 12;
+    let x = |i: u32| lerp(-hides, hides, f64::from(i) / f64::from(N));
+    let half = |x: f64, w: f64, d: f64| {
+        if x.abs() < w {
+            d * (1.0 - (x / w) * (x / w)).sqrt()
         } else {
-            inner((u - 0.1) / 0.8)
+            0.0
         }
     };
-    let outer = |u: f64| along(at, edge(dmath::PI * (1.0 - u)), 0.985);
+    let shore = |x: f64| {
+        let p = edge(dmath::atan2(half(x, r, r), x));
+        (x, at.1 - p.1)
+    };
     for i in 0..N {
-        let (u, v) = (f64::from(i) / f64::from(N), f64::from(i + 1) / f64::from(N));
-        t.slab(&[from(u), from(v), outer(v), outer(u)].map(on), WATER).flat();
+        let (u, v) = (x(i), x(i + 1));
+        t.slab(
+            &[(u, -half(u, wide, deep)), (v, -half(v, wide, deep)), shore(v), shore(u)],
+            WATER,
+        )
+        .flat();
     }
-    rings(&mut t, r, b, (-0.88, -0.12));
+    rings(&mut t, r, b, (-0.74, -0.26));
     if wide > 6.0 {
-        let foam: Vec<(f64, f64)> = (0..=8).map(|i| on(inner(f64::from(i) / 8.0))).collect();
+        let foam: Vec<(f64, f64)> = (0..=8)
+            .map(|i| lerp(-wide, wide, f64::from(i) / 8.0))
+            .map(|x| (x, -half(x, wide, deep)))
+            .collect();
         t.taper(&foam, 2.6, 2.6, SHEEN).flat();
     }
     fx.tool(t);
@@ -313,6 +329,7 @@ fn still_water(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         at,
         round,
         (
+            62.0,
             32.0 * (1.0 - seg(deep, 20.0, 70.0)),
             13.0 * (1.0 - seg(deep, 0.0, 60.0)),
         ),
@@ -367,4 +384,261 @@ fn slash(fx: &mut Fx, s: &Scene, foe: usize, way: f64, b: f64) {
         }
     }
     fx.tool(t);
+}
+
+// ---- SWAN BOAT
+
+/// How high whoever sits in it is over the water.
+const SEAT: f64 = 17.0;
+/// How far away the boat sets out, and from when until when it comes over.
+const FAR_OFF: f64 = 250.0;
+const COMES: (f64, f64) = (-3.0, -0.06);
+
+/// Which way the boat goes as it comes for `foe` at the moment `t`: from where the English Horn is, but round everybody else.
+fn comes_by(s: &Scene, me: usize, foe: usize, t: f64) -> f64 {
+    let (foot, from) = (s.foot_at(foe, t), s.foot_at(me, t));
+    let way = angle(from, foot);
+    let (wide, deep) = ((s.geo.x0 + 30.0, s.geo.x1() - 30.0), (30.0, s.geo.depth() - 30.0));
+    let cost = |i: usize| {
+        let a = way + dmath::TAU * i as f64 / 16.0;
+        let mut cost = dmath::sin(0.5 * (a - way)).abs() * 60.0;
+        for k in 1..=5 {
+            let at = polar(foot, a, -FAR_OFF * f64::from(k) / 5.0);
+            let out = (wide.0 - at.0).max(at.0 - wide.1).max(deep.0 - at.1).max(at.1 - deep.1);
+            cost += 1.5 * out.max(0.0);
+            for v in (0..HEADS).filter(|&v| v != foe) {
+                if let Some(((x, y, _), _)) = s.ball_at(v, t) {
+                    cost += (95.0 - dist((x, y), at)).max(0.0);
+                }
+            }
+        }
+        cost
+    };
+    let best = (0..16).min_by(|&a, &b| cost(a).total_cmp(&cost(b))).unwrap_or(0);
+    way + dmath::TAU * best as f64 / 16.0
+}
+
+/// The most fighters there can be.
+const HEADS: usize = 8;
+
+/// It is lifted out of the way of the boat, and sits in it on the big beat.
+fn scooped(p: &Played, b: f64, who: usize) -> Body {
+    if Some(who) != p.foe() || b >= 0.0 {
+        return Body::SAME;
+    }
+    Body {
+        roll: -14.0 * hop(b, -0.42, 0.0),
+        ring: 1.0 - seg(b, -0.3, -0.1),
+        ..Body::up(SEAT * seg(b, -0.4, 0.0) + 62.0 * hop(b, -0.42, 0.0))
+    }
+}
+
+/// The boat with its water, wherever it is.
+fn afloat(fx: &mut Fx, s: &Scene, n: Boat, wet: f64, b: f64, seed: u32) {
+    let round = 104.0 * wet;
+    water(fx, s, n.at, round, b, seed);
+    // (no more of it than the water can hide)
+    if n.size > 0.35 && n.deep < 0.8 * round {
+        boat(fx, s, &n, b);
+    }
+    let sunk = 1.0 - seg(n.deep, 20.0, 90.0);
+    before(fx, s, n.at, round, (72.0, 60.0 * sunk, 34.0 * sunk), b, seed);
+}
+
+/// White water behind it.
+fn wake(fx: &mut Fx, at: (f64, f64), way: f64, k: f64, b: f64) {
+    for i in 0..3_u32 {
+        let u = (1.5 * b + f64::from(i) / 3.0).rem_euclid(1.0);
+        for side in [-1.0, 1.0] {
+            let from = polar(at, way + side * lerp(2.3, 2.75, u), 66.0 + 46.0 * u);
+            fx.puff(up(from, 5.0), 17.0 * k, SWAN, 0.15 + 0.8 * u, 7 + u64::from(i));
+        }
+    }
+}
+
+/// It comes gliding over the squares, very slowly, with nobody in it.
+fn boat_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(foe) = p.foe() else { return };
+    let age = b * s.beat;
+    if b < 0.0 {
+        let way = comes_by(s, p.who, foe, p.one);
+        let u = seg(b, COMES.0, COMES.1);
+        let foot = s.foot_at(foe, p.one);
+        let at = polar(foot, way, -FAR_OFF * (1.0 - lerp(u, u * u * (3.0 - 2.0 * u), 0.7)));
+        let rises = eo(seg(b, -3.65, -2.9));
+        let n = Boat {
+            at,
+            way,
+            size: lerp(0.45, 1.0, rises),
+            deep: 80.0 * (1.0 - rises) + 2.5 * wave(0.5 * b),
+            wheels: 1.4 * b,
+            bow: 0.10 * hop(b, -0.5, 0.0),
+            roll: 0.05 * wave(0.5 * b),
+            look: s.mid(foe),
+        };
+        afloat(fx, s, n, eo(seg(b, -3.95, -3.35)), b, 21);
+        if b > -2.8 {
+            wake(fx, at, way, 1.0, b);
+        }
+        if let Some(u) = after(b, -3.5, 0.8) {
+            crown(fx, at, 60.0, 46.0, u, SHEEN, 6);
+        }
+    }
+    // splash!
+    let foot = s.foot(foe);
+    fx.blow(up(foot, 74.0), None, [176.0, 214.0, 255.0], 1.3, age, 9);
+    if let Some(u) = after(b, 0.0, 0.9) {
+        crown(fx, foot, 84.0, 84.0, u, SWAN, 7);
+        crown(fx, foot, 68.0, 60.0, (1.3 * u).min(1.0), SHEEN, 8);
+    }
+    fx.splash(up(foot, 26.0), age, 0.8, 18, 430.0, SHEEN, 9);
+    if let Some(u) = after(b, 0.0, 0.7) {
+        fx.shock(foot, 170.0, u, SHEEN);
+    }
+}
+
+/// When it reaches the corners of its little square after it has set out for the first, and the last one is home.
+const CORNERS: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
+
+/// How the boat lies at beat `b`: which way, and how far its wheels have turned.
+fn lies(s: &Scene, it: &Stay, on: usize, b: f64) -> (f64, f64) {
+    let came = comes_by(s, it.by, on, it.from);
+    // after a while it lies with its side to the viewer, its beak a little toward him
+    let rest = if dmath::cos(came) < 0.0 { dmath::PI - 0.42 } else { 0.42 };
+    let mut way = turned(came, rest, eo(seg(b, 0.3, 1.5)));
+    let mut wheels = 0.35 * b;
+    if let Some(t) = it.did.iter().find(|t| t.name == "pedals") {
+        let since = b - t.b;
+        wheels += 5.2 * (seg(since, -0.9, 3.0));
+        for (i, l) in t.sq.windows(2).enumerate() {
+            let to = angle(s.at(l[0]), s.at(l[1]));
+            let begins = if i == 0 { -0.95 } else { CORNERS[i - 1] };
+            way = turned(way, to, eo(seg(since, begins, begins + 0.32)));
+        }
+    } else if let Some(t) = it.did.iter().find(|t| t.name == "spins") {
+        let u = seg(b - t.b, -0.8, 3.0);
+        way += dmath::TAU * u;
+        wheels += 4.0 * u;
+    }
+    (way, wheels)
+}
+
+/// Whoever sits in it bobs up and down, very serious, and climbs out as it sinks. Whoever is rammed tumbles away.
+fn in_the_boat(it: &Stay, b: f64, who: usize) -> Body {
+    if let Some(t) = it
+        .all("rams")
+        .find(|t| t.who.contains(&who) && b >= t.b && b < t.b + 0.7)
+    {
+        return Body {
+            roll: 360.0 * eo(seg(b, t.b, t.b + 0.7)),
+            ..Body::SAME
+        };
+    }
+    if it.came.who.first() != Some(&who) {
+        return Body::SAME;
+    }
+    // (it goes down with its boat, up to its middle, and pops out of the water like a cork)
+    let left = b - it.goes;
+    let out = seg(left, POPS.0, POPS.1);
+    let rows = it
+        .did
+        .iter()
+        .find(|t| t.name == "pedals" || t.name == "spins")
+        .map_or(0.0, |t| there(b, t.b - 0.9, t.b + 3.0, 0.2));
+    let high = lerp(SEAT, -30.0, ei(seg(left, 0.1, POPS.0))) + 2.5 * wave(0.5 * b) + 3.0 * rows * wave(2.0 * b);
+    Body {
+        roll: (3.0 * wave(0.5 * b) + 7.0 * rows * wave(b)) * (1.0 - out)
+            + 5.0 * spring(b) * (1.0 - seg(b, 0.0, 1.0))
+            + 360.0 * eo(out) * f64::from(u8::from(out < 1.0)),
+        squash: (1.0 + 0.16 * hop(b, 0.0, 0.3), 1.0 - 0.16 * hop(b, 0.0, 0.3)),
+        ring: seg(out, 0.6, 1.0),
+        ..Body::up(high * (1.0 - out) + 84.0 * bump(out) * f64::from(u8::from(out > 0.0)))
+    }
+}
+
+/// When whoever sat in it pops out of the water, after the boat has begun to sink.
+const POPS: (f64, f64) = (0.95, 1.5);
+
+/// The boat under it: it waits, goes round one corner on every beat with its wheels whirling, and sinks, its beak last.
+fn boat_goes_round(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&on) = it.came.who.first() else { return };
+    let left = b - it.goes;
+    let foot = if left > 0.0 {
+        s.foot_at(on, it.from + it.goes * s.beat)
+    } else {
+        s.foot(on)
+    };
+    let (way, wheels) = lies(s, it, on, b);
+    let down = ei(seg(left, 0.1, 1.2));
+    let rows = it
+        .did
+        .iter()
+        .find(|t| t.name == "pedals")
+        .map_or(0.0, |t| there(b, t.b - 0.85, t.b + 3.0, 0.15));
+    let n = Boat {
+        at: foot,
+        way,
+        size: 1.0 - 0.7 * seg(left, 0.7, 1.15),
+        deep: 122.0 * down + 2.5 * wave(0.5 * b) - 6.0 * hop(b, 0.0, 0.4) - 3.0 * rows * wave(2.0 * b),
+        wheels,
+        bow: 0.55 * seg(left, 0.1, 0.8) + 0.05 * rows * wave(2.0 * b),
+        roll: 0.05 * wave(0.5 * b) + 0.07 * rows * wave(b),
+        look: moved(s.mid(on), (300.0 * dmath::cos(way), 300.0 * dmath::sin(way), 0.0)),
+    };
+    if left < 1.9 {
+        afloat(
+            fx,
+            s,
+            n,
+            eo(seg(b, -0.5, 0.0)) * (1.0 - ei(seg(left, 1.05, 1.7))),
+            b,
+            21,
+        );
+    }
+    if rows > 0.1 {
+        wake(fx, foot, way, rows, b);
+        for side in [-1.0, 1.0] {
+            let at = moved(
+                up(polar(foot, way + side * dmath::PI / 2.0, 64.0), 8.0),
+                (0.0, 0.0, 0.0),
+            );
+            fx.splash(
+                at,
+                (b * 3.0).rem_euclid(1.0) * 0.3,
+                0.3,
+                4,
+                190.0,
+                SWAN,
+                40 + (b * 3.0).floor().max(0.0) as u64,
+            );
+        }
+    }
+    for t in it.all("rams") {
+        let (Some(&v), Some(&q)) = (t.who.first(), t.sq.first()) else {
+            continue;
+        };
+        let age = (b - t.b) * s.beat;
+        let at = s.at(q);
+        fx.blow(
+            up(at, 50.0),
+            Some(angle(at, s.foot(v))),
+            [255.0, 214.0, 90.0],
+            1.0,
+            age,
+            31,
+        );
+        if let Some(u) = after(b, t.b, 0.7) {
+            crown(fx, at, 70.0, 50.0, u, SWAN, 33);
+        }
+    }
+    fx.splash(up(foot, 10.0), (left - POPS.0) * s.beat, 0.6, 12, 330.0, SHEEN, 35);
+    // blub, blub
+    for i in 0..5_u32 {
+        if let Some(u) = after(left, 0.45 + 0.14 * f64::from(i), 0.4) {
+            let at = polar(foot, 2.4 * f64::from(i), 9.0 * f64::from(i % 3));
+            let mut t = Tool::new(Place::facing(up(at, 6.0 + 20.0 * u), 0.0));
+            t.dot((0.0, 0.0), 4.0 + 7.0 * u, SHEEN).dot((-2.0, 3.0), 2.4, WHITE);
+            fx.tool(t);
+        }
+    }
 }

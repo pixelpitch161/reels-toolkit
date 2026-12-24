@@ -239,11 +239,24 @@ fn round_trip(fight: &Fight, it: It, on: usize) -> Option<[At; 3]> {
         let friend = |v: usize| v == on || fight.against(it.by, v) && !fight.of(v).dug;
         trip.iter().all(|&q| fight.who(q).is_none_or(friend))
     };
-    let friends = |trip: [At; 3]| trip.iter().filter(|&&q| fight.who(q).is_some_and(|v| v != on)).count();
+    // (one on the first corner is rammed before there is any speed)
+    let rams = |trip: [At; 3]| {
+        let friend = |q: At| f64::from(u8::from(fight.who(q).is_some_and(|v| v != on)));
+        0.6 * friend(trip[0]) + friend(trip[1]) + friend(trip[2])
+    };
+    // (of two as good the one nearer to the middle of the stage)
+    let map = &fight.field.stage.map;
+    let off = |q: At| {
+        let s = fight.field.sq(q);
+        (2 * s.c + 1 - map.w() as i8).abs() + (2 * s.r + 1 - map.h() as i8).abs()
+    };
     let straight = Dir::ALL.into_iter().filter(|dir| !dir.slant());
     let trips = straight.flat_map(|dir| [trip(dir, 2), trip(dir, -2)]).flatten();
-    best_of(trips.filter(clear), |t| friends(t) as f64)
+    best_of(trips.filter(clear), |trip| rams(trip) - 0.01 * f64::from(off(trip[1])))
 }
+
+/// How long before it reaches a corner the boat has its beak in whoever stands there.
+const BUMP: f64 = 0.4;
 
 /// `on` pedals round four squares, one corner on every beat, and is back home on the big one. Tells of the squares it `pedals`
 /// round by, from home to home, and of every friend it `rams`: whom, and where. Where there is no way round, it `spins`.
@@ -255,11 +268,9 @@ fn goes_round(fight: &mut Fight, it: It, on: usize) {
     fight.does(it, say("pedals").at(home).all(trip).at(home).on(on));
     let round: Squares = trip.into_iter().chain([home]).collect();
     for (i, q) in trip.into_iter().enumerate() {
-        fight.later(i as f64, |fight| {
-            if !fight.alive(on) {
-                return;
-            }
-            if let Some(v) = fight.who(q).filter(|&v| v != on) {
+        let there = i as f64;
+        fight.later((there - BUMP).max(0.0), |fight| {
+            if let Some(v) = fight.who(q).filter(|&v| v != on && fight.alive(on)) {
                 fight.does(it, say("rams").at(q).on(v));
                 fight.bites(it, v, RAMS);
                 let aside = best_of(fight.spots(q, 3).without(round), |t| -fight.straight(t, q));
@@ -267,6 +278,8 @@ fn goes_round(fight: &mut Fight, it: It, on: usize) {
                     fight.send(v, aside, Way::flies(0.6, 0.5));
                 }
             }
+        });
+        fight.later(there, |fight| {
             if fight.who(q).is_none() {
                 fight.send(on, q, Way::slides(0.8).landing());
             }
