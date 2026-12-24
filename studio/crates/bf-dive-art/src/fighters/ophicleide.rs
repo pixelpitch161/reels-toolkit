@@ -411,7 +411,7 @@ fn shed_skin(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 
 /// The screen of the old game, and what is black on it.
 const SCREEN: V3 = [178.0, 210.0, 118.0];
-const PIXEL: V3 = [50.0, 66.0, 40.0];
+const PIXEL: V3 = [66.0, 92.0, 46.0];
 /// When the game is over and the colours come back, and how long after the rules have the snake back its brass is seen again.
 const OVER: f64 = 0.9;
 const SHOWN: f64 = 0.35;
@@ -473,28 +473,99 @@ fn black(s: &Scene, lines: &[&str], at: (f64, f64), cell: f64, high: f64) -> Pla
         .up(high - 1.3 * cell)
 }
 
-/// One block of the snake, `wide` big.
+/// One block of the snake, `wide` big, with a pale diamond on its back.
 fn block(s: &Scene, at: (f64, f64), wide: f64) -> Plate {
-    black(s, &["#####"; 5], at, wide / 5.0, 30.0)
+    let r = 0.27 * wide;
+    let diamond = [(at.0, at.1 - r), (at.0 + r, at.1), (at.0, at.1 + r), (at.0 - r, at.1)];
+    black(s, &["#####"; 5], at, wide / 5.0, 30.0).paint(&diamond, SCREEN, SCREEN.map(|v| 0.55 * v))
 }
 
-/// Its head as the old game had it, looking `way`: a square with two eyes and a square mouth, open or shut.
-fn square_head(s: &Scene, at: (f64, f64), way: f64, open: bool) -> Plate {
-    const OPEN: [&str; 7] = [
-        ".######", "#######", "####...", "####...", "####...", "#######", ".######",
+/// What of the snake lies between two of its blocks: with it they are one body.
+fn joint(s: &Scene, p: (f64, f64), q: (f64, f64)) -> Plate {
+    black(s, &["###"; 3], along(p, q, 0.5), 15.0, 22.0).turned(angle(p, q))
+}
+
+/// Its head, looking `way`, of blocks too: flat and pointed as a snake's is, two round eyes on top and a red tongue, `out` so far.
+/// Its upper half goes up like a lid, `gape` (0 to 1) of the way.
+fn square_head(fx: &mut Fx, s: &Scene, at: (f64, f64), way: f64, gape: f64, out: f64) {
+    const FLAT: [&str; 6] = [
+        ".#####...",
+        "########.",
+        "#########",
+        "#########",
+        "########.",
+        ".#####...",
     ];
-    const SHUT: [&str; 7] = [
-        ".#####.", "#######", "#######", "####...", "#######", "#######", ".#####.",
-    ];
-    const CELL: f64 = 17.5;
-    let eye = |y: f64| {
-        let (x, y) = (at.0 - 0.6 * CELL, at.1 + y * CELL);
-        [(0.0, 0.0), (1.3, 0.0), (1.3, 1.1), (0.0, 1.1)].map(|q| (x + q.0 * CELL, y + q.1 * CELL))
-    };
-    black(s, if open { &OPEN } else { &SHUT }, at, CELL, 48.0)
-        .paint(&eye(-2.6), SCREEN, SCREEN)
-        .paint(&eye(1.5), SCREEN, SCREEN)
-        .turned(way)
+    const CELL: f64 = 15.0;
+    const TONGUE: V3 = [255.0, 46.0, 66.0];
+    // (its upper half is `LOW` over the boards)
+    const LOW: f64 = 20.0;
+    let on = |x: f64, y: f64| (at.0 + x * CELL, at.1 + y * CELL);
+    let mut low = black(s, &FLAT, at, CELL, LOW);
+    if gape > 0.02 {
+        let gums = [
+            (-2.4, -2.2),
+            (1.2, -2.0),
+            (3.9, -0.6),
+            (3.9, 0.6),
+            (1.2, 2.0),
+            (-2.4, 2.2),
+        ]
+        .map(|q| on(q.0, q.1));
+        low = low.paint(&gums, [210.0, 30.0, 54.0], [150.0, 14.0, 34.0]);
+    }
+    low.turned_round(at, way).draw(fx);
+    // (how far it goes toward us: below 0 away from us)
+    let near = dmath::sin(way);
+    if out > 0.05 {
+        // (it slides out from under its upper half, farther where that hides more of it)
+        let c = on(3.2 + 3.3 * out + 2.0 * (-near).max(0.0), 0.0);
+        sign(
+            s,
+            &["....##", "...##.", "####..", "####..", "...##.", "....##"],
+            c,
+            9.5,
+            TONGUE,
+        )
+        .glowing(TONGUE, 0.7)
+        .thick(7.0)
+        .up(LOW - 11.0)
+        .turned_round(at, way)
+        .draw(fx);
+    }
+    let back = on(-4.0, 0.0);
+    // (toward us only so far that its eyes are still seen)
+    let tip = (0.95 - 0.4 * near.max(0.0)) * gape;
+    let lid = |plate: Plate| plate.hinged(up(back, LOW), 0.0, tip).turned_round(at, way);
+    lid(black(s, &FLAT, at, CELL, 26.0).up(LOW)).draw(fx);
+    if gape > 0.3 {
+        // the red roof of its mouth: a plate that lies on its face
+        const ROOF: V3 = [224.0, 34.0, 58.0];
+        let roof = sign(s, &FLAT, at, 0.86 * CELL, ROOF).glowing(ROOF, 0.5).thick(2.0);
+        let roof = roof.tipped(dmath::PI / 2.0, dmath::PI);
+        lid(roof.up(LOW - 1.3 * 0.86 * CELL - 1.0)).draw(fx);
+    }
+    for side in [-1.0, 1.0] {
+        const WHITE_OF: V3 = [250.0, 255.0, 226.0];
+        let c = on(0.5, 1.7 * side);
+        let pupil = [(0.0, -0.5), (1.0, -0.5), (1.0, 0.5), (0.0, 0.5)].map(|q| (c.0 + 11.0 * q.0, c.1 + 11.0 * q.1));
+        let eye = sign(s, &["##", "##"], c, 11.5, WHITE_OF)
+            .glowing(WHITE_OF, 0.5)
+            .sides([170.0, 186.0, 132.0])
+            .thick(10.0)
+            .up(LOW + 26.0 + 10.0 - 1.3 * 11.5)
+            .paint(&pupil, [10.0, 14.0, 8.0], [0.0; 3]);
+        lid(eye).draw(fx);
+        if gape > 0.3 {
+            // a white tooth under the edge of its upper half
+            let c = on(2.4, 0.9 * side);
+            let tooth = sign(s, &["#"], c, 9.0, WHITE_OF)
+                .glowing(WHITE_OF, 0.4)
+                .thick(15.0)
+                .up(LOW - 11.7);
+            lid(tooth).draw(fx);
+        }
+    }
 }
 
 /// The stage goes out and is the pale screen of an old game. The snake is a chain of black blocks that jumps on square by
@@ -530,37 +601,53 @@ fn old_game(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // where every block lies: what it has raced over, and what was its body before
     let was = p.told("was").map_or(&[][..], |t| &t.sq[1..]);
     let bites = p.all("bite").filter(|t| t.b <= b).count();
-    let long = was.len().max(2) + bites;
+    let long = was.len().max(2) + 1 + bites;
     let raced = ticks[..head].iter().rev().map(|t| t.at);
-    let chain = raced.chain(was.iter().map(|q| s.at(*q))).take(long);
-    for (i, at) in chain.enumerate() {
-        block(s, at, if i + 1 == long { 66.0 } else { 88.0 }).draw(fx);
+    let chain: Vec<(f64, f64)> = raced.chain(was.iter().map(|q| s.at(*q))).take(long).collect();
+    let all = [ticks[head].at].into_iter().chain(chain.iter().copied());
+    for (p, q) in all.zip(chain.iter().copied()) {
+        // (not from one edge to the other)
+        if dist(p, q) < 1.5 * Geo::SQ {
+            joint(s, p, q).draw(fx);
+        }
     }
-    // its head: it snaps at every other tick, and at the end it lunges at whom it bites
+    for (i, at) in chain.iter().enumerate() {
+        let wide = match long - i {
+            1 => 44.0,
+            2 => 64.0,
+            _ => 80.0,
+        };
+        block(s, *at, wide).draw(fx);
+    }
+    // its head: its tongue flicks at every other tick, and at the end it opens its mouth wide and lunges at whom it bites
     let half = (b / race.n).rem_euclid(1.0) > 0.5;
     let at = &ticks[head];
-    let open = if b < 0.0 {
-        half || b > -0.5
-    } else {
-        (0.25..0.4).contains(&b)
-    };
-    let lunge = match b {
-        b if b < 0.0 => 0.0,
-        b if b < 0.5 => 46.0,
-        _ => 0.0,
+    let flicks = if half { 1.0 } else { 0.45 };
+    let (gape, out) = match b {
+        b if b < -1.0 => (0.0, flicks),
+        b if b < 0.0 => (if half { 1.0 } else { 0.6 }, 0.0),
+        b if b < 0.25 => (0.0, 0.0),
+        b if b < 0.4 => (0.45, 0.0),
+        _ => (0.0, flicks),
     };
     let way = if b >= 0.0 { ticks[last].way } else { at.way };
-    square_head(s, polar(at.at, way, lunge), way, open).draw(fx);
+    let lunge = match b {
+        b if b < 0.0 => 0.0,
+        // (toward us less far: its snout stays behind the ball)
+        b if b < 0.5 => 46.0 - 20.0 * dmath::sin(way).max(0.0),
+        _ => 0.0,
+    };
+    square_head(fx, s, polar(at.at, way, lunge), way, gape, out);
     // out over an edge, and in at the opposite one
     if b < 0.0
         && half
         && let Some(next) = ticks.get(head + 1).filter(|t| t.round)
     {
-        square_head(s, polar(at.at, next.way, 100.0), next.way, open).draw(fx);
-        square_head(s, polar(next.at, next.way, -100.0), next.way, open).draw(fx);
+        square_head(fx, s, polar(at.at, next.way, 100.0), next.way, gape, out);
+        square_head(fx, s, polar(next.at, next.way, -100.0), next.way, gape, out);
     }
     if lunge > 0.0 && ticks[last].round {
-        square_head(s, polar(ticks[last].at, way, lunge - 100.0), way, open).draw(fx);
+        square_head(fx, s, polar(ticks[last].at, way, lunge - 100.0), way, gape, out);
     }
     // whom it bites: square splinters go out of him tick by tick, eight ways
     for t in p.all("bite") {
@@ -573,20 +660,27 @@ fn old_game(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             .rposition(|t| t.at == s.at(*q))
             .map_or(0.0, |i| ticks[i].way);
         let (mid, way) = s.side(foe, polar(s.at(*q), at, -60.0));
+        // (nearer to us than its head, or that would cut the star in two)
         fx.blow(
-            mid,
+            behind(mid, -46.0),
             Some(way),
             [236.0, 255.0, 190.0],
             if t.b < -0.01 { 1.0 } else { 1.7 },
             u * s.beat,
             p.sn.into(),
         );
+        // (flat ones, that light up on the screen in a star, one ring after the other)
         if (0.0..0.75).contains(&u) {
             let step = (u / 0.125).floor();
-            for i in 0..8 {
-                let far = 62.0 + 17.0 * step;
-                let at = polar(s.at(*q), f64::from(i) * dmath::TAU / 8.0, far);
-                block(s, at, 20.0 - 2.0 * step).draw(fx);
+            for (ring, big) in [(0.0, 15.0), (1.0, 11.0), (2.0, 7.0)] {
+                let far = 58.0 + 17.0 * (step - ring);
+                if far < 58.0 {
+                    continue;
+                }
+                for i in 0..12 {
+                    let at = polar(s.at(*q), (f64::from(i) + 0.5) * dmath::TAU / 12.0, far);
+                    black(s, &["###"; 3], at, big / 3.0, 3.0).draw(fx);
+                }
             }
         }
     }

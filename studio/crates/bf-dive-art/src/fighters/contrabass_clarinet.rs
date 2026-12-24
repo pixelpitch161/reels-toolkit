@@ -3,6 +3,10 @@
 
 use super::prelude::*;
 
+mod ship;
+
+use ship::{BOW, Seen, ship, surf};
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -218,16 +222,23 @@ fn chugs(s: &Scene, p: &Played, b: f64) -> Body {
 
 /// A thick rope with orange and cream stripes from `a` to `z`, hanging down by `sag` halfway.
 fn rope(fx: &mut Fx, a: P3, z: P3, sag: f64) {
+    strands(fx, a, z, (sag, 0.0), (7.5, 21.0));
+}
+
+/// Such a rope, `r` in radius, each of its stripes `stripe` long, which also lies in a bow to either side by `loose`.
+fn strands(fx: &mut Fx, a: P3, z: P3, (sag, loose): (f64, f64), (r, stripe): (f64, f64)) {
     let long = dist((a.0, a.1), (z.0, z.1)).hypot(a.2 - z.2);
-    let n = (long / 21.0).ceil().clamp(1.0, 40.0) as u32;
+    let n = (long / stripe).ceil().clamp(1.0, 50.0) as u32;
+    let across = angle((a.0, a.1), (z.0, z.1)) + dmath::PI / 2.0;
     let at = |i: u32| {
         let u = f64::from(i) / f64::from(n);
         let (x, y, h) = between(a, z, u);
-        (x, y, (h - sag * bump(u)).max(7.0))
+        let (x, y) = polar((x, y), across, loose * wave(u) * bump(u));
+        (x, y, (h - sag * bump(u)).max(r))
     };
     for i in 0..n {
         let col = if i % 2 == 0 { ORANGE } else { CREAM };
-        fx.pipe(&[(at(i), 7.5), (at(i + 1), 7.5)], col, 0.0);
+        fx.pipe(&[(at(i), r), (at(i + 1), r)], col, 0.0);
     }
 }
 
@@ -589,111 +600,70 @@ fn in_the_tire(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 const MIST: V3 = [206.0, 214.0, 232.0];
 const MURK: V3 = [138.0, 148.0, 180.0];
 
-/// The lumps of a comic cloud, each with its shade and its light, on what is under them down to the floor: their middles
-/// and how big they are.
-fn lumps_of(t: &mut Tool, lumps: impl Iterator<Item = (f64, f64, f64)> + Clone, col: V3) {
-    let shade = mix(col, [58.0, 62.0, 112.0], 0.42);
-    for (x, h, r) in lumps.clone() {
-        // (no wider than the lump itself is down there)
-        let w = if h < r { (r * r - h * h).sqrt() } else { 0.8 * r };
-        t.slab(&[(x - w, 0.0), (x - w, h), (x + w, h), (x + w, 0.0)], col)
-            .flat();
-    }
-    for (x, h, r) in lumps {
-        t.dot((x, h), r, shade).flat();
-        t.dot((x - 0.09 * r, h + 0.10 * r), 0.87 * r, col).flat();
-        t.dot((x - 0.24 * r, h + 0.30 * r), 0.48 * r, mix(col, WHITE, 0.60))
-            .flat();
-    }
+/// One soft lump of fog that drifts about `at`, `r` in radius when it is all there; as it goes it thins out by `thin`.
+fn lump_of_fog(fx: &mut Fx, at: P3, r: f64, thin: f64, (b, seed): (f64, u32), col: V3) {
+    let d = |i: u64| dice(seed, 40 + i);
+    let by = (13.0 * wave(0.125 * b + d(0)), 0.0, 5.0 * wave(0.2 * b + d(1)));
+    let u = lerp(0.28 + 0.05 * wave(0.17 * b + d(2)), 1.0, thin);
+    fx.puff(moved(at, by), r, col, u, seed.into());
 }
 
-/// One row of a comic cloud: its lumps stand on the floor at `y`, from `x0` to `x1`, about `high` high; `k` of it is there.
-fn bank(fx: &mut Fx, (x0, x1): (f64, f64), y: f64, high: f64, k: f64, (b, seed): (f64, u32), col: V3) {
-    if k < 0.04 || x1 - x0 < 8.0 {
-        return;
-    }
-    let mut t = Tool::new(Place::facing((0.0, y, 0.0), 0.0));
-    // (so many lumps, and one more)
-    let n = 4u32;
-    let lumps: Vec<(f64, f64, f64)> = (0..=n)
-        .map(|i| {
-            let d = |j: u64| dice(seed, u64::from(i) * 7 + j);
-            let x = lerp(x0, x1, f64::from(i) / f64::from(n)) + 5.0 * wave(0.25 * b + d(0)) + 16.0 * (d(4) - 0.5) * k;
-            let r = (34.0 + 0.14 * high + 26.0 * d(1)) * k;
-            let top =
-                high * (0.62 + 0.62 * d(2)) * (1.0 - 0.35 * (2.0 * f64::from(i) / f64::from(n) - 1.0).powi(2)) * k;
-            (x, r, (top - r).max(0.45 * r) + 3.0 * wave(0.5 * b + d(3)))
-        })
-        .collect();
-    lumps_of(&mut t, lumps.iter().map(|&(x, r, h)| (x, h, r)), col);
-    fx.tool(t);
-}
-
-/// The two lights of the ship, `h` high over floor point `at`: `on` says how much each of them glows.
-fn lights(fx: &mut Fx, at: (f64, f64), h: f64, k: f64, on: [f64; 2]) {
-    if k < 0.05 {
-        return;
-    }
-    let mut t = Tool::sized(Place::facing((at.0, at.1, h), 0.0), k);
-    for (x, on) in [(-30.0, on[0]), (30.0, on[1])] {
-        t.dot((x, 0.0), 21.0, [44.0, 48.0, 66.0]);
-        if on > 0.05 {
-            t.dot((x, 0.0), 6.0 + 11.0 * on, [255.0, 224.0, 70.0]).hot();
-        }
-    }
-    fx.tool(t);
-    for (x, on) in [(-30.0, on[0]), (30.0, on[1])] {
-        fx.glow(
-            (at.0 + x * k, at.1 + 6.0, h),
-            74.0 * on * k,
-            [255.0, 216.0, 70.0],
-            0.7 * on,
-        );
-    }
-}
-
-/// The whole cloud over three by three squares round floor point `at`; `k` of it is there, and it shakes by `shake`.
-fn fog(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64, b: f64, on: [f64; 2], shake: f64, seed: u32) {
+/// The fog over three by three squares round floor point `at`: `k` of it has come, and it has thinned out by `thin`. In it
+/// `looms` something dark (0 to 1) that has two lights, each `on` so much. It shakes by `shake`.
+fn fog(
+    fx: &mut Fx,
+    s: &Scene,
+    at: (f64, f64),
+    (k, thin): (f64, f64),
+    (b, seed): (f64, u32),
+    (looms, on): (f64, [f64; 2]),
+    shake: f64,
+) {
     if k < 0.05 {
         return;
     }
     let (x, y) = (at.0 + 9.0 * shake * wave(7.0 * b), at.1);
-    let side = |r: f64| (x - r * k, x + r * k);
-    bank(fx, side(104.0), y - 104.0 * k, 150.0, k, (b, seed), MURK);
-    // one of its lumps is far too high, and there the lights are
-    let foot = (x, y - 90.0 * k);
-    let tall = (headroom(s, up(foot, 0.0)) * std::f64::consts::FRAC_1_SQRT_2 / 262.0).clamp(0.66, 1.0);
-    let mut t = Tool::sized(Place::facing(up(foot, 0.0), 0.03 * wave(0.25 * b)), k);
-    let lumps = [
-        (-60.0, 84.0, 52.0),
-        (62.0, 92.0, 50.0),
-        (-40.0, 140.0, 50.0),
-        (44.0, 146.0, 46.0),
-        (0.0, 194.0, 66.0),
-    ];
-    let lumps = lumps.map(|(x, h, r)| (x + 3.0 * wave(0.25 * b + 0.01 * h), tall * h, r));
-    lumps_of(&mut t, lumps.into_iter(), MURK);
-    fx.tool(t);
-    lights(fx, (x, y - 80.0 * k), 192.0 * tall * k, k, on);
-    bank(
-        fx,
-        side(118.0),
-        y - 78.0 * k,
-        104.0,
-        k,
-        (b, seed + 1),
-        mix(MURK, MIST, 0.5),
-    );
-    bank(fx, side(128.0), y + 8.0 * k, 104.0, k, (b, seed + 2), MIST);
-    bank(
-        fx,
-        side(122.0),
-        y + 100.0 * k,
-        66.0,
-        k,
-        (b, seed + 3),
-        mix(MIST, WHITE, 0.30),
-    );
+    fx.pool((x, y + 20.0 * k), 230.0 * k, MIST, 0.6 * (1.0 - thin));
+    let tone = |u: f64| mix(MURK, MIST, u);
+    let mut n = 0;
+    let mut lump = |fx: &mut Fx, (dx, dy, h): P3, back: f64, r: f64, col: V3| {
+        n += 1;
+        let at = behind((x + k * dx, y + k * dy, k * h), back);
+        lump_of_fog(fx, at, r * k, thin, (b, seed * 32 + n), col);
+    };
+    // the high ones behind that dark thing in its middle
+    let foot = (x, y - 26.0 * k);
+    // (which is as big as it may be under the name's banner)
+    let size = (headroom(s, up(foot, 0.0)) * std::f64::consts::FRAC_1_SQRT_2 / 400.0).clamp(0.48, 0.68);
+    for (dx, dy, h) in [
+        (-112.0, -112.0, 62.0),
+        (112.0, -112.0, 68.0),
+        (-82.0, -108.0, 128.0),
+        (84.0, -108.0, 136.0),
+    ] {
+        lump(fx, (dx, dy, h), 34.0, 80.0, tone(0.15));
+    }
+    let shape = Seen {
+        size: size * looms,
+        clear: 0.0,
+        on,
+        long: 100.0,
+        roll: 0.035 * wave(0.25 * b),
+    };
+    ship(fx, up(foot, 4.0 * wave(0.25 * b + 0.2)), shape);
+    // and the low ones, row by row
+    for (dy, h, back, r, wide, col) in [
+        (-60.0, 40.0, 16.0, 70.0, 122.0, tone(0.5)),
+        (22.0, 24.0, 0.0, 68.0, 124.0, tone(0.85)),
+        (92.0, 20.0, 0.0, 62.0, 120.0, mix(MIST, WHITE, 0.3)),
+    ] {
+        for i in 0..4 {
+            lump(fx, (wide * (f64::from(i) / 1.5 - 1.0), dy, h), back, r, col);
+        }
+    }
+    // (and two that drift past its bow)
+    lump(fx, (-48.0, -10.0, 64.0), 0.0, 46.0, tone(0.6));
+    lump(fx, (60.0, -12.0, 44.0), 0.0, 42.0, tone(0.6));
 }
 
 /// The chance that shapes the cloud that has come to `q`, wherever it creeps then.
@@ -721,15 +691,14 @@ fn swallowed(p: &Played, b: f64, who: usize) -> Body {
     // (it shivers)
     Body {
         by: (5.0 * wave(8.0 * b), 0.0, 0.0),
-        scale: 1.0 - 0.5 * ei(seg(b, CLOSED - 0.35, CLOSED)),
+        scale: 1.0 - 0.7 * ei(seg(b, CLOSED - 0.35, CLOSED)),
         ..Body::SAME
     }
 }
 
 fn fog_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some(&q) = p.told("fog").and_then(|t| t.sq.first()) else {
-        return;
-    };
+    let Some(told) = p.told("fog") else { return };
+    let Some(&q) = told.sq.first() else { return };
     let to = s.at(q);
     if !(-3.6..0.0).contains(&b) {
         return;
@@ -753,7 +722,23 @@ fn fog_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if b < -3.4 {
         return;
     }
-    fog(fx, s, at, u, b, [one(-1.3), one(-0.95)], shake, seed_of(q));
+    // it is thickest before whoever it swallows
+    let thick = eo(seg(b, CLOSED - 0.9, CLOSED - 0.2));
+    if thick > 0.05 {
+        let mut n = seed_of(q) * 32 + 20;
+        for &v in &told.who {
+            let (x, y) = s.foot(v);
+            for (dx, h) in [(-22.0, 40.0), (20.0, 62.0), (4.0, 24.0)] {
+                n += 1;
+                let at = behind((x + dx, y, h), -50.0);
+                lump_of_fog(fx, at, 58.0 * thick, 0.0, (b, n), mix(MURK, MIST, 0.8));
+            }
+        }
+    }
+    // (the dark thing comes up in it when it is there)
+    let looms = eo(seg(b, -2.3, -1.5));
+    let on = [one(-1.3), one(-0.95)];
+    fog(fx, s, at, (u, 0.0), (b, seed_of(q)), (looms, on), shake);
 }
 
 fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
@@ -771,7 +756,8 @@ fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let wide = 1.0 + 0.10 * shake;
     if out < 1.0 {
         let on = blinks(b) * (1.0 - seg(out, 0.0, 0.4));
-        fog(fx, s, at, wide * (1.0 - ei(out)), b, [on, on], shake, seed_of(q));
+        let looms = 1.0 - ei(seg(out, 0.1, 0.7));
+        fog(fx, s, at, (wide, out), (b, seed_of(q)), (looms, [on, on]), shake);
     }
     for (i, t) in it.all("rammed").enumerate() {
         let Some(&foe) = t.who.first() else { continue };
@@ -806,9 +792,6 @@ fn fog_creeps(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 
 // ---- BIGGER BOAT
 
-const BLACK: V3 = [38.0, 40.0, 54.0];
-const DECK: V3 = [186.0, 128.0, 78.0];
-
 /// Where its bow is when it has told its place as `n`: over the foremost row it covers, in the middle of its three columns.
 fn bow(s: &Scene, n: f64) -> (f64, f64) {
     let (col, deep) = ((n / 100.0).floor(), n.rem_euclid(100.0));
@@ -821,134 +804,22 @@ fn back(s: &Scene) -> f64 {
     s.geo.tc(0.0, 0.0).1 - 50.0
 }
 
-/// How high its bow is over the boards, half its width, and how far its sides run back from the bow.
-const BOW: f64 = 126.0;
-const BEAM: f64 = 150.0;
-const RAKE: f64 = 74.0;
+/// How big it is as long as it waits in the fog at the back of the stage, and how far in front of the edge that is: were it
+/// bigger or farther back, the move's name would hide its lights.
+const FAR: f64 = 0.30;
+const WAITS: f64 = 34.0;
 
-/// The ship seen from before its bow, which is over floor point `at`; `b` for the waves.
-fn ship(fx: &mut Fx, s: &Scene, at: (f64, f64), b: f64, shake: f64) {
-    let roll = 0.012 * wave(0.25 * b) + 0.02 * shake * wave(5.0 * b);
-    let lift = 5.0 * wave(0.25 * b + 0.2);
-    let mut t = Tool::new(Place::facing((at.0, at.1, lift), roll));
-    // (a point `d` further back is as much higher on this page)
-    let q = |x: f64, d: f64, h: f64| (x, h + d);
-    let end = (at.1 - back(s)).max(0.0) + 130.0;
-    // the deck, and on it the funnel and the bridge with its windows
-    t.slab(
-        &[
-            q(0.0, 0.0, BOW),
-            q(-BEAM, RAKE, BOW),
-            q(-BEAM, end, BOW),
-            q(BEAM, end, BOW),
-            q(BEAM, RAKE, BOW),
-        ],
-        DECK,
-    );
-    let (d, fd) = (58.0, 100.0);
-    t.slab(
-        &[
-            q(-40.0, fd, BOW),
-            q(-44.0, fd, BOW + 170.0),
-            q(44.0, fd, BOW + 170.0),
-            q(40.0, fd, BOW),
-        ],
-        BOTTOM,
-    )
-    .slab(
-        &[
-            q(-43.0, fd, BOW + 140.0),
-            q(-44.0, fd, BOW + 170.0),
-            q(44.0, fd, BOW + 170.0),
-            q(43.0, fd, BOW + 140.0),
-        ],
-        BLACK,
-    )
-    .slab(
-        &[
-            q(-100.0, d, BOW),
-            q(-100.0, d, BOW + 70.0),
-            q(100.0, d, BOW + 70.0),
-            q(100.0, d, BOW),
-        ],
-        [244.0, 244.0, 248.0],
-    )
-    .slab(
-        &[
-            q(-116.0, d, BOW + 68.0),
-            q(-108.0, d, BOW + 84.0),
-            q(108.0, d, BOW + 84.0),
-            q(116.0, d, BOW + 68.0),
-        ],
-        BOTTOM,
-    );
-    for x in [-69.0, -23.0, 23.0, 69.0] {
-        let (l, r) = (x - 16.0, x + 16.0);
-        t.slab(
-            &[
-                q(l, d, BOW + 26.0),
-                q(l, d, BOW + 56.0),
-                q(r, d, BOW + 56.0),
-                q(r, d, BOW + 26.0),
-            ],
-            [90.0, 190.0, 230.0],
-        );
-    }
-    // the two sides of its bow, red below
-    for (side, dark) in [(-1.0, 0.0), (1.0, 0.16)] {
-        let col = mix(BLACK, WHITE, dark);
-        let low = |h: f64| {
-            (
-                q(0.0, 20.0 * (1.0 - h / BOW), h),
-                q(side * lerp(132.0, BEAM, h / BOW), lerp(RAKE + 16.0, RAKE, h / BOW), h),
-            )
-        };
-        let ((a0, z0), (a1, z1), (a2, z2)) = (low(0.0), low(40.0), low(BOW));
-        t.slab(&[a0, a2, z2, z0], col)
-            .slab(&[a0, a1, z1, z0], mix(BOTTOM, WHITE, dark))
-            .taper(&[a1, z1], 4.0, 3.4, WHITE)
-            .taper(&[a2, z2], 7.0, 6.0, WHITE);
-        // a gold anchor on each
-        let a = |x: f64, y: f64| q(side * (78.0 + x), RAKE * (78.0 + x) / BEAM + 6.0, 82.0 + y);
-        t.rod(a(0.0, 24.0), a(0.0, -22.0), 5.4, GOLD)
-            .rod(a(-13.0, 14.0), a(13.0, 14.0), 4.6, GOLD)
-            .taper(
-                &[
-                    a(-23.0, -4.0),
-                    a(-15.0, -20.0),
-                    a(0.0, -26.0),
-                    a(15.0, -20.0),
-                    a(23.0, -4.0),
-                ],
-                5.4,
-                5.4,
-                GOLD,
-            )
-            .dot(a(0.0, 28.0), 8.0, GOLD);
-        // and one of the two lights
-        let lamp = q(40.0 * side, 22.0, BOW + 8.0);
-        t.dot(lamp, 19.0, BLACK).dot(lamp, 14.0, [255.0, 224.0, 70.0]);
-    }
-    t.rod(q(0.0, 19.0, 6.0), q(0.0, 0.0, BOW), 4.4, [112.0, 114.0, 138.0]);
-    fx.tool(t);
-    for x in [-40.0, 40.0] {
-        fx.glow(
-            (at.0 + x, at.1 + 4.0, BOW + 40.0 + lift),
-            60.0,
-            [255.0, 216.0, 70.0],
-            0.6,
-        );
-    }
-    // foam along its waterline
-    for i in 0..9u32 {
-        let x = 34.0 * (f64::from(i) - 4.0);
-        let y = at.1 - 16.0 - 0.54 * x.abs();
-        let r = 21.0 + 5.0 * wave(0.5 * b + 0.23 * f64::from(i));
-        let mut t = Tool::new(Place::facing((at.0 + x, y + 14.0, 6.0), 0.0));
-        t.dot((0.0, 0.0), r, FOAM)
-            .dot((5.0, -5.0), 0.6 * r, [176.0, 224.0, 246.0]);
-        fx.tool(t);
-    }
+/// The ship with its bow over floor point `at`, of this size and so clear of the fog, and the water along it.
+fn sails(fx: &mut Fx, s: &Scene, at: (f64, f64), (size, clear): (f64, f64), on: [f64; 2], b: f64, shake: f64) {
+    let seen = Seen {
+        size,
+        clear,
+        on,
+        long: (at.1 - back(s)).max(0.0) / size.max(0.1) + 130.0,
+        roll: 0.012 * wave(0.25 * b) + 0.02 * shake * wave(5.0 * b),
+    };
+    ship(fx, up(at, 5.0 * wave(0.25 * b + 0.2)), seen);
+    surf(fx, up(at, 0.0), size * seg(clear, 0.0, 0.5), b);
 }
 
 /// The dark water under it, on every square nobody can stand on.
@@ -966,31 +837,36 @@ fn water(fx: &mut Fx, s: &Scene, at: (f64, f64), k: f64) {
 /// How much its rope hangs down when nobody pulls.
 const SLACK: f64 = 80.0;
 
-/// The rope from the tugboat up to its bow.
-fn tow_rope(fx: &mut Fx, s: &Scene, who: usize, to: P3, sag: f64) {
-    if s.there(who) {
-        rope(fx, stern(s, who), to, sag);
+/// The rope from the tugboat to `to`, on its bow or in the fog; `knot` (0 to 1) of the knot at its end can be seen.
+fn tow_rope(fx: &mut Fx, s: &Scene, who: usize, (to, knot): (P3, f64), sag: f64) {
+    if !s.there(who) {
+        return;
+    }
+    strands(fx, stern(s, who), to, (sag, 0.6 * sag), (5.2, 13.0));
+    if knot > 0.05 {
+        let mut t = Tool::sized(Place::facing(behind(to, -8.0), 0.5), knot);
+        t.rod((-6.0, 0.0), (6.0, 0.0), 7.6, ORANGE)
+            .rod((0.0, -6.0), (0.0, 6.0), 4.0, CREAM);
+        fx.tool(t);
     }
 }
 
-/// A bank of fog at the back of the stage round `x`, open in the middle by `torn` either way; `k` of it is there.
-fn fog_behind(fx: &mut Fx, s: &Scene, x: f64, torn: f64, k: f64, b: f64, seed: u32) {
-    let edge = back(s);
-    for (side, i) in [(-1.0, 0), (1.0, 1)] {
-        let x = |a: f64, z: f64| {
-            let (a, z) = (x + side * (a + torn), x + side * (z + torn));
-            (a.min(z), a.max(z))
-        };
-        bank(fx, x(10.0, 210.0), edge - 40.0, 170.0, k, (b, seed + i), MIST);
-        bank(
-            fx,
-            x(0.0, 240.0),
-            edge - 6.0,
-            96.0,
-            k,
-            (b, seed + 5 + i),
-            mix(MIST, WHITE, 0.45),
-        );
+/// Where its rope is made fast on the ship with its bow over `at`.
+fn ring(at: (f64, f64), size: f64) -> P3 {
+    (at.0, at.1 + 2.0, (BOW - 3.0) * size * std::f64::consts::SQRT_2)
+}
+
+/// A low bank of fog along the back of the stage round `x`, open in the middle by `torn` either way; `k` of it has come, and it
+/// has thinned out by `thin`. (No higher: the move's name stands behind it.)
+fn fog_behind(fx: &mut Fx, s: &Scene, x: f64, torn: f64, (k, thin): (f64, f64), b: f64, seed: u32) {
+    if k < 0.05 {
+        return;
+    }
+    for i in 0..10u32 {
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let far = 30.0 + 56.0 * f64::from(i / 2) + torn;
+        let at = (x + side * far, back(s) + WAITS + 18.0, 14.0 * k);
+        lump_of_fog(fx, at, 54.0 * k, thin, (b, seed * 32 + i), mix(MIST, WHITE, 0.2));
     }
 }
 
@@ -998,38 +874,55 @@ fn ship_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(told) = p.told("ship") else { return };
     let to = bow(s, told.n);
     let (edge, age) = (back(s), b * s.beat);
-    // a bank of fog at the back of the stage, with two lights going on in it
-    let k = eo(seg(b, -3.9, -3.0)) * (1.0 - ei(seg(b, 0.1, 1.0)));
-    let torn = 170.0 * eo(seg(b, -0.15, 0.4));
-    if k > 0.0 {
-        let one = |at: f64| spring(seg(b, at, at + 0.25)) * (1.0 - seg(b, -0.3, -0.1));
-        lights(
-            fx,
-            (to.0, edge + 6.0),
-            54.0,
-            k * (1.0 - seg(b, -0.35, -0.2)),
-            [one(-2.5), one(-2.0)],
-        );
-        fog_behind(fx, s, to.0, torn, k, b, p.sn);
-    }
     const COMES: f64 = -0.45;
+    // a bank of fog at the back of the stage
+    let k = eo(seg(b, -3.9, -3.0));
+    let torn = 150.0 * eo(seg(b, COMES, 0.2));
+    fog_behind(fx, s, to.0, torn, (k, seg(b, 0.0, 1.0)), b, p.sn);
+    // the rope goes into it, and one can't see yet what it is tied to; at every beat it is pulled tight
+    let hidden = (to.0, edge + WAITS + 4.0, 12.0);
+    let slack = |b: f64| {
+        let u = (b + 4.0).rem_euclid(1.0);
+        4.0 + 44.0 * (1.0 - seg(u, 0.0, 0.07) * (1.0 - eo(seg(u, 0.07, 1.0))))
+    };
     if b < COMES {
-        let shivers = 5.0 * wave(5.0 * b);
-        tow_rope(fx, s, p.who, (to.0, edge - 20.0, 84.0 + shivers), 4.0);
+        // something dark comes nearer in it, and its two lights go on
+        let one = |at: f64| spring(seg(b, at, at + 0.25));
+        let size = lerp(0.18, FAR, seg(b, -3.4, COMES)) * k;
+        let on = [one(-2.5), one(-2.0)];
+        sails(fx, s, (to.0, edge + WAITS), (size, 0.0), on, b, seg(b, -1.0, COMES));
+        // (thicker where the rope goes in)
+        for (i, x) in [-24.0, 22.0].into_iter().enumerate() {
+            let at = (to.0 + x, edge + WAITS + 40.0, 14.0 * k);
+            lump_of_fog(
+                fx,
+                at,
+                44.0 * k,
+                0.0,
+                (b, p.sn * 32 + 20 + i as u32),
+                mix(MIST, WHITE, 0.2),
+            );
+        }
+        tow_rope(fx, s, p.who, (hidden, 0.0), slack(b));
         return;
     }
     if b < 1.0 {
         // it crunches in, and then slides back a little
         let rests = to.1.min(edge + 300.0);
+        let u = ei(seg(b, COMES, 0.0));
         let y = if b < 0.0 {
-            lerp(edge - 160.0, to.1, ei(seg(b, COMES, 0.0)))
+            lerp(edge + WAITS, to.1, u)
         } else {
             lerp(to.1, rests, spring(seg(b, 0.25, 1.0)))
         };
-        let at = (to.0, y);
+        let (at, size) = ((to.0, y), lerp(FAR, 1.0, u));
         water(fx, s, at, seg(b, COMES, 0.0));
-        ship(fx, s, at, b, 1.0 - seg(b, 0.0, 0.7));
-        tow_rope(fx, s, p.who, (at.0, at.1, BOW - 6.0), 4.0 + SLACK * seg(b, 0.1, 0.9));
+        let clear = seg(b, COMES, -0.2);
+        sails(fx, s, at, (size, clear), [1.0; 2], b, 1.0 - seg(b, 0.0, 0.7));
+        let out = seg(b, COMES, COMES + 0.2);
+        let end = between(hidden, ring(at, size), out);
+        let sag = lerp(slack(COMES), 4.0, out) + SLACK * seg(b, 0.1, 0.9);
+        tow_rope(fx, s, p.who, (end, out), sag);
     }
     for i in 1..=3 {
         // (it pulls on every beat)
@@ -1093,22 +986,24 @@ fn ship_stays(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         .map(|t| 1.0 - (b - t.b) / 0.7)
         .filter(|k| (0.0..=1.0).contains(k))
         .fold(0.0, f64::max);
+    // (at the end it goes back into the fog it came from)
     let out = b - it.goes;
-    at.1 = lerp(at.1, back(s) - 330.0, ei(seg(out, 0.1, 1.9)));
-    water(fx, s, at, 1.0);
-    ship(fx, s, at, b, shake);
+    let u = ei(seg(out, 0.1, 1.5));
+    at.1 = lerp(at.1, back(s) + WAITS, u);
+    let size = lerp(1.0, FAR, u) * (1.0 - seg(out, 1.6, 2.0));
+    water(fx, s, at, 1.0 - u);
+    sails(fx, s, at, (size, 1.0 - seg(out, 1.0, 1.5)), [1.0; 2], b, shake);
     if out < 0.0 {
         let pull = it
             .all("sails")
             .map(|t| seg(b, t.b - 0.8, t.b - 0.5) * (1.0 - seg(b, t.b, t.b + 0.5)))
             .fold(0.0, f64::max);
-        tow_rope(fx, s, it.by, (at.0, at.1, BOW - 6.0), SLACK * (1.0 - pull) + 4.0);
+        tow_rope(fx, s, it.by, (ring(at, 1.0), 1.0), SLACK * (1.0 - pull) + 4.0);
         tugboat(fx, s, it.by, b, 1.0);
     } else {
-        // the fog takes it back
-        let k = hop(out, 0.2, 2.0);
-        let torn = 170.0 * (1.0 - seg(out, 1.0, 1.4));
-        fog_behind(fx, s, at.0, torn, k, b, it.id);
+        let torn = 150.0 * (1.0 - eo(seg(out, 1.0, 1.5)));
+        let (k, thin) = (eo(seg(out, 0.1, 0.8)), seg(out, 1.4, 2.0));
+        fog_behind(fx, s, at.0, torn, (k, thin), b, it.id);
         tugboat(fx, s, it.by, b, 1.0 - seg(out, 0.0, 0.4));
     }
     for (i, t) in it.all("rams").enumerate() {

@@ -47,7 +47,7 @@ impl Coat {
         brass: Tones([255.0, 208.0, 96.0], [226.0, 160.0, 48.0], [146.0, 86.0, 28.0]),
         wood: Tones([112.0, 84.0, 88.0], [64.0, 44.0, 58.0], [36.0, 24.0, 40.0]),
         pad: Tones([255.0, 248.0, 226.0], [238.0, 220.0, 178.0], [178.0, 146.0, 108.0]),
-        eye: [255.0, 232.0, 40.0],
+        eye: [250.0, 255.0, 206.0],
         shine: 0.0,
         hollow: 0.0,
     };
@@ -275,8 +275,15 @@ pub fn cup(fx: &mut Fx, at: P3, r: f64, open: f64, coat: &Coat) {
     let lid = |deep: f64| moved(hinge, (0.0, r * c + deep * s, r * s - deep * c));
     if tip > dmath::PI / 4.0 {
         t.side(&round(lid(-4.0), 1.06 * r, tip), coat.brass.2);
-        t.side(&round(lid(0.0), 1.06 * r, tip), coat.pad.0).flat();
-        t.side(&round(lid(0.0), 0.5 * r, tip), coat.pad.1).flat();
+        t.side(&round(lid(0.0), 1.06 * r, tip), coat.brass.0).flat();
+        t.side(&round(lid(0.0), 0.78 * r, tip), coat.pad.0).flat();
+        t.side(&round(lid(0.0), 0.34 * r, tip), coat.pad.1).flat();
+        // (the hinge that holds it: a strap from the rim up over its edge)
+        let on = |x: f64, k: f64, out: f64| moved(hinge, (x * r, k * r * c + out * s, k * r * s - out * c));
+        let foot = |x: f64| moved(at, (x * r, -0.82 * r, 2.0));
+        let strap = |w: f64, k: f64| [foot(-w), foot(w), on(0.8 * w, k, 1.0), on(-0.8 * w, k, 1.0)];
+        t.side(&strap(0.42, 0.5), coat.wood.2).flat();
+        t.side(&strap(0.28, 0.42), coat.brass.1).flat();
     } else {
         t.side(&round(lid(0.0), 1.06 * r, tip), coat.brass.2);
         t.side(&round(lid(-5.0), 1.06 * r, tip), coat.brass.0).flat();
@@ -476,12 +483,14 @@ impl Head {
         }
         // (its neck ends behind it, wherever that comes from)
         let mut t = Tool::new(Place::facing(behind(self.at, -30.0), 0.0));
+        // (a small one has thinner lines, and its eyes are larger on it, or one sees nothing but lines)
+        let fine = self.size.clamp(0.45, 1.0);
         let page = |pts: &[P3]| -> Vec<(f64, f64)> { pts.iter().map(|&p| self.page(p)).collect() };
         self.tongue(&mut t, up((44.0, 0.0, 5.0)));
         for (pts, _) in &faces {
             let pts = page(pts);
             for i in 0..pts.len() {
-                t.rod(pts[i], pts[(i + 1) % pts.len()], 2.6, LINE).flat();
+                t.rod(pts[i], pts[(i + 1) % pts.len()], 2.6 * fine, LINE).flat();
             }
         }
         // (one shadow for all of it)
@@ -501,11 +510,24 @@ impl Head {
             )
             .flat();
         }
+        // the line of its mouth, turned up at the end
+        for s in [1.0, -1.0] {
+            if jaw < 0.3 && self.toward((0.25, 0.9 * s, 0.35)) > 0.1 {
+                let smile = [
+                    (45.0, 9.0, 7.0),
+                    (14.0, 28.5, 7.5),
+                    (-10.0, 34.5, 8.0),
+                    (-22.0, 36.5, 13.0),
+                ];
+                let smile = page(&smile.map(|(a, r, u)| up((a, r * s, u))));
+                t.taper(&smile, 1.3 * fine, 1.7 * fine, LINE).flat();
+            }
+        }
         for s in [1.0, -1.0] {
             let (i, o) = (inner(s), outer(s));
             self.eye(&mut t, [i[1], i[2], o[2], o[1]], s, coat);
             if self.toward((0.9, 0.3 * s, 0.4)) > 0.1 {
-                t.dot(self.page(up((43.5, 5.5 * s, 15.0))), 2.0, LINE).flat();
+                t.dot(self.page(up((43.5, 5.5 * s, 15.0))), 2.0 * fine, LINE).flat();
             }
         }
         if jaw > 0.3 && !empty {
@@ -513,7 +535,7 @@ impl Head {
                 let root = |a: f64| up((a, 12.0 * s, 5.0));
                 let fang = page(&[root(24.0), root(38.0), up((28.0, 11.0 * s, 5.0 - 26.0 * jaw))]);
                 for i in 0..3 {
-                    t.rod(fang[i], fang[(i + 1) % 3], 1.5, LINE).flat();
+                    t.rod(fang[i], fang[(i + 1) % 3], 1.5 * fine, LINE).flat();
                 }
                 t.slab(&fang, [255.0, 252.0, 240.0]).flat();
             }
@@ -535,8 +557,8 @@ impl Head {
         }
     }
 
-    /// An eye on its dark cheek, whose corners are `on` (at its back and its front on top, then below): slanted, with a slit
-    /// and the edge of its brow over it.
+    /// An eye on its dark cheek, whose corners are `on` (at its back and its front on top, then below): round, with a slit, and a
+    /// brow over it.
     fn eye(&self, t: &mut Tool, on: [P3; 4], s: f64, coat: &Coat) {
         let mut round = on.to_vec();
         if s < 0.0 {
@@ -547,25 +569,24 @@ impl Head {
             return;
         }
         let at = |u: f64, v: f64| self.page(between(between(on[0], on[1], u), between(on[3], on[2], u), v));
-        let deep = 0.16 * self.anger;
-        let (top, low) = (0.2 + deep, lerp(0.5, 0.86, self.open));
-        let eye = [
-            (0.02, 0.52),
-            (0.4, top),
-            (1.02, 0.4 + deep),
-            (0.86, 0.5 * (low + 0.5) + 0.1),
-            (0.36, low),
-        ]
-        .map(|(u, v)| at(u, v));
-        for i in 0..eye.len() {
-            t.rod(eye[i], eye[(i + 1) % eye.len()], 1.6, LINE).flat();
+        // a big round one with a slit, whichever way the cheek lies: so it is an eye from far away too
+        let (c, k) = (at(0.5, 0.5), self.size * lerp(1.3, 1.0, seg(self.size, 0.5, 1.0)));
+        let r = (11.0 * k, 10.0 * k * lerp(0.35, 1.0, self.open));
+        let edge = 2.2 * self.size.clamp(0.45, 1.0);
+        t.oval(c, r.0 + edge, r.1 + edge, LINE).flat();
+        t.oval(c, r.0, r.1, coat.eye).flat();
+        if coat.hollow > 0.5 {
+            return;
         }
-        t.slab(&eye, coat.eye).flat();
-        if coat.hollow < 0.5 {
-            t.rod(at(0.6, top + 0.05), at(0.56, low - 0.02), 2.0, LINE).flat();
-            t.rod(at(-0.06, 0.4), at(0.42, top - 0.06), 2.0, coat.brass.0).flat();
-            t.rod(at(0.42, top - 0.06), at(1.1, 0.3 + deep), 2.0, coat.brass.0)
-                .flat();
-        }
+        // (it looks ahead)
+        let way = (at(0.8, 0.5).0 - at(0.2, 0.5).0).signum();
+        let ahead = (c.0 + 2.6 * k * way, c.1);
+        t.oval(ahead, 3.4 * k, 0.86 * r.1, LINE).flat();
+        t.dot((c.0 - 3.6 * k, c.1 + 0.42 * r.1), 2.3 * k, WHITE).flat();
+        // its brow comes down to the front, the angrier it is
+        let brow = |x: f64, y: f64| (c.0 + x * way * r.0, c.1 + y * r.1);
+        let line = [brow(-1.25, 1.12), brow(1.3, 0.95 - 0.75 * self.anger)];
+        t.rod(line[0], line[1], 4.4 * k, LINE).flat();
+        t.rod(line[0], line[1], 2.4 * k, coat.brass.0).flat();
     }
 }

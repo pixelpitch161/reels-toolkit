@@ -45,6 +45,10 @@ const PLUM: V3 = [188.0, 96.0, 255.0];
 const NIGHT: V3 = [50.0, 32.0, 84.0];
 const STEEL: V3 = [198.0, 204.0, 222.0];
 const CHROME: V3 = [142.0, 152.0, 188.0];
+const WOOD: V3 = [198.0, 122.0, 62.0];
+const BLUE: V3 = [40.0, 96.0, 232.0];
+const LINEN: V3 = [246.0, 244.0, 255.0];
+const CANVAS: V3 = [84.0, 96.0, 142.0];
 
 /// The long neck of a bass on a page whose x runs from its body to its head: `long` up to the nut.
 fn neck(t: &mut Tool, long: f64) {
@@ -73,6 +77,76 @@ fn neck(t: &mut Tool, long: f64) {
     for (x, y) in [(16.0, 30.0), (42.0, 29.0), (16.0, -28.0), (42.0, -26.0)] {
         t.dot((long + x, y), 7.5, STEEL).metal();
     }
+}
+
+/// A whole bass on a page whose x runs from its head to its tail, held by its head like a club: `long` to where its body begins.
+fn bass(t: &mut Tool, long: f64) {
+    // the head with its four pegs, and the neck
+    for (x, y) in [(2.0, 17.0), (17.0, 17.0), (2.0, -16.0), (17.0, -16.0)] {
+        t.dot((x, y), 5.6, STEEL).metal();
+    }
+    t.slab(
+        &[
+            (-14.0, -9.0),
+            (-8.0, -14.0),
+            (22.0, -13.0),
+            (33.0, -8.0),
+            (33.0, 8.0),
+            (22.0, 14.0),
+            (-8.0, 13.0),
+            (-14.0, 6.0),
+        ],
+        PLUM,
+    );
+    t.rod((26.0, 0.0), (long + 6.0, 0.0), 9.0, WOOD);
+    t.rod((34.0, 0.0), (long + 14.0, 0.0), 5.5, NIGHT).flat();
+    for i in 0..((long - 34.0).max(0.0) / 19.0) as u32 {
+        let x = 42.0 + 19.0 * f64::from(i);
+        t.rod((x, -5.0), (x, 5.0), 1.3, STEEL).flat();
+    }
+    // its body: two horns, a waist, and a round tail
+    let on = |(x, y): (f64, f64)| (long + 1.2 * x, 1.2 * y);
+    t.slab(
+        &[
+            (2.0, -9.0),
+            (-9.0, -15.0),
+            (-17.0, -25.0),
+            (-5.0, -33.0),
+            (12.0, -29.0),
+            (25.0, -21.0),
+            (41.0, -31.0),
+            (60.0, -29.0),
+            (72.0, -13.0),
+            (73.0, 6.0),
+            (62.0, 26.0),
+            (43.0, 31.0),
+            (27.0, 21.0),
+            (14.0, 28.0),
+            (1.0, 30.0),
+            (-7.0, 23.0),
+            (0.0, 13.0),
+        ]
+        .map(on),
+        VIOLET,
+    );
+    t.slab(
+        &[
+            (5.0, 10.0),
+            (6.0, 21.0),
+            (18.0, 17.0),
+            (29.0, 10.0),
+            (44.0, 14.0),
+            (48.0, 3.0),
+            (40.0, -14.0),
+            (24.0, -9.0),
+            (10.0, -19.0),
+        ]
+        .map(on),
+        [248.0, 244.0, 255.0],
+    )
+    .flat();
+    t.rod(on((27.0, -8.0)), on((27.0, 8.0)), 4.0, INK).flat();
+    t.rod(on((57.0, -9.0)), on((57.0, 9.0)), 3.4, STEEL).metal();
 }
 
 /// One of its strings through these points, `r` thick from its middle.
@@ -643,8 +717,12 @@ fn corners([x0, y0, x1, y1]: [f64; 4]) -> [(f64, f64); 4] {
     [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
 
-/// A tuning peg as a corner post, `k` of its height: the end of a string is wound round it, and its flat key is on top.
-fn post(fx: &mut Fx, at: (f64, f64), k: f64) {
+/// The padding of its four corners, from the left one at the back round to the left one in front: a red one, a blue one opposite,
+/// and two white ones, as every ring has them.
+const PADS: [V3; 4] = [RED, LINEN, BLUE, LINEN];
+
+/// A corner post, `k` of its height, with its padding in `pad`.
+fn post(fx: &mut Fx, at: (f64, f64), k: f64, pad: V3) {
     if k <= 0.02 {
         return;
     }
@@ -654,27 +732,12 @@ fn post(fx: &mut Fx, at: (f64, f64), k: f64) {
         y: (0.0, 0.0, 1.0),
     });
     let top = POST * k;
-    let key = [
-        (-6.0, 0.0),
-        (-21.0, 9.0),
-        (-27.0, 21.0),
-        (-20.0, 33.0),
-        (20.0, 33.0),
-        (27.0, 21.0),
-        (21.0, 9.0),
-        (6.0, 0.0),
-    ];
-    t.rod((0.0, 0.0), (0.0, top), 9.0, CHROME).metal();
-    for h in ROPES.into_iter().filter(|h| *h < top) {
-        t.rod((-10.0, h), (10.0, h), 4.0, mix(CHROME, INK, 0.3)).metal();
+    t.rod((0.0, 0.0), (0.0, top), 8.0, CHROME).metal();
+    t.rod((0.0, 0.16 * top), (0.0, 0.84 * top), 13.0, pad);
+    for h in ROPES.into_iter().filter(|h| *h < 0.84 * top && *h > 0.16 * top) {
+        t.rod((-12.0, h), (12.0, h), 1.6, mix(pad, INK, 0.45)).flat();
     }
-    for h in [10.0, 3.0] {
-        t.rod((-11.0, top - h - 1.5), (11.0, top - h + 1.5), 3.6, VIOLET);
-    }
-    t.slab(&key.map(|(x, y)| (x, top + y)), CHROME)
-        .metal()
-        .oval((0.0, top + 20.0), 14.0, 6.5, VIOLET)
-        .flat();
+    t.dot((0.0, top + 4.0), 10.5, CHROME).metal();
     fx.tool(t);
 }
 
@@ -705,8 +768,8 @@ fn side(
                     (h * k - 30.0 * slack * bump(v) + shakes * wave(1.5 * v)).max(4.0),
                 )
             }),
-            3.5,
-            if i % 2 == 0 { VIOLET } else { PLUM },
+            3.7,
+            [BLUE, LINEN, LINEN, RED][i],
         );
     }
 }
@@ -733,7 +796,7 @@ fn on_the_ropes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let ends = corners(ring);
         for (i, &q) in ends.iter().enumerate() {
             let up_at = -3.35 + 0.12 * i as f64;
-            post(fx, q, spring(seg(b, up_at, up_at + 0.4)));
+            post(fx, q, spring(seg(b, up_at, up_at + 0.4)), PADS[i]);
             fx.dust(q, 40.0, seg(b, up_at, up_at + 0.7), u64::from(seed) + i as u64);
         }
         let slack = 1.0 - ei(seg(b, -2.5, TIGHT));
@@ -745,7 +808,7 @@ fn on_the_ropes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
         return;
     }
-    // the long neck, swung flat over the boards like a bat
+    // a whole bass, swung flat over the boards like a club
     let (me, to) = (s.foot(p.who), s.at(at));
     let way = angle(me, to);
     let far = dist(me, to);
@@ -765,8 +828,17 @@ fn on_the_ropes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 .collect();
             fx.trail(&pts, 0.7 * long + 50.0, VIOLET, 0.6);
         }
-        let mut t = Tool::sized(Place::level(foot, ang), grows);
-        neck(&mut t, long);
+        // (its flat side to the viewer, whichever way it points)
+        const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
+        let (c, n) = (dmath::cos(ang), dmath::sin(ang));
+        let l = dmath::hypot(c, H * n).max(1e-6);
+        let page = Place {
+            at: foot,
+            x: (c, n, 0.0),
+            y: (H * n / l, -H * c / l, H * c / l),
+        };
+        let mut t = Tool::sized(page, grows);
+        bass(&mut t, long);
         fx.tool(t);
     }
     if b >= 0.0 && hits(p, foe).any(|at| at > -0.1) {
@@ -815,24 +887,25 @@ fn ring(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             1.0 - seg(b, t.b, t.b + 0.6),
         );
     }
-    // a mat of light under the lamp
+    // a canvas under the lamp, with a red border
     let on = seg(b, 0.0, 0.12) * (1.0 - seg(out, 0.0, 0.4));
+    let (wide, deep) = (x1 - x0, y1 - y0);
+    fx.floor().rrect(x0, y0, wide, deep, 10.0, RED, 0.8 * on);
     fx.floor()
-        .rrect(x0, y0, x1 - x0, y1 - y0, 10.0, [40.0, 20.0, 78.0], 0.42 * on);
+        .rrect(x0 + 9.0, y0 + 9.0, wide - 18.0, deep - 18.0, 6.0, CANVAS, 0.86 * on);
     fx.light()
-        .ellipse(q, 0.46 * (x1 - x0), 0.46 * (y1 - y0), [255.0, 226.0, 170.0], 0.32 * on);
+        .ellipse(q, 0.46 * (x1 - x0), 0.46 * (y1 - y0), [255.0, 226.0, 170.0], 0.16 * on);
     for (i, &p) in ends.iter().enumerate() {
-        fx.light()
-            .line(p, ends[(i + 1) % 4], 16.0, VIOLET, (0.35 + 0.5 * lit) * on);
+        fx.light().line(p, ends[(i + 1) % 4], 16.0, VIOLET, 0.5 * lit * on);
     }
-    fx.lit(up(q, 120.0), [255.0, 226.0, 180.0], 1.1 * on, 190.0);
+    fx.lit(up(q, 120.0), [255.0, 226.0, 180.0], 0.8 * on, 190.0);
     let ways = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
     for i in 0..4 {
         let slack = 0.10 * hop(b.rem_euclid(1.0), 0.0, 0.5) * seg(b, 2.5, 3.0) + seg(out, 0.0, 0.3);
         side(fx, ends[i], ends[(i + 1) % 4], ways[i], slack, push[i], 1.0 - sinks, b);
     }
-    for &p in &ends {
-        post(fx, p, 1.0 - sinks);
+    for (&p, pad) in ends.iter().zip(PADS) {
+        post(fx, p, 1.0 - sinks, pad);
     }
     if out < 0.0 {
         lamp(fx, s, q, on, b);

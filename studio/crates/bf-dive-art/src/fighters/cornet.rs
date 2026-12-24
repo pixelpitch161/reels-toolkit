@@ -47,7 +47,11 @@ const LINING: V3 = [22.0, 14.0, 32.0];
 const BAND: V3 = [240.0, 50.0, 56.0];
 const GLOVE: V3 = [250.0, 248.0, 255.0];
 const DARK_GOLD: V3 = [208.0, 134.0, 26.0];
+const COIN_EDGE: V3 = [112.0, 58.0, 12.0];
+const COIN_FACE: V3 = [240.0, 166.0, 34.0];
 const STEEL: V3 = [196.0, 206.0, 226.0];
+const INK_RED: V3 = [112.0, 8.0, 30.0];
+const SLEEVE: V3 = [74.0, 68.0, 126.0];
 
 const PI: f64 = dmath::PI;
 
@@ -112,6 +116,64 @@ fn plunger(fx: &mut Fx, page: Place, off: f64, size: f64, flat: f64, long: f64) 
     fx.tool(t);
 }
 
+/// The plunger for the floor: the rim of its cup lies along the page, and its stick leans from there by `lean`. In the air
+/// (`open`) one sees into the cup, on the boards it is shut and sits on them. `flat` and `long` as for [`plunger`]. Tells
+/// where the end of its stick is.
+fn floor_plunger(fx: &mut Fx, page: Place, lean: f64, (size, long): (f64, f64), flat: f64, open: bool) -> P3 {
+    let (w, h) = (1.0 + 0.24 * flat, 1.0 - 0.48 * flat);
+    let bend = 0.85 * dmath::tan(lean.clamp(-0.9, 0.9));
+    let q = |x: f64, y: f64| (x * w + bend * y * h, y * h);
+    let neck = q(0.0, 60.0);
+    let (up_x, up_y) = (dmath::sin(lean), dmath::cos(lean));
+    let end = (neck.0 + long * up_x, neck.1 + long * up_y);
+    let grip = page.point((size * end.0, size * end.1));
+    if size < 0.05 {
+        return grip;
+    }
+    // the front of its rim, `y` up
+    let front = |y: f64, rx: f64, ry: f64| -> Vec<(f64, f64)> {
+        (0..=8)
+            .map(|i| f64::from(i) / 4.0 - 1.0)
+            .map(|u| q(rx * u, y - ry * (1.0 - u * u).sqrt()))
+            .collect()
+    };
+    let left = [(-38.0, 20.0), (-31.0, 36.0), (-17.0, 47.0), (-13.0, 62.0)];
+    let mut cup = front(6.0, 39.0, 12.0);
+    cup.extend(left.iter().map(|&(x, y)| q(-x, y)));
+    cup.extend(left.iter().rev().map(|&(x, y)| q(x, y)));
+    let mut t = Tool::sized(page, size);
+    t.rod((neck.0 - 9.0 * up_x, neck.1 - 9.0 * up_y), end, 7.5, STICK);
+    t.dot(end, 11.0, STICK);
+    if !open {
+        t.oval(q(0.0, 3.0), 47.0 * w, 16.0, RIM);
+    }
+    t.slab(&cup, RUBBER);
+    // its dark side, its ribs and a shine
+    t.slab(
+        &[
+            q(21.0, -4.0),
+            q(39.0, 6.0),
+            q(38.0, 20.0),
+            q(31.0, 36.0),
+            q(17.0, 47.0),
+            q(13.0, 62.0),
+            q(4.0, 62.0),
+            q(6.0, 46.0),
+            q(17.0, 30.0),
+        ],
+        RIM,
+    )
+    .flat();
+    t.rod(q(-15.0, 47.0), q(15.0, 47.0), 2.2, INK_RED).flat();
+    t.rod(q(-27.0, 14.0), q(-20.0, 33.0), 4.6, SHINE).flat();
+    if open {
+        t.oval(q(0.0, 3.0), 47.0 * w, 15.0, RIM);
+        t.oval(q(0.0, 1.0), 37.0 * w, 9.0, LINING).flat();
+    }
+    fx.tool(t);
+    grip
+}
+
 /// Its white glove at `at`, the fingers toward `a` on the screen (0 up, clockwise), `open` from a fist (0) to a hand (1).
 fn glove(fx: &mut Fx, at: P3, a: f64, open: f64, size: f64) {
     if size < 0.05 {
@@ -133,20 +195,23 @@ fn glove(fx: &mut Fx, at: P3, a: f64, open: f64, size: f64) {
     fx.tool(t);
 }
 
-/// Its long arm from its ball to its glove at `to`.
+/// Its long arm from its ball to the fist that holds something at `to`: a sleeve, and the glove at the end of it.
 fn arm(fx: &mut Fx, s: &Scene, who: usize, side: f64, to: P3, k: f64) {
-    let Some(((x, y, h), r)) = s.ball(who).filter(|_| k > 0.15) else {
-        return;
-    };
+    let Some(((x, y, h), r)) = s.ball(who) else { return };
     let from = (x + side * 0.8 * r, y + 6.0, h - 4.0);
-    let pts: Vec<(P3, f64)> = (0..=8)
-        .map(|i| {
-            let u = f64::from(i) / 8.0;
-            let (x, y, h) = between(from, to, u);
-            ((x, y, h + 26.0 * bump(u)), 7.5 * k)
-        })
-        .collect();
-    fx.pipe(&pts, FELT, 0.3);
+    // (a long one bends more)
+    let bend = (0.16 * dmath::hypot(to.0 - from.0, to.2 - from.2 - to.1 + from.1)).min(34.0);
+    let on = |u: f64| {
+        let (x, y, h) = between(from, to, u);
+        (x, y, h + bend * bump(u))
+    };
+    // (the fist comes out of the sleeve the way that goes)
+    let way = points(on(0.75), to);
+    if k > 0.15 {
+        let pts: Vec<(P3, f64)> = (0..=8).map(|i| (on(0.94 * f64::from(i) / 8.0), 10.0 * k)).collect();
+        fx.pipe(&pts, SLEEVE, 0.0);
+    }
+    glove(fx, behind(to, -0.8 * (from.1 - to.1).max(5.0)), way, 0.0, k);
 }
 
 /// Where its glove is, beside its ball toward `side`.
@@ -240,7 +305,7 @@ const HOPS_ON: f64 = 0.34;
 
 /// The two squares at beat `b`: the lifted one, and the other one. They go round each other like two cups in a shell game,
 /// the high one behind.
-fn lids(s: &Scene, t: &Told, b: f64) -> Option<(Plate, Plate)> {
+fn lids(s: &Scene, t: &Told, b: f64, side: f64) -> Option<(Plate, Plate)> {
     let (&a, &z) = (t.sq.first()?, t.sq.get(1)?);
     let (pa, pz) = (s.at(a), s.at(z));
     let mid = along(pa, pz, 0.5);
@@ -261,10 +326,9 @@ fn lids(s: &Scene, t: &Told, b: f64) -> Option<(Plate, Plate)> {
     let on = to(pa, u);
     let most = (headroom(s, up(on, 0.0)) - 100.0).clamp(40.0, 92.0);
     let high = most * rise * (1.0 - ei(seg(b, -0.26, 0.0))) + 15.0 * hop(b, 0.0, HOPS_ON);
-    let rocks = 0.17 * there(b, LOOSE - 0.35, -0.05, 0.3) * wave(1.6 * b);
     let lid = Plate::of(s, &[a])
         .to((on.0, on.1, high))
-        .tipped(0.0, rocks)
+        .tipped(0.0, leans_up(b, side))
         .glowing(GOLD, 0.55 * there(b, LOOSE, 0.12, 0.2));
     let on = to(pz, u);
     let low = 30.0 * hop(b, OVER, 0.0) + 11.0 * hop(b, 0.0, 0.8 * HOPS_ON);
@@ -272,6 +336,11 @@ fn lids(s: &Scene, t: &Told, b: f64) -> Option<(Plate, Plate)> {
         .to((on.0, on.1, low))
         .tipped(0.0, 0.24 * hop(b, OVER, 0.0) * leans(angle(pa, pz)));
     Some((lid, other))
+}
+
+/// How far the right side of the lifted square is up: it hangs on the plunger, which sticks toward `-side`, and swings.
+fn leans_up(b: f64, side: f64) -> f64 {
+    there(b, LOOSE - 0.35, -0.05, 0.3) * (0.08 * wave(1.6 * b) - 0.17 * side)
 }
 
 fn on_the_lid(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
@@ -289,15 +358,26 @@ fn on_the_lid(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ..Body::SAME
         };
     };
-    let Some((lid, other)) = lids(s, t, b) else {
+    let side = t.sq.first().map_or(1.0, |&a| leans(angle(s.at(p.at), s.at(a))));
+    let Some((lid, other)) = lids(s, t, b, side) else {
         return Body::SAME;
     };
+    // (the cup needs a corner of the square)
+    let aside = if place == 0 {
+        there(b, SMACK - 0.06, 0.75, 0.2)
+    } else {
+        0.0
+    };
+    let aside = (15.0 * side * aside, -8.0 * aside);
     let from = if place == 0 { LOOSE - 0.35 } else { OVER };
     let (plate, on) = if place == 0 { (lid, t.sq[0]) } else { (other, t.sq[1]) };
     if !(from..HOPS_ON).contains(&b) {
         // (one more little hop, and it stands)
         let k = if b > 0.0 { hop(b, HOPS_ON, HOPS_ON + 0.4) } else { 0.0 };
-        return Body::up(16.0 * k);
+        return Body {
+            by: (aside.0, aside.1, 16.0 * k),
+            ..Body::SAME
+        };
     }
     let much = if place == 0 { 1.0 } else { 0.5 };
     let rides = plate.rides(s, who, s.at(on));
@@ -305,8 +385,8 @@ fn on_the_lid(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let air = much * hop(b, 0.04, HOPS_ON + 0.1);
     Body {
         by: (
-            rides.by.0,
-            rides.by.1,
+            rides.by.0 + aside.0,
+            rides.by.1 + aside.1,
             rides.by.2 + 34.0 * air + much * 26.0 * hop(b, -0.34, 0.0),
         ),
         roll: rides.roll + 15.0 * much * wave(1.3 * b + 0.2) * there(b, from, 0.0, 0.2),
@@ -320,9 +400,11 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (Some(&a), Some(&z), Some(&foe)) = (t.sq.first(), t.sq.get(1), t.who.first()) else {
         return;
     };
-    let Some((lid, other)) = lids(s, t, b) else { return };
     let (pa, pz, me) = (s.at(a), s.at(z), s.at(p.at));
     let (side, seed) = (leans(angle(me, pa)), u64::from(p.sn));
+    let Some((lid, other)) = lids(s, t, b, side) else {
+        return;
+    };
     // the two squares
     if ((LOOSE - 0.35)..HOPS_ON).contains(&b) {
         let mut holes = vec![a];
@@ -342,12 +424,11 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
         lid.clone().ring(s, foe, pa).draw(fx);
     }
-    // the plunger sticks on the corner that is nearest to it
-    let spot = lid.at((pa.0 - side * 29.0, pa.1 + 37.0, 0.0));
-    let tilt = -side * 0.42;
+    // the plunger sticks on the corner that is nearest to it: its rim lies on the boards, its stick leans to the hand
+    let spot = lid.at((pa.0 - side * 20.0, pa.1 + 27.0, 0.0));
+    let (lies, lean) = (-0.71 * leans_up(b, side), -side * 0.44);
     let hand = its_hand(s, p.who, side);
-    let (size, long) = (0.86, 74.0);
-    let grip = |page: Place| page.point((0.0, size * (62.0 + 0.72 * long)));
+    let look = (0.70, 104.0);
     // (not before its turn: it may still be under one of its hats)
     let k = spring(seg(b, -3.0, -2.7));
     if b < SMACK {
@@ -357,11 +438,11 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let at = between(back, spot, u);
         let page = Place::facing(
             (at.0, at.1, at.2 + 58.0 * bump(u)),
-            lerp(-side * (0.3 + 0.7 * wind), tilt, u),
+            lerp(-side * (0.3 + 0.7 * wind), 0.0, u),
         );
-        arm(fx, s, p.who, side, grip(page), k);
-        plunger(fx, page, 0.0, size * k, -0.25 * hop(b, -2.5, SMACK), long);
-        glove(fx, grip(page), -side * 1.2, 0.0, k);
+        let long = -0.25 * hop(b, -2.5, SMACK);
+        let grip = floor_plunger(fx, page, lean * u, (look.0 * k, look.1), long, true);
+        arm(fx, s, p.who, side, grip, k);
     } else {
         let lets_go = seg(b, 0.42, 0.95);
         let sticks = spring(seg(b, SMACK, SMACK + 0.4));
@@ -370,12 +451,19 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let away = between(spot, moved(hand, (side * 10.0, 0.0, 16.0)), eo(lets_go));
         let page = Place::facing(
             (away.0, away.1, away.2 + 44.0 * bump(lets_go)),
-            tilt - side * 0.5 * lets_go,
+            lies - side * 0.8 * lets_go,
         );
         let gone = 1.0 - ei(seg(b, 0.95, 1.35));
-        arm(fx, s, p.who, side, grip(page), gone);
-        plunger(fx, page, 0.0, size * gone, flat * (1.0 - lets_go), long);
-        glove(fx, grip(page), -side * 1.2, 0.0, gone);
+        let lean = (lean - lies) * (1.0 - lets_go);
+        let grip = floor_plunger(
+            fx,
+            page,
+            lean,
+            (look.0 * gone, look.1),
+            flat * (1.0 - lets_go),
+            lets_go > 0.0,
+        );
+        arm(fx, s, p.who, side, grip, gone);
         if let Some(u) = after(b, SMACK, 0.5) {
             fx.shock((spot.0, spot.1), 96.0, u, RUBBER);
             fx.star(
@@ -416,6 +504,8 @@ fn swaps_the_floor(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 
 /// When somebody pays.
 const PAYS: [f64; 3] = [-3.0, -2.0, -1.0];
+/// How far the hat is turned over when it pours.
+const POURS: f64 = 1.95;
 
 /// Where the hat lands: beside each one who pays, and on which side of it.
 fn landings(s: &Scene, t: &Told) -> Vec<((f64, f64), f64)> {
@@ -476,40 +566,56 @@ fn pays(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     all
 }
 
-/// The heap of gold round somebody at `q`, `k` high.
-fn heap(fx: &mut Fx, q: (f64, f64), k: f64, seed: u32) {
+/// The heap of gold round somebody at `q`, `k` high at beat `b`: one coin beside the other, the lower ones nearer.
+fn heap(fx: &mut Fx, q: (f64, f64), k: f64, seed: u32, b: f64) {
     if k < 0.03 {
         return;
     }
-    let line = |k: f64, w: f64, h: f64| -> Vec<(f64, f64)> {
-        let bumps = |i: i32| 1.0 + 0.10 * dice(seed, 40 + i as u64);
-        (0..=12)
-            .map(|i| {
-                let a = f64::from(i) * PI / 12.0;
-                (
-                    w * dmath::cos(a) * bumps(i),
-                    h * k * dmath::sin(a) * bumps(i + 20) - 4.0,
-                )
-            })
-            .collect()
-    };
-    // behind it and before it
-    let mut t = Tool::new(Place::facing((q.0, q.1 - 24.0, 0.0), 0.0));
-    t.slab(&line(k, 84.0, 74.0), DARK_GOLD);
-    fx.tool(t);
-    let mut t = Tool::new(Place::facing((q.0, q.1 + 46.0, 0.0), 0.0));
-    t.slab(&line(k, 94.0, 62.0), GOLD);
-    for i in 0..13u64 {
-        let u = f64::from(i as u32) / 6.0 - 1.0;
-        let y = (0.18 + 0.66 * dice(seed, 70 + i)) * 62.0 * (1.0 - 0.8 * u * u);
-        t.oval(
-            (82.0 * u, y * k),
-            13.0,
-            9.5 * (0.4 + 0.6 * k),
-            if i % 3 == 0 { DARK_GOLD } else { mix(GOLD, WHITE, 0.45) },
+    // how many lie beside each other, how far out, and how high
+    let behind = [(3, 26.0, 62.0), (4, 50.0, 42.0), (5, 70.0, 22.0)];
+    let before = [(3, 24.0, 50.0), (4, 46.0, 36.0), (5, 66.0, 21.0), (6, 84.0, 5.0)];
+    for (rows, y, at) in [(&behind[..], -24.0, 40), (&before[..], 46.0, 90)] {
+        let mut t = Tool::new(Place::facing((q.0, q.1 + y, 0.0), 0.0));
+        // (what lies under them)
+        let top = rows[0].2;
+        let wide = rows[rows.len() - 1].1;
+        t.slab(
+            &[
+                (-wide, -6.0),
+                (-0.72 * wide, 0.62 * top * k),
+                (-0.3 * wide, top * k),
+                (0.3 * wide, top * k),
+                (0.72 * wide, 0.62 * top * k),
+                (wide, -6.0),
+            ],
+            DARK_GOLD,
         );
+        let mut n = at;
+        for &(many, wide, high) in rows {
+            for i in 0..many {
+                n += 1;
+                let r = |j: u64| dice(seed, 7 * n + j);
+                let u = 2.0 * f64::from(i) / f64::from(many - 1) - 1.0;
+                let c = (u * wide + 7.0 * (r(0) - 0.5), k * (high + 7.0 * (r(1) - 0.5)));
+                // (some lie flat, some lean and show their face)
+                let (rx, ry) = (15.5 - 2.5 * r(3), 8.0 + 6.5 * r(2));
+                t.oval((c.0, c.1 - 1.2), rx + 2.8, ry + 2.8, COIN_EDGE).flat();
+                t.oval(c, rx, ry, GOLD).flat();
+                t.oval(c, 0.62 * rx, 0.60 * ry, COIN_FACE).flat();
+            }
+        }
+        // and it glitters
+        for i in 0..2u64 {
+            let c = (
+                wide * (1.1 * dice(seed, at + i) - 0.55),
+                top * k * (0.3 + 0.5 * dice(seed, at + i + 5)),
+            );
+            let far = 11.0 * wave(0.8 * b + 0.37 * (i + at) as f64).max(0.0);
+            t.rod((c.0 - far, c.1), (c.0 + far, c.1), 1.6, WHITE).flat();
+            t.rod((c.0, c.1 - far), (c.0, c.1 + far), 1.6, WHITE).flat();
+        }
+        fx.tool(t);
     }
-    fx.tool(t);
 }
 
 fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -532,11 +638,12 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     };
     // over the last one, as high as there is room
     let room = headroom(s, up((on.0, on.1), 0.0)) - 70.0;
-    // (in the back row it tips from the side)
-    let aside = at[n.max(1) - 1].1 * 58.0 * (1.0 - seg(room, 100.0, 150.0));
-    let over = (on.0 + aside, on.1 + 10.0, room.clamp(104.0, 172.0));
+    // (from the side where it stood: so one sees it pour, and the one under it)
+    let side = at[n - 1].1;
+    let over = (on.0 + 76.0 * side, on.1 + 10.0, room.clamp(100.0, 156.0));
     let fat = fat(b, n);
-    let full = (0.34 * PAYS.iter().take(n).filter(|&&t| b > t + 0.2).count() as f64).min(1.0);
+    let full =
+        (0.34 * PAYS.iter().take(n).filter(|&&t| b > t + 0.2).count() as f64).min(1.0) * (1.0 - seg(b, 0.1, 0.45));
     // where the hat is now, and how far it is turned over (0: open side up)
     let next = PAYS.iter().take(n).position(|&t| b < t);
     let (mut place, mut roll, mut press) = match next {
@@ -553,9 +660,13 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
         None => {
             let up_there = PAYS[n - 1] + 0.48;
-            let place = Throw::new(stands(n - 1), over, 30.0).at(eased(seg(b, up_there, -0.24)));
-            let roll = at[n - 1].1 * (0.3 * hop(b, -0.42, -0.1) - PI * eased(seg(b, -0.17, 0.07)));
-            (place, roll, 0.26 * hop(b, up_there - 0.14, up_there + 0.04))
+            let u = seg(b, up_there, -0.24);
+            let place = Throw::new(stands(n - 1), over, 30.0).at(eased(u));
+            let press = 0.26 * hop(b, up_there - 0.14, up_there + 0.04);
+            // it pours, and shakes the last ones out
+            let shakes = 0.16 * wave(4.0 * b) * there(b, 0.02, 0.5, 0.08);
+            let roll = side * (0.3 * hop(b, -0.42, -0.1) - POURS * eased(seg(b, -0.17, 0.07)) + shakes);
+            (place, roll, press)
         }
     };
     if let Some(landed) = PAYS.iter().take(n).find_map(|&t| after(b, t, 0.3)) {
@@ -565,13 +676,13 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // empty again, and home on its own head
         let u = eased(seg(b, 0.55, 1.15));
         place = Throw::new(over, head(s), 60.0).in_view(s, 60.0).at(u);
-        roll = PI;
+        roll = -side * lerp(POURS, PI, eased(seg(b, 0.55, 0.85)));
     }
     let empties = eo(seg(b, 0.0, 0.5));
     let fat = lerp(fat, 1.0, empties);
     let small = lerp(1.0, 0.72, seg(b, 0.6, 1.1)).min(lerp(0.72, 1.0, seg(b, -3.65, -3.2)));
     let there = spring(seg(b, -4.0, -3.7)) * (1.0 - ei(seg(b, 1.7, 2.0)));
-    let turned = roll.abs() > 0.5 * PI;
+    let turned = roll.abs() > if b > -1.0 { 0.5 * (POURS + PI) } else { 0.5 * PI };
     let page = Place::facing(place, if turned { roll - PI * roll.signum() } else { roll });
     // (it stands on its crown when it is pressed)
     let page = pressed(page, 1.0 + 0.5 * press, 1.0 - press);
@@ -603,12 +714,13 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
     }
     // and out of it
-    heap(fx, on, eo(seg(b, 0.02, 0.34)) * (1.0 - ei(seg(b, 1.05, 1.75))), p.sn);
+    let mouth = page.point((0.0, 20.0));
+    heap(fx, on, eo(seg(b, 0.02, 0.34)) * (1.0 - ei(seg(b, 1.05, 1.75))), p.sn, b);
     for i in 0..24u32 {
         let k = |n: u32| dice(p.sn, u64::from(31 * i + n));
         let start = -0.05 + 0.018 * f64::from(i);
         if let Some(u) = after(b, start, 0.30) {
-            let from = moved(over, (56.0 * (k(1) - 0.5), 12.0, -6.0));
+            let from = moved(mouth, (18.0 * (k(1) - 0.5), 6.0, 60.0 * (k(8) - 0.5)));
             let to = (on.0 + 170.0 * (k(2) - 0.5), on.1 + 30.0 + 40.0 * k(3), 30.0 * k(4));
             coin(fx, Throw::new(from, to, 12.0 + 40.0 * k(5)).at(u), 16.0, 2.0 * u + k(6));
         }

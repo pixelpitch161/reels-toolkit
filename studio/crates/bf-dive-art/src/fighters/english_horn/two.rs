@@ -4,14 +4,15 @@
 
 use super::*;
 
-const TEA: V3 = [176.0, 92.0, 30.0];
-const TEA_LIGHT: V3 = [226.0, 146.0, 66.0];
+const TEA: V3 = [190.0, 96.0, 26.0];
+const TEA_LIGHT: V3 = [244.0, 170.0, 84.0];
 const CHINA: V3 = [252.0, 250.0, 246.0];
 const CHINA_SHADE: V3 = [204.0, 212.0, 232.0];
 const NAVY: V3 = [34.0, 56.0, 140.0];
 const FLAG_RED: V3 = [212.0, 36.0, 52.0];
 const HORN: V3 = [255.0, 200.0, 62.0];
 const HORN_SHADE: V3 = [212.0, 142.0, 34.0];
+const SILVER: V3 = [226.0, 232.0, 246.0];
 
 /// When each of them comes out of the water: the cup, the horn.
 const RISES: [f64; 2] = [-2.0, -1.0];
@@ -60,9 +61,10 @@ impl Pose {
     }
 }
 
-/// The one who is very English: a small ball in a giant teacup.
-fn cup(fx: &mut Fx, s: &Scene, who: usize, n: Pose, b: f64) {
-    let mut t = n.page(s, 10.0);
+/// The one who is very English: a small ball in a giant teacup. As it `pours` it leans over the real one, before it.
+fn cup(fx: &mut Fx, s: &Scene, who: usize, n: Pose, pours: f64, b: f64) {
+    let by = -56.0 * (3.0 * pours).min(1.0);
+    let mut t = n.page(s, by + 10.0);
     let handle = [(38.0, 52.0), (57.0, 57.0), (69.0, 45.0), (62.0, 28.0), (36.0, 22.0)].map(|(x, y)| (-n.side * x, y));
     t.taper(&handle, 9.0, 7.0, CHINA_SHADE);
     t.oval((0.0, 4.0), 62.0, 11.0, CHINA);
@@ -78,7 +80,7 @@ fn cup(fx: &mut Fx, s: &Scene, who: usize, n: Pose, b: f64) {
         contact: false,
         ..Ball::new(who, mid)
     });
-    let mut t = n.page(s, -10.0);
+    let mut t = n.page(s, by - 10.0);
     // the cup, in upright strips
     let low = |x: f64| 8.0 + 44.0 * (x.abs() / 46.0).powi(3);
     let rim = |x: f64| 64.0 - 10.0 * (1.0 - (x / 46.0) * (x / 46.0)).max(0.0).sqrt();
@@ -175,12 +177,12 @@ fn golden(fx: &mut Fx, s: &Scene, n: Pose, swell: f64) {
     );
     t.taper(&[(-50.0, 94.0), (-62.0, 95.0)].map(on), 6.0, 13.0, HORN);
     // the bell
-    let wide = 1.0 + 0.3 * swell;
+    let wide = 1.12 + 0.3 * swell;
     let line = [
-        (-6.0, 15.0),
-        (22.0, 11.0),
-        (42.0, 22.0),
-        (54.0, 39.0),
+        (-6.0, 13.0),
+        (22.0, 10.0),
+        (42.0, 21.0),
+        (54.0, 38.0),
         (62.0, 52.0),
         BELL,
     ];
@@ -198,31 +200,42 @@ fn golden(fx: &mut Fx, s: &Scene, n: Pose, swell: f64) {
         )
         .flat();
     }
-    // its curls
+    // its pipe goes round twice, and one sees through the middle
     const C: (f64, f64) = (-8.0, 50.0);
-    t.taper(&round(C, 14.0), 8.5, 8.5, HORN_SHADE);
-    t.taper(&round(C, 35.0), 14.0, 14.0, HORN);
     let arc = |r: f64, a: f64, z: f64| -> Vec<(f64, f64)> {
         (0..=8)
             .map(|i| on(polar(C, lerp(a, z, f64::from(i) / 8.0), r)))
             .collect()
     };
-    t.taper(&arc(31.5, 3.3, 6.1), 4.5, 4.5, HORN_SHADE).flat();
-    t.taper(&arc(37.0, 1.3, 3.0), 3.4, 3.4, [255.0, 244.0, 190.0]).flat();
-    t.taper(&arc(15.0, 1.3, 3.0), 2.4, 2.4, [255.0, 236.0, 160.0]).flat();
-    // (one more curl on top of the others)
-    t.taper(&arc(24.5, -0.5, 2.6), 7.5, 7.5, HORN);
-    // the dark mouth of its bell
-    for (k, col) in [(1.0, HORN), (0.86, [96.0, 44.0, 20.0]), (0.55, [52.0, 20.0, 16.0])] {
+    t.taper(&round(C, 20.0), 4.6, 4.6, HORN_SHADE);
+    t.taper(&round(C, 37.0), 8.6, 8.6, HORN);
+    t.taper(&arc(35.0, 3.3, 6.1), 3.4, 3.4, HORN_SHADE).flat();
+    t.taper(&arc(38.5, 1.3, 3.0), 2.6, 2.6, [255.0, 244.0, 190.0]).flat();
+    // three valves with their levers
+    for k in [-1.0, 0.0, 1.0] {
+        let (p, q) = (on((C.0 + 9.0 * k, C.1 - 15.0)), on((C.0 + 9.0 * k - 5.0, C.1 + 8.0)));
+        t.rod(p, q, 2.6, SILVER);
+        t.dot(p, 5.4, HORN).dot(q, 4.0, SILVER);
+    }
+    // its bell is gold inside too, and dark at its bottom
+    for (k, col) in [
+        (1.0, HORN),
+        (0.88, [232.0, 160.0, 44.0]),
+        (0.64, [160.0, 92.0, 30.0]),
+        (0.38, [62.0, 26.0, 18.0]),
+    ] {
         let mouth: Vec<(f64, f64)> = (0..14)
             .map(|i| dmath::TAU * f64::from(i) / 14.0)
             .map(|a| {
-                let (long, thin) = (k * across[5] * dmath::cos(a), k * 13.0 * dmath::sin(a));
+                let (long, thin) = (k * across[5] * dmath::cos(a), k * 15.0 * dmath::sin(a));
                 let p = polar(BELL, slant[5], long);
                 on(polar(p, slant[5] - 1.571, thin + 3.0))
             })
             .collect();
         t.slab(&mouth, col);
+        if k < 1.0 {
+            t.flat();
+        }
     }
     fx.tool(t);
 }
@@ -235,7 +248,7 @@ fn stands(s: &Scene, me: usize, which: usize, foe: Option<usize>, b: f64) -> (Po
     let since = b - HITS[which];
     let back = seg(b, HITS[which] - 0.55, HITS[which] - 0.2) * (1.0 - seg(since, -0.2, 0.0));
     let forth = seg(since, -0.2, 0.0) * (1.0 - eo(seg(since, 0.15, 0.8)));
-    let most = if which == 0 { (0.22, 0.5) } else { (0.24, 0.2) };
+    let most = if which == 0 { (0.26, 0.86) } else { (0.24, 0.2) };
     let rise = seg(b, RISES[which] - 0.12, RISES[which] + 0.4);
     let pose = Pose {
         at,
@@ -247,8 +260,9 @@ fn stands(s: &Scene, me: usize, which: usize, foe: Option<usize>, b: f64) -> (Po
     (pose, forth)
 }
 
-/// How wide the water round a stand-in is.
+/// How wide the water round a stand-in is, and how much of it is left when that one has come out of it and stands on it.
 const ROUND: f64 = 60.0;
+const LEFT: f64 = 0.70;
 
 /// One of them with its water, `wet` (0 to 1) of it.
 fn stand_in(fx: &mut Fx, s: &Scene, me: usize, which: usize, n: Pose, (wet, swell): (f64, f64), b: f64) {
@@ -256,14 +270,73 @@ fn stand_in(fx: &mut Fx, s: &Scene, me: usize, which: usize, n: Pose, (wet, swel
     water(fx, s, n.at, r, b, seed);
     if n.deep < 0.95 * r {
         if which == 0 {
-            cup(fx, s, me, n, b);
+            cup(fx, s, me, n, swell, b);
         } else {
             golden(fx, s, n, swell);
         }
     }
-    let out = 1.0 - seg(n.deep, 4.0, 70.0);
-    let wide = if which == 0 { 58.0 } else { 40.0 };
-    before_by(fx, s, n.at, r, (66.0, wide * out, 9.0 * out), (b, seed), 16.0);
+    // (nothing of it is under the water any more: then it stands on it)
+    if n.deep > 3.0 {
+        let out = 1.0 - seg(n.deep, 4.0, 70.0);
+        let wide = if which == 0 { 58.0 } else { 40.0 };
+        before_by(fx, s, n.at, r, (66.0, wide * out, 9.0 * out), (b, seed), 16.0);
+    }
+}
+
+/// The tea on its way, from `tail` to `head` of it: a long lump of it that is thick in front, a light on its upper side, and drops
+/// that fly along. `much` is how much of it there is.
+fn tea(fx: &mut Fx, flies: &Throw, (tail, head): (f64, f64), much: f64) {
+    if head <= 0.0 || tail >= 1.0 {
+        return;
+    }
+    const N: u32 = 13;
+    let line = |k: f64, over: f64| -> Vec<(P3, f64)> {
+        (0..=N)
+            .map(|i| {
+                let u = f64::from(i) / f64::from(N);
+                // (it is never even: it comes in lumps)
+                let r = much * lerp(6.0, 17.0, u) * (0.66 + 0.68 * dice(41, i.into()));
+                let r = r * (1.0 - seg(u, 0.9, 1.0) * 0.4);
+                (moved(flies.at(lerp(tail, head, u)), (0.0, 0.0, over * r)), k * r)
+            })
+            .collect()
+    };
+    fx.pipe(&line(1.0, 0.0), TEA, 0.0);
+    // (the light on it lies in short pieces, as on something wet)
+    let light = line(0.26, 0.42);
+    for (i, z) in [(1, 3), (5, 8), (10, 12)] {
+        fx.pipe(&light[i..=z], TEA_LIGHT, 0.0);
+    }
+    for i in 0..10_u32 {
+        let (d, e, r) = (dice(42, i.into()), dice(43, i.into()), 4.0 + 5.0 * dice(44, i.into()));
+        let v = lerp(tail, head, d);
+        let off = much * (18.0 + 20.0 * e) * if i % 2 == 0 { 1.0 } else { -0.8 };
+        let at = moved(flies.at(v), (0.0, 0.0, off * bump(0.15 + 0.7 * v)));
+        drop(fx, at, much * r, TEA, TEA_LIGHT);
+    }
+}
+
+/// A drop of something, with a light on it.
+fn drop(fx: &mut Fx, at: P3, r: f64, col: V3, light: V3) {
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    t.dot((0.0, 0.0), r, col)
+        .dot((-0.3 * r, 0.35 * r), 0.36 * r, light)
+        .flat();
+    fx.tool(t);
+}
+
+/// Drops that fly every way from where it hit.
+fn drops(fx: &mut Fx, from: P3, since: f64, col: V3, light: V3, seed: u32) {
+    let Some(u) = after(since, 0.0, 1.1) else { return };
+    for i in 0..14_u32 {
+        let (d, e) = (dice(seed, i.into()), dice(seed + 1, i.into()));
+        let way = polar((0.0, 0.0), dmath::TAU * (f64::from(i) + d) / 14.0, 40.0 + 90.0 * e);
+        let h = from.2 + (70.0 + 150.0 * d) * u - 300.0 * u * u;
+        if h > 2.0 {
+            let at = (from.0 + way.0 * eo(u), from.1 + way.1 * eo(u), h);
+            drop(fx, at, lerp(9.0, 4.0, u) * (0.6 + 0.6 * e), col, light);
+        }
+    }
 }
 
 /// They come out of the water, one after the other, and hit the nearest enemy.
@@ -275,50 +348,54 @@ pub fn rise(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if b < 0.0 {
         for which in 0..2 {
             let (n, swell) = stands(s, p.who, which, foe(which), b);
-            let wet = eo(seg(b, RISES[which] - 1.0, RISES[which] - 0.3));
+            let dries = lerp(1.0, LEFT, seg(b, RISES[which] + 0.35, RISES[which] + 0.95));
+            let wet = dries * eo(seg(b, RISES[which] - 1.0, RISES[which] - 0.3));
             stand_in(fx, s, p.who, which, n, (wet, swell), b);
         }
     }
     for which in 0..2 {
         let at = beside(s, p.who, which);
-        for (b0, high) in [(RISES[which], 74.0), (0.0, 52.0)] {
-            if let Some(u) = after(b, b0 - 0.05, 0.8) {
-                crown(fx, at, 52.0, high, u, SHEEN, 33 + which as u32);
-            }
+        if let Some(u) = after(b, RISES[which] - 0.05, 0.8) {
+            crown(fx, at, 52.0, 74.0, u, SHEEN, 33 + which as u32);
         }
     }
     // the tea, in a high bow
     if let (Some(t), Some(foe)) = (p.told("tea"), foe(0)) {
-        let (n, _) = stands(s, p.who, 0, Some(foe), -0.1);
+        let (n, _) = stands(s, p.who, 0, Some(foe), HITS[0]);
         let hit = s.side(foe, n.at).0;
-        let flies = Throw::new(n.point((n.side * 44.0, 66.0)), hit, 60.0).in_view(s, 12.0);
-        let (head, tail) = (seg(b, t.b - 0.45, t.b), seg(b, t.b - 0.12, t.b + 0.3));
-        if head > 0.0 && tail < 1.0 {
-            const N: usize = 9;
-            for (w, col) in [(1.0, TEA), (0.45, TEA_LIGHT)] {
-                let pts: Vec<(P3, f64)> = (0..=N)
-                    .map(|i| i as f64 / N as f64)
-                    .map(|u| {
-                        let v = lerp(tail, head, u);
-                        let (x, y, h) = flies.at(v);
-                        (
-                            (x, y, h + 3.0 * wave(2.0 * v - b)),
-                            w * 13.0 * bump(lerp(0.12, 0.86, u)),
-                        )
-                    })
-                    .collect();
-                fx.pipe(&pts, col, 0.0);
-            }
+        let lip = n.point((n.side * 22.0, 62.0));
+        // (a short way takes a small bow and less tea)
+        let far = dist((lip.0, lip.1), (hit.0, hit.1));
+        let flies = Throw::new(lip, hit, (0.4 * far).clamp(14.0, 66.0)).in_view(s, 12.0);
+        let since = b - t.b;
+        let much = (far / 170.0).clamp(0.55, 1.0);
+        tea(fx, &flies, (seg(since, 0.04, 0.45), seg(since, -0.2, 0.0)), much);
+        fx.blow(hit, Some(angle(n.at, s.foot(foe))), TEA_LIGHT, 0.9, since * s.beat, 34);
+        let foot = s.foot(foe);
+        if let Some(u) = after(since, 0.0, 0.7) {
+            crown(fx, foot, 44.0, 62.0, u, TEA, 35);
         }
-        let age = (b - t.b) * s.beat;
-        fx.blow(hit, Some(angle(n.at, s.foot(foe))), TEA_LIGHT, 0.9, age, 34);
-        fx.splash(hit, age, 0.9, 16, 330.0, TEA, 35);
-        for i in 0..4_u32 {
-            if let Some(u) = after(b, t.b + 0.1 * f64::from(i), 1.1) {
+        drops(fx, hit, since, TEA, TEA_LIGHT, 36);
+        // a puddle under it, and steam: it was hot
+        let wide = 62.0 * eo(seg(since, 0.0, 0.3));
+        let a = 0.9 * there(since, 0.0, 2.0, 0.5);
+        if a > 0.0 && wide > 3.0 {
+            let edge = shore(foot, wide, b, 39);
+            let round = |k: f64| -> Vec<(f64, f64)> {
+                (0..=24)
+                    .map(|i| along(foot, edge(dmath::TAU * f64::from(i) / 24.0), k))
+                    .collect()
+            };
+            let mut pen = fx.floor();
+            pen.poly(&round(1.06), TEA_LIGHT, a);
+            pen.poly(&round(1.0), TEA, a);
+        }
+        for i in 0..5_u32 {
+            if let Some(u) = after(since, 0.12 * f64::from(i), 1.2) {
                 let (x, y, h) = s.top(foe);
                 let x = x + 30.0 * (dice(36, i.into()) - 0.5) * 2.0;
                 fx.puff(
-                    (x, y, h - 20.0 + 60.0 * u),
+                    (x + 7.0 * wave(u + 0.3 * f64::from(i)), y, h - 20.0 + 70.0 * u),
                     17.0,
                     [250.0, 246.0, 250.0],
                     0.1 + 0.9 * u,
@@ -334,9 +411,9 @@ pub fn rise(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let hit = s.side(foe, n.at).0;
         let h = std::f64::consts::FRAC_1_SQRT_2;
         let ang = dmath::atan2(h * (hit.2 - from.2) - h * (hit.1 - from.1), hit.0 - from.0);
-        for i in 0..5 {
+        for i in 0..3 {
             let i = f64::from(i);
-            let Some(u) = after(b, t.b - 0.32 + 0.11 * i, 0.42) else {
+            let Some(u) = after(b, t.b - 0.32 + 0.17 * i, 0.42) else {
                 continue;
             };
             let (near, k) = set_back(s, between(from, hit, u), -40.0);
@@ -372,7 +449,8 @@ pub fn stand_by(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let Some(t) = caught else {
             let sinks = ei(seg(b, it.goes, it.goes + 0.6));
             n.deep += 120.0 * sinks;
-            let wet = 1.0 - ei(seg(b, it.goes + 0.5, it.goes + 1.0));
+            let wet =
+                lerp(LEFT, 1.0, seg(b, it.goes - 0.4, it.goes)) * (1.0 - ei(seg(b, it.goes + 0.5, it.goes + 1.0)));
             stand_in(fx, s, it.by, which, n, (wet, swell), b);
             continue;
         };
@@ -385,7 +463,7 @@ pub fn stand_by(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         n.at = (lerp(home.0, to.0, u), lerp(home.1, to.1, u));
         n.side = if s.foot(by).0 < n.at.0 { -1.0 } else { 1.0 };
         if b < t.b {
-            stand_in(fx, s, it.by, which, n, (1.0, swell), b);
+            stand_in(fx, s, it.by, which, n, (LEFT, swell), b);
             continue;
         }
         let (age, since) = ((b - t.b) * s.beat, b - t.b);

@@ -379,12 +379,12 @@ fn clacks(i: usize) -> f64 {
     0.25 * i as f64
 }
 
-/// What square there is in the floor, light all over, on its way.
+/// What square there is in the floor, on its way: a thick piece of the stage, so its boards stay as they are.
 fn tile(s: &Scene, q: Sq) -> Plate {
     Plate::of(s, &[q])
-        .thick(16.0)
-        .painted(SUN, 0.35)
-        .glowing([255.0, 190.0, 90.0], 0.55)
+        .thick(22.0)
+        .painted(SUN, 0.08)
+        .glowing([255.0, 190.0, 90.0], 0.16)
 }
 
 fn oompah(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -875,10 +875,50 @@ fn ate_too_fast(fx: &mut Fx, s: &Scene, p: &Played, t: &Told, b: f64) {
         0.72 * k * (1.0 + 0.4 * jerk),
     );
     for (i, l) in LITTLE.into_iter().enumerate() {
-        if let Some(u) = after(b, l, 0.9) {
-            let at = moved(mouth, (0.0, 0.0, 10.0 + 30.0 * eo(u)));
-            fx.puff(at, 17.0 + 6.0 * i as f64, WHITE, u, u64::from(p.sn) + i as u64);
+        if let Some(u) = after(b, l, 1.2) {
+            bubbles(fx, s, mouth, u, (3 + i as u32, 0.8), p.sn + 7 * i as u32);
         }
+    }
+}
+
+/// `n` bubbles that a hiccup blows out of its bell at `mouth`, `size` big, `u` (0 to 1) through their life: they shoot out to
+/// all sides, slow down, wobble up and burst.
+fn bubbles(fx: &mut Fx, s: &Scene, mouth: P3, u: f64, (n, size): (u32, f64), seed: u32) {
+    // (as high as there is room under the move's name)
+    let room = (headroom(s, up((mouth.0, mouth.1), 0.0)) - mouth.2 - 16.0).clamp(16.0, 150.0);
+    for i in 0..n {
+        let d = |k: u64| dice(seed, 700 + 10 * u64::from(i) + k);
+        let life = 0.62 + 0.38 * d(0);
+        let k = u / life;
+        if !(0.0..1.0).contains(&k) {
+            continue;
+        }
+        let side = (f64::from(i) + 0.5) / f64::from(n) * 2.0 - 1.0;
+        let x = size * (76.0 * side + 14.0 * (d(1) - 0.5)) * eo(k) + 5.0 * wave(1.5 * k + d(2));
+        // (every other one goes high)
+        let high = room.min(130.0 * size) * (0.62 * f64::from(i % 2) + 0.38 * d(3));
+        let at = moved(mouth, (x, -30.0, high * (0.7 * eo(k) + 0.3 * k) - 30.0));
+        let r = size * (9.0 + 9.0 * d(4)) * eo((5.0 * k).min(1.0));
+        let mut t = Tool::new(Place::facing(at, 0.0));
+        if k > 0.88 {
+            // (its skin flies apart)
+            for j in 0..6 {
+                let c = polar(
+                    (0.0, 0.0),
+                    f64::from(j) * dmath::TAU / 6.0,
+                    r * (1.0 + 3.0 * (k - 0.88)),
+                );
+                t.dot(c, 0.2 * r, WHITE).flat();
+            }
+        } else {
+            t.dot((0.0, 0.0), r, [116.0, 186.0, 236.0])
+                .flat()
+                .dot((0.0, 0.0), 0.74 * r, [190.0, 230.0, 250.0])
+                .flat()
+                .oval((-0.26 * r, 0.32 * r), 0.32 * r, 0.22 * r, WHITE)
+                .flat();
+        }
+        fx.tool(t);
     }
 }
 
@@ -923,7 +963,7 @@ fn thrown(s: &Scene, from: (f64, f64), to: (f64, f64), u: f64) -> P3 {
     up(along(from, to, smooth(seg(u, 0.12, 0.72))), h)
 }
 
-/// A hiccup of `who`, told in `t` as it leaves the floor: a white puff out of its bell, up it goes, and down flat onto somebody.
+/// A hiccup of `who`, told in `t` as it leaves the floor: bubbles out of its bell, up it goes, and down flat onto somebody.
 fn hic(fx: &mut Fx, s: &Scene, who: usize, t: &Told, b: f64, seed: u32) {
     let (Some(&from), Some(&to)) = (t.sq.first(), t.sq.get(1)) else {
         return;
@@ -939,13 +979,11 @@ fn hic(fx: &mut Fx, s: &Scene, who: usize, t: &Told, b: f64, seed: u32) {
             0.12 * wave(2.0 * b)
         };
         let pops = 0.35 * bump(seg(b, t.b - 0.1, t.b + 0.25));
-        let mouth = big_bell(fx, s, who, (twitch, 0.12, 1.0), 0.86 * k * (1.0 + pops));
-        if let Some(v) = after(b, t.b - 0.04, 0.8) {
-            let left = moved(mouth, (0.0, 0.0, 14.0 + 46.0 * eo(v)));
-            fx.puff(left, 34.0, WHITE, v, u64::from(seed));
-            fx.puff(moved(left, (22.0, 0.0, -10.0)), 22.0, SMOKE, v, u64::from(seed) + 1);
-            fx.puff(moved(left, (-20.0, 0.0, -14.0)), 20.0, SMOKE, v, u64::from(seed) + 2);
-        }
+        big_bell(fx, s, who, (twitch, 0.12, 1.0), 0.86 * k * (1.0 + pops));
+    }
+    if let Some(v) = after(b, t.b - 0.06, 1.4) {
+        // (they stay where it was, and it shoots up past them)
+        bubbles(fx, s, up(from, 2.0 * MID + 34.0), v, (6, 1.2), seed);
     }
     if b >= t.b {
         // as if somebody had kicked it
@@ -1036,7 +1074,7 @@ fn busy(it: &Stay, b: f64) -> bool {
     it.all("hic").any(|t| b > t.b - 0.45 && b < t.b + t.n + 0.9)
 }
 
-/// While it has the hiccups its bell stays out, and on every beat a little white puff comes up out of it.
+/// While it has the hiccups its bell stays out, and on every beat a few little bubbles come up out of it.
 fn still_has_them(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let k = there(b, 0.9, it.goes + 0.4, 0.2);
     if k < 0.03 || busy(it, b) {
@@ -1046,14 +1084,7 @@ fn still_has_them(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let k = 0.62 * k * (1.0 + 0.3 * bump(seg(u, 0.0, 0.3)));
     let mouth = big_bell(fx, s, it.by, (0.10 * wave(0.5 * b), 0.12, 1.0), k);
     if b < it.goes {
-        let at = moved(mouth, (3.0 * wave(0.4 * b), 0.0, 6.0 + 30.0 * eo(u)));
-        fx.puff(
-            at,
-            17.0,
-            WHITE,
-            (0.05 + u).min(0.99),
-            u64::from(it.id) + b.floor() as u64,
-        );
+        bubbles(fx, s, mouth, u, (3, 0.7), it.id * 9 + b.floor() as u32);
     }
 }
 

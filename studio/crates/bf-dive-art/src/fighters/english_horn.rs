@@ -236,11 +236,20 @@ fn crown(fx: &mut Fx, at: (f64, f64), r: f64, high: f64, u: f64, col: V3, seed: 
         let tip = up(polar(at, a, far * 1.2), h);
         let l = dmath::hypot(dmath::hypot(tip.0 - foot.0, tip.1 - foot.1), tip.2);
         let mut t = Tool::new(Place::axis(up(foot, 0.0), (tip.0 - foot.0, tip.1 - foot.1, tip.2)));
+        // (wide at its foot and thin on top, as water goes up, and a drop flies off)
         t.slab(
-            &[(0.0, -7.0), (0.55 * l, -4.5), (l, 0.0), (0.55 * l, 4.5), (0.0, 7.0)],
+            &[
+                (0.0, -9.0),
+                (0.28 * l, -4.4),
+                (0.62 * l, -2.4),
+                (l, 0.0),
+                (0.62 * l, 2.4),
+                (0.28 * l, 4.4),
+                (0.0, 9.0),
+            ],
             col,
         )
-        .dot((l + 7.0 + 8.0 * u, 0.0), 4.2 * (1.0 - 0.5 * u), col);
+        .dot((l + 11.0 + 14.0 * u, 0.0), 4.6 * (1.0 - 0.5 * u), col);
         fx.tool(t);
     }
 }
@@ -459,7 +468,7 @@ fn afloat(fx: &mut Fx, s: &Scene, n: Boat, wet: f64, b: f64, seed: u32) {
     water(fx, s, n.at, round, b, seed);
     // (no more of it than the water can hide)
     if n.size > 0.35 && n.deep < 0.8 * round {
-        boat(fx, s, &n, b);
+        boat(fx, s, &n);
     }
     let sunk = 1.0 - seg(n.deep, 20.0, 90.0);
     before(fx, s, n.at, round, (72.0, 60.0 * sunk, 34.0 * sunk), b, seed);
@@ -491,10 +500,8 @@ fn boat_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             way,
             size: lerp(0.45, 1.0, rises),
             deep: 80.0 * (1.0 - rises) + 2.5 * wave(0.5 * b),
-            wheels: 1.4 * b,
             bow: 0.10 * hop(b, -0.5, 0.0),
             roll: 0.05 * wave(0.5 * b),
-            look: s.mid(foe),
         };
         afloat(fx, s, n, eo(seg(b, -3.95, -3.35)), b, 21);
         if b > -2.8 {
@@ -520,16 +527,14 @@ fn boat_comes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 /// When it reaches the corners of its little square after it has set out for the first, and the last one is home.
 const CORNERS: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
 
-/// How the boat lies at beat `b`: which way, and how far its wheels have turned.
-fn lies(s: &Scene, it: &Stay, on: usize, b: f64) -> (f64, f64) {
+/// Which way the boat lies at beat `b`.
+fn lies(s: &Scene, it: &Stay, on: usize, b: f64) -> f64 {
     let came = comes_by(s, it.by, on, it.from);
     // after a while it lies with its side to the viewer, its beak a little toward him
     let rest = if dmath::cos(came) < 0.0 { dmath::PI - 0.42 } else { 0.42 };
     let mut way = turned(came, rest, eo(seg(b, 0.3, 1.5)));
-    let mut wheels = 0.35 * b;
     if let Some(t) = it.did.iter().find(|t| t.name == "pedals") {
         let since = b - t.b;
-        wheels += 5.2 * (seg(since, -0.9, 3.0));
         for (i, l) in t.sq.windows(2).enumerate() {
             let to = angle(s.at(l[0]), s.at(l[1]));
             let begins = if i == 0 { -0.95 } else { CORNERS[i - 1] };
@@ -538,9 +543,8 @@ fn lies(s: &Scene, it: &Stay, on: usize, b: f64) -> (f64, f64) {
     } else if let Some(t) = it.did.iter().find(|t| t.name == "spins") {
         let u = seg(b - t.b, -0.8, 3.0);
         way += dmath::TAU * u;
-        wheels += 4.0 * u;
     }
-    (way, wheels)
+    way
 }
 
 /// Whoever sits in it bobs up and down, very serious, and climbs out as it sinks. Whoever is rammed tumbles away.
@@ -579,7 +583,7 @@ fn in_the_boat(it: &Stay, b: f64, who: usize) -> Body {
 /// When whoever sat in it pops out of the water, after the boat has begun to sink.
 const POPS: (f64, f64) = (0.95, 1.5);
 
-/// The boat under it: it waits, goes round one corner on every beat with its wheels whirling, and sinks, its beak last.
+/// The boat under it: it waits, goes round one corner on every beat, and sinks, its beak last.
 fn boat_goes_round(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&on) = it.came.who.first() else { return };
     let left = b - it.goes;
@@ -588,7 +592,7 @@ fn boat_goes_round(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     } else {
         s.foot(on)
     };
-    let (way, wheels) = lies(s, it, on, b);
+    let way = lies(s, it, on, b);
     let down = ei(seg(left, 0.1, 1.2));
     let rows = it
         .did
@@ -600,10 +604,8 @@ fn boat_goes_round(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         way,
         size: 1.0 - 0.7 * seg(left, 0.7, 1.15),
         deep: 122.0 * down + 2.5 * wave(0.5 * b) - 6.0 * hop(b, 0.0, 0.4) - 3.0 * rows * wave(2.0 * b),
-        wheels,
         bow: 0.55 * seg(left, 0.1, 0.8) + 0.05 * rows * wave(2.0 * b),
         roll: 0.05 * wave(0.5 * b) + 0.07 * rows * wave(b),
-        look: moved(s.mid(on), (300.0 * dmath::cos(way), 300.0 * dmath::sin(way), 0.0)),
     };
     if left < 1.9 {
         afloat(

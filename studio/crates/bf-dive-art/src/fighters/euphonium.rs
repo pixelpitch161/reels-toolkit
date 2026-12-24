@@ -63,6 +63,8 @@ fn muzzle(fx: &mut Fx, s: &Scene, at: P3, b: f64, size: f64, seed: u32) {
 
 /// When the three shells leave the bell; each flies a beat.
 const SHOTS: [f64; 3] = [-3.0, -2.0, -1.0];
+/// How big they are.
+const SHELL: f64 = 1.15;
 
 fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(on) = p.told("aim").and_then(|t| t.sq.get(1)).map(|&q| s.at(q)) else {
@@ -86,11 +88,21 @@ fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 up(polar(on, way, Geo::SQ), -10.0)
             }
         };
-        let fly = Throw::new(from, to, if n == 2 { 250.0 } else { 150.0 });
+        let fly = Throw::new(from, to, if n == 2 { 250.0 } else { 150.0 }).in_view(s, 34.0);
         let u = seg(b, fired, shell.b);
         if (0.0..1.0).contains(&u) && b >= fired {
-            fx.trail(&fly.trail(u, 0.3), 15.0, SMOKE, 0.5);
-            brass_shell(fx, fly.at(u), fly.way(u), 1.15);
+            if !shell.sq.is_empty() {
+                target(fx, if n == 2 { s.foot(foe) } else { (to.0, to.1) }, u);
+            }
+            // (its smoke ends behind its fins)
+            let long = dist((from.0, from.1), (to.0, to.1)) + 2.0 * fly.lift;
+            fx.trail(
+                &fly.trail((u - 40.0 / long.max(120.0)).max(0.0), 0.3),
+                24.0,
+                SMOKE,
+                0.55,
+            );
+            brass_shell(fx, fly.at(u), fly.way(u), SHELL * (0.5 + 0.5 * eo(4.0 * u)));
         }
         let (age, land) = ((b - shell.b) * s.beat, b - shell.b);
         if land < 0.0 {
@@ -99,14 +111,14 @@ fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if n == 2 {
             // the third one sits
             fx.blow(to, None, FIRE, 1.25, age, seed.into());
-            ring_of_smoke(fx, (to.0, to.1), 88.0, seg(land, 0.0, 1.5), seed);
+            ring_of_smoke(fx, (to.0, to.1), 88.0, SMOKE, seg(land, 0.0, 1.5), seed);
             fx.chips(to, None, age, 0.7, 8, 260.0, BRASS, seed.into());
         } else if shell.sq.is_empty() {
             // down into the gap, smaller and smaller
             let gone = seg(land, 0.0, 0.5);
             if gone < 1.0 {
                 let at = up((to.0, to.1), to.2 - 90.0 * gone);
-                brass_shell(fx, at, fly.way(1.0), 1.15 * (1.0 - gone));
+                brass_shell(fx, at, fly.way(1.0), SHELL * (1.0 - gone));
             }
         } else {
             let foot = (to.0, to.1);
@@ -127,23 +139,63 @@ fn bell_mortar(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-/// A small brass shell at `at` that flies toward `way`.
+/// A fat brass shell with fins at `at` that flies toward `way`.
 fn brass_shell(fx: &mut Fx, at: P3, way: P3, size: f64) {
+    const FIN: V3 = [74.0, 60.0, 84.0];
     let mut shell = Tool::sized(Place::axis(at, way), size);
+    for side in [-1.0, 1.0] {
+        shell.slab(
+            &[
+                (-14.0, 6.0 * side),
+                (-24.0, 19.0 * side),
+                (-40.0, 21.0 * side),
+                (-33.0, 5.0 * side),
+            ],
+            FIN,
+        );
+    }
     shell
-        .slab(
-            &[(-20.0, 11.0), (-9.0, 6.0), (-9.0, -6.0), (-20.0, -11.0)],
-            [150.0, 70.0, 40.0],
-        )
-        .rod((-9.0, 0.0), (5.0, 0.0), 9.0, BRASS)
-        .metal()
-        .taper(&[(6.0, 0.0), (19.0, 0.0)], 8.5, 2.0, RED)
-        .rod((-6.0, -8.0), (-6.0, 8.0), 1.8, [150.0, 90.0, 30.0]);
+        .taper(&[(-30.0, 0.0), (-14.0, 0.0), (2.0, 0.0)], 6.5, 17.5, BRASS)
+        .taper(&[(2.0, 0.0), (14.0, 0.0)], 17.5, 13.5, BRASS)
+        .taper(&[(14.0, 0.0), (26.0, 0.0)], 13.5, 4.5, BRASS)
+        .rod((-37.0, 0.0), (-22.0, 0.0), 2.6, FIN)
+        .slab(&[(0.0, 17.0), (0.0, -17.0), (7.0, -15.5), (7.0, 15.5)], FIN)
+        .taper(&[(-12.0, 7.5), (-3.0, 10.0)], 2.2, 3.0, WHITE)
+        .flat()
+        .rod((12.0, 8.0), (17.0, 6.0), 2.6, WHITE)
+        .flat();
     fx.tool(shell);
 }
 
-/// A thick ring of smoke that rolls out over the boards round `at`.
-fn ring_of_smoke(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, seed: u32) {
+/// Where a shell is going to land: a dashed ring with a crosshair that closes in on `at` while `u` (0 to 1) of its flight goes by, and
+/// turns red before it is there.
+fn target(fx: &mut Fx, at: (f64, f64), u: f64) {
+    if !(0.0..1.0).contains(&u) || u <= 0.0 {
+        return;
+    }
+    let near = u > 0.6;
+    let (r, a) = (lerp(84.0, 52.0, eo(u)), seg(u, 0.0, 0.12));
+    let col = if near { [255.0, 52.0, 48.0] } else { GOLD };
+    let step = dmath::TAU / 8.0;
+    // (first the dark line under all of it, then its colour, and a little light of its own)
+    for (wide, col, a) in [(17.0, INK, 0.75 * a), (9.0, col, a)] {
+        for i in 0..8 {
+            let from = f64::from(i) * step + 1.1 * u;
+            let to = from + if near { step } else { 0.62 * step };
+            fx.floor().arc(at, r, wide, from, to, col, a);
+        }
+        for i in 0..4 {
+            let way = f64::from(i) * dmath::PI / 2.0;
+            let long = if wide > 10.0 { 4.0 } else { 0.0 };
+            let (p, q) = (polar(at, way, r - 20.0 - long), polar(at, way, r + 14.0 + long));
+            fx.floor().line(p, q, wide, col, a);
+        }
+    }
+    fx.light().ring(at, r, 9.0, col, 0.3 * a);
+}
+
+/// A thick ring of smoke of `col` that rolls out over the boards round `at`.
+fn ring_of_smoke(fx: &mut Fx, at: (f64, f64), r: f64, col: V3, u: f64, seed: u32) {
     if !(0.0..1.0).contains(&u) || u <= 0.0 {
         return;
     }
@@ -156,7 +208,7 @@ fn ring_of_smoke(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, seed: u32) {
         fx.puff(
             up(polar(at, ang, far), h),
             25.0 + 7.0 * d(3),
-            SMOKE,
+            col,
             u,
             u64::from(seed) + u64::from(i),
         );
@@ -165,11 +217,12 @@ fn ring_of_smoke(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, seed: u32) {
 
 // ---- the bandsmen
 
-/// One of the little army: an amber ball on two short legs with a white sash, a drum on his belly and a tall black hat.
+/// One of the little army: a toy soldier in an amber coat with white crossed belts, a round face with a moustache under a tall
+/// black hat, and a drum on his belly.
 struct Bandsman {
     /// What he stands on: a point of the floor and its height.
     at: P3,
-    /// His size: at 1 he is about as high as a fighter's ball.
+    /// His size: at 1 he is about as high as a fighter's ball, without his plume.
     size: f64,
     /// Which way he looks over the floor.
     way: f64,
@@ -187,6 +240,12 @@ struct Bandsman {
 const AMBER: V3 = [246.0, 166.0, 40.0];
 const HAT: V3 = [44.0, 40.0, 58.0];
 const BOOT: V3 = [36.0, 32.0, 44.0];
+const TROUSERS: V3 = [246.0, 242.0, 236.0];
+const SKIN: V3 = [255.0, 214.0, 178.0];
+const HAIR: V3 = [92.0, 46.0, 34.0];
+/// How high his chin and the brim of his hat are.
+const CHIN: f64 = 41.0;
+const BRIM: f64 = 65.0;
 
 impl Bandsman {
     /// One who marches on the spot.
@@ -211,98 +270,142 @@ impl Bandsman {
         let bob = 3.0 * self.march * wave(self.beat).abs();
         let mut t = Tool::sized(Place::facing(self.at, 0.05 * self.march * wave(self.beat)), self.size);
         // legs: left on the beat, right on the half
-        for (x, up) in [(-7.0, foot(0.0)), (7.0, foot(0.5))] {
-            let toe = (x + 6.0 * side * up, 3.0 + 10.0 * up);
-            t.rod((x, 20.0 + bob), (toe.0, toe.1 + 5.0), 4.0, [246.0, 242.0, 236.0])
-                .rod((toe.0 - 1.5, toe.1), (toe.0 + 3.0 + 3.0 * side, toe.1), 4.4, BOOT);
+        for (x, up) in [(-7.5, foot(0.0)), (7.5, foot(0.5))] {
+            let toe = (x + 7.0 * side * up, 3.5 + 11.0 * up);
+            t.rod((x, 18.0 + bob), (toe.0, toe.1 + 5.0), 4.6, TROUSERS).rod(
+                (toe.0 - 1.5, toe.1),
+                (toe.0 + 3.0 + 3.5 * side, toe.1),
+                5.0,
+                BOOT,
+            );
         }
-        // (from behind his drum is behind him)
+        // (from behind his drum and his face are behind him)
         let from_behind = near < -0.4;
         if from_behind {
             self.drum(&mut t, side, bob);
         }
-        t.dot((0.0, 32.0 + bob), 19.0, AMBER)
-            .dot((-6.0, 39.0 + bob), 4.6, mix(AMBER, WHITE, 0.72))
-            .slab(
-                &[
-                    (-16.0, 40.0 + bob),
-                    (-11.0, 46.0 + bob),
-                    (17.0, 24.0 + bob),
-                    (12.0, 18.0 + bob),
-                ],
-                WHITE,
-            );
+        // his coat with the two white belts crossed over it
+        t.oval((0.0, 29.0 + bob), 17.0, 16.0, AMBER);
+        for x in [-1.0, 1.0] {
+            t.rod((-11.0 * x, 40.0 + bob), (11.0 * x, 18.0 + bob), 2.4, WHITE);
+        }
+        self.head(&mut t, side, from_behind, bob);
         if !from_behind {
             self.drum(&mut t, side, bob);
         }
-        // his tall hat, its brim to the front, with its badge and its plume
-        let (brim, lean) = (45.0 + bob, 1.5 * wave(self.beat + 0.1) * self.march);
-        t.slab(
-            &[
-                (-12.0, brim),
-                (-14.5 + lean, brim + 29.0),
-                (14.5 + lean, brim + 29.0),
-                (12.0, brim),
-            ],
-            HAT,
-        )
-        .rod((-13.0 + 5.0 * side, brim), (13.0 + 5.0 * side, brim), 2.8, BOOT)
-        .rod((-12.0, brim + 5.0), (12.0, brim + 5.0), 1.6, GOLD);
-        if !from_behind {
-            t.dot((3.0 * side, brim + 16.0), 4.6, GOLD).metal();
-        }
-        t.taper(
-            &[
-                (lean, brim + 29.0),
-                (1.6 * lean - 2.0 * side, brim + 39.0),
-                (3.0 * lean - 7.0 * side, brim + 47.0),
-            ],
-            6.0,
-            3.0,
-            WHITE,
-        );
         if self.salute > 0.0 {
             let k = self.salute;
-            let hand = (lerp(17.0, 9.0, k), lerp(30.0, 48.0, k));
+            let hand = (lerp(17.0, 13.0, k), lerp(28.0, BRIM + 1.0, k));
             t.taper(
-                &[(14.0, 34.0), (lerp(19.0, 25.0, k), lerp(26.0, 38.0, k)), hand],
-                3.4,
-                3.0,
+                &[(14.0, 35.0), (lerp(20.0, 28.0, k), lerp(26.0, 46.0, k)), hand],
+                4.0,
+                3.6,
                 AMBER,
             )
-            .dot(hand, 4.2, WHITE);
+            .dot(hand, 5.0, WHITE);
         }
         fx.tool(t);
     }
 
-    /// His drum with his arms and his sticks.
-    fn drum(&self, t: &mut Tool, side: f64, bob: f64) {
-        let c = (12.0 * side, 23.0 + bob);
+    /// His head: a round face with two eyes and a moustache, and the tall black hat with its badge and its plume.
+    fn head(&self, t: &mut Tool, side: f64, from_behind: bool, bob: f64) {
+        let c = (1.5 * side, 0.5 * (CHIN + BRIM) + bob);
+        t.dot(c, 14.5, SKIN);
+        if from_behind {
+            // (the back of his head: his hair)
+            t.slab(
+                &[
+                    (c.0 - 13.5, c.1 - 3.0),
+                    (c.0 - 13.5, c.1 + 12.0),
+                    (c.0 + 13.5, c.1 + 12.0),
+                    (c.0 + 13.5, c.1 - 3.0),
+                ],
+                HAIR,
+            );
+        } else {
+            let look = c.0 + 5.0 * side;
+            for x in [-5.6, 5.6] {
+                t.oval((look + x, c.1 + 3.4), 4.3, 5.4, WHITE)
+                    .flat()
+                    .oval((look + x + 1.6 * side, c.1 + 2.8), 2.5, 3.5, BOOT)
+                    .flat();
+            }
+            // (two ends turned up)
+            for x in [-1.0, 1.0] {
+                t.taper(
+                    &[
+                        (look, c.1 - 5.0),
+                        (look + 5.0 * x, c.1 - 6.6),
+                        (look + 9.5 * x, c.1 - 3.4),
+                    ],
+                    2.9,
+                    1.6,
+                    HAIR,
+                );
+            }
+        }
+        let (brim, lean) = (BRIM + bob, 1.5 * wave(self.beat + 0.1) * self.march);
         t.slab(
             &[
-                (c.0 - 14.0, c.1 - 9.0),
-                (c.0 - 14.0, c.1 + 8.0),
-                (c.0 + 14.0, c.1 + 8.0),
-                (c.0 + 14.0, c.1 - 9.0),
+                (-13.5, brim),
+                (-16.0 + lean, brim + 24.0),
+                (16.0 + lean, brim + 24.0),
+                (13.5, brim),
+            ],
+            HAT,
+        )
+        .rod((-13.5, brim + 4.5), (13.5, brim + 4.5), 2.0, GOLD)
+        .rod(
+            (-14.0 + 5.0 * side, brim - 0.5),
+            (14.0 + 5.0 * side, brim - 0.5),
+            2.8,
+            BOOT,
+        );
+        if !from_behind {
+            t.dot((3.0 * side, brim + 14.5), 5.2, GOLD).metal();
+        }
+        t.taper(
+            &[
+                (lean, brim + 24.0),
+                (1.6 * lean - 2.0 * side, brim + 34.0),
+                (3.0 * lean - 8.0 * side, brim + 42.0),
+            ],
+            6.5,
+            3.4,
+            WHITE,
+        );
+    }
+
+    /// His drum with his arms and his sticks.
+    fn drum(&self, t: &mut Tool, side: f64, bob: f64) {
+        let c = (12.0 * side, 20.0 + bob);
+        t.slab(
+            &[
+                (c.0 - 15.0, c.1 - 10.0),
+                (c.0 - 15.0, c.1 + 8.0),
+                (c.0 + 15.0, c.1 + 8.0),
+                (c.0 + 15.0, c.1 - 10.0),
             ],
             RED,
         )
-        .rod((c.0 - 9.0, c.1 - 7.0), (c.0, c.1 + 6.0), 1.0, WHITE)
-        .rod((c.0, c.1 + 6.0), (c.0 + 9.0, c.1 - 7.0), 1.0, WHITE)
-        .rod((c.0 - 14.0, c.1 - 9.0), (c.0 + 14.0, c.1 - 9.0), 2.0, WHITE)
-        .oval((c.0, c.1 + 9.0), 14.5, 4.6, [252.0, 246.0, 232.0]);
+        .rod((c.0 - 10.0, c.1 - 8.0), (c.0, c.1 + 6.0), 1.2, WHITE)
+        .rod((c.0, c.1 + 6.0), (c.0 + 10.0, c.1 - 8.0), 1.2, WHITE)
+        .rod((c.0 - 15.0, c.1 - 10.0), (c.0 + 15.0, c.1 - 10.0), 2.2, GOLD)
+        .oval((c.0, c.1 + 8.0), 16.0, 5.0, [252.0, 246.0, 232.0]);
         for (x, phase) in [(-1.0, 0.25), (1.0, 0.75)] {
             if x > 0.0 && self.salute > 0.0 {
                 continue;
             }
             let up = self.sticks.unwrap_or(self.march * wave(self.beat + phase).max(0.0));
-            let hand = (c.0 + 15.0 * x, c.1 + 11.0 + 9.0 * up);
-            t.rod((17.0 * x, 32.0 + bob), hand, 3.2, AMBER).rod(
-                hand,
-                (c.0 + (3.0 + 9.0 * up) * x, c.1 + 11.0 + 24.0 * up),
-                1.6,
-                [252.0, 232.0, 190.0],
-            );
+            let hand = (c.0 + 18.0 * x, c.1 + 12.0 + 9.0 * up);
+            t.rod((17.0 * x, 33.0 + bob), hand, 3.8, AMBER)
+                .rod(
+                    hand,
+                    (c.0 + (3.0 + 13.0 * up) * x, c.1 + 11.0 + 26.0 * up),
+                    1.9,
+                    [252.0, 232.0, 190.0],
+                )
+                .dot(hand, 3.6, WHITE);
         }
     }
 }
@@ -442,24 +545,35 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if (-3.0..0.0).contains(&b) {
         // (it hangs there for a while, under the ribbon with the name)
         let low = from.2 + 6.0;
-        let top = (headroom(s, up(here, 0.0)) - 68.0).clamp(low + 60.0, low + 180.0);
-        let high = |b: f64| {
-            let hangs = 5.0 * wave(0.5 * b) * there(b, -2.3, -0.7, 0.4);
-            low + (top - low + hangs) * eo(seg(b, -3.0, -2.2)) * (1.0 - ei(seg(b, -0.85, 0.0)))
+        let room = headroom(s, up(here, 0.0)) - 84.0;
+        // (in the back row there is no room over it: there it hangs beside it)
+        let beside = 1.0 - seg(room, low, low + 52.0);
+        let top = room.clamp(low + lerp(52.0, -34.0, beside), low + 180.0);
+        let hung = |b: f64| {
+            let k = eo(seg(b, -3.0, -2.2)) * (1.0 - ei(seg(b, -0.85, 0.0)));
+            let rocks = 5.0 * wave(0.5 * b) * there(b, -2.3, -0.7, 0.4);
+            (here.0 + 84.0 * beside * k, here.1, low + (top - low + rocks) * k)
         };
         let fast: Vec<P3> = (0..=6)
-            .map(|i| up(here, high((b - 0.04 * (6.0 - f64::from(i))).max(-3.0))))
+            .map(|i| hung((b - 0.04 * (6.0 - f64::from(i))).max(-3.0)))
             .collect();
         fx.trail(&fast, 28.0, SMOKE, 0.5);
-        round_bomb(fx, up(here, high(b)), 27.0, 1.3 * b, b);
+        round_bomb(fx, hung(b), 27.0, b);
     }
-    // two brass puffs: they have changed places
-    let other = p.told("blast").map_or(here, |_| s.foot(p.who));
+    // two arrows on the boards, each in the colour of the ring that is going to jump along it
+    let other = if b < SWITCH { s.foot(foe) } else { s.foot(p.who) };
+    let far = dist(here, other);
+    if far > 1.0 {
+        let (u, a) = (eo(seg(b, SWITCH - 0.75, SWITCH)), 1.0 - seg(b, 0.0, 0.5));
+        swap_arrow(fx, (here, other), u, s.ring(p.who), a);
+        swap_arrow(fx, (other, here), u, s.ring(foe), a);
+    }
+    // two rings of brass smoke at their feet: they have changed places
     let u = seg(b, SWITCH - 0.1, SWITCH + 0.9);
     if u > 0.0 {
         for (i, at) in [here, other].into_iter().enumerate() {
             let seed = p.sn * 3 + i as u32;
-            cloud(fx, up(at, 46.0), 70.0, 11, mix(BRASS, WHITE, 0.25), u, seed);
+            ring_of_smoke(fx, at, 92.0, mix(BRASS, WHITE, 0.25), u, seed);
             let r = 30.0 + 60.0 * eo(seg(b, SWITCH, SWITCH + 0.6));
             fx.ring3(up(at, 40.0), r, 9.0, GOLD, 1.0 - seg(b, SWITCH + 0.1, SWITCH + 0.6));
             fx.sparks(up(at, 60.0), GOLD, 12, (b - SWITCH) * s.beat, seed.into());
@@ -470,9 +584,41 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-/// A round black bomb with a white edge and a burning fuse at `at`, `r` in radius, turned by `roll`.
-fn round_bomb(fx: &mut Fx, at: P3, r: f64, roll: f64, b: f64) {
-    let mut bomb = Tool::sized(Place::facing(at, 0.35 * wave(0.25 * roll)), r / 20.0);
+/// An arrow on the boards from the ball at the first point to the one at the second, bent to its left, `u` of it there.
+fn swap_arrow(fx: &mut Fx, (p, q): ((f64, f64), (f64, f64)), u: f64, col: V3, a: f64) {
+    if u <= 0.02 || a <= 0.0 {
+        return;
+    }
+    let (far, way) = (dist(p, q), angle(p, q));
+    // it leaves a ball at its ring and ends at the other's
+    let (from, to) = (62.0 / far, 1.0 - 66.0 / far);
+    if to <= from {
+        return;
+    }
+    let bend = (0.2 * far).clamp(34.0, 90.0);
+    let on = |k: f64| polar(along(p, q, k), way - dmath::PI / 2.0, 4.0 * bend * k * (1.0 - k));
+    let tip = lerp(from, to, u);
+    let head = (46.0 / far).min(tip - from);
+    let strip: Vec<(f64, f64)> = (0..=14)
+        .map(|i| on(lerp(from, tip - head, f64::from(i) / 14.0)))
+        .collect();
+    let (neck, end) = (on(tip - head), on(tip));
+    let ahead = angle(neck, end);
+    for (wide, more, col) in [(29.0, 6.0, INK), (17.0, 0.0, col)] {
+        for l in strip.windows(2) {
+            fx.floor().line(l[0], l[1], wide, col, a);
+        }
+        let side = |k: f64| polar(neck, ahead + k * dmath::PI / 2.0, 27.0 + 1.6 * more);
+        let back = |p: (f64, f64)| polar(p, ahead + dmath::PI, more);
+        let point = polar(end, ahead, 1.8 * more);
+        fx.floor().poly(&[back(side(-1.0)), point, back(side(1.0))], col, a);
+    }
+}
+
+/// A round black bomb with a white edge at `at`, `r` in radius: it rocks, and its fuse burns at the side, not over it.
+fn round_bomb(fx: &mut Fx, at: P3, r: f64, b: f64) {
+    let page = Place::facing(at, 0.62 + 0.14 * wave(0.5 * b));
+    let mut bomb = Tool::sized(page, r / 20.0);
     bomb.dot((0.0, 0.0), 22.5, [246.0, 244.0, 250.0])
         .dot((0.0, 0.0), 19.5, [38.0, 34.0, 50.0])
         .oval((-7.0, 8.0), 5.5, 3.8, [168.0, 164.0, 186.0])
@@ -482,12 +628,13 @@ fn round_bomb(fx: &mut Fx, at: P3, r: f64, roll: f64, b: f64) {
         )
         .metal()
         .taper(
-            &[(0.0, 25.0), (3.0, 32.0), (10.0, 36.0)],
+            &[(0.0, 25.0), (2.0, 32.0), (9.0, 36.0)],
+            2.6,
             2.2,
-            2.0,
             [214.0, 188.0, 140.0],
         );
-    let tip = bomb_tip(at, r);
+    // (its page is moved, not its size: the spark sits on the fuse's end)
+    let tip = page.point((0.5 * r, 1.82 * r));
     fx.tool(bomb);
     let flick = 0.75 + 0.25 * wave(7.3 * b);
     fx.glow(tip, 26.0 * flick, FIRE, 0.8);
@@ -505,11 +652,6 @@ fn round_bomb(fx: &mut Fx, at: P3, r: f64, roll: f64, b: f64) {
     fx.tool(spark);
 }
 
-/// Where the fuse of a bomb at `at` burns.
-fn bomb_tip(at: P3, r: f64) -> P3 {
-    Place::facing(at, 0.0).point((0.5 * r, 1.85 * r))
-}
-
 // ---- NOT A TUBA
 
 /// When it has rolled up, when its flap is open, when all of them stand there, when they climb back in, and when it goes.
@@ -525,12 +667,16 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         return;
     };
     let foe = tuba.who.first().copied().unwrap_or(p.who);
-    let (stop, on) = (s.at(stop), s.foot(foe));
-    // it comes from the side it is nearer to, stops, and goes back there
-    let off = if stop.0 < s.geo.tc(0.0, 0.0).0 * 0.5 + 0.5 * s.geo.x1() {
-        -1.0
-    } else {
-        1.0
+    let on = s.foot(foe);
+    let stop = beside(s, on, s.at(stop), round);
+    // (in the back rows it is smaller, or the ribbon with the name would hide its bell)
+    let size = ((headroom(s, up(stop, 0.0)) - 12.0) / TUBA_HIGH).clamp(0.62, 1.0);
+    // it comes from the side it stands on, stops, and goes back there
+    let off = match stop.0 - on.0 {
+        x if x < -0.5 * Geo::SQ => -1.0,
+        x if x > 0.5 * Geo::SQ => 1.0,
+        _ if stop.0 < 0.5 * (s.geo.tc(0.0, 0.0).0 + s.geo.x1()) => -1.0,
+        _ => 1.0,
     };
     let from = (stop.0 + 620.0 * off, stop.1);
     let at = if b < STOPS {
@@ -538,10 +684,10 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     } else {
         along(stop, from, ei(seg(b, LEAVES, 4.0)))
     };
-    let rolls = (at.0 - stop.0) / 26.0;
+    let rolls = (at.0 - stop.0) / (26.0 * size);
     let jolt = 0.09 * off * hop(b, STOPS - 0.05, STOPS + 0.4) - 0.05 * off * hop(b, LEAVES - 0.3, LEAVES + 0.3);
     let open = spring(seg(b, OPENS, OPENS + 0.5)) * (1.0 - seg(b, LEAVES - 0.35, LEAVES - 0.05));
-    wooden_tuba(fx, at, off, rolls, jolt, open);
+    wooden_tuba(fx, at, size, off, rolls, jolt, open);
     if !(STOPS..LEAVES).contains(&b) {
         // squeaking along
         for i in 0..3u32 {
@@ -557,12 +703,13 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
     }
     // one after the other out of the flap, round it, and back again
-    let door = (stop.0, stop.1 + 30.0);
+    let door = (stop.0 + DOOR * size * off, stop.1 + 30.0);
     let many = round.len().max(1) as f64;
     for (i, &q) in round.iter().enumerate() {
         let (late, his) = (i as f64 / many, s.at(q));
-        // (he stands on his square, and jumps up to its glass to hit it)
-        let jump = 0.34 * (ei(seg(b, -0.3, 0.0)) - eo(seg(b, 0.25, 0.6)));
+        // (he stands on his square, and jumps up to its glass to hit it; those before it keep low, so that it is seen)
+        let low = if his.1 > on.1 + 30.0 { 0.35 } else { 1.0 };
+        let jump = 0.34 * low * (ei(seg(b, -0.3, 0.0)) - eo(seg(b, 0.25, 0.6)));
         let place = along(his, on, 0.06 + jump);
         let out = seg(b, OPENS + 0.25 + 0.45 * late, STAND - 0.25 + 0.25 * late);
         let home = seg(b, BACK + 0.35 * (1.0 - late), LEAVES - 0.35 + 0.1 * (1.0 - late));
@@ -592,7 +739,7 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             sticks: (!runs).then_some(up_now),
             salute: if runs { 0.0 } else { spring(seg(b, 0.45, 0.75)) },
             ..Bandsman::new(
-                up(here, 34.0 * hop(b, -0.32, 0.55)),
+                up(here, 34.0 * low * hop(b, -0.32, 0.55)),
                 way,
                 if runs { 2.0 * b + late } else { 0.0 },
             )
@@ -631,6 +778,29 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
+/// Where the wooden tuba stops: on one of the free squares `round` the enemy at `on`, one where it hides nobody and is seen itself; or
+/// else at `stop`.
+fn beside(s: &Scene, on: (f64, f64), stop: (f64, f64), round: &[Sq]) -> (f64, f64) {
+    let middle = 0.5 * (s.geo.tc(0.0, 0.0).0 + s.geo.x1());
+    let free = |p: (f64, f64)| round.iter().any(|&q| dist(s.at(q), p) < 10.0);
+    // (how bad that would be: right before it, it would hide it; at its side it is best, but for the ribbon with the name, which
+    // hangs over the back; before its side it hides whoever may stand there)
+    let bad = |p: (f64, f64)| {
+        let (x, y) = ((p.0 - on.0).abs() / Geo::SQ, (p.1 - on.1) / Geo::SQ);
+        let short = 1.0 - seg(headroom(s, up(p, 0.0)), 0.7 * TUBA_HIGH, 1.3 * TUBA_HIGH);
+        let row = match y {
+            y if y > 0.5 && x < 0.5 => 4.0,
+            y if y > 0.5 => 0.5 + if free((p.0, on.1)) { 0.0 } else { 1.5 },
+            y if y < -0.5 => 1.0 + short + if x < 0.5 { 2.0 } else { 0.0 },
+            _ => short,
+        };
+        let under = if short > 0.9 { s.geo.x1() - p.0 } else { 0.0 };
+        row + 0.001 * (dist(p, stop) + 0.5 * (p.0 - middle).abs() + under)
+    };
+    let all = round.iter().map(|&q| s.at(q));
+    all.min_by(|&p, &q| bad(p).total_cmp(&bad(q))).unwrap_or(stop)
+}
+
 /// The point `u` of a way from `from` to `to` that keeps off whoever stands at `mid`: round it at the shorter side.
 fn round_the(mid: (f64, f64), from: (f64, f64), to: (f64, f64), u: f64) -> (f64, f64) {
     let (a0, a1) = (angle(mid, from), angle(mid, to));
@@ -643,114 +813,164 @@ fn round_the(mid: (f64, f64), from: (f64, f64), to: (f64, f64), u: f64) -> (f64,
     polar(mid, a0 + by * u, far.max(66.0))
 }
 
-/// A tuba of planks painted gold, more than twice as high as a ball, on a cart with two wheels: standing at floor point `at`, its bell
-/// leaning to the side `off`, `rolls` far along, tipped by `tip`, the flap in its belly `open` (0 to 1).
-fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open: f64) {
-    const PAINT: V3 = [238.0, 184.0, 62.0];
-    const SHADE: V3 = [198.0, 138.0, 40.0];
-    const SEAM: V3 = [126.0, 78.0, 30.0];
-    const PLANK: V3 = [168.0, 108.0, 58.0];
-    let m = |x: f64| -off * x;
+/// Where the door of the wooden tuba is: so far to the side of its bell. And how high it is.
+const DOOR: f64 = 32.0;
+const TUBA_HIGH: f64 = 232.0;
+
+/// A tuba built of planks, more than twice as high as a ball at size 1, on a cart with two wheels: standing at floor point `at`, its
+/// bell on the side `off`, `rolls` far along, tipped by `tip`, the door in its fat tube `open` (0 to 1).
+fn wooden_tuba(fx: &mut Fx, at: (f64, f64), size: f64, off: f64, rolls: f64, tip: f64, open: f64) {
+    const TIMBER: V3 = [214.0, 146.0, 76.0];
+    const LIGHT: V3 = [244.0, 194.0, 122.0];
+    const SEAM: V3 = [104.0, 58.0, 30.0];
+    const PLANK: V3 = [150.0, 94.0, 52.0];
     let bob = 2.5 * wave(rolls * 0.5).abs() * f64::from(u8::from(rolls.abs() > 0.05));
-    let mut t = Tool::sized(Place::facing(up((at.0, at.1 - 22.0), 6.0), tip), 0.8);
-    // the bell, wide open at the top, its mouth and its rim
-    t.slab(
-        &[
-            (m(-30.0), 120.0 + bob),
-            (m(-26.0), 190.0 + bob),
-            (m(-34.0), 226.0 + bob),
-            (m(-62.0), 262.0 + bob),
-            (m(66.0), 262.0 + bob),
-            (m(40.0), 226.0 + bob),
-            (m(32.0), 190.0 + bob),
-            (m(30.0), 120.0 + bob),
-        ],
-        PAINT,
-    )
-    .oval((m(2.0), 262.0 + bob), 66.0, 21.0, SHADE)
-    .oval((m(2.0), 262.0 + bob), 54.0, 15.0, [92.0, 54.0, 26.0]);
-    // the big bow of its tube round the belly, and the smaller one inside
-    let bow = |r: (f64, f64), c: (f64, f64)| -> Vec<(f64, f64)> {
-        (0..=14)
-            .map(|i| {
-                let a = dmath::PI * (0.12 + 1.02 * f64::from(i) / 14.0);
-                (m(c.0 + r.0 * dmath::cos(a)), c.1 - r.1 * dmath::sin(a) + bob)
-            })
-            .collect()
+    // (its bell is on the left as it is written here)
+    let m = |(x, y): (f64, f64)| (-off * x, y + bob);
+    let mut t = Tool::sized(Place::facing(up((at.0, at.1 - 22.0), 6.0), tip), 0.8 * size);
+    // a tube with a dark line round it, light on its back
+    let tube = |t: &mut Tool, pts: &[(f64, f64)], r0: f64, r1: f64, col: V3| {
+        let pts: Vec<(f64, f64)> = pts.iter().map(|&p| m(p)).collect();
+        t.taper(&pts, r0 + 2.4, r1 + 2.4, SEAM).flat();
+        t.taper(&pts, r0, r1, col);
     };
-    t.oval((m(2.0), 104.0 + bob), 74.0, 66.0, PAINT)
-        .taper(&bow((66.0, 62.0), (2.0, 112.0)), 13.0, 15.0, mix(PAINT, WHITE, 0.12))
-        .taper(
-            &[
-                (m(-62.0), 108.0 + bob),
-                (m(-66.0), 150.0 + bob),
-                (m(-58.0), 190.0 + bob),
-            ],
-            12.0,
-            9.0,
-            PAINT,
-        )
-        .taper(
-            &[
-                (m(-58.0), 190.0 + bob),
-                (m(-72.0), 204.0 + bob),
-                (m(-88.0), 200.0 + bob),
-            ],
-            7.0,
-            8.0,
-            mix(PAINT, WHITE, 0.3),
-        );
-    // the planks it is nailed together from
-    for x in [-22.0, 0.0, 22.0] {
-        t.rod((m(x - 2.0), 152.0 + bob), (m(x * 1.1), 224.0 + bob), 1.3, SEAM);
-    }
-    for (x, y) in [
-        (-26.0, 158.0),
-        (24.0, 158.0),
-        (-28.0, 212.0),
-        (30.0, 212.0),
-        (50.0, 80.0),
-        (-46.0, 80.0),
-    ] {
-        t.dot((m(x), y + bob), 3.0, SEAM);
-    }
-    // three wooden valves
-    for i in 0..3 {
-        let x = 40.0 + 15.0 * f64::from(i);
-        t.rod((m(x), 118.0 + bob), (m(x), 160.0 + bob), 6.0, mix(PAINT, WHITE, 0.2))
-            .dot((m(x), 166.0 + bob), 6.6, RED);
-    }
-    // the flap in its belly: dark inside, the plank hinged at its foot
-    t.slab(
-        &[
-            (-27.0, 62.0 + bob),
-            (-27.0, 122.0 + bob),
-            (27.0, 122.0 + bob),
-            (27.0, 62.0 + bob),
-        ],
-        [50.0, 30.0, 26.0],
-    );
-    let far = lerp(118.0, 14.0, open.clamp(0.0, 1.1)) + bob;
-    let wide = 25.0 + 6.0 * open.clamp(0.0, 1.0);
-    t.slab(
-        &[(-25.0, 64.0 + bob), (-wide, far), (wide, far), (25.0, 64.0 + bob)],
-        mix(PLANK, PAINT, 0.5),
-    );
-    for k in [0.33, 0.66] {
-        let y = lerp(64.0 + bob, far, k);
-        t.rod((-25.0, y), (25.0, y), 1.2, SEAM);
-    }
     // the cart: a plank and two wheels with spokes
-    t.slab(&[(-84.0, 34.0), (-84.0, 50.0), (84.0, 50.0), (84.0, 34.0)], PLANK)
-        .rod((-84.0, 42.0), (84.0, 42.0), 1.2, SEAM);
+    t.slab(&[(-88.0, 34.0), (-88.0, 50.0), (88.0, 50.0), (88.0, 34.0)], PLANK)
+        .rod((-88.0, 42.0), (88.0, 42.0), 1.2, SEAM);
     for x in [-58.0, 58.0] {
         let c = (x, 22.0);
-        t.dot(c, 26.0, [112.0, 68.0, 38.0]).dot(c, 20.0, [196.0, 140.0, 84.0]);
+        t.dot(c, 26.0, SEAM).dot(c, 20.5, [206.0, 150.0, 92.0]);
         for i in 0..3 {
             let a = -rolls + f64::from(i) * dmath::PI / 3.0;
-            t.rod(polar(c, a, 19.0), polar(c, a, -19.0), 2.4, [112.0, 68.0, 38.0]);
+            t.rod(polar(c, a, 19.0), polar(c, a, -19.0), 2.4, SEAM);
         }
         t.dot(c, 5.5, GOLD);
     }
+    // the mouthpiece on its thin tube, to the other side
+    tube(&mut t, &[(62.0, 160.0), (78.0, 178.0), (94.0, 180.0)], 5.0, 5.0, LIGHT);
+    t.slab(
+        &[m((92.0, 173.0)), m((92.0, 187.0)), m((107.0, 194.0)), m((107.0, 166.0))],
+        GOLD,
+    )
+    .metal();
+    // the thin tubes between its valves and its bow
+    for y in [112.0, 134.0] {
+        tube(&mut t, &[(0.0, y), (62.0, y)], 4.2, 4.2, LIGHT);
+    }
+    // its big bow: down from the bell, round at the foot, up on the other side and back in at the top
+    tube(
+        &mut t,
+        &[
+            (-44.0, 124.0),
+            (-40.0, 94.0),
+            (-20.0, 76.0),
+            (8.0, 71.0),
+            (40.0, 78.0),
+            (62.0, 100.0),
+            (68.0, 134.0),
+            (64.0, 168.0),
+            (48.0, 190.0),
+            (24.0, 196.0),
+            (4.0, 186.0),
+            (-4.0, 166.0),
+        ],
+        22.0,
+        7.0,
+        TIMBER,
+    );
+    // three valves
+    for (x, up) in [(0.0, 0.0), (18.0, 6.0), (36.0, 2.0)] {
+        tube(&mut t, &[(x, 100.0), (x, 146.0)], 5.4, 5.4, GOLD);
+        t.rod(m((x, 148.0)), m((x, 156.0 + up)), 2.2, SEAM)
+            .dot(m((x, 160.0 + up)), 6.0, RED);
+    }
+    // the fat tube with the bell, wide open at the top
+    let bell = [
+        (-70.0, 88.0),
+        (-68.0, 180.0),
+        (-72.0, 214.0),
+        (-84.0, 240.0),
+        (-108.0, 262.0),
+        (20.0, 262.0),
+        (-4.0, 240.0),
+        (-16.0, 214.0),
+        (-20.0, 180.0),
+        (-18.0, 88.0),
+    ];
+    let bell = bell.map(m);
+    for i in 0..bell.len() {
+        t.rod(bell[i], bell[(i + 1) % bell.len()], 2.4, SEAM).flat();
+    }
+    t.slab(&bell, TIMBER);
+    // (light from the left and the boards it is made of)
+    t.slab(
+        &[
+            m((-66.0, 92.0)),
+            m((-64.0, 180.0)),
+            m((-68.0, 212.0)),
+            m((-78.0, 236.0)),
+            m((-98.0, 258.0)),
+            m((-78.0, 258.0)),
+            m((-62.0, 236.0)),
+            m((-56.0, 212.0)),
+            m((-54.0, 180.0)),
+            m((-55.0, 92.0)),
+        ],
+        LIGHT,
+    );
+    for (a, b, c) in [(-44.0, -44.0, -44.0), (-31.0, -30.0, -12.0)] {
+        t.rod(m((a, 146.0)), m((b, 208.0)), 1.3, SEAM)
+            .rod(m((b, 208.0)), m((c, 254.0)), 1.3, SEAM);
+    }
+    // two iron hoops hold them together
+    for (y, x0, x1) in [(150.0, -69.0, -19.0), (204.0, -70.5, -17.5)] {
+        t.rod(m((x0, y)), m((x1, y)), 4.0, [92.0, 84.0, 104.0]);
+        for x in [x0 + 10.0, x1 - 10.0] {
+            t.dot(m((x, y)), 2.2, [214.0, 208.0, 226.0]).flat();
+        }
+    }
+    t.oval(m((-44.0, 262.0)), 66.0, 20.0, SEAM)
+        .flat()
+        .oval(m((-44.0, 262.0)), 63.0, 17.5, LIGHT)
+        .oval(m((-44.0, 262.0)), 50.0, 12.0, [70.0, 38.0, 26.0]);
+    // the door in it: dark inside, and the boards of the door, hinged at its foot
+    let door = |x: f64, y: f64| m((-44.0 + x, y));
+    t.slab(
+        &[
+            door(-22.0, 64.0),
+            door(-22.0, 124.0),
+            door(-14.0, 136.0),
+            door(14.0, 136.0),
+            door(22.0, 124.0),
+            door(22.0, 64.0),
+        ],
+        SEAM,
+    )
+    .flat()
+    .slab(
+        &[
+            door(-18.0, 66.0),
+            door(-18.0, 122.0),
+            door(-12.0, 132.0),
+            door(12.0, 132.0),
+            door(18.0, 122.0),
+            door(18.0, 66.0),
+        ],
+        [46.0, 26.0, 26.0],
+    )
+    .flat();
+    let far = lerp(130.0, 18.0, open.clamp(0.0, 1.1));
+    let wide = 18.0 + 6.0 * open.clamp(0.0, 1.0);
+    let leaf = [door(-18.0, 66.0), door(-wide, far), door(wide, far), door(18.0, 66.0)];
+    for i in 0..4 {
+        t.rod(leaf[i], leaf[(i + 1) % 4], 1.8, SEAM).flat();
+    }
+    t.slab(&leaf, PLANK);
+    for k in [0.33, 0.66] {
+        let (y, w) = (lerp(66.0, far, k), lerp(18.0, wide, k));
+        t.rod(door(-w, y), door(w, y), 1.2, SEAM);
+    }
+    // (its handle)
+    t.dot(door(10.0, lerp(66.0, far, 0.78)), 2.8, GOLD).flat();
     fx.tool(t);
 }
