@@ -11,18 +11,20 @@
 //!   stand does it, from the far edge back to the middle, and the enemies are tossed up from row to row.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, colour, hex,
-    mix, up,
+    jagged, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(slapback).marks(slapped).hit(Hit {
-        star: 1.1,
-        dust: 0.8,
+    ordinary: Act::new(slapback).cold().hit(Hit {
+        star: 0.8,
+        jolt: 0.35,
+        dust: 0.5,
         ..Hit::FULL
     }),
     lv2: Act::new(horns_up).marks(laundry),
@@ -138,15 +140,239 @@ fn print(pen: &mut Pen<'_>, at: P, roll: f64, k: f64, col: Col, a: f64) {
     pen.poly(&pts, col, a);
 }
 
-// ---- Slapback: the slap that comes back
+// ---- What a snack is made of
 
-/// When the hand has cocked, and when it swings, in beats.
-const COCKED: f64 = -0.62;
-const SWINGS: f64 = -0.2;
-/// The slaps: when each lands, in beats.
-const SLAPS: [f64; 4] = [0.0, 0.5, 1.0, 1.25];
-/// How far from the ball's middle the hand's palm is when it slaps, for a hand of size 1.
-const REACH: f64 = 0.66;
+const BUN: Col = hex(0xf4b555);
+const CRUMB: Col = hex(0xffeebb);
+const SAUSAGE: Col = hex(0xcf4a2a);
+const MUSTARD: Col = hex(0xffdf22);
+const WAFFLE: Col = hex(0xf3ae50);
+const WAFFLE_LO: Col = hex(0xa8621e);
+const BERRY: Col = hex(0xff8dba);
+const CHERRY: Col = hex(0xe21d3c);
+const CORN: Col = hex(0xfff6d8);
+const BUTTER: Col = hex(0xf7c244);
+const STRIPE: Col = hex(0xe8323c);
+const PICKLE: Col = hex(0x7dbb3a);
+
+/// The snacks of the stand, one after the other: each time the enemy is another part of its lunch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Snack {
+    /// It is the sausage.
+    Dog,
+    /// It is the scoop.
+    Cone,
+    /// It gets the whole bucket over its head.
+    Corn,
+}
+
+/// A hot dog, the middle of its slit at `at`: its size, its turn, and how far its two halves are from its middle.
+#[derive(Clone, Copy)]
+struct Dog {
+    at: P,
+    roll: f64,
+    k: f64,
+    gap: f64,
+}
+
+/// How far the halves of a bun are apart with something in it.
+const SHUT: f64 = 0.3;
+
+impl Dog {
+    fn place(&self, h: f64) -> Place {
+        Place::facing(up(self.at, h), self.roll).scaled(self.k, self.k)
+    }
+
+    /// Half the bun: its cut edge along the slit, its back up (1) or down (-1).
+    fn half(&self, t: &mut Tool, back: f64) {
+        // (the near one lies a little lower: who is in it looks out)
+        let gap = self.gap + if back < 0.0 { 0.26 } else { 0.0 };
+        let at = |v: Vec<P>| -> Vec<P> { v.into_iter().map(|(x, y)| (x, back * (gap + y))).collect() };
+        let line = [
+            (-2.3, 0.0),
+            (-2.68, 0.32),
+            (-2.42, 0.78),
+            (-1.6, 1.08),
+            (0.0, 1.18),
+            (1.6, 1.08),
+            (2.42, 0.78),
+            (2.68, 0.32),
+            (2.3, 0.0),
+        ];
+        t.slab(&at(smooth(&line, 4)), BUN);
+        // its white side, and the light on its back
+        let cut = [(-2.3, 0.0), (-2.5, 0.2), (-2.2, 0.32), (2.2, 0.32), (2.5, 0.2), (2.3, 0.0)];
+        t.slab(&at(cut.to_vec()), CRUMB).flat();
+        if back > 0.0 {
+            let gleam = [(-1.7, 0.84), (-0.9, 0.98), (0.6, 1.0), (0.6, 0.88), (-0.9, 0.86)];
+            t.slab(&at(gleam.to_vec()), CRUMB).flat();
+        }
+    }
+
+    /// What lies behind the one in it: the far half, and the sausage.
+    fn back(&self, fx: &mut Fx, h: f64, sausage: bool) {
+        let mut t = Tool::new(self.place(h));
+        self.half(&mut t, 1.0);
+        if sausage {
+            let line = curve((-2.85, 0.14), (0.0, -0.2), (2.85, 0.14), 6);
+            t.taper(&line, 0.56 * self.k, 0.56 * self.k, SAUSAGE);
+            t.taper(&[(-2.5, 0.38), (-1.4, 0.26)], 0.09 * self.k, 0.09 * self.k, mix(SAUSAGE, WHITE, 0.6))
+                .flat();
+        }
+        fx.tool(t);
+    }
+
+    /// What lies before it: the near half.
+    fn front(&self, fx: &mut Fx, h: f64) {
+        let mut t = Tool::new(self.place(h));
+        self.half(&mut t, -1.0);
+        fx.tool(t);
+    }
+
+    /// The mustard, a zigzag from end to end over all of it, the part of it from `from` to `to` (0 to 1).
+    fn mustard(&self, fx: &mut Fx, h: f64, from: f64, to: f64) {
+        if to <= from {
+            return;
+        }
+        let place = self.place(h);
+        let pts: Vec<(P, f64)> = (0..=40)
+            .map(|i| lerp(from, to, f64::from(i) / 40.0))
+            .map(|u| (lerp(-2.35, 2.35, u), 0.34 * zigzag(9.0 * u)))
+            // (it hangs down a little over who bulges in the middle)
+            .map(|(x, y)| (place.point((x, y - 0.34 * (1.0 - x * x / 1.4).max(0.0))), 0.16 * self.k))
+            .collect();
+        fx.pipe(h, &pts, MUSTARD, 0.0);
+    }
+
+    /// All of it, with its sausage in it.
+    fn whole(&self, fx: &mut Fx, h: f64) {
+        self.back(fx, h, true);
+        self.front(fx, h);
+        self.mustard(fx, h, 0.0, 1.0);
+    }
+}
+
+/// Up and down in straight lines, from -1 to 1 and back in every 2.
+fn zigzag(x: f64) -> f64 {
+    let u = (0.5 * x).rem_euclid(1.0);
+    4.0 * (u - 0.5).abs() - 1.0
+}
+
+/// A waffle cone, the middle of its mouth at `at`, its tip down.
+fn cone(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    if k <= 0.03 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    let edge = |side: f64, u: f64| (side * lerp(1.2, 0.12, u), -3.0 * u);
+    t.slab(&[edge(-1.0, 0.0), edge(1.0, 0.0), edge(1.0, 1.0), edge(-1.0, 1.0)], WAFFLE);
+    for i in 0..5 {
+        let u = 0.02 + 0.19 * f64::from(i);
+        for side in [-1.0, 1.0] {
+            t.rod(edge(side, u), edge(-side, (u + 0.3).min(1.0)), 0.06 * k, WAFFLE_LO).flat();
+        }
+    }
+    // its rolled lip
+    t.slab(
+        &smooth(
+            &[(-1.32, 0.16), (-1.24, -0.34), (0.0, -0.46), (1.24, -0.34), (1.32, 0.16), (0.0, 0.06), (-1.32, 0.16)],
+            3,
+        ),
+        mix(WAFFLE, WHITE, 0.3),
+    );
+    fx.tool(t);
+}
+
+/// A scoop of ice cream, `r` in radius, pressed `flat`, with a cherry on it.
+fn scoop(fx: &mut Fx, at: P3, roll: f64, r: f64, flat: f64) {
+    if r <= 0.03 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(r * (1.0 + 0.6 * flat), r * (1.0 - flat)));
+    // the cherry on its stem
+    t.taper(&[(0.06, 1.3), (0.2, 1.75), (0.5, 1.95)], 0.05 * r, 0.05 * r, hex(0x3d7a2a));
+    t.dot((0.02, 1.18), 0.36 * r, CHERRY);
+    t.dot((-0.1, 1.3), 0.1 * r, WHITE).flat();
+    for (x, y, d) in [(-0.86, -0.42, 0.3), (-0.34, -0.6, 0.34), (0.3, -0.58, 0.36), (0.86, -0.4, 0.3)] {
+        t.dot((x, y), d * r, BERRY);
+    }
+    t.dot((0.0, 0.0), r, BERRY);
+    t.oval((-0.4, 0.42), 0.24, 0.14, mix(BERRY, WHITE, 0.8)).flat();
+    for (i, (x, y)) in [(0.5, 0.36), (-0.52, -0.1), (0.1, -0.12), (0.62, -0.3), (0.02, 0.62)].into_iter().enumerate() {
+        let q = polar((x, y), 2.4 * i as f64 + 0.4, 0.24);
+        t.rod((x, y), q, 0.055 * r, [GOLD, SNOW, hex(0x57c8e6)][i % 3]).flat();
+    }
+    fx.tool(t);
+}
+
+/// One popped corn on the page of `t`: three fat lobes, two small ones, butter in a fold and a bit of the hull.
+fn corn(t: &mut Tool, c: P, r: f64, seed: u64) {
+    let turned = TAU * rnd(seed, 1);
+    let mut lobe = |a: f64, d: f64, k: f64, col: Col| {
+        t.dot(polar(c, turned + a, d * r), k * r, col);
+    };
+    lobe(3.6, 0.72, 0.36, mix(CORN, BUTTER, 0.75));
+    lobe(0.0, 0.5, 0.6, CORN);
+    lobe(1.9, 0.56, 0.52, CORN);
+    lobe(4.7, 0.5, 0.55, CORN);
+    lobe(2.8, 0.34, 0.42, WHITE);
+    t.dot(polar(c, turned + 3.3, 0.78 * r), 0.15 * r, hex(0xb8621a)).flat();
+}
+
+/// A striped bucket, the middle of its bottom at `at`, open upward; `heap` of popcorn looks out of it (0 to 1).
+fn bucket(fx: &mut Fx, at: P3, roll: f64, k: f64, heap: f64) {
+    if k <= 0.03 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    if heap > 0.0 {
+        for i in 0..7u64 {
+            let x = -1.15 + 0.38 * i as f64;
+            corn(&mut t, (x, 2.3 + 0.42 * heap * (1.0 + (i % 2) as f64 - 0.4 * x * x)), 0.46 * k, 40 + i);
+        }
+    }
+    const N: i32 = 7;
+    for i in 0..N {
+        let u = |i: i32| f64::from(i) / f64::from(N) * 2.0 - 1.0;
+        t.slab(
+            &[(0.98 * u(i), 0.0), (0.98 * u(i + 1), 0.0), (1.46 * u(i + 1), 2.3), (1.46 * u(i), 2.3)],
+            if i % 2 == 0 { STRIPE } else { SNOW },
+        );
+    }
+    t.bar(-1.56, 2.16, 1.56, 2.42, SNOW);
+    fx.tool(t);
+}
+
+/// `n` popcorns thrown up from `at` `age` seconds ago, that come down round it, hop once and lie there; `left` of their size.
+fn popping(fx: &mut Fx, at: P, age: f64, n: u64, far: (f64, f64), left: f64, seed: u64) {
+    if age < 0.0 || left <= 0.03 {
+        return;
+    }
+    for i in 0..n {
+        let seed = seed + 7 * i;
+        let an = (i as f64 + 0.8 * rnd(seed, 3)) * TAU / n as f64;
+        let long = 0.36 + 0.2 * rnd(seed, 4);
+        let (fly, hop) = (seg(age, 0.0, long), seg(age, long, long + 0.16));
+        let to = lerp(far.0, far.1, rnd(seed, 5));
+        let p = polar(at, an, to * eo(fly) + 0.3 * hop);
+        let high = 3.2 * bump(fly) + 0.5 * bump(hop);
+        let mut t = Tool::new(Place::facing(
+            up(p, if high > 0.3 { MID + high } else { 0.3 }),
+            8.0 * rnd2(seed, 6) * (fly + 0.3 * hop),
+        ));
+        corn(&mut t, (0.0, 0.0), (0.3 + 0.08 * rnd(seed, 7)) * left * pop(seg(age, 0.0, 0.08)), seed);
+        fx.tool(t);
+    }
+}
+
+// ---- Slapback: a snack from the stand
+
+/// When the crowd heads the snack back, one and two, in beats; when it is open round the enemy, and claps shut.
+const HEADS: [f64; 2] = [-1.5, -1.0];
+const OPENS: f64 = -0.62;
+const CLAPS: f64 = -0.2;
+/// When the enemy is let go again, in beats.
+const LET_GO: f64 = 2.0;
 
 /// Where a shot ends: the middle of the ball it hits, or the place on the page.
 fn end_of(shot: &Shot) -> (P, bool) {
@@ -161,208 +387,490 @@ fn lean(way: f64) -> (f64, f64) {
     (side, angle((0.0, 0.0), (side * cos(way), side * sin(way))))
 }
 
-fn slapback(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let (c, _) = end_of(shot);
-    let way = shot.at(1.0).1;
-    let (side, leans) = lean(way);
-    let hello = (s.me.0, s.me.1 - 2.45);
-    if s.b < COCKED {
-        // hello! hello! and over, in a cartwheel
-        let grown = pop(s.on(-4.0, -3.75));
-        let flies = eio(s.on(-2.5, COCKED));
-        let waves = 0.5 * sin((s.b + 3.75) * TAU) * (1.0 - s.on(-2.75, -2.5));
-        let far = ((shot.len - 3.6) / shot.len.max(0.1)).clamp(0.1, 1.0);
-        let p = along(hello, shot.at(flies * far).0, seg(flies, 0.0, 0.3));
-        let p = (p.0, p.1 - 1.2 * bump(flies));
-        let roll = waves + side * TAU * eio(seg(flies, 0.1, 0.9)) - 0.65 * side * seg(flies, 0.8, 1.0);
-        let k = lerp(0.9, 1.2, flies) * grown;
-        fx.pose(
-            s.who,
-            Pose {
-                squash: 0.12 * ring(s.since(-4.0), 3.0, 0.5),
-                way: PI / 2.0,
-                ..Pose::REST
-            },
-        );
-        foam(
-            fx,
-            up(p, MID + 0.8 + 1.4 * bump(flies)),
-            roll,
-            Foam {
-                k,
-                wide: side,
-                col: BLUE,
-                lag: -0.4 * waves,
-            },
-        );
-        return;
-    }
-    if s.b > 4.0 {
-        return;
-    }
-    let at = echo(s, c, side, leans, way);
-    if at.k > 0.02 {
-        let f = Foam {
-            k: at.k,
-            wide: at.wide,
-            col: mix(BLUE, GOLD, at.gold),
-            lag: at.lag,
-        };
-        for i in 1..=2 {
-            // the wind it makes
-            let q = polar(at.p, at.goes + PI, 0.7 + 0.6 * f64::from(i));
-            fx.streaks(up(q, MID + 0.4), at.goes, 1.2, 1.6 * at.k, WHITE, 0.8 * at.fast);
+/// Where a shot is thrown back: the sharpest corner of its way (0 to 1 of it, up to where it lands), and the place.
+fn corner(shot: &Shot) -> (f64, P) {
+    let ways: Vec<(f64, f64)> = (1..40)
+        .map(|i| f64::from(i) / 40.0)
+        .map(|u| (u, turn(shot.at(u - 0.025).1, shot.at(u + 0.025).1, 1.0) - shot.at(u - 0.025).1))
+        .collect();
+    let u = (ways.iter())
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .filter(|w| w.1.abs() > 0.3)
+        .map_or(0.5, |w| w.0);
+    (u, shot.at(u).0)
+}
+
+/// What the snack does to whom: everything a snack's end is drawn from.
+struct Lunch<'a> {
+    s: &'a Strike,
+    /// The middle of what it lands on, and whether that is a ball, one under a dome, one that bursts.
+    c: P,
+    hits: bool,
+    dome: bool,
+    gone: bool,
+    ball: Option<usize>,
+    /// Whom the second helping gets, on the beat 1: the middle of the ball, its rim there, and whether it stays.
+    next: Option<(P, P, Option<usize>)>,
+    /// The side the neighbour is on (1 right, -1 left).
+    side: f64,
+}
+
+impl Lunch<'_> {
+    fn new<'a>(s: &'a Strike, shot: &Shot) -> Lunch<'a> {
+        let (c, hits) = end_of(shot);
+        let blow = (s.blows.iter()).find(|b| b.slot == 0 && dist(b.at, c) < 0.8);
+        let next = s.shots.iter().find(|o| o.from_hit).map(|o| {
+            let (q, hits) = end_of(o);
+            let blow = (s.blows.iter()).find(|b| b.slot > 0 && dist(b.at, q) < 0.8);
+            let stays = blow.filter(|b| hits && !b.popped && !b.shielded).map(|b| b.ball);
+            (q, o.at(1.0).0, stays)
+        });
+        Lunch {
+            s,
+            c,
+            hits,
+            dome: blow.is_some_and(|b| b.shielded),
+            gone: blow.is_some_and(|b| b.popped),
+            ball: blow.filter(|b| !b.popped && !b.shielded).map(|b| b.ball),
+            next,
+            side: next.map_or(s.dir(), |(q, ..)| if q.0 >= c.0 { 1.0 } else { -1.0 }),
         }
-        foam(fx, up(at.p, MID + 0.9), at.roll, f);
     }
-    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped && !b.shielded) else {
+}
+
+fn slapback(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.iter().find(|o| !o.from_hit) else {
         return;
     };
-    // left, right, and pat, pat
-    let [one, two, three, four] = SLAPS.map(|t| s.since(t));
-    let turned = 130.0 * fade(one, 0.42) - 110.0 * fade(two, 0.4);
-    let pats = fade(three, 0.16) + fade(four, 0.16);
+    let snack = [Snack::Dog, Snack::Cone, Snack::Corn][s.nth % 3];
+    let l = Lunch::new(s, shot);
+    let (bend, edge) = corner(shot);
+    let tray = vendor(fx, s, snack);
+    stand(fx, s, edge);
+    if s.b >= -2.5 && s.b < OPENS {
+        // from the tray over to the edge, up on one head, up on the next, and back
+        let next = (edge.0 + 1.35 * s.dir(), edge.1);
+        let into = if edge.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+        let (p, u) = if s.b < HEADS[0] {
+            let u = s.on(-2.5, HEADS[0]);
+            let p = shot.at(bend * u).0;
+            (along(tray, p, seg(u, 0.0, 0.4)), u)
+        } else if s.b < HEADS[1] {
+            let u = s.on(HEADS[0], HEADS[1]);
+            let p = along(edge, next, u);
+            ((p.0, p.1 + 1.1 * into * bump(u)), 1.0 + 0.5 * u)
+        } else {
+            let u = s.on(HEADS[1], OPENS);
+            let p = shot.at(lerp(bend, 1.0, 0.5 * u)).0;
+            ((p.0 + (next.0 - edge.0) * (1.0 - u), p.1), 1.5 + 0.5 * u)
+        };
+        let k = lerp(0.42, 0.72, seg(u, 0.0, 0.5));
+        fx.streaks(up(p, MID), shot.at(bend * u.min(1.0)).1, 1.6, 1.2, WHITE, 0.5);
+        whole(fx, snack, p, TAU * u * s.dir(), k, MID + 1.2 + bump(u.min(1.0)));
+        return;
+    }
+    if s.b < OPENS {
+        return;
+    }
+    // (the bun, the cone and the bucket say well enough whom they are for)
+    fx.no_ring();
+    // (from where it was on to the enemy, and there it is open)
+    let from = shot.at(lerp(bend, 1.0, 0.5)).0;
+    let p = along(from, l.c, eio(s.on(OPENS, CLAPS)));
+    match snack {
+        Snack::Dog => hot_dog(fx, &l, p, edge),
+        Snack::Cone => ice_cream(fx, &l, p),
+        Snack::Corn => popcorn(fx, &l, p),
+    }
+}
+
+/// A snack in one piece, for the tray and the air.
+fn whole(fx: &mut Fx, snack: Snack, at: P, roll: f64, k: f64, h: f64) {
+    match snack {
+        Snack::Dog => Dog { at, roll, k, gap: SHUT }.whole(fx, h),
+        Snack::Cone => {
+            let place = Place::facing(up(at, h), roll).scaled(k, k);
+            let (mouth, ball) = (place.point((0.0, 0.5)), place.point((0.0, 1.2)));
+            scoop(fx, up(ball, h), roll, 1.05 * k, 0.0);
+            cone(fx, up(mouth, h), roll, k);
+        }
+        Snack::Corn => {
+            let place = Place::facing(up(at, h), roll).scaled(k, k);
+            bucket(fx, up(place.point((0.0, -1.3)), h), roll, k, 1.0);
+        }
+    }
+}
+
+/// The fighter is the one who sells snacks in the stand: a striped tray before it, a paper cap. Where on it the snack of
+/// this turn waits.
+fn vendor(fx: &mut Fx, s: &Strike, snack: Snack) -> P {
+    let k = pop(s.on(-4.0, -3.75)) * (1.0 - ei(s.on(2.4, 2.8)));
+    let kick = fade(s.since(-2.5), 0.3);
+    let tray = (s.me.0, s.me.1 + 1.5 + 0.2 * kick);
+    let spot = |i: usize| (tray.0 + s.dir() * (0.95 - 0.95 * i as f64), tray.1 - 0.62);
+    let of = [Snack::Dog, Snack::Cone, Snack::Corn];
+    let mine = spot(of.iter().position(|&o| o == snack).unwrap_or(0));
+    if k <= 0.03 {
+        return mine;
+    }
     fx.pose(
-        b.ball,
+        s.who,
         Pose {
-            off: (side * (0.35 * fade(one, 0.2) - 0.3 * fade(two, 0.2)), 0.22 * pats),
-            roll: side * turned,
-            squash: -0.24 * (fade(one, 0.16) + 0.8 * fade(two, 0.16)) - 0.2 * pats,
-            way: if pats > 0.0 { PI / 2.0 } else { way },
+            squash: 0.1 * ring(s.since(-4.0), 2.0, 0.4) - 0.14 * kick,
+            way: PI / 2.0,
             ..Pose::REST
         },
     );
-    for (i, (from, age)) in [(-side, one), (side, two)].into_iter().enumerate() {
-        if age >= 0.0 && i > 0 {
-            fx.star(up(polar(c, way, 1.3), LOW), 1.7, BLUE, age, s.seed + 5);
+    let hop = bump(s.on(-3.5, -3.0)) + 1.3 * bump(s.on(-3.0, -2.5));
+    for (i, o) in of.into_iter().enumerate() {
+        let next = o == snack;
+        if next && s.b >= -2.5 {
+            continue;
         }
-        // its cheek burns
-        let a = seg(age, 0.05, 0.12) * (1.0 - s.on(2.4, 2.9));
-        if a > 0.0 {
-            let mut t = Tool::new(Place::facing(up((c.0 + 0.44 * from, c.1 + 0.08), MID), 0.0).scaled(0.3 * from, 0.3));
-            t.slab(&PALM, if i == 0 { BLUE_LO } else { GOLD_LO })
-                .flat()
-                .glass(0.62 * a);
+        let p = spot(i);
+        let p = if next { (p.0, p.1 - 0.9 * hop) } else { p };
+        let (size, roll) = match o {
+            Snack::Dog => (0.3, -PI / 2.0 + 0.3),
+            Snack::Cone => (0.36, 0.0),
+            Snack::Corn => (0.44, 0.0),
+        };
+        whole(fx, o, p, roll + if next { TAU * eio(s.on(-3.0, -2.5)) } else { 0.0 }, size * k, MID + 0.5);
+    }
+    // the tray, blue and white, on its strap; and the cap
+    let mut t = Tool::new(Place::facing(up(tray, MID + 0.5), 0.0).scaled(k, k));
+    for side in [-1.0, 1.0] {
+        t.taper(&[(side * 1.45, 0.2), (side * 1.05, 1.5), (side * 0.7, 2.2)], 0.1 * k, 0.08 * k, SNOW);
+    }
+    for i in 0..7 {
+        let x = -1.68 + 0.48 * f64::from(i);
+        t.bar(x, -0.5, x + 0.48, 0.24, if i % 2 == 0 { BLUE } else { SNOW });
+    }
+    t.bar(-1.78, 0.14, 1.78, 0.36, SNOW);
+    fx.tool(t);
+    let mut t = Tool::new(Place::facing(up((s.me.0, s.me.1 - 0.86), MID + 0.5), -0.16 * s.dir()).scaled(k, k));
+    t.slab(&[(-0.86, 0.0), (0.86, 0.0), (0.7, 0.5), (0.1, 0.74), (-0.6, 0.56)], SNOW)
+        .slab(&[(-0.86, 0.0), (0.86, 0.0), (0.8, 0.2), (-0.8, 0.2)], BLUE)
+        .flat();
+    fx.tool(t);
+    mine
+}
+
+/// The front row of the stand looks up over the page's edge at `edge`: caps, seen from above. What comes to them they head
+/// back, one, two.
+fn stand(fx: &mut Fx, s: &Strike, edge: P) {
+    let into = if edge.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+    for i in -2..=3i32 {
+        let x = f64::from(i);
+        let comes = 0.06 * f64::from(i + 2);
+        let k = pop(s.on(-2.9 + comes, -2.6 + comes)) * (1.0 - ei(s.on(-0.4 + comes, -0.1 + comes)));
+        if k <= 0.03 {
+            continue;
+        }
+        // (all of them lean to it, and the one under it jumps)
+        let jumps = |n: i32, b: f64| if i == n { bump(s.on(b - 0.2, b + 0.25)) } else { 0.0 };
+        let by = 0.75 * (jumps(0, HEADS[0]) + jumps(1, HEADS[1])) + 0.16 * bump(s.on(HEADS[0], HEADS[1]));
+        let p = (edge.0 + 1.35 * x * s.dir(), edge.1 + into * (by - 0.35));
+        let mut t = Tool::new(Place::facing(up(p, LOW), 0.12 * sin(7.0 * x)).scaled(0.62 * k, -0.62 * k * into));
+        let brim = [(-0.86, 0.3), (-0.8, 1.1), (-0.4, 1.56), (0.4, 1.56), (0.8, 1.1), (0.86, 0.3)];
+        let col = if i % 2 == 0 { BLUE } else { SNOW };
+        let other = if i % 2 == 0 { SNOW } else { BLUE };
+        t.slab(&smooth(&brim, 3), other);
+        t.dot((0.0, 0.0), 0.62 * k, col);
+        for a in [-0.9, 0.9] {
+            t.taper(&[(0.0, 0.0), polar((0.0, 0.0), PI / 2.0 + a, 0.9)], 0.05 * k, 0.05 * k, mix(col, INK, 0.45))
+                .flat();
+        }
+        t.dot((0.0, 0.0), 0.13 * k, other).flat();
+        fx.tool(t);
+    }
+}
+
+/// You are the sausage: the bun claps shut on the ball, squeezes, and the neighbour has the mustard.
+fn hot_dog(fx: &mut Fx, l: &Lunch, p: P, home: P) {
+    let s = l.s;
+    let roll = -0.13 * s.dir() + TAU * s.dir() * 0.35 * (1.0 - eo(s.on(OPENS, CLAPS)));
+    let wide = if l.dome { 1.75 } else { SHUT };
+    let k = lerp(0.72, 1.0, eo(s.on(OPENS, CLAPS)));
+    // open, clap, squeeze, open: out with you; and off it goes
+    let chews = 0.12 * fade(s.since(0.5), 0.2);
+    let leaves = s.on(LET_GO + 0.45, 3.5);
+    let gap = if s.b < 0.0 {
+        lerp(lerp(SHUT, 2.1, eo(s.on(OPENS, CLAPS))), wide, ei(s.on(CLAPS, 0.0)))
+    } else {
+        let opens = if l.gone { 0.95 } else { LET_GO };
+        let open = eo(s.on(opens, opens + 0.25)) * (1.0 - ei(s.on(LET_GO + 0.3, LET_GO + 0.5)));
+        lerp(wide - chews, 1.75, open)
+    };
+    let at = along(p, home, ei(leaves));
+    let dog = Dog {
+        at: (at.0, at.1 - 1.4 * bump(leaves)),
+        roll: roll - TAU * 1.5 * s.dir() * ei(leaves),
+        k: k * (1.0 - ei(leaves)),
+        gap,
+    };
+    let held = s.b < LET_GO + 0.1 && l.hits && !l.gone;
+    let sausage = !(l.gone && s.b > 0.95) || s.b > LET_GO + 0.45;
+    if dog.k > 0.03 {
+        dog.back(fx, if s.b < LET_GO + 0.45 { LOW } else { MID + 0.6 }, sausage);
+        if l.gone && s.b > 0.95 {
+            pickle(fx, s, l.c, l.side);
+        }
+        let over = s.b > CLAPS + 0.05;
+        dog.front(fx, if over { MID + 0.6 } else { LOW });
+        if held || s.b < 0.0 || !l.hits || (l.gone && s.b < 0.95) {
+            // (it is on the sausage as it comes, and on the ball as it shuts)
+            let (h, on) = if s.b < CLAPS { (LOW, 1.0) } else { (MID + 0.7, s.on(CLAPS, -0.05)) };
+            Dog { gap: SHUT, ..dog }.mustard(fx, h, 0.5 - 0.5 * on, 0.5 + 0.5 * on);
+        }
+    }
+    let claps = seg(s.age, 0.0, 0.5);
+    fx.chips(up(l.c, MID + 1.0), None, s.age, 0.6, 9, 6.0, CRUMB, s.seed + 3);
+    if claps > 0.0 && claps < 1.0 && !l.dome {
+        fx.shock(l.c, 3.4, claps, CRUMB);
+    }
+    if let Some(ball) = l.ball {
+        // held tight, squeezed twice, and spat out
+        let hop = seg(s.b, LET_GO + 0.05, LET_GO + 0.7);
+        let tight = (1.0 - s.on(LET_GO, LET_GO + 0.1)) * s.on(-0.01, 0.0);
+        fx.pose(
+            ball,
+            Pose {
+                squash: -tight * (0.04 + 0.24 * fade(s.age, 0.25) + 0.18 * fade(s.since(0.5), 0.2)),
+                way: PI / 2.0 + dog.roll * f64::from(u8::from(held)),
+                lift: 1.5 * bump(hop),
+                off: (0.0, -0.5 * bump(hop)),
+                roll: 360.0 * eo(hop) * s.dir(),
+                ..Pose::REST
+            },
+        );
+        // the mustard is still on it
+        let a = 1.0 - s.on(3.4, 3.8);
+        if !held && s.b > 0.0 && a > 0.0 {
+            let c = (l.c.0, l.c.1 - 0.5 * bump(hop));
+            let turned = TAU * eo(hop) * s.dir() - 0.13 * s.dir();
+            let line: Vec<(P, f64)> = (0..=24)
+                .map(|i| -0.86 + 1.72 * f64::from(i) / 24.0)
+                .map(|x| (off(c, turned, x, 0.3 * zigzag(4.6 * x) * (1.0 - 0.5 * x * x)), 0.15 * a))
+                .collect();
+            fx.pipe(MID + 0.4 + 1.5 * bump(hop), &line, MUSTARD, 0.0);
+        }
+    }
+    // the squirt: out of the end that looks at the neighbour, in a zigzag, and on 1 it is there
+    let end = dog.place(MID).point((2.75 * l.side, 0.0));
+    squirt(fx, l, end);
+}
+
+/// The second helping of a hot dog: mustard, from `end` of it to the neighbour.
+fn squirt(fx: &mut Fx, l: &Lunch, end: P) {
+    let s = l.s;
+    let (to, stays) = match l.next {
+        Some((_, rim, ball)) => (rim, ball),
+        None => (off(end, 0.0, 1.9 * l.side, 1.1), None),
+    };
+    let goes = ei(s.on(0.5, 1.0));
+    if goes <= 0.0 || s.b > 3.6 {
+        return;
+    }
+    let (way, far) = (angle(end, to), dist(end, to));
+    let dries = s.on(2.6, 3.6);
+    let from = 0.12 * eo(s.on(1.0, 1.4)) + 0.88 * dries;
+    if goes > from + 0.02 {
+        let line: Vec<(P, f64)> = (0..=36)
+            .map(|i| lerp(from, goes, f64::from(i) / 36.0))
+            .map(|u| {
+                let side = 0.42 * zigzag(1.6 * u * far) * bump(0.08 + 0.84 * u);
+                (off(end, way, u * far, side), 0.13 + 0.08 * u)
+            })
+            .collect();
+        fx.pipe(if s.b < 1.0 { MID + 0.8 } else { 0.4 }, &line, MUSTARD, 0.0);
+    }
+    if s.b < 1.0 {
+        return;
+    }
+    fx.crown(up(to, MID + 0.5), 1.35, seg(s.since(1.0), 0.0, 0.42), MUSTARD, s.seed + 11);
+    if let (Some(_), Some((c, ..))) = (stays, l.next) {
+        // it runs down its glass
+        let u = s.on(1.0, 3.6);
+        let p = along(c, to, 0.55);
+        let r = pop(s.on(1.0, 1.15)) * (1.0 - ei(u));
+        let mut t = Tool::new(Place::facing(up((p.0, p.1 + 0.3 * ei(u)), MID + 0.3), 0.0).scaled(r, r));
+        for (x, long, w) in [(-0.42, 0.5, 0.15), (0.04, 0.95, 0.19), (0.44, 0.35, 0.14)] {
+            t.taper(&[(x, 0.0), (x, -0.3 - long * eo(u))], 0.12 * r, w * r, MUSTARD);
+        }
+        t.slab(&smooth(&jagged((0.0, 0.0), 0.74, 9, 0.66, 0.2, 0.2, s.seed), 2), MUSTARD);
+        t.oval((-0.2, 0.24), 0.2, 0.1, WHITE).flat();
+        fx.tool(t);
+    }
+}
+
+/// Nobody in it: a pickle rolls out, and lies there.
+fn pickle(fx: &mut Fx, s: &Strike, c: P, side: f64) {
+    let u = eo(s.on(1.05, 2.1));
+    let k = 1.0 - ei(s.on(3.5, 4.0));
+    let p = (c.0 + side * 1.2 * u, c.1 + 1.9 * u);
+    let mut t = Tool::new(Place::facing(up(p, LOW + 0.2), 0.3 * side + 5.0 * side * u).scaled(k, k));
+    t.taper(&curve((-0.8, 0.1), (0.0, -0.24), (0.8, 0.1), 5), 0.42 * k, 0.4 * k, PICKLE);
+    for (x, y) in [(-0.6, 0.2), (-0.15, -0.2), (0.3, 0.16), (0.7, -0.05), (-0.85, -0.1)] {
+        t.dot((x, y), 0.09 * k, mix(PICKLE, INK, 0.4)).flat();
+    }
+    fx.tool(t);
+}
+
+/// You are the scoop: the cone comes up under the ball, a pink scoop and a cherry land on its head.
+fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
+    let s = l.s;
+    let opens = eo(s.on(OPENS, CLAPS));
+    let shuts = ei(s.on(CLAPS, 0.0));
+    let rest = if l.dome { 1.9 } else { 1.0 };
+    let turned = TAU * s.dir() * 0.35 * (1.0 - opens);
+    let k = lerp(0.72, 1.0, opens);
+    // the cone, till it breaks
+    let breaks = s.since(if l.hits { LET_GO } else { 2.6 });
+    let falls = if l.gone { ei(s.on(2.2, 2.7)) } else { 0.0 };
+    if breaks < 0.0 || l.gone {
+        let low = lerp(lerp(0.4, 1.7, opens), 0.42 * rest, shuts) - 0.14 * fade(s.age, 0.2) * f64::from(u8::from(s.b >= 0.0));
+        let at = (p.0 + 1.6 * falls * l.side, p.1 + low * k.max(0.8) + 0.9 * falls);
+        cone(
+            fx,
+            up(at, if s.b < CLAPS { LOW } else { MID + 0.5 }),
+            turned + 1.9 * falls * l.side,
+            k * (1.0 - ei(s.on(3.4, 3.9))),
+        );
+    } else {
+        for (i, way) in [0.3, 1.2, 1.9, 2.9].into_iter().enumerate() {
+            fx.chips(up((l.c.0, l.c.1 + 1.0), MID), Some(way), breaks, 1.1, 5, 4.5, WAFFLE, s.seed + i as u64);
+        }
+        fx.dust(l.c, 2.0, seg(breaks, 0.0, 0.5), s.seed + 8);
+    }
+    // the pink one: on its head, it slips, and on 1 it is on the neighbour's
+    let head = if l.gone { 0.5 } else { 1.42 * rest };
+    let lands = (l.c.0, l.c.1 - head);
+    let (to, stays) = match l.next {
+        Some((c, _, ball)) => ((c.0, c.1 - 1.25), ball),
+        None => ((l.c.0 + 2.6 * l.side, l.c.1 + 0.9), None),
+    };
+    let slips = ei(s.on(0.3, 0.6));
+    let flies = s.on(0.55, 1.0);
+    let melts = s.on(1.6, 3.6);
+    let (at, roll, h, flat) = if s.b < 0.0 {
+        let high = lerp(lerp(0.9, 3.0, opens), head, shuts);
+        ((p.0, p.1 - high), turned, if s.b < CLAPS { LOW } else { MID + 0.6 }, 0.0)
+    } else if s.b < 0.55 {
+        let q = (lands.0 + 0.8 * l.side * slips, lands.1 + 0.25 * slips);
+        (q, 0.5 * l.side * slips, MID + 0.6, 0.3 * fade(s.age, 0.22))
+    } else if s.b < 1.0 {
+        let from = (lands.0 + 0.8 * l.side, lands.1 + 0.25);
+        let q = along(from, to, flies);
+        ((q.0, q.1 - 1.3 * bump(flies)), 0.5 * l.side * (1.0 - flies), MID + 1.0, 0.0)
+    } else {
+        let q = (to.0, to.1 + 0.5 * melts);
+        (q, 0.1 * sin(s.b * PI), MID + 0.5, 0.32 * fade(s.since(1.0), 0.22) + 0.45 * melts)
+    };
+    let r = 0.98 * k * (1.0 - ei(s.on(3.2, 3.8)));
+    scoop(fx, up(at, h), roll, r, flat);
+    if s.b >= 1.0 {
+        fx.crown(up((to.0, to.1 + 0.4), LOW), 1.7, seg(s.since(1.0), 0.0, 0.42), BERRY, s.seed + 12);
+        if stays.is_some() {
+            // it runs down over its face
+            let u = eo(s.on(1.1, 2.8)) * (1.0 - s.on(3.2, 3.8));
+            for (x, long) in [(-0.5, 0.7), (0.05, 1.15), (0.52, 0.55)] {
+                let top = (to.0 + x, to.1 + 0.55);
+                let tip = (top.0, top.1 + 0.2 + long * u);
+                fx.pipe(MID + 0.4, &[(top, 0.17 * u), (tip, 0.21 * u)], BERRY, 0.0);
+            }
+        }
+    }
+    let drop = seg(breaks, 0.0, 0.3);
+    if let Some(ball) = l.ball {
+        fx.pose(
+            ball,
+            Pose {
+                squash: -0.3 * fade(s.age, 0.22) - 0.2 * fade(breaks - 0.3, 0.2),
+                way: PI / 2.0,
+                lift: 0.5 * bump(drop),
+                roll: 14.0 * ring(s.age, 2.0, 0.8),
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// The whole bucket over its head: it goes on popping in there, and on 1 a big one hops over to the neighbour.
+fn popcorn(fx: &mut Fx, l: &Lunch, p: P) {
+    const POPS: [f64; 5] = [0.0, 0.5, 1.0, 1.5, 2.0];
+    let s = l.s;
+    let over = eo(s.on(OPENS, CLAPS));
+    let drops = ei(s.on(CLAPS, 0.0));
+    // (its open edge: over the ball's eyes, on a dome, on the bare mat)
+    let edge = if l.dome {
+        -1.5
+    } else if l.hits && !l.gone {
+        -0.42
+    } else {
+        0.9
+    };
+    let left = 1.0 - ei(s.on(3.2, 3.8));
+    let rattles: f64 = POPS.iter().map(|&b| ring(s.since(b), 2.0, 0.3)).sum();
+    let jumps: f64 = POPS.iter().skip(1).map(|&b| bump(seg(s.b, b, b + 0.3))).sum();
+    let off_ = s.on(LET_GO, 3.0);
+    let k = lerp(0.72, 1.0, over) * (1.0 - ei(off_));
+    // upside down: its bottom is up
+    let bottom = (
+        p.0 - 2.6 * s.dir() * eo(off_),
+        p.1 + lerp(-1.2 - 0.9 * over, edge, drops) - 2.3 * k - 0.4 * jumps - 3.4 * eo(off_),
+    );
+    let roll = PI + 0.12 * s.dir() + 0.1 * rattles - s.dir() * (2.2 * (1.0 - over) + 5.0 * off_);
+    // what lies about already, the wig under it, the bucket, what flies
+    let gone_up = s.b >= LET_GO;
+    if let Some(ball) = l.ball {
+        fx.pose(
+            ball,
+            Pose {
+                squash: -0.28 * fade(s.age, 0.2) - 0.1 * jumps.min(1.0),
+                way: PI / 2.0,
+                roll: 10.0 * rattles + 12.0 * sin(s.t * 40.0) * bump(s.on(2.9, 3.3)),
+                ..Pose::REST
+            },
+        );
+    }
+    if gone_up || s.b >= 0.0 {
+        let wig = if l.gone || !l.hits { 0.35 } else { -0.78 };
+        let shaken = eo(s.on(3.0, 3.3)) * f64::from(u8::from(l.hits && !l.gone));
+        let mut t = Tool::new(Place::facing(up(l.c, if l.hits && !l.gone { MID + 0.3 } else { 0.5 }), 0.0));
+        for i in 0..7u64 {
+            let x = -0.78 + 0.26 * i as f64;
+            let y = -(wig + 0.5 * x * x) + 0.3 * (i % 2) as f64;
+            let q = (x * (1.0 + 1.6 * shaken), y * (1.0 + 0.9 * shaken));
+            corn(&mut t, q, 0.36 * left * (1.0 - shaken), s.seed + 50 + i);
+        }
+        if s.b > 1.9 && left > 0.03 {
             fx.tool(t);
         }
     }
-}
-
-/// How the hand is held while it slaps: where it is, how it is turned, its size, how wide it is seen, how gold it is, how far
-/// its fingers lag, and which way and how fast it goes (0 to 1).
-struct Slap {
-    p: P,
-    roll: f64,
-    k: f64,
-    wide: f64,
-    gold: f64,
-    lag: f64,
-    goes: f64,
-    fast: f64,
-}
-
-/// Where the hand is from the moment it cocks: slap, over the top, slap, over the top again, pat, pat, goodbye, home.
-fn echo(s: &Strike, c: P, side: f64, leans: f64, way: f64) -> Slap {
-    const BIG: [f64; 3] = [1.2, 0.98, 0.78];
-    let tilt = leans.clamp(-0.9, 0.9);
-    // (at a steep slap its fingers come first, not its palm: it stops earlier, so the ball is seen)
-    let touch = |k: f64| 1.0 + (REACH + 1.1 * (leans - tilt).abs()) * k;
-    let from = |r: f64| polar(c, way + PI, r);
-    let back = |r: f64| polar(c, way, r);
-    let over = |r: f64| (c.0, c.1 - r);
-    // (the palm is pressed flat as it slaps)
-    let flat = |t: f64| 0.34 * fade(s.since(t), 0.16);
-    if s.b < SLAPS[0] + 0.1 {
-        let swing = ei(s.on(SWINGS, 0.0));
-        let cock = eo(s.on(COCKED, SWINGS));
-        return Slap {
-            p: from(lerp(lerp(3.6, 4.1, cock), touch(BIG[0]) - 0.2 * flat(0.0), swing)),
-            roll: tilt + side * lerp(-0.65 - 0.3 * cock, 0.12, swing),
-            k: BIG[0],
-            wide: side * (1.0 - flat(0.0)),
-            gold: 0.0,
-            lag: -0.9 * bump(s.on(SWINGS, 0.1)),
-            goes: way,
-            fast: if swing > 0.0 && s.b < 0.0 { 1.0 } else { 0.0 },
-        };
+    let from = (l.c.0, l.c.1 + edge.min(0.4));
+    for (i, &b) in POPS.iter().enumerate() {
+        let n = [11, 4, 4, 4, 9][i];
+        popping(fx, from, s.since(b), n, (1.7, 3.3), left, s.seed + 100 * i as u64);
     }
-    if s.b < SLAPS[1] + 0.1 {
-        // (round the ball, not over it: by the side that is up)
-        let u = s.on(0.1, SLAPS[1]);
-        let swing = ei(seg(u, 0.55, 1.0));
-        let rise = eo(seg(u, 0.0, 0.55));
-        let round = if sin(way + PI / 2.0) > 0.0 { PI } else { -PI };
-        let far = lerp(touch(BIG[0]), touch(BIG[1]) - 0.2 * flat(0.5), u) + 1.9 * bump(seg(u, 0.0, 0.94));
-        return Slap {
-            p: polar(c, way + PI + round * (0.62 * rise + 0.38 * swing), far),
-            roll: lerp(tilt + side * 0.12, tilt + side * 0.75, rise) - side * 0.87 * swing,
-            k: lerp(BIG[0], BIG[1], u),
-            // it turns over at the top, and is gold
-            wide: side * lerp(1.0, -1.0, eio(seg(u, 0.2, 0.7))) * (1.0 - flat(0.5)),
-            gold: seg(u, 0.35, 0.65),
-            lag: 0.9 * bump(seg(u, 0.6, 1.0)),
-            goes: way + PI,
-            fast: if swing > 0.0 && s.b < 0.5 { 1.0 } else { 0.0 },
-        };
+    if k > 0.03 {
+        bucket(fx, up(bottom, MID + 0.6 + 2.0 * off_), roll, k, if s.b < 0.0 { 1.0 - drops } else { 0.0 });
     }
-    // lying across over its head, its fingers to where it came from
-    let lies = tilt - side * PI / 2.0;
-    let home = eio(s.on(2.7, 3.6));
-    if s.b < 1.5 {
-        let u = eio(s.on(0.6, 0.86));
-        let pat = |t: f64| ei(s.on(t - 0.12, t)) * (1.0 - eo(s.on(t + 0.03, t + 0.14)));
-        let down = pat(SLAPS[2]).max(pat(SLAPS[3]));
-        let (a, b) = (
-            back(touch(BIG[1])),
-            over(lerp(touch(BIG[2]) + 0.75, touch(BIG[2]) - 0.05, down)),
-        );
-        let p = along(a, b, u);
-        return Slap {
-            p: (p.0 + 0.9 * side * bump(u), p.1 - 0.4 * bump(u)),
-            roll: lerp(tilt - side * 0.12, lies, u),
-            k: lerp(BIG[1], BIG[2], u),
-            wide: -side,
-            gold: 1.0,
-            lag: 0.0,
-            goes: PI / 2.0,
-            fast: 0.0,
-        };
-    }
-    // goodbye, goodbye, and home in a cartwheel
-    let up_ = eio(s.on(1.5, 1.8));
-    let top = over(lerp(touch(BIG[2]) + 0.75, 2.55, up_));
-    let p = along(top, (s.me.0, s.me.1 - 1.2), home);
-    Slap {
-        p: (p.0, p.1 - 2.4 * bump(home)),
-        roll: lerp(lies, 0.5 * sin((s.b - 1.8) * TAU) * (1.0 - home), up_) - side * TAU * home,
-        k: BIG[2] * (1.0 - ei(seg(home, 0.8, 1.0))),
-        wide: -side,
-        gold: 1.0,
-        lag: 0.0,
-        goes: 0.0,
-        fast: 0.0,
-    }
-}
-
-/// Where the hand slapped the page itself, its print stays.
-fn slapped(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let (c, hits) = end_of(shot);
-    let a = seg(s.age, 0.0, 0.05);
-    if hits || a <= 0.0 || !fx.seen(c, 3.0) {
+    // the big one
+    let Some((c, _, _)) = l.next else { return };
+    let to = (c.0, c.1 - 1.1);
+    let at = if s.b < 0.5 {
         return;
-    }
-    let (side, tilt) = lean(shot.at(1.0).1);
-    let at = (c.0 - side * (1.0 + REACH), c.1);
-    print(
-        &mut fx.stain(),
-        at,
-        tilt.clamp(-0.9, 0.9),
-        1.0,
-        mix(BLUE, WHITE, 0.45),
-        0.4 * a,
-    );
+    } else if s.b < 1.0 {
+        let u = s.on(0.5, 1.0);
+        let q = along(from, to, u);
+        (q.0, q.1 - 1.5 * bump(u))
+    } else {
+        let u = s.on(1.0, 1.6);
+        (to.0 + 1.5 * l.side * u, to.1 - 1.1 * bump(u) + 0.7 * u)
+    };
+    let mut t = Tool::new(Place::facing(up(at, MID + 1.2), 7.0 * s.b));
+    corn(&mut t, (0.0, 0.0), 0.72 * left, s.seed + 77);
+    fx.tool(t);
 }
 
 // ---- HORNS UP: free T-shirts
