@@ -16,8 +16,8 @@ use bf_picture::page::strike::geom::{
     seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, HitKind, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool,
-    WHITE, Wear, Worn, colour, hex, mix, up,
+    Act, BRASS, BRASS_HI, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike,
+    Tool, WHITE, Wear, Worn, colour, hex, land, mix, up,
 };
 
 /// The show.
@@ -28,7 +28,7 @@ pub const SHOW: Show = Show {
         jolt: 0.0,
         ..Hit::FULL
     }),
-    lv3: Act::new(multiball),
+    lv3: Act::new(multiball).marks(chalked).hit(Hit::NONE),
     low: Act::new(tilt).marks(groove).hit(Hit { dust: 0.4, ..Hit::FULL }),
     wears: Some(held),
 };
@@ -911,113 +911,661 @@ fn held(fx: &mut Fx, w: &Worn) {
     );
 }
 
-// ---- MULTIBALL
+// ---- MULTIBALL: the break, and the enemy is the ball at the front
 
-/// How big its balls are.
-const SMALL: f64 = 0.68;
-/// When the gate drops: just before the first leaves.
-const GATE: f64 = 0.35;
+/// How big the pool balls are, how far apart two of them lie in the triangle, and how wide the table's rim is.
+const POOL: f64 = 0.94;
+const RACKED: f64 = 1.95;
+const RIM: f64 = 0.62;
+/// The cloth, its shade under the rim, and the wood.
+const CLOTH: Col = hex(0x23a05c);
+const CLOTH_LO: Col = hex(0x126a42);
+const WOOD: Col = hex(0xb4682c);
+const WOOD_HI: Col = hex(0xe6a45c);
+const WOOD_LO: Col = hex(0x5b2a18);
+/// The chalk on the cue's tip.
+const CHALK: Col = hex(0x4aa8ff);
+/// The black ball.
+const BLACK: Col = hex(0x262a38);
+/// The five coloured ones, and which of them are half white.
+const FIVE: [(Col, bool); 5] = [
+    (hex(0xe8342c), false),
+    (hex(0x2f62e6), true),
+    (hex(0xff8f1c), false),
+    (hex(0x9a45d8), true),
+    (BLACK, false),
+];
+/// The beats: the triangle stands, the balls are in it, it goes, the white ball lies, and the cue strikes it.
+const RACK: f64 = -3.5;
+const SET: f64 = -2.0;
+const STRUCK: f64 = -0.32;
 
-fn multiball(fx: &mut Fx, s: &Strike) {
-    let n = s.shots.len();
-    if n == 0 {
+/// The pool table under the enemies.
+struct Pool {
+    /// The enemy at the front of the triangle, and the way the triangle opens behind it.
+    front: P,
+    way: f64,
+    /// Where the white ball lies before the break.
+    white: P,
+    /// The table's corners, its rim's outer edge.
+    lo: P,
+    hi: P,
+    /// Which way over the page its far side is from the shooter: 1 to the right.
+    dir: f64,
+}
+
+impl Pool {
+    fn of(s: &Strike) -> Pool {
+        let front = s.blows.first().map_or(s.to, |b| b.at);
+        let base = angle(s.me, front);
+        let others: Vec<P> = (s.foes.iter())
+            .map(|b| b.at)
+            .filter(|&p| dist(p, front) > 0.5)
+            .collect();
+        // how much room there is round what lies at `p`
+        let room = |p: P| {
+            let edge = (p.0 - 1.8)
+                .min(s.page.0 - 1.8 - p.0)
+                .min(p.1 - 1.8)
+                .min(s.page.1 - 1.8 - p.1);
+            others.iter().map(|&o| dist(o, p) - 1.0 - POOL).fold(edge, f64::min)
+        };
+        let good = |way: f64| {
+            let rack = (0..5).map(|i| room(racked(front, way, i))).fold(0.12, f64::min);
+            let white = room(off(front, way, -3.5, 0.0)).min(0.12);
+            6.0 * rack + 3.0 * white - 0.5 * (way - base).abs()
+        };
+        let ways = (-10..=10).map(|i| base + 0.16 * f64::from(i));
+        let way = ways.max_by(|&a, &b| good(a).total_cmp(&good(b))).unwrap_or(base);
+        // (near enough to stand in the hit's picture with its cue)
+        let white = [3.6, 3.3, 3.0]
+            .into_iter()
+            .map(|d| off(front, way, -d, 0.0))
+            .find(|&p| room(p) > 0.0)
+            .unwrap_or(off(front, way, -3.0, 0.0));
+        // the table lies round all of them
+        let all = || {
+            let rack = (0..5).map(move |i| racked(front, way, i));
+            others.iter().copied().chain([front, white]).chain(rack)
+        };
+        let least = |f: fn(P) -> f64| all().map(f).fold(f64::INFINITY, f64::min);
+        let most = |f: fn(P) -> f64| all().map(f).fold(f64::NEG_INFINITY, f64::max);
+        // (at least so wide, and not past the page)
+        let span = |a: f64, b: f64, wide: f64, page: f64| {
+            let (mut a, mut b) = (a - RIM - 1.15, b + RIM + 1.15);
+            let more = ((wide - (b - a)) / 2.0).max(0.0);
+            (a, b) = (a - more, b + more);
+            let by = (0.35 - a).max(0.0) - (b - page + 0.35).max(0.0);
+            ((a + by).max(0.35), (b + by).min(page - 0.35))
+        };
+        let (x0, x1) = span(least(|p| p.0), most(|p| p.0), 9.6, s.page.0);
+        let (y0, y1) = span(least(|p| p.1), most(|p| p.1), 13.6, s.page.1);
+        Pool {
+            front,
+            way,
+            white,
+            lo: (x0, y0),
+            hi: (x1, y1),
+            dir: s.dir(),
+        }
+    }
+
+    /// The pockets: the four corners, and the middles of the two long sides.
+    fn pockets(&self) -> [P; 6] {
+        let k = 0.75 * RIM;
+        let (x0, y0, x1, y1) = (self.lo.0 + k, self.lo.1 + k, self.hi.0 - k, self.hi.1 - k);
+        let mid = (y0 + y1) / 2.0;
+        [(x0, y0), (x1, y0), (x0, mid), (x1, mid), (x0, y1), (x1, y1)]
+    }
+
+    /// The ways a ball can run from `from` to `to` off one cushion or two, as a ball runs.
+    fn banks(&self, from: P, to: P) -> Vec<Vec<P>> {
+        let k = RIM + POOL;
+        // (a cushion: whether it stands upright, and where)
+        let cushions = [
+            (true, self.lo.0 + k),
+            (true, self.hi.0 - k),
+            (false, self.lo.1 + k),
+            (false, self.hi.1 - k),
+        ];
+        let mirror = |p: P, (tall, at): (bool, f64)| {
+            if tall {
+                (2.0 * at - p.0, p.1)
+            } else {
+                (p.0, 2.0 * at - p.1)
+            }
+        };
+        let meets = |p: P, q: P, (tall, at): (bool, f64)| {
+            let (a, b) = if tall { (p.0, q.0) } else { (p.1, q.1) };
+            let u = (at - a) / (b - a);
+            (u > 0.02 && u < 0.98).then(|| along(p, q, u))
+        };
+        // (on the cloth, and not in a corner)
+        let on_it = |p: &P| {
+            p.0 > self.lo.0 + k - 0.01
+                && p.0 < self.hi.0 - k + 0.01
+                && p.1 > self.lo.1 + k - 0.01
+                && p.1 < self.hi.1 - k + 0.01
+        };
+        let mut ways: Vec<Vec<P>> = Vec::new();
+        for (i, &c) in cushions.iter().enumerate() {
+            if let Some(p) = meets(from, mirror(to, c), c).filter(on_it) {
+                ways.push(vec![from, p, to]);
+            }
+            for (_, &d) in cushions.iter().enumerate().filter(|&(j, _)| j != i) {
+                let last = mirror(to, d);
+                if let Some(p) = meets(from, mirror(last, c), c).filter(on_it)
+                    && let Some(q) = meets(p, last, d).filter(on_it)
+                {
+                    ways.push(vec![from, p, q, to]);
+                }
+            }
+        }
+        ways
+    }
+
+    /// The way of a ball of the triangle from `from` to the middle `to` of what it strikes: about `long`, clear of `balls`.
+    fn banked(&self, from: P, to: P, long: f64, balls: &[P]) -> Vec<P> {
+        let good = |w: &Vec<P>| {
+            // (it was the break that sent it off: not back at the white ball; and not over whom it comes back to)
+            let off_ = cos(angle(w[0], w[1]) - self.way);
+            let last = [w[w.len() - 2], to];
+            let others: Vec<P> = balls.iter().copied().filter(|&p| dist(p, to) > 0.5).collect();
+            let near = clear(&w[..w.len() - 1], balls).min(clear(&last, &others));
+            2.5 * near - 0.22 * (runs(w) - long).abs() + 0.8 * off_.min(0.3)
+        };
+        let best = (self.banks(from, to).into_iter()).max_by(|a, b| good(a).total_cmp(&good(b)));
+        best.unwrap_or_else(|| vec![from, to])
+    }
+
+    /// The way of the white ball after the break, from `from` over a cushion or two to the pocket it will drop into: past
+    /// everybody, and to one that is in the picture, near the enemies and not under the score.
+    fn scratch(&self, from: P, balls: &[P]) -> Vec<P> {
+        let n = balls.len().max(1) as f64;
+        let sum = balls.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+        let mid = if balls.is_empty() {
+            self.front
+        } else {
+            (sum.0 / n, sum.1 / n)
+        };
+        let good = |w: &Vec<P>| {
+            let q = w[w.len() - 1];
+            // (the camera shows more of the far side than of the shooter's)
+            let high = if q.1 < self.lo.1 + 1.5 { 3.0 } else { 0.0 };
+            let edge = if (q.0 - mid.0) * self.dir < 0.0 { 2.0 } else { 0.0 };
+            7.0 * clear(w, balls) - 0.12 * (runs(w) - 11.0).abs() - 0.35 * dist(q, mid) - high - edge
+        };
+        let ways = self.pockets().into_iter().flat_map(|q| {
+            let mut ways = self.banks(from, q);
+            ways.push(vec![from, q]);
+            ways
+        });
+        let best = ways.max_by(|a, b| good(a).total_cmp(&good(b)));
+        best.unwrap_or_else(|| vec![from, self.pockets()[4]])
+    }
+
+    /// The pocket a ball at `from` drops into, away from `struck`, with nobody of `others` in between.
+    fn pocket(&self, from: P, struck: P, others: &[P]) -> P {
+        let good = |q: P| {
+            let near = (1..=6)
+                .map(|i| along(from, q, f64::from(i) / 6.0))
+                .flat_map(|p| others.iter().map(move |&o| dist(p, o)))
+                .fold(1.9, f64::min);
+            5.0 * near - 0.4 * dist(from, q) + 0.8 * cos(angle(from, q) - angle(struck, from))
+        };
+        let all = self.pockets();
+        (all.into_iter())
+            .max_by(|&a, &b| good(a).total_cmp(&good(b)))
+            .unwrap_or(all[0])
+    }
+}
+
+/// How long the way `w` is.
+fn runs(w: &[P]) -> f64 {
+    w.windows(2).map(|q| dist(q[0], q[1])).sum()
+}
+
+/// How near the way `w` of a pool ball comes to any of `balls`, up to where it is clear of all of them.
+fn clear(w: &[P], balls: &[P]) -> f64 {
+    (w.windows(2))
+        .flat_map(|q| (0..=6).map(move |i| along(q[0], q[1], f64::from(i) / 6.0)))
+        .flat_map(|p| balls.iter().map(move |&o| dist(p, o)))
+        .fold(1.95, f64::min)
+}
+
+/// Where the ball `i` of the five lies in the triangle behind the one at `front`.
+fn racked(front: P, way: f64, i: usize) -> P {
+    let row = 0.866 * RACKED;
+    let (on, across) = [
+        (row, -0.5 * RACKED),
+        (row, 0.5 * RACKED),
+        (2.0 * row, 0.0),
+        (2.0 * row, -RACKED),
+        (2.0 * row, RACKED),
+    ][i.min(4)];
+    off(front, way, on, across)
+}
+
+/// A pool ball, `r` big, rolled `turns` along `way`; `band` for one that is half white. `dark` as it drops into a pocket.
+fn pool_ball(fx: &mut Fx, at: P3, r: f64, way: f64, turns: f64, col: Col, band: bool, dark: f64) {
+    if r <= 0.05 {
         return;
     }
-    let go = s.shots.iter().map(|shot| leaves(s, shot)).fold(f64::INFINITY, f64::min);
-    let last = s.shots.iter().map(|shot| leaves(s, shot)).fold(go, f64::max);
-    let slot = |i: usize| off(s.me, s.way, 2.15, (i as f64 - (n as f64 - 1.0) / 2.0) * 1.5);
-    lock(fx, s, n, go, last);
-    kickers(fx, s, 1.4, SMALL);
-    for (i, shot) in s.shots.iter().enumerate() {
-        let from = slot(i);
-        if shot.gone < 0.0 {
-            // clack, clack, clack: into its place in the row
-            let b0 = -4.0 + 0.8 * i as f64 / n as f64;
-            let u = s.on(b0, b0 + 0.3);
+    let mut t = Tool::new(Place::facing(at, way));
+    t.dot((0.0, 0.0), r, if band { PEARL } else { col });
+    if band {
+        // a belt round it, across its way, that comes round as it rolls
+        let lean = 0.55 * sin(TAU * turns);
+        let belt = |k: f64| {
+            (0..=8).map(move |i| {
+                let y = lerp(-0.94, 0.94, f64::from(i) / 8.0);
+                let wide = (1.0 - y * y).max(0.0).sqrt();
+                (r * wide * (0.62 * lean + k * 0.5).clamp(-0.97, 0.97), r * y)
+            })
+        };
+        let pts: Vec<P> = belt(1.0)
+            .chain(belt(-1.0).collect::<Vec<_>>().into_iter().rev())
+            .collect();
+        t.slab(&pts, col).flat();
+    }
+    // the black one has a white spot, with nothing in it
+    let a = 0.45 * sin(TAU * turns);
+    if col == BLACK {
+        t.oval((0.6 * r * sin(a), 0.0), 0.42 * r * cos(a), 0.42 * r, PEARL)
+            .flat();
+    }
+    t.oval(turned((-0.36 * r, 0.42 * r), way), 0.17 * r, 0.17 * r, WHITE)
+        .hot();
+    if dark > 0.0 {
+        t.tint(NAVY_LO, 0.75 * dark);
+    }
+    fx.tool(t);
+}
+
+/// The point `p` of the upright screen on the page of a tool turned by `way`.
+fn turned(p: P, way: f64) -> P {
+    (p.0 * cos(way) - p.1 * sin(way), p.0 * sin(way) + p.1 * cos(way))
+}
+
+fn multiball(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    fx.no_ring();
+    let pool = Pool::of(s);
+    let b = seen(s);
+    let popped = s.blows.first().is_none_or(|b| b.popped);
+    let ends = if popped { 3.0 } else { 3.48 };
+    table(fx, s, &pool, b, ends);
+    triangle(fx, s, &pool);
+    five(fx, s, &pool, b);
+    white_ball(fx, s, &pool, b, if popped { 1.0 } else { 0.0 });
+    cue(fx, s, &pool, b);
+    // it leans into every stroke of the cue
+    let stroke = 0.55 * (bump(s.on(-1.5, -1.0)) + bump(s.on(-1.0, -0.55))) + 0.9 * bump(s.on(-0.6, -0.2));
+    fx.pose(
+        s.who,
+        Pose {
+            off: polar((0.0, 0.0), s.way, -stroke),
+            squash: -0.16 * (fade(s.since(-4.0), 0.2) + fade(s.since(RACK), 0.2)),
+            way: PI / 2.0,
+            lift: 1.4 * bump(s.on(-4.0, -3.5)),
+            ..Pose::REST
+        },
+    );
+    // and they jump for joy: foul
+    if !popped {
+        for (i, f) in s.foes.iter().enumerate() {
+            let t = 3.04 + 0.07 * i as f64;
+            fx.pose(
+                f.ball,
+                Pose {
+                    lift: 1.3 * bump(seg(b, t, t + 0.4)),
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+}
+
+/// The table: its cloth is rolled out under the enemies, its rim snaps up round it, and at `ends` it is rolled up again.
+fn table(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64, ends: f64) {
+    let out = eo(s.on(-4.0, -3.55));
+    let back = ei(seg(b, ends, ends + 0.42));
+    if out <= 0.0 || back >= 1.0 {
+        return;
+    }
+    let (lo, hi) = (pool.lo, pool.hi);
+    // (it is rolled out from the shooter's side, and up again to it)
+    let (x0, x1) = if s.side == 0 {
+        (lo.0, lerp(lo.0, hi.0, out * (1.0 - back)))
+    } else {
+        (lerp(hi.0, lo.0, out * (1.0 - back)), hi.0)
+    };
+    let box_ = |x0: f64, y0: f64, x1: f64, y1: f64| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    let k = pop(s.on(-3.7, RACK)) * (1.0 - seg(back, 0.0, 0.3));
+    let r = RIM * k;
+    if k > 0.05 {
+        fx.paper()
+            .poly(&box_(x0 - 0.12, lo.1 - 0.12, x1 + 0.12, hi.1 + 0.12), INK, 1.0)
+            .poly(&box_(x0, lo.1, x1, hi.1), WOOD, 1.0)
+            .poly(&box_(x0 + 0.1, lo.1 + 0.1, x1 - 0.1, lo.1 + 0.24), WOOD_HI, 1.0)
+            .poly(&box_(x0 + 0.1, lo.1 + 0.1, x0 + 0.24, hi.1 - 0.1), WOOD_HI, 1.0)
+            .poly(
+                &box_(x0 + r - 0.1, lo.1 + r - 0.1, x1 - r + 0.1, hi.1 - r + 0.1),
+                WOOD_LO,
+                1.0,
+            );
+    }
+    fx.paper()
+        .poly(&box_(x0 + r, lo.1 + r, x1 - r, hi.1 - r), CLOTH_LO, 1.0)
+        .poly(
+            &box_(x0 + r + 0.28 * k, lo.1 + r + 0.28 * k, x1 - r, hi.1 - r),
+            CLOTH,
+            1.0,
+        );
+    if k > 0.05 {
+        for q in pool.pockets() {
+            fx.paper()
+                .disc(q, 0.98 * k, INK, 1.0)
+                .disc(q, 0.88 * k, BRASS, 1.0)
+                .disc(q, 0.68 * k, hex(0x0e0a14), 1.0);
+        }
+    }
+    // the roll at its edge
+    let rolls = if back > 0.0 { back } else { out };
+    if rolls < 1.0 {
+        let x = if s.side == 0 { x1 } else { x0 };
+        let fat = 0.42 + 0.5 * if back > 0.0 { back } else { 1.0 - out };
+        let line: Vec<(P, f64)> = (0..=4)
+            .map(|i| ((x, lerp(lo.1 - 0.1, hi.1 + 0.1, f64::from(i) / 4.0)), fat))
+            .collect();
+        fx.pipe(LOW, &line, mix(CLOTH, CLOTH_LO, 0.35), 0.0);
+    }
+}
+
+/// The wooden triangle: it drops round the enemy, holds the five as they pop up, and is lifted off.
+fn triangle(fx: &mut Fx, s: &Strike, pool: &Pool) {
+    let falls = s.on(RACK - 0.35, RACK);
+    let lifted = ei(s.on(SET + 0.15, SET + 0.75));
+    if falls <= 0.0 || lifted >= 1.0 {
+        return;
+    }
+    let out = 1.0 + 0.22;
+    let row = 0.866 * RACKED;
+    let at = |on: f64, across: f64| {
+        let p = off(pool.front, pool.way, on, across);
+        off(p, pool.way, 5.0 * lifted, 0.0)
+    };
+    let corners = [
+        at(-2.0 * out, 0.0),
+        at(2.0 * row + out, RACKED + 1.732 * out),
+        at(2.0 * row + out, -(RACKED + 1.732 * out)),
+        at(-2.0 * out, 0.0),
+        at(row, 0.5 * (RACKED + 1.732 * out)),
+    ];
+    let k = eo(seg(falls, 0.0, 0.5)) * (1.0 - 0.9 * lifted);
+    let mid = at(row, 0.0);
+    // (bigger the higher it is)
+    let high = 6.0 * (1.0 - falls * falls) + 5.0 * lifted;
+    let big = k * (1.0 + 0.09 * high);
+    let line: Vec<(P, f64)> = corners[..4].iter().map(|&c| (along(mid, c, big), 0.24 * big)).collect();
+    fx.pipe(MID + 0.6 + high, &line, WOOD_HI, 0.35);
+    for (i, &c) in corners[..3].iter().enumerate() {
+        fx.dust(c, 0.9, s.since(RACK) / 0.35, s.seed + 90 + i as u64);
+    }
+}
+
+/// The five balls of the triangle: tok, tok, tok, tok, tok they are there; the break sends them off, off the cushions, each to
+/// whom the rules say on its own eighth, and into a pocket.
+fn five(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64) {
+    let own: Vec<&Blow> = (s.blows.iter())
+        .filter(|b| !matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_) | HitKind::ThrownBack))
+        .collect();
+    let balls: Vec<P> = s.foes.iter().map(|f| f.at).collect();
+    for (i, &(col, band)) in FIVE.iter().enumerate() {
+        let from = racked(pool.front, pool.way, i);
+        let there = -3.0 + 0.25 * i as f64;
+        if b < 0.0 || s.age <= 0.0 {
+            let u = s.on(there - 0.12, there);
             if u > 0.0 {
-                let p = off(from, s.way, -2.6 * (1.0 - u * u), 0.0);
-                let shake = 0.05 * sin(s.t * 60.0 + i as f64) * s.on(-3.0, go);
-                chrome(
+                let lands = 1.0 + 0.22 * fade(s.since(there), 0.22);
+                let press = if s.now >= 0.0 { 0.08 } else { 0.0 };
+                let at = off(from, pool.way, press, 0.0);
+                let high = 3.5 * (1.0 - u);
+                pool_ball(
                     fx,
-                    up((p.0 + shake, p.1), MID + 0.4 + 3.0 * (1.0 - u * u)),
-                    SMALL * eo(seg(u, 0.0, 0.5)),
-                    s.way,
-                    0.6 * u,
+                    up(at, MID + high),
+                    POOL * lands * eo(u),
+                    pool.way,
+                    0.1 * i as f64,
+                    col,
+                    band,
+                    0.0,
                 );
             }
             continue;
         }
-        if shot.flies() || shot.age <= 0.0 {
-            let (p, head) = shot.at(shot.u);
-            let p = along(from, p, eo(seg(shot.u, 0.0, 0.16)));
-            fx.trail(MID, &shot.tail_at(shot.u, 3.4), 0.75 * SMALL, GLEAM, 0.85);
-            chrome(fx, up(p, MID + 0.4), SMALL, head, shot.u * shot.len / (TAU * SMALL));
-        } else {
-            // off whatever it hit, over the page's lower edge or its upper
-            let (touch, head) = shot.at(1.0);
-            let from = off(touch, head, -SMALL, 0.0);
-            let clear = |an: f64| {
-                let line = (2..8).map(|d| polar(from, an, f64::from(d)));
-                line.flat_map(|p| s.foes.iter().chain(&s.mates).map(move |b| dist(b.at, p)))
-                    .fold(2.5, f64::min)
-            };
-            let ways = (0..9).map(|j| head + PI + 0.28 * f64::from(j - 4) + 0.2 * rnd(s.seed, 60 + i as u64));
-            let back = ways.max_by(|&a, &b| clear(a).total_cmp(&clear(b))).unwrap_or(head + PI);
-            let u = seg(shot.age, 0.0, 1.15);
-            if u < 1.0 {
-                let p = polar(from, back, 8.0 * lerp(u, eo(u), 0.6));
-                chrome(
-                    fx,
-                    up(
-                        p,
-                        MID + 0.4 + 2.6 * bump(seg(u, 0.0, 0.35)) + 0.9 * bump(seg(u, 0.35, 0.6)),
-                    ),
-                    SMALL * (1.0 - ei(seg(u, 0.75, 1.0))),
-                    back,
-                    2.0 * u,
-                );
-            }
+        // which shot it is: the white one has the first
+        let shot = s.shots.get(i + 1);
+        let lands = 0.5 * (i + 1) as f64;
+        let blow = own.iter().find(|b| b.slot == i + 1);
+        let to = match (blow, shot) {
+            (Some(b), _) => Some(b.at),
+            (None, Some(shot)) => Some(shot.at(1.0).0),
+            (None, None) => None,
+        };
+        let Some(to) = to else {
+            // the fifth has nobody to strike: straight into a pocket
+            let q = pool.pocket(from, pool.front, &balls);
+            rolls_in(fx, s, from, q, eo(seg(b, 0.0, 0.8)), b - 0.8, (col, band), 0.0);
+            continue;
+        };
+        let mut path = pool.banked(from, to, 6.0 + 7.5 * lands, &balls);
+        let last = path[path.len().saturating_sub(2)];
+        let struck = blow.is_some();
+        let touch = off(to, angle(to, last), if struck { 1.0 + POOL } else { 0.0 }, 0.0);
+        if let Some(end) = path.last_mut() {
+            *end = touch;
         }
-    }
-    for b in &s.blows {
-        dinged(fx, b, (0.0, 0.0));
+        let far = runs(&path);
+        if b < lands {
+            let x = seg(b, 0.0, lands);
+            let u = lerp(x, eo(x), 0.45);
+            let (at, way) = along_path(&path, u);
+            let tail: Vec<P> = (0..=8)
+                .map(|j| along_path(&path, u - (3.6 / far.max(1.0)).min(u) * (1.0 - f64::from(j) / 8.0)).0)
+                .collect();
+            fx.trail(LOW, &tail, 0.8 * POOL, col, 0.85);
+            pool_ball(
+                fx,
+                up(at, MID + 0.2),
+                POOL,
+                way,
+                0.1 * i as f64 + u * far / 6.0,
+                col,
+                band,
+                0.0,
+            );
+            continue;
+        }
+        // clack; and on into a pocket, clunk, an eighth later
+        let q = pool.pocket(touch, if struck { to } else { last }, &balls);
+        let u = seg(b, lands + 0.04, lands + 0.5);
+        rolls_in(
+            fx,
+            s,
+            touch,
+            q,
+            lerp(u, eo(u), 0.5),
+            b - lands - 0.5,
+            (col, band),
+            0.1 * i as f64,
+        );
+        if let Some(blow) = blow {
+            kissed(fx, s, blow, angle(touch, to), touch);
+        }
     }
 }
 
-/// The lock the balls wait in: a brass trough with a gate in front that drops at `go`; it goes when the `last` has left.
-fn lock(fx: &mut Fx, s: &Strike, n: usize, go: f64, last: f64) {
-    let k = pop(s.on(-4.0, -3.75)) * (1.0 - ei(s.on(last + 0.4, last + 0.9)));
-    if k <= 0.05 {
+/// A ball that rolls from `from` into the pocket `q`, `u` of the way; `since` it is there, beats.
+fn rolls_in(fx: &mut Fx, s: &Strike, from: P, q: P, u: f64, since: f64, (col, band): (Col, bool), turns: f64) {
+    let far = dist(from, q);
+    let way = angle(from, q);
+    let turns = turns + u * far / 6.0;
+    if since < 0.0 {
+        pool_ball(fx, up(along(from, q, u), MID), POOL, way, turns, col, band, 0.0);
+    } else {
+        let sinks = seg(since, 0.0, 0.22);
+        if sinks < 1.0 {
+            pool_ball(
+                fx,
+                up(q, LOW),
+                POOL * lerp(0.9, 0.4, sinks),
+                way,
+                turns + sinks,
+                col,
+                band,
+                sinks,
+            );
+        }
+        let ringed = fade(since * s.beat, 0.3);
+        if ringed > 0.0 {
+            fx.light()
+                .ring(q, 0.86 + 0.5 * (1.0 - ringed), 0.2 * ringed, LAMP, ringed);
+        }
+    }
+}
+
+/// The blow `blow`, struck by a ball that comes at it along `way` and touches it at `touch`.
+fn kissed(fx: &mut Fx, s: &Strike, blow: &Blow, way: f64, touch: P) {
+    let blow = Blow {
+        way,
+        rim: along(touch, blow.at, POOL / (1.0 + POOL)),
+        ..*blow
+    };
+    land(fx, s, &blow, &Hit { star: 0.8, ..Hit::FULL });
+}
+
+/// The white ball: laid down, struck, CRACK into the triangle; and then it rolls, slower and slower, to the lip of a pocket,
+/// totters, and falls in. `soon` (1) if there is nobody left to see it.
+fn white_ball(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64, soon: f64) {
+    let lies = SET + 0.5;
+    let u = s.on(lies - 0.3, lies);
+    if u <= 0.0 {
         return;
     }
-    let half = (n as f64 * 0.75 + 0.15) * k;
-    let mut t = Tool::new(Place::along(up(off(s.me, s.way, 2.15, 0.0), LOW), s.way));
-    t.bar(-0.95, -half - 0.25, -0.7, half + 0.25, BRASS)
-        .metal()
-        .bar(-0.95, half, 0.75, half + 0.3, BRASS)
-        .metal()
-        .bar(-0.95, -half - 0.3, 0.75, -half, BRASS)
-        .metal()
-        .bar(-0.72, -half, 0.75, half, NAVY)
+    let touch = off(pool.front, pool.way, -1.0 - POOL, 0.0);
+    if b < 0.0 || s.age <= 0.0 {
+        let run = seg(b, STRUCK, 0.0);
+        let at = along(pool.white, touch, run);
+        if run > 0.0 {
+            fx.streaks(up(off(at, pool.way, -0.8, 0.0), MID), pool.way, 2.6, 0.9, WHITE, 0.9);
+        }
+        let high = 6.0 * (1.0 - u * u) + 0.9 * bump(s.on(lies, lies + 0.25));
+        pool_ball(
+            fx,
+            up(at, MID + 0.1 + high),
+            POOL * eo(u),
+            pool.way,
+            0.0,
+            WHITE,
+            false,
+            0.0,
+        );
+        if let Some(blow) = s.blows.first().filter(|b| b.landed()) {
+            kissed(fx, s, blow, pool.way, touch);
+        }
+        return;
+    }
+    if let Some(blow) = s.blows.first() {
+        kissed(fx, s, blow, pool.way, touch);
+    }
+    let balls: Vec<P> = s.foes.iter().map(|f| f.at).collect();
+    let mut path = pool.scratch(touch, &balls);
+    let q = path.last().copied().unwrap_or(touch);
+    let before = path[path.len().saturating_sub(2)];
+    let lip = off(q, angle(before, q), -0.92, 0.0);
+    if let Some(end) = path.last_mut() {
+        *end = lip;
+    }
+    let (there, falls) = if soon > 0.0 { (1.2, 2.0) } else { (2.05, 3.0) };
+    let u = seg(b, 0.05, there);
+    let (at, way) = along_path(&path, lerp(u, 1.0 - (1.0 - u) * (1.0 - u), 0.85));
+    // it totters: a little over, back, more over, back ...
+    let t = seg(b, there, falls);
+    let totter = if t < 1.0 {
+        0.42 * sin(TAU * 2.5 * t) * t.sqrt()
+    } else {
+        0.0
+    };
+    let turns = (u * runs(&path) + totter) / 6.0;
+    let since = b - falls;
+    if since < 0.0 {
+        pool_ball(
+            fx,
+            up(off(at, way, totter, 0.0), MID + 0.1),
+            POOL,
+            way,
+            turns,
+            WHITE,
+            false,
+            0.0,
+        );
+    } else {
+        rolls_in(fx, s, lip, q, 1.0, since, (WHITE, false), turns);
+        fx.dust(q, 1.0, since / 0.6, s.seed + 77);
+    }
+}
+
+/// The cue: it comes in behind the white ball, to and fro, to and fro, holds its breath, strikes, and is drawn back.
+fn cue(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64) {
+    let comes = eo(s.on(SET + 0.35, SET + 0.7));
+    let goes = ei(seg(b, 0.25, 0.9));
+    if comes <= 0.0 || goes >= 1.0 {
+        return;
+    }
+    let mut gap = 0.45 + 1.5 * bump(s.on(-1.5, -1.0)) + 1.5 * bump(s.on(-1.0, -0.56));
+    gap += 2.3 * eio(s.on(-0.6, -0.42)) * (1.0 - s.on(-0.4, STRUCK));
+    gap -= 0.45 * s.on(-0.4, STRUCK);
+    gap -= 1.3 * eo(s.on(STRUCK, STRUCK + 0.2));
+    let gap = gap + 12.0 * (1.0 - comes) + 12.0 * goes;
+    let tip = off(pool.white, pool.way, -POOL - gap, 0.0);
+    let mut t = Tool::new(Place::along(up(tip, MID + 0.4), pool.way));
+    let x = |d: f64| (-d, 0.0);
+    t.taper(&[x(6.0), x(13.0)], 0.27, 0.36, hex(0x7a2338))
+        .bar(-6.3, -0.27, -5.9, 0.27, PEARL)
+        .taper(&[x(0.3), x(6.0)], 0.17, 0.27, hex(0xf2d49a))
+        .bar(-0.42, -0.19, -0.08, 0.19, WHITE)
+        .bar(-0.12, -0.2, 0.06, 0.2, CHALK)
         .flat();
     fx.tool(t);
-    // the gate
-    let drops = ei(s.on(go - GATE, go - GATE + 0.2));
-    if drops < 1.0 {
-        let mut t = Tool::new(Place::along(
-            up(
-                off(s.me, s.way, 2.15 + 0.95 + 0.5 * drops, 0.0),
-                MID + 0.9 - 1.2 * drops,
-            ),
-            s.way,
-        ));
-        let w = half * (1.0 - 0.6 * drops);
-        t.bar(-0.14, -w - 0.3, 0.14, w + 0.3, SILVER).metal();
-        for i in 0..(2 * n) {
-            let y = lerp(-w, w, i as f64 / (2 * n - 1) as f64);
-            t.dot((0.0, y), 0.15, if i % 2 == 0 { PEARL } else { NAVY });
-        }
-        fx.tool(t);
+    if s.b >= STRUCK {
+        // a puff of chalk where it struck
+        let at = off(pool.white, pool.way, -POOL, 0.0);
+        fx.puff(up(at, MID), 0.6, CHALK, s.since(STRUCK) / 0.4, s.seed + 3);
+    }
+}
+
+/// What MULTIBALL leaves: the triangle's dent in the paper, and a dab of blue chalk.
+fn chalked(fx: &mut Fx, s: &Strike) {
+    let pool = Pool::of(s);
+    let (out, row) = (1.22, 0.866 * RACKED);
+    let at = |on: f64, across: f64| off(pool.front, pool.way, on, across);
+    let corners = [
+        at(-2.0 * out, 0.0),
+        at(2.0 * row + out, RACKED + 1.732 * out),
+        at(2.0 * row + out, -(RACKED + 1.732 * out)),
+    ];
+    let a = 0.8 * seg(s.b, 0.5, 1.0);
+    for i in 0..3 {
+        let (p, q) = (corners[i], corners[(i + 1) % 3]);
+        fx.paper().line(p, q, 0.12, hex(0x6a4a5e), 0.5 * a);
+    }
+    for i in 0..4u64 {
+        let p = (
+            pool.white.0 + 0.5 * f64::from(i as u32) - 0.8,
+            pool.white.1 + 0.3 * rnd(s.seed, 20 + i),
+        );
+        fx.paper().oval(p, 0.55, 0.16, -0.5, CHALK, 0.55 * a);
     }
 }
 
@@ -1030,7 +1578,7 @@ const CROOKED: f64 = 0.085;
 const FLAT: f64 = 2.25;
 
 /// The page's four corners.
-fn table(s: &Strike) -> [P; 4] {
+fn page(s: &Strike) -> [P; 4] {
     [(0.0, 0.0), (s.page.0, 0.0), s.page, (0.0, s.page.1)]
 }
 
@@ -1064,7 +1612,7 @@ fn carried(s: &Strike, p: P) -> P {
 fn tilt(fx: &mut Fx, s: &Strike) {
     let (turn, by) = lies(s);
     if turn != 0.0 || by.0 != 0.0 {
-        fx.slide(&table(s), turn, by);
+        fx.slide(&page(s), turn, by);
         for ball in s.foes.iter().chain(&s.mates) {
             let mut o = carried(s, ball.at);
             let mut squash = 0.0;
