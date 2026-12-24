@@ -53,6 +53,8 @@ pub(crate) enum Own {
         on: u8,
         /// Where it stood before: that is where everybody looks for it.
         from: u8,
+        /// Whether that one has just hit somebody.
+        hit: bool,
         /// Whether it has jumped out already.
         out: bool,
     },
@@ -65,7 +67,10 @@ impl Lasts for Own {
     }
 
     fn turn_starts(&self, fight: &mut Fight, it: It, who: usize) {
-        let Own::Behind { on, from, out: false } = *self else {
+        let Own::Behind {
+            on, from, out: false, ..
+        } = *self
+        else {
             return;
         };
         if who == usize::from(on) {
@@ -74,9 +79,25 @@ impl Lasts for Own {
             fight.does(it, say("sneaks").on(who).n(n));
         } else if who == it.by {
             // (its own turn comes first: it can't wait any longer)
-            let out = true;
-            fight.becomes(it, Own::Behind { on, from, out });
+            let (hit, out) = (false, true);
+            fight.becomes(it, Own::Behind { on, from, hit, out });
             jumps_out(fight, it, on.into(), 0.0);
+        }
+    }
+
+    fn beat(&self, fight: &mut Fight, it: It, who: usize, beat: u8) {
+        let Own::Behind { on, from, out, .. } = *self;
+        // (once its turn is over nobody knows that any more)
+        if beat == 4 && who == usize::from(on) && fight.of(who).hit {
+            fight.becomes(
+                it,
+                Own::Behind {
+                    on,
+                    from,
+                    hit: true,
+                    out,
+                },
+            );
         }
     }
 
@@ -99,10 +120,15 @@ impl Lasts for Own {
     }
 
     fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
-        let Own::Behind { on, out, .. } = *self;
+        let Own::Behind { on, hit, out, .. } = *self;
         if !out && who == usize::from(on) {
-            // (who has just hit somebody has that seen first)
-            let wait = if fight.of(who).hit { AFTER_A_HIT } else { 0.0 };
+            // (all of that one's own move is seen first, but the next turn doesn't wait)
+            let more = fight.still_plays();
+            let wait = if hit || more > 0.0 {
+                (more + 0.25).clamp(AFTER_A_HIT, 0.8)
+            } else {
+                0.0
+            };
             jumps_out(fight, it, who, wait);
             fight.end(it);
         } else if out && who == it.by {
@@ -181,6 +207,7 @@ fn behind_you(fight: &mut Fight, me: usize, foe: usize) {
     let own = Own::Behind {
         on: foe as u8,
         from: from as u8,
+        hit: false,
         out: false,
     };
     fight.comes_to_stay(me, own, Span::Open, say("behind").at(from).at(at).on(foe));
@@ -345,7 +372,12 @@ fn viola_joke(fight: &mut Fight, me: usize, aim: Aim) {
 mod tests {
     use super::super::testing::*;
     use super::*;
-    use crate::record::Play;
+    use crate::record::{Play, What};
+
+    /// The beat of the last thing in the record that is `such`.
+    fn when(fight: &Fight, such: impl Fn(&What) -> bool) -> f64 {
+        log(fight).iter().rfind(|e| such(&e.what)).expect("it happens").beat
+    }
 
     #[test]
     fn it_turns_round_and_bumps_into_its_friend() {
@@ -385,7 +417,34 @@ mod tests {
         assert!(!aims.contains(&Aim::Foe(0)), "nobody can aim at it");
         turn(&mut fight, 2, &[], Some((Slot::Ability, aims[0])));
         assert_eq!((losses(&fight, 1).len(), losses(&fight, 2).len()), (1, 1));
+        let hurt = |v: usize| when(&fight, |w| matches!(w, What::Hurt { who, .. } if *who == v));
+        assert!(
+            (hurt(2) - hurt(1) - AFTER_A_HIT).abs() < 1e-9,
+            "its own hit is seen first"
+        );
         assert!(!fight.of(0).away);
+    }
+
+    #[test]
+    fn whoever_it_scares_off_the_stage_has_played_its_move() {
+        // Its kettles come down on somebody, or on nobody: the flute stands on the only square they need for that.
+        for (harp, hits) in [((3, 3), 2), ((5, 5), 0)] {
+            let who = [
+                ("VIOLA", (1, 3)),
+                ("HARP", harp),
+                ("TIMPANI", (1, 1)),
+                ("FLUTE", (4, 4)),
+            ];
+            let mut fight = on_stage(&who);
+            play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
+            fight.of_mut(2).hp = 1;
+            turn(&mut fight, 2, &[], Some((Slot::Ability, Aim::All)));
+            assert!(!fight.alive(2));
+            assert_eq!(losses(&fight, 1).len(), hits);
+            let comes = when(&fight, |w| matches!(w, What::Plant { .. }));
+            let goes = when(&fight, |w| matches!(w, What::Gone { .. }));
+            assert!(goes >= comes, "its last kettle comes at {comes} and goes at {goes}");
+        }
     }
 
     #[test]
