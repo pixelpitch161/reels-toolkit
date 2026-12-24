@@ -6,7 +6,7 @@ arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 126.0
-seed = 456
+seed = 4
 
 [stage_dive]
 kind = "free_for_all"
@@ -16,7 +16,7 @@ name = ""
 map = []
 start = "apart"
 squares = []
-pace = 0.9026495884600424
+pace = 1.4106274281059847
 home = [1.0, 1.0, 1.0, 1.0]
 
 [pair_rules]

@@ -28,7 +28,7 @@ fn they_read_and_hang_together() {
                 .count();
             assert_eq!(
                 strikes,
-                usize::from(matches!(t.play, Play::Move(_))),
+                usize::from(matches!(t.play, Play::Move(_) | Play::Spoilt(_))),
                 "{name} turn {}",
                 t.sn
             );

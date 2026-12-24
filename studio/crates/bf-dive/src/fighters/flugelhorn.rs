@@ -307,13 +307,12 @@ mod tests {
 
     #[test]
     fn one_alone_gets_the_whole_string() {
-        // How much of a string each of them gets, compared with a lamp's hit (0.9 of an average one).
-        let share = |who: &[(&str, (i8, i8))], foe: usize| {
-            let mut lights = on_stage(who);
-            play(&mut lights, 0, Slot::Low);
-            let mut lamp = on_stage(who);
-            play_at(&mut lamp, 0, Slot::Ability, Aim::Foe(foe));
-            0.9 * f64::from(losses(&lights, foe)[0].1) / f64::from(losses(&lamp, foe)[0].1)
+        // Whether that is how much of a string one of them gets, in average hits (with up to 8 % of luck).
+        let gets = |who: &[(&str, (i8, i8))], foe: usize, share: f64| {
+            let mut fight = on_stage(who);
+            play(&mut fight, 0, Slot::Low);
+            let one = fight.field.average * fight.field.strength[0];
+            (f64::from(losses(&fight, foe)[0].1) / one / share - 1.0).abs() < 0.09
         };
         let alone = [("FLUGELHORN", (0, 3)), ("TUBA", (4, 3))];
         let two = [
@@ -322,7 +321,7 @@ mod tests {
             ("TUBA", (4, 3)),
             ("HARP", (6, 0)),
         ];
-        assert!((2.3..2.5).contains(&share(&alone, 1)));
-        assert!((1.3..1.5).contains(&share(&two, 2)) && (1.3..1.5).contains(&share(&two, 3)));
+        assert!(gets(&alone, 1, 2.4));
+        assert!(gets(&two, 2, 1.4) && gets(&two, 3, 1.4));
     }
 }

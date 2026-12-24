@@ -7,6 +7,8 @@
 //! needs it. Slow: how much more pace it takes when all fighters are this one. All of that for every kind of fight and
 //! number of fighters. Likes: with all of it set, who wins the most and the least one on one on every stage. The last
 //! fights of all are new ones and only show what is left.
+//!
+//! After many changes at once start with `-- rough` once or twice: more rounds with a few fights each, and larger steps.
 
 use std::collections::BTreeMap;
 
@@ -20,8 +22,10 @@ use bf_dive::stage::{PLAIN, READY};
 use bf_dive::tuning;
 use serde::Serialize;
 
-/// How many rounds of test fights every number gets.
-const ROUNDS: u32 = 6;
+/// How many rounds of test fights every number gets, and how much smaller the steps get from one to the next.
+const ROUNDS: (u32, f64) = (6, 0.4);
+/// The same after many changes at once.
+const ROUGH: (u32, f64) = (14, 0.1);
 /// The tempos of the songs, from the slowest to the fastest.
 const TEMPOS: (f64, f64) = (94.0, 173.0);
 
@@ -172,8 +176,8 @@ impl Numbers {
     }
 
     /// Takes the next step towards where everybody wins its fair share on time; a smaller one every round.
-    fn step(&mut self, fights: &[Fight], round: u32) {
-        let step = 1.0 / (1.0 + 0.4 * f64::from(round));
+    fn step(&mut self, fights: &[Fight], round: u32, smaller: f64) {
+        let step = 1.0 / (1.0 + smaller * f64::from(round));
         // How much harder it has to hit to win one more of 100, as a logarithm: the more fighters, the less one counts.
         let far = match (self.kind, self.heads) {
             (Kind::Duel, _) => 0.003,
@@ -250,6 +254,8 @@ fn likes(fights: &[Fight]) -> BTreeMap<&'static str, [[&'static str; 3]; 2]> {
 }
 
 fn main() {
+    let rough = std::env::args().any(|a| a == "rough");
+    let (rounds, smaller) = if rough { ROUGH } else { ROUNDS };
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/data/tuning.json");
     let mut file = File {
         numbers: BTreeMap::new(),
@@ -258,16 +264,17 @@ fn main() {
     for kind in Kind::ALL {
         for &heads in tuning::heads(kind) {
             println!("{} of {heads}", kind.word());
-            let (round, last) = if kind == Kind::Duel {
-                (40_000, 300_000)
-            } else {
-                (15_000, 30_000)
+            let (round, last) = match (rough, kind) {
+                (true, Kind::Duel) => (8_000, 40_000),
+                (true, _) => (4_000, 4_000),
+                (false, Kind::Duel) => (40_000, 300_000),
+                (false, _) => (15_000, 30_000),
             };
             let mut numbers = Numbers::now(kind, heads);
-            for k in 0..ROUNDS {
+            for k in 0..rounds {
                 let all = fights(&numbers, u64::from(k + 1) << 32, round);
                 print(&all);
-                numbers.step(&all, k);
+                numbers.step(&all, k, smaller);
             }
             let all = fights(&numbers, 0, last);
             println!(" at the end:");

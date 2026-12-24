@@ -305,10 +305,10 @@ mod tests {
         fight.stays_of(me).filter_map(its).collect()
     }
 
-    /// The share of an average hit that every loss of `v` was, for hits of a fighter who isn't any stronger.
-    fn shares(fight: &Fight, v: usize) -> Vec<i32> {
-        let share = |(_, d): (Cause, u16)| (10.0 * f64::from(d) / fight.field.average).round() as i32;
-        losses(fight, v).into_iter().map(share).collect()
+    /// Whether `v` was hit once, with that share of an average hit (and up to 8 % of luck).
+    fn is_hit(fight: &Fight, v: usize, share: f64) -> bool {
+        let one = fight.field.average * fight.field.strength[0];
+        matches!(losses(fight, v)[..], [(_, d)] if (f64::from(d) / one / share - 1.0).abs() < 0.09)
     }
 
     #[test]
@@ -404,7 +404,7 @@ mod tests {
     fn everybody_falls_but_the_sousaphone() {
         let mut fight = on_stage(&[("SOUSAPHONE", (3, 3)), ("TUBA", (0, 0))]);
         play(&mut fight, 0, Slot::Low);
-        let alone = shares(&fight, 1);
+        assert!(is_hit(&fight, 1, 2.4));
         let mut fight = on_stage(&[
             ("SOUSAPHONE", (3, 3)),
             ("FLUTE", (4, 4)),
@@ -412,9 +412,7 @@ mod tests {
             ("TUBA", (6, 6)),
         ]);
         play(&mut fight, 0, Slot::Low);
-        let two = shares(&fight, 2);
-        assert_eq!((alone.len(), two.len()), (1, 1));
-        assert!(alone[0] > 2 * two[0] - 3 && alone[0] > two[0], "{alone:?} {two:?}");
+        assert!(is_hit(&fight, 2, 1.2) && is_hit(&fight, 3, 1.2));
         assert!(losses(&fight, 1).is_empty() && losses(&fight, 0).is_empty());
     }
 }
