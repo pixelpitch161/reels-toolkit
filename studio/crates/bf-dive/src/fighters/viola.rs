@@ -427,24 +427,21 @@ mod tests {
 
     #[test]
     fn whoever_it_scares_off_the_stage_has_played_its_move() {
-        // Its kettles come down on somebody, or on nobody: the flute stands on the only square they need for that.
-        for (harp, hits) in [((3, 3), 2), ((5, 5), 0)] {
-            let who = [
-                ("VIOLA", (1, 3)),
-                ("HARP", harp),
-                ("TIMPANI", (1, 1)),
-                ("FLUTE", (4, 4)),
-            ];
-            let mut fight = on_stage(&who);
-            play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
-            fight.of_mut(2).hp = 1;
-            turn(&mut fight, 2, &[], Some((Slot::Ability, Aim::All)));
-            assert!(!fight.alive(2));
-            assert_eq!(losses(&fight, 1).len(), hits);
-            let comes = when(&fight, |w| matches!(w, What::Plant { .. }));
-            let goes = when(&fight, |w| matches!(w, What::Gone { .. }));
-            assert!(goes >= comes, "its last kettle comes at {comes} and goes at {goes}");
-        }
+        let who = [
+            ("VIOLA", (1, 3)),
+            ("HARP", (3, 1)),
+            ("OPHICLEIDE", (1, 1)),
+            ("FLUTE", (5, 5)),
+        ];
+        let mut fight = on_stage(&who);
+        play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
+        fight.of_mut(2).hp = 1;
+        // (what is left of its race only lies down half a beat after its bite)
+        turn(&mut fight, 2, &[], Some((Slot::Lv3, Aim::Far(Dir(0), 0))));
+        assert_eq!((fight.alive(2), losses(&fight, 1).len()), (false, 1));
+        let comes = when(&fight, |w| matches!(w, What::Comes { name, .. } if name == "snake"));
+        let boo = when(&fight, |w| matches!(w, What::Does { name, .. } if name == "boo"));
+        assert!(boo > comes, "it lies down at {comes}, and is frightened at {boo}");
     }
 
     #[test]
@@ -461,7 +458,7 @@ mod tests {
 
     #[test]
     fn whoever_it_hides_behind_goes_out() {
-        let who = [("VIOLA", (1, 3)), ("HARP", (3, 4)), ("TUBA", (3, 3)), ("FLUTE", (6, 0))];
+        let who = [("VIOLA", (1, 3)), ("PIANO", (3, 4)), ("TUBA", (3, 3)), ("FLUTE", (6, 0))];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
         fight.of_mut(2).hp = 1;

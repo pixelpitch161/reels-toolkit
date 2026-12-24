@@ -18,11 +18,16 @@ use crate::tape::Tape;
 /// Fighters on an empty stage of 7 by 7, in the turn of the first of them: who, and on which square. Two of them are a
 /// duel, and four are two teams, side by side.
 pub(crate) fn on_stage(who: &[(&str, (i8, i8))]) -> Fight {
+    on_square(7, who)
+}
+
+/// The same on a stage of `n` by `n` squares.
+pub(crate) fn on_square(n: u8, who: &[(&str, (i8, i8))]) -> Fight {
     let names: Vec<String> = who.iter().map(|w| w.0.to_string()).collect();
     let kind = if who.len() == 2 { Kind::Duel } else { Kind::Teams };
     let names: Vec<Vec<String>> = names.chunks(who.len() / 2).map(<[String]>::to_vec).collect();
     let squares = who.iter().map(|w| Sq::new(w.1.0, w.1.1)).collect();
-    let (pick, clock) = (Pick::Own(StageMap::square(7)), Clock::of_tempo(118.0));
+    let (pick, clock) = (Pick::Own(StageMap::square(n)), Clock::of_tempo(118.0));
     let setup = Setup::new(kind, &names, pick, Start::Hand, Some(squares), clock, 1).unwrap();
     let mut fight = Fight::new(&setup, Tape::new(Box::new(Generator::new(1))));
     fight.now.sn = 1;

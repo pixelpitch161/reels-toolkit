@@ -404,10 +404,14 @@ impl Ship {
             return;
         };
         self = ship;
+        let squares = self.squares(fight);
+        // (nor when there is no room for whoever is in its way)
+        if fly_off(fight, squares, squares).is_none() {
+            return;
+        }
         if self.sn != fight.now.sn {
             (self.sn, self.rammed) = (fight.now.sn, 0);
         }
-        let squares = self.squares(fight);
         let some = fight.foes_on(it.by, squares);
         let had = self.rammed;
         for v in some {
@@ -419,7 +423,8 @@ impl Ship {
             fight.does(it, say("rams").on(v).at(fight.at(v)));
             fight.bites(it, v, 0.5);
         }
-        clears(fight, squares);
+        let go = fly_off(fight, squares, squares);
+        fight.send_all(&go.unwrap_or_default());
     }
 }
 
@@ -468,29 +473,37 @@ fn bigger_boat(fight: &mut Fight, me: usize, aim: Aim) {
     for v in some {
         fight.hit(me, v, 1.6);
     }
-    clears(fight, squares);
-    let rests = Ship {
-        deep: ship.deep.min(RESTS),
-        ..ship
+    // (it goes back further where there is no room for all of them beside it)
+    let there = |deep: i8| Ship { deep, ..ship };
+    let room = |deep: i8| Some((there(deep), fly_off(fight, squares, there(deep).squares(fight))?));
+    let Some((rests, go)) = (0..=ship.deep.min(RESTS)).rev().find_map(room) else {
+        return;
     };
+    fight.send_all(&go);
     fight.comes_to_stay(me, Own::Ship(rests), Span::Open, say("ship").n(rests.place()));
 }
 
-/// Everybody on `squares` flies off to the nearest free one that isn't.
-fn clears(fight: &mut Fight, squares: Squares) {
-    let some = fight.there().only(|v| !fight.body(v).both(squares).none());
-    let mut taken = Squares::NONE;
+/// How everybody on the squares that the ship has `run` over flies off, to the nearest free one that it doesn't stay on when it
+/// `rests`. None if somebody would have to stay under it.
+fn fly_off(fight: &Fight, run: Squares, rests: Squares) -> Option<Vec<(usize, At, Way)>> {
+    let some = fight.there().only(|v| !fight.body(v).both(run).none());
+    let mut taken = rests;
     let mut go = Vec::with_capacity(some.len());
     for v in some {
         let from = fight.at(v);
-        let free = fight.spots(from, FAR).without(squares).without(taken);
+        let free = fight.spots(from, FAR).without(taken);
         // (over the bow rather than back along the ship)
         let near = |q: At| 0.2 * f64::from(fight.field.sq(q).r - fight.field.sq(from).r) - fight.straight(q, from);
-        let Some(q) = best_of(free, near) else { continue };
+        let Some(q) = best_of(free.without(run), near).or_else(|| best_of(free, near)) else {
+            if fight.body(v).both(rests).none() {
+                continue;
+            }
+            return None;
+        };
         taken.add(q);
         go.push((v, q, ASHORE));
     }
-    fight.send_all(&go);
+    Some(go)
 }
 
 #[cfg(test)]
@@ -581,6 +594,29 @@ mod tests {
         walks(&mut fight, 1, &[]);
         walks(&mut fight, 0, &[]);
         assert!(fight.stays.is_empty(), "two turns are over");
+    }
+
+    #[test]
+    fn the_ship_keeps_back_where_there_is_no_room_to_get_out_of_its_way() {
+        // Six on four by four squares, and walls on eight of those that are left: only two stay free.
+        let who = [
+            ("CONTRABASS CLARINET", (3, 0)),
+            ("FLUTE", (3, 1)),
+            ("HARP", (3, 2)),
+            ("TUBA", (1, 0)),
+            ("OBOE", (1, 1)),
+            ("CELLO", (1, 2)),
+        ];
+        let mut fight = on_square(4, &who);
+        for s in [(0, 1), (0, 2), (0, 3), (1, 3), (2, 0), (2, 1), (2, 2), (3, 3)] {
+            let q = q(&fight, s.0, s.1);
+            fight.board.wall[q] = 99;
+        }
+        play_at(&mut fight, 0, Slot::Low, Aim::Far(Dir::ALL[2], 1));
+        for v in fight.there() {
+            assert_eq!(losses(&fight, v).len(), usize::from(v > 2), "it rams them all the same");
+            assert!(!fight.shut(fight.at(v)), "{v} stands under it");
+        }
     }
 
     #[test]
