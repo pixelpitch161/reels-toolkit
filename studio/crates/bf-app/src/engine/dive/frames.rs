@@ -114,12 +114,15 @@ mod tests {
         let picture = take::frames(&m, &ff).expect("its picture");
         assert_eq!(frames[1], still(&*picture, 30.0).shrink(CARD.0, CARD.1));
 
+        // (somebody wins every fight of the sample, but not when a hit does a tenth of what it should)
+        let mut weak = draft;
+        weak.dive.pace = 0.1;
         let lost = (1..500)
-            .find(|&s| fought(&draft, s).is_none())
+            .find(|&s| fought(&weak, s).is_none())
             .expect("one that nobody wins");
         engine.send(Command::CardFrames {
             r#gen: 2,
-            draft,
+            draft: weak,
             seed: lost,
             times: [12.0, 30.0, 50.0],
         });
