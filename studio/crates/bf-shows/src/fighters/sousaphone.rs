@@ -3,7 +3,9 @@
 //!
 //! - Ordinary, Drill set (straight, dig): a barber-striped drill in a shako marks time, dives into the paper and tunnels
 //!   along under the page. One only sees the shako ride over on the ridge. It ducks; the drill bursts out under the enemy
-//!   and spins it like a top; the shako comes down on its head.
+//!   and spins it like a top; the shako comes down on its head. The second time it comes up too early, looks about, and dives
+//!   so fast that its hat hangs in the air; then it has the enemy spinning on its tip. The third time it strikes a water main:
+//!   the enemy dances on the jet with the shako on.
 //! - LV2, HORN FLASH (fan): what a crowd throws into a bell that big (a rubber duck, a sneaker, a paper cup, a tennis
 //!   ball, a banana skin) goes in on the eighths, glup, glup; then the bell swings round and coughs it all up, each thing
 //!   landing as what it is. What flew at nobody is stuck, and drops out last, with a hiccup each.
@@ -371,12 +373,24 @@ fn tunnel_line(s: &Strike, shot: &Shot, u: f64) -> Vec<P> {
         .collect()
 }
 
+/// The ordinary attack, another one every time: it comes up beside the enemy and bores; it comes up too early, looks about and
+/// has it on its tip; it strikes a water main.
 fn drill_set(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
+    match s.nth % 3 {
+        1 => too_early(fx, s, shot),
+        n => bores(fx, s, shot, n == 2),
+    }
+}
+
+/// It tunnels to the enemy, bursts out and bores; if there is a water `main` under there, it strikes that.
+fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
     let hole = dive(s, shot);
     let dir = s.dir();
     let blow = s.blows.first();
     let on_ball = blow.is_some_and(|b| b.landed() && !b.shielded);
+    // (no water comes through a dome)
+    let main = main && !blow.is_some_and(|b| b.shielded);
     if s.b < DIVES + 0.2 {
         stands_to(fx, s, hole);
     }
@@ -416,8 +430,25 @@ fn drill_set(fx: &mut Fx, s: &Strike) {
     let out = 2.0;
     let mouth = polar(touch, end, 0.22 - out);
     let show = out * seg(s.now, -BURST, 0.0) * (1.0 - ei(s.on(1.5, 2.1)));
-    let bores = 1.0 - s.on(1.2, 1.6);
-    if show > 0.06 {
+    let bores = if main { 1.0 - s.on(STRIKES, STRIKES + 0.05) } else { 1.0 - s.on(1.2, 1.6) };
+    let c = off(touch, end, 1.0, 0.0);
+    let up_ = if main { jet(s.b) } else { 0.0 };
+    // (where the ball dances on the water; not higher than the page is)
+    let high = (c.1 - 2.2).clamp(1.3, 2.9);
+    let by = (0.34 * sin(5.3 * s.b) * up_, -(high + 0.18 * sin(9.0 * s.b)) * up_);
+    if main && s.b >= STRIKES {
+        water_main(fx, s, c, by, up_);
+        fx.paper()
+            .poly(&blob(mouth, 0.95, 1.6, s.seed + 3), hex(0x2a1814), 1.0 - s.on(1.6, 2.6));
+        // the drill is blown out of its hole, head over heels, back into the one it dived into
+        let u = s.on(STRIKES, STRIKES + 1.4);
+        let cut = LONG * eo(s.on(STRIKES + 1.4, STRIKES + 1.6));
+        let way = lerp(end, PI / 2.0 - 2.0 * TAU * dir, u);
+        let mid = along(polar(mouth, end, 0.5 * out), (hole.0, hole.1 - 0.5 * LONG), u);
+        let tip = polar((mid.0, mid.1 - 5.0 * bump(u)), way, 0.5 * LONG + cut);
+        drill(fx, up(tip, MID + 1.0 + 3.0 * bump(u)), way, 1.0, 0.0, cut, LONG);
+        fx.dust(hole, 1.4, s.on(STRIKES + 1.4, STRIKES + 1.9), s.seed + 12);
+    } else if show > 0.06 {
         let shake = 0.05 * bores * sin(s.t * 90.0);
         let tip = off(mouth, end, show, shake);
         fx.paper().poly(&blob(mouth, 0.95, 1.6, s.seed + 3), hex(0x2a1814), 1.0);
@@ -455,17 +486,196 @@ fn drill_set(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 off: (
-                    0.1 * bores * sin(s.age * 47.0) + 0.3 * dizzy,
-                    0.08 * bores * cos(s.age * 61.0),
+                    0.1 * bores * sin(s.age * 47.0) + 0.3 * dizzy + by.0,
+                    0.08 * bores * cos(s.age * 61.0) + by.1,
                 ),
-                roll: 360.0 * spins * dir + 26.0 * dizzy,
-                squash: 0.12 * bores,
-                way: end + PI / 2.0,
+                roll: 360.0 * spins * dir + 26.0 * dizzy + 40.0 * by.0,
+                squash: 0.12 * bores - 0.2 * fade(s.since(DRY + 0.12), 0.25) * f64::from(u8::from(main)),
+                way: if main && bores < 1.0 { PI / 2.0 } else { end + PI / 2.0 },
+                lift: 2.2 * up_,
                 ..Pose::REST
             },
         );
     }
-    flung_hat(fx, s, shot, mouth, on_ball && !blow.is_some_and(|b| b.popped));
+    let sits = on_ball && !blow.is_some_and(|b| b.popped);
+    // (with the ball gone it dances on the water itself)
+    flung_hat(fx, s, shot, mouth, sits || main, by);
+}
+
+/// The beat on which the drill strikes the water main, and the one on which the water is turned off.
+const STRIKES: f64 = 0.5;
+const DRY: f64 = 2.4;
+const WATER: Col = hex(0x9fdcf8);
+
+/// How high the water stands at the beat `b`, 0 to 1.
+fn jet(b: f64) -> f64 {
+    pop(seg(b, STRIKES, STRIKES + 0.35)) * (1.0 - ei(seg(b, DRY - 0.3, DRY)))
+}
+
+/// The water that shoots up out of the hole under the enemy at `c` and carries it, `by` off its place; `k` how high.
+fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
+    let base = (c.0, c.1 + 0.75);
+    let wet = s.on(STRIKES, STRIKES + 0.5) * (1.0 - s.on(2.9, 3.9));
+    fx.paper()
+        .oval(base, 2.5 * wet.sqrt(), 1.5 * wet.sqrt(), 0.0, mix(WATER, WHITE, 0.3), 0.5 * wet)
+        .oval(base, 0.8, 0.5, 0.0, hex(0x2a1814), 0.9 * wet);
+    if k <= 0.05 {
+        return;
+    }
+    let top = (c.0 + by.0, c.1 + by.1 + 0.55);
+    // the column: it sways, its sides run upward
+    let side = |x: f64| {
+        (0..=8).map(move |i| {
+            let u = f64::from(i) / 8.0;
+            let p = along(base, top, u);
+            let wide = lerp(0.42, 0.72, u) + 0.09 * sin(7.0 * u - 30.0 * s.t);
+            (p.0 + x * wide, p.1)
+        })
+    };
+    let shape = |x: f64| -> Vec<P> { side(x).chain(side(-x).collect::<Vec<_>>().into_iter().rev()).collect() };
+    let mut t = Tool::new(Place::page(LOW));
+    t.slab(&shape(1.0), WATER).slab(&shape(0.5), hex(0xf6fdff)).flat();
+    // it falls away on both sides, in fat drops
+    for i in 0..16u64 {
+        let v = (1.7 * s.t + i as f64 / 16.0 + 0.03 * rnd(s.seed, i)).fract();
+        let out = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let wide = 0.9 + 1.5 * rnd(s.seed, 40 + i);
+        let p = (
+            top.0 + out * (0.35 + wide * v),
+            top.1 + k * (-1.9 * v + 4.6 * v * v) * (0.8 + 0.3 * rnd(s.seed, 60 + i)),
+        );
+        t.dot(p, (0.3 - 0.12 * v) * k.min(1.0), if i % 3 == 0 { WHITE } else { WATER });
+    }
+    fx.tool(t);
+    fx.dust(base, 1.8, s.on(STRIKES, STRIKES + 0.8), s.seed + 33);
+}
+
+/// It comes up too early, an arm's length short: it looks left, it looks right, nobody there. Down again, so fast that its hat
+/// hangs in the air for a moment; and then it is right under the enemy and has it on its tip, spinning.
+fn too_early(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    let dir = s.dir();
+    if s.b < DIVES + 0.2 {
+        stands_to(fx, s, dive(s, shot));
+    }
+    let short = short_of(shot);
+    let p0 = tunnel_at(s, shot, short);
+    let u = short * eio(s.on(DIVES + 0.15, -1.4)) + (1.0 - short) * eio(s.on(-0.62, -0.08));
+    let sinks = 1.0 - eio(s.on(1.6, 2.6));
+    if s.b > DIVES && sinks > 0.0 {
+        fx.ridge(&tunnel_line(s, shot, u.max(0.02)), 0.75, 1.15 * sinks);
+        let head = tunnel_at(s, shot, u);
+        if s.b < -1.4 || s.b > -0.62 && s.age < 0.0 {
+            let n = (s.t * 7.0) as u64;
+            fx.scraps(up(head, 0.4), (s.t * 7.0).fract() * 0.43, 0.43, 5, 6.0, hex(0xf3e6cc), s.seed + n);
+            fx.dust(head, 1.0, (s.t * 5.0).fract(), s.seed + n);
+        }
+        if s.b < -1.4 {
+            let ride = 0.16 * sin(s.b * TAU).abs();
+            hat_in_hole(fx, head, ride, 0.22 * dir, 0.0, -0.8 * dir);
+        }
+    }
+    let c = off(shot.at(1.0).0, shot.at(1.0).1, 1.0, 0.0);
+    if s.b >= -1.4 {
+        looks_about(fx, s, p0, c);
+    }
+    if s.age < -BURST {
+        return;
+    }
+    // under the enemy: its tip in the middle of it, and up it goes
+    let mouth = (c.0, c.1 + 2.05);
+    let blow = s.blows.first();
+    let gone = blow.is_none_or(|b| b.popped && b.age > 0.0);
+    let goes = 1.0 - ei(s.on(2.05, 2.5));
+    // (a dome it cannot lift)
+    let lifts = if blow.is_some_and(|b| b.shielded) { 0.0 } else { 1.25 };
+    let show = (1.35 * seg(s.now, -BURST, 0.0) + lifts * pop(s.on(0.1, 0.5))) * goes;
+    fx.paper().poly(&blob(mouth, 0.95, 1.6, s.seed + 3), hex(0x2a1814), 1.0);
+    let sway = 0.13 * sin(6.0 * s.b) * s.on(0.4, 1.0) + 0.04 * sin(s.t * 90.0) * fade(s.now, 0.3);
+    let tip = (mouth.0 + 1.6 * sway, mouth.1 - show);
+    if show > 0.06 {
+        let slows = 7.0 * s.now - 1.6 * s.now * s.now;
+        drill(fx, up(tip, LOW + 0.5), -PI / 2.0 + 0.6 * sway, 1.12, -slows, 0.0, show / 1.12);
+        fx.scraps(up(mouth, 0.5), s.age, 1.0, 9, 9.0, hex(0xf3e6cc), s.seed + 8);
+        fx.dust(mouth, 1.7, seg(s.age, 0.0, 0.5), s.seed + 5);
+    }
+    if let Some(b) = blow.filter(|b| b.landed() && !b.shielded && !gone) {
+        // it spins on the tip like a plate on a stick, slower and slower, and drops back on its mat
+        let falls = s.on(2.05, 2.4);
+        let rides = (1.0 - ei(falls)) * s.on(0.0, 0.1);
+        let raised = (show - 1.35).max(0.0) * s.on(0.05, 0.2);
+        let dizzy = ring(s.since(2.4), 1.7, 0.9);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (1.6 * sway * rides + 0.3 * dizzy, -raised * rides),
+                roll: dir * 360.0 * 6.0 * eo(seg(s.age, 0.0, 2.3 * s.beat)) + 26.0 * dizzy,
+                squash: 0.14 * fade(s.age, 0.4) - 0.22 * fade(s.since(2.4), 0.2),
+                way: PI / 2.0,
+                lift: 1.4 * raised * rides,
+                ..Pose::REST
+            },
+        );
+        let n = (s.now * 9.0).floor();
+        if s.b < 1.2 {
+            let at = (tip.0, tip.1 + 0.2);
+            let age = (s.now * 9.0).fract() / 3.0;
+            fx.chips(up(at, MID + 0.8), Some(PI / 2.0), age, 0.34, 4, 8.0, b.glass, s.seed + n as u64);
+        }
+    }
+    if gone && s.b > 0.5 {
+        // (nobody on its tip: the hat comes over and sits down there itself)
+        let u = s.on(0.5, 1.2);
+        let p = along(p0, (tip.0, tip.1 + 0.15), eio(u));
+        if goes > 0.05 {
+            let at = up((p.0, p.1 - 2.0 * bump(u)), MID + 1.0 + 2.0 * bump(u));
+            shako(fx, at, dir * TAU * eio(u) + 0.8 * sway, 0.82 * goes, 1.1 * sin(6.0 * s.b));
+        }
+    }
+}
+
+/// How much of the way to the enemy the tunnel has when it comes up too early.
+fn short_of(shot: &Shot) -> f64 {
+    (1.0 - 4.4 / shot.len.max(6.0)).clamp(0.3, 0.7)
+}
+
+/// Too early, at `p0`: up it comes in its hat, looks to one side, to the other, starts, and is gone; the hat hangs in the air,
+/// drops, lies there, and goes home by itself. The enemy is at `c`.
+fn looks_about(fx: &mut Fx, s: &Strike, p0: P, c: P) {
+    let dir = s.dir();
+    let k = 0.82;
+    let out = pop(s.on(-1.4, -1.15)) * (1.0 - ei(s.on(-0.74, -0.62)));
+    let shown = 1.5 * out;
+    let home = s.on(2.7, 3.1);
+    fx.paper()
+        .oval((p0.0, p0.1 + 0.2), 0.95, 0.45, 0.0, hex(0x2a1814), 0.9 * (1.0 - s.on(3.1, 3.6)));
+    let foot = p0.1 + 0.3;
+    if shown > 0.05 {
+        let cut = LONG - shown;
+        drill(fx, up((p0.0, foot + cut), MID + 0.4), PI / 2.0, 1.0, 2.0 * s.b, cut, LONG);
+    }
+    let gone = s.blows.first().is_none_or(|b| b.popped);
+    if gone && s.b > 0.5 || home >= 1.0 {
+        return;
+    }
+    // which way it looks: away from the enemy, then to it; and how high its hat is
+    let side = if c.0 >= p0.0 { 1.0 } else { -1.0 };
+    let face = side * lerp(-1.0, 1.0, eio(s.on(-1.02, -0.92)));
+    let face = if face.abs() < 0.2 { 0.2 * side } else { face };
+    let start = 0.35 * bump(s.on(-0.92, -0.74));
+    let hangs = s.on(-0.74, -0.7);
+    let drops = ei(s.on(-0.36, -0.12));
+    let high = if hangs > 0.0 { 1.5 * (1.0 - drops) + 0.25 * bump(s.on(-0.12, 0.1)) } else { shown };
+    // it looks after the drill, and hops into the hole
+    let peeps = 0.4 * bump(s.on(1.0, 1.25)) + 0.4 * bump(s.on(1.5, 1.75)) + 0.9 * bump(s.on(2.5, 2.8));
+    let lies_ = 0.42 * dir * drops * (1.0 - s.on(0.9, 1.1));
+    let at = up((p0.0, foot - high - 0.1 - start - peeps), MID + 0.6 + 0.5 * high);
+    let mut t = Tool::new(Place::facing(at, lies_).scaled(k * face, k * (1.0 - ei(home))));
+    let sway = 0.9 * sin(9.0 * s.b) * (1.0 - hangs) + 0.6 * peeps;
+    dress(&mut t, (0.0, 0.0), k, 1.0, sway);
+    fx.tool(t);
+    fx.dust(p0, 1.3, s.on(-1.4, -0.9), s.seed + 41);
+    fx.scraps(up(p0, 0.5), s.since(-1.4), 0.8, 8, 7.0, hex(0xf3e6cc), s.seed + 42);
+    fx.dust(p0, 1.1, s.on(-0.74, -0.35), s.seed + 43);
 }
 
 /// The hat where the paper is torn: `duck` how far it has gone under (1 all of it).
@@ -537,10 +747,11 @@ fn stands_to(fx: &mut Fx, s: &Strike, hole: P) {
 }
 
 /// The shako is thrown up as the drill bursts out and comes down on the enemy's head; then it dives after its drill and
-/// rides home.
-fn flung_hat(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P, sits: bool) {
+/// rides home. `by` is how far that head is from its place.
+fn flung_hat(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P, sits: bool, by: P) {
     let k = 0.82;
     let c = off(shot.at(1.0).0, shot.at(1.0).1, 1.0, 0.0);
+    let c = (c.0 + by.0, c.1 + by.1);
     let brow = if sits {
         (c.0, c.1 - 0.5)
     } else {
@@ -611,12 +822,19 @@ fn tunnel(fx: &mut Fx, s: &Strike) {
         .map(|(i, p)| (p.0, p.1 + 0.16 * rnd2(s.seed, 60 + i as u64)))
         .collect();
     let (touch, end) = shot.at(1.0);
-    let mouth = polar(touch, end, -1.78);
+    let early = s.nth % 3 == 1;
+    let mouth = if early {
+        let c = off(touch, end, 1.0, 0.0);
+        (c.0, c.1 + 2.05)
+    } else {
+        polar(touch, end, -1.78)
+    };
+    let between = if early { tunnel_at(s, shot, short_of(shot)) } else { line[0] };
     let mut pen = fx.paper();
     let lit: Vec<P> = torn.iter().map(|p| (p.0 + 0.05, p.1 + 0.12)).collect();
     pen.stroke(&lit, 0.14, 0.14, WHITE, 0.5 * a)
         .stroke(&torn, 0.13, 0.09, hex(0x7a5c46), 0.8 * a);
-    for (at, r) in [(line[0], 0.42), (mouth, 0.5)] {
+    for (at, r) in [(line[0], 0.42), (between, 0.42), (mouth, 0.5)] {
         // (torn open: its pale edge stands up round the dark)
         pen.poly(
             &jagged(at, 1.75 * r, 9, 0.72, 0.25, 0.0, s.seed + 3),
