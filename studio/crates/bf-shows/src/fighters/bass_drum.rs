@@ -2,8 +2,9 @@
 //! kick, so it kicks: football, with one orange boot on a striped sock and nobody in the sock.
 //!
 //! - Ordinary, Kick drum (straight, dig): it shoots a football low over the grass, and the enemy goes into the goal
-//!   that stands behind it; the net bulges and throws it back. The second time the ball strikes the post, comes back on the
-//!   enemy's head and goes in off it. The third time it is the boot that flies, and its sock hops after it on one toe.
+//!   that stands behind it; the net bulges and throws it back. The second time the boot stamps on its own drum, three
+//!   times, and pumps the football up as big as a house; the enemy has to run on top of it like a circus bear, till the
+//!   air goes out of it. The third time it is the boot that flies, and its sock hops after it on one toe.
 //! - LV2, FOUL PLAY (2 shots): a sliding tackle, studs first; then a mole in a striped shirt and glasses as thick as bottles
 //!   comes up out of its hill, blows its whistle, and slaps the yellow card on the one that was fouled.
 //! - LV3, FOOSBALL (wave): table football, and the enemies are the balls. Two rods come up over the page with wooden men on
@@ -15,7 +16,8 @@
 //! From Boxing: its new world there (the boot, the goal, the mole, the splat). New: what they do here.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
+    sin, smooth,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wants, hex,
@@ -252,55 +254,38 @@ fn netted(b: f64) -> f64 {
 enum Ends {
     /// A goal, with the enemy in it.
     Goal,
-    /// Against the post, and from there on the enemy's head, and in.
-    Post,
+    /// The football is pumped up first, as big as a house.
+    Huge,
     /// The football stays where it lay: it is the boot that flies.
     Boot,
 }
 
 fn ends(s: &Strike) -> Ends {
-    [Ends::Goal, Ends::Post, Ends::Boot][s.nth % 3]
-}
-
-/// The beat the ball is at the post, and the beat it is in the net in the end.
-const CLANG: f64 = -0.45;
-const IN: f64 = 1.15;
-
-/// The post the ball strikes, and where on its head the enemy at `c` gets it back.
-fn posted(c: P, way: f64) -> (P, P) {
-    // the one that is further down the screen: over the other one stands the number
-    let side = if cos(way) >= 0.0 { 1.0 } else { -1.0 };
-    let post = off(c, way, LINE, side * HALF);
-    (post, polar(c, angle(c, post), 1.0))
+    [Ends::Goal, Ends::Huge, Ends::Boot][s.nth % 3]
 }
 
 /// The ordinary attack.
 fn kick(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let ends = ends(s);
+    if ends == Ends::Huge {
+        pumped(fx, s, shot);
+        return;
+    }
     let b = s.b;
     let dir = s.dir();
     let off_at = b - shot.gone / s.beat;
     let c = struck(shot);
     let (touch, in_way) = shot.at(1.0);
     let there = s.blows.first().filter(|q| !q.popped && !q.shielded);
-    let (post, head) = posted(c, in_way);
-    if ends != Ends::Boot {
+    if ends == Ends::Goal {
         let k = pop(s.on(-2.4, -1.9)) - ei(s.on(3.5, 4.1));
-        let push = match ends {
-            Ends::Goal if there.is_some() => {
-                (netted(b) - 1.9).max(0.0) * 0.9 + 0.35 * ring(s.since(0.5).max(0.0), 3.0, 0.4)
-            }
-            Ends::Post if b > IN - 0.1 => 0.8 * ring(s.since(IN - 0.1), 2.5, 0.5),
-            _ => 0.0,
-        };
-        // (the post rings, and all of it with it)
-        let rings = if ends == Ends::Post && b > CLANG {
-            0.16 * ring(s.since(CLANG), 6.0, 0.4)
+        let push = if there.is_some() {
+            (netted(b) - 1.9).max(0.0) * 0.9 + 0.35 * ring(s.since(0.5).max(0.0), 3.0, 0.4)
         } else {
             0.0
         };
-        goal(fx, off(c, in_way, rings, 0.0), in_way, k, push);
+        goal(fx, c, in_way, k, push);
     }
     // the ball
     let r = 0.52;
@@ -314,30 +299,6 @@ fn kick(fx: &mut Fx, s: &Strike) {
         let h = 1.0 + 6.0 * (1.0 - ei(falls)) + 1.3 * bump(s.on(-3.5, -3.15)) + 0.4 * bump(s.on(-3.15, -2.95));
         let shy = 0.12 * ring(s.since(off_at).max(0.0), 3.0, 0.5) * f64::from(b >= off_at);
         ((p0.0 + shy, p0.1), h, way0, 0.4 + 2.0 * shy)
-    } else if ends == Ends::Post {
-        let side = off((0.0, 0.0), in_way, 0.0, 1.0);
-        let to = polar(post, angle(post, c), 0.3 + r);
-        if b < CLANG {
-            let u = s.on(off_at, CLANG);
-            let d = lerp(tee, shot.len + 1.0 + LINE, u);
-            let p = shot.at((d / shot.len).min(1.0)).0;
-            let p = polar(p, in_way, (d - shot.len).max(0.0));
-            // (it swerves, wide of the enemy, on to the post)
-            let miss = (to.0 - p.0) * side.0 + (to.1 - p.1) * side.1;
-            let p = polar(p, in_way + PI / 2.0, miss * eio(seg(u, 0.25, 1.0)));
-            (p, 1.0 + 0.5 * bump((3.0 * u).fract()), in_way, 0.4 + (d - tee) / r)
-        } else if b < 0.0 {
-            let u = s.on(CLANG, 0.0);
-            let p = along(to, polar(head, angle(c, post), r), u);
-            (p, 1.5 + 2.6 * bump(u), angle(post, c), 7.0 * u)
-        } else {
-            // off its head, up, and in: an own goal
-            let net = off(c, in_way, LINE + 1.15, 0.0);
-            let u = s.on(0.0, IN);
-            let p = along(polar(head, angle(c, post), r), net, u);
-            let p = (p.0, p.1 - 1.9 * bump(u));
-            (p, 1.0 + 5.0 * bump(u) + 0.6 * bump(s.on(IN, IN + 0.4)), in_way, 5.0 * u)
-        }
     } else if b < 0.0 {
         let u = s.on(off_at, 0.0);
         let d = lerp(tee, shot.len - 0.45, u);
@@ -367,26 +328,9 @@ fn kick(fx: &mut Fx, s: &Strike) {
         }
         football(fx, up(p, h), way, turned, r * shrink);
     }
-    if ends == Ends::Post {
-        let t = s.since(CLANG);
-        fx.star(up(post, MID + 1.0), 1.7, WHITE, t, s.seed + 21);
-        for i in 0..2 {
-            let u = seg(t, 0.05 * f64::from(i), 0.4);
-            if u > 0.0 && u < 1.0 {
-                fx.ring3(
-                    up(post, MID),
-                    0.5 + 1.3 * eo(u) + 0.5 * f64::from(i),
-                    0.09 * (1.0 - u),
-                    WHITE,
-                    1.0 - u,
-                );
-            }
-        }
-    }
     // where it strikes, there is its star
-    let at = if ends == Ends::Post { head } else { touch };
     if !s.blows.is_empty() {
-        fx.star(up(at, LOW), 2.1, SHOE_HI, s.now, s.seed + 22);
+        fx.star(up(touch, LOW), 2.1, SHOE_HI, s.now, s.seed + 22);
     }
     // the boot: back it goes, and through; the third time it has come loose
     let flies = ends == Ends::Boot && b >= off_at;
@@ -421,20 +365,8 @@ fn kick(fx: &mut Fx, s: &Strike) {
                 ..Pose::REST
             }
         }
-        // on the head: down, dizzy; it looks round after it; oh
-        Ends::Post => {
-            let a = angle(post, c);
-            let down = s.on(1.5, 1.8) * (1.0 - s.on(3.2, 3.6));
-            Pose {
-                off: polar((0.0, 0.0), a, 0.6 * eo(s.on(0.0, 0.2)) * (1.0 - eio(s.on(0.9, 1.4)))),
-                squash: -0.3 * fade(s.age, 0.14) - 0.14 * down,
-                way: if b < 1.0 { a } else { PI / 2.0 },
-                roll: dir * (26.0 * ring(s.age, 1.4, 0.9) + 35.0 * eio(s.on(IN, IN + 0.25)) * (1.0 - s.on(3.0, 3.5))),
-                ..Pose::REST
-            }
-        }
         // full in the face
-        Ends::Boot => Pose {
+        _ => Pose {
             off: polar(
                 (0.0, 0.0),
                 in_way,
@@ -447,6 +379,348 @@ fn kick(fx: &mut Fx, s: &Strike) {
         },
     };
     fx.pose(blow.ball, pose);
+}
+
+/// How big the football is when it is pumped up, and how far under the balls it rolls.
+const HOUSE: f64 = 2.45;
+const UNDER: f64 = MID - 0.15;
+
+/// A football big enough to show how it is sewn: twelve black fives and the seams between them. It rolls along `way`, and
+/// has turned by `turned`.
+fn great_football(fx: &mut Fx, at: P3, way: f64, turned: f64, r: f64) {
+    if r < 0.1 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way));
+    t.dot((0.0, 0.0), r, LEATHER);
+    let (g, h) = (0.5257, 0.8507);
+    let (c, n) = (cos(turned), sin(turned));
+    let (tc, tn) = (cos(0.5), sin(0.5));
+    let knots: Vec<(f64, f64, f64)> = (0..12)
+        .map(|i| {
+            let (a, b) = (if i % 2 == 0 { g } else { -g }, if i / 2 % 2 == 0 { h } else { -h });
+            let (x, y, z) = match i / 4 {
+                0 => (0.0, a, b),
+                1 => (a, b, 0.0),
+                _ => (b, 0.0, a),
+            };
+            let (y, z) = (y * tc - z * tn, y * tn + z * tc);
+            (x * c + z * n, y, z * c - x * n)
+        })
+        .collect();
+    // (what lies behind its edge lies on it)
+    let flat = |p: (f64, f64, f64)| -> P {
+        let long = (p.0 * p.0 + p.1 * p.1 + p.2 * p.2).sqrt();
+        let (x, y) = (p.0 / long, p.1 / long);
+        let out = (x * x + y * y).sqrt().max(1e-6);
+        let k = if p.2 < 0.0 { 1.0 / out } else { 1.0 };
+        (0.97 * r * x * k, 0.97 * r * y * k)
+    };
+    let part =
+        |a: (f64, f64, f64), b: (f64, f64, f64), u: f64| (lerp(a.0, b.0, u), lerp(a.1, b.1, u), lerp(a.2, b.2, u));
+    for (i, &a) in knots.iter().enumerate() {
+        if a.2 < -0.32 {
+            continue;
+        }
+        let near: Vec<(f64, f64, f64)> = (knots.iter())
+            .filter(|b| {
+                let dot = a.0 * b.0 + a.1 * b.1 + a.2 * b.2;
+                (0.3..0.7).contains(&dot)
+            })
+            .copied()
+            .collect();
+        for &b in &near {
+            let (p, q) = (part(a, b, 0.33), part(a, b, 0.67));
+            if p.2 > 0.0 && q.2 > 0.0 {
+                t.rod(flat(p), flat(q), 0.05 * r * 0.45, hex(0x8f93a3)).flat();
+            }
+        }
+        let mid = flat(a);
+        let mut five: Vec<P> = near.iter().map(|&b| flat(part(a, b, 0.33))).collect();
+        five.sort_by(|p, q| angle(mid, *p).total_cmp(&angle(mid, *q)));
+        if five.len() > 2 && (a.2 > 0.0 || i % 12 == i) {
+            t.slab(&five, DARK).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// The football with no air in it, on somebody's head: a limp cap.
+fn rag(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k * (1.0 + 0.25 * flat), k * (1.0 - 0.4 * flat)));
+    let skin = smooth(
+        &[
+            (-1.35, -0.28),
+            (-1.18, 0.12),
+            (-0.75, 0.5),
+            (-0.2, 0.52),
+            (0.15, 0.78),
+            (0.62, 0.6),
+            (1.05, 0.22),
+            (1.42, -0.2),
+            (0.8, -0.1),
+            (0.2, -0.22),
+            (-0.5, -0.08),
+            (-1.35, -0.28),
+        ],
+        4,
+    );
+    t.slab(&skin, LEATHER);
+    for (x, y, w) in [(-0.78, 0.18, 0.26), (0.16, 0.38, 0.3), (0.92, 0.1, 0.22)] {
+        t.oval((x, y), w, 0.62 * w, DARK).flat();
+    }
+    t.rod((-0.5, 0.2), (-0.14, 0.34), 0.045 * k, hex(0x8f93a3))
+        .flat()
+        .rod((0.46, 0.34), (0.7, 0.18), 0.045 * k, hex(0x8f93a3))
+        .flat();
+    fx.tool(t);
+}
+
+/// The second time: it is a kick DRUM, and the boot stamps on it, boom, boom, boom; every one of them goes through a hose
+/// into the football, until that is as big as a house. Then the kick. The enemy lands on top of it, and has to run.
+fn pumped(fx: &mut Fx, s: &Strike, shot: &Shot) {
+    /// The beats of the stamps, and how big the football is after each.
+    const STAMPS: [f64; 3] = [-3.5, -3.0, -2.5];
+    const SIZES: [f64; 4] = [0.52, 1.15, 1.8, HOUSE];
+    /// When the enemy is on top, when the air goes out, and when it is down again; when the rag is on its head.
+    const ON_TOP: f64 = 0.55;
+    const LEAK: f64 = 2.0;
+    const FALLS: (f64, f64) = (2.42, 2.66);
+    const RAG: f64 = 3.1;
+    let b = s.b;
+    let dir = s.dir();
+    let off_at = b - shot.gone / s.beat;
+    let c = struck(shot);
+    let (_, in_way) = shot.at(1.0);
+    let way0 = shot.at(0.05).1;
+    let hit = s.blows.first();
+    let there = hit.filter(|q| !q.popped && !q.shielded);
+    let dome = hit.is_some_and(|q| q.shielded);
+    // (a second blow may end it: by then it has slipped off, and is at home for it)
+    let doom = there.and_then(|t| {
+        (s.blows.iter())
+            .find(|q| q.popped && q.ball == t.ball && beat_of(q) < 3.2)
+            .map(beat_of)
+    });
+    // how big it is
+    let swells: f64 = (0..3)
+        .map(|i| (SIZES[i + 1] - SIZES[i]) * pop(seg(s.since(STAMPS[i] + 0.06), 0.0, 0.26)))
+        .sum();
+    let r = SIZES[0] + swells;
+    let lies = |r: f64| polar(s.me, way0, 1.12 + 0.93 * r);
+    // where it touches the enemy, and where it stops, the enemy's mat under it
+    let meets = polar(c, in_way, -(0.95 + 0.94 * HOUSE));
+    // (a little to the left: at its upper right stands the number)
+    let stops = if dome {
+        polar(meets, in_way, -1.6)
+    } else {
+        (c.0 - 1.3, c.1 + 0.95)
+    };
+    let runs =
+        |b: f64| 0.62 * sin(TAU * 0.5 * (b - ON_TOP)) * seg(b, ON_TOP, ON_TOP + 0.2) * (1.0 - seg(b, LEAK - 0.1, LEAK));
+    let long = dist(lies(HOUSE), meets);
+    let rolling = |b: f64| -> (P, f64) {
+        if b < off_at {
+            let shake = 0.05 * sin(s.t * 60.0) * seg(b, -2.4, off_at);
+            let p = lies(r);
+            return ((p.0 + shake, p.1), 0.0);
+        }
+        if b < 0.0 {
+            let u = seg(b, off_at, 0.0);
+            let u = lerp(u, ei(u), 0.45);
+            let p = along(along(lies(HOUSE), shot.at(u).0, 0.5 * bump(u)), meets, u);
+            return (p, u * long / HOUSE);
+        }
+        let u = eo(seg(b, 0.0, ON_TOP));
+        let p = along(meets, stops, u);
+        (
+            (p.0 + runs(b), p.1),
+            long / HOUSE + (u * dist(meets, stops) + dir * runs(b)) / HOUSE,
+        )
+    };
+    let (p, turned) = rolling(b);
+    let falls = s.on(-3.95, -3.6);
+    // the air goes out of it: off it goes, round and round, smaller and smaller
+    let leak = s.on(LEAK, RAG);
+    let whizz = |u: f64| -> P {
+        let start = rolling(LEAK).0;
+        let a = PI / 2.0 + dir * (0.4 + 2.35 * TAU * u);
+        let far = 3.3 * bump((0.5 * u + 0.12).min(1.0)) * (1.0 - 0.55 * u);
+        let round = (
+            c.0 + 1.15 * far * cos(a) - 0.6 * dir * bump(u),
+            c.1 + 0.95 * far * sin(a),
+        );
+        let head = (c.0, c.1 - if there.is_some() && doom.is_none() { 0.85 } else { 0.0 });
+        along(along(start, round, eo(seg(u, 0.0, 0.18))), head, ei(seg(u, 0.72, 1.0)))
+    };
+    if b > -3.95 && leak <= 0.0 {
+        let drop = 6.0 * (1.0 - ei(falls));
+        if b > off_at && b < 0.0 {
+            fx.streaks(up(p, UNDER - 0.2), in_way, HOUSE + 2.4, 3.0, WHITE, 0.8);
+            for i in 0..4u64 {
+                let t0 = off_at + 0.45 * i as f64 + 0.1;
+                if b > t0 {
+                    let q = rolling(t0).0;
+                    fx.dust((q.0, q.1 + 0.8 * HOUSE), 1.7, seg(s.since(t0), 0.0, 0.5), s.seed + i);
+                }
+            }
+        }
+        great_football(
+            fx,
+            up((p.0, p.1 - drop), UNDER),
+            if b < off_at { way0 } else { in_way },
+            0.4 + turned,
+            r,
+        );
+    } else if leak > 0.0 && leak < 1.0 {
+        for i in 0..9u64 {
+            let u = leak - 0.035 * i as f64;
+            if u > 0.0 {
+                fx.puff(
+                    up(whizz(u), MID + 0.6),
+                    0.62,
+                    WHITE,
+                    0.12 + 0.09 * i as f64,
+                    s.seed + 40 + i,
+                );
+            }
+        }
+        let (q, q1) = (whizz(leak), whizz((leak + 0.02).min(1.0)));
+        let small = lerp(HOUSE, 0.62, eo(seg(leak, 0.0, 0.8)));
+        great_football(fx, up(q, MID + 0.8), angle(q, q1), 9.0 * leak, small);
+    }
+    // the hose from the drum to the football, and the air on its way in it
+    let hose = s.on(-3.8, -3.6) * (1.0 - s.on(-2.25, -2.05));
+    if hose > 0.0 {
+        let to = polar(p, PI / 2.0 + 0.55 * dir, 0.9 * r);
+        let from = polar(s.me, PI / 2.0 + 0.75 * dir, 0.85);
+        let mid = (0.5 * (from.0 + to.0) - 1.6 * dir, 0.5 * (from.1 + to.1) + 3.1);
+        let line: Vec<(P, f64)> = curve(from, mid, to, 14)
+            .into_iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let air: f64 = STAMPS
+                    .iter()
+                    .map(|&t| bump(seg(s.since(t), i as f64 * 0.012, i as f64 * 0.012 + 0.13)))
+                    .sum();
+                (q, (0.17 + 0.2 * air) * hose)
+            })
+            .collect();
+        fx.pipe(MID + 0.3, &line, hex(0xe23b34), 0.4);
+    }
+    // the boot: it stamps on its own ball, and then it kicks
+    let stamp: f64 = STAMPS.iter().map(|&t| fade(s.since(t), 0.2)).sum();
+    if b < -1.2 {
+        let show = pop(s.on(-3.95, -3.7)) - ei(s.on(-1.6, -1.2));
+        let lift = |t: f64| bump(seg(b, t - 0.46, t));
+        let raised = STAMPS.iter().map(|&t| lift(t)).fold(0.0, f64::max);
+        let stands = (s.me.0 - 0.15 * dir, s.me.1 - 1.78 - 1.25 * raised + 0.3 * stamp);
+        let u = s.on(-2.42, off_at);
+        let back = (s.me.0 - 1.9 * dir, s.me.1 - 1.9);
+        let ball = polar(lies(HOUSE), way0 + PI, HOUSE + 0.3);
+        let ankle = along(
+            along(stands, back, eo(seg(u, 0.0, 0.55))),
+            (ball.0 - 0.7 * dir, ball.1 - 0.5),
+            ei(seg(u, 0.55, 1.0)),
+        );
+        let through = eo(s.on(off_at, off_at + 0.3));
+        let ankle = (ankle.0 + 1.0 * dir * through, ankle.1 - 0.5 * through);
+        let roll =
+            0.75 * eo(seg(u, 0.0, 0.55)) * (1.0 - ei(seg(u, 0.55, 1.0))) - 0.7 * ei(seg(u, 0.55, 1.0)) - 0.3 * through;
+        boot(fx, up(ankle, MID + 0.9), dir, roll, 0.98 * show, 1.9);
+        fx.pose(
+            s.who,
+            Pose {
+                squash: -0.42 * stamp,
+                way: PI / 2.0,
+                off: (0.0, 0.25 * stamp),
+                ..Pose::REST
+            },
+        );
+        for (i, &t) in STAMPS.iter().enumerate() {
+            fx.dust(
+                (s.me.0, s.me.1 + 0.6),
+                1.7,
+                seg(s.since(t), 0.0, 0.4),
+                s.seed + 70 + i as u64,
+            );
+        }
+        fx.star(up(ball, MID + 0.8), 2.0, SHOE_HI, s.since(off_at), s.seed);
+    }
+    if !s.blows.is_empty() {
+        fx.star(up(polar(c, in_way, -0.95), LOW), 2.4, SHOE_HI, s.now, s.seed + 22);
+    }
+    if b < 0.0 {
+        return;
+    }
+    // with nobody on it it waits, and the air goes out all the same; the rag lies where it comes down
+    let limp = s.since(RAG);
+    let clears = 1.0 - ei(s.on(3.7, 4.0));
+    if limp >= 0.0 {
+        let head = (c.0, c.1 - if there.is_some() && doom.is_none() { 0.82 } else { -0.1 });
+        rag(
+            fx,
+            up(head, MID + 0.6),
+            0.12 * dir + 0.2 * ring(limp, 4.0, 0.5),
+            clears,
+            fade(limp, 0.2),
+        );
+    }
+    let Some(blow) = there else { return };
+    let (slips, home) = doom.map_or(FALLS, |d| if d < FALLS.1 { (d - 0.34, d) } else { FALLS });
+    if doom.is_some_and(|d| b >= d) {
+        return;
+    }
+    // up on top of it, running for its life; nothing under it any more; and down
+    let on_it = |b: f64| {
+        let q = rolling(b).0;
+        (q.0 - 0.75 * runs(b), q.1 - HOUSE - 0.86)
+    };
+    let u = s.on(0.0, ON_TOP);
+    let at = along(c, on_it(b.min(LEAK)), eo(u));
+    let at = (at.0, at.1 - 1.3 * bump(u));
+    let steps = if (ON_TOP..LEAK).contains(&b) {
+        bump((4.0 * (b - ON_TOP)).fract())
+    } else {
+        0.0
+    };
+    let hang = s.on(LEAK, LEAK + 0.15) * (1.0 - s.on(slips, slips + 0.05));
+    let down = ei(s.on(slips, home));
+    let at = along((at.0, at.1 - 0.24 * steps - 0.15 * hang), c, down);
+    let land = s.since(home);
+    let spin = 360.0 * dir * (0.9 * eo(u) + 1.15 * (b.clamp(ON_TOP, LEAK) - ON_TOP));
+    let bonk = fade(limp, 0.2);
+    fx.pose(
+        blow.ball,
+        Pose {
+            off: (at.0 - c.0, at.1 - c.1),
+            lift: 1.4 * bump(u) + 0.6 * (1.0 - down) * u,
+            squash: 0.16 * hang + 0.12 * down * (1.0 - s.on(home, home + 0.02)) - 0.42 * fade(land, 0.24) - 0.16 * bonk,
+            way: PI / 2.0,
+            roll: -spin * (1.0 - s.on(3.3, 3.31)),
+            ..Pose::REST
+        },
+    );
+    if (ON_TOP..LEAK).contains(&b) {
+        // it sweats
+        for i in 0..3u64 {
+            let t0 = ON_TOP + 0.1 + 0.42 * i as f64;
+            fx.splash(
+                up((at.0, at.1 - 0.5), MID + 1.0),
+                Some(-PI / 2.0),
+                s.since(t0),
+                0.4,
+                4,
+                4.5,
+                hex(0xbdf0ff),
+                s.seed + 80 + i,
+            );
+        }
+    }
+    fx.dust((c.0, c.1 + 0.5), 2.3, seg(land, 0.0, 0.5), s.seed + 9);
 }
 
 /// The third time: the boot has come off. It flies, sole first, into the enemy's face, drops down it, and stands there, till
@@ -589,7 +863,7 @@ fn pitch(fx: &mut Fx, s: &Strike) {
         let (col, a) = if i % 2 == 0 { (GRASS, 0.27) } else { (GRASS_LO, 0.2) };
         pen.poly(&quad, col, a);
     }
-    if ends(s) != Ends::Boot {
+    if ends(s) == Ends::Goal {
         pen.line(
             off(c, way, LINE, -2.9 * u),
             off(c, way, LINE, 2.9 * u),
