@@ -687,7 +687,7 @@ fn hot_dog(fx: &mut Fx, l: &Lunch, p: P, home: P) {
             },
         );
         // the mustard is still on it
-        let a = 1.0 - s.on(3.4, 3.8);
+        let a = 1.0 - s.on(3.1, 3.5);
         if !held && s.b > 0.0 && a > 0.0 {
             let c = (l.c.0, l.c.1 - 0.5 * bump(hop));
             let turned = TAU * eo(hop) * s.dir() - 0.13 * s.dir();
@@ -711,11 +711,11 @@ fn squirt(fx: &mut Fx, l: &Lunch, end: P) {
         None => (off(end, 0.0, 1.9 * l.side, 1.1), None),
     };
     let goes = ei(s.on(0.5, 1.0));
-    if goes <= 0.0 || s.b > 3.6 {
+    if goes <= 0.0 || s.b > 3.5 {
         return;
     }
     let (way, far) = (angle(end, to), dist(end, to));
-    let dries = s.on(2.6, 3.6);
+    let dries = s.on(2.5, 3.5);
     let from = 0.12 * eo(s.on(1.0, 1.4)) + 0.88 * dries;
     if goes > from + 0.02 {
         let line: Vec<(P, f64)> = (0..=36)
@@ -739,7 +739,7 @@ fn squirt(fx: &mut Fx, l: &Lunch, end: P) {
     );
     if let (Some(_), Some((c, ..))) = (stays, l.next) {
         // it runs down its glass
-        let u = s.on(1.0, 3.6);
+        let u = s.on(1.0, 3.5);
         let p = along(c, to, 0.55);
         let r = pop(s.on(1.0, 1.15)) * (1.0 - ei(u));
         let mut t = Tool::new(Place::facing(up((p.0, p.1 + 0.3 * ei(u)), MID + 0.3), 0.0).scaled(r, r));
@@ -758,7 +758,7 @@ fn squirt(fx: &mut Fx, l: &Lunch, end: P) {
 /// Nobody in it: a pickle rolls out, and lies there.
 fn pickle(fx: &mut Fx, s: &Strike, c: P, side: f64) {
     let u = eo(s.on(1.05, 2.1));
-    let k = 1.0 - ei(s.on(3.5, 4.0));
+    let k = 1.0 - ei(s.on(3.0, 3.5));
     let p = (c.0 + side * 1.2 * u, c.1 + 1.9 * u);
     let mut t = Tool::new(Place::facing(up(p, LOW + 0.2), 0.3 * side + 5.0 * side * u).scaled(k, k));
     t.taper(
@@ -798,7 +798,7 @@ fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
             fx,
             up(at, if s.b < CLAPS { LOW } else { MID + 0.5 }),
             turned + 1.9 * falls * l.side,
-            k * (1.0 - ei(s.on(3.4, 3.9))),
+            k * (1.0 - ei(s.on(3.0, 3.5))),
         );
     } else {
         for (i, way) in [0.3, 1.2, 1.9, 2.9].into_iter().enumerate() {
@@ -824,7 +824,7 @@ fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
     };
     let slips = ei(s.on(0.3, 0.6));
     let flies = s.on(0.55, 1.0);
-    let melts = s.on(1.6, 3.6);
+    let melts = s.on(1.5, 3.4);
     let (at, roll, h, flat) = if s.b < 0.0 {
         let high = lerp(lerp(0.9, 3.0, opens), head, shuts);
         (
@@ -854,7 +854,7 @@ fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
             0.32 * fade(s.since(1.0), 0.22) + 0.45 * melts,
         )
     };
-    let r = 0.98 * k * (1.0 - ei(s.on(3.2, 3.8)));
+    let r = 0.98 * k * (1.0 - ei(s.on(2.95, 3.5)));
     scoop(fx, up(at, h), roll, r, flat);
     if s.b >= 1.0 {
         fx.crown(
@@ -866,7 +866,7 @@ fn ice_cream(fx: &mut Fx, l: &Lunch, p: P) {
         );
         if stays.is_some() {
             // it runs down over its face
-            let u = eo(s.on(1.1, 2.8)) * (1.0 - s.on(3.2, 3.8));
+            let u = eo(s.on(1.1, 2.8)) * (1.0 - s.on(2.95, 3.5));
             for (x, long) in [(-0.5, 0.7), (0.05, 1.15), (0.52, 0.55)] {
                 let top = (to.0 + x, to.1 + 0.55);
                 let tip = (top.0, top.1 + 0.2 + long * u);
@@ -904,7 +904,7 @@ fn popcorn(fx: &mut Fx, l: &Lunch, p: P) {
     } else {
         0.9
     };
-    let left = 1.0 - ei(s.on(3.2, 3.8));
+    let left = 1.0 - ei(s.on(2.95, 3.5));
     let rattles: f64 = POPS.iter().map(|&b| ring(s.since(b), 2.0, 0.3)).sum();
     let jumps: f64 = POPS.iter().skip(1).map(|&b| bump(seg(s.b, b, b + 0.3))).sum();
     let off_ = s.on(LET_GO, 3.0);
@@ -984,7 +984,7 @@ const SIZES: [f64; 3] = [0.66, 0.92, 1.36];
 /// When the shirts are shot, in beats before each hits.
 const SHOOTS: f64 = 1.0;
 /// When the enemy gets rid of them, in beats.
-const DROPS: f64 = 3.05;
+const DROPS: f64 = 2.85;
 
 /// The `i`th shirt's cloth and its print.
 fn cloth(i: usize) -> (Col, Col) {
@@ -1011,7 +1011,8 @@ fn shirt(t: &mut Tool, i: usize, limp: f64) {
     let mut pts: Vec<P> = half.to_vec();
     pts.extend(half.iter().rev().skip(1).map(|p| (-p.0, p.1)));
     t.slab(&pts, col);
-    // the seams of its sleeves, and a big star
+    // the hole for a head, the seams of its sleeves, and a big star
+    paint(t, &egg((0.0, -0.06), 0.46, 0.2, 0.0), mix(col, INK, 0.65));
     for side in [-1.0, 1.0] {
         t.slab(
             &[
@@ -1153,37 +1154,98 @@ fn cannon(fx: &mut Fx, s: &Strike, aim: f64, lands: &[f64], last: f64) {
     );
 }
 
-/// The `i`th shirt has hit: it bursts open, and the ball whose middle is `c` wears it (or it lies on the page there).
+/// The `i`th shirt has hit: it bursts open, and the ball whose middle is `c` wears it (or it lies on the page there). It
+/// is flung off in the end; and if its ball goes off inside it, the bang blows it up like a balloon, and it comes down
+/// like a leaf, with nobody in it.
 fn put_on(fx: &mut Fx, s: &Strike, i: usize, c: P, worn: bool, shot: &Shot) {
-    let size = SIZES[i.min(2)];
-    let off_ = s.on(DROPS, DROPS + 0.6);
-    let open = pop(seg(shot.age, 0.0, 0.16));
-    let flap = ring(shot.age, 2.5, 0.8);
-    // (the next one goes on over it)
-    let at = if worn {
-        (c.0, c.1 + 0.62 + 0.5 * off_)
-    } else {
-        (c.0, c.1 - 1.2 * size)
-    };
-    let k = size * lerp(0.45, 1.0, open) * (1.0 - 0.35 * ei(off_));
-    if off_ >= 1.0 {
+    // (from here on it is paint on the page)
+    if s.b >= DROPS + 0.65 {
         return;
     }
+    let size = SIZES[i.min(2)];
+    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+    let open = pop(seg(shot.age, 0.0, 0.16));
+    let flap = ring(shot.age, 2.5, 0.8);
+    let bang = goes_off(s, c).filter(|_| worn);
+    let leaves = bang.unwrap_or(DROPS + 0.1 * (2 - i.min(2)) as f64);
+    let long = if bang.is_some() {
+        (DROPS + 0.6 - leaves).clamp(0.5, 2.0)
+    } else {
+        0.4
+    };
+    let u = s.on(leaves, leaves + long);
+    // (the next one goes on over it; where the ball is gone already it is the mat that gets dressed)
+    let (mat, by) = falls_on(s, shot);
+    let from = if worn {
+        (c.0, c.1 + 0.62)
+    } else {
+        let p = along(c, mat, eo(seg(shot.age, 0.0, 0.2)));
+        (p.0, p.1 - 1.2 * size)
+    };
+    let (rests, small) = rest(s, i, mat, by);
+    let to = off(rests, lie(s, i), 0.0, -1.2 * small);
     let sway = 0.1 * sin(s.b * PI + i as f64) * f64::from(u8::from(worn));
     let limp = if worn {
-        0.55 + 0.45 * flap - 0.3 * bump(s.on(2.6, 3.0))
+        0.55 + 0.45 * flap - 0.3 * bump(s.on(2.45, 2.8))
     } else {
         0.1
     };
-    let mut t = Tool::new(
-        Place::facing(
-            up(at, LOW - 0.3 + 0.05 * i as f64),
-            sway + lie(s, i) * if worn { ei(off_) } else { 1.0 },
+    let low = LOW - 0.3 + 0.05 * i as f64;
+    let (at, h, roll, k, limp) = if bang.is_some() {
+        let rise = eo(seg(u, 0.0, 0.22));
+        let falls = eio(seg(u, 0.24 + 0.05 * i as f64, 1.0));
+        let swing = sin(falls * TAU * 1.25) * (1.0 - falls);
+        let p = along(from, to, falls);
+        (
+            (p.0 + 1.2 * side * swing, p.1 - 1.8 * (rise - falls)),
+            lerp(low, MID + 1.2, rise - falls),
+            lie(s, i) * falls + side * (0.6 * swing - 0.12 * rise * (1.0 - falls)),
+            lerp(size * (1.0 + 0.2 * rise), small, falls),
+            lerp(limp * (1.0 - rise), 0.1, falls),
         )
-        .scaled(k * (1.0 + 0.2 * flap), k * (1.0 - 0.16 * flap)),
-    );
+    } else {
+        let p = along(from, to, eo(u));
+        let hop = if by { bump(u) } else { 0.0 };
+        (
+            (p.0, p.1 - 1.3 * hop),
+            lerp(low, MID + 0.8, hop),
+            if by {
+                sway * (1.0 - u) + lerp(if worn { 0.0 } else { 0.2 * lie(s, i) }, lie(s, i) + side * TAU, eio(u))
+            } else {
+                lie(s, i)
+            },
+            lerp(size * lerp(0.45, 1.0, open), small, ei(u)),
+            lerp(limp, 0.1, u),
+        )
+    };
+    let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(k * (1.0 + 0.2 * flap), k * (1.0 - 0.16 * flap)));
     shirt(&mut t, i, limp);
     fx.tool(t);
+}
+
+/// The beat on which the ball whose middle is `c` goes off, once it has.
+fn goes_off(s: &Strike, c: P) -> Option<f64> {
+    (s.blows.iter())
+        .find(|b| b.popped && b.landed() && dist(b.at, c) < 0.7)
+        .map(|b| s.b - b.age / s.beat)
+}
+
+/// The middle of the mat a shirt comes down on, and whether there is one: a ball's, or the one a ball has just gone from.
+fn falls_on(s: &Strike, shot: &Shot) -> (P, bool) {
+    let (c, hits) = end_of(shot);
+    let left = (s.blows.iter()).find(|b| !hits && b.popped && dist(b.at, c) < 2.5);
+    (left.map_or(c, |b| b.at), hits || left.is_some())
+}
+
+/// Where the `i`th shirt, which came down at `c`, lies on the page in the end, and how big: beside the mat there (`by`), or
+/// right where it is.
+fn rest(s: &Strike, i: usize, c: P, by: bool) -> (P, f64) {
+    let at = if by {
+        polar(c, 0.5 + 2.1 * i as f64 + rnd(s.seed, 70), 2.0)
+    } else {
+        c
+    };
+    (at, 0.42 * SIZES[i.min(2)].min(1.0))
 }
 
 /// How the `i`th shirt lies on the page in the end: its turn.
@@ -1203,7 +1265,7 @@ fn dressed(fx: &mut Fx, s: &Strike, lands: &[f64]) {
     };
     let n = own().filter(|o| o.landed() && o.ball == b.ball).count();
     let shocked = lands.iter().map(|&t| ring(s.since(t), 2.0, 0.5)).sum::<f64>();
-    let looks = bump(s.on(2.3, 2.6)) - bump(s.on(2.6, 2.9));
+    let looks = bump(s.on(2.25, 2.5)) - bump(s.on(2.5, 2.75));
     let shakes = if s.b > DROPS && s.b < DROPS + 0.4 {
         sin(s.t * 60.0)
     } else {
@@ -1227,17 +1289,12 @@ fn dressed(fx: &mut Fx, s: &Strike, lands: &[f64]) {
 /// The shirts it threw off lie about, for good.
 fn laundry(fx: &mut Fx, s: &Strike) {
     for (i, shot) in s.shots.iter().enumerate() {
-        let (c, hits) = end_of(shot);
+        let (c, by) = falls_on(s, shot);
         let a = s.on(DROPS + 0.55, DROPS + 0.65);
         if a <= 0.0 || shot.age <= 0.0 || !fx.seen(c, 4.0) {
             continue;
         }
-        let at = if hits {
-            polar(c, 0.5 + 2.1 * i as f64 + rnd(s.seed, 70), 2.0)
-        } else {
-            c
-        };
-        let k = 0.42 * SIZES[i.min(2)].min(1.0);
+        let (at, k) = rest(s, i, c, by);
         let (col, mark) = cloth(i);
         let half = half_shirt(0.3);
         let shape = |g: f64| -> Vec<P> {
@@ -1255,12 +1312,10 @@ fn laundry(fx: &mut Fx, s: &Strike) {
                 .collect()
         };
         let mut pen = fx.paper();
-        pen.poly(&shape(0.05), BLUE_LO, 0.8 * a).poly(&shape(0.0), col, a).disc(
-            off(at, lie(s, i), 0.0, 0.2 * k),
-            0.4 * k,
-            mark,
-            a,
-        );
+        pen.poly(&shape(0.05), BLUE_LO, 0.8 * a)
+            .poly(&shape(0.0), col, a)
+            .disc(off(at, lie(s, i), 0.0, 0.2 * k), 0.4 * k, mark, a)
+            .disc(off(at, lie(s, i), 0.0, -1.16 * k), 0.26 * k, mix(col, INK, 0.6), a);
     }
 }
 
@@ -1674,8 +1729,8 @@ const LEATHER: Col = hex(0xa85424);
 const THROWN: f64 = -2.0;
 const CAUGHT: f64 = -1.1;
 const ROLLS_OUT: f64 = 2.0;
-const SEEN: f64 = 2.4;
-const OFF: f64 = 2.7;
+const SEEN: f64 = 2.3;
+const OFF: f64 = 2.5;
 /// Where the helmets of a small heap lie on a ball, and those of the last, big one; and how long after the first each of
 /// them comes, in beats.
 const HEAP: [(P, f64); 3] = [((0.95, 0.0), 0.0), ((-0.95, 0.05), 0.42), ((0.05, -1.42), 0.62)];
@@ -1844,12 +1899,14 @@ fn team(s: &Strike) -> Vec<Player> {
     let mut out = Vec::new();
     for (j, &(on, at, gone)) in hits.iter().enumerate() {
         let heap: &[(P, f64)] = if j == last { &PILE } else { &HEAP };
+        // (the later it begins, the quicker: they all lie when the ball rolls out)
+        let quick = ((ROLLS_OUT - 0.05 - at) / 1.06).clamp(0.2, 1.0);
         for &((x, y), late) in heap {
             out.push(Player {
                 from: (0.0, 0.0),
                 on,
                 lies: (on.0 + x * s.dir(), on.1 + y),
-                lands: at + late,
+                lands: at + late * quick,
                 first: late <= 0.0,
                 gone,
                 n: out.len(),
@@ -1972,8 +2029,8 @@ fn stadium_echo(fx: &mut Fx, s: &Strike) {
             * (1.0 - s.on(ROLLS_OUT, ROLLS_OUT + 0.2));
         let hop = fade(s.since(p.lands), 0.2);
         // off again, after the ball, one after the other
-        let off_at = OFF + 0.06 * (p.n % 8) as f64;
-        let gone = seg(s.b, off_at, off_at + 0.85);
+        let off_at = OFF + 0.04 * (p.n % 8) as f64;
+        let gone = seg(s.b, off_at, off_at + 0.7);
         // the first one strikes the ball at its rim, and sinks onto it as it gives
         let rim = if p.first {
             (p.on.0 + 1.86 * s.dir(), p.on.1)
