@@ -3,7 +3,8 @@
 //! SAD TROMBONE, LOOK DOWN, JUST PAINT), told anew for a page that lies on a counter.
 //!
 //! - Ordinary, Hmm.: twirls the brush and paints one wet stroke right up to the enemy: SPLAT. It steps back,
-//!   hmm, and adds what was missing: a moustache; the next time a gold picture frame; and then two eyes, which look at it.
+//!   hmm, and adds what was missing: a moustache, and a top hat for the gentleman; the next time a gold picture frame, which
+//!   hangs crooked; it puts it straight, and then it hangs crooked the other way; and then two eyes, which look at it.
 //! - LV2, SAD TROMBONE (big ring): paints a giant sad face on the page round the enemy; its ball is the nose. Honk, and wah,
 //!   wah, wah, waaah: the face gets sadder and cries the whole ring wet. Who was hit has a small rain cloud of its own for as
 //!   long as it is weak.
@@ -200,19 +201,36 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
     let stays = s.blows.first().is_some_and(|b| b.landed() && !b.popped && !b.shielded);
     // back a step; it looks at it from the left and from the right; and what was missing
     let steps = eo(s.on(0.12, 0.42));
-    let home = eio(s.on(2.5, 3.3));
-    let hmm = (bump(s.on(0.35, 0.55)) - bump(s.on(0.5, 0.75))) * 0.3 + 0.24 * bump(s.on(1.3, 1.8))
-        - 0.24 * bump(s.on(1.8, 2.3));
+    let home = if framed {
+        eio(s.on(2.75, 3.4))
+    } else {
+        eio(s.on(2.5, 3.3))
+    };
+    let hangs = crooked(s.b) * dir;
+    let hmm = (bump(s.on(0.35, 0.55)) - bump(s.on(0.5, 0.75))) * 0.3
+        + if framed {
+            // (its head to the side as the picture hangs)
+            0.6 * hangs * (1.0 - home)
+        } else {
+            0.24 * bump(s.on(1.3, 1.8)) - 0.24 * bump(s.on(1.8, 2.3))
+        };
     let dab = |t: f64| ei(s.on(t - 0.14, t)) * (1.0 - eo(s.on(t + 0.04, t + 0.18)));
-    let (left, right) = if framed || !stays {
+    let (left, right) = if !stays {
         (0.0, 0.0)
+    } else if framed {
+        (dab(PUSHES.0), dab(PUSHES.1))
     } else {
         (dab(DABS.0), dab(DABS.1))
     };
     let stand = polar(c, way + PI, if hits { lerp(1.0, 3.0, steps) } else { 3.0 * steps });
     let dabs = left.max(right);
     let low = if missing == 2 { -0.2 } else { 0.5 };
-    let spot = (c.0 + if left > right { -0.55 } else { 0.55 }, c.1 + low);
+    let spot = if framed {
+        // the near corner: up from below, and down from above
+        (c.0 - 2.1 * dir, c.1 + if left > right { 1.1 } else { -1.1 })
+    } else {
+        (c.0 + if left > right { -0.55 } else { 0.55 }, c.1 + low)
+    };
     let tip = along(along(stand, spot, dabs), polar(s.me, s.way, 1.5), home);
     let k = REACHES * (1.0 - ei(seg(home, 0.75, 1.0)));
     let ang = way + hmm + 0.12 * sin(s.b * PI) * steps * (1.0 - dabs);
@@ -236,7 +254,7 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
             Pose {
                 squash: -0.18 * thud,
                 way: PI / 2.0,
-                roll: 7.0 * ring(s.since(FRAMED), 3.0, 0.5),
+                roll: 57.3 * hangs * (1.0 - s.on(3.0, 3.3)),
                 ..Pose::REST
             },
         );
@@ -247,6 +265,7 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
             eyes(fx, c, done, gone, s.b, way + PI);
         } else {
             moustache(fx, c, done[0], done[1], gone, s.b);
+            top_hat(fx, c, wet, gone, s.b, dir);
         }
         fx.pose(
             b.ball,
@@ -289,6 +308,45 @@ const LEAVES: f64 = -2.0;
 /// When it dabs the two halves of the moustache on, and when the frame comes down.
 const DABS: (f64, f64) = (0.75, 1.0);
 const FRAMED: f64 = 1.0;
+/// When it puts the picture straight: the near corner up, and the near corner down.
+const PUSHES: (f64, f64) = (1.5, 2.5);
+
+/// How crooked the picture hangs at the beat `b`, for an artist on its left: its near side low as it comes down; put
+/// straight on 1.5; on 2 it sinks to the other side; put straight on 2.5.
+fn crooked(b: f64) -> f64 {
+    let sways = 1.0 + 0.3 * ring(b - FRAMED, 2.5, 0.25);
+    let sinks = 1.0 + 0.3 * ring(b - 2.05, 2.5, 0.25);
+    let put = |at: f64| eo(seg(b, at - 0.03, at + 0.12));
+    0.4 * (put(PUSHES.0) - 1.0) * sways + 0.4 * eio(seg(b, 1.88, 2.05)) * (1.0 - put(PUSHES.1)) * sinks
+}
+
+/// A top hat for the gentleman at `c`, its band in the colour `wet`: it drops onto him on 1.5, and he loses it as it is `gone`.
+fn top_hat(fx: &mut Fx, c: P, wet: Col, gone: f64, b: f64, dir: f64) {
+    let falls = ei(seg(b, 1.2, 1.5));
+    if falls <= 0.0 || gone >= 1.0 {
+        return;
+    }
+    let tilt = dir * (-0.3 - 0.9 * gone + 0.05 * sin(b * TAU));
+    let at = polar(c, -PI / 2.0 + tilt, 0.98);
+    let at = (
+        at.0 - 1.4 * dir * gone,
+        at.1 - 3.4 * (1.0 - falls) - 1.2 * bump(0.5 * gone),
+    );
+    let k = (1.0 - 0.7 * gone) * lerp(1.25, 1.0, falls);
+    let sits = 1.0 - 0.2 * bump(seg(b, 1.5, 1.7));
+    let mut t = Tool::new(Place::facing(up(at, MID + 0.35 + 2.0 * (1.0 - falls)), tilt).scaled(k, k * sits));
+    let felt = hex(0x2b2433);
+    t.oval((0.0, 0.0), 1.12, 0.26, felt);
+    t.slab(
+        &[(-0.66, 0.04), (0.66, 0.04), (0.74, 1.2), (0.0, 1.27), (-0.74, 1.2)],
+        felt,
+    );
+    t.slab(&[(-0.67, 0.1), (0.67, 0.1), (0.695, 0.42), (-0.695, 0.42)], wet)
+        .flat();
+    t.slab(&[(-0.52, 0.5), (-0.36, 0.5), (-0.4, 1.12), (-0.58, 1.1)], hex(0x8d84a3))
+        .flat();
+    fx.tool(t);
+}
 
 /// A curled moustache on the ball at `c`: how much of its left and of its right half there is; it drops off as it is `gone`.
 fn moustache(fx: &mut Fx, c: P, left: f64, right: f64, gone: f64, b: f64) {
@@ -304,15 +362,15 @@ fn moustache(fx: &mut Fx, c: P, left: f64, right: f64, gone: f64, b: f64) {
         }
         let pts = [
             (0.02, 0.0),
-            (0.3, 0.1),
-            (0.62, -0.06),
-            (0.9, 0.0),
-            (1.02, 0.26),
-            (0.86, 0.42),
+            (0.4, 0.12),
+            (0.86, -0.1),
+            (1.28, 0.02),
+            (1.44, 0.38),
+            (1.2, 0.6),
         ];
         let n = 2 + (k * 4.0) as usize;
         let half: Vec<P> = smooth(&pts[..n], 4).iter().map(|p| (side * p.0, p.1)).collect();
-        t.taper(&half, 0.2 * (1.0 - 0.6 * gone), 0.07, TAR);
+        t.taper(&half, 0.28 * (1.0 - 0.6 * gone), 0.09, TAR);
     }
     fx.tool(t);
 }
@@ -330,7 +388,7 @@ fn eyes(fx: &mut Fx, c: P, done: [f64; 2], gone: f64, b: f64, there: f64) {
         .into_iter()
         .fold(0.0, f64::max);
     let look = polar((0.0, 0.0), there, 0.2 * (1.0 - seg(b, 2.4, 2.6)));
-    for (i, (x, y, r)) in [(-0.46, 0.14, 0.42), (0.44, 0.24, 0.54)].into_iter().enumerate() {
+    for (i, (x, y, r)) in [(-0.56, 0.16, 0.52), (0.54, 0.3, 0.7)].into_iter().enumerate() {
         let r = r * pop(done[i]) * (1.0 - 0.6 * gone);
         if r < 0.05 {
             continue;
@@ -349,15 +407,16 @@ fn eyes(fx: &mut Fx, c: P, done: [f64; 2], gone: f64, b: f64, there: f64) {
     fx.tool(t);
 }
 
-/// A gold picture frame: it comes down round the ball at `c`, hangs a little crooked, is put straight, and falls off.
+/// A gold picture frame: it comes down round the ball at `c`, hangs crooked, is put straight, hangs crooked the other way, is
+/// put straight, and then it falls off.
 fn frame(fx: &mut Fx, s: &Strike, c: P) {
     let falls = ei(s.on(FRAMED - 0.45, FRAMED));
-    let gone = ei(s.on(3.4, 3.95));
+    let gone = ei(s.on(2.95, 3.5));
     if falls <= 0.0 || gone >= 1.0 {
         return;
     }
     let k = lerp(1.3, 1.0, falls) * (1.0 - 0.7 * gone);
-    let crooked = 0.16 * s.dir() * (1.0 - eio(s.on(1.9, 2.1))) * falls + 1.1 * gone * s.dir();
+    let crooked = s.dir() * (crooked(s.b) - 1.1 * gone);
     let at = (c.0, c.1 - 3.6 * (1.0 - falls) + 2.4 * gone);
     let mut t = Tool::new(Place::facing(up(at, MID + 0.3 + 0.6 * (1.0 - falls)), crooked).scaled(k, k));
     let (x, y, u, v) = (1.86, 1.7, 1.24, 1.14);
@@ -645,7 +704,12 @@ fn sad_trombone(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+    for (i, b) in s.blows.iter().enumerate() {
+        // (a ball that is struck twice wilts once)
+        let again = s.blows[..i].iter().any(|o| o.ball == b.ball);
+        if again || !b.landed() || b.popped || b.shielded {
+            continue;
+        }
         let nose = dist(b.at, c) < 0.7;
         let honk = WAHS.iter().map(|&t| ring(s.since(t), 1.5, 0.34)).sum::<f64>();
         let wilts = s.on(0.2, 1.8) * (1.0 - s.on(3.4, 3.9));
