@@ -6,7 +6,7 @@ haunted pipes through two; ORGAN:a + HARP | TUBA + OBOE; plain 0,3 0,0 | 2,3 3,3
 haunted pipes at the edge; ORGAN:a>2,1 | TUBA; pit 1,1 | 5,1; 1: -1.75..1.75 /0.25
 haunted pipes at the back; ORGAN:a>1,0 | TUBA; plain 0,1 | 3,0; 1: -1.75..1.75 /0.25
 # REST IN PEACE: it falls asleep, somebody plays beside it, it goes; at the back, with somebody behind it
-* rest in peace; ORGAN:2>0,2 | BARI SAX:a>2,1; plain 0,2 | 3,2; 1: -3.75..7.25 /0.5
+* rest in peace; ORGAN:2>0,3 | BARI SAX:a>1,1; plain 0,3 | 2,2; 1: -3.75..7.25 /0.5
 rest in peace at the back; ORGAN:2 + HARP:- | BARI SAX:a>2,2 + OBOE:-; plain 0,2 0,5 | 3,1 3,0; 1: -3.75..5.75 /0.5
 # ORGAN DONOR: the chicken squeaks, and the instrument flies home; through somebody in the way; at the back, over the gap
 * organ donor; ORGAN:3>1,2,- | CELLO:a>3,2; plain 0,2 | 3,3; 1: -3.5..8 /0.5

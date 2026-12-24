@@ -12,7 +12,7 @@ use choir::{FLAME, FOG, MOON, Row, Singer, candle, moonlight, singer};
 use ghost::{Flight, LEAVES, SLIME};
 use phantom::{Limp, Phantom, YOLK, arm, cannon, chicken};
 use pipes::{Peeps, SILVER, front, haunted};
-use sleeper::{Eyes, LINEN, PALE, Upright, asleep, feathers, swings};
+use sleeper::{Eyes, FACE, LINEN, PALE, Upright, asleep, feathers, swings};
 
 pub static ART: Art = Art { play, stay, body, held };
 
@@ -198,7 +198,7 @@ const NODS: f64 = -0.75;
 const DROPS: f64 = -0.36;
 
 /// How far behind the middle of its square it lies, so that whoever is on that is before it.
-const BACK: f64 = 36.0;
+const BACK: f64 = 14.0;
 
 /// It sits up so long before it hits, and sinks back so long after.
 const SITS: f64 = 0.32;
@@ -306,6 +306,42 @@ fn by_the_pillow(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     }
 }
 
+/// On which side of its square the ghost lays its head, -1 or 1: where it hides nobody behind it while it sleeps, if there
+/// is such a side, and where nobody stands before its face.
+fn lies(s: &Scene, it: &Stay, at: (f64, f64)) -> f64 {
+    let all = std::cell::RefCell::new(Vec::new());
+    s.nearest(at, 0.0, |v| {
+        all.borrow_mut().push(v);
+        true
+    });
+    let turns = (it.goes / 4.0).ceil().clamp(1.0, 24.0);
+    // (everybody only walks in the first half of their turn)
+    let when = (0..turns as u32).flat_map(|i| [0.5, 3.9].map(|b| it.from + (4.0 * f64::from(i) + b) * s.beat));
+    let feet: Vec<(f64, f64)> = when
+        .flat_map(|t| all.borrow().iter().map(|&v| s.foot_at(v, t)).collect::<Vec<_>>())
+        .collect();
+    let hides = |side: f64| {
+        let x = at.0 + side * FACE.0;
+        let one = |foot: &(f64, f64)| {
+            let near = (1.0 - (foot.0 - x).abs() / (0.85 * Geo::SQ)).max(0.0);
+            match (foot.1 - at.1) / Geo::SQ {
+                y if (-1.5..-0.5).contains(&y) => near,
+                y if (-0.5..0.5).contains(&y) => 0.6 * near,
+                _ => 0.0,
+            }
+        };
+        let off = if s.geo.holds((x, at.1)) { 0.0 } else { 0.3 };
+        // (toward the middle of the stage it is surely in the picture)
+        let out = if (s.geo.whole().0 - at.0) * side < 0.0 {
+            0.12
+        } else {
+            0.0
+        };
+        feet.iter().map(one).sum::<f64>() / turns + off + out
+    };
+    if hides(1.0) < hides(-1.0) { 1.0 } else { -1.0 }
+}
+
 /// The ghost that stays: asleep, until somebody plays near it.
 fn the_sleeper(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let Some(&q) = it.came.sq.first() else { return };
@@ -344,14 +380,7 @@ fn the_sleeper(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
     let wakes = it.all("wakes").find(|t| b < t.b + SINKS + 0.25);
     let since = wakes.map_or(f64::NEG_INFINITY, |t| b - t.b);
-    let shows = Place::facing(
-        if b < 0.4 {
-            moved(bed, (0.0, BACK + 14.0, 0.0))
-        } else {
-            bed
-        },
-        0.0,
-    );
+    let shows = Place::facing(if b < 0.4 { moved(bed, (0.0, 50.0, 0.0)) } else { bed }, 0.0);
     if !(-SITS..SINKS).contains(&since) {
         // (two red eyes in the dark first)
         let eyes = if (-0.7..0.0).contains(&since) {
@@ -362,10 +391,11 @@ fn the_sleeper(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let flat = 1.0 - spring(seg(b, 0.06, 0.8));
         let sinks = 0.6 * (1.0 - spring(seg(since, SINKS, SINKS + 0.6))) * f64::from(u8::from(since >= SINKS));
         let mut ghost = Tool::new(shows);
-        asleep(&mut ghost, flat.max(sinks), eyes, b);
+        let side = lies(s, it, at);
+        asleep(&mut ghost, side, flat.max(sinks), eyes, b);
         fx.tool(ghost);
         if eyes == Eyes::Angry {
-            fx.glow(shows.point((-84.0, 47.0)), 54.0, [255.0, 66.0, 48.0], 0.7);
+            fx.glow(shows.point((side * FACE.0, FACE.1)), 54.0, [255.0, 66.0, 48.0], 0.7);
         }
         return;
     }

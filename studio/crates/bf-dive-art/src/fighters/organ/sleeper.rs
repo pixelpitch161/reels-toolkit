@@ -211,7 +211,7 @@ impl Upright {
 }
 
 /// Its quilt full of stars over what lies under it: the middle of its lower edge at the page's `(x, 0)`, half of it `r` wide,
-/// `h` high; with the hem at its left end, or without.
+/// `h` high; with the hem at its left end, or without. (Below 0 `r` is the same from right to left.)
 fn quilt(tool: &mut Tool, x: f64, r: f64, h: f64, hem: bool) {
     let at = |k: f64, a: f64| (x + r * k * dmath::cos(a * dmath::PI), h * k * dmath::sin(a * dmath::PI));
     let arc = |k: f64, from: f64, to: f64| (0..=12).map(move |i| at(k, lerp(from, to, f64::from(i) / 12.0)));
@@ -220,11 +220,17 @@ fn quilt(tool: &mut Tool, x: f64, r: f64, h: f64, hem: bool) {
         pts.reverse();
         arc(k0, from, to).chain(pts).collect()
     };
+    // (the light comes from the left)
+    let (dark, lit) = if r > 0.0 {
+        ((0.0, 0.34), (0.44, 0.72))
+    } else {
+        ((0.66, 1.0), (0.28, 0.56))
+    };
     tool.slab(&arc(1.0, 0.0, 1.0).collect::<Vec<_>>(), QUILT)
         .flat()
-        .slab(&band(1.0, 0.72, 0.0, 0.34), QUILT_DARK)
+        .slab(&band(1.0, 0.72, dark.0, dark.1), QUILT_DARK)
         .flat()
-        .slab(&band(1.0, 0.84, 0.44, 0.72), QUILT_LIT)
+        .slab(&band(1.0, 0.84, lit.0, lit.1), QUILT_LIT)
         .flat();
     let small = (h / 74.0).min(1.0);
     for (k, a, r) in [(0.66, 0.58, 10.0), (0.4, 0.24, 9.0), (0.8, 0.3, 8.0), (0.26, 0.72, 8.0)] {
@@ -241,15 +247,18 @@ fn quilt(tool: &mut Tool, x: f64, r: f64, h: f64, hem: bool) {
     }
 }
 
-/// Asleep on its pillow, its foot line at the page's `(0, 0)`: `flat` (0 to 1) of it still squashed from its fall, its eyes
-/// as they are just now. Its belly goes with the beat `b`.
-pub fn asleep(tool: &mut Tool, flat: f64, look: Eyes, b: f64) {
+/// How far to the side its face is while it sleeps, and how high.
+pub const FACE: P2 = (84.0, 47.0);
+
+/// Asleep on its pillow, its foot line at the page's `(0, 0)` and its head to the left (`side` -1) or to the right (1):
+/// `flat` (0 to 1) of it still squashed from its fall, its eyes as they are just now. Its belly goes with the beat `b`.
+pub fn asleep(tool: &mut Tool, side: f64, flat: f64, look: Eyes, b: f64) {
     let breath = wave(0.5 * b);
     let (wide, high) = (1.0 + 0.24 * flat, 1.0 - 0.5 * flat);
-    let p = |x: f64, y: f64| (wide * x, high * y);
+    let p = |x: f64, y: f64| (-side * wide * x, high * y);
     // the tip of its tail peeps out at the other end
     tool.taper(&[p(104.0, 9.0), p(122.0, 8.0), p(138.0, 24.0)], 11.0, 4.0, PALE);
-    pillow(tool, p(-90.0, 15.0), 0.86, 0.05);
+    pillow(tool, p(-90.0, 15.0), 0.86, -0.05 * side);
     let head = p(-80.0, 44.0);
     tool.oval(head, 47.0 * wide, 39.0 * high, PALE_DARK)
         .flat()
@@ -262,7 +271,13 @@ pub fn asleep(tool: &mut Tool, flat: f64, look: Eyes, b: f64) {
         p(-154.0, 60.0 + 3.0 * breath),
         30.0,
     );
-    quilt(tool, 36.0 * wide, 92.0 * wide, (74.0 + 10.0 * breath) * high, true);
+    quilt(
+        tool,
+        -36.0 * side * wide,
+        -92.0 * side * wide,
+        (74.0 + 10.0 * breath) * high,
+        true,
+    );
     let face = (head.0 - 4.0, head.1 + 3.0 * high);
     eyes(tool, face, 17.0, 9.0, look);
     tool.oval((face.0, face.1 - 19.0 * high), 8.0, (5.0 + 3.0 * breath) * high, NIGHT)
@@ -270,7 +285,7 @@ pub fn asleep(tool: &mut Tool, flat: f64, look: Eyes, b: f64) {
     if matches!(look, Eyes::Sleepy(_)) && flat < 0.2 {
         // the bubble at its nose
         let r = 5.5 + 8.5 * (0.5 - 0.5 * breath);
-        let at = (face.0 + 12.0 + 0.9 * r, face.1 - 12.0 - 0.3 * r);
+        let at = (face.0 - side * (12.0 + 0.9 * r), face.1 - 12.0 - 0.3 * r);
         tool.dot(at, r, SKY)
             .dot((at.0 - 0.3 * r, at.1 + 0.3 * r), 0.3 * r, WHITE)
             .flat();
