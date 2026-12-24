@@ -603,7 +603,9 @@ impl Knitted {
     fn draw(&self, fx: &mut Fx, s: &Scene, n: f64, seen: &dyn Fn(usize) -> f64) {
         let whole = (n + 1e-6).floor() as usize;
         let quarter = dmath::PI / 2.0;
-        let straight = (self.way / quarter - (self.way / quarter).round()).abs() < 0.02;
+        let next_to = |w: &[Sq]| dist(s.at(w[0]), s.at(w[1])) < 1.2 * Geo::SQ;
+        let straight =
+            self.squares.windows(2).all(next_to) && (self.way / quarter - (self.way / quarter).round()).abs() < 0.02;
         if straight && n > 0.02 {
             // (one hole up to where the wool is loose, without a seam)
             let start = polar(s.at(self.squares[0]), self.way, -self.half());
@@ -1202,8 +1204,6 @@ fn tornado(fx: &mut Fx, at: P3, high: f64, k: f64, col: V3, b: f64, seed: u32) {
 
 /// While the cable flies out, and when it lies round everybody.
 const WINDS: (f64, f64) = (-3.1, -0.75);
-/// How far apart the bulbs are.
-const APART: f64 = 40.0;
 
 fn on_the_string(p: &Played, b: f64, who: usize) -> Body {
     if who == p.who {
@@ -1234,7 +1234,7 @@ fn on_the_string(p: &Played, b: f64, who: usize) -> Body {
     }
 }
 
-/// The way of the string: from the moth to the first enemy, two and a half times round it, on to the next one.
+/// The way of the string: from the moth to the first enemy, a few times round it, on to the next one.
 fn string_goes(s: &Scene, p: &Played, t: &Told) -> Vec<P3> {
     let ring = |c: P3, a: f64, z: f64| {
         let r = (49.0 * 49.0 - z * z).max(100.0).sqrt();
@@ -1250,17 +1250,19 @@ fn string_goes(s: &Scene, p: &Played, t: &Told) -> Vec<P3> {
         let a0 = angle((c.0, c.1), (last.0, last.1));
         let on = t.who.get(i + 1).map(|&f| s.mid(f));
         let a1 = on.map_or(a0, |q| angle((c.0, c.1), (q.0, q.1)));
-        let turns = 2.0 * dmath::TAU + (a1 - a0).rem_euclid(dmath::TAU);
+        // (once less round each of three, or it is too many bulbs)
+        let rounds = if t.who.len() > 2 { 1.0 } else { 2.0 };
+        let turns = rounds * dmath::TAU + (a1 - a0).rem_euclid(dmath::TAU);
         // it hangs through on the way there
         let to = ring(c, a0, -26.0);
         let far = dist((last.0, last.1), (to.0, to.1));
-        let n = (far / 24.0).ceil().max(2.0) as usize;
+        let n = (far / 34.0).ceil().clamp(2.0, 8.0) as usize;
         for j in 1..n {
             let u = j as f64 / n as f64;
             let (x, y, h) = between(last, to, u);
             pts.push((x, y, (h - 0.16 * far * bump(u)).max(6.0)));
         }
-        let n = (turns / 0.45).ceil() as usize;
+        let n = (turns / 0.6).ceil() as usize;
         for j in 0..=n {
             let u = j as f64 / n as f64;
             pts.push(ring(c, a0 + turns * u, -26.0 + 52.0 * u));
@@ -1310,9 +1312,11 @@ fn fairy_lights(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 ((d - from) / (far[i] - from).max(0.1)).clamp(0.0, 1.0),
             )
         };
-        let many = (long / APART) as usize;
+        // (the more of them there are to be wound round, the farther apart are the bulbs: never more than 40 of them)
+        let apart = (35.0 + 5.0 * t.who.len() as f64).max(long / 40.0);
+        let many = (long / apart) as usize;
         for i in 0..many {
-            let d = APART * (0.6 + i as f64);
+            let d = apart * (0.6 + i as f64);
             // they come on one after another, each with a wink
             let comes = lerp(WINDS.0, WINDS.1, d / long) + 0.12;
             let k = spring(seg(b, comes, comes + 0.2));
