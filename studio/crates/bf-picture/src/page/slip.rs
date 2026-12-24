@@ -54,7 +54,7 @@ const HIDES: f64 = 2.0;
 /// NEXT's size; how far under its ball's mat it stands; on which of its turn's beats it comes, and how long it takes to
 /// be stamped, in seconds.
 const NEXT: (i32, i32) = (56, 22);
-const NEXT_OFF: f64 = 9.0;
+const NEXT_OFF: f64 = 7.0;
 const NEXT_ON: f64 = 6.0;
 const STAMPED: f64 = 0.10;
 /// How far its arrow stands out of it, with its ink.
@@ -398,7 +398,7 @@ fn next_at(ball: (f64, f64), view: (f64, f64, f64)) -> ((f64, f64), bool) {
     let (x, y) = to_screen(view, ball.0, ball.1);
     let mat = MAT * drawn_r(view.2);
     let half = (f64::from(NEXT.0) / 2.0, f64::from(NEXT.1) / 2.0);
-    let under = y + mat + NEXT_OFF + half.1;
+    let under = y + mat + super::mat::foot(drawn_r(view.2)) + NEXT_OFF + half.1;
     let (cy, up) = if under + half.1 + 2.0 <= f64::from(SAFE.3) {
         (under, true)
     } else {
