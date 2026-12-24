@@ -3,17 +3,19 @@
 
 use super::prelude::*;
 
-pub static ART: Art = Art {
-    play,
-    stay: Art::NONE.stay,
-    body,
-    held: Art::NONE.held,
-};
+pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => pecking_order(fx, s, p, b),
-        Slot::Lv2 | Slot::Lv3 | Slot::Low => {}
+        Slot::Lv2 => out_of_the_sky(fx, s, p, b),
+        Slot::Lv3 | Slot::Low => {}
+    }
+}
+
+fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    if it.came.name == "duck" {
+        sits_on_its_eggs(fx, s, it, b);
     }
 }
 
@@ -24,6 +26,14 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
 }
 
+fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    if it.came.name == "duck" {
+        under_the_duck(s, it, b, who)
+    } else {
+        Body::SAME
+    }
+}
+
 /// A mallard: the light, the middle and the dark of its head, its collar, its breast, and its bill from above and below.
 const GREEN: [V3; 3] = [[86.0, 224.0, 138.0], [20.0, 152.0, 86.0], [10.0, 96.0, 66.0]];
 const COLLAR: V3 = [250.0, 250.0, 246.0];
@@ -31,12 +41,34 @@ const BREAST: V3 = [150.0, 82.0, 46.0];
 const BILL: V3 = [255.0, 208.0, 44.0];
 const UNDER: V3 = [240.0, 142.0, 30.0];
 
-/// The mallard's head round the middle of its body `c`: its bill open by `open`, 0 to 1, its eyes on `look`.
-fn head(c: &mut Critter, open: f64, look: P3, b: f64) {
+/// The mallard's head round where the points of `c` are counted from: its bill open by `open`, 0 to 1, its eyes by `awake`,
+/// and on `look`.
+fn head(c: &mut Critter, open: f64, awake: f64, look: P3, b: f64) {
     c.ball((0.0, 0.0, 0.0), 26.0, GREEN[1])
         .patch((-6.0, 0.0, 17.0), 10.5, GREEN[0]);
     bill(c, (18.0, 0.0, -2.0), 1.0, open);
-    c.eyes((13.0, 14.0, 8.0), 7.5, look, b);
+    if awake < 0.3 {
+        // its lids are shut
+        for side in [-1.0, 1.0] {
+            c.patch((13.0, 14.0 * side, 8.0), 8.5, GREEN[0])
+                .nearer(3.0)
+                .bend(
+                    &[
+                        (9.0, 20.0 * side, 6.0),
+                        (17.0, 17.5 * side, 2.5),
+                        (22.0, 11.0 * side, 5.0),
+                    ],
+                    1.2,
+                    1.2,
+                    INK,
+                )
+                .nearer(8.0);
+        }
+    } else if awake < 1.0 {
+        c.eyes_open((13.0, 14.0, 8.0), 7.5, look, awake);
+    } else {
+        c.eyes((13.0, 14.0, 8.0), 7.5, look, b);
+    }
 }
 
 /// A duck's bill from its root at `p` on, flat and wide and a little up at its tip, 42 long at size 1.
@@ -200,7 +232,7 @@ fn pecks_itself(fx: &mut Fx, s: &Scene, v: usize, (from, at, to): (f64, f64, f64
     let way = dmath::PI / 2.0 + (out - dmath::PI / 2.0) * lerp(1.0, -0.94, round);
     let mut c = Critter::new(behind(head_at, -20.0), way, SIZE * k.min(1.0));
     c.leaning(-0.3 * side * near / 20.0, 0.0);
-    head(&mut c, 0.8 * hop(b, at - 0.34, at + 0.02), mid, b);
+    head(&mut c, 0.8 * hop(b, at - 0.34, at + 0.02), 1.0, mid, b);
     c.draw(fx);
     let hit = moved(mid, (side * 40.0, 16.0, 6.0));
     let over = dmath::PI - out;
@@ -292,7 +324,7 @@ fn long_neck(fx: &mut Fx, s: &Scene, p: &Played, foe: usize, b: f64) {
     let mut c = Critter::new(behind(at, -14.0), way, 1.12 * k);
     c.leaning(roll * lunge, 0.0);
     let open = 0.9 * hop(b, SEES - 0.1, SEES + 0.5) + 0.5 * hop(b, -0.3, 0.02);
-    head(&mut c, open, it, b);
+    head(&mut c, open, 1.0, it, b);
     c.draw(fx);
     if b >= 0.0 {
         let age = b * s.beat;
@@ -459,4 +491,291 @@ fn side_bill(t: &mut Tool, root: (f64, f64), way: f64, up: f64, open: f64) {
     half(&BELOW, -0.5 * open, UNDER);
     half(&ABOVE, 0.35 * open, BILL);
     half(&SHINE, 0.35 * open, mix(BILL, WHITE, 0.6));
+}
+
+// ---- DUCK!
+
+/// What else it is made of: its sides, its wings, the band of blue in them, its rump, and its feet.
+const FLANK: V3 = [226.0, 214.0, 200.0];
+const WING: V3 = [168.0, 136.0, 112.0];
+const BLUE: V3 = [58.0, 96.0, 232.0];
+const RUMP: V3 = [58.0, 46.0, 56.0];
+const FEET: V3 = [255.0, 126.0, 34.0];
+
+/// The giant mallard, and how it holds itself.
+struct Duck {
+    /// The middle between its feet, and which way it looks.
+    at: P3,
+    way: f64,
+    /// Its size against the usual one, and how far it is pressed flat.
+    size: f64,
+    flat: f64,
+    /// How far its neck is out: at 0 its head lies on its breast.
+    neck: f64,
+    /// Its bill and its eyes, how far they are open.
+    quack: f64,
+    awake: f64,
+    /// Its tail swings, and all of it rocks.
+    wag: f64,
+    rock: f64,
+    /// Its wings: how far they are spread, and up or down.
+    wings: (f64, f64),
+    /// How far its feet hang down, and how they paddle.
+    feet: f64,
+    b: f64,
+}
+
+impl Duck {
+    fn draw(&self, fx: &mut Fx, look: P3) {
+        let (wide, high) = (1.0 + 0.2 * self.flat, 1.0 - 0.36 * self.flat);
+        let p = |a: f64, r: f64, u: f64| (wide * a, wide * r, high * u);
+        let mut c = Critter::new(self.at, self.way, self.size);
+        c.leaning(self.rock, 0.0);
+        if self.feet > 0.0 {
+            for side in [-1.0, 1.0] {
+                let kick = 14.0 * wave(2.0 * self.b + 0.25 * side);
+                let (knee, foot) = (
+                    p(2.0, 17.0 * side, 4.0),
+                    p(12.0 + kick, 20.0 * side, 6.0 - 30.0 * self.feet),
+                );
+                c.limb(knee, foot, 4.6, 4.6, FEET).plate(
+                    &[
+                        (foot.0 - 4.0, foot.1 - 3.0, foot.2),
+                        (foot.0 + 20.0, foot.1 - 13.0, foot.2 + 4.0),
+                        (foot.0 + 24.0, foot.1, foot.2 + 4.0),
+                        (foot.0 + 20.0, foot.1 + 13.0, foot.2 + 4.0),
+                        (foot.0 - 4.0, foot.1 + 3.0, foot.2),
+                    ],
+                    FEET,
+                );
+            }
+        }
+        // its tail: a white fan with a black curl, on its dark rump
+        let wag = 14.0 * self.wag;
+        c.ball(p(-44.0, 0.0, 42.0), 27.0, RUMP);
+        for side in [-1.0, 0.0, 1.0] {
+            c.plate(
+                &[
+                    p(-58.0, 7.0 * side - 7.0, 46.0),
+                    p(-88.0, 20.0 * side - 9.0 + wag, 66.0),
+                    p(-96.0, 20.0 * side + wag, 74.0),
+                    p(-88.0, 20.0 * side + 9.0 + wag, 66.0),
+                    p(-58.0, 7.0 * side + 7.0, 46.0),
+                ],
+                COLLAR,
+            );
+        }
+        c.bend(
+            &[
+                p(-62.0, 0.0, 60.0),
+                p(-78.0, 0.5 * wag, 78.0),
+                p(-70.0, 0.8 * wag, 90.0),
+                p(-60.0, 0.8 * wag, 84.0),
+            ],
+            5.0,
+            3.0,
+            RUMP,
+        );
+        c.limb(p(-28.0, 0.0, 38.0), p(20.0, 0.0, 38.0), 36.0 * wide, 40.0 * wide, FLANK)
+            .ball(p(31.0, 0.0, 40.0), 35.0 * wide, BREAST)
+            .patch(p(50.0, 0.0, 52.0), 13.0, mix(BREAST, WHITE, 0.22));
+        let (open, flap) = self.wings;
+        c.wings(p(16.0, 31.0, 58.0), (80.0, 50.0), open, flap, WING);
+        if open < 0.5 {
+            for side in [-1.0, 1.0] {
+                c.plate(
+                    &[
+                        p(-14.0, 40.0 * side, 44.0),
+                        p(-44.0, 38.0 * side, 36.0),
+                        p(-46.0, 38.0 * side, 27.0),
+                        p(-16.0, 41.0 * side, 33.0),
+                    ],
+                    BLUE,
+                )
+                .nearer(9.0);
+            }
+        }
+        // its collar, its neck and its head
+        let skull = p(50.0, 0.0, lerp(86.0, 118.0, self.neck));
+        c.ball(p(38.0, 0.0, 68.0), 22.0, COLLAR);
+        c.bend(&[p(41.0, 0.0, 76.0), skull], 19.0, 19.0, GREEN[1]).nearer(6.0);
+        c.from(skull, 0.0, lerp(0.28, 0.0, self.awake.min(1.0)));
+        head(&mut c, self.quack, self.awake, look, self.b);
+        c.draw(fx);
+    }
+}
+
+/// The middle of the four squares it comes down on, whichever of them have boards.
+fn four(s: &Scene, duck: &Told) -> Option<(f64, f64)> {
+    let (q, dir) = (s.at(*duck.sq.first()?), Dir(duck.n as u8));
+    let half = 0.5 * Geo::SQ;
+    Some((q.0 + half * f64::from(dir.dc()), q.1 + half * f64::from(dir.dr())))
+}
+
+/// The duck, `b` beats after it has come down on `at`: it falls on the one before that, is flat, shakes itself into its place,
+/// and shuts its eyes.
+fn the_duck(s: &Scene, duck: &Told, at: (f64, f64), one: f64, b: f64) -> Duck {
+    // (its head is on the side where it hides nobody who is under its back)
+    let hides = |side: f64| {
+        let foot = |&v: &usize| s.foot_at(v, one);
+        let behind = |q: (f64, f64)| q.1 < at.1 && (q.0 - at.0) * side > 0.0;
+        duck.who.iter().map(foot).any(behind)
+    };
+    let side = inward(s, up(at, 0.0));
+    let side = if hides(side) && !hides(-side) { -side } else { side };
+    let high = if b < 0.0 {
+        let u = seg(b, -0.95, 0.0);
+        560.0 * (1.0 - 0.6 * u - 0.4 * u * u)
+    } else {
+        0.0
+    };
+    let flat = if b < 0.0 {
+        -0.35 * seg(b, -0.6, 0.0)
+    } else {
+        1.0 - spring(seg(b, 0.08, 0.8))
+    };
+    // wiggles its tail, twice a beat, for a beat and a half
+    let shakes = wave(2.0 * b) * seg(b, 0.35, 0.6) * (1.0 - seg(b, 1.5, 1.9));
+    let breath = 0.035 * wave(0.5 * b) * seg(b, 1.6, 2.2);
+    Duck {
+        // (nearer to the viewer than those under it, farther than those before it)
+        at: behind(up((at.0 - 8.0 * side, at.1 + 40.0), high), -72.0),
+        way: dmath::PI / 2.0 - 0.62 * side,
+        size: 1.5,
+        flat: flat - breath,
+        neck: lerp(1.0, 0.0, eo(seg(b, 1.0, 1.7))),
+        quack: hop(b, -0.9, 0.1) * 0.9 + 0.7 * hop(b, 0.1, 0.6),
+        awake: 1.0 - seg(b, 1.3, 1.6),
+        wag: shakes + 0.25 * wave(0.5 * b) * seg(b, 2.0, 2.5),
+        rock: 0.07 * shakes,
+        wings: if b < 0.1 {
+            (1.0 - seg(b, -0.05, 0.1), flaps(b, 3.0))
+        } else {
+            (0.0, 0.0)
+        },
+        feet: 1.0 - seg(b, -0.06, 0.02),
+        b,
+    }
+}
+
+/// The Oboe calls it, a round shadow grows on four squares, and there it falls.
+fn out_of_the_sky(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    for i in 0..3 {
+        // three quacks go up to the sky
+        let at = f64::from(i) - 3.1;
+        if let Some(u) = after(b, at, 0.8) {
+            let mut t = Tool::new(Place::facing(behind(s.mid(p.who), -20.0), 0.0));
+            for k in 0..3 {
+                let r = 64.0 + 24.0 * f64::from(k) + 34.0 * eo(u);
+                let half = 0.36 + 0.05 * f64::from(k);
+                let bow: Vec<(f64, f64)> = (0..=6)
+                    .map(|j| polar((0.0, 0.0), dmath::PI * 0.5 + half * (f64::from(j) / 3.0 - 1.0), r))
+                    .collect();
+                if u > 0.14 * f64::from(k) && u < 0.7 + 0.12 * f64::from(k) {
+                    t.taper(&bow, 4.6, 4.6, BILL).flat();
+                }
+            }
+            fx.tool(t);
+        }
+    }
+    let Some(duck) = p.told("duck") else { return };
+    let Some(at) = four(s, duck) else { return };
+    if b < 0.0 {
+        let k = [-3.0, -2.0, -1.0]
+            .iter()
+            .map(|&t| 0.28 * eo(seg(b, t, t + 0.4)))
+            .sum::<f64>()
+            + 0.16 * seg(b, -0.6, 0.0);
+        for (r, a) in [(1.0, 0.22), (0.88, 0.24), (0.74, 0.26)] {
+            fx.floor().disc(at, 112.0 * k * r, INK, a * seg(b, -3.0, -2.6));
+        }
+        if b > -0.95 {
+            the_duck(s, duck, at, p.one, b).draw(fx, up(at, 0.0));
+        }
+    }
+}
+
+/// It sits there with whoever is under it until the Oboe plays again: then it spreads its wings and is off.
+fn sits_on_its_eggs(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(at) = four(s, &it.came) else { return };
+    let (gone, age) = (b - it.goes, b * s.beat);
+    let mut duck = the_duck(s, &it.came, at, it.from, b);
+    if gone > -0.05 {
+        // up: it wakes, stretches, and flaps away over the wall
+        let fly = seg(gone, 0.45, 1.7);
+        duck.awake = seg(gone, -0.05, 0.1);
+        duck.neck = eo(seg(gone, 0.0, 0.3));
+        duck.quack = 0.8 * hop(gone, 0.1, 0.6);
+        duck.wings = (eo(seg(gone, 0.1, 0.45)), flaps(gone, 2.0));
+        duck.feet = seg(gone, 0.45, 0.6);
+        duck.flat = 0.35 * hop(gone, 0.2, 0.55);
+        duck.wag = 0.0;
+        let (x, y, h) = duck.at;
+        duck.at = (
+            x + 160.0 * fly * fly * dmath::cos(duck.way),
+            y - 60.0 * fly,
+            h + 700.0 * ei(fly) + 30.0 * seg(gone, 0.4, 0.6),
+        );
+        feathers(
+            fx,
+            up(at, 60.0),
+            7,
+            110.0,
+            seg(gone, 0.4, 2.0),
+            &[WING, COLLAR, FLANK],
+            it.id + 3,
+        );
+        fx.dust(at, 120.0, seg(gone, 0.45, 1.1), it.id.into());
+    }
+    if gone < 1.7 {
+        duck.draw(fx, up(at, 0.0));
+    }
+    // FLOMP
+    if age < 1.0 {
+        fx.blow(up(at, 24.0), None, FLANK, 1.1, age, it.id.into());
+    }
+    fx.shock(at, 190.0, seg(b, 0.0, 0.8), COLLAR);
+    fx.dust(at, 165.0, seg(b, 0.0, 1.1), it.id.into());
+    feathers(
+        fx,
+        up(at, 70.0),
+        15,
+        185.0,
+        seg(b, 0.0, 2.1),
+        &[WING, BREAST, COLLAR, WING, GREEN[1]],
+        it.id,
+    );
+}
+
+/// Whoever is under it is pressed down and sticks out at the edge; it tugs on every beat, and doesn't get out.
+fn under_the_duck(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let Some(at) = four(s, &it.came) else { return Body::SAME };
+    let foot = s.foot(who);
+    let (dx, dy) = (foot.0 - at.0, foot.1 - at.1);
+    // (somebody who gets out or in goes the last of the way)
+    let there = ((112.0 - dx.abs().max(dy.abs())) / 40.0).clamp(0.0, 1.0);
+    let free = b - it.goes;
+    let k = there
+        * seg(b, 0.0, 0.06)
+        * if free > 0.4 {
+            1.0 - spring(seg(free, 0.4, 0.9))
+        } else {
+            1.0
+        };
+    if k == 0.0 {
+        return Body::SAME;
+    }
+    let (sx, sy) = (dx.signum(), dy.signum());
+    let tug = hop(b.rem_euclid(1.0), 0.0, 0.4) * seg(b, 1.0, 1.4) * (1.0 - seg(free, -0.2, 0.0));
+    let by = if sy > 0.0 { (14.0, 20.0) } else { (30.0, -4.0) };
+    Body {
+        by: (
+            (by.0 + 6.0 * tug) * sx * k,
+            (by.1 * sy + 4.0 * tug * sy.max(0.0)) * k,
+            0.0,
+        ),
+        squash: (1.0 + 0.12 * k, 1.0 - (0.24 - 0.06 * tug) * k),
+        roll: 9.0 * sx * k + 5.0 * tug * sx,
+        ..Body::SAME
+    }
 }

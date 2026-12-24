@@ -112,7 +112,11 @@ impl Lasts for Own {
     }
 
     fn takes(&self, _: &Fight, _: It, who: usize) -> Takes {
-        if self.on() == Some(who) { Takes::Turn } else { Takes::Nothing }
+        if self.on() == Some(who) {
+            Takes::Turn
+        } else {
+            Takes::Nothing
+        }
     }
 
     fn plays(&self, fight: &mut Fight, it: It, who: usize) {
@@ -311,12 +315,7 @@ mod tests {
 
     #[test]
     fn whoever_is_pecked_pecks_the_next_one() {
-        let who = [
-            ("OBOE", (0, 3)),
-            ("FLUTE", (0, 6)),
-            ("TUBA", (2, 3)),
-            ("HARP", (4, 4)),
-        ];
+        let who = [("OBOE", (0, 3)), ("FLUTE", (0, 6)), ("TUBA", (2, 3)), ("HARP", (4, 4))];
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Ability, Aim::Foe(2));
         // The Tuba once, the Harp by the Tuba and then by itself.
@@ -331,12 +330,7 @@ mod tests {
 
     #[test]
     fn nobody_walks_out_from_under_the_duck() {
-        let who = [
-            ("OBOE", (0, 3)),
-            ("FLUTE", (0, 6)),
-            ("TUBA", (3, 3)),
-            ("HARP", (4, 2)),
-        ];
+        let who = [("OBOE", (0, 3)), ("FLUTE", (0, 6)), ("TUBA", (3, 3)), ("HARP", (4, 2))];
         let mut fight = on_stage(&who);
         let aims = fight.act(0, Slot::Lv2).aims(&fight, 0);
         assert!(aims.contains(&Aim::Dance(2, Dir(7))), "both of them at once: {aims:?}");
@@ -372,12 +366,7 @@ mod tests {
 
     #[test]
     fn two_health_bars_get_level() {
-        let who = [
-            ("OBOE", (0, 3)),
-            ("FLUTE", (0, 6)),
-            ("TUBA", (3, 3)),
-            ("HARP", (6, 0)),
-        ];
+        let who = [("OBOE", (0, 3)), ("FLUTE", (0, 6)), ("TUBA", (3, 3)), ("HARP", (6, 0))];
         let mut fight = on_stage(&who);
         (fight.of_mut(0).hp, fight.of_mut(2).hp, fight.of_mut(3).hp) = (290, 300, 330);
         play(&mut fight, 0, Slot::Low);
