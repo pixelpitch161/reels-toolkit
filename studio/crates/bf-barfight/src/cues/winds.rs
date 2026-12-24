@@ -219,14 +219,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASS CLARINET",
         winds: [
-            // Foghorn
-            Wind::by_path(&[A1]),
-            // FOG BANK
-            Wind::by_path(&[A1, A2, A3]),
-            // MOTORBOAT
-            Wind::by_path(&[A1, A2, A3]),
-            // SHIP’S HORN
-            Wind::from(&[A1, A1N, A2, A2N, A4], A3),
+            // Tug life
+            Wind::from(&[A1, A2], A3),
+            // OH BUOY
+            Wind::from(&[A1, A1N, A2, A2N, A3N], A4N),
+            // SHIP AHOY
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // BIGGER BOAT
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {
@@ -518,14 +518,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "DRUMS",
         winds: [
-            // Drumhead rings
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // DRUM ROLL
-            Wind::from(&[A1, A3], A4),
-            // CRASH CYMBAL
-            Wind::from(&[A1, A1N, A2, A2N], A3),
-            // DOUBLE KICK
-            Wind::from(&[A1, A2, A3, A4], A3),
+            // Clap trap: tink; hop, hop, hop, hop; krr-r-rk; and shut
+            Wind::from(&[A1N, A2, A2N, A3, A3N, A4], A4N),
+            // HEAD EMPTY: the hat goes up; tink, tink; and the tiny one jumps
+            Wind::from(&[A1N, A2, A2N], A3),
+            // HAT TRICK: tok, tok on the hat, and the leap
+            Wind::from(&[A1N, A2, A2N], A3N),
+            // ROUND OF APPLAUSE: tink, tink, ... and it stands still; and then the big one's cymbals
+            Wind::from(&[A1N, A2, A3, A4], A4N),
         ],
     },
     Row {

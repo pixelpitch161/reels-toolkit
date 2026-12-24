@@ -625,9 +625,9 @@ fn bite(fx: &mut Fx, c: P, age: f64, way: f64) {
 
 // ---- FISHBOWL
 
-/// How high over the ball the tap's mouth is, and its crook's back.
-const MOUTH: f64 = 2.3;
-const CROOK: f64 = 4.6;
+/// How high over the ball the tap's mouth is, and its crook's back: under the bar with the names and the special's.
+const MOUTH: f64 = 2.15;
+const CROOK: f64 = 3.95;
 
 /// The way of the pipe from the shooter to the tap's mouth over the ball at `c`: straight on, up, across, and down.
 fn plumbing(s: &Strike, c: P) -> Vec<P> {
@@ -1486,7 +1486,9 @@ fn royal_flush(fx: &mut Fx, s: &Strike) {
         .map(|p| (s.foes.iter().map(|f| dist(f.at, p)).fold(9.0, f64::min), p))
         .fold((0.0, mid), |a, b| if b.0 > a.0 + 0.01 { b } else { a })
         .1;
-    let washed = eo(s.on(0.0, 0.7)) * (1.0 - eio(s.on(2.4, 3.2)));
+    // (and back to the middle, if nobody stands there)
+    let taken = s.foes.iter().any(|f| dist(f.at, mid) < 2.4);
+    let washed = eo(s.on(0.0, 0.7)) * if taken { 1.0 } else { 1.0 - eio(s.on(2.4, 3.2)) };
     let k_duck = 0.9 * pop(s.on(-3.4, -3.1)) * (1.0 - ei(s.on(3.6, 3.95)));
     let p = along(on(r, 2.2 + turned), free, washed);
     let faces = if sin(2.2 + turned) * d > 0.0 { -1.0 } else { 1.0 };
