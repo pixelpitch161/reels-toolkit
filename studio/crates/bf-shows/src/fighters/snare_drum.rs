@@ -2,7 +2,9 @@
 //! are everything: a beak, what whacks you at a hoop, a circular saw; and a snare is a trap.
 //!
 //! - Ordinary, Paradiddle (straight, four quick hits): a drumstick looks out from behind its ball, and is the beak of a
-//!   woodpecker: it flies over, sits down on the enemy and pecks, tok tok tok TOK, and is stuck.
+//!   woodpecker: it flies over and pecks, tok tok tok TOK. What comes of it, by turns: it is stuck, and pulls itself out
+//!   like a cork; the enemy sat in an egg cup, and out of its shell comes a chick that takes the bird for its mother; or it
+//!   is a house: a roof, a door, a perch, and it moves in, until the house shakes it out again.
 //! - LV2, FLAM (2 shots): a mousetrap with a wedge of cheese, its spring the snare's own wire. The enemy smells it, comes
 //!   nearer, half a ball a beat, touches it: tick. Nothing happens; it looks at us. SNAP. It has a waist for a while.
 //! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, and lies there.
@@ -52,6 +54,9 @@ const TOK: Hit = Hit {
     ..Hit::FULL.in_col(PINK)
 };
 
+/// A blade's steel, and the ring ground into it.
+const STEEL: Col = hex(0xd5dfec);
+const STEEL_LO: Col = hex(0x7f8fab);
 const HICKORY: Col = hex(0xe8c890);
 const HICKORY_LO: Col = hex(0xb98c4c);
 const HICKORY_HI: Col = hex(0xfff2d0);
@@ -156,10 +161,13 @@ struct Bird {
     eye: f64,
 }
 
+/// How big it is: it stands a head higher than two balls.
+const BIRD: f64 = 1.55;
+
 const PERCHED: Bird = Bird {
     feet: (0.0, 0.0, MID),
     face: 1.0,
-    size: 1.12,
+    size: BIRD,
     lean: 0.0,
     nod: 0.0,
     wings: None,
@@ -169,7 +177,44 @@ const PERCHED: Bird = Bird {
     eye: 1.0,
 };
 
-/// The bird: a black coat with a cream front, a hot pink crest, and a drumstick for a beak.
+/// Its head round `head` on the page of `t`, its beak pointing `nod` up: hot pink with a crest, and a drumstick for a
+/// beak; `k` is how big that page is drawn.
+fn head_of(t: &mut Tool, head: P, nod: f64, crest: f64, eye: f64, k: f64) {
+    let hd = |x: f64, y: f64| rot(head, nod, (x, y));
+    let c = crest;
+    t.slab(
+        &[
+            hd(0.36, 0.26),
+            hd(0.2 - 0.1 * c, 0.52 + 0.68 * c),
+            hd(-0.08, 0.5),
+            hd(-0.4 - 0.12 * c, 0.52 + 0.66 * c),
+            hd(-0.36, 0.34),
+            hd(-0.92, 0.3 + 0.44 * c),
+            hd(-0.45, 0.02),
+        ],
+        PINK,
+    )
+    .slab(&egg(head, nod, 0.5, 0.46), PINK)
+    .slab(&egg(hd(0.06, -0.19), nod - 0.1, 0.36, 0.18), CREAM)
+    .flat()
+    // the beak: a drumstick
+    .taper(&[hd(0.36, -0.03), hd(1.12, -0.03)], 0.19 * k, 0.14 * k, HICKORY)
+    .taper(&[hd(1.12, -0.03), hd(1.42, -0.03)], 0.12 * k, 0.07 * k, HICKORY)
+    .slab(&egg(hd(1.56, -0.03), nod, 0.22, 0.16), HICKORY_HI)
+    .slab(&[hd(0.5, 0.15), hd(0.68, 0.14), hd(0.68, -0.2), hd(0.5, -0.21)], CREAM)
+    .flat();
+    if eye > 0.2 {
+        t.dot(hd(0.14, 0.16), 0.21 * eye * k, WHITE)
+            .flat()
+            .dot(hd(0.21, 0.16), 0.1 * k, INK)
+            .flat();
+    } else {
+        t.taper(&[hd(-0.02, 0.18), hd(0.3, 0.18)], 0.045 * k, 0.045 * k, INK)
+            .flat();
+    }
+}
+
+/// The bird: a pink head, a white front, dark wings barred with white, and a drumstick for a beak.
 fn woodpecker(fx: &mut Fx, w: &Bird) {
     let k = w.size;
     if k < 0.08 {
@@ -181,7 +226,6 @@ fn woodpecker(fx: &mut Fx, w: &Bird) {
     let of = |pts: &[P]| -> Vec<P> { smooth(&pts.iter().map(|p| body(p.0, p.1)).collect::<Vec<P>>(), 3) };
     let neck = body(1.1, 0.06);
     let head = w.held.unwrap_or_else(|| rot(neck, 0.6 * w.nod, (0.2, 0.36)));
-    let hd = |x: f64, y: f64| rot(head, w.nod, (x, y));
     let wing = |t: &mut Tool, at: P, an: f64, col: Col, bars: bool| {
         let shape: Vec<P> = [
             (0.0, 0.3),
@@ -202,13 +246,13 @@ fn woodpecker(fx: &mut Fx, w: &Bird) {
         .collect();
         t.slab(&shape, col);
         if bars {
-            for x in [0.55, 0.95, 1.35] {
+            for x in [0.4, 0.82, 1.24] {
                 t.slab(
                     &[
-                        rot(at, an, (x, 0.2)),
-                        rot(at, an, (x + 0.16, 0.2)),
-                        rot(at, an, (x + 0.1, -0.2)),
-                        rot(at, an, (x - 0.06, -0.2)),
+                        rot(at, an, (x, 0.24)),
+                        rot(at, an, (x + 0.24, 0.24)),
+                        rot(at, an, (x + 0.16, -0.22)),
+                        rot(at, an, (x - 0.08, -0.22)),
                     ],
                     CREAM,
                 )
@@ -254,86 +298,83 @@ fn woodpecker(fx: &mut Fx, w: &Bird) {
             (0.1, -0.3),
             (-0.15, 0.0),
         ]),
-        COAT,
-    )
-    .slab(
-        &of(&[
-            (0.02, 0.12),
-            (0.25, 0.37),
-            (0.62, 0.49),
-            (1.08, 0.34),
-            (1.0, 0.08),
-            (0.5, 0.1),
-            (0.02, 0.12),
-        ]),
         CREAM,
-    )
-    .flat();
-    // the neck, and a white stripe down it
-    t.taper(&[body(0.98, 0.02), head], 0.4 * k, 0.36 * k, COAT)
-        .taper(
-            &[body(0.95, 0.24), rot(head, w.nod, (0.05, -0.2))],
-            0.13 * k,
-            0.12 * k,
-            CREAM,
-        )
-        .flat();
+    );
+    // the neck: the longer it is pulled, the thinner
+    let thin = (0.75 / dist(neck, head).max(0.75)).max(0.42) * k;
+    t.taper(&[body(0.98, 0.02), head], 0.38 * thin, 0.36 * thin, PINK);
     match w.wings {
         Some(a) => wing(&mut t, body(0.8, -0.05), PI - a - w.lean * 0.3, COAT, true),
         None => {
             t.slab(
                 &of(&[
-                    (1.12, -0.06),
-                    (0.9, -0.42),
+                    (1.02, -0.1),
+                    (0.84, -0.42),
                     (0.4, -0.52),
                     (-0.4, -0.46),
-                    (-0.1, -0.16),
-                    (0.5, 0.04),
-                    (1.12, -0.06),
+                    (-0.1, -0.2),
+                    (0.5, -0.02),
+                    (1.02, -0.1),
                 ]),
-                COAT_HI,
+                COAT,
             );
-            for a in [0.2, 0.45, 0.7] {
-                t.taper(&[body(a, -0.42), body(a + 0.12, -0.12)], 0.05 * k, 0.05 * k, CREAM)
+            for a in [0.06, 0.34, 0.62] {
+                t.taper(&[body(a, -0.42), body(a + 0.12, -0.14)], 0.075 * k, 0.075 * k, CREAM)
                     .flat();
             }
         }
     }
-    let c = w.crest;
-    t.slab(
-        &[
-            hd(0.34, 0.3),
-            hd(0.12 - 0.1 * c, 0.5 + 0.62 * c),
-            hd(-0.12, 0.5),
-            hd(-0.42 - 0.12 * c, 0.5 + 0.55 * c),
-            hd(-0.38, 0.34),
-            hd(-0.85, 0.3 + 0.36 * c),
-            hd(-0.45, 0.02),
-        ],
-        PINK,
-    )
-    .slab(&egg(head, w.nod, 0.48, 0.44), COAT)
-    .slab(&egg(hd(-0.02, -0.17), w.nod - 0.1, 0.42, 0.16), CREAM)
-    .flat()
-    // the beak: a drumstick
-    .taper(&[hd(0.34, -0.03), hd(1.12, -0.03)], 0.17 * k, 0.12 * k, HICKORY)
-    .taper(&[hd(1.12, -0.03), hd(1.42, -0.03)], 0.11 * k, 0.06 * k, HICKORY)
-    .slab(&egg(hd(1.55, -0.03), w.nod, 0.19, 0.13), HICKORY_HI)
-    .slab(
-        &[hd(0.46, 0.12), hd(0.62, 0.11), hd(0.62, -0.17), hd(0.46, -0.18)],
-        PINK,
-    )
-    .flat();
-    if w.eye > 0.2 {
-        t.dot(hd(0.14, 0.17), 0.18 * w.eye * k, WHITE)
-            .flat()
-            .dot(hd(0.2, 0.17), 0.085 * k, INK)
-            .flat();
-    } else {
-        t.taper(&[hd(0.0, 0.18), hd(0.28, 0.18)], 0.035 * k, 0.035 * k, CREAM)
-            .flat();
-    }
+    head_of(&mut t, head, w.nod, w.crest, w.eye, k);
     fx.tool(t);
+}
+
+/// How far from where its beak comes down its feet are, for a bird as big as 1.
+const REACH: P = (1.23, 0.11);
+
+/// Where its feet are, `k` big, when its beak is to come down on `tip`.
+fn feet_for(tip: P, dir: f64, k: f64) -> P {
+    (tip.0 - dir * REACH.0 * k, tip.1 + REACH.1 * k)
+}
+
+/// Its body as it pecks: `v` from -1, far back, to 1, its beak in the glass (how it leans, and where its beak points).
+fn swung(v: f64) -> (f64, f64) {
+    (lerp(-0.55, 0.3, 0.5 * (v + 1.0)), lerp(0.5, -1.08, 0.5 * (v + 1.0)))
+}
+
+/// It stands there and pecks: its beak comes down on each of `pecks` (the beat, and where), the last time from further back.
+fn pecking(s: &Strike, pecks: &[(f64, P)], dir: f64, k: f64) -> Bird {
+    let last = pecks.len() - 1;
+    let feet = |p: P| feet_for(p, dir, k);
+    let i = (0..=last).rev().find(|&i| s.b >= pecks[i].0 - 0.25).unwrap_or(0);
+    let (t, tip) = pecks[i];
+    let dt = (s.b - t) * s.beat;
+    let before = if i > 0 { pecks[i - 1].1 } else { tip };
+    let hop = eio(seg(s.b, t - 0.25, t - 0.1));
+    let at = along(feet(before), feet(tip), hop);
+    let rear = if i == last { 1.0 } else { 0.4 };
+    let v = if dt < 0.0 {
+        lerp(
+            -0.4 - (rear - 0.4) * seg(dt, -0.12, -0.07),
+            1.0,
+            ei(seg(dt, -0.05, 0.0)),
+        )
+    } else {
+        lerp(1.0, -0.4, eio(seg(dt, 0.045, 0.12)))
+    };
+    let (lean, nod) = swung(v);
+    Bird {
+        feet: up(
+            (at.0, at.1 - 0.9 * bump(hop) * f64::from(dist(before, tip) > 0.6)),
+            MID + 0.4,
+        ),
+        face: dir,
+        size: k,
+        lean,
+        nod,
+        crest: 0.35 + 0.65 * (-v).max(0.0),
+        eye: if v > 0.5 { 0.0 } else { 1.0 },
+        ..PERCHED
+    }
 }
 
 fn paradiddle(fx: &mut Fx, s: &Strike) {
@@ -346,89 +387,118 @@ fn paradiddle(fx: &mut Fx, s: &Strike) {
     // where it pecks, and on which beat
     let stops: Vec<(f64, P)> = s.shots.iter().map(|q| (lands(s, q), struck(q))).collect();
     let dir = if stops[0].1.0 < s.me.0 { -1.0 } else { 1.0 };
-    let perch = |c: P| (c.0 - dir * 1.0, c.1 + 0.1);
-    let last = stops.len() - 1;
-    let (t_last, c_last) = stops[last];
-    for (i, &(t, c)) in stops.iter().enumerate() {
-        let k = if i == last { 1.9 } else { 1.25 };
-        fx.star(
-            up((c.0 + dir * 0.28, c.1 - 0.28), MID + 0.1),
-            k,
-            PINK,
-            s.since(t),
-            s.seed + 20 + i as u64,
+    // (its three ways are for one enemy with nothing over it: a dome, a miss it only pecks at)
+    let one = first.on == On::Ball
+        && s.blows.iter().all(|b| !b.shielded)
+        && stops.iter().all(|q| dist(q.1, stops[0].1) < 1.5);
+    match s.nth % 3 {
+        1 if one => hatches(fx, s, first, &stops, dir),
+        2 if one => moves_in(fx, s, first, &stops, dir),
+        _ => hammers(fx, s, first, &stops, dir),
+    }
+}
+
+/// The beat from which the ball is gone, if it goes.
+fn goes_at(s: &Strike) -> Option<f64> {
+    (s.blows.iter())
+        .filter(|q| q.popped && !q.friendly)
+        .map(|q| 0.5 * q.slot as f64)
+        .reduce(f64::min)
+}
+
+/// When it is over there, beats before the first peck.
+const THERE: f64 = 0.36;
+
+/// On its way over the page to where its feet `lands`, wings beating; what it brings is drawn at its claws. Whether it is
+/// still on its way.
+#[allow(clippy::too_many_arguments)] // a flight's own numbers
+fn flies_over(
+    fx: &mut Fx,
+    s: &Strike,
+    first: &Shot,
+    lands_at: P,
+    dir: f64,
+    size: f64,
+    brings: Option<&dyn Fn(&mut Fx, P3, f64)>,
+) -> bool {
+    let go = leaves(s, first);
+    let arrives = lands(s, first) - THERE;
+    if s.b >= arrives {
+        return false;
+    }
+    let u = seg(s.b, go, arrives);
+    let start = (s.me.0, s.me.1 - 0.95);
+    let p = along(start, lands_at, 0.35 * u + 0.65 * eio(u));
+    let near = seg(u, 0.78, 1.0);
+    let at = up((p.0, p.1 - 1.5 * bump(u)), MID + 0.6 + 1.6 * bump(u));
+    fx.streaks(
+        up(off((at.0, at.1), first.way, -1.6, 0.0), at.2),
+        first.way,
+        2.8 * bump(u),
+        1.5,
+        WHITE,
+        0.8,
+    );
+    if let Some(what) = brings {
+        what(
+            fx,
+            up(claws((at.0, at.1), dir), at.2 - 0.1),
+            0.2 * sin(TAU * 3.0 * first.gone),
         );
     }
-    let gone = |b: f64| s.blows.iter().any(|q| q.popped && 0.5 * q.slot as f64 <= b);
-    // on its way: over the page, wings beating
-    let arrives = stops[0].0 - 0.36;
-    let start = (s.me.0, s.me.1 - 0.95);
-    if s.b < arrives {
-        let u = seg(s.b, go, arrives);
-        let p = along(start, perch(stops[0].1), 0.35 * u + 0.65 * eio(u));
-        let near = seg(u, 0.78, 1.0);
-        let at = up((p.0, p.1 - 1.5 * bump(u)), MID + 0.6 + 1.6 * bump(u));
-        fx.streaks(
-            up(off((at.0, at.1), first.way, -1.0, 0.0), at.2),
-            first.way,
-            2.4 * bump(u),
-            1.1,
-            WHITE,
-            0.8,
-        );
-        woodpecker(
-            fx,
-            &Bird {
-                feet: at,
-                face: dir,
-                lean: lerp(1.15, -0.35, eio(near)),
-                nod: lerp(0.12, 0.3, near),
-                wings: Some(0.45 + 1.05 * sin(TAU * 6.0 * first.gone)),
-                crest: 0.2 + 0.8 * near,
-                ..PERCHED
-            },
-        );
+    woodpecker(
+        fx,
+        &Bird {
+            feet: at,
+            face: dir,
+            size: size * lerp(0.75, 1.0, eo(u)),
+            lean: lerp(1.15, -0.35, eio(near)),
+            nod: lerp(0.12, 0.3, near),
+            wings: Some(0.45 + 1.05 * sin(TAU * 6.0 * first.gone)),
+            crest: 0.2 + 0.8 * near,
+            ..PERCHED
+        },
+    );
+    true
+}
+
+/// Where what it carries hangs as it flies with its feet at `p`.
+fn claws(p: P, dir: f64) -> P {
+    (p.0 + 0.1 * dir, p.1 + 0.8)
+}
+
+/// The first way: it hammers the enemy into the page like a nail, and its beak gets stuck.
+fn hammers(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) {
+    let last = stops.len() - 1;
+    // (down on its head, on the side where the bird stands)
+    let head = |c: P| (c.0 - 0.12 * dir, c.1 - 0.5);
+    let pecks: Vec<(f64, P)> = stops.iter().map(|&(t, c)| (t, head(c))).collect();
+    let (t_last, c_last) = stops[last];
+    let since = (s.b - t_last) * s.beat;
+    for (i, &(t, c)) in pecks.iter().enumerate() {
+        let k = if i == last { 1.5 } else { 1.05 };
+        fx.star(up(c, MID + 0.1), k, PINK, s.since(t), s.seed + 20 + i as u64);
+    }
+    // the page cracks round it, further at every peck
+    let hits = stops.iter().filter(|q| s.b >= q.0).count() as f64;
+    if hits > 0.0 && first.on == On::Ball {
+        let u = (hits - 1.0 + eo(seg(s.since(stops[hits as usize - 1].0), 0.0, 0.1))) / stops.len() as f64;
+        let a = 1.0 - s.on(3.0, 3.9);
+        fx.cracks(stops[0].1, 1.3 + 1.7 * u, 9, 1.0, 0.95 * a, s.seed + 5);
+    }
+    if flies_over(fx, s, first, feet_for(pecks[0].1, dir, BIRD), dir, BIRD, None) {
         return;
     }
-    // it sits and pecks: which peck it is at
-    let i = (0..=last).rev().find(|&i| s.b >= stops[i].0 - 0.25).unwrap_or(0);
-    let (t, c) = stops[i];
-    let dt = (s.b - t) * s.beat;
-    let before = if i > 0 { stops[i - 1].1 } else { c };
-    let hop = eio(seg(s.b, t - 0.25, t - 0.1));
-    let feet = along(perch(before), perch(c), hop);
-    let rear = if i == last { 1.0 } else { 0.4 };
-    let v = if dt < 0.0 {
-        lerp(
-            -0.4 - (rear - 0.4) * seg(dt, -0.12, -0.07),
-            1.0,
-            ei(seg(dt, -0.05, 0.0)),
-        )
-    } else {
-        lerp(1.0, -0.4, eio(seg(dt, 0.045, 0.12)))
-    };
-    let held_at = |v: f64| (lerp(-0.55, 0.3, 0.5 * (v + 1.0)), lerp(0.5, -1.08, 0.5 * (v + 1.0)));
-    let on_ball = s.shots[last].on == On::Ball && !gone(t_last);
-    let since = (s.b - t_last) * s.beat;
-    let mut bird = Bird {
-        feet: up(
-            (feet.0, feet.1 - 0.9 * bump(hop) * f64::from(dist(before, c) > 0.2)),
-            MID + 0.3,
-        ),
-        face: dir,
-        ..PERCHED
-    };
-    if since < 0.045 || i < last {
-        (bird.lean, bird.nod) = held_at(v);
-        bird.crest = 0.35 + 0.65 * (-v).max(0.0);
-        bird.eye = if v > 0.5 { 0.0 } else { 1.0 };
-        if gone(s.b) {
+    let mut bird = pecking(s, &pecks, dir, BIRD);
+    if since < 0.045 {
+        if goes_at(s).is_some_and(|b| s.b >= b) {
             // nothing left to sit on
             bird.wings = Some(0.5 + 1.0 * sin(TAU * 7.0 * s.t));
         }
         woodpecker(fx, &bird);
         return;
     }
+    let on_ball = stops.len() == s.shots.len() && s.shots[last].on == On::Ball && goes_at(s).is_none_or(|b| b > t_last);
     if on_ball {
         stuck(fx, s, bird, c_last, since);
     } else {
@@ -436,6 +506,7 @@ fn paradiddle(fx: &mut Fx, s: &Strike) {
         let u = seg(since, 0.1, 1.2);
         (bird.lean, bird.nod) = (lerp(-0.2, 0.9, eo(u)), 0.1);
         bird.wings = Some(0.5 + 1.0 * sin(TAU * 6.0 * since));
+        let feet = bird.feet;
         bird.feet = up((feet.0 + dir * 7.0 * ei(u), feet.1 - 9.0 * ei(u)), MID + 0.6 + 4.0 * u);
         if u < 1.0 {
             woodpecker(fx, &bird);
@@ -450,7 +521,7 @@ fn stuck(fx: &mut Fx, s: &Strike, mut bird: Bird, c: P, since: f64) {
     let dir = bird.face;
     let ball = s.blows.last().map(|b| b.ball);
     // (its head stays where the last peck put it)
-    let (lean, nod) = (0.3, -1.08);
+    let (lean, nod) = swung(1.0);
     let hip = (-0.3, 0.42);
     let neck = rot(hip, PI / 2.0 - lean, (1.1, -0.06));
     let head = rot(neck, 0.6 * nod, (0.2, 0.36));
@@ -482,7 +553,7 @@ fn stuck(fx: &mut Fx, s: &Strike, mut bird: Bird, c: P, since: f64) {
         return;
     }
     let t = since - FREE;
-    let plop = (c.0 - dir * 0.35, c.1 - 0.4);
+    let plop = (c.0 - dir * 0.35, c.1 - 0.7);
     fx.star(up(plop, MID + 0.6), 1.7, PINK, t, s.seed + 3);
     fx.chips(
         up(plop, MID + 0.6),
@@ -504,15 +575,19 @@ fn stuck(fx: &mut Fx, s: &Strike, mut bird: Bird, c: P, since: f64) {
             },
         );
     }
-    // head over heels, then it finds its wings
+    tumbles_off(fx, bird, dir, t);
+}
+
+/// Head over heels, then it finds its wings, and is gone: `t` seconds since it was thrown off.
+fn tumbles_off(fx: &mut Fx, bird: Bird, dir: f64, t: f64) {
     let u = seg(t, 0.0, 0.62);
     if u >= 1.0 {
         return;
     }
     let over = eo(seg(t, 0.0, 0.34));
     let p = (
-        bird.feet.0 - dir * (2.6 * eo(u) + 5.0 * ei(u)),
-        bird.feet.1 - 2.4 * bump(0.5 * u + 0.1) - 5.5 * ei(u),
+        bird.feet.0 - dir * (2.6 * eo(u) + 6.0 * ei(u)),
+        bird.feet.1 - 1.6 * bump(0.5 * u + 0.1) - 4.0 * ei(u),
     );
     woodpecker(
         fx,
@@ -525,9 +600,540 @@ fn stuck(fx: &mut Fx, s: &Strike, mut bird: Bird, c: P, since: f64) {
             crest: 1.0,
             eye: 1.45,
             roll: -dir * TAU * over,
+            held: None,
             ..bird
         },
     );
+}
+
+// (the second way: an egg)
+
+const SHELL: Col = hex(0xfffaf0);
+const FLUFF: Col = hex(0xffe989);
+const FLUFF_LO: Col = hex(0xf2bf45);
+/// The rim of the broken shell round the ball's top: its corners from left to right, balls from the ball's middle, up
+/// being up.
+const TORN: [P; 9] = [
+    (-1.0, 0.62),
+    (-0.74, 0.3),
+    (-0.5, 0.66),
+    (-0.24, 0.32),
+    (0.02, 0.7),
+    (0.28, 0.3),
+    (0.52, 0.64),
+    (0.78, 0.3),
+    (1.0, 0.62),
+];
+
+/// The top of the shell, lying `at` (where the ball's middle would be), its torn edge below: an egg's cap, a chick's hat.
+fn shell_cap(fx: &mut Fx, at: P3, roll: f64, k: f64, cracks: usize) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    let mut pts: Vec<P> = (0..=12)
+        .map(|i| {
+            let a = 0.5 + (PI - 1.0) * f64::from(i) / 12.0;
+            (1.12 * cos(a), 0.02 + 1.36 * sin(a))
+        })
+        .collect();
+    pts.extend(TORN);
+    t.slab(&pts, SHELL);
+    for (i, line) in [
+        [(-0.36, 1.24), (-0.18, 0.98), (-0.44, 0.8), (-0.2, 0.52)],
+        [(-0.36, 1.24), (0.0, 1.06), (0.12, 0.8), (0.42, 0.76)],
+        [(-0.36, 1.24), (-0.6, 0.98), (-0.72, 0.72), (-0.98, 0.7)],
+    ]
+    .iter()
+    .enumerate()
+    {
+        if i < cracks {
+            t.taper(line, 0.05 * k, 0.035 * k, INK).flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// An egg cup, white with pink stripes, its bowl round the ball at `at`.
+fn egg_cup(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.slab(&[(-0.3, -1.2), (0.3, -1.2), (0.42, -1.72), (-0.42, -1.72)], WHITE)
+        .oval((0.0, -1.78), 1.02, 0.26, WHITE)
+        .slab(
+            &smooth(
+                &[
+                    (-1.22, -0.42),
+                    (-1.1, -0.86),
+                    (-0.72, -1.26),
+                    (0.0, -1.4),
+                    (0.72, -1.26),
+                    (1.1, -0.86),
+                    (1.22, -0.42),
+                    (0.6, -0.62),
+                    (0.0, -0.68),
+                    (-0.6, -0.62),
+                    (-1.22, -0.42),
+                ],
+                2,
+            ),
+            WHITE,
+        );
+    for x in [-0.72, 0.0, 0.72] {
+        let y = -0.68 + 0.12 * (x / 0.72) * (x / 0.72);
+        t.slab(
+            &[
+                (1.05 * x - 0.15, y - 0.02),
+                (1.05 * x + 0.15, y - 0.02),
+                (0.78 * x + 0.12, -1.3 + 0.12 * f64::abs(x)),
+                (0.78 * x - 0.12, -1.3 + 0.12 * f64::abs(x)),
+            ],
+            PINK,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// The chick, its middle at `at`: yellow fluff, two big eyes, and a very small drumstick; its wings `flap`, its legs `run`
+/// (without: it sits in the egg), its shell on its head.
+fn chick(fx: &mut Fx, at: P3, face: f64, k: f64, flap: f64, run: Option<f64>, hat: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(k * face, k));
+    if let Some(u) = run {
+        for i in [0.0, 0.5] {
+            let a = 0.9 * sin(TAU * (u + i));
+            t.taper(
+                &[(0.0, -0.4), (0.55 * sin(a), -0.95), (0.55 * sin(a) + 0.24, -0.95)],
+                0.09 * k,
+                0.07 * k,
+                HICKORY_LO,
+            );
+        }
+    }
+    t.slab(&egg((0.0, 0.0), 0.0, 0.74, 0.7), FLUFF);
+    for x in [-1.0, 1.0] {
+        let a = 0.5 + 0.9 * flap;
+        t.slab(
+            &[
+                (0.52 * x, 0.14),
+                rot((0.6 * x, 0.0), x * a, (0.62 * x, 0.12)),
+                rot((0.6 * x, 0.0), x * a, (0.5 * x, -0.2)),
+                (0.56 * x, -0.3),
+            ],
+            FLUFF_LO,
+        );
+    }
+    t.dot((-0.16, 0.14), 0.2 * k, WHITE)
+        .flat()
+        .dot((0.38, 0.14), 0.2 * k, WHITE)
+        .flat()
+        .dot((-0.1, 0.14), 0.1 * k, INK)
+        .flat()
+        .dot((0.44, 0.14), 0.1 * k, INK)
+        .flat()
+        .taper(&[(0.2, -0.1), (0.72, -0.16)], 0.12 * k, 0.09 * k, HICKORY)
+        .dot((0.8, -0.17), 0.15 * k, HICKORY_HI);
+    fx.tool(t);
+    let top = Place::facing(at, 0.0).scaled(k * face, k).point((0.0, -0.08));
+    shell_cap(fx, up(top, at.2 + 0.05), 0.12 * face * sin(TAU * hat), 0.74 * k, 1);
+}
+
+/// The second way: the enemy is an egg in its cup; a peck, a crack; and out of it comes a chick, which takes the
+/// woodpecker for its mother.
+fn hatches(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) {
+    let c = stops[0].1;
+    let last = stops.len() - 1;
+    let gone = goes_at(s);
+    // it hatches at the last peck; out of one that is gone at once
+    let hatch = gone.map_or(stops[last].0, |b| b.min(stops[last].0)) + 0.08;
+    let jumps = hatch + 0.3;
+    let flees = jumps + 0.62;
+    // (it stands higher here: a size smaller, or its crest is behind the bars)
+    const K: f64 = 1.36;
+    let pecks: Vec<(f64, P)> = stops
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.0 < hatch)
+        .map(|(i, &(t, _))| (t, (c.0 - dir * (0.42 - 0.1 * (i % 2) as f64), c.1 - 1.12)))
+        .collect();
+    let feet = feet_for(pecks[0].1, dir, K);
+    // the cup: it comes in its claws, and is under the enemy as that comes down again
+    let (cup, set) = (
+        |fx: &mut Fx, at: P3, roll: f64| egg_cup(fx, up((at.0, at.1 + 0.7), at.2), roll, 0.9),
+        -THERE,
+    );
+    let there = eio(s.on(set, set + 0.24));
+    let leaves_ = ei(s.on(flees + 0.7, flees + 1.1));
+    if s.b >= set {
+        let from = claws(feet, dir);
+        let p = along((from.0, from.1 + 0.7), c, there);
+        egg_cup(
+            fx,
+            up((p.0, p.1 + 0.3 * leaves_), MID + 0.25),
+            0.1 * (1.0 - there),
+            lerp(0.9, 1.0, there) * (1.0 - leaves_),
+        );
+    }
+    let hits = pecks.iter().filter(|q| s.b >= q.0).count();
+    // the ball: an egg, taller than wide, until it is let go
+    let home = eio(s.on(flees + 0.6, flees + 0.9));
+    if let Some(b) = s.blows.first() {
+        let hop = bump(s.on(set - 0.1, set + 0.24));
+        let after = s.since(hatch);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.0, -0.75 * hop),
+                lift: 1.0 * hop,
+                squash: (0.13 * there + 0.12 * ring(after, 3.5, 0.4)) * (1.0 - home),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+    // its shell: whole at first; then only its torn rim, with somebody in it
+    let shell = pop(s.on(set, set + 0.3)) * (1.0 - leaves_);
+    if s.b < hatch {
+        let hop = 0.75 * bump(s.on(set - 0.1, set + 0.24));
+        let shakes = 0.05 * hits as f64 * sin(38.0 * s.t) * f64::from(hits > 1);
+        shell_cap(
+            fx,
+            up((c.0 + 0.4 * shakes, c.1 - hop), MID + 0.35),
+            0.6 * shakes,
+            shell,
+            hits,
+        );
+    }
+    for (i, &(t, p)) in pecks.iter().enumerate() {
+        let k = if i + 1 == pecks.len() { 1.35 } else { 0.95 };
+        fx.star(up(p, MID + 0.5), k, PINK, s.since(t), s.seed + 20 + i as u64);
+        fx.chips(
+            up(p, MID + 0.6),
+            None,
+            s.since(t),
+            0.6,
+            5,
+            5.0,
+            SHELL,
+            s.seed + 30 + i as u64,
+        );
+    }
+    // the chick
+    let out = s.since(hatch);
+    if out >= 0.0 {
+        let (d, sits) = (-dir, (c.0, c.1 - 1.2));
+        let j = s.on(jumps, jumps + 0.3);
+        // down beside the cup, where it looks up to her; and after her
+        let runs = s.on(flees + 0.12, flees + 1.05);
+        let down = (c.0 + d * 2.5, c.1 + 1.15);
+        let (p, step) = if j < 1.0 {
+            let p = along(sits, down, j);
+            ((p.0, p.1 - 1.5 * bump(j) + 1.0 * (1.0 - pop(seg(out, 0.0, 0.14)))), 0.0)
+        } else {
+            let step = (s.since(jumps + 0.3) * 4.5).fract();
+            ((down.0 + d * 8.5 * runs, down.1 - 0.5 * bump(step)), step)
+        };
+        // it looks at us; and then only at her
+        let looks = if j < 1.0 { -d } else { d };
+        let flap = if j > 0.0 { 0.2 + 0.8 * sin(TAU * 7.0 * s.t) } else { 0.0 };
+        if runs < 1.0 {
+            chick(
+                fx,
+                up(p, MID + 0.42 + 1.2 * bump(j)),
+                looks,
+                1.22,
+                flap,
+                (j > 0.0).then_some(if runs > 0.0 { 5.0 * s.since(flees) } else { 0.5 * step }),
+                2.0 * s.b,
+            );
+        }
+        // the torn rim before it
+        let mut t = Tool::new(Place::facing(up(c, MID + 0.48), 0.0).scaled(1.0 - leaves_, 1.0 - leaves_));
+        let mut rim: Vec<P> = TORN.to_vec();
+        rim.extend((0..=8).map(|i| {
+            let x = lerp(1.02, -1.02, f64::from(i) / 8.0);
+            (x, 0.08 + 0.24 * (x / 1.02) * (x / 1.02))
+        }));
+        t.slab(&rim, SHELL);
+        if leaves_ < 0.95 {
+            fx.tool(t);
+        }
+        fx.chips(up(sits, MID + 0.8), None, out, 0.8, 9, 7.0, SHELL, s.seed + 40);
+    }
+    // the bird
+    if flies_over(fx, s, first, feet, dir, K, Some(&cup)) {
+        return;
+    }
+    let mut bird = pecking(s, &pecks, dir, K);
+    let shock = s.since(hatch + 0.1);
+    if shock > 0.0 {
+        // aghast; it looks at us; and away, as fast as it can
+        let u = s.on(flees, flees + 1.0);
+        let back = pop(seg(shock, 0.0, 0.14));
+        bird.lean = lerp(-0.2, -0.5, back) + 1.5 * eio(seg(u, 0.0, 0.25));
+        bird.nod = lerp(0.2, -0.1, back);
+        bird.crest = 1.0;
+        bird.eye = 1.55;
+        let f = bird.feet;
+        bird.feet = up(
+            (
+                f.0 - dir * (0.4 * back + 10.0 * u * u),
+                f.1 - 0.5 * bump(seg(shock, 0.0, 0.2)) - 3.4 * eo(u) * u,
+            ),
+            MID + 0.6 + 2.0 * u,
+        );
+        if u > 0.0 {
+            bird.face = -dir;
+            bird.wings = Some(0.6 + 1.1 * sin(TAU * 8.0 * s.t));
+        }
+        if u >= 1.0 {
+            return;
+        }
+        // drops of sweat
+        fx.splash(
+            up((f.0 - 0.2 * dir, f.1 - 3.2), MID + 1.0),
+            Some(-PI / 2.0),
+            shock,
+            0.5,
+            6,
+            5.0,
+            hex(0xbfe6ff),
+            s.seed + 50,
+        );
+    }
+    woodpecker(fx, &bird);
+}
+
+// (the third way: a house)
+
+/// The roof of a nesting box over the ball at `at`: pink, its gable white.
+fn roof(fx: &mut Fx, at: P3, turned: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, turned).scaled(k, k));
+    t.slab(&[(-1.16, 0.56), (0.0, 1.62), (1.16, 0.56), (0.0, 0.42)], CREAM)
+        .slab(
+            &[
+                (0.0, 2.12),
+                (1.86, 0.5),
+                (1.62, 0.18),
+                (0.0, 1.56),
+                (-1.62, 0.18),
+                (-1.86, 0.5),
+            ],
+            PINK,
+        )
+        .taper(
+            &[(-1.66, 0.42), (0.0, 1.86), (1.66, 0.42)],
+            0.06 * k,
+            0.06 * k,
+            hex(0xffa6cb),
+        )
+        .flat()
+        .dot((0.0, 0.96), 0.17 * k, PINK)
+        .flat();
+    fx.tool(t);
+}
+
+/// The third way: it brings a roof, pecks a round door, knocks in a perch, and has moved in; until the enemy shakes itself
+/// like a wet dog.
+fn moves_in(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) {
+    let c = stops[0].1;
+    let at = |i: usize| stops[i.min(stops.len() - 1)].0;
+    let gone = goes_at(s).filter(|b| *b <= at(3));
+    let (door, peg, inside) = (at(1), at(2), at(3));
+    let throws = inside + 1.35;
+    let is = |b: f64| s.b >= b && gone.is_none_or(|g| b <= g);
+    // it stands on the left and pecks at the front of it
+    let mut pecks = vec![
+        (door, (c.0 - 0.3 * dir, c.1 + 0.02)),
+        (peg, (c.0 - 0.1 * dir, c.1 + 0.62)),
+        (inside, (c.0 - 0.1 * dir, c.1 + 0.05)),
+    ];
+    if let Some(g) = gone {
+        pecks.retain(|q| q.0 <= g);
+    }
+    let feet = feet_for((c.0 - 0.3 * dir, c.1 + 0.05), dir, BIRD);
+    let carries = |fx: &mut Fx, at: P3, roll: f64| roof(fx, up((at.0, at.1 + 1.6), at.2), roll, 0.95);
+    let shake = s.on(throws - 0.45, throws - 0.36) * (1.0 - s.on(throws - 0.02, throws));
+    let shake = if gone.is_none() { shake } else { 0.0 };
+    let (sway, tilt) = (0.16 * shake * sin(62.0 * s.t), 0.3 * shake * sin(62.0 * s.t + 0.6));
+    // the roof: thrown over from its claws, and down on the enemy on the one
+    let set = -THERE;
+    if s.b >= set {
+        let u = s.on(set, 0.0);
+        let from = claws(feet, dir);
+        let p = along((from.0, from.1 + 1.6), c, u);
+        let sits = 0.12 * ring(s.age, 5.0, 0.25) * f64::from(s.b >= 0.0);
+        let mut lies = (
+            (p.0, p.1 - 1.5 * bump(u) - sits),
+            MID + 0.45 + 2.0 * bump(u),
+            dir * TAU * u,
+        );
+        let mut k = 1.0;
+        let off_ = s.on(throws, throws + 0.75);
+        if let Some(g) = gone.filter(|g| s.b > *g) {
+            // nobody under it any more: down it comes, on the bare mat; or on the bird's own head
+            let falls = s.since(g);
+            lies.0.1 += lerp(0.0, 0.85, ei(seg(falls, 0.05, 0.2))) - 0.35 * bump(seg(falls, 0.2, 0.34));
+            lies.2 = 0.1 * ring(falls - 0.2, 4.0, 0.3);
+            let worn = eio(s.on(g + 0.85, g + 1.1));
+            lies.0.1 -= 2.1 * worn;
+            lies.1 += 0.3 * worn;
+            k = 1.0 - ei(s.on(3.1, 3.5));
+        } else if gone.is_none() && off_ > 0.0 {
+            lies.0 = (c.0 + dir * 5.0 * off_, c.1 - 3.0 * bump(0.8 * off_));
+            lies.1 = MID + 0.6 + 2.0 * bump(off_);
+            lies.2 = dir * 7.0 * off_;
+            k = 1.0 - ei(seg(off_, 0.6, 1.0));
+        } else {
+            lies.0.0 += 1.3 * sway;
+            lies.2 += tilt;
+        }
+        roof(fx, up(lies.0, lies.1), lies.2, k);
+        fx.star(
+            up((c.0 + 1.1 * dir, c.1 - 1.0), MID + 0.1),
+            1.15,
+            PINK,
+            s.age,
+            s.seed + 3,
+        );
+        fx.dust((c.0, c.1 + 0.5), 1.8, seg(s.age, 0.0, 0.5), s.seed + 4);
+    }
+    let here = (c.0 + sway, c.1);
+    // the round door, and the perch: one of its own sticks
+    let shut = 1.0 - eio(s.on(throws + 0.1, throws + 0.4));
+    if is(door) && gone.is_none_or(|g| s.b <= g) && shut > 0.05 {
+        let k = pop(seg(s.since(door), 0.0, 0.1)) * shut;
+        let mut t = Tool::new(Place::facing(up(here, MID + 0.36), tilt).scaled(k, k));
+        t.dot((0.0, 0.0), 0.56 * k, HICKORY)
+            .dot((0.0, 0.0), 0.43 * k, DARK)
+            .flat();
+        fx.tool(t);
+    }
+    if is(peg) && gone.is_none_or(|g| s.b <= g) && shut > 0.05 {
+        let falls = s.on(throws, throws + 0.4);
+        let knock = 0.25 * fade(s.since(peg), 0.12);
+        let q = (here.0, here.1 + 0.78 + 1.4 * falls * falls);
+        stick(
+            fx,
+            (q.0, q.1 - 0.12),
+            (q.0 - 0.5 * dir, q.1 + 0.62 + knock),
+            MID + 0.5,
+            0.15 * shut.max(0.1),
+        );
+    }
+    for (i, &(t, p)) in pecks.iter().enumerate() {
+        fx.star(
+            up(p, MID + 0.5),
+            if i == 2 { 1.4 } else { 1.0 },
+            PINK,
+            s.since(t),
+            s.seed + 20 + i as u64,
+        );
+        fx.chips(
+            up(p, MID + 0.6),
+            None,
+            s.since(t),
+            0.45,
+            4,
+            7.0,
+            HICKORY_HI,
+            s.seed + 30 + i as u64,
+        );
+    }
+    if let Some(b) = s.blows.first().filter(|_| gone.is_none()) {
+        let u = s.since(throws);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (sway, -0.5 * bump(seg(u, 0.0, 0.25))),
+                roll: tilt * 57.0 + dir * 20.0 * ring(u, 2.4, 0.5),
+                squash: -0.2 * fade(s.age, 0.14) * f64::from(s.b >= 0.0)
+                    + 0.18 * bump(s.on(throws - 0.7, throws - 0.45))
+                    + 0.16 * ring(u, 4.0, 0.4),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+    // the bird
+    if flies_over(fx, s, first, feet, dir, BIRD, Some(&carries)) {
+        return;
+    }
+    let mut bird = if pecks.is_empty() {
+        Bird {
+            feet: up(feet, MID + 0.4),
+            face: dir,
+            ..PERCHED
+        }
+    } else {
+        pecking(s, &pecks, dir, BIRD)
+    };
+    if s.b < 0.3 && gone.is_none_or(|g| g > 0.0) {
+        // it looks how it sits
+        (bird.lean, bird.nod, bird.crest) = (-0.3, -0.25 + 0.2 * fade(s.age, 0.3), 1.0);
+        bird.eye = 1.2;
+    }
+    if let Some(g) = gone.filter(|g| s.b > *g + 0.1) {
+        // it looks at what is left of its house, goes under it, and wears it
+        let goes_in = s.on(g + 0.6, g + 0.95);
+        let to = (c.0 - 0.2 * dir, c.1 + 0.95);
+        let f = along((bird.feet.0, bird.feet.1), to, eio(goes_in));
+        let flies = ei(s.on(3.0, 3.5));
+        bird.feet = up((f.0, f.1 - 0.8 * bump(goes_in) - 1.2 * flies), MID + 0.4);
+        (bird.lean, bird.nod) = (lerp(0.15, 0.0, goes_in), lerp(-0.45, 0.0, goes_in));
+        bird.size = BIRD * lerp(1.0, 0.8, goes_in) * (1.0 - flies);
+        bird.crest = 1.0 - goes_in;
+        bird.eye = 1.5 - 1.5 * f64::from((s.b * 2.0).rem_euclid(1.0) > 0.8 && goes_in >= 1.0);
+        woodpecker(fx, &bird);
+        return;
+    }
+    if s.b < inside - 0.02 || gone.is_some() {
+        woodpecker(fx, &bird);
+        return;
+    }
+    let u = s.since(inside);
+    let dives = seg(u, 0.0, 0.13);
+    if dives < 1.0 {
+        // TOK: and it is in
+        let p = along((bird.feet.0, bird.feet.1), (c.0, c.1 + 0.4), ei(dives));
+        bird.feet = up(p, MID + 0.45);
+        (bird.lean, bird.nod) = (1.2, -0.1);
+        bird.size = BIRD * (1.0 - 0.8 * ei(dives));
+        woodpecker(fx, &bird);
+    } else if s.b < throws {
+        // it looks out of the door, to one side, to the other, and is at home
+        let out = pop(s.on(inside + 0.25, inside + 0.4)) * (1.0 - ei(s.on(throws - 0.45, throws - 0.36)));
+        if out > 0.05 {
+            let face = if s.b < inside + 0.62 { -dir } else { dir };
+            let mut t = Tool::new(
+                Place::facing(up((here.0, here.1 + 0.1), MID + 0.6), tilt).scaled(0.92 * out * face, 0.92 * out),
+            );
+            let calm = s.b > inside + 0.62;
+            head_of(
+                &mut t,
+                (0.0, 0.0),
+                0.08,
+                0.75,
+                if calm { 0.0 } else { 1.15 },
+                0.92 * out,
+            );
+            fx.tool(t);
+        }
+    } else {
+        let t = s.since(throws);
+        fx.star(up(c, MID + 0.5), 1.6, PINK, t, s.seed + 61);
+        fx.scraps(up(c, MID + 0.6), t, 0.8, 9, 6.0, CREAM, s.seed + 62);
+        bird.feet = up((c.0 - 1.7 * dir, c.1 + 0.3), MID + 0.6);
+        tumbles_off(fx, bird, dir, t);
+    }
 }
 
 /// The wind-up: a drumstick looks out from behind the ball, taps on it twice; then what it belongs to comes up.
@@ -539,10 +1145,10 @@ fn looks_out(fx: &mut Fx, s: &Strike, go: f64) {
         // to one side, to the other
         let an = -PI / 2.0 + dir * (0.75 - 1.5 * eio(seg(b, -1.62, -1.42)));
         let nod = 0.18 * (fade(s.since(go - 1.75), 0.08) + fade(s.since(go - 1.25), 0.08));
-        stick(fx, s.me, polar(s.me, an, 0.8 + 1.25 * peep - nod), LOW, 0.17);
+        stick(fx, s.me, polar(s.me, an, 0.8 + 1.5 * peep - nod), LOW, 0.22);
         fx.star(
             up(polar(s.me, an, 2.0), MID),
-            0.6,
+            0.7,
             HICKORY_HI,
             s.since(go - if b < -1.5 { 1.75 } else { 1.25 }),
             s.seed,
@@ -562,7 +1168,7 @@ fn looks_out(fx: &mut Fx, s: &Strike, go: f64) {
         &Bird {
             feet: up(feet, MID + 0.3),
             face: if back { -dir } else { dir },
-            size: PERCHED.size * (0.6 + 0.4 * rise),
+            size: 0.75 * BIRD * (0.6 + 0.4 * rise),
             lean: -0.1 + 0.95 * duck,
             nod: 0.25 - 0.3 * duck,
             wings: (duck > 0.4).then_some(-0.2 + 1.7 * duck),
@@ -1402,14 +2008,14 @@ impl Cut {
     }
 }
 
-/// The saw: a steel blade with the two sticks it is still turning in it, standing `out` (0 to 1) of the page along the
-/// way `way`, its round side to the `side` it leans to.
+/// The saw: a circular blade, big teeth and all, standing `out` (0 to 1) of the page along the way `way`, its round side
+/// to the `side` it leans to.
 #[allow(clippy::too_many_arguments)] // a saw's own numbers
 fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out: f64) {
     if out < 0.04 {
         return;
     }
-    const TEETH: f64 = 18.0;
+    const TEETH: i32 = 12;
     let to = |a: f64, k: f64| -> P {
         // round from the slit's one end over the top to the other
         off(
@@ -1419,38 +2025,45 @@ fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out
             side * (k * r * sin(a) - (1.0 - out) * r).max(0.0),
         )
     };
-    let tooth = |a: f64| {
-        let u = ((a + turned) * TEETH / TAU).rem_euclid(1.0);
-        0.87 + 0.13 * u
-    };
-    let arc = |k: f64, teeth: bool| -> Vec<P> {
-        (0..=90)
-            .map(|i| {
-                let a = f64::from(i) * PI / 90.0;
-                to(a, if teeth { tooth(a) } else { k })
-            })
-            .collect()
-    };
-    let mut t = Tool::new(Place::page(h));
-    t.slab(&arc(1.0, true), CHROME)
-        .slab(&arc(0.8, false), mix(CHROME, CHROME_LO, 0.55))
-        .flat()
-        .slab(&arc(0.74, false), CHROME)
-        .flat();
-    for i in 0..2 {
-        // the sticks, blurred: a fan and a rod
-        let a = (-turned + f64::from(i) * PI).rem_euclid(TAU);
-        if a < PI {
-            let fan = |by: f64| to((a + by).clamp(0.0, PI), 0.78);
-            t.slab(&[at, fan(-0.05), fan(0.25), fan(0.5)], mix(PINK, WHITE, 0.55))
-                .glass(0.6);
-            t.taper(&[at, to(a, 0.78)], 0.13, 0.09, HICKORY).flat();
+    let arc = |k: f64| -> Vec<P> { (0..=36).map(|i| to(f64::from(i) * PI / 36.0, k)).collect() };
+    let each = TAU / f64::from(TEETH);
+    let first = (-turned).rem_euclid(each);
+    // each tooth leans the way it runs: a long back, and a front that stands up
+    let mut teeth = vec![to(0.0, 0.84)];
+    for i in -1..=TEETH / 2 {
+        let a = first + each * f64::from(i);
+        for (da, k) in [(0.0, 0.8), (0.72, 1.13), (0.86, 1.13), (0.99, 0.8)] {
+            let a = a + da * each;
+            if (0.0..=PI).contains(&a) {
+                teeth.push(to(a, k));
+            }
         }
     }
-    t.slab(&arc(0.26, false), PINK)
+    teeth.push(to(PI, 0.84));
+    let mut t = Tool::new(Place::page(h));
+    t.slab(&teeth, STEEL)
+        .slab(&arc(0.77), STEEL_LO)
         .flat()
-        .slab(&arc(0.1, false), INK)
+        .slab(&arc(0.71), STEEL)
+        .flat()
+        // (a ring of the drum's own pink, near its rim: in its middle it would make an eye of it)
+        .slab(&arc(0.64), PINK)
+        .flat()
+        .slab(&arc(0.55), STEEL)
         .flat();
+    // the light on it stands still while it turns: that is how one sees that it does
+    for (a, wide) in [(0.75, 0.13), (1.05, 0.05), (2.25, 0.1)] {
+        t.slab(&[to(a, 0.28), to(a - wide, 0.77), to(a + wide, 0.77)], WHITE)
+            .flat();
+    }
+    // its slots, and the nut it is held by
+    for i in 0..TEETH / 2 {
+        let a = first + each * f64::from(i);
+        if (0.12..PI - 0.12).contains(&a) && i % 2 == 0 {
+            t.taper(&[to(a, 0.5), to(a, 0.8)], 0.055, 0.055, INK).flat();
+        }
+    }
+    t.slab(&arc(0.27), STEEL_LO).slab(&arc(0.1), INK).flat();
     fx.tool(t);
 }
 
@@ -1480,18 +2093,19 @@ fn buzz_roll(fx: &mut Fx, s: &Strike) {
     if s.b > -2.15 && up_ > 0.0 {
         let turned = 34.0 * s.t;
         saw(fx, at, MID - 0.2, r, way, k.turn, turned, up_);
-        // sawdust: a fan thrown back out of the slit
-        for i in 0..16u64 {
+        // sawdust: a plume thrown back out of the slit
+        for i in 0..26u64 {
             let own = (s.t * 4.5 + rnd(s.seed, i)).fract();
-            let a = way + PI - k.turn * (0.15 + 0.75 * rnd(s.seed + 1, i));
-            let p = polar(at, a, 0.7 + 4.2 * eo(own));
-            let col = [HICKORY_HI, SCRAP, HICKORY, PINK][(i % 4) as usize];
+            let a = way + PI - k.turn * (0.1 + 0.7 * rnd(s.seed + 1, i));
+            let p = polar(at, a, 0.7 + 5.4 * eo(own));
+            let col = [HICKORY_HI, SCRAP, HICKORY][(i % 3) as usize];
+            let w = (0.24 - 0.004 * i as f64) * (1.0 - own);
             fx.band(
                 MID + 0.4 + 1.4 * bump(own),
-                vec![(p, 0.13 * (1.0 - own)), (polar(p, a, 0.24), 0.11 * (1.0 - own))],
+                vec![(p, w), (polar(p, a, 0.34), 0.7 * w)],
                 col,
                 0.0,
-                i % 4 == 0,
+                i % 2 == 0,
                 1.0,
             );
         }
