@@ -165,8 +165,9 @@ impl Fight {
     }
 
     /// The body of `v` is on these squares too, as far as nobody else stands there: hits on one of them hit it. They stay
-    /// where they are when `v` moves on.
+    /// where they are when `v` moves on. (Who has left the stage for a while is on none.)
     pub fn spread(&mut self, v: usize, squares: Squares) {
+        let squares = if self.of(v).away { Squares::NONE } else { squares };
         for q in self.of(v).also {
             if self.who(q) == Some(v) {
                 self.stand(q, None);

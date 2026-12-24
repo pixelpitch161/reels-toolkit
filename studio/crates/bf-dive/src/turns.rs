@@ -356,17 +356,23 @@ impl Fight {
     }
 
     /// `me` walks along `path`, and whatever lies there hurts it at every step: one step a beat up to the beat before its
-    /// hit, or two a beat for who walks further than three squares. With a move that begins `lead` beats before its hit it
-    /// has arrived by then, in even steps, as long ones as there is time for. `goes_along` happens on every step. The beats
-    /// go by meanwhile for what stays on the stage. How many steps it gets: its walk is over when it goes out on its way,
-    /// or when something stops it, sends it elsewhere or gets in its way.
+    /// hit, or two a beat for who walks further than three squares, and a bit closer together than that for six. With a move
+    /// that begins `lead` beats before its hit it has arrived by then, in even steps, as long ones as there is time for.
+    /// `goes_along` happens on every step. The beats go by meanwhile for what stays on the stage. How many steps it gets:
+    /// its walk is over when it goes out on its way, or when something stops it, sends it elsewhere or gets in its way.
     pub fn walk(&mut self, me: usize, path: Row, lead: f64, goes_along: Option<(Along, Aim)>) -> u8 {
         let (n, t) = (path.len(), self.now.hit);
         (self.now.start, self.now.path, self.now.steps) = (self.of(me).at, Row::new(), 0);
         if n == 0 {
             return 0;
         }
-        let (mut last, mut space) = (t - 1.0, if n > 3 { 0.5 } else { 1.0 });
+        // (more than five begin with the turn, too)
+        let space = match n {
+            0..=3 => 1.0,
+            4 | 5 => 0.5,
+            _ => 2.0 / (n - 1) as f64,
+        };
+        let (mut last, mut space) = (t - 1.0, space);
         let mut off_beat = t - 0.5;
         if lead > 0.0 {
             let fits = |space: &f64| space * n as f64 <= 3.0 - lead;
