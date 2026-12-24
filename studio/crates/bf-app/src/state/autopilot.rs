@@ -28,7 +28,7 @@ use crate::model::autopilot::{
     self as ap, AutopilotBook, FindLimits, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair, SelfStart, Stage,
     Trust, When,
 };
-use crate::model::draft::{Draft, ShowChoices};
+use crate::model::draft::{Draft, ShowChoices, mood_in};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
@@ -119,7 +119,7 @@ impl PlanView {
 pub enum Cell {
     /// A `picture.venue` word.
     Arena(String),
-    /// A Main Event mood word.
+    /// A mood word.
     Mood(String),
     /// A theme's id.
     Theme(String),
@@ -689,11 +689,10 @@ impl AppState {
                     &themes,
                 )
                 .unwrap_or_else(|| d.theme.clone());
-                (
-                    ap::pick_venue(&rules.arena, &venues),
-                    ap::pick_mood(&rules.mood, &moods),
-                    theme,
-                )
+                let hand = self.autopilot.cells.get(fighters).and_then(|c| c.venue.clone());
+                let venue = hand.unwrap_or_else(|| ap::pick_venue(&rules.arena, &venues));
+                let mood = ap::pick_mood(&rules.mood, &venue, &moods);
+                (venue, mood, theme)
             };
             if let Some(cells) = self.autopilot.cells.get(fighters) {
                 venue = cells.venue.clone().unwrap_or(venue);
@@ -710,8 +709,9 @@ impl AppState {
                 None => d.bars.clamp(range.0, range.1),
             };
             venues.insert(0, venue.clone());
-            if venue == VENUES[1] {
-                moods.insert(0, mood.clone());
+            if let Some(own) = mood_in(&venue, &mood) {
+                moods.insert(0, own.clone());
+                mood = own;
             }
             themes.insert(0, theme.clone());
             shows.push(PairShow {
@@ -1147,7 +1147,7 @@ impl AppState {
         };
         let facts = VideoFacts {
             venue: draft.venue.clone(),
-            mood: (draft.venue == VENUES[1]).then(|| draft.venue_mood.clone()),
+            mood: mood_in(&draft.venue, &draft.venue_mood),
             folder: None,
             winner_hp: Some(story.winner_hp),
             t_ko: story.t_ko,

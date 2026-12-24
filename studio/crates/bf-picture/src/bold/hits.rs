@@ -886,7 +886,7 @@ impl PictureCtx {
 
     /// The side banners' boxes at `t` (N4), which a number keeps clear of.
     fn banner_boxes(&self, t: f64) -> Vec<(f64, f64, f64, f64)> {
-        if let Some(boxes) = self.entrance_cloths(t) {
+        if let Some(boxes) = self.own_banners(t) {
             return boxes;
         }
         let mut out = Vec::new();
@@ -1437,11 +1437,7 @@ impl PictureCtx {
         let banners = self.banner_boxes(t);
         // (the Main Event's K.O. stands in the ring, and the number over it)
         let in_ring = self.entrance_ko();
-        let word: Vec<(f64, f64, f64, f64)> = (self.show.cap_ko.iter())
-            .filter(|c| in_ring.is_none() && c.t1 > c.t0)
-            .filter_map(|c| crate::ui::settled_box(&c.lines))
-            .map(|(x0, y0, x1, y1)| (f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1) + 1.0))
-            .collect();
+        let word: Vec<(f64, f64, f64, f64)> = self.ko_over_ring().into_iter().collect();
         let showing = self.showing(cam, t, ways);
         let mut out: Vec<Placed> = Vec::with_capacity(showing.len());
         for mut s in showing {

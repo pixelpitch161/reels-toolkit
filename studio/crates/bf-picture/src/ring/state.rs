@@ -506,7 +506,7 @@ impl PictureCtx {
     pub fn camera(&self, t: f64) -> Cam {
         let mut cam = interp_keys(&self.keys, t, None);
         let (mut dx, mut dy) = self.shk.offset(t);
-        if self.venue.as_ref().is_some_and(super::venue::Venue::main) {
+        if self.venue.as_ref().is_some_and(super::venue::Venue::own_hall) {
             // the hall round the ring is one picture: it moves by whole pixels
             (dx, dy) = (dx.round(), dy.round());
         }
@@ -603,18 +603,24 @@ const AIM: V3 = [0.12, 0.25, 0.0];
 const SY: f64 = 288.0;
 
 /// `KEYS`: a gentle drift, a slight push-in for the final exchange, back for the win.
-/// In the Main Event (`still`) it stands still, a little lower, and leaves room for the two signs at the top.
-pub(super) fn camera_keys(t_ko: f64, still: bool) -> Vec<Key> {
-    if still {
-        use super::entrance::{DIST, PITCH, SY, TARGET};
+/// In an arena that paints its own hall it stands still: in the Main Event a little lower, with room for the two signs at
+/// the top.
+pub(super) fn camera_keys(t_ko: f64, venue: Option<&super::venue::Venue>) -> Vec<Key> {
+    use super::{entrance, remaster};
+    let still = match venue.map(|v| v.kind) {
+        Some(super::venue::Kind::Main) => Some((entrance::TARGET, entrance::DIST, entrance::PITCH, entrance::SY)),
+        Some(super::venue::Kind::Remaster) => Some((remaster::TARGET, remaster::DIST, remaster::PITCH, remaster::SY)),
+        _ => None,
+    };
+    if let Some((target, dist, pitch, sy)) = still {
         let at = |t: f64| Key {
             t,
-            target: TARGET,
-            dist: DIST,
+            target,
+            dist,
             yaw: 0.0,
-            pitch: PITCH,
+            pitch,
             fov: 36.0,
-            sy: SY,
+            sy,
         };
         return vec![at(0.0), at(61.0)];
     }

@@ -43,6 +43,7 @@
 //! (`tests/title_frames.rs`).
 
 pub mod bold;
+pub(crate) mod burst;
 pub mod fx;
 pub mod layout;
 pub mod panels;
@@ -154,6 +155,8 @@ pub struct TitleCard {
     bold: Option<Box<bold::Bold>>,
     /// When the Main Event's card opens and closes ([`TitleCard::into_walk`]); `None` is any other card.
     walk: Option<walk::Walk>,
+    /// When the remaster's card breaks and comes back ([`TitleCard::into_burst`]); `None` is any other card.
+    burst: Option<burst::Burst>,
     /// The opening's hooks on the bold card ([`TitleCard::with_opening`]): the blocks, the requester's bubble,
     /// and with `together` the order of the slams.
     opening: Option<Box<crate::bold::opening::OpeningFx>>,
@@ -479,6 +482,7 @@ impl TitleCard {
             gone,
             bold: None,
             walk: None,
+            burst: None,
             opening: None,
         })
     }
@@ -526,6 +530,9 @@ impl TitleCard {
         if let Some(w) = &self.walk {
             return w.door_offset(t);
         }
+        if let Some(b) = &self.burst {
+            return b.door_offset(t);
+        }
         if self.bold.is_some() {
             return bold::door_offset(&self.grid, t);
         }
@@ -553,7 +560,7 @@ impl TitleCard {
     ///
     /// The bold card's is [`bold::cover_frame`]: the last frame before beat 4. So is the Main Event's.
     pub fn cover_frame(&self) -> usize {
-        if self.bold.is_some() || self.walk.is_some() {
+        if self.bold.is_some() || self.walk.is_some() || self.burst.is_some() {
             return bold::cover_frame(&self.grid);
         }
         cover_frame(&self.grid)
@@ -572,9 +579,10 @@ impl TitleCard {
     /// tag, the words and the crack opaque) at its place for `t`, shaken as one piece; over the shut card come
     /// the slam effects. The result is clipped to 0..255 and cut to bytes.
     ///
-    /// The Main Event's card ([`TitleCard::into_walk`]) is part of its hall, which draws it: nothing is drawn here.
+    /// The Main Event's card ([`TitleCard::into_walk`]) and the remaster's ([`TitleCard::into_burst`]) are part of their
+    /// halls, which draw them: nothing is drawn here.
     pub fn draw_logged(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
-        if self.walk.is_some() {
+        if self.walk.is_some() || self.burst.is_some() {
             return;
         }
         assert!(

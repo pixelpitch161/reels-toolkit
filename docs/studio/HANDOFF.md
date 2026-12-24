@@ -229,7 +229,7 @@ waiting on the wall), Episodes, Settings.
 
 - **The run** (`model/autopilot.rs` data and house rules, `state/autopilot.rs`): the plan lists the open requests
   (`plan_rows`), the first `usual.count` Fair ones ticked (`first_ticked`); each pair gets an arena not used in the
-  last 5 videos, a Main Event mood not used in the last 3 Main Event videos, the best recommended theme not used in
+  last 5 videos, a mood not used in the last 3 videos with one, the best recommended theme not used in
   7 days and the tempo nearest the theme's (`pick_venue`, `pick_mood`, `pick_theme`, `nearest_bars`), unless set by
   hand or fixed in the rules. Start fixes each pair's whole draft (`new_run_draft`) and finds one pair at a time; a
   pair the health check measured with the same feed skips the balance (`checked_start`). Found puts the pair on the
@@ -1959,16 +1959,16 @@ was, byte for byte.
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
-Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (design
+Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink; Main Event Remaster since Dec 24 (design
 `2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
 (`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
-`picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
-classic_boxing, winter_gala). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
-purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
+`picture.venue_mood` the mood of an arena that has some (`venue_moods(venue)`: purple, red_hot, ice_blue, black_gold and
+classic_boxing in both, winter_gala only in the Main Event, emerald only in the remaster). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+purple; the Match-up screen's "Arena" row (with "Mood" while an arena with moods is chosen) changes it. Code:
 `bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
 `venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer); hooks in
 `ring/{mod,arena,canvas,state,frame}.rs` run only when the file names an arena. The Main Event has a hall and a show of
-its own since Dec 23 (next section).
+its own since Dec 23, the remaster since Dec 24 (next two sections).
 
 ## The Main Event: "The entrance" (Dec 23)
 
@@ -2004,6 +2004,34 @@ the new look too. The original arena and the other eleven venues are untouched, 
   on every thread, the names' room on the signs, the desk's preview).
 - **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
   now, `matchup` and `shell` above all): look at them and make them anew.
+
+## The Main Event Remaster (Dec 24)
+
+Aedan's second pick, ME1 of the same page: the old Main Event drawn anew in its own layout, as an arena beside "The
+entrance" (`picture.venue = "remaster"`, shown as Main Event Remaster; design `2026-12-24-main-event-remaster-design.md`, plan
+`...-plan.md`). The same camera, diamond ring, round bowl and round boards; a crowd of the fighters' two sides seen from
+the front above and from behind below; the health on a scoreboard under the ring. Six moods: canvas print, lamps, ropes'
+hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, not only its colours.
+
+- **Code:** `bf-picture/src/ring/remaster/`. `mood.rs` (every choice of a mood), `hall.rs` (the still hall and the `Kit`
+  of colours and cloths the rest is made from), `boards.rs`, `crowd.rs`, `air.rs` (lamps, fountains, what falls),
+  `score.rs` (the scoreboard), `letters.rs` (the enamel letters and the lamp letters), `panel.rs` (comment, WHO WINS?,
+  plates, CALLED IT), `words.rs` (the specials' ribbons, count, FIGHT!, K.O., winner, question), `card.rs`. `Remaster` in
+  `mod.rs` holds it all. `ring/still.rs` is what it shares with The entrance (still camera, shake, stirs, laughs), and
+  `PictureCtx::own_hall`, `own_banners` say that an arena draws those things itself.
+- **The card** is its own too: names slam in with the title hits, the VS lands last, and the card bursts like glass while the
+  balls leap from it into their corners; at the end its halves slide together again. `title/burst.rs` has the times
+  (`Burst`); `card.rs` draws. A ball stands before the names, what it wears or rides behind them.
+- **The scoreboard** (y 442 to 501) is drawn on the finished picture, so no dimming reaches it, and lies clear of the apps'
+  buttons. The looks' HUD hooks work in it through `ui::hud::HudPlan` (`block`: the names are lamp letters,
+  `NameFace::Block`). `ring::score_holds` says whether a name and a special have room; a new fighter's must.
+- **Moods in the app:** use `draft::mood_in(venue, mood)`: the mood that arena is drawn in, `None` for one without moods. A
+  mood of the other arena falls back to Purple. `draft::VENUES_SHOWN` puts it beside the Main Event in the lists;
+  `VENUES` keeps it last. The autopilot's Mood rule counts the last three videos of both arenas.
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- Tests: `cargo test --release -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
+- **At the next install on Windows** the stored UI pictures with the arena list, the Mood row or the autopilot's rules change:
+  look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 

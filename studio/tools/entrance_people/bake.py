@@ -18,7 +18,7 @@ from PIL import Image
 import people as P
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../crates/bf-picture/src/ring/entrance/people')
-OUTFITS = ['modern', 'street', 'future', 'formal', 'hats30', 'winter']
+OUTFITS = ['modern', 'street', 'future', 'formal', 'hats30', 'winter', 'summer']
 KINDS = {'skin': 1, 'emit': 2, 'flat': 3}                 # everything else is cloth: 0
 T0 = (201, 87, 143)
 PROBES = [T0, (240, 140, 50), (130, 170, 255), (225, 60, 60), (70, 200, 120), (250, 230, 90), (150, 90, 220), (235, 235, 240), (60, 210, 230), (140, 150, 40), (255, 120, 200)]

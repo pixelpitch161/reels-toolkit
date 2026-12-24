@@ -527,7 +527,7 @@ const WINTER_GALA: Look = Look {
 impl Look {
     pub(super) fn of(mood: Mood) -> &'static Look {
         match mood {
-            Mood::Purple => &PURPLE,
+            Mood::Purple | Mood::Emerald => &PURPLE,
             Mood::RedHot => &RED_HOT,
             Mood::IceBlue => &ICE_BLUE,
             Mood::BlackGold => &BLACK_GOLD,

@@ -11,13 +11,13 @@ use crate::img::{Img, Rgb8};
 use crate::pil;
 
 /// A colour, 0 to 255.
-pub(super) type Px = [u8; 3];
+pub(in crate::ring) type Px = [u8; 3];
 /// The tones of one material, dark to light.
-pub(super) type Ramp = [Px];
+pub(in crate::ring) type Ramp = [Px];
 
 /// The frame's size as the coordinates have it.
-pub(super) const WI: i32 = W as i32;
-pub(super) const HI: i32 = H as i32;
+pub(in crate::ring) const WI: i32 = W as i32;
+pub(in crate::ring) const HI: i32 = H as i32;
 
 const fn bayer_table() -> [[f64; 8]; 8] {
     // the 2 x 2 pattern [[0, 2], [3, 1]] grown three times
@@ -39,67 +39,67 @@ const fn bayer_table() -> [[f64; 8]; 8] {
 static BAYER8: [[f64; 8]; 8] = bayer_table();
 
 /// The 8 x 8 ordered-dither threshold of a pixel, above 0 and below 1.
-pub(super) fn bayer(x: i32, y: i32) -> f64 {
+pub(in crate::ring) fn bayer(x: i32, y: i32) -> f64 {
     BAYER8[(y & 7) as usize][(x & 7) as usize]
 }
 
 /// A brightness of 0 to 1 as one of a material's tones, dithered between neighbours by `d` (0: hard steps).
-pub(super) fn tone(v: f64, ramp: &Ramp, d: f64, x: i32, y: i32) -> Px {
+pub(in crate::ring) fn tone(v: f64, ramp: &Ramp, d: f64, x: i32, y: i32) -> Px {
     let n = ramp.len();
     let i = (v * n as f64 + (bayer(x, y) - 0.5) * d).floor();
     ramp[(i.max(0.0) as usize).min(n - 1)]
 }
 
 /// A smooth brightness in `n` dithered steps.
-pub(super) fn steps(g: f64, n: f64, x: i32, y: i32) -> f64 {
+pub(in crate::ring) fn steps(g: f64, n: f64, x: i32, y: i32) -> f64 {
     (g * n + bayer(x, y) * 0.96).floor() / n
 }
 
 /// A colour with fractions, cut to steps of `step` with ordered dither: the look of the whole series.
-pub(super) fn dither(c: [f64; 3], step: f64, x: i32, y: i32) -> Px {
+pub(in crate::ring) fn dither(c: [f64; 3], step: f64, x: i32, y: i32) -> Px {
     c.map(|v| ((v / step + bayer(x, y)).floor() * step).clamp(0.0, 255.0) as u8)
 }
 
-pub(super) fn clamp01(v: f64) -> f64 {
+pub(in crate::ring) fn clamp01(v: f64) -> f64 {
     v.clamp(0.0, 1.0)
 }
 
-pub(super) fn lerp(a: f64, b: f64, k: f64) -> f64 {
+pub(in crate::ring) fn lerp(a: f64, b: f64, k: f64) -> f64 {
     a + (b - a) * k
 }
 
-pub(super) fn f3(c: Px) -> [f64; 3] {
+pub(in crate::ring) fn f3(c: Px) -> [f64; 3] {
     c.map(f64::from)
 }
 
-pub(super) fn u3(c: [f64; 3]) -> Px {
+pub(in crate::ring) fn u3(c: [f64; 3]) -> Px {
     c.map(|v| v.clamp(0.0, 255.0) as u8)
 }
 
 /// Two colours mixed.
-pub(super) fn mixc(a: Px, b: Px, k: f64) -> Px {
+pub(in crate::ring) fn mixc(a: Px, b: Px, k: f64) -> Px {
     std::array::from_fn(|c| lerp(f64::from(a[c]), f64::from(b[c]), k).round().clamp(0.0, 255.0) as u8)
 }
 
 /// A colour made darker or lighter.
-pub(super) fn mul(c: Px, k: f64) -> Px {
+pub(in crate::ring) fn mul(c: Px, k: f64) -> Px {
     c.map(|v| (f64::from(v) * k).clamp(0.0, 255.0) as u8)
 }
 
 /// `1 - (1 - u)^3` on 0..1.
-pub(super) fn ease_out(u: f64) -> f64 {
+pub(in crate::ring) fn ease_out(u: f64) -> f64 {
     let v = 1.0 - clamp01(u);
     1.0 - v * v * v
 }
 
 /// Runs past its end and comes back to it; `s` is by how much.
-pub(super) fn back_out(u: f64, s: f64) -> f64 {
+pub(in crate::ring) fn back_out(u: f64, s: f64) -> f64 {
     let v = clamp01(u) - 1.0;
     v * v * ((s + 1.0) * v + s) + 1.0
 }
 
 /// A number from 0 to 1 that belongs to these keys.
-pub(super) fn rnd(keys: [i64; 3]) -> f64 {
+pub(in crate::ring) fn rnd(keys: [i64; 3]) -> f64 {
     let mut x = 0x9E37_79B9_7F4A_7C15_u64;
     for k in keys {
         x = (x ^ (k as u64).wrapping_mul(1000)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -109,7 +109,7 @@ pub(super) fn rnd(keys: [i64; 3]) -> f64 {
 }
 
 /// The colour through `stops` at `v`.
-pub(super) fn ramp_at(v: f64, stops: &[(f64, Px)]) -> Px {
+pub(in crate::ring) fn ramp_at(v: f64, stops: &[(f64, Px)]) -> Px {
     let Some(i) = stops.iter().position(|s| v < s.0) else {
         return stops[stops.len() - 1].1;
     };
@@ -154,14 +154,14 @@ fn hsv_to_rgb([h, s, v]: [f64; 3]) -> [f64; 3] {
 }
 
 /// A fighter's colour, never grey: a white one turns to ice or to cream, whichever it leans to.
-pub(super) fn tinted(c: Px) -> Px {
+pub(in crate::ring) fn tinted(c: Px) -> Px {
     let [h, s, _] = rgb_to_hsv(c.map(|v| f64::from(v) / 255.0));
     hsv_to_rgb([h, s.max(0.36), 0.98]).map(|v| (v * 255.0) as u8)
 }
 
 /// A fighter's colour as light: bright and clean, and never too dark to read on a black board (a deep blue or a
 /// dark green gets paler until it carries).
-pub(super) fn light_of(c: Px) -> Px {
+pub(in crate::ring) fn light_of(c: Px) -> Px {
     let at = |k: f64| mixc(tinted(c), [255, 246, 226], k);
     let lum = |c: Px| f64::from(c[0]) * 0.3 + f64::from(c[1]) * 0.59 + f64::from(c[2]) * 0.11;
     let mut k = 0.28;
@@ -172,7 +172,7 @@ pub(super) fn light_of(c: Px) -> Px {
 }
 
 /// Seven tones of one colour, dark to light.
-pub(super) fn ramp_of(c: Px) -> [Px; 7] {
+pub(in crate::ring) fn ramp_of(c: Px) -> [Px; 7] {
     let m = f64::from(c.iter().copied().max().unwrap_or(1).max(1));
     let c = c.map(|v| (f64::from(v) * 240.0 / m) as u8);
     let stops = [
@@ -187,7 +187,7 @@ pub(super) fn ramp_of(c: Px) -> [Px; 7] {
 }
 
 /// Too much light keeps its colour: orange stays orange, and only its heart goes pale.
-pub(super) fn hold(c: [f64; 3]) -> Px {
+pub(in crate::ring) fn hold(c: [f64; 3]) -> Px {
     let m = c[0].max(c[1]).max(c[2]);
     if m <= 200.0 {
         return u3(c);
@@ -200,12 +200,12 @@ pub(super) fn hold(c: [f64; 3]) -> Px {
 // ---------------------------------------------------------------- pixels
 
 /// A new, clear sprite.
-pub(super) fn sprite(w: usize, h: usize) -> Img<u8> {
+pub(in crate::ring) fn sprite(w: usize, h: usize) -> Img<u8> {
     Img::new(w, h, 4)
 }
 
 /// One pixel, solid.
-pub(super) fn put(img: &mut Img<u8>, x: i32, y: i32, c: Px) {
+pub(in crate::ring) fn put(img: &mut Img<u8>, x: i32, y: i32, c: Px) {
     if x < 0 || y < 0 || x >= img.w as i32 || y >= img.h as i32 {
         return;
     }
@@ -217,7 +217,7 @@ pub(super) fn put(img: &mut Img<u8>, x: i32, y: i32, c: Px) {
 }
 
 /// A point of light or a snip of paper: one pixel, or 2 x 2.
-pub(super) fn dot(img: &mut Img<u8>, x: f64, y: f64, c: Px, big: bool) {
+pub(in crate::ring) fn dot(img: &mut Img<u8>, x: f64, y: f64, c: Px, big: bool) {
     let (x, y) = (x.trunc() as i32, y.trunc() as i32);
     put(img, x, y, c);
     if big {
@@ -229,7 +229,7 @@ pub(super) fn dot(img: &mut Img<u8>, x: f64, y: f64, c: Px, big: bool) {
 
 /// A box of pixels, ends exclusive, cut to a picture of `w` by `h`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Area {
+pub(in crate::ring) struct Area {
     pub x0: i32,
     pub y0: i32,
     pub x1: i32,
@@ -237,19 +237,19 @@ pub(super) struct Area {
 }
 
 impl Area {
-    pub(super) const FRAME: Area = Area {
+    pub(in crate::ring) const FRAME: Area = Area {
         x0: 0,
         y0: 0,
         x1: WI,
         y1: HI,
     };
 
-    pub(super) fn new(x0: i32, y0: i32, x1: i32, y1: i32) -> Area {
+    pub(in crate::ring) fn new(x0: i32, y0: i32, x1: i32, y1: i32) -> Area {
         Area { x0, y0, x1, y1 }
     }
 
     /// The box round `(x, y)` that holds everything up to `rx` and `ry` away.
-    pub(super) fn round(x: f64, y: f64, rx: f64, ry: f64) -> Area {
+    pub(in crate::ring) fn round(x: f64, y: f64, rx: f64, ry: f64) -> Area {
         Area::new(
             (x - rx).floor() as i32,
             (y - ry).floor() as i32,
@@ -269,7 +269,7 @@ impl Area {
 }
 
 /// Paints the pixels of `area` for which `f` has a colour.
-pub(super) fn paint(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32) -> Option<Px>) {
+pub(in crate::ring) fn paint(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32) -> Option<Px>) {
     let a = area.cut(img.w, img.h);
     for y in a.y0..a.y1 {
         for x in a.x0..a.x1 {
@@ -281,7 +281,7 @@ pub(super) fn paint(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32) -
 }
 
 /// Changes the pixels of `area`: `f` gets the place and the colour, and gives the new one.
-pub(super) fn change(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32, Px) -> Px) {
+pub(in crate::ring) fn change(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32, Px) -> Px) {
     let a = area.cut(img.w, img.h);
     for y in a.y0..a.y1 {
         for x in a.x0..a.x1 {
@@ -293,7 +293,7 @@ pub(super) fn change(img: &mut Img<u8>, area: Area, mut f: impl FnMut(i32, i32, 
 }
 
 /// Lays a sprite on a picture with its top left at `(x, y)`.
-pub(super) fn paste(img: &mut Img<u8>, sp: &Img<u8>, x: i32, y: i32) {
+pub(in crate::ring) fn paste(img: &mut Img<u8>, sp: &Img<u8>, x: i32, y: i32) {
     debug_assert_eq!(sp.c, 4);
     let (x0, x1) = (x.max(0), (x + sp.w as i32).min(img.w as i32));
     let (y0, y1) = (y.max(0), (y + sp.h as i32).min(img.h as i32));
@@ -331,20 +331,20 @@ pub(super) fn paste(img: &mut Img<u8>, sp: &Img<u8>, x: i32, y: i32) {
 }
 
 /// A sprite with its middle at `x` and its top at `y`.
-pub(super) fn paste_mid(img: &mut Img<u8>, sp: &Img<u8>, x: f64, y: f64) {
+pub(in crate::ring) fn paste_mid(img: &mut Img<u8>, sp: &Img<u8>, x: f64, y: f64) {
     paste(img, sp, (x - sp.w as f64 / 2.0).round() as i32, y.round() as i32);
 }
 
 /// A still layer of the frame, cut to what is painted on it.
 #[derive(Clone, Debug)]
-pub(super) struct Layer {
+pub(in crate::ring) struct Layer {
     pub x: i32,
     pub y: i32,
     pub art: Img<u8>,
 }
 
 impl Layer {
-    pub(super) fn new(full: &Img<u8>) -> Layer {
+    pub(in crate::ring) fn new(full: &Img<u8>) -> Layer {
         let (mut x0, mut y0, mut x1, mut y1) = (full.w, full.h, 0, 0);
         for y in 0..full.h {
             for x in 0..full.w {
@@ -375,13 +375,13 @@ impl Layer {
         }
     }
 
-    pub(super) fn lay(&self, img: &mut Img<u8>, (dx, dy): (i32, i32)) {
+    pub(in crate::ring) fn lay(&self, img: &mut Img<u8>, (dx, dy): (i32, i32)) {
         paste(img, &self.art, self.x + dx, self.y + dy);
     }
 }
 
 /// A picture mirrored left to right.
-pub(super) fn flip(a: &Img<u8>) -> Img<u8> {
+pub(in crate::ring) fn flip(a: &Img<u8>) -> Img<u8> {
     let mut o = a.clone();
     for y in 0..a.h {
         for x in 0..a.w {
@@ -393,7 +393,7 @@ pub(super) fn flip(a: &Img<u8>) -> Img<u8> {
 }
 
 /// A sprite made `kx` times as wide and `ky` times as high, pixels staying hard.
-pub(super) fn scaled(sp: &Img<u8>, kx: f64, ky: f64) -> Img<u8> {
+pub(in crate::ring) fn scaled(sp: &Img<u8>, kx: f64, ky: f64) -> Img<u8> {
     let (w, h) = (
         ((sp.w as f64 * kx).round() as usize).max(1),
         ((sp.h as f64 * ky).round() as usize).max(1),
@@ -409,7 +409,7 @@ pub(super) fn scaled(sp: &Img<u8>, kx: f64, ky: f64) -> Img<u8> {
 }
 
 /// The sprite with a one-pixel outline: one pixel bigger on every side.
-pub(super) fn outline(sp: &Img<u8>, col: Px) -> Img<u8> {
+pub(in crate::ring) fn outline(sp: &Img<u8>, col: Px) -> Img<u8> {
     let mut o = sprite(sp.w + 2, sp.h + 2);
     paste(&mut o, sp, 1, 1);
     let solid = |x: i32, y: i32| {
@@ -427,14 +427,14 @@ pub(super) fn outline(sp: &Img<u8>, col: Px) -> Img<u8> {
 }
 
 /// A filled polygon.
-pub(super) fn poly(img: &mut Img<u8>, pts: &[(f64, f64)], c: Px) {
+pub(in crate::ring) fn poly(img: &mut Img<u8>, pts: &[(f64, f64)], c: Px) {
     let fill = [c[0], c[1], c[2], 255];
     let n = img.c;
     pil::polygon(img, pts, &fill[..n]);
 }
 
 /// A one-pixel line.
-pub(super) fn line(img: &mut Img<u8>, a: (f64, f64), b: (f64, f64), c: Px) {
+pub(in crate::ring) fn line(img: &mut Img<u8>, a: (f64, f64), b: (f64, f64), c: Px) {
     let fill = [c[0], c[1], c[2], 255];
     let n = img.c;
     pil::line(img, &[a, b], &fill[..n], 1);
@@ -442,7 +442,7 @@ pub(super) fn line(img: &mut Img<u8>, a: (f64, f64), b: (f64, f64), c: Px) {
 
 /// A flat picture laid on a four-cornered piece of the frame, in perspective: `quad` is where its top left, top
 /// right, bottom right and bottom left go.
-pub(super) fn warp_quad(out: &mut Img<u8>, tex: &Img<u8>, quad: [(f64, f64); 4]) {
+pub(in crate::ring) fn warp_quad(out: &mut Img<u8>, tex: &Img<u8>, quad: [(f64, f64); 4]) {
     let (w, h) = (tex.w as f64, tex.h as f64);
     let src = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
     let mut m = [[0.0f64; 9]; 8];
@@ -488,7 +488,7 @@ pub(super) fn warp_quad(out: &mut Img<u8>, tex: &Img<u8>, quad: [(f64, f64); 4])
 // ---------------------------------------------------------------- light
 
 /// Adds a round, soft light, banded and dithered.
-pub(super) fn glow(img: &mut Img<u8>, x: f64, y: f64, r: f64, col: Px, k: f64, n: f64) {
+pub(in crate::ring) fn glow(img: &mut Img<u8>, x: f64, y: f64, r: f64, col: Px, k: f64, n: f64) {
     if k <= 0.0 {
         return;
     }
@@ -508,7 +508,7 @@ pub(super) fn glow(img: &mut Img<u8>, x: f64, y: f64, r: f64, col: Px, k: f64, n
 }
 
 /// One glass bulb of radius `r`: `on` from 0 (dead glass) to 1 (lit).
-pub(super) fn bulb(img: &mut Img<u8>, x: i32, y: i32, r: f64, col: Px, on: f64) {
+pub(in crate::ring) fn bulb(img: &mut Img<u8>, x: i32, y: i32, r: f64, col: Px, on: f64) {
     let o = (on * 4.0).round() / 4.0;
     let n = (r + 0.35).ceil() as i32;
     let rim = mul(mixc([34, 24, 28], col, o), if o > 0.0 { 0.72 } else { 1.0 });
@@ -535,7 +535,7 @@ pub(super) fn bulb(img: &mut Img<u8>, x: i32, y: i32, r: f64, col: Px, on: f64) 
 }
 
 /// A camera's flash in the crowd: a hard four-pointed star with a small halo, never bigger than its spot.
-pub(super) fn star(img: &mut Img<u8>, x: f64, y: f64, r: i32, col: Px, k: f64) {
+pub(in crate::ring) fn star(img: &mut Img<u8>, x: f64, y: f64, r: i32, col: Px, k: f64) {
     if r < 1 {
         return;
     }
@@ -553,15 +553,15 @@ pub(super) fn star(img: &mut Img<u8>, x: f64, y: f64, r: i32, col: Px, k: f64) {
 
 /// Drifting smoke: a soft pattern of 0 to 1, twice as wide as the frame, that joins itself on every side.
 #[derive(Clone, Debug)]
-pub(super) struct Smoke {
+pub(in crate::ring) struct Smoke {
     d: Vec<f32>,
 }
 
 impl Smoke {
-    pub(super) const SPAN: i32 = 2 * WI;
+    pub(in crate::ring) const SPAN: i32 = 2 * WI;
 
     /// `scales`: how wide and how high the wisps are, big to small, and how much each counts.
-    pub(super) fn new(seed: i64, scales: [(usize, usize, f64); 3]) -> Smoke {
+    pub(in crate::ring) fn new(seed: i64, scales: [(usize, usize, f64); 3]) -> Smoke {
         let (w, h) = (Self::SPAN as usize, H);
         let mut sum = vec![0.0f64; w * h];
         for (j, &(sx, sy, k)) in scales.iter().enumerate() {
@@ -586,7 +586,7 @@ impl Smoke {
         Smoke { d }
     }
 
-    pub(super) fn at(&self, x: i32, y: i32) -> f64 {
+    pub(in crate::ring) fn at(&self, x: i32, y: i32) -> f64 {
         let (x, y) = (x.rem_euclid(Self::SPAN) as usize, y.rem_euclid(HI) as usize);
         f64::from(self.d[y * Self::SPAN as usize + x])
     }
@@ -611,7 +611,7 @@ fn blur_wrap(d: &mut [f64], w: usize, h: usize, r: usize, rows: bool) {
 }
 
 /// Moves a frame-size picture by whole pixels; what is uncovered repeats the edge.
-pub(super) fn shifted(src: &Rgb8, (dx, dy): (i32, i32)) -> Rgb8 {
+pub(in crate::ring) fn shifted(src: &Rgb8, (dx, dy): (i32, i32)) -> Rgb8 {
     if (dx, dy) == (0, 0) {
         return src.clone();
     }

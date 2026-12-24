@@ -325,8 +325,8 @@ impl PictureCtx {
     /// With [`PictureCtx::counts_inside`] every count is kept inside the safe zone ([`inside_safe`]). A letter that a
     /// look has taken ([`crate::look::Look::word_gap`]) is missing.
     pub(super) fn countdown(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, cs: (f64, f64)) {
-        // (the Main Event's stand in the ring: `Entrance::big`)
-        if let Some(c) = self.count_at(t, cs).filter(|_| self.entrance.is_none()) {
+        // (the ones of an arena with its own hall stand in the ring: `Entrance::big`, `Remaster::words`)
+        if let Some(c) = self.count_at(t, cs).filter(|_| !self.own_hall()) {
             let gap = self.word_gap(c.text, t);
             big_text_without(img, log, c.text, gap, c.at.0, c.at.1, c.size, c.col, c.alpha);
         }
@@ -342,6 +342,9 @@ impl PictureCtx {
     pub fn count_letter(&self, cam: &Cam, t: f64, i: usize) -> Option<((f64, f64), f64)> {
         if let Some(e) = &self.entrance {
             return e.count_letter(&self.show.grid, t, i);
+        }
+        if let Some(r) = &self.remaster {
+            return r.count_letter(&self.show.grid, t, i);
         }
         let c = self.count_at(t, cam.wp(&[COUNT_AT])[0])?;
         let n = c.text.chars().count();
@@ -433,6 +436,7 @@ impl PictureCtx {
     pub fn hud_plan(&self) -> HudPlan {
         match &self.venue {
             Some(v) if v.kind == super::venue::Kind::Main => super::entrance::plan(),
+            Some(v) if v.kind == super::venue::Kind::Remaster => super::remaster::plan(),
             _ => HudPlan::default(),
         }
     }
@@ -517,6 +521,9 @@ impl PictureCtx {
         if let Some(e) = &self.entrance {
             e.weather(img, t);
         }
+        if let Some(r) = &self.remaster {
+            r.fall(self, img, t);
+        }
         if !card_closed {
             for d in drawn {
                 let st = &fs[d.k];
@@ -555,6 +562,11 @@ impl PictureCtx {
             let drawn = e.signs(self, img, log, t, &hud, [&rows[0], &rows[1]]);
             self.hud_marks(img, &drawn, t);
             super::entrance::front::lay(img, &before);
+        } else if let Some(r) = self.remaster.as_deref().filter(|_| !card_closed) {
+            // the remaster's stands on the scoreboard under the ring
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            let drawn = r.score(self, img, log, t, &hud, [&rows[0], &rows[1]]);
+            self.hud_marks(img, &drawn, t);
         } else if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
             let drawn = ui::fight_hud_with(
@@ -596,6 +608,10 @@ impl PictureCtx {
             // each fighter's special on a cloth from its own sign
             e.cloths(self, img, log, t);
             e.big(self, img, log, t, &|word| self.word_gap(word, t));
+            return;
+        }
+        if let Some(r) = &self.remaster {
+            r.words(self, img, log, t, &|word| self.word_gap(word, t));
             return;
         }
         if self.bold {

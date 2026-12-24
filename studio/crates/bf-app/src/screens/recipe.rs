@@ -14,7 +14,7 @@ use egui::{
 
 use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
-use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, mood_name, venue_name};
+use crate::model::draft::{ShowChoices, VENUE_NAMES, VENUES_SHOWN, mood_in, mood_name, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry, Section};
@@ -145,9 +145,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Show => {
             let d = &vm.draft;
             let mut parts = vec![venue_name(&d.venue)];
-            if d.venue == bf_core::fightfile::VENUES[1] {
-                parts.push(mood_name(&d.venue_mood));
-            }
+            parts.extend(mood_in(&d.venue, &d.venue_mood).map(|m| mood_name(&m)));
             if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters) {
                 parts.push("REMATCH".to_string());
             }
@@ -672,10 +670,10 @@ fn chip_rows(
 // Show
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The arena as pictures of this pair, the Main Event's moods as pictures, a rematch's last time, and this video's
+/// The arena as pictures of this pair, the moods of the chosen one as pictures, a rematch's last time, and this video's
 /// show choices: REMATCH, the intro switches, the damage numbers and the frame rate.
 fn show_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    use bf_core::fightfile::{VENUES, venue_moods};
     if vm.pictures.arenas.len() < crate::engine::frames::PREVIEWS {
         out.push(Action::PreviewsWanted);
     }
@@ -683,11 +681,8 @@ fn show_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let width = ui.available_width();
     let pic_w = ((width - PIC_GAP * (ARENAS_PER_ROW as f32 - 1.0)) / ARENAS_PER_ROW as f32).floor();
     let pic = vec2(pic_w, (pic_w * 16.0 / 9.0).round());
-    let main = VENUES[1];
     plain(ui, RichText::new("Arena").font(small()).color(MUTED));
-    let arenas: Vec<(usize, Option<String>)> = (0..VENUES.len())
-        .map(|i| (i, (VENUES[i] == main).then(|| d.venue_mood.clone())))
-        .collect();
+    let arenas = VENUES_SHOWN.map(|i| (i, mood_in(VENUES[i], &d.venue_mood)));
     for chunk in arenas.chunks(ARENAS_PER_ROW) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = PIC_GAP;
@@ -700,14 +695,15 @@ fn show_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         });
     }
-    if d.venue == main {
+    let moods = venue_moods(&d.venue);
+    if !moods.is_empty() {
         plain(ui, RichText::new("Mood").font(small()).color(MUTED));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = PIC_GAP;
-            for (i, mood) in VENUE_MOODS.iter().enumerate() {
-                let key = (main.to_string(), Some(mood.to_string()));
+            for mood in moods {
+                let key = (d.venue.clone(), Some(mood.to_string()));
                 let on = d.venue_mood == *mood;
-                if arena_button(ui, vm, &key, MOOD_NAMES[i], on, pic).clicked() && !on {
+                if arena_button(ui, vm, &key, &mood_name(mood), on, pic).clicked() && !on {
                     out.push(Action::SetVenueMood(mood.to_string()));
                 }
             }

@@ -864,7 +864,9 @@ pub(crate) fn banner_words(
     match play {
         Some(q) if q.more.is_some() => {
             let shown = banner_runs(img, name, &q, scale, tx, ty);
-            log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+            if !shown.trim().is_empty() {
+                log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+            }
         }
         Some(q) if q.hide > 0 => {
             // the words that already stand, where they stand in the whole name
