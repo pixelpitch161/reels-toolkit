@@ -8,9 +8,10 @@ use bf_sound::mix::Mix;
 use bf_sound::music::Samples;
 use bf_sound::music::dive::bend_down;
 use bf_sound::music::layers::{HAT, Instrument, KICK, LayeredBed, SNARE};
+use bf_sound::music::player::part_note;
 use bf_sound::music::written::{NoteKind, WrittenNote};
 use bf_sound::traits::Bed;
-use bf_sound::voice::engine2::play::Technique;
+use bf_sound::voice::engine2::play::{Play as Note, Technique};
 use bf_sound::voice::engine2::synth_drums::{DRAG_LEAD, FLAM_LEAD};
 
 use super::*;
@@ -280,6 +281,55 @@ fn strikes(n: &WrittenNote, t: f64) -> bool {
 fn ends(sound: &DiveSound, turn: &DiveTurn) -> f64 {
     turn.out
         .map_or(sound.score.ko + 1e-3, |o| (o - 1e-3).min(sound.score.ko + 1e-3))
+}
+
+/// Every fighter can play its tune: a written note of each sounds, in the part's own sound where it has one (the SYNTH's
+/// notes take the waveform of its level).
+#[test]
+fn every_fighter_plays_its_written_notes() {
+    let names = crate::offered(Game::StageDive);
+    let mut silent = Vec::new();
+    for pair in names.chunks(2) {
+        let other = pair.get(1).unwrap_or(&names[0]);
+        let sides: &[&[&str]] = &[&[pair[0]], &[other]];
+        let Fight { ff, m, .. } = fight("duel", Kind::Duel, sides, "dark_tango", 118.0, any);
+        let sound = DiveSound::of(&m).expect("the match's sound");
+        let (build, _) = dive_context(&sound, &ff).expect("its parts");
+        let note = Note::plain(60.0, 0.3, 0.7);
+        for part in &build.sounds {
+            match part_note(&build.ctx, part.as_ref(), &note, 0.4, 5.0, false) {
+                Ok((x, _)) if x.iter().any(|v| v.abs() > 1e-4) => {}
+                Ok(_) => silent.push(format!("{}: silence", part.name(&build.ctx))),
+                Err(e) => silent.push(e.to_string()),
+            }
+        }
+    }
+    assert!(silent.is_empty(), "{silent:#?}");
+}
+
+/// The parts read each fighter's level as boxing records it: 1, then 2 and 3 from the frames at which its LV2 and its LV3
+/// are ready for the first time.
+#[test]
+fn the_recording_has_each_ones_level() {
+    let Fight { m, .. } = &fights()[0];
+    let sound = DiveSound::of(m).expect("the match's sound");
+    let Some(Array::I64 { shape, data }) = sound.rec.arrays.get("LV") else {
+        panic!("no levels");
+    };
+    let grid = &sound.show.grid;
+    assert_eq!((shape[1], shape[0]), (2, data.len() / 2));
+    let ready = |who: usize, slot| {
+        let mut its = m.lights.iter().filter(|l| l.who == who && l.slot == slot && l.on);
+        its.next().map_or(f64::INFINITY, |l| m.clock.at(l.beat))
+    };
+    assert!(ready(0, Slot::Lv2) < ready(0, Slot::Lv3) && ready(0, Slot::Lv3) < sound.show.t_ko);
+    for (i, now) in data.chunks(2).enumerate() {
+        let t = grid.t_fight + i as f64 / f64::from(grid.fps) + 1e-9;
+        for (k, &level) in now.iter().enumerate() {
+            let want = 1 + i64::from(t >= ready(k, Slot::Lv2)) + i64::from(t >= ready(k, Slot::Lv3));
+            assert_eq!(level, want, "fighter {k} at {t} s");
+        }
+    }
 }
 
 /// The score has every turn that has a bar, on its big beat, with the fighter's steps as the record has them; none for a

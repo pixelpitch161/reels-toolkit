@@ -290,9 +290,10 @@ struct Cut<'t> {
     snip: f64,
 }
 
-/// How high over the hall the piece hangs, and how big it is there: small enough to be in the picture.
-const HANGS: f64 = 54.0;
-const COPY: f64 = 0.82;
+/// How high over the hall the piece hangs, and how big it is there: small enough to be in the picture, over the words that
+/// a phone's app writes there.
+const HANGS: f64 = 76.0;
+const COPY: f64 = 0.76;
 
 impl<'t> Cut<'t> {
     fn of(s: &Scene, told: &'t Told, pads: Option<&'t Told>, framed: f64) -> Cut<'t> {
@@ -321,7 +322,7 @@ impl<'t> Cut<'t> {
     fn pasted(&self, s: &Scene) -> P3 {
         let (half, left, right) = (0.5 * (self.z.0 - self.a.0), s.geo.x0, s.geo.x1());
         let x = lerp(self.mid().0, 0.5 * (left + right), 0.25).clamp(left + half, (right - half).max(left + half));
-        (x, s.geo.depth() + 28.0 + 0.5 * COPY * (self.z.1 - self.a.1), HANGS)
+        (x, s.geo.depth() + 10.0 + 0.5 * COPY * (self.z.1 - self.a.1), HANGS)
     }
 
     /// The piece as it is `b` beats after the big one; none while it is a part of the stage. `back`: when it is in its hole

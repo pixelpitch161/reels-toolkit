@@ -282,11 +282,23 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
 }
 
 /// The match `m` as a recording of boxing's shape on the show's grid: both of the pair at full health at every frame
-/// from the first turn to the K.O. (no note takes on a hurt tone) and the `ko` event.
+/// from the first turn to the K.O. (no note takes on a hurt tone), their levels, 1, then 2 and 3 once their LV2 and LV3
+/// have been ready (the SYNTH's notes sound by its level), and the `ko` event.
 fn recording(m: &Match, show: &Show, t_ko: f64) -> Recording {
     let grid = &show.grid;
     let fps = f64::from(grid.fps);
     let frames = ((t_ko - grid.t_fight) * fps).floor().max(0.0) as usize + 1;
+    let opens = [0, 1].map(|k: usize| {
+        let who = m.fighters.iter().position(|f| f.name == show.names[k]);
+        [Slot::Lv2, Slot::Lv3].map(|slot| {
+            let first = m.lights.iter().find(|l| Some(l.who) == who && l.slot == slot && l.on);
+            first.map_or(f64::INFINITY, |l| m.clock.at(l.beat))
+        })
+    });
+    let levels = (0..frames).flat_map(|i| {
+        let t = grid.t_fight + i as f64 / fps + 1e-9;
+        opens.map(|from| 1 + from.iter().filter(|&&open| t >= open).count() as i64)
+    });
     let rules = [("bpm", grid.bpm), ("beat", grid.beat), ("t_fight", grid.t_fight)]
         .into_iter()
         .map(|(k, v)| (k.to_string(), Value::Float(v)))
@@ -307,13 +319,22 @@ fn recording(m: &Match, show: &Show, t_ko: f64) -> Recording {
             kind: "ko".to_string(),
             fields: vec![Value::Int(show.lose as i64), Value::Int(show.win as i64)],
         }],
-        arrays: [(
-            "HP".to_string(),
-            Array::F64 {
-                shape: vec![frames, 2],
-                data: vec![100.0; frames * 2],
-            },
-        )]
+        arrays: [
+            (
+                "HP".to_string(),
+                Array::F64 {
+                    shape: vec![frames, 2],
+                    data: vec![100.0; frames * 2],
+                },
+            ),
+            (
+                "LV".to_string(),
+                Array::I64 {
+                    shape: vec![frames, 2],
+                    data: levels.collect(),
+                },
+            ),
+        ]
         .into_iter()
         .collect(),
     }
