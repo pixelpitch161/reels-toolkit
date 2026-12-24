@@ -1,0 +1,12 @@
+# Lamp: the shade, the click, once round and three bumps
+* lamp; FLUGELHORN:a + HARP | TUBA + EUPHONIUM; plain 0,5 0,0 | 3,2 4,3; 1: -3.25..2.25 /0.5
+lamp over a gap; FLUGELHORN:a | TUBA; twin 1,2 | 2,7; 1: -3.25..2.25 /0.5
+# LOOSE THREAD: the floor comes undone, and is knitted again
+* loose thread; FLUGELHORN:2>0,3 | TUBA:>4,3; plain 0,4 | 3,3; 1: -3.25..6.25 /0.5
+thread across; FLUGELHORN:2>0,0 + HARP | TUBA + EUPHONIUM; plain 0,1 5,0 | 2,2 4,4; 1: -3.25..2.25 /0.5
+# BUTTERFLY EFFECT: past the gap from one end to the other, and the longest way there is
+* butterfly effect; FLUGELHORN:3>1,0 | TUBA; pit 1,1 | 4,5; 1: -3.25..2.25 /0.5
+the longest way; FLUGELHORN:3 | TUBA; twin 1,1 | 2,8; 1: -3.25..2.25 /0.5
+# FAIRY LIGHTS
+* fairy lights; FLUGELHORN:low>1,4 + HARP | TUBA + EUPHONIUM; plain 0,4 0,0 | 3,1 4,3; 1: -3.25..2.25 /0.5
+one alone; FLUGELHORN:low | TUBA; plain 1,2 | 3,2; 1: -3.25..2.25 /0.5
