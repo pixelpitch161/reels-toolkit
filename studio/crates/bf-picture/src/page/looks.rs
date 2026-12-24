@@ -181,7 +181,7 @@ const LOOKS: [(&str, ShotLook); 50] = {
     use Trail as T;
     [
         // three quick blasts: three notes, an eighth apart
-        ("TRUMPET", ShotLook::of(G::Eighth, 13.0, T::Line, 0.0, 3)),
+        ("TRUMPET", ShotLook::of(G::Eighth, 13.0, T::Line, 0.0, 1)),
         // the plunger mute, which sticks
         ("CORNET", ShotLook::of(G::Cup, 14.0, T::Dashes, 0.0, 1)),
         // a gust of wingbeats

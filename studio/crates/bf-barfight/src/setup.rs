@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(s.names, ["TRUMPET", "TUBA"]);
         assert_eq!(
             [s.kits[0].attack.name, s.kits[1].attack.name],
-            ["Valve combo", "The bell"]
+            ["Red carpet", "The bell"]
         );
         assert_eq!(s.kits.map(|k| k.fighter), ["TRUMPET", "TUBA"]);
         assert_eq!(

@@ -9,6 +9,7 @@ use bf_barfight::shot::Trace;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Hit as Landed, HitKind, Match, Play, Turn, flight};
 
+use super::fx::Struck;
 use super::geom::{P, angle, dist, polar, seg};
 use crate::camera::V3;
 use crate::page::balls::a_glass;
@@ -388,6 +389,77 @@ pub struct Worn {
     pub dark: V3,
     /// That side: 0 on the left, which looks right, or 1 on the right.
     pub side: usize,
+}
+
+/// A ball and all it has kept of a show's attacks so far ([`super::Act::keeps`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    /// The ball, and its middle as it stands in this frame, moved by whatever moves it.
+    pub ball: usize,
+    pub at: P,
+    /// How far it is off the page, how big it is (1 a plain ball at rest), and how far it is rolled (radians).
+    pub lift: f64,
+    pub size: f64,
+    pub roll: f64,
+    /// How far it is squashed (below 0) or stretched along the angle `way`, as in [`super::Pose`].
+    pub squash: f64,
+    pub way: f64,
+    /// What hit it, the first one first: the level of each of the show's attacks that did (none for its ordinary one) and
+    /// how many seconds ago. An attack that hits it several times counts once.
+    pub had: Vec<(Option<Level>, f64)>,
+    /// Seconds since it popped: none while it stands.
+    pub gone: Option<f64>,
+    /// The video's time, a beat's length, and a number of its own.
+    pub t: f64,
+    pub beat: f64,
+    pub seed: u64,
+    /// The side it is on: 0 on the left, which looks right, or 1 on the right.
+    pub side: usize,
+}
+
+/// The ball `ball` and what it keeps, `had`, in the frame `d`, which the video has at `now`, the shows' poses in `struck`
+/// on it; `None` while it is not on the page.
+pub(super) fn kept(
+    d: &Draw,
+    now: f64,
+    struck: &Struck,
+    ball: usize,
+    had: Vec<(Option<Level>, f64)>,
+    u: f64,
+) -> Option<Kept> {
+    if had.is_empty() || !crate::page::cards::on_page(d.pic, d.p) {
+        return None;
+    }
+    let m = d.m();
+    let b = &m.balls[ball];
+    let s = crate::page::pose::stance(d, now, struck, ball);
+    let gone = d
+        .pic
+        .scene
+        .lives
+        .popped(ball, d.p)
+        .map(|t| d.p - t)
+        .filter(|&s| s >= 0.0);
+    let s = if gone.is_some() {
+        crate::page::pose::Stance::REST
+    } else {
+        s
+    };
+    Some(Kept {
+        ball,
+        at: (b.x / u + s.off.0, b.y / u + s.off.1),
+        lift: s.lift.max(0.0),
+        size: s.size * crate::page::spares::size(d.pic.scene.lives.spare(ball, now)),
+        roll: s.turn,
+        squash: s.squash,
+        way: s.way,
+        had,
+        gone,
+        t: now,
+        beat: d.bar() / 4.0,
+        seed: (m.seed ^ (0x6b70 + 977 * ball as u64)) & 0xFFFF_FFFF,
+        side: b.side.index(),
+    })
 }
 
 /// How long after a state ended its show still draws it, seconds.
