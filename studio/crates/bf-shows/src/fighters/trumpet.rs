@@ -20,15 +20,19 @@ use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, colour,
-    hex, mix, up,
+    Act, Col, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn,
+    colour, hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(red_carpet).marks(nothing).hit(SOFT).cold().keeps(honours),
     lv2: Act::new(knighty_knight).marks(nothing).hit(BONK).cold().keeps(honours),
-    lv3: Act::new(guard_of_honor).marks(nothing).hit(BATTED).cold().keeps(honours),
+    lv3: Act::new(guard_of_honor)
+        .marks(nothing)
+        .hit(BATTED)
+        .cold()
+        .keeps(honours),
     low: Act::new(crown_fits).marks(dent).hit(CLANG).cold().keeps(honours),
     wears: Some(asleep),
 };
@@ -118,6 +122,11 @@ impl Lane {
     }
 }
 
+/// Whether the ball it honours pops of it: the first one struck, and nobody whom a splash hits.
+fn bursts(s: &Strike) -> bool {
+    (s.blows.first()).is_some_and(|first| s.blows.iter().any(|b| b.ball == first.ball && b.popped))
+}
+
 // ---- the herald
 
 /// The herald at its place: its feather, how it is bowed (0 to 1), how far it is pushed along its lane and pressed.
@@ -182,13 +191,22 @@ fn feather(fx: &mut Fx, at: P3, d: f64, nod: f64, swing: f64, k: f64) {
                 let (p, q) = (spine[j], spine[j + 1]);
                 let m = along(p.0, q.0, v - j as f64);
                 let (long, back) = [(0.62, -0.04), (0.86, 0.06), (1.0, 0.2)][i as usize % 3];
-                off(m, angle(p.0, q.0), back * wide, side * wide * long * lerp(p.1, q.1, v - j as f64))
+                off(
+                    m,
+                    angle(p.0, q.0),
+                    back * wide,
+                    side * wide * long * lerp(p.1, q.1, v - j as f64),
+                )
             })
             .collect()
     };
     let end = spine[7].0;
     let mut all = edge(1.0, 1.0);
-    all.extend([(end.0 + 0.16, end.1 - 0.34), (end.0 - 0.04, end.1 - 0.42), (end.0 - 0.2, end.1 - 0.26)]);
+    all.extend([
+        (end.0 + 0.16, end.1 - 0.34),
+        (end.0 - 0.04, end.1 - 0.42),
+        (end.0 - 0.2, end.1 - 0.26),
+    ]);
     all.extend(edge(-1.0, 1.0).into_iter().rev());
     t.slab(&all, LINEN);
     // the shade under its bow
@@ -235,8 +253,18 @@ fn glove_in(t: &mut Tool) {
         ],
         LINEN,
     );
-    t.slab(&[(-0.9, -0.7), (-0.6, -0.92), (0.55, -0.92), (0.9, -0.7), (0.94, -0.42), (-0.92, -0.42)], LILAC)
-        .flat();
+    t.slab(
+        &[
+            (-0.9, -0.7),
+            (-0.6, -0.92),
+            (0.55, -0.92),
+            (0.9, -0.7),
+            (0.94, -0.42),
+            (-0.92, -0.42),
+        ],
+        LILAC,
+    )
+    .flat();
     for y in [-0.42, 0.02, 0.46] {
         t.rod((0.3, y), (0.96, y), 0.055, SEAM).flat();
     }
@@ -303,7 +331,15 @@ fn strip(fx: &mut Fx, l: &Lane, (x0, x1): (f64, f64), half: f64, slid: f64, wave
         for i in 0..7 {
             let y = half * (f64::from(i) - 3.0) / 3.4 + sway(x);
             let w = 0.1 * half;
-            c.slab(&[l.at(x, y - w), l.at(x + 0.3 * on, y - w), l.at(x + 0.3 * on, y + w), l.at(x, y + w)], LINEN);
+            c.slab(
+                &[
+                    l.at(x, y - w),
+                    l.at(x + 0.3 * on, y - w),
+                    l.at(x + 0.3 * on, y + w),
+                    l.at(x, y + w),
+                ],
+                LINEN,
+            );
         }
     }
     c.slab(&cut(half, -half), RED);
@@ -337,8 +373,11 @@ fn strip(fx: &mut Fx, l: &Lane, (x0, x1): (f64, f64), half: f64, slid: f64, wave
             for (a, b, col) in [(0.0, 0.42, RED_HI), (0.42, 0.95, RED_LO)] {
                 let (p, q) = (x + a, (x + b).min(x1));
                 let y = |x: f64, y: f64| l.at(x, y * half + sway(x));
-                c.slab(&[y(p, 1.0), y(q, 1.0), y(q, -1.0), y(p, -1.0)], mix(RED, col, wave.min(1.0)))
-                    .flat();
+                c.slab(
+                    &[y(p, 1.0), y(q, 1.0), y(q, -1.0), y(p, -1.0)],
+                    mix(RED, col, wave.min(1.0)),
+                )
+                .flat();
             }
             x += 3.3;
         }
@@ -420,14 +459,27 @@ fn comes(fx: &mut Fx, s: &Strike, l: &Lane, thick: (f64, f64), half: f64) {
         for i in 0..4u64 {
             let own = (3.0 * s.since(-2.0) + i as f64 / 4.0).fract();
             let y = (half + 0.5 + 0.7 * own) * if i % 2 == 0 { 1.0 } else { -1.0 };
-            fx.puff(up(l.at(x - 0.4 - 1.4 * own, y), 0.4), 0.5 * half, DUSTY, own, s.seed + i);
+            fx.puff(
+                up(l.at(x - 0.4 - 1.4 * own, y), 0.4),
+                0.5 * half,
+                DUSTY,
+                own,
+                s.seed + i,
+            );
         }
         fx.streaks(up(l.at(x - r, 0.0), 1.4), l.way, 2.6, 0.9 * half, WHITE, 0.7 * u);
     } else {
         fx.dust(l.at(DROPS, 0.0), 2.0 * half, seg(lands, 0.0, 0.5), s.seed);
     }
     let h = 1.0 + 6.0 * (1.0 - falls);
-    roll(fx, up(l.at(x, 0.0), h), l.way, r * (1.0 - squash), half * (1.0 + squash), (x - DROPS) / r);
+    roll(
+        fx,
+        up(l.at(x, 0.0), h),
+        l.way,
+        r * (1.0 - squash),
+        half * (1.0 + squash),
+        (x - DROPS) / r,
+    );
 }
 
 /// The enemy as flat as a pancake lying on its back, `k` of it.
@@ -454,13 +506,30 @@ fn pulled(fx: &mut Fx, s: &Strike, l: &Lane) {
     let slid = -(l.long + 6.0) * ei(gone);
     let end = (l.long + 2.6).min(x);
     if gone < 1.0 {
-        strip(fx, l, (1.5 + slid.max(-0.1), end + slid), HALF, slid, bump(gone.min(0.7) / 1.4 + 0.15) * s.on(YANK - 0.05, YANK + 0.1), s.t);
+        strip(
+            fx,
+            l,
+            (1.5 + slid.max(-0.1), end + slid),
+            HALF,
+            slid,
+            bump(gone.min(0.7) / 1.4 + 0.15) * s.on(YANK - 0.05, YANK + 0.1),
+            s.t,
+        );
     }
     if over < 1.0 {
         let high = 1.0 + 2.2 * bump(seg(x, l.long - 2.2, l.long + 2.0));
-        roll(fx, up(l.at(x, 0.0), high.max(MID)), l.way, r, HALF, (x - DROPS) / r.max(0.4));
+        roll(
+            fx,
+            up(l.at(x, 0.0), high.max(MID)),
+            l.way,
+            r,
+            HALF,
+            (x - DROPS) / r.max(0.4),
+        );
     }
-    let Some(b) = s.blows.first().filter(|b| !b.popped) else { return };
+    let Some(b) = s.blows.first().filter(|b| !b.popped) else {
+        return;
+    };
     // flat; then up in the air as the rug goes, over and over, and down on its behind
     let flat = eo(s.on(0.05, 0.3)) * (1.0 - s.on(YANK, YANK + 0.1));
     let air = s.on(YANK, LANDS);
@@ -494,8 +563,8 @@ fn beaten(fx: &mut Fx, s: &Strike, l: &Lane) {
         fx.pose(
             b.ball,
             Pose {
-                off: (0.03 * inside * sin(50.0 * s.t), -0.95 * inside),
-                roll: 900.0 * s.dir() * eo(s.on(2.0, 3.4)),
+                off: (0.03 * inside * sin(50.0 * s.t), -1.1 * inside),
+                roll: 1080.0 * s.dir() * eo(s.on(2.0, 3.0)),
                 squash: 0.2 * ring(out, 3.0, 0.6) - 0.15 * whack,
                 way: PI / 2.0,
                 ..Pose::REST
@@ -503,7 +572,14 @@ fn beaten(fx: &mut Fx, s: &Strike, l: &Lane) {
         );
     }
     if off_ < 1.0 {
-        roll(fx, up((c.0, c.1 + 0.75 * wrap), MID + 0.2), l.way, r, 0.95 * HALF * (1.0 + 0.1 * whack), x / r);
+        roll(
+            fx,
+            up((c.0, c.1 + 0.75 * wrap), MID + 0.2),
+            l.way,
+            r,
+            0.95 * HALF * (1.0 + 0.1 * whack),
+            x / r,
+        );
     }
     // whack, whack, and what comes out of it
     beater(fx, s, l);
@@ -512,7 +588,13 @@ fn beaten(fx: &mut Fx, s: &Strike, l: &Lane) {
         for j in 0..7u64 {
             let u = seg(s.since(b), 0.0, 0.9);
             let a = TAU * (j as f64 + rnd(s.seed, j + 7 * i as u64)) / 7.0;
-            fx.puff(up(polar(at, a, 1.2 + 1.8 * eo(u)), MID + 0.6), 0.95, DUSTY, if s.since(b) < 0.0 { 1.0 } else { u }, s.seed + j);
+            fx.puff(
+                up(polar(at, a, 1.2 + 1.8 * eo(u)), MID + 0.6),
+                0.95,
+                DUSTY,
+                if s.since(b) < 0.0 { 1.0 } else { u },
+                s.seed + j,
+            );
         }
     }
 }
@@ -558,7 +640,15 @@ fn log(fx: &mut Fx, at: P3, r: f64, turn: f64) {
         .collect();
     t.taper(&layers, 0.13 * r, 0.1 * r, LINEN).flat();
     // (its loose end)
-    t.slab(&[(-0.1 * r, -r), (0.75 * r, -1.02 * r), (0.8 * r, -0.86 * r), (0.1 * r, -0.84 * r)], GOLD);
+    t.slab(
+        &[
+            (-0.1 * r, -r),
+            (0.75 * r, -1.02 * r),
+            (0.8 * r, -0.86 * r),
+            (0.1 * r, -0.84 * r),
+        ],
+        GOLD,
+    );
     fx.tool(t);
 }
 
@@ -576,12 +666,22 @@ fn towel(fx: &mut Fx, s: &Strike, l: &Lane) {
     let under = eo(s.on(0.0, 0.15));
     let shoots = ei(s.on(YANK + 0.1, 2.1));
     let spin = s.dir() * (7.0 * runs + 26.0 * runs * runs + 20.0 * shoots);
-    strip(fx, l, (1.5, l.long - 0.5), half, 0.0, 0.0, 0.0);
+    strip(
+        fx,
+        l,
+        (1.5, lerp(l.long - 0.5, 1.5, ei(s.on(2.9, 3.7)))),
+        half,
+        0.0,
+        0.0,
+        0.0,
+    );
     let wobble = runs * (1.0 - slips);
     let sways = 0.42 * wobble * sin(TAU * 2.1 * runs);
     let at = l.by(9.0 * shoots, 0.0);
     log(fx, up((at.0 + 0.6 * sways, at.1 + 0.95 * under), LOW + 0.4), 0.74, spin);
-    let Some(b) = s.blows.first().filter(|b| !b.popped) else { return };
+    let Some(b) = s.blows.first().filter(|b| !b.popped) else {
+        return;
+    };
     fx.pose(
         b.ball,
         Pose {
@@ -598,14 +698,20 @@ fn towel(fx: &mut Fx, s: &Strike, l: &Lane) {
         for i in 0..6u64 {
             let own = (4.0 * s.t + i as f64 / 6.0).fract();
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            fx.puff(up((l.c.0 + side * (0.8 + 1.3 * own), l.c.1 + 1.3 - 0.4 * own), MID), 0.4, DUSTY, own, s.seed + i);
+            fx.puff(
+                up((l.c.0 + side * (0.8 + 1.3 * own), l.c.1 + 1.3 - 0.4 * own), MID),
+                0.4,
+                DUSTY,
+                own,
+                s.seed + i,
+            );
         }
     }
 }
 
 /// And the medal: a glove comes over, pins it on, and pats it.
 fn pins(fx: &mut Fx, s: &Strike, l: &Lane) {
-    if !s.blows.iter().any(|b| !b.popped && !b.shielded && b.kind == HitKind::Own) || s.blows.iter().any(|b| b.popped) {
+    if bursts(s) || !s.blows.iter().any(|b| !b.shielded && b.kind == HitKind::Own) {
         return;
     }
     let out = eio(s.on(1.85, 2.4)) * (1.0 - eio(s.on(3.05, 3.7)));
@@ -656,10 +762,17 @@ impl Sword {
             let x = self.long * f64::from(i) / f64::from(N);
             let over = seg((x - self.over).abs(), 1.7, 0.0);
             let u = x / self.long;
-            (x, self.dent * over_soft(1.0 - ((x - self.over).abs() / 1.7).min(1.0), over) + self.wobble * u * u)
+            (
+                x,
+                self.dent * over_soft(1.0 - ((x - self.over).abs() / 1.7).min(1.0), over) + self.wobble * u * u,
+            )
         };
         let wide = |x: f64| BLADE * (1.0 - seg(x, self.long - 1.5, self.long));
-        let line = |k: f64| (0..=N).map(move |i| (i, k)).map(|(i, k)| (mid(i).0, mid(i).1 + k * wide(mid(i).0)));
+        let line = |k: f64| {
+            (0..=N)
+                .map(move |i| (i, k))
+                .map(|(i, k)| (mid(i).0, mid(i).1 + k * wide(mid(i).0)))
+        };
         let half = |a: f64, b: f64| -> Vec<P> {
             let mut pts: Vec<P> = line(a).collect();
             let back: Vec<P> = line(b).collect();
@@ -797,7 +910,8 @@ fn cushion(fx: &mut Fx, c: P, k: f64, puff: f64) {
     }
     t.slab(&edge(1.0), GOLD);
     t.slab(&edge(0.9), RED);
-    t.oval((-0.35 * wide, 0.5 * tall), 0.4 * wide, 0.16 * tall, RED_HI).flat();
+    t.oval((-0.35 * wide, 0.5 * tall), 0.4 * wide, 0.16 * tall, RED_HI)
+        .flat();
     let mut low = edge(0.9);
     low.retain(|p| p.1 < -0.3 * tall);
     t.slab(&low, RED_LO).flat();
@@ -823,7 +937,8 @@ fn down(fx: &mut Fx, at: P3, a: f64, k: f64) {
         ],
         LINEN,
     );
-    t.slab(&[(-0.4, -0.04), (0.04, -0.15), (0.34, -0.1), (0.5, 0.0)], LILAC).flat();
+    t.slab(&[(-0.4, -0.04), (0.04, -0.15), (0.34, -0.1), (0.5, 0.0)], LILAC)
+        .flat();
     t.taper(&[(-0.68, 0.0), (0.3, 0.03)], 0.03, 0.02, LILAC).flat();
     fx.tool(t);
 }
@@ -927,16 +1042,35 @@ fn guard(fx: &mut Fx, at: P, h: f64, d: f64, g: &Guard) {
         return;
     }
     let at = (at.0, at.1 - g.up);
-    let place = Place::facing((at.0, at.1, h + g.hop), g.lean).scaled(g.k * d * (1.0 + 0.3 * g.squash), g.k * (1.0 - g.squash));
+    let place =
+        Place::facing((at.0, at.1, h + g.hop), g.lean).scaled(g.k * d * (1.0 + 0.3 * g.squash), g.k * (1.0 - g.squash));
     let mut t = Tool::new(place);
     for x in [-0.27, 0.27] {
         t.bar(x - 0.2, 0.34, x + 0.2, 0.85, SEAM);
         t.oval((x + 0.09, 0.17), 0.32, 0.19, FUR);
     }
     // the coat, its white belts, a brass buckle
-    t.slab(&[(-0.62, 0.62), (0.62, 0.62), (0.56, 1.3), (0.5, 1.72), (-0.5, 1.72), (-0.56, 1.3)], COAT);
-    t.slab(&[(-0.62, 0.62), (-0.24, 0.62), (-0.2, 1.72), (-0.5, 1.72), (-0.56, 1.3)], RED_LO).flat();
-    t.slab(&[(-0.5, 1.72), (-0.22, 1.72), (0.56, 0.94), (0.58, 0.72), (0.5, 0.72)], LINEN).flat();
+    t.slab(
+        &[
+            (-0.62, 0.62),
+            (0.62, 0.62),
+            (0.56, 1.3),
+            (0.5, 1.72),
+            (-0.5, 1.72),
+            (-0.56, 1.3),
+        ],
+        COAT,
+    );
+    t.slab(
+        &[(-0.62, 0.62), (-0.24, 0.62), (-0.2, 1.72), (-0.5, 1.72), (-0.56, 1.3)],
+        RED_LO,
+    )
+    .flat();
+    t.slab(
+        &[(-0.5, 1.72), (-0.22, 1.72), (0.56, 0.94), (0.58, 0.72), (0.5, 0.72)],
+        LINEN,
+    )
+    .flat();
     t.bar(-0.6, 0.66, 0.6, 0.86, LINEN).flat();
     t.bar(-0.14, 0.62, 0.14, 0.9, GOLD).flat();
     // what is under a bearskin: a smaller one
@@ -972,14 +1106,32 @@ fn bearskin(t: &mut Tool, at: P, k: f64) {
             // (tufts stick out all round, and it is flatter below)
             let tuft = if i % 2 == 0 { 1.05 } else { 0.95 };
             let y = sin(a);
-            p(0.72 * tuft * cos(a), 0.78 + tuft * if y < 0.0 { 0.78 } else { 0.86 } * y)
+            p(
+                0.72 * tuft * cos(a),
+                0.78 + tuft * if y < 0.0 { 0.78 } else { 0.86 } * y,
+            )
         })
         .collect();
     t.slab(&edge, FUR);
-    t.slab(&[p(-0.36, 0.72), p(-0.44, 1.12), p(-0.26, 1.42), p(-0.1, 1.5), p(-0.2, 1.1), p(-0.2, 0.7)], SHEEN)
-        .flat();
-    t.taper(&[p(-0.6, 0.42), p(-0.3, 0.2), p(0.12, 0.14), p(0.45, 0.24), p(0.63, 0.46)], 0.075 * k, 0.075 * k, GOLD)
-        .flat();
+    t.slab(
+        &[
+            p(-0.36, 0.72),
+            p(-0.44, 1.12),
+            p(-0.26, 1.42),
+            p(-0.1, 1.5),
+            p(-0.2, 1.1),
+            p(-0.2, 0.7),
+        ],
+        SHEEN,
+    )
+    .flat();
+    t.taper(
+        &[p(-0.6, 0.42), p(-0.3, 0.2), p(0.12, 0.14), p(0.45, 0.24), p(0.63, 0.46)],
+        0.075 * k,
+        0.075 * k,
+        GOLD,
+    )
+    .flat();
     // the plume at its side
     t.taper(&[p(0.6, 0.5), p(0.76, 0.86), p(0.74, 1.16)], 0.07 * k, 0.15 * k, RED_HI);
 }
@@ -989,7 +1141,7 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
     let l = Lane::of(s);
     let d = s.dir();
     let b = s.blows.first();
-    let burst = s.blows.iter().any(|b| b.popped);
+    let burst = bursts(s);
     // batted down the carpet, batted back, home; there it takes a breath, and is hit by the big glove
     let bats = eo(s.on(BATS[0], BATS[1]));
     let back = eo(s.on(BATS[1], PHEW));
@@ -1002,7 +1154,14 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
     if rolled > 1.6 && away < 1.0 {
         strip(fx, &l, (1.4 + (rolled - 1.6) * away, rolled), 1.05, 0.0, 0.0, 0.0);
         if s.b < -3.2 {
-            roll(fx, up(l.at(rolled, 0.0), LOW), l.way, lerp(0.85, 0.2, s.on(-4.2, -3.2)), 1.05, 1.6 * rolled);
+            roll(
+                fx,
+                up(l.at(rolled, 0.0), LOW),
+                l.way,
+                lerp(0.85, 0.2, s.on(-4.2, -3.2)),
+                1.05,
+                1.6 * rolled,
+            );
         }
     }
     for near in [false, true] {
@@ -1029,13 +1188,34 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
         },
     );
     let Some(b) = b else { return };
+    // (a ball that is gone is not struck again)
+    let lives = |when: f64| {
+        !s.blows
+            .iter()
+            .any(|o| o.ball == b.ball && o.popped && o.slot as f64 / 2.0 < when)
+    };
     let touch = |x: f64| up(l.by(x, 0.0), HIGH - 1.0);
-    fx.star(touch(1.0), 0.95, colour(s, b, Some(WHITE)), s.since(BATS[0]), s.seed);
-    fx.star(touch(TURNS - 1.0), 0.95, colour(s, b, Some(WHITE)), s.since(BATS[1]), s.seed + 1);
-    fx.star(touch(-1.15), 1.7, colour(s, b, Some(GOLD)), hit, s.seed + 2);
-    fx.flash(touch(-1.0), GOLD_HI, 0.5, 4.0, hit);
-    for (when, x, way) in [(BATS[0], 0.0, l.way + PI), (BATS[1], TURNS, l.way), (TAAA, 0.0, l.way)] {
-        fx.chips(up(l.by(x, 0.0), MID + 0.3), Some(way), s.since(when), 0.7, 7, 8.0, b.glass, s.seed + when.to_bits() % 97);
+    let blows = [
+        (BATS[0], 0.0, l.way + PI, 1.45, 0.85, WHITE),
+        (BATS[1], TURNS, l.way, TURNS - 1.45, 0.85, WHITE),
+        (TAAA, 0.0, l.way, -1.3, 1.6, GOLD),
+    ];
+    for (i, (when, x, way, star, r, col)) in blows.into_iter().enumerate().filter(|(_, b)| lives(b.0)) {
+        let seed = s.seed + i as u64;
+        fx.star(touch(star), r, colour(s, b, Some(col)), s.since(when), seed);
+        fx.chips(
+            up(l.by(x, 0.0), MID + 0.3),
+            Some(way),
+            s.since(when),
+            0.7,
+            7,
+            8.0,
+            b.glass,
+            seed,
+        );
+    }
+    if lives(TAAA) {
+        fx.flash(touch(-1.0), GOLD_HI, 0.5, 4.0, hit);
     }
     fx.dust(l.by(1.9, 0.0), 2.0, seg(s.since(TAAA + 0.35), 0.0, 0.5), s.seed + 5);
     if b.popped || (burst && s.b >= TAAA) {
@@ -1050,7 +1230,9 @@ fn guard_of_honor(fx: &mut Fx, s: &Strike) {
         b.ball,
         Pose {
             off: (p.0 - l.c.0, p.1 - l.c.1),
-            lift: 0.5 * bump(s.on(BATS[0], BATS[1])) + 0.6 * bump(s.on(BATS[1], 1.1)) + 1.3 * bump(s.on(TAAA, TAAA + 0.4)),
+            lift: 0.5 * bump(s.on(BATS[0], BATS[1]))
+                + 0.6 * bump(s.on(BATS[1], 1.1))
+                + 1.3 * bump(s.on(TAAA, TAAA + 0.4)),
             size: 1.0 + 0.1 * phew,
             roll: d * (360.0 * (back - bats) + 360.0 * out + 9.0 * dizzy * sin(5.0 * s.t)),
             squash: -hurt(BATS[0], 0.36) - hurt(BATS[1], 0.36) - hurt(TAAA, 0.5) - 0.14 * fade(s.since(HATTED), 0.25),
@@ -1069,9 +1251,9 @@ fn the_glove(fx: &mut Fx, s: &Strike, l: &Lane) {
     }
     let r = 1.35;
     let waits = 0.1 * sin(34.0 * s.t) * s.on(1.3, 1.6) * (1.0 - s.on(TAAA - 0.3, TAAA - 0.24));
-    let pulls = 0.7 * eio(s.on(1.3, TAAA - 0.24));
+    let pulls = 0.9 * eio(s.on(1.35, TAAA - 0.24));
     let punch = ei(s.on(TAAA - 0.24, TAAA));
-    let x = lerp(-5.6 - pulls + waits, 0.35 - 1.0 - 1.02 * r, punch) + 0.5 * eo(s.on(TAAA, TAAA + 0.12));
+    let x = lerp(-4.5 - pulls + waits, 0.35 - 1.0 - 1.02 * r, punch) + 0.5 * eo(s.on(TAAA, TAAA + 0.12));
     let x = x - (l.long - 3.0) * (1.0 - there);
     let at = l.by(x, 0.0);
     glove(fx, up(at, MID + 0.4), l.way, r, (l.long + x).max(1.0));
@@ -1142,7 +1324,11 @@ fn one_guard(fx: &mut Fx, s: &Strike, l: &Lane, (own, boots, stamps): (usize, P,
         }
     } else if flies < 1.0 {
         let high = if near { 1.0 } else { 1.7 } + 0.5 * rnd(s.seed, 60 + own as u64);
-        Hat::Flies(0.4 * d * bump(flies), high * bump(flies), 0.9 * rnd2(s.seed, 70 + own as u64) * bump(flies))
+        Hat::Flies(
+            0.4 * d * bump(flies),
+            high * bump(flies),
+            0.9 * rnd2(s.seed, 70 + own as u64) * bump(flies),
+        )
     } else {
         Hat::On
     };
@@ -1150,7 +1336,10 @@ fn one_guard(fx: &mut Fx, s: &Strike, l: &Lane, (own, boots, stamps): (usize, P,
     fx.dust(boots, 1.3, seg(lands, 0.0, 0.4), s.seed + own as u64);
     let away = (boots.0, boots.1 + if near { 4.5 } else { -4.5 } * goes);
     // they look after the ball, and the wind blows them over
-    let looks = 0.1 * ((l.long + x - dist(l.me, boots)) / 2.0).clamp(-1.0, 1.0) * s.on(0.0, 0.2) * (1.0 - s.on(TAAA, TAAA + 0.1));
+    let looks = 0.1
+        * ((l.long + x - dist(l.me, boots)) / 2.0).clamp(-1.0, 1.0)
+        * s.on(0.0, 0.2)
+        * (1.0 - s.on(TAAA, TAAA + 0.1));
     guard(
         fx,
         away,
@@ -1212,8 +1401,20 @@ impl Crown {
     fn point(&self, t: &mut Tool, a: f64, half: f64, col: Col) {
         let foot = 0.98 * self.tall;
         let tip = self.rim(a, 1.85 * self.tall);
-        t.slab(&[self.rim(a - half, foot), tip, self.rim(a + half, foot), self.rim(a, 0.8 * foot)], col);
-        t.dot(tip, 0.17 * self.tall.min(1.6) + 0.05 * self.w.min(2.0), if col == GOLD { LINEN } else { LILAC });
+        t.slab(
+            &[
+                self.rim(a - half, foot),
+                tip,
+                self.rim(a + half, foot),
+                self.rim(a, 0.8 * foot),
+            ],
+            col,
+        );
+        t.dot(
+            tip,
+            0.17 * self.tall.min(1.6) + 0.05 * self.w.min(2.0),
+            if col == GOLD { LINEN } else { LILAC },
+        );
     }
 
     /// Its far half: one looks at the inside, lined with crimson.
@@ -1236,7 +1437,8 @@ impl Crown {
             self.point(&mut t, a, PI / 8.4, GOLD);
         }
         t.slab(&self.wall(0.0, PI, 0.0, self.tall), GOLD).metal();
-        t.slab(&self.wall(0.0, PI, 0.86 * self.tall, 0.98 * self.tall), GOLD_HI).flat();
+        t.slab(&self.wall(0.0, PI, 0.86 * self.tall, 0.98 * self.tall), GOLD_HI)
+            .flat();
         // (a jewel under every point, ruby and sapphire)
         for i in 0..4 {
             let a = PI * (f64::from(i) + 0.5) / 4.0;
@@ -1251,7 +1453,8 @@ impl Crown {
         for i in 0..11 {
             let a = PI * (f64::from(i) + 0.5) / 11.0;
             let c = self.rim(a, 0.09 * self.tall);
-            t.oval(c, 0.05 * self.tall * (0.4 + 0.6 * sin(a)), 0.1 * self.tall, FUR).flat();
+            t.oval(c, 0.05 * self.tall * (0.4 + 0.6 * sin(a)), 0.1 * self.tall, FUR)
+                .flat();
         }
         fx.tool(t);
     }
@@ -1299,7 +1502,7 @@ fn long_trumpet(fx: &mut Fx, s: &Strike, k: f64, blow: f64) {
     let a = 0.34 + 0.05 * blow;
     let mouth = (s.me.0 + 0.8 * d, s.me.1 + 0.1);
     let way = if d > 0.0 { -a } else { PI + a };
-    let mut t = Tool::new(Place::along(up(mouth, MID + 0.9), way).scaled(k * (1.0 + 0.05 * blow), k * d));
+    let mut t = Tool::new(Place::along(up(mouth, MID + 0.9), way).scaled(k * (1.0 + 0.05 * blow), k));
     // its cloth hangs down and flaps with every blast
     let flap = |x: f64| 0.12 * sin(9.0 * s.t + 3.0 * x) * (0.4 + blow);
     let cloth = |x0: f64, x1: f64, y0: f64, y1: f64| -> Vec<P> {
@@ -1319,7 +1522,7 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
     let l = Lane::of(s);
     let struck = s.blows.first();
     // (whom it misses or bursts, it still gets its crown made to measure)
-    let nobody = struck.is_none() || s.blows.iter().any(|b| b.popped);
+    let nobody = struck.is_none() || bursts(s);
     let d = s.dir();
     // a fanfare; it takes the trumpet down, and looks up
     let blows = [-4.0, -3.5, -3.0].map(|b| fade(s.since(b), if b > -3.1 { 0.5 } else { 0.22 }));
@@ -1328,7 +1531,15 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
     for (i, b) in [-4.0, -3.5, -3.0].into_iter().enumerate() {
         let a = if d > 0.0 { -0.34 } else { PI + 0.34 };
         let bell = off((s.me.0 + 0.8 * d, s.me.1 + 0.1), a, 4.4, 0.0);
-        fx.blast(up(bell, MID + 1.0), a, if i == 2 { 3.4 } else { 2.3 }, 0.5, GOLD, seg(s.since(b), 0.0, 0.35), 5);
+        fx.blast(
+            up(bell, MID + 1.0),
+            a,
+            if i == 2 { 3.4 } else { 2.3 },
+            0.5,
+            GOLD,
+            seg(s.since(b), 0.0, 0.35),
+            5,
+        );
     }
     let bow = eio(s.on(-0.3, 0.1)) * (1.0 - eio(s.on(0.45, 0.8))) + eio(s.on(3.25, 3.55)) * (1.0 - eio(s.on(4.1, 4.4)));
     let strokes = HAMMERS.map(|b| fade(s.since(b), 0.25));
@@ -1338,8 +1549,8 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
         &l,
         &Herald {
             bow,
-            push: 0.0,
-            press: 0.5 * blow + 0.8 * strokes[0].max(strokes[1]).max(strokes[2]),
+            push: 0.24 * sin(TAU * 3.0 * s.on(-2.5, -2.0)),
+            press: 0.5 * blow + 0.5 * bump(s.on(-2.6, -1.9)) + 0.8 * strokes[0].max(strokes[1]).max(strokes[2]),
         },
     );
     // it gets dark, for something is over them; its shadow looks here, looks there, and there it is
@@ -1350,14 +1561,12 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
     let falls = ei(s.on(-DROPS_IN, 0.0));
     let w = WIDTHS[0];
     if s.b > LOOKS && s.age < 0.0 {
-        // (a stop at every place where it is not)
-        let steps = [(-6.5, 3.6), (-3.6, -3.4), (3.4, 2.6), (0.0, 0.0)];
-        let u = seg(s.b, LOOKS, FINDS) * 3.0;
-        let i = (u as usize).min(2);
-        let p = along(steps[i], steps[i + 1], eio(seg(u - i as f64, 0.0, 0.72)));
-        let c = l.by(p.0, p.1);
-        let k = lerp(0.72, 1.0, falls) * pop(s.on(LOOKS, LOOKS + 0.3));
-        shadow(fx, c, w * k, lerp(0.42, 0.6, falls) * s.on(LOOKS, LOOKS + 0.3));
+        // (over the herald itself first; it shakes its head; past the enemy, and back)
+        let to = |x: f64, a: f64, b: f64| x * eio(s.on(a, b));
+        let x = to(l.long + 2.4, -2.05, -1.45) - to(2.4, -1.25, FINDS);
+        let c = l.at(x, 0.0);
+        let k = lerp(0.7, 1.0, falls) * pop(s.on(LOOKS, LOOKS + 0.25));
+        shadow(fx, c, w * k, lerp(0.66, 0.85, falls));
     }
     // CLANG; and at every stroke it is a size smaller, till it sits
     let i = HAMMERS.iter().filter(|&&h| s.b >= h).count();
@@ -1368,9 +1577,10 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
     let w = lerp(from, WIDTHS[i], if i == 0 { 1.0 } else { squeeze });
     let tall = lerp(1.5, 1.05, seg(WIDTHS[0] - w, 0.0, 3.0));
     let shake = 0.05 * ring(since, 3.0, 0.5);
-    let tilt = d * (0.1 * ring(since, 2.5, 0.7) * if i == 2 { -1.0 } else { 1.0 }
-        + 0.09 * f64::from(u8::from(i == 1)) * squeeze
-        - 0.06 * f64::from(u8::from(i == 2)) * squeeze);
+    let tilt = d
+        * (0.1 * ring(since, 2.5, 0.7) * if i == 2 { -1.0 } else { 1.0 }
+            + 0.09 * f64::from(u8::from(i == 1)) * squeeze
+            - 0.06 * f64::from(u8::from(i == 2)) * squeeze);
     let c = Crown {
         at: (l.c.0, l.c.1 + 0.55 - 14.0 * (1.0 - falls)),
         h: LOW + 0.2 + 5.0 * (1.0 - falls),
@@ -1386,11 +1596,29 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
     }
     if s.age >= 0.0 {
         fx.shock(l.c, 7.5, seg(s.age, 0.0, 0.5), GOLD_HI);
-        fx.ripple(l.c, lerp(2.0, 9.0, seg(s.age, 0.0, 0.5)), 1.6, 2.0, 0.22 * fade(s.age, 0.5));
+        fx.ripple(
+            l.c,
+            lerp(2.0, 9.0, seg(s.age, 0.0, 0.5)),
+            1.6,
+            2.0,
+            0.22 * fade(s.age, 0.5),
+        );
         for j in 0..10u64 {
             let a = TAU * (j as f64 + rnd(s.seed, j)) / 10.0;
             let u = seg(s.age, 0.0, 0.7);
-            fx.puff(up((l.c.0 + (4.6 + 1.4 * eo(u)) * cos(a), l.c.1 + 0.6 + (2.5 + 0.9 * eo(u)) * sin(a)), 0.5), 0.9, DUSTY, u, s.seed + j);
+            fx.puff(
+                up(
+                    (
+                        l.c.0 + (4.6 + 1.4 * eo(u)) * cos(a),
+                        l.c.1 + 0.6 + (2.5 + 0.9 * eo(u)) * sin(a),
+                    ),
+                    0.5,
+                ),
+                0.9,
+                DUSTY,
+                u,
+                s.seed + j,
+            );
         }
     }
     hammers(fx, s, &l);
@@ -1399,21 +1627,32 @@ fn crown_fits(fx: &mut Fx, s: &Strike) {
         fx.flash(up((l.c.0, l.c.1 - 1.0), HIGH), GOLD_HI, 0.6, 5.0, since);
         fx.star(up((l.c.0, l.c.1 - 0.6), MID - 0.1), 3.6, GOLD, since, s.seed + 3);
         for (n, col) in [GOLD, RED_HI, LINEN, SAPPHIRE].into_iter().enumerate() {
-            fx.scraps(up((l.c.0, l.c.1 - 1.4), HIGH), since, 1.1, 7, 9.0, col, s.seed + n as u64);
+            fx.scraps(
+                up((l.c.0, l.c.1 - 1.4), HIGH),
+                since,
+                1.1,
+                7,
+                9.0,
+                col,
+                s.seed + n as u64,
+            );
         }
         glint(fx, (l.c.0 + 0.7, l.c.1 - 1.9), 1.9 * (1.0 - 0.2 * u), since - 0.18);
         if nobody && since > 0.1 {
             walks_off(fx, s, &l, since);
         }
     }
-    let Some(b) = struck.filter(|b| !(b.popped && b.landed())) else { return };
+    let Some(b) = struck.filter(|b| !(b.popped && b.landed())) else {
+        return;
+    };
     // it looks after the shadow; the shock throws it up; it peeps over the rim, and goes under with every stroke
     let afraid = s.on(LOOKS + 0.4, FINDS) * (1.0 - s.on(-0.05, 0.0));
     let hop = bump(seg(s.age, 0.0, 0.42)) * f64::from(u8::from(s.age >= 0.0));
     let mut pose = pancake(0.0);
     pose.off = (0.05 * afraid * sin(55.0 * s.t), 0.0);
     pose.lift = 1.5 * hop;
-    pose.squash = -0.1 * afraid - 0.3 * strokes[0].max(strokes[1]) - 0.45 * strokes[2] + 0.2 * ring(s.since(0.95), 3.0, 0.3) * f64::from(u8::from(i == 0));
+    pose.squash = -0.1 * afraid - 0.3 * strokes[0].max(strokes[1]) - 0.45 * strokes[2]
+        + 0.2 * ring(s.since(0.95), 3.0, 0.3) * f64::from(u8::from(i == 0));
     pose.size = 1.0 + 0.1 * strokes[2];
     fx.pose(b.ball, pose);
 }
@@ -1466,8 +1705,16 @@ fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
         }
         let last = s.b > HAMMERS[1] + 0.3;
         // the last stroke comes from both sides at once
-        let hit = if last { (side * d * 2.35, -1.5) } else { (side * d * (w + 1.0), -0.9) };
-        let away = if last { (side * d * 4.6, -4.4) } else { (side * d * (w + 2.6), -4.9) };
+        let hit = if last {
+            (side * d * 2.35, -1.5)
+        } else {
+            (side * d * (w + 0.95), -1.5)
+        };
+        let away = if last {
+            (side * d * 4.6, -4.4)
+        } else {
+            (side * d * (w + 2.7), -5.4)
+        };
         let quiver = 0.08 * sin(40.0 * s.t) * s.on(2.2, 2.75) * (1.0 - s.on(2.8, 2.85));
         let p = along(away, hit, down);
         let at = (l.c.0 + p.0 + quiver, l.c.1 + p.1 - 9.0 * (1.0 - hangs));
@@ -1482,8 +1729,23 @@ fn hammers(fx: &mut Fx, s: &Strike, l: &Lane) {
     for (j, b) in HAMMERS.into_iter().enumerate().take(2) {
         let side = if j == 0 { -d } else { d };
         let w = WIDTHS[j + 1];
-        fx.star(up((l.c.0 + side * (w + 0.1), l.c.1 - 0.2), HIGH + 0.4), 1.0, WHITE, s.since(b), s.seed + j as u64);
-        fx.chips(up((l.c.0 + side * w, l.c.1), HIGH), None, s.since(b), 0.6, 6, 8.0, GOLD, s.seed + 9 + j as u64);
+        fx.star(
+            up((l.c.0 + side * (w + 0.1), l.c.1 - 0.2), HIGH + 0.4),
+            1.0,
+            WHITE,
+            s.since(b),
+            s.seed + j as u64,
+        );
+        fx.chips(
+            up((l.c.0 + side * w, l.c.1), HIGH),
+            None,
+            s.since(b),
+            0.6,
+            6,
+            8.0,
+            GOLD,
+            s.seed + 9 + j as u64,
+        );
     }
 }
 
@@ -1504,7 +1766,9 @@ fn walks_off(fx: &mut Fx, s: &Strike, l: &Lane, since: f64) {
 
 /// What the crown's rim leaves in the page.
 fn dent(fx: &mut Fx, s: &Strike) {
-    let Some(b) = s.blows.iter().find(|b| b.landed()) else { return };
+    let Some(b) = s.blows.iter().find(|b| b.landed()) else {
+        return;
+    };
     let c = (b.at.0, b.at.1 + 0.55);
     let (w, n) = (WIDTHS[0], 28);
     let rim = |r: f64| -> Vec<P> {
@@ -1531,7 +1795,13 @@ fn glint(fx: &mut Fx, at: P, r: f64, age: f64) {
     for (c, k, turn) in [((0.0, 0.0), 1.0, 0.0), ((0.6 * r, 0.55 * r), 0.45, 0.2)] {
         let long = r * k * bump(0.1 + 0.9 * u);
         let pts: Vec<P> = (0..8)
-            .map(|i| polar(c, turn + TAU * f64::from(i) / 8.0, if i % 2 == 0 { long } else { 0.17 * long }))
+            .map(|i| {
+                polar(
+                    c,
+                    turn + TAU * f64::from(i) / 8.0,
+                    if i % 2 == 0 { long } else { 0.17 * long },
+                )
+            })
             .collect();
         t.slab(&pts, WHITE).flat();
     }
@@ -1545,7 +1815,8 @@ fn medal(fx: &mut Fx, at: P3, swing: f64, k: f64) {
     }
     let mut t = Tool::new(Place::facing(at, swing).scaled(k, k));
     t.slab(&[(-0.34, 0.16), (0.34, 0.16), (0.2, -0.42), (-0.2, -0.42)], RED);
-    t.slab(&[(-0.1, 0.16), (0.1, 0.16), (0.08, -0.42), (-0.08, -0.42)], LINEN).flat();
+    t.slab(&[(-0.1, 0.16), (0.1, 0.16), (0.08, -0.42), (-0.08, -0.42)], LINEN)
+        .flat();
     t.dot((0.0, -0.72), 0.42, GOLD);
     t.dot((0.0, -0.72), 0.27, GOLD_LO).flat();
     t.dot((-0.04, -0.68), 0.19, GOLD_HI).flat();
@@ -1564,8 +1835,19 @@ fn helmet(fx: &mut Fx, at: P3, turn: f64, r: f64, shut: f64) {
             .collect()
     };
     // its plume first: red, from the top of it back and down
-    t.taper(&[(0.1, 1.1), (0.02, 1.62), (-0.4, 1.86), (-0.86, 1.72), (-1.14, 1.34)], 0.2, 0.34, RED_HI);
-    t.taper(&[(0.1, 1.2), (-0.06, 1.56), (-0.42, 1.72), (-0.8, 1.58)], 0.06, 0.05, RED_LO).flat();
+    t.taper(
+        &[(0.1, 1.1), (0.02, 1.62), (-0.4, 1.86), (-0.86, 1.72), (-1.14, 1.34)],
+        0.2,
+        0.34,
+        RED_HI,
+    );
+    t.taper(
+        &[(0.1, 1.2), (-0.06, 1.56), (-0.42, 1.72), (-0.8, 1.58)],
+        0.06,
+        0.05,
+        RED_LO,
+    )
+    .flat();
     t.slab(&dome(1.16, 0.0, PI), STEEL);
     t.slab(&dome(1.02, 0.62 * PI, 0.92 * PI), STEEL_HI).flat();
     t.slab(&dome(1.1, 0.02 * PI, 0.2 * PI), STEEL_LO).flat();
@@ -1574,15 +1856,53 @@ fn helmet(fx: &mut Fx, at: P3, turn: f64, r: f64, shut: f64) {
     let y = lerp(0.52, -0.26, shut);
     let h = lerp(0.3, 0.46, shut);
     let w = lerp(1.06, 1.2, shut);
-    t.slab(&[(-w, y + h), (w, y + h), (w + 0.04, y), (0.74 * w, y - h), (0.0, y - 1.3 * h), (-0.74 * w, y - h), (-w - 0.04, y)], STEEL);
-    t.slab(&[(-0.94 * w, y + 0.86 * h), (0.94 * w, y + 0.86 * h), (0.94 * w, y + 0.5 * h), (-0.94 * w, y + 0.5 * h)], STEEL_HI)
-        .flat();
+    t.slab(
+        &[
+            (-w, y + h),
+            (w, y + h),
+            (w + 0.04, y),
+            (0.74 * w, y - h),
+            (0.0, y - 1.3 * h),
+            (-0.74 * w, y - h),
+            (-w - 0.04, y),
+        ],
+        STEEL,
+    );
+    t.slab(
+        &[
+            (-0.94 * w, y + 0.86 * h),
+            (0.94 * w, y + 0.86 * h),
+            (0.94 * w, y + 0.5 * h),
+            (-0.94 * w, y + 0.5 * h),
+        ],
+        STEEL_HI,
+    )
+    .flat();
     // its ridge, and to both sides of it a slit, as an eye is that sleeps
-    t.slab(&[(-0.09, y + h), (0.09, y + h), (0.05, y - 1.24 * h), (-0.05, y - 1.24 * h)], STEEL_LO).flat();
+    t.slab(
+        &[
+            (-0.09, y + h),
+            (0.09, y + h),
+            (0.05, y - 1.24 * h),
+            (-0.05, y - 1.24 * h),
+        ],
+        STEEL_LO,
+    )
+    .flat();
     if shut > 0.3 {
         for x in [-0.55, 0.55] {
-            t.taper(&[(x - 0.32, y + 0.1), (x - 0.14, y - 0.07), (x + 0.14, y - 0.07), (x + 0.32, y + 0.1)], 0.075, 0.075, FUR)
-                .flat();
+            t.taper(
+                &[
+                    (x - 0.32, y + 0.1),
+                    (x - 0.14, y - 0.07),
+                    (x + 0.14, y - 0.07),
+                    (x + 0.32, y + 0.1),
+                ],
+                0.075,
+                0.075,
+                FUR,
+            )
+            .flat();
         }
     }
     for x in [-1.13, 1.13] {
@@ -1598,7 +1918,9 @@ fn honours(fx: &mut Fx, k: &Kept) {
     let r = k.size * (1.0 + 0.09 * k.lift);
     let c = k.at;
     let gone = k.gone.unwrap_or(-1.0);
-    let medals = k.had.iter().filter(|(level, age)| level.is_none() && beats(*age) >= PINS);
+    // (what would come to it when it was gone already does not come)
+    let had = |on: f64| on >= gone.max(0.0);
+    let medals = (k.had.iter()).filter(|(level, age)| level.is_none() && had(age - PINS * k.beat));
     const PLACES: [f64; 5] = [0.0, 0.62, -0.62, 1.2, -1.2];
     for (i, (_, age)) in medals.enumerate().take(PLACES.len()) {
         let a = PI / 2.0 - PLACES[i] + k.roll;
@@ -1622,7 +1944,7 @@ fn honours(fx: &mut Fx, k: &Kept) {
             Level::Low => HAMMERS[2] + 0.06,
         };
         let on = age - from * k.beat;
-        if on >= 0.0 && !hats.iter().any(|h| h.0 == level) {
+        if had(on) && !hats.iter().any(|h| h.0 == level) {
             hats.push((level, on));
         }
     }
@@ -1640,7 +1962,13 @@ fn honours(fx: &mut Fx, k: &Kept) {
             (at, turn, MID + 0.2 + 0.05 * i as f64)
         } else {
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let (p, turn) = thrown(at, (c.0 + 1.7 * side, c.1 + 0.6 + 0.5 * i as f64), 3.0, gone, 9 + i as u64);
+            let (p, turn) = thrown(
+                at,
+                (c.0 + 1.7 * side, c.1 + 0.6 + 0.5 * i as f64),
+                3.0,
+                gone,
+                9 + i as u64,
+            );
             (p, turn, LOW)
         };
         match level {
@@ -1652,7 +1980,10 @@ fn honours(fx: &mut Fx, k: &Kept) {
                 high += 0.72;
             }
             Level::Lv3 => {
-                let mut t = Tool::new(Place::facing(up(at, h), turn).scaled(1.12 * r * (1.0 - 0.2 * lands), 1.12 * r * (1.0 + 0.2 * lands)));
+                let mut t = Tool::new(
+                    Place::facing(up(at, h), turn)
+                        .scaled(1.12 * r * (1.0 - 0.2 * lands), 1.12 * r * (1.0 + 0.2 * lands)),
+                );
                 bearskin(&mut t, (0.0, -0.24), 1.0);
                 fx.tool(t);
                 high += 1.36;

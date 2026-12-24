@@ -275,12 +275,14 @@ fn keepsakes(fx: &mut Fx, d: &Draw, now: f64, u: f64, struck: bool) {
     let m = d.m();
     let shows = d.pic.art.shows;
     let on = m.turns.iter().rev().find(|turn| turn.t_aim <= d.p);
-    let moved = |ball: usize| on.is_some_and(|turn| turn.ball == Some(ball) || turn.hits.iter().any(|h| h.ball == ball));
+    let moved =
+        |ball: usize| on.is_some_and(|turn| turn.ball == Some(ball) || turn.hits.iter().any(|h| h.ball == ball));
     for ball in (0..m.balls.len()).filter(|&ball| moved(ball) == struck) {
         let mut had = Vec::new();
         let mut draws = None;
         for (k, turn) in m.turns.iter().enumerate().take_while(|(_, turn)| turn.t_one <= d.p) {
-            let Some((level, keeps)) = show_of(shows, m, k).and_then(|(show, level)| Some((level, show.act(level).keeps?)))
+            let Some((level, keeps)) =
+                show_of(shows, m, k).and_then(|(show, level)| Some((level, show.act(level).keeps?)))
             else {
                 continue;
             };

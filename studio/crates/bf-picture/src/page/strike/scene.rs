@@ -433,8 +433,18 @@ pub(super) fn kept(
     let m = d.m();
     let b = &m.balls[ball];
     let s = crate::page::pose::stance(d, now, struck, ball);
-    let gone = d.pic.scene.lives.popped(ball, d.p).map(|t| d.p - t).filter(|&s| s >= 0.0);
-    let s = if gone.is_some() { crate::page::pose::Stance::REST } else { s };
+    let gone = d
+        .pic
+        .scene
+        .lives
+        .popped(ball, d.p)
+        .map(|t| d.p - t)
+        .filter(|&s| s >= 0.0);
+    let s = if gone.is_some() {
+        crate::page::pose::Stance::REST
+    } else {
+        s
+    };
     Some(Kept {
         ball,
         at: (b.x / u + s.off.0, b.y / u + s.off.1),
