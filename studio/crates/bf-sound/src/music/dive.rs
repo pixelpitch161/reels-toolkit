@@ -37,7 +37,7 @@ pub enum Force {
     /// Nothing: its fighter only walked, or was knocked out on the way.
     #[default]
     Nothing,
-    /// An ability that hurts nobody (a shield, a helping hand).
+    /// An ability that hurts nobody, or a move that something spoilt.
     Soft,
     /// An ability that hits: a plain kick and snare.
     Plain,
@@ -106,7 +106,8 @@ pub struct DiveScore {
     pub lineup: Vec<(u8, u8)>,
     /// The turns that have a bar, in order.
     pub turns: Vec<DiveTurn>,
-    /// Things that go off later than they were set up (a bomb, a kettle drum): when, and whose instrument.
+    /// When something that a fighter has left on the stage hits somebody by itself (a bomb, a cobra), and whose
+    /// instrument.
     pub booms: Vec<(f64, u8)>,
     /// Everybody who goes out, in order.
     pub falls: Vec<Fall>,

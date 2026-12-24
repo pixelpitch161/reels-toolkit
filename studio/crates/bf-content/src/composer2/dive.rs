@@ -265,8 +265,8 @@ fn write_fight(
     Ok(out)
 }
 
-/// Every instrument's part of the fight, in time order, from the turns' notes `fight`: a drum's on its pieces, the
-/// things that go off later in it as a low note of the chord, and one note at a time.
+/// Every instrument's part of the fight, in time order, from the turns' notes `fight`: a drum's on its pieces, what
+/// hits by itself as a low note of the chord, and one note at a time.
 fn parts_of(
     fight: Vec<Vec<Placed>>,
     score: &DiveScore,
@@ -338,8 +338,8 @@ fn parts_of(
 }
 
 /// Leaves one note at a time in `part`, `gap` sixteenths from one to the next at least: where two fighters of one
-/// instrument, or a turn and something that goes off, want the same moment, the one that matters more stays ([`Role`]),
-/// struck as a hit if either was.
+/// instrument, or a turn and something that hits by itself, want the same moment, the one that matters more stays
+/// ([`Role`]), struck as a hit if either was.
 fn one_at_a_time(part: &mut Vec<Placed>, gap: i64) {
     part.sort_by_key(|n| (n.slot, n.role));
     let mut out: Vec<Placed> = Vec::with_capacity(part.len());

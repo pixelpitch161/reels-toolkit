@@ -40,7 +40,7 @@ pub enum Role {
     Between,
     /// The end of a turn that hits nobody.
     Answer,
-    /// Something the fighter set up goes off.
+    /// Something the fighter has left on the stage hits somebody by itself.
     Boom,
     /// A step after the big beat.
     RunOn,

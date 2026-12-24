@@ -2,13 +2,13 @@
 //! its fight file to the mastered soundtrack, as [`crate::build_bar_soundtrack`] makes Bar Fight's, widened to a line-up
 //! of up to eight instruments.
 //!
-//! The music reads a match as [`DiveSound`]: its score ([`DiveScore`]: every turn's steps and hits, who goes out, what
-//! goes off later, the last knock-out and the victory, all read from the match's log, the steps as the picture's
-//! director has them), a show whose two fighters are the
-//! music's pair (the first two different instruments in line-up order, [`dive_voices`]) and whose times are the match's
-//! clock, and a recording of boxing's shape that holds only the K.O. (nobody's notes take on a hurt tone in a Stage
-//! Dive). The pair are the music context's two fighters; every other instrument's voice joins the theme's voices, so its
-//! notes share the build's one cache and gains, and plays on a bus of its own ([`OtherVoice`]).
+//! The music reads a match as [`DiveSound`]: its score ([`DiveScore`]: every turn's steps and hits, what hits by itself
+//! later, who goes out, the last knock-out and the victory, all read from the match's log, the steps as the picture's
+//! director has them), a show whose two fighters are the music's pair (the first two different instruments in line-up
+//! order, [`dive_voices`]) and whose times are the match's clock, and a recording of boxing's shape that holds only the
+//! K.O. (nobody's notes take on a hurt tone in a Stage Dive). The pair are the music context's two fighters; every
+//! other instrument's voice joins the theme's voices, so its notes share the build's one cache and gains, and plays on
+//! a bus of its own ([`OtherVoice`]).
 //!
 //! The band is the theme's Composed arrangement whatever the file's arrangement says; Composer 2 writes every
 //! instrument ([`composer2::dive::write_dive_turns`]); the score is music only ([`score_dive`]: no crowd, no stage
@@ -155,8 +155,8 @@ fn once(ts: &mut Vec<f64>, t: f64) {
     }
 }
 
-/// Reads turn `t` of `m` from the log: its fighter's steps, and as its hits what it hurts by hitting (a hit that strikes
-/// twice for its side counts, fire and the like do not) and what is stopped on a shield.
+/// Reads turn `t` of `m` from the log: its fighter's steps, and as its hits what its move does to somebody's health
+/// (what has stayed on the stage from an earlier one hits by itself, and is none of them).
 fn read(m: &Match, t: &Turn) -> Read {
     let mut r = Read::default();
     for e in m.log.iter().filter(|e| e.sn == t.sn) {
@@ -168,10 +168,9 @@ fn read(m: &Match, t: &Turn) -> Read {
             } if *who == t.who => once(&mut r.steps, at),
             What::Hurt {
                 by: Some(by),
-                from: Cause::Hit | Cause::Flam,
+                from: Cause::Hit,
                 ..
             } if *by == t.who => once(&mut r.hits, at),
-            What::Block { by, .. } if *by == t.who => once(&mut r.hits, at),
             What::Out { who, .. } if *who == t.who && r.out.is_none() => r.out = Some(at),
             _ => {}
         }
@@ -180,8 +179,8 @@ fn read(m: &Match, t: &Turn) -> Read {
 }
 
 /// The match `m` as its score reads it: every turn that has a bar, with its fighter's instrument (its place in
-/// `voices`), steps (when they are seen: somebody who is still being hit sets off a little later) and hits; the things that go off later; who goes out; and the winners still standing, the one who
-/// landed the last hit first.
+/// `voices`), steps (when they are seen: somebody who is still being hit sets off a little later) and hits; what hits
+/// by itself; who goes out; and the winners still standing, the one who landed the last hit first.
 fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize) -> DiveScore {
     let voice = |f: usize| -> u8 {
         let name = m.fighters.get(f).map_or("", |x| x.name.as_str());
@@ -234,8 +233,7 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
     let mut booms: Vec<(f64, u8)> = Vec::new();
     for e in &m.log {
         // (what stays on the stage sounds like its fighter whenever it hits somebody)
-        if let What::Boom { by, .. }
-        | What::Hurt {
+        if let What::Hurt {
             by: Some(by),
             from: Cause::Own,
             ..

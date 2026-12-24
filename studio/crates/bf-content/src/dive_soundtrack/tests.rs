@@ -60,16 +60,26 @@ fn named(sides: &[&[&str]]) -> Vec<Vec<String>> {
     sides.iter().map(one).collect()
 }
 
-/// The first match from seed 1 that ends by K.O., played straight from the engine.
-fn played(kind: Kind, sides: &[Vec<String>], bpm: f64) -> Match {
+/// Any match will do.
+fn any(_: &Match) -> bool {
+    true
+}
+
+/// Whether two go out at the same moment in the match.
+fn two_at_once(m: &Match) -> bool {
+    m.outs.windows(2).any(|o| (o[0].beat - o[1].beat).abs() < 1e-9)
+}
+
+/// The first match from seed 1 that ends by K.O. and is as `wanted`, played straight from the engine.
+fn played(kind: Kind, sides: &[Vec<String>], bpm: f64, wanted: fn(&Match) -> bool) -> Match {
     (1..400)
         .map(|seed| {
             let clock = Clock::of_tempo(bpm);
             let setup = Setup::new(kind, sides, Pick::Plain, start(kind), None, clock, seed);
             run(&setup.expect("a Stage Dive"))
         })
-        .find(|m| m.ko().is_some())
-        .expect("a K.O. within 400 seeds")
+        .find(|m| m.ko().is_some() && wanted(m))
+        .expect("one within 400 seeds")
 }
 
 /// A fight and the file its music is made under.
@@ -79,10 +89,10 @@ struct Fight {
     m: Match,
 }
 
-/// The fight `sides` at `bpm` under the sample `name`'s music and the theme `theme`.
-fn fight(name: &str, kind: Kind, sides: &[&[&str]], theme: &str, bpm: f64) -> Fight {
+/// The first fight of `sides` at `bpm` that is as `wanted`, under the sample `name`'s music and the theme `theme`.
+fn fight(name: &str, kind: Kind, sides: &[&[&str]], theme: &str, bpm: f64, wanted: fn(&Match) -> bool) -> Fight {
     let sides = named(sides);
-    let m = played(kind, &sides, bpm);
+    let m = played(kind, &sides, bpm, wanted);
     Fight {
         what: format!("{} at {bpm} bpm, seed {}", kind.word(), m.seed),
         ff: file(name, kind, &sides, theme, bpm),
@@ -91,7 +101,7 @@ fn fight(name: &str, kind: Kind, sides: &[&[&str]], theme: &str, bpm: f64) -> Fi
 }
 
 /// The engine's six kept matches (`bf-dive/tests/matches`) and four fights at 94, 118, 142 and 173 bpm, each in a theme
-/// of its own.
+/// of its own. In the last one two go out at the same moment.
 fn fights() -> Vec<Fight> {
     let kept = [
         (
@@ -148,10 +158,10 @@ fn fights() -> Vec<Fight> {
     let pairs: &[&[&str]] = &[&["BASSOON", "VIOLIN"], &["TIMPANI", "SOPRANO SAX"]];
     let all: &[&[&str]] = &[&["PIANO"], &["SNARE DRUM"], &["OCTOBASS"], &["CLARINET"], &["ELECTRIC"]];
     let threes: &[&[&str]] = &[&["TROMBONE", "BASS DRUM", "UKULELE"], &["VIOLA", "FLUTE", "TUBA"]];
-    out.push(fight("duel", Kind::Duel, duel, "dark_tango", 94.0));
-    out.push(fight("pairs", Kind::Teams, pairs, "orchestral_drill", 118.0));
-    out.push(fight("free_for_all", Kind::FreeForAll, all, "chiptune", 142.0));
-    out.push(fight("squads", Kind::Teams, threes, "liquid_dnb", 173.0));
+    out.push(fight("duel", Kind::Duel, duel, "dark_tango", 94.0, any));
+    out.push(fight("pairs", Kind::Teams, pairs, "orchestral_drill", 118.0, any));
+    out.push(fight("free_for_all", Kind::FreeForAll, all, "chiptune", 142.0, any));
+    out.push(fight("squads", Kind::Teams, threes, "liquid_dnb", 173.0, two_at_once));
     out
 }
 
@@ -347,8 +357,8 @@ fn sets_off(score: &DiveScore, t: &DiveTurn) -> f64 {
 }
 
 /// Only the fighter whose turn it is plays the tune: from the moment a fighter sets off to the next one's every other
-/// instrument is silent, but for a hit of its own that plays on (or a step after it, or something it set up that goes
-/// off).
+/// instrument is silent, but for a hit of its own that plays on (or a step after it, or a hit of something that it has
+/// left on the stage).
 #[test]
 fn only_the_fighter_whose_turn_it_is_plays() {
     for Fight { what, ff, m } in fights() {
@@ -422,7 +432,7 @@ fn no_machine_gun_no_shrieking_no_bar_twice() {
         let mut heard: Vec<(u8, Vec<(i64, i64)>)> = Vec::new();
         for turn in &score.turns {
             let (from, big) = (score.start(turn) - 0.03, score.big_beat(turn));
-            // (what goes off by itself from an earlier turn is not of this bar)
+            // (what hits by itself from an earlier turn is not of this bar)
             let own = |n: &WrittenNote| turn.steps.iter().chain(&turn.hits).any(|&t| strikes(n, t));
             let line: Vec<(i64, i64)> = parts[usize::from(turn.voice)]
                 .0
@@ -642,7 +652,7 @@ fn opening_follows_the_card() {
     for (what, n) in [("1 v 1", 1), ("3 v 3", 3), ("4 v 4", 4)] {
         let sides = [vec!["FLUTE"; n], vec!["EUPHONIUM"; n]];
         let kind = if n == 1 { Kind::Duel } else { Kind::Teams };
-        let Fight { ff, m, .. } = fight("squads", kind, &[&sides[0], &sides[1]], "synthwave", 118.0);
+        let Fight { ff, m, .. } = fight("squads", kind, &[&sides[0], &sides[1]], "synthwave", 118.0, any);
         let (sound, parts) = written(&ff, &m);
         let lineup = &sound.score.lineup;
         assert_eq!(lineup[0].0, m.order[0], "{what}: the side that starts plays first");
@@ -670,7 +680,7 @@ fn opening_follows_the_card() {
 fn free_for_all_opening_in_turn_order() {
     let four: &[&[&str]] = &[&["FLUTE"], &["TRUMPET"], &["VIOLIN"], &["TUBA"]];
     for sides in [four, &[&["FLUTE"], &["TUBA"], &["FLUTE"]]] {
-        let Fight { what, ff, m } = fight("free_for_all", Kind::FreeForAll, sides, "dark_drumline", 126.0);
+        let Fight { what, ff, m } = fight("free_for_all", Kind::FreeForAll, sides, "dark_drumline", 126.0, any);
         let (sound, parts) = written(&ff, &m);
         // the card's list: each side in turn order, its fighter's instrument
         let card: Vec<usize> = m
@@ -698,7 +708,7 @@ fn free_for_all_opening_in_turn_order() {
 #[test]
 fn the_pair_is_the_first_two_instruments() {
     let sides = named(&[&["FLUTE"], &["FLUTE"], &["TUBA"]]);
-    let m = played(Kind::FreeForAll, &sides, 126.0);
+    let m = played(Kind::FreeForAll, &sides, 126.0, any);
     let sound = DiveSound::of(&m).expect("the match's sound");
     assert_eq!(sound.show.names, ["FLUTE".to_string(), "TUBA".to_string()]);
     assert_eq!(sound.score.voices, ["FLUTE", "TUBA"]);
@@ -712,7 +722,7 @@ fn the_pair_is_the_first_two_instruments() {
     );
     let (_, parts) = written(&ff, &m);
     assert!(parts.iter().all(|p| p.0.len() > 10), "an instrument hardly plays");
-    let mirror = played(Kind::Teams, &named(&[&["FLUTE"; 3], &["FLUTE"; 3]]), 118.0);
+    let mirror = played(Kind::Teams, &named(&[&["FLUTE"; 3], &["FLUTE"; 3]]), 118.0, any);
     let refused = DiveSound::of(&mirror).expect_err("a mirror").to_string();
     assert!(refused.contains("mirror") && refused.contains("FLUTE"), "{refused}");
 }
@@ -785,10 +795,18 @@ fn everybody_who_goes_out_falls_an_octave() {
     let st = build_dive_soundtrack(&m, &ff).expect("the soundtrack");
     let fx = st.stems.get("fx").expect("an effects bus");
     let buses = dive_buses(&m, &ff).expect("the buses");
+    let mut last = f64::NEG_INFINITY;
     for f in &sound.score.falls {
-        let (before, ring) = (energy(fx, f.land - 0.3, f.land), energy(fx, f.land, f.land + 0.3));
+        // (where the glass of somebody who landed just before still rings, the new one is far louder as it starts)
+        let (near, times) = if f.land - last < 0.3 {
+            (0.02, 10.0)
+        } else {
+            (0.3, 100.0)
+        };
+        last = f.land;
+        let (before, ring) = (energy(fx, f.land - near, f.land), energy(fx, f.land, f.land + near));
         assert!(
-            ring > 100.0 * before,
+            ring > times * before,
             "no glass at {:.3} s: {before:.3e} then {ring:.3e}",
             f.land
         );
