@@ -3,67 +3,55 @@
 //! an LED wall, a truss of lights and the crowd in front, seen from 45 degrees above.
 //!
 //! What is worked out once from the match: the cue sheet, everything the show has to play ([`cue`], written by the
-//! [`director`] with each move's drawing from [`arts`]); the camera and the hit stop ([`camera`]), where every fighter
-//! stands ([`places`]), the fighters moving ([`fighters`]), the floor's walls, water and holes ([`floor`]), the powers
-//! striking ([`powers`], drawn by [`shapes`] and [`push`] with the strikes' engine [`fx`], and each special's picture,
-//! [`specials`]), the crowd's part ([`crowd`]), the specials' names ([`banner`]), the top bar ([`hud`]), the health bars
-//! and the numbers ([`numbers`]) and the cards ([`cards`]).
+//! [`director`]); the camera and the hit stop ([`camera`]), where every fighter stands ([`places`]), the fighters
+//! moving ([`fighters`]), what the fight leaves on the floor ([`floor`]), the crowd's part ([`crowd`]), the specials'
+//! names ([`banner`]), the top bar ([`hud`]), the health bars and the numbers ([`numbers`]) and the cards ([`cards`]).
+//!
+//! How a move looks is told by its fighter's own drawings ([`moves`]). They are given to the picture from outside
+//! ([`DiveArt::moves`]) and draw with [`fx`] (what a move throws, lights and leaves in the air, [`air`]) and [`tricks`]
+//! (what it does to the picture itself: a card, a moved stage, no colour).
 //!
 //! A frame, in order ([`DivePicture::frame_logged`]): the moment ([`Now`]: the time, the camera, the show's lights,
-//! [`show`]); the LED wall's page ([`led`]); the stage's top ([`sheet`]), where the marks, the strikes and the
-//! fighters' rings lie flat; then the look kit draws the place ([`festival`]), the walls, the crowd and the balls
-//! through one camera, with the picture's own parts drawn by [`scene`]; and last, on the finished picture, the wall's
-//! words, the side banner, the cards and the top bar, all logged.
+//! [`show`]); the LED wall's page ([`led`]); the stage's top ([`sheet`]), where the marks, the moves and the fighters'
+//! rings lie flat; then the look kit draws the place ([`festival`]), the crowd and the balls through one camera, with
+//! the picture's own parts drawn by [`scene`]; and last, on the finished picture, the wall's words, the side banner,
+//! the cards and the top bar, all logged.
 //!
 //! The stage is measured in floor units ([`geo`]): a square is 100 x 100 and the back left corner is (0, 0).
 
 pub mod air;
-pub mod arts;
-pub mod banner;
-pub mod camera;
-pub mod cards;
-pub mod crowd;
+mod banner;
+mod camera;
+mod cards;
+mod crowd;
 pub mod cue;
 pub mod director;
-mod fans;
-mod feats;
-pub mod festival;
-pub mod fighters;
+mod festival;
+mod fighters;
 #[cfg(test)]
 mod fixtures;
-pub mod floor;
+mod floor;
 pub mod fx;
 pub mod geo;
-pub mod hud;
-pub mod led;
+mod hud;
+mod led;
 mod life;
-pub mod lines;
+mod moments;
 pub mod moves;
 mod neon;
-pub mod numbers;
+mod numbers;
 pub mod pen;
-pub mod people;
+mod people;
 mod pits;
-pub mod places;
-pub mod powers;
-mod props;
-mod push;
-pub mod rounds;
+mod places;
 mod runs;
-pub mod scene;
-pub mod shapes;
-pub mod sheet;
-pub mod show;
-mod signs;
-mod skin;
-pub mod specials;
-mod squares;
-mod sweeps;
+mod scene;
+mod sheet;
+mod show;
 #[cfg(test)]
 mod tests;
 pub mod tricks;
 mod victory;
-mod waves;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -74,11 +62,10 @@ use bf_dive::clock::VIDEO;
 use bf_dive::lineup::Kind;
 use bf_dive::record::Match;
 
-pub use self::camera::{CamKey, Shakes, cam_at, cam_plan, picture_time};
 pub use self::cards::RequestArt;
-pub use self::scene::Now;
 
 use self::banner::Banners;
+use self::camera::{CamKey, Shakes, cam_at, cam_plan, picture_time};
 use self::cards::Cards;
 use self::crowd::Crowd;
 use self::cue::Cues;
@@ -94,8 +81,7 @@ use self::moves::{Arts, Script};
 use self::numbers::{BarLook, Numbers, OnScreen};
 use self::people::People;
 use self::places::Places;
-use self::powers::Powers;
-use self::scene::{Keeps, Scene};
+use self::scene::{Keeps, Now, Scene};
 use self::sheet::Sheet;
 use self::show::ShowNow;
 use self::tricks::piece::Parts;
@@ -120,7 +106,7 @@ pub struct DiveArt {
     pub request: Option<RequestArt>,
     /// Frames a second: 30 or 60.
     pub fps: u32,
-    /// The drawings of the fighters' own moves.
+    /// The drawings of the fighters' moves.
     pub moves: Arts,
 }
 
@@ -140,7 +126,6 @@ pub struct DivePicture {
     fighters: Fighters,
     script: Arc<Script>,
     floor: FloorMarks,
-    powers: Powers,
     crowd: Crowd,
     people: People,
     banners: Banners,
@@ -192,21 +177,6 @@ fn lights(m: &Match, art: &DiveArt) -> [[u8; 3]; 2] {
     [0, 1].map(|s| art.rings.get(s).copied().unwrap_or(GREY))
 }
 
-/// Every knock-out of `m`: who, the second the record has it, and the second a viewer sees it land in the crowd.
-pub fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
-    let cues = direct(m, &Geo::of(&m.stage), &[]);
-    m.outs
-        .iter()
-        .map(|o| {
-            (
-                o.who,
-                m.clock.at(o.beat),
-                cues.out(o.who).map_or(m.clock.at(o.beat), |x| x.lands),
-            )
-        })
-        .collect()
-}
-
 /// Where fighter `f`'s ball is on the screen of `view` at the picture's time `tp`, if it is anywhere.
 fn ball_on(fighters: &Fighters, view: &View, f: usize, tp: f64) -> Option<OnScreen> {
     let (at, r) = fighters.drawn3(f, tp)?;
@@ -244,19 +214,17 @@ impl DivePicture {
             ball_on(&fighters, &view, f, picture_time(&cues, then))
         };
         let banners = Banners::new(&m, &geo, &cam, ko, |f, t| ball(f, t, t));
-        let seen = |f, t| cues.shows(f, t);
-        let mut numbers = Numbers::new(&m, ko, &seen);
+        let mut numbers = Numbers::new(&m, ko);
         numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
         Ok(DivePicture {
             victory: Victory::new(&m, ko, &fighters, &rings),
             place: Festival::new(&geo, sides),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
-            top_bar: TopBar::new(&m, &art.names, ko, &seen),
+            top_bar: TopBar::new(&m, &art.names, ko),
             numbers,
             cards,
             floor: FloorMarks::new(&cues, &geo),
-            powers: Powers::new(&cues, &geo, &places),
             crowd: Crowd::new(&cues, &geo),
             people: People::new(&geo, sides),
             banners,
@@ -375,16 +343,9 @@ impl DivePicture {
         let beat = self.m.clock.beat();
         let cam = cam_at(&self.cam, t);
         let mut show = ShowNow::new(&self.kit, &self.geo, self.sides, t, beat, wall, (cam.0, cam.1));
-        if let Some(cue) = self.powers.cue(tp)
-            && let Some((at, _)) = self.fighters.ball(cue.who, tp)
-        {
-            let of = |all: &[V3]| all.get(cue.who).copied().unwrap_or([200.0; 3]);
-            show.answer(at, sweeps::strong(of(&self.colors), of(&self.rings)), cue);
-        }
         if let Some((at, k)) = self.fighters.mover(tp) {
             show.follow(at, k);
         }
-        props::aim_spots(&mut show, &self.cues.extras, tp, &self.geo);
         if let Some(v) = &self.victory {
             show.win(&v.at, v.rgb, v.on(tp), t);
         }
@@ -397,12 +358,11 @@ impl DivePicture {
         }
     }
 
-    /// The LED wall's page at `t`: the music's bars, the flashes, a special's colours and the K.O.'s gold.
+    /// The LED wall's page at `t`: the music's bars, a special's colours and the K.O.'s gold.
     fn led(&self, t: f64) -> Led {
         let mut led = Led::rest(&self.geo, t, self.m.clock.beat(), self.sides.map(v3));
         let size = led.size();
         let mut pen = led.pen();
-        self.floor.draw_bumps(&mut pen, size, t);
         self.banners.draw_led(&mut pen, size, t, &self.colors, &self.rings);
         self.cards.draw_ko_wall(&mut pen, size, t);
         led
@@ -421,43 +381,23 @@ impl DivePicture {
         }
     }
 
-    /// The boards at this moment with what lies on them: their edges' light, the floor's marks and the squares that are
-    /// lit.
-    fn marked(&self, now: &Now) -> Sheet {
+    /// The stage's top at this moment: the boards with their edges' light and the floor's marks, what the moves draw on
+    /// them, and the fighters' rings, which come out whole whatever a move paints; and what all of it shows off the
+    /// boards.
+    fn sheet(&self, now: &Now) -> (Sheet, Struck) {
+        let tp = now.tp;
         let mut sheet = self.boards.clone();
         self.place.draw_rims(&mut sheet, now.pulse());
-        self.floor.draw(&mut sheet, now.tp, &self.colors, &self.rings);
-        for cell in &self.cues.extras.cells {
-            squares::draw(&mut sheet, &self.geo, cell, cell.k.at(now.tp), now.pulse());
-        }
-        sheet
-    }
-
-    /// The stage's top at this moment: the boards with their marks, the strikes and the fighters' rings, which come out
-    /// whole whatever a strike paints (nor does it paint over a hole); and what the strikes and marks show off the boards.
-    fn sheet(&self, now: &Now) -> (Sheet, Struck) {
-        let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
-        let marked = self.marked(now);
-        let mut sheet = marked.clone();
-        let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
-        for at in self.ringed(tp) {
-            sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
-        }
-        let pics = self.pictures();
-        struck.join(self.script.draw(&mut sheet, &self.geo, &self.fighters, tp, pics));
+        self.floor.draw(&mut sheet, tp, &self.colors);
+        sheet.matte(self.ringed(tp), Geo::BALL_R * fighters::RING.1 + 1.5);
+        let mut struck = (self.script).draw(&mut sheet, &self.geo, &self.fighters, tp, self.pictures());
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
-        self.floor.draw_air(&mut fx, tp);
         if let Some(v) = &self.victory {
             v.draw(&mut fx, tp, &self.fighters);
         }
-        props::draw_spots(&mut fx, &self.cues.extras, tp, &self.geo);
-        props::draw(&mut fx, &self.cues.extras, now, &self.fighters, &self.geo);
+        moments::draw(&mut fx, &self.cues.extras.moments, now, &self.fighters);
         struck.join(fx.done());
-        // (nor does a shadow lie on them)
-        for at in self.floor.open(tp) {
-            sheet.put_back_square(&marked, at);
-        }
-        self.fighters.draw_rings(&mut sheet, tp, rings);
+        self.fighters.draw_rings(&mut sheet, tp, &self.rings);
         (sheet, struck)
     }
 
@@ -469,7 +409,7 @@ impl DivePicture {
             .filter_map(move |f| Some(fs.ball(f, tp)?.0))
     }
 
-    /// The world through the camera: the place, the stage with the top `(sheet, struck)`, the walls, the crowd and the balls;
+    /// The world through the camera: the place, the stage with the top `(sheet, struck)`, the crowd and the balls;
     /// and which of its pixels keep their colour while `tricks` turn it grey. `parts` are the cameras of a stage that has
     /// moved.
     fn world(
@@ -480,19 +420,15 @@ impl DivePicture {
         tricks: &Tricks,
         mut parts: Option<&mut Parts>,
     ) -> (Rgb8, Vec<bool>) {
-        // (copied only while there are walls between squares)
-        let walls = self.floor.walls(now.tp);
-        let solids = match walls.is_empty() && struck.solids.is_empty() {
-            true => Cow::Borrowed(self.place.solids()),
-            false => Cow::Owned([self.place.solids(), &walls, &struck.solids].concat()),
-        };
         let mut surfaces = self.place.surfaces();
         let solids = match &mut parts {
             Some(parts) => {
                 surfaces = parts.cut(surfaces);
-                Cow::Owned(parts.solids(self.place.solids(), self.place.body(), &walls, &struck.solids))
+                Cow::Owned(parts.solids(self.place.solids(), self.place.body(), &struck.solids))
             }
-            None => solids,
+            // (copied only while a move has put some there)
+            None if struck.solids.is_empty() => Cow::Borrowed(self.place.solids()),
+            None => Cow::Owned([self.place.solids(), &struck.solids].concat()),
         };
         let parts = parts.as_deref();
         let ring = |at: (f64, f64)| air::RingAt::new(parts.and_then(|p| p.at(at)).unwrap_or(&now.view), at);

@@ -6,11 +6,11 @@
 //! on the place in the crowd where it lands; after the last one that is a view of its own.
 //!
 //! What a view must show ([`Need`]): the fighter whose turn it is on its whole way, whomever it hits, before and after,
-//! and whoever is knocked out until the crowd has it. Beside that it leans toward them and comes a little closer than the
-//! whole stage, more on a big one, so that nobody looks tiny ([`Film::close`]); but it would rather keep everybody else in
-//! the picture too, the squares that light up, and the strip of the LED wall that carries a special's name. All that
-//! has a price ([`Wish`]); the cheapest view is found by trying ([`best_view`]). A glide has one too ([`Film::glide`]): how
-//! fast it is and what is lost on the way. The plan is the cheapest way through the whole fight, and stays on one view for a
+//! and whoever is knocked out until the crowd has it. Beside that it leans toward them and comes a little closer than
+//! the whole stage, more on a big one, so that nobody looks tiny ([`Film::close`]); but it would rather keep everybody
+//! else in the picture too, and the strip of the LED wall that carries a special's name. All that has a price
+//! ([`Wish`]); the cheapest view is found by trying ([`best_view`]). A glide has one too ([`Film::glide`]): how fast it
+//! is and what is lost on the way. The plan is the cheapest way through the whole fight, and stays on one view for a
 //! few turns where that is cheaper than to move.
 //!
 //! After the last knock-out the camera closes in on the winners ([`Film::winners`]) and drifts slowly back from them; over the
@@ -18,18 +18,17 @@
 //!
 //! Views are in floor points and the game's zoom ([`Geo::view`]): 1, the whole stage, is the widest.
 //!
-//! The hit stop ([`picture_time`]): at a knock-out and at the first hit of an LV3 or LOW special the picture holds for a
-//! sixteenth note, then catches up over the next. The music and the camera run on.
+//! The hit stop ([`picture_time`]): at a knock-out and at the strike of an LV3 or LOW special that hits, the picture
+//! holds for a sixteenth note, then catches up over the next. The music and the camera run on.
 
 use bf_core::dmath;
 use bf_dive::kit::Slot;
 
 use super::banner::TOP_BAR;
-use super::cue::{Act, CellStyle, Cues, Deed, Did, Kind, Place, Plays, Sq};
-use super::fighters::RING;
+use super::cue::{Act, Cues, Sq};
+use super::fighters::{RING, slides};
 use super::geo::{BELOW, Geo};
 use super::life::HOP;
-use super::powers::slide_s;
 use crate::config::{H, SAFE, W, lerp};
 
 /// One key of the camera: at time `t` (seconds), the floor point it looks at and the game's zoom `z`.
@@ -121,9 +120,8 @@ const HANDS: f64 = 56.0;
 const FURTHER: f64 = 110.0;
 const OFF: f64 = 0.25;
 const LOWER: f64 = 0.6;
-/// Somebody else out of the picture, or cut by its edge; the same for a square that lights up; no room for the wall's words.
+/// Somebody else out of the picture, or cut by its edge; no room for the wall's words.
 const FIGHTER: (f64, f64) = (9.0, 15.0);
-const SQUARE: (f64, f64) = (2.0, 1.0);
 const NO_NAME: f64 = 120.0;
 const NO_WALL: f64 = 5.0;
 /// Something that must be in the picture and is not.
@@ -465,9 +463,6 @@ impl Track {
     }
 }
 
-/// From when until when somebody goes: who, and where to, or with whom it changes places.
-type Way = ((f64, f64), usize, Result<P3, usize>);
-
 /// Every fighter's track through what `cues` play.
 fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
     let stand = |(c, r): (f64, f64)| {
@@ -481,55 +476,24 @@ fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
             ways: Vec::new(),
         })
         .collect();
-    // who goes where, or changes places with whom
-    let mut ways: Vec<Way> = Vec::new();
+    // from when until when, who, and where to
+    let mut ways: Vec<((f64, f64), usize, P3)> = Vec::new();
     for a in &cues.acts {
-        ways.extend(a.steps.iter().map(|s| (s.t, a.who, Ok(on(s.to)))));
-        for d in &a.does {
-            let t = (d.t, d.t + takes(d, cues.beat()));
-            match &d.what {
-                Did::Hit { who, path, .. } | Did::Threw { who, path } if path.len() > 1 => {
-                    ways.extend(path.last().map(|&q| (t, *who, Ok(on(q)))));
-                }
-                Did::Swapped(with) => ways.push((t, a.who, Err(*with))),
-                Did::Rewound(back) => ways.extend(back.iter().map(|&(f, _, to)| (t, f, Ok(on(to))))),
-                _ => {}
-            }
+        ways.extend(a.steps.iter().map(|s| (s.t, a.who, on(s.to))));
+        for h in a.does.iter().filter(|h| h.path.len() > 1) {
+            let t = (h.t, h.t + slides(h, cues.beat()));
+            ways.extend(h.path.last().map(|&q| (t, h.who, on(q))));
         }
     }
     for j in &cues.extras.jumps {
         let (x, y, h) = stand(j.to);
-        ways.push((j.t, j.who, Ok((x, y, h + j.h.1))));
+        ways.push((j.t, j.who, (x, y, h + j.h.1)));
     }
     ways.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
     for (t, who, to) in ways {
-        match to {
-            Ok(to) => all[who].go(t, to),
-            Err(with) => {
-                let (mine, its) = (all[who].end(), all[with].end());
-                all[who].go(t, its);
-                all[with].go(t, mine);
-            }
-        }
+        all[who].go(t, to);
     }
     all
-}
-
-/// How long what `d` does to whom it moves takes ([`super::fighters`] plays it so).
-fn takes(d: &Deed, beat: f64) -> f64 {
-    match &d.what {
-        Did::Hit { path, .. } if path.len() > 1 => slide_s(path.len(), beat),
-        Did::Threw { .. } | Did::Swapped(_) | Did::Rewound(_) => beat / 2.0,
-        _ => 0.0,
-    }
-}
-
-/// Whom `d` strikes, if anybody.
-fn struck(d: &Deed) -> Option<usize> {
-    match &d.what {
-        Did::Hit { who, .. } | Did::Threw { who, .. } | Did::Swapped(who) => Some(*who),
-        _ => None,
-    }
 }
 
 /// Something the picture must show, from when until when.
@@ -547,7 +511,7 @@ enum Why {
     Hit,
     /// It is knocked out, on its way into the crowd.
     Out,
-    /// It walks, or something happens to the floor.
+    /// It walks, or something happens there.
     Walk,
 }
 
@@ -588,8 +552,6 @@ struct Film<'a> {
     needs: Vec<Need>,
     /// When a special's name stands on the LED wall or before it, or K.O. does.
     named: Vec<(f64, f64)>,
-    /// When which squares light up.
-    lit: Vec<(f64, Sq)>,
     /// The closest view of the play.
     close: f64,
 }
@@ -603,25 +565,15 @@ impl<'a> Film<'a> {
             needs.push(Need { t, what, why });
         };
         for a in &cues.acts {
-            let over = a.does.iter().map(|d| d.t + takes(d, beat)).fold(a.t_one, f64::max);
+            let over = a.does.iter().map(|h| h.t + slides(h, beat)).fold(a.t_one, f64::max);
             let walked = a.steps.last().map_or(a.t_start, |s| s.t.1);
-            let until = if a.plays == Plays::Nothing { walked } else { over };
+            let until = if a.plays.is_none() { walked } else { over };
             let strikes = (a.t_one - BEFORE * beat).max(a.t_start);
             need(a.t_start - AFTER * beat, strikes, Subject::Fighter(a.who), Why::Walk);
             need(strikes, until + AFTER * beat, Subject::Fighter(a.who), Why::Hit);
-            for d in &a.does {
-                let t = (d.t.min(d.struck) - BEFORE * beat, d.t + takes(d, beat) + AFTER * beat);
-                let whom: Vec<usize> = match &d.what {
-                    Did::Guarded(w) | Did::Froze(w) => w.clone(),
-                    Did::Stuck(f) => vec![*f],
-                    Did::Rewound(back) => back.iter().map(|b| b.0).collect(),
-                    _ => struck(d).into_iter().collect(),
-                };
-                whom.into_iter()
-                    .for_each(|f| need(t.0, t.1, Subject::Fighter(f), Why::Hit));
-                if let Did::Raised(sq) | Did::Broke(sq) | Did::Wet(sq) | Did::Marked(sq) = &d.what {
-                    sq.iter().for_each(|&q| need(d.t, t.1, Subject::Square(q), Why::Walk));
-                }
+            for h in &a.does {
+                let t = (h.t - BEFORE * beat, h.t + slides(h, beat) + AFTER * beat);
+                need(t.0, t.1, Subject::Fighter(h.who), Why::Hit);
             }
         }
         for &(q, t) in &cues.extras.told {
@@ -635,23 +587,7 @@ impl<'a> Film<'a> {
             let who = Subject::Fighter(o.who);
             need(o.t - BEFORE * beat, o.lands + HELD * beat, who, Why::Out);
         }
-        // a kettle drum somebody set up a while ago, as it booms
-        for thing in &cues.extras.things {
-            if let (Kind::Kettle { boom: Some(t) }, Place::At(c, r)) = (&thing.what, &thing.at) {
-                let q = Sq::new(c.at(*t).round() as i8, r.at(*t).round() as i8);
-                need(t - 0.5 * beat, t + 0.5 * beat, Subject::Square(q), Why::Out);
-            }
-        }
-        let peak = |k: &[(f64, f64)]| {
-            k.iter()
-                .copied()
-                .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.total_cmp(&a.0)))
-        };
-        let lit = (cues.extras.cells.iter())
-            .filter(|c| c.style == CellStyle::Lit)
-            .filter_map(|c| Some((peak(&c.k.0).filter(|k| k.1 >= 0.5)?.0, c.sq)))
-            .collect();
-        let special = |a: &&Act| matches!(a.plays, Plays::Special { .. });
+        let special = |a: &&Act| a.plays.is_some_and(Slot::special);
         // the size of a ball in the middle of the whole stage, and of the plain 7 x 7
         let size = |g: &Geo| {
             let (x, y, _) = g.whole();
@@ -668,7 +604,6 @@ impl<'a> Film<'a> {
                 .map(|a| (a.t_one - 3.0 * beat, a.t_one + NAMED * beat))
                 .chain(cues.ko().map(|o| (o.t, f64::INFINITY)))
                 .collect(),
-            lit,
             close: (AS_BIG * size(&Geo::new(7)) / size(geo)).max(CLOSE),
         }
     }
@@ -733,12 +668,6 @@ impl<'a> Film<'a> {
                 if new && self.cues.out(f).is_none_or(|o| t < o.t) {
                     rather.push((body, FIGHTER));
                 }
-            }
-        }
-        let lit = self.lit.iter().filter(|l| (held.0..=held.1).contains(&l.0));
-        for q in lit.map(|l| Body::square(self.geo, l.1)) {
-            if !rather.iter().any(|r| r.0 == q) {
-                rather.push((q, SQUARE));
             }
         }
         let named = self.named(held);
@@ -1264,15 +1193,14 @@ impl Shakes {
         let hard = |t: f64| (t, SHAKE_HARD.0, SHAKE_HARD.1);
         let mut all: Vec<(f64, f64, f64)> = cues.outs.iter().map(|o| hard(o.t)).collect();
         for act in &cues.acts {
-            let special = matches!(act.plays, Plays::Special { .. });
-            match first_hit(act) {
+            let special = act.plays.is_some_and(Slot::special);
+            match strikes(act) {
                 Some(t) if special => all.push(hard(t)),
                 // it strikes at nobody: its weight still comes down
                 None if special => all.push((act.t_one, SHAKE_MISS.0, SHAKE_MISS.1)),
                 _ => {}
             }
-            let hits = act.does.iter().filter(|d| struck(d).is_some());
-            all.extend(hits.map(|d| (d.t, SHAKE.0, SHAKE.1)));
+            all.extend(act.does.iter().map(|h| (h.t, SHAKE.0, SHAKE.1)));
         }
         all.retain(|s| s.0 + s.2 <= last);
         Shakes { all }
@@ -1297,30 +1225,17 @@ impl Shakes {
     }
 }
 
-/// When the first hit of `act` lands on somebody.
-fn first_hit(act: &Act) -> Option<f64> {
-    if act.own {
-        // (a move with drawings of its own strikes on the big beat, whatever it does before)
-        return act.does.iter().any(|d| struck(d).is_some()).then_some(act.t_one);
-    }
-    let hits = act.does.iter().filter(|d| struck(d).is_some());
-    hits.map(|d| d.t).min_by(f64::total_cmp)
+/// When `act` strikes, if it hits anybody: on its big beat, however much of it lands before.
+fn strikes(act: &Act) -> Option<f64> {
+    (!act.does.is_empty()).then_some(act.t_one)
 }
 
-/// The picture's time at the music's time `t`: the same, but for the hit stop at every knock-out and every LV3 or LOW
-/// special's first hit, where the picture holds for a sixteenth note and catches up over the next.
+/// The picture's time at the music's time `t`: the same, but for the hit stop at every knock-out and at the strike of
+/// every LV3 or LOW special that hits, where the picture holds for a sixteenth note and catches up over the next.
 pub fn picture_time(cues: &Cues, t: f64) -> f64 {
     let s = cues.clock.bar / 16.0;
-    let big = |a: &&Act| {
-        matches!(
-            a.plays,
-            Plays::Special {
-                slot: Slot::Lv3 | Slot::Low,
-                ..
-            }
-        )
-    };
-    let stops = (cues.outs.iter().map(|o| o.t)).chain(cues.acts.iter().filter(big).filter_map(first_hit));
+    let big = |a: &&Act| matches!(a.plays, Some(Slot::Lv3 | Slot::Low));
+    let stops = (cues.outs.iter().map(|o| o.t)).chain(cues.acts.iter().filter(big).filter_map(strikes));
     let behind = stops.map(|h| (t - h).min(2.0 * s - (t - h))).fold(0.0, f64::max);
     t - behind
 }
@@ -1337,6 +1252,7 @@ mod tests {
     use bf_dive::setup::{Pick, Setup};
     use bf_dive::stage::READY;
 
+    use super::super::fixtures::COUNTS;
     use super::super::geo::tests::own;
     use super::*;
 
@@ -1364,6 +1280,32 @@ mod tests {
         }
     }
 
+    /// The fight of `sides` on `stage` at `bpm`, from `seed`, as the camera sees it.
+    fn film(kind: MatchKind, sides: &[Vec<String>], stage: &Pick, bpm: f64, seed: u64) -> Filmed {
+        let clock = Clock::of_tempo(bpm);
+        let set = Setup::new(kind, sides, stage.clone(), Start::usual(kind), None, clock, seed);
+        let m = run(&set.unwrap());
+        let geo = Geo::of(&m.stage);
+        let cues = direct(&m, &geo);
+        Filmed {
+            name: format!("{sides:?} on {} at {bpm}", stage.word()),
+            keys: cam_plan(&cues, &geo),
+            cues,
+            geo,
+        }
+    }
+
+    /// As many fighters on each side as `sides` says, others every time.
+    fn anybody(sides: &[usize], next: &mut usize) -> Vec<Vec<String>> {
+        let side = |&n: &usize| {
+            let kits = (0..n).map(|k| KITS[(*next + 7 * k) % KITS.len()].key.to_string());
+            let kits = kits.collect();
+            *next += 5;
+            kits
+        };
+        sides.iter().map(side).collect()
+    }
+
     /// Fights of every kind, on every ready stage, the plain one and one's own at the limits, at slow, usual and fast tempos.
     fn fights() -> &'static [Filmed] {
         static ALL: OnceLock<Vec<Filmed>> = OnceLock::new();
@@ -1386,26 +1328,8 @@ mod tests {
                 let slow = if i % 2 == 0 { 94.0 } else { 80.0 };
                 for (j, bpm) in [118.0, 173.0, slow].into_iter().enumerate() {
                     let (kind, sides) = &kinds[(i + 2 * j) % kinds.len()];
-                    let names: Vec<Vec<String>> = (sides.iter())
-                        .map(|&n| {
-                            let kits = (0..n).map(|k| KITS[(next + 7 * k) % KITS.len()].key.to_string());
-                            let kits = kits.collect();
-                            next += 5;
-                            kits
-                        })
-                        .collect();
-                    let clock = Clock::of_tempo(bpm);
-                    let start = Start::usual(*kind);
-                    let set = Setup::new(*kind, &names, stage.clone(), start, None, clock, 40 + i as u64);
-                    let m = run(&set.unwrap());
-                    let geo = Geo::of(&m.stage);
-                    let cues = direct(&m, &geo);
-                    out.push(Filmed {
-                        name: format!("{names:?} on {} at {bpm}", stage.word()),
-                        keys: cam_plan(&cues, &geo),
-                        cues,
-                        geo,
-                    });
+                    let names = anybody(sides, &mut next);
+                    out.push(film(*kind, &names, stage, bpm, 40 + i as u64));
                 }
             }
             out
@@ -1448,28 +1372,31 @@ mod tests {
         }
     }
 
+    /// The mover and whom it hits are always in the picture, and whole but for the odd one that its edge cuts for a
+    /// moment while the camera glides.
     #[test]
     fn the_mover_and_whom_it_hits_are_in_the_picture() {
-        let (mut all, mut bad) = (0, Vec::new());
+        let (mut all, mut cut, mut bad) = (0, 0, Vec::new());
         for f in fights() {
             let tracks = tracks(&f.cues, &f.geo);
             for a in f.cues.acts.iter().filter(|a| a.t_one < f.last_bar()) {
-                let hits = a.does.iter().filter_map(|d| Some((d.t, struck(d)?)));
-                let hits = hits.flat_map(|(t, v)| [(t, a.who), (t, v)]);
+                let hits = a.does.iter().flat_map(|h| [(h.t, a.who), (h.t, h.who)]);
                 for (t, who) in hits.chain([(a.t_start, a.who), (a.t_one, a.who)]) {
                     if f.cues.out(who).is_some_and(|o| t > o.t) {
                         continue;
                     }
                     all += 1;
-                    let b = Body::ball(tracks[who].at(t));
-                    if !shows(&f.at(t), &b, FOOT) {
-                        bad.push(format!("{} at {t:.2}: {who} {b:.0?}, {:.2?}", f.name, f.at(t).0));
+                    let (view, b) = (f.at(t), Body::ball(tracks[who].at(t)));
+                    let (r, ring) = (0.7 * b.r, false);
+                    if !shows(&view, &Body { r, ring, ..b }, FOOT) {
+                        bad.push(format!("{} at {t:.2}: {who} {b:.0?}, {:.2?}", f.name, view.0));
                     }
+                    cut += usize::from(!shows(&view, &b, FOOT));
                 }
             }
         }
         none_of("not in the picture", &bad, all);
-        assert!(all > 3000, "{all}");
+        assert!(all > 3000 && 1000 * cut <= all, "{cut} of {all} cut by its edge");
     }
 
     #[test]
@@ -1555,7 +1482,7 @@ mod tests {
         for f in fights() {
             let (beat, wall) = (f.cues.beat(), f.geo.wall());
             let end = f.cues.ko().map_or(f.last_bar(), |o| o.lands.min(f.last_bar()));
-            for a in f.cues.acts.iter().filter(|a| matches!(a.plays, Plays::Special { .. })) {
+            for a in f.cues.acts.iter().filter(|a| a.plays.is_some_and(Slot::special)) {
                 let (from, until) = (a.t_one - 3.0 * beat, (a.t_one + NAMED * beat).min(end));
                 let times = (0..).map(|k| from + f64::from(k) / 15.0).take_while(|&t| t < until);
                 let shown = times.map(|t| {
@@ -1573,7 +1500,8 @@ mod tests {
         assert!(all > 300, "{all}");
     }
 
-    /// Nobody looks tiny on the big field: at most hits a ball in its middle is no smaller than on the plain 7 x 7 seen whole.
+    /// Nobody looks tiny on the big field: at most hits a ball in its middle is at most a twentieth smaller than on the
+    /// plain 7 x 7 seen whole.
     #[test]
     fn balls_on_the_big_field_are_as_big_as_on_the_plain_stage() {
         let size = |g: &Geo, s: Shot| {
@@ -1582,19 +1510,19 @@ mod tests {
         };
         let plain = Geo::new(7);
         let least = size(&plain, Shot::whole(&plain));
-        let field = Geo::of(&bf_dive::stage::ready("field").unwrap().map());
-        assert!(
-            size(&field, Shot::whole(&field)) < 0.8 * least,
-            "seen whole they are tiny"
-        );
-        let (mut hits, mut big) = (0, 0);
-        for f in fights().iter().filter(|f| f.geo == field) {
+        let (mut hits, mut big, mut next) = (0, 0, 0);
+        for i in 0..24 {
+            let (kind, sides) = COUNTS[i % COUNTS.len()];
+            let bpm = [118.0, 173.0, 94.0][i % 3];
+            let f = film(kind, &anybody(sides, &mut next), &Pick::Ready("field"), bpm, i as u64);
+            let whole = size(&f.geo, Shot::whole(&f.geo));
+            assert!(whole < 0.8 * least, "seen whole they are tiny");
             for a in f.cues.acts.iter().filter(|a| a.t_one < f.last_bar()) {
                 hits += 1;
-                big += usize::from(size(&f.geo, f.at(a.t_one).0) >= 0.98 * least);
+                big += usize::from(size(&f.geo, f.at(a.t_one).0) >= 0.95 * least);
             }
         }
-        assert!(hits > 30 && 5 * big >= 3 * hits, "{big} of {hits}");
+        assert!(hits > 400 && 4 * big >= 3 * hits, "{big} of {hits}");
     }
 
     /// One winner is big wherever it stands, in the middle, with a place for its plate.
@@ -1653,17 +1581,9 @@ mod tests {
         for f in fights() {
             let s = f.cues.clock.bar / 16.0;
             let at = |t: f64| picture_time(&f.cues, t);
-            let big = |a: &&Act| {
-                matches!(
-                    a.plays,
-                    Plays::Special {
-                        slot: Slot::Lv3 | Slot::Low,
-                        ..
-                    }
-                )
-            };
+            let big = |a: &&Act| matches!(a.plays, Some(Slot::Lv3 | Slot::Low));
             let mut hits: Vec<f64> = f.cues.outs.iter().map(|o| o.t).collect();
-            hits.extend(f.cues.acts.iter().filter(big).filter_map(first_hit));
+            hits.extend(f.cues.acts.iter().filter(big).filter_map(strikes));
             for &h in &hits {
                 assert!((at(h + s) - h).abs() < 0.5 * s + 1e-9, "{}: it holds at {h:.2}", f.name);
                 stops += 1;

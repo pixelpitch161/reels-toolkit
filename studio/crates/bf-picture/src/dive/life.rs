@@ -256,8 +256,9 @@ mod tests {
         press: 0.0,
     };
 
-    /// Whoever strikes or is struck is where the record has it: everyone's life has faded by then, and comes and goes with no
-    /// jump; it is over as the line-up takes the fighters back. Between the strikes everyone moves.
+    /// Whoever strikes or is struck is where the record has it: everyone's life has faded by then, and comes and goes
+    /// with no jump; it is over as the line-up takes the fighters back. Between the strikes everyone moves, also as
+    /// something that stands on the stage hurts one of them.
     #[test]
     fn life_fades_before_every_strike() {
         let (mut struck, mut moved, mut rested, mut cheers) = (0, 0, 0, 0);
@@ -265,8 +266,8 @@ mod tests {
             let (m, fs) = (st.m, &st.fighters);
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             cheers += fs.life().cheers.len();
-            let hits = fs.hit_times().iter().map(|h| h.1);
-            for t in hits.chain(fs.strike_times().into_iter().map(|s| s.1)) {
+            let strikes = st.cues.acts.iter().filter(|a| a.plays.is_some());
+            for t in strikes.flat_map(|a| a.does.iter().map(|h| h.t).chain([a.t_one])) {
                 for f in 0..m.fighters.len() {
                     for at in [t - 0.1, t, t + 0.05] {
                         assert_eq!(fs.life().at(f, at), REST_ONLY, "{f} at {at:.2}");

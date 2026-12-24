@@ -1,6 +1,7 @@
-//! The director: turns a recorded fight ([`Match`]) into the cue sheet the picture plays ([`Cues`]). It is the page
-//! films' script in Rust: each turn becomes one [`Act`] (its steps, its strikes and what they do to whom), and everything
-//! else that happens becomes a sign, a thing, a lit square or a way through the air ([`things`]).
+//! The director: turns a recorded fight ([`Match`]) into the cue sheet the picture plays ([`Cues`]). Each turn becomes
+//! one [`Act`]: its steps, its strike, whom that hits and where they slide. Where a move or the crowd sends somebody
+//! some other way, that is a [`Jump`] beside it; and who misses a turn, is hurt by something on the stage or is healed
+//! gets a [`Moment`].
 //!
 //! The record plays a turn to its end before the next one starts, but on the screen a turn is one bar: the next fighter sets
 //! off on the beat after a big beat, while late hits of the strike before still land. So the director keeps one time line for
@@ -9,17 +10,12 @@
 //!
 //! Everything here is counted in the video's beats; [`Cues`] has seconds ([`in_seconds`]).
 
-mod things;
-
 use bf_core::dmath;
-use bf_dive::kit::{Slot, has_new_moves};
-use bf_dive::record::{Cause, Event, How, Lay, Match, Plant, Sign, Turn, Way, What};
+use bf_dive::record::{Cause, Event, How, Match, Turn, Way, What};
 
-use super::arts::{Art, Form, On, Shape, art};
-use super::cue::{Act, Carry, Cues, Deed, Did, Dir, Exit, Extras, Jump, Keys, Late, Place, Plays, Sq, Step, Ways as _};
-use super::fighters::{ease, ease_out, hop_s, takes};
+use super::cue::{Act, Carry, Cues, Exit, Extras, Flare, Hit, Jump, Keys, Moment, Sq, Step};
+use super::fighters::{ease, ease_out, hop_s, slide_s};
 use super::geo::Geo;
-use super::waves::rolls;
 use crate::camera::V3;
 
 /// A place on the stage or beside it: a column and a row.
@@ -31,7 +27,7 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
     for turn in &m.turns {
         show.play(turn);
     }
-    show.set_up();
+    show.moments();
     show.hurts();
     show.told();
     in_seconds(show.done(), m.clock.beat())
@@ -39,8 +35,8 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
 
 /// How long somebody's way takes at least when the next one cuts it short, in beats.
 const SHORT: f64 = 0.12;
-/// How long somebody's own leap, dash or slide takes at least when it has to wait for its last step, in beats.
-const NO_LESS: f64 = 0.3;
+/// How long somebody takes who makes room for another, in beats, and how high it hops, in squares.
+const MAKES_ROOM: (f64, f64) = (0.35, 0.08);
 /// Somebody knocked out leaves the stage this long after the hit, or once it has slid where the hit sends it, for which it
 /// takes this much of the usual time; and is in the crowd's hands this long after the hit, flying for this long at least.
 const LEAVES: f64 = 0.12;
@@ -51,12 +47,17 @@ const FLIES: f64 = 1.1;
 const HANDS: f64 = -27.0;
 /// How many squares round each winner stay free of those who are out, where there is another place for them.
 const ALONE: f64 = 2.4;
-/// How long a ball that bounces on takes from one to the next, in beats.
-const BOUNCE: f64 = 0.5;
 /// A fighter's ring starts to fill this long before its first step lands, or this long before its first hit when it stands...
 const RING_ON: (f64, f64) = (0.6, 1.5);
 /// ...but no sooner than this after the strike of the turn before.
 const ONE_AT_A_TIME: f64 = 0.4;
+
+/// The stars over one that misses its turn: how long they are there, how long they take to come up and to go, in beats.
+const STARS: (f64, f64, f64) = (1.3, 0.12, 0.25);
+/// The colours of the moments: the stars', and that of who is healed.
+const GOLD: V3 = [255.0, 214.0, 60.0];
+const GREEN: V3 = [96.0, 230.0, 120.0];
+const WHITE: V3 = [255.0, 255.0, 255.0];
 
 /// A way somebody goes: from when until when, and from where to where.
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +65,7 @@ struct Leg {
     t: (f64, f64),
     from: Spot,
     to: Spot,
-    /// It was sent there and slides to a stop; else it sets off and stops gently.
+    /// It was sent there and slides to a stop; else it walks: it sets off and stops gently.
     sent: bool,
     /// Which of [`Extras::jumps`] shows it, if one does.
     jump: Option<usize>,
@@ -114,15 +115,15 @@ impl Track {
         (l.from.0 + (l.to.0 - l.from.0) * u, l.from.1 + (l.to.1 - l.from.1) * u)
     }
 
-    /// Goes to `to` over the beats `t`, and says when it really does. What it is still doing by then is cut short, but not
-    /// under [`SHORT`]: then the new way starts later. A way of its `own` waits for the last one where there is time for it, as
-    /// it is there on the beat it ends on.
-    fn go(&mut self, t: (f64, f64), to: Spot, own: bool) -> (f64, f64) {
+    /// Goes to `to` over the beats `t`, and says when it really does. What it is still doing by then is cut short, but
+    /// not under [`SHORT`]: then the new way starts later. A step (else it is `sent`) waits for the last way where
+    /// there is time for it, as it is there on the beat it ends on.
+    fn go(&mut self, t: (f64, f64), to: Spot, sent: bool) -> (f64, f64) {
         let (mut from, mut until) = t;
         if let Some(last) = self.legs.last_mut()
             && from < last.t.1
         {
-            if own && last.t.1 <= until - SHORT {
+            if !sent && last.t.1 <= until - SHORT {
                 from = last.t.1;
             } else {
                 from = from.max(last.t.0 + SHORT.min(last.t.1 - last.t.0));
@@ -135,7 +136,7 @@ impl Track {
             t: (from, until),
             from: here,
             to,
-            sent: !own,
+            sent,
             jump: None,
         });
         (from, until)
@@ -155,10 +156,8 @@ fn spot(s: Sq) -> Spot {
 fn winners(m: &Match) -> Vec<Spot> {
     let mut at: Vec<Sq> = m.fighters.iter().map(|f| f.start).collect();
     for e in &m.log {
-        match e.what {
-            What::Move { who, to, .. } => at[who] = to,
-            What::Swap { who, with } => at.swap(who, with),
-            _ => {}
+        if let What::Move { who, to, .. } = e.what {
+            at[who] = to;
         }
     }
     let stands = |f: &usize| m.outs.iter().all(|o| o.who != *f);
@@ -177,30 +176,13 @@ fn line(a: Sq, b: Sq) -> impl Iterator<Item = Sq> {
     (1..=n as i8).map(move |i| Sq::new(on(a.c, b.c, f64::from(i)), on(a.r, b.r, f64::from(i))))
 }
 
-/// The squares round `q`, with it, up to `r` away.
-fn round(q: Sq, r: i8) -> impl Iterator<Item = Sq> {
-    (-r..=r).flat_map(move |b| (-r..=r).map(move |a| Sq::new(q.c + a, q.r + b)))
-}
-
-/// The nearest of the eight ways to `w`; to the right when that is nowhere.
-fn way(w: Spot) -> Dir {
-    Dir::near(w.0, w.1).unwrap_or(Dir::E)
-}
-
-/// A hit of the fighter whose turn it is on somebody else, and where that one goes.
+/// A hit of the fighter whose turn it is on somebody else.
 #[derive(Clone, Debug)]
 struct Blow {
     who: usize,
-    /// When, in the record.
     beat: f64,
-    dmg: u16,
-    /// The squares it is sent over, from the one it stands on.
+    /// The squares that one goes over, from the one it stands on, when it has to make room at the same moment.
     path: Vec<Sq>,
-    thrown: bool,
-    /// The strike carries it along the way it goes itself: a river, a marching band.
-    carried: bool,
-    /// The LED wall stops it.
-    wall: bool,
 }
 
 /// What happens to somebody at one time, in the order it is staged.
@@ -208,11 +190,11 @@ enum Item {
     /// A step of the one whose turn it is.
     Step(Sq),
     /// One of its blows.
-    Blow(usize),
-    /// Somebody goes somewhere else, in some way of a move's own.
-    Goes(usize, Sq, How, Option<Way>),
-    /// The one whose turn it is and somebody else trade places.
-    Swap(usize),
+    Blow(Blow),
+    /// Somebody gets somewhere the way a move says.
+    Sent(usize, Sq, Way),
+    /// Somebody makes room for another on its square.
+    MakesRoom(usize, Sq),
     /// Somebody is knocked out.
     Out(usize, Option<usize>),
 }
@@ -224,15 +206,12 @@ struct Show<'m> {
     rings: &'m [V3],
     /// A beat in seconds.
     beat: f64,
-    /// When everything is over: as the line-up comes back.
-    end: f64,
     /// Where those who win stand at the end.
     winners: Vec<Spot>,
     tracks: Vec<Track>,
     acts: Vec<Act>,
     extras: Extras,
     outs: Vec<Exit>,
-    late: Vec<Late>,
 }
 
 impl<'m> Show<'m> {
@@ -242,7 +221,6 @@ impl<'m> Show<'m> {
             geo,
             rings,
             beat: m.clock.beat(),
-            end: 4.0 * (f64::from(m.clock.bars) - 1.0),
             winners: winners(m),
             tracks: (m.fighters.iter())
                 .map(|f| Track {
@@ -254,19 +232,16 @@ impl<'m> Show<'m> {
             acts: Vec::new(),
             extras: Extras::default(),
             outs: Vec::new(),
-            late: Vec::new(),
         }
     }
 
     /// The squares a move tells of as it is played.
     fn told(&mut self) {
         for e in &self.m.log {
-            let (What::Comes { by, sq, .. } | What::Does { id: None, by, sq, .. }) = &e.what else {
+            let (What::Comes { sq, .. } | What::Does { id: None, sq, .. }) = &e.what else {
                 continue;
             };
-            if has_new_moves(&self.m.fighters[*by].name) {
-                self.extras.told.extend(sq.iter().map(|&q| (q, e.beat)));
-            }
+            self.extras.told.extend(sq.iter().map(|&q| (q, e.beat)));
         }
     }
 
@@ -287,6 +262,55 @@ impl<'m> Show<'m> {
         self.rings.get(f).copied().unwrap_or([200.0; 3])
     }
 
+    /// The small moments on the balls: stars over who misses its turn, a bang on whom something on the stage hurts, in
+    /// the colour of whose it is, and a light round who is healed.
+    fn moments(&mut self) {
+        for e in &self.m.log {
+            match e.what {
+                What::Skip { who } => {
+                    let (long, up, down) = STARS;
+                    let k = Keys::span((e.beat, e.beat + long), 1.0, up, down);
+                    self.extras.moments.push(Moment {
+                        what: Flare::Stars,
+                        who,
+                        col: GOLD,
+                        k,
+                        size: 1.0,
+                        seed: 0,
+                    });
+                }
+                What::Hurt {
+                    who,
+                    by,
+                    from: Cause::Own,
+                    ..
+                } => {
+                    let col = by.map_or(WHITE, |b| self.colour(b));
+                    self.moment(Flare::Burst, who, e.beat, col, (0.8, 0.6));
+                }
+                What::Heal { who, .. } => {
+                    self.moment(Flare::Glow, who, e.beat, GREEN, (1.3, 1.0));
+                    self.moment(Flare::Ring, who, e.beat, GREEN, (0.9, 0.6));
+                }
+                _ => {}
+            }
+        }
+        let from = |m: &Moment| m.k.0.first().map_or(0.0, |p| p.0);
+        self.extras.moments.sort_by(|a, b| from(a).total_cmp(&from(b)));
+    }
+
+    /// Something on fighter `who` that flares up at beat `t` and is gone `long` beats later.
+    fn moment(&mut self, what: Flare, who: usize, t: f64, col: V3, (long, size): (f64, f64)) {
+        self.extras.moments.push(Moment {
+            what,
+            who,
+            col,
+            k: Keys(vec![(t - 0.001, 0.0), (t, 1.0), (t + long, 0.0)]),
+            size,
+            seed: (7.0 * t) as u64,
+        });
+    }
+
     /// Stages one turn: everybody's ways in it, and what the fighter whose turn it is does.
     fn play(&mut self, turn: &Turn) {
         let me = turn.who;
@@ -296,48 +320,23 @@ impl<'m> Show<'m> {
             _ => None,
         });
         let one = strike.map_or(turn.hit(), |s| s.0);
-        let copied = log.iter().find_map(|e| match e.what {
-            What::Copy { of, slot, .. } => Some((of, slot)),
+        let steps = log.iter().filter_map(|e| match e.what {
+            What::Move { to, how: How::Step, .. } => Some((e.beat, to)),
             _ => None,
         });
-        let own = has_new_moves(&self.m.fighters[me].name);
-        let move_art = strike
-            .filter(|_| !own)
-            .and_then(|(_, slot)| self.art_of(me, slot, copied));
-        let form = move_art.as_ref().and_then(|a| a.1);
-        let on_foot = |e: &Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == me && e.beat < one);
-        let steps: Vec<(f64, Sq)> = (log.iter().filter(|e| on_foot(e)))
-            .filter_map(|e| match e.what {
-                What::Move { to, .. } => Some((e.beat, to)),
-                _ => None,
-            })
-            .collect();
-
-        let stood: Vec<Sq> = self.tracks.iter().map(Track::square).collect();
-        let (mut blows, others) = self.blows(me, one, &log, on_foot, &stood);
-        let me_at = steps.last().map_or(stood[me], |s| s.1);
-        let row = self.row(me, turn.sn, one, form, &log);
-        let (face, delays) = match own {
-            true => (None, Vec::new()),
-            false => self.facing(me, one, me_at, move_art, &log, &blows, &stood),
-        };
-        let delay = |who: usize, beat: f64| {
-            let its = delays.iter().find(|d| d.0 == who && beat >= one - 1e-6);
-            its.map_or(0.0, |d| d.1)
-        };
+        let steps = self.in_time(me, one, steps.collect());
+        let (blows, others) = self.blows(me, &log);
 
         // everything in the order it is seen
-        let steps = self.in_time(me, one, steps);
         let mut items: Vec<(f64, Item)> = steps.iter().map(|&(t, q)| (t, Item::Step(q))).collect();
-        items.extend((blows.iter().enumerate()).map(|(i, b)| (b.beat + delay(b.who, b.beat), Item::Blow(i))));
+        items.extend(blows.into_iter().map(|b| (b.beat, Item::Blow(b))));
         items.extend(others);
-        for e in &log {
-            if let What::Out { who, by } = e.what {
-                items.push((e.beat + delay(who, e.beat), Item::Out(who, by)));
-            }
-        }
+        items.extend(log.iter().filter_map(|e| match e.what {
+            What::Out { who, by } => Some((e.beat, Item::Out(who, by))),
+            _ => None,
+        }));
         items.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (mut walked, mut does): (Vec<Step>, Vec<Deed>) = (Vec::new(), Vec::new());
+        let (mut walked, mut does): (Vec<Step>, Vec<Hit>) = (Vec::new(), Vec::new());
         for (t, item) in items {
             match item {
                 Item::Step(to) => {
@@ -345,286 +344,86 @@ impl<'m> Show<'m> {
                     let before = walked.last().map_or(f64::NEG_INFINITY, |s: &Step| s.t.1);
                     // (nor before the last hit on it has landed, where there is time for that)
                     let from = (t - hop).max(before).max(self.tracks[me].hit(t - SHORT));
-                    let t = self.tracks[me].go((from, t), spot(to), true);
+                    let t = self.tracks[me].go((from, t), spot(to), false);
                     walked.push(Step { t, to });
                 }
-                Item::Blow(i) => does.extend(self.hit(&mut blows[i], t, one)),
-                Item::Goes(who, to, _, Some(way)) => self.sent(who, to, way, t),
-                Item::Goes(who, to, how, None) => self.goes(who, to, how, t, who == me),
-                Item::Swap(with) => {
-                    let (mine, its) = (self.tracks[me].here(), self.tracks[with].here());
-                    let what = Did::Swapped(with);
-                    let ends = |t: f64| (t, t + takes(&what, 1.0));
-                    let t = self.tracks[me].go(ends(t), its, false).0;
-                    self.tracks[with].go(ends(t), mine, false);
-                    self.tracks[with].hits.push(t);
-                    does.push(Deed { t, struck: t, what });
-                }
+                Item::Blow(b) => does.push(self.hit(b)),
+                Item::Sent(who, to, way) => self.sent(who, to, way, t),
+                Item::MakesRoom(who, to) => self.makes_room(who, to, t),
                 Item::Out(who, by) => self.out(who, by, t),
             }
         }
 
-        let plays = match strike {
-            None => Plays::Nothing,
-            Some((_, Slot::Ability)) => Plays::Ability,
-            Some((_, slot)) => Plays::Special { slot, of: copied },
-        };
-        if plays == Plays::Nothing && walked.is_empty() {
+        if strike.is_none() && walked.is_empty() {
             return;
         }
-        if strike.is_some() && !own {
-            self.brings(me, one, move_art, &log, &blows, &stood, &mut does);
-        }
-        // (one with drawings of its own winds up until the big beat, whatever it does before)
-        let first = does
-            .iter()
-            .map(|d| d.struck.min(d.t))
-            .filter(|_| !own)
-            .fold(one, f64::min);
-        let start = walked
-            .first()
-            .map_or(first - RING_ON.1, |s| s.t.1.min(first) - RING_ON.0);
+        let start = walked.first().map_or(one - RING_ON.1, |s| s.t.1.min(one) - RING_ON.0);
         let before = self.acts.last().map_or(f64::NEG_INFINITY, |a| a.t_one + ONE_AT_A_TIME);
         self.acts.push(Act {
             sn: turn.sn,
             who: me,
-            t_start: start.max(before).min(first - SHORT),
+            t_start: start.max(before).min(one - SHORT),
             t_one: one,
-            plays,
+            plays: strike.map(|s| s.1),
             steps: walked,
             does,
-            face,
-            row,
-            own,
         });
     }
 
-    /// The squares the strike of `me` in turn `sn` runs along; for the harp that plucks every string on the stage, those its
-    /// strings stand on.
-    fn row(&self, me: usize, sn: u32, one: f64, form: Option<Form>, log: &[&Event]) -> Vec<Sq> {
-        let row = log.iter().find_map(|e| match &e.what {
-            What::Row { who, sq, .. } if *who == me => Some(sq.clone()),
-            _ => None,
-        });
-        if row.is_some() || form != Some(Form::BigFan) {
-            return row.unwrap_or_default();
-        }
-        let mut strings: Vec<Sq> = Vec::new();
-        for e in self.m.log.iter().take_while(|e| e.beat < one + 1e-6) {
-            match &e.what {
-                What::Lay { by, what, sq, until } => {
-                    strings.retain(|q| !sq.contains(q));
-                    if *by == me && *what == Lay::String && *until > sn {
-                        strings.extend(sq);
-                    }
-                }
-                What::Clear { sq } => strings.retain(|q| !sq.contains(q)),
-                What::Hole { sq, .. } => strings.retain(|q| q != sq),
-                _ => {}
-            }
-        }
-        strings
-    }
-
-    /// The art of what `me` plays in `slot`, or of the special it plays back, and its form.
-    fn art_of(&self, me: usize, slot: Slot, copied: Option<(usize, Slot)>) -> Option<(&'static Art, Option<Form>)> {
-        let (who, slot) = copied.unwrap_or((me, slot));
-        let art = art(&self.m.fighters[who].name)?;
-        Some((art, art.form(slot)))
-    }
-
-    /// The hits of `me` on others in this turn, with the ways they send them, and everybody's other ways but its steps.
-    fn blows(
-        &self,
-        me: usize,
-        one: f64,
-        log: &[&Event],
-        on_foot: impl Fn(&Event) -> bool,
-        stood: &[Sq],
-    ) -> (Vec<Blow>, Vec<(f64, Item)>) {
+    /// The hits of `me` on others in this turn, and everybody's ways but its steps: one that makes room as it is hit
+    /// does so with the hit.
+    fn blows(&self, me: usize, log: &[&Event]) -> (Vec<Blow>, Vec<(f64, Item)>) {
         let mut blows: Vec<Blow> = Vec::new();
         for e in log {
-            let (who, dmg) = match e.what {
-                What::Hurt {
-                    who,
-                    by: Some(by),
-                    dmg,
-                    from: Cause::Hit | Cause::Flam | Cause::Bar,
-                    ..
-                } if by == me && who != me && e.beat >= one - 3.1 => (who, dmg),
-                What::Block { who, by, .. } if by == me && who != me => (who, 0),
-                _ => continue,
+            let What::Hurt {
+                who,
+                by: Some(by),
+                from: Cause::Hit,
+                ..
+            } = e.what
+            else {
+                continue;
             };
-            match blows
-                .iter_mut()
-                .find(|b| b.who == who && (b.beat - e.beat).abs() < 1e-6)
-            {
-                Some(b) => b.dmg += dmg,
-                None => blows.push(Blow {
-                    who,
-                    beat: e.beat,
-                    dmg,
-                    path: Vec::new(),
-                    thrown: false,
-                    carried: false,
-                    wall: false,
-                }),
+            // (two at once on the same one are seen as one)
+            let there = |b: &Blow| b.who == who && (b.beat - e.beat).abs() < 1e-6;
+            if by == me && who != me && !blows.iter().any(there) {
+                let (beat, path) = (e.beat, Vec::new());
+                blows.push(Blow { who, beat, path });
             }
         }
         let mut others = Vec::new();
-        let mut here = stood.to_vec();
-        for e in log.iter().filter(|e| !on_foot(e)) {
-            match e.what {
-                What::Move {
-                    who,
-                    to,
-                    how,
-                    way: way @ Some(_),
-                } => {
-                    others.push((e.beat, Item::Goes(who, to, how, way)));
-                    here[who] = to;
-                }
-                What::Move { who, to, how, .. } => {
-                    // the blow it comes from: one that has sent it nowhere yet, or on the same way as this one
-                    let its = |b: &&mut Blow| {
-                        let near = b.who == who && (b.beat - e.beat).abs() < 0.13;
-                        near && (b.path.is_empty() || !b.thrown && (b.beat - e.beat).abs() < 1e-6)
-                    };
-                    match blows.iter_mut().find(its) {
-                        Some(b) => {
-                            b.thrown = how == How::Throw;
-                            b.carried |= matches!(how, How::River | How::March);
-                            if b.path.is_empty() {
-                                b.path.push(here[who]);
-                            }
-                            match b.thrown {
-                                true => b.path.push(to),
-                                false => b.path.extend(line(here[who], to)),
-                            }
-                        }
-                        None => others.push((e.beat, Item::Goes(who, to, how, None))),
-                    }
-                    here[who] = to;
-                }
-                What::Swap { who, with } => {
-                    others.push((e.beat, Item::Swap(with)));
-                    here.swap(who, with);
-                    // (the cut on the way is the swap)
-                    blows.retain(|b| b.who != with || (b.beat - e.beat).abs() > 1e-6);
-                }
-                What::Crash { who } => {
-                    let into_the_wall = |b: &&mut Blow| {
-                        let up = b.path.windows(2).last().is_some_and(|w| w[1].r < w[0].r);
-                        b.who == who && up && !self.geo.on(i32::from(here[who].c), i32::from(here[who].r) - 1)
-                    };
-                    if let Some(b) = blows.iter_mut().rfind(into_the_wall) {
-                        b.wall = here[who].r == 0;
-                    }
-                }
-                _ => {}
+        let mut here: Vec<Sq> = self.tracks.iter().map(Track::square).collect();
+        for e in log {
+            let What::Move { who, to, how, way } = e.what else {
+                continue;
+            };
+            if how == How::Step {
+                continue;
             }
+            if let Some(way) = way {
+                others.push((e.beat, Item::Sent(who, to, way)));
+            } else {
+                // a hit on it that has sent it nowhere yet, or just now
+                let its = |b: &&mut Blow| {
+                    let near = b.who == who && (b.beat - e.beat).abs() < 0.13;
+                    near && (b.path.is_empty() || (b.beat - e.beat).abs() < 1e-6)
+                };
+                match blows.iter_mut().find(its) {
+                    Some(b) => {
+                        if b.path.is_empty() {
+                            b.path.push(here[who]);
+                        }
+                        b.path.extend(line(here[who], to));
+                    }
+                    None => others.push((e.beat, Item::MakesRoom(who, to))),
+                }
+            }
+            here[who] = to;
         }
         for b in blows.iter_mut().filter(|b| b.path.len() < 2) {
             b.path.clear();
         }
         (blows, others)
-    }
-
-    /// Which way the strike goes: along its row, else where it sends them, else to where they stand. A wave gets to one
-    /// after the other, and so does a ball that bounces on: how much later than its beat each one's hit is seen.
-    #[allow(clippy::too_many_arguments)]
-    fn facing(
-        &self,
-        me: usize,
-        one: f64,
-        at: Sq,
-        art: Option<(&'static Art, Option<Form>)>,
-        log: &[&Event],
-        blows: &[Blow],
-        stood: &[Sq],
-    ) -> (Option<Dir>, Vec<(usize, f64)>) {
-        let row = log.iter().find_map(|e| match &e.what {
-            What::Row { who, dir, sq, .. } if *who == me => Some((*dir, sq)),
-            _ => None,
-        });
-        let mut whom: Vec<usize> = Vec::new();
-        for b in blows {
-            if !whom.contains(&b.who) {
-                whom.push(b.who);
-            }
-        }
-        if whom.is_empty() {
-            whom.extend(log.iter().find_map(|e| match e.what {
-                What::Swap { with, .. } => Some(with),
-                _ => None,
-            }));
-        }
-        let wave = art.is_some_and(|a| a.1 == Some(Form::Wave));
-        if whom.is_empty() || row.is_some() && !wave {
-            return (row.map(|r| r.0), Vec::new());
-        }
-        let off = |q: Sq, from: Sq| (f64::from(q.c - from.c), f64::from(q.r - from.r));
-        let sum = |all: &[Spot]| all.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
-        let sent: Vec<Spot> = (blows.iter().filter(|b| b.path.len() > 1 && b.carried))
-            .map(|b| off(b.path[b.path.len() - 1], stood[b.who]))
-            .collect();
-        let stands: Vec<Spot> = whom.iter().map(|&v| off(stood[v], at)).collect();
-        let beam = log.iter().find_map(|e| match &e.what {
-            What::Plant {
-                what: Plant::Beam { sq },
-                ..
-            } => sq.first().map(|&q| off(q, at)),
-            _ => None,
-        });
-        let w = match beam {
-            Some(w) => w,
-            None if wave && !sent.is_empty() => sum(&sent),
-            None if wave => sum(&stands),
-            None => (stands.iter().copied())
-                .min_by(|a, b| (a.0 * a.0 + a.1 * a.1).total_cmp(&(b.0 * b.0 + b.1 * b.1)))
-                .unwrap_or((1.0, 0.0)),
-        };
-        if !wave {
-            // (the beach ball bounces on to the next one half a beat later)
-            let bounces = art.is_some_and(|(a, form)| a.key == "TENOR SAX" && form.is_none());
-            let late = |(i, &v): (usize, &usize)| (v, BOUNCE * i as f64);
-            let delays = if bounces {
-                whom.iter().enumerate().map(late).collect()
-            } else {
-                Vec::new()
-            };
-            return (Some(way(w)), delays);
-        }
-        let straight = match (w.0.abs() >= w.1.abs(), w.0 >= 0.0, w.1 >= 0.0) {
-            (true, true, _) => Dir::E,
-            (true, false, _) => Dir::W,
-            (false, _, true) => Dir::S,
-            (false, _, false) => Dir::N,
-        };
-        let face = row.map_or(straight, |r| r.0);
-        // (one that goes aslant is as far as it is across the stage)
-        let run = |s: Spot| {
-            if face.dc() == 0 {
-                s.1 * f64::from(face.dr())
-            } else {
-                s.0 * f64::from(face.dc())
-            }
-        };
-        let (c, r) = spot(at);
-        let end = match (row, face) {
-            (Some((_, sq)), _) => sq.iter().map(|&q| run(off(q, at))).fold(0.0, f64::max),
-            (_, Dir::E) => f64::from(self.geo.cols) - 1.0 - c,
-            (_, Dir::W) => c,
-            (_, Dir::S) => f64::from(self.geo.rows) - 1.0 - r,
-            _ => r,
-        };
-        let along: Vec<f64> = stands.iter().map(|&s| run(s)).collect();
-        let first = along.iter().copied().fold(f64::INFINITY, f64::min);
-        let delay = |a: f64| rolls(end, first) * (a - first);
-        // (one who is hit later anyway is hit when the record says)
-        let on_the_beat = |v: usize| blows.iter().any(|b| b.who == v && (b.beat - one).abs() < 1e-6);
-        let one_after_the_other = whom.iter().zip(&along).filter(|w| on_the_beat(*w.0));
-        (Some(face), one_after_the_other.map(|(&v, &a)| (v, delay(a))).collect())
     }
 
     /// When `me` takes its `steps`: as the record has them, or closer together where it is still pushed about or hit as the
@@ -662,51 +461,27 @@ impl<'m> Show<'m> {
         (steps.iter().enumerate()).map(|(i, s)| (time(i), s.1)).collect()
     }
 
-    /// A blow lands at `t`, the big beat being at `one`.
-    fn hit(&mut self, b: &mut Blow, t: f64, one: f64) -> Option<Deed> {
+    /// Blow `b` lands, and whom it hits slides away if it has to make room just then.
+    fn hit(&mut self, mut b: Blow) -> Hit {
         let track = &mut self.tracks[b.who];
         let here = track.square();
-        let what = |path: Vec<Sq>| match b.thrown {
-            true => Did::Threw { who: b.who, path },
-            false => Did::Hit {
-                who: b.who,
-                path,
-                wall: b.wall,
-            },
-        };
-        let mut shows = t;
-        let did = match b.path.last().copied().filter(|&to| to != here) {
-            Some(to) => {
+        let mut t = b.beat;
+        match b.path.last() {
+            Some(&to) if to != here => {
                 b.path[0] = here;
-                let did = what(b.path.clone());
-                shows = track.go((t, t + takes(&did, 1.0)), spot(to), false).0;
-                did
+                t = track.go((t, t + slide_s(b.path.len(), 1.0)), spot(to), true).0;
             }
-            None => what(vec![here]),
-        };
-        track.hits.push(shows);
-        if (shows - b.beat).abs() > 1e-6 {
-            self.late.push(Late {
-                who: b.who,
-                t: b.beat,
-                by: shows - b.beat,
-            });
+            _ => b.path = vec![here],
         }
-        // (a wave is struck on its beat, whenever it gets to somebody)
-        let struck = if t > b.beat + 1e-6 && b.beat >= one - 1e-6 {
-            b.beat
-        } else {
-            shows
-        };
-        Some(Deed {
-            t: shows,
-            struck,
-            what: did,
-        })
+        track.hits.push(t);
+        Hit {
+            t,
+            who: b.who,
+            path: b.path,
+        }
     }
 
-    /// Fighter `who` gets to `to` by a move with drawings of its own, on the way the move says: it is there at `t`, or it sets
-    /// off then.
+    /// Fighter `who` gets to `to` on the way a move says: it is there at `t`, or it sets off then.
     fn sent(&mut self, who: usize, to: Sq, way: Way, t: f64) {
         let time = if way.lands {
             (t - way.beats, t)
@@ -714,7 +489,7 @@ impl<'m> Show<'m> {
             (t, t + way.beats)
         };
         let to = spot(to);
-        self.jump(who, time, to, false, |from| Jump {
+        self.jump(who, time, to, |from| Jump {
             who,
             t: time,
             from,
@@ -726,49 +501,19 @@ impl<'m> Show<'m> {
         });
     }
 
-    /// Fighter `who` gets to `to` at `t` some other way: one of its `own`, or sent by somebody.
-    fn goes(&mut self, who: usize, to: Sq, how: How, t: f64, own: bool) {
-        let here = self.tracks[who].here();
+    /// Fighter `who` makes room at `t` and goes to `to`, if it isn't there yet.
+    fn makes_room(&mut self, who: usize, to: Sq, t: f64) {
         let to = spot(to);
-        if here == to {
+        if self.tracks[who].here() == to {
             return;
         }
-        let n = apart(here, to);
-        let sent = matches!(
-            how,
-            How::Push | How::Pull | How::Throw | How::Pipe | How::Spin | How::March | How::River | How::Slide
-        ) || matches!(how, How::Bounce | How::Squeeze | How::Glitch | How::Rewind);
-        let (time, lift) = match how {
-            _ if !own || sent => {
-                let lift = match how {
-                    How::Throw => 1.2,
-                    How::Pipe => 0.4,
-                    How::Spin => 0.15,
-                    How::Pull | How::Squeeze => 0.1,
-                    _ => 0.08,
-                };
-                ((t, t + if how == How::Glitch { 0.05 } else { 0.35 }), lift)
-            }
-            How::Strut => ((t - 0.3, t), 0.12),
-            How::Jump => ((t - 0.45, t), 0.5),
-            How::Dive | How::Fly => ((t - 0.9, t), 1.1),
-            How::Dark => ((t - 0.06, t), 0.0),
-            How::Ram | How::Step => ((t - 0.1, t + 0.12 * n), 0.05),
-            _ => ((t - 0.25, t + 0.12 * n), 0.05),
-        };
-        // (one that has to wait for the step before it, or for a hit on it to land, takes its time all the same)
-        let track = &self.tracks[who];
-        let from = track.free().max(track.hit(time.1 - 1e-6));
-        let time = match own && !sent && from > time.0 {
-            true => (from, time.1.max(from + (time.1 - time.0).min(NO_LESS))),
-            false => time,
-        };
-        self.jump(who, time, to, own && !sent, |from| Jump {
+        let time = (t, t + MAKES_ROOM.0);
+        self.jump(who, time, to, |from| Jump {
             who,
             t: time,
             from,
             to,
-            lift,
+            lift: MAKES_ROOM.1,
             turns: 0.0,
             h: (0.0, 0.0),
             slides: false,
@@ -776,10 +521,10 @@ impl<'m> Show<'m> {
     }
 
     /// A way of `who` that is shown by a [`Jump`]: `jump`, once it is clear from where.
-    fn jump(&mut self, who: usize, t: (f64, f64), to: Spot, own: bool, jump: impl FnOnce(Spot) -> Jump) -> (f64, f64) {
+    fn jump(&mut self, who: usize, t: (f64, f64), to: Spot, jump: impl FnOnce(Spot) -> Jump) -> (f64, f64) {
         let track = &mut self.tracks[who];
         let from = track.here();
-        let t = track.go(t, to, own);
+        let t = track.go(t, to, true);
         if let Some(leg) = track.legs.last_mut() {
             leg.jump = Some(self.extras.jumps.len());
         }
@@ -802,7 +547,7 @@ impl<'m> Show<'m> {
             .map_or(t, |l| l.t.0 + SLIDES * (l.t.1 - l.t.0));
         let leaves = slides.max(t + LEAVES);
         let way = (leaves, (t + LANDS).max(leaves + FLIES));
-        let (_, lands) = self.jump(who, way, gap, false, |from| Jump {
+        let (_, lands) = self.jump(who, way, gap, |from| Jump {
             who,
             t: way,
             from,
@@ -870,96 +615,6 @@ impl<'m> Show<'m> {
         best.map_or((q.0, f64::from(h) + 0.35), |b| b.1)
     }
 
-    /// Adds to the hits what else the strike of `me` at `one` brings: what stands and lies on the floor, what sticks to
-    /// somebody, who is guarded or frozen, and where something is going to fall from the sky.
-    #[allow(clippy::too_many_arguments)]
-    fn brings(
-        &mut self,
-        me: usize,
-        one: f64,
-        art: Option<(&'static Art, Option<Form>)>,
-        log: &[&Event],
-        blows: &[Blow],
-        stood: &[Sq],
-        does: &mut Vec<Deed>,
-    ) {
-        let on_beat = |what: Did| Deed {
-            t: one,
-            struck: one,
-            what,
-        };
-        let mut whom: Vec<usize> = Vec::new();
-        for b in blows.iter().filter(|b| b.dmg > 0) {
-            if !whom.contains(&b.who) {
-                whom.push(b.who);
-            }
-        }
-        let form = art.and_then(|a| a.1);
-        if form == Some(Form::Guard) {
-            let mut guarded = signed(log, |s| matches!(s, Sign::Shield(_) | Sign::Arch | Sign::Shut));
-            if guarded.is_empty() {
-                guarded = (log.iter())
-                    .filter_map(|e| match e.what {
-                        What::Heal { who, .. } => Some(who),
-                        _ => None,
-                    })
-                    .collect();
-            }
-            if guarded.is_empty() {
-                guarded.push(me);
-            }
-            does.insert(0, on_beat(Did::Guarded(guarded)));
-        }
-        // (whom a finger of the guitar helps, not hits)
-        let helps = |a: (&'static Art, Option<Form>)| a.0.key == "ACOUSTIC" && a.1 == Some(Form::BigFan);
-        if art.is_some_and(helps) {
-            let helped = log.iter().filter_map(|e| match e.what {
-                What::Heal { who, .. } if who != me => Some(who),
-                _ => None,
-            });
-            does.push(on_beat(Did::Guarded(helped.collect())));
-        }
-        if matches!(form, Some(Form::Drop | Form::Drops | Form::Leap)) {
-            let hardest = (blows.iter()).fold(None, |a: Option<&Blow>, b| match a {
-                Some(a) if a.dmg >= b.dmg => Some(a),
-                _ => Some(b),
-            });
-            let marked = match form {
-                Some(Form::Drops) if !whom.is_empty() => whom.iter().map(|&v| stood[v]).collect(),
-                _ => vec![hardest.map_or(self.tracks[me].square(), |b| stood[b.who])],
-            };
-            does.insert(0, on_beat(Did::Marked(marked)));
-        }
-        let frozen = signed(log, |s| s == Sign::Freeze);
-        if !frozen.is_empty() {
-            does.push(on_beat(Did::Froze(frozen)));
-        }
-        let sticks = match form {
-            Some(Form::Sticky(on)) => Some(on),
-            None => art.filter(|a| a.0.shape == Shape::Sticky).map(|_| On::Foe),
-            _ => None,
-        };
-        let stuck = match sticks {
-            Some(On::Foe) => whom.first().copied(),
-            Some(On::Itself) => Some(me),
-            Some(On::Either) => Some(whom.first().copied().unwrap_or(me)),
-            None => None,
-        };
-        does.extend(stuck.map(|on| on_beat(Did::Stuck(on))));
-        for e in log {
-            let what = match &e.what {
-                What::Land { who, sq, .. } if *who == me => Did::Landed(*sq),
-                What::Wall { sq, .. } => Did::Raised(sq.clone()),
-                What::Hole { sq, .. } => Did::Broke(vec![*sq]),
-                What::Lay { what, sq, .. } if *what == bf_dive::record::Lay::Bumper => Did::Raised(sq.clone()),
-                What::Lay { what, sq, .. } if *what == bf_dive::record::Lay::Wet => Did::Wet(sq.clone()),
-                _ => continue,
-            };
-            let (t, struck) = (e.beat, e.beat);
-            does.push(Deed { t, struck, what });
-        }
-    }
-
     /// The cue sheet, still in beats.
     fn done(mut self) -> Cues {
         for track in &self.tracks {
@@ -970,11 +625,9 @@ impl<'m> Show<'m> {
             }
         }
         // whoever is hit on its way is hit where it is just then
-        for d in self.acts.iter_mut().flat_map(|a| &mut a.does) {
-            if let Did::Hit { who, path, .. } = &mut d.what
-                && path.len() == 1
-            {
-                path[0] = near(self.tracks[*who].at(d.t));
+        for h in self.acts.iter_mut().flat_map(|a| &mut a.does) {
+            if h.path.len() == 1 {
+                h.path[0] = near(self.tracks[h.who].at(h.t));
             }
         }
         self.extras.jumps.sort_by(|a, b| a.t.0.total_cmp(&b.t.0));
@@ -986,78 +639,33 @@ impl<'m> Show<'m> {
             outs: self.outs,
             winner: self.m.winner,
             victory: self.m.t_ko().map(|t| 4.0 * f64::from(self.m.clock.victory(t))),
-            late: self.late,
         }
     }
-}
-
-/// On whom a sign that `is` one of these comes up, each once.
-fn signed(log: &[&Event], is: impl Fn(Sign) -> bool) -> Vec<usize> {
-    let mut whom = Vec::new();
-    for e in log {
-        if let What::On { who, sign, .. } = e.what
-            && is(sign)
-            && !whom.contains(&who)
-        {
-            whom.push(who);
-        }
-    }
-    whom
 }
 
 /// `cues` with seconds instead of beats, a `beat` each.
 fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
     let s = |t: &mut f64| *t *= beat;
     let both = |t: &mut (f64, f64)| (t.0, t.1) = (t.0 * beat, t.1 * beat);
-    let keys = |k: &mut Keys| k.0.iter_mut().for_each(|p| p.0 *= beat);
     for a in &mut cues.acts {
         s(&mut a.t_start);
         s(&mut a.t_one);
         a.steps.iter_mut().for_each(|p| both(&mut p.t));
-        for d in &mut a.does {
-            s(&mut d.t);
-            s(&mut d.struck);
-        }
+        a.does.iter_mut().for_each(|h| s(&mut h.t));
     }
     for o in &mut cues.outs {
         s(&mut o.t);
         s(&mut o.lands);
     }
     cues.victory.iter_mut().for_each(s);
-    for l in &mut cues.late {
-        s(&mut l.t);
-        s(&mut l.by);
-    }
     let e = &mut cues.extras;
-    for t in &mut e.things {
-        keys(&mut t.k);
-        keys(&mut t.size);
-        if let Place::At(c, r) = &mut t.at {
-            keys(c);
-            keys(r);
-        }
-        match &mut t.what {
-            super::cue::Kind::Bumper { hit } => keys(hit),
-            super::cue::Kind::Kettle { boom: Some(b) } => s(b),
-            _ => {}
-        }
-    }
-    e.cells.iter_mut().for_each(|c| keys(&mut c.k));
-    for p in &mut e.spots {
-        keys(&mut p.x);
-        keys(&mut p.y);
-        keys(&mut p.k);
-    }
-    e.walls.iter_mut().for_each(|w| both(&mut w.t));
-    for w in e.wet.iter_mut().chain(&mut e.holes) {
-        s(&mut w.0);
-        s(&mut w.1);
+    for m in &mut e.moments {
+        m.k.0.iter_mut().for_each(|p| s(&mut p.0));
     }
     e.jumps.iter_mut().for_each(|j| both(&mut j.t));
     for c in &mut e.carries {
         c.way.iter_mut().for_each(|w| s(&mut w.0));
     }
-    e.sizes.iter_mut().for_each(|z| keys(&mut z.1));
     e.hurts.iter_mut().for_each(|h| s(&mut h.1));
     e.told.iter_mut().for_each(|q| s(&mut q.1));
     cues

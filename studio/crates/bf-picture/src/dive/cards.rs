@@ -175,7 +175,7 @@ pub(super) fn stats(m: &Match, side: u8) -> Stats {
             } if ours(by) && !ours(who) => {
                 dealt[by] += u32::from(dmg);
                 let turn = m.turns.iter().find(|t| t.sn == e.sn);
-                if turn.is_none_or(|t| t.who != by) || !matches!(from, Cause::Hit | Cause::Flam) {
+                if turn.is_none_or(|t| t.who != by) || from != Cause::Hit {
                     continue;
                 }
                 match hits.iter_mut().rfind(|h| (h.0, h.1) == (e.sn, who)) {

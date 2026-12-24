@@ -164,14 +164,6 @@ impl<'a> Pen<'a> {
         self.poly(&pts, col, a);
     }
 
-    /// A rounded rectangle filled with `fill` and edged `sw` wide in `edge`, the edge on the outline's line.
-    #[allow(clippy::too_many_arguments)]
-    pub fn rrect_edged(&mut self, x: f64, y: f64, w: f64, h: f64, r: f64, fill: V3, edge: V3, sw: f64) {
-        let e = sw / 2.0;
-        self.rrect(x - e, y - e, w + sw, h + sw, r + e, edge, 1.0);
-        self.rrect(x + e, y + e, w - sw, h - sw, (r - e).max(0.0), fill, 1.0);
-    }
-
     /// A filled polygon.
     pub fn poly(&mut self, pts: &[(f64, f64)], col: V3, a: f64) {
         let v = self.v;
@@ -239,14 +231,6 @@ impl<'a> Pen<'a> {
                 }
             }
         }
-    }
-
-    /// `text` in the pixel font, its top left at `at`, each font pixel `cell` world pixels wide, in `col` over a
-    /// one-pixel `ink` outline.
-    pub fn words(&mut self, text: &str, at: (f64, f64), cell: f64, col: V3, ink: V3, a: f64) {
-        let m = crate::font::text_mask(text, 1);
-        self.mask(&crate::font::dilate(&m, 1), (at.0 - cell, at.1 - cell), cell, ink, a);
-        self.mask(&m, at, cell, col, a);
     }
 
     /// A ball picture (RGBA, the ball centred and filling it) drawn round `c` at radius `r`, turned by `angle`

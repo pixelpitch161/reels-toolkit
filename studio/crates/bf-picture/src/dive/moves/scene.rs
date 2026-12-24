@@ -5,11 +5,21 @@ use bf_dive::stage::Sq;
 
 use super::super::air::P3;
 use super::super::fighters::Fighters;
-use super::super::fx::{MID, Place, dist};
+use super::super::fx::{MID, Place, dist, polar, up};
 use super::super::geo::Geo;
 use super::super::numbers::{Health, bar_colour};
-use super::super::push;
 use crate::camera::V3;
+
+/// How far from the struck ball's middle a blow lands, floor units: between it and the striker, so the ball still
+/// reads.
+const OFF: f64 = 54.0;
+
+/// Where a blow that goes `way` over the floor touches the ball that stands at `foot`.
+fn touch(foot: (f64, f64), way: f64) -> P3 {
+    let s = dmath::sin(way);
+    let h = MID * (1.05 + if s < 0.0 { 0.75 } else { 0.2 } * s);
+    up(polar(foot, way, -OFF), h)
+}
 
 /// The stage at one moment.
 pub struct Scene<'a> {
@@ -117,7 +127,7 @@ impl Scene<'_> {
         } else {
             dmath::atan2(y - from.1, x - from.0)
         };
-        let at = push::touch(foot, way);
+        let at = touch(foot, way);
         ((at.0, at.1, at.2 + h - MID), way)
     }
 

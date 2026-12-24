@@ -4,18 +4,18 @@ use std::sync::{Arc, OnceLock};
 
 use bf_core::rng::Generator;
 use bf_dive::clock::Clock;
-use bf_dive::kit::KITS;
-use bf_dive::kit::Slot;
+use bf_dive::kit::{KITS, Slot};
 use bf_dive::lineup::{Kind, Start};
-use bf_dive::record::Match;
-use bf_dive::record::Play;
+use bf_dive::record::{Match, Play};
 use bf_dive::setup::{Pick, Setup};
-use bf_dive::stage::{StageMap, that_fit};
+use bf_dive::stage::{Sq, StageMap, that_fit};
 
-use super::cue::{Cues, Did};
+use super::cue::Cues;
 use super::director::direct;
 use super::fighters::Fighters;
+use super::fx::{Fx, WHITE, seg, up};
 use super::geo::Geo;
+use super::moves::{Art, Arts, Played, Scene};
 use super::places::Places;
 use super::{DiveArt, DivePicture, RequestArt, tests::plain_ball};
 use crate::camera::V3;
@@ -150,11 +150,6 @@ pub(crate) fn few() -> impl Iterator<Item = &'static Staged> {
     all().iter().step_by(8)
 }
 
-/// Whether somebody is hit by it.
-pub(crate) fn hits(what: &Did) -> bool {
-    matches!(what, Did::Hit { .. } | Did::Threw { .. } | Did::Swapped(_))
-}
-
 /// Every fighter's four moves, each once: whose, which, a fight that has it and the number of the turn that plays it, one
 /// that hits somebody where there is one.
 pub(crate) fn moves() -> &'static [(&'static str, Slot, &'static Staged, u32)] {
@@ -169,7 +164,7 @@ pub(crate) fn moves() -> &'static [(&'static str, Slot, &'static Staged, u32)] {
                     turn.play == Play::Move(slot) && s.m.fighters[turn.who].name == name
                 };
                 let mut played = turns().filter(|(s, a)| its(s, a.sn));
-                let hits = played.clone().find(|(_, a)| a.does.iter().any(|d| hits(&d.what)));
+                let hits = played.clone().find(|(_, a)| !a.does.is_empty());
                 let (s, a) = hits
                     .or_else(|| played.next())
                     .unwrap_or_else(|| panic!("{name} {slot:?}"));
@@ -204,6 +199,36 @@ pub(crate) fn seen(m: &Match) -> Option<f64> {
     m.ko().map(|o| m.clock.at(o.beat + 2.0))
 }
 
+/// Drawings for everybody, all of them the same: they throw as much light and paint as a move ever does, on the squares
+/// round the one that strikes and on everyone it hits. The fighters' own ones aren't known here.
+const LOUD: Art = Art {
+    play: loud,
+    ..Art::NONE
+};
+
+fn loud(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let (me, col) = (s.foot(p.who), s.ring(p.who));
+    let left = 1.0 - seg(b, 0.0, 1.5);
+    if b >= 0.0 && left > 0.0 {
+        let (c, r) = fx.geo().square_at(me);
+        for (c, r) in (r - 1..=r + 1).flat_map(|r| (c - 1..=c + 1).map(move |c| (c, r))) {
+            fx.square(Sq::new(c as i8, r as i8), col, left);
+        }
+        fx.pool(me, 130.0, WHITE, left);
+        fx.shock(me, 170.0, b / 1.5, WHITE);
+    }
+    for hit in &p.blows {
+        let (age, foot) = ((b - hit.b) * s.beat, s.foot(hit.who));
+        let (at, way) = s.side(hit.who, me);
+        if (0.0..0.2).contains(&age) {
+            fx.beam(up((me.0, me.1 - 50.0), at.2), at, 14.0, col, 1.0 - age / 0.2);
+        }
+        fx.blow(at, Some(way), col, 1.2, age, p.sn.into());
+        fx.shock(foot, 140.0, seg(age, 0.0, 0.4), s.color(p.who));
+        fx.scorch(foot, 90.0, 1.0 - seg(age, 0.0, 1.0), p.sn.into());
+    }
+}
+
 /// What the picture of `m` is drawn with, asked for by somebody who backs the first fighter.
 pub(crate) fn art(m: &Match) -> DiveArt {
     let colour = |f: usize| [60 + 23 * f as u8, 190 - 18 * f as u8, 90 + 19 * f as u8];
@@ -217,7 +242,7 @@ pub(crate) fn art(m: &Match) -> DiveArt {
             pick: Some(0),
         }),
         fps: 30,
-        moves: super::moves::Arts::default(),
+        moves: Arts(|_| Some(&LOUD)),
     }
 }
 

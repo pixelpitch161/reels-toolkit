@@ -561,9 +561,8 @@ fn leaves_at(m: &Match, ko: Option<f64>) -> f64 {
 
 impl TopBar {
     /// The top bar of the recorded match `m`, with the fighters' `names` as the video writes them; `ko` is when the last
-    /// knock-out is seen to land in the crowd, if somebody won, and `seen` when a hit on a fighter shows that the record has
-    /// at a second.
-    pub fn new(m: &Match, names: &[String], ko: Option<f64>, seen: &dyn Fn(usize, f64) -> f64) -> TopBar {
+    /// knock-out is seen to land in the crowd, if somebody won.
+    pub fn new(m: &Match, names: &[String], ko: Option<f64>) -> TopBar {
         let played = |l: &bf_dive::record::Light| {
             let its = |t: &&bf_dive::record::Turn| t.who == l.who && t.play == Play::Move(l.slot);
             m.turns.iter().filter(its).any(|t| (t.hit() - l.beat).abs() < 1.0)
@@ -580,7 +579,7 @@ impl TopBar {
         });
         let mut outs = vec![None; m.fighters.len()];
         for o in &m.outs {
-            outs[o.who] = Some(seen(o.who, m.clock.at(o.beat)));
+            outs[o.who] = Some(m.clock.at(o.beat));
         }
         let mut turns: Vec<(f64, usize)> = Vec::new();
         for turn in &m.turns {
@@ -599,7 +598,7 @@ impl TopBar {
             spots: spots(m),
             names: (0..2).map(|s| side_name(m, names, s)).collect(),
             pill_log: pill_log.collect(),
-            health: Health::new(m, seen),
+            health: Health::new(m),
             outs,
             turns,
         }
@@ -1385,7 +1384,7 @@ mod tests {
     const GOLD: V3 = [255.0, 214.0, 96.0];
 
     fn bar_of(m: &Match) -> TopBar {
-        TopBar::new(m, &names(m), seen(m), &|_, t| t)
+        TopBar::new(m, &names(m), seen(m))
     }
 
     fn at(img: &Rgb8, (x, y): (f64, f64)) -> V3 {
@@ -1628,7 +1627,7 @@ mod tests {
     fn every_name_fits_one_on_one() {
         let m = &recorded()[0];
         for key in bf_dive::kit::KITS.iter().map(|k| crate::names::drawn(k.key)) {
-            let bar = TopBar::new(m, &[key.to_string(), key.to_string()], seen(m), &|_, t| t);
+            let bar = TopBar::new(m, &[key.to_string(), key.to_string()], seen(m));
             let (_, log) = bar_over(&bar, m, 10.0, [0.0; 3]);
             let its: Vec<_> = log.boxes.iter().filter(|b| b.info == key).collect();
             assert_eq!(its.len(), 2, "{key}");
@@ -1658,7 +1657,7 @@ mod tests {
         assert_eq!(all(duel, 10.0), ["FLUTE", "TUBA"]);
         assert_eq!(all(squads, 10.0), ["FLUTES", "EUPHONIUMS"]);
         assert_eq!(all(teams, 10.0), ["3 LEFT", "3 LEFT"]);
-        assert_eq!(all(teams, teams.clock.at(97.0)), ["1 LEFT", "2 LEFT"]);
+        assert_eq!(all(teams, teams.clock.at(93.0)), ["1 LEFT", "2 LEFT"]);
         assert_eq!(all(free, 10.0), ["FREE FOR ALL", "4 LEFT"]);
         assert_eq!(plural("BASS SAX"), "BASS SAXES");
         assert_eq!(plural("TIMPANI"), "TIMPANI");
@@ -1689,7 +1688,7 @@ mod tests {
             let bar = bar_of(m);
             let last = f64::from(m.clock.bars - 1) * m.clock.bar;
             // (a fight that is won too late for the video ends with its last bar too)
-            let Some(k) = seen(m).filter(|&k| k + 1.0 < last) else {
+            let Some(k) = seen(m).filter(|&k| k + STANDS_ON < last) else {
                 assert_eq!((bar.shown(last), bar.shown(last + 0.5)), (1.0, 0.0));
                 nobody += usize::from(m.winner.is_none());
                 continue;

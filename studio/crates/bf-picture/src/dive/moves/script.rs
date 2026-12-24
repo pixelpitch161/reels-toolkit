@@ -1,4 +1,4 @@
-//! What the fighters' own moves do in a fight, in their own words, ready for their drawings: every move that is played
+//! What the fighters' moves do in a fight, in their own words, ready for their drawings: every move that is played
 //! ([`Played`]) and everything that stays on the stage ([`Stay`]), taken from the record once ([`Script`]).
 
 use std::fmt;
@@ -40,8 +40,6 @@ pub struct Blow {
     pub b: f64,
     /// Whom it hits.
     pub who: usize,
-    /// How much of its health it takes (0: something has saved it).
-    pub dmg: u16,
 }
 
 /// A move that is played.
@@ -134,7 +132,7 @@ impl Stay {
     }
 }
 
-/// The fighters' own moves in one fight, and their drawings.
+/// The fighters' moves in one fight, and their drawings.
 #[derive(Clone, Default)]
 pub struct Script {
     /// Each fighter's drawings, if it has some.
@@ -187,7 +185,7 @@ impl Script {
             arts: (0..m.fighters.len()).map(own).collect(),
             colors: colors.to_vec(),
             rings: rings.to_vec(),
-            health: Health::new(m, &|f, t| cues.shows(f, t)),
+            health: Health::new(m),
             beat: cues.beat(),
             plays: Vec::new(),
             stays: Vec::new(),
@@ -224,10 +222,8 @@ impl Script {
                 _ => None,
             });
             for e in log() {
-                match e.what {
-                    What::Move { who, to, .. } => at[who] = to,
-                    What::Swap { who, with } => at.swap(who, with),
-                    _ => {}
+                if let What::Move { who, to, .. } = e.what {
+                    at[who] = to;
                 }
             }
             let Some((one, slot)) = strike.filter(|_| self.arts[me].is_some()) else {
@@ -257,19 +253,9 @@ impl Script {
                 What::Hurt {
                     who,
                     by: Some(by),
-                    dmg,
                     from,
                     ..
-                } if by == me && from != Cause::Own => Some(Blow {
-                    b: e.beat - one,
-                    who,
-                    dmg,
-                }),
-                What::Block { who, by, .. } if by == me => Some(Blow {
-                    b: e.beat - one,
-                    who,
-                    dmg: 0,
-                }),
+                } if by == me && from != Cause::Own => Some(Blow { b: e.beat - one, who }),
                 _ => None,
             });
             let act = cues.acts.iter().find(|a| a.sn == turn.sn);
@@ -351,16 +337,6 @@ impl Script {
             it.did.sort_by(|a, b| a.b.total_cmp(&b.b));
         }
         stays
-    }
-
-    /// The moves that are played.
-    pub fn plays(&self) -> &[Played] {
-        &self.plays
-    }
-
-    /// What stays on the stage.
-    pub fn stays(&self) -> &[Stay] {
-        &self.stays
     }
 
     /// The stage at `t`, seconds.
@@ -448,7 +424,7 @@ fn rides(stays: &mut [Stay]) -> Vec<(usize, f64, Stay)> {
         it.did.retain(|t| t.name != CARRIED);
         let mut now = it.clone();
         for w in went {
-            let to = |q: Sq| w.sq.chunks_exact(2).find(|p| p[0] == q).map_or(q, |p| p[1]);
+            let to = |q: Sq| w.sq.as_chunks::<2>().0.iter().find(|p| p[0] == q).map_or(q, |p| p[1]);
             // (what is said once the ride has begun knows of it)
             let before = now.did.iter_mut().filter(|t| t.b < w.b - w.n - 1e-6);
             for q in before.chain([&mut now.came]).flat_map(|t| &mut t.sq) {

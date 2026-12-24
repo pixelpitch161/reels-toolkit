@@ -484,23 +484,6 @@ impl Person {
         self.shirt[2]
     }
 
-    /// The screen points of the hands it holds up, doing `act`, and a head's radius there.
-    #[cfg(test)]
-    pub fn hands(&self, view: &View, act: &Act) -> (Vec<(f64, f64)>, f64) {
-        let (x, y, h) = self.head(act);
-        let r = HEAD * self.size * view.px_per_unit(x, y, h);
-        let s = view.to_screen(x, y, h);
-        let c = (s.0 + act.sway * r, s.1);
-        let hands = act
-            .arms
-            .iter()
-            .zip([-1.0, 1.0])
-            .filter_map(|(arm, lr)| limb(*arm, lr, c, r))
-            .map(|l| (c.0 + l.h.0 * r, c.1 + l.h.1 * r))
-            .collect();
-        (hands, r)
-    }
-
     /// Draws this person doing `act`.
     pub fn draw(&self, fr: &mut Frame, view: &View, act: &Act) {
         let (x, y, h) = self.head(act);

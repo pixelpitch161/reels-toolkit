@@ -4,12 +4,11 @@
 //! it is red and blinks. It hangs over its ball, and slides down to its ball's foot where it would cover the face of
 //! somebody behind, or a special's name.
 //!
-//! A number says how much, and nothing else: white for a hit, orange for fire, green for poison, light green with a plus for
-//! health won back. The hits of one attack on one fighter within a beat are one number that counts up. No number ever lies on
-//! another or on a special's name: each gets its own place once, before the video starts ([`Numbers::place`]), so none ever
-//! jumps.
+//! A number says how much, and nothing else: white for a hit, light green with a plus for health won back. The hits of
+//! one attack on one fighter within a beat are one number that counts up. No number ever lies on another or on a
+//! special's name: each gets its own place once, before the video starts ([`Numbers::place`]), so none ever jumps.
 
-use bf_dive::record::{Cause, Match, What};
+use bf_dive::record::{Match, What};
 
 use super::fighters::seg;
 use super::hud::{INK, Paint, RED, WHITE, ease, ease_out, screen};
@@ -45,8 +44,8 @@ pub struct Health {
 }
 
 impl Health {
-    /// Everybody's health in the recorded match `m`; `seen` is when a hit on a fighter shows that the record has at a second.
-    pub fn new(m: &Match, seen: &dyn Fn(usize, f64) -> f64) -> Health {
+    /// Everybody's health in the recorded match `m`.
+    pub fn new(m: &Match) -> Health {
         // (nothing: whoever is out has none left, whatever the count says)
         let mut changes: Vec<Vec<(f64, Option<f64>)>> = vec![Vec::new(); m.fighters.len()];
         for e in &m.log {
@@ -56,7 +55,7 @@ impl Health {
                 What::Out { who, .. } => (who, None),
                 _ => continue,
             };
-            changes[who].push((seen(who, m.clock.at(e.beat)), by));
+            changes[who].push((m.clock.at(e.beat), by));
         }
         let of = changes.into_iter().map(|mut its| {
             its.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -183,25 +182,13 @@ const FOOT: f64 = 0.52;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Of {
     Hit,
-    Fire,
-    Poison,
     Heal,
 }
 
 impl Of {
-    fn from(cause: Cause) -> Of {
-        match cause {
-            Cause::Burn | Cause::Fire => Of::Fire,
-            Cause::Poison => Of::Poison,
-            _ => Of::Hit,
-        }
-    }
-
     fn colour(self) -> V3 {
         match self {
             Of::Hit => WHITE,
-            Of::Fire => [255.0, 158.0, 44.0],
-            Of::Poison => [146.0, 226.0, 52.0],
             Of::Heal => [96.0, 255.0, 156.0],
         }
     }
@@ -253,7 +240,7 @@ impl Pop {
         let n = f64::from(self.hits[0].1) + self.hits[1..].iter().map(more).sum::<f64>();
         let text = match self.of {
             Of::Heal => format!("+{}", n.round()),
-            _ => format!("{}", n.round()),
+            Of::Hit => format!("{}", n.round()),
         };
         let cell = if self.sum() >= BIG { 3 } else { 2 } + i32::from(t - last < POPS);
         let (w, h) = (width(&text, cell as u32) + bolder(cell), 7 * cell);
@@ -360,9 +347,8 @@ impl BarLook {
 
 impl Numbers {
     /// The bars and numbers of the recorded match `m`; the bars stand from bar 1's end until `ko`, when the last knock-out
-    /// is seen, or without one until the last bar starts. `seen` is when a hit on a fighter shows that the record has at a
-    /// second: a number comes with its hit.
-    pub fn new(m: &Match, ko: Option<f64>, seen: &dyn Fn(usize, f64) -> f64) -> Numbers {
+    /// is seen, or without one until the last bar starts.
+    pub fn new(m: &Match, ko: Option<f64>) -> Numbers {
         let last = f64::from(m.clock.bars - 1) * m.clock.bar - 0.4;
         let until = ko.filter(|_| m.winner.is_some()).map_or(last, |ko| ko.min(last));
         let mut pops: Vec<Pop> = Vec::new();
@@ -370,14 +356,14 @@ impl Numbers {
         let mut open: Vec<(u32, Option<usize>, usize)> = Vec::new();
         for e in &m.log {
             let (who, by, n, of) = match e.what {
-                What::Hurt { who, by, dmg, from, .. } => (who, by, dmg, Of::from(from)),
+                What::Hurt { who, by, dmg, .. } => (who, by, dmg, Of::Hit),
                 What::Heal { who, by, amount, .. } => (who, Some(by), amount, Of::Heal),
                 _ => continue,
             };
             if n == 0 {
                 continue;
             }
-            let t = seen(who, m.clock.at(e.beat));
+            let t = m.clock.at(e.beat);
             let same = open.iter().find(|&&(sn, its, i)| {
                 let p = &pops[i];
                 (sn, its, p.who, p.of) == (e.sn, by, who, of) && t <= p.from() + m.clock.beat() + 1e-6
@@ -398,10 +384,10 @@ impl Numbers {
         }
         let mut outs = vec![None; m.fighters.len()];
         for o in &m.outs {
-            outs[o.who] = Some(seen(o.who, m.clock.at(o.beat)));
+            outs[o.who] = Some(m.clock.at(o.beat));
         }
         Numbers {
-            health: Health::new(m, seen),
+            health: Health::new(m),
             pops,
             beat: m.clock.beat(),
             shows: (m.clock.bar, until),
@@ -578,7 +564,7 @@ mod tests {
     #[test]
     fn health_is_counted_to_the_records_end() {
         for m in recorded().iter().chain(many()) {
-            let health = Health::new(m, &|_, t| t);
+            let health = Health::new(m);
             for (f, &hp) in m.hp.iter().enumerate() {
                 assert_eq!(health.at(f, 1e9), f64::from(hp), "{:?} {}: fighter {f}", m.kind, m.seed);
                 assert_eq!(health.at(f, 0.0), 1000.0);
@@ -600,8 +586,8 @@ mod tests {
     #[test]
     fn the_loss_stays_white_for_a_moment() {
         let m = &recorded()[0];
-        let health = Health::new(m, &|_, t| t);
-        // (the TUBA hits the FLUTE for 90 on beat 20)
+        let health = Health::new(m);
+        // (the TUBA hits the FLUTE for 70 on beat 20)
         let t = m.clock.at(20.0);
         let (before, hit, later) = (
             health.shown(0, t - 0.01),
@@ -609,7 +595,7 @@ mod tests {
             health.shown(0, t + 0.7),
         );
         assert!((before.0 - before.1).abs() < 1e-9 && (before.0 - hit.1).abs() < 1e-9);
-        assert!((hit.1 - hit.0 - 0.09).abs() < 1e-9, "{hit:?}");
+        assert!((hit.1 - hit.0 - 0.07).abs() < 1e-9, "{hit:?}");
         assert!((later.0 - hit.0).abs() < 1e-9 && (later.1 - later.0).abs() < 1e-9);
     }
 
@@ -617,7 +603,7 @@ mod tests {
     #[test]
     fn numbers_say_what_was_lost() {
         for m in recorded().iter().chain(&many()[..60]) {
-            let numbers = Numbers::new(m, None, &|_, t| t);
+            let numbers = Numbers::new(m, None);
             for f in 0..m.fighters.len() {
                 let sum = |heal: bool| {
                     let its = numbers.pops.iter().filter(|p| p.who == f && (p.of == Of::Heal) == heal);
@@ -766,7 +752,7 @@ mod tests {
     #[test]
     fn bars_are_drawn_as_long_as_the_health() {
         let m = &recorded()[0];
-        let numbers = Numbers::new(m, None, &|_, t| t);
+        let numbers = Numbers::new(m, None);
         let paint = Paint {
             colors: &rings(m),
             rings: &rings(m),
@@ -789,10 +775,13 @@ mod tests {
         let gold = rings(m)[0];
         let (all, wide) = count(m.clock.at(6.0), gold);
         assert_eq!(all as f64, wide);
-        // (90 lost on beat 20: 910 left)
+        // (67 lost on beat 12, and 70 on beat 20: of 933 that leaves 863)
         let t = m.clock.at(20.0) + 0.1;
-        assert_eq!(count(t, gold).0 as f64, (0.91 * wide).round());
-        assert_eq!(count(t, WHITE).0 as f64, wide - (0.91 * wide).round());
+        assert_eq!(count(t, gold).0 as f64, (0.863 * wide).round());
+        assert_eq!(
+            count(t, WHITE).0 as f64,
+            (0.933 * wide).round() - (0.863 * wide).round()
+        );
         let low = (0..600)
             .map(|i| 0.1 * f64::from(i))
             .find(|&t| numbers.health.low_since(0, t).is_some());
