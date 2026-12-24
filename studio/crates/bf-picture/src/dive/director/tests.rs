@@ -69,6 +69,7 @@ fn every_strike_lands_on_its_beat() {
                         who,
                         to,
                         how: Way::Step,
+                        ..
                     } if who == turn.who && e.beat < turn.hit() => Some((m.clock.at(e.beat), to)),
                     _ => None,
                 })

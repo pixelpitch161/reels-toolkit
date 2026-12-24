@@ -51,6 +51,8 @@ use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
+use super::tricks::piece::Parts;
+use super::tricks::{Pictures, Tricks};
 use crate::bold::px::rnd;
 use crate::boxlook::{Ball, DrawnBall, Rig, Solid, View, fx::Spray};
 use crate::camera::V3;
@@ -220,6 +222,19 @@ impl Place {
         Place { at, ..self }
     }
 
+    /// The same page turned by `ang` about its own upright: a card seen narrower and narrower, up to PI / 2, then from
+    /// behind.
+    pub fn turned(self, ang: f64) -> Place {
+        let ((ax, ay, ah), (bx, by, bh)) = (self.x, self.y);
+        // (its normal, toward whoever looks at it)
+        let n = (ay * bh - ah * by, ah * bx - ax * bh, ax * by - ay * bx);
+        let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+        Place {
+            x: (ax * c + n.0 * s, ay * c + n.1 * s, ah * c + n.2 * s),
+            ..self
+        }
+    }
+
     /// Lying level (a record, a drumhead), its page's right at angle `ang` over the floor.
     pub fn level(at: P3, ang: f64) -> Place {
         let (c, s) = (dmath::cos(ang), dmath::sin(ang));
@@ -285,6 +300,11 @@ impl Tool {
         self.part(Form::Poly(pts), col)
     }
 
+    /// A flat plate with these corners in the world, whichever way it stands: one side of a box.
+    pub fn side(&mut self, pts: &[P3], col: V3) -> &mut Tool {
+        self.part(Form::Poly(pts.to_vec()), col)
+    }
+
     /// An ellipse round `c`, `rx` by `ry`.
     pub fn oval(&mut self, c: (f64, f64), rx: f64, ry: f64, col: V3) -> &mut Tool {
         let pts: Vec<(f64, f64)> = (0..20)
@@ -326,6 +346,11 @@ impl Tool {
     /// The last part is its own colour all over, and casts no shadow: a layer of a flame.
     pub fn flat(&mut self) -> &mut Tool {
         self.finish(Finish::Flat)
+    }
+
+    /// Its page's middle, and its parts.
+    pub(super) fn taken(self) -> (P3, Vec<Part>) {
+        (self.place.at, self.parts)
     }
 
     /// All of it `k` of its size, round its page's middle.
@@ -398,6 +423,8 @@ pub struct Struck {
     pub balls: Vec<Ball>,
     /// Blocks and panels that stand in the world with the light and the shadows of the stage's own.
     pub solids: Vec<Solid>,
+    /// What is done to the picture as a whole ([`super::tricks`]).
+    pub tricks: Tricks,
 }
 
 impl Struck {
@@ -410,6 +437,7 @@ impl Struck {
         self.dark = self.dark.max(other.dark);
         self.balls.extend(other.balls);
         self.solids.extend(other.solids);
+        self.tricks.join(other.tricks);
     }
 
     /// The show's rig with the strikes' strongest lights in it.
@@ -435,7 +463,16 @@ impl Struck {
     /// Adds the glows to the painted world `arr`, `depth` deep, on which the balls in `drawn` stand: each is kept off their
     /// middles, where it would bleach who stands there (one beside a ball ends at its middle, and one set on a ball goes
     /// round it instead), and little of it falls on the `rings` where they show, which say whose side that one is on.
-    pub fn draw_glows(&self, arr: &mut Img<f32>, depth: &Img<f32>, view: &View, drawn: &[DrawnBall], rings: &[RingAt]) {
+    /// (`parts` are the cameras of a stage that has moved.)
+    pub(super) fn draw_glows(
+        &self,
+        arr: &mut Img<f32>,
+        depth: &Img<f32>,
+        view: &View,
+        parts: Option<&Parts>,
+        drawn: &[DrawnBall],
+        rings: &[RingAt],
+    ) {
         if self.glows.is_empty() {
             return;
         }
@@ -445,6 +482,7 @@ impl Struck {
             .map(|(x, y)| ((x, y), std::array::from_fn(|c| f64::from(arr.px(x, y)[c]))))
             .collect();
         for g in &self.glows {
+            let view = parts.and_then(|p| p.air(g.at)).unwrap_or(view);
             let k = view.px_per_unit(g.at.0, g.at.1, g.at.2);
             let s = view.to_screen(g.at.0, g.at.1, g.at.2);
             if g.k > 0.0 && k > 0.0 && s.0.is_finite() && s.1.is_finite() {
@@ -507,6 +545,8 @@ pub struct Fx<'a> {
     pub solid: f64,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
+    /// What shows the fighters' pictures, for those who draw on the boards with them.
+    pub(super) pics: Option<Pictures<'a>>,
 }
 
 impl<'a> Fx<'a> {
@@ -521,6 +561,7 @@ impl<'a> Fx<'a> {
             solid: 1.0,
             sheet,
             clear,
+            pics: None,
         }
     }
 
@@ -528,6 +569,11 @@ impl<'a> Fx<'a> {
     pub fn done(self) -> Struck {
         shadows(&self.out.air, self.sheet);
         self.out
+    }
+
+    /// The stage's measures.
+    pub(super) fn geo(&self) -> &Geo {
+        &self.ground.geo
     }
 
     /// Whether there are boards at floor point `p`: no gap, and not past the stage's edge.
@@ -1510,7 +1556,7 @@ mod tests {
         let side = [160.0, 40.0, 220.0];
         let mut arr = Img::filled(360, 640, &side);
         let depth = Img::filled(360, 640, &[1e6]);
-        struck.draw_glows(&mut arr, &depth, &view, &[], &[ring]);
+        struck.draw_glows(&mut arr, &depth, &view, None, &[], &[ring]);
         let brighter = |(x, y): (usize, usize)| arr.px(x, y)[1] - side[1];
         assert!(brighter(near(1.08)) < 30.0, "{} on the ring", brighter(near(1.08)));
         assert!(brighter(near(1.4)) > 60.0, "{} beside it", brighter(near(1.4)));

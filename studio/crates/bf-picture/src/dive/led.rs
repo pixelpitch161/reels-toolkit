@@ -140,6 +140,11 @@ impl Led {
         self.words.push(((at.0 as i32 - PAD, at.1 as i32 - PAD), page));
     }
 
+    /// Lays a picture (RGBA) on the wall as the screen shows it, its top left at that pixel, under every word.
+    pub(super) fn show(&mut self, page: ((i32, i32), Img<u8>)) {
+        self.words.push(page);
+    }
+
     /// Every lamp's colour, row by row, left to right.
     #[cfg(test)]
     pub(super) fn lamps(&self) -> Vec<V3> {

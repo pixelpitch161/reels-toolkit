@@ -687,6 +687,24 @@ impl Festival {
         .collect()
     }
 
+    /// The floor point in the stage's middle.
+    pub(super) fn middle(&self) -> (f64, f64) {
+        (
+            self.geo.x0 + 0.5 * self.geo.side(),
+            self.geo.y0 + 0.5 * self.geo.depth(),
+        )
+    }
+
+    /// Whether item `key` is a part of the stage itself: its lips, its pits' lamps.
+    pub(super) fn of_stage(key: u64) -> bool {
+        (LIPS..OWN).contains(&key)
+    }
+
+    /// How many of [`Festival::solids`], from the first one, are the stage's body.
+    pub(super) fn body(&self) -> usize {
+        self.geo.slabs().len()
+    }
+
     /// Draws one of [`Festival::items`]; `pulse` is the beat's, 1 on it.
     pub fn draw_item(&self, key: u64, fr: &mut Frame, view: &View, now: &ShowNow, led: &Led, pulse: f64) {
         match key {
@@ -1105,8 +1123,9 @@ impl Festival {
 
     /// The glows the bloom catches: the light strips, the footlights, the festoons' bulbs and the stalls' doorways. (The
     /// sun's halo is the sky's own, the lamps' the air's: a glow over a bright disc bleaches it.)
-    pub fn glows(&self, fr: &mut Frame, view: &View, pulse: f64) {
-        self.pits.glows(fr, view, pulse);
+    /// (`stage` is the view the stage itself is seen through.)
+    pub fn glows(&self, fr: &mut Frame, view: &View, stage: &View, pulse: f64) {
+        self.pits.glows(fr, stage, pulse);
         let warm = [255.0, 150.0, 66.0];
         for (bulbs, _) in self.festoons() {
             for (x, y, h) in bulbs {
@@ -1120,7 +1139,7 @@ impl Festival {
             fr.glow(s.0, s.1, 2.2 * half * view.px_per_unit(x, y, h), warm, 0.26);
         }
         // the strip's light, a row of small glows along every open edge
-        let step = 25.0;
+        let (step, view) = (25.0, stage);
         for e in &self.edges {
             let (out, h, k) = match e.side {
                 Side::Left | Side::Right => (7.0, 0.0, 0.22),
@@ -1509,7 +1528,7 @@ mod tests {
         }
 
         fn glows(&self, fr: &mut Frame, view: &View, _: &[DrawnBall]) {
-            self.place.glows(fr, view, 0.5);
+            self.place.glows(fr, view, view, 0.5);
         }
 
         fn air(&self, img: &mut Img<f64>, view: &View) {

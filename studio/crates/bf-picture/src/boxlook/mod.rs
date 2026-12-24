@@ -449,6 +449,7 @@ impl Kit {
         }
         let mut entries: Vec<(f64, Entry)> = Vec::new();
         for (si, faces) in world_faces.iter().enumerate() {
+            let view = hooks.seen(Thing::Solid(si)).unwrap_or(view);
             for (fi, f) in faces.iter().enumerate() {
                 if solid::faces_camera(view, f) {
                     entries.push((view.world_depth(f.ctr), Entry::Face(si, fi)));
@@ -462,6 +463,7 @@ impl Kit {
         }
         for item in hooks.items(view) {
             let (x, y, h) = item.at;
+            let view = hooks.seen(Thing::Item(&item)).unwrap_or(view);
             entries.push((view.depth(x, y, h), Entry::Item(item)));
         }
         let mut report = FrameReport::default();
@@ -475,6 +477,7 @@ impl Kit {
                 continue;
             }
             let (x, y, h) = b.at;
+            let view = hooks.seen(Thing::Ball(k)).unwrap_or(view);
             entries.push((view.depth(x, y, h), Entry::Ball(k)));
         }
         // items.sort(key=lambda it: -it[0]): a stable sort, far to near, as Boxing's painter
@@ -484,10 +487,12 @@ impl Kit {
         for (_, e) in &entries {
             match e {
                 Entry::Ball(k) => {
+                    let view = hooks.seen(Thing::Ball(*k)).unwrap_or(view);
                     drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k]));
                     lap("balls");
                 }
                 Entry::Face(si, fi) => {
+                    let view = hooks.seen(Thing::Solid(*si)).unwrap_or(view);
                     solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]);
                     lap("solids");
                 }
@@ -496,6 +501,7 @@ impl Kit {
                     lap("people");
                 }
                 Entry::Item(item) => {
+                    let view = hooks.seen(Thing::Item(item)).unwrap_or(view);
                     hooks.draw_item(item, &mut fr, view, &rig);
                     lap("items");
                 }
@@ -601,9 +607,24 @@ pub struct Drawn {
     pub report: FrameReport,
 }
 
+/// Something in the frame that may be seen through a view of its own ([`Hooks::seen`]): one of the shot's surfaces, solids
+/// or balls, or one of the game's items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thing<'a> {
+    Surface(usize),
+    Solid(usize),
+    Ball(usize),
+    Item(&'a Item),
+}
+
 /// What the game draws itself, at Boxing's own points of the frame. Every method has a do-nothing default.
 #[allow(unused_variables)] // the defaults do nothing with their arguments
 pub trait Hooks: Sync {
+    /// The view `what` is seen through, where that is not the frame's own: a part of the place that has moved is drawn where
+    /// it rests, through [`View::moved`]. (None: the frame's.)
+    fn seen(&self, what: Thing<'_>) -> Option<&View> {
+        None
+    }
     /// The background before anything: sky, a far wall, a backdrop (`fx::sky_wall` paints a sunset gradient on a
     /// far upright plane). `arr` starts as `KitOptions::bg`; `depth` as far.
     fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {}

@@ -61,6 +61,7 @@ mod squares;
 mod sweeps;
 #[cfg(test)]
 mod tests;
+pub mod tricks;
 mod victory;
 mod waves;
 
@@ -90,13 +91,16 @@ use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
 use self::moves::{Arts, Script};
-use self::numbers::{Numbers, OnScreen};
+use self::numbers::{BarLook, Numbers, OnScreen};
 use self::people::People;
 use self::places::Places;
 use self::powers::Powers;
-use self::scene::Scene;
+use self::scene::{Keeps, Scene};
 use self::sheet::Sheet;
 use self::show::ShowNow;
+use self::tricks::piece::Parts;
+use self::tricks::whole::Shown;
+use self::tricks::{Pictures, Tricks};
 use self::victory::Victory;
 use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot, View};
 use crate::camera::V3;
@@ -294,12 +298,69 @@ impl DivePicture {
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
         let t = f.min(self.nf() - 1) as f64 / f64::from(self.fps());
         let mut led = self.led(t);
-        let now = self.now(t, led.mean());
+        let mut now = self.now(t, led.mean());
+        let mut top = self.sheet(&now);
+        let tricks = std::mem::take(&mut top.1.tricks);
+        // (the moment the world is shown at: this one, but for a move that plays another one again)
+        let mut shown = None;
+        if tricks != Tricks::default() {
+            shown = self.other(&tricks, &mut led, &mut now);
+            if let Some(shown) = &shown
+                && tricks.again.is_some()
+            {
+                top = self.sheet(shown);
+            }
+        }
         self.speak(&mut led, &now);
-        let mut img = self.world(&now, &led);
+        let name = self.banners.name_at(&now.view, t);
+        tricks
+            .lamps
+            .page(&mut led, &now.view, &self.geo, &self.pictures(), name);
+        let shown = shown.as_ref().unwrap_or(&now);
+        let mut parts = Parts::new(&tricks, &self.geo, &now.view);
+        let (mut img, kept) = self.world(shown, &led, &top, &tricks, parts.as_mut());
+        tricks.over(
+            &mut img,
+            &Shown {
+                view: &now.view,
+                geo: &self.geo,
+                pics: self.pictures(),
+                kept: &kept,
+                t,
+            },
+        );
         let mut log = DrawLog::new();
-        self.screen(&mut img, &mut log, &now);
+        self.screen(&mut img, &mut log, &now, shown, &tricks, parts.as_ref());
         (img, log)
+    }
+
+    /// What `tricks` do to the lights of the moment `now` and to its LED wall; and the moment the world is shown at, if it is
+    /// not this one.
+    fn other(&self, tricks: &Tricks, led: &mut Led, now: &mut Now) -> Option<Now> {
+        let mut lit = now.t;
+        if let Some(still) = tricks.still {
+            lit = still.clamp(0.0, VIDEO);
+            *led = self.led(lit);
+        }
+        tricks.lamps.light(led);
+        now.show = self.now(lit, led.mean()).show;
+        if let Some(again) = tricks.again {
+            let then = self.now(again.clamp(0.0, VIDEO), led.mean());
+            return Some(Now {
+                view: now.view.clone(),
+                ..then
+            });
+        }
+        tricks.still.map(|_| Now { t: lit, ..now.clone() })
+    }
+
+    /// What shows a fighter's picture anywhere.
+    fn pictures(&self) -> Pictures<'_> {
+        Pictures {
+            kit: &self.kit,
+            stands: &self.stands,
+            colors: &self.colors,
+        }
     }
 
     /// The cover: the line-up card, a moment after the coin has landed in the middle of bar 1 and says who starts.
@@ -382,7 +443,8 @@ impl DivePicture {
         for at in self.ringed(tp) {
             sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
         }
-        struck.join(self.script.draw(&mut sheet, &self.geo, &self.fighters, tp));
+        let pics = self.pictures();
+        struck.join(self.script.draw(&mut sheet, &self.geo, &self.fighters, tp, pics));
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
         self.floor.draw_air(&mut fx, tp);
         if let Some(v) = &self.victory {
@@ -407,16 +469,43 @@ impl DivePicture {
             .filter_map(move |f| Some(fs.ball(f, tp)?.0))
     }
 
-    /// The world through the camera: the place, the stage, the walls, the crowd and the balls.
-    fn world(&self, now: &Now, led: &Led) -> Rgb8 {
-        let (sheet, struck) = self.sheet(now);
+    /// The world through the camera: the place, the stage with the top `(sheet, struck)`, the walls, the crowd and the balls;
+    /// and which of its pixels keep their colour while `tricks` turn it grey. `parts` are the cameras of a stage that has
+    /// moved.
+    fn world(
+        &self,
+        now: &Now,
+        led: &Led,
+        (sheet, struck): &(Sheet, Struck),
+        tricks: &Tricks,
+        mut parts: Option<&mut Parts>,
+    ) -> (Rgb8, Vec<bool>) {
         // (copied only while there are walls between squares)
         let walls = self.floor.walls(now.tp);
         let solids = match walls.is_empty() && struck.solids.is_empty() {
             true => Cow::Borrowed(self.place.solids()),
             false => Cow::Owned([self.place.solids(), &walls, &struck.solids].concat()),
         };
+        let mut surfaces = self.place.surfaces();
+        let solids = match &mut parts {
+            Some(parts) => {
+                surfaces = parts.cut(surfaces);
+                Cow::Owned(parts.solids(self.place.solids(), self.place.body(), &walls, &struck.solids))
+            }
+            None => solids,
+        };
+        let parts = parts.as_deref();
+        let ring = |at: (f64, f64)| air::RingAt::new(parts.and_then(|p| p.at(at)).unwrap_or(&now.view), at);
         let on_stage = self.fighters.balls(now.tp, now.t);
+        let grey = (tricks.grey > 0.0).then(|| Keeps {
+            balls: on_stage.iter().map(|b| tricks.keeps.contains(&b.0)).collect(),
+            air: &tricks.kept,
+            rings: (tricks.keeps.iter())
+                .filter_map(|&f| Some(ring(self.fighters.ball(f, now.tp)?.0)))
+                .collect(),
+            noted: Default::default(),
+            left: Default::default(),
+        });
         let heat = on_stage.iter().map(|&(f, _)| self.fighters.heat(f, now.tp)).collect();
         let hold = on_stage
             .iter()
@@ -439,24 +528,25 @@ impl DivePicture {
             .collect();
         let sign = self.art.request.as_ref().map(|r| (r, self.backs_right(r)));
         let scene = Scene {
-            kit: &self.kit,
+            pics: self.pictures(),
             place: &self.place,
-            sheet: &sheet,
+            sheet,
             led,
             now,
             crowd: Some(
                 self.crowd
                     .audience(now, &self.people, &self.fighters, &self.colors, &self.rings, sign),
             ),
-            struck: &struck,
-            rings: self.ringed(now.tp).map(|at| air::RingAt::new(&now.view, at)).collect(),
+            struck,
+            rings: self.ringed(now.tp).map(ring).collect(),
             balls: &balls,
             open: 1.0 - self.top_bar.shown(now.t),
             heat,
             hold,
             glints: self.victory.as_ref().map_or(Vec::new(), |v| v.glints(now.tp)),
+            grey,
+            parts,
         };
-        let surfaces = self.place.surfaces();
         let shot = Shot {
             t: now.t,
             view: now.view.clone(),
@@ -474,12 +564,22 @@ impl DivePicture {
             fringes: &[],
             post: PostNow::default(),
         };
-        self.kit.draw(&shot, &scene).img
+        let img = self.kit.draw(&shot, &scene).img;
+        let kept = scene.grey.and_then(|g| g.left.into_inner());
+        (img, kept.unwrap_or_default())
     }
 
-    /// What stands on the finished picture `img`: the bars over the balls and the numbers, the wall's words, the side
-    /// banner, the cards and the top bar.
-    fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
+    /// What stands on the finished picture `img`: the bars over the balls and the numbers of the moment `shown`, the wall's
+    /// words, the side banner, the cards and the top bar.
+    fn screen(
+        &self,
+        img: &mut Rgb8,
+        log: &mut DrawLog,
+        now: &Now,
+        shown: &Now,
+        tricks: &Tricks,
+        parts: Option<&Parts>,
+    ) {
         let (t, view) = (now.t, &now.view);
         self.banners.note_wall_name(log, view, t);
         self.cards.note_wall_name(log, view, t);
@@ -489,12 +589,34 @@ impl DivePicture {
             kit: Some(&self.kit),
             stands: &self.stands,
         };
-        let ball = |f: usize, tp: f64| ball_on(&self.fighters, view, f, tp);
-        let balls: Vec<Option<OnScreen>> = (0..self.m.fighters.len()).map(|f| ball(f, now.tp)).collect();
+        // (on a stage that has moved, where it has gone with it)
+        let of = |at: (f64, f64)| parts.and_then(|p| p.at(at)).unwrap_or(view);
+        let ball = |f: usize, tp: f64| {
+            let at = self.fighters.drawn3(f, tp)?.0;
+            ball_on(&self.fighters, of((at.0, at.1)), f, tp)
+        };
+        let size = (img.w, img.h);
+        // (none over a ball that is right before whoever watches)
+        let over: Vec<_> = (tricks.viewers.iter()).filter_map(|v| v.covers(view, size)).collect();
+        let under = |b: &OnScreen| over.iter().any(|(at, r)| fx::dist(*at, (b.0.0, b.0.1 - b.1)) < *r);
+        let balls: Vec<Option<OnScreen>> = (0..self.m.fighters.len())
+            .map(|f| ball(f, shown.tp).filter(|b| !under(b)))
+            .collect();
+        let look = |f: usize| {
+            let body = self.fighters.body(f, shown.tp);
+            BarLook {
+                a: body.bar,
+                hang: body.hang,
+                grey: if tricks.keeps.contains(&f) { 0.0 } else { tricks.grey },
+            }
+        };
         self.numbers
-            .draw_bars(img, t, &balls, self.banners.name_at(view, t), &paint);
+            .draw_bars(img, shown.t, &balls, self.banners.name_at(view, t), &paint, &look);
+        for bar in &tricks.bars {
+            bar.draw(img, of(bar.middle()));
+        }
         self.numbers
-            .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.cues, then)));
+            .draw(img, log, shown.t, |f, then, _| ball(f, picture_time(&self.cues, then)));
         self.banners.draw_banner(img, log, t, &paint);
         self.cards.draw(img, log, t, view, &paint);
         // over a card's light, and over a fighter that lands on a square under it

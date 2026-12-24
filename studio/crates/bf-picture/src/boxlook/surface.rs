@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use bf_core::dmath;
 
 use super::floor::plane_hit;
-use super::{Hooks, Rig, View};
+use super::{Hooks, Rig, Thing, View};
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::Img;
@@ -246,11 +246,19 @@ pub(super) fn draw(
     let (xs, ys) = pixels();
     // the nearest surface hit of every pixel, row by row
     let mut hits: Vec<Hits> = (0..surfaces.len()).map(|_| Hits::default()).collect();
+    // (the surfaces that are seen through a view of their own)
+    let own: Vec<Option<&View>> = (0..surfaces.len()).map(|i| hooks.seen(Thing::Surface(i))).collect();
     for y in 0..H {
         let row = y * W..(y + 1) * W;
+        let moved: Vec<Option<Vec<(V3, V3)>>> = own
+            .iter()
+            .map(|v| v.map(|v| v.rays(&xs[row.clone()], &ys[row.clone()])))
+            .collect();
         for (x, (o, dw)) in view.rays(&xs[row.clone()], &ys[row]).into_iter().enumerate() {
             let mut best: Option<(usize, f64, V3)> = None;
+            let mut from = dw;
             for (si, surf) in surfaces.iter().enumerate() {
+                let (o, dw) = moved[si].as_ref().map_or((o, dw), |rays| rays[x]);
                 let Some((w, d)) = plane_hit(o, dw, surf.h * s, near) else {
                     continue;
                 };
@@ -264,10 +272,11 @@ pub(super) fn draw(
                     }
                 }
                 best = Some((si, d, w));
+                from = dw;
             }
             if let Some((si, d, w)) = best {
                 let h = &mut hits[si];
-                h.dir.push(dw);
+                h.dir.push(from);
                 h.idx.push(y * W + x);
                 h.wx.push(w[0]);
                 h.wz.push(w[2]);

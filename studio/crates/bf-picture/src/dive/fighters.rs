@@ -301,7 +301,7 @@ impl Fighters {
     }
 
     /// What the moves do to fighter `f`'s ball at `t`.
-    fn body(&self, f: usize, t: f64) -> Body {
+    pub(super) fn body(&self, f: usize, t: f64) -> Body {
         self.script.body(&self.geo, self, f, t)
     }
 
@@ -628,6 +628,7 @@ impl Fighters {
                 ball.tint = Some(std::array::from_fn(|c| tint[c] * body.tint[c]));
                 ball.glow = ball.glow.max(body.glow);
                 ball.visible = !body.hidden;
+                ball.empty = body.empty;
             }
             out.push((f, ball));
         }

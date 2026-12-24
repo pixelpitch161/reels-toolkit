@@ -22,6 +22,8 @@ use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
 use super::banner::TOP_BAR;
+use super::tricks::bar;
+use super::tricks::whole::greyed;
 
 /// Everybody's health at the start.
 const FULL: f64 = 1000.0;
@@ -33,10 +35,10 @@ const WHITE_GOES: f64 = 0.25;
 /// How long health takes to come back on a bar.
 const HEALS_IN: f64 = 0.25;
 /// The empty part of a bar.
-const EMPTY: V3 = [58.0, 40.0, 70.0];
+pub(super) const EMPTY: V3 = [58.0, 40.0, 70.0];
 
 /// Everybody's health over the whole fight, counted from what each lost and won back in the order of its time.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Health {
     /// By fighter: when its health changed, by how much, and what it had then.
     of: Vec<Vec<(f64, f64, f64)>>,
@@ -310,7 +312,7 @@ fn touch(a: [i32; 4], b: [i32; 4], gap: i32) -> bool {
 }
 
 /// How wide and how high the bar over a ball of radius `r` is, in whole pixels.
-fn bar_size(r: f64) -> (f64, f64) {
+pub(super) fn bar_size(r: f64) -> (f64, f64) {
     (
         2.0 * (0.72 * r).round().clamp(12.0, 26.0),
         if r < 17.0 {
@@ -333,6 +335,27 @@ pub struct Numbers {
     shows: (f64, f64),
     /// When each fighter is knocked out.
     outs: Vec<Option<f64>>,
+}
+
+/// How a fighter's bar over its ball looks beside its fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BarLook {
+    /// How much of it shows, 0 to 1.
+    pub a: f64,
+    /// How crooked it hangs, clockwise, degrees.
+    pub hang: f64,
+    /// How grey it is, 0 to 1.
+    pub grey: f64,
+}
+
+#[cfg(test)]
+impl BarLook {
+    /// As ever.
+    pub const SAME: BarLook = BarLook {
+        a: 1.0,
+        hang: 0.0,
+        grey: 0.0,
+    };
 }
 
 impl Numbers {
@@ -461,7 +484,7 @@ impl Numbers {
     }
 
     /// The bars at `t` on the frame `img` over the `balls`, by fighter (`None`: not on the stage), clear of a special's
-    /// `name`.
+    /// `name`; `look` says how one looks beside that.
     pub(super) fn draw_bars(
         &self,
         img: &mut Rgb8,
@@ -469,6 +492,7 @@ impl Numbers {
         balls: &[Option<OnScreen>],
         name: Option<NameAt>,
         paint: &Paint,
+        look: &dyn Fn(usize) -> BarLook,
     ) {
         let a = self.shown(t);
         if a <= 0.0 {
@@ -478,9 +502,24 @@ impl Numbers {
         for (f, bx) in self.boxes(balls, name).into_iter().enumerate() {
             // (gone with whoever is out, once what it lost has run off it)
             let left = self.outs[f].map_or(1.0, |out| 1.0 - seg(t - out, WHITE_STAYS, WHITE_STAYS + WHITE_GOES));
+            let look = look(f);
+            let left = left * look.a;
             let (Some(bx), true) = (bx, left > 0.0) else { continue };
             let col = bar_colour(paint.ring(f), self.health.low_since(f, t).is_some(), t, self.beat);
-            paint_bar(&mut pen, bx, self.health.shown(f, t), col, false, a * left);
+            let col = if look.grey > 0.0 { greyed(col, look.grey) } else { col };
+            let shown = self.health.shown(f, t);
+            if look.hang == 0.0 {
+                paint_bar(&mut pen, bx, shown, col, false, a * left);
+                continue;
+            }
+            // (it hangs by its left end)
+            let (long, y) = (bx.2 - bx.0, 0.5 * (bx.1 + bx.3));
+            let ang = look.hang * bf_core::dmath::PI / 180.0;
+            let end = (
+                bx.0 + long * bf_core::dmath::cos(ang),
+                y + long * bf_core::dmath::sin(ang),
+            );
+            pen.raw(|s| bar::paint(s, (bx.0, y), end, bx.3 - bx.1, shown, col, a * left));
         }
     }
 
@@ -737,7 +776,7 @@ mod tests {
         let balls = [Some(((100.0, 300.0), 24.0)), Some(((200.0, 300.0), 24.0))];
         let count = |t: f64, like: V3| {
             let mut img: Rgb8 = Img::new(W, H, 3);
-            numbers.draw_bars(&mut img, t, &balls, None, &paint);
+            numbers.draw_bars(&mut img, t, &balls, None, &paint, &|_| BarLook::SAME);
             let bx = numbers.boxes(&balls, None)[0].expect("a bar");
             let row = bx.3 as usize - 2;
             let px = (bx.0 as usize..bx.2 as usize).map(|x| img.px(x, row).to_vec());

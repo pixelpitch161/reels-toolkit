@@ -12,7 +12,9 @@ use super::super::cue::Cues;
 use super::super::fighters::Fighters;
 use super::super::fx::{DUST, Fx, MID, Struck, angle, dist, polar, seg, up};
 use super::super::geo::Geo;
+use super::super::numbers::Health;
 use super::super::sheet::Sheet;
+use super::super::tricks::Pictures;
 use super::{Art, Arts, Body, LEAVES, PLAYS, Scene};
 use crate::camera::V3;
 
@@ -139,6 +141,7 @@ pub struct Script {
     arts: Vec<Option<&'static Art>>,
     colors: Vec<V3>,
     rings: Vec<V3>,
+    health: Health,
     beat: f64,
     plays: Vec<Played>,
     stays: Vec<Stay>,
@@ -184,6 +187,7 @@ impl Script {
             arts: (0..m.fighters.len()).map(own).collect(),
             colors: colors.to_vec(),
             rings: rings.to_vec(),
+            health: Health::new(m, &|f, t| cues.shows(f, t)),
             beat: cues.beat(),
             plays: Vec::new(),
             stays: Vec::new(),
@@ -368,6 +372,7 @@ impl Script {
             colors: &self.colors,
             rings: &self.rings,
             fighters,
+            health: &self.health,
             bare,
         }
     }
@@ -409,10 +414,18 @@ impl Script {
         }
     }
 
-    /// Draws all of them at `t` on the stage's `sheet` and off it.
-    pub(in super::super) fn draw(&self, sheet: &mut Sheet, geo: &Geo, fighters: &Fighters, t: f64) -> Struck {
+    /// Draws all of them at `t` on the stage's `sheet` and off it; `pics` shows the fighters' pictures.
+    pub(in super::super) fn draw(
+        &self,
+        sheet: &mut Sheet,
+        geo: &Geo,
+        fighters: &Fighters,
+        t: f64,
+        pics: Pictures,
+    ) -> Struck {
         let clear = (0..self.arts.len()).filter_map(|f| fighters.ball(f, t)).collect();
         let mut fx = Fx::new(sheet, geo, clear);
+        fx.pics = Some(pics);
         let s = self.scene(geo, fighters, t, false);
         for (it, b, art) in self.standing(t) {
             (art.stay)(&mut fx, &s, it, b);
