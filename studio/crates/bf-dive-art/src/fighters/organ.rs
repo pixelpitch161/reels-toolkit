@@ -1,5 +1,6 @@
 //! Organ, the haunted cathedral: It hardly moves; its ghosts do the work, and two eyes in the dark show you where they are hiding.
 
+mod choir;
 mod ghost;
 mod phantom;
 mod pipes;
@@ -7,6 +8,7 @@ mod sleeper;
 
 use super::prelude::*;
 use bf_picture::dive::tricks::Card;
+use choir::{FLAME, FOG, MOON, Row, Singer, candle, moonlight, singer};
 use ghost::{Flight, LEAVES, SLIME};
 use phantom::{Limp, Phantom, YOLK, arm, cannon, chicken};
 use pipes::{Peeps, SILVER, front, haunted};
@@ -19,7 +21,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => haunted_pipes(fx, s, p, b),
         Slot::Lv2 => rest_in_peace(fx, s, p, b),
         Slot::Lv3 => organ_donor(fx, s, p, b),
-        _ => {}
+        Slot::Low => toccata(fx, s, p, b),
     }
 }
 
@@ -28,7 +30,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => flown_through(s, p, b, who),
         Slot::Lv2 => slept_on(s, p, b, who),
         Slot::Lv3 => operated_on(p, b, who),
-        _ => Body::SAME,
+        Slot::Low => Body::SAME,
     }
 }
 
@@ -43,6 +45,7 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             the_chicken(fx, s, it, b);
             the_loot(fx, s, it, b);
         }
+        "choir" => the_choir(fx, s, it, b),
         _ => {}
     }
 }
@@ -51,6 +54,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "sleeps" => by_the_pillow(s, it, b, who),
         "chicken" => with_a_chicken(s, it, b, who),
+        "choir" => as_white_as_chalk(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -767,5 +771,236 @@ fn the_loot(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         // nobody is left to shoot it: it just drops back in
         let at = moved(s.mid(on), (0.0, 0.0, 300.0 * (1.0 - ei(u))));
         fx.card(Card::instrument(on, Place::facing(behind(at, -30.0), 0.0)).roll(-40.0 * (1.0 - u)));
+    }
+}
+
+// ---- TOCCATA
+
+/// When the first candle is lit, and when the singers peep out of the boards.
+const LIGHTS: f64 = -2.9;
+const PEEPS: f64 = -0.62;
+
+/// So long before a big beat the choir sets off, and so long after it it stands.
+const SETS_OFF: f64 = 0.62;
+const STANDS: f64 = 0.14;
+
+/// How far behind the middle of its squares it stands: before nobody who is in one of them.
+const BEHIND: f64 = 17.0;
+
+/// How long who was walked through stays white.
+const WHITE_FOR: f64 = 2.2;
+
+fn toccata(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    // the famous first notes
+    let k = seg(b, -3.95, -3.35) * (1.0 - seg(b, 1.1, 1.7));
+    let loud = [(-3.5, -3.05), (-2.85, -2.45), (-0.5, 1.0)].map(|(a, z)| there(b, a, z, 0.06));
+    front(fx, s.foot(p.who), k, loud[0].max(loud[1]).max(loud[2]), b);
+    let Some(row) = p.told("choir").and_then(|t| Row::of(s, t)) else {
+        return;
+    };
+    if b >= 0.0 {
+        return;
+    }
+    let seed = p.sn * 83;
+    // mist creeps in at the edge, and one green candle after the other is lit
+    let n = f64::from(row.lanes.max(2) - 1);
+    for (j, i) in row.singers().enumerate() {
+        let at = row.at(s, i, 0.0);
+        let at = (at.0, at.1 - BEHIND);
+        let lit = LIGHTS + 1.9 * j as f64 / n;
+        let out = 0.36 * spring(seg(b, PEEPS, PEEPS + 0.4));
+        candle(fx, at, spring(seg(b, lit, lit + 0.45)), b);
+        singer(fx, at, one_of(&row, i, out, b, 0.0), 0.0, b);
+    }
+    for i in 0..row.lanes {
+        mist(fx, s, row.at(s, i, 0.0), seed + i as u32, seg(b, -3.3, -2.3), b);
+    }
+    shine(fx, s, &row, 0.0, seg(b, -1.3, -0.4));
+}
+
+/// The singer of lane `i`, `out` of the boards, while the row moves on with `goes` (0 to 1).
+fn one_of(row: &Row, i: i32, out: f64, b: f64, goes: f64) -> Singer {
+    // (the odd ones take their breath when the even ones sing)
+    let sings = 0.5 + 0.5 * wave(0.5 * b + 0.25 + 0.5 * f64::from(i % 2));
+    Singer {
+        out,
+        sings: sings.max(1.0 - seg(b, 0.6, 1.2)).max(goes),
+        looks: row.looks(),
+        tall: 0.95 + 0.1 * dice(41, i as u64),
+        blown: -9.0 * goes * row.looks(),
+    }
+}
+
+/// How far (0 to 1) the singer at floor point `at` ducks, because somebody is right behind it who would be hidden.
+fn ducks(s: &Scene, at: (f64, f64)) -> f64 {
+    let behind = (at.0, at.1 + BEHIND - Geo::SQ);
+    let near = s.nearest(behind, 90.0, |_| false);
+    near.map_or(0.0, |v| 1.0 - seg(dist(s.foot(v), behind), 45.0, 90.0))
+}
+
+/// Mist on the boards round `at`, `k` (0 to 1) of it.
+fn mist(fx: &mut Fx, s: &Scene, at: (f64, f64), seed: u32, k: f64, b: f64) {
+    if k <= 0.0 || !s.geo.holds(at) {
+        return;
+    }
+    for j in 0..2_u32 {
+        let turns = 0.42 * b + 0.5 * f64::from(j) + dice(seed, j.into());
+        let u = turns - turns.floor();
+        let x = at.0 + 34.0 * (dice(seed + 7, (turns.floor() + 90.0) as u64) - 0.5) + 30.0 * (f64::from(j) - 0.5);
+        fx.puff(
+            (x, at.1 + 6.0, 6.0),
+            40.0 * k,
+            FOG,
+            0.12 + 0.8 * u,
+            u64::from(seed) + u64::from(j),
+        );
+    }
+}
+
+/// The moon shows where the gap is: on the lane before the row on `line`, and on the empty place in it.
+fn shine(fx: &mut Fx, s: &Scene, row: &Row, line: f64, k: f64) {
+    if k <= 0.0 {
+        return;
+    }
+    let from = line.round().max(0.0) as i32;
+    for l in from..row.lines {
+        let (c, r) = s.geo.square_at(row.at(s, row.gap, l.into()));
+        if s.geo.on(c, r) {
+            let far = f64::from(l) - line;
+            fx.square(
+                Sq::new(c as i8, r as i8),
+                MOON,
+                k * (1.05 - 0.08 * far).clamp(0.65, 1.0),
+            );
+        }
+    }
+    let at = row.at(s, row.gap, line);
+    moonlight(fx, at, k);
+}
+
+/// On which line the choir is, and how fast it walks (0 to 1).
+fn on_line(row: &Row, it: &Stay, b: f64) -> (f64, f64) {
+    let last = f64::from(row.lines) - 0.3;
+    let (mut line, mut goes) = (0.0, 0.0);
+    for t in it.all("walks") {
+        let u = seg(b, t.b - SETS_OFF, t.b + STANDS);
+        if u <= 0.0 {
+            break;
+        }
+        line = lerp(line, t.n.min(last), soft(u));
+        goes = bump(u);
+    }
+    (line, goes)
+}
+
+fn the_choir(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(row) = Row::of(s, &it.came) else { return };
+    let seed = it.id * 89 + 7;
+    let (line, goes) = on_line(&row, it, b);
+    // at the end it sinks into its mist
+    let ends = seg(b, it.goes + 0.2, it.goes + 1.1);
+    let line = line + 0.5 * eo(ends);
+    let out = (0.36 + 0.64 * spring(seg(b, -0.04, 0.5))) * (1.0 - ei(ends));
+    shine(fx, s, &row, line, 1.0 - seg(b, it.goes, it.goes + 0.5));
+    // (it sways with the music, all of it together)
+    let sways = 0.075 * wave(0.25 * b) * seg(b, 0.6, 1.6) + 0.12 * goes * row.looks();
+    for i in row.singers() {
+        let (x, y) = row.at(s, i, line);
+        let bobs = 7.0 * hop(b - b.floor() + if i % 2 == 0 { 0.0 } else { 0.1 }, 0.0, 0.6) * seg(b, 0.8, 1.2);
+        let at = (x, y - BEHIND);
+        let low = 0.34 * ducks(s, at);
+        singer(
+            fx,
+            at,
+            one_of(&row, i, (out + 0.01 * bobs).min(1.12) - low, b, goes),
+            sways,
+            b,
+        );
+        if ends < 1.0 {
+            mist(fx, s, (x, y - BEHIND), seed + i as u32, 1.0 - ends, b);
+        }
+    }
+    let pops = (b < 1.0)
+        .then_some(0.0)
+        .into_iter()
+        .chain((b >= it.goes).then_some(it.goes + 0.5));
+    for t in pops {
+        if let Some(u) = after(b, t, 0.9) {
+            for i in row.singers() {
+                let (x, y) = row.at(s, i, line);
+                cloud(fx, (x, y - BEHIND, 12.0), 58.0, 3, FOG, u, seed + 3 * i as u32);
+            }
+        }
+    }
+    // whom it walks through
+    let walks = it.all("walks").map(|t| (t.b, &t.who)).chain([(0.0, &it.came.who)]);
+    for (n, (at, who)) in walks.enumerate() {
+        for &v in who.iter().filter(|&&v| s.there(v)) {
+            let (mid, seed) = (s.mid(v), seed + 31 * n as u32 + v as u32);
+            if b >= at {
+                fx.blow(mid, None, [244.0, 238.0, 255.0], 1.35, (b - at) * s.beat, seed.into());
+            }
+            if let Some(u) = after(b, at, 1.1) {
+                cloud(fx, mid, 92.0, 7, FOG, u, seed);
+            }
+        }
+    }
+    for t in it.all("cold") {
+        for &v in t.who.iter().filter(|&&v| s.there(v)) {
+            if let Some(u) = after(b, t.b, 1.0) {
+                let mid = s.mid(v);
+                fx.ring3(
+                    moved(mid, (0.0, 0.0, -20.0)),
+                    34.0 + 44.0 * eo(u),
+                    11.0 * (1.0 - u),
+                    MOON,
+                    1.0 - u,
+                );
+                cloud(fx, mid, 58.0, 5, mix(MOON, WHITE, 0.4), u, seed + v as u32);
+            }
+        }
+    }
+    // its song
+    for t in it.all("walks").map(|t| t.b).chain([0.0]) {
+        if let Some(u) = after(b, t + 0.05, 1.3) {
+            for (j, i) in row.singers().enumerate().filter(|(j, _)| j % 2 == 0) {
+                let (x, y) = row.at(s, i, line);
+                let at = (
+                    x + 22.0 * wave(0.7 * u + 0.3 * j as f64),
+                    y - BEHIND,
+                    150.0 + 80.0 * eo(u),
+                );
+                fx.note(at, 34.0 * (1.0 - ei(u)), FLAME, 0.3 * wave(u + 0.2 * j as f64));
+            }
+        }
+    }
+}
+
+/// White as chalk, whoever it walks through; and who is in the gap only shivers.
+fn as_white_as_chalk(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let walks = it
+        .all("walks")
+        .map(|t| (t.b - 0.08, &t.who))
+        .chain([(0.0, &it.came.who)]);
+    let hit = walks
+        .filter(|(t, v)| b >= *t && v.contains(&who))
+        .map(|w| w.0)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let u = b - hit;
+    if u < WHITE_FOR {
+        let k = seg(u, 0.0, 0.06) * (1.0 - seg(u, WHITE_FOR - 0.6, WHITE_FOR));
+        let jumps = 1.0 - spring(seg(u, 0.05, 0.6));
+        return Body {
+            squash: (1.0 - 0.2 * jumps, 1.0 + 0.22 * jumps),
+            ..pale(s, who, k, b).and(Body::up(24.0 * hop(u, 0.0, 0.5)))
+        };
+    }
+    let cold = it.all("cold").filter(|t| b >= t.b && t.who.contains(&who)).last();
+    let Some(t) = cold else { return Body::SAME };
+    let k = there(b - t.b, 0.0, 1.4, 0.1);
+    Body {
+        by: (3.6 * k * wave(8.0 * b), 0.0, 0.0),
+        tint: dyed(s.color(who), MOON, 0.55 * k),
+        ..Body::SAME
     }
 }

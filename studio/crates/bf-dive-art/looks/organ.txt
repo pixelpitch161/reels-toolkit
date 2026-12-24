@@ -12,3 +12,6 @@ rest in peace at the back; ORGAN:2 + HARP:- | BARI SAX:a>2,2 + OBOE:-; plain 0,2
 * organ donor; ORGAN:3>1,2,- | CELLO:a>3,2; plain 0,2 | 3,3; 1: -3.5..8 /0.5
 organ donor through somebody; ORGAN:3,- + HARP:- | BARI SAX:a>4,3,- + OBOE:->3,3,-; plain 1,3 0,5 | 4,2 3,4; 1: 11.5..16 /0.25
 organ donor at the back; ORGAN:3>1,2,- | CELLO:a>4,1; pit 0,1 | 4,0; 1: -3.5..7.5 /0.5
+# TOCCATA: from the wall, one runs into the gap, the other one is too late; from the side, over a gap in the stage
+* toccata; ORGAN:low>1,4,- + HARP:- | TUBA:>0,2 + OBOE:-; plain 1,5 2,5 | 2,2 4,0; 1: -3.5..8.5 /0.5
+toccata from the side; ORGAN:low,- | TUBA:>4,4; pit 0,0 | 5,2; 1: -3.5..12.5 /0.5
