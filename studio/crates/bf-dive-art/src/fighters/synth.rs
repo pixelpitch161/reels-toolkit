@@ -173,14 +173,36 @@ fn high(it: &Stay, b: f64) -> f64 {
     h
 }
 
+/// Whether the pad is outside with the piece of the stage it lies on ([`Cut`]).
+fn is_outside(it: &Stay, b: f64) -> bool {
+    let last = |name: &str| it.last(name, b).map(|t| t.b);
+    last("leaves") > last("is_back")
+}
+
+/// The outline of a pad in the middle of a square at `(x, y)`: `a` to its sides, its corners cut off from `z` on.
+fn rounded((x, y): Foot, a: f64, z: f64) -> Vec<Foot> {
+    let corners = [(-z, -a), (z, -a), (a, -z), (a, z), (z, a), (-z, a), (-a, z), (-a, -z)];
+    corners.iter().map(|p| (x + p.0, y + p.1)).collect()
+}
+
+/// A ring round `at` on a pad: [`Plate::ring`] would lie under its colours.
+fn with_ring(mut on: Plate, at: Foot, col: V3) -> Plate {
+    for i in 0..20 {
+        let a = |k: i32| f64::from(k) * dmath::TAU / 20.0;
+        let quad = [
+            polar(at, a(i), 36.0),
+            polar(at, a(i + 1), 36.0),
+            polar(at, a(i + 1), 43.0),
+            polar(at, a(i), 43.0),
+        ];
+        on = on.paint(&quad, col.map(|v| 0.4 * v), col.map(|v| 0.75 * v));
+    }
+    on
+}
+
 /// The pad on the square of `it`, as it is now. The first turn it is cyan, then pink.
 fn the_pad(s: &Scene, it: &Stay, b: f64) -> Option<Plate> {
-    let q = *it.came.sq.first()?;
-    let (x, y) = s.at(q);
-    let round = |a: f64, z: f64| -> Vec<(f64, f64)> {
-        let corners = [(-z, -a), (z, -a), (a, -z), (a, z), (z, a), (-z, a), (-a, z), (-a, -z)];
-        corners.iter().map(|p| (x + p.0, y + p.1)).collect()
-    };
+    let at = s.at(*it.came.sq.first()?);
     let first = it.all("jumps").next().map_or(2.0, |t| t.b);
     let col = mix(CYAN, PINK, seg(b, first + 1.0, first + 1.8));
     let flash = it
@@ -194,13 +216,13 @@ fn the_pad(s: &Scene, it: &Stay, b: f64) -> Option<Plate> {
     // (rubber, with a brighter middle where the lamp is)
     let bright = mix(col, WHITE, 0.2 + 0.5 * flash);
     Some(
-        Plate::cut(s, &round(47.0, 36.0))
+        Plate::cut(s, &rounded(at, 47.0, 36.0))
             .thick(14.0)
             .sides(mix(CASE, col, 0.4))
             .painted(mix(col, WHITE, 0.3 * flash), 1.0)
             .glowing(mix(col, WHITE, 0.25 * flash), glow)
             .paint(
-                &round(36.0, 26.0),
+                &rounded(at, 36.0, 26.0),
                 bright.map(|v| 0.5 * v),
                 bright.map(|v| v * (0.16 + 0.6 * glow).min(1.0)),
             )
@@ -209,7 +231,7 @@ fn the_pad(s: &Scene, it: &Stay, b: f64) -> Option<Plate> {
 }
 
 fn pad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    if b > it.goes + 0.4 {
+    if b > it.goes + 0.4 || is_outside(it, b) {
         return;
     }
     let (Some(mut pad), Some(&q)) = (the_pad(s, it, b), it.came.sq.first()) else {
@@ -218,17 +240,7 @@ fn pad(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let at = s.at(q);
     if let Some(v) = s.nearest(at, 46.0, |_| false).filter(|_| high(it, b) < 30.0) {
         // (its ring lies on the pad)
-        let (at, col) = (s.foot(v), s.ring(v));
-        for i in 0..20 {
-            let a = |k: i32| f64::from(k) * dmath::TAU / 20.0;
-            let quad = [
-                polar(at, a(i), 36.0),
-                polar(at, a(i + 1), 36.0),
-                polar(at, a(i + 1), 43.0),
-                polar(at, a(i), 43.0),
-            ];
-            pad = pad.paint(&quad, col.map(|v| 0.4 * v), col.map(|v| 0.75 * v));
-        }
+        pad = with_ring(pad, s.foot(v), s.ring(v));
     }
     pad.draw(fx);
     let first = it.all("jumps").next().map_or(2.0, |t| t.b);
@@ -253,7 +265,7 @@ fn on_a_pad(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         return Body::SAME;
     };
     let on = 1.0 - seg(dist(s.foot(who), s.at(q)), 34.0, 52.0);
-    if on <= 0.0 || b > it.goes + 0.4 {
+    if on <= 0.0 || b > it.goes + 0.4 || is_outside(it, b) {
         return Body::SAME;
     }
     Body {
@@ -270,6 +282,7 @@ type Foot = (f64, f64);
 /// The piece it cuts out: from its back left corner to its front right one, and when it is framed and when it is cut.
 struct Cut<'t> {
     sq: &'t [Sq],
+    pads: &'t [Sq],
     who: &'t [usize],
     a: Foot,
     z: Foot,
@@ -277,11 +290,12 @@ struct Cut<'t> {
     snip: f64,
 }
 
-/// How high over the hall the piece hangs.
+/// How high over the hall the piece hangs, and how big it is there: small enough to be in the picture.
 const HANGS: f64 = 54.0;
+const COPY: f64 = 0.82;
 
 impl<'t> Cut<'t> {
-    fn of(s: &Scene, told: &'t Told, framed: f64) -> Cut<'t> {
+    fn of(s: &Scene, told: &'t Told, pads: Option<&'t Told>, framed: f64) -> Cut<'t> {
         let far = |by: f64, pick: fn(f64, f64) -> f64| {
             let all = told.sq.iter().map(|q| s.at(*q));
             all.map(|p| (p.0 + by, p.1 + by))
@@ -290,6 +304,7 @@ impl<'t> Cut<'t> {
         };
         Cut {
             sq: &told.sq,
+            pads: pads.map_or(&[], |t| &t.sq),
             who: &told.who,
             a: far(-50.0, f64::min),
             z: far(50.0, f64::max),
@@ -306,7 +321,7 @@ impl<'t> Cut<'t> {
     fn pasted(&self, s: &Scene) -> P3 {
         let (half, left, right) = (0.5 * (self.z.0 - self.a.0), s.geo.x0, s.geo.x1());
         let x = lerp(self.mid().0, 0.5 * (left + right), 0.25).clamp(left + half, (right - half).max(left + half));
-        (x, s.geo.depth() + 28.0 + 0.5 * (self.z.1 - self.a.1), HANGS)
+        (x, s.geo.depth() + 28.0 + 0.5 * COPY * (self.z.1 - self.a.1), HANGS)
     }
 
     /// The piece as it is `b` beats after the big one; none while it is a part of the stage. `back`: when it is in its hole
@@ -327,29 +342,39 @@ impl<'t> Cut<'t> {
             let high = high * (1.0 - ei(seg(u, 0.8, 1.0)));
             return Some(
                 plate
-                    .sized(1.0 - 0.52 * small)
+                    .sized(lerp(1.0, COPY, seg(u, 0.05, 0.3)) * (1.0 - 0.42 * small))
                     .to((p.0, p.1, p.2 + high))
                     .tipped(0.0, 0.16 * small * wave(1.5 * u)),
             );
         }
+        // it hangs there, not quite still, and flies back in the end
         let u = seg(b, back - 0.75, back);
-        if u <= 0.0 {
-            // it hangs there, not quite still
-            let sinks = -20.0 * hop(b, 0.0, 0.4) + 5.0 * wave(0.25 * b);
-            let tips = 0.05 * wave(0.25 * b + 0.1) + 0.1 * hop(b, 0.0, 0.7);
-            return Some(plate.to(moved(there, (0.0, 0.0, sinks))).tipped(0.4, tips));
-        }
+        let hangs = 1.0 - seg(u, 0.0, 0.2);
+        let sinks = -20.0 * hop(b, 0.0, 0.4) + 5.0 * hangs * wave(0.25 * b);
+        let tips = 0.05 * hangs * wave(0.25 * b + 0.1) + 0.1 * hop(b, 0.0, 0.7);
         let p = between(there, home, ei(seg(u, 0.12, 1.0)));
         let high = 40.0 * eo(seg(u, 0.0, 0.3)) + 130.0 * bump(seg(u, 0.1, 1.0));
-        Some(plate.to((p.0, p.1, p.2 + high * (1.0 - ei(seg(u, 0.55, 1.0))))))
+        let high = high * (1.0 - ei(seg(u, 0.55, 1.0)));
+        Some(
+            plate
+                .sized(lerp(COPY, 1.0, seg(u, 0.1, 0.7)))
+                .to((p.0, p.1, p.2 + high + sinks))
+                .tipped(0.4, tips),
+        )
     }
 
     /// The piece with the rings of all who stand on it.
     fn draw(&self, fx: &mut Fx, s: &Scene, b: f64, back: f64) {
         if let Some(mut plate) = self.piece(s, b, back) {
-            for &v in self.who.iter().filter(|&&v| s.there(v)) {
+            for q in self.pads {
+                let at = s.at(*q);
+                plate = plate
+                    .paint(&rounded(at, 47.0, 36.0), PINK.map(|v| 0.5 * v), PINK.map(|v| 0.35 * v))
+                    .paint(&rounded(at, 36.0, 26.0), PINK.map(|v| 0.5 * v), PINK.map(|v| 0.6 * v));
+            }
+            for &v in self.who.iter().filter(|&&v| s.there(v) && s.health(v).0 > 0.0) {
                 let on = stands_on(&plate, s.mid(v));
-                plate = plate.ring(s, v, on);
+                plate = with_ring(plate, on, s.ring(v));
             }
             plate.draw(fx);
         }
@@ -357,11 +382,17 @@ impl<'t> Cut<'t> {
 
     /// Whoever is on it goes along.
     fn takes(&self, s: &Scene, b: f64, back: f64, who: usize) -> Body {
+        let Some(plate) = self.piece(s, b, back) else {
+            return Body::SAME;
+        };
         let (x, y) = s.foot(who);
-        let on = x > self.a.0 && x < self.z.0 && y > self.a.1 && y < self.z.1;
-        match self.piece(s, b, back) {
-            Some(plate) if on => plate.rides(s, who, (x, y)),
-            _ => Body::SAME,
+        let on = (x.clamp(self.a.0, self.z.0), y.clamp(self.a.1, self.z.1));
+        // (whoever is knocked out there flies off from it)
+        let flies_off = s.health(who).0 <= 0.0 && self.who.contains(&who);
+        if on == (x, y) || flies_off {
+            plate.rides(s, who, on)
+        } else {
+            Body::SAME
         }
     }
 
@@ -503,7 +534,7 @@ fn scissors(fx: &mut Fx, at: Foot, way: f64, open: f64, size: f64) {
 
 fn cuts(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(told) = p.told("frame") else { return };
-    let cut = Cut::of(s, told, told.b);
+    let cut = Cut::of(s, told, p.told("pads"), told.b);
     let (mid, seed) = (cut.mid(), u64::from(p.sn));
     let drags = cut.framed - 0.75;
     let me = s.mid(p.who);
@@ -578,10 +609,10 @@ fn cuts(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // STAMP
     let (at, age) = (cut.pasted(s), b * s.beat);
     let pressed = 1.0 - seg(b, 0.15, 0.3);
-    let (wide, off) = (0.5 * (cut.z.0 - cut.a.0), 70.0 * ei(seg(b, 0.4, 1.1)));
+    let (wide, off) = (0.5 * COPY * (cut.z.0 - cut.a.0), 70.0 * ei(seg(b, 0.4, 1.1)));
     let tip = (
         at.0 + wide - 18.0 + off,
-        at.1 + 0.5 * (cut.z.1 - cut.a.1) - 26.0,
+        at.1 + 0.5 * COPY * (cut.z.1 - cut.a.1) - 26.0,
         at.2 + 4.0 + off,
     );
     pointer(fx, tip, 1.0 - seg(b, 0.8, 1.2), pressed);
@@ -624,12 +655,12 @@ fn is_cut_out(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     if who == p.who {
         return Body::SAME;
     }
-    Cut::of(s, told, told.b).takes(s, b, f64::INFINITY, who)
+    Cut::of(s, told, None, told.b).takes(s, b, f64::INFINITY, who)
 }
 
 /// The piece hangs outside, and its hole is in the stage, for a round. Then it jumps back.
 fn island(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
-    let cut = Cut::of(s, &it.came, -2.0);
+    let cut = Cut::of(s, &it.came, it.all("pads").next(), -2.0);
     let mid = cut.mid();
     if b < it.goes {
         cut.checks(fx, s);
@@ -673,7 +704,7 @@ fn on_the_island(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             Body::SAME
         };
     }
-    let rides = Cut::of(s, &it.came, -2.0).takes(s, b, it.goes, who);
+    let rides = Cut::of(s, &it.came, None, -2.0).takes(s, b, it.goes, who);
     if rides == Body::SAME {
         return rides;
     }
@@ -1113,7 +1144,7 @@ fn breaks_the_picture(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 flick,
             );
         }
-        if let Some(u) = after(b, WHOLE, 0.6).filter(|_| s.there(hit.who)) {
+        if let Some(u) = after(b, WHOLE, 0.6).filter(|_| s.health(hit.who).0 > 0.0) {
             fx.shock(s.foot(hit.who), 90.0, u, if round(hit.who) { WHITE } else { CYAN });
         }
     }
@@ -1165,7 +1196,7 @@ fn is_torn(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
     // (a bar doesn't slip with the picture)
     let no_bar = if b < WHOLE { Body::NO_BAR } else { Body::SAME };
-    let row = ((s.foot(who).1 / 100.0).floor()) as i8;
+    let row = (s.foot_at(who, p.one - 0.01).1 / 100.0).floor() as i8;
     let Some(strip) = strips(s, p).into_iter().find(|a| a.row == row) else {
         return no_bar;
     };

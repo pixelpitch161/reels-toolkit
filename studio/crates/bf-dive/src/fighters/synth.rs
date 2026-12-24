@@ -273,15 +273,24 @@ fn cut_and_paste(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::Dance(foe, dir) = aim else { return };
     let squares = piece(fight, foe, dir);
     let there = fight.foes_on(me, squares);
-    fight.later(-begins(fight.now.steps), |fight| {
+    let on = begins(fight.now.steps);
+    fight.later(-on, |fight| {
         fight.tell(me, say("frame").all(squares).whom(there));
     });
-    fight.comes_to_stay(
+    // (what it has switched on goes along)
+    let pads: Vec<(It, At)> = its_pads(fight, me).filter(|p| squares.has(p.1)).collect();
+    let lie = || say("pads").all(pads.iter().map(|p| p.1));
+    fight.tell(me, lie());
+    for &(pad, _) in &pads {
+        fight.later(-0.5 * on, |fight| fight.does(pad, say("leaves")));
+    }
+    let it = fight.comes_to_stay(
         me,
         Own::Island(squares),
         Span::Open,
         say("island").all(squares).whom(there),
     );
+    fight.does(it, lie());
     outside(fight, me, squares);
     for v in there {
         fight.hit(me, v, 0.8);
@@ -302,6 +311,10 @@ fn snaps_back(fight: &mut Fight, it: It, squares: Squares) {
     outside(fight, it.by, squares);
     let there = fight.foes_on(it.by, squares);
     fight.does(it, say("slams").whom(there));
+    let pads: Vec<(It, At)> = its_pads(fight, it.by).filter(|p| squares.has(p.1)).collect();
+    for (pad, _) in pads {
+        fight.does(pad, say("is_back"));
+    }
     for v in there {
         fight.bites(it, v, 0.4);
     }

@@ -7,6 +7,7 @@ a narrow one; SYNTH:a>1,4 | TUBA:-; alley 1,5 | 2,3; 1: -2..0.75 /0.25
 # CUT AND PASTE: a piece of floor hangs outside for a round
 * cut and paste; SYNTH:2>1,3,- | TUBA:-; plain 0,4 | 3,2; 1: -3..6.5 /0.5
 the snip; SYNTH:2>1,1 | TUBA:-; plain 0,1 | 3,1; 1: -2.75..0.5 /0.125
+a pad goes along; SYNTH:a>1,3,2,- | TUBA:-,-; plain 0,4 | 3,2; 3: -1.5..6.75 /0.75
 two on it; SYNTH:2>2,1,- + HARP:- | TUBA:- + FLUTE:-; twin 1,1 0,0 | 3,3 2,3; 1: -2..0.75 /0.25
 # SCREENSAVER: off on the diagonal, and everybody waits for the corner
 * screensaver; SYNTH:3>2,3,- | TUBA:-,-; bridge 2,5 | 0,1; 1: -3..9.5 /0.5
