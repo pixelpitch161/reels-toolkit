@@ -157,23 +157,36 @@ fn echo(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if b >= it.goes {
         return;
     }
-    // (while the real one stands there it is not to be seen)
+    const BLUE: (V3, V3) = (PALE, [0.62, 0.92, 1.3]);
+    let pulse = 1.0 - b.rem_euclid(1.0);
+    let ring = seg(b, 0.4, 0.8) * pulse;
+    fx.light().ring(at, 44.0 + 40.0 * (1.0 - pulse), 4.0, PALE, 0.75 * ring);
+    // it swells out of the real one, and is not to be seen while that stands there
+    let born = hop(b, 0.15, 1.5);
     let k = seg(dist(s.foot(it.by), at), 24.0, 80.0);
+    if born > 0.0 {
+        let size = 1.0 + 0.5 * eo(seg(b, 0.15, 1.5));
+        bubble(fx, it.by, up(at, MID + 6.0), size, 64.0, BLUE, 0.9 * born * (1.0 - k));
+    }
     if k <= 0.0 {
         return;
     }
     // it sways, and swells before its own blast
     let wind = again.map_or(0.0, |t| seg(b, t.b - 1.3, t.b - FLIES) - 0.7 * seg(b, t.b - FLIES, t.b));
-    let pulse = 1.0 - b.rem_euclid(1.0);
     let size = 1.0 + 0.04 * wave(0.5 * b) + 0.24 * wind;
-    let page = Place::facing(up(at, MID + 8.0 + 5.0 * wave(0.25 * b)), 0.0);
-    fx.light().ring(at, 40.0 + 40.0 * (1.0 - pulse), 4.0, PALE, 0.7 * k * pulse);
-    fx.glow(page.at, 64.0, PALE, 0.25 * k);
-    let skin = Card::glass(it.by, page).size(size).tint([0.62, 0.92, 1.3]);
-    fx.card(skin.edge(mix(PALE, WHITE, 0.35), 3.0).fade((0.42 + 0.25 * wind) * k));
-    let bell_up = 64.0 + 5.0 * wave(0.5 * b);
-    let horn = Card::instrument(it.by, page).size(1.08 * size).roll(bell_up);
-    fx.card(horn.tint([0.80, 1.12, 1.7]).fade(0.92 * k));
+    let (mid, bell_up) = (MID + 8.0 + 5.0 * wave(0.25 * b), 64.0 + 5.0 * wave(0.5 * b));
+    bubble(fx, it.by, up(at, mid), size, bell_up, BLUE, k);
+}
+
+/// A copy of fighter `who` in a soap bubble at `at`, its bell turned up by `bell` degrees: the bubble's edge and what its glass is
+/// tinted with are `col`, and `k` of it is there.
+fn bubble(fx: &mut Fx, who: usize, at: P3, size: f64, bell: f64, (col, tint): (V3, V3), k: f64) {
+    let page = Place::facing(at, 0.0);
+    fx.glow(at, 64.0, col, 0.25 * k);
+    let skin = Card::glass(who, page).size(size).tint(tint);
+    fx.card(skin.edge(mix(col, WHITE, 0.35), 3.0).fade(0.48 * k));
+    let horn = Card::instrument(who, page).size(1.08 * size).roll(bell);
+    fx.card(horn.tint(tint.map(|v| 1.3 * v)).fade(0.92 * k));
 }
 
 fn hit_by_the_echo(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
@@ -196,7 +209,8 @@ fn bubble_bursts(fx: &mut Fx, at: P3, b: f64, col: V3, seed: u32) {
         let c = polar((0.0, 0.0), a, far);
         let r = (7.0 + 4.0 * d(2)) * (1.0 - u);
         if r > 1.0 {
-            skin.dot((c.0, c.1 - 26.0 * u * u), r, mix(col, WHITE, 0.45 + 0.4 * d(3))).flat();
+            skin.dot((c.0, c.1 - 26.0 * u * u), r, mix(col, WHITE, 0.45 + 0.4 * d(3)))
+                .flat();
         }
     }
     fx.tool(skin);
@@ -277,7 +291,9 @@ impl Runner {
         if !(-3.0..1.0).contains(&b) {
             return 0.0;
         }
-        let open = (-3..=3).filter(|&i| !s.geo.holds(self.at(b + 0.09 * f64::from(i)))).count();
+        let open = (-3..=3)
+            .filter(|&i| !s.geo.holds(self.at(b + 0.09 * f64::from(i))))
+            .count();
         let over = open as f64 / 7.0;
         15.0 * wave(b).abs() * (1.0 - over) + 58.0 * over
     }
@@ -316,7 +332,11 @@ fn running(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         return Body::SAME;
     }
     let (at, foot, h) = (one.at(b), s.foot(who), one.high(s, b));
-    let by = if b < 1.0 { (at.0 - foot.0, at.1 - foot.1, h) } else { (0.0, 0.0, 0.0) };
+    let by = if b < 1.0 {
+        (at.0 - foot.0, at.1 - foot.1, h)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
     let side = dmath::cos(angle(one.from, one.to));
     let trot = Body {
         by,
@@ -348,7 +368,13 @@ fn halftime(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             if let Some(u) = after(b, step, 0.45) {
                 let at = r.at(step);
                 if s.geo.holds(at) {
-                    fx.puff(up(at, 7.0), 17.0, [196.0, 226.0, 178.0], u, u64::from(p.sn) * 9 + i as u64);
+                    fx.puff(
+                        up(at, 7.0),
+                        17.0,
+                        [196.0, 226.0, 178.0],
+                        u,
+                        u64::from(p.sn) * 9 + i as u64,
+                    );
                 }
             }
         }
@@ -393,7 +419,16 @@ fn halftime(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 at = up(along(m, from, 0.42), MID + 10.0);
             }
             fx.blow(at, Some(way), GOLD, 1.35, age, u64::from(p.sn) + foe as u64);
-            fx.chips(at, Some(way), age, 0.8, 9, 340.0, ROYAL, u64::from(p.sn) * 5 + foe as u64);
+            fx.chips(
+                at,
+                Some(way),
+                age,
+                0.8,
+                9,
+                340.0,
+                ROYAL,
+                u64::from(p.sn) * 5 + foe as u64,
+            );
             if let Some(u) = after(b, 0.0, 0.5) {
                 fx.ring3(at, 40.0 + 90.0 * eo(u), 14.0 * (1.0 - 0.5 * u), WHITE, 1.0 - u);
             }
@@ -442,7 +477,11 @@ fn turf(fx: &mut Fx, s: &Scene, all: &[Runner], b: f64) {
         let mut from = None;
         for j in 0..=cells {
             let on = j < cells
-                && if sideways { g.on(i.into(), j.into()) } else { g.on(j.into(), i.into()) };
+                && if sideways {
+                    g.on(i.into(), j.into())
+                } else {
+                    g.on(j.into(), i.into())
+                };
             match (on, from) {
                 (true, None) => from = Some(j),
                 (false, Some(a)) => {
@@ -470,7 +509,11 @@ fn turf(fx: &mut Fx, s: &Scene, all: &[Runner], b: f64) {
                     }
                     if i > 0 {
                         let thick = if (off - 50.0).abs() < 1.0 { 11.0 } else { 6.0 };
-                        let (p, q) = if sideways { ((x, y), (x, y + h)) } else { ((x, y), (x + w, y)) };
+                        let (p, q) = if sideways {
+                            ((x, y), (x, y + h))
+                        } else {
+                            ((x, y), (x + w, y))
+                        };
                         fx.floor().line(p, q, thick, WHITE, 0.95 * here);
                     }
                     // the short marks between the lines
@@ -500,7 +543,12 @@ fn foam_hand(fx: &mut Fx, base: P3, turn: f64, size: f64, wide: f64) {
     let mut t = Tool::sized(Place::facing(base, turn), size);
     let x = |x: f64| x * wide;
     t.taper(&[(x(20.0), 26.0), (x(40.0), 44.0), (x(47.0), 58.0)], 10.5, 9.5, ROYAL);
-    for (at, long, tilt) in [(-22.0, 84.0, -7.0), (-7.5, 95.0, -2.0), (7.5, 95.0, 3.0), (21.5, 85.0, 8.0)] {
+    for (at, long, tilt) in [
+        (-22.0, 84.0, -7.0),
+        (-7.5, 95.0, -2.0),
+        (7.5, 95.0, 3.0),
+        (21.5, 85.0, 8.0),
+    ] {
         t.rod((x(at), 50.0), (x(at + tilt), long), 9.4, light);
     }
     t.slab(
@@ -520,7 +568,10 @@ fn foam_hand(fx: &mut Fx, base: P3, turn: f64, size: f64, wide: f64) {
     .flat()
     .dot((x(0.0), 39.0), 8.5, ROYAL)
     .flat()
-    .slab(&[(x(-27.0), 0.0), (x(-27.0), 13.0), (x(27.0), 13.0), (x(27.0), 0.0)], WHITE);
+    .slab(
+        &[(x(-27.0), 0.0), (x(-27.0), 13.0), (x(27.0), 13.0), (x(27.0), 0.0)],
+        WHITE,
+    );
     fx.tool(t);
 }
 
@@ -572,7 +623,10 @@ fn lips(fx: &mut Fx, s: &Scene, who: usize, side: f64, k: f64) {
         return;
     }
     let (x, y, h) = s.mid(who);
-    let mut t = Tool::sized(Place::facing((x + 15.0 * side, y + 34.0, h + 34.0), 0.28 * side), 1.25 * k);
+    let mut t = Tool::sized(
+        Place::facing((x + 15.0 * side, y + 34.0, h + 34.0), 0.28 * side),
+        1.25 * k,
+    );
     t.slab(
         &[
             (-20.0, 1.0),
@@ -588,7 +642,14 @@ fn lips(fx: &mut Fx, s: &Scene, who: usize, side: f64, k: f64) {
     )
     .flat()
     .slab(
-        &[(-20.0, -1.0), (0.0, -0.5), (20.0, -1.0), (11.0, -10.0), (0.0, -13.0), (-11.0, -10.0)],
+        &[
+            (-20.0, -1.0),
+            (0.0, -0.5),
+            (20.0, -1.0),
+            (11.0, -10.0),
+            (0.0, -13.0),
+            (-11.0, -10.0),
+        ],
         ROSE,
     )
     .flat();
@@ -622,13 +683,21 @@ fn kissing(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     // (which way it is pulled on the screen; two who are over each other lean to the right)
     let goal = if alone { to } else { other };
     let way = angle(from, goal);
-    let side = if (goal.0 - from.0).abs() < 8.0 { 1.0 } else { (goal.0 - from.0).signum() };
+    let side = if (goal.0 - from.0).abs() < 8.0 {
+        1.0
+    } else {
+        (goal.0 - from.0).signum()
+    };
     let (at, foot) = (along(from, to, dragged(b)), s.foot(who));
     // it leans back with all its might, and goes in head first
     let pull = seg(b, -2.3, -1.9) * (1.0 - seg(b, -0.3, -0.08));
     let shiver = 2.5 * pull * wave(6.0 * b);
     let mut body = Body {
-        by: if b < 0.0 { (at.0 - foot.0, at.1 - foot.1, 0.0) } else { (0.0, 0.0, 0.0) },
+        by: if b < 0.0 {
+            (at.0 - foot.0, at.1 - foot.1, 0.0)
+        } else {
+            (0.0, 0.0, 0.0)
+        },
         roll: side * (-24.0 * pull + 30.0 * seg(b, -0.2, 0.0) * (1.0 - seg(b, 0.0, 0.5))) + shiver,
         ..Body::SAME
     };
@@ -647,7 +716,10 @@ fn kissing(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let toward = angle(to, other);
     let across = dmath::cos(toward).abs();
     body.by = (body.by.0 + on.0, body.by.1 + on.1, 0.0);
-    body.squash = (1.0 - 0.16 * press * across, 1.0 + 0.10 * press * across - 0.10 * press * (1.0 - across));
+    body.squash = (
+        1.0 - 0.16 * press * across,
+        1.0 + 0.10 * press * across - 0.10 * press * (1.0 - across),
+    );
     body.tint = dyed(s.color(who), PINK, 0.62 * blush);
     body.glow = 0.22 * blush;
     body.roll += 6.0 * blush * wave(0.5 * b) * side;
@@ -687,14 +759,25 @@ fn kiss_cam(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let k = seg(b, -2.8, -2.3) * f64::from(u8::from(b < 0.0));
         if k > 0.0 {
             lit(to, 60.0 * k * pulse, 0.8 * k);
-            let high = MID + 7.0 + 4.0 * wave(0.5 * b);
-            fx.glow(up(to, high), 60.0, PINK, 0.25 * k);
-            fx.ghost(up(to, high), p.who, Geo::BALL_R * (1.0 + 0.06 * beat), mix(PALE, PINK, 0.35), 0.9 * k);
+            let at = up(to, MID + 7.0 + 4.0 * wave(0.5 * b));
+            bubble(
+                fx,
+                p.who,
+                at,
+                1.0 + 0.07 * beat,
+                14.0 * wave(0.5 * b),
+                (PINK, [1.3, 0.80, 1.12]),
+                k,
+            );
         }
         bubble_bursts(fx, up(to, MID + 6.0), b, mix(PALE, PINK, 0.35), p.sn);
     }
     // a string of little hearts pulls them together
-    let ends = if alone { (s.foot(first), to) } else { (s.foot(first), s.foot(both[1].0)) };
+    let ends = if alone {
+        (s.foot(first), to)
+    } else {
+        (s.foot(first), s.foot(both[1].0))
+    };
     let gap = dist(ends.0, ends.1);
     if (-2.7..-0.05).contains(&b) && gap > 100.0 {
         let k = seg(b, -2.7, -2.3);
@@ -712,7 +795,13 @@ fn kiss_cam(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     for (i, &(x, y, h)) in heads.iter().enumerate() {
         let k = spring(seg(b, -2.8, -2.3)) * (1.0 - seg(b, -0.06, 0.0));
         let at = (x, y + 1.0, h + 58.0 + 5.0 * wave(b + 0.3 * i as f64));
-        plump_heart(fx, at, 27.0 * k * (1.0 + 0.22 * beat * beat), 0.12 * wave(0.5 * b), ROSE);
+        plump_heart(
+            fx,
+            at,
+            27.0 * k * (1.0 + 0.22 * beat * beat),
+            0.12 * wave(0.5 * b),
+            ROSE,
+        );
     }
     // their heels scrape over the boards
     for &(who, ..) in &both {
@@ -737,7 +826,11 @@ fn kiss_cam(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if b < 1.9 {
             let r = 40.0 * spring(seg(b, 0.0, 0.2)) * (1.0 - seg(b, 1.6, 1.9));
             for (left, side) in [(true, -1.0), (false, 1.0)] {
-                let at = (x + side * (22.0 * split + 26.0 * falls), y + 2.0, (h - 86.0 * falls).max(16.0));
+                let at = (
+                    x + side * (22.0 * split + 26.0 * falls),
+                    y + 2.0,
+                    (h - 86.0 * falls).max(16.0),
+                );
                 half_heart(fx, at, r, side * (0.35 * split + 0.9 * falls), left, ROSE);
             }
         }
@@ -786,7 +879,11 @@ fn big_screen(fx: &mut Fx, p: &Played, both: &[(usize, (f64, f64), (f64, f64), (
     };
     let beat = 1.0 - b.rem_euclid(1.0);
     // (the show writes the move's name on the wall when there are two in all: small beside it)
-    let (near, r) = if alone { (0.33, 0.36) } else { (0.44 - 0.16 * eo(seg(b, -0.3, 0.05)), 0.46) };
+    let (near, r) = if alone {
+        (0.33, 0.36)
+    } else {
+        (0.44 - 0.16 * eo(seg(b, -0.3, 0.05)), 0.46)
+    };
     let wide = if alone { 0.88 } else { 1.06 } + 0.09 * beat * beat;
     let broken = if alone { eo(seg(b, 0.1, 0.5)) } else { 0.0 };
     let lamps = fx.lamps();
@@ -945,7 +1042,16 @@ fn grand_finale(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     fx.glow(sky, 230.0, bright, 0.8 * (1.0 - seg(b, 0.0, 0.7)));
     fx.flash(sky, bright, 2.6, 400.0, age);
     for i in 0..3u32 {
-        fx.embers(sky, f64::from(i) * dmath::TAU / 3.0 + 0.4, age, 1.0, 16, 620.0, bright, one + u64::from(i));
+        fx.embers(
+            sky,
+            f64::from(i) * dmath::TAU / 3.0 + 0.4,
+            age,
+            1.0,
+            16,
+            620.0,
+            bright,
+            one + u64::from(i),
+        );
     }
     if let Some(u) = after(b, 0.0, 0.8) {
         fx.ring3(sky, 40.0 + 210.0 * eo(u), 16.0 * (1.0 - u), WHITE, 1.0 - u);
@@ -977,9 +1083,18 @@ fn grand_finale(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
     }
     for (i, t) in p.all("sparks").enumerate() {
-        let Some(&v) = t.who.first().filter(|_| b >= t.b) else { continue };
+        let Some(&v) = t.who.first().filter(|_| b >= t.b) else {
+            continue;
+        };
         let (x, y, h) = s.top(v);
-        fx.blow((x, y + 4.0, h - 6.0), None, GOLD, 0.95, (b - t.b) * s.beat, one * 5 + i as u64);
+        fx.blow(
+            (x, y + 4.0, h - 6.0),
+            None,
+            GOLD,
+            0.95,
+            (b - t.b) * s.beat,
+            one * 5 + i as u64,
+        );
         fx.sparks((x, y, h), bright, 16, (b - t.b) * s.beat, one + i as u64);
     }
     // plop
@@ -988,11 +1103,25 @@ fn grand_finale(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let (x, y, h) = s.mid(foe);
             for i in 0..5u32 {
                 let up_there = f64::from(i) * 44.0 + 30.0;
-                fx.puff((x, y - 1.0, h + up_there), 26.0 - 2.0 * f64::from(i), SOOT, 0.2 + 0.14 * f64::from(i), one + u64::from(i));
+                fx.puff(
+                    (x, y - 1.0, h + up_there),
+                    26.0 - 2.0 * f64::from(i),
+                    SOOT,
+                    0.2 + 0.14 * f64::from(i),
+                    one + u64::from(i),
+                );
             }
         } else {
             let late = b - LANDS;
-            cloud(fx, up(foot, 12.0), 86.0, 10, mix(SOOT, SMOKE, 0.35), seg(late, 0.0, 1.0), seed + 7);
+            cloud(
+                fx,
+                up(foot, 12.0),
+                86.0,
+                10,
+                mix(SOOT, SMOKE, 0.35),
+                seg(late, 0.0, 1.0),
+                seed + 7,
+            );
             fx.shock(foot, 100.0, seg(late, 0.0, 0.5), SMOKE);
             // it goes on smoking
             let (x, y, h) = s.top(foe);
@@ -1024,7 +1153,11 @@ fn rocket(fx: &mut Fx, s: &Scene, foe: usize, foot: (f64, f64), b: f64, seed: u3
     let size = k * (1.0 - 0.45 * u) * fits;
     let (x, y, h) = s.mid(foe);
     // (it stands on the side where there is room)
-    let side = if foot.0 > 0.5 * (s.geo.x0 + s.geo.x1()) + 20.0 { -1.0 } else { 1.0 };
+    let side = if foot.0 > 0.5 * (s.geo.x0 + s.geo.x1()) + 20.0 {
+        -1.0
+    } else {
+        1.0
+    };
     let at = (x + 40.0 * side * size, y - 20.0, h + 10.0 * size);
     let place = Place::facing(at, 0.0);
     let mut t = Tool::sized(place, size);
@@ -1032,7 +1165,12 @@ fn rocket(fx: &mut Fx, s: &Scene, foe: usize, foot: (f64, f64), b: f64, seed: u3
     t.rod((0.0, -52.0), (0.0, 20.0), 4.0, [206.0, 160.0, 100.0]);
     for fin in [-1.0, 1.0] {
         t.slab(
-            &[(16.0 * fin, -26.0), (33.0 * fin, -42.0), (33.0 * fin, -22.0), (16.0 * fin, 2.0)],
+            &[
+                (16.0 * fin, -26.0),
+                (33.0 * fin, -42.0),
+                (33.0 * fin, -22.0),
+                (16.0 * fin, 2.0),
+            ],
             ROSE,
         );
     }
@@ -1052,24 +1190,51 @@ fn rocket(fx: &mut Fx, s: &Scene, foe: usize, foot: (f64, f64), b: f64, seed: u3
             (side * lerp(-41.0, 52.0, v), 1.0 - 12.0 * bump(v) + 4.0 * v)
         })
         .collect();
-    strap.taper(&line, 6.0, 6.0, WHITE).dot((side * 4.0, -10.0), 8.5, GOLD).metal();
+    strap
+        .taper(&line, 6.0, 6.0, WHITE)
+        .dot((side * 4.0, -10.0), 8.5, GOLD)
+        .metal();
     fx.tool(strap);
     if b < LIT {
         // the fuse, shorter and shorter
         let left = 1.0 - seg(b, -2.9, LIT);
-        let tip = (tail.0 - side * 10.0 * left, tail.1 + 24.0 * left, tail.2 - 14.0 * (1.0 - left));
-        fx.pipe(&[(tail, 2.6), (between(tail, tip, 0.5), 2.6), (tip, 2.6)], [214.0, 188.0, 140.0], 0.0);
+        let tip = (
+            tail.0 - side * 10.0 * left,
+            tail.1 + 24.0 * left,
+            tail.2 - 14.0 * (1.0 - left),
+        );
+        fx.pipe(
+            &[(tail, 2.6), (between(tail, tip, 0.5), 2.6), (tip, 2.6)],
+            [214.0, 188.0, 140.0],
+            0.0,
+        );
         fx.glow(tip, 26.0, FIRE, 0.9);
-        fx.sparks(tip, GOLD, 9, (b * 3.0).rem_euclid(1.0) * 0.25, u64::from(seed) + (b * 3.0).floor().abs() as u64);
+        fx.sparks(
+            tip,
+            GOLD,
+            9,
+            (b * 3.0).rem_euclid(1.0) * 0.25,
+            u64::from(seed) + (b * 3.0).floor().abs() as u64,
+        );
         little_star(fx, tip, 13.0 + 4.0 * wave(5.3 * b), 3.0 * b, GOLD);
         return;
     }
     // fire
     let flick = 1.0 + 0.16 * wave(8.7 * b);
     let mut fire = Tool::sized(Place::facing(tail, 0.0), size * flick);
-    for (wide, long, col) in [(21.0, 96.0, FIRE), (14.0, 66.0, GOLD), (7.0, 36.0, [255.0, 250.0, 226.0])] {
+    for (wide, long, col) in [
+        (21.0, 96.0, FIRE),
+        (14.0, 66.0, GOLD),
+        (7.0, 36.0, [255.0, 250.0, 226.0]),
+    ] {
         fire.slab(
-            &[(-wide, 2.0), (-0.95 * wide, -0.3 * long), (0.0, -long), (0.95 * wide, -0.3 * long), (wide, 2.0)],
+            &[
+                (-wide, 2.0),
+                (-0.95 * wide, -0.3 * long),
+                (0.0, -long),
+                (0.95 * wide, -0.3 * long),
+                (wide, 2.0),
+            ],
             col,
         )
         .flat();
