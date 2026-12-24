@@ -1879,8 +1879,11 @@ old Piano (PIANO ROLL), the same byte for byte.
 
 - **What it is:** the piano itself round its ball: the lid is its hair, two candle flames are its eyes, its grin is keys on a lip of red felt, its pedals are its feet, its wax is its health. Its
   teeth lie as two rows of giant keys along the back ropes; the red key stands behind the top corner. Blue is its own, red is the key's alone.
+- **It moves through the whole ring** (the owner, December 24, about the first version, which only ran up and down its two rows: "It's a little boring having the piano only stick to staying on its keys"). For every tune a row comes
+  off its rope and rolls out as a road (`road.rs`: `Round`, `Over`, `Snake`, `Orbit`, `Eight`; event `pn_road` with every key's place, `pn_rolled` when it goes back); it dances along it, over the enemy's head too (`pn_head`); it leaps across the ring and stamps in the
+  open (`pn_leap`, `pn_stamp`, any of sixteen directions); it struts round its enemy between tunes (`roam`); it walks on the chopsticks as on stilts and hops off (`pnc_off`). In the air its ball is `air`: nothing clashes with it.
 - **The engine** is `bf-sim/src/brain/piano.rs` (what it remembers, how it holds somebody: `take`, `Leg`, `Pin`; when a special's turn is: `due`, `turn_of`) and `brain/piano/`: `tune.rs`
-  WRONG NOTE (its rounds, four stages, six ways not to dare), `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
+  WRONG NOTE (its rounds, four stages, six ways not to dare), `road.rs` the road it dances on, `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
   `pnc_`, `pnj_`, `pnr_`, described at the head of each file. `pn_pose` comes 30 times a second. Everything is counted in the band's beats from the fight's first (`now`). `TUNE` scales
   every damage number, `FRAIL` every hit on it; one die a tune, one a big blow.
 - **Who may take whom.** It takes nobody who is in the middle of a big move (`moving`), and `piano::special(f, o)` is true while a special of its own is under way: the fighters that pick somebody up
@@ -1888,7 +1891,7 @@ old Piano (PIANO ROLL), the same byte for byte.
   key, for three and a half beats (`TAKES_OUT` in `tests/all_pairings.rs`).
 - **The song does not feed its fight** any more: with form 2 the same seed is the same fight in every theme. (`MUSIC_FEEDS_FIGHT` stays true for form 1.)
 - **The names.** The specials show as CHOPSTICKS (SUSTAIN), INSIDE JOB (GLISSANDO) and RIGHT NOTE (88 KEYS) from form 2 on (`bf_core::roster::shown_move`).
-- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key,
+- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key, `road.rs` the road, the piece of keyboard it stamps out of the floor and the red lane of a blow,
   `hammers.rs`, `sticks.rs`, `grand.rs` the big piano, `boom.rs` the explosion and the keys that rain down, `cat.rs`, `finale.rs` the four endings, `panel.rs` the VS card, `mod.rs` who is in front of whom. All of it is drawn on
   `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
 - **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
