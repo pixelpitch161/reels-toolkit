@@ -98,7 +98,7 @@ fn named(s: &Setup) -> String {
 
 /// What a special sends when it starts, for every fighter that cannot start one while another of its own is under way:
 /// the fighter, the ability's kind, the event.
-const STARTS: [(&str, &str, &str); 20] = [
+const STARTS: [(&str, &str, &str); 23] = [
     ("FLUTE", "haste", "blowpipe"),
     ("FLUTE", "dance", "dance"),
     ("FLUTE", "wave", "king"),
@@ -119,6 +119,9 @@ const STARTS: [(&str, &str, &str); 20] = [
     ("FLUGELHORN", "flank", "fha_start"),
     ("FLUGELHORN", "arc", "fhb_start"),
     ("FLUGELHORN", "take_wing", "fhc_start"),
+    ("BASS CLARINET", "snip", "bcc_start"),
+    ("BASS CLARINET", "twin", "bcn_start"),
+    ("BASS CLARINET", "lights_out", "bct_start"),
 ];
 
 /// The specials of fighter `k` that were announced and did nothing.
@@ -226,17 +229,9 @@ fn no_enemy_slips_through_a_ring() {
 }
 
 /// How long at most fighter `o` is held in one spot with the other right beside it: it stays within a third of a unit
-/// of where it was, and next to a rope, if `roped`. In seconds.
+/// of where it was, and next to a rope, if `roped`. In seconds. A special that carries it (the BASS CLARINET's nutcracker
+/// has it between its teeth for three seconds) is not it standing there.
 fn held(s: &Setup, o: usize, roped: bool) -> f64 {
-    held_while(s, o, |f| {
-        let p = f.balls[o].p;
-        let lim = f.rules.a - f.balls[o].rad.unwrap_or(f.rules.r) - 0.35;
-        !roped || p[0].abs() > lim || p[1].abs() > lim
-    })
-}
-
-/// The same, of the steps `counts` lets count.
-fn held_while(s: &Setup, o: usize, counts: impl Fn(&Fight) -> bool) -> f64 {
     let mut f = Fight::new(s, false).expect("the fight starts");
     let mut sched = Schedule::new(&mut f);
     let (mut spot, mut since, mut most) = (f.balls[o].p, f.t, 0.0f64);
@@ -244,7 +239,9 @@ fn held_while(s: &Setup, o: usize, counts: impl Fn(&Fight) -> bool) -> f64 {
     while f.t < 61.0 && f.balls.iter().all(|b| b.hp > 0.0) {
         sched.step(&mut f);
         let p = f.balls[o].p;
-        if counts(&f) && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
+        let lim = f.rules.a - f.balls[o].rad.unwrap_or(f.rules.r) - 0.35;
+        let there = !roped || p[0].abs() > lim || p[1].abs() > lim;
+        if there && !f.balls[o].carried && gap(p, f.balls[1 - o].p) < 1.7 && gap(p, spot) < 0.35 {
             most = most.max(f.t - since);
         } else {
             (spot, since) = (p, f.t);
@@ -276,13 +273,12 @@ fn a_walking_bass_gives_its_enemy_room() {
 
 /// A CONTRABASSOON keeps its footing when it bounces off its own pipes. Under the first edition a bounce took its
 /// footwork away for a moment: between a pipe and its enemy the bounces never end, and it stood there for seconds. The
-/// pipes are its first form's. Its second form, the plumber, has none, and does not stand there for seconds either. (What it
-/// does while somebody carries it is that one's affair: a PIANO has it under its lid for seven beats.)
+/// pipes are its first form's. Its second form, the plumber, has none, and does not stand there for seconds either.
 #[test]
 fn a_contrabassoon_gets_away_from_its_own_pipes() {
     let of = |n: i64, form: i64| {
         longest(against_all(n, &["CONTRABASSOON"], 2, |s, k| {
-            vec![(held_while(&in_form(s, k, form), k, |f| !f.balls[k].carried), named(s))]
+            vec![(held(&in_form(s, k, form), k, false), named(s))]
         }))
     };
     for form in [1, 2] {

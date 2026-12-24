@@ -145,6 +145,9 @@ pub struct TitleCard {
     stays: [bool; 2],
     /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
     stickers: Vec<Sticker>,
+    /// Whose worn things are gone, and which stickers, once the card is broken ([`Look::title_bare_fall`]).
+    bare_fall: [bool; 2],
+    gone: Vec<bool>,
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
     /// card, the port of `title.py`.
     bold: Option<Box<bold::Bold>>,
@@ -447,7 +450,10 @@ impl TitleCard {
                 .collect()
         });
         let stays = [0, 1].map(|k| looks[k].look.title_panel_stays());
-        let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
+        let bare_fall = [0, 1].map(|k| looks[k].look.title_bare_fall());
+        let (gone, stickers) = (0..2)
+            .filter_map(|k| Some((bare_fall[k], looks[k].look.title_sticker(k, &layout)?)))
+            .unzip();
         Ok(TitleCard {
             grid: show.grid.clone(),
             colors,
@@ -464,6 +470,8 @@ impl TitleCard {
             worn,
             stays,
             stickers,
+            bare_fall,
+            gone,
             bold: None,
             opening: None,
         })

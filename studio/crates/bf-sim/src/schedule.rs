@@ -511,6 +511,9 @@ impl Schedule {
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
+                if crate::brain::bclar::on(fight, k) {
+                    crate::brain::bclar::beat(fight, k, self.kb);
+                }
                 if crate::brain::bdrum::on(fight, k) {
                     crate::brain::bdrum::beat(fight, k, self.kb);
                 }
@@ -734,7 +737,12 @@ impl Schedule {
         );
         // 6030 to 6034: anchor
         fight.socket("tick.anchor");
-        self.counter(fight, anchor::is, |s| &mut s.n16a, anchor::tick);
+        self.counter(
+            fight,
+            |f, k| anchor::is(f, k) && !crate::brain::bclar::on(f, k),
+            |s| &mut s.n16a,
+            anchor::tick,
+        );
         //   6035 to 6039  rattle (`n16r`, a frozen kind)
         // 6040 to 6044: wrecking (`n16w`, BARI SAX, milestone 4)
         fight.socket("tick.wrecking");
@@ -1116,6 +1124,9 @@ impl Schedule {
                 anchor::step(fight, k, dt);
             }
         }
+        for k in which(fight, crate::brain::bclar::on) {
+            crate::brain::bclar::step(fight, k);
+        }
         // 6163 to 6164
         fight.socket("later.hook");
         for k in which(fight, |f, k| has(f, k, AbilityKind::Hook)) {
@@ -1291,6 +1302,8 @@ impl Schedule {
         crate::brain::ukulele::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
+        // and whoever a second form's BASS CLARINET has on its sole, in its arms, in the jaw or on the ribbon
+        crate::brain::bclar::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
         // and whoever the second form's DRUMS has between its cymbals

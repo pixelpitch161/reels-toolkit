@@ -344,7 +344,7 @@ impl Elise {
         out
     }
 
-    /// The light goes down while it does not dare, and stays on the red key, on it and a little on the enemy.
+    /// The light goes down while it does not dare, and stays on the red key, on the Piano and a little on the enemy.
     fn hush(&self, s: &Scene<'_>, img: &mut Pic) {
         let u = self.d.hush(s.t);
         if u < 0.02 {
@@ -355,12 +355,23 @@ impl Elise {
             let (dx, dy) = ((x - c.0) / r, (y - c.1) / r);
             1.0 - ss(0.6, 1.25, (dx * dx + dy * dy).sqrt())
         };
+        // (and on what it pokes with)
+        let pole = self.body(s).pole.map(|(a, b)| {
+            let c = s.now.c;
+            ((c.0 + a.0, c.1 + a.1), (c.0 + b.0, c.1 + b.1))
+        });
+        let along = |a: P2, b: P2, x: f64, y: f64| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let u = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(1.0)).clamp(0.0, 1.0);
+            spot((a.0 + u * dx, a.1 + u * dy), 7.0, x, y)
+        };
         for y in 0..bf_picture::config::H {
             for x in 0..bf_picture::config::W {
                 let (fx, fy) = (x as f64, y as f64);
                 let lit = spot(red, 62.0, fx, fy)
                     .max(spot(s.now.c, 62.0, fx, fy))
-                    .max(0.45 * spot(s.now.foe, 52.0, fx, fy));
+                    .max(0.45 * spot(s.now.foe, 52.0, fx, fy))
+                    .max(pole.map_or(0.0, |(a, b)| along(a, b, fx, fy)));
                 let k = 1.0 - 0.62 * u * (1.0 - lit);
                 if k < 0.995 {
                     let i = y * bf_picture::config::W + x;
