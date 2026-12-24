@@ -122,15 +122,17 @@ impl Lasts for Own {
         }
     }
 
-    /// (it lifts off on the big beat, and is a square further with the next one)
-    fn beat(&self, fight: &mut Fight, it: It, _: usize, _: u8) {
-        if let Own::Drift(drift) = *self
-            && fight.now.sn > it.born
-        {
-            let next = drift.next(fight);
-            fight.becomes(it, Own::Drift(next));
-            next.settles(fight);
-            next.arrives(fight, it, drift);
+    /// (who is adrift lifts off on the big beat, and is a square further with the next one)
+    fn beat(&self, fight: &mut Fight, it: It, who: usize, beat: u8) {
+        match *self {
+            Own::Drift(drift) if fight.now.sn > it.born => {
+                let next = drift.next(fight);
+                fight.becomes(it, Own::Drift(next));
+                next.settles(fight);
+                next.arrives(fight, it, drift);
+            }
+            Own::Island(squares) if beat % 3 == 1 && squares.has(fight.at(who)) => outside(fight, it.by, squares),
+            _ => {}
         }
     }
 
@@ -280,13 +282,24 @@ fn cut_and_paste(fight: &mut Fight, me: usize, aim: Aim) {
         Span::Open,
         say("island").all(squares).whom(there),
     );
+    outside(fight, me, squares);
     for v in there {
         fight.hit(me, v, 0.8);
     }
 }
 
+/// The piece hangs before the stage: tells of the front squares of its columns, so that they are in the picture.
+fn outside(fight: &mut Fight, me: usize, squares: Squares) {
+    let sq = |q: At| fight.field.sq(q);
+    let columns = |q: At| squares.into_iter().any(|p| sq(p).c == sq(q).c);
+    let all: Vec<At> = (0..fight.field.stage.n()).filter(|&q| columns(q)).collect();
+    let front = |&q: &At| !all.iter().any(|&p| sq(p).c == sq(q).c && sq(p).r > sq(q).r);
+    fight.tell(me, say("outside").all(all.iter().copied().filter(front)));
+}
+
 /// The piece jumps back into its hole: tells whom that `slams`.
 fn snaps_back(fight: &mut Fight, it: It, squares: Squares) {
+    outside(fight, it.by, squares);
     let there = fight.foes_on(it.by, squares);
     fight.does(it, say("slams").whom(there));
     for v in there {
