@@ -70,6 +70,9 @@ impl Lasts for Own {
                 fight.end(it);
             }
         }
+        if matches!(*self, Own::Sizes { on } if usize::from(on) == who) && !fight.of(who).freeze {
+            fight.does(it, say("runs").on(who));
+        }
     }
 
     fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
@@ -98,9 +101,14 @@ impl Lasts for Own {
     }
 
     fn moved(&self, fight: &mut Fight, it: It, who: usize, _: At, to: At, how: How) {
-        if self.is_in(who) && how == How::Step {
+        if how != How::Step {
+            return;
+        }
+        if self.is_in(who) {
             fight.does(it, say("rattles").on(who).at(to));
             fight.bites(it, who, RATTLE);
+        } else if matches!(self, Own::Sizes { .. }) && who == it.by {
+            fight.does(it, say("thump").at(to));
         }
     }
 
@@ -188,27 +196,29 @@ impl Own {
 
 // ---- Run rings
 
-/// How near the middle of somebody the wire has to pass, in squares: then it goes through its ball.
+/// How near the middle of somebody the wire has to pass, in squares: then it goes through its ball. It is as tight as it can be
+/// round somebody in a corner, whom nobody gets behind.
 const THROUGH: f64 = 0.5;
+const CORNERED: f64 = 0.75;
 
 /// The enemies between two squares, the nearest to the first one first.
 fn between(fight: &Fight, me: usize, from: At, to: At) -> Heads {
     let (a, b) = (fight.field.sq(from), fight.field.sq(to));
     let (x, y) = (f64::from(b.c - a.c), f64::from(b.r - a.r));
     let far = (x * x + y * y).sqrt();
-    let on_it = |q: At| {
+    let within = |q: At, near: f64| {
         let s = fight.field.sq(q);
         let (u, v) = (f64::from(s.c - a.c), f64::from(s.r - a.r));
         // how far along the wire that is, and how far beside it
         let along = (u * x + v * y) / far;
-        along > 0.0 && along < far && (u * y - v * x).abs() / far < THROUGH
+        along > 0.0 && along < far && (u * y - v * x).abs() / far < near
     };
-    // (nobody gets behind who stands in a corner: the wire is as tight round that one as it can be)
-    let in_a_corner = |v: usize| {
-        let round = fight.round_about(fight.at(v), 1);
-        round.many() <= 4 && round.has(from) && round.has(to)
+    let cuts = |v: usize| {
+        // (a corner has three squares round it)
+        let corner = fight.round_about(fight.at(v), 1).many() <= 4;
+        let near = if corner { CORNERED } else { THROUGH };
+        fight.body(v).into_iter().any(|q| within(q, near))
     };
-    let cuts = |v: usize| fight.body(v).into_iter().any(on_it) || in_a_corner(v);
     let whom = fight.foes(me).only(|v| from != to && cuts(v));
     whom.sorted_by(|v| fight.far(from, v))
 }
@@ -249,7 +259,7 @@ fn round_them(fight: &Fight, me: usize, most: u8) -> Vec<Row> {
                 continue;
             }
             let mut way = first.path(from);
-            if then.steps[to] == 1 {
+            if then.steps[to] == 1 && used + 2 <= most {
                 // (past a corner in an arc: the wire is not to be straight already)
                 let arc = fight.spots(from, 1).both(fight.spots(to, 1)).next();
                 arc.into_iter().for_each(|q| way.push(q));
@@ -264,11 +274,12 @@ fn round_them(fight: &Fight, me: usize, most: u8) -> Vec<Row> {
     ways.into_iter().map(|w| w.1).collect()
 }
 
-/// Tells of the `snap` with the two ends of the wire, and whom it cuts through. Its number is after how many of the steps the
-/// wire began.
+/// Tells of the `snap` with every square that the wire has gone over, from its first to its last, and whom it cuts through.
+/// Its number is after how many of the steps the wire began.
 fn run_rings(fight: &mut Fight, me: usize) {
     let (from, steps, some) = wire(fight, me);
-    fight.tell(me, say("snap").at(from).at(fight.at(me)).whom(some).n(steps as f64));
+    let then = fight.now.path.into_iter().skip(steps);
+    fight.tell(me, say("snap").at(from).all(then).whom(some).n(steps as f64));
     for foe in some {
         fight.hit(me, foe, 1.0);
     }
