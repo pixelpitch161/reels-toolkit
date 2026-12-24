@@ -12,7 +12,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => taps(fx, s, p, b),
         Slot::Lv2 => slips(fx, s, p, b),
         Slot::Lv3 => melody(fx, s, p, b),
-        _ => {}
+        Slot::Low => joke(fx, s, p, b),
     }
 }
 
@@ -25,6 +25,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         Slot::Ability => tapped(s, p, b, who),
         Slot::Lv2 if who == p.who => slipping(s, p, b),
         Slot::Lv3 => runs_round(s, p, b, who),
+        Slot::Low => run_over(s, p, b, who),
         _ => Body::SAME,
     }
 }
@@ -933,4 +934,471 @@ fn gold_chair(fx: &mut Fx, at: (f64, f64), size: f64, high: f64, sat: f64) {
     block((-37.0, 37.0), (-33.0, 33.0), (seat - 9.0, seat), gold);
     block((-31.0, 31.0), (-26.0, 28.0), (seat, seat + 10.0 - 5.0 * sat), RED);
     fx.tool(t);
+}
+
+// ---- VIOLA JOKE
+
+/// In the beats of the move: the door drops and lands, somebody knocks twice, the handle goes down, the door flies open, and
+/// it falls over.
+const DROPS: f64 = -3.28;
+const LANDS: f64 = -3.0;
+const KNOCKS: [f64; 2] = [-2.0, -1.0];
+const HANDLE: f64 = -0.6;
+const OPENS: f64 = -0.2;
+const OVER: f64 = 1.12;
+/// As in the rules: how long the violas take from one square to the next, in beats.
+const PACE: f64 = 0.14;
+/// How many there are, and when the last but one comes out. (The last one is late, as always.)
+const SECTION: u32 = 12;
+const ALL_OUT: f64 = 0.42;
+const LATE: f64 = 0.7;
+const LAMPLIGHT: V3 = [255.0, 226.0, 128.0];
+
+/// Where all of it happens, on the floor.
+struct Joke {
+    /// Under the door, under who opens it, and the middle of the last square of the row.
+    door: (f64, f64),
+    at: (f64, f64),
+    end: (f64, f64),
+    /// Who opens it, and which way they run.
+    foe: usize,
+    way: f64,
+}
+
+fn the_joke(s: &Scene, p: &Played) -> Option<Joke> {
+    let t = p.told("door")?;
+    let (door, at) = (s.at(*t.sq.first()?), s.at(*t.sq.get(1)?));
+    Some(Joke {
+        door,
+        at,
+        end: s.at(*t.sq.last()?),
+        foe: *t.who.first()?,
+        way: angle(door, at),
+    })
+}
+
+impl Joke {
+    /// How many squares from the one who opens the door fighter `who` stands on the violas' way; none if it doesn't.
+    fn on_its_way(&self, s: &Scene, who: usize) -> Option<f64> {
+        let foot = s.foot(who);
+        let (far, long) = (dist(self.at, foot), dist(self.at, self.end));
+        let on = polar(self.at, self.way, far);
+        (far > 50.0 && far < long + 30.0 && dist(on, foot) < 40.0).then_some(far / 100.0)
+    }
+}
+
+/// Who opens the door is run flat, and gets up only to be run over by the last one; all others in the row fly up.
+fn run_over(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(j) = the_joke(s, p) else {
+        return Body::SAME;
+    };
+    let (dx, dy) = (dmath::cos(j.way), dmath::sin(j.way));
+    if who == p.who && j.on_its_way(s, who).is_none() {
+        // it can hardly keep from laughing, and then it can't any more
+        let (holds, laughs) = (there(b, HANDLE - 0.3, -0.06, 0.25), there(b, 0.04, 1.6, 0.2));
+        let ha = wave(1.75 * b).abs() * laughs;
+        return Body {
+            by: (2.0 * wave(9.0 * b) * holds, 0.0, 22.0 * ha),
+            squash: (1.0 + 0.1 * holds - 0.08 * ha, 1.0 - 0.15 * holds + 0.12 * ha),
+            roll: 13.0 * wave(0.875 * b) * laughs,
+            ..Body::SAME
+        };
+    }
+    if who != j.foe {
+        let Some(k) = j.on_its_way(s, who) else {
+            return Body::SAME;
+        };
+        let at = PACE * k;
+        if s.ring(who) != s.ring(j.foe) {
+            // (a friend jumps over them)
+            return Body::up(76.0 * hop(b, at - 0.12, at + 0.5));
+        }
+        let (flies, lands) = (hop(b, at, at + 0.66), hop(b, at + 0.64, at + 0.9));
+        let side = if dx < -0.1 { -1.0 } else { 1.0 };
+        return Body {
+            by: (0.0, 0.0, 92.0 * flies),
+            roll: 360.0 * side * eo(seg(b, at, at + 0.66)),
+            squash: (1.0 + 0.2 * lands, 1.0 - 0.24 * lands),
+            ..Body::SAME
+        };
+    }
+    if b < 0.0 {
+        let starts = hop(b, LANDS - 0.02, LANDS + 0.34);
+        let hops: f64 = KNOCKS.iter().map(|&k| hop(b, k, k + 0.32)).sum();
+        // it turns to the door and goes up to it
+        let goes = seg(b, KNOCKS[0] + 0.3, KNOCKS[0] + 0.6) * (1.0 - seg(b, OPENS, -0.06));
+        let opens = seg(b, HANDLE - 0.2, HANDLE) * (1.0 - seg(b, OPENS, -0.06));
+        let gasps = seg(b, OPENS, -0.06);
+        let near = 7.0 * goes + 12.0 * opens;
+        return Body {
+            by: (-near * dx, -near * dy, 20.0 * starts + 13.0 * hops),
+            turn: 34.0 * goes * if dx > 0.1 { -1.0 } else { 1.0 },
+            roll: -dx * (5.0 * goes + 9.0 * opens),
+            squash: (1.0 - 0.16 * gasps, 1.0 + 0.2 * gasps),
+            ..Body::SAME
+        };
+    }
+    // (the last one is over it at the beat LATE + PACE)
+    let up_again = 0.5 * ei(seg(b, ALL_OUT + 0.16, LATE + PACE - 0.03));
+    let round = if b < LATE + PACE {
+        up_again
+    } else {
+        spring(seg(b, LATE + PACE + 0.1, LATE + PACE + 0.5))
+    };
+    let shakes = 0.05 * wave(7.0 * b) * (1.0 - seg(b, ALL_OUT, ALL_OUT + 0.15));
+    let far = 9.0 * (1.0 - round) * seg(b, 0.0, 0.06);
+    Body {
+        by: (far * dx, far * dy, 24.0 * hop(b, LATE + PACE + 0.1, LATE + PACE + 0.42)),
+        squash: (1.0 + 0.52 * (1.0 - round), 1.0 - (0.72 + shakes) * (1.0 - round)),
+        ..Body::SAME
+    }
+}
+
+fn joke(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(j) = the_joke(s, p) else { return };
+    let (seed, age) = (p.sn, b * s.beat);
+    let knocks: f64 = KNOCKS.iter().map(|&k| hop(b, k - 0.02, k + 0.3)).sum();
+    let light = seg(b, OPENS, OPENS + 0.1) * (1.0 - seg(b, OVER - 0.2, OVER + 0.1));
+    // the wall holds its breath, and then it is all violas
+    let mut wall = fx.lamps();
+    wall.fill([58.0, 12.0, 38.0], there(b, LANDS - 0.1, 0.0, 0.2));
+    wall.fill([214.0, 46.0, 60.0], 0.8 * knocks);
+    let beats = 0.5 + 0.5 * wave(4.0 * b);
+    wall.fill(mix(TEAL, MINT, 0.4 * beats), there(b, OPENS, 1.1, 0.1));
+    // their light falls out of the door
+    fx.pool(polar(j.door, j.way, 30.0), 130.0, LAMPLIGHT, 0.9 * light);
+    fx.pool(polar(j.door, j.way, 130.0), 100.0, LAMPLIGHT, 0.6 * light);
+    // thump, knock, knock
+    fx.dust(j.door, 92.0, seg(b, LANDS, LANDS + 0.8), seed.into());
+    fx.shock(j.door, 124.0, seg(b, LANDS, LANDS + 0.45), SMOKE);
+    let fits = (headroom(s, up(j.door, 100.0)) / 206.0).clamp(0.66, 1.0);
+    for k in KNOCKS {
+        if let Some(u) = after(b, k, 0.42) {
+            knock_marks(fx, up(j.door, 80.0 * fits), 98.0 * fits, u);
+        }
+    }
+    let lands = hop(b, LANDS - 0.01, LANDS + 0.3);
+    let falls = seg(b, OVER, OVER + 0.26);
+    let bounce = 0.12 * hop(b, OVER + 0.26, OVER + 0.44);
+    front_door(
+        fx,
+        &j,
+        &Door {
+            size: fits * seg(b, DROPS, DROPS + 0.04) * (1.0 - ei(seg(b, OVER + 0.44, OVER + 0.66))),
+            lift: 330.0 * (1.0 - ei(seg(b, DROPS, LANDS))),
+            squash: (1.0 + 0.14 * lands, 1.0 - 0.2 * lands + 0.03 * knocks),
+            leans: 0.045 * wave(5.0 * b) * knocks,
+            opens: 0.14 * knocks + 2.6 * spring(seg(b, OPENS, OPENS + 0.55)),
+            handle: ei(seg(b, HANDLE, HANDLE + 0.22)),
+            tips: 1.5 * ei(falls) - bounce,
+            light: light.max(0.25 * there(b, LANDS, OPENS, 0.2)),
+        },
+        b,
+    );
+    fx.dust(
+        polar(j.door, facing(j.way), -96.0),
+        84.0,
+        seg(b, OVER + 0.24, OVER + 0.9),
+        seed.into(),
+    );
+    fx.glow(up(j.door, 80.0 * fits), 110.0, LAMPLIGHT, 0.6 * light);
+    // and out they come
+    for i in 0..SECTION {
+        little_viola(fx, (p.who, &j), i, b, seed);
+    }
+    let n = (dist(j.at, j.end) / 100.0).round() as u32;
+    let long_x = dmath::cos(j.way).abs();
+    for k in 0..=n {
+        let (at, on) = (PACE * f64::from(k), polar(j.at, j.way, 100.0 * f64::from(k)));
+        fx.dust(on, 72.0, seg(b, at, at + 0.7), (seed + k).into());
+        // small footprints
+        let shows = 0.6 * seg(b, at + 0.05, at + 0.1) * (1.0 - seg(b, 1.3, 1.9));
+        for f in 0..6u32 {
+            let d = |m: u64| dice(seed + 31 * k, 2 * u64::from(f) + m) - 0.5;
+            let on = polar(polar(on, j.way, 90.0 * d(0)), j.way + 0.5 * dmath::PI, 66.0 * d(1));
+            fx.floor()
+                .ellipse(on, 4.0 + 4.0 * long_x, 7.0 - 3.0 * long_x, INK, shows);
+        }
+    }
+    let hit = up(j.at, 26.0);
+    fx.blow(hit, Some(j.way), GOLD, 1.8, age, seed.into());
+    fx.shock(j.at, 150.0, seg(b, 0.0, 0.5), WHITE);
+    dizzy(fx, s.top(j.foe), 1.1 * b, there(b, LATE + PACE + 0.2, 1.9, 0.16), GOLD);
+    // whoever else stands in the row
+    for h in p.blows.iter().filter(|h| h.who != j.foe) {
+        let Some(k) = j.on_its_way(s, h.who) else { continue };
+        let at = PACE * k;
+        let foot = s.foot(h.who);
+        fx.blow(
+            up(foot, 40.0),
+            Some(j.way),
+            TEAL,
+            1.15,
+            (b - at) * s.beat,
+            (seed + 7).into(),
+        );
+        fx.shock(foot, 100.0, seg(b, at, at + 0.4), MINT);
+    }
+}
+
+/// Short white lines round the upper half of what is knocked on: `on` is its middle, `r` how far they are from that.
+fn knock_marks(fx: &mut Fx, on: P3, r: f64, u: f64) {
+    let mut t = Tool::new(Place::facing(on, 0.0));
+    for i in 0..6 {
+        let a = dmath::PI * (0.5 + 0.17 * (f64::from(i) - 2.5));
+        let at = |r: f64| (r * dmath::cos(a), r * dmath::sin(a));
+        let from = r + 22.0 * eo(u);
+        t.rod(at(from), at(from + 30.0 * (1.0 - u)), 6.5 * (1.0 - u), WHITE)
+            .flat();
+    }
+    fx.tool(t);
+}
+
+/// Which way the door looks when they run out of it `way`: down the row, but half round to who looks on.
+fn facing(way: f64) -> f64 {
+    let (dx, dy) = (dmath::cos(way), dmath::sin(way));
+    if dx > 0.5 {
+        0.92
+    } else if dx < -0.5 {
+        dmath::PI - 0.92
+    } else {
+        way - 0.22 * dy
+    }
+}
+
+/// How the door stands there.
+struct Door {
+    size: f64,
+    /// How high it still hangs.
+    lift: f64,
+    squash: (f64, f64),
+    /// To its side.
+    leans: f64,
+    /// How far it is open, in radians, and how far its handle is down, 0 to 1.
+    opens: f64,
+    handle: f64,
+    /// How far it has fallen over, in radians.
+    tips: f64,
+    /// The light behind it, 0 to 1.
+    light: f64,
+}
+
+/// A red front door in a white frame, with a light over it.
+fn front_door(fx: &mut Fx, j: &Joke, now: &Door, b: f64) {
+    if now.size <= 0.04 {
+        return;
+    }
+    const FRAME: V3 = [250.0, 240.0, 218.0];
+    const RIM: V3 = [188.0, 166.0, 146.0];
+    const LEAF: V3 = [222.0, 38.0, 48.0];
+    const INSIDE: V3 = [150.0, 22.0, 44.0];
+    // its own ways: to its right, out of its front, up
+    let yaw = facing(j.way);
+    let (cn, sn) = (dmath::cos(yaw), dmath::sin(yaw));
+    let (ct, st) = (dmath::cos(now.tips), dmath::sin(now.tips));
+    let on = |x: f64, n: f64, h: f64| -> P3 {
+        let (n, h) = (now.size * n, now.size * now.squash.1 * h);
+        let x = now.size * now.squash.0 * x + now.leans * h;
+        let (n, h) = (n * ct - h * st, h * ct + n * st);
+        (
+            j.door.0 + x * sn + n * cn,
+            j.door.1 - x * cn + n * sn,
+            (h + now.lift).max(0.5),
+        )
+    };
+    let front = sn >= 0.0;
+    let (near, far) = if front { (0.0, -14.0) } else { (-14.0, 0.0) };
+    let arch = |r: f64| -> Vec<(f64, f64)> {
+        let at = |i: i32| dmath::PI * f64::from(i) / 10.0;
+        (0..=10)
+            .map(|i| (-r * dmath::cos(at(i)), 140.0 + r * dmath::sin(at(i))))
+            .collect()
+    };
+    let plate = |pts: &[(f64, f64)], n: f64| -> Vec<P3> { pts.iter().map(|&(x, h)| on(x, n, h)).collect() };
+    let boxed = |x0: f64, x1: f64, h0: f64, h1: f64| [(x0, h0), (x1, h0), (x1, h1), (x0, h1)];
+    let mut t = Tool::new(Place::facing((j.door.0, j.door.1 - 18.0, 4.0 + now.lift), 0.0));
+    // its thick rim
+    let line: Vec<(f64, f64)> = [(-57.0, 0.0)]
+        .into_iter()
+        .chain(arch(57.0))
+        .chain([(57.0, 0.0)])
+        .collect();
+    for w in line.windows(2) {
+        let ((x0, h0), (x1, h1)) = (w[0], w[1]);
+        t.side(
+            &[on(x0, near, h0), on(x1, near, h1), on(x1, far, h1), on(x0, far, h0)],
+            RIM,
+        );
+    }
+    // the light in it
+    let glows = mix([74.0, 30.0, 58.0], LAMPLIGHT, now.light);
+    t.side(&plate(&boxed(-43.0, 43.0, 0.0, 140.0), 0.5 * (near + far)), glows)
+        .flat();
+    let leaf = |t: &mut Tool| {
+        let side = if cn >= 0.0 { 1.0 } else { -1.0 };
+        let (c, d) = (dmath::cos(now.opens), dmath::sin(now.opens));
+        // `w` from its hinges, `out` of its front
+        let at = |w: f64, h: f64, out: f64| on(side * (43.0 - w * c + out * d), w * d + out * c, h);
+        let looks = -side * d * cn + c * sn;
+        let (own, out) = if looks >= 0.0 { (LEAF, 2.0) } else { (INSIDE, -2.0) };
+        let quad = |w0: f64, w1: f64, h0: f64, h1: f64, k: f64| {
+            [
+                at(w0, h0, k * out),
+                at(w1, h0, k * out),
+                at(w1, h1, k * out),
+                at(w0, h1, k * out),
+            ]
+        };
+        t.side(&quad(0.0, 86.0, 1.0, 137.0, 0.0), own);
+        if looks.abs() < 0.12 {
+            return;
+        }
+        for (w0, w1) in [(11.0, 38.0), (48.0, 75.0)] {
+            for (h0, h1) in [(12.0, 54.0), (80.0, 126.0)] {
+                t.side(&quad(w0, w1, h0, h1, 1.0), mix(own, INK, 0.42))
+                    .side(&quad(w0 + 4.0, w1 - 1.0, h0 + 1.0, h1 - 4.0, 1.2), mix(own, WHITE, 0.2));
+            }
+        }
+        // the handle
+        let (hc, hd) = (dmath::cos(0.95 * now.handle), dmath::sin(0.95 * now.handle));
+        let grip = |l: f64, v: f64| at(77.0 - l * hc - v * hd, 68.0 - l * hd + v * hc, 1.6 * out);
+        t.side(&quad(72.0, 82.0, 56.0, 80.0, 1.3), [206.0, 140.0, 36.0]).side(
+            &[grip(-3.0, -4.0), grip(21.0, -4.0), grip(21.0, 4.0), grip(-3.0, 4.0)],
+            [255.0, 236.0, 140.0],
+        );
+    };
+    if !front {
+        leaf(&mut t);
+    }
+    // the frame, and the round window over it with some heads behind the glass
+    let mut band = arch(57.0);
+    band.extend(arch(43.0).into_iter().rev());
+    let half: Vec<(f64, f64)> = arch(43.0);
+    t.side(
+        &plate(&half, near),
+        mix([120.0, 70.0, 70.0], LAMPLIGHT, 0.35 + 0.65 * now.light),
+    )
+    .flat();
+    for (i, x) in [-22.0, 2.0, 24.0].into_iter().enumerate() {
+        let h = 146.0 + 6.0 * wave(1.5 * b + 0.37 * i as f64).abs() + 4.0 * f64::from(i == 1);
+        let head: Vec<(f64, f64)> = (0..8)
+            .map(|k| f64::from(k) * dmath::TAU / 8.0)
+            .map(|a| (x + 7.0 * dmath::cos(a), h + 9.0 + 7.0 * dmath::sin(a)))
+            .collect();
+        t.side(&plate(&boxed(x - 3.0, x + 3.0, 140.0, h + 8.0), near), DEEP)
+            .flat();
+        t.side(&plate(&head, near), DEEP).flat();
+    }
+    for a in [0.25, 0.5, 0.75] {
+        let (c, d) = (dmath::cos(dmath::PI * a), dmath::sin(dmath::PI * a));
+        let p = |r: f64, w: f64| (r * c - w * d, 140.0 + r * d + w * c);
+        t.side(
+            &plate(&[p(0.0, -2.5), p(44.0, -2.5), p(44.0, 2.5), p(0.0, 2.5)], near),
+            FRAME,
+        );
+    }
+    t.side(&plate(&band, near), FRAME)
+        .side(&plate(&boxed(-57.0, -43.0, 0.0, 140.0), near), FRAME)
+        .side(&plate(&boxed(43.0, 57.0, 0.0, 140.0), near), FRAME)
+        .side(&plate(&boxed(-50.0, 50.0, 136.0, 143.0), near), FRAME);
+    if front {
+        // its doorstep
+        let step = |x: f64, n: f64, h: f64| on(x, n, h);
+        t.side(
+            &[
+                step(-60.0, 24.0, 0.0),
+                step(60.0, 24.0, 0.0),
+                step(60.0, 24.0, 9.0),
+                step(-60.0, 24.0, 9.0),
+            ],
+            [120.0, 116.0, 136.0],
+        )
+        .side(
+            &[
+                step(-60.0, 0.0, 9.0),
+                step(60.0, 0.0, 9.0),
+                step(60.0, 24.0, 9.0),
+                step(-60.0, 24.0, 9.0),
+            ],
+            [178.0, 176.0, 194.0],
+        );
+        leaf(&mut t);
+    }
+    fx.tool(t);
+}
+
+/// One of the section, a little viola on two legs: out of the door, over whoever opened it, down the row and off its end.
+fn little_viola(fx: &mut Fx, (who, j): (usize, &Joke), i: u32, b: f64, seed: u32) {
+    let last = i + 1 == SECTION;
+    let d = |k: u64| dice(seed, 40 + 5 * u64::from(i) + k);
+    let n = f64::from(i) / f64::from(SECTION - 2);
+    let out = if last { LATE } else { ALL_OUT * n + 0.02 * d(0) } - if last { 0.0 } else { PACE };
+    if b <= out {
+        return;
+    }
+    let far = 100.0 * (b - out) / PACE;
+    let ends = dist(j.door, j.end) + 66.0;
+    let off = (far - ends).max(0.0);
+    if off > 180.0 {
+        return;
+    }
+    let lane = if last {
+        0.0
+    } else {
+        27.0 * (f64::from(i * 2 % 3) - 1.0) + 12.0 * (d(1) - 0.5)
+    };
+    let foot = polar(j.door, j.way, far);
+    let foot = polar(foot, j.way + 0.5 * dmath::PI, lane * seg(far, 0.0, 70.0));
+    let run = far / 62.0 + d(2);
+    // (up on who lies there, and off the end in a leap)
+    let over = bump(seg(far, 45.0, 155.0));
+    let h = 9.0 * wave(run).abs() + 24.0 * over + 0.95 * off - 0.0092 * off * off;
+    let size = if last {
+        0.66
+    } else if i == 0 {
+        1.16
+    } else {
+        0.9 + 0.14 * d(3)
+    };
+    let size = size * seg(far, 4.0, 40.0) * (1.0 - seg(off, 110.0, 180.0));
+    let (dx, dy) = (dmath::cos(j.way), dmath::sin(j.way));
+    viola_runs(fx, who, up(foot, h), (dx, dy), size, run);
+}
+
+/// A little viola that runs the way `(dx, dy)`, its feet at `at`: the instrument of fighter `who`, on two legs.
+fn viola_runs(fx: &mut Fx, who: usize, at: P3, (dx, dy): (f64, f64), size: f64, run: f64) {
+    if size <= 0.05 {
+        return;
+    }
+    let page = Place::facing(at, 0.2 * dx + 0.09 * wave(run));
+    let mut legs = Tool::sized(page.moved(behind(at, 4.0)), size);
+    for k in 0..2 {
+        let u = run + 0.5 * f64::from(k);
+        let (step, lift) = (18.0 * wave(u), 11.0 * wave(u + 0.25).max(0.0));
+        let side = if k == 0 { -7.0 } else { 7.0 };
+        let foot = (side * (0.4 + 0.6 * dy.abs()) + step * dx, 3.5 + lift - 0.3 * step * dy);
+        let knee = (0.5 * (side + foot.0) + 5.0 * dx, 0.5 * foot.1 + 9.0);
+        legs.taper(&[(0.8 * side, 20.0), knee, foot], 3.6, 3.2, COAL)
+            .rod(foot, (foot.0 + 6.0 * dx, foot.1), 4.4, HAIR);
+    }
+    fx.tool(legs);
+    // (in its ball the instrument leans to the left, and it is brown)
+    let mid = page.point((0.0, 44.0 * size));
+    fx.card(
+        Card::instrument(who, page.moved(mid))
+            .size(size)
+            .roll(0.75)
+            .tint([0.4, 3.6, 4.4])
+            .edge(MINT, 3.6),
+    );
+    // it looks where it runs
+    if dy > -0.5 {
+        let on = page.point((0.0, 29.0 * size));
+        let mut eyes = Tool::sized(page.moved(behind(on, -4.0)), size);
+        for x in [-5.6, 5.6] {
+            eyes.dot((x + 2.0 * dx, 0.0), 5.0, WHITE).flat();
+            eyes.dot((x + 3.8 * dx, -0.3), 2.6, INK).flat();
+        }
+        fx.tool(eyes);
+    }
 }

@@ -300,9 +300,20 @@ fn doors(fight: &Fight, me: usize) -> Vec<Aim> {
         let good = |dir: Dir| {
             let more = fight.in_row_from(me, at, dir, HERD).len() as f64;
             let far = fight.row(at, dir, HERD).len() as f64;
-            10.0 * more + far + if dir.dr() == 0 { 1.5 } else { 0.0 }
+            let looks = match dir.dr() {
+                0 => 1.5,
+                // (the door would stand before who opens it)
+                _ if dir == BACK => -2.0,
+                _ => 0.0,
+            };
+            10.0 * more + far + looks
         };
-        let room = |dir: &Dir| fight.step(at, dir.turned(4)).is_some_and(|q| fight.free(q));
+        // (not where it has just walked: the door comes down while it is still on its way)
+        let walked = |q: At| q == usize::from(fight.now.start) || fight.now.path.has(q);
+        let room = |dir: &Dir| {
+            let door = fight.step(at, dir.turned(4));
+            door.is_some_and(|q| fight.free(q) && !walked(q))
+        };
         let mut ways: Vec<Dir> = [0, 4, 2, 6].map(Dir).into_iter().filter(room).collect();
         ways.sort_by(|&a, &b| good(b).total_cmp(&good(a)));
         aims.extend(ways.into_iter().take(2).map(|dir| Aim::Dance(foe, dir)));
