@@ -6,8 +6,8 @@
 //!   over you. By turns there hangs on the hook the iron ball (you lie flat till it hangs still, get up, and knock your forehead on it),
 //!   the iron guard dog by its collar, legs rowing (it takes you along in its teeth until it has to bark), and a magnet
 //!   (you stick to it, till it is switched off). (Boxing's wrecking ball, with Boxing's timing.)
-//! - LV2, GROWL (big ring): an iron guard dog wants you, and its chain is just too short. It barks. It tries again. Then
-//!   the peg comes out of the ground: it has you, and shakes you left, right, left. (New.)
+//! - LV2, GROWL (big ring): an iron guard dog wants you, and its chain is just too short. It barks. You come nearer, and
+//!   dance before its nose. Then the peg comes out of the ground: it has you, and shakes you left, right, left. (New.)
 //! - LV3, SKANK (off the beat): a pile driver over you. You know how music goes and duck at every beat; on the beat it only
 //!   taps. It comes when you have come up again. In the end somebody puts a traffic cone on you. (New.)
 //! - LOW, CABLE SNAP (crash): the iron ball swings over you and misses; out there something goes crunch, and the front of
@@ -751,7 +751,9 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
     let hit = s.blows.first();
     let way = angle(s.me, c);
     let far = dist(s.me, c);
-    let taut = (far - 4.9).max(2.0);
+    let taut = (far - 6.0).max(2.0);
+    // how much nearer you may come and still be out of its reach
+    let room = (far - taut - 2.35 * DOG - 1.35).clamp(0.0, 2.1);
     let there = (far - BITE).max(taut);
     let lunge = |b0: f64| {
         // out as far as the chain lets it, and back with a jerk
@@ -773,8 +775,16 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
     };
     let barks = |b0: f64| bump(s.on(b0, b0 + 0.3));
     let bark = barks(-2.4).max(barks(-2.05)).max(barks(-1.12)).max(0.5 * barks(-0.8));
+    // (when it has bitten right through you: the beat of it, and the crunches of what is left between its teeth)
+    let through = (s.blows.iter())
+        .find(|b| hit.is_some_and(|h| h.ball == b.ball) && b.popped && b.landed())
+        .map(|b| 0.5 * b.slot as f64);
+    let crunches: Vec<f64> = (through.iter())
+        .flat_map(|p| [p + 0.5, p + 1.0, p + 1.5])
+        .filter(|&b0| b0 < 2.1)
+        .collect();
     // left, right, left, each on its beat
-    let shaking = s.on(0.2, 0.45) * (1.0 - s.on(1.6, 1.85));
+    let shaking = s.on(0.2, 0.45) * (1.0 - s.on(1.6, 1.85)) * (1.0 - through.map_or(0.0, |p| s.on(p, p + 0.2)));
     let shake = 0.66 * shaking * cos(TAU * (s.b - 0.5));
     let open = if s.b < GIVES {
         0.12 + 0.95
@@ -783,6 +793,10 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
                 .max(0.7 * bump(s.on(-1.5, -1.2)))
     } else if s.age <= 0.0 {
         1.1
+    } else if let Some(p) = through {
+        // (it looks as if butter would not melt in its mouth, and chews)
+        let chews = crunches.iter().map(|&b0| bump(s.on(b0 - 0.4, b0))).fold(0.0, f64::max);
+        lerp(1.1, 0.04, s.on(p + 0.06, p + 0.18)) + 0.5 * chews
     } else {
         lerp(1.1, 0.74, s.on(0.05, 0.22)) * (1.0 - 0.9 * s.on(2.25, 2.5)) + 0.4 * bump(s.on(1.85, 2.3))
     };
@@ -791,7 +805,8 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
     let k = DOG * pop(s.on(-3.5, -3.2)) * (1.0 - 0.85 * s.on(3.4, 3.8));
     let trot = 0.35 * bump((3.0 * s.on(2.35, 3.7)).fract()) * turned;
     let neck = polar(s.me, way, x);
-    let neck = (neck.0, neck.1 - trot);
+    let nods: f64 = crunches.iter().map(|&b0| 0.16 * fade(s.since(b0), 0.18)).sum();
+    let neck = (neck.0, neck.1 - trot + nods);
     // the peg: rammed in, tugged at, out, and dragged along
     let flip = if cos(way) < 0.0 { -1.0 } else { 1.0 };
     let foot = off(s.me, way, 0.5, 1.75 * flip);
@@ -833,6 +848,19 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
         k,
         (1.0 - 2.0 * turned).abs().max(0.2),
     );
+    for (i, &b0) in crunches.iter().enumerate() {
+        let lips = up(polar(neck, looks, 2.1 * DOG), h + 0.3);
+        fx.chips(
+            lips,
+            Some(PI / 2.0),
+            s.since(b0),
+            0.6,
+            7,
+            5.0,
+            SILVER,
+            s.seed + 30 + i as u64,
+        );
+    }
     for b0 in [-2.4, -2.05, -1.12] {
         shouts(fx, polar(neck, way, 2.6 * DOG), way, s.on(b0 + 0.05, b0 + 0.45));
     }
@@ -859,18 +887,20 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
         fx.ripple(c, 4.6, 0.8, 5.0, 0.16 * shaking);
     }
     if s.age <= 0.0 {
-        // it stands there and thinks: that chain holds
+        // it flinches once; that chain holds, it finds: it comes nearer, hop, hop, and dances before its nose; and then the
+        // peg gives, and home it runs
         if let Some(b) = hit {
-            let shy = fade(s.since(-2.4), 0.4) + fade(s.since(-1.12), 0.4);
+            let shy = fade(s.since(-2.4), 0.4);
+            let (one, two) = (s.on(-1.95, -1.65), s.on(-1.6, -1.3));
+            let near = 0.5 * room * (eio(one) + eio(two)) * (1.0 - ei(s.on(GIVES + 0.1, -0.03)));
+            let dances = s.on(-1.25, -1.15) * (1.0 - s.on(GIVES - 0.04, GIVES + 0.02)) * sin(TAU * 2.0 * (s.b + 1.25));
+            let shakes = 0.06 * sin(s.t * 80.0) * s.on(GIVES, GIVES + 0.05);
             fx.pose(
                 b.ball,
                 Pose {
-                    off: off(
-                        (0.0, 0.0),
-                        way,
-                        0.35 * shy,
-                        0.05 * sin(s.t * 60.0) * s.on(GIVES, GIVES + 0.1),
-                    ),
+                    off: off((0.0, 0.0), way, 0.35 * shy - near, 0.32 * dances + shakes),
+                    lift: 0.8 * (bump(one) + bump(two)) + 0.35 * dances.abs() + 0.9 * bump(s.on(GIVES, GIVES + 0.2)),
+                    roll: 26.0 * dances,
                     ..Pose::REST
                 },
             );
@@ -1198,11 +1228,8 @@ fn pile_driver(fx: &mut Fx, s: &Strike) {
 
 /// What it leaves: the prints of its two feet, and the cracks out of the hole.
 fn driven(fx: &mut Fx, s: &Strike) {
-    let own = s
-        .blows
-        .iter()
-        .filter(|b| b.kind == HitKind::Own && b.slot > 0 && b.landed());
-    let Some(b) = own.last() else { return };
+    let own = |b: &&Blow| b.kind == HitKind::Own && b.slot > 0 && b.landed();
+    let Some(b) = s.blows.iter().rfind(own) else { return };
     let (c, k) = (b.at, eo(seg(b.age, 0.0, 0.2)));
     for x in [-POST, POST] {
         let (x0, x1, y0, y1) = (c.0 + x - 0.69, c.0 + x + 0.69, c.1 + 1.45, c.1 + 1.9);
@@ -1224,7 +1251,7 @@ const LIES: f64 = -1.5;
 const SNAPS: f64 = -0.5;
 /// When the door opens, and when the house gets up again.
 const DOOR: f64 = 2.0;
-const RISES: f64 = 3.05;
+const RISES: f64 = 3.0;
 
 const BRICK: Col = hex(0xb8402e);
 const JOINT: Col = hex(0x7d2a24);
@@ -1425,7 +1452,7 @@ fn front(fx: &mut Fx, f: &Front, lies: f64, h: f64, opens: impl Fn(&Window) -> P
             cuts.extend([w.at.0 - w.half.0, w.at.0 + w.half.0]);
         }
         cuts.push(f.x1);
-        for c in cuts.chunks_exact(2).filter(|c| c[1] > c[0]) {
+        for c in cuts.as_chunks::<2>().0.iter().filter(|c| c[1] > c[0]) {
             t.slab(&rect(c[0], y - 0.03, c[1], y + 0.03), JOINT).flat();
         }
         for j in 0..5 {
@@ -1564,7 +1591,10 @@ fn cable_snap(fx: &mut Fx, s: &Strike) {
     let lies = if s.b < LIES {
         0.015 + 0.985 * ei(falls)
     } else {
-        1.0 - 0.985 * eio(s.on(RISES, 3.95))
+        // (slower and slower: the page's lower edge is dark, and a red wall gone from it at once is a flash)
+        let u = s.on(RISES, 3.95);
+        let u = u * (1.6 - 0.6 * u);
+        1.0 - 0.985 * u * u * (3.0 - 2.0 * u)
     };
     let there = s.b >= TIPS - 0.15 && s.b < 4.05;
     let flat = s.b >= LIES && s.b < RISES;
