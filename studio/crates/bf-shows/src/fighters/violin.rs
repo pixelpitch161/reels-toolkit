@@ -1372,17 +1372,32 @@ fn rub(fx: &mut Fx, s: &Strike, c: P, way: f64, x: f64, hot: f64) {
         let own = (s.t * 1.5 + i as f64 / 9.0).fract();
         if (i as f64) < 3.0 + 7.0 * hot {
             let q = (
-                p.0 + 0.35 * rnd2(s.seed, i) + 0.5 * own * rnd2(s.seed, 20 + i),
-                p.1 - 0.4 - (1.6 + 1.6 * hot) * own,
+                c.0 + 0.7 * rnd2(s.seed, i) + 0.6 * own * rnd2(s.seed, 20 + i),
+                c.1 - 0.9 - (1.7 + 1.6 * hot) * own,
             );
             fx.puff(
                 up(q, MID + 1.2),
-                0.45 + 0.35 * hot,
+                0.40 + 0.30 * hot,
                 mix(SMOKE, WHITE, 0.45 - 0.4 * hot),
                 own,
                 s.seed + i,
             );
         }
+    }
+    // first a little flame, then three, behind the glass
+    for (i, (x, from, high)) in [(-0.15, 0.5, 2.0), (-0.85, 1.0, 1.5), (0.75, 1.5, 1.6)]
+        .into_iter()
+        .enumerate()
+    {
+        let k = pop(s.on(from, from + 0.3)) * (0.75 + 0.35 * s.on(from, 2.0));
+        flame(
+            fx,
+            up((c.0 + x, c.1 - 0.25), LOW),
+            high * k,
+            1.0 * k,
+            s.t + 0.6 * i as f64,
+            s.seed + 40 + i as u64,
+        );
     }
     let to = if x > 0.0 { across } else { across + PI };
     for i in 0..3u64 {
@@ -1638,6 +1653,9 @@ struct Great {
     stood: f64,
     /// How far it is drawn down the page.
     drawn: f64,
+    /// The rows its tip and its frog are in: past the first and the last of those it runs over, so that one sees all of it.
+    top: f64,
+    foot: f64,
 }
 
 impl Great {
@@ -1672,6 +1690,16 @@ impl Great {
             let more = (s.b - LEAVES).max(0.0);
             s.b + 3.0 * more * more
         };
+        // over all it strikes, and no farther: its tip would be under the bars
+        let rows = |i: &dyn Fn(f64, f64) -> f64, from: f64| {
+            (s.blows.iter().map(|b| b.at.1))
+                .chain(s.foes.iter().map(|f| f.at.1))
+                .fold(from, |a, y| i(a, y))
+        };
+        let (first, last) = (rows(&|a, y| a.min(y), s.to.1), rows(&|a, y| a.max(y), s.to.1));
+        let spare = (3.6 - 0.5 * (last - first)).max(0.0);
+        let top = (first - 2.0 - spare).max(-0.6);
+        let foot = (last + 3.4 + spare).min(s.page.1 + 0.6);
         // one short scratch to try it, then to and fro without a rest
         let tries = bump(s.on(-1.9, -1.6)) * 0.6;
         let goes = seg(s.b, STARTS, STARTS + 0.3);
@@ -1681,6 +1709,8 @@ impl Great {
             ahead: speed * way,
             stood: -speed * BEFORE,
             drawn: DRAWN * goes * sin(TAU * STROKES * (s.b - STARTS)) + tries,
+            top,
+            foot,
         }
     }
 
@@ -1774,7 +1804,7 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         return;
     }
     if s.b < LANDS {
-        let mid = 0.5 * s.page.1;
+        let mid = 0.5 * (g.top + g.foot);
         let comes = eo(s.on(COMES[0], COMES[1]));
         let stands = ei(s.on(-2.4, LANDS));
         // (where it will stand; where it lies in the picture before)
@@ -1788,7 +1818,7 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         let at = along(at, last, stands);
         let slant = 0.66 + 0.05 * ring(s.since(COMES[1]), 2.0, 0.5);
         let way = -PI / 2.0 + d * slant * (1.0 - stands);
-        let long = lerp(13.2, s.page.1 + 1.2, stands);
+        let long = lerp(12.6, g.foot - g.top, stands);
         bow(
             fx,
             up(at, MID + 1.2 + 2.0 * (1.0 - comes) + 1.5 * bump(stands)),
@@ -1806,7 +1836,7 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         fx.star(up(tip, MID + 3.0), 2.0, WHITE, s.since(COMES[1]), s.seed + 2);
         return;
     }
-    let (top, foot) = (-0.6, s.page.1 + 0.6);
+    let (top, foot) = (g.top, g.foot);
     let h = MID + 0.9 + 0.5 * bump(s.on(LANDS, LANDS + 0.25));
     let row = |y: f64| g.hair(s, y.clamp(1.0, s.page.1 - 1.0));
     const N: i32 = 16;
@@ -1849,7 +1879,7 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         .metal();
     fx.tool(t);
     // it thumps down, and rosin snows off it
-    let c = (row(0.5 * s.page.1), 0.5 * s.page.1);
+    let c = (row(0.5 * (top + foot)), 0.5 * (top + foot));
     let down = s.since(LANDS);
     for i in 0..5u64 {
         let p = rows[2 + 3 * i as usize];
