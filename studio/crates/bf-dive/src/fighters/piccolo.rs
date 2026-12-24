@@ -87,7 +87,7 @@ impl Lasts for Own {
                 let q = best_place(fight, who);
                 fight.becomes(it, Own::Perch { ring: None, down: true });
                 fight.does(it, say("jumps").at(q));
-                fight.back(who, q, Way::flies(1.0, 0.0));
+                fight.back(who, q, DOWN);
             }
             Own::Glass { .. } => fight.end(it),
             _ => {}
@@ -146,7 +146,7 @@ impl Lasts for Own {
     fn ends(&self, fight: &mut Fight, it: It) {
         if matches!(self, Own::Perch { .. }) {
             let q = fight.at(it.by);
-            fight.back(it.by, q, Way::flies(1.0, 0.0));
+            fight.back(it.by, q, DOWN);
         }
     }
 
@@ -273,6 +273,9 @@ fn moves_on(fight: &mut Fight, it: It, row: Squares, right: bool) {
 }
 
 // ---- OVER THE BAND
+
+/// How it jumps down again. (A little lift, or it would leave a skid on the boards; the drawing takes it down from the wall.)
+const DOWN: Way = Way::flies(1.0, 0.02);
 
 fn anybody(fight: &Fight, me: usize) -> Heads {
     fight.foes(me)
