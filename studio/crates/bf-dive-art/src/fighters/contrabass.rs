@@ -4,8 +4,9 @@ use super::prelude::*;
 
 pub static ART: Art = Art {
     play,
+    stay: knotted,
     body,
-    ..Art::NONE
+    held: whacked,
 };
 
 /// Its skin in three tones, the inside of its ears, its tusks and toenails.
@@ -21,7 +22,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => backing_track(fx, s, p, b),
         Slot::Lv2 => slap_bass(fx, s, p, b),
-        Slot::Lv3 => {}
+        Slot::Lv3 => never_forgets(fx, s, p, b),
         Slot::Low => the_elephant(fx, s, p, b),
     }
 }
@@ -30,7 +31,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => backed_onto(s, p, b, who),
         Slot::Lv2 => on_the_seesaw(s, p, b, who),
-        Slot::Lv3 => Body::SAME,
+        Slot::Lv3 => swatted(s, p, b, who),
         Slot::Low => trampled(s, p, b, who),
     }
 }
@@ -191,7 +192,8 @@ fn reverse(s: &Scene, p: &Played, b: f64) -> Option<Reverse> {
     let sits = p.told("sits")?;
     let &[at, on] = sits.sq.as_slice() else { return None };
     let (at, on) = (s.at(at), s.at(on));
-    let there = spring(seg(b, -3.95, -3.45)) * (1.0 - ei(seg(b, 1.45, 1.8)));
+    let comes = free(p).max(-3.95);
+    let there = spring(seg(b, comes, comes + 0.5)) * (1.0 - ei(seg(b, 1.45, 1.8)));
     // Its way: every step backwards, and in the end towards whoever is there.
     let mut from = s.at(p.from);
     let mut way = None;
@@ -388,7 +390,7 @@ fn backing_track(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         c.draw(fx);
     }
     // It comes, and turns up, in a puff.
-    for at in [-3.9, 1.6] {
+    for at in [free(p).max(-3.95) + 0.05, 1.6] {
         if let Some(u) = after(b, at, 0.6) {
             cloud(fx, up(it.foot, 50.0), 74.0, 8, PALE, u, seed + at as u32);
         }
@@ -585,15 +587,12 @@ fn ears_on(fx: &mut Fx, s: &Scene, who: usize, (way, k): (f64, f64), open: f64, 
     if k <= 0.02 {
         return;
     }
-    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
-    let k = k * r / MID;
     // (its face is always half turned to us)
     let way = turned(dmath::PI / 2.0, way, 0.4);
-    let low = (mid.0, mid.1, mid.2 - MID * k);
-    let mut c = Critter::new(behind(low, 26.0), way, k);
-    ears(&mut c, (-4.0, 27.0, 52.0), 1.5, open);
-    c.draw(fx);
-    let mut c = Critter::new(behind(low, -26.0), way, k);
+    wears(fx, s, who, way, k, (1.5, open));
+    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
+    let k = k * r / MID;
+    let mut c = Critter::new(behind((mid.0, mid.1, mid.2 - MID * k), -27.0), way, k);
     let sway = 5.0 * wave(0.5 * b);
     let hangs = [
         (39.0, 0.0, 34.0),
@@ -613,18 +612,6 @@ fn ears_on(fx: &mut Fx, s: &Scene, who: usize, (way, k): (f64, f64), open: f64, 
         .map(|(p, q)| between(*p, *q, trunk_up))
         .collect();
     trunk(&mut c, &pts, (12.5, 7.0), SKIN);
-    for side in [-1.0, 1.0] {
-        c.bend(
-            &[
-                (36.0, 15.0 * side, 26.0),
-                (50.0, 19.0 * side, 19.0),
-                (60.0, 18.0 * side, 27.0),
-            ],
-            5.4,
-            2.4,
-            IVORY,
-        );
-    }
     c.draw(fx);
 }
 
@@ -661,7 +648,8 @@ fn slap_bass(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         lies.draw(fx);
     }
     // Its ears come out, and it flies with them.
-    let k = spring(seg(b, -3.7, -3.2)) * (1.0 - ei(seg(b, 1.7, 2.0)));
+    let comes = free(p).max(-3.7);
+    let k = spring(seg(b, comes, comes + 0.5)) * (1.0 - ei(seg(b, 1.7, 2.0)));
     let beats = if b < TAKES_OFF {
         0.72 + 0.1 * wave(b)
     } else {
@@ -724,6 +712,368 @@ fn slap_bass(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
+// ---- NEVER FORGETS
+
+/// Its trunk: five points from between its tusks on, which a curve goes through.
+type Trunk = [P3; 5];
+
+/// Which way its head looks while it only waits: to the middle of the stage, half turned to us.
+fn waits(s: &Scene, who: usize) -> f64 {
+    let x = s.mid(who).0;
+    let side = ((0.5 * (s.geo.x0 + s.geo.x1()) - x) / 40.0 + 0.5).clamp(-1.0, 1.0);
+    dmath::PI / 2.0 * (1.0 - 0.62 * side)
+}
+
+/// Which way it looks at fighter `foe`.
+fn looks_at(s: &Scene, who: usize, foe: usize) -> f64 {
+    turned(dmath::PI / 2.0, angle(s.foot(who), s.foot(foe)), 0.62)
+}
+
+/// Point `p` (ahead, right, up) of the head that the ball of fighter `who` is, looking `way`.
+fn of_head(s: &Scene, who: usize, way: f64, p: P3) -> P3 {
+    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
+    Critter::new((mid.0, mid.1, mid.2 - r), way, r / MID).spot(p)
+}
+
+/// The trunk as it rests: down before its face, and up again.
+fn rests(s: &Scene, who: usize, way: f64, b: f64) -> Trunk {
+    let sway = 5.0 * wave(0.5 * b);
+    let at = |a: f64, r: f64, h: f64| of_head(s, who, way, (a, r, h));
+    [
+        at(34.0, 0.0, 38.0),
+        at(66.0, 0.0, 17.0),
+        at(98.0, 0.4 * sway, 32.0),
+        at(106.0, sway, 74.0),
+        at(82.0, 1.6 * sway, 98.0 + 0.6 * sway),
+    ]
+}
+
+/// The trunk drawn back for a slap.
+fn drawn_back(s: &Scene, who: usize, way: f64) -> Trunk {
+    let at = |a: f64, h: f64| of_head(s, who, way, (a, 0.0, h));
+    [
+        at(34.0, 38.0),
+        at(58.0, 70.0),
+        at(24.0, 118.0),
+        at(-44.0, 126.0),
+        at(-92.0, 96.0),
+    ]
+}
+
+/// The trunk out as far as `to`.
+fn reaches(s: &Scene, who: usize, way: f64, to: P3) -> Trunk {
+    let root = of_head(s, who, way, (34.0, 0.0, 38.0));
+    let far = dist((root.0, root.1), (to.0, to.1));
+    let over = |u: f64, h: f64| {
+        let p = between(root, to, u);
+        (p.0, p.1, p.2 + h)
+    };
+    let lift = 18.0 + 0.12 * far;
+    [
+        root,
+        over(0.2, 0.7 * lift),
+        over(0.5, 1.1 * lift),
+        over(0.82, 0.7 * lift),
+        to,
+    ]
+}
+
+fn between_all(p: &Trunk, q: &Trunk, u: f64) -> Trunk {
+    std::array::from_fn(|i| between(p[i], q[i], u))
+}
+
+/// How thick it is `u` of the way along it.
+fn thick(u: f64) -> f64 {
+    lerp(18.0, 9.5, u)
+}
+
+/// The point `u` of the way along the curve `line`, and which way it runs on the screen there.
+fn on_line(line: &[P3], u: f64) -> (P3, f64) {
+    let v = u.clamp(0.0, 1.0) * (line.len() - 1) as f64;
+    let i = (v as usize).min(line.len() - 2);
+    let (p, q) = (line[i], line[i + 1]);
+    let (x, y) = (q.0 - p.0, 0.88 * (q.2 - p.2) - 0.475 * (q.1 - p.1));
+    (between(p, q, v - i as f64), dmath::atan2(y, x))
+}
+
+/// Draws the trunk through `pts`, `out` (0 to 1) of it grown out, with its wrinkles and its tip; and the line it follows.
+fn hose(fx: &mut Fx, pts: &Trunk, out: f64) -> Vec<P3> {
+    // (a tube is darker than a page)
+    const TUBE: V3 = [196.0, 214.0, 255.0];
+    let whole = smooth(pts, 6);
+    let line: Vec<P3> = (0..=20)
+        .map(|i| behind(on_line(&whole, out * f64::from(i) / 20.0).0, -8.0))
+        .collect();
+    let pipe: Vec<(P3, f64)> = (line.iter().enumerate())
+        .map(|(i, &p)| (p, thick(i as f64 / 20.0)))
+        .collect();
+    fx.pipe(&pipe, TUBE, 0.0);
+    let one = |l: &[P3]| {
+        let d = (l[1].0 - l[0].0, l[1].1 - l[0].1, l[1].2 - l[0].2);
+        (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).sqrt()
+    };
+    let long: f64 = line.windows(2).map(one).sum();
+    let n = (long / 19.0).clamp(4.0, 24.0).floor();
+    for i in 1..n as u32 {
+        let u = f64::from(i) / n;
+        let (p, q) = (on_line(&line, u).0, on_line(&line, u + 3.0 / long).0);
+        let r = thick(u) + 0.6;
+        fx.pipe(&[(behind(p, -3.0), r), (behind(q, -3.0), r)], DARK, 0.0);
+    }
+    // two nostrils at its tip
+    let (tip, way) = on_line(&line, 1.0);
+    let mut t = Tool::new(Place::facing(behind(tip, -12.0), 0.0));
+    t.dot((0.0, 0.0), 13.6, DARK.map(|v| 0.4 * v))
+        .flat()
+        .dot((0.0, 0.0), 11.8, SKIN)
+        .oval((0.0, 0.0), 7.4, 7.4, PINK)
+        .flat();
+    for side in [-1.0, 1.0] {
+        let c = polar((0.0, 0.0), way + side * dmath::PI / 2.0, 3.5);
+        t.dot(c, 2.3, [70.0, 40.0, 66.0]).flat();
+    }
+    fx.tool(t);
+    line
+}
+
+/// Its ears behind the ball of fighter `who` and its tusks before it, `k` of them there, looking `way`.
+fn wears(fx: &mut Fx, s: &Scene, who: usize, way: f64, k: f64, (size, open): (f64, f64)) {
+    if k <= 0.02 {
+        return;
+    }
+    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
+    let k = k * r / MID;
+    let low = (mid.0, mid.1, mid.2 - MID * k);
+    let mut c = Critter::new(behind(low, 26.0), way, k);
+    ears(&mut c, (-4.0, 27.0, 52.0), size, open);
+    c.draw(fx);
+    let mut c = Critter::new(behind(low, -26.0), way, k);
+    for side in [-1.0, 1.0] {
+        c.bend(
+            &[
+                (36.0, 15.0 * side, 26.0),
+                (50.0, 19.0 * side, 19.0),
+                (60.0, 18.0 * side, 27.0),
+            ],
+            5.4,
+            2.4,
+            IVORY,
+        );
+    }
+    c.draw(fx);
+}
+
+/// From which beat on its trunk is free again, if it had knots in it.
+fn free(p: &Played) -> f64 {
+    p.told("free").map_or(-9.0, |t| t.n + 0.2)
+}
+
+/// A knot in the trunk at `at`, where that runs `way` over the screen, with a ribbon in the colour of who tied it.
+fn knot(fx: &mut Fx, at: P3, way: f64, k: f64, col: V3) {
+    if k <= 0.02 {
+        return;
+    }
+    let mut t = Tool::sized(Place::facing(behind(at, -13.0), 0.0), k);
+    let on = |a: f64, r: f64| {
+        let p = polar((0.0, 0.0), way, a);
+        polar(p, way + dmath::PI / 2.0, r)
+    };
+    let line = DARK.map(|v| 0.4 * v);
+    // one loop over the other
+    for (p, q) in [(on(-8.0, 13.0), on(8.0, -13.0)), (on(8.0, 14.0), on(-8.0, -14.0))] {
+        t.rod(p, q, 13.8, line).flat().rod(p, q, 11.8, SKIN);
+        let shine = |p: (f64, f64)| (p.0 - 2.0, p.1 + 4.0);
+        t.rod(shine(p), shine(q), 4.0, PALE).flat();
+    }
+    t.rod(on(-1.0, 12.0), on(1.0, -12.0), 8.0, line).flat().rod(
+        on(-1.0, 12.0),
+        on(1.0, -12.0),
+        5.8,
+        mix(col, WHITE, 0.15),
+    );
+    fx.tool(t);
+}
+
+/// Where the trunk slaps fighter `foe`: on the cheek that is nearer.
+fn cheek(s: &Scene, who: usize, foe: usize) -> P3 {
+    let at = s.side(foe, s.foot(who)).0;
+    (at.0, at.1, at.2 + 14.0)
+}
+
+fn swatted(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    if who == p.who {
+        let k = hop(b, -0.7, 0.05);
+        let to = p.foe().map_or(0.0, |v| s.foot(v).0 - s.foot(who).0);
+        return Body {
+            roll: -10.0 * k * to.signum(),
+            ..Body::SAME
+        };
+    }
+    match p.told("swats").filter(|t| t.who.first() == Some(&who)) {
+        Some(t) => slapped(b - t.b, s.foot(who).0 - s.foot(p.who).0),
+        None => Body::SAME,
+    }
+}
+
+/// Slapped `u` beats ago, from the side that it is `off` from: its head flies round, and it wobbles.
+fn slapped(u: f64, off: f64) -> Body {
+    let k = seg(u, -0.02, 0.05) * dmath::exp(-2.6 * u.max(0.0)) * (1.0 - seg(u, 1.2, 1.6));
+    Body {
+        by: (20.0 * off.signum() * k, 0.0, 16.0 * hop(u, 0.0, 0.3)),
+        roll: 62.0 * off.signum() * k * dmath::cos(7.0 * u.max(0.0)),
+        squash: (1.0 - 0.22 * hop(u, -0.02, 0.25), 1.0 + 0.16 * hop(u, -0.02, 0.25)),
+        ..Body::SAME
+    }
+}
+
+/// Up to the slap; what comes after it is the knots' ([`knotted`]).
+fn never_forgets(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(foe) = p.told("swats").and_then(|t| t.who.first().copied()) else {
+        return;
+    };
+    let comes = free(p).max(-2.7);
+    if !(comes..0.0).contains(&b) {
+        return;
+    }
+    let to = cheek(s, p.who, foe);
+    let out = eo(seg(b, comes + 0.3, comes + 0.9));
+    let back = ei(seg(b, -1.1, -0.45));
+    let slap = ei(seg(b, -0.24, 0.0));
+    let way = turned(waits(s, p.who), looks_at(s, p.who, foe), eo(seg(b, -1.4, -0.6)));
+    wears(
+        fx,
+        s,
+        p.who,
+        way,
+        spring(seg(b, comes, comes + 0.5)),
+        (1.15, 0.55 + 0.25 * back),
+    );
+    let line = between_all(&rests(s, p.who, way, b), &drawn_back(s, p.who, way), back);
+    let line = hose(fx, &between_all(&line, &reaches(s, p.who, way, to), slap), out);
+    if slap > 0.05 {
+        let tip = on_line(&line, 1.0).0;
+        let way = angle(s.foot(p.who), (to.0, to.1));
+        fx.streaks(tip, way, 90.0 * slap, 24.0, PALE, slap);
+    }
+}
+
+/// The trunk with its knots, for as long as it remembers.
+fn knotted(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&first) = it.came.who.first() else { return };
+    if !s.there(it.by) {
+        return;
+    }
+    let ends = it.goes + 0.32;
+    let out = 1.0 - ei(seg(b, it.goes + 0.12, ends));
+    if out <= 0.0 {
+        return;
+    }
+    // Who tied each knot, when, and when it comes undone.
+    let undone: Vec<&Told> = it.all("undone").collect();
+    let tied = std::iter::once((1.1, first)).chain(it.all("ties").filter_map(|t| Some((t.b, *t.who.first()?))));
+    let knots: Vec<(f64, usize, f64)> = tied
+        .enumerate()
+        .map(|(i, (at, who))| (at, who, undone.get(i).map_or(it.goes, |t| t.b - 0.3)))
+        .collect();
+    // It has a close look at the one it has slapped, and later it turns to everybody that it whacks.
+    let shoots = |t: &Told| ei(seg(b, t.b - 0.26, t.b)) * (1.0 - eo(seg(b, t.b + 0.06, t.b + 0.24)));
+    let mut way = turned(waits(s, it.by), looks_at(s, it.by, first), 1.0 - eo(seg(b, 0.8, 1.2)));
+    for t in &undone {
+        if let Some(&foe) = t.who.first() {
+            way = turned(
+                way,
+                looks_at(s, it.by, foe),
+                shoots(t).max(hop(b, t.b - 0.4, t.b + 0.4)),
+            );
+        }
+    }
+    let mut line = rests(s, it.by, way, b);
+    if b < 1.2 {
+        let to = cheek(s, it.by, first);
+        let off = 24.0 * eo(seg(b, 0.12, 0.35));
+        let near = polar((to.0, to.1), angle(s.foot(first), s.foot(it.by)), off);
+        let looks = (
+            near.0 + 7.0 * wave(1.2 * b) * seg(b, 0.2, 0.4),
+            near.1,
+            to.2 + 16.0 * seg(b, 0.12, 0.35) + 9.0 * wave(1.7 * b) * seg(b, 0.2, 0.4),
+        );
+        line = between_all(&line, &reaches(s, it.by, way, looks), 1.0 - eo(seg(b, 0.75, 1.15)));
+    }
+    // Every hit makes it tighter, and angry.
+    let angry = it.last("ties", b).map_or(0.0, |t| 1.0 - seg(b, t.b + 0.1, t.b + 0.8));
+    if angry > 0.0 {
+        for (i, p) in line.iter_mut().enumerate().skip(1) {
+            p.0 += 2.4 * i as f64 * angry * wave(8.0 * b + 0.2 * i as f64);
+        }
+    }
+    // Pop, and out it shoots.
+    for t in &undone {
+        let Some(&foe) = t.who.first() else { continue };
+        let k = shoots(t);
+        if k > 0.0 {
+            line = between_all(&line, &reaches(s, it.by, way, cheek(s, it.by, foe)), k);
+        }
+    }
+    wears(fx, s, it.by, way, out, (1.15, 0.55 + 0.1 * wave(0.5 * b) + 0.4 * angry));
+    let line = hose(fx, &line, out);
+    for (i, &(at, who, opens)) in knots.iter().enumerate() {
+        let k = spring(seg(b, at, at + 0.35)) * f64::from(u8::from(b < opens));
+        let (p, way) = on_line(&line, 0.9 - 0.155 * i as f64);
+        knot(fx, p, way, k * out, s.color(who));
+        if let Some(u) = after(b, opens, 0.5).filter(|_| i < undone.len()) {
+            fx.star(p, 26.0, s.color(who), u * 0.5 * s.beat, u64::from(it.id) + i as u64);
+            fx.puff(p, 20.0, WHITE, u, u64::from(it.id) + 40 + i as u64);
+        }
+    }
+    let tip = on_line(&line, 1.0).0;
+    for t in it.all("ties") {
+        // a snort
+        if let Some(u) = after(b, t.b + 0.1, 0.6) {
+            for side in [-1.0, 1.0] {
+                let far = 16.0 + 34.0 * eo(u);
+                fx.puff(
+                    (tip.0 + side * far, tip.1 + 6.0, tip.2 - 8.0 + 6.0 * u),
+                    15.0,
+                    WHITE,
+                    u,
+                    u64::from(it.id) + 9,
+                );
+            }
+        }
+    }
+    // The slap, and the whacks.
+    let slaps =
+        std::iter::once((0.0, first, 1.15)).chain(undone.iter().filter_map(|t| Some((t.b, *t.who.first()?, 0.85))));
+    for (i, (at, foe, size)) in slaps.enumerate() {
+        let age = (b - at) * s.beat;
+        if (0.0..1.0).contains(&age) {
+            let (on, way) = (cheek(s, it.by, foe), angle(s.foot(it.by), s.foot(foe)));
+            fx.blow(on, Some(way), PINK, size, age, u64::from(it.id) + 100 + i as u64);
+        }
+    }
+    if let Some(u) = after(b, 0.1, 1.2) {
+        dizzy(fx, s.top(first), 1.3 * u, there(u, 0.0, 1.0, 0.15), GOLD);
+    }
+}
+
+fn whacked(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    if who == it.by {
+        let k: f64 = it.all("ties").map(|t| hop(b, t.b, t.b + 0.4)).sum();
+        let pops: f64 = it.all("undone").map(|t| hop(b, t.b - 0.3, t.b + 0.1)).sum();
+        return Body {
+            squash: (1.0 + 0.1 * k + 0.08 * pops, 1.0 - 0.12 * k + 0.05 * pops),
+            ..Body::SAME
+        };
+    }
+    let whacks = it
+        .all("undone")
+        .filter(|t| t.who.first() == Some(&who) && t.b <= b + 0.05);
+    match whacks.last() {
+        Some(t) => slapped(b - t.b, s.foot(who).0 - s.foot(it.by).0),
+        None => Body::SAME,
+    }
+}
+
 // ---- THE ELEPHANT
 
 /// How big it is: twice as high as a ball.
@@ -768,8 +1118,8 @@ impl Bolt {
 }
 
 /// When it is the elephant, and when it is a ball again.
-fn is_huge(run: &Bolt) -> (f64, f64) {
-    (run.goes() - 0.42, run.ends() + 0.35)
+fn is_huge(p: &Played, run: &Bolt) -> (f64, f64) {
+    ((run.goes() - 0.42).max(free(p)), run.ends() + 0.35)
 }
 
 /// The square that jumps under its feet at the end of every step: how high.
@@ -779,10 +1129,18 @@ fn jumps(b: f64, lands: f64) -> f64 {
 
 fn trampled(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     let Some(run) = Bolt::of(s, p) else { return Body::SAME };
-    let (from, to) = is_huge(&run);
+    let (from, to) = is_huge(p, &run);
     if who == p.who {
         if (from..to).contains(&b) {
             return Body::HIDDEN;
+        }
+        if b >= run.goes() && b < from {
+            // (its trunk isn't free yet: it sets off as it is)
+            let (at, foot) = (run.at(b).0, s.foot(who));
+            return Body {
+                by: (at.0 - foot.0, at.1 - foot.1, 20.0 * bump(run.at(b).2.rem_euclid(1.0))),
+                ..Body::SAME
+            };
         }
         // It stands still, and then the fright goes right through it.
         let fright = seg(b, from - 0.32, from - 0.2) * f64::from(u8::from(b < from));
@@ -829,7 +1187,7 @@ fn trampled(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
 fn the_elephant(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(run) = Bolt::of(s, p) else { return };
     let (goes, ends) = (run.goes(), run.ends());
-    let (from, to) = is_huge(&run);
+    let (from, to) = is_huge(p, &run);
     let start = run.pts[0].1;
     mouse(fx, s, &run, b);
     // The squares jump under it.

@@ -41,7 +41,7 @@ pub(crate) const MOVES: Option<Moves> = Some(
     .walk(Slot::Low, Walk::STILL),
 );
 
-/// How many knots fit into its trunk: they all come undone before the big beat of its next turn, two a beat.
+/// How many knots fit into its trunk: they all come undone in the first half of its next turn.
 const KNOTS: usize = 5;
 
 /// What its moves leave on the stage.
@@ -65,14 +65,18 @@ impl Lasts for Own {
         }
     }
 
-    /// They all come undone, and it remembers everybody.
+    /// They all come undone, and it remembers everybody. (The drawing of the move that it plays in this turn is told when its
+    /// trunk is `free` again.)
     fn turn_starts(&self, fight: &mut Fight, it: It, who: usize) {
         let Own::Knots { tied } = *self;
         if who != it.by {
             return;
         }
+        let one = if tied.len() <= 3 { 0.5 } else { 0.25 };
+        let when = |i: usize| 0.5 + one * i as f64;
+        fight.tell(it.by, say("free").n(when(tied.len() - 1) - 3.0));
         for (i, v) in tied.into_iter().enumerate() {
-            fight.later(0.5 * (i + 1) as f64, |fight| {
+            fight.later(when(i), |fight| {
                 let whom = if fight.alive(v) {
                     say("undone").on(v).at(fight.at(v))
                 } else {
@@ -82,7 +86,7 @@ impl Lasts for Own {
                 fight.bites(it, v, 0.6);
             });
         }
-        fight.later(0.5 * tied.len() as f64, |fight| fight.end(it));
+        fight.later(when(tied.len() - 1), |fight| fight.end(it));
     }
 
     fn worth(&self, fight: &Fight, _: It) -> f64 {
