@@ -8,8 +8,8 @@
 //!   notch, and lets go: on the way over the crown becomes a hand. Coconuts for whoever stands near, the last one for
 //!   itself. The green print of the hand stays.
 //! - LV3 FLOOR IS LAVA (two shots): the page between the two glows, the enemy hops on a rock; the board burns away
-//!   under its feet, so it leaps on to the enemy and surfs that once round, over the lava. A crab takes the stump.
-//!   Black crust stays, with a seedling in it.
+//!   under its feet, so it leaps on to the enemy and surfs that for two beats, a figure of eight over the lava with the
+//!   second blow in its middle. A crab takes the stump. Black crust stays, with a seedling in it.
 //! - LOW HANG TEN (wave): the tide goes out, and a ripple as high as a toe tickles the enemy. Then the giant comes, with
 //!   the Ukulele in its barrel, ten toes over the nose. Afterwards the ripple comes once more: they all jump.
 
@@ -1321,12 +1321,27 @@ const MAGMA: [Col; 5] = [hex(0x4a1c1a), EMBER, LAVA, MOLTEN, LAVA];
 
 /// The beats its board is a piece shorter on, and how much is left of it from then on.
 const BURNS: [(f64, f64); 3] = [(-2.5, 0.72), (-1.75, 0.46), (-1.0, 0.24)];
-/// When it leaves what is left of its board, when it has ridden the enemy once round, and when it is home.
+/// When it leaves what is left of its board, when it has ridden the enemy round the lake's end, when round the other way as
+/// well (a figure of eight, the second blow in its middle), and how long after its ride the lake is black.
 const LEAPS: f64 = -0.5;
 const ROUND: f64 = 1.0;
-const COOLED: f64 = 1.9;
-/// Half how far out it rides it.
+const EIGHT: f64 = 2.0;
+const COOLS: f64 = 0.9;
+/// Half how far out it rides it, and how high.
 const ROUND_R: f64 = 1.9;
+const ROUND_H: f64 = 1.5;
+
+/// Till when it rides the enemy: till the second blow, if that pops it.
+fn rides_till(s: &Strike, hit: Option<&Blow>) -> f64 {
+    let pops = hit.is_some_and(|b| s.blows.iter().any(|w| w.ball == b.ball && w.popped));
+    if pops { ROUND } else { EIGHT }
+}
+
+/// Where the enemy is, from the lake's end, at the beat `b` of its ride: round the lake's end, then up its stream.
+fn ridden(b: f64, dir: f64) -> P {
+    let far = if b < ROUND { ROUND_R } else { -0.85 * ROUND_R };
+    (far * dir * (1.0 - cos(TAU * b)), -ROUND_H * sin(TAU * b))
+}
 
 /// The lake: where it comes from and the ball in the middle of its end.
 struct Lake {
@@ -1512,8 +1527,9 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
     let Some((lake, hit)) = Lake::of(s) else { return };
     let (e, dir) = (lake.e, lake.dir);
     let open = eio(s.on(-3.95, -2.9));
-    let cool = eio(s.on(ROUND, COOLED));
-    fx.dim(0.2 * s.on(-4.0, -2.4) * (1.0 - s.on(1.2, 3.4)));
+    let till = rides_till(s, hit);
+    let cool = eio(s.on(till, till + COOLS));
+    fx.dim(0.2 * s.on(-4.0, -2.4) * (1.0 - s.on(till, till + 1.6)));
     if s.b < 0.0 {
         lake.crust(fx, open, 1.0);
     }
@@ -1589,10 +1605,10 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
         r.left = pop(s.on(-3.9, -3.5));
         fx.cracks(s.me, 3.0, 9, s.on(-4.0, -3.6), 0.9, s.seed + 8);
     }
-    // where the enemy is while it is ridden: once round the lake
-    let u = s.on(0.0, ROUND);
-    let ridden = (ROUND_R * dir * (1.0 - cos(TAU * u)), -1.5 * sin(TAU * u));
-    let on_it = |r: &Rider| (e.0 + ridden.0, e.1 + ridden.1 - 2.0 - r.legs);
+    // where the enemy is while it is ridden, and how far round it is
+    let u = s.b.clamp(0.0, till);
+    let out = ridden(u, dir);
+    let on_it = |r: &Rider| (e.0 + out.0, e.1 + out.1 - 2.0 - r.legs);
     if s.b < LEAPS {
         r.pitch = 0.10 * sin(s.t * 7.0);
         // it looks at what is left of it
@@ -1609,7 +1625,7 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
         r.lift = 2.6 * bump(v);
         r.left = 0.0;
         r.over = true;
-    } else if rides && s.b < ROUND {
+    } else if rides && s.b < till {
         r.left = 0.0;
         r.legs = 0.22;
         r.at = on_it(&r);
@@ -1619,14 +1635,14 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
             fx.pose(
                 b.ball,
                 Pose {
-                    off: ridden,
+                    off: out,
                     roll: -dir * 24.0 * sin(TAU * u),
-                    squash: -0.12 * bump(u),
+                    squash: -0.12 * bump(u.fract()),
                     way: 0.5 * PI,
                     ..Pose::REST
                 },
             );
-            let at = (e.0 + ridden.0, e.1 + ridden.1 + 1.0);
+            let at = (e.0 + out.0, e.1 + out.1 + 1.0);
             fx.splash(
                 up(at, LOW),
                 Some(PI * 0.5 + 0.8 * dir),
@@ -1638,11 +1654,8 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
                 s.seed + (s.t * 9.0) as u64,
             );
             for i in 0..5 {
-                let v = (u - 0.05 * f64::from(i)).max(0.0);
-                let p = (
-                    e.0 + ROUND_R * dir * (1.0 - cos(TAU * v)),
-                    e.1 - 1.5 * sin(TAU * v) + 0.9,
-                );
+                let p = ridden((u - 0.05 * f64::from(i)).max(0.0), dir);
+                let p = (e.0 + p.0, e.1 + p.1 + 0.9);
                 fx.paper().disc(p, 0.8 - 0.12 * f64::from(i), MOLTEN, 0.8);
             }
         }
@@ -1651,21 +1664,22 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
         r.left = 0.0;
         let lands = (e.0 - 2.9 * dir, e.1 + 0.3);
         let from = if rides { (e.0, e.1 - 2.2) } else { on_it(&r) };
-        let v = s.on(if rides { ROUND } else { 0.0 }, 1.5);
+        let down = if rides { till + 0.45 } else { 1.5 };
+        let v = s.on(if rides { till } else { 0.0 }, down);
         if v < 1.0 {
             r.at = along(from, lands, v);
             r.lift = 2.2 * bump(v);
             r.kick = 0.2 * sin(s.t * 26.0);
         } else {
-            const HOPS: f64 = 6.0;
-            let w = s.on(1.5, 4.1);
+            const HOPS: f64 = 5.0;
+            let w = s.on(down, 4.2);
             let hop = (HOPS * w).fract();
             let n = (HOPS * w).floor();
             r.at = along(lands, s.me, (n + eio(hop)) / HOPS);
             r.at.1 -= 0.5 * bump(hop);
             r.lift = 1.3 * bump(hop);
             r.dir = -dir;
-            r.legs = lerp(0.4, -0.7, s.on(3.7, 4.1));
+            r.legs = lerp(0.4, -0.7, s.on(3.8, 4.2));
             r.kick = 0.26 * if n as i64 % 2 == 0 { 1.0 } else { -1.0 };
             r.pitch = 0.16 * if n as i64 % 2 == 0 { 1.0 } else { -1.0 };
             if w < 1.0 {
@@ -1688,7 +1702,7 @@ fn floor_is_lava(fx: &mut Fx, s: &Strike) {
     }
     // steam as it goes black
     for i in 0..9u64 {
-        let u = seg(s.since(ROUND) - 0.05 * i as f64, 0.0, 0.9);
+        let u = seg(s.since(till) - 0.05 * i as f64, 0.0, 0.9);
         let an = TAU * i as f64 / 9.0;
         let p = (e.0 + 0.9 * dir + 3.2 * cos(an), e.1 + 2.4 * sin(an) - 1.6 * u);
         if u > 0.0 {
@@ -1707,14 +1721,14 @@ fn stump(fx: &mut Fx, s: &Strike, lake: &Lake, shore: P) {
     let falls = s.on(LEAPS, 0.0);
     let lies = (lake.e.0 - 3.3 * dir, lake.e.1 + 1.9);
     let at = along((shore.0, shore.1 + 1.6), lies, eo(falls));
-    let (comes, goes) = (s.on(1.7, 2.5), s.on(2.7, 4.3));
+    let (comes, goes) = (s.on(2.2, 2.8), s.on(3.0, 4.4));
     let walks = (
         lies.0 + 7.0 * dir * goes - 3.5 * dir * (1.0 - eo(comes)),
         lies.1 + 0.5 + 0.9 * goes,
     );
-    let held = pop(s.on(2.5, 2.7));
+    let held = pop(s.on(2.8, 3.0));
     let c = along(
-        (at.0, at.1 + 0.1 * sin(s.t * 5.0) * (1.0 - s.on(ROUND, COOLED))),
+        (at.0, at.1 + 0.1 * sin(s.t * 5.0) * (1.0 - s.on(EIGHT, EIGHT + COOLS))),
         (walks.0, walks.1 - 1.75),
         held,
     );
@@ -1739,7 +1753,7 @@ fn stump(fx: &mut Fx, s: &Strike, lake: &Lake, shore: P) {
         fx,
         (c.0 - 0.5 * dir, c.1),
         LOW + 0.35,
-        0.6 * (1.0 - s.on(0.8, 1.6)),
+        0.6 * (1.0 - s.on(1.6, 2.4)),
         s.t,
         s.seed + 5,
     );
@@ -1752,8 +1766,8 @@ fn cooled(fx: &mut Fx, s: &Strike) {
     let a = lerp(1.0, 0.5, seg(since, 2.0, 5.0));
     lake.crust(fx, 1.0, a);
     let hot = 1.0 - seg(since, 2.0, 5.0);
-    lake.seams(fx, hot, a * seg(since, 1.0, 1.6));
-    let grown = pop(seg(since, 3.0, 3.6));
+    lake.seams(fx, hot, a * seg(since, 2.0, 2.6));
+    let grown = pop(seg(since, 3.3, 3.9));
     if grown > 0.0 {
         let c = (lake.e.0 + 2.9 * lake.dir, lake.e.1 + 1.1);
         let leaf = |k: f64| {
