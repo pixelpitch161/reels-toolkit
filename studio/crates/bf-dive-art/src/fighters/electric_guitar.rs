@@ -452,6 +452,12 @@ fn jumps_on_it(s: &Scene, p: &Played, b: f64) -> Body {
     }
 }
 
+/// When the box bursts: a little before its end, but never before a stomp that is its end, because it was the last one for
+/// whoever is in it.
+fn bursts(it: &Stay) -> f64 {
+    stomps(it).map(|(t, _)| t).fold(it.goes - BURSTS, f64::max)
+}
+
 /// Every stomp on the pedal, when: and how hard.
 fn stomps(it: &Stay) -> impl Iterator<Item = (f64, f64)> + '_ {
     it.did.iter().filter_map(|t| match t.name.as_str() {
@@ -470,7 +476,7 @@ fn pedal(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     fx.dust(q, 84.0, seg(b, 0.0, 0.8), seed.into());
     fx.shock(q, 128.0, seg(age, 0.0, 0.34), ORANGE);
     fx.flash(up(q, 60.0), ORANGE, 1.7, 120.0, age);
-    let bursts = it.goes - BURSTS;
+    let bursts = bursts(it);
     for (i, (t, hard)) in stomps(it).enumerate() {
         let (now, seed) = (b - t, seed + 7 * i as u32);
         if now < 0.0 {
@@ -555,7 +561,7 @@ fn in_the_box(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
             Body::SAME
         };
     }
-    let bursts = it.goes - BURSTS;
+    let bursts = bursts(it);
     let k = eo(seg(b, 0.0, 0.1)) * (1.0 - spring(seg(b, bursts, it.goes + 0.1)));
     if b > it.goes + 0.2 {
         return Body::SAME;
