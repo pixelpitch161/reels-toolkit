@@ -317,36 +317,41 @@ struct Clock {
 /// stands behind it.
 fn height(s: &Scene, foot: (f64, f64)) -> f64 {
     let room = (headroom(s, up(foot, 0.0)) / 165.0).clamp(0.66, 1.0);
-    room.min(1.0 - 0.42 * ducks(s, foot))
+    room.min(1.0 - 0.42 * someone(s, foot, 0.0))
 }
 
-/// How far its arm hangs over to a side at rest, degrees from upright: farther where there is little room over it.
-fn rests(s: &Scene, foot: (f64, f64)) -> f64 {
+/// How far its arm hangs over to its left and to its right at rest, degrees from upright: farther where there is little room
+/// over it, and hardly at all where its weight would hide somebody.
+fn rests(s: &Scene, foot: (f64, f64)) -> (f64, f64) {
     let room = headroom(s, up(foot, 0.0)) - 52.0;
-    dmath::acos((room / 171.0).clamp(0.43, 0.64)).to_degrees()
+    let over = dmath::acos((room / 171.0).clamp(0.43, 0.64)).to_degrees();
+    let on = |x: f64| lerp(over, 15.0, someone(s, foot, x));
+    (on(-1.05), on(1.05))
 }
 
-/// Where the arm is at beat `b` of swings that end at these beats on these sides (1 right, -1 left), if it hangs `rests` over
-/// between them.
-fn hangs(b: f64, swings: &[(f64, f64)], rests: f64) -> f64 {
+/// Where the arm is at beat `b` of swings that end at these beats on these sides (1 right, -1 left), if it hangs so far over
+/// to its left and its right between them.
+fn hangs(b: f64, swings: &[(f64, f64)], (left, right): (f64, f64)) -> f64 {
     let Some(&(at, side)) = swings.iter().rfind(|t| t.0 - SWING <= b).or(swings.first()) else {
         return 0.0;
     };
     let u = seg(b, at - SWING, at);
+    let (from, to) = if side > 0.0 { (left, right) } else { (right, left) };
     if b < at {
         // it draws back a little, and falls over to the other side
-        return side * (lerp(-rests, DOWN, ei(u)) - 9.0 * bump(seg(u, 0.0, 0.5)));
+        return side * (lerp(-from, DOWN, ei(u)) - 9.0 * bump(seg(u, 0.0, 0.5)));
     }
-    side * lerp(DOWN, rests, spring(seg(b, at + 0.05, at + 0.7)))
+    side * lerp(DOWN, to, spring(seg(b, at + 0.05, at + 0.7)))
 }
 
-/// How much it ducks, 0 to 1: somebody stands right behind it.
-fn ducks(s: &Scene, foot: (f64, f64)) -> f64 {
-    let behind = (foot.0, foot.1 - Geo::SQ);
-    let near = s
-        .nearest(behind, 90.0, |_| false)
-        .map_or(90.0, |f| dist(s.foot(f), behind));
-    1.0 - seg(near, 35.0, 90.0)
+/// Whether somebody stands in the two rows behind `foot`, `x` squares to the right: 0 to 1 as one comes there.
+fn someone(s: &Scene, foot: (f64, f64), x: f64) -> f64 {
+    let there = |row: f64| {
+        let at = (foot.0 + x * Geo::SQ, foot.1 - row * Geo::SQ);
+        let near = s.nearest(at, 90.0, |_| false).map_or(90.0, |f| dist(s.foot(f), at));
+        1.0 - seg(near, 35.0, 90.0)
+    };
+    there(1.0).max(there(2.0))
 }
 
 impl Clock {
