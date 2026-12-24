@@ -111,11 +111,13 @@ fn moments(m: &Match) -> Vec<(String, f64)> {
     add("windup", played().next().map(|t| t.hit() - 0.6));
     let first = |is: fn(&What) -> bool| m.log.iter().find(|e| is(&e.what)).map(|e| e.beat);
     add("hit", first(|w| matches!(w, What::Hurt { .. })).map(|b| b + 0.15));
-    add("sign", first(|w| matches!(w, What::On { .. })).map(|b| b + 1.0));
-    add("walls", first(|w| matches!(w, What::Wall { .. })).map(|b| b + 1.0));
-    add("hole", first(|w| matches!(w, What::Hole { .. })).map(|b| b + 1.0));
-    add("floor", first(|w| matches!(w, What::Lay { .. })).map(|b| b + 1.0));
-    add("plant", first(|w| matches!(w, What::Plant { .. })).map(|b| b + 1.0));
+    add("stays", first(|w| matches!(w, What::Comes { .. })).map(|b| b + 1.0));
+    // (halfway to where a move sends somebody)
+    let sent = m.log.iter().find_map(|e| match e.what {
+        What::Move { way: Some(way), .. } => Some(e.beat + if way.lands { -0.5 } else { 0.5 } * way.beats),
+        _ => None,
+    });
+    add("sent", sent);
     let out = m.outs.first().map(|o| o.beat);
     for (name, after) in [("flight", 0.8), ("caught", 2.0), ("carried", 4.5)] {
         add(name, out.map(|b| b + after));
@@ -373,7 +375,9 @@ fn the_moments_are_in_the_video() {
         let all = moments(&fight.m);
         let inside = all.iter().all(|m| (0.0..VIDEO).contains(&m.1));
         assert!(inside, "{}: {all:?}", fight.name);
-        for name in ["lineup", "windup", "hit", "flight", "caught", "ko", "last"] {
+        for name in [
+            "lineup", "windup", "hit", "stays", "sent", "flight", "caught", "ko", "last",
+        ] {
             assert!(all.iter().any(|m| m.0 == name), "{}: no {name}", fight.name);
         }
     }
