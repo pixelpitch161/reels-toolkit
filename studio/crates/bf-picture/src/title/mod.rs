@@ -139,8 +139,10 @@ pub struct TitleCard {
     crack: Vec<Vec<(f64, f64)>>,
     /// The looks' things across the divider on the bold card ([`Look::title_deco`]): pictures and opacities.
     deco: Vec<(RgbF, Img<f64>)>,
-    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it.
-    worn: [Option<[Img<u8>; 2]>; 2],
+    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it; its pictures.
+    worn: [Vec<[Img<u8>; 2]>; 2],
+    /// Whether a panel stays where it is on the bold card ([`Look::title_panel_stays`]).
+    stays: [bool; 2],
     /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
     stickers: Vec<Sticker>,
     /// The bold card's parts, once the card has been made bold ([`TitleCard::into_bold`]); `None` is the classic
@@ -438,7 +440,13 @@ impl TitleCard {
         let colors = [0, 1].map(|k| looks[k].look.hud_colour().unwrap_or(colors[k]));
         let name_cols = [0, 1].map(|k| looks[k].look.title_name_colour().unwrap_or(colors[k]));
         let deco = (0..2).filter_map(|k| looks[k].look.title_deco(k, &layout)).collect();
-        let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
+        let worn = [0, 1].map(|k| {
+            let look = looks[k].look;
+            (0..look.title_worn_frames())
+                .map_while(|i| look.title_worn_frame(k, layout.balls[k].r, i))
+                .collect()
+        });
+        let stays = [0, 1].map(|k| looks[k].look.title_panel_stays());
         let stickers = (0..2).filter_map(|k| looks[k].look.title_sticker(k, &layout)).collect();
         Ok(TitleCard {
             grid: show.grid.clone(),
@@ -454,6 +462,7 @@ impl TitleCard {
             crack: fx::crack_pts(),
             deco,
             worn,
+            stays,
             stickers,
             bold: None,
             opening: None,

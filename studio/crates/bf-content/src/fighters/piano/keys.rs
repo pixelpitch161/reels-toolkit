@@ -2,6 +2,7 @@
 //! where they lie in the ring, and the few times of its specials that the picture and the part need before their events come.
 
 /// The keys of a row, by their place from the red one: the white ones, then the black ones.
+#[cfg(test)]
 pub(super) const A: i64 = 0;
 pub(super) const B: i64 = 1;
 pub(super) const C: i64 = 2;
@@ -34,6 +35,3 @@ pub(super) fn place(a: f64, row: usize, s: f64, d: f64) -> [f64; 2] {
     let (s, d) = (-a + s * a / 3.0, -a + d);
     if row == 0 { [d, s] } else { [s, d] }
 }
-
-/// From its own ball on the desk of the grand of INSIDE JOB up the screen to the middle of its strings (units).
-pub(super) const MOUTH: f64 = 1.45;

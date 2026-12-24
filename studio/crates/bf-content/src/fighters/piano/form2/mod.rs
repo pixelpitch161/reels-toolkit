@@ -4,6 +4,7 @@
 //! what flies in `hammers.rs`. Here is who is in front of whom.
 
 use bf_core::event::Event;
+use bf_core::show::HITSTOP;
 use bf_picture::camera::Cam;
 use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{DrawnBall, FrameCtx, Look as Hooks, Payload, Phase, Pic};
@@ -12,22 +13,27 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::font::{self, ADV};
+use bf_picture::title::layout::Layout;
 use bf_picture::ui::{self, DrawLog};
 
 mod board;
 mod body;
 mod boom;
+mod cat;
 #[path = "../../harp/form2/canvas.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod canvas;
 mod face;
+mod finale;
 mod grand;
 mod hammers;
+mod panel;
 mod read;
 mod rows;
 mod sticks;
 
-use board::{Board, P2, W2, bang, deep, lerp2, px, ss};
+use super::ending::{AFTER_WORDS, Kind, POP, PUFF};
+use board::{Board, INK, P2, W2, bang, deep, lerp, lerp2, px, ss};
 use face::{Face, LEGS, Now};
 use grand::Grand;
 use read::{Data, is};
@@ -69,6 +75,8 @@ struct Scene<'a> {
     /// The clock of what it does: it stands still while the picture is frozen on the K.O.
     t: f64,
     now: Now<'a>,
+    /// After the K.O.
+    tail: Option<finale::Tail<'a>>,
 }
 
 impl Elise {
@@ -86,13 +94,31 @@ impl Elise {
         let mid = |st: &BallState| px(f.cam, st.p, R + st.lift);
         let (me, foe) = (&f.fs[self.k], &f.fs[1 - self.k]);
         // (how fast it goes, from where the recording has it around now)
-        let was = |t: f64| p.run.p(p.sim_i(t.clamp(self.d.bell, self.d.ko)), self.k);
-        let v = if t > self.d.bell && t < self.d.ko {
+        let after = f.t >= p.t_hs;
+        let was = |t: f64| {
+            if after {
+                p.fighter(self.k, t.max(p.t_hs)).p
+            } else {
+                p.run.p(p.sim_i(t.clamp(self.d.bell, self.d.ko)), self.k)
+            }
+        };
+        let v = if t > self.d.bell && (t < self.d.ko || after) {
+            let t = if after { f.t } else { t };
             let (a, b) = (px(f.cam, was(t - 0.06), 0.0), px(f.cam, was(t + 0.06), 0.0));
             ((b.0 - a.0) / 0.12, (b.1 - a.1) / 0.12)
         } else {
             (0.0, 0.0)
         };
+        let g = &p.show.grid;
+        let tail = after.then(|| finale::Tail {
+            d: &self.d,
+            cam: f.cam,
+            t: f.t,
+            b: self.d.ending.b(f.t),
+            home: ss(g.t_glide, g.t_rev, f.t),
+            c: mid(me),
+            foe: mid(foe),
+        });
         Scene {
             f,
             t,
@@ -105,7 +131,47 @@ impl Elise {
                 foe: mid(foe),
                 hp: p.hp_at(self.k, f.t),
             },
+            tail,
         }
+    }
+
+    /// How it looks: before the bell, in the fight, after it.
+    fn body(&self, s: &Scene<'_>) -> body::Look {
+        match &s.tail {
+            Some(n) => finale::look(n, self.face.look(&s.now)),
+            None if s.t < self.d.bell => face::count_in(&s.now),
+            None => self.face.look(&s.now),
+        }
+    }
+
+    /// Whether the winner does what it wants with its beaten ball: then it is not its own any more.
+    fn taken(&self, p: &PictureCtx, t: f64) -> bool {
+        t >= p.t_hs && p.win != self.k && t < p.show.grid.t_glide && p.looks[p.win].takes_ko()
+    }
+
+    /// Where it is after the K.O., and how high; `gl`: how far on the way home.
+    fn ends(&self, p: &PictureCtx, st: &mut BallState, t: f64, gl: f64) {
+        let away = 1.0 - gl;
+        if p.win == self.k {
+            let q = finale::goes(&self.d, t);
+            st.p = [st.p[0] + q[0] * away, st.p[1] + q[1] * away];
+            st.lift = st.lift.max(LEGS);
+            return;
+        }
+        if self.taken(p, t) {
+            return;
+        }
+        let from = p.p_ko[self.k];
+        let b = finale::beaten(&self.d, from, t);
+        st.p = [
+            st.p[0] + (b.q[0] - from[0]) * away,
+            st.p[1] + (b.q[1] - from[1]) * away,
+        ];
+        st.shattered = false;
+        st.vis = true;
+        st.scale = 1.0;
+        st.glow = 0.0;
+        st.lift = lerp(LEGS, b.up, away);
     }
 
     /// How deep ball `st` is painted.
@@ -131,9 +197,9 @@ impl Elise {
     /// What of itself is before its ball, and the rest of it.
     fn own(&self, s: &Scene<'_>) -> (Board, Vec<Board>) {
         if let Some(g) = self.grand(s) {
-            return (g.front(s.now.c, s.t), Vec::new());
+            return (g.front(s.now.c, s.t), vec![g.middle(s.now.c, INK), g.back(s.now.c)]);
         }
-        let look = self.face.look(&s.now);
+        let look = self.body(s);
         (
             body::front(s.now.c, &look, s.t),
             vec![body::back(s.now.c, &look), body::legs(s.now.c, &look)],
@@ -170,12 +236,15 @@ impl Elise {
     /// The rows, the lanes, the red key and its bundle.
     fn floor(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
         let (d, cam, t) = (&self.d, s.f.cam, s.t);
-        if d.boom.is_none_or(|b| t < b) {
+        let gone = d.bang(t);
+        if gone.is_none() {
             for b in self.red(s) {
                 b.lay(arr);
             }
-        } else if let Some(b) = d.boom.filter(|b| t > b + 0.3) {
-            let puffs = d.dares.iter().copied().chain([b + 0.75]).filter(|a| *a <= t);
+        } else if let Some(b) = gone.filter(|b| t > b + 0.3) {
+            // (the last puff is the foot on the burnt out stump, after a win)
+            let foot = (d.ending.kind == Kind::Falls).then(|| d.ending.at(PUFF) - HITSTOP);
+            let puffs = d.dares.iter().copied().chain([b + 0.75]).chain(foot).filter(|a| *a <= t);
             boom::stump(arr, rows::red_at(cam), t, puffs.reduce(f64::max).map(|a| t - a));
         }
         for h in &d.hammers {
@@ -221,10 +290,25 @@ impl Elise {
             .iter()
             .any(|r| r.hole.is_some_and(|h| t > h && t < r.leap.map_or(r.stamp, |l| l.t0)) && t < r.over)
             || d.right.as_ref().is_some_and(|r| r.sit.is_some_and(|a| t > a));
-        [
-            rows::dynamite(rows::bundle_at(cam), 5, Some(red), self.spark(t)),
-            rows::red_key(red, self.sinks(t), hangs),
-        ]
+        // they come up out of the dark in the count-in, behind its back
+        let x = (t - d.bell) / d.beat;
+        let mut low = 74.0 * (1.0 - ss(-2.05, -1.5, x)) - 5.0 * board::hill(-1.6, -1.1, x);
+        if let Some(n) = &s.tail {
+            // and down there they wait while the big words stand where they are
+            let b = n.b + AFTER_WORDS;
+            low = 74.0 * ss(d.ko + 0.5, d.ko + 0.75, t) * (1.0 - ss(-0.6, -0.1, b)) - 5.0 * board::hill(-0.2, 0.3, b);
+        }
+        let down = |p: P2| (p.0, p.1 + low.round());
+        let mut out = [
+            rows::dynamite(down(rows::bundle_at(cam)), 5, Some(down(red)), self.spark(t)),
+            rows::red_key(down(red), self.sinks(t), hangs),
+        ];
+        if low > 0.5 {
+            for b in &mut out {
+                b.keep(|_, y| y < red.1 + 31.0);
+            }
+        }
+        out
     }
 
     /// How far the red key is down (pixels).
@@ -233,6 +317,9 @@ impl Elise {
             // under the enemy: a little, a little more, and all the way
             let step = |a: Option<f64>, by: f64| a.map_or(0.0, |a| by * ss(a, a + 0.12, t));
             return step(r.sit, 1.0) + step(r.sinks[0], 2.0) + step(r.sinks[1], 2.0);
+        }
+        if let Some(a) = self.d.last.filter(|a| t > a - 0.1) {
+            return 7.0 * ss(a - 0.05, a, t);
         }
         self.d
             .rounds
@@ -268,7 +355,7 @@ impl Elise {
 }
 
 impl Hooks for Elise {
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
         if kk != self.k {
             if phase == Phase::Fight {
                 let pose = self.d.poses.at(t.min(p.t_ko));
@@ -278,13 +365,21 @@ impl Hooks for Elise {
                         st.air_bias = st.air_bias.max(0.5);
                     }
                 }
+                if pose.foe_is == is::SEAT {
+                    // (the key sinks with them)
+                    st.lift -= self.sinks(t) / 30.0;
+                }
                 if t < p.t_ko && self.d.inside(t) {
                     st.vis = false;
                 }
             }
             return;
         }
-        let up = if phase == Phase::Fight { self.up(t.min(p.t_ko)) } else { LEGS };
+        let up = match phase {
+            Phase::Fight => self.up(t.min(p.t_ko)),
+            Phase::Tail => return self.ends(p, st, t, gl),
+            Phase::Rev => LEGS,
+        };
         if up > 0.0 {
             st.lift = st.lift.max(up);
         }
@@ -295,7 +390,7 @@ impl Hooks for Elise {
         let s = self.scene(p, f);
         items.push((f64::MAX, Box::new(Item::Floor)));
         let me = &f.fs[self.k];
-        if me.vis && !me.shattered {
+        if me.vis && !me.shattered && !self.taken(p, f.t) {
             let d = Self::depth(f.cam, me);
             if self.d.grand(s.t).is_some() {
                 let back = [me.p[0] - 0.707 * Grand::BACK, me.p[1] - 0.707 * Grand::BACK];
@@ -340,12 +435,12 @@ impl Hooks for Elise {
         match *item {
             Item::Floor => self.floor(&s, &mut arr),
             Item::Back => {
-                let look = self.face.look(&s.now);
+                let look = self.body(&s);
                 body::legs(s.now.c, &look).lay(&mut arr);
                 body::back(s.now.c, &look).lay(&mut arr);
             }
             Item::Front => {
-                let look = self.face.look(&s.now);
+                let look = self.body(&s);
                 body::front(s.now.c, &look, s.t).lay(&mut arr);
             }
             Item::Stick(front) => {
@@ -362,9 +457,9 @@ impl Hooks for Elise {
                     match layer {
                         0 => {
                             g.shadow(&mut arr, f.cam, f.fs[self.k].p);
-                            g.back(&mut arr, s.now.c);
+                            g.back(s.now.c).lay(&mut arr);
                         }
-                        1 => g.middle(&mut arr, s.now.c, p.col[1 - self.k].map(|v| v as u8)),
+                        1 => g.middle(s.now.c, p.col[1 - self.k].map(|v| v as u8)).lay(&mut arr),
                         _ => {
                             g.front(s.now.c, s.t).lay(&mut arr);
                             g.claps(&mut arr, s.now.c);
@@ -390,10 +485,22 @@ impl Hooks for Elise {
         }
     }
 
-    fn canvas_overlay(&self, _p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if boom::black(&self.d, f.t) {
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        let (d, t, red) = (&self.d, p.fx_clock(f.t), rows::red_at(f.cam));
+        if boom::black(d, t) {
             let foe = px(f.cam, f.fs[1 - self.k].p, R);
-            boom::soot_crowd(arr, f.cam, rows::red_at(f.cam), f.t, foe);
+            boom::soot_crowd(arr, f.cam, red, t, foe);
+        }
+        if !(f.t >= p.t_hs && finale::cat_gone(d, d.ending.b(f.t))) {
+            // the cat in the front row: its head goes after every hammer
+            let at = (red.0 - 52.0, red.1 - 2.0);
+            let ham = d.hammers.iter().rfind(|h| t > h.t0 && t < h.t1 + 0.2);
+            let to = ham.map_or(px(f.cam, f.fs[self.k].p, R), |h| {
+                let u = ((t - h.t0) / (h.t1 - h.t0).max(0.05)).min(1.0);
+                px(f.cam, [lerp(h.a[0], h.b[0], u), lerp(h.a[1], h.b[1], u)], 0.6)
+            });
+            let look = ((to.0 - at.0) / 40.0).round().clamp(-1.0, 1.0);
+            cat::front_row(arr, at, look, (t * 0.7).rem_euclid(2.3) < 0.1);
         }
     }
 
@@ -406,7 +513,14 @@ impl Hooks for Elise {
         glass: [f64; 3],
         roll: f64,
     ) -> ([f64; 3], f64) {
-        if kk == self.k || t < p.show.grid.t_fight || t >= p.t_hs {
+        if kk == self.k {
+            // its beaten ball rolls
+            let lies = t >= p.t_hs && p.win != self.k && !self.taken(p, t);
+            let home = ss(p.show.grid.t_glide, p.show.grid.t_rev, t);
+            let turn = if lies { finale::beaten(&self.d, p.p_ko[kk], t).turn * (1.0 - home) } else { 0.0 };
+            return (glass, roll + turn.to_radians());
+        }
+        if t < p.show.grid.t_fight || t >= p.t_hs {
             return (glass, roll);
         }
         (glass, roll + self.d.tumbles(t.min(p.t_ko)))
@@ -431,13 +545,20 @@ impl Hooks for Elise {
                 })
         };
         let foe = 1 - self.k;
-        match self.d.boom.filter(|b| s.t >= *b) {
+        let waltz = self.d.waltz(s.t).map(|c| sticks::boards(c, f.cam, s.t)).unwrap_or_default();
+        let held = |x: i32, y: i32| waltz.iter().any(|b| b.cv.get(x, y).is_some());
+        for b in &waltz {
+            // (where the picture gets dim)
+            lay_on(img, b, |x, y| y < 190 && !near(x, y, foe) && !mine(x, y));
+        }
+        match self.d.bang(s.t) {
             None => {
                 for b in self.red(&s) {
-                    lay_on(img, &b, |x, y| !near(x, y, foe) && !mine(x, y));
+                    lay_on(img, &b, |x, y| !near(x, y, foe) && !mine(x, y) && !held(x, y));
                 }
                 // its foot over the key
-                if let Some((_, rest)) = &own
+                if self.d.grand(s.t).is_none()
+                    && let Some((_, rest)) = &own
                     && let Some(legs) = rest.last()
                 {
                     let red = rows::red_at(f.cam);
@@ -452,13 +573,106 @@ impl Hooks for Elise {
             }
             Some(b) if s.t < b + 1.9 => {
                 let red = rows::red_at(f.cam);
+                let since = s.t - b;
+                if since < 1.0 / 30.0 {
+                    for y in 0..bf_picture::config::H {
+                        for x in 0..bf_picture::config::W {
+                            let i = y * bf_picture::config::W + x;
+                            img.set(i, boom::bleach(img.at(i), mine(x as i32, y as i32)));
+                        }
+                    }
+                }
                 let mut c = Board::over(&[(0.0, 0.0), (359.0, 420.0)], 0.0);
-                let who = self.d.right.as_ref().and_then(|r| r.boom).filter(|b| b.1).map(|_| s.now.foe);
-                boom::corner(&mut c, red, s.t - b, who);
-                lay_on(img, &c, |x, y| !mine(x, y));
+                let who = self.d.right.as_ref().and_then(|r| r.boom).filter(|b| b.1 && s.tail.is_none());
+                let who = who.map(|_| s.now.foe);
+                boom::corner(&mut c, red, since, who);
+                let out = since > boom::IN_FIRE;
+                lay_on(img, &c, |x, y| !mine(x, y) && !(out && near(x, y, foe)));
             }
             _ => {}
         }
+        if let Some(b) = s.tail.as_ref().and_then(finale::cat_board) {
+            // (whatever goes off beside it: there is not a hair out of place)
+            lay_on(img, &b, |_, _| true);
+        }
+    }
+
+    fn over_ring(
+        &self,
+        p: &PictureCtx,
+        f: &FrameCtx<'_>,
+        _fr: &mut Frame,
+        arr: &mut Img<f32>,
+        _depth: &mut Img<f32>,
+    ) {
+        let s = self.scene(p, f);
+        let Some(n) = &s.tail else { return };
+        if p.win != self.k && !self.taken(p, f.t) {
+            finale::teeth(arr, &self.d, px(f.cam, p.p_ko[self.k], R), f.t);
+        }
+        if self.d.ending.kind == Kind::Falls {
+            finale::red_again(n).lay(arr);
+        }
+    }
+
+    /// The red key comes down on the winner's head: on top of whatever that wears there.
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
+        if f.t < p.t_hs || self.d.ending.kind != Kind::Hits {
+            return;
+        }
+        let s = self.scene(p, f);
+        let Some(n) = &s.tail else { return };
+        finale::red_again(n).cv.each(|x, y, c| {
+            if x >= 0 && y >= 0 && (x as usize) < img.w && (y as usize) < img.h {
+                img.px_mut(x as usize, y as usize).copy_from_slice(&c);
+            }
+        });
+    }
+
+    /// Black with soot: whoever sat on the red key, for a while; itself, for good.
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if kk == self.k {
+            return;
+        }
+        let e = &self.d.ending;
+        // whoever has beaten it is as black as itself in the end
+        let late = match e.kind {
+            Kind::Dares => e.a + 0.1,
+            Kind::Hits => e.at(POP) + 0.06,
+            _ => f64::INFINITY,
+        };
+        let since = match self.d.right.as_ref().and_then(|r| r.boom) {
+            _ if t >= late => t - late,
+            Some((b, true)) if t < p.t_hs => t.min(p.t_ko) - b,
+            _ => return,
+        };
+        if (0.0..3.4).contains(&since) {
+            boom::charred(arr, s, rp, 1.0 - ss(1.8, 3.4, since), t);
+        }
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        if kk == self.k && t >= p.t_hs && p.win != self.k {
+            return true;
+        }
+        let since = self.d.boom.map_or(-1.0, |b| p.fx_clock(t) - b);
+        kk != self.k && (0.0..boom::IN_FIRE).contains(&since)
     }
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
@@ -470,6 +684,16 @@ impl Hooks for Elise {
         let foe = &f.fs[1 - self.k];
         let over = foe.vis && Self::depth(f.cam, foe) < Self::depth(f.cam, me);
         let mut out = Vec::new();
+        if let Some(b) = self.d.bang(s.t).filter(|b| s.t - b < boom::IN_FIRE) {
+            // the fire is over whoever is in it
+            let mut c = Board::over(&[(0.0, 0.0), (359.0, 420.0)], 0.0);
+            boom::corner(&mut c, rows::red_at(f.cam), s.t - b, None);
+            c.cv.each(|x, y, _| {
+                if (0..360).contains(&x) && (0..640).contains(&y) {
+                    out.push(y as usize * bf_picture::config::W + x as usize);
+                }
+            });
+        }
         self.own(&s).0.cv.each(|x, y, _| {
             let (dx, dy) = (f64::from(x) - s.now.foe.0, f64::from(y) - s.now.foe.1);
             if (0..360).contains(&x) && (0..640).contains(&y) && !(over && dx * dx + dy * dy < 30.0 * 30.0) {
@@ -528,7 +752,43 @@ impl Hooks for Elise {
         }
     }
 
-    fn title_pattern(&self, _base: &mut RgbF) {}
+    /// It does not break: it rolls away. Its teeth fly.
+    fn shatters(&self) -> bool {
+        false
+    }
+
+    /// Its teeth along the crack, and the bomb.
+    fn title_own_panel(&self) -> bool {
+        true
+    }
+
+    fn title_panel_stays(&self) -> bool {
+        true
+    }
+
+    fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
+        panel::draw(base, card, 0);
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        panel::PICTURES
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, _n: usize) {
+        panel::draw(base, card, i);
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        Some(panel::worn(side, r, 0))
+    }
+
+    fn title_worn_frames(&self) -> usize {
+        panel::FACES
+    }
+
+    fn title_worn_frame(&self, side: usize, r: f64, i: usize) -> Option<[Img<u8>; 2]> {
+        Some(panel::worn(side, r, i))
+    }
 }
 
 /// Lays a drawing on the graded picture where `ok` says so.

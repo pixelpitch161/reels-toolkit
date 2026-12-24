@@ -34,9 +34,9 @@ const END: f64 = 16.0;
 /// How long the way up there takes, and the least they sit there before the A (beats).
 const WAY: f64 = 1.25;
 /// The red key's height, and how high they fly on the way there and back.
-pub const SEAT: f64 = 0.85;
-const HIGH_UP: f64 = 2.6;
-const HIGH_BACK: f64 = 2.3;
+pub const SEAT: f64 = 2.1;
+const HIGH_UP: f64 = 1.9;
+const HIGH_BACK: f64 = 1.7;
 /// The next line of the piece: beats from its start, the pitch, whether that plank is meant for the enemy.
 pub const LINE: [(f64, i64, bool); 9] = [
     (9.5, 60, false),
@@ -319,7 +319,7 @@ fn goes_on(f: &mut Fight, k: usize, r: &mut Right, x: f64, able: bool, dt: f64) 
             tells::publish(f, k, Shape::Circle { c, r: 0.8 }, t1);
             c
         } else {
-            clear(f)
+            clear(f, k)
         };
         f.ev(
             "pnr_plank",
@@ -350,13 +350,19 @@ fn goes_on(f: &mut Fight, k: usize, r: &mut Right, x: f64, able: bool, dt: f64) 
     }
 }
 
-/// A place on the floor away from both of them.
-fn clear(f: &mut Fight) -> V2 {
+/// A place on the floor away from both of them, and from the way one of them flies back into the ring.
+fn clear(f: &mut Fight, k: usize) -> V2 {
     let lim = f.rules.a - 0.5;
+    let leg = f.brain.piano[k].foe.as_ref().map(|pin| (pin.leg.a, pin.leg.b));
     let mut best = ([0.0; 2], -1.0);
     for _ in 0..8 {
         let p = [f.rng.uniform(-lim, lim), f.rng.uniform(-lim, lim)];
-        let d = f.balls.iter().map(|b| dist(p, b.p)).fold(f64::INFINITY, f64::min);
+        let mut d = f.balls.iter().map(|b| dist(p, b.p)).fold(f64::INFINITY, f64::min);
+        if let Some((a, b)) = leg {
+            let u = geom::sub(b, a);
+            let on = clamp(geom::dot(geom::sub(p, a), u) / geom::dot(u, u).max(1e-6), 0.0, 1.0);
+            d = d.min(dist(p, geom::add(a, geom::scale(u, on))));
+        }
         if d > best.1 {
             best = (p, d);
         }

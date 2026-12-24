@@ -230,7 +230,7 @@ impl Grand {
             } else {
                 self.look = [1, 0];
             }
-            if t > push - 0.5 {
+            if t > push - 0.2 {
                 self.eyes = if t < push + 0.1 { Flame::Slit } else { Flame::Tall };
                 self.down[UNDER] = ss(push - 0.5, push, t) * (1.0 - ss(push + 0.25, push + 0.4, t));
             }
@@ -332,7 +332,7 @@ impl Grand {
     }
 
     /// Behind whoever goes in: the legs, the open lid, the gold and the strings.
-    pub(super) fn back(&self, arr: &mut Img<f32>, c: P2) {
+    pub(super) fn back(&self, c: P2) -> Board {
         let mut b = self.board(c);
         self.legs(&mut b);
         if self.shut < 0.8 {
@@ -358,11 +358,11 @@ impl Grand {
             }
             b.stamp(&q);
         }
-        b.lay(arr);
+        b
     }
 
     /// Before them, and behind its own ball: the shut lid with its bumps, the case, the music desk. `foe`: the enemy's colour.
-    pub(super) fn middle(&self, arr: &mut Img<f32>, c: P2, foe: Rgb) {
+    pub(super) fn middle(&self, c: P2, foe: Rgb) -> Board {
         let mut b = self.board(c);
         if self.shut >= 0.8 {
             self.lid(&mut b, foe);
@@ -380,7 +380,7 @@ impl Grand {
         q.poly(&[(-30.0, 20.0), (-27.0, -10.0), (27.0, -10.0), (30.0, 20.0)], LAC[1]);
         q.outline(INK);
         b.stamp(&q);
-        b.lay(arr);
+        b
     }
 
     /// Before its own ball: the keys, the rail of the desk, the candles.
@@ -553,7 +553,7 @@ fn bump(b: &mut Board, q: Bump, foe: Rgb) {
 }
 
 /// The flames of the big one: four hard layers, the wick is the pupil.
-fn big_flame(b: &mut Board, at: P2, kind: Flame, look: i32, t: f64) {
+pub(super) fn big_flame(b: &mut Board, at: P2, kind: Flame, look: i32, t: f64) {
     const TALL: &[P2] = &[
         (0.0, -32.0),
         (5.0, -22.0),

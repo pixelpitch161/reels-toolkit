@@ -8,10 +8,9 @@ use bf_picture::img::Img;
 use super::super::keys;
 use super::board::*;
 use super::read::{Data, Plank};
-use super::rows::{THICK, at};
 
 // four palettes of cloud: outline, dark, middle, light
-const FIRE1: [Rgb; 4] = [[104, 26, 18], [255, 168, 40], [255, 222, 92], [255, 252, 222]];
+pub(super) const FIRE: [Rgb; 4] = [[104, 26, 18], [255, 168, 40], [255, 222, 92], [255, 252, 222]];
 const FIRE2: [Rgb; 4] = [[74, 18, 24], [206, 48, 30], [255, 126, 34], [255, 206, 78]];
 const SOOT: [Rgb; 4] = [[14, 12, 20], [40, 36, 50], [70, 64, 84], [108, 100, 122]];
 pub(super) const PUFF: [Rgb; 4] = [[58, 54, 72], [104, 98, 120], [146, 140, 162], [196, 192, 208]];
@@ -271,7 +270,53 @@ pub(super) fn soot_crowd(arr: &mut Img<f32>, cam: &Cam, red: P2, t: f64, to: P2)
 
 /// Whether the crowd is black: from behind the big cloud on.
 pub(super) fn black(d: &Data, t: f64) -> bool {
-    d.boom.is_some_and(|b| t >= b + STEPS[2] / 30.0)
+    d.bang(t).is_some_and(|b| t >= b + STEPS[2] / 30.0)
+}
+
+/// How long whoever sat there is behind the fire (seconds).
+pub(super) const IN_FIRE: f64 = 0.2;
+
+/// The picture of the bang itself: three hard tones, whoever is not in `lit` black. `red`: its middle.
+pub(super) fn bleach(col: [f64; 3], black: bool) -> [f64; 3] {
+    let grey = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2];
+    if black || grey < 26.0 {
+        [54.0, 10.0, 22.0]
+    } else if grey < 105.0 {
+        [255.0, 168.0, 40.0]
+    } else {
+        [255.0, 250.0, 226.0]
+    }
+}
+
+/// Somebody black with soot: their ball at `c`, and two white eyes that blink; `k`: how black they still are.
+pub(super) fn charred(arr: &mut Img<f32>, c: P2, r: f64, k: f64, t: f64) {
+    let (x0, x1) = ((c.0 - r).floor().max(0.0) as usize, ((c.0 + r).ceil().max(0.0) as usize).min(arr.w - 1));
+    let (y0, y1) = ((c.1 - r).floor().max(0.0) as usize, ((c.1 + r).ceil().max(0.0) as usize).min(arr.h - 1));
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            // blots, not a veil
+            let blot = 0.16 * dmath::sin(0.55 * dx + 1.0) * dmath::sin(0.6 * dy) + 0.5 * dy / r;
+            if dx * dx + dy * dy > r * r || blot > 1.3 * k - 0.45 {
+                continue;
+            }
+            for (v, s) in arr.px_mut(x, y).iter_mut().zip([30.0, 26.0, 34.0]) {
+                *v += (s - *v) * 0.82;
+            }
+        }
+    }
+    if k > 0.45 {
+        let mut b = Board::new(c, 20, 14);
+        for side in [-6.0, 6.0] {
+            if (t * 2.6).rem_euclid(1.0) < 0.16 {
+                b.line((side - 3.0, -4.0), (side + 3.0, -4.0), 1.4, WHITE);
+            } else {
+                b.ellipse((side, -4.0), 4.2, 5.0, WHITE);
+                b.disc((side, -3.0), 1.6, INK);
+            }
+        }
+        b.lay(arr);
+    }
 }
 
 /// What is thrown out: its speed (pixels a beat), what it is, how it turns.
@@ -294,9 +339,9 @@ pub(super) fn corner(b: &mut Board, red: P2, since: f64, foe: Option<P2>) {
     let n = since * 30.0;
     if n < STEPS[1] {
         // one hard star, and whoever is in it is black
-        b.poly(&star(red, 74.0, 36.0, 11, 0.1), INK);
-        b.poly(&star(red, 69.0, 33.0, 11, 0.1), WHITE);
-        b.poly(&star(red, 40.0, 22.0, 9, 0.3), [255, 222, 92]);
+        b.poly(&star(red, 132.0, 52.0, 13, 0.1), INK);
+        b.poly(&star(red, 126.0, 48.0, 13, 0.1), WHITE);
+        b.poly(&star(red, 62.0, 34.0, 9, 0.3), [255, 222, 92]);
         if let Some(c) = foe {
             b.disc(c, 22.0, INK);
         }
@@ -304,26 +349,26 @@ pub(super) fn corner(b: &mut Board, red: P2, since: f64, foe: Option<P2>) {
     }
     let tb = since * 2.36;
     if n < STEPS[2] {
-        b.poly(&star(red, 82.0, 50.0, 13, 0.2), INK);
-        b.poly(&star(red, 78.0, 47.0, 13, 0.2), [255, 126, 34]);
-        billow(b, red, 56.0, 9, FIRE1, 0.3);
+        b.poly(&star(red, 122.0, 70.0, 13, 0.2), INK);
+        b.poly(&star(red, 117.0, 66.0, 13, 0.2), [255, 126, 34]);
+        billow(b, red, 76.0, 9, FIRE, 0.3);
     } else if n < STEPS[3] {
         let u = (n - STEPS[2]) / (STEPS[3] - STEPS[2]);
-        billow(b, (x, y - 2.0), 70.0 + 10.0 * u, 11, FIRE2, 0.9 + 0.15 * u);
-        billow(b, (x - 3.0, y - 4.0), 44.0 - 6.0 * u, 7, FIRE1, 2.0);
+        billow(b, (x, y - 2.0), 92.0 + 12.0 * u, 12, FIRE2, 0.9 + 0.15 * u);
+        billow(b, (x - 3.0, y - 4.0), 60.0 - 10.0 * u, 8, FIRE, 2.0);
     } else if n < STEPS[4] {
         let u = (n - STEPS[3]) / (STEPS[4] - STEPS[3]);
-        billow(b, (x, y - 4.0 - 10.0 * u), 76.0 - 4.0 * u, 11, SOOT, 1.2 + 0.4 * u);
+        billow(b, (x, y - 4.0 - 10.0 * u), 100.0 - 4.0 * u, 12, SOOT, 1.2 + 0.4 * u);
         if u < 0.75 {
-            billow(b, (x - 4.0, y - 8.0), 36.0 * (1.0 - 0.7 * u), 7, FIRE2, 0.5);
+            billow(b, (x - 4.0, y - 8.0), 52.0 * (1.0 - 0.7 * u), 8, FIRE2, 0.5);
         }
     } else if n < STEPS[5] {
         // round holes eat it up
         let u = (n - STEPS[4]) / (STEPS[5] - STEPS[4]);
         let c = (x, y - 18.0 - 22.0 * u);
-        let r = 72.0 + 8.0 * u;
+        let r = 95.0 + 8.0 * u;
         let mut q = b.sub();
-        billow(&mut q, c, r, 11, SOOT, 1.7 + 0.3 * u);
+        billow(&mut q, c, r, 12, SOOT, 1.7 + 0.3 * u);
         let holes: Vec<(P2, f64)> = (0..7)
             .map(|i| {
                 let a = dmath::TAU * f64::from(i) / 6.0 + 0.4;
@@ -372,6 +417,9 @@ const BACK: [i64; 9] = [
 const LIES: f64 = 0.25;
 const HOPS: f64 = 0.38;
 
+/// How high they have been.
+const HIGH: f64 = 17.0;
+
 /// The row whose keys the A has thrown up.
 pub(super) fn blown_row(d: &Data) -> Option<usize> {
     let r = d.right.as_ref()?;
@@ -386,14 +434,14 @@ pub(super) fn blown(d: &Data, key: i64, t: f64) -> (bool, f64) {
         return (false, 0.0);
     };
     // from the corner on, one after the other
-    let up = t - tb - 0.06 - 0.045 * keys::along(key);
+    let up = t - tb - 0.03 - 0.02 * keys::along(key);
     let i = BACK.iter().position(|k| *k == key).unwrap_or(0);
     // (a fight that ends before they are all down gives the rest back at once)
     let back = r.planks.get(i).map_or(r.end, |p| p.t1 + LIES + HOPS);
     if up < 0.0 || t >= back {
         (false, 0.0)
-    } else if up < 0.32 {
-        (false, 26.0 * up * up + 5.0 * up)
+    } else if up < 0.3 {
+        (false, 60.0 * up * up + 6.0 * up)
     } else {
         (true, 0.0)
     }
@@ -414,7 +462,7 @@ pub(super) fn plank_at(d: &Data, i: usize, t: f64) -> (W2, f64) {
     };
     if t < p.t1 {
         let u = (t - p.t0) / (p.t1 - p.t0).max(1e-6);
-        return (p.at, 0.15 + 10.5 * (1.0 - u * u));
+        return (p.at, 0.15 + HIGH * (1.0 - u * u));
     }
     let u = ((t - p.t1 - LIES) / HOPS).clamp(0.0, 1.0);
     let home = keys::place(super::rows::A, blown_row(d).unwrap_or(0), keys::along(BACK[i.min(8)]), 0.5);
@@ -430,7 +478,7 @@ pub(super) fn plank(arr: &mut Img<f32>, cam: &Cam, d: &Data, i: usize, t: f64) {
     };
     let (q, up) = plank_at(d, i, t);
     let black = keys::black(BACK[i.min(8)]);
-    let near = 1.0 - (up / 11.0).min(1.0);
+    let near = 1.0 - (up / HIGH).min(1.0);
     aim(arr, cam, &p, t);
     shadow(arr, cam, q, 8.0 + 14.0 * near, 3.5 + 6.0 * near, 0.18 + 0.24 * near);
     let c = px(cam, q, up + 0.1);
@@ -486,10 +534,4 @@ fn aim(arr: &mut Img<f32>, cam: &Cam, p: &Plank, t: f64) {
     }
     b.outline(INK);
     b.lay_thin(arr, 0.5 + 0.5 * u);
-}
-
-/// Where a foot goes on the dark place a key has left.
-#[allow(dead_code)]
-pub(super) fn gap(cam: &Cam, row: usize, key: i64) -> P2 {
-    at(cam, row, keys::along(key), 0.5, THICK * 0.2)
 }

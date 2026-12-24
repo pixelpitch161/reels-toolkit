@@ -2,7 +2,7 @@
 //! is drawn on it as it is drawn (never the finished pixels, that frays), and a few more shapes. And its colours.
 
 use bf_core::dmath;
-use bf_picture::camera::{Cam, V3};
+use bf_picture::camera::Cam;
 use bf_picture::img::Img;
 use bf_picture::scene;
 
@@ -78,14 +78,6 @@ pub(super) fn deep(cam: &Cam, q: W2, h: f64) -> f64 {
     cam.depth(&[scene::to_world(q[0], q[1], h)])[0]
 }
 
-/// Pixels a ring unit there.
-pub(super) fn ppu(cam: &Cam, q: W2, h: f64) -> f64 {
-    let w = scene::to_world(q[0], q[1], h);
-    let side: V3 = [w[0] + 1.0, w[1], w[2]];
-    let s = cam.wp(&[w, side]);
-    (s[1].0 - s[0].0).abs()
-}
-
 /// A canvas and how what is drawn on it is turned and scaled: the point (0, 0) of a drawing lies at `o` on the picture.
 #[derive(Clone, Debug)]
 pub(super) struct Board {
@@ -124,6 +116,11 @@ impl Board {
             deg: 0.0,
             k: 1.0,
         }
+    }
+
+    /// An empty one for a drawing in the picture's own pixels, anywhere on it.
+    pub(super) fn all_over() -> Board {
+        Board::over(&[(0.0, 0.0), (359.0, 639.0)], 0.0)
     }
 
     pub(super) fn tilt(mut self, deg: f64) -> Board {
@@ -246,6 +243,24 @@ impl Board {
             }
         });
         self.cv = cv;
+    }
+
+    /// One pixel of light along its upper left edge.
+    pub(super) fn rim(&mut self, col: Rgb) {
+        let was = self.cv.clone();
+        was.each(|x, y, _| {
+            if was.get(x - 1, y - 1).is_none() {
+                self.cv.put(x, y, col);
+            }
+        });
+    }
+
+    /// It the other way round, turned about its own middle.
+    pub(super) fn mirrored(&self) -> Board {
+        let mut out = self.sub();
+        let mid = (2.0 * self.o.0) as i32 - 1;
+        self.cv.each(|x, y, c| out.cv.put(mid - x, y, c));
+        out
     }
 
     pub(super) fn outline(&mut self, col: Rgb) {

@@ -64,10 +64,7 @@ pub(super) fn depth(s: &Sticks, cam: &Cam, t: f64) -> f64 {
 
 /// One stick: a whole key, 15 pixels wide at its tip and 30 at the end that leaves the picture; its wood shows on the
 /// narrow side.
-fn stick(arr: &mut Img<f32>, tip: P2, x_top: f64, white: bool) {
-    if tip.1 < -8.0 {
-        return;
-    }
+fn stick(tip: P2, x_top: f64, white: bool) -> Board {
     let up = tip.1 + 46.0;
     let top = (tip.0 + (x_top - tip.0).clamp(-0.62 * up, 0.62 * up), -46.0);
     let (dx, dy) = (top.0 - tip.0, top.1 - tip.1);
@@ -83,8 +80,26 @@ fn stick(arr: &mut Img<f32>, tip: P2, x_top: f64, white: bool) {
     let mut b = Board::over(&[tip, top], 18.0);
     b.bevel(&[p(0.0, -w0), p(l, -w1), p(l, w1), p(0.0, w0)], cols, 3.4);
     b.poly(&[p(0.0, -w0), p(4.0, -w0), p(4.0, w0), p(0.0, w0)], cols[2]);
+    if !white {
+        // (a black one has to show against the dark hall)
+        for w in [-1.0, 1.0] {
+            b.line(p(2.0, w * w0), p(l, w * w1), 1.6, RIM);
+        }
+    }
     b.outline2(INK);
-    b.lay(arr);
+    b
+}
+
+/// Both of them.
+pub(super) fn boards(s: &Sticks, cam: &Cam, t: f64) -> Vec<Board> {
+    let Some([left, right]) = tips(s, cam, t) else {
+        return Vec::new();
+    };
+    [(right, 348.0, false), (left, 252.0, true)]
+        .into_iter()
+        .filter(|a| a.0.1 > -8.0)
+        .map(|(tip, top, white)| stick(tip, top, white))
+        .collect()
 }
 
 /// The shadows of their tips on the floor.
@@ -101,10 +116,14 @@ pub(super) fn shadows(arr: &mut Img<f32>, s: &Sticks, cam: &Cam, t: f64) {
 pub(super) fn draw(arr: &mut Img<f32>, s: &Sticks, cam: &Cam, t: f64, front: bool) {
     let Some([left, right]) = tips(s, cam, t) else { return };
     if !front {
-        stick(arr, right, 348.0, false);
+        if right.1 > -8.0 {
+            stick(right, 348.0, false).lay(arr);
+        }
         return;
     }
-    stick(arr, left, 252.0, true);
+    if left.1 > -8.0 {
+        stick(left, 252.0, true).lay(arr);
+    }
     // what they do to the floor, and to the air between them
     for &(t0, q) in &s.dunks {
         let u = (t - t0) / 0.26;

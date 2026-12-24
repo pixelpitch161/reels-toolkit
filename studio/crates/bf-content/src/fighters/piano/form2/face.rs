@@ -194,6 +194,40 @@ impl Face {
     }
 }
 
+/// Before the bell, `x` beats from it: its lid claps, one flame lights, the other, the teeth go onto the rope, and it plays
+/// the three notes before the first one.
+pub(super) fn count_in(n: &Now<'_>) -> Look {
+    let x = n.x();
+    let mut s = Look {
+        eyes: n.eyes(Flame::Tall, n.foe),
+        ..Look::default()
+    };
+    s.shut = 2.0 * (1.0 - ss(-4.0, -3.8, x));
+    s.lid_lift = 9.0 * hill(-3.9, -3.5, x);
+    if x < -3.85 {
+        s.eyes[0] = eye(Flame::Gone, 0.0, 0);
+    }
+    if x < -3.0 {
+        s.eyes[1] = eye(Flame::Gone, 0.0, 0);
+    }
+    if x > -3.6 {
+        s.mouth = Mouth::Lip;
+        // the near foot plays: D# E D#; then up it goes for the first one
+        let f = inner(n.d.first);
+        let at = |key: i64, up: f64| n.foot(sole(n.cam, n.d.first, key), if f == 0 { 12.0 } else { -12.0 }, up);
+        let tune = [(-3.0, keys::DS), (-2.0, keys::E), (-1.0, keys::DS), (0.0, keys::E)];
+        let i = tune.partition_point(|q| q.0 <= x);
+        let b = tune[i.min(3)];
+        let a = tune[i.max(1) - 1];
+        let u = ss(b.0 - 0.4, b.0, x);
+        let (p, q) = (at(a.1, 0.0), at(b.1, 0.0));
+        let up = 13.0 * hill(b.0 - 0.6, b.0, x);
+        s.feet[f] = ((lerp(p.0.0, q.0.0, u), lerp(p.0.1, q.0.1, u) - up), p.1);
+        s.tilt = 4.0 * out(n.d.first) * wave(0.5 * x);
+    }
+    s
+}
+
 /// How a scene looks.
 fn scene(n: &Now<'_>, cue: Cue) -> Look {
     let of = |i: usize| &n.d.rounds[i];

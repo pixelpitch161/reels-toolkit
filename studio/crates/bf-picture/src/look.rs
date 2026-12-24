@@ -342,6 +342,23 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: how many pictures there are of what its ball wears ([`Look::title_worn`]): they play once, 15 a second, and
+    /// the last one stays. PIANO: the grand piano's candles and mouth are a face.
+    fn title_worn_frames(&self) -> usize {
+        1
+    }
+
+    /// Opt-in: picture `i` of them; the only one is [`Look::title_worn`].
+    fn title_worn_frame(&self, side: usize, r: f64, i: usize) -> Option<[Img<u8>; 2]> {
+        self.title_worn(side, r)
+    }
+
+    /// Opt-in: its panel does not drift along the divider: a moving panel moves what shall move itself. PIANO: its keys
+    /// lie on the divider, and a foot comes down on one of them.
+    fn title_panel_stays(&self) -> bool {
+        false
+    }
+
     /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
     /// keeps the still panel ([`Look::title_pattern_with`]). SOPRILLO SAX: its rings as live wires.
     fn title_pattern_frames(&self) -> usize {

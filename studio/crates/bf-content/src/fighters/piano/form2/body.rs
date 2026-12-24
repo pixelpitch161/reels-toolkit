@@ -235,7 +235,7 @@ const LID_HIDE: [P2; 12] = [
 /// An edge in soot.
 const SOOTED: Rgb = [90, 84, 96];
 
-fn lid(b: &mut Board, s: &Look) {
+pub(super) fn lid(b: &mut Board, s: &Look) {
     let shut = s.shut.clamp(0.0, 2.0);
     let shape = if shut <= 1.0 {
         morph(&LID_OPEN, &LID_CAP, shut)
@@ -352,7 +352,7 @@ fn grin(b: &mut Board, s: &Look) {
 }
 
 /// The red felt that stays in its face while its teeth lie on the ropes.
-fn lip(b: &mut Board, s: &Look) {
+pub(super) fn lip(b: &mut Board, s: &Look) {
     let mut c = b.sub();
     let p: Vec<P2> = (0..=16)
         .map(|i| {
@@ -371,7 +371,7 @@ fn lip(b: &mut Board, s: &Look) {
 
 // ------------------------------------------------------------------ the case, the prop, the candle arms, the pedals
 
-fn case(b: &mut Board, sooty: bool) {
+pub(super) fn case(b: &mut Board, sooty: bool) {
     let mut c = b.sub();
     c.poly(
         &[
@@ -392,7 +392,7 @@ fn case(b: &mut Board, sooty: bool) {
 }
 
 /// The stick its lid stands on.
-fn prop(b: &mut Board) {
+pub(super) fn prop(b: &mut Board) {
     let mut c = b.part((26.0, -15.0), 14.0, 26.0);
     c.line((29.0, 2.0), (23.0, -29.0), 2.0, [92, 104, 156]);
     c.disc((23.0, -30.0), 1.6, BRASS[1]);
@@ -401,7 +401,7 @@ fn prop(b: &mut Board) {
 }
 
 /// The candle arm on side `s` (-1, 1), moved by `d`. The top of its candle.
-fn arm(b: &mut Board, s: f64, wax: f64, d: P2) -> P2 {
+pub(super) fn arm(b: &mut Board, s: f64, wax: f64, d: P2) -> P2 {
     let p = (s * 33.0 + d.0, -9.0 + d.1);
     let mut c = b.part(p, 26.0, 30.0);
     c.path(

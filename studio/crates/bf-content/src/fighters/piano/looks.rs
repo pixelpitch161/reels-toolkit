@@ -148,6 +148,18 @@ impl Look for PianoLooks {
         self.now().title_worn(side, r)
     }
 
+    fn title_worn_frames(&self) -> usize {
+        self.now().title_worn_frames()
+    }
+
+    fn title_worn_frame(&self, side: usize, r: f64, i: usize) -> Option<[Img<u8>; 2]> {
+        self.now().title_worn_frame(side, r, i)
+    }
+
+    fn title_panel_stays(&self) -> bool {
+        self.now().title_panel_stays()
+    }
+
     fn title_pattern_frames(&self) -> usize {
         self.now().title_pattern_frames()
     }

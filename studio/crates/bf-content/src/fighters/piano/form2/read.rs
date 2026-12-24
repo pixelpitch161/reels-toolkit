@@ -2,19 +2,14 @@
 //! ([`Poses`]), its tunes, its notes, its hammers, what has hit it.
 
 use bf_core::event::Event;
+use bf_core::show::HITSTOP;
 use bf_picture::ring::PictureCtx;
 
-use super::super::ending::Ending;
+use super::super::ending::{Ending, Kind};
 use super::super::keys;
 use super::board::{W2, lerp, ss};
 use super::rows::Keys;
-use super::{boom, sticks};
-
-/// What it does (`bf_sim::brain::piano::Does`).
-pub(super) mod does {
-    pub(crate) const LEAPS: i64 = 3;
-    pub(crate) const GRAND: i64 = 6;
-}
+use super::{boom, finale, sticks};
 
 /// What the enemy does (`bf_sim::brain::piano::Is`).
 pub(super) mod is {
@@ -33,7 +28,6 @@ pub(super) const RIGHT: i64 = 7;
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Pose {
     pub(super) t: f64,
-    pub(super) does: i64,
     pub(super) up: f64,
     pub(super) foe_up: f64,
     pub(super) foe_turn: f64,
@@ -233,12 +227,9 @@ pub(super) struct Hit {
 /// All of it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Data {
-    pub(super) k: usize,
     pub(super) beat: f64,
     pub(super) bell: f64,
     pub(super) ko: f64,
-    pub(super) hs: f64,
-    pub(super) won: bool,
     pub(super) poses: Poses,
     pub(super) open: [Option<f64>; 2],
     pub(super) rounds: Vec<Round>,
@@ -253,6 +244,10 @@ pub(super) struct Data {
     pub(super) sticks: Vec<Sticks>,
     pub(super) jobs: Vec<Job>,
     pub(super) right: Option<Right>,
+    /// The row it plays first.
+    pub(super) first: usize,
+    /// The A of the ending, when it goes off then (by the clock of the effects, which stands still at the K.O.).
+    pub(super) last: Option<f64>,
     /// The enemy's flights.
     pub(super) flights: Vec<(f64, f64)>,
     pub(super) ending: Ending,
@@ -274,12 +269,9 @@ impl Data {
     pub(super) fn of(p: &PictureCtx, k: usize) -> Data {
         let g = &p.show.grid;
         let mut d = Data {
-            k,
             beat: g.beat,
             bell: g.t_fight,
             ko: p.t_ko,
-            hs: p.t_hs,
-            won: p.win == k,
             ending: Ending::of(&p.show, &p.rec.events, k),
             ..Data::default()
         };
@@ -294,6 +286,18 @@ impl Data {
                 });
             }
         }
+        // the first row lies there before the bell: it plays the count-in on it
+        let first = usize::from(d.open[1].is_some_and(|t| d.open[0].is_none_or(|u| t < u)));
+        d.first = first;
+        if let Some(t) = &mut d.open[first]
+            && *t < d.bell + 0.5 * d.beat
+        {
+            *t = d.bell - 3.15 * d.beat;
+        }
+        // and in the end somebody goes down that one
+        let end = &mut d.open[finale::ROW];
+        *end = Some(end.unwrap_or(f64::MAX).min(d.ko + 0.5));
+        d.last = matches!(d.ending.kind, Kind::Cat | Kind::Dares).then_some(d.ending.a - HITSTOP);
         d.flights = d.poses.flights();
         if let Some((a, b)) = d.right.as_ref().and_then(|r| r.thrown.zip(r.sit)) {
             d.flights.push((a, b));
@@ -335,7 +339,6 @@ impl Data {
         match e.kind.as_str() {
             "pn_pose" => self.poses.0.push(Pose {
                 t: e.t,
-                does: e.i(3),
                 up: e.f(4),
                 foe_up: e.f(5),
                 foe_turn: e.f(6),
@@ -533,7 +536,12 @@ impl Data {
 
     /// Whether it is black with soot at `t`.
     pub(super) fn sooty(&self, t: f64) -> bool {
-        self.boom.is_some_and(|b| t >= b + 0.1)
+        self.bang(t).is_some_and(|b| t >= b + 0.1)
+    }
+
+    /// When the bundle went off, if it has by `t`: in the fight, or in the end.
+    pub(super) fn bang(&self, t: f64) -> Option<f64> {
+        [self.last, self.boom].into_iter().flatten().find(|b| t >= *b)
     }
 
     /// The keys of row `row` at `t`, as its tunes have them.
@@ -554,6 +562,17 @@ impl Data {
         for n in self.notes[from..].iter().take_while(|n| n.t < t + 0.1) {
             if n.row == row {
                 press(n.key, n.t, 0.16);
+            }
+        }
+        if row == self.first {
+            // the count-in: D# E D#
+            for (x, key) in [(-3.0, keys::DS), (-2.0, keys::E), (-1.0, keys::DS)] {
+                press(key, self.bell + x * self.beat, 0.2);
+            }
+        }
+        if row == finale::ROW && t > self.ko {
+            for (b, key) in self.ending.way() {
+                press(key, self.ending.at(b) - HITSTOP, 0.32);
             }
         }
         for s in &self.sticks {

@@ -148,6 +148,8 @@ pub(super) fn row(arr: &mut Img<f32>, cam: &Cam, row: usize, k: &Keys) {
         let corners = [
             at(cam, row, s - BW, d[0], 0.0),
             at(cam, row, s + BW, d[1], 0.0),
+            at(cam, row, s + BW, d[0], 0.0),
+            at(cam, row, s - BW, d[1], 0.0),
             at(cam, row, s - BW, d[1], h),
             at(cam, row, s + BW, d[0], h),
             at(cam, row, s - BW, d[0], h),
@@ -160,7 +162,8 @@ pub(super) fn row(arr: &mut Img<f32>, cam: &Cam, row: usize, k: &Keys) {
         } else {
             [EB[0], [52, 58, 92], [14, 14, 24]]
         };
-        block(&mut c, cam, row, [s - BW, s + BW], d, [THICK * 0.8, h], cols, 0.1);
+        let low = if k.lift[j] > 0.02 { h - BH } else { THICK * 0.8 };
+        block(&mut c, cam, row, [s - BW, s + BW], d, [low, h], cols, 0.1);
         c.line(
             at(cam, row, s - BW + 0.08, d[0] + 0.08, h),
             at(cam, row, s - BW + 0.08, d[1] - 0.08, h),
