@@ -187,7 +187,7 @@ pub(super) const WINDS: [Row; 50] = [
             // QUICK CHANGE
             Wind::from(&[A1, A2, A2N, A3, A3N, A4], A4N),
             // GLASS SHATTER
-            Wind::from(&[A1, A1N, A2, A3], A4N),
+            Wind::from(&[A1N, A2, A2N, A3], A4N),
         ],
     },
     Row {

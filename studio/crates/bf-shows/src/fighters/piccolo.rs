@@ -913,12 +913,7 @@ fn shape_notes(fx: &mut Fx, s: &Strike) {
         };
         fx.pose(b.ball, pose);
         if cube && s.b > OUT {
-            squared(
-                fx,
-                up(b.at, MID + 0.14 + pose.lift),
-                pose.roll.to_radians(),
-                1.0,
-            );
+            squared(fx, up(b.at, MID + 0.14 + pose.lift), pose.roll.to_radians(), 1.0);
         } else if s.b >= ROUND {
             // and off comes the edge
             let u = s.on(ROUND, 4.45);
@@ -1121,20 +1116,10 @@ fn nappy(fx: &mut Fx, at: P3, roll: f64, k: f64, folds: [f64; 3], pin: Option<P>
                 HEM,
             )
             .flat();
-            t.rod(
-                (side * 0.86, y(0.04)),
-                (side * 0.5, y(-0.08)),
-                0.045 * below,
-                CLOTH_LO,
-            )
-            .flat();
-            t.rod(
-                (side * 0.34, y(-0.86)),
-                (side * 0.16, y(-0.4)),
-                0.045 * below,
-                CLOTH_LO,
-            )
-            .flat();
+            t.rod((side * 0.86, y(0.04)), (side * 0.5, y(-0.08)), 0.045 * below, CLOTH_LO)
+                .flat();
+            t.rod((side * 0.34, y(-0.86)), (side * 0.16, y(-0.4)), 0.045 * below, CLOTH_LO)
+                .flat();
         }
     }
     fx.tool(t);
@@ -1590,14 +1575,7 @@ fn glass_shatter(fx: &mut Fx, s: &Strike) {
     let breath = eio(s.on(DROPS + 0.55, -0.35));
     let screams = s.on(-0.05, 0.05) * (1.0 - s.on(PEACE - 0.12, PEACE));
     let mut foes: Vec<(&Stand, Option<&Blow>)> = (s.foes.iter())
-        .map(|f| {
-            (
-                f,
-                s.blows
-                    .iter()
-                    .find(|b| b.ball == f.ball && b.above && b.kind == HitKind::Own),
-            )
-        })
+        .map(|f| (f, s.blows.iter().find(|b| b.ball == f.ball && b.kind == HitKind::Own)))
         .collect();
     foes.sort_by_key(|(f, b)| (b.map_or(9, |b| b.slot), f.ball));
     scream(fx, s, screams);
@@ -1802,7 +1780,7 @@ fn served(fx: &mut Fx, s: &Strike, i: usize, c: P, b: Option<&Blow>, breath: f64
 
 /// What stays of it: a puddle at every place, and splinters that nobody has swept up.
 fn swept(fx: &mut Fx, s: &Strike) {
-    for (i, b) in s.blows.iter().filter(|b| b.above && b.age >= 0.0).enumerate() {
+    for (i, b) in s.blows.iter().filter(|b| b.age >= 0.0).enumerate() {
         let u = eo(seg(b.age, 0.0, 0.5));
         fx.soak(
             b.at,
