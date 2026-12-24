@@ -3,9 +3,10 @@
 //! Every trick earns it a fish.
 //!
 //! - Ordinary, GLISSANDO (curve, makes cover): it slides over on its belly, the page freezing under it, and does a trick, by
-//!   turns: it tosses its ball up, whips round and slaps the enemy with its tail; or it comes spinning like a curling stone,
-//!   butts with its head and catches the ball on its tail; or the ball comes down on its own head, a fish pops out of its
-//!   mouth, and that is what slaps the enemy. The ice piles up to a ridge.
+//!   turns: it tosses its ball up, whips round and slaps the enemy with its tail; or it is a curling stone, two brooms sweep
+//!   before it with nobody at them, and it knocks the enemy out of the rings and stops in their middle; or the ball comes
+//!   down on its own head, a salmon pops out of its mouth, and that slaps the enemy, left, right, left. For cover there
+//!   stays a ridge of ice, another stone, or three salmon that went into the page head first.
 //! - LV2, HARP SEAL (fan, dealt out): on its back, nose and tail in the air, strings in between, it is a harp and a hammock.
 //!   The enemy gets in by itself and is rocked to sleep; then round and round it goes, wound up in the strings, and the
 //!   seal's tail slaps the others in passing. All at once it unwinds, and the enemy falls out.
@@ -46,6 +47,17 @@ const ICE: Col = hex(0xbfe6f5);
 const ICE_LO: Col = hex(0x4f9fc4);
 const HERRING: Col = hex(0x8fb4cf);
 const HERRING_LO: Col = hex(0x44698c);
+const SALMON: Col = hex(0xff9468);
+const SALMON_LO: Col = hex(0xc4482c);
+const SALMONS: (Col, Col, f64) = (SALMON, SALMON_LO, 1.3);
+/// The rings of a curling rink's house, and a stone of it.
+const RINK: [(f64, Col); 4] = [
+    (3.35, hex(0x2c6be0)),
+    (2.45, hex(0xf2fbff)),
+    (1.6, hex(0xe8283c)),
+    (0.7, hex(0xf2fbff)),
+];
+const GRANITE: Col = hex(0xc3ccd6);
 const WAX: Col = hex(0xc4223a);
 const WAX_LO: Col = hex(0x7c1026);
 const ORCA: Col = hex(0x1d2028);
@@ -262,6 +274,11 @@ fn seal(fx: &mut Fx, z: &Seal, h: f64, lit: f64) {
 
 /// A herring, its middle at `at` and `h` over the page, looking `way`, its tail bent aside by `bent`.
 fn herring(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64) {
+    fish(fx, at, h, way, k, bent, (HERRING, HERRING_LO, 1.0));
+}
+
+/// Any fish: `(its skin, its stripe, how fat it is)`.
+fn fish(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64, (skin, stripe, fat): (Col, Col, f64)) {
     if k < 0.05 {
         return;
     }
@@ -282,9 +299,12 @@ fn herring(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64) {
         (0.72, -0.2),
     ]
     .iter()
-    .map(|&(x, v)| (k * x, k * (v + y(x))))
+    .map(|&(x, v)| {
+        let wide = if x > -0.5 { fat } else { 1.0 };
+        (k * x, k * (wide * v + y(x)))
+    })
     .collect();
-    t.slab(&body, HERRING).metal();
+    t.slab(&body, skin).metal();
     t.taper(
         &[
             (0.55 * k, 0.13 * k),
@@ -293,7 +313,7 @@ fn herring(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64) {
         ],
         0.075 * k,
         0.03 * k,
-        HERRING_LO,
+        stripe,
     )
     .flat();
     t.dot((0.62 * k, 0.03 * k), 0.09 * k, WHITE).flat();
@@ -389,16 +409,19 @@ fn paid(fx: &mut Fx, head: P, way: f64, u: f64) {
 enum Trick {
     /// Its ball goes up, round it whips, its tail slaps you, and the ball comes down on its nose.
     Tail,
-    /// It wants to show off: spinning like a curling stone it comes over, butts you with its head, and catches the ball on
-    /// its tail.
+    /// It is a curling stone: its ball on its back it comes turning over the ice, two brooms sweep before it like mad, it
+    /// knocks you out of the rings and stops in the very middle of them.
     Head,
-    /// Its ball comes down too early, on its own head: out of its mouth pops a fish, and that is what slaps you.
+    /// Its ball comes down too early, on its own head: out of its mouth pops a salmon, and that slaps you, left, right, left.
     Bonk,
 }
 
 /// When its own ball comes down on its head, and when it has got over that, beats from the one.
 const BONK: f64 = -1.0;
 const AWAKE: f64 = 1.75;
+/// The beats on which the salmon slaps, and how big that is.
+const SLAPS: [f64; 3] = [0.0, 0.5, 1.0];
+const FAT: f64 = 2.75;
 
 fn glissando(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -415,15 +438,22 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         Trick::Head => 0.02,
         Trick::Bonk => 2.9,
     };
-    let tossed = match trick {
-        Trick::Tail => -1.15,
-        Trick::Head => -2.75,
-        Trick::Bonk => -2.1,
-    };
+    let tossed = if trick == Trick::Tail { -1.15 } else { -2.1 };
     let stops = polar(touch, way + PI, half + short);
     let far = (1.0 - (half + short) / shot.len.max(4.0)).max(0.2);
     let slide = eio(s.on(-3.0, if trick == Trick::Bonk { -1.3 } else { -0.62 }));
     let home = eio(s.on(2.1, 3.7));
+    // the house of the rink round the enemy: ring after ring, on the beats
+    let c = s.blows.first().map_or(polar(touch, way, 1.0), |b| b.at);
+    if trick == Trick::Head {
+        let melts = 1.0 - s.on(3.2, 4.0);
+        for (i, &(r, col)) in RINK.iter().enumerate() {
+            let r = r * pop(s.on(-3.6 + 0.5 * i as f64, -3.35 + 0.5 * i as f64));
+            if r > 0.1 {
+                fx.paper().disc(c, r + 0.1, INK, melts).disc(c, r, col, melts);
+            }
+        }
+    }
     // the ice: it freezes before its nose, and melts when it is home
     let reach = if s.b < 0.0 { slide } else { 1.0 };
     let strip: Vec<P> = (0..=22).map(|i| shot.at(far * reach * f64::from(i) / 22.0).0).collect();
@@ -431,8 +461,17 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         ice(fx, &strip, 1.0 - s.on(3.3, 4.2), s.seed);
     }
     for w in &s.walls {
-        let u = pop(seg(w.age, 0.0, 0.16)) * (1.0 - s.on(3.5, 4.2));
-        shards(fx, w.at, way, u, s.seed);
+        let gone = 1.0 - s.on(3.5, 4.2);
+        let u = pop(seg(w.age, 0.0, 0.16)) * gone;
+        match trick {
+            Trick::Tail => shards(fx, w.at, way, u, s.seed),
+            Trick::Head => {
+                // (another stone, that comes gliding after it)
+                let on = eo(seg(w.age, 0.0, 0.9));
+                stone(fx, along(polar(w.at, way + PI, 3.6), w.at, on), way + 2.4 * on, gone * seg(w.age, 0.0, 0.1));
+            }
+            Trick::Bonk => tails(fx, w.at, way, u, s),
+        }
     }
     // it comes to rest where its ball, behind it, lies over nobody else's
     let kicked = polar(stops, way + PI, 0.5);
@@ -454,8 +493,8 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     let (turns, whirl) = match trick {
         Trick::Tail => (PI, ei(s.on(-1.0, 0.0))),
         Trick::Head => {
-            let u = s.on(-2.75, -0.02);
-            (2.0 * TAU, lerp(u, eo(u), 0.35))
+            let u = s.on(-3.0, -0.02);
+            (TAU, lerp(u, eo(u), 0.25))
         }
         Trick::Bonk => (0.0, 0.0),
     };
@@ -471,13 +510,16 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         // home again along the ice, its ball before it (or behind it, on its tail)
         let u = far * (1.0 - home);
         let (p, w) = shot.at(u);
-        let back = polar(stops, way + PI, 0.5 * eo(s.on(0.0, 0.6)));
-        let there = match trick {
-            Trick::Head => polar(s.me, s.way, half + 1.0),
-            _ => polar(s.me, s.way + PI, half + 0.95),
+        let domed = s.blows.first().is_some_and(|b| b.shielded);
+        let back = if trick == Trick::Head && !domed {
+            // (right into the middle, and not a finger further)
+            along(stops, c, eo(s.on(0.0, 1.0)))
+        } else {
+            polar(stops, way + PI, 0.5 * eo(s.on(0.0, 0.6)))
         };
+        let there = polar(s.me, s.way + PI, half + 0.95);
         let p = along(back, along(p, there, ei(home)), eo(s.on(2.1, 2.5)));
-        let aside = aside * eio(s.on(0.15, 0.9)) * (1.0 - s.on(2.1, 2.5));
+        let aside = if trick == Trick::Head { 0.0 } else { aside } * eio(s.on(0.15, 0.9)) * (1.0 - s.on(2.1, 2.5));
         let more = match trick {
             Trick::Tail => PI * ends,
             Trick::Head => 0.0,
@@ -505,7 +547,12 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         tail: 0.9 * bump(s.on(-0.7, 0.5)) * f64::from(u8::from(trick == Trick::Tail))
             + 0.22 * sin(TAU * 1.5 * slide) * (1.0 - s.on(-1.2, -1.0))
             + 0.5 * ring(s.since(BONK), 3.0, 0.7) * knocked,
-        flap: 0.3 + 0.7 * bump(s.on(-1.2, 0.3)).max(knocked) + 0.5 * bump(s.on(1.0, 1.5)),
+        flap: if trick == Trick::Head {
+            // it holds quite still, as a stone does; then it claps
+            0.25 + 0.9 * bump((2.0 * s.b).rem_euclid(1.0)) * s.on(0.95, 1.0) * (1.0 - s.on(2.0, 2.05))
+        } else {
+            0.3 + 0.7 * bump(s.on(-1.2, 0.3)).max(knocked) + 0.5 * bump(s.on(1.0, 1.5))
+        },
         size: out,
         fat: 1.0 + 0.2 * knocked,
         open: if trick == Trick::Bonk {
@@ -521,21 +568,24 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         ..SEAL
     };
     // its ball: on its nose, and in the air from the toss to the catch
-    let toss = s.on(tossed, 1.0);
+    let toss = if trick == Trick::Head { 0.0 } else { s.on(tossed, 1.0) };
     let on_nose = polar(z.nose, z.way, 0.95);
-    let on_tail = polar(mid, looks + PI, half * out + 1.0);
     let tossed_at = match trick {
         Trick::Tail => polar(shot.at(far).0, way + PI, 0.9),
-        Trick::Head | Trick::Bonk => polar(s.me, s.way, 0.4),
+        _ => polar(s.me, s.way, 0.4),
     };
     let caught_at = catches(aside);
     let crown = polar(z.nose, z.way + PI, 0.75);
-    let (ball, lift) = if toss <= 0.0 {
+    let (ball, lift) = if trick == Trick::Head {
+        // up on its back, as a stone's handle; and off it again at home
+        let (on, down) = (s.on(-3.55, -3.0), s.on(3.1, 3.6));
+        let k = eio(on) * (1.0 - eio(down));
+        (along(on_nose, polar(mid, looks, 0.1), k), 1.6 * (bump(on) + bump(down)))
+    } else if toss <= 0.0 {
         (on_nose, 0.0)
     } else if toss >= 1.0 {
         match trick {
-            Trick::Head => (on_tail, 0.0),
-            Trick::Tail => (on_nose, 0.0),
+            Trick::Tail | Trick::Head => (on_nose, 0.0),
             Trick::Bonk => (along(caught_at, on_nose, eio(s.on(2.3, 2.6))), 0.0),
         }
     } else if trick == Trick::Bonk {
@@ -557,7 +607,11 @@ fn glissando(fx: &mut Fx, s: &Strike) {
             Pose {
                 off: (ball.0 - s.me.0, ball.1 - s.me.1),
                 lift,
-                roll: 360.0 * eio(toss) * if trick == Trick::Tail { 1.0 } else { 2.0 },
+                roll: match trick {
+                    Trick::Tail => 360.0 * eio(toss),
+                    Trick::Head => 360.0 * whirl,
+                    Trick::Bonk => 720.0 * eio(toss),
+                },
                 squash: -0.25 * bump(s.on(BONK - 0.02, BONK + 0.12)) * f64::from(u8::from(trick == Trick::Bonk)),
                 way: looks,
                 ..Pose::REST
@@ -567,20 +621,8 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     if slide > 0.05 && slide < 0.98 && trick != Trick::Head {
         fx.streaks(up(polar(mid, looks + PI, half), LOW), looks, 2.6, 1.3, WHITE, 0.9);
     }
-    if trick == Trick::Head && s.b > -2.7 && s.b < -0.05 {
-        // it spins as a curling stone does
-        for side in [0.0, PI] {
-            let a = looks + side - 0.25;
-            fx.arc3(
-                up(mid, LOW + 0.3),
-                half + 0.45,
-                a - 1.3,
-                a,
-                0.2,
-                WHITE,
-                0.85 * bump(s.on(-2.75, 0.0)).sqrt(),
-            );
-        }
+    if trick == Trick::Head {
+        curling(fx, s, c, way, mid, half);
     }
     seal(fx, &z, LOW + 0.4, slide * (1.0 - s.on(1.0, 2.0)));
     if trick == Trick::Tail && s.b > -0.35 && s.now < 0.28 {
@@ -595,8 +637,122 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     paid(fx, polar(z.nose, z.way + PI, 0.45), z.way, s.on(1.15, 2.0));
 }
 
-/// The rest of its bad day: a star where the ball hit it, stars round its head, and the fish that popped out of it, which
-/// slaps the enemy broadside, lies there, flaps, and is swallowed a second time.
+/// A curling stone at `at`, its handle toward `way`.
+fn stone(fx: &mut Fx, at: P, way: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(up(at, LOW), way).scaled(k, k));
+    t.dot((0.0, 0.0), 0.98, GRANITE)
+        .dot((0.0, 0.0), 0.7, hex(0xeef3f8))
+        .flat()
+        .rod((-0.42, 0.0), (0.5, 0.0), 0.2, hex(0xe8283c))
+        .dot((-0.42, 0.0), 0.28, hex(0xe8283c));
+    fx.tool(t);
+}
+
+/// Three salmon that went head first into the page: their tails stand out of it and wag.
+fn tails(fx: &mut Fx, at: P, way: f64, up_: f64, s: &Strike) {
+    if up_ < 0.05 {
+        return;
+    }
+    for i in 0..3u32 {
+        let x = f64::from(i) - 1.0;
+        let p = off(at, way, 0.2 * x * x, 0.85 * x);
+        let wag = 0.3 * sin(TAU * s.b + 2.0 * f64::from(i)) + 0.12 * x;
+        fx.paper().oval(p, 0.5 * up_, 0.24 * up_, 0.0, hex(0x2a1814), 0.9);
+        let mut t = Tool::new(Place::facing(up(p, LOW + 0.05 * f64::from(i)), wag).scaled(up_, up_));
+        t.slab(
+            &[(-0.36, -0.1), (-0.16, 0.75), (-0.62, 1.5), (0.0, 1.22), (0.62, 1.5), (0.16, 0.75), (0.36, -0.1)],
+            SALMON,
+        );
+        t.taper(&[(0.0, 0.0), (0.0, 0.8)], 0.09, 0.04, SALMON_LO).flat();
+        fx.tool(t);
+    }
+}
+
+/// A broom, its brush at `at`, its handle leaning away toward `lean`.
+fn broom(fx: &mut Fx, at: P, h: f64, lean: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(up(at, h), lean).scaled(k, k));
+    t.rod((0.1, 0.0), (3.1, 0.0), 0.12, hex(0xffd23e))
+        .rod((2.4, 0.0), (3.1, 0.0), 0.17, hex(0x2c6be0))
+        .bar(-0.5, -0.78, -0.05, 0.78, hex(0xfffaf0))
+        .bar(-0.14, -0.84, 0.2, 0.84, hex(0xe8283c));
+    fx.tool(t);
+}
+
+/// What goes on round the stone that is a seal, whose middle is `mid`: two brooms sweep the ice before it with nobody at them;
+/// the enemy glides out of the house round `c`, turning; the brooms jump for joy; and when nobody looks it glides back.
+fn curling(fx: &mut Fx, s: &Strike, c: P, way: f64, mid: P, half: f64) {
+    let there = pop(s.on(-3.1, -2.8)) * (1.0 - ei(s.on(2.3, 2.8)));
+    let jumps = eio(s.on(-0.42, -0.1));
+    let ahead = angle(mid, c);
+    let ahead = if s.b < -0.1 && dist(mid, c) > 0.5 { ahead } else { way };
+    for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+        let sweeps = 0.55 * sin(TAU * 3.0 * s.t / s.beat + 2.6 * i as f64) * (1.0 - jumps);
+        let front = off(mid, ahead, half + 1.35 + 0.35 * i as f64, side * 0.45 + sweeps);
+        let beside = off(c, way, -1.9, side * 3.1);
+        let joy = bump((s.b).rem_euclid(0.5) * 2.0) * s.on(0.95, 1.0) * (1.0 - s.on(2.3, 2.35));
+        let at = along(front, beside, jumps);
+        let at = (at.0, at.1 - 0.7 * joy);
+        let lean = lerp(0.0, 1.0, jumps);
+        let swept = ahead + side * 0.85;
+        let stands = -PI / 2.0 + side * 0.22 * way_up(way) + 0.25 * joy * side;
+        broom(
+            fx,
+            at,
+            MID + 0.3 + 1.2 * bump(jumps) + 1.2 * joy,
+            turn(swept, stands, lean),
+            there,
+        );
+        if s.b > -2.8 && jumps < 0.1 {
+            // (what it sweeps up)
+            fx.splash(
+                up(at, 0.6),
+                Some(ahead),
+                (3.0 * s.t / s.beat + 0.5 * i as f64).fract() * 0.3,
+                0.3,
+                4,
+                4.0,
+                WHITE,
+                s.seed + i as u64,
+            );
+        }
+    }
+    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped && !b.shielded) else {
+        return;
+    };
+    // out of the rings, to the side on which there is most room
+    let room = |a: f64| {
+        let p = polar(c, a, 3.5);
+        let edge = (p.0.min(s.page.0 - p.0)).min(p.1.min(s.page.1 - p.1)) + 1.4;
+        (s.foes.iter().chain(&s.mates))
+            .filter(|f| f.ball != b.ball && f.ball != s.who)
+            .map(|f| dist(f.at, p))
+            .fold(edge.min(3.4), f64::min)
+    };
+    let to = [0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.1, -2.1]
+        .into_iter()
+        .map(|d| way + d)
+        .fold((way + 0.95, 0.0), |best, a| if room(a) > best.1 + 0.15 { (a, room(a)) } else { best })
+        .0;
+    let glides = eo(s.on(0.0, 1.3)) * (1.0 - eio(s.on(2.45, 3.4)));
+    let turns = eo(s.on(0.0, 1.5)) + eio(s.on(2.45, 3.4));
+    fx.pose(
+        b.ball,
+        Pose {
+            off: polar((0.0, 0.0), to, 3.5 * glides),
+            roll: 360.0 * turns,
+            ..Pose::REST
+        },
+    );
+}
+
+/// The rest of its bad day: a star where the ball hit it, stars round its head, and the salmon that popped out of it, which
+/// slaps the enemy on one cheek, on the other, on the first again, lies there, flaps, and is swallowed a second time.
 fn bonked(fx: &mut Fx, s: &Strike, stops: P, half: f64, touch: P, way: f64, z: &Seal) {
     let head = polar(z.nose, z.way + PI, 0.6);
     fx.star(up(head, MID - 0.1), 1.7, hex(0xffe27a), s.since(BONK), s.seed);
@@ -625,35 +781,71 @@ fn bonked(fx: &mut Fx, s: &Strike, stops: P, half: f64, touch: P, way: f64, z: &
         return;
     }
     let flat = way + PI / 2.0;
-    let on = polar(touch, way, -0.24);
+    let on = polar(touch, way, -0.5);
     if s.age <= 0.0 && s.b < 0.02 {
         // end over end, and broadside on him on the one
         let at = along(mouth, on, u);
         fx.streaks(up(polar(at, way, -0.6), MID), way, 1.8, 0.7, WHITE, 0.8 * u);
-        herring(
+        fish(
             fx,
             at,
             MID + 0.5 + 1.6 * bump(u),
             flat - 3.0 * PI * (1.0 - u),
-            1.55,
+            lerp(1.3, FAT, u),
             0.45 * u,
+            SALMONS,
         );
         return;
     }
+    // on the other cheek, and on the first again
+    let there = s.blows.first().filter(|b| !b.popped && !b.shielded);
+    if s.b < SLAPS[2] + 0.14 && there.is_some() {
+        let b = there.map_or(on, |b| b.at);
+        let (u, from) = if s.b < SLAPS[1] {
+            (s.on(SLAPS[0] + 0.1, SLAPS[1]), 0.0)
+        } else {
+            (s.on(SLAPS[1] + 0.08, SLAPS[2]), PI)
+        };
+        // (it swings over his head, its tail to the outside)
+        let a = way + PI + from + PI * ei(u) * way_up(way);
+        let arch = bump(ei(u));
+        let at = off(polar(b, a, 1.55), way, 0.0, 1.0 * arch * -way_up(way));
+        let struck = SLAPS.iter().map(|&t| if s.b >= t { fade(s.since(t), 0.16) } else { 0.0 }).fold(0.0, f64::max);
+        fish(
+            fx,
+            at,
+            MID + 0.5 + 2.4 * arch,
+            a + PI / 2.0,
+            FAT,
+            0.45 * struck - 0.5 * arch,
+            SALMONS,
+        );
+        for (i, &t) in SLAPS.iter().enumerate().skip(1) {
+            let cheek = polar(b, way + PI + PI * i as f64, 1.0);
+            fx.star(up(cheek, MID + 0.2), 1.5, WHITE, s.since(t), s.seed + 60 + i as u64);
+            fx.splash(up(cheek, MID + 0.4), None, s.since(t), 0.5, 7, 6.0, ICE, s.seed + 70 + i as u64);
+        }
+        return;
+    }
     let side = if touch.1 > 0.6 * s.page.1 { -1.0 } else { 1.0 };
-    let slips = eo(seg(s.age, 0.1, 0.5));
-    let lies = off(on, way, -0.75, 1.5 * side * way_up(way));
+    let slips = if there.is_some() {
+        eo(s.on(SLAPS[2] + 0.14, SLAPS[2] + 0.5))
+    } else {
+        eo(seg(s.age, 0.1, 0.5))
+    };
+    let lies = off(on, way, -0.95, 1.7 * side * way_up(way));
     let eaten = s.on(AWAKE + 0.05, AWAKE + 0.3);
     if eaten < 1.0 {
-        let flops = 0.7 * sin(TAU * 1.5 * s.b) * (1.0 - s.on(1.2, 1.7)) * seg(s.age, 0.3, 0.5);
+        let flops = 0.6 * sin(TAU * 2.0 * s.b) * (1.0 - s.on(1.6, 1.8)) * slips;
         let at = along(along(on, lies, slips), z.nose, ei(eaten));
-        herring(
+        fish(
             fx,
             at,
             if slips < 0.6 { MID + 0.5 } else { LOW + 0.5 },
             flat + 1.1 * slips * side,
-            1.55 * (1.0 - 0.7 * eaten),
+            FAT * (1.0 - 0.7 * eaten),
             0.5 * (1.0 - slips) + flops,
+            SALMONS,
         );
     }
 }
