@@ -372,7 +372,9 @@ impl<'s> Fight<'s> {
             .filter(|&&(i, what, _)| what == StatusKind::Shell && self.world.balls[i].alive())
             .map(|&(i, ..)| i)
             .collect();
+        burst.sort_unstable();
         burst.dedup();
+        let eighth = self.setup.clock.bar / 8.0;
         for i in burst {
             let blow = |l: &&Landed| l.hit.ball == i && !matches!(l.hit.kind, HitKind::Chord(_));
             let Some(slot) = done.landed.iter().rfind(blow).map(|l| l.hit.slot) else {
@@ -392,7 +394,7 @@ impl<'s> Fight<'s> {
             let Some([x, y]) = elsewhere(side, old, &others, &enemies, &self.world.cover, draw) else {
                 continue;
             };
-            let t = from + f64::from(slot) * self.setup.clock.bar / 8.0;
+            let t = from + f64::from(slot) * eighth;
             // (what joins in later lands on it where it is by then)
             for h in turn.hits.iter_mut().filter(|h| h.ball == i && h.t > t) {
                 (h.x, h.y) = (h.x + x - old[0], h.y + y - old[1]);

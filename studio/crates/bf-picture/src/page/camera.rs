@@ -814,8 +814,9 @@ impl<'m> Plan<'m> {
         });
     }
 
-    /// Goes along with the ball that the turn `k` knocks to another place of the page: it leaves with it and is there as it
-    /// comes to rest or soon after, the ball that shoots next in the picture where that costs little.
+    /// Goes along with the ball that the turn `k` knocks to another place of the page: it leaves with it (but not before the
+    /// turn's last blow on another ball) and is there as it comes to rest or soon after, the ball that shoots next in the
+    /// picture where that costs little.
     fn goes_along(&mut self, k: usize) {
         let turn = &self.m.turns[k];
         let Some(knock) = turn.knocks.iter().rfind(|knock| knock.t >= turn.t_one) else {
@@ -831,7 +832,9 @@ impl<'m> Plan<'m> {
             ..Picture::default()
         });
         let Some(to) = to else { return };
-        let (eighth, from) = (self.bar / 8.0, knock.t + self.bar / 16.0);
+        let others = blows(turn).filter(|h| h.ball != knock.ball);
+        let last = others.map(|h| h.t).fold(knock.t, f64::max);
+        let (eighth, from) = (self.bar / 8.0, last + self.bar / 16.0);
         let there = from + self.eighths(way_px(self.at(from), to), HURRIED.0).max(2.0) * eighth - self.bar / 16.0;
         if there < turn.t_end {
             self.glide(from, there, to);
