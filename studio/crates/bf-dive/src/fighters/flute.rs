@@ -178,7 +178,7 @@ fn within_five(fight: &Fight, me: usize) -> Heads {
 fn dances_along(fight: &mut Fight, me: usize, aim: Aim, from: At, to: At) {
     let Aim::Foe(foe) = aim else { return };
     let next = fight.ahead(foe, fight.field.stage.dir_to(from, to));
-    let next = next.filter(|&q| !fight.of(foe).dug && !fight.shut_to(q, foe) && fight.who(q).is_none());
+    let next = next.filter(|&q| !fight.shut_to(q, foe) && fight.who(q).is_none());
     let stays = next.is_none();
     fight.tell(me, say("hop").on(foe).n(f64::from(u8::from(stays))));
     if let Some(q) = next {
@@ -259,7 +259,7 @@ const DOWN: Way = Way::slides(1.0);
 /// the most room.
 fn heads_and_tails(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
-    for foe in fight.near(me, 4).only(|v| !fight.of(v).dug) {
+    for foe in fight.near(me, 4) {
         let head = fight.at(foe);
         let tail = |dir| {
             let row = fight.row(head, dir, Line::flies(5));
@@ -352,11 +352,11 @@ mod tests {
         let tail = q(&fight, 3, 6);
         play_at(&mut fight, 0, Slot::Lv3, Aim::At(2, tail));
         assert_eq!((sq(&fight, 2), losses(&fight, 2).len()), ((3, 6), 1));
-        fight.put(2, q(&fight, 6, 6), How::Push);
+        fight.put(2, q(&fight, 6, 6));
         walks(&mut fight, 3, &[(3, 1), (3, 2), (3, 3)]);
         assert_eq!((sq(&fight, 3), losses(&fight, 3).len()), ((3, 6), 1));
-        fight.put(3, q(&fight, 6, 0), How::Push);
-        fight.put(1, tail, How::Push);
+        fight.put(3, q(&fight, 6, 0));
+        fight.put(1, tail);
         let up = fight.walks(1, 1, Walk::USUAL).path(q(&fight, 3, 3));
         assert_eq!(up.len(), 1, "one step up the ladder");
     }

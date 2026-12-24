@@ -251,7 +251,7 @@ fn duel_at_dawn(fight: &mut Fight, me: usize, foe: usize) {
     } else {
         fight.most_steps(me)
     };
-    let its = if fight.of(foe).dug { 0 } else { fight.most_steps(foe) };
+    let its = fight.most_steps(foe);
     for (i, beats) in PACES.into_iter().enumerate() {
         fight.later(beats, |fight| {
             for (v, other, most) in [(me, foe, mine), (foe, me, its)] {
@@ -433,15 +433,24 @@ mod tests {
 
     #[test]
     fn three_paces_apart_and_the_further_the_harder() {
-        let mut fight = on_stage(&[("VIOLIN", (3, 3)), ("TUBA", (4, 3))]);
-        play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(1));
-        assert_eq!((sq(&fight, 0).0, sq(&fight, 1).0), (0, 6), "all the way to the edge");
-        let far = losses(&fight, 1)[0].1;
-        let mut fight = on_stage(&[("VIOLIN", (3, 3)), ("TUBA", (4, 3))]);
-        (fight.of_mut(0).stuck, fight.of_mut(1).stuck) = (1, 1);
-        play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(1));
-        assert_eq!((sq(&fight, 0).0, sq(&fight, 1).0), (3, 4), "nobody can walk");
-        assert!(losses(&fight, 1)[0].1 < far);
+        let who = [
+            ("VIOLIN", (3, 3)),
+            ("SNARE DRUM", (0, 0)),
+            ("TUBA", (4, 3)),
+            ("SNARE DRUM", (6, 6)),
+        ];
+        let mut fight = on_stage(&who);
+        play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
+        assert_eq!((sq(&fight, 0).0, sq(&fight, 2).0), (0, 6), "all the way to the edge");
+        let far = losses(&fight, 2)[0].1;
+        // With push-ups to do, both of them mark time.
+        let mut fight = on_stage(&who);
+        play_at(&mut fight, 1, Slot::Lv2, Aim::Foe(2));
+        play_at(&mut fight, 3, Slot::Lv2, Aim::Foe(0));
+        play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
+        assert_eq!((sq(&fight, 0).0, sq(&fight, 2).0), (3, 4), "nobody can walk");
+        let lost = losses(&fight, 2);
+        assert!(lost.len() == 2 && lost[1].1 < far, "{lost:?}");
     }
 
     #[test]

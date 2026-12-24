@@ -139,7 +139,7 @@ const PER_SQUARE: f64 = 0.4;
 fn run_up(fight: &Fight, me: usize, foe: usize) -> Option<Row> {
     let (from, on) = (fight.at(me), fight.at(foe));
     let row = fight.row(from, fight.toward(me, foe), Line::runs(5));
-    if !row.has(on) || fight.of(foe).dug {
+    if !row.has(on) {
         return None;
     }
     let mut run = Row::new();
@@ -376,7 +376,7 @@ const NEXT: f64 = 0.15;
 /// where, to where, on whom, and then which friends run into that one.
 fn the_rose(fight: &mut Fight, me: usize, foe: usize) {
     let (from, to) = (fight.at(me), fight.at(foe));
-    let friends = fight.mates(foe).only(|v| v != foe && !fight.of(v).dug);
+    let friends = fight.mates(foe).only(|v| v != foe);
     let friends = friends.sorted_by(|v| fight.far(to, v));
     let named = friends.into_iter().fold(say("rose").on(foe), |say, v| say.on(v));
     fight.tell(me, named.at(from).at(to));

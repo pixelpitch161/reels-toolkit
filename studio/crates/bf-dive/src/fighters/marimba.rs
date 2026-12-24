@@ -231,9 +231,6 @@ fn corner(fight: &Fight, q: At) -> Option<Dir> {
 fn into_the_corner(fight: &Fight, foe: usize) -> Row {
     let mut way = Row::new();
     let mut q = fight.at(foe);
-    if fight.of(foe).dug {
-        return way;
-    }
     let all = 0..fight.field.stage.n();
     let corners: Squares = all
         .filter(|&t| (t == q || fight.free(t)) && corner(fight, t).is_some())
@@ -292,7 +289,7 @@ const HOPS: usize = 3;
 
 /// Who has to join, the nearest first.
 fn dancers(fight: &Fight, me: usize) -> Heads {
-    fight.near(me, FAR).only(|v| !fight.of(v).dug)
+    fight.near(me, FAR)
 }
 
 /// Whether the line gets onto `q`: nobody stands there who isn't in it.
@@ -422,7 +419,7 @@ mod tests {
         assert_eq!((1000 - fight.hp(2), fight.stays.len()), (lost - sweet, 2));
         // A friend of the Marimba gets one, too.
         fight.of_mut(1).hp = 500;
-        fight.put(1, q(&fight, 3, 1), How::Push);
+        fight.put(1, q(&fight, 3, 1));
         walks(&mut fight, 1, &[(3, 2)]);
         assert_eq!((fight.hp(1), fight.stays.len()), (500 + sweet, 1));
         for _ in 0..6 {
@@ -462,7 +459,7 @@ mod tests {
             let mut fight = on_stage(&who);
             play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
             let beside = [0, 3][beside];
-            fight.put(beside, q(&fight, 4, 4), How::Push);
+            fight.put(beside, q(&fight, 4, 4));
             turn(&mut fight, 2, &[], None);
             assert_eq!((losses(&fight, beside).len(), sq(&fight, 2)), (1, (3, 3)));
         }

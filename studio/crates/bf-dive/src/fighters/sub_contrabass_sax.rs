@@ -373,7 +373,7 @@ fn creeps(fight: &mut Fight, it: It) {
         let brings = say("brings").at(q);
         fight.does(it, there.map_or(brings, |v| brings.on(v)));
         if let Some(v) = there {
-            fight.hit_by(on.into(), v, share.into(), Cause::Own);
+            fight.bites_for(on.into(), v, share.into());
         }
         fight.end(it);
     });

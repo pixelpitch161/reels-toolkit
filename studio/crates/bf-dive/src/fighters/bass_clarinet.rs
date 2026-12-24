@@ -109,7 +109,7 @@ fn within_four(fight: &Fight, me: usize) -> Heads {
 }
 
 fn anybody(fight: &Fight, me: usize) -> bool {
-    !on_the_tree(fight, me).is_empty()
+    !fight.foes(me).is_empty()
 }
 
 // ---- On point
@@ -304,7 +304,7 @@ fn dance(fight: &mut Fight, it: It, v: usize, left: u8) {
     // (whatever that tune still does to it comes first; by the next turn they have to be done)
     let starts = fight.still_moves(v).min(1.0);
     let trip = ((1.0 - starts) / 3.0).min(TRIP);
-    let run = match trip < 0.16 || fight.of(v).dug || fight.of(v).away {
+    let run = match trip < 0.16 || fight.of(v).away {
         true => Run::NOWHERE,
         false => run_of(fight, it, v),
     };
@@ -396,18 +396,13 @@ fn march(fight: &Fight, from: At, foe: usize) -> List<SQUARES> {
 
 // ---- HANG IN THERE
 
-/// The enemies that hang on its tree: all but who stands too firmly.
-fn on_the_tree(fight: &Fight, me: usize) -> Heads {
-    fight.foes(me).only(|v| !fight.of(v).dug)
-}
-
 /// How they fly off.
 const FLUNG: Way = Way::flies(0.75, 1.1).turning(1.0);
 
 /// Everybody lands as far as it can from the tree and from each other. Tells of the `tree` (where it stands), of everybody
 /// who `hangs` on it from the start (from which square) and where each one is `flung`.
 fn hang_in_there(fight: &mut Fight, me: usize) {
-    let some = on_the_tree(fight, me);
+    let some = fight.foes(me);
     let at = fight.at(me);
     fight.later(-3.0, |fight| {
         fight.tell(me, say("tree").at(at).whom(some).n(some.len() as f64));
@@ -497,7 +492,7 @@ mod tests {
             let aim = poison.first().copied();
             turn(fight, 1, &[], aim.map(|aim| (Slot::Low, aim)));
         };
-        fight.put(1, q(&fight, 0, 3), How::Push);
+        fight.put(1, q(&fight, 0, 3));
         tune(&mut fight);
         assert_ne!(sq(&fight, 2), (3, 3));
         assert!(losses(&fight, 2).iter().any(|l| l.0 == Cause::Own));

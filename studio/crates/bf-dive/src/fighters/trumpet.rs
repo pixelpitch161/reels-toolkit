@@ -223,7 +223,7 @@ fn carries_out(fight: &mut Fight, it: It, v: usize) {
         let front = 0.01 * f64::from(fight.field.sq(q).r) + 0.001 * fight.straight(from, q);
         f64::from(fight.dist(king, q)) + 0.1 * fight.straight(king, q) + front
     };
-    let to = best_of(fight.spots(from, FAR), far).filter(|&q| far(q) > far(from) && !fight.of(v).dug);
+    let to = best_of(fight.spots(from, FAR), far).filter(|&q| far(q) > far(from));
     // (where it is as far as it gets he only lifts it up and drops it)
     let to = to.unwrap_or(from);
     // (some moves send their own fighter on after the big beat)
@@ -312,7 +312,7 @@ fn excalibur(fight: &mut Fight, me: usize, q: At) {
 /// The way on which the king gets to the sword in this turn and has the most others round him there, if there are any.
 fn to_the_sword(fight: &Fight, me: usize, stone: At) -> Option<Row> {
     let limits = fight.limits(me, 0);
-    if !limits.hits || fight.of(me).hat {
+    if !limits.hits {
         return None;
     }
     let steps = if limits.either { 0 } else { fight.most_steps(me) };
@@ -359,7 +359,7 @@ fn swings(fight: &mut Fight, it: It, me: usize, stone: At) {
 fn lane(fight: &Fight, me: usize, dir: Dir) -> (Row, Heads) {
     let (mut row, mut foes) = (Row::new(), Heads::new());
     for q in fight.row(fight.at(me), dir, Line::flies(5)) {
-        let marches = |v: usize| fight.against(me, v) && fight.at(v) == q && !fight.of(v).dug;
+        let marches = |v: usize| fight.against(me, v) && fight.at(v) == q;
         match fight.who(q) {
             Some(v) if marches(v) => foes.push(v),
             None if !fight.shut(q) => {}
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(guards, 0, "he has done his duty");
         // A second hit is free.
         turn(&mut fight, 1, &[(5, 5)], None);
-        fight.put(1, q(&fight, 3, 1), How::Push);
+        fight.put(1, q(&fight, 3, 1));
         turn(&mut fight, 1, &[], Some((Slot::Ability, Aim::Foe(0))));
         assert_eq!(sq(&fight, 1), (3, 1));
     }

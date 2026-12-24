@@ -95,8 +95,7 @@ fn took_off(fight: &Fight, me: usize) -> At {
 
 /// Everybody it can pick up before it flies on.
 fn in_its_light(fight: &Fight, me: usize) -> Heads {
-    let near = fight.near_to(me, took_off(fight, me), 2);
-    near.only(|v| !fight.of(v).dug)
+    fight.near_to(me, took_off(fight, me), 2)
 }
 
 /// It has flown on with it, and lets go: over another enemy next to it, from whose head it rolls off, or over the floor next

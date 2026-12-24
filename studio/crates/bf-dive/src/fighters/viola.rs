@@ -252,8 +252,7 @@ const SITS: Way = Way::flies(0.35, 0.5).landing();
 
 /// Up to three of them, the nearest.
 fn who_comes(fight: &Fight, me: usize) -> Heads {
-    let all = fight.near(me, 4).only(|v| !fight.of(v).dug);
-    all.into_iter().take(3).collect()
+    fight.near(me, 4).into_iter().take(3).collect()
 }
 
 /// The square beside it for the chair: the one with the most room round it.

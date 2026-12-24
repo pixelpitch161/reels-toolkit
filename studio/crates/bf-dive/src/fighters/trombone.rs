@@ -201,10 +201,8 @@ fn whom_and_which_way(fight: &Fight, me: usize) -> Vec<Aim> {
 
 /// The next square of `v` when it slides towards `dir`, if there is room.
 fn on_it_goes(fight: &Fight, v: usize, dir: Dir) -> Option<At> {
-    let next = fight
-        .ahead(v, dir)
-        .filter(|&q| fight.who(q).is_none() && !fight.shut_to(q, v));
-    next.filter(|_| !fight.of(v).dug)
+    let next = fight.ahead(v, dir);
+    next.filter(|&q| fight.who(q).is_none() && !fight.shut_to(q, v))
 }
 
 /// `v` slides towards `dir`, square by square, unless something on its way has got hold of it: another arrow, or whatever moves
@@ -289,7 +287,7 @@ const CLIMBS: f64 = 2.0;
 const OUT: Way = Way::flies(0.4, 0.5).landing();
 
 fn who_can_fall(fight: &Fight, me: usize) -> Heads {
-    fight.near(me, 4).only(|v| !fight.of(v).dug)
+    fight.near(me, 4)
 }
 
 /// Tells of the `hole`: from where it comes, on which square it is, and who falls. That one is `down` there until its turn.

@@ -122,7 +122,7 @@ fn joints(fight: &Fight) -> u8 {
     4_u8.saturating_sub(fight.now.steps).max(1)
 }
 
-/// How many squares it is from `from` to every square, right past everybody but round gaps and walls, up to `most`.
+/// How many squares it is from `from` to every square, right past everybody but round gaps and fences, up to `most`.
 fn past_everybody(fight: &Fight, from: At, most: u8) -> [u8; SQUARES] {
     let mut steps = [FAR; SQUARES];
     let mut line = List::<SQUARES>::new();

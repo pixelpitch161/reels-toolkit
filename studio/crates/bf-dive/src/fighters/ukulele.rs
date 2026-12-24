@@ -133,7 +133,7 @@ impl Lasts for Own {
 }
 
 fn within_four(fight: &Fight, me: usize) -> Heads {
-    fight.near(me, 4).only(|v| !fight.of(v).dug)
+    fight.near(me, 4)
 }
 
 fn anybody(fight: &Fight, me: usize) -> bool {
@@ -176,7 +176,7 @@ fn waves(fight: &Fight, me: usize) -> Vec<Aim> {
     if !STRAIGHT.into_iter().any(|dir| wet(fight, at, dir)) {
         return Vec::new();
     }
-    let foes = fight.foes(me).only(|v| !fight.of(v).dug).into_iter();
+    let foes = fight.foes(me).into_iter();
     let all = foes.flat_map(|v| STRAIGHT.map(|dir| (v, dir)));
     let some = all.filter(|&(v, dir)| comes_in(fight, me, v, dir).is_some());
     some.map(|(v, dir)| Aim::Dance(v, dir)).collect()
@@ -437,7 +437,7 @@ fn run_over(fight: &Fight, me: usize, foe: usize, way: Row) -> Vec<(usize, f64)>
 /// others.
 fn rides(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
-    for foe in fight.near(me, 3).only(|v| !fight.of(v).dug) {
+    for foe in fight.near(me, 3) {
         let at = fight.at(foe);
         let far = |dir| {
             let row = fight.row(at, dir, Line::flies(RIDE)).reversed();
@@ -498,7 +498,7 @@ mod tests {
         let aims = |fight: &Fight| fight.act(0, Slot::Ability).aims(fight, 0);
         assert!(aims(&fight).is_empty(), "there is no water there");
         let corner = q(&fight, 0, 0);
-        fight.put(0, corner, How::Step);
+        fight.put(0, corner);
         assert_eq!(
             aims(&fight),
             [Aim::Dance(1, Dir(4))],
@@ -509,10 +509,10 @@ mod tests {
         assert_eq!(losses(&fight, 1).len(), 1);
         // Behind the back row there is the wall, and who stands at an edge gets it right there.
         let (back, front, left) = (q(&fight, 3, 0), q(&fight, 3, 6), q(&fight, 0, 2));
-        fight.put(1, back, How::Step);
-        fight.put(0, front, How::Step);
+        fight.put(1, back);
+        fight.put(0, front);
         assert!(aims(&fight).is_empty());
-        fight.put(1, left, How::Step);
+        fight.put(1, left);
         play_at(&mut fight, 0, Slot::Ability, Aim::Dance(1, Dir(0)));
         assert_eq!(fight.apart(0, 1), 1);
     }
@@ -536,7 +536,7 @@ mod tests {
         assert_eq!(hits(&fight), [1, 1]);
         // Out of its row nobody gets anything, and who steps onto it does.
         let out = q(&fight, 5, 4);
-        fight.put(3, out, How::Step);
+        fight.put(3, out);
         walks(&mut fight, 3, &[]);
         assert_eq!(hits(&fight), [1, 1]);
         walks(&mut fight, 2, &[(3, 1), (2, 2)]);

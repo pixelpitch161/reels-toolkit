@@ -1,5 +1,5 @@
-//! What a move is: whom or what it can be aimed at and what it does then, how its fighter walks before it, and what goes
-//! along on that walk. The moves themselves stand with their fighters ([`crate::fighters`]).
+//! What a move is: whom or what it can be aimed at and what it does then, how its fighter walks before it, and what
+//! goes along on that walk. The moves themselves stand with their fighters ([`crate::fighters`]).
 
 use crate::kit::Slot;
 use crate::stage::{At, Dir};
@@ -120,12 +120,12 @@ impl Walk {
     }
 }
 
-/// What happens on every step of a walk that is a part of the move itself: `me`, aiming at `aim`, got from one square to the
-/// next.
+/// What happens on every step of a walk that is a part of the move itself: `me`, aiming at `aim`, got from one square
+/// to the next.
 pub(crate) type Along = fn(&mut Fight, usize, Aim, At, At);
 
-/// The ways `me` can go before a move, with so many steps at most, where those are not simply the shortest ones to every
-/// square: each ends where it plays the move.
+/// The ways `me` can go before a move, with so many steps at most, where those are not simply the shortest ones to
+/// every square: each ends where it plays the move.
 pub(crate) type Ways = fn(&Fight, usize, u8) -> Vec<Row>;
 
 /// The four moves of a fighter.
@@ -138,8 +138,8 @@ pub(crate) struct Moves {
     ways: [Option<Ways>; 4],
     /// What goes along on that walk. Such a move is aimed before the walk, not after it.
     along: [Option<Along>; 4],
-    /// How many beats before the big one a move begins, when it has walked so many squares first: by then it has to have
-    /// arrived.
+    /// How many beats before the big one a move begins, when it has walked so many squares first: by then it has to
+    /// have arrived.
     lead: fn(Slot, u8) -> f64,
 }
 

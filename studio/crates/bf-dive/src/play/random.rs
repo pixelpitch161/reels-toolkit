@@ -1,15 +1,13 @@
 //! Fights by the dice, and the rules every one of them keeps.
 
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::clock::{Clock, hit_beat};
 use crate::fighters::testing::play_at;
 use crate::kit::KITS;
 use crate::lineup::{Kind, Start, dice};
-use crate::record::{Cause, How, Light, Plant, Sign, Stop};
+use crate::record::{Cause, How, Light};
 use crate::setup::Pick;
-use crate::stage::{Sq, Stage, that_fit};
+use crate::stage::{Stage, that_fit};
 use crate::state::HEALTH;
 
 const FIGHTS: u64 = 400;
@@ -133,52 +131,35 @@ fn keeps_the_rules(setup: &Setup) -> bool {
         the_board(&game.fight, &hp, &now);
         the_squares(&game.fight, log, setup, &now);
         the_walk(log, turn, &now);
-        the_floor(&game.fight, log, &now);
-        the_signs(&game.fight, &now);
-        the_things(&game.fight, &now);
         the_stays(&game.fight, log, &now);
     }
-    let tape = game.fight.tape.as_ref().unwrap();
-    let log = tape.written().to_vec();
-    let up: Vec<BTreeSet<Sign>> = (0..hp.len()).map(|v| tape.up(v).iter().copied().collect()).collect();
+    let log = game.fight.tape.as_ref().unwrap().written().to_vec();
     let staying: Vec<u32> = game.fight.stays.iter().map(|s| s.id).collect();
-    let there: Vec<(usize, Plant)> = tape.still_there().map(|(by, what, _)| (by, what.clone())).collect();
     let times = game.times;
     let m = game.record();
     let now = format!("fight {seed}");
     assert_eq!(m.hp, hp, "{now}");
     the_turns(&m, &now);
     the_last_knock_out(&m, &log, &now);
-    in_the_order_of_time(&m, up, there, &now);
+    in_the_order_of_time(&m, &now);
     all_that_came(&m, staying, &now);
     the_lights(&m, &log, times, &now);
     m.winner.is_some()
 }
 
 /// Whom something happens to, and who does it, if that takes somebody who is still in the fight.
-fn who(what: &What) -> (Vec<usize>, Option<usize>) {
-    use What::*;
-    let its_own = |how: &How| {
-        use How::*;
-        matches!(how, Step | Jump | Fly | Dive | Dash | Run | Ram | Strut | Dark)
-    };
+fn who(what: &What) -> (Option<usize>, Option<usize>) {
     match *what {
-        Move { who, ref how, .. } if its_own(how) => (vec![], Some(who)),
-        Move { who, .. } | Hurt { who, .. } | Heal { who, .. } | On { who, .. } | Off { who, .. } => (vec![who], None),
-        Block { who, .. } => (vec![who], None),
-        Swap { who, with } => (vec![with], Some(who)),
-        Link { a, b, by } => ([a, b].into_iter().filter(|&v| v != by).collect(), Some(by)),
-        Turn { who, .. } | Skip { who } | Strike { who, .. } | Copy { who, .. } | Ghost { who, .. } => {
-            (vec![], Some(who))
-        }
-        Row { who, .. } | Land { who, .. } | Chain { who, .. } | Taps { who, .. } | Tilt { who, .. } => {
-            (vec![], Some(who))
-        }
-        Wall { by, .. } | Hole { by, .. } | Lay { by, .. } | Plant { by, .. } | Spout { by, .. } => (vec![], Some(by)),
-        Comes { by, .. } | Does { id: None, by, .. } => (vec![], Some(by)),
-        // (what somebody left behind, and a crash comes after its hit)
-        Out { .. } | Boom { .. } | Gone { .. } | Clear { .. } | Crash { .. } => (vec![], None),
-        Does { .. } | Goes { .. } => (vec![], None),
+        What::Turn { who, .. } | What::Skip { who } | What::Strike { who, .. } => (None, Some(who)),
+        What::Move {
+            who, how: How::Step, ..
+        } => (None, Some(who)),
+        What::Move { who, .. } | What::Hurt { who, .. } | What::Heal { who, .. } => (Some(who), None),
+        What::Comes { by, .. } | What::Does { id: None, by, .. } => (None, Some(by)),
+        // (what somebody left behind)
+        What::Out { .. } | What::Does { .. } | What::Goes { .. } => (None, None),
+        // (gone with the pictures of the old moves)
+        ref old => panic!("{old:?} is never written"),
     }
 }
 
@@ -205,7 +186,7 @@ fn in_the_order_of_play(events: &[Event], turn: &Turn, hp: &mut [u16], now: &str
             _ => {}
         }
         let (to, by) = who(&e.what);
-        assert!(!to.iter().any(|&v| out[v]), "{now}: {e:?} after its knock-out");
+        assert!(!to.is_some_and(|v| out[v]), "{now}: {e:?} after its knock-out");
         assert!(!by.is_some_and(|v| out[v]), "{now}: {e:?} by who is out");
     }
     // (an echo of somebody's, say, never comes in the middle of a move's hits: whoever it knocks out has had them all)
@@ -234,7 +215,7 @@ fn the_board(fight: &Fight, hp: &[u16], now: &str) {
         for q in fight.body(v) {
             assert_eq!(fight.who(q), Some(v), "{now}: {v} isn't alone on {q}");
         }
-        assert!(!fight.shut(q), "{now}: {v} stands in a wall, a hole or a bumper");
+        assert!(!fight.shut(q), "{now}: {v} stands where nobody can");
     }
     let bodies: usize = fight.there().into_iter().map(|v| fight.body(v).many()).sum();
     let taken = (0..fight.field.stage.n()).filter(|&q| fight.who(q).is_some()).count();
@@ -285,42 +266,12 @@ fn the_squares(fight: &Fight, log: &[Event], setup: &Setup, now: &str) {
     let mut log: Vec<&Event> = log.iter().collect();
     log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     for e in log {
-        match e.what {
-            What::Move { who, to, .. } => at[who] = to,
-            What::Swap { who, with } => at.swap(who, with),
-            _ => {}
+        if let What::Move { who, to, .. } = e.what {
+            at[who] = to;
         }
     }
     for v in fight.there() {
         assert_eq!(at[v], fight.field.sq(fight.at(v)), "{now}: the square of {v} by time");
-    }
-}
-
-/// So does who goes through it for what stands and lies on every square.
-fn the_floor(fight: &Fight, log: &[Event], now: &str) {
-    let n = fight.field.stage.n();
-    let (mut walls, mut holes, mut lies) = (vec![0; n], vec![0; n], vec![None; n]);
-    let at = |sq: &Sq| fight.field.stage.find(*sq).unwrap();
-    let mut log: Vec<&Event> = log.iter().collect();
-    log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-    for e in log {
-        match &e.what {
-            What::Wall { sq, until, .. } => sq.iter().for_each(|s| walls[at(s)] = *until),
-            What::Hole { sq, until, .. } => (holes[at(sq)], lies[at(sq)]) = (*until, None),
-            What::Lay { by, what, sq, until } => sq.iter().for_each(|s| lies[at(s)] = Some((*by, *what, *until))),
-            What::Clear { sq } => sq.iter().for_each(|s| lies[at(s)] = None),
-            _ => {}
-        }
-    }
-    let sn = u32::from(fight.now.sn);
-    for q in 0..n {
-        assert_eq!(
-            (walls[q] > sn, holes[q] > sn),
-            (fight.walled(q), fight.broken(q)),
-            "{now}: {q}"
-        );
-        let there = fight.lies(q).map(|l| (usize::from(l.by), l.what, u32::from(l.until)));
-        assert_eq!(lies[q].filter(|l| l.2 > sn), there, "{now}: {q}");
     }
 }
 
@@ -334,7 +285,7 @@ fn the_walk(log: &[Event], turn: &Turn, now: &str) {
     };
     let steps: Vec<f64> = mine().take(strike).filter(step).map(|e| e.beat).collect();
     assert_eq!(steps.len(), usize::from(turn.steps), "{now}");
-    let takes_it = |e: &&Event| matches!(e.what, What::Move { who, .. } | What::Swap { who, .. } if who == turn.who);
+    let takes_it = |e: &&Event| matches!(e.what, What::Move { who, .. } if who == turn.who);
     let first = mine()
         .skip(strike)
         .filter(takes_it)
@@ -346,77 +297,6 @@ fn the_walk(log: &[Event], turn: &Turn, now: &str) {
         "{now}: {steps:?}, and it begins at {first}"
     );
     assert!(steps.is_sorted_by(|a, b| b - a > 0.12), "{now}: {steps:?}");
-}
-
-/// The signs that are written down as up are the ones everybody is under.
-fn the_signs(fight: &Fight, now: &str) {
-    for v in 0..fight.field.heads {
-        let tape = fight.tape.as_ref().unwrap();
-        let mut up: BTreeSet<Sign> = tape.up(v).iter().chain(tape.unseen(v)).copied().collect();
-        // (once its stronger turn has come, a fighter doesn't know any more which of the two signs that came with)
-        if up.remove(&Sign::Next) {
-            up.insert(Sign::Strong);
-        }
-        assert_eq!(up, under(fight, v), "{now}: the signs of {v}");
-    }
-}
-
-/// What `v` is under, as its state says.
-fn under(fight: &Fight, v: usize) -> BTreeSet<Sign> {
-    if !fight.alive(v) {
-        return BTreeSet::new();
-    }
-    let x = fight.of(v);
-    let living = fight.living();
-    let stung = living.into_iter().any(|w| fight.of(w).queen == Some(v as u8));
-    let plugged = living.into_iter().any(|w| {
-        let to = fight
-            .of(w)
-            .cable
-            .map(|c| usize::from(c.to))
-            .filter(|&to| fight.alive(to));
-        to.is_some_and(|to| w == v || to == v)
-    });
-    let signs = [
-        (Sign::Burn, x.burn > 0),
-        (Sign::Poison, x.poison > 0.0),
-        (Sign::Freeze, x.freeze),
-        (Sign::Stuck, x.stuck > 0),
-        (Sign::Slow, x.slow),
-        (Sign::Dug, x.dug),
-        (Sign::Arch, x.arch.is_some()),
-        (Sign::Fog, x.fog.is_some()),
-        (Sign::Shut, x.shut),
-        (Sign::Strong, x.strong > 1.0 || x.next > 1.0),
-        (Sign::Weak, x.weak < 1.0),
-        (Sign::Mute, x.mute > 1),
-        (Sign::Scared, x.scared.is_some()),
-        (Sign::Shiver, x.shiver > 0.0),
-        (Sign::Hat, x.hat),
-        (Sign::Small, x.small > 0),
-        (Sign::Hot, x.hot > 0),
-        (Sign::Record, x.record > 0),
-        (Sign::Mark, x.mark.is_some()),
-        (Sign::Sat, x.sat > 0),
-        (Sign::Queen, stung),
-        (Sign::Skank, x.skank),
-        (Sign::Hug, x.hug.is_some_and(|w| fight.alive(w.into()))),
-        (Sign::Link, plugged),
-        (Sign::Flam, x.flam.is_some()),
-        (Sign::Sustain, x.rings.is_some()),
-    ];
-    let up = signs.into_iter().filter(|&(_, up)| up).map(|(sign, _)| sign);
-    up.chain(x.shield.map(Sign::Shield)).collect()
-}
-
-/// Everything set up is written down as such, and nobody who is out has anything left.
-fn the_things(fight: &Fight, now: &str) {
-    let written: BTreeSet<u16> = fight.tape.as_ref().unwrap().still_there().map(|(.., id)| id).collect();
-    let there: BTreeSet<u16> = fight.things.iter().map(|t| t.id).collect();
-    assert_eq!(written, there, "{now}");
-    for thing in &fight.things {
-        assert!(!fight.lost(thing), "{now}: {thing:?} belongs to who is out");
-    }
 }
 
 /// The sides take turns, and so do the fighters of a side; whoever is out is skipped, and nobody waits for a missed one.
@@ -475,13 +355,7 @@ fn the_last_knock_out(m: &Match, log: &[Event], now: &str) {
         What::Hurt { who, from, .. } if who == out => Some(from),
         _ => None,
     });
-    use Cause::*;
-    // (a push into a bumper or a wire is part of the hit, and so is the poison that a move makes work at once)
-    let of_a_hit = [Hit, Flam, Link, Hug, Back, Crash, Sting, Bumper, Wire, Poison, Own];
-    assert!(
-        how.is_some_and(|from| of_a_hit.contains(&from)),
-        "{now} ends by {how:?}"
-    );
+    assert!(matches!(how, Some(Cause::Hit | Cause::Own)), "{now} ends by {how:?}");
     let turn = m.turns.last().unwrap();
     // (something of its own may play that turn for it)
     assert!(
@@ -497,8 +371,8 @@ fn the_last_knock_out(m: &Match, log: &[Event], now: &str) {
     );
 }
 
-/// Everything is in time order, and every sign and everything set up ends once, or is still there at the end.
-fn in_the_order_of_time(m: &Match, still_up: Vec<BTreeSet<Sign>>, still_there: Vec<(usize, Plant)>, now: &str) {
+/// Everything is in time order, and nothing comes before the fight or after it.
+fn in_the_order_of_time(m: &Match, now: &str) {
     assert!(m.log.is_sorted_by(|a, b| a.beat <= b.beat), "{now}");
     assert!(m.lights.is_sorted_by(|a, b| a.beat <= b.beat), "{now}");
     assert!(
@@ -511,66 +385,6 @@ fn in_the_order_of_time(m: &Match, still_up: Vec<BTreeSet<Sign>>, still_there: V
     };
     let outs: Vec<_> = m.outs.iter().map(|o| (o.beat, o.sn, o.who, o.by)).collect();
     assert_eq!(m.log.iter().filter_map(knock_out).collect::<Vec<_>>(), outs, "{now}");
-
-    let mut up = vec![BTreeSet::new(); m.fighters.len()];
-    let mut there: Vec<(usize, Plant)> = Vec::new();
-    let once = |p: &Plant| {
-        use Plant::*;
-        !matches!(p, Coil { .. } | Beam { .. } | Buzz | Hive { .. } | Spout { .. })
-    };
-    // (the hits of a move aren't played in the order of their time, so a sign can still come or go on who is out)
-    let mut out = BTreeSet::new();
-    for e in &m.log {
-        let at_once = |what: What| m.log.iter().any(|o| o.beat == e.beat && o.what == what);
-        match &e.what {
-            What::On { who, sign, .. } if !out.contains(who) => {
-                up[*who].insert(*sign);
-            }
-            What::Link { a, b, .. } => {
-                for &v in [a, b].into_iter().filter(|v| !out.contains(*v)) {
-                    up[v].insert(Sign::Link);
-                }
-            }
-            What::Off { who, sign } if !out.contains(who) => assert!(up[*who].remove(sign), "{now}: {e:?} wasn't up"),
-            What::Out { who, .. } => {
-                up[*who].clear();
-                out.insert(*who);
-            }
-            // What a sign is there for ends it. (Who is off the stage misses its turn, too, or whom a move keeps from it
-            // that shows that in its own way.)
-            What::Skip { who } if up[*who].contains(&Sign::Freeze) => {
-                let off = What::Off {
-                    who: *who,
-                    sign: Sign::Freeze,
-                };
-                assert!(at_once(off), "{now}: {e:?} stays frozen");
-            }
-            What::Block {
-                who,
-                how: Stop::Shield(guard),
-                first: true,
-                ..
-            } => {
-                let sign = Sign::Shield(*guard);
-                assert!(at_once(What::Off { who: *who, sign }), "{now}: {e:?} stays up");
-            }
-            What::Plant { by, what } => there.push((*by, what.clone())),
-            What::Boom { by, what } | What::Gone { by, what } => {
-                let its = |t: &(usize, Plant)| t.0 == *by && t.1 == *what;
-                let i = there.iter().position(its);
-                there.remove(i.unwrap_or_else(|| panic!("{now}: {e:?} wasn't there")));
-                let goes_off = matches!(e.what, What::Boom { .. });
-                assert!(once(what) || !goes_off, "{now}: {e:?}");
-            }
-            _ => {}
-        }
-    }
-    assert_eq!(up, still_up, "{now}");
-    let sorted = |mut things: Vec<(usize, Plant)>| {
-        things.sort_by_key(|t| format!("{t:?}"));
-        things
-    };
-    assert_eq!(sorted(there), sorted(still_there), "{now}");
 }
 
 /// A light is up exactly while its special can be played (but for the turn a side rests, and for a mute one).
@@ -678,7 +492,7 @@ fn a_forced_walk_comes_to_its_end() {
     let at = fight.at(1);
     let aim = fight.act(0, Slot::Lv2).aims(fight, 0)[0];
     play_at(fight, 0, Slot::Lv2, aim);
-    fight.put(1, at, How::Push);
+    fight.put(1, at);
     game.parts[1].push_back(Given::Move(Slot::Lv3, None));
     game.parts[0].push_back(Given::Nothing);
     assert!(game.next_turn());

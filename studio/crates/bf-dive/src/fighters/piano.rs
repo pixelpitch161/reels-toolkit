@@ -294,7 +294,7 @@ const ROLLS: usize = 6;
 /// The square it rolls onto from `q`: nobody stands there, or an enemy that it can scoop up.
 fn rolls_onto(fight: &Fight, me: usize, q: At, dir: Dir) -> Option<At> {
     let to = fight.step(q, dir)?;
-    let scoops = |v: usize| v == me || fight.against(me, v) && !fight.of(v).dug;
+    let scoops = |v: usize| v == me || fight.against(me, v);
     (!fight.shut_to(to, me) && fight.who(to).is_none_or(scoops)).then_some(to)
 }
 
@@ -517,7 +517,7 @@ mod tests {
             let mut fight = on_stage(&who);
             play_at(&mut fight, 0, Slot::Ability, Aim::Foe(1));
             if pushed {
-                fight.push(1, Dir(0), 1);
+                fight.put(1, q(&fight, 5, 3));
             } else {
                 for me in [1, 0, 1] {
                     walks(&mut fight, me, &[]);

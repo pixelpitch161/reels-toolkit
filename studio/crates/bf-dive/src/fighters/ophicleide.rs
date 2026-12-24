@@ -339,7 +339,7 @@ fn can_squeeze(fight: &Fight, me: usize) -> bool {
 fn winds(fight: &Fight, me: usize, most: u8) -> Vec<Row> {
     let (from, foes, floor) = (fight.at(me), fight.foes(me), fight.floor(me));
     let s = snake_of(fight, me).map_or(Snake::NEW, |(_, s)| s);
-    let cost = |q: At| (floor.cost[q] + fight.trap(me, q).map_or(0.0, |t| t.0)) / fight.field.average;
+    let cost = |q: At| floor.cost[q] / fight.field.average;
     let mut best: Vec<(f64, Row)> = Vec::new();
     let mut ways = vec![(Row::new(), 0.0)];
     let mut i = 0;
@@ -524,7 +524,7 @@ struct Race {
 }
 
 /// Where it gets to towards `dir` when it turns after `turn` squares (0: not at all), to its right (`side` 0) or left. It races
-/// over gaps, up to a wall or its own way, and in again at the opposite edge.
+/// over gaps, up to a fence or its own way, and in again at the opposite edge.
 fn race(fight: &Fight, me: usize, mut dir: Dir, turn: u8, side: u8) -> Race {
     let (stage, from) = (&fight.field.stage, fight.at(me));
     let (w, h) = (stage.map.w() as i8, stage.map.h() as i8);
@@ -569,9 +569,6 @@ fn race(fight: &Fight, me: usize, mut dir: Dir, turn: u8, side: u8) -> Race {
 /// The two best looking ways to everybody it can bite, and to all it can bite with one: best of all once over an edge, neither
 /// too short nor too long.
 fn races(fight: &Fight, me: usize) -> Vec<Aim> {
-    if fight.of(me).dug {
-        return Vec::new();
-    }
     let mut found: Vec<(u8, f64, Aim)> = Vec::new();
     for dir in [0, 2, 4, 6].map(Dir) {
         for n in (0..RACE as u8).chain(16..16 + RACE as u8) {
@@ -683,7 +680,7 @@ fn bad_hair_day(fight: &mut Fight, me: usize) {
         fight.hit(me, foe, if i == 0 { 1.6 } else { 0.7 });
         if fight.alive(foe) {
             fight.end_all(|_, own| matches!(own, All::Ophicleide(Own::Stone { on }) if usize::from(*on) == foe));
-            fight.sign_unseen(foe, Sign::Freeze, 1, me);
+            fight.of_mut(foe).freeze = true;
             fight.comes_to_stay(
                 me,
                 Own::Stone { on: foe as u8 },

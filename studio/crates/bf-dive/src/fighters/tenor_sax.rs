@@ -166,7 +166,7 @@ fn in_her_way(fight: &Fight, me: usize, foe: usize) -> Heads {
         let d = (at(v).0 - from.0, at(v).1 - from.1);
         let along = (d.0 * way.0 + d.1 * way.1) / long.max(1.0);
         let off = (d.0 * way.1 - d.1 * way.0).abs() / bf_core::dmath::hypot(way.0, way.1).max(1.0);
-        v != foe && along > 0.0 && along < 1.0 && off < 0.6 && !fight.of(v).dug
+        v != foe && along > 0.0 && along < 1.0 && off < 0.6
     })
 }
 
@@ -253,7 +253,7 @@ fn do_not_feed(fight: &mut Fight, me: usize, foe: usize) {
             q.c == at.c || q.r == at.r
         })
         .collect();
-    let others = fight.foes_on(me, cross).only(|v| v != foe && !fight.of(v).dug);
+    let others = fight.foes_on(me, cross).only(|v| v != foe);
     let geese = others.into_iter().fold(say("geese").at(on).on(foe), Say::on);
     fight.tell(me, geese);
     fight.hit(me, foe, 1.7);

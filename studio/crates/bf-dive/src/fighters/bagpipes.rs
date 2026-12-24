@@ -115,7 +115,6 @@ impl Lasts for Own {
     fn ends(&self, fight: &mut Fight, _: It) {
         if let Own::Sheep { on, missed: false } = *self {
             fight.of_mut(on.into()).freeze = false;
-            fight.off(on.into(), Sign::Freeze);
         }
     }
 
@@ -193,7 +192,7 @@ struct Flight {
 }
 
 /// Where `me` flies when it goes one square after the other in the first and the second of these directions in turn: over
-/// gaps and heads, up to a wall or the end of the stage.
+/// gaps and heads, up to a fence or the end of the stage.
 fn flight(fight: &Fight, me: usize, ways: [Dir; 2]) -> Flight {
     let (from, stage) = (fight.at(me), &fight.field.stage);
     let (wide, deep) = (stage.map.w() as i8, stage.map.h() as i8);
@@ -205,7 +204,7 @@ fn flight(fight: &Fight, me: usize, ways: [Dir; 2]) -> Flight {
             break;
         }
         let Some(q) = stage.find(at) else { continue };
-        if fight.walled(q) || fight.parted(from, q) {
+        if fight.parted(from, q) {
             break;
         }
         match fight.who(q) {
@@ -266,7 +265,7 @@ fn counting_sheep(fight: &mut Fight, me: usize, foe: usize) {
     fight.tell(me, say("sheep").on(foe).at(fight.at(foe)));
     fight.hit(me, foe, 0.5);
     if fight.alive(foe) {
-        fight.sign_unseen(foe, Sign::Freeze, 1, me);
+        fight.of_mut(foe).freeze = true;
         let own = Own::Sheep {
             on: foe as u8,
             missed: false,
@@ -297,8 +296,9 @@ fn rows_to_fall_on(fight: &Fight, me: usize) -> Vec<Aim> {
     let far = |dir| tip(fight, me, dir).map_or(0, |q| fight.dist(from, q));
     let most = Dir::ALL.map(far).into_iter().max().unwrap_or(0);
     let rows = || Dir::ALL.into_iter().filter(|&dir| most > 0 && far(dir) == most);
-    let up = fight.near(me, 1).only(|v| !fight.of(v).dug);
-    up.into_iter()
+    fight
+        .near(me, 1)
+        .into_iter()
         .flat_map(|foe| rows().map(move |dir| Aim::Dance(foe, dir)))
         .collect()
 }
@@ -337,7 +337,7 @@ fn highland_fling(fight: &mut Fight, me: usize, aim: Aim) {
     for v in stand {
         let at = fight.at(v);
         let beside = free.without(taken).filter(|&q| fight.dist(at, q) == 1);
-        match best_of(beside, |q| -fight.straight(at, q)).filter(|_| !fight.of(v).dug) {
+        match best_of(beside, |q| -fight.straight(at, q)) {
             Some(q) => {
                 taken.add(q);
                 go.push((v, q, Way::flies(0.5, 0.3)));
@@ -373,7 +373,7 @@ fn bag_burst(fight: &mut Fight, me: usize) {
         .collect::<Squares>()
         .without(nine);
     let mut go = Vec::new();
-    for v in inside.only(|v| !fight.of(v).dug) {
+    for v in inside {
         // (the way it is pressed, if there is room)
         let was = fight.at(v);
         let away = fight.toward(me, v);

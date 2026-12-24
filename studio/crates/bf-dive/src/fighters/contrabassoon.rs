@@ -150,7 +150,7 @@ fn whom_and_where_to(fight: &Fight, me: usize) -> Vec<Aim> {
     for foe in fight.near(me, 2) {
         let on = fight.at(foe);
         let spots = fight.spots(on, 1);
-        if spots.none() || fight.of(foe).dug {
+        if spots.none() {
             aims.push(Aim::At(foe, on));
         } else {
             aims.extend(spots.map(|q| Aim::At(foe, q)));
@@ -216,7 +216,7 @@ fn rattles(fight: &Fight, by: usize, on: usize, dir: Dir) -> (usize, f64) {
         if let Some(v) = fight.who(next).filter(|&v| v != on) {
             // (it runs into somebody who has nowhere to go, and stops there)
             worth += if fight.against(by, v) { 1.0 } else { -0.6 };
-            if beside_the_way(fight, v, next, dir).is_none() {
+            if beside_the_way(fight, next, dir).is_none() {
                 break;
             }
         }
@@ -227,11 +227,11 @@ fn rattles(fight: &Fight, by: usize, on: usize, dir: Dir) -> (usize, f64) {
     (n, worth + 0.15 * n as f64 + 0.04 * f64::from(far))
 }
 
-/// Where `v` on `q` makes room for something that comes along towards `dir`: beside its way, if it can.
-fn beside_the_way(fight: &Fight, v: usize, q: At, dir: Dir) -> Option<At> {
+/// Where whoever is on `q` makes room for something that comes along towards `dir`: beside its way, if it can.
+fn beside_the_way(fight: &Fight, q: At, dir: Dir) -> Option<At> {
     let spots = fight.spots(q, 1);
     let aside = |t: At| -f64::from(fight.field.stage.dir_to(q, t).apart(dir).abs_diff(2));
-    best_of(spots, aside).filter(|_| !fight.of(v).dug)
+    best_of(spots, aside)
 }
 
 /// It hops over the squares by itself, bumps everybody in its way and spits `on` out. Tells of every `hop` (from where, to where), of
@@ -268,7 +268,7 @@ fn last_spin(fight: &mut Fight, it: It, on: usize) {
 
 /// The machine runs into `v` on `q`, which jumps aside.
 fn bumps(fight: &mut Fight, it: It, v: usize, q: At, dir: Dir, had: &mut Heads) {
-    let to = beside_the_way(fight, v, q, dir);
+    let to = beside_the_way(fight, q, dir);
     fight.does(it, say("bumps").on(v).at(q).at(to.unwrap_or(q)));
     if fight.against(it.by, v) && !had.has(v) {
         had.push(v);
@@ -350,13 +350,13 @@ const SOONER: f64 = 0.2;
 const FALLS: Way = Way::flies(0.4, 0.02).landing();
 
 fn whom_to_flush(fight: &Fight, me: usize) -> Heads {
-    fight.near(me, 4).only(|v| !fight.of(v).dug)
+    fight.near(me, 4)
 }
 
 /// Tells of the `bowl` (the square in its middle, and who is in it), of all that go `down`, and of every `splat` (who, and where).
 fn royal_flush(fight: &mut Fight, me: usize, foe: usize) {
     let mid = fight.at(foe);
-    let all = fight.near_to(me, mid, 1).only(|v| !fight.of(v).dug);
+    let all = fight.near_to(me, mid, 1);
     let each = if all.len() > 1 { 2.0 / 3.0 } else { 1.0 };
     fight.tell(me, say("bowl").at(mid).whom(all));
     for v in all {
@@ -419,7 +419,7 @@ mod tests {
         turn(&mut fight, 1, &[], None);
         assert_eq!(losses(&fight, 2).len(), 1);
         let far = q(&fight, 5, 5);
-        fight.put(0, q(&fight, 5, 6), How::Push);
+        fight.put(0, q(&fight, 5, 6));
         assert_eq!(
             turn(&mut fight, 0, &[], Some((Slot::Ability, Aim::At(3, far)))),
             Play::Move(Slot::Ability)

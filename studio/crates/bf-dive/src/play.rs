@@ -108,8 +108,6 @@ struct Game<'a> {
     bold: [bool; HEADS],
     /// What everybody is told to do with its next turns.
     parts: [VecDeque<Given>; HEADS],
-    /// How everybody stood before every turn.
-    stood: Vec<Snapshot>,
     turns: Vec<Turn>,
 }
 
@@ -126,7 +124,6 @@ impl<'a> Game<'a> {
             order,
             bold: [false; HEADS],
             parts: Default::default(),
-            stood: Vec::new(),
             turns: Vec::new(),
         }
     }
@@ -167,6 +164,7 @@ impl<'a> Game<'a> {
             return false;
         }
         let Some(me) = self.whose_turn() else { return false };
+        let before = self.fight.snapshot();
         self.start(me);
         let fight = &mut self.fight;
         let side = fight.field.side[me];
@@ -186,7 +184,7 @@ impl<'a> Game<'a> {
         } else if fight.alive(me) {
             let sn = fight.now.sn;
             let walked = self.act(me, &mut turn);
-            past = self.stood.last().map(|&before| Past {
+            past = Some(Past {
                 sn,
                 who: me as u8,
                 before,
@@ -204,9 +202,6 @@ impl<'a> Game<'a> {
     fn start(&mut self, me: usize) {
         let fight = &mut self.fight;
         fight.now.sn += 1;
-        self.stood.push(fight.snapshot());
-        let a_round_ago = self.stood.len().saturating_sub(1 + fight.living().len());
-        fight.now.before = self.stood[a_round_ago];
         fight.now.hit = hit_time(self.n);
         fight.set_time(fight.now.hit - 3.0);
         for (slot, first) in [(Slot::Lv2, self.times.lv2), (Slot::Lv3, self.times.lv3)] {

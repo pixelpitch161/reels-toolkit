@@ -270,9 +270,7 @@ fn within_three(fight: &Fight, me: usize) -> Heads {
         let its = |own: &All| matches!(own, All::Accordion(Own::Dolls { on, .. }) if usize::from(*on) == v);
         fight.stays.iter().any(|s| its(&s.own))
     };
-    fight
-        .near(me, 3)
-        .only(|v| (fight.of(v).also.none() || paper(v)) && !fight.of(v).dug)
+    fight.near(me, 3).only(|v| fight.of(v).also.none() || paper(v))
 }
 
 /// Where the chain of copies of `foe` stands: up to three squares, one next to the other, rather in one line along the row.
@@ -373,7 +371,7 @@ fn somebody_on_the_page(fight: &Fight, me: usize, dir: Dir) -> bool {
 
 /// The enemies who stand on one of these squares themselves.
 fn on_it(fight: &Fight, me: usize, all: Squares) -> Heads {
-    fight.foes(me).only(|v| all.has(fight.at(v)) && !fight.of(v).dug)
+    fight.foes(me).only(|v| all.has(fight.at(v)))
 }
 
 /// It `turns` the page, and everybody on it is slammed onto the square opposite, or the nearest floor.

@@ -153,7 +153,7 @@ fn flight(fight: &Fight, me: usize, dir: Dir) -> Option<(Vec<At>, usize, usize)>
     let next = |q: At, dc: i8, dr: i8| {
         let s = fight.field.sq(q);
         let t = fight.field.stage.find(Sq::new(s.c + dc, s.r + dr))?;
-        (!fight.walled(t) && !fight.parted(q, t)).then_some(t)
+        (!fight.parted(q, t)).then_some(t)
     };
     let (mut dc, mut dr, mut q) = (dir.dc(), dir.dr(), fight.at(me));
     let (mut path, mut edges) = (vec![q], 0);

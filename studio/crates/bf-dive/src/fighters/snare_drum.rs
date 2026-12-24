@@ -111,11 +111,6 @@ fn is(own: &All, which: fn(&Own) -> bool) -> bool {
     matches!(own, All::SnareDrum(own) if which(own))
 }
 
-/// The enemies within `r` squares that can be made to go anywhere.
-fn obey(fight: &Fight, me: usize, r: u8) -> Heads {
-    fight.near(me, r).only(|v| !fight.of(v).dug)
-}
-
 // ---- Bounce roll
 
 /// When it comes down on the skin, and when the drum isn't there any more.
@@ -123,7 +118,7 @@ const BOUNCES: [f64; 3] = [-1.0, -0.72, -0.48];
 const ASIDE: f64 = -0.3;
 
 fn next_to_it(fight: &Fight, me: usize) -> Heads {
-    obey(fight, me, 1)
+    fight.near(me, 1)
 }
 
 /// Tells of the `bounces`: who, on which square the drum stands, and where it steps. n is how often it comes down: three times
@@ -180,7 +175,7 @@ fn somebody_hears_it(fight: &Fight, me: usize) -> bool {
 /// Who has to stand where: side by side right in front of it, where most of them have room, towards the crowd rather than
 /// anywhere else. In the order the stick gets to them.
 fn line(fight: &Fight, me: usize) -> Vec<(usize, At)> {
-    let called: Vec<usize> = obey(fight, me, HEARD).into_iter().take(CALLS).collect();
+    let called: Vec<usize> = fight.near(me, HEARD).into_iter().take(CALLS).collect();
     let me_at = fight.at(me);
     let mut best: (f64, Vec<(usize, At)>) = (0.0, Vec::new());
     for (front, less) in [(2, 0.0), (0, 20.0), (4, 20.0), (6, 40.0)] {
@@ -286,7 +281,7 @@ const LEAP: u8 = 3;
 /// down, and then towards the crowd, not too far from the drum.
 fn dives(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut all = Vec::new();
-    for v in obey(fight, me, 5) {
+    for v in fight.near(me, 5) {
         let (from, here) = (fight.at(v), fight.at(me));
         let wet = |q: At| fight.near_to(me, q, 1).only(|w| w != v).len() as f64;
         let good = |q: At| {

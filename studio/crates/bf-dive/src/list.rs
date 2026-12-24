@@ -61,13 +61,6 @@ impl<const N: usize> List<N> {
         self
     }
 
-    /// Takes the last one off.
-    pub fn pop(&mut self) -> Option<usize> {
-        let last = self.last()?;
-        self.len -= 1;
-        Some(last)
-    }
-
     /// The first `n` of them.
     pub fn at_most(mut self, n: usize) -> List<N> {
         self.len = self.len.min(n as u8);

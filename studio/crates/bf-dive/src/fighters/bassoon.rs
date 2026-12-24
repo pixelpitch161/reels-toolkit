@@ -171,17 +171,12 @@ fn anybody(fight: &Fight, me: usize) -> Heads {
 
 // ---- Under the rug
 
-/// Every enemy up to 2 squares away with every free square beside it; if there is none, or if nothing moves it, it comes out
-/// where it was.
+/// Every enemy up to 2 squares away with every free square beside it; if there is none, it comes out where it was.
 fn where_it_comes_out(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
     for foe in fight.near(me, 2) {
         let at = fight.at(foe);
-        let beside = if fight.of(foe).dug {
-            Squares::NONE
-        } else {
-            fight.spots(at, 1)
-        };
+        let beside = fight.spots(at, 1);
         if beside.none() {
             aims.push(Aim::At(foe, at));
         }

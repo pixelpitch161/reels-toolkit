@@ -182,11 +182,11 @@ fn plank(fight: &Fight, near: At, dir: Dir) -> Row {
     squares
 }
 
-/// The enemy furthest out on that `plank`, and how many squares it is away from its near end. (Who is dug in doesn't fly.)
+/// The enemy furthest out on that `plank`, and how many squares it is away from its near end.
 fn furthest_out(fight: &Fight, me: usize, plank: Row) -> Option<(usize, usize)> {
     (1..plank.len()).rev().find_map(|i| {
         let there = Squares::just(plank.get(i)?);
-        let v = fight.foes_on(me, there).only(|v| !fight.of(v).dug).first()?;
+        let v = fight.foes_on(me, there).first()?;
         Some((v, i))
     })
 }
@@ -196,9 +196,6 @@ fn furthest_out(fight: &Fight, me: usize, plank: Row) -> Option<(usize, usize)> 
 fn seesaws(fight: &Fight, me: usize) -> Vec<Aim> {
     let (at, stage) = (fight.at(me), &fight.field.stage);
     let mut aims = Vec::new();
-    if fight.of(me).dug {
-        return aims;
-    }
     for dir in Dir::ALL.into_iter().filter(|dir| !dir.slant()) {
         let free = |q: &At| fight.free(*q) && !fight.parted(at, *q);
         let next = fight.step(at, dir).filter(free);
@@ -396,7 +393,7 @@ fn runs(fight: &Fight, me: usize) -> Option<Run> {
 }
 
 fn can_run(fight: &Fight, me: usize) -> bool {
-    !fight.of(me).dug && runs(fight, me).is_some()
+    runs(fight, me).is_some()
 }
 
 /// Tells of its `run`: from which square, and over which ones, two a beat; its number is the step that comes on the big beat,

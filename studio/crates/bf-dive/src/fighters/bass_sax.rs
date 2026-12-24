@@ -469,7 +469,7 @@ fn on_the_edge(fight: &Fight, me: usize, dir: Dir) -> At {
 fn rolls_down(fight: &Fight, me: usize, dir: Dir) -> Vec<(usize, At)> {
     let mut on: Vec<Option<usize>> = (0..fight.field.stage.n()).map(|q| fight.who(q)).collect();
     let mut rolled = Vec::new();
-    for v in fight.furthest_first(fight.foes(me).only(|v| !fight.of(v).dug), dir) {
+    for v in fight.furthest_first(fight.foes(me), dir) {
         let from = fight.at(v);
         let mut to = from;
         while let Some(q) = fight.step(to, dir).filter(|&q| on[q].is_none() && !fight.shut_to(q, v)) {
@@ -650,7 +650,7 @@ mod tests {
         walks(&mut fight, 0, &[]);
         // The last thing that happens on this turn pushes it back between them.
         let between = q(&fight, 3, 3);
-        fight.later(1.0, |fight| fight.put(1, between, How::Push));
+        fight.later(1.0, |fight| fight.put(1, between));
         let is_bump = |e: &&Event| matches!(&e.what, What::Does { name, .. } if name == "bump");
         let bump = log(&fight).iter().find(is_bump).expect("a bump");
         assert_eq!(bump.beat - CARD - fight.now.hit, 1.0, "it could walk from there on");

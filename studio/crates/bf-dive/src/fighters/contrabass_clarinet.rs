@@ -197,7 +197,7 @@ fn tug_life(fight: &mut Fight, me: usize, foe: usize) {
 /// (from where, to where).
 fn tows(fight: &mut Fight, it: It, foe: usize, tug: At) {
     let on = fight.at(foe);
-    if fight.of(foe).dug || fight.of(foe).away || on == tug {
+    if fight.of(foe).away || on == tug {
         return;
     }
     let others: Squares = fight.there().into_iter().map(|w| fight.at(w)).collect();
@@ -252,7 +252,7 @@ fn bounces(fight: &mut Fight, it: It, v: usize, w: usize) {
     let mut go = Vec::with_capacity(2);
     for (x, dir) in [(v, back), (w, back.turned(4))] {
         let next = fight.ahead(x, dir);
-        let next = next.filter(|&q| fight.free(q) && !fight.shut_to(q, x) && !fight.of(x).dug);
+        let next = next.filter(|&q| fight.free(q) && !fight.shut_to(q, x));
         go.extend(next.map(|q| (x, q, APART)));
     }
     fight.send_all(&go);
@@ -333,7 +333,7 @@ fn creeps(fight: &mut Fight, it: It, at: At) {
 /// (from where, to where).
 fn throws_out(fight: &mut Fight, it: It, middle: At, some: Heads) {
     for foe in some {
-        if !fight.alive(foe) || fight.of(foe).away || fight.of(foe).dug {
+        if !fight.alive(foe) || fight.of(foe).away {
             continue;
         }
         let from = fight.at(foe);
@@ -509,6 +509,7 @@ fn fly_off(fight: &Fight, run: Squares, rests: Squares) -> Option<Vec<(usize, At
 #[cfg(test)]
 mod tests {
     use super::super::testing::*;
+    use super::super::tuba;
     use super::*;
 
     #[test]
@@ -587,7 +588,7 @@ mod tests {
         };
         assert_eq!(ship(&fight), nine(3, 3), "it comes to rest three rows deep");
         // Down a row, and to the right: whoever is before its bow is rammed again, once a turn.
-        fight.put(1, q(&fight, 4, 3), How::Push);
+        fight.put(1, q(&fight, 4, 3));
         walks(&mut fight, 0, &[(1, 6), (2, 6)]);
         assert_eq!((ship(&fight), losses(&fight, 1).len()), (nine(5, 4), 2));
         assert!(!fight.stood.shut.has(fight.at(1)));
@@ -598,7 +599,7 @@ mod tests {
 
     #[test]
     fn the_ship_keeps_back_where_there_is_no_room_to_get_out_of_its_way() {
-        // Six on four by four squares, and walls on eight of those that are left: only two stay free.
+        // Six on four by four squares, and holes in eight of those that are left: only two stay free.
         let who = [
             ("CONTRABASS CLARINET", (3, 0)),
             ("FLUTE", (3, 1)),
@@ -608,10 +609,9 @@ mod tests {
             ("CELLO", (1, 2)),
         ];
         let mut fight = on_square(4, &who);
-        for s in [(0, 1), (0, 2), (0, 3), (1, 3), (2, 0), (2, 1), (2, 2), (3, 3)] {
-            let q = q(&fight, s.0, s.1);
-            fight.board.wall[q] = 99;
-        }
+        let gone = [(0, 1), (0, 2), (0, 3), (1, 3), (2, 0), (2, 1), (2, 2), (3, 3)];
+        let holes = tuba::Own::Holes(gone.into_iter().map(|(c, r)| q(&fight, c, r)).collect());
+        fight.comes_to_stay(3, holes, Span::Open, say("holes"));
         play_at(&mut fight, 0, Slot::Low, Aim::Far(Dir::ALL[2], 1));
         for v in fight.there() {
             assert_eq!(losses(&fight, v).len(), usize::from(v > 2), "it rams them all the same");
@@ -628,7 +628,7 @@ mod tests {
             .map(|a| if let Aim::Far(_, c) = a { *c } else { 9 })
             .collect();
         assert_eq!(cols, Vec::<u8>::new(), "it stands right before it");
-        fight.put(0, q(&fight, 1, 4), How::Push);
+        fight.put(0, q(&fight, 1, 4));
         assert_eq!(fight.act(0, Slot::Low).aims(&fight, 0).len(), 2);
     }
 }

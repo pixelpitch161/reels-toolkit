@@ -5,7 +5,7 @@
 //! - its [`Moves`]: a function for every move ([`Act`]), how it walks before one, and what goes along on its way;
 //! - its `Own`: everything that a move of it leaves on the stage, with what that does later ([`Lasts`]).
 //!
-//! Shares are parts of an average hit, and `me` is the fighter who plays the move. A hit, a push or a sign does nothing to
+//! Shares are parts of an average hit, and `me` is the fighter who plays the move. A hit or a push does nothing to
 //! somebody who is out, so the moves only ask about that where it changes something else.
 
 use crate::kit::{Kit, kit_at};
@@ -15,14 +15,13 @@ use crate::moves::Moves;
 use crate::state::{Fight, Heads};
 
 /// What every fighter's file needs.
-#[allow(unused_imports)]
 mod prelude {
     pub(super) use super::Own as All;
     pub(super) use crate::kit::{Kit, Move, Size, Slot};
     pub(super) use crate::lasting::{Blow, Floor, It, Lasts, Limits, Say, Span, Takes, say};
     pub(super) use crate::list::{List, Squares, best_of};
     pub(super) use crate::moves::{Act, Aim, Moves, Walk, always};
-    pub(super) use crate::record::{Cause, Guard, How, Sign, Way, What};
+    pub(super) use crate::record::{Cause, How, Way, What};
     pub(super) use crate::stage::{At, Dir};
     pub(super) use crate::state::{FAR, Fight, HEADS, Heads, Line, Row, SQUARES};
 }

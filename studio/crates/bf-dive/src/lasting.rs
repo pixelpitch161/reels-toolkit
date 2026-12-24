@@ -115,14 +115,10 @@ pub(crate) struct Blow {
     pub me: usize,
     /// Whom.
     pub foe: usize,
-    /// How hard, as a share of an average hit.
-    pub share: f64,
     /// The health it is going to take: changing it makes the hit weaker or harder, and with 0 it does nothing.
     pub d: f64,
     /// What it comes from: [`Cause::Hit`] for the move of the one whose turn it is.
     pub from: Cause,
-    /// Whether it comes from next to it.
-    pub close: bool,
 }
 
 /// What something that stays on the stage does when something happens. All of these do nothing unless a fighter's own
@@ -345,7 +341,7 @@ impl Fight {
         // (nobody is left in the middle of what it shuts: something may have sent one back there meanwhile)
         for v in self.living() {
             if !self.of(v).away && self.stood.shut.has(self.at(v)) {
-                self.later(self.still_moves(v), |fight| fight.put(v, fight.at(v), How::Push));
+                self.later(self.still_moves(v), |fight| fight.put(v, fight.at(v)));
             }
         }
         // (its fighter, or the one it sits on, may have gone out over the hit that came with it)
@@ -396,13 +392,6 @@ impl Fight {
         if let Some(i) = self.place_of(it) {
             self.stays[i].own = own.into();
             self.stand_again();
-        }
-    }
-
-    /// `it` is over at the start of turn `sn`, unless it ends before.
-    pub fn until(&mut self, it: It, sn: u16) {
-        if let Some(i) = self.place_of(it) {
-            self.stays[i].until = sn;
         }
     }
 
@@ -634,7 +623,7 @@ impl Fight {
     pub fn floor(&self, who: usize) -> Floor {
         let mut floor = Floor {
             cost: [0.0; SQUARES],
-            step: self.of(who).shiver,
+            step: 0.0,
             stops: Squares::NONE,
         };
         for stay in &self.stays {

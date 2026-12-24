@@ -272,8 +272,8 @@ fn lights_out(fight: &mut Fight, me: usize, aim: Aim) {
     let (spot, foes) = (fight.at(me), fight.foes(me));
     fight.tell(me, say("dark").at(spot).at(corner).whom(foes));
     fight.later(SNEAKS, |fight| fight.send(me, corner, Way::AT_ONCE));
-    // (who stands too firmly, or behind a fence, gets its share where it is)
-    let comes = |fight: &Fight, v: usize| !fight.of(v).dug && !fight.parted(fight.at(v), spot);
+    // (who stands behind a fence gets its share where it is)
+    let comes = |fight: &Fight, v: usize| !fight.parted(fight.at(v), spot);
     let jump = foes
         .only(|v| comes(fight, v))
         .sorted_by(|v| fight.dist(fight.at(v), spot));

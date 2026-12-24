@@ -157,7 +157,7 @@ const RUSH: Way = Way::slides(2.0).landing();
 
 /// Every two of them, or the only one there is.
 fn couples(fight: &Fight, me: usize) -> Vec<Aim> {
-    let loose = fight.foes(me).only(|v| !fight.of(v).dug);
+    let loose = fight.foes(me);
     let mut aims = Vec::new();
     for (i, a) in loose.into_iter().enumerate() {
         for b in loose.into_iter().skip(i + 1) {
@@ -286,7 +286,7 @@ mod tests {
         assert!(its[2].1 < its[1].1);
         assert_eq!(fight.stays.len(), 1, "a new one, and the old one is gone");
         // Too far away it plays to nobody.
-        fight.put(1, q(&fight, 6, 0), How::Push);
+        fight.put(1, q(&fight, 6, 0));
         walks(&mut fight, 0, &[]);
         assert_eq!((losses(&fight, 1).len(), fight.stays.len()), (3, 0));
     }

@@ -234,7 +234,7 @@ fn round_trip(fight: &Fight, it: It, on: usize) -> Option<[At; 3]> {
         (open(third, dir.turned(4 + side)) == Some(home)).then_some([first, second, third])
     };
     let clear = |trip: &[At; 3]| {
-        let friend = |v: usize| v == on || fight.against(it.by, v) && !fight.of(v).dug;
+        let friend = |v: usize| v == on || fight.against(it.by, v);
         trip.iter().all(|&q| fight.who(q).is_none_or(friend))
     };
     // (one on the first corner is rammed before there is any speed)
@@ -310,10 +310,7 @@ fn mind_the_gap(fight: &mut Fight, me: usize, foe: usize) {
         .filter(|&q| sq(fight, q).r == sq(fight, at).r)
         .collect();
     fight.tell(me, say("splits").all(row).on(foe));
-    for v in fight
-        .there()
-        .only(|v| v != foe && row.has(fight.at(v)) && !fight.of(v).dug)
-    {
+    for v in fight.there().only(|v| v != foe && row.has(fight.at(v))) {
         let from = fight.at(v);
         let bank = best_of(fight.spots(from, FAR).without(row), |q| -fight.straight(q, from));
         let Some(bank) = bank else { continue };
@@ -326,7 +323,7 @@ fn mind_the_gap(fight: &mut Fight, me: usize, foe: usize) {
         }
     }
     fight.hit(me, foe, 1.0);
-    // (whoever stands too firmly keeps the floor under it)
+    // (whoever finds no room on either side keeps the floor under it)
     let water = row.filter(|&q| fight.who(q).is_none()).collect();
     let (on, bridge) = (foe as u8, at as u8);
     let river = Own::River { on, at: bridge, water };

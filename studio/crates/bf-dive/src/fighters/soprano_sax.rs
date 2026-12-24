@@ -278,9 +278,7 @@ const CORNERS: [(i8, i8); 4] = [(0, -1), (-1, -1), (0, 0), (-1, 0)];
 fn two_by_two(fight: &Fight, v: usize, was: Option<u8>) -> (u8, Squares) {
     let (at, sq) = (fight.at(v), fight.field.sq(fight.at(v)));
     let room = |&q: &At| {
-        let taken = fight
-            .who(q)
-            .is_some_and(|w| w != v && (was.is_some() || fight.of(w).dug));
+        let taken = was.is_some() && fight.who(q).is_some_and(|w| w != v);
         q == at || !taken && !fight.shut(q) && !is_bridge(fight, q)
     };
     let lies = |(c, r): (i8, i8)| {
@@ -353,7 +351,7 @@ fn buzz_off(fight: &mut Fight, me: usize) {
                 closed += 1;
             }
             let mut left = between_them(fight, closed, foes.len());
-            let driven = foes.only(|v| fight.alive(v) && !left.has(fight.at(v)) && !fight.of(v).dug);
+            let driven = foes.only(|v| fight.alive(v) && !left.has(fight.at(v)));
             let mut go: Vec<(usize, At, Way)> = Vec::new();
             for v in driven {
                 // (over gaps, too: nobody stays behind)
@@ -533,7 +531,7 @@ mod tests {
             ("HARP", (1, 0)),
         ];
         let mut fight = on_stage(&who);
-        fight.put(0, q(&fight, 2, 2), How::Jump);
+        fight.put(0, q(&fight, 2, 2));
         play_at(&mut fight, 0, Slot::Lv2, Aim::Foe(2));
         assert_eq!(
             (fight.body(2).many(), sq(&fight, 2)),

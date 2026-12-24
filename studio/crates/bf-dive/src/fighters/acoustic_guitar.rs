@@ -247,7 +247,7 @@ fn with_its_own(fight: &Fight, me: usize) -> Heads {
         let mut all = fight.stays.iter();
         all.any(|s| matches!(s.own, All::AcousticGuitar(Own::Lies { on, .. }) if usize::from(on) == v))
     };
-    let some = within_two(fight, me).only(|v| !empty(v) && !fight.of(v).dug);
+    let some = within_two(fight, me).only(|v| !empty(v));
     some.only(|v| over_his_shoulder(fight, me, v).is_some())
 }
 
@@ -463,9 +463,9 @@ mod tests {
             "they can't step over it"
         );
         // Whoever is shoved out leaves nothing but the finger there.
-        fight.put(2, q(&fight, 4, 4), How::Push);
+        fight.put(2, q(&fight, 4, 4));
         assert!(fight.shut(q(&fight, 4, 5)));
-        fight.put(3, q(&fight, 4, 5), How::Push);
+        fight.put(3, q(&fight, 4, 5));
         assert_ne!(sq(&fight, 3).1, 5, "nobody gets under it any more");
         walks(&mut fight, 0, &[]);
         assert!(fight.stays.is_empty(), "he strums, and it lifts");

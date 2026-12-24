@@ -202,7 +202,7 @@ fn out_of_whose_bell(fight: &Fight, me: usize) -> Vec<Aim> {
     aims
 }
 
-/// The squares under a flame out of `from` over `toward` and on, the nearest first: over gaps, and up to a wall.
+/// The squares under a flame out of `from` over `toward` and on, the nearest first: over gaps, and up to a fence.
 fn under_the_flame(fight: &Fight, from: At, toward: At) -> Row {
     let (a, b) = (fight.field.sq(from), fight.field.sq(toward));
     let (x, y) = (f64::from(b.c - a.c), f64::from(b.r - a.r));
@@ -212,7 +212,7 @@ fn under_the_flame(fight: &Fight, from: At, toward: At) -> Row {
         let part = |v: f64| (v * f64::from(k) / far).round() as i8;
         let q = fight.field.stage.find(Sq::new(a.c + part(x), a.r + part(y)));
         let Some(q) = q else { continue };
-        if fight.walled(q) || fight.parted(from, q) {
+        if fight.parted(from, q) {
             break;
         }
         row.push(q);
@@ -273,7 +273,7 @@ fn roll(fight: &Fight, me: usize, foe: usize, dir: Dir) -> Roll {
 /// Whom, and which way: over somebody, or else the ways that are about the longest.
 fn whom_to_roll(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
-    for foe in fight.near(me, 3).only(|v| !fight.of(v).dug) {
+    for foe in fight.near(me, 3) {
         let from = fight.at(foe);
         let far = |dir: Dir| {
             let roll = roll(fight, me, foe, dir);
@@ -468,7 +468,7 @@ mod tests {
         let mut fight = on_stage(&who);
         play_at(&mut fight, 0, Slot::Lv3, Aim::Dance(2, Dir(2)));
         assert_eq!(sq(&fight, 2), (2, 6));
-        fight.put(2, q(&fight, 3, 3), How::Push);
+        fight.put(2, q(&fight, 3, 3));
         assert!(roll(&fight, 0, 2, Dir(0)).end.is_none());
     }
 

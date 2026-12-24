@@ -124,7 +124,7 @@ fn direction(fight: &Fight, a: At, b: At) -> u8 {
 fn thread(fight: &Fight, me: usize, dir: Dir) -> (Row, Heads) {
     let (mut row, mut foes) = (Row::new(), Heads::new());
     for q in fight.row(fight.at(me), dir, Line::runs(6)) {
-        let falls = |v: usize| fight.against(me, v) && fight.at(v) == q && !fight.of(v).dug;
+        let falls = |v: usize| fight.against(me, v) && fight.at(v) == q;
         match fight.who(q) {
             Some(v) if falls(v) => foes.push(v),
             None if !fight.shut(q) => {}

@@ -4,12 +4,13 @@
 use crate::kit::Slot;
 use crate::list::{List, Squares};
 use crate::moves::{Aim, Walk};
-use crate::record::{Guard, Lay};
 use crate::stage::{At, Dir};
-use crate::state::{FAR, Fight, Row, SQUARES, ThingKind};
+use crate::state::{FAR, Fight, Row, SQUARES};
 
 /// What it is worth to a side that a fighter still stands, whatever its health, in average hits.
 const STANDING: f64 = 0.9;
+/// What it costs a side that one of its fighters is going to miss a turn.
+const MISSED: f64 = 0.85;
 /// What it minds of every foe that can get at the square where it ends up.
 const FEAR: f64 = 0.3;
 /// What it minds of every step that the nearest foe is out of reach.
@@ -109,14 +110,7 @@ impl Fight {
                 if walks.steps[t] < steps || self.shut_to(t, me) || taken {
                     continue;
                 }
-                let mut cost = walks.cost[s] + floor.step + floor.cost[t];
-                if let Some((d, there)) = self.trap(me, t) {
-                    cost += d;
-                    // (strings and wires don't let anybody through)
-                    if matches!(there.what, Lay::String | Lay::Wire) {
-                        stops.add(t);
-                    }
-                }
+                let cost = walks.cost[s] + floor.step + floor.cost[t];
                 let new = walks.steps[t] == FAR;
                 if new || cost < walks.cost[t] {
                     walks.steps[t] = steps;
@@ -144,13 +138,7 @@ impl Fight {
 
     /// How many steps `v` can walk on its next turn.
     pub fn most_steps(&self, v: usize) -> u8 {
-        let x = self.of(v);
-        let steps = match () {
-            _ if x.stuck > 0 => 0,
-            _ if x.slow => 1,
-            _ => self.field.kit[v].walk,
-        };
-        self.limits(v, steps).steps
+        self.limits(v, self.field.kit[v].walk).steps
     }
 
     /// The steps from every square to the nearest foe of `me`.
@@ -179,10 +167,9 @@ impl Fight {
     pub fn danger(&self, me: usize) -> [u8; SQUARES] {
         let mut danger = [0; SQUARES];
         for foe in self.foes(me) {
-            let x = self.of(foe);
             let steps = self.most_steps(foe);
             let limits = self.limits(foe, steps);
-            if x.freeze || x.hat || !limits.hits {
+            if self.of(foe).freeze || !limits.hits {
                 continue;
             }
             let steps = if limits.either { 0 } else { steps };
@@ -200,145 +187,16 @@ impl Fight {
 
     /// How well off the side of `me` is, in average hits.
     fn worth(&self, me: usize) -> f64 {
-        let average = self.field.average;
         let mut all = 0.0;
         for v in self.living() {
             let x = self.of(v);
-            let mine = !self.against(me, v);
-            let hp = f64::from(x.hp);
-            let mut w = hp / average + STANDING;
-            if x.burn > 0 {
-                w -= 0.9 * hp.min(f64::from(x.burn) * x.burn_cost) / average;
+            let mut worth = f64::from(x.hp) / self.field.average + STANDING;
+            if x.freeze {
+                worth -= MISSED;
             }
-            if x.poison > 0.0 {
-                w -= 3.4 * x.poison / average;
-            }
-            if x.sat > 0 {
-                w -= 0.85 * f64::from(x.sat) * x.sat_cost / average;
-            }
-            for by in self.living() {
-                if self.of(by).queen == Some(v as u8) {
-                    w -= 3.2 * self.of(by).queen_cost / average;
-                }
-            }
-            for (on, less) in [
-                (x.freeze, 0.85),
-                (x.stuck > 0, 0.28 * f64::from(x.stuck.min(2))),
-                (x.slow, 0.16),
-                (x.hat, 0.75),
-                (x.scared.is_some(), 0.4),
-                (x.shiver > 0.0, 0.35),
-            ] {
-                if on {
-                    w -= less;
-                }
-            }
-            if x.weak < 1.0 {
-                w -= 0.85 * (1.0 - x.weak) * if x.weak_for > 1 { 1.7 } else { 1.0 };
-            }
-            if x.strong > 1.0 {
-                w += 0.8 * (x.strong - 1.0);
-            }
-            if x.next > 1.0 {
-                w += 0.8 * (x.next - 1.0);
-            }
-            if x.small > 0 {
-                w -= 0.45 * f64::from(x.small);
-            }
-            if x.hot > 1 {
-                w += 0.4 * f64::from(x.hot);
-            }
-            if x.record > 1 {
-                w += 0.4 * f64::from(x.record);
-            }
-            if x.mute > 0 {
-                w -= 0.18;
-            }
-            for (on, more) in [
-                (x.shield.is_some(), x.shield.map_or(0.0, shield_worth)),
-                (x.shut, 1.1),
-                (x.arch.is_some(), 0.5),
-                (x.fog.is_some(), 0.35),
-                (x.skank, 0.3),
-                (x.dug, 0.05),
-                (x.hug.is_some(), 0.3),
-            ] {
-                if on {
-                    w += more;
-                }
-            }
-            if mine && x.rings.is_some() {
-                all += 0.55;
-            }
-            if mine && x.flam.is_some() {
-                all += 0.55;
-            }
-            if x.mark.is_some() {
-                w -= 0.38;
-            }
-            if x.cable.is_some() {
-                w -= if mine { 0.1 } else { 0.22 };
-            }
-            all += if mine { w } else { -w };
+            all += if self.against(me, v) { -worth } else { worth };
         }
-        self.worth_of_things(me, all) + self.worth_of_stays(me)
-    }
-
-    /// `all` and what is set up and lies about for the side of `me`.
-    fn worth_of_things(&self, me: usize, mut all: f64) -> f64 {
-        let foes = self.foes(me);
-        let near = |q: At, v: usize, r: u8| self.dist(q, self.at(v)) <= r;
-        for thing in &self.things {
-            let by = usize::from(thing.by);
-            if self.against(me, by) || !self.alive(by) {
-                continue;
-            }
-            let share = thing.share;
-            // What it is good for by itself, and for every foe: where it reaches it, and elsewhere.
-            match thing.kind {
-                ThingKind::Pop { .. } => all += 0.85 * share,
-                ThingKind::Chord { .. } => all += 0.9 * share,
-                ThingKind::Coil { squeezed, .. } => all += 0.8 * (1.44 - 0.3 * f64::from(squeezed)),
-                ThingKind::Spout { .. } => all += 1.0,
-                ThingKind::Spring => all += 0.3,
-                _ => {
-                    for v in foes {
-                        let at = self.at(v);
-                        all += match thing.kind {
-                            ThingKind::Echo { row, .. } if row.is_none_or(|r| r.has(at)) => 0.45 * share,
-                            ThingKind::Echo { .. } => 0.12 * share,
-                            ThingKind::Pool { at } if near(at.into(), v, 1) => 0.4 * share,
-                            ThingKind::Years { squares } if squares.has(at) => 0.42 * share,
-                            ThingKind::Kettle { at, .. } if near(at.into(), v, 1) => 0.55 * share,
-                            ThingKind::Kettle { .. } => 0.04,
-                            ThingKind::Hive { at, .. } if near(at.into(), v, 2) => 0.4,
-                            ThingKind::Hive { .. } => 0.12,
-                            ThingKind::Beam { row } if row.has(at) => 0.5,
-                            ThingKind::Beam { .. } => 0.08,
-                            ThingKind::Buzz if near(self.at(me), v, 2) => 0.55,
-                            ThingKind::Buzz => 0.05,
-                            _ => 0.0,
-                        };
-                    }
-                }
-            }
-        }
-        for q in 0..self.field.stage.n() {
-            if self.walled(q) {
-                all += 0.03;
-            }
-            if self.broken(q) {
-                all += 0.03;
-            }
-            if let Some(there) = self.lies(q).filter(|l| !self.against(me, l.by.into())) {
-                all += match there.what {
-                    Lay::Bumper => 0.12,
-                    Lay::Wet => 0.02,
-                    _ => 0.035,
-                };
-            }
-        }
-        all
+        all + self.worth_of_stays(me)
     }
 
     /// What `me` does with its turn, walking at most `most` squares (none: as many as it can). `moves` are the ones it may
@@ -348,10 +206,12 @@ impl Fight {
         let steps = self.most_steps(me).min(most.unwrap_or(FAR));
         let limits = self.limits(me, steps);
         let mut slots = List::<4>::new();
-        let hits = !self.of(me).hat && limits.hits;
         // (who can only do one of the two plays nothing once it has walked)
         let may_play = |path: Row| !limits.either || path.len() == 0 && self.now.steps == 0;
-        for &slot in moves.iter().filter(|slot| hits && (limits.specials || !slot.special())) {
+        for &slot in moves
+            .iter()
+            .filter(|slot| limits.hits && (limits.specials || !slot.special()))
+        {
             slots.push(slot as usize);
         }
         let (to_foes, danger, reach) = (self.steps_to_foes(me), self.danger(me), self.reach(me));
@@ -368,7 +228,7 @@ impl Fight {
         // First everything that it plays after an ordinary walk, square by square, or nothing at all.
         let ordinary = |slot: Slot| self.walk_before(me, slot) == Walk::USUAL && self.goes_along(me, slot).is_none();
         let some = slots.only(|i| ordinary(Slot::ALL[i]));
-        for q in self.where_to(me, &usual) {
+        for q in self.where_to(&usual) {
             let path = usual.path(q);
             let there = &mut search.there;
             there.think_again(self);
@@ -414,7 +274,7 @@ impl Fight {
                 Some(ways) => self.wished(ways(self, me, most)),
                 None => {
                     let walks = self.walks(me, most, walk);
-                    self.where_to(me, &walks).into_iter().map(|q| walks.path(q)).collect()
+                    self.where_to(&walks).into_iter().map(|q| walks.path(q)).collect()
                 }
             };
             let aimed = along.map(|_| act.aims(self, me));
@@ -460,20 +320,12 @@ impl Fight {
         !too_far && (steps + 1) as f64 * 0.125 <= self.now.stepped - lead
     }
 
-    /// Where `me` may want to walk to: anywhere it can, or, on the run from somebody, only as far from that one as it gets.
-    fn where_to(&self, me: usize, walks: &Walks) -> List<SQUARES> {
-        if let Some(wish) = self.now.wish {
-            let left = |q: At| self.dist(q, wish.into());
-            let least = walks.ends.into_iter().map(left).min();
-            return walks.ends.only(|q| Some(left(q)) == least);
-        }
-        let Some(scarer) = self.of(me).scared else {
-            return walks.ends;
-        };
-        let away = self.at(scarer.into());
-        let far = |q: At| u32::from(self.dist(q, away)) * 10 + u32::from(walks.steps[q]);
-        let furthest = walks.ends.into_iter().map(far).max().unwrap_or(0);
-        walks.ends.only(|q| far(q) + 4 >= furthest)
+    /// Those ends of `walks` that are nearest to where it has been told to walk, or all of them.
+    fn where_to(&self, walks: &Walks) -> List<SQUARES> {
+        let Some(wish) = self.now.wish else { return walks.ends };
+        let left = |q: At| self.dist(q, wish.into());
+        let least = walks.ends.into_iter().map(left).min();
+        walks.ends.only(|q| Some(left(q)) == least)
     }
 
     /// Those of `ways` that end nearest to where it has been told to walk, or all of them.
@@ -555,18 +407,5 @@ impl Moods {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         let r = ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64;
         MOOD * (2.0 * r - 1.0)
-    }
-}
-
-/// What a shield is worth, in average hits.
-const fn shield_worth(guard: Guard) -> f64 {
-    match guard {
-        Guard::Block | Guard::Skin => 0.75,
-        Guard::Bank => 1.0,
-        Guard::Back => 1.35,
-        Guard::Crash => 1.1,
-        Guard::Fire => 0.6,
-        Guard::Sting => 0.7,
-        Guard::Half => 0.4,
     }
 }

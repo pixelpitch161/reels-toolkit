@@ -307,7 +307,7 @@ const FALLS: f64 = 0.5;
 
 /// Every enemy near enough, and the free square for it that is farthest from everybody on the Harp's side.
 fn letters(fight: &Fight, me: usize) -> Vec<Aim> {
-    let foes = fight.near(me, POSTS).only(|v| !fight.of(v).dug);
+    let foes = fight.near(me, POSTS);
     let mates = fight.mates(me);
     let far = |q: At| {
         let near = mates.into_iter().map(|v| fight.dist(q, fight.at(v))).min();
@@ -462,7 +462,7 @@ mod tests {
         let corner = q(&fight, 6, 6);
         play(&mut fight, 0, Slot::Lv2);
         // Too far away to see it.
-        fight.put(1, corner, How::Push);
+        fight.put(1, corner);
         for who in [1, 0, 1, 0] {
             assert_eq!(own(&fight, 0).len(), 1);
             walks(&mut fight, who, &[]);

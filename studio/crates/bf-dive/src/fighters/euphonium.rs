@@ -31,7 +31,7 @@ pub(crate) const KIT: Kit = Kit {
 pub(crate) const MOVES: Moves = Moves::new([
     Act::Foe(in_range, bell_mortar),
     Act::All(anybody, marching_orders),
-    Act::Foe(movable, identity_crisis),
+    Act::Foe(anyone, identity_crisis),
     Act::Foe(with_room, not_a_tuba),
 ])
 .walk(Slot::Lv3, Walk::STILL)
@@ -195,11 +195,8 @@ fn march(fight: &mut Fight, it: It, mut m: Marcher) {
 
 // ---- IDENTITY CRISIS
 
-fn movable(fight: &Fight, me: usize) -> Heads {
-    match fight.of(me).dug {
-        true => Heads::new(),
-        false => fight.foes(me).only(|v| !fight.of(v).dug),
-    }
+fn anyone(fight: &Fight, me: usize) -> Heads {
+    fight.foes(me)
 }
 
 /// Tells of the `bomb` (over which square, and with whom it is going to change places) and of its `blast`.

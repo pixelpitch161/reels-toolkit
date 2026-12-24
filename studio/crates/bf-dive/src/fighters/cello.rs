@@ -118,11 +118,6 @@ impl Lasts for Own {
     }
 }
 
-/// Everybody on the other sides that something of the Cello's can move.
-fn movable(fight: &Fight, me: usize) -> Heads {
-    fight.foes(me).only(|v| !fight.of(v).dug)
-}
-
 fn anyone(fight: &Fight, me: usize) -> Heads {
     fight.foes(me)
 }
@@ -202,7 +197,7 @@ fn arms_of(fight: &Fight, v: usize, q: At) -> Option<At> {
 /// longest way to run, and not right at the wall if it can be helped: the ribbon with the move's name hangs there.
 fn places_for_the_cactus(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
-    for foe in movable(fight, me) {
+    for foe in fight.foes(me) {
         let at = fight.at(foe);
         let place = |dir| {
             let row = fight.row(at, dir, Line::flies(NEAR_BY)).reversed();
@@ -383,7 +378,7 @@ mod tests {
         assert_eq!((sq(&fight, 1), losses(&fight, 1).len()), ((5, 3), 1));
         assert!(fight.shut(cactus), "nobody gets onto the cactus");
         // It is pushed away, runs back, and then plays its own move from there.
-        fight.put(1, q(&fight, 2, 6), How::Push);
+        fight.put(1, q(&fight, 2, 6));
         walks(&mut fight, 1, &[(0, 6)]);
         let hugs = losses(&fight, 1);
         assert_eq!((fight.dist(fight.at(1), cactus), hugs.len()), (1, 2));

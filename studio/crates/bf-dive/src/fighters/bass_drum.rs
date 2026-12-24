@@ -93,7 +93,7 @@ fn middle(fight: &Fight) -> (f64, f64) {
 }
 
 fn at_its_feet(fight: &Fight, me: usize) -> Heads {
-    fight.near(me, 1).only(|v| !fight.of(v).dug)
+    fight.near(me, 1)
 }
 
 // ---- Kick drum
@@ -196,7 +196,7 @@ fn headers(fight: &Fight, me: usize) -> Vec<Aim> {
 
 /// The enemy that `foe` lands on when it drops onto `q`.
 fn falls_on(fight: &Fight, me: usize, foe: usize, q: At) -> Option<usize> {
-    let hurt = |&v: &usize| v != foe && fight.against(me, v) && !fight.of(v).dug;
+    let hurt = |&v: &usize| v != foe && fight.against(me, v);
     fight.who(q).filter(hurt)
 }
 
@@ -227,7 +227,7 @@ fn drum_head(fight: &mut Fight, me: usize, aim: Aim) {
 
 /// Who is the ball, and who keeps goal, if there are two of them.
 fn penalties(fight: &Fight, me: usize) -> Vec<Aim> {
-    let foes = fight.foes(me).only(|v| !fight.of(v).dug);
+    let foes = fight.foes(me);
     if foes.len() < 2 {
         return foes.into_iter().map(Aim::Foe).collect();
     }

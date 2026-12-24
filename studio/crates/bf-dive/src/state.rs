@@ -13,7 +13,6 @@ use crate::kit::Kit;
 use crate::lasting::{Stay, Stood};
 use crate::list::{List, Squares, best_of};
 use crate::moves::Moves;
-use crate::record::{Guard, Lay};
 use crate::setup::Setup;
 use crate::stage::{At, Dir, LARGEST, Sq, Stage};
 use crate::tape::Tape;
@@ -110,36 +109,7 @@ impl Field {
     }
 }
 
-/// The attack that a shield already stops: it holds for all of its hits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Held {
-    /// The turn of the attack.
-    pub sn: u16,
-    /// Whose attack.
-    pub by: u8,
-    /// What the shield does with it.
-    pub guard: Guard,
-}
-
-/// Something that somebody else keeps up until its own next turn is over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Kept {
-    /// Who.
-    pub by: u8,
-    /// The turn it was put up in.
-    pub sn: u16,
-}
-
-/// A cable to somebody whom half of every hit hurts too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Cable {
-    /// The other end.
-    pub to: u8,
-    /// Who plugged it in, and when.
-    pub kept: Kept,
-}
-
-/// What a fighter has left, what it is under, and what it remembers.
+/// What a fighter has left, where it is, and what it is under.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fighter {
     /// Its health; 0 is out.
@@ -150,250 +120,22 @@ pub(crate) struct Fighter {
     pub also: Squares,
     /// Whether it is off the stage for a while: nobody finds it, and nothing hurts it.
     pub away: bool,
-
-    /// The hits it took in the whole fight.
-    pub taken: u16,
-    /// The hits it took since its last turn.
-    pub since: u16,
-    /// How far its ability has built up: notes of the chord, hornets, organ stops.
-    pub built: u8,
-    /// The Valve combo: on whom, and how many taps.
-    pub combo: Option<(u8, u8)>,
-
     /// Whether it has hit somebody with its move on this turn.
     pub hit: bool,
-    /// How much harder this turn's hits are (1: not at all).
-    pub strong: f64,
-    /// How much harder its next turn's hits will be (1: not at all).
-    pub next: f64,
-    /// Whether that waits for a turn on which it hits somebody.
-    pub strong_waits: bool,
-    /// What is left of its hits while it is out of tune, muted or blinded (1: everything).
-    pub weak: f64,
-    /// For how many more turns, where it is more than one.
-    pub weak_for: u8,
-    /// Whether that only counts the turns on which it hits somebody.
-    pub weak_waits: bool,
-    /// Shrunk to half its strength for so many turns.
-    pub small: u8,
-    /// Red-hot, half again as strong, for so many turns.
-    pub hot: u8,
-    /// Grown to record size for so many turns.
-    pub record: u8,
-
-    /// The shield that is up.
-    pub shield: Option<Guard>,
-    /// The attack its last shield stops.
-    pub held: Option<Held>,
-    /// What its bell swallowed: half of it comes back with its next hits.
-    pub bank: f64,
-    /// Whether that has come back this turn.
-    pub paid: bool,
-    /// Who holds arches over it: every hit does half.
-    pub arch: Option<u8>,
-    /// Who keeps it in fog: no hit from further than one square.
-    pub fog: Option<u8>,
-    /// Folded shut: nothing hurts it.
-    pub shut: bool,
-    /// Dug in: nothing moves it.
-    pub dug: bool,
-    /// Whom it holds in its arms: half of every hit on it goes there.
-    pub hug: Option<u8>,
-    /// It hits whoever comes next to it.
-    pub skank: bool,
-
-    /// Burning for so many turns.
-    pub burn: u8,
-    /// How much a turn of that costs.
-    pub burn_cost: f64,
-    /// How much its poison costs every turn.
-    pub poison: f64,
-    /// Whose poison that is.
-    pub poison_by: u8,
-    /// Under a satellite for so many turns.
-    pub sat: u8,
-    /// How much a turn of that costs.
-    pub sat_cost: f64,
-    /// Whom its own queen stings, every turn.
-    pub queen: Option<u8>,
-    /// How much a sting costs.
-    pub queen_cost: f64,
-    /// What every step costs it on its next turn.
-    pub shiver: f64,
-
-    /// It misses its next turn.
+    /// Whether it misses its next turn.
     pub freeze: bool,
-    /// It can't walk for so many turns.
-    pub stuck: u8,
-    /// Who holds it so that it can't: it is free when that one goes out.
-    pub held_by: Option<u8>,
-    /// One step at most on its next turn.
-    pub slow: bool,
-    /// Under a hat: it can't hit on its next turn.
-    pub hat: bool,
-    /// Whom it runs from on its next turn.
-    pub scared: Option<u8>,
-    /// No special while this is 2 or more; it counts down with its turns.
-    pub mute: u8,
-
-    /// In whose spotlight it stands: everybody hits it half again as hard.
-    pub mark: Option<Kept>,
-    /// Its end of a cable.
-    pub cable: Option<Cable>,
-    /// Every hit of its side lands twice; the turn that began in.
-    pub flam: Option<u16>,
-    /// What its side's hits took off everybody since it put its pedal down.
-    pub rings: Option<[u16; HEADS]>,
 }
 
-impl Fighter {
-    /// A fresh one on `at`.
-    const fn on(at: u8) -> Fighter {
-        Fighter {
-            hp: HEALTH,
-            at,
-            also: Squares::NONE,
-            away: false,
-            taken: 0,
-            since: 0,
-            built: 0,
-            combo: None,
-            hit: false,
-            strong: 1.0,
-            next: 1.0,
-            strong_waits: false,
-            weak: 1.0,
-            weak_for: 0,
-            weak_waits: false,
-            small: 0,
-            hot: 0,
-            record: 0,
-            shield: None,
-            held: None,
-            bank: 0.0,
-            paid: false,
-            arch: None,
-            fog: None,
-            shut: false,
-            dug: false,
-            hug: None,
-            skank: false,
-            burn: 0,
-            burn_cost: 0.0,
-            poison: 0.0,
-            poison_by: 0,
-            sat: 0,
-            sat_cost: 0.0,
-            queen: None,
-            queen_cost: 0.0,
-            shiver: 0.0,
-            freeze: false,
-            stuck: 0,
-            held_by: None,
-            slow: false,
-            hat: false,
-            scared: None,
-            mute: 0,
-            mark: None,
-            cable: None,
-            flam: None,
-            rings: None,
-        }
-    }
-}
-
-/// What lies on a square.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Laid {
-    /// What.
-    pub what: Lay,
-    /// Whose: it only hurts the others.
-    pub by: u8,
-    /// The turn it is gone in.
-    pub until: u16,
-}
-
-/// Everything a turn can change, but for what is set up ([`Thing`]).
+/// Everything a turn can change, but for what stays on the stage ([`Stay`]).
 #[derive(Clone, Copy)]
 pub(crate) struct Board {
     /// The fighters.
     pub fighters: [Fighter; HEADS],
     /// Who stands on every square.
     pub who: [u8; SQUARES],
-    /// The turn in which the wall on every square is gone.
-    pub wall: [u16; SQUARES],
-    /// The turn in which the hole in every square is closed.
-    pub hole: [u16; SQUARES],
-    /// What lies on every square.
-    pub laid: [Option<Laid>; SQUARES],
 }
 
-/// Something set up that goes off, or goes on, later.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Thing {
-    /// What.
-    pub kind: ThingKind,
-    /// Whose.
-    pub by: u8,
-    /// How hard it hits, as a share of an average hit.
-    pub share: f64,
-    /// Its number on the tape.
-    pub id: u16,
-}
-
-/// What can be set up.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ThingKind {
-    /// A plunger that pops off somebody.
-    Pop { on: u8 },
-    /// A chord round somebody that resolves on it and everyone next to it.
-    Chord { on: u8 },
-    /// A snake round somebody that squeezes three times, and how often it has.
-    Coil { on: u8, squeezed: u8 },
-    /// A row (none: the whole stage) that sounds again once turn `until` is over.
-    Echo { row: Option<Row>, until: u16 },
-    /// A row that hurts whoever is in it after everybody else's turn.
-    Beam { row: Row },
-    /// The same for whoever is within two squares of its fighter.
-    Buzz,
-    /// Three by three squares that burst.
-    Pool { at: u8 },
-    /// Three rows that light up now and get hit later.
-    Years { squares: Squares },
-    /// A kettle that booms once more.
-    Kettle { at: u8, slid: bool },
-    /// Hornets that sting whoever starts a turn within two squares.
-    Hive { at: u8, until: u16 },
-    /// A waterspout that wanders after the nearest foe.
-    Spout { at: u8, until: u16 },
-    /// Its fighter springs open and throws back whoever is next to it.
-    Spring,
-}
-
-impl ThingKind {
-    /// The fighter it sits on, if it sits on one.
-    pub fn on(self) -> Option<usize> {
-        match self {
-            ThingKind::Pop { on } | ThingKind::Chord { on } | ThingKind::Coil { on, .. } => Some(usize::from(on)),
-            _ => None,
-        }
-    }
-
-    /// Whether it goes off once, at the start of its fighter's next turn.
-    pub fn goes_off_at_its_turn(self) -> bool {
-        matches!(
-            self,
-            ThingKind::Pop { .. }
-                | ThingKind::Chord { .. }
-                | ThingKind::Pool { .. }
-                | ThingKind::Years { .. }
-                | ThingKind::Kettle { .. }
-                | ThingKind::Spring
-        )
-    }
-}
-
-/// Where everybody stood and how much health they had at the start of a turn.
+/// Where everybody stood at some moment, and how much health they had.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Snapshot {
     /// Everyone's square.
@@ -455,10 +197,6 @@ pub(crate) struct Now {
     pub halted: bool,
     /// The square it has been told to walk to ([`crate::play::Given`]).
     pub wish: Option<u8>,
-    /// How it was one round ago.
-    pub before: Snapshot,
-    /// Every side's last hit, as a share of an average one (0: none yet).
-    pub last_hit: [f64; HEADS],
     /// What the last hit of all took.
     pub number: Option<Number>,
 }
@@ -467,35 +205,19 @@ pub(crate) struct Now {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Line {
     len: u8,
-    through: bool,
     floor: bool,
 }
 
 impl Line {
-    /// Through the air for `len` squares: over gaps, up to a wall.
+    /// Through the air for `len` squares: over gaps, up to a fence.
     pub const fn flies(len: u8) -> Line {
-        Line {
-            len,
-            through: false,
-            floor: false,
-        }
+        Line { len, floor: false }
     }
 
-    /// Along the floor for `len` squares: up to a gap or a wall.
+    /// Along the floor for `len` squares: up to a gap or a fence.
     pub const fn runs(len: u8) -> Line {
-        Line {
-            len,
-            through: false,
-            floor: true,
-        }
+        Line { len, floor: true }
     }
-
-    /// Right across the stage, through walls too.
-    pub const PIERCES: Line = Line {
-        len: FAR,
-        through: true,
-        floor: false,
-    };
 }
 
 /// A fight in progress, or a copy of it in somebody's head.
@@ -504,8 +226,6 @@ pub(crate) struct Fight {
     pub field: Rc<Field>,
     /// What does.
     pub board: Board,
-    /// What is set up, the oldest first.
-    pub things: Vec<Thing>,
     /// What stays on the stage and acts in everybody's turns, the oldest first.
     pub stays: Vec<Stay>,
     /// What that does to the squares.
@@ -516,8 +236,6 @@ pub(crate) struct Fight {
     pub now: Now,
     /// The one before it, unless that one was missed.
     pub last: Option<Rc<Past>>,
-    /// While something is handed on (a bat back, a cable), nothing is handed on from there.
-    pub busy: bool,
     /// Luck, time and the log; none in a head.
     pub tape: Option<Box<Tape>>,
     /// The fight as it stood when the one whose move is being played went out over it.
@@ -528,7 +246,6 @@ pub(crate) struct Fight {
 /// played to its end, but only in thought.
 struct Aside {
     board: Board,
-    things: Vec<Thing>,
     stays: Vec<Stay>,
     stood: Stood,
     tape: Option<Box<Tape>>,
@@ -549,19 +266,22 @@ impl Fight {
             q.map_or(0, |q| q as u8)
         };
         let mut board = Board {
-            fighters: std::array::from_fn(|i| Fighter::on(start(i))),
+            fighters: std::array::from_fn(|i| Fighter {
+                hp: HEALTH,
+                at: start(i),
+                also: Squares::NONE,
+                away: false,
+                hit: false,
+                freeze: false,
+            }),
             who: [NOBODY; SQUARES],
-            wall: [0; SQUARES],
-            hole: [0; SQUARES],
-            laid: [None; SQUARES],
         };
         for i in 0..field.heads {
             board.who[usize::from(board.fighters[i].at)] = i as u8;
         }
-        let mut fight = Fight {
+        Fight {
             field: Rc::new(field),
             board,
-            things: Vec::new(),
             stays: Vec::new(),
             stood: Stood::default(),
             came: 0,
@@ -579,20 +299,12 @@ impl Fight {
                 through: false,
                 halted: false,
                 wish: None,
-                before: Snapshot {
-                    at: [0; HEADS],
-                    hp: [0; HEADS],
-                },
-                last_hit: [0.0; HEADS],
                 number: None,
             },
             last: None,
-            busy: false,
             tape: Some(Box::new(tape)),
             aside: None,
-        };
-        fight.now.before = fight.snapshot();
-        fight
+        }
     }
 
     /// A copy to think with.
@@ -600,13 +312,11 @@ impl Fight {
         Fight {
             field: Rc::clone(&self.field),
             board: self.board,
-            things: self.things.clone(),
             stays: self.stays.clone(),
             stood: self.stood,
             came: self.came,
             now: self.now,
             last: self.last.clone(),
-            busy: false,
             tape: None,
             aside: None,
         }
@@ -615,12 +325,10 @@ impl Fight {
     /// Makes this copy the same as `other` again.
     pub fn think_again(&mut self, other: &Fight) {
         self.board = other.board;
-        self.things.clone_from(&other.things);
         self.stays.clone_from(&other.stays);
         (self.stood, self.came) = (other.stood, other.came);
         self.now = other.now;
         self.last.clone_from(&other.last);
-        self.busy = false;
         self.aside = None;
     }
 
@@ -629,7 +337,6 @@ impl Fight {
         if self.aside.is_none() {
             self.aside = Some(Box::new(Aside {
                 board: self.board,
-                things: self.things.clone(),
                 stays: self.stays.clone(),
                 stood: self.stood,
                 tape: self.tape.take(),
@@ -640,7 +347,7 @@ impl Fight {
     /// The move is over: what it only did in thought is forgotten.
     pub fn take_back(&mut self) {
         if let Some(aside) = self.aside.take() {
-            (self.board, self.things, self.tape) = (aside.board, aside.things, aside.tape);
+            (self.board, self.tape) = (aside.board, aside.tape);
             (self.stays, self.stood) = (aside.stays, aside.stood);
             self.on_time();
         }
@@ -711,15 +418,6 @@ impl Fight {
         self.there().only(|v| !self.against(me, v))
     }
 
-    /// The one on its side whose turn comes next after its own (itself, when it is alone).
-    pub fn next_mate(&self, me: usize) -> usize {
-        let heads = self.field.heads;
-        (1..=heads)
-            .map(|k| (me + k) % heads)
-            .find(|&v| self.alive(v) && !self.against(me, v))
-            .unwrap_or(me)
-    }
-
     /// Whether the fight would be over if `v` went out.
     pub fn over_without(&self, v: usize) -> bool {
         let rest = self.living().only(|w| w != v);
@@ -744,19 +442,9 @@ impl Fight {
         self.near_to(me, self.at(me), r)
     }
 
-    /// The mates within `r` squares of `me`, itself too, in line-up order.
-    pub fn mates_near(&self, me: usize, r: u8) -> Heads {
-        self.mates(me).only(|v| self.apart(me, v) <= r)
-    }
-
     /// The foe with the least health.
     pub fn weakest(&self, me: usize) -> Option<usize> {
         self.foes(me).into_iter().min_by_key(|&v| self.hp(v))
-    }
-
-    /// The foes in front of `me`, towards `dir` and an eighth of a circle to either side, within `r` squares.
-    pub fn fan(&self, me: usize, dir: Dir, r: u8) -> Heads {
-        self.near(me, r).only(|v| self.toward(me, v).apart(dir) <= 1)
     }
 
     /// The foes in a row from `from` towards `dir`, the first of them first.
@@ -786,15 +474,6 @@ impl Fight {
     /// The foes in a row from `me` towards `dir`, the first of them first.
     pub fn in_row(&self, me: usize, dir: Dir, line: Line) -> Heads {
         self.in_row_from(me, self.at(me), dir, line)
-    }
-
-    /// The foes in the row towards `dir` and the ones beside it, `len` squares far, the nearest first; `both`: the other
-    /// way too.
-    pub fn in_three_rows(&self, me: usize, dir: Dir, len: u8, both: bool) -> Heads {
-        let from = self.at(me);
-        self.foes(me)
-            .only(|v| self.beside_row(from, self.at(v), dir, len, both))
-            .sorted_by(|v| self.dist(from, self.at(v)))
     }
 
     /// Those of `some` that lie furthest towards `dir` first: the ones who have to move out of the way of the others.
@@ -828,8 +507,7 @@ impl Fight {
 
     /// How far the ability of `v` reaches.
     pub fn reach(&self, v: usize) -> u8 {
-        let grown = self.of(v).record > 0;
-        self.field.kit[v].reach + u8::from(grown)
+        self.field.kit[v].reach
     }
 
     /// The direction from one fighter towards another.
@@ -854,28 +532,9 @@ impl Fight {
         self.board.who[q] = v.map_or(NOBODY, |v| v as u8);
     }
 
-    /// Whether a wall stands on `q`.
-    pub fn walled(&self, q: At) -> bool {
-        self.board.wall[q] > self.now.sn
-    }
-
-    /// Whether the floor is broken at `q`.
-    pub fn broken(&self, q: At) -> bool {
-        self.board.hole[q] > self.now.sn
-    }
-
-    /// What lies on `q` just now.
-    pub fn lies(&self, q: At) -> Option<Laid> {
-        self.board.laid[q].filter(|l| l.until > self.now.sn)
-    }
-
-    /// Whether nobody can get onto `q`, even if nobody stands there: a wall, a hole, a bumper, or something that stays
-    /// on the stage and stands there.
+    /// Whether nobody can get onto `q`, even if nobody stands there: something that stays on the stage is in the way.
     pub fn shut(&self, q: At) -> bool {
-        self.walled(q)
-            || self.broken(q)
-            || self.stood.shut.has(q)
-            || self.lies(q).is_some_and(|l| l.what == Lay::Bumper)
+        self.stood.shut.has(q)
     }
 
     /// The same for `v`, whom something may stop that lets the other side pass.
@@ -929,7 +588,7 @@ impl Fight {
         let mut row = Row::new();
         let mut last = 0;
         for &(q, i) in self.field.stage.ray(from, dir) {
-            if i > line.len || line.floor && i > last + 1 || !line.through && (self.walled(q) || self.parted(from, q)) {
+            if i > line.len || line.floor && i > last + 1 || self.parted(from, q) {
                 break;
             }
             row.push(q);
@@ -938,21 +597,42 @@ impl Fight {
         row
     }
 
-    /// Whether `q` lies in the row from `from` towards `dir` or in one of the two beside it, at most `len` squares away.
-    fn beside_row(&self, from: At, q: At, dir: Dir, len: u8, both: bool) -> bool {
-        let (a, b) = (self.field.sq(from), self.field.sq(q));
-        let (x, y) = (i32::from(b.c - a.c), i32::from(b.r - a.r));
-        let (dx, dy) = (i32::from(dir.dc()), i32::from(dir.dr()));
-        let (along, across) = (x * dx + y * dy, x * dy - y * dx);
-        // (a diagonal's steps count two each, along it)
-        let far = i32::from(len) * if dir.slant() { 2 } else { 1 };
-        across.abs() <= 1 && (both || along > 0) && along.abs() <= far
+    /// The next square on the shortest way over the floor from `from` to the nearest of `to`, for something that walks
+    /// by itself: round everything that nobody gets onto, and round `avoid`. Of ways as short, the one that keeps
+    /// nearest to it. None when it is there already, or when no way leads there.
+    pub fn next_on_way(&self, from: At, to: Squares, avoid: Squares) -> Option<At> {
+        let mut steps = [FAR; SQUARES];
+        let mut line = List::<SQUARES>::new();
+        for q in to {
+            steps[q] = 0;
+            line.push(q);
+        }
+        let mut i = 0;
+        while let Some(s) = line.get(i) {
+            i += 1;
+            for t in Dir::ALL.into_iter().filter_map(|dir| self.step(s, dir)) {
+                if steps[t] == FAR && (t == from || !self.shut(t) && !avoid.has(t)) {
+                    steps[t] = steps[s] + 1;
+                    line.push(t);
+                }
+            }
+        }
+        let left = steps[from];
+        let next = Dir::ALL.into_iter().filter_map(|dir| self.step(from, dir));
+        let next = next.filter(|&t| left != FAR && steps[t] < left);
+        let far = |t: At| to.map(|q| self.straight(t, q)).fold(f64::INFINITY, f64::min);
+        best_of(next, |t| -far(t))
     }
 
-    /// The squares of three rows next to each other from `me` towards `dir`, `len` squares far; `both`: the other way too.
-    pub fn three_rows(&self, me: usize, dir: Dir, len: u8, both: bool) -> Squares {
-        let from = self.at(me);
-        let all = (0..self.field.stage.n()).filter(|&q| q != from && self.beside_row(from, q, dir, len, both));
-        all.collect()
+    // ---- time
+
+    /// How many turns a round has: one of everybody still in the fight.
+    pub fn round(&self) -> u16 {
+        self.living().len().max(2) as u16
+    }
+
+    /// The turn that comes `n` rounds after this one.
+    pub fn rounds(&self, n: u16) -> u16 {
+        self.now.sn + n * self.round()
     }
 }

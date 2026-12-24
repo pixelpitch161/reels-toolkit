@@ -157,7 +157,7 @@ const LEAP: Way = Way::flies(0.45, 1.1).landing();
 /// sides.
 fn whom_to_lead_and_where_to(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
-    for foe in fight.near(me, 5).only(|v| !fight.of(v).dug) {
+    for foe in fight.near(me, 5) {
         let chases = chases(fight, foe);
         let from = fight.field.sq(fight.at(foe));
         let mut ends = Squares::NONE;
@@ -208,7 +208,7 @@ fn friend_on(fight: &Fight, foe: usize, q: At) -> Option<usize> {
 fn chases(fight: &Fight, foe: usize) -> Vec<Chase> {
     let from = fight.at(foe);
     let floor = fight.floor(foe);
-    let hurts = |q: At| floor.cost[q] + fight.trap(foe, q).map_or(0.0, |t| t.0);
+    let hurts = |q: At| floor.cost[q];
     // (the Alto may still be on its way over some of them)
     let mut walked: Squares = fight.now.path.into_iter().collect();
     if !walked.none() {
@@ -335,7 +335,7 @@ fn anybody_in_the_sun(fight: &Fight, me: usize) -> bool {
 fn in_the_sun(fight: &Fight, me: usize) -> Heads {
     let there = fight.there();
     let sq = |v: usize| fight.field.sq(fight.at(v));
-    let before = |v: usize, w: usize| sq(w).c == sq(v).c && sq(w).r < sq(v).r && !fight.of(w).dug;
+    let before = |v: usize, w: usize| sq(w).c == sq(v).c && sq(w).r < sq(v).r;
     fight.foes(me).only(|v| !there.into_iter().any(|w| before(v, w)))
 }
 
@@ -381,9 +381,9 @@ mod tests {
         assert!(about(&hits(&fight, 2), &[1.0]) && about(&hits(&fight, 3), &[0.5]));
         assert_eq!((sq(&fight, 2), sq(&fight, 3)), ((4, 3), (5, 3)));
         // Nobody is behind the Harp, but with its back to the edge its shadow falls to the side, where somebody is.
-        fight.put(3, q(&fight, 6, 3), How::Push);
-        fight.put(2, q(&fight, 6, 4), How::Push);
-        fight.put(0, q(&fight, 3, 3), How::Push);
+        fight.put(3, q(&fight, 6, 3));
+        fight.put(2, q(&fight, 6, 4));
+        fight.put(0, q(&fight, 3, 3));
         play_at(&mut fight, 0, Slot::Ability, Aim::Foe(3));
         assert_eq!((hits(&fight, 2).len(), hits(&fight, 3).len()), (2, 2));
     }
@@ -403,7 +403,7 @@ mod tests {
         assert!(about(&hits(&fight, 2), &[1.2]));
         // On its friend it doesn't come to a stop, but beside it.
         let to = q(&fight, 6, 6);
-        fight.put(0, q(&fight, 4, 3), How::Push);
+        fight.put(0, q(&fight, 4, 3));
         assert!(
             whom_to_lead_and_where_to(&fight, 0)
                 .iter()
@@ -452,11 +452,11 @@ mod tests {
         play(&mut fight, 0, Slot::Low);
         assert!(about(&hits(&fight, 2), &[2.5]) && hits(&fight, 3).is_empty());
         // Beside its friend's shadow it is fried as well, but not in that of an enemy.
-        fight.put(3, q(&fight, 4, 6), How::Push);
+        fight.put(3, q(&fight, 4, 6));
         play(&mut fight, 0, Slot::Low);
         assert!(about(&hits(&fight, 2), &[2.5, 1.5]) && about(&hits(&fight, 3), &[1.5]));
-        fight.put(3, q(&fight, 1, 6), How::Push);
-        fight.put(2, q(&fight, 0, 3), How::Push);
+        fight.put(3, q(&fight, 1, 6));
+        fight.put(2, q(&fight, 0, 3));
         assert!(!anybody_in_the_sun(&fight, 0));
     }
 }

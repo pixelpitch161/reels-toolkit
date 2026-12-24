@@ -150,9 +150,9 @@ fn above_the_drill(fight: &Fight, me: usize) -> Heads {
     above(fight, me, fight.at(me))
 }
 
-/// Whom it gets at from `q`: nobody who holds on to the floor.
+/// Whom it gets at from `q`.
 fn above(fight: &Fight, me: usize, q: At) -> Heads {
-    fight.near_to(me, q, DRILLS).only(|v| !fight.of(v).dug)
+    fight.near_to(me, q, DRILLS)
 }
 
 /// It dives in right where it is if it can, or else after as few steps as will do.
@@ -245,7 +245,7 @@ const FLUNG: Way = Way::flies(0.7, 1.4);
 /// `skids`, from where, and to where: down to the drill (1) or not (0).
 fn slides(fight: &mut Fight, it: It, foe: usize, at: At, hit: impl FnOnce(&mut Fight) -> u16) {
     let from = fight.at(foe);
-    let (far, dug) = (fight.dist(at, from), fight.of(foe).dug);
+    let far = fight.dist(at, from);
     if far == 1 {
         // (the first ones do that while the floor tips, before the big beat)
         let first = it.born == fight.now.sn && fight.now.beats < 4;
@@ -260,11 +260,11 @@ fn slides(fight: &mut Fight, it: It, foe: usize, at: At, hit: impl FnOnce(&mut F
                     -fight.straight(q, from)
                 })
             });
-            if let Some(q) = out.filter(|_| !dug) {
+            if let Some(q) = out {
                 fight.send(foe, q, FLUNG);
             }
         });
-    } else if far == SLOPE && !dug {
+    } else if far == SLOPE {
         let down = fight.spots(at, 1).filter(|&q| fight.dist(q, from) == 1);
         if let Some(q) = best_of(down, |q| -fight.straight(q, at) - 0.1 * fight.straight(q, from)) {
             fight.does(it, say("skids").on(foe).at(from).at(q));
@@ -292,6 +292,7 @@ fn cut_time(fight: &mut Fight, me: usize) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::bagpipes;
     use super::super::testing::*;
     use super::*;
 
@@ -330,15 +331,20 @@ mod tests {
     }
 
     #[test]
-    fn it_goes_below_walls_and_people() {
+    fn it_goes_below_a_trunk_and_people() {
         let mut fight = on_stage(&[
             ("SOUSAPHONE", (0, 3)),
             ("TUBA", (1, 3)),
             ("FLUTE", (4, 3)),
             ("VIOLIN", (2, 3)),
         ]);
-        let wall = [q(&fight, 3, 2), q(&fight, 3, 3), q(&fight, 3, 4)];
-        fight.wall(2, wall);
+        let [foot, middle, tip, past] = [(3, 2), (3, 3), (3, 4), (3, 5)].map(|(c, r)| q(&fight, c, r));
+        let trunk = bagpipes::Own::Trunk {
+            lies: [foot, middle, tip].into_iter().collect(),
+            ends: (foot as u8, past as u8),
+            bridges: false,
+        };
+        fight.comes_to_stay(2, trunk, Span::Open, say("log"));
         let on: Vec<Aim> = fight.act(0, Slot::Ability).aims(&fight, 0);
         assert!(on.contains(&Aim::Foe(2)));
         play_at(&mut fight, 0, Slot::Ability, Aim::Foe(2));
@@ -367,7 +373,7 @@ mod tests {
         assert_eq!(own(&fight, 0).len(), 1);
         // Pulled out of there by somebody it is free, too.
         let away = q(&fight, 6, 6);
-        fight.put(1, away, How::Push);
+        fight.put(1, away);
         assert!(own(&fight, 0).is_empty());
     }
 

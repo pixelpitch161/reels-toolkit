@@ -8,7 +8,6 @@ mod brain;
 pub mod clock;
 pub mod dial;
 mod fighters;
-mod floor;
 pub mod judge;
 pub mod kit;
 mod lasting;

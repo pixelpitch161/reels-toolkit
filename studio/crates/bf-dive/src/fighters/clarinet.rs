@@ -162,7 +162,7 @@ fn a_knights_jump_away(fight: &Fight, me: usize) -> Heads {
         let (dc, dr) = ((q.c - p.c).abs(), (q.r - p.r).abs());
         dc.min(dr) == 1 && dc.max(dr) == 2
     };
-    let stands = |v: usize| !fight.of(v).dug && !fight.shut_to(fight.at(v), me) && !fight.parted(from, fight.at(v));
+    let stands = |v: usize| !fight.shut_to(fight.at(v), me) && !fight.parted(from, fight.at(v));
     fight.foes(me).only(|v| jump(v) && stands(v))
 }
 
@@ -369,7 +369,7 @@ fn roofs(fight: &Fight, mid: At, street: At) -> Option<[At; 2]> {
 /// Where each enemy can come down: on a friend two squares away, and the street there that is nearest to it and the farthest.
 fn streets(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut all = Vec::new();
-    for foe in fight.foes(me).only(|v| !fight.of(v).dug) {
+    for foe in fight.foes(me) {
         let mid = fight.at(foe);
         let there = |q: &At| fight.dist(mid, *q) == 2 && !fight.parted(mid, *q) && roofs(fight, mid, *q).is_some();
         let friends = fight.foes(me).only(|v| v != foe && there(&fight.at(v)));

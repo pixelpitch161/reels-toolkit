@@ -357,7 +357,7 @@ mod tests {
         };
         assert_eq!(walks_in(&fight), [false, false], "and nobody through it");
         // Pushed out from under it, and that square is shut too.
-        fight.put(2, q(&fight, 3, 5), How::Push);
+        fight.put(2, q(&fight, 3, 5));
         assert!(fight.shut(q(&fight, 3, 3)) && fight.most_steps(2) > 0);
         walks(&mut fight, 0, &[]);
         assert!(fight.stays.is_empty() && fight.most_steps(3) > 0, "it has got up");

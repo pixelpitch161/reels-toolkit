@@ -132,11 +132,6 @@ impl Lasts for Own {
     }
 }
 
-/// `v` can be moved: it isn't down in a trench or the like.
-fn loose(fight: &Fight, v: usize) -> bool {
-    !fight.of(v).dug
-}
-
 // ---- Gulp
 
 /// How far from the Tuba it spits somebody, and among how many squares it chooses for each.
@@ -149,7 +144,7 @@ fn whom_and_where(fight: &Fight, me: usize) -> Vec<Aim> {
     let there = fight.spots(at, SPITS);
     let foes = fight.foes(me);
     let mut aims = Vec::new();
-    for foe in fight.near(me, 2).only(|v| loose(fight, v)) {
+    for foe in fight.near(me, 2) {
         let others = foes.only(|v| v != foe);
         let beside = |q: At| others.into_iter().filter(|&v| fight.far(q, v) <= 1).count();
         let mut some = List::<SQUARES>::new();
@@ -261,13 +256,11 @@ fn hic(fight: &mut Fight, me: usize, beats: f64, it: Option<It>) {
     if fight.of(me).away {
         return;
     }
-    let near = fight.near(me, FAR_UP);
-    let foe = near.only(|v| loose(fight, v)).first().or(near.first());
+    let foe = fight.near(me, FAR_UP).first();
     let from = fight.at(me);
     let at = foe.map_or(from, |v| fight.at(v));
-    // (where there is no room, or that one can't be moved, it bounces back to where it was)
-    let out = foe.filter(|&v| loose(fight, v));
-    let out = out.and_then(|_| {
+    // (where there is no room, it bounces back to where it was)
+    let out = foe.and_then(|_| {
         best_of(fight.spots(at, 2), |q| {
             fight.straight(q, from) - 3.0 * fight.straight(q, at)
         })

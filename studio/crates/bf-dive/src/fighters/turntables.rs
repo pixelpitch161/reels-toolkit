@@ -473,7 +473,7 @@ mod tests {
         let hit = Some((Slot::Ability, Aim::Foe(0)));
         turn(&mut fight, 1, &[(5, 3), (4, 3), (3, 3)], hit);
         assert_eq!((losses(&fight, 0).len(), fight.stays.len()), (1, 1));
-        fight.put(0, q(&fight, 0, 0), How::Push);
+        fight.put(0, q(&fight, 0, 0));
         turn(&mut fight, 0, &[], Some((Slot::Lv3, Aim::Foe(1))));
         assert_eq!(fight.hp(0), 1000, "it was never hit");
         assert!(fight.stays.is_empty(), "nor was there an echo");
