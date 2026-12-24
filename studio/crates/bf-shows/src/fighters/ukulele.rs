@@ -2,8 +2,9 @@
 //! bare feet; what it stands on is another thing each time.
 //!
 //! - Ordinary, Surf's up (wave, area (small)): the page's staff rears up as a breaker and carries it over; the nose of
-//!   its board goes into the enemy's glass, and the wave falls on both. The foam leaves something behind: a crab, a
-//!   starfish, or two soles.
+//!   its board goes into the enemy's glass, and the wave falls on both. The foam leaves the enemy as something else each
+//!   time: in a pink flamingo for a swim ring, whose plug then goes; on the board, which it has stolen, while the
+//!   Ukulele stands on its head in the foam; or in a sand castle with a pennant, which it shakes off.
 //! - LV2 FACEPALM (area): a palm tree on an island of sand; it hauls the crown back by the leash of its board, a beat a
 //!   notch, and lets go: on the way over the crown becomes a hand. Coconuts for whoever stands near, the last one for
 //!   itself. The print of its leaf stays, seven narrow blades.

@@ -3,10 +3,11 @@
 //! fat black tyre on its bow. A striped rope runs from its stern out of the picture, and every attack asks the same thing:
 //! what is on the other end?
 //!
-//! - Ordinary, Tug life (straight, pierce): it chugs over, BOMPs the enemy with its tyre and shoves it along. Then the
-//!   rope is out, TWANG, and it hauls. What comes changes: something stronger, which has it home stern first (the smoke
-//!   stays hanging there, and then goes after it); somebody's washing line, whose polka-dot drawers land on the enemy's
-//!   head; the piece of the quay it never was untied from.
+//! - Ordinary, Tug life (straight, pierce): it chugs over and BOMPs the enemy with its tyre. It stops; what it has in tow
+//!   does not, and comes down on the enemy. That changes: somebody's washing line, whose polka-dot drawers the enemy then
+//!   wears, until they SNAP on to the tug's own head; nothing, for what holds the rope is stronger, TWANG, and has it home
+//!   stern first (the smoke stays hanging there, and then goes after it); the piece of the quay it never was untied from,
+//!   with a gull asleep on it.
 //! - LV2, OH BUOY (big ring): a jolly buoy with a bell slides in on the rope. The tug bumps it over, its hat flies off, and
 //!   it is a sea mine. A hot potato: every touch lights a quarter of its lamp, tug, enemy, tug, enemy, BOOM. The hat comes
 //!   down on the enemy, and now it is the buoy: ding, ding.

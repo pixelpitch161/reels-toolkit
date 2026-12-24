@@ -2,14 +2,16 @@
 //! plunger, the cup, the bowler, the time that stops), played out as gags.
 //!
 //! - Ordinary, Plunger mute (straight, sticky): it goes wah, wah on its own bell with a red sink plunger, then throws it on
-//!   a cord. THWOCK: it sticks to the enemy's glass and nods there for a bar, until a tug at the cord: POP. The next time it
-//!   comes handle first, looks about, and turns round before it strikes. And the time after that it pumps, as one does at a
-//!   blocked sink, and out comes what sat in the pipe: an octopus, which goes home on the plunger.
+//!   a cord. THWOCK: it sticks to the enemy's glass for a bar, until a tug at the cord: POP. The first time it pumps, as one
+//!   does at a blocked sink, and out comes what sat in the pipe: an octopus, which sits down on the enemy with the plunger
+//!   for a hat. The next time a whole set follows it, five, one after another. And the time after that it comes handle
+//!   first, turns round before it strikes, stands on the page, and the enemy ticks to and fro on its handle, a metronome.
 //! - LV2, WA-WA (shield): every ball of its side puts up a striped umbrella: open, shut, open. One is left over, and it
 //!   holds it out to the enemy, crook first. How kind. FWUMP: up goes the enemy, hanging on it; the wind turns it inside
 //!   out, and down it comes, the enemy sitting in it. It looks out over the edge. Nothing. SNAP: it shuts.
-//! - LV3, DERBY HAT (trap): it tips its bowler politely and flicks it over the page, down over the enemy's eyes. A bar
-//!   later a circus mallet folds hat and ball flat: BONK.
+//! - LV3, DERBY HAT (trap): it tips its bowler politely and flicks it over the page, down over the enemy's eyes. More hats
+//!   follow, a boater, a fez, a cowboy's, a party cone, until it sways under a whole tower. A bar later a circus mallet
+//!   folds hats and ball flat: BONK.
 //! - LOW, STOP-TIME (freeze): it clicks a pocket watch. The page goes grey, a clock's face lies round the enemy; its double
 //!   strolls round and hangs four cream pies in the air, at the four quarters. Click: the clock runs again. The enemy
 //!   ends as a cake with a cherry on it, and sits out its next turn.
