@@ -467,8 +467,9 @@ fn in_the_order_of_time(m: &Match, still_up: Vec<BTreeSet<Sign>>, still_there: V
                 up[*who].clear();
                 out.insert(*who);
             }
-            // What a sign is there for ends it.
-            What::Skip { who } => {
+            // What a sign is there for ends it. (Who is off the stage misses its turn, too, or whom a move keeps from it
+            // that shows that in its own way.)
+            What::Skip { who } if up[*who].contains(&Sign::Freeze) => {
                 let off = What::Off {
                     who: *who,
                     sign: Sign::Freeze,
