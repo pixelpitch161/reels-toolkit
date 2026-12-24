@@ -1,40 +1,10 @@
 {
  "format": 1,
- "updated": "2026-12-23T17:40:22Z",
+ "updated": "2026-12-24T21:44:13Z",
  "requests": [
   {
-   "fight": "Bass Trombone vs Trombone",
-   "kind": "Not in app yet",
-   "people": 4,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@yo__al3x",
-     "said": "Bass trombone vs trombone now / Bass trombone vs trombone 🪊 / Wrong trombone vs bass trombone"
-    },
-    {
-     "platform": "TT",
-     "handle": "@cheezyballsog",
-     "said": "TROMBONE VS BASS TROMBONE!!!! SETTLE THE DEBATE OF WHICH IS BETTER"
-    },
-    {
-     "platform": "IG",
-     "handle": "@tucushoan",
-     "said": "Trombone vs bass trombone plss / Trombone vs bass trombone"
-    },
-    {
-     "platform": "IG",
-     "handle": "@s1lv3r098",
-     "said": "Bass trombone vs trombone / Bass trombone vs trombone"
-    }
-   ],
-   "last_asked": "2026-12-22",
-   "example": "Bass trombone vs trombone",
-   "notes": "Bass Trombone is built, in the app after the next install"
-  },
-  {
    "fight": "Marimba vs Vibraphone",
-   "kind": "Not in app yet",
+   "kind": "New",
    "people": 3,
    "asks": [
     {
@@ -55,7 +25,27 @@
    ],
    "last_asked": "2026-12-05",
    "example": "Do marimba vs vibraphone",
-   "notes": "Vibraphone is built, in the app after the next install"
+   "notes": "Vibraphone is in the app since 1.33.0"
+  },
+  {
+   "fight": "Drums vs Mic",
+   "kind": "New",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@scytheslicer2",
+     "said": "Drum set vs voice (from someone else)"
+    },
+    {
+     "platform": "IG",
+     "handle": "@santitimaurevivas",
+     "said": "Drumset vs voice / So we're just doing street band instruments now, what's next drumset vs voice, actually wait good idea do that / Drum set vs voice / Drum set vs voice / Drums vs voice"
+    }
+   ],
+   "last_asked": "2026-12-23",
+   "example": "Drumset vs voice",
+   "notes": "Mic (the fighter first called Voice, renamed Dec 22) is in the app since 1.32.0"
   },
   {
    "fight": "Bassoon vs Euphonium",
@@ -78,64 +68,104 @@
    "notes": ""
   },
   {
-   "fight": "Drums vs Tenor Sax",
+   "fight": "Ophicleide vs Sarrusophone",
    "kind": "New",
    "people": 2,
    "asks": [
     {
-     "platform": "YT",
-     "handle": "@NikoQuevedo-w2e6i",
-     "said": "You should do drum set versus tenors (request)"
+     "platform": "TT",
+     "handle": "@ovtdd",
+     "said": "do the sarrusaphone next, maybe that vs ophecelide"
     },
     {
      "platform": "YT",
-     "handle": "@MilesSchweizer",
-     "said": "DRUKIT VS TENER SAX PLS"
+     "handle": "@Superheated-Steam",
+     "said": "Can you do Ophicleide vs Sarrusophone? / Ophicleide vs Sarrusophone? / Can you do Ohicleide vs Sarrusophone?"
     }
    ],
-   "last_asked": "2026-12-20",
-   "example": "DRUKIT VS TENER SAX PLS",
-   "notes": ""
+   "last_asked": "2026-12-22",
+   "example": "Can you do Ophicleide vs Sarrusophone?",
+   "notes": "Sarrusophone is in the app since 1.33.0"
   },
   {
-   "fight": "Alto Sax vs Violin",
+   "fight": "Bass Clarinet vs Contra-alto Clarinet",
    "kind": "New",
    "people": 2,
    "asks": [
-    {
-     "platform": "IG",
-     "handle": "@gustavo_violino_",
-     "said": "Violin vs Sax alto lol"
-    },
-    {
-     "platform": "IG",
-     "handle": "@froggy0v0",
-     "said": "Alto sax vs violin"
-    }
-   ],
-   "last_asked": "2026-12-19",
-   "example": "Alto sax vs violin",
-   "notes": ""
-  },
-  {
-   "fight": "Drums vs Mic",
-   "kind": "New",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@scytheslicer2",
-     "said": "Drum set vs voice (from someone else)"
-    },
     {
      "platform": "IG",
      "handle": "@santitimaurevivas",
-     "said": "Drumset vs voice / So we're just doing street band instruments now, what's next drumset vs voice, actually wait good idea do that / Drum set vs voice / Drum set vs voice"
+     "said": "Deserved, now do contralto clarinet vs bass clarinet"
+    },
+    {
+     "platform": "TT",
+     "handle": "@ink.hyena",
+     "said": "Bass clarinet vs contra alto clarinet"
     }
    ],
    "last_asked": "2026-12-18",
-   "example": "Drumset vs voice",
-   "notes": "Mic (the fighter first called Voice, renamed Dec 22) is in the app since 1.32.0"
+   "example": "now do contralto clarinet vs bass clarinet",
+   "notes": "Contra-alto Clarinet is in the app since 1.33.0"
+  },
+  {
+   "fight": "Alto Clarinet vs Alto Sax",
+   "kind": "New",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@r4zorman08",
+     "said": "Please do alto clarinet vs alto sax"
+    },
+    {
+     "platform": "IG",
+     "handle": "@epicdingoes",
+     "said": "Alto clarinet vs alto sax"
+    }
+   ],
+   "last_asked": "2026-12-10",
+   "example": "Alto clarinet vs alto sax",
+   "notes": "Alto Clarinet is in the app since 1.33.0"
+  },
+  {
+   "fight": "Contra-alto Clarinet vs Contrabass Clarinet",
+   "kind": "New",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@tx.daniel67",
+     "said": "contrabass clarinet vs contra alto clarinet"
+    },
+    {
+     "platform": "TT",
+     "handle": "@bassclarinet_player326",
+     "said": "Contra alto clarinet vs Contrabass clarinet?"
+    }
+   ],
+   "last_asked": "2026-12-10",
+   "example": "contrabass clarinet vs contra alto clarinet",
+   "notes": "Contra-alto Clarinet is in the app since 1.33.0"
+  },
+  {
+   "fight": "Bari Sax vs Trombone",
+   "kind": "Rematch",
+   "people": 2,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@rabbids7208",
+     "said": "Baritone Saxophone VS Trombone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH! / Trombone VS Bari Sax. (I’m a Bari sax player) / Bari Sax vs Trombone Rematch!"
+    },
+    {
+     "platform": "YT",
+     "handle": "@CHEESE-108",
+     "said": "Rematch of Trombone Vs Baritone Saxophone?"
+    }
+   ],
+   "last_asked": "2026-12-24",
+   "example": "Baritone Saxophone VS Trombone REMATCH!!!",
+   "notes": "Fought once (Trombone vs Bari Sax)"
   },
   {
    "fight": "Euphonium vs Tuba",
@@ -219,66 +249,6 @@
    "notes": ""
   },
   {
-   "fight": "Bass Trombone vs anyone",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@alejandro_gonzalez3313",
-     "said": "make a bass trombone"
-    },
-    {
-     "platform": "IG",
-     "handle": "@jbdubs392",
-     "said": "when are we getting bass trombone / they still havent done bass tbn 🫩"
-    }
-   ],
-   "last_asked": "2026-12-23",
-   "example": "make a bass trombone",
-   "notes": "Bass Trombone is built, in the app after the next install"
-  },
-  {
-   "fight": "Ophicleide vs Sarrusophone",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@ovtdd",
-     "said": "do the sarrusaphone next, maybe that vs ophecelide"
-    },
-    {
-     "platform": "YT",
-     "handle": "@Superheated-Steam",
-     "said": "Can you do Ophicleide vs Sarrusophone? / Ophicleide vs Sarrusophone? / Can you do Ohicleide vs Sarrusophone?"
-    }
-   ],
-   "last_asked": "2026-12-22",
-   "example": "Can you do Ophicleide vs Sarrusophone?",
-   "notes": "Sarrusophone is built, in the app after the next install"
-  },
-  {
-   "fight": "Bass Clarinet vs Contra-alto Clarinet",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@santitimaurevivas",
-     "said": "Deserved, now do contralto clarinet vs bass clarinet"
-    },
-    {
-     "platform": "TT",
-     "handle": "@ink.hyena",
-     "said": "Bass clarinet vs contra alto clarinet"
-    }
-   ],
-   "last_asked": "2026-12-18",
-   "example": "now do contralto clarinet vs bass clarinet",
-   "notes": "Contra-alto Clarinet is built, in the app after the next install"
-  },
-  {
    "fight": "Piccolo Trumpet vs Trumpet",
    "kind": "Not in app yet",
    "people": 2,
@@ -299,46 +269,6 @@
    "notes": "Piccolo Trumpet isn't in the app yet; asks every day"
   },
   {
-   "fight": "Alto Clarinet vs Alto Sax",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@r4zorman08",
-     "said": "Please do alto clarinet vs alto sax"
-    },
-    {
-     "platform": "IG",
-     "handle": "@epicdingoes",
-     "said": "Alto clarinet vs alto sax"
-    }
-   ],
-   "last_asked": "2026-12-10",
-   "example": "Alto clarinet vs alto sax",
-   "notes": "Alto Clarinet is built, in the app after the next install"
-  },
-  {
-   "fight": "Contra-alto Clarinet vs Contrabass Clarinet",
-   "kind": "Not in app yet",
-   "people": 2,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@tx.daniel67",
-     "said": "contrabass clarinet vs contra alto clarinet"
-    },
-    {
-     "platform": "TT",
-     "handle": "@bassclarinet_player326",
-     "said": "Contra alto clarinet vs Contrabass clarinet?"
-    }
-   ],
-   "last_asked": "2026-12-10",
-   "example": "contrabass clarinet vs contra alto clarinet",
-   "notes": "Contra-alto Clarinet is built, in the app after the next install"
-  },
-  {
    "fight": "Alto Clarinet vs Basset Horn",
    "kind": "Not in app yet",
    "people": 2,
@@ -356,7 +286,7 @@
    ],
    "last_asked": "2026-12-05",
    "example": "Alto Clarinet vs. Basset Horn",
-   "notes": "Neither is in the app yet"
+   "notes": "Basset Horn isn't in the app (Alto Clarinet is)"
   },
   {
    "fight": "Contrabass Clarinet vs Contrabass Flute",
@@ -377,6 +307,51 @@
    "last_asked": "2026-10-31",
    "example": "Contrabass flute vs Contrabass clarinet…",
    "notes": "Contrabass Flute isn't in the app yet"
+  },
+  {
+   "fight": "Cimbasso vs Sarrusophone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@emmett_the_great_2",
+     "said": "Cimbasso vs sarrusaphone"
+    }
+   ],
+   "last_asked": "2026-12-24",
+   "example": "Cimbasso vs sarrusaphone",
+   "notes": "Cimbasso and Sarrusophone are in the app since 1.33.0"
+  },
+  {
+   "fight": "Baritone Horn vs Bass Trombone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@isc_trmbn",
+     "said": "Bass trombones vs Baritone plisss🙌"
+    }
+   ],
+   "last_asked": "2026-12-24",
+   "example": "Bass trombones vs Baritone plisss🙌",
+   "notes": "\"Baritone\" may mean Bari Sax. Bass Trombone is in the app since 1.33.0"
+  },
+  {
+   "fight": "Baritone Horn vs Flute",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@knowtok67",
+     "said": "Baritone vs flute pls"
+    }
+   ],
+   "last_asked": "2026-12-23",
+   "example": "Baritone vs flute pls",
+   "notes": "\"Baritone\" may mean Bari Sax"
   },
   {
    "fight": "Baritone Horn vs Bass Trumpet",
@@ -439,6 +414,36 @@
    "notes": "Said \"human voice\" (Mic is the singing fighter)"
   },
   {
+   "fight": "Cimbasso vs Tenor Sax",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@emmett_the_great_2",
+     "said": "Cimbasso vs tenor sax"
+    }
+   ],
+   "last_asked": "2026-12-22",
+   "example": "Cimbasso vs tenor sax",
+   "notes": "Cimbasso is in the app since 1.33.0"
+  },
+  {
+   "fight": "Bari Sax vs Cimbasso",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@emmett_the_great_2",
+     "said": "Cimbasso vs bari sax"
+    }
+   ],
+   "last_asked": "2026-12-22",
+   "example": "Cimbasso vs bari sax",
+   "notes": "Cimbasso is in the app since 1.33.0"
+  },
+  {
    "fight": "Bari Sax vs Oboe",
    "kind": "New",
    "people": 1,
@@ -482,6 +487,21 @@
    "last_asked": "2026-12-21",
    "example": "oboe vs flugelhorn",
    "notes": ""
+  },
+  {
+   "fight": "Bass Trombone vs Cimbasso",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@emmett_the_great_2",
+     "said": "Cimbasso vs bass trombone / When Cimbasso? / Cimbasso (not released) LV2: blast. LV3: hard tonguing. LOW: not a contrabass trombone"
+    }
+   ],
+   "last_asked": "2026-12-21",
+   "example": "Cimbasso vs bass trombone",
+   "notes": "Bass Trombone and Cimbasso are in the app since 1.33.0. Also sketched a Cimbasso move set"
   },
   {
    "fight": "Electric Guitar vs Piano",
@@ -604,6 +624,36 @@
    "notes": "Asked in Spanish (fliscorno = flugelhorn)"
   },
   {
+   "fight": "Cimbasso vs English Horn",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@arnoldoarguetarivas6",
+     "said": "CIMBASSO vs Corno Inglés"
+    }
+   ],
+   "last_asked": "2026-12-15",
+   "example": "CIMBASSO vs Corno Inglés",
+   "notes": "Cimbasso is in the app since 1.33.0. Asked in Spanish by one TikTok viewer"
+  },
+  {
+   "fight": "Glockenspiel vs Vibraphone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@arnoldoarguetarivas6",
+     "said": "Balafón vs Marimba y METALÓFONO vs Xilófono y vibráfono vs Glockenspiel"
+    }
+   ],
+   "last_asked": "2026-12-15",
+   "example": "vibráfono vs Glockenspiel",
+   "notes": "Glockenspiel and Vibraphone are in the app since 1.33.0. Asked in Spanish by one TikTok viewer"
+  },
+  {
    "fight": "Oboe vs Piano",
    "kind": "New",
    "people": 1,
@@ -634,6 +684,21 @@
    "notes": ""
   },
   {
+   "fight": "Bass Clarinet vs Bass Trombone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@emmett_the_great_2",
+     "said": "Bass trombone VS bass clarinet"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Bass trombone VS bass clarinet",
+   "notes": "Bass Trombone is in the app since 1.33.0"
+  },
+  {
    "fight": "Bassoon vs English Horn",
    "kind": "New",
    "people": 1,
@@ -647,6 +712,36 @@
    "last_asked": "2026-12-14",
    "example": "Bassoon vs english horn",
    "notes": "Asked twice on Dec 14"
+  },
+  {
+   "fight": "Bass Oboe vs Bass Recorder",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@mribnd_katallarangashangus",
+     "said": "Bass Oboe vs Bass Recorder😮"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "Bass Oboe vs Bass Recorder",
+   "notes": "Bass Oboe and Bass Recorder are in the app since 1.33.0"
+  },
+  {
+   "fight": "Bass Clarinet vs Bass Oboe",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@nathan.chan1109",
+     "said": "bass oboe bass clarinet"
+    }
+   ],
+   "last_asked": "2026-12-14",
+   "example": "bass oboe bass clarinet",
+   "notes": "Bass Oboe is in the app since 1.33.0"
   },
   {
    "fight": "Soprano Sax vs Soprillo Sax",
@@ -784,6 +879,21 @@
    "notes": ""
   },
   {
+   "fight": "Bass Flute vs Piccolo",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@ikercerveragomera_",
+     "said": "piccolo VS bass flute piccolo VS clarinet piccolo VS tenor Sax piccolo VS. french horn piccolo VS oboe"
+    }
+   ],
+   "last_asked": "2026-12-09",
+   "example": "piccolo VS bass flute",
+   "notes": "Bass Flute is in the app since 1.33.0"
+  },
+  {
    "fight": "Baritone Horn vs Tenor Sax",
    "kind": "New",
    "people": 1,
@@ -829,6 +939,36 @@
    "notes": ""
   },
   {
+   "fight": "Bari Sax vs Contra-alto Clarinet",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@abel_themanic",
+     "said": "Contraalto Clarinet vs Euphonium or Bari"
+    }
+   ],
+   "last_asked": "2026-12-08",
+   "example": "Contraalto Clarinet vs Euphonium or Bari",
+   "notes": "Contra-alto Clarinet is in the app since 1.33.0"
+  },
+  {
+   "fight": "Contra-alto Clarinet vs Euphonium",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@abel_themanic",
+     "said": "Contraalto Clarinet vs Euphonium or Bari"
+    }
+   ],
+   "last_asked": "2026-12-08",
+   "example": "Contraalto Clarinet vs Euphonium or Bari",
+   "notes": "Contra-alto Clarinet is in the app since 1.33.0"
+  },
+  {
    "fight": "Baritone Horn vs Tuba",
    "kind": "New",
    "people": 1,
@@ -857,6 +997,21 @@
    "last_asked": "2026-12-06",
    "example": "Tuba vs oboe",
    "notes": ""
+  },
+  {
+   "fight": "Contrabassoon vs Sarrusophone",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@fwtx.mason16",
+     "said": "Contrabasoon vs sarrusophone next 🙏"
+    }
+   ],
+   "last_asked": "2026-12-06",
+   "example": "Contrabasoon vs sarrusophone next",
+   "notes": "Sarrusophone is in the app since 1.33.0"
   },
   {
    "fight": "Tenor Sax vs Tuba",
@@ -934,6 +1089,21 @@
    "notes": ""
   },
   {
+   "fight": "Bass Flute vs Bassoon",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "YT",
+     "handle": "@Futur3St4r",
+     "said": "Hihi!! I think you should do Bass Flute and Bassoon ;)"
+    }
+   ],
+   "last_asked": "2026-11-28",
+   "example": "you should do Bass Flute and Bassoon",
+   "notes": "Bass Flute is in the app since 1.33.0"
+  },
+  {
    "fight": "Piano vs Violin",
    "kind": "New",
    "people": 1,
@@ -947,6 +1117,21 @@
    "last_asked": "2026-11-27",
    "example": "Piano vs violin",
    "notes": ""
+  },
+  {
+   "fight": "Glockenspiel vs Tuba",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "YT",
+     "handle": "@SephiaMaroon",
+     "said": "Glockenspiel vs. tuba"
+    }
+   ],
+   "last_asked": "2026-11-27",
+   "example": "Glockenspiel vs. tuba",
+   "notes": "Glockenspiel is in the app since 1.33.0"
   },
   {
    "fight": "Electric Guitar vs Piccolo",
@@ -1067,6 +1252,21 @@
    "last_asked": "2026-11-21",
    "example": "Tuba vs sax alto",
    "notes": ""
+  },
+  {
+   "fight": "Bass Clarinet vs Bass Recorder",
+   "kind": "New",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "TT",
+     "handle": "@adrianlorenzo15xd",
+     "said": "Bass recorder vs Bass clarinet"
+    }
+   ],
+   "last_asked": "2026-11-21",
+   "example": "Bass recorder vs Bass clarinet",
+   "notes": "Bass Recorder is in the app since 1.33.0"
   },
   {
    "fight": "Trumpet vs Violin",
@@ -1279,19 +1479,34 @@
    "notes": ""
   },
   {
-   "fight": "Bari Sax vs Trombone",
+   "fight": "Euphonium vs Ophicleide",
    "kind": "Rematch",
    "people": 1,
    "asks": [
     {
      "platform": "TT",
-     "handle": "@rabbids7208",
-     "said": "Baritone Saxophone VS Trombone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH!!! / Trombone VS Baritone Saxophone REMATCH! / Trombone VS Bari Sax. (I’m a Bari sax player)"
+     "handle": "@pierreya1",
+     "said": "Rematch now"
     }
    ],
-   "last_asked": "2026-12-22",
-   "example": "Baritone Saxophone VS Trombone REMATCH!!!",
-   "notes": "Fought once (Trombone vs Bari Sax)"
+   "last_asked": "2026-12-24",
+   "example": "Rematch now",
+   "notes": "Said under Ophicleide vs Euphonium"
+  },
+  {
+   "fight": "Euphonium vs Trumpet",
+   "kind": "Rematch",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "YT",
+     "handle": "@YADUDE1612",
+     "said": "HEAR ME OUT TRUMPET VS EUPHONIUM REMATCH!!! again not forcing and I just wanna say thank you for doing my other suggestion and it means a lot Dude keep up the good work"
+    }
+   ],
+   "last_asked": "2026-12-23",
+   "example": "TRUMPET VS EUPHONIUM REMATCH!!!",
+   "notes": ""
   },
   {
    "fight": "Contrabass vs Tuba",
@@ -1429,36 +1644,6 @@
    "notes": ""
   },
   {
-   "fight": "Cimbasso vs Tenor Sax",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@emmett_the_great_2",
-     "said": "Cimbasso vs tenor sax"
-    }
-   ],
-   "last_asked": "2026-12-22",
-   "example": "Cimbasso vs tenor sax",
-   "notes": "Cimbasso is built, in the app after the next install"
-  },
-  {
-   "fight": "Bari Sax vs Cimbasso",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@emmett_the_great_2",
-     "said": "Cimbasso vs bari sax"
-    }
-   ],
-   "last_asked": "2026-12-22",
-   "example": "Cimbasso vs bari sax",
-   "notes": "Cimbasso is built, in the app after the next install"
-  },
-  {
    "fight": "Slide Trumpet vs Trombone",
    "kind": "Not in app yet",
    "people": 1,
@@ -1502,21 +1687,6 @@
    "last_asked": "2026-12-21",
    "example": "next you should do marching baritone [if there is one] vs concert baritone",
    "notes": "Marching Baritone is not in the app (Baritone Horn is)"
-  },
-  {
-   "fight": "Bass Trombone vs Cimbasso",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@emmett_the_great_2",
-     "said": "Cimbasso vs bass trombone / When Cimbasso? / Cimbasso (not released) LV2: blast. LV3: hard tonguing. LOW: not a contrabass trombone"
-    }
-   ],
-   "last_asked": "2026-12-21",
-   "example": "Cimbasso vs bass trombone",
-   "notes": "Bass Trombone and Cimbasso are built, in the app after the next install. Also sketched a Cimbasso move set"
   },
   {
    "fight": "Electric Harp vs Sitar",
@@ -1909,21 +2079,6 @@
    "notes": "Neither is in the app. Asked in Spanish by one TikTok viewer who listed about 30 pairs on Dec 15"
   },
   {
-   "fight": "Cimbasso vs English Horn",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@arnoldoarguetarivas6",
-     "said": "CIMBASSO vs Corno Inglés"
-    }
-   ],
-   "last_asked": "2026-12-15",
-   "example": "CIMBASSO vs Corno Inglés",
-   "notes": "Cimbasso is built, in the app after the next install. Asked in Spanish by one TikTok viewer"
-  },
-  {
    "fight": "Bongos vs Djembe",
    "kind": "Not in app yet",
    "people": 1,
@@ -2044,21 +2199,6 @@
    "notes": "Neither is in the app. Asked in Spanish by one TikTok viewer who listed about 30 pairs on Dec 15"
   },
   {
-   "fight": "Glockenspiel vs Vibraphone",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@arnoldoarguetarivas6",
-     "said": "Balafón vs Marimba y METALÓFONO vs Xilófono y vibráfono vs Glockenspiel"
-    }
-   ],
-   "last_asked": "2026-12-15",
-   "example": "vibráfono vs Glockenspiel",
-   "notes": "Glockenspiel and Vibraphone are built, in the app after the next install. Asked in Spanish by one TikTok viewer"
-  },
-  {
    "fight": "Timbales vs Timpani",
    "kind": "Not in app yet",
    "people": 1,
@@ -2072,21 +2212,6 @@
    "last_asked": "2026-12-15",
    "example": "Timbal vs Timpani",
    "notes": "Timbales aren't in the app. Asked in Spanish by one TikTok viewer who listed about 30 pairs on Dec 15"
-  },
-  {
-   "fight": "Bass Clarinet vs Bass Trombone",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@emmett_the_great_2",
-     "said": "Bass trombone VS bass clarinet"
-    }
-   ],
-   "last_asked": "2026-12-14",
-   "example": "Bass trombone VS bass clarinet",
-   "notes": "Bass Trombone is built, in the app after the next install"
   },
   {
    "fight": "Curved Tenor Sax vs Straight Tenor Sax",
@@ -2104,21 +2229,6 @@
    "notes": "Two shapes of Tenor Sax; the app has one"
   },
   {
-   "fight": "Bass Oboe vs Bass Recorder",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@mribnd_katallarangashangus",
-     "said": "Bass Oboe vs Bass Recorder😮"
-    }
-   ],
-   "last_asked": "2026-12-14",
-   "example": "Bass Oboe vs Bass Recorder",
-   "notes": "Bass Oboe and Bass Recorder are built, in the app after the next install"
-  },
-  {
    "fight": "Alto Clarinet vs Tenoroon",
    "kind": "Not in app yet",
    "people": 1,
@@ -2131,7 +2241,7 @@
    ],
    "last_asked": "2026-12-14",
    "example": "Tenoroon vs alto clarinet",
-   "notes": "Neither is in the app"
+   "notes": "Tenoroon isn't in the app (Alto Clarinet is)"
   },
   {
    "fight": "Piccolo vs Piccolo Trombone",
@@ -2147,21 +2257,6 @@
    "last_asked": "2026-12-14",
    "example": "Piccolo Trombone vs Piccolo would be a funny battle",
    "notes": "Piccolo Trombone isn't in the app"
-  },
-  {
-   "fight": "Bass Clarinet vs Bass Oboe",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@nathan.chan1109",
-     "said": "bass oboe bass clarinet"
-    }
-   ],
-   "last_asked": "2026-12-14",
-   "example": "bass oboe bass clarinet",
-   "notes": "Bass Oboe is built, in the app after the next install"
   },
   {
    "fight": "Contrabassoon vs Didgeridoo",
@@ -2251,22 +2346,7 @@
    ],
    "last_asked": "2026-12-10",
    "example": "Contralto clarinet vs qlto horn",
-   "notes": "Neither is in the app yet"
-  },
-  {
-   "fight": "Bass Flute vs Piccolo",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@ikercerveragomera_",
-     "said": "piccolo VS bass flute piccolo VS clarinet piccolo VS tenor Sax piccolo VS. french horn piccolo VS oboe"
-    }
-   ],
-   "last_asked": "2026-12-09",
-   "example": "piccolo VS bass flute",
-   "notes": "Bass Flute is built, in the app after the next install"
+   "notes": "Alto Horn isn't in the app (Contra-alto Clarinet is)"
   },
   {
    "fight": "Piccolo vs Subcontrabassoon",
@@ -2297,36 +2377,6 @@
    "last_asked": "2026-12-08",
    "example": "Valve trombone vs bass trumpet",
    "notes": "Valve Trombone isn't in the app"
-  },
-  {
-   "fight": "Bari Sax vs Contra-alto Clarinet",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@abel_themanic",
-     "said": "Contraalto Clarinet vs Euphonium or Bari"
-    }
-   ],
-   "last_asked": "2026-12-08",
-   "example": "Contraalto Clarinet vs Euphonium or Bari",
-   "notes": "Contra-alto Clarinet is built, in the app after the next install"
-  },
-  {
-   "fight": "Contra-alto Clarinet vs Euphonium",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@abel_themanic",
-     "said": "Contraalto Clarinet vs Euphonium or Bari"
-    }
-   ],
-   "last_asked": "2026-12-08",
-   "example": "Contraalto Clarinet vs Euphonium or Bari",
-   "notes": "Contra-alto Clarinet is built, in the app after the next install"
   },
   {
    "fight": "Piccolo vs Subcontrabass Tuba",
@@ -2374,21 +2424,6 @@
    "notes": "Viola da Gamba isn't in the app"
   },
   {
-   "fight": "Contrabassoon vs Sarrusophone",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "IG",
-     "handle": "@fwtx.mason16",
-     "said": "Contrabasoon vs sarrusophone next 🙏"
-    }
-   ],
-   "last_asked": "2026-12-06",
-   "example": "Contrabasoon vs sarrusophone next",
-   "notes": "Sarrusophone is built, in the app after the next install"
-  },
-  {
    "fight": "Contrabass Trombone vs Sarrusophone",
    "kind": "Not in app yet",
    "people": 1,
@@ -2401,7 +2436,7 @@
    ],
    "last_asked": "2026-12-05",
    "example": "Do contrabass trombone VS sarrsophone",
-   "notes": "Neither is in the app"
+   "notes": "Contrabass Trombone isn't in the app (Sarrusophone is)"
   },
   {
    "fight": "Harp vs Lyre",
@@ -2431,7 +2466,7 @@
    ],
    "last_asked": "2026-12-05",
    "example": "Try Glock vs Xylophone",
-   "notes": "Neither is in the app"
+   "notes": "Xylophone isn't in the app (Glockenspiel is)"
   },
   {
    "fight": "C Melody Sax vs Mezzo-soprano Sax",
@@ -2494,21 +2529,6 @@
    "notes": "Contrabass Sax isn't in the app"
   },
   {
-   "fight": "Bass Flute vs Bassoon",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "YT",
-     "handle": "@Futur3St4r",
-     "said": "Hihi!! I think you should do Bass Flute and Bassoon ;)"
-    }
-   ],
-   "last_asked": "2026-11-28",
-   "example": "you should do Bass Flute and Bassoon",
-   "notes": "Bass Flute is built, in the app after the next install"
-  },
-  {
    "fight": "Harpsichord vs Music Box",
    "kind": "Not in app yet",
    "people": 1,
@@ -2569,21 +2589,6 @@
    "notes": "Stylophone isn't in the app"
   },
   {
-   "fight": "Glockenspiel vs Tuba",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "YT",
-     "handle": "@SephiaMaroon",
-     "said": "Glockenspiel vs. tuba"
-    }
-   ],
-   "last_asked": "2026-11-27",
-   "example": "Glockenspiel vs. tuba",
-   "notes": "Glockenspiel is built, in the app after the next install"
-  },
-  {
    "fight": "Cimbasso vs E-flat Clarinet",
    "kind": "Not in app yet",
    "people": 1,
@@ -2596,7 +2601,7 @@
    ],
    "last_asked": "2026-11-25",
    "example": "Cimbasso vs e flat clarinet",
-   "notes": "Neither is in the app"
+   "notes": "E-flat Clarinet isn't in the app (Cimbasso is)"
   },
   {
    "fight": "Flute vs Xylophone",
@@ -2626,7 +2631,7 @@
    ],
    "last_asked": "2026-11-24",
    "example": "Sarrusophone vs oboe d’ amore",
-   "notes": "Neither is in the app"
+   "notes": "Oboe d'Amore isn't in the app (Sarrusophone is)"
   },
   {
    "fight": "Classical Guitar vs Trumpet",
@@ -2642,21 +2647,6 @@
    "last_asked": "2026-11-22",
    "example": "classical guitar VS trumpet",
    "notes": "Classical Guitar isn't in the app (Acoustic Guitar is)"
-  },
-  {
-   "fight": "Bass Clarinet vs Bass Recorder",
-   "kind": "Not in app yet",
-   "people": 1,
-   "asks": [
-    {
-     "platform": "TT",
-     "handle": "@adrianlorenzo15xd",
-     "said": "Bass recorder vs Bass clarinet"
-    }
-   ],
-   "last_asked": "2026-11-21",
-   "example": "Bass recorder vs Bass clarinet",
-   "notes": "Bass Recorder is built, in the app after the next install"
   },
   {
    "fight": "Snare Drum vs Triangle",
@@ -2854,6 +2844,21 @@
    "notes": ""
   },
   {
+   "fight": "Team fight: Baritone Horn & Euphonium vs Trumpet & Bass Trumpet",
+   "kind": "Other idea",
+   "people": 1,
+   "asks": [
+    {
+     "platform": "IG",
+     "handle": "@judemcollier",
+     "said": "Baritone horn and euphonium vs trumpet and bass trumpet please,day 1"
+    }
+   ],
+   "last_asked": "2026-12-24",
+   "example": "Baritone horn and euphonium vs trumpet and bass trumpet please,day 1",
+   "notes": ""
+  },
+  {
    "fight": "Team fight: Tenor Sax & Bari Sax vs Soprano Sax & Alto Sax",
    "kind": "Other idea",
    "people": 1,
@@ -2896,7 +2901,7 @@
    ],
    "last_asked": "2026-12-22",
    "example": "How about the ultimate percussion fight, any mallet percussion vs. timpani",
-   "notes": "Marimba is in the app; Vibraphone and Glockenspiel come with the next install"
+   "notes": "Marimba, Vibraphone and Glockenspiel are all in the app now"
   },
   {
    "fight": "Three-way: Tuba vs Euphonium vs Trombone",
@@ -2986,7 +2991,7 @@
    ],
    "last_asked": "2026-11-21",
    "example": "flute & piccolo vs alto flute & bass flute",
-   "notes": "Alto Flute and Bass Flute aren't in the app"
+   "notes": "Alto Flute isn't in the app (Bass Flute is)"
   },
   {
    "fight": "Boss fight: 4 fighters vs 1",
