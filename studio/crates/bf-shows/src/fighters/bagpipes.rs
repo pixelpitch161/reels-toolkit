@@ -2520,7 +2520,7 @@ fn bag_burst(fx: &mut Fx, s: &Strike) {
 /// The bang: rags of tartan, a white star of torn seams, and the three drones off over the page.
 fn burst(fx: &mut Fx, c: P, age: f64, seed: u64) {
     let u = seg(age, 0.0, 0.32);
-    let big = lerp(0.5, 0.85, seg(u, 0.0, 0.5)) * (1.0 - ei(seg(u, 0.5, 1.0)));
+    let big = lerp(0.36, 0.5, seg(u, 0.0, 0.5)) * (1.0 - ei(seg(u, 0.5, 1.0)));
     if u < 1.0 && big > 0.05 {
         // (it grows and shrinks away evenly: the picture must not jump to white, nor from white to green)
         let mut t = Tool::new(Place::page(HIGH));

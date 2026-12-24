@@ -2146,8 +2146,9 @@ impl Run {
         let enters = -1.9;
         let comes = eo(seg(s.b, enters, -0.3));
         let treads = 1.4 * s.on(0.0, last.max(0.1));
-        let off_ = seg(s.b, last + 0.35, 3.3);
-        let x = stands - 30.0 * (1.0 - comes) + treads + 46.0 * off_ * off_;
+        // (off with a start, and not faster than this: it fills the picture, and what comes from under it is dark)
+        let off_ = seg(s.b, last + 0.35, (last + 1.3).clamp(3.3, 3.97));
+        let x = stands - 30.0 * (1.0 - comes) + treads + 40.0 * off_ * (0.35 + 0.65 * off_);
         let pace = (1.0 - seg(s.b, -0.8, -0.35)) + seg(s.b, last + 0.35, last + 0.7);
         Run {
             enters,
@@ -2338,7 +2339,8 @@ fn blanket(t: &mut Tool) {
     let shift = |pts: Vec<P>| -> Vec<P> { pts.into_iter().map(|p| (p.0 - 0.02, p.1)).collect() };
     t.slab(&cloth(1.0), GOLD);
     t.slab(&shift(cloth(0.93)), STEEL).flat();
-    t.slab(&shift(cloth(0.76)), STEEL_HI).flat();
+    // (not as light as it could be: it fills the picture, and is gone from it in two frames)
+    t.slab(&shift(cloth(0.76)), mix(STEEL, STEEL_HI, 0.3)).flat();
     // the clef: a dot, its bow, and two points
     let bow = smooth(
         &[

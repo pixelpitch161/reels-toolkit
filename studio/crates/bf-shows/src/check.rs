@@ -47,7 +47,8 @@ pub const MEAN: f64 = 1.5;
 pub const SLOWEST: f64 = 2.0;
 
 /// The most the mean brightness of the whole picture moves from one frame to the next, levels of 255: more is a flash,
-/// and this mode has none; and as the match's last pop bursts, for a beat, whose light may fill the room.
+/// and this mode has none; and as the match's last pop bursts, for a beat and a half: its light may fill the room, and the
+/// room goes dark round it, so that whatever big thing is on its way off the page then leaves a darker picture behind it.
 pub const STEP: f64 = 8.0;
 pub const LAST_POP: f64 = 18.0;
 
@@ -395,7 +396,7 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
 /// on its way over the page changes how bright the picture is too, and that is no flash.
 fn steps(c: &Case, turn: &Turn, beat: f64) -> (Step, f64) {
     let fps = f64::from(FPS);
-    let last_pop = |t: f64| (c.pic.record().t_ko).is_some_and(|ko| (ko..ko + beat).contains(&t));
+    let last_pop = |t: f64| (c.pic.record().t_ko).is_some_and(|ko| (ko..ko + 1.5 * beat).contains(&t));
     let frames = (turn.t_aim * fps).ceil() as usize..=((turn.t_one + LAST * beat) * fps) as usize;
     let mean = |t: f64, camera: f64| {
         let img = c.pic.look_at(t, c.pic.camera(camera));

@@ -18,8 +18,8 @@
 use super::horn::{drawing, flare, smoke};
 use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
-    sin, smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE,
@@ -903,7 +903,12 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64, bare: bool) {
     daredevil(
         fx,
         up((p.0, p.1 - high + sinks), MID + if stuck < 0.0 { 0.4 } else { 0.0 }),
-        points + if bare && stuck > 0.4 { 0.16 * sin(s.t * 17.0) } else { 0.0 },
+        points
+            + if bare && stuck > 0.4 {
+                0.16 * sin(s.t * 17.0)
+            } else {
+                0.0
+            },
         K,
         s.t,
         limp,

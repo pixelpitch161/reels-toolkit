@@ -37,7 +37,10 @@ fn the_table_knows_every_attack() {
         for (attack, nth) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0), (3, 0)] {
             let beats = gestures(name, attack, nth);
             assert!(!beats.is_empty(), "{name} {attack} {nth}: nothing is seen of it");
-            assert!(beats.windows(2).all(|w| w[0] < w[1]), "{name} {attack} {nth}: {beats:?}");
+            assert!(
+                beats.windows(2).all(|w| w[0] < w[1]),
+                "{name} {attack} {nth}: {beats:?}"
+            );
             assert!(
                 beats.iter().all(|b| (A1..=A4).contains(b)),
                 "{name} {attack} {nth}: {beats:?}"
