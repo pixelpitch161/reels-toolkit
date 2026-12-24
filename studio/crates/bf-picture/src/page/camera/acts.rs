@@ -13,7 +13,8 @@ use bf_barfight::page::{BALL_R, PAGE_W};
 /// What is wanted in the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Wants {
-    /// The shooter and what goes on there: a circle, its middle from the shooter's in balls, and its radius in balls.
+    /// The shooter and what goes on there: a circle, its middle from the shooter's in balls (x toward the other side), and
+    /// its radius in balls.
     Shooter((f64, f64), f64),
     /// The page's lower edge under the shooter and its target, this many balls wide.
     Foot(f64),
@@ -30,7 +31,7 @@ pub(super) struct Act {
 }
 
 /// The attacks that want something.
-pub(super) const ACTS: [Act; 5] = [
+pub(super) const ACTS: [Act; 6] = [
     // Hammer throw: the chain winds its own thrower up, who stands there dizzy and bursts out of it
     act("BASS TRUMPET", None, Wants::Shooter((0.0, 0.0), 1.7), 2.0, 3.0),
     // CATHEDRAL: a little ghost rings the bell to one side of the shooter's window, on beats 1, 2 and 3
@@ -47,6 +48,8 @@ pub(super) const ACTS: [Act; 5] = [
     act("BASS GUITAR", Some(Low), Wants::Shooter((0.0, 0.6), 2.2), 1.5, 3.0),
     // RHAPSODY: the cat with its chin on the page's edge pulls the yarn tight
     act("CLARINET", Some(Low), Wants::Foot(10.0), 2.0, 3.0),
+    // BAD HAIR DAY: Medusa sits between the shooter and all it strikes, wakes, and sees herself in the mirror
+    act("OPHICLEIDE", Some(Low), Wants::Shooter((4.4, 0.0), 2.9), -4.0, 3.4),
 ];
 
 /// A row of the table.
@@ -67,6 +70,7 @@ impl Act {
         match self.wants {
             Wants::Shooter((x, y), r) => {
                 let r = r * BALL_R;
+                let x = if me[0] > PAGE_W / 2.0 { -x } else { x };
                 Some([(me[0] + x * BALL_R).clamp(r, PAGE_W - r), me[1] + y * BALL_R, r])
             }
             Wants::Foot(_) => None,

@@ -154,14 +154,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "OPHICLEIDE",
         winds: [
-            // Keyed serpent
-            Wind::from(&[A1, A2, A2N], A3),
-            // SHED SKIN
-            Wind::from(&[A1, A2, A3], A4),
-            // CONSTRICT
-            Wind::from(&[A1, A2, A3], A4),
-            // THE SERPENT
-            Wind::from(&[A1, A2, A4], A4),
+            // Whiplash
+            Wind::from(&[A1, A2, A3], A4N),
+            // FORBIDDEN FRUIT
+            Wind::from(&[A1N, A2N, A4], A4N),
+            // SNAKE
+            Wind::from(&[A1, A2, A3, A3N, A4], A4N),
+            // BAD HAIR DAY
+            Wind::from(&[A1, A2N, A3N], A4N),
         ],
     },
     Row {

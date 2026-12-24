@@ -590,23 +590,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Ophicleide (Low brass): Keyed serpent, a snake
+    // Ophicleide (Low brass): Whiplash, its ball cracks a brass snake like a whip
     Kit {
         fighter: "OPHICLEIDE",
         attack: Attack {
-            name: "Keyed serpent",
+            name: "Whiplash",
             flight: Flight::Wave,
             landing: Landing::Plain,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // SHED SKIN: its old skin is left as a decoy that takes the next hit
+            // FORBIDDEN FRUIT: the ball bites the apple, is struck by lightning, and is ashamed for a turn
             Special {
                 level: Level::Lv2,
-                name: "SHED SKIN",
-                form: Form::Shield,
-                beats: &[(0, 1.0)],
+                name: "FORBIDDEN FRUIT",
+                form: Form::Freeze,
+                beats: &[(0, 0.9)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -614,10 +614,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // CONSTRICT: coils round a ball and squeezes now and again next turn
+            // SNAKE: eats the ball on a phone's screen, grows too long, and bites itself next turn
             Special {
                 level: Level::Lv3,
-                name: "CONSTRICT",
+                name: "SNAKE",
                 form: Form::Trap,
                 beats: &[(0, 0.5)],
                 power: 1.0,
@@ -627,12 +627,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // THE SERPENT: a great serpent winds over the page and bites up to three balls
+            // BAD HAIR DAY: Medusa opens her eyes, and every enemy ball is stone
             Special {
                 level: Level::Low,
-                name: "THE SERPENT",
-                form: Form::Swarm,
-                beats: &[(0, 0.85), (1, 0.85), (2, 0.85)],
+                name: "BAD HAIR DAY",
+                form: Form::EveryBall,
+                beats: &[(0, 0.9)],
                 power: 1.25,
                 ignore_cover: false,
                 weaken: false,
