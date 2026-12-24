@@ -153,6 +153,8 @@ fn stretched(t: &mut Tool, spine: &[(P, f64)], wide: impl Fn(usize) -> f64) {
 /// How long its body is, in balls, and how many folds it has.
 const LONG: f64 = 4.3;
 const FOLDS: usize = 7;
+/// How big its head is drawn: its jaws go round a whole ball.
+const HEAD: f64 = 1.3;
 
 /// Its head: it looks the way `way`, its jaws are open by `open` (radians), its cheeks full by `fat`, and it is as green as
 /// `sick` says.
@@ -161,12 +163,13 @@ fn head(fx: &mut Fx, at: P3, way: f64, open: f64, fat: f64, sick: f64) {
     // two jaws hinged beside each other, with a keyboard for teeth
     for side in [-1.0, 1.0] {
         let a = way + side * open;
-        let hinge = off((at.0, at.1), way, -0.1, side * 0.2);
-        let mut t = Tool::new(Place {
+        let hinge = off((at.0, at.1), way, -0.1 * HEAD, side * 0.2 * HEAD);
+        let place = Place {
             at: up(hinge, at.2),
             x: (cos(a), sin(a)),
             y: (-side * sin(a), side * cos(a)),
-        });
+        };
+        let mut t = Tool::new(place.scaled(HEAD, HEAD));
         for i in 0..5 {
             let x = 0.3 + 0.25 * f64::from(i);
             let long = if i == 4 { 0.16 } else { 0.27 };
@@ -195,11 +198,12 @@ fn head(fx: &mut Fx, at: P3, way: f64, open: f64, fat: f64, sick: f64) {
             .flat();
         fx.tool(t);
     }
-    let mut t = Tool::new(Place {
+    let place = Place {
         at: (at.0, at.1, at.2 + 0.1),
         x: (cos(way), sin(way)),
         y: (-sin(way), cos(way)),
-    });
+    };
+    let mut t = Tool::new(place.scaled(HEAD, HEAD));
     for side in [-1.0, 1.0] {
         t.taper(
             &[(-0.45, 0.3 * side), (-0.3, 0.8 * side), (0.05, 1.12 * side)],
@@ -307,7 +311,7 @@ impl Grub {
                     t.dot(polar(tail, way, -0.36 * j), r, IVORY);
                 }
             }
-            let slim = 0.7 + self.fat.1;
+            let slim = 0.85 + self.fat.1;
             if let Some((far, glass)) = self.lump {
                 // the folds go wide over it, and it is seen between them
                 let each = self.long / FOLDS as f64;
@@ -427,7 +431,7 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     let b = s.b;
     let holds = b < 1.25;
     let shake = if holds {
-        sin(TAU * 2.0 * b) * (1.0 - 0.5 * s.on(0.6, 1.25))
+        2.0 * sin(TAU * 2.0 * b) * (1.0 - 0.5 * s.on(0.6, 1.25))
     } else {
         0.0
     };
@@ -439,9 +443,9 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
             long: LONG * (1.0 - 0.93 * folded),
             shake,
             open: if holds {
-                0.8 + 0.35 * fade(s.age, 0.05)
+                0.55 + 0.35 * fade(s.age, 0.05)
             } else {
-                0.8 - 0.68 * s.on(1.25, 1.45) + 0.5 * burps
+                0.55 - 0.43 * s.on(1.25, 1.45) + 0.5 * burps
             },
             fat: (1.3 * bump(s.on(1.3, 1.62)), 0.12 * burps),
             way: creep.way + 0.14 * shake,
@@ -463,6 +467,22 @@ fn well(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
                 ..Pose::REST
             },
         );
+    }
+    // (what is in it flies out of it at every jerk)
+    if let Some(q) = s.blows.first().filter(|q| q.landed() && !q.popped && !q.shielded) {
+        for i in 0..5u32 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            fx.splash(
+                up(off(q.at, creep.way, 0.0, 1.3 * side), MID + 0.5),
+                Some(creep.way + side * PI / 2.0),
+                s.since(0.13 + 0.25 * f64::from(i)),
+                0.5,
+                5,
+                7.0,
+                mix(q.glass, WHITE, 0.2),
+                s.seed + 30 + u64::from(i),
+            );
+        }
     }
     // the packet opens
     let opens = s.on(2.3, 2.75);
