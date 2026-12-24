@@ -17,21 +17,28 @@ use bf_picture::page::strike::geom::{
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, BRASS_HI, BRASS_LO, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SILVER, Show, Strike, Tool, WHITE,
-    Wear, Worn, hex, mix, thud, up,
+    Act, BRASS, BRASS_HI, BRASS_LO, Blow, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, SILVER, Show,
+    Strike, Tool, WHITE, Wants, Wear, Worn, hex, luma, mix, thud, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(lever_punch).hit(PUNCH),
     lv2: Act::new(foot_pedal).marks(hobnails).hit(STAMP),
-    lv3: Act::new(seven_levers).marks(knuckles).hit(PUNCH),
+    // (the machine stands between the two sides: its reels are what one waits for, its coins what one gets)
+    lv3: Act::new(jackpot)
+        .marks(loose_change)
+        .hit(COINS)
+        .camera(Wants::Shooter((4.9, -0.9), 3.3), -4.0, 3.4),
     low: Act::new(below_hearing).marks(boarded_up).hit(CELLAR),
     wears: Some(boot_on),
 };
 
 /// A glove full of horsehair.
 const PUNCH: Hit = Hit { dust: 0.6, ..Hit::FULL };
+
+/// A coin as big as a ball: gold rings, and little dust.
+const COINS: Hit = Hit { dust: 0.4, ..Hit::FULL }.in_col(hex(0xffe9a0));
 
 /// A boot from above.
 const STAMP: Hit = Hit {
@@ -519,188 +526,573 @@ fn hobnails(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- SEVEN LEVERS: a peacock's tail of fists
+// ---- JACKPOT: a one-armed bandit, and you are what is on its reels
 
-/// How many arms it has; how long an upper arm is.
-const ARMS: usize = 7;
-const UPPER: f64 = 2.5;
+/// Its cherries, its gold, and their leaves.
+const CHERRY: Col = hex(0xe5303c);
+const GOLD: Col = hex(0xffce3a);
+const GOLD_HI: Col = hex(0xfff4b8);
+const GOLD_LO: Col = hex(0xb06a16);
+const LEAF: Col = hex(0x3da34c);
 
-/// One of the seven: the angle it punches at, how far its knuckles get, and whether they find something there.
-struct Arm {
-    way: f64,
-    far: f64,
-    finds: bool,
+/// The machine on its own page, its foot's middle at the origin, its arm to the left: half as wide as it is and as tall;
+/// its three windows (how high their middles are, how far apart, half as wide and half as high as they are); the mouth
+/// its coins come out of, its tray, the hub of its arm and how long that is.
+const BANDIT: (f64, f64) = (2.4, 6.9);
+const PANE: (f64, f64, f64, f64) = (4.05, 1.33, 0.58, 0.80);
+const MOUTH: P = (0.0, 2.22);
+const TRAY: P = (0.0, 0.95);
+const HUB: P = (-2.5, 3.1);
+const ARM: f64 = 2.8;
+/// The beats it comes down on, its arm is pulled by, and its reels stop on: the third one takes its time.
+const THUMPS: f64 = -3.5;
+const PULLED: f64 = -3.0;
+const STOPS: [f64; 3] = [-2.0, -1.5, -0.5];
+/// How long a coin flies, in beats, and how big it is.
+const FLIES: f64 = 0.42;
+const COIN: f64 = 0.92;
+
+/// Where the machine's foot stands: between the two sides, on the enemy's side of the middle, where it hides nobody.
+fn stands(s: &Strike) -> P {
+    let far = s.foes.iter().map(|b| b.at.1).sum::<f64>() / s.foes.len().max(1) as f64;
+    let far = if s.foes.is_empty() { s.to.1 } else { far };
+    let best = (s.me.0 + 5.1 * s.dir(), lerp(s.me.1, far, 0.4) + 0.5 * BANDIT.1);
+    let mut found = (f64::INFINITY, best);
+    for i in 0..=24 {
+        for j in 0..=20 {
+            let foot = (
+                s.page.0 * (0.33 + 0.34 * f64::from(i) / 24.0),
+                lerp(BANDIT.1 + 0.4, s.page.1 - 0.5, f64::from(j) / 20.0),
+            );
+            let mut costs = dist(foot, best);
+            for (n, b) in s.mates.iter().chain(&s.foes).enumerate() {
+                let (dx, dy) = (b.at.0 - foot.0, b.at.1 - (foot.1 - 0.5 * BANDIT.1));
+                // (the arm is on the shooter's side, and it may brush the shooter)
+                let wide = BANDIT.0 + if dx * s.dir() < 0.0 { 0.9 } else { 0.1 };
+                let out = (dx.abs() - wide).max(dy.abs() - 0.5 * BANDIT.1 - 0.1);
+                costs += 60.0 * (1.5 - out).max(0.0) * if n < s.mates.len() { 1.0 } else { 2.0 };
+            }
+            if costs < found.0 {
+                found = (costs, foot);
+            }
+        }
+    }
+    found.1
 }
 
-/// The seven, from the left of the way it looks to the right: one for each shot, the rest beat the bare page beside them.
-fn arms(s: &Strike) -> Vec<Arm> {
-    let mut all: Vec<Arm> = (s.shots.iter())
-        .map(|shot| {
-            let q = shot.at(1.0).0;
-            Arm {
-                way: angle(s.me, q),
-                far: dist(s.me, q),
-                finds: true,
-            }
-        })
-        .collect();
-    let look = s.way;
-    let turned = |a: f64| (a - look + PI).rem_euclid(TAU) - PI;
-    all.sort_by(|p, q| turned(p.way).total_cmp(&turned(q.way)));
-    let mut side = 0;
-    while all.len() < ARMS {
-        let first = side % 2 == 0;
-        let next = if first { &all[0] } else { &all[all.len() - 1] };
-        let way = next.way + if first { -0.42 } else { 0.42 };
-        let arm = Arm {
-            way,
-            far: 4.6 + 1.2 * rnd(s.seed, side),
-            finds: false,
-        };
-        if first {
-            all.insert(0, arm)
-        } else {
-            all.push(arm)
+/// The blows its coins strike: all that did not come from above.
+fn paid(s: &Strike) -> Vec<Blow> {
+    (s.blows.iter()).filter(|b| b.kind == HitKind::Own && !b.above).copied().collect()
+}
+
+/// The machine's own page in this frame: it falls, thumps down, jumps at every reel that stops and every coin it spits.
+fn bandit(s: &Strike, coins: &[Blow]) -> Place {
+    let falls = ei(s.on(-4.0, THUMPS));
+    let after = |t: f64, k: f64| k * ring(t, 5.0, 0.4) * f64::from(t >= 0.0);
+    let mut low = after(s.since(THUMPS), 0.16);
+    for stop in STOPS {
+        low += after(s.since(stop), 0.06);
+    }
+    let mut kick = 0.0;
+    for b in coins {
+        let out = b.age + FLIES * s.beat;
+        low += after(out, 0.09);
+        kick += 0.05 * fade(out, 0.16) * f64::from(out >= 0.0);
+    }
+    // it trembles with the third reel, and coughs up the last one
+    let shiver = 0.012 * sin(s.t * 70.0) * bump(s.on(-1.3, -0.3)) + 0.03 * sin(s.t * 60.0) * bump(s.on(3.25, 3.55));
+    let h = LOW + HIGH * (1.0 - falls);
+    Place::facing(up(stands(s), h), -s.dir() * kick.min(0.09) + shiver).scaled(s.dir() * (1.0 + 0.6 * low), 1.0 - low)
+}
+
+fn jackpot(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    let coins = paid(s);
+    let place = bandit(s, &coins);
+    let foot = (place.at.0, place.at.1);
+    // what comes down there?
+    let falls = s.on(-4.0, THUMPS);
+    if falls < 1.0 {
+        fx.stain().oval(foot, 2.6 * (0.5 + 0.5 * falls), 0.8, 0.0, hex(0x5a3a30), 0.5 * falls);
+    }
+    thud(fx, foot, 3.0, s.since(THUMPS), s.seed);
+    machine(fx, s, &place, &coins);
+    gambler(fx, s, &place, &coins);
+    // whose face is that?
+    for (i, b) in s.foes.iter().enumerate() {
+        let starts: f64 = STOPS.iter().map(|stop| bump(s.on(*stop, stop + 0.42))).sum();
+        let fear = s.on(-1.4, -0.5) * f64::from(s.b < 0.0);
+        fx.pose(
+            b.ball,
+            Pose {
+                lift: 0.9 * starts * f64::from(s.b < 0.0),
+                off: (0.06 * fear * sin(s.t * 52.0 + i as f64), 0.0),
+                ..Pose::REST
+            },
+        );
+    }
+    let rests = lie(s, &coins);
+    for (i, b) in coins.iter().enumerate() {
+        pays(fx, s, &place, b, rests[i], i);
+    }
+    // a coin for nobody
+    for shot in s.shots.iter().filter(|shot| !matches!(shot.on, On::Ball | On::Dome)) {
+        let to = shot.at(1.0).0;
+        let u = 1.0 + shot.age / (FLIES * s.beat);
+        if u > 0.0 {
+            let at = along(place.point(MOUTH), to, u.min(1.0));
+            let face = if shot.age < 0.0 { cos(17.0 * shot.gone) } else { 1.0 - 0.6 * fade(shot.age, 0.6) };
+            coin(fx, up(at, MID * f64::from(u8::from(shot.age < 0.0)) + 0.3), 9.0 * fade(shot.age, 0.6), COIN, face);
+            thud(fx, to, 1.3, shot.age, s.seed + shot.i as u64);
         }
-        side += 1;
+    }
+    if let Some(b) = coins.last() {
+        if b.popped {
+            spins(fx, s, b);
+        } else if coins.len() > 2 {
+            heap(fx, s, &place, b);
+        }
+    }
+    // and one more, a tiny one
+    let last = s.since(3.5);
+    if last >= 0.0 {
+        let u = seg(last, 0.0, 0.3);
+        let from = place.point(MOUTH);
+        let to = place.point((1.2, -0.5));
+        let at = along(from, to, u);
+        let hops = 0.9 * bump(u) + 0.25 * bump(seg(last, 0.3, 0.42));
+        coin(fx, up((at.0, at.1 - hops), MID + 0.4), 0.0, 0.34, cos(20.0 * last * (1.0 - u)));
+    }
+}
+
+/// What is on its reels, one above the other: a mat is what is left of you.
+#[derive(Clone, Copy, PartialEq)]
+enum Fruit {
+    You,
+    Cherry,
+    Bell,
+    Lemon,
+    Mat,
+}
+
+/// How far the reel `i` has run at the beat `b`, in pictures, and whether it is a blur: it comes to rest on 0, which is
+/// you.
+fn reel(b: f64, i: usize) -> (f64, bool) {
+    // (all the pictures that go by, for each: what stands in its window before is a cherry, a bell, a lemon)
+    const RUNS: [f64; 3] = [7.0, 10.0, 10.0];
+    let stop = STOPS[i];
+    let clack = |b: f64| 0.14 * sin(TAU * 2.2 * b.max(0.0)) * fade(b.max(0.0), 0.7);
+    if b >= stop {
+        return (clack(b - stop), false);
+    }
+    if i < 2 {
+        return (-RUNS[i] * (1.0 - seg(b, PULLED, stop)), b > PULLED);
+    }
+    // the third: it slows down, a cherry, a bell, a lemon, and hangs between the lemon and you
+    let slow = -1.5;
+    if b < slow {
+        return (-3.0 - RUNS[2] * (1.0 - seg(b, PULLED, slow)), b > PULLED);
+    }
+    let hangs = lerp(-3.0, -0.72, eo(seg(b, slow, -1.12)));
+    let trembles = 0.07 * sin(TAU * 5.0 * b) * seg(b, -1.15, -1.0) + 0.20 * seg(b, -1.1, -0.62);
+    (lerp(hangs + trembles, 0.0, ei(seg(b, -0.62, stop))), false)
+}
+
+/// The machine: its reels, its face over them, its lamps, its arm.
+fn machine(fx: &mut Fx, s: &Strike, place: &Place, coins: &[Blow]) {
+    let (high, apart, wide, half) = PANE;
+    let roll = if s.dir() > 0.0 { place.angle() } else { place.angle() + PI };
+    let small = dist((0.0, 0.0), place.y);
+    let on_page = |p: P| place.point(p);
+    let h = place.at.2;
+    // the reels run behind its face
+    let gone = coins.iter().filter(|b| b.popped).map(|b| b.age).fold(-1.0, f64::max);
+    let mut back = Tool::new(*place);
+    let won = s.b >= STOPS[2];
+    let you = (s.blows.iter()).find(|b| !b.friendly).map_or(GOLD, |b| b.glass);
+    let behind = if luma(you) > 105.0 { hex(0x9c1830) } else { hex(0xffd23c) };
+    for (i, stop) in STOPS.iter().enumerate() {
+        let x = apart * (i as f64 - 1.0) * s.dir();
+        // (a window that shows you is lit in the colour you stand out from)
+        let flash = fade(s.since(*stop), 0.35) * f64::from(s.b >= *stop);
+        let col = if s.b < *stop {
+            hex(0xfff8ea)
+        } else {
+            mix(behind, WHITE, if won { 0.0 } else { 0.8 * flash })
+        };
+        back.bar(x - wide - 0.1, high - half - 0.1, x + wide + 0.1, high + half + 0.1, col).flat();
+    }
+    fx.tool(back);
+    for (i, stop) in STOPS.iter().enumerate() {
+        let x = apart * (i as f64 - 1.0) * s.dir();
+        let (mut at, blurred) = reel(s.b, i);
+        // you are gone: what there was of you is a mat
+        at += 1.0 * pop(seg(gone, 0.12 + 0.07 * i as f64, 0.34 + 0.07 * i as f64));
+        let leaps = 0.24 * bump(s.on(*stop, stop + 0.4));
+        for n in (at - 1.04).ceil() as i64..=(at + 1.04).floor() as i64 {
+            let what = match n.rem_euclid(4) {
+                0 => Fruit::You,
+                1 if n == 1 && gone > 0.0 => Fruit::Mat,
+                1 => Fruit::Cherry,
+                2 => Fruit::Bell,
+                _ => Fruit::Lemon,
+            };
+            let y = high + 1.28 * (n as f64 - at);
+            let q = on_page((x, y));
+            let k = small * (1.0 + if n == 0 { leaps } else { 0.0 });
+            fruit(fx, s, up(q, h), roll, k, (what, blurred, you));
+        }
+    }
+    // the face, its windows left open
+    let (w, top) = (BANDIT.0, 5.55);
+    let mut t = Tool::new(*place);
+    t.bar(-w - 0.28, -0.05, w + 0.28, 0.42, OAK);
+    t.bar(-w, 0.36, w, high - half - 0.14, FELT);
+    t.bar(-w, high + half + 0.14, w, top + 0.2, FELT);
+    for side in [-1.0, 1.0] {
+        let x = side * 0.5 * (w + apart + wide + 0.14);
+        let r = 0.5 * (w - apart - wide - 0.14);
+        t.bar(x - r, high - half - 0.2, x + r, high + half + 0.2, FELT);
+    }
+    // its gilt frame round them
+    let edge = apart + wide;
+    for y in [high - half - 0.16, high + half] {
+        t.bar(-edge - 0.16, y, edge + 0.16, y + 0.16, GOLD).flat();
+    }
+    for x in [-edge - 0.16, -0.5 * apart - 0.085, 0.5 * apart - 0.085, edge] {
+        t.bar(x, high - half - 0.16, x + 0.17, high + half + 0.16, GOLD).flat();
+    }
+    // its crown
+    let arch = |k: f64| -> Vec<P> {
+        let n = 18;
+        (0..=n)
+            .map(|i| PI * f64::from(i) / f64::from(n))
+            .map(|a| (k * w * cos(a), top + (BANDIT.1 - top) * k * sin(a)))
+            .collect()
+    };
+    t.slab(&arch(1.0), GOLD).metal();
+    t.slab(&arch(0.62), hex(0xfff0cc)).flat();
+    // the mouth: brass lips round the dark
+    t.oval(MOUTH, 1.12, 0.52, BRASS).metal();
+    t.oval(MOUTH, 0.9, 0.33, PIT).flat();
+    // the tray, which drops open for the heap
+    let drops = coins.last().map_or(0.0, |b| pop(seg(b.age, -0.05, 0.08)));
+    t.bar(-1.75, TRAY.1 - 0.4, 1.75, TRAY.1 + 0.42, PIT).flat();
+    let lip = lerp(0.42, -0.3, drops);
+    t.slab(
+        &[
+            (-1.75, TRAY.1 - 0.42),
+            (1.75, TRAY.1 - 0.42),
+            (1.75 + 0.16 * drops, TRAY.1 + lip),
+            (-1.75 - 0.16 * drops, TRAY.1 + lip),
+        ],
+        CHERRY,
+    );
+    t.oval((0.0, TRAY.1 + 0.5 * (lip - 0.42) + 0.04), 0.42, 0.13, GOLD).flat();
+    fx.tool(t);
+    // whose it is: its own ball in the crown
+    fx.ghost(s.side, up(on_page((0.0, top + 0.42)), h), 0.52 * small, 1.0);
+    // the lamps race round the crown, and all go off at once
+    let mut lamps = Tool::new(*place);
+    for i in 0..9 {
+        let a = PI * (f64::from(i) + 0.5) / 9.0;
+        let p = (0.82 * w * cos(a), top + 0.82 * (BANDIT.1 - top) * sin(a) + 0.02);
+        let on = if s.b < PULLED {
+            false
+        } else if s.b < STOPS[2] {
+            (f64::from(i) + (s.b * 12.0).floor()).rem_euclid(3.0) < 1.0
+        } else if s.b < 3.4 {
+            (f64::from(i) + (s.b * 4.0).floor()).rem_euclid(2.0) < 1.0
+        } else {
+            false
+        };
+        lamps.dot(p, 0.2, if on { hex(0xff5a4a) } else { hex(0x9c4a20) });
+        if on {
+            lamps.hot();
+        } else {
+            lamps.flat();
+        }
+    }
+    fx.tool(lamps);
+    if won {
+        let k = 0.6 * (1.0 - s.on(3.0, 3.6));
+        fx.lit(up(on_page((0.0, 6.0)), 2.0), GOLD, k, 5.0);
+    }
+    lever_arm(fx, place, pulls(s.b));
+}
+
+/// How far the machine's arm is pulled at the beat `b`: its owner hangs on it; at the end it gives itself one more.
+fn pulls(b: f64) -> f64 {
+    if b < 3.0 {
+        let back = seg(b, -2.72, -2.4);
+        return ei(seg(b, -3.25, PULLED)) * (1.0 - eo(back)) + 0.10 * ring(b + 2.5, 3.0, 0.9) * f64::from(b > -2.5);
+    }
+    ei(seg(b, 3.2, 3.45)) * (1.0 - eio(seg(b, 3.55, 3.85)))
+}
+
+/// The knob of its arm on the machine's own page, pulled `u` of the way.
+fn knob(u: f64) -> P {
+    let a = lerp(1.74, 3.95, u);
+    (HUB.0 + ARM * cos(a), HUB.1 + ARM * sin(a))
+}
+
+/// The arm: a brass elbow on its side, a rod, a red knob.
+fn lever_arm(fx: &mut Fx, place: &Place, u: f64) {
+    let q = knob(u);
+    let mut t = Tool::new(*place);
+    t.bar(-2.72, HUB.1 - 0.5, -2.2, HUB.1 + 0.5, BRASS).metal();
+    t.taper(&[HUB, q], 0.22, 0.16, SILVER).metal();
+    t.dot(HUB, 0.36, BRASS).metal();
+    t.dot(q, 0.56, CHERRY).metal();
+    t.oval((q.0 - 0.18, q.1 + 0.2), 0.16, 0.12, WHITE).flat();
+    fx.tool(t);
+}
+
+/// The shooter plays: the thump throws it up onto the knob, its weight pulls that down; and it is glad of every coin.
+fn gambler(fx: &mut Fx, s: &Strike, place: &Place, coins: &[Blow]) {
+    let sits = |u: f64| {
+        let q = place.point(knob(u));
+        (q.0 - s.me.0, q.1 - 1.25 - s.me.1)
+    };
+    let jumps = s.on(THUMPS, -3.25);
+    let home = s.on(-2.85, -2.5);
+    let (mut off_, mut lift, mut roll) = ((0.0, 0.0), 0.0, 0.0);
+    if jumps > 0.0 && home < 1.0 {
+        if s.b < -3.25 {
+            off_ = along((0.0, 0.0), sits(0.0), eo(jumps));
+            lift = 1.2 * jumps;
+        } else if home <= 0.0 {
+            off_ = sits(pulls(s.b));
+            lift = 1.2;
+            roll = 40.0 * pulls(s.b) * s.dir();
+        } else {
+            off_ = along(sits(1.0), (0.0, 0.0), eio(home));
+            off_.1 -= 0.9 * bump(home);
+            lift = 1.2 * (1.0 - home);
+            roll = 40.0 * (1.0 - home) * s.dir();
+        }
+    }
+    // it cannot look, it has to look
+    let waits = s.on(-1.5, -0.9) * f64::from(s.b < STOPS[2]);
+    off_.0 += 0.07 * waits * sin(s.t * 46.0);
+    let joy: f64 = (coins.iter()).map(|b| bump(seg(b.age, 0.0, 0.42 * s.beat))).sum::<f64>()
+        + bump(s.on(STOPS[2], -0.1)) * f64::from(s.b < 0.0);
+    fx.pose(
+        s.who,
+        Pose {
+            off: (off_.0, off_.1 - 0.35 * joy),
+            lift: lift + 1.6 * joy,
+            roll: roll + 24.0 * joy * if (s.b * 1.0).floor() as i64 % 2 == 0 { 1.0 } else { -1.0 },
+            squash: -0.16 * fade(s.since(-2.5), 0.25) * f64::from(s.b >= -2.5),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+}
+
+/// One picture of a reel, its middle at `at`, `k` times its size; `blurred` as it goes by; `you` is the enemy's colour.
+fn fruit(fx: &mut Fx, s: &Strike, at: P3, roll: f64, k: f64, (what, blurred, you): (Fruit, bool, Col)) {
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k * if blurred { 1.5 } else { 1.0 }));
+    match what {
+        Fruit::You => {
+            t.dot((0.0, 0.0), 0.56, you).flat();
+            fx.tool(t);
+            fx.ghost(1 - s.side, at, 0.55 * k, 1.0);
+            return;
+        }
+        Fruit::Cherry => {
+            t.taper(&smooth(&[(-0.24, -0.1), (-0.12, 0.3), (0.12, 0.5)], 3), 0.05, 0.05, LEAF)
+                .flat();
+            t.taper(&smooth(&[(0.24, -0.16), (0.22, 0.2), (0.12, 0.5)], 3), 0.05, 0.05, LEAF)
+                .flat();
+            t.oval((0.32, 0.42), 0.2, 0.1, LEAF);
+            t.dot((-0.24, -0.2), 0.25, CHERRY).dot((0.25, -0.26), 0.25, CHERRY);
+        }
+        Fruit::Bell => {
+            t.dot((0.0, -0.42), 0.12, GOLD_LO);
+            let half = [(0.0, 0.5), (0.2, 0.42), (0.28, 0.1), (0.32, -0.18), (0.48, -0.36)];
+            let pts: Vec<P> = half.into_iter().chain(half.into_iter().rev().map(|p| (-p.0, p.1))).collect();
+            t.slab(&pts, GOLD).metal();
+        }
+        Fruit::Lemon => {
+            t.oval((0.0, 0.0), 0.44, 0.31, hex(0xffe23c));
+            t.dot((0.44, 0.0), 0.11, hex(0xffe23c)).dot((-0.44, 0.0), 0.11, hex(0xffe23c));
+            t.oval((-0.12, 0.12), 0.14, 0.06, WHITE).flat();
+        }
+        Fruit::Mat => {
+            t.slab(&[(-0.42, -0.36), (0.36, -0.44), (0.44, 0.36), (-0.36, 0.44)], hex(0x8f8a80));
+            t.slab(&[(-0.31, -0.26), (0.26, -0.33), (0.33, 0.26), (-0.26, 0.33)], hex(0xfff8ea))
+                .flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// A gold coin of the radius `r` at `at`, tilted by `face` round a line at the angle `way` (1 flat towards us, 0 on its
+/// edge): a star on it, and nothing else.
+fn coin(fx: &mut Fx, at: P3, way: f64, r: f64, face: f64) {
+    let thin = face.abs().clamp(0.14, 1.0);
+    let mut t = Tool::new(Place::facing(at, way).scaled(r, r * thin));
+    t.oval((0.0, -0.16 * (1.0 - thin * thin) / thin.max(0.3)), 1.0, 1.0, GOLD_LO);
+    t.oval((0.0, 0.0), 1.0, 1.0, GOLD_HI);
+    t.oval((0.0, 0.0), 0.86, 0.86, GOLD_LO).flat();
+    t.oval((0.0, 0.0), 0.78, 0.78, GOLD).metal();
+    if thin > 0.3 && r > 0.5 {
+        let star: Vec<P> = (0..10)
+            .map(|i| {
+                let a = PI / 2.0 + PI * f64::from(i) / 5.0;
+                let q = if i % 2 == 0 { 0.56 } else { 0.25 };
+                (q * cos(a), q * sin(a))
+            })
+            .collect();
+        t.slab(&star, GOLD_HI).flat();
+    }
+    fx.tool(t);
+}
+
+/// Where each coin comes to lie: beside the ball it struck, on nobody.
+fn lie(s: &Strike, coins: &[Blow]) -> Vec<P> {
+    let all: Vec<P> = s.mates.iter().chain(&s.foes).map(|b| b.at).collect();
+    let mut out: Vec<P> = Vec::new();
+    for (i, b) in coins.iter().enumerate() {
+        let n = i as u64;
+        let mut best = (f64::INFINITY, b.at);
+        for j in 0..14u64 {
+            let a = b.way + PI + 0.45 * (j.div_ceil(2) as f64) * if j % 2 == 0 { 1.0 } else { -1.0 };
+            let p = polar(b.at, a + 0.3 * rnd2(s.seed, 40 + n), 2.5 + 0.7 * rnd(s.seed, 60 + n + 7 * j));
+            let near = |q: &P, room: f64| (room - dist(p, *q)).max(0.0);
+            let mut costs = 0.1 * j as f64;
+            costs += 9.0 * all.iter().map(|q| near(q, 2.2)).sum::<f64>();
+            costs += 6.0 * out.iter().map(|q| near(q, 2.0)).sum::<f64>();
+            if p.0 < 1.0 || p.0 > s.page.0 - 1.0 || p.1 < 1.0 || p.1 > s.page.1 - 1.0 {
+                costs += 40.0;
+            }
+            if costs < best.0 {
+                best = (costs, p);
+            }
+        }
+        out.push(best.1);
+    }
+    out
+}
+
+/// One coin: out of the mouth, onto the ball, and off it to `rest`, where it wobbles and lies down.
+fn pays(fx: &mut Fx, s: &Strike, place: &Place, b: &Blow, rest: P, i: usize) {
+    let u = 1.0 + b.age / (FLIES * s.beat);
+    if u <= 0.0 {
+        return;
+    }
+    let from = place.point(MOUTH);
+    let touch = polar(b.at, b.way + PI, if b.shielded { 1.8 } else { 1.0 } + 0.72 * COIN);
+    if b.age < 0.0 {
+        let at = along(from, touch, u);
+        let way = angle(from, touch);
+        fx.streaks(up(polar(at, way, -1.0), MID), way, 2.6, 0.8, GOLD_HI, 0.9);
+        coin(fx, up(at, MID + 0.8), way + PI / 2.0, COIN * lerp(0.6, 1.0, u), cos(TAU * 1.25 * (1.0 - u)));
+        return;
+    }
+    let v = seg(b.age, 0.0, 0.42);
+    let at = along(touch, rest, eo(v));
+    let wobble = fade(b.age - 0.3, 0.75);
+    let (way, face) = if v < 1.0 {
+        (b.way + PI / 2.0 + 3.0 * v, cos(TAU * 1.5 * v))
+    } else {
+        (b.way + 26.0 * (1.0 - wobble), 1.0 - 0.62 * wobble * (0.6 + 0.4 * cos(b.age * 30.0)))
+    };
+    let h = if v < 1.0 { MID + 0.8 + 2.4 * bump(v) } else { 0.25 };
+    coin(fx, up(at, h), way, COIN, face);
+    fx.dust(rest, 0.9, seg(b.age, 0.42, 0.8), s.seed + i as u64);
+}
+
+/// The small coins of the heap: where each lies, from the ball's middle.
+fn small_change() -> Vec<P> {
+    let mut all = Vec::new();
+    for (row, n) in [7, 6, 5, 3].into_iter().enumerate() {
+        for i in 0..n {
+            let x = 0.62 * (i as f64 - 0.5 * (n - 1) as f64);
+            all.push((x, 1.42 - 0.44 * row as f64 + 0.05 * x.abs()));
+        }
     }
     all
 }
 
-fn seven_levers(fx: &mut Fx, s: &Strike) {
-    let all = arms(s);
-    let n = all.len();
-    let middle = (n - 1) as f64 / 2.0;
-    let look = angle(
-        (0.0, 0.0),
-        all.iter().fold((0.0, 0.0), |p, a| (p.0 + cos(a.way), p.1 + sin(a.way))),
-    );
-    let mut shakes = 0.0;
-    for (i, arm) in all.iter().enumerate() {
-        let i_ = i as f64;
-        // clack, one a sixteenth: up they go
-        let opens = -4.0 + 0.25 * i_;
-        let k = pop(s.on(opens, opens + 0.25));
-        shakes += fade(s.since(opens), 0.1) * f64::from(s.b > opens);
-        // and home again one after the other; the last one is stuck, and has to be pulled
-        let last = i == n - 1;
-        let homes = if last { 3.5 } else { 2.0 + 0.2 * i_ };
-        let home = eio(s.on(homes, homes + 0.35));
-        let tugs = if last {
-            0.5 * (bump(s.on(2.75, 3.0)) + bump(s.on(3.05, 3.3)))
-        } else {
-            0.0
-        };
-        if k <= 0.02 || home >= 1.0 {
+/// The last one pays it all out: the tray drops open, and a heap of small coins buries the ball up to the top of its glass.
+fn heap(fx: &mut Fx, s: &Strike, place: &Place, b: &Blow) {
+    if b.age < 0.0 {
+        return;
+    }
+    let from = place.point(TRAY);
+    for (i, p) in small_change().into_iter().enumerate() {
+        let n = i as u64;
+        let out = b.age - 0.010 * i as f64;
+        if out < 0.0 {
             continue;
         }
-        let tail = look + (i_ - middle) * 0.5;
-        let aims = eio(s.on(-1.5, -0.9));
-        let way = lerp(tail, near(arm.way, tail), aims);
-        let drawn = eio(s.on(-1.0, -0.45));
-        let punch = ei(s.on(-0.32, 0.0));
-        let shiver = 0.12 * ring(s.since(0.0) - 0.03 * i_, 8.0, 0.7) * f64::from(s.b > 0.0);
-        let rest = 3.7 + 0.12 * sin(9.0 * s.t + i_) * (1.0 - punch);
-        let tip = lerp(lerp(rest, 2.9, drawn), arm.far + 0.1, punch) + shiver - tugs;
-        let tip = lerp(tip, 1.4, home) * k;
-        // well done, all of you
-        let thumb = eio(s.on(0.8 + 0.07 * i_, 0.95 + 0.07 * i_)) * (1.0 - eio(s.on(1.55, 1.75)));
-        fist_arm(fx, s, way, tip, (k * (1.0 - 0.6 * home), thumb), i);
-        if s.b >= 0.0 {
-            let q = polar(s.me, way, arm.far);
-            let hit = s.blows.iter().any(|b| dist(b.at, q) < 1.4);
-            if !hit || !arm.finds {
-                thud(fx, q, 1.4, s.since(0.0), s.seed + i as u64);
-            }
-        }
+        let u = seg(out, 0.0, 0.17);
+        let to = (b.at.0 + p.0 + 0.08 * rnd2(s.seed, n), b.at.1 + p.1 + 0.06 * rnd2(s.seed, 30 + n));
+        let at = along(from, to, u);
+        let hop = 0.12 * bump(seg(out, 0.17, 0.27));
+        let face = if u < 1.0 { cos(14.0 * out + i as f64) } else { 0.86 };
+        coin(
+            fx,
+            up((at.0, at.1 - 1.3 * bump(u) - hop), MID + 0.6 + 0.01 * i as f64),
+            0.25 * rnd2(s.seed, 60 + n),
+            0.44,
+            face,
+        );
     }
-    let kick = fade(s.since(0.0), 0.3) * f64::from(s.b >= 0.0);
-    let back = polar((0.0, 0.0), look, -0.45 * kick);
     fx.pose(
-        s.who,
+        b.ball,
         Pose {
-            off: back,
-            roll: 10.0 * shakes,
+            off: (0.04 * sin(s.t * 40.0) * fade(b.age, 0.6), 0.0),
             ..Pose::REST
         },
     );
-    crank(fx, s, look);
 }
 
-/// The angle `a`, a whole turn on or back, whichever is nearest to `to`.
-fn near(a: f64, to: f64) -> f64 {
-    to + (a - to + PI).rem_euclid(TAU) - PI
-}
-
-/// One arm of the machine out to `tip` balls at the angle `way`: a wooden upper arm, a brass elbow, a forearm that slides
-/// out of it, a fist `k` times its size with its `thumb` that far up.
-fn fist_arm(fx: &mut Fx, s: &Strike, way: f64, tip: f64, (k, thumb): (f64, f64), i: usize) {
-    let mut t = Tool::new(Place::facing(up(s.me, MID + 0.4 + 0.05 * i as f64), way));
-    let wrist = (tip - 1.5).max(0.9);
-    let elbow = UPPER.min(wrist);
-    if wrist > elbow {
-        t.taper(&[(elbow - 0.4, 0.0), (wrist, 0.0)], 0.17, 0.17, OAK_HI);
-    }
-    t.taper(&[(0.8, 0.0), (elbow, 0.0)], 0.27, 0.25, OAK);
-    t.dot((0.95, 0.0), 0.26, BRASS)
-        .metal()
-        .bar(elbow - 0.16, -0.36, elbow + 0.14, 0.36, BRASS)
-        .metal();
-    fx.tool(t);
-    let flat = 0.8 * fade(s.since(0.0), 0.45) * f64::from(s.b >= 0.0);
-    glove(
-        fx,
-        up(polar(s.me, way, tip - 0.95), MID + 0.6 + 0.05 * i as f64),
-        way,
-        0.88 * k,
-        flat,
-        thumb,
-    );
-}
-
-/// The crank at its back that all seven hang on: it is wound up on every beat, and spins free on the one.
-fn crank(fx: &mut Fx, s: &Strike, look: f64) {
-    let k = pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.6, 4.0)));
-    if k <= 0.05 {
+/// There is nobody left to pay: the last coin spins on the bare mat until it falls over.
+fn spins(fx: &mut Fx, s: &Strike, b: &Blow) {
+    let t = b.age - 0.3;
+    if t < 0.0 {
         return;
     }
-    let a = if s.b < 0.0 {
-        stairs(s.b, &[(-4.0, 0.0), (-3.0, 1.6), (-2.0, 3.2), (-1.0, 4.8)])
-    } else {
-        4.8 - 22.0 * eo(s.on(0.0, 2.6))
-    };
-    let c = polar(s.me, look + PI, 1.25);
-    let mut t = Tool::new(Place::facing(up(c, MID + 0.9), a).scaled(k, k));
-    t.dot((0.0, 0.0), 0.55, BRASS).metal();
-    for j in 0..8 {
-        let a = TAU * f64::from(j) / 8.0;
-        t.taper(
-            &[(0.5 * cos(a), 0.5 * sin(a)), (0.74 * cos(a), 0.74 * sin(a))],
-            0.12,
-            0.09,
-            BRASS,
-        );
+    let u = seg(t, 0.0, 1.9 * s.beat);
+    let mut k = cos(26.0 * t * (1.0 - 0.45 * u));
+    let falls = ei(seg(u, 0.72, 1.0));
+    if k.abs() < 0.14 {
+        k = 0.14;
     }
-    t.taper(&[(0.0, 0.0), (1.15, 0.0)], 0.13, 0.11, SILVER)
-        .metal()
-        .dot((1.15, 0.0), 0.24, FELT);
-    fx.tool(t);
+    let at = up((b.at.0, b.at.1 - 0.8 * COIN * (1.0 - falls)), MID + 0.4);
+    // (upright it turns about its own height, lying it shows its face)
+    if falls < 0.5 {
+        let mut t = Tool::new(Place::facing(at, 0.0).scaled(COIN * k, COIN * (1.0 - 0.5 * falls)));
+        t.oval((0.0, 0.0), 1.0, 1.0, GOLD_HI);
+        t.oval((0.0, 0.0), 0.86, 0.86, GOLD_LO).flat();
+        t.oval((0.0, 0.0), 0.78, 0.78, GOLD).metal();
+        fx.tool(t);
+    } else {
+        coin(fx, at, 0.0, COIN, 0.5 + 0.5 * falls);
+    }
 }
 
-/// What stays: the prints of its knuckles, four dents each.
-fn knuckles(fx: &mut Fx, s: &Strike) {
-    let k = s.on(0.1, 0.5);
+/// What stays: the coins lie about, flat on the paper.
+fn loose_change(fx: &mut Fx, s: &Strike) {
+    let k = s.on(3.7, 4.0);
     if k <= 0.02 {
         return;
     }
-    for arm in arms(s) {
-        let q = polar(s.me, arm.way, arm.far);
-        for y in [-0.6_f64, -0.2, 0.2, 0.6] {
-            let p = off(q, arm.way, 0.1 - 0.25 * y.abs(), y);
-            let dent: Vec<P> = (0..=12).map(|i| polar(p, TAU * f64::from(i) / 12.0, 0.2)).collect();
-            fx.press(&dent, 0.8 * k);
-            fx.stain().disc(p, 0.18, hex(0x9c7a58), 0.5 * k);
-        }
+    let coins = paid(s);
+    let rests = lie(s, &coins);
+    let mut pen = fx.paper();
+    for c in rests {
+        pen.disc((c.0 + 0.05, c.1 + 0.08), COIN + 0.07, INK, 0.9 * k)
+            .disc(c, COIN, hex(0xe0a93a), k)
+            .disc(c, 0.84 * COIN, hex(0x9a5c18), k)
+            .disc(c, 0.76 * COIN, hex(0xd9992c), k);
+        let star: Vec<P> = (0..10)
+            .map(|i| polar(c, -PI / 2.0 + PI * f64::from(i) / 5.0, COIN * if i % 2 == 0 { 0.54 } else { 0.24 }))
+            .collect();
+        pen.poly(&star, hex(0xf2cf74), k);
     }
 }
 
