@@ -349,8 +349,7 @@ fn ole(fx: &mut Fx, s: &Strike) {
     fx.no_ring();
     toreador(fx, s);
     let at = mark(s);
-    // (a turn of its own is one side's every second one, and its number is in the seed: never the same twice running)
-    let what = [Behind::Cowbell, Behind::Jelly, Behind::Paper][(s.seed % 3) as usize];
+    let what = [Behind::Cowbell, Behind::Jelly, Behind::Paper][s.nth % 3];
     // the cape: over to the enemy's door, shaken there on every half beat, and whisked away
     let door = (at.0 - 2.45 * dir, at.1 - 1.75);
     let flies = eio(s.on(-4.0, -3.5));
