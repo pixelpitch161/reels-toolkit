@@ -76,10 +76,14 @@ impl Fight {
     /// `q`, or the nearest square to it where there is room for `v`.
     fn room(&self, v: usize, q: At) -> Option<At> {
         let its_own = |t: At| self.of(v).also.has(t) && !self.shut_to(t, v);
-        match self.free(q) || its_own(q) {
-            true => Some(q),
-            false => best_of(self.spots(q, FAR), |t| -self.straight(t, q)),
+        if self.free(q) || its_own(q) {
+            return Some(q);
         }
+        let near = |t: At| -self.straight(t, q);
+        let inside = best_of(self.spots(q, FAR), near);
+        // (nobody is left in the middle of what has come up on its square, even if there is no room on this side of a fence)
+        let anywhere = || (0..self.field.stage.n()).filter(|&t| self.free(t));
+        inside.or_else(|| best_of(anywhere().filter(|_| self.shut(self.at(v))), near))
     }
 
     /// The same, but the square it leaves isn't free with that: for several who change places at once.
