@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use bf_core::fightfile::Game;
 
+use crate::model::draft::game_name;
 use crate::model::history::History;
 use crate::model::library::LibraryEntry;
 use crate::wording;
@@ -169,8 +170,13 @@ pub fn episodes(history: &History, library: &[LibraryEntry]) -> Vec<EpisodeRow> 
     rows
 }
 
+/// The letters of a game's name that the search needs before it takes them for the game: fewer would keep every row of
+/// that game under a fighter's first letters.
+const GAME_LETTERS: usize = 3;
+
 /// Whether `row` matches the search `needle` (any case): a part of a fighter's roster or shown name or of the
-/// title, the seed's digits, or a part of a handle that asked for it (with or without its "@"). An empty search
+/// title, the seed's digits, the game as the Mode column names it ("bar fight", from three letters on, so that "bar"
+/// finds it and "b" does not), or a part of a handle that asked for it (with or without its "@"). An empty search
 /// matches every row.
 pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool {
     let needle = needle.trim().to_lowercase();
@@ -187,6 +193,9 @@ pub fn matches_search(row: &EpisodeRow, needle: &str, history: &History) -> bool
         return true;
     }
     if row.seed.is_some_and(|s| s.to_string().contains(&needle)) {
+        return true;
+    }
+    if needle.len() >= GAME_LETTERS && game_name(row.game).to_lowercase().starts_with(&needle) {
         return true;
     }
     let handles = row
@@ -266,5 +275,19 @@ mod tests {
         assert_eq!(ids_of(EpisodeFilter::All, "@sample_windy"), [Some(ids.flute_tuba)]);
         assert_eq!(ids_of(EpisodeFilter::All, "windy"), [Some(ids.flute_tuba)]);
         assert!(ids_of(EpisodeFilter::All, "kazoo").is_empty());
+    }
+
+    #[test]
+    fn the_search_knows_the_mode_column() {
+        let (vm, _) = drawers::episodes();
+        let mut rows = episodes(&vm.history, &vm.library.entries);
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.game = if i == 0 { Game::BarFight } else { Game::Boxing };
+        }
+        let found = |s: &str| listed(&rows, EpisodeFilter::All, None, s, &vm.history, NOW).len();
+        assert_eq!(found("bar fight"), 1, "its whole name");
+        assert_eq!(found("Bar"), 1, "its first letters");
+        assert_eq!(found("boxing"), rows.len() - 1);
+        assert_eq!(found("fight"), 0, "both games are fights: the word finds neither");
     }
 }

@@ -16,6 +16,7 @@
 //! egui's own (where the two scroll areas are scrolled, which control has the keyboard, whether the theme's list is
 //! open).
 
+use bf_core::fightfile::Game;
 use bf_sound::music::Style;
 use egui::accesskit::Role;
 use egui::text::{LayoutJob, TextWrapping};
@@ -85,6 +86,11 @@ const HIT_LIMIT_WORDS: [(&str, u8); 4] = [
     ("1 per eighth note", 2),
     ("Every hit", 1),
 ];
+/// Under a fighter's tuning in a Bar Fight, which plays no backing hits.
+pub const BAR_TUNING_LINE: &str = "Volume moves this fighter in the mix. The other two change how its part is written \
+                                   and played.";
+/// What a Bar Fight's two sides play, in place of Boxing's parts.
+pub const BAR_PARTS: &str = "Each side plays its tune in its own turns. The band plays the bass.";
 pub const VOLUME_LINE: &str = "Volume moves this fighter in the mix. The middle is the usual mix.";
 /// The steps of "How showy" and "How busy", left to right (-1, 0, +1).
 const SHOWY_STEPS: [(&str, Option<&str>); 3] = [("Plainer", None), ("Usual", None), ("Showier", None)];
@@ -242,17 +248,27 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, tempo: &str, out: &mut Ve
     let names = vm.names();
     let parts = vm.parts();
     let known = vm.known_parts();
+    // a Bar Fight is always Composed, its band has the bass and nobody plays backing hits: what sets those is not shown
+    let bar = vm.draft.game == Game::BarFight;
     group_label(ui, "Parts");
-    for side in [0, 1] {
-        if side > 0 {
-            ui.add_space(LABEL_GAP);
+    if bar {
+        ui.add(
+            Label::new(RichText::new(BAR_PARTS).font(body()).color(TEXT))
+                .selectable(false)
+                .wrap(),
+        );
+    } else {
+        for side in [0, 1] {
+            if side > 0 {
+                ui.add_space(LABEL_GAP);
+            }
+            let line = format!("{} plays {}.", names[side], part_words(&parts[side], &known[side]));
+            plain(ui, RichText::new(line).font(body()).color(TEXT));
         }
-        let line = format!("{} plays {}.", names[side], part_words(&parts[side], &known[side]));
-        plain(ui, RichText::new(line).font(body()).color(TEXT));
     }
     ui.add_space(GROUP_GAP);
 
-    if vm.bass_can_move() {
+    if vm.bass_can_move() && !bar {
         group_label(ui, "Who plays bass");
         let options: Vec<(&str, Option<&str>)> = names.iter().map(|name| (name.as_str(), None)).collect();
         let bass = parts.iter().position(|p| p == BASS_ROLE);
@@ -273,21 +289,25 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, tempo: &str, out: &mut Ve
     divider(ui);
     ui.add_space(GROUP_GAP);
     let composed = vm.composed();
-    group_label(ui, "Arrangement");
-    let styles = [("Classic", None), ("Composed", None)];
-    if let Some(i) = buttons::segmented(ui, "Arrangement", &styles, Some(usize::from(composed)), width)
-        && (i == 1) != composed
-    {
-        out.push(Action::SetArrangement(
-            if i == 1 { COMPOSED } else { CLASSIC }.to_string(),
-        ));
+    if !bar {
+        group_label(ui, "Arrangement");
+        let styles = [("Classic", None), ("Composed", None)];
+        if let Some(i) = buttons::segmented(ui, "Arrangement", &styles, Some(usize::from(composed)), width)
+            && (i == 1) != composed
+        {
+            out.push(Action::SetArrangement(
+                if i == 1 { COMPOSED } else { CLASSIC }.to_string(),
+            ));
+        }
+        ui.add_space(LABEL_GAP);
+        hint(ui, if composed { COMPOSED_LINE } else { CLASSIC_LINE });
+        ui.add_space(GROUP_GAP);
     }
-    ui.add_space(LABEL_GAP);
-    hint(ui, if composed { COMPOSED_LINE } else { CLASSIC_LINE });
-    ui.add_space(GROUP_GAP);
     if composed {
         melody_style(ui, vm, width, out);
         band_level(ui, vm, width, out);
+    }
+    if composed && !bar {
         let on = vm.backing_hits();
         if buttons::wrapped_switch(ui, "Backing hits", on, width).clicked() {
             out.push(Action::SetBackingHits(!on));
@@ -329,18 +349,26 @@ fn controls(ui: &mut Ui, vm: &ViewModel, inner_h: f32, tempo: &str, out: &mut Ve
         ui.horizontal_top(|ui| {
             fighter_bar(ui, colors[side], PERSONALITY_BAR);
             ui.vertical(|ui| {
-                plain(ui, RichText::new(&card.music_title).font(section()).color(TEXT));
-                hint(ui, &card.music_text);
+                if bar {
+                    // (its card's words are about its line in Boxing)
+                    plain(ui, RichText::new(&names[side]).font(section()).color(TEXT));
+                } else {
+                    plain(ui, RichText::new(&card.music_title).font(section()).color(TEXT));
+                    hint(ui, &card.music_text);
+                }
             });
         });
         if composed {
-            ui.add_space(LABEL_GAP);
-            let on = vm.pinned(side);
-            let label = format!("Keep {}'s line as written", names[side]);
-            if buttons::wrapped_switch(ui, &label, on, width).clicked() {
-                out.push(Action::SetPinned { side, keep: !on });
+            let mut kept = false;
+            if !bar {
+                ui.add_space(LABEL_GAP);
+                kept = vm.pinned(side);
+                let label = format!("Keep {}'s line as written", names[side]);
+                if buttons::wrapped_switch(ui, &label, kept, width).clicked() {
+                    out.push(Action::SetPinned { side, keep: !kept });
+                }
             }
-            let written = vm.fighter(side).is_some_and(|f| f.written) && !on;
+            let written = vm.fighter(side).is_some_and(|f| f.written) && !kept;
             tuning(ui, vm, side, written, width, out);
         }
     }
@@ -506,6 +534,9 @@ fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, o
                 });
             }
         }
+    }
+    let bar = vm.draft.game == Game::BarFight;
+    if written && !bar {
         // its backing hits: greyed while the switch is off
         ui.add_enabled_ui(vm.backing_hits(), |ui| {
             let most = bf_core::fightfile::HITS_LEVEL;
@@ -549,7 +580,14 @@ fn tuning(ui: &mut Ui, vm: &ViewModel, side: usize, written: bool, width: f32, o
         });
     }
     ui.add_space(LABEL_GAP);
-    hint(ui, if written { TUNING_LINE } else { VOLUME_LINE });
+    hint(
+        ui,
+        match (written, bar) {
+            (true, true) => BAR_TUNING_LINE,
+            (true, false) => TUNING_LINE,
+            (false, _) => VOLUME_LINE,
+        },
+    );
 }
 
 /// The Band slider's level in words: "Usual" at 0, else signed dB to the half ("+2.5 dB", "-1 dB").

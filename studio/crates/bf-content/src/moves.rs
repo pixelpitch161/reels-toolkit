@@ -51,7 +51,7 @@ fn no_moves(game: Game, name: &str) -> String {
 /// game has moves for).
 ///
 /// # Errors
-/// The first fighter its game has no moves for ("fighters: TARGET DUMMY has no Bar Fight shots yet").
+/// The first fighter its game has no moves for ("fighters: TARGET DUMMY has no Bar Fight moves yet").
 pub fn check_moves(ff: &FightFile) -> Result<(), ContentError> {
     match without_moves(ff.game, &ff.fighters) {
         Some(name) => Err(ContentError::field("fighters", no_moves(ff.game, name))),
@@ -126,7 +126,7 @@ mod tests {
         ff.fighters[1] = DUMMY.to_string();
         assert_eq!(
             check_moves(&ff).map_err(|e| e.to_string()),
-            Err("fighters: TARGET DUMMY has no Bar Fight shots yet".to_string())
+            Err("fighters: TARGET DUMMY has no Bar Fight moves yet".to_string())
         );
         ff.game = Game::Boxing;
         assert_eq!(check_moves(&ff), Ok(()));

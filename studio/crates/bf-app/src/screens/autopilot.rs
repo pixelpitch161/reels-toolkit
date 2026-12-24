@@ -25,7 +25,7 @@ use crate::model::autopilot::{
     FIND_SEEDS_RANGE, FindLimits, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
     card_key, clock_words, post_words,
 };
-use crate::model::draft::{GAMES, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name};
+use crate::model::draft::{GAMES, MOOD_NAMES, VENUE_NAMES, game_name, game_prefix, game_tempo, mood_name, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
@@ -408,6 +408,11 @@ fn request_row(
             plain(ui, RichText::new(&row.fight).font(body()).color(colour_text));
             if let Some(c) = colours {
                 fighter_bar(ui, c[1], 14.0);
+            }
+            // the game the people ask for, whatever the row's switch says
+            match request.map(|r| r.asked_game()) {
+                None | Some(Game::Boxing) => {}
+                Some(game) => tag(ui, game_name(game)),
             }
             match request.map(|r| r.kind) {
                 Some(RequestKind::Rematch) => tag(ui, "Rematch"),
@@ -1034,7 +1039,8 @@ fn plan_row(
     let bpm = game_tempo(show.game, show.bars);
     plain(&mut c, RichText::new(format!("{bpm:.2} bpm")).font(value()).color(TEXT));
     let mut c = child(6);
-    if show.rematch && vm.settings.rematch_text {
+    // (a Bar Fight's line-up card always says VS)
+    if show.game == Game::Boxing && show.rematch && vm.settings.rematch_text {
         tag(&mut c, "REMATCH");
     } else {
         plain(&mut c, RichText::new("Standard").font(body()).color(MUTED));
@@ -1353,7 +1359,7 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
             {
                 said.push(s.clone());
             }
-            let mut name = format!("{title}: {}", said.join(" · "));
+            let mut name = format!("{}{title}: {}", game_prefix(pair.show.game), said.join(" · "));
             if steps.is_some()
                 && let Some(s) = &stage
             {
@@ -1369,6 +1375,12 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
                     .layout(Layout::left_to_right(Align::Center)),
             );
             barred_title(&mut c, vm, &pair.fighters, &title, body());
+            if pair.show.game != Game::Boxing {
+                plain(
+                    &mut c,
+                    RichText::new(game_name(pair.show.game)).font(small()).color(MUTED),
+                );
+            }
             let step_w = ((inner.width() - first_w) / 5.0).floor();
             match &steps {
                 Some(steps) => {
@@ -1651,11 +1663,15 @@ fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, toda
                         .winner
                         .as_ref()
                         .and_then(|w| pair.fighters.iter().position(|f| f == w))
-                        .map(|k| names[k].clone());
+                        .map(|k| match r.balls() {
+                            1 => format!("{} wins", names[k]),
+                            balls => format!("{} win", wording::team(&names[k], balls)),
+                        });
                     let hp = r.video.as_ref().and_then(|v| v.winner_hp);
-                    let mut story = r.seed.map(|s| format!("Seed {s}")).unwrap_or_default();
-                    if let (Some(w), Some(hp)) = (winner, hp) {
-                        story = format!("{story} · {w} wins by {} HP", hp.max(0.0).round());
+                    let seed = r.seed.map(|s| format!("Seed {s}")).unwrap_or_default();
+                    let mut story = format!("{}{seed}", game_prefix(r.game()));
+                    if let (Some(wins), Some(hp)) = (winner, hp) {
+                        story = format!("{story} · {wins} by {} HP", hp.max(0.0).round());
                     }
                     muted(ui, story);
                 }

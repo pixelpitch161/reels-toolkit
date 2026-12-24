@@ -52,6 +52,8 @@ pub struct BalanceView {
     pub stats: Option<BalanceStats>,
     /// A balance run in progress: steps done, of total (`(0, 0)` until the first progress arrives).
     pub running: Option<(u32, u32)>,
+    /// The numbers of the draft's own handicap are asked for and have not come yet.
+    pub measuring: bool,
 }
 
 /// The take of the chosen seed: its story once the picture is ready, its music once the sound is.
@@ -349,10 +351,10 @@ impl ViewModel {
     }
 
     /// Whether the take plays the Composed arrangement: the owner's pick, else the fight file's own (Classic when
-    /// it names none).
+    /// it names none). A Bar Fight always does, whatever its file says (`bf_content::bar_soundtrack`).
     pub fn composed(&self) -> bool {
         let written = self.pair_music.as_ref().map(|m| m.arrangement.as_str());
-        self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
+        self.draft.game == Game::BarFight || self.draft.arrangement.as_deref().or(written) == Some(COMPOSED)
     }
 
     /// Whether the fighter without the tune plays quiet notes on its hits (the Music screen's "Backing hits").
@@ -535,8 +537,11 @@ pub enum Action {
     PageWanted,
     /// The Requests drawer's "Refresh": fetch the request list now (UF1).
     RefreshRequests,
-    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1).
+    /// Start the request list's row (an index into `RequestsView::rows`) as a new draft (UF1), in the game it asks for
+    /// (`RequestRow::asked_game`).
     StartRequest(usize),
+    /// Start the request list's row as a new draft in this game, whatever it asks for.
+    StartRequestIn(usize, Game),
     /// Start the first open request whose pair is in the app (UF1).
     NextRequest,
     RefreshLibrary,
@@ -737,8 +742,6 @@ pub struct AppState {
     last_take: TakeId,
     /// The current pair's VS title card, shown while there is no take.
     title_card: Option<Frame>,
-    /// A measurement was asked for in this generation and has not come back.
-    measuring: bool,
     /// The owner stopped a balance run in this generation, or a balance run or measurement failed
     /// (`Event::BalanceFailed`), so no other starts by itself (`kick`).
     balance_stopped: bool,
@@ -890,7 +893,6 @@ impl AppState {
             retake: false,
             last_take: 0,
             title_card: None,
-            measuring: false,
             balance_stopped: false,
             balance_failed: false,
             fighters_known: false,
@@ -1012,7 +1014,8 @@ impl AppState {
             Action::PageWanted => self.page_wanted(&mut fx),
             // The request list (`requests.rs`).
             Action::RefreshRequests => self.refresh_requests(),
-            Action::StartRequest(i) => self.start_request(i, &mut fx),
+            Action::StartRequest(i) => self.start_request(i, None, &mut fx),
+            Action::StartRequestIn(i, game) => self.start_request(i, Some(game), &mut fx),
             Action::NextRequest => self.next_request(&mut fx),
             Action::ToggleHighlights => {
                 self.retake_if_stale(&mut fx);
@@ -1175,8 +1178,8 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s" (without the time when it is not a real one,
-    ///    widget rule 9);
+    /// 8. there are balance numbers: "Balanced on {n} fights in {s} s", in a Bar Fight "Measured {n} fights in {s} s"
+    ///    (without the time when it is not a real one, widget rule 9);
     /// 9. "{Left} vs {Right}, not balanced yet".
     ///
     /// Before the roster arrives it is empty.
@@ -1211,10 +1214,15 @@ impl AppState {
         }
         if let Some(stats) = &vm.balance.stats {
             let n = wording::thousands(u64::from(stats.fights));
+            // (a Bar Fight starts from even hands, so its numbers are most often only measured)
+            let done = match vm.draft.game {
+                Game::Boxing => "Balanced on",
+                Game::BarFight => "Measured",
+            };
             return if stats.seconds.is_finite() && stats.seconds.is_sign_positive() {
-                format!("Balanced on {n} fights in {}", wording::seconds(stats.seconds))
+                format!("{done} {n} fights in {}", wording::seconds(stats.seconds))
             } else {
-                format!("Balanced on {n} fights")
+                format!("{done} {n} fights")
             };
         }
         let [left, right] = vm.names();

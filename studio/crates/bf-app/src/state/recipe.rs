@@ -63,8 +63,8 @@ impl ViewModel {
     }
 
     /// "Last time: Flute won, in Colosseum" while the pair has an uploaded fight in the draft's game; the arena is
-    /// left out for a fight made before the desk kept it and for a Bar Fight, and "nobody won" stands for a fight with
-    /// no K.O.
+    /// left out for a fight made before the desk kept it, and "nobody won" stands for a fight with no K.O. A Bar Fight,
+    /// whose card says nothing of it, says that it is one: "Rematch of seed 1966 (Tubas won)".
     pub fn last_time(&self) -> Option<String> {
         let row = self.last_uploaded()?;
         let winner = match &row.winner {
@@ -74,14 +74,16 @@ impl ViewModel {
                     .as_ref()
                     .and_then(|r| r.fighters.iter().find(|f| &f.name == name))
                     .map_or_else(|| crate::wording::display_name(name), |f| f.display.clone());
-                format!("{shown} won")
+                match row.balls() {
+                    1 => format!("{shown} won"),
+                    balls => format!("{} won", crate::wording::team(&shown, balls)),
+                }
             }
             None => "nobody won".to_string(),
         };
-        Some(match &row.video {
-            Some(video) if row.game() == Game::Boxing => {
-                format!("Last time: {winner}, in {}", venue_name(&video.venue))
-            }
+        Some(match (row.game(), row.seed, &row.video) {
+            (Game::BarFight, Some(seed), _) => format!("Rematch of seed {seed} ({winner})"),
+            (Game::Boxing, _, Some(video)) => format!("Last time: {winner}, in {}", venue_name(&video.venue)),
             _ => format!("Last time: {winner}"),
         })
     }
@@ -137,9 +139,15 @@ impl AppState {
 
     /// A new pair's draft `d` takes a new video's show choices (Settings'), and, when the pair has a fight ticked
     /// as uploaded, that fight's arena, mood and theme with REMATCH on (US21).
+    /// A Bar Fight takes that fight's page as well, and the game's own start when there is none: the page the desk had
+    /// for another pair is not this one's.
     pub(super) fn rematch_look(&self, d: &mut Draft) {
         d.show = None;
-        let Some(row) = last_uploaded_of(&self.vm.history, &d.fighters, d.game) else {
+        let last = last_uploaded_of(&self.vm.history, &d.fighters, d.game);
+        if d.game == Game::BarFight {
+            d.bar = last.and_then(FightRecord::page).unwrap_or_default();
+        }
+        let Some(row) = last else {
             return;
         };
         if let Some(video) = &row.video

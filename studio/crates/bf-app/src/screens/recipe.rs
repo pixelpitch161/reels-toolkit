@@ -8,7 +8,7 @@
 //! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
 //!
 //! The Mode row, first, switches the game (design 8.1); a Bar Fight's Fighters row adds Balls a side, and its Page
-//! row, where boxing has Show, holds the page preview and the Cover and Mix sliders (design 8.2).
+//! row, where boxing has Show, holds the page preview and the Cover and Note heads sliders (design 8.2).
 
 use egui::accesskit::Role;
 use egui::{
@@ -81,13 +81,16 @@ pub const GAME: &str = "Game";
 pub const MODE_LINE: &str = "Balance and Find fights run again for the game chosen.";
 /// A Bar Fight's team size, in the Fighters section.
 pub const BALLS_A_SIDE: &str = "Balls a side";
-/// The Page section's sliders, and the words at their ends (design 8.2).
+/// The Page section's sliders, and the words at their ends (design 8.2): how much cover the page has, and how much of it
+/// is note heads (the fight file's `mix`).
 pub const COVER: &str = "Cover";
-pub const MIX: &str = "Mix";
+pub const MIX: &str = "Note heads";
 const COVER_ENDS: [&str; 2] = ["A few notes", "Lots"];
 const MIX_ENDS: [&str; 2] = ["All big notes", "All note heads"];
-/// The Cover and Mix sliders move in twentieths.
+/// The Page section's sliders move in twentieths.
 const SHARE_STEP: f64 = 0.05;
+/// The room of a slider's value at its right ("100%").
+const SHARE_VALUE_W: f32 = 44.0;
 /// The page preview's name, for a screen reader.
 pub const PAGE_PREVIEW: &str = "The page before the first turn";
 /// The page preview's height for its width.
@@ -191,7 +194,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Page => {
             let bar = vm.draft.bar;
             format!(
-                "Cover {} · Mix {}",
+                "Cover {} · Note heads {}",
                 wording::percent(bar.cover),
                 wording::percent(bar.mix)
             )
@@ -367,9 +370,15 @@ fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 // Request
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Who asked, each ask as "@handle (YT): words" (a click puts its words in the opening), then the request fields.
+/// Who asked, each ask as "@handle (YT): words" (a click puts its words in the opening), then the request fields. A Bar
+/// Fight that is a rematch says so first (boxing's says it in Show).
 fn request(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let d = &vm.draft;
+    if d.game == Game::BarFight
+        && let Some(words) = vm.last_time()
+    {
+        wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    }
     let row = d
         .request
         .fight
@@ -972,7 +981,7 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A Bar Fight's page (design 8.2): the page the fight is fought on before its first turn, at most `pictures_w` wide (a
-/// grey box until the first comes), and under it the Cover and Mix sliders, each with its ends in words. The preview
+/// grey box until the first comes), and under it the two sliders, each with its value and its ends in words. The preview
 /// follows a drag: each step is a new fight whose page is drawn again, and the page on screen stays until a newer one
 /// comes. Balance and Find fights run again when a slider is let go. The page wanted is the chosen fight's, else the
 /// one asked for first (`AppState::page_wanted`).
@@ -1004,8 +1013,8 @@ fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
     share_slider(ui, MIX, bar.mix, MIX_ENDS, |mix| BarSettings { mix, ..bar }, out);
 }
 
-/// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths, with the words for its two
-/// `ends` under them. Each move pushes the settings `with` makes of it, held until the slider is let go.
+/// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths with its value beside it, and the
+/// words for its two `ends` under the slider. Each move pushes the settings `with` makes of it, held until it is let go.
 fn share_slider(
     ui: &mut Ui,
     name: &str,
@@ -1016,18 +1025,22 @@ fn share_slider(
 ) {
     field_row(ui, name, |ui, w| {
         let mut moved = share;
-        let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w);
+        let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w - SHARE_VALUE_W);
         if slider.changed || slider.released {
             out.push(Action::SetBarSettings {
                 bar: with(moved),
                 released: slider.released,
             });
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            plain(ui, RichText::new(wording::percent(share)).font(body()).color(TEXT));
+        });
     });
     ui.horizontal(|ui| {
         ui.add_space(FIELD_LABEL_W);
         plain(ui, RichText::new(ends[0]).font(small()).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(SHARE_VALUE_W);
             plain(ui, RichText::new(ends[1]).font(small()).color(MUTED));
         });
     });
@@ -1297,7 +1310,7 @@ mod tests {
         };
         assert_eq!(summary(&vm, RecipeRow::Mode), "Bar Fight");
         assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone · 2 a side");
-        assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Mix 80%");
+        assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Note heads 80%");
     }
 
     /// Only the rows with more controls than the recipe shows offer More; the Mode and Page rows show all of theirs.

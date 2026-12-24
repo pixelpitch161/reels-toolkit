@@ -89,7 +89,7 @@ impl AppState {
                     return;
                 }
                 self.vm.balance.running = None;
-                self.measuring = false;
+                self.vm.balance.measuring = false;
                 self.balance_stopped = true;
                 self.balance_failed = true;
                 self.vm.notices.push(Notice { text });
