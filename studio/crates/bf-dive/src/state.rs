@@ -414,6 +414,26 @@ pub(crate) struct Snapshot {
     pub hp: [u16; HEADS],
 }
 
+/// The turn before this one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Past {
+    /// Its number.
+    pub sn: u16,
+    /// Whose it was.
+    pub who: u8,
+    /// How everybody stood when it started.
+    pub before: Snapshot,
+}
+
+/// The number that a hit showed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Number {
+    /// How much health it took.
+    pub d: u16,
+    /// The square of the one it was for.
+    pub at: u8,
+}
+
 /// What the turn that is being played brings with it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Now {
@@ -447,6 +467,8 @@ pub(crate) struct Now {
     pub heard: Option<(usize, Slot)>,
     /// Every side's last hit, as a share of an average one (0: none yet).
     pub last_hit: [f64; HEADS],
+    /// What the last hit of all took.
+    pub number: Option<Number>,
 }
 
 /// How a row runs.
@@ -500,6 +522,8 @@ pub(crate) struct Fight {
     pub came: u32,
     /// The turn being played.
     pub now: Now,
+    /// The one before it, unless that one was missed.
+    pub last: Option<Rc<Past>>,
     /// While something is handed on (a bat back, a cable), nothing is handed on from there.
     pub busy: bool,
     /// Luck, time and the log; none in a head.
@@ -568,7 +592,9 @@ impl Fight {
                 },
                 heard: None,
                 last_hit: [0.0; HEADS],
+                number: None,
             },
+            last: None,
             busy: false,
             tape: Some(Box::new(tape)),
             aside: None,
@@ -587,6 +613,7 @@ impl Fight {
             stood: self.stood,
             came: self.came,
             now: self.now,
+            last: self.last.clone(),
             busy: false,
             tape: None,
             aside: None,
@@ -600,6 +627,7 @@ impl Fight {
         self.stays.clone_from(&other.stays);
         (self.stood, self.came) = (other.stood, other.came);
         self.now = other.now;
+        self.last.clone_from(&other.last);
         self.busy = false;
         self.aside = None;
     }

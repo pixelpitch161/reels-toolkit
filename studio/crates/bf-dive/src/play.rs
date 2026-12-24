@@ -4,6 +4,7 @@
 //! who starts, how hard every hit lands (up to 8 % either way), and a little of what everybody likes to do.
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 use bf_core::rng::Generator;
 
@@ -16,7 +17,7 @@ use crate::moves::Act;
 use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
 use crate::setup::Setup;
 use crate::stage::Sq;
-use crate::state::{Fight, HEADS, Snapshot};
+use crate::state::{Fight, HEADS, Past, Snapshot};
 use crate::tape::Tape;
 
 /// The numbers of the turns that matter to a whole fight ([`Turn::n`]).
@@ -173,6 +174,7 @@ impl<'a> Game<'a> {
         self.start(me);
         let fight = &mut self.fight;
         let side = fight.field.side[me];
+        let mut past = None;
         let mut turn = Turn {
             sn: fight.now.sn.into(),
             n: self.n,
@@ -186,9 +188,15 @@ impl<'a> Game<'a> {
             fight.skip_turn(me);
             self.rests[usize::from(side)] = false;
         } else if fight.alive(me) {
+            past = self.stood.last().map(|&before| Past {
+                sn: fight.now.sn,
+                who: me as u8,
+                before,
+            });
             self.act(me, &mut turn);
             self.n += 1;
         }
+        self.fight.last = past.map(Rc::new);
         self.turns.push(turn);
         true
     }

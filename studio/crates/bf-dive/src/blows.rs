@@ -3,13 +3,22 @@
 use crate::lasting::{Blow, It};
 use crate::list::Squares;
 use crate::record::{Cause, Guard, Sign, Stop, What};
-use crate::state::{Cable, Fight, HEADS, HEALTH, Held, Kept};
+use crate::state::{Cable, Fight, HEADS, HEALTH, Held, Kept, Number};
 
 /// How much harder everybody hits a fighter in the spotlight.
 const SPOTLIGHT: f64 = 1.5;
 
 /// What the hornets of BUZZ OFF take off who hits their fighter, as a share of an average hit.
 const STING: f64 = 0.45;
+
+/// How hard a hit is.
+#[derive(Clone, Copy, Debug)]
+enum Hard {
+    /// A share of an average one: whoever hits makes it harder or weaker, and luck does.
+    Share(f64),
+    /// So much health, whoever hits.
+    Just(f64),
+}
 
 impl Fight {
     /// How hard `me` hits just now.
@@ -26,28 +35,33 @@ impl Fight {
 
     /// `me` hits `foe` with `share` of an average hit; returns the health it took.
     pub fn hit(&mut self, me: usize, foe: usize, share: f64) -> u16 {
-        self.blow(me, foe, share, Cause::Hit, false)
+        self.blow(me, foe, Hard::Share(share), Cause::Hit, false)
     }
 
     /// The same, but no shield stops it.
     pub fn pierce(&mut self, me: usize, foe: usize, share: f64) -> u16 {
-        self.blow(me, foe, share, Cause::Hit, true)
+        self.blow(me, foe, Hard::Share(share), Cause::Hit, true)
+    }
+
+    /// The same as [`Fight::hit`], for just so much health, however strong or weak `me` is: a number that was counted before.
+    pub fn hit_for(&mut self, me: usize, foe: usize, d: f64) -> u16 {
+        self.blow(me, foe, Hard::Just(d), Cause::Hit, false)
     }
 
     /// The same as [`Fight::hit`], by something `me` set up or does on the side.
     pub fn hit_by(&mut self, me: usize, foe: usize, share: f64, from: Cause) -> u16 {
-        self.blow(me, foe, share, from, false)
+        self.blow(me, foe, Hard::Share(share), from, false)
     }
 
     /// What stays on the stage as `it` hits `foe` with `share` of an average hit; returns the health it took. How strong or
     /// weak its fighter is just now makes no difference to it.
     pub fn bites(&mut self, it: It, foe: usize, share: f64) -> u16 {
-        self.blow(it.by, foe, share, Cause::Own, false)
+        self.blow(it.by, foe, Hard::Share(share), Cause::Own, false)
     }
 
     /// Any hit. Who goes out over its own move stops there.
-    fn blow(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
-        let took = self.land(me, foe, share, from, through);
+    fn blow(&mut self, me: usize, foe: usize, hard: Hard, from: Cause, through: bool) -> u16 {
+        let took = self.land(me, foe, hard, from, through);
         if self.now.hitting && !self.alive(me) {
             self.set_aside();
         }
@@ -55,7 +69,11 @@ impl Fight {
     }
 
     /// How hard a hit is, what stops, halves or turns it, and who else feels it.
-    fn land(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
+    fn land(&mut self, me: usize, foe: usize, hard: Hard, from: Cause, through: bool) -> u16 {
+        let share = match hard {
+            Hard::Share(share) => share,
+            Hard::Just(d) => d / self.field.average,
+        };
         if !self.alive(foe) || self.of(foe).away || share <= 0.0 {
             return 0;
         }
@@ -70,7 +88,10 @@ impl Fight {
         } else {
             self.force(me)
         };
-        let mut d = share * self.field.average * force * luck + bank * 0.5;
+        let mut d = match hard {
+            Hard::Share(share) => share * self.field.average * force * luck + bank * 0.5,
+            Hard::Just(d) => d,
+        };
         let close = self.apart(me, foe) <= 1;
         let x = *self.of(foe);
         if x.mark.is_some() {
@@ -118,7 +139,11 @@ impl Fight {
             self.hurt(held, d / 2.0, Some(foe), Cause::Hug);
             d /= 2.0;
         }
+        let at = self.of(foe).at;
         let took = self.hurt(foe, d, Some(me), from);
+        if took > 0 {
+            self.now.number = Some(Number { d: took, at });
+        }
         let x = self.of_mut(foe);
         x.taken += 1;
         x.since += 1;

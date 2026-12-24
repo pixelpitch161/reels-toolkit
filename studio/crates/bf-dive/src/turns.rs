@@ -15,7 +15,7 @@ impl Fight {
     /// The turn of `me` starts. It may go out over that.
     pub fn start_turn(&mut self, me: usize) {
         let sn = self.now.sn;
-        (self.now.beats, self.now.halted) = (0, false);
+        (self.now.beats, self.now.steps, self.now.halted) = (0, 0, false);
         self.clear_things(|t| matches!(t.kind, ThingKind::Hive { until, .. } if until <= sn));
         self.end_own_signs(me);
         self.stays_start(me);
@@ -351,8 +351,8 @@ impl Fight {
 
     /// Whether who is walking just now walks right through everybody.
     fn passes(&self) -> bool {
-        let ghost = |v: u8| self.field.kit[usize::from(v)].ghost;
-        self.now.through || self.now.walks.is_some_and(ghost)
+        let ghost = |v: usize| self.field.kit[v].ghost || self.limits(v, 0).through;
+        self.now.through || self.now.walks.map(usize::from).is_some_and(ghost)
     }
 
     /// `me` walks along `path`, and whatever lies there hurts it at every step: one step a beat up to the beat before its

@@ -51,6 +51,12 @@ impl Lasts for Own {
         march(fight, it, m);
     }
 
+    fn carried(&self, to: &dyn Fn(At) -> At) -> Option<All> {
+        let Own::Marcher(m) = *self;
+        let (at, from) = (to(m.at.into()) as u8, to(m.from.into()) as u8);
+        (at != m.at).then_some(Own::Marcher(Marcher { at, from, ..m }).into())
+    }
+
     fn worth(&self, _: &Fight, _: It) -> f64 {
         let Own::Marcher(m) = self;
         0.45 * f64::from(HEADS_EACH - m.heads)

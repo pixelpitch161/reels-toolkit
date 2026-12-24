@@ -73,7 +73,10 @@ impl Walks {
 impl Fight {
     /// Where `me` can walk with at most `most` steps: round everybody, or right past them, as `walk` has it and its kit.
     pub fn walks(&self, me: usize, most: u8, walk: Walk) -> Walks {
-        let (from, ghost) = (self.at(me), self.field.kit[me].ghost || walk.through);
+        let limits = self.limits(me, most);
+        let from = self.at(me);
+        let ghost = self.field.kit[me].ghost || walk.through || limits.through;
+        let over = walk.over || limits.over;
         let mut walks = Walks {
             ends: List::new(),
             steps: [FAR; SQUARES],
@@ -92,7 +95,7 @@ impl Fight {
             if walks.steps[s] >= most || stops.has(s) {
                 continue;
             }
-            let next = Dir::ALL.into_iter().filter_map(|dir| self.next_on(s, dir, walk));
+            let next = Dir::ALL.into_iter().filter_map(|dir| self.next_on(s, dir, over));
             let side = self.field.side[me];
             let way = self
                 .stood
@@ -130,10 +133,10 @@ impl Fight {
         walks
     }
 
-    /// The square after `q` towards `dir` for who walks as `walk` has it: over a gap, too, if it can.
-    fn next_on(&self, q: At, dir: Dir, walk: Walk) -> Option<At> {
+    /// The square after `q` towards `dir`, for who gets `over` gaps the first one on the other side, too.
+    fn next_on(&self, q: At, dir: Dir, over: bool) -> Option<At> {
         let next = self.step(q, dir);
-        if next.is_some() || !walk.over {
+        if next.is_some() || !over {
             return next;
         }
         let across = self.field.stage.ray(q, dir).first().map(|&(t, _)| t);
@@ -179,9 +182,11 @@ impl Fight {
         for foe in self.foes(me) {
             let x = self.of(foe);
             let steps = self.most_steps(foe);
-            if x.freeze || x.hat || !self.limits(foe, steps).hits {
+            let limits = self.limits(foe, steps);
+            if x.freeze || x.hat || !limits.hits {
                 continue;
             }
+            let steps = if limits.either { 0 } else { steps };
             let reach = self.reach(foe).min(4);
             let mut reached = Squares::default();
             for end in self.walks(foe, steps, Walk::USUAL).ends {
@@ -345,6 +350,8 @@ impl Fight {
         let limits = self.limits(me, steps);
         let mut slots = List::<4>::new();
         let hits = !self.of(me).hat && limits.hits;
+        // (who can only do one of the two plays nothing once it has walked)
+        let may_play = |path: Row| !limits.either || path.len() == 0 && self.now.steps == 0;
         for &slot in moves.iter().filter(|slot| hits && (limits.specials || !slot.special())) {
             slots.push(slot as usize);
         }
@@ -374,7 +381,7 @@ impl Fight {
             // (something may have stopped it, or sent it elsewhere)
             let q = there.at(me);
             let mut idle = true;
-            for slot in some.into_iter().map(|i| Slot::ALL[i]) {
+            for slot in some.only(|_| may_play(path)).into_iter().map(|i| Slot::ALL[i]) {
                 let act = self.act(me, slot);
                 for aim in act.aims(&search.there, me) {
                     idle = false;
@@ -406,6 +413,9 @@ impl Fight {
             let aimed = along.map(|_| act.aims(self, me));
             for q in self.where_to(me, &walks) {
                 let path = walks.path(q);
+                if !may_play(path) {
+                    continue;
+                }
                 let there = &mut search.there;
                 there.think_again(self);
                 there.now.through = walk.through;

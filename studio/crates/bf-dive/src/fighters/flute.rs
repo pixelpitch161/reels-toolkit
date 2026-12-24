@@ -76,6 +76,22 @@ impl Lasts for Own {
         }
     }
 
+    fn carried(&self, to: &dyn Fn(At) -> At) -> Option<All> {
+        let to = |q: u8| to(q.into()) as u8;
+        let (is, own) = match *self {
+            Own::Basket(b) => (to(b.at) != b.at, Own::Basket(Basket { at: to(b.at), ..b })),
+            Own::Snake { head, tail } => {
+                let (h, t) = (to(head), to(tail));
+                ((h, t) != (head, tail), Own::Snake { head: h, tail: t })
+            }
+            Own::Poison { on, bottle, left } => {
+                let new = bottle.map(to);
+                (new != bottle, Own::Poison { on, bottle: new, left })
+            }
+        };
+        is.then_some(own.into())
+    }
+
     fn on(&self) -> Option<usize> {
         match *self {
             Own::Poison { on, .. } => Some(on.into()),

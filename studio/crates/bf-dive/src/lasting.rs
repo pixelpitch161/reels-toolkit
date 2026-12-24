@@ -19,6 +19,10 @@ const NEVER: u16 = u16::MAX;
 /// The most of them that are asked at once.
 const MOST: usize = 48;
 
+/// What the record calls it when the floor under something that stays goes somewhere else: its squares are pairs, from where
+/// and to where, and all that was said about it before is to be read with them.
+pub const CARRIED: &str = "carried";
+
 /// Something that stays on the stage.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stay {
@@ -85,10 +89,16 @@ pub(crate) enum Takes {
 pub(crate) struct Limits {
     /// How many squares it can walk.
     pub steps: u8,
+    /// Whether it walks right through everybody.
+    pub through: bool,
+    /// Whether it gets over gaps.
+    pub over: bool,
     /// Whether it can play a move at all.
     pub hits: bool,
     /// Whether it can play its specials.
     pub specials: bool,
+    /// Whether it can only do one of the two: walk, or play a move.
+    pub either: bool,
 }
 
 /// What the floor means to somebody who looks for its way.
@@ -204,6 +214,12 @@ pub(crate) trait Lasts {
 
     /// Two squares that its own side gets from and to with one step, however far apart they are.
     fn way(&self, fight: &Fight, it: It) -> Option<(At, At)> {
+        None
+    }
+
+    /// The same thing after pieces of the floor have changed places ([`Fight::carry`]), `to` being where every square is then
+    /// (most of them where they were). For everything that has a square of its own; the picture gets to know it by itself.
+    fn carried(&self, to: &dyn Fn(At) -> At) -> Option<Own> {
         None
     }
 
@@ -394,6 +410,28 @@ impl Fight {
         !lasts.outlives() && !self.alive(stay.by.into()) || lasts.on().is_some_and(|v| !self.alive(v))
     }
 
+    /// Pieces of the floor have changed places: everything that stays on one of `moved` (from where, to where) is where that is
+    /// now, and says so when the ride is over, in `beats`.
+    pub fn carry_stays(&mut self, moved: &[(At, At)], beats: f64) {
+        let to = |q: At| moved.iter().find(|m| m.0 == q).map_or(q, |m| m.1);
+        let mut went = Vec::new();
+        for stay in &mut self.stays {
+            if let Some(own) = stay.own.lasts().carried(&to) {
+                stay.own = own;
+                went.push(stay.it());
+            }
+        }
+        if went.is_empty() {
+            return;
+        }
+        self.stand_again();
+        self.later(beats, |fight| {
+            for it in went {
+                fight.does(it, say(CARRIED).all(moved.iter().flat_map(|m| [m.0, m.1])));
+            }
+        });
+    }
+
     /// Works out again what all of them do to the squares.
     pub fn stand_again(&mut self) {
         let mut stood = Stood::default();
@@ -546,8 +584,11 @@ impl Fight {
     pub fn limits(&self, who: usize, steps: u8) -> Limits {
         let mut limits = Limits {
             steps,
+            through: false,
+            over: false,
             hits: true,
             specials: true,
+            either: false,
         };
         for stay in &self.stays {
             stay.own.lasts().limits(self, stay.it(), who, &mut limits);
@@ -577,3 +618,6 @@ impl Fight {
         self.stays.iter().map(worth).sum()
     }
 }
+
+#[cfg(test)]
+mod tests;

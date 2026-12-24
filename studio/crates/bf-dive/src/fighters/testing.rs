@@ -1,15 +1,18 @@
 //! For the fighters' own tests: a few of them on an empty stage, one move at a time.
 
+use std::rc::Rc;
+
 use bf_core::rng::Generator;
 
 use crate::clock::Clock;
 use crate::kit::Slot;
+use crate::lasting::Takes;
 use crate::lineup::{Kind, Start};
 use crate::moves::Aim;
-use crate::record::{Cause, Event, What};
+use crate::record::{Cause, Event, Play, What};
 use crate::setup::{Pick, Setup};
 use crate::stage::{At, Sq, StageMap};
-use crate::state::Fight;
+use crate::state::{Fight, Past};
 use crate::tape::Tape;
 
 /// Fighters on an empty stage of 7 by 7, in the turn of the first of them: who, and on which square. Two of them are a
@@ -59,14 +62,56 @@ pub(crate) fn play(fight: &mut Fight, me: usize, slot: Slot) {
 
 /// `me` has a turn in which it only walks over `path`, column and row of every square: all that goes with a turn happens.
 pub(crate) fn walks(fight: &mut Fight, me: usize, path: &[(i8, i8)]) {
+    turn(fight, me, path, None);
+}
+
+/// The next turn is that of `me`: it walks over `path` and plays `play`, unless something that stays on the stage does
+/// that for it, or spoils it, or its walk ended where the aim is none any more. All that goes with a turn happens. What
+/// came of it.
+pub(crate) fn turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slot, Aim)>) -> Play {
     fight.now.sn += 1;
     fight.now.hit += 4.0;
     fight.set_time(fight.now.hit - 3.0);
+    let (sn, who, before) = (fight.now.sn, me as u8, fight.snapshot());
     fight.start_turn(me);
-    let path = path.iter().map(|&(c, r)| q(fight, c, r)).collect();
-    fight.walk(me, path, 0.0, None);
-    fight.beats(me, 4);
-    fight.end_turn(me);
+    let done = if fight.of(me).freeze || fight.of(me).away {
+        fight.skip_turn(me);
+        Play::Missed
+    } else {
+        let done = whole_turn(fight, me, path, play);
+        fight.beats(me, 4);
+        fight.end_turn(me);
+        done
+    };
+    fight.last = (done != Play::Missed).then(|| Rc::new(Past { sn, who, before }));
+    done
+}
+
+fn whole_turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slot, Aim)>) -> Play {
+    match fight.taken(me) {
+        Some((it, takes)) => {
+            fight.let_play(it, me);
+            if takes == Takes::Turn {
+                return Play::Taken;
+            }
+        }
+        None => {
+            let path = path.iter().map(|&(c, r)| q(fight, c, r)).collect();
+            let along = play.and_then(|(slot, aim)| Some((fight.goes_along(me, slot)?, aim)));
+            fight.walk(me, path, 0.0, along);
+        }
+    }
+    fight.beats(me, 3);
+    let Some((slot, aim)) = play.filter(|_| fight.alive(me) && fight.can_still(me, play)) else {
+        return Play::Walk;
+    };
+    fight.set_time(fight.now.hit);
+    fight.strike(me, slot);
+    if fight.spoilt(me, slot, aim) {
+        return Play::Spoilt(slot);
+    }
+    fight.play(me, slot, aim);
+    Play::Move(slot)
 }
 
 pub(crate) fn log(fight: &Fight) -> &[Event] {

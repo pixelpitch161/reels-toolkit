@@ -19,7 +19,7 @@ use crate::state::{Fight, Heads};
 /// What every fighter's file needs.
 #[allow(unused_imports)]
 mod prelude {
-    pub(super) use super::{Moves, Walk};
+    pub(super) use super::{Moves, Own as All, Walk};
     pub(super) use crate::kit::{Kit, Move, Size, Slot};
     pub(super) use crate::lasting::{Blow, Floor, It, Lasts, Limits, Say, Span, Takes, say};
     pub(super) use crate::list::{List, Squares, best_of};

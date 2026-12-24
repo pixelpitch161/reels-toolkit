@@ -371,6 +371,42 @@ impl Fight {
         self.has_moved(v, b, a, How::Own);
     }
 
+    /// Pieces of the floor change places: each of `moved` is a square and the one it gets to, and they are the same squares
+    /// on both sides. Whoever stands on one rides along in `way`, however firmly it stands, and what stays on the stage
+    /// there goes with it.
+    pub fn carry(&mut self, moved: &[(At, At)], way: Way) {
+        let to = |q: At| moved.iter().find(|m| m.0 == q).map_or(q, |m| m.1);
+        let old = self.board.who;
+        for &(a, b) in moved {
+            self.board.who[b] = old[a];
+        }
+        let mut went = Vec::new();
+        for v in self.there() {
+            let from = self.at(v);
+            let x = self.of_mut(v);
+            (x.at, x.also) = (to(from) as u8, x.also.map(to).collect());
+            if to(from) != from {
+                went.push((v, from));
+            }
+        }
+        self.carry_stays(moved, if way.lands { 0.0 } else { way.beats });
+        for &(v, from) in &went {
+            self.note(|f| What::Move {
+                who: v,
+                to: f.sq(to(from)),
+                how: How::Own,
+                way: Some(way),
+            });
+        }
+        for (v, from) in went {
+            // (what the first one ran into may have sent the next one on)
+            if self.at(v) == to(from) {
+                self.comes(v);
+                self.has_moved(v, from, to(from), How::Own);
+            }
+        }
+    }
+
     /// The free square next to `q` that lies most towards `dir` from it.
     pub fn beside_towards(&self, q: At, dir: Dir) -> Option<At> {
         best_of(self.spots(q, 1), |t| {
