@@ -12,8 +12,7 @@
 //!   looks over the edge, and claps. The small one wakes up and applauds.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, seg,
-    sin, smooth,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, polar, pop, ring, seg, sin, smooth,
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, hex, land, mix, up,
@@ -48,7 +47,7 @@ const PLOP: Hit = Hit {
 
 /// The hat over it; and out of it again.
 const BOOM: Hit = Hit {
-    star: 1.0,
+    star: 0.0,
     chips: 0.0,
     jolt: 0.0,
     ..Hit::FULL
@@ -95,11 +94,17 @@ fn ting(fx: &mut Fx, c: P, h: f64, (r0, r1): P, n: u32, turn: f64, u: f64) {
     for i in 0..n {
         let a = turn + TAU * f64::from(i) / f64::from(n);
         let far = if i % 2 == 0 { 1.0 } else { 0.78 };
-        let (from, to) = (lerp(r0, r1 * far, eo(u)), lerp(r0 + 0.3 * (r1 - r0), r1 * far, eo(1.6 * u)));
+        let (from, to) = (
+            lerp(r0, r1 * far, eo(u)),
+            lerp(r0 + 0.3 * (r1 - r0), r1 * far, eo(1.6 * u)),
+        );
         let w = 0.075 * (1.0 - u);
         fx.band(
             h,
-            vec![(polar(c, a, from), 0.4 * w), (polar(c, a, to.max(from + 0.02)), w + 0.02)],
+            vec![
+                (polar(c, a, from), 0.4 * w),
+                (polar(c, a, to.max(from + 0.02)), w + 0.02),
+            ],
             WHITE,
             0.9,
             true,
@@ -239,8 +244,13 @@ fn cymbal(fx: &mut Fx, at: P3, (rx, ry): P, turn: f64) {
         t.slab(&p, col).flat();
     }
     for f in [0.8, 0.55] {
-        t.taper(&egg(o, (rx * f, ry * f), 0.0, 0.0, TAU, 28), 0.022 * ry, 0.022 * ry, GROOVE)
-            .flat();
+        t.taper(
+            &egg(o, (rx * f, ry * f), 0.0, 0.0, TAU, 28),
+            0.022 * ry,
+            0.022 * ry,
+            GROOVE,
+        )
+        .flat();
     }
     t.oval(o, 0.28 * rx, 0.27 * ry, BRASS_LO)
         .flat()
@@ -507,7 +517,8 @@ fn key(fx: &mut Fx, pl: Place, c: P, an: f64, turn: f64, whirl: f64, s: f64) {
         let wide = (0.44 * open.abs()).max(0.12);
         t.slab(&egg(m, (0.38 * s, wide * s), an, 0.0, TAU, 20), STEEL).metal();
         if wide > 0.24 {
-            t.slab(&egg(m, (0.16 * s, 0.42 * wide * s), an, 0.0, TAU, 14), INK).flat();
+            t.slab(&egg(m, (0.16 * s, 0.42 * wide * s), an, 0.0, TAU, 14), INK)
+                .flat();
         }
     }
     fx.tool(t);
@@ -561,12 +572,21 @@ fn hops(fx: &mut Fx, s: &Strike, (from, to): (P, P), (b0, b1): P, n: u32, high: 
 const BACK: f64 = 2.3;
 
 fn clap_trap(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let c = s.aim.unwrap_or(shot.at(1.0).0);
     let over = (c.0, c.1 - BACK);
     let first = s.blows.first().filter(|b| b.slot == 0);
     let y = trapper(fx, s, over);
     toy(fx, s, &y);
+    if not_there_yet(s) {
+        // (its cymbals are there before it)
+        let pl = y.place(BEFORE);
+        for p in y.plates {
+            let shake = 0.04 * sin(70.0 * s.t);
+            cymbal(fx, up(pl.point((p.at.0 + shake, p.at.1)), BEFORE), p.r, p.turn);
+        }
+    }
     if s.age >= 0.0 {
         fx.star(up(c, LOW), 2.9, s.col, s.now, s.seed);
         for (sg, a) in [(-1.0, PI), (1.0, 0.0)] {
@@ -587,7 +607,7 @@ fn clap_trap(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    if let Some(b) = first {
+    if let Some(b) = first.filter(|b| !(b.popped && b.landed()) && !b.shielded) {
         pressed(fx, s, b.ball, b.glass, c);
     }
     for b in s.blows.iter().filter(|b| b.slot > 0) {
@@ -646,8 +666,8 @@ fn pressed(fx: &mut Fx, s: &Strike, ball: usize, glass: Col, c: P) {
         return;
     }
     let u = s.on(SPINS.0, SPINS.1);
-    let face = cos(PI * (0.5 + 5.5 * eo(u))).abs();
-    let wide = (COIN * face).max(0.13);
+    let face = cos(PI * (0.5 + 3.5 * u * (1.5 - 0.5 * u))).abs();
+    let wide = (COIN * face).max(0.05);
     let hop = 0.5 * bump(s.on(SPINS.0, SPINS.0 + 0.3));
     if wide > 0.4 * COIN {
         let q = (wide - COIN) / (COIN + 0.55 * wide);
@@ -661,8 +681,20 @@ fn pressed(fx: &mut Fx, s: &Strike, ball: usize, glass: Col, c: P) {
                 ..Pose::REST
             },
         );
+        // its rim: it is as flat as money
+        let mut t = Tool::new(Place::facing(up((c.0, c.1 - hop), MID + 0.1), 0.0));
+        let ring = |k: f64| egg((0.0, 0.0), (wide - k, COIN - k), 0.0, 0.0, TAU, 32);
+        t.taper(&ring(0.05), 0.09, 0.09, mix(glass, WHITE, 0.35));
+        t.taper(&ring(0.22), 0.03, 0.03, mix(glass, INK, 0.45)).flat();
+        fx.tool(t);
     } else {
-        fx.pose(ball, Pose { size: 0.0, ..Pose::REST });
+        fx.pose(
+            ball,
+            Pose {
+                size: 0.0,
+                ..Pose::REST
+            },
+        );
         coin(fx, up((c.0, c.1 - hop), MID + 0.1), (wide, COIN), glass);
     }
 }
@@ -670,16 +702,40 @@ fn pressed(fx: &mut Fx, s: &Strike, ball: usize, glass: Col, c: P) {
 /// While the enemy spins as a coin, in beats.
 const SPINS: P = (0.24, 1.55);
 
-/// The enemy clapped flat: a coin of its glass on its edge, `thin` to either side and `r` in radius.
-fn coin(fx: &mut Fx, at: P3, (thin, r): P, glass: Col) {
+/// The enemy clapped flat, nearly on its edge to us: `wide` is how much of its face one sees, `r` its radius.
+fn coin(fx: &mut Fx, at: P3, (wide, r): P, glass: Col) {
+    const THICK: f64 = 0.1;
     let mut t = Tool::new(Place::facing(at, 0.0));
-    let o = (0.0, 0.0);
-    t.oval(o, thin.max(0.12), r, mix(glass, INK, 0.25))
-        .oval((-0.18 * thin, 0.0), 0.7 * thin, 0.95 * r, glass)
+    let mut all = egg((THICK, 0.0), (wide, r), 0.0, -0.5 * PI, PI, 14);
+    all.extend(egg((-THICK, 0.0), (wide, r), 0.0, 0.5 * PI, PI, 14));
+    t.slab(&all, mix(glass, INK, 0.3))
+        .oval((-THICK, 0.0), wide, r, mix(glass, WHITE, 0.35))
         .flat()
-        .oval((-0.3 * thin, 0.42 * r), 0.24 * thin, 0.3 * r, WHITE)
+        .oval((-THICK, 0.0), 0.75 * wide, 0.85 * r, glass)
         .flat();
     fx.tool(t);
+}
+
+/// The dome it clapped has thrown it back: over and over from `over` through the air to its mat, where it lands on the
+/// beat `lands` and does not know what has hit it.
+fn thrown_back(s: &Strike, over: P, lands: f64) -> Toy {
+    let u = s.on(0.25, lands);
+    let daze = 1.0 - s.on(3.0, 3.4);
+    Toy {
+        at: along(over, s.me, u),
+        high: 5.0 * bump(u),
+        tip: -TAU * s.dir() * u,
+        face: Face {
+            look: (0.0, 0.0),
+            daze,
+            lids: 0.35 * daze * u,
+            gape: 0.6 * (1.0 - s.on(lands, lands + 0.4)),
+        },
+        plates: WIDE,
+        key: 3.0 * u,
+        out: 1.0 - ei(s.on(3.65, 4.0)),
+        ..STANDS
+    }
 }
 
 /// How the toy stands through Clap trap; `over` is where it claps.
@@ -710,12 +766,7 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
         return Toy {
             at: s.me,
             out: pop(s.on(-4.0, -3.72)),
-            plates: pair(
-                lerp(1.62, 0.24, ei(s.on(-3.66, -3.5))),
-                -0.17,
-                (0.36, 0.97),
-                0.0,
-            ),
+            plates: pair(lerp(1.62, 0.24, ei(s.on(-3.66, -3.5))), -0.17, (0.36, 0.97), 0.0),
             key: turned,
             ..STANDS
         };
@@ -730,7 +781,15 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
         }
         .to(&STANDS, eo(s.on(-3.45, -3.1)));
         let (at, high, tip) = hops(fx, s, (s.me, over), (-3.25, -1.6), 4, 1.0);
-        ting(fx, (s.me.0, s.me.1), BEFORE + 0.5, (1.1, 2.0), 10, 0.2, s.since(-3.5) / 0.2);
+        ting(
+            fx,
+            (s.me.0, s.me.1),
+            BEFORE + 0.5,
+            (1.1, 2.0),
+            10,
+            0.2,
+            s.since(-3.5) / 0.2,
+        );
         return Toy {
             at,
             high,
@@ -764,6 +823,10 @@ fn trapper(fx: &mut Fx, s: &Strike, over: P) -> Toy {
     }
     if s.age <= 0.0 {
         return open.to(&shut, ei(s.on(-0.2, -0.01)));
+    }
+    let thrown = s.blows.iter().find(|b| b.ball == s.who);
+    if let Some(b) = thrown.filter(|_| s.b > 0.25) {
+        return thrown_back(s, over, 0.5 * b.slot as f64);
     }
     let shaken = 0.05 * sin(120.0 * s.t) * fade(s.age, 0.3);
     let hat = 1.15 * bump(s.on(0.0, 0.55)) + 0.2 * bump(s.on(0.55, 0.75));
@@ -833,7 +896,11 @@ fn tiny(fx: &mut Fx, at: P3, roll: f64, k: f64, y: &Tiny) {
     let x = lerp(0.72, 0.13, y.shut);
     for sg in [-1.0, 1.0] {
         t.taper(
-            &[(sg * 0.28, -0.22), (sg * (0.5 * x + 0.32), -0.2), (sg * (x + 0.06), -0.3)],
+            &[
+                (sg * 0.28, -0.22),
+                (sg * (0.5 * x + 0.32), -0.2),
+                (sg * (x + 0.06), -0.3),
+            ],
             0.09 * k,
             0.08 * k,
             FUR,
@@ -981,76 +1048,32 @@ fn oddment(fx: &mut Fx, n: usize, at: P3, roll: f64, lit: f64, long: f64) {
 }
 
 fn head_empty(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let hit = s.blows.first();
     let c = hit.map_or(shot.at(1.0).0, |b| b.at);
     let y = landlord(s);
     toy(fx, s, &y);
-    let moves_in = s.given.iter().any(|g| g.what == Wear::Frozen);
-    let claps = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - s.on(b + 0.05, b + 0.3));
+    // the way from its head to the enemy, hop by hop
     let loft = y.place(BEFORE + 0.15).point((0.0, NECK + HEAD * (BROW + 0.38)));
-    for b in [-3.0, -2.5] {
-        ting(fx, loft, BEFORE + 0.6, (0.7, 1.6), 8, 0.2, s.since(b) / 0.2);
-    }
-    if s.b < JUMPS && !not_there_yet(s) {
-        // tink, tink: that is all that goes on in there
-        let there = pop(s.on(-3.6, -3.35));
-        let y = Tiny {
-            shut: claps(-3.0).max(claps(-2.5)),
-            look: (0.0, 0.0),
-            ..TINY
-        };
-        tiny(fx, up(loft, BEFORE + 0.4), 0.0, 0.95 * there, &y);
-        // (the near rim of the hole it stands in)
-        let mut t = Tool::new(landlord(s).skull(1.0));
-        let mut lip = egg((0.0, HOLE), (0.58, 0.21), 0.0, PI, PI, 12);
-        lip.extend(egg((0.0, HOLE), (0.5, 0.13), 0.0, TAU, -PI, 12));
-        t.slab(&lip, FUR_HI).flat();
-        fx.tool(t);
-    } else if s.b < 0.0 || s.age <= 0.0 {
-        // hop, hop, hop, and head first into the enemy
-        let u = s.on(JUMPS, 0.0) * 4.0;
-        let i = u.floor().min(3.0);
-        let f = u - i;
-        let top = (c.0, c.1 - 1.15);
-        let way = |v: f64| {
-            let p = shot.at(v).0;
-            (p.0, p.1 + 0.9)
-        };
-        let stops = [loft, way(0.36), way(0.58), way(0.8), top];
-        let (p, q) = (stops[i as usize], stops[i as usize + 1]);
-        let last = i > 2.5;
-        let high = if last { 2.6 } else { 1.5 } * bump(f);
-        let at = along(p, q, f);
-        let turns = if last { PI * eio(seg(f, 0.25, 0.95)) } else { 0.0 };
-        let look = if cos(s.way) >= 0.0 { 1.0 } else { -1.0 };
-        for j in 1..4 {
-            let age = s.since(JUMPS * (1.0 - 0.25 * f64::from(j)));
-            let p = stops[j as usize];
-            if (0.0..0.3).contains(&age) {
-                fx.dust((p.0, p.1 + 0.7), 0.55, age / 0.3, s.seed + j as u64);
-            }
+    let on = |u: f64| {
+        let p = shot.at(u).0;
+        (p.0, p.1 + 0.9)
+    };
+    let steps = [loft, on(0.36), on(0.58), on(0.8), (c.0, c.1 - 1.15)];
+    if s.b < JUMPS {
+        if !not_there_yet(s) {
+            at_home(fx, s, &y, loft);
         }
-        tiny(
-            fx,
-            up((at.0, at.1 - 0.7 * high), BEFORE + 0.3 + 0.6 * high),
-            turns * look + 0.15 * look * bump(f),
-            1.12,
-            &Tiny {
-                shut: 0.2,
-                look: (look, -0.4),
-                hat: 0.25 * f * (1.0 - f),
-                ..TINY
-            },
-        );
+        return;
     }
-    if s.age < 0.0 {
-        if let Some(b) = hit {
-            let looks = s.on(-1.0, -0.5);
+    if s.age <= 0.0 {
+        jumps(fx, s, &steps);
+        if let Some(b) = hit.filter(|_| s.age < 0.0) {
             fx.pose(
                 b.ball,
                 Pose {
-                    squash: -0.12 * looks,
+                    squash: -0.12 * s.on(-1.0, -0.5),
                     way: PI / 2.0,
                     ..Pose::REST
                 },
@@ -1059,79 +1082,195 @@ fn head_empty(fx: &mut Fx, s: &Strike) {
         return;
     }
     let Some(b) = hit else { return };
-    let glass = b.glass;
-    fx.crown(up((c.0, c.1 - 0.85), BEFORE + 0.2), 2.3, seg(s.now, 0.0, 0.55), glass, s.seed);
-    fx.splash(up((c.0, c.1 - 0.9), BEFORE + 0.2), Some(-PI / 2.0), s.age, 0.7, 9, 7.0, glass, s.seed + 3);
-    if !moves_in {
-        // there is no way in: it slides down the outside
-        let u = s.on(0.1, 1.6);
-        tiny(
-            fx,
-            up((c.0 + 0.4 * s.dir() * -u, c.1 - 1.2 + 2.6 * ei(u)), BEFORE + 0.5),
-            PI * (1.0 - 0.3 * u),
-            1.12 * (1.0 - s.on(2.5, 2.9)),
-            &Tiny {
-                lids: 1.0,
-                ..TINY
-            },
-        );
-        return;
+    fx.crown(
+        up((c.0, c.1 - 0.85), BEFORE + 0.2),
+        2.3,
+        seg(s.now, 0.0, 0.55),
+        b.glass,
+        s.seed,
+    );
+    fx.splash(
+        up((c.0, c.1 - 0.9), BEFORE + 0.2),
+        Some(-PI / 2.0),
+        s.age,
+        0.7,
+        9,
+        7.0,
+        b.glass,
+        s.seed + 3,
+    );
+    let burst = homeless(s);
+    if burst.is_none_or(|at| s.b < at) {
+        if s.b < 0.42 {
+            // in it goes, its feet last
+            let u = ei(s.on(0.1, 0.42));
+            let at = up((c.0, c.1 - lerp(1.02, 0.2, u)), BEFORE + 0.1);
+            digging(fx, at, 0.15 * sin(38.0 * s.t), 1.15, 40.0 * s.t);
+        } else if burst.is_some() {
+            digs(fx, c, s.b, s.t, 1.0);
+        }
     }
-    if s.b < 0.42 {
-        // in it goes, its feet last
-        let u = ei(s.on(0.1, 0.42));
-        digging(
-            fx,
-            up((c.0, c.1 - lerp(1.02, 0.2, u)), BEFORE + 0.1),
-            0.15 * sin(38.0 * s.t),
-            1.15,
-            40.0 * s.t,
-        );
-    }
-    // everything goes
     for (n, (at, to)) in THROWN.into_iter().enumerate() {
-        let age = s.since(at);
-        if age < 0.0 {
-            continue;
+        if s.b >= at && burst.is_none_or(|end| at < end) {
+            throws(fx, s, n, at, (c, (c.0 + to.0 * s.dir(), c.1 + to.1)));
         }
-        let u = seg(age, 0.0, 0.62 * s.beat);
-        let to = (c.0 + to.0 * s.dir(), c.1 + to.1);
-        let from = (c.0, c.1 - 0.7);
-        let hop = seg(age, 0.62 * s.beat, 1.0 * s.beat);
-        let high = 2.6 * bump(u) + 0.5 * bump(hop);
-        let p = along(from, to, u);
-        let spin = (1.0 - u) * 9.0 * if n % 2 == 0 { -1.0 } else { 1.0 };
-        let lies = [1.15, 0.4, 1.3][n] * s.dir();
-        let lit = 1.0 - seg(age, 0.9 * s.beat, 1.5 * s.beat);
-        let long = 1.5 + 0.7 * bump(u) + 0.35 * ring(age - 0.62 * s.beat, 5.0, 0.7);
-        oddment(
-            fx,
-            n,
-            up((p.0, p.1 - 0.7 * high), if u < 1.0 { BEFORE + 0.3 + 0.6 * high } else { LOW }),
-            lies + spin,
-            lit,
-            long,
+    }
+    if let Some(at) = burst.filter(|&at| s.b >= at) {
+        let taken = b.shielded || !b.popped && s.blows.iter().all(|b| !b.popped);
+        let from = if taken { (c.0 - 2.0 * s.dir(), c.1 + 0.5) } else { c };
+        goes_home(fx, s, at, &[(from.0, from.1 - 0.1), steps[3], steps[2], steps[1], loft]);
+    }
+}
+
+/// When the tiny one has nothing to live in any more, in beats: the ball has popped, or a dome has taken the blow. None
+/// if it stays.
+fn homeless(s: &Strike) -> Option<f64> {
+    let stays = s.given.iter().any(|g| g.what == Wear::Frozen) || s.blows.is_empty();
+    let pops = s
+        .blows
+        .iter()
+        .find(|b| b.popped && Some(b.ball) == s.blows.first().map(|b| b.ball));
+    (!stays).then(|| pops.map_or(0.1, |b| 0.5 * b.slot as f64 + 0.1))
+}
+
+/// Tink, tink: under the hat, at `loft`, sits the tiny one, and that is all that goes on in there.
+fn at_home(fx: &mut Fx, s: &Strike, y: &Toy, loft: P) {
+    let claps = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - s.on(b + 0.05, b + 0.3));
+    let there = pop(s.on(-3.6, -3.35));
+    tiny(
+        fx,
+        up(loft, BEFORE + 0.4),
+        0.0,
+        0.95 * there,
+        &Tiny {
+            shut: claps(-3.0).max(claps(-2.5)),
+            ..TINY
+        },
+    );
+    // (the near rim of the hole it stands in)
+    let mut t = Tool::new(y.skull(1.0));
+    let mut lip = egg((0.0, HOLE), (0.58, 0.21), 0.0, PI, PI, 12);
+    lip.extend(egg((0.0, HOLE), (0.5, 0.13), 0.0, TAU, -PI, 12));
+    t.slab(&lip, FUR_HI).flat();
+    fx.tool(t);
+    for b in [-3.0, -2.5] {
+        ting(fx, loft, BEFORE + 0.6, (0.7, 1.6), 8, 0.2, s.since(b) / 0.2);
+    }
+}
+
+/// How the tiny one gets along the `steps`, a hop each, `u` of the way (0 to 1): where it is, how high, how far through
+/// the hop it is in, and which that is.
+fn hop_by_hop(steps: &[P; 5], u: f64) -> (P, f64, f64, usize) {
+    let u = 4.0 * u.min(0.999);
+    let (i, f) = (u.floor(), u - u.floor());
+    let n = i as usize;
+    (along(steps[n], steps[n + 1], f), bump(f), f, n)
+}
+
+/// Hop, hop, hop, and head first into the enemy.
+fn jumps(fx: &mut Fx, s: &Strike, steps: &[P; 5]) {
+    let (at, up_, f, n) = hop_by_hop(steps, s.on(JUMPS, 0.0));
+    let (high, turns) = if n == 3 {
+        (2.6, PI * eio(seg(f, 0.25, 0.95)))
+    } else {
+        (1.5, 0.0)
+    };
+    let high = high * up_;
+    let look = if cos(s.way) >= 0.0 { 1.0 } else { -1.0 };
+    for (j, p) in steps.iter().enumerate().skip(1).take(3) {
+        let age = s.since(JUMPS * (1.0 - 0.25 * j as f64));
+        if (0.0..0.3).contains(&age) {
+            fx.dust((p.0, p.1 + 0.7), 0.55, age / 0.3, s.seed + j as u64);
+        }
+    }
+    tiny(
+        fx,
+        up((at.0, at.1 - 0.7 * high), BEFORE + 0.3 + 0.6 * high),
+        turns * look + 0.15 * look * up_,
+        1.12,
+        &Tiny {
+            shut: 0.2,
+            look: (look, -0.4),
+            hat: 0.25 * f * (1.0 - f),
+            ..TINY
+        },
+    );
+}
+
+/// It sits there from the beat `at` on, with nothing round it any more; it applauds that as well, and goes home along
+/// the `steps`.
+fn goes_home(fx: &mut Fx, s: &Strike, at: f64, steps: &[P; 5]) {
+    let falls = s.on(at, at + 0.35);
+    let clap = |b: f64| ei(s.on(b - 0.2, b)) * (1.0 - s.on(b + 0.05, b + 0.3));
+    let (p, high, f, _) = hop_by_hop(steps, s.on(HOME.0, HOME.1));
+    let start = if s.b < HOME.0 { bump(falls) } else { 1.5 * high };
+    let into = s.on(HOME.1, HOME.1 + 0.15);
+    let looks = sin(TAU * s.on(at + 0.4, at + 1.4));
+    for b in [2.0, 2.5] {
+        ting(fx, steps[0], BEFORE + 0.5, (0.8, 1.6), 8, 0.2, s.since(b) / 0.2);
+    }
+    tiny(
+        fx,
+        up((p.0, p.1 - 0.7 * start), BEFORE + 0.3 + 0.6 * start),
+        PI * s.dir() * (1.0 - eo(falls)) - 0.15 * s.dir() * high,
+        1.12 * (1.0 - into),
+        &Tiny {
+            shut: clap(2.0).max(clap(2.5)),
+            look: (if s.b < HOME.0 { looks } else { -s.dir() }, 0.0),
+            hat: 0.25 * f * (1.0 - f) + 0.5 * bump(falls),
+            ..TINY
+        },
+    );
+}
+
+/// While the tiny one that has nowhere to stay hops home, in beats.
+const HOME: P = (2.7, 3.6);
+
+/// The `n`th thing out of the enemy's head, thrown at the beat `at` from the ball at `from` to where it stays lying.
+fn throws(fx: &mut Fx, s: &Strike, n: usize, at: f64, (from, to): (P, P)) {
+    let age = s.since(at);
+    let u = seg(age, 0.0, 0.62 * s.beat);
+    let hop = seg(age, 0.62 * s.beat, 1.0 * s.beat);
+    let high = 2.6 * bump(u) + 0.5 * bump(hop);
+    let p = along((from.0, from.1 - 0.7), to, u);
+    let spin = (1.0 - u) * 9.0 * if n % 2 == 0 { -1.0 } else { 1.0 };
+    let lies = [1.15, 0.4, 1.3][n] * s.dir();
+    let lit = 1.0 - seg(age, 0.9 * s.beat, 1.5 * s.beat);
+    let long = 1.5 + 0.7 * bump(u) + 0.35 * ring(age - 0.62 * s.beat, 5.0, 0.7);
+    let h = if u < 1.0 { BEFORE + 0.3 + 0.6 * high } else { LOW };
+    oddment(fx, n, up((p.0, p.1 - 0.7 * high), h), lies + spin, lit, long);
+    if u >= 1.0 {
+        fx.dust(
+            to,
+            0.8,
+            seg(age, 0.62 * s.beat, 0.62 * s.beat + 0.3),
+            s.seed + 70 + n as u64,
         );
-        if u >= 1.0 {
-            fx.dust(to, 0.8, seg(age, 0.62 * s.beat, 0.62 * s.beat + 0.3), s.seed + 70 + n as u64);
-        }
-        if n == 0 && lit > 0.05 {
-            fx.pool(p, 1.5, hex(0xffe14a), 0.4 * lit);
-        }
+    }
+    if n == 0 && lit > 0.05 {
+        fx.pool(p, 1.5, hex(0xffe14a), 0.4 * lit);
     }
 }
 
 /// When the tiny one jumps off its head, in beats.
 const JUMPS: f64 = -2.0;
 
-/// How the big one stands through HEAD EMPTY: its hat goes up, and when its tenant has left nobody is at home.
+/// How the big one stands through HEAD EMPTY: its hat goes up, and when its tenant has left nobody is at home. (If that
+/// one comes back, it waits for it.)
 fn landlord(s: &Strike) -> Toy {
-    let lifted = pop(s.on(-3.62, -3.38)) * (1.0 - ei(s.on(JUMPS + 0.1, JUMPS + 0.38)));
-    let bounce = 0.25 * bump(s.on(-3.0, -2.75)) + 0.25 * bump(s.on(-2.5, -2.25)) + 0.2 * bump(s.on(JUMPS + 0.38, JUMPS + 0.6));
-    let gone = s.on(JUMPS, JUMPS + 0.4);
+    let lid = |b0: f64, b1: f64| pop(s.on(b0, b0 + 0.24)) * (1.0 - ei(s.on(b1, b1 + 0.28)));
+    let waits = homeless(s).is_some() && s.b > 0.0;
+    let (lifted, leaves) = if waits {
+        (lid(HOME.1 - 0.4, HOME.1 + 0.02), 3.82)
+    } else {
+        (lid(-3.62, JUMPS + 0.1), 0.9)
+    };
+    let bounce =
+        0.25 * bump(s.on(-3.0, -2.75)) + 0.25 * bump(s.on(-2.5, -2.25)) + 0.2 * bump(s.on(JUMPS + 0.38, JUMPS + 0.6));
+    let gone = s.on(JUMPS, JUMPS + 0.4) * if waits { 1.0 - s.on(HOME.1, HOME.1 + 0.15) } else { 1.0 };
     Toy {
         at: s.me,
-        out: pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(0.9, 1.3))),
+        out: pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(leaves, leaves + if waits { 0.18 } else { 0.4 }))),
         tip: 0.07 * sin(PI * s.b) * gone,
         face: Face {
             look: (0.0, lerp(1.0, 0.0, gone) * s.on(-3.6, -3.4)),
@@ -1148,78 +1287,110 @@ fn landlord(s: &Strike) -> Toy {
     }
 }
 
-/// What the ball is until it has missed its turn: the tiny one is at home in it.
+/// How big the ball is with the tiny one in it.
+const FULL: f64 = 1.32;
+
+/// What the ball is until it has missed its turn: the tiny one is at home in it, and it is a tight fit.
 fn tenant(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Frozen || w.b < 0.42 {
         return;
     }
     let c = w.at;
-    let ends = w.ended.unwrap_or(0.0);
-    if w.ended.is_none() {
-        let mut t = Tool::new(Place::facing(up(c, MID + 0.05), 0.0));
-        t.oval((0.0, 0.0), 0.89, 0.89, hex(0xf6e6c8))
-            .flat()
-            .oval((0.0, 0.1), 0.8, 0.74, hex(0xfff8e6))
-            .flat();
-        fx.tool(t);
-        // it digs; then it turns round, and is very pleased with itself
-        if w.b < 1.95 {
-            let throw: f64 = THROWN
-                .iter()
-                .map(|(at, _)| bump(seg(w.b, at - 0.22, at + 0.2)))
-                .sum();
-            digging(
-                fx,
-                up((c.0 + 0.06 * sin(26.0 * w.t), c.1 + 0.28 - 0.28 * throw), MID + 0.12),
-                0.1 * sin(26.0 * w.t),
-                1.12,
-                26.0 * w.t,
-            );
-            fx.pose(
-                w.ball,
-                Pose {
-                    squash: 0.14 * throw,
-                    way: PI / 2.0,
-                    ..Pose::REST
-                },
-            );
-        } else {
-            // it claps on every beat of its own turn, on every other one after it
-            let each = if w.b < 4.4 { 1.0 } else { 2.0 };
-            let from = (w.b / each).fract() * each;
-            let clap = (1.0 - seg(from, 0.04, 0.32)).max(ei(seg(from, each - 0.18, each)));
-            let since = from * w.beat;
-            let first = pop(seg(w.b, 1.95, 2.15));
-            tiny(
-                fx,
-                up((c.0, c.1 + 0.12), MID + 0.12),
-                0.0,
-                1.02 * first,
-                &Tiny {
-                    shut: clap,
-                    lids: if (0.45..0.52).contains(&(w.b / 5.0).fract()) { 1.0 } else { 0.0 },
-                    ..TINY
-                },
-            );
-            let loud = if w.b < 4.4 { 1.0 } else { 0.5 };
-            ting(fx, c, MID + 0.3, (1.08, 1.75), 10, 0.31, since / 0.2 + 1.0 - loud);
-            fx.pose(
-                w.ball,
-                Pose {
-                    squash: 0.13 * loud * fade(since, 0.25),
-                    ..Pose::REST
-                },
-            );
-        }
-        // the glass before it
-        let mut t = Tool::new(Place::facing(up(c, MID + 0.4), 0.0));
-        t.taper(&egg((0.0, 0.0), (0.76, 0.76), 0.0, 0.62 * PI, 0.3 * PI, 8), 0.05, 0.09, WHITE)
-            .flat()
-            .glass(0.85);
-        fx.tool(t);
+    if let Some(ends) = w.ended {
+        thrown_out(fx, w, ends);
         return;
     }
-    // out it shoots, like a cork; and the light goes on again
+    let k = lerp(1.0, FULL, pop(seg(w.b, 0.42, 0.62)));
+    let mut pose = Pose {
+        size: k,
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    if w.b < 1.95 {
+        pose.squash = 0.14 * digs(fx, c, w.b, w.t, k);
+    } else {
+        // then it turns round, very pleased with itself, and claps: on every beat of its own turn, on every other one
+        // after it
+        let (each, loud) = if w.b < 4.4 { (1.0, 1.0) } else { (2.0, 0.5) };
+        let from = (w.b / each).fract() * each;
+        let clap = (1.0 - seg(from, 0.04, 0.32)).max(ei(seg(from, each - 0.18, each)));
+        let since = from * w.beat;
+        empty_glass(fx, c, k);
+        tiny(
+            fx,
+            up((c.0, c.1 + 0.1 * k), MID + 0.12),
+            0.0,
+            0.96 * k * pop(seg(w.b, 1.95, 2.15)),
+            &Tiny {
+                shut: clap,
+                lids: if (0.45..0.52).contains(&(w.b / 5.0).fract()) {
+                    1.0
+                } else {
+                    0.0
+                },
+                ..TINY
+            },
+        );
+        ting(
+            fx,
+            c,
+            MID + 0.3,
+            (1.06 * k, 1.75 * k),
+            10,
+            0.31,
+            since / 0.2 + 1.0 - loud,
+        );
+        pose.squash = 0.13 * loud * fade(since, 0.25);
+    }
+    fx.pose(w.ball, pose);
+    // the glass before it
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.4), 0.0));
+    t.taper(
+        &egg((0.0, 0.0), (0.83 * k, 0.83 * k), 0.0, 0.6 * PI, 0.28 * PI, 8),
+        0.06,
+        0.1,
+        WHITE,
+    )
+    .flat()
+    .taper(
+        &egg((0.0, 0.0), (0.84 * k, 0.84 * k), 0.0, 1.7 * PI, 0.16 * PI, 6),
+        0.03,
+        0.05,
+        WHITE,
+    )
+    .flat();
+    fx.tool(t);
+}
+
+/// The ball at `c`, `k` big, with nothing in it.
+fn empty_glass(fx: &mut Fx, c: P, k: f64) {
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.05), 0.0));
+    t.oval((0.0, 0.0), 0.8 * k, 0.8 * k, hex(0xe8d2ac))
+        .flat()
+        .oval((0.0, -0.06 * k), 0.76 * k, 0.72 * k, hex(0xfff4da))
+        .flat();
+    fx.tool(t);
+}
+
+/// It rummages in the ball at `c`, `k` big, at the beat `b` (`t` seconds into the video): how far it is through a throw,
+/// 0 to 1.
+fn digs(fx: &mut Fx, c: P, b: f64, t: f64, k: f64) -> f64 {
+    empty_glass(fx, c, k);
+    let throw: f64 = (THROWN.iter()).map(|(at, _)| bump(seg(b, at - 0.22, at + 0.2))).sum();
+    let shake = sin(26.0 * t);
+    digging(
+        fx,
+        up((c.0 + 0.06 * shake, c.1 + k * (0.24 - 0.26 * throw)), MID + 0.12),
+        0.1 * shake,
+        1.08 * k,
+        26.0 * t,
+    );
+    throw
+}
+
+/// `ends` seconds after the ball has missed its turn: out the tiny one shoots, like a cork; and the light goes on again.
+fn thrown_out(fx: &mut Fx, w: &Worn, ends: f64) {
+    let c = w.at;
     let u = seg(ends, 0.0, 0.8);
     let away = if c.0 > 0.5 * w.page.0 { -1.0 } else { 1.0 };
     if u < 1.0 {
@@ -1229,7 +1400,7 @@ fn tenant(fx: &mut Fx, w: &Worn) {
             fx,
             up(at, BEFORE + 0.6 * high),
             away * 9.0 * u,
-            1.05 * (1.0 - ei(seg(u, 0.75, 1.0))),
+            1.2 * (1.0 - ei(seg(u, 0.75, 1.0))),
             &Tiny {
                 look: (0.0, 1.0),
                 hat: 0.4 * u,
@@ -1272,10 +1443,18 @@ const APART: f64 = 3.15;
 const CUP: P = (1.36, 1.75);
 const SILL: f64 = 1.0;
 /// How far behind the hats it stands.
-const DEALS: f64 = 3.05;
+const DEALS: f64 = 2.4;
+/// How high over the page the hat is as it strikes, so that one sees what it strikes; and how high the empty ones are
+/// lifted.
+const HANGS: f64 = 2.1;
+const SHOWS: f64 = 3.1;
 /// When two hats change places, and which places those are (-1 left, 0 the middle, 1 right): the one with the ball
 /// begins in the middle.
-const SWAPS: [(P, (f64, f64)); 3] = [((0.62, 1.02), (0.0, -1.0)), ((1.05, 1.47), (-1.0, 1.0)), ((1.5, 1.92), (1.0, 0.0))];
+const SWAPS: [(P, (f64, f64)); 3] = [
+    ((0.7, 1.07), (0.0, -1.0)),
+    ((1.09, 1.49), (-1.0, 1.0)),
+    ((1.51, 1.92), (1.0, 0.0)),
+];
 /// When the left one is lifted, when the right one, and when it comes out.
 const EMPTY: f64 = 2.3;
 const TENANT: f64 = 2.62;
@@ -1320,18 +1499,45 @@ fn cup(fx: &mut Fx, foot: P, high: f64, roll: f64, flat: f64, k: f64) {
     fx.tool(t);
 }
 
-/// Its hat with its open side to us: there is nothing in it.
+/// Its hat on its side, the open end to us: there is nothing in it.
 fn nothing_in_it(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    const FAR: P = (0.66, 0.4);
+    const BACK_R: f64 = 0.62;
+    const FRONT_R: f64 = 0.76;
+    let o = (0.0, 0.0);
+    let to = angle(o, FAR);
     let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
-    t.oval((0.0, 0.0), 0.74, 0.74, CORD)
-        .oval((0.0, 0.0), 0.63, 0.63, RED_LO)
+    let mut wall = egg(o, (FRONT_R, FRONT_R), 0.0, to + 0.5 * PI, PI, 14);
+    wall.extend(egg(FAR, (BACK_R, BACK_R), 0.0, to - 0.5 * PI, PI, 14));
+    t.slab(&wall, RED);
+    let zig: Vec<P> = (0..=6)
+        .map(|i| {
+            let a = to + PI * (f64::from(i) / 6.0 - 0.5);
+            if i % 2 == 0 {
+                polar(o, a, FRONT_R)
+            } else {
+                polar(FAR, a, 0.93 * BACK_R)
+            }
+        })
+        .collect();
+    t.taper(&zig, 0.035 * k, 0.035 * k, CORD).flat();
+    t.taper(
+        &egg(FAR, (BACK_R, BACK_R), 0.0, to - 0.5 * PI, PI, 14),
+        0.055 * k,
+        0.055 * k,
+        CORD,
+    )
+    .flat();
+    t.oval(o, FRONT_R, FRONT_R, CORD)
+        .oval(o, 0.65, 0.65, RED_LO)
         .flat()
-        .oval((0.0, -0.07), 0.54, 0.52, EYE)
+        .oval((0.09, 0.055), 0.5, 0.5, EYE)
         .flat();
     fx.tool(t);
 }
 
 fn hat_trick(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let c = s.blows.first().map_or(shot.at(1.0).0, |b| b.at);
     let over = (c.0, c.1 - DEALS);
@@ -1356,14 +1562,22 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
         return;
     }
     // down it goes over the enemy; and out of it come two more
-    let down = eo(s.on(0.12, 0.3));
+    let down = eio(s.on(0.25, 0.42));
     let bang = s.since(BANG);
+    fx.star(up(c, LOW), 3.0, s.col, s.now, s.seed);
+    if !gone {
+        fx.star(up(c, LOW), 3.9, s.col, bang, s.seed + 1);
+    }
     if bang < 0.0 {
-        let split = pop(s.on(0.32, 0.6));
+        let split = pop(s.on(0.42, 0.66));
         let mut hats: Vec<(P, f64, f64)> = [0.0, -1.0, 1.0]
             .into_iter()
             .map(|from| {
-                let (x, dip) = if s.b < SWAPS[0].0.0 { (from * split, 0.0) } else { slot(s, from) };
+                let (x, dip) = if s.b < SWAPS[0].0.0 {
+                    (from * split, 0.0)
+                } else {
+                    slot(s, from)
+                };
                 let lifted = match x {
                     x if x < -0.6 => pop(s.on(EMPTY, EMPTY + 0.2)),
                     x if x > 0.6 => pop(s.on(TENANT, TENANT + 0.2)),
@@ -1391,14 +1605,26 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
                     ..TINY
                 },
             );
-            ting(fx, (right.0, right.1 - 0.5), BEFORE + 0.4, (0.8, 1.7), 9, 0.2, s.since(TENANT + 0.14) / 0.2);
+            ting(
+                fx,
+                (right.0, right.1 - 0.5),
+                BEFORE + 0.4,
+                (0.8, 1.7),
+                9,
+                0.2,
+                s.since(TENANT + 0.14) / 0.2,
+            );
         }
         for (p, lifted, from) in hats {
             // the one with the ball in it gets the drum roll
             let here = from == 0.0;
             let rolls = if here { s.on(2.0, 2.3) } else { 0.0 };
-            let flat = if here { 0.1 * bump(s.on(0.12, 0.5)) + 0.03 * rolls * sin(80.0 * s.t).abs() } else { 0.0 };
-            let high = 2.3 * lifted + if here { 0.95 * (1.0 - down) } else { 0.0 };
+            let flat = if here {
+                0.12 * bump(s.on(0.38, 0.62)) + 0.04 * rolls * sin(80.0 * s.t).abs()
+            } else {
+                0.0
+            };
+            let high = SHOWS * lifted + if here { HANGS * (1.0 - down) } else { 0.0 };
             if here || split > 0.05 {
                 cup(fx, p, high, 0.0, flat, if here { 1.0 } else { split.min(1.0) });
             }
@@ -1422,7 +1648,15 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
         if u < 1.0 {
             let p = along(foot, to, u);
             let k = lerp(1.0, 0.45, eio(u));
-            cup(fx, p, 4.2 * bump(u) + 0.01, TAU * eo(u), 0.35 * fade(bang, 0.1), k);
+            let high = 1.4 * HANGS * (1.0 - u) + 3.6 * bump(u);
+            cup(
+                fx,
+                p,
+                high,
+                s.dir() * -TAU * eio(seg(u, 0.1, 1.0)),
+                -0.12 * fade(bang, 0.15),
+                k,
+            );
         }
         for sg in [-1.0, 1.0] {
             let at = (foot.0 + sg * APART, foot.1 - 0.9);
@@ -1447,14 +1681,20 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
         return;
     }
     if down > 0.75 && bang < 0.0 {
-        fx.pose(b.ball, Pose { size: 0.0, ..Pose::REST });
+        fx.pose(
+            b.ball,
+            Pose {
+                size: 0.0,
+                ..Pose::REST
+            },
+        );
     } else if bang < 0.0 {
         fx.pose(
             b.ball,
             Pose {
-                squash: -0.4,
+                squash: -0.35,
                 way: PI / 2.0,
-                off: (0.0, 0.25),
+                off: (0.0, 0.35),
                 ..Pose::REST
             },
         );
@@ -1465,7 +1705,7 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
             b.ball,
             Pose {
                 off: (0.14 * rings * sin(85.0 * bang), 0.0),
-                squash: -0.42 * ring(bang, 3.0, 0.7),
+                squash: 0.34 * ring(bang, 3.0, 0.7),
                 way: PI / 2.0,
                 ..Pose::REST
             },
@@ -1481,26 +1721,33 @@ fn tricked(fx: &mut Fx, s: &Strike) {
     }
     let mut p = fx.paper();
     for x in [-1.0, 0.0, 1.0] {
-        let ring: Vec<P> = egg((b.at.0 + APART * x, b.at.1 + SILL), (CUP.0, 0.27 * CUP.0), 0.0, 0.0, TAU, 28);
+        let ring: Vec<P> = egg(
+            (b.at.0 + APART * x, b.at.1 + SILL),
+            (CUP.0, 0.27 * CUP.0),
+            0.0,
+            0.0,
+            TAU,
+            28,
+        );
         for q in ring.windows(2) {
             p.line(q[0], q[1], 0.09, RED_LO, 0.4);
         }
     }
 }
 
-/// The two sticks that play a roll on the hat, until the last stroke.
+/// The two sticks that play a roll on the hat whose skin is at `skin`, until the last stroke.
 fn drum_roll(fx: &mut Fx, s: &Strike, y: &Toy, skin: P) {
     let last = s.on(BANG - 0.22, BANG);
     for (i, p) in y.plates.iter().enumerate() {
         let sg = if i == 0 { -1.0 } else { 1.0 };
         let hand = y.place(BEFORE).point(p.at);
-        let beat = 0.5 + 0.5 * sin(62.0 * s.t + PI * i as f64);
-        let lifted = 0.42 * beat * (1.0 - last) + 1.5 * bump(last);
-        let tip = (skin.0 + sg * 0.42, skin.1 - lifted);
+        let beat = 0.5 + 0.5 * sin(58.0 * s.t + PI * i as f64);
+        let lifted = 0.55 * beat * (1.0 - last) + 1.7 * bump(last);
+        let tip = (skin.0 + sg * 0.3, skin.1 - lifted);
         let mut t = Tool::new(Place::page(BEFORE + 0.6));
-        let butt = along(hand, tip, -0.2);
-        t.taper(&[butt, tip], 0.13, 0.09, WOOD).oval(tip, 0.17, 0.15, WOOD);
-        t.oval(hand, 0.25, 0.25, FACE);
+        t.taper(&[along(hand, tip, -0.35), tip], 0.15, 0.1, WOOD)
+            .oval(tip, 0.2, 0.17, WOOD)
+            .oval(hand, 0.26, 0.26, FACE);
         fx.tool(t);
     }
 }
@@ -1511,10 +1758,12 @@ fn before_the_trick(fx: &mut Fx, s: &Strike, y: &Toy, foot: P) {
         return;
     }
     let pl = y.place(BEFORE);
-    let shown = pl.point((1.75, 0.5));
-    if s.b < LEAPS {
-        let off_ = pop(s.on(-3.68, -3.4));
-        let from = pl.point((0.0, NECK + HEAD * BROW));
+    let shown = pl.point((1.9, 0.7));
+    let held = pl.point((0.0, NECK + HEAD * BROW + 0.55));
+    if s.b < LIFTS.1 {
+        let raised = eio(s.on(LIFTS.0, LIFTS.1));
+        let off_ = pop(s.on(-3.68, -3.4)) * (1.0 - raised);
+        let from = along(pl.point((0.0, NECK + HEAD * BROW)), held, raised);
         let at = along(from, shown, off_);
         if off_ < 0.5 {
             let mut t = Tool::new(Place::facing(up(at, BEFORE + 0.3), 0.5 * off_).scaled(HEAD, HEAD));
@@ -1523,21 +1772,21 @@ fn before_the_trick(fx: &mut Fx, s: &Strike, y: &Toy, foot: P) {
         } else {
             // knock, knock: nothing in it
             let knock = fade(s.since(-3.0), 0.2) + fade(s.since(-2.5), 0.2);
-            nothing_in_it(fx, up(shown, BEFORE + 0.4), 0.12 * knock, 1.15 * pop(s.on(-3.55, -3.4)));
+            nothing_in_it(fx, up(at, BEFORE + 0.4), 0.12 * knock + 0.5 * raised, 1.05);
             for b in [-3.0, -2.5] {
                 ting(fx, shown, BEFORE + 0.6, (0.95, 1.7), 8, 0.2, s.since(b) / 0.2);
             }
         }
     } else {
         // in both hands over its head, and it grows on the way
-        let u = s.on(LEAPS, -0.02);
-        let k = lerp(0.5, 1.0, eo(u));
-        let held = pl.point((0.0, NECK + HEAD * BROW + 0.55));
+        let k = lerp(0.49, 1.0, eo(s.on(LEAPS, -0.02)));
         let slam = ei(s.on(-0.3, -0.01));
-        let p = along(held, (foot.0, foot.1 - 0.95 * 0.7), slam);
-        cup(fx, p, 0.3 * (1.0 - slam) + 0.01, 0.0, 0.0, k);
+        cup(fx, along(held, foot, slam), HANGS * slam, 0.0, 0.0, k);
     }
 }
+
+/// While it lifts its hat over its head, in beats.
+const LIFTS: P = (-2.1, -1.75);
 
 /// When it leaps with its hat, in beats.
 const LEAPS: f64 = -1.5;
@@ -1576,7 +1825,10 @@ fn conjurer(s: &Strike, over: P) -> Toy {
         let off_ = pop(s.on(-3.68, -3.4));
         let knock = bump(s.on(-3.2, -2.85)) + bump(s.on(-2.7, -2.35));
         let crouch = s.on(-2.0, LEAPS);
-        let shows = bare((lerp(-1.35, -0.2, knock.min(1.0)), lerp(-0.5, 0.35, knock.min(1.0))), (1.35, 0.15));
+        let shows = bare(
+            (lerp(-1.35, -0.2, knock.min(1.0)), lerp(-0.5, 0.35, knock.min(1.0))),
+            (1.35, 0.15),
+        );
         let lifts = bare((-0.75, 2.55), (0.75, 2.55));
         let y = Toy {
             at: s.me,
@@ -1591,14 +1843,14 @@ fn conjurer(s: &Strike, over: P) -> Toy {
         };
         return Toy {
             at: (s.me.0, s.me.1 + 0.18 * crouch),
-            ..y.to(&Toy { plates: lifts, ..y }, eo(s.on(-2.1, -1.75)))
+            ..y.to(&Toy { plates: lifts, ..y }, eio(s.on(LIFTS.0, LIFTS.1)))
         };
     }
     if s.b < 0.0 {
         let u = s.on(LEAPS, -0.05);
         let high = 4.2 * bump(u);
         let slam = ei(s.on(-0.3, -0.01));
-        let hands = along((0.75, 2.55), (1.25, -1.9), slam);
+        let hands = along((0.75, 2.55), (1.25, -1.2), slam);
         return Toy {
             at: along(s.me, over, eio(u) * 0.35 + u * 0.65),
             high,
@@ -1631,13 +1883,13 @@ fn conjurer(s: &Strike, over: P) -> Toy {
         }
         // hands off: well?
         let asks = eo(s.on(1.95, 2.1));
-        let mut rest = [(-0.75, -1.35), (0.75, -1.35)];
-        if s.b < 0.6 {
-            rest = [(-1.25, -1.9), (1.25, -1.9)];
-        }
-        if s.b >= 1.95 || s.b < 0.52 {
-            hands = [along(hands[0], rest[0], asks.max(1.0 - s.on(0.3, 0.52))), along(hands[1], rest[1], asks.max(1.0 - s.on(0.3, 0.52)))];
-        }
+        let slams = 1.0 - eo(s.on(0.42, 0.66));
+        let (rest, u) = if slams > 0.0 {
+            ((1.25, -1.2 - 0.9 * s.on(0.25, 0.42)), slams)
+        } else {
+            ((0.95, -0.35), asks)
+        };
+        hands = [along(hands[0], (-rest.0, rest.1), u), along(hands[1], rest, u)];
         let glance = if s.b > TENANT {
             (1.0, -0.5)
         } else if s.b > EMPTY {
@@ -1672,10 +1924,13 @@ fn conjurer(s: &Strike, over: P) -> Toy {
 
 // ---- ROUND OF APPLAUSE: it runs down, and somebody bigger wakes up
 
-/// Where the small one runs down, from the enemy: before it, between it and us.
-const STOPS: P = (0.0, 4.9);
-/// Where the big one's face is, from the enemy, and how big it is next to the small one's.
-const LOOMS: P = (0.0, -4.0);
+/// Where the small one runs down, from the enemy: before it, between it and us; and how far to the side at most, for
+/// it is not to stand on anybody.
+const STOPS: [P; 5] = [(0.0, 4.9), (-1.7, 4.9), (1.9, 4.9), (-3.2, 4.7), (3.4, 4.7)];
+/// How far over the enemy the big one's face is, and the highest place on the page where one still sees it whole (over
+/// it are the players' panels); and how big it is next to the small one's.
+const LOOMS: f64 = 4.0;
+const HIGHEST: f64 = 1.3;
 const BIG: f64 = 2.75;
 /// How big its cymbals are (their faces' half widths open and shut, and their half height), and where their middles are
 /// under the enemy's.
@@ -1683,15 +1938,18 @@ const PLATE: (f64, f64, f64) = (2.3, 1.55, 4.1);
 const UNDER: f64 = 1.5;
 
 fn applause(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
     let c = s.blows.first().map_or(s.spot(), |b| b.at);
     fx.dim(0.34 * s.on(-2.4, -0.6) * (1.0 - s.on(1.6, 3.4)));
     // the small one is nearer to us: it is drawn over the big one's cymbals
     the_big_one(fx, s, c);
-    let y = runs_down(fx, s, (c.0 + STOPS.0, c.1 + STOPS.1));
+    let stops = STOPS.map(|p| (c.0 + p.0 * s.dir(), c.1 + p.1));
+    let free = |p: &P| (s.foes.iter().chain(&s.mates)).all(|m| m.ball == s.who || dist(m.at, *p) > 3.1);
+    let y = runs_down(fx, s, stops.into_iter().find(free).unwrap_or(stops[0]));
     toy(fx, s, &y);
     let held = s.b < 0.0;
     let first = s.blows.first();
-    if let Some(b) = first.filter(|b| !(b.popped && b.landed())) {
+    if let Some(b) = first.filter(|b| !(b.popped && b.landed()) && !b.shielded) {
         if held {
             // it was afraid; then it is only curious; then there is a shadow
             let fear = s.on(-3.8, -3.6) * (1.0 - s.on(-2.4, -2.0));
@@ -1790,7 +2048,7 @@ fn the_big_one(fx: &mut Fx, s: &Strike, c: P) {
     let shaken = if s.age >= 0.0 { fade(s.now, 0.8) } else { 0.0 };
     let shake = 0.09 * shaken * sin(95.0 * s.t);
     if comes > 0.01 {
-        let at = (c.0 + LOOMS.0 + shake, c.1 + LOOMS.1 - 8.5 * (1.0 - comes));
+        let at = (c.0 + shake, (c.1 - LOOMS).max(HIGHEST) - 8.5 * (1.0 - comes));
         let blink = bump(s.on(1.9, 2.4));
         let f = Face {
             look: (0.0, lerp(0.0, -1.0, s.on(-0.95, -0.8)) + 0.3 * s.on(1.0, 1.4)),
@@ -1810,7 +2068,11 @@ fn the_big_one(fx: &mut Fx, s: &Strike, c: P) {
     if there < 0.01 {
         return;
     }
-    let shut = if s.b < 0.0 { ei(s.on(-0.24, -0.01)) } else { 1.0 - eio(s.on(OPENS, OPENS + 0.55)) };
+    let shut = if s.b < 0.0 {
+        ei(s.on(-0.24, -0.01))
+    } else {
+        1.0 - eio(s.on(OPENS, OPENS + 0.55))
+    };
     let wide = lerp(PLATE.0, PLATE.1, shut);
     let hold = 0.1 * s.on(-0.6, -0.3) * (1.0 - shut) * sin(50.0 * s.t) * if s.b < 0.0 { 1.0 } else { 0.0 };
     for sg in [-1.0, 1.0] {
@@ -1847,13 +2109,14 @@ fn runs_down(fx: &mut Fx, s: &Strike, stops: P) -> Toy {
     let claps = |b: f64, close: f64, open: f64| ei(s.on(b - close, b)) * (1.0 - eo(s.on(b + 0.04, b + open)));
     if s.b < 0.0 {
         if opening(s) {
-            return Toy {
-                at: s.me,
-                ..STANDS
-            };
+            return Toy { at: s.me, ..STANDS };
         }
         // three hops, each one slower than the last
-        const LEGS: [(P, P); 3] = [((-3.75, -3.4), (0.0, 0.42)), ((-3.3, -2.85), (0.42, 0.78)), ((-2.7, -2.05), (0.78, 1.0))];
+        const LEGS: [(P, P); 3] = [
+            ((-3.75, -3.4), (0.0, 0.42)),
+            ((-3.3, -2.85), (0.42, 0.78)),
+            ((-2.7, -2.05), (0.78, 1.0)),
+        ];
         let mut at = s.me;
         let (mut high, mut tip) = (0.0, 0.0);
         for (i, ((b0, b1), (u0, u1))) in LEGS.into_iter().enumerate() {
@@ -1888,24 +2151,18 @@ fn runs_down(fx: &mut Fx, s: &Strike, stops: P) -> Toy {
             ..STANDS
         };
         let y = Toy {
-            plates: [
-                AT_REST[0].to(&TOGETHER[0], clap),
-                AT_REST[1].to(&TOGETHER[1], clap),
-            ],
+            plates: [AT_REST[0].to(&TOGETHER[0], clap), AT_REST[1].to(&TOGETHER[1], clap)],
             ..rest
         };
-        return y.to(
-            &Toy {
-                plates: half,
-                ..y
-            },
-            last,
-        );
+        return y.to(&Toy { plates: half, ..y }, last);
     }
     // what was that? Oh, bravo
     let wakes = s.on(0.05, 0.25);
     let start = 0.8 * bump(s.on(0.1, 0.55));
-    let clap = [1.5, 2.0, 2.5, 3.0].iter().map(|&b| claps(b, 0.2, 0.3)).fold(0.0, f64::max);
+    let clap = [1.5, 2.0, 2.5, 3.0]
+        .iter()
+        .map(|&b| claps(b, 0.2, 0.3))
+        .fold(0.0, f64::max);
     let from = Toy {
         at: stops,
         face: sleepy(1.0),
@@ -1922,10 +2179,7 @@ fn runs_down(fx: &mut Fx, s: &Strike, stops: P) -> Toy {
             gape: 0.7 * (1.0 - s.on(0.8, 1.2)),
             ..GRIN
         },
-        plates: [
-            AT_REST[0].to(&TOGETHER[0], clap),
-            AT_REST[1].to(&TOGETHER[1], clap),
-        ],
+        plates: [AT_REST[0].to(&TOGETHER[0], clap), AT_REST[1].to(&TOGETHER[1], clap)],
         key: s.b,
         tail: 0.5 + 0.5 * cos(TAU * s.b),
         ..STANDS
