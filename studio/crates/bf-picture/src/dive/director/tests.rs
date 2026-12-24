@@ -8,7 +8,7 @@ use super::super::crowd::{Crowd, carry_off};
 use super::super::cue::{Flare, Sq};
 use super::super::fixtures::{Staged, all, moves};
 use super::super::geo::Geo;
-use super::ONE_AT_A_TIME;
+use super::{ONE_AT_A_TIME, SHORT, apart, spot};
 use crate::config::{H, W};
 
 /// Which fight, for a failure's words.
@@ -185,18 +185,31 @@ fn everybody_ends_where_the_record_has_it() {
                 assert_eq!(s.places.at(f, t), Some(on));
                 checked += 1;
             }
-            // never a jump: from one 240th of a second to the next
-            let fps = 240.0;
-            let mut was = s.fighters.pose(f, 0.0).map(|p| (p.c, p.r, p.lift));
-            for i in 1..(m.clock.bar * f64::from(m.clock.bars) * fps) as usize {
-                let t = i as f64 / fps;
-                let now = s.fighters.pose(f, t).map(|p| (p.c, p.r, p.lift));
-                if let (Some(a), Some(b)) = (was, now) {
-                    let far = (a.0 - b.0).abs().max((a.1 - b.1).abs());
-                    let limit = if in_no_time(m, f, t) { f64::INFINITY } else { 0.62 };
-                    quickest = quickest.max(if limit.is_finite() { far } else { 0.0 });
+            // never a jump: in a 240th of a second it goes no further than a way as long as its own does that is cut as
+            // short as can be (in its middle it is half as fast again, as it sets off and stops gently)
+            let dt = 1.0 / 240.0;
+            let jumps = s.cues.extras.jumps.iter().filter(|j| j.who == f);
+            let steps = s.cues.acts.iter().filter(|a| a.who == f).flat_map(|a| &a.steps);
+            let from = |t: f64| s.fighters.pose(f, t - 1e-6).map_or((0.0, 0.0), |p| (p.c, p.r));
+            let goes: Vec<((f64, f64), f64)> = jumps
+                .map(|j| (j.t, apart(j.from, j.to)))
+                .chain(steps.map(|p| (p.t, apart(from(p.t.0), spot(p.to)))))
+                .collect();
+            let limit = |t: f64| {
+                let on = goes.iter().filter(|w| t > w.0.0 && t < w.0.1 + dt);
+                1.5 * on.map(|w| w.1).fold(1.0, f64::max) * dt / (SHORT * beat)
+            };
+            let mut was = s.fighters.pose(f, 0.0).map(|p| (p.c, p.r));
+            for i in 1..(m.clock.bar * f64::from(m.clock.bars) / dt) as usize {
+                let t = i as f64 * dt;
+                let now = s.fighters.pose(f, t).map(|p| (p.c, p.r));
+                if let (Some(a), Some(b)) = (was, now)
+                    && !in_no_time(m, f, t)
+                {
+                    let (far, most) = (apart(a, b), limit(t));
+                    quickest = quickest.max(far / most);
                     assert!(
-                        far <= limit,
+                        far <= most,
                         "{}: fighter {f} jumps {far:.2} squares at {t:.3} (beat {:.2})",
                         of(s),
                         t / beat
@@ -206,7 +219,7 @@ fn everybody_ends_where_the_record_has_it() {
             }
         }
     }
-    eprintln!("{checked} stands, at most {quickest:.2} squares in a 240th of a second");
+    eprintln!("{checked} stands, the quickest way at {quickest:.2} of what is allowed");
     assert!(checked > 5000, "{checked}");
 }
 

@@ -188,7 +188,8 @@ impl Fighters {
             push(j.who, j.t.0, j.t.1, how);
         }
         for list in &mut segs {
-            list.sort_by(|a, b| a.t0.total_cmp(&b.t0));
+            // (a way in no time comes before the step that sets off from there)
+            list.sort_by(|a, b| a.t0.total_cmp(&b.t0).then(a.t1.total_cmp(&b.t1)));
             // (whatever comes next finds it there)
             for i in 1..list.len() {
                 list[i - 1].t1 = list[i - 1].t1.min(list[i].t0);

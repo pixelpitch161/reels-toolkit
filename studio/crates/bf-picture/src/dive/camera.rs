@@ -489,7 +489,8 @@ fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
         let (x, y, h) = stand(j.to);
         ways.push((j.t, j.who, (x, y, h + j.h.1)));
     }
-    ways.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    // (a way in no time comes before the step that sets off from there)
+    ways.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
     for (t, who, to) in ways {
         all[who].go(t, to);
     }

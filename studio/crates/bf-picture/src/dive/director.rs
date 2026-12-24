@@ -325,12 +325,11 @@ impl<'m> Show<'m> {
             _ => None,
         });
         let steps = self.in_time(me, one, steps.collect());
-        let (blows, others) = self.blows(me, &log);
+        let (blows, ways) = self.blows(me, &log, steps);
 
         // everything in the order it is seen
-        let mut items: Vec<(f64, Item)> = steps.iter().map(|&(t, q)| (t, Item::Step(q))).collect();
-        items.extend(blows.into_iter().map(|b| (b.beat, Item::Blow(b))));
-        items.extend(others);
+        let mut items: Vec<(f64, Item)> = blows.into_iter().map(|b| (b.beat, Item::Blow(b))).collect();
+        items.extend(ways);
         items.extend(log.iter().filter_map(|e| match e.what {
             What::Out { who, by } => Some((e.beat, Item::Out(who, by))),
             _ => None,
@@ -370,9 +369,9 @@ impl<'m> Show<'m> {
         });
     }
 
-    /// The hits of `me` on others in this turn, and everybody's ways but its steps: one that makes room as it is hit
-    /// does so with the hit.
-    fn blows(&self, me: usize, log: &[&Event]) -> (Vec<Blow>, Vec<(f64, Item)>) {
+    /// The hits of `me` on others in this turn, and everybody's ways in the order they happen, its own `steps` among
+    /// them: one that makes room as it is hit does so with the hit.
+    fn blows(&self, me: usize, log: &[&Event], steps: Vec<(f64, Sq)>) -> (Vec<Blow>, Vec<(f64, Item)>) {
         let mut blows: Vec<Blow> = Vec::new();
         for e in log {
             let What::Hurt {
@@ -391,17 +390,16 @@ impl<'m> Show<'m> {
                 blows.push(Blow { who, beat, path });
             }
         }
-        let mut others = Vec::new();
+        let (mut ways, mut steps) = (Vec::new(), steps.into_iter());
         let mut here: Vec<Sq> = self.tracks.iter().map(Track::square).collect();
         for e in log {
             let What::Move { who, to, how, way } = e.what else {
                 continue;
             };
             if how == How::Step {
-                continue;
-            }
-            if let Some(way) = way {
-                others.push((e.beat, Item::Sent(who, to, way)));
+                ways.extend(steps.next().map(|(t, to)| (t, Item::Step(to))));
+            } else if let Some(way) = way {
+                ways.push((e.beat, Item::Sent(who, to, way)));
             } else {
                 // a hit on it that has sent it nowhere yet, or just now
                 let its = |b: &&mut Blow| {
@@ -415,7 +413,7 @@ impl<'m> Show<'m> {
                         }
                         b.path.extend(line(here[who], to));
                     }
-                    None => others.push((e.beat, Item::MakesRoom(who, to))),
+                    None => ways.push((e.beat, Item::MakesRoom(who, to))),
                 }
             }
             here[who] = to;
@@ -423,7 +421,7 @@ impl<'m> Show<'m> {
         for b in blows.iter_mut().filter(|b| b.path.len() < 2) {
             b.path.clear();
         }
-        (blows, others)
+        (blows, ways)
     }
 
     /// When `me` takes its `steps`: as the record has them, or closer together where it is still pushed about or hit as the
