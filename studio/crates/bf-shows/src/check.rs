@@ -530,7 +530,7 @@ mod tests {
     fn a_flash_of_the_whole_picture_is_found() {
         let step = |draw| {
             let mut cases = Vec::new();
-            find("CORNET", show(draw), true, 3, &mut cases).expect("its matches play");
+            find("CORNET", show(draw), &ATTACKS, (true, 3), &mut cases).expect("its matches play");
             let c = cases.iter().find(|c| c.first).expect("a plain hit");
             let m = c.pic.record();
             steps(c, &m.turns[c.k], m.clock.bar / 4.0).0.by
