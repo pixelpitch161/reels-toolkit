@@ -196,13 +196,7 @@ const WATER: &[Way] = &[
     Way::Slide(-400.0),
     Way::Hairpin(0.7, 0.05),
 ];
-/// A parachute, proud; paper; silk; a balloon let go; a top that runs out; a jet of water; a whirr that runs down.
-const PROUD: &[Way] = &[Way::Swell, Way::Vibrato(35.0)];
-const RIPS_PAPER: &[Way] = &[
-    Way::Tech(Technique::Flutter),
-    Way::Slide(-400.0),
-    Way::Hairpin(1.0, 0.6),
-];
+/// Silk; a balloon let go; a top that runs out; a jet of water; a whirr that runs down.
 const SILK: &[Way] = &[
     Way::Tongue(Technique::Breath),
     Way::Slide(-500.0),
@@ -1089,8 +1083,9 @@ pub(super) const ROWS: [Row; 12] = [
     row(
         "TROMBONE",
         [
-            // Slide lance, a painter: hmm; a dab here, a dab there; splat, a wet stroke right across your face; and what was missing: a dab, and a dab, a moustache; and a top hat,
-            // plop, from above
+            // Slide lance, a painter: hmm; a dab here, a dab there; splat, a wet stroke right across your face; and what was missing: a
+            // dab, and a dab, a moustache; and a top hat, plop, from above. With you gone it paints you from memory, with wings: ting, a
+            // halo; and up you go
             own(
                 TROMBONE_WIND,
                 &[&[
@@ -1102,6 +1097,13 @@ pub(super) const ROWS: [Row; 12] = [
                 n(0.75, 0.2, C(1)).by(SPLAT),
                 n(1.0, 0.25, C(3)).by(SPLAT),
                 n(1.5, 0.25, C(0)).by(PLOPS).db(1.0),
+            ])
+            .alone(&[
+                n(0.45, 0.5, C(0)).by(SLURPS),
+                n(2.05, 0.1, C(2)).by(STAC),
+                n(2.17, 0.1, C(1)).by(STAC),
+                n(2.4, 0.1, T(1)).by(TIN),
+                n(2.6, 1.2, C(1)).by(YANKS).db(-5.0),
             ]),
             // SAD TROMBONE: a face is drawn, and it is not glad; wah, wah, wah, waaah
             own(
@@ -1163,8 +1165,15 @@ pub(super) const ROWS: [Row; 12] = [
             n(2.0, 0.44, C(1)).by(CREAKS),
             n(2.5, 0.1, T(1)).by(TIN),
             n(3.0, 0.4, C(2)).by(FALLS),
+        ])
+        .alone(&[
+            n(0.45, 0.5, C(0)).by(SLURPS),
+            n(2.05, 0.1, C(2)).by(STAC),
+            n(2.17, 0.1, C(1)).by(STAC),
+            n(2.4, 0.1, T(1)).by(TIN),
+            n(2.6, 1.2, C(1)).by(YANKS).db(-5.0),
         ]),
-        // it paints eyes on you: pop; and pop, that one is far too big; and you blink with them
+        // ... two eyes: a dab, pop; a dab, plop, and one is much too big; they look at each other; blink; and blink, blink
         own(
             TROMBONE_WIND,
             &[&[
@@ -1179,6 +1188,13 @@ pub(super) const ROWS: [Row; 12] = [
             n(2.4, 0.1, T(1)).by(TIN).db(-3.0),
             n(2.6, 0.1, T(1)).by(TIN).db(-3.0),
             n(3.2, 0.1, T(1)).by(TIN).db(-3.0),
+        ])
+        .alone(&[
+            n(0.45, 0.5, C(0)).by(SLURPS),
+            n(2.05, 0.1, C(2)).by(STAC),
+            n(2.17, 0.1, C(1)).by(STAC),
+            n(2.4, 0.1, T(1)).by(TIN),
+            n(2.6, 1.2, C(1)).by(YANKS).db(-5.0),
         ]),
     ]),
     row(
@@ -1254,7 +1270,8 @@ pub(super) const ROWS: [Row; 12] = [
         ],
     )
     .again(&[
-        // it breathes in, and in, and in: pop, says the lip; plip; that was all? and THEN: BONG
+        // ... a soap bubble: gulp, gulp, gulp of air; blip, it closes round you, so softly; and you float, wobbling, up; pop; and that
+        // was the bell, as low as it goes: DONG
         own(
             &[
                 n(-4.0, 0.4, C(0)).by(HAULS).db(-4.0),
@@ -1262,11 +1279,15 @@ pub(super) const ROWS: [Row; 12] = [
                 n(-3.0, 0.45, C(2)).by(HAULS),
                 n(-2.5, 0.1, T(0)).by(POP).db(2.0),
             ],
-            &[&[n(0.0, 0.1, T(1)).by(POP)]],
+            &[&[
+                n(0.0, 0.1, T(1)).by(POP),
+                n(0.12, 0.7, C(1)).by(WHIRL).db(-3.0),
+                n(0.86, 0.1, T(0)).by(POP),
+            ]],
         )
         .stays(&[
-            n(1.0, 0.22, L(2)).with(&[L(0)]).by(STOP).db(3.0).hard(),
-            n(1.25, 1.2, L(2)).by(GOES),
+            n(1.0, 0.22, L(0)).with(&[L(2)]).by(STOP).db(3.0),
+            n(1.25, 1.2, L(0)).by(GOES),
         ])
         .band(&[(-2.3, -0.5, OUT), (0.0, 0.95, -12.0)])
         .under(-6.0),
@@ -1363,26 +1384,48 @@ pub(super) const ROWS: [Row; 12] = [
         ],
     )
     .again(&[
-        // poc; and only now its parachute: fffrrrp, FOOMP, and how proud; it sinks, and sinks; and under it somebody looks for
-        // the way out: bump; bump; bump
-        own(EUPHONIUM_WIND, &[&[n(0.0, 0.9, C(0)).with(&[C(-1)])]]).act(&[
-            n(1.5, 0.3, C(-1)).by(QUIVERS),
-            n(1.8, 0.2, C(1)).by(SQUIRTS),
-            n(2.0, 0.8, C(2)).by(PROUD),
-            n(2.8, 0.5, C(1)).by(SIGH).db(-2.0),
-            n(3.2, 0.1, L(1)).by(PAT).db(-2.0),
-            n(3.4, 0.1, L(2)).by(PAT).db(-2.0),
-            n(3.65, 0.1, L(1)).by(PAT).db(-3.0),
+        // ... a high striker: BOING, and you run up it, all the way: DING, the bell; down, thump; and now your parachute opens: pop;
+        // oh well
+        own(
+            EUPHONIUM_WIND,
+            &[&[
+                n(0.0, 0.12, C(0)).with(&[C(-1)]).by(STOP),
+                n(0.13, 0.34, C(0)).by(RUNS_UP),
+                n(0.5, 0.4, T(2)).by(TING).hard(),
+            ]],
+        )
+        .act(&[
+            n(1.0, 0.2, L(0)).by(THUMP).db(2.0),
+            n(1.22, 0.12, C(2)).by(POP).db(-2.0),
+            n(1.5, 0.6, C(2)).by(SAD).db(-4.0),
+        ])
+        .alone(&[
+            n(0.9, 0.2, L(0)).by(THUMP).db(1.0),
+            n(2.05, 0.12, C(2)).by(POP).db(-2.0),
+            n(2.3, 0.6, C(2)).by(SAD).db(-4.0),
         ]),
-        // it goes clean through the page: RRRIP; and nothing; thud, a long way down; and nothing; blink, blink
-        own(EUPHONIUM_WIND, &[&[n(0.0, 0.9, C(0)).with(&[C(-1)])]])
-            .act(&[
-                n(1.5, 0.45, C(2)).by(RIPS_PAPER).hard(),
-                n(2.75, 0.25, L(0)).by(SOFT).db(-5.0),
-                n(3.4, 0.08, T(0)).by(TIN).db(-5.0),
-                n(3.6, 0.08, T(0)).by(TIN).db(-5.0),
-            ])
-            .band(&[(1.9, 3.8, -12.0)]),
+        // ... a birthday cake: it flies over to a merry little tune; SPLAT; a blob for you, and a blob for you; and the cherry: plop
+        own(
+            &[
+                n(-3.0, 0.15, C(-1)).by(TIN),
+                n(-2.0, 0.2, L(0)).by(STOP),
+                n(-1.75, 0.2, C(0)).by(STAC),
+                n(-1.5, 0.2, C(1)).by(STAC),
+                n(-1.25, 0.2, C(2)).by(STAC),
+                n(-1.0, 0.2, C(1)).by(STAC),
+                n(-0.75, 0.2, C(3)).by(STAC),
+            ],
+            &[&[
+                n(0.0, 0.3, C(1)).with(&[C(-1)]).by(SPLAT),
+                n(0.32, 0.35, C(-1)).by(SAGS).db(-2.0),
+            ]],
+        )
+        .act(&[
+            n(1.0, 0.15, C(1)).by(PLOPS).db(-2.0),
+            n(1.2, 0.15, C(0)).by(PLOPS).db(-3.0),
+            n(1.5, 0.2, C(3)).by(PLOPS),
+        ])
+        .alone(&[n(0.7, 0.15, C(1)).by(PLOPS).db(-2.0), n(2.05, 0.2, C(3)).by(PLOPS)]),
     ]),
     row(
         "BARITONE HORN",

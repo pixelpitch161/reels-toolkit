@@ -690,32 +690,56 @@ pub(super) const ROWS: [Row; 6] = [
         ],
     )
     .again(&[
-        // it lets go, and you come down like a ball: plop, plop, plop
+        // ... the machine hangs: click, and it is bigger; click, bigger; click; a beach ball rolls in: boing; boing; and it does not
+        // stop: boing, boing, boing, softer; until the pointer pricks it: BANG
         own(
-            SYNTH_WIND,
-            &[&[
-                n(0.0, 0.12, T(0)).with(&[C(0)]).by(CLICK),
-                n(0.12, 0.4, C(0)).by(SQUASHED),
-            ]],
+            &[
+                n(-3.7, 0.1, T(0)).by(CLICK),
+                n(-3.58, 0.5, C(0)).by(RISES),
+                n(-3.0, 0.1, T(0)).by(CLICK),
+                n(-2.88, 0.34, C(1)).by(RISES),
+                n(-2.5, 0.1, T(0)).by(CLICK),
+                n(-2.38, 0.34, C(2)).by(RISES),
+                n(-2.0, 1.4, C(-1)).by(ZOOMS),
+            ],
+            &[&[n(0.0, 0.45, C(-1)).by(BOING).hard()]],
         )
         .act(&[
-            n(2.25, 0.12, T(0)).by(CLICK),
-            n(2.4, 0.2, C(-1)).by(PLOP),
-            n(2.75, 0.2, C(0)).by(PLOP).db(-2.0),
-            n(3.05, 0.2, C(1)).by(PLOP).db(-4.0),
+            n(1.5, 0.42, C(0)).by(BOING).db(-4.0),
+            n(2.0, 0.42, C(1)).by(BOING).db(-5.0),
+            n(2.5, 0.42, C(0)).by(BOING).db(-6.0),
+            n(3.0, 0.25, T(0)).by(HUGE).db(2.0),
+        ])
+        .alone(&[
+            n(2.05, 0.42, C(1)).by(BOING).db(-5.0),
+            n(2.5, 0.42, C(0)).by(BOING).db(-6.0),
+            n(3.0, 0.25, T(0)).by(HUGE).db(2.0),
         ]),
-        // it lets go, and you spin, and spin, and stand
+        // ... the mouse itself: it is swung by its tail, faster and faster; click-clack, on your head; thud; plop, plop, two ears, two
+        // eyes; it sniffs, and sniffs; and zips home
         own(
-            SYNTH_WIND,
-            &[&[
-                n(0.0, 0.12, T(0)).with(&[C(0)]).by(CLICK),
-                n(0.12, 0.4, C(0)).by(SQUASHED),
-            ]],
+            &[
+                n(-4.0, 0.9, C(0)).by(JELLY).db(-3.0),
+                n(-3.0, 0.45, C(1)).by(JELLY).db(-1.0),
+                n(-2.5, 0.45, C(2)).by(JELLY),
+                n(-2.0, 1.4, C(-1)).by(ZOOMS),
+            ],
+            &[&[n(0.0, 0.1, T(1)).with(&[C(1)]).by(CLICK), n(0.14, 0.1, T(0)).by(CLICK)]],
         )
         .act(&[
-            n(2.25, 0.12, T(0)).by(CLICK),
-            n(2.4, 1.2, C(2)).by(RATTLE).db(-3.0),
-            n(3.7, 0.2, C(-1)).by(PLOP).db(-3.0),
+            n(1.45, 0.18, C(-1)).by(PLOP).db(2.0),
+            n(1.75, 0.15, C(2)).by(PLOP),
+            n(1.95, 0.15, C(3)).by(PLOP),
+            n(2.15, 0.07, T(2)).by(CLICK).db(-5.0),
+            n(2.3, 0.07, T(2)).by(CLICK).db(-5.0),
+            n(2.45, 0.07, T(2)).by(CLICK).db(-5.0),
+            n(2.6, 0.7, C(3)).by(WIDE).db(-2.0),
+        ])
+        .alone(&[
+            n(2.05, 0.15, C(2)).by(PLOP),
+            n(2.25, 0.15, C(3)).by(PLOP),
+            n(2.45, 0.07, T(2)).by(CLICK).db(-5.0),
+            n(2.6, 0.7, C(3)).by(WIDE).db(-2.0),
         ]),
     ]),
     row(

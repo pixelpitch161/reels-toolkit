@@ -118,6 +118,14 @@ const BASS_SAX_WIND: &[N] = &[
 ];
 /// A light that shines right through somebody: proud, and it wobbles.
 const PROUD: &[Way] = &[Way::Wobble(60.0, 4.0), Way::Hairpin(0.9, 0.7)];
+/// What the endings of the ordinary attack of the SOPRILLO SAX share.
+const SOPRILLO_SAX_WIND: &[N] = &[
+    n(-4.0, 0.9, C(0)).by(FLUTTER).db(-4.0),
+    n(-3.0, 0.9, C(1)).by(FLUTTER).db(-3.0),
+    n(-2.0, 0.45, C(0)).by(TRILL),
+    n(-1.5, 0.45, C(1)).by(TRILL),
+    n(-1.0, 0.45, C(2)).by(TRILL),
+];
 
 pub(super) const ROWS: [Row; 7] = [
     row(
@@ -266,8 +274,8 @@ pub(super) const ROWS: [Row; 7] = [
     row(
         "TENOR SAX",
         [
-            // Finders keepers: a cork, a goose; ting: it has found a knife; it waddles over, to and fro; ting, once more; CHOP; three
-            // slices fan out: plip, plip, plip; one for each of the others; and you pull yourself together: pop
+            // Silly goose, with a kitchen knife: out it comes; ting, the blade; it waddles over, to and fro; ting; CHOP; you fall into slices,
+            // one, two, three; a slice for each of your friends; and you pull yourself together: pop
             own(
                 &[
                     n(-4.0, 0.3, C(0)).by(CORK),
@@ -279,7 +287,7 @@ pub(super) const ROWS: [Row; 7] = [
                     n(-2.0, 0.2, C(0)).by(STAC),
                     n(-1.75, 0.2, C(1)).by(STAC),
                     n(-1.5, 0.2, C(0)).by(STAC),
-                    n(-1.1, 0.5, T(2)).by(PING),
+                    n(-1.2, 0.5, T(2)).by(PING),
                 ],
                 &[&[
                     n(0.0, 0.12, C(2)).with(&[L(0)]).by(CUT),
@@ -292,7 +300,7 @@ pub(super) const ROWS: [Row; 7] = [
                 n(0.5, 0.1, C(4)).by(STOP),
                 n(1.0, 0.1, C(3)).by(STOP),
                 n(1.5, 0.1, C(2)).by(STOP),
-                n(2.0, 0.25, C(1)).by(CORK),
+                n(1.95, 0.25, C(1)).by(CORK),
             ]),
             // MY KIDS!: peep, peep, peep: three small ones look out; they are off, purring; a breath is drawn; feet;
             // the mother's HONK, and the two that peep after her; and they are led home
@@ -393,29 +401,30 @@ pub(super) const ROWS: [Row; 7] = [
             ],
             &[&[
                 n(0.0, 0.14, C(4)).with(&[C(2), L(0)]).by(SLAP),
-                n(0.15, 0.7, T(0)).by(PFF),
+                n(0.15, 0.5, T(0)).by(PFF),
             ]],
         )
         .stays(&[
-            n(1.0, 0.45, L(0)).with(&[C(1)]).by(HONK),
-            n(1.55, 0.12, C(2)).by(PEEP),
+            n(0.72, 0.5, L(0)).with(&[C(1)]).by(HONK),
+            n(1.25, 0.12, C(2)).by(PEEP),
+            n(1.45, 0.1, T(1)).by(STOP).db(-3.0),
             n(2.0, 0.12, C(3)).by(PEEP),
-            n(2.6, 0.12, C(4)).by(PEEP),
+            n(2.75, 0.12, C(4)).by(PEEP),
         ]),
-        // the third time it is your own ring: a cork; four quick feet; it stops and looks; a pull, a squeak; HONK; the squeak is
-        // thrown away; it bows, and runs home
+        // ... your own target ring: a cork; it waddles over; a tug, a squeak, and it has your ring; CLACK, over your head; its quarters
+        // ring on, ting, ting; it bows; and one of them goes home with it
         own(
             &[
-                n(-4.0, 0.3, C(0)).by(CORK),
-                n(-3.0, 0.15, C(-1)).by(SLAP).db(-6.0),
-                n(-2.75, 0.15, C(-1)).by(SLAP).db(-4.5),
-                n(-2.5, 0.15, C(-1)).by(SLAP).db(-3.0),
-                n(-2.25, 0.15, C(-1)).by(SLAP).db(-1.5),
+                n(-4.0, 0.3, C(0)).by(CORK).db(-3.0),
+                n(-3.0, 0.2, C(0)).by(STAC),
+                n(-2.75, 0.2, C(1)).by(STAC),
+                n(-2.5, 0.2, C(0)).by(STAC),
+                n(-2.25, 0.2, C(1)).by(STAC),
                 n(-2.0, 0.2, C(2)).by(SLAP).hard(),
                 n(-1.5, 0.45, C(0)).by(PULLS),
                 n(-1.0, 0.4, C(3)).by(PING),
             ],
-            &[&[n(0.0, 0.5, L(0)).with(&[C(2), C(3)]).by(HONK)]],
+            &[&[n(0.0, 0.12, L(0)).with(&[C(3)]).by(SLAP), n(0.14, 0.4, C(3)).by(PING)]],
         )
         .stays(&[
             n(0.6, 0.35, C(4)).by(PING).pan(-0.6),
@@ -853,18 +862,11 @@ pub(super) const ROWS: [Row; 7] = [
     row(
         "SOPRILLO SAX",
         [
-            // Live wire: it goes round and round you, closer; all the lamps; and the fuse: tink; and it is dark
-            own(
-                &[
-                    n(-4.0, 0.9, C(0)).by(FLUTTER).db(-4.0),
-                    n(-3.0, 0.9, C(1)).by(FLUTTER).db(-3.0),
-                    n(-2.0, 0.45, C(0)).by(TRILL),
-                    n(-1.5, 0.45, C(1)).by(TRILL),
-                    n(-1.0, 0.45, C(2)).by(TRILL),
-                ],
-                &[&[n(0.0, 0.9, C(0)).by(TRILL)]],
-            )
-            .act(&[n(1.25, 0.12, C(3)).by(STOP), n(2.0, 0.8, C(-1)).by(SAGS).db(-3.0)]),
+            // Live wire: it goes round and round you, closer; all the lamps; and the fuse: tink; and it is dark. With you gone one bulb
+            // burns out: plink
+            own(SOPRILLO_SAX_WIND, &[&[n(0.0, 0.9, C(0)).by(TRILL)]])
+                .act(&[n(1.25, 0.12, C(3)).by(STOP), n(2.0, 0.8, C(-1)).by(SAGS).db(-3.0)])
+                .alone(&[n(0.6, 0.2, T(2)).by(PING), n(0.85, 0.1, T(0)).by(STOP).db(-4.0)]),
             // YOUR OWN SIZE: a tin box, heavy; whoosh, you are in it; CLACK, the door; it fills up; one slow slosh; and it spins: BONK,
             // BONK, BONK, BONK, it hops; and runs down; ding, the door, and a slap of water; plop, how small you are; and off
             own(
@@ -932,7 +934,8 @@ pub(super) const ROWS: [Row; 7] = [
                 ],
             )
             .stays(&[n(2.5, 1.2, C(4)).by(FALLS).db(-6.0)]),
-            // 33 CENTIMETRES: a ruler is bent over the edge, further, further; and let go: brrrr
+            // 33 CENTIMETRES: a ruler is bent over the edge, further, further; and let go: brrrr; a paper aeroplane comes round, thin, and
+            // lower; tock, on glass; and it quivers
             own(
                 &[
                     n(-4.0, 0.4, C(0)).by(CREAKS),
@@ -940,10 +943,47 @@ pub(super) const ROWS: [Row; 7] = [
                     n(-2.5, 0.45, C(2)).by(CREAKS),
                     n(-2.0, 1.45, C(3)).by(CREAKS),
                 ],
-                &[&[n(0.0, 2.0, C(2)).by(RULER)]],
-            ),
+                &[&[n(0.0, 1.2, C(2)).by(RULER)]],
+            )
+            .act(&[
+                n(0.6, 1.35, C(4)).by(WHISTLES_DOWN).db(-7.0),
+                n(2.0, 0.1, T(1)).by(STOP),
+                n(2.13, 0.5, C(3)).by(TRILL).db(-6.0),
+            ]),
         ],
-    ),
+    )
+    .again(&[
+        // ... and your hair stands on end: zap; it crackles; the fuse, tink; and your hair comes down, a long, long way
+        own(
+            SOPRILLO_SAX_WIND,
+            &[&[n(0.0, 0.1, C(4)).with(&[C(2)]).by(CUT), n(0.12, 0.34, C(3)).by(PURRS)]],
+        )
+        .act(&[
+            n(0.55, 0.7, C(2)).by(SWARMS).db(-7.0),
+            n(1.3, 0.12, C(3)).by(STOP),
+            n(1.6, 1.3, C(3)).by(FALLS).db(-2.0),
+        ])
+        .alone(&[n(0.6, 0.2, T(2)).by(PING), n(0.85, 0.1, T(0)).by(STOP).db(-4.0)]),
+        // ... and you are a magnet: clink, clink; BONG, a copper pan; flop, the egg that was in it; the fuse; and it all clatters down
+        own(
+            SOPRILLO_SAX_WIND,
+            &[&[n(0.0, 0.1, T(1)).with(&[C(2)]).by(PING), n(0.14, 0.12, T(2)).by(PING)]],
+        )
+        .act(&[
+            n(0.5, 0.3, L(1)).with(&[C(-1)]).by(PING).db(2.0),
+            n(0.85, 0.2, C(0)).by(SPLAT).db(-2.0),
+            n(1.3, 0.1, T(2)).by(STOP),
+            n(1.47, 0.1, T(0)).by(STOP).db(-2.0),
+            n(1.66, 0.1, T(1)).by(STOP).db(-4.0),
+            n(2.0, 0.4, T(0)).by(PING).db(-6.0),
+        ])
+        .alone(&[
+            n(0.5, 0.3, L(1)).with(&[C(-1)]).by(PING).db(2.0),
+            n(2.05, 0.1, T(2)).by(STOP),
+            n(2.22, 0.1, T(0)).by(STOP).db(-2.0),
+            n(2.41, 0.1, T(1)).by(STOP).db(-4.0),
+        ]),
+    ]),
     row(
         "SUB-CONTRABASS SAX",
         [
@@ -1073,7 +1113,7 @@ pub(super) const ROWS: [Row; 7] = [
                 n(-3.0, 2.45, C(-1)).by(BREATHES_IN).db(5.0),
                 n(-0.6, 0.09, T(1)).by(CLICK).db(2.0),
             ],
-            &[&[n(0.0, 0.3, L(0)).with(&[C(3)]).by(SLAP), n(0.31, 0.3, C(1)).by(SOUR)]],
+            &[&[n(0.0, 0.3, L(1)).with(&[C(4)]).by(SLAP), n(0.31, 0.3, C(1)).by(SOUR)]],
         )
         .act(&[
             n(0.8, 0.1, T(2)).by(STOP),

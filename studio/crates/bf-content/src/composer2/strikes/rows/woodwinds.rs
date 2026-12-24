@@ -173,20 +173,8 @@ const BASS_CLARINET_WIND: &[N] = &[
     n(-0.92, 0.1, S(3)).by(STAC),
     n(-0.74, 0.1, S(4)).by(STAC),
 ];
-/// A thing that comes down through the air, spinning.
-const SPINS_DOWN: &[Way] = &[Way::Wobble(150.0, 7.0), Way::Slide(-900.0), Way::Hairpin(0.5, 1.0)];
 /// A gull.
 const GULL: &[Way] = &[Way::Slide(-500.0), Way::Tech(Technique::Growl), Way::Staccato];
-/// What the endings of the ordinary attack of the CONTRABASSOON share.
-const CONTRABASSOON_WIND: &[N] = &[
-    n(-3.5, 0.15, C(2)).by(CLICK).db(4.0),
-    n(-3.3, 0.15, C(2)).by(CLICK).db(4.0),
-    n(-3.0, 0.95, C(0)).by(FLUTTER),
-    n(-2.0, 0.2, C(-1)).by(STOP).hard(),
-    n(-1.5, 0.4, C(1)).by(RUST),
-    n(-1.0, 0.3, C(2)).by(RUST),
-    n(-0.65, 0.1, T(0)).by(STOP),
-];
 /// What the endings of the ordinary attack of the CONTRABASS CLARINET share.
 const CONTRABASS_CLARINET_WIND: &[N] = &[
     n(-4.0, 0.3, C(3)).by(STAC),
@@ -203,6 +191,16 @@ const CLOSES: &[Way] = &[
     Way::Hairpin(1.0, 0.2),
 ];
 const GLIDES_UP: &[Way] = &[Way::Slide(900.0), Way::Hairpin(0.4, 0.9)];
+/// What the endings of the ordinary attack of the CONTRABASSOON share.
+const CONTRABASSOON_WIND: &[N] = &[
+    n(-3.5, 0.15, C(2)).by(CLICK).db(4.0),
+    n(-3.3, 0.15, C(2)).by(CLICK).db(4.0),
+    n(-3.0, 0.95, C(0)).by(FLUTTER),
+    n(-2.0, 0.2, C(-1)).by(STOP).hard(),
+    n(-1.5, 0.4, C(1)).by(RUST),
+    n(-1.0, 0.3, C(2)).by(RUST),
+    n(-0.65, 0.1, T(0)).by(STOP),
+];
 
 pub(super) const ROWS: [Row; 10] = [
     row(
@@ -791,22 +789,23 @@ pub(super) const ROWS: [Row; 10] = [
     row(
         "OBOE",
         [
-            // Tuning A: a fork is struck: ting: that is the A; and it whirls, still humming; clack, and you are clamped in it:
-            // flat, sharp, flat; and there you have it; and it lets you go, boing
+            // Tuning A, a fondue: a fork is struck: ting: that is the A; the pot slides in, and slops; SPLOTCH; you are stirred; and pulled
+            // out, higher, higher, on a string of cheese; and splotch; and the fork hums on, empty
             own(
                 &[
                     n(-3.5, 0.12, C(3)).by(CLICK).db(3.0),
                     n(-3.35, 1.7, C(0)).by(PING),
-                    n(-1.5, 0.95, C(0)).by(QUIVERS),
+                    n(-1.5, 0.55, C(0)).by(CREAKS).db(-2.0),
+                    n(-0.9, 0.35, C(1)).by(GLUG).db(-3.0),
                 ],
-                &[&[n(0.0, 0.14, C(0)).by(CLACKS), n(0.15, 0.3, C(0)).by(QUIVERS)]],
+                &[&[n(0.0, 0.3, L(0)).with(&[C(0)]).by(SPLAT), n(0.4, 0.5, L(0)).by(GROWS)]],
             )
             .act(&[
-                n(0.5, 0.3, C(0)).by(FLAT_EEK),
-                n(1.0, 0.3, C(1)).by(SHARP_EEK),
-                n(1.5, 0.1, C(2)).by(SQUEAK),
-                n(1.62, 0.8, C(3)).by(PING),
-                n(2.5, 0.6, C(0)).by(BOING).db(-2.0),
+                n(1.0, 0.45, C(0)).by(RISES),
+                n(1.5, 0.45, C(1)).by(RISES),
+                n(2.0, 0.4, C(2)).by(RISES),
+                n(2.45, 0.25, L(0)).with(&[C(1)]).by(SPLAT),
+                n(2.72, 0.9, C(0)).by(SHRUGS).db(-2.0),
             ])
             .alone(&[n(0.5, 0.9, C(3)).by(PING)]),
             // DOUBLE REED: a line to cut along; hop, hop, snip, snip; and it is cut in two; and then a haircut: snip snip snip snip;
@@ -880,27 +879,8 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // it is a fondue fork: a pot is pushed in, and slops; splotch, in you go, and are stirred; up you come on a string of
-        // cheese, higher; higher; higher; twang, and splotch; and the fork hums, with nothing on it
-        own(
-            &[
-                n(-3.5, 0.12, C(3)).by(CLICK).db(3.0),
-                n(-3.35, 1.7, C(0)).by(PING),
-                n(-1.5, 0.55, C(0)).by(CREAKS).db(-2.0),
-                n(-0.9, 0.35, C(1)).by(GLUG).db(-3.0),
-            ],
-            &[&[n(0.0, 0.3, L(0)).with(&[C(0)]).by(SPLAT), n(0.4, 0.5, L(0)).by(GROWS)]],
-        )
-        .act(&[
-            n(1.0, 0.45, C(0)).by(RISES),
-            n(1.5, 0.45, C(1)).by(RISES),
-            n(2.0, 0.4, C(2)).by(RISES),
-            n(2.45, 0.25, L(0)).with(&[C(1)]).by(SPLAT),
-            n(2.72, 0.9, C(0)).by(SHRUGS).db(-2.0),
-        ])
-        .alone(&[n(0.5, 0.9, C(3)).by(PING)]),
-        // a fork and pancakes: slap, flat; up it goes, a whistle; a plate; flop; the butter, plip; the syrup, slowly, glug, glug;
-        // and pomf: you are round again, and the fork bites on nothing
+        // ... pancakes: a flat slap; up, a slide whistle; a plate is set down; flop; plip, the butter; the syrup, glug, glug; pomf, and
+        // you are round again; clack
         own(
             &[
                 n(-3.5, 0.12, C(3)).by(CLICK).db(3.0),
@@ -913,13 +893,30 @@ pub(super) const ROWS: [Row; 10] = [
             ]],
         )
         .act(&[
-            n(0.85, 0.08, C(3)).by(CLICK).db(4.0),
+            n(0.9, 0.08, C(3)).by(CLICK).db(4.0),
             n(1.1, 0.2, L(0)).by(GLUG),
             n(1.5, 0.1, T(1)).by(STOP),
-            n(1.72, 0.3, C(0)).by(GLUG).db(-3.0),
+            n(1.7, 0.3, C(0)).by(GLUG).db(-3.0),
             n(2.05, 0.3, L(0)).by(GLUG).db(-3.0),
             n(2.45, 0.2, L(0)).with(&[C(0)]).by(STAC).db(1.0),
             n(2.8, 0.1, C(3)).by(CLICK).db(3.0),
+        ])
+        .alone(&[n(0.5, 0.9, C(3)).by(PING)]),
+        // ... clack, and you are clamped in it: flat, sharp, flat; and there you have it, ting; and it lets you go, boing
+        own(
+            &[
+                n(-3.5, 0.12, C(3)).by(CLICK).db(3.0),
+                n(-3.35, 1.7, C(0)).by(PING),
+                n(-1.5, 0.95, C(0)).by(QUIVERS),
+            ],
+            &[&[n(0.0, 0.14, C(0)).by(CLACKS), n(0.15, 0.3, C(0)).by(QUIVERS)]],
+        )
+        .act(&[
+            n(0.5, 0.3, C(0)).by(FLAT_EEK),
+            n(1.0, 0.3, C(1)).by(SHARP_EEK),
+            n(1.5, 0.1, C(2)).by(SQUEAK),
+            n(1.62, 0.8, C(3)).by(PING),
+            n(2.5, 0.6, C(0)).by(BOING).db(-2.0),
         ])
         .alone(&[n(0.5, 0.9, C(3)).by(PING)]),
     ]),
@@ -946,8 +943,8 @@ pub(super) const ROWS: [Row; 10] = [
                     &[n(0.0, 0.8, S(-2)).by(FLUTTER)],
                 ],
             ),
-            // STILL WATER: plop; plop; plop, a stone, each time lower; a splash; drip; and two notes find each other: it is so quiet
-            // here; tick, a beak; and it goes sour; slap
+            // STILL WATER: plop; plop; plop, a stone, each time lower; a splash; two swans rise out of it, and two notes find each other:
+            // a heart; tick, a kiss; oh?; she draws back, and trembles, and goes sour; slap
             own(
                 &[
                     n(-3.0, 0.3, C(2)).by(PLOP),
@@ -957,12 +954,11 @@ pub(super) const ROWS: [Row; 10] = [
                 &[&[n(0.0, 0.35, C(-1)).by(SPLAT)]],
             )
             .act(&[
-                n(1.0, 0.12, T(1)).by(STOP).db(-3.0),
-                n(1.5, 0.98, C(1)).with(&[C(0)]).by(FINDS).db(-2.0),
-                n(2.5, 0.48, C(1)).with(&[C(0)]).by(SINGS_ON).slur(),
-                n(3.0, 0.1, T(0)).by(STOP),
-                n(3.12, 0.35, C(0)).by(SOFT).db(-4.0),
-                n(3.5, 0.48, H(5)).with(&[C(0)]).by(SOURS).db(-2.0),
+                n(0.9, 0.6, C(0)).by(GLIDES_UP).db(-3.0),
+                n(1.6, 0.7, C(1)).with(&[C(0)]).by(FINDS).db(-2.0),
+                n(2.35, 0.1, T(1)).by(STOP),
+                n(2.5, 0.35, C(2)).by(ASKS).db(-2.0),
+                n(2.95, 0.95, H(5)).with(&[C(0)]).by(SOURS).db(-2.0),
             ])
             .alone(&[
                 n(1.0, 0.12, T(1)).by(STOP).db(-3.0),
@@ -1002,41 +998,57 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // she glides past as if nothing were; but her smallest runs up, on quick feet, and it is that one that hits you; and
-        // off it runs
+        // ... a baby swan, as big as a house: four heavy steps, and it jumps; flomp, and you are its rubber ball; cheep?; and it
+        // drops into the pond: a huge splash
         own(
             &[
-                n(-4.0, 1.95, C(0)).by(SOFT),
-                n(-2.0, 0.48, C(1)).by(GLIDES).slur(),
-                n(-1.5, 0.1, T(3)).by(STOP),
-                n(-1.33, 0.1, T(4)).by(STOP),
-                n(-1.17, 0.1, T(3)).by(STOP),
-                n(-1.0, 0.45, C(1)).by(SOFT),
+                n(-2.5, 0.3, L(0)).by(THUDS),
+                n(-2.0, 0.3, L(0)).by(THUDS),
+                n(-1.5, 0.3, L(0)).by(THUDS).db(1.0),
+                n(-1.0, 0.3, L(0)).by(THUDS).db(2.0),
+                n(-0.6, 0.5, C(0)).by(GLIDES_UP).db(-2.0),
             ],
-            &[&[n(0.0, 0.12, T(0)).by(STOP)]],
+            &[&[
+                n(0.0, 0.14, L(0)).with(&[C(0)]).by(THUDS),
+                n(0.15, 0.3, C(1)).by(RUBBER),
+            ]],
         )
         .act(&[
-            n(0.5, 0.9, C(0)).by(SOFT).db(-6.0),
-            n(1.5, 0.1, T(3)).by(STOP).db(-2.0),
-            n(1.67, 0.1, T(4)).by(STOP).db(-2.0),
-            n(1.83, 0.1, T(3)).by(STOP).db(-3.0),
-            n(2.0, 0.1, T(4)).by(STOP).db(-3.0),
-            n(2.17, 0.1, T(3)).by(STOP).db(-4.0),
-            n(2.33, 0.1, T(4)).by(STOP).db(-5.0),
+            n(1.3, 0.15, C(4)).by(ASKS),
+            n(3.0, 0.15, L(0)).by(SPLAT).db(2.0),
+            n(3.16, 0.75, C(1)).by(SPLASHES),
         ])
-        .under(-3.0),
-        // there are three on her back; one, two, three, they get up; and smack, all three; and on she glides
+        .alone(&[
+            n(2.05, 0.15, C(4)).by(ASKS),
+            n(3.0, 0.15, L(0)).by(SPLAT).db(2.0),
+            n(3.16, 0.75, C(1)).by(SPLASHES),
+        ]),
+        // ... bottoms up: she tips over, plop, and three bubbles; and slaps you with her wet foot; again; comes up; drips; and has
+        // never been anything but a lady
         own(
             &[
                 n(-4.0, 1.95, C(0)).by(SOFT),
-                n(-2.0, 0.95, C(1)).by(GLIDES).slur(),
-                n(-1.0, 0.12, C(0)).by(STOP),
-                n(-0.85, 0.12, C(1)).by(STOP),
-                n(-0.7, 0.12, C(2)).by(STOP),
+                n(-2.0, 0.7, C(1)).by(GLIDES).slur(),
+                n(-1.25, 0.25, C(-1)).by(PLOP).db(3.0),
+                n(-0.95, 0.12, C(1)).by(PLOP).db(-2.0),
+                n(-0.75, 0.12, C(2)).by(PLOP).db(-3.0),
+                n(-0.56, 0.12, C(1)).by(PLOP).db(-5.0),
             ],
-            &[&[n(0.0, 0.17, C(2)).with(&[C(0), C(1)]).by(STOP)]],
+            &[&[n(0.0, 0.15, T(2)).with(&[C(0)]).by(FLAP).hard()]],
         )
-        .act(&[n(0.6, 0.9, C(1)).by(SOFT).db(-3.0), n(1.55, 1.4, C(0)).by(SOFT).slur()]),
+        .act(&[
+            n(1.5, 0.15, T(1)).with(&[C(0)]).by(FLAP).db(-2.0),
+            n(2.15, 0.35, C(0)).by(GLIDES_UP).db(-2.0),
+            n(2.55, 0.08, T(3)).by(STOP).db(-6.0),
+            n(2.75, 0.08, T(4)).by(STOP).db(-7.0),
+            n(2.95, 0.9, C(1)).by(SINGS_ON).db(-3.0),
+        ])
+        .alone(&[
+            n(2.15, 0.35, C(0)).by(GLIDES_UP).db(-2.0),
+            n(2.55, 0.08, T(3)).by(STOP).db(-6.0),
+            n(2.75, 0.08, T(4)).by(STOP).db(-7.0),
+            n(2.95, 0.9, C(1)).by(SINGS_ON).db(-3.0),
+        ]),
     ]),
     row(
         "BASSOON",
@@ -1196,15 +1208,15 @@ pub(super) const ROWS: [Row; 10] = [
     row(
         "CONTRABASSOON",
         [
-            // Lefty loosey: tick, tick on the pipe; a gurgle; stuck: it is turned, and turned, tink; POP, and up it goes on a column
-            // of water; glug; a duck comes up beside it; and looks round: quack
+            // Lefty loosey: tick, tick on the pipe; a gurgle; stuck: it is turned, and turned, tink; POP, and up it goes on a column of
+            // water; glug; squeak, a rubber duck, on your head; quack
             own(
                 CONTRABASSOON_WIND,
                 &[&[n(0.0, 0.12, L(0)).by(STOP), n(0.14, 1.2, L(0)).by(COLUMN)]],
             )
             .stays(&[
                 n(1.5, 0.3, C(-1)).by(GLUG),
-                n(2.0, 0.25, C(3)).by(QUACK).db(-2.0),
+                n(2.0, 0.2, C(4)).by(RUBBER).db(-1.0),
                 n(3.0, 0.25, C(3)).by(QUACK),
             ]),
             // FISHBOWL: the pump, a stroke an eighth, and at every one the glass squeaks; filled up; SPLASH: it is in
@@ -1229,8 +1241,8 @@ pub(super) const ROWS: [Row; 10] = [
                 n(2.5, 0.25, C(-1)).by(GLUG),
                 n(3.0, 0.25, C(0)).by(GLUG),
             ]),
-            // THERE'S YOUR PROBLEM: three heavy boots; tick; it is pulled out of you, coil by coil; another; WHOOSH;
-            // and what was stuck in there quacks
+            // THERE'S YOUR PROBLEM: three heavy boots; tick; a putt, and you rattle through a glass pipe, down, and up; stuck; a rubber
+            // duck looks out of the end: squeak?; and BANG, there you are
             own(
                 &[
                     n(-3.5, 0.2, L(0)).by(STOP).hard(),
@@ -1241,14 +1253,22 @@ pub(super) const ROWS: [Row; 10] = [
                 &[
                     &[
                         n(0.0, 0.12, C(3)).by(STOP),
-                        n(0.15, 0.3, C(2)).by(PULLED),
-                        n(0.5, 0.3, C(0)).by(BOING),
-                        n(1.0, 0.3, C(-1)).by(BOING),
+                        n(0.2, 0.38, C(3)).by(RUNS_DOWN).db(-2.0),
+                        n(0.6, 0.38, C(1)).by(CLIMBS).db(-2.0),
                     ],
-                    &[n(0.0, 0.15, L(3)).by(STOP), n(0.16, 1.1, L(0)).by(COLUMN)],
+                    &[
+                        n(0.0, 0.15, L(3)).by(STOP),
+                        n(0.16, 0.4, C(3)).by(RUNS_DOWN).db(-2.0),
+                        n(0.6, 0.38, C(1)).by(CLIMBS).db(-2.0),
+                    ],
                 ],
             )
-            .act(&[n(1.4, 0.15, C(3)).by(QUACK), n(1.6, 0.3, L(0)).by(ROARS)]),
+            .act(&[
+                n(1.2, 0.12, T(0)).by(STOP),
+                n(1.5, 0.2, C(4)).by(RUBBER),
+                n(2.0, 0.15, L(0)).with(&[C(0)]).by(SPLAT).db(3.0),
+                n(2.16, 0.9, L(0)).by(COLUMN),
+            ]),
             // ROYAL FLUSH: tick, tock; the chain, faster and faster; it turns, and turns, and gurgles down; then a wave
             // for everybody, the last one the deepest; it runs off; and one last slurp
             own(
@@ -1275,25 +1295,42 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // as good as new: ting; and there is the next leak: it bursts out over there, and runs dry
+        // ... an alligator lives in there: an iron lid rattles, and rattles, and flies off; CHOMP; it chews you, and chews; spits you
+        // out; the duck squeaks; and the lid clanks shut. With you gone it gulps
         own(
-            CONTRABASSOON_WIND,
-            &[&[n(0.0, 0.12, L(0)).by(STOP), n(0.14, 1.2, L(0)).by(COLUMN)]],
+            &[
+                n(-3.5, 0.15, C(2)).by(CLICK).db(4.0),
+                n(-3.3, 0.15, C(2)).by(CLICK).db(4.0),
+                n(-3.0, 0.95, C(0)).by(FLUTTER),
+                n(-2.0, 0.2, C(-1)).by(STOP),
+                n(-1.5, 0.3, L(1)).by(RATTLES),
+                n(-1.0, 0.38, L(2)).by(RATTLES).db(2.0),
+                n(-0.55, 0.14, T(0)).by(PING).db(2.0),
+            ],
+            &[&[n(0.0, 0.16, C(0)).with(&[L(0)]).by(CHEWS)]],
         )
-        .stays(&[
-            n(1.28, 0.4, T(0)).by(PING),
-            n(1.75, 0.12, L(1)).by(STOP).hard(),
-            n(1.89, 1.2, C(0)).by(COLUMN),
+        .act(&[
+            n(0.5, 0.2, C(-1)).by(CHEWS),
+            n(1.0, 0.2, C(0)).by(CHEWS).db(-1.0),
+            n(1.5, 0.2, C(1)).by(TCHOO),
+            n(1.9, 0.2, C(4)).by(RUBBER).db(-1.0),
+            n(3.0, 0.5, T(0)).by(PING).db(1.0),
+        ])
+        .alone(&[
+            n(0.5, 0.2, C(-1)).by(CHEWS),
+            n(2.05, 0.3, C(-1)).by(GULPS),
+            n(2.5, 0.2, C(4)).by(RUBBER).db(-1.0),
+            n(3.0, 0.5, T(0)).by(PING).db(1.0),
         ]),
-        // the duck was in the pipe: it goes up with the water, comes down last, spinning, and sits on your head: quack; and stays
-        // a while: quack
+        // ... you are the nut on a helicopter: it whirrs, higher and higher, and off; and comes down again, thud; and the nut rings
+        // round your neck
         own(
             CONTRABASSOON_WIND,
-            &[&[n(0.0, 0.12, L(0)).by(STOP), n(0.14, 0.9, L(0)).by(COLUMN)]],
+            &[&[n(0.0, 0.1, L(0)).with(&[C(1)]).by(STOP), n(0.12, 1.15, L(1)).by(CLIMBS)]],
         )
         .stays(&[
-            n(1.2, 0.72, C(4)).by(SPINS_DOWN).db(-3.0),
-            n(2.0, 0.25, C(2)).by(QUACK),
+            n(1.85, 0.14, L(0)).by(THUDS).db(1.0),
+            n(2.0, 0.6, T(0)).by(PING),
             n(3.0, 0.2, C(3)).by(QUACK).db(-3.0),
         ]),
     ]),
@@ -1426,23 +1463,33 @@ pub(super) const ROWS: [Row; 10] = [
     row(
         "BAGPIPES",
         [
-            // Bag inflate: blown up, blown up, blown up, and let go: it whizzes round its own piper, twice, and in under you; and
-            // there you sit on it: the longest, rudest noise there is; and a last small one
+            // Bag inflate, golf: blown up, blown up, blown up, and let go; it lands on its end, a rattle of clubs; two small swishes; TOCK;
+            // up you go, and down, a whistle; and round and round in the cup; plop
             own(
                 &[
                     n(-4.0, 0.4, C(0)).by(DRONES),
                     n(-3.5, 0.4, S(1)).by(DRONES),
                     n(-3.0, 0.4, S(2)).by(DRONES),
-                    n(-2.5, 0.95, C(1)).by(PFFT),
-                    n(-1.5, 0.95, C(3)).by(PFFT).slur(),
+                    n(-2.5, 0.85, C(1)).by(PFFT),
+                    n(-1.5, 0.15, C(0)).with(&[L(0)]).by(STOP),
+                    n(-1.33, 0.07, C(2)).by(STOP).db(-4.0),
+                    n(-1.24, 0.07, C(3)).by(STOP).db(-5.0),
+                    n(-0.93, 0.14, C(2)).by(PANTS).db(-6.0),
+                    n(-0.7, 0.14, C(2)).by(PANTS).db(-6.0),
                 ],
-                &[&[n(0.0, 0.14, C(0)).by(STOP)]],
+                &[&[
+                    n(0.0, 0.1, C(3)).with(&[C(0)]).by(STOP),
+                    n(0.14, 0.55, C(2)).by(WHISTLES_UP),
+                    n(0.7, 0.55, C(4)).by(FALLS),
+                ]],
             )
             .act(&[
-                n(0.95, 0.85, L(0)).by(RUDE).db(2.0),
-                n(2.75, 0.14, L(1)).by(STOP).db(-2.0),
-            ])
-            .under(-4.0),
+                n(1.35, 0.06, C(3)).by(STOP),
+                n(1.42, 0.06, C(2)).by(STOP),
+                n(1.49, 0.06, C(3)).by(STOP),
+                n(1.56, 0.06, C(2)).by(STOP),
+                n(2.3, 0.16, C(0)).by(STAC),
+            ]),
             // WAR CRY: a bray; it scrapes, and scrapes; and gallops, nearer; BONK, wood on wood; you whirl, slower, and lower; squeak!;
             // plop, your bonnet; and it trots off, quite content, a step of a jig, a step of a jig
             own(
@@ -1534,9 +1581,8 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // the second time it dives: splash; its three drones look out of the water, toot, toot, toot; up comes a monster, and a
-        // wave runs out to the others; she tosses you, and has you back on her nose; under she goes; click, a camera; and the
-        // photograph flutters down
+        // ... Nessie: it dives, splash; toot, toot, toot, under water; and up she comes, a wave and a deep drone; tosses you, and has you
+        // back on her nose, plop; goes under; click, an old camera; and the photograph flutters down
         own(
             &[
                 n(-4.0, 0.4, C(0)).by(DRONES),
@@ -1558,32 +1604,22 @@ pub(super) const ROWS: [Row; 10] = [
             n(2.54, 0.07, C(4)).by(STOP),
             n(2.75, 0.9, C(3)).by(FALLS).db(-6.0),
         ]),
-        // the third time it stands on its end, and it is a golf bag: thump, a rattle of clubs; it takes aim, a swish, a swish;
-        // tock; a whistle up, and down, and into the cup: it rattles round in there; and the hole gives you back: plop
+        // ... it whizzes round its own piper, twice, and in under you; and there you sit on it: the longest, rudest noise there is; and
+        // a last small one
         own(
             &[
                 n(-4.0, 0.4, C(0)).by(DRONES),
                 n(-3.5, 0.4, S(1)).by(DRONES),
                 n(-3.0, 0.4, S(2)).by(DRONES),
-                n(-2.5, 0.85, C(1)).by(PFFT),
-                n(-1.5, 0.15, C(0)).with(&[L(0)]).by(STOP),
-                n(-1.33, 0.07, C(2)).by(STOP).db(-4.0),
-                n(-1.24, 0.07, C(3)).by(STOP).db(-5.0),
-                n(-0.93, 0.14, C(2)).by(PANTS).db(-6.0),
-                n(-0.7, 0.14, C(2)).by(PANTS).db(-6.0),
+                n(-2.5, 0.95, C(1)).by(PFFT),
+                n(-1.5, 0.95, C(3)).by(PFFT).slur(),
             ],
-            &[&[
-                n(0.0, 0.1, C(3)).with(&[C(0)]).by(STOP),
-                n(0.14, 0.55, C(2)).by(WHISTLES_UP),
-                n(0.7, 0.55, C(4)).by(FALLS),
-            ]],
+            &[&[n(0.0, 0.14, C(0)).by(STOP)]],
         )
         .act(&[
-            n(1.35, 0.06, C(3)).by(STOP),
-            n(1.42, 0.06, C(2)).by(STOP),
-            n(1.49, 0.06, C(3)).by(STOP),
-            n(1.56, 0.06, C(2)).by(STOP),
-            n(2.3, 0.16, C(0)).by(STAC),
-        ]),
+            n(0.95, 0.85, L(0)).by(RUDE).db(2.0),
+            n(2.75, 0.14, L(1)).by(STOP).db(-2.0),
+        ])
+        .under(-4.0),
     ]),
 ];

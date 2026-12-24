@@ -302,7 +302,8 @@ pub(super) const ROWS: [Row; 5] = [
                 n(3.14, 0.7, HEAD).by(BRUSH).db(2.0),
             ])
             .band(&[(2.1, 3.9, -9.0)]),
-            // BUZZ ROLL: a saw starts; it goes round you, a bite an eighth; silence; and the piece falls out: clonk
+            // CHAINSAW: a roll that is no roll, louder and louder; it bites, and bites, right round you; nothing; and your piece drops one
+            // centimetre: clonk
             own(
                 &[n(-4.0, 1.9, HEAD).by(BUZZ_UP), n(-2.0, 1.45, HEAD).by(BUZZ_UP)],
                 &[
@@ -312,7 +313,7 @@ pub(super) const ROWS: [Row; 5] = [
                     &[n(0.0, 0.45, HEAD).by(BUZZ)],
                 ],
             )
-            .stays(&[n(3.0, 0.3, HEAD).by(RIM_ALONE)]),
+            .stays(&[n(2.75, 0.3, HEAD).by(RIM_ALONE)]),
         ],
     )
     .again(&[
@@ -414,22 +415,22 @@ pub(super) const ROWS: [Row; 5] = [
                 ],
                 &[
                     &[
-                        n(0.0, 0.14, C(3)).with(&[C(0)]).by(WOODEN),
+                        n(0.0, 0.14, C(3)).by(WOODEN),
                         n(0.16, 0.14, C(5)).by(CROSS).db(-5.0),
                         n(0.33, 0.12, C(6)).by(RATTLE).db(-8.0),
                     ],
                     &[
-                        n(0.0, 0.14, C(4)).with(&[C(0)]).by(WOODEN),
+                        n(0.0, 0.14, C(4)).by(WOODEN),
                         n(0.16, 0.14, C(6)).by(CROSS).db(-5.0),
                         n(0.33, 0.12, C(6)).by(RATTLE).db(-8.0),
                     ],
                     &[
-                        n(0.0, 0.14, C(2)).with(&[C(0)]).by(WOODEN),
+                        n(0.0, 0.14, C(2)).by(WOODEN),
                         n(0.16, 0.14, C(5)).by(CROSS).db(-5.0),
                         n(0.33, 0.12, C(6)).by(RATTLE).db(-8.0),
                     ],
                     &[
-                        n(0.0, 0.14, C(5)).with(&[C(0)]).by(WOODEN),
+                        n(0.0, 0.14, C(5)).by(WOODEN),
                         n(0.16, 0.14, C(6)).by(CROSS).db(-5.0),
                         n(0.33, 0.12, C(6)).by(RATTLE).db(-8.0),
                     ],
@@ -461,20 +462,31 @@ pub(super) const ROWS: [Row; 5] = [
         ],
     )
     .again(&[
-        // the post: CLANG; tock, on your head, from behind; and in it goes, off you: an own goal
+        // ... a giant football: it drops; boom, boom, boom, it is pumped up on the drum; a kick; it rolls nearer; the deepest boom of
+        // all; you run on top of it, quick, quick; pfff, it whizzes off; you are back, thud; and it hangs on your head, empty
         own(
             &[
-                n(-3.5, 0.3, C(2)).by(DEAD),
-                n(-3.0, 0.24, C(2)).by(DEAD),
-                n(-2.0, 0.5, C(0)),
-                n(-0.7, 0.19, C(5)).by(CROSS).hard(),
+                n(-3.65, 0.1, C(4)).by(DEAD).db(-3.0),
+                n(-3.5, 0.4, C(1)),
+                n(-3.0, 0.4, C(2)),
+                n(-2.5, 0.4, C(3)),
+                n(-2.0, 0.3, C(0)).by(DEAD).db(2.0),
+                n(-1.65, 1.1, C(0)).by(ROLL_UP).db(-2.0),
             ],
-            &[&[n(0.0, 0.14, C(4)).with(&[C(1)]).by(DEAD)]],
+            &[&[n(0.0, 0.9, C(-1)).with(&[L(0)]).by(SOFT_WIDE).hard()]],
         )
-        .stays(&[
-            n(0.55, 0.4, C(2)).by(ROLL_UP).db(-6.0),
-            n(1.0, 0.7, L(0)).with(&[C(0)]).by(SOFT_WIDE).db(2.0),
-        ]),
+        .act(&[
+            n(0.55, 0.08, C(3)).by(DEAD).db(-5.0),
+            n(0.8, 0.08, C(4)).by(DEAD).db(-5.0),
+            n(1.05, 0.08, C(3)).by(DEAD).db(-5.0),
+            n(1.3, 0.08, C(4)).by(DEAD).db(-5.0),
+            n(1.55, 0.08, C(3)).by(DEAD).db(-5.0),
+            n(1.8, 0.08, C(4)).by(DEAD).db(-5.0),
+            n(2.05, 0.5, C(6)).by(SWISH),
+            n(2.66, 0.16, C(1)).by(DEAD),
+            n(3.1, 0.3, C(2)).by(SOFT_WIDE).db(-1.0),
+        ])
+        .alone(&[n(2.05, 0.9, C(6)).by(SWISH), n(3.1, 0.3, C(2)).by(SOFT_WIDE).db(-1.0)]),
         // it misses the ball: swish; and slap, its boot is in your face, sole first; clack, it falls down; and somebody hops after it,
         // hop hop hop hop hop; stamp, in; and off home
         own(
@@ -510,7 +522,7 @@ pub(super) const ROWS: [Row; 5] = [
                     n(-2.5, 0.4, C(0)).by(SWOOP),
                     n(-2.0, 1.45, C(0)).by(LIFTS),
                 ],
-                &[&[n(0.0, 0.45, C(0)).by(WOODEN)], &[n(0.0, 0.2, C(2)).by(RATTLES)]],
+                &[&[n(0.0, 0.45, C(1)).by(WOODEN)], &[n(0.0, 0.2, C(2)).by(RATTLES)]],
             )
             .stays(&[n(1.9, 0.9, C(0)).by(LIFTS).db(-3.0)]),
             // HOLY COW: bom, bom; swallowed: gulp, gulp; it stirs; four hooves at once; moo; and the costume bursts
@@ -596,7 +608,7 @@ pub(super) const ROWS: [Row; 5] = [
                 n(-2.0, 1.45, C(0)).by(LIFTS),
             ],
             &[
-                &[n(0.0, 0.45, C(0)).by(WOODEN)],
+                &[n(0.0, 0.45, C(1)).by(WOODEN)],
                 &[
                     n(0.0, 0.2, C(-1)).with(&[C(0)]).by(RATTLES),
                     n(0.22, 0.25, C(2)).by(CLEAR),
@@ -608,13 +620,12 @@ pub(super) const ROWS: [Row; 5] = [
             n(1.25, 0.1, C(-1)).by(KNOCK).db(-3.0),
             n(1.5, 0.1, C(-1)).by(KNOCK).db(-2.0),
             n(1.75, 0.1, C(-1)).by(KNOCK).db(-3.0),
-            n(1.95, 0.1, C(0)).by(KNOCK).db(-2.0),
-            n(2.13, 0.1, C(-1)).with(&[C(0)]).by(WOODEN),
-            n(2.29, 0.1, C(0)).by(KNOCK).db(-4.0),
-            n(2.43, 0.1, C(0)).by(KNOCK).db(-5.0),
-            n(2.55, 0.1, C(0)).by(KNOCK).db(-7.0),
-            n(2.67, 0.1, C(0)).by(KNOCK).db(-9.0),
-            n(2.79, 0.1, C(0)).by(KNOCK).db(-11.0),
+            n(1.93, 0.1, C(0)).by(KNOCK).db(-2.0),
+            n(2.09, 0.1, C(0)).by(KNOCK).db(-3.0),
+            n(2.3, 0.1, C(-1)).with(&[C(0)]).by(WOODEN),
+            n(2.46, 0.1, C(0)).by(KNOCK).db(-5.0),
+            n(2.6, 0.1, C(0)).by(KNOCK).db(-8.0),
+            n(2.74, 0.1, C(0)).by(KNOCK).db(-11.0),
         ]),
         // the third time you are dropped in a pail of milk: it slides in under you, tin, and stops, clonk; SPLASH; the handle
         // comes down, clonk; it drips; and the light comes for its pail
@@ -623,8 +634,8 @@ pub(super) const ROWS: [Row; 5] = [
                 n(-3.5, 0.2, C(0)).by(KNOCK),
                 n(-3.0, 0.2, C(-1)).by(KNOCK),
                 n(-2.5, 0.4, C(0)).by(SWOOP),
-                n(-2.0, 0.9, C(1)).by(LIFTS).db(-2.0),
-                n(-0.95, 0.14, C(2)).by(WOODEN),
+                n(-2.0, 1.1, C(1)).by(LIFTS).db(-2.0),
+                n(-0.8, 0.14, C(2)).by(WOODEN),
             ],
             &[
                 &[n(0.0, 0.45, C(-1)).with(&[C(0)]).by(FALLEN)],
@@ -635,7 +646,7 @@ pub(super) const ROWS: [Row; 5] = [
             n(1.0, 0.08, C(2)).by(KNOCK).db(-6.0),
             n(1.3, 0.08, C(1)).by(KNOCK).db(-8.0),
             n(1.6, 0.08, C(2)).by(KNOCK).db(-9.0),
-            n(1.95, 0.9, C(0)).by(LIFTS).db(-3.0),
+            n(1.9, 0.7, C(0)).by(LIFTS).db(-3.0),
         ]),
     ]),
     row(
