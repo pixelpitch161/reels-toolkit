@@ -218,19 +218,19 @@ fn flights(fight: &Fight, me: usize) -> Vec<Aim> {
     all
 }
 
-/// Tells how the ghost `flies`: from where, into which new pipe, and through whom, in this order; n is 1 when it comes out of
-/// its last pipe. The new `pipe` stays, on its square.
+/// Tells how the ghost `flies`: from where, into which new pipe, and through whom, in this order. The new `pipe` stays, on its
+/// square; the old one says that the ghost `leaves`, if it comes out of that.
 fn haunted_pipes(fight: &mut Fight, me: usize, aim: Aim) {
     let Aim::Spots(from, to) = aim else { return };
     let ways = Dir::ALL.into_iter().filter_map(|dir| flight(fight, me, from, dir));
     let Some((_, through)) = { ways }.find(|f| f.0 == to) else {
         return;
     };
-    let old = pipe(fight, me);
-    let is_from_it = old.is_some_and(|p| p.1 == from);
-    let says = say("flies").at(from).at(to).whom(through);
-    fight.tell(me, says.n(f64::from(u8::from(is_from_it))));
-    if let Some((it, _)) = old {
+    fight.tell(me, say("flies").at(from).at(to).whom(through));
+    if let Some((it, at)) = pipe(fight, me) {
+        if at == from {
+            fight.does(it, say("leaves"));
+        }
         fight.end(it);
     }
     fight.comes_to_stay(me, Own::Pipe { at: to as u8 }, Span::Rounds(2), say("pipe").at(to));
