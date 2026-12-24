@@ -14,3 +14,10 @@ tilt in small steps; BASS SAX:3 | TUBA; plain 2,3 | 1,1; 1: -1..1.75 /0.125
 tilt for four; BASS SAX:3 + HARP | TUBA:- + FLUTE:-; plain 2,4 0,1 | 4,1 3,3; 1: -3.25..2 /0.25
 tilt at the pit; BASS SAX:3 + HARP | TUBA:- + FLUTE:-; pit 1,1 0,5 | 5,5 3,1; 1: -3..2 /0.5
 tilt with bumpers; BASS SAX:a,3 | TUBA:-,-; plain 0,2 | 3,2; 3: -3..2 /0.25
+# EXTRA BALL: one down and up again; and when it is knocked out, they shoot it back in
+* extra ball; BASS SAX:-,-,-,-,-,-,-,-,-,low,- | TUBA:a,a,a,a,a,a,a,a,a,a; plain 0,2 | 3,2; 19: -3.25..7 /0.5
+extra ball saves; BASS SAX:-,-,-,-,-,-,-,-,-,low,- | TUBA:a,a,a,a,a,a,a,a,a,a; plain 0,2 | 3,2; 20: -0.25..2.5 /0.125
+extra ball in small steps; BASS SAX:low | TUBA; plain 0,3 | 3,2; 1: -1..1.75 /0.125
+extra ball for four; BASS SAX:low + HARP | TUBA:- + FLUTE:-; plain 0,3 5,0 | 4,2 2,0; 1: -3.25..2 /0.5
+extra ball in the corners; BASS SAX:low + HARP | TUBA:- + FLUTE:-; corners; 1: -3.25..2 /0.5
+extra ball at the back; BASS SAX:low | TUBA; club 1,1 | 0,0; 1: -3.25..4.5 /0.5

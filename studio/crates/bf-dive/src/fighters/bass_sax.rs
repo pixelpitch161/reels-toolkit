@@ -520,14 +520,15 @@ const LANDS_ON: f64 = 0.5;
 /// The health it comes back with.
 const TENTH: u16 = 100;
 
-/// The square at the front edge where the flippers bat somebody on `from`: with room for both of them, and as near as it gets.
+/// The square at the front edge where the flippers bat somebody: in the middle of the edge, so that there is room for both of
+/// them, and on a wide stage as near to that enemy as it gets.
 fn between_them(fight: &Fight, foe: usize) -> At {
     let from = fight.field.sq(fight.at(foe));
     let wide = fight.field.stage.map.w() as i8;
     let good = |q: At| {
         let s = fight.field.sq(q);
-        let room = if s.c == 0 || s.c + 1 == wide { 1.5 } else { 0.0 };
-        20.0 * f64::from(s.r) - f64::from((s.c - from.c).abs()) - room
+        let tight = (2 - s.c.min(wide - 1 - s.c)).max(0);
+        20.0 * f64::from(s.r) - 3.0 * f64::from(tight) - f64::from((s.c - from.c).abs())
     };
     let there = (0..fight.field.stage.n()).filter(|&q| fight.free(q) || q == fight.at(foe));
     best_of(there, good).unwrap_or(fight.at(foe))
@@ -702,7 +703,7 @@ mod tests {
         let mut fight = on_stage(&[("BASS SAX", (3, 3)), ("TUBA", (0, 4))]);
         play(&mut fight, 0, Slot::Low);
         assert_eq!(losses(&fight, 1).len(), 1);
-        assert_eq!(sq(&fight, 1), (1, 0), "from the front edge to the back");
+        assert_eq!(sq(&fight, 1), (2, 0), "from the front edge to the back");
         assert_eq!(fight.stays.len(), 1);
     }
 

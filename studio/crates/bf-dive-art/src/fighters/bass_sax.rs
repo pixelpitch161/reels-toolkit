@@ -11,7 +11,8 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => rattles(fx, s, p, b),
         Slot::Lv3 => tilt(fx, s, p, b),
-        _ => {}
+        Slot::Low => drains(fx, s, p, b),
+        Slot::Lv2 => {}
     }
 }
 
@@ -19,15 +20,17 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "bumpers" => bumpers(fx, s, it, b),
         "ball" => ball_rolls(fx, s, it, b),
+        "flippers" => flippers(fx, s, it, b),
         _ => {}
     }
 }
 
-fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
+fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => works_the_buttons(b),
         Slot::Lv2 if who == p.who => serves(b),
         Slot::Lv3 => tipped(p, b, who),
+        Slot::Low => batted(s, p, b, who),
         _ => Body::SAME,
     }
 }
@@ -36,6 +39,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "bumpers" => bumped(s, it, b, who),
         "ball" => clonked(it, b, who),
+        "flippers" => shot(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -778,4 +782,451 @@ fn tipped(p: &Played, b: f64, who: usize) -> Body {
         });
     }
     all
+}
+
+// ---- EXTRA BALL
+
+/// A flipper: how long it is from its pivot to the middle of its tip, how thick at the two ends, and how high it stands.
+const LONG: f64 = 124.0;
+const THICK: (f64, f64) = (30.0, 20.0);
+const HIGH: f64 = 30.0;
+/// How far it hangs down towards the crowd at rest, how far up over the boards it swings, and how it is folded away, radians.
+const RESTS: f64 = 0.42;
+const SWUNG: f64 = -0.62;
+const FOLDED: f64 = 1.75;
+/// How far the two tips are apart at rest, and how far over the edge the pivots are.
+const GAP: f64 = 54.0;
+const OVER: f64 = 16.0;
+/// In the beats of what stays: when each of the two is tried out, and the big beat.
+const TRIES: [f64; 2] = [0.75, 1.25];
+const BIG: f64 = 2.75;
+/// How long the Bass Sax flies when they shoot it back.
+const SHOOTS: f64 = 0.45;
+const PEARL: V3 = [255.0, 250.0, 240.0];
+const PINK: V3 = [255.0, 84.0, 160.0];
+
+/// The pivots of the two, left and right of the square between them.
+fn pivots(s: &Scene, q: Sq) -> [(f64, f64); 2] {
+    let (x, y) = s.at(q);
+    let far = 0.5 * GAP + LONG * dmath::cos(RESTS);
+    let y = y + 50.0 + OVER;
+    [(x - far, y), (x + far, y)]
+}
+
+/// The outline of a flipper: thick at its pivot, slim at its tip, `less` smaller all round, `h` over the boards.
+fn drop_of(pivot: (f64, f64), way: f64, size: f64, less: f64, h: f64) -> Vec<P3> {
+    let (r0, r1) = ((THICK.0 - less) * size, (THICK.1 - less) * size);
+    let tip = polar(pivot, way, LONG * size);
+    let lean = (r0 - r1) / (LONG * size);
+    let quarter = 0.5 * dmath::PI;
+    let nose = (0..=5).map(|i| {
+        let a = way + lerp(lean - quarter, quarter - lean, f64::from(i) / 5.0);
+        up(polar(tip, a, r1), h)
+    });
+    let heel = (0..=7).map(|i| {
+        let a = way + lerp(quarter - lean, 3.0 * quarter + lean, f64::from(i) / 7.0);
+        up(polar(pivot, a, r0), h)
+    });
+    nose.chain(heel).collect()
+}
+
+/// A brass flipper with red rubber round it and a pearl at its tip, `lit` from inside.
+fn flipper(fx: &mut Fx, pivot: (f64, f64), way: f64, size: f64, lit: f64) {
+    if size <= 0.05 {
+        return;
+    }
+    let tip = polar(pivot, way, LONG * size);
+    let shape = |less: f64, h: f64| drop_of(pivot, way, size, less, h);
+    let (foot, top) = (shape(0.0, 2.0), shape(0.0, HIGH));
+    let mut t = Tool::new(Place::level(up(along(pivot, tip, 0.5), 0.5 * HIGH), 0.0));
+    t.side(&foot, mix(DEEP_BRASS, INK, 0.25));
+    // its side towards the viewer
+    for i in 0..foot.len() {
+        let k = (i + 1) % foot.len();
+        if foot[k].0 < foot[i].0 {
+            t.side(&[foot[i], foot[k], top[k], top[i]], mix(DEEP_BRASS, INK, 0.1));
+        }
+    }
+    let round = |at: (f64, f64), r: f64, h: f64| round(at, r * size, h);
+    let brass = mix(RICH, [255.0, 244.0, 196.0], 0.55 * lit);
+    t.side(&top, CHERRY)
+        .side(&shape(8.5, HIGH + 1.0), brass)
+        .side(&round(pivot, 18.0, HIGH + 2.0), DEEP_BRASS)
+        .side(&round(pivot, 12.5, HIGH + 2.5), PEARL)
+        .side(&round(tip, 13.0, HIGH + 2.0), DEEP_BRASS)
+        .side(&round(tip, 10.5, HIGH + 2.5), PEARL);
+    // light runs along it
+    let (p, q) = (along(pivot, tip, 0.2), along(pivot, tip, 0.84));
+    let side = (0.0, -7.0 * size);
+    t.side(
+        &[
+            up((p.0 + side.0, p.1 + 1.4 * side.1), HIGH + 2.0),
+            up((q.0 + side.0, q.1 + 0.8 * side.1), HIGH + 2.0),
+            up((q.0 + side.0, q.1 + 0.2 * side.1), HIGH + 2.0),
+            up((p.0 + side.0, p.1 + 0.2 * side.1), HIGH + 2.0),
+        ],
+        [255.0, 226.0, 140.0],
+    );
+    fx.tool(t);
+}
+
+/// How far a flipper is up, `b` beats after it meets the ball: it draws back, up it goes, and it falls back.
+fn swings(b: f64) -> f64 {
+    if b < -0.09 {
+        return -0.16 * hop(b, -0.4, -0.09);
+    }
+    let falls = seg(b, 0.26, 0.62);
+    let rings = 0.07 * wave(2.0 * seg(b, 0.62, 1.0)) * (1.0 - seg(b, 0.62, 1.0));
+    1.14 * seg(b, -0.09, 0.05) - 0.14 * eo(seg(b, 0.05, 0.2)) - ei(falls) + if b > 0.62 { rings } else { 0.0 }
+}
+
+/// When the flippers go off, in the beats of what stays: which of the two (or both), and when they meet the ball.
+fn goes_off(it: &Stay) -> Vec<(Option<usize>, f64)> {
+    let mut all = vec![(Some(0), TRIES[0]), (Some(1), TRIES[1]), (None, BIG)];
+    // (the Bass Sax lies on them already)
+    all.extend(it.all("shoot").map(|t| (None, t.b + 0.05)));
+    all
+}
+
+/// The place between the two where the Bass Sax lies when it has rolled off the stage.
+fn cradle(s: &Scene, q: Sq) -> P3 {
+    let (x, y) = s.at(q);
+    (x, y + 76.0, MID)
+}
+
+fn flippers(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let Some(&q) = it.came.sq.first() else { return };
+    let (both, out) = (pivots(s, q), b - it.goes);
+    let shoots = it.all("shoot").next();
+    let down = it.all("drains").next().map(|t| t.b);
+    let folds = ei(seg(out, 0.55, 1.1));
+    let beat = 1.0 - eo((b + 0.25).rem_euclid(1.0));
+    // it is over: the lamps go out, and all colours with them
+    let dark = down.map_or(0.0, |d| there(b, d + 0.02, shoots.map_or(d + 1.0, |t| t.b), 0.1));
+    fx.grey(0.85 * dark, &[]);
+    let flash = shoots.map_or(0.0, |t| there(b, t.b, t.b + 1.3, 0.1));
+    let there = seg(b, 0.0, 0.4) * (1.0 - folds);
+    again_lamp(
+        fx,
+        s,
+        q,
+        there,
+        (0.25 + 0.75 * beat).max(flash) * (1.0 - dark),
+        b,
+        flash,
+    );
+    for (i, &pivot) in both.iter().enumerate() {
+        let side = if i == 0 { 1.0 } else { -1.0 };
+        let comes = 0.12 * i as f64;
+        let open = spring(seg(b, comes, comes + 0.6)) * (1.0 - folds);
+        let mine = |x: &&(Option<usize>, f64)| x.0.is_none_or(|w| w == i);
+        let swing = |b: f64| -> f64 { goes_off(it).iter().filter(mine).map(|x| swings(b - x.1)).sum() };
+        // it twitches on the beats while it waits, now this one, now that one
+        let turn = ((b + 0.25).floor() as i64).rem_euclid(2) == i as i64;
+        let twitch = if b > BIG + 1.2 && turn && down.is_none_or(|d| b < d) {
+            0.13 * hop((b + 0.25).rem_euclid(1.0), 0.0, 0.4)
+        } else {
+            0.0
+        };
+        let angle_at = |b: f64| {
+            let a = lerp(FOLDED, RESTS, open) + (SWUNG - RESTS) * (swing(b) + twitch);
+            if side > 0.0 { a } else { dmath::PI - a }
+        };
+        let size = 0.3 + 0.7 * seg(open, 0.0, 0.6).min(1.0);
+        let way = angle_at(b);
+        // the air behind a tip that swings
+        let tips: Vec<P3> = (0..=6)
+            .map(|k| up(polar(pivot, angle_at(b - 0.02 * f64::from(6 - k)), LONG * size), HIGH))
+            .collect();
+        if (swing(b) - swing(b - 0.05)).abs() > 0.2 {
+            fx.trail(&tips, 40.0, LAMP, 0.75);
+        }
+        let lit = (0.3 * beat * seg(b, BIG, BIG + 1.0) + flash + hop(b, BIG - 0.1, BIG + 0.5)).min(1.0);
+        fx.glow(
+            up(polar(pivot, way, 0.6 * LONG * size), HIGH),
+            90.0,
+            LAMP,
+            (0.18 + 0.4 * lit) * there * (1.0 - dark),
+        );
+        flipper(fx, pivot, way, size * there.min(1.0).max(0.02), lit * (1.0 - dark));
+        cloud(
+            fx,
+            up(pivot, 0.0),
+            58.0,
+            6,
+            SMOKE,
+            seg(b, comes, comes + 0.8),
+            it.id * 5 + i as u32,
+        );
+        cloud(
+            fx,
+            up(pivot, 0.0),
+            48.0,
+            5,
+            SMOKE,
+            seg(out, 0.9, 1.7),
+            it.id * 7 + i as u32,
+        );
+    }
+    if let Some(t) = shoots {
+        shoots_back(fx, s, it, t, b - t.b, q);
+    }
+}
+
+/// The lamp in the floor between them that says who is still to come: a star.
+fn again_lamp(fx: &mut Fx, s: &Scene, q: Sq, there: f64, lit: f64, b: f64, flash: f64) {
+    if there <= 0.0 {
+        return;
+    }
+    let at = s.at(q);
+    let r = 36.0 * there;
+    fx.floor().disc(at, r + 5.0, INK, 0.75 * there);
+    fx.floor().disc(at, r, mix([96.0, 20.0, 30.0], CHERRY, lit), there);
+    let star: Vec<(f64, f64)> = (0..10)
+        .map(|i| {
+            let r = if i % 2 == 0 { 0.84 * r } else { 0.38 * r };
+            polar(
+                at,
+                0.1 * dmath::PI * f64::from(2 * i) - 0.5 * dmath::PI + 0.6 * flash * b,
+                r,
+            )
+        })
+        .collect();
+    fx.floor()
+        .poly(&star, mix([150.0, 110.0, 60.0], [255.0, 240.0, 150.0], lit), there);
+    fx.pool(at, 96.0, LAMP, 0.55 * lit * there);
+}
+
+/// Smack: they shoot it back in, and it crashes into an enemy, `b` beats after they went off.
+fn shoots_back(fx: &mut Fx, s: &Scene, it: &Stay, t: &Told, b: f64, q: Sq) {
+    let from = cradle(s, q);
+    let age = b * s.beat;
+    let seed = u64::from(it.id);
+    let up_there = -0.5 * dmath::PI;
+    fx.blow((from.0, from.1, 0.5 * MID), Some(up_there), LAMP, 1.6, age, seed);
+    fx.embers(from, up_there, age, 0.8, 16, 520.0, GOLD, seed);
+    if let Some(u) = after(b, 0.0, 0.8) {
+        fx.ring3(
+            (from.0, from.1, 20.0),
+            40.0 + 130.0 * eo(u),
+            20.0 * (1.0 - 0.7 * u),
+            PINK,
+            1.0 - u,
+        );
+    }
+    let Some(&lands) = t.sq.get(1) else { return };
+    if (0.0..SHOOTS + 0.2).contains(&b) {
+        let line: Vec<P3> = (0..=8)
+            .map(|k| flies_in(s, q, lands, b - 0.05 * f64::from(8 - k) - 0.05))
+            .collect();
+        fx.trail(&line, 46.0, LAMP, 0.7 * (1.0 - seg(b, SHOOTS, SHOOTS + 0.15)));
+    }
+    // right into it
+    let (at, age) = (s.at(lands), (b - SHOOTS) * s.beat);
+    let hit = t
+        .who
+        .first()
+        .map_or(up(at, MID), |&f| between(up(at, MID), s.mid(f), 0.5));
+    let way = t.who.first().map(|&f| angle(at, s.foot(f)));
+    fx.blow(hit, way, GOLD, 1.25, age, seed + 1);
+    fx.shock(at, 150.0, seg(age, 0.0, 0.35), GOLD);
+    fx.dust(at, 70.0, seg(b, SHOOTS, SHOOTS + 0.8), seed);
+    jackpot(fx, b, there(b, 0.0, 1.9, 0.12), Some(it.by));
+}
+
+/// Where the Bass Sax is `b` beats after they shot it from between them at `lands`.
+fn flies_in(s: &Scene, q: Sq, lands: Sq, b: f64) -> P3 {
+    let way = Throw::new(cradle(s, q), up(s.at(lands), MID), 90.0).in_view(s, MID);
+    way.at(seg(b, 0.0, SHOOTS))
+}
+
+/// The wall like the glass of a pinball machine: bulbs run round it, and `who` shines in the middle.
+fn jackpot(fx: &mut Fx, b: f64, on: f64, who: Option<usize>) {
+    if on <= 0.0 {
+        return;
+    }
+    let mut wall = fx.lamps();
+    wall.fill([84.0, 8.0, 74.0], 0.95 * on);
+    if let Some(who) = who {
+        wall.sun(on, PINK, 0.9)
+            .disc((0.0, 0.0), 0.84, LAMP, on)
+            .fighter(who, (0.0, 0.0), 0.7, on);
+    }
+    for i in 0..20u32 {
+        let x = -5.85 + 1.3 * f64::from(i / 2);
+        let y = if i % 2 == 0 { 0.8 } else { -0.8 };
+        let runs = (4.0 * b).floor() as i64 + i64::from(i / 2) + i64::from(i % 2);
+        let lit = runs.rem_euclid(3) == 0;
+        let col = if lit {
+            [255.0, 246.0, 190.0]
+        } else {
+            [196.0, 96.0, 60.0]
+        };
+        wall.disc((x, y), if lit { 0.26 } else { 0.18 }, col, on);
+    }
+}
+
+/// The way down: arrows run along it to the flippers; then up it goes, and the lamps light up under it.
+fn drains(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(t) = p.told("bat") else { return };
+    let (Some(&foe), Some(&from), Some(&at)) = (t.who.first(), t.sq.first(), t.sq.get(1)) else {
+        return;
+    };
+    let (from, to) = (s.at(from), s.at(at));
+    jackpot(fx, b, there(b, -2.9, 1.3, 0.25), None);
+    let far = dist(from, to);
+    let on = there(b, -2.5, 0.1, 0.25);
+    if on > 0.0 && far > 40.0 {
+        let way = angle(from, to);
+        let n = (far / 38.0).ceil().min(12.0) as u32;
+        for i in 0..n {
+            let u = (f64::from(i) + (2.0 * b).rem_euclid(1.0)) / f64::from(n);
+            let (tip, col) = (along(from, to, u), if i % 2 == 0 { LAMP } else { PINK });
+            let shows = on * seg(u, 0.0, 0.12) * (1.0 - seg(u, 0.9, 1.0));
+            for side in [-1.0, 1.0] {
+                let tail = polar(tip, way + dmath::PI - 0.75 * side, 34.0);
+                fx.floor().line(tail, tip, 13.0, INK, 0.5 * shows);
+                fx.light().line(tail, tip, 9.0, col, shows);
+            }
+        }
+    }
+    // smack
+    let age = b * s.beat;
+    let hit = (to.0, to.1 + 46.0, 14.0);
+    fx.blow(hit, Some(-0.5 * dmath::PI), GOLD, 1.15, age, p.sn.into());
+    fx.embers(hit, -0.5 * dmath::PI, age, 0.7, 12, 480.0, LAMP, p.sn.into());
+    let Some(&up_there) = t.sq.get(2) else { return };
+    let top = s.at(up_there);
+    if (0.0..1.0).contains(&b) {
+        // (it ends behind the ball)
+        let line: Vec<P3> = (2..=9)
+            .map(|i| s.mid_at(foe, s.t - 0.045 * f64::from(11 - i) * s.beat))
+            .collect();
+        fx.trail(&line, 50.0, PINK, 0.75 * (1.0 - seg(b, 0.8, 1.0)));
+        fx.trail(&line, 20.0, WHITE, 0.6 * (1.0 - seg(b, 0.8, 1.0)));
+    }
+    let n = (dist(to, top) / 100.0).round().max(1.0) as u32;
+    for i in 0..n {
+        let u = f64::from(i + 1) / f64::from(n);
+        let on = along(to, top, u);
+        let lit = there(b, 0.8 * u - 0.12, 0.8 * u + 0.9, 0.2);
+        if lit > 0.0 && s.geo.holds(on) {
+            let col = if i % 2 == 0 { LAMP } else { PINK };
+            fx.floor().disc(on, 33.0 * lit, INK, 0.7);
+            fx.floor().disc(on, 28.0 * lit, col, 1.0);
+            fx.light().ring(on, 40.0, 7.0, col, 0.5 * lit);
+        }
+    }
+    fx.dust(top, 60.0, seg(b, 0.8, 1.6), p.sn.into());
+    fx.shock(top, 110.0, seg((b - 0.8) * s.beat, 0.0, 0.3), GOLD);
+}
+
+/// It rolls down to them, flat it is, and up it flies. The Bass Sax plays along at its buttons.
+fn batted(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    if who == p.who {
+        let taps: f64 = [-2.0, -1.5].iter().map(|&t| hop(b, t - 0.08, t + 0.3)).sum();
+        let (calls, press) = (hop(b, -2.8, -2.35), hop(b, -0.08, 0.5));
+        return Body {
+            squash: (
+                1.0 + 0.12 * calls + 0.08 * taps + 0.16 * press,
+                1.0 - 0.18 * calls - 0.12 * taps - 0.22 * press,
+            ),
+            roll: 7.0 * (hop(b, -2.08, -1.7) - hop(b, -1.58, -1.2)),
+            ..Body::SAME
+        };
+    }
+    let Some(t) = p.told("bat").filter(|t| t.who.first() == Some(&who)) else {
+        return Body::SAME;
+    };
+    let (Some(&from), Some(&at)) = (t.sq.first(), t.sq.get(1)) else {
+        return Body::SAME;
+    };
+    let (from, to) = (s.at(from), s.at(at));
+    let far = dist(from, to);
+    let mut now = Body::SAME;
+    if b < 0.0 && far > 1.0 {
+        // (as many whole turns as it takes, so that it lies as it did)
+        let turns = (far / (dmath::TAU * MID)).round().max(1.0);
+        let side = if to.0 < from.0 { -1.0 } else { 1.0 };
+        now.roll = side * 360.0 * turns * (dist(from, s.foot(who)) / far).min(1.0);
+    }
+    let (flat, long) = (hop(b, -0.04, 0.16), hop(b, 0.1, 0.75));
+    let lands = hop(b, 0.78, 1.15);
+    now.squash = (
+        1.0 + 0.42 * flat - 0.08 * long + 0.24 * lands,
+        1.0 - 0.46 * flat + 0.1 * long - 0.28 * lands,
+    );
+    now.glow = 0.55 * flat;
+    now
+}
+
+/// The Bass Sax rolls off the stage, lies between the flippers, and is shot at an enemy, who gets it full on.
+fn shot(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    let (Some(&q), shoot) = (it.came.sq.first(), it.all("shoot").next()) else {
+        return Body::SAME;
+    };
+    if who != it.by {
+        let Some(t) = shoot.filter(|t| t.who.first() == Some(&who)) else {
+            return Body::SAME;
+        };
+        let since = b - t.b - SHOOTS;
+        let way = t.sq.get(1).map_or(0.0, |&l| angle(s.at(l), s.foot(who)));
+        let (hit, wobbles) = (hop(since, -0.02, 0.4), seg(since, 0.0, 0.9));
+        let side = dmath::cos(way).abs();
+        return Body {
+            by: (26.0 * hit * dmath::cos(way), 26.0 * hit * dmath::sin(way), 0.0),
+            squash: (
+                lerp(1.0 + 0.18 * hit, 1.0 - 0.3 * hit, side),
+                lerp(1.0 - 0.24 * hit, 1.0 + 0.14 * hit, side),
+            ),
+            roll: if since > 0.0 {
+                20.0 * wave(2.0 * wobbles) * (1.0 - wobbles)
+            } else {
+                0.0
+            },
+            ..Body::SAME
+        };
+    }
+    let Some(d) = it.all("drains").next().map(|t| t.b).filter(|&d| b >= d) else {
+        return Body::SAME;
+    };
+    let (mid, lies) = (s.mid(who), cradle(s, q));
+    let place = |at: P3| (at.0 - mid.0, at.1 - mid.1, at.2 - mid.2);
+    let Some(t) = shoot.filter(|t| b >= t.b) else {
+        // down there it goes, and it is over
+        let end = shoot.map_or(d + 0.5, |t| t.b);
+        let from = it
+            .all("drains")
+            .next()
+            .and_then(|t| t.sq.first())
+            .map_or(mid, |&f| up(s.at(f), MID));
+        let (u, bounce) = (seg(b, d, d + 0.74 * (end - d)), hop(b, d + 0.74 * (end - d), end));
+        let mut at = Throw::new(from, lies, 60.0).at(u);
+        at.1 -= 14.0 * bounce;
+        return Body {
+            by: place(at),
+            roll: 540.0 * u,
+            ring: 1.0 - seg(u, 0.0, 0.3),
+            tint: mix([1.0; 3], [0.62, 0.62, 0.7], u),
+            ..Body::SAME
+        };
+    };
+    let since = b - t.b;
+    let u = seg(since, 0.0, SHOOTS);
+    let lands = hop(since, SHOOTS - 0.02, SHOOTS + 0.45);
+    let squash = (1.0 + 0.22 * lands, 1.0 - 0.26 * lands);
+    if u >= 1.0 {
+        return Body { squash, ..Body::SAME };
+    }
+    let to = t.sq.get(1).copied().unwrap_or(q);
+    Body {
+        by: place(flies_in(s, q, to, since)),
+        ring: seg(u, 0.6, 1.0),
+        glow: 0.4 * (1.0 - u),
+        squash: (
+            1.0 + 0.3 * hop(since, -0.02, 0.14),
+            1.0 - 0.34 * hop(since, -0.02, 0.14),
+        ),
+        ..Body::SAME
+    }
 }
