@@ -3,13 +3,13 @@
 //! - Ordinary, Bell mortar (curve, area): the comic cannonball.
 //! - LV2, MARCHING ORDERS (3 shots): three shells, one a beat.
 //! - LV3, IDENTITY CRISIS (trick): copies the enemy's last special and fires it back.
-//! - LOW, NOT A TUBA (fan): a barrage of fourteen small shells over the enemy side.
+//! - LOW, NOT A TUBA (fan): a barrage over the enemy side.
 //!
-//! What is drawn, out of its comic book (amber shells, crooked stars, dots of print) and its trouble that everybody takes it
-//! for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape, and gives up; three
-//! striped bombs in shakos who march up, salute and blow up, so that only their boots stay; black glasses, a pink nose and a
-//! moustache for the time it plays the enemy; and five toy tubas with fuses, coughed up in a rage because somebody hung a
-//! label with a tuba on it.
+//! What is drawn, out of its comic book (amber shells, crooked stars, dots of print), its circus, and its trouble that
+//! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape, and
+//! gives up; three striped bombs in shakos who march up, salute and blow up, so that only their boots stay; black glasses, a
+//! pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a horn, shakes its head at,
+//! and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
 
 use super::horn::{drawing, flare, smoke};
 use bf_picture::page::strike::geom::{
@@ -17,8 +17,8 @@ use bf_picture::page::strike::geom::{
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, jagged,
-    mix, thud, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE,
+    Wants, hex, jagged, mix, thud, up,
 };
 
 /// The show.
@@ -26,7 +26,10 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(human_cannonball).hit(SHELLED),
     lv2: Act::new(marching_orders).marks(boots).hit(SHELLED),
     lv3: Act::new(identity_crisis).marks(glasses).hit(SHELLED),
-    low: Act::new(not_a_tuba).marks(burnt_tubas).hit(SHELLED),
+    low: Act::new(not_a_tuba)
+        .marks(rubber)
+        .hit(BOING)
+        .camera(Wants::Shooter((2.2, -0.4), 3.2), -4.0, -2.0),
     ..Show::STUB
 };
 
@@ -35,6 +38,12 @@ const SHELLED: Hit = Hit {
     star: 0.0,
     dust: 0.3,
     ..Hit::SOFT.in_col(GLOW)
+};
+
+/// A balloon that jumps at a ball: the jolt and a little light, no star, no dust.
+const BOING: Hit = Hit {
+    light: 0.5,
+    ..Hit::JOLT
 };
 
 /// Its brass: lit, plain, dark.
@@ -1116,70 +1125,227 @@ fn glasses(fx: &mut Fx, s: &Strike) {
     pen.stroke(&nose, 0.20, 0.46, hex(0xf4a48e), 1.0);
 }
 
-// ---- NOT A TUBA: five toy tubas with fuses
+// ---- NOT A TUBA: balloon poodles
 
-/// When the label is crossed out, when the bell gags for the first and the second time, when it all comes up: beats.
-const CROSSED: f64 = -3.0;
-const GAGS: [f64; 2] = [-2.0, -1.5];
-const COMES_UP: f64 = -1.0;
-/// When the dud gives up.
-const PFF: f64 = 3.0;
-/// How many toy tubas it coughs up, whoever is left to throw them at; and how far from the middle of the ball it is meant
-/// for one lies until its beat, in balls.
-const TOYS: usize = 5;
-const BESIDE: f64 = 2.0;
+/// Their colours: the first is meant for the ball it aims at, the last one gets away.
+const RUBBER: [Col; 5] = [
+    hex(0xff8ac4),
+    hex(0xffe45c),
+    hex(0x7fe06a),
+    hex(0xffa04c),
+    hex(0x62bcff),
+];
+/// When the long balloon is bent into a horn, when the ball shakes its head at that, when it is a poodle: beats.
+const HORN: f64 = -3.5;
+const NO: f64 = -3.1;
+const POODLE: f64 = -2.6;
+/// How long the first poodle is on its way, another that jumps at a ball, and one that is left over (the picture of the first
+/// one's leap is its own); how long it stands on its forepaws before it pops: in beats.
+const PRANCES: f64 = 2.0;
+const FOLLOWS: f64 = 1.5;
+const STRAYS: f64 = 1.0;
+const HOLDS: f64 = 0.28;
+/// How big those that jump at a ball are, the others, and the one that is left; how far their feet are below their middle, of
+/// that.
+const POOCH: f64 = 1.22;
+const SMALL: f64 = 0.95;
+const STRAY: f64 = 1.12;
+const FEET: f64 = 1.44;
 
-/// One of the toy tubas: where it comes down, the beat it goes off on and how many seconds ago that was (none for the dud),
-/// and its own seed.
-struct Toy {
-    at: P,
-    goes: Option<(f64, f64)>,
+/// How a balloon poodle holds itself: how far its fore and its hind legs are swung ahead (radians), its tail wags, how far
+/// it has sat down, has lifted a hind leg, and lets its head hang.
+#[derive(Clone, Copy, Default)]
+struct Dog {
+    fore: f64,
+    hind: f64,
+    wag: f64,
+    sits: f64,
+    leg: f64,
+    nod: f64,
+}
+
+/// One bubble of a balloon: from where to where, how thick, how far it lies in the shade.
+type Bubble = (P, P, f64, f64);
+
+/// A poodle twisted out of one long balloon, seen from the side, its head to the right, y up, round the middle of its body:
+/// pompoms on its head, its feet and its tail.
+fn bubbles(d: &Dog) -> Vec<Bubble> {
+    let swung = |p: P, a: f64, r: f64| (p.0 + r * sin(a), p.1 - r * cos(a));
+    let sits = d.sits;
+    // its rump goes down as it sits, its chest stays up
+    let rump = (-0.72, -0.62 * sits);
+    let rears = 0.62 * sits;
+    let chest = (rump.0 + 1.24 * cos(rears), rump.1 + 1.24 * sin(rears));
+    let mut all = Vec::with_capacity(20);
+    let leg = |all: &mut Vec<Bubble>, from: P, a: f64, shade: f64| {
+        let (hip, ankle, foot) = (swung(from, a, 0.42), swung(from, a, 0.98), swung(from, a, 1.27));
+        all.push((hip, swung(from, a, 0.66), 0.17, shade));
+        all.push((foot, (foot.0 + 0.10, foot.1), 0.17, shade));
+        all.push((ankle, ankle, 0.29, shade));
+    };
+    let fore = |x: f64| (chest.0 + x, chest.1 - 0.02);
+    let folds = 1.15 * sits;
+    leg(&mut all, fore(0.20), d.fore + 0.22, 0.30);
+    leg(
+        &mut all,
+        (rump.0 - 0.12, rump.1 + 0.10 * sits),
+        d.hind - 0.22 + folds,
+        0.30,
+    );
+    // the tail
+    let up_ = 0.45 - 0.45 * d.leg + d.wag;
+    let tip = (rump.0 - 0.34 - 0.62 * sin(up_), rump.1 + 0.30 + 0.62 * cos(up_));
+    all.push(((rump.0 - 0.34, rump.1 + 0.28), tip, 0.085, 0.0));
+    let puff = (tip.0 - 0.20 * sin(up_), tip.1 + 0.20 * cos(up_));
+    all.push((puff, puff, 0.30, 0.0));
+    // the body
+    all.push((rump, rump, 0.40, 0.0));
+    all.push((along(rump, chest, 0.42), along(rump, chest, 0.62), 0.25, 0.0));
+    all.push((chest, chest, 0.46, 0.0));
+    // the near legs
+    leg(&mut all, fore(0.02), d.fore, 0.0);
+    leg(&mut all, rump, lerp(d.hind + folds, -1.80, d.leg), 0.0);
+    // its neck and its head
+    let tilt = 0.5 * sits - 0.9 * d.nod;
+    let own = |x: f64, y: f64| {
+        let (c, n) = (cos(tilt), sin(tilt));
+        let sinks = 0.55 * d.nod;
+        (chest.0 + x * c - y * n, chest.1 + x * n + y * c - sinks)
+    };
+    let level = |x: f64, y: f64| {
+        let n = own(0.40, 1.02);
+        let a = -0.35 * d.nod;
+        (n.0 + x * cos(a) - y * sin(a), n.1 + x * sin(a) + y * cos(a))
+    };
+    all.push((own(0.20, 0.42), own(0.36, 0.84), 0.19, 0.0));
+    all.push((level(0.32, 0.12), level(0.86, 0.02), 0.20, 0.0));
+    all.push((level(0.08, 0.46), level(0.08, 0.46), 0.37, 0.0));
+    all.push((level(-0.24, 0.30), level(-0.46, -0.22), 0.17, 0.12));
+    all
+}
+
+/// Where its nose and its eye are.
+fn face(d: &Dog) -> (P, P) {
+    let all = bubbles(d);
+    let (p, q, ..) = all[all.len() - 3];
+    let way = angle(p, q);
+    (off(q, way, 0.27, 0.0), off(p, way, 0.02, -0.17))
+}
+
+/// The balloon poodle `d` on the page `place`, whose size is `k`, in the colour `col`.
+fn poodle(fx: &mut Fx, place: Place, k: f64, col: Col, d: &Dog) {
+    if k < 0.06 {
+        return;
+    }
+    let mut t = Tool::new(place);
+    for (p, q, r, shade) in bubbles(d) {
+        bubble(&mut t, k, p, q, r, mix(col, INK, shade));
+    }
+    let (nose, eye) = face(d);
+    t.dot(nose, 0.11 * k, INK).flat();
+    t.dot(eye, 0.075 * k, INK).flat();
+    fx.tool(t);
+}
+
+/// One bubble of a balloon on `t` from `p` to `q`: a dark edge, its colour, the lamp on its skin.
+fn bubble(t: &mut Tool, k: f64, p: P, q: P, r: f64, col: Col) {
+    let edge = mix(col, INK, 0.86);
+    let gleam = |p: P| (p.0 - 0.30 * r, p.1 + 0.42 * r);
+    if dist(p, q) < 0.02 {
+        t.dot(p, (r + 0.07) * k, edge).flat();
+        t.dot(p, r * k, col);
+        t.dot(gleam(p), 0.26 * r * k, WHITE).flat();
+    } else {
+        t.rod(p, q, (r + 0.07) * k, edge).flat();
+        t.rod(p, q, r * k, col);
+        t.rod(gleam(p), gleam(along(p, q, 0.5)), 0.22 * r * k, WHITE).flat();
+    }
+}
+
+/// The same balloon bent into a small horn, its bell up: a tube, a flare, three valves, and very proud.
+fn balloon_horn(t: &mut Tool, k: f64, col: Col) {
+    let parts: [Bubble; 7] = [
+        ((-0.66, 0.42), (-1.12, 0.80), 0.13, 0.0),
+        ((-0.62, 0.20), (-0.62, -0.62), 0.22, 0.0),
+        ((-0.34, -0.98), (0.40, -0.98), 0.24, 0.0),
+        ((-0.12, 0.30), (-0.12, 0.30), 0.13, 0.0),
+        ((-0.12, -0.04), (-0.12, -0.04), 0.13, 0.0),
+        ((-0.12, -0.38), (-0.12, -0.38), 0.13, 0.0),
+        ((0.60, -0.62), (0.60, 0.10), 0.27, 0.0),
+    ];
+    for (p, q, r, _) in parts {
+        bubble(t, k, p, q, r, col);
+    }
+    let edge = mix(col, INK, 0.86);
+    t.taper(&[(0.60, 0.42), (0.60, 1.02)], 0.33 * k, 0.62 * k, edge).flat();
+    t.taper(&[(0.60, 0.42), (0.60, 1.02)], 0.26 * k, 0.55 * k, col);
+    bubble(t, k, (0.02, 1.36), (1.18, 1.36), 0.20, col);
+}
+
+/// One of the poodles: its colour, the beat it comes down on, where the middle of its body is then, its size, the ball it
+/// jumps at, and its own seed.
+struct Pooch {
+    col: Col,
+    lands: f64,
+    mid: P,
+    k: f64,
+    on: Option<Stand>,
     seed: u64,
 }
 
-/// The five of them. Every blow of the turn has its own, which goes off with it: on the rim of its ball what strikes on the
-/// one, beside it what comes later. Those left over come down on bare paper round the first and go off between the beats,
-/// but the last one, which is a dud.
-fn toys(s: &Strike) -> Vec<Toy> {
-    let seed = |i: usize| s.seed + 10 * i as u64;
-    let mut all: Vec<Toy> = Vec::with_capacity(TOYS);
-    let mut blows: Vec<&Blow> = s.blows.iter().collect();
-    blows.sort_by_key(|b| (b.slot, b.ball));
-    for b in blows.into_iter().take(TOYS - 1) {
-        let at = if b.slot == 0 && dist(b.rim, b.at) > 0.5 {
-            b.rim
-        } else {
-            let round = (0..12).map(|j| polar(b.at, angle(b.at, s.me) + f64::from(j) * TAU / 12.0, BESIDE));
-            roomiest(s, &all, round)
-        };
-        all.push(Toy {
-            at,
-            goes: Some((0.5 * b.slot as f64, b.now)),
-            seed: seed(all.len()),
+/// Those that pop: one for every ball the turn strikes, on that ball's own beat; if there are fewer than three, the others
+/// come down on bare paper round the first, an eighth apart.
+fn pooches(s: &Strike) -> Vec<Pooch> {
+    let mut own: Vec<&Blow> = s.blows.iter().filter(|b| b.kind == HitKind::Own).collect();
+    own.sort_by_key(|b| (b.slot, b.ball));
+    let mut all: Vec<Pooch> = Vec::with_capacity(4);
+    for b in own.into_iter().take(4) {
+        let i = all.len();
+        all.push(Pooch {
+            col: RUBBER[i],
+            lands: 0.5 * b.slot as f64,
+            // (its forepaws are on the near rim, its head stays below the number)
+            mid: (b.at.0 - s.dir() * (0.90 + 1.98 * POOCH), b.at.1 - 0.12),
+            k: POOCH,
+            on: Some(Stand {
+                ball: b.ball,
+                at: b.at,
+                domed: b.shielded,
+            }),
+            seed: s.seed + 10 * i as u64,
         });
     }
-    let (meant, first) = (all.len(), all.first().map_or(s.to, |toy| toy.at));
-    for i in meant..TOYS {
-        let bare = (0..20).map(|j| polar(first, TAU * rnd(seed(i), 20 + j), lerp(3.0, 5.2, rnd(seed(i), 50 + j))));
-        let at = roomiest(s, &all, bare);
-        let beat = 0.5 + (i - meant) as f64;
-        all.push(Toy {
-            at,
-            goes: (i + 1 < TOYS).then(|| (beat, s.since(beat))),
-            seed: seed(i),
+    let first = all.first().and_then(|one| one.on).map_or(s.to, |ball| ball.at);
+    while all.len() < 3 {
+        let i = all.len();
+        // (below it: over it hang the number and the bars)
+        let round = (0..6).map(|j| polar(first, PI / 2.0 + s.dir() * (-0.45 + 0.26 * f64::from(j)), 3.9));
+        let feet = roomiest(s, &all, round);
+        all.push(Pooch {
+            col: RUBBER[i],
+            lands: all.last().map_or(0.0, |one| one.lands + 0.5),
+            mid: (feet.0, feet.1 - FEET * SMALL),
+            k: SMALL,
+            on: None,
+            seed: s.seed + 10 * i as u64,
         });
     }
     all
 }
 
-/// The one of `places` with the most room round it: on the page, away from every ball and from the toys in `all`.
-fn roomiest(s: &Strike, all: &[Toy], places: impl Iterator<Item = P>) -> P {
+/// The one of `places` with the most room round it: on the page, away from every ball and from the poodles in `all`.
+fn roomiest(s: &Strike, all: &[Pooch], places: impl Iterator<Item = P>) -> P {
     let space = |p: P| {
         let edge = p.0.min(s.page.0 - p.0).min(p.1).min(s.page.1 - p.1);
         let balls = s.foes.iter().chain(&s.mates).map(|b| dist(b.at, p));
         balls
-            .chain(all.iter().map(|toy| dist(toy.at, p)))
+            .chain(
+                all.iter()
+                    .filter(|one| one.on.is_none())
+                    .map(|one| dist((one.mid.0, one.mid.1 + FEET * one.k), p)),
+            )
             .fold(1.5 * edge, f64::min)
+            .min(3.4)
     };
     places
         .map(|p| (space(p), p))
@@ -1187,321 +1353,469 @@ fn roomiest(s: &Strike, all: &[Toy], places: impl Iterator<Item = P>) -> P {
         .map_or(s.to, |(_, p)| p)
 }
 
-/// The turn: a label with a tuba on it is hung on the ball; it crosses that out, blows up its bell in a rage, gags twice and
-/// coughs up five toy tubas, which tumble over the page, lie there with their fuses burning and go off one after the other
-/// as comic stars; whom they hit wears one for a hat; the last was a dud, and says so late.
+/// Where the balloon is twisted: beside the ball, before it.
+fn bench(s: &Strike) -> P {
+    (s.me.0 + 3.35 * s.dir(), s.me.1 - 0.30)
+}
+
+/// The turn: it blows up a long pink balloon and bends it into a horn; no; twists it again, and it is a poodle. That and its
+/// friends prance over the page and come down on the enemies, each on its beat: boing, and pop. One is left.
 fn not_a_tuba(fx: &mut Fx, s: &Strike) {
-    fx.dim(0.35 * seg(s.b, -4.0, -3.0) * (1.0 - s.on(3.0, 4.0)));
-    label(fx, s);
-    retches(fx, s);
-    let all = toys(s);
-    for (i, toy) in all.iter().enumerate() {
-        if s.b < 0.0 {
-            comes_up(fx, s, toy, if i.is_multiple_of(2) { 1.0 } else { -1.0 });
-        } else {
-            match toy.goes {
-                Some((_, ago)) if ago >= 0.0 => {
-                    kaboom(fx, toy.at, 2.35, ago, toy.seed + 3);
-                    fx.scorch(toy.at, 1.5, 0.45, toy.seed);
-                }
-                _ => lies_there(fx, s, toy),
-            }
-        }
+    let all = pooches(s);
+    twists(fx, s);
+    for one in &all {
+        prances(fx, s, one);
     }
-    // what is left of the fourteen crackles in the gaps
-    if s.b >= 0.0 {
-        for i in 0..9u64 {
-            // (between the big ones)
-            let at = 0.625 + 0.25 * i as f64;
-            let near = &all[(3 * i as usize + 1) % all.len()];
-            let p = polar(near.at, TAU * rnd(s.seed, 200 + i), 2.2 + 1.1 * rnd(s.seed, 220 + i));
-            let age = s.since(at);
-            fx.star(up(p, LOW), 1.0, AMBER, age, s.seed + 240 + i);
-            fx.puff(up(p, LOW + 0.1), 0.4, REEK, seg(age, 0.08, 0.7), s.seed + 260 + i);
-        }
-    }
-    let mut hats: Vec<usize> = Vec::new();
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
-        if !hats.contains(&b.ball) {
-            hats.push(b.ball);
-            hat(fx, s, b);
-        }
-    }
+    gets_away(fx, s, &all);
 }
 
-/// A toy tuba on its way: out of the bell, up in an arc, tumbling, `spin` which way round. All of them part at once and hang
-/// over their places before they come down.
-fn comes_up(fx: &mut Fx, s: &Strike, toy: &Toy, spin: f64) {
-    if s.b < COMES_UP {
-        return;
+/// How the ball blows and twists, up to where the pink poodle is ready.
+fn twists(fx: &mut Fx, s: &Strike) {
+    let d = s.dir();
+    let c = bench(s);
+    let col = RUBBER[0];
+    let h = MID + 0.6;
+    if s.b < HORN {
+        // fffff: out it comes, long and thin
+        let u = eo(seg(s.b, -4.0, HORN - 0.08));
+        let long = 5.0 * u;
+        let from = (s.me.0 + 0.95 * d, s.me.1 - 0.15);
+        let line: Vec<P> = (0..=10)
+            .map(|i| f64::from(i) / 10.0)
+            .map(|v| {
+                (
+                    from.0 + d * long * v,
+                    from.1 - 0.9 * v * u + 0.14 * sin(9.0 * v - 26.0 * s.t) * v,
+                )
+            })
+            .collect();
+        let fat = 0.24 + 0.18 * u;
+        let mut t = Tool::new(Place::page(h));
+        t.taper(&line, fat + 0.08, fat + 0.06, mix(col, INK, 0.86)).flat();
+        t.taper(&line, fat, 0.92 * fat, col);
+        let gleam: Vec<P> = line[2..9].iter().map(|p| (p.0, p.1 - 0.42 * fat)).collect();
+        t.taper(&gleam, 0.07, 0.05, WHITE).flat();
+        let end = line[line.len() - 1];
+        t.dot((end.0 + 0.98 * fat * d, end.1), 0.13, col);
+        fx.tool(t);
+    } else if s.b < POODLE {
+        // squeak, squeak: a horn; it hangs its bell as the ball shakes its head
+        let up_ = 1.25 * pop(seg(s.b, HORN, HORN + 0.22));
+        let hangs = 0.55 * eio(seg(s.b, NO + 0.1, POODLE - 0.05));
+        let wring = squeezed(seg(s.b, POODLE - 0.16, POODLE));
+        let mut t = Tool::new(Place::facing(up(c, h), d * (0.10 + hangs)).scaled(d * up_ * wring.0, up_ * wring.1));
+        balloon_horn(&mut t, up_, col);
+        fx.tool(t);
     }
-    let u = seg(s.b, COMES_UP, 0.0);
-    let p = along(off(s.me, s.way, 3.0, 0.0), toy.at, eo(u));
-    let turned = angle(s.me, toy.at) + (5.0 + 3.0 * rnd(toy.seed, 1)) * u * spin;
-    let k = 0.85 * (0.5 + 0.5 * pop(seg(u, 0.0, 0.2)));
-    let h = lerp(MID + 0.6, 5.0, sin(PI * u).max(0.0));
-    let mut o = Tool::new(Place::facing(up(p, h), turned).scaled(k, k));
-    toy_tuba(&mut o, k, Some(1.0 - 0.5 * u), s.t, toy.seed);
-    fx.tool(o);
-}
-
-/// A toy tuba lying along the page of `o`, its bell ahead: a fat flared bell, one fat coil, three valves, its mouthpiece; a
-/// fuse in it with `fuse` of it left, burning.
-fn toy_tuba(o: &mut Tool, k: f64, fuse: Option<f64>, t: f64, seed: u64) {
-    if let Some(left) = fuse {
-        let end = (-0.30 - 0.5 * left, 1.02 + 0.45 * left);
-        o.taper(
-            &smooth(&[(0.06, 0.86), (-0.12, 1.10), end], 4),
-            0.07 * k,
-            0.06 * k,
-            CREAM,
-        );
-        sparkle(o, end, 0.46, t, seed);
+    for on in [HORN, POODLE] {
+        squeak(fx, up(c, h + 0.4), s.since(on), if on == HORN { 2.2 } else { 3.0 });
     }
-    let coil: Vec<P> = (0..=22)
-        .map(|i| f64::from(i) * TAU / 22.0 + 0.5)
-        .map(|a| (-0.38 + 0.68 * cos(a), 0.10 + 0.56 * sin(a)))
-        .collect();
-    o.taper(&coil, 0.22 * k, 0.22 * k, AMBER).metal();
-    for i in 0..3 {
-        let x = -0.62 + 0.24 * f64::from(i);
-        o.rod((x, -0.12), (x, 0.36), 0.085 * k, AMBER_HI).metal();
-        o.dot((x, 0.40), 0.11 * k, CREAM);
-    }
-    o.taper(&[(-0.05, 0.62), (0.10, 0.82)], 0.09 * k, 0.09 * k, AMBER_LO);
-    o.oval((0.12, 0.86), 0.17, 0.10, CREAM);
-    o.bell(-0.34, 0.95, 0.24, 0.86, 0.34, AMBER);
-}
-
-/// The outline of a tuba lying along the angle `turned` on the page round `at`, `k` of its size, painted in `col`: what it
-/// burns into the paper, and what is on the label.
-fn tuba_shape(pen: &mut Pen, at: P, turned: f64, k: f64, col: Col, a: f64) {
-    let own = |p: P| off(at, turned, k * p.0, -k * p.1);
-    let coil: Vec<P> = (0..=22)
-        .map(|i| f64::from(i) * TAU / 22.0 + 0.5)
-        .map(|a| own((-0.38 + 0.68 * cos(a), 0.10 + 0.56 * sin(a))))
-        .collect();
-    pen.stroke(&coil, 0.20 * k, 0.20 * k, col, a);
-    let bell = [
-        (-0.36, -0.22),
-        (0.20, -0.28),
-        (0.62, -0.46),
-        (0.90, -0.88),
-        (1.06, -0.88),
-        (1.06, 0.88),
-        (0.90, 0.88),
-        (0.62, 0.46),
-        (0.20, 0.28),
-        (-0.36, 0.22),
-    ];
-    pen.poly(&bell.map(own), col, a);
-    for i in 0..3 {
-        let x = -0.62 + 0.24 * f64::from(i);
-        pen.line(own((x, -0.1)), own((x, 0.42)), 0.09 * k, col, a);
-    }
-    pen.line(own((-0.05, 0.62)), own((0.14, 0.88)), 0.10 * k, col, a);
-}
-
-/// Two strokes of a brush across `at`, `r` long each way, `u` of them done.
-fn crossed(pen: &mut Pen, at: P, r: f64, u: f64, col: Col) {
-    for (i, a) in [0.7, PI - 0.75].into_iter().enumerate() {
-        let u = seg(u, 0.5 * i as f64, 0.5 * i as f64 + 0.4);
-        if u > 0.0 {
-            let (p, q) = (polar(at, a + PI, r), polar(at, a + PI, r - 2.0 * r * u));
-            pen.stroke(&[p, along(p, q, 0.5), q], 0.30, 0.21, INK, 0.9);
-            pen.stroke(&[p, along(p, q, 0.5), q], 0.21, 0.13, col, 1.0);
-        }
-    }
-}
-
-/// The label on its string: a tuba. It is crossed out, stroke by stroke, and bursts.
-fn label(fx: &mut Fx, s: &Strike) {
-    const BURSTS: f64 = -2.35;
-    let above = if s.me.1 > 3.4 { -1.0 } else { 1.0 };
-    let c = (s.me.0, s.me.1 + 2.15 * above);
-    let torn = s.since(BURSTS);
-    if torn >= 0.0 {
-        fx.scraps(up(c, MID + 0.5), torn, 0.9, 9, 5.5, CREAM, s.seed + 11);
-        return;
-    }
-    let on = pop(seg(s.b, -4.0, -3.75));
-    let sway = 0.16 * ring(s.since(-3.75), 4.0, 0.9) + 0.05 * sin(s.t * 60.0) * seg(s.b, -2.75, BURSTS);
-    let place = |h: f64, turned: f64, k: f64| Place::facing(up(c, h), sway + turned).scaled(k * on, k * on);
-    let mut card = Tool::new(place(MID + 0.5, 0.0, 1.0));
-    card.taper(&[(0.0, 0.7 * -above), (0.0, 1.3 * -above)], 0.05, 0.05, AMBER_LO);
-    card.slab(&[(-1.15, -1.05), (-1.15, 1.05), (1.15, 1.05), (1.15, -1.05)], AMBER_LO)
-        .flat();
-    card.slab(&[(-1.03, -0.93), (-1.03, 0.93), (1.03, 0.93), (1.03, -0.93)], CREAM)
-        .flat();
-    fx.tool(card);
-    // the tuba on it, its bell up
-    let mut tuba = Tool::new(place(MID + 0.52, -PI / 2.0, 0.78));
-    toy_tuba(&mut tuba, 0.78 * on, None, s.t, s.seed);
-    fx.tool(tuba);
-    let mut brush = Tool::new(place(MID + 0.54, 0.0, 1.0));
-    for (i, up_) in [1.0, -1.0].into_iter().enumerate() {
-        let u = seg(s.b, CROSSED + 0.25 * i as f64, CROSSED + 0.12 + 0.25 * i as f64);
-        if u > 0.0 {
-            let q = (lerp(-0.98, 0.98, u), lerp(0.88, -0.88, u) * up_);
-            brush.taper(&[(-0.98, 0.88 * up_), q], 0.17, 0.11, MOLTEN).flat();
-        }
-    }
-    fx.tool(brush);
-}
-
-/// The ball and its bell: the bell grows out of it, gags twice with the ball blown up behind it, and lets go; then it hangs
-/// there, limp, and is pulled in.
-fn retches(fx: &mut Fx, s: &Strike) {
-    let grown = pop(seg(s.b, -2.6, -2.25)) * (1.0 - ei(seg(s.b, 1.0, 1.4)));
-    let gag: f64 = GAGS
-        .iter()
-        .map(|&at| bump(seg(s.b, at - 0.18, at + 0.12)) - 0.8 * bump(seg(s.b, at + 0.02, at + 0.30)))
-        .sum();
-    let holds = eio(seg(s.b, GAGS[1] + 0.25, COMES_UP - 0.05)) * (1.0 - seg(s.b, COMES_UP, COMES_UP + 0.05));
-    let lets = s.since(COMES_UP);
-    let blown = fade(lets, 0.5);
-    let limp = seg(s.b, -0.4, 0.2);
-    if grown > 0.05 {
-        let long = grown * (1.9 - 0.45 * gag + 0.5 * blown - 0.35 * holds - 0.5 * limp);
-        let wide =
-            grown * (1.75 - 0.5 * gag.max(0.0) + 0.35 * (-gag).max(0.0) + 0.55 * blown - 0.75 * holds - 0.35 * limp);
-        let mut o = Tool::new(Place::along(up(off(s.me, s.way, 0.7, 0.0), MID + 0.1), s.way));
-        o.bell(0.0, long, 0.42, wide.max(0.5), 0.55 - 0.4 * holds, AMBER);
-        o.tint(MOLTEN, (0.25 * seg(s.b, -2.4, COMES_UP) + 0.35 * holds) * (1.0 - limp));
-        fx.tool(o);
-    }
-    if lets >= 0.0 {
-        let m = off(s.me, s.way, 2.6, 0.0);
-        fx.blast(up(m, MID + 0.5), s.way, 4.2, 0.9, AMBER, seg(lets, 0.0, 0.5), 7);
-        fx.flash(up(m, MID), GLOW, 0.9, 5.0, lets);
-        fx.ripple(m, 9.0 * lets, 1.0, 2.0, 0.10 * fade(lets, 0.7));
-        for i in 0..5u64 {
-            let p = polar(
-                m,
-                s.way + 1.0 * rnd2(s.seed, 30 + i),
-                0.5 + 1.8 * eo(seg(lets, 0.0, 0.8)),
-            );
-            smoke(
-                fx,
-                up(p, MID + 0.6),
-                0.55,
-                REEK,
-                seg(lets, 0.03 * i as f64, 0.9),
-                s.seed + 40 + i,
-            );
-        }
-    }
-    let rage = seg(s.b, -3.0, -2.4) * (1.0 - seg(s.b, COMES_UP, COMES_UP + 0.1));
+    // the ball: it blows, shakes its head, nods
+    let blows = bump(seg(s.b, -4.0, HORN));
+    let no = seg(s.b, NO, NO + 0.1) * (1.0 - seg(s.b, POODLE - 0.12, POODLE));
+    let nods = bump(seg(s.b, POODLE + 0.05, POODLE + 0.4));
     fx.pose(
         s.who,
         Pose {
-            off: polar(
-                (0.05 * rage * sin(s.t * 61.0), 0.0),
-                s.way + PI,
-                0.25 * gag + 0.6 * blown,
-            ),
-            size: 1.0 + 0.10 * gag + 0.34 * holds - 0.12 * blown,
-            squash: 0.10 * gag,
+            off: (0.16 * no * sin(TAU * 2.6 * (s.b - NO)), 0.14 * nods),
+            size: 1.0 - 0.10 * blows + 0.12 * fade(s.since(-4.0), 0.12),
+            squash: -0.10 * blows,
             way: s.way,
-            glow: 0.7 * rage,
+            roll: 24.0 * no * sin(TAU * 2.6 * (s.b - NO)),
             ..Pose::REST
         },
     );
 }
 
-/// A toy tuba that has come down and not gone off: it hops to rest, its fuse burns down, and the nearer its beat the more it
-/// shakes and swells. The dud's burns down too; nothing; then *pff*, and it falls over.
-fn lies_there(fx: &mut Fx, s: &Strike, toy: &Toy) {
-    let (end, seed) = (toy.at, toy.seed);
-    let burnt = toy.goes.map_or(2.3, |(beat, _)| beat);
-    let bursts = toy.goes.map_or(0.0, |(beat, _)| seg(s.b, beat - 0.45, beat));
-    let gone = if toy.goes.is_none() { s.since(PFF) } else { -1.0 };
-    let gives_up = if toy.goes.is_none() { s.b - PFF } else { -1.0 };
-    let hop = 0.9 * bump(s.on(0.0, 0.4)) + 0.3 * bump(s.on(0.4, 0.65)) + 0.5 * bump(seg(gives_up, 0.0, 0.35));
-    let rocks = 0.35 * ring(s.age, 3.0, 0.9) + 0.10 * bursts * sin(s.t * 67.0);
-    let falls = 1.35 * eio(seg(gives_up, 0.05, 0.4));
-    let k = 0.95 * (1.0 + 0.22 * ei(bursts));
-    let mut o =
-        Tool::new(Place::facing(up((end.0, end.1 - hop), MID + hop), stands(seed) + rocks + falls).scaled(k, k));
-    toy_tuba(
-        &mut o,
-        k,
-        (s.b < burnt).then(|| 0.5 * (1.0 - seg(s.b, 0.0, burnt))),
-        s.t,
-        seed,
-    );
-    o.tint(MOLTEN, 0.45 * bursts);
-    fx.tool(o);
-    thud(fx, end, 1.1, s.age, seed);
-    if gone >= 0.0 {
-        for i in 0..3u64 {
-            let p = (end.0 + 0.2 + 0.25 * i as f64, end.1 - 0.9 - 1.1 * seg(gone, 0.0, 1.0));
-            smoke(
+/// How a balloon that is wrung at `u` of its twist looks: thin and tall, then fat.
+fn squeezed(u: f64) -> (f64, f64) {
+    let k = ei(u);
+    (1.0 - 0.75 * k, 1.0 + 0.10 * k)
+}
+
+/// The squeak of rubber on rubber at `at`, `age` seconds after the twist: three short strokes each side.
+fn squeak(fx: &mut Fx, at: P3, age: f64, r: f64) {
+    let u = seg(age, 0.0, 0.26);
+    if age < 0.0 || u >= 1.0 {
+        return;
+    }
+    for a in [-0.45, 0.0, 0.45, PI - 0.45, PI, PI + 0.45] {
+        let far = r + 0.7 * eo(u);
+        let (p, q) = (
+            polar((at.0, at.1), a, far),
+            polar((at.0, at.1), a, far + 0.75 * (1.0 - u)),
+        );
+        fx.band(at.2, vec![(p, 0.05), (q, 0.10)], WHITE, 0.6, true, 1.0);
+    }
+}
+
+/// A prancing poodle: where the middle of its body is after `x` of its way from `from` to `to`, in `n` hops, how far it is
+/// tilted, and how it holds itself. The last hop is a leap `at_you`, its forepaws ahead.
+fn hops(from: P, to: P, x: f64, n: f64, at_you: bool) -> (P, f64, Dog) {
+    let u = (x * n).fract();
+    let last = x * n >= n - 1.0;
+    let high = if last { 1.9 } else { 1.15 };
+    let p = along(from, to, x);
+    // it takes off with its legs thrown out and gathers them for the landing
+    let leap = sin(PI * u);
+    let stays = if last && at_you { seg(u, 0.35, 0.7) } else { 0.0 };
+    let dog = Dog {
+        fore: lerp(1.05 * leap - 0.15, 1.22, stays),
+        hind: lerp(0.12 - 1.05 * leap, -1.02, stays),
+        wag: 0.35 * sin(TAU * 2.0 * u),
+        ..Dog::default()
+    };
+    (
+        (p.0, p.1 - high * 4.0 * u * (1.0 - u)),
+        lerp(-0.32 * cos(PI * u), 0.10, stays),
+        dog,
+    )
+}
+
+/// One poodle from the ball to where it pops, and its pop.
+fn prances(fx: &mut Fx, s: &Strike, one: &Pooch) {
+    let d = s.dir();
+    let first = one.lands == 0.0;
+    let sets_off = one.lands
+        - match one.on {
+            _ if first => PRANCES,
+            Some(_) => FOLLOWS,
+            None => STRAYS,
+        };
+    let pops = one.lands + HOLDS;
+    let h = MID + 0.7;
+    if s.b < sets_off {
+        // the first one stands there, wags, and looks proud
+        if first && s.b >= POODLE {
+            let k = one.k * pop(seg(s.b, POODLE, POODLE + 0.25));
+            let dog = Dog {
+                wag: 0.5 * sin(TAU * 3.0 * s.b),
+                ..Dog::default()
+            };
+            poodle(
                 fx,
-                up(p, MID + 0.7),
-                0.34 + 0.08 * i as f64,
-                REEK,
-                seg(gone, 0.05 * i as f64, 0.9),
-                seed + 5 + i,
+                Place::facing(up(bench(s), h), 0.0).scaled(d * k, k),
+                k,
+                one.col,
+                &dog,
+            );
+        }
+        return;
+    }
+    if s.b < one.lands {
+        let x = seg(s.b, sets_off, one.lands);
+        let from = if first {
+            bench(s)
+        } else {
+            (s.me.0 + 0.8 * d, s.me.1 - 0.6)
+        };
+        let n = if one.on.is_some() { 4.0 } else { 2.0 };
+        let (p, roll, dog) = hops(from, one.mid, x, n, one.on.is_some());
+        let k = one.k
+            * if first {
+                1.0
+            } else {
+                0.35 + 0.65 * pop(seg(x, 0.0, 0.16))
+            };
+        poodle(fx, Place::facing(up(p, h), d * roll).scaled(d * k, k), k, one.col, &dog);
+        return;
+    }
+    let now = if first { s.now } else { s.since(one.lands) };
+    if s.b < pops {
+        // boing: with all its length against the ball, or down on its feet
+        let press = eo(seg(now, 0.0, 0.10));
+        let k = one.k;
+        let (sx, sy, mid, dog) = if one.on.is_some() {
+            let (sx, sy) = (1.0 - 0.30 * press, 1.0 + 0.16 * press);
+            let dog = Dog {
+                fore: 1.22,
+                hind: -1.02 - 0.5 * press,
+                wag: -0.9 * press,
+                ..Dog::default()
+            };
+            (sx, sy, (one.mid.0 + d * 2.0 * k * (1.0 - sx), one.mid.1), dog)
+        } else {
+            let (sx, sy) = (1.0 + 0.20 * press, 1.0 - 0.26 * press);
+            let dog = Dog {
+                fore: 0.35 * press,
+                hind: -0.35 * press,
+                wag: 0.8 * press,
+                ..Dog::default()
+            };
+            (sx, sy, (one.mid.0, one.mid.1 + FEET * k * (1.0 - sy)), dog)
+        };
+        let roll = if one.on.is_some() { 0.10 * d } else { 0.0 };
+        poodle(
+            fx,
+            Place::facing(up(mid, h), roll).scaled(d * k * sx, k * sy),
+            k,
+            one.col,
+            &dog,
+        );
+        if let Some(ball) = one.on {
+            fx.pose(
+                ball.ball,
+                Pose {
+                    squash: -0.24 * press,
+                    way: 0.0,
+                    off: (0.20 * d * press, 0.0),
+                    ..Pose::REST
+                },
+            );
+        }
+        return;
+    }
+    let age = s.since(pops);
+    let c = one.on.map_or(one.mid, |ball| (ball.at.0 - 2.1 * d, one.mid.1));
+    burst(fx, c, age, one.col, one.seed);
+    if let Some(ball) = one.on {
+        // it leaps back into its shape
+        fx.pose(
+            ball.ball,
+            Pose {
+                squash: 0.22 * ring(age, 3.0, 0.5),
+                way: 0.0,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// How many scraps of rubber a poodle leaves, and how long they are in the air.
+const SCRAPS_: u64 = 8;
+const FLUTTERS: f64 = 0.55;
+
+/// Scrap `j` of the poodle that popped at `c`, `u` of its way through the air: its bent line, and how thick it is.
+fn scrap(c: P, j: u64, u: f64, seed: u64) -> (Vec<P>, f64) {
+    let a = (j as f64 + 0.6 * rnd(seed, j)) * TAU / SCRAPS_ as f64;
+    let far = 1.1 + (1.0 + 1.5 * rnd(seed, 20 + j)) * eo(u);
+    let p = polar(c, a, far);
+    let p = (p.0, p.1 + 0.9 * ei(u) - 0.8 * bump(u));
+    let turned = a + (3.0 + 5.0 * rnd(seed, 40 + j)) * eo(u);
+    let long = 0.34 + 0.30 * rnd(seed, 60 + j);
+    let bend = 0.30 * rnd2(seed, 80 + j);
+    let line = [
+        off(p, turned, -long, bend),
+        off(p, turned, 0.0, -bend),
+        off(p, turned, long, bend),
+    ];
+    (smooth(&line, 3), 0.15 + 0.08 * rnd(seed, 100 + j))
+}
+
+/// Pop: a white star for a moment, and its rubber flies in scraps.
+fn burst(fx: &mut Fx, c: P, age: f64, col: Col, seed: u64) {
+    if age < 0.0 {
+        return;
+    }
+    if age < 0.12 {
+        let k = eo(seg(age, -0.02, 0.05));
+        let mut t = Tool::new(Place::facing(up(c, MID + 0.5), 0.0));
+        t.slab(&jagged((0.0, 0.0), 2.35 * k, 12, 0.50, 0.30, 0.1, seed), col)
+            .flat();
+        t.slab(&jagged((0.0, 0.0), 1.75 * k, 12, 0.50, 0.30, 0.2, seed), WHITE)
+            .flat();
+        fx.tool(t);
+    }
+    let u = seg(age, 0.0, FLUTTERS);
+    let mut t = Tool::new(Place::page(if u < 1.0 { MID + 0.5 + 0.8 * bump(u) } else { LOW - 0.4 }));
+    for j in 0..SCRAPS_ {
+        // (every other one stays where it falls)
+        let left = if j % 2 == 0 { 1.0 } else { 1.0 - seg(u, 0.6, 1.0) };
+        if left > 0.05 {
+            let (line, r) = scrap(c, j, u, seed);
+            t.taper(&line, 1.25 * r * left, 0.7 * r * left, col);
+        }
+    }
+    fx.tool(t);
+}
+
+/// The last one: yellow, and it does not pop. It trots up to the ball, sniffs at it, turns round and lifts its leg; but there
+/// is only air in it, and off it goes with it. If the ball is gone it sits down on the empty mat.
+fn gets_away(fx: &mut Fx, s: &Strike, all: &[Pooch]) {
+    let d = s.dir();
+    let col = RUBBER[4];
+    let k = STRAY;
+    let Some(home) = Home::new(s, all) else { return };
+    let sets_off = home.arrives - 1.25;
+    if s.b < sets_off {
+        return;
+    }
+    let h = MID + 0.65;
+    if s.b < home.arrives {
+        let x = seg(s.b, sets_off, home.arrives);
+        let from = (s.me.0 + 0.8 * d, s.me.1 - 0.6);
+        let (p, roll, dog) = hops(from, (home.feet.0, home.feet.1 - FEET * k), x, 3.0, false);
+        let k = k * (0.35 + 0.65 * pop(seg(x, 0.0, 0.16)));
+        poodle(fx, Place::facing(up(p, h), d * roll).scaled(d * k, k), k, col, &dog);
+        return;
+    }
+    let t = s.b - home.arrives;
+    if home.gone {
+        let (place, dog) = lives_here(s, &home, t);
+        poodle(fx, place, k, col, &dog);
+        return;
+    }
+    // sniffs, turns round, up goes the leg
+    let sniffs = bump(seg(t, 0.0, 0.5));
+    let turned = seg(t, 0.5, 0.68);
+    let leg = pop(seg(t, 0.72, 0.92));
+    let lets = seg(t, LETS_GO, FLIES_OFF);
+    let faces_ = d * cos(PI * eio(turned));
+    let k = k * (1.0 - 0.34 * lets);
+    let mid = (home.feet.0 + 0.5 * d * lets, home.feet.1 - FEET * k);
+    if t < FLIES_OFF {
+        let dog = Dog {
+            wag: 0.30 * sin(TAU * 4.0 * t) * (1.0 - leg),
+            nod: 0.75 * sniffs,
+            leg,
+            ..Dog::default()
+        };
+        let shake = 0.05 * lets * sin(s.t * 70.0);
+        poodle(
+            fx,
+            Place::facing(up((mid.0 + shake, mid.1), h), 0.0).scaled(faces_ * k, k),
+            k,
+            col,
+            &dog,
+        );
+        // air, nothing but air
+        if t > LETS_GO {
+            let from = (mid.0 + 1.35 * d * k, mid.1 - 0.05);
+            fx.streaks(
+                up((from.0 + 1.4 * d, from.1), h),
+                PI * f64::from(u8::from(d > 0.0)),
+                1.5,
+                0.5,
+                WHITE,
+                0.9,
+            );
+            for i in 0..5u64 {
+                let u = ((t - LETS_GO) * 3.4 + i as f64 / 5.0).fract();
+                let p = (from.0 + 1.9 * d * u, from.1 + 0.55 * rnd2(s.seed, 300 + i) * u);
+                fx.puff(up(p, h), 0.20 + 0.42 * u, WHITE, 0.15 + 0.8 * u, s.seed + 310 + i);
+            }
+            if let Some(ball) = home.ball {
+                let sways = seg(t, LETS_GO, LETS_GO + 0.15) * (1.0 - seg(t, FLIES_OFF, FLIES_OFF + 0.3));
+                fx.pose(
+                    ball,
+                    Pose {
+                        off: (d * sways * (0.16 + 0.05 * sin(s.t * 60.0)), 0.0),
+                        squash: -0.09 * sways,
+                        ..Pose::REST
+                    },
+                );
+            }
+        }
+        return;
+    }
+    // and away it whistles, round and round, smaller and smaller
+    let u = seg(t, FLIES_OFF, FLIES_OFF + 0.95);
+    if u >= 1.0 {
+        return;
+    }
+    let path = |u: f64| -> P {
+        let run = 9.5 * u * (0.35 + 0.65 * u);
+        let a = -0.25 + TAU * 1.6 * u;
+        (
+            mid.0 - d * (run + 1.3 * sin(a) + 0.32),
+            mid.1 - 1.5 * (1.0 - cos(a)) - 1.2 * u,
+        )
+    };
+    let (p, q) = (path(u), path((u + 0.02).min(1.0)));
+    let k = k * (1.0 - 0.62 * u);
+    let way = angle(p, q);
+    let place = Place::along(up(p, h + 1.6 * u), way).scaled(k, k);
+    let dog = Dog {
+        fore: 0.9,
+        hind: -0.9,
+        wag: 0.7 * sin(s.t * 50.0),
+        ..Dog::default()
+    };
+    poodle(fx, place, k, col, &dog);
+    for i in 0..6u64 {
+        let v = u - 0.035 * (i as f64 + 1.0);
+        if v > 0.0 {
+            fx.puff(
+                up(path(v), h),
+                0.34 - 0.03 * i as f64,
+                WHITE,
+                0.25 + 0.12 * i as f64,
+                s.seed + 330 + i,
             );
         }
     }
 }
 
-/// How a toy tuba stands where it came down: its bell nearly up.
-fn stands(seed: u64) -> f64 {
-    -PI / 2.0 + 0.35 * rnd2(seed, 9)
+/// When it lets the air out and when it takes off, beats after it has come.
+const LETS_GO: f64 = 1.0;
+const FLIES_OFF: f64 = 1.7;
+
+/// Where the last poodle goes: when it is there, where its feet are, the ball it goes to and whether that is gone.
+struct Home {
+    arrives: f64,
+    feet: P,
+    ball: Option<usize>,
+    gone: bool,
 }
 
-/// A toy tuba on a struck ball's head, bell down like a hat: it comes down over it, sits askew, and slides off before the turn
-/// is over. If the ball is popped under it, it hangs there for a moment, drops on the empty mat, and is what is left.
-fn hat(fx: &mut Fx, s: &Strike, b: &Blow) {
-    /// How long the hat hangs over nobody, beats, and how far it drops then.
-    const HANGS: f64 = 0.45;
-    const DROP: f64 = 1.05;
-    let on = b.age / s.beat;
-    let sits = seg(on, 0.0, 0.14);
-    let popped = (s.blows.iter().filter(|o| o.popped && o.ball == b.ball)).map(|o| 0.5 * o.slot as f64);
-    let alone = s.b - popped.fold(f64::MAX, f64::min) - HANGS;
-    let drops = seg(alone, 0.0, 0.3);
-    let falls = if alone > -HANGS { 0.0 } else { ei(seg(on, 2.7, 3.2)) };
-    let stays = 1.0 - ei(seg(on, 3.5, 3.9));
-    if falls >= 1.0 || stays <= 0.05 {
-        return;
+impl Home {
+    fn new(s: &Strike, all: &[Pooch]) -> Option<Home> {
+        let first = all.first()?;
+        let last = all.iter().map(|one| one.lands).fold(0.0, f64::max);
+        let c = first.on.map_or(first.mid, |ball| ball.at);
+        let ball = first.on.map(|ball| ball.ball);
+        let gone = (s.blows.iter())
+            .filter(|b| b.popped && Some(b.ball) == ball)
+            .map(|b| 0.5 * b.slot as f64)
+            .reduce(f64::min);
+        Some(match gone {
+            Some(beat) => Home {
+                arrives: (beat + 1.0).max(1.25),
+                feet: (c.0, c.1 + 1.0),
+                ball,
+                gone: true,
+            },
+            None => Home {
+                arrives: last.max(1.0) + 0.5,
+                feet: (c.0 - 3.45 * s.dir(), c.1 + 1.25),
+                ball,
+                gone: false,
+            },
+        })
     }
-    let side = if rnd(s.seed, b.ball as u64) < 0.5 { 1.0 } else { -1.0 };
-    let wob = 0.22 * ring(b.age - 0.14 * s.beat, 3.0, 0.8) + 0.3 * ring((alone - 0.3) * s.beat, 4.0, 0.5);
-    let askew = side * (0.24 + wob + 1.5 * falls);
-    let head = (
-        b.at.0 + side * 1.6 * falls,
-        b.at.1 - 0.42 + 1.2 * falls + DROP * drops * drops,
-    );
-    let k = 0.86 * stays;
-    let c = polar(head, -PI / 2.0 + askew, 0.95 * k + 1.5 * (1.0 - sits));
-    let mut o = Tool::new(Place::facing(up(c, MID + 0.5), PI / 2.0 + askew).scaled(k, k * side));
-    toy_tuba(&mut o, k, None, s.t, s.seed);
-    fx.tool(o);
 }
 
-/// The mark: a burn in the shape of a tuba wherever one went off, each of them crossed out; the dud lies where it fell.
-fn burnt_tubas(fx: &mut Fx, s: &Strike) {
-    for toy in toys(s) {
-        let Some((beat, ago)) = toy.goes else {
-            if s.b > PFF + 0.4 {
-                let lies = stands(toy.seed) + 1.35;
-                tuba_shape(&mut fx.paper(), toy.at, lies, 1.06, INK, 1.0);
-                tuba_shape(&mut fx.paper(), toy.at, lies, 0.92, AMBER, 1.0);
-            }
+/// How the last poodle settles down on an empty mat `t` beats after it has come: once round itself, as they do; then it sits
+/// and wags.
+fn lives_here(s: &Strike, home: &Home, t: f64) -> (Place, Dog) {
+    let k = STRAY;
+    let round = cos(TAU * eio(seg(t, 0.1, 0.7)));
+    let lands = ring(t * s.beat, 3.0, 0.4);
+    let place = Place::facing(up((home.feet.0, home.feet.1 - FEET * k), MID + 0.65), 0.0).scaled(
+        -s.dir() * k * if round.abs() < 0.12 { 0.12 } else { round },
+        k * (1.0 - 0.12 * lands),
+    );
+    let dog = Dog {
+        wag: 0.55 * sin(TAU * 2.0 * s.b),
+        sits: pop(seg(t, 0.72, 0.95)),
+        ..Dog::default()
+    };
+    (place, dog)
+}
+
+/// The mark: scraps of coloured rubber wherever one popped.
+fn rubber(fx: &mut Fx, s: &Strike) {
+    let all = pooches(s);
+    for one in &all {
+        if s.since(one.lands + HOLDS) < FLUTTERS {
             continue;
-        };
-        let turned = -PI / 2.0 + 0.5 * rnd2(toy.seed, 7);
-        tuba_shape(&mut fx.stain(), toy.at, turned, 1.45, BURN, 0.72 * seg(ago, 0.0, 0.2));
-        crossed(
-            &mut fx.paper(),
-            toy.at,
-            1.45,
-            seg(s.b, beat + 1.25, beat + 1.65),
-            MOLTEN,
-        );
+        }
+        let c = one.on.map_or(one.mid, |ball| (ball.at.0 - 2.1 * s.dir(), one.mid.1));
+        let mut pen = fx.paper();
+        for j in (0..SCRAPS_).step_by(2) {
+            let (line, r) = scrap(c, j, 1.0, one.seed);
+            pen.stroke(&line, 2.5 * r + 0.10, 1.4 * r + 0.10, INK, 1.0);
+            pen.stroke(&line, 2.5 * r, 1.4 * r, one.col, 1.0);
+        }
     }
 }
