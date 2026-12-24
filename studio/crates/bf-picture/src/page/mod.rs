@@ -265,7 +265,7 @@ impl BarPicture {
             Vec::from(balls),
             world::bar_kit_options(),
         )?;
-        let keys = cam_plan(&m);
+        let keys = cam_plan(&m, art.shows);
         // printed bare: the cover stands on it in relief
         let spots: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
         let paper = paper::Paper::new(m.seed, &m.cover, &spots, false);

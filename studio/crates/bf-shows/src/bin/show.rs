@@ -203,6 +203,11 @@ fn checked(name: &str) -> Result<(), String> {
             step.by, step.most
         ));
     }
+    for (attack, [seen, of], turns) in &found.seen {
+        say(format!(
+            "{attack}: the camera has what it wants of it in {seen} of {of} frames ({turns} turns)"
+        ));
+    }
     for fault in &found.faults {
         say(format!("  wrong: {fault}"));
     }

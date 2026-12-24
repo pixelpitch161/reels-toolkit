@@ -15,6 +15,7 @@ use bf_content::build_bar_picture_with;
 use bf_core::fightfile::FightFile;
 use bf_picture::config::FPS;
 use bf_picture::img::Rgb8;
+use bf_picture::page::camera::wishes_seen;
 use bf_picture::page::strike::{LAST, Show, Shows, luma};
 use bf_picture::page::{BarPicture, shot_head};
 use rayon::prelude::*;
@@ -34,6 +35,9 @@ pub struct Checked {
     /// The most the whole picture's brightness moves from one frame to the next next to what it may there, levels of 255,
     /// and where; as `cost`.
     pub step: Option<(Step, String)>,
+    /// For each attack that wants something of the camera (`Act::camera`): in how many of the frames in which the camera can
+    /// be there it has that in its picture, of how many, and in how many turns.
+    pub seen: Vec<(&'static str, [usize; 2], usize)>,
     /// What is wrong, a line each: none for a show that holds up.
     pub faults: Vec<String>,
 }
@@ -62,6 +66,10 @@ impl Step {
     }
 }
 
+/// The least share of the frames in which the camera can be there that it has what an attack wants of it: less, and hardly
+/// anybody sees it.
+pub const SEEN: f64 = 0.35;
+
 /// How big the balls are close up, pixels.
 const CLOSE: f64 = 28.0;
 /// How big a part of what lies round a struck ball the frame of its hit changes at least, a share.
@@ -73,6 +81,7 @@ const ROUND: f64 = 2.4;
 struct Case {
     pic: Arc<BarPicture>,
     k: usize,
+    shows: Shows,
     /// Its attack; that, how it ends and from which side, for a fault's line.
     which: Which,
     name: String,
@@ -117,6 +126,7 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
             )),
         }
     }
+    camera(show, &cases, &mut all);
     let every = every.max(1);
     let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
     let mut costs = Vec::new();
@@ -151,6 +161,33 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
     all.faults.dedup();
     all.faults.truncate(24);
     Ok(all)
+}
+
+/// Adds to `all` how much the camera sees of what the attacks of `show` want of it, over the whole matches of `cases`.
+fn camera(show: &Show, cases: &[Case], all: &mut Checked) {
+    for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).wish().is_some()) {
+        let (mut seen, mut turns, mut gone) = ([0, 0], 0, Vec::new());
+        for c in cases {
+            if gone.iter().any(|p| Arc::ptr_eq(p, &c.pic)) {
+                continue;
+            }
+            gone.push(Arc::clone(&c.pic));
+            let (m, me) = (c.pic.record(), c.pic.record().turns[c.k].side);
+            for (k, _, [there, of]) in wishes_seen(m, c.shows) {
+                if m.turns[k].side == me && turns::plays(&m.turns[k], *which) {
+                    seen = [seen[0] + there, seen[1] + of];
+                    turns += 1;
+                }
+            }
+        }
+        if (seen[0] as f64) < SEEN * seen[1] as f64 {
+            all.faults.push(format!(
+                "{attack}: the camera has what it wants of it in {} of {} frames only",
+                seen[0], seen[1]
+            ));
+        }
+        all.seen.push((attack, seen, turns));
+    }
 }
 
 /// Adds to `cases` a turn of the fighter's for each attack and end that its matches with `balls` a side have, on the
@@ -224,6 +261,7 @@ fn against(
         cases.push(Case {
             pic,
             k,
+            shows,
             which,
             name,
             first,

@@ -17,8 +17,7 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear,
-    Worn, hex, jagged, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear, Worn, hex, jagged, mix, up, Wants,
 };
 
 /// The show.
@@ -26,7 +25,11 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(plane).hit(SPLAT),
     lv2: Act::new(shape_notes).marks(stamped).hit(BONK),
     lv3: Act::new(quick_change).marks(powdered).hit(CLACK),
-    low: Act::new(glass_shatter).marks(swept).hit(BURST),
+    // (its dummy falls out, it takes its breath and screams, and at the end the dummy goes back in)
+    low: Act::new(glass_shatter)
+        .marks(swept)
+        .hit(BURST)
+        .camera(Wants::Shooter((0.0, 0.3), 2.4), -4.0, 3.0),
     wears: Some(in_nappy),
 };
 

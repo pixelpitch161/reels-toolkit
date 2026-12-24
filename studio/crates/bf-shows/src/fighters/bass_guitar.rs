@@ -18,7 +18,7 @@ use bf_picture::page::strike::geom::{
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, mix, thud, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, mix, thud, up, Wants,
 };
 
 /// The show.
@@ -34,7 +34,11 @@ pub const SHOW: Show = Show {
         dust: 0.4,
         ..Hit::FULL
     }),
-    low: Act::new(slingshot).marks(crater).hit(Hit { star: 1.2, ..Hit::FULL }),
+    // (it tumbles home, and its slingshot falls over)
+    low: Act::new(slingshot)
+        .marks(crater)
+        .hit(Hit { star: 1.2, ..Hit::FULL })
+        .camera(Wants::Shooter((0.0, 0.6), 2.2), 1.5, 3.0),
     wears: None,
 };
 

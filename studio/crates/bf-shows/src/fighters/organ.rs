@@ -18,8 +18,7 @@ use bf_picture::page::strike::geom::{
     P, PI, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear,
-    Worn, hex, jagged, mix, thud, up,
+    Act, Blow, Col, Fx, Given, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE, Wear, Worn, hex, jagged, mix, thud, up, Wants,
 };
 
 /// The show.
@@ -29,11 +28,15 @@ pub const SHOW: Show = Show {
         dust: 0.5,
         ..Hit::FULL
     }),
-    lv2: Act::new(cathedral).marks(holes).hit(Hit {
-        star: 0.8,
-        dust: 0.5,
-        ..Hit::FULL
-    }),
+    // (a little ghost rings the bell to one side of the shooter's window, on beats 1, 2 and 3)
+    lv2: Act::new(cathedral)
+        .marks(holes)
+        .hit(Hit {
+            star: 0.8,
+            dust: 0.5,
+            ..Hit::FULL
+        })
+        .camera(Wants::Shooter((0.0, 0.6), 4.1), 1.0, 3.0),
     lv3: Act::new(pull_all_stops).hit(Hit {
         star: 0.8,
         dust: 0.2,

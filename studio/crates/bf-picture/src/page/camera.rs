@@ -29,10 +29,13 @@ use bf_barfight::world::StatusKind;
 use bf_barfight::{Hit, Match, Play, Status, Turn};
 use bf_core::dmath;
 
+use super::strike::Shows;
 use super::{ring_of, shot_pos};
 use crate::config::{FPS, H, W, lerp, ss};
 
 mod acts;
+
+pub use self::acts::{Wants, Wish};
 
 /// Where the camera looks: the page point in the middle of the screen (`cx`, `cy`) and the zoom `z`.
 type View = (f64, f64, f64);
@@ -249,8 +252,8 @@ pub(super) fn winner(m: &Match) -> Option<usize> {
 }
 
 /// The follow cam's keys for the match `m`, in time order on the video's time (see the module's notes).
-pub fn cam_plan(m: &Match) -> Vec<CamKey> {
-    framed_plan(m).0
+pub fn cam_plan(m: &Match, shows: Shows) -> Vec<CamKey> {
+    framed_plan(m, shows).0
 }
 
 /// What the camera made of a turn: the turn's place in the match, when it stands on its aim and when on its hit.
@@ -266,8 +269,8 @@ pub(crate) struct Framed {
 }
 
 /// [`cam_plan`]'s keys, and what each turn's pictures are.
-pub(crate) fn framed_plan(m: &Match) -> (Vec<CamKey>, Vec<Framed>) {
-    let mut plan = Plan::new(m);
+pub(crate) fn framed_plan(m: &Match, shows: Shows) -> (Vec<CamKey>, Vec<Framed>) {
+    let mut plan = Plan::new(m, shows);
     for k in 0..m.turns.len() {
         // a K.O. at the aim is the K.O.'s, below
         if m.turns[k].play != Play::Over {
@@ -448,6 +451,47 @@ pub(crate) fn clear(x: f64, y: f64, r: f64) -> bool {
     x - r >= FREE[0] - 8.0 && x + r <= right && y - r >= FREE[1] - 4.0 && y + r <= FREE[3] + 14.0
 }
 
+/// Whether all the circles `on` the page are whole in the free part of the screen through the camera `view` ([`clear`]).
+fn whole_in(view: View, on: &[Circle]) -> bool {
+    on.iter().all(|&[x, y, r]| {
+        let (x, y) = to_screen(view, x, y);
+        clear(x, y, r * view.2)
+    })
+}
+
+/// In how many of the frames in which it can be there the camera has what the attacks of the match `m` want of it
+/// ([`Act::camera`](crate::page::strike::Act::camera)), and how many those are, for each turn that wants something: a blow
+/// that lands in that time has the picture first, and the camera needs a beat and a half to come.
+pub fn wishes_seen(m: &Match, shows: Shows) -> Vec<(usize, Wish, [usize; 2])> {
+    let (plan, beat) = (Plan::new(m, shows), m.clock.bar / 4.0);
+    let keys = cam_plan(m, shows);
+    let mut told = Vec::new();
+    for (k, turn) in m.turns.iter().enumerate() {
+        let (Some(act), Some(shooter)) = (acts::of(shows, m, k), turn.ball) else {
+            continue;
+        };
+        let me = m.place(shooter, turn.t_one);
+        let rounds = act.round(me, &plan.foes(k));
+        let blow = blows(turn).map(|h| h.t).fold(turn.t_one, f64::max);
+        let frame = |b: f64| (turn.t_one + b * beat) * f64::from(FPS);
+        let mut seen = [0, 0];
+        for f in frame(act.from).ceil() as usize..=frame(act.to) as usize {
+            let t = f as f64 / f64::from(FPS);
+            if t < turn.t_one || act.from < 1.0 || t > blow + 1.5 * beat {
+                let view = cam_at(&keys, t);
+                let there = match act.wants {
+                    Wants::Foot(_) => to_screen(view, me[0], PAGE_H).1 <= FREE[3] + 14.0,
+                    Wants::Shooter(..) | Wants::Foes(_) => whole_in(view, &rounds),
+                };
+                seen[0] += usize::from(there);
+                seen[1] += 1;
+            }
+        }
+        told.push((k, act, seen));
+    }
+    told
+}
+
 /// What a ball at (`x`, `y`) of the screen, `r` pixels round, costs a picture whose free part starts at the row `top`:
 /// nothing where it is clear, little where it is out of sight or covered, more where it is cut.
 fn dear(x: f64, y: f64, r: f64, top: f64) -> f64 {
@@ -578,6 +622,8 @@ fn way_there(trace: &Trace, at: Option<[f64; 2]>) -> &[[f64; 2]] {
 /// The keys being planned, for the match `m`.
 struct Plan<'m> {
     m: &'m Match,
+    /// What the attacks want of the camera ([`acts`]).
+    shows: Shows,
     bar: f64,
     beat: f64,
     keys: Vec<CamKey>,
@@ -590,7 +636,7 @@ struct Plan<'m> {
 
 impl<'m> Plan<'m> {
     /// The opening picture from the start, and what every turn's aim looks like.
-    fn new(m: &'m Match) -> Plan<'m> {
+    fn new(m: &'m Match, shows: Shows) -> Plan<'m> {
         let mut all: Vec<Circle> = m.balls.iter().map(|b| [b.x, b.y, BALL_R + 4.0]).collect();
         let ring = m.turns.first().and_then(|turn| ring(m, turn));
         all.extend(ring);
@@ -604,6 +650,7 @@ impl<'m> Plan<'m> {
         let (cx, cy, z) = opening;
         let mut plan = Plan {
             m,
+            shows,
             bar: m.clock.bar,
             beat: m.clock.bar / 4.0,
             keys: vec![CamKey {
@@ -679,7 +726,14 @@ impl<'m> Plan<'m> {
         on.iter().map(|&b| self.ball(k, b)).map(|[x, y]| [x, y, r]).collect()
     }
 
-    /// The balls that stand as the turn `k` shoots, but those in `not`.
+    /// Where the balls of the other side stand that stand as the turn `k` shoots.
+    fn foes(&self, k: usize) -> Vec<[f64; 2]> {
+        let side = self.m.turns[k].side;
+        let foes = self.standing(k).into_iter().filter(|&b| self.m.balls[b].side != side);
+        foes.map(|b| self.ball(k, b)).collect()
+    }
+
+    /// The balls that stand as the turn `k` shoots.
     fn standing(&self, k: usize) -> Vec<usize> {
         let turn = &self.m.turns[k];
         let before = k.checked_sub(1).map(|j| &self.m.turns[j].hp);
@@ -846,7 +900,7 @@ impl<'m> Plan<'m> {
     /// already: once the last blow has been seen, in one glide that is there as it begins, or as soon as it can.
     fn second_act(&mut self, k: usize, shooter: usize) {
         let turn = &self.m.turns[k];
-        let Some(act) = acts::of(self.m, k) else {
+        let Some(act) = acts::of(self.shows, self.m, k) else {
             return;
         };
         let hit = struck(blows(turn));
@@ -855,10 +909,17 @@ impl<'m> Plan<'m> {
         };
         let few = crowd(self.standing(k).len());
         let (me, q) = (self.ball(k, shooter), self.ball(k, first));
-        let (to, on) = match act.round(me) {
+        let rounds = act.round(me, &self.foes(k));
+        let (to, on) = match act.wants {
+            Wants::Foot(balls) => {
+                let on = [lerp(me[0], q[0], 0.5), PAGE_H];
+                let z = ((FREE[2] - FREE[0]) / (balls * BALL_R)).clamp(Z_MIN, AIM[few]);
+                let (dx, dy) = ((FOOT_AT.0 - MID.0) / z, (FOOT_AT.1 - MID.1) / z);
+                (Some((on[0] - dx, on[1] - dy, z)), on)
+            }
             // with the ball it struck, where that costs little; else alone
-            Some(round) => {
-                let both = [&self.round(k, &[first], ROUND)[..], &[round]].concat();
+            Wants::Shooter(..) | Wants::Foes(_) => {
+                let both = [&self.round(k, &[first], ROUND)[..], &rounds].concat();
                 let show = |whole: &[Circle], least: f64| {
                     let on = middle(whole);
                     let to = solve(&Picture {
@@ -870,26 +931,13 @@ impl<'m> Plan<'m> {
                     to.map(|to| (Some(to), on))
                 };
                 show(&both, ACT_COSTS * HIT[few])
-                    .or_else(|| show(&[round], Z_MIN))
+                    .or_else(|| show(&rounds, Z_MIN))
                     .unwrap_or((None, me))
             }
-            None => {
-                let on = [lerp(me[0], q[0], 0.5), PAGE_H];
-                let wide = match act.wants {
-                    acts::Wants::Foot(balls) => (FREE[2] - FREE[0]) / (balls * BALL_R),
-                    acts::Wants::Shooter(..) => AIM[few],
-                };
-                let z = wide.clamp(Z_MIN, AIM[few]);
-                let (dx, dy) = ((FOOT_AT.0 - MID.0) / z, (FOOT_AT.1 - MID.1) / z);
-                (Some((on[0] - dx, on[1] - dy, z)), on)
-            }
         };
-        let seen = |view: View| match act.round(me) {
-            Some(round) => {
-                let (x, y) = to_screen(view, round[0], round[1]);
-                clear(x, y, round[2] * view.2)
-            }
-            None => to_screen(view, on[0], on[1]).1 <= FREE[3],
+        let seen = |view: View| match act.wants {
+            Wants::Foot(_) => to_screen(view, on[0], on[1]).1 <= FREE[3],
+            Wants::Shooter(..) | Wants::Foes(_) => whole_in(view, &rounds),
         };
         let Some(to) = to.filter(|_| !seen(self.at(last))) else {
             return;
@@ -1009,8 +1057,9 @@ impl<'m> Plan<'m> {
             used.extend(given);
         }
         // what plays at the shooter's while it winds up
-        let act = acts::of(self.m, k).filter(|act| act.from < 0.0);
-        whole.extend(act.and_then(|act| act.round(self.ball(k, shooter))));
+        if let Some(act) = acts::of(self.shows, self.m, k).filter(|act| act.from < 0.0) {
+            whole.extend(act.round(self.ball(k, shooter), &self.foes(k)));
+        }
         let mates: Vec<[f64; 2]> = (standing.iter())
             .filter(|b| !used.contains(b))
             .map(|&b| self.ball(k, b))
@@ -1170,11 +1219,11 @@ impl<'m> Plan<'m> {
                 })
             })?;
         // with the second act its attack plays at the shooter's, where that costs little, or where that is on already
-        let act = acts::of(self.m, k);
-        let round = act.and_then(|act| Some((act, act.round(self.ball(k, shooter))?)));
-        let both = round.and_then(|(act, round)| {
+        let act = acts::of(self.shows, self.m, k).filter(|act| !matches!(act.wants, Wants::Foot(_)));
+        let both = act.and_then(|act| {
+            let rounds = act.round(self.ball(k, shooter), &self.foes(k));
             let both = solve(&Picture {
-                whole: &[&whole[..], &[round]].concat(),
+                whole: &[&whole[..], &rounds].concat(),
                 tuck: free,
                 next: None,
                 ..ask

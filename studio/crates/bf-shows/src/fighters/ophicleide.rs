@@ -20,8 +20,7 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, grow, hex, luma, mix,
-    up,
+    Act, Col, Fx, Hit, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, grow, hex, luma, mix, up, Wants,
 };
 
 /// The show.
@@ -31,9 +30,11 @@ pub const SHOW: Show = Show {
         .marks(garden_was)
         .hit(Hit { dust: 0.5, ..Hit::FULL }),
     lv3: Act::new(snake).marks(burnt_in).hit(Hit { dust: 0.3, ..Hit::FULL }),
+    // (Medusa sits between the shooter and all it strikes, wakes, and sees herself in the mirror)
     low: Act::new(bad_hair_day)
         .marks(parlour_was)
-        .hit(Hit { dust: 0.3, ..Hit::FULL }),
+        .hit(Hit { dust: 0.3, ..Hit::FULL })
+        .camera(Wants::Shooter((4.4, 0.0), 2.9), -4.0, 3.4),
     wears: Some(wears),
 };
 

@@ -17,13 +17,13 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, hex, jolt, mix,
-    thud, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, hex, jolt, mix, thud, up, Wants,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(hammer_throw).hit(CUT),
+    // (the chain winds its own thrower up, who stands there dizzy and bursts out of it)
+    ordinary: Act::new(hammer_throw).hit(CUT).camera(Wants::Shooter((0.0, 0.0), 1.7), 2.0, 3.0),
     lv2: Act::new(valkyries).marks(hoofprints).hit(RIDDEN),
     lv3: Act::new(shield_charge).marks(ploughed).hit(RAMMED),
     low: Act::new(anvil).marks(lava).hit(ERUPTED),

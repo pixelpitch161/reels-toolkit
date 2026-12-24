@@ -19,8 +19,7 @@ use bf_picture::page::strike::geom::{
     sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SMOKE, Show, Strike, Tool, WHITE, Wear, Worn,
-    hex, jagged, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, SMOKE, Show, Strike, Tool, WHITE, Wear, Worn, hex, jagged, mix, up, Wants,
 };
 
 /// The show.
@@ -41,12 +40,16 @@ pub const SHOW: Show = Show {
         dust: 0.5,
         ..Hit::FULL
     }),
-    low: Act::new(glasses_off).marks(looked_at).hit(Hit {
-        star: 0.0,
-        dust: 0.3,
-        light: 0.6,
-        ..Hit::FULL
-    }),
+    // (it comes toward us step by step, takes its glasses off, looks at everybody, and then at us)
+    low: Act::new(glasses_off)
+        .marks(looked_at)
+        .hit(Hit {
+            star: 0.0,
+            dust: 0.3,
+            light: 0.6,
+            ..Hit::FULL
+        })
+        .camera(Wants::Shooter((3.9, 0.6), 3.3), -4.0, 3.0),
     wears: Some(cube),
 };
 

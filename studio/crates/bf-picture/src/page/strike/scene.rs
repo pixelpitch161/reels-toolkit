@@ -280,6 +280,9 @@ pub struct Strike {
     pub beat: f64,
     /// This turn's own number, for what chance decides: the same in every frame, another in every turn.
     pub seed: u64,
+    /// How many times its side has fired this same attack before (the ordinary one, or the special of this level): 0 the first
+    /// time, then 1, 2 ...: what an attack that is another one every time picks by (`s.nth % 3`).
+    pub nth: usize,
     /// How long the picture stands still on the one, seconds: a sixteenth, or 0 for a turn in which nothing lands.
     pub held: f64,
     /// Which special it is; none for the ordinary attack. For a special that fires the enemy's last one back it is the
@@ -552,6 +555,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         b: age / beat,
         beat,
         seed: m.seed.wrapping_mul(0x9E37_79B9).wrapping_add(u64::from(turn.n) * 7919) & 0xFFFF_FFFF,
+        nth: nth(m, k),
         held: stop(turn, d.bar()),
         level,
         who,
@@ -592,6 +596,16 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         mates: standing(true),
         page: (PAGE_W / u, PAGE_H / u),
     })
+}
+
+/// How many times the side that shoots in the turn `k` has fired the same attack before it: the ordinary one, or its special
+/// of the same level.
+fn nth(m: &Match, k: usize) -> usize {
+    let what = |j: usize| m.fired(j).map(|f| f.special.level);
+    let shot = |turn: &Turn| turn.ball.is_some() && !matches!(turn.play, Play::Lost | Play::Over);
+    (m.turns[..k].iter().enumerate())
+        .filter(|(j, turn)| turn.side == m.turns[k].side && shot(turn) && what(*j) == what(k))
+        .count()
 }
 
 /// What a status gives, if it gives something.

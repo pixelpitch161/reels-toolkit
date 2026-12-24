@@ -219,7 +219,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Mellophone (Brass): Slapback, the echo off the page edge
+    // Mellophone (Brass): Slapback, a snack from the stand, thrown back off the page edge
     Kit {
         fighter: "MELLOPHONE",
         attack: Attack {
@@ -243,10 +243,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // PRESS BOX: plays to the stands: a wide spread of echoes
+            // KISS CAM: the kiss cam finds every one of them
             Special {
                 level: Level::Lv3,
-                name: "PRESS BOX",
+                name: "KISS CAM",
                 form: Form::Fan,
                 beats: &[(0, 0.8)],
                 power: 1.0,
@@ -696,7 +696,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Piccolo (Woodwinds): Here comes the plane
+    // Piccolo (Woodwinds): Here comes the plane, a spoon with wings brings the mash; the baby will not have it, so the enemy gets it
     Kit {
         fighter: "PICCOLO",
         attack: Attack {
@@ -707,8 +707,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SHAPE NOTES: the round enemy goes through the toy with the shapes, blow by blow of a toy hammer: the
-            // triangle, no, the star, no, the square
+            // SHAPE NOTES: the round enemy is hammered into the triangle, the star and the square hole of a toy, over all cover
             Special {
                 level: Level::Lv2,
                 name: "SHAPE NOTES",
@@ -721,7 +720,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // QUICK CHANGE: powder, three corners and a giant safety pin; its next shot it plays in a nappy
+            // QUICK CHANGE: powder, a nappy and a giant safety pin, over all cover: the ball it hits shoots weaker next turn
             Special {
                 level: Level::Lv3,
                 name: "QUICK CHANGE",
@@ -734,7 +733,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // GLASS SHATTER: every enemy ball sits in a big glass, and the baby screams
+            // GLASS SHATTER: every enemy ball sits in a big glass, and the smallest one makes the greatest noise
             Special {
                 level: Level::Low,
                 name: "GLASS SHATTER",
@@ -999,10 +998,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // NEITHER ENGLISH NOR A HORN: stamps, then a drop from above on one ball
+            // SWAN SONG: a dying swan in a spotlight, and it drops on one ball
             Special {
                 level: Level::Low,
-                name: "NEITHER ENGLISH NOR A HORN",
+                name: "SWAN SONG",
                 form: Form::Crash,
                 beats: &[(0, 2.0)],
                 power: 1.25,
@@ -1728,10 +1727,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DOUBLE TIME: the walking line doubles: two steps on one and two
+            // BIG TOP: an elephant does its number on top of the ball
             Special {
                 level: Level::Lv3,
-                name: "DOUBLE TIME",
+                name: "BIG TOP",
                 form: Form::TwoShots,
                 beats: &[(0, 0.45), (1, 0.45), (2, 0.45), (3, 0.45)],
                 power: 1.0,
@@ -1781,10 +1780,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SEVEN LEVERS: seven punches in a fan
+            // JACKPOT: a one-armed bandit: three of a kind, and it spits seven coins
             Special {
                 level: Level::Lv3,
-                name: "SEVEN LEVERS",
+                name: "JACKPOT",
                 form: Form::Fan,
                 beats: &[(0, 0.3), (1, 0.3), (2, 0.3), (3, 0.3), (4, 0.3), (5, 0.3), (6, 0.3)],
                 power: 1.0,
@@ -2205,10 +2204,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DRIBBLE: dribbles across the enemy side in a zig-zag
+            // FOOSBALL: a row of table footballers kicks the enemy side about
             Special {
                 level: Level::Lv3,
-                name: "DRIBBLE",
+                name: "FOOSBALL",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.0,
@@ -2298,10 +2297,10 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // TREMOLO: a rolled note: three mallets
+            // WHACK-A-MOLE: three mallets, and the ball is the mole
             Special {
                 level: Level::Lv2,
-                name: "TREMOLO",
+                name: "WHACK-A-MOLE",
                 form: Form::ThreeShots,
                 beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
                 power: 1.0,
@@ -2605,18 +2604,18 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Voice (Voice): Karaoke line, hops word by word; the big word slams
+    // Voice (Voice): Frog in the throat, a frog on the microphone, and its tongue goes for the fly on your glass
     Kit {
         fighter: "VOICE",
         attack: Attack {
-            name: "Karaoke line",
+            name: "Frog in the throat",
             flight: Flight::Steps,
             landing: Landing::Area { r: 80.0 },
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // DOO-WOP: doo, wop, sh-boom: one a beat
+            // DOO-WOP: three backing singers with quiffs butt the ball: one, two, all together
             Special {
                 level: Level::Lv2,
                 name: "DOO-WOP",
@@ -2629,10 +2628,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // WORD STEPS: sings a ball up a stair of words; next turn it falls
+            // YODEL: one snowball on the head; next turn the avalanche comes down
             Special {
                 level: Level::Lv3,
-                name: "WORD STEPS",
+                name: "YODEL",
                 form: Form::Trap,
                 beats: &[(0, 0.5)],
                 power: 1.0,

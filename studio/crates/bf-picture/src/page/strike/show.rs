@@ -8,6 +8,7 @@ use super::fx::{Fx, Pose};
 use super::hit::{self, Hit};
 use super::scene::{self, Kept, Strike, Worn};
 use super::{Eye, LAST, signs};
+use crate::page::camera::{Wants, Wish};
 use crate::page::{Draw, camera, hops};
 
 use super::fx::Struck;
@@ -26,6 +27,8 @@ pub struct Act {
     burns: bool,
     /// Draws what the balls it hit keep of it to the end of the match.
     keeps: Option<fn(&mut Fx, &Kept)>,
+    /// What it wants of the camera besides its blows.
+    wish: Option<Wish>,
 }
 
 impl Act {
@@ -36,6 +39,7 @@ impl Act {
         hit: Hit::FULL,
         burns: true,
         keeps: None,
+        wish: None,
     };
 
     /// An attack drawn by `draw`, its hits the shared ones, its mark (a special's) today's.
@@ -46,6 +50,7 @@ impl Act {
             hit: Hit::FULL,
             burns: true,
             keeps: None,
+            wish: None,
         }
     }
 
@@ -74,6 +79,18 @@ impl Act {
     pub const fn keeps(mut self, keeps: fn(&mut Fx, &Kept)) -> Act {
         self.keeps = Some(keeps);
         self
+    }
+
+    /// The camera has what `wants` names in its picture from the beat `from` to the beat `to` (0 is the one), where its blows
+    /// leave it the time: a second act that plays away from the ball it struck, which nobody would see else.
+    pub const fn camera(mut self, wants: Wants, from: f64, to: f64) -> Act {
+        self.wish = Some(Wish { wants, from, to });
+        self
+    }
+
+    /// What it wants of the camera.
+    pub fn wish(&self) -> Option<Wish> {
+        self.wish
     }
 
     /// Whether a show draws it.
@@ -141,7 +158,7 @@ impl PartialEq for Shows {
 
 /// The show that draws the turn `k` of the match `m` and the level of the special in it: its fighter's own; for a
 /// special that fires the enemy's last one back (IDENTITY CRISIS), the enemy's, at the level it copied.
-fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<Level>)> {
+pub(crate) fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<Level>)> {
     let turn = &m.turns[k];
     let side = turn.side.index();
     match &turn.play {
