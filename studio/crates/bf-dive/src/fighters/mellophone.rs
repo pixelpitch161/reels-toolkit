@@ -312,7 +312,10 @@ mod tests {
         let share = |fight: &Fight, v: usize| {
             f64::from(losses(fight, v)[0].1) / (fight.field.average * fight.field.strength[0])
         };
-        assert!((1.28..1.52).contains(&share(&fight, 2)), "two hands hit harder than one");
+        assert!(
+            (1.28..1.52).contains(&share(&fight, 2)),
+            "two hands hit harder than one"
+        );
         assert!((1.01..1.19).contains(&share(&alone, 1)));
     }
 
@@ -339,7 +342,10 @@ mod tests {
         play(&mut fight, 0, Slot::Lv3);
         let (c, r) = sq(&fight, 1);
         assert_eq!(r, 3);
-        assert!((2..=3).contains(&(5 - c)), "in its own row, and well away from the edge");
+        assert!(
+            (2..=3).contains(&(5 - c)),
+            "in its own row, and well away from the edge"
+        );
         assert_eq!(losses(&fight, 1).len(), 1);
     }
 
