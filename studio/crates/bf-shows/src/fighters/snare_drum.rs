@@ -1,12 +1,13 @@
 //! SNARE DRUM's show ([`Show`]): its four attacks as Bar Fight's page draws them. All it has is two sticks, so the sticks
-//! are everything: a beak, a tap on the shoulder, a tree trunk, a player's hand, a circular saw.
+//! are everything: a beak, what whacks you at a hoop, a circular saw; and a snare is a trap.
 //!
 //! - Ordinary, Paradiddle (straight, four quick hits): a drumstick looks out from behind its ball, and is the beak of a
 //!   woodpecker: it flies over, sits down on the enemy and pecks, tok tok tok TOK, and is stuck.
-//! - LV2, FLAM (2 shots): a little stick tiptoes up and taps the enemy on the shoulder. It looks round. A stick like a
-//!   tree trunk was standing behind it.
-//! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, drops into the
-//!   net and hangs there for its next turn.
+//! - LV2, FLAM (2 shots): a mousetrap with a wedge of cheese, its spring the snare's own wire. The enemy smells it, comes
+//!   nearer, half a ball a beat, touches it: tick. Nothing happens; it looks at us. SNAP. It has a waist for a while.
+//! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, and lies there.
+//!   The stick stands beside it, looks closer, and gives it the smallest of pushes: it drops into the net and hangs there
+//!   for its next turn.
 //! - LOW, BUZZ ROLL (big ring): its sticks roll so fast that they are a circular saw, which saws the enemy out of the page,
 //!   once round. Silence. The piece drops: clonk, one centimetre.
 //!
@@ -17,16 +18,17 @@ use bf_picture::page::strike::geom::{
     seg, sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex,
-    mix, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
+    hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(paradiddle).hit(TOK),
-    lv2: Act::new(flam).marks(felled).hit(Hit {
+    lv2: Act::new(flam).marks(crumbs).hit(Hit {
         star: 0.0,
         light: 0.3,
+        dust: 0.0,
         ..Hit::FULL.in_col(PINK)
     }),
     lv3: Act::new(rimshot).marks(court).hit(Hit {
@@ -580,187 +582,371 @@ fn looks_out(fx: &mut Fx, s: &Strike, go: f64) {
     );
 }
 
-// ---- FLAM: the little one, and the big one
+// ---- FLAM: a mousetrap
 
-/// How long the big stick is, and half how thick.
-const TRUNK: P = (8.2, 0.62);
+/// The trap, from its middle toward the one it is for: where its spring lies, how long its bar's arms are, and its board
+/// (its two ends, and half its width).
+const SPRING: f64 = -0.3;
+const ARM: f64 = 2.1;
+const BOARD: (f64, f64, f64) = (-2.8, 2.55, 1.5);
+/// Where the ball lies as the bar comes down on its middle, and how far it has come from its mat for the cheese.
+const CLOSES: f64 = SPRING + ARM;
+const LURED: f64 = 1.5;
+/// The beats: it lies there, it snaps, it lets go.
+const LAID: f64 = -3.45;
+const SNAP: f64 = 1.0;
+const PLOP: f64 = 2.5;
 
-/// The ball the stroke falls on, and the way the big stick lies: its butt is on the far side.
-fn behind(s: &Strike) -> (P, f64) {
+const PLANK: Col = hex(0xf0cf96);
+const PLANK_LO: Col = hex(0xc79a5c);
+const CHEESE: Col = hex(0xffc933);
+const CHEESE_HI: Col = hex(0xfff0a6);
+const CHEESE_LO: Col = hex(0xd98f1a);
+
+/// The ball the trap is for, the trap's middle, and the way from the one to the other (1 right, -1 left).
+fn baited(s: &Strike) -> (P, P, f64) {
     let c = s
         .blows
         .first()
         .map_or_else(|| s.shots.last().map_or(s.to, struck), |b| b.at);
-    // (flatter than the shot's own way, so that it falls down the screen)
-    let far = if cos(s.way) < 0.0 { PI } else { 0.0 };
-    (c, far - 0.22 * if far == 0.0 { 1.0 } else { -1.0 })
+    let dir = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    (c, (c.0 - dir * (LURED + CLOSES), c.1 + 0.1), dir)
+}
+
+/// How far the one that smells the cheese has come: half a ball a beat, and then its nose is on it.
+fn lured(b: f64) -> (f64, f64) {
+    let mut far = 0.0;
+    let mut hop = 0.0;
+    for t in [-3.0, -2.0, -1.0] {
+        far += eio(seg(b, t, t + 0.4)) * LURED / 3.0;
+        hop += bump(seg(b, t, t + 0.4));
+    }
+    (far, hop)
+}
+
+/// A wedge of cheese, `k` of its size, its middle at `at`.
+fn cheese(fx: &mut Fx, at: P3, roll: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, roll).scaled(k, k));
+    t.slab(
+        &[(-0.78, 0.02), (0.34, 0.56), (0.78, 0.1), (0.78, -0.46), (-0.78, -0.46)],
+        CHEESE,
+    )
+    .slab(&[(-0.78, 0.02), (0.34, 0.56), (0.78, 0.1)], CHEESE_HI)
+    .flat()
+    .slab(
+        &[(-0.78, -0.46), (0.78, -0.46), (0.78, -0.34), (-0.78, -0.34)],
+        CHEESE_LO,
+    )
+    .flat();
+    for (x, y, r) in [
+        (-0.42, -0.16, 0.13),
+        (0.12, -0.2, 0.17),
+        (0.54, -0.08, 0.11),
+        (0.3, 0.27, 0.09),
+    ] {
+        t.oval((x, y), r, 0.8 * r, CHEESE_LO).flat();
+    }
+    fx.tool(t);
+}
+
+/// The trap without its bar, at `at`, `k` of its size: the board, the plate for the cheese, and the spring, which is the
+/// snare's own silver wire.
+fn board_of(fx: &mut Fx, at: P3, roll: f64, dir: f64, k: f64, plate: f64) {
+    let (x0, x1, w) = BOARD;
+    let mut t = Tool::new(Place::facing(at, roll).scaled(dir * k, k));
+    // (one flat tone but for its lower edge: a plate as big as this is all shade else)
+    t.bar(x0, -w, x1, w, PLANK_LO)
+        .flat()
+        .bar(x0, -w + 0.17, x1, w, PLANK)
+        .flat()
+        .bar(x0, w - 0.1, x1, w, mix(PLANK, WHITE, 0.6))
+        .flat();
+    for (y, a, b) in [
+        (-0.85, -2.4, 0.4),
+        (0.7, -1.2, 2.1),
+        (-1.2, 0.3, 2.3),
+        (1.18, -2.5, -0.7),
+    ] {
+        t.taper(
+            &[(a, y), (b, y + 0.05)],
+            0.03 * k,
+            0.012 * k,
+            mix(PLANK, PLANK_LO, 0.55),
+        )
+        .flat();
+    }
+    // a pink band at each end, as its shell has
+    t.bar(x0 + 0.12, -w + 0.06, x0 + 0.36, w - 0.06, PINK)
+        .flat()
+        .bar(x1 - 0.36, -w + 0.06, x1 - 0.12, w - 0.06, PINK)
+        .flat();
+    // the plate, on its hinge
+    t.bar(0.0, -0.62 + 0.05 * plate, 0.98, 0.5 + 0.05 * plate, CHROME_LO)
+        .metal();
+    t.taper(&[(SPRING, -1.2), (SPRING, 1.2)], 0.3 * k, 0.3 * k, CHROME)
+        .metal();
+    for i in 0..8 {
+        let y = -1.02 + 0.29 * f64::from(i);
+        t.taper(
+            &[(SPRING - 0.24, y - 0.08), (SPRING + 0.24, y + 0.08)],
+            0.045 * k,
+            0.045 * k,
+            COAT,
+        )
+        .flat();
+    }
+    fx.tool(t);
+}
+
+/// Its bar, a bow of thick wire, turned by `over` on the spring: 0 cocked, `PI` closed.
+fn bow(fx: &mut Fx, at: P3, roll: f64, dir: f64, k: f64, over: f64) {
+    let (c, z) = (cos(over), sin(over).max(0.0));
+    let x = SPRING - ARM * c;
+    // (it comes up toward us on its way over)
+    let w = 1.12 * (1.0 + 0.2 * z);
+    let mut t = Tool::new(Place::facing(at, roll).scaled(dir * k, k));
+    let r = 0.13 * k * (1.0 + 0.5 * z);
+    t.taper(&[(SPRING, -1.12), (x, -w), (x, w), (SPRING, 1.12)], r, r, WIRE)
+        .metal();
+    // two knobs at its corners: what lies under it is pinched between them
+    for y in [-w, w] {
+        t.dot((x, 0.92 * y), 0.36 * k * (1.0 + 0.3 * z), CHROME).metal();
+    }
+    fx.tool(t);
 }
 
 fn flam(fx: &mut Fx, s: &Strike) {
-    let (c, far) = behind(s);
-    let dir = -cos(far).signum();
-    // (dir: from the ball toward the little one)
-    let shoulder = (c.0 + dir * 0.62, c.1 - 0.68);
-    let stands = (c.0 + dir * 1.55, c.1 + 0.75);
-    trunk(fx, s, c, far);
-    tiptoe(fx, s, stands, shoulder, dir, far, c);
-    // the ball: tapped, it turns round to see who it was; then it is hit
-    let Some(b) = s.blows.first() else { return };
-    let whack = s.since(1.0);
-    if whack < 0.0 && s.age >= 0.0 && !b.popped {
-        let looks = eio(seg(s.age, 0.05, 0.22));
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (dir * 0.22 * looks, 0.0),
-                roll: dir * 62.0 * looks + 5.0 * ring(s.age, 5.0, 0.2),
-                squash: 0.1 * bump(seg(s.age, 0.0, 0.2)),
-                ..Pose::REST
-            },
-        );
-    } else if whack >= 0.0 && !b.popped && !s.blows.iter().any(|q| q.popped) {
-        fx.pose(
-            b.ball,
-            Pose {
-                squash: -0.42 * fade(whack, 0.22) + 0.14 * ring(whack - 0.12, 4.0, 0.35),
-                way: PI / 2.0,
-                off: (dir * 0.45 * fade(whack, 0.3), 0.3 * fade(whack, 0.2)),
-                roll: dir * (62.0 - 422.0 * eo(seg(whack, 0.1, 1.1))),
-                ..Pose::REST
-            },
-        );
+    let (c, trap, dir) = baited(s);
+    let b = s.b;
+    let first = s.blows.iter().find(|q| dist(q.at, c) < 0.1);
+    let ball = first.map(|q| q.ball);
+    let mine = |q: &&Blow| Some(q.ball) == ball;
+    // (it is gone from the beat on which it pops; one under a dome does not come at all)
+    let gone = s
+        .blows
+        .iter()
+        .filter(mine)
+        .filter(|q| q.popped)
+        .map(|q| 0.5 * q.slot as f64)
+        .fold(9.0, f64::min);
+    let domed = s.blows.iter().filter(mine).any(|q| q.shielded);
+    let held = ball.is_some() && !domed && gone > SNAP;
+    let since = s.since(SNAP);
+    // it comes sliding over the page and stops before the enemy's mat
+    let slides = eo(s.on(-4.0, LAID));
+    let mut at = along((s.me.0 + 1.5 * dir, s.me.1), trap, slides);
+    let mut roll = dir * (0.35 * (1.0 - slides) + 0.05 * ring(s.since(LAID).max(0.0), 3.0, 0.25));
+    let mut h = LOW;
+    // the plate gives a hair; and then all of it jumps
+    let tick = if b >= 0.0 { ring(s.age, 6.0, 0.2) } else { 0.0 };
+    if since > 0.0 {
+        at.1 -= 0.5 * bump(seg(since, 0.0, 0.16));
+        roll += dir * 0.07 * ring(since, 4.0, 0.3);
     }
-}
-
-/// Where the big stick's butt and tip are, how high its tip is and how far it is shown.
-fn swing(s: &Strike, c: P, far: f64) -> (P, P, f64, f64) {
-    let since = s.since(1.0);
-    let come = eo(s.on(-0.9, 0.15));
-    let leave = ei(s.on(2.3, 3.5));
-    // it is raised over the screen's upper side, trembles there, falls on two
-    let falls = ei(seg(since, -0.13, 0.0));
-    let up_ = eio(s.on(-0.7, 0.45)) * (1.0 - falls) + 0.05 * bump(seg(since, 0.0, 0.16)) * f64::from(since > 0.0);
-    let shiver = 0.012 * sin(s.t * 70.0) * s.on(0.4, 0.8) * (1.0 - falls);
-    let sign = if cos(far) > 0.0 { -1.0 } else { 1.0 };
-    let an = far + PI - sign * (0.62 * up_ + shiver);
-    let butt = polar(polar(c, far, 0.72 + TRUNK.0), far, 9.0 * (1.0 - come) + 11.0 * leave);
-    (
-        butt,
-        polar(butt, an, TRUNK.0),
-        MID + 0.5 + 5.0 * up_,
-        come * (1.0 - leave),
-    )
-}
-
-/// The big stick: nothing but its shadow, then it stands over the ball from behind; WHACK; it lies there, and draws back.
-fn trunk(fx: &mut Fx, s: &Strike, c: P, far: f64) {
-    let (butt, tip, h, shown) = swing(s, c, far);
-    if s.b < -0.9 || shown <= 0.0 {
+    let mut k = pop(s.on(-4.0, -3.8));
+    if held && b >= PLOP {
+        // it springs off the page on its spring, head over heels
+        let u = s.on(PLOP, PLOP + 1.1);
+        at = (at.0 - dir * 8.5 * u, at.1 - 3.4 * bump(0.72 * u));
+        roll -= dir * 5.4 * u;
+        h = MID + 1.0 + 3.0 * bump(u);
+        k *= 1.0 - ei(seg(u, 0.6, 1.0));
+    } else if !held && b >= SNAP {
+        // it has caught nobody, and hops about for rage
+        let hops = s.on(1.6, 3.1) * 3.0;
+        at.1 -= 0.55 * bump(hops.fract()) * f64::from(hops < 3.0);
+        roll += dir * 0.09 * sin(TAU * hops * 0.5) * f64::from(hops < 3.0);
+        k *= 1.0 - ei(s.on(3.4, 3.9));
+    }
+    if k < 0.03 {
         return;
     }
-    stick(fx, butt, tip, h, TRUNK.1);
-    let since = s.since(1.0);
+    let trembles = 0.03 * sin(s.t * 75.0) * s.on(0.3, 0.9) * f64::from(b < SNAP);
+    let snaps = ei(seg(since, -0.07, 0.0));
+    let over = PI * snaps + trembles - 0.16 * (ring(since.max(0.0), 5.0, 0.16).abs()) * f64::from(since > 0.0);
+    board_of(fx, up(at, h), roll, dir, k, -tick);
+    let there = |x: f64, y: f64| Place::facing(up(at, h), roll).scaled(dir * k, k).point((x, y));
+    // the bar, cocked under a hook, or over whoever it has
+    let bar = if snaps > 0.0 && b < PLOP { MID + 0.7 } else { h + 0.05 };
+    bow(fx, up(at, bar), roll, dir, k, over);
+    if b < 0.0 || since < 0.0 {
+        // the hook that holds it: it springs off at the tick
+        let away = if b < 0.0 { 0.0 } else { eo(seg(s.age, 0.0, 0.3)) };
+        let mut t = Tool::new(Place::facing(up(at, h + 0.1), roll).scaled(dir * k, k));
+        t.taper(
+            &[(-2.62, 0.9 * away), (0.1, 0.02 + 1.7 * away)],
+            0.07 * k,
+            0.05 * k,
+            WIRE,
+        );
+        if away < 1.0 {
+            fx.tool(t);
+        }
+    }
+    // the cheese: it smells; it hops at the tick; the snap throws it up, and it comes down on a head
+    let sits = there(0.42, 0.2 + 0.06 * tick);
+    let (far, hop) = lured(b);
+    let head = if held {
+        (trap.0 + dir * CLOSES, c.1 - 1.0)
+    } else {
+        (c.0 + 0.4 * dir, c.1 + 0.4)
+    };
+    let bonk = 2.0;
+    if since < 0.0 {
+        cheese(
+            fx,
+            up(sits, h + 0.3),
+            0.06 * dir * sin(TAU * 0.5 * b) + 0.12 * tick,
+            1.1 * k,
+        );
+        scent(fx, s, (sits.0, sits.1 - 0.5), (c.0 - dir * (far + 0.8), c.1 - 0.35));
+    } else {
+        let u = s.on(SNAP, bonk);
+        let v = s.on(bonk, bonk + 0.9);
+        let rolls = (head.0 + dir * 3.0 * eo(v), head.1 + 2.2 * v - 1.0 * bump(v));
+        let p = if v > 0.0 { rolls } else { along(sits, head, u) };
+        let p = (p.0, p.1 - 3.0 * bump(u) * f64::from(v <= 0.0));
+        let gone = 1.0 - ei(s.on(3.4, 3.8));
+        cheese(
+            fx,
+            up(p, MID + 0.8 + 2.5 * bump(u)),
+            dir * (TAU * u + 5.0 * eo(v)),
+            gone,
+        );
+        fx.star(
+            up((head.0, head.1 + 0.2), MID + 0.3),
+            1.0,
+            CHEESE_HI,
+            s.since(bonk),
+            s.seed + 5,
+        );
+    }
     if since >= 0.0 {
-        let at = polar(c, far, 0.5);
-        fx.star(up(polar(c, far + PI, 0.25), MID + 0.3), 2.8, PINK, since, s.seed + 7);
-        fx.ripple(c, 1.0 + 9.0 * since, 1.6, 2.0, 0.55 * (1.0 - seg(since, 0.0, 0.9)));
-        fx.dust(c, 2.4, seg(since, 0.0, 0.7), s.seed + 8);
-        fx.chips(up(at, MID + 1.0), None, since, 1.0, 14, 10.0, HICKORY, s.seed + 9);
-        fx.flash(up(c, 3.0), GLOW, 1.3, 4.5, since);
+        let hit = (trap.0 + dir * CLOSES, c.1);
+        fx.star(
+            up(hit, LOW + 0.2),
+            if held { 2.9 } else { 2.0 },
+            PINK,
+            since,
+            s.seed + 7,
+        );
+        fx.dust(at, 2.6, seg(since, 0.0, 0.7), s.seed + 8);
+        fx.chips(
+            up(there(BOARD.1, 0.0), MID),
+            None,
+            since,
+            0.8,
+            9,
+            8.0,
+            PLANK,
+            s.seed + 9,
+        );
+        fx.flash(up(hit, 3.0), GLOW, 1.0, 4.0, since);
     }
-}
-
-/// The little stick: it peeps out, tiptoes over, taps, and is very pleased.
-fn tiptoe(fx: &mut Fx, s: &Strike, stands: P, shoulder: P, dir: f64, far: f64, c: P) {
-    const W: f64 = 0.15;
-    const TALL: f64 = 2.1;
-    let peep = bump(s.on(-4.0, -3.4));
-    if s.b < -3.45 {
-        // out from behind the ball, and back at once (and as it is gone behind it, it stands beside it)
-        let an = -PI / 2.0 - dir * 0.9;
-        stick(fx, s.me, polar(s.me, an, 0.7 + 1.2 * peep), LOW, W);
+    if b >= 0.0 {
+        fx.star(up(there(1.0, 0.1), MID + 0.2), 0.8, CHEESE_HI, s.age, s.seed + 1);
+    }
+    let Some(ball) = ball.filter(|_| !domed && b < gone) else {
+        return;
+    };
+    // what it is for: it sniffs, it comes, it touches; nothing happens, it looks at us; and then
+    let sniffs = 0.09 * bump((4.0 * b).rem_euclid(1.0)) * f64::from(b > -3.3 && b < -0.2) * (1.0 - hop);
+    let nose = 0.12 * ei(s.on(-0.3, 0.0)) * (1.0 - eio(s.on(0.12, 0.35)));
+    let looks = eio(s.on(0.3, 0.5)) * f64::from(b < SNAP);
+    let mut pose = Pose {
+        off: (-dir * (far + nose), -0.35 * hop),
+        roll: -dir * 57.0 * far * (1.0 - looks),
+        size: 1.0 + 0.07 * looks,
+        lift: 0.5 * looks,
+        squash: sniffs,
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    if since >= 0.0 && b < PLOP {
+        // it is wider than it was: a bulge to each side of the bar; it tugs on two and a half
+        let tug = bump(s.on(1.45, 1.75)) + ei(s.on(2.15, PLOP));
+        pose = Pose {
+            off: (-dir * LURED + dir * 0.35 * tug, 0.05 * ring(since, 5.0, 0.3)),
+            squash: 0.34 + 0.12 * tug + 0.1 * ring(since, 4.0, 0.3),
+            way: 0.0,
+            ..Pose::REST
+        };
+        fx.pose(ball, pose);
         return;
     }
-    let start = (s.me.0 - dir * 1.3, s.me.1 + 0.5);
-    let out = pop(s.on(-3.55, -3.25));
-    let run = s.on(-3.0, -0.32) * 9.0;
-    let hop = run.fract();
-    let (mut foot, mut lift, mut lean) = (
-        along(start, stands, (run.floor() + eio(hop)) / 9.0),
-        0.42 * bump(hop),
-        -dir * (0.22 - 0.3 * hop),
-    );
-    if s.b > -0.32 {
-        (foot, lift) = (stands, 0.0);
-        // it bends back, and tik
-        let back = eio(s.on(-0.32, -0.1)) * (1.0 - ei(seg(s.age, -0.045, 0.0)));
-        lean = dir * 0.35 * back;
+    if b >= PLOP {
+        // plop: home it flies, with a waist
+        let u = s.on(PLOP, PLOP + 0.45);
+        let since = s.since(PLOP);
+        let landed = s.since(PLOP + 0.45);
+        pose = Pose {
+            off: (-dir * LURED * (1.0 - eo(u)), -1.5 * bump(u)),
+            lift: 1.6 * bump(u),
+            squash: 0.34 * ring(since, 2.6, 0.55) - 0.16 * fade(landed, 0.14) * f64::from(landed >= 0.0),
+            way: 0.0,
+            roll: dir * 20.0 * ring(since, 1.5, 0.6),
+            ..Pose::REST
+        };
+        let at = (c.0 + pose.off.0, c.1 + pose.off.1);
+        let a = 1.0 - s.on(3.2, 3.8);
+        // the groove round its middle
+        let groove: Vec<(P, f64)> = (0..=8)
+            .map(|i| {
+                let v = lerp(-1.0, 1.0, f64::from(i) / 8.0);
+                (
+                    (at.0 + 0.16 * dir * (1.0 - v * v), at.1 + 0.9 * v),
+                    0.085 * (1.0 - 0.6 * v * v),
+                )
+            })
+            .collect();
+        fx.band(MID + 0.3 + pose.lift, groove, COAT, 0.0, false, 0.75 * a);
+        fx.star(up((c.0 - dir * LURED, c.1), MID + 0.2), 1.3, WIRE, since, s.seed + 12);
     }
-    let mut h = MID + 0.2;
-    let whack = s.since(1.0);
-    // it ducks away from under the big one, hops for joy, and rides off on it
-    if s.age > 0.12 {
-        lean = dir * 0.12;
-        let away = eio(seg(s.age, 0.14, 0.42));
-        foot = (foot.0 + dir * 1.1 * away, foot.1 + 0.35 * away);
-    }
-    if whack > 0.0 {
-        let joy = seg(whack, 0.2, 0.86) * 3.0;
-        lift = 1.0 * bump(joy.fract()) * f64::from(joy < 3.0);
-        lean = 0.24 * sin(TAU * joy * 0.5);
-        let (butt, tip, high, shown) = swing(s, c, far);
-        let on = eio(s.on(1.95, 2.3));
-        if on > 0.0 {
-            let seat = along(tip, butt, 0.3);
-            foot = along(foot, (seat.0, seat.1 - 0.5), on);
-            lift = 1.5 * bump(on);
-            h = high + 0.6;
-        }
-        if shown < 0.02 {
-            return;
-        }
-    }
-    let foot = (foot.0, foot.1 - lift);
-    let tall = TALL * out * (1.0 - 0.12 * fade(s.age, 0.1) * f64::from(s.age > 0.0));
-    let mut tip = (foot.0 + tall * sin(lean), foot.1 - tall * cos(lean));
-    let tap = ei(seg(s.age, -0.045, 0.0)) * (1.0 - eio(seg(s.age, 0.05, 0.14)));
-    tip = along(tip, shoulder, tap);
-    stick(fx, foot, tip, h, W);
-    if lift < 0.05 && s.b < -0.32 {
-        fx.puff(up(foot, 0.4), 0.28, SCRAP, seg(hop, 0.0, 0.4), s.seed + run as u64);
-    }
-    fx.star(up(shoulder, MID + 0.5), 0.8, HICKORY_HI, s.age, s.seed + 1);
+    fx.pose(ball, pose);
 }
 
-/// What it leaves: the dot of the little one, and the trunk's print with the acorn at its end.
-fn felled(fx: &mut Fx, s: &Strike) {
-    let since = s.since(1.0);
-    let (c, far) = behind(s);
-    if since < 0.0 || !fx.seen(c, 9.0) {
+/// What it smells: a ribbon that winds from the cheese to its nose.
+fn scent(fx: &mut Fx, s: &Strike, from: P, to: P) {
+    let u = eo(s.on(-3.5, -2.9));
+    let a = u * (1.0 - s.on(-0.6, -0.2));
+    if a <= 0.0 {
         return;
     }
-    let to = |x: f64, y: f64| off(polar(c, far, 0.3), far, x, y);
-    let w = TRUNK.1;
-    let shape = [
-        to(0.0, 0.0),
-        to(0.3, 0.8 * w),
-        to(1.0, 0.75 * w),
-        to(1.6, 0.4 * w),
-        to(2.2, w),
-        to(5.6, w),
-        to(5.9, 0.0),
-        to(5.6, -w),
-        to(2.2, -w),
-        to(1.6, -0.4 * w),
-        to(1.0, -0.75 * w),
-        to(0.3, -0.8 * w),
-    ];
-    let mut line = smooth(&shape, 3);
-    line.push(line[0]);
-    fx.press(&shape, 0.35);
-    fx.stain().stroke(&line, 0.13, 0.13, hex(0xc79a62), 0.75);
-    let dir = -cos(far).signum();
-    fx.stain().disc((c.0 + dir * 1.75, c.1 - 0.6), 0.16, hex(0xb98c5c), 0.8);
+    let pts: Vec<(P, f64)> = (0..=14)
+        .map(|i| {
+            let v = f64::from(i) / 14.0 * u;
+            let p = along(from, to, v);
+            let wave = 0.3 * sin(TAU * (1.6 * v - 1.2 * s.t)) * bump(0.15 + 0.7 * v);
+            ((p.0, p.1 - 1.1 * bump(v) + wave), 0.11 * bump(0.12 + 0.76 * v) + 0.02)
+        })
+        .collect();
+    fx.band(MID + 0.8, pts, CHEESE_HI, 0.0, true, 0.9 * a);
+}
+
+/// What it leaves: the print of its board, and crumbs.
+fn crumbs(fx: &mut Fx, s: &Strike) {
+    let since = s.since(SNAP);
+    let (c, trap, dir) = baited(s);
+    if since < 0.0 || !fx.seen(c, 6.0) {
+        return;
+    }
+    let (x0, x1, w) = BOARD;
+    let corners = [(x0, -w), (x1, -w), (x1, w), (x0, w)].map(|(x, y)| (trap.0 + dir * x, trap.1 + y));
+    fx.press(&corners, 0.4);
+    let mut pen = fx.stain();
+    for i in 0..4 {
+        pen.line(corners[i], corners[(i + 1) % 4], 0.12, PLANK_LO, 0.5);
+    }
+    for i in 0..9u64 {
+        let p = (
+            trap.0 + dir * lerp(0.2, 3.4, rnd(s.seed, 70 + i)),
+            trap.1 + 1.9 * (rnd(s.seed, 90 + i) - 0.5),
+        );
+        pen.disc(p, 0.08 + 0.09 * rnd(s.seed, 110 + i), CHEESE, 0.9);
+    }
 }
 
 // ---- RIMSHOT: basketball
@@ -858,6 +1044,12 @@ fn net(fx: &mut Fx, at: P, tilt: f64, k: f64, rattle: f64, h: f64, near: bool, d
     fx.tool(t);
 }
 
+/// When, in beats after the one, it has run itself out and lies on the front of the rim; when the stick gives it a push;
+/// and when it hangs in the net.
+const LIES: f64 = 2.15;
+const PUSH: f64 = 3.0;
+const IN: f64 = 3.27;
+
 /// Where the whacked ball is on its way up, round the rim and into the net, `t` beats after the one: from its place, up
 /// being up, and how high off the page.
 fn rebounds(t: f64, dir: f64) -> (P, f64) {
@@ -872,16 +1064,19 @@ fn rebounds(t: f64, dir: f64) -> (P, f64) {
             (x * eio(u) + dir * 0.7 * bump(u), lerp(0.0, top, u) + 3.6 * bump(u)),
             0.5 + 2.4 * bump(u),
         )
-    } else if t < 2.35 {
+    } else if t < LIES {
         // round and round, slower and slower
-        let u = seg(t, 1.0, 2.35);
+        let u = seg(t, 1.0, LIES);
         let a = a0 + dir * TAU * 2.25 * eo(u);
         let p = on(a, lerp(1.0, 0.72, u));
         ((p.0, p.1 + 0.5 * bump(seg(t, 1.0, 1.16))), 0.9)
     } else {
-        let u = seg(t, 2.35, 2.62);
+        // there it lies, to and fro, and will not fall; a push, and it does
         let p = on(a0 + dir * TAU * 2.25, 0.72);
-        let sway = ring((t - 2.62).max(0.0), 1.6, 0.8) * f64::from(t > 2.62);
+        let still = 1.0 - eio(seg(t, PUSH - 0.45, PUSH - 0.2));
+        let p = (p.0 + 0.3 * dir * still * sin(TAU * 1.7 * (t - LIES)), p.1);
+        let u = seg(t, PUSH, IN);
+        let sway = ring((t - IN).max(0.0), 1.6, 0.8) * f64::from(t > IN);
         (along(p, (0.0, -0.14 * sway), ei(u)), 0.9 * (1.0 - u))
     }
 }
@@ -889,7 +1084,7 @@ fn rebounds(t: f64, dir: f64) -> (P, f64) {
 /// How the rim rattles at `t` beats.
 fn rattles(t: f64) -> f64 {
     let hit = |t0: f64, k: f64| if t > t0 { k * ring(t - t0, 5.0, 0.4) } else { 0.0 };
-    hit(1.0, 1.0) + hit(1.4, 0.5) + hit(1.9, 0.35) + hit(2.62, 0.6)
+    hit(1.0, 1.0) + hit(1.4, 0.5) + hit(1.9, 0.35) + hit(IN, 0.6)
 }
 
 fn rimshot(fx: &mut Fx, s: &Strike) {
@@ -898,14 +1093,12 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
     let dir = s.dir();
     dribbles(fx, s, go, dir);
     let c = struck(shot);
-    // the stick flies over, end over end, and hits from below
-    if shot.gone >= 0.0 && shot.age < 0.3 * s.beat {
+    // the stick flies over, end over end, and hits from below (off a dome it only goes on, and is gone)
+    let stays = s.blows.first().is_some_and(|b| !b.shielded);
+    let gone_by = if stays { 0.0 } else { 0.3 * s.beat };
+    if shot.gone >= 0.0 && shot.age < gone_by {
         let u = shot.u;
-        let p = along(
-            polar(s.me, s.way, 1.2),
-            (c.0 - dir * 0.7, c.1 + 1.5),
-            eo(seg(u, 0.0, 0.18)) * 0.0 + u,
-        );
+        let p = along(polar(s.me, s.way, 1.2), (c.0 - dir * 0.7, c.1 + 1.5), u);
         let an = -PI / 2.0 + dir * (0.55 + TAU * 2.0 * (1.0 - u));
         let through = eo(seg(shot.age, 0.0, 0.12));
         let p = (p.0 + dir * 0.35 * through, p.1 - 0.7 * through);
@@ -947,6 +1140,9 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
     // CRACK: nothing round, nothing soft
     crack(fx, up((c.0 - dir * 0.3, c.1 + 0.8), MID + 1.2), s.now, dir);
     let t = s.age / s.beat;
+    if stays {
+        by_the_hoop(fx, s, c, t, caught);
+    }
     if caught {
         let (p, lift) = rebounds(t, dir);
         fx.pose(
@@ -954,7 +1150,8 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
             Pose {
                 off: (p.0, -p.1),
                 lift,
-                roll: dir * (720.0 * eo(seg(t, 0.0, 2.6)) + 14.0 * ring((t - 2.62).max(0.0), 1.6, 0.8)),
+                roll: dir * (720.0 * eo(seg(t, 0.0, LIES)) + 14.0 * ring((t - IN).max(0.0), 1.6, 0.8))
+                    + if t > LIES { 57.0 * p.0 } else { 0.0 },
                 squash: 0.22 * fade(s.age, 0.12) - 0.2 * fade((t - 1.0).max(0.0), 0.12) * f64::from(t >= 1.0),
                 way: PI / 2.0,
                 ..Pose::REST
@@ -971,7 +1168,7 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
             );
         }
         // swish
-        let since = s.since(2.6);
+        let since = s.since(IN - 0.02);
         for i in 0..6u64 {
             let u = seg(since, 0.0, 0.35);
             if u > 0.0 && u < 1.0 {
@@ -984,6 +1181,50 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
         // nobody comes down: the rim still trembles, and it all folds away
         let k = 1.0 - ei(s.on(1.4, 2.2));
         board(fx, c, 0.3 * (1.0 - k), k, 0.4 * ring(s.age, 6.0, 0.4), LOW);
+    }
+}
+
+/// The stick after its whack, `t` beats on: it comes down on its butt beside the hoop and looks after the ball as that runs
+/// round the rim. When the ball lies there and will not fall, it bends over, looks closer, and gives it a push, as small
+/// as a push can be. Then it goes home, end over end. (If nobody comes down it stands and looks up, and goes.)
+fn by_the_hoop(fx: &mut Fx, s: &Strike, c: P, t: f64, caught: bool) {
+    let dir = s.dir();
+    let foot = (c.0 - 2.5 * dir, c.1 + 0.6);
+    let goes = if caught { 3.45 } else { 2.2 };
+    if t >= goes + 0.5 {
+        return;
+    }
+    let falls = seg(t, 0.0, 0.85);
+    let away = seg(t, goes, goes + 0.5);
+    // how far it leans to the hoop, radians
+    let lean = if caught {
+        let looks = seg(t, 0.95, 1.05) * (1.0 - seg(t, LIES - 0.1, LIES));
+        0.16 * looks * dir * rebounds(t, dir).0.0 + 0.24 * eio(seg(t, LIES, 2.5)) - 0.42 * eio(seg(t, 2.62, 2.86))
+            + 0.78 * ei(seg(t, 2.88, PUSH))
+            - 0.6 * eo(seg(t, PUSH + 0.04, 3.35))
+    } else {
+        -0.2 * eio(seg(t, 0.95, 1.2))
+    };
+    let up_right = -0.5 * PI;
+    let stands = polar(foot, up_right + dir * lean, 1.5);
+    let hop = 0.4 * bump(seg(t, 0.85, 1.08)) + 0.3 * bump(seg(t, goes - 0.25, goes));
+    let mut p = along((c.0 - 0.7 * dir, c.1 + 1.5), stands, eio(falls));
+    p.1 -= 2.0 * bump(falls) + hop;
+    let mut an = up_right + dir * (lean + lerp(0.55, TAU, falls));
+    p.0 -= 7.0 * dir * away;
+    p.1 -= 1.8 * bump(away);
+    an -= dir * TAU * 1.5 * away;
+    let k = 1.0 - ei(seg(away, 0.75, 1.0));
+    stick(
+        fx,
+        polar(p, an, -1.5 * k),
+        polar(p, an, 1.5 * k),
+        MID + 0.5 + 1.2 * bump(falls) + bump(away),
+        0.2,
+    );
+    fx.puff(up(foot, LOW), 0.5, SCRAP, seg(t, 0.85, 1.35), s.seed + 41);
+    if caught {
+        fx.star(up(polar(p, an, 1.5), MID + 1.4), 0.5, WHITE, s.since(PUSH), s.seed + 43);
     }
 }
 
@@ -1068,11 +1309,11 @@ fn netted(fx: &mut Fx, w: &Worn) {
     }
     // at the end it is hauled up and off, and the ball drops out of the net
     let at = (w.at.0, w.at.1 - 9.0 * ei(out));
-    let rattle = rattles(t) + 0.12 * fade(w.t - (w.t / w.beat).floor() * w.beat, 0.1) * f64::from(t > 3.0);
+    let rattle = rattles(t) + 0.12 * fade(w.t - (w.t / w.beat).floor() * w.beat, 0.1) * f64::from(t > 4.0);
     let tilt = 0.03 * rattle;
     board(fx, at, tilt, 1.0, rattle, LOW);
-    if t > 2.44 {
-        let drop = 0.7 * bump(seg(t, 2.5, 2.95)) + 0.12 * ring((t - 2.95).max(0.0), 1.6, 0.6);
+    if t > PUSH + 0.09 {
+        let drop = 0.7 * bump(seg(t, 3.15, 3.6)) + 0.12 * ring((t - 3.6).max(0.0), 1.6, 0.6);
         net(fx, at, tilt, 1.0, rattle, MID + 0.2, true, drop);
     } else {
         net(fx, at, tilt, 1.0, rattle, LOW + 0.1, true, 0.0);
