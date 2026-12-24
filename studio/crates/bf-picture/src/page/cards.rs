@@ -7,7 +7,8 @@
 //! | then, until the bar's end | it is torn away; its balls drop to the page, the rail comes down |
 //! | from bar 2's one | the match: the rail, the numbers, the slips ([`super::hud`]) |
 //! | the K.O.'s bar | K.O.!, the blow's number, the losers' half of the rail breaks |
-//! | then to the last bar | the winners' headline, a bar later their photo, on it the ask |
+//! | then, where there is time | the winners' headline, and a bar later the last blow once more ([`super::replay`]) |
+//! | then to the last bar | their photo, on it the ask |
 //! | the last bar | the next fight's bill, empty; on its last beat it fills up into frame 0 |
 
 use bf_barfight::Match;
@@ -15,6 +16,7 @@ use bf_barfight::time::{VICTORY_AFTER, victory_bar};
 
 use super::bill::{self, Bill};
 use super::photo::Photo;
+use super::replay::Replay;
 use super::{BarArt, BarPicture};
 use crate::config::DUR;
 use crate::img::Rgb8;
@@ -81,6 +83,8 @@ pub(crate) struct Times {
     pub(super) photo: Option<f64>,
     /// When the ask lands on the photo: on the photo's last beat that leaves [`ASKED_FOR`] to read it.
     pub(super) ask: Option<f64>,
+    /// When the last blow is shown once more, where there is time for it: before the photo, which waits for it.
+    pub(crate) replay: Option<Replay>,
 }
 
 impl Times {
@@ -102,8 +106,11 @@ impl Times {
                 .map(|&(photo, ask)| (won + photo * beat, ask * beat))
                 .find(|(photo, ask)| photo + ask <= by)
                 .unwrap_or((won, beat));
-            let whole = ((by - photo) / beat).floor() * beat;
-            (photo, photo + whole.max(soonest))
+            let whole = |photo: f64| ((by - photo) / beat).floor() * beat;
+            match m.t_ko.and_then(|ko| Replay::new(ko, won, by, beat)) {
+                Some((replay, photo)) => (photo, photo + whole(photo), Some(replay)),
+                None => (photo, photo + whole(photo).max(soonest), None),
+            }
         });
         Times {
             bar,
@@ -112,8 +119,9 @@ impl Times {
             last,
             ko: m.t_ko,
             won,
-            photo: ending.map(|(photo, _)| photo),
-            ask: ending.map(|(_, ask)| ask),
+            photo: ending.map(|(photo, ..)| photo),
+            ask: ending.map(|(_, ask, _)| ask),
+            replay: ending.and_then(|(.., replay)| replay),
         }
     }
 
