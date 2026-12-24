@@ -23,7 +23,7 @@ use bf_barfight::kit::Level;
 use bf_barfight::world::glass_ends;
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
-use bf_core::roster::short_team_name;
+use bf_core::roster::team_name;
 
 use super::hud::{Hud, Lamp, TurnOn, note};
 use super::paint::{self, CREAM, INK, Ink, Layer, Letters, Stand, face, fat, mix, over};
@@ -62,8 +62,9 @@ const NAME_Y: i32 = 102;
 const TOTAL: ((u32, i32), (u32, i32)) = ((3, 97), (2, 102));
 /// A new leader's total, on its turn's last beat: its size and for how long it stands so.
 const LEADS: (u32, f64) = (4, 0.3);
-/// How far a name and a total stay apart at the least, with their ink.
+/// How far a name and a total stay apart at the least, with their ink; and how wide a name may be, beside any total.
 const APART: i32 = 4;
+const NAME_WIDE: i32 = 96;
 
 /// The bar of music: its middle row; its staff's columns; its heads' columns, the bar line's, and the same where the
 /// loudness stands before them.
@@ -113,8 +114,10 @@ const FORTE: [&str; 15] = [
 
 /// The rail of one match.
 pub(super) struct Rail {
-    /// The sides' names as it writes them, and their inks.
+    /// The sides' names as it writes them, whether in letters as wide as they are bold or in narrow ones as high (a long
+    /// name has room whole only so), and their inks.
     names: [String; 2],
+    narrow: [bool; 2],
     inks: [Ink; 2],
     /// The board with the light on neither half, on side A's and on side B's.
     boards: OnceLock<[Layer; 3]>,
@@ -127,9 +130,10 @@ impl Rail {
     pub(super) fn new(m: &Match, art: &BarArt) -> Rail {
         let names = [Side::A, Side::B].map(|side| {
             let balls = m.balls.iter().filter(|b| b.side == side).count();
-            short_team_name(&opening::clean(&art.names[side.index()], 40), balls)
+            named(&opening::clean(&art.names[side.index()], 40), balls)
         });
         Rail {
+            narrow: names.each_ref().map(|name| opening::width(name, 2) > NAME_WIDE),
             names,
             inks: Ink::of(art.colors),
             boards: OnceLock::new(),
@@ -204,10 +208,15 @@ impl Rail {
         whole.lay(img, (by.0.round() as i32, by.1.round() as i32), 1.0);
     }
 
+    /// How wide the name of the side `s` is on it.
+    fn wide(&self, s: usize) -> i32 {
+        opening::width(&self.names[s], if self.narrow[s] { 1 } else { 2 })
+    }
+
     /// Files the names of a broken rail, which stay to be read.
     fn names_only(&self, log: &mut DrawLog) {
         for (s, name) in self.names.iter().enumerate() {
-            let w = opening::width(name, 2);
+            let w = self.wide(s);
             let x = if s == 0 {
                 STRINGS.0[0] + 1
             } else {
@@ -273,12 +282,16 @@ impl Rail {
             ((x1 - 1, Stand::Right), (x0, Stand::Left))
         };
         let at = |x: i32, y: i32| (f64::from(x), f64::from(y));
-        let on = small(2, (name, name), (1, 1)).write(s, &self.names[i], at(outer.0, NAME_Y), outer.1, 1.0);
+        let letters = Letters {
+            tall: self.narrow[i],
+            ..small(if self.narrow[i] { 1 } else { 2 }, (name, name), (1, 1))
+        };
+        let on = letters.write(s, &self.names[i], at(outer.0, NAME_Y), outer.1, 1.0);
         note(log, on, &self.names[i]);
         let total = whole(hud.total(m, side, t)).to_string();
         // the side that has just taken the lead: in its own light tone for a moment, and big where its name leaves room
         let led = hud.led(side, t).is_some_and(|u| u < LEADS.1);
-        let room = STRINGS.1 - opening::width(&self.names[i], 2) - APART;
+        let room = STRINGS.1 - self.wide(i) - APART;
         let ((size, y), (less, lower)) = TOTAL;
         let (size, y) = match total.len() {
             4.. => (less, lower),
@@ -428,6 +441,16 @@ impl Rail {
             );
         }
     }
+}
+
+/// The name of a side of `balls` balls of the fighter shown as `shown`, whole: the two longest (CONTRABASS CLARINETS and
+/// SUB-CONTRABASS SAXES) as players say them.
+fn named(shown: &str, balls: usize) -> String {
+    let name = team_name(shown, balls);
+    if opening::width(&name, 1) <= NAME_WIDE {
+        return name;
+    }
+    team_name(&shown.replace("CONTRABASS", "CONTRA"), balls)
 }
 
 /// HP as a total shows it: whole, and never 0 while there is any.
