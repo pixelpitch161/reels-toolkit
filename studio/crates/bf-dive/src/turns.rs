@@ -388,7 +388,8 @@ impl Fight {
                 break;
             }
             // (nobody ends its walk on somebody)
-            if self.who(q).is_some_and(|v| v != me) && (i + 1 == n || !self.passes()) {
+            let passes = self.passes() || self.stood.over.has(q);
+            if self.who(q).is_some_and(|v| v != me) && (i + 1 == n || !passes) {
                 break;
             }
             let time = last - space * (n - 1 - i) as f64;

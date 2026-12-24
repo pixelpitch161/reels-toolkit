@@ -219,6 +219,11 @@ pub(crate) trait Lasts {
         None
     }
 
+    /// The squares on which everybody walks right over whoever is there: a bridge, for one. Nobody ends a walk on them.
+    fn walked_over(&self, fight: &Fight, it: It) -> Squares {
+        Squares::NONE
+    }
+
     /// The same thing after pieces of the floor have changed places ([`Fight::carry`]), `to` being where every square is then
     /// (most of them where they were). For everything that has a square of its own; the picture gets to know it by itself.
     fn carried(&self, to: &dyn Fn(At) -> At) -> Option<Own> {
@@ -245,6 +250,8 @@ pub(crate) struct Stood {
     pub fences: [Squares; 4],
     /// One step leads side so-and-so from the first square to the second.
     pub ways: [Option<(u8, u8, u8)>; 4],
+    /// Whoever is on one of these is walked over.
+    pub over: Squares,
 }
 
 /// Something that is told to the drawing of a move: what it is called, on which squares it is, whom it is about, and a
@@ -454,6 +461,7 @@ impl Fight {
             let (lasts, it) = (stay.own.lasts(), stay.it());
             let side = self.field.side[it.by];
             stood.shut.join(lasts.stands(self, it));
+            stood.over.join(lasts.walked_over(self, it));
             let bars = lasts.bars(self, it);
             if !bars.none() {
                 for (_, to) in stood.to.iter_mut().enumerate().filter(|t| t.0 != usize::from(side)) {
