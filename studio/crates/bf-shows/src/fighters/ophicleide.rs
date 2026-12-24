@@ -2,9 +2,11 @@
 //! snake in the world, one actor in all four: a brass tube of a snake with round keys for spots and emerald eyes, its own
 //! glass ball the rattle on its tail. It is sly, and it is never to blame.
 //!
-//! - Ordinary, Whiplash (wave, plain hit): its own ball jerks it back and cracks it like a whip, nose first into the enemy.
-//!   Then it has whiplash: a white neck brace clicks shut round its neck, one more every time (it is all neck). It is
-//!   thrown over the top or under it, where no other ball lies, in the middle row this way once and that way once.
+//! - Ordinary, Whiplash (wave, plain hit): its own ball jerks it back and cracks it like a whip, head first into the enemy.
+//!   Three ends by count: its jaws come apart, it bolts the enemy whole, a bulge as big as a ball goes down its neck, does
+//!   not agree with it, and comes up again; the vet's cone comes down its neck, and now it bites and bites and does not
+//!   reach; it jumps out of its own skin, which hangs over the enemy like a nightcap, and stands there in its shorts.
+//!   It is thrown over the top or under it, where no other ball lies, in the middle row this way once and that way once.
 //! - LV2, FORBIDDEN FRUIT (FREEZE): a tree shoots up beside the enemy, and a snake hangs out of it with an apple. The
 //!   enemy bites; it gets dark; the snake drops the apple at its feet and points with its tongue: that one did it. The
 //!   bolt comes, the garden withers, and a fig leaf comes down on what the enemy is ashamed of: it stays under it for as
@@ -94,6 +96,16 @@ struct Face {
     tongue: f64,
     /// Its pupil runs round and round: where it is, in turns.
     daze: Option<f64>,
+    /// What colour its skin has turned, and how far (sick, ashamed, without its brass).
+    hue: (Col, f64),
+}
+
+impl Face {
+    /// Its skin and the bands on it, as they are now.
+    fn skin(&self) -> (Col, Col) {
+        let (col, k) = self.hue;
+        (mix(HIDE, col, k), mix(BAND, mix(col, INK, 0.35), k))
+    }
 }
 
 /// It looks at you.
@@ -105,6 +117,7 @@ const CALM: Face = Face {
     eye: 1.0,
     tongue: 0.0,
     daze: None,
+    hue: (HIDE, 0.0),
 };
 /// It is about to bite you.
 const MEAN: Face = Face {
@@ -115,6 +128,7 @@ const MEAN: Face = Face {
     eye: 1.0,
     tongue: 1.0,
     daze: None,
+    hue: (HIDE, 0.0),
 };
 /// It had no idea.
 const SCARED: Face = Face {
@@ -125,6 +139,7 @@ const SCARED: Face = Face {
     eye: 1.38,
     tongue: 0.0,
     daze: None,
+    hue: (HIDE, 0.0),
 };
 
 /// `p` turned by `a` about `c` (y up, so a positive one turns it up).
@@ -146,10 +161,11 @@ fn under(c: P, rx: f64, ry: f64, cut: f64) -> Vec<P> {
 /// An eye on `t` round `c`, `r` big: emerald with a slit, its lid down to `lid`, its pupil moved by `look`.
 fn eye(t: &mut Tool, c: P, r: f64, f: &Face, tall: f64) {
     let (rx, ry) = (r * 0.94, r * tall);
+    let (hide, band) = f.skin();
     t.oval(c, rx + 0.075, ry + 0.075, INK).flat();
     if f.lid < 0.12 {
         // shut: a lid with its lashes' line
-        t.oval(c, rx, ry, HIDE).flat();
+        t.oval(c, rx, ry, hide).flat();
         t.taper(
             &[
                 (c.0 - rx, c.1 - 0.1 * ry),
@@ -191,7 +207,7 @@ fn eye(t: &mut Tool, c: P, r: f64, f: &Face, tall: f64) {
             })
             .collect();
         lid.push((c.0 - rx, c.1 + y * ry));
-        t.slab(&lid, mix(HIDE, BAND, 0.35)).flat();
+        t.slab(&lid, mix(hide, band, 0.35)).flat();
         t.taper(
             &[(c.0 - rx - 0.05, c.1 + y * ry), (c.0 + rx + 0.05, c.1 + y * ry)],
             0.05,
@@ -204,14 +220,29 @@ fn eye(t: &mut Tool, c: P, r: f64, f: &Face, tall: f64) {
 
 /// Its head seen from the side on `t`: the end of its neck at the page's middle, looking along x.
 fn profile(t: &mut Tool, f: &Face) {
-    const HINGE: P = (0.42, -0.12);
+    jaw(t, f);
+    skull(t, f);
+}
+
+/// Where its jaws hang in its head, and the points of a part of it, turned up by `a` round there.
+fn hinged(pts: &[P], a: f64) -> Vec<P> {
+    (pts.iter().map(|&p| about((0.42, -0.12), p, a)))
+        .map(|(x, y)| (x * HEAD, y * HEAD))
+        .collect()
+}
+
+/// How far its two jaws are turned up.
+fn gape(f: &Face) -> (f64, f64) {
+    (0.42 * f.open, -0.72 * f.open)
+}
+
+/// What of its head lies under a thing between its jaws: the inside of its mouth, its tongue, its lower jaw.
+fn jaw(t: &mut Tool, f: &Face) {
     let k = HEAD;
-    let (upper, lower) = (0.42 * f.open, -0.72 * f.open);
-    let on = |x: f64, y: f64, a: f64| -> P {
-        let p = about(HINGE, (x, y), a);
-        (p.0 * k, p.1 * k)
-    };
-    let part = |pts: &[P], a: f64| -> Vec<P> { pts.iter().map(|&(x, y)| on(x, y, a)).collect() };
+    let (upper, lower) = gape(f);
+    let (hide, band) = f.skin();
+    let on = |x: f64, y: f64, a: f64| hinged(&[(x, y)], a)[0];
+    let part = hinged;
     // the eye on its other side looks over its brow
     t.dot(on(1.2, 0.66, upper), 0.2 * k * f.eye, INK).flat();
     t.dot(on(1.2, 0.68, upper), 0.13 * k * f.eye, EMERALD).flat();
@@ -264,11 +295,20 @@ fn profile(t: &mut Tool, f: &Face) {
         (0.02, -0.48),
         (-0.2, -0.3),
     ];
-    t.slab(&part(&jaw, lower), mix(HIDE, BAND, 0.45));
+    t.slab(&part(&jaw, lower), mix(hide, band, 0.45));
     if f.open > 0.2 {
         t.slab(&part(&[(1.5, -0.12), (1.72, -0.07), (1.64, 0.2)], lower), FANG)
             .flat();
     }
+}
+
+/// What of it lies over that: its fangs, its skull, its eye.
+fn skull(t: &mut Tool, f: &Face) {
+    let k = HEAD;
+    let (upper, _) = gape(f);
+    let (hide, _) = f.skin();
+    let on = |x: f64, y: f64, a: f64| hinged(&[(x, y)], a)[0];
+    let part = hinged;
     // the upper fangs hang over it, also when it holds its mouth shut
     let long = lerp(0.3, 0.66, seg(f.open, 0.0, 0.5));
     t.slab(&part(&[(1.42, -0.02), (1.74, 0.0), (1.63, -long)], upper), FANG);
@@ -294,15 +334,20 @@ fn profile(t: &mut Tool, f: &Face) {
         (0.0, -0.34),
         (-0.2, -0.3),
     ];
-    t.slab(&part(&skull, upper), HIDE);
+    t.slab(&part(&skull, upper), hide);
     // the light along its brow and its cheek's key
     t.slab(
         &part(&[(0.2, 0.52), (0.55, 0.64), (0.62, 0.52), (0.3, 0.42)], upper),
-        mix(HIDE, WHITE, 0.45),
+        mix(hide, WHITE, 0.45),
     )
     .flat();
-    t.dot(on(0.42, 0.02, upper), 0.24 * k, KEY_RING).flat();
-    t.dot(on(0.42, 0.02, upper), 0.175 * k, KEY).flat();
+    let (ring_, key) = if f.hue.1 > 0.9 {
+        (hide, mix(hide, LIPS, 0.55))
+    } else {
+        (KEY_RING, KEY)
+    };
+    t.dot(on(0.42, 0.02, upper), 0.24 * k, ring_).flat();
+    t.dot(on(0.42, 0.02, upper), 0.175 * k, key).flat();
     t.dot(on(1.84, 0.2, upper), 0.055 * k, INK).flat();
     let c = on(1.0, 0.34, upper);
     eye(t, c, 0.31 * k * f.eye, f, 1.08);
@@ -415,8 +460,17 @@ fn front(t: &mut Tool, f: &Face) {
 }
 
 /// Its body along `pts`, tail first, over the page at `h`: the tube, its bands and its keys, counted from the head's end
-/// (`from` further on, for a stretch that is not the last). `lit` whitens the key a way from the head.
-fn body(fx: &mut Fx, h: f64, pts: &[P], (thin, thick): (f64, f64), from: f64, lit: &dyn Fn(f64) -> f64) {
+/// (`from` further on, for a stretch that is not the last). `lump`: how far behind its head a whole ball sits in it. `lit`
+/// whitens the key a way from the head.
+fn body(
+    fx: &mut Fx,
+    h: f64,
+    pts: &[P],
+    (thin, thick): (f64, f64),
+    from: f64,
+    lump: Option<f64>,
+    lit: &dyn Fn(f64) -> f64,
+) {
     let long: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
     if pts.len() < 2 || long < 0.12 {
         return;
@@ -430,6 +484,27 @@ fn body(fx: &mut Fx, h: f64, pts: &[P], (thin, thick): (f64, f64), from: f64, li
         let (p, a) = along_path(pts, u);
         (p, a, lerp(thin, thick, u.clamp(0.0, 1.0)))
     };
+    if let Some(d) = lump {
+        let (p, a, _) = at(d);
+        let round: Vec<P> = (0..24)
+            .map(|i| {
+                let an = f64::from(i) * TAU / 24.0;
+                let slim = 1.0 - 0.18 * cos(2.0 * an);
+                off(p, a, 1.5 * cos(an) * k, 1.16 * slim * sin(an) * k)
+            })
+            .collect();
+        t.slab(&round, HIDE);
+        t.slab(
+            &[
+                off(p, a, 0.8, -0.5),
+                off(p, a, 0.3, -0.78),
+                off(p, a, -0.4, -0.76),
+                off(p, a, 0.2, -0.56),
+            ],
+            mix(HIDE, WHITE, 0.5),
+        )
+        .flat();
+    }
     let first = ((from - FIRST) / KEYS).ceil().max(0.0) as u32;
     let mut i = first;
     loop {
@@ -528,27 +603,48 @@ fn rattle(fx: &mut Fx, s: &Strike, k: f64) {
 
 // ---- Whiplash
 
-/// Where its nose is at the hit, which way it looks there, and its body's line to it from its ball's rim: along the
-/// shot's own way, as bends and their length.
+/// The three ways it ends, by count.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// It bolts the enemy whole and cannot keep it down.
+    Gulp,
+    /// The cone from the vet, so that it cannot bite.
+    Cone,
+    /// It jumps out of its own skin.
+    Skin,
+}
+
+/// Without its skin; what it wears under it; its hearts.
+const PINK: Col = hex(0xff9dbb);
+const PINK_HI: Col = hex(0xffd3df);
+const HEART: Col = hex(0xe8263c);
+/// Sick to its stomach, and what comes up with the enemy.
+const SICK: Col = hex(0x8fc24a);
+const SLIME: Col = hex(0xc9f07a);
+/// The vet's cone: how far before its neck its wide end is, and how wide that is.
+const CONE: P = (2.72, 1.72);
+
+/// How its body lies at the hit, from its ball's rim along the shot's own way to where its neck ends, `stand` short of the
+/// enemy's middle: as bends and their length, and which way it looks there.
 struct Crack {
     from: P,
     bend: Bend,
     long: f64,
-    tip: P,
+    neck: P,
     way: f64,
 }
 
-fn struck(shot: &Shot, to: P, dir: f64) -> Crack {
+fn struck(shot: &Shot, to: P, dir: f64, stand: f64) -> Crack {
     let (touch, way) = shot.at(1.0);
     // nose first onto the glass, whatever way its line comes in; where something stopped the shot, there
-    let (tip, way) = if dist(touch, to) < 1.7 {
+    let (neck, way) = if dist(touch, to) < 1.7 {
         let way = turn(way, angle(touch, to), 0.75);
-        (polar(to, way, -1.02), way)
+        (polar(to, way, -stand), way)
     } else {
-        (touch, way)
+        (polar(touch, way, 1.02 - stand), way)
     };
-    let neck = polar(tip, way, -NOSE);
-    let (u0, u1) = (0.94 / shot.len.max(1.0), 1.0 - NOSE / shot.len.max(NOSE + 1.0));
+    let short = stand - 1.02;
+    let (u0, u1) = (0.94 / shot.len.max(1.0), 1.0 - short / shot.len.max(short + 1.0));
     let end = shot.at(u1).0;
     let pts: Vec<P> = (0..=BENDS)
         .map(|i| {
@@ -566,57 +662,155 @@ fn struck(shot: &Shot, to: P, dir: f64) -> Crack {
         from: pts[0],
         bend,
         long: pts.windows(2).map(|w| dist(w[0], w[1])).sum(),
-        tip,
+        neck,
         way,
     }
 }
 
-/// One neck brace round the body at `p`, which runs at `way` there: white foam with a strap, `k` of its size, its two
-/// halves `gap` apart.
-fn brace(fx: &mut Fx, h: f64, p: P, way: f64, k: f64, gap: f64) {
-    if k < 0.05 {
-        return;
+/// What it is after the hit: how far it has drawn back along its own line, its face, how big its head is, and how far
+/// behind it what it has bolted sits.
+struct After {
+    away: f64,
+    face: Face,
+    big: f64,
+    lump: Option<f64>,
+}
+
+/// When what it has bolted comes up again.
+const UP: f64 = 1.5;
+
+/// It has the enemy between its jaws: shut, gulp, down it goes; it does not agree with it; and out it comes again.
+fn gulps(s: &Strike, meal: bool, hard: bool) -> After {
+    let b = s.b;
+    let shut = eo(seg(b, 0.26, 0.42));
+    let mut face = Face {
+        open: 1.32 * (1.0 - shut),
+        brow: 1.0 - shut,
+        look: 0.6,
+        lid: lerp(1.0, 0.45, seg(b, 0.45, 0.6)),
+        ..CALM
+    };
+    if hard {
+        // on a dome its teeth ring
+        face = Face {
+            open: 0.95 + 0.1 * sin(s.t * 70.0) * fade(s.age, 0.8),
+            ..SCARED
+        };
+        return After {
+            away: 1.3 * eo(seg(b, 0.6, 1.2)),
+            face,
+            big: 1.32,
+            lump: None,
+        };
     }
-    for side in [-1.0, 1.0] {
-        let mut t = Tool::new(Place::along(up(off(p, way, 0.0, side * gap), h), way).scaled(k, k));
-        let y = if cos(way) >= 0.0 { -side } else { side };
-        let foam = hex(0xf6f7fb);
-        t.slab(
-            &[
-                (-0.36, 0.0),
-                (-0.4, 0.42 * y),
-                (-0.32, 0.66 * y),
-                (0.0, 0.6 * y),
-                (0.32, 0.66 * y),
-                (0.4, 0.42 * y),
-                (0.36, 0.0),
-            ],
-            foam,
-        );
-        t.slab(
-            &[(-0.38, 0.0), (-0.4, 0.2 * y), (0.4, 0.2 * y), (0.38, 0.0)],
-            hex(0x7ea3d8),
-        )
-        .flat();
-        fx.tool(t);
+    if !meal {
+        // nothing but shards left of it: it chews, and licks its lips
+        face.open = (1.32 * (1.0 - shut)).max(0.34 * sin(TAU * b).abs() * seg(b, 0.45, 0.6) * (1.0 - seg(b, 2.0, 2.1)));
+        face.tongue = bump(seg(b, 2.1, 2.7));
+        face.lid = lerp(1.0, 0.5, shut);
+        return After {
+            away: 0.9 * eo(seg(b, 0.45, 0.9)),
+            face,
+            big: lerp(1.32, 1.12, shut),
+            lump: None,
+        };
+    }
+    // down to here, there it sits, and back it comes
+    let down = eio(seg(b, 0.45, 0.92));
+    let back = ei(seg(b, UP - 0.32, UP));
+    let lump = (b > 0.36 && b < UP).then(|| lerp(lerp(-0.9, 2.9, down), -0.9, back));
+    let ill = seg(b, 0.95, 1.15);
+    let out = seg(b, UP - 0.03, UP + 0.06);
+    if ill > 0.0 {
+        face = Face {
+            lid: 1.0,
+            eye: 1.0 + 0.4 * ill,
+            brow: -ill,
+            look: -0.5 + 1.0 * back,
+            open: 1.25 * out * (1.0 - 0.75 * seg(b, UP + 0.25, UP + 0.6)),
+            tongue: seg(b, UP + 0.1, UP + 0.4) * (1.0 - seg(b, 2.6, 2.9)),
+            hue: (SICK, 0.6 * ill * (1.0 - seg(b, 2.3, 3.0))),
+            ..CALM
+        };
+    }
+    let trembles = 0.06 * sin(s.t * 62.0) * seg(b, 1.0, 1.15) * (1.0 - out);
+    After {
+        away: 1.55 * eo(seg(b, 0.42, 0.75)) - 0.5 * bump(seg(b, UP - 0.12, UP + 0.25)) + trembles,
+        face,
+        big: 1.32 - 0.14 * shut + 0.12 * bump(seg(b, UP - 0.15, UP + 0.3)),
+        lump,
     }
 }
 
-/// Its ball jerks it back, twice, and cracks it like a whip; it did not see that coming. The brace is for its neck.
+/// It wants to bite again; the cone does not reach.
+fn coned(s: &Strike) -> After {
+    let b = s.b;
+    let nip = |at: f64| bump(seg(b, at - 0.2, at + 0.16));
+    let bites = nip(1.0) + nip(1.5) + nip(2.0);
+    let sad = seg(b, 2.2, 2.4);
+    let face = if b < 0.5 {
+        Face {
+            daze: Some(s.now * 1.6),
+            lid: 1.0,
+            open: 0.2,
+            ..CALM
+        }
+    } else {
+        Face {
+            open: 0.9 * bites * (1.0 - seg(b, 2.05, 2.15)),
+            lid: lerp(1.0, 0.4, sad),
+            brow: lerp(1.0, 0.0, sad),
+            look: lerp(0.8, -0.2, sad),
+            tongue: 0.9 * seg(b, 1.62, 1.8) * (1.0 - seg(b, 1.9, 2.0)),
+            ..CALM
+        }
+    };
+    After {
+        away: 3.1 * eo(seg(b, 0.1, 0.45)) - 0.8 * bites,
+        face,
+        big: 1.0,
+        lump: None,
+    }
+}
+
+/// It has nothing on but its shorts.
+fn bared(s: &Strike) -> After {
+    let b = s.b;
+    let shame = seg(b, 1.05, 1.5);
+    After {
+        away: 3.3 * eo(seg(b, 0.12, 0.6)) + 0.05 * sin(s.t * 50.0) * seg(b, 1.0, 1.4),
+        face: Face {
+            lid: 1.0,
+            look: lerp(0.8, -0.9, eio(seg(b, 0.7, 0.95))) + 1.4 * eio(seg(b, 1.5, 1.7)),
+            brow: -1.0,
+            eye: 1.4,
+            open: 0.5 * fade(s.age, 0.5) + 0.22 * shame,
+            hue: (mix(PINK, HEART, 0.45 * shame), 1.0),
+            ..CALM
+        },
+        big: 1.0,
+        lump: None,
+    }
+}
+
+/// Its ball jerks it back, twice, and cracks it like a whip, head first into the enemy. How it ends goes by count.
 fn whiplash(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let dir = s.dir();
+    let end = [End::Gulp, End::Cone, End::Skin][s.nth % 3];
+    let prey = s.blows.iter().find(|b| b.slot == 0);
+    let stand = if end == End::Gulp { 2.0 } else { 1.02 + NOSE };
     let Crack {
         from,
-        bend: end,
+        bend: lies,
         long,
-        tip,
+        neck,
         way,
-    } = struck(shot, s.to, dir);
+    } = struck(shot, s.to, dir, stand);
     let bare = not_there_yet(s);
     let before = turns_before(s).min(4);
     // how it lies as it threatens: a short S toward the enemy
-    let aim = end[0].clamp(-0.6, 0.6);
+    let aim = lies[0].clamp(-0.6, 0.6);
     let ready: Bend = std::array::from_fn(|i| {
         let u = i as f64 / BENDS as f64;
         lerp(aim, 0.0, u) + 0.95 * sin(TAU * u + 0.5)
@@ -643,7 +837,7 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
         // the crack runs along it from its ball to its head
         let run = eio(seg(1.55 * ei(lash.sqrt()) - 0.55 * u, 0.0, 1.0));
         let threat = lerp(ready[i], back[i], jerk);
-        lerp(threat, end[i], if b >= 0.0 { 1.0 } else { run })
+        lerp(threat, lies[i], if b >= 0.0 { 1.0 } else { run })
     });
     let far = lerp(3.0 * out, 5.1, jerk);
     let far = lerp(far, long, if b >= 0.0 { 1.0 } else { ei(lash) });
@@ -658,24 +852,30 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
     // its nose is flat at the hit and springs back; the line's end is where that leaves its neck
     let age = s.age.max(0.0);
     let flat = match age {
-        _ if b < 0.0 => 0.0,
+        _ if b < 0.0 || end == End::Gulp => 0.0,
         age if age < 0.02 => 1.0,
         age => fade(age, 0.3) + 0.35 * ring(age, 5.0, 0.6),
     };
-    let neck = polar(tip, way, -NOSE * (1.0 - 0.5 * flat));
     let last = pts[pts.len() - 1];
     let hold = if b >= 0.0 { 1.0 } else { seg(lash, 0.6, 1.0) };
+    let tip = polar(neck, way, 0.5 * NOSE * flat);
     let steps = (pts.len() - 1) as f64;
     for (i, p) in pts.iter_mut().enumerate() {
         let u = i as f64 / steps;
         *p = (
-            p.0 + (neck.0 - last.0) * u * u * hold,
-            p.1 + (neck.1 - last.1) * u * u * hold,
+            p.0 + (tip.0 - last.0) * u * u * hold,
+            p.1 + (tip.1 - last.1) * u * u * hold,
         );
     }
     let mut face = MEAN;
+    let mut big = 1.0;
     if b < -3.0 {
         face.tongue = bump(2.0 * seg(b, -3.9, -3.3)).max(bump(seg(b, -3.4, -3.05)));
+    } else if b < 0.0 && end == End::Gulp {
+        // hungry: with every jerk its jaws come further apart
+        face.tongue = 0.0;
+        face.open = 0.12 + 0.4 * eo(seg(b, -3.0, -2.8)) + 0.35 * eo(seg(b, -2.0, -1.8)) + 0.45 * eo(seg(b, -1.0, -0.6));
+        big = 1.0 + 0.32 * seg(b, -1.0, -0.4);
     } else if b < 0.0 {
         face = SCARED;
         face.open = 0.35 + 0.3 * jerk;
@@ -698,59 +898,39 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
             },
         );
     }
-    // after it, it goes home as stiff as a stick
-    let home = eio(s.on(2.2, 3.7));
+    let meal = prey.filter(|p| !p.popped && !p.shielded);
+    let mut lump = None;
+    // after it, it goes home
+    let home = eio(s.on(2.4, 3.65));
     if b >= 0.0 {
-        let away = 0.75 * eo(seg(age, 0.05, 0.4));
-        let left = (long - away - 0.4) * (1.0 - home);
-        pts = pts_short(&pts, left / long);
-        face = Face {
-            open: 0.1 + 0.3 * fade(age, 0.4),
-            lid: 1.0,
-            daze: Some(s.now * 1.6),
-            ..CALM
+        let after = match end {
+            End::Gulp => gulps(s, meal.is_some(), prey.is_some_and(|p| p.shielded)),
+            End::Cone => coned(s),
+            End::Skin => bared(s),
         };
-        if b > 1.0 {
-            face = Face {
-                lid: 0.5,
-                look: 0.9 * sin(PI * s.on(1.2, 2.0)),
-                ..CALM
-            };
-        }
+        let left = (long - after.away) * (1.0 - home);
+        pts = pts_short(&pts, left / long);
+        (face, big, lump) = (after.face, after.big, after.lump);
     }
     let (head, a) = along_path(&pts, 1.0);
-    let a = if b >= 0.0 {
-        turn(way, a, home)
-    } else {
+    let a = if b < 0.0 {
         turn(a, way, seg(lash, 0.55, 1.0))
+    } else {
+        // (what wants to bite again looks at whom)
+        let eager = if end == End::Cone { eo(seg(b, 0.1, 0.5)) } else { 0.0 };
+        turn(turn(way, angle(head, s.to), eager), a, home)
     };
-    body(fx, MID + 0.7, &pts, (THIN, THICK), 0.0, &dark);
-    // the braces it has from before, and the one it gets now
-    let all = before + u32::from(b >= 1.0);
-    for i in 0..all {
-        let d = 0.5 + 1.12 * f64::from(i);
-        let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
-        if d > total - 0.4 {
-            break;
-        }
-        let (p, pa) = along_path(&pts, 1.0 - d / total);
-        let new = i == before;
-        let shut = if new { eo(seg(s.since(1.0), 0.0, 0.12)) } else { 1.0 };
-        brace(
-            fx,
-            MID + 0.8,
-            p,
-            pa,
-            1.3 + 0.25 * fade(s.since(1.12), 0.2) * f64::from(new),
-            1.3 * (1.0 - shut),
-        );
+    // the skin comes off it from its ball to its head
+    let peeled = if end == End::Skin { seg(b, -0.6, -0.08) } else { 0.0 };
+    if peeled > 0.0 {
+        naked(fx, &pts_short(&pts, peeled), peeled >= 1.0);
     }
-    if b >= 1.0 {
-        let u = seg(s.since(1.1), 0.0, 0.35);
-        for i in 0..5u64 {
-            let q = polar(head, a + PI + (i as f64 - 2.0) * 0.6, 0.9 + 0.5 * u);
-            fx.puff(up(q, MID + 1.2), 0.22, WHITE, u, s.seed + i);
-        }
+    if peeled < 1.0 {
+        let rest: Vec<P> = (0..=20)
+            .map(|i| along_path(&pts, lerp(peeled, 1.0, f64::from(i) / 20.0)).0)
+            .collect();
+        let thin = lerp(THIN, THICK, peeled);
+        body(fx, MID + 0.7, &rest, (thin, THICK), 0.0, lump, &dark);
     }
     // (its crown stays on the same side from the crack on, however steep it lies)
     let crown = if b < -0.5 || (cos(a) >= 0.0) == (dir > 0.0) {
@@ -758,9 +938,287 @@ fn whiplash(fx: &mut Fx, s: &Strike) {
     } else {
         -1.0
     };
-    let place = Place::along(up(head, MID + 1.0), a).scaled(1.0 - 0.5 * flat, crown * (1.0 + 0.4 * flat));
-    let mut t = Tool::new(place);
-    profile(&mut t, &face);
+    let place =
+        |h: f64| Place::along(up(head, MID + h), a).scaled(big * (1.0 - 0.5 * flat), big * crown * (1.0 + 0.4 * flat));
+    if end == End::Cone && b > 0.02 {
+        // it comes down its neck from behind and sits
+        let on = ei(seg(b, 0.02, 0.5));
+        let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
+        let (p, pa) = along_path(&pts, 1.0 - 7.0 * (1.0 - on) / total.max(7.1));
+        let pa = turn(pa, a, on);
+        let k = 1.0 + 0.16 * ring(s.since(0.5), 4.0, 0.4);
+        let seat = Place::along(up(p, MID + 0.9), pa).scaled(1.0, k);
+        cone(fx, seat, true);
+        let mut t = Tool::new(place(1.0));
+        profile(&mut t, &face);
+        fx.tool(t);
+        cone(fx, seat, false);
+        for at in [1.0, 1.5, 2.0] {
+            let age = s.since(at);
+            if (0.0..0.4).contains(&age) {
+                let rim = polar(p, pa, CONE.0);
+                fx.arc3(
+                    up(rim, MID + 1.4),
+                    0.5 + 2.4 * age,
+                    pa - 0.7,
+                    pa + 0.7,
+                    0.13,
+                    WHITE,
+                    fade(age, 0.3),
+                );
+                if let Some(ball) = meal {
+                    let shove = 0.2 * fade(age, 0.3);
+                    fx.pose(
+                        ball.ball,
+                        Pose {
+                            off: polar((0.0, 0.0), way, shove),
+                            squash: -0.8 * shove,
+                            way,
+                            ..Pose::REST
+                        },
+                    );
+                }
+            }
+        }
+        return;
+    }
+    if end == End::Gulp && b < 0.3 {
+        // the enemy lies between its jaws: one under it, one over it
+        let mut under = Tool::new(place(-0.2));
+        jaw(&mut under, &face);
+        fx.tool(under);
+        let mut over = Tool::new(place(0.9));
+        skull(&mut over, &face);
+        fx.tool(over);
+    } else {
+        let mut t = Tool::new(place(1.0));
+        profile(&mut t, &face);
+        fx.tool(t);
+    }
+    if end == End::Skin && b >= 0.0 {
+        let Some(p) = prey else { return };
+        old_skin(fx, s, p.at, p.popped);
+    }
+    if let (End::Gulp, Some(ball)) = (end, meal) {
+        swallowed(fx, s, ball.ball, ball.at, polar(head, a, 1.5), way);
+    }
+}
+
+/// The enemy goes down its neck, and comes up again: it lands on its own mat with slime on its head.
+fn swallowed(fx: &mut Fx, s: &Strike, ball: usize, at: P, mouth: P, way: f64) {
+    let b = s.b;
+    if b < 0.24 {
+        return;
+    }
+    let from = (mouth.0 - at.0, mouth.1 - at.1);
+    if b < UP {
+        let u = seg(b, 0.24, 0.42);
+        fx.pose(
+            ball,
+            Pose {
+                off: polar((0.0, 0.0), way, -0.9 * u),
+                size: if u < 1.0 { 1.0 - 0.45 * u } else { 0.0 },
+                ..Pose::REST
+            },
+        );
+        return;
+    }
+    let u = seg(b, UP, UP + 0.24);
+    let land = s.since(UP + 0.24);
+    fx.pose(
+        ball,
+        Pose {
+            off: (from.0 * (1.0 - u), from.1 * (1.0 - u)),
+            lift: 1.6 * bump(u),
+            size: lerp(0.6, 1.0, u),
+            squash: -0.26 * ring(land, 3.0, 0.5),
+            way: PI / 2.0,
+            roll: 360.0 * (1.0 - u),
+            ..Pose::REST
+        },
+    );
+    fx.splash(up(mouth, MID + 1.0), Some(way), s.since(UP), 0.5, 7, 7.0, SLIME, s.seed);
+    if land >= 0.0 {
+        fx.splash(up(at, MID + 0.6), None, land, 0.45, 8, 4.5, SLIME, s.seed + 3);
+        // it runs down over it
+        let run = seg(land, 0.0, 1.0);
+        let k = 1.0 - seg(b, 3.0, 3.4);
+        let mut t = Tool::new(Place::facing(up(at, MID + 0.5), 0.0).scaled(k, k));
+        t.slab(
+            &[
+                (-0.9, 0.5),
+                (-0.55, 0.92),
+                (0.0, 1.1),
+                (0.55, 0.92),
+                (0.9, 0.5),
+                (0.5, 0.42),
+                (0.1, 0.55),
+                (-0.4, 0.4),
+            ],
+            SLIME,
+        );
+        for (x, y, r) in [(-0.62, -0.1, 0.17), (-0.12, -0.75, 0.2), (0.6, -0.4, 0.16)] {
+            t.taper(&[(x, 0.55), (x, lerp(0.4, y, run))], 0.13, r, SLIME);
+        }
+        t.oval((-0.3, 0.78), 0.2, 0.09, WHITE).flat();
+        if k > 0.03 {
+            fx.tool(t);
+        }
+    }
+}
+
+/// The cone from the vet at `seat`: its far wall (behind the head) or its near one.
+fn cone(fx: &mut Fx, seat: Place, far: bool) {
+    let (x, r) = CONE;
+    let wall = [(-0.35, 0.56), (x, r), (x, -r), (-0.35, -0.56)];
+    let mut t = Tool::new(seat);
+    if far {
+        t.slab(&wall, hex(0xd3e4f4));
+        t.oval((x, 0.0), 0.36, r, hex(0xb9d2ea)).flat();
+    } else {
+        // what one sees through, its rim, its strap with a red cross's colours but no cross
+        t.slab(&wall, WHITE).glass(0.38);
+        for side in [-1.0, 1.0] {
+            t.taper(&[(-0.35, 0.56 * side), (x, r * side)], 0.1, 0.12, WHITE);
+        }
+        let rim: Vec<P> = (0..=12)
+            .map(|i| {
+                let an = lerp(PI / 2.0, 1.5 * PI, f64::from(i) / 12.0);
+                (x + 0.36 * cos(an), r * sin(an))
+            })
+            .collect();
+        t.taper(&rim, 0.12, 0.12, WHITE);
+        t.bar(-0.62, -0.66, -0.2, 0.66, hex(0x5fa8e6));
+    }
+    fx.tool(t);
+}
+
+/// Its body without its skin along `pts`, tail first, and its shorts, once all of it is out.
+fn naked(fx: &mut Fx, pts: &[P], all: bool) {
+    let long: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
+    if long < 0.12 {
+        return;
+    }
+    let k = 1.0 / grow(MID + 0.7);
+    let mut t = Tool::new(Place::page(MID + 0.7));
+    t.taper(pts, 0.8 * THIN * k, 0.92 * THICK * k, PINK);
+    let mut d = 0.7;
+    while d < long - 0.3 {
+        // the rings of its belly
+        let (p, a) = along_path(pts, 1.0 - d / long);
+        let r = 0.6 * lerp(THICK, THIN, d / long);
+        t.taper(&[off(p, a, 0.0, -r), off(p, a, 0.0, r)], 0.05 * k, 0.05 * k, PINK_HI)
+            .flat();
+        d += 0.42;
+    }
+    fx.tool(t);
+    if !all || long < 3.4 {
+        return;
+    }
+    let (p, a) = along_path(pts, 1.0 - 2.1 / long);
+    let mut t = Tool::new(Place::along(up(p, MID + 0.8), a));
+    let linen = hex(0xfdfcff);
+    t.slab(
+        &[
+            (0.85, 0.6),
+            (0.85, -0.6),
+            (-0.75, -0.95),
+            (-0.95, -0.1),
+            (-0.5, 0.0),
+            (-0.95, 0.1),
+            (-0.75, 0.95),
+        ],
+        linen,
+    );
+    t.bar(0.72, -0.64, 0.98, 0.64, HEART);
+    for c in [(0.3, 0.27), (-0.1, -0.42), (-0.44, 0.52)] {
+        heart(&mut t, c, 0.27);
+    }
+    fx.tool(t);
+}
+
+/// A heart on `t` round `c`, `r` big.
+fn heart(t: &mut Tool, c: P, r: f64) {
+    for x in [-0.46, 0.46] {
+        t.dot((c.0 + x * r, c.1 + 0.3 * r), 0.56 * r, HEART).flat();
+    }
+    t.slab(
+        &[
+            (c.0 - 0.98 * r, c.1 + 0.16 * r),
+            (c.0 + 0.98 * r, c.1 + 0.16 * r),
+            (c.0, c.1 - r),
+        ],
+        HEART,
+    )
+    .flat();
+}
+
+/// What it has jumped out of: its skin, empty, hangs over the enemy like a nightcap (over the bare mat: like a sock).
+fn old_skin(fx: &mut Fx, s: &Strike, at: P, gone: bool) {
+    let (b, dir) = (s.b, s.dir());
+    let on = eo(seg(b, 0.02, 0.4));
+    if on <= 0.0 {
+        return;
+    }
+    let slips = ei(seg(b, 2.9, 3.6));
+    let k = lerp(0.6, 1.0, on) * (1.0 - slips);
+    if k < 0.03 {
+        return;
+    }
+    let sway = 0.35 * ring(s.since(0.4), 1.6, 1.4);
+    let c = (
+        at.0 + 1.4 * dir * slips,
+        at.1 + if gone { 0.7 } else { 0.0 } + 0.8 * slips,
+    );
+    let seat = Place::facing(up(c, MID + 1.1), 0.0).scaled(-dir * k, k);
+    let hang: Vec<P> = (0..=12)
+        .map(|i| {
+            let u = f64::from(i) / 12.0;
+            let an = lerp(0.35 * PI, 1.36 * PI, u) + sway * u;
+            (-0.95 + 0.95 * cos(an) - 0.25 * u, 0.86 + 0.8 * sin(an) - 0.95 * u * u)
+        })
+        .collect();
+    let mut t = Tool::new(seat);
+    t.taper(&hang, 0.52, 0.34, HIDE);
+    if !gone {
+        t.slab(
+            &[
+                (-1.0, 0.2),
+                (-0.86, 0.66),
+                (-0.5, 1.06),
+                (0.0, 1.22),
+                (0.5, 1.06),
+                (0.86, 0.66),
+                (1.0, 0.2),
+                (0.72, 0.36),
+                (0.4, 0.2),
+                (0.05, 0.4),
+                (-0.34, 0.2),
+                (-0.7, 0.38),
+            ],
+            HIDE,
+        );
+        t.slab(&[(-0.62, 0.72), (0.62, 0.72), (0.5, 0.92), (-0.5, 0.92)], BAND)
+            .flat();
+    }
+    for i in [3, 6, 9] {
+        let p = hang[i];
+        t.dot(p, 0.27, KEY_RING).flat();
+        t.dot(p, 0.19, KEY).flat();
+    }
+    fx.tool(t);
+    // its face, with nobody in it
+    let end = hang[hang.len() - 1];
+    let p = seat.point(end);
+    let limp = Face {
+        open: 0.3,
+        lid: 0.0,
+        tongue: 1.0,
+        ..CALM
+    };
+    let falls = 0.5 * PI + dir * (0.8 * sway - 0.25);
+    let mut t = Tool::new(Place::along(up(p, MID + 1.15), falls).scaled(0.62 * k, 0.62 * k));
+    profile(&mut t, &limp);
     fx.tool(t);
 }
 
@@ -1088,7 +1546,7 @@ fn climbs(fx: &mut Fx, s: &Strike, foot: P, dir: f64, grown: f64) {
             off(along(from, hem, u), way, 0.0, side)
         })
         .collect();
-    body(fx, 0.9, &ground, (THIN, THICK), 2.2, &dark);
+    body(fx, 0.9, &ground, (THIN, THICK), 2.2, None, &dark);
     if s.b < -3.15 || s.b > 3.4 {
         return;
     }
@@ -1100,7 +1558,15 @@ fn climbs(fx: &mut Fx, s: &Strike, foot: P, dir: f64, grown: f64) {
             (foot.0 + 0.62 * dir, y - 0.42),
             STEPS,
         );
-        body(fx, MID + 0.6 + 0.05 * i as f64, &round, (THICK, THICK), 0.35, &dark);
+        body(
+            fx,
+            MID + 0.6 + 0.05 * i as f64,
+            &round,
+            (THICK, THICK),
+            0.35,
+            None,
+            &dark,
+        );
     }
 }
 
@@ -1132,7 +1598,7 @@ fn fruit(fx: &mut Fx, s: &Strike, c: P, dir: f64, grown: f64) {
         neck_end,
     ];
     let neck = smooth(&bend, 8);
-    body(fx, MID + 1.7, &neck, (THICK, THICK), 0.0, &dark);
+    body(fx, MID + 1.7, &neck, (THICK, THICK), 0.0, None, &dark);
     let way = if dir > 0.0 { tilt } else { PI - tilt };
     let face = if s.b < -1.0 {
         Face {
@@ -1764,7 +2230,7 @@ fn crawls_in(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
         })
         .collect();
     let thin = lerp(THIN, THICK, tail);
-    body(fx, 0.95, &pts, (thin, THICK), 0.0, &dark);
+    body(fx, 0.95, &pts, (thin, THICK), 0.0, None, &dark);
     if s.b < -3.0 {
         let (p, a) = along_path(&pts, 1.0);
         let mut t = Tool::new(Place::along(up(p, MID + 0.5), a));
@@ -2494,7 +2960,7 @@ fn hairdresser(fx: &mut Fx, s: &Strike, c: P, dir: f64) {
         out.1.min(at.1) - 1.3 * come * (1.0 - leave),
     );
     let body_ = curve(out, bulge, at, STEPS);
-    body(fx, h, &body_, (THIN, THICK), 0.0, &dark);
+    body(fx, h, &body_, (THIN, THICK), 0.0, None, &dark);
     let side = if cos(way) >= 0.0 { -1.0 } else { 1.0 };
     if b < -1.2 {
         // from the side: its mouth plucks
