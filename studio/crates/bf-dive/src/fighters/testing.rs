@@ -29,7 +29,7 @@ pub(crate) fn on_square(n: u8, who: &[(&str, (i8, i8))]) -> Fight {
     let squares = who.iter().map(|w| Sq::new(w.1.0, w.1.1)).collect();
     let (pick, clock) = (Pick::Own(StageMap::square(n)), Clock::of_tempo(118.0));
     let setup = Setup::new(kind, &names, pick, Start::Hand, Some(squares), clock, 1).unwrap();
-    let mut fight = Fight::new(&setup, Tape::new(Box::new(Generator::new(1))));
+    let mut fight = Fight::new(&setup, Tape::new(Generator::new(1)));
     fight.now.sn = 1;
     (fight.now.hit, fight.now.start) = (4.0, fight.of(0).at);
     fight.set_time(4.0);

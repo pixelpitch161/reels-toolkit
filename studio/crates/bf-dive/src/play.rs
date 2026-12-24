@@ -12,7 +12,6 @@ use crate::brain::Plan;
 use crate::clock::{LV2_AT, LV3_AT, VIDEO};
 use crate::kit::Slot;
 use crate::lasting::Takes;
-use crate::luck::Luck;
 use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
 use crate::setup::Setup;
 use crate::stage::Sq;
@@ -86,7 +85,7 @@ fn begin(setup: &Setup) -> Game<'_> {
         lv3: clock.first_turn(LV3_AT),
         last: (1..).take_while(in_time).last().unwrap_or(1),
     };
-    Game::new(setup, order, times, Box::new(rng))
+    Game::new(setup, order, times, rng)
 }
 
 /// A fight, and what is remembered from turn to turn.
@@ -112,7 +111,7 @@ struct Game<'a> {
 }
 
 impl<'a> Game<'a> {
-    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Box<dyn Luck>) -> Game<'a> {
+    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Generator) -> Game<'a> {
         Game {
             setup,
             fight: Fight::new(setup, Tape::new(luck)),

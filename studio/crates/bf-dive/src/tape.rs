@@ -3,9 +3,10 @@
 //! Hits lead up to the big beat or ring on after it, so things are not written down in the order of their time; the
 //! record sorts them. "Now" in this crate means: in the order they are played.
 
+use bf_core::rng::Generator;
+
 use crate::kit::Slot;
 use crate::lights::Lights;
-use crate::luck::Luck;
 use crate::record::{Event, How, Light, What};
 use crate::state::{Field, Fight};
 
@@ -15,7 +16,7 @@ pub(crate) const CARD: f64 = 4.0;
 /// Luck, time and the log of a fight.
 pub(crate) struct Tape {
     /// Its random numbers.
-    pub luck: Box<dyn Luck>,
+    luck: Generator,
     /// Which specials are ready.
     pub lights: Lights,
     /// The turn being played, missed ones counted.
@@ -29,7 +30,7 @@ pub(crate) struct Tape {
 
 impl Tape {
     /// An empty one that takes its luck from `luck`.
-    pub fn new(luck: Box<dyn Luck>) -> Tape {
+    pub fn new(luck: Generator) -> Tape {
         Tape {
             luck,
             lights: Lights::default(),

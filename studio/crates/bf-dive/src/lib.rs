@@ -14,7 +14,6 @@ mod lasting;
 mod lights;
 pub mod lineup;
 mod list;
-mod luck;
 mod moves;
 pub mod play;
 pub mod record;

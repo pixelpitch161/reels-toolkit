@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(clock.bars, 30);
         assert!((clock.t_hit(1) - 2.0 * clock.bar).abs() < 1e-12);
         assert!((clock.t_start(1) - 1.25 * clock.bar).abs() < 1e-12);
-        // (the test game's beats 20 and 44, four behind the video's)
+        // (they hit at 0:12.2 and 0:24.4)
         assert_eq!((clock.first_turn(LV2_AT), clock.first_turn(LV3_AT)), (5, 11));
     }
 }
