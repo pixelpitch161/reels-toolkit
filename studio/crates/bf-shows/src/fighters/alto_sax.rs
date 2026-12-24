@@ -9,8 +9,9 @@
 //! - LV2, CONSTELLATION (chain): night falls on the page, stars come out and join up into a giant saxophone, and its bell
 //!   fires a shooting star that goes from ball to ball and ties them into a constellation of its own. (Boxing's.)
 //! - LV3, SATELLITE (trap): a satellite in gold foil unfolds its wings and shoots four steel corners into the paper round
-//!   a ball, clack. It goes round it for a bar, ping, ping, ping, the corners a notch tighter each time, fires a column
-//!   of light down on it, folds its wings and goes home. (Boxing's.)
+//!   a ball, clack. It goes round it for a bar, ping, ping, ping, the corners a notch tighter each time; the ball would
+//!   like to get away on tiptoe, and the corners come along; a column of light comes down on it, and the satellite folds
+//!   its wings and goes home. (Boxing's.)
 //! - LOW, LAST DANCE (every ball): a mirror ball comes down and the page is a disco floor; everybody dances, the enemies
 //!   too, until the tiles under them shoot up. (Boxing's.)
 
@@ -1520,7 +1521,30 @@ fn satellite(fx: &mut Fx, s: &Strike) {
         return;
     }
     struck_in(fx, c, s.age, s.seed + 20);
-    if caught.is_none() {
+    if let Some(g) = caught {
+        // it would like to get away, on tiptoe, one way, the other way; and its four corners come along
+        let steps = [(1.0, 1.75, -2.1), (2.0, 2.9, 3.9), (3.0, 3.6, -1.8)];
+        let (mut x, mut hop) = (0.0, 0.0);
+        for (from, to, by) in steps {
+            let u = s.on(from, to);
+            // (three small steps and a stop)
+            let n = 3.0;
+            let done = ((u * n).floor() + eio((u * n).fract())) / n;
+            x += by * done;
+            hop += if u > 0.0 && u < 1.0 { bump((u * n).fract()) } else { 0.0 };
+        }
+        let caught_out: f64 = [2.0, 3.0].iter().map(|&b| fade(s.since(b), 0.25)).sum();
+        fx.pose(
+            g.ball,
+            Pose {
+                off: (s.dir() * x, 0.0),
+                lift: 0.55 * hop,
+                squash: 0.12 * hop - 0.22 * caught_out,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    } else {
         // nobody there any more: it has a look; well, it fires all the same; and off it goes
         let bare = s.blows.first().is_some_and(|b| b.popped);
         let near = eio(s.on(0.4, 0.9)) * if bare { 1.0 } else { 0.0 };
