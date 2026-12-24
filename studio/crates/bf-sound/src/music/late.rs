@@ -498,7 +498,8 @@ impl Desk<'_> {
             .iter()
             .find(|u| (0.0..self.score.bar).contains(&(t - bar(u))))?;
         let its = turn.blows.iter().filter(|b| b.by == side && b.t > bar(turn) - 1e-6);
-        its.map(|b| self.loud(turn, b)).reduce(f64::max)
+        // (what is soft on purpose is only the run-up: what comes of it may be as loud as after a full blow)
+        its.map(|b| self.loud(turn, b) - turn.under).reduce(f64::max)
     }
 
     /// What happens after the blows, each sound by itself over a band that makes room for it, and under its blow.
