@@ -13,22 +13,31 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => shadow_boxing(fx, s, p, b),
         Slot::Lv2 => laser_show(fx, s, p, b),
-        Slot::Lv3 | Slot::Low => {}
+        Slot::Lv3 => live_via_satellite(fx, s, p, b),
+        Slot::Low => {}
     }
 }
 
-fn stay(_: &mut Fx, _: &Scene, _: &Stay, _: f64) {}
+fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    if it.came.name == "film" {
+        the_film(fx, s, it, b);
+    }
+}
 
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => punched(s, p, b, who),
         Slot::Lv2 => pounces(s, p, b, who),
-        Slot::Lv3 | Slot::Low => Body::SAME,
+        Slot::Lv3 => stomps(s, p, b, who),
+        Slot::Low => Body::SAME,
     }
 }
 
-fn held(_: &Scene, _: &Stay, _: f64, _: usize) -> Body {
-    Body::SAME
+fn held(_: &Scene, it: &Stay, b: f64, who: usize) -> Body {
+    if it.came.who.first() != Some(&who) {
+        return Body::SAME;
+    }
+    pressed(stepped_on(it, b) * 0.45)
 }
 
 // ---- what it works with
@@ -584,4 +593,320 @@ fn pounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         own.squash = (1.0 + 0.5 * flat, 1.0 - 0.62 * flat);
     }
     own
+}
+
+// ---- LIVE VIA SATELLITE
+
+/// When the first of the nine squares goes dark, and when the picture is on.
+const GOES_DARK: f64 = -2.3;
+const LIVE: f64 = -1.5;
+/// How long the Alto is in the air before it lands on the picture.
+const JUMPS: f64 = 0.55;
+
+/// A ball pressed flat, `k` of the way (1: a pancake).
+fn pressed(k: f64) -> Body {
+    Body {
+        squash: (1.0 + 0.5 * k, 1.0 - 0.7 * k),
+        ..Body::SAME
+    }
+}
+
+/// Everybody on the stage now.
+fn everybody(s: &Scene) -> Vec<usize> {
+    let mut all = Vec::new();
+    while let Some(f) = s.nearest((0.0, 0.0), f64::MAX, |v| all.contains(&v)) {
+        all.push(f);
+    }
+    all
+}
+
+/// How hard somebody steps on the one on the picture just now.
+fn stepped_on(it: &Stay, b: f64) -> f64 {
+    let one = |t: &Told| if b < t.b { 0.0 } else { 1.0 - spring(seg(b, t.b + 0.08, t.b + 0.5)) };
+    it.all("step").map(one).fold(0.0, f64::max)
+}
+
+/// The enemy `on` as a film on `nine` squares round `mid`: `dark` is how far each has gone dark, `light` how bright the picture is,
+/// `press` how flat the enemy is pressed on it.
+#[allow(clippy::too_many_arguments)]
+fn film(
+    fx: &mut Fx,
+    (on, color): (usize, V3),
+    mid: (f64, f64),
+    nine: &[Sq],
+    b: f64,
+    dark: impl Fn(usize) -> f64,
+    light: f64,
+    press: f64,
+) {
+    let bob = bump(b.rem_euclid(1.0));
+    let place = Place::level((mid.0, mid.1 - 12.0 * bob * (1.0 - press) + 50.0 * press, 0.0), 0.0);
+    let card = Card::new(on, place)
+        .size(2.9)
+        .squash(1.0 + 0.03 * bob + 0.12 * press, 1.0 - 0.03 * bob - 0.6 * press)
+        .roll(7.0 * wave(b / 2.0))
+        .edge(color, 3.0)
+        .fade(1.7 * light);
+    for (i, &q) in nine.iter().enumerate() {
+        fx.film(&[q], &card, dark(i));
+    }
+}
+
+/// What a camera shows round its picture: its four corners, and a red light that blinks on the beats.
+fn finder(fx: &mut Fx, s: &Scene, nine: &[Sq], b: f64, k: f64) {
+    let ends = |of: fn(&Sq) -> i8| (nine.iter().map(of).min().unwrap_or(0), nine.iter().map(of).max().unwrap_or(0));
+    let ((c0, c1), (r0, r1)) = (ends(|q| q.c), ends(|q| q.r));
+    for (c, x) in [(c0, 1.0), (c1, -1.0)] {
+        for (r, y) in [(r0, 1.0), (r1, -1.0)] {
+            if !nine.contains(&Sq { c, r }) {
+                continue;
+            }
+            let at = s.at(Sq { c, r });
+            let at = (at.0 - 38.0 * x, at.1 - 38.0 * y);
+            for (dx, dy) in [(38.0 * x, 0.0), (0.0, 38.0 * y)] {
+                fx.floor().line(at, (at.0 + dx, at.1 + dy), 7.0, WHITE, 0.9 * k);
+                fx.light().line(at, (at.0 + dx, at.1 + dy), 7.0, WHITE, 0.6 * k);
+            }
+        }
+    }
+    let red = nine.first().map(|&q| s.at(q)).map(|(x, y)| (x - 12.0, y - 12.0));
+    if let Some(at) = red.filter(|_| b.rem_euclid(1.0) < 0.55) {
+        fx.floor().disc(at, 17.0, INK, k);
+        fx.floor().disc(at, 13.0, [255.0, 16.0, 0.0], k);
+    }
+}
+
+/// A white satellite with two orchid wings, its middle at `at`: its dish looks along `aim` on the page.
+fn satellite(fx: &mut Fx, at: P3, size: f64, roll: f64, aim: f64, blinks: bool) {
+    let mut t = Tool::sized(Place::facing(at, roll), size);
+    let shade = [178.0, 186.0, 206.0];
+    let white = [240.0, 242.0, 248.0];
+    for x in [-1.0, 1.0] {
+        t.rod((22.0 * x, 2.0), (44.0 * x, 2.0), 4.5, shade);
+        t.slab(&[(38.0 * x, -22.0), (112.0 * x, -22.0), (112.0 * x, 26.0), (38.0 * x, 26.0)], mix(ORCHID, INK, 0.55));
+        for i in 0..3 {
+            let a = 42.0 + 23.5 * f64::from(i);
+            let cell = |y0: f64, y1: f64| [(a * x, y0), ((a + 19.0) * x, y0), ((a + 19.0) * x, y1), (a * x, y1)];
+            t.slab(&cell(-18.0, 0.0), ORCHID).slab(&cell(4.0, 22.0), mix(ORCHID, WHITE, 0.3));
+        }
+    }
+    t.slab(&[(-26.0, -28.0), (26.0, -28.0), (26.0, 34.0), (-26.0, 34.0)], white);
+    t.slab(&[(10.0, -28.0), (26.0, -28.0), (26.0, 34.0), (10.0, 34.0)], shade);
+    t.slab(&[(-26.0, -8.0), (26.0, -8.0), (26.0, 4.0), (-26.0, 4.0)], GOLD);
+    t.rod((0.0, 34.0), (0.0, 46.0), 3.5, shade);
+    let lamp = if blinks { [255.0, 84.0, 76.0] } else { [120.0, 24.0, 34.0] };
+    t.dot((0.0, 50.0), 9.0, lamp);
+    // the dish: a bowl that opens to what it looks at
+    let c = polar((0.0, -30.0), aim, 8.0);
+    let bowl: Vec<(f64, f64)> = (0..=10).map(|i| polar(c, aim + FRAC_PI_2 + PI * f64::from(i) / 10.0, 30.0)).collect();
+    t.slab(&bowl, white).slab(&oval(c, aim + FRAC_PI_2, 30.0, 12.0), [104.0, 92.0, 150.0]);
+    t.rod(c, polar(c, aim, 25.0), 3.0, shade).dot(polar(c, aim, 27.0), 7.0, ORCHID);
+    fx.tool(t);
+    if blinks {
+        let place = Place::facing(at, roll).point((0.0, 50.0 * size));
+        fx.glow(place, 46.0, [255.0, 60.0, 60.0], 0.9);
+    }
+}
+
+/// The two boots the Alto jumps in, under a ball with its middle at `mid`.
+fn boots(fx: &mut Fx, mid: P3, k: f64) {
+    if k <= 0.02 {
+        return;
+    }
+    let mut t = Tool::sized(Place::facing(behind(mid, -34.0), 0.0), k);
+    let page = |x: f64, y: f64| (x / k.max(0.1) * k, y);
+    for x in [-1.0, 1.0] {
+        let c = page(19.0 * x, -46.0);
+        t.slab(&[(c.0 - 11.0, c.1), (c.0 + 11.0, c.1), (c.0 + 10.0, c.1 + 18.0), (c.0 - 10.0, c.1 + 18.0)], WHITE);
+        t.oval((c.0 + 3.0 * x, c.1 - 2.0), 18.0, 10.0, mix(ORCHID, INK, 0.35));
+        t.slab(&[(c.0 - 15.0 + 3.0 * x, c.1 - 13.0), (c.0 + 15.0 + 3.0 * x, c.1 - 13.0), (c.0 + 17.0 + 3.0 * x, c.1 - 6.0), (c.0 - 17.0 + 3.0 * x, c.1 - 6.0)], INK);
+    }
+    fx.tool(t);
+}
+
+/// One of these boots as big and see-through as a ghost, its sole at `at`: `a` is how clear.
+fn ghost_boot(fx: &mut Fx, at: P3, size: f64, a: f64) {
+    if a <= 0.0 {
+        return;
+    }
+    let page = Place::facing(at, 0.0);
+    let on = |pts: &[(f64, f64)]| -> Vec<P3> { pts.iter().map(|&(x, y)| page.point((size * x, size * y))).collect() };
+    let shoe = [(-21.0, 7.0), (21.0, 7.0), (20.0, 15.0), (14.0, 22.0), (-14.0, 22.0), (-20.0, 15.0)];
+    let shaft = [(-12.0, 21.0), (12.0, 21.0), (13.0, 50.0), (-13.0, 50.0)];
+    let sole = [(-22.0, 0.0), (22.0, 0.0), (22.0, 8.0), (-22.0, 8.0)];
+    let edge = [
+        (-22.0, 0.0),
+        (22.0, 0.0),
+        (22.0, 9.0),
+        (20.0, 15.0),
+        (13.0, 22.0),
+        (13.0, 50.0),
+        (-13.0, 50.0),
+        (-13.0, 22.0),
+        (-20.0, 15.0),
+        (-22.0, 9.0),
+    ];
+    fx.panes(
+        behind(at, -30.0),
+        Panes {
+            edge: on(&edge),
+            panes: vec![
+                (on(&shaft), WHITE, 0.85 * a),
+                (on(&shoe), mix(ORCHID, INK, 0.2), 0.85 * a),
+                (on(&sole), INK, 0.85 * a),
+            ],
+            glint: 0.6,
+        },
+    );
+}
+
+fn live_via_satellite(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let (Some(t), Some(foe)) = (p.told("live"), p.foe()) else {
+        return;
+    };
+    let Some((&mid, nine)) = t.sq.get(1).zip(t.sq.get(2..)) else {
+        return;
+    };
+    let mid = s.at(mid);
+    fx.out.dark = fx.out.dark.max(0.5 * eo(seg(b, -3.4, -2.6)) * (1.0 - seg(b, 0.3, 1.0)));
+    // it slides in from the nearer side, and is off again once the picture is on the floor
+    let side = if mid.0 < 0.5 * s.geo.side() { -1.0 } else { 1.0 };
+    let high = (headroom(s, up((mid.0, mid.1 - 40.0), 0.0)) - 66.0).clamp(90.0, 215.0);
+    let (comes, leaves) = (eo(seg(b, -3.8, -2.9)), ei(seg(b, 0.45, 1.3)));
+    // (over the picture, or beside it if it hid somebody there)
+    let feet: Vec<P3> = everybody(s).into_iter().map(|f| s.mid_at(f, s.t - (b + 3.0) * s.beat)).collect();
+    let free = |x: f64| {
+        let at = seen((x, mid.1 - 40.0, high));
+        let far = |&p: &P3| dist((0.6 * at.0, at.1), (0.6 * seen(p).0, seen(p).1));
+        feet.iter().map(far).fold(100.0, f64::min)
+    };
+    let mut over = mid.0;
+    for x in [mid.0 - 130.0 * side, mid.0 + 130.0 * side, mid.0 - 240.0 * side] {
+        if free(x) > free(over) + 1.0 && x > 90.0 && x < s.geo.side() - 90.0 {
+            over = x;
+        }
+    }
+    let at = (
+        over + side * (620.0 * (1.0 - comes) + 700.0 * leaves),
+        mid.1 - 40.0,
+        high + 7.0 * wave(b / 2.0) + 260.0 * leaves,
+    );
+    let them = s.mid(foe);
+    let (from, to) = (seen(at), seen(them));
+    let aim = angle((from.0, from.1), (to.0, to.1));
+    if comes > 0.0 && leaves < 1.0 {
+        satellite(fx, at, 0.92, side * 0.16 * (1.0 - comes) - side * 0.3 * leaves, aim, (2.0 * b).rem_euclid(1.0) < 0.5);
+    }
+    // what it sees, and what it throws on the floor
+    let films = eo(seg(b, -2.75, -2.5)) * (1.0 - seg(b, 0.35, 0.5));
+    let lens = up((at.0, at.1), at.2 - 34.0);
+    if films > 0.0 {
+        let ball: Vec<P3> = (0..18)
+            .map(|i| Place::facing(them, 0.0).point(polar((0.0, 0.0), f64::from(i) * dmath::TAU / 18.0, 54.0)))
+            .chain([(lens.0 - 5.0, lens.1, lens.2), (lens.0 + 5.0, lens.1, lens.2)])
+            .collect();
+        let pulse = 0.12 * hop(b, 0.0, 0.3);
+        let eye = Panes {
+            edge: Vec::new(),
+            panes: vec![(round_all(&ball), ORCHID, (0.30 + pulse) * films)],
+            glint: 0.0,
+        };
+        fx.panes(behind(them, 40.0), eye);
+        let shows = seg(b, LIVE - 0.1, LIVE + 0.1) * films;
+        let corners: Vec<P3> = nine
+            .iter()
+            .flat_map(|&q| [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)].map(|(x, y)| (s.at(q).0 + x, s.at(q).1 + y, 1.0)))
+            .chain([(lens.0 - 6.0, lens.1, lens.2), (lens.0 + 6.0, lens.1, lens.2)])
+            .collect();
+        let throws = Panes {
+            edge: Vec::new(),
+            panes: vec![(round_all(&corners), [150.0, 200.0, 255.0], (0.13 + pulse) * shows)],
+            glint: 0.0,
+        };
+        fx.panes((mid.0, mid.1 - 150.0, 0.0), throws);
+    }
+    // the squares go dark one by one, and then the picture is on
+    if b < 0.0 {
+        let dark = |i: usize| eo(seg(b, GOES_DARK + 0.07 * i as f64, GOES_DARK + 0.07 * i as f64 + 0.15));
+        let flickers = if b < LIVE + 0.3 && (b * 16.0).rem_euclid(2.0) < 1.0 { 0.35 } else { 1.0 };
+        let light = seg(b, LIVE, LIVE + 0.1) * flickers;
+        film(fx, (foe, s.color(foe)), mid, nine, b, dark, light, 0.0);
+        finder(fx, s, nine, b, seg(b, LIVE, LIVE + 0.2));
+    }
+    // both feet on the picture, and on the one it shows
+    let k = spring(seg(b, -0.95, -0.7)) * (1.0 - seg(b, 0.7, 0.85));
+    boots(fx, s.mid(p.who), k);
+    let falls = ei(seg(b, -0.3, 0.0));
+    let clear = seg(b, -0.34, -0.2) * (1.0 - seg(b, 0.4, 0.65));
+    let top = s.top(foe);
+    for x in [-1.0, 1.0] {
+        ghost_boot(fx, (top.0 + 40.0 * x, top.1, top.2 - 6.0 + 150.0 * (1.0 - falls)), 1.7, clear);
+    }
+    if let Some(age) = after(b, 0.0, 1.5) {
+        let seed = u64::from(p.sn);
+        fx.shock(mid, 170.0, seg(b, 0.0, 0.7), ORCHID);
+        fx.blow(up(mid, 10.0), None, ORCHID, 0.9, age * s.beat, seed + 1);
+        fx.blow(up((them.0, them.1), 14.0), None, ORCHID, 1.2, age * s.beat, seed);
+    }
+}
+
+/// The Alto jumps on the middle of the picture and off it again, and far away the one it shows is a pancake.
+fn stomps(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let Some(t) = p.told("live") else { return Body::SAME };
+    if who == p.who
+        && let (Some(&from), Some(&mid)) = (t.sq.first(), t.sq.get(1))
+    {
+        let (from, mid) = (s.at(from), s.at(mid));
+        let (there, back) = (seg(b, -JUMPS, 0.0), seg(b, 0.18, 0.68));
+        let k = there * (1.0 - back);
+        let flat = if b < 0.0 { 0.0 } else { 1.0 - seg(b, 0.0, 0.2) };
+        let crouch = hop(b, -JUMPS - 0.35, -JUMPS + 0.05);
+        let up = 150.0 * bump(there) * f64::from(u8::from(b < 0.0)) + 80.0 * bump(back);
+        return Body {
+            by: ((mid.0 - from.0) * k, (mid.1 - from.1) * k, up + 12.0 * k),
+            squash: (1.0 + 0.2 * flat + 0.12 * crouch, 1.0 - 0.3 * flat - 0.18 * crouch),
+            ..Body::SAME
+        };
+    }
+    if p.foe() == Some(who) && b >= 0.0 {
+        return pressed(1.0 - spring(seg(b, 0.45, 1.0)));
+    }
+    Body::SAME
+}
+
+/// The picture stays on the floor: every step on it is a boot on the head of the one it shows. At its end it shuts like an old
+/// television.
+fn the_film(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
+    let (Some(&on), Some((&mid, nine))) = (it.came.who.first(), it.came.sq.first().zip(it.came.sq.get(1..))) else {
+        return;
+    };
+    let mid = s.at(mid);
+    let left = b - it.goes;
+    if left >= 0.45 {
+        return;
+    }
+    if left >= 0.0 {
+        // (first to a line, then to a dot, and off)
+        let (flat, small) = (eo(seg(left, 0.0, 0.16)), eo(seg(left, 0.16, 0.36)));
+        film(fx, (on, s.color(on)), mid, nine, b, |_| 1.0 - seg(left, 0.3, 0.45), 1.0 - flat, 0.0);
+        let (w, h) = (145.0 * (1.0 - small) + 8.0, lerp(145.0, 5.0, flat));
+        let line = [(mid.0 - w, mid.1 - h), (mid.0 + w, mid.1 - h), (mid.0 + w, mid.1 + h), (mid.0 - w, mid.1 + h)];
+        fx.light().poly(&line, [220.0, 236.0, 255.0], 0.9 * flat * (1.0 - seg(left, 0.32, 0.42)));
+        return;
+    }
+    let first = if b < 0.5 { 1.0 - spring(seg(b, 0.1, 0.6)) } else { 0.0 };
+    film(fx, (on, s.color(on)), mid, nine, b, |_| 1.0, 1.0, first.max(0.7 * stepped_on(it, b)));
+    finder(fx, s, nine, b, 1.0);
+    for t in it.all("step") {
+        let Some(&q) = t.sq.first() else { continue };
+        let at = s.at(q);
+        fx.shock(at, 62.0, seg(b, t.b, t.b + 0.5), ORCHID);
+        let falls = ei(seg(b, t.b - 0.2, t.b));
+        let clear = seg(b, t.b - 0.22, t.b - 0.1) * (1.0 - seg(b, t.b + 0.25, t.b + 0.45));
+        let top = s.top(on);
+        ghost_boot(fx, (top.0, top.1, top.2 - 4.0 + 110.0 * (1.0 - falls)), 1.4, clear);
+        if let Some(age) = after(b, t.b, 1.0) {
+            fx.star(up((top.0, top.1), top.2), 40.0, ORCHID, age * s.beat, u64::from(it.id) + (t.b * 4.0) as u64);
+        }
+    }
 }
