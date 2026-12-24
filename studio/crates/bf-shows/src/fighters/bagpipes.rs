@@ -1,22 +1,21 @@
 //! BAGPIPES' show ([`Show`]): the four attacks of its kit as Bar Fight's page draws them: the Highland games on a sheet of
 //! music, in the tartan and with the drones of its Boxing.
 //!
-//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go, in three
-//!   ways by turns: off it tears like a balloon and slaps on the ball like a wet cloth; it goes the wrong way first, round
-//!   its own piper, and ends as a cushion under whoever it was meant for; it is worn out, comes in five small hops, sits
-//!   down on the ball to get its breath, and has one toot left.
+//! - Ordinary, Bag inflate (area), from its Boxing: it blows up a tartan bag, breath by breath, and lets it go, and what
+//!   comes of it is by turns: a golf bag, its drones the clubs, and who is meant stands on a tee: hole in one, and the turf
+//!   lands on its neighbours; Nessie, who takes it up on her nose, and all that is left of her is one bad photograph;
+//!   a cushion, that goes the wrong way first, round its own piper, and ends under whoever it was meant for.
 //! - LV2, WAR CRY (big ring), new: a ram in a kilt scrapes the page, charges and butts; the kilt flies off it, opens into
 //!   the wheel and knocks round whoever it reaches, and there stands the ram, shorn, and one sees what it wears under it.
 //! - LV3, HIGHLAND FLING (2 shots), new: a stone rolls to the ball's feet: tock. Then the caber comes down across it, and
-//!   that is a seesaw: a second stone on the near end, and up goes who stands on the far one.
+//!   that is a seesaw: a curling stone on the near end, and up goes who sits on the far one.
 //! - LOW, BAG BURST (wave), its Boxing's name and end: the bag swells over half of the page, a thistle pricks it, and
 //!   the whole tartan comes down over the enemies like a tablecloth, who is knocked out bursts through it, and it is
 //!   pulled away again from under them.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    smooth,
-    turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
+    seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, blob, hex,
@@ -338,9 +337,9 @@ fn lets_go(fx: &mut Fx, s: &Strike) {
     // (somebody has to stand there who can be carried, or teed up)
     let there = shot.on == On::Ball && s.blows.iter().any(|b| b.slot == 0 && !b.shielded);
     match s.nth % 3 {
-        0 => wrong_way(fx, s, shot),
+        0 if there => tees_off(fx, s, shot),
         1 if there => surfaces(fx, s, shot),
-        2 if there => tees_off(fx, s, shot),
+        2 => wrong_way(fx, s, shot),
         _ => wet_slap(fx, s, shot),
     }
     // ---- the piper: a breath, two, three; and out with it
@@ -447,7 +446,7 @@ fn wet_slap(fx: &mut Fx, s: &Strike, shot: &Shot) {
     }
 }
 
-/// The first way: it gets away the wrong way, twice round its own piper; and then the enemy sits down on it.
+/// The third way: it gets away the wrong way, twice round its own piper; and then the enemy sits down on it.
 fn wrong_way(fx: &mut Fx, s: &Strike, shot: &Shot) {
     const LEAVES: f64 = -1.0;
     let (touch, way) = shot.at(1.0);
@@ -786,7 +785,10 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
         -1.15 * raised - 0.1 * sways * cos(TAU * s.b),
     );
     // (from her water: right and up)
-    let nose = (c.0 + held.0 - home.0, home.1 - c.1 - held.1 - 0.98 - 0.35 * bump(s.on(0.85, 1.05)));
+    let nose = (
+        c.0 + held.0 - home.0,
+        home.1 - c.1 - held.1 - 0.98 - 0.35 * bump(s.on(0.85, 1.05)),
+    );
     let nose = (nose.0 - 0.5 * sinks, nose.1 - 4.4 * sinks - 2.2 * (1.0 - rises));
     let mut t = Tool::new(Place::facing(up(home, MID + 0.35), 0.0));
     if sinks < 0.95 {
@@ -810,8 +812,16 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
             let q = along_path(&cut, u).0;
             t.dot((q.0 - 0.3, q.1), 0.13, SKIN_LO).flat();
         }
-        let chews = if eaten && s.b > 0.1 { bump((3.0 * s.b).fract()) * (1.0 - s.on(1.7, 1.8)) } else { 0.0 };
-        let cheek = if eaten { 0.35 * pop(s.on(0.05, 0.2)) * (1.0 - s.on(1.6, 1.8)) } else { 0.0 };
+        let chews = if eaten && s.b > 0.1 {
+            bump((3.0 * s.b).fract()) * (1.0 - s.on(1.7, 1.8))
+        } else {
+            0.0
+        };
+        let cheek = if eaten {
+            0.35 * pop(s.on(0.05, 0.2)) * (1.0 - s.on(1.6, 1.8))
+        } else {
+            0.0
+        };
         t.slab(
             &smooth(
                 &[
@@ -884,17 +894,37 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
         LOCH,
         s.seed + 2,
     );
-    fx.splash(up(home, MID + 0.7), Some(-PI / 2.0), s.now, 0.8, 14, 9.0, LOCH_HI, s.seed + 3);
+    fx.splash(
+        up(home, MID + 0.7),
+        Some(-PI / 2.0),
+        s.now,
+        0.8,
+        14,
+        9.0,
+        LOCH_HI,
+        s.seed + 3,
+    );
     if s.b > SINKS + 0.2 {
-        fx.crown(up(home, MID + 0.5), 2.2, seg(s.since(SINKS + 0.2), 0.0, 0.4), LOCH, s.seed + 4);
+        fx.crown(
+            up(home, MID + 0.5),
+            2.2,
+            seg(s.since(SINKS + 0.2), 0.0, 0.4),
+            LOCH,
+            s.seed + 4,
+        );
     }
     let wave = s.on(0.0, 1.35);
     if wave > 0.0 && wave < 1.0 {
         let r = 1.2 + 1.35 * (s.reach.max(3.0) - 0.4) * wave;
         fx.ripple(c, r, 1.6, 2.0, 0.55 * (1.0 - wave));
         for (d, w) in [(0.0, 0.3), (-0.75, 0.2), (-1.35, 0.12)] {
-            fx.paper()
-                .ring(c, (r + d).max(0.2), w, if d < 0.0 { LOCH } else { LOCH_HI }, 0.9 * (1.0 - wave * wave));
+            fx.paper().ring(
+                c,
+                (r + d).max(0.2),
+                w,
+                if d < 0.0 { LOCH } else { LOCH_HI },
+                0.9 * (1.0 - wave * wave),
+            );
         }
     }
     // ---- the enemy on her nose: up, over once, and back into place
@@ -904,7 +934,10 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
         fx.pose(
             b.ball,
             Pose {
-                off: (held.0 * left, held.1 * left - 1.0 * bump(tossed) - 0.35 * bump(s.on(SINKS + 0.4, SINKS + 0.65))),
+                off: (
+                    held.0 * left,
+                    held.1 * left - 1.0 * bump(tossed) - 0.35 * bump(s.on(SINKS + 0.4, SINKS + 0.65)),
+                ),
                 lift: 0.8 * raised * left + 1.6 * bump(tossed),
                 roll: 360.0 * eio(tossed) + 13.0 * sways * sin(TAU * s.b + 0.7),
                 squash: -0.18 * fade(s.since(SINKS + 0.4), 0.16) - 0.12 * fade(s.since(1.4), 0.14),
@@ -913,7 +946,11 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
             },
         );
     }
-    for b in s.blows.iter().filter(|b| b.slot > 0 && b.landed() && !b.popped && !b.shielded) {
+    for b in s
+        .blows
+        .iter()
+        .filter(|b| b.slot > 0 && b.landed() && !b.popped && !b.shielded)
+    {
         let u = seg(b.age, 0.0, 0.5);
         fx.pose(
             b.ball,
@@ -928,7 +965,10 @@ fn surfaces(fx: &mut Fx, s: &Strike, shot: &Shot) {
         // (she has eaten it: and there it comes up again, as a bubble)
         whiff(
             fx,
-            up((home.0 + nose.0 + 0.9, home.1 - nose.1 - 0.6 * s.since(1.75)), MID + 0.6),
+            up(
+                (home.0 + nose.0 + 0.9, home.1 - nose.1 - 0.6 * s.since(1.75)),
+                MID + 0.6,
+            ),
             0.7,
             LOCH_HI,
             s.since(1.75),
@@ -959,12 +999,18 @@ fn snapshot(fx: &mut Fx, s: &Strike, at: P, b0: f64, with: bool) {
     t.slab(&[(-1.36, -1.1), (1.36, -1.1), (1.36, 1.12), (-1.36, 1.12)], grey(0.72))
         .flat();
     for (y, v) in [(-0.95, 0.35), (-0.7, 0.55), (-0.48, 0.42), (-0.28, 0.62)] {
-        t.slab(&[(-1.36, y - 0.09), (1.36, y - 0.12), (1.36, y + 0.09), (-1.36, y + 0.12)], grey(v))
-            .flat();
+        t.slab(
+            &[(-1.36, y - 0.09), (1.36, y - 0.12), (1.36, y + 0.09), (-1.36, y + 0.12)],
+            grey(v),
+        )
+        .flat();
     }
     let black = hex(0x26222c);
     t.taper(
-        &smooth(&[(-0.2, -0.62), (-0.34, -0.1), (-0.3, 0.3), (0.0, 0.52), (0.2, 0.44)], 3),
+        &smooth(
+            &[(-0.2, -0.62), (-0.34, -0.1), (-0.3, 0.3), (0.0, 0.52), (0.2, 0.44)],
+            3,
+        ),
         0.25,
         0.13,
         black,
@@ -973,7 +1019,17 @@ fn snapshot(fx: &mut Fx, s: &Strike, at: P, b0: f64, with: bool) {
     .taper(&[(0.1, 0.48), (0.56, 0.34)], 0.18, 0.08, black)
     .flat()
     .slab(
-        &smooth(&[(-0.85, -0.62), (-0.55, -0.34), (-0.2, -0.3), (0.12, -0.45), (0.35, -0.62), (-0.85, -0.62)], 2),
+        &smooth(
+            &[
+                (-0.85, -0.62),
+                (-0.55, -0.34),
+                (-0.2, -0.3),
+                (0.12, -0.45),
+                (0.35, -0.62),
+                (-0.85, -0.62),
+            ],
+            2,
+        ),
         black,
     )
     .flat()
@@ -985,7 +1041,7 @@ fn snapshot(fx: &mut Fx, s: &Strike, at: P, b0: f64, with: bool) {
     fx.tool(t);
 }
 
-// (the third way: golf)
+// (the first way: golf)
 
 /// Where the ball stands on its tee, over its place, and how long the club is.
 const TEE: f64 = 0.6;
@@ -1038,7 +1094,10 @@ fn caddie(fx: &mut Fx, at: P, k: f64, tilt: f64, out: bool) {
     }
     let mut t = Tool::new(Place::facing(up(at, MID), tilt).scaled(k, k));
     t.taper(&[(0.3, 1.9), (1.25, 0.0)], 0.1, 0.1, WOOD);
-    for (i, (x, y, tip)) in [(-0.45, 4.3, -0.8), (0.0, 4.7, 0.0), (0.42, 4.15, 0.75)].into_iter().enumerate() {
+    for (i, (x, y, tip)) in [(-0.45, 4.3, -0.8), (0.0, 4.7, 0.0), (0.42, 4.15, 0.75)]
+        .into_iter()
+        .enumerate()
+    {
         if i == 1 && out {
             continue;
         }
@@ -1106,7 +1165,14 @@ fn green(fx: &mut Fx, s: &Strike, c: P, k: f64, cup: f64, flag: f64, sways: f64,
     } else {
         // the tee
         t.slab(
-            &[(-0.09, -0.05), (0.09, -0.05), (0.12, 0.3), (0.42, TEE), (-0.42, TEE), (-0.12, 0.3)],
+            &[
+                (-0.09, -0.05),
+                (0.09, -0.05),
+                (0.12, 0.3),
+                (0.42, TEE),
+                (-0.42, TEE),
+                (-0.12, 0.3),
+            ],
             IVORY,
         );
     }
@@ -1126,7 +1192,12 @@ fn green(fx: &mut Fx, s: &Strike, c: P, k: f64, cup: f64, flag: f64, sways: f64,
             RED,
         );
         t.slab(
-            &[(fx_, fy - 0.45), (fx_ - 1.2, fy - 0.5 + wave), (fx_ - 1.2, fy - 0.72 + wave), (fx_, fy - 0.8)],
+            &[
+                (fx_, fy - 0.45),
+                (fx_ - 1.2, fy - 0.5 + wave),
+                (fx_ - 1.2, fy - 0.72 + wave),
+                (fx_, fy - 0.8),
+            ],
             GOLD,
         )
         .flat();
@@ -1134,7 +1205,7 @@ fn green(fx: &mut Fx, s: &Strike, c: P, k: f64, cup: f64, flag: f64, sways: f64,
     fx.tool(t);
 }
 
-/// The third way: the bag lands on its end, and is a golf bag; and who is meant stands on a tee.
+/// The first way: the bag lands on its end, and is a golf bag; and who is meant stands on a tee.
 fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
     const STANDS: f64 = -1.5;
     const DROPS: f64 = 1.35;
@@ -1163,7 +1234,11 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let k = pop(s.on(STANDS, STANDS + 0.3)) * (1.0 - leaves);
     let cup = pop(s.on(0.4, 0.7)) * (1.0 - eio(s.on(2.6, 2.85)));
     // (nobody comes down: it is flown at half-mast)
-    let flag = if gone { lerp(1.0, 0.55, eio(s.on(1.2, 1.7))) } else { 1.0 };
+    let flag = if gone {
+        lerp(1.0, 0.55, eio(s.on(1.2, 1.7)))
+    } else {
+        1.0
+    };
     let rattle = ring(s.since(DROPS), 5.0, 0.6) + 0.5 * ring(s.since(SPAT), 4.0, 0.4);
     let shown = if s.b > 0.4 { flag } else { 0.0 };
     green(fx, s, c, k, cup, shown, rattle, false);
@@ -1218,19 +1293,22 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
             up((p.0, p.1 - 1.8 * bump(u)), MID + 0.6 + 2.0 * bump(u)),
             TAU * 1.5 * u + i as f64,
         ));
-        t.slab(&[(-0.62, 0.05), (-0.5, -0.38), (-0.05, -0.55), (0.42, -0.4), (0.62, 0.05)], EARTH)
-            .slab(
-                &[
-                    (-0.66, 0.0),
-                    (-0.6, 0.4),
-                    (-0.35, 0.2),
-                    (-0.12, 0.5),
-                    (0.1, 0.22),
-                    (0.36, 0.48),
-                    (0.66, 0.0),
-                ],
-                LAWN,
-            );
+        t.slab(
+            &[(-0.62, 0.05), (-0.5, -0.38), (-0.05, -0.55), (0.42, -0.4), (0.62, 0.05)],
+            EARTH,
+        )
+        .slab(
+            &[
+                (-0.66, 0.0),
+                (-0.6, 0.4),
+                (-0.35, 0.2),
+                (-0.12, 0.5),
+                (0.1, 0.22),
+                (0.36, 0.48),
+                (0.66, 0.0),
+            ],
+            LAWN,
+        );
         fx.tool(t);
     };
     let foot = (c.0 - 0.4, c.1 + 0.8);
@@ -1246,7 +1324,16 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
     if some == 0 {
         clod(fx, foot, (c.0 - 1.9, c.1 + 3.6), flies, 0);
     }
-    fx.chips(up(foot, MID + 0.3), Some(-PI / 3.0), s.age, 0.6, 9, 9.0, LAWN, s.seed + 5);
+    fx.chips(
+        up(foot, MID + 0.3),
+        Some(-PI / 3.0),
+        s.age,
+        0.6,
+        9,
+        9.0,
+        LAWN,
+        s.seed + 5,
+    );
     // ---- and the ball: up it goes, down it comes, and in
     let Some(b) = ball.filter(|b| !b.popped) else {
         whiff(fx, up((c.0, c.1 - 0.2), MID), 0.7, BREATH, s.since(0.15), s.seed + 6);
@@ -1297,7 +1384,15 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
             0.8,
         );
     }
-    fx.scraps(up((c.0, c.1 + 0.4), MID + 0.5), s.since(DROPS + 0.1), 0.9, 12, 7.0, GOLD, s.seed + 8);
+    fx.scraps(
+        up((c.0, c.1 + 0.4), MID + 0.5),
+        s.since(DROPS + 0.1),
+        0.9,
+        12,
+        7.0,
+        GOLD,
+        s.seed + 8,
+    );
 }
 
 /// How deep it breathes in just before each of these beats, and blows out on them.
@@ -2026,7 +2121,12 @@ fn curling(fx: &mut Fx, at: P3, k: f64, turned: f64) {
         return;
     }
     let mut t = Tool::new(Place::facing(at, turned).scaled(1.2 * k, 1.2 * k));
-    t.taper(&[(-0.35, 1.2), (-0.3, 1.75), (0.45, 1.85), (0.85, 1.7)], 0.2 * k, 0.17 * k, RED);
+    t.taper(
+        &[(-0.35, 1.2), (-0.3, 1.75), (0.45, 1.85), (0.85, 1.7)],
+        0.2 * k,
+        0.17 * k,
+        RED,
+    );
     t.slab(
         &smooth(
             &[
@@ -2065,10 +2165,9 @@ struct Seesaw {
 }
 
 impl Seesaw {
-    /// Which way the trunk points as its near end is up by `tips` (1 all the way, -1 down on the page).
+    /// How the trunk lies as its near end is up by `tips` (1 all the way, -1 down on the page); its lit side stays up.
     fn way(&self, tips: f64) -> f64 {
-        let a = LEANS * tips;
-        if self.side > 0.0 { a } else { PI - a }
+        self.side * LEANS * tips
     }
 
     /// On top of the trunk, `x` from its middle toward the far end.
@@ -2190,7 +2289,11 @@ fn caber(fx: &mut Fx, s: &Strike) {
                 p.1 - 8.5 * (1.0 - ei(drops)) - 4.0 * bump(flung) + 3.0 * flung,
             );
             let k = 1.0 - s.on(3.0, 3.3);
-            let lies = if drops < 1.0 { 0.12 * w.side } else { LEANS * tips * w.side };
+            let lies = if drops < 1.0 {
+                0.12 * w.side
+            } else {
+                LEANS * tips * w.side
+            };
             if flung < 1.0 {
                 curling(fx, up(p, MID + 0.6), k, lies - 7.0 * flung * w.side);
             }
