@@ -540,92 +540,58 @@ fn egg(fx: &mut Fx, cut: &Cut, t: f64) {
     }
 }
 
-/// An orange, peeled in one go: its peel hangs off it in one long springing curl.
+/// An orange, peeled in one go: its peel springs open round it in one long curl, its end still the little cap with the
+/// navel, and the glass shows the fruit. If the ball is gone the curl lies empty on the mat.
 fn orange(fx: &mut Fx, cut: &Cut) {
+    const N: i32 = 60;
+    const WOUND: f64 = 1.62 * TAU;
     let open = cut.open.max(0.0);
-    let bobs = 1.0 + 0.26 * ring(cut.falls - 0.08, 2.2, 1.0);
+    let out = open * (1.0 + 0.2 * ring(cut.falls - 0.08, 2.2, 1.0));
+    let k = cut.left * open.min(1.0);
+    let near = if cut.bare { 0.3 } else { 1.22 };
+    // the free end comes to lie down and away from where the numbers stand
+    let curl = |v: f64, aside: f64| {
+        let a = 0.72 * PI - WOUND * (1.0 - v) * (0.5 + 0.5 * open);
+        polar(cut.c, a, cut.left * (near + 1.5 * out * v) + aside * k)
+    };
+    let line = |from: i32, to: i32, aside: f64| -> Vec<P> {
+        (from..=to).map(|i| curl(f64::from(i) / f64::from(N), aside)).collect()
+    };
+    let mut t = Tool::new(Place::page(MID + 0.3));
+    // its white inside, its outside with the pores
+    t.taper(&line(0, N, -0.13), 0.17 * k, 0.32 * k, PITH);
+    t.taper(&line(0, N, 0.07), 0.15 * k, 0.3 * k, ORANGE);
+    let end = curl(1.0, 0.0);
+    t.dot(end, 0.52 * k, ORANGE);
+    t.taper(&line(N / 3, N - 6, 0.22), 0.02 * k, 0.045 * k, mix(ORANGE, WHITE, 0.6))
+        .flat();
+    for i in (6..N - 4).step_by(4) {
+        let aside = if i % 8 == 2 { 0.12 } else { -0.02 };
+        t.dot(
+            curl(f64::from(i) / f64::from(N), aside),
+            0.05 * k,
+            mix(ORANGE, CRUST_LO, 0.55),
+        )
+        .flat();
+    }
+    t.dot(end, 0.17 * k, GREEN).flat();
+    for i in 0..5 {
+        let a = TAU * f64::from(i) / 5.0;
+        t.taper(&[end, polar(end, a, 0.3 * k)], 0.06 * k, 0.03 * k, BASIL)
+            .flat();
+    }
+    fx.tool(t);
     if cut.bare {
-        // nothing in it: it still has the shape of what it was round
-        let mut far = Tool::new(
-            Place::facing(up(cut.c, LOW + 0.1), 0.0).scaled(cut.left * open.min(1.0), cut.left * open.min(1.0)),
-        );
-        far.oval((0.0, 0.0), 1.04, 0.98 * bobs, mix(PITH, CRUST, 0.35));
-        fx.tool(far);
-        let at = (cut.c.0, cut.c.1 - 1.0 * bobs);
-        peel(
-            fx,
-            up(at, LOW + 0.3),
-            PI / 2.0,
-            2.0 * open * bobs,
-            |v| 1.14 * bump(0.14 + 0.72 * v),
-            cut,
-        );
         return;
     }
-    // down and away from where the numbers stand
-    let ax = PI * 0.72;
-    let at = polar(cut.c, ax, 0.5);
-    peel(
-        fx,
-        up(at, LOW + 0.2),
-        ax,
-        3.6 * open * bobs,
-        |v| 1.02 - 0.5 * v * v,
-        cut,
-    );
-    // the end of it that still holds on, over the ball's rim, and the white lines of the fruit
+    // the fruit: its slices, and the white between them
     let mut t = Tool::new(Place::page(MID + 0.45));
+    t.dot(cut.c, 0.8 * k, JUICE).flat().glass(0.34);
     for i in 0..8 {
         let a = TAU * (f64::from(i) + 0.3) / 8.0;
         t.taper(&[polar(cut.c, a, 0.14), polar(cut.c, a, 0.8)], 0.02, 0.055, WHITE)
             .flat()
-            .glass(0.8 * open.min(1.0));
-    }
-    let holds: Vec<P> = (0..=12)
-        .map(|i| polar(cut.c, ax + 0.3 + 2.6 * f64::from(i) / 12.0, 0.84))
-        .collect();
-    t.taper(&holds, 0.3 * open.min(1.0), 0.06, ORANGE);
-    fx.tool(t);
-}
-
-/// A peel in one piece, from `at` along the angle `ax`, `long` balls, in five half turns: its outside in front, its white
-/// inside behind; `wide(v)` is half as wide as it is at `v` of its way.
-fn peel(fx: &mut Fx, at: P3, ax: f64, long: f64, wide: impl Fn(f64) -> f64, cut: &Cut) {
-    const N: i32 = 5;
-    let mut t = Tool::new(Place::facing(at, ax).scaled(cut.left, cut.left));
-    let turn_ = |j: i32| {
-        let v = f64::from(j) / f64::from(N);
-        (long * v, if j % 2 == 0 { wide(v) } else { -wide(v) })
-    };
-    for front in [false, true] {
-        for j in (0..N).filter(|j| (j % 2 == 0) == front) {
-            let (p, q) = (turn_(j), turn_(j + 1));
-            // (it bends round as it comes over the edge)
-            let lead = 0.3 * long / f64::from(N);
-            let pts = smooth(
-                &[
-                    p,
-                    (p.0 - 0.2 * lead, 0.62 * p.1),
-                    (0.5 * (p.0 + q.0), 0.0),
-                    (q.0 + 0.2 * lead, 0.62 * q.1),
-                    q,
-                ],
-                4,
-            );
-            let w = lerp(0.36, 0.2, f64::from(j) / f64::from(N)) * cut.left * cut.open.clamp(0.0, 1.0);
-            if front {
-                t.taper(&pts, w, 0.92 * w, ORANGE);
-                t.taper(&pts[4..pts.len() / 2], 0.13 * w, 0.13 * w, mix(ORANGE, WHITE, 0.6))
-                    .flat();
-                for at in pts[2..pts.len() - 2].iter().step_by(4) {
-                    // its pores
-                    t.dot((at.0 + 0.4 * w, at.1), 0.14 * w, mix(ORANGE, CRUST_LO, 0.5))
-                        .flat();
-                }
-            } else {
-                t.taper(&pts, w, 0.92 * w, PITH);
-            }
-        }
+            .glass(0.8 * k);
     }
     fx.tool(t);
 }
@@ -1813,19 +1779,23 @@ fn great_bow(fx: &mut Fx, s: &Strike, g: &Great) {
         let stands = ei(s.on(-2.4, LANDS));
         // (where it will stand; where it lies in the picture before)
         let last = (g.hair(s, mid) - 0.33 * HUGE * d, mid);
-        let first = (s.me.0 + 4.0 * d, lerp(s.me.1, mid, 0.6));
+        // (the camera is on its way from the shooter to the enemies: the bow goes along, so that all of it is seen)
+        let first = (
+            s.me.0 + (1.3 + 1.3 * s.on(COMES[1], -2.4)) * d,
+            0.5 * (s.me.1 + 0.62 * s.page.1),
+        );
         let at = along((first.0 - 7.0 * d, first.1 - 21.0), first, comes);
         let at = along(at, last, stands);
-        let slant = 0.8 + 0.05 * ring(s.since(COMES[1]), 2.0, 0.5);
+        let slant = 0.66 + 0.05 * ring(s.since(COMES[1]), 2.0, 0.5);
         let way = -PI / 2.0 + d * slant * (1.0 - stands);
-        let long = lerp(15.5, s.page.1 + 1.2, stands);
+        let long = lerp(13.2, s.page.1 + 1.2, stands);
         bow(
             fx,
             up(at, MID + 1.2 + 2.0 * (1.0 - comes) + 1.5 * bump(stands)),
             way,
             Bow {
                 long,
-                k: HUGE * lerp(0.92, 1.0, stands),
+                k: HUGE * lerp(0.8, 1.0, stands),
                 hair: d,
                 bend: BENT,
                 ..BOW
