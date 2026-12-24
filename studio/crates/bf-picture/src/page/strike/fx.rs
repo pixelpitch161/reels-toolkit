@@ -158,8 +158,10 @@ pub(crate) struct Struck {
     pub(crate) marks: Vec<usize>,
     /// The balls whose dome, ice or charge a show draws, or whose HP coming back (the ball, and when it was given it).
     pub(crate) worn: Vec<(usize, f64)>,
-    /// The turns whose target ring a show does without, and those whose bites burn nothing.
+    /// The turns whose target ring a show does without, those whose shooter's launch it does without, and those whose bites
+    /// burn nothing.
     pub(crate) unringed: Vec<usize>,
+    pub(crate) unlaunched: Vec<usize>,
     pub(crate) cold: Vec<usize>,
     /// What the paper is soaked in, the paint on it, both under the light; and light painted on the page.
     pub(crate) stain: Option<Layer>,
@@ -169,6 +171,8 @@ pub(crate) struct Struck {
     /// note takes.
     pub(crate) behind: Option<Layer>,
     pub(crate) tints: Vec<Tint>,
+    /// The colour a shooter lays round it as it aims ([`super::signs`]): the page's own, no show's.
+    pub(crate) aims: Vec<Tint>,
     pub(crate) air: Vec<Air>,
     pub(crate) shade: Option<Shade>,
     pub(crate) lights: Vec<Light>,
@@ -1151,6 +1155,12 @@ impl Fx {
     /// The turn's target ring is not drawn: the show marks its target itself.
     pub fn no_ring(&mut self) {
         self.out.unringed.push(self.turn);
+    }
+
+    /// The star and the two puffs at the shooter's rim as its shot leaves are not drawn: nothing leaves it there (it has
+    /// gone itself, or what strikes comes from elsewhere). Call it in every frame of the turn.
+    pub fn no_launch(&mut self) {
+        self.out.unlaunched.push(self.turn);
     }
 }
 
