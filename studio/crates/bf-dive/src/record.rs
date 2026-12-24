@@ -307,6 +307,11 @@ pub enum What {
 /// What a move calls something, for its own drawing.
 pub type Name = Cow<'static, str>;
 
+/// What it is called ([`What::Does`]) when the floor under something that stays on the stage has gone somewhere else. Its
+/// squares are pairs, from where and to where, and its number is how many beats that took: everything that was said about
+/// the thing before that is to be read with the new squares now.
+pub const CARRIED: &str = "carried";
+
 /// How somebody gets to another square with [`How::Own`].
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Way {

@@ -9,7 +9,7 @@ use crate::fighters::Own;
 use crate::kit::Slot;
 use crate::list::{List, Squares};
 use crate::moves::Aim;
-use crate::record::{Cause, How, What};
+use crate::record::{CARRIED, Cause, How, What};
 use crate::stage::At;
 use crate::state::{Fight, HEADS, Heads, SQUARES};
 
@@ -18,10 +18,6 @@ const NEVER: u16 = u16::MAX;
 
 /// The most of them that are asked at once.
 const MOST: usize = 48;
-
-/// What the record calls it when the floor under something that stays goes somewhere else: its squares are pairs, from where
-/// and to where, and all that was said about it before is to be read with them.
-pub const CARRIED: &str = "carried";
 
 /// Something that stays on the stage.
 #[derive(Clone, Copy, Debug)]
@@ -427,7 +423,7 @@ impl Fight {
         self.stand_again();
         self.later(beats, |fight| {
             for it in went {
-                fight.does(it, say(CARRIED).all(moved.iter().flat_map(|m| [m.0, m.1])));
+                fight.does(it, say(CARRIED).all(moved.iter().flat_map(|m| [m.0, m.1])).n(beats));
             }
         });
     }

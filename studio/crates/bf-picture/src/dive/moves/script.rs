@@ -5,7 +5,7 @@ use std::fmt;
 
 use bf_core::dmath;
 use bf_dive::kit::Slot;
-use bf_dive::record::{Cause, Match, What};
+use bf_dive::record::{CARRIED, Cause, Match, What};
 use bf_dive::stage::Sq;
 
 use super::super::cue::Cues;
@@ -142,6 +142,8 @@ pub struct Script {
     beat: f64,
     plays: Vec<Played>,
     stays: Vec<Stay>,
+    /// Those that the floor has taken along: which of the stays, from which beat after it came, and as it is from then on.
+    rides: Vec<(usize, f64, Stay)>,
     /// When whoever is knocked out sets off: nothing is done to its ball any more.
     outs: Vec<(usize, f64)>,
     /// Who is sent over the boards.
@@ -185,6 +187,7 @@ impl Script {
             beat: cues.beat(),
             plays: Vec::new(),
             stays: Vec::new(),
+            rides: Vec::new(),
             outs: cues.outs.iter().map(|o| (o.who, o.t)).collect(),
             skids: (cues.extras.jumps.iter().filter(|j| j.slides))
                 .map(|j| Skid {
@@ -200,6 +203,7 @@ impl Script {
         }
         script.plays = script.played(m, cues);
         script.stays = script.staying(m, cues);
+        script.rides = rides(&mut script.stays);
         script
     }
 
@@ -377,9 +381,13 @@ impl Script {
 
     /// The same for what stays on the stage.
     fn standing(&self, t: f64) -> impl Iterator<Item = (&Stay, f64, &'static Art)> {
-        let now = self.stays.iter().map(move |s| (s, (t - s.from) / self.beat));
-        now.filter(|&(s, b)| b >= 0.0 && b < s.goes + LEAVES)
-            .filter_map(|(s, b)| Some((s, b, self.arts[s.by]?)))
+        let now = self.stays.iter().enumerate();
+        let now = now.map(move |(i, s)| (i, s, (t - s.from) / self.beat));
+        now.filter(|&(_, s, b)| b >= 0.0 && b < s.goes + LEAVES)
+            .filter_map(move |(i, s, b)| {
+                let rode = self.rides.iter().rfind(|r| r.0 == i && r.1 <= b);
+                Some((rode.map_or(s, |r| &r.2), b, self.arts[s.by]?))
+            })
     }
 
     /// What all of them do to the ball of fighter `who` at `t`.
@@ -417,6 +425,26 @@ impl Script {
         }
         fx.done()
     }
+}
+
+/// What the floor has taken along ([`CARRIED`]), with its squares as they are from then on, in the order it happened.
+fn rides(stays: &mut [Stay]) -> Vec<(usize, f64, Stay)> {
+    let mut rides = Vec::new();
+    for (i, it) in stays.iter_mut().enumerate() {
+        let went: Vec<Told> = it.all(CARRIED).cloned().collect();
+        it.did.retain(|t| t.name != CARRIED);
+        let mut now = it.clone();
+        for w in went {
+            let to = |q: Sq| w.sq.chunks_exact(2).find(|p| p[0] == q).map_or(q, |p| p[1]);
+            // (what is said once the ride has begun knows of it)
+            let before = now.did.iter_mut().filter(|t| t.b < w.b - w.n - 1e-6);
+            for q in before.chain([&mut now.came]).flat_map(|t| &mut t.sq) {
+                *q = to(*q);
+            }
+            rides.push((i, w.b, now.clone()));
+        }
+    }
+    rides
 }
 
 impl Skid {
