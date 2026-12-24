@@ -740,10 +740,21 @@ const HELD: f64 = 0.05;
 
 /// The three: it bites; its lid is stuck, and the basket goes by itself; it wears spectacles, and loses them.
 fn cobras(fx: &mut Fx, s: &Strike) {
-    if s.nth % 3 == 1 {
+    if which(s) == 1 {
         hops(fx, s);
     } else {
         crystal_cobra(fx, s);
+    }
+}
+
+/// Which of the three it is: 0, the cobra as one knows it, comes first; then the stuck lid (1) or the spectacles (2), as
+/// the match will have it, and then the other. A match has seldom more than two: in a fixed order nobody would ever see
+/// the third. (A side's turns are all odd or all even, so the last bit of their numbers is one for the whole match.)
+fn which(s: &Strike) -> usize {
+    match s.nth % 3 {
+        0 => 0,
+        n if s.seed % 2 == 0 => n,
+        n => 3 - n,
     }
 }
 
@@ -870,7 +881,7 @@ fn cobra_line<'a>(s: &Strike, shot: &Shot, far: f64, c: P) -> Option<(Vec<P>, Sn
             tongue: lick(-3.15) + lick(-2.2) + lick(-1.3) + lick(-0.7),
             nod: 0.0,
             h: if s.b < -0.36 { LOW + 0.3 } else { MID + 0.3 },
-            glasses: s.nth % 3 == 2,
+            glasses: which(s) == 2,
             shock: 0.0,
             lump: None,
         },
