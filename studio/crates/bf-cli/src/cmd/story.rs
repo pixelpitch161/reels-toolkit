@@ -331,6 +331,7 @@ mod tests {
             friendly: 0.0,
             pops,
             own_pops: 0,
+            glasses: 0,
             struck: None,
             special: None,
             ko: false,
