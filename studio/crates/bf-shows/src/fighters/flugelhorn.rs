@@ -1892,7 +1892,7 @@ fn husks(fx: &mut Fx, s: &Strike) {
 // ---- LOW: BIG LAMP
 
 /// How big the shadow is when it is as big as the page (1: the moth itself).
-const VAST: f64 = 2.75;
+const VAST: f64 = 2.2;
 
 /// The shadow of the moth on the page: its middle, how big it is, how open its wings, `k` how dark; `eyes` how its eyespots
 /// burn, 0 to 1.
@@ -2029,7 +2029,7 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     let tremble = (0.10 * jolts * sin(s.t * 70.0), 0.10 * jolts * cos(s.t * 63.0));
     giant(
         fx,
-        (c.0 + tremble.0, c.1 + tremble.1 + 0.25 * size * (1.0 - leaves)),
+        (c.0 + tremble.0, c.1 + tremble.1 + 0.5 * size * (1.0 - leaves)),
         size,
         open,
         s.on(-2.9, -2.3) * (1.0 - s.on(last + 1.0, last + 1.35)),
@@ -2174,7 +2174,7 @@ fn dusted(fx: &mut Fx, s: &Strike) {
     }
     let n = s.foes.len() as f64;
     let mid = (s.foes.iter()).fold((0.0, 0.0), |m, f| (m.0 + f.at.0 / n, m.1 + f.at.1 / n));
-    let page = |(x, y): P| (mid.0 + x * VAST, mid.1 + (0.25 - y) * VAST);
+    let page = |(x, y): P| (mid.0 + x * VAST, mid.1 + (0.5 - y) * VAST);
     let mut pen = fx.stain();
     for side in [-1.0, 1.0] {
         for form in [&HIND[..], &FORE[..]] {
