@@ -1,9 +1,11 @@
 //! SOPRANO SAX's show ([`Show`]): its four attacks as Bar Fight's page draws them. It does not fight, it keeps hornets, as
 //! it does in Boxing; here one can see their faces.
 //!
-//! - Ordinary, Hornet swarm (homing, split): a fat hornet has its needle ground to a point on a whetstone, turns round and
-//!   comes at you backwards, needle first, like a dart. The ball swells up in a throbbing bump; the other three go and look
-//!   for somebody else. (Boxing's hornets, new manners.)
+//! - Ordinary, Hornet swarm (homing, split): a fat hornet has its needle ground to a point, turns round and comes at you
+//!   backwards, needle first, like a dart; the other three go and look for somebody else. (Boxing's hornets, new manners.)
+//!   Three times another one: on a whetstone, and you swell up in a throbbing bump; in a red pencil sharpener, and it is so
+//!   sharp that it does not come out again: the hornet has you on its behind and shakes you off; in an inkwell, and the ink
+//!   makes stripes: you are a hornet yourself, wings and all.
 //! - LV2, KICK THE HIVE (swarm): it boots a papery nest over everybody's heads; there it breaks like an egg, and honey
 //!   comes down on them. Its hornets come home to the honey, a cloud on every hit, and settle as bees do on the men who
 //!   hold the world records: a moustache, a goatee, a full beard, Father Christmas's. The nest rolls home, and all the
@@ -11,15 +13,16 @@
 //! - LV3, BUZZ OFF (trap): builder hornets in hard hats drop a wax frame over a ball and build a honeycomb round it, a cell
 //!   every eighth; a bar later every lid pops and it hatches. (New.)
 //! - LOW, QUEEN (giant): between two rows of guards the crowned queen comes in person, turns round, and sits down on you.
-//!   Her needle pins the ball to the page like a butterfly. (Boxing's queen, who only flew past.)
+//!   Her needle pins you to the page; and round it comes down a show-case in which two others are pinned already, with paper
+//!   wings: she collects butterflies. (Boxing's queen, who only flew past.)
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin,
+    rnd2, seg, sin, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
-    hex, mix, up,
+    Act, BRASS, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE,
+    Wear, Worn, hex, mix, up,
 };
 
 /// The show.
@@ -218,19 +221,44 @@ const TIP: f64 = 2.3 * LEADER;
 const GROUND: f64 = -1.75;
 const COMES: f64 = -1.15;
 
+/// What its needle is made sharp with this time, and what that does to you: a whetstone, and you get a bump; a pencil
+/// sharpener, and it is so sharp that it does not come out of you again; an inkwell, and you are a hornet yourself.
+#[derive(Clone, Copy, PartialEq)]
+enum Turn {
+    Stone,
+    Sharpener,
+    Ink,
+}
+
 fn whetted(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
+    let turn_of = [Turn::Stone, Turn::Sharpener, Turn::Ink][s.nth % 3];
     let way0 = angle(s.me, shot.at(0.3).0);
     let (touch, way) = shot.at(1.0);
     // the whetstone stands beside the ball, on the way's roomier side
     let side = if rnd(s.seed, 4) > 0.5 { 1.0 } else { -1.0 };
     let stone = off(s.me, way0, 2.1, 0.55 * side);
     let grinds = s.on(-3.3, GROUND);
-    whetstone(fx, s, stone, grinds);
+    let (at_stone, at_work) = match turn_of {
+        // at the stone, its behind on it
+        Turn::Stone => (off(stone, way0, 0.75 + TIP * 0.86, 0.0), way0),
+        Turn::Sharpener => (off(stone, way0, 0.95 + TIP * 0.8, 0.0), way0),
+        // over the bottle, and down into it, three times
+        Turn::Ink => {
+            let dips = [-3.0, -2.5, -2.0]
+                .map(|b| bump(s.on(b - 0.25, b + 0.25)))
+                .iter()
+                .sum::<f64>();
+            ((stone.0, stone.1 - 0.5 - TIP * 0.98 + 0.7 * dips), -PI / 2.0)
+        }
+    };
+    match turn_of {
+        Turn::Stone => whetstone(fx, s, stone, grinds),
+        Turn::Sharpener => sharpener(fx, s, stone, way0),
+        Turn::Ink => inkwell(fx, s, stone),
+    }
     if s.age < 0.0 {
         let out = eo(s.on(-4.0, -3.5));
-        // at the stone, its behind on it
-        let at_stone = off(stone, way0, 0.75 + TIP * 0.86, 0.0);
         let back = off(at_stone, way0, -0.9 * bump(s.on(COMES - 0.35, COMES + 0.15)), 0.0);
         let goes = ei(s.on(COMES, 0.0));
         let end = off(touch, way, -TIP + 0.45, 0.0);
@@ -244,23 +272,44 @@ fn whetted(fx: &mut Fx, s: &Strike) {
         };
         let buzz = (0.06 * sin(s.t * 47.0), 0.06 * sin(s.t * 61.0));
         // it looks away from the stone; then it turns its back on the enemy
-        let looks = lerp(way0, way0 + PI, eio(s.on(GROUND, COMES - 0.2)));
+        let looks = turn(at_work, way0 + PI - 0.001, eio(s.on(GROUND, COMES - 0.2)));
         let looks = if goes > 0.0 { on_way.1 + PI } else { looks };
         if goes > 0.0 {
             fx.streaks(up(off(p, looks, 1.3, 0.0), MID), looks + PI, 3.2, 0.7, WHITE, 0.9);
         }
+        let p = (p.0 + buzz.0, p.1 + buzz.1);
         hornet(
             fx,
-            up((p.0 + buzz.0, p.1 + buzz.1), MID + 1.0),
+            up(p, MID + 1.0),
             looks,
             LEADER * pop(s.on(-4.0, -3.5)),
             s.t,
             Dress::Plain,
             0.55 + 0.25 * grinds,
         );
-        if s.b > GROUND && s.b < COMES + 0.3 {
+        let tip = polar(p, looks + PI, TIP + 0.1);
+        if turn_of == Turn::Ink && s.b > -2.9 {
+            // a drop of ink on the point, and more of it all along the way
+            fx.pipe(
+                MID + 1.2,
+                &[(tip, 0.1), (polar(tip, looks + PI, 0.12), 0.17)],
+                INK,
+                0.25,
+            );
+            if goes > 0.0 {
+                fx.splash(
+                    up(tip, MID + 1.0),
+                    Some(looks),
+                    s.since(COMES + 0.3),
+                    0.5,
+                    7,
+                    5.0,
+                    INK,
+                    s.seed + 3,
+                );
+            }
+        } else if s.b > GROUND && s.b < COMES + 0.3 {
             // ... ting! a glint on the point
-            let tip = polar(p, looks + PI, TIP + 0.1);
             fx.star(up(tip, MID + 2.0), 0.8, WHITE, s.since(GROUND + 0.35), s.seed);
         }
         for i in 0..3 {
@@ -277,27 +326,42 @@ fn whetted(fx: &mut Fx, s: &Strike) {
         }
         return;
     }
-    // in it; a moment later it pulls itself out, plop, and goes home as if nothing had been
-    let out = eo(s.on(0.55, 0.9));
+    let first = s.blows.first().filter(|b| b.slot == 0 && !b.above);
     let stuck = off(touch, way, -TIP + 0.45 + 0.1 * ring(s.age, 5.0, 0.4), 0.0);
-    let free = off(stuck, way, -1.5 * out, 0.0);
-    let (p, w) = if s.b > 1.1 {
-        let (p, w) = home_by(s, free, 1.1, 3.2, 1.0);
-        (p, lerp(way + PI, w, eo(s.on(1.1, 1.4))))
+    if let Some(b) = first.filter(|_| turn_of == Turn::Sharpener) {
+        stuck_fast(fx, s, b, stuck, way);
     } else {
-        (free, way + PI)
-    };
-    hornet(
-        fx,
-        up(p, MID + 1.0),
-        w,
-        LEADER * (1.0 - s.on(3.1, 3.4)),
-        s.t,
-        Dress::Plain,
-        0.8,
-    );
+        // in it; a moment later it pulls itself out, plop, and goes home as if nothing had been
+        let out = eo(s.on(0.55, 0.9));
+        let free = off(stuck, way, -1.5 * out, 0.0);
+        let (p, w) = if s.b > 1.1 {
+            let (p, w) = home_by(s, free, 1.1, 3.2, 1.0);
+            (p, lerp(way + PI, w, eo(s.on(1.1, 1.4))))
+        } else {
+            (free, way + PI)
+        };
+        hornet(
+            fx,
+            up(p, MID + 1.0),
+            w,
+            LEADER * (1.0 - s.on(3.1, 3.4)),
+            s.t,
+            Dress::Plain,
+            0.8,
+        );
+    }
+    if let Some(b) = first.filter(|_| turn_of == Turn::Ink) {
+        one_of_them(fx, s, b);
+    }
     for b in &s.blows {
-        stung(fx, s, b);
+        let another = first.is_none_or(|f| f.ball != b.ball);
+        if turn_of == Turn::Stone || another {
+            stung(fx, s, b);
+        }
+    }
+    if let Some(b) = first.filter(|b| turn_of == Turn::Stone && !stands(s, b)) {
+        // nobody there: so the mat gets the plasters
+        plasters(fx, up(b.at, LOW), pop(s.on(1.0, 1.2)) * (1.0 - s.on(3.2, 3.6)));
     }
     // the other three: off to the sides, as the rules send them, a look round, and home
     let pieces: Vec<&Shot> = s.shots.iter().filter(|shot| shot.from_hit).collect();
@@ -333,12 +397,328 @@ fn whetted(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// When it has had enough of pulling, and when it has shaken the ball off: beats.
+const SHAKES: f64 = 1.6;
+const FLINGS: f64 = 2.5;
+/// How many times a beat its behind goes to and fro meanwhile.
+const SHAKEN: f64 = 1.66;
+
+/// So sharp that it does not come out again: a tug on every eighth, the ball drawn out long. Then up it goes, the ball on
+/// its needle like an olive on a stick, and shakes its behind, left, right, left, till that flies off. Of a ball that is
+/// gone there is a splinter on it.
+fn stuck_fast(fx: &mut Fx, s: &Strike, b: &Blow, stuck: P, way: f64) {
+    let there = stands(s, b);
+    let tug = |b0: f64| bump(s.on(b0 - 0.2, b0 + 0.15));
+    let tugs = tug(0.55) + tug(1.0) + 1.3 * tug(1.45);
+    let lifts = eio(s.on(SHAKES, SHAKES + 0.3));
+    let wild = lifts * (1.0 - s.on(FLINGS - 0.05, FLINGS + 0.1));
+    // the hornet turns on its own middle: at the end of its needle the ball swings far
+    let swings = 0.75 * wild * sin((s.b - SHAKES) * TAU * SHAKEN);
+    let mut p = off(stuck, way, -0.35 * tugs - 0.9 * lifts, 0.0);
+    p.1 -= 0.9 * lifts;
+    let mut looks = way + PI + swings;
+    let at_tip = |p: P, looks: f64| polar(p, looks + PI, TIP - 0.45 + 1.0);
+    let k = LEADER * (1.0 - s.on(3.6, 3.9));
+    let flung = s.on(FLINGS, FLINGS + 0.42);
+    // where the ball is: on the needle, then in a bow back to its mat
+    let held = {
+        let b1 = s.b.min(FLINGS);
+        let w1 = 0.75 * sin((b1 - SHAKES) * TAU * SHAKEN) * eio(seg(b1, SHAKES, SHAKES + 0.3));
+        let mut q = off(stuck, way, -0.9 * eio(seg(b1, SHAKES, SHAKES + 0.3)), 0.0);
+        q.1 -= 0.9 * eio(seg(b1, SHAKES, SHAKES + 0.3));
+        at_tip(q, way + PI + w1)
+    };
+    if flung > 0.0 {
+        // it is thrown the other way itself, head over heels, and then home
+        let (q, w) = home_by(s, off(p, way, -1.2 * eo(flung), 0.0), FLINGS + 0.4, 3.9, 1.0);
+        p = q;
+        looks = if s.b > FLINGS + 0.4 {
+            w
+        } else {
+            way + PI + TAU * eo(flung)
+        };
+    }
+    hornet(fx, up(p, MID + 1.0 + 1.5 * lifts), looks, k, s.t, Dress::Plain, 0.8);
+    // it strains
+    for i in -1..=1 {
+        let a = looks + 0.5 * f64::from(i);
+        let q = |r: f64| polar(p, a, r);
+        let on = tugs.min(1.0);
+        fx.band(
+            MID + 1.2,
+            [(q(1.9), 0.1 * on), (q(2.5 + 0.3 * on), 0.04 * on)],
+            WHITE,
+            0.3,
+            on > 0.05,
+            1.0,
+        );
+    }
+    if !there {
+        // a splinter
+        let u = 1.0 - flung;
+        let q = at_tip(p, looks);
+        let mut t = Tool::new(Place::facing(up(along(q, b.at, flung), MID + 1.1), 2.0 + 9.0 * flung));
+        t.slab(
+            &[(-0.42, -0.3), (0.1, -0.42), (0.5, 0.1), (0.05, 0.46), (-0.36, 0.2)],
+            b.glass,
+        );
+        t.shrink(u);
+        fx.tool(t);
+        return;
+    }
+    if lifts > 0.0 || flung > 0.0 {
+        let q = if flung > 0.0 { along(held, b.at, flung) } else { held };
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (q.0 - b.at.0, q.1 - b.at.1 - 1.6 * bump(flung)),
+                roll: (swings * 60.0) + 360.0 * flung,
+                squash: -0.28 * ring(s.since(FLINGS + 0.42), 3.0, 0.5),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    } else {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: polar((0.0, 0.0), way + PI, 0.3 * tugs),
+                squash: 0.3 * tugs,
+                way,
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// Stung with ink: a black stripe, and another, and another, two wings, two eyes: it is one of them now, and nobody is more
+/// surprised. Off the page it goes; and then the ink is dry and it has no wings any more. If the ball is gone there is
+/// nobody in it.
+fn one_of_them(fx: &mut Fx, s: &Strike, b: &Blow) {
+    let there = stands(s, b);
+    let fades = 1.0 - s.on(3.15, 3.45);
+    let flies = eio(s.on(1.65, 2.0)) * (1.0 - ei(s.on(2.95, 3.2)));
+    let mut o = (
+        0.35 * flies * sin(s.b * PI * 2.0),
+        -1.1 * flies + 0.12 * flies * sin(s.t * 21.0),
+    );
+    if !there {
+        // off after the others
+        let u = ei(s.on(2.5, 3.6));
+        o = (o.0 + (s.me.0 - b.at.0) * u, o.1 + (s.me.1 - b.at.1) * u);
+    }
+    let c = (b.at.0 + o.0, b.at.1 + o.1);
+    if there {
+        fx.pose(
+            b.ball,
+            Pose {
+                off: o,
+                lift: 0.8 * flies,
+                squash: -0.25 * fade(s.since(3.2), 0.18) - 0.12 * bump(s.on(1.35, 1.65)),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+    if fades <= 0.0 {
+        return;
+    }
+    let dir = s.dir();
+    let stripe = |i: usize| pop(s.on(0.38 + 0.25 * i as f64, 0.5 + 0.25 * i as f64)) * fades;
+    let grown = 1.0 + 0.06 * 0.8 * flies;
+    // under it: the needle, the feelers, the wings
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.2), 0.0).scaled(-dir * grown, grown));
+    let k = pop(s.on(1.13, 1.3)) * fades;
+    if k > 0.05 {
+        t.taper(&[(0.9, 0.0), (0.95 + 0.75 * k, 0.0)], 0.16, 0.02, SILVER)
+            .metal();
+        for y in [-0.32, 0.32] {
+            t.rod((-0.8, y), (-0.8 - 0.75 * k, 1.9 * y), 0.06, BLACK)
+                .dot((-0.8 - 0.75 * k, 1.9 * y), 0.13, BLACK);
+        }
+    }
+    fx.tool(t);
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.12), 0.0).scaled(-dir * grown, grown));
+    if !there {
+        t.oval((0.0, 0.0), 1.0, 1.0, YELLOW).glass(0.25);
+    }
+    for (i, x) in [-0.16, 0.24, 0.64].into_iter().enumerate() {
+        let k = stripe(i);
+        if k <= 0.05 {
+            continue;
+        }
+        let w = 0.13;
+        let edge = |x: f64| 1.0 * (1.0 - x * x).max(0.0).sqrt() * k;
+        t.slab(
+            &[
+                (x - w, edge(x - w)),
+                (x, edge(x)),
+                (x + w, edge(x + w)),
+                (x + w, -edge(x + w)),
+                (x, -edge(x)),
+                (x - w, -edge(x - w)),
+            ],
+            BLACK,
+        )
+        .flat();
+    }
+    // its eyes: they look left and right, and down
+    let eyes = pop(s.on(1.4, 1.56)) * fades;
+    if eyes > 0.05 {
+        let looks = (0.07 * sin(s.b * PI * 2.0), if s.b > 1.9 { -0.06 } else { 0.0 });
+        for y in [-0.3, 0.3] {
+            t.oval((-0.56, y), 0.25 * eyes, 0.27 * eyes, WHITE)
+                .dot((-0.58 + looks.0, y + looks.1), 0.12 * eyes, INK)
+                .flat();
+        }
+    }
+    let flap = if flies > 0.05 || !there {
+        sin(s.t * 88.0)
+    } else {
+        0.2 * sin(s.b * TAU * 2.0)
+    };
+    if k > 0.05 {
+        for side in [-1.0, 1.0] {
+            let a = side * (PI / 2.0 - 0.35 + 0.35 * flap);
+            t.slab(&leaf((0.05, 0.62 * side), a, 2.0 * k, 0.5 * k), WING)
+                .glass(0.62);
+        }
+    }
+    fx.tool(t);
+}
+
+/// Two plasters stuck across each other round `at`, `k` how big.
+fn plasters(fx: &mut Fx, at: P3, k: f64) {
+    if k <= 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, 0.0).scaled(k, k));
+    for turn in [0.6, 0.6 + PI / 2.0] {
+        let q = |x: f64, y: f64| off((0.0, 0.0), turn, x, y);
+        t.slab(
+            &[q(-1.05, -0.28), q(1.05, -0.28), q(1.05, 0.28), q(-1.05, 0.28)],
+            PLASTER,
+        );
+    }
+    t.oval((0.0, 0.0), 0.3, 0.3, hex(0xd9b98c)).flat();
+    fx.tool(t);
+}
+
+/// A red pencil sharpener at `c`, its hole toward `way`: three turns, one a beat's half, and a curl of shavings that grows
+/// out of it.
+fn sharpener(fx: &mut Fx, s: &Strike, c: P, way: f64) {
+    let there = pop(s.on(-3.8, -3.45)) * (1.0 - ei(s.on(-1.3, -0.9)));
+    if there <= 0.05 {
+        return;
+    }
+    let turns: f64 = [-3.0, -2.5, -2.0].map(|b| eio(s.on(b - 0.2, b + 0.2))).iter().sum();
+    let red = hex(0xe5322d);
+    let mut t = Tool::new(Place::along(up(c, MID + 0.2), way).scaled(there, there));
+    // the wedge it is, waisted for the grip, its blade with a screw on top
+    t.slab(
+        &[
+            (-1.0, -0.55),
+            (-0.3, -0.62),
+            (0.95, -0.95),
+            (1.1, -0.8),
+            (1.1, 0.8),
+            (0.95, 0.95),
+            (-0.3, 0.62),
+            (-1.0, 0.55),
+        ],
+        red,
+    );
+    for x in [-0.75, -0.5, -0.25] {
+        t.rod((x, -0.5), (x, 0.5), 0.045 * there, hex(0x9c1a18)).flat();
+    }
+    let glint = 0.16 * sin(TAU * turns);
+    t.slab(&[(-0.1, -0.35), (0.85, -0.6), (0.85, 0.42), (-0.1, 0.32)], SILVER)
+        .metal()
+        .oval((0.36, -0.06 + glint), 0.17, 0.17, hex(0x6d7686))
+        .flat()
+        .oval((1.08, 0.0), 0.16, 0.42, BLACK)
+        .flat();
+    fx.tool(t);
+    // the curl: a scalloped strip, yellow, its edge black, rolled up as it comes
+    let n = (turns * 9.0) as i32;
+    if n > 1 {
+        let up_ = if cos(way) >= 0.0 { -1.0 } else { 1.0 };
+        let root = off(c, way, 0.2, up_ * 0.6);
+        let at = |i: i32| {
+            let u = f64::from(i) / 9.0;
+            let r = 0.26 + 0.24 * u;
+            let a = way - up_ * (2.0 + TAU * 0.62 * u);
+            polar(off(root, way, -0.5 * u, up_ * 0.62), a, r * there)
+        };
+        let strip: Vec<(P, f64)> = (0..=n)
+            .map(|i| (at(i), (0.17 + 0.05 * f64::from(i % 2)) * there))
+            .collect();
+        fx.pipe(MID + 0.9, &strip, YELLOW, 0.0);
+        let edge: Vec<(P, f64)> = (0..=n).map(|i| (at(i), 0.05 * there)).collect();
+        fx.band(MID + 0.91, edge, BLACK, 0.0, false, 1.0);
+    }
+}
+
+/// An inkwell at `c`: a fat bottle, black to the shoulder; a ring runs over it and drops jump at every dip.
+fn inkwell(fx: &mut Fx, s: &Strike, c: P) {
+    let there = pop(s.on(-3.8, -3.45)) * (1.0 - ei(s.on(-1.3, -0.9)));
+    if there <= 0.05 {
+        return;
+    }
+    let glass = hex(0xbfe0ea);
+    let mut t = Tool::new(Place::facing(up((c.0, c.1 + 0.3), MID + 0.2), 0.0).scaled(there, there));
+    t.slab(
+        &[
+            (-1.05, -1.0),
+            (1.05, -1.0),
+            (1.15, -0.8),
+            (1.05, 0.2),
+            (0.55, 0.55),
+            (-0.55, 0.55),
+            (-1.05, 0.2),
+            (-1.15, -0.8),
+        ],
+        glass,
+    )
+    .slab(
+        &[
+            (-0.92, -0.84),
+            (0.92, -0.84),
+            (1.0, -0.72),
+            (0.92, 0.06),
+            (-0.92, 0.06),
+            (-1.0, -0.72),
+        ],
+        hex(0x1d1a3c),
+    )
+    .flat()
+    .bar(-0.55, 0.5, 0.55, 0.95, glass)
+    .oval((0.0, 0.95), 0.62, 0.2, glass)
+    .oval((0.0, 0.95), 0.44, 0.12, INK)
+    .flat()
+    .oval((-0.7, -0.25), 0.1, 0.34, WHITE)
+    .flat();
+    fx.tool(t);
+    for (i, b) in [-3.0, -2.5, -2.0].into_iter().enumerate() {
+        fx.splash(
+            up((c.0, c.1 - 0.7), MID + 0.6),
+            Some(-PI / 2.0),
+            s.since(b),
+            0.5,
+            6,
+            5.0,
+            INK,
+            s.seed + 40 + i as u64,
+        );
+    }
+}
+
 /// Where the `i`th of the three smaller ones is before the hit: out of the ball, round it, and in a V behind the leader.
 fn scout(s: &Strike, shot: &Shot, i: i32) -> (P, f64) {
     let lap = -2.2 + 1.6 * (s.b + 4.0) + TAU * f64::from(i) / 3.0;
     let round = polar(s.me, lap, 1.75 + 0.15 * sin(9.0 * s.t + f64::from(i)));
-    let back = [1.6, 2.6, 2.1][i.rem_euclid(3) as usize];
-    let side = [-1.3, 0.1, 1.4][i.rem_euclid(3) as usize];
+    let back = [2.0, 3.7, 2.5][i.rem_euclid(3) as usize];
+    let side = [-2.2, 0.2, 2.4][i.rem_euclid(3) as usize];
     let goes = ei(s.on(COMES, 0.0));
     let (p, w) = shot.at(lerp(0.0, 1.0, goes));
     let behind = off(p, w, -back - 1.0, side + 0.2 * sin(8.0 * s.t + f64::from(i)));
@@ -1297,7 +1677,7 @@ fn queen(fx: &mut Fx, s: &Strike) {
         let since = s.since(-3.3 + 0.08 * f64::from(i));
         p = polar(p, looks, 0.35 * fade(since, 0.25));
         // and behind her in a row when she goes
-        let goes = eio(s.on(1.4 + 0.12 * f64::from(i), 3.4 + 0.08 * f64::from(i)));
+        let goes = eio(s.on(0.7 + 0.08 * f64::from(i), 2.3 + 0.08 * f64::from(i)));
         if goes > 0.0 {
             let door = off(s.me, line, -5.0, 0.0);
             looks = angle(p, door);
@@ -1320,7 +1700,7 @@ fn queen(fx: &mut Fx, s: &Strike) {
     let mut needle = 1.0;
     if s.age >= 0.0 {
         // she sits. Then up and away, without her needle
-        let away = ei(s.on(RISES, 3.0));
+        let away = ei(s.on(RISES, 1.35));
         needle = if s.b < RISES { 1.0 } else { 0.0 };
         let door = off(s.me, line, -9.0, 0.0);
         let shuffle = 0.16 * ring(s.age, 3.0, 0.6);
@@ -1328,7 +1708,7 @@ fn queen(fx: &mut Fx, s: &Strike) {
         p = along(p, door, away);
         looks = line + PI;
         h = MID + 1.6 + 4.0 * away;
-        k = REGINA * (1.0 + 0.1 * away) * (1.0 - s.on(2.8, 3.1));
+        k = REGINA * (1.0 + 0.1 * away) * (1.0 - s.on(1.3, 1.6));
     } else {
         fx.pool(p, 3.4 * grows, GREEN, 0.5);
     }
@@ -1343,65 +1723,202 @@ fn queen(fx: &mut Fx, s: &Strike) {
         needle,
     );
     fx.lit(up(p, 4.0), GREEN, 0.8, 4.5);
-    for b in &s.blows {
-        pinned(fx, s, b, line);
+    pinned(fx, s, c, line);
+}
+
+/// When she gets up, without her needle; when the case comes down round the ball, when its lid shuts, when it gets its
+/// paper wings (while the lid is still open), and when the two that were in it already fly off with the case: beats.
+const RISES: f64 = 0.35;
+const CASED: f64 = 1.0;
+const LIDDED: f64 = 1.5;
+const WINGED: f64 = 1.25;
+const CARRIED: f64 = 3.2;
+
+/// The three places in her case: how far from the middle one, how big the ball there is, how big its wings are, and what
+/// paper they are of.
+const PLACES: [(f64, f64, f64, Col); 3] = [
+    (-2.9, 0.52, 0.76, hex(0x35a5ff)),
+    (0.0, 0.9, 0.95, hex(0x9a5bff)),
+    (2.9, 0.52, 0.76, hex(0xff7a1f)),
+];
+
+/// The ball at `c` with her needle through it, along the way she came: she collects. A show-case comes down over it, felt,
+/// varnish and brass, two of its like pinned in it already, neatly, with paper wings; the lid shuts, and it gets a pair too.
+/// If it popped there are only the wings on the pin. Then the two others beat theirs, and off goes the case.
+fn pinned(fx: &mut Fx, s: &Strike, c: P, line: f64) {
+    if s.age < 0.0 {
+        return;
+    }
+    let ball = s.blows.first().filter(|b| b.landed() && stands(s, b));
+    let falls = s.on(CASED - 0.3, CASED);
+    let carried = ei(s.on(CARRIED, 4.0));
+    let k = 1.0 - eio(s.on(CARRIED + 0.2, 4.0));
+    let beats = if s.b > CARRIED - 0.5 {
+        s.on(CARRIED - 0.5, CARRIED) * (0.5 + 0.5 * sin(s.b * TAU * 3.0))
+    } else {
+        0.0
+    };
+    // home it goes, to its shelf
+    let door = off(s.me, line, -3.0, 0.0);
+    let case = along(c, door, 0.55 * carried);
+    let case = (case.0, case.1 - 2.0 * carried + 0.12 * beats);
+    // (it goes off under the balls, or its felt would cover the one that stays)
+    let h = LOW + (HIGH + 1.0) * (1.0 - falls * falls) + 0.8 * carried;
+    let squat = 0.06 * ring(s.since(CASED), 3.0, 0.4);
+    let place = |h: f64| Place::facing(up(case, h), 0.0).scaled(k * (1.0 + squat), k * (1.0 - squat));
+    let there = falls > 0.0 && k > 0.03;
+    if there {
+        fx.dust(c, 5.0, s.since(CASED) / 0.6, s.seed + 5);
+        let (wood, felt) = (hex(0x9a4f1e), hex(0xf6e6bc));
+        let mut t = Tool::new(place(h));
+        t.bar(-4.5, -1.95, 4.5, 1.95, wood)
+            .bar(-4.2, -1.65, 4.2, 1.65, hex(0x6b3210))
+            .flat()
+            .bar(-4.1, -1.55, 4.1, 1.55, felt)
+            .flat();
+        for x in [-1.6, 1.6] {
+            t.bar(x - 0.09, -1.6, x + 0.09, 1.6, wood);
+        }
+        for (x, y) in [(-4.35, 1.8), (4.35, 1.8), (-4.35, -1.8), (4.35, -1.8)] {
+            t.dot((x, y), 0.22 * k, BRASS).metal();
+        }
+        // the wings: of the two that are in it already, and the pair it gets
+        for (i, &(x, _, big, col)) in PLACES.iter().enumerate() {
+            let (grown, flap) = if i == 1 {
+                (
+                    pop(s.on(WINGED - 0.12, WINGED + 0.15)),
+                    0.35 * ring(s.since(WINGED + 0.1), 3.0, 0.7).abs(),
+                )
+            } else {
+                (1.0, beats)
+            };
+            if grown > 0.05 {
+                wings(&mut t, (x, 0.0), big * grown, flap, col);
+            }
+        }
+        fx.tool(t);
+        // its two neighbours, each on its pin
+        for (i, &(x, r, ..)) in PLACES.iter().enumerate().filter(|(i, _)| *i != 1) {
+            let at = place(h + 0.05).point((x, 0.0));
+            fx.ghost(1 - s.side, up(at, h + 0.05), r * k, 1.0);
+            let mut t = Tool::new(place(h + 0.1));
+            let lean = if i == 0 { -0.5 } else { 0.5 };
+            t.taper(&[(x, 0.0), (x + 0.5 * lean, 0.75)], 0.03 * k, 0.06 * k, SILVER)
+                .metal()
+                .dot((x + 0.5 * lean, 0.8), 0.15 * k, YELLOW);
+            fx.tool(t);
+        }
+    }
+    if s.b >= RISES && s.b < CARRIED + 0.8 {
+        // the needle, stuck, its thick end up; it swings a little; the case drives it home
+        let long = lerp(2.5, 1.45, eo(s.on(CASED - 0.05, CASED + 0.1)));
+        let back = lerp(
+            line + PI,
+            -PI / 2.0 - 0.5 * s.dir(),
+            eo(s.on(CASED - 0.05, CASED + 0.1)),
+        );
+        let a = back + 0.25 * ring(s.since(RISES), 5.0, 1.0);
+        let foot = if carried > 0.0 { case } else { c };
+        let out = if ball.is_some() {
+            ei(s.on(CARRIED - 0.05, CARRIED + 0.25))
+        } else {
+            0.0
+        };
+        let l = long * k;
+        if out < 1.0 {
+            let mut t = Tool::new(Place::along(up(foot, MID + 1.0 + 5.0 * out), a));
+            t.taper(
+                &[(0.0, 0.0), (l, 0.0)],
+                0.03 * k,
+                lerp(0.26, 0.1, s.on(CASED - 0.05, CASED + 0.1)) * k,
+                SILVER,
+            )
+            .metal()
+            .dot((l, 0.0), 0.32 * k, YELLOW)
+            .oval((l, 0.0), 0.32 * k, 0.11 * k, BLACK)
+            .flat();
+            fx.tool(t);
+        }
+    }
+    if there {
+        // the glass lid, on its hinge at the upper edge: clack
+        let shut = ei(s.on(LIDDED - 0.35, LIDDED));
+        let sy = lerp(-0.25, 1.0, shut);
+        let y = |y: f64| 1.95 + (y - 1.95) * sy;
+        let mut t = Tool::new(place(MID + 1.5 + h));
+        t.slab(
+            &[(-4.2, y(-1.65)), (4.2, y(-1.65)), (4.2, y(1.65)), (-4.2, y(1.65))],
+            hex(0xdff3ff),
+        )
+        .glass(0.12);
+        for (x, w) in [(-3.4, 0.55), (-2.5, 0.2), (1.0, 0.75)] {
+            t.slab(
+                &[(x, y(-1.6)), (x + w, y(-1.6)), (x + w + 1.5, y(1.6)), (x + 1.5, y(1.6))],
+                WHITE,
+            )
+            .glass(0.3);
+        }
+        let rim = [
+            (-4.3, y(-1.75)),
+            (4.3, y(-1.75)),
+            (4.3, y(1.75)),
+            (-4.3, y(1.75)),
+            (-4.3, y(-1.75)),
+        ];
+        t.taper(&rim, 0.1 * k, 0.1 * k, BRASS).metal();
+        t.bar(-0.3, y(-1.75) - 0.22, 0.3, y(-1.75) + 0.12, BRASS).metal();
+        fx.tool(t);
+        fx.star(up((c.0, c.1 + 1.9), MID + 3.0), 1.0, WHITE, s.since(LIDDED), s.seed + 6);
+    }
+    if let Some(b) = ball {
+        fx.pose(
+            b.ball,
+            Pose {
+                size: 1.0 - 0.12 * (1.0 - eo(s.on(CARRIED, CARRIED + 0.3))) * seg(b.age, 0.0, 0.05),
+                squash: -0.22 * ring(b.age, 4.0, 0.6),
+                way: line,
+                roll: 360.0 * eio(s.on(0.4, 0.95)),
+                lift: 1.6 * bump(s.on(CARRIED + 0.1, CARRIED + 0.6)),
+                ..Pose::REST
+            },
+        );
     }
 }
 
-/// When she gets up, without her needle.
-const RISES: f64 = 1.1;
-
-/// The ball with her needle through it: nailed down, it turns once round it; and at the end the needle gives, plop. If
-/// that ball popped, the needle flies on like a dart, into the one that what is left of the blow hits.
-fn pinned(fx: &mut Fx, s: &Strike, b: &Blow, line: f64) {
-    let first = &s.blows[0];
-    let thrown = b.slot > 0;
-    if thrown && (b.ball == first.ball || !first.popped) {
-        return;
+/// A pair of butterfly's wings cut from paper, round `c` on the page of the tool `t`, `k` how big, `flap` how far they are
+/// folded up.
+fn wings(t: &mut Tool, c: P, k: f64, flap: f64, col: Col) {
+    let fold = k * (1.0 - 0.7 * flap);
+    for side in [-1.0, 1.0] {
+        let q = |x: f64, y: f64| (c.0 + side * x * fold, c.1 + y * k);
+        t.slab(
+            &[
+                q(0.1, -0.1),
+                q(0.9, -0.05),
+                q(1.35, -0.45),
+                q(1.3, -0.95),
+                q(0.85, -1.3),
+                q(0.35, -0.95),
+            ],
+            mix(col, WHITE, 0.45),
+        )
+        .slab(
+            &[
+                q(0.1, 0.1),
+                q(0.45, 0.95),
+                q(1.05, 1.4),
+                q(1.55, 1.3),
+                q(1.68, 0.8),
+                q(1.35, 0.25),
+                q(0.9, -0.05),
+            ],
+            col,
+        )
+        .oval(q(1.28, 0.88), 0.21 * fold, 0.21 * k, WHITE)
+        .flat()
+        .oval(q(0.98, -0.72), 0.16 * fold, 0.16 * k, INK)
+        .flat();
     }
-    let sticks = if thrown { 0.5 * b.slot as f64 } else { RISES };
-    let flies = if thrown {
-        s.on(sticks.min(RISES + 0.5) - 0.5, sticks)
-    } else {
-        1.0
-    };
-    let gone = b.landed() && !stands(s, b);
-    let there = if thrown { flies > 0.0 } else { s.b >= RISES };
-    let out = ei(s.on(3.2, 3.5));
-    if there && !gone && out < 1.0 {
-        // the needle, stuck, its thick end up; it swings a little
-        let back = if thrown { angle(b.at, first.at) } else { line + PI };
-        let a = back + 0.25 * ring(s.since(sticks), 5.0, 1.0);
-        let foot = along(first.at, b.at, flies * flies);
-        if flies < 1.0 {
-            fx.streaks(up(polar(foot, back, 2.6), MID), back, 3.0, 0.5, WHITE, flies);
-        }
-        let top = polar(foot, a, 2.5);
-        let mut t = Tool::new(Place::along(up(foot, MID + 1.0 + 5.0 * out), a));
-        let l = dist(foot, top);
-        t.taper(&[(0.0, 0.0), (l, 0.0)], 0.03, 0.26, SILVER)
-            .metal()
-            .dot((l, 0.0), 0.34, YELLOW)
-            .oval((l, 0.0), 0.34, 0.12, BLACK)
-            .flat();
-        fx.tool(t);
-    }
-    if !b.landed() || gone {
-        return;
-    }
-    let turns = if thrown { sticks } else { 0.4 };
-    let spin = eio(s.on(turns, turns + 0.7));
-    fx.pose(
-        b.ball,
-        Pose {
-            size: 1.0 - 0.12 * (1.0 - eo(s.on(3.3, 3.6))) * seg(b.age, 0.0, 0.05),
-            squash: -0.22 * ring(b.age, 4.0, 0.6),
-            way: line,
-            roll: 360.0 * spin,
-            lift: 1.6 * bump(s.on(3.3, 3.9)),
-            ..Pose::REST
-        },
-    );
 }
 
 /// What she leaves: a hole with cracks round it, as from a very big pin.
