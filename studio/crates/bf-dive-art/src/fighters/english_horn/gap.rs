@@ -47,8 +47,13 @@ fn river(fx: &mut Fx, s: &Scene, squares: &[Sq], run: f64, wide: f64, b: f64) {
                 continue;
             }
             let mut t = Tool::new(Place::level(up(at, 2.0), 0.0));
-            t.taper(&[(-long, -1.0), (0.0, 2.5), (long, -1.0)], w, w, mix(DEEP, SHEEN, 0.35 + 0.6 * e))
-                .flat();
+            t.taper(
+                &[(-long, -1.0), (0.0, 2.5), (long, -1.0)],
+                w,
+                w,
+                mix(DEEP, SHEEN, 0.35 + 0.6 * e),
+            )
+            .flat();
             fx.tool(t);
         }
     }
@@ -124,7 +129,9 @@ fn hums(fx: &mut Fx, s: &Scene, mid: P3, (r, long): (f64, f64), u: f64) {
 
 /// The squares of the river that is to come, that of the bridge first.
 fn wet(p: &Played) -> Vec<Sq> {
-    p.told("river").or(p.told("splits")).map_or_else(Vec::new, |t| t.sq.clone())
+    p.told("river")
+        .or(p.told("splits"))
+        .map_or_else(Vec::new, |t| t.sq.clone())
 }
 
 /// Who is to be the bridge.
@@ -134,7 +141,9 @@ fn bridge(p: &Played) -> Option<usize> {
 
 /// The crack runs, and the river opens.
 pub fn splits(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let (Some(foe), squares) = (bridge(p), wet(p)) else { return };
+    let (Some(foe), squares) = (bridge(p), wet(p)) else {
+        return;
+    };
     let foot = s.foot(foe);
     let age = b * s.beat;
     if b < 0.0 {
@@ -143,14 +152,29 @@ pub fn splits(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if let Some(u) = after(b, -3.4, 0.95) {
             for (i, (l, r)) in (0_u64..).zip(runs(s, &squares)) {
                 let at = (lerp(l.0, r.0, u), l.1);
-                fx.chips(up(at, 6.0), None, 0.12 * s.beat, 0.5, 7, 170.0, [150.0, 136.0, 170.0], 60 + i);
+                fx.chips(
+                    up(at, 6.0),
+                    None,
+                    0.12 * s.beat,
+                    0.5,
+                    7,
+                    170.0,
+                    [150.0, 136.0, 170.0],
+                    60 + i,
+                );
                 fx.puff(up(at, 10.0), 26.0, [214.0, 206.0, 226.0], 0.4, 61 + i);
             }
         }
         for (i, at) in (0_u64..).zip([-2.0, -1.0]) {
             if let Some(u) = after(b, at, 0.7) {
                 for side in [-1.0, 1.0] {
-                    fx.puff(up((foot.0 + side * 46.0, foot.1 - 30.0), 8.0), 20.0, [214.0, 206.0, 226.0], u, 70 + i);
+                    fx.puff(
+                        up((foot.0 + side * 46.0, foot.1 - 30.0), 8.0),
+                        20.0,
+                        [214.0, 206.0, 226.0],
+                        u,
+                        70 + i,
+                    );
                 }
             }
         }
@@ -292,7 +316,15 @@ fn the_swan_bites(fx: &mut Fx, s: &Scene, it: &Stay, at: (f64, f64), b: f64) {
             look: hit,
         };
         swan(fx, &her, b);
-        before(fx, s, foot, 43.0, (42.0, 32.0 * (1.0 - seg(deep, 10.0, 50.0)), 9.0), b, 26);
+        before(
+            fx,
+            s,
+            foot,
+            43.0,
+            (42.0, 32.0 * (1.0 - seg(deep, 10.0, 50.0)), 9.0),
+            b,
+            26,
+        );
     }
     for (at, seed) in [(up_at.0 + 0.1, 27), (dives.0 + 0.15, 28)] {
         if let Some(u) = after(b, at, 0.6) {
@@ -327,14 +359,19 @@ pub fn on_the_river(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
         if dx > 50.0 || !(-98.0..60.0).contains(&dy) || b > lets.unwrap_or(it.goes) {
             return Body::SAME;
         }
-        let high = 30.0 * dmath::cos(0.5 * dmath::PI * (dy / 78.0).clamp(-1.0, 1.0)).powi(2) - 0.8 * sags(it, b).max(0.0);
+        let high =
+            30.0 * dmath::cos(0.5 * dmath::PI * (dy / 78.0).clamp(-1.0, 1.0)).powi(2) - 0.8 * sags(it, b).max(0.0);
         let mid = s.mid(who);
         return lies_over(s, foot, (mid.0, mid.1, mid.2 + high.max(0.0)), 96.0, (1.0, 1.0));
     }
     let foot = s.foot(who);
     let Some(lets) = lets else {
         let k = 1.0 - eo(seg(b, it.goes, it.goes + 0.3));
-        return if k > 0.0 { stretched(s, foot, k * tight(b), sags(it, b)) } else { Body::SAME };
+        return if k > 0.0 {
+            stretched(s, foot, k * tight(b), sags(it, b))
+        } else {
+            Body::SAME
+        };
     };
     let since = b - lets;
     if since < 0.0 {
@@ -363,7 +400,10 @@ pub fn on_the_river(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     Body {
         roll: 720.0 * eo(u) * f64::from(u8::from(u < 1.0)),
         ring: seg(u, 0.7, 1.0),
-        squash: (1.0 + 0.2 * hop(b, it.goes, it.goes + 0.3), 1.0 - 0.2 * hop(b, it.goes, it.goes + 0.3)),
+        squash: (
+            1.0 + 0.2 * hop(b, it.goes, it.goes + 0.3),
+            1.0 - 0.2 * hop(b, it.goes, it.goes + 0.3),
+        ),
         ..Body::up(lerp(-24.0, 0.0, u) + 104.0 * bump(u) * f64::from(u8::from(u < 1.0)))
     }
 }

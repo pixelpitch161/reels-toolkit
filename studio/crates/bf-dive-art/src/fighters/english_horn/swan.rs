@@ -30,7 +30,14 @@ pub struct Swan {
 }
 
 /// The way from her breast to the back of her head: ahead and up.
-const NECK: [(f64, f64); 6] = [(17.0, 20.0), (33.0, 30.0), (35.0, 50.0), (24.0, 66.0), (22.0, 83.0), (32.0, 95.0)];
+const NECK: [(f64, f64); 6] = [
+    (17.0, 20.0),
+    (33.0, 30.0),
+    (35.0, 50.0),
+    (24.0, 66.0),
+    (22.0, 83.0),
+    (32.0, 95.0),
+];
 
 /// Draws her. The water before her has to hide what is under it: [`super::before`].
 pub fn swan(fx: &mut Fx, n: &Swan, b: f64) {
@@ -39,8 +46,15 @@ pub fn swan(fx: &mut Fx, n: &Swan, b: f64) {
     }
     let mut c = Critter::new(up(n.at, -n.deep), n.way, n.size);
     // her body, her tail and her wings
-    c.limb((-24.0, 0.0, 14.0), (14.0, 0.0, 12.0), 17.0, 20.0, SWAN)
-        .plate(&[(-34.0, -9.0, 20.0), (-60.0, -5.0, 36.0), (-60.0, 5.0, 36.0), (-34.0, 9.0, 20.0)], SWAN);
+    c.limb((-24.0, 0.0, 14.0), (14.0, 0.0, 12.0), 17.0, 20.0, SWAN).plate(
+        &[
+            (-34.0, -9.0, 20.0),
+            (-60.0, -5.0, 36.0),
+            (-60.0, 5.0, 36.0),
+            (-34.0, 9.0, 20.0),
+        ],
+        SWAN,
+    );
     wings(&mut c, n.wings);
     her_neck(&mut c, n, b);
     c.draw(fx);
@@ -67,7 +81,11 @@ fn wings(c: &mut Critter, k: f64) {
         let all: Vec<P3> = SAIL.iter().map(|&p| at(p)).collect();
         c.plate(&all, mix(SWAN, SHADE, 0.35)).nearer(3.0);
         let small = [(8.0, 18.0), (9.0, 32.0), (-6.0, 44.0), (-22.0, 40.0), (-24.0, 20.0)];
-        let small: Vec<P3> = small.iter().map(|&p| at(p)).map(|p| (p.0, p.1 + side * 1.5, p.2)).collect();
+        let small: Vec<P3> = small
+            .iter()
+            .map(|&p| at(p))
+            .map(|p| (p.0, p.1 + side * 1.5, p.2))
+            .collect();
         c.plate(&small, SWAN).nearer(5.0);
     }
 }
@@ -98,17 +116,28 @@ fn her_neck(c: &mut Critter, n: &Swan, b: f64) {
     c.bend(&pts, 10.5, lerp(7.6, 6.4, out), SWAN).nearer(2.0);
     let head = pts[last];
     let turn = out * dmath::atan2(to.1, to.0 - from.0);
-    let nod = lerp(0.28 + 0.05 * wave(0.25 * b), dmath::atan2(from.2 - to.2, far) * 0.6, out) - 0.12 * n.jaw;
+    let nod = lerp(
+        0.28 + 0.05 * wave(0.25 * b),
+        dmath::atan2(from.2 - to.2, far) * 0.6,
+        out,
+    ) - 0.12 * n.jaw;
     c.from(head, turn, nod)
         .limb((-1.0, 0.0, 0.0), (8.0, 0.0, -1.0), 10.5, 9.0, SWAN)
         .nearer(8.0)
         .limb((14.0, 0.0, -1.5), (18.0, 0.0, -2.5), 7.0, 5.4, MASK)
         .nearer(8.5);
     let drop = 0.75 * n.jaw;
-    c.limb((18.0, 0.0, -1.0), (35.0, 0.0, -5.0 + 5.0 * n.jaw), 5.8, 3.0, BEAK).nearer(9.0);
+    c.limb((18.0, 0.0, -1.0), (35.0, 0.0, -5.0 + 5.0 * n.jaw), 5.8, 3.0, BEAK)
+        .nearer(9.0);
     if n.jaw > 0.05 {
-        c.limb((16.0, 0.0, -5.0), (16.0 + 16.0 * dmath::cos(drop), 0.0, -6.0 - 18.0 * dmath::sin(drop)), 4.4, 2.6, mix(BEAK, INK, 0.25))
-            .nearer(8.7);
+        c.limb(
+            (16.0, 0.0, -5.0),
+            (16.0 + 16.0 * dmath::cos(drop), 0.0, -6.0 - 18.0 * dmath::sin(drop)),
+            4.4,
+            2.6,
+            mix(BEAK, INK, 0.25),
+        )
+        .nearer(8.7);
     }
     c.eyes((7.0, 7.6, 4.5), 5.4, n.look, b).from((0.0, 0.0, 0.0), 0.0, 0.0);
 }
@@ -119,7 +148,17 @@ pub fn feather(fx: &mut Fx, at: P3, roll: f64, size: f64) {
         return;
     }
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    t.slab(&[(-18.0, 0.0), (-6.0, 7.0), (10.0, 6.0), (18.0, 1.0), (8.0, -5.0), (-8.0, -5.0)], SWAN)
-        .rod((-26.0, -1.0), (12.0, 0.5), 1.3, SHADE);
+    t.slab(
+        &[
+            (-18.0, 0.0),
+            (-6.0, 7.0),
+            (10.0, 6.0),
+            (18.0, 1.0),
+            (8.0, -5.0),
+            (-8.0, -5.0),
+        ],
+        SWAN,
+    )
+    .rod((-26.0, -1.0), (12.0, 0.5), 1.3, SHADE);
     fx.tool(t);
 }

@@ -50,7 +50,9 @@ pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
     for (i, c) in two.iter_mut().enumerate() {
         let mid = mid + dmath::PI * (1 - i) as f64;
         let line = |out: f64, h: f64| -> Vec<P3> {
-            (0..=8).map(|i| round(mid + dmath::PI * (f64::from(i) / 8.0 - 0.5), out, h)).collect()
+            (0..=8)
+                .map(|i| round(mid + dmath::PI * (f64::from(i) / 8.0 - 0.5), out, h))
+                .collect()
         };
         c.bend(&line(0.0, 16.0), 16.0, 16.0, SWAN).nearer(-30.0);
         c.bend(&line(9.0, 12.0), 5.0, 5.0, STRIPE).nearer(-29.0);
@@ -72,8 +74,15 @@ pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
         let c = &mut two[side((-34.0, 50.0 * k, 0.0))];
         let at = |(a, u): (f64, f64)| (a, k * (52.0 - 0.0035 * a * a), u);
         c.plate(&wing.map(at), SHADE).nearer(8.0);
-        let small = [(-20.0, 27.0), (-26.0, 42.0), (-42.0, 50.0), (-56.0, 45.0), (-46.0, 25.0)];
-        c.plate(&small.map(at).map(|p| (p.0, p.1 + 2.0 * k, p.2)), SWAN).nearer(10.0);
+        let small = [
+            (-20.0, 27.0),
+            (-26.0, 42.0),
+            (-42.0, 50.0),
+            (-56.0, 45.0),
+            (-46.0, 25.0),
+        ];
+        c.plate(&small.map(at).map(|p| (p.0, p.1 + 2.0 * k, p.2)), SWAN)
+            .nearer(10.0);
         // a wheel on each side, and its paddles
         let hub = (6.0, 62.0 * k, 21.0);
         let c = &mut two[side(hub)];
@@ -88,7 +97,16 @@ pub fn boat(fx: &mut Fx, s: &Scene, n: &Boat, b: f64) {
     }
     let stern = (-58.0, 0.0, 24.0);
     two[side(stern)]
-        .plate(&[(-48.0, -14.0, 24.0), (-82.0, -9.0, 54.0), (-86.0, 0.0, 46.0), (-82.0, 9.0, 54.0), (-48.0, 14.0, 24.0)], SWAN)
+        .plate(
+            &[
+                (-48.0, -14.0, 24.0),
+                (-82.0, -9.0, 54.0),
+                (-86.0, 0.0, 46.0),
+                (-82.0, 9.0, 54.0),
+                (-48.0, 14.0, 24.0),
+            ],
+            SWAN,
+        )
         .nearer(-6.0);
     // the neck of a swan at its bow
     let c = &mut two[side((40.0, 0.0, 60.0))];

@@ -6,6 +6,7 @@ use super::prelude::*;
 mod boat;
 mod gap;
 mod swan;
+mod two;
 
 use boat::{Boat, boat};
 use swan::{SHADE, SWAN, Swan, feather, swan};
@@ -17,7 +18,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         Slot::Ability => still_water(fx, s, p, b),
         Slot::Lv2 => boat_comes(fx, s, p, b),
         Slot::Lv3 => gap::splits(fx, s, p, b),
-        Slot::Low => {}
+        Slot::Low => two::rise(fx, s, p, b),
     }
 }
 
@@ -25,13 +26,14 @@ fn stay(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     match it.came.name.as_str() {
         "boat" => boat_goes_round(fx, s, it, b),
         "river" => gap::river_lies(fx, s, it, b),
-        _ => {}
+        _ => two::stand_by(fx, s, it, b),
     }
 }
 
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => pirouette(s, p, b, who),
+        Slot::Low if who == p.who && b < 0.0 => two::looks_away(b),
         _ if who == p.who => sways(b),
         Slot::Lv2 => scooped(p, b, who),
         Slot::Lv3 => gap::over_the_crack(s, p, b, who),
@@ -43,6 +45,7 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "boat" => in_the_boat(it, b, who),
         "river" => gap::on_the_river(s, it, b, who),
+        "two" if who == it.by && b < it.goes => two::looks_away(b),
         _ => Body::SAME,
     }
 }
@@ -161,7 +164,20 @@ fn rings(t: &mut Tool, r: f64, b: f64, (from, to): (f64, f64)) {
 
 /// The near half of [`water`], over something that is in it and `hides` to each side: whatever of that is under the water is hidden.
 /// Where it comes out it is `wide` and `deep` to each side, with a line of foam round it.
-fn before(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, (hides, wide, deep): (f64, f64, f64), b: f64, seed: u32) {
+fn before(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, sides: (f64, f64, f64), b: f64, seed: u32) {
+    before_by(fx, s, at, r, sides, (b, seed), 84.0);
+}
+
+/// The same `by` nearer to the camera than it is: no more than it takes, or it hides others who stand before it.
+fn before_by(
+    fx: &mut Fx,
+    s: &Scene,
+    at: (f64, f64),
+    r: f64,
+    (hides, wide, deep): (f64, f64, f64),
+    (b, seed): (f64, u32),
+    by: f64,
+) {
     if r < 8.0 {
         return;
     }
@@ -169,7 +185,7 @@ fn before(fx: &mut Fx, s: &Scene, at: (f64, f64), r: f64, (hides, wide, deep): (
     let r = 0.9 * r;
     let (hides, wide) = (hides.min(0.97 * r), wide.min(0.8 * r));
     let edge = shore(at, r, b, seed);
-    let (near, k) = set_back(s, up(at, 0.6), -84.0);
+    let (near, k) = set_back(s, up(at, 0.6), -by);
     let mut t = Tool::sized(Place::level(near, 0.0), k);
     const N: u32 = 12;
     let x = |i: u32| lerp(-hides, hides, f64::from(i) / f64::from(N));
