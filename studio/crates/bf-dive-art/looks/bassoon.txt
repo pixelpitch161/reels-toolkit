@@ -18,7 +18,9 @@ kick me in the back row; BASSOON:3>2,1,- | TUBA:-,-; plain 1,2 | 3,0; 1: -3..2.5
 kick me until it falls off; BASSOON:3>2,3,-,>1,1 | TUBA:-,>3,1,-; plain 1,4 | 3,3; 1: 9..20 /1
 brooms kick too; BASSOON:3>2,3,a,2>1,3,- | TUBA:-,-,-; plain 1,4 | 3,3; 3: -3..8.5 /1
 
-* mountain king; BASSOON:a,a,a,a,-,-,low>1,1 | TUBA:a,a,a,a,a,>4,2,-; plain 1,3 | 2,2; 13: -3.5..8 /0.5
+* mountain king; BASSOON:a,a,a,a,-,>3,6,low | TUBA:a,a,a,a,a,>1,6,>4,6; bridge; 13: -3..9 /0.5
+mountain king runs; BASSOON:a,a,a,a,-,>3,6,low | TUBA:a,a,a,a,a,>1,6,>4,6; bridge; 13: 3.5..9 /0.25
+mountain king on a small stage; BASSOON:a,a,a,a,-,-,low>1,1 | TUBA:a,a,a,a,a,>4,2,-; plain 1,3 | 2,2; 13: -3.5..8 /0.5
 mountain king climbs; BASSOON:a,a,a,a,-,-,low>1,1 | TUBA:a,a,a,a,a,>4,2,-; plain 1,3 | 2,2; 13: -3..2.5 /0.25
 mountain king in small steps; BASSOON:a,a,a,a,-,-,low>1,1 | TUBA:a,a,a,a,a,>4,2,-; plain 1,3 | 2,2; 13: 4.5..7.25 /0.125
 mountain king in the back row; BASSOON:a,a,a,a,-,-,low>1,3 | TUBA:a,a,a,a,a,a,-; plain 1,3 | 2,2; 13: 3..8.5 /0.25
