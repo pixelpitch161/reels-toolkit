@@ -2,13 +2,14 @@
 //! here it is that, and never pleased.
 //!
 //! - Ordinary, Tuning A (homing, plain hit): a giant tuning fork, struck on its own player's glass, comes whirling like
-//!   a hatchet; and what it is by turns: a spanner, that turns the ball, eek, eek, eek, until a tuner's needle stands in
-//!   the green, and then lets go, and it springs back; a fork, that dips it in a pot of cheese, stirs, and hauls it up a
-//!   pull at a time, until the cheese hauls it back; a spatula, that presses it flat, tosses it, and lays it on a plate of
-//!   pancakes, with butter and syrup, where it puffs up round again. (With the ball gone: the needle goes into the green
-//!   by itself, nobody is out of tune any more; cheese and no morsel; pancakes and one too few.)
+//!   a hatchet; and what it is by turns: a fork, that dips the enemy in a pot of cheese, stirs, and hauls it up a pull at a
+//!   time, until the cheese hauls it back; a spatula, that presses it flat, tosses it, and lays it on a plate of pancakes,
+//!   with butter and syrup, where it puffs up round again; a spanner, that turns it, eek, eek, eek, until a tuner's needle
+//!   stands in the green, and then lets go, and it springs back. (With the ball gone: cheese and no morsel; pancakes and one
+//!   too few; the needle goes into the green by itself, nobody is out of tune any more.)
 //! - LV2, DOUBLE REED (2 shots): a dotted line prints itself over the page and right across the ball, and scissors made of
-//!   two reeds come snipping along it; then once more crosswise.
+//!   two reeds come snipping along it; then once more crosswise; then right round, four quick ones; and the sheet
+//!   unfolds, and is a snowflake of paper with the enemy in its middle.
 //! - LV3, ENDLESS NOTE (beam): the staff's five lines under the enemy stand up as a treadmill, and it is on it. The oboe
 //!   blows into the motor through a hose; as long as it holds its note the belt runs, faster at every lamp, until the enemy
 //!   is flung off its end. Then the breath is out.
@@ -81,12 +82,12 @@ const DESK: Col = hex(0x24140f);
 
 // ---- Tuning A: a tuning fork is a fork
 
-/// What comes of it, by turns: it is tuned, and everybody is pleased; it is dipped in a pot of cheese; it is a pancake.
+/// What comes of it, by turns: it is dipped in a pot of cheese; it is a pancake; it is tuned, and everybody is pleased.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ends {
-    Tuned,
     Fondue,
     Pancake,
+    Tuned,
 }
 
 fn ends(s: &Strike) -> Ends {
@@ -94,7 +95,7 @@ fn ends(s: &Strike) -> Ends {
     if s.blows.first().is_none_or(|b| b.shielded) {
         return Ends::Tuned;
     }
-    [Ends::Tuned, Ends::Fondue, Ends::Pancake][s.nth % 3]
+    [Ends::Fondue, Ends::Pancake, Ends::Tuned][s.nth % 3]
 }
 
 /// The three turns the fork gives the ball: from which beat on, how far round it stands then (degrees), and what the tuner
@@ -356,7 +357,7 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The first way: eek, eek, eek, until the tuner is pleased; and then it lets go, and all was for nothing.
+/// The third way: eek, eek, eek, until the tuner is pleased; and then it lets go, and all was for nothing.
 fn tunes(fx: &mut Fx, s: &Strike, c: P, way: f64) {
     let (deg, says) = tuned(s);
     let last = TURNS[2].1;
@@ -449,7 +450,7 @@ fn tunes(fx: &mut Fx, s: &Strike, c: P, way: f64) {
     }
 }
 
-// (the second way: fondue)
+// (the first way: fondue)
 
 const ENAMELLED: Col = hex(0xe5402e);
 const ENAMELLED_LO: Col = hex(0x98222a);
@@ -547,8 +548,13 @@ fn pot(fx: &mut Fx, s: &Strike, c: P, roll: f64, k: f64, front: bool) {
         (-2.06, -0.3),
     ]);
     t.slab(&wall, ENAMELLED);
-    t.taper(&[(-1.62, -0.35), (-1.35, -0.75), (-0.9, -0.95)], 0.1 * k, 0.07 * k, hex(0xff9a80))
-        .flat();
+    t.taper(
+        &[(-1.62, -0.35), (-1.35, -0.75), (-0.9, -0.95)],
+        0.1 * k,
+        0.07 * k,
+        hex(0xff9a80),
+    )
+    .flat();
     t.taper(&edge(2.12, 0.64, 0.5, PI, 12), 0.13 * k, 0.13 * k, ENAMEL);
     // it has run over
     t.slab(
@@ -609,7 +615,7 @@ fn coat(fx: &mut Fx, p: P, h: f64, low: f64, top: f64, wide: f64) {
     }
 }
 
-/// The second way: a tuning fork is a fork. It dips the enemy in a pot of cheese, stirs, and hauls it up; the cheese
+/// The first way: a tuning fork is a fork. It dips the enemy in a pot of cheese, stirs, and hauls it up; the cheese
 /// comes too, a pull, another pull; and has the last word.
 fn fondue(fx: &mut Fx, s: &Strike, c: P) {
     let dir = s.dir();
@@ -748,7 +754,7 @@ fn fondue(fx: &mut Fx, s: &Strike, c: P) {
     );
 }
 
-// (the third way: pancakes)
+// (the second way: pancakes)
 
 const BATTER: Col = hex(0xffe2a2);
 const BROWNED: Col = hex(0xe39a45);
@@ -819,7 +825,7 @@ fn butter(fx: &mut Fx, p: P3, roll: f64, k: f64) {
     fx.tool(t);
 }
 
-/// The third way: flat it is, quite flat; tossed, over in the air, and down on a plate of others like it, with butter and
+/// The second way: flat it is, quite flat; tossed, over in the air, and down on a plate of others like it, with butter and
 /// syrup. The fork is hungry; and then the pancake gets its breath back.
 fn tosses(fx: &mut Fx, s: &Strike, c: P) {
     let dir = s.dir();
@@ -857,10 +863,7 @@ fn tosses(fx: &mut Fx, s: &Strike, c: P) {
     .draw(
         fx,
         up(
-            (
-                at.0 - dir * (1.6 * thrown + 7.0 * u),
-                at.1 + wrist - 0.4 * thrown,
-            ),
+            (at.0 - dir * (1.6 * thrown + 7.0 * u), at.1 + wrist - 0.4 * thrown),
             MID + if s.b < TOSS.0 { 0.1 } else { 0.9 },
         ),
         level - dir * (0.5 * bump(s.on(TOSS.0 - 0.05, TOSS.0 + 0.4)) - 0.5 * waits),
@@ -935,16 +938,7 @@ fn tosses(fx: &mut Fx, s: &Strike, c: P) {
         },
     );
     fx.star(up((c.0, c.1 + 0.3), MID + 0.2), 1.9, hex(0xffd84a), puffs, s.seed + 6);
-    fx.splash(
-        up((c.0, c.1), MID + 0.6),
-        None,
-        puffs,
-        0.7,
-        9,
-        7.0,
-        SYRUP,
-        s.seed + 7,
-    );
+    fx.splash(up((c.0, c.1), MID + 0.6), None, puffs, 0.7, 9, 7.0, SYRUP, s.seed + 7);
 }
 
 /// How long ago a blow of this turn popped the ball `ball`, seconds: what is drawn on it goes with it.
@@ -985,6 +979,8 @@ fn handed(s: &Strike, c: P, way: f64, ends_at: f64) -> (f64, P) {
 /// When the blades shut on the way over the page, beats from the one: the last time on the ball. Then once crosswise.
 const SNIPS: [f64; 4] = [-1.5, -1.0, -0.5, 0.0];
 const CROSS: f64 = 1.0;
+/// And what all that was for: four quick ones, right round, and the sheet unfolds.
+const FRILLS: [f64; 4] = [1.5, 1.67, 1.83, 2.0];
 /// How far before the ball's middle their pivot stops.
 const PIVOT: f64 = 2.35;
 /// How far open they lie on the ball's rim there, and how far they squeeze it, radians.
@@ -1128,6 +1124,44 @@ fn cut_open(fx: &mut Fx, s: &Strike) {
     slits(fx, s);
 }
 
+/// What the blades made of a folded sheet: a snowflake of paper round `c`, `open` how far it has unfolded (0 to 1), turned
+/// by `roll`, `k` of its size.
+fn snowflake(fx: &mut Fx, c: P, open: f64, roll: f64, k: f64) {
+    if open <= 0.0 || k < 0.05 {
+        return;
+    }
+    const SHEET: Col = hex(0xfffaf0);
+    // (it was folded twice: once across, once down)
+    let across = lerp(0.1, 1.0, pop(seg(open, 0.0, 0.5)));
+    let down = lerp(0.1, 1.0, pop(seg(open, 0.45, 1.0)));
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.1), roll).scaled(k * across, k * down));
+    let at = |i: f64, r: f64| polar((0.0, 0.0), TAU * i / 6.0 + PI / 6.0, r);
+    // (twice over: the second time without the ink, so that it is one piece)
+    for inked in [true, false] {
+        for i in 0..6 {
+            let i = f64::from(i);
+            let cuts = [
+                vec![at(i, 0.5), at(i, 3.75)],
+                vec![at(i - 0.2, 3.55), at(i, 2.85), at(i + 0.2, 3.55)],
+                vec![at(i - 0.3, 2.75), at(i, 2.0), at(i + 0.3, 2.75)],
+                vec![at(i, 1.5), at(i + 0.5, 1.85), at(i + 1.0, 1.5)],
+                vec![at(i + 0.5, 1.85), at(i + 0.5, 2.35)],
+            ];
+            for cut in &cuts {
+                t.taper(cut, 0.2 * k, 0.2 * k, SHEET);
+                if !inked {
+                    t.flat();
+                }
+            }
+            t.dot(at(i + 0.5, 2.5), 0.3 * k, SHEET);
+            if !inked {
+                t.flat();
+            }
+        }
+    }
+    fx.tool(t);
+}
+
 /// Where the second shot goes, and from where the blades take it: a quarter round, or on to who stands there now.
 fn second(s: &Strike, c: P, way: f64) -> Option<(P, f64)> {
     let (touch, on) = s.shots.get(1)?.at(1.0);
@@ -1225,22 +1259,49 @@ fn double_reed(fx: &mut Fx, s: &Strike) {
     open = lerp(open, on_ball(0.0), grips(0.0));
     if let Some((c2, a2)) = next {
         let goes = eio(s.on(0.3, 0.8));
-        let round = turn(way, a2, goes);
+        // (round it once more, for the frills)
+        let frills = s.on(CROSS + 0.35, FRILLS[3]);
+        let round = turn(way, a2, goes) + s.dir() * TAU * eio(frills);
         let mid = along(c, c2, goes);
         if s.b > 0.0 {
-            p = polar(mid, round, -PIVOT);
+            p = polar(mid, round, -PIVOT - 0.7 * bump(frills));
             a = round;
         }
         open = lerp(open, on_ball(CROSS), grips(CROSS));
+        for (i, at) in FRILLS.into_iter().enumerate() {
+            open = lerp(
+                open,
+                0.06,
+                ei(seg(s.b, at - 0.08, at)) * (1.0 - eo(seg(s.b, at + 0.01, at + 0.09))),
+            );
+            let from = polar(c2, a2 + s.dir() * TAU * 0.25 * i as f64, -1.6);
+            fx.scraps(
+                up(from, MID + 0.2),
+                s.since(at),
+                0.7,
+                5,
+                6.5,
+                hex(0xfffaf0),
+                s.seed + 20 + i as u64,
+            );
+        }
+        let falls = ei(s.on(3.05, 3.5));
+        snowflake(
+            fx,
+            (c2.0, c2.1 + 6.0 * falls),
+            s.on(FRILLS[3] + 0.02, FRILLS[3] + 0.42),
+            0.12 * ring(s.since(FRILLS[3] + 0.42), 1.5, 0.6) + 0.9 * falls,
+            1.0 - 0.5 * falls,
+        );
     }
     // pleased with itself: it steps back and snaps at the air, twice
-    let done = if next.is_some() { CROSS + 0.4 } else { 0.4 };
-    let back = eio(s.on(done, done + 0.5));
-    p = polar(p, a, -1.9 * back);
-    for at in [done + 0.75, done + 1.0] {
+    let done = if next.is_some() { FRILLS[3] } else { 0.4 };
+    let back = eio(s.on(done, done + 0.4));
+    p = polar(p, a, -2.4 * back);
+    for at in [done + 0.62, done + 0.87] {
         open = lerp(open, 0.04, shut(at));
     }
-    let k = 0.92 * pop(s.on(-1.95, -1.68)) * (1.0 - ei(s.on(done + 1.3, done + 1.6)));
+    let k = 0.92 * pop(s.on(-1.95, -1.68)) * (1.0 - ei(s.on(done + 1.1, done + 1.4)));
     scissors(fx, p, if s.b > -0.4 { MID + 0.5 } else { LOW + 0.5 }, a, k, open);
     // the cuts through the glass
     for (i, b) in s.blows.iter().enumerate().take(2) {
