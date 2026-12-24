@@ -188,12 +188,15 @@ impl<'a> Game<'a> {
             fight.skip_turn(me);
             self.rests[usize::from(side)] = false;
         } else if fight.alive(me) {
+            let sn = fight.now.sn;
+            let walked = self.act(me, &mut turn);
             past = self.stood.last().map(|&before| Past {
-                sn: fight.now.sn,
+                sn,
                 who: me as u8,
                 before,
+                walked,
+                after: self.fight.snapshot(),
             });
-            self.act(me, &mut turn);
             self.n += 1;
         }
         self.fight.last = past.map(Rc::new);
@@ -218,19 +221,21 @@ impl<'a> Game<'a> {
         fight.start_turn(me);
     }
 
-    /// `me` makes up its mind, walks and hits, unless something that stays on the stage does some of it for it.
-    fn act(&mut self, me: usize, turn: &mut Turn) {
+    /// `me` makes up its mind, walks and hits, unless something that stays on the stage does some of it for it. How
+    /// everybody stood after its walk.
+    fn act(&mut self, me: usize, turn: &mut Turn) -> Snapshot {
         let hit = hit_time(self.n);
         let fight = &mut self.fight;
         let rests = &mut self.rests[usize::from(turn.side)];
         let taken = fight.taken(me);
         if let Some((it, Takes::Turn)) = taken {
+            let before = fight.snapshot();
             fight.note(|_| What::Turn { who: me, slot: None });
             fight.let_play(it, me);
             (turn.play, turn.steps, *rests) = (Play::Taken, fight.now.steps, false);
             fight.beats(me, 4);
             fight.end_turn(me);
-            return;
+            return before;
         }
         // The last special of another side that is more than a help for its own.
         let heard = self.played.iter().rev().find(|&&(v, slot)| {
@@ -281,13 +286,13 @@ impl<'a> Game<'a> {
         }
         turn.steps = fight.now.steps;
         fight.beats(me, 3);
+        let before = fight.snapshot();
         if !fight.alive(me) {
             fight.beats(me, 4);
             fight.end_turn(me);
-            return;
+            return before;
         }
         fight.set_time(hit);
-        let before = fight.snapshot();
         turn.play = Play::Walk;
         if let Some((slot, aim)) = planned {
             fight.strike(me, slot);
@@ -313,6 +318,7 @@ impl<'a> Game<'a> {
         fight.beats(me, 4);
         fight.set_time(hit);
         fight.end_turn(me);
+        before
     }
 
     /// The whole fight for the record.

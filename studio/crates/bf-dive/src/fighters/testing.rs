@@ -12,7 +12,7 @@ use crate::moves::Aim;
 use crate::record::{Cause, Event, Play, What};
 use crate::setup::{Pick, Setup};
 use crate::stage::{At, Sq, StageMap};
-use crate::state::{Fight, Past};
+use crate::state::{Fight, Past, Snapshot};
 use crate::tape::Tape;
 
 /// Fighters on an empty stage of 7 by 7, in the turn of the first of them: who, and on which square. Two of them are a
@@ -74,25 +74,35 @@ pub(crate) fn turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option
     fight.set_time(fight.now.hit - 3.0);
     let (sn, who, before) = (fight.now.sn, me as u8, fight.snapshot());
     fight.start_turn(me);
-    let done = if fight.of(me).freeze || fight.of(me).away {
+    let (done, walked) = if fight.of(me).freeze || fight.of(me).away {
         fight.skip_turn(me);
-        Play::Missed
+        (Play::Missed, before)
     } else {
         let done = whole_turn(fight, me, path, play);
         fight.beats(me, 4);
         fight.end_turn(me);
         done
     };
-    fight.last = (done != Play::Missed).then(|| Rc::new(Past { sn, who, before }));
+    let after = fight.snapshot();
+    let past = || Past {
+        sn,
+        who,
+        before,
+        walked,
+        after,
+    };
+    fight.last = (done != Play::Missed).then(|| Rc::new(past()));
     done
 }
 
-fn whole_turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slot, Aim)>) -> Play {
+/// What came of it, and how everybody stood after the walk.
+fn whole_turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slot, Aim)>) -> (Play, Snapshot) {
     match fight.taken(me) {
         Some((it, takes)) => {
+            let before = fight.snapshot();
             fight.let_play(it, me);
             if takes == Takes::Turn {
-                return Play::Taken;
+                return (Play::Taken, before);
             }
         }
         None => {
@@ -104,16 +114,17 @@ fn whole_turn(fight: &mut Fight, me: usize, path: &[(i8, i8)], play: Option<(Slo
         }
     }
     fight.beats(me, 3);
+    let walked = fight.snapshot();
     let Some((slot, aim)) = play.filter(|_| fight.alive(me) && fight.can_still(me, play)) else {
-        return Play::Walk;
+        return (Play::Walk, walked);
     };
     fight.set_time(fight.now.hit);
     fight.strike(me, slot);
     if fight.spoilt(me, slot, aim) {
-        return Play::Spoilt(slot);
+        return (Play::Spoilt(slot), walked);
     }
     fight.play(me, slot, aim);
-    Play::Move(slot)
+    (Play::Move(slot), walked)
 }
 
 pub(crate) fn log(fight: &Fight) -> &[Event] {

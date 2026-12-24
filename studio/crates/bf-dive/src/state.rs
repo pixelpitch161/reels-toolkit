@@ -423,6 +423,10 @@ pub(crate) struct Past {
     pub who: u8,
     /// How everybody stood when it started.
     pub before: Snapshot,
+    /// The same after its walk, right before its move.
+    pub walked: Snapshot,
+    /// The same when it was over.
+    pub after: Snapshot,
 }
 
 /// The number that a hit showed.
