@@ -47,7 +47,7 @@ The distance at 1.25 decides the ending, never dice:
 - **Close** (under 1.8, or an enemy leaning on the ball): the neck goes once round it, and rips off on 3 (20): the enemy leaves as a **spinning top** for two beats, 8 at each rope, three at most.
 - **Miss:** the head flies on into the ropes and is squashed flat; the ropes fire it back on 3, and it bites from behind on 3.5 (15), unless the enemy has moved again.
 - Too far: the jaws snap at the air.
-- **The double**, from 8 keys, at most every second bar: on 3 the enemy is slammed into the near rope still in its jaws (20), on 4 thrown to the other side (30).
+- **The double**, from 8 keys, at most every second bar: on 3 the enemy is slammed into the near rope still in its jaws (20), on 4 thrown to the other side (30). A special that is due waits a bar for it, but BAD HAIR DAY does not.
 
 It stays new: the third time it only seems to yawn, the sixth it bites without looking, the tenth it licks the glass first; after a miss it sulks at that rope, after three hits in a row it bows; one
 bar in four the rattle stops dead, half a beat of nothing, then the strike.

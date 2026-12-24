@@ -1800,8 +1800,9 @@ was a serpent already, so it stays a snake and plays every famous part a snake e
 was, byte for byte.
 
 - **The moves.** WHIPLASH (standard, one bar: it slides to your flank, rattles, bites, a hump runs down its keys, and it cracks you like a whip; close
-  up it winds round you and you leave as a spinning top; a miss ends flat in the ropes, which fire it back), FORBIDDEN FRUIT (LV2: the apple tree; you
-  bite, the cloud comes for the snake, and it points at you), SNAKE (LV3: the ring is the computer game of 5 x 5 squares, and you are the last one),
+  up it winds round you and you leave as a spinning top; a miss ends flat in the ropes, which fire it back; from 8 keys on it can crack twice, into the
+  near ropes and then to the other side), FORBIDDEN FRUIT (LV2: the apple tree; you bite, the cloud comes for the snake,
+  and it points at you), SNAKE (LV3: the ring is the computer game of 5 x 5 squares, and you are the last one),
   BAD HAIR DAY (low: it was one of Medusa's hairs all along). Every crack that lands adds one of its keys, 4 to 11: it is longer and reaches further.
   Once a fight each: it grows out of its skin, and it plays dead.
 - **The engine** is `bf-sim/src/brain/ophi.rs` (its feet, who holds whom, the hooks) and `brain/ophi/{whip,fruit,board,hair,once}.rs`; tests in
@@ -1814,8 +1815,9 @@ was, byte for byte.
   (`spine.rs` how it lies, `head.rs` its five views and its face, `body.rs` the tube and the keys), `fruit.rs`, `board.rs` + `game.rs`, `medusa.rs` + `gorgon.rs` the
   specials, `props.rs` what they are played with, `ends.rs` both ends, `poster.rs` its half of the VS card, `canvas.rs` the pen. It is worked out in the pixels of
   the usual, still ring and moved with the ring afterwards.
-- **Behind the ring.** Medusa stands between the arena and the ring: `Look::behind_ring` draws there, on the picture before the grade, and `Look::away` says how
-  much of the arena's light goes meanwhile. `Look::shadeless` takes a ball's own shadow away (it hangs in the air). All three answer "no" for everybody else.
+- **Behind the ring.** Medusa stands between the arena and the ring, with hooks that were there already: `Look::behind_ring` draws her, `Look::away` says how much
+  of the arena's light goes meanwhile (both are the Ukulele's), and `Look::shadeless` takes the ball's own shadow away while it hangs in the air (the Harp's).
+- **An enemy close behind its own ball** is bitten from the side (`CLOSE` in `actor.rs`), or the ball would hide the snake's head.
 - **An enemy in front of the tree** stands on the snake's face: `clear` in `fruit.rs` keeps the head above it. Folded up by the ACCORDION (its ball's `scale` under 0.6)
   the snake is not drawn, but on its tree and on its board.
 - **SNAKE's board** is a bright green because of the every-arena check: a dark one cannot be seen on a black canvas.
@@ -1823,7 +1825,7 @@ was, byte for byte.
 - **The sound** is `sound_form2.rs` and `sound_form2/{horn,moves,noises,quiet}.rs`: the *Dies irae* (Berlioz wrote it for this very horn) through the whole fight,
   Grieg's *Mountain King* a note a square, Haydn's surprise for the bolt. `quiet.rs` is where the band is out: "nothing" in the design means nothing.
 - **It never speaks**, and nothing is written but the banners.
-- **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, K.O. by the third bolt) and `ophicleide_snake_lost.toml` (v VIOLIN:
+- **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, two doubles, K.O. by BAD HAIR DAY) and `ophicleide_snake_lost.toml` (v VIOLIN:
   misses, the statue, and it plays dead once too often).
 - **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 60%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
   CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; ten never do.

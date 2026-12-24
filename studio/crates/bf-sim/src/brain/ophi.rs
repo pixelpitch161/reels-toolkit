@@ -588,8 +588,9 @@ fn due(f: &Fight, k: usize) -> bool {
 
 /// Whether its special `ab` must wait for a later beat (announced only when it starts). They start on the first beat of a
 /// bar, one at a time, [`APART`] beats apart (in a mirror fight there is one stage for both snakes), never in the middle
-/// of a WHIPLASH, while it plays dead or with the ball in somebody else's hands. For the enemy's own special to end, or an
-/// attack it has announced to come down, it waits [`PATIENCE`] beats at most.
+/// of a WHIPLASH, right after a double one, at an enemy with nothing left, while it plays dead or with the ball in somebody
+/// else's hands. For the enemy's own special to end, or an attack it has announced to come down, it waits [`PATIENCE`]
+/// beats at most.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
@@ -604,6 +605,8 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     let patient = s.waits.is_none_or(|t0| f.t < t0 + most * beat - 1e-6);
     s.special.is_some()
         || s.whip.is_some()
+        || s.doubled
+        || f.balls[o].hp <= 0.0
         || matches!(s.dead, Dead::Due | Dead::Since(_))
         || may_start(f, k).is_none()
         || !since(s.t_done)

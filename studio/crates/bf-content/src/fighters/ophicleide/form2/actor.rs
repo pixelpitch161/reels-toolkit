@@ -24,6 +24,8 @@ const HELD: f64 = 28.0;
 /// Seconds the middle of the body comes after the head: at rest, in a strike.
 const LATE: f64 = 0.07;
 const QUICK: f64 = 0.045;
+/// Nearer than this (px of the middles) a ball behind its own is bitten from the side.
+const CLOSE: f64 = 84.0;
 /// The strike sets out this many beats before the bite.
 const SHOOTS: f64 = 0.22;
 /// The beats of a bar.
@@ -416,9 +418,16 @@ impl Actor {
 
     /// The pose it bites the ball `at` in.
     fn bites(&self, s: &Scene<'_>, at: &Ball) -> Pose {
-        let (to, _) = way(s.me.mid(), at.mid());
+        let (to, far) = way(s.me.mid(), at.mid());
         let pose = self.body.pose.kept(dm::atan2(to.1, to.0));
-        if pose.view == View::Front {
+        if at.y < s.me.y && far < CLOSE * s.me.s && matches!(pose.view, View::Away | View::Back) {
+            // (from the side as well, or its own ball would hide its head)
+            Pose {
+                view: View::Side,
+                mirror: self.turn < 0.0,
+                ..pose
+            }
+        } else if pose.view == View::Front {
             // (from the side its neck is on, or it would hang over its own ball)
             Pose {
                 view: View::Toward,

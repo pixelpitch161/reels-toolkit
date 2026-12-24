@@ -22,8 +22,8 @@
 use bf_core::dmath::PI;
 
 use super::{
-    EDGE, GROWN, U, ang, astray, between, boost_for, bv, dirv, dist, due, flop, footed, free, fv, gain, gone, hit,
-    inside, iv, loose, mine, now, on, put_down, reach, smooth, take, throw, to_rope, turned,
+    EDGE, GROWN, U, ang, astray, between, boost_for, bv, dirv, dist, flop, footed, free, fv, gain, gone, hit, inside,
+    iv, loose, mine, now, on, put_down, reach, smooth, take, throw, to_rope, turned,
 };
 use crate::brain::{tells, unit};
 use crate::fight::{Fight, radius};
@@ -66,7 +66,7 @@ const TOLD: f64 = 0.35;
 const ASIDE: f64 = PI / 3.0;
 const ROOM: (f64, f64) = (1.0, 5.6);
 /// How near the ropes the enemy must be on one side for the double.
-const NEAR: f64 = 1.6;
+const NEAR: f64 = 2.2;
 /// How near its own ball a throw over its head passes.
 const PASS: f64 = 1.25;
 /// Damage, of 100 HP.
@@ -559,7 +559,8 @@ fn back(f: &mut Fight, k: usize, w: &mut Whip, x: f64, at: V2, aim: Option<V2>) 
 }
 
 /// Whether this bite becomes a double: the rope it goes to first, and the way on from there. From [`GROWN`] keys on, at
-/// most every second bar, never before a special, and only with ropes near enough on one side.
+/// most every second bar, never when BAD HAIR DAY is due (another special waits a bar for it), and only with ropes near
+/// enough on one side.
 fn double(f: &Fight, k: usize, w: &Whip, me: V2, foe: V2) -> Option<(V2, V2)> {
     let s = &f.brain.ophi[k];
     // (not when it has held the enemy for long enough already)
@@ -568,7 +569,8 @@ fn double(f: &Fight, k: usize, w: &Whip, me: V2, foe: V2) -> Option<(V2, V2)> {
     if !far || w.second || s.keys < GROWN || long || on(f, 1 - k) {
         return None;
     }
-    if due(f, k) || matches!(s.dead, super::Dead::Due) {
+    let b = &f.balls[k];
+    if !b.low_done && b.hp < f.rules.low_hp || matches!(s.dead, super::Dead::Due) {
         return None;
     }
     let line = ahead(me, me, foe);
