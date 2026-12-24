@@ -12,11 +12,11 @@
 //!   shrunk to the soprillo's own size is Boxing's.)
 //! - LV3, SMALL WORLD (big ring): it puts you in a snow globe and shakes it. (New.)
 //! - LOW, 33 CENTIMETRES (trick): a school ruler as long as the page is bent back, creak, creak, creak, and let go: twang.
-//!   (New; in Boxing it is a speck one hardly sees.)
+//!   There was a paper aeroplane lying on it, which has the last word. (New; in Boxing it is a speck one hardly sees.)
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
-    seg, sin,
+    seg, sin, smooth,
 };
 use bf_picture::page::strike::{
     Act, BRASS, BRASS_LO, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SMOKE, Shot, Show, Strike,
@@ -1606,7 +1606,17 @@ fn ruler(fx: &mut Fx, s: &Strike) {
         }
         // (its ball sits on its end and holds it down: under the balls till it is let go)
         let h = if goes > 0.0 { MID + 1.0 } else { LOW + 0.2 };
-        wooden(fx, &blade(from, way, grown, now), h, CANARY);
+        let line = blade(from, way, grown, now);
+        wooden(fx, &line, h, CANARY);
+        // (somebody's paper aeroplane lies on it)
+        let seat = line[line.len() * 3 / 5];
+        folded(
+            fx,
+            up(seat.0, h + 0.2),
+            seat.1 + 0.5 * side,
+            0.65 * pop(s.on(-3.6, -3.3)),
+            1.0,
+        );
         fx.dust(along(s.me, c, 0.6), 2.4, s.since(-3.75) / 0.6, s.seed);
         for (b, _) in NOTCHES {
             // creak
@@ -1674,10 +1684,17 @@ fn ruler(fx: &mut Fx, s: &Strike) {
         }
         let away = way - side * PI / 2.0;
         let shiver = 0.3 * hum * sin(TAU * 13.0 * s.age);
+        let o = polar((0.0, 0.0), away, 1.1 * bump(seg(s.age, 0.0, 0.4)) + shiver);
+        // (tock: the paper aeroplane)
+        let poked = if b.i == 0 {
+            0.28 * bump(s.on(LANDS, LANDS + 0.3))
+        } else {
+            0.0
+        };
         fx.pose(
             b.ball,
             Pose {
-                off: polar((0.0, 0.0), away, 1.1 * bump(seg(s.age, 0.0, 0.4)) + shiver),
+                off: (o.0 - s.dir() * 0.8 * poked, o.1 - 0.6 * poked),
                 squash: -0.3 * ring(s.age, 5.0, 0.5),
                 way: away,
                 roll: 360.0 * eo(seg(s.age, 0.0, 0.7)),
@@ -1701,6 +1718,67 @@ fn ruler(fx: &mut Fx, s: &Strike) {
                 }
             }
         }
+    }
+    aeroplane(fx, s, c);
+}
+
+/// When the paper aeroplane has landed, beats from the one.
+const LANDS: f64 = 2.0;
+
+/// The paper aeroplane, seen from above, its nose toward `way`: `k` its size, `banks` how wide its wings look (1 when it lies flat).
+fn folded(fx: &mut Fx, at: P3, way: f64, k: f64, banks: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k * banks));
+    let wing = |y: f64| [(1.15, 0.0), (-1.0, 0.86 * y), (-0.74, 0.14 * y)];
+    t.slab(&wing(1.0), WHITE);
+    t.slab(&wing(-1.0), hex(0xd3dff0));
+    t.slab(
+        &[(1.15, 0.0), (-0.74, 0.15), (-1.05, 0.0), (-0.74, -0.15)],
+        hex(0x93a7c8),
+    );
+    fx.tool(t);
+}
+
+/// Somebody had a paper aeroplane lying on that ruler. When all is over it comes sailing in, goes once round the ball at `c`,
+/// and sticks in it with its nose; where nobody is left, or nobody was, it lands on the mat.
+fn aeroplane(fx: &mut Fx, s: &Strike, c: P) {
+    let u = s.on(0.6, LANDS);
+    let k = 0.95 * (1.0 - ei(s.on(3.1, 3.5)));
+    if u <= 0.0 || k < 0.05 {
+        return;
+    }
+    let d = s.dir();
+    let glass = match s.blows.first() {
+        Some(b) if !b.popped && b.shielded => 1.7,
+        Some(b) if !b.popped => 1.0,
+        _ => -0.6,
+    };
+    let end = polar((0.0, 0.0), 0.62, glass + 0.9);
+    let way: Vec<P> = [
+        (-9.0, -5.4),
+        (-3.6, -4.4),
+        (1.4, -4.0),
+        (4.6, -2.4),
+        (5.0, 0.4),
+        (3.5, 2.2),
+        end,
+    ]
+    .iter()
+    .map(|p| (c.0 + d * p.0, c.1 + p.1))
+    .collect();
+    let line = smooth(&way, 6);
+    let (p, a) = along_path(&line, u);
+    let since = s.since(LANDS);
+    let h = MID + 0.7 + 3.0 * (1.0 - eio(u));
+    // it banks as it comes round, and quivers when it is stuck
+    let banks = 1.0 - 0.5 * bump(seg(u, 0.3, 0.95));
+    folded(fx, up(p, h), a + 0.3 * ring(since, 8.0, 0.25), k, banks);
+    if u < 1.0 {
+        fx.streaks(up(p, h - 0.1), a, 2.4 * bump(u), 0.5, WHITE, 0.7 * bump(u));
+    } else if since < 0.2 && glass > 0.0 {
+        fx.star(up(polar(p, a, 0.9 * k), h), 0.6, WHITE, since, s.seed + 40);
     }
 }
 
