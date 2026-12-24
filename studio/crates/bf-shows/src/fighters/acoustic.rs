@@ -2,9 +2,10 @@
 //! and it sticks on top of his own ball the whole time. SMASH HIT, JUST TUNING and LOST PICK come from his new world in
 //! Boxing; its giant hand has no place in the bar, so there is WRONG PICK instead.
 //!
-//! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy to look inside: the ball bursts up through its belly and
-//!   wears it, what was in it flies on (a sock, the keys, a comb), and out of the sound hole comes the lodger and moves out:
-//!   a mouse with its bundle, a dust bunny, or, very slowly, a snail.
+//! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy, one of three ways by count. The ball bursts up through its
+//!   belly and wears it, and out of the sound hole the lodger moves out, a mouse with its bundle or, very slowly, a snail; or
+//!   it slips in under the ball, which bounces on its strings, higher each time, with a dust bunny; or it is an axe, and the
+//!   ball stands on the chopping block: two halves, that clap together again and get a plaster.
 //! - LV2 [`just_tuning`]: a tuning key as big as the ball, two loops like a wind-up toy's and a bit of string, goes into the
 //!   enemy's side, and he tunes it. Creak, creak, creak: out jump four wheels, a nose with lamps, a tail with a wing. Let go,
 //!   and it is a toy racing car with the ball at the wheel: it races round its mat till it has run down, and loses a wheel. (If the ball bursts at once, its four wheels roll away, and the last one
@@ -19,7 +20,7 @@ use bf_picture::page::strike::geom::{
     smooth,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, hex, jagged, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, MID, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, jagged, mix, up,
 };
 
 /// The show.
@@ -131,9 +132,9 @@ const SKINS: [Skin; 3] = [
         guard: hex(0x7a3b22),
     },
     Skin {
-        top: hex(0x3d4260),
-        edge: hex(0x23253a),
-        guard: hex(0xf2ead8),
+        top: hex(0xf8f1e2),
+        edge: hex(0x3a63c2),
+        guard: hex(0x6f9df0),
     },
     Skin {
         top: hex(0x4fb3a5),
@@ -388,21 +389,82 @@ fn splinters(fx: &mut Fx, c: P, out: f64, seed: u64) {
     fx.tool(t);
 }
 
+/// Three things one can do to somebody with a guitar.
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    /// Over the head: he wears it.
+    Hat,
+    /// Under the feet: he bounces on its strings.
+    Trampoline,
+    /// It is an axe, and he stands on the block.
+    Axe,
+}
+
 fn smash_hit(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let which = (s.seed / 3) % 3;
-    let skin = SKINS[(s.seed % 3) as usize];
     let blow = s.blows.first();
     let c = blow.map_or_else(|| shot.at(1.0).0, |b| b.at);
     let dome = blow.is_some_and(|b| b.shielded);
+    // (a dome, or nobody at all: it breaks on that as a guitar does)
+    let plain = blow.is_none_or(|b| b.shielded || b.kind != HitKind::Own);
+    let (what, skin) = match s.nth % 3 {
+        1 if !plain => (Use::Trampoline, SKINS[2]),
+        2 if !plain => (Use::Axe, SKINS[1]),
+        0 => (Use::Hat, SKINS[0]),
+        k => (Use::Hat, SKINS[3 - k]),
+    };
     // body first, its neck trailing back to him, and always a little up the page
     let lies = angle(c, s.me) - 0.35 * s.dir();
     let n = clock(s);
+    // where its body is as it lands: round him, under him, or with its edge on him
+    let lands = if what == Use::Axe { polar(c, lies, BITES) } else { c };
+    if what == Use::Axe {
+        block(fx, s, c, n);
+    }
+    thrown(fx, s, shot, skin, lands, lies, what);
+    if s.now >= EVE {
+        match what {
+            Use::Hat => worn(fx, s, c, lies, skin, 2 * ((s.nth as u64 / 3) % 2), n, dome),
+            Use::Trampoline => bounces(fx, s, c, lies, skin, n),
+            Use::Axe => split(fx, s, c, lies, skin, n),
+        }
+    }
+    // what was in it flies on, and hangs there
+    for piece in s.shots.iter().filter(|p| p.from_hit) {
+        // (while the picture stands still they are still in the guitar)
+        if piece.gone < 0.02 {
+            continue;
+        }
+        let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
+        let (at, h, roll) = if piece.flies() {
+            (piece.head, MID + 1.0 + 3.0 * bump(u), 9.0 * piece.gone)
+        } else {
+            let slip = ei(seg(piece.age / s.beat, 1.6, 2.2));
+            let rest = off(piece.at(1.0).0, piece.way, 0.25, 0.0);
+            (
+                (rest.0, rest.1 + 1.6 * slip),
+                MID + 0.6,
+                0.35 * ring(piece.age, 5.0, 0.8) + 0.3,
+            )
+        };
+        let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(1.2, 1.2));
+        match (what, s.nth % 3) {
+            (Use::Axe, _) => firewood(&mut t),
+            (Use::Trampoline, _) => keys(&mut t),
+            (_, 0) => sock(&mut t, TEAL),
+            _ => comb(&mut t),
+        }
+        fx.tool(t);
+    }
+}
+
+/// He takes one out from behind his back, swings it back over his head, and lets it go: over the page, end over end, until its
+/// body is at `lands` and its neck points along `lies`.
+fn thrown(fx: &mut Fx, s: &Strike, shot: &Shot, skin: Skin, lands: P, lies: f64, what: Use) {
     let held = s.on(-3.6, -3.1);
     // over his head; in the top row it hangs under him, or the picture's edge has it
     let over = if s.me.1 < TOP { 0.5 * PI } else { -0.5 * PI };
     let swing = if s.me.1 < TOP { -s.dir() } else { s.dir() };
-    // he takes one out from behind his back, swings it back, and lets it go
     let mut pose = looking(s);
     if s.b < -2.0 {
         let lift = eo(s.on(-3.1, -2.7));
@@ -427,7 +489,7 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
     }
     man(fx, s, pose);
     if shot.flies() && s.now < EVE {
-        // over the page, end over end, out of the very swing he had it in
+        // out of the very swing he had it in
         let u = ei(shot.u).max(0.55 * shot.u);
         let back = over - 0.85 * swing;
         let from = polar(s.me, back, 0.9 + 0.95 * (NUT - 0.4));
@@ -435,43 +497,249 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
         let spin = back + PI + swing * turns * u;
         // (it turns about where it is heaviest)
         let heavy = |c: P, a: f64| polar(c, a, 1.4);
-        let mid = along(heavy(from, back + PI), heavy(c, lies), u);
-        fx.streaks(up(mid, MID), angle(s.me, c), 2.6, 1.3, WHITE, 0.6 * seg(u, 0.0, 0.2));
-        let mut t = Tool::new(Place::page(lerp(4.2, MID + 0.6, u) + 3.0 * bump(u)));
+        let mid = along(heavy(from, back + PI), heavy(lands, lies), u);
+        fx.streaks(up(mid, MID), angle(s.me, lands), 2.6, 1.3, WHITE, 0.6 * seg(u, 0.0, 0.2));
+        // (one that slips in under him comes down low)
+        let low = if what == Use::Trampoline { 0.9 } else { MID + 0.6 };
+        let mut t = Tool::new(Place::page(lerp(4.2, low, u) + 3.0 * bump(u)));
         guitar(&mut t, skin, lerp(0.95, 1.0, u), true, |p: P| {
             off(mid, spin, p.0 - 1.4, p.1)
         });
         fx.tool(t);
     }
-    if s.now >= EVE {
-        worn(fx, s, c, lies, skin, which, n, dome);
+}
+
+/// It has slipped in under the ball, and he bounces on its strings, higher each time, and turns over in the air; and with him,
+/// at the other end, a dust bunny out of the sound hole.
+fn bounces(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, n: f64) {
+    let Some(first) = s.blows.first() else { return };
+    // when he comes down: on the beats, and on his own mat at last; or where a blow bursts him
+    let bursts = s
+        .blows
+        .iter()
+        .find(|b| b.ball == first.ball && b.popped)
+        .map(|b| s.b - b.age / s.beat);
+    let mut downs = vec![0.0, 1.0, 2.0, 3.0];
+    if let Some(at) = bursts {
+        downs.retain(|d| *d < at - 0.05);
+        downs.push(at);
     }
-    // what was in it flies on, and hangs there
-    for (i, piece) in s.shots.iter().filter(|p| p.from_hit).enumerate() {
-        // (while the picture stands still they are still in the guitar)
-        if piece.gone < 0.02 {
-            continue;
+    let since = n - downs.iter().rfind(|d| n >= **d).copied().unwrap_or(0.0);
+    // the guitar gives under him and springs back; then it slips out and goes home
+    let on_it = n < 2.95;
+    let give = if on_it { fade(since, 0.45) } else { 0.0 };
+    let home = ei(seg(n, 2.55, 3.45));
+    let at = along(c, s.me, home);
+    let way = lies + 0.09 * ring(since * s.beat, 3.0, 0.6) * f64::from(u8::from(on_it)) + 5.0 * home * s.dir();
+    let k = (1.0 - 0.06 * give) * (1.0 - 0.75 * seg(n, 3.2, 3.5));
+    let turn = |p: P| off(at, way, p.0, p.1);
+    if n < 3.5 {
+        let mut t = Tool::new(Place::page(0.8));
+        guitar(&mut t, skin, k, true, turn);
+        fx.tool(t);
+        // its strings, still ringing
+        for i in 0..4 {
+            let y = 0.3 * (f64::from(i) - 1.5);
+            let swing = (0.16 + 0.42 * give) * give;
+            let line: Vec<(P, f64)> = (0..=14)
+                .map(|j| {
+                    let x = lerp(-0.6, 4.6, f64::from(j) / 14.0);
+                    let wave = bump(f64::from(j) / 14.0) * swing * sin(s.t * 90.0 + 1.7 * f64::from(i));
+                    (turn((k * x, k * (y + wave))), 0.05)
+                })
+                .collect();
+            fx.band(1.0, line, WHITE, 0.6, true, 1.0);
         }
-        let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
-        let (at, h, roll) = if piece.flies() {
-            (piece.head, MID + 1.0 + 3.0 * bump(u), 9.0 * piece.gone)
+        // and the ring of it
+        for side in [-1.0, 1.0] {
+            if give > 0.05 && n >= 0.0 {
+                let a = way + side * 0.5 * PI;
+                fx.arc3(up(c, 1.2), 2.0 + 1.3 * (1.0 - give), a - 0.5, a + 0.5, 0.13, WHITE, give);
+            }
+        }
+    }
+    let gone = s.blows.iter().any(|b| b.ball == first.ball && b.popped && b.landed());
+    if !gone {
+        // up he goes: a little, more, and once more, over and over
+        let i = downs.iter().rposition(|d| n >= *d).unwrap_or(0);
+        if let Some(&next) = downs.get(i + 1) {
+            let from = if i == 0 { s.held / s.beat } else { downs[i] };
+            let long = next - downs[i];
+            let u = seg(n, from, next);
+            let high = [2.1, 3.0, 2.2][i.min(2)] * long.min(1.0);
+            let whole = [1.0, 2.0, 1.0][i.min(2)];
+            fx.pose(
+                first.ball,
+                Pose {
+                    off: (0.0, -high * bump(u)),
+                    lift: 1.7 * high * bump(u),
+                    squash: 0.16 * bump(seg(u, 0.0, 0.35)) - 0.24 * fade(u, 0.12),
+                    way: 0.5 * PI,
+                    roll: 360.0 * whole * u * s.dir(),
+                    ..Pose::REST
+                },
+            );
         } else {
-            let slip = ei(seg(piece.age / s.beat, 1.6, 2.2));
-            let rest = off(piece.at(1.0).0, piece.way, 0.25, 0.0);
-            (
-                (rest.0, rest.1 + 1.6 * slip),
-                MID + 0.6,
-                0.35 * ring(piece.age, 5.0, 0.8) + 0.3,
-            )
-        };
-        let mut t = Tool::new(Place::facing(up(at, h), roll).scaled(1.1, 1.1));
-        match (i as u64 + s.seed) % 3 {
-            0 => sock(&mut t, TEAL),
-            1 => keys(&mut t),
-            _ => comb(&mut t),
+            fx.pose(
+                first.ball,
+                Pose {
+                    squash: -0.22 * ring((n - 3.0) * s.beat, 3.0, 0.5),
+                    way: 0.5 * PI,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+    // the dust bunny
+    if n > 0.1 && n < 3.5 {
+        let u = since.clamp(0.0, 1.0);
+        let up_ = if on_it { bump(seg(u, 0.04, 0.96)) } else { 0.0 };
+        let seat = turn((4.1 * k, 0.0));
+        let to = if cos(lies) >= 0.0 { -1.0 } else { 1.0 };
+        let small = pop(seg(n, 0.1, 0.4)) * (1.0 - home);
+        if small > 0.1 {
+            let hop = (seat.0, seat.1 - 0.5 - 2.4 * up_, MID + 0.8 + 2.0 * up_);
+            lodger(fx, hop, to, 1, 0.0);
+        }
+    }
+}
+
+/// How far from the ball's middle the axe's is as it strikes, and once it has bitten.
+const BITES: f64 = 2.62;
+const BITTEN: f64 = 1.72;
+
+/// The chopping block that comes up under the enemy: cream wood with its rings, bark all round. It sinks away in the end.
+fn block(fx: &mut Fx, s: &Strike, c: P, n: f64) {
+    let k = pop(s.on(-1.75, -1.45)) * (1.0 - ei(seg(n, 3.35, 3.8)));
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(0.35));
+    let bark: Vec<P> = (0..28)
+        .map(|i| {
+            let a = f64::from(i) * TAU / 28.0;
+            polar(c, a, k * (2.3 + 0.1 * sin(3.0 * a) + if i % 2 == 0 { 0.09 } else { -0.07 }))
+        })
+        .collect();
+    t.slab(&bark, hex(0x6b3d22));
+    t.dot(c, 1.92 * k, hex(0xffe6b8));
+    for (r, col) in [(1.6, 0xc98a48), (1.46, 0xffe6b8), (1.12, 0xc98a48), (0.98, 0xffe6b8), (0.6, 0xc98a48), (0.46, 0xffe6b8)] {
+        t.dot((c.0 + 0.08, c.1 - 0.05), r * k, hex(col)).flat();
+    }
+    if n > 0.0 {
+        // the cut in it
+        let a = angle(c, s.me) - 0.35 * s.dir();
+        let long = 1.5 * eo(seg(n, 0.1, 0.25)) * k;
+        t.slab(
+            &[polar(c, a, long), off(c, a, 0.0, 0.13), polar(c, a + PI, long), off(c, a, 0.0, -0.13)],
+            hex(0x4a2a1c),
+        )
+        .flat();
+    }
+    fx.tool(t);
+    fx.dust(c, 2.0, seg(s.since(-1.6), 0.0, 0.45), s.seed + 61);
+}
+
+/// Half a ball, its round side along `way` from `at`; `open` how much of the cut one sees.
+fn half_ball(fx: &mut Fx, at: P3, way: f64, open: f64, glass: Col) {
+    let mut t = Tool::new(Place::along(at, way));
+    let round: Vec<P> = (0..=12)
+        .map(|i| polar((0.0, 0.0), PI * (f64::from(i) / 12.0 - 0.5), 1.04))
+        .collect();
+    t.slab(&round, glass);
+    t.oval((0.66, 0.32), 0.13, 0.2, mix(glass, WHITE, 0.85)).flat();
+    let face = 0.1 + 0.34 * open;
+    t.oval((0.0, 0.0), face, 1.04, hex(0xfff6df));
+    t.oval((0.0, 0.0), 0.68 * face, 0.8, mix(glass, WHITE, 0.45)).flat();
+    t.oval((0.0, 0.0), 0.3 * face, 0.34, mix(glass, INK, 0.45)).flat();
+    fx.tool(t);
+}
+
+/// Chop: the axe goes through him into the block and stays there, and he falls in two halves, that rock on their backs. They
+/// look at each other, hop together, clap, and a plaster goes on it. Where he burst, the block puts out a leaf.
+fn split(fx: &mut Fx, s: &Strike, c: P, lies: f64, skin: Skin, n: f64) {
+    let Some(first) = s.blows.first() else { return };
+    let since = s.now - s.held;
+    let cut = eo(seg(since, 0.0, 0.07));
+    let gone = s.blows.iter().any(|b| b.ball == first.ball && b.popped && b.landed());
+    // the axe, still trembling; then it is pulled out and lies beside the block, so that one sees what it did
+    let out = eio(seg(n, 0.6, 1.0));
+    let home = ei(seg(n, 2.75, 3.5));
+    let at = along(polar(c, lies, lerp(BITES, BITTEN, cut) + 2.7 * out), s.me, home);
+    let way = lies + 0.14 * ring(since.max(0.0), 6.0, 0.7) + 4.0 * home * s.dir();
+    if n < 3.5 {
+        let k = 1.0 - 0.75 * seg(n, 3.2, 3.5);
+        let mut t = Tool::new(Place::page(if cut < 1.0 { MID + 0.4 } else { 1.2 }));
+        guitar(&mut t, skin, k, true, |p: P| off(at, way, p.0, p.1));
+        fx.tool(t);
+    }
+    fx.chips(up(c, MID + 1.0), None, s.age, 0.9, 12, 7.5, hex(0xffe3ad), s.seed);
+    if gone {
+        // a leaf, and another one
+        let k = pop(seg(s.b, 1.3, 1.7)) * (1.0 - ei(seg(n, 3.3, 3.7)));
+        if k > 0.05 {
+            let mut t = Tool::new(Place::facing(up((c.0, c.1 + 0.2), MID), 0.1 * sin(3.0 * s.t)).scaled(k, k));
+            let green = hex(0x6fce4a);
+            t.taper(&[(0.0, 0.0), (0.06, 0.7), (0.0, 1.25)], 0.13, 0.09, green);
+            for side in [-1.0, 1.0] {
+                t.slab(
+                    &[(0.0, 1.15), (0.45 * side, 1.75), (1.15 * side, 1.95), (0.95 * side, 1.35), (0.4 * side, 1.1)],
+                    green,
+                );
+            }
+            fx.tool(t);
+        }
+        return;
+    }
+    if since <= 0.0 {
+        return;
+    }
+    // apart, and together again
+    let back = eio(seg(n, 2.35, 2.75));
+    if n < 2.75 {
+        let wide = lerp(0.12, 1.42, pop(seg(since, 0.0, 0.22))) * (1.0 - back);
+        let hop = bump(back) + 0.7 * bump(seg(since, 0.0, 0.22));
+        let rocks = 0.34 * ring(since, 2.4, 1.5) * (1.0 - back);
+        // (they shiver a little before they dare)
+        let shiver = 0.05 * sin(70.0 * s.t) * bump(seg(n, 1.7, 2.3));
+        for side in [-1.0, 1.0] {
+            let to = lies + side * 0.5 * PI;
+            let at = off(c, to, wide + shiver, -0.25 * side * wide);
+            let at = (at.0, at.1 - 0.5 * hop);
+            let open = (1.0 - back) * eo(seg(since, 0.05, 0.25));
+            half_ball(fx, up(at, MID + 0.5 + 1.5 * hop), to + side * rocks, open, first.glass);
+        }
+        fx.pose(first.ball, Pose { size: 0.0, ..Pose::REST });
+        return;
+    }
+    // clap
+    let clap = n - 2.75;
+    fx.dust(c, 1.6, seg(clap * s.beat, 0.0, 0.4), s.seed + 62);
+    let pose = Pose {
+        squash: -0.24 * ring(clap * s.beat, 3.0, 0.5),
+        way: lies + 0.5 * PI,
+        ..Pose::REST
+    };
+    fx.pose(first.ball, pose);
+    let k = pop(seg(clap, 0.12, 0.3)) * (1.0 - ei(s.on(4.1, 4.4)));
+    if k > 0.05 {
+        // (one, across the crack)
+        let mut t = Tool::new(Place::facing(up(c, MID + 1.0), lies + 0.5 * PI).scaled(k, k));
+        t.slab(&chip((-0.92, -0.29), (0.92, 0.29), 0.2), hex(0xffbf94));
+        t.bar(-0.3, -0.21, 0.3, 0.21, hex(0xfff3e0)).flat();
+        for x in [-0.66, -0.48, 0.48, 0.66] {
+            t.dot((x, 0.0), 0.05, hex(0xc9764e)).flat();
         }
         fx.tool(t);
     }
+}
+
+/// A split log.
+fn firewood(t: &mut Tool) {
+    t.slab(&chip((-0.8, -0.36), (0.62, 0.36), 0.12), hex(0x9a5f33));
+    t.oval((0.62, 0.0), 0.26, 0.38, hex(0xffe3ad));
+    t.oval((0.62, 0.0), 0.12, 0.2, hex(0xd9a35f)).flat();
+    t.bar(-0.6, 0.02, 0.2, 0.09, hex(0x5e351d)).flat();
 }
 
 /// The ball looks out of the guitar it wears; its lodger moves out.
