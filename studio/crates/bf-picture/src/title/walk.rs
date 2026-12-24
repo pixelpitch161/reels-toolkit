@@ -11,6 +11,9 @@ use bf_core::grid::Grid;
 /// The radius of the two balls on this card.
 pub(crate) const BALL_R: f64 = 60.0;
 
+/// How many beats into the first bar the balls have landed, at the latest.
+const BY: f64 = 1.3;
+
 /// When what happens, in seconds of the video.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Walk {
@@ -33,12 +36,15 @@ pub(crate) struct Walk {
 impl Walk {
     pub(crate) fn new(g: &Grid) -> Walk {
         let open = g.t_doors.0;
+        // the balls stand in the ring before the count's 3; a fast tempo leaves them less time
+        let long = ((4.0 + BY) * g.beat - open).min(0.87);
+        let at = |s: f64| open + s / 0.87 * long;
         Walk {
             open,
-            small: open + 0.36,
-            ramp: open + 0.32,
-            hop: open + 0.66,
-            land: open + 0.87,
+            small: at(0.36),
+            ramp: at(0.32),
+            hop: at(0.66),
+            land: at(0.87),
             back_hop: g.dur - 0.88,
             back_ramp: g.dur - 0.70,
             back_grow: g.dur - 0.50,

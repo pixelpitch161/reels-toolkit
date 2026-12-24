@@ -454,7 +454,7 @@ impl Card {
                 self.lay_half(kit, img, art, k, q, jolt, (tt, g.beat, hit[k]));
             }
             let heat = Heat {
-                beat: t / g.beat,
+                beat: tt / g.beat,
                 energy: 0.55,
                 ..Heat::default()
             };
@@ -719,7 +719,8 @@ impl Card {
         let on_way = if end { t < w.back_grow } else { t > w.ramp };
         let spr = on_way.then(|| (now.turn)(k, r, if k == 0 { turned } else { -turned })).flatten();
         let r = r * (1.0 + 0.05 * hit);
-        let b = card.ball_picture(k, t, r, spr.as_deref());
+        // (on the way back it is the first moments' ball already, with nothing on it yet)
+        let b = card.ball_picture(k, if end { t - w.dur } else { t }, r, spr.as_deref());
         let half = (b.w / 2) as f64;
         paste(img, &b, (x - half - 0.5).round() as i32, (y - z - half - 0.5).round() as i32);
     }

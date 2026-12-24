@@ -524,8 +524,8 @@ impl Act for Crowning {
             let (o, side) = (px(cam, at, 0.0), 1.9 * super::kit::ppu(cam, at, 0.0));
             let mut top = px(cam, at, 9.0);
             let mut half = 0.45 * side;
-            if top.1 > 0.0 {
-                // (seen from higher up, it goes on to the edge of the picture)
+            if top.1 > 0.0 && s.p.is_main_event() {
+                // (the Main Event's hall goes on up there, and so does the light)
                 let on = o.1 / (o.1 - top.1);
                 top = (lerp(o.0, top.0, on), 0.0);
                 half = lerp(side, half, on).max(0.2 * side);

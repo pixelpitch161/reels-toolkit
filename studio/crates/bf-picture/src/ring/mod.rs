@@ -61,6 +61,7 @@ use crate::title::{CardLook, TitleCard, TitleError};
 use crate::ui::DrawLog;
 
 pub(crate) use self::entrance::{NUMBER_ROOM, name_letter, name_letter_w, name_step, sign_lean};
+pub use self::entrance::sign_holds;
 pub use self::frame::{FrameReport, Stage, StageBuffers, StagePic};
 
 /// Why a [`Picture`] cannot be made: in plain words.

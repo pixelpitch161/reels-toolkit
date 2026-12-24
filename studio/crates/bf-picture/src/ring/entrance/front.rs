@@ -20,7 +20,7 @@ const MOVED: f64 = 30.0;
 /// The light is not the same everywhere: a pixel may have this much less or more of it, if its colour keeps within so much.
 const UNEVEN: (f64, f64) = (0.55, 1.8);
 const HUE: f64 = 16.0;
-/// A channel is dark up to here; the brightest quarter of the pixels are the lit ones, if they are brighter than this.
+/// A channel is dark up to here; the brightest quarter of the pixels are the lit ones, if they are as bright as this.
 const DARK: f64 = 30.0;
 /// So little is no change, and so little colour is grey.
 const SAME: f64 = 8.0;
@@ -154,7 +154,7 @@ impl Change {
         let pairs = |c: usize| was.iter().zip(now).map(move |(w, n)| (w[c], n[c]));
         let lit = [0, 1, 2].map(|c| nth(was.iter().map(|w| w[c]).collect(), 0.75).unwrap_or(0.0).max(DARK));
         let none = Change { left: [1.0; 3], added: [0.0; 3], grey: false };
-        let bright = || was.iter().zip(now).filter(|(w, _)| (0..3).any(|c| w[c] > lit[c]));
+        let bright = || was.iter().zip(now).filter(|(w, _)| (0..3).any(|c| w[c] >= lit[c]));
         let same = bright().filter(|(w, n)| (0..3).all(|c| (w[c] - n[c]).abs() <= SAME)).count();
         if same * 5 >= bright().count() * 2 {
             return none;
@@ -166,7 +166,7 @@ impl Change {
         }
         let added = [0, 1, 2].map(|c| nth(pairs(c).filter(|p| p.0 <= DARK).map(|(w, n)| n - w).collect(), 0.5).unwrap_or(0.0));
         let left = [0, 1, 2].map(|c| {
-            nth(pairs(c).filter(|p| p.0 > lit[c]).map(|(w, n)| (n - added[c]) / w).collect(), 0.5).unwrap_or(1.0).clamp(0.0, 2.0)
+            nth(pairs(c).filter(|p| p.0 >= lit[c]).map(|(w, n)| (n - added[c]) / w).collect(), 0.5).unwrap_or(1.0).clamp(0.0, 2.0)
         });
         Change { left, added, grey: false }
     }

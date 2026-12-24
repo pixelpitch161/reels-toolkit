@@ -6,7 +6,7 @@ use bf_core::dmath;
 use super::hall::Kit;
 use super::letters::{Hang, slab, small, tall_w};
 use super::mood::{Fall, Fount, Weather};
-use super::px::{Area, HI, Px, Smoke, WI, bayer, change, clamp01, dot, f3, glow, mixc, mul, outline, paint};
+use super::px::{Area, Px, Smoke, WI, bayer, change, clamp01, dot, f3, glow, mixc, mul, outline, paint};
 use super::px::{paste, put, ramp_at, rnd, scaled, sprite, star, steps, tone, u3};
 use crate::img::{Img, Rgb8};
 
@@ -288,9 +288,8 @@ pub(super) fn confetti(kit: &Kit, img: &mut Rgb8, d: f64, until: f64, paper: boo
     }
 }
 
-/// What floats in the hall all the time. `free`: whether something may cover the pixel (not a sign over an entrance).
-/// `t` runs through the end of the video into its start.
-pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64, free: &dyn Fn(i32, i32) -> bool) {
+/// What floats in the hall all the time. `t` runs through the end of the video into its start.
+pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64) {
     let r = |seed: i64, i: i64, q: i64| rnd([seed, i, q]);
     let across = |x: f64| x.rem_euclid(f64::from(WI));
     match kit.look.weather {
@@ -302,9 +301,6 @@ pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64, free: &dyn Fn(i32, i32)
                 let y = u * 700.0 - 30.0;
                 let sway = 13.0 * dmath::sin(u * 9.0 + r(91, i, 2) * 6.0);
                 let x = across(r(91, i, 1) * 420.0 - 30.0 + sway + 16.0 * u);
-                if !free(x as i32, (y as i32).clamp(0, HI - 1)) {
-                    continue;
-                }
                 let c = if size > 0.55 { [255, 255, 255] } else { [178, 202, 246] };
                 if size <= 0.82 {
                     dot(img, x, y, c, size > 0.5);
@@ -353,7 +349,7 @@ pub(super) fn weather(kit: &Kit, img: &mut Rgb8, t: f64, free: &dyn Fn(i32, i32)
             let (a, b) = ((t * 7.0).rem_euclid(span) as i32, (t * 5.0).rem_euclid(span) as i32);
             change(img, Area::new(0, 0, WI, 300), |x, y, c| {
                 let g = clamp01(1.0 - (f64::from(y) - 60.0).abs() / 120.0) * 0.34;
-                if g <= 0.0 || !free(x, y) {
+                if g <= 0.0 {
                     return c;
                 }
                 let n = kit.smoke[0].at(x + a, y) * 0.8 + kit.smoke[1].at(x - b, y) * 0.5;

@@ -40,6 +40,7 @@ use signs::{Drop, Says};
 
 pub(super) use hall::{DIST, PITCH, SY, TARGET};
 pub(crate) use letters::{name_letter, name_letter_w, name_step};
+pub use signs::sign_holds;
 pub(crate) use signs::sign_lean;
 
 /// The rows a hit's number may stand in: under the signs, down to the foot of the safe zone.
@@ -250,7 +251,7 @@ impl Entrance {
 
     /// What floats in the hall, before the signs.
     pub(super) fn weather(&self, img: &mut Rgb8, t: f64) {
-        show::weather(&self.kit, img, t, &|_, _| true);
+        show::weather(&self.kit, img, t);
     }
 
     /// The confetti, the count, K.O. and the two great cloths, over the signs. `gap`: the letter of a word that a look has
@@ -277,8 +278,10 @@ impl Entrance {
         let (i, u) = if t < q0 {
             (0, down(w0).min(up(q0 - ROLL.0, ROLL.0 - ROLL.1)))
         } else {
-            (1, if t < g.t_glide { down(q0) } else { up(g.t_glide, 0.3) })
+            (1, down(q0))
         };
+        // both are gone when the fighters go back (after a late K.O. the question has no time left)
+        let u = u.min(up(g.t_glide, 0.3));
         let art = &self.great[i];
         show::hang_great(&self.kit, img, art, u, t);
         if u >= 1.0 {
@@ -645,6 +648,11 @@ const KO_AT: (f64, f64) = (180.0, 372.0);
 const KO_BOX: (f64, f64, f64, f64) = (88.0, 270.0, 272.0, 380.0);
 
 impl PictureCtx {
+    /// Whether the fight is in the Main Event.
+    pub fn is_main_event(&self) -> bool {
+        self.entrance.is_some()
+    }
+
     /// How much of the dark that the ring falls into for a low-HP move of fighter `who` lies on a pixel: in the Main Event
     /// its own half of the hall stays lit, and the ring keeps most of its light.
     pub(crate) fn dark_share(&self, who: usize, x: usize, y: usize) -> f64 {

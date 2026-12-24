@@ -1,8 +1,8 @@
 //! What the two signs over the entrances say: the name, the health, the record and the three specials; and the cloth
 //! with a special's name that drops from its fighter's sign.
 //!
-//! They are drawn on the finished picture, so no effect and no dimming ever covers them. The same signs stand in the
-//! hall too, for the light they throw.
+//! They are drawn on the finished picture, so no dimming reaches them; what a fighter puts before them is laid back over
+//! them (`front.rs`). The same signs stand in the hall too, for the light they throw.
 
 use super::gates::rise;
 use super::hall::Kit;
@@ -42,6 +42,14 @@ pub(super) fn plan() -> HudPlan {
         name_y: NAME_Y,
         tall: Some(NAME_W),
     }
+}
+
+/// Whether a sign has room for the fighter's `name`, as the HUD writes it, beside its health, and for the special `special`, without its tag if
+/// need be.
+pub fn sign_holds(name: &str, special: &str) -> bool {
+    let name = crate::names::hud(name);
+    let room = NUMBER_X - super::letters::tall_w("1000", 1) - 3 - BAR.0;
+    NameFace::of(name, NAME_W).width(name) <= room && line_w(special, true) <= INNER - TAG_X
 }
 
 /// How many pixels lower the signs stand at the picture's column `x` than where [`plan`] says: they lean.
@@ -226,6 +234,15 @@ pub(super) fn sign(
         let mut at = if k == 0 { INNER - 3 - w } else { WI - INNER + 3 } + dx;
         let (mut wins, x0) = (true, at);
         let y = pen.y(f64::from(INNER - 3 - w / 2), RECORD_Y + s.hop);
+        // a long one (from ten wins on) has its own plate over the end of the bar
+        let room = INNER - 3 - BAR.1;
+        if w > room {
+            for x in BAR.1 - (w - room) - 2..BAR.1 + 1 {
+                for row in BAR.2 - 1..=BAR.3 {
+                    put(img, pen.x(x), pen.y(f64::from(x), row), graded(px::f3(look.hall[0])));
+                }
+            }
+        }
         for ch in r.chars() {
             let c = match ch {
                 '-' => {
