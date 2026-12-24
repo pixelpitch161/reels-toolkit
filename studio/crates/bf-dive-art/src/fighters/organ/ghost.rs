@@ -1,7 +1,7 @@
 //! The ghost of the haunted pipes: out of one of them, right through whoever is in the way, and head first into the next.
 
 use super::super::prelude::*;
-use super::pipes::{HIGH, NIGHT};
+use super::pipes::{HIGH, NIGHT, tall};
 use super::sleeper::{PALE, PALE_DARK, PALE_LIT};
 use super::soft;
 
@@ -34,9 +34,11 @@ pub struct Flight {
     first: P2,
     last: P2,
     pub to: P2,
-    /// How much of their height the Organ's own pipes have, and how high the mouth is that it leaves.
+    /// How much of their height the Organ's own pipes have.
     pub high: f64,
-    leaves: f64,
+    /// How high the mouths are that it leaves and dives into, and how far over them it goes.
+    leaves: (f64, f64),
+    dives: (f64, f64),
 }
 
 impl Flight {
@@ -44,22 +46,36 @@ impl Flight {
         let t = p.told("flies")?;
         let at = |i: usize| t.sq.get(i).map(|&q| s.at(q));
         let foot = |v: Option<&usize>| v.map(|&v| s.foot(v));
-        // (the Organ's pipes stay low before whoever is hit right behind them)
+        // (the Organ's pipes stay low before whoever is hit behind them, one square away or two)
         let own = s.foot(p.who);
-        let behind = |v: &usize| {
+        let clear = |v: &usize| {
             let foe = s.foot(*v);
-            (foe.0 - own.0).abs() < 75.0 && (-150.0..-30.0).contains(&(foe.1 - own.1))
+            let back = own.1 - foe.1;
+            if (foe.0 - own.0).abs() >= 75.0 || !(30.0..250.0).contains(&back) {
+                1.0
+            } else if back < 150.0 {
+                0.5
+            } else {
+                0.72
+            }
         };
-        let high = if t.who.iter().any(behind) { 0.5 } else { 1.0 };
-        let leaves = if dist(at(0)?, own) < 30.0 { high * TOP } else { TOP };
+        let high = t.who.iter().map(clear).fold(tall(s, own), f64::min);
+        let (from, to) = (at(0)?, at(1)?);
+        let leaves = if dist(from, own) < 30.0 { high } else { tall(s, from) };
+        // (at the back of the stage there is little room over a pipe)
+        let mouth = |q: P2, k: f64| {
+            let h = k * TOP;
+            (h, (headroom(s, up(q, 0.0)) - h).clamp(14.0, 50.0))
+        };
         Some(Flight {
             high,
-            leaves,
+            leaves: mouth(from, leaves),
+            dives: mouth(to, tall(s, to)),
             first: foot(t.who.first())?,
             last: foot(t.who.last())?,
             through: t.who.clone(),
-            from: at(0)?,
-            to: at(1)?,
+            from,
+            to,
         })
     }
 
@@ -76,7 +92,7 @@ impl Flight {
             // out of the top, and down on the first one
             let u = seg(b, LEAVES, 0.0);
             let (x, y) = along(self.from, self.first, dmath::pow(u, 1.5));
-            let h = lerp(self.leaves, MID, soft(seg(u, 0.12, 0.9))) + 50.0 * bump(seg(u, 0.0, 0.5));
+            let h = lerp(self.leaves.0, MID, soft(seg(u, 0.12, 0.9))) + self.leaves.1 * bump(seg(u, 0.0, 0.5));
             return (x, y, h);
         }
         let u = seg(b, 0.0, DIVES);
@@ -88,8 +104,9 @@ impl Flight {
             along(self.last, self.to, (u - z) / (1.0 - z))
         };
         let v = seg(u, z, 1.0);
-        let h = lerp(MID, TOP + 50.0, soft(seg(v, 0.05, 0.75)));
-        (x, y, h - 50.0 * seg(v, 0.8, 1.0) * seg(v, 0.8, 1.0))
+        let (mouth, over) = self.dives;
+        let h = lerp(MID, mouth + over, soft(seg(v, 0.05, 0.75)));
+        (x, y, h - over * seg(v, 0.8, 1.0) * seg(v, 0.8, 1.0))
     }
 
     /// The ghost at beat `b`: a bedsheet with a howling face. All of it follows the way that its head went; it is thin

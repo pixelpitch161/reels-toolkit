@@ -92,10 +92,11 @@ fn out(b: f64) -> f64 {
 /// ghost comes, and shoots up to swallow it.
 fn low(s: &Scene, at: (f64, f64), b: f64) -> f64 {
     let hides = s.nearest((at.0, at.1 - Geo::SQ), 45.0, |_| false).is_some();
+    let tall = pipes::tall(s, at);
     if hides {
-        lerp(0.5, 1.0, spring(seg(b, 0.06, 0.32)))
+        lerp(0.5, tall, spring(seg(b, 0.06, 0.32)))
     } else {
-        1.0
+        tall
     }
 }
 
@@ -165,7 +166,7 @@ fn haunted_pipes(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
     // a hollow plop, and mist out of its top
     if let Some(u) = after(b, 0.46, 0.8) {
-        let top = up(f.to, pipes::HIGH * std::f64::consts::SQRT_2);
+        let top = up(f.to, pipes::tall(s, f.to) * pipes::HIGH * std::f64::consts::SQRT_2);
         cloud(fx, top, 52.0, 5, mix(SLIME, WHITE, 0.6), u, seed + 3);
         fx.ring3(top, 30.0 + 46.0 * eo(u), 12.0 * (1.0 - u), SLIME, 1.0 - u);
     }
@@ -179,7 +180,7 @@ fn the_pipe(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let gone = leaves.unwrap_or(it.goes);
     // (it wobbles as the ghost dives in, ducks while it waits, so that it hides nobody, and comes up again to let it out)
     let ducks = soft(seg(b, 1.0, 1.5)) * (1.0 - spring(seg(b, gone - 0.55, gone)));
-    let k = (1.0 - 0.32 * ducks) * (1.0 - ei(seg(b, it.goes + 0.1, it.goes + 0.6)));
+    let k = low(s, at, b).min(1.0 - 0.32 * ducks) * (1.0 - ei(seg(b, it.goes + 0.1, it.goes + 0.6)));
     let lean = 0.1 * wave(1.6 * (b - 0.45)) * there(b, 0.45, 1.6, 0.05).min(1.0 - seg(b, 0.5, 1.6));
     let swells = leaves.map_or(0.0, |t| 0.08 * hop(b, t - 0.3, t + 0.15));
     let blinks = |t: f64| hop(b, t - 0.09, t + 0.09);
@@ -193,7 +194,7 @@ fn the_pipe(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         open: if b < 0.7 || b >= gone { -1.0 } else { open.max(0.17) },
         at: (looks(next.0 - at.0), looks(at.1 - next.1)),
     };
-    haunted(fx, at, k * (1.0 + swells) * low(s, at, b), lean, peeps);
+    haunted(fx, at, k * (1.0 + swells), lean, peeps);
     if let Some(u) = after(b, it.goes + 0.1, 0.9) {
         fx.dust(at, 80.0, u, u64::from(it.id) + 5);
         fx.chips(up(at, 8.0), None, u * 0.9 * s.beat, 0.6, 5, 240.0, SILVER, it.id.into());

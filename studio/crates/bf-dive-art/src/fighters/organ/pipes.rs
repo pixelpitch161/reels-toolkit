@@ -75,6 +75,13 @@ pub struct Peeps {
 /// How high the haunted pipe is, on its page.
 pub const HIGH: f64 = 142.0;
 
+/// How high the haunted pipe on floor point `at` is at most, against its full height: at the back of the stage it is shorter,
+/// so that one sees the ghost over it before it dives in.
+pub fn tall(s: &Scene, at: P2) -> f64 {
+    let room = headroom(s, up(at, 0.0)) - 64.0;
+    (room / (HIGH * std::f64::consts::SQRT_2)).clamp(0.68, 1.0)
+}
+
 /// The haunted pipe on floor point `at`, `k` of it out of the boards. It leans by `lean`, and `peeps` look out of its mouth.
 pub fn haunted(fx: &mut Fx, at: P2, k: f64, lean: f64, peeps: Peeps) {
     if k <= 0.03 {
