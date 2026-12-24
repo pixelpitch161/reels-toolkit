@@ -1,0 +1,17 @@
+# Haunted pipes: out of the Organ, and with its next turn out of the pipe again; the pipe right before somebody; through two; at
+# the edge; at the back
+* haunted pipes; ORGAN:a>0,2,a>0,3 | TUBA:-; plain 0,2 | 2,2; 1: -1.75..9.25 /0.5
+haunted pipes before somebody; ORGAN:a>2,1 | TUBA:-; plain 0,1 | 2,2; 1: -1.75..3.75 /0.5
+haunted pipes through two; ORGAN:a + HARP | TUBA + OBOE; plain 0,3 0,0 | 2,3 3,3; 1: -1.75..1.75 /0.25
+haunted pipes at the edge; ORGAN:a>2,1 | TUBA; pit 1,1 | 5,1; 1: -1.75..1.75 /0.25
+haunted pipes at the back; ORGAN:a>1,0 | TUBA; plain 0,1 | 3,0; 1: -1.75..1.75 /0.25
+# REST IN PEACE: it falls asleep, somebody plays beside it, it goes; at the back, with somebody behind it
+* rest in peace; ORGAN:2>0,3 | BARI SAX:a>1,1; plain 0,3 | 2,2; 1: -3.75..7.25 /0.5
+rest in peace at the back; ORGAN:2 + HARP:- | BARI SAX:a>2,2 + OBOE:-; plain 0,2 0,5 | 3,1 3,0; 1: -3.75..5.75 /0.5
+# ORGAN DONOR: the chicken squeaks, and the instrument flies home; through somebody in the way; at the back, over the gap
+* organ donor; ORGAN:3>1,2,- | CELLO:a>3,2; plain 0,2 | 3,3; 1: -3.5..8 /0.5
+organ donor through somebody; ORGAN:3,- + HARP:- | BARI SAX:a>4,3,- + OBOE:->3,3,-; plain 1,3 0,5 | 4,2 3,4; 1: 11.5..16 /0.25
+organ donor at the back; ORGAN:3>1,2,- | CELLO:a>4,1; pit 0,1 | 4,0; 1: -3.5..7.5 /0.5
+# TOCCATA: from the wall, one runs into the gap, the other one is too late; from the side, over a gap in the stage
+* toccata; ORGAN:low>1,4,- + HARP:- | TUBA:>0,2 + OBOE:-; plain 1,5 2,5 | 2,2 4,0; 1: -3.5..8.5 /0.5
+toccata from the side; ORGAN:low,- | TUBA:>4,4; pit 0,0 | 5,2; 1: -3.5..12.5 /0.5
