@@ -131,6 +131,7 @@ const GRIN: Face = Face {
 };
 
 impl Face {
+    /// From this face to the face `o`, `u` of the way.
     fn to(&self, o: &Face, u: f64) -> Face {
         Face {
             look: along(self.look, o.look, u),
@@ -262,6 +263,7 @@ struct Plate {
 }
 
 impl Plate {
+    /// From here to where `o` is, `u` of the way.
     fn to(&self, o: &Plate, u: f64) -> Plate {
         Plate {
             at: along(self.at, o.at, u),
@@ -565,6 +567,7 @@ fn hops(fx: &mut Fx, s: &Strike, (from, to): (P, P), (b0, b1): P, n: u32, high: 
 /// How far behind the enemy it stands to clap, balls up the page.
 const BACK: f64 = 2.3;
 
+/// The act of Clap trap.
 fn clap_trap(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
@@ -634,8 +637,8 @@ fn stuck(s: &Strike) -> bool {
 }
 
 /// When it pulls, and when they come off, in beats.
-const TUGS: [P; 3] = [(0.35, 0.6), (0.65, 0.9), (0.95, 1.25)];
-const OFF: f64 = 1.25;
+const TUGS: [P; 3] = [(0.4, 0.65), (0.75, 1.0), (1.1, 1.5)];
+const OFF: f64 = 1.5;
 
 /// How hard it pulls, 0 to 1.
 fn tugs(s: &Strike) -> f64 {
@@ -687,7 +690,7 @@ fn pulls(fx: &mut Fx, s: &Strike, over: P, falls: P, shut: Toy) -> Toy {
         };
     }
     let u = s.on(OFF, OFF + 0.4);
-    let gets_up = eo(s.on(2.15, 2.4));
+    let gets_up = eo(s.on(2.3, 2.5));
     let dazed = pop(u) * (1.0 - gets_up);
     if (0.0..0.35).contains(&s.since(OFF + 0.4)) {
         fx.dust((falls.0, falls.1 + 1.2), 1.0, s.since(OFF + 0.4) / 0.35, s.seed + 60);
@@ -806,7 +809,7 @@ fn pressed(fx: &mut Fx, s: &Strike, ball: usize, glass: Col, c: P) {
 }
 
 /// While the enemy spins as a coin, in beats.
-const SPINS: P = (0.24, 1.55);
+const SPINS: P = (0.24, 1.5);
 
 /// The enemy clapped flat, nearly on its edge to us: `wide` is how much of its face one sees, `r` its radius.
 fn coin(fx: &mut Fx, at: P3, (wide, r): P, glass: Col) {
@@ -982,6 +985,7 @@ struct Tiny {
     hat: f64,
 }
 
+/// It looks at us, its cymbals open.
 const TINY: Tiny = Tiny {
     shut: 0.0,
     lids: 0.0,
@@ -1086,7 +1090,7 @@ fn digging(fx: &mut Fx, at: P3, roll: f64, k: f64, t0: f64) {
 }
 
 /// What was in the enemy's head, in the order it is thrown out: when, and where to, from the ball.
-const THROWN: [(f64, P); 3] = [(0.6, (-2.7, -1.2)), (1.1, (2.7, -0.5)), (1.6, (-2.3, 1.9))];
+const THROWN: [(f64, P); 3] = [(0.5, (-2.7, -1.2)), (1.0, (2.7, -0.5)), (1.5, (-2.3, 1.9))];
 
 /// A light bulb, its glass up, `lit` 0 to 1; `k` big.
 fn bulb(fx: &mut Fx, at: P3, roll: f64, k: f64, lit: f64) {
@@ -1157,6 +1161,7 @@ fn oddment(fx: &mut Fx, n: usize, at: P3, roll: f64, lit: f64, long: f64) {
     }
 }
 
+/// The act of HEAD EMPTY, until the tiny one is at home in the enemy ([`tenant`]).
 fn head_empty(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
@@ -1646,6 +1651,7 @@ fn nothing_in_it(fx: &mut Fx, at: P3, roll: f64, k: f64) {
     fx.tool(t);
 }
 
+/// The act of HAT TRICK.
 fn hat_trick(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
@@ -1823,7 +1829,7 @@ fn hat_trick(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// What stays of HAT TRICK: the rings of three hats, and the middle one has been full of thunder.
+/// What stays of HAT TRICK: the rings of three hats, stamped into the paper.
 fn tricked(fx: &mut Fx, s: &Strike) {
     let Some(b) = s.blows.first() else { return };
     if s.b < BANG {
@@ -2047,6 +2053,7 @@ const BIG: f64 = 2.75;
 const PLATE: (f64, f64, f64) = (2.3, 1.55, 4.1);
 const UNDER: f64 = 1.5;
 
+/// The act of ROUND OF APPLAUSE.
 fn applause(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let c = s.blows.first().map_or(s.spot(), |b| b.at);
