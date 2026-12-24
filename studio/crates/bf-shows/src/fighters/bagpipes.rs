@@ -1348,7 +1348,7 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
         }
     } else if s.b < DROPS {
         Pose {
-            off: (-1.5 * bump(u), -TEE * (1.0 - u) - 3.0 * bump(u)),
+            off: (-1.5 * s.dir() * bump(u), -TEE * (1.0 - u) - 3.0 * bump(u)),
             lift: 5.0 * bump(u),
             roll: 900.0 * u,
             size: 1.0 + 0.15 * bump(u),
@@ -1376,7 +1376,7 @@ fn tees_off(fx: &mut Fx, s: &Strike, shot: &Shot) {
     fx.pose(b.ball, pose);
     if s.b >= 0.0 && s.b < DROPS {
         fx.streaks(
-            up((c.0 - 1.5 * bump(u), c.1 - 3.0 * bump(u)), MID),
+            up((c.0 - 1.5 * s.dir() * bump(u), c.1 - 3.0 * bump(u)), MID),
             if u < 0.5 { -PI / 2.0 } else { PI / 2.0 },
             2.4 * (1.0 - bump(u)),
             0.5,
@@ -2330,7 +2330,7 @@ fn caber(fx: &mut Fx, s: &Strike) {
                 b.ball,
                 Pose {
                     // (up past what the blow took, which stands at his upper right)
-                    off: (-1.4 * bump(flies), -3.3 * bump(flies)),
+                    off: (-1.4 * s.dir() * bump(flies), -3.3 * bump(flies)),
                     lift: 6.0 * bump(flies) + 0.35 * f64::from(s.b < two),
                     roll: 14.0 * looks + 720.0 * flies * f64::from(flies < 1.0) * s.dir(),
                     squash: -0.3 * lands,

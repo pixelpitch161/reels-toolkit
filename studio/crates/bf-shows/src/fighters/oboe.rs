@@ -319,7 +319,7 @@ fn tuning_a(fx: &mut Fx, s: &Strike) {
     let end = ends(s);
     let (there, held) = match end {
         Ends::Tuned => ((c, way), 0.0),
-        Ends::Fondue => (((c.0, c.1 - PERCH), DIPS), -DUNK),
+        Ends::Fondue => (((c.0, c.1 - PERCH), dips(s)), -DUNK),
         Ends::Pancake => ((c, lies(s)), 0.0),
     };
     if s.b < held {
@@ -463,10 +463,10 @@ const PERCH: f64 = 1.5;
 const HAULS: [(f64, f64); 3] = [(1.0, 1.15), (1.5, 1.0), (2.0, 0.85)];
 const BACK: f64 = 2.45;
 
-/// The way the fork points as it dips: down, its handle up to the left (what the blow took stands at the upper right).
-const DIPS: f64 = PI / 2.0 - 0.42;
-/// Which way it is hauled up, for the same reason.
-const UP: P = (-0.8, -0.8);
+/// The way the fork points as it dips: down, its handle up on its player's side (what the blow took stands on the other).
+fn dips(s: &Strike) -> f64 {
+    PI / 2.0 - 0.42 * s.dir()
+}
 
 /// The pot round the ball at `c`, `k` of its size, turned by `roll`: what is behind the ball, or before it (`front`).
 fn pot(fx: &mut Fx, s: &Strike, c: P, roll: f64, k: f64, front: bool) {
@@ -619,6 +619,8 @@ fn coat(fx: &mut Fx, p: P, h: f64, low: f64, top: f64, wide: f64) {
 /// comes too, a pull, another pull; and has the last word.
 fn fondue(fx: &mut Fx, s: &Strike, c: P) {
     let dir = s.dir();
+    // which way it is hauled: up, and away from the number
+    let pull: P = (-0.8 * dir, -0.8);
     let ball = s.blows.first().map(|b| (b.ball, b.glass));
     let empty = ball.and_then(|b| popped_since(s, b.0));
     // the pot slides in under it, and it hops up
@@ -639,19 +641,19 @@ fn fondue(fx: &mut Fx, s: &Strike, c: P) {
         .sum();
     let back = ei(s.on(BACK - 0.12, BACK));
     let high = hauled * (1.0 - back);
-    let there = (c.0 + round.0 + UP.0 * high, c.1 + round.1 + UP.1 * high);
+    let there = (c.0 + round.0 + pull.0 * high, c.1 + round.1 + pull.1 * high);
     let strains = 0.05 * seg(high, 1.4, 2.4) * sin(90.0 * s.t);
     let left = s.since(BACK - 0.12);
     // the fork: with it until then
     if s.b >= -DUNK {
-        let a = DIPS + 0.16 * dir * sin(TAU * stirs);
+        let a = dips(s) + 0.16 * dir * sin(TAU * stirs);
         let at = if s.b < BACK - 0.12 {
             (there.0 + strains, there.1 - PERCH * hop)
         } else {
             // it still has nothing in its prongs, and looks at that
-            let top = (c.0 + UP.0 * hauled, c.1 + UP.1 * hauled);
+            let top = (c.0 + pull.0 * hauled, c.1 + pull.1 * hauled);
             let u = ei(s.on(2.95, 3.45)) * 6.0 + 0.8 * eo(seg(left, 0.0, 0.12));
-            (top.0 + UP.0 * u, top.1 + UP.1 * u)
+            (top.0 + pull.0 * u, top.1 + pull.1 * u)
         };
         Fork {
             k: 1.0,
@@ -725,8 +727,8 @@ fn fondue(fx: &mut Fx, s: &Strike, c: P) {
     };
     let fear = 0.06 * s.on(-1.0, -0.7) * f64::from(s.b < -DUNK) * sin(80.0 * s.t);
     let off_ = (
-        round.0 + strains + fear + UP.0 * high,
-        round.1 + UP.1 * high - PERCH * hop,
+        round.0 + strains + fear + pull.0 * high,
+        round.1 + pull.1 * high - PERCH * hop,
     );
     // it is drawn out as it is hauled, and pressed as it goes in again
     let long = 0.1 * seg(high, 0.4, 2.0) + 0.16 * bump(s.on(BACK - 0.14, BACK)) - 0.24 * fade(s.since(BACK), 0.2);
@@ -905,7 +907,7 @@ fn tosses(fx: &mut Fx, s: &Strike, c: P) {
     if flies > 0.0 && flies < 1.0 {
         for x in [-0.8, 0.8] {
             fx.streaks(
-                up((c.0 + x - 1.7 * bump(flies), c.1 - 0.2 - 2.6 * bump(flies)), MID),
+                up((c.0 + x - 1.7 * dir * bump(flies), c.1 - 0.2 - 2.6 * bump(flies)), MID),
                 if flies < 0.5 { -PI / 2.0 } else { PI / 2.0 },
                 1.8 * (1.0 - bump(flies)),
                 0.4,
@@ -927,7 +929,7 @@ fn tosses(fx: &mut Fx, s: &Strike, c: P) {
         ball,
         Pose {
             off: (
-                -1.7 * bump(flies),
+                -1.7 * dir * bump(flies),
                 sits - 3.1 * bump(flies) - 0.7 * bump(seg(puffs, 0.0, 0.3)),
             ),
             lift: 3.0 * bump(flies) + 0.7 * bump(seg(puffs, 0.0, 0.3)),
