@@ -28,12 +28,16 @@ pub(crate) const KIT: Kit = Kit {
     ],
 };
 
-pub(crate) const MOVES: Option<Moves> = Some(Moves::new([
-    Act::Foe(within_three, brick_by_brick),
-    Act::All(somebody_at_an_end, coming_through),
-    Act::Foe(within_three, blockhead),
-    Act::All(somebody_to_hang_up, click_clack),
-]));
+pub(crate) const MOVES: Option<Moves> = Some(
+    Moves::new([
+        Act::Foe(within_three, brick_by_brick),
+        Act::All(somebody_at_an_end, coming_through),
+        Act::Foe(within_three, blockhead),
+        Act::All(somebody_to_hang_up, click_clack),
+    ])
+    // (the first click comes on beat 2, and it stands still by then)
+    .lead(|slot, _| if matches!(slot, Slot::Low) { 2.0 } else { 0.0 }),
+);
 
 /// What its moves leave on the stage.
 #[derive(Clone, Copy, Debug)]
@@ -71,7 +75,7 @@ impl Lasts for Own {
         }
     }
 
-    /// Somebody plays: that is worth a look, once its move is over ([`Lasts::beat`]).
+    /// Somebody plays: that is worth a look, once its turn is over ([`Lasts::turn_ends`]).
     fn spoils(&self, fight: &mut Fight, it: It, _: usize, _: Slot, _: Aim) -> bool {
         if matches!(self, Own::Beam { .. }) {
             fight.becomes(it, Own::Beam { heard: fight.now.sn });
@@ -79,13 +83,13 @@ impl Lasts for Own {
         false
     }
 
-    fn beat(&self, fight: &mut Fight, it: It, who: usize, beat: u8) {
-        if matches!(*self, Own::Beam { heard } if beat == 4 && who != it.by && heard == fight.now.sn) {
+    fn turn_ends(&self, fight: &mut Fight, it: It, who: usize) {
+        if matches!(*self, Own::Beam { heard } if heard == fight.now.sn && who != it.by) && fight.is_real() {
             fight.later(0.5, |fight| looks_round(fight, it, who));
         }
     }
 
-    /// (In a head no beats go by: there it looks at once.)
+    /// (A head doesn't wait for that: there it looks at once.)
     fn landed(&self, fight: &mut Fight, it: It, blow: &Blow, _: u16) {
         let sn = fight.now.sn;
         if matches!(*self, Own::Beam { heard } if heard != sn && !fight.is_real())
@@ -208,12 +212,14 @@ fn coming_through(fight: &mut Fight, me: usize) {
     fight.comes_to_stay(me, Own::Beam { heard }, Span::Open, say("beam").whom(hit));
     for foe in hit {
         fight.hit(me, foe, 0.8);
-        fight.later(0.25, |fight| {
+    }
+    fight.later(0.25, |fight| {
+        for foe in hit {
             comes_down(fight, me, foe, |fight, v, share| {
                 fight.hit(me, v, share);
             });
-        });
-    }
+        }
+    });
 }
 
 /// It turns round to see who that was, and the ends of its beam hit. Tells how it `turns`: at whom it looks, and then whom it
@@ -226,12 +232,14 @@ fn looks_round(fight: &mut Fight, it: It, at: usize) {
     fight.does(it, say("turns").whom(whom));
     for foe in hit {
         fight.bites(it, foe, 0.5);
-        fight.later(0.25, |fight| {
+    }
+    fight.later(0.25, |fight| {
+        for foe in hit {
             comes_down(fight, it.by, foe, |fight, v, share| {
                 fight.bites(it, v, share);
             });
-        });
-    }
+        }
+    });
 }
 
 // ---- BLOCKHEAD

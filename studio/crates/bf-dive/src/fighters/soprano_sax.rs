@@ -2,6 +2,7 @@
 
 use super::prelude::*;
 use crate::stage::Sq;
+use crate::tape::CARD;
 
 pub(crate) const KIT: Kit = Kit {
     key: "SOPRANO SAX",
@@ -67,6 +68,11 @@ impl Lasts for Own {
         }
     }
 
+    /// (A swelling goes down in its own time, whoever has gone out meanwhile.)
+    fn outlives(&self) -> bool {
+        matches!(self, Own::Swollen { .. })
+    }
+
     fn times(&self, _: &Fight, it: It, who: usize, covered: usize) -> usize {
         match *self {
             Own::Swollen { on, .. } if usize::from(on) == who => covered.min(2),
@@ -102,17 +108,22 @@ impl Lasts for Own {
                     fight.halt(who);
                     fight.send(who, from, Way::slides(0.35));
                 }
+                if !fight.stays_on(it) || !fight.alive(who) {
+                    return;
+                }
                 let (corner, squares) = two_by_two(fight, who, Some(corner));
                 fight.becomes(it, Own::Swollen { on, corner });
                 fight.spread(who, squares);
-                fight.does(it, say("fills").on(who).all(fight.body(who)));
+                in_time(fight, |fight| {
+                    fight.does(it, say("fills").on(who).all(fight.body(who)));
+                });
             }
             Own::Five { mut at } if it.by == who => {
                 at.iter_mut()
                     .filter(|q| usize::from(**q) == from)
                     .for_each(|q| *q = to as u8);
                 fight.becomes(it, Own::Five { at });
-                fight.does(it, say("blown").at(from).at(to));
+                in_time(fight, |fight| fight.does(it, say("blown").at(from).at(to)));
             }
             _ => {}
         }
@@ -140,13 +151,17 @@ impl Lasts for Own {
         if blow.foe != me || !fight.alive(me) || n < 2 || usize::from(took) < each {
             return;
         }
-        let q = fight.at(me);
-        at.iter_mut()
-            .filter(|a| usize::from(**a) == q)
-            .for_each(|a| *a = SWATTED);
+        let on = fight.at(me);
+        let there = (0..FIVE).filter(|&i| at[i] != SWATTED);
+        let Some(i) = best_of(there, |i| -fight.straight(on, at[i].into())) else {
+            return;
+        };
+        let q = usize::from(std::mem::replace(&mut at[i], SWATTED));
         fight.becomes(it, Own::Five { at });
-        scatter(fight, me, &at, fight.at(blow.me));
-        fight.does(it, say("swatted").at(q).n(left(&at) as f64));
+        in_time(fight, |fight| {
+            fight.does(it, say("swatted").at(q).n(left(&at) as f64));
+            scatter(fight, me, &at, fight.at(blow.me));
+        });
     }
 
     fn takes(&self, _: &Fight, it: It, who: usize) -> Takes {
@@ -178,7 +193,9 @@ impl Lasts for Own {
         fight.later(2.5, |fight| scatter(fight, me, &at, fight.at(me)));
         for (i, foe) in stung.into_iter().enumerate() {
             fight.later(3.0 + RATTLE * i as f64, |fight| {
-                fight.bites(it, foe, 0.15);
+                if fight.alive(me) {
+                    fight.bites(it, foe, 0.15);
+                }
             });
         }
     }
@@ -203,6 +220,16 @@ impl Lasts for Own {
             Own::Five { at } => 0.25 * left(at) as f64,
         }
     }
+}
+
+/// Does this before the next turn starts: the last hits of a long move come when that has begun, and what stays on the stage may
+/// be over by then.
+fn in_time(fight: &mut Fight, what: impl FnOnce(&mut Fight)) {
+    let late = fight
+        .tape
+        .as_ref()
+        .map_or(0.0, |t| t.beat() - CARD - fight.now.hit - 1.0);
+    fight.later(-late.max(0.0), what);
 }
 
 fn within_four(fight: &Fight, me: usize) -> Heads {
@@ -326,7 +353,7 @@ fn buzz_off(fight: &mut Fight, me: usize) {
                 closed += 1;
             }
             let mut left = between_them(fight, closed, foes.len());
-            let driven = foes.only(|v| !left.has(fight.at(v)) && !fight.of(v).dug);
+            let driven = foes.only(|v| fight.alive(v) && !left.has(fight.at(v)) && !fight.of(v).dug);
             let mut go: Vec<(usize, At, Way)> = Vec::new();
             for v in driven {
                 // (over gaps, too: nobody stays behind)
@@ -391,15 +418,38 @@ fn beside_enemies(fight: &Fight, me: usize, n: usize) -> Vec<(At, usize)> {
 /// The hornets of `me` get to their squares: it is on all of these, and its own one, which is aimed at, is the one nearest to
 /// `near`, and of two as near the one nearer to the crowd, who see it best.
 fn scatter(fight: &mut Fight, me: usize, at: &[u8; FIVE], near: At) {
-    let squares: Squares = at.iter().filter(|&&q| q != SWATTED).map(|&q| q.into()).collect();
-    let nearest = best_of(squares, |q| 0.001 * q as f64 - fight.straight(near, q));
-    let Some(first) = nearest.filter(|_| fight.alive(me)) else {
+    if !fight.alive(me) {
+        return;
+    }
+    let all = at.iter().filter(|&&q| q != SWATTED).map(|&q| usize::from(q));
+    // (one can hover over a hole that has come since, but nobody gets at it there)
+    let squares: Squares = all.filter(|&q| !fight.shut(q)).collect();
+    let Some(first) = best_of(squares, |q| 0.001 * q as f64 - fight.straight(near, q)) else {
+        fight.spread(me, squares);
         return;
     };
-    if first != fight.at(me) {
-        fight.send(me, first, Way::AT_ONCE);
-    }
-    fight.spread(me, squares);
+    fight.later(fight.still_moves(me), |fight| {
+        let old = fight.at(me);
+        if !fight.of(me).also.has(first) {
+            fight.send(me, first, Way::AT_ONCE);
+        } else if first != old {
+            // (it is there already: only another one of them counts as the first, and nobody has moved)
+            let x = fight.of_mut(me);
+            x.at = first as u8;
+            x.also.remove(first);
+            x.also.add(old);
+            fight.note(|f| What::Move {
+                who: me,
+                to: f.sq(first),
+                how: How::Own,
+                way: Some(Way::AT_ONCE),
+            });
+        }
+        // (something may lie in wait where it gets to)
+        if fight.alive(me) {
+            fight.spread(me, squares);
+        }
+    });
 }
 
 /// Tells where it `bursts`, on which squares its hornets are then, and whom each stings; from the big beat on they are `five`.
@@ -415,6 +465,9 @@ fn take_five(fight: &mut Fight, me: usize) {
         *slot = place.0 as u8;
     }
     fight.later(-0.25, |fight| scatter(fight, me, &at, from));
+    if !fight.alive(me) {
+        return;
+    }
     let five = say("five").all(to.iter().map(|t| t.0));
     fight.comes_to_stay(me, Own::Five { at }, Span::Rounds(2), five);
     for (i, (_, foe)) in to.into_iter().enumerate() {
