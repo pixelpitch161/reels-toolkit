@@ -765,7 +765,7 @@ fn guard_dog(fx: &mut Fx, s: &Strike) {
         lerp(peeps, taut, lunge(-2.75))
     } else if s.b < GIVES {
         let back = lerp(peeps, taut, 0.6);
-        lerp(back, taut, lunge(-1.5).max(0.0) / 1.0)
+        lerp(back, taut, lunge(-1.5).max(0.0))
             + 0.1 * sin(s.t * 60.0) * s.on(-0.95, -0.7)
             + 0.4 * (taut - back) * s.on(-0.95, -0.75)
     } else if s.age <= 0.0 {
@@ -1601,10 +1601,7 @@ fn cable_snap(fx: &mut Fx, s: &Strike) {
     let above = s.blows.iter().find(|b| b.above && flies_off(b));
     if there {
         let peeps = eo(s.on(TIPS - 0.15, TIPS + 0.1)) * (1.0 - s.on(3.88, 4.05));
-        let mut g = Front {
-            foot: f.foot,
-            ..Front::of(s)
-        };
+        let mut g = Front::of(s);
         g.foot += 1.2 * (1.0 - peeps);
         let h = if flat {
             LOW
