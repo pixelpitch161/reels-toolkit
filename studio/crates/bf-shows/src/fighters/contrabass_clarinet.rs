@@ -505,6 +505,8 @@ impl Voyage {
 }
 
 fn tug_life(fx: &mut Fx, s: &Strike) {
+    // (nothing leaves the ball on its mat: it is on its way itself)
+    fx.no_launch();
     let Some(v) = Voyage::of(s) else { return };
     let (d, c) = (v.d, v.c);
     let struck = s.blows.first().filter(|b| !(b.popped && b.landed()));
@@ -1168,11 +1170,15 @@ fn ding(fx: &mut Fx, at: P, age: f64, k: f64) {
 
 /// The beats of the hot potato: tug, enemy, tug; and on the one it is the enemy's again.
 const BUMPS: [f64; 3] = [-2.5, -1.5, -0.5];
+/// How big the buoy and the mine are, so that one sees on a phone what they play with.
+const BIG: f64 = 1.32;
 /// How high the sea throws it, balls; and when the hat lands on its head, beats after the one.
 const GEYSER: f64 = 6.4;
 const HAT: f64 = 2.5;
 
 fn oh_buoy(fx: &mut Fx, s: &Strike) {
+    // (nothing leaves the ball on its mat: it is on its way itself)
+    fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let d = s.dir();
     let struck = s.blows.iter().find(|b| b.kind == HitKind::Own);
@@ -1200,7 +1206,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
     // ---- the buoy comes in on the rope, over the tug, and plop
     let gate = (s.me.0 - 3.4 * d, s.me.1 - 0.4);
     let far = away(s, tug.cleat());
-    let landing = (s.me.0 + (NOSE.0 + 1.35) * d, s.me.1 + 0.55);
+    let landing = (s.me.0 + (NOSE.0 + 0.1 + 1.25 * BIG) * d, s.me.1 + 0.3);
     let slides = eo(s.on(-4.3, -3.2));
     let hops = s.on(-3.1, -2.66);
     let hangs_ = 0.2 * sin(7.0 * s.t) * (1.0 - hops);
@@ -1209,17 +1215,17 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
         let p = along(along_rope, landing, eio(hops));
         let at = (p.0, p.1 - 1.2 * (1.0 - hops) - 3.4 * bump(hops));
         let tilt = hangs_ - d * 0.7 * bump(hops) + 0.25 * ring(s.since(-2.66), 3.0, 0.5);
-        buoy(fx, up(at, MID + 1.0 + 1.6 * bump(hops)), tilt, 0.95);
-        let bell = polar((at.0, at.1 - 2.0), 0.0, 2.0 * tilt);
+        buoy(fx, up(at, MID + 1.0 + 1.6 * bump(hops)), tilt, 0.96 * BIG);
+        let bell = polar((at.0, at.1 - 2.0 * BIG), 0.0, 2.0 * tilt);
         for b in [-3.5, -3.0] {
-            ding(fx, bell, s.since(b), 1.1);
+            ding(fx, bell, s.since(b), 1.1 * BIG);
         }
         fx.splash(up(landing, MID), None, s.since(-2.66), 0.4, 6, 4.0, SEA, s.seed);
     }
 
     // ---- and it is a mine: there, back, there
     let rim = |k: f64| off(c, angle(s.me, c), -k, 0.0);
-    let theirs = rim(2.0);
+    let theirs = rim(1.0 + 1.05 * BIG);
     let ours = (landing.0 - 0.1 * d, landing.1);
     let legs = [
         (BUMPS[0], BUMPS[1], ours, theirs),
@@ -1250,7 +1256,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
             fx,
             up((at.0 + shake, at.1 - lob), MID + 0.6 + 0.8 * lob),
             d * turns,
-            1.0,
+            BIG,
             pop(seg(born, 0.0, 0.14)),
             if s.age >= 0.0 { 4 } else { lit },
             lit >= 3 && sin(60.0 * s.t) > 0.0 || s.age >= 0.0,
@@ -1262,7 +1268,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
                 let p = (ours.0 + side * 3.0 * eo(u), ours.1 - 1.6 * bump(u) + 2.4 * u * u);
                 let mut t = Tool::new(Place::facing(up(p, MID + 0.8), side * 7.0 * u));
                 let half: Vec<P> = (0..=8)
-                    .map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 8.0, 0.95))
+                    .map(|i| polar((0.0, 0.0), PI + PI * f64::from(i) / 8.0, 0.95 * BIG))
                     .collect();
                 t.slab(&half, PAINT);
                 t.shrink(1.0 - ei(u));
@@ -1290,7 +1296,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
             up((landing.0 + 1.6 * d * u, landing.1 - 14.0 * eo(u)), HIGH - 1.0),
             d * 11.0 * u,
         ));
-        hat_in(&mut t, 1.0 + 0.3 * u);
+        hat_in(&mut t, BIG * (1.0 + 0.2 * u));
         fx.tool(t);
     }
 
@@ -1370,7 +1376,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
             up((base.0, base.1 - y), if s.b < HAT { HIGH } else { MID + 0.8 }),
             sways + d * 6.0 * (1.0 - falls) + 0.12 * ring(s.since(HAT), 4.0, 0.5),
         ));
-        hat_in(&mut t, 0.98);
+        hat_in(&mut t, 1.14);
         t.shrink(1.0 - goes);
         fx.tool(t);
         if s.b >= HAT && rest {
@@ -1391,7 +1397,7 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
             );
             t.shrink(1.0 - goes);
             fx.tool(t);
-            let bell = polar(on, sways - PI / 2.0, 2.75);
+            let bell = polar(on, sways - PI / 2.0, 3.1);
             for b in [HAT, 3.0, 3.5] {
                 ding(fx, bell, s.since(b), 1.25);
                 fx.shock(on, 2.7, seg(s.since(b), 0.0, 0.5), SEA);
@@ -1767,6 +1773,8 @@ const DROPPED: f64 = 3.08;
 const PEEP: f64 = 3.6;
 
 fn ship_ahoy(fx: &mut Fx, s: &Strike) {
+    // (nothing leaves the ball on its mat: it is on its way itself)
+    fx.no_launch();
     let Some(first) = s.shots.first() else { return };
     let d = s.dir();
     let c = s.blows.first().map_or(first.at(1.0).0, |b| b.at);
@@ -2324,6 +2332,8 @@ impl Course {
 }
 
 fn bigger_boat(fx: &mut Fx, s: &Strike) {
+    // (nothing leaves the ball on its mat: it is on its way itself)
+    fx.no_launch();
     let d = s.dir();
     let course = Course::of(s);
     let foot = course.foot(s.b);

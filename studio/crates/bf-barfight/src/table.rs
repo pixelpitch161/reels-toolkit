@@ -879,7 +879,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SHIP AHOY: a kraken slams it left, slams it right, and drops it in a fright
+            // SHIP AHOY: a kraken slams it left, right and left, and drops it in a fright
             Special {
                 level: Level::Lv3,
                 name: "SHIP AHOY",

@@ -48,7 +48,7 @@ family,fighter,special,name,form,what_it_does,beats,how
 "Woodwinds","Bass Clarinet","LV3","MULTIPHONICS","2 SHOTS","two notes at once: the shot and a ghost twin","0:0.9 2:0.9",""
 "Woodwinds","Bass Clarinet","LOW","LIGHTS OUT","TRICK","the page goes dark and a homing blow lands","0:1.6",""
 "Woodwinds","Contrabass Clarinet","LV2","OH BUOY","BIG RING","a jolly buoy that is a sea mine is bumped to and fro, and goes off on the fourth touch: a ring of water","0:1.7",""
-"Woodwinds","Contrabass Clarinet","LV3","SHIP AHOY","3 SHOTS","a kraken slams it left, slams it right, and drops it in a fright","0:0.7 2:0.7 4:0.7",""
+"Woodwinds","Contrabass Clarinet","LV3","SHIP AHOY","3 SHOTS","a kraken slams it left, right and left, and drops it in a fright","0:0.7 2:0.7 4:0.7",""
 "Woodwinds","Contrabass Clarinet","LOW","BIGGER BOAT","WAVE","the bow of an ocean liner comes down the page and shoves every enemy before it","0:1","from the top"
 "Woodwinds","Oboe","LV2","DOUBLE REED","2 SHOTS","two blades scissor in from both sides","0:0.9 2:0.9",""
 "Woodwinds","Oboe","LV3","ENDLESS NOTE","BEAM","the A held a whole bar: a thin beam that follows its ball","0:0.33 2:0.33 4:0.33 6:0.33",""
