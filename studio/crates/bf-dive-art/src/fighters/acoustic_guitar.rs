@@ -885,13 +885,13 @@ impl Fret {
 /// in what light.
 fn strings(fx: &mut Fx, s: &Scene, b: f64, each: impl Fn(usize) -> (f64, f64, f64)) {
     const POINTS: usize = 11;
-    let (wide, deep) = (s.geo.side(), s.geo.depth());
+    let (wide, deep) = (s.geo.x1() - s.geo.x0, s.geo.depth());
     for i in 0..6 {
         let (there, swings, light) = each(i);
         if there <= 0.02 {
             continue;
         }
-        let x = wide * (i as f64 + 0.5) / 6.0;
+        let x = s.geo.x0 + wide * (i as f64 + 0.5) / 6.0;
         let col = if i < 3 {
             [226.0, 180.0, 116.0]
         } else {
@@ -1125,7 +1125,7 @@ fn lies_there(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if buzz > 0.05 {
         // a string that is not pressed right rattles
         for i in 0..6_u32 {
-            let x = s.geo.side() * (f64::from(i) + 0.5) / 6.0;
+            let x = lerp(s.geo.x0, s.geo.x1(), (f64::from(i) + 0.5) / 6.0);
             if x > row.x.0 && x < row.x.1 && dice(seed, 60 + u64::from(i)) < 0.75 {
                 let (p, q) = ((x - 26.0, row.y + 58.0, 18.0), (x + 26.0, row.y + 70.0, 14.0));
                 let flick = (b * 12.0).floor() as u64 + u64::from(i) * 7;
@@ -1142,7 +1142,7 @@ fn lies_there(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             let Some(u) = after(gone, 0.08 * f64::from(i), 1.5) else {
                 continue;
             };
-            let x = s.geo.side() * (f64::from(i % 6) + 0.5) / 6.0;
+            let x = lerp(s.geo.x0, s.geo.x1(), (f64::from(i % 6) + 0.5) / 6.0);
             let y = lerp(0.2, 0.9, d(0)) * s.geo.depth();
             let at = (x + 18.0 * wave(0.6 * u + d(1)), y, 20.0 + 130.0 * eo(u));
             let k = seg(u, 0.0, 0.15) * (1.0 - ei(seg(u, 0.6, 1.0)));

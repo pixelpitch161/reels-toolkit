@@ -10,6 +10,7 @@ somebody is slow; ACOUSTIC:2>1,3,>0,0 + HARP:>0,0 | FLUTE:- + TUBA:-,-; plain 0,
 * press f; ACOUSTIC:3>1,1,- | TUBA:-; plain 0,1 | 3,3; 1: -3.25..7.75 /0.5
 press f on two; ACOUSTIC:3,- + HARP:- | TUBA:- + FLUTE:>2,4; plain 1,5 5,5 | 1,3 4,3; 1: -0.5..5 /0.5
 press f at the back; ACOUSTIC:3>1,2,- | TUBA:-; pit 0,3 | 1,0; 1: -1.25..1.5 /0.25
+a narrow neck; ACOUSTIC:3>1,5,- | TUBA:-; alley 1,6 | 0,2; 1: -1.5..7 /0.75
 # LOST PICK: into a ball, and a whole sofa comes out
 * lost pick; ACOUSTIC:low>1,3 + HARP | TUBA:- + FLUTE:>1,1; plain 0,4 5,5 | 3,3 4,2; 1: -3..5 /0.5
 lost pick close; ACOUSTIC:low | TUBA:-; plain 1,2 | 2,2; 1: -2.75..3 /0.25
