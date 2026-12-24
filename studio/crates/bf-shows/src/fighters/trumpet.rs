@@ -2,10 +2,12 @@
 //! honours its enemy; every honour flattens it, and the enemy keeps them all to the end of the match ([`honours`]): the
 //! grander it looks, the nearer it is to its end. The herald bows before it has looked whether it hit.
 //!
-//! - Ordinary, Red carpet (straight, plain hit, on the one and on 1.5): the carpet is a roll as heavy as a steamroller; it
-//!   is kicked off, unrolls over the page and right over the enemy. Then the rug is pulled from under it, and a glove
-//!   pins a medal on what is left. What happens on the carpet changes: the enemy is rolled up in it and beaten like a
-//!   dusty rug, or the roll is a hand towel and the enemy runs on it like on a log.
+//! - Ordinary, Red carpet (straight, plain hit, on the one and on 1.5), each time another honour, by count: (1) the
+//!   carpet is a roll as heavy as a steamroller; it is kicked off, unrolls over the page and right over the enemy, and the
+//!   rug is pulled from under it. (2) The enemy is christened like a ship: a champagne bottle, well shaken, bursts on it;
+//!   the cork goes up to our noses and on 1.5 comes down on its head, and then it has the hiccups. (3) A medal whirled like
+//!   a hammer: GONG; it hangs round the enemy's neck and is far too heavy: down it goes, and nearly gets up. Every time a
+//!   glove pins a small medal on what is left, and that stays.
 //! - LV2, KNIGHTY KNIGHT (freeze): on a tasselled cushion it is knighted with a sword as long as the lane: ting, one
 //!   shoulder, ting, the other, and for the third the sword is too heavy: BONK. It sleeps in its new helmet until it has
 //!   missed its turn, snoring a feather up and down.
@@ -18,10 +20,11 @@
 use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    turn,
 };
 use bf_picture::page::strike::{
     Act, Col, Fx, HIGH, Hit, HitKind, INK, Kept, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn,
-    colour, hex, mix, up,
+    blob, colour, hex, mix, up,
 };
 
 /// The show.
@@ -81,8 +84,6 @@ const SHEEN: Col = hex(0x70669c);
 const COAT: Col = hex(0xe02238);
 const SAPPHIRE: Col = hex(0x2868f0);
 const DUSTY: Col = hex(0xe2d6ce);
-const CANE: Col = hex(0xd99a4a);
-const CANE_LO: Col = hex(0x7c4a1c);
 
 /// Nothing stays on the page: what stays, stays on the enemy.
 fn nothing(_: &mut Fx, _: &Strike) {}
@@ -127,6 +128,13 @@ impl Lane {
 /// Whether the ball it honours pops of it: the first one struck, and nobody whom a splash hits.
 fn bursts(s: &Strike) -> bool {
     (s.blows.first()).is_some_and(|first| s.blows.iter().any(|b| b.ball == first.ball && b.popped))
+}
+
+/// The beat on which the ball it honours goes, if this turn takes it.
+fn goes(s: &Strike) -> Option<f64> {
+    let first = s.blows.first()?;
+    let b = s.blows.iter().find(|b| b.ball == first.ball && b.popped)?;
+    Some(b.slot as f64 / 2.0)
 }
 
 // ---- the herald
@@ -396,36 +404,26 @@ const YANK: f64 = 1.0;
 const LANDS: f64 = 1.5;
 const PINS: f64 = 2.5;
 
-/// What happens on the carpet: another thing from turn to turn.
-#[derive(Clone, Copy, PartialEq)]
-enum Rug {
-    /// The enemy lies on it flat as a pancake, and it is pulled away.
-    Pulled,
-    /// It rolls itself up again with the enemy in it, and is beaten.
-    Beaten,
-    /// It is a hand towel, and the enemy runs on its little roll like on a log.
-    Towel,
-}
-
-fn rug(s: &Strike) -> Rug {
-    match s.seed % 3 {
-        0 => Rug::Pulled,
-        1 => Rug::Beaten,
-        _ => Rug::Towel,
-    }
-}
-
+/// Each time another honour, by count: the carpet, a bottle to christen the enemy with, a medal far too heavy for it.
 fn red_carpet(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let l = Lane::of(s);
-    let kind = rug(s);
+    match s.nth % 3 {
+        0 => rolled_out(fx, s, &l),
+        1 => christened(fx, s, &l),
+        _ => weighed_down(fx, s, &l),
+    }
+    pins(fx, s, &l);
+}
+
+/// It bows to the roll, and kicks it.
+fn rolled_out(fx: &mut Fx, s: &Strike, l: &Lane) {
     let kicks = fade(s.since(-2.0), 0.3);
-    // it bows to the roll, and kicks it
     let bow = eio(s.on(-3.3, -2.95)) * (1.0 - eio(s.on(-2.5, -2.15)));
     herald(
         fx,
         s,
-        &l,
+        l,
         &Herald {
             bow,
             push: 0.35 * kicks,
@@ -438,12 +436,7 @@ fn red_carpet(fx: &mut Fx, s: &Strike) {
         glove(fx, up(l.at(x, -0.1), MID + 0.4), l.way, 0.72 * out.min(1.0), x);
         fx.star(up(l.at(DROPS - 1.2, 0.0), MID + 0.5), 0.9, GOLD, s.since(-2.0), s.seed);
     }
-    match kind {
-        Rug::Pulled => pulled(fx, s, &l),
-        Rug::Beaten => beaten(fx, s, &l),
-        Rug::Towel => towel(fx, s, &l),
-    }
-    pins(fx, s, &l);
+    pulled(fx, s, l);
 }
 
 /// How the roll comes: where it is (balls from the herald), how thick, how far it has rolled; before the kick it drops and
@@ -543,171 +536,480 @@ fn pulled(fx: &mut Fx, s: &Strike, l: &Lane) {
     fx.pose(b.ball, pose);
 }
 
-/// The carpet rolls itself up again with the enemy in it, and gets the carpet beater.
-fn beaten(fx: &mut Fx, s: &Strike, l: &Lane) {
-    if s.age <= 0.0 {
-        comes(fx, s, l, THICK, HALF);
-        return;
-    }
-    // it wraps itself round the enemy, and at the end it runs off home without it
-    let wrap = eo(s.on(0.0, 0.4));
-    let off_ = ei(s.on(2.0, 2.75));
-    let x = lerp(l.long - 1.0 - THICK.1, l.long, wrap) - (l.long + 4.0) * off_;
-    let whack = fade(s.since(YANK), 0.22).max(fade(s.since(LANDS), 0.22));
-    let r = lerp(THICK.1, 1.42, wrap) * (1.0 - 0.18 * whack);
-    if x > 1.9 {
-        strip(fx, l, (1.5, x), HALF, 0.0, 0.0, 0.0);
-    }
-    let c = l.at(x, 0.0);
-    if let Some(b) = s.blows.first().filter(|b| !b.popped) {
-        // its head looks out of the upper end; and it comes out as giddy as a top
-        let inside = wrap * (1.0 - s.on(2.0, 2.15));
-        let out = s.since(2.0);
-        fx.pose(
-            b.ball,
-            Pose {
-                off: (0.03 * inside * sin(50.0 * s.t), -1.1 * inside),
-                roll: 1080.0 * s.dir() * eo(s.on(2.0, 3.0)),
-                squash: 0.2 * ring(out, 3.0, 0.6) - 0.15 * whack,
-                way: PI / 2.0,
-                ..Pose::REST
-            },
-        );
-    }
-    if off_ < 1.0 {
-        roll(
-            fx,
-            up((c.0, c.1 + 0.75 * wrap), MID + 0.2),
-            l.way,
-            r,
-            0.95 * HALF * (1.0 + 0.1 * whack),
-            x / r,
-        );
-    }
-    // whack, whack, and what comes out of it
-    beater(fx, s, l);
-    for (i, b) in [YANK, LANDS].into_iter().enumerate() {
-        let at = (l.c.0, l.c.1 + 0.4);
-        for j in 0..7u64 {
-            let u = seg(s.since(b), 0.0, 0.9);
-            let a = TAU * (j as f64 + rnd(s.seed, j + 7 * i as u64)) / 7.0;
-            fx.puff(
-                up(polar(at, a, 1.2 + 1.8 * eo(u)), MID + 0.6),
-                0.95,
-                DUSTY,
-                if s.since(b) < 0.0 { 1.0 } else { u },
-                s.seed + j,
-            );
-        }
-    }
+// ---- the bottle
+
+const GLASS: Col = hex(0x37a851);
+const GLASS_HI: Col = hex(0xb4f5a8);
+const GLASS_LO: Col = hex(0x166b35);
+const FIZZ: Col = hex(0xffeca4);
+const CORK: Col = hex(0xe0ac6a);
+
+/// A star of five points round `c`, one of them up.
+fn five(c: P, r: f64) -> Vec<P> {
+    (0..10)
+        .map(|i| {
+            let r = if i % 2 == 0 { r } else { 0.42 * r };
+            polar(c, PI / 2.0 + TAU * f64::from(i) / 10.0, r)
+        })
+        .collect()
 }
 
-/// The carpet beater in its glove: a paddle of woven cane, that comes down on the beats [`YANK`] and [`LANDS`].
-fn beater(fx: &mut Fx, s: &Strike, l: &Lane) {
-    let k = pop(s.on(0.45, 0.75)) * (1.0 - ei(s.on(2.0, 2.4)));
+/// A champagne bottle nearly four balls long, its middle at `place`, its neck ahead; without its bottom half if it is
+/// `broken`, and without its cork unless it is `corked`.
+fn bottle(fx: &mut Fx, place: Place, k: f64, corked: bool, broken: bool) {
     if k < 0.05 {
         return;
     }
-    let swing = |b: f64| ei(s.on(b - 0.22, b)) * (1.0 - eio(s.on(b + 0.08, b + 0.3)));
-    let down = swing(YANK).max(swing(LANDS));
-    let hand = l.by(-3.9, 1.7);
-    // from over its shoulder down onto the roll
-    let to = angle(hand, (l.c.0 - 0.7 * cos(l.way), l.c.1 + 0.2));
-    let a = to - s.dir() * 1.15 * (1.0 - down);
-    let mut t = Tool::new(Place::along(up(hand, MID + 1.0 + 1.4 * (1.0 - down)), a).scaled(k, k));
-    t.taper(&[(-0.4, 0.0), (2.2, 0.0)], 0.15, 0.13, CANE);
-    let leaf = |a: f64, r: f64| (3.2 + r * 1.25 * cos(a), r * (0.98 + 0.1 * cos(3.0 * a)) * sin(a));
-    let ring = |r: f64| -> Vec<P> { (0..28).map(|i| leaf(TAU * f64::from(i) / 28.0, r)).collect() };
-    t.slab(&ring(1.0), CANE);
-    t.slab(&ring(0.78), CANE_LO).flat();
-    for i in 0..3 {
-        let y = 0.42 * (f64::from(i) - 1.0);
-        t.rod((2.3, y), (4.1, y), 0.1, CANE).flat();
-        t.rod((3.2 + 1.3 * y, -0.75), (3.2 + 1.3 * y, 0.75), 0.1, CANE).flat();
+    let mut t = Tool::new(place.scaled(k, k));
+    let neck = [(0.34, 0.66), (0.72, 0.52), (1.02, 0.28), (1.75, 0.25)];
+    let mut body: Vec<P> = neck.to_vec();
+    body.extend(neck.iter().rev().map(|&(x, y)| (x, -y)));
+    if broken {
+        body.extend([(-0.1, -0.3), (0.3, -0.12), (-0.16, 0.16), (0.24, 0.36)]);
+    } else {
+        body.extend([(-1.66, -0.66), (-1.8, -0.5), (-1.8, 0.5), (-1.66, 0.66)]);
     }
-    fx.tool(t);
-    glove(fx, up(hand, MID + 1.1), l.way, 0.62 * k, l.long - 5.0);
-}
-
-/// The little roll seen from its end, a log to run on: `r` thick, its layers winding inward, turned by `turn`.
-fn log(fx: &mut Fx, at: P3, r: f64, turn: f64) {
-    let mut t = Tool::new(Place::facing(at, turn));
-    t.dot((0.0, 0.0), r, RED);
-    let layers: Vec<P> = (0..=36)
-        .map(|i| {
-            let u = f64::from(i) / 36.0;
-            polar((0.0, 0.0), TAU * 2.0 * u, r * (0.84 - 0.78 * u))
-        })
-        .collect();
-    t.taper(&layers, 0.13 * r, 0.1 * r, LINEN).flat();
-    // (its loose end)
+    if corked {
+        t.bar(1.6, -0.21, 2.02, 0.21, CORK);
+        t.oval((2.08, 0.0), 0.2, 0.36, CORK);
+    }
+    t.slab(&body, GLASS);
     t.slab(
         &[
-            (-0.1 * r, -r),
-            (0.75 * r, -1.02 * r),
-            (0.8 * r, -0.86 * r),
-            (0.1 * r, -0.84 * r),
+            (0.8, -0.44),
+            (1.78, -0.29),
+            (1.78, 0.29),
+            (0.8, 0.44),
+            (1.0, 0.14),
+            (0.86, 0.0),
+            (1.0, -0.14),
         ],
         GOLD,
     );
+    t.slab(&[(1.0, 0.12), (1.74, 0.1), (1.74, 0.22), (0.92, 0.3)], GOLD_HI)
+        .flat();
+    if !broken {
+        t.slab(
+            &[(-1.62, -0.6), (0.3, -0.6), (0.62, -0.46), (0.3, -0.42), (-1.62, -0.42)],
+            GLASS_LO,
+        )
+        .flat();
+        t.slab(
+            &[(-1.62, 0.28), (0.36, 0.28), (0.66, 0.24), (0.36, 0.5), (-1.62, 0.5)],
+            GLASS_HI,
+        )
+        .flat();
+        t.bar(-1.4, -0.66, -0.12, 0.66, LINEN);
+        t.slab(&five((-0.76, 0.0), 0.5), RED).flat();
+    }
     fx.tool(t);
 }
 
-/// The roll is far too small. It looks at it, and kicks it all the same; and then the enemy runs on it.
-fn towel(fx: &mut Fx, s: &Strike, l: &Lane) {
-    const SMALL: (f64, f64) = (0.62, 0.55);
-    let half = 0.62;
-    if s.age <= 0.0 {
-        comes(fx, s, l, SMALL, half);
+/// Its cork, turned by `turn`.
+fn cork(fx: &mut Fx, at: P3, turn: f64, k: f64) {
+    if k < 0.05 {
         return;
     }
-    let runs = s.on(0.0, YANK + 0.1);
-    let slips = s.on(YANK + 0.1, LANDS);
-    // the little roll goes under the enemy and turns on the spot, faster and faster; then it shoots off behind
-    let under = eo(s.on(0.0, 0.15));
-    let shoots = ei(s.on(YANK + 0.1, 2.1));
-    let spin = s.dir() * (7.0 * runs + 26.0 * runs * runs + 20.0 * shoots);
-    strip(
+    let mut t = Tool::new(Place::facing(at, turn).scaled(k, k));
+    t.slab(&[(-0.3, -0.62), (0.3, -0.62), (0.24, 0.05), (-0.24, 0.05)], CORK);
+    t.oval((0.0, 0.16), 0.46, 0.3, CORK);
+    t.bar(-0.26, -0.12, 0.26, 0.02, GOLD).flat();
+    fx.tool(t);
+}
+
+/// Froth on a head as big as `r`: a beard under it and a tuft on top, `k` of it still there.
+fn beard(fx: &mut Fx, c: P, r: f64, roll: f64, k: f64, seed: u64) {
+    if k < 0.06 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(c, MID + 0.4), roll).scaled(r, r));
+    const TUFTS: [(f64, f64, f64); 11] = [
+        (-2.95, 1.0, 0.26),
+        (-2.6, 1.05, 0.36),
+        (-2.2, 1.08, 0.44),
+        (-1.8, 1.12, 0.5),
+        (-1.4, 1.12, 0.5),
+        (-0.98, 1.08, 0.44),
+        (-0.56, 1.05, 0.36),
+        (-0.2, 1.0, 0.26),
+        (1.2, 1.08, 0.34),
+        (1.62, 1.16, 0.44),
+        (2.02, 1.06, 0.32),
+    ];
+    for (i, &(a, d, r)) in TUFTS.iter().enumerate() {
+        let r = r * k * (0.92 + 0.16 * rnd(seed, i as u64));
+        t.dot(polar((0.0, 0.0), a, d), r, WHITE);
+    }
+    for &(a, d, r) in &TUFTS[2..6] {
+        t.dot(polar((0.05, -0.05), a, d + 0.12), 0.45 * r * k, FIZZ).flat();
+    }
+    fx.tool(t);
+}
+
+/// It shakes the bottle, on every half beat harder, and christens the enemy with it as one does a ship. The cork has gone
+/// up to our noses, and on 1.5 it comes down on its head. After that much of it the enemy has the hiccups.
+fn christened(fx: &mut Fx, s: &Strike, l: &Lane) {
+    let d = s.dir();
+    // up and down with it in the glove; a harder one each time
+    let shakes = s.on(-4.0, -3.7) * (1.0 - s.on(-2.25, -2.0));
+    let hard = lerp(0.35, 0.95, s.on(-4.0, -2.2));
+    let shake = hard * shakes * sin(TAU * (s.b + 4.0) * 2.0);
+    herald(
         fx,
+        s,
         l,
-        (1.5, lerp(l.long - 0.5, 1.5, ei(s.on(2.9, 3.7)))),
-        half,
-        0.0,
-        0.0,
-        0.0,
+        &Herald {
+            bow: 0.0,
+            push: 0.45 * fade(s.since(-2.0), 0.3) - 0.5 * eio(s.on(-2.4, -2.05)) * (1.0 - s.on(-2.0, -1.9)),
+            press: 0.6 * shake.max(0.0),
+        },
     );
-    let wobble = runs * (1.0 - slips);
-    let sways = 0.42 * wobble * sin(TAU * 2.1 * runs);
-    let at = l.by(9.0 * shoots, 0.0);
-    log(fx, up((at.0 + 0.6 * sways, at.1 + 0.95 * under), LOW + 0.4), 0.74, spin);
-    let Some(b) = s.blows.first().filter(|b| !b.popped) else {
+    let c = l.c;
+    let domed = s.blows.first().is_some_and(|b| b.shielded);
+    let gap = if domed { 2.0 } else { 1.0 };
+    let crash = l.by(-gap - 0.55, 0.0);
+    let back = eio(s.on(-2.45, -2.1)) * (1.0 - s.on(-2.05, -1.95));
+    let hand = l.at(2.7 - 1.5 * back, -0.9 + shake + 0.6 * back);
+    if s.b < -2.0 {
+        // (it has it by its foot, clear of its own ball)
+        let k = pop(s.on(-4.0, -3.72));
+        let tilt = PI / 2.0 + d * (0.14 * shake - 0.12 + 0.75 * back);
+        let place = Place::along(up(off(hand, -tilt, 1.7, 0.0), MID + 1.4), -tilt);
+        bottle(fx, place, k, true, false);
+        // it will not stay in there much longer
+        if hard > 0.5 {
+            fx.splash(
+                up(place.point((2.1, 0.0)), MID + 2.0),
+                Some(-tilt),
+                s.since((2.0 * s.b).floor() / 2.0),
+                0.4,
+                5,
+                5.0 * hard,
+                WHITE,
+                s.seed,
+            );
+        }
+        glove(
+            fx,
+            up(hand, MID + 1.6),
+            l.way,
+            0.62 * k.min(1.0),
+            dist(s.me, hand) - 1.6,
+        );
+        return;
+    }
+    if s.age <= 0.0 {
+        // end over end, and there it bursts
+        let u = s.on(-2.0, 0.0);
+        let from = off(hand, -PI / 2.0, 1.7, 0.0);
+        let p = along(from, crash, 0.35 * u + 0.65 * u * u);
+        let turn = -PI / 2.0 - d * TAU * (1.0 - u);
+        fx.streaks(up(p, 1.4), l.way, 3.0, 1.1, WHITE, 0.8 * u);
+        bottle(
+            fx,
+            Place::along(up(p, MID + 1.2 + 2.0 * bump(u)), turn),
+            1.0,
+            true,
+            false,
+        );
+        return;
+    }
+    // champagne, three balls round, and it runs off again
+    let u = seg(s.age, 0.0, 0.5);
+    fx.crown(up(c, LOW), 3.2, u, FIZZ, s.seed);
+    fx.crown(up(c, LOW + 0.1), 2.3, seg(s.age, 0.04, 0.62), WHITE, s.seed + 5);
+    fx.splash(up(crash, MID + 0.5), None, s.age, 0.9, 12, 8.5, WHITE, s.seed);
+    fx.chips(up(crash, MID), Some(l.way + PI), s.age, 1.1, 9, 6.5, GLASS, s.seed + 2);
+    // it stands about them in a golden puddle
+    let wet = eo(seg(s.age, 0.05, 0.4)) * (1.0 - eio(s.on(2.2, 3.5)));
+    if wet > 0.02 {
+        fx.paper().poly(&blob(c, 2.6 * wet, 0.5, s.seed), GOLD_LO, 0.8).poly(
+            &blob(c, 2.6 * wet - 0.1, 0.5, s.seed),
+            FIZZ,
+            0.9,
+        );
+    }
+    for i in 0..4u64 {
+        // (froth that stays a while where it fell)
+        let a = PI / 4.0 + TAU * (i as f64 + 0.4 * rnd(s.seed, i)) / 4.0;
+        let k = eo(seg(s.age, 0.1, 0.3)) * (1.0 - ei(s.on(1.2 + 0.2 * i as f64, 2.0 + 0.2 * i as f64)));
+        if k > 0.05 {
+            let p = polar(c, a, 2.3 + 0.5 * rnd(s.seed, i + 9));
+            let mut t = Tool::new(Place::facing(up(p, 0.5), 0.0).scaled(0.8 * k, 0.8 * k));
+            for (q, r) in [((-0.42, -0.08), 0.34), ((0.4, -0.1), 0.36), ((0.0, 0.14), 0.46)] {
+                t.dot(q, r, WHITE);
+            }
+            fx.tool(t);
+        }
+    }
+    // the neck of it flies back and lies there
+    let fly = seg(s.age, 0.0, 0.6);
+    let lies = off(crash, l.way + PI, 2.4 * eo(fly), 0.0);
+    let lies = (lies.0, lies.1 + 1.7 * fly);
+    bottle(
+        fx,
+        Place::along(up(lies, 0.6 + 3.2 * bump(fly)), -PI / 2.0 - d * 5.2 * eo(fly)),
+        1.0 - ei(s.on(3.0, 3.5)),
+        false,
+        true,
+    );
+    // the cork: up to our noses, and down on the one-and-a-half
+    let up_there = s.on(0.0, LANDS);
+    let alive = goes(s).is_none_or(|on| s.b < on);
+    let top = if domed || !alive { c } else { (c.0, c.1 - 0.7) };
+    let after = s.since(LANDS);
+    if after < 0.0 {
+        let p = along(crash, top, up_there);
+        cork(
+            fx,
+            up(
+                (p.0 - 2.1 * d * bump(up_there), p.1 - 0.5 * bump(up_there)),
+                MID + 1.0 + 10.0 * bump(up_there),
+            ),
+            9.0 * up_there,
+            1.25,
+        );
+    } else {
+        let v = seg(after, 0.0, 0.5);
+        let to = (c.0 - 2.4 * d, c.1 + 1.9);
+        let p = along(top, to, v);
+        cork(
+            fx,
+            up((p.0, p.1 - 1.5 * bump(v)), if v < 1.0 { MID + 1.0 } else { 0.6 }),
+            -d * 7.0 * eo(v),
+            1.25 * (1.0 - ei(s.on(3.0, 3.5))),
+        );
+    }
+    let Some(b) = s.blows.first().filter(|_| alive && !domed) else {
         return;
     };
+    // tipsy: it sways, and hiccups on the beats
+    let sways = s.on(0.5, 1.2) * (1.0 - s.on(3.0, 3.6));
+    let mut hic = 0.0;
+    for beat in [2.0, 3.0] {
+        let own = s.since(beat);
+        hic += bump(seg(own, 0.0, 0.2));
+        for i in 0..3u64 {
+            let v = seg(own, 0.05 * i as f64, 0.7 + 0.1 * i as f64);
+            if own > 0.0 && v < 1.0 {
+                let p = (
+                    c.0 + d * (0.7 + 0.5 * i as f64 * v) + 0.2 * sin(9.0 * v + i as f64),
+                    c.1 - 0.9 - 2.4 * eo(v),
+                );
+                fx.ring3(up(p, MID + 1.0), 0.2 + 0.09 * i as f64, 0.09, WHITE, 1.0 - ei(v));
+            }
+        }
+    }
+    let pose = Pose {
+        off: (0.28 * sways * sin(TAU * s.b / 2.0), -0.35 * hic),
+        lift: 0.8 * hic,
+        roll: 17.0 * sways * sin(TAU * s.b / 2.0),
+        squash: 0.16 * hic - 0.26 * fade(s.since(LANDS), 0.25),
+        way: PI / 2.0,
+        ..Pose::REST
+    };
+    fx.pose(b.ball, pose);
+    let k = eo(seg(s.age, 0.05, 0.25)) * (1.0 - ei(s.on(2.1, 3.3)));
+    beard(
+        fx,
+        (c.0 + pose.off.0, c.1 + pose.off.1),
+        1.0 + 0.09 * pose.lift,
+        pose.roll.to_radians(),
+        k,
+        s.seed,
+    );
+}
+
+// ---- the medal that is too heavy
+
+/// How big round it is.
+const GRAND: f64 = 1.4;
+
+/// The medal itself: `at` its middle, turned by `turn`, seen `thin` from its edge on (1: from the front).
+fn grand(fx: &mut Fx, at: P3, turn: f64, k: f64, thin: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(at, turn).scaled(k * thin.clamp(0.16, 1.0), k));
+    let o = (0.0, 0.0);
+    // its wavy rim, a ring in the shade, the field, a star on that
+    let rim: Vec<P> = (0..48)
+        .map(|i| {
+            let a = TAU * f64::from(i) / 48.0;
+            polar(o, a, GRAND * (1.0 + 0.045 * cos(12.0 * a)))
+        })
+        .collect();
+    t.slab(&rim, GOLD);
+    t.dot(o, 0.8 * GRAND, GOLD_LO).flat();
+    t.dot(o, 0.72 * GRAND, GOLD).flat();
+    t.slab(&five((0.05, -0.06), 0.62 * GRAND), GOLD_LO).flat();
+    t.slab(&five((0.0, 0.0), 0.6 * GRAND), GOLD_HI).flat();
+    fx.tool(t);
+}
+
+/// Its ribbon along `pts`, crimson with a white stripe.
+fn sash(fx: &mut Fx, h: f64, pts: &[P], w: f64) {
+    if pts.len() < 2 || w < 0.03 {
+        return;
+    }
+    let mut t = Tool::new(Place::page(h));
+    t.taper(pts, w, w, RED);
+    t.taper(pts, 0.4 * w, 0.4 * w, LINEN).flat();
+    fx.tool(t);
+}
+
+/// It whirls the medal round its own head as a hammer thrower does and lets go. GONG; the ribbon is round the enemy's neck,
+/// and for a moment it is proud. Then it goes down with it, on 1.5; it gets up again, nearly. The ribbon slips off, and the
+/// medal rolls away on its edge.
+fn weighed_down(fx: &mut Fx, s: &Strike, l: &Lane) {
+    let d = s.dir();
+    let c = l.c;
+    let domed = s.blows.first().is_some_and(|b| b.shielded);
+    let goes = goes(s);
+    let gap = if domed { 1.95 } else { 1.0 };
+    // round and round, once a beat and then faster, and off it goes at a right angle to its string
+    let u = s.on(-4.0, -2.0);
+    let a = l.way - d * PI / 2.0 - d * TAU * 3.0 * (1.0 - 0.45 * u - 0.55 * u * u);
+    let whirl = |a: f64| polar(s.me, a, 2.75);
+    herald(
+        fx,
+        s,
+        l,
+        &Herald {
+            bow: 0.0,
+            push: 0.3 * fade(s.since(-2.0), 0.3) + 0.22 * u * (1.0 - s.on(-2.0, -1.8)) * cos(a - l.way + PI),
+            press: 0.5 * fade(s.since(-4.0), 0.25),
+        },
+    );
+    if s.b < -2.0 {
+        let k = pop(s.on(-4.0, -3.7));
+        let m = whirl(a);
+        let h = MID + 2.0;
+        if u > 0.12 {
+            fx.blade(
+                up(s.me, h - 0.2),
+                2.75,
+                a - d * (0.5 + 1.1 * u),
+                a - d * 0.35,
+                0.7,
+                GOLD_HI,
+                0.8 * u,
+            );
+        }
+        sash(fx, h, &[polar(s.me, a, 1.1), m], 0.3 * k);
+        grand(fx, up(m, h + 0.1), a - PI / 2.0, k, 1.0);
+        glove(fx, up(polar(s.me, a, 0.95), h + 0.2), a, 0.46 * k.min(1.0), 0.0);
+        return;
+    }
+    // where it strikes, and where it hangs then
+    let hits = l.by(-gap - 0.96 * GRAND, 0.0);
+    if s.age <= 0.0 {
+        let v = s.on(-2.0, 0.0);
+        let m = along(whirl(l.way - d * PI / 2.0), hits, 0.4 * v + 0.6 * v * v);
+        let tail: Vec<P> = (0..=8)
+            .map(|i| {
+                let x = f64::from(i) / 8.0;
+                off(m, l.way + PI, 3.4 * x, 0.45 * x * sin(7.0 * x - 24.0 * s.t))
+            })
+            .collect();
+        fx.streaks(up(m, 1.4), l.way, 3.4, 1.3, WHITE, 0.8 * v);
+        sash(fx, MID + 1.0, &tail, 0.32);
+        grand(fx, up(m, MID + 1.2 + 1.6 * bump(v)), 0.0, 1.0, 1.0);
+        return;
+    }
+    let gong = ring(s.age, 7.0, 0.7);
+    for (i, r) in [(0, 0.35), (1, 0.75)] {
+        let v = seg(s.age, 0.06 * f64::from(i), 0.55);
+        if v > 0.0 && v < 1.0 {
+            for side in [-0.6, PI - 0.6] {
+                fx.arc3(
+                    up(hits, MID + 1.2),
+                    GRAND + r + 0.9 * v,
+                    side,
+                    side + 1.2,
+                    0.11,
+                    GOLD_HI,
+                    1.0 - v,
+                );
+            }
+        }
+    }
+    if domed || goes.is_some_and(|on| on < 0.5) {
+        // nobody there to wear it: it spins on the spot like a coin, slower and slower, and lies down
+        let v = s.on(0.0, 2.2);
+        let m = along(hits, if domed { l.by(-3.4, -1.6) } else { c }, eo(s.on(0.0, 0.6)));
+        let thin = lerp(cos(TAU * 5.0 * eo(v)).abs(), 1.0, ei(s.on(1.6, 2.2)));
+        let gone = 1.0 - ei(s.on(3.0, 3.5));
+        if s.b > 2.15 && s.b < 2.9 {
+            fx.dust(m, 2.4, s.on(2.15, 2.9), s.seed + 1);
+        }
+        grand(
+            fx,
+            up(m, 0.6 + 1.8 * (1.0 - v)),
+            0.1 * ring(s.since(2.2), 3.0, 0.4),
+            gone,
+            thin,
+        );
+        return;
+    }
+    // it swings down under its chin; the weight tells; down; nearly up again; and down
+    let hangs = eio(s.on(0.0, 0.45));
+    let sinks = ei(s.on(0.7, LANDS)) * (1.0 - 0.45 * bump(s.on(1.65, 2.1)));
+    let free = s.on(2.15, 2.4);
+    let a = turn(l.way + PI, PI / 2.0, hangs);
+    let tremble = 0.05 * sin(60.0 * s.t) * bump(s.on(1.65, 2.1)).max(bump(s.on(0.5, 1.5)));
+    let head = (c.0 + tremble, c.1 + 0.95 * sinks * (1.0 - eo(free)));
+    let far = 0.72 * GRAND + 1.0;
+    let low = polar(c, a, far + 0.75 * s.on(0.7, LANDS));
+    let low = (low.0, low.1 + 0.12 * gong);
+    let down = s.since(LANDS);
+    fx.cracks(low, 2.5, 9, seg(down, 0.0, 0.12), 0.8 * (1.0 - s.on(2.6, 3.4)), s.seed);
+    for (from, r) in [(LANDS, 2.9), (2.1, 1.8)] {
+        let u = seg(s.since(from), 0.0, 0.6);
+        if u > 0.0 && u < 1.0 {
+            fx.dust(low, r, u, s.seed + 1);
+        }
+    }
+    if goes.is_some_and(|on| s.b >= on) {
+        // that was too much for its glass: the medal rocks to and fro where it fell, and lies there
+        let rocks = 0.5 * ring(down, 5.0, 0.9).abs();
+        sash(
+            fx,
+            0.5,
+            &[(low.0 - 1.5, low.1 - 2.2), (low.0 - 0.3, low.1 - 1.7), low],
+            0.26 * (1.0 - s.on(3.0, 3.4)),
+        );
+        grand(fx, up(low, 0.6), 0.2 * rocks, 1.0 - ei(s.on(3.0, 3.5)), 1.0 - rocks);
+        return;
+    }
+    if s.b < 2.15 {
+        // the ribbon from both its cheeks to the ring of it
+        let eye = polar(low, a + PI, 0.95 * GRAND);
+        for side in [-1.0, 1.0] {
+            let cheek = off(head, a + PI, 0.35, 1.0 * side);
+            sash(fx, MID + 0.5, &[cheek, eye], 0.26 * hangs.max(0.4));
+        }
+        grand(fx, up(low, MID + 0.6), a - PI / 2.0 + 0.05 * gong, 1.0, 1.0);
+    } else {
+        // up on its edge, away in a bend, and it falls over
+        let v = s.on(2.15, 3.0);
+        let p = (low.0 - 1.1 * d * bump(0.8 * v), low.1 + 3.4 * v);
+        let thin = lerp(1.0, 0.24, eio(seg(v, 0.0, 0.25)) * (1.0 - eio(seg(v, 0.8, 1.0))));
+        grand(fx, up(p, 0.7), -d * 0.5 * bump(v), 1.0 - ei(s.on(3.1, 3.5)), thin);
+    }
+    let Some(b) = s.blows.first() else { return };
+    let flat = sinks * (1.0 - free);
     fx.pose(
         b.ball,
         Pose {
-            off: (sways, -0.72 * under * (1.0 - slips) - 2.2 * bump(slips)),
-            lift: 0.3 * under * (1.0 - slips) + 1.6 * bump(slips),
-            roll: s.dir() * (34.0 * sin(TAU * 5.0 * runs) * wobble - 360.0 * eio(slips)),
-            squash: -0.35 * fade(s.since(LANDS), 0.3),
+            off: (head.0 - c.0, head.1 - c.1 - 0.5 * bump(free)),
+            lift: 0.8 * bump(free),
+            roll: 10.0 * d * flat,
+            squash: -0.3 * flat + 0.12 * s.on(0.2, 0.6) * (1.0 - s.on(0.7, 1.0)),
             way: PI / 2.0,
             ..Pose::REST
         },
     );
-    // its little feet are not seen, but how they run is
-    if wobble > 0.05 {
-        for i in 0..6u64 {
-            let own = (4.0 * s.t + i as f64 / 6.0).fract();
-            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            fx.puff(
-                up((l.c.0 + side * (0.8 + 1.3 * own), l.c.1 + 1.3 - 0.4 * own), MID),
-                0.4,
-                DUSTY,
-                own,
-                s.seed + i,
-            );
-        }
-    }
 }
 
 /// And the medal: a glove comes over, pins it on, and pats it.
