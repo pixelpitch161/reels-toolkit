@@ -1356,16 +1356,21 @@ const PRINTS: [usize; 3] = [2, 3, 5];
 
 /// Whether the enemy at `e` is no longer there `b` beats after the one: its ball has burst.
 fn left(s: &Strike, b: f64) -> bool {
-    s.blows.iter().any(|w| w.popped && 0.5 * f64::from(w.slot as u32) < b - 0.01)
+    s.blows
+        .iter()
+        .any(|w| w.popped && 0.5 * f64::from(w.slot as u32) < b - 0.01)
+}
+
+/// Where everybody else is but itself and the enemy at `e`.
+fn others(s: &Strike, e: P) -> impl Iterator<Item = P> {
+    (s.foes.iter().chain(&s.mates))
+        .map(|o| o.at)
+        .filter(move |&o| dist(o, e) > 0.5 && dist(o, s.me) > 0.5)
 }
 
 /// Where the tip of its shoe is on the page beside the enemy at `e`, on the side `side`: where it treads on nobody.
 fn floor(s: &Strike, e: P, side: f64) -> P {
-    let others: Vec<P> = (s.foes.iter().chain(&s.mates))
-        .map(|o| o.at)
-        .filter(|&o| dist(o, e) > 0.5 && dist(o, s.me) > 0.5)
-        .collect();
-    let room = |p: P| others.iter().map(|&o| dist(o, p)).fold(1.9, f64::min);
+    let room = |p: P| others(s, e).map(|o| dist(o, p)).fold(1.9, f64::min);
     let mut best = (e.0 + 2.3 * side, e.1 + 1.25);
     for (x, y) in [(2.5, 0.5), (2.2, 1.75), (2.6, -0.5), (1.9, 2.1)] {
         let p = (e.0 + x * side, e.1 + y);
@@ -1374,6 +1379,15 @@ fn floor(s: &Strike, e: P, side: f64) -> P {
         }
     }
     best
+}
+
+/// How far to the side `side` of the enemy at `e` a leg can lie on the page before it lies over somebody.
+fn reach(s: &Strike, e: P, side: f64) -> f64 {
+    (others(s, e))
+        .filter(|o| (o.1 - e.1).abs() < 1.8 && (o.0 - e.0) * side > 0.0)
+        .map(|o| (o.0 - e.0).abs() - 1.3)
+        .fold(4.7, f64::min)
+        .max(2.4)
 }
 
 /// Its steps from its mat to the enemy at `e`, and its dance there: a toe on the one shoulder, over with it, a toe of the
@@ -1454,8 +1468,11 @@ fn tap_shoe(fx: &mut Fx, h: f64, tip: P, to: f64, turned: f64, k: f64) {
     let mut t = Tool::new(Place::facing(up(tip, h), 0.0).scaled(SHOE * k, SHOE * k));
     t.slab(&[p(-0.62, -0.12), p(0.12, -0.12), p(0.2, 0.04), p(-0.62, 0.04)], STEEL)
         .metal();
-    t.slab(&[p(-1.24, -0.12), p(-0.88, -0.12), p(-0.88, 0.04), p(-1.24, 0.04)], STEEL)
-        .metal();
+    t.slab(
+        &[p(-1.24, -0.12), p(-0.88, -0.12), p(-0.88, 0.04), p(-1.24, 0.04)],
+        STEEL,
+    )
+    .metal();
     t.slab(
         &[
             p(-1.24, 0.0),
@@ -1475,7 +1492,14 @@ fn tap_shoe(fx: &mut Fx, h: f64, tip: P, to: f64, turned: f64, k: f64) {
         LEATHER,
     );
     t.slab(
-        &[p(-0.2, 0.0), p(0.1, 0.0), p(0.3, 0.12), p(0.32, 0.3), p(0.14, 0.46), p(-0.12, 0.5)],
+        &[
+            p(-0.2, 0.0),
+            p(0.1, 0.0),
+            p(0.3, 0.12),
+            p(0.32, 0.3),
+            p(0.14, 0.46),
+            p(-0.12, 0.5),
+        ],
         PATENT,
     )
     .flat();
@@ -1514,15 +1538,20 @@ fn tapping(fx: &mut Fx, s: &Strike) {
         0.5 * (feet[0].0.0 + feet[1].0.0),
         (feet[0].0.1.max(feet[1].0.1) - STILTS + 0.3 * bump(feet[0].1.max(feet[1].1))).max(CEILING),
     );
-    let sways = if b < 2.0 { -cos(PI * b.max(0.0)) } else { -(1.0 - eio(s.on(2.0, 2.3))) };
-    let dips = if (0.0..2.3).contains(&b) { bump((2.0 * b).fract()) } else { 0.0 };
+    let sways = if b < 2.0 {
+        -cos(PI * b.max(0.0))
+    } else {
+        -(1.0 - eio(s.on(2.0, 2.3)))
+    };
+    let dips = if (0.0..2.3).contains(&b) {
+        bump((2.0 * b).fract())
+    } else {
+        0.0
+    };
     let shivers = 0.1 * sin(70.0 * s.t) * looks * (1.0 - s.on(SPLITS - 0.1, SPLITS));
     let high = (e.0 + 0.8 * d * sways + shivers, e.1 - OVER_IT - 0.3 * dips);
     let high = along(walks, high, dances);
-    let body = (
-        lerp(s.me.0, high.0, rises.min(1.0)),
-        lerp(s.me.1, high.1, rises),
-    );
+    let body = (lerp(s.me.0, high.0, rises.min(1.0)), lerp(s.me.1, high.1, rises));
     let mut at = along(body, sits, slides);
     let after = s.since(SPLITS);
     at.1 -= 0.3 * ring(after, 2.4, 0.5).abs();
@@ -1534,15 +1563,17 @@ fn tapping(fx: &mut Fx, s: &Strike) {
         at: (at.0, at.1 - 1.4 * bump(home)),
         size: lerp(1.0, TALL, rises.min(1.0)) - (TALL - 1.16) * home,
         face: d * lerp(lerp(lerp(0.42, -0.4, dances), 0.0, looks), -0.5, home),
-        lean: d
-            * lerp(
-                lerp(-OVER, 0.32 * sways, dances * (1.0 - slides)) * (1.0 - slides),
-                OVER,
-                home,
-            )
-            + 0.35 * ring(after, 2.0, 0.7),
+        lean: d * lerp(
+            lerp(-OVER, 0.32 * sways, dances * (1.0 - slides)) * (1.0 - slides),
+            OVER,
+            home,
+        ) + 0.35 * ring(after, 2.0, 0.7),
         out: pop(s.on(-4.0, -3.7)),
-        shades: if b < SPLITS { -looks } else { lerp(-1.0, 0.0, eo(s.on(SPLITS, 3.2))) * (1.0 - calm) + 1.35 * jump },
+        shades: if b < SPLITS {
+            -looks
+        } else {
+            lerp(-1.0, 0.0, eo(s.on(SPLITS, 3.2))) * (1.0 - calm) + 1.35 * jump
+        },
         eyes: looks * (1.0 - calm),
         squash: -0.24 * fade(after, 0.35) + 0.05 * dips * dances,
         ..CALM
@@ -1562,7 +1593,8 @@ fn tapping(fx: &mut Fx, s: &Strike) {
                 foot
             } else {
                 let flat = if bare { 0.2 } else { -0.5 };
-                along((foot.0 + 1.5 * side, foot.1), (e.0 + 4.7 * side, e.1 + flat), slides)
+                let far = (e.0 + reach(s, e, side) * side, e.1 + flat);
+                along((foot.0 + 1.5 * side, foot.1), far, slides)
             };
             let turned = if b < SLIDES { -0.45 * lift } else { 0.5 * slides };
             let hip = (it.at.0 + 0.5 * side * it.size, it.at.1 + 0.82 * it.size);
