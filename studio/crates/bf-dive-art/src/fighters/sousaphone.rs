@@ -464,7 +464,7 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let (Some(&foe), Some(&at)) = (it.came.who.first(), it.came.sq.first()) else {
         return;
     };
-    let (at, (deep, back)) = (s.at(at), unscrewed(it, b));
+    let (at, (_, back)) = (s.at(at), unscrewed(it, b));
     let turned = 4.0 * dmath::TAU - 2.0 * dmath::TAU * back / 1.5;
     if b < it.goes {
         washer(fx, s, at, 1.0, turned);
@@ -498,7 +498,6 @@ fn screwed(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         fx.dust(at, 64.0, u, it.id.into());
         fx.chips(up(at, 12.0), None, age, 0.5, 7, 300.0, CRUMB, it.id.into());
     }
-    let _ = deep;
 }
 
 fn stuck(it: &Stay, b: f64) -> Body {
@@ -578,10 +577,10 @@ fn rides(s: &Scene, at: Sq, k: f64, who: usize, by: (f64, f64), back: f64) -> Bo
         Some((_, plate)) => {
             // (where the plate has it, wherever the rules have it)
             let (x, y, h) = plate.at((on.0, on.1, MID));
-            let (mx, my, mh) = s.mid(who);
+            let (mx, my, _) = s.mid(who);
             let lean = plate.rides(s, who, on);
             Body {
-                by: (x - mx, y - my, (h - MID).max(0.0) + (mh - MID) * 0.0),
+                by: (x - mx, y - my, (h - MID).max(0.0)),
                 roll: lean.roll * (1.0 - back) + lies.roll,
                 ring: 0.0,
                 ..Body::SAME

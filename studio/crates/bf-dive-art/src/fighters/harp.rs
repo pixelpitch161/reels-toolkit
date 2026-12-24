@@ -646,6 +646,21 @@ fn bite(it: &Stay) -> Option<(f64, usize)> {
     Some((t.b, *t.who.first()?))
 }
 
+/// Which way the pup looks from the side as it hangs on whoever is `who` at second `t`: not over the Harp, if there is room on
+/// the other side.
+fn bites_from(s: &Scene, it: &Stay, who: usize, t: f64) -> f64 {
+    let (foot, harp) = (s.foot_at(who, t), s.foot_at(it.by, t));
+    let to = angle(s.at(it.came.sq[0]), foot);
+    if dmath::cos(to).abs() > 0.3 {
+        return from_the_side(to);
+    }
+    let room = |way: &f64| {
+        let p = polar(foot, way + dmath::PI, 84.0);
+        s.geo.holds(p) && dist(p, harp) > 60.0
+    };
+    [0.2, dmath::PI - 0.2].into_iter().find(room).unwrap_or(0.2)
+}
+
 /// The pup at beat `b`: how it lies and what face it makes.
 fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
     let q = s.at(it.came.sq[0]);
@@ -664,14 +679,15 @@ fn pup_now(s: &Scene, it: &Stay, b: f64) -> (Pose, Pup) {
     let Some((since, who)) = comes else {
         return (sits(rest), calm);
     };
-    let side = from_the_side(angle(q, s.foot(who)));
+    let ends = bite(it).map_or(since + 2.0, |b| b.0);
+    let side = bites_from(s, it, who, s.t + (ends - b) * s.beat);
     let way = turned(rest, side, 0.3 * eo(seg(b, since, since + 0.5)));
     let Some((t, _)) = bite(it) else {
         let glad = Pup {
             face: Face::Glad,
             ..calm
         };
-        return (sits(way), if b > since + 0.9 && b < it.goes { glad } else { calm });
+        return (sits(way), if b > since + 0.9 && b < ends { glad } else { calm });
     };
     let bad = eo(seg(b, t - 0.68, t - 0.46));
     let face = match () {
