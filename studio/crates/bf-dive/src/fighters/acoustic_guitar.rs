@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use bf_core::dmath::atan2;
 
 use super::prelude::*;
+use crate::lasting::Stay;
 
 pub(crate) const KIT: Kit = Kit {
     key: "ACOUSTIC",
@@ -151,7 +152,12 @@ impl Lasts for Own {
         }
     }
 
+    /// (who has to climb out of a hole first, or can't choose its way, fetches it on its next turn)
     fn plays(&self, fight: &mut Fight, it: It, who: usize) {
+        let takes = |s: &&Stay| s.id != it.id && s.own.lasts().takes(fight, s.it(), who) != Takes::Nothing;
+        if let Some(other) = fight.stays.iter().find(takes).map(Stay::it) {
+            return fight.let_play(other, who);
+        }
         if let Own::Lies { on, at, .. } = *self {
             fight.becomes(it, Own::Lies { on, at, open: true });
             runs_after_it(fight, it, who, at.into());
