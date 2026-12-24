@@ -4,8 +4,8 @@
 //!
 //! - Ordinary, Lever punch (straight, plain hit): a scissor arm opens click by click until it is right before the
 //!   enemy's nose, waits, and lets go. What sits at its end takes turns: a boxing glove, which taps once more, very
-//!   softly, or polishes the spot till it gleams; a feather duster, all of whose feathers come down again; and a fly
-//!   swatter, for the fly on the enemy's glass (which is quicker).
+//!   softly, or polishes the spot till it gleams; a feather duster, which tickles until the enemy draws breath, once,
+//!   twice, and sneezes every feather off it; and a fly swatter, for the fly on the enemy's glass (which is quicker).
 //! - LV2, FOOT PEDAL (freeze): a pedal bin. A long lever leg treads its pedal, the enemy bounces on the lid like a pea
 //!   on a drum, goes up, comes down into the bin, and the lid claps on its head. It peeks out on every beat until its
 //!   lost turn is over. Out of the bin came a fish bone, an apple core and a fly, and they stay.
@@ -100,12 +100,24 @@ enum Head {
     Swatter,
 }
 
-/// The way home: the beats the arm clicks on, and how far out it is from there on, a share of the way to its enemy.
-fn home(head: Head) -> [(f64, f64); 6] {
-    match head {
-        Head::Glove => [(0.0, 1.0), (0.5, 0.8), (2.5, 0.6), (2.8, 0.4), (3.1, 0.2), (3.4, 0.0)],
-        Head::Duster => [(0.0, 1.0), (2.0, 0.8), (2.5, 0.6), (2.8, 0.4), (3.1, 0.2), (3.4, 0.0)],
-        Head::Swatter => [
+/// The beat on which whoever is tickled sneezes.
+const SNEEZE: f64 = 1.5;
+
+/// The way home: the beats the arm clicks on, and how far out it is from there on, a share of the way to its enemy. A sneeze
+/// blows it back as far as the first of `blown`, and once more it comes, as far as the second: to be seen as it is now.
+fn home(head: Head, blown: Option<(f64, f64)>) -> [(f64, f64); 6] {
+    match (head, blown) {
+        (Head::Duster, Some((back, seen))) => [
+            (0.0, 1.0),
+            (SNEEZE, back),
+            (2.0, seen),
+            (2.8, 0.6 * back),
+            (3.1, 0.3 * back),
+            (3.4, 0.0),
+        ],
+        (Head::Glove, _) => [(0.0, 1.0), (0.5, 0.8), (2.5, 0.6), (2.8, 0.4), (3.1, 0.2), (3.4, 0.0)],
+        (Head::Duster, None) => [(0.0, 1.0), (2.0, 0.8), (2.5, 0.6), (2.8, 0.4), (3.1, 0.2), (3.4, 0.0)],
+        (Head::Swatter, _) => [
             (0.0, 1.0),
             (0.6, 0.84),
             (2.2, 0.62),
@@ -117,14 +129,14 @@ fn home(head: Head) -> [(f64, f64); 6] {
 }
 
 /// How far the arm has come at the beat `b`: four clicks, two a beat, and home the same way.
-fn reach(b: f64, head: Head) -> f64 {
+fn reach(b: f64, head: Head, blown: Option<(f64, f64)>) -> f64 {
     if b < 0.0 {
         let clicks = stairs(b, &[(-4.0, 0.0), (-2.5, 0.24), (-2.0, 0.46), (-1.5, 0.68), (-1.0, 0.9)]);
         // right before its nose; back a little; and
         let back = 0.2 * eio(seg(b, -0.6, -0.25));
         return lerp(clicks - back, 1.0, ei(seg(b, -0.15, 0.0)));
     }
-    stairs(b, &home(head))
+    stairs(b, &home(head, blown))
 }
 
 fn lever_punch(fx: &mut Fx, s: &Strike) {
@@ -159,7 +171,11 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
         head != Head::Swatter && !there,
         eio(s.on(0.8, 1.0)) * (1.0 - eio(s.on(1.85, 2.0))),
     );
-    let r = reach(s.b, head) + 0.2 * more + 0.17 * polish + 0.24 * pats;
+    // (one that nobody sneezes on goes home whole)
+    let sneezed = head == Head::Duster && there;
+    let short = |by: f64| (1.0 - by / (far - 2.15).max(0.5)).clamp(0.2, 1.0);
+    let blown_to = sneezed.then(|| (short(2.4), short(0.55)));
+    let r = reach(s.b, head, blown_to) + 0.2 * more + 0.17 * polish + 0.24 * pats;
     let kick = 0.14 * ring(s.since(0.0), 7.0, 0.5) * f64::from(s.b >= 0.0);
     // where the front of its head is
     let tip = lerp(2.3, far + 0.15, r).max(1.2) - 1.1 * (1.0 - looks) + kick;
@@ -197,16 +213,22 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
             }
         }
         Head::Duster => {
-            // it dusts it, quick and light, from side to side
-            let tickles = s.on(0.2, 0.4) * (1.0 - s.on(1.7, 1.95));
+            // it dusts it, quick and light, from side to side; until the sneeze takes every feather off it
+            let tickles = if there {
+                s.on(0.08, 0.2) * (1.0 - s.on(SNEEZE - 0.1, SNEEZE))
+            } else {
+                s.on(0.2, 0.4) * (1.0 - s.on(1.7, 1.95))
+            };
             let side = 0.55 * tickles * sin(TAU * 3.0 * s.b);
             let root = off(s.me, way, tip - 1.75, side);
-            duster(
-                fx,
-                up(root, MID + 0.8),
-                way + 0.35 * tickles * cos(TAU * 3.0 * s.b),
-                flat.max(0.45 * tickles),
-            );
+            let at = up(root, MID + 0.8);
+            let turned = way + 0.35 * tickles * cos(TAU * 3.0 * s.b);
+            if sneezed && s.b >= SNEEZE {
+                bald(fx, at, turned + 0.25 * ring(s.since(SNEEZE), 5.0, 0.7), s.on(2.45, 2.5));
+                sneeze(fx, s, hit.map_or(touch, |b| b.at), touch, way);
+            } else {
+                duster(fx, at, turned, flat.max(0.45 * tickles));
+            }
             down_feathers(fx, s, touch, way);
         }
         Head::Swatter => {
@@ -234,15 +256,26 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
                 pose.off = off(pose.off, way, 0.2 * fade(next, 0.3), 0.0);
                 pose.roll += 30.0 * ring(next, 2.4, 0.5) + 9.0 * polish * sin(TAU * 2.0 * s.b);
             }
-            // it laughs until it cannot any more; one last hiccup
+            // it giggles; then it draws breath, and again, bigger and bigger; and it all comes out at once; one last hiccup
             Head::Duster => {
-                let laughs = s.on(0.15, 0.35) * (1.0 - s.on(1.8, 2.7));
+                let laughs = s.on(0.08, 0.2) * (1.0 - s.on(0.45, 0.6));
                 let shakes = sin(TAU * 4.0 * s.b);
-                pose.off = off(pose.off, 0.0, 0.17 * laughs * shakes, -0.30 * laughs * shakes.abs());
-                pose.lift = 0.9 * laughs * shakes.abs() + 1.1 * bump(s.on(3.0, 3.3));
-                pose.roll += 24.0 * laughs * cos(TAU * 2.0 * s.b);
-                pose.squash = 0.16 * laughs * shakes;
-                pose.way = PI / 2.0;
+                let blows = s.on(SNEEZE, SNEEZE + 0.07);
+                let full = (0.16 * pop(s.on(0.5, 0.72)) + 0.26 * pop(s.on(1.0, 1.24))) * (1.0 - blows);
+                // (back it leans to fetch the air, trembles, and forward it goes with it)
+                let since = s.since(SNEEZE);
+                let out = f64::from(s.b >= SNEEZE);
+                let nods = -0.75 * bump(seg(since, 0.0, 0.2)) + 0.5 * ring((since - 0.2).max(0.0), 2.0, 0.6) * out;
+                let shiver = 0.05 * sin(80.0 * s.t) * s.on(1.15, 1.4) * (1.0 - blows);
+                pose.off = off(pose.off, way, 1.1 * full + nods, shiver);
+                pose.off.0 += 0.17 * laughs * shakes;
+                pose.off.1 -= 0.30 * laughs * shakes.abs();
+                pose.lift = 0.6 * laughs * shakes.abs() + 1.0 * full + 1.1 * bump(s.on(3.0, 3.3));
+                pose.size = 1.0 + full;
+                pose.roll += 24.0 * laughs * cos(TAU * 2.0 * s.b) + 60.0 * full * s.dir()
+                    - 40.0 * s.dir() * ring(since, 1.6, 0.9) * out;
+                pose.squash = -0.25 * fade(since, 0.16) * out;
+                pose.way = way;
             }
             Head::Swatter => {
                 // it holds quite still: there is something on it
@@ -253,19 +286,88 @@ fn lever_punch(fx: &mut Fx, s: &Strike) {
         fx.pose(b.ball, pose);
     }
     // each click shakes it, and the punch throws it back
-    let back = home(head);
+    let back = home(head, blown_to);
     let clicks = [-2.5, -2.0, -1.5, -1.0]
         .into_iter()
         .chain(back[2..].iter().map(|c| c.0));
     let shakes: f64 = clicks.map(|b| fade(s.since(b), 0.12) * f64::from(s.b >= b)).sum();
+    let blown = if sneezed && s.b >= SNEEZE { fade(s.since(SNEEZE), 0.6) } else { 0.0 };
     fx.pose(
         s.who,
         Pose {
-            off: polar((0.0, 0.0), way, -0.12 * shakes - 0.4 * flat),
-            roll: 9.0 * shakes,
+            off: polar((0.0, 0.0), way, -0.12 * shakes - 0.4 * flat - 0.7 * blown),
+            roll: 9.0 * shakes - 30.0 * blown * s.dir(),
             ..Pose::REST
         },
     );
+}
+
+/// All that comes out of the ball at `ball` as it sneezes back along `way`: wind, spray, and every feather there was.
+fn sneeze(fx: &mut Fx, s: &Strike, ball: P, touch: P, way: f64) {
+    let age = s.since(SNEEZE);
+    let back = way + PI;
+    let mouth = polar(ball, back, 1.05);
+    let u = seg(age, 0.0, 0.42);
+    if u < 1.0 {
+        fx.blast(up(mouth, MID + 1.4), back, 6.2, 0.62, WHITE, u, 3);
+        for i in 0..3u64 {
+            let a = back + 0.42 * (i as f64 - 1.0);
+            fx.streaks(
+                up(polar(mouth, a, 1.0 + 4.2 * eo(u)), MID + 1.5),
+                a,
+                2.6 * (1.0 - u),
+                0.7,
+                WHITE,
+                0.9 * (1.0 - u),
+            );
+        }
+    }
+    fx.splash(up(mouth, MID + 1.0), Some(back), age, 0.6, 16, 11.0, hex(0xc8ecff), s.seed + 70);
+    for i in 0..6u64 {
+        let v = seg(age, 0.02 * i as f64, 0.36 + 0.02 * i as f64);
+        let a = back + 0.5 * rnd2(s.seed, 71 + i);
+        let p = polar(mouth, a, 0.4 + (1.6 + 2.6 * rnd(s.seed, 81 + i)) * eo(v));
+        fx.puff(up(p, MID + 1.0), 0.7 + 0.5 * v, hex(0xfdf6ea), v, s.seed + 90 + i);
+    }
+    // the feathers: out with the wind, round and round, and down
+    let gone = 1.0 - ei(s.on(3.5, 4.1));
+    let from = polar(touch, back, 0.8);
+    for i in 0..12u64 {
+        let r = |n: u64| rnd(s.seed, 100 + 10 * i + n);
+        let v = seg(age, 0.0, 0.9 + 0.5 * r(0));
+        // (to both sides, so that one sees what they have left behind)
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let a = back + side * (0.55 + 0.85 * r(1));
+        let far = (2.4 + 2.8 * r(2)) * eo(v);
+        let p = polar(from, a, far);
+        let sway = 0.5 * sin(TAU * (1.6 * v + r(3))) * bump(v).max(0.0);
+        let h = lerp(MID + 2.4, 0.3, ei(v));
+        feather(
+            fx,
+            up((p.0 + sway, p.1 - 1.3 * bump(eo(v))), h),
+            TAU * r(4) + 5.0 * eo(v) * (2.0 * r(5) - 1.0) + 1.5 * sway,
+            lerp(0.85, 1.15, r(6)) * gone,
+        );
+    }
+}
+
+/// What is left of the duster: a stick with a few bent quills, and one last feather that lets go too (`falls`).
+fn bald(fx: &mut Fx, at: P3, way: f64, falls: f64) {
+    let mut t = Tool::new(Place::along(at, way));
+    t.taper(&[(-1.15, 0.0), (0.0, 0.0)], 0.15, 0.17, OAK);
+    for (i, v) in [-0.8, -0.45, -0.1, 0.3, 0.75].into_iter().enumerate() {
+        let a = 0.9 * v;
+        let long = if i % 2 == 0 { 0.75 } else { 1.0 };
+        let kink = (0.55 * long * cos(a), 0.55 * long * sin(a));
+        let tip = (long * cos(a + 0.5), long * sin(a + 0.5));
+        t.taper(&[(0.1, 0.05 * v), kink, tip], 0.07, 0.045, mix(PLUME_LO, PLUME, 0.4));
+    }
+    t.bar(-0.14, -0.26, 0.2, 0.26, BRASS).metal();
+    fx.tool(t);
+    if falls < 0.5 {
+        let p = off((at.0, at.1), way, 1.1, 0.35);
+        feather(fx, up(p, at.2 + 0.1), way + 0.5, 0.95);
+    }
 }
 
 /// A spot that shines, `t` seconds after it was rubbed: four points that open and close.
@@ -335,7 +437,7 @@ fn down_feathers(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         return;
     }
     let ball = s.blows.first().map_or(touch, |b| b.at);
-    for i in 0..6u64 {
+    for i in 0..4u64 {
         let u = seg(s.age, 0.0, 1.15 + 0.35 * rnd(s.seed, i));
         let a = way + PI + 1.25 * rnd2(s.seed, 10 + i);
         let far = 1.3 + 1.7 * rnd(s.seed, 20 + i);
