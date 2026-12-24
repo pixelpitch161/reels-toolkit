@@ -940,6 +940,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// (the Main Event) Its ending is played behind the great cloth: the cloth is rolled up as soon as the question's words
+    /// are gone in the other arenas, not only when the fighters go back. The reworked PIANO, whose last key stands there.
+    fn needs_the_back(&self) -> bool {
+        false
+    }
+
     /// Whether what [`Look::canvas_overlay`] paints beyond the ring belongs to the arena (umbrellas over the crowd): it is then
     /// behind the Main Event's health signs, not before them.
     fn paints_hall(&self) -> bool {

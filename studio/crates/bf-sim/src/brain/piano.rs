@@ -222,11 +222,11 @@ pub struct State {
     on_foe: f64,
     /// Which way round the enemy it struts (1 or -1).
     around: f64,
-    /// The tune under way, how many there were, how many of them ended at the red key, whether the long one has been
+    /// The tune under way, how many there were, how those that ended at the red key did not dare, whether the long one has been
     /// played, and the last way out of the hole.
     round: Option<tune::Round>,
     pub rounds: i64,
-    pub holes: i64,
+    pub holes: Vec<i64>,
     long: bool,
     /// The beat the next tune starts on at the earliest, and since when a special that is due has kept it from doing so.
     next: i64,

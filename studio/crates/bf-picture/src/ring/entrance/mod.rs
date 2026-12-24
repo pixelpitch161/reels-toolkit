@@ -310,7 +310,12 @@ impl Entrance {
             (1, down(q0))
         };
         // both are gone when the fighters go back (after a late K.O. the question has no time left)
-        let u = u.min(up(g.t_glide, 0.3));
+        // (or, for an ending that is played behind them, when the question has had its time)
+        let asked = p.show.cap_comment.last().filter(|c| c.t1 > c.t0 + 1.0);
+        let gone = asked
+            .filter(|_| p.looks.iter().any(|l| l.needs_the_back()))
+            .map_or(g.t_glide, |c| c.t1.min(g.t_glide));
+        let u = u.min(up(gone, 0.3));
         let art = &self.great[i];
         show::hang_great(&self.kit, img, art, u, t);
         if u >= 1.0 {

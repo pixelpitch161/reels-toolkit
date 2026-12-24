@@ -367,6 +367,10 @@ impl Look for PianoLooks {
         self.now().bold_banner_parted(p, name)
     }
 
+    fn needs_the_back(&self) -> bool {
+        self.now().needs_the_back()
+    }
+
     fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
         self.now().bold_banners_more(p)
     }

@@ -683,7 +683,8 @@ impl Hooks for Elise {
             Some(b) if s.t < b + 1.9 => {
                 let red = rows::red_at(f.cam);
                 let since = s.t - b;
-                if since < 1.0 / 30.0 {
+                // (the Main Event has no white flashes)
+                if since < 1.0 / 30.0 && !p.is_main_event() {
                     for y in 0..bf_picture::config::H {
                         for x in 0..bf_picture::config::W {
                             let i = y * bf_picture::config::W + x;
@@ -813,6 +814,11 @@ impl Hooks for Elise {
             until: 132,
             from: 218,
         })
+    }
+
+    /// The red key stands where the Main Event lets down its great cloth.
+    fn needs_the_back(&self) -> bool {
+        true
     }
 
     /// The number of whoever is shut in stands on their bump.

@@ -175,13 +175,15 @@ pub(super) fn start(f: &mut Fight, k: usize, x0: i64) {
         }
         _ => 1,
     };
-    let holes = s.holes;
+    let left: Vec<i64> = (1..6).filter(|h| !s.holes.contains(h)).collect();
     let how = if s.brave {
         DARES
-    } else if holes < 6 {
-        holes
+    } else if s.holes.is_empty() {
+        0
     } else {
-        [1, 2, 4][f.rng.integers(3) as usize]
+        // (the first time it has not seen the key; after that they come in any order, and none twice before all have been)
+        let of = if left.is_empty() { vec![1, 2, 4] } else { left };
+        of[f.rng.integers(of.len() as u64) as usize]
     };
     let (notes, slow, end): (&'static [Note], f64, f64) = match stage {
         0 => (&TUNE8, 2.0, 8.0),
@@ -320,8 +322,8 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         f.brain.piano[k].does = Does::Hole;
         if !r.held && x + 1e-6 >= r.end {
             r.held = true;
-            f.brain.piano[k].holes += 1;
-            let no = f.brain.piano[k].holes;
+            f.brain.piano[k].holes.push(r.how);
+            let no = f.brain.piano[k].holes.len() as i64;
             f.ev(
                 "pn_hole",
                 k as i64,

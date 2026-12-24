@@ -170,5 +170,17 @@ pub(in crate::fighters::piano::sound) fn last_bar(ctx: &MusicCtx, mix: &mut Mix,
     if e.kind == Kind::Hits {
         d.fx(noises::bang(0.4, 455), e.at(POP), 0.85, 0.0);
     }
+    // and it is back at the start of the piece: both hands tremble on the fifth, louder and louder, into the card's slam
+    // (else the video would end a good deal quieter than it begins)
+    let from = e.at(POP);
+    let n = ((ctx.show.grid.dur - from) / (0.25 * d.beat)).round().max(1.0);
+    for i in 0..n as usize {
+        let up = i as f64 / n;
+        let how = touch(0.3, 0.35 + 0.6 * up, -13.0 + 14.0 * up);
+        let two = if i % 2 == 0 { [40, 52] } else { [47, 59] };
+        for m in two {
+            d.key(m, from + 0.25 * d.beat * i as f64, how)?;
+        }
+    }
     Ok(())
 }

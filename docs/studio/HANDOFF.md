@@ -1896,7 +1896,10 @@ old Piano (PIANO ROLL), the same byte for byte.
   `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
 - **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
   (`Data::hush`, `after_grade`); the banner of RIGHT NOTE has the key in its middle (`bold_banner_parted`, `over_ui`).
+- **The six ways not to dare** come in any order after the first (it has not seen the key), none twice before all have been (`State::holes`).
 - **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
+- **In the Main Event** the great cloth with the question hangs where the red key is, so `Look::needs_the_back` rolls it up when the question's words are gone in the other arenas (`t_reassemble`), and the ending's A is seen. The bomb's one white frame
+  is left out there (the Main Event has no white flashes).
 - **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
 - **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
   before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle
@@ -1907,7 +1910,7 @@ old Piano (PIANO ROLL), the same byte for byte.
 - **Balance (ground rule 9).** `ballfight pairs --only PIANO --dmg 0.45 --seeds 8`: 55% wins over all 59 opponents, 4% of the fights end without a K.O., median K.O. 37 s, no shut-outs. Accordion, Clarinet, Euphonium, Oboe, Sub-contrabass Sax and Ukulele
   always beat it, 16 fighters never do. Oboe and Viola are the pairs that seldom end at even settings (88% and 81% without a K.O.). Auto-balance evens the one-sided pairs tried (3,000 fights each): Oboe [1.43, 0.92], Euphonium [0.8, 0.67], Ukulele [1.04, 0.59] (16% without a K.O.), Sub-contrabass Sax [0.82, 0.55], Accordion [0.81, 0.66], Clarinet, Viola [0.92, 1.21] and Cimbasso [0.6, 0.53]; the Synth comes out even too, with the K.O. at 48 s, one second under the band.
 - **Checked.** `ballfight arenas` on the fight v the BASSOON: 21 frames, no moment that fails to read in any of the 17 arenas; `ballfight specials --only PIANO`: all three heard.
-- **Dev fights:** `fights/dev/bold_piano2.toml` (v the BASSOON: every move, won by the bomb) and `bold_piano2_lost.toml` (v the ELECTRIC GUITAR: RIGHT NOTE goes off early and it loses all the same).
+- **Dev fights:** `fights/dev/bold_piano2.toml` (v the ELECTRIC GUITAR's second form: every move, won by the bomb with 64 of its 1000 health left) and `bold_piano2_lost.toml` (v the HARP: RIGHT NOTE goes off early and it loses all the same).
 
 ### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
 

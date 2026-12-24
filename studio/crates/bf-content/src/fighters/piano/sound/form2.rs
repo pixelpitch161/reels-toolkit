@@ -532,7 +532,7 @@ pub(super) fn play(ctx: &MusicCtx, mix: &mut Mix, k: usize, bus: &str) -> Played
                     d.fx(noises::felt(0.1, seed_at(e.t)), t, 1.0, 0.0);
                 }
                 // (its foot on somebody's head, over the note it plays there)
-                "head" => d.fx(noises::bonk(HEADS[e.i(8).clamp(0, 9) as usize % 3]), t, 0.9, 0.0),
+                "head" => d.fx(noises::bonk(HEADS[e.i(8).clamp(0, 9) as usize % 3]), t, 1.6, 0.0),
                 "sour" => d.fx(noises::felt(1.0, seed_at(e.t)), t, 2.3, 0.0),
                 "ropes" => d.fx(noises::ropes(seed_at(e.t)), e.t, 1.5, (e.f(5) / 3.5).clamp(-0.6, 0.6)),
                 _ => {}

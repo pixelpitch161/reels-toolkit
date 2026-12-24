@@ -1,11 +1,11 @@
 format = 2
 app_version = "0.1.0"
-fighters = ["PIANO", "ELECTRIC"]
+fighters = ["PIANO", "HARP"]
 arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 0.38
 tempo_bpm = 140.0
-seed = 51
+seed = 12
 
 [pair_rules]
 rework = 2
@@ -23,7 +23,7 @@ music_seed = 1
 
 [music.roles]
 PIANO = "melody"
-ELECTRIC = "line"
+HARP = "line"
 
 [music.lines]
 
@@ -37,7 +37,7 @@ ELECTRIC = "line"
 
 [picture]
 effects = "bold"
-venue = "main_event"
+venue = "neon_grid"
 
 [picture.title_lines]
 
