@@ -5,7 +5,8 @@
 //! - Ordinary, Twelfth jump (steps): a small black cat wiggles, leaps from step to step, lands on the ball with its
 //!   claws out, sits down beside it and licks its paw as if nothing had been. The second time it walks up, sits down,
 //!   looks at us and pushes the ball off its mat, slowly, as cats do with every glass on every table. The third time it
-//!   leaps too far, slides past on its belly, and comes back as if it had meant to.
+//!   leaps too far, slides past on its belly, comes back as if it had meant to, and sits down on the ball: out that
+//!   shoots, and the cat rolls itself up on the warm mat. The ball would like its place back. No.
 //! - LV2, SQUEAK (freeze): a tin mouse is wound up, whirrs over the steps and runs into the enemy at full tilt. It goes to
 //!   pieces, and now the enemy has its ears, its whiskers and its tail, and likes them; until beside it two yellow eyes
 //!   open. That is why it misses its turn.
@@ -18,8 +19,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE, Wants,
-    Wear, Worn, hex, mix, up,
+    Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, SILVER, Shot, Show, Strike, Tool, WHITE,
+    Wants, Wear, Worn, hex, mix, up,
 };
 
 /// The show.
@@ -39,7 +40,7 @@ const LAVENDER: Col = hex(0xbea4ff);
 const CLAWS: Hit = Hit::FULL.in_col(LAVENDER);
 /// Its fur, its edge against the light, and the pink of its nose and pads.
 const FUR: Col = hex(0x26222f);
-const EDGE: Col = hex(0x7d76a0);
+const EDGE: Col = hex(0xa79ede);
 /// Its fur where a layer is painted flat (the lamp does not shade it).
 const NIGHT_FUR: Col = hex(0x17141d);
 const PADS: Col = hex(0xf0a0b4);
@@ -179,7 +180,7 @@ fn cat(fx: &mut Fx, spot: Spot, c: &Cat, open: f64, lit: f64) {
         (mid.0, mid.1 + 0.36),
         (c.chest.0 - 0.1, c.chest.1 + 0.3),
     ];
-    fx.band(spot.h, edge(&back, 0.045), EDGE, 0.0, false, 1.0);
+    fx.band(spot.h, edge(&back, 0.06), EDGE, 0.0, false, 1.0);
     let neck = along(c.chest, c.head, 0.42);
     let across = angle(c.chest, c.head) + PI / 2.0;
     let ring_ = [polar(neck, across, 0.34), polar(neck, across, -0.34)];
@@ -620,7 +621,8 @@ const SLAPS: Cat = Cat {
     ..SITS
 };
 
-/// It leaps too far: right over them, and past them on its belly. It comes back as if it had meant to, and slaps them.
+/// It leaps too far: right over them, and past them on its belly. It comes back as if it had meant to; and theirs is the
+/// warm place.
 fn skids(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let c = lands_by(s, shot);
@@ -716,6 +718,10 @@ fn skids(fx: &mut Fx, s: &Strike) {
         cat(fx, spot(along(stops, seat, eio(u)), LOW, -dir, 0.0), &how, 1.0, 0.4);
         return;
     }
+    if let Some(b) = s.blows.first().filter(|b| !b.shielded) {
+        takes_place(fx, s, b, seat, dir);
+        return;
+    }
     let sits = eo(s.on(-0.35, -0.2));
     let draws = eo(s.on(-0.3, -0.1)) * (1.0 - ei(s.on(-0.1, 0.0)));
     let slap = ei(s.on(-0.1, 0.0)) * (1.0 - eio(s.on(0.3, 0.6)));
@@ -762,6 +768,174 @@ fn skids(fx: &mut Fx, s: &Strike) {
                 off: (-0.5 * dir * bump(seg(b.age, 0.0, 0.5)), 0.0),
                 ..Pose::REST
             },
+        );
+    }
+}
+
+/// The beats the cat's tail comes down on whoever wants his place back.
+const TAPS: [f64; 2] = [1.5, 2.5];
+
+/// Up on the ball `b` it hops from its `seat`, its behind first: the ball shoots out from under it, and the cat rolls
+/// itself up on the mat, as they do wherever it is warm. The ball would like to have its place back; and does not get it.
+fn takes_place(fx: &mut Fx, s: &Strike, b: &Blow, seat: P, dir: f64) {
+    let c = b.at;
+    const K: f64 = 1.45;
+    let goes = ei(s.on(3.0, 3.35));
+    // on the ball, and as that is gone, on the mat
+    let hops = s.on(-0.35, 0.0);
+    let drops = if b.popped {
+        ei(s.on(0.02, 0.3))
+    } else {
+        ei(s.on(0.12, 0.42))
+    };
+    let top = (c.0, c.1 - 0.72);
+    let mat = (c.0, c.1 + 0.85);
+    let at = along(along(seat, top, eio(hops)), mat, drops);
+    let at = (at.0, at.1 - 2.0 * bump(hops) * (1.0 - hops));
+    let curls = s.on(0.62, 0.85);
+    let k = K * (1.0 - goes).max(0.02);
+    if goes < 1.0 {
+        if curls < 0.5 {
+            let how = LEAP.to(&SITS, eo(seg(hops, 0.3, 1.0))).to(&CROUCH, 0.7 * curls * 2.0);
+            let spot = Spot {
+                at,
+                h: MID + 0.4,
+                k: lerp(1.3, k, hops),
+                dir: -dir,
+                roll: 0.0,
+            };
+            cat(fx, spot, &how, 1.0, 0.4);
+        } else {
+            let tap =
+                |b: f64| eo(s.on(b - 0.3, b - 0.12)) * (1.0 - ei(s.on(b - 0.1, b))) - 0.4 * bump(s.on(b, b + 0.2));
+            let tail = TAPS.iter().map(|&b| tap(b)).sum();
+            loaf(
+                fx,
+                (mat.0, mat.1 - 0.1),
+                k * (0.86 + 0.14 * pop(seg(curls, 0.5, 1.0))),
+                -dir,
+                sin(PI * s.b),
+                tail,
+            );
+        }
+    }
+    if s.b > 3.0 {
+        fx.puff(
+            up((mat.0, mat.1 - 1.2), MID),
+            2.1,
+            mix(LAVENDER, WHITE, 0.45),
+            s.on(3.0, 3.6),
+            s.seed + 7,
+        );
+    }
+    if b.popped || !b.landed() {
+        return;
+    }
+    // out it shoots, plonk; it hops up to its mat, and is shown off it, twice; and in the end it has it again
+    let out = eo(s.on(0.06, 0.45));
+    let back = eio(s.on(3.2, 3.6));
+    let tries = TAPS.map(|b| (s.on(b - 0.45, b), eo(s.on(b, b + 0.3))));
+    let near: f64 = tries.iter().map(|&(comes, off_)| eio(comes) * (1.0 - off_)).sum();
+    let hop: f64 = tries
+        .iter()
+        .map(|&(comes, off_)| bump(comes) + 0.8 * bump(off_))
+        .sum::<f64>()
+        + 1.5 * bump(s.on(3.2, 3.6))
+        + 1.2 * bump(out);
+    let taps: f64 = TAPS.iter().map(|&b| fade(s.since(b), 0.25)).sum();
+    let rolls: f64 = tries.iter().map(|&(_, off_)| off_).sum();
+    // (where there is room: not into the next one's lap)
+    let crowd: f64 = (s.foes.iter().filter(|f| f.ball != b.ball))
+        .map(|f| (f.at.0 - c.0) * (1.0 - seg(dist(f.at, (c.0, c.1 + 2.6)), 0.0, 4.5)))
+        .sum();
+    let aside = if crowd > 0.0 { -1.15 } else { 1.15 };
+    let away = out * (1.0 - back);
+    let far = 2.5 * away - 0.75 * near;
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (aside * away * (1.0 - 0.75 * near), far),
+            lift: 1.2 * hop,
+            roll: aside.signum() * (360.0 * out + 360.0 * rolls),
+            squash: -0.24 * fade(s.since(0.45), 0.25) * f64::from(s.b > 0.45)
+                - 0.26 * taps
+                - 0.16 * fade(s.since(3.6), 0.25) * f64::from(s.b > 3.6),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+    fx.dust((c.0 + aside, c.1 + 2.6), 1.7, seg(s.since(0.45), 0.0, 0.5), s.seed + 11);
+}
+
+/// The cat rolled up, its feet's middle at `at`, looking `dir`, asleep: a loaf with ears. It breathes, and its tail goes up
+/// by `tail` and comes down.
+fn loaf(fx: &mut Fx, at: P, k: f64, dir: f64, breath: f64, tail: f64) {
+    let h = MID + 0.4;
+    let place = Place::facing(up(at, h), 0.0).scaled(dir * k, k);
+    let mut t = Tool::new(place);
+    let y = 0.05 * breath;
+    t.oval((-0.05, 0.72 + 0.5 * y), 1.42, 0.84 + y, FUR)
+        .oval((-0.8, 0.56), 0.74, 0.62 + 0.5 * y, FUR);
+    // its head on its paws
+    let c = (0.86, 0.56 + 0.4 * y);
+    let q = |x: f64, y: f64| (c.0 + x, c.1 + y);
+    t.taper(&[(0.5, 0.12), (1.3, 0.1)], 0.2 * k, 0.17 * k, FUR);
+    t.slab(&[q(-0.5, 0.2), q(-0.46, 0.92), q(0.0, 0.42)], FUR)
+        .slab(&[q(0.06, 0.42), q(0.5, 0.92), q(0.54, 0.16)], FUR)
+        .slab(&[q(-0.38, 0.38), q(-0.37, 0.74), q(-0.12, 0.44)], mix(PADS, FUR, 0.35))
+        .flat()
+        .slab(&[q(0.18, 0.44), q(0.44, 0.74), q(0.45, 0.34)], mix(PADS, FUR, 0.35))
+        .flat()
+        .oval(c, 0.62, 0.52, FUR)
+        .oval(q(0.02, -0.14), 0.09, 0.06, PADS)
+        .flat();
+    // its tail round it, the tip up before it comes down
+    let up_ = 1.5 * tail.max(-0.2);
+    let line = smooth(
+        &[
+            (-1.4, 0.55),
+            (-1.35, 0.05),
+            (-0.6, -0.16),
+            (0.1, -0.2 + 0.25 * up_),
+            (0.5 - 0.2 * up_, -0.16 + up_),
+        ],
+        4,
+    );
+    t.taper(&line, 0.2 * k, 0.14 * k, FUR);
+    fx.tool(t);
+    let edge = |pts: &[P], w: f64| -> Vec<(P, f64)> { pts.iter().map(|&p| (place.point(p), w * k)).collect() };
+    fx.band(
+        h,
+        edge(&smooth(&[(-1.25, 1.0), (-0.75, 1.34 + y), (-0.05, 1.46 + y)], 4), 0.06),
+        EDGE,
+        0.0,
+        false,
+        1.0,
+    );
+    fx.band(h, edge(&line[4..], 0.045), EDGE, 0.0, false, 1.0);
+    for x in [-0.24, 0.28] {
+        fx.band(
+            h,
+            edge(&[q(x - 0.15, 0.06), q(x, -0.02), q(x + 0.15, 0.06)], 0.045),
+            LAVENDER,
+            0.2,
+            false,
+            1.0,
+        );
+    }
+    for (x, y, from) in [
+        (0.78, 0.0, 0.26),
+        (0.76, -0.22, 0.26),
+        (-0.66, 0.0, -0.22),
+        (-0.64, -0.22, -0.22),
+    ] {
+        fx.band(
+            h,
+            edge(&[q(from, -0.12), q(x, y)], 0.022),
+            hex(0xd8d2ea),
+            0.0,
+            false,
+            0.9,
         );
     }
 }
