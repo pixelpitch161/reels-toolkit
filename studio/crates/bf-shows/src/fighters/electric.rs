@@ -3,8 +3,11 @@
 //! nowhere, and lightning in folded planks. One law runs through all of it: if it looks, it goes wrong.
 //!
 //! - Ordinary, Wait for it (straight, chain): it catches a bolt, sticks it on the enemy like a fuse, turns its back and
-//!   strolls away, while the enemy goes black from below into a cartoon's bomb. It does not look at the bang. (One time in
-//!   three its bubble of gum bursts with it; one time in three the fuse goes out, and it looks.)
+//!   strolls away, while the enemy goes black from below into a cartoon's bomb. It does not look at the bang. (Later in
+//!   the match its bubble of gum bursts with it, or the fuse goes out, and it looks.) The second time it brings its jump
+//!   leads: the red clip on the one ear, the black one on the other, and then the current; and from the first enemy
+//!   one lead goes on to the next. The third time the bolts lie down in folds from enemy to enemy, and whoever is
+//!   struck has its dark glasses on: all of them nod, as cool as it is. That it has to look at.
 //! - LV2, DISTORTION (freeze): a guitar pedal clanks down round the enemy, which is its switch. It throws its plug over
 //!   its shoulder, right into the jack; a round wave goes in, a square one comes out: the enemy is a cube, and a cube
 //!   does not roll when it is its turn.
@@ -566,10 +569,13 @@ enum Tale {
 
 /// Where it is at the beat `b`, with the enemy at `c`.
 fn stroll(s: &Strike, c: P, tale: Tale, b: f64) -> P {
-    if opening(s) {
-        return s.me;
-    }
     let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    if opening(s) {
+        // (no time before the bang: it strolls into the picture after it, and out again)
+        let front = (c.0 - 4.0 * d, c.1 + 2.0);
+        let there = strides(seg(b, 0.1, 1.35), 3.0) * (1.0 - strides(seg(b, 2.3, 3.8), 3.0));
+        return along(s.me, front, there);
+    }
     let near = (c.0 - 2.15 * d, c.1 + 0.45);
     // (toward us: the bang is behind it)
     let front = (c.0 - d * (0.55 * dist(s.me, c)).min(4.3), c.1 + 1.7);
@@ -591,16 +597,475 @@ fn stroll(s: &Strike, c: P, tale: Tale, b: f64) -> P {
     }
 }
 
+/// Which of its three it is: by count, never by chance. (Every other time the bomb comes, the fuse goes out, or its gum
+/// bursts with it.)
 fn wait_for_it(fx: &mut Fx, s: &Strike) {
+    match s.nth % 3 {
+        0 => bombed(fx, s),
+        1 => jump_start(fx, s),
+        _ => too_cool(fx, s),
+    }
+}
+
+/// The balls the shot strikes and jumps to, in that order: the beat, the ball's middle, the blow (none where it met nobody).
+fn struck(s: &Strike, c: P) -> Vec<(f64, P, Option<Blow>)> {
+    let mut out: Vec<(f64, P, Option<Blow>)> = Vec::new();
+    for hit in &s.blows {
+        if hit.i == 0 || hit.kind == HitKind::Jump {
+            out.push((0.5 * hit.slot as f64, hit.at, Some(*hit)));
+        }
+    }
+    if out.is_empty() {
+        out.push((0.0, c, None));
+    }
+    out
+}
+
+/// Out onto the page: where it stands, its back to the enemy at `c`, from the beat -2.7 until it goes home at `goes`.
+fn out_front(s: &Strike, c: P, goes: f64) -> P {
+    let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let front = (c.0 - d * (0.66 * dist(s.me, c)).clamp(4.0, 5.1), c.1 + 1.9);
+    let there = strides(s.on(-3.75, -2.7), 2.0) * (1.0 - strides(s.on(goes, goes + 1.1), 3.0));
+    along(s.me, front, there)
+}
+
+// ---- The enemy's battery is flat: jump leads
+
+/// The red lead and the black one.
+const LEADS: [Col; 2] = [hex(0xf5304a), hex(0x33364a)];
+
+/// A crocodile clip, its jaws' tips at `at` and pointing at `way`, `open` wide (0 to 1), its handles in `col`.
+fn clip(fx: &mut Fx, at: P3, way: f64, open: f64, k: f64, col: Col) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    let g = 0.5 * open;
+    for v in [-1.0, 1.0] {
+        // a jaw of steel with its teeth, and the handle that is squeezed
+        t.slab(
+            &[
+                (-0.8, 0.0),
+                (-0.75, 0.36 * v),
+                (-0.1, (0.46 + g) * v),
+                (0.3, (0.2 + g) * v),
+                (0.16, (0.0 + g) * v),
+                (0.0, (0.18 + g) * v),
+                (-0.16, (0.0 + g) * v),
+                (-0.32, (0.18 + 0.9 * g) * v),
+                (-0.48, (0.0 + 0.7 * g) * v),
+            ],
+            hex(0xe9eef6),
+        );
+    }
+    for v in [-1.0, 1.0] {
+        t.slab(
+            &[
+                (-0.55, 0.06 * v),
+                (-0.62, 0.52 * v),
+                (-1.2, (0.7 - 0.2 * open) * v),
+                (-2.0, (0.98 - 0.42 * open) * v),
+                (-2.2, (0.56 - 0.42 * open) * v),
+                (-1.3, 0.1 * v),
+            ],
+            col,
+        );
+    }
+    t.dot((-0.72, 0.0), 0.2 * k, SPARK);
+    fx.tool(t);
+}
+
+/// Where a clip bites the ball at `c`, `far` from its middle: an ear, the near one (`x` -1) or the far one (1) of a ball that
+/// is come at from the side `d`; and the way it points there.
+fn ear(c: P, x: f64, d: f64, far: f64) -> (P, f64) {
+    let a = -PI / 2.0 + 0.92 * x * d;
+    (polar(c, a, far - 0.1), a + PI)
+}
+
+/// A lead's cable from `from` over `sag` to `to`, `r` thick, a lump of current in it at `live` (0 to 1; none at 0).
+#[allow(clippy::too_many_arguments)] // a cable's own numbers
+fn lead(fx: &mut Fx, h: f64, from: P, to: P, sag: f64, r: f64, live: f64, col: Col) {
+    let mid = along(from, to, 0.5);
+    let pts: Vec<(P, f64)> = curve(from, (mid.0, mid.1 + sag), to, 26)
+        .iter()
+        .enumerate()
+        .map(|(j, &q)| {
+            let lump = (1.0 - ((j as f64 / 26.0 - live) * 6.0).abs()).max(0.0);
+            (q, r + if live > 0.0 { 0.16 * lump } else { 0.0 })
+        })
+        .collect();
+    fx.pipe(h, &pts, col, 0.3);
+}
+
+/// Both leads from `from` to the ball at `c`, each clip as far on its way as `u` says (0 leaves, 1 bites), let go again by
+/// `off_` (0 to 1); `far` is where they bite, `kiss` how far they have met in the middle, where the ball was.
+#[allow(clippy::too_many_arguments)] // a pair of leads' own numbers
+fn leads(fx: &mut Fx, from: P, c: P, d: f64, u: [f64; 2], off_: f64, far: f64, kiss: f64, live: f64) {
+    for i in [1, 0] {
+        if u[i] <= 0.0 || off_ >= 1.0 {
+            continue;
+        }
+        // the red one takes the near ear, the black one goes over its head and takes the far one
+        let x = if i == 0 { -1.0 } else { 1.0 };
+        let on = u[i] * (1.0 - eio(off_));
+        let (bite, bites) = ear(c, x, d, far);
+        let bite = along(bite, (c.0 + 0.2 * x * d, c.1 - 0.1), kiss);
+        let mut p = along(from, bite, on);
+        p.1 -= if i == 0 { 1.4 } else { 2.6 } * bump(on);
+        let spin = if i == 0 { 1.0 - on } else { 1.4 * (1.0 - on) };
+        let way = bites - d * TAU * spin * 0.8;
+        let open = if on >= 1.0 {
+            0.1
+        } else {
+            eo(seg(on, 0.0, 0.3)).max(seg(1.0 - on, 0.0, 0.1))
+        };
+        let (h, sag) = if i == 0 { (MID + 0.15, 1.3) } else { (LOW + 0.2, -1.4) };
+        lead(
+            fx,
+            h,
+            from,
+            polar(p, way, -1.9),
+            sag * (0.3 + 0.7 * on),
+            0.15,
+            live,
+            LEADS[i],
+        );
+        clip(fx, up(p, MID + 0.55 + 1.5 * bump(on)), way, open, 0.95, LEADS[i]);
+    }
+}
+
+/// It is wired to it: clack on the one ear, clack on the other, and then it gets the current; the next one gets it from
+/// that one. And they start: they shake and puff like old cars. It stands before them and has not looked once.
+fn jump_start(fx: &mut Fx, s: &Strike) {
     fx.no_launch();
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
     let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
-    let tale = match (opening(s), s.seed % 3) {
-        (true, _) | (_, 0) => Tale::Strolls,
-        (_, 1) => Tale::Gum,
-        _ => Tale::Dud,
+    let b = s.b;
+    let hits = struck(s, c);
+    let c = hits[0].1;
+    const LETS_GO: f64 = 2.45;
+    let nod = fade(s.since(b.floor()), 0.25) * f64::from(b > 0.9 && b < LETS_GO);
+    let shocked = fade(s.now.max(0.0), 0.5) * f64::from(s.age >= 0.0);
+    let turned = eio(s.on(-2.95, -2.6));
+    let mut it = Cool {
+        at: out_front(s, c, 2.75),
+        size: lerp(1.16, 1.3, s.on(-3.6, -2.6)) - 0.14 * s.on(2.8, 3.8),
+        face: d * lerp(0.62, -0.5, turned),
+        out: pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.75, 3.95))),
+        ..CALM
+    };
+    // over its shoulder they go: a jerk of the neck for each
+    let throws = fade(s.since(-2.0), 0.3) * f64::from(b >= -2.0) + fade(s.since(-1.5), 0.3) * f64::from(b >= -1.5);
+    it.lean = d * (lerp(-OVER, OVER, turned) + 0.55 * throws + 0.12 * nod);
+    it.at.1 += 0.14 * nod;
+    it.at.0 += 0.05 * shocked * sin(s.t * 90.0);
+    it.squash = -0.1 * nod;
+    let first = &hits[0].2;
+    let far = if first.is_some_and(|h| h.shielded) { 1.8 } else { 1.0 };
+    let gone = first.is_some_and(|h| h.popped);
+    let kiss = if gone { ei(s.on(0.3, 0.6)) } else { 0.0 };
+    let live = if b < 0.0 { seg(b, -0.5, 0.0) } else { 0.0 };
+    let root = (it.at.0 + 0.5 * d * it.size, it.at.1 - 0.75 * it.size);
+    let u = [
+        ei(s.on(-2.0, -1.0)).max(s.on(-2.0, -1.0) * 0.8),
+        ei(s.on(-1.5, -0.5)).max(s.on(-1.5, -0.5) * 0.8),
+    ];
+    let u = [if b >= -1.0 { 1.0 } else { u[0] }, if b >= -0.5 { 1.0 } else { u[1] }];
+    let off_ = s.on(LETS_GO, LETS_GO + 0.45);
+    leads(fx, root, c, d, u, off_, far, kiss, live);
+    for (i, bites) in [-1.0, -0.5].into_iter().enumerate() {
+        let (p, _) = ear(c, if i == 0 { -1.0 } else { 1.0 }, d, far);
+        fx.star(up(p, MID + 0.8), 0.95, WHITE, s.since(bites), s.seed + i as u64);
+    }
+    if b > -3.4 && b < -2.0 {
+        // both clips in its cable's hand, snapping: clack, clack
+        let snaps = fade(s.since((2.0 * b).floor() / 2.0), 0.18);
+        for (i, a) in [(0, -0.9), (1, -2.0)] {
+            let k = 0.95 * pop(s.on(-3.4 + 0.2 * i as f64, -3.1 + 0.2 * i as f64));
+            let p = (it.at.0 + d * 1.3 * cos(a), it.at.1 + 1.6 * sin(a));
+            clip(fx, up(polar(p, a, 1.3), MID + 0.7), a, 1.0 - snaps, k, LEADS[i]);
+        }
+    }
+    stands(fx, s, &it);
+    // from the first one on to the next, and on: one lead each, one clip
+    for (i, q) in hits.windows(2).enumerate() {
+        let ((b0, p, _), (b1, c, hit)) = (q[0], q[1]);
+        let u = seg(b, b0 + 0.05, b1);
+        if u <= 0.0 || off_ >= 1.0 {
+            continue;
+        }
+        let d = if c.0 >= p.0 { 1.0 } else { -1.0 };
+        let far = if hit.is_some_and(|h| h.shielded) { 1.8 } else { 1.0 };
+        let (bite, bites) = ear(c, -1.0, d, far);
+        let on = if u >= 1.0 { 1.0 } else { ei(u) } * (1.0 - ei(off_));
+        let from = off(p, angle(p, bite), 0.9, 0.0);
+        let at = along(from, bite, on);
+        let way = bites - d * 4.0 * (1.0 - on);
+        let col = LEADS[(i + 1) % 2];
+        lead(fx, MID + 0.15, from, polar(at, way, -1.6), -0.5, 0.14, 0.0, col);
+        let open = if on >= 1.0 { 0.1 } else { 1.0 };
+        clip(fx, up(at, MID + 0.5), way, open, 0.8 * (1.0 - off_), col);
+    }
+    for (i, (beat, c, hit)) in hits.iter().enumerate() {
+        current(
+            fx,
+            s,
+            *c,
+            *hit,
+            s.since(*beat).max(if i == 0 { s.now } else { -9.0 }),
+            d,
+            i as u64,
+        );
+    }
+}
+
+/// What the current does to the ball at `c`, `now` seconds after it got it: spikes of it all round, a spark from cheek to
+/// cheek; and then it runs, shaking, with a puff behind it on every eighth.
+fn current(fx: &mut Fx, s: &Strike, c: P, hit: Option<Blow>, now: f64, d: f64, i: u64) {
+    if now < 0.0 || s.age < 0.0 && i > 0 {
+        return;
+    }
+    let flick = (s.t * 16.0).floor() as u64 + 31 * i;
+    let big = if i == 0 { 1.0 } else { 0.72 };
+    let k = eo(seg(now, -0.02, 0.05)) * (1.0 - ei(seg(now, 0.3, 0.5)));
+    if k > 0.05 {
+        let mut t = Tool::new(Place::page(LOW));
+        for (share, col) in [(1.0, SOOT), (0.92, SPARK), (0.68, WHITE)] {
+            let r = 3.1 * big * share * k;
+            t.slab(&jagged(c, r, 13, 0.6, 0.25, 0.4 * rnd(flick, 1), flick / 2), col)
+                .flat();
+        }
+        fx.tool(t);
+        fx.lit(up(c, 3.0), SPARK, 0.8 * k, 5.0);
+    }
+    if now < 0.62 {
+        for (y, seed) in [(-2.1, 0), (-1.5, 7)] {
+            let arch = [(c.0 - 0.85, c.1 - 0.75), (c.0, c.1 + y), (c.0 + 0.85, c.1 - 0.75)];
+            fx.bolt(MID + 0.75, &arch, 0.2, NEON, 1.0, flick + seed);
+        }
+    }
+    let Some(hit) = hit.filter(|h| !h.popped) else {
+        smoke(fx, c, now - 0.3, 4, 0.6, s.seed + 40 + i);
+        return;
+    };
+    // it runs
+    let runs = eo(seg(now, 0.35, 0.6)) * (1.0 - s.on(3.0, 3.5));
+    let buzz = fade(now, 0.6);
+    let shake = 0.13 * buzz + 0.07 * runs;
+    if !hit.shielded {
+        fx.pose(
+            hit.ball,
+            Pose {
+                off: (
+                    shake * sin(s.t * 91.0),
+                    0.8 * shake * sin(s.t * 77.0) - 0.7 * bump(seg(now, 0.0, 0.3)),
+                ),
+                lift: 1.2 * bump(seg(now, 0.0, 0.3)),
+                squash: 0.1 * buzz * sin(s.t * 60.0),
+                way: 0.0,
+                roll: (14.0 * buzz + 5.0 * runs) * sin(s.t * 53.0),
+                ..Pose::REST
+            },
+        );
+    }
+    for j in 0..2 {
+        let e = (2.0 * s.b).floor() / 2.0 - 0.5 * f64::from(j);
+        let u = s.since(e) / (0.85 * s.beat);
+        if runs > 0.3 && s.b < 3.4 && s.since(e) < now - 0.2 && u < 1.0 {
+            let p = (c.0 + d * (1.35 + 1.5 * eo(u)), c.1 + 0.75 - 0.6 * u);
+            fx.puff(
+                up(p, MID + 0.3),
+                0.8,
+                mix(SMOKE, WHITE, 0.35),
+                0.15 + 0.85 * u,
+                s.seed + 9 * i + (2.0 * e) as i64 as u64,
+            );
+        }
+    }
+}
+
+// ---- Everybody is cool now
+
+/// A bolt in folds as wide as a ball, laid from it to the enemy fold by fold on the eighths, and on to the next and the next.
+/// It burns a pair of dark glasses on each of them; and there they all are, nodding, as cool as it is. Now it does look.
+fn too_cool(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let b = s.b;
+    let hits = struck(s, c);
+    let c = hits[0].1;
+    let last = hits[hits.len() - 1].0;
+    let looks = last + 0.55;
+    let away = (last + 1.75).max(2.4);
+    let turned = eio(s.on(-2.95, -2.6));
+    let back = eio(seg(b, looks, looks + 0.25)) * (1.0 - eio(seg(b, away, away + 0.3)));
+    let mut it = Cool {
+        at: out_front(s, c, away + 0.3),
+        size: lerp(1.16, 1.3, s.on(-3.6, -2.6)) - 0.14 * s.on(3.0, 3.9),
+        face: d * lerp(lerp(0.62, -0.62, turned), 0.6, back),
+        out: pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.8, 3.98))),
+        shades: -back,
+        eyes: back,
+        ..CALM
+    };
+    // its neck is up in the air like an aerial, and the lightning takes the offer: once, twice
+    let aerial = eio(s.on(-3.2, -2.9)) * (1.0 - eio(seg(b, last + 0.1, last + 0.4)));
+    it.lean = d * lerp(lerp(-OVER, OVER, turned), 0.12, aerial);
+    let knocks = fade(s.since(-3.0), 0.25) * f64::from(b >= -3.0) + fade(s.since(-2.5), 0.25) * f64::from(b >= -2.5);
+    it.squash = -0.12 * knocks;
+    it.at.0 += 0.16 * back * bump(seg(b, looks + 0.2, looks + 0.5)) * d;
+    let tip = it.tip();
+    for (k, at) in [(0u64, -3.0), (1, -2.5)] {
+        let comes = ei(s.on(at - 0.2, at));
+        let goes = seg(b, at + 0.12, at + 0.3);
+        if comes > 0.0 && goes < 1.0 {
+            let x = if k == 0 { 1.4 } else { -1.6 };
+            let pts = corners((tip.0 + x, tip.1 - 8.0), tip, 3, 0.7);
+            lightning(fx, MID + 1.0, &cut(&pts, comes), 1.0 * (1.0 - goes), 0.4 * (1.0 - goes));
+        }
+        fx.star(up(tip, MID + 1.1), 1.2, NEON, s.since(at), s.seed + k);
+    }
+    stands(fx, s, &it);
+    // the folds, one an eighth
+    let breaks = last + 0.45;
+    let step = |u: f64, n: f64| {
+        let x = u.clamp(0.0, 1.0) * n;
+        (x.floor() + ei(seg(x.fract(), 0.35, 1.0))) / n
+    };
+    let rim = |c: P, from: P, hit: &Option<Blow>| {
+        polar(
+            c,
+            angle(c, from),
+            if hit.is_some_and(|h| h.shielded) { 1.8 } else { 0.85 },
+        )
+    };
+    let mut legs: Vec<(Vec<P>, f64, f64, f64)> = Vec::new();
+    let from = if b < -2.0 || b > breaks { tip } else { it.tip() };
+    legs.push((
+        corners(from, rim(c, from, &hits[0].2), 4, 0.85),
+        step(s.on(-2.0, 0.0), 4.0),
+        1.25,
+        0.75,
+    ));
+    for q in hits.windows(2) {
+        let ((b0, p, _), (b1, c, hit)) = (&q[0], &q[1]);
+        let a = angle(*p, *c);
+        legs.push((
+            corners(polar(*p, a, 0.85), rim(*c, *p, hit), 2, 0.6),
+            ei(seg(b, *b0, *b1)),
+            0.95,
+            0.6,
+        ));
+    }
+    for (i, (pts, u, w0, w1)) in legs.iter().enumerate() {
+        if *u <= 0.01 || b < -2.0 {
+            continue;
+        }
+        if b < breaks {
+            let on = cut(pts, *u);
+            let w1 = lerp(*w0, *w1, *u);
+            lightning(fx, MID + if i == 0 { 0.7 } else { 0.4 }, &on, *w0, w1);
+            if *u < 1.0 {
+                spark(fx, up(on[on.len() - 1], MID + 1.2), 0.7, s.t);
+            }
+        } else {
+            for (j, q) in pts.windows(2).enumerate().step_by(2) {
+                let at = up(along(q[0], q[1], 0.5), MID + 0.8);
+                pieces(fx, at, s.since(breaks), 3, 3.6, s.seed + (10 * i + j) as u64);
+            }
+        }
+    }
+    // what it burns on them
+    for (i, (beat, c, hit)) in hits.iter().enumerate() {
+        let now = s.since(*beat).max(if i == 0 { s.now } else { -9.0 });
+        if now < 0.0 || s.age < 0.0 {
+            continue;
+        }
+        fx.star(
+            up(polar(*c, angle(*c, it.at), 0.9), MID + 0.9),
+            if i == 0 { 1.9 } else { 1.4 },
+            NEON,
+            now,
+            s.seed + 5 + i as u64,
+        );
+        fx.lit(up(*c, 3.0), NEON, 0.8 * fade(now, 0.45), 5.0);
+        smoke(fx, (c.0, c.1 - 0.7), now - 0.12, 4, 0.5, s.seed + 60 + i as u64);
+        let gone = hit.is_none_or(|h| h.popped);
+        let on = pop(seg(now, 0.06, 0.2));
+        let ends = 1.0 - ei(s.on(3.35, 3.6));
+        let k = on * ends;
+        // on the eighths they nod, all at once, their chins up
+        let beats = b > last + 0.4;
+        let nod = if beats {
+            fade(s.since((2.0 * b).floor() / 2.0), 0.2)
+        } else {
+            0.0
+        };
+        let cool = eio(seg(b, last + 0.3, last + 0.6)) * ends;
+        let tilt = if (b.floor() as i64).rem_euclid(2) == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let mut at = *c;
+        let mut roll = 0.0;
+        if gone {
+            // (nobody behind them: they hang there, and then they have noticed)
+            let falls = ei(seg(now, 0.75, 1.0));
+            at.1 += 0.55 * falls;
+            roll = 0.5 * falls;
+        } else if let Some(h) = hit.filter(|h| !h.shielded) {
+            let off_ = (0.12 * tilt * cool, 0.22 * nod - 0.12 * cool);
+            fx.pose(
+                h.ball,
+                Pose {
+                    off: off_,
+                    roll: 11.0 * tilt * cool,
+                    squash: -0.09 * nod,
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+            at = (c.0 + off_.0, c.1 + off_.1);
+            roll = 0.17 * tilt * cool;
+        }
+        if k > 0.05 && !hit.is_some_and(|h| h.shielded) {
+            let theirs = Cool {
+                at,
+                size: 1.12,
+                face: -0.42 * d,
+                ..CALM
+            };
+            let mut t = Tool::new(Place::facing(up(at, MID + 0.6), roll).scaled(1.12 * k, 1.12 * k));
+            glasses(&mut t, &theirs);
+            fx.tool(t);
+            // a glint runs over them as they sit
+            let glint = seg(b, last + 0.6, last + 0.95);
+            if glint > 0.0 && glint < 1.0 {
+                let g = (at.0 + 0.75 * d, at.1 - 0.55);
+                fx.star(up(g, MID + 1.0), 0.6, WHITE, 0.16 * glint, 3);
+            }
+        }
+    }
+}
+
+// ---- The bomb
+
+fn bombed(fx: &mut Fx, s: &Strike) {
+    fx.no_launch();
+    let Some(shot) = s.shots.first() else { return };
+    let (touch, way) = shot.at(1.0);
+    let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    let d = if c.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let tale = match s.nth / 3 % 3 {
+        0 => Tale::Strolls,
+        1 => Tale::Dud,
+        _ => Tale::Gum,
     };
     let b = s.b;
     // it: over to the enemy, the bolt on its head, and away
