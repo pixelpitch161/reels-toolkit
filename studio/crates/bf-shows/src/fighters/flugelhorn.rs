@@ -1755,6 +1755,15 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     let purr = sin(s.t * 26.0) * sits;
     let rub = 0.10 * sin(s.b * TAU) * hugs * (1.0 - home);
     let lamp_at = (at.0 + d * (2.55 - 0.15 * hugs) * size, at.1 + 0.75 * size);
+    // (under it: its cheek lies on the shade, its wings go round it)
+    lamp_itself(
+        fx,
+        lamp_at,
+        MID + 0.72,
+        0.10 * d - 0.16 * squash + 0.3 * rub,
+        size * 1.12,
+        down * (1.0 - lights),
+    );
     Moth {
         at,
         way: angle((0.0, 0.0), (2.5 * d, -0.45)) + rub,
@@ -1773,15 +1782,6 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         ..MOTH
     }
     .shown(fx, s);
-    // (its cheek lies on the shade)
-    lamp_itself(
-        fx,
-        lamp_at,
-        MID + 0.72,
-        0.10 * d - 0.16 * squash + 0.3 * rub,
-        size * 1.12,
-        down * (1.0 - lights),
-    );
     if (0.0..0.6).contains(&landed) {
         fx.dust((lamp_at.0, lamp_at.1 + 0.3), 2.2, seg(landed, 0.0, 0.6), s.seed);
     }
