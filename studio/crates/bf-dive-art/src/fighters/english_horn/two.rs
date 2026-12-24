@@ -366,7 +366,7 @@ pub fn looks_away(b: f64) -> Body {
 /// They stand there, catch a hit each, and sink back.
 pub fn stand_by(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     for which in 0..2 {
-        let foe = s.nearest(s.foot(it.by), 2000.0, |f| f == it.by || s.color(f) == s.color(it.by));
+        let foe = s.nearest(s.foot(it.by), 2000.0, |f| f == it.by || s.ring(f) == s.ring(it.by));
         let (mut n, swell) = stands(s, it.by, which, foe, b);
         let caught = it.all("caught").find(|t| t.n as usize == which);
         let Some(t) = caught else {

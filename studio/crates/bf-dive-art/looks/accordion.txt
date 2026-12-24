@@ -5,7 +5,7 @@ short cut to the front, past somebody; ACCORDION:a>0,1 + OBOE | TUBA + HARP; pit
 # PAPER DOLLS: a chain of three, and the next Short cut folds them all in
 * paper dolls; ACCORDION:2>1,3,a>0,2 | TUBA:-; plain 1,4 | 4,2; 1: -3.5..9.5 /0.5
 # DA CAPO: the Tuba walks up to strike, and is pulled back
-* da capo; ACCORDION:3>1,1 | TUBA:a>2,2; plain 0,1 | 4,3; 1: -3.5..6 /0.5
+* da capo; ACCORDION:3>0,1 | TUBA:a>1,2; plain 0,0 | 4,3; 1: -3.5..6 /0.5
 # PAGE TURNER: the right half comes down on the left one
-* page turner; ACCORDION:low>2,1 | TUBA; plain 2,2 | 4,3; 1: -3.5..3 /0.5
+* page turner; ACCORDION:low>0,1 | TUBA; plain 0,2 | 4,3; 1: -3.5..3 /0.5
 page turner with a gap and a friend; ACCORDION:low>3,4 + OBOE | TUBA + HARP; pit 3,5 1,4 | 1,2 4,3; 1: -3.5..3 /0.5

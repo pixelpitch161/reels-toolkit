@@ -9,7 +9,7 @@ const BEGINS: f64 = -1.1;
 /// When it springs flat, and when it is.
 const SPRINGS: (f64, f64) = (0.14, 0.5);
 
-fn steep(b: f64) -> f64 {
+pub fn steep(b: f64) -> f64 {
     if b < SPRINGS.0 {
         STEEP * (0.34 * eo(seg(b, BEGINS, -0.6)) + 0.66 * ei(seg(b, -0.6, -0.02)))
     } else {
@@ -50,7 +50,7 @@ fn fold(s: &Scene, p: &Played, b: f64) -> Option<Fold> {
     .map(|(i, l)| {
         let (col, k) = if i % 2 == 0 { (PALE, 0.75) } else { (MAGENTA, 0.85) };
         let k = k * seg(tilt, 0.0, 0.5);
-        l.painted(col, k).glowing(col, 0.25 * k).thick(9.0).sides(DEEP)
+        l.painted(col, k).glowing(col, 0.12 * k).thick(9.0).sides(DEEP)
     })
     .collect();
     // (with nothing in between it is only pulled up close)
@@ -141,8 +141,8 @@ pub fn short_cut(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             }
         }
     }
-    if let Some(foe) = p.told("folds").and_then(|t| t.who.first().copied()) {
-        dizzy(fx, s.top(foe), 0.55 * b, there(b, 0.3, 2.2, 0.25), GOLD);
+    for &v in p.told("folds").iter().flat_map(|t| &t.who) {
+        dizzy(fx, s.top(v), 0.55 * b, there(b, 0.3, 2.2, 0.25), GOLD);
     }
 }
 

@@ -99,7 +99,7 @@ impl Lasts for Own {
             return;
         };
         if far(nearest) < far(fight.at(blow.foe)) {
-            tear(fight, it, Squares::just(nearest));
+            tear(fight, it, Squares::just(nearest), 0.0);
         }
     }
 
@@ -165,8 +165,8 @@ impl Lasts for Own {
     }
 }
 
-/// These copies are torn, and the real one feels every one of them.
-fn tear(fight: &mut Fight, it: It, gone: Squares) {
+/// These copies are torn, and the real one feels every one of them. `by`: 1 more than who has folded them in, or 0.
+fn tear(fight: &mut Fight, it: It, gone: Squares, by: f64) {
     let own = fight.stays.iter().find(|s| s.id == it.id).map(|s| s.own);
     let Some(All::Accordion(Own::Dolls { on, copies })) = own else {
         return;
@@ -177,7 +177,7 @@ fn tear(fight: &mut Fight, it: It, gone: Squares) {
     }
     let who = usize::from(on);
     fight.becomes(it, Own::Dolls { on, copies: left });
-    fight.does(it, say("rip").all(gone).on(who));
+    fight.does(it, say("rip").all(gone).on(who).n(by));
     fight.spread(who, left);
     for _ in gone {
         if fight.alive(who) {
@@ -239,7 +239,9 @@ fn short_cut(fight: &mut Fight, me: usize, foe: usize) {
     };
     let folded: Squares = row.iter().copied().take(n).collect();
     let say = row.iter().take(n).fold(say("folds").at(row[n]), |say, &q| say.at(q));
-    fight.tell(me, say.on(foe).whom(fight.there().only(|v| folded.has(fight.at(v)))));
+    // (who is at the end, and everybody else who stands on it)
+    let with = fight.there().only(|v| v != foe && folded.has(fight.at(v)));
+    fight.tell(me, with.into_iter().fold(say.on(foe), |say, v| say.on(v)));
     let whole = folded.and(Squares::just(row[n]));
     let pinched = fight.foes_on(me, folded).only(|v| v != foe);
     // (all paper in that row is folded in with it)
@@ -249,12 +251,16 @@ fn short_cut(fight: &mut Fight, me: usize, foe: usize) {
         .filter(|s| matches!(s.own, All::Accordion(Own::Dolls { on, copies }) if !copies.both(whole).none() && fight.against(me, on.into())))
         .map(|s| s.it())
         .collect();
-    fight.hit(me, foe, 1.0);
-    for v in pinched {
-        fight.hit(me, v, 0.5);
-    }
     for it in dolls {
-        tear(fight, it, whole);
+        tear(fight, it, whole, 1.0 + me as f64);
+    }
+    if fight.alive(foe) {
+        fight.hit(me, foe, 1.0);
+    }
+    for v in pinched {
+        if fight.alive(v) {
+            fight.hit(me, v, 0.5);
+        }
     }
 }
 

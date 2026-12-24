@@ -13,11 +13,21 @@ fn pleats(fx: &mut Fx, from: P3, to: P3, wide: f64) {
         let (a, z) = (f64::from(i) / f64::from(N), f64::from(i + 1) / f64::from(N));
         let mut t = Tool::new(Place::axis(between(from, to, a), way));
         let (l, r) = (long * (z - a), 0.5 * wide);
-        let v = 0.68 * r;
-        t.slab(&[(0.0, -v), (0.5 * l, -r), (0.5 * l, r), (0.0, v)], MAGENTA);
-        t.slab(&[(0.5 * l, -r), (l, -v), (l, v), (0.5 * l, r)], DEEP);
-        let w = (0.12 * l).clamp(1.2, 3.4);
-        t.taper(&[(0.5 * l, -r), (0.5 * l, r)], w, w, PALE).flat();
+        let v = lerp(0.9, 0.68, seg(l, 4.0, 12.0)) * r;
+        if l > 7.0 {
+            t.slab(&[(0.0, -v), (0.5 * l, -r), (0.5 * l, r), (0.0, v)], MAGENTA);
+            t.slab(&[(0.5 * l, -r), (l, -v), (l, v), (0.5 * l, r)], DEEP);
+            let w = (0.12 * l).clamp(1.0, 3.4);
+            t.taper(&[(0.5 * l, -r), (0.5 * l, r)], w, w, PALE).flat();
+        } else {
+            // (shut: nothing but its colour, with thin dark lines)
+            t.slab(&[(0.0, -r), (l, -r), (l, r), (0.0, r)], MAGENTA);
+            t.slab(
+                &[(0.0, -r), (0.3 * l, -r), (0.3 * l, r), (0.0, r)],
+                if i % 2 == 0 { DEEP } else { PALE },
+            )
+            .flat();
+        }
         if i == 0 {
             frame(&mut t, -5.0, 0.5 * wide + 4.0);
         }
@@ -44,9 +54,15 @@ fn frame(t: &mut Tool, x: f64, r: f64) {
     }
 }
 
-/// On which side of the one who stands at `at` the bellows is bolted down: away from the Accordion.
+/// On which side of the one who stands at `at` the bellows is bolted down: away from the Accordion, if there is room.
 fn side(s: &Scene, by: usize, at: (f64, f64), t: f64) -> f64 {
-    if s.foot_at(by, t).0 > at.0 + 1.0 { -1.0 } else { 1.0 }
+    let side = if s.foot_at(by, t).0 > at.0 + 1.0 { -1.0 } else { 1.0 };
+    let x = bolted(at, side).0;
+    if x - 26.0 < s.geo.x0 || x + 26.0 > s.geo.x1() {
+        -side
+    } else {
+        side
+    }
 }
 
 /// The floor point it is bolted to.
@@ -103,7 +119,7 @@ pub fn bites(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let mid = between(from, to, 0.5);
             let at = Throw::new(rest, mid, 96.0).in_view(s, 40.0).at(lerp(u, u * u, 0.5));
             let breath = 0.5 + 0.5 * wave(b - 0.25);
-            let long = lerp(lerp(26.0, 64.0, breath), 44.0, seg(u, 0.0, 0.3)) + 40.0 * hop(b, -0.3, 0.0);
+            let long = lerp(lerp(34.0, 78.0, breath), 48.0, seg(u, 0.0, 0.3)) + 40.0 * hop(b, -0.3, 0.0);
             let turn = dmath::TAU * eo(u) * side;
             let (own, last) = ((1.0, 0.0), (to.0 - from.0, to.2 - from.2));
             let d = dmath::hypot(last.0, last.1).max(1.0);
