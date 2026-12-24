@@ -219,14 +219,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASS CLARINET",
         winds: [
-            // Foghorn
-            Wind::by_path(&[A1]),
-            // FOG BANK
-            Wind::by_path(&[A1, A2, A3]),
-            // MOTORBOAT
-            Wind::by_path(&[A1, A2, A3]),
-            // SHIP’S HORN
-            Wind::from(&[A1, A1N, A2, A2N, A4], A3),
+            // Tug life
+            Wind::from(&[A1, A2], A3),
+            // OH BUOY
+            Wind::from(&[A1, A1N, A2, A2N, A3N], A4N),
+            // SHIP AHOY
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // BIGGER BOAT
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {
