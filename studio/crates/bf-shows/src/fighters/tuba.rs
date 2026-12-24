@@ -114,8 +114,49 @@ fn the_bell(fx: &mut Fx, s: &Strike) {
         toll(fx, s, touch, way, shot.age, load == Load::Pieces);
         if load == Load::Pieces {
             pieces(fx, s, touch, way);
+        } else {
+            for b in s.blows.iter().filter(|b| b.slot == 0 && b.landed()) {
+                hums(fx, s, b);
+            }
         }
     }
+}
+
+/// Whom the bell has struck cannot stop humming: the ball shivers, and its hum stands in the air at both its sides, louder
+/// on each beat and less from one to the next, until the third.
+fn hums(fx: &mut Fx, s: &Strike, b: &Blow) {
+    let left = s.on(0.45, 0.65) * (1.0 - s.on(1.9, 3.0));
+    let gone = s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed());
+    if left <= 0.0 || b.shielded || gone {
+        return;
+    }
+    let again = fade(s.since(s.b.floor()), 0.35);
+    let quick = sin(TAU * 10.0 * s.t);
+    let shiver = 0.11 * left * quick;
+    fx.pose(
+        b.ball,
+        Pose {
+            off: (shiver, 0.0),
+            roll: 6.0 * left * quick,
+            ..Pose::REST
+        },
+    );
+    let mut t = Tool::new(Place::page(MID + 0.35));
+    for side in [0.0, PI] {
+        for i in 0..3 {
+            let i = f64::from(i);
+            // the outermost goes first
+            let k = (1.5 * left - 0.3 * i).clamp(0.0, 1.0);
+            let r = 1.42 + 0.48 * i + 0.2 * again + 0.07 * sin(TAU * 10.0 * s.t + 2.0 * i);
+            let pts: Vec<P> = (0..=8)
+                .map(|j| polar((b.at.0 + shiver, b.at.1), side + 0.5 * k * (0.25 * f64::from(j) - 1.0), r))
+                .collect();
+            if k > 0.1 {
+                t.taper(&pts, 0.1, 0.1, FOAM).flat();
+            }
+        }
+    }
+    fx.tool(t);
 }
 
 /// The tuba's bell, its mouth's middle at `at` and pointing at `way`, `k` its size, drawn `sq` as long and as wide, its
