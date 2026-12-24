@@ -820,3 +820,48 @@ impl Fx<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every point of the page.
+    fn all() -> impl Iterator<Item = (f64, f64)> {
+        (-20..=20).flat_map(|i| (-20..=20).map(move |j| (f64::from(i) / 20.0 + 0.003, f64::from(j) / 20.0 + 0.003)))
+    }
+
+    /// The two halves of a torn card make the whole one, and share nothing.
+    #[test]
+    fn torn_halves_fit() {
+        let card = Card::paper(0, Place::facing((0.0, 0.0, 0.0), 0.0));
+        for seed in 0..8 {
+            let (a, b) = (card.clone().torn(true, seed), card.clone().torn(false, seed));
+            for (u, v) in all() {
+                assert!(a.left(u, v) != b.left(u, v), "{seed}: ({u}, {v})");
+            }
+            assert!(a.left(-0.5, 0.0) && b.left(0.5, 0.0));
+        }
+    }
+
+    /// Quarter by quarter a card goes until nothing is left of it, nor of its shadow.
+    #[test]
+    fn a_card_goes_by_quarters() {
+        let mut card = Card::new(0, Place::facing((0.0, 0.0, 0.0), 0.0));
+        let many = |card: &Card| all().filter(|p| card.left(p.0, p.1)).count();
+        let whole = many(&card);
+        for n in 0..4 {
+            card = card.without(n);
+            assert!(many(&card) < whole * (4 - n) / 4, "{n}");
+            assert_eq!(card.outlines().len(), 3 - n);
+        }
+        assert_eq!(many(&card), 0);
+        assert!(card.clone().without(9) == card);
+    }
+
+    /// What lies inside a line is what is left.
+    #[test]
+    fn only_what_is_inside_the_line_is_left() {
+        let card = Card::new(0, Place::facing((0.0, 0.0, 0.0), 0.0)).only(&[(-0.5, -0.5), (0.5, -0.5), (0.0, 0.5)]);
+        assert!(card.left(0.0, 0.0) && !card.left(-0.4, 0.3) && !card.left(0.0, 0.6));
+    }
+}

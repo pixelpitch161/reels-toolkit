@@ -516,3 +516,87 @@ impl Kept {
         on
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::fixtures::{art, picture, recorded};
+    use super::*;
+
+    /// Nothing asked for is nothing done, what keeps its colour keeps it, and a row slipped by nothing or by a whole stage is
+    /// where it was.
+    #[test]
+    fn a_picture_changes_only_as_asked() {
+        let m = &recorded()[0];
+        let pic = picture(m, art(m));
+        let (x, y, _) = pic.geo.whole();
+        let view = pic.geo.view((x, y, 1.0), (0.0, 0.0));
+        let was = pic.frame(900);
+        let kept: Vec<bool> = (0..was.w * was.h).map(|i| i % 7 == 0).collect();
+        let worked = |tricks: &Tricks| {
+            let mut img = was.clone();
+            let on = Shown {
+                view: &view,
+                geo: &pic.geo,
+                pics: pic.pictures(),
+                kept: &kept,
+                t: 15.0,
+            };
+            tricks.over(&mut img, &on);
+            img
+        };
+        assert!(worked(&Tricks::default()) == was);
+        let grey = worked(&Tricks {
+            grey: 1.0,
+            ..Tricks::default()
+        });
+        for (i, (a, b)) in (was.data.as_chunks::<3>().0.iter().zip(grey.data.as_chunks::<3>().0)).enumerate() {
+            let apart = b[0].abs_diff(b[1]).max(b[1].abs_diff(b[2]));
+            assert!(if kept[i] { a == b } else { apart < 24 }, "{i}: {a:?} {b:?}");
+        }
+        let still = Tricks {
+            tears: vec![Tear { row: 2.0, by: 0.0 }],
+            ..Tricks::default()
+        };
+        assert!(worked(&still) == was);
+        for tricks in [
+            Tricks {
+                snow: 0.5,
+                ..Tricks::default()
+            },
+            Tricks {
+                tape: 0.5,
+                ..Tricks::default()
+            },
+            Tricks {
+                apart: 3.0,
+                ..Tricks::default()
+            },
+            Tricks {
+                tears: vec![Tear { row: 2.0, by: 1.5 }],
+                ..Tricks::default()
+            },
+        ] {
+            assert!(worked(&tricks) != was, "{tricks:?}");
+        }
+    }
+
+    /// A fighter that flies at the viewer starts as its ball and ends as big as asked.
+    #[test]
+    fn a_viewer_grows_from_its_ball() {
+        let geo = Geo::new(6);
+        let (x, y, _) = geo.whole();
+        let view = geo.view((x, y, 1.0), (0.0, 0.0));
+        let from = (250.0, 250.0, Geo::BALL_R);
+        let at = |u: f64| {
+            Viewer::new(0, from, u)
+                .covers(&view, (360, 640))
+                .expect("on the screen")
+        };
+        let (first, last) = (at(0.0), at(1.0));
+        let s = view.to_screen(from.0, from.1, from.2);
+        assert!((first.0.0 - s.0).abs() < 1e-9 && (first.0.1 - s.1).abs() < 1e-9);
+        assert!((last.0.0 - 180.0).abs() < 1e-9 && (last.1 - 90.0).abs() < 1e-9);
+        let sizes: Vec<f64> = (0..=10).map(|i| at(f64::from(i) / 10.0).1).collect();
+        assert!(sizes.windows(2).all(|w| w[0] < w[1]), "{sizes:?}");
+    }
+}

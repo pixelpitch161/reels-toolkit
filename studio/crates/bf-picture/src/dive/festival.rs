@@ -1528,7 +1528,7 @@ mod tests {
         }
 
         fn glows(&self, fr: &mut Frame, view: &View, _: &[DrawnBall]) {
-            self.place.glows(fr, view, 0.5);
+            self.place.glows(fr, view, view, 0.5);
         }
 
         fn air(&self, img: &mut Img<f64>, view: &View) {

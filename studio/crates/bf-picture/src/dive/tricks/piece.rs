@@ -304,3 +304,74 @@ fn without(r: Rect, cut: Rect) -> Vec<Rect> {
     .filter(|r| r.0 < r.2 - 1e-6 && r.1 < r.3 - 1e-6)
     .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole stage's view.
+    fn seen(geo: &Geo) -> View {
+        let (x, y, _) = geo.whole();
+        geo.view((x, y, 1.0), (0.0, 0.0))
+    }
+
+    /// Through a stage's own view a point at rest is where it has gone to, on the screen and in depth.
+    #[test]
+    fn a_moved_stage_is_seen_where_it_has_gone() {
+        let geo = Geo::new(6);
+        let view = seen(&geo);
+        let mid = (300.0, 300.0);
+        // let down, and tipped to the right about its middle by an angle whose sine is 0.1
+        let down = Moved::up(-40.0).view(&view, mid);
+        let tip = Moved::tipped(dmath::asin(0.1) * 180.0 / dmath::PI, 0.0).view(&view, mid);
+        let turn = Moved {
+            turn: 90.0,
+            ..Moved::STILL
+        }
+        .view(&view, mid);
+        let cos = (1.0f64 - 0.01).sqrt();
+        for p in [(0.0, 0.0, 0.0), (600.0, 100.0, 42.0), (250.0, 580.0, 90.0)] {
+            let (dx, dy) = (p.0 - mid.0, p.1 - mid.1);
+            for (own, to) in [
+                (&down, (p.0, p.1, p.2 - 40.0)),
+                (&tip, (mid.0 + dx * cos + 0.1 * p.2, p.1, p.2 * cos - 0.1 * dx)),
+                (&turn, (mid.0 - dy, mid.1 + dx, p.2)),
+            ] {
+                let (a, b) = (own.to_screen(p.0, p.1, p.2), view.to_screen(to.0, to.1, to.2));
+                assert!(
+                    (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6,
+                    "{p:?}: {a:?} {b:?}"
+                );
+                let (a, b) = (own.depth(p.0, p.1, p.2), view.depth(to.0, to.1, to.2));
+                assert!((a - b).abs() < 1e-9, "{p:?}: {a} {b}");
+            }
+        }
+    }
+
+    /// A stage with a piece cut out of it is as big as before, and every point of it is on just one of the two.
+    #[test]
+    fn a_piece_leaves_its_hole() {
+        let geo = Geo::new(6);
+        let mut tricks = Tricks::default();
+        assert!(Parts::new(&tricks, &geo, &seen(&geo)).is_none());
+        tricks.pieces.push(Piece {
+            from: Sq { c: 1, r: 2 },
+            to: Sq { c: 3, r: 4 },
+            moved: Moved::up(50.0),
+        });
+        let mut parts = Parts::new(&tricks, &geo, &seen(&geo)).expect("a piece");
+        let top = Surface {
+            key: festival::STAGE,
+            h: 0.0,
+            rect: Some((0.0, 0.0, 600.0, 600.0)),
+            step: 5.0,
+        };
+        let cut = parts.cut(vec![top]);
+        let size = |r: Rect| (r.2 - r.0) * (r.3 - r.1);
+        let sum: f64 = cut.iter().filter_map(|s| s.rect).map(size).sum();
+        assert!((sum - 360_000.0).abs() < 1e-6);
+        assert_eq!(parts.whose((150.0, 250.0)), Of::Piece(0));
+        assert_eq!(parts.whose((50.0, 250.0)), Of::Stage);
+        assert!(parts.surface(0).is_some() && parts.surface(1).is_none());
+    }
+}
