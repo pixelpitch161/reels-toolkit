@@ -1,0 +1,15 @@
+# Finders keepers: the number of somebody else's hit, and the very first one, which then lies there for the next time
+* finders keepers; TUBA:a | TENOR SAX:a>3,2; plain 0,3 | 4,2; 2: -4..1.75 /0.5
+finders at the back; TUBA:a | TENOR SAX:a>3,0; plain 2,0 | 4,0; 2: -4..1.5 /0.5
+finders the first; TENOR SAX:a>1,3,a | TUBA:>4,3; plain 0,4 | 3,2; 1: -3.75..9 /0.5
+# MY KIDS!: one more charge on her next turn, and through somebody
+* my kids; TENOR SAX:2>1,3,- | TUBA:>4,3,>3,4; plain 0,3 | 4,2; 1: -4..5.5 /0.5
+my kids in the way; TENOR SAX:2>1,1 + HARP | TUBA + FLUTE; plain 0,1 0,5 | 4,1 3,1; 1: -3..2.5 /0.5
+my kids on stones; TENOR SAX:2 | TUBA:>4,0,>4,1; stones 1,3 | 4,1; 1: -3.5..2 /0.5
+# DO NOT FEED: with somebody else in the cross, and over gaps
+* do not feed; TENOR SAX:3>1,4 + HARP | TUBA + FLUTE; plain 0,4 0,1 | 3,2 5,2; 1: -3.75..2.25 /0.5
+do not feed on stones; TENOR SAX:3 | TUBA; stones 0,3 | 4,1; 1: -3..2.5 /0.5
+# MINE NOW: right across the stage, up the stage with somebody between, and in a corner
+* mine now; TENOR SAX:low>3,2 | TUBA; plain 2,4 | 4,2; 1: -3.75..2.25 /0.5
+mine now up the stage; TENOR SAX:low + HARP | TUBA + FLUTE; plain 2,3 0,0 | 2,4 5,5; 1: -3..2.5 /0.5
+mine now in a corner; TENOR SAX:low>0,0 | TUBA; plain 0,1 | 1,1; 1: -3..2 /0.5
