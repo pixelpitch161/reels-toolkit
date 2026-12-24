@@ -2,23 +2,25 @@
 //! pearl seal, seen from above, with the dark harp on its back that the real animal has, and its glass ball on its nose.
 //! Every trick earns it a fish.
 //!
-//! - Ordinary, GLISSANDO (curve, makes cover): it slides over on its belly, the page freezing under it, tosses its ball
-//!   up, whips round and slaps the enemy with its tail; it does not even look. The ball comes down on its nose, and it is
-//!   thrown a fish. The ice piles up to a ridge before the enemy. (One time in three it spins all the way over, like a
-//!   curling stone; one time in three the fish lands on the ball, and it balances both.)
-//! - LV2, HARP SEAL (fan, dealt out): it bends until nose and tail nearly meet, strings snap in between, and it shoots
-//!   five herrings off them. Then it cannot bear to see them lie there: it slides through and eats them all.
-//! - LV3, SEALED (shield): every ball of its side goes into an envelope. Golden wax drips on the enemy, drop by drop, and
-//!   the seal that is pressed into it is the seal: it falls out of the sky on its belly.
+//! - Ordinary, GLISSANDO (curve, makes cover): it slides over on its belly, the page freezing under it, and does a trick, by
+//!   turns: it tosses its ball up, whips round and slaps the enemy with its tail; or it comes spinning like a curling stone,
+//!   butts with its head and catches the ball on its tail; or the ball comes down on its own head, a fish pops out of its
+//!   mouth, and that is what slaps the enemy. The ice piles up to a ridge.
+//! - LV2, HARP SEAL (fan, dealt out): on its back, nose and tail in the air, strings in between, it is a harp and a hammock.
+//!   The enemy gets in by itself and is rocked to sleep; then round and round it goes, wound up in the strings, and the
+//!   seal's tail slaps the others in passing. All at once it unwinds, and the enemy falls out.
+//! - LV3, SEALED (shield): every ball of its side goes into an envelope, and the enemy into a bigger one: the flap is licked,
+//!   a drop of wax falls, and the seal that is pressed into it is the seal, on its belly. It posts the letter with its tail;
+//!   the letter comes back, with snow on it and a corner bitten off.
 //! - LOW, ORCA-STRA (wave): it sits on an ice floe and a black fin goes round it. It throws its fish to the other side,
-//!   and a whole row of orcas swims after it. One comes back with the fish in its mouth.
+//!   and a whole row of orcas swims after it. One comes back with an enemy turning on its nose, and throws it home.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
+    P, PI, TAU, along, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
     turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, blob,
+    Act, Blow, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, WHITE, Wear, Worn, blob,
     hex, jolt, mix, up,
 };
 
@@ -380,21 +382,47 @@ fn paid(fx: &mut Fx, head: P, way: f64, u: f64) {
     }
 }
 
-// ---- GLISSANDO: over on its belly, and round with the tail
+// ---- GLISSANDO: over on its belly, and round with the tail; or with the head; or it is the fish that does it
+
+/// What becomes of the trick, by turns.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trick {
+    /// Its ball goes up, round it whips, its tail slaps you, and the ball comes down on its nose.
+    Tail,
+    /// It wants to show off: spinning like a curling stone it comes over, butts you with its head, and catches the ball on
+    /// its tail.
+    Head,
+    /// Its ball comes down too early, on its own head: out of its mouth pops a fish, and that is what slaps you.
+    Bonk,
+}
+
+/// When its own ball comes down on its head, and when it has got over that, beats from the one.
+const BONK: f64 = -1.0;
+const AWAKE: f64 = 1.75;
 
 fn glissando(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     let (touch, way) = shot.at(1.0);
     let half = 0.5 * LONG;
-    // one time in three it throws its ball ahead at once and spins all the way over, like a curling stone; one time in
-    // three the fish lands on the ball on its nose, and it balances both
-    let trick = if opening(s) { 0 } else { (3.0 * rnd(s.seed, 61)) as u32 };
-    let (curls, balances) = (trick == 1, trick == 2);
-    let tossed = if curls { -2.75 } else { -1.15 };
-    // where the middle of its body stops, its tail as long as the way that is left
-    let stops = polar(touch, way + PI, half + 0.75);
-    let far = (1.0 - (half + 0.75) / shot.len.max(4.0)).max(0.2);
-    let slide = eio(s.on(-3.0, -0.62));
+    let trick = if opening(s) {
+        Trick::Tail
+    } else {
+        [Trick::Tail, Trick::Head, Trick::Bonk][s.nth % 3]
+    };
+    // how far before the enemy its middle stops: its tail slaps, its head butts, or a fish flies the rest
+    let short = match trick {
+        Trick::Tail => 0.75,
+        Trick::Head => 0.02,
+        Trick::Bonk => 2.9,
+    };
+    let tossed = match trick {
+        Trick::Tail => -1.15,
+        Trick::Head => -2.75,
+        Trick::Bonk => -2.1,
+    };
+    let stops = polar(touch, way + PI, half + short);
+    let far = (1.0 - (half + short) / shot.len.max(4.0)).max(0.2);
+    let slide = eio(s.on(-3.0, if trick == Trick::Bonk { -1.3 } else { -0.62 }));
     let home = eio(s.on(2.1, 3.7));
     // the ice: it freezes before its nose, and melts when it is home
     let reach = if s.b < 0.0 { slide } else { 1.0 };
@@ -406,7 +434,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         let u = pop(seg(w.age, 0.0, 0.16)) * (1.0 - s.on(3.5, 4.2));
         shards(fx, w.at, way, u, s.seed);
     }
-    // it comes to rest where its ball, before its nose, lies over nobody else's
+    // it comes to rest where its ball, behind it, lies over nobody else's
     let kicked = polar(stops, way + PI, 0.5);
     let catches = |aside: f64| polar(kicked, way + PI + aside, half + 0.95);
     let room = |aside: f64| {
@@ -423,13 +451,15 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         .max_by(|&a, &b| room(a).total_cmp(&room(b)))
         .unwrap_or(0.0);
     // where its body's middle is, and where it looks
-    let turns = PI * if curls { 5.0 } else { 1.0 };
-    let whirl = if curls {
-        let u = s.on(-2.75, 0.0);
-        lerp(u, ei(u), 0.5)
-    } else {
-        ei(s.on(-1.0, 0.0))
+    let (turns, whirl) = match trick {
+        Trick::Tail => (PI, ei(s.on(-1.0, 0.0))),
+        Trick::Head => {
+            let u = s.on(-2.75, -0.02);
+            (2.0 * TAU, lerp(u, eo(u), 0.35))
+        }
+        Trick::Bonk => (0.0, 0.0),
     };
+    let ends = s.on(3.3, 3.75);
     let (mid, looks) = if s.b < 0.0 || s.age <= 0.0 {
         let u = far * slide;
         let (p, w) = shot.at(u);
@@ -438,24 +468,50 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         let p = along(polar(p, w + PI, half + 0.95), stops, ei(s.on(-1.4, -0.4)));
         (p, turn(w, way, s.on(-1.6, -0.6)) + turns * whirl)
     } else {
-        // home again along the ice, its ball before it
+        // home again along the ice, its ball before it (or behind it, on its tail)
         let u = far * (1.0 - home);
         let (p, w) = shot.at(u);
         let back = polar(stops, way + PI, 0.5 * eo(s.on(0.0, 0.6)));
-        let there = polar(s.me, s.way + PI, half + 0.95);
+        let there = match trick {
+            Trick::Head => polar(s.me, s.way, half + 1.0),
+            _ => polar(s.me, s.way + PI, half + 0.95),
+        };
         let p = along(back, along(p, there, ei(home)), eo(s.on(2.1, 2.5)));
-        let ends = s.on(3.3, 3.75);
         let aside = aside * eio(s.on(0.15, 0.9)) * (1.0 - s.on(2.1, 2.5));
-        (p, turn(way, w, s.on(2.1, 2.5)) + turns + aside + PI * ends)
+        let more = match trick {
+            Trick::Tail => PI * ends,
+            Trick::Head => 0.0,
+            // it fetches the fish first, and turns to its ball
+            Trick::Bonk => PI * eio(s.on(2.1, 2.5)) + PI * ends,
+        };
+        (p, turn(way, w, s.on(2.1, 2.5)) + turns + aside + more)
     };
     let out = pop(s.on(-4.0, -3.6)) * (1.0 - s.on(3.75, 4.1));
-    let gulp = if balances { s.on(3.0, 3.7) } else { s.on(1.95, 2.9) };
+    let gulp = match trick {
+        Trick::Bonk => s.on(AWAKE + 0.2, 2.9),
+        _ => s.on(1.95, 2.9),
+    };
+    // (hit on the head it goes flat, and lies there)
+    let knocked = s.on(BONK, BONK + 0.12) * (1.0 - s.on(AWAKE - 0.2, AWAKE)) * f64::from(u8::from(trick == Trick::Bonk));
+    let mid = if trick == Trick::Bonk {
+        polar(mid, way, 1.9 * bump(s.on(AWAKE - 0.1, AWAKE + 0.5)))
+    } else {
+        mid
+    };
     let z = Seal {
         nose: polar(mid, looks, half * out),
         way: looks,
-        tail: 0.9 * bump(s.on(-0.7, 0.5)) + 0.22 * sin(TAU * 1.5 * slide) * (1.0 - s.on(-1.2, -1.0)),
-        flap: 0.3 + 0.7 * bump(s.on(-1.2, 0.3)) + 0.5 * bump(s.on(1.0, 1.5)),
+        tail: 0.9 * bump(s.on(-0.7, 0.5)) * f64::from(u8::from(trick == Trick::Tail))
+            + 0.22 * sin(TAU * 1.5 * slide) * (1.0 - s.on(-1.2, -1.0))
+            + 0.5 * ring(s.since(BONK), 3.0, 0.7) * knocked,
+        flap: 0.3 + 0.7 * bump(s.on(-1.2, 0.3)).max(knocked) + 0.5 * bump(s.on(1.0, 1.5)),
         size: out,
+        fat: 1.0 + 0.2 * knocked,
+        open: if trick == Trick::Bonk {
+            0.8 * bump(s.on(BONK - 0.05, BONK + 0.5)) + 0.9 * bump(s.on(AWAKE - 0.1, AWAKE + 0.4))
+        } else {
+            0.0
+        },
         lump: if gulp > 0.0 && gulp < 1.0 {
             0.1 + 0.8 * gulp
         } else {
@@ -466,18 +522,31 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     // its ball: on its nose, and in the air from the toss to the catch
     let toss = s.on(tossed, 1.0);
     let on_nose = polar(z.nose, z.way, 0.95);
-    let tossed_at = if curls {
-        polar(s.me, s.way, 0.4)
-    } else {
-        polar(shot.at(far).0, way + PI, 0.9)
+    let on_tail = polar(mid, looks + PI, half * out + 1.0);
+    let tossed_at = match trick {
+        Trick::Tail => polar(shot.at(far).0, way + PI, 0.9),
+        Trick::Head | Trick::Bonk => polar(s.me, s.way, 0.4),
     };
     let caught_at = catches(aside);
-    let ball = if toss <= 0.0 {
-        on_nose
-    } else if toss < 1.0 {
-        along(tossed_at, caught_at, toss)
+    let crown = polar(z.nose, z.way + PI, 0.75);
+    let (ball, lift) = if toss <= 0.0 {
+        (on_nose, 0.0)
+    } else if toss >= 1.0 {
+        match trick {
+            Trick::Head => (on_tail, 0.0),
+            Trick::Tail => (on_nose, 0.0),
+            Trick::Bonk => (along(caught_at, on_nose, eio(s.on(2.3, 2.6))), 0.0),
+        }
+    } else if trick == Trick::Bonk {
+        // up; down on its own head; and off that, behind it
+        let (u, v) = (s.on(tossed, BONK), s.on(BONK, 1.0));
+        if v <= 0.0 {
+            (along(tossed_at, polar(stops, way, half - 0.75), u), 5.0 * bump(u))
+        } else {
+            (along(crown, caught_at, v), 0.9 + 3.6 * bump(v) - 0.9 * v)
+        }
     } else {
-        on_nose
+        (along(tossed_at, caught_at, toss), 6.0 * bump(toss))
     };
     let ball = if out < 1.0 || s.b > 3.7 { s.me } else { ball };
     // (in a match's first turn its ball is still in the air: it goes without)
@@ -486,41 +555,90 @@ fn glissando(fx: &mut Fx, s: &Strike) {
             s.who,
             Pose {
                 off: (ball.0 - s.me.0, ball.1 - s.me.1),
-                lift: if toss < 1.0 { 6.0 * bump(toss) } else { 0.0 },
-                roll: 360.0 * eio(toss) * if curls { 2.0 } else { 1.0 },
+                lift,
+                roll: 360.0 * eio(toss) * if trick == Trick::Tail { 1.0 } else { 2.0 },
+                squash: -0.25 * bump(s.on(BONK - 0.02, BONK + 0.12)) * f64::from(u8::from(trick == Trick::Bonk)),
+                way: looks,
                 ..Pose::REST
             },
         );
     }
-    if slide > 0.05 && slide < 0.98 {
+    if slide > 0.05 && slide < 0.98 && trick != Trick::Head {
         fx.streaks(up(polar(mid, looks + PI, half), LOW), looks, 2.6, 1.3, WHITE, 0.9);
     }
+    if trick == Trick::Head && s.b > -2.7 && s.b < -0.05 {
+        // it spins as a curling stone does
+        for side in [0.0, PI] {
+            let a = looks + side - 0.25;
+            fx.arc3(up(mid, LOW + 0.3), half + 0.45, a - 1.3, a, 0.2, WHITE, 0.85 * bump(s.on(-2.75, 0.0)).sqrt());
+        }
+    }
     seal(fx, &z, LOW + 0.4, slide * (1.0 - s.on(1.0, 2.0)));
-    // the slap: the crescent its tail leaves
-    if s.b > -0.35 && s.now < 0.28 {
+    if trick == Trick::Tail && s.b > -0.35 && s.now < 0.28 {
+        // the slap: the crescent its tail leaves
         let a = s.on(-0.35, -0.02) * (1.0 - seg(s.now, 0.05, 0.28));
         fx.blade(up(stops, MID), half + 0.6, way - 2.1, way + 0.1, 0.55, WHITE, a);
     }
-    let head = polar(z.nose, z.way + PI, 0.45);
-    if balances {
-        // onto the ball it flies, there it lies and rocks, and down it slides
-        paid(fx, on_nose, z.way, 0.97 * s.on(1.1, 1.8));
-        let (lies, slips) = (s.on(1.8, 2.75), s.on(2.7, 3.0));
-        if lies > 0.0 && slips < 1.0 {
-            let at = along(on_nose, head, ei(slips));
-            let rocks = 0.45 * sin(TAU * 2.0 * lies) * (1.0 - 0.6 * lies);
-            herring(
-                fx,
-                at,
-                MID + 1.4,
-                z.way + PI / 2.0 + rocks,
-                1.1 - 0.75 * slips,
-                0.3 * rocks,
-            );
-        }
-    } else {
-        paid(fx, head, z.way, s.on(1.15, 2.0));
+    if trick == Trick::Bonk {
+        bonked(fx, s, stops, half, touch, way, &z);
+        return;
     }
+    paid(fx, polar(z.nose, z.way + PI, 0.45), z.way, s.on(1.15, 2.0));
+}
+
+/// The rest of its bad day: a star where the ball hit it, stars round its head, and the fish that popped out of it, which
+/// slaps the enemy broadside, lies there, flaps, and is swallowed a second time.
+fn bonked(fx: &mut Fx, s: &Strike, stops: P, half: f64, touch: P, way: f64, z: &Seal) {
+    let head = polar(z.nose, z.way + PI, 0.6);
+    fx.star(up(head, MID - 0.1), 1.7, hex(0xffe27a), s.since(BONK), s.seed);
+    let dizzy = s.on(BONK + 0.25, BONK + 0.5) * (1.0 - s.on(AWAKE - 0.3, AWAKE - 0.1));
+    if dizzy > 0.05 {
+        for i in 0..3 {
+            let a = 7.0 * s.t + TAU * f64::from(i) / 3.0;
+            let p = (head.0 + 1.25 * cos(a), head.1 + 0.72 * sin(a));
+            let mut t = Tool::new(Place::facing(up(p, MID + 0.9), a));
+            let pts: Vec<P> = (0..10)
+                .map(|j| polar((0.0, 0.0), TAU * f64::from(j) / 10.0, if j % 2 == 0 { 0.42 } else { 0.18 } * dizzy))
+                .collect();
+            t.slab(&pts, hex(0xffe27a));
+            fx.tool(t);
+        }
+    }
+    let mouth = polar(stops, way, half + 0.2);
+    let u = s.on(BONK + 0.02, 0.0);
+    if u <= 0.0 {
+        return;
+    }
+    let flat = way + PI / 2.0;
+    let on = polar(touch, way, -0.24);
+    if s.age <= 0.0 && s.b < 0.02 {
+        // end over end, and broadside on him on the one
+        let at = along(mouth, on, u);
+        fx.streaks(up(polar(at, way, -0.6), MID), way, 1.8, 0.7, WHITE, 0.8 * u);
+        herring(fx, at, MID + 0.5 + 1.6 * bump(u), flat - 3.0 * PI * (1.0 - u), 1.55, 0.45 * u);
+        return;
+    }
+    let side = if touch.1 > 0.6 * s.page.1 { -1.0 } else { 1.0 };
+    let slips = eo(seg(s.age, 0.1, 0.5));
+    let lies = off(on, way, -0.75, 1.5 * side * way_up(way));
+    let eaten = s.on(AWAKE + 0.05, AWAKE + 0.3);
+    if eaten < 1.0 {
+        let flops = 0.7 * sin(TAU * 1.5 * s.b) * (1.0 - s.on(1.2, 1.7)) * seg(s.age, 0.3, 0.5);
+        let at = along(along(on, lies, slips), z.nose, ei(eaten));
+        herring(
+            fx,
+            at,
+            if slips < 0.6 { MID + 0.5 } else { LOW + 0.5 },
+            flat + 1.1 * slips * side,
+            1.55 * (1.0 - 0.7 * eaten),
+            0.5 * (1.0 - slips) + flops,
+        );
+    }
+}
+
+/// 1 where the right of the way `way` is down the screen, -1 where it is up.
+fn way_up(way: f64) -> f64 {
+    if cos(way) >= 0.0 { 1.0 } else { -1.0 }
 }
 
 // ---- HARP SEAL: on its back, nose and tail in the air, strings in between: a harp. And a hammock
@@ -755,6 +873,7 @@ fn harp_seal(fx: &mut Fx, s: &Strike) {
     }
     let (touch, way) = shot.at(1.0);
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
+    fx.no_ring();
     let him = s.blows.first().filter(|b| !b.shielded || b.i > 0 || s.blows.len() > 1);
     let ball = him.map(|b| b.ball);
     let d = s.dir();
@@ -1253,6 +1372,7 @@ fn sealed(fx: &mut Fx, s: &Strike) {
     let (touch, way) = shot.at(1.0);
     let c = s.aim.unwrap_or(polar(touch, way, 1.0));
     let first = s.blows.first();
+    fx.no_ring();
     // (a dome takes it: the letter is torn, and nobody is posted)
     let torn = first.is_some_and(|b| b.shielded && b.age > 0.05);
     let l = letter(s, c);
@@ -1407,7 +1527,7 @@ fn clerk(fx: &mut Fx, s: &Strike, c: P, l: &Letter, torn: bool) {
         mid = (mid.0 - 2.0 * d * u, mid.1 - 11.0 * ei(u));
         z.size = CLERK * (1.0 + 1.1 * ei(u)) * f64::from(u8::from(u < 1.0));
         z.flap = 1.0;
-        let falls = s.on(-0.4, 0.0);
+        let falls = s.on(-0.48, 0.0);
         let shade = eio(s.on(-1.0, -0.05));
         if shade > 0.0 {
             let own = Seal {
@@ -1422,8 +1542,8 @@ fn clerk(fx: &mut Fx, s: &Strike, c: P, l: &Letter, torn: bool) {
         }
         if falls > 0.0 {
             (mid, way) = lies;
-            mid.1 -= 5.5 * (1.0 - falls);
-            z.size = CLERK * (1.0 + 1.7 * (1.0 - falls * falls));
+            mid.1 -= 11.0 * (1.0 - falls);
+            z.size = CLERK * (1.0 + 0.9 * (1.0 - falls * falls));
         }
     } else if torn {
         (mid, way) = to(lies, away, ei(s.on(0.6, 2.2)));
@@ -1737,7 +1857,8 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
         orca(fx, p, way, 0.62 * k, 12.0 * s.t, LOW + 0.2, -1.15 * (1.0 - u));
     }
     // the seal on the floe looks where the fin is, trembling, its ball held high
-    let look = if s.b < -2.2 { an + 0.0 } else { ahead };
+    // (and has seen enough, when one of them does its own trick, and better)
+    let look = if s.b < -2.2 { an + 0.0 } else { ahead + PI * eio(s.on(1.8, 2.2)) };
     let out = pop(s.on(-4.0, -3.7)) * (1.0 - s.on(3.6, 4.0));
     let shiver = 0.05 * sin(s.t * 60.0) * s.on(-3.6, -3.2) * (1.0 - s.on(-2.0, -1.6));
     let z = Seal {
@@ -1763,27 +1884,90 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
         );
     }
     waves(fx, s, d, ahead);
-    // one of them comes back past him, the fish in its mouth: that was all they wanted
-    // (after the last blow, if there is time, and not into a K.O.)
-    let ends = s.blows.iter().map(|b| (s.age - b.age) / s.beat).fold(0.0, f64::max);
-    let u = s.on((ends + 0.3).max(1.9), 3.95);
-    if u > 0.0 && u < 1.0 && ends < 2.6 && !s.blows.iter().any(|b| b.last) {
-        let c = s.blows.first().map_or(s.to, |b| b.at);
-        let y = c.1 + if c.1 > 0.62 * s.page.1 { -2.75 } else { 2.75 };
-        let nose = (c.0 + d * lerp(9.0, -16.0, u), y);
-        let way = ahead + PI + 0.06 * sin(12.0 * s.t);
-        orca(fx, nose, way, 0.8, 12.0 * s.t, LOW + 0.35, 0.0);
-        herring(
+    let back = juggled(s);
+    if let Some(b) = back {
+        // one of them comes back with him on its nose, turning: that is how it is done
+        let mut c = b.at;
+        let swims = ahead + PI;
+        let (u, v) = (s.on(TRICK.0 - 0.75, TRICK.0), eio(s.on(TRICK.0, TRICK.1)));
+        let home = b.at;
+        c.0 -= d * 5.0 * v;
+        let throws = bump(s.on(TRICK.1 - 0.25, TRICK.1 + 0.25));
+        let on = (c.0 + 0.95 * d + 9.0 * d * (1.0 - u), c.1 + 0.18 * sin(5.0 * s.t));
+        let leaves = ei(s.on(TRICK.1 + 0.1, 3.7));
+        let nose = (on.0 - 11.0 * d * leaves, on.1 + 3.0 * leaves);
+        let k = pop(s.on(TRICK.0 - 0.75, TRICK.0 - 0.35)) * (1.0 - s.on(3.3, 3.7));
+        orca(
             fx,
-            polar(nose, way, 0.12),
-            LOW + 0.9,
-            way + PI / 2.0,
-            1.15,
-            0.5 * sin(16.0 * s.t),
+            nose,
+            swims - d * (0.5 * throws + 0.35 * leaves),
+            0.95 * k,
+            12.0 * s.t,
+            LOW + 0.35,
+            0.35 * d * throws,
         );
+        for i in 0..3u64 {
+            fx.splash(
+                up(on, LOW + 0.4),
+                Some(ahead),
+                s.since(TRICK.0 + 0.3 * i as f64),
+                0.6,
+                6,
+                6.0,
+                mix(SEA, WHITE, 0.6),
+                s.seed + i,
+            );
+        }
+        let flies = s.on(TRICK.1, TRICK.1 + 0.6);
+        if s.b < TRICK.0 {
+            // (the first one tosses him up as the others are tossed, and down he comes on the nose of this one)
+            let u = seg(b.age, 0.0, (TRICK.0 - 0.1 - 0.5 * b.slot as f64) * s.beat);
+            fx.pose(
+                b.ball,
+                Pose {
+                    lift: 3.6 * bump(u),
+                    roll: 360.0 * d * eo(u),
+                    ..Pose::REST
+                },
+            );
+        } else {
+            let p = along(c, home, flies);
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (p.0 - home.0, p.1 - home.1 + 0.18 * sin(5.0 * s.t) * (1.0 - flies)),
+                    lift: 0.7 * (1.0 - flies) * s.on(TRICK.0, TRICK.0 + 0.1) + 4.2 * bump(flies),
+                    roll: -d * 1440.0 * (0.72 * s.on(TRICK.0, TRICK.1) + 0.28 * flies),
+                    squash: -0.2 * bump(s.on(TRICK.1 + 0.58, TRICK.1 + 0.8)),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+    } else if !s.blows.iter().any(|b| b.last) {
+        // nobody left to play with: it comes back past the empty place, the fish in its mouth: that was all it wanted
+        let from = s.blows.iter().filter(|b| b.kind == HitKind::Own).map(|b| 0.5 * b.slot as f64).fold(0.0, f64::max);
+        let u = s.on((from + 0.6).max(1.3), 3.5);
+        if u > 0.0 && u < 1.0 {
+            let c = s.blows.first().map_or(s.to, |b| b.at);
+            let nose = (c.0 + d * lerp(9.0, -16.0, u), c.1 + 0.4 * sin(TAU * u));
+            let way = ahead + PI + 0.06 * sin(12.0 * s.t);
+            orca(fx, nose, way, 0.95, 12.0 * s.t, LOW + 0.35, 0.0);
+            herring(
+                fx,
+                polar(nose, way, 0.12),
+                LOW + 0.9,
+                way + PI / 2.0,
+                1.35,
+                0.5 * sin(16.0 * s.t),
+            );
+        }
     }
-    // he is tossed from nose to nose, as they do with seals
+    // they are tossed from nose to nose, as orcas do with seals
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+        if back.is_some_and(|q| q.ball == b.ball) {
+            continue;
+        }
         let u = seg(b.age, 0.0, 0.8);
         fx.pose(
             b.ball,
@@ -1794,6 +1978,23 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
             },
         );
     }
+}
+
+/// When the orca that comes back has him on its nose, and when it throws him home, beats from the one.
+const TRICK: (f64, f64) = (1.5, 2.6);
+
+/// Whom it does its trick with: one who still stands, and whom nothing more happens to before he is home.
+fn juggled(s: &Strike) -> Option<&Blow> {
+    let quiet = |b: &&Blow| {
+        (s.blows.iter())
+            .filter(|q| q.ball == b.ball)
+            .all(|q| !q.shielded && (q.slot <= 1 && !q.popped || q.slot >= 7))
+    };
+    let middle = 0.5 * s.page.1;
+    (s.blows.iter())
+        .filter(|b| b.slot <= 1 && !b.friendly)
+        .filter(quiet)
+        .min_by(|a, b| (a.at.1 - middle).abs().total_cmp(&(b.at.1 - middle).abs()))
 }
 
 /// The row of orcas and the water they drive before them.
