@@ -576,6 +576,12 @@ pub const YOUR_TURN: &str = "YOUR TURN";
 pub const GRANDMAS_TURN: &str = "GRANDMA'S TURN";
 pub const EVERYBODYS_TURN: &str = "EVERYBODY'S TURN";
 
+/// The names the ACCORDION's specials are shown by from its second form on (its rework, Dec 23, 2026: it hugs its enemy into an
+/// accordion), in the places of POLKA, SQUEEZEBOX and FULL BELLOWS.
+pub const PAPER_DOLLS: &str = "PAPER DOLLS";
+pub const DOWNSTAIRS: &str = "DOWNSTAIRS";
+pub const THE_BIG_SQUEEZE: &str = "THE BIG SQUEEZE";
+
 /// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
 /// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
 /// UKE-NADO, whose roster names stay form 1's.
@@ -630,6 +636,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("FLUGELHORN", "FEATHER SHOWER") if form >= 2 => GLOW_UP,
         ("FLUGELHORN", "TAKE WING") if form >= 2 => BIG_LAMP,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("ACCORDION", "POLKA") if form >= 2 => PAPER_DOLLS,
+        ("ACCORDION", "SQUEEZEBOX") if form >= 2 => DOWNSTAIRS,
+        ("ACCORDION", "FULL BELLOWS") if form >= 2 => THE_BIG_SQUEEZE,
         ("TRUMPET", "FANFARE") if form >= 2 => KNIGHTY_KNIGHT,
         ("TRUMPET", "DOUBLE TONGUE") if form >= 2 => GUARD_OF_HONOR,
         ("TRUMPET", "HIGH C") if form >= 2 => IF_THE_CROWN_FITS,

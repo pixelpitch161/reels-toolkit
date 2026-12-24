@@ -287,7 +287,8 @@ impl<'a> Scene<'a> {
     /// The middle of ball `kk` on the picture as it is drawn, squashed or not, and its radius.
     pub(super) fn ball(&self, kk: usize) -> (P2, f64) {
         let st = &self.f.fs[kk];
-        let r = R * ppu(self.cam(), st.p, R + st.lift) * st.scale;
+        let scale = if kk == self.k && self.folded() { 0.7 } else { st.scale };
+        let r = R * ppu(self.cam(), st.p, R + st.lift) * scale;
         let c = px(self.cam(), st.p, R + st.lift);
         ((c.0, c.1 + r * (1.0 - st.sy.unwrap_or(1.0))), r)
     }
@@ -307,6 +308,12 @@ impl<'a> Scene<'a> {
     /// Whether ball `kk` is to be seen.
     pub(super) fn seen(&self, kk: usize) -> bool {
         self.f.fs[kk].vis && self.f.fs[kk].scale > 0.06
+    }
+
+    /// Whether the Marimba's own ball is folded up by the second form's ACCORDION, which draws all of it itself then: there is
+    /// no bandana to be seen, but the mallet still sticks out of the folds.
+    pub(super) fn folded(&self) -> bool {
+        self.f.in_fight && self.f.fs[self.k].vis && self.f.fs[self.k].scale < 0.05
     }
 
     /// Where the recording has fighter `kk` at another time.

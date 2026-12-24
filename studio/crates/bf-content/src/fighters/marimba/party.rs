@@ -245,7 +245,9 @@ impl Party {
     /// The mallet as somebody holds it now.
     fn mallet(&self, s: &Scene<'_>) -> Option<Held> {
         let g = &s.p.show.grid;
-        if !s.seen(s.k) && s.pose.holder == act::Holder::Marimba || self.taken(s, Thing::Mallet) {
+        // (folded up it has its mallet out as long as it has a turn, and not while it is carried down the stairs)
+        let swings = s.folded() && s.pose.mode != act::IDLE;
+        if !s.seen(s.k) && !swings && s.pose.holder == act::Holder::Marimba || self.taken(s, Thing::Mallet) {
             return None;
         }
         // (it comes when its ball has fallen into the ring, and goes when that glides home)

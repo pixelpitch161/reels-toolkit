@@ -1598,6 +1598,52 @@ the same byte for byte. The BASS TRUMPET and the CORNET are other fighters and u
 - **Checked.** `ballfight arenas` on Trumpet v Horn: 33 moments in 17 arenas, none where the effects do not read. Dev fights: `fights/dev/bold_trumpet2.toml` (won v the HORN, all four moves; the last blow on the crown is
   the K.O.) and `bold_trumpet2_loss.toml` (lost v the OBOE).
 
+### The Accordion, reworked (Dec 23, one of the second ten)
+
+Design: `2026-12-23-accordion-rework-design.md`. Five designers, two rounds, all five with the same idea first: **it hugs you into an accordion, and
+then it plays you**. `latest_form("ACCORDION")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the old Accordion (BELLOWS BITE), the same
+byte for byte.
+
+- **What it is:** the magenta ball it always was, and its two halves are two big flat hands on pleated arms, a board of piano keys and a board of
+  buttons. Whoever it hugs is pleated: his colours, his instrument across the pleats, his rim as the two ends. The first clap folds him, the second makes
+  him spring, the third does not let go and plays a tune on him in his own voice.
+- **The engine** is `bf-sim/src/brain/accordion.rs` (the squeeze: six ways to clap, `Kind`; what becomes of him, `Fold`; the budget of holds, `HELD_MOST`)
+  and `brain/accordion/{play,dolls,stairs,big}.rs`; tests in `accordion/tests.rs`. Events: `acc_`, `accb_`, `accc_`, `accd_`, described at the head of each
+  file. `acc_pose` and `acc_foe` come 30 times a second and say where its hands are and how he looks: the picture works from those. `TUNE` scales every
+  damage number, `FRAIL` every hit on it; one die a fight, one a clap.
+- **Who may take whom.** `accordion::busy` is true while a special of its own is under way, and the fighters that pick somebody up ask it (Harp, Alto
+  Clarinet, Bass Oboe, Bass Flute, Contra-alto Clarinet, Glockenspiel, the Tuba's gulp). **A new fighter that carries its enemy off must ask it too**: the test
+  `nobody_takes_it_out_of_the_big_squeeze` fights every opponent in its newest form and fails if somebody does not.
+- **Who draws him.** A folded enemy's own ball gets a `scale` of 0.049 in `state`, too small to be drawn. A look that sets its own ball's scale outright (the
+  Bagpipes' swelling bag, the Contrabass Clarinet's tugboat) must leave it alone under 0.05, or the ball lies over the folds: all 59 opponents were
+  looked at, folded. The tug's rope stays tied to the packet.
+- **The names.** The specials show as PAPER DOLLS (POLKA), DOWNSTAIRS (SQUEEZEBOX) and THE BIG SQUEEZE (FULL BELLOWS) from form 2 on
+  (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/accordion/form2.rs` (who is in front of whom; the look's hooks) and `form2/`: `body.rs` its arms and boards,
+  `foe.rs` its enemy folded (one routine, `px::folded`, along any curve: packet, walk, arch, tune, wheel on the stairs), `fold.rs` a finished picture as a
+  bellows (the whole video, half a VS card), `hug.rs`, `dolls.rs`, `stairs.rs`, `big.rs` the moves, `end.rs` both ends. `accordion/when.rs` has every
+  time that picture and sound share; the beats of the moves are in the engine too: **change them together**.
+- **New hooks**, off by default: `Look::over_title` (something over the finished VS card), `Look::card_yaw` (the way its instrument is turned there).
+- **The ends.** Won: it comes up to the glass and hugs the video: a bar each of hugging, stroking a crease flat, rocking, clapping the video shut and
+  pulling it out as a row of paper dolls of itself, patting us on the back (`when::Bar`). Lost: one groan, two pats, and its limp arms round the winner, who
+  slips up out of them; after a late K.O. (from about 47 s on, where Auto-balance puts it) no pats, the arms at once. If the winner makes a picture of the
+  loser's end itself (`takes_ko`), that one is shown.
+- **The sound** is `form2_sound.rs` and `form2_sound/`: *Korobeiniki* (Russian folk song, 1861, public domain), a line a clap, the fourth line on the enemy
+  in his own voice; a tune stops one note short and the rope is the last note.
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only ACCORDION --dmg 0.45 --seeds 12`: **64% wins, 4% without a K.O., median K.O. 36.5 s**, with the new
+  Trumpet, Flugelhorn, Drums, Contrabass Clarinet and Electric Guitar in. At even settings it never beats the Bass Oboe, Clarinet, Oboe, Snare Drum and
+  Ukulele, and always beats 17 others; no fight with the Viola and only half of those with the Cornet end in a K.O. Auto-balance evens 17 of the 18 pairs
+  tried (Bass Oboe, Clarinet, Contrabass Clarinet, Cornet, Drums, Electric Guitar, Flugelhorn, Flute, Harp, Oboe, Organ, Piano, Snare Drum, Trumpet, Tuba,
+  Ukulele, Viola): 43 to 59% wins, K.O. at 50 s. Not the Bass Flute, which stays at 36%. It holds its enemy for 32% of a fight in the middle, 43% in one of
+  ten.
+- **Checked.** `ballfight arenas` in all 17 arenas, `specials --only ACCORDION`, the lib tests of the four crates, all of bf-sim's and bf-content's other tests, clippy.
+  Red in the cloud (Linux), all in code this rework does not touch: the comparisons with Python that differ in the last bit (rake, sprite, title, organ,
+  `libm_kinds`, `dmath_bits`), and the known `replay::hashes_are_stable`, drill's `the_footfalls_...` and `golden_frames`. Form 1's hashes and frames were compared with the build branch's program: the
+  same. Not run: bf-app's tests. Nobody has listened to it by ear.
+- **Seen, not fixed:** a shot of the reworked PICCOLO that is in the air at the K.O. stays where it is as a white glow until the video is over.
+- **Dev fights:** `fights/dev/accordion_hug.toml` (won, v the Bassoon) and `accordion_hug_lost.toml` (v the Bari Sax, Colosseum).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -1767,6 +1813,8 @@ Marimba it always was (the mallets off the ropes), byte for byte.
   `everybody` and `finale` are the turns, `gear` the bandana and the mallet, `cones`, `sweets`, `dad`, `hung` (the little star), `wrecker` (the big one), `heap`, `kids`
   the things of the party, `card` the VS card, `sprites.rs` and `sheet.rs` the pixel pictures. The little star hangs where the move names come in, so it is
   pulled up while one is there, and EVERYBODY'S TURN is only named once the Marimba has hit it (`bold_banner_wait`).
+- **Folded by the second form's ACCORDION** (`Scene::folded`) it has no bandana and no eyes to be seen, but as long as it has a turn its mallet sticks out of
+  the folds: without it the whacks came out of nowhere.
 - **The times of both ends** are in `marimba/when.rs`, for the picture and the sound alike.
 - **The sound** is `party_sound.rs` and `party_sound/`: the standard attack plays the Mexican hat dance and leaves out its last note, which is the enemy.
   The band holds its breath before every blow, and is silent for a beat before Grandma's.
