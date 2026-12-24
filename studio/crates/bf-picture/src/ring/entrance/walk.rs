@@ -28,6 +28,12 @@ fn cut(x: f64) -> f64 {
     366.0 - 0.5 * x
 }
 
+/// The left end of the cut, and its direction to the right.
+pub(super) fn cut_line() -> ([f64; 2], [f64; 2]) {
+    let long = 1.25_f64.sqrt();
+    ([0.0, cut(0.0)], [1.0 / long, -0.5 / long])
+}
+
 /// How many degrees the cut is turned.
 const CUT_DEG: f64 = 26.565;
 /// The middle of each ball on the card, and of each entrance's mouth in the hall.

@@ -653,6 +653,11 @@ impl PictureCtx {
         self.entrance.is_some()
     }
 
+    /// The line between the two halves of the VS card: its left end, and its direction to the right.
+    pub fn card_divider(&self) -> ([f64; 2], [f64; 2]) {
+        if self.is_main_event() { walk::cut_line() } else { (crate::title::layout::DA, crate::title::layout::dd()) }
+    }
+
     /// How much of the dark that the ring falls into for a low-HP move of fighter `who` lies on a pixel: in the Main Event
     /// its own half of the hall stays lit, and the ring keeps most of its light.
     pub(crate) fn dark_share(&self, who: usize, x: usize, y: usize) -> f64 {

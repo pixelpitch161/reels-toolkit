@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{LENS_BLUR, Picture, SHARP, entrance};
+use super::{LENS_BLUR, Picture, PictureCtx, SHARP, entrance};
 use crate::camera::V3;
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -265,6 +265,17 @@ fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
 }
 
+impl PictureCtx {
+    /// (opt-in `over_title`) A look at work on the card itself.
+    fn over_title(&self, img: &mut Rgb8, t: f64) {
+        for (k, look) in self.looks.iter().enumerate() {
+            if !self.fx_muted[k] {
+                look.over_title(self, img, t);
+            }
+        }
+    }
+}
+
 impl Picture {
     /// `render(f)`: the frame, or the buffers after `stop`.
     pub(super) fn render(&self, f: usize, stop: Option<Stage>) -> Rendered {
@@ -289,6 +300,7 @@ impl Picture {
             // the Main Event's card covers the hall: there is nothing else to draw
             let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
             e.walk(p, &self.card, &mut out, &mut log, t);
+            p.over_title(&mut out, t);
             return Rendered::Frame(out, log, report);
         }
         let cam = p.camera(t);
@@ -745,12 +757,7 @@ impl Picture {
             Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
             None => self.card.draw_logged(&mut out, &mut log, t),
         }
-        // (opt-in `over_title`) a look at work on the card itself
-        for (k, look) in p.looks.iter().enumerate() {
-            if !p.fx_muted[k] {
-                look.over_title(p, &mut out, t);
-            }
-        }
+        p.over_title(&mut out, t);
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
     }
