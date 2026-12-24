@@ -13,7 +13,7 @@ use super::super::entrance::px::{
 use super::hall::{Kit, hyp, luma, mean_luma, pattern};
 use super::letters::{Set, Slab, fit, width};
 use super::{INK, Now, panel};
-use crate::bold::shared::{BannerAt, banner_words};
+use crate::bold::shared::{BannerAt, BannerParted, banner_words, parts};
 use crate::img::{Img, Rgb8};
 use crate::ring::PictureCtx;
 use crate::title::TitleCard;
@@ -186,6 +186,10 @@ pub(super) struct Move {
     bare: bool,
     /// How much nearer to its outer end the ball and the name are, for a name that is too long for the safe area.
     out: i32,
+    /// Its words stand either side of something in the picture.
+    parted: Option<BannerParted>,
+    /// Its upper edge.
+    y: i32,
 }
 
 /// Where the ribbons are: the left fighter's higher, the right one's under it, so two can show at once.
@@ -194,6 +198,8 @@ const MOVE_Y: [i32; 2] = [98, 134];
 const BALL_X: i32 = 26;
 const BALL_R: f64 = 9.0;
 const NAME_X: i32 = 43;
+/// The cloth past the name.
+const END_X: i32 = 19;
 
 impl Move {
     /// Every special's ribbon. They come and go with the bold banners, and without the bold effects with the moves.
@@ -202,17 +208,17 @@ impl Move {
         let end = |t: f64| t.min(p.t_ko);
         let all: Vec<_> = if p.bold {
             (p.bold_fx.banners.iter())
-                .map(|b| (b.who, b.t0, b.t_in, end(b.t1), &b.name, b.low))
+                .map(|b| (b.who, b.t0, b.t_in, end(b.t1), &b.name, b.low, p.banner_shape(b).parted))
                 .collect()
         } else {
             (p.status.iter())
-                .map(|(t, k, name)| (*k, *t, *t, end(t + 1.6), name, false))
+                .map(|(t, k, name)| (*k, *t, *t, end(t + 1.6), name, false, None))
                 .collect()
         };
         let ball = [0, 1].map(|k| card.ball_picture(k, 0.0, BALL_R, None, 1.0));
         (all.into_iter())
             .filter(|(_, _, from, to, ..)| *from >= p.show.grid.t_fight && to - from > 0.3)
-            .map(|(k, t0, from, to, name, low)| {
+            .map(|(k, t0, from, to, name, low, parted)| {
                 // a name its look plays with is written as the look wants it
                 let bare = p.bold
                     && (0..8).any(|i| {
@@ -241,7 +247,18 @@ impl Move {
                 };
                 let room = crate::config::SAFE.2 - NAME_X;
                 let out = (w - room).clamp(0, BALL_X - 13);
-                let (long, ball_x) = (w + 62 - out, BALL_X - out);
+                let (long, ball_x) = (w + NAME_X + END_X - out, BALL_X - out);
+                // (parted, it reaches past the words on the far side)
+                let parted = parted.filter(|_| !bare);
+                let long = parted.map_or(long, |q| {
+                    let (one, two) = parts(name, q.chars);
+                    END_X
+                        + if k == 0 {
+                            q.from + width(two, set)
+                        } else {
+                            WI - q.until + width(one, set)
+                        }
+                });
                 let ends = if k == 0 { Ends::Right } else { Ends::Left };
                 let mut art = ribbon(kit, Some(k), (long, h), 0.42, ends, 0.60);
                 let x = if k == 0 { ball_x } else { long - ball_x };
@@ -266,6 +283,8 @@ impl Move {
                     word,
                     bare,
                     out,
+                    y: MOVE_Y[parted.map_or(k, |q| usize::from(q.y > 120.0))],
+                    parted,
                 }
             })
             .collect()
@@ -286,7 +305,7 @@ impl Move {
     /// The box it has at `t` when it is there: its whole place from its first moment, so nothing steps aside twice.
     pub(super) fn place(&self, t: f64) -> Option<(f64, f64, f64, f64)> {
         self.at(t)?;
-        let (w, y) = (self.art.w as f64, f64::from(MOVE_Y[self.k]));
+        let (w, y) = (self.art.w as f64, f64::from(self.y));
         let x = if self.k == 0 { 0.0 } else { f64::from(WI) - w };
         Some((x, y, x + w, y + self.art.h as f64))
     }
@@ -299,7 +318,7 @@ impl Move {
             .filter(|_| p.bold);
         let x = x + play.map_or(0, |q| q.shake.round() as i32);
         let (w, h) = (self.art.w as i32, self.art.h as i32);
-        let y = MOVE_Y[self.k];
+        let y = self.y;
         let (ball_x, name_x) = (BALL_X - self.out, NAME_X - self.out);
         paste(img, &self.art, x, y);
         let left = self.k == 0;
@@ -336,13 +355,23 @@ impl Move {
             gleam: (0.0..1.0).contains(&g).then_some(g),
             ..self.word
         };
-        let a = word.paint(&self.name);
-        let tw = width(&self.name, word.set);
-        let tx = if left { x + name_x } else { x + w - name_x - tw };
         let ty = y + (h - word.set.h) / 2 - 1;
-        paste(img, &a, tx - word.pad(), ty - word.pad());
-        if inside > 0.99 {
-            log.note(tx, ty, tx + tw, ty + word.set.h, Kind::Caption, &self.name);
+        let mut say = |words: &str, tx: i32| {
+            paste(img, &word.paint(words), tx - word.pad(), ty - word.pad());
+            if inside > 0.99 {
+                let tw = width(words, word.set);
+                log.note(tx, ty, tx + tw, ty + word.set.h, Kind::Caption, words);
+            }
+        };
+        if let Some(q) = self.parted {
+            // (they ride in with it)
+            let by = if left { x } else { x + w - WI };
+            let (one, two) = parts(&self.name, q.chars);
+            say(one, by + q.until - width(one, word.set));
+            say(two, by + q.from);
+        } else {
+            let tw = width(&self.name, word.set);
+            say(&self.name, if left { x + name_x } else { x + w - name_x - tw });
         }
     }
 }
@@ -689,7 +718,8 @@ impl Words {
                 log.note(x, y, x + a.w as i32, y + a.h as i32, Kind::Label, line);
             }
         } else {
-            self.ask.draw(img, log, t - q0, goes(g.t_glide, g.t_glide), None);
+            self.ask
+                .draw(img, log, t - q0, goes(p.question_goes(), g.t_glide), None);
         }
     }
 

@@ -149,15 +149,15 @@ pub struct BannerParted {
 
 /// Where a side banner stands: its letters' size, its top edge, its length; and how its words are parted.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct BannerShape {
+pub(crate) struct BannerShape {
     pub(super) scale: u32,
     pub(super) y: f64,
     pub(super) wd: f64,
-    pub(super) parted: Option<BannerParted>,
+    pub(crate) parted: Option<BannerParted>,
 }
 
 /// The words of a name before and after its first `chars` characters.
-fn parts(name: &str, chars: usize) -> (&str, &str) {
+pub(crate) fn parts(name: &str, chars: usize) -> (&str, &str) {
     let at = name.char_indices().nth(chars).map_or(name.len(), |(i, _)| i);
     (name[..at].trim(), name[at..].trim())
 }
@@ -725,7 +725,7 @@ impl PictureCtx {
     }
 
     /// Where a banner stands (N4) and how big it is.
-    pub(super) fn banner_shape(&self, b: &Banner) -> BannerShape {
+    pub(crate) fn banner_shape(&self, b: &Banner) -> BannerShape {
         let left = b.who == 0;
         let scale: u32 = if b.low && b.name.chars().count() <= 14 { 3 } else { 2 };
         let row = |who: usize| if who == 0 { 100.0 } else { 100.0 + 40.0 };
