@@ -1,5 +1,9 @@
 //! Ways and shapes that more than one fighter's drawings need.
 
+mod floor;
+
+pub use floor::*;
+
 use bf_core::dmath;
 use bf_picture::camera::V3;
 use bf_picture::dive::air::P3;
