@@ -7,8 +7,9 @@
 //!   beer mat before its behind.
 //! - LV2, SLAP TONGUE (giant), new: a wet flatfish as long as two balls (the sort is called a tongue) jumps out of the
 //!   page and slaps the ball round with its tail; it falls on its belly, leaves its print in ink, and dives.
-//! - LV3, MULTIPHONICS (2 shots), new: a submarine under the paper. A periscope, bent like the instrument's own neck,
-//!   comes up with an eye in it and looks round; two torpedoes; and it comes up again to see what they did.
+//! - LV3, MULTIPHONICS (2 shots), new: a yellow submarine under the paper. Up comes its tower, and a periscope, bent like the
+//!   instrument's own neck, with an eye in it that looks round; two torpedoes with a shark's grin; and it comes up again to
+//!   see what they did: right under the ball, which sits on its head, or through the empty mat.
 //! - LOW, LIGHTS OUT (trick), its Boxing's dark: it pulls the lamp's cord. In the dark a friendly little light floats
 //!   over, the ball leans toward it, and behind the light are the teeth of an anglerfish as big as a room.
 
@@ -17,8 +18,8 @@ use bf_picture::page::strike::geom::{
     rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, hex, mix,
-    up,
+    Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
+    hex, mix, up,
 };
 
 /// The show.
@@ -42,7 +43,7 @@ const COLD: Hit = Hit {
 const FOAM: Col = hex(0xe9f6ff);
 
 /// What a shot's blow is, by the time it lands.
-fn blow<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a bf_picture::page::strike::Blow> {
+fn blow<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
     s.blows.iter().find(|b| (b.age - shot.age).abs() < 0.05)
 }
 
@@ -1532,6 +1533,9 @@ fn printed(fx: &mut Fx, s: &Strike) {
 /// How big the periscope is.
 const SCOPE: f64 = 1.25;
 const NOSE: Col = hex(0xff8a2e);
+/// How big a torpedo is, and what the boat is painted.
+const TORPEDO: f64 = 1.36;
+const YELLOW: Col = hex(0xffd83c);
 
 /// Where the submarine lies as it looks, and the way the torpedo of `shot` runs from there to the ball.
 fn run(s: &Strike, shot: &Shot) -> (P, Vec<P>) {
@@ -1563,7 +1567,7 @@ fn run(s: &Strike, shot: &Shot) -> (P, Vec<P>) {
     }
     let side = if shot.i == 0 { -1.0 } else { 1.0 };
     let from = off(lies, to, 1.0, 0.55 * side);
-    let end = polar(touch, way, -1.12);
+    let end = polar(touch, way, -1.26 * TORPEDO);
     let mid = off(along(from, end, 0.45), to, 0.0, 0.75 * side);
     (lies, curve(from, mid, end, 18))
 }
@@ -1596,8 +1600,10 @@ fn torpedoes(fx: &mut Fx, s: &Strike) {
             faces: faces * dir,
             wide: 1.0 + 0.45 * pop(s.on(-2.0, -1.85)),
             open: if blink { 0.0 } else { 1.0 },
+            up: 0.0,
         };
-        periscope(fx, lies, rise, eye, s.now);
+        tower(fx, lies, rise, s.now);
+        periscope(fx, (lies.0, lies.1 - TOWER * rise), 0.72 * rise, eye, None);
     }
     // ---- and there they go
     for shot in &s.shots {
@@ -1608,10 +1614,11 @@ fn torpedoes(fx: &mut Fx, s: &Strike) {
         }
         let u = 0.8 * shot.u + 0.2 * shot.u * shot.u;
         wake(fx, &line, u, shot.age, s.now);
-        if shot.age < 0.0 {
+        if shot.age <= 0.0 {
+            // (it is there, its nose pushed in, as long as the picture stands still)
             let (p, way) = along_path(&line, u);
-            let sway = 0.1 * sin(9.0 * gone);
-            torpedo(fx, up(p, 0.45), way + sway, pop(seg(gone, 0.0, 0.18)), s.now);
+            let sway = 0.1 * sin(9.0 * gone) * (1.0 - u);
+            torpedo(fx, up(p, 1.2), way + sway, pop(seg(gone, 0.0, 0.18)), s.now);
         }
         // the sea stands up where it hits
         let (touch, _) = shot.at(1.0);
@@ -1619,6 +1626,7 @@ fn torpedoes(fx: &mut Fx, s: &Strike) {
             let seed = s.seed + 60 * shot.i as u64;
             fx.crown(up(touch, 0.4), 3.3, seg(shot.age, -0.05, 0.5), hex(0xb9e3ff), seed);
             fx.splash(up(touch, 1.2), None, shot.age, 0.9, 16, 9.0, hex(0xa9dcff), seed + 1);
+            fx.chips(up(touch, 1.6), None, shot.age, 1.0, 5, 7.0, NOSE, seed + 2);
             for i in 0..4u64 {
                 let an = TAU * (i as f64 + 0.6 * rnd(seed, i)) / 4.0;
                 let out = 0.9 + 1.3 * eo(seg(shot.age, 0.0, 0.6));
@@ -1632,20 +1640,30 @@ fn torpedoes(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    // ---- he goes up, comes down on the next one, goes up again, and floats
-    let hits: Vec<_> = s.blows.iter().filter(|b| b.landed()).collect();
+    // ---- he goes up, comes down on the next one, goes up again, and floats; until something comes up right under him
+    // (only whom the torpedoes struck, not whom a chord's note strikes after them)
+    let ours = |b: &&Blow| b.landed() && s.shots.iter().any(|x| (x.age - b.age).abs() < 0.05);
+    let hits: Vec<&Blow> = s.blows.iter().filter(ours).collect();
+    let two = s.shots.get(1).map_or(1.0, |x| s.b - x.age / s.beat);
+    // (unless another blow is still to fall on him: then it comes up beside him)
+    let hit = s.blows.iter().rfind(|b| (b.age / s.beat - (s.b - two)).abs() < 0.3);
+    let alone = hit.is_some_and(|h| !s.blows.iter().any(|b| b.ball == h.ball && b.age < h.age - 0.1 * s.beat));
+    let stands = hit.filter(|_| alone).map(|h| h.at);
+    let rise = pop(s.on(2.3, 2.55)) * (1.0 - ei(s.on(3.45, 3.7)));
     if let Some(b) = hits.last().filter(|b| !b.popped && !b.shielded) {
-        let two = s.shots.get(1).map_or(1.0, |x| s.b - x.age / s.beat);
         let one = bump(s.on(0.08, two));
         let far = bump(s.on(two + 0.08, two + 1.1));
         let floats = seg(s.b, two + 1.1, two + 1.2) * (1.0 - s.on(3.4, 4.0));
         let bob = floats * sin(TAU * 1.0 * (s.b - two - 1.1));
+        // how high he sits on its head, and how he wobbles there
+        let high = if stands.is_some() { 3.72 * rise } else { 0.0 };
+        let sways = if high > 0.1 { ring(s.since(2.5), 2.6, 1.1) } else { 0.0 };
         fx.pose(
             b.ball,
             Pose {
-                lift: 1.5 * one + 2.3 * far + 0.12 * bob.max(0.0),
-                roll: dir * (25.0 * one + 360.0 * eio(s.on(two + 0.05, two + 1.05)) + 13.0 * bob),
-                off: (0.0, 0.1 * bob),
+                lift: 1.5 * one + 2.3 * far + 0.12 * bob.max(0.0) + 0.3 * high,
+                roll: dir * (25.0 * one + 360.0 * eio(s.on(two + 0.05, two + 1.05)) + 13.0 * bob + 20.0 * sways),
+                off: (0.2 * sways, 0.1 * bob - high),
                 ..Pose::REST
             },
         );
@@ -1664,19 +1682,36 @@ fn torpedoes(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    // ---- and it comes up again, to look at that
-    let sees = (ball.0 - 2.5 * dir, (ball.1 + 0.9).min(s.page.1 - 0.4));
+    // ---- and it comes up again, to look at that: under him, so that he sits on it, or through his empty mat: where is he?
+    let sees = stands.unwrap_or((ball.0 - 2.5 * dir, (ball.1 + 0.9).min(s.page.1 - 0.4)));
+    let sits = stands.is_some() && hits.last().is_some_and(|b| !b.popped && !b.shielded);
     plop(fx, sees, 0.9, s.since(2.3), s.seed + 91);
-    plop(fx, sees, 0.8, s.since(3.75), s.seed + 92);
-    let rise = pop(s.on(2.3, 2.55)) * (1.0 - ei(s.on(3.55, 3.8)));
+    plop(fx, sees, 0.8, s.since(3.65), s.seed + 92);
     if rise > 0.02 {
         let us = eio(s.on(2.95, 3.12));
-        let eye = Eye {
-            faces: (1.0 - us) * dir,
-            wide: 1.0 + 0.45 * bump(s.on(2.5, 2.95)),
-            open: if (3.3..3.42).contains(&s.b) { 0.0 } else { 1.0 },
+        let blink = (3.2..3.3).contains(&s.b);
+        let eye = if sits {
+            // it looks at us, and up: who is that?
+            Eye {
+                faces: 0.0,
+                wide: 1.0 + 0.45 * bump(s.on(2.6, 3.4)),
+                open: if blink { 0.0 } else { 1.0 },
+                up: eio(s.on(2.7, 2.82)),
+            }
+        } else {
+            let looks = if stands.is_some() {
+                cos(TAU * s.on(2.5, 3.3))
+            } else {
+                1.0
+            };
+            Eye {
+                faces: looks * (1.0 - us) * dir,
+                wide: 1.0 + 0.45 * bump(s.on(2.5, 2.95)),
+                open: if blink { 0.0 } else { 1.0 },
+                up: 0.0,
+            }
         };
-        periscope(fx, sees, rise, eye, s.now);
+        periscope(fx, sees, rise, eye, Some(s.now));
     }
     at_work(fx, s, &[-4.0, -2.0, -1.0], (0.0, 0.0), 0.0);
 }
@@ -1743,22 +1778,67 @@ fn hull(fx: &mut Fx, at: P, way: f64, a: f64) {
     fx.ridge(&[polar(at, way, -2.9), at, polar(at, way, 2.9)], 1.2, 0.55 * a);
 }
 
-/// How a periscope looks out: to the left (-1), at us (0), to the right (1); how wide its eye is, and whether open.
+/// How a periscope looks out: to the left (-1), at us (0), to the right (1); how wide its eye is, whether open, and whether
+/// it rolls it `up`.
 struct Eye {
     faces: f64,
     wide: f64,
     open: f64,
+    up: f64,
 }
 
-/// The periscope standing out of the paper at `at`, `rise` of it: a nickel pipe bent like the instrument's neck, a lens
-/// at its end, and an eye in that.
-fn periscope(fx: &mut Fx, at: P, rise: f64, eye: Eye, now: f64) {
+/// How far the boat's tower stands out of the paper.
+const TOWER: f64 = 1.62;
+
+/// The boat come up as far as its tower, `rise` of it: yellow, a porthole in it, the sea running off its back. It stays
+/// lower than the balls, so it hides none.
+fn tower(fx: &mut Fx, at: P, rise: f64, now: f64) {
+    let k = 1.12;
+    fx.paper()
+        .oval(at, 2.5 * k, 0.62 * k, 0.0, hex(0x27405f), 0.8 * rise.min(1.0));
+    let mut t = Tool::new(Place::facing(up(at, LOW), 0.0).scaled(k, k * rise.max(0.05)));
+    t.slab(
+        &[
+            (-2.2, -0.06),
+            (-1.95, 0.32),
+            (-1.4, 0.55),
+            (1.4, 0.55),
+            (1.95, 0.32),
+            (2.2, -0.06),
+        ],
+        YELLOW,
+    );
+    t.slab(&[(-0.95, 0.4), (-0.76, 1.42), (0.76, 1.42), (0.95, 0.4)], YELLOW);
+    t.bar(-0.92, 1.3, 0.92, 1.54, NOSE);
+    t.oval((0.0, 0.88), 0.4, 0.38, hex(0xfff3d0));
+    t.oval((0.0, 0.88), 0.27, 0.25, hex(0x3f8fc9)).flat();
+    t.oval((-0.09, 0.97), 0.09, 0.07, WHITE).flat();
+    for x in [-1.45, 1.45] {
+        t.oval((x, 0.28), 0.15, 0.13, hex(0x3f8fc9)).flat();
+    }
+    fx.tool(t);
+    // the sea laps at it
+    let foam: Vec<(P, f64)> = (0..=16)
+        .map(|i| {
+            let x = f64::from(i) / 8.0 - 1.0;
+            let lap = 0.1 * sin(5.0 * now + 1.9 * f64::from(i));
+            ((at.0 + 2.45 * k * x, at.1 + 0.16 + 0.1 * (1.0 - x * x) + lap), 0.16)
+        })
+        .collect();
+    fx.band(LOW + 0.1, foam, FOAM, 0.3, true, rise.min(1.0));
+}
+
+/// The periscope standing at `at`, `rise` of it: a nickel pipe bent like the instrument's neck, a lens at its end, and an eye
+/// in that; out of the paper itself with the time as `sea`, else out of its boat.
+fn periscope(fx: &mut Fx, at: P, rise: f64, eye: Eye, sea: Option<f64>) {
     let k = SCOPE;
     let high = 2.3 * rise;
-    let nickel = hex(0xc6cfe2);
+    let nickel = hex(0xdbe3f2);
     // the water it stands in
-    let mut pen = fx.paper();
-    pen.oval(at, 0.72 * k, 0.4 * k, 0.0, hex(0x27405f), 0.85);
+    if sea.is_some() {
+        let mut pen = fx.paper();
+        pen.oval(at, 0.72 * k, 0.4 * k, 0.0, hex(0x27405f), 0.85);
+    }
     let way = eye.faces.clamp(-1.0, 1.0);
     let (side, front) = (sin(way * PI / 2.0), cos(way * PI / 2.0));
     let mut t = Tool::new(Place::facing(up(at, MID + 0.3), 0.0).scaled(k, k));
@@ -1790,7 +1870,7 @@ fn periscope(fx: &mut Fx, at: P, rise: f64, eye: Eye, now: f64) {
     t.oval(c, r * thin, r, hex(0x2a3550)).flat();
     if eye.open > 0.2 {
         t.oval(c, 0.84 * r * thin, 0.84 * r, hex(0xeafbff)).flat();
-        let look = (c.0 + 0.1 * side, c.1 - 0.02 + 0.02 * sin(9.0 * now));
+        let look = (c.0 + 0.1 * side, c.1 - 0.02 + 0.2 * eye.up);
         let iris = 0.27 * eye.wide.min(1.5);
         t.oval(look, iris * thin, iris, hex(0x2f7fd0)).flat();
         t.oval(look, 0.55 * iris * thin, 0.55 * iris, hex(0x0f1424)).flat();
@@ -1809,6 +1889,7 @@ fn periscope(fx: &mut Fx, at: P, rise: f64, eye: Eye, now: f64) {
     }
     fx.tool(t);
     // the foam before it
+    let Some(now) = sea else { return };
     let foam: Vec<(P, f64)> = (0..=10)
         .map(|i| {
             let a = PI * f64::from(i) / 10.0;
@@ -1819,52 +1900,69 @@ fn periscope(fx: &mut Fx, at: P, rise: f64, eye: Eye, now: f64) {
     fx.band(MID + 0.35, foam, FOAM, 0.3, true, 1.0);
 }
 
-/// A torpedo half out of the paper, its nose along `way`: steel, an orange nose, a shark's teeth painted on it.
+/// A torpedo half out of the paper, its nose along `way`, seen from the side: silver, with a shark's grin and an angry eye
+/// painted on it, an orange nose and orange fins.
 fn torpedo(fx: &mut Fx, at: P3, way: f64, k: f64, now: f64) {
-    let k = 1.12 * k;
+    let k = TORPEDO * k;
     if k < 0.05 {
         return;
     }
     let mut t = Tool::new(Place::along(at, way).scaled(k, k));
-    let steel = hex(0x66789f);
     // its screw, turning
-    let blade = 0.46 * cos(34.0 * now).abs().max(0.12);
+    let blade = 0.52 * cos(34.0 * now).abs().max(0.14);
     t.slab(
-        &[(-1.2, blade), (-1.08, blade), (-1.08, -blade), (-1.2, -blade)],
+        &[(-1.44, blade), (-1.26, blade), (-1.26, -blade), (-1.44, -blade)],
         hex(0xe0b84e),
     )
     .metal();
     for y in [-1.0, 1.0] {
         t.slab(
-            &[
-                (-0.62, 0.2 * y),
-                (-0.95, 0.62 * y),
-                (-1.12, 0.62 * y),
-                (-1.02, 0.15 * y),
-            ],
-            hex(0x44527a),
+            &[(-0.6, 0.3 * y), (-1.0, 0.8 * y), (-1.28, 0.8 * y), (-1.16, 0.15 * y)],
+            NOSE,
         );
     }
-    let mut body = vec![(-1.05, 0.13), (-0.7, 0.33)];
-    let nose = |a: f64| (0.62 + 0.42 * cos(a), 0.36 * sin(a));
+    let nose = |a: f64| (0.72 + 0.54 * cos(a), 0.48 * sin(a));
+    let mut body = vec![(-1.3, 0.14), (-0.75, 0.43), (-0.2, 0.48)];
     body.extend((0..=8).map(|i| nose(PI / 2.0 - PI * f64::from(i) / 8.0)));
-    body.extend([(-0.7, -0.33), (-1.05, -0.13)]);
-    t.slab(&body, steel).metal();
-    let mut tip = vec![(0.5, 0.36)];
-    tip.extend((0..=8).map(|i| nose(PI / 2.0 - PI * f64::from(i) / 8.0)));
-    tip.push((0.5, -0.36));
-    t.slab(&tip, NOSE);
-    t.bar(-0.42, -0.335, -0.3, 0.335, hex(0xf3ead2)).flat();
-    // its teeth and its two angry eyes
+    body.extend([(-0.2, -0.48), (-0.75, -0.43), (-1.3, -0.14)]);
+    t.slab(&body, hex(0xe6eefa));
+    // the orange of its nose
     t.slab(
-        &[(0.14, 0.25), (0.46, 0.27), (0.46, -0.27), (0.14, -0.25)],
-        hex(0x23293d),
+        &[(1.04, 0.36), (1.2, 0.22), (1.26, 0.0), (1.2, -0.14), (1.06, -0.1)],
+        NOSE,
+    )
+    .flat();
+    // the grin, from its nose to far back, with its teeth
+    t.slab(
+        &[
+            (1.2, -0.12),
+            (0.5, -0.02),
+            (0.02, 0.06),
+            (0.16, -0.24),
+            (0.52, -0.38),
+            (0.92, -0.42),
+        ],
+        hex(0xc21f3a),
     )
     .flat();
     for i in 0..4 {
-        let y = -0.2 + 0.135 * f64::from(i);
-        t.slab(&[(0.46, y - 0.06), (0.46, y + 0.06), (0.22, y)], WHITE).flat();
+        let x = 0.24 + 0.24 * f64::from(i);
+        t.slab(
+            &[
+                (x, 0.03 - 0.02 * f64::from(i)),
+                (x + 0.21, -0.01 - 0.02 * f64::from(i)),
+                (x + 0.11, -0.24),
+            ],
+            WHITE,
+        )
+        .flat();
     }
+    // the eye
+    t.oval((0.52, 0.22), 0.17, 0.14, WHITE).flat();
+    t.oval((0.57, 0.2), 0.08, 0.08, INK).flat();
+    t.slab(&[(0.28, 0.42), (0.74, 0.28), (0.72, 0.19), (0.27, 0.32)], INK)
+        .flat();
+    t.bar(-0.72, -0.44, -0.52, 0.44, YELLOW).flat();
     fx.tool(t);
 }
 
