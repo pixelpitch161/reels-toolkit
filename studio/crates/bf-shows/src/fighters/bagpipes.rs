@@ -15,8 +15,8 @@ use bf_picture::page::strike::geom::{
     turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, jagged, mix,
-    thud, up,
+    Act, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, Shot, Show, Strike, Tool, WHITE, hex, jagged,
+    mix, thud, up,
 };
 
 /// The show.
@@ -411,7 +411,469 @@ fn gust(fx: &mut Fx, s: &Strike, at: P, age: f64) {
     fx.ripple(at, 1.0 + 4.0 * eo(u), 1.0, 1.5, 0.3 * (1.0 - u));
 }
 
-// ---- WAR CRY: a Highlander from right above, and his kilt
+// ---- WAR CRY: a ram in a kilt, and what it wears under it
+
+const WOOL: Col = hex(0xfaf4e4);
+const CURL: Col = hex(0xe4d8bc);
+const HORN: Col = hex(0xf0c478);
+const RIDGE: Col = hex(0x95642c);
+const FACE: Col = hex(0xf2dab2);
+const PINK: Col = hex(0xffa39c);
+const HOOF: Col = hex(0x2a2230);
+
+/// How the ram is just now.
+#[derive(Clone, Copy)]
+struct Ram {
+    /// The way it looks, and how big it is.
+    way: f64,
+    k: f64,
+    /// How far ahead each of its fore feet is, and both its hind ones: -1 to 1.
+    fore: [f64; 2],
+    hind: f64,
+    /// Its head down, horns first (1), or up (0); and turned round toward its own tail, by this much.
+    butts: f64,
+    looks: f64,
+    /// Pressed together along its way.
+    squash: f64,
+    kilt: bool,
+    wags: f64,
+    now: f64,
+}
+
+/// How far the middle of what it butts is before its own middle.
+const BUTTS: f64 = 2.95;
+
+impl Ram {
+    fn place(&self, at: P3) -> Place {
+        Place::along(at, self.way).scaled(self.k * (1.0 - self.squash), self.k * (1.0 + 0.45 * self.squash))
+    }
+
+    /// A point of its head, from its neck on.
+    fn head(&self, x: f64, y: f64) -> P {
+        off((0.8 + 0.3 * self.butts, 0.0), self.looks, x, y)
+    }
+}
+
+/// The ram from right above: a cloud of wool on four white socks, two great curled horns, a kilt; or what is under it.
+fn ram(fx: &mut Fx, at: P3, r: Ram) {
+    let k = r.k;
+    if k < 0.05 {
+        return;
+    }
+    let place = r.place(at);
+    let mut t = Tool::new(place);
+    for (i, y) in [-1.0, 1.0].into_iter().enumerate() {
+        let f = 0.5 + 0.5 * r.fore[i];
+        let h = 0.5 + 0.5 * r.hind;
+        for (hip, foot) in [
+            ((0.7, 0.5 * y), (lerp(0.2, 1.7, f), lerp(1.34, 1.16, f) * y)),
+            ((-1.2, 0.5 * y), (lerp(-2.6, -0.8, h), 1.4 * y)),
+        ] {
+            let a = angle(hip, foot);
+            t.taper(&[hip, foot], 0.25 * k, 0.2 * k, IVORY);
+            t.taper(&[polar(foot, a, -0.3), polar(foot, a, -0.2)], 0.25 * k, 0.25 * k, RED)
+                .flat();
+            t.taper(&[foot, polar(foot, a, 0.24)], 0.23 * k, 0.19 * k, HOOF);
+        }
+    }
+    let cloud: Vec<P> = (0..84)
+        .map(|i| {
+            let a = TAU * f64::from(i) / 84.0;
+            let b = 0.96 + 0.13 * sin(6.0 * a + 0.4).abs();
+            (-0.35 + 1.6 * b * cos(a), 1.06 * b * sin(a))
+        })
+        .collect();
+    t.slab(&cloud, WOOL);
+    for (i, c) in [(0.68, 0.46), (0.62, -0.52), (0.2, 0.02), (-0.14, 0.62), (-0.2, -0.6)]
+        .into_iter()
+        .enumerate()
+    {
+        let turned = 1.3 * f64::from(i as u32);
+        let curl: Vec<P> = (0..=8)
+            .map(|j| polar(c, turned + 0.55 * f64::from(j), 0.2 - 0.014 * f64::from(j)))
+            .collect();
+        t.taper(&curl, 0.05 * k, 0.035 * k, CURL).flat();
+    }
+    if r.kilt {
+        // round its hips, belted, wide at the hem
+        let flare = |x: f64| lerp(1.02, 1.56, seg(-0.7 - x, 0.0, 1.6));
+        let hem = |y: f64| -2.28 + 0.08 * sin(7.0 * y + 15.0 * r.now);
+        let mut skirt: Vec<P> = vec![(-0.7, -1.02), (-0.7, 1.02)];
+        skirt.extend((0..=12).map(|i| {
+            let y = lerp(1.56, -1.56, f64::from(i) / 12.0);
+            (hem(y), y)
+        }));
+        t.slab(&skirt, DARK);
+        let reach = |upright: bool, v: f64| -> Option<(f64, f64)> {
+            if upright {
+                let w = flare(v) - 0.05;
+                Some((-w, w))
+            } else {
+                let x = if v.abs() < 1.0 {
+                    -0.75
+                } else {
+                    -0.75 - 1.6 * (v.abs() - 1.0) / 0.54
+                };
+                (x > -2.2).then(|| (hem(v) + 0.05, x))
+            }
+        };
+        weave(&mut t, (-1.5, 0.0), (-2.2, -0.75), (-1.5, 1.5), 0.92, &reach);
+        for i in 0..6 {
+            let y = 1.02 * (f64::from(i) / 2.5 - 1.0) * 0.86;
+            t.taper(&[(-0.9, 0.9 * y), (-2.22, 1.5 * y)], 0.015 * k, 0.045 * k, INK)
+                .flat()
+                .glass(0.5);
+        }
+        t.bar(-0.92, -1.06, -0.62, 1.06, hex(0x38261e));
+        t.bar(-0.96, -0.24, -0.58, 0.24, GOLD).flat();
+        t.bar(-0.86, -0.13, -0.68, 0.13, hex(0x38261e)).flat();
+    } else {
+        // nothing. they have shorn it there: two pink cheeks and a tail
+        t.oval((-1.3, 0.0), 0.62, 1.04, hex(0xffd3c6)).flat();
+        for y in [-1.0, 1.0] {
+            t.oval((-1.5, 0.52 * y), 0.7, 0.6, PINK);
+            t.oval((-1.42, 0.62 * y), 0.3, 0.2, hex(0xffcfc8)).flat();
+        }
+        t.taper(&[(-2.16, 0.0), (-1.2, 0.0)], 0.07 * k, 0.04 * k, hex(0xa83c46))
+            .flat();
+        let w = 0.4 * r.wags;
+        t.taper(
+            &[(-0.85, 0.0), (-1.1, 0.3 * w), (-1.36, 0.8 * w)],
+            0.2 * k,
+            0.24 * k,
+            WOOL,
+        );
+    }
+    fx.tool(t);
+    // ---- its head: the horns first, then the face
+    let mut t = Tool::new(Place {
+        at: (at.0, at.1, at.2 + 0.1),
+        ..place
+    });
+    let ahead = 0.34 * r.butts;
+    for y in [-1.0, 1.0] {
+        let spiral = |v: f64, d: f64| {
+            let a = -1.25 - 7.0 * v;
+            let far = lerp(0.76, 0.16, v) + d;
+            r.head(0.02 + ahead + far * cos(a), (0.93 + far * sin(a)) * y)
+        };
+        let wide = |v: f64| lerp(0.32, 0.09, v);
+        t.dot(r.head(0.02 + ahead, 0.93 * y), 0.5 * k, hex(0x4e2f18)).flat();
+        let horn: Vec<P> = (0..=26).map(|j| spiral(f64::from(j) / 26.0, 0.0)).collect();
+        t.taper(&horn, 0.32 * k, 0.09 * k, HORN);
+        for j in 1..12 {
+            let v = f64::from(j) / 12.5;
+            let w = 0.86 * wide(v);
+            t.taper(&[spiral(v, -w), spiral(v, w)], 0.035 * k, 0.045 * k, RIDGE)
+                .flat();
+        }
+    }
+    let nose = lerp(1.12, 0.6, r.butts);
+    t.taper(&[r.head(0.18, 0.0), r.head(nose, 0.0)], 0.5 * k, 0.34 * k, FACE);
+    if r.butts < 0.6 {
+        t.oval(r.head(nose + 0.1, 0.0), 0.25, 0.27, hex(0xffeedd)).flat();
+        for y in [-1.0, 1.0] {
+            t.dot(r.head(nose + 0.22, 0.12 * y), 0.055 * k, HOOF).flat();
+        }
+    }
+    let scared = seg(r.looks.abs(), 0.2, 1.2);
+    let eye = lerp(0.62, 0.5, r.butts);
+    for y in [-1.0, 1.0] {
+        let big = 0.17 + 0.07 * scared;
+        t.dot(r.head(eye, 0.28 * y), big * k, WHITE).flat();
+        t.dot(r.head(eye + 0.05, 0.27 * y), 0.085 * k, INK).flat();
+        if scared < 0.5 {
+            t.taper(
+                &[r.head(eye + 0.22, 0.1 * y), r.head(eye - 0.06, 0.46 * y)],
+                0.07 * k,
+                0.05 * k,
+                HOOF,
+            )
+            .flat();
+        }
+    }
+    fx.tool(t);
+}
+
+/// Which way from `c` there is most room for the ram: near the way `from` that it came, and clear of the others.
+fn room_beside(s: &Strike, c: P, from: f64) -> f64 {
+    let mut best = (f64::MIN, from);
+    for i in 0..24 {
+        let a = TAU * f64::from(i) / 24.0;
+        let (p, tail) = (polar(c, a, 3.6), polar(c, a, 5.2));
+        if !(1.0..s.page.0 - 1.0).contains(&tail.0) || !(1.0..s.page.1 - 1.0).contains(&tail.1) {
+            continue;
+        }
+        let room = (s.foes.iter().chain(&s.mates))
+            .filter(|b| dist(b.at, c) > 0.5)
+            .map(|b| dist(b.at, p).min(dist(b.at, tail)))
+            .fold(4.0, f64::min);
+        let score = room + 0.7 * cos(a - from);
+        if score > best.0 {
+            best = (score, a);
+        }
+    }
+    best.1
+}
+
+/// Its bonnet: blue, a chequered band, a red pompom and two ribbons.
+fn bonnet(fx: &mut Fx, at: P3, way: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::along(at, way).scaled(k, k));
+    for y in [-1.0, 1.0] {
+        t.slab(&[(-0.4, 0.1 * y), (-1.0, 0.34 * y), (-0.92, 0.08 * y)], HOOF)
+            .flat();
+    }
+    t.oval((0.0, 0.0), 0.5, 0.56, RED);
+    for i in 0..9 {
+        let a = TAU * f64::from(i) / 9.0;
+        t.dot((0.44 * cos(a), 0.5 * sin(a)), 0.065 * k, WHITE).flat();
+    }
+    t.oval((0.0, 0.0), 0.39, 0.45, hex(0x3466b4));
+    t.dot((0.0, 0.0), 0.18 * k, RED);
+    fx.tool(t);
+}
+
+fn war_cry(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let dir = s.dir();
+    let c = if shot.on == On::Ball {
+        lands_by(s, shot)
+    } else {
+        shot.at(1.0).0
+    };
+    const BIG: f64 = 1.06;
+    const GOES: f64 = -2.5;
+    let wide = s.reach.max(2.6) + 0.35;
+    let (touch, way) = shot.at(1.0);
+    let first_way = angle(s.me, shot.at(0.3).0);
+    let first = off(s.me, first_way, 3.0, 0.0);
+    // where its middle is as it butts
+    let butts = polar(touch, way, 1.0 - BUTTS * BIG);
+    let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
+    let mut r = Ram {
+        way: first_way,
+        k: BIG,
+        fore: [0.0; 2],
+        hind: 0.0,
+        butts: 0.0,
+        looks: 0.0,
+        squash: 0.0,
+        kilt: true,
+        wags: sin(13.0 * s.now),
+        now: s.now,
+    };
+    // the furrows its hooves have torn
+    let heals = 1.0 - s.on(3.0, 3.8);
+    for (y, b0) in [(-1.0, -3.5), (1.0, -3.0)] {
+        let u = eo(s.on(b0, b0 + 0.22));
+        if u > 0.0 && heals > 0.0 {
+            let a = off(first, first_way, 1.75, 1.2 * y);
+            let b = off(first, first_way, 1.75 - 1.9 * u, 1.36 * y);
+            fx.paper()
+                .stroke(&[a, b], 0.3, 0.62, hex(0x6b4a2e), 0.55 * heals)
+                .stroke(&[a, b], 0.14, 0.42, SCRAP, 0.95 * heals);
+            fx.scraps(
+                up(b, 0.6),
+                s.since(b0 + 0.05),
+                0.8,
+                7,
+                7.0,
+                SCRAP,
+                s.seed + 40 + b0.abs() as u64,
+            );
+        }
+    }
+    let at;
+    if s.b < GOES {
+        // out it comes, and scrapes the page: left, right; steam; its head goes down
+        let out = pop(s.on(-4.0, -3.65));
+        r.k = BIG * out;
+        let scrape = |b0: f64| 1.0 - 2.0 * eio(s.on(b0, b0 + 0.22)) + s.on(b0 + 0.25, b0 + 0.42);
+        r.fore = [scrape(-3.5), scrape(-3.0)];
+        r.butts = eio(s.on(-2.95, -2.6));
+        let back = bump(s.on(-3.5, -3.1)) + bump(s.on(-3.0, -2.6));
+        at = up(
+            along(
+                s.me,
+                off(first, first_way, -0.22 * back - 0.35 * ei(s.on(-2.8, GOES)), 0.0),
+                eo(s.on(-4.0, -3.7)),
+            ),
+            MID + 0.3,
+        );
+        r.way = first_way + 0.1 * sin(TAU * (s.b + 3.5)) * s.on(-3.6, -3.4);
+        fx.puff(up(first, 1.0), 1.7, BREATH, seg(s.since(-4.0), 0.0, 0.4), s.seed + 1);
+        for (i, b0) in [-3.3, -2.8].into_iter().enumerate() {
+            let u = seg(s.since(b0), 0.0, 0.45);
+            if u > 0.0 && u < 1.0 {
+                for y in [-1.0, 1.0] {
+                    let nose = off(first, first_way, 2.3, 0.2 * y);
+                    let p = polar(nose, first_way + 0.75 * y, 0.3 + 1.2 * eo(u));
+                    fx.puff(up(p, MID + 0.6), 0.55, BREATH, u, s.seed + 3 + i as u64);
+                }
+            }
+        }
+    } else if s.b < 0.0 {
+        // horns first, four bounds along its way, faster and faster
+        let u = s.on(GOES, 0.0);
+        let f = lerp(u, u * u, 0.5);
+        let bound = 4.0 * f;
+        let v = bound - bound.floor();
+        let (p, a) = shot.at(f);
+        let p = polar(p, a, 1.0 - BUTTS * BIG);
+        let joins = eo(seg(f, 0.0, 0.3));
+        r.way = turn(first_way, a, joins);
+        r.butts = 1.0;
+        let out = cos(TAU * v);
+        r.fore = [-out, -out];
+        r.hind = out;
+        at = up(along(first, p, joins), MID + 0.3 + 1.1 * bump(v));
+        fx.streaks(up((at.0, at.1), 1.4), r.way, 4.2, 1.5, WHITE, 0.8 * s.on(GOES, -1.6));
+        for j in 0..4u64 {
+            let q = shot.at(j as f64 / 4.0 + 0.02);
+            // (when it was there: f = u/2 + u²/2)
+            let f0 = j as f64 / 4.0;
+            let u0 = 0.5 * ((1.0 + 8.0 * f0).sqrt() - 1.0);
+            thud(
+                fx,
+                polar(q.0, q.1, -3.2),
+                1.0,
+                s.since(lerp(GOES, 0.0, u0)),
+                s.seed + 5 + j,
+            );
+        }
+    } else {
+        // BONK. its kilt does not stop
+        let age = s.since(0.0);
+        let still = s.age <= 0.0;
+        r.kilt = still;
+        r.butts = 1.0 - eio(s.on(0.35, 0.7));
+        r.squash = 0.26 * fade(age, 0.22) + 0.06 * ring(age, 5.0, 0.5);
+        r.fore = [0.1, 0.1];
+        let bounced = eo(s.on(0.02, 0.5));
+        // a draught. it looks round. oh
+        let looks = eio(s.on(1.0, 1.25)) * (1.0 - eio(s.on(1.75, 1.95)));
+        r.looks = 2.35 * looks * side * dir;
+        let jumps = bump(s.on(1.4, 1.75));
+        r.hind = -0.8 * jumps;
+        r.fore = [0.1 + 0.9 * jumps; 2];
+        // and off, its bonnet where it is needed
+        let turns = eio(s.on(1.95, 2.35));
+        let runs = s.on(2.2, 3.5);
+        let trot = sin(TAU * 7.0 * runs);
+        // (the wheel carries it round to where nobody stands: one sees all of it)
+        let round = turn(way + PI, room_beside(s, c, way + PI), eio(s.on(0.05, 0.7)));
+        let stands = polar(c, round, BUTTS * BIG + 0.8 * bounced);
+        let home = angle(stands, s.me);
+        r.way = turn(round + PI, home, turns);
+        if runs > 0.0 {
+            r.fore = [trot, -trot];
+            r.hind = 0.6 * trot;
+        }
+        let p = polar(stands, r.way, 10.0 * runs * runs + 1.5 * runs);
+        r.k = BIG * (1.0 - s.on(3.4, 3.6));
+        at = up(p, MID + 0.3 + 1.8 * jumps + 0.25 * trot.abs());
+        // ---- the kilt: off its hips, over the enemy, open
+        let open = eio(seg(age, 0.0, 0.26));
+        let shuts = eio(s.on(1.7, 2.3));
+        let gone = 1.0 - ei(s.on(3.65, 3.95));
+        let spun = {
+            let w = 1.0 - seg(s.b, 0.0, 2.3);
+            TAU * 2.4 * (1.0 - w * w * w)
+        };
+        let fast = 1.0 - seg(s.b, 0.0, 2.3);
+        let steps = bump(s.on(2.45, 2.85)) + bump(s.on(2.95, 3.35));
+        let hips = polar(butts, way, -1.1 * BIG);
+        if !still {
+            let radius = lerp(lerp(1.45, wide, open), 1.6 + 0.4 * steps, shuts) * gone;
+            let swing = 0.5 * sin(TAU * (s.b - 2.4)) * s.on(2.3, 2.5);
+            kilt(
+                fx,
+                up(along(hips, c, eo(seg(age, 0.0, 0.14))), LOW - 0.2),
+                radius,
+                way + dir * spun + swing,
+                dir * 0.9 * fast * fast,
+                s.now,
+            );
+        }
+        if shuts < 0.4 {
+            // the wind of its hem
+            for i in 0..3 {
+                let a = dir * spun + TAU * f64::from(i) / 3.0;
+                let slow = 1.0 - seg(s.b, 1.0, 1.7);
+                fx.arc3(
+                    up(c, 0.9),
+                    wide + 0.2,
+                    a,
+                    a + 1.2 * slow,
+                    0.16,
+                    WHITE,
+                    0.8 * slow * open,
+                );
+            }
+        }
+        for (i, b) in s
+            .blows
+            .iter()
+            .filter(|b| b.landed() && !b.popped && !b.shielded)
+            .enumerate()
+        {
+            // whoever the hem takes is whipped round like a top; and the one in the middle has a kilt now, and dances in it
+            let his = if (b.at.0 - c.0).abs() + (b.at.1 - c.1).abs() < 0.1 && b.slot == 0 {
+                steps
+            } else {
+                0.0
+            };
+            fx.pose(
+                b.ball,
+                Pose {
+                    roll: dir * (720.0 + 90.0 * i as f64) * eo(s.on(0.02, 2.3))
+                        + 24.0 * his * if s.b < 2.9 { 1.0 } else { -1.0 },
+                    lift: 1.6 * his,
+                    ..Pose::REST
+                },
+            );
+        }
+        if s.b > 1.35 {
+            fx.puff(
+                up(polar(stands, round, 1.9), 1.0),
+                0.9,
+                BREATH,
+                seg(s.since(1.4), 0.0, 0.5),
+                s.seed + 13,
+            );
+        }
+    }
+    ram(fx, at, r);
+    // its bonnet: on its head; and then it is needed elsewhere
+    let place = r.place(at);
+    let on_head = place.point(r.head(-0.12, 0.0));
+    let on_rump = place.point((-1.5, 0.0));
+    let hops = bump(s.on(0.02, 0.7));
+    let u = s.on(1.8, 2.15);
+    let p = along(on_head, on_rump, eio(u));
+    bonnet(
+        fx,
+        up(p, at.2 + 0.3 + 2.2 * hops + 3.0 * bump(u)),
+        r.way + r.looks * (1.0 - u) + 5.0 * hops * f64::from(s.b < 0.7) + TAU * eio(u),
+        r.k * lerp(1.0, 1.5, u),
+    );
+    // ---- the piper: he fills himself, and there is the cry
+    let puffs = breath_in(s, &[-4.0, -3.5, -3.0]);
+    let blows = fade(s.since(GOES), 0.4);
+    streak_cry(fx, polar(s.me, first_way, 0.6), first_way, s.since(GOES), s.seed);
+    fx.pose(
+        s.who,
+        Pose {
+            size: 1.0 + 0.12 * puffs,
+            squash: -0.16 * blows,
+            way: first_way,
+            ..Pose::REST
+        },
+    );
+}
 
 /// The kilt spread out flat, `r` round `c` and turned by `turned`: a tartan of rings and pleats; its hem lags behind by
 /// `lag` as it spins.
@@ -466,223 +928,6 @@ fn kilt(fx: &mut Fx, c: P3, r: f64, turned: f64, lag: f64, now: f64) {
         pleat(a + 0.5 * step, 0.03 * step, GOLD, 1.0);
     }
     fx.tool(t);
-}
-
-/// His legs under it: white socks with a red flash and black shoes, `out` how far they stick out from under the hem,
-/// left and right.
-fn legs(fx: &mut Fx, c: P3, turned: f64, r: f64, out: (f64, f64)) {
-    let mut t = Tool::new(Place::along(c, turned));
-    for (y, out) in [(-1.0, out.0), (1.0, out.1)] {
-        if out < 0.05 {
-            continue;
-        }
-        let a = 0.62 * y;
-        let foot = polar((0.0, 0.0), a, r - 0.35 + 0.95 * out);
-        t.taper(&[polar((0.0, 0.0), a, 0.3), foot], 0.24, 0.2, IVORY);
-        t.taper(&[polar(foot, a, -0.34), polar(foot, a, -0.2)], 0.24, 0.24, RED);
-        t.taper(&[polar(foot, a, -0.02), polar(foot, a + 0.25 * y, 0.5)], 0.25, 0.2, INK);
-    }
-    fx.tool(t);
-}
-
-/// The Highlander over his kilt: his shoulders across `turned`, both arms up, and his bonnet; `k` big.
-fn highlander(fx: &mut Fx, at: P3, turned: f64, k: f64, arms: f64, nod: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let mut t = Tool::new(Place::along(at, turned).scaled(k, k));
-    let skin = hex(0xf0bd94);
-    let shirt = hex(0xf6f2e8);
-    // his arms: out from the shoulders, then up over his head as they dance it
-    for y in [-1.0, 1.0] {
-        let shoulder = (0.0, 0.62 * y);
-        let elbow = (0.25 + 0.5 * arms, (1.05 + 0.12 * arms) * y);
-        let hand = (lerp(0.75, 0.62, arms), lerp(0.95, 0.42, arms) * y);
-        t.taper(&[shoulder, elbow], 0.24 * k, 0.19 * k, shirt);
-        t.taper(&[elbow, hand], 0.18 * k, 0.14 * k, skin);
-        t.dot(hand, 0.17 * k, skin);
-    }
-    // his back, a sash of tartan over it
-    t.oval((-0.05, 0.0), 0.42, 0.78, hex(0x2d3348));
-    t.slab(&[(-0.4, 0.3), (-0.3, 0.55), (0.32, -0.32), (0.22, -0.56)], RED)
-        .flat();
-    t.slab(&[(-0.36, 0.38), (-0.33, 0.47), (0.29, -0.4), (0.26, -0.48)], GOLD)
-        .flat();
-    // his red beard sticks out in front, his bonnet has a red pompom and two ribbons
-    t.oval((0.42 + 0.3 * nod, 0.0), 0.26, 0.22, hex(0xd9702a));
-    let head = (0.08 + 0.3 * nod, 0.0);
-    t.slab(
-        &[
-            (head.0 - 0.35, 0.05),
-            (head.0 - 0.85, 0.22),
-            (head.0 - 0.8, 0.02),
-            (head.0 - 0.35, -0.08),
-        ],
-        INK,
-    )
-    .flat();
-    t.oval(head, 0.46, 0.46, hex(0x24427a));
-    t.oval(head, 0.33, 0.33, hex(0x315a9e)).flat();
-    t.dot((head.0, head.1), 0.17 * k, RED);
-    fx.tool(t);
-}
-
-fn war_cry(fx: &mut Fx, s: &Strike) {
-    let Some(shot) = s.shots.first() else { return };
-    let dir = s.dir();
-    let to = angle(s.me, s.to);
-    let c = if shot.on == On::Ball {
-        lands_by(s, shot)
-    } else {
-        shot.at(1.0).0
-    };
-    let wide = s.reach.max(2.6) + 0.35;
-    let first = off(s.me, to, 1.9, 0.0);
-    const BIG: f64 = 1.22;
-    // how he is turned while he spins, and how fast
-    let spun = |b: f64| TAU * 2.4 * (1.0 - (1.0 - seg(b, 0.0, 2.3)).powi(3));
-    if s.b < -2.5 {
-        // out of the ball he comes, and stamps: left, right
-        let out = pop(s.on(-4.0, -3.7));
-        let p = along(s.me, first, eo(s.on(-4.0, -3.7)));
-        let left = bump(s.on(-3.55, -3.2));
-        let right = bump(s.on(-3.05, -2.7));
-        for (i, b0) in [-3.25, -2.75].into_iter().enumerate() {
-            let side = if i == 0 { -1.0 } else { 1.0 };
-            thud(fx, off(p, to, 1.0, 0.8 * side), 0.8, s.since(b0), s.seed + i as u64);
-        }
-        let sway = 0.32 * (right - left);
-        let h = MID + 0.2 + 0.7 * (left + right);
-        let r = 1.35 * out + 0.25 * (left + right);
-        legs(fx, up(p, h - 0.1), to + sway, r, (0.35 + left, 0.35 + right));
-        kilt(fx, up(p, h), r, to + sway, 0.0, s.now);
-        highlander(fx, up(p, h + 0.6), to + sway, BIG * out, eo(s.on(-3.6, -3.4)), 0.0);
-        streak_cry(fx, off(p, to, 0.9, 0.0), to, s.since(-2.85), s.seed);
-    } else if s.b < 0.0 {
-        // three leaps, a leg out on each
-        let f = s.on(-2.5, 0.0);
-        let i = (3.0 * f).floor().min(2.0);
-        let u = 3.0 * f - i;
-        let (p, _) = shot.at(f);
-        let p = along(first, p, eo(seg(f, 0.0, 0.3)));
-        let high = bump(u) * (1.5 + 0.6 * i);
-        for j in 1..3 {
-            let v = f64::from(j) / 3.0;
-            thud(
-                fx,
-                shot.at(v).0,
-                0.9,
-                s.since(lerp(-2.5, 0.0, v)),
-                s.seed + 5 + j as u64,
-            );
-        }
-        let turned = to + TAU * eio(u) * f64::from(i > 0.0) * dir;
-        let r = 1.35 + 0.85 * bump(u);
-        let kick = 0.4 + 0.8 * bump(u);
-        legs(
-            fx,
-            up(p, MID + 0.1 + high),
-            turned,
-            r,
-            if i == 1.0 { (0.3, kick) } else { (kick, 0.3) },
-        );
-        kilt(
-            fx,
-            up(p, MID + 0.2 + high),
-            r,
-            turned,
-            0.5 * dir * bump(u) * f64::from(i > 0.0),
-            s.now,
-        );
-        highlander(fx, up(p, MID + 0.8 + high), turned, BIG, 1.0, 0.0);
-    } else {
-        // (evenly over five frames: so big and dark a thing that is there at once is a flash)
-        let open = eio(seg(s.since(0.0), 0.0, 0.26));
-        let shuts = eio(s.on(1.7, 2.3));
-        let leaves = eio(s.on(2.25, 2.6));
-        let side = if c.1 < 0.5 * s.page.1 { 1.0 } else { -1.0 };
-        let beside = off(c, 0.0, -2.4 * dir, 1.3 * side);
-        let p = along(c, beside, leaves);
-        let turned = to + dir * spun(s.b);
-        let gone = 1.0 - ei(s.on(3.65, 3.95));
-        let r = lerp(lerp(1.6, wide, open), 1.35, shuts) * gone;
-        // the wheel turns under the balls, he on the one he landed on
-        let hop = bump(leaves);
-        let fast = 1.0 - seg(s.b, 0.0, 2.3);
-        let low = shuts < 0.5;
-        if !low {
-            let bows = bump(s.on(2.85, 3.5));
-            legs(
-                fx,
-                up(p, MID + 0.1 + hop),
-                to,
-                r,
-                (0.35 * gone, (0.35 + 0.5 * bows) * gone),
-            );
-        }
-        kilt(
-            fx,
-            up(p, if low { LOW - 0.2 } else { MID + 0.2 + hop }),
-            r,
-            turned,
-            dir * 0.9 * fast * fast,
-            s.now,
-        );
-        if shuts < 0.4 {
-            // the wind of its hem
-            for i in 0..3 {
-                let a = turned + TAU * f64::from(i) / 3.0;
-                let still = seg(s.b, 1.0, 1.7);
-                fx.arc3(
-                    up(p, 0.9),
-                    wide + 0.2,
-                    a,
-                    a + 1.2 * (1.0 - still),
-                    0.16,
-                    WHITE,
-                    0.8 * (1.0 - still),
-                );
-            }
-        }
-        // and he bows
-        let bow = bump(s.on(2.85, 3.5));
-        let k = gone * BIG;
-        let faces = if s.b > 2.2 {
-            turn(turned, PI / 2.0, eio(s.on(2.2, 2.6)))
-        } else {
-            turned
-        };
-        highlander(fx, up(p, MID + 0.8 + hop), faces, k, 1.0 - 0.9 * bow, bow);
-        streak_cry(fx, c, to, s.since(0.0), s.seed + 1);
-        for (i, b) in s
-            .blows
-            .iter()
-            .filter(|b| b.landed() && !b.popped && !b.shielded)
-            .enumerate()
-        {
-            // whoever the hem takes is whipped round like a top
-            fx.pose(
-                b.ball,
-                Pose {
-                    roll: dir * (720.0 + 90.0 * i as f64) * eo(s.on(0.02, 2.3)),
-                    ..Pose::REST
-                },
-            );
-        }
-        if s.b > 3.6 {
-            fx.puff(up(beside, MID), 1.2, BREATH, seg(s.since(3.75), 0.0, 0.4), s.seed + 13);
-        }
-    }
-    let hop = bump(s.on(-4.0, -3.7));
-    fx.pose(
-        s.who,
-        Pose {
-            squash: -0.16 * hop,
-            way: to,
-            off: polar((0.0, 0.0), to, -0.25 * hop),
-            ..Pose::REST
-        },
-    );
 }
 
 /// The cry: three thick lines out of his mouth.
