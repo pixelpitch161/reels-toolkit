@@ -983,6 +983,8 @@ fn popcorn(fx: &mut Fx, l: &Lunch, p: P) {
 const SIZES: [f64; 3] = [0.66, 0.92, 1.36];
 /// When the shirts are shot, in beats before each hits.
 const SHOOTS: f64 = 1.0;
+/// How far on its way a shirt comes open.
+const UNROLLS: f64 = 0.24;
 /// When the enemy gets rid of them, in beats.
 const DROPS: f64 = 2.85;
 
@@ -1068,14 +1070,30 @@ fn horns_up(fx: &mut Fx, s: &Strike) {
             let u = seg(s.b, shoots, lands[i]);
             let start = polar(s.me, aim, 2.6);
             let p = along(start, shot.at(u).0, seg(u, 0.0, 0.25));
-            fx.streaks(up(p, MID), shot.at(u).1, 1.8, 1.2, WHITE, 0.7);
-            roll_up(
-                fx,
-                up(p, MID + 0.8 + bump(u)),
-                aim + TAU * 2.0 * u,
-                i,
-                1.0 + 0.12 * i as f64,
-            );
+            fx.streaks(up(p, MID), shot.at(u).1, 1.8 + 0.6 * i as f64, 1.2, WHITE, 0.7);
+            if u < UNROLLS {
+                roll_up(
+                    fx,
+                    up(p, MID + 0.8 + bump(u)),
+                    aim + TAU * 2.0 * u,
+                    i,
+                    1.0 + 0.12 * i as f64,
+                );
+            } else {
+                // it comes open in the air, and flies on, collar first and with both sleeves out
+                let open = pop(seg(u, UNROLLS, UNROLLS + 0.22));
+                let near = eio(seg(u, 0.72, 1.0));
+                let flat = (aim + PI / 2.0 + PI).rem_euclid(TAU) - PI;
+                let flaps = sin(TAU * 5.0 * u);
+                let k = SIZES[i.min(2)] * (0.4 + 0.6 * open);
+                let p = along(p, (c.0, c.1 + 0.62), near);
+                let mut t = Tool::new(
+                    Place::facing(up(p, MID + 0.8 + 0.6 * bump(u)), flat * (1.0 - near) + 0.05 * flaps)
+                        .scaled(k * (1.0 + 0.05 * flaps), k * (1.0 - 0.10 * flaps)),
+                );
+                shirt(&mut t, i, 0.10 * flaps);
+                fx.tool(t);
+            }
         } else if shot.age >= 0.0 {
             let blow = s
                 .blows
@@ -1214,7 +1232,7 @@ fn put_on(fx: &mut Fx, s: &Strike, i: usize, c: P, worn: bool, shot: &Shot) {
             } else {
                 lie(s, i)
             },
-            lerp(size * lerp(0.45, 1.0, open), small, ei(u)),
+            lerp(size * lerp(0.8, 1.0, open), small, ei(u)),
             lerp(limp, 0.1, u),
         )
     };
