@@ -24,6 +24,8 @@ use bf_dive::stage::Sq;
 /// One line of a file of scenes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// Its file: the fighter.
+    pub file: String,
     /// Its file, its number there and its name: `flute_02_the cobra`.
     pub name: String,
     sides: Vec<Vec<(String, Part)>>,
@@ -86,6 +88,7 @@ impl Shown {
         let (beats, step) = beats.split_once('/')?;
         let (from, to) = beats.split_once("..")?;
         Some(Shown {
+            file: file.to_string(),
             name: format!("{file}_{number:02}_{}", name.to_lowercase()),
             sides: who.split('|').map(side).collect::<Option<_>>()?,
             stage: stage.to_string(),

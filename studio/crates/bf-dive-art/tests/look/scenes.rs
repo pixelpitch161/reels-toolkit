@@ -9,7 +9,7 @@ use bf_dive::record::Match;
 use bf_picture::img::Rgb8;
 
 use super::stage::{Shown, scenes};
-use super::{Fight, named, on_all_cores, out, sheet, write};
+use super::{Fight, named, on_all_cores, out, play_of, sheet, smaller, write};
 
 /// The scenes asked for with their fights ([`Shown::fights`]): from the file `DIVE_LOOK_STAGED` names, which another
 /// program has written, or played here.
@@ -34,7 +34,7 @@ fn moves() {
         let beats: Vec<f64> = (0..n).map(|i| shown.beats.0 + shown.step * i as f64).collect();
         let stills: Vec<Rgb8> = on_all_cores(n, |i| {
             let t = fight.m.clock.at(one + beats[i]);
-            named(&fight.at(t.min(VIDEO - 0.04)), &format!("{:+.2}", beats[i]))
+            named(play_of(&fight.at(t.min(VIDEO - 0.04))), &format!("{:+.2}", beats[i]))
         });
         // (a bigger picture would be seen smaller)
         let pages = stills.chunks(12).enumerate().map(|(i, some)| {
@@ -46,6 +46,34 @@ fn moves() {
             name
         });
         println!("{}", pages.collect::<Vec<_>>().join(", "));
+    }
+}
+
+/// A page for every file: a row of eight small stills for each of its scenes, from the first beat to the last.
+#[test]
+#[ignore = "writes pages to look at: DIVE_LOOK_OUT=dir"]
+fn pages() {
+    const N: usize = 8;
+    let mut pages: Vec<(String, Vec<Rgb8>)> = Vec::new();
+    for (shown, (m, _)) in played() {
+        let fight = Fight::new(shown.name.clone(), &shown.file(), m);
+        let one = bf_dive::clock::hit_beat(shown.turn);
+        let (from, to) = shown.beats;
+        let row = on_all_cores(N, |i| {
+            let b = from + (to - from) * i as f64 / (N - 1) as f64;
+            // (the one next to the big beat shows the hit)
+            let b = if b.abs() < 0.5 * (to - from) / (N - 1) as f64 { 0.12 } else { b };
+            let img = fight.at(fight.m.clock.at(one + b).min(VIDEO - 0.04));
+            named(smaller(&play_of(&img), 2), &format!("{b:+.1}"))
+        });
+        match pages.last_mut().filter(|p| p.0 == shown.file) {
+            Some(page) => page.1.extend(row),
+            None => pages.push((shown.file, row)),
+        }
+    }
+    for (file, stills) in pages {
+        write(&out().join(format!("{file}.png")), &sheet(&stills, N));
+        println!("{file}: {} scenes", stills.len() / N);
     }
 }
 

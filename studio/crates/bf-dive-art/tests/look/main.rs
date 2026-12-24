@@ -5,6 +5,7 @@
 //! - `cargo test -p bf-dive-art --test look -- --ignored moves` writes a contact sheet for every scene in `looks/*.txt`
 //!   (`<file>_<number>_<name>.png`): what is played there is told in the file, and which beats are shown. `DIVE_LOOK=flute,marching`
 //!   keeps the scenes whose file or name holds one of the words; `DIVE_LOOK_FILE=path` takes another file.
+//! - `pages` writes a page for every file with a row of small stills for each scene (`<file>.png`).
 //! - `clips` writes the same scenes as videos with their sound (`.mp4`).
 //!
 //! Whole fights, those of `studio/fights/dive/`, played from their files' seeds:
@@ -211,14 +212,19 @@ fn stills() {
     }
 }
 
-/// The part of the frame `img` the play is in, with `words` over it.
-fn named(img: &Rgb8, words: &str) -> Rgb8 {
+/// The part of the frame `img` the play is in.
+fn play_of(img: &Rgb8) -> Rgb8 {
     let mut out: Rgb8 = Img::new(img.w, 400, 3);
     for y in 0..out.h {
         for x in 0..out.w {
             out.px_mut(x, y).copy_from_slice(img.px(x, y + 120));
         }
     }
+    out
+}
+
+/// `out` with `words` over it.
+fn named(mut out: Rgb8, words: &str) -> Rgb8 {
     let words = bf_picture::font::text_mask(words, 1);
     for y in 0..words.h + 4 {
         for x in 0..(words.w + 4).min(out.w) {
@@ -266,14 +272,20 @@ fn strip() {
     }
 }
 
-/// `img` at a third of its size, each pixel the mean of nine.
+/// `img` at a third of its size.
 fn third(img: &Rgb8) -> Rgb8 {
-    let mut out: Rgb8 = Img::new(img.w / 3, img.h / 3, 3);
+    smaller(img, 3)
+}
+
+/// `img` at an `n`th of its size, each pixel the mean of `n` by `n`.
+fn smaller(img: &Rgb8, n: usize) -> Rgb8 {
+    let mut out: Rgb8 = Img::new(img.w / n, img.h / n, 3);
     for y in 0..out.h {
         for x in 0..out.w {
             for c in 0..3 {
-                let sum: u32 = (0..9).map(|k| u32::from(img.px(3 * x + k % 3, 3 * y + k / 3)[c])).sum();
-                out.px_mut(x, y)[c] = (sum / 9) as u8;
+                let of = |k: usize| u32::from(img.px(n * x + k % n, n * y + k / n)[c]);
+                let sum: u32 = (0..n * n).map(of).sum();
+                out.px_mut(x, y)[c] = (sum / (n * n) as u32) as u8;
             }
         }
     }
