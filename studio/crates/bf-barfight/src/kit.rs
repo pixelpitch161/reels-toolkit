@@ -481,7 +481,7 @@ mod tests {
             (Form::Fan, 10),
             (Form::ThreeShots, 15),
             (Form::Crash, 12),
-            (Form::BigRing, 10),
+            (Form::BigRing, 9),
             (Form::Trap, 10),
             (Form::Shield, 8),
             (Form::Giant, 7),

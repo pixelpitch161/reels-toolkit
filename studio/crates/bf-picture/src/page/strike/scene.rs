@@ -368,6 +368,8 @@ pub struct Worn {
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
+    /// The ball's own colour, as [`Blow::glass`] has it: for what turns the ball itself into something.
+    pub glass: V3,
     /// Seconds since it was given it.
     pub age: f64,
     /// Seconds since it ended (a dome broken, a charge gone off, ice thawed, the ball popped): none while it lasts.
@@ -778,6 +780,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
                 level,
                 ball: st.ball,
                 at: (b.x / u, b.y / u),
+                glass: lifted(d.color(b.side)),
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
