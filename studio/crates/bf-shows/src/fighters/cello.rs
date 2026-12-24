@@ -419,7 +419,7 @@ fn fruit(fx: &mut Fx, f: Fruit, at: P3, d: f64, roll: f64, k: f64, flat: f64) {
                     };
                     let mut line = (-18..=18).map(|n| 0.05 * f64::from(n)).filter(|v| inside(*v));
                     if let Some(first) = line.next() {
-                        let last = line.last().unwrap_or(first);
+                        let last = line.next_back().unwrap_or(first);
                         t.rod(on(first), on(last), 0.035 * k, hex(0xb8620c)).flat();
                     }
                 }
@@ -536,8 +536,8 @@ fn hold_still(fx: &mut Fx, s: &Strike) {
     // and the arrow is in the enemy
     let popped = s.blows.first().is_some_and(|b| b.landed() && b.popped);
     let near = shot.on == On::Ball && !popped && dist(touch, target) < 1.6;
-    let u = seg(s.age, 0.02, 1.0 * s.beat);
-    let heave = 0.5 * eo(s.on(3.0, 3.14)) - 0.2 * eio(s.on(3.26, 3.46)) + 0.7 * eo(s.on(3.5, 3.64));
+    let u = seg(s.age, 0.02, s.beat);
+    let heave = 0.5 * eo(s.on(3.0, 3.15)) - 0.2 * eio(s.on(3.26, 3.46)) + 0.7 * eo(s.on(3.5, 3.64));
     let heave = if near { heave * (1.0 - s.on(4.0, 4.06)) } else { 0.0 };
     let down = if popped { 0.9 * ei(u) } else { 0.0 };
     let at = (target.0, target.1 - foot + down - 2.2 * bump(u));
@@ -612,18 +612,17 @@ fn hold_still(fx: &mut Fx, s: &Strike) {
             Head::Buried,
         );
     }
-    if near {
-        if let Some(i) = ball_at(s, target) {
-            if heave > 0.0 {
-                let tug = Pose {
-                    off: polar((0.0, 0.0), end, -0.7 * back),
-                    squash: 0.8 * back,
-                    way: end,
-                    ..Pose::REST
-                };
-                fx.pose(i, tug);
-            }
-        }
+    if near
+        && heave > 0.0
+        && let Some(i) = ball_at(s, target)
+    {
+        let tug = Pose {
+            off: polar((0.0, 0.0), end, -0.7 * back),
+            squash: 0.8 * back,
+            way: end,
+            ..Pose::REST
+        };
+        fx.pose(i, tug);
     }
     // and it has a worm
     let hole = what.hole();
@@ -1257,11 +1256,13 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
     } else if s.b < 0.75 {
         hit + 0.62 * eo(s.on(0.0, 0.6))
     } else if s.b < 1.5 {
-        lerp(hit + 0.62, hit - 0.75, eio(s.on(0.75, 1.4)))
+        // it does not come back over it, where the enemy waits for it: it gathers way below
+        lerp(hit + 0.62, graze + 0.95, eio(s.on(0.75, 1.5)))
     } else if s.b < 2.0 {
-        lerp(hit - 0.75, hit, ei(s.on(1.68, 2.0)))
+        let u = s.on(1.55, 2.0);
+        lerp(graze + 0.95, graze, u * u)
     } else {
-        lerp(hit + 0.7 * eo(s.on(2.0, 2.6)), rest, eio(s.on(2.75, 3.6)))
+        lerp(graze - 0.8 * eo(s.on(2.0, 2.6)), rest, eio(s.on(2.75, 3.6)))
     };
     let ang = to + dir * swing;
     // it is slid onto its back from below the page, and off again
@@ -1307,11 +1308,18 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         let u = s.on(b0, b1);
         (u > 0.0 && u < 1.0).then_some((from, till, 1.0 - u))
     };
-    for (from, till, a) in [sweep(-0.55, 0.45, rest - 0.3, hit), sweep(1.72, 2.45, hit - 0.75, hit)]
-        .into_iter()
-        .flatten()
+    for (from, till, a) in [
+        sweep(-0.55, 0.45, rest - 0.3, hit),
+        sweep(1.62, 2.45, graze + 0.9, graze),
+    ]
+    .into_iter()
+    .flatten()
     {
-        let now = swing.min(till + 0.6);
+        let now = if from < till {
+            swing.min(till + 0.6)
+        } else {
+            swing.max(till - 0.6)
+        };
         let (a0, a1) = (to + dir * lerp(from, now, 0.45), to + dir * now);
         for (r, w) in [(long - 0.4, 0.5), (long - 2.6, 0.34), (long - 5.0, 0.22)] {
             fx.blade(up(s.me, MID + 1.0), r, a0, a1, w, WHITE, 0.75 * a);
@@ -1362,7 +1370,9 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
 
 /// A ball the great bow strikes: flat under it first, then flung on the way the bow swings, and it rolls home.
 fn struck(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64, to: f64) {
-    let down = to + dir * PI / 2.0;
+    // (the first with its wood, from above; the second with its hair, from below, and that is a sling)
+    let second = b.i > 0;
+    let down = to + if second { -dir } else { dir } * PI / 2.0;
     let rim = polar(b.at, down, -0.95);
     let col = colour(s, b, None);
     fx.star(up(rim, LOW), 2.4, col, b.now, s.seed + b.i as u64);
@@ -1376,11 +1386,11 @@ fn struck(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64, to: f64) {
     } else {
         0.0
     };
-    let high = if b.i > 0 { 3.2 } else { 1.0 };
+    let (high, far) = if second { (3.4, 4.6) } else { (1.0, 1.5) };
     fx.pose(
         b.ball,
         Pose {
-            off: polar((0.0, 0.0), down, 0.16 + 1.5 * out - 0.16 * u),
+            off: polar((0.0, 0.0), down, 0.16 + far * out - 0.16 * u),
             lift: high * bump(u),
             squash: -0.36 * fade(free, 0.18),
             way: down,
