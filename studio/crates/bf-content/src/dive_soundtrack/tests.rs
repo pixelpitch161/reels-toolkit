@@ -654,9 +654,8 @@ fn the_band_stops_for_a_special_and_is_back_on_its_hit() {
 
 /// Whether each instrument of `m` stands where boxing's master aims it over the band: within 1.5 dB of its own aim,
 /// [`polish::OVER_BAND`] less [`polish::MEET`] of what its lows add on full-range speakers ([`heard::low_lift`]), so a
-/// low instrument such as a tuba aims lower, as in boxing. A drum kit is nothing but hits, and they are the peaks the
-/// limiter at the very end presses: it takes about 2 dB off them in a Free For All of six, so a kit may stand 2.5 dB
-/// under its aim. Each instrument's figure and its aim are printed.
+/// low instrument such as a tuba aims lower, as in boxing. A drum kit is nothing but hits, the peaks that the limiter at the
+/// very end presses, and stands there too. Each instrument's figure and its aim are printed.
 fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLevels) {
     let buses = dive_buses(m, ff).expect("the buses");
     let sound = DiveSound::of(m).expect("the sound");
@@ -670,10 +669,8 @@ fn stands_over_band(m: &Match, ff: &FightFile, st: &Soundtrack, levels: &DiveLev
             .unwrap_or(0.0);
         let target = polish::OVER_BAND - polish::MEET * lift.max(0.0);
         println!("{name}: {over:.1} dB over the band, its aim {target:.1}");
-        let kit = sheet(name).expect("its sheet").kit().is_some();
-        let under = if kit { 2.5 } else { 1.5 };
         assert!(
-            (-under..=1.5).contains(&(over - target)),
+            (over - target).abs() <= 1.5,
             "{name}: {over:.1} dB over the band, its place {target:.1}: {levels:?}"
         );
     }
@@ -692,7 +689,7 @@ fn dive_soundtrack_levels() {
         assert_eq!(st.master.len(), bf_sound::NA);
         let levels = dive_levels(&m, &ff, &st).expect("the levels");
         println!("{what}: {:.2} LUFS", levels.lufs);
-        assert!((levels.lufs + 14.0).abs() <= 0.5, "{what}: {levels:?}");
+        assert!((levels.lufs + 14.0).abs() <= 0.1, "{what}: {levels:?}");
         stands_over_band(&m, &ff, &st, &levels);
         let (_, click) = loop_join(&st.master);
         assert!(!click, "{what}: a click where the video loops");

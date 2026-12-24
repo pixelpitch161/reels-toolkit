@@ -763,6 +763,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         }
     }
 

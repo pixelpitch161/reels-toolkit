@@ -399,6 +399,7 @@ impl<'a> SoundBuild<'a> {
                 .collect(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         })
     }
 }

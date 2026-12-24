@@ -2408,6 +2408,13 @@ frames, sound or searches.
   `show.rs`, `floor.rs`, `pits.rs` (fog and lamps in the gaps nobody can get to: Aedan did not want a crowd there),
   `crowd.rs`, `people.rs`; the fighters: `fighters.rs`, `life.rs`, `moments.rs`, `numbers.rs`, `victory.rs`; the screen:
   `hud.rs`, `banner.rs`, `cards.rs`, `neon.rs`, `runs.rs`, `pen.rs`.
+- **Two things at once.** Who has to climb out of somewhere first (`Takes::Climb`) does that before anything else can have its
+  walk or its turn; who gets back onto the stage in the middle of its own walk takes its steps after that (`turns.rs`); and
+  whatever an instrument plays that has to wait for a way waits for the next note (`Tape::write`).
+- **How loud everybody is.** The master puts each instrument in its place over the band, as in boxing. In a Stage Dive many hit
+  on the same beats, so it holds the peaks where they stand before the loudness is set, and then puts everybody back in their
+  places once more (`polish::Plan::hold_peaks`; boxing doesn't, and its sound stays as it is). Without that, busy fights at
+  fast tempos came out half a dB too quiet and their drums 2 to 3 dB under their place.
 - **Rules of the show, from Aedan:** no fighter speaks during a move (no bubbles, written lines or voices; the special's
   name on the LED wall stays), no words popping up over the stage, no crowd sounds, only the mover's own ring shows its
   aim, the camera does not bounce to the beat, the end shows the winner on the stage and nothing else. A creature or a
@@ -2426,7 +2433,8 @@ frames, sound or searches.
      the four moves once with a `*`, and the odd cases (from the other side, in the back row, two enemies, a gap beside it).
      Then `any_fight_can_be_drawn` in `tests/look/any.rs` with `DIVE_LOOK_ANY=1000..3000`: it goes through fights by the dice
      and names every moment that can't be drawn. What a move meets in a fight (its own thing taken away by an enemy, nobody
-     left to hit) is in no scene.
+     left to hit) is in no scene. And `any_fight_is_on_the_beat` in bf-export's `checks/dive.rs` with
+     `DIVE_BEAT_ANY=1000..9000`: every step and hit of those fights is on a note, in the picture and in the music.
   4. Its Even number: the tune example, which moves every fighter's; then the matches example.
 - **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-dive-art --test look --
   --ignored moves` draws the scenes of `looks/*.txt` as contact sheets (`DIVE_LOOK=flute,marching` keeps some), `clips` films

@@ -134,6 +134,11 @@ pub struct Plan {
     /// there a fighter is measured against the band's usual level, not against silence ([`heard::over_still_band`]).
     /// Empty in boxing and Bar Fight.
     pub still: Vec<(f64, f64)>,
+    /// Whether the peaks are held where they stand, between the samples too, before the mix gets its loudness
+    /// ([`loud::hold_between`]), as a Bar Fight's always are. In a Stage Dive everybody hits on the same beats, and
+    /// [`loud::to_target`] alone may squeeze all of it for the highest of them: it came out too quiet then, and its drums
+    /// far under their place. Not in boxing, whose sound stays as it is.
+    pub hold_peaks: bool,
 }
 
 impl Plan {
@@ -454,10 +459,17 @@ fn mastered(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool, late: Option<
         blows::lay_on(&mut m, &mut stems, strikes, plan, late, place, room_gain);
     }
     let mut each: Vec<&mut Vec<[f64; 2]>> = stems.values_mut().collect();
-    if late.is_some() {
+    if late.is_some() || plan.hold_peaks {
         loud::hold_between(&mut m, &mut each, loud::TARGET, loud::PEAK);
     }
-    let reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
+    let mut reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
+    if plan.hold_peaks {
+        // (whoever is nothing but hits loses the most by that: once more, with everybody back in their places)
+        hold_balance(&mut m, &mut stems, plan, late, &places, rides);
+        let mut each: Vec<&mut Vec<[f64; 2]>> = stems.values_mut().collect();
+        loud::hold_between(&mut m, &mut each, loud::TARGET, loud::PEAK);
+        reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
+    }
     (
         Soundtrack { master: m, stems },
         Report {
@@ -637,6 +649,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         assert_eq!(plan.over_band(), OVER_BAND);
         plan.band_level = 4.0;
@@ -669,6 +682,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let mut r = bf_core::rng::Generator::new(5);
         let mut noise = |level: f64| -> Vec<[f64; 2]> {
@@ -742,6 +756,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let usual = master(&mix, &levels, &plan).1.trims;
         plan.fighter_levels = [1.5, -2.5];
@@ -798,6 +813,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.meets[0].abs() < 0.1, "the flute: {:?}", report.meets);
@@ -845,6 +861,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let report = master(&mix, &Levels::new(), &plan).1;
         assert!(report.trims[0] < -TRIM && report.trims[0] > -TRIM_DOWN, "{report:?}");
@@ -888,6 +905,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let plain = treated(&mix, &levels, &plan);
         for bus in ["flute", "tuba", SOLO, "drums"] {
@@ -970,6 +988,7 @@ mod tests {
                 band_rigs: Vec::new(),
                 others: Vec::new(),
                 still: Vec::new(),
+                hold_peaks: false,
             };
             treated(&mix, &Levels::new(), &plan).remove(bus).expect("the bus")
         };
@@ -1018,6 +1037,7 @@ mod tests {
             band_rigs: Vec::new(),
             others: Vec::new(),
             still: Vec::new(),
+            hold_peaks: false,
         };
         let plain = treated(&mix, &levels, &plan);
         assert!(!plain.contains_key(BAND_ROOM));

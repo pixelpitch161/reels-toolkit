@@ -431,6 +431,7 @@ pub(crate) fn dive_context<'a>(
 fn dive_plan(build: &SoundBuild, others: &[OtherVoice], still: &[(f64, f64)]) -> Option<polish::Plan> {
     let mut plan = build.plan(None)?;
     plan.still = still.to_vec();
+    plan.hold_peaks = true;
     plan.others = others
         .iter()
         .map(|o| {
