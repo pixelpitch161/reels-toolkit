@@ -7,8 +7,8 @@ use super::pipes::NIGHT;
 type P2 = (f64, f64);
 
 pub const PALE: V3 = [168.0, 232.0, 184.0];
-const PALE_LIT: V3 = [218.0, 253.0, 222.0];
-const PALE_DARK: V3 = [106.0, 186.0, 142.0];
+pub const PALE_LIT: V3 = [218.0, 253.0, 222.0];
+pub const PALE_DARK: V3 = [106.0, 186.0, 142.0];
 const CAP: V3 = [222.0, 54.0, 62.0];
 pub const LINEN: V3 = [250.0, 246.0, 250.0];
 const LINEN_DARK: V3 = [188.0, 190.0, 222.0];

@@ -35,9 +35,9 @@ pub fn one(tool: &mut Tool, (x, y): P2, r: f64, high: f64) -> P2 {
     (x, foot + 0.72 * r)
 }
 
-/// The front of an organ: five pipes behind the ball of the one at floor point `foot`, `k` of them out, the middle one first.
-/// `loud` (0 to 1) shakes them.
-pub fn front(fx: &mut Fx, foot: P2, k: f64, loud: f64, b: f64) {
+/// The front of an organ: five pipes behind the ball of the one at floor point `foot`, `size` as high as usual, `k` of them
+/// out, the middle one first. `loud` (0 to 1) shakes them.
+pub fn front(fx: &mut Fx, foot: P2, size: f64, k: f64, loud: f64, b: f64) {
     if k <= 0.02 {
         return;
     }
@@ -49,7 +49,7 @@ pub fn front(fx: &mut Fx, foot: P2, k: f64, loud: f64, b: f64) {
         (1.0, 37.0, 15.0, 124.0),
         (0.0, 0.0, 19.0, 148.0),
     ] {
-        let out = spring(seg(k, 0.16 * i, 0.68 + 0.16 * i));
+        let out = size * spring(seg(k, 0.16 * i, 0.68 + 0.16 * i));
         if out <= 0.05 {
             continue;
         }
