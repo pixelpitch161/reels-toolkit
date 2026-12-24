@@ -1951,13 +1951,20 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `ballfight balance` of the same file; write the five numbers here. Aim: with 23 at least 8 times one worker's speed.
 - **The look** (Dec 23; plan `docs/studio/2026-12-23-bar-fight-better-plan.md`, which replaced the desk of Dec 18). The page
   lies on the counter of a soda bar at closing time, seen from straight above: bottles behind it, neon along its edge, one
-  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`).
-  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, and what it
-  loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`). Nobody speaks, no hands, nothing alcoholic.
+  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`). It
+  is a sheet torn out of a book, each half washed in its side's colour, so every match looks another (`lit.rs`).
+  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, a gauge at the
+  mat's foot says the same at a glance, and what it loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`).
+  Nobody speaks, no hands, nothing alcoholic.
   - **Each fighter has a show** (guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its own file in
     `bf-shows/src/fighters/`, with the verbs of `page/strike/`. A show gets the turn as it was played and can change nothing
     about it. An attack left at `Act::OLD` is drawn by its form (`shots.rs`, `specials.rs`). The benches: `show NAME` for a
     show, `film NAME NAME` for moments of a whole match as its video has them (`--at 44:48:0.25`, `--strip`, `--told`).
+  - **An ordinary attack ends in three ways,** so a fighter that shoots it eight times in a video is not seen doing one
+    thing eight times. Which one comes is `Match::nth` (`bf-barfight/src/read.rs`) by threes, for the show, its wind-up
+    (`cues/winds.rs`, the table `AGAIN`) and its notes (`bf-content/src/composer2/strikes/`) alike. What each of the 200
+    attacks shows is said in a line in `docs/studio/bar-fight/attacks.csv` (`note`) and `specials.csv` (`what_it_does`):
+    read them before a new attack is drawn, no two fighters have the same one.
   - **The screen** (`cards.rs` has every time): the video opens on the fight bill, which the music plays and tears away in
     its first bar, and ends on the next fight's empty one, so it loops (`bill.rs`). Over the page: the board with both
     sides' HP and the turns (`rail.rs`), the slip with a special's name and NEXT (`slip.rs`), the ring (`ring.rs`), the
