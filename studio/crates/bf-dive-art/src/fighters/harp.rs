@@ -3,7 +3,7 @@
 use super::prelude::*;
 use super::sousaphone::facets::{Cut, Pose};
 use letter::{PAPER, WAX, letter, splat};
-use orca::{crown, fin, orca, tail};
+use orca::{crown, fin, foam, orca, tail};
 use seal::{Face, Pup, Seal, fish};
 
 mod letter;
@@ -1190,9 +1190,9 @@ fn in_the_letter(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 /// When the fin starts its round, and when it goes under.
 const ROUND: (f64, f64) = (-3.1, -0.3);
-/// How big the orca is, how high it stands out of the floor, and how wide its hole is.
-const ORCA: f64 = 0.86;
-const STANDS: f64 = 84.0;
+/// How big the orca is, how far out of the floor its nose is at the most, and how wide its hole is.
+const ORCA: f64 = 0.95;
+const STANDS: f64 = 205.0;
 const BURST: f64 = 80.0;
 /// When it starts to come up, when it tosses whoever is on its nose, and when it is under again.
 const RISES: f64 = -0.12;
@@ -1227,12 +1227,35 @@ fn sawn(mid: (f64, f64), u: f64) -> ((f64, f64), f64) {
     (p, way + a)
 }
 
-/// How high the orca's middle is over the floor.
-fn surfaced(s: &Scene, mid: (f64, f64), b: f64) -> f64 {
-    let stands = STANDS.min(headroom(s, up(mid, 0.0)) - 60.0).max(20.0);
-    let out = eo(seg(b, RISES, 0.07));
-    let sinks = ei(seg(b, TOSS + 0.14, UNDER));
-    lerp(-260.0, stands, out - sinks) + 28.0 * bump(seg(b, TOSS - 0.16, TOSS + 0.14))
+/// The orca out of its hole round `mid` at beat `b`: its nose up and its side to the viewer, bent over to the side that it
+/// tosses `foe` to. And the middle of a ball on its nose.
+fn breach(s: &Scene, p: &Played, mid: (f64, f64), foe: usize, b: f64) -> (Pose, P3) {
+    /// How far it leans away from the viewer, so that one sees how long it is.
+    const BACK: f64 = 0.45;
+    // (where there is little room under the ribbon it lies over more, and less of it is out)
+    let room = seg(headroom(s, up(mid, 0.0)), 120.0, 300.0);
+    let to = s.foot_at(foe, p.one + 1.3 * s.beat).0 - mid.0;
+    let side = if to.abs() > 30.0 {
+        to
+    } else {
+        0.5 * (s.geo.x0 + s.geo.x1()) - mid.0
+    };
+    let side = if side < 0.0 { -1.0 } else { 1.0 };
+    let rises = eo(seg(b, RISES, 0.08));
+    let sinks = ei(seg(b, TOSS + 0.12, UNDER));
+    let throws = 0.34 * (bump(seg(b, TOSS - 0.06, TOSS + 0.3)) - 0.6 * bump(seg(b, TOSS - 0.26, TOSS)));
+    let lean = lerp(0.8, 0.46, room) * lerp(0.3, 1.0, rises) + 0.03 * wave(b) + throws + 0.45 * sinks;
+    let out = lerp(0.72, 1.0, room) * STANDS * (rises - sinks) - 90.0 * (1.0 - rises + sinks);
+    let way = if side < 0.0 { dmath::PI } else { 0.0 };
+    let pose = Pose::new((0.0, 0.0, 0.0), way, ORCA)
+        .nosed(dmath::PI / 2.0 - lean)
+        .turned(-BACK * side)
+        .rolled(-0.28 * side);
+    let nose = pose.way(orca::NOSE);
+    let long = (nose.0 * nose.0 + nose.1 * nose.1 + nose.2 * nose.2).sqrt();
+    let tip = |d: f64| (nose.0 / long * d, nose.1 / long * d, nose.2 / long * d);
+    let pose = pose.placed(moved(up(mid, 0.0), tip(out - long)));
+    (pose, moved(up(mid, 0.0), tip(out + MID - 6.0)))
 }
 
 /// The seal that pays for it.
@@ -1255,7 +1278,7 @@ fn pays(s: &Scene, p: &Played, b: f64, mid: (f64, f64)) -> Host {
 }
 
 fn orca_stra(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
-    let Some((mid, _)) = victim(s, p) else { return };
+    let Some((mid, foe)) = victim(s, p) else { return };
     let (foot, seed) = (s.foot(p.who), p.sn);
     // the light goes cold
     let cold = there(b, -3.5, 1.7, 0.6);
@@ -1342,6 +1365,9 @@ fn orca_stra(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let k = (near as f64 / 9.0) * (1.0 - under);
         let (at, way) = sawn(mid, run);
         if k > 0.02 {
+            // (it always shows some of its side: from behind it is only a stick)
+            let side = lerp(1.0, -1.0, seg(run, 0.46, 0.54)) * dmath::cos(way).abs().max(0.6);
+            let way = dmath::atan2(dmath::sin(way), side);
             let pose = Pose::new(up(at, -128.0 * (1.0 - k)), way + 0.12 * wave(1.5 * b), 0.98);
             fin(fx, &pose, up(at, 0.0), Some(0.0));
             for side in [-1.0, 1.0] {
@@ -1354,20 +1380,19 @@ fn orca_stra(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     if p.told("water").is_none() {
         hole(fx, s, mid, BURST, there(b, RISES, 1.9, 0.12), seed + 2);
     }
-    let high = surfaced(s, mid, b);
     if b > RISES && b < UNDER {
-        let way = faces(s, mid);
-        let sway = 0.05 * wave(b);
-        let pose = Pose::axis(up(mid, high), (sway, 0.0, 1.0), way, ORCA);
-        let jaw = there(b, 0.0, 0.85, 0.12);
+        let (pose, _) = breach(s, p, mid, foe, b);
+        // (it grins, and shows its teeth as it tosses)
+        let jaw = 0.4 * seg(b, -0.05, 0.05) + 0.6 * there(b, TOSS - 0.1, 0.95, 0.1);
         orca(
             fx,
             &pose,
-            0.75 * jaw,
-            0.5 + 0.5 * wave(1.5 * b),
+            jaw,
+            0.25 + 0.3 * wave(1.5 * b),
             moved(up(mid, 0.0), (0.0, 14.0, 14.0)),
             Some(0.0),
         );
+        foam(fx, mid, 56.0, there(b, RISES - 0.04, UNDER + 0.1, 0.08), b, seed);
     }
     crown(
         fx,
@@ -1403,7 +1428,7 @@ fn orca_stra(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         tail(
             fx,
             &pose,
-            0.6 * wave(1.6 * (b - UNDER)),
+            0.45 + 0.35 * wave(1.6 * (b - UNDER)),
             moved(up(mid, 0.0), (0.0, 6.0, 6.0)),
             Some(0.0),
         );
@@ -1420,12 +1445,6 @@ fn plate(s: &Scene, me: (f64, f64), mid: (f64, f64)) -> (f64, f64) {
     };
     let first = all.iter().filter(free).max_by(|a, b| a.1.total_cmp(&b.1));
     first.copied().unwrap_or(beside(s, me, to))
-}
-
-/// Which way the orca turns its face: half at the viewer, to the side where there is more of the stage.
-fn faces(s: &Scene, mid: (f64, f64)) -> f64 {
-    let middle = 0.5 * (s.geo.x0 + s.geo.x1());
-    dmath::PI * if mid.0 < middle + 1.0 { 0.85 } else { 0.15 }
 }
 
 /// Its ball on the seal's nose; whoever is in the ring shivers, and is on the orca's nose until that tosses it.
@@ -1447,9 +1466,9 @@ fn tossed(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     let (now, k) = (s.mid(who), 1.0 - ei(seg(b, TOSS, TOSS + 0.34)));
-    let nose = surfaced(s, mid, b) + 150.0 * ORCA + MID - 10.0;
+    let on = breach(s, p, mid, who, b).1;
     Body {
-        by: (k * (mid.0 - now.0), k * (mid.1 - now.1), k * (nose.max(MID) - now.2)),
+        by: (k * (on.0 - now.0), k * (on.1 - now.1), k * (on.2.max(MID) - now.2)),
         roll: 16.0 * wave(1.6 * b) * k + 360.0 * eo(seg(b, TOSS, 1.1)),
         ..Body::SAME
     }
@@ -1467,9 +1486,18 @@ fn water(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     // (rings on it, one a beat)
     let u = b.rem_euclid(1.0);
     fx.floor().ring(at, 30.0 * u, 3.5 * (1.0 - u), ICE, 0.7 * k * (1.0 - u));
-    let a = dmath::TAU * 0.25 * b;
-    let foot = polar(at, a, 14.0);
-    let up_there = eo(seg(b, 2.1, 2.6)) * (1.0 - seg(out, 0.0, 0.4));
-    let pose = Pose::new(up(foot, -40.0 * (1.0 - up_there)), a + dmath::PI / 2.0, 0.32);
-    fin(fx, &pose, up(foot, 0.0), Some(0.0));
+    // (it swims there to and fro, and goes under where it turns)
+    let u = (0.25 * b).rem_euclid(1.0);
+    let (go, way) = if u < 0.5 {
+        (2.0 * u, 0.0)
+    } else {
+        (2.0 - 2.0 * u, dmath::PI)
+    };
+    let foot = (at.0 + lerp(-17.0, 17.0, go), at.1 + if way == 0.0 { 5.0 } else { -5.0 });
+    let turns = eo(seg(go, 0.0, 0.18)) * (1.0 - ei(seg(go, 0.82, 1.0)));
+    let up_there = turns * eo(seg(b, 2.1, 2.6)) * (1.0 - seg(out, 0.0, 0.4));
+    let pose = Pose::new(up(foot, -46.0 * (1.0 - up_there)), way, 0.36);
+    if up_there > 0.02 {
+        fin(fx, &pose, up(foot, 0.0), Some(0.0));
+    }
 }
