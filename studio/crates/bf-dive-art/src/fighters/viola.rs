@@ -62,44 +62,89 @@ fn whom(s: &Scene, p: &Played) -> Option<(usize, Option<usize>, f64)> {
     Some((foe, t.who.get(1).copied(), way))
 }
 
-/// A bow from `hand` to `tip`, as long as it takes.
+/// A bow from `hand` to `tip`, as long as it takes: a slim stick of red wood that bends toward its white hair, one sees through
+/// between the two; a black frog with an eye at the hand, and a grip in the Viola's teal.
 fn bow(fx: &mut Fx, hand: P3, tip: P3, a: f64) {
     if a <= 0.02 {
         return;
     }
+    const STICK: V3 = [184.0, 78.0, 40.0];
+    const FROG: V3 = [50.0, 44.0, 62.0];
     let d = (tip.0 - hand.0, tip.1 - hand.1, tip.2 - hand.2);
-    let long = dmath::hypot(dmath::hypot(d.0, d.1), d.2).max(1.0);
+    let long = dmath::hypot(dmath::hypot(d.0, d.1), d.2).max(60.0);
     let mut t = Tool::new(Place::axis(hand, (d.0 / long, d.1 / long, d.2 / long)));
-    let x = |u: f64| u * long;
     t.slab(
-        &[(x(0.02), -17.0), (x(0.02), -5.0), (x(1.0), 0.0), (x(1.0), -12.0)],
+        &[(20.0, -9.0), (20.0, -3.0), (long - 5.0, -2.0), (long - 5.0, -8.0)],
         HAIR,
     )
+    .flat()
     .taper(
-        &[(x(-0.1), 5.0), (x(0.3), 11.0), (x(0.72), 10.0), (x(1.0), 0.0)],
-        8.0,
-        6.5,
-        TEAL,
+        &[
+            (-2.0, 14.0),
+            (0.26 * long, 11.6),
+            (0.55 * long, 10.4),
+            (0.82 * long, 12.4),
+            (long - 1.0, 16.0),
+        ],
+        4.4,
+        3.4,
+        STICK,
+    )
+    // its head, and the ivory on it
+    .slab(
+        &[
+            (long - 9.0, 17.0),
+            (long + 5.0, 19.0),
+            (long + 1.0, -10.0),
+            (long - 6.0, -9.0),
+        ],
+        STICK,
     )
     .slab(
-        &[(x(-0.04), -19.0), (x(-0.04), 7.0), (x(0.1), 8.0), (x(0.13), -18.0)],
-        COAL,
+        &[
+            (long - 6.0, -4.0),
+            (long + 2.4, -4.0),
+            (long + 1.0, -11.0),
+            (long - 6.0, -10.0),
+        ],
+        HAIR,
     )
-    .dot((x(0.04), -5.0), 6.0, GOLD)
-    .rod((x(-0.12), 5.0), (x(-0.05), 5.0), 8.5, GOLD)
-    .dot((x(1.0), -5.0), 8.5, HAIR);
+    .flat()
+    .rod((25.0, 12.2), (43.0, 11.4), 5.0, TEAL)
+    .slab(&[(0.0, -11.0), (-3.0, 11.0), (22.0, 10.0), (27.0, -10.0)], FROG)
+    .dot((11.0, -1.0), 4.4, MINT)
+    .flat()
+    .rod((-14.0, 14.0), (-6.0, 14.0), 4.6, GOLD);
     fx.tool(t);
 }
 
-/// The hand of the Viola over its ball, and the far shoulder of the enemy, which its tip gets to.
+/// The hand of the Viola high over its ball, and the far shoulder of the enemy: behind its back the tip gets there.
 fn over_it(s: &Scene, p: &Played, foe: usize, way: f64, b: f64) -> (P3, P3) {
-    let hand = up(polar(s.foot(p.who), way, 20.0), 100.0);
-    let back = seg(b, WHIRLS - 0.04, WHIRLS + 0.12);
-    let there = eo(seg(b, REACHES, REACHES + 0.26)) * (1.0 - ei(back));
-    let dips: f64 = TAPS.iter().map(|&t| hop(b, t - 0.12, t + 0.12)).sum();
-    let far = up(polar(s.foot(foe), way, 46.0), 92.0 - 24.0 * dips);
-    let rest = moved(hand, (-30.0 * dmath::cos(way), -30.0 * dmath::sin(way), 110.0));
-    (hand, between(rest, far, there))
+    let back = seg(b, WHIRLS - 0.04, WHIRLS + 0.14);
+    let there = eo(seg(b, REACHES, REACHES + 0.24)) * (1.0 - ei(back));
+    let dips: f64 = TAPS.iter().map(|&t| hop(b, t - 0.13, t + 0.13)).sum();
+    let mine = s.mid(p.who);
+    let hand = behind(
+        moved(polar_up(mine, way, 6.0), (0.0, 0.0, lerp(70.0, 104.0, there))),
+        24.0,
+    );
+    let far = behind(
+        moved(polar_up(s.mid(foe), way, 50.0), (0.0, 0.0, 70.0 - 40.0 * dips)),
+        24.0,
+    );
+    // (it swings up and down, and is nearly as long all the time: put away it stands upright over the Viola)
+    let to = |q: P3| (q.0 - hand.0, q.1 - hand.1, q.2 - hand.2);
+    let long = |v: P3| dmath::hypot(dmath::hypot(v.0, v.1), v.2).max(1.0);
+    let (rest, far) = ((-24.0 * dmath::cos(way), -40.0, 96.0), to(far));
+    let v = between(rest, far, there);
+    let k = lerp(long(rest), long(far), there) / long(v);
+    (hand, moved(hand, (k * v.0, k * v.1, k * v.2)))
+}
+
+/// `p` and `far` along `way`, as high as it is.
+fn polar_up(p: P3, way: f64, far: f64) -> P3 {
+    let (x, y) = polar((p.0, p.1), way, far);
+    (x, y, p.2)
 }
 
 fn taps(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -107,25 +152,45 @@ fn taps(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (hand, tip) = over_it(s, p, foe, way, b);
     let shows = there(b, REACHES - 0.05, WHIRLS + 0.22, 0.12);
     bow(fx, hand, tip, shows);
-    // tap, tap
-    for (i, t) in TAPS.into_iter().enumerate() {
-        let Some(u) = after(b, t, 0.42) else { continue };
-        let on = up(polar(s.foot(foe), way, 48.0), 66.0);
-        fx.ring3(on, 10.0 + 40.0 * eo(u), 9.0 * (1.0 - u), WHITE, 1.0 - u);
-        let page = Place::facing(moved(on, (0.0, 30.0, 0.0)), 0.0);
+    // tap, tap: three white strokes that fly off its shoulder
+    let mid = s.mid(foe);
+    for t in TAPS {
+        let Some(u) = after(b, t, 0.3) else { continue };
+        let on = moved(polar_up(mid, way, 40.0), (0.0, 16.0, 40.0));
+        let off = Place::facing(on, 0.0);
+        let side = dmath::cos(way);
+        let mut lines = Tool::new(off);
         for k in 0..3 {
-            let a = 0.5 * dmath::PI - dmath::cos(way) * 0.6 + 0.62 * f64::from(k - 1) + 0.2 * i as f64;
-            let at = |r: f64| page.point((r * dmath::cos(a), r * dmath::sin(a)));
-            let mut t = Tool::new(Place::facing(on, 0.0));
-            let (p, q) = (at(22.0 + 26.0 * eo(u)), at(36.0 + 30.0 * eo(u)));
-            let flat = |p: P3| {
-                (
-                    p.0 - on.0,
-                    dmath::hypot(p.1 - on.1 - 30.0, p.2 - on.2) * (p.2 - on.2).signum(),
-                )
-            };
-            t.rod(flat(p), flat(q), 4.5 * (1.0 - u), WHITE).flat();
-            fx.tool(t);
+            let a = 0.5 * dmath::PI - 0.75 * side + 0.7 * f64::from(k - 1);
+            let at = |r: f64| (r * dmath::cos(a), r * dmath::sin(a));
+            lines.taper(
+                &[at(13.0 + 22.0 * eo(u)), at(28.0 + 30.0 * eo(u))],
+                5.4 * (1.0 - u),
+                3.4 * (1.0 - u),
+                WHITE,
+            );
+            lines.flat();
+        }
+        fx.tool(lines);
+    }
+    // it whirls round
+    let until = if friend.is_some() { 0.45 } else { 0.06 };
+    let spins = there(b, WHIRLS, until, 0.12);
+    if spins > 0.0 {
+        let turn = dmath::TAU * (ei(seg(b, WHIRLS, 0.0)) + 1.6 * eo(seg(b, 0.0, 0.8)));
+        for (h, r) in [(-18.0, 50.0), (14.0, 54.0)] {
+            for half in [0.0, dmath::PI] {
+                let a = turn + half + 0.02 * h;
+                fx.arc3(
+                    (mid.0, mid.1, mid.2 + h),
+                    r,
+                    a - 1.7,
+                    a,
+                    10.0 * spins,
+                    WHITE,
+                    0.9 * spins,
+                );
+            }
         }
     }
     match friend {
@@ -276,14 +341,15 @@ fn tapped(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
             ..Body::SAME
         };
     }
-    let pokes: f64 = TAPS.iter().map(|&t| hop(b, t - 0.03, t + 0.2)).sum();
+    let pokes: f64 = TAPS.iter().map(|&t| hop(b, t - 0.03, t + 0.24)).sum();
     let mut now = Body::SAME;
     if who == foe {
         let spins = 360.0 * ei(seg(b, WHIRLS, 0.0)) + 720.0 * eo(seg(b, 0.0, 1.0));
         now = Body {
             turn: spins,
-            by: (-5.0 * pokes * dmath::cos(way), -5.0 * pokes * dmath::sin(way), 0.0),
-            squash: (1.0 + 0.05 * pokes, 1.0 - 0.07 * pokes),
+            by: (-7.0 * pokes * dmath::cos(way), -7.0 * pokes * dmath::sin(way), 0.0),
+            roll: 9.0 * pokes * dmath::cos(way),
+            squash: (1.0 + 0.08 * pokes, 1.0 - 0.1 * pokes),
             ..now
         };
     } else if friend != Some(who) {
@@ -814,13 +880,13 @@ fn melody(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let col = if i == 0 { TEAL } else { RAINBOW[(2 * i - 2) % 6] };
             fx.trail(&line, 50.0, col, 0.5 * goes);
         }
-        // its bow goes to and fro
+        // its bow goes to and fro over the strings
         let (x, y, h) = s.mid(p.who);
         let hand = |k: f64| {
             (
-                x - 52.0 + 22.0 * wave(1.5 * b) + 116.0 * k,
-                y + MID,
-                h - 24.0 + 44.0 * k,
+                x + 62.0 + 26.0 * wave(1.5 * b) - 118.0 * k,
+                y + 34.0,
+                h - 16.0 + 46.0 * k,
             )
         };
         bow(fx, hand(0.0), hand(1.0), 1.0);
