@@ -47,9 +47,8 @@ const SPLASHES: &[Way] = &[Way::Tech(Technique::AirTone), Way::Fall(-900.0)];
 const RUST: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(250.0)];
 const PULLED: &[Way] = &[Way::Slide(-700.0)];
 const QUACK: &[Way] = &[Way::Tech(Technique::Growl), Way::Slide(-350.0), Way::Staccato];
-/// A tug: its engine, a stroke; a rope that comes out, and trembles; yanked home on it; iron on iron.
+/// A tug: its engine, a stroke; a rope that trembles; yanked home on it; iron on iron.
 const TUFF: &[Way] = &[Way::Tongue(Technique::Breath), Way::Staccato];
-const TWANGS: &[Way] = &[Way::Tech(Technique::Flutter), Way::Slide(200.0), Way::Hairpin(1.0, 0.3)];
 const TREMBLES: &[Way] = &[Way::Tech(Technique::Flutter), Way::Hairpin(0.6, 0.2)];
 const YANKED: &[Way] = &[Way::Slide(-1200.0), Way::Hairpin(1.0, 0.5)];
 const IRON: &[Way] = &[Way::Tech(Technique::Growl), Way::Stop];
@@ -1429,21 +1428,33 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // something stronger was on the line: it twangs, is yanked, and the pegs jump off it one after the other
+        // ... a shark: one low note follows the tug, and swells with every stroke of it; bomp; CHOMP; it chews you, clink, hard glass,
+        // clink; CRACK, there go all its teeth, and patter over the page; and it is gone, backwards, with a splash
         own(
-            CONTRABASS_CLARINET_WIND,
             &[
-                &[n(0.0, 0.15, L(0)).by(SLAP), n(0.16, 0.7, L(0)).by(FLUTTER)],
+                n(-4.0, 0.95, C(0)).by(COMES).db(-6.0),
+                n(-3.0, 0.9, C(0)).by(COMES).db(-4.0),
+                n(-2.0, 0.2, S(0)).by(TUFF).db(-4.0),
+                n(-1.76, 0.22, C(0)).by(COMES).db(-3.0),
+                n(-1.5, 0.2, S(1)).by(TUFF).db(-2.0),
+                n(-1.26, 0.22, C(0)).by(COMES).db(-2.0),
+                n(-1.0, 0.2, S(2)).by(TUFF),
+                n(-0.72, 0.18, S(3)).by(TUFF).db(1.0),
+            ],
+            &[
+                &[n(0.0, 0.15, L(0)).by(SLAP), n(0.16, 0.3, L(0)).by(FLUTTER)],
                 &[n(0.0, 0.3, C(0)).by(SLAP)],
             ],
         )
         .stays(&[
-            n(1.0, 0.45, C(0)).by(TWANGS),
-            n(1.5, 0.48, C(3)).by(YANKED),
-            n(2.2, 0.1, C(3)).by(SLAP).db(-4.0),
-            n(2.4, 0.1, C(4)).by(SLAP).db(-5.0),
-            n(2.6, 0.1, C(3)).by(SLAP).db(-7.0),
-            n(2.8, 0.1, C(4)).by(SLAP).db(-9.0),
+            n(0.5, 0.2, L(2)).with(&[L(0)]).by(CHEWS).db(1.0),
+            n(1.0, 0.14, T(0)).with(&[C(0)]).by(STOP),
+            n(1.5, 0.14, T(1)).with(&[C(0)]).by(STOP),
+            n(2.0, 0.12, C(3)).with(&[L(0)]).by(SLAP).hard(),
+            n(2.15, 0.07, C(4)).by(SLAP).db(-5.0),
+            n(2.27, 0.07, C(3)).by(SLAP).db(-6.0),
+            n(2.4, 0.4, C(1)).by(SPLASHES).db(-1.0),
+            n(2.85, 0.07, C(4)).by(SLAP).db(-9.0),
         ]),
         // this line is made fast to the quay: an iron clank, two gulls, and something flops
         own(

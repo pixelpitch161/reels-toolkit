@@ -149,7 +149,6 @@ const SLIDES_DOWN: &[Way] = &[Way::Trem, Way::Slide(-900.0), Way::Hairpin(0.8, 0
 const MAINS: &[Way] = &[Way::Trem, Way::Vibrato(40.0), Way::Hairpin(1.0, 0.6)];
 /// A fin that comes nearer; a ball that goes round and round a hole; what it spits out.
 const PROWLS: &[Way] = &[Way::Slide(100.0), Way::Hairpin(0.4, 1.0)];
-const ROUND_AND_DOWN: &[Way] = &[Way::Trem, Way::Slide(-1200.0), Way::Wobble(120.0, 5.0)];
 const PAH: &[Way] = &[Way::Slide(-700.0), Way::Pluck(Technique::Thumb)];
 /// What the endings of the ordinary attack of the UKULELE share.
 const UKULELE_WIND: &[N] = &[
@@ -1163,7 +1162,7 @@ pub(super) const ROWS: [Row; 10] = [
         own(
             UKULELE_WIND,
             &[&[
-                n(0.0, 0.2, C(0)).with(&[C(1), C(2), C(3)]).by(DEAD),
+                n(0.0, 0.2, C(-1)).with(&[C(0), C(1)]).by(DEAD),
                 n(0.22, 0.1, C(1)),
                 n(0.36, 0.1, C(2)),
                 n(0.5, 0.15, C(3)),
@@ -1576,13 +1575,16 @@ pub(super) const ROWS: [Row; 10] = [
         ],
     )
     .again(&[
-        // golf: it swings, a little, a little more; it runs; tock; and round the hole you go, and round, faster and lower; plop, low
-        // and hollow; and out you hop again
+        // ... red cups: six of them are set down, tock tock tock, each on the last; a dry snap; tock, once on the page; and plop, into
+        // the cup, low and hollow and wet, and the others rattle; and out you hop
         own(
             &[
-                n(-4.0, 0.3, C(1)).by(POPS).db(-2.0),
-                n(-3.5, 0.3, C(2)).by(POPS).db(-1.0),
-                n(-3.0, 0.3, C(3)).by(POPS),
+                n(-3.6, 0.1, C(1)).by(DEAD),
+                n(-3.46, 0.1, C(2)).by(DEAD),
+                n(-3.32, 0.1, C(3)).by(DEAD),
+                n(-3.18, 0.1, C(4)).by(DEAD),
+                n(-3.04, 0.1, C(5)).by(DEAD),
+                n(-2.9, 0.1, C(6)).by(DEAD),
                 n(-2.5, 0.3, C(4)).by(CHIME),
                 n(-1.75, 0.3, C(3)).by(CHIME).db(-1.0),
                 n(-1.0, 0.3, C(4)).by(CHIME),
@@ -1590,8 +1592,11 @@ pub(super) const ROWS: [Row; 10] = [
             &[&[n(0.0, 0.12, C(2)).with(&[C(0)]).by(DEAD)]],
         )
         .act(&[
-            n(0.45, 1.0, C(3)).by(ROUND_AND_DOWN),
-            n(1.5, 0.3, L(0)).by(PALM).hard(),
+            n(0.45, 0.1, C(3)).by(DEAD),
+            n(1.0, 0.3, L(0)).by(GLUP).db(1.0),
+            n(1.2, 0.07, C(4)).by(DEAD).db(-6.0),
+            n(1.32, 0.07, C(3)).by(DEAD).db(-7.0),
+            n(1.45, 0.07, C(4)).by(DEAD).db(-8.0),
             n(2.5, 0.3, C(2)).by(RISES).db(-1.0),
         ]),
         // a wheel of fortune: a slap, and it turns: tick-tick-tick; tick, tick; tick; tick; and tick; and a little flourish

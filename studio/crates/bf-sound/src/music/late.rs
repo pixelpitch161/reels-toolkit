@@ -314,7 +314,9 @@ impl Desk<'_> {
             self.ride(t, t + beat, Who::All, db);
         }
         if turn.through {
+            // (it swells through the breath, and still stays under the blow it leads to)
             self.ride(breath, one, Who::Band, OUT);
+            self.lid(breath, one, FLIGHT + level, top);
         } else {
             // (a softer blow steps out of a deeper breath)
             let softer = turn

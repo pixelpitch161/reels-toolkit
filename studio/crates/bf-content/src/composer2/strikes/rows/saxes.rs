@@ -118,6 +118,13 @@ const BASS_SAX_WIND: &[N] = &[
 ];
 /// A light that shines right through somebody: proud, and it wobbles.
 const PROUD: &[Way] = &[Way::Wobble(60.0, 4.0), Way::Hairpin(0.9, 0.7)];
+/// It cries, a thin line and sorry for itself.
+const CRIES: &[Way] = &[
+    Way::Tech(Technique::Subtone),
+    Way::Wobble(90.0, 5.0),
+    Way::Slide(-200.0),
+    Way::Hairpin(0.8, 0.4),
+];
 /// What the endings of the ordinary attack of the SOPRILLO SAX share.
 const SOPRILLO_SAX_WIND: &[N] = &[
     n(-4.0, 0.9, C(0)).by(FLUTTER).db(-4.0),
@@ -274,8 +281,8 @@ pub(super) const ROWS: [Row; 7] = [
     row(
         "TENOR SAX",
         [
-            // Silly goose, with a kitchen knife: out it comes; ting, the blade; it waddles over, to and fro; ting; CHOP; you fall into slices,
-            // one, two, three; a slice for each of your friends; and you pull yourself together: pop
+            // Finders keepers: a cork, a goose; ting: it has found a knife; it waddles over, to and fro; ting, once more; CHOP; three
+            // slices fan out: plip, plip, plip; one for each of the others; and you cry, until you pull yourself together: pop
             own(
                 &[
                     n(-4.0, 0.3, C(0)).by(CORK),
@@ -298,9 +305,12 @@ pub(super) const ROWS: [Row; 7] = [
             )
             .stays(&[
                 n(0.5, 0.1, C(4)).by(STOP),
+                n(0.8, 0.19, C(3)).by(CRIES).db(-4.0),
                 n(1.0, 0.1, C(3)).by(STOP),
+                n(1.12, 0.36, C(3)).by(CRIES).db(-4.0),
                 n(1.5, 0.1, C(2)).by(STOP),
                 n(1.95, 0.25, C(1)).by(CORK),
+                n(2.3, 0.7, C(3)).by(CRIES).db(-6.0),
             ]),
             // MY KIDS!: peep, peep, peep: three small ones look out; they are off, purring; a breath is drawn; feet;
             // the mother's HONK, and the two that peep after her; and they are led home
@@ -411,30 +421,35 @@ pub(super) const ROWS: [Row; 7] = [
             n(2.0, 0.12, C(3)).by(PEEP),
             n(2.75, 0.12, C(4)).by(PEEP),
         ]),
-        // ... your own target ring: a cork; it waddles over; a tug, a squeak, and it has your ring; CLACK, over your head; its quarters
-        // ring on, ting, ting; it bows; and one of them goes home with it
+        // the third time it is a bar stool: a hollow knock; the same waddle; CRACK, wood, and its splinters; the honk, and a leg
+        // knocks down in it; and the seat goes round and round on you, low; and drops
         own(
             &[
                 n(-4.0, 0.3, C(0)).by(CORK).db(-3.0),
+                n(-3.5, 0.2, C(-1)).by(SLAP).hard(),
                 n(-3.0, 0.2, C(0)).by(STAC),
                 n(-2.75, 0.2, C(1)).by(STAC),
                 n(-2.5, 0.2, C(0)).by(STAC),
                 n(-2.25, 0.2, C(1)).by(STAC),
-                n(-2.0, 0.2, C(2)).by(SLAP).hard(),
-                n(-1.5, 0.45, C(0)).by(PULLS),
-                n(-1.0, 0.4, C(3)).by(PING),
+                n(-2.0, 0.2, C(0)).by(STAC),
+                n(-1.75, 0.2, C(1)).by(STAC),
+                n(-1.5, 0.2, C(0)).by(STAC),
+                n(-1.0, 0.4, C(1)).by(PULLS),
             ],
-            &[&[n(0.0, 0.12, L(0)).with(&[C(3)]).by(SLAP), n(0.14, 0.4, C(3)).by(PING)]],
+            &[&[
+                n(0.0, 0.1, C(1)).with(&[C(3)]).by(CUT),
+                n(0.12, 0.08, C(3)).by(SLAP),
+                n(0.22, 0.08, C(4)).by(SLAP),
+                n(0.33, 0.08, C(2)).by(SLAP),
+            ]],
         )
         .stays(&[
-            n(0.6, 0.35, C(4)).by(PING).pan(-0.6),
-            n(1.0, 0.35, C(3)).by(PING).db(-2.0).pan(0.6),
-            n(1.5, 0.15, L(0)).by(GROWL),
-            n(1.66, 0.5, L(3)).by(HONK).slur(),
-            n(2.5, 0.15, C(-1)).by(SLAP).db(-3.0),
-            n(2.75, 0.15, C(-1)).by(SLAP).db(-5.0),
-            n(3.0, 0.15, C(-1)).by(SLAP).db(-7.0),
-            n(3.25, 0.15, C(-1)).by(SLAP).db(-9.0),
+            n(0.72, 0.5, L(0)).with(&[C(1)]).by(HONK),
+            n(1.3, 0.12, C(0)).by(SLAP).db(-1.0),
+            n(1.5, 0.47, C(-1)).by(FURIOUS).db(-3.0),
+            n(2.0, 0.47, C(-1)).by(FURIOUS).db(-4.0),
+            n(2.5, 0.47, C(-1)).by(FURIOUS).db(-5.0),
+            n(3.0, 0.2, C(-1)).by(SLAP),
         ]),
     ]),
     row(
