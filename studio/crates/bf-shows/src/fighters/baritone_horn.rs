@@ -1115,13 +1115,13 @@ fn point_taken(fx: &mut Fx, s: &Strike) {
     }
     // the far halves of the hoops that hang on its horns, the horns, and the near halves over them
     let halves = |fx: &mut Fx, near: bool| {
-        for i in 0..2 {
+        for (i, cols) in HOOPS.into_iter().enumerate() {
             if caught(i) {
                 let age = s.since(i as f64);
                 let jump = 1.1 * bump(s.on(2.0, 2.5));
                 let (c, r, lie, spin) = hangs(horn_of(i), age.max(0.0));
                 let mut t = Tool::new(head.scaled(k, k));
-                hoop(&mut t, (c.0, c.1 + jump), r, lie, spin, HOOPS[i], Some(near), k);
+                hoop(&mut t, (c.0, c.1 + jump), r, lie, spin, cols, Some(near), k);
                 fx.tool(t);
             }
         }
