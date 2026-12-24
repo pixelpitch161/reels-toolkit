@@ -110,7 +110,7 @@ const WIDE_PUNCH: f64 = 1.06;
 const CREEP: f64 = 0.006;
 /// The most a glide moves the picture in one frame at 30 a second, in pixels, where it has the time: away from a hit,
 /// and in along a shot.
-const AWAY: f64 = 6.5;
+const AWAY: f64 = 9.5;
 const LEAN: f64 = 7.5;
 /// Past this many a glide that is tied to something else (to the last beat, off a side whose domes went up; to a shot whose
 /// head the camera keeps up with; to the beats after the K.O., on the way to the winner) takes half a beat or a beat longer.
@@ -822,7 +822,7 @@ impl<'m> Plan<'m> {
         let mid = [mid.0, mid.1];
         let d1 = way_px(self.at(leave), aim);
         // (the first turn aims in the opening picture: there is nowhere to go)
-        let away = if k == 0 { 0.0 } else { self.eighths(d1, AWAY).max(4.0) };
+        let away = if k == 0 { 0.0 } else { self.eighths(d1, AWAY).max(3.0) };
         let Some((view, on, punch)) = self.hit(k, shooter, aim) else {
             // it strikes nothing and its shot flies nowhere: the aim's picture stays
             self.glide(leave, leave + away * eighth, aim);
