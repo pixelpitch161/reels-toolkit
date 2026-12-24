@@ -2114,7 +2114,7 @@ fn on_end(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
         (p.0 * k, p.1 * k)
     };
     let part = |j: usize| (j as f64 + 0.5) / TUFTS as f64 * 2.0 - 1.0;
-    let tip = |j: usize| at(part(j), long * (2.0 + 0.6 * rnd(one, j as u64)));
+    let tip = |j: usize| at(part(j), long * (1.65 + 0.55 * rnd(one, j as u64)));
     let mut edge = vec![
         at(-1.0, 0.0),
         at(-0.6, -0.25),
@@ -2127,11 +2127,11 @@ fn on_end(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
     for j in 0..TUFTS {
         crown.push(tip(j));
         if j + 1 < TUFTS {
-            crown.push(at(0.5 * (part(j) + part(j + 1)), 0.62 * long));
+            crown.push(at(0.5 * (part(j) + part(j + 1)), 0.78 * long));
         }
     }
     crown.extend(edge);
-    let col = HAIRS[i % HAIRS.len()];
+    let col = HAIRS[(i + (s.seed % 4) as usize) % HAIRS.len()];
     let mut t = Tool::new(Place::facing(up((b.at.0 + by.0, b.at.1 + by.1), LOW + 0.1), 0.0));
     t.slab(&crown, col);
     for j in 0..TUFTS {
@@ -2149,8 +2149,8 @@ fn on_end(fx: &mut Fx, s: &Strike, b: &Blow, i: usize) {
     fx.tool(t);
 }
 
-/// The colours their hair has, as nobody has ever seen it before.
-const HAIRS: [Col; 4] = [hex(0xff7ab8), hex(0xb6e34c), hex(0xffa63a), hex(0x4fd6d0)];
+/// The colours their hair turns out to have: no two beside each other have the same, and each time others.
+const HAIRS: [Col; 4] = [hex(0xff7ab8), hex(0xb6e34c), hex(0x6aa8ff), hex(0x4fe0c8)];
 
 /// The ball's glass crazed from rim to rim, trembling; it has healed by the end of the bar.
 fn crazed(fx: &mut Fx, s: &Strike, b: &Blow) {
