@@ -1,6 +1,7 @@
 //! Bass Trumpet, the Valkyrie: A whole heavy opera in one ball: its hammer always lies somewhere, and you are always standing in its way home.
 
 use super::prelude::*;
+use crate::tape::CARD;
 
 pub(crate) const KIT: Kit = Kit {
     key: "BASS TRUMPET",
@@ -161,12 +162,18 @@ impl Lasts for Own {
     }
 
     fn blow(&self, fight: &mut Fight, it: It, blow: &mut Blow) {
+        // (a brain doesn't think of it, or nobody would ever hit the shield)
         if let Own::Shield { on, .. } = *self
             && blow.foe == it.by
             && fight.against(it.by, blow.me)
+            && fight.is_real()
         {
             let d = std::mem::take(&mut blow.d);
-            fight.does(it, say("dong").on(blow.me).n(d));
+            // (what comes long after a move may meet a shield that is off by then; a missed turn takes no time at all)
+            let after = fight.tape.as_ref().map_or(0.0, |t| t.beat() - CARD - fight.now.hit);
+            let last = if after < -1.0 { -3.0 } else { 0.9 };
+            let dong = say("dong").on(blow.me).n(d);
+            fight.later((last - after).min(0.0), |fight| fight.does(it, dong));
             fight.hurt(on.into(), d, Some(blow.me), Cause::Own);
         }
     }
