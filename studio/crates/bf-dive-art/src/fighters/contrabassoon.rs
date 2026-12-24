@@ -1048,8 +1048,14 @@ fn plumbing(s: &Scene, a: P3, b: P3) -> (Vec<P3>, usize) {
     const STEP: f64 = 56.0;
     /// From one row to the next, as it is seen.
     const ROW: f64 = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
-    // how high the pipe may go over `p` under the ribbon with the move's name
-    let room = |p: P3| std::f64::consts::FRAC_1_SQRT_2 * (headroom(s, p) - p.2) - PIPE.1 - 10.0;
+    // Which way it takes hangs only on the squares the two stand on, not on how they hop and shake just now: else it would jump.
+    // So this is how high the pipe may go over a ball that stands in the row of `p`, under the ribbon with the move's name.
+    let room = |p: P3| {
+        let row = ((p.1 - s.geo.y0) / Geo::SQ).floor();
+        let high = headroom(s, up((p.0, s.geo.y0 + Geo::SQ * (row + 0.5)), 0.0));
+        std::f64::consts::FRAC_1_SQRT_2 * (high - 2.0 * MID) - PIPE.1 - 10.0
+    };
+    let rows = ((b.1 - a.1) / Geo::SQ).round().abs();
     let (x, y) = seen(a, b);
     // a point of the picture with `a` in its middle, as far from the front as `u` of the way to `b`, and `deep` behind that
     let put = |(px, py): (f64, f64), u: f64, deep: f64| {
@@ -1057,8 +1063,12 @@ fn plumbing(s: &Scene, a: P3, b: P3) -> (Vec<P3>, usize) {
         (a.0 + px, a.1 + back, a.2 + py * std::f64::consts::SQRT_2 + back)
     };
     let at = |p: (f64, f64), u: f64| put(p, u, 12.0);
-    // (aside it goes to where the stage is)
-    let aside = if a.0 > 0.5 * (s.geo.x0 + s.geo.x1()) { -1.0 } else { 1.0 };
+    // (aside it goes to where the stage is; there is a column in the very middle of some)
+    let aside = if a.0 > 0.5 * (s.geo.x0 + s.geo.x1()) + 25.0 {
+        -1.0
+    } else {
+        1.0
+    };
     if dist((a.0, a.1), (b.0, b.1)) < 1.0 {
         let round = [
             (-48.0, UP),
@@ -1076,7 +1086,7 @@ fn plumbing(s: &Scene, a: P3, b: P3) -> (Vec<P3>, usize) {
         return (way.collect(), if high { 3 } else { 2 });
     }
     let end = y + UP;
-    let same = (y / ROW).abs() < 0.5;
+    let same = rows < 1.0;
     if x.abs() < 150.0 && !(same && x.abs() > 50.0) {
         // next to each other in two rows, or one behind the other
         let out = if x.abs() < 50.0 { 52.0 * aside } else { 0.5 * x };
@@ -1085,11 +1095,10 @@ fn plumbing(s: &Scene, a: P3, b: P3) -> (Vec<P3>, usize) {
         return (way.collect(), 2);
     }
     let (low, high) = (UP.min(end), UP.max(end));
-    let (mid, deep) = if high - low > 1.5 * ROW {
+    let (mid, deep) = if rows > 1.0 {
         // (half way up)
-        let rows = ((high - low) / ROW).round();
         (low + STEP + ROW * (0.5 * (rows - 1.0)).floor(), 12.0)
-    } else if room(a) > high + STEP && room(b) > high - y + STEP {
+    } else if room(a).min(room(b)) > UP + STEP + if same { 0.0 } else { ROW } {
         // over everybody's heads
         (high + STEP, 12.0)
     } else {
@@ -1180,7 +1189,9 @@ fn draw_pipe(fx: &mut Fx, (way, valve): &(Vec<P3>, usize), off: impl Fn(usize) -
     let (by, k) = off(*valve);
     if k > 0.3 {
         let mid = moved(between(way[*valve], way[valve + 1], 0.5), by);
-        red_wheel(fx, behind(mid, -18.0), turned, 0.86 * k);
+        // (a smaller one between neighbours: there it is right beside a ball)
+        let size = if way.len() == 6 { 0.66 } else { 0.86 };
+        red_wheel(fx, behind(mid, -18.0), turned, size * k);
     }
 }
 
