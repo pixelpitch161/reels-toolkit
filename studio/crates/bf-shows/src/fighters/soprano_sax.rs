@@ -1354,7 +1354,7 @@ fn beard(fx: &mut Fx, s: &Strike, i: usize, f: &Face) {
     let mut k = 1.0;
     if flies > 0.0 {
         let (to, _) = shell(s, over(s));
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
         let d = angle(p, to);
         p = off(along(p, to, flies), d, 0.0, side * 1.6 * bump(flies));
         roll += 0.35 * sin(14.0 * s.t + i as f64) * bump(flies.min(0.5));

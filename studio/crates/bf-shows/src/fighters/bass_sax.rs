@@ -980,7 +980,7 @@ fn batted(fx: &mut Fx, s: &Strike, table: &Table, b: f64, lost: f64) {
             roll,
             squash,
             way: way + table.turn,
-            white: if b >= 0.0 && b < 3.0 {
+            white: if (0.0..3.0).contains(&b) {
                 fade(b.rem_euclid(1.0), 0.2)
             } else {
                 0.0
@@ -1437,6 +1437,7 @@ fn racked(front: P, way: f64, i: usize) -> P {
 }
 
 /// A pool ball, `r` big, rolled `turns` along `way`; `band` for one that is half white. `dark` as it drops into a pocket.
+#[allow(clippy::too_many_arguments)]
 fn pool_ball(fx: &mut Fx, at: P3, r: f64, way: f64, turns: f64, col: Col, band: bool, dark: f64) {
     if r <= 0.05 {
         return;
@@ -1646,7 +1647,7 @@ fn five(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64) {
         let Some(to) = to else {
             // the fifth has nobody to strike: straight into a pocket
             let q = pool.pocket(from, pool.front, &balls);
-            rolls_in(fx, s, from, q, eo(seg(b, 0.0, 0.8)), b - 0.8, (col, band), 0.0);
+            rolls_in(fx, s, (from, q), eo(seg(b, 0.0, 0.8)), b - 0.8, (col, band), 0.0);
             continue;
         };
         let mut path = pool.banked(from, to, 6.0 + 7.5 * lands, &balls);
@@ -1683,8 +1684,7 @@ fn five(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64) {
         rolls_in(
             fx,
             s,
-            touch,
-            q,
+            (touch, q),
             lerp(u, eo(u), 0.5),
             b - lands - 0.5,
             (col, band),
@@ -1697,7 +1697,7 @@ fn five(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64) {
 }
 
 /// A ball that rolls from `from` into the pocket `q`, `u` of the way; `since` it is there, beats.
-fn rolls_in(fx: &mut Fx, s: &Strike, from: P, q: P, u: f64, since: f64, (col, band): (Col, bool), turns: f64) {
+fn rolls_in(fx: &mut Fx, s: &Strike, (from, q): (P, P), u: f64, since: f64, (col, band): (Col, bool), turns: f64) {
     let far = dist(from, q);
     let way = angle(from, q);
     let turns = turns + u * far / 6.0;
@@ -1801,7 +1801,7 @@ fn white_ball(fx: &mut Fx, s: &Strike, pool: &Pool, b: f64, soon: f64) {
             0.0,
         );
     } else {
-        rolls_in(fx, s, lip, q, 1.0, since, (WHITE, false), turns);
+        rolls_in(fx, s, (lip, q), 1.0, since, (WHITE, false), turns);
         fx.dust(q, 1.0, since / 0.6, s.seed + 77);
     }
 }

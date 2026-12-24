@@ -1801,7 +1801,7 @@ fn runs_on(fx: &mut Fx, w: &Worn) {
             b if b < 2.2 => Mood::Full,
             _ => Mood::Oh,
         };
-        let wink = w.ended.is_some() && (over * 14.0) as u32 % 2 == 0;
+        let wink = w.ended.is_some() && ((over * 14.0) as u32).is_multiple_of(2);
         let fat = if w.b < 1.6 { 9.0 * seg(w.b, 0.25, 1.5) } else { -9.0 };
         blocks(
             fx,
@@ -1966,6 +1966,7 @@ fn slice(t: &mut Tool, c: P, r: f64) {
 }
 
 /// One snake of her hair, from `root` toward `way`: asleep it hangs in a curl, awake it stands on end and hisses.
+#[allow(clippy::too_many_arguments)]
 fn lock(fx: &mut Fx, h: f64, root: P, way: f64, (long, fat): (f64, f64), curl: f64, m: &Lady, i: u64, t_: f64) {
     let tone = |c: Col, d: f64| petrified(c, seg(1.9 * m.stone - d, 0.0, 0.5));
     let live = m.wake * (1.0 - seg(m.stone, 0.5, 0.8));
@@ -2265,7 +2266,7 @@ fn curlers_off(fx: &mut Fx, s: &Strike, c: P, age: f64) {
 /// Where the curler `i` comes to lie: round her, not among the balls.
 fn fallen(s: &Strike, c: P, i: u64) -> P {
     let x = -s.dir() * lerp(-2.2, 3.6, rnd(s.seed + 5, i));
-    let y = if i % 4 == 0 { -4.6 } else { 4.4 } + 1.1 * rnd(s.seed + 6, i);
+    let y = if i.is_multiple_of(4) { -4.6 } else { 4.4 } + 1.1 * rnd(s.seed + 6, i);
     (c.0 + x, (c.1 + y).clamp(1.0, 16.8))
 }
 
@@ -2317,7 +2318,7 @@ fn bad_hair_day(fx: &mut Fx, s: &Strike) {
         mouth: 0,
         crack: 0.0,
     };
-    if b >= -0.5 && b < 0.0 {
+    if (-0.5..0.0).contains(&b) {
         // a lid twitches
         m.peep = 0.3 * eo(s.on(-0.5, -0.35)) + 0.1 * sin(s.t * 40.0);
         m.wake = 0.25 * s.on(-0.5, 0.0);

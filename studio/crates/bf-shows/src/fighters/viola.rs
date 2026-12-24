@@ -1303,7 +1303,7 @@ fn plink(fx: &mut Fx, s: &Strike, c: P, i: usize) {
     if s.b < i as f64 || u >= 1.0 {
         return;
     }
-    let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
     let from = (c.0 + 1.7 * side, c.1 + 1.9);
     let at = (
         from.0 + side * (1.9 * eo(u) + 0.25 * sin(7.0 * u)),

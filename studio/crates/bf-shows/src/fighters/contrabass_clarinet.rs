@@ -1277,7 +1277,8 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
         }
     }
     // the enemy sees it come, bats it away, sees it come again
-    for (b, k) in [(BUMPS[1], 1.0)] {
+    {
+        let (b, k) = (BUMPS[1], 1.0);
         let u = s.on(b - 0.3, b) * (1.0 - eo(s.on(b, b + 0.4)));
         let a = angle(c, s.me);
         ball_at = (ball_at.0 + 0.75 * k * u * cos(a), ball_at.1 + 0.75 * k * u * sin(a));
@@ -1346,23 +1347,24 @@ fn oh_buoy(fx: &mut Fx, s: &Strike) {
     let sways = 0.24 * sin(PI * (s.b - 2.5)) * s.on(2.5, 2.7) * (1.0 - s.on(3.6, 3.9));
     let bobbing = 0.12 * sin(TAU * (s.b - 2.5)) * bobs * (1.0 - s.on(3.6, 3.9));
     let alive = struck.is_some_and(|b| !(b.popped && b.landed()));
-    if let Some(b) = struck {
-        if alive && !domed {
-            let bonk = fade(s.since(HAT), 0.24) * if s.b >= HAT { 1.0 } else { 0.0 };
-            let top = if high > 0.3 { 0.16 * sin(21.0 * s.t) } else { 0.0 };
-            ball_at.0 += 0.3 * sin(PI * (s.b - 2.5)) * s.on(2.5, 2.7) * (1.0 - s.on(3.6, 3.9));
-            fx.pose(
-                b.ball,
-                Pose {
-                    off: (ball_at.0 - c.0 + top, ball_at.1 - c.1 - high + bobbing),
-                    lift: 0.45 * high,
-                    roll: 420.0 * d * s.on(0.0, 1.95) - 60.0 * d * s.on(1.95, 2.2) + sways.to_degrees(),
-                    squash: -0.24 * bonk - 0.25 * fade(s.since(1.95), 0.25) * if s.b >= 1.95 { 1.0 } else { 0.0 },
-                    way: PI / 2.0,
-                    ..Pose::REST
-                },
-            );
-        }
+    if let Some(b) = struck
+        && alive
+        && !domed
+    {
+        let bonk = fade(s.since(HAT), 0.24) * if s.b >= HAT { 1.0 } else { 0.0 };
+        let top = if high > 0.3 { 0.16 * sin(21.0 * s.t) } else { 0.0 };
+        ball_at.0 += 0.3 * sin(PI * (s.b - 2.5)) * s.on(2.5, 2.7) * (1.0 - s.on(3.6, 3.9));
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (ball_at.0 - c.0 + top, ball_at.1 - c.1 - high + bobbing),
+                lift: 0.45 * high,
+                roll: 420.0 * d * s.on(0.0, 1.95) - 60.0 * d * s.on(1.95, 2.2) + sways.to_degrees(),
+                squash: -0.24 * bonk - 0.25 * fade(s.since(1.95), 0.25) * if s.b >= 1.95 { 1.0 } else { 0.0 },
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
     }
     let falls = s.on(1.9, HAT);
     let goes = ei(s.on(3.7, 4.05));

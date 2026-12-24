@@ -1002,7 +1002,7 @@ fn pedal(fx: &mut Fx, at: P3, k: f64, d: f64, gain: f64, lamp: f64, t: f64) {
     // three knobs, all the way round in the end
     let far = lerp(2.4, -2.4, seg(gain, 1.0, 12.0));
     for (i, x) in [-1.28, 0.0, 1.28].into_iter().enumerate() {
-        let c = (x, 3.14);
+        let c = (x, 3.15);
         p.dot(c, 0.44 * k, SOOT);
         let a = PI / 2.0 + far * (1.0 - 0.22 * i as f64);
         p.rod(polar(c, a, 0.1), polar(c, a, 0.38), 0.075 * k, WHITE).flat();
@@ -1869,7 +1869,7 @@ fn burnt_line(fx: &mut Fx, hits: &[Blow], b: f64, hot: Col, cold: Col) {
                 q[0].at,
                 a,
                 long * f64::from(j) / f64::from(n),
-                if j % 2 == 0 { 0.26 } else { -0.26 },
+                if j.is_multiple_of(2) { 0.26 } else { -0.26 },
             )
         };
         for j in 0..n {

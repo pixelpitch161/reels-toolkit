@@ -1430,7 +1430,7 @@ fn glow_up(fx: &mut Fx, s: &Strike) {
         let u = eo(kicked);
         (
             along(dash, s.me, u),
-            turn(angle(watch, z0), -PI / 2.0, 0.0) + TAU * d * 2.0 * u * -1.0,
+            turn(angle(watch, z0), -PI / 2.0, 0.0) + -(TAU * d * 2.0 * u),
             720.0 * u,
         )
     };

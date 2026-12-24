@@ -1377,7 +1377,7 @@ fn foosball(fx: &mut Fx, s: &Strike) {
             },
         );
     }
-    if b >= CLONK && b < OUT && tb.lost.is_some() {
+    if (CLONK..OUT).contains(&b) && tb.lost.is_some() {
         // it rumbles along inside the table
         for i in 0..3u64 {
             let t = s.since(CLONK + 0.15 * i as f64);

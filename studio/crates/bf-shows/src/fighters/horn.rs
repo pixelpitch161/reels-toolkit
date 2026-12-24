@@ -1926,7 +1926,7 @@ fn blossom(fx: &mut Fx, s: &Strike, c: P) {
                 let p = polar(c, an, r * k);
                 (p.0, p.1 + sinks * k)
             };
-            let blinks = if age > 0.6 && (drawing(s.t) + i) % 3 == 0 {
+            let blinks = if age > 0.6 && (drawing(s.t) + i).is_multiple_of(3) {
                 0.4
             } else {
                 1.0

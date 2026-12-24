@@ -1163,7 +1163,7 @@ fn put_on(fx: &mut Fx, s: &Strike, i: usize, c: P, worn: bool, shot: &Shot) {
         return;
     }
     let size = SIZES[i.min(2)];
-    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let open = pop(seg(shot.age, 0.0, 0.16));
     let flap = ring(shot.age, 2.5, 0.8);
     let bang = goes_off(s, c).filter(|_| worn);

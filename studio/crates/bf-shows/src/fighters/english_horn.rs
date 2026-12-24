@@ -524,8 +524,8 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
     } else {
         -1.0
     };
-    let rocks: f64;
-    match time {
+
+    let rocks: f64 = match time {
         0 => {
             // turns her head away, opens her wings without haste, draws them back, and claps
             // (at the ball she faces it, whichever way her path turns next)
@@ -548,9 +548,9 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
             swan.draw(fx, off(p, a, 0.0, 0.08 * shake), a, s.now);
             feathers(fx, ball, s.age, 9, s.seed);
             // (and rocks at each peck of her young)
-            rocks = (0..brood)
+            (0..brood)
                 .map(|i| ring(s.since(1.5 + 0.5 * f64::from(i)), 6.0, 0.25))
-                .sum();
+                .sum()
         }
         1 => {
             // nothing. She has not even seen it
@@ -573,7 +573,7 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
             }
             .draw(fx, p, a, s.now);
             smallest(fx, s, ball, &at, on - behind(2), k);
-            rocks = 0.0;
+            0.0
         }
         _ => {
             // she comes alongside, as a ship does, and there stand all three on her back
@@ -623,9 +623,9 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
                     MID + 0.4,
                 );
             }
-            rocks = 0.0;
+            0.0
         }
-    }
+    };
     let Some(b) = s.blows.iter().find(|b| !b.popped).filter(|_| hits.is_some()) else {
         return;
     };
@@ -1335,7 +1335,7 @@ fn duet(fx: &mut Fx, c: P, b: f64, bare: Option<f64>, hit: Option<f64>, t: f64) 
             line = bend(bend(bend(line, JEALOUS, seen), COILED, back), SLAPPED, swing);
             looks = lerp(lerp(looks, 0.62, seen), 0.15, swing);
             eye = Eye {
-                open: eye.open.max(seg(b, 3.08, 3.14)),
+                open: eye.open.max(seg(b, 3.08, 3.15)),
                 look: 1.0,
                 cross: seg(b, 3.3, 3.42),
             };
@@ -2108,7 +2108,7 @@ fn thanks(s: &Strike) -> (P, f64) {
 fn wings(s: &Strike) -> [(f64, f64); 2] {
     let c = middle(s);
     let mut lie = [(0.1, 0.0), (0.1, 0.0)];
-    for i in 0..2 {
+    for (i, lies) in lie.iter_mut().enumerate() {
         let side = if i == 0 { -1.0 } else { 1.0 };
         let hit = (s.blows.iter()).find(|b| dist(b.at, c) > 1.0 && (b.at.0 - c.0) * side >= 0.0 && dist(b.at, c) < 7.0);
         if let Some(b) = hit {
@@ -2117,7 +2117,7 @@ fn wings(s: &Strike) -> [(f64, f64); 2] {
             // (it lies beside her first, rises before its blow, and comes down on it)
             let up_ = eio(s.on(when - 0.45, when - 0.12)) * (1.0 - ei(s.on(when - 0.12, when)));
             let goes = eio(s.on(when - 0.45, when - 0.1));
-            lie[i] = (lerp(0.1, a.clamp(-1.25, 1.1), goes), up_);
+            *lies = (lerp(0.1, a.clamp(-1.25, 1.1), goes), up_);
         }
     }
     lie

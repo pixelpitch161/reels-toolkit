@@ -1052,7 +1052,7 @@ fn hole(i: usize, r: f64) -> Vec<P> {
     match i {
         0 => corners(3, &|_| 1.62 * r, PI / 2.0),
         1 => corners(10, &|j| if j % 2 == 0 { 1.62 * r } else { 0.86 * r }, PI / 2.0),
-        _ => corners(4, &|_| SQUARE * 1.4142 * r, PI / 4.0),
+        _ => corners(4, &|_| SQUARE * std::f64::consts::SQRT_2 * r, PI / 4.0),
     }
 }
 
@@ -1126,13 +1126,13 @@ fn toy(fx: &mut Fx, at: P, h: f64, under: f64, d: f64, (roll, k): (f64, f64), op
         );
     }
     t.bar(x0 - w + 0.35, 0.16 - y, x0 + w - 0.35, 0.34 - y, TOY_LO).flat();
-    for i in 0..3 {
+    for (i, &paint) in PAINT.iter().enumerate() {
         if open && i == 2 {
             continue;
         }
         let c = (x0 + APART * (i as f64 - 1.0), 0.0);
         let shape = |r: f64| -> Vec<P> { hole(i, r).into_iter().map(|p| (c.0 + p.0, c.1 + p.1)).collect() };
-        t.slab(&shape(if i == 2 { 1.34 } else { 1.22 }), PAINT[i]).flat();
+        t.slab(&shape(if i == 2 { 1.34 } else { 1.22 }), paint).flat();
         t.slab(&shape(1.0), DARK).flat();
     }
     fx.tool(t);
@@ -1396,7 +1396,7 @@ fn fits(fx: &mut Fx, s: &Strike, b: &Blow, toy: P, under: f64, d: f64) {
 fn stamped(fx: &mut Fx, s: &Strike) {
     let d = s.dir();
     let Some(c) = s.blows.first().map(|b| b.at) else { return };
-    for i in 0..3usize {
+    for (i, &paint) in PAINT.iter().enumerate() {
         if s.b < 3.2 {
             continue;
         }
@@ -1405,7 +1405,7 @@ fn stamped(fx: &mut Fx, s: &Strike) {
         fx.press(&shape, 0.8);
         let loop_: Vec<P> = shape.iter().chain(shape.first()).copied().collect();
         for w in loop_.windows(2) {
-            fx.stain().line(w[0], w[1], 0.13, PAINT[i], 0.5);
+            fx.stain().line(w[0], w[1], 0.13, paint, 0.5);
         }
     }
 }

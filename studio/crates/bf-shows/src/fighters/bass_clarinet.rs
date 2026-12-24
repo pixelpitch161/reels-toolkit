@@ -569,7 +569,6 @@ fn hermit(fx: &mut Fx, s: &Strike) {
             blush: shy,
             lean: 0.1 * way * bump(s.on(-2.0, -0.5)) + 0.35 * dir * bump(hop),
             big: -dir,
-            ..CRAB
         };
         crab(fx, at, &c);
         if stay == Stay::Settles {

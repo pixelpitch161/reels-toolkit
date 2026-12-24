@@ -22,6 +22,9 @@ use bf_picture::page::strike::{
     jagged, mix, thud, up,
 };
 
+/// A stripe's piece: where it begins, on both its edges, and where it ends.
+type Span = ((f64, f64), (f64, f64));
+
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(lets_go).hit(HIGHLAND),
@@ -66,8 +69,8 @@ fn weave(
             return;
         };
         let whole = [(p, q)];
-        let torn: Vec<((f64, f64), (f64, f64))>;
-        let parts: &[((f64, f64), (f64, f64))] = if holes.is_empty() {
+        let torn: Vec<Span>;
+        let parts: &[Span] = if holes.is_empty() {
             &whole
         } else {
             torn = apart((p.0.max(q.0), p.1.min(q.1)), (a, b), upright, holes)
@@ -1490,7 +1493,7 @@ fn caber(fx: &mut Fx, s: &Strike) {
             0.75 + shivers
         } else if bare {
             // creak, creak: nobody
-            0.7 * cos(TAU * s.on(two, two + 2.0)) * -1.0
+            -(0.7 * cos(TAU * s.on(two, two + 2.0)))
         } else {
             lerp(-0.7 + 0.12 * ring(s.since(two), 6.0, 0.4), 0.75, back)
         };
