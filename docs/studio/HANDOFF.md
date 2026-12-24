@@ -1792,6 +1792,43 @@ the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it alw
   CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
   VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
 
+### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
+
+Design: `2026-12-23-ophicleide-rework-design.md` (five designers, three rounds, no pick rounds). "Ophicleide" is Greek for snake with keys and form 1
+was a serpent already, so it stays a snake and plays every famous part a snake ever had. The glass ball hangs on the end of its tail: it is its rattle.
+`latest_form("OPHICLEIDE")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the KEYED SERPENT it always
+was, byte for byte.
+
+- **The moves.** WHIPLASH (standard, one bar: it slides to your flank, rattles, bites, a hump runs down its keys, and it cracks you like a whip; close
+  up it winds round you and you leave as a spinning top; a miss ends flat in the ropes, which fire it back), FORBIDDEN FRUIT (LV2: the apple tree; you
+  bite, the cloud comes for the snake, and it points at you), SNAKE (LV3: the ring is the computer game of 5 x 5 squares, and you are the last one),
+  BAD HAIR DAY (low: it was one of Medusa's hairs all along). Every crack that lands adds one of its keys, 4 to 11: it is longer and reaches further.
+  Once a fight each: it grows out of its skin, and it plays dead.
+- **The engine** is `bf-sim/src/brain/ophi.rs` (its feet, who holds whom, the hooks) and `brain/ophi/{whip,fruit,board,hair,once}.rs`; tests in
+  `ophi/tests.rs` and `bf-sim/tests/ophicleide_fights.rs`. The enemy is taken in one place (`take`) and put down in one (`put_down`); one that cannot be
+  taken is bitten all the same. Events `op_*`, `opa_*`, `opb_*`, `opc_*`: the table is in the design's section 8. The body is in nobody's way except on
+  the board of SNAKE, where it is a wall.
+- **The names.** The specials show as FORBIDDEN FRUIT, SNAKE and BAD HAIR DAY from form 2 on (`bf_core::roster::shown_move`), in the places of SHED SKIN,
+  CONSTRICT and THE SERPENT; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/ophicleide/form2/`: `show.rs` reads the events, `actor.rs` works the snake out once for the whole fight
+  (`spine.rs` how it lies, `head.rs` its five views and its face, `body.rs` the tube and the keys), `fruit.rs`, `board.rs` + `game.rs`, `medusa.rs` + `gorgon.rs` the
+  specials, `props.rs` what they are played with, `ends.rs` both ends, `poster.rs` its half of the VS card, `canvas.rs` the pen. It is worked out in the pixels of
+  the usual, still ring and moved with the ring afterwards.
+- **Behind the ring.** Medusa stands between the arena and the ring: `Look::behind_ring` draws there, on the picture before the grade, and `Look::away` says how
+  much of the arena's light goes meanwhile. `Look::shadeless` takes a ball's own shadow away (it hangs in the air). All three answer "no" for everybody else.
+- **An enemy in front of the tree** stands on the snake's face: `clear` in `fruit.rs` keeps the head above it. Folded up by the ACCORDION (its ball's `scale` under 0.6)
+  the snake is not drawn, but on its tree and on its board.
+- **SNAKE's board** is a bright green because of the every-arena check: a dark one cannot be seen on a black canvas.
+- **The times of both ends** are in `ophicleide/ending.rs`, for the picture and the sound alike.
+- **The sound** is `sound_form2.rs` and `sound_form2/{horn,moves,noises,quiet}.rs`: the *Dies irae* (Berlioz wrote it for this very horn) through the whole fight,
+  Grieg's *Mountain King* a note a square, Haydn's surprise for the bolt. `quiet.rs` is where the band is out: "nothing" in the design means nothing.
+- **It never speaks**, and nothing is written but the banners.
+- **Fights with everything in them:** `fights/dev/ophicleide_snake.toml` (v FLUTE: every move, K.O. by the third bolt) and `ophicleide_snake_lost.toml` (v VIOLIN:
+  misses, the statue, and it plays dead once too often).
+- **Balance.** `ballfight pairs --only OPHICLEIDE --dmg 0.45 --seeds 12`: it wins 60%, 3% end without a K.O., K.O. at 36 s, at `TUNE` 2.3 and `FRAIL` 2.2.
+  CLARINET, EUPHONIUM, FLUTE and CONTRABASS beat it (nearly) every time; ten never do.
+- **Arenas.** `ballfight arenas` on two fights: no moment fails in any of the 17.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
