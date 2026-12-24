@@ -1723,7 +1723,7 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         return;
     }
     // ---- it comes down with it, there where we look, and everybody else sits in the dark; and it takes it home
-    let down = s.on(last + 0.8, last + 1.5);
+    let down = s.on(last + 0.6, last + 1.5);
     let home = eio(s.on(3.35, 4.3));
     let lights = eio(s.on(3.7, 4.4));
     if !over {
@@ -1739,7 +1739,8 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         );
         return;
     }
-    let u = eo(down);
+    // (it sails in, so that nothing flashes)
+    let u = 0.5 - 0.5 * cos(PI * down);
     let landed = s.since(last + 1.5);
     let sits = f64::from(i32::from(landed >= 0.0));
     let lies = lerp(1.18, 1.0, home);
@@ -1760,7 +1761,7 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         MID + 0.72,
         0.10 * d - 0.16 * squash + 0.3 * rub,
         size * 1.12,
-        down * (1.0 - lights),
+        down * down * (1.0 - lights),
     );
     Moth {
         at,
