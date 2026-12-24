@@ -239,7 +239,9 @@ fn stabs_from(fight: &Fight, foe: usize, dir: Dir) -> Option<At> {
     let free = |side: i8| fight.step(on, dir.turned(side)).filter(|&q| fight.free(q));
     [[3, -3], [2, -2]].iter().find_map(|both| {
         let all = both.iter().filter_map(|&side| free(side));
-        best_of(all, |q| f64::from(to_the_edge(fight, q, dir).min(2)))
+        // (of two as good the one nearer to the viewer: a pawn is small, and an enemy hides it)
+        let front = |q: At| 0.1 * f64::from(fight.field.sq(q).r - fight.field.sq(on).r);
+        best_of(all, |q| f64::from(to_the_edge(fight, q, dir).min(2)) + front(q))
     })
 }
 
@@ -247,8 +249,12 @@ fn stabs_from(fight: &Fight, foe: usize, dir: Dir) -> Option<At> {
 fn pawns(fight: &Fight, me: usize) -> Vec<Aim> {
     let ways = |foe: usize| {
         let all = [0, 2, 4, 6].map(Dir).into_iter();
+        let behind = |q: At| u8::from(fight.field.sq(q).r < fight.field.sq(fight.at(foe)).r);
         let mut all: Vec<(u8, Dir)> = all
-            .filter_map(|dir| stabs_from(fight, foe, dir).map(|q| (to_the_edge(fight, q, dir).abs_diff(2), dir)))
+            .filter_map(|dir| {
+                let q = stabs_from(fight, foe, dir)?;
+                Some((2 * to_the_edge(fight, q, dir).abs_diff(2) + 3 * behind(q), dir))
+            })
             .collect();
         all.sort_by_key(|w| w.0);
         all.into_iter().take(3).map(move |w| Aim::Dance(foe, w.1))
@@ -382,8 +388,9 @@ fn rhapsody(fight: &mut Fight, me: usize, aim: Aim) {
         return;
     };
     let friend = fight.who(street).filter(|&v| v != foe && fight.foes(me).has(v));
+    // (off a friend he rolls onto a square next to him, outside the city if there is one)
     let end = match friend {
-        Some(_) => fight.beside(street, last),
+        Some(_) => best_of(fight.spots(street, 1), |q| f64::from(fight.dist(mid, q).min(2))),
         None => Some(street),
     };
     let round = fight.round_about(mid, 1).into_iter().filter(|&q| q != mid);
