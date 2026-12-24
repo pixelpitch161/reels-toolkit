@@ -162,6 +162,9 @@ const ASK_GOES: f64 = 0.35;
 /// How the tearing goes, in beats: how long the halves fly, and when after the tear the balls start to drop and how
 /// long they take.
 const HALVES_FLY: f64 = 0.7;
+/// How bright the page is that the halves bare, as they begin to fly, and over how many rows that shadow ends: the lamp comes
+/// to it as they go, for so much lit paper bared in a frame or two would be a flash.
+const SHADED: (f64, f64) = (0.55, 30.0);
 const BALLS_DROP: (f64, f64) = (0.04, 0.55);
 /// From when until when in its fall a ball's glass fills with its side's soda.
 const POURED: (f64, f64) = (0.25, 0.85);
@@ -169,6 +172,13 @@ const POURED: (f64, f64) = (0.25, 0.85);
 pub(super) const TORN_AFTER: f64 = 0.7;
 /// How many seconds the next bill takes to push the last picture up and out.
 const PUSHED_IN: f64 = 0.42;
+/// How bright it is as it comes, how bright while it lies there empty, and in how many seconds the lamp comes to it: it is a
+/// bright sheet after a dark picture. Over the last beat it rises to the light of frame 0.
+const LAMP_COMES: (f64, f64, f64) = (0.42, 0.80, 0.9);
+/// What is left of each channel where there is no light at all: cream paper that only darkens turns olive.
+const SHADE: V3 = [0.22, 0.0, 0.34];
+/// How much of the last beat the inks take to run over it, and in how many steps their way is kept ([`Painted::runs`]).
+const RUNS: (f64, usize) = (0.72, 32);
 
 /// A ball on the bill.
 struct Spot {
@@ -217,6 +227,9 @@ struct Painted {
     /// For each pixel of them how far the ink of its side has to run to reach it, and how much further or less it
     /// runs there.
     way: Vec<(f32, f32)>,
+    /// How far the inks have run ([`Bill::run_out`]) where they cover none of the paper, one [`RUNS`] step of it more, and so
+    /// on to all of it.
+    runs: Vec<f32>,
     /// The title and the names, and the boxes they take.
     words: Layer,
     words_on: Vec<([i32; 4], String)>,
@@ -224,6 +237,16 @@ struct Painted {
     splat: Img<u8>,
     /// The two halves it is torn into, with all that is printed on it.
     halves: [Layer; 2],
+}
+
+impl Painted {
+    /// How far the inks have run where they cover the part `part` (0 to 1) of the paper that they will: so they take as much
+    /// more of it in every frame, wherever the balls lie.
+    fn ran(&self, part: f64) -> f64 {
+        let at = part.clamp(0.0, 1.0) * RUNS.1 as f64;
+        let i = (at as usize).min(RUNS.1 - 1);
+        lerp(f64::from(self.runs[i]), f64::from(self.runs[i + 1]), at - i as f64)
+    }
 }
 
 impl Bill {
@@ -427,6 +450,13 @@ impl Bill {
         let u = (t - pic.screen.times.tears) / beat;
         let v = u / HALVES_FLY;
         if v < 1.0 {
+            let (k, soft) = SHADED;
+            dim(
+                img,
+                (EDGES[1] - soft / 2.0, self.foot + soft / 2.0),
+                soft,
+                lerp(k, 1.0, v),
+            );
             for (half, way) in self.painted().halves.iter().zip([-1.0, 1.0]) {
                 fly(img, half, way, v);
             }
@@ -470,11 +500,17 @@ impl Bill {
         let beat = pic.m.clock.bar / 4.0;
         let b = u / beat;
         let fill = b - FILLS_AT;
-        if fill <= 0.0 {
-            p.bare.lay(img, (0, 0), 1.0);
-            self.empty(img, log, b);
-        } else {
+        let (comes, lies, long) = LAMP_COMES;
+        let light = lerp(lerp(comes, lies, ss(0.0, long, u)), 1.0, fill.max(0.0));
+        p.bare.lay(img, (0, 0), 1.0);
+        if fill > 0.0 {
+            self.run_out(img, p.ran(fill / RUNS.0));
+        }
+        dim(img, (0.0, img.h as f64), 1e-3, light);
+        if fill > 0.0 {
             self.fill(img, log, pic, fill);
+        } else {
+            self.empty(img, log, b);
         }
         if u < PUSHED_IN {
             let before = self.before.get_or_init(|| pic.before_last_bar());
@@ -522,13 +558,9 @@ impl Bill {
         ask(img, log, ASK_UP, 0);
     }
 
-    /// The empty bill filling up over the last beat, `fill` of it gone: the inks run out from the balls' places, the
-    /// balls drop into them, the words come and the title falls.
+    /// What comes onto the empty bill over the last beat, `fill` of it gone, as the inks run out over it from the balls'
+    /// places ([`Bill::run_out`]): the balls drop into them, the words come and the title falls.
     fn fill(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, fill: f64) {
-        let p = self.painted();
-        let ran = 1.0 - (1.0 - (fill / 0.55).min(1.0)) * (1.0 - (fill / 0.55).min(1.0));
-        p.bare.lay(img, (0, 0), 1.0);
-        self.run_out(img, ran);
         if fill > 0.8 {
             self.order(img, f64::INFINITY);
         }
@@ -687,7 +719,7 @@ impl Bill {
             let w = (x1 - x0) as usize;
             let (x, y) = (x0 + (i % w) as i32, y0 + (i / w) as i32);
             // how far behind the ink's edge the pixel is; the edge itself is darkest, as wet ink's is
-            let d = ran * (320.0 + 60.0 * more) - far;
+            let d = ran * runs_to(more) - far;
             let ink = p.full.read(x, y);
             if d > 0.0 && ink[3] > 0.0 && y < y1 {
                 let k = 1.0 - 0.40 * dmath::exp(f64::from(-d / 3.2)) as f32;
@@ -718,7 +750,15 @@ impl Bill {
         if let Some(asked) = &self.asked {
             asked.lay(&mut whole);
         }
+        // (sorted, the pixels say how far the inks have to run for any part of them)
+        let mut reached: Vec<f32> = (way.iter().filter(|(far, _)| far.is_finite()))
+            .map(|&(far, more)| far / runs_to(more))
+            .collect();
+        reached.sort_by(f32::total_cmp);
+        let runs = (0..RUNS.1).map(|i| reached.get(i * reached.len() / RUNS.1).copied().unwrap_or(1.0));
+        let runs = runs.chain([1.0]).collect();
         Painted {
+            runs,
             halves: [torn(&whole, -1.0), torn(&whole, 1.0)],
             full,
             bare,
@@ -941,6 +981,26 @@ fn spilled(paper: V3, ink: &Ink, side: usize, d: f64, at: (f64, f64), small: f64
     let wet = [0, 1, 2].map(|k| (paper[k] * (share[k] * bloom).min(1.1) + ink.col[k] * own) * stripe);
     // its very edge is a little soft
     mix(paper, wet, (d / 1.2).min(1.0))
+}
+
+/// How far from the balls' places an ink that has run all its way is, where it runs `more` further or less than elsewhere.
+fn runs_to(more: f32) -> f32 {
+    320.0 + 60.0 * more
+}
+
+/// Dims the frame to `k` of its light between the rows `rows`, less and less over the last `soft` of them at either end; what
+/// is dark there is the room's violet ([`SHADE`]).
+fn dim(img: &mut Rgb8, rows: (f64, f64), soft: f64, k: f64) {
+    for y in 0..img.h {
+        let into = (y as f64 + 0.5 - rows.0).min(rows.1 - y as f64 - 0.5) / soft;
+        let k = lerp(1.0, k, into.clamp(0.0, 1.0));
+        if k < 1.0 {
+            let light = SHADE.map(|c| lerp(c, 1.0, k));
+            for px in img.row_mut(y).as_chunks_mut::<3>().0 {
+                *px = [0, 1, 2].map(|c| (f64::from(px[c]) * light[c]).round() as u8);
+            }
+        }
+    }
 }
 
 /// How much of its light the bill has at the frame's point (`x`, `y`), a channel each.

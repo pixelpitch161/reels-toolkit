@@ -11,7 +11,7 @@ use bf_core::dmath;
 
 use super::BarPicture;
 use super::paint::{self, CREAM, Glass, INK, Ink, Letters, RED, Stand, disc, fat, mix, over};
-use crate::config::{H, W, lerp};
+use crate::config::{H, W, lerp, ss};
 use crate::img::Rgb8;
 use crate::ui::{DrawLog, Kind};
 
@@ -32,13 +32,16 @@ const SHAKES: f64 = 5.0;
 const BARS: (usize, usize) = (134, 524);
 const LINE: usize = 3;
 const DARK: [u8; 3] = [13, 9, 15];
-/// REPLAY's middle left and the lamp beside it: its middle and its radius.
-const WORD_AT: (f64, f64) = (44.0, 115.0);
-const LAMP: ((f64, f64), f64) = ((30.0, 115.0), 7.0);
+/// How many beats they take to close in on the picture once it has gone back: at once they would be a flash.
+const CLOSES: f64 = 0.9;
+/// REPLAY's upper left, the size of its letters, and the lamp beside it: its middle and its radius.
+const WORD_AT: (f64, f64) = (48.0, 99.0);
+const WORD_SIZE: u32 = 4;
+const LAMP: ((f64, f64), f64) = ((31.0, 113.0), 8.0);
 
 /// The board: how many beats it takes to cross, how many beats before the photo the second one is over the middle; how far
 /// it leans (columns a row), half as wide as it is and how far its middle is off the screen's where it is gone.
-const CROSSES: f64 = 0.7;
+const CROSSES: f64 = 0.9;
 const BACK: f64 = 0.5;
 const BOARD: (f64, f64, f64) = (0.35, 300.0, 592.0);
 /// Its wood, and the winners' glass on it: its radius and its ring's width.
@@ -127,9 +130,11 @@ impl Replay {
 
     /// The bars over and under the picture, with REPLAY and the lamp that blinks on every beat.
     fn bars(&self, img: &mut Rgb8, log: &mut DrawLog, ink: &Ink, t: f64) {
-        let (top, foot) = BARS;
+        let k = ss(0.0, CLOSES, (t - self.from) / self.beat);
+        let top = (BARS.0 as f64 * k).round() as usize;
+        let foot = H - ((H - BARS.1) as f64 * k).round() as usize;
         for y in (0..top).chain(foot..H) {
-            let line = (top - LINE..top).contains(&y) || (foot..foot + LINE).contains(&y);
+            let line = (y + LINE >= top && y < top) || (foot..foot + LINE).contains(&y);
             let col = if line { ink.col.map(|c| c as u8) } else { DARK };
             img.row_mut(y)
                 .as_chunks_mut::<3>()
@@ -139,12 +144,16 @@ impl Replay {
         }
         let lit = ((t - self.again) / self.beat).rem_euclid(1.0) < 0.55;
         let (m, n) = disc(LAMP.1);
-        let at = (LAMP.0.0.round() as i32 - n, LAMP.0.1.round() as i32 - n);
+        // (they come down with the bar they stand on)
+        let up = (BARS.0 - top) as f64;
+        let at = (LAMP.0.0.round() as i32 - n, (LAMP.0.1 - up).round() as i32 - n);
         over(img, &fat(&m, 1), (at.0 - 1, at.1 - 1), mix(RED, INK, 0.5), 1.0);
         over(img, &m, at, if lit { RED } else { mix(RED, INK, 0.65) }, 1.0);
-        let letters = Letters::plain(3, CREAM);
-        let on = letters.write(img, "REPLAY", WORD_AT, Stand::Left, 1.0);
-        log.note(on[0], on[1], on[2], on[3], Kind::Label, "REPLAY");
+        let letters = Letters::plain(WORD_SIZE, CREAM);
+        let on = letters.write(img, "REPLAY", (WORD_AT.0, WORD_AT.1 - up), Stand::Left, 1.0);
+        if top == BARS.0 {
+            log.note(on[0], on[1], on[2], on[3], Kind::Label, "REPLAY");
+        }
     }
 }
 
