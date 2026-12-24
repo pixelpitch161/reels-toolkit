@@ -259,7 +259,7 @@ fn levers(steps: usize) -> usize {
 }
 
 /// The ways of the levers: over free squares to one next to `foe`, five steps with the last one onto it if there is room for
-/// that (then all seven stand), or fewer, or more to somebody far away. Winding, and not round the enemy's back.
+/// that (then all seven stand), or fewer, or more to somebody far away. Winding, and rather with the last one beside the enemy.
 fn trail(fight: &Fight, me: usize, foe: usize) -> Option<Row> {
     const MOST: u8 = 7;
     const WAYS: usize = 16;
@@ -299,11 +299,17 @@ fn trail(fight: &Fight, me: usize, foe: usize) -> Option<Row> {
                     continue;
                 }
                 let turn = before.map_or(1, |d| d.apart(dir));
-                let score = score + [0.1, 0.4, 0.3, -0.5, -9.0][usize::from(turn)];
+                let mut score = score + [0.1, 0.4, 0.3, -0.5, -9.0][usize::from(turn)];
+                if step + 1 == long {
+                    // (here the giant stands, and at the back of the stage there is little room over it)
+                    let back = fight.field.sq(t).r == 0;
+                    score += sideways(dir) - if back { 1.0 } else { 0.0 };
+                }
                 let mut way = way;
                 way.push(t);
                 if t == to {
-                    let score = score + 2.0 * levers(way.len()) as f64;
+                    // (the giant falls on the enemy from the side: that is seen best)
+                    let score = score + 1.5 * sideways(dir) + 2.0 * levers(way.len()) as f64;
                     if best.is_none_or(|(_, most)| score > most) {
                         best = Some((way, score));
                     }
@@ -317,6 +323,11 @@ fn trail(fight: &Fight, me: usize, foe: usize) -> Option<Row> {
         ways = next;
     }
     best.map(|(way, _)| way)
+}
+
+/// How much a step goes to the left or the right, 0 to 1.
+fn sideways(dir: Dir) -> f64 {
+    [1.0, 0.5, 0.0, 0.5][usize::from(dir.0) % 4]
 }
 
 fn with_a_way(fight: &Fight, me: usize) -> Heads {
