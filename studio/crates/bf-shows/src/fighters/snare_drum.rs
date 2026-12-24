@@ -2,7 +2,9 @@
 //! are everything: a beak, what whacks you at a hoop, a circular saw; and a snare is a trap.
 //!
 //! - Ordinary, Paradiddle (straight, four quick hits): a drumstick looks out from behind its ball, and is the beak of a
-//!   woodpecker: it flies over, sits down on the enemy and pecks, tok tok tok TOK, and is stuck.
+//!   woodpecker: it flies over and pecks, tok tok tok TOK. What comes of it, by turns: it is stuck, and pulls itself out
+//!   like a cork; the enemy sat in an egg cup, and out of its shell comes a chick that takes the bird for its mother; or it
+//!   is a house: a roof, a door, a perch, and it moves in, until the house shakes it out again.
 //! - LV2, FLAM (2 shots): a mousetrap with a wedge of cheese, its spring the snare's own wire. The enemy smells it, comes
 //!   nearer, half a ball a beat, touches it: tick. Nothing happens; it looks at us. SNAP. It has a waist for a while.
 //! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, and lies there.
@@ -52,6 +54,9 @@ const TOK: Hit = Hit {
     ..Hit::FULL.in_col(PINK)
 };
 
+/// A blade's steel, and the ring ground into it.
+const STEEL: Col = hex(0xd5dfec);
+const STEEL_LO: Col = hex(0x7f8fab);
 const HICKORY: Col = hex(0xe8c890);
 const HICKORY_LO: Col = hex(0xb98c4c);
 const HICKORY_HI: Col = hex(0xfff2d0);
@@ -435,7 +440,11 @@ fn flies_over(
         0.8,
     );
     if let Some(what) = brings {
-        what(fx, up(claws((at.0, at.1), dir), at.2 - 0.1), 0.2 * sin(TAU * 3.0 * first.gone));
+        what(
+            fx,
+            up(claws((at.0, at.1), dir), at.2 - 0.1),
+            0.2 * sin(TAU * 3.0 * first.gone),
+        );
     }
     woodpecker(
         fx,
@@ -489,9 +498,7 @@ fn hammers(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) 
         woodpecker(fx, &bird);
         return;
     }
-    let on_ball = stops.len() == s.shots.len()
-        && s.shots[last].on == On::Ball
-        && goes_at(s).is_none_or(|b| b > t_last);
+    let on_ball = stops.len() == s.shots.len() && s.shots[last].on == On::Ball && goes_at(s).is_none_or(|b| b > t_last);
     if on_ball {
         stuck(fx, s, bird, c_last, since);
     } else {
@@ -700,7 +707,12 @@ fn chick(fx: &mut Fx, at: P3, face: f64, k: f64, flap: f64, run: Option<f64>, ha
     if let Some(u) = run {
         for i in [0.0, 0.5] {
             let a = 0.9 * sin(TAU * (u + i));
-            t.taper(&[(0.0, -0.4), (0.55 * sin(a), -0.95), (0.55 * sin(a) + 0.24, -0.95)], 0.09 * k, 0.07 * k, HICKORY_LO);
+            t.taper(
+                &[(0.0, -0.4), (0.55 * sin(a), -0.95), (0.55 * sin(a) + 0.24, -0.95)],
+                0.09 * k,
+                0.07 * k,
+                HICKORY_LO,
+            );
         }
     }
     t.slab(&egg((0.0, 0.0), 0.0, 0.74, 0.7), FLUFF);
@@ -751,13 +763,21 @@ fn hatches(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) 
         .collect();
     let feet = feet_for(pecks[0].1, dir, K);
     // the cup: it comes in its claws, and is under the enemy as that comes down again
-    let (cup, set) = (|fx: &mut Fx, at: P3, roll: f64| egg_cup(fx, up((at.0, at.1 + 0.7), at.2), roll, 0.9), -THERE);
+    let (cup, set) = (
+        |fx: &mut Fx, at: P3, roll: f64| egg_cup(fx, up((at.0, at.1 + 0.7), at.2), roll, 0.9),
+        -THERE,
+    );
     let there = eio(s.on(set, set + 0.24));
     let leaves_ = ei(s.on(flees + 0.7, flees + 1.1));
     if s.b >= set {
         let from = claws(feet, dir);
         let p = along((from.0, from.1 + 0.7), c, there);
-        egg_cup(fx, up((p.0, p.1 + 0.3 * leaves_), MID + 0.25), 0.1 * (1.0 - there), lerp(0.9, 1.0, there) * (1.0 - leaves_));
+        egg_cup(
+            fx,
+            up((p.0, p.1 + 0.3 * leaves_), MID + 0.25),
+            0.1 * (1.0 - there),
+            lerp(0.9, 1.0, there) * (1.0 - leaves_),
+        );
     }
     let hits = pecks.iter().filter(|q| s.b >= q.0).count();
     // the ball: an egg, taller than wide, until it is let go
@@ -781,12 +801,27 @@ fn hatches(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) 
     if s.b < hatch {
         let hop = 0.75 * bump(s.on(set - 0.1, set + 0.24));
         let shakes = 0.05 * hits as f64 * sin(38.0 * s.t) * f64::from(hits > 1);
-        shell_cap(fx, up((c.0 + 0.4 * shakes, c.1 - hop), MID + 0.35), 0.6 * shakes, shell, hits);
+        shell_cap(
+            fx,
+            up((c.0 + 0.4 * shakes, c.1 - hop), MID + 0.35),
+            0.6 * shakes,
+            shell,
+            hits,
+        );
     }
     for (i, &(t, p)) in pecks.iter().enumerate() {
         let k = if i + 1 == pecks.len() { 1.35 } else { 0.95 };
         fx.star(up(p, MID + 0.5), k, PINK, s.since(t), s.seed + 20 + i as u64);
-        fx.chips(up(p, MID + 0.6), None, s.since(t), 0.6, 5, 5.0, SHELL, s.seed + 30 + i as u64);
+        fx.chips(
+            up(p, MID + 0.6),
+            None,
+            s.since(t),
+            0.6,
+            5,
+            5.0,
+            SHELL,
+            s.seed + 30 + i as u64,
+        );
     }
     // the chick
     let out = s.since(hatch);
@@ -805,11 +840,7 @@ fn hatches(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64) 
         };
         // it looks at us; and then only at her
         let looks = if j < 1.0 { -d } else { d };
-        let flap = if j > 0.0 {
-            0.2 + 0.8 * sin(TAU * 7.0 * s.t)
-        } else {
-            0.0
-        };
+        let flap = if j > 0.0 { 0.2 + 0.8 * sin(TAU * 7.0 * s.t) } else { 0.0 };
         if runs < 1.0 {
             chick(
                 fx,
@@ -898,7 +929,12 @@ fn roof(fx: &mut Fx, at: P3, turned: f64, k: f64) {
             ],
             PINK,
         )
-        .taper(&[(-1.66, 0.42), (0.0, 1.86), (1.66, 0.42)], 0.06 * k, 0.06 * k, hex(0xffa6cb))
+        .taper(
+            &[(-1.66, 0.42), (0.0, 1.86), (1.66, 0.42)],
+            0.06 * k,
+            0.06 * k,
+            hex(0xffa6cb),
+        )
         .flat()
         .dot((0.0, 0.96), 0.17 * k, PINK)
         .flat();
@@ -935,7 +971,11 @@ fn moves_in(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64)
         let from = claws(feet, dir);
         let p = along((from.0, from.1 + 1.6), c, u);
         let sits = 0.12 * ring(s.age, 5.0, 0.25) * f64::from(s.b >= 0.0);
-        let mut lies = ((p.0, p.1 - 1.5 * bump(u) - sits), MID + 0.45 + 2.0 * bump(u), dir * TAU * u);
+        let mut lies = (
+            (p.0, p.1 - 1.5 * bump(u) - sits),
+            MID + 0.45 + 2.0 * bump(u),
+            dir * TAU * u,
+        );
         let mut k = 1.0;
         let off_ = s.on(throws, throws + 0.75);
         if let Some(g) = gone.filter(|g| s.b > *g) {
@@ -957,7 +997,13 @@ fn moves_in(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64)
             lies.2 += tilt;
         }
         roof(fx, up(lies.0, lies.1), lies.2, k);
-        fx.star(up((c.0 + 1.1 * dir, c.1 - 1.0), MID + 0.1), 1.15, PINK, s.age, s.seed + 3);
+        fx.star(
+            up((c.0 + 1.1 * dir, c.1 - 1.0), MID + 0.1),
+            1.15,
+            PINK,
+            s.age,
+            s.seed + 3,
+        );
         fx.dust((c.0, c.1 + 0.5), 1.8, seg(s.age, 0.0, 0.5), s.seed + 4);
     }
     let here = (c.0 + sway, c.1);
@@ -966,18 +1012,41 @@ fn moves_in(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64)
     if is(door) && gone.is_none_or(|g| s.b <= g) && shut > 0.05 {
         let k = pop(seg(s.since(door), 0.0, 0.1)) * shut;
         let mut t = Tool::new(Place::facing(up(here, MID + 0.36), tilt).scaled(k, k));
-        t.dot((0.0, 0.0), 0.56 * k, HICKORY).dot((0.0, 0.0), 0.43 * k, DARK).flat();
+        t.dot((0.0, 0.0), 0.56 * k, HICKORY)
+            .dot((0.0, 0.0), 0.43 * k, DARK)
+            .flat();
         fx.tool(t);
     }
     if is(peg) && gone.is_none_or(|g| s.b <= g) && shut > 0.05 {
         let falls = s.on(throws, throws + 0.4);
         let knock = 0.25 * fade(s.since(peg), 0.12);
         let q = (here.0, here.1 + 0.78 + 1.4 * falls * falls);
-        stick(fx, (q.0, q.1 - 0.12), (q.0 - 0.5 * dir, q.1 + 0.62 + knock), MID + 0.5, 0.15 * shut.max(0.1));
+        stick(
+            fx,
+            (q.0, q.1 - 0.12),
+            (q.0 - 0.5 * dir, q.1 + 0.62 + knock),
+            MID + 0.5,
+            0.15 * shut.max(0.1),
+        );
     }
     for (i, &(t, p)) in pecks.iter().enumerate() {
-        fx.star(up(p, MID + 0.5), if i == 2 { 1.4 } else { 1.0 }, PINK, s.since(t), s.seed + 20 + i as u64);
-        fx.chips(up(p, MID + 0.6), None, s.since(t), 0.45, 4, 7.0, HICKORY_HI, s.seed + 30 + i as u64);
+        fx.star(
+            up(p, MID + 0.5),
+            if i == 2 { 1.4 } else { 1.0 },
+            PINK,
+            s.since(t),
+            s.seed + 20 + i as u64,
+        );
+        fx.chips(
+            up(p, MID + 0.6),
+            None,
+            s.since(t),
+            0.45,
+            4,
+            7.0,
+            HICKORY_HI,
+            s.seed + 30 + i as u64,
+        );
     }
     if let Some(b) = s.blows.first().filter(|_| gone.is_none()) {
         let u = s.since(throws);
@@ -1044,9 +1113,18 @@ fn moves_in(fx: &mut Fx, s: &Strike, first: &Shot, stops: &[(f64, P)], dir: f64)
         let out = pop(s.on(inside + 0.25, inside + 0.4)) * (1.0 - ei(s.on(throws - 0.45, throws - 0.36)));
         if out > 0.05 {
             let face = if s.b < inside + 0.62 { -dir } else { dir };
-            let mut t = Tool::new(Place::facing(up((here.0, here.1 + 0.1), MID + 0.6), tilt).scaled(0.92 * out * face, 0.92 * out));
+            let mut t = Tool::new(
+                Place::facing(up((here.0, here.1 + 0.1), MID + 0.6), tilt).scaled(0.92 * out * face, 0.92 * out),
+            );
             let calm = s.b > inside + 0.62;
-            head_of(&mut t, (0.0, 0.0), 0.08, 0.75, if calm { 0.0 } else { 1.15 }, 0.92 * out);
+            head_of(
+                &mut t,
+                (0.0, 0.0),
+                0.08,
+                0.75,
+                if calm { 0.0 } else { 1.15 },
+                0.92 * out,
+            );
             fx.tool(t);
         }
     } else {
@@ -1930,14 +2008,14 @@ impl Cut {
     }
 }
 
-/// The saw: a steel blade with the two sticks it is still turning in it, standing `out` (0 to 1) of the page along the
-/// way `way`, its round side to the `side` it leans to.
+/// The saw: a circular blade, big teeth and all, standing `out` (0 to 1) of the page along the way `way`, its round side
+/// to the `side` it leans to.
 #[allow(clippy::too_many_arguments)] // a saw's own numbers
 fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out: f64) {
     if out < 0.04 {
         return;
     }
-    const TEETH: f64 = 18.0;
+    const TEETH: i32 = 12;
     let to = |a: f64, k: f64| -> P {
         // round from the slit's one end over the top to the other
         off(
@@ -1947,38 +2025,45 @@ fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out
             side * (k * r * sin(a) - (1.0 - out) * r).max(0.0),
         )
     };
-    let tooth = |a: f64| {
-        let u = ((a + turned) * TEETH / TAU).rem_euclid(1.0);
-        0.87 + 0.13 * u
-    };
-    let arc = |k: f64, teeth: bool| -> Vec<P> {
-        (0..=90)
-            .map(|i| {
-                let a = f64::from(i) * PI / 90.0;
-                to(a, if teeth { tooth(a) } else { k })
-            })
-            .collect()
-    };
-    let mut t = Tool::new(Place::page(h));
-    t.slab(&arc(1.0, true), CHROME)
-        .slab(&arc(0.8, false), mix(CHROME, CHROME_LO, 0.55))
-        .flat()
-        .slab(&arc(0.74, false), CHROME)
-        .flat();
-    for i in 0..2 {
-        // the sticks, blurred: a fan and a rod
-        let a = (-turned + f64::from(i) * PI).rem_euclid(TAU);
-        if a < PI {
-            let fan = |by: f64| to((a + by).clamp(0.0, PI), 0.78);
-            t.slab(&[at, fan(-0.05), fan(0.25), fan(0.5)], mix(PINK, WHITE, 0.55))
-                .glass(0.6);
-            t.taper(&[at, to(a, 0.78)], 0.13, 0.09, HICKORY).flat();
+    let arc = |k: f64| -> Vec<P> { (0..=36).map(|i| to(f64::from(i) * PI / 36.0, k)).collect() };
+    let each = TAU / f64::from(TEETH);
+    let first = (-turned).rem_euclid(each);
+    // each tooth leans the way it runs: a long back, and a front that stands up
+    let mut teeth = vec![to(0.0, 0.84)];
+    for i in -1..=TEETH / 2 {
+        let a = first + each * f64::from(i);
+        for (da, k) in [(0.0, 0.8), (0.72, 1.13), (0.86, 1.13), (0.99, 0.8)] {
+            let a = a + da * each;
+            if (0.0..=PI).contains(&a) {
+                teeth.push(to(a, k));
+            }
         }
     }
-    t.slab(&arc(0.26, false), PINK)
+    teeth.push(to(PI, 0.84));
+    let mut t = Tool::new(Place::page(h));
+    t.slab(&teeth, STEEL)
+        .slab(&arc(0.77), STEEL_LO)
         .flat()
-        .slab(&arc(0.1, false), INK)
+        .slab(&arc(0.71), STEEL)
+        .flat()
+        // (a ring of the drum's own pink, near its rim: in its middle it would make an eye of it)
+        .slab(&arc(0.64), PINK)
+        .flat()
+        .slab(&arc(0.55), STEEL)
         .flat();
+    // the light on it stands still while it turns: that is how one sees that it does
+    for (a, wide) in [(0.75, 0.13), (1.05, 0.05), (2.25, 0.1)] {
+        t.slab(&[to(a, 0.28), to(a - wide, 0.77), to(a + wide, 0.77)], WHITE)
+            .flat();
+    }
+    // its slots, and the nut it is held by
+    for i in 0..TEETH / 2 {
+        let a = first + each * f64::from(i);
+        if (0.12..PI - 0.12).contains(&a) && i % 2 == 0 {
+            t.taper(&[to(a, 0.5), to(a, 0.8)], 0.055, 0.055, INK).flat();
+        }
+    }
+    t.slab(&arc(0.27), STEEL_LO).slab(&arc(0.1), INK).flat();
     fx.tool(t);
 }
 
@@ -2008,18 +2093,19 @@ fn buzz_roll(fx: &mut Fx, s: &Strike) {
     if s.b > -2.15 && up_ > 0.0 {
         let turned = 34.0 * s.t;
         saw(fx, at, MID - 0.2, r, way, k.turn, turned, up_);
-        // sawdust: a fan thrown back out of the slit
-        for i in 0..16u64 {
+        // sawdust: a plume thrown back out of the slit
+        for i in 0..26u64 {
             let own = (s.t * 4.5 + rnd(s.seed, i)).fract();
-            let a = way + PI - k.turn * (0.15 + 0.75 * rnd(s.seed + 1, i));
-            let p = polar(at, a, 0.7 + 4.2 * eo(own));
-            let col = [HICKORY_HI, SCRAP, HICKORY, PINK][(i % 4) as usize];
+            let a = way + PI - k.turn * (0.1 + 0.7 * rnd(s.seed + 1, i));
+            let p = polar(at, a, 0.7 + 5.4 * eo(own));
+            let col = [HICKORY_HI, SCRAP, HICKORY][(i % 3) as usize];
+            let w = (0.24 - 0.004 * i as f64) * (1.0 - own);
             fx.band(
                 MID + 0.4 + 1.4 * bump(own),
-                vec![(p, 0.13 * (1.0 - own)), (polar(p, a, 0.24), 0.11 * (1.0 - own))],
+                vec![(p, w), (polar(p, a, 0.34), 0.7 * w)],
                 col,
                 0.0,
-                i % 4 == 0,
+                i % 2 == 0,
                 1.0,
             );
         }
