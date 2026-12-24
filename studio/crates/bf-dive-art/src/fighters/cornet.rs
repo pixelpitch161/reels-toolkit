@@ -646,29 +646,29 @@ fn the_hat_goes_round(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         (0.34 * PAYS.iter().take(n).filter(|&&t| b > t + 0.2).count() as f64).min(1.0) * (1.0 - seg(b, 0.1, 0.45));
     // where the hat is now, and how far it is turned over (0: open side up)
     let next = PAYS.iter().take(n).position(|&t| b < t);
-    let (mut place, mut roll, mut press) = (head(s), 0.0, 0.0);
-    match next {
+    let (mut place, mut roll, mut press) = match next {
         Some(0) => {
             let u = seg(b, -3.65, PAYS[0]);
-            place = Throw::new(head(s), stands(0), 96.0).in_view(s, 60.0).at(eased(u));
-            roll = PI * (1.0 - eased(seg(u, 0.0, 0.8)));
+            let place = Throw::new(head(s), stands(0), 96.0).in_view(s, 60.0).at(eased(u));
+            (place, PI * (1.0 - eased(seg(u, 0.0, 0.8))), 0.0)
         }
         Some(i) => {
             let u = seg(b, PAYS[i] - 0.52, PAYS[i]);
-            place = Throw::new(stands(i - 1), stands(i), 84.0).in_view(s, 60.0).at(u);
-            roll = 0.35 * at[i].1 * bump(u) * -1.0;
-            press = 0.26 * hop(b, PAYS[i] - 0.66, PAYS[i] - 0.48);
+            let place = Throw::new(stands(i - 1), stands(i), 84.0).in_view(s, 60.0).at(u);
+            let press = 0.26 * hop(b, PAYS[i] - 0.66, PAYS[i] - 0.48);
+            (place, 0.35 * at[i].1 * bump(u) * -1.0, press)
         }
         None => {
             let up_there = PAYS[n - 1] + 0.48;
             let u = seg(b, up_there, -0.24);
-            place = Throw::new(stands(n - 1), over, 30.0).at(eased(u));
-            press = 0.26 * hop(b, up_there - 0.14, up_there + 0.04);
+            let place = Throw::new(stands(n - 1), over, 30.0).at(eased(u));
+            let press = 0.26 * hop(b, up_there - 0.14, up_there + 0.04);
             // it pours, and shakes the last ones out
             let shakes = 0.16 * wave(4.0 * b) * there(b, 0.02, 0.5, 0.08);
-            roll = side * (0.3 * hop(b, -0.42, -0.1) - POURS * eased(seg(b, -0.17, 0.07)) + shakes);
+            let roll = side * (0.3 * hop(b, -0.42, -0.1) - POURS * eased(seg(b, -0.17, 0.07)) + shakes);
+            (place, roll, press)
         }
-    }
+    };
     if let Some(landed) = PAYS.iter().take(n).find_map(|&t| after(b, t, 0.3)) {
         press += 0.34 * (1.0 - eo(landed));
     }
