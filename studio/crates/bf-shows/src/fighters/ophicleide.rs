@@ -2349,7 +2349,12 @@ fn bad_hair_day(fx: &mut Fx, s: &Strike) {
         }
         // (its light comes out with it: no lamp is switched on)
         let comes = eo(seg(s.now, 0.0, 0.14));
-        fx.lit(up(along(c, to, 0.6 * comes), MID), GAZE, lerp(LEAKS, 0.5, comes) * k, 5.0);
+        fx.lit(
+            up(along(c, to, 0.6 * comes), MID),
+            GAZE,
+            lerp(LEAKS, 0.5, comes) * k,
+            5.0,
+        );
     } else if b < 0.0 {
         fx.lit(up(c, MID), GAZE, LEAKS * s.on(-0.5, -0.1), 5.0);
     }
