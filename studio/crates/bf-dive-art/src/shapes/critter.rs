@@ -45,6 +45,8 @@ pub struct Critter {
 enum Bit {
     Limb(Vec<P3>, f64, f64, V3, bool),
     Plate(Vec<P3>, V3),
+    /// A round disc: points round its edge, and as many round its outline.
+    Disc(Vec<P3>, Vec<P3>, V3),
     /// An eye: its middle, how big, where its dark goes (0: straight at the viewer), and how far it is open.
     Eye(P3, f64, (f64, f64), f64),
 }
@@ -136,6 +138,39 @@ impl Critter {
         let pts: Vec<P3> = pts.iter().map(|&p| self.own(p)).collect();
         let near = pts.iter().map(|&p| self.near(p)).sum::<f64>() / pts.len().max(1) as f64;
         self.bits.push((near, Bit::Plate(pts, col)));
+        self
+    }
+
+    /// A round disc, `r` in radius round `p`, whose flat side looks the way `face` (ahead, right, up): a cymbal, a
+    /// wheel, a shield, the side of a snail's shell.
+    pub fn disc(&mut self, p: P3, face: P3, r: f64, col: V3) -> &mut Critter {
+        // two ways across it
+        let long = |v: P3| (v.0 * v.0 + v.1 * v.1 + v.2 * v.2).sqrt().max(1e-9);
+        let one = |v: P3| (v.0 / long(v), v.1 / long(v), v.2 / long(v));
+        let cross = |a: P3, b: P3| (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0);
+        let n = one(face);
+        let side = if n.2.abs() < 0.9 {
+            (0.0, 0.0, 1.0)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        let u = one(cross(n, side));
+        let v = cross(n, u);
+        let round = |r: f64| -> Vec<P3> {
+            (0..18)
+                .map(|i| {
+                    let a = f64::from(i) * dmath::TAU / 18.0;
+                    let (x, y) = (r * dmath::cos(a), r * dmath::sin(a));
+                    self.own((
+                        p.0 + u.0 * x + v.0 * y,
+                        p.1 + u.1 * x + v.1 * y,
+                        p.2 + u.2 * x + v.2 * y,
+                    ))
+                })
+                .collect()
+        };
+        let bit = Bit::Disc(round(r), round(r + LINE), col);
+        self.bits.push((self.near(self.own(p)), bit));
         self
     }
 
@@ -314,6 +349,16 @@ impl Critter {
                     for l in 0..pts.len() {
                         t.rod(pts[l], pts[(l + 1) % pts.len()], LINE, dark(*col)).flat();
                     }
+                    t.slab(&pts, *col);
+                }
+                Bit::Disc(pts, out, col) => {
+                    let pts: Vec<(f64, f64)> = pts.iter().map(page).collect();
+                    let out: Vec<(f64, f64)> = out.iter().map(page).collect();
+                    t.slab(&out, dark(*col)).flat();
+                    // (on its edge it is still a line)
+                    let far = |i: usize| dmath::hypot(out[i].0 - out[i + 9].0, out[i].1 - out[i + 9].1);
+                    let i = (0..9).max_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(0);
+                    t.rod(out[i], out[i + 9], LINE, dark(*col)).flat();
                     t.slab(&pts, *col);
                 }
                 Bit::Eye(p, r, look, open) => {

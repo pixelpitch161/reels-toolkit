@@ -11,7 +11,7 @@ use bf_picture::boxlook::Solid;
 use bf_picture::camera::V3;
 use bf_picture::dive::air::P3;
 use bf_picture::dive::cue::Sq;
-use bf_picture::dive::fx::{Fx, MID, WHITE, ei, eo, lerp, polar, seg, up};
+use bf_picture::dive::fx::{Fx, MID, ei, eo, lerp, polar, seg, up};
 use bf_picture::dive::geo::Geo;
 use bf_picture::dive::moves::{Body, Scene};
 use bf_picture::dive::pen::mix;
@@ -19,12 +19,13 @@ use bf_picture::dive::pen::mix;
 /// A point of the floor.
 type P2 = (f64, f64);
 
-/// The boards, their seams, the stripes along the edges and the bridges' steel, as the stage has them.
+/// The boards, their seams, the stripes along the edges and the bridges' steel, as the stage has them (the stripes
+/// and the steel so that they look the same after [`GAIN`]).
 const BOARD: V3 = [72.0, 66.0, 108.0];
 const SEAM: V3 = [30.0, 25.0, 42.0];
-const AMBER: V3 = [185.0, 128.0, 42.0];
+const AMBER: V3 = [168.0, 92.0, 30.0];
 const GRAPHITE: V3 = [32.0, 28.0, 38.0];
-const STEEL: V3 = [96.0, 98.0, 124.0];
+const STEEL: V3 = [88.0, 83.0, 112.0];
 /// The light along the stage's edge.
 const CYAN: V3 = [58.0, 232.0, 216.0];
 /// How deep one board is, and how wide the light and the stripes along an edge are.
@@ -378,7 +379,7 @@ impl Plate {
                 lay(
                     rect(x, y + 25.0 * f64::from(i) + 10.0, SQ, 5.0).to_vec(),
                     0.5,
-                    mix(STEEL, WHITE, 0.1),
+                    STEEL,
                     none,
                 );
             }
@@ -448,7 +449,13 @@ impl Plate {
                 lay(band(0.0, SQ, RIM, EDGE, 0.0), 0.5, GRAPHITE, none);
                 for i in 0..5 {
                     let a = 20.0 * f64::from(i);
-                    lay(band(a, a + 9.0, RIM, EDGE, 9.0), 0.7, AMBER, none);
+                    // (they all lean the same way on the stage)
+                    let (a, lean) = if (dc, dr) == (1, 0) || (dc, dr) == (0, 1) {
+                        (a + 9.0, -9.0)
+                    } else {
+                        (a, 9.0)
+                    };
+                    lay(band(a, a + 9.0, RIM, EDGE, lean), 0.7, AMBER, none);
                 }
             }
             lay(
@@ -943,6 +950,8 @@ pub struct Hole {
     edge: V3,
     glow: V3,
     torn: f64,
+    /// Its rim is this much of its width: thin while it opens.
+    full: f64,
 }
 
 impl Hole {
@@ -955,6 +964,7 @@ impl Hole {
             edge: [176.0, 158.0, 196.0],
             glow: [0.0; 3],
             torn: 0.0,
+            full: 1.0,
         }
     }
 
@@ -990,6 +1000,7 @@ impl Hole {
             self.shape.iter().map(|q| q.iter().map(|&p| to(p)).collect()).collect()
         };
         self.rim = self.rim.iter().map(|&(a, b)| (to(a), to(b))).collect();
+        self.full = (2.5 * k).min(1.0);
         self
     }
 
@@ -1078,9 +1089,9 @@ impl Hole {
             let t = ((b.0 - a.0) / l, (b.1 - a.1) / l);
             let out = |p: P2, d: f64| (p.0 + t.1 * d, p.1 - t.0 * d);
             let own = self.edge.map(|v| 0.55 * v);
-            const W: f64 = 3.6;
+            let w = 3.6 * self.full;
             if self.torn <= 0.0 {
-                paint.face(own, own, flat(&[*a, *b, out(*b, W), out(*a, W)], 1.5), N);
+                paint.face(own, own, flat(&[*a, *b, out(*b, w), out(*a, w)], 1.5), N);
                 continue;
             }
             let parts = (l / 16.0).ceil().max(1.0) as u64;
@@ -1088,7 +1099,7 @@ impl Hole {
                 if k == 0 || k == parts {
                     1.0
                 } else {
-                    self.torn * 13.0 * rnd(77 + i as u64, k)
+                    self.full * self.torn * 13.0 * rnd(77 + i as u64, k)
                 }
             };
             for k in 0..parts {
@@ -1101,7 +1112,7 @@ impl Hole {
                 let (p, q) = (at(k), at(k + 1));
                 let (pp, qq) = (out(p, bite(k)), out(q, bite(k + 1)));
                 paint.face([0.0; 3], black, flat(&[p, q, qq, pp], 0.6), N);
-                paint.face(own, own, flat(&[pp, qq, out(qq, W), out(pp, W)], 1.5), N);
+                paint.face(own, own, flat(&[pp, qq, out(qq, w), out(pp, w)], 1.5), N);
             }
         }
         for block in paint.solids {
