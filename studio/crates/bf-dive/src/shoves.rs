@@ -302,7 +302,8 @@ impl Fight {
         if self.of(v).dug {
             return false;
         }
-        if let Some(w) = self.who(next)
+        // (a wide one may stand there itself)
+        if let Some(w) = self.who(next).filter(|&w| w != v)
             && !self.shove(w, dir)
         {
             return false;
