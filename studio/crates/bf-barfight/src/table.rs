@@ -7,7 +7,7 @@
 use crate::kit::{Attack, Flight, Form, Kit, Landing, Level, Manner, Special, Trick};
 
 pub(crate) const TABLE: [Kit; 50] = [
-    // Trumpet (Brass): Red carpet, rolled out right over the enemy, and then pulled from under it
+    // Trumpet (Brass): Red carpet, A red carpet rolls over you; or a champagne bottle bursts on you; or a medal far too heavy knocks you flat
     Kit {
         fighter: "TRUMPET",
         attack: Attack {
@@ -18,7 +18,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // KNIGHTY KNIGHT: a tap on the left shoulder, one on the right, and then the sword is too heavy: the ball it hits sleeps through its next turn
+            // KNIGHTY KNIGHT: On a cushion you are knighted: ting, one shoulder, ting, the other, BONK; you sleep in your new helmet
             Special {
                 level: Level::Lv2,
                 name: "KNIGHTY KNIGHT",
@@ -31,7 +31,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // GUARD OF HONOR: two pairs of guards bat it on, the third lets it by, and at the end waits the big glove
+            // GUARD OF HONOR: Guards in bearskins bat you down the red carpet and back; then a big white glove punches you off it
             Special {
                 level: Level::Lv3,
                 name: "GUARD OF HONOR",
@@ -44,7 +44,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // IF THE CROWN FITS: a crown four times too big comes down round one ball and is hammered till it fits
+            // IF THE CROWN FITS: A crown four times too big falls round you, and two giant gloves hammer it smaller until it fits
             Special {
                 level: Level::Low,
                 name: "IF THE CROWN FITS",
@@ -60,7 +60,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Cornet (Brass): Plunger mute, pops at the start of the next turn
+    // Cornet (Brass): Plunger mute, A sink plunger: it pulls an octopus out of you, brings four more, or has you tick on its handle
     Kit {
         fighter: "CORNET",
         attack: Attack {
@@ -71,7 +71,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // WA-WA: the plunger cups the bell
+            // WA-WA: Umbrellas for its side, and one for you: up you go, it turns inside out, and shuts with you in it
             Special {
                 level: Level::Lv2,
                 name: "WA-WA",
@@ -84,7 +84,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DERBY HAT: a derby hat drops over a ball and slams shut next turn
+            // DERBY HAT: A bowler over your eyes, then four more hats, a whole tower; a bar later a circus mallet folds them flat
             Special {
                 level: Level::Lv3,
                 name: "DERBY HAT",
@@ -97,7 +97,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // STOP-TIME: four stabs; a ball it hits skips its next turn
+            // STOP-TIME: It stops the clock, hangs four cream pies round you, and starts it again
             Special {
                 level: Level::Low,
                 name: "STOP-TIME",
@@ -113,7 +113,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Flugelhorn (Brass): Lamp, a moth flies at the lamp its enemy is wearing
+    // Flugelhorn (Brass): Lamp, The moth cannot resist the light on your head: a lampshade, a candle that sets it on fire, or a paper lantern
     Kit {
         fighter: "FLUGELHORN",
         attack: Attack {
@@ -124,7 +124,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // LOOSE THREAD: one loose thread undoes the jumpers of a whole team, ball after ball
+            // LOOSE THREAD: You all get Christmas jumpers; the moth pulls one loose thread and you stand there in your underpants
             Special {
                 level: Level::Lv2,
                 name: "LOOSE THREAD",
@@ -137,7 +137,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // GLOW UP: out of its cocoon on the one, it has wings of its own; into the bug zapper on three
+            // GLOW UP: It spins you into a cocoon, you come out a butterfly, and you both fly into the bug zapper
             Special {
                 level: Level::Lv3,
                 name: "GLOW UP",
@@ -150,7 +150,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BIG LAMP: the moth flies to the lamp, and the wings of its shadow beat down on every enemy ball
+            // BIG LAMP: It flies up to the lamp, its huge shadow beats its wings on all of you, and it carries the lamp home
             Special {
                 level: Level::Low,
                 name: "BIG LAMP",
@@ -166,7 +166,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Trumpet (Brass): Hammer throw, hits going and coming back
+    // Bass Trumpet (Brass): Hammer throw, Whirls a chain and lets go: a red-hot sword, a horseshoe, or, by mistake, its lunch: sausages and a ham
     Kit {
         fighter: "BASS TRUMPET",
         attack: Attack {
@@ -177,7 +177,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // VALKYRIE RIDE: ember riders charge, one at each enemy ball
+            // VALKYRIE RIDE: Riders in silver on winged horses with manes of fire: the lance, then the hooves, and over you they jump
             Special {
                 level: Level::Lv2,
                 name: "VALKYRIE RIDE",
@@ -190,7 +190,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SHIELD CHARGE: a shield wall rams through cover into one ball
+            // SHIELD CHARGE: Three great shields and a pig in a winged helmet ram you; the wall falls flat, and the pig runs for it; goes over all cover
             Special {
                 level: Level::Lv3,
                 name: "SHIELD CHARGE",
@@ -203,7 +203,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: Some(Manner::Ploughs),
             },
-            // SPLITTING THE ANVIL: the anvil lands; three cracks race out to three balls
+            // SPLITTING THE ANVIL: A sword splits an anvil; white-hot metal runs out of it, throws you all up and dips you in silver
             Special {
                 level: Level::Low,
                 name: "SPLITTING THE ANVIL",
@@ -219,7 +219,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Mellophone (Brass): Stadium snacks, a snack from the stand, thrown back off the page edge
+    // Mellophone (Brass): Stadium snacks, You are the sausage in a hot dog; or the scoop in an ice cream cone; or under a bucket of popping popcorn
     Kit {
         fighter: "MELLOPHONE",
         attack: Attack {
@@ -230,7 +230,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // HORNS UP: three fast blasts with the bells up
+            // HORNS UP: A cannon shoots T-shirts: three fly open in the air, each bigger, and you have to wear them all
             Special {
                 level: Level::Lv2,
                 name: "HORNS UP",
@@ -243,7 +243,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // KISS CAM: the kiss cam finds every one of them
+            // KISS CAM: The stadium's screen finds you, big red lips come out of it and kiss you, and you keep the lipstick
             Special {
                 level: Level::Lv3,
                 name: "KISS CAM",
@@ -256,7 +256,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // STADIUM ECHO: the echo rolls back off the far edge across the enemy side
+            // STADIUM ECHO: It throws you a football, a whole team in helmets piles up on you, and the ball rolls out from under
             Special {
                 level: Level::Low,
                 name: "STADIUM ECHO",
@@ -272,7 +272,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // French Horn (Brass): Flamethrower, bursts into flame
+    // French Horn (Brass): Flamethrower, A flamethrower that will not light, then does: soot; a waiting fire extinguisher; or a barbecue
     Kit {
         fighter: "HORN",
         attack: Attack {
@@ -283,7 +283,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // STOPPED HORN: a copper hand plugs the bell
+            // STOPPED HORN: It blows up an oven mitt until that flies off as a rocket and slaps its print on the enemy
             Special {
                 level: Level::Lv2,
                 name: "STOPPED HORN",
@@ -296,7 +296,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HORN RIP: two flame bursts, on the one and on two
+            // HORN RIP: A firework rocket from a bottle lifts the enemy into the sky; it comes back as a lollipop
             Special {
                 level: Level::Lv3,
                 name: "HORN RIP",
@@ -309,7 +309,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FLASHOVER: the flame rolls across the whole enemy side
+            // FLASHOVER: The staff lines burn like a gas hob, then a wall of fire; the enemies are toast, with butter
             Special {
                 level: Level::Low,
                 name: "FLASHOVER",
@@ -325,7 +325,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Trombone (Low brass): Hmm.
+    // Trombone (Low brass): Hmm., Paints a stroke into your face and then what was missing: a moustache and a hat, a gold frame or eyes
     Kit {
         fighter: "TROMBONE",
         attack: Attack {
@@ -336,7 +336,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SAD TROMBONE: a wah-wah ring; balls it hits shoot weaker next turn
+            // SAD TROMBONE: Paints a giant sad face round you, your ball its nose; it cries the page wet, and you get a rain cloud; whom it hits shoots weaker next turn
             Special {
                 level: Level::Lv2,
                 name: "SAD TROMBONE",
@@ -349,7 +349,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LOOK DOWN: a hole painted under the ball: it falls in on the one and out of the sky on two
+            // LOOK DOWN: Paints a black hole under you, and it is real: you look down, fall in and come down out of the sky
             Special {
                 level: Level::Lv3,
                 name: "LOOK DOWN",
@@ -362,7 +362,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // JUST PAINT: a painted tunnel, and a real train comes out of it
+            // JUST PAINT: Paints a tunnel and rails; nothing happens; then a real steam train comes out of the paint
             Special {
                 level: Level::Low,
                 name: "JUST PAINT",
@@ -378,7 +378,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Tuba (Low brass): The bell, a big sound blast
+    // Tuba (Low brass): The bell, It blows its own bell on to you; or a soap bubble floats you up into it; or a garden gnome flies out of it
     Kit {
         fighter: "TUBA",
         attack: Attack {
@@ -389,7 +389,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // OOMPAH: oom on the one, pah on three
+            // OOMPAH: In a felt hat it throws a mug of orange soda at you, oom, and then a pretzel, pah
             Special {
                 level: Level::Lv2,
                 name: "OOMPAH",
@@ -402,7 +402,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BRASS WALL: a brass dome over the side
+            // BRASS WALL: A castle shuts round each of its balls; the drawbridge falls on you, and the gate shuts before your nose
             Special {
                 level: Level::Lv3,
                 name: "BRASS WALL",
@@ -415,7 +415,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SUBSONIC: the page ripples like water under every enemy ball
+            // SUBSONIC: Your half of the page is a swimming pool, and the tuba does a belly flop into it from the springboard
             Special {
                 level: Level::Low,
                 name: "SUBSONIC",
@@ -431,7 +431,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Euphonium (Low brass): Human cannonball, a note in a crash helmet and a cape, shot out of the bell
+    // Euphonium (Low brass): Human cannonball, A note in crash helmet and cape is shot at you: a bang; or both are yours now, and you fly; or a birthday cake
     Kit {
         fighter: "EUPHONIUM",
         attack: Attack {
@@ -442,7 +442,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: true,
         },
         specials: [
-            // MARCHING ORDERS: three shells, one a beat
+            // MARCHING ORDERS: Three bombs in helmets and capes march up, bow and blow up; only their boots stay
             Special {
                 level: Level::Lv2,
                 name: "MARCHING ORDERS",
@@ -455,7 +455,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // IDENTITY CRISIS: copies the enemy’s last special and fires it back
+            // IDENTITY CRISIS: In black glasses, pink nose and moustache it plays the enemy, and fires the enemy's last special back; copies the enemy's last special
             Special {
                 level: Level::Lv3,
                 name: "IDENTITY CRISIS",
@@ -468,7 +468,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // NOT A TUBA: a barrage of fourteen small shells over the enemy side
+            // NOT A TUBA: A balloon is bent into a horn, then into poodles; they jump at the enemies and pop
             Special {
                 level: Level::Low,
                 name: "NOT A TUBA",
@@ -484,7 +484,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Baritone Horn (Low brass): Ole!, the enemy charges the cape, and behind it is another thing every time: a cowbell as big as a door, a jelly it sticks in, a paper bull full of sweets
+    // Baritone Horn (Low brass): Ole!, You run like a bull at a red cape: behind it a huge cowbell, or a jelly, or a paper bull full of sweets
     Kit {
         fighter: "BARITONE HORN",
         attack: Attack {
@@ -495,7 +495,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // POINT TAKEN: ring the bull: one hoop on its left horn, one on its right, it hops for the third, and that is a truck's tyre
+            // POINT TAKEN: Ring the bull: a hoop on your left horn, one on your right, and the third is a truck's tyre
             Special {
                 level: Level::Lv2,
                 name: "POINT TAKEN",
@@ -508,7 +508,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LOVE AT FIRST SIGHT: a real bull licks the enemy, stays beside it, and next turn it sits down on it
+            // LOVE AT FIRST SIGHT: A real bull falls for your party horns, licks you from chin to brow, and next turn sits down on you
             Special {
                 level: Level::Lv3,
                 name: "LOVE AT FIRST SIGHT",
@@ -521,7 +521,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // THE ROSE: the cape falls over the enemy, is spun up into a bud, and opens as a rose as big as the page
+            // THE ROSE: The cape falls over you and is twirled to a bud; and you sit in the heart of a rose as big as the page
             Special {
                 level: Level::Low,
                 name: "THE ROSE",
@@ -537,7 +537,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Sousaphone (Low brass): Drill set
+    // Sousaphone (Low brass): Drill set, A drill in a parade hat tunnels over: it saws out your floor, spins you on its tip, or strikes oil
     Kit {
         fighter: "SOUSAPHONE",
         attack: Attack {
@@ -548,7 +548,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // HORN FLASH: the bell spins and flashes a wide arc
+            // HORN FLASH: Its bell swallows what the crowd throws and coughs it all up: a cup, a banana skin, a sneaker, a duck
             Special {
                 level: Level::Lv2,
                 name: "HORN FLASH",
@@ -561,7 +561,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DOUBLE TIME: two drills, on the one and on two
+            // DOUBLE TIME: Its marching trousers run off without it and kick the enemy, with the left boot, then with the right
             Special {
                 level: Level::Lv3,
                 name: "DOUBLE TIME",
@@ -574,7 +574,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // COMPANY FRONT: the band marches across the enemy side in one line
+            // COMPANY FRONT: A row of marching notes tramples over everybody; a small one, its hat over its eyes, trips after them
             Special {
                 level: Level::Low,
                 name: "COMPANY FRONT",
@@ -590,7 +590,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Ophicleide (Low brass): Whiplash, its ball cracks a brass snake like a whip
+    // Ophicleide (Low brass): Whiplash, A brass snake hits you head first, and swallows you whole, gets the vet's cone or jumps out of its skin
     Kit {
         fighter: "OPHICLEIDE",
         attack: Attack {
@@ -601,7 +601,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FORBIDDEN FRUIT: the ball bites the apple and is struck by lightning; ashamed behind a fig leaf it skips its next turn
+            // FORBIDDEN FRUIT: A snake offers you an apple; you bite, lightning strikes, and you stay frozen under a fig leaf
             Special {
                 level: Level::Lv2,
                 name: "FORBIDDEN FRUIT",
@@ -614,7 +614,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SNAKE: eats the ball on a phone's screen, grows too long and bites itself next turn
+            // SNAKE: The old phone game: a snake of squares eats you, and goes on running round you as a trap
             Special {
                 level: Level::Lv3,
                 name: "SNAKE",
@@ -627,7 +627,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BAD HAIR DAY: Medusa opens her eyes, and every enemy ball is stone
+            // BAD HAIR DAY: Medusa at the beauty parlour: it takes the cucumber off her eyes, and whoever she looks at is stone
             Special {
                 level: Level::Low,
                 name: "BAD HAIR DAY",
@@ -643,7 +643,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Flute (Woodwinds): Crystal cobra
+    // Flute (Woodwinds): Crystal cobra, A cobra of cut crystal bites and shatters; its false teeth, its basket or its spectacles stay behind
     Kit {
         fighter: "FLUTE",
         attack: Attack {
@@ -654,7 +654,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FLUTTER TONGUE: two cobras strike, a dart on the one and the bite on two
+            // FLUTTER TONGUE: Blows a snake through a blowpipe like a dart; the second bites the first one's tail, and that bites you
             Special {
                 level: Level::Lv2,
                 name: "FLUTTER TONGUE",
@@ -667,7 +667,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SNAKE DANCE: the cobras leave the basket and chase two balls
+            // SNAKE DANCE: Two crystal cobras snap into clefs, take a rose between their teeth and whirl you through a tango
             Special {
                 level: Level::Lv3,
                 name: "SNAKE DANCE",
@@ -680,7 +680,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // PICCOLO: a piercing note cracks down the enemy side
+            // PICCOLO: A tiny cobra in a huge crown hisses; behind it the real king rises, takes the crown and bites everybody
             Special {
                 level: Level::Low,
                 name: "PICCOLO",
@@ -696,7 +696,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Piccolo (Woodwinds): Here comes the plane, a spoon with wings brings the mash; the baby will not have it, so the enemy gets it
+    // Piccolo (Woodwinds): Here comes the plane, A spoon flies in like an aeroplane and feeds you: mashed peas, a broccoli that grows, or a bowl of noodles
     Kit {
         fighter: "PICCOLO",
         attack: Attack {
@@ -707,7 +707,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SHAPE NOTES: the round enemy is hammered into the triangle, the star and the square hole of a toy, over all cover
+            // SHAPE NOTES: A squeaky toy hammer bangs you into a shape sorter, and out of the square hole looks a square ball; goes over all cover
             Special {
                 level: Level::Lv2,
                 name: "SHAPE NOTES",
@@ -720,7 +720,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // QUICK CHANGE: powder, a nappy and a giant safety pin, over all cover: the ball it hits shoots weaker next turn
+            // QUICK CHANGE: You are put into a nappy: powder, a fold, a giant safety pin; you play your next turn in it; whom it hits shoots weaker next turn; goes over all cover
             Special {
                 level: Level::Lv3,
                 name: "QUICK CHANGE",
@@ -733,7 +733,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: Some(Flight::Straight),
                 how: None,
             },
-            // GLASS SHATTER: every enemy ball sits in a big glass, and the smallest one makes the greatest noise
+            // GLASS SHATTER: You all sit in cocktail glasses; the baby screams, and glass after glass bursts; then umbrellas float down
             Special {
                 level: Level::Low,
                 name: "GLASS SHATTER",
@@ -749,7 +749,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Clarinet (Woodwinds): Twelfth jump, one big step up
+    // Clarinet (Woodwinds): Twelfth jump, A black cat claws you and licks its paw, or pushes you off your mat, or takes your place and goes to sleep
     Kit {
         fighter: "CLARINET",
         attack: Attack {
@@ -760,7 +760,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SQUEAK: a shrill squeak; the ball it hits skips its next turn
+            // SQUEAK: A wind-up mouse crashes into you: now you have its ears and tail, and two yellow eyes open beside you
             Special {
                 level: Level::Lv2,
                 name: "SQUEAK",
@@ -773,7 +773,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // CLARION: two big steps up, on the one and on two
+            // CLARION: A huge cat's paw reaches over the page, pats you, and swats you
             Special {
                 level: Level::Lv3,
                 name: "CLARION",
@@ -786,7 +786,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // RHAPSODY: the famous run zig-zags from ball to ball
+            // RHAPSODY: A giant cat plays with a ball of yarn, from one of you to the next, until you are all tied up
             Special {
                 level: Level::Low,
                 name: "RHAPSODY",
@@ -802,7 +802,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Clarinet (Woodwinds): Moving in, a hermit crab moves into the ball, and next turn it runs home
+    // Bass Clarinet (Woodwinds): Moving in, A hermit crab moves into your glass: it runs off with you, finds somebody in there, or builds a house on you
     Kit {
         fighter: "BASS CLARINET",
         attack: Attack {
@@ -813,7 +813,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SLAP TONGUE: one heavy slap that tears a hole in cover
+            // SLAP TONGUE: A big flatfish leaps out of the page, slaps you with its tail and dives back into the paper
             Special {
                 level: Level::Lv2,
                 name: "SLAP TONGUE",
@@ -826,7 +826,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MULTIPHONICS: two notes at once: the shot and a ghost twin
+            // MULTIPHONICS: A yellow submarine fires two shark torpedoes, and then its periscope comes up right under you
             Special {
                 level: Level::Lv3,
                 name: "MULTIPHONICS",
@@ -839,7 +839,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LIGHTS OUT: the page goes dark and a homing blow lands
+            // LIGHTS OUT: Lights out: a friendly little lamp floats over, and behind it are the teeth of a giant anglerfish; the page goes dark
             Special {
                 level: Level::Low,
                 name: "LIGHTS OUT",
@@ -855,7 +855,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabass Clarinet (Woodwinds): Tug life, a tiny tug shoves it along with the tyre on its bow, and into whoever stands behind
+    // Contrabass Clarinet (Woodwinds): Tug life, A tug rams you; what it tows lands on you: polka-dot drawers, a shark that loses its teeth, a quay
     Kit {
         fighter: "CONTRABASS CLARINET",
         attack: Attack {
@@ -866,7 +866,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // OH BUOY: a jolly buoy that is a sea mine is bumped to and fro, and goes off on the fourth touch: a ring of water
+            // OH BUOY: A buoy loses its hat and is a sea mine: hot potato until it goes off under you; then you are the buoy
             Special {
                 level: Level::Lv2,
                 name: "OH BUOY",
@@ -879,7 +879,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SHIP AHOY: a kraken slams it left, right and left, and drops it in a fright
+            // SHIP AHOY: It hauls up a kraken, which slams you left and right, until the tug's far too big horn scares it away
             Special {
                 level: Level::Lv3,
                 name: "SHIP AHOY",
@@ -892,7 +892,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BIGGER BOAT: the bow of an ocean liner comes down the page and shoves every enemy before it
+            // BIGGER BOAT: It heaves three times on its rope, and down the page comes an ocean liner that shoves everyone before it
             Special {
                 level: Level::Low,
                 name: "BIGGER BOAT",
@@ -908,7 +908,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Oboe (Woodwinds): Tuning A, tunes in on its target
+    // Oboe (Woodwinds): Tuning A, A tuning fork dips you in a cheese fondue; or tosses you on to the pancakes; or tunes you like a bolt
     Kit {
         fighter: "OBOE",
         attack: Attack {
@@ -919,7 +919,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // DOUBLE REED: two blades scissor in from both sides
+            // DOUBLE REED: Scissors cut along a dotted line and across you, then snip all round, and you sit in a paper snowflake
             Special {
                 level: Level::Lv2,
                 name: "DOUBLE REED",
@@ -932,7 +932,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // ENDLESS NOTE: the A held a whole bar: a thin beam that follows its ball
+            // ENDLESS NOTE: The staff lines under you become a treadmill, faster and faster, until you fly off its end
             Special {
                 level: Level::Lv3,
                 name: "ENDLESS NOTE",
@@ -945,7 +945,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // ILL WIND: an out-of-tune wave; balls it hits shoot weaker next turn
+            // ILL WIND: The ill wind, thermometer and ice bag and all, sneezes at your whole team, and you have caught it; whom it hits shoots weaker next turn
             Special {
                 level: Level::Low,
                 name: "ILL WIND",
@@ -961,7 +961,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // English Horn (Woodwinds): The swan, slow and gliding
+    // English Horn (Woodwinds): The swan, A swan glides up and claps her wings on the enemy, or her giant baby rides on it, or she dives and kicks
     Kit {
         fighter: "ENGLISH HORN",
         attack: Attack {
@@ -972,7 +972,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // RIVER OF TUONELA: a dark river flows across the enemy side
+            // RIVER OF TUONELA: A black river floods the enemies; they go under and come up in inflatable swans, whose air goes out
             Special {
                 level: Level::Lv2,
                 name: "RIVER OF TUONELA",
@@ -985,7 +985,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // STILL WATER: a still pool forms under a ball and bursts next turn
+            // STILL WATER: Two swans make a heart round the enemy in a black pool; one is jealous, and slaps the wrong one a turn later
             Special {
                 level: Level::Lv3,
                 name: "STILL WATER",
@@ -998,7 +998,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SWAN SONG: a dying swan in a spotlight, and it drops on one ball
+            // SWAN SONG: A swan in a tutu dies, takes her time, falls flat on the enemy, opens one eye, and bows
             Special {
                 level: Level::Low,
                 name: "SWAN SONG",
@@ -1014,7 +1014,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bassoon (Woodwinds): Tiptoe, small steps
+    // Bassoon (Woodwinds): Tiptoe, A note of the page tiptoes over and kicks, comes as two on three legs, or lays a rake to step on
     Kit {
         fighter: "BASSOON",
         attack: Attack {
@@ -1025,7 +1025,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // STACCATO: three short steps, one a beat
+            // STACCATO: A red hole punch hops over like a frog and punches the enemy, which squirts out of its holes
             Special {
                 level: Level::Lv2,
                 name: "STACCATO",
@@ -1038,7 +1038,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BOCAL HOOK: the hook catches a ball: it skips its next turn
+            // BOCAL HOOK: The enemy does its act in the spotlight until a hook yanks it off, and a little curtain shuts on it
             Special {
                 level: Level::Lv3,
                 name: "BOCAL HOOK",
@@ -1051,7 +1051,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MOUNTAIN KING: a run of notes that speeds up to the end of the bar
+            // MOUNTAIN KING: Trolls jump on the enemy, faster and faster; they look up and run: the King puts his foot down
             Special {
                 level: Level::Low,
                 name: "MOUNTAIN KING",
@@ -1067,7 +1067,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabassoon (Woodwinds): Lefty loosey, a pipe wrench turns the ball like a nut, and the main under it blows
+    // Contrabassoon (Woodwinds): Lefty loosey, The wrench unscrews the enemy: a water main bursts, an alligator bites, or both fly off as a helicopter
     Kit {
         fighter: "CONTRABASSOON",
         attack: Attack {
@@ -1078,7 +1078,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FISHBOWL: a giant tap fills the ball to the brim and drops a goldfish in: it skips its next turn
+            // FISHBOWL: Silver pipe grows into a giant tap over the enemy, which is a goldfish bowl until it has missed its turn
             Special {
                 level: Level::Lv2,
                 name: "FISHBOWL",
@@ -1091,7 +1091,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // THERE’S YOUR PROBLEM: knocked into a folded pipe, where it sticks; the pipe swells and shoots it out, twice as hard
+            // THERE’S YOUR PROBLEM: The wrench putts the enemy into a glass pipe; it sticks behind the rubber duck, and is shot out with a bang
             Special {
                 level: Level::Lv3,
                 name: "THERE’S YOUR PROBLEM",
@@ -1104,7 +1104,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // ROYAL FLUSH: it pulls the chain: every enemy ball goes down the drain and falls from the sky
+            // ROYAL FLUSH: It pulls the chain: the enemies' half is a toilet, they go down the drain and fall out of the sky
             Special {
                 level: Level::Low,
                 name: "ROYAL FLUSH",
@@ -1120,7 +1120,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bagpipes (Woodwinds): Bag inflate, the bag bursts
+    // Bagpipes (Woodwinds): Bag inflate, You are teed off, hole in one; or Nessie takes you up on her nose; or you sit down on a whoopee cushion
     Kit {
         fighter: "BAGPIPES",
         attack: Attack {
@@ -1131,7 +1131,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // WAR CRY: a tartan ring bursts where it lands
+            // WAR CRY: A ram in a kilt butts you; the kilt flies off it, and one sees what it wears under it
             Special {
                 level: Level::Lv2,
                 name: "WAR CRY",
@@ -1144,7 +1144,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HIGHLAND FLING: two bags fly, on the one and on two
+            // HIGHLAND FLING: A birch trunk makes a seesaw under you, a curling stone drops on its other end, and up you go
             Special {
                 level: Level::Lv3,
                 name: "HIGHLAND FLING",
@@ -1157,7 +1157,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BAG BURST: the bag pops: a tartan wave across the enemy side
+            // BAG BURST: The bag swells, a thistle pricks it, and its whole tartan comes down over your team like a tablecloth
             Special {
                 level: Level::Low,
                 name: "BAG BURST",
@@ -1173,7 +1173,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Soprano Sax (Saxes): Hornet swarm, the hornets home in
+    // Soprano Sax (Saxes): Hornet swarm, A hornet comes at you needle first: you swell up, hang on its needle, or turn into a hornet yourself
     Kit {
         fighter: "SOPRANO SAX",
         attack: Attack {
@@ -1184,7 +1184,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // KICK THE HIVE: the hive bursts: hornets chase every enemy ball
+            // KICK THE HIVE: Kicks the hive over everybody's heads: honey rains, and the bees settle as beards on all of you
             Special {
                 level: Level::Lv2,
                 name: "KICK THE HIVE",
@@ -1197,7 +1197,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BUZZ OFF: a buzzing cloud sits on a ball and stings it again next turn
+            // BUZZ OFF: Builder hornets in hard hats build a honeycomb round you; a bar later every lid pops and it hatches
             Special {
                 level: Level::Lv3,
                 name: "BUZZ OFF",
@@ -1210,7 +1210,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // QUEEN: the queen: one big homing sting
+            // QUEEN: The queen of the hornets sits down on you, and you are pinned in a glass case like a butterfly
             Special {
                 level: Level::Low,
                 name: "QUEEN",
@@ -1226,7 +1226,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Alto Sax (Saxes): Spotlight solo, a spotlight beam
+    // Alto Sax (Saxes): Spotlight solo, A spotlight looks for you and finds you: then the lamp itself hits you, or tomatoes do, or a burning glass
     Kit {
         fighter: "ALTO SAX",
         attack: Attack {
@@ -1237,7 +1237,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // CONSTELLATION: stars light over the enemy balls, then link up and strike
+            // CONSTELLATION: The stars join up into a giant saxophone, and it fires a shooting star from ball to ball
             Special {
                 level: Level::Lv2,
                 name: "CONSTELLATION",
@@ -1250,7 +1250,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SATELLITE: a satellite circles a ball and fires down next turn
+            // SATELLITE: A satellite locks you in four steel corners; you tiptoe away and they come along, until its beam lands
             Special {
                 level: Level::Lv3,
                 name: "SATELLITE",
@@ -1263,7 +1263,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LAST DANCE: a column of light drops on every enemy ball
+            // LAST DANCE: A mirror ball turns the page into a disco, everybody dances, and then the tiles under you shoot up
             Special {
                 level: Level::Low,
                 name: "LAST DANCE",
@@ -1279,7 +1279,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Tenor Sax (Saxes): Finders keepers, steals the target ring and smashes it over the enemy; its pieces fly on
+    // Tenor Sax (Saxes): Finders keepers, The goose slices you like an onion and cries; or it has a bottle for your head; or a bar stool
     Kit {
         fighter: "TENOR SAX",
         attack: Attack {
@@ -1290,7 +1290,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // MY KIDS!: its goslings cuddle up to the enemy: it charges, and two of them charge after it
+            // MY KIDS!: Three goslings cuddle up to you; their mother sees it and charges, and they think it is a game
             Special {
                 level: Level::Lv2,
                 name: "MY KIDS!",
@@ -1303,7 +1303,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DO NOT FEED: toast on the enemy's head: every goose there is on the one, a gosling for the last crumb on three
+            // DO NOT FEED: A slice of toast lands on your head, a ring of geese stares at it, and then they all go for it at once
             Special {
                 level: Level::Lv3,
                 name: "DO NOT FEED",
@@ -1316,7 +1316,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MINE NOW: a goose too big for the page snaps the enemy up, swallows it and lays it again as an egg
+            // MINE NOW: A goose too big for the picture swallows you and lays you again as a golden egg
             Special {
                 level: Level::Low,
                 name: "MINE NOW",
@@ -1332,7 +1332,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bari Sax (Saxes): Wrecking ball, a swing
+    // Bari Sax (Saxes): Wrecking ball, A crane swings its load over you, twice, then into you: an iron ball, a magnet, or a privy with a dog in it
     Kit {
         fighter: "BARI SAX",
         attack: Attack {
@@ -1343,7 +1343,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // GROWL: a growl ring where it lands
+            // GROWL: An iron guard dog barks at you on a chain too short; its peg comes out, it has you, and shakes you
             Special {
                 level: Level::Lv2,
                 name: "GROWL",
@@ -1356,7 +1356,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SKANK: off the beat: hits on the ands
+            // SKANK: A pile driver that is off the beat: you duck on every beat, and it comes when you have come up again
             Special {
                 level: Level::Lv3,
                 name: "SKANK",
@@ -1369,7 +1369,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // CABLE SNAP: the cable snaps and the wrecking ball drops on one ball
+            // CABLE SNAP: The front of a house falls on you all, and you stand in its open windows; then the iron ball comes back
             Special {
                 level: Level::Low,
                 name: "CABLE SNAP",
@@ -1385,7 +1385,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Sax (Saxes): Pad bumpers, bumpers
+    // Bass Sax (Saxes): Pad bumpers, A pinball lights you up as a bumper; or throws you between two; or a huge one rolls off with you stuck to it
     Kit {
         fighter: "BASS SAX",
         attack: Attack {
@@ -1396,7 +1396,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FLIPPERS: pinball flippers bat the next shot back at its shooter
+            // FLIPPERS: Two giant pinball flippers bat you up, up, up, and miss you as you drop straight down the middle
             Special {
                 level: Level::Lv2,
                 name: "FLIPPERS",
@@ -1409,7 +1409,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MULTIBALL: the enemy balls are the triangle at pool, and this is the break
+            // MULTIBALL: A pool table rolls out under you, you stand in the triangle, the break; the white ball falls in: foul
             Special {
                 level: Level::Lv3,
                 name: "MULTIBALL",
@@ -1422,7 +1422,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TILT: the table tips, and what lies on it knocks every enemy ball over
+            // TILT: The whole table tips: a giant die, lime and bottle cap knock you over, and your own drink runs out
             Special {
                 level: Level::Low,
                 name: "TILT",
@@ -1438,7 +1438,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Soprillo Sax (Saxes): Live wire, a live wire makes light bulbs of the enemy balls
+    // Soprillo Sax (Saxes): Live wire, A live wire goes from enemy to enemy: they light up, their hair stands on end, or cutlery flies at them
     Kit {
         fighter: "SOPRILLO SAX",
         attack: Attack {
@@ -1449,7 +1449,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // YOUR OWN SIZE: shrinks the ball it hits: its next shot is weaker
+            // YOUR OWN SIZE: A washing machine comes down over the enemy, washes and spins it; out it comes tiny, and pink; shrinks the ball it hits
             Special {
                 level: Level::Lv2,
                 name: "YOUR OWN SIZE",
@@ -1462,7 +1462,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SMALL WORLD: a ring that catches the whole enemy side
+            // SMALL WORLD: A snow globe comes down over the enemies, and is shaken, and shaken again
             Special {
                 level: Level::Lv3,
                 name: "SMALL WORLD",
@@ -1475,7 +1475,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // 33 CENTIMETRES: a tiny shot that slips through any cover
+            // 33 CENTIMETRES: A ruler as long as the page is bent back, creak, and let go: twang. A paper aeroplane lands last; slips through any cover
             Special {
                 level: Level::Low,
                 name: "33 CENTIMETRES",
@@ -1491,7 +1491,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Sub-contrabass Sax (Saxes): 26 Hertz, a vacuum cleaner has the ball in its mouth, and coughs next turn
+    // Sub-contrabass Sax (Saxes): 26 Hertz, Vacuums you up, then beats you like a carpet, sips you as a cocktail or blows you up like a balloon
     Kit {
         fighter: "SUB-CONTRABASS SAX",
         attack: Attack {
@@ -1502,7 +1502,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // 13 METRES: thirteen metres of tube: edge to edge
+            // 13 METRES: A giant tape measure shoots out under everybody, hooks you on its way home and squeezes you out of its case
             Special {
                 level: Level::Lv2,
                 name: "13 METRES",
@@ -1515,7 +1515,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // WORLD RECORD: the lowest note there is: one giant blast
+            // WORLD RECORD: The tallest sax in the world gets a rosette and falls on you like a tree; now the rosette is yours
             Special {
                 level: Level::Lv3,
                 name: "WORLD RECORD",
@@ -1528,7 +1528,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // 164 YEARS: it waited 164 years: lands now, goes off big next turn
+            // 164 YEARS: Its plan of 1846 takes 164 years to build; you grow a white beard, and its first note is only dust
             Special {
                 level: Level::Low,
                 name: "164 YEARS",
@@ -1544,7 +1544,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Violin (Strings): Bow blade, the bow arc
+    // Violin (Strings): Bow blade, One clean cut with its bow, and you fall open: as an avocado, an egg or an orange
     Kit {
         fighter: "VIOLIN",
         attack: Attack {
@@ -1555,7 +1555,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // PIZZICATO: five plucked notes in a fan
+            // PIZZICATO: A baker cuts a steaming pizza with its bow, and the slices land on your faces, point down
             Special {
                 level: Level::Lv2,
                 name: "PIZZICATO",
@@ -1568,7 +1568,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TREMOLO: three quick bow strokes
+            // TREMOLO: The bow rubs you until you smoke and burn, and toasts a marshmallow over you, which catches fire too
             Special {
                 level: Level::Lv3,
                 name: "TREMOLO",
@@ -1581,7 +1581,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SCREECH: a screech across the enemy side
+            // SCREECH: A giant bow is scraped over the page: staves go wild, glass cracks, and your hair stands on end
             Special {
                 level: Level::Low,
                 name: "SCREECH",
@@ -1597,7 +1597,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Viola (Strings): Counting rests, goes off after a rest
+    // Viola (Strings): Counting rests, A clock sits down on your head and counts its rests: a metronome, a cuckoo clock or an alarm; it goes off
     Kit {
         fighter: "VIOLA",
         attack: Attack {
@@ -1608,7 +1608,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // DOUBLE STOP: two strings at once: two bows side by side
+            // DOUBLE STOP: Two bows are chopsticks: they pick you up, dunk you in a saucer of ink and put you back, very neatly
             Special {
                 level: Level::Lv2,
                 name: "DOUBLE STOP",
@@ -1621,7 +1621,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MELODY AT LAST: at last the tune: four notes, one a beat
+            // MELODY AT LAST: You are the dancer of a music box, in a pink tutu; on the fourth note the lid falls on your head
             Special {
                 level: Level::Lv3,
                 name: "MELODY AT LAST",
@@ -1634,7 +1634,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // VIOLA JOKE: the punchline: a giant viola drops on one ball
+            // VIOLA JOKE: A viola case shuts over you; it opens again, you are a viola, and all the notes laugh
             Special {
                 level: Level::Low,
                 name: "VIOLA JOKE",
@@ -1650,7 +1650,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Cello (Strings): Hold still, an arrow at the fruit on its head, and it is in the enemy
+    // Cello (Strings): Hold still, It aims at the fruit on your head: the apple stays whole, a melon bursts, a pineapple turns into a cocktail
     Kit {
         fighter: "CELLO",
         attack: Attack {
@@ -1661,7 +1661,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // LOVE AT FIRST SHOT: an arrow with a heart for a point: the enemy falls in love with a cactus, and hugs it next turn
+            // LOVE AT FIRST SHOT: Cupid's arrow: you fall in love with a cactus in a flowerpot, shuffle up to it and hug it
             Special {
                 level: Level::Lv2,
                 name: "LOVE AT FIRST SHOT",
@@ -1674,7 +1674,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TAKE A BOW: it bows politely, and the giant bow on its back knocks the enemy flat; the enemy gets up, and the bow comes back
+            // TAKE A BOW: It bows with a cello bow as long as the page on its back: you duck too late, and then the bow comes back
             Special {
                 level: Level::Lv3,
                 name: "TAKE A BOW",
@@ -1687,7 +1687,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LAST TRY, HONEST: straight up out of the picture, and down comes an apple as big as a house
+            // LAST TRY, HONEST: It shoots straight up, and down comes an apple as big as a house; the tiny one lands on your head, unhurt
             Special {
                 level: Level::Low,
                 name: "LAST TRY, HONEST",
@@ -1703,7 +1703,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Contrabass (Strings): Walking bass, a walking line
+    // Contrabass (Strings): Walking bass, An elephant's foot in a rabbit slipper lands on you; or a bare one you stick to; or one on a roller skate
     Kit {
         fighter: "CONTRABASS",
         attack: Attack {
@@ -1714,7 +1714,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SLAP BASS: a slap that rings out where it lands
+            // SLAP BASS: An elephant's trunk bats you up and down on a rubber band until it snaps, and you land on its own nose
             Special {
                 level: Level::Lv2,
                 name: "SLAP BASS",
@@ -1727,7 +1727,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BIG TOP: an elephant does its number on top of the ball
+            // BIG TOP: A circus elephant in a paper hat trots on you, a step on every eighth, until you shoot out from under it
             Special {
                 level: Level::Lv3,
                 name: "BIG TOP",
@@ -1740,7 +1740,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // THE ELEPHANT: an elephant stampedes across the enemy side
+            // THE ELEPHANT: An elephant in a blanket tramples your whole side, then runs: there is a mouse behind it
             Special {
                 level: Level::Low,
                 name: "THE ELEPHANT",
@@ -1756,7 +1756,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Octobass (Strings): Lever punch, slow and heavy
+    // Octobass (Strings): Lever punch, A scissor arm clicks up to your nose: a boxing glove, a duster that makes you sneeze, or a swatter
     Kit {
         fighter: "OCTOBASS",
         attack: Attack {
@@ -1767,7 +1767,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FOOT PEDAL: a lever stamp: the ball it hits skips its next turn
+            // FOOT PEDAL: You bounce on the lid of a pedal bin, fall in, and peep out on every beat until your lost turn is over
             Special {
                 level: Level::Lv2,
                 name: "FOOT PEDAL",
@@ -1780,7 +1780,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // JACKPOT: a one-armed bandit: three of a kind, and it spits seven coins
+            // JACKPOT: It pulls the lever of a slot machine: three reels stop on your face, and it pays in coins as big as balls
             Special {
                 level: Level::Lv3,
                 name: "JACKPOT",
@@ -1793,7 +1793,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: Some(Manner::DealtOut),
             },
-            // BELOW HEARING: a note too low to hear: one huge slow shot
+            // BELOW HEARING: It pulls a lever, a trapdoor opens under you, you fall in, nothing happens; and then the cellar goes off
             Special {
                 level: Level::Low,
                 name: "BELOW HEARING",
@@ -1809,7 +1809,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Harp (Strings): Glissando, slides over on ice and slaps with its tail; the ice piles up in front of the ball it hit
+    // Harp (Strings): Glissando, A seal slaps its tail print on you; or curls you out of the rings; or its fat salmon slaps your cheeks
     Kit {
         fighter: "HARP",
         attack: Attack {
@@ -1820,7 +1820,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // HARP SEAL: the seal bends into a harp and shoots five herrings off its strings, then eats them
+            // HARP SEAL: The seal is harp and hammock: it rocks you to sleep in its strings, then whirls you round and round
             Special {
                 level: Level::Lv2,
                 name: "HARP SEAL",
@@ -1833,7 +1833,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: Some(Manner::DealtOut),
             },
-            // SEALED: an envelope round every ball of its side; the seal stamps the enemy into golden wax
+            // SEALED: You go into an envelope, the seal licks it, wax drips on it, and what is pressed into the wax is the seal
             Special {
                 level: Level::Lv3,
                 name: "SEALED",
@@ -1846,7 +1846,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // ORCA-STRA: a row of orcas swims across the enemy side after the fish
+            // ORCA-STRA: The seal throws its fish across the page and a row of orcas swims after it, over everybody
             Special {
                 level: Level::Low,
                 name: "ORCA-STRA",
@@ -1862,7 +1862,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Ukulele (Plucked): Surf’s up, a wave out of the staff that it rides
+    // Ukulele (Plucked): Surf’s up, It surfs in on a wave; you end up in a flamingo swim ring, on its stolen board or in a sand castle
     Kit {
         fighter: "UKULELE",
         attack: Attack {
@@ -1873,7 +1873,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FACEPALM: a bent palm tree slaps, its coconuts come down all round
+            // FACEPALM: It hauls a palm tree back by its leash and lets go: the crown slaps you flat, coconuts for all around
             Special {
                 level: Level::Lv2,
                 name: "FACEPALM",
@@ -1886,7 +1886,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FLOOR IS LAVA: it jumps on the enemy and rides it over the lava
+            // FLOOR IS LAVA: The page turns to lava, its board burns away, so it jumps on you and surfs you round the lake
             Special {
                 level: Level::Lv3,
                 name: "FLOOR IS LAVA",
@@ -1899,7 +1899,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HANG TEN: a wave as high as the page rolls over the enemy side
+            // HANG TEN: The sea goes out, the enemies look; then a wave as high as the page brings it back, toes over the nose
             Special {
                 level: Level::Low,
                 name: "HANG TEN",
@@ -1915,7 +1915,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Acoustic (Plucked): Smash hit, breaks a guitar open over the enemy to look for its pick; what was in it flies on
+    // Acoustic (Plucked): Smash hit, A guitar hits you, and is a hula hoop, or a trampoline, or an axe that splits you in two
     Kit {
         fighter: "ACOUSTIC",
         attack: Attack {
@@ -1926,7 +1926,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // JUST TUNING: a tuning peg goes into the enemy like the key of a wind-up toy on the one; wound up, it is let go on three
+            // JUST TUNING: A wind-up key turns in your side, a wheel pops out at every creak, and you race off as a toy car
             Special {
                 level: Level::Lv2,
                 name: "JUST TUNING",
@@ -1939,7 +1939,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // WRONG PICK: a toothpick, a pickaxe, a pickup truck: one a beat
+            // WRONG PICK: It needs a pick: a cocktail pick, then a pickaxe, then a pick-up truck, which picks you up
             Special {
                 level: Level::Lv3,
                 name: "WRONG PICK",
@@ -1952,7 +1952,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LOST PICK: shakes out its biggest guitar: hundreds of picks bury the enemy side
+            // LOST PICK: A giant guitar is shaken over your whole side and buries it in picks of every colour but its lost red one
             Special {
                 level: Level::Low,
                 name: "LOST PICK",
@@ -1968,7 +1968,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Electric (Plucked): Wait for it, a bolt for a fuse; it does not look at the bang
+    // Electric (Plucked): Wait for it, It does not look: a bomb, jump leads on both ears, or dark glasses for every enemy it strikes
     Kit {
         fighter: "ELECTRIC",
         attack: Attack {
@@ -1979,7 +1979,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // DISTORTION: a guitar pedal turns the ball into a cube, which cannot roll: it skips its next turn
+            // DISTORTION: A guitar pedal clanks down on the enemy, a square wave runs in, and the ball is a cube that cannot roll
             Special {
                 level: Level::Lv2,
                 name: "DISTORTION",
@@ -1992,7 +1992,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TAPPING: on two bolts for legs it taps the ball with its toes, three times, and sits down on it
+            // TAPPING: On two lightning bolts in tap shoes it dances on the enemy, looks at its feet, and does the splits
             Special {
                 level: Level::Lv3,
                 name: "TAPPING",
@@ -2005,7 +2005,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // GLASSES OFF: it takes its glasses off and looks at every enemy ball
+            // GLASSES OFF: It takes its glasses off and looks: lightning out of both eyes, through every enemy, down to the bones
             Special {
                 level: Level::Low,
                 name: "GLASSES OFF",
@@ -2021,7 +2021,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Guitar (Plucked): Pick toss, the pick ricochets
+    // Bass Guitar (Plucked): Pick toss, Its purple pick is a shark's fin and bites; or flicks the enemy into a red cup; or spins it as a wheel
     Kit {
         fighter: "BASS GUITAR",
         attack: Attack {
@@ -2032,7 +2032,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FRET SLIDE: slides along a fret line, cutting through cover
+            // FRET SLIDE: The guitar's neck is a bowling lane, the enemy the head pin. Strike! One pin stands, until a stamp
             Special {
                 level: Level::Lv2,
                 name: "FRET SLIDE",
@@ -2045,7 +2045,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HEADSTOCK SWING: a wide headstock swing over an area
+            // HEADSTOCK SWING: Baseball with the guitar for a bat: two swings miss, the third is a home run into a mitt
             Special {
                 level: Level::Lv3,
                 name: "HEADSTOCK SWING",
@@ -2058,7 +2058,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SLINGSHOT: pulls back two beats, then one huge pick
+            // SLINGSHOT: It sits down in a slingshot, creaks back to the edge of the page and shoots itself at the enemy
             Special {
                 level: Level::Low,
                 name: "SLINGSHOT",
@@ -2074,7 +2074,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Drums (Percussion): Clap trap, a toy monkey claps its two cymbals on the ball, and the crash rings out
+    // Drums (Percussion): Clap trap, A wind-up monkey claps the enemy flat: it spins as a coin, slips out like soap, or is a pearl in a shell
     Kit {
         fighter: "DRUMS",
         attack: Attack {
@@ -2085,7 +2085,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // HEAD EMPTY: the tiny monkey out of its head moves into the ball and claps in there: it skips its next turn
+            // HEAD EMPTY: A tiny monkey dives into the enemy head first, throws its insides out and moves in for a turn
             Special {
                 level: Level::Lv2,
                 name: "HEAD EMPTY",
@@ -2098,7 +2098,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // HAT TRICK: the shell game with three drum hats: one goes over the ball on the one, and it comes out again with a bang on four
+            // HAT TRICK: Shell game: its hat goes over the enemy, three hats swap places: nothing, a tiny monkey, boom
             Special {
                 level: Level::Lv3,
                 name: "HAT TRICK",
@@ -2111,7 +2111,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // ROUND OF APPLAUSE: a monkey as big as the page claps its cymbals on one ball
+            // ROUND OF APPLAUSE: It runs down in mid-clap; then a monkey as big as the page looks over the edge, and claps
             Special {
                 level: Level::Low,
                 name: "ROUND OF APPLAUSE",
@@ -2127,7 +2127,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Snare Drum (Percussion): Paradiddle, four quick sticks
+    // Snare Drum (Percussion): Paradiddle, A woodpecker hammers you and gets stuck; or you were an egg, with a chick in it; or it moves into you
     Kit {
         fighter: "SNARE DRUM",
         attack: Attack {
@@ -2138,7 +2138,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FLAM: two sticks a hair apart
+            // FLAM: You creep up to a mousetrap for its cheese, touch it, look round, SNAP
             Special {
                 level: Level::Lv2,
                 name: "FLAM",
@@ -2151,7 +2151,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // RIMSHOT: a big crack: the ball skips its next turn
+            // RIMSHOT: You are whacked at a basketball hoop, run round its rim, and a small push drops you into the net
             Special {
                 level: Level::Lv3,
                 name: "RIMSHOT",
@@ -2164,7 +2164,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BUZZ ROLL: a buzzing ring that ticks four times
+            // BUZZ ROLL: A circular saw cuts you out of the page, right round; silence; then your piece drops one centimetre
             Special {
                 level: Level::Low,
                 name: "BUZZ ROLL",
@@ -2180,7 +2180,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Bass Drum (Percussion): Kick drum, rolls through
+    // Bass Drum (Percussion): Kick drum, The boot shoots you into the goal; or you must run on top of a giant football; or the boot itself hits you
     Kit {
         fighter: "BASS DRUM",
         attack: Attack {
@@ -2191,7 +2191,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FOUL PLAY: two fouls, on the one and on two
+            // FOUL PLAY: A sliding tackle, studs first, and then a mole as the referee slaps the yellow card on you
             Special {
                 level: Level::Lv2,
                 name: "FOUL PLAY",
@@ -2204,7 +2204,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FOOSBALL: a row of table footballers kicks the enemy side about
+            // FOOSBALL: Table football, and you are the ball: a rod of wooden men kicks you all against the men on the other side
             Special {
                 level: Level::Lv3,
                 name: "FOOSBALL",
@@ -2217,7 +2217,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SUDDEN DEATH: four kick-ups and a volley, each on the nearest enemy that still stands
+            // SUDDEN DEATH: The boot juggles all of you at once and volleys the last one at the screen: splat, and it squeaks down
             Special {
                 level: Level::Low,
                 name: "SUDDEN DEATH",
@@ -2233,7 +2233,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Timpani (Percussion): Abduction, lifted in its light, dropped on the one, and the cow comes after
+    // Timpani (Percussion): Abduction, A saucer drops you; then its cow falls on you; or the cow on her tractor; or you land in a pail of milk
     Kit {
         fighter: "TIMPANI",
         attack: Attack {
@@ -2244,7 +2244,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: true,
         },
         specials: [
-            // HOLY COW: pulled up over all cover, stirred with a cow, and down it comes: a cow, and her landing rings out wide
+            // HOLY COW: You go up in the saucer's light with a cow, and one cow comes out, with you for a belly; she bursts; goes over all cover
             Special {
                 level: Level::Lv2,
                 name: "HOLY COW",
@@ -2257,7 +2257,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // CROP CIRCLE: comes in over all cover, draws its landing pad in the wheat with the enemy, parks on it, and parks again
+            // CROP CIRCLE: A saucer drags you through ripe wheat, parks on you twice, and leaves a cow's face that winks; goes over all cover
             Special {
                 level: Level::Lv3,
                 name: "CROP CIRCLE",
@@ -2270,7 +2270,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MOTHERSHIP: a drum as wide as the page takes every enemy ball away, and they fall out of the sky
+            // MOTHERSHIP: A giant cow's ship takes everybody away, and they fall out of the sky, each with a piece of a cow on
             Special {
                 level: Level::Low,
                 name: "MOTHERSHIP",
@@ -2286,7 +2286,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Marimba (Percussion): Marble run, a marble rolls over its bars and plays every one
+    // Marimba (Percussion): Marble run, A marble at the fair: you are the bell of a high striker, or stand among tin cans, or it takes your mat
     Kit {
         fighter: "MARIMBA",
         attack: Attack {
@@ -2297,7 +2297,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // WHACK-A-MOLE: three mallets, and the ball is the mole
+            // WHACK-A-MOLE: Whack-a-mole: you duck from hole to hole in the page, and a purple mallet falls for it once, not twice
             Special {
                 level: Level::Lv2,
                 name: "WHACK-A-MOLE",
@@ -2310,7 +2310,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // DEAD STROKE: pins the ball: it skips its next turn
+            // DEAD STROKE: A sloth zips down the line, lays its mallet on you ever so softly, and falls asleep hugging you
             Special {
                 level: Level::Lv3,
                 name: "DEAD STROKE",
@@ -2323,7 +2323,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FIVE OCTAVES: 61 mallets spray over the enemy side
+            // FIVE OCTAVES: Your half of the page is a rainbow xylophone; a giant mallet runs up it, and you all hop on your bars
             Special {
                 level: Level::Low,
                 name: "FIVE OCTAVES",
@@ -2339,7 +2339,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Piano (Keys and electronic): The ivories, wind-up false teeth hop up the steps and bite
+    // Piano (Keys and electronic): The ivories, Chattering teeth of piano keys bite; or blow a bubble-gum bubble with the enemy in it; or get brushed
     Kit {
         fighter: "PIANO",
         attack: Attack {
@@ -2350,7 +2350,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SUSTAIN: the pedal holds: notes hang over a ball and fall next turn
+            // SUSTAIN: A bench drops round the enemy; then the white grand piano it came with drops on the whole lot
             Special {
                 level: Level::Lv2,
                 name: "SUSTAIN",
@@ -2363,7 +2363,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // GLISSANDO: fifteen notes sweep in an arc
+            // GLISSANDO: A keyboard opens like a lady's fan under every enemy, shuts with all of them in it, and flicks them home
             Special {
                 level: Level::Lv3,
                 name: "GLISSANDO",
@@ -2376,7 +2376,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // 88 KEYS: all 88 keys fly across the enemy side
+            // 88 KEYS: All 88 keys stand on end as dominoes; one push, and at every enemy a slab of ebony comes down on it
             Special {
                 level: Level::Low,
                 name: "88 KEYS",
@@ -2392,7 +2392,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Organ (Keys and electronic): The pipes, a beam from the pipes
+    // Organ (Keys and electronic): The pipes, Tin pipes break up through the page, the last one under you, and somebody lives in it: ghost, owl or spider
     Kit {
         fighter: "ORGAN",
         attack: Attack {
@@ -2403,7 +2403,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // CATHEDRAL: stone arches over the side
+            // CATHEDRAL: Windows shield its balls; a ghost rings the bell, and a gargoyle stretches its neck and spits you wet
             Special {
                 level: Level::Lv2,
                 name: "CATHEDRAL",
@@ -2416,7 +2416,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // PULL ALL STOPS: every pipe: three beams, one a beat
+            // PULL ALL STOPS: Three ghosts say boo, each bigger than the last, and the third one stands behind you
             Special {
                 level: Level::Lv3,
                 name: "PULL ALL STOPS",
@@ -2429,7 +2429,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // TOCCATA: a marked spot, then a crash of chords
+            // TOCCATA: Under a full moon five bats become one vampire: it drinks you through two straws until it has the hiccups
             Special {
                 level: Level::Low,
                 name: "TOCCATA",
@@ -2445,7 +2445,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Accordion (Keys and electronic): Bellows bite, bites through cover
+    // Accordion (Keys and electronic): Bellows bite, A caterpillar of bellows shakes you and turns butterfly; or swallows you whole; or goes green and spits
     Kit {
         fighter: "ACCORDION",
         attack: Attack {
@@ -2456,7 +2456,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // POLKA: bites on every beat
+            // POLKA: A coil that walks down stairs pours itself over you, gets stuck, and spins you out like a top
             Special {
                 level: Level::Lv2,
                 name: "POLKA",
@@ -2469,7 +2469,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SQUEEZEBOX: folds shut, buttons glowing
+            // SQUEEZEBOX: A big accordion squeezes you flat; you hop home as a concertina and pop round; its balls wear ruffs
             Special {
                 level: Level::Lv3,
                 name: "SQUEEZEBOX",
@@ -2482,7 +2482,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FULL BELLOWS: the bellows stretch across the page and clamp every enemy ball
+            // FULL BELLOWS: An air pump blows every enemy up like a balloon; then the hoses pop off and whizz about
             Special {
                 level: Level::Low,
                 name: "FULL BELLOWS",
@@ -2498,7 +2498,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Synth (Keys and electronic): Drag and drop, its mouse pointer picks the ball up and hits its friends with it
+    // Synth (Keys and electronic): Drag and drop, The mouse pointer hits your friends with you; or a beach ball bounces on you all; or the mouse itself does
     Kit {
         fighter: "SYNTH",
         attack: Attack {
@@ -2509,7 +2509,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // RESIZE: the ball is pulled out of shape by its handles: wide, then tall
+            // RESIZE: The pointer takes you by the handles of a picture and pulls you wide, then tall; you wobble like jelly
             Special {
                 level: Level::Lv2,
                 name: "RESIZE",
@@ -2522,7 +2522,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SCREENSAVER: the ball bounces about in a television till it hits the corner: three hits
+            // SCREENSAVER: You bounce about in a television, in a new colour after every wall, until you hit the corner exactly
             Special {
                 level: Level::Lv3,
                 name: "SCREENSAVER",
@@ -2535,7 +2535,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // LOST CURSOR: the pointer grows as big as the page and clicks; its wave runs over the enemy side
+            // LOST CURSOR: A pointer as big as the page clicks: you all bounce off it and leave copies of yourselves everywhere
             Special {
                 level: Level::Low,
                 name: "LOST CURSOR",
@@ -2551,7 +2551,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Turntables (Keys and electronic): The ring is the record, a scratch, back and forth
+    // Turntables (Keys and electronic): The ring is the record, A terrier fetches the record, headphones clap onto the enemy's ears, or a yo-yo winds it up
     Kit {
         fighter: "TURNTABLES",
         attack: Attack {
@@ -2562,7 +2562,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // SCRATCH: the record scratches out and back: two passes
+            // SCRATCH: The enemy lies on a giant record, the needle comes down on it and scratches it to and fro
             Special {
                 level: Level::Lv2,
                 name: "SCRATCH",
@@ -2575,7 +2575,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: Some(Manner::Splashes),
             },
-            // REWIND: undoes the damage its side took last turn
+            // REWIND: A pencil winds a giant cassette back: its side is mended, and the enemy ends up with a bun of tape; undoes the last turn
             Special {
                 level: Level::Lv3,
                 name: "REWIND",
@@ -2588,7 +2588,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // BASS DROP: a giant record crashes down on a marked spot
+            // BASS DROP: The beat climbs, stops, a little fish plops down; then a record as big as a room drops on the enemy
             Special {
                 level: Level::Low,
                 name: "BASS DROP",
@@ -2604,7 +2604,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Voice (Voice): Frog in the throat, a frog on the microphone, and its tongue goes for the fly on your glass
+    // Voice (Voice): Frog in the throat, A frog's tongue hits you: it gets the fly, or sticks and pulls the frog over, or takes you into its mouth
     Kit {
         fighter: "VOICE",
         attack: Attack {
@@ -2615,7 +2615,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // DOO-WOP: three backing singers with quiffs butt the ball: one, two, all together
+            // DOO-WOP: Three microphones with quiffs butt you, one, two, all three; then they comb their hair, and yours
             Special {
                 level: Level::Lv2,
                 name: "DOO-WOP",
@@ -2628,7 +2628,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // YODEL: one snowball on the head; next turn the avalanche comes down
+            // YODEL: Three snowballs make a snowman on your head, it waves, and then the avalanche comes down on you
             Special {
                 level: Level::Lv3,
                 name: "YODEL",
@@ -2641,7 +2641,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // MIC DROP: the mic drops head first on a marked spot
+            // MIC DROP: A microphone longer than the page is dropped on its head: everything hops, it topples and feeds back
             Special {
                 level: Level::Low,
                 name: "MIC DROP",

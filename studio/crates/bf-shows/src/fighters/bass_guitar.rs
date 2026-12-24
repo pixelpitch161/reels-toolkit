@@ -777,7 +777,9 @@ fn cups(fx: &mut Fx, s: &Strike, shot: &Shot) {
             )
         } else {
             let u = s.on(0.0, 0.8);
-            let back = way + PI + 0.5 * s.dir();
+            // (not among the cups)
+            let away = [0.5, -0.5, 1.4, -1.4].map(|x| way + PI + x * s.dir());
+            let back = away.into_iter().find(|a| cos(a - to) < 0.2).unwrap_or(away[0]);
             (
                 polar(p, back, 1.0 + 1.6 * eo(u)),
                 0.3 + 2.4 * bump(u),

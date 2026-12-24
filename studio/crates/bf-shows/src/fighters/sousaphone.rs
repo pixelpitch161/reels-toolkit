@@ -6,7 +6,7 @@
 //!   bites: and the floor is sawn out. The enemy hangs in the air for a moment, and falls; the shako looks after it, jumps
 //!   in; and up comes the lift, the enemy on it with the shako on its head. The second time it comes up too early, looks
 //!   about, and dives so fast that its hat hangs in the air; then it has the enemy spinning on its tip. The third time it
-//!   strikes a water main: the enemy dances on the jet with the shako on, and a rubber duck comes up too.
+//!   strikes oil: the enemy dances on the black jet with the shako on, and somebody has a pump standing there at once.
 //! - LV2, HORN FLASH (fan): what a crowd throws into a bell that big (a rubber duck, a sneaker, a paper cup, a tennis
 //!   ball, a banana skin) goes in on the eighths, glup, glup; then the bell swings round and coughs it all up, each thing
 //!   landing as what it is. What flew at nobody is stuck, and drops out last, with a hiccup each.
@@ -380,7 +380,7 @@ fn falls_in(s: &Strike) -> bool {
 }
 
 /// The ordinary attack, another one every time: it saws the floor out from under the enemy; it comes up too early, looks about
-/// and has it on its tip; it strikes a water main.
+/// and has it on its tip; it strikes oil.
 fn drill_set(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
     match s.nth % 3 {
@@ -634,14 +634,14 @@ fn saws_round(fx: &mut Fx, s: &Strike, shot: &Shot) {
     }
 }
 
-/// It tunnels to the enemy, bursts out and bores; if there is a water `main` under there, it strikes that.
-fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
+/// It tunnels to the enemy, bursts out and bores; if there is `oil` under there, it strikes that.
+fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, oil: bool) {
     let hole = dive(s, shot);
     let dir = s.dir();
     let blow = s.blows.first();
     let on_ball = blow.is_some_and(|b| b.landed() && !b.shielded);
-    // (no water comes through a dome)
-    let main = main && !blow.is_some_and(|b| b.shielded);
+    // (no oil comes through a dome)
+    let oil = oil && !blow.is_some_and(|b| b.shielded);
     if s.b < DIVES + 0.2 {
         stands_to(fx, s, hole);
     }
@@ -681,22 +681,22 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
     let out = 2.0;
     let mouth = polar(touch, end, 0.22 - out);
     let show = out * seg(s.now, -BURST, 0.0) * (1.0 - ei(s.on(1.5, 2.1)));
-    let bores = if main {
+    let bores = if oil {
         1.0 - s.on(STRIKES, STRIKES + 0.05)
     } else {
         1.0 - s.on(1.2, 1.6)
     };
     let c = off(touch, end, 1.0, 0.0);
-    let up_ = if main { jet(s.b) } else { 0.0 };
-    // (where the ball dances on the water: to the left, for over its place stands what it has lost; not higher than the page is)
+    let up_ = if oil { jet(s.b) } else { 0.0 };
+    // (where the ball dances on the oil: to the left, for over its place stands what it has lost; not higher than the page is)
     let high = (c.1 - 2.2).clamp(1.3, 2.5);
     let aside = (-2.1_f64).max(1.6 - c.0);
     let by = (
         (aside + 0.34 * sin(5.3 * s.b)) * up_,
         -(high + 0.18 * sin(9.0 * s.b)) * up_,
     );
-    if main && s.b >= STRIKES {
-        water_main(fx, s, c, by, up_);
+    if oil && s.b >= STRIKES {
+        gusher(fx, s, c, by, up_);
         fx.paper()
             .poly(&blob(mouth, 0.95, 1.6, s.seed + 3), hex(0x2a1814), 1.0 - s.on(1.6, 2.6));
         // the drill is blown out of its hole, head over heels, back into the one it dived into
@@ -752,67 +752,44 @@ fn bores(fx: &mut Fx, s: &Strike, shot: &Shot, main: bool) {
                     0.08 * bores * cos(s.age * 61.0) + by.1,
                 ),
                 roll: 360.0 * spins * dir + 26.0 * dizzy + 40.0 * by.0,
-                squash: 0.12 * bores - 0.2 * fade(s.since(DRY + 0.12), 0.25) * f64::from(u8::from(main)),
-                way: if main && bores < 1.0 { PI / 2.0 } else { end + PI / 2.0 },
+                squash: 0.12 * bores - 0.2 * fade(s.since(DRY + 0.12), 0.25) * f64::from(u8::from(oil)),
+                way: if oil && bores < 1.0 { PI / 2.0 } else { end + PI / 2.0 },
                 lift: 2.2 * up_,
                 ..Pose::REST
             },
         );
     }
     let sits = on_ball && !blow.is_some_and(|b| b.popped);
-    // (with the ball gone it dances on the water itself)
-    flung_hat(fx, s, shot, mouth, sits || main, by);
+    // (with the ball gone it dances on the oil itself)
+    flung_hat(fx, s, shot, mouth, sits || oil, by);
 }
 
-/// The beat on which the drill strikes the water main, and the one on which the water is turned off.
+/// The beat on which the drill strikes oil, and the one on which the well has run dry.
 const STRIKES: f64 = 0.5;
 const DRY: f64 = 2.4;
-/// The beat on which a rubber duck comes up with the water.
-const QUACK: f64 = 1.0;
-const WATER: Col = hex(0x9fdcf8);
+/// The beat on which a pump stands there.
+const PUMPS: f64 = 1.0;
+/// Oil, and the light in it.
+const OIL: Col = hex(0x2b2140);
+const SHEEN: Col = hex(0x9c8be0);
 
-/// How high the water stands at the beat `b`, 0 to 1.
+/// How high the oil stands at the beat `b`, 0 to 1.
 fn jet(b: f64) -> f64 {
     pop(seg(b, STRIKES, STRIKES + 0.35)) * (1.0 - ei(seg(b, DRY - 0.3, DRY)))
 }
 
-/// The water that shoots up out of the hole under the enemy at `c` and carries it, `by` off its place; `k` how high.
-fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
+/// The oil that shoots up out of the hole under the enemy at `c` and carries it, `by` off its place; `k` how high.
+fn gusher(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
     let base = (c.0, c.1 + 0.75);
     let wet = s.on(STRIKES, STRIKES + 0.5) * (1.0 - s.on(2.9, 3.9));
+    let r = wet.sqrt();
     fx.paper()
-        .oval(
-            base,
-            2.5 * wet.sqrt(),
-            1.5 * wet.sqrt(),
-            0.0,
-            mix(WATER, WHITE, 0.3),
-            0.5 * wet,
-        )
-        .oval(base, 0.8, 0.5, 0.0, hex(0x2a1814), 0.9 * wet);
-    // and who comes up with the water? it swims in the puddle for a while, and dives
-    let u = s.on(QUACK, QUACK + 0.55);
-    if u > 0.0 {
-        let pond = (c.0 + 2.0, c.1 + 1.55);
-        let swims = s.since(QUACK + 0.55);
-        let p = along(base, pond, u);
-        let p = (
-            p.0 + 0.3 * sin(2.6 * swims),
-            p.1 - 3.2 * bump(u) + 0.07 * sin(9.0 * swims),
-        );
-        let dives = s.on(3.15, 3.45);
-        thing(
-            fx,
-            DUCK,
-            up(p, MID + 0.3 + 3.0 * bump(u)),
-            TAU * eo(u) + 0.14 * sin(9.0 * swims) + 1.3 * dives,
-            1.02 * pop(seg(u, 0.0, 0.3)) * (1.0 - ei(dives)),
-            1.0,
-            0.5 * fade(swims, 0.16),
-        );
-        fx.splash(up(pond, 1.2), None, swims, 0.6, 9, 5.5, WATER, s.seed + 35);
-        fx.splash(up(pond, 1.2), None, s.since(3.35), 0.5, 7, 4.5, WATER, s.seed + 36);
-    }
+        .poly(&blob(base, 2.3 * r, 0.8, s.seed + 34), OIL, 0.85 * wet)
+        .oval((base.0 - 0.9 * r, base.1 + 0.5 * r), 0.75 * r, 0.22 * r, 0.3, SHEEN, 0.5 * wet)
+        .oval((base.0 + 0.8 * r, base.1 - 0.75 * r), 0.5 * r, 0.16 * r, -0.4, SHEEN, 0.4 * wet);
+    // (to the side where the page goes on)
+    let d = if c.0 + 3.6 > s.page.0 { -1.0 } else { 1.0 };
+    pump(fx, s, (c.0 + 2.2 * d, c.1 + 2.0), d);
     if k <= 0.05 {
         return;
     }
@@ -826,9 +803,13 @@ fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
             (p.0 + x * wide, p.1)
         })
     };
-    let shape = |x: f64| -> Vec<P> { side(x).chain(side(-x).collect::<Vec<_>>().into_iter().rev()).collect() };
+    let shape = |x: f64, y: f64| -> Vec<P> { side(x).chain(side(y).collect::<Vec<_>>().into_iter().rev()).collect() };
     let mut t = Tool::new(Place::page(LOW));
-    t.slab(&shape(1.0), WATER).slab(&shape(0.5), hex(0xf6fdff)).flat();
+    t.slab(&shape(1.0, -1.0), OIL)
+        .slab(&shape(-0.62, -0.28), SHEEN)
+        .flat()
+        .slab(&shape(0.5, 0.62), mix(OIL, SHEEN, 0.5))
+        .flat();
     // it falls away on both sides, in fat drops
     for i in 0..16u64 {
         let v = (1.7 * s.t + i as f64 / 16.0 + 0.03 * rnd(s.seed, i)).fract();
@@ -838,10 +819,64 @@ fn water_main(fx: &mut Fx, s: &Strike, c: P, by: P, k: f64) {
             top.0 + out * (0.35 + wide * v),
             top.1 + k * (-1.9 * v + 4.6 * v * v) * (0.8 + 0.3 * rnd(s.seed, 60 + i)),
         );
-        t.dot(p, (0.3 - 0.12 * v) * k.min(1.0), if i % 3 == 0 { WHITE } else { WATER });
+        let r = (0.32 - 0.12 * v) * k.min(1.0);
+        t.dot(p, r, OIL).dot((p.0 - 0.3 * r, p.1 - 0.35 * r), 0.32 * r, SHEEN).flat();
     }
     fx.tool(t);
     fx.dust(base, 1.8, s.on(STRIKES, STRIKES + 0.8), s.seed + 33);
+}
+
+/// Somebody has got wind of it: a pump jack in the band's red stands at `foot`, its horse's head to the well on the side
+/// `-d`, and nods, a nod a beat.
+fn pump(fx: &mut Fx, s: &Strike, foot: P, d: f64) {
+    let k = 0.92 * pop(s.on(PUMPS, PUMPS + 0.25)) * (1.0 - ei(s.on(3.35, 3.65)));
+    if k < 0.05 {
+        return;
+    }
+    let turns = TAU * (s.b - PUMPS);
+    let nod = 0.34 * sin(turns) * d;
+    let shakes = 0.04 * ring(s.since(PUMPS + 0.2), 5.0, 0.4);
+    let mut t = Tool::new(Place::facing(up(foot, LOW + 0.3), shakes).scaled(k, k));
+    let axle = (0.0, 1.75);
+    let on = |x: f64, y: f64| off(axle, -nod, d * x, d * y);
+    // the well it stands at, and the rope into it
+    t.bar(-1.9 * d - 0.24, -0.25, -1.9 * d + 0.24, 0.42, BRASS).metal();
+    let nose = on(-1.86, 0.0);
+    t.rod((-1.9 * d, 0.4), (-1.9 * d, nose.1), 0.05, WHITE);
+    // its foot, its crank, its two legs
+    t.bar(-1.05, -0.3, 1.5, 0.0, RED_LO);
+    let hub = (1.05 * d, 0.5);
+    let pin = polar(hub, turns, 0.42);
+    t.dot(hub, 0.6, INK);
+    t.dot(hub, 0.5, WHITE).flat();
+    t.rod(hub, polar(hub, turns + PI, 0.5), 0.2, RED_LO).flat();
+    let tail = on(1.2, 0.0);
+    t.rod(pin, tail, 0.08, BRASS);
+    t.rod((-0.62, 0.0), axle, 0.12, RED).rod((0.62, 0.0), axle, 0.12, RED);
+    t.rod((-0.34, 0.85), (0.34, 0.85), 0.08, RED);
+    // the beam, and the horse's head on it
+    t.rod(on(-1.45, 0.0), tail, 0.17, WHITE);
+    for x in [-1.0, -0.4, 0.2, 0.8] {
+        t.rod(on(x, 0.0), on(x + 0.22, 0.0), 0.17, RED).flat();
+    }
+    let head: Vec<P> = [
+        (-1.3, 0.62),
+        (-1.62, 0.52),
+        (-1.86, 0.2),
+        (-1.9, -0.18),
+        (-1.78, -0.6),
+        (-1.42, -0.34),
+    ]
+    .iter()
+    .map(|q| {
+        let p = off(axle, -nod, d * q.0, 0.0);
+        (p.0, p.1 + q.1)
+    })
+    .collect();
+    t.slab(&head, RED);
+    t.dot(axle, 0.2, BRASS).metal();
+    fx.tool(t);
+    fx.dust((foot.0, foot.1 + 0.2), 1.5, s.on(PUMPS, PUMPS + 0.5), s.seed + 36);
 }
 
 /// It comes up too early, an arm's length short: it looks left, it looks right, nobody there. Down again, so fast that its hat

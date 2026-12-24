@@ -1384,25 +1384,28 @@ pub(super) const ROWS: [Row; 12] = [
         ],
     )
     .again(&[
-        // ... a high striker: BOING, and you run up it, all the way: DING, the bell; down, thump; and now your parachute opens: pop;
-        // oh well
+        // ... its helmet and its cape are yours now: BOP; ta-taa; and off you fly, and round, and up; there you swim; you look
+        // down: oh; THUMP; and now your parachute opens: pop; oh well
         own(
             EUPHONIUM_WIND,
             &[&[
                 n(0.0, 0.12, C(0)).with(&[C(-1)]).by(STOP),
-                n(0.13, 0.34, C(0)).by(RUNS_UP),
-                n(0.5, 0.4, T(2)).by(TING).hard(),
+                n(0.2, 0.08, C(2)).by(STAC),
+                n(0.32, 0.14, C(3)).with(&[C(1)]).by(STAC).hard(),
             ]],
         )
         .act(&[
-            n(1.0, 0.2, L(0)).by(THUMP).db(2.0),
-            n(1.22, 0.12, C(2)).by(POP).db(-2.0),
-            n(1.5, 0.6, C(2)).by(SAD).db(-4.0),
+            n(0.52, 0.98, C(0)).by(RUNS_UP),
+            n(1.6, 0.22, C(4)).by(QUIVERS).db(-2.0),
+            n(1.86, 0.22, C(4)).by(WHISTLES_DOWN),
+            n(2.1, 0.2, L(0)).by(THUMP).db(2.0),
+            n(2.36, 0.12, C(2)).by(POP).db(-2.0),
+            n(2.6, 0.6, C(2)).by(SAD).db(-4.0),
         ])
         .alone(&[
             n(0.9, 0.2, L(0)).by(THUMP).db(1.0),
-            n(2.05, 0.12, C(2)).by(POP).db(-2.0),
-            n(2.3, 0.6, C(2)).by(SAD).db(-4.0),
+            n(1.35, 0.12, C(2)).by(POP).db(-2.0),
+            n(1.7, 0.6, C(2)).by(SAD).db(-4.0),
         ]),
         // ... a birthday cake: it flies over to a merry little tune; SPLAT; a blob for you, and a blob for you; and the cherry: plop
         own(
@@ -1645,8 +1648,8 @@ pub(super) const ROWS: [Row; 12] = [
             n(2.4, 0.2, L(0)).by(STOP),
         ])
         .alone(&[n(0.55, 0.5, C(3)).by(RISES), n(2.2, 0.2, C(-1)).by(PLOPS)]),
-        // the third time it bites into the water main: it marks time and dives, drills, goes deeper; the bite, a clang, and the
-        // jet; on it a rubber duck, up with a squeak; plop, into the puddle; and it coughs, and gurgles as it dives
+        // the third time it strikes oil: it marks time and dives, drills, goes deeper; the bite, a clang, and the jet; a pump
+        // beside it, creak; plop, the drill is back in its hole; creak; the well coughs, and runs dry; creak
         own(
             &[
                 n(-3.5, 0.2, C(0)).by(STAC),
@@ -1661,23 +1664,23 @@ pub(super) const ROWS: [Row; 12] = [
         .act(&[
             n(0.5, 0.12, C(1)).by(CLANG),
             n(0.64, 0.35, C(4)).by(JET),
-            n(1.0, 0.2, C(4)).with(&[C(3)]).by(ASKS).db(1.0),
-            n(1.24, 0.28, C(4)).by(JET).db(-2.0),
+            n(1.05, 0.2, C(1)).with(&[C(0)]).by(CREAKS).db(1.0),
+            n(1.28, 0.24, C(4)).by(JET).db(-2.0),
             n(1.55, 0.2, C(-1)).by(PLOPS),
-            n(2.0, 0.12, C(3)).by(COUGH),
+            n(2.0, 0.12, C(1)).by(CREAKS),
             n(2.17, 0.1, C(2)).by(COUGH),
             n(2.4, 0.3, C(-1)).by(SPLAT),
-            n(3.15, 0.4, L(0)).by(GROWL).db(-3.0),
+            n(3.0, 0.24, C(1)).by(CREAKS).db(-2.0),
         ])
         .alone(&[
             n(0.5, 0.12, C(1)).by(CLANG),
             n(0.64, 0.35, C(4)).by(JET),
-            n(1.0, 0.2, C(4)).with(&[C(3)]).by(ASKS).db(1.0),
+            n(1.05, 0.2, C(1)).with(&[C(0)]).by(CREAKS).db(1.0),
             n(1.55, 0.2, C(-1)).by(PLOPS),
-            n(2.0, 0.12, C(3)).by(COUGH),
+            n(2.0, 0.12, C(1)).by(CREAKS),
             n(2.17, 0.1, C(2)).by(COUGH),
             n(2.4, 0.3, C(-1)).by(SPLAT),
-            n(3.15, 0.4, L(0)).by(GROWL).db(-3.0),
+            n(3.0, 0.24, C(1)).by(CREAKS).db(-2.0),
         ]),
     ]),
     row(

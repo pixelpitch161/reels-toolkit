@@ -9,7 +9,7 @@
 //! bow does everything. What is drawn:
 //!
 //! - Ordinary: it salutes with the bow and throws it like a sabre; a moment after the clean cut the ball notices what it is:
-//!   a watermelon in two halves, an egg that fries on the page with the ball for its yolk, or an orange, peeled in one long
+//!   an avocado, the ball its stone, an egg that fries on the page with the ball for its yolk, or an orange, peeled in one long
 //!   curl.
 //!   They take turns, and snap shut again; of a ball that is gone the rind stays on the mat.
 //! - PIZZICATO, taken at its word: pizza. In a baker's hat it cuts one with the bow, four times right through; the slices are
@@ -333,12 +333,9 @@ fn slit(fx: &mut Fx, c: P, edge: f64, long: f64, wide: f64) {
 const OPENS: f64 = 0.42;
 const SHUTS: f64 = 1.85;
 
-/// How big a melon is in balls, how far its halves lie apart, how far each has rolled over to show its flesh, and how big
-/// the ball that sits between them is meanwhile, like the stone in the fruit: its instrument is seen all the time.
-const MELON: f64 = 1.36;
-const APART: f64 = 0.6;
-const ROLLED: f64 = 0.56;
+/// How big the ball is while it is an avocado's stone, and how far from it the other half of the avocado lies, balls.
 const STONE: f64 = 0.8;
+const APART: f64 = 2.25;
 
 /// A ball that has fallen open: its middle, the angle of the cut, the colour of its glass; how long it has been open
 /// (seconds) and how far it is (1 all the way, a little more as it falls); whether the ball itself is gone, so that nothing
@@ -354,7 +351,7 @@ struct Cut {
     seed: u64,
 }
 
-/// The ball as it notices: a bright line across the glass first; then it turns out what it is. A melon, an egg, an orange, in
+/// The ball as it notices: a bright line across the glass first; then it turns out what it is. An avocado, an egg, an orange, in
 /// turn: it lies there open, whatever else strikes it, and snaps shut again. If the ball is gone, what it was in stays on
 /// its mat for a while.
 fn notices(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
@@ -412,7 +409,7 @@ fn notices(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
 fn opened(fx: &mut Fx, s: &Strike, cut: &Cut, b: &Blow) {
     let juice = match s.nth % 3 {
         0 => {
-            melon(fx, cut);
+            avocado(fx, s, cut);
             FLESH
         }
         1 => {
@@ -443,54 +440,44 @@ fn opened(fx: &mut Fx, s: &Strike, cut: &Cut, b: &Blow) {
     }
 }
 
-/// A watermelon in two halves, green and striped outside, red with black pips inside, which rock on the page beside the
-/// ball, its stone.
-fn melon(fx: &mut Fx, cut: &Cut) {
-    // how far the halves have rolled back from each other, showing what is inside
-    let tilt = ROLLED * cut.open.max(0.0);
-    let gap = if cut.bare { 0.66 } else { APART } * cut.open.clamp(0.0, 1.2);
-    let k = cut.left * lerp(1.0, MELON, cut.open.clamp(0.0, 1.0));
-    let place = Place::facing(up(cut.c, LOW), cut.edge).scaled(k, k);
-    for side in [-1.0, 1.0] {
-        let mid = side * (gap + tilt);
-        let mut t = Tool::new(place);
-        let dome: Vec<P> = (0..=16)
-            .map(|i| {
-                let a = PI * f64::from(i) / 16.0;
-                (cos(a), mid + side * sin(a))
-            })
-            .chain((1..16).map(|i| {
-                let a = PI * f64::from(i) / 16.0;
-                (-cos(a), mid - side * tilt * sin(a))
-            }))
-            .collect();
-        t.slab(&dome, SKIN);
-        // its stripes run together at the far end, in a zigzag
-        for x in [-0.86, -0.46, 0.0, 0.46, 0.86] {
-            let stripe: Vec<P> = (0..=6)
-                .map(|i| {
-                    let a = 0.47 * PI * f64::from(i) / 6.0;
-                    let zag = if i % 2 == 0 { 0.05 } else { -0.05 };
-                    ((x + zag) * cos(a), mid + side * 0.96 * sin(a))
+/// An avocado, halved: in the one half the ball sits as its stone, in the other, which slides off to where there is more
+/// room and rocks there, is the hollow it left.
+fn avocado(fx: &mut Fx, s: &Strike, cut: &Cut) {
+    let open = cut.open.clamp(0.0, 1.15);
+    let k = cut.left * lerp(0.6, 1.0, open);
+    // (its stalk up the page)
+    let edge = if sin(cut.edge) > 0.0 { cut.edge + PI } else { cut.edge };
+    let near = |side: f64| {
+        let p = off(cut.c, edge, 0.0, side * (APART + 0.6));
+        let wall = p.0.min(s.page.0 - p.0) + 1.5;
+        (s.foes.iter().chain(&s.mates))
+            .map(|b| dist(b.at, p))
+            .filter(|d| *d > 0.1)
+            .fold(wall, f64::min)
+    };
+    let side = if near(1.0) >= near(-1.0) { 1.0 } else { -1.0 };
+    let rocks = 0.16 * ring(cut.falls - 0.12, 2.6, 0.6);
+    for (half, empty) in [(0.0, cut.bare), (side, true)] {
+        let c = off(cut.c, edge, 0.0, half * APART * open);
+        let mut t = Tool::new(Place::along(up(c, LOW), edge + half * (0.22 * open + rocks)).scaled(k, k));
+        // a pear, round where its stone sits: its skin, its flesh, greener and yellower
+        let pear = |w: f64| -> Vec<P> {
+            (0..28)
+                .map(|i| TAU * f64::from(i) / 28.0)
+                .map(|a| {
+                    let on = cos(a);
+                    let wide = 1.12 - 0.36 * seg(on, -0.35, 1.0);
+                    (0.42 + (1.62 - w) * on, (1.3 * wide - w) * sin(a))
                 })
-                .collect();
-            t.taper(&stripe, 0.12, 0.03, STRIPE).flat();
+                .collect()
+        };
+        t.slab(&pear(0.0), SKIN);
+        for (w, col) in [(0.13, RIND), (0.24, FLESH), (0.46, mix(FLESH, YOLK, 0.35))] {
+            t.slab(&pear(w), col).flat();
         }
-        // skin, rind, flesh, and its pips
-        for (rx, ry, col) in [
-            (0.99, 0.99, STRIPE),
-            (0.92, 0.88, RIND),
-            (0.8, 0.73, FLESH),
-            (0.42, 0.36, mix(FLESH, WHITE, 0.25)),
-        ] {
-            t.oval((0.0, mid), rx, (ry * tilt).max(0.02), col).flat();
-        }
-        if tilt > 0.2 {
-            for i in 0..8 {
-                let a = TAU * (f64::from(i) + 0.25) / 8.0;
-                let p = (0.6 * cos(a), mid + 0.54 * tilt * sin(a));
-                t.oval(p, 0.075, 0.085, WET).flat();
-            }
+        if empty {
+            t.dot((0.0, 0.0), 0.82, HOLLOW).flat();
+            t.oval((0.1, 0.12), 0.6, 0.56, mix(HOLLOW, FLESH, 0.55)).flat();
         }
         fx.tool(t);
     }
@@ -610,11 +597,12 @@ fn orange(fx: &mut Fx, cut: &Cut) {
     fx.tool(t);
 }
 
-/// A melon's rind and its flesh; the yolk of an egg; an orange's juice and the white of its peel.
-const SKIN: Col = hex(0x7ddc6a);
-const STRIPE: Col = hex(0x2f8f4e);
-const RIND: Col = hex(0xf6ffe0);
-const FLESH: Col = hex(0xff5f74);
+/// An avocado's skin, the green under it, its flesh, and where its stone was; the yolk of an egg; an orange's juice and the
+/// white of its peel.
+const SKIN: Col = hex(0x3f5f3a);
+const RIND: Col = hex(0x9ed04c);
+const FLESH: Col = hex(0xe3ee93);
+const HOLLOW: Col = hex(0xb39a4a);
 const YOLK: Col = hex(0xffb52e);
 const JUICE: Col = hex(0xffa63a);
 const ORANGE: Col = hex(0xff8a22);

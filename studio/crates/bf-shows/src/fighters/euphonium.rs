@@ -8,9 +8,9 @@
 //! What is drawn, out of its comic book (amber shells, crooked stars, dots of print), its circus, and its trouble that
 //! everybody takes it for something else: a circus cannon and the note who flies out of it in a crash helmet and a cape,
 //! three times: it goes off with a bang, sticks head down in the page and gives up with a white flag (or, when that comes
-//! round again, goes clean through the page, and leaves a hole in its own shape); or the enemy is the
-//! puck of a high striker, and up it goes, DING, while the parachute opens when it is far too late; or somebody has put the
-//! birthday cake into the same barrel, and the enemy wears it, a pair of legs in it, and at last the cherry; three bombs
+//! round again, goes clean through the page, and leaves a hole in its own shape); or it leaves its
+//! helmet and its cape on the enemy, who takes off in them, goes once round, up, and looks down, and whose parachute opens
+//! when it is far too late; or somebody has put the birthday cake into the same barrel, and the enemy wears it, a pair of legs in it, and at last the cherry; three bombs
 //! in the same helmet and cape who march up, bow and blow up, so that only their boots stay, and the capes, which come down
 //! last; black glasses, a pink nose and a moustache for the time it plays the enemy; and a balloon that it bends into a
 //! horn, shakes its head at, and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
@@ -18,8 +18,8 @@
 use super::horn::{drawing, flare, smoke};
 use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
-    smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg,
+    sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Stand, Strike, Tool, WHITE,
@@ -231,6 +231,7 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
     let touch = shot.at(1.0).0;
     let way = angle(s.me, touch);
     let kind = s.nth % 3;
+    let heir = heir(s);
     let c = s.blows.first().map_or(touch, |b| b.at);
     target(fx, s, touch);
     fx.no_ring();
@@ -242,7 +243,7 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
         cake_flies(fx, s, shot, &gun);
     } else if s.b < 0.0 {
         let (at, points, k) = flies(s, shot, &gun);
-        daredevil(fx, at, points, k, s.t, 1.0);
+        daredevil(fx, at, points, k, s.t, 1.0, false);
         if s.b > -0.55 {
             let left = seg(s.b, -0.55, -0.3);
             fx.streaks(at, points, 3.4 * left, 0.7, WHITE, 0.8 * left);
@@ -259,11 +260,11 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
         if kind == 2 {
             splat(fx, s, c);
         } else {
-            gives_up(fx, s, touch, way);
+            gives_up(fx, s, touch, way, heir.is_some());
         }
     }
-    if kind == 1 {
-        striker(fx, s, c);
+    if let Some(b) = heir {
+        superhero(fx, s, b);
     }
     // the ball it is shot from: it ducks, is kicked flat, and jumps
     let kick = s.since(THUMP);
@@ -329,35 +330,37 @@ fn flies(s: &Strike, shot: &Shot, gun: &Gun) -> (P3, f64, f64) {
 }
 
 /// The note as a human cannonball: `at` the middle of its head, pointing at the angle `points` with it, `k` its size; its
-/// stem its legs, a cape flying behind it as long as `flying`.
-fn daredevil(fx: &mut Fx, at: P3, points: f64, k: f64, t: f64, flying: f64) {
+/// stem its legs, a cape flying behind it as long as `flying`; `bare` with neither cape nor helmet.
+fn daredevil(fx: &mut Fx, at: P3, points: f64, k: f64, t: f64, flying: f64, bare: bool) {
     if k < 0.05 {
         return;
     }
     let mut o = Tool::new(Place::along(at, points).scaled(k, k));
     let wave = |i: f64| 0.16 * flying * sin(t * 19.0 - 1.5 * i);
-    // the cape
-    o.slab(
-        &[
-            (-0.30, 0.42),
-            (-1.00, 0.72 + wave(1.0)),
-            (-1.75, 0.86 + wave(2.0)),
-            (-2.20, 0.50 + wave(3.0)),
-            (-1.95, 0.14 + wave(3.2)),
-            (-2.28, -0.24 + wave(3.6)),
-            (-1.90, -0.56 + wave(3.0)),
-            (-1.10, -0.50 + wave(2.0)),
-            (-0.30, -0.36),
-        ],
-        MOLTEN,
-    );
-    o.taper(
-        &[(-0.5, 0.1), (-1.2, 0.24 + wave(1.6)), (-1.9, 0.30 + wave(2.6))],
-        0.05 * k,
-        0.03 * k,
-        FOLD,
-    )
-    .flat();
+    if !bare {
+        // the cape
+        o.slab(
+            &[
+                (-0.30, 0.42),
+                (-1.00, 0.72 + wave(1.0)),
+                (-1.75, 0.86 + wave(2.0)),
+                (-2.20, 0.50 + wave(3.0)),
+                (-1.95, 0.14 + wave(3.2)),
+                (-2.28, -0.24 + wave(3.6)),
+                (-1.90, -0.56 + wave(3.0)),
+                (-1.10, -0.50 + wave(2.0)),
+                (-0.30, -0.36),
+            ],
+            MOLTEN,
+        );
+        o.taper(
+            &[(-0.5, 0.1), (-1.2, 0.24 + wave(1.6)), (-1.9, 0.30 + wave(2.6))],
+            0.05 * k,
+            0.03 * k,
+            FOLD,
+        )
+        .flat();
+    }
     // its stem, its head
     o.rod((-0.42, -0.34), (-2.55, -0.10), 0.10 * k, NOTE);
     o.rod((-2.55, -0.10), (-2.62, 0.30), 0.09 * k, NOTE);
@@ -367,15 +370,17 @@ fn daredevil(fx: &mut Fx, at: P3, points: f64, k: f64, t: f64, flying: f64) {
         .collect();
     o.slab(&head, NOTE);
     o.oval((-0.34, 0.26), 0.15, 0.07, SHINE).flat();
-    // the crash helmet: cream with an amber stripe, a strap
-    let shell: Vec<P> = (0..=12)
-        .map(|i| -0.5 * PI - 0.15 + f64::from(i) * (PI + 0.3) / 12.0)
-        .map(|a| (0.06 + 0.82 * cos(a), 0.74 * sin(a)))
-        .collect();
-    o.slab(&shell, CREAM);
-    o.slab(&[(0.0, -0.16), (0.86, -0.13), (0.86, 0.13), (0.0, 0.16)], AMBER)
-        .flat();
-    o.bar(-0.10, -0.76, 0.06, 0.76, AMBER_LO);
+    if !bare {
+        // the crash helmet: cream with an amber stripe, a strap
+        let shell: Vec<P> = (0..=12)
+            .map(|i| -0.5 * PI - 0.15 + f64::from(i) * (PI + 0.3) / 12.0)
+            .map(|a| (0.06 + 0.82 * cos(a), 0.74 * sin(a)))
+            .collect();
+        o.slab(&shell, CREAM);
+        o.slab(&[(0.0, -0.16), (0.86, -0.13), (0.86, 0.13), (0.0, 0.16)], AMBER)
+            .flat();
+        o.bar(-0.10, -0.76, 0.06, 0.76, AMBER_LO);
+    }
     fx.tool(o);
 }
 
@@ -505,103 +510,137 @@ fn target(fx: &mut Fx, s: &Strike, at: P) {
     }
 }
 
-// ---- Human cannonball, the second time: a high striker
+// ---- Human cannonball, the second time: the enemy has its helmet and its cape now
 
-/// The paint of a fairground, and its confetti.
-const FAIR: Col = hex(0xe0302a);
-const LAMP: Col = hex(0xfff27a);
-/// How high the ball goes up it, and when it rings the bell and is down again.
-const TOP: f64 = 2.75;
-const DING: f64 = 0.5;
+/// When the enemy takes off in them, when it has run out of sky, when it looks down, and when it is back on the page: beats
+/// after the hit.
+const TAKES_OFF: f64 = 0.5;
+const UP_THERE: f64 = 1.55;
+const LOOKS_DOWN: f64 = 1.85;
+const BACK: f64 = 2.1;
+/// Its way: once round over its mat, and up; to the side it is shot at, in balls.
+const LOOP: [P; 10] = [
+    (0.0, 0.0),
+    (1.15, -0.15),
+    (1.95, -1.05),
+    (1.35, -2.15),
+    (0.0, -2.4),
+    (-1.3, -1.75),
+    (-1.15, -0.65),
+    (-0.2, -0.55),
+    (0.2, -1.6),
+    (0.0, -2.9),
+];
 
-/// How high the ball is on the striker, balls.
-fn struck_up(s: &Strike) -> f64 {
-    TOP * if s.b < DING {
-        eo(s.on(0.02, DING))
-    } else {
-        1.0 - ei(s.on(DING + 0.06, 1.0))
-    }
+/// Whom the note leaves its helmet and its cape to: the one it hits, if that one is still there afterwards.
+fn heir(s: &Strike) -> Option<&Blow> {
+    s.blows.first().filter(|b| s.nth % 3 == 1 && !b.popped && !b.shielded)
 }
 
-/// A high striker behind the ball at `c`: a board with its scale and a bell on top. Its lamps come on as the ball goes past.
-fn striker(fx: &mut Fx, s: &Strike, c: P) {
-    let k = pop(s.on(-1.5, -1.0)) * (1.0 - ei(s.on(3.1, 3.5)));
-    if k < 0.04 {
+/// The enemy `b` in the note's helmet and cape. It looks at itself; it takes off, its head first, goes round, goes up, hangs
+/// there and swims a little; it looks down, and falls like a stone; and there it lies as its parachute opens.
+fn superhero(fx: &mut Fx, s: &Strike, b: &Blow) {
+    let lost = (s.blows.iter()).any(|x| x.ball == b.ball && x.popped && x.landed());
+    if !b.landed() || lost {
         return;
     }
-    let rings = s.since(DING);
-    let sways = 0.05 * ring(rings, 5.0, 0.8) + 0.03 * ring(s.since(-1.0), 3.0, 0.4);
-    let foot = (c.0, c.1 + 1.3);
-    let high = struck_up(s);
-    let place = Place::facing(up(foot, LOW), sways).scaled(1.0, k);
-    let mut t = Tool::new(place);
-    t.slab(&[(-1.75, -0.5), (1.75, -0.5), (1.3, 0.12), (-1.3, 0.12)], FAIR);
-    let long = TOP + 2.1;
-    t.bar(-0.78, 0.0, 0.78, long, FAIR);
-    t.bar(-0.55, 0.1, 0.55, long - 0.1, CREAM).flat();
-    for i in 0..5 {
-        let y = 1.75 + 0.56 * f64::from(i);
-        let on = s.age > 0.0 && s.b < 1.9 && (s.b > DING || high + 1.3 > y);
-        let w = 0.2 + 0.055 * f64::from(i);
-        t.bar(-w, y, w, y + 0.34, if on { LAMP } else { hex(0xc79a6b) }).flat();
-        for x in [-0.66, 0.66] {
-            t.dot((x, y + 0.17), 0.11, if on { LAMP } else { AMBER_LO }).flat();
-        }
-    }
-    fx.tool(t);
-    // the bell: its mouth down, where the ball comes from
-    let hangs = place.point((0.0, long + 1.05));
-    let swing = 0.5 * ring(rings, 5.0, 1.1);
-    let mut b = Tool::new(Place::facing(up(hangs, LOW + 0.5), swing).scaled(k, k));
-    b.dot((0.0, -1.0), 0.24, AMBER_LO);
-    b.slab(
-        &[
-            (-1.05, -0.98),
-            (-0.72, -0.62),
-            (-0.6, -0.1),
-            (-0.34, 0.16),
-            (0.34, 0.16),
-            (0.6, -0.1),
-            (0.72, -0.62),
-            (1.05, -0.98),
-        ],
-        AMBER,
-    )
-    .metal();
-    b.dot((0.0, 0.26), 0.2, AMBER).metal();
-    fx.tool(b);
-    if rings >= 0.0 {
-        let at = (hangs.0, hangs.1 + 0.5);
-        fx.star(up(at, LOW + 0.3), 2.1, LAMP, rings, s.seed + 5);
-        for i in 0..3 {
-            let u = seg(rings, 0.09 * f64::from(i), 0.45 + 0.09 * f64::from(i));
-            for a in [0.0, PI] {
-                if u > 0.0 && u < 1.0 {
-                    let line: Vec<(P, f64)> = (-4..=4)
-                        .map(|j| a + 0.13 * f64::from(j))
-                        .map(|a| (polar(at, a, 1.5 + 2.6 * u), 0.13 * (1.0 - u) + 0.02))
-                        .collect();
-                    fx.band(MID + 1.2, line, WHITE, 0.4, true, 1.0);
-                }
-            }
-        }
-        fx.scraps(up(at, MID + 2.0), rings, 1.3, 9, 5.0, FAIR, s.seed + 6);
-        fx.scraps(up(at, MID + 2.0), rings, 1.4, 9, 6.0, CREAM, s.seed + 7);
-        fx.dust(c, 2.6, s.on(1.0, 1.6), s.seed + 8);
-    }
-    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped) else {
-        return;
+    let (c, d) = (b.at, s.dir());
+    let north = -PI / 2.0;
+    let way: Vec<P> = smooth(&LOOP, 6).iter().map(|p| (d * p.0, p.1)).collect();
+    let u = s.on(TAKES_OFF, UP_THERE);
+    let (p, goes) = along_path(&way, eio(u));
+    let falls = ei(s.on(LOOKS_DOWN, BACK));
+    let hangs = s.on(UP_THERE, UP_THERE + 0.1) * (1.0 - s.on(LOOKS_DOWN, LOOKS_DOWN + 0.05));
+    let by = (p.0, p.1 * (1.0 - falls) + 0.12 * hangs * sin(s.t * 14.0));
+    let flies = s.on(TAKES_OFF, TAKES_OFF + 0.15) * (1.0 - s.on(UP_THERE - 0.1, UP_THERE + 0.05));
+    // where its head points: up the page, along its way, and up again; it tries the helmet on
+    let looks = 0.35 * bump(s.on(0.12, 0.26)) - 0.35 * bump(s.on(0.26, 0.42));
+    let swims = 0.2 * hangs * sin(s.t * 21.0);
+    let head = turn(north, goes, flies) + d * looks + swims;
+    // where the cape hangs or flies: down the page, behind it, and up as it falls
+    let drop = s.on(LOOKS_DOWN, LOOKS_DOWN + 0.1) * (1.0 - s.on(BACK + 0.05, BACK + 0.3));
+    let trails = if drop > 0.0 {
+        lerp(PI / 2.0, north + 2.0 * PI, drop)
+    } else {
+        turn(PI / 2.0, goes + PI, flies)
     };
+    let lands = s.since(BACK);
+    let left = 1.0 - ei(s.on(3.5, 3.85));
+    let at = |h: f64| up((c.0 + by.0, c.1 + by.1), h + 0.3 * -by.1);
+    let worn = pop(s.on(0.02, 0.16)) * left;
+    if worn > 0.05 {
+        // the cape, behind it
+        let wave = |i: f64| (0.10 + 0.16 * flies.max(drop)) * sin(s.t * 19.0 - 1.5 * i);
+        let long = lerp(0.82, 1.15, flies.max(drop));
+        let mut o = Tool::new(Place::along(at(LOW), trails).scaled(worn * long, worn));
+        o.slab(
+            &[
+                (-0.10, 0.86),
+                (0.90, 1.08 + wave(1.0)),
+                (1.75, 1.26 + wave(2.0)),
+                (2.50, 0.98 + wave(3.0)),
+                (2.18, 0.42 + wave(3.2)),
+                (2.62, -0.10 + wave(3.4)),
+                (2.20, -0.52 + wave(3.6)),
+                (2.44, -1.06 + wave(3.0)),
+                (1.60, -1.20 + wave(2.0)),
+                (0.80, -1.02 + wave(1.0)),
+                (-0.10, -0.86),
+            ],
+            MOLTEN,
+        );
+        for y in [0.42, -0.36] {
+            o.taper(
+                &[(0.9, y), (1.6, 1.15 * y + wave(1.6)), (2.1, 1.3 * y + wave(2.6))],
+                0.09,
+                0.04,
+                FOLD,
+            )
+            .flat();
+        }
+        fx.tool(o);
+        // the crash helmet, on its head: cream with an amber stripe, a strap; askew when it is back
+        let askew = 0.42 * d * eo(s.on(BACK, BACK + 0.15));
+        let mut o = Tool::new(Place::along(at(MID + 0.55), head + askew).scaled(worn, worn));
+        let arc = |x: f64, rx: f64, ry: f64| {
+            (0..=12)
+                .map(|i| PI * (f64::from(i) / 12.0 - 0.5))
+                .map(move |a| (x + rx * cos(a), ry * sin(a)))
+        };
+        let shell: Vec<P> = arc(0.36, 0.86, 1.12).chain(arc(0.36, 0.16, 1.0).rev()).collect();
+        o.slab(&shell, CREAM);
+        o.slab(&[(0.54, -0.2), (1.21, -0.17), (1.21, 0.17), (0.54, 0.2)], AMBER)
+            .flat();
+        let brim: Vec<P> = arc(0.36, 0.18, 1.14).chain(arc(0.24, 0.16, 1.1).rev()).collect();
+        o.slab(&brim, AMBER_LO);
+        fx.tool(o);
+    }
+    if s.b < TAKES_OFF {
+        // (what a fine helmet)
+        let q = at(MID + 1.0);
+        fx.star((q.0 + 0.5 * d, q.1 - 0.8, q.2), 0.9, WHITE, s.since(0.26), s.seed + 5);
+    }
+    fx.dust((c.0, c.1 + 0.8), 1.5, s.on(TAKES_OFF, TAKES_OFF + 0.5), s.seed + 6);
+    if flies > 0.0 {
+        fx.streaks(at(LOW), goes, 2.6 * flies, 0.8, WHITE, 0.75 * flies);
+    }
     fx.pose(
         b.ball,
         Pose {
-            off: (sin(sways) * high, -high),
-            lift: 0.35 * high,
-            squash: 0.22 * bump(s.on(0.0, 0.4)) - 0.26 * fade(rings, 0.12) - 0.3 * fade(s.since(1.0), 0.16),
-            way: PI / 2.0,
+            off: by,
+            lift: 0.3 * -by.1,
+            roll: (head - north).to_degrees(),
+            squash: 0.14 * flies + 0.16 * bump(s.on(LOOKS_DOWN, BACK)) - 0.34 * fade(lands, 0.18),
+            way: if lands >= 0.0 { PI / 2.0 } else { head },
             ..Pose::REST
         },
     );
+    if lands >= 0.0 {
+        thud(fx, c, 1.5, lands, s.seed + 7);
+        fx.cracks((c.0, c.1 + 0.6), 1.9, 7, 1.0, 0.75 * (1.0 - s.on(3.6, 4.2)), s.seed + 8);
+        fx.star(up(c, LOW), 1.9, AMBER, lands, s.seed + 9);
+        too_late(fx, s, (c.0, c.1 - 0.95), BACK, 1.25 * left);
+    }
 }
 
 // ---- Human cannonball, the third time: somebody has put the cake into the same barrel
@@ -663,6 +702,7 @@ fn cake_flies(fx: &mut Fx, s: &Strike, shot: &Shot, gun: &Gun) {
         0.72 * k,
         s.t,
         0.8,
+        false,
     );
     let mut t = Tool::new(place);
     t.oval((0.0, -1.45), 2.15, 0.26, hex(0xdfe7f2)).metal();
@@ -771,6 +811,7 @@ fn splat(fx: &mut Fx, s: &Strike, c: P) {
         0.66 * gone * grown,
         s.t,
         0.5,
+        false,
     );
     let mut t = Tool::new(place);
     layer(&mut t, 1.1, -0.05, 0.85, PINK, ICING);
@@ -802,14 +843,13 @@ fn splat(fx: &mut Fx, s: &Strike, c: P) {
 
 /// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, and sticks head down in the
 /// page and quivers; it waves a white flag, or only then its parachute opens, and comes down over it like a tent; or it goes
-/// clean through the page.
-fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
+/// clean through the page. (`bare`, with nothing on, it has only its legs to wave.)
+fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64, bare: bool) {
     const K: f64 = 0.72;
     // where it is on which beat: its hops, and its grave
     let mut hops = vec![(0.0, off(touch, way, -0.5, 0.0))];
     let mut last = s.aim.unwrap_or(touch);
-    // (beside the striker he is only in the way)
-    let mut later: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0 && s.nth % 3 != 1).collect();
+    let mut later: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0).collect();
     later.sort_by_key(|b| b.slot);
     for b in later {
         let (left, from) = hops[hops.len() - 1];
@@ -820,7 +860,7 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         }
     }
     let sticks = hops[hops.len() - 1].0 + STICKS;
-    // (with the bang the flag, and when that comes again the hole; the parachute beside the striker)
+    // (with the bang the flag, and when that comes again the hole; the parachute where nobody took its cape)
     let which = match s.nth % 6 {
         0 => 0,
         3 => 2,
@@ -863,10 +903,11 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     daredevil(
         fx,
         up((p.0, p.1 - high + sinks), MID + if stuck < 0.0 { 0.4 } else { 0.0 }),
-        points,
+        points + if bare && stuck > 0.4 { 0.16 * sin(s.t * 17.0) } else { 0.0 },
         K,
         s.t,
         limp,
+        bare,
     );
     if stuck < 0.0 {
         return;
@@ -893,9 +934,12 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
         rim.rod((x, -0.05), (x + 0.12, -0.34), 0.03, hex(0xa98a5c)).flat();
     }
     fx.tool(rim);
+    if bare {
+        return;
+    }
     let top = (grave.0 + 0.1 * dir, grave.1 + sinks - 2.55 * K);
     if which == 1 {
-        too_late(fx, s, top, sticks);
+        too_late(fx, s, top, sticks, 1.0);
         return;
     }
     // the white flag on the end of its stem
@@ -925,11 +969,11 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
 /// The parachute of the note that sticks head down in the page since the beat `sticks`: it shoots up out of its back, over
 /// the end of its stem at `top`, opens with a pop, hangs there in all its glory, and comes down over it like a tent, in which
 /// somebody looks for the way out.
-fn too_late(fx: &mut Fx, s: &Strike, top: P, sticks: f64) {
+fn too_late(fx: &mut Fx, s: &Strike, top: P, sticks: f64, k: f64) {
     const SEAMS: [f64; 6] = [-1.0, -0.64, -0.22, 0.22, 0.64, 1.0];
     let when = |u: f64| lerp(sticks, 3.75, u);
     let shot = eo(s.on(when(0.13), when(0.18)));
-    if shot <= 0.0 {
+    if shot <= 0.0 || k < 0.05 {
         return;
     }
     let open = pop(s.on(when(0.18), when(0.27)));
@@ -939,7 +983,7 @@ fn too_late(fx: &mut Fx, s: &Strike, top: P, sticks: f64) {
     let tall = lerp(lerp(0.8, 1.35, open), 2.25, down);
     let hem = lerp(lerp(0.5 * shot, 1.35, open), -1.55, down);
     let sway = 0.16 * open * (1.0 - down) * sin(TAU * 0.75 * (s.b - when(0.18))) + 0.10 * ring(inside, 4.0, 0.9);
-    let mut o = Tool::new(Place::facing(up(top, MID + 0.9), sway));
+    let mut o = Tool::new(Place::facing(up(top, MID + 0.9), sway).scaled(k, k));
     if down < 0.55 {
         for f in SEAMS {
             o.rod((0.0, 0.05), (wide * f, hem + 0.05), 0.045, CREAM).flat();

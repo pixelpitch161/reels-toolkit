@@ -382,8 +382,8 @@ It is what makes a hit a hit, and it is the same for everybody. When your own pi
 | `.hit(Hit { dust: 0.0, ..Hit::FULL })` | Any part of it: `star`, `light` (its colour and its rings), `chips` (off a note that the shot tears), `dust`, `jolt` |
 | `.hit(Hit::FULL.in_col(GOLD))` | In another colour than the side's |
 
-**What the ball loses is the ball's.** Its drink in drops that leave stains, the chips of its glass, the band on its mat that runs
-down, and of one that pops the shards, the instrument thrown out of it and the pool: all that goes by the blow alone, and no `Hit`
+**What the ball loses is the ball's.** Its drink in drops that leave stains, the chips of its glass, the gauge on its mat that runs
+dry, and of one that pops the shards, the instrument thrown out of it and the pool: all that goes by the blow alone, and no `Hit`
 switches it off. Nor does it switch off a blow that the rules add to the turn (`blow.kind`): the note that joins a chord, the drink
 that flies on from a popped ball, a shot that a dome throws back always have the whole shared hit.
 
@@ -636,7 +636,8 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   (the duck that sits down on the open pipe, the hat that hangs in the air), between beats 0.5 and 2: at the K.O. the camera stays two beats there
   and goes to the winner.
 - **An ordinary attack is three.** One idea with three endings, by count (`s.nth % 3`), the first the clearest: the opening card lies over the
-  first attack's wind-up, and one sees it from the hit on only.
+  first attack's wind-up, and one sees it from the hit on only. An ending that winds up on other beats than the first has its own row in
+  the table of wind-ups (`AGAIN` in `bf-barfight/src/cues/winds.rs`): the sound and the camera go by it.
 - Keep clear of the page's own: the damage number stands at the ball's upper right, a special's banner over the picture's upper left until
   beat 1.2. The joke goes below or to the left.
 
