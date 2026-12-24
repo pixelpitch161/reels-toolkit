@@ -25,7 +25,7 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(flamethrower).hit(BURNT),
-    lv2: Act::new(stopped_horn).marks(branded).hit(BURNT),
+    lv2: Act::new(stopped_horn).marks(branded).hit(SLAP),
     lv3: Act::new(horn_rip)
         .marks(printed)
         .camera(Wants::Shooter((1.6, 1.4), 3.4), -4.0, -1.0)
@@ -41,6 +41,15 @@ const BURNT: Hit = Hit {
     chips: 0.5,
     dust: 0.0,
     ..Hit::SOFT.in_col(ORANGE)
+};
+
+/// A slap: no fire here, a pale star as big as the mitt.
+const SLAP: Hit = Hit {
+    star: 1.2,
+    light: 0.8,
+    chips: 0.5,
+    dust: 0.8,
+    ..Hit::FULL.in_col(CUFF)
 };
 
 /// The firework is its own light: the ball's jolt, a pale ring, a little dust.
@@ -562,11 +571,11 @@ fn put_out(fx: &mut Fx, s: &Strike, b: &Blow) {
             smoke(fx, up(p, MID + 0.9), 0.55, hex(0xf2eef6), u, s.seed + 70 + i);
         }
     }
-    let side = roomy(s, b.at, 2.5);
+    let side = roomy(s, b.at, 2.8);
     let comes = s.on(UP - 0.45, UP);
     let goes = s.on(OFF, OFF + 0.45);
     if comes > 0.0 && goes < 1.0 {
-        let stand = (b.at.0 + 2.45 * side, b.at.1 + 0.5);
+        let stand = (b.at.0 + 2.8 * side, b.at.1 + 0.55);
         let hiss = s.on(HISS.0, HISS.0 + 0.1) * (1.0 - s.on(HISS.1, HISS.1 + 0.1));
         let at = (
             stand.0 + side * (2.2 * (1.0 - comes) + 3.0 * goes) + 0.1 * side * hiss,
@@ -1132,8 +1141,14 @@ fn stopped_horn(fx: &mut Fx, s: &Strike) {
         fx.lit(up(at, 2.2), ORANGE, 1.1, 3.2);
         return;
     }
-    let c = off(touch, way, 0.95, 0.0);
-    engulf(fx, s, c, 2.7, shot);
+    // what drove it burns out behind it
+    for i in 0..4u64 {
+        let u = seg(shot.age, 0.03 * i as f64, 0.5 + 0.07 * i as f64);
+        if u > 0.0 {
+            let p = off(ends, way, -1.9 - 1.2 * i as f64, 0.5 * rnd2(s.seed, 90 + i));
+            smoke(fx, up(p, MID), 0.8, REEK, u, s.seed + 90 + i);
+        }
+    }
     // slap: flat against the ball, and it slides off and lies there with a hole burnt in it
     let age = shot.age;
     let press = fade(age, 0.12);
