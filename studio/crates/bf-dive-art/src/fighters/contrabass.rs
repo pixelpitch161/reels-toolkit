@@ -20,7 +20,7 @@ const LAMP: V3 = [255.0, 150.0, 24.0];
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     match p.slot {
         Slot::Ability => backing_track(fx, s, p, b),
-        Slot::Lv2 => {}
+        Slot::Lv2 => slap_bass(fx, s, p, b),
         Slot::Lv3 => {}
         Slot::Low => the_elephant(fx, s, p, b),
     }
@@ -29,7 +29,7 @@ fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability => backed_onto(s, p, b, who),
-        Slot::Lv2 => Body::SAME,
+        Slot::Lv2 => on_the_seesaw(s, p, b, who),
         Slot::Lv3 => Body::SAME,
         Slot::Low => trampled(s, p, b, who),
     }
@@ -403,6 +403,324 @@ fn backing_track(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.blow(up(on, 24.0), None, PALE, 1.25, age, u64::from(seed));
         fx.shock(on, 190.0, seg(b, 0.0, 0.6), WHITE);
         fx.dust(on, 120.0, seg(b, 0.0, 0.9), u64::from(seed) + 3);
+    }
+}
+
+// ---- SLAP BASS
+
+/// The seesaw and the two that fly over it.
+struct Seesaw {
+    /// Its squares, the near end first, and which way it lies.
+    row: Vec<Sq>,
+    way: f64,
+    /// How much it tips, and how long it is.
+    tips: f64,
+    long: f64,
+    /// The way of the Contrabass up into the air and down on the near end.
+    jump: Throw,
+}
+
+/// It takes off, and the enemy comes down.
+const TAKES_OFF: f64 = -1.0;
+const COMES_DOWN: f64 = 1.0;
+
+impl Seesaw {
+    fn of(s: &Scene, p: &Played) -> Option<Seesaw> {
+        let row = p.told("plank")?.sq.clone();
+        let (&near, &end) = (row.first()?, row.last()?);
+        let long = Geo::SQ * row.len() as f64;
+        let from = p.steps.last().map_or(p.from, |step| step.1);
+        Some(Seesaw {
+            way: angle(s.at(near), s.at(end)),
+            tips: 78.0 / long,
+            long,
+            jump: Throw::new(up(s.at(from), 0.0), up(s.at(near), 0.0), 185.0).in_view(s, 56.0),
+            row,
+        })
+    }
+
+    /// How much of the way to its full height its near end is up.
+    fn high(&self) -> f64 {
+        self.long * dmath::sin(self.tips)
+    }
+
+    /// The Contrabass's height in its jump.
+    fn flies(&self, b: f64) -> P3 {
+        self.jump.at(seg(b, TAKES_OFF, 0.0))
+    }
+
+    /// The plank as it lies at beat `b`: its near end up, then slapped down, and in the end it is floor again.
+    fn plank(&self, s: &Scene, b: f64) -> Plate {
+        let up_ = eo(seg(b, -3.05, -2.05));
+        let tips = if b < 0.0 {
+            // (it goes down under its feet as it lands)
+            let near = self.high().min(if b > -0.5 { self.flies(b).2.max(0.0) } else { 1e9 });
+            dmath::asin(((self.high() - 2.0 * near) / self.long).clamp(-1.0, 1.0)) * up_
+        } else {
+            let swings = 1.0 + 0.16 * dmath::sin(13.0 * b) * dmath::exp(-3.4 * b);
+            self.tips * swings
+        };
+        let down = ei(seg(b, 1.15, 1.6));
+        let lies = 0.5 * self.long * dmath::sin(self.tips);
+        (Plate::of(s, &self.row).tipped(self.way, tips * (1.0 - down))).up(lies * up_ * (1.0 - down))
+    }
+
+    /// How far it is from being floor.
+    fn is_up(&self, b: f64) -> bool {
+        (-3.05..1.6).contains(&b)
+    }
+}
+
+/// The way of who flies: from the far end up over the stage, on somebody's head if there is one, and down.
+fn sails(s: &Scene, p: &Played, saw: &Seesaw, b: f64) -> Option<P3> {
+    let (plank, lands) = (p.told("plank")?, p.told("lands")?);
+    let sq = *saw.row.get(plank.n as usize)?;
+    let at = s.at(sq);
+    let from = saw.plank(s, 0.0).at((at.0, at.1, 0.0));
+    let to = s.at(lands.sq[0]);
+    let lift = 100.0 * lands.n;
+    let Some(&on) = lands.sq.get(1) else {
+        // down behind the Contrabass, and one little bounce
+        let u = seg(b, 0.0, COMES_DOWN);
+        let fly = Throw::new(from, up(to, 0.0), lift).in_view(s, 50.0);
+        let hops = 34.0 * hop(b, COMES_DOWN, COMES_DOWN + 0.35);
+        let at = fly.at(u);
+        return Some((at.0, at.1, at.2 + hops));
+    };
+    let head = up(s.at(on), 74.0);
+    if b < COMES_DOWN {
+        return Some(
+            Throw::new(from, head, lift)
+                .in_view(s, 50.0)
+                .at(seg(b, 0.0, COMES_DOWN)),
+        );
+    }
+    Some(Throw::new(head, up(to, 0.0), 40.0).at(seg(b, COMES_DOWN, COMES_DOWN + 0.4)))
+}
+
+fn on_the_seesaw(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
+    let (Some(saw), Some(plank)) = (Seesaw::of(s, p), p.told("plank")) else {
+        return Body::SAME;
+    };
+    let foot = s.foot(who);
+    let mid = s.mid(who);
+    let to = |at: P3| (at.0 - mid.0, at.1 - mid.1, at.2 + MID - mid.2);
+    let on = |q: &&Sq| dist(s.at(**q), foot) < 60.0;
+    if who == p.who {
+        if b < TAKES_OFF {
+            // (it may still be on its way over it)
+            let ride = match saw.row.iter().find(on) {
+                Some(_) if saw.is_up(b) => saw.plank(s, b).rides(s, who, foot),
+                _ => Body::SAME,
+            };
+            let ducks = hop(b, -1.45, -0.98);
+            return ride.and(Body {
+                squash: (1.0 + 0.16 * ducks, 1.0 - 0.24 * ducks),
+                ..Body::SAME
+            });
+        }
+        if b < 0.0 {
+            return Body {
+                by: to(saw.flies(b)),
+                roll: 9.0 * wave(1.5 * b),
+                ..Body::SAME
+            };
+        }
+        let near = s.at(saw.row[0]);
+        let ride = if saw.is_up(b) {
+            saw.plank(s, b).rides(s, who, near)
+        } else {
+            Body::SAME
+        };
+        let flat = hop(b, -0.02, 0.4);
+        return ride.and(Body {
+            squash: (1.0 + 0.3 * flat, 1.0 - 0.36 * flat),
+            ring: if saw.is_up(b) { 0.0 } else { 1.0 },
+            ..Body::SAME
+        });
+    }
+    if plank.who.first() == Some(&who) && b >= 0.0 {
+        let Some(at) = sails(s, p, &saw, b) else {
+            return Body::SAME;
+        };
+        let ends = COMES_DOWN + 0.4;
+        if b >= ends {
+            return Body::SAME;
+        }
+        let flat = hop(b, COMES_DOWN - 0.02, COMES_DOWN + 0.25);
+        return Body {
+            by: to(at),
+            roll: 540.0 * seg(b, 0.0, COMES_DOWN) + 180.0 * eo(seg(b, COMES_DOWN, ends)),
+            squash: (
+                1.0 + 0.2 * flat - 0.18 * hop(b, 0.0, 0.4),
+                1.0 - 0.26 * flat + 0.24 * hop(b, 0.0, 0.4),
+            ),
+            ..Body::SAME
+        };
+    }
+    let friend = p.told("lands").and_then(|l| l.who.get(1).copied());
+    let bonk = if friend == Some(who) {
+        let u = b - COMES_DOWN;
+        let k = seg(u, -0.02, 0.05) * (1.0 - spring(seg(u, 0.1, 0.9)));
+        Body {
+            squash: (1.0 + 0.34 * k, 1.0 - 0.42 * k),
+            ..Body::SAME
+        }
+    } else {
+        Body::SAME
+    };
+    match saw.row.iter().find(on) {
+        // Along for the ride: a hop as it tips.
+        Some(q) if saw.is_up(b) => {
+            let i = saw.row.iter().position(|r| r == q).unwrap_or(0) as f64;
+            let ride = saw.plank(s, b).rides(s, who, foot);
+            ride.and(Body::up(14.0 * i * hop(b, 0.0, 0.5))).and(bonk)
+        }
+        _ => bonk.and(Body::up(12.0 * hop(b, 0.02, 0.3))),
+    }
+}
+
+/// Its ears on the ball of fighter `who`, that beat as wings do, and its trunk before it, `k` of them there.
+fn ears_on(fx: &mut Fx, s: &Scene, who: usize, (way, k): (f64, f64), open: f64, trunk_up: f64, b: f64) {
+    if k <= 0.02 {
+        return;
+    }
+    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
+    let k = k * r / MID;
+    // (its face is always half turned to us)
+    let way = turned(dmath::PI / 2.0, way, 0.4);
+    let low = (mid.0, mid.1, mid.2 - MID * k);
+    let mut c = Critter::new(behind(low, 26.0), way, k);
+    ears(&mut c, (-4.0, 27.0, 52.0), 1.5, open);
+    c.draw(fx);
+    let mut c = Critter::new(behind(low, -26.0), way, k);
+    let sway = 5.0 * wave(0.5 * b);
+    let hangs = [
+        (39.0, 0.0, 34.0),
+        (54.0, 0.4 * sway, 22.0),
+        (59.0, sway, 2.0),
+        (70.0, 1.4 * sway, -6.0),
+    ];
+    let toots = [
+        (39.0, 0.0, 34.0),
+        (62.0, 0.0, 34.0),
+        (72.0, 0.0, 56.0),
+        (62.0, 0.0, 76.0),
+    ];
+    let pts: Vec<P3> = hangs
+        .iter()
+        .zip(&toots)
+        .map(|(p, q)| between(*p, *q, trunk_up))
+        .collect();
+    trunk(&mut c, &pts, (12.5, 7.0), SKIN);
+    for side in [-1.0, 1.0] {
+        c.bend(
+            &[
+                (36.0, 15.0 * side, 26.0),
+                (50.0, 19.0 * side, 19.0),
+                (60.0, 18.0 * side, 27.0),
+            ],
+            5.4,
+            2.4,
+            IVORY,
+        );
+    }
+    c.draw(fx);
+}
+
+fn slap_bass(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let (Some(saw), Some(plank)) = (Seesaw::of(s, p), p.told("plank")) else {
+        return;
+    };
+    let near = s.at(saw.row[0]);
+    let seed = p.sn;
+    if saw.is_up(b) {
+        // a log under its middle
+        let lies = saw.plank(s, b);
+        let mid = lies.mid();
+        let rises = eo(seg(b, -3.05, -2.05)) * (1.0 - ei(seg(b, 1.15, 1.6)));
+        let across = |k: f64| up(polar(mid, saw.way + dmath::PI / 2.0, k), 17.0 * rises - 6.0);
+        Hole::of(s, &saw.row).draw(fx);
+        if rises > 0.3 {
+            fx.pipe(
+                &[(across(-62.0), 15.0), (across(0.0), 15.0), (across(62.0), 15.0)],
+                WOOD,
+                0.0,
+            );
+            fx.pipe(
+                &[(across(60.0), 10.5), (across(63.5), 10.5)],
+                [238.0, 200.0, 146.0],
+                0.0,
+            );
+        }
+        let foe = plank.who.first().copied();
+        let lies = match foe.filter(|_| b < 0.0).zip(saw.row.get(plank.n as usize)) {
+            Some((v, &q)) => lies.ring(s, v, s.at(q)),
+            None => lies.ring(s, p.who, near),
+        };
+        lies.draw(fx);
+    }
+    // Its ears come out, and it flies with them.
+    let k = spring(seg(b, -3.7, -3.2)) * (1.0 - ei(seg(b, 1.7, 2.0)));
+    let beats = if b < TAKES_OFF {
+        0.72 + 0.1 * wave(b)
+    } else {
+        0.95 + 0.5 * wave(3.0 * b)
+    };
+    let open = if b > 0.0 {
+        lerp(0.35, 0.75, spring(seg(b, 0.05, 0.7)))
+    } else {
+        beats
+    };
+    let toots = seg(b, TAKES_OFF - 0.2, TAKES_OFF) * (1.0 - seg(b, 0.5, 0.8));
+    ears_on(fx, s, p.who, (saw.way, k), open, toots, b);
+    // Slap.
+    if b >= 0.0 {
+        let age = b * s.beat;
+        fx.blow(up(near, 16.0), None, [255.0, 240.0, 170.0], 1.3, age, u64::from(seed));
+        fx.shock(near, 170.0, seg(b, 0.0, 0.5), WHITE);
+        fx.dust(near, 110.0, seg(b, 0.0, 0.8), u64::from(seed) + 5);
+        for (i, side) in [-1.0f64, 1.0].into_iter().enumerate() {
+            let at = polar(near, saw.way + side * dmath::PI / 2.0, 48.0);
+            fx.chips(
+                up(at, 12.0),
+                Some(saw.way + side * 1.4),
+                age,
+                0.7,
+                5,
+                260.0,
+                CRUMB,
+                u64::from(seed) + i as u64,
+            );
+        }
+    }
+    let Some(&foe) = plank.who.first() else { return };
+    let Some(lands) = p.told("lands") else { return };
+    // Up it goes.
+    if let Some(u) = after(b, 0.0, COMES_DOWN) {
+        let way: Vec<P3> = (0..=8)
+            .filter_map(|i| sails(s, p, &saw, (b - 0.34 * (1.0 - f64::from(i) / 8.0)).max(0.0)))
+            .map(|at| (at.0, at.1, at.2 + MID))
+            .collect();
+        fx.trail(&way, 40.0, s.color(foe), 0.75 * (1.0 - 0.6 * u));
+    }
+    if b >= COMES_DOWN {
+        let age = (b - COMES_DOWN) * s.beat;
+        match lands.who.get(1).zip(lands.sq.get(1)) {
+            Some((&friend, &q)) => {
+                fx.blow(up(s.at(q), 88.0), None, s.color(foe), 1.0, age, u64::from(seed) + 9);
+                let k = there(b, COMES_DOWN + 0.1, COMES_DOWN + 1.2, 0.2);
+                dizzy(fx, s.top(friend), 1.2 * (b - COMES_DOWN), k, GOLD);
+            }
+            None => {
+                fx.dust(
+                    s.at(lands.sq[0]),
+                    90.0,
+                    seg(b, COMES_DOWN, COMES_DOWN + 0.7),
+                    u64::from(seed) + 9,
+                );
+            }
+        }
     }
 }
 
