@@ -547,7 +547,7 @@ impl<'m> Show<'m> {
             .map_or(t, |l| l.t.0 + SLIDES * (l.t.1 - l.t.0));
         let leaves = slides.max(t + LEAVES);
         let way = (leaves, (t + LANDS).max(leaves + FLIES));
-        let (_, lands) = self.jump(who, way, gap, |from| Jump {
+        let (leaves, lands) = self.jump(who, way, gap, |from| Jump {
             who,
             t: way,
             from,
@@ -566,7 +566,13 @@ impl<'m> Show<'m> {
                 (4.0 * f64::from(self.m.clock.bars) + 9.0, stays.0, stays.1),
             ],
         });
-        self.outs.push(Exit { who, by, t, lands });
+        self.outs.push(Exit {
+            who,
+            by,
+            t,
+            leaves,
+            lands,
+        });
     }
 
     /// The place in the crowd somebody at `q`, hit from `a`, is thrown to: close by and on the way of the hit, not where
@@ -655,6 +661,7 @@ fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
     }
     for o in &mut cues.outs {
         s(&mut o.t);
+        s(&mut o.leaves);
         s(&mut o.lands);
     }
     cues.victory.iter_mut().for_each(s);

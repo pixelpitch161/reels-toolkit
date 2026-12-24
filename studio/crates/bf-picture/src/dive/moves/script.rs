@@ -8,7 +8,7 @@ use bf_dive::kit::Slot;
 use bf_dive::record::{CARRIED, Cause, Match, What};
 use bf_dive::stage::Sq;
 
-use super::super::cue::Cues;
+use super::super::cue::{Cues, Exit};
 use super::super::fighters::Fighters;
 use super::super::fx::{DUST, Fx, MID, Struck, angle, dist, polar, seg, up};
 use super::super::geo::Geo;
@@ -132,6 +132,9 @@ impl Stay {
     }
 }
 
+/// How long it takes until nothing is left of what was done to the ball of somebody knocked out, seconds.
+const OVER: f64 = 0.12;
+
 /// The fighters' moves in one fight, and their drawings.
 #[derive(Clone, Default)]
 pub struct Script {
@@ -145,8 +148,8 @@ pub struct Script {
     stays: Vec<Stay>,
     /// Those that the floor has taken along: which of the stays, from which beat after it came, and as it is from then on.
     rides: Vec<(usize, f64, Stay)>,
-    /// When whoever is knocked out sets off: nothing is done to its ball any more.
-    outs: Vec<(usize, f64)>,
+    /// Whoever is knocked out: from then on nothing more is done to its ball.
+    outs: Vec<Exit>,
     /// Who is sent over the boards.
     skids: Vec<Skid>,
 }
@@ -190,7 +193,7 @@ impl Script {
             plays: Vec::new(),
             stays: Vec::new(),
             rides: Vec::new(),
-            outs: cues.outs.iter().map(|o| (o.who, o.t)).collect(),
+            outs: cues.outs.clone(),
             skids: (cues.extras.jumps.iter().filter(|j| j.slides))
                 .map(|j| Skid {
                     who: j.who,
@@ -371,8 +374,23 @@ impl Script {
             })
     }
 
-    /// What all of them do to the ball of fighter `who` at `t`.
+    /// What is done to the ball of fighter `who` at `t`. Whoever is knocked out flies off from where its ball is seen
+    /// at that moment; whatever else was done to it is over soon after.
     pub(in super::super) fn body(&self, geo: &Geo, fighters: &Fighters, who: usize, t: f64) -> Body {
+        let Some(out) = self.outs.iter().find(|o| o.who == who && t > o.t) else {
+            return self.together(geo, fighters, who, t);
+        };
+        let by = self.together(geo, fighters, who, out.t).by;
+        let left = 1.0 - seg(t, out.leaves, out.lands);
+        let rest = self.together(geo, fighters, who, t);
+        Body {
+            by: (by.0 * left, by.1 * left, by.2 * left),
+            ..rest.part(1.0 - seg(t, out.t, out.t + OVER))
+        }
+    }
+
+    /// What all the moves together do to the ball of fighter `who` at `t`.
+    fn together(&self, geo: &Geo, fighters: &Fighters, who: usize, t: f64) -> Body {
         let mut body = Body::SAME;
         if self.plays.is_empty() && self.stays.is_empty() {
             return body;
@@ -384,10 +402,7 @@ impl Script {
         for (p, b, art) in self.playing(t) {
             body = body.and((art.body)(&s, p, b, who));
         }
-        match self.outs.iter().find(|o| o.0 == who) {
-            Some(&(_, out)) if t > out => body.part(1.0 - seg(t, out, out + 0.12)),
-            _ => body,
-        }
+        body
     }
 
     /// Draws all of them at `t` on the stage's `sheet` and off it; `pics` shows the fighters' pictures.

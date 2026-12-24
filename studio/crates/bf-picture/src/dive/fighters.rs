@@ -654,6 +654,7 @@ mod tests {
     use bf_dive::stage::StageMap;
 
     use super::super::fixtures::few;
+    use super::super::moves::{Art, Arts};
     use super::super::picture_time;
     use super::*;
 
@@ -677,6 +678,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every move holds everybody's ball somewhere else, and makes it small. Whoever is knocked out stays there until
+    /// it flies off, and goes from there straight into the hands that wait for it; it is as big as ever soon after the
+    /// hit.
+    #[test]
+    fn the_knocked_out_fly_off_from_where_they_are_seen() {
+        const ASIDE: Art = Art {
+            body: |_, _, _, _| Body {
+                by: (70.0, -40.0, 90.0),
+                scale: 0.6,
+                ..Body::SAME
+            },
+            ..Art::NONE
+        };
+        let mut seen = 0;
+        for s in few() {
+            let (grey, mut fs) = (vec![[200.0; 3]; s.m.fighters.len()], s.fighters.clone());
+            fs.moved_by(Arc::new(Script::new(
+                s.m,
+                &s.cues,
+                Arts(|_| Some(&ASIDE)),
+                &grey,
+                &grey,
+            )));
+            for o in &s.cues.outs {
+                // how far it is from where the rules have it
+                let off = |t: f64| {
+                    let (p, q) = (fs.pose(o.who, t).expect("a ball"), fs.bare(o.who, t).expect("a ball"));
+                    [p.c - q.c, p.r - q.r, p.lift - q.lift]
+                };
+                // (some are hurt by what stands on the stage while nobody plays a move)
+                let there = off(o.t);
+                if there == [0.0; 3] {
+                    continue;
+                }
+                for k in 1..=40 {
+                    let t = lerp(o.t, o.lands - 1e-6, f64::from(k) / 40.0);
+                    let left = 1.0 - seg(t, o.leaves, o.lands);
+                    let same = |i: usize| (off(t)[i] - left * there[i]).abs() < 1e-6;
+                    assert!(
+                        (0..3).all(same),
+                        "{} at {t:.2}: {:?}, {left:.2} of {there:?}",
+                        o.who,
+                        off(t)
+                    );
+                    seen += 1;
+                }
+                assert_eq!(fs.pose(o.who, o.t + 0.13).expect("a ball").scale, 1.0);
+            }
+        }
+        assert!(seen > 4000, "{seen} moments looked at");
     }
 
     /// A hit ball's flash: at most two frames to the core, then its tint and squash stay small.

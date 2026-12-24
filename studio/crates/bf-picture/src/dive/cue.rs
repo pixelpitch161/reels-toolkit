@@ -122,6 +122,8 @@ pub struct Exit {
     pub by: Option<usize>,
     /// When the hit lands that does it.
     pub t: f64,
+    /// When it flies off the stage.
+    pub leaves: f64,
     /// When it is in the crowd's hands.
     pub lands: f64,
 }
