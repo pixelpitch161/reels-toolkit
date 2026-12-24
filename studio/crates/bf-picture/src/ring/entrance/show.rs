@@ -432,6 +432,8 @@ pub(super) enum Great {
 
 /// The size of the great cloths before their outline.
 pub(super) const GREAT_W: i32 = 326;
+/// How far from their edges, across and up, the words on them begin at the least.
+pub(super) const GREAT_HEM: (i32, i32) = (12, 14);
 /// The row they hang from.
 pub(super) const GREAT_Y: i32 = 84;
 

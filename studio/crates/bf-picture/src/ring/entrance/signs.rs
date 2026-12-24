@@ -9,6 +9,7 @@ use super::hall::Kit;
 use super::letters::{Hang, Ink, small};
 use super::px::{self, Area, Px, WI, change, clamp01, mixc, mul, paint, put, ramp_of, tone};
 use super::{graded, u8s};
+use crate::config::SAFE;
 use crate::font;
 use crate::img::{Img, Rgb8};
 use crate::ui::{AbilityRow, DrawLog, Fighter, HudPart, HudPlan, HudSide, Kind, NameFace, PxBox, words};
@@ -17,18 +18,19 @@ use bf_core::dmath;
 /// The rows of a sign, for the left one, before it leans: the names', the bar's, the record's, the specials' and how
 /// far apart these are.
 pub(super) const NAME_Y: i32 = 102;
-const BAR: (i32, i32, i32, i32) = (14, 134, 117, 127);
+const BAR: (i32, i32, i32, i32) = (OUTER, 134, 117, 127);
 const RECORD_Y: i32 = 119;
 const ROW_Y: i32 = 129;
 const ROW_H: i32 = 9;
-/// The outer ends of the tags and of the specials' names, and the column no line of the sign goes past.
-const TAG_X: i32 = 14;
-const MOVE_X: i32 = 38;
+/// The outer end of all that is written on a sign: the safe area begins there. The specials' names stand behind their tags.
+/// And the column no line of the sign goes past.
+const OUTER: i32 = SAFE.0;
+const MOVE_X: i32 = OUTER + 24;
 const INNER: i32 = 162;
 /// The inner end of the health number, and the least room between it and the name.
 const NUMBER_X: i32 = 160;
 /// How much room a name has.
-pub(super) const NAME_W: i32 = 112;
+pub(super) const NAME_W: i32 = 106;
 /// The signs' face, from its top to its foot, for what must stay clear of it.
 pub(super) const FACE: (i32, i32) = (96, 164);
 
@@ -49,7 +51,7 @@ pub(super) fn plan() -> HudPlan {
 pub fn sign_holds(name: &str, special: &str) -> bool {
     let name = crate::names::hud(name);
     let room = NUMBER_X - super::letters::tall_w("1000", 1) - 3 - BAR.0;
-    NameFace::of(name, NAME_W).width(name) <= room && line_w(special, true) <= INNER - TAG_X
+    NameFace::of(name, NAME_W).width(name) <= room && line_w(special, true) <= INNER - OUTER
 }
 
 /// How many pixels lower the signs stand at the picture's column `x` than where [`plan`] says: they lean.
@@ -161,6 +163,10 @@ pub(super) fn sign(
             }
         }
     }
+    // (each thing's place is filed as it is at rest, whatever blow shakes the sign)
+    let file = |log: &mut DrawLog, (x0, y0, x1, y1): PxBox, kind: Kind, what: &str| {
+        log.note(x0 - dx, y0 - dy, x1 - dx, y1 - dy, kind, what);
+    };
     let f = s.f;
     let look = kit.look;
     let own_ramp = &kit.ramp[k];
@@ -200,7 +206,7 @@ pub(super) fn sign(
         }
     }
     let (xa, xb, ya, yb) = side.bar;
-    log.note(xa - 1, ya - 1, xb + 1, yb + 1, Kind::Panel, &format!("hp bar {}", f.name));
+    file(log, (xa, ya, xb, yb), Kind::Panel, &format!("hp bar {}", f.name));
     // the name
     if !own(img, HudPart::Name, &side) {
         let ink = Ink::shaded(light, tint).out(INK);
@@ -208,7 +214,7 @@ pub(super) fn sign(
         super::letters::name(img, side.face, &f.name, (x, side.y), pen.hang(), ink, &plan.lows(k, &f.name), s.lit);
         let w = side.face.width(&f.name);
         let x0 = if k == 0 { x } else { x - w };
-        log.note(x0, side.y, x0 + w, side.y + 12, Kind::Label, &f.name);
+        file(log, (x0, side.y, x0 + w, side.y + 12), Kind::Label, &f.name);
     }
     // the number
     let (number, top, foot) = if dead {
@@ -227,7 +233,7 @@ pub(super) fn sign(
     let y = pen.y(f64::from(NUMBER_X - w / 2), NAME_Y);
     super::letters::tall(img, &number, (x, y), back, Ink::shaded(top, foot).out(INK), &super::letters::level);
     let x0 = if k == 0 { x - w } else { x };
-    log.note(x0, y, x0 + w, y + 12, Kind::Label, &number);
+    file(log, (x0, y, x0 + w, y + 12), Kind::Label, &number);
     // the record
     if let Some(r) = &s.record {
         let w = line_w(r, false);
@@ -256,7 +262,7 @@ pub(super) fn sign(
             small(img, ch.encode_utf8(&mut [0; 4]), (at, y), Hang::Left, 1, c, None);
             at += font::ADV;
         }
-        log.note(x0, y, x0 + w, y + 7, Kind::Label, r);
+        file(log, (x0, y, x0 + w, y + 7), Kind::Label, r);
     }
     // the specials
     let dim = look.dim.map(|c| graded(px::f3(c)));
@@ -268,7 +274,7 @@ pub(super) fn sign(
             // a name with no room loses its wide spaces, then its tag
             let narrow = line_w(&row.name, false) > INNER - MOVE_X;
             let no_tag = row.tag.is_empty() || line_w(&row.name, narrow) > INNER - MOVE_X;
-            let from = if no_tag { TAG_X } else { MOVE_X };
+            let from = if no_tag { OUTER } else { MOVE_X };
             let w = line_w(&row.name, narrow);
             // (the row a column of the name starts on, going with its word)
             let lows = pen.lows(&row.name, from, narrow);
@@ -295,11 +301,11 @@ pub(super) fn sign(
             let (tag, name) = if on { (tint, light) } else { (dim[1], dim[0]) };
             let name = mixc(name, [255, 255, 248], glow);
             if !no_tag {
-                let b = pen.line(img, &row.tag, (TAG_X, y), tag, false);
-                log.note(b.0, b.1, b.2, b.3, Kind::Label, &row.tag);
+                let b = pen.line(img, &row.tag, (OUTER, y), tag, false);
+                file(log, b, Kind::Label, &row.tag);
             }
             let b = pen.line(img, &row.name, (from, y), name, narrow);
-            log.note(b.0, b.1, b.2, b.3, Kind::Label, &row.name);
+            file(log, b, Kind::Label, &row.name);
             if let Some(u) = row.sweep.filter(|u| on && (0.0..1.0).contains(u)) {
                 // unlocked: a light runs over the letters, from the outer end
                 let at = f64::from(from - 5) + u * f64::from(w + 10);

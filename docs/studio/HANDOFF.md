@@ -1829,8 +1829,15 @@ the new look too. The original arena and the other eleven venues are untouched, 
   grey hall from a thing), and lays these back over the signs. A look whose `canvas_overlay` paints the *hall* (the Bass
   Flute's umbrellas over the crowd) says so with `Look::paints_hall`. Damage numbers keep below the signs (`NUMBER_ROOM`).
 - **The halves' light** follows the health on screen only (`Now::power`), never the result; no half is under .5.
+- **The card's cut** runs along another line than the classic divider: a look that works on the card itself (`Look::over_title`,
+  the Accordion's folded half) asks `PictureCtx::card_divider` for it. `PictureCtx::is_main_event` is there for the rare
+  thing that must differ here (the Trumpet's shaft of light, which has a hall above it to go up into).
 - **Never in it:** the app's name, white flashes, a hint at the result.
-- Tests: `cargo test --release -p bf-picture --lib entrance`.
+- **It loops:** on the way back everything on the card runs on the first moments' clock (`t - dur`), or it jumps at the seam.
+- Tests: `cargo test --release -p bf-picture --lib entrance` and `-p bf-content --lib main_event` (the loop, the same bytes
+  on every thread, the names' room on the signs, the desk's preview).
+- **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
+  now, `matchup` and `shell` above all): look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 

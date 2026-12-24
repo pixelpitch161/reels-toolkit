@@ -24,7 +24,7 @@ use super::PictureCtx;
 use super::state::BallState;
 use super::venue::{Kind, Mood};
 use crate::camera::{Cam, V3};
-use crate::config::{H, W};
+use crate::config::{H, SAFE, W};
 use crate::bold::shared::{BannerAt, banner_words};
 use crate::img::{Img, Rgb8};
 use crate::raster::Frame;
@@ -220,7 +220,8 @@ impl Entrance {
         let jolts = p.hud_jolts(t);
         let show = p.opening.as_ref().filter(|_| t < p.show.grid.t_glide);
         let plan = plan();
-        log.note(6, signs::FACE.0, 354, signs::FACE.1, NoteKind::Panel, "fight hud");
+        // (what is written on them: their frames reach further out)
+        log.note(SAFE.0, signs::FACE.0, SAFE.2, signs::FACE.1, NoteKind::Panel, "fight hud");
         let shifts = jolts.map(|j| (shake.0 + j.0, shake.1 + j.1));
         let boxes = [0, 1].map(|k| {
             let says = Says {
@@ -288,7 +289,8 @@ impl Entrance {
             let (w, h) = (art.w as i32, art.h as i32);
             let x = (WI - w) / 2;
             let name = if i == 0 { format!("{} {}", self.kit.names[p.win], self.kit.wins()) } else { "the question".into() };
-            log.note(x, show::GREAT_Y, x + w, show::GREAT_Y + h, NoteKind::Panel, &name);
+            let (dx, dy) = show::GREAT_HEM;
+            log.note(x + dx, show::GREAT_Y + dy, x + w - dx, show::GREAT_Y + h - dy, NoteKind::Panel, &name);
         }
     }
 
@@ -366,7 +368,10 @@ impl Entrance {
                 };
                 banner_words(img, log, &d.name, play, 2, (tx, y0 + 8));
             } else {
-                log.note(x0 + 2, y0 + 8, x1 - 2, y0 + 24, NoteKind::Caption, &d.name);
+                // (the words, where they hang when nothing shakes them)
+                let words = letters::tall_w(&d.name, 1);
+                let x = if left { x + cloth::PLATE_WORDS } else { x + w - cloth::PLATE_WORDS - words };
+                log.note(x, y0 + 8, x + words, y0 + 24, NoteKind::Caption, &d.name);
             }
         }
     }

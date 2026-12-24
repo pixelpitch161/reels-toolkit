@@ -366,6 +366,8 @@ pub(super) fn pennant(dye: Dye<'_>, w: i32, h: i32, pic: usize) -> Img<u8> {
 /// The widest a cloth with a move's name gets, and how far from its outer end the ball's middle is.
 pub(super) const PLATE_W: i32 = 346;
 pub(super) const PLATE_BALL: i32 = 17;
+/// And how far its words are.
+pub(super) const PLATE_WORDS: i32 = 32;
 
 /// The cloth with a move's name that drops from a fighter's sign: its ball is sewn on the outer end. `tail` at the
 /// inner end. `bare`: the words are not written on it, for somebody else plays with them.
@@ -396,7 +398,7 @@ pub(super) fn plate(dye: Dye<'_>, (light, tint): (Px, Px), k: usize, txt: &str, 
         Some(tone(f, rt, 0.5, x, y))
     });
     let mut a = outline(&a, [10, 6, 16]);
-    let (x, hang) = if k == 0 { (32, Hang::Left) } else { (w + 2 - 32, Hang::Right) };
+    let (x, hang) = if k == 0 { (PLATE_WORDS, Hang::Left) } else { (w + 2 - PLATE_WORDS, Hang::Right) };
     if !bare {
         tall(&mut a, txt, (x, 9), hang, Ink::on_cloth(light, tint), &level);
     }
