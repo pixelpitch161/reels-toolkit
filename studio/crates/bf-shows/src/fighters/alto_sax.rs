@@ -6,15 +6,15 @@
 //!   word.)
 //! - LV2, CONSTELLATION (chain): night falls on the page, stars come out and join up into a giant saxophone, and its bell
 //!   fires a shooting star that goes from ball to ball and ties them into a constellation of its own. (Boxing's.)
-//! - LV3, SATELLITE (trap): a satellite in gold foil unfolds its wings, locks four brackets on a ball, goes round it for a
-//!   bar, ping, ping, ping, fires a column of light down on it, runs out of battery and falls on its head. (Boxing's, but
-//!   for the last part.)
+//! - LV3, SATELLITE (trap): a satellite in gold foil unfolds its wings and shoots four steel corners into the paper round
+//!   a ball, clack. It goes round it for a bar, ping, ping, ping, the corners a notch tighter each time, fires a column
+//!   of light down on it, folds its wings and goes home. (Boxing's.)
 //! - LOW, LAST DANCE (every ball): a mirror ball comes down and the page is a disco floor; everybody dances, the enemies
 //!   too, until the tiles under them shoot up. (Boxing's.)
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
-    rnd2, seg, sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2,
+    seg, sin,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, SILVER, SILVER_LO, SMOKE, Shot, Show,
@@ -25,7 +25,11 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(spotlight_solo),
     lv2: Act::new(constellation).marks(star_chart),
-    lv3: Act::new(satellite).marks(cross_hairs),
+    lv3: Act::new(satellite).marks(cross_hairs).hit(Hit {
+        star: 0.0,
+        light: 0.7,
+        ..Hit::FULL
+    }),
     low: Act::new(last_dance).marks(faded_tiles).hit(Hit {
         star: 0.0,
         dust: 0.0,
@@ -787,21 +791,62 @@ fn craft(fx: &mut Fx, at: P3, way: f64, k: f64, open: (f64, f64), blink: bool, d
     fx.tool(t);
 }
 
-/// The four brackets that lock on to `c`, `r` from its middle to their sides, turned by `turn`, `k` strong.
-fn brackets(fx: &mut Fx, c: P, r: f64, turn: f64, col: Col, k: f64) {
+/// One of its four steel corners, its outer corner at `at` and its two arms toward the ball, turned by `turn`: white
+/// steel with a lamp in it that is `hot`.
+fn corner(fx: &mut Fx, at: P3, turn: f64, k: f64, hot: f64) {
     if k <= 0.05 {
         return;
     }
-    let arm = 0.42 * r.min(2.4);
+    let arm = 1.05;
+    let ell = |g: f64| {
+        let w = 0.23 + g;
+        [(w, -w), (w, arm + g), (-w, arm + g), (-w, w), (-arm - g, w), (-arm - g, -w)]
+    };
+    let mut t = Tool::new(Place::facing(at, turn).scaled(k, k));
+    t.slab(&ell(0.09), INK)
+        .flat()
+        .slab(&ell(0.0), hex(0xf1f3fb))
+        .slab(&[(-0.23, arm), (0.23, arm), (0.23, arm - 0.2), (-0.23, arm - 0.2)], ORCHID)
+        .flat()
+        .slab(&[(-arm, -0.23), (-arm, 0.23), (0.2 - arm, 0.23), (0.2 - arm, -0.23)], ORCHID)
+        .flat()
+        .dot((0.0, 0.0), 0.2 * k, mix(ORCHID, WHITE, 0.1 + 0.9 * hot))
+        .flat();
+    fx.tool(t);
+}
+
+/// Where the `i`th corner stands round `c`, `r` from its middle to the sides, and how it is turned.
+fn corner_at(c: P, r: f64, i: usize) -> (P, f64) {
+    let an = i as f64 * TAU / 4.0;
+    (off(c, an, r, r), an)
+}
+
+/// All four of them in the paper round `c`, `r` out, `k` big.
+fn corners(fx: &mut Fx, c: P, r: f64, k: f64, hot: f64) {
     for i in 0..4 {
-        let an = turn + f64::from(i) * TAU / 4.0;
-        let corner = off(c, an, r, r);
-        let pts = vec![
-            (off(corner, an, -arm, 0.0), 0.15),
-            (corner, 0.15),
-            (off(corner, an, 0.0, -arm), 0.15),
-        ];
-        fx.band(MID + 0.4, pts, col, 0.42, true, k);
+        let (p, an) = corner_at(c, r, i);
+        corner(fx, up(p, 0.5), an, k, hot);
+    }
+}
+
+/// The clack with which they strike the paper round `c`, `age` seconds ago.
+fn struck_in(fx: &mut Fx, c: P, age: f64, seed: u64) {
+    if !(0.0..1.4).contains(&age) {
+        return;
+    }
+    for i in 0..4 {
+        let (p, an) = corner_at(c, LOCK, i);
+        let out = an + PI / 4.0;
+        fx.cracks(polar(p, out, 0.1), 1.0, 4, seg(age, 0.0, 0.08), 0.9 * (1.0 - seg(age, 0.9, 1.4)), seed + i as u64);
+        fx.dust(p, 0.75, seg(age, 0.02, 0.5), seed + 7 + i as u64);
+        let u = seg(age, 0.0, 0.24);
+        if u < 1.0 {
+            for a in [-0.55, 0.0, 0.55] {
+                let q = polar(p, out + a, 0.4 + 0.7 * eo(u));
+                let line = [(q, 0.03), (polar(q, out + a, 0.3), 0.11 * (1.0 - u) + 0.02), (polar(q, out + a, 0.8), 0.02)];
+                fx.band(MID + 2.0, line, WHITE, 0.0, true, 1.0);
+            }
+        }
     }
 }
 
@@ -809,8 +854,9 @@ fn brackets(fx: &mut Fx, c: P, r: f64, turn: f64, col: Col, k: f64) {
 const CRAFT: f64 = 0.88;
 const ORBIT: f64 = 3.3;
 const FIRES: f64 = 4.7;
-/// How far off its brackets stand at the hit.
+/// How far off its corners stand at the hit, and when it shoots them, beats.
 const LOCK: f64 = 1.72;
+const SHOOTS_FOUR: f64 = -0.42;
 
 fn satellite(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -832,10 +878,19 @@ fn satellite(fx: &mut Fx, s: &Strike) {
     let bob = 0.12 * sin(s.t * 3.0);
     let blink = s.b >= -2.6 && (s.b * 2.0).rem_euclid(1.0) < 0.45;
     if s.b < 0.0 {
-        if s.b > -0.9 {
-            // it aims: the brackets close in, turning
-            let on = ei(s.on(-0.9, 0.0));
-            brackets(fx, c, lerp(5.2, LOCK, on), 1.2 * (1.0 - on), ORCHID, s.on(-0.9, -0.6));
+        // it has its four corners in its claws, and shoots them, all at once
+        let flies = s.on(SHOOTS_FOUR, 0.0);
+        let there = pop(s.on(-1.3, -1.0));
+        if there > 0.0 {
+            fx.no_ring();
+            fx.paper().ring(c, 2.1, 0.12, ORCHID, 0.8 * there * (1.0 - flies));
+            for i in 0..4 {
+                let (to, an) = corner_at(c, LOCK, i);
+                let (from, _) = corner_at((p.0, p.1 + bob), 0.95, i);
+                let at = along(from, to, ei(flies));
+                let h = lerp(MID + 4.0, MID, ei(flies));
+                corner(fx, up(at, h), an + TAU * (1.0 - flies) * f64::from(u8::from(flies > 0.0)), 0.8 + 0.2 * flies, 1.0);
+            }
         }
         for (b, side) in [(-3.0, -1.0), (-2.5, 1.0)] {
             // clack: a wing is out
@@ -862,9 +917,10 @@ fn satellite(fx: &mut Fx, s: &Strike) {
             }
         }
         let wing = |b: f64| pop(s.on(b, b + 0.4));
+        let kicks = 0.5 * bump(s.on(SHOOTS_FOUR, 0.3));
         craft(
             fx,
-            up((p.0, p.1 + bob), MID + 3.6),
+            up((p.0, p.1 + bob - kicks), MID + 3.6),
             look,
             CRAFT * pop(rises),
             (wing(-3.0), wing(-2.5)),
@@ -882,20 +938,53 @@ fn satellite(fx: &mut Fx, s: &Strike) {
         );
         return;
     }
+    struck_in(fx, c, s.age, s.seed + 20);
     if caught.is_none() {
-        // nobody there: it shrugs its wings and drifts off
-        let gone = ei(s.on(0.5, 3.0));
-        craft(
-            fx,
-            up((end.0, end.1 - 7.0 * gone), MID + 3.6),
-            angle(end, c) + 1.5 * gone,
-            CRAFT * (1.0 - s.on(2.2, 3.2)),
-            (1.0, 1.0),
-            blink,
-            0.0,
-        );
+        // nobody there any more: it has a look; well, it fires all the same; and off it goes
+        let bare = s.blows.first().is_some_and(|b| b.popped);
+        let near = eio(s.on(0.4, 0.9)) * if bare { 1.0 } else { 0.0 };
+        let at = (end.0, end.1 + 0.7 * near);
+        let look = angle(end, c) + 0.35 * near * sin(PI * 2.0 * (s.b - 0.5)) * (1.0 - s.on(1.0, 1.1));
+        let goes = s.on(1.55, 2.6);
+        homeward(fx, at, look, goes, s.dir(), blink, s.t, s.seed);
+        corners(fx, c, LOCK, 1.0 - ei(s.on(1.9, 2.3)), 0.0);
+        if bare {
+            let since = s.since(1.15);
+            let burns = (1.0 - ei(seg(since, 0.2, 0.32))) * f64::from(u8::from(since >= 0.0));
+            if burns > 0.0 {
+                column(fx, &Ray { at: c, t: s.t, seed: s.seed }, at, burns, since);
+            }
+            if since > 0.1 {
+                let hole = eo(seg(since, 0.1, 0.25)) * (1.0 - s.on(3.6, 4.2));
+                fx.scorch(c, 1.7 * hole, 0.95, s.seed);
+                for i in 0..3u64 {
+                    let u = seg(since, 0.2 + 0.16 * i as f64, 0.9 + 0.16 * i as f64);
+                    fx.puff(up((c.0 + 0.3 * rnd2(s.seed, i), c.1 - 1.2 * u), 1.0 + u), 0.6, SMOKE, u, s.seed + 60 + i);
+                }
+            }
+        }
     }
     ping(fx, end, c, s.age, 1.0);
+}
+
+/// It folds its wings and flies home, `goes` of the way (0 to 1): to the side it came from and up out of the picture.
+#[allow(clippy::too_many_arguments)] // where it is and how it looks
+fn homeward(fx: &mut Fx, at: P, look: f64, goes: f64, dir: f64, blink: bool, t: f64, seed: u64) {
+    if goes >= 1.0 {
+        return;
+    }
+    let folds = 1.0 - eo(seg(goes, 0.0, 0.22));
+    let u = seg(goes, 0.12, 1.0);
+    let q = (at.0 - dir * 9.0 * u * u, at.1 - 5.0 * u * u - 0.5 * bump(seg(goes, 0.0, 0.3)));
+    if u > 0.0 {
+        let back = angle((q.0 - dir * 9.0, q.1 - 5.0), q);
+        for i in 0..5u64 {
+            let own = (t * 4.0 + i as f64 / 5.0).fract();
+            let p = off(q, back, 0.9 + 1.6 * own, 0.5 * rnd2(seed, i));
+            fx.puff(up(p, MID + 1.0), 0.45, WHITE, own, seed + i);
+        }
+    }
+    craft(fx, up(q, MID + 3.6), look + dir * 0.9 * eio(u), CRAFT, (folds, folds), blink, 0.0);
 }
 
 /// A ping from the dish at `from` on to the ball at `c`, `age` seconds after it.
@@ -932,9 +1021,11 @@ fn orbit(fx: &mut Fx, w: &Worn) {
         fx.dim(0.42 * (1.0 - eio(seg(b, 1.6, 3.4))));
         let p = polar(w.at, turned(b), far(b));
         let since = w.age - step(w.age) * w.beat;
-        let tight = LOCK - 0.11 * step(w.age).min(4.0) + 0.3 * fade(since, 0.16);
+        // (on every beat a notch tighter)
+        let done = step(w.age).min(4.0);
+        let tight = LOCK - 0.11 * (done - 1.0).max(0.0) - 0.11 * eo(since / 0.07) * done.min(1.0);
         let hot = fade(since, 0.25);
-        brackets(fx, w.at, tight, 0.0, mix(ORCHID, WHITE, 0.6 * hot), 1.0);
+        corners(fx, w.at, tight, 1.0, hot);
         if step(w.age) >= 1.0 {
             ping(fx, p, w.at, since, 0.8);
         }
@@ -964,52 +1055,42 @@ fn orbit(fx: &mut Fx, w: &Worn) {
     let way = angle(p, w.at);
     let burns = 1.0 - ei(seg(gone, 0.3, 0.46));
     if burns > 0.0 {
-        column(fx, w, p, burns, gone);
+        let ray = Ray { at: w.at, t: w.t, seed: w.seed };
+        column(fx, &ray, p, burns, gone);
     }
-    // out of battery: it hangs there for a moment, and then it does not
-    let falls = seg(gone, 0.5, 0.74);
-    let rest = seg(gone, 0.74, 1.1);
-    let top = polar(w.at, way + PI, 1.5);
-    let q = if falls < 1.0 {
-        along(p, top, ei(falls))
-    } else {
-        polar(w.at, way + PI - 0.5 * eo(rest), 1.5 + 1.5 * eo(rest))
-    };
-    let h = if falls < 1.0 {
-        lerp(MID + 3.6, MID + 0.6, ei(falls))
-    } else {
-        MID + 0.6 + 1.6 * bump(rest) - 1.4 * rest
-    };
-    let dead = f64::from(u8::from(gone > 0.46));
+    // its corners jump out of the paper
+    for i in 0..4 {
+        let (from, an) = corner_at(w.at, LOCK - 0.44, i);
+        let u = seg(gone, 0.02, 0.6);
+        if u < 1.0 {
+            let q = polar(from, an + PI / 4.0, 3.2 * eo(u));
+            let spin = an + 7.0 * eo(u) * if i % 2 == 0 { 1.0 } else { -1.0 };
+            corner(fx, up(q, 0.6 + 2.6 * bump(u)), spin, 1.0 - ei(seg(u, 0.75, 1.0)), 0.0);
+        }
+    }
     let shake = if gone < 0.46 { 0.07 * sin(w.t * 90.0) } else { 0.0 };
-    craft(
-        fx,
-        up((q.0 + shake, q.1), h),
-        way + 0.5 * dead * ei(falls) + 2.2 * eo(rest),
-        CRAFT * (1.0 - ei(seg(gone, 1.0, 1.2))),
-        (1.0, 1.0),
-        gone < 0.46,
-        dead * eo(seg(gone, 0.46, 0.56)),
-    );
-    let bonk = gone - 0.74;
-    if bonk >= 0.0 {
-        fx.star(up(top, MID + 0.2), 1.3, ORCHID, bonk, w.seed + 4);
-        fx.chips(up(top, MID + 0.5), None, bonk, 0.46, 9, 9.0, FOIL, w.seed + 5);
-        fx.chips(up(top, MID + 0.5), None, bonk, 0.46, 7, 9.0, PANEL, w.seed + 6);
-        fx.pose(
-            w.ball,
-            Pose {
-                off: polar((0.0, 0.0), way, 0.35 * ring(bonk, 3.0, 0.4)),
-                squash: -0.28 * fade(bonk, 0.2),
-                way,
-                ..Pose::REST
-            },
-        );
+    // ... and that was that: it goes home
+    let dir = if w.side == 0 { 1.0 } else { -1.0 };
+    homeward(fx, (p.0 + shake, p.1), way, seg(gone, 0.5, 1.18), dir, gone < 0.46, w.t, w.seed);
+    let smokes = seg(gone, 0.4, 1.2);
+    for i in 0..3u64 {
+        let u = seg(smokes, 0.2 * i as f64, 0.5 + 0.2 * i as f64);
+        if u > 0.0 && u < 1.0 {
+            let q = (w.at.0 + 0.5 * rnd2(w.seed, 90 + i), w.at.1 - 0.7 - 1.2 * u);
+            fx.puff(up(q, MID + 0.6 + u), 0.55, SMOKE, u, w.seed + 90 + i);
+        }
     }
 }
 
+/// Where a column of light comes down, and what makes it live.
+struct Ray {
+    at: P,
+    t: f64,
+    seed: u64,
+}
+
 /// The column of light from the satellite at `p` down on its ball, `k` of it left, `age` seconds old.
-fn column(fx: &mut Fx, w: &Worn, p: P, k: f64, age: f64) {
+fn column(fx: &mut Fx, w: &Ray, p: P, k: f64, age: f64) {
     let way = angle(p, w.at);
     let from = polar(p, way, 1.1);
     let wide = k * (1.0 + 0.08 * sin(w.t * 80.0));
@@ -1034,7 +1115,9 @@ fn column(fx: &mut Fx, w: &Worn, p: P, k: f64, age: f64) {
 fn cross_hairs(fx: &mut Fx, s: &Strike) {
     let Some(m) = s.marks.first() else { return };
     let c = s.blows.first().map_or(m.at, |b| b.at);
-    let k = s.on(3.9, 4.6);
+    // (one that burst had its column sooner)
+    let from = if s.blows.first().is_some_and(|b| b.popped) { 1.2 } else { 3.9 };
+    let k = s.on(from, from + 0.7);
     if k <= 0.0 {
         return;
     }
