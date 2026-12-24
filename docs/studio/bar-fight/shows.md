@@ -178,6 +178,7 @@ clockwise on the screen (0 is to the right, `PI / 2` down). Times are in seconds
 | `given`, `walls`, `marks` | What it gives to balls, the walls it writes, the places it marks on the page |
 | `foes`, `mates` | The balls standing as it lands: the other side's and its own (itself among them) |
 | `col`, `dark`, `seed` | Its side's colour and the dark one; this turn's own number for what chance decides |
+| `nth` | How many times this side has fired this very attack before in this match: 0, 1, 2 ... An ordinary attack comes six to ten times, so let it be another one each time: `match s.nth % 3`. Never by chance: chance shows the same twice running |
 | `side`, `dir()`, `page` | 0 on the left or 1 on the right; 1 or -1 to match; how big the page is |
 | `front(y, speed)` | Where a wave's front is in the page's row `y`, so that it meets every ball on that ball's own hit |
 
@@ -232,7 +233,7 @@ They leave at -2 (straight, boomerang), -2.5 (curve, bank), -3 (wave path, steps
 | Big ring | 11 | One shot, `reach` 3.6 | It lands, and something stands up all round. `fanfare`. |
 | Crash | 11 | No shot; `aim` and `reach` 1.8; a blow from above | Something heavy falls: its shadow and a lit mark grow through the aim, it comes down from `HIGH` with `HIGH * (1.0 - ei(u))`. |
 | Trap | 10 | One shot, `given: Left`; it goes off at 4 | What is put on the ball sits there and threatens (`wears`), then snaps. |
-| Shield | 9 | Its own ordinary shot, and a dome for every ball of its side at 0 | Build the dome through the aim (`given`, `age` below 0), keep it in `wears`, break it there. `brass_wall`. |
+| Shield | 7 | One shot, as strong as the ordinary one, and a dome for every ball of its side at 0 | **The shot is a thing of its own, never the ordinary attack once more**: best of all, what makes the dome hits the enemy too. Build the dome through the aim (`given`, `age` below 0), keep it in `wears`, break it there. `brass_wall`. |
 | Giant | 8 | One shot | The thing itself, far too big: 5 balls and more. |
 | Beam | 7 | One shot across the page, `marks` along it | From `me` to `shot.end()`, held while it burns. `high_c`. |
 | Every ball | 6 | No shot, no aim; blows from above an eighth apart, nearest first | It happens under or over each of them. `subsonic`. |
@@ -297,10 +298,19 @@ fn strum(fx: &mut Fx, s: &Strike) {
 
 **The camera** films a turn by what it strikes: the aim, then the ball the blow is meant for. Where a second act plays
 somewhere else (your own ball winds itself up, somebody rings a bell beside it, a cat lies on the page's edge), nobody sees
-it unless the attack has a row in `bf-picture/src/page/camera/acts.rs`: the fighter, the level, a circle round the shooter (its
-middle and radius in balls) or the page's lower edge, and from which beat to which. The camera goes there after the last blow
-in one glide, or takes it into the hit's picture where that costs little. A row only where it is needed: a turn has two
-pictures as it is.
+it unless the attack says so, in its own line of the table:
+
+```rust
+low: Act::new(scream).camera(Wants::Shooter((0.0, -1.0), 2.5), -4.0, -0.5),
+```
+
+- `Wants::Shooter((x, y), r)`: a circle beside the shooter, its middle and radius in balls (`x` is to the right on the left-hand
+  side and mirrored on the other). `Wants::Foes(r)`: every enemy ball that stands, each with `r` balls round it. `Wants::Foot(h)`: the
+  page's lower edge, `h` balls high.
+- The two numbers are the beats from which to which it counts. The camera goes there in one glide, or takes it into the hit's
+  picture where that costs little.
+- `--check` says in how many of these frames the camera has what it wants, and finds fault below a third. `--video` shows it.
+- A wish only where it is needed: a turn has two pictures as it is.
 
 ## Size
 
@@ -618,9 +628,20 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   thing the fighter beside it in its family throws.
 - Clear up. A second after the hit the page can be read again, and the next shooter starts on a clean one.
 - Put a joke where there is room for one. A good one is short.
+- **What hits is light**: white, cream or another light colour inside a thick dark line (black only with a bright rim). The page round the
+  ball is middle-bright on the hit and dark before it: steel grey, brass, oak and blue have a contrast of 1.2 to 2.3 there and are not seen on
+  a phone, cream has 2.8 on the hit and 10 before it.
+- **An ending for the ball that is gone.** Half of all specials burst a ball. What does one see then? The empty mat needs its own small joke
+  (the duck that sits down on the open pipe, the hat that hangs in the air), between beats 0.5 and 2: at the K.O. the camera stays two beats there
+  and goes to the winner.
+- **An ordinary attack is three.** One idea with three endings, by count (`s.nth % 3`), the first the clearest: the opening card lies over the
+  first attack's wind-up, and one sees it from the hit on only.
+- Keep clear of the page's own: the damage number stands at the ball's upper right, a special's banner over the picture's upper left until
+  beat 1.2. The joke goes below or to the left.
 
 **Don't**
 
+- **No special that fires the ordinary attack again**, bigger, twice or beside a dome. (`the_ordinary_attack_is_not_a_special` counts it.)
 - No glyph with a trail, no ball of light as the whole attack. `fx.shot` and `fx.trail` are for the small ones among many.
 - No whole white screen, no flicker, nothing that jumps to the beat over the whole picture. The mode has no flashes: the picture as
   a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it; the beat after the
@@ -629,8 +650,7 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   camera, and it should not feel as if it did.
 - **Nobody speaks.** The owner, on 23 December: "I don't want the fighters to "speak" during their attacks or moves." So no
   speech bubble, no written line, no spoken or shouted word, no stamp, sign or tag with letters on it: say it with a picture
-  (ENGLISH HORN's stamps are a cup of tea and a curled horn, each crossed out). Only MIC keeps the words it sings, because he
-  picked them himself.
+  (no crossed-out picture either: that is a sign). MIC sings without a word.
 - No names, no numbers either. The page has the special's name and the damage.
 - No ring, ropes, crowd, stage or lamps of a hall. This is a page of music on a desk: things fall on it, grow out of it, are
   printed on it.
