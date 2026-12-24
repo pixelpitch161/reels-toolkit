@@ -582,37 +582,40 @@ fn on_the_seesaw(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     }
 }
 
-/// Its ears on the ball of fighter `who`, that beat as wings do, and its trunk before it, `k` of them there.
+/// Its ears on the ball of fighter `who`, that beat as wings do (`open`: 1 is level), and its trunk before it, `k` of them there;
+/// it looks `way`, and toots with its trunk up by `trunk_up`.
 fn ears_on(fx: &mut Fx, s: &Scene, who: usize, (way, k): (f64, f64), open: f64, trunk_up: f64, b: f64) {
+    const HANGS: [(f64, f64); 7] = [
+        (0.0, -22.0),
+        (4.0, -39.0),
+        (13.0, -53.0),
+        (27.0, -60.0),
+        (41.0, -57.0),
+        (49.0, -46.0),
+        (47.0, -34.0),
+    ];
+    const TOOTS: [(f64, f64); 7] = [
+        (0.0, -22.0),
+        (24.0, -33.0),
+        (47.0, -28.0),
+        (59.0, -10.0),
+        (57.0, 14.0),
+        (47.0, 34.0),
+        (48.0, 54.0),
+    ];
     if k <= 0.02 {
         return;
     }
-    // (its face is always half turned to us)
-    let way = turned(dmath::PI / 2.0, way, 0.4);
-    wears(fx, s, who, way, k, (1.5, open));
-    let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
-    let k = k * r / MID;
-    let mut c = Critter::new(behind((mid.0, mid.1, mid.2 - MID * k), -27.0), way, k);
-    let sway = 5.0 * wave(0.5 * b);
-    let hangs = [
-        (39.0, 0.0, 34.0),
-        (54.0, 0.4 * sway, 22.0),
-        (59.0, sway, 2.0),
-        (70.0, 1.4 * sway, -6.0),
-    ];
-    let toots = [
-        (39.0, 0.0, 34.0),
-        (62.0, 0.0, 34.0),
-        (72.0, 0.0, 56.0),
-        (62.0, 0.0, 76.0),
-    ];
-    let pts: Vec<P3> = hangs
-        .iter()
-        .zip(&toots)
-        .map(|(p, q)| between(*p, *q, trunk_up))
-        .collect();
-    trunk(&mut c, &pts, (12.5, 7.0), SKIN);
-    c.draw(fx);
+    let turn = (1.5 * dmath::cos(way)).clamp(-1.0, 1.0);
+    let side = if turn < 0.0 { -1.0 } else { 1.0 };
+    face(fx, s, who, turn, k, 1.1 * (open - 0.72));
+    let pts: Trunk = std::array::from_fn(|i| {
+        let (p, q) = (HANGS[i], TOOTS[i]);
+        let sway = 0.6 * i as f64 * wave(0.5 * b - 0.08 * i as f64);
+        let at = (lerp(p.0, q.0, trunk_up) + sway, lerp(p.1, q.1, trunk_up));
+        on_face(s, who, (11.0 * turn + side * at.0, at.1))
+    });
+    hose(fx, s, who, &pts, k.min(1.0), &[]);
 }
 
 fn slap_bass(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -714,184 +717,362 @@ fn slap_bass(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 
 // ---- NEVER FORGETS
 
-/// Its trunk: five points from between its tusks on, which a curve goes through.
-type Trunk = [P3; 5];
+/// Its trunk: points from the middle of its face on, which a curve goes through.
+type Trunk = [P3; 7];
 
-/// Which way its head looks while it only waits: to the middle of the stage, half turned to us.
+/// Which way its head is turned while it only waits, from -1 (to our left) to 1: to the middle of the stage.
 fn waits(s: &Scene, who: usize) -> f64 {
-    let x = s.mid(who).0;
-    let side = ((0.5 * (s.geo.x0 + s.geo.x1()) - x) / 40.0 + 0.5).clamp(-1.0, 1.0);
-    dmath::PI / 2.0 * (1.0 - 0.62 * side)
+    ((0.5 * (s.geo.x0 + s.geo.x1()) - s.mid(who).0) / 40.0 + 0.5).clamp(-1.0, 1.0)
 }
 
-/// Which way it looks at fighter `foe`.
+/// The same when it looks at fighter `foe`.
 fn looks_at(s: &Scene, who: usize, foe: usize) -> f64 {
-    turned(dmath::PI / 2.0, angle(s.foot(who), s.foot(foe)), 0.62)
+    ((s.mid(foe).0 - s.mid(who).0) / 60.0).clamp(-1.0, 1.0)
 }
 
-/// Point `p` (ahead, right, up) of the head that the ball of fighter `who` is, looking `way`.
-fn of_head(s: &Scene, who: usize, way: f64, p: P3) -> P3 {
+/// Point `(x, y)` of the page that has the middle of fighter `who`'s ball in its middle, in the world.
+fn on_face(s: &Scene, who: usize, (x, y): (f64, f64)) -> P3 {
     let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
-    Critter::new((mid.0, mid.1, mid.2 - r), way, r / MID).spot(p)
+    Place::facing(mid, 0.0).point((x * r / MID, y * r / MID))
 }
 
-/// The trunk as it rests: down before its face, and up again.
-fn rests(s: &Scene, who: usize, way: f64, b: f64) -> Trunk {
-    let sway = 5.0 * wave(0.5 * b);
-    let at = |a: f64, r: f64, h: f64| of_head(s, who, way, (a, r, h));
-    [
-        at(34.0, 0.0, 38.0),
-        at(66.0, 0.0, 17.0),
-        at(98.0, 0.4 * sway, 32.0),
-        at(106.0, sway, 74.0),
-        at(82.0, 1.6 * sway, 98.0 + 0.6 * sway),
-    ]
+/// Where its trunk grows when its head is turned by `turn`.
+fn root(turn: f64) -> (f64, f64) {
+    (11.0 * turn, -22.0)
 }
 
-/// The trunk drawn back for a slap.
-fn drawn_back(s: &Scene, who: usize, way: f64) -> Trunk {
-    let at = |a: f64, h: f64| of_head(s, who, way, (a, 0.0, h));
-    [
-        at(34.0, 38.0),
-        at(58.0, 70.0),
-        at(24.0, 118.0),
-        at(-44.0, 126.0),
-        at(-92.0, 96.0),
-    ]
+/// The trunk as it rests: down before its face, along the boards to the side it looks to, and up again.
+fn rests(s: &Scene, who: usize, turn: f64, b: f64) -> Trunk {
+    const REST: [(f64, f64); 7] = [
+        (11.0, -22.0),
+        (15.0, -46.0),
+        (35.0, -63.0),
+        (61.0, -67.0),
+        (85.0, -61.0),
+        (99.0, -44.0),
+        (100.0, -23.0),
+    ];
+    let side = (2.0 * turn).clamp(-1.0, 1.0);
+    std::array::from_fn(|i| {
+        let (x, y) = REST[i];
+        let u = i as f64 / 6.0;
+        let sway = 5.0 * u * u * wave(0.5 * b - 0.15 * u);
+        on_face(s, who, (side * (x + sway), y + 0.6 * sway))
+    })
+}
+
+/// The trunk drawn back over its head for a slap.
+fn drawn_back(s: &Scene, who: usize, turn: f64) -> Trunk {
+    const BACK: [(f64, f64); 7] = [
+        (11.0, -22.0),
+        (44.0, -30.0),
+        (66.0, 6.0),
+        (50.0, 50.0),
+        (8.0, 70.0),
+        (-36.0, 64.0),
+        (-64.0, 42.0),
+    ];
+    let side = (4.0 * turn).clamp(-1.0, 1.0);
+    BACK.map(|(x, y)| on_face(s, who, (side * x, y)))
 }
 
 /// The trunk out as far as `to`.
-fn reaches(s: &Scene, who: usize, way: f64, to: P3) -> Trunk {
-    let root = of_head(s, who, way, (34.0, 0.0, 38.0));
-    let far = dist((root.0, root.1), (to.0, to.1));
-    let over = |u: f64, h: f64| {
-        let p = between(root, to, u);
-        (p.0, p.1, p.2 + h)
-    };
-    let lift = 18.0 + 0.12 * far;
+fn reaches(s: &Scene, who: usize, turn: f64, to: P3) -> Trunk {
+    let root = on_face(s, who, root(turn));
+    let lift = 18.0 + 0.12 * dist((root.0, root.1), (to.0, to.1));
     [
-        root,
-        over(0.2, 0.7 * lift),
-        over(0.5, 1.1 * lift),
-        over(0.82, 0.7 * lift),
-        to,
+        (0.0, 0.0),
+        (0.13, 0.5),
+        (0.31, 0.95),
+        (0.5, 1.1),
+        (0.7, 0.95),
+        (0.88, 0.5),
+        (1.0, 0.0),
     ]
+    .map(|(u, h)| {
+        let p = between(root, to, u);
+        (p.0, p.1, p.2 + h * lift)
+    })
 }
 
 fn between_all(p: &Trunk, q: &Trunk, u: f64) -> Trunk {
     std::array::from_fn(|i| between(p[i], q[i], u))
 }
 
-/// How thick it is `u` of the way along it.
+/// A line on a page, with how far along it each of its points is.
+struct Line {
+    pts: Vec<(f64, f64)>,
+    far: Vec<f64>,
+}
+
+impl Line {
+    fn through(pts: Vec<(f64, f64)>) -> Line {
+        let mut far = vec![0.0];
+        for w in pts.windows(2) {
+            far.push(far[far.len() - 1] + dist(w[0], w[1]));
+        }
+        Line { pts, far }
+    }
+
+    fn long(&self) -> f64 {
+        self.far.last().copied().unwrap_or(0.0)
+    }
+
+    /// The point `d` along it, and which way it runs there. (It goes straight on past its ends.)
+    fn at(&self, d: f64) -> ((f64, f64), f64) {
+        let last = self.pts.len().saturating_sub(2);
+        let i = self.far.partition_point(|&f| f <= d).saturating_sub(1).min(last);
+        let (p, q) = (self.pts[i], self.pts[i + 1]);
+        let long = (self.far[i + 1] - self.far[i]).max(1e-6);
+        // (its way turns evenly from one point to the next)
+        let way = |i: usize| angle(self.pts[i.saturating_sub(1)], self.pts[(i + 1).min(last + 1)]);
+        let u = (d - self.far[i]) / long;
+        (along(p, q, u), turned(way(i), way(i + 1), u.clamp(0.0, 1.0)))
+    }
+}
+
+/// A knot in its trunk: how far it is tied (0: not at all, 1), how much room it has (it keeps that when it has come undone), and
+/// the colour of who tied it.
+struct Knot {
+    tied: f64,
+    room: f64,
+    col: V3,
+}
+
+/// How thick the trunk is `u` of the way along it.
 fn thick(u: f64) -> f64 {
-    lerp(18.0, 9.5, u)
+    let left = 1.0 - u.clamp(0.0, 1.0);
+    7.0 + 7.5 * left * left
 }
 
-/// The point `u` of the way along the curve `line`, and which way it runs on the screen there.
-fn on_line(line: &[P3], u: f64) -> (P3, f64) {
-    let v = u.clamp(0.0, 1.0) * (line.len() - 1) as f64;
-    let i = (v as usize).min(line.len() - 2);
-    let (p, q) = (line[i], line[i + 1]);
-    let (x, y) = (q.0 - p.0, 0.88 * (q.2 - p.2) - 0.475 * (q.1 - p.1));
-    (between(p, q, v - i as f64), dmath::atan2(y, x))
-}
-
-/// Draws the trunk through `pts`, `out` (0 to 1) of it grown out, with its wrinkles and its tip; and the line it follows.
-fn hose(fx: &mut Fx, pts: &Trunk, out: f64) -> Vec<P3> {
-    // (a tube is darker than a page)
-    const TUBE: V3 = [196.0, 214.0, 255.0];
-    let whole = smooth(pts, 6);
-    let line: Vec<P3> = (0..=20)
-        .map(|i| behind(on_line(&whole, out * f64::from(i) / 20.0).0, -8.0))
-        .collect();
-    let pipe: Vec<(P3, f64)> = (line.iter().enumerate())
-        .map(|(i, &p)| (p, thick(i as f64 / 20.0)))
-        .collect();
-    fx.pipe(&pipe, TUBE, 0.0);
-    let one = |l: &[P3]| {
-        let d = (l[1].0 - l[0].0, l[1].1 - l[0].1, l[1].2 - l[0].2);
-        (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).sqrt()
+/// Draws the trunk through `pts` of fighter `who`, `out` (0 to 1) of it grown out, with `knots` in it, the first of them the
+/// nearest to its tip. Gives back where its tip is, and where each knot is.
+fn hose(fx: &mut Fx, s: &Scene, who: usize, pts: &Trunk, out: f64, knots: &[Knot]) -> (P3, Vec<P3>) {
+    // It is all on one page, before whoever is between its two ends.
+    let (mid, ball) = s.ball(who).unwrap_or((s.mid(who), MID));
+    let k = ball / MID;
+    let tip = pts[6];
+    let near = (0.5 * ((tip.1 + tip.2) - (mid.1 + mid.2)) + 8.0).max(28.0 * k);
+    let page = Place::facing(behind(mid, -near), 0.0);
+    let whole = s.geo.whole();
+    let view = s.geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+    let o = view.to_screen(page.at.0, page.at.1, page.at.2);
+    let px = k * view.px_per_unit(page.at.0, page.at.1, page.at.2);
+    if px < 1e-3 {
+        return (tip, vec![tip; knots.len()]);
+    }
+    let line = Line::through(
+        smooth(pts, 6)
+            .into_iter()
+            .map(|p| {
+                let q = view.to_screen(p.0, p.1, p.2);
+                ((q.0 - o.0) / px, (o.1 - q.1) / px)
+            })
+            .collect(),
+    );
+    let long = (out * line.long()).max(1.0);
+    // The way it takes, with a loop for every knot; what comes after the top of a loop goes over what came before.
+    const R: f64 = 17.0;
+    // (the first and the last point: where the knot begins and ends, half of the room that it takes)
+    const LOOP: [P3; 11] = [
+        (-1.5, 0.0, 0.0),
+        (-0.8, 0.0, 0.0),
+        (0.15, 0.4, 0.0),
+        (0.92, 1.15, 0.0),
+        (0.82, 2.0, 0.0),
+        (0.0, 2.4, 0.0),
+        (-0.82, 2.0, 0.0),
+        (-0.92, 1.15, 0.0),
+        (-0.15, 0.4, 0.0),
+        (0.8, 0.0, 0.0),
+        (1.5, 0.0, 0.0),
+    ];
+    let side = ((pts[4].0 - pts[0].0) / (20.0 * k)).clamp(-1.0, 1.0);
+    // The more of them there are, the tighter it is: thinner, and each of them smaller, with less room, and nearer to its tip.
+    let many = knots.iter().map(|k| k.room).sum::<f64>().max(1.0);
+    let tight = seg(many, 1.0, 5.0);
+    let fat = |u: f64| thick(u) * lerp(1.0, 0.64, tight);
+    let tail = 15.0 + 17.0 * (3.0 - many).clamp(0.0, 2.0);
+    // (and they all fit on it, also when it only reaches to somebody right beside it)
+    const LEAST: f64 = 0.85;
+    let room = (long - tail - 4.0).max(8.0) / many;
+    let r = (133.0 / (many * lerp(3.0, 2.2, tight)))
+        .min(R)
+        .min(room / (2.0 * LEAST));
+    let half = (0.5 * room / r).clamp(LEAST, lerp(1.5, 1.1, seg(many, 1.0, 2.0)));
+    let mut turn = LOOP;
+    (turn[0].0, turn[10].0) = (-half, half);
+    let shape = smooth(&turn, 3);
+    let at = |i: usize| long - tail - (2 * i + 1) as f64 * half * r;
+    let smooth_from = knots
+        .iter()
+        .rposition(|k| k.tied > 0.02)
+        .map_or(long, |i| at(i) - (half + 0.1) * r);
+    let mut strands: Vec<Vec<((f64, f64), f64)>> = vec![Vec::new()];
+    let plain = |strand: &mut Vec<((f64, f64), f64)>, from: f64, to: f64| {
+        let n = ((to - from) / 5.0).ceil().max(1.0);
+        for i in 0..=n as u32 {
+            let d = lerp(from, to, f64::from(i) / n);
+            strand.push((line.at(d).0, d / long));
+        }
     };
-    let long: f64 = line.windows(2).map(one).sum();
-    let n = (long / 19.0).clamp(4.0, 24.0).floor();
-    for i in 1..n as u32 {
-        let u = f64::from(i) / n;
-        let (p, q) = (on_line(&line, u).0, on_line(&line, u + 3.0 / long).0);
-        let r = thick(u) + 0.6;
-        fx.pipe(&[(behind(p, -3.0), r), (behind(q, -3.0), r)], DARK, 0.0);
+    let mut from = 0.0;
+    let world = |p: (f64, f64)| page.point((k * p.0, k * p.1));
+    let mut ties = vec![page.at; knots.len()];
+    for (i, knot) in knots.iter().enumerate().rev().filter(|(_, k)| k.tied > 0.02) {
+        let mid = at(i);
+        if mid - half * r > from {
+            let last = strands.len() - 1;
+            plain(&mut strands[last], from, mid - half * r);
+        }
+        from = mid + half * r;
+        let over = side * if i % 2 == 0 { 1.0 } else { -1.0 };
+        let (foot, way) = line.at(mid);
+        for (j, q) in shape.iter().enumerate() {
+            let even = lerp(-half, half, j as f64 / (shape.len() - 1) as f64);
+            let d = mid + r * lerp(even, q.0, knot.tied);
+            // (a loop is as round where the trunk bends)
+            let own = knot.tied * (1.0 - seg((even / half).abs(), 0.6, 1.0));
+            let p = along(line.at(d).0, polar(foot, way, d - mid), own);
+            let p = polar(p, way + dmath::PI / 2.0, over * r * knot.tied * q.1);
+            let last = strands.len() - 1;
+            strands[last].push((p, d / long));
+            if j == shape.len() / 2 {
+                strands.push(vec![(p, d / long)]);
+            }
+        }
+        ties[i] = world(polar(foot, way + dmath::PI / 2.0, 0.35 * over * r * knot.tied));
     }
-    // two nostrils at its tip
-    let (tip, way) = on_line(&line, 1.0);
-    let mut t = Tool::new(Place::facing(behind(tip, -12.0), 0.0));
-    t.dot((0.0, 0.0), 13.6, DARK.map(|v| 0.4 * v))
-        .flat()
-        .dot((0.0, 0.0), 11.8, SKIN)
-        .oval((0.0, 0.0), 7.4, 7.4, PINK)
-        .flat();
-    for side in [-1.0, 1.0] {
-        let c = polar((0.0, 0.0), way + side * dmath::PI / 2.0, 3.5);
-        t.dot(c, 2.3, [70.0, 40.0, 66.0]).flat();
+    if long > from {
+        let last = strands.len() - 1;
+        plain(&mut strands[last], from, long);
     }
+    let mut t = Tool::sized(page, k);
+    let dark = SKIN.map(|v| 0.34 * v);
+    for (i, strand) in strands.iter().enumerate() {
+        let pts: Vec<(f64, f64)> = strand.iter().map(|q| q.0).collect();
+        let (Some(a), Some(z)) = (strand.first(), strand.last()) else {
+            continue;
+        };
+        let (r0, r1) = (fat(a.1), fat(z.1));
+        if pts.len() > 3 {
+            t.taper(&pts[1..], r0 + 1.7, r1 + 1.7, dark).flat();
+        }
+        t.taper(&pts, r0, r1, SKIN);
+        // its wrinkles, down to the first knot
+        let line = Line::through(pts);
+        let far = if i == 0 { line.long().min(smooth_from) } else { 0.0 };
+        let n = (far / 21.0).floor();
+        for i in 1..n as u32 {
+            let d = far * f64::from(i) / n;
+            let (p, way) = line.at(d);
+            let r = fat(d / long);
+            let foot = if side < 0.0 { -r } else { r };
+            let on = |a: f64, c: f64| polar(polar(p, way, a), way - dmath::PI / 2.0, c * foot);
+            t.taper(&[on(0.0, 0.85), on(1.6, 0.3), on(1.2, -0.3)], 1.1, 1.1, DARK)
+                .flat();
+        }
+    }
+    // the open end of it
+    let end = strands
+        .last()
+        .and_then(|l| Some((l.get(l.len().checked_sub(2)?)?.0, l.last()?.0)));
+    let (tip, way) = end.map_or(((0.0, 0.0), 0.0), |(p, q)| (q, angle(p, q)));
+    let round = |k: f64, c: f64| -> Vec<(f64, f64)> {
+        (0..12)
+            .map(|i| {
+                let a = f64::from(i) * dmath::TAU / 12.0;
+                let p = polar(tip, way, 3.0 + 4.2 * k * dmath::cos(a));
+                polar(p, way + dmath::PI / 2.0, c * k * dmath::sin(a))
+            })
+            .collect()
+    };
+    let r = fat(1.0);
+    t.slab(&round(1.5, r + 2.4), dark).flat();
+    t.slab(&round(1.2, r + 1.6), PALE).flat();
+    t.slab(&round(0.75, r + 0.6), [150.0, 74.0, 112.0]).flat();
     fx.tool(t);
-    line
+    // a bow round every knot
+    for (knot, p) in knots.iter().zip(&ties).filter(|(k, _)| k.tied > 0.02) {
+        bow(fx, behind(*p, -6.0), k * knot.tied * lerp(1.0, 0.62, tight), knot.col);
+    }
+    (world(tip), ties)
 }
 
-/// Its ears behind the ball of fighter `who` and its tusks before it, `k` of them there, looking `way`.
-fn wears(fx: &mut Fx, s: &Scene, who: usize, way: f64, k: f64, (size, open): (f64, f64)) {
+/// A bow of ribbon at `at`, `k` of its size.
+fn bow(fx: &mut Fx, at: P3, k: f64, col: V3) {
+    let mut t = Tool::sized(Place::facing(at, -0.12), k);
+    let (light, deep) = (mix(col, WHITE, 0.25), mix(col, INK, 0.35));
+    for x in [-1.0, 1.0] {
+        t.taper(&[(2.0 * x, -2.0), (8.0 * x, -13.0)], 2.6, 3.4, deep).flat();
+        t.slab(
+            &[
+                (0.0, 2.5),
+                (10.0 * x, 9.5),
+                (15.0 * x, 6.0),
+                (15.0 * x, -4.0),
+                (10.0 * x, -7.0),
+                (0.0, -2.5),
+            ],
+            light,
+        );
+    }
+    t.dot((0.0, 0.0), 4.2, deep).flat().dot((0.0, 0.4), 2.8, light).flat();
+    fx.tool(t);
+}
+
+/// Its two big ears behind the ball of fighter `who`, `up` how far they stand up, and its tusks before it; `k` of them there,
+/// its head turned by `turn`.
+fn face(fx: &mut Fx, s: &Scene, who: usize, turn: f64, k: f64, up: f64) {
     if k <= 0.02 {
         return;
     }
+    const EAR: [(f64, f64); 12] = [
+        (18.0, 26.0),
+        (30.0, 42.0),
+        (46.0, 51.0),
+        (64.0, 50.0),
+        (79.0, 39.0),
+        (86.0, 20.0),
+        (85.0, -2.0),
+        (77.0, -22.0),
+        (64.0, -36.0),
+        (52.0, -39.0),
+        (42.0, -29.0),
+        (30.0, -18.0),
+    ];
     let (mid, r) = s.ball(who).unwrap_or((s.mid(who), MID));
     let k = k * r / MID;
-    let low = (mid.0, mid.1, mid.2 - MID * k);
-    let mut c = Critter::new(behind(low, 26.0), way, k);
-    ears(&mut c, (-4.0, 27.0, 52.0), size, open);
-    c.draw(fx);
-    let mut c = Critter::new(behind(low, -26.0), way, k);
-    for side in [-1.0, 1.0] {
-        c.bend(
-            &[
-                (36.0, 15.0 * side, 26.0),
-                (50.0, 19.0 * side, 19.0),
-                (60.0, 18.0 * side, 27.0),
-            ],
-            5.4,
-            2.4,
-            IVORY,
-        );
+    let dark = |c: V3| c.map(|v| 0.34 * v);
+    let mut t = Tool::sized(Place::facing(behind(mid, 26.0), 0.0), k);
+    for x in [-1.0, 1.0] {
+        // (the ear on the side it is turned to is seen narrower)
+        let wide = 0.94 - 0.16 * turn * x - 0.1 * up.abs();
+        let ear = |k: f64| -> Vec<(f64, f64)> {
+            EAR.iter()
+                .map(|&(u, v)| {
+                    let (u, v) = (lerp(57.0, u, k), lerp(6.0, v, k));
+                    let far = u - 26.0;
+                    (x * (26.0 + wide * far), v + 0.5 * up * far)
+                })
+                .collect()
+        };
+        t.slab(&ear(1.0), SKIN);
+        t.slab(&ear(0.74), dark(SKIN)).flat();
+        t.slab(&ear(0.68), PINK);
     }
-    c.draw(fx);
+    fx.tool(t);
+    let mut t = Tool::sized(Place::facing(behind(mid, -24.0), 0.0), k);
+    for x in [-1.0, 1.0] {
+        let tusk = [(15.0, -20.0), (22.0, -36.0), (35.0, -42.0), (48.0, -33.0)].map(|(u, v)| (x * u + 5.0 * turn, v));
+        t.taper(&tusk, 5.4, 1.8, IVORY);
+    }
+    fx.tool(t);
 }
 
 /// From which beat on its trunk is free again, if it had knots in it.
 fn free(p: &Played) -> f64 {
     p.told("free").map_or(-9.0, |t| t.n + 0.2)
-}
-
-/// A knot in the trunk at `at`, where that runs `way` over the screen, with a ribbon in the colour of who tied it.
-fn knot(fx: &mut Fx, at: P3, way: f64, k: f64, col: V3) {
-    if k <= 0.02 {
-        return;
-    }
-    let mut t = Tool::sized(Place::facing(behind(at, -13.0), 0.0), k);
-    let on = |a: f64, r: f64| {
-        let p = polar((0.0, 0.0), way, a);
-        polar(p, way + dmath::PI / 2.0, r)
-    };
-    let line = DARK.map(|v| 0.4 * v);
-    // one loop over the other
-    for (p, q) in [(on(-8.0, 13.0), on(8.0, -13.0)), (on(8.0, 14.0), on(-8.0, -14.0))] {
-        t.rod(p, q, 13.8, line).flat().rod(p, q, 11.8, SKIN);
-        let shine = |p: (f64, f64)| (p.0 - 2.0, p.1 + 4.0);
-        t.rod(shine(p), shine(q), 4.0, PALE).flat();
-    }
-    t.rod(on(-1.0, 12.0), on(1.0, -12.0), 8.0, line).flat().rod(
-        on(-1.0, 12.0),
-        on(1.0, -12.0),
-        5.8,
-        mix(col, WHITE, 0.15),
-    );
-    fx.tool(t);
 }
 
 /// Where the trunk slaps fighter `foe`: on the cheek that is nearer.
@@ -939,19 +1120,19 @@ fn never_forgets(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let out = eo(seg(b, comes + 0.3, comes + 0.9));
     let back = ei(seg(b, -1.1, -0.45));
     let slap = ei(seg(b, -0.24, 0.0));
-    let way = turned(waits(s, p.who), looks_at(s, p.who, foe), eo(seg(b, -1.4, -0.6)));
-    wears(
+    let turn = lerp(waits(s, p.who), looks_at(s, p.who, foe), eo(seg(b, -1.4, -0.6)));
+    face(
         fx,
         s,
         p.who,
-        way,
+        turn,
         spring(seg(b, comes, comes + 0.5)),
-        (1.15, 0.55 + 0.25 * back),
+        0.3 * back - 0.2 * slap,
     );
-    let line = between_all(&rests(s, p.who, way, b), &drawn_back(s, p.who, way), back);
-    let line = hose(fx, &between_all(&line, &reaches(s, p.who, way, to), slap), out);
+    let line = between_all(&rests(s, p.who, turn, b), &drawn_back(s, p.who, turn), back);
+    let line = between_all(&line, &reaches(s, p.who, turn, to), slap);
+    let (tip, _) = hose(fx, s, p.who, &line, out, &[]);
     if slap > 0.05 {
-        let tip = on_line(&line, 1.0).0;
         let way = angle(s.foot(p.who), (to.0, to.1));
         fx.streaks(tip, way, 90.0 * slap, 24.0, PALE, slap);
     }
@@ -977,17 +1158,14 @@ fn knotted(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         .collect();
     // It has a close look at the one it has slapped, and later it turns to everybody that it whacks.
     let shoots = |t: &Told| ei(seg(b, t.b - 0.26, t.b)) * (1.0 - eo(seg(b, t.b + 0.06, t.b + 0.24)));
-    let mut way = turned(waits(s, it.by), looks_at(s, it.by, first), 1.0 - eo(seg(b, 0.8, 1.2)));
+    let mut turn = lerp(waits(s, it.by), looks_at(s, it.by, first), 1.0 - eo(seg(b, 0.8, 1.2)));
     for t in &undone {
         if let Some(&foe) = t.who.first() {
-            way = turned(
-                way,
-                looks_at(s, it.by, foe),
-                shoots(t).max(hop(b, t.b - 0.4, t.b + 0.4)),
-            );
+            let k = shoots(t).max(hop(b, t.b - 0.4, t.b + 0.4));
+            turn = lerp(turn, looks_at(s, it.by, foe), k);
         }
     }
-    let mut line = rests(s, it.by, way, b);
+    let mut line = rests(s, it.by, turn, b);
     if b < 1.2 {
         let to = cheek(s, it.by, first);
         let off = 24.0 * eo(seg(b, 0.12, 0.35));
@@ -997,7 +1175,7 @@ fn knotted(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             near.1,
             to.2 + 16.0 * seg(b, 0.12, 0.35) + 9.0 * wave(1.7 * b) * seg(b, 0.2, 0.4),
         );
-        line = between_all(&line, &reaches(s, it.by, way, looks), 1.0 - eo(seg(b, 0.75, 1.15)));
+        line = between_all(&line, &reaches(s, it.by, turn, looks), 1.0 - eo(seg(b, 0.75, 1.15)));
     }
     // Every hit makes it tighter, and angry.
     let angry = it.last("ties", b).map_or(0.0, |t| 1.0 - seg(b, t.b + 0.1, t.b + 0.8));
@@ -1011,21 +1189,24 @@ fn knotted(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let Some(&foe) = t.who.first() else { continue };
         let k = shoots(t);
         if k > 0.0 {
-            line = between_all(&line, &reaches(s, it.by, way, cheek(s, it.by, foe)), k);
+            line = between_all(&line, &reaches(s, it.by, turn, cheek(s, it.by, foe)), k);
         }
     }
-    wears(fx, s, it.by, way, out, (1.15, 0.55 + 0.1 * wave(0.5 * b) + 0.4 * angry));
-    let line = hose(fx, &line, out);
-    for (i, &(at, who, opens)) in knots.iter().enumerate() {
-        let k = spring(seg(b, at, at + 0.35)) * f64::from(u8::from(b < opens));
-        let (p, way) = on_line(&line, 0.9 - 0.155 * i as f64);
-        knot(fx, p, way, k * out, s.color(who));
+    face(fx, s, it.by, turn, out, 0.05 * wave(0.5 * b) + 0.35 * angry);
+    let ties: Vec<Knot> = (knots.iter())
+        .map(|&(at, who, opens)| Knot {
+            tied: spring(seg(b, at, at + 0.35)) * (1.0 - eo(seg(b, opens, opens + 0.12))),
+            room: eo(seg(b, at, at + 0.35)),
+            col: s.color(who),
+        })
+        .collect();
+    let (tip, ties) = hose(fx, s, it.by, &line, out, &ties);
+    for (i, (&(_, who, opens), &p)) in knots.iter().zip(&ties).enumerate() {
         if let Some(u) = after(b, opens, 0.5).filter(|_| i < undone.len()) {
             fx.star(p, 26.0, s.color(who), u * 0.5 * s.beat, u64::from(it.id) + i as u64);
             fx.puff(p, 20.0, WHITE, u, u64::from(it.id) + 40 + i as u64);
         }
     }
-    let tip = on_line(&line, 1.0).0;
     for t in it.all("ties") {
         // a snort
         if let Some(u) = after(b, t.b + 0.1, 0.6) {
@@ -1233,8 +1414,12 @@ fn the_elephant(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let rears = seg(b, from, from + 0.2) * (1.0 - eo(seg(b, goes - 0.02, goes + 0.22)));
     let bound = bump(far.rem_euclid(1.0)) * runs;
     let looks = polar(foot, way, 300.0);
+    // (the square that jumps up under it carries it, and never stands before its feet)
+    let carried = (run.pts.iter().skip(1))
+        .map(|&(at, q)| jumps(b, at) * (1.0 - dist(foot, q) / 80.0).max(0.0))
+        .fold(0.0, f64::max);
     let mut c = Critter::new(
-        up(foot, 26.0 * bound),
+        behind(up(foot, 26.0 * bound + carried), -22.0),
         way,
         HUGE * (0.45 + 0.55 * grown) * grown.min(1.0),
     );

@@ -48,7 +48,7 @@ const DEEP: V3 = [30.0, 54.0, 146.0];
 const IVORY: V3 = [248.0, 244.0, 234.0];
 const EBONY: V3 = [46.0, 42.0, 60.0];
 const SHINE: V3 = [178.0, 174.0, 208.0];
-const FUSE: V3 = [226.0, 190.0, 128.0];
+const FUSES: V3 = [240.0, 214.0, 164.0];
 /// The keys that lie on the floor, where the show's light falls on them.
 const WHITES: V3 = [204.0, 198.0, 194.0];
 const UNDER: V3 = [112.0, 106.0, 130.0];
@@ -93,20 +93,63 @@ fn piano_key(fx: &mut Fx, place: Place, white: bool, size: f64) {
     fx.tool(t);
 }
 
-/// A fat round bomb with its middle at `at`, `r` in radius; `left` of its fuse is still there. It sparks with every beat.
-fn bomb(fx: &mut Fx, at: P3, r: f64, left: f64, b: f64, roll: f64) {
+/// A fat round bomb with its middle at `at`, `r` in radius: black, with a white shine, a steel cap and a fuse that bends over to
+/// the side `off`; `left` of it is still there. It spits fire, more with every beat.
+fn bomb(fx: &mut Fx, at: P3, r: f64, left: f64, b: f64, (roll, off): (f64, f64)) {
+    const IRON: V3 = [40.0, 38.0, 54.0];
+    const FUSE: [(f64, f64); 5] = [(0.0, 22.0), (2.0, 33.0), (10.0, 40.0), (20.0, 38.5), (28.0, 44.0)];
     let (place, k) = (Place::facing(at, roll), r / 20.0);
-    let tip = (12.0 + 12.0 * left, 26.0 + 16.0 * left);
+    let fuse: Vec<(f64, f64)> = (0..=6)
+        .map(|i| along_path(&FUSE, left.max(0.2) * f64::from(i) / 6.0).0)
+        .map(|(x, y)| (off * x, y))
+        .collect();
     let mut t = Tool::sized(place, k);
-    t.taper(&[(7.0, 17.0), (9.0, 27.0), tip], 4.4, 3.8, FUSE)
-        .dot((0.0, 0.0), 20.0, EBONY)
-        .rod((5.6, 14.0), (7.6, 18.5), 6.6, [98.0, 92.0, 122.0])
-        .dot((-7.5, 7.5), 5.5, SHINE);
+    t.taper(&fuse, 2.7, 2.7, FUSES)
+        .slab(
+            &[(-6.5, 16.0), (-6.5, 24.5), (6.5, 24.5), (6.5, 16.0)],
+            [128.0, 126.0, 150.0],
+        )
+        .dot((0.0, 0.0), 20.0, IRON)
+        .oval((-7.5, 7.5), 4.6, 3.4, WHITE)
+        .flat()
+        .oval((-12.6, 0.6), 1.7, 2.2, WHITE)
+        .flat();
     fx.tool(t);
-    let (x, y, h) = place.point((tip.0 * k, tip.1 * k));
-    let flares = 1.0 + 0.7 * (1.0 - seg(b.rem_euclid(1.0), 0.0, 0.5));
-    little_star(fx, behind((x, y, h), -5.0), 9.0 * flares, 0.8 * wave(b), GOLD);
-    fx.glow((x, y, h), 26.0 * flares, FIRE, 0.5);
+    if let Some(&(x, y)) = fuse.last() {
+        let beats = 1.0 - seg(b.rem_euclid(1.0), 0.0, 0.5);
+        spits(
+            fx,
+            behind(place.point((x * k, y * k)), -6.0),
+            (0.55 + 0.25 * beats) * r,
+            b,
+        );
+    }
+}
+
+/// Fire that spits out of the end of a fuse at `at`, `r` out to its points.
+fn spits(fx: &mut Fx, at: P3, r: f64, b: f64) {
+    if r < 2.0 {
+        return;
+    }
+    // (it jumps four times a beat)
+    let turn = 0.9 * (4.0 * b).floor();
+    let points = |r: f64| -> Vec<(f64, f64)> {
+        (0..16)
+            .map(|i| {
+                let out = if i % 2 == 0 { r } else { 0.5 * r };
+                polar((0.0, 0.0), turn + f64::from(i) * dmath::TAU / 16.0, out)
+            })
+            .collect()
+    };
+    let mut t = Tool::new(Place::facing(at, 0.0));
+    t.slab(&points(r), FIRE)
+        .flat()
+        .slab(&points(0.72 * r), GOLD)
+        .flat()
+        .dot((0.0, 0.0), 0.34 * r, WHITE)
+        .flat();
+    fx.tool(t);
+    fx.glow(at, 1.9 * r, FIRE, 0.4);
 }
 
 // ---- Wrong note
@@ -156,35 +199,68 @@ fn wrong_note(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     fx.chips(up(on, 12.0), None, age, 0.8, 10, 300.0, WOOD, seed);
 }
 
-/// The square with its middle at `on` as a red piano key, pressed down by `down`, `k` of it there: with a bit of its neighbours on
-/// both sides, and its front end sticks out, as the ball hides the rest.
+/// Three keys of a piano round the middle `on` of a square, the black ones between them, `k` of them there: whoever stands there
+/// stands on the red one, which is pressed down by `down`. The front ends stick out before the ball, as that hides the rest.
 fn red_square(fx: &mut Fx, on: (f64, f64), down: f64, k: f64, glow: f64) {
-    let (x, y) = (on.0 - 50.0, on.1 - 50.0);
-    let face = (y + 3.0 + down, 113.0 - down);
+    const LIT: V3 = [255.0, 46.0, 46.0];
+    let (x, back) = (on.0, on.1 - 60.0);
+    // (shorter in the front row)
+    let (long, black) = if fx.over_boards((x, on.1 + 90.0)) {
+        (140.0, 92.0)
+    } else {
+        (84.0, 52.0)
+    };
     let mut pen = fx.floor();
-    pen.rrect(x - 33.0, y - 6.0, 166.0, 146.0, 10.0, [16.0, 6.0, 16.0], k);
-    for left in [x - 28.0, x + 102.0] {
-        pen.rrect(left, y - 1.0, 26.0, 135.0, 6.0, UNDER, k);
-        pen.rrect(left, y - 1.0, 26.0, 119.0, 6.0, WHITES, k);
+    pen.rrect(x - 98.0, back - 6.0, 196.0, long + 29.0, 8.0, [14.0, 8.0, 18.0], k);
+    for left in [x - 93.0, x + 38.0] {
+        pen.rrect(left, back, 55.0, long + 16.0, 5.0, UNDER, k);
+        pen.rrect(left, back, 55.0, long, 5.0, WHITES, k);
+        pen.rect(left + 4.0, back + long - 8.0, 47.0, 4.0, [255.0; 3], k);
     }
-    pen.rrect(x + 5.0, face.0, 90.0, face.1 + 17.0, 8.0, [122.0, 8.0, 26.0], k);
-    pen.rrect(x + 5.0, face.0, 90.0, face.1, 8.0, [255.0, 44.0, 44.0], k);
+    // (it lies lower than the others: they throw a shadow on it, and less of its front is seen)
     pen.rrect(
-        x + 20.0,
-        face.0 + 7.0,
-        11.0,
-        face.1 - 22.0,
+        x - 35.0,
+        back + down,
+        70.0,
+        long + 17.0 - down,
         5.0,
-        [255.0, 176.0, 164.0],
-        0.9 * k,
+        [112.0, 6.0, 24.0],
+        k,
     );
-    for left in [x - 16.0, x + 90.0] {
-        pen.rrect(left, y - 4.0, 26.0, 78.0, 6.0, [8.0, 6.0, 14.0], k);
-        pen.rrect(left + 3.0, y - 4.0, 20.0, 68.0, 5.0, BLACKS, k);
-        pen.rrect(left + 7.0, y + 3.0, 5.0, 48.0, 2.5, SHINE, 0.8 * k);
+    pen.rrect(x - 35.0, back + down, 70.0, long - 1.0, 5.0, LIT, k);
+    pen.rect(x - 35.0, back + down, 0.7 * down, long - 5.0, [168.0, 14.0, 34.0], k);
+    pen.rect(x - 24.0, back + long - 9.0 + down, 54.0, 5.0, [255.0, 150.0, 138.0], k);
+    for (left, wide) in [(x - 93.0, 14.0), (x - 53.0, 32.0), (x + 21.0, 32.0), (x + 79.0, 14.0)] {
+        pen.rrect(left, back - 4.0, wide, black + 13.0, 4.0, [8.0, 6.0, 14.0], k);
+        pen.rrect(left + 2.0, back - 4.0, wide - 4.0, black, 3.0, BLACKS, k);
+        pen.rect(left + 5.0, back, 4.0, black - 14.0, SHINE, 0.8 * k);
     }
     fx.light()
-        .rrect(x + 5.0, face.0, 90.0, face.1, 8.0, [255.0, 30.0, 30.0], glow * k);
+        .rrect(x - 35.0, back + down, 70.0, long, 5.0, [255.0, 30.0, 30.0], glow * k);
+}
+
+/// Where the bombs stand that are wired to the red key round `on`, from its middle: at its front corners, the first one where
+/// nobody stood beside the key when that came, at second `t`. And how long their fuses are: short if they would hide somebody.
+fn at_its_corners(fx: &Fx, s: &Scene, on: (f64, f64), t: f64) -> ([(f64, f64); 4], f64) {
+    // (in the front row, and before a gap, there is less room)
+    let room = |(x, y): (f64, f64)| fx.over_boards((on.0 + 1.2 * x, on.1 + 1.2 * y));
+    let corner = |side: f64| {
+        let beside = (on.0 + 100.0 * side, on.1);
+        let mut all = (0..8).filter_map(|f| s.ball_at(f, t));
+        let nobody = all.all(|((x, y, _), _)| dist((x, y), beside) > 50.0);
+        let (before, next) = ((86.0 * side, 72.0), (94.0 * side, 26.0));
+        match (room(before), room(next) && nobody) {
+            (true, _) => (before, 1 + u8::from(nobody)),
+            (_, true) => (next, 2),
+            _ => ((46.0 * side, 34.0), 0),
+        }
+    };
+    let ((left, a), (right, z)) = (corner(-1.0), corner(1.0));
+    let (first, second) = if a >= z { (left, right) } else { (right, left) };
+    let front = if room((0.0, 104.0)) { 104.0 } else { 34.0 };
+    let third = (46.0 * first.0.signum(), front);
+    let long = if a.max(z) == 2 { 1.0 } else { 0.5 };
+    ([first, second, third, (-third.0, front)], long)
 }
 
 fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
@@ -200,8 +276,7 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let n = it.last("another", b.min(it.goes)).map_or(first, |t| t.n as usize);
     let pulse = 1.0 - seg(b.rem_euclid(1.0), 0.0, 0.7);
     let bang = it.all("bang").next();
-    // (the bombs stand before it, where the ball doesn't hide them)
-    let spots = [(-68.0, 74.0), (68.0, 74.0), (-28.0, 106.0), (28.0, 106.0)];
+    let (spots, long) = at_its_corners(fx, s, on, it.from);
     if out < 0.0 {
         let down = 13.0 * spring(seg(b, 0.0, 0.35));
         red_square(fx, on, down, seg(b, -0.02, 0.05), 0.06 + 0.26 * pulse);
@@ -214,21 +289,20 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             if k < 0.05 {
                 continue;
             }
-            let at = (
-                on.0 + spot.0,
-                on.1 + spot.1,
-                19.0 + 36.0 * bump(seg(b, came + 0.08, came + 0.4)),
-            );
-            // a black wire from the key to it
+            let high = 20.0 + 36.0 * bump(seg(b, came + 0.08, came + 0.4));
+            let at = (on.0 + spot.0, on.1 + spot.1, high);
+            // a black wire from the red key to it
             let wire = [
-                (on.0 + 0.2 * spot.0, on.1 + 56.0),
-                (on.0 + 0.5 * spot.0, on.1 + 88.0),
+                (on.0 + 0.24 * spot.0, on.1 + 44.0),
+                (on.0 + 0.5 * spot.0, on.1 + 36.0),
+                (on.0 + 0.74 * spot.0, on.1 + 0.8 * spot.1),
                 (at.0, at.1 + 6.0),
             ];
             for w in wire.windows(2) {
-                fx.floor().line(w[0], w[1], 8.0, [12.0, 8.0, 20.0], k.min(1.0));
+                fx.floor().line(w[0], w[1], 7.0, [12.0, 8.0, 20.0], k.min(1.0));
             }
-            bomb(fx, at, 21.0 * k, 1.0, b, 0.12 * wave(0.5 * b + 0.3 * i as f64));
+            let rocks = 0.12 * wave(0.5 * b + 0.3 * i as f64);
+            bomb(fx, at, 23.0 * k, long, b, (rocks, spot.0.signum()));
         }
         return;
     }
@@ -237,7 +311,7 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         red_square(fx, on, 13.0 * (1.0 - eo(3.0 * out)), 1.0 - seg(out, 0.3, 0.8), 0.0);
         cloud(
             fx,
-            up((on.0 - 68.0, on.1 + 74.0), 26.0),
+            up((on.0 + spots[0].0, on.1 + spots[0].1), 26.0),
             34.0,
             5,
             SMOKE,
@@ -258,15 +332,16 @@ fn red_key(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             Place::facing((on.0, on.1 + 10.0, high.max(8.0)), turns),
             1.0 - 0.6 * ei(u),
         );
+        // (a key as those that fly round it, but the red one, and large)
         t.slab(
-            &[(-40.0, -40.0), (-40.0, 40.0), (40.0, 40.0), (40.0, -40.0)],
+            &[(-24.0, -62.0), (-24.0, 62.0), (24.0, 62.0), (24.0, -62.0)],
             [255.0, 48.0, 48.0],
         )
         .slab(
-            &[(-40.0, -40.0), (-40.0, -24.0), (40.0, -24.0), (40.0, -40.0)],
+            &[(-24.0, -62.0), (-24.0, -44.0), (24.0, -44.0), (24.0, -62.0)],
             [150.0, 14.0, 34.0],
         )
-        .rod((-28.0, -10.0), (-28.0, 26.0), 5.0, [255.0, 176.0, 164.0]);
+        .rod((-14.0, -30.0), (-14.0, 48.0), 3.6, [255.0, 176.0, 164.0]);
         fx.tool(t);
     }
     cloud(
@@ -293,7 +368,7 @@ fn holds_its_breath(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let on = seg(b, 0.0, 0.3) * (1.0 - seg(out, -0.45, -0.2));
     let breath = seg(b, 0.5, 1.0) * (1.0 - seg(out, -0.4, 0.0));
     let sits = Body {
-        by: (1.8 * breath * wave(3.0 * b), 0.0, -9.0 * spring(on)),
+        by: (1.8 * breath * wave(3.0 * b), 3.0 * on, 0.0),
         squash: (1.0 + 0.18 * snaps + 0.07 * breath, 1.0 - 0.24 * snaps + 0.02 * breath),
         ..Body::SAME
     };
@@ -870,29 +945,109 @@ fn throws_strings(b: f64) -> Body {
     }
 }
 
+/// A string from the Piano to one it has tied up, with a bomb on it like a bead.
+struct Strung {
+    /// Where it starts, on the side of the Piano's glass, where the bomb is, and where the loop round the other one is tied.
+    from: P3,
+    bomb: P3,
+    to: P3,
+    /// How tight it is, 0 to 1.
+    tight: f64,
+    /// Which way the fuse leans over (1: to the right), how far, and how long it is at most: between two who stand side by side
+    /// it is short and upright, or its fire would hide one of them.
+    off: f64,
+    lean: f64,
+    fuse: f64,
+}
+
+impl Strung {
+    fn of(s: &Scene, by: usize, v: usize) -> Strung {
+        let (a, c) = (s.mid(by), s.mid(v));
+        let (p, q) = ((a.0, a.1), (c.0, c.1));
+        let (way, tight) = (angle(p, q), seg(dist(p, q), 110.0, 460.0));
+        let on = |m: P3, way: f64| up(polar((m.0, m.1), way, 43.0), m.2 + 6.0);
+        let (from, to) = (on(a, way), on(c, way + dmath::PI));
+        let mid = between(from, to, 0.5);
+        // A slack one lies on the boards before the two; and beside them, toward the middle, if one stands behind the other.
+        let (side, ahead) = (dmath::sin(way), dmath::cos(way));
+        let inside = ((s.geo.whole().0 + 25.0 - mid.0) / 40.0).clamp(-1.0, 1.0);
+        let x = lerp(inside, -side * ahead.signum(), eo(2.0 * ahead.abs()));
+        let off = (68.0 + 8.0 * side.abs()) * (1.0 - tight);
+        let right = match c.0 - a.0 {
+            x if x.abs() > 1.0 => x.signum(),
+            _ => inside.signum(),
+        };
+        Strung {
+            from,
+            bomb: (
+                mid.0 + off * x,
+                mid.1 + off * ahead.abs(),
+                lerp(29.0, mid.2 - 16.0, tight),
+            ),
+            to,
+            tight,
+            off: right,
+            lean: 0.5 * right * (1.0 - tight) * (1.0 - ahead.abs()),
+            fuse: 1.0 - 0.6 * (1.0 - tight) * ahead.abs(),
+        }
+    }
+
+    /// Its points, sagging, and humming by `hum`.
+    fn line(&self, hum: f64, r: f64) -> Vec<(P3, f64)> {
+        let sag = 15.0 * (1.0 - self.tight);
+        let half = |p: P3, q: P3, u: f64| {
+            let (x, y, h) = between(p, q, u);
+            let mid = 4.0 * u * (1.0 - u);
+            ((x, y, (h + (hum - sag) * mid).max(r)), r)
+        };
+        (0..=4)
+            .map(|i| half(self.from, self.bomb, f64::from(i) / 4.0))
+            .chain((1..=4).map(|i| half(self.bomb, self.to, f64::from(i) / 4.0)))
+            .collect()
+    }
+}
+
+/// The loop of string round the glass of fighter `who`, tied on the side toward `way`, `k` of it there.
+fn loop_round(fx: &mut Fx, s: &Scene, who: usize, way: f64, k: f64, col: V3) {
+    let Some(((x, y, h), r)) = s.ball(who).filter(|_| k > 0.02) else {
+        return;
+    };
+    let r = lerp(r + 30.0, r + 1.5, k);
+    let round: Vec<(P3, f64)> = (0..=16)
+        .map(|i| {
+            let at = polar((x, y), way + dmath::TAU * f64::from(i) / 16.0, r);
+            (up(at, h + 6.0), 4.6)
+        })
+        .collect();
+    fx.pipe(&round, col, 0.12);
+    let mut knot = Tool::new(Place::facing(behind(round[0].0, -5.0), 0.0));
+    knot.dot((0.0, 0.0), 8.0, col);
+    fx.tool(knot);
+}
+
 fn high_strung(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(tied) = p.told("strings") else { return };
     let (age, seed, top) = (b * s.beat, u64::from(p.sn), s.top(p.who));
-    // loose ends curl out of it, one more with every beat
-    for i in 0..6 {
-        let from = -3.0 + 0.5 * f64::from(i);
-        let k = spring(seg(b, from, from + 0.4)) * (1.0 - seg(b, -0.4, -0.15));
+    // broken strings stand out of it like springs, one more with every half beat, and shake
+    for (i, ang) in [1.05, 2.3, 0.35, 1.7, 2.85, 1.38].into_iter().enumerate() {
+        let from = -3.0 + 0.5 * i as f64;
+        let k = spring(seg(b, from, from + 0.45)) * (1.0 - seg(b, -0.4, -0.15));
         if k < 0.05 {
             continue;
         }
-        let ang = dmath::TAU * (0.06 + 0.15 * f64::from(i % 3) + if i < 3 { 0.0 } else { 0.19 })
-            + 0.25 * wave(0.5 * b + 0.2 * f64::from(i));
-        let side = if dmath::cos(ang) >= 0.0 { 1.0 } else { -1.0 };
-        // straight out, and curled up at its end
-        let pts: Vec<(P3, f64)> = (0..=16)
+        let (c, h) = (dmath::cos(ang), dmath::sin(ang));
+        let bends = 0.16 * wave(2.0 * b + 0.3 * i as f64);
+        let long = (70.0 + 16.0 * dice(p.sn, i as u64)) * k;
+        let pts: Vec<(P3, f64)> = (0..=18)
             .map(|j| {
-                let u = f64::from(j) / 16.0;
-                let (straight, round) = (70.0 * k * seg(u, 0.0, 0.4), 1.4 * k * seg(u, 0.4, 1.0));
-                let r = 15.0 - 6.0 * seg(u, 0.4, 1.0);
-                let turned = |a: f64| polar((0.0, 0.0), ang + side * (dmath::TAU * a - dmath::PI / 2.0), r);
-                let (from, at, end) = (turned(0.0), turned(round), polar((0.0, 0.0), ang, straight));
-                let (x, h) = (end.0 + at.0 - from.0, end.1 + at.1 - from.1);
-                ((top.0 + x, top.1 + 6.0, top.2 - 12.0 + h), 4.2)
+                let u = f64::from(j) / 18.0;
+                // (three turns, wider toward its end)
+                let off = (4.0 + 8.0 * u) * wave(3.0 * u) + 60.0 * bends * u * u;
+                let far = 18.0 + long * u;
+                (
+                    (top.0 + far * c - off * h, top.1 + 6.0, top.2 - 14.0 + far * h + off * c),
+                    3.2,
+                )
             })
             .collect();
         fx.pipe(&pts, STRING, 0.12);
@@ -901,13 +1056,17 @@ fn high_strung(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         // they shoot over to everybody
         let u = ei(seg(b, -0.35, 0.0));
         for &v in tied.who.iter().filter(|_| u > 0.0) {
-            let to = between(top, s.top(v), u);
-            fx.pipe(&[(top, 5.5), (between(top, to, 0.5), 5.5), (to, 5.5)], STRING, 0.12);
-            fx.star(to, 16.0, RED, 0.02, seed);
+            let it = Strung::of(s, p.who, v);
+            let to = between(it.from, it.to, u);
+            fx.pipe(
+                &[(it.from, 5.5), (between(it.from, to, 0.5), 5.5), (to, 5.5)],
+                STRING,
+                0.12,
+            );
+            loop_round(fx, s, v, angle(s.foot(v), s.foot(p.who)), seg(u, 0.6, 1.0), STRING);
         }
         return;
     }
-    fx.star(top, 60.0, RED, age, seed);
     for &v in &tied.who {
         fx.blow(behind(s.top(v), -40.0), None, RED, 0.95, age, seed + v as u64);
     }
@@ -956,40 +1115,36 @@ fn strings(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let (by, out) = (it.by, b - it.goes);
     let snap = it.all("snap").next();
     let last = snap.and_then(|t| t.who.first().copied());
-    let top = s.top(by);
-    let from = (top.0, top.1, top.2 - 8.0);
     let pulse = 1.0 - seg(b.rem_euclid(1.0), 0.0, 0.6);
     if out < 0.0 {
         let all = still_tied(s, it);
         let most = all.last().map(|w| w.0);
         // the last beats before it snaps
         let creaks = if snap.is_some() { seg(out, -3.1, -0.2) } else { 0.0 };
-        for &(v, far) in &all {
-            let (mine, tight) = (most == Some(v), seg(far, 110.0, 460.0));
-            let to = s.top(v);
-            let to = (to.0, to.1, to.2 - 6.0);
-            let hum = (1.0 + 2.5 * tight + if mine { 5.0 * creaks } else { 0.0 }) * wave(5.0 * b);
-            let sag = 40.0 * (1.0 - tight);
-            let at = |u: f64| {
-                let p = between(from, to, u);
-                (p.0, p.1, p.2 + hum * wave(1.5 * u) - 4.0 * sag * u * (1.0 - u))
-            };
-            let r = 7.0 - 2.6 * tight - if mine { 1.0 * creaks } else { 0.0 };
-            let col = mix([255.0, 150.0, 116.0], STRING, tight);
-            let pts: Vec<(P3, f64)> = (0..=8).map(|i| (at(f64::from(i) / 8.0), r)).collect();
-            fx.pipe(&pts, col, if mine { 0.1 + 0.3 * pulse } else { 0.1 });
-            // its bomb hangs in the middle
-            let (x, y, h) = at(0.55);
-            let swings = 0.25 * wave(0.5 * b + 0.17 * v as f64);
+        for &(v, _) in &all {
+            let (mine, mut it) = (most == Some(v), Strung::of(s, by, v));
+            if mine && snap.is_some() {
+                // and there it goes, over to the one it is for
+                it.bomb = between(it.bomb, it.to, 0.8 * ei(seg(out, -0.4, 0.0)));
+            }
+            let hum = (1.0 + 2.5 * it.tight + if mine { 5.0 * creaks } else { 0.0 }) * wave(5.0 * b);
+            let r = 5.4 - 1.0 * it.tight - if mine { creaks } else { 0.0 };
+            let col = mix([255.0, 92.0, 76.0], STRING, it.tight);
+            fx.pipe(&it.line(hum, r), col, if mine { 0.1 + 0.3 * pulse } else { 0.1 });
+            loop_round(fx, s, v, angle(s.foot(v), s.foot(by)), 1.0, col);
+            let mut knot = Tool::new(Place::facing(behind(it.from, -4.0), 0.0));
+            knot.dot((0.0, 0.0), 7.0, col);
+            fx.tool(knot);
+            // the bomb that goes off first is the one that swells, and lights up the boards under it
             let k = spring(seg(b, 0.05, 0.45));
-            let size = (25.0 + if mine { 5.0 + 5.0 * pulse * creaks } else { 0.0 }) * k;
-            let hangs = Place::facing((x, y + 2.0, h), swings).point((0.0, -30.0 * k));
-            fx.pipe(&[((x, y, h), 3.6), (hangs, 3.6)], EBONY, 0.0);
+            let size = (27.0 + if mine { 3.0 + (2.0 + 5.0 * creaks) * pulse } else { 0.0 }) * k;
             if size > 2.0 {
-                bomb(fx, hangs, size, 1.0 - 0.8 * creaks, b, swings);
                 if mine {
-                    fx.glow(hangs, 60.0, RED, 0.25 + 0.5 * pulse);
+                    fx.pool((it.bomb.0, it.bomb.1), 74.0, RED, (0.35 + 0.65 * pulse) * k.min(1.0));
                 }
+                let rocks = 0.12 * wave(0.5 * b + 0.17 * v as f64) + it.lean;
+                let left = it.fuse.min(1.0 - 0.75 * creaks);
+                bomb(fx, behind(it.bomb, -6.0), size, left, b, (rocks, it.off));
             }
         }
         return;
@@ -997,36 +1152,20 @@ fn strings(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let seed = it.id * 17;
     // the bombs that are left fizzle out
     for &v in it.came.who.iter().filter(|&&v| Some(v) != last && s.there(v)) {
-        let mid = between(from, s.top(v), 0.55);
-        let gone = seg(out, 0.0, 0.35);
+        let (mut it, gone) = (Strung::of(s, by, v), seg(out, 0.0, 0.35));
         if gone < 1.0 {
-            let to = between(s.top(v), from, eo(gone));
-            fx.pipe(&[(from, 5.0), (between(from, to, 0.5), 5.0), (to, 5.0)], STRING, 0.12);
-            bomb(
-                fx,
-                (mid.0, mid.1, mid.2 - 30.0 * (1.0 + gone)),
-                25.0 * (1.0 - gone),
-                0.0,
-                b,
-                2.0 * gone,
-            );
+            it.to = between(it.to, it.from, eo(gone));
+            fx.pipe(&it.line(0.0, 5.0), STRING, 0.12);
+            bomb(fx, it.bomb, 27.0 * (1.0 - gone), 0.0, b, (2.0 * gone, 1.0));
         }
-        cloud(
-            fx,
-            up((mid.0, mid.1), mid.2 - 40.0),
-            36.0,
-            5,
-            SMOKE,
-            seg(out, 0.1, 1.1),
-            seed + v as u32,
-        );
+        cloud(fx, it.bomb, 36.0, 5, SMOKE, seg(out, 0.1, 1.1), seed + v as u32);
     }
     let (Some(snap), Some(v)) = (snap, last) else { return };
     let &[from_sq, to_sq] = snap.sq.as_slice() else { return };
     let (a, c) = (s.at(from_sq), s.at(to_sq));
     // TWANG: its two ends whip back
     if let Some(u) = after(out, 0.0, 0.5) {
-        for (root, tip) in [(up(a, 80.0), up(c, 80.0)), (up(c, 80.0), up(a, 80.0))] {
+        for (root, tip) in [(up(a, MID), up(c, MID)), (up(c, MID), up(a, MID))] {
             let long = 0.5 * (1.0 - eo(u));
             let pts: Vec<(P3, f64)> = (0..=8)
                 .map(|i| {

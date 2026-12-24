@@ -85,20 +85,10 @@ fn tied(fx: &mut Fx, mid: P3, roll: f64, turned: f64, k: f64, b: f64) {
     let mut ends = Tool::sized(Place::facing(behind(mid, depth), lean), k);
     let knot = (43.0 * x, 14.0 - 11.0 * near);
     let off = if x >= 0.0 { 1.0 } else { -1.0 };
-    for (dy, phase) in [(13.0, 0.0), (-13.0, 0.35)] {
-        let flap = 6.0 * wave(b + phase);
-        ends.taper(
-            &[
-                knot,
-                (knot.0 + 17.0 * off, knot.1 + 0.6 * dy + 0.4 * flap),
-                (knot.0 + 36.0 * off, knot.1 + dy + flap),
-            ],
-            4.0,
-            9.0,
-            CLOTH,
-        );
+    for (rise, phase) in [(0.5, 0.0), (-0.5, 0.35)] {
+        ribbon(&mut ends, knot, (off, rise), 42.0, b + phase);
     }
-    ends.dot(knot, 8.0, mix(CLOTH, INK, 0.12));
+    ends.dot(knot, 7.5, mix(CLOTH, INK, 0.12));
     fx.tool(ends);
     let mut band = Tool::sized(Place::facing(behind(mid, -46.0), lean), k);
     let u = |i: i32| f64::from(i) / 6.0;
@@ -110,13 +100,34 @@ fn tied(fx: &mut Fx, mid: P3, roll: f64, turned: f64, k: f64, b: f64) {
     for i in 0..10 {
         let at = turned + f64::from(i) / 10.0;
         let (x, near) = (wave(at), wave(at + 0.25));
-        if near > 0.22 {
+        if near > 0.25 {
             let (p, q) = (over(0.95 * x), under(0.95 * x));
-            let y = lerp(p.1, q.1, if i % 2 == 0 { 0.3 } else { 0.7 });
-            band.dot((lerp(p.0, q.0, 0.5), y), 2.6 + 2.0 * near, WHITE);
+            let y = lerp(p.1, q.1, if i % 2 == 0 { 0.32 } else { 0.7 });
+            band.oval((lerp(p.0, q.0, 0.5), y), 5.0 * near, 5.0, WHITE).flat();
         }
     }
     fx.tool(band);
+}
+
+/// One end of the cloth on the page of `t`: from `knot` toward `way` (its slope), `long`, wider and wider, cut in at its tip
+/// like a swallow's tail; it flaps by `b`.
+fn ribbon(t: &mut Tool, knot: (f64, f64), way: (f64, f64), long: f64, b: f64) {
+    let at = |u: f64| {
+        let flap = 9.0 * u * wave(b - 0.6 * u);
+        (knot.0 + long * u * way.0, knot.1 + long * u * way.1 + flap)
+    };
+    let half = |u: f64| 3.5 + 6.5 * u;
+    let u = |i: i32| f64::from(i) / 4.0;
+    let tip = at(0.8);
+    let edge: Vec<(f64, f64)> = (0..=4)
+        .map(|i| (at(u(i)).0, at(u(i)).1 + half(u(i))))
+        .chain([tip])
+        .chain((0..=4).rev().map(|i| (at(u(i)).0, at(u(i)).1 - half(u(i)))))
+        .collect();
+    t.slab(&edge, CLOTH);
+    for (u, r) in [(0.32, 2.8), (0.66, 4.0)] {
+        t.oval(at(u), r, r, WHITE).flat();
+    }
 }
 
 /// The cloth by itself, `long`, waving along the page of `place` from its middle on.
@@ -132,7 +143,7 @@ fn loose(fx: &mut Fx, place: Place, long: f64, wide: f64, b: f64) {
     for i in 0..6 {
         let p = at((f64::from(i) + 0.6) / 6.2);
         let off = if i % 2 == 0 { 0.42 } else { -0.42 };
-        t.dot((p.0, p.1 + off * wide), 0.3 * wide, WHITE);
+        t.oval((p.0, p.1 + off * wide), 0.32 * wide, 0.32 * wide, WHITE).flat();
     }
     fx.tool(t);
 }
@@ -545,19 +556,20 @@ impl Blind<'_> {
         })
     }
 
-    /// Which way it feels at beat `b`.
+    /// Which way it feels at beat `b`: it turns before each step.
     fn feels(&self, s: &Scene, b: f64) -> f64 {
         let n = self.way.len() - 1;
         let at = |i: usize| s.at(self.way[i]);
-        let here = at(n);
-        if let Some(q) = self.finds.filter(|_| b > self.big - 0.75) {
-            return angle(here, s.at(q));
-        }
+        let step = |k: usize| angle(at(k - 1), at(k));
+        let mut way = if n > 0 { step(1) } else { dmath::PI / 2.0 };
         // (the last step ends a beat before the big one)
-        let next = (1..=n).find(|&k| b < self.big - 1.0 - (n - k) as f64);
-        match next.or((n > 0).then_some(n)) {
-            Some(k) => angle(at(k - 1), at(k)),
-            None => dmath::PI / 2.0,
+        for k in 2..=n {
+            let sets_off = self.big - 2.0 - (n - k) as f64;
+            way = turned(way, step(k), eo(seg(b, sets_off - 0.2, sets_off + 0.2)));
+        }
+        match self.finds {
+            Some(q) => turned(way, angle(at(n), s.at(q)), eo(seg(b, self.big - 0.9, self.big - 0.5))),
+            None => way,
         }
     }
 }
@@ -579,7 +591,7 @@ fn in_the_dark(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     let (after_it, side) = (b - blind.big, dmath::cos(blind.feels(s, b)));
     // it leans back from what may be there
     let feels = there(b, blind.starts - 0.3, blind.big - 0.4, 0.3);
-    all.roll -= 9.0 * feels * if side >= 0.0 { 1.0 } else { -1.0 };
+    all.roll -= 9.0 * feels * (3.0 * side + 0.5).clamp(-1.0, 1.0);
     if blind.finds.is_none() {
         // the swing takes it round, and over it goes
         all.turn += 360.0 * eo(seg(after_it, -0.12, 0.5));
@@ -616,22 +628,9 @@ fn blindfolded(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let foot = (mid.0, mid.1);
     let (age, seed) = (b * s.beat, u64::from(it.id));
     let leans = in_the_dark(s, it, b, foe).roll;
-    // a knot, pulled so tight that dots fly off it, and off it goes
+    // a knot, pulled tight, and off it goes
     fx.blow(behind((mid.0, mid.1, mid.2 + 14.0), -60.0), None, CLOTH, 1.3, age, seed);
-    if let Some(u) = after(b, 0.02, 1.0) {
-        for i in 0..12 {
-            let d = |k: u64| dice(it.id, 9 * i + k);
-            let ang = dmath::TAU * (i as f64 + 0.6 * d(1)) / 12.0;
-            let far = 40.0 + (80.0 + 70.0 * d(2)) * eo(u);
-            let high = mid.2 + 0.8 * far * dmath::sin(ang) + 70.0 * u - 170.0 * u * u;
-            let mut t = Tool::sized(
-                Place::facing((mid.0 + far * dmath::cos(ang), mid.1 + 30.0, high.max(9.0)), 0.0),
-                1.0 - ei(u),
-            );
-            t.dot((0.0, 0.0), 8.0 + 4.0 * d(3), if i % 3 == 0 { CLOTH } else { WHITE });
-            fx.tool(t);
-        }
-    }
+    confetti(fx, (mid.0, mid.1, mid.2 + 30.0), age, 5, 320.0, seed);
     fx.dust(foot, 78.0, seg(b, 0.05, 1.2), seed);
     let spins = there(b, 0.02, 1.35, 0.3);
     if spins > 0.0 {
@@ -673,20 +672,22 @@ fn blindfolded(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if k < 0.05 {
         return;
     }
-    // its striped stick goes tap, tap, tap from side to side
+    // it has the mallet now: its woolly head goes tap, tap, tap from side to side
     let way = blind.feels(s, b);
     let ready = seg(b, blind.big - 0.7, blind.big - 0.3);
-    let low = 1.0 - ready;
+    let across = way + dmath::PI / 2.0;
+    let grip = |foot: (f64, f64), way: f64| polar(polar(foot, way, 44.0), across, 30.0);
     let tip = |b: f64, foot: (f64, f64)| {
-        let to = blind.feels(s, b) + 0.5 * wave(b + 0.25);
-        up(polar(foot, to, 104.0), 5.0 + 26.0 * wave(2.0 * b).abs())
+        let way = blind.feels(s, b);
+        let to = way + 0.45 * wave(b + 0.25);
+        up(polar(grip(foot, way), to, 62.0), 24.0 + 24.0 * wave(2.0 * b).abs())
     };
     for i in 0..8 {
         let at = blind.starts - 0.25 + 0.5 * f64::from(i);
         if let Some(u) = after(b, at, 0.45).filter(|_| at < blind.big - 0.7) {
             let p = tip(at, s.foot_at(foe, it.from + at * s.beat));
             fx.floor()
-                .ring((p.0, p.1), 9.0 + 22.0 * eo(u), 6.0, WHITE, 0.9 * (1.0 - u));
+                .ring((p.0, p.1), 16.0 + 24.0 * eo(u), 6.0, WHITE, 0.9 * (1.0 - u));
         }
     }
     let after_it = b - blind.big;
@@ -697,17 +698,32 @@ fn blindfolded(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     };
     let high = match blind.finds {
         Some(_) => lerp(150.0, 10.0, ei(seg(after_it, -0.18, 0.0))),
-        None => 36.0,
+        None => 30.0,
     };
-    let hand = up(polar(foot, way, 34.0), mid.2 + 6.0);
-    let taps = tip(b, foot);
     let hits = up(
         polar(foot, sweeps, lerp(120.0, 96.0, ei(seg(after_it, -0.18, 0.0)))),
         mid.2 + high,
     );
-    let to = between(taps, hits, 1.0 - low);
-    let hand = between(hand, up(polar(foot, sweeps, 34.0), mid.2 + 14.0), ready);
-    cane(fx, hand, to, k);
+    let to = between(tip(b, foot), hits, ready);
+    let hand = between(
+        up(grip(foot, way), mid.2 - 2.0),
+        up(polar(foot, sweeps, 40.0), mid.2 + 14.0),
+        ready,
+    );
+    let points = (to.0 - hand.0, to.1 - hand.1, to.2 - hand.2);
+    let long = (points.0 * points.0 + points.1 * points.1 + points.2 * points.2).sqrt();
+    mallet(fx, hand, points, long.clamp(50.0, 112.0), k);
+    // the other hand feels about before it, until both take hold of the stick
+    let feels = up(
+        polar(polar(foot, way, 74.0), across, -34.0 + 12.0 * wave(0.5 * b)),
+        mid.2 + 12.0 + 9.0 * wave(b),
+    );
+    let other = between(feels, behind(hand, 6.0), ready);
+    let turned = lerp(way, sweeps, ready);
+    for (side, to, open) in [(-1.0, other, 1.0 - ready), (1.0, hand, 0.0)] {
+        let from = polar(polar(foot, turned, 24.0), turned + dmath::PI / 2.0, 27.0 * side);
+        arm(fx, up(from, mid.2 + 2.0), to, mix(s.color(foe), WHITE, 0.25), open, k);
+    }
     match blind.finds {
         Some(q) => {
             let at = along(foot, s.at(q), 0.6);
@@ -733,18 +749,39 @@ fn blindfolded(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     }
 }
 
-/// A white stick with red stripes from `hand` to `tip`.
-fn cane(fx: &mut Fx, hand: P3, tip: P3, k: f64) {
-    let way = (tip.0 - hand.0, tip.1 - hand.1, tip.2 - hand.2);
-    let long = (way.0 * way.0 + way.1 * way.1 + way.2 * way.2).sqrt();
-    let mut t = Tool::sized(Place::axis(hand, way), k);
-    t.rod((-22.0, 0.0), (long, 0.0), 5.6, PAPER);
-    for i in 0..4 {
-        let x = long * (0.14 + 0.24 * f64::from(i));
-        t.rod((x, 0.0), (x + 0.10 * long, 0.0), 5.8, CLOTH);
+/// An arm in the colour `col` from the ball at `from` to its white glove at `to`, `k` of it there; `open` (0 to 1): the hand is
+/// stretched out and its fingers are spread.
+fn arm(fx: &mut Fx, from: P3, to: P3, col: V3, open: f64, k: f64) {
+    if k < 0.05 {
+        return;
     }
-    t.dot((long, 0.0), 8.0, CLOTH);
-    fx.tool(t);
+    let to = between(from, to, k);
+    fx.pipe(
+        &[
+            (from, 7.0 * k),
+            (between(from, to, 0.5), 6.5 * k),
+            (between(from, to, 0.9), 6.0 * k),
+        ],
+        col,
+        0.0,
+    );
+    // which way it points on the page
+    let way = dmath::atan2(
+        (to.2 - from.2) - (to.1 - from.1),
+        std::f64::consts::SQRT_2 * (to.0 - from.0),
+    );
+    let mut glove = Tool::sized(Place::facing(behind(to, -10.0), 0.0), k);
+    glove.dot((0.0, 0.0), 10.0, WHITE);
+    if open > 0.3 {
+        for spread in [-0.95, -0.32, 0.3, 0.9] {
+            let (p, q) = (
+                polar((0.0, 0.0), way + spread, 7.0),
+                polar((0.0, 0.0), way + 0.8 * spread, 11.0 + 9.0 * open),
+            );
+            glove.rod(p, q, 4.0, WHITE);
+        }
+    }
+    fx.tool(glove);
 }
 
 // ---- GRANDMA'S TURN
@@ -838,7 +875,12 @@ fn grandmas_turn(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let ((x, y, h), leans) = (s.mid(led.foe), by_the_ear(s, p, b, led.foe).roll);
     // beside it: before it as she takes it along, and then on the open side of the corner
     let round = seg(b, -0.75, -0.3);
-    let beside = |k: f64| (x + 74.0 * lerp(lead, inside, k), y + 26.0 + 14.0 * bump(k));
+    let beside = |k: f64| {
+        (
+            x + lerp(92.0, 78.0, k) * lerp(lead, inside, k),
+            y + 26.0 + 14.0 * bump(k),
+        )
+    };
     let stands = if lead == inside { beside(0.0) } else { beside(round) };
     if b < -3.0 {
         // off the Marimba and right across the stage
@@ -887,9 +929,11 @@ fn grandmas_turn(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             lean: 0.5 * bump(back) * faces,
             ..Grandma::new(b)
         };
-        // the ear nobody knew was there
-        let pulled = spring(seg(b, -3.0, -2.75)) * (1.0 - eo(seg(b, -0.72, -0.5)));
-        ear(fx, (x, y, h), leans, lead, pulled);
+        // the ears nobody knew were there, and one of them is in her hand
+        let grown = spring(seg(b, -3.05, -2.8)) * (1.0 - ei(seg(b, 0.95, 1.2)));
+        let held = eo(seg(b, -3.0, -2.75)) * (1.0 - eo(seg(b, -0.78, -0.6)));
+        let hand = (58.0 * lead, 6.0 + 9.0 * trots * wave(2.0 * b).abs());
+        ears(fx, s, led.foe, by_the_ear(s, p, b, led.foe), grown, (lead, hand, held));
         she.draw(fx);
     }
     // smack, smack, smack
@@ -1052,22 +1096,64 @@ fn slipper(fx: &mut Fx, at: P3, roll: f64, side: f64, size: f64) {
     fx.tool(t);
 }
 
-/// A big pink ear on the `side` of the ball with its middle at `mid`, `pulled` out (0 to 1).
-fn ear(fx: &mut Fx, mid: P3, roll: f64, side: f64, pulled: f64) {
-    if pulled < 0.05 {
+/// Two ears on the ball of fighter `who`, `grown` so far (0 to 1); the one on the side `held.0` is pulled out to the hand at
+/// `held.1` from the ball's middle, up the picture, `held.2` of the way.
+fn ears(fx: &mut Fx, s: &Scene, who: usize, body: Body, grown: f64, held: (f64, (f64, f64), f64)) {
+    if grown < 0.05 || !s.there(who) {
         return;
     }
-    const EAR: V3 = [255.0, 168.0, 150.0];
-    let mut t = Tool::new(Place::facing(behind(mid, -46.0), roll.to_radians()));
-    let far = 34.0 + 22.0 * pulled;
-    t.taper(&[(26.0 * side, 6.0), (far * side, 12.0)], 14.0, 9.0, EAR)
-        .dot((36.0 * side, 11.0), 15.0 * pulled.min(1.1), EAR)
-        .oval(
-            (36.0 * side, 11.0),
-            8.0 * pulled.min(1.1),
-            9.5 * pulled.min(1.1),
-            mix(EAR, CLOTH, 0.45),
-        );
+    const EAR: V3 = [255.0, 190.0, 160.0];
+    const FOLD: V3 = [214.0, 98.0, 96.0];
+    // its outline and the fold in it: how far out, and up or down
+    const RIM: [(f64, f64); 11] = [
+        (0.0, -0.5),
+        (0.16, -0.95),
+        (0.42, -0.95),
+        (0.58, -0.6),
+        (0.76, -0.25),
+        (1.0, 0.1),
+        (1.04, 0.5),
+        (0.9, 0.85),
+        (0.58, 1.05),
+        (0.24, 0.95),
+        (0.0, 0.6),
+    ];
+    const CURL: [(f64, f64); 6] = [
+        (0.2, 0.5),
+        (0.5, 0.68),
+        (0.76, 0.42),
+        (0.66, 0.08),
+        (0.36, -0.08),
+        (0.36, -0.5),
+    ];
+    let (co, si) = (dmath::cos(body.roll.to_radians()), dmath::sin(body.roll.to_radians()));
+    let mut t = Tool::new(Place::facing(behind(s.mid(who), -38.0), body.roll.to_radians()));
+    for side in [-1.0, 1.0] {
+        let root = (39.0 * body.squash.0 * side, 4.0 - 42.0 * (1.0 - body.squash.1));
+        let hangs = (root.0 + 25.0 * side, root.1 + 5.0);
+        let (x, y) = held.1;
+        let hand = (x * co - y * si, x * si + y * co);
+        let to = if side == held.0 {
+            along(hangs, hand, held.2)
+        } else {
+            hangs
+        };
+        let to = along(root, to, grown);
+        let long = dist(root, to).max(1.0);
+        let out = ((to.0 - root.0) / long, (to.1 - root.1) / long);
+        // (the farther it is pulled the narrower it is)
+        let wide = 21.0 * grown * (25.0 / long).sqrt().clamp(0.75, 1.0);
+        let on = |&(u, v): &(f64, f64)| {
+            let (u, v) = (u * long, v * wide * side);
+            (root.0 + u * out.0 - v * out.1, root.1 + u * out.1 + v * out.0)
+        };
+        let rim: Vec<(f64, f64)> = RIM.iter().map(on).collect();
+        let curl: Vec<(f64, f64)> = CURL.iter().map(on).collect();
+        let red = if side == held.0 { 0.35 * held.2 } else { 0.0 };
+        t.slab(&rim, mix(EAR, [255.0, 96.0, 84.0], red))
+            .taper(&curl, 2.8 * grown, 2.4 * grown, FOLD)
+            .flat();
+    }
     fx.tool(t);
 }
 
@@ -1168,7 +1254,8 @@ fn conga_line(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         if falls <= 0.0 || off >= 1.0 {
             continue;
         }
-        let roll = rolls(v).to_radians();
+        // (it sits a little askew)
+        let roll = rolls(v).to_radians() + if i % 2 == 0 { 0.2 } else { -0.2 };
         let (_, y, h) = s.mid(v);
         let head = crown(s.mid(v), roll, 36.0 + 10.0 * hop(b, -3.5, -3.2));
         let on = moved(behind(head, -6.0), (0.0, 0.0, 260.0 * (1.0 - ei(falls))));
@@ -1181,7 +1268,7 @@ fn conga_line(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
                 h + 38.0 + 210.0 * off - 330.0 * off * off,
             );
             if at.2 > 4.0 {
-                hat(fx, at, 9.0 * d(3) * off, 1.0 - ei(off), i);
+                hat(fx, at, roll + 9.0 * d(3) * off, 1.0 - ei(off), i);
             }
             continue;
         }
@@ -1263,24 +1350,52 @@ fn leg(fx: &mut Fx, foot: (f64, f64), way: f64, k: f64, winds: f64) {
     fx.tool(boot);
 }
 
-/// A striped party hat with its rim at `at`.
+/// A party hat with its rim at `at`: a pointed cone with stripes that wind up it, a frill round its foot and a tuft of paper
+/// strips on its tip. It is so high that it is a cone above the bar with the health as well.
 fn hat(fx: &mut Fx, at: P3, roll: f64, size: f64, i: usize) {
     if size < 0.05 {
         return;
     }
-    let (col, other) = (PARTY[i % 5], if i % 2 == 0 { WHITE } else { SUN });
+    const WIDE: f64 = 25.0;
+    const HIGH: f64 = 67.0;
+    let (col, other) = (PARTY[i % 5], if i % 2 == 0 { WHITE } else { PINK });
     let mut t = Tool::sized(Place::facing(at, roll), size);
-    let edge = |y: f64| 23.0 * (1.0 - y / 58.0);
-    for (k, (a, z)) in [(0.0, 13.0), (13.0, 27.0), (27.0, 41.0), (41.0, 54.0)]
-        .into_iter()
-        .enumerate()
-    {
+    for (k, x) in [-15.0, 15.0, -8.0, 8.0, 0.0].into_iter().enumerate() {
+        let strip = PARTY[(i + 1 + k) % 5];
+        t.rod((0.0, HIGH - 6.0), (x, HIGH + 12.0 - 0.6 * f64::abs(x)), 3.0, strip);
+    }
+    t.slab(&[(-WIDE, 0.0), (-2.5, HIGH), (2.5, HIGH), (WIDE, 0.0)], col);
+    t.slab(
+        &[
+            (2.2 - WIDE, 0.0),
+            (-1.5, HIGH - 3.0),
+            (1.5, HIGH - 3.0),
+            (WIDE - 2.2, 0.0),
+        ],
+        mix(col, INK, 0.08),
+    )
+    .flat();
+    let edge = |y: f64| 2.5 + (WIDE - 2.5) * (1.0 - y / HIGH);
+    for y in [5.0, 23.5, 42.0] {
+        let (a, z) = (y, y + 8.5);
         t.slab(
-            &[(-edge(a), a), (-edge(z), z + 2.0), (edge(z), z - 2.0), (edge(a), a)],
-            if k % 2 == 0 { col } else { other },
+            &[
+                (-edge(a), a),
+                (-edge(z), z),
+                (edge(z + 11.0), z + 11.0),
+                (edge(a + 11.0), a + 11.0),
+            ],
+            other,
+        )
+        .flat();
+    }
+    for k in -3..=3 {
+        let x = f64::from(k) * 7.8;
+        t.dot(
+            (x, 0.12 * f64::abs(x) - 1.0),
+            5.6,
+            if k % 2 == 0 { other } else { PAPER },
         );
     }
-    t.dot((0.0, 56.0), 9.0, WHITE)
-        .oval((0.0, 0.0), 24.0, 5.0, mix(col, INK, 0.2));
     fx.tool(t);
 }

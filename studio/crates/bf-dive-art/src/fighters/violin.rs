@@ -730,25 +730,25 @@ fn ring_of_blades(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 // ---- BY A THREAD
 
 /// How long the big blade is on its page, from its point to its pommel.
-const LONG: f64 = 246.0;
+const LONG: f64 = 207.0;
 /// Where its four strings are tied, on its page.
-const TIED: [(f64, f64); 4] = [(-46.0, 178.0), (46.0, 178.0), (-15.0, 236.0), (15.0, 236.0)];
+const TIED: [(f64, f64); 4] = [(-47.0, 150.0), (47.0, 150.0), (-13.0, 200.0), (13.0, 200.0)];
 
 /// How much of it there is room for over floor point `p`, under the ribbon.
 fn room(s: &Scene, p: (f64, f64)) -> f64 {
     (headroom(s, up(p, 0.0)) - 2.0 * MID) * dmath::cos(dmath::PI / 4.0) / LONG
 }
 
-/// How big it is over floor point `p`: as big as there is room.
+/// How big it is over floor point `p`: so big that there is room for its strings over it.
 fn room_for(s: &Scene, p: (f64, f64)) -> f64 {
-    room(s, p).clamp(0.44, 1.0)
+    (0.72 * room(s, p)).clamp(0.54, 1.0)
 }
 
 /// Where its point is over the ball of fighter `foe`: on its top, or before it if it stands so far back that there is no room for
 /// a blade over it.
 fn over(s: &Scene, foe: usize) -> P3 {
     let (x, y, h) = s.top(foe);
-    let low = 0.7 * MID * (1.0 - seg(room(s, (x, y)), 0.3, 0.44));
+    let low = 0.7 * MID * (1.0 - seg(room(s, (x, y)), 0.38, 0.56));
     (x, y + low, h - low)
 }
 
@@ -759,61 +759,59 @@ fn great_blade(fx: &mut Fx, tip: P3, roll: f64, size: f64) {
     }
     let mut t = Tool::sized(Place::facing(tip, roll), size);
     t.slab(
-        &[(0.0, 0.0), (-19.0, 34.0), (-17.0, 172.0), (17.0, 172.0), (19.0, 34.0)],
+        &[(0.0, 0.0), (-21.0, 36.0), (-19.0, 134.0), (19.0, 134.0), (21.0, 36.0)],
         STEEL,
     )
-    .slab(&[(0.0, 0.0), (0.0, 172.0), (17.0, 172.0), (19.0, 34.0)], SHADE)
-    .rod((0.0, 48.0), (0.0, 164.0), 3.4, WHITE)
+    .slab(&[(0.0, 0.0), (0.0, 134.0), (19.0, 134.0), (21.0, 36.0)], SHADE)
+    .rod((0.0, 46.0), (0.0, 126.0), 3.6, WHITE)
     .hot()
-    .rod((0.0, 184.0), (0.0, 224.0), 9.0, GRIP)
-    .rod((-9.0, 196.0), (9.0, 200.0), 2.4, GOLD)
-    .rod((-9.0, 208.0), (9.0, 212.0), 2.4, GOLD)
-    .taper(&[(-46.0, 184.0), (0.0, 174.0), (46.0, 184.0)], 9.0, 9.0, GOLD)
+    .rod((0.0, 146.0), (0.0, 186.0), 10.0, GRIP)
+    .rod((-10.0, 157.0), (10.0, 161.0), 2.6, GOLD)
+    .rod((-10.0, 170.0), (10.0, 174.0), 2.6, GOLD)
+    .taper(&[(-48.0, 146.0), (0.0, 136.0), (48.0, 146.0)], 9.5, 9.5, GOLD)
     .metal()
-    .dot((-46.0, 184.0), 11.0, GOLD)
-    .dot((46.0, 184.0), 11.0, GOLD)
-    .dot((0.0, 176.0), 11.0, VIOLET)
+    .dot((-48.0, 146.0), 12.0, GOLD)
+    .dot((48.0, 146.0), 12.0, GOLD)
+    .dot((0.0, 138.0), 12.0, VIOLET)
     .hot()
-    .dot((0.0, 234.0), 13.0, GOLD)
+    .dot((0.0, 194.0), 14.0, GOLD)
     .metal();
     fx.tool(t);
 }
 
-/// Its four strings from a blade at `tip` up out of sight; `gone` is how many beats ago each has snapped.
+/// Its four strings from a blade at `tip` up out of sight; `gone` is how many beats ago each has snapped. What is left of one
+/// that has snapped droops from its knot as long as the blade hangs there: they can be counted.
 fn strings(fx: &mut Fx, tip: P3, roll: f64, size: f64, gone: [Option<f64>; 4]) {
+    const R: f64 = 3.4;
     let page = Place::facing(tip, roll);
     for (&(x, y), gone) in TIED.iter().zip(gone) {
         let foot = page.point((size * x, size * y));
         // (straight up, whichever way the blade leans)
         let high = |h: f64| (foot.0, foot.1, foot.2 + h);
-        let mut line = Tool::new(Place::facing(foot, 0.0));
         let side = if x < 0.0 { -1.0 } else { 1.0 };
+        let mut end = Tool::sized(Place::facing(behind(foot, -14.0), 0.0), size.max(0.75));
         match gone {
-            None => {
-                fx.pipe(&[(high(0.0), 3.2), (high(900.0), 3.2)], WHITE, 1.0);
+            None => fx.pipe(&[(high(0.0), R), (high(900.0), R)], WHITE, 1.0),
+            Some(u) => {
+                // its upper end whips away, its lower one springs into a curl and then only droops
+                let k = seg(u, 0.0, 0.7);
+                if k < 1.0 {
+                    fx.pipe(&[(high(60.0 + 900.0 * k), R), (high(1000.0), R)], WHITE, 1.0);
+                }
+                const N: u32 = 10;
+                let mut pts = vec![(0.0, 0.0)];
+                for i in 0..N {
+                    let v = (f64::from(i) + 0.5) / f64::from(N);
+                    let turn = dmath::PI * (eo(k) * (0.5 + 0.46 * v) + 0.9 * v * bump(k));
+                    let (px, py) = pts[pts.len() - 1];
+                    pts.push((px + side * 5.0 * dmath::sin(turn), py + 5.0 * dmath::cos(turn)));
+                }
+                end.taper(&pts, 3.2, 2.4, WHITE).flat();
             }
-            Some(u) if u < 0.7 => {
-                // the upper end whips away, the lower one curls and drops
-                let k = u / 0.7;
-                fx.pipe(&[(high(60.0 + 900.0 * k), 3.2), (high(1000.0), 3.2)], WHITE, 1.0);
-                let curl = 1.0 - 0.7 * k;
-                line.taper(
-                    &[
-                        (0.0, 0.0),
-                        (side * 12.0, 26.0 * curl),
-                        (side * 32.0, 30.0 * curl - 10.0 * k),
-                        (side * 44.0, 6.0 - 44.0 * k),
-                        (side * 34.0, -6.0 - 40.0 * k),
-                    ],
-                    2.8,
-                    2.2,
-                    WHITE,
-                )
-                .hot();
-                fx.tool(line);
-            }
-            Some(_) => {}
         }
+        // the knot it is tied with
+        end.dot((0.0, 0.0), 6.0, WHITE);
+        fx.tool(end);
     }
 }
 

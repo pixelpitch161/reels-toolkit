@@ -277,6 +277,13 @@ fn falls(told: &Told) -> bool {
     told.n > BOUNCES.len() as f64
 }
 
+/// How deep the skin is pressed in by whoever comes down on it, 0 to 1.
+fn pressed(told: &Told, b: f64) -> f64 {
+    skin(told)
+        .map(|t| seg(b, t - 0.05, t) * (1.0 - seg(b, t + 0.02, t + 0.1)))
+        .fold(0.0, f64::max)
+}
+
 /// How high it goes over the hat with each bounce, floor units: less where the picture ends.
 fn bouncy(s: &Scene, at: (f64, f64)) -> f64 {
     (headroom(s, up(at, 0.0)) - ON_THE_HAT - 66.0).clamp(26.0, 120.0)
@@ -304,10 +311,7 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         };
     }
     let high = bouncy(s, here);
-    let pressed = BOUNCES
-        .iter()
-        .map(|&t| 1.0 - (seg(b, t - 0.06, t) - seg(b, t, t + 0.08)).abs())
-        .fold(0.0, |a: f64, k| a.max(if k >= 1.0 { 0.0 } else { k }));
+    let pressed = pressed(told, b);
     let mut its = Body::SAME;
     let at: P3 = if b < JUMPS_ON {
         // it gathers itself
@@ -336,10 +340,11 @@ fn bounces(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
         up(here, 0.0)
     };
     if b > JUMPS_ON && b < 0.0 {
-        its.squash = (its.squash.0 + 0.2 * pressed, its.squash.1 - 0.24 * pressed);
+        its.squash = (its.squash.0 + 0.24 * pressed, its.squash.1 - 0.3 * pressed);
         its.ring = 0.0;
     }
-    its.by = (at.0 - now.0, at.1 - now.1, at.2);
+    // (it sinks into the skin with it)
+    its.by = (at.0 - now.0, at.1 - now.1, at.2 - 16.0 * pressed);
     its
 }
 
@@ -350,7 +355,7 @@ fn bounce_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         it.draw(fx);
         return;
     };
-    it.press = skin(told).map(|t| hop(b, t - 0.02, t + 0.16)).fold(0.0, f64::max);
+    it.press = pressed(told, b);
     if b > 0.35 {
         // it beats the dust off its hat
         it.drums(b, 4.0);
@@ -359,6 +364,17 @@ fn bounce_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let &[here, _] = told.sq.as_slice() else { return };
     let here = s.at(here);
     let seed = u64::from(p.sn);
+    // its way through the air: up on the hat, up and down on it, and down to the floor
+    if let Some(&foe) = told.who.first().filter(|_| (JUMPS_ON..0.0).contains(&b)) {
+        let way: Vec<P3> = (0..=6)
+            .rev()
+            .map(|i| 0.032 * f64::from(i))
+            .filter(|ago| b - ago > JUMPS_ON)
+            .filter_map(|ago| s.ball_at(foe, s.t - ago * s.beat))
+            .map(|q| behind(q.0, 50.0))
+            .collect();
+        fx.trail(&way, 34.0, s.color(foe), 0.8);
+    }
     for (i, t) in skin(told).enumerate() {
         if let Some(u) = after(b, t, 0.45) {
             let skin = up((here.0, here.1 + 6.0), ON_THE_HAT - 6.0);
@@ -910,8 +926,8 @@ fn drum_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let falls = 1.0 - ei(seg(b, -3.6, -3.2));
         let lands = hop(b, -3.21, -2.9);
         let at = up(tub, 260.0 * falls);
-        washtub(fx, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, false);
-        washtub(fx, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, true);
+        washtub(fx, s, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, false);
+        washtub(fx, s, at, (1.0 + 0.16 * lands, 1.0 - 0.2 * lands), 0.0, true);
         fx.dust(tub, 70.0, seg(b, -3.2, -2.5), u64::from(p.sn) + 4);
     }
     if b < 0.0 {
@@ -1028,8 +1044,21 @@ fn spotlight(fx: &mut Fx, on: (f64, f64), k: f64) {
     );
 }
 
+/// The page at `at` that is `by` farther from the camera, and how much bigger things on it have to be: it is seen at the same
+/// place and in the same size. (Without this what lies nearer moves away from the middle of the picture: two halves of one
+/// thing come apart.)
+fn layer(s: &Scene, at: P3, by: f64, roll: f64) -> (Place, f64) {
+    let whole = s.geo.whole();
+    let view = s.geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+    let to = behind(at, by);
+    let (p, q) = (view.to_screen(at.0, at.1, at.2), view.to_screen(to.0, to.1, to.2));
+    let (near, far) = (view.px_per_unit(at.0, at.1, at.2), view.px_per_unit(to.0, to.1, to.2));
+    let back = Place::facing(to, 0.0).point(((p.0 - q.0) / far, (q.1 - p.1) / far));
+    (Place::facing(back, roll), near / far)
+}
+
 /// A little blue tub full of water with its foot at `at`: the back of it, or its front, which hides whoever sits in it.
-fn washtub(fx: &mut Fx, at: P3, squash: (f64, f64), roll: f64, front: bool) {
+fn washtub(fx: &mut Fx, s: &Scene, at: P3, squash: (f64, f64), roll: f64, front: bool) {
     let (w, h) = (58.0 * squash.0, 34.0 * squash.1);
     const FLAT: f64 = 24.0;
     let arc = |k: f64, y: f64| -> Vec<(f64, f64)> {
@@ -1039,16 +1068,18 @@ fn washtub(fx: &mut Fx, at: P3, squash: (f64, f64), roll: f64, front: bool) {
             .collect()
     };
     if !front {
-        let mut t = Tool::new(Place::facing(behind(at, 40.0), roll));
+        let (page, k) = layer(s, at, 30.0, roll);
+        let mut t = Tool::sized(page, k);
         t.oval((0.0, h), w + 4.0, FLAT + 4.0, mix(TUB, WHITE, 0.45))
             .oval((0.0, h), w - 5.0, FLAT - 4.0, WATER)
             .oval((-16.0, h + 6.0), 14.0, 4.0, WHITE);
         fx.tool(t);
         return;
     }
-    let mut t = Tool::new(Place::facing(behind(at, -56.0), roll));
+    let (page, k) = layer(s, at, -30.0, roll);
+    let mut t = Tool::sized(page, k);
     let mut shell = arc(1.0, h);
-    shell.extend(arc(0.86, 0.0).into_iter().rev());
+    shell.extend(arc(0.86, -4.0).into_iter().rev());
     t.slab(&shell, TUB);
     let mut band = arc(0.965, 0.66 * h);
     band.extend(arc(0.925, 0.36 * h).into_iter().rev());
@@ -1064,7 +1095,8 @@ fn sits_in_it(it: &Stay, b: f64) -> Body {
     }
     let dips = hop(b, 0.0, 0.7);
     Body {
-        by: (0.0, 0.0, -20.0 - 40.0 * dips + 5.0 * wave(0.5 * b)),
+        // (never so deep that it is seen under the tub)
+        by: (0.0, 0.0, -13.0 - 22.0 * dips + 4.0 * wave(0.5 * b)),
         roll: 180.0 * (1.0 - spring(seg(b, 0.7, 1.5))) + 5.0 * wave(0.5 * b),
         ring: 0.0,
         ..Body::SAME
@@ -1080,8 +1112,8 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     if gone < 0.0 {
         // it slops with every beat
         let k = 0.05 * bump(b.rem_euclid(1.0)) + 0.2 * hop(b, 0.0, 0.5);
-        washtub(fx, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, false);
-        washtub(fx, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, true);
+        washtub(fx, s, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, false);
+        washtub(fx, s, up(at, 0.0), (1.0 + k, 1.0 - k), 0.0, true);
         for i in 0..3u32 {
             // drops over the edge now and then
             let t = (b - 1.0 - f64::from(i) / 3.0).rem_euclid(1.0);
@@ -1099,8 +1131,8 @@ fn in_the_tub(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let tips = eo(seg(gone, 0.0, 0.5));
         let left = 1.0 - ei(seg(gone, 0.6, 1.1));
         let at3 = up((at.0 + 24.0 * tips, at.1), 16.0 * bump(tips));
-        washtub(fx, at3, (left, left), 0.9 * tips, false);
-        washtub(fx, at3, (left, left), 0.9 * tips, true);
+        washtub(fx, s, at3, (left, left), 0.9 * tips, false);
+        washtub(fx, s, at3, (left, left), 0.9 * tips, true);
         crown(fx, (at.0 + 50.0 * tips, at.1 + 10.0), seg(gone, 0.1, 0.8), 0.4, it.id);
         fx.splash(up(at, 30.0), gone * s.beat, 0.6, 9, 260.0, WATER, seed);
     }
