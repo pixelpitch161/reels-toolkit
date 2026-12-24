@@ -1,0 +1,5 @@
+# Coil: the second time round, the first time, in a row at the back, and round two over a gap
+* coil; OPHICLEIDE:a>4,2,a>2,3 | TUBA; plain 1,1 | 3,2; 3: -3.75..1.75 /0.5
+the first coil; OPHICLEIDE:a>4,2 | TUBA:>4,3; plain 1,1 | 3,2; 1: -3.5..4 /0.5
+coil in the back row; OPHICLEIDE:a,a | FLUTE; plain 0,1 | 2,0; 1: -3.5..4 /0.5
+coil round two; OPHICLEIDE:a,a + HARP | TUBA + FLUTE; pit 1,3 0,5 | 3,1 4,1; 1: -3.5..4 /0.5
