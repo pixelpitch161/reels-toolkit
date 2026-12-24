@@ -730,7 +730,13 @@ fn scarf(fx: &mut Fx, m: &Moth, long: f64, way: f64, t: f64) {
     fx.pipe(MID + 0.28, &of(&tail, 0.24), WOOL, 0.0);
     // white stripes across it, and its fringe
     for i in (2..tail.len()).step_by(3) {
-        fx.pipe(MID + 0.29, &of(&tail[i - 1..=i], 0.23), CREAM, 0.0);
+        let (a, b) = (tail[i - 1], tail[i]);
+        fx.pipe(
+            MID + 0.29,
+            &of(&[along(a, b, 0.35), along(a, b, 0.65)], 0.23),
+            CREAM,
+            0.0,
+        );
     }
     if let [.., a, b] = tail[..] {
         let w = angle(a, b);
@@ -749,7 +755,7 @@ fn scarf(fx: &mut Fx, m: &Moth, long: f64, way: f64, t: f64) {
         let (a, b) = (ring[i].0, ring[i + 1].0);
         fx.pipe(
             MID + 0.31,
-            &[(along(a, b, 0.2), 0.165), (along(a, b, 0.55), 0.165)],
+            &[(along(a, b, 0.4), 0.165), (along(a, b, 0.55), 0.165)],
             CREAM,
             0.0,
         );
@@ -882,10 +888,11 @@ fn loose_thread(fx: &mut Fx, s: &Strike) {
     let hem = (c0.0 - 0.75 * d, c0.1 + 0.92);
     let grip = polar(hem, angle(hem, (c0.0 - 3.0 * d, c0.1 + 2.0)), NECK + BROW + 0.12);
     let look = angle(grip, hem);
-    let pulls = 0.7 * eo(s.on(-1.0, -0.7))
-        + 0.7 * eo(s.on(-0.5, -0.2))
-        + 1.1 * eo(s.on(-0.1, 0.4))
-        + 0.5 * eio(s.on(0.4, last + 0.5));
+    // (no further than the picture reaches)
+    let pulls = 0.45 * eo(s.on(-1.0, -0.7))
+        + 0.45 * eo(s.on(-0.5, -0.2))
+        + 0.6 * eo(s.on(-0.1, 0.4))
+        + 0.3 * eio(s.on(0.4, last + 0.5));
     let there = off(grip, look, -pulls, 0.0);
     let flown = eio(s.on(-2.7, -1.5));
     let home = eio(s.on(2.9, 4.25));
@@ -1007,6 +1014,8 @@ fn wool_left(fx: &mut Fx, s: &Strike) {
 
 // ---- LV3: GLOW UP
 
+/// The beats between which it flies round and round its enemy with the silk: when the camera is there too.
+const ROUND: (f64, f64) = (-1.95, -0.62);
 /// Where the zapper hangs, seen from the enemy it is there for, on the side the moth comes from.
 const HANGS: P = (-1.15, -2.65);
 
@@ -1247,8 +1256,8 @@ fn glow_up(fx: &mut Fx, s: &Strike) {
     let bzzt = second.map_or(2.0, |b| (s.age - b.age) / s.beat);
 
     // ---- the silk, and what comes out of it
-    let wound = s.on(-3.0, -0.75);
-    let crack = s.on(-0.55, -0.1);
+    let wound = s.on(-1.95, -0.62);
+    let crack = s.on(-0.5, -0.1);
     if s.b < 0.0 {
         let shakes = 0.10 * sin(s.t * 45.0) * bump(s.on(-0.6, -0.25)) + 0.10 * sin(s.t * 60.0) * s.on(-0.2, 0.0);
         if wound > 0.0 {
@@ -1379,25 +1388,29 @@ fn glow_up(fx: &mut Fx, s: &Strike) {
 
     // ---- the moth: round and round; then it cannot look away either
     let a0 = angle(c, s.me);
-    let laps = eio(s.on(-3.0, -0.8));
+    let laps = s.on(ROUND.0, ROUND.1);
     let a = a0 + d * TAU * 2.0 * laps;
     let ring_at = polar(c, a, 2.55);
     let start = polar(c, a0, 2.55);
-    let watch = (zc.0 - 4.1 * d, zc.1 - 0.35);
+    // it looks on from below, clear of the new wings
+    let watch = (zc.0 - 4.6 * d, zc.1 + 1.7);
     let dash = (z0.0 - d * (0.80 + NECK + BROW - 0.2), z0.1 + 0.25);
     let too = 3.25;
     let bob = (0.0, 0.14 * sin(s.t * 19.0));
     let kicked = s.on(too + 0.12, 4.3);
-    let (at, way, roll) = if s.b < -3.0 {
+    let (at, way, roll) = if s.b < ROUND.0 {
+        // it looks at the poor thing, has an idea, and gets out its silk
+        let wig = s.on(-3.45, -2.8);
+        let sways = 0.16 * sin(wig * TAU * 1.5) * f64::from(i32::from(wig < 1.0));
         (
-            along(s.me, start, eio(s.on(-3.7, -3.0))),
-            turn(-PI / 2.0, a0 + PI, eio(s.on(-3.9, -3.5))),
+            off(along(s.me, start, eio(s.on(-2.8, ROUND.0))), a0, 0.0, sways),
+            turn(-PI / 2.0, a0 + PI, eio(s.on(-3.8, -3.4))) - 0.8 * sways,
             0.0,
         )
-    } else if s.b < -0.8 {
+    } else if s.b < ROUND.1 {
         (ring_at, a + d * PI / 2.0, 0.0)
     } else if s.b < too {
-        let back = eio(s.on(-0.8, -0.3));
+        let back = eio(s.on(ROUND.1, -0.2));
         let goes = ei(s.on(2.95, too));
         let to_c = angle(watch, zc);
         // at the beauty; at the light; at what has become of it; at the light
@@ -1452,13 +1465,34 @@ fn glow_up(fx: &mut Fx, s: &Strike) {
         roll,
         ..MOTH
     };
-    if (-3.0..-0.8).contains(&s.b) {
-        // the silk runs from it to the cocoon
-        let tail = polar(c, a, 1.15);
-        let line: Vec<(P, f64)> = curve(tail, polar(c, a - d * 0.5, 2.3), polar(c, a - d * 0.12, 2.5), 6)
-            .iter()
-            .map(|&p| (p, 0.06))
-            .collect();
+    // the silk: from its own mat to it, then from it to the cocoon
+    let thread = if (-3.4..ROUND.0).contains(&s.b) {
+        let from = (s.me.0 - 0.9 * d, s.me.1 + 1.5);
+        let tail = polar(m.at, m.way + PI, 1.2);
+        let slack = 1.0 - s.on(-2.8, -2.4);
+        let line = curve(from, (along(from, tail, 0.5).0, from.1 + 0.9 * slack), tail, 12);
+        let n = line.len() as f64 - 1.0;
+        (line.iter().enumerate())
+            .map(|(i, &p)| (i as f64 / n, p))
+            .map(|(u, p)| {
+                (
+                    p.0 + 0.30 * slack * sin(u * TAU * 2.0),
+                    p.1 + 0.30 * slack * (cos(u * TAU * 2.0) - 1.0),
+                )
+            })
+            .collect()
+    } else if (ROUND.0..ROUND.1).contains(&s.b) {
+        curve(
+            polar(c, a, 1.15),
+            polar(c, a - d * 0.5, 2.3),
+            polar(c, a - d * 0.12, 2.5),
+            6,
+        )
+    } else {
+        vec![]
+    };
+    if thread.len() > 1 {
+        let line: Vec<(P, f64)> = thread.iter().map(|&p| (p, 0.06)).collect();
         fx.pipe(MID + 0.2, &line, SILK, 0.0);
     }
     m.shown(fx, s);
@@ -1626,7 +1660,8 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     let nears = s.on(-2.9, -0.95);
     let leaves = eio(s.on(last + 0.55, last + 1.35));
     let size = lerp(0.8 + (VAST - 0.8) * ei(nears), 0.8, leaves);
-    let c = along(along(s.me, mid, eio(nears)), s.me, leaves);
+    let spot = if over { s.me } else { room_near(s, mid) };
+    let c = along(along(s.me, mid, eio(nears)), spot, leaves);
     let open = beats_down(s.b, last, s.t);
     let jolts: f64 = own.iter().map(|b| fade(b.now, 0.22)).fold(0.0, f64::max);
     let tremble = (0.10 * jolts * sin(s.t * 70.0), 0.10 * jolts * cos(s.t * 63.0));
@@ -1662,12 +1697,13 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
     }
 
     // ---- the moth: it sees the lamp, and flies at us
-    if s.b < -1.2 {
+    if s.b < -1.1 {
         let sees = s.on(-3.8, -3.3);
-        let flies = s.on(-3.1, -1.5);
+        let flies = s.on(-3.1, -1.1);
         let near = ei(flies);
         let (cx, cy) = (lerp(s.me.0, mid.0, 0.42), s.me.1.min(mid.1 + 3.0));
-        let at = curve(s.me, (s.me.0, cy + 1.5), (cx, cy - 9.0), 24);
+        // (past the lens and far out of the picture)
+        let at = curve(s.me, (s.me.0, cy + 2.0), (cx, cy - 24.0), 24);
         let i = (near * 24.0).min(23.99);
         let at = along(at[i as usize], at[i as usize + 1], i.fract());
         Moth {
@@ -1688,11 +1724,12 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         .shown(fx, s);
         return;
     }
-    // ---- it comes home with it, and everybody else sits in the dark
-    let down = s.on(last + 0.95, last + 1.7);
-    let lights = eio(s.on(3.75, 4.4));
+    // ---- it comes down with it, there where we look, and everybody else sits in the dark; and it takes it home
+    let down = s.on(last + 0.8, last + 1.5);
+    let home = eio(s.on(3.35, 4.3));
+    let lights = eio(s.on(3.7, 4.4));
     if !over {
-        fx.dim(0.72 * eio(s.on(last + 0.6, last + 1.7)) * (1.0 - lights));
+        fx.dim(0.72 * eio(s.on(last + 0.6, last + 1.6)) * (1.0 - lights));
     }
     if down <= 0.0 {
         fx.pose(
@@ -1705,41 +1742,67 @@ fn big_lamp(fx: &mut Fx, s: &Strike) {
         return;
     }
     let u = eo(down);
-    let at = (s.me.0, s.me.1 - 13.0 * (1.0 - u));
-    let size = lerp(1.9, 1.0, u);
-    let landed = s.since(last + 1.7);
-    let squash = 0.10 * ring(landed.max(0.0), 2.0, 0.5) * f64::from(i32::from(landed >= 0.0));
-    let purr = 0.03 * sin(s.t * 26.0) * f64::from(i32::from(landed >= 0.0));
-    let hugs = s.on(last + 1.7, last + 2.0);
+    let landed = s.since(last + 1.5);
+    let sits = f64::from(i32::from(landed >= 0.0));
+    let lies = lerp(1.18, 1.0, home);
+    let size = lerp(2.4, lies, u) + 0.35 * bump(home);
+    // (it and its lamp together stand in the middle of the spot)
+    let at = (spot.0 - d * 1.35 * lies, spot.1 - 14.0 * (1.0 - u));
+    let at = if over { (s.me.0, at.1) } else { along(at, s.me, home) };
+    let squash = 0.10 * ring(landed.max(0.0), 2.0, 0.5) * sits;
+    let hugs = s.on(last + 1.5, last + 1.8);
+    // it rubs its cheek on it
+    let purr = sin(s.t * 26.0) * sits;
+    let rub = 0.10 * sin(s.b * TAU) * hugs * (1.0 - home);
     let lamp_at = (at.0 + d * (2.55 - 0.15 * hugs) * size, at.1 + 0.75 * size);
     Moth {
         at,
-        way: turn(-PI / 2.0, angle(s.me, (s.me.0 + d * 2.5, s.me.1 - 0.45)), 1.0),
-        size: size * (1.0 + purr),
-        open: if down < 1.0 {
+        way: angle((0.0, 0.0), (2.5 * d, -0.45)) + rub,
+        size: size * (1.0 + 0.012 * purr),
+        open: if down < 1.0 || home > 0.0 {
             flap(s.t, 0.2)
         } else {
             [0.80 + 0.10 * sin(s.t * 4.0); 2]
         },
-        fwd: 0.55 + 0.55 * hugs,
+        fwd: 0.55 + 0.55 * hugs * (1.0 - home),
         feel: 0.75,
-        shut: down >= 1.0,
+        shut: down >= 1.0 && home < 0.4,
         shine: 1.0,
         press: 0.45 * hugs,
+        high: !over && home < 1.0,
         ..MOTH
     }
     .shown(fx, s);
+    // (its cheek lies on the shade)
     lamp_itself(
         fx,
         lamp_at,
-        MID + 0.32,
-        0.10 * d - 0.16 * squash,
+        MID + 0.72,
+        0.10 * d - 0.16 * squash + 0.3 * rub,
         size * 1.12,
         down * (1.0 - lights),
     );
     if (0.0..0.6).contains(&landed) {
         fx.dust((lamp_at.0, lamp_at.1 + 0.3), 2.2, seg(landed, 0.0, 0.6), s.seed);
     }
+}
+
+/// Where there is room for the moth and its lamp near `mid`: the place that is furthest from every ball and not far away.
+fn room_near(s: &Strike, mid: P) -> P {
+    let mut best = (mid, f64::MIN);
+    for i in -3..=3 {
+        for j in -5..=5 {
+            let p = (mid.0 + 0.9 * f64::from(i), mid.1 + 0.9 * f64::from(j));
+            let clear = (s.foes.iter().chain(&s.mates))
+                .map(|f| dist(((f.at.0 - p.0) * 0.7, f.at.1 - p.1), (0.0, 0.0)))
+                .fold(3.4, f64::min);
+            let good = clear - 0.22 * dist(p, mid);
+            if good > best.1 {
+                best = (p, good);
+            }
+        }
+    }
+    best.0
 }
 
 /// What it leaves on the page: its own print, in the dust of its wings.
