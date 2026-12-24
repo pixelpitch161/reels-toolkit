@@ -863,8 +863,6 @@ fn drum_roll(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let mut it = Sergeant::on(s, p.who, b, -3.95, 2.3);
     if (ROLLS..HUSH).contains(&b) {
         // a blur of sticks
-        it.lean = 0.0;
-        it.boots = (0.0, 0.0);
         for ghost in [0.0, 0.33, 0.66] {
             let mut blur = Sergeant::on(s, p.who, b, -3.95, 2.3);
             blur.lean = 0.0;

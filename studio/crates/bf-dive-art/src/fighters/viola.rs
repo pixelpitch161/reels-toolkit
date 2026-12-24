@@ -617,7 +617,7 @@ fn frightens(fx: &mut Fx, s: &Scene, (on, foot): (usize, (f64, f64)), b: f64, se
             t.slab(&pts, col).flat();
             fx.tool(t);
         }
-        let mut wall = fx.lamps();
+        let wall = fx.lamps();
         wall.fill(SHRILL, 0.9 * shows);
         for (dy, col) in [(0.12, INK), (0.0, ACID)] {
             let at = |i: i32| (0.62 * f64::from(i), if i % 2 == 0 { 0.6 } else { -0.6 } - dy);
@@ -1066,7 +1066,7 @@ fn joke(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let knocks: f64 = KNOCKS.iter().map(|&k| hop(b, k - 0.02, k + 0.3)).sum();
     let light = seg(b, OPENS, OPENS + 0.1) * (1.0 - seg(b, OVER - 0.2, OVER + 0.1));
     // the wall holds its breath, and then it is all violas
-    let mut wall = fx.lamps();
+    let wall = fx.lamps();
     wall.fill([58.0, 12.0, 38.0], there(b, LANDS - 0.1, 0.0, 0.2));
     wall.fill([214.0, 46.0, 60.0], 0.8 * knocks);
     let beats = 0.5 + 0.5 * wave(4.0 * b);

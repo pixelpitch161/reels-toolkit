@@ -73,19 +73,6 @@ impl Plate {
         self.hinged(foot, -dmath::PI / 2.0, k * dmath::PI / 2.0)
     }
 
-    /// Turned to glass, `k` of the way (0 to 1): clear and pale blue, with light in it from below.
-    pub fn glass(self, k: f64) -> Plate {
-        const CLEAR: V3 = [96.0, 150.0, 178.0];
-        if k <= 0.0 {
-            return self;
-        }
-        let own = |v: f64| v * k;
-        self.painted(CLEAR, 0.75 * k)
-            .glowing([60.0, 150.0, 190.0].map(own), 0.26)
-            .sides([110.0, 170.0, 196.0])
-            .lined([70.0, 120.0, 150.0])
-    }
-
     /// It has broken into about `n` splinters round its middle; as it lies, nothing has moved yet.
     pub fn splinters(&self, n: u32, seed: u32) -> Vec<Plate> {
         const FAR: f64 = 4000.0;

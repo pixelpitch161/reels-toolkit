@@ -50,7 +50,6 @@ fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 
 /// The yellow of its lacquer, and what is under it.
 const CANARY: V3 = [255.0, 232.0, 30.0];
-const AMBER: V3 = [255.0, 168.0, 24.0];
 const CHINA: V3 = [244.0, 242.0, 234.0];
 const DARK: V3 = [74.0, 46.0, 20.0];
 

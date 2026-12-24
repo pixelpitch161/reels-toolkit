@@ -19,11 +19,6 @@ impl Stone {
         Stone(col, col, col)
     }
 
-    /// `k` of the way to another one.
-    pub fn to(self, o: Stone, k: f64) -> Stone {
-        Stone(mix(self.0, o.0, k), mix(self.1, o.1, k), mix(self.2, o.2, k))
-    }
-
     /// The tone of a face whose outer side looks the way `n`: the light comes from the upper left.
     fn lit(self, n: P3) -> V3 {
         let k = (-0.52 * n.0 + 0.34 * n.1 + 0.78 * n.2) * 0.62 + 0.42;

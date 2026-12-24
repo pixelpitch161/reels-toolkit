@@ -639,7 +639,7 @@ fn red_lamp(fx: &mut Fx, p: &Played, b: f64) {
         .into_iter()
         .rfind(|t| b >= t.0 - STAMPS - 0.2)
         .map_or(0.0, |t| t.1);
-    let mut wall = fx.lamps();
+    let wall = fx.lamps();
     wall.fill([110.0, 6.0, 20.0], 0.9 * on)
         .fill(ALARM, 0.55 * on * blink)
         .disc((0.0, 0.0), 0.86, [90.0, 0.0, 10.0], on)
@@ -1047,7 +1047,7 @@ fn jackpot(fx: &mut Fx, b: f64, on: f64, who: Option<usize>) {
     if on <= 0.0 {
         return;
     }
-    let mut wall = fx.lamps();
+    let wall = fx.lamps();
     wall.fill([84.0, 8.0, 74.0], 0.95 * on);
     if let Some(who) = who {
         wall.sun(on, PINK, 0.9)

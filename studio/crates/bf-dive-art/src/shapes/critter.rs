@@ -1,5 +1,5 @@
 //! A kit for little animals and helpers: a [`Critter`] is put together from a few chunky balls and limbs, and is seen
-//! rightly from whichever side it shows. [`dog`] and [`bird`] are made of it.
+//! rightly from whichever side it shows. A [`bird`] is made of it.
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
@@ -22,7 +22,7 @@ const LINE: f64 = 1.7;
 ///
 /// ```ignore
 /// let mut c = Critter::new(walk.at, walk.way, 1.0);
-/// c.legs(&[(16.0, 9.0), (-16.0, 9.0)], 24.0, 5.0, walk.run(2.0), BROWN, DARK) // pairs of legs, hip high
+/// c.legs(&[(16.0, 9.0), (-16.0, 9.0)], 24.0, 5.0, (2.0 * b, 1.0), BROWN, DARK) // pairs of legs, hip high
 ///     .limb((-16.0, 0.0, 32.0), (16.0, 0.0, 34.0), 15.0, 16.0, BROWN) // its body
 ///     .ball((30.0, 0.0, 54.0), 15.0, BROWN) // its head
 ///     .eyes((40.0, 7.0, 60.0), 6.0, s.mid(foe), b);
@@ -205,8 +205,8 @@ impl Critter {
     }
 
     /// Pairs of legs, each pair at `(how far ahead, how far to the side)`, from its hips `high` over the ground down,
-    /// `r` thick, with shoes, hooves or paws of `shoe`. `(run, much)`: see [`Walk::run`](super::Walk::run); `(b,
-    /// 0.0)` stands, `(b, 1.0)` marks time. The first pair goes against the second, as animals trot.
+    /// `r` thick, with shoes, hooves or paws of `shoe`. `(run, much)`: where they are in their run, whole numbers being
+    /// whole runs, and how far they stride (0 while it stands). The first pair goes against the second, as animals trot.
     pub fn legs(
         &mut self,
         pairs: &[(f64, f64)],
@@ -385,34 +385,6 @@ impl Critter {
 fn turn2((x, y): (f64, f64), a: f64) -> (f64, f64) {
     let (c, s) = (dmath::cos(a), dmath::sin(a));
     (x * c - y * s, x * s + y * c)
-}
-
-/// A dog as high as two thirds of a ball that trots by `run` ([`Walk::run`](super::Walk::run)), looks at `look` and
-/// wags its tail with the beats: a pattern for whatever has four legs.
-pub fn dog(at: P3, way: f64, size: f64, run: (f64, f64), look: P3, b: f64) -> Critter {
-    const COAT: V3 = [232.0, 158.0, 72.0];
-    const DARK: V3 = [120.0, 66.0, 40.0];
-    const CREAM: V3 = [255.0, 236.0, 204.0];
-    let bob = 2.0 * run.1 * wave(2.0 * run.0).abs();
-    let mut c = Critter::new(at, way, size);
-    c.legs(&[(17.0, 9.0), (-17.0, 9.0)], 24.0 + bob, 5.4, run, COAT, CREAM)
-        .limb((-17.0, 0.0, 30.0 + bob), (16.0, 0.0, 33.0 + bob), 14.0, 15.5, COAT)
-        .patch((20.0, 0.0, 26.0 + bob), 10.0, CREAM)
-        .tail(
-            (-27.0, 0.0, 38.0 + bob),
-            26.0,
-            1.0,
-            0.8 * wave(2.0 * b),
-            (5.0, 3.6),
-            COAT,
-        )
-        .from((30.0, 0.0, 56.0 + bob), 0.0, 0.06 * wave(b))
-        .ball((0.0, 0.0, 0.0), 17.0, COAT)
-        .limb((12.0, 0.0, -5.0), (22.0, 0.0, -6.0), 9.0, 7.5, CREAM)
-        .ball((29.0, 0.0, -2.0), 4.6, [40.0, 30.0, 44.0])
-        .eyes((11.0, 8.5, 6.0), 6.2, look, b)
-        .ears((-3.0, 12.0, 11.0), 21.0, (6.5, 7.0), 1.65, DARK, DARK);
-    c
 }
 
 /// A bird as big as a goose that walks by `run`, its wings `open` (0 to 1) and beating by `flap` (-1 to 1): a pattern

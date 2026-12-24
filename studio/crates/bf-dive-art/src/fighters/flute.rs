@@ -59,7 +59,6 @@ const TUNE_GOLD: V3 = [255.0, 184.0, 28.0];
 /// The colours of its snakes.
 const STEEL: V3 = [92.0, 150.0, 214.0];
 const DEEP: V3 = [44.0, 84.0, 150.0];
-const PALE: V3 = [214.0, 238.0, 250.0];
 const MINT: V3 = [120.0, 255.0, 196.0];
 const TONGUE: V3 = [236.0, 40.0, 60.0];
 const VENOM: V3 = [96.0, 226.0, 70.0];

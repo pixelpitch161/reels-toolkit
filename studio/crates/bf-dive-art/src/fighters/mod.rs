@@ -1,7 +1,6 @@
 //! A file for every fighter: how its four moves look.
 
 /// What every file of drawings needs.
-#[allow(unused_imports)]
 mod prelude {
     pub use bf_core::dmath;
     pub use bf_dive::kit::Slot;
@@ -14,7 +13,7 @@ mod prelude {
     };
     pub use bf_picture::dive::geo::Geo;
     pub use bf_picture::dive::moves::{Art, Body, Played, Scene, Stay, Told};
-    pub use bf_picture::dive::pen::{INK, hex, mix};
+    pub use bf_picture::dive::pen::{INK, mix};
 
     pub use crate::shapes::*;
 }
