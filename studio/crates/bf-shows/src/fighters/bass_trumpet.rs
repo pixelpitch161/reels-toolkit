@@ -1532,7 +1532,7 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
     }
     // the shooter pushes from behind
     let pushes = s.on(CHARGES - 0.1, CHARGES + 0.2) * (1.0 - s.on(0.6, 1.4));
-    let counts = [-4.0, -3.5, -3.0, -2.5, -2.0]
+    let counts = [-4.0, -3.5, -3.0]
         .map(|b| fade(s.since(b), 0.25))
         .into_iter()
         .fold(0.0, f64::max);
@@ -2012,9 +2012,9 @@ const LEAD: Col = hex(0x8b91a4);
 const BLOCK: Col = hex(0xa7b1ca);
 const BLOCK_HI: Col = hex(0xe9eefa);
 
-/// Where the anvil's middle comes down: on the shooter's side of those it strikes and a little lower, where the camera has
-/// them all, and as far from every ball as there is room.
-fn middle(s: &Strike) -> P {
+/// Where the anvil's middle comes down: on the shooter's side of those it strikes, as near to them as there is room, where
+/// the camera has them all; and which way its horn points, away from them.
+fn middle(s: &Strike) -> (P, f64) {
     let struck: Vec<P> = if s.blows.is_empty() {
         s.foes.iter().map(|b| b.at).collect()
     } else {
@@ -2024,27 +2024,30 @@ fn middle(s: &Strike) -> P {
     let c = struck.iter().fold((0.0, 0.0), |c, p| (c.0 + p.0 / n, c.1 + p.1 / n));
     let to_me = if s.me.0 >= c.0 { 1.0 } else { -1.0 };
     let mut best = (f64::MIN, (0.5 * s.page.0, 0.5 * s.page.1));
-    for i in 0..9 {
+    for i in 0..11 {
         for j in 0..13 {
-            let (dx, dy) = (3.0 + 0.5 * f64::from(i), -1.6 + 0.5 * f64::from(j));
+            let (dx, dy) = (2.0 + 0.5 * f64::from(i), -1.6 + 0.5 * f64::from(j));
             let p = (c.0 + to_me * dx, c.1 + dy);
             if !(3.4..s.page.0 - 3.4).contains(&p.0) || !(4.2..s.page.1 - 2.2).contains(&p.1) {
                 continue;
             }
-            // (from the ball's middle to the iron, which lies 6 wide once it is split, its horn to the right)
+            // (from the ball's middle to the iron, which lies 6 wide once it is split, more of it on its horn's side)
             let room = (s.foes.iter().chain(&s.mates))
                 .map(|b| {
                     let out = |d: f64, half: f64| (d.abs() - half).max(0.0);
-                    dist((0.0, 0.0), (out(b.at.0 - p.0 - 0.6, 3.1), out(b.at.1 - p.1, 1.4)))
+                    dist(
+                        (0.0, 0.0),
+                        (out(b.at.0 - p.0 - 0.5 * to_me, 3.2), out(b.at.1 - p.1, 1.4)),
+                    )
                 })
-                .fold(1.5, f64::min);
-            let score = room - 0.09 * (dx - 4.5).abs() - 0.08 * (dy - 1.0).abs();
+                .fold(1.4, f64::min);
+            let score = room - 0.22 * (dx - 2.5).abs() - 0.08 * (dy - 1.0).abs();
             if score > best.0 {
                 best = (score, p);
             }
         }
     }
-    best.1
+    (best.1, to_me)
 }
 
 /// The outline of the anvil's left and right halves on its own page, its foot's middle at the origin, split where the
@@ -2087,7 +2090,7 @@ const RIGHT: [P; 17] = [
 
 fn anvil(fx: &mut Fx, s: &Strike) {
     fx.dim(0.5 * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(2.0, 3.4))));
-    let c = middle(s);
+    let (c, horn) = middle(s);
     let foot = (c.0, c.1 + 1.35);
     // its shadow first, then it: the page jumps
     let falls = s.on(-4.0, LANDS);
@@ -2121,11 +2124,12 @@ fn anvil(fx: &mut Fx, s: &Strike) {
         let open = if split > 0.0 { pop(seg(split, 0.0, 0.3)) } else { 0.0 };
         let hot = s.on(-2.4, SPLITS);
         for (side, half) in [(-1.0, &LEFT[..]), (1.0, &RIGHT[..])] {
-            let turned = side * (0.30 * open + 0.22 * sinks);
-            let base = (foot.0 + side * (0.55 * open), foot.1 + y + 0.9 * sinks);
+            let out = side * horn;
+            let turned = out * (0.30 * open + 0.22 * sinks);
+            let base = (foot.0 + out * (0.55 * open), foot.1 + y + 0.9 * sinks);
             // (it swings about its foot's outer corner)
-            let place =
-                Place::facing(up(base, h), turned).scaled(HUGE * (1.0 - 0.45 * sinks), HUGE * (1.0 - 0.75 * sinks));
+            let place = Place::facing(up(base, h), turned)
+                .scaled(horn * HUGE * (1.0 - 0.45 * sinks), HUGE * (1.0 - 0.75 * sinks));
             let mut t = Tool::new(place);
             t.slab(half, mix(BLOCK, INK, 0.7 * sinks));
             let top: &[P] = if side < 0.0 {
@@ -2273,7 +2277,7 @@ fn crack(s: &Strike, b: &Blow, foot: P) -> (Vec<P>, f64) {
 
 /// The cracks: black lips, and metal running in them that is white with heat; it cools to a silver vein, and stays.
 fn lava(fx: &mut Fx, s: &Strike) {
-    let c = middle(s);
+    let (c, _) = middle(s);
     let foot = (c.0, c.1 + 1.35);
     if s.b > LANDS {
         // the dent it made
