@@ -16,7 +16,7 @@ use bf_core::fightfile::Game;
 use super::{AppState, Effect};
 use crate::model::history::{FightRecord, History};
 use crate::model::library::LibraryEntry;
-use crate::model::requests::{RequestKind, RequestState, can_start, state_of};
+use crate::model::requests::{Answers, RequestKind, RequestState, can_start};
 use crate::seam::Command;
 use crate::state::ViewModel;
 
@@ -135,10 +135,11 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
 /// or more fighters) is taken only on a Stage Dive desk, so boxing and Bar Fight take requests as before (ruling 66).
 pub fn next_request(vm: &ViewModel) -> Option<usize> {
     let dive_desk = vm.draft.game == Game::StageDive;
+    let answers = Answers::of(&vm.history);
     vm.requests.rows.iter().position(|row| {
         (dive_desk || row.extra.is_none())
             && can_start(row, vm.roster.as_ref())
-            && state_of(row, &vm.history) == RequestState::Open
+            && answers.state_of(row) == RequestState::Open
             && !matches!(vm.health_of(row), crate::model::health::Health::CantMake { .. })
     })
 }
