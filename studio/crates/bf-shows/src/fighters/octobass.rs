@@ -153,7 +153,7 @@ fn swings(b: f64) -> f64 {
         return lerp(2.5, -0.2, ei(seg(b, 0.4, BUTTS)));
     }
     let v = b - BUTTS;
-    -0.2 * fade(v, 0.2) + 0.85 * ring(v, 1.15, 0.75)
+    -0.2 * fade(v, 0.2) + 1.5 * ring(v, 1.0, 2.4)
 }
 
 /// The spring a punching ball stands on, from its mat at `from` to the ball at `to`.
@@ -163,14 +163,14 @@ fn coil(fx: &mut Fx, from: P, to: P) {
         return;
     }
     let way = angle(from, to);
-    let pts: Vec<P> = (0..=16)
+    let pts: Vec<P> = (0..=12)
         .map(|i| {
-            let side = [0.0, 0.5, 0.0, -0.5][i % 4];
-            off(from, way, long * i as f64 / 16.0, side)
+            let side = [0.0, 0.62, 0.0, -0.62][i % 4];
+            off(from, way, long * i as f64 / 12.0, side)
         })
         .collect();
-    let line: Vec<(P, f64)> = smooth(&pts, 3).into_iter().map(|p| (p, 0.12)).collect();
-    fx.pipe(1.2, &line, SILVER, 0.3);
+    let line: Vec<(P, f64)> = smooth(&pts, 3).into_iter().map(|p| (p, 0.17)).collect();
+    fx.pipe(1.2, &line, FELT, 0.3);
 }
 
 fn lever_punch(fx: &mut Fx, s: &Strike) {

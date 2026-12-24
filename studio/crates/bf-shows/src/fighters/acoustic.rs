@@ -3,13 +3,15 @@
 //! Boxing; its giant hand has no place in the bar, so there is WRONG PICK instead.
 //!
 //! - ordinary [`smash_hit`]: he throws a whole guitar at the enemy, one of three ways by count. The ball bursts up through its
-//!   belly and wears it, and out of the sound hole the lodger moves out, a mouse with its bundle or, very slowly, a snail; or
-//!   it slips in under the ball, which bounces on its strings, higher each time, with a dust bunny; or it is an axe, and the
+//!   belly, wears it and makes it go round as a hula hoop, its neighbours skip over the neck, and at the end of that the
+//!   lodger has the ride of its life, a mouse with its bundle or a snail; or it slips in under the ball, which bounces on
+//!   its strings, higher each time, with a dust bunny; or it is an axe, and the
 //!   ball stands on the chopping block: two halves, that clap together again and get a plaster.
 //! - LV2 [`just_tuning`]: a tuning key as big as the ball, two loops like a wind-up toy's and a bit of string, goes into the
 //!   enemy's side, and he tunes it. Creak, creak, creak: out jump four wheels, a nose with lamps, a tail with a wing. Let go,
-//!   and it is a toy racing car with the ball at the wheel: it races round its mat till it has run down, and loses a wheel. (If the ball bursts at once, its four wheels roll away, and the last one
-//!   comes back to the bare mat and lies down there like a coin.)
+//!   and it is a toy racing car with the ball at the wheel: it races round its mat till it has run down, and loses a wheel.
+//!   (If the ball bursts at once, its four wheels roll away, and the last one comes back to the bare mat and lies down there
+//!   like a coin.)
 //! - LV3 [`wrong_pick`]: he needs a pick. He gets a toothpick (with cheese), a pickaxe, and a pickup truck, which picks the
 //!   enemy up.
 //! - LOW [`lost_pick`]: a guitar as big as the page is shaken out: a coin, the other sock, and then every pick there is, but
