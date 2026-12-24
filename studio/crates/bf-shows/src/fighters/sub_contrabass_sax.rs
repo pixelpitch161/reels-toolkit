@@ -820,7 +820,7 @@ fn lane(s: &Strike, to: P) -> (P, f64) {
     (s.me, straight)
 }
 
-/// The tape along `line`, from the case to its hook: black, with a gold tick for every bit of it, counted from the hook.
+/// The tape along `line`, from the case to its hook: yellow, with a black tick for every bit of it, counted from the hook.
 fn tape_along(fx: &mut Fx, line: &[P], h: f64) {
     let long: f64 = line.windows(2).map(|q| dist(q[0], q[1])).sum();
     if long < 0.08 {
@@ -829,7 +829,7 @@ fn tape_along(fx: &mut Fx, line: &[P], h: f64) {
     fx.band(
         h,
         line.iter().map(|&p| (p, TAPE)).collect::<Vec<_>>(),
-        LACQUER,
+        LEMON,
         0.0,
         true,
         1.0,
@@ -837,22 +837,15 @@ fn tape_along(fx: &mut Fx, line: &[P], h: f64) {
     let at = |d: f64| bf_picture::page::strike::geom::along_path(line, (d / long).clamp(0.0, 1.0));
     let shine: Vec<(P, f64)> = (0..=24)
         .map(|i| at(long * f64::from(i) / 24.0))
-        .map(|(p, a)| (off(p, a, 0.0, -0.15), 0.05))
+        .map(|(p, a)| (off(p, a, 0.0, -0.3), 0.05))
         .collect();
-    fx.band(h + 0.001, shine, mix(SHEEN, LACQUER, 0.35), 0.0, false, 1.0);
+    fx.band(h + 0.001, shine, PITH, 0.0, false, 1.0);
     let n = (long / 0.36) as u32;
     for i in 1..=n {
         let (p, a) = at(long - 0.36 * f64::from(i));
-        let (deep, w) = if i % 4 == 0 { (0.62, 0.07) } else { (0.3, 0.045) };
+        let (deep, w) = if i % 4 == 0 { (0.66, 0.085) } else { (0.34, 0.055) };
         let q = |y: f64| (off(p, a, 0.0, y), w);
-        fx.band(
-            h + 0.002,
-            [q(0.92 * TAPE), q(0.92 * TAPE - deep)],
-            GOLD,
-            0.0,
-            false,
-            1.0,
-        );
+        fx.band(h + 0.002, [q(0.92 * TAPE), q(0.92 * TAPE - deep)], INK, 0.0, false, 1.0);
     }
     let (p, a) = at(long);
     let mut hook = Tool::new(Place::along(up(p, h + 0.1), a));
@@ -863,7 +856,7 @@ fn tape_along(fx: &mut Fx, line: &[P], h: f64) {
     fx.tool(hook);
 }
 
-/// The case, its mouth on the way: black lacquer with a gold lid and a red lock, `k` its size, `pressed` the lock.
+/// The case, its mouth on the way: bright steel with a red lid and a red lock, `k` its size, `pressed` the lock.
 fn case(fx: &mut Fx, at: P3, way: f64, k: f64, pressed: f64) {
     if k <= 0.03 {
         return;
@@ -881,8 +874,9 @@ fn case(fx: &mut Fx, at: P3, way: f64, k: f64, pressed: f64) {
             (-0.7, 1.75),
             (-1.2, 1.3),
         ],
-        LACQUER,
-    );
+        SILVER,
+    )
+    .metal();
     t.slab(
         &[
             (-1.0, 1.15),
@@ -892,17 +886,18 @@ fn case(fx: &mut Fx, at: P3, way: f64, k: f64, pressed: f64) {
             (-0.55, 1.45),
             (-0.9, 1.1),
         ],
-        SHEEN,
+        WHITE,
     )
     .flat();
-    t.dot((0.0, 0.55), 0.84 * k, GOLD).metal();
-    t.dot((0.0, 0.55), 0.62 * k, LACQUER);
+    t.dot((0.0, 0.55), 0.92 * k, INK).flat();
+    t.dot((0.0, 0.55), 0.8 * k, RIBBON);
+    t.dot((0.0, 0.55), 0.26 * k, LEMON).flat();
     for i in 0..13 {
         // thirteen of them
         let a = TAU * f64::from(i) / 13.0;
-        t.dot(polar((0.0, 0.55), a, 0.44), 0.05 * k, GOLD).flat();
+        t.dot(polar((0.0, 0.55), a, 0.56), 0.075 * k, PITH).flat();
     }
-    t.bar(1.05, -0.62, 1.42, 0.62, GOLD).metal();
+    t.bar(1.05, -0.66, 1.46, 0.66, LACQUER);
     fx.tool(t);
 }
 

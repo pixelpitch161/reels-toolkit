@@ -2,9 +2,9 @@
 //! cobras of cut crystal.
 //!
 //! - Ordinary, Crystal cobra (homing, plain hit): the lid pops off a wicker basket, a crystal cobra slithers over the
-//!   page, rears with its hood open, bites, and shatters like the glass it is. The second time the lid is stuck: the
-//!   basket hops over by itself, and the lid is their hat. The third time it wears spectacles as big as plates, and they
-//!   stay on whom it has bitten.
+//!   page, rears with its hood open, bites, and shatters like the glass it is; its teeth were false ones, they bite on,
+//!   clack, clack, clack, and hop home. The second time the lid is stuck: the basket hops over by itself, and the lid is
+//!   their hat. The third time it wears spectacles as big as plates, and they stay on whom it has bitten.
 //! - LV2, FLUTTER TONGUE (2 shots): Boxing's blowpipe. The first snake sticks in the ball like a dart; the second one
 //!   misses and bites the first one's tail, and that makes it bite down.
 //! - LV3, SNAKE DANCE (swarm): two cobras dance, snap into treble clefs, stand round their balls as clefs, and pull
@@ -815,6 +815,8 @@ fn crystal_cobra(fx: &mut Fx, s: &Strike) {
         bitten(fx, s);
         if sn.glasses {
             sees_well(fx, s, line[line.len() - 1]);
+        } else {
+            chatters(fx, s);
         }
     }
 }
@@ -910,6 +912,137 @@ fn bitten(fx: &mut Fx, s: &Strike) {
         }
         fx.tool(t);
     }
+}
+
+/// Its teeth were not its own: they are all that is left of it, they are wound up, and they bite on. Clack on every
+/// eighth; then they have had enough, and hop home.
+fn chatters(fx: &mut Fx, s: &Strike) {
+    let (Some(shot), Some(b)) = (s.shots.first(), s.blows.first()) else {
+        return;
+    };
+    let way = shot.at(1.0).1;
+    let leaves = 1.75;
+    let k = 1.2 * (1.0 - ei(s.on(3.3, 3.65)));
+    if k < 0.05 {
+        return;
+    }
+    // how far they are apart: slowly open, and shut on the eighth
+    let beat = (2.0 * s.b).fract();
+    let open = if s.b < 0.22 {
+        0.0
+    } else {
+        0.62 * eo(seg(beat, 0.05, 0.5)) * (1.0 - ei(seg(beat, 0.78, 0.98)))
+    };
+    let popped = s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.landed());
+    let at_it = polar(
+        b.at,
+        way,
+        if b.shielded {
+            -2.5
+        } else if popped {
+            -0.6
+        } else {
+            -1.62
+        },
+    );
+    if s.b < leaves {
+        let bite = [0.5, 1.0, 1.5].map(|e| fade(s.since(e), 0.2)).iter().sum::<f64>();
+        let p = polar(at_it, way, 0.2 * bite);
+        false_teeth(fx, Place::along(up(p, MID + 0.6), way).scaled(k, k), open, s.b, false);
+        if !popped && !b.shielded {
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: polar((0.0, 0.0), way, 0.2 * bite),
+                    squash: -0.18 * bite,
+                    way,
+                    ..Pose::REST
+                },
+            );
+        }
+        return;
+    }
+    // home: down off it, and hop, hop, hop, facing the way they go
+    let first = seg(s.b, leaves, 2.0);
+    let near = (at_it.0 - 0.9 * s.dir(), at_it.1 + 1.2);
+    let i = ((s.b - 2.0) * 2.0).floor().max(0.0);
+    let u = seg(s.b, 2.0 + 0.5 * i, 2.0 + 0.5 * i + 0.4);
+    let far = if s.b < 2.0 { 0.0 } else { 1.9 * (i + u) };
+    let hop = if s.b < 2.0 { 1.6 * bump(first) } else { 0.9 * bump(u) };
+    let p = along(at_it, near, eio(first));
+    let p = (p.0 - s.dir() * far, p.1 - hop);
+    let back = if s.dir() > 0.0 { PI } else { 0.0 };
+    let turned = if first < 0.5 { way } else { back };
+    let thin = (2.0 * first - 1.0).abs().max(0.12);
+    let place = Place::along(up(p, MID + 0.4 + hop), turned).scaled(k * thin, k);
+    false_teeth(fx, place, 0.7 * open.max(0.25), s.b, true);
+}
+
+/// A set of false teeth from the side at `place`, their front along x: pink gums, white teeth, a cobra's two long fangs in
+/// the upper ones, a key in their back that runs down as `b` runs on; on `feet`, when they walk.
+fn false_teeth(fx: &mut Fx, place: Place, open: f64, b: f64, feet: bool) {
+    const GUM: Col = hex(0xff7d9c);
+    const GUM_LO: Col = hex(0xd94a73);
+    let mut t = Tool::new(place);
+    // the key
+    t.rod((-0.9, 0.1), (-1.4, 0.1), 0.09, hex(0xc9912c));
+    let turns = cos(9.0 * b).abs().max(0.2);
+    for y in [-0.3, 0.3] {
+        t.oval((-1.58, 0.1 + y * turns), 0.2, 0.26 * turns, hex(0xffcf4a));
+    }
+    if feet {
+        for (x, step) in [(-0.35, 0.0), (0.35, 0.5)] {
+            let up_ = 0.16 * bump((2.0 * b + step).fract());
+            t.oval((x + 0.14, -1.0 + up_), 0.4, 0.2, hex(0xffcf4a));
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let a = side * 0.5 * open;
+        let q = |x: f64, y: f64| {
+            let (x, y) = (x + 0.95, side * y);
+            (x * cos(a) - y * sin(a) - 0.95, x * sin(a) + y * cos(a))
+        };
+        t.slab(
+            &[
+                q(-1.05, 0.0),
+                q(-1.08, 0.46),
+                q(-0.66, 0.84),
+                q(0.1, 0.92),
+                q(0.76, 0.74),
+                q(1.08, 0.4),
+                q(1.0, 0.24),
+                q(-0.5, 0.2),
+            ],
+            if side > 0.0 { GUM } else { mix(GUM, GUM_LO, 0.35) },
+        );
+        t.slab(
+            &[q(-0.6, 0.72), q(0.1, 0.8), q(0.6, 0.66), q(0.1, 0.68), q(-0.5, 0.6)],
+            WHITE,
+        )
+        .flat();
+        // the teeth: one white row, cut into teeth by thin lines
+        t.slab(
+            &[
+                q(-0.62, 0.03),
+                q(1.02, 0.03),
+                q(1.08, 0.44),
+                q(0.6, 0.54),
+                q(-0.1, 0.56),
+                q(-0.62, 0.46),
+            ],
+            FANG,
+        );
+        for i in 0..5 {
+            let x = -0.3 + 0.28 * f64::from(i);
+            t.taper(&[q(x, 0.06), q(x, 0.5)], 0.035, 0.035, INK).flat();
+        }
+        if side > 0.0 {
+            for x in [0.56, 0.98] {
+                t.slab(&[q(x - 0.2, 0.2), q(x + 0.12, 0.2), q(x - 0.02, -0.62)], FANG);
+            }
+        }
+    }
+    fx.tool(t);
 }
 
 // ---- the second time the lid is stuck, and the third it cannot see
