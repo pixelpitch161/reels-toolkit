@@ -5,8 +5,9 @@
 //!   woodpecker: it flies over, sits down on the enemy and pecks, tok tok tok TOK, and is stuck.
 //! - LV2, FLAM (2 shots): a mousetrap with a wedge of cheese, its spring the snare's own wire. The enemy smells it, comes
 //!   nearer, half a ball a beat, touches it: tick. Nothing happens; it looks at us. SNAP. It has a waist for a while.
-//! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, drops into the
-//!   net and hangs there for its next turn.
+//! - LV3, RIMSHOT (freeze): basketball. The enemy is whacked up at a hoop, runs round and round on its rim, and lies there.
+//!   The stick stands beside it, looks closer, and gives it the smallest of pushes: it drops into the net and hangs there
+//!   for its next turn.
 //! - LOW, BUZZ ROLL (big ring): its sticks roll so fast that they are a circular saw, which saws the enemy out of the page,
 //!   once round. Silence. The piece drops: clonk, one centimetre.
 //!
@@ -1043,11 +1044,17 @@ fn net(fx: &mut Fx, at: P, tilt: f64, k: f64, rattle: f64, h: f64, near: bool, d
     fx.tool(t);
 }
 
+/// When, in beats after the one, it has run itself out and lies on the front of the rim; when the stick gives it a push;
+/// and when it hangs in the net.
+const LIES: f64 = 2.15;
+const PUSH: f64 = 3.0;
+const IN: f64 = 3.27;
+
 /// Where the whacked ball is on its way up, round the rim and into the net, `t` beats after the one: from its place, up
 /// being up, and how high off the page.
 fn rebounds(t: f64, dir: f64) -> (P, f64) {
     let ((_, y), (rx, ry)) = RIM;
-    let on = |a: f64, k: f64| (0.66 * k * rx * cos(a), y + 0.62 + 0.9 * k * ry * sin(a));
+    let on = |a: f64, k: f64| (0.66 * k * rx * cos(a), y + 0.85 + 0.9 * k * ry * sin(a));
     let a0 = if dir > 0.0 { PI } else { 0.0 };
     if t < 1.0 {
         // up past the board's top, and down on the rim
@@ -1057,16 +1064,19 @@ fn rebounds(t: f64, dir: f64) -> (P, f64) {
             (x * eio(u) + dir * 0.7 * bump(u), lerp(0.0, top, u) + 3.6 * bump(u)),
             0.5 + 2.4 * bump(u),
         )
-    } else if t < 2.35 {
+    } else if t < LIES {
         // round and round, slower and slower
-        let u = seg(t, 1.0, 2.35);
+        let u = seg(t, 1.0, LIES);
         let a = a0 + dir * TAU * 2.25 * eo(u);
         let p = on(a, lerp(1.0, 0.72, u));
         ((p.0, p.1 + 0.5 * bump(seg(t, 1.0, 1.16))), 0.9)
     } else {
-        let u = seg(t, 2.35, 2.62);
+        // there it lies, to and fro, and will not fall; a push, and it does
         let p = on(a0 + dir * TAU * 2.25, 0.72);
-        let sway = ring((t - 2.62).max(0.0), 1.6, 0.8) * f64::from(t > 2.62);
+        let still = 1.0 - eio(seg(t, PUSH - 0.45, PUSH - 0.2));
+        let p = (p.0 + 0.3 * dir * still * sin(TAU * 1.7 * (t - LIES)), p.1);
+        let u = seg(t, PUSH, IN);
+        let sway = ring((t - IN).max(0.0), 1.6, 0.8) * f64::from(t > IN);
         (along(p, (0.0, -0.14 * sway), ei(u)), 0.9 * (1.0 - u))
     }
 }
@@ -1074,7 +1084,7 @@ fn rebounds(t: f64, dir: f64) -> (P, f64) {
 /// How the rim rattles at `t` beats.
 fn rattles(t: f64) -> f64 {
     let hit = |t0: f64, k: f64| if t > t0 { k * ring(t - t0, 5.0, 0.4) } else { 0.0 };
-    hit(1.0, 1.0) + hit(1.4, 0.5) + hit(1.9, 0.35) + hit(2.62, 0.6)
+    hit(1.0, 1.0) + hit(1.4, 0.5) + hit(1.9, 0.35) + hit(IN, 0.6)
 }
 
 fn rimshot(fx: &mut Fx, s: &Strike) {
@@ -1083,14 +1093,12 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
     let dir = s.dir();
     dribbles(fx, s, go, dir);
     let c = struck(shot);
-    // the stick flies over, end over end, and hits from below
-    if shot.gone >= 0.0 && shot.age < 0.3 * s.beat {
+    // the stick flies over, end over end, and hits from below (off a dome it only goes on, and is gone)
+    let stays = s.blows.first().is_some_and(|b| !b.shielded);
+    let gone_by = if stays { 0.0 } else { 0.3 * s.beat };
+    if shot.gone >= 0.0 && shot.age < gone_by {
         let u = shot.u;
-        let p = along(
-            polar(s.me, s.way, 1.2),
-            (c.0 - dir * 0.7, c.1 + 1.5),
-            eo(seg(u, 0.0, 0.18)) * 0.0 + u,
-        );
+        let p = along(polar(s.me, s.way, 1.2), (c.0 - dir * 0.7, c.1 + 1.5), u);
         let an = -PI / 2.0 + dir * (0.55 + TAU * 2.0 * (1.0 - u));
         let through = eo(seg(shot.age, 0.0, 0.12));
         let p = (p.0 + dir * 0.35 * through, p.1 - 0.7 * through);
@@ -1132,6 +1140,9 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
     // CRACK: nothing round, nothing soft
     crack(fx, up((c.0 - dir * 0.3, c.1 + 0.8), MID + 1.2), s.now, dir);
     let t = s.age / s.beat;
+    if stays {
+        by_the_hoop(fx, s, c, t, caught);
+    }
     if caught {
         let (p, lift) = rebounds(t, dir);
         fx.pose(
@@ -1139,7 +1150,8 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
             Pose {
                 off: (p.0, -p.1),
                 lift,
-                roll: dir * (720.0 * eo(seg(t, 0.0, 2.6)) + 14.0 * ring((t - 2.62).max(0.0), 1.6, 0.8)),
+                roll: dir * (720.0 * eo(seg(t, 0.0, LIES)) + 14.0 * ring((t - IN).max(0.0), 1.6, 0.8))
+                    + if t > LIES { 57.0 * p.0 } else { 0.0 },
                 squash: 0.22 * fade(s.age, 0.12) - 0.2 * fade((t - 1.0).max(0.0), 0.12) * f64::from(t >= 1.0),
                 way: PI / 2.0,
                 ..Pose::REST
@@ -1156,7 +1168,7 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
             );
         }
         // swish
-        let since = s.since(2.6);
+        let since = s.since(IN - 0.02);
         for i in 0..6u64 {
             let u = seg(since, 0.0, 0.35);
             if u > 0.0 && u < 1.0 {
@@ -1169,6 +1181,50 @@ fn rimshot(fx: &mut Fx, s: &Strike) {
         // nobody comes down: the rim still trembles, and it all folds away
         let k = 1.0 - ei(s.on(1.4, 2.2));
         board(fx, c, 0.3 * (1.0 - k), k, 0.4 * ring(s.age, 6.0, 0.4), LOW);
+    }
+}
+
+/// The stick after its whack, `t` beats on: it comes down on its butt beside the hoop and looks after the ball as that runs
+/// round the rim. When the ball lies there and will not fall, it bends over, looks closer, and gives it a push, as small
+/// as a push can be. Then it goes home, end over end. (If nobody comes down it stands and looks up, and goes.)
+fn by_the_hoop(fx: &mut Fx, s: &Strike, c: P, t: f64, caught: bool) {
+    let dir = s.dir();
+    let foot = (c.0 - 2.5 * dir, c.1 + 0.6);
+    let goes = if caught { 3.45 } else { 2.2 };
+    if t >= goes + 0.5 {
+        return;
+    }
+    let falls = seg(t, 0.0, 0.85);
+    let away = seg(t, goes, goes + 0.5);
+    // how far it leans to the hoop, radians
+    let lean = if caught {
+        let looks = seg(t, 0.95, 1.05) * (1.0 - seg(t, LIES - 0.1, LIES));
+        0.16 * looks * dir * rebounds(t, dir).0.0 + 0.24 * eio(seg(t, LIES, 2.5)) - 0.42 * eio(seg(t, 2.62, 2.86))
+            + 0.78 * ei(seg(t, 2.88, PUSH))
+            - 0.6 * eo(seg(t, PUSH + 0.04, 3.35))
+    } else {
+        -0.2 * eio(seg(t, 0.95, 1.2))
+    };
+    let up_right = -0.5 * PI;
+    let stands = polar(foot, up_right + dir * lean, 1.5);
+    let hop = 0.4 * bump(seg(t, 0.85, 1.08)) + 0.3 * bump(seg(t, goes - 0.25, goes));
+    let mut p = along((c.0 - 0.7 * dir, c.1 + 1.5), stands, eio(falls));
+    p.1 -= 2.0 * bump(falls) + hop;
+    let mut an = up_right + dir * (lean + lerp(0.55, TAU, falls));
+    p.0 -= 7.0 * dir * away;
+    p.1 -= 1.8 * bump(away);
+    an -= dir * TAU * 1.5 * away;
+    let k = 1.0 - ei(seg(away, 0.75, 1.0));
+    stick(
+        fx,
+        polar(p, an, -1.5 * k),
+        polar(p, an, 1.5 * k),
+        MID + 0.5 + 1.2 * bump(falls) + bump(away),
+        0.2,
+    );
+    fx.puff(up(foot, LOW), 0.5, SCRAP, seg(t, 0.85, 1.35), s.seed + 41);
+    if caught {
+        fx.star(up(polar(p, an, 1.5), MID + 1.4), 0.5, WHITE, s.since(PUSH), s.seed + 43);
     }
 }
 
@@ -1253,11 +1309,11 @@ fn netted(fx: &mut Fx, w: &Worn) {
     }
     // at the end it is hauled up and off, and the ball drops out of the net
     let at = (w.at.0, w.at.1 - 9.0 * ei(out));
-    let rattle = rattles(t) + 0.12 * fade(w.t - (w.t / w.beat).floor() * w.beat, 0.1) * f64::from(t > 3.0);
+    let rattle = rattles(t) + 0.12 * fade(w.t - (w.t / w.beat).floor() * w.beat, 0.1) * f64::from(t > 4.0);
     let tilt = 0.03 * rattle;
     board(fx, at, tilt, 1.0, rattle, LOW);
-    if t > 2.44 {
-        let drop = 0.7 * bump(seg(t, 2.5, 2.95)) + 0.12 * ring((t - 2.95).max(0.0), 1.6, 0.6);
+    if t > PUSH + 0.09 {
+        let drop = 0.7 * bump(seg(t, 3.15, 3.6)) + 0.12 * ring((t - 3.6).max(0.0), 1.6, 0.6);
         net(fx, at, tilt, 1.0, rattle, MID + 0.2, true, drop);
     } else {
         net(fx, at, tilt, 1.0, rattle, LOW + 0.1, true, 0.0);
