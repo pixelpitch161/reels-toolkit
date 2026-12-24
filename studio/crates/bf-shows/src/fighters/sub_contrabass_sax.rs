@@ -541,6 +541,11 @@ fn breath(fx: &mut Fx, s: &Strike) {
                 s.since(i as f64),
                 s.seed + 50 + i as u64,
             );
+            // (and out of it comes all that was in it)
+            for (j, col) in [hex(0xff5a9c), hex(0x4cc2ff), hex(0xffdc4a)].into_iter().enumerate() {
+                let seed = s.seed + 80 + (10 * i + j) as u64;
+                fx.scraps(up(on, MID + 0.6), s.since(i as f64), 0.9, 5, 9.0, col, seed);
+            }
         }
         // and now it is clean: it sparkles
         for (i, (x, y)) in [(-0.45, -0.6), (0.65, -0.1), (-0.2, 0.55)].into_iter().enumerate() {
@@ -1406,13 +1411,13 @@ fn timber(fx: &mut Fx, s: &Strike) {
     let wob = 0.3 * sin(26.0 * falls * falls) * (1.0 - falls);
     if honoured && s.b > PINNED - 0.7 {
         let u = eio(s.on(PINNED - 0.7, PINNED));
-        let on_it = (c.0 - 0.45, c.1 + 0.55);
+        let on_it = (c.0 - 0.55, c.1 + 0.6);
         let lands = 1.0 + 0.35 * bump(seg(s.since(PINNED), 0.0, 0.22));
         rosette(
             fx,
             up(along(p, on_it, u), lerp(LOW + 0.3, MID + 1.0, u) + 2.4 * bump(u)),
             lerp(0.25 * side * roll, 0.12, u) + side * TAU * u,
-            lerp(1.0, 0.72, u) * lands * (1.0 - ei(s.on(3.5, 3.8))),
+            lerp(1.0, 0.62, u) * lands * (1.0 - ei(s.on(3.5, 3.8))),
             lerp(spin.abs().max(0.2), 1.0, u),
         );
     } else {
