@@ -311,42 +311,11 @@ impl Bandsman {
 
 /// When the marcher leaves the bell, in the beats of the turn: he comes to stay then.
 const OUT: f64 = -3.5;
-/// He takes this much of a beat for a step.
-const STEP: f64 = 0.5;
+/// How he marches: he turns on his heel.
+const MARCH: Gait = Gait { turns: 0.0, ..STEPS };
 
 fn out_of_the_bell(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     muzzle(fx, s, bell(s, p, OUT), b - OUT, 0.9, p.sn);
-}
-
-/// How high he stands over square point `p`: on whoever is under him, or on the boards.
-fn height_at(s: &Scene, p: (f64, f64)) -> f64 {
-    let on = s.nearest(p, 0.8 * MID, |_| false).and_then(|f| s.ball(f));
-    on.map_or(0.0, |((x, y, h), r)| {
-        let d = dist((x, y), p);
-        h + (r * r - d * d).max(0.0).sqrt() - 3.0
-    })
-}
-
-/// Where he is and which way he looks, `b` beats after he came, before he is gone.
-fn on_his_way(s: &Scene, it: &Stay, b: f64) -> (P3, f64) {
-    let start = s.at(it.came.sq[0]);
-    let last = it.last("step", b);
-    let (here, mut way) = last.map_or((start, dmath::PI / 2.0), |t| {
-        let (p, q) = (s.at(t.sq[0]), s.at(t.sq[1]));
-        (q, if p == q { dmath::PI / 2.0 } else { angle(p, q) })
-    });
-    if let Some(next) = it.next("step", b).filter(|t| t.sq[0] != t.sq[1]) {
-        let u = seg(b, next.b - STEP, next.b);
-        if u > 0.0 {
-            let to = s.at(next.sq[1]);
-            way = angle(here, to);
-            // over the boards a step, up on a head or down from one a jump
-            let (h0, h1) = (height_at(s, here), height_at(s, to));
-            let lift = 12.0 + 0.55 * (h0 - h1).abs();
-            return (Throw::new(up(here, h0), up(to, h1), lift).at(u), way);
-        }
-    }
-    (up(here, height_at(s, here)), way)
 }
 
 fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
@@ -365,26 +334,14 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
             }
         }
     }
-    // a little dust with every step on the boards
-    for (i, on) in it.all("step").filter(|t| t.n == 0.0).enumerate() {
-        let u = seg(b, on.b, on.b + 0.7);
-        if u > 0.0 && u < 1.0 {
-            fx.puff(
-                up(s.at(on.sq[1]), 5.0),
-                17.0,
-                [226.0, 214.0, 232.0],
-                u,
-                u64::from(it.id) + i as u64,
-            );
-        }
-    }
+    steps_dust(fx, s, it.all("step").filter(|t| t.n == 0.0), b, it.id);
     if b < FLIES {
         // out of the bell and right onto the square of his first step
         let from = up(s.foot_at(it.by, it.from), 2.0 * MID);
         let u = seg(b, 0.0, FLIES);
         let first = it.next("step", b).filter(|t| t.sq[0] != t.sq[1]);
         let to = first.map_or(s.at(it.came.sq[0]), |t| s.at(t.sq[1]));
-        let at = Throw::new(from, up(to, height_at(s, to)), 80.0).at(u);
+        let at = Throw::new(from, up(to, footing(s, to)), 80.0).at(u);
         let way = first.map_or(dmath::PI / 2.0, |t| angle(s.at(t.sq[0]), to));
         let mut he = Bandsman::new(at, way, beat);
         he.size = SIZE * (0.4 + 0.6 * eo(1.6 * u));
@@ -392,8 +349,8 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     let gone = b - it.goes;
+    let Walk { at, way, .. } = walks(s, &it.did, "step", it.came.sq[0], b.min(it.goes), &MARCH);
     if gone < 0.0 {
-        let (at, way) = on_his_way(s, it, b);
         let he = Bandsman {
             size: SIZE,
             ..Bandsman::new(at, way, beat)
@@ -402,8 +359,7 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         return;
     }
     // he salutes, and is gone
-    let (at, way) = on_his_way(s, it, it.goes);
-    let (at, seed) = (up((at.0, at.1), height_at(s, (at.0, at.1))), it.id * 11);
+    let (at, seed) = (up((at.0, at.1), footing(s, (at.0, at.1))), it.id * 11);
     if gone < 1.25 {
         let jump = seg(gone, 1.0, 1.25);
         let he = Bandsman {

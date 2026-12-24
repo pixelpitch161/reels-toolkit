@@ -1,9 +1,9 @@
-//! Pieces of the stage's own floor that come loose ([`Plate`]), the holes they leave ([`Hole`], [`rift`]), and what goes with
-//! both for whoever stands there ([`Plate::rides`], [`falls`], [`hangs`], [`climbs`]).
+//! Pieces of the stage's own floor that come loose ([`Plate`]), the holes they leave ([`Hole`], [`rift`]), and what
+//! goes with both for whoever stands there ([`Plate::rides`], [`falls`], [`hangs`], [`climbs`]).
 //!
-//! A plate is cut out of the boards where it lies: the same planks, the same light and dark squares, the stripes and the
-//! light along the stage's edge. It is built new for every frame and then moved: every way of moving it is done on top of
-//! the ones before.
+//! A plate is cut out of the boards where it lies: the same planks, the same light and dark squares, the stripes and
+//! the light along the stage's edge. It is built new for every frame and then moved: every way of moving it is done
+//! on top of the ones before.
 
 use bf_core::dmath;
 use bf_picture::bold::px::rnd;
@@ -190,7 +190,8 @@ fn round(p: P3, c: P3, k: P3, a: f64) -> P3 {
 /// ```
 #[derive(Clone, Debug)]
 pub struct Plate {
-    /// What is seen on its top: the corners of each piece, how high it lies over the boards, its colour and its own light.
+    /// What is seen on its top: the corners of each piece, how high it lies over the boards, its colour and its own
+    /// light.
     top: Vec<(Vec<P2>, f64, V3, V3)>,
     /// Its whole shape in pieces, and the pieces of its outline.
     shape: Vec<Vec<P2>>,
@@ -216,8 +217,8 @@ fn lit(col: V3, gain: f64) -> V3 {
     std::array::from_fn(|c| col[c] * GAIN[c] * gain)
 }
 
-/// How much brighter level boards are at `p` for the sides' lamps that glint on them: near both ends, a little to the front.
-/// (In steps, so that there are few colours.)
+/// How much brighter level boards are at `p` for the sides' lamps that glint on them: near both ends, a little to the
+/// front. (In steps, so that there are few colours.)
 fn glint((x0, x1, deep): P3, p: P3) -> f64 {
     let side = (2.0 * (p.0 - x0) / (x1 - x0) - 1.0).abs();
     let far = (p.1 / deep - 0.55) / 0.3;
@@ -262,8 +263,8 @@ impl Plate {
         plate
     }
 
-    /// All of the stage inside the polygon `corners`, which has none that points inward: half of the stage, a corner of a
-    /// square, a strip of it.
+    /// All of the stage inside the polygon `corners`, which has none that points inward: half of the stage, a corner
+    /// of a square, a strip of it.
     pub fn cut(s: &Scene, corners: &[P2]) -> Plate {
         let all: Vec<Sq> = (s.geo.squares())
             .filter(|&(c, r)| {
@@ -452,8 +453,8 @@ impl Plate {
         self
     }
 
-    /// The ring of fighter `who`, who stood at floor point `at` when it was cut, on its top. (The frame's own ring stays on
-    /// the floor below: [`Plate::rides`] puts it out.)
+    /// The ring of fighter `who`, who stood at floor point `at` when it was cut, on its top. (The frame's own ring
+    /// stays on the floor below: [`Plate::rides`] puts it out.)
     pub fn ring(mut self, s: &Scene, who: usize, at: P2) -> Plate {
         const N: u32 = 20;
         let (col, r) = (s.ring(who), Geo::BALL_R);
@@ -535,8 +536,8 @@ impl Plate {
         self.hinged(c, way, by)
     }
 
-    /// Turned up like a lid or a page round the line that runs through `at` across the `way`: what lies on that side of it
-    /// goes up by `by` (half a turn: it lies upside down on the other side).
+    /// Turned up like a lid or a page round the line that runs through `at` across the `way`: what lies on that side
+    /// of it goes up by `by` (half a turn: it lies upside down on the other side).
     pub fn hinged(self, at: P3, way: f64, by: f64) -> Plate {
         let axis = (dmath::sin(way), -dmath::cos(way), 0.0);
         self.done(|p| round(p, at, axis, by))
@@ -551,9 +552,9 @@ impl Plate {
 
     // ---- who stands on it
 
-    /// What it does to the ball of fighter `who`, who stood at floor point `on` when it was cut: it is glued to it, rides
-    /// along and tips and turns with it. For [`Art::body`](bf_picture::dive::moves::Art), whatever the rules do to that one
-    /// at the same time. (Upright all the way: `Body { roll: 0.0, ..plate.rides(…) }`.)
+    /// What it does to the ball of fighter `who`, who stood at floor point `on` when it was cut: it is glued to it,
+    /// rides along and tips and turns with it. For [`Art::body`](bf_picture::dive::moves::Art), whatever the rules do
+    /// to that one at the same time. (Upright all the way: `Body { roll: 0.0, ..plate.rides(…) }`.)
     pub fn rides(&self, s: &Scene, who: usize, on: P2) -> Body {
         if self.lies {
             return Body::SAME;
@@ -675,10 +676,10 @@ impl Plate {
 
 // ---- pieces that hang together
 
-/// `squares` cut across into `parts` links that hang together like a chain, along the `way` (an angle over the floor) from
-/// floor point `from`, `long` in all; link `i` is tilted up by `tilt(i)`. A row in pleats: `tilt` by turns `a` and `-a`. A
-/// corner that curls up: `tilt` growing from link to link. Whoever stood on it rides on the link it stood on; and what comes
-/// after the row goes to `chain.last()…at(…)`, the end of the last link.
+/// `squares` cut across into `parts` links that hang together like a chain, along the `way` (an angle over the floor)
+/// from floor point `from`, `long` in all; link `i` is tilted up by `tilt(i)`. A row in pleats: `tilt` by turns `a`
+/// and `-a`. A corner that curls up: `tilt` growing from link to link. Whoever stood on it rides on the link it stood
+/// on; and what comes after the row goes to `chain.last()…at(…)`, the end of the last link.
 pub fn chain(
     s: &Scene,
     squares: &[Sq],
@@ -752,8 +753,8 @@ impl Plate {
     }
 }
 
-/// An open hole in the floor: black, with the cut through the boards on its far side and a lit rim. Any set of squares is one
-/// hole, without lines between them. It lies over whatever is painted on the boards, rings too.
+/// An open hole in the floor: black, with the cut through the boards on its far side and a lit rim. Any set of
+/// squares is one hole, without lines between them. It lies over whatever is painted on the boards, rings too.
 ///
 /// ```ignore
 /// Hole::of(s, &t.sq).open(eo(seg(b, -2.0, -1.6))).draw(fx);
@@ -934,8 +935,8 @@ impl Hole {
     }
 }
 
-/// A crack in the floor from `p` to `q` that has run `run` (0 to 1) of its way and gapes `wide` in its middle: at 6 to 10 a
-/// crack, at 90 a river as wide as a row. What lies in it: `glow` (black: nothing).
+/// A crack in the floor from `p` to `q` that has run `run` (0 to 1) of its way and gapes `wide` in its middle: at 6
+/// to 10 a crack, at 90 a river as wide as a row. What lies in it: `glow` (black: nothing).
 pub fn rift(fx: &mut Fx, s: &Scene, (p, q): (P2, P2), run: f64, wide: f64, glow: V3, seed: u64) {
     let long = dmath::hypot(q.0 - p.0, q.1 - p.1);
     if run <= 0.0 || long < 1.0 {
@@ -995,8 +996,8 @@ pub fn rift(fx: &mut Fx, s: &Scene, (p, q): (P2, P2), run: f64, wide: f64, glow:
     }
 }
 
-/// The outline of a set of squares that hang together, as one closed line from its back left corner on, clockwise as one sees
-/// it: for [`trace`], and for whatever runs round it ([`along_path`](bf_picture::dive::fx::along_path)).
+/// The outline of a set of squares that hang together, as one closed line from its back left corner on, clockwise as
+/// one sees it: for [`trace`], and for whatever runs round it ([`along_path`](bf_picture::dive::fx::along_path)).
 pub fn outline(s: &Scene, squares: &[Sq]) -> Vec<P2> {
     let mut rim = Plate::of(s, squares).rim;
     if rim.is_empty() {
@@ -1013,8 +1014,8 @@ pub fn outline(s: &Scene, squares: &[Sq]) -> Vec<P2> {
     pts
 }
 
-/// The line `pts` drawn on the floor up to `u` (0 to 1) of its way, `w` wide, glowing in `col`; `dash` long pieces with gaps
-/// between them (0: whole).
+/// The line `pts` drawn on the floor up to `u` (0 to 1) of its way, `w` wide, glowing in `col`; `dash` long pieces
+/// with gaps between them (0: whole).
 pub fn trace(fx: &mut Fx, pts: &[P2], u: f64, w: f64, col: V3, dash: f64) {
     if u <= 0.0 {
         return;
@@ -1060,9 +1061,9 @@ pub fn trace(fx: &mut Fx, pts: &[P2], u: f64, w: f64, col: V3, dash: f64) {
 
 // ---- whoever falls in
 
-/// The body of somebody who is seen in the hole in its own square, `at` from where its middle is seen as it stands (over the
-/// floor: to the front is down the screen), `scale` big. (It is kept as low as it can be without the floor cutting it, so its
-/// shadow stays in the hole.)
+/// The body of somebody who is seen in the hole in its own square, `at` from where its middle is seen as it stands
+/// (over the floor: to the front is down the screen), `scale` big. (It is kept as low as it can be without the floor
+/// cutting it, so its shadow stays in the hole.)
 fn within(at: P2, scale: f64) -> Body {
     let low = 0.75 * MID * scale + 3.0;
     Body {
@@ -1074,8 +1075,8 @@ fn within(at: P2, scale: f64) -> Body {
     }
 }
 
-/// Somebody falls into the hole it stands over, as `u` goes from 0 to 1: it hangs there for a moment, drops, smaller and
-/// darker, and is gone.
+/// Somebody falls into the hole it stands over, as `u` goes from 0 to 1: it hangs there for a moment, drops, smaller
+/// and darker, and is gone.
 pub fn falls(u: f64) -> Body {
     if u <= 0.0 {
         return Body::SAME;
@@ -1092,8 +1093,8 @@ pub fn falls(u: f64) -> Body {
     }
 }
 
-/// Somebody hangs in the hole in its own square, under its far edge, and swings with the beats `b`; `k` of the way down there
-/// (0: it stands over the hole).
+/// Somebody hangs in the hole in its own square, under its far edge, and swings with the beats `b`; `k` of the way
+/// down there (0: it stands over the hole).
 pub fn hangs(b: f64, k: f64) -> Body {
     if k <= 0.0 {
         return Body::SAME;
@@ -1105,8 +1106,8 @@ pub fn hangs(b: f64, k: f64) -> Body {
     }
 }
 
-/// Somebody climbs out of the hole in its own square as `u` goes from 0 to 1: it is small and dark deep down, comes up in three
-/// heaves, and hops onto the edge of its square.
+/// Somebody climbs out of the hole in its own square as `u` goes from 0 to 1: it is small and dark deep down, comes
+/// up in three heaves, and hops onto the edge of its square.
 pub fn climbs(u: f64) -> Body {
     if u >= 1.0 {
         return Body::SAME;
@@ -1129,9 +1130,9 @@ pub fn climbs(u: f64) -> Body {
     }
 }
 
-/// The body of somebody who has sunk `d` straight down, standing on a plate that has [`Plate::sunk`] so far or on nothing. The
-/// floor before it has to hide its foot: draw its [`lip`] too. (To be screwed or sucked into the floor, cut by the boards all
-/// round, is just `Body::up(-d)`.)
+/// The body of somebody who has sunk `d` straight down, standing on a plate that has [`Plate::sunk`] so far or on
+/// nothing. The floor before it has to hide its foot: draw its [`lip`] too. (To be screwed or sucked into the floor,
+/// cut by the boards all round, is just `Body::up(-d)`.)
 pub fn sinks(s: &Scene, who: usize, d: f64) -> Body {
     if d <= 0.0 {
         return Body::SAME;
@@ -1147,8 +1148,8 @@ pub fn sinks(s: &Scene, who: usize, d: f64) -> Body {
     }
 }
 
-/// The floor before the hole in `squares`, which hides the feet of those who have sunk `d` into it ([`sinks`]). Not where
-/// somebody stands there.
+/// The floor before the hole in `squares`, which hides the feet of those who have sunk `d` into it ([`sinks`]). Not
+/// where somebody stands there.
 pub fn lip(fx: &mut Fx, s: &Scene, squares: &[Sq], d: f64) {
     let eye = eye(s);
     // how much of them it has to hide, and how near to the camera their glass comes there

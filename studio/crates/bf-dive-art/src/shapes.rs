@@ -1,8 +1,16 @@
 //! Ways and shapes that more than one fighter's drawings need.
 
+// (Not every tool in them is needed yet: the moves that want it are still being drawn.)
+#[allow(dead_code)]
+mod critter;
+#[allow(dead_code)]
 mod floor;
+#[allow(dead_code)]
+mod walk;
 
+pub use critter::*;
 pub use floor::*;
+pub use walk::*;
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
