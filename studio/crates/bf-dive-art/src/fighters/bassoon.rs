@@ -3,6 +3,8 @@
 
 use super::prelude::*;
 
+mod rug;
+
 pub static ART: Art = Art { play, stay, body, held };
 
 fn play(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -57,23 +59,25 @@ const DUST: V3 = [182.0, 174.0, 168.0];
 
 /// How high it stands on its toes.
 const TIPTOE: f64 = 36.0;
-/// The underside of the rug, light and dark, its upper side, and its fringe.
-const LINING: [V3; 2] = [[255.0, 150.0, 40.0], [226.0, 84.0, 36.0]];
-const BOARDS: V3 = [128.0, 104.0, 186.0];
-const FRINGE: V3 = [255.0, 240.0, 204.0];
 
-/// When the rug goes up, when it is up, when it breaks over the enemy, and when that one is a lump.
+/// When the rug rolls out under the enemy, and until when.
+const UNROLLS: f64 = -3.3;
+const LAID: f64 = -2.7;
+/// When its near edge goes up, when it stands, when it breaks over the enemy, and when that one is a lump.
 const RISES: f64 = -1.35;
 const STANDS: f64 = -0.95;
-const BREAKS: f64 = -0.6;
-const LIES: f64 = -0.3;
-/// When the lump has got to where it comes out.
+const BREAKS: f64 = -0.62;
+const LIES: f64 = -0.34;
+/// When the lump has got to where it comes out, and when the rug has rolled itself up there.
 const POPS: f64 = 0.74;
+const ROLLED: f64 = 1.24;
+/// How high the lump is: as high as the ball that is in there.
+const LUMP: f64 = 60.0;
 
 /// What the Bassoon does to whom, and from where.
 struct Prank {
     foe: usize,
-    /// The square that is a rug, and the one the lump runs to.
+    /// The square the rug lies on, and the one the lump runs to.
     rug: (f64, f64),
     out: (f64, f64),
     /// Where the Bassoon stands beside it when it sweeps, and the way from there over the floor.
@@ -101,14 +105,13 @@ fn prank(s: &Scene, p: &Played) -> Option<Prank> {
 
 /// How high the lump is: stamped flat on the big beat, and up again.
 fn lump_high(b: f64) -> f64 {
-    let up = 54.0 * seg(b, LIES - 0.08, LIES);
     let stamped = if b < 0.0 {
         1.0
     } else {
-        lerp(0.16, 1.0, spring(seg(b, 0.08, 0.4)))
+        lerp(0.16, 1.0, spring(seg(b, 0.06, 0.36)))
     };
-    let restless = 1.0 + 0.1 * wave(4.0 * b);
-    up * stamped * restless * (1.0 - seg(b, POPS - 0.06, POPS + 0.04))
+    let restless = 1.0 + 0.07 * wave(4.0 * b);
+    LUMP * stamped * restless * (1.0 - seg(b, POPS - 0.04, POPS + 0.06))
 }
 
 fn under_the_rug(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
@@ -116,21 +119,47 @@ fn under_the_rug(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (me, m) = (s.mid(p.who), s.mid(k.foe));
     if (-3.4..1.3).contains(&b) {
         shoes(fx, me, k.way, b);
-        shoulders_a_broom(fx, me, k.way, b);
+        shoulders_a_broom(fx, me, k.rug, k.way, b);
     }
-    if (RISES..LIES).contains(&b) {
-        // what lies under it: the dark, and dust
-        let q = p.told("rug").map(|t| t.sq[0]).into_iter().collect::<Vec<Sq>>();
-        Hole::of(s, &q).deep(7.0).rim(FRINGE).draw(fx);
-        for i in 0..3 {
-            let u = (b + dice(5, i)).rem_euclid(1.0);
-            let q = (k.rug.0 - 40.0 + 80.0 * dice(6, i), k.rug.1 + 26.0 + 14.0 * dice(7, i));
-            fx.puff(up(q, 6.0 + 16.0 * u), 13.0, DUST, 0.2 + 0.8 * u, 60 + i);
+    // it rolls out from the Bassoon's side, and up again away from there
+    let from_left = me.0 <= k.rug.0 + 1.0;
+    let side = |u: f64| if from_left { u } else { 1.0 - u };
+    if (UNROLLS - 0.12..RISES).contains(&b) {
+        let u = seg(b, UNROLLS, LAID);
+        let (a, z) = if from_left { (0.0, u) } else { (1.0 - u, 1.0) };
+        rug::lies(fx, k.rug, a, z);
+        rug::roll(
+            fx,
+            k.rug,
+            side(u),
+            lerp(15.0, 5.0, u) * seg(b, UNROLLS - 0.12, UNROLLS) * (1.0 - seg(b, LAID, LAID + 0.1)),
+        );
+    }
+    if b >= POPS + 0.06 {
+        let u = seg(b, POPS + 0.2, ROLLED);
+        let (a, z) = if from_left { (u, 1.0) } else { (0.0, 1.0 - u) };
+        if u < 1.0 {
+            rug::lies(fx, k.out, a, z);
         }
-        rug(fx, k.rug, seg(b, RISES, STANDS), seg(b, BREAKS, LIES), b);
+        let there = seg(b, POPS + 0.16, POPS + 0.24) * (1.0 - seg(b, ROLLED + 0.06, ROLLED + 0.2));
+        rug::roll(fx, k.out, side(u), lerp(5.0, 15.0, u) * there);
     }
-    if (LIES - 0.08..0.8).contains(&b) {
-        lump(fx, s, (m.0, m.1), 54.0, lump_high(b));
+    if (RISES..1.1).contains(&b) {
+        dusty(fx, k.rug, seg(b, RISES, STANDS) * (1.0 - seg(b, 0.5, 1.1)), b);
+    }
+    if (RISES..POPS + 0.06).contains(&b) {
+        // (the lump doesn't lie still, and then it is off)
+        let fidgets = 2.6 * wave(6.0 * b) * there(b, LIES, POPS, 0.05);
+        rug::Loose {
+            at: (m.0 + fidgets, m.1),
+            stands: seg(b, RISES, STANDS),
+            tall: headroom(s, up((k.rug.0, k.rug.1 - 30.0), 0.0)).clamp(96.0, 150.0),
+            over: seg(b, BREAKS, LIES),
+            high: lump_high(b) * seg(b, STANDS, BREAKS),
+            runs: (angle(k.rug, k.out), there(b, 0.08, POPS, 0.12)),
+            b,
+        }
+        .draw(fx);
     }
     if let Some(u) = after(b, LIES, 0.5) {
         for i in 0..4 {
@@ -142,7 +171,16 @@ fn under_the_rug(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // the stamp
     if let Some(u) = after(b, 0.0, 0.8) {
         fx.blow(up(k.rug, 26.0), None, SHOE_LIGHT, 1.25, u * 0.8 * s.beat, 11);
-        fx.shock(k.rug, 84.0, u, FRINGE);
+        fx.shock(k.rug, 84.0, u, WHITE);
+    }
+    // it runs, and whirls up the dust behind it
+    for i in 0..5 {
+        let at = 0.14 + 0.13 * f64::from(i);
+        if let Some(u) = after(b, at, 0.5) {
+            let q = along(k.rug, k.out, seg(at, 0.08, POPS));
+            let q = polar(q, angle(k.out, k.rug), 60.0);
+            fx.puff(up(q, 12.0 + 20.0 * u), 15.0, DUST, 0.15 + 0.85 * u, 70 + i as u64);
+        }
     }
     // out it comes in a cloud of dust
     if let Some(u) = after(b, POPS - 0.02, 1.0) {
@@ -150,82 +188,29 @@ fn under_the_rug(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     }
 }
 
-/// The rug: it `stands` (0 to 1) like a wall behind whoever stood on it, its fringe up there, and comes down `over` (0 to 1)
-/// that one, until there is only a hill.
-fn rug(fx: &mut Fx, at: (f64, f64), stands: f64, over: f64, b: f64) {
-    const N: usize = 8;
-    const WAVE: [f64; N] = [1.0, 1.4, 1.62, 1.72, 1.7, 1.55, 1.3, 1.0];
-    const HILL: [f64; N] = [1.2, 0.95, 0.5, 0.05, -0.3, -0.8, -1.15, -1.1];
-    let (rise, falls) = (eo(stands), ei(over));
-    let long = lerp(96.0, 164.0, rise) / N as f64;
-    // its corners from the back edge on: how far to the front and how high
-    let mut line = vec![(-46.0, 1.5)];
-    for i in 0..N {
-        // (its far end is the first to rise, and the first to come down)
-        let i_at = i as f64 / N as f64;
-        let own = seg(rise, 0.0, 0.85 + 0.15 * i_at);
-        let down = seg(falls, 0.0, 1.0 - 0.3 * i_at);
-        let ripple = 0.16 * wave(1.4 * b - 1.3 * i_at) * rise * (1.0 - falls);
-        let a = lerp(WAVE[i] * own + ripple, HILL[i], down);
-        let (y, h) = line[i];
-        line.push((y + long * dmath::cos(a), (h + long * dmath::sin(a)).max(1.5)));
+/// What lies under a rug, `k` (0 to 1) of it to be seen: the dust of a hundred years.
+fn dusty(fx: &mut Fx, at: (f64, f64), k: f64, b: f64) {
+    if k <= 0.0 {
+        return;
     }
-    let point = |i: usize, u: f64| {
-        let (y, h) = line[i];
-        let i_at = i as f64 / N as f64;
-        // (it is wider up there, and flaps)
-        let loose = rise * (1.0 - falls) * i_at;
-        let flaps = 13.0 * wave(0.62 * u + 1.2 * b) * loose;
-        (at.0 + u * (48.0 + 14.0 * loose), at.1 + y + 0.4 * flaps, h + flaps)
-    };
-    // what is behind the ball and what comes down before it
-    let cut = if falls > 0.3 { 3 } else { N };
-    for (from, to, by) in [(0, cut, 60.0), (cut, N, -46.0)] {
-        if from == to {
-            continue;
-        }
-        let mut t = Tool::new(Place::facing(behind(up(at, 60.0), by), 0.0));
-        for i in from..to {
-            let (p, q) = (line[i], line[i + 1]);
-            let a = dmath::atan2(q.1 - p.1, q.0 - p.0);
-            let below = a > dmath::PI / 4.0;
-            const STRIPES: usize = 5;
-            for j in 0..STRIPES {
-                let u = |j: usize| 2.0 * j as f64 / STRIPES as f64 - 1.0;
-                let quad = [
-                    point(i, u(j)),
-                    point(i, u(j + 1)),
-                    point(i + 1, u(j + 1)),
-                    point(i + 1, u(j)),
-                ];
-                let col = if below {
-                    LINING[j % 2].map(|v| v * (0.68 + 0.05 * i as f64))
-                } else {
-                    BOARDS.map(|v| v * (0.86 + 0.25 * dmath::cos(a - 0.4)))
-                };
-                t.side(&quad, col).flat();
-            }
-        }
-        if to == N {
-            let (p, q) = (line[N - 1], line[N]);
-            let (dy, dh) = (0.6 * (q.0 - p.0) / long + 0.4, 0.8 * (q.1 - p.1) / long);
-            for j in 0..7 {
-                let u = (f64::from(j) + 0.5) / 3.5 - 1.0;
-                let c = point(N, u);
-                let end = (c.0, c.1 + 17.0 * dy, (c.2 + 17.0 * dh).max(1.0));
-                t.side(
-                    &[
-                        (c.0 - 5.0, c.1, c.2),
-                        (c.0 + 5.0, c.1, c.2),
-                        (end.0 + 6.5, end.1, end.2),
-                        (end.0 - 6.5, end.1, end.2),
-                    ],
-                    FRINGE,
-                )
-                .flat();
-            }
-        }
-        fx.tool(t);
+    let corner = |x: f64, y: f64| (at.0 + 41.0 * x, at.1 + 39.0 * y);
+    let patch = [
+        corner(-1.0, -1.0),
+        corner(1.0, -1.0),
+        corner(1.0, 1.0),
+        corner(-1.0, 1.0),
+    ];
+    fx.floor().poly(&patch, mix(DUST, INK, 0.5), 0.4 * k);
+    for i in 0..18 {
+        let d = |n: u64| dice(8 + n as u32, i);
+        let q = corner(1.8 * d(0) - 0.9, 1.8 * d(1) - 0.9);
+        fx.floor()
+            .disc(q, 2.6 + 3.4 * d(2), mix(DUST, INK, 0.2 + 0.4 * d(3)), 0.9 * k);
+    }
+    for i in (0..3).filter(|_| b < LIES) {
+        let u = (b + dice(5, i)).rem_euclid(1.0);
+        let q = corner(1.8 * dice(6, i) - 0.9, 0.7 + 0.3 * dice(7, i));
+        fx.puff(up(q, 6.0 + 16.0 * u), 13.0, DUST, 0.2 + 0.8 * u, 60 + i);
     }
 }
 
@@ -282,21 +267,44 @@ fn shoe(c: &mut Critter, p: P3, hip: f64, tiptoe: f64, tone: f64) {
         .nearer(1.0);
 }
 
-/// Its broom: over its shoulder, down and swish, up in the air as it jumps, and away.
-fn shoulders_a_broom(fx: &mut Fx, me: P3, way: f64, b: f64) {
+/// Its broom: over its shoulder, down and swish before the feet of whoever stands at `foe`, up in the air as it jumps, and away.
+fn shoulders_a_broom(fx: &mut Fx, me: P3, foe: (f64, f64), way: f64, b: f64) {
     let k = eo(seg(b, -3.4, -3.0)) * (1.0 - seg(b, 0.9, 1.2));
     let hand = moved(me, (26.0 * dmath::cos(way), 14.0 * dmath::sin(way), 6.0));
-    // (how steep it is: on its shoulder it points back and up)
-    let down = eo(seg(b, -1.15, -0.85));
-    let sweeps = 0.32 * wave(2.2 * (b + 0.85)) * there(b, -0.95, BREAKS + 0.1, 0.12);
-    let lifts = eo(seg(b, BREAKS + 0.06, -0.25));
-    let steep = lerp(lerp(2.45, -0.36, down), 1.75, lifts) + 0.06 * wave(b);
-    let over = way + sweeps;
-    let (co, si) = (dmath::cos(steep), dmath::sin(steep));
-    let dir = (co * dmath::cos(over), co * dmath::sin(over), si);
+    // on its shoulder it points back and up; it comes down over its ball, and goes up again
+    let points = |steep: f64| {
+        let (co, si) = (dmath::cos(steep), dmath::sin(steep));
+        (co * dmath::cos(way), co * dmath::sin(way), si)
+    };
+    let lifts = eo(seg(b, BREAKS - 0.02, -0.3));
+    let steep = if b < -0.8 {
+        lerp(2.45, 0.3, seg(b, -1.22, -0.98))
+    } else {
+        1.75
+    } + 0.06 * wave(b);
+    // when it sweeps, its straw goes to and fro on the boards, and it is held in the middle (somebody straight behind or before
+    // it is swept from the side, and over its own ball)
+    let down = seg(b, -1.04, -0.9) * (1.0 - lifts);
+    let strokes = wave(2.6 * (b + 0.9)) * seg(b, -0.95, -0.85);
+    let (aside, over) = (1.0 - dmath::cos(way).abs(), seg(-dmath::sin(way), 0.3, 1.0));
+    let straw = (
+        foe.0 - 16.0 * dmath::cos(way) + (30.0 + 15.0 * strokes) * aside,
+        foe.1 + 36.0 + 15.0 * strokes * (1.0 - aside),
+        lerp(12.0, 62.0, over),
+    );
+    // (as long as it is, whichever way it points: it is held across the way we look)
+    let nearer = 0.5 * (hand.1 + hand.2 - straw.1 - straw.2);
+    let reach = (straw.0 - hand.0, straw.1 + nearer - hand.1, straw.2 + nearer - hand.2);
+    let long = (reach.0 * reach.0 + reach.1 * reach.1 + reach.2 * reach.2)
+        .sqrt()
+        .max(1.0);
+    let sweeps = (reach.0 / long, reach.1 / long, reach.2 / long);
+    let dir = between(points(steep), sweeps, down);
+    let slides = (long - 150.0).min(0.0) * down;
+    let held = moved(hand, (slides * dir.0, slides * dir.1, slides * dir.2));
     // (behind its ball, but for the sweep)
-    let hand = behind(hand, if steep > 1.3 { 40.0 } else { -44.0 });
-    broom(fx, hand, dir, k);
+    let held = behind(held, if down < 0.35 { 40.0 } else { -44.0 });
+    broom(fx, held, dir, k);
 }
 
 /// A broom: its stick begins at `hand` and its straw is where `dir` leads, 150 long.
@@ -358,20 +366,25 @@ fn swept_under(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     if who != k.foe {
         return Body::SAME;
     }
-    // the rug is pulled away from under it; it ducks, is gone, and comes out grey
-    if b < LIES - 0.06 {
+    // it hops over the roll; the rug is pulled away from under it; it ducks, is a lump, and comes out grey
+    if b < LIES {
         let ducks = seg(b, STANDS, BREAKS - 0.1);
-        let pressed = seg(b, BREAKS, LIES - 0.06);
+        let pressed = seg(b, BREAKS, LIES);
+        let hops = 34.0 * hop(b, UNROLLS + 0.05, LAID - 0.05) + 56.0 * hop(b, RISES, STANDS + 0.05);
         return Body {
-            squash: (1.0 + 0.12 * ducks, 1.0 - 0.2 * ducks - 0.28 * pressed),
-            by: (2.6 * wave(8.0 * b) * ducks, 0.0, 56.0 * hop(b, RISES, STANDS + 0.05)),
+            squash: (1.0 + 0.06 * ducks - 0.1 * pressed, 1.0 - 0.16 * ducks - 0.2 * pressed),
+            by: (2.6 * wave(8.0 * b) * ducks, 0.0, hops),
             ..Body::SAME
         };
     }
     if b < POPS {
+        // (nothing of it is seen but what it loses, over the lump)
         return Body {
+            by: (0.0, 0.0, 26.0 + 0.7 * lump_high(b)),
+            scale: 0.02,
             ring: 0.0,
-            ..Body::HIDDEN
+            bar: seg(b, 0.2, 0.3),
+            ..Body::SAME
         };
     }
     let u = seg(b, POPS, 1.35);
