@@ -99,6 +99,11 @@ fn desk_states() -> Vec<ViewModel> {
             }
         }
     }
+    // a Bar Fight whose page was just changed: "Undo"
+    let mut new_page = recipe::cards();
+    new_page.draft.game = bf_core::fightfile::Game::BarFight;
+    new_page.desk.page_before = Some(new_page.draft.bar);
+    all.push(new_page);
     for row in [
         RecipeRow::Balance,
         RecipeRow::Fighters,
@@ -120,6 +125,13 @@ fn desk_states() -> Vec<ViewModel> {
     all.push(roster);
     all.push(desk::with_take());
     all.push(drawers::requests_open("Flute vs Tuba"));
+    // a request whose comments ask for a bar fight
+    let mut bar = drawers::requests_open("Flute vs Tuba");
+    let at = drawers::row_of(&bar, "Flute vs Tuba");
+    for ask in &mut bar.requests.rows[at].asks {
+        ask.said.push_str(" in a bar fight");
+    }
+    all.push(bar);
     all.push(drawers::requests_done());
     all.push(drawers::to_post().0);
     let mut queue = recipe::queue();
@@ -284,8 +296,8 @@ fn no_command_lines() {
 fn the_guide_is_short() {
     let html = page();
     let words = plain(body(&html)).split_whitespace().count();
-    // (1850 for Boxing's desk alone, before Stage Dive's section)
-    assert!(words <= 2000, "{words} words");
+    // (1,850 for Boxing, 300 for the second game's section and 150 for the third's)
+    assert!(words <= 2300, "{words} words");
 }
 
 #[test]

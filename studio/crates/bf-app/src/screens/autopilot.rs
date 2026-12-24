@@ -6,12 +6,12 @@
 //! pushes `Action::Autopilot(..)` and `Action::Go(View::Review)`; the run itself is `state::autopilot`'s.
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
-//! the left (55 % of the width; each pair's row has its Boxing / Stage Dive switch, "Made as", before how
+//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
 //! many ask; it does not turn to a game that has no moves for the pair), how far it may go, when it renders, Start and
-//! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's its
-//! kind of fight and its stage), its house rules and their table when open. Running: a header with
-//! the start time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run.
-//! The summary: one card per video, the things for you, the requests answered and the next run.
+//! Start by itself on the right; under both the run plan (a Bar Fight's team and cover in the Arena and Mood cells, a
+//! Stage Dive's kind of fight and stage), its house rules and their table when open. Running: a header with the start
+//! time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run. The
+//! summary: one card per video, the things for you, the requests answered and the next run.
 
 use chrono::{Local, NaiveDate, TimeZone as _, Timelike as _};
 use egui::accesskit::Role;
@@ -22,15 +22,16 @@ use egui::{
 
 use crate::model::View;
 use crate::model::autopilot::{
-    FIND_SEEDS_RANGE, FindLimits, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust,
-    When, card_key, clock_words, post_words,
+    FIND_SEEDS_RANGE, FindLimits, MakeAs, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage,
+    Trust, When, card_key, clock_words, post_words,
 };
 use crate::model::draft::{
-    DiveDraft, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, offered, venue_name,
+    DiveDraft, Kind, MOOD_NAMES, VENUE_NAMES, VENUES_SHOWN, game_name, game_prefix, game_tempo, mood_name, offered,
+    venue_name,
 };
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
-use crate::model::requests::{RequestKind, split_fight};
+use crate::model::requests::RequestKind;
 use crate::model::stages::{MENU, StageChoice};
 use crate::model::take::Frame;
 use crate::state::autopilot::{AutopilotAction, Cell, CellKind, PlanView};
@@ -46,17 +47,28 @@ use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::slider::bar_slider;
 use crate::wording;
-use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{BALLS, Game, VENUE_MOODS, VENUES, venue_moods};
 
 /// Why When the PC is idle cannot be chosen.
 pub const NO_IDLE: &str = "This PC does not say when it is idle.";
 /// Why Start waits.
 pub const NOTHING_TICKED: &str = "Tick a request or add a pair first.";
-/// Under the run plan.
+/// Under the run plan, and under one with a Bar Fight in it.
 pub const MENUS_NOTE: &str =
     "Every cell is a menu: a change is kept for this run only, unless you save it to the rules.";
-/// Why a pair's mood cannot be chosen outside the Main Event.
-pub const ONLY_MAIN_EVENT: &str = "Only the Main Event has moods.";
+pub const MENUS_NOTE_BAR: &str = "Every cell is a menu. A change is for this run only, unless you save it to the rules. \
+                                  A Bar Fight has a team and a page where Boxing has an arena and a mood; Settings say \
+                                  what they start with.";
+/// Under one with a Stage Dive in it and no Bar Fight.
+pub const MENUS_NOTE_DIVE: &str = "Every cell is a menu. A change is for this run only, unless you save it to the \
+                                   rules. A Stage Dive has a kind of fight and a stage where Boxing has an arena and a \
+                                   mood.";
+/// Above the plan's rows: the switch that sets the game of them all.
+pub const MAKE_THEM_AS: &str = "Make them as";
+/// Under the house rules while the plan has a Bar Fight or a Stage Dive.
+pub const RULES_ARE_BOXINGS: &str = "Arena and mood rules are for Boxing.";
+/// Why a pair's mood cannot be chosen in the other arenas.
+pub const NO_MOODS: &str = "Only the Main Event and its remaster have moods.";
 /// Why Add pair waits.
 pub const TYPE_TWO: &str = "Type two different fighters the app has.";
 
@@ -64,9 +76,13 @@ const PAD_X: f32 = 32.0;
 const PAD_TOP: i8 = 20;
 const GAP: f32 = 32.0;
 const ROW_H: f32 = 50.0;
-/// The room at a request row's right for how many ask, and the width of its Boxing / Stage Dive switch.
+/// The room at a request row's right for how many ask, and the width of its Boxing / Bar Fight / Stage Dive switch.
 const COUNT_W: f32 = 72.0;
 const SWITCH_W: f32 = 222.0;
+/// "Make them as"'s width: four of them.
+const MAKE_AS_W: f32 = 346.0;
+/// The covers a Bar Fight's cell offers.
+const COVERS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 const PLAN_ROW_H: f32 = 104.0;
 const CARD_THUMB: egui::Vec2 = egui::Vec2::new(50.0, 89.0);
 const CARD: egui::Vec2 = egui::Vec2::new(120.0, 213.0);
@@ -189,24 +205,14 @@ fn colour(vm: &ViewModel, name: &str) -> [u8; 3] {
         .map_or([0x80; 3], |f| f.color)
 }
 
-/// A pair's title: the request's fight as the request list writes it, else the two fighters' shown names.
-pub fn pair_title(fighters: &[String; 2], fight: Option<&str>) -> String {
-    match fight {
-        Some(f) => f.to_string(),
-        None => format!(
-            "{} vs {}",
-            wording::display_name(&fighters[0]),
-            wording::display_name(&fighters[1])
-        ),
-    }
+/// A pair's two names, as every screen writes them.
+pub fn pair_names(fighters: &[String; 2]) -> [String; 2] {
+    fighters.clone().map(|n| wording::display_name(&n))
 }
 
-/// A pair's two names as its title writes them.
-pub fn pair_names(fighters: &[String; 2], fight: Option<&str>) -> [String; 2] {
-    match fight.and_then(split_fight) {
-        Some((a, b)) => [a, b],
-        None => fighters.clone().map(|n| wording::display_name(&n)),
-    }
+/// A plan row's title: its pair, or the request's own words while one of the two is not in the app.
+fn row_title(row: &crate::model::autopilot::PlanRow) -> String {
+    row.fighters.as_ref().map_or_else(|| row.fight.clone(), wording::pair)
 }
 
 /// The two fighters' bars around `title`.
@@ -298,6 +304,7 @@ fn requests_list(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>)
             wording::plural(plan.rows.len() as u64, "open request", "open requests")
         ),
     );
+    make_them_as(ui, plan.make_as, out);
     ui.add_space(4.0);
     let pairs = plan.pairs();
     let first_added = pairs.len() - plan.added.len().min(pairs.len());
@@ -311,6 +318,21 @@ fn requests_list(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>)
             added_row(ui, vm, fighters, first_added + k, w, out);
         }
         add_row(ui, vm, w, out);
+    });
+}
+
+/// "Make them as" with its four: the game of every row whose own switch was not turned.
+fn make_them_as(ui: &mut Ui, now: MakeAs, out: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        muted(ui, MAKE_THEM_AS);
+        let options = MakeAs::ALL.map(|m| (m.words(), None));
+        let chosen = MakeAs::ALL.iter().position(|&m| m == now);
+        if let Some(k) = buttons::segmented(ui, MAKE_THEM_AS, &options, chosen, MAKE_AS_W)
+            && Some(k) != chosen
+        {
+            push(out, AutopilotAction::MakeAs(MakeAs::ALL[k]));
+        }
     });
 }
 
@@ -373,6 +395,7 @@ fn request_row(
     let request = vm.requests.rows.get(row.index);
     let inner = rect.shrink2(vec2(14.0, 0.0));
     let ticked = plan.ticked.contains(&row.fight);
+    let title = row_title(row);
     // the box, in the middle of the row's height
     let box_rect = Rect::from_min_size(inner.min, vec2(buttons::TICK_BOX, ROW_H));
     let mut c = ui.new_child(
@@ -380,7 +403,7 @@ fn request_row(
             .max_rect(box_rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    if row.tickable && buttons::tick_box(&mut c, &format!("Tick {}", row.fight), ticked).clicked() {
+    if row.tickable && buttons::tick_box(&mut c, &format!("Tick {title}"), ticked).clicked() {
         push(
             out,
             AutopilotAction::Tick {
@@ -390,7 +413,7 @@ fn request_row(
         );
     }
     if let Some(fighters) = &row.fighters {
-        game_switch(ui, vm, inner, (fighters, row.game), &row.fight, out);
+        game_switch(ui, vm, inner, (fighters, row.game), &title, out);
     }
     // how many ask, on the right
     let count_rect = Rect::from_min_max(inner.max - vec2(COUNT_W, ROW_H), inner.max);
@@ -415,34 +438,39 @@ fn request_row(
         words_rect,
         |ui| {
             let colours = row.fighters.as_ref().map(|f| [colour(vm, &f[0]), colour(vm, &f[1])]);
+            // the game the people ask for, whatever the row's switch says
+            let asked = request.map(|r| r.asked_game()).filter(|&game| game != Game::Boxing);
             let kind = match request.map(|r| r.kind) {
                 Some(RequestKind::Rematch) => Some("Rematch"),
                 Some(RequestKind::New) => Some("New"),
-                Some(RequestKind::NotInApp) => Some("Not in the app yet"),
+                // (the list may be older than the app: a fighter that has come since is not missing)
+                Some(RequestKind::NotInApp) if row.fighters.is_none() => Some("Not in the app yet"),
                 _ => None,
             };
+            let tags: Vec<&str> = asked.map(game_name).into_iter().chain(kind).collect();
             if let Some(c) = colours {
                 fighter_bar(ui, c[0], 14.0);
             }
             let colour_text = if row.tickable { TEXT } else { MUTED };
             // (a long fight ends in an ellipsis before what stands after it)
-            let after = colours.map_or(0.0, |_| 10.0) + kind.map_or(0.0, |words| 6.0 + tag_width(ui, words));
+            let after =
+                colours.map_or(0.0, |_| 10.0) + tags.iter().map(|words| 6.0 + tag_width(ui, words)).sum::<f32>();
             ui.scope(|ui| {
                 ui.set_max_width((ui.available_width() - after).max(0.0));
-                plain(ui, RichText::new(&row.fight).font(body()).color(colour_text));
+                plain(ui, RichText::new(&title).font(body()).color(colour_text));
             });
             if let Some(c) = colours {
                 fighter_bar(ui, c[1], 14.0);
             }
-            if let Some(words) = kind {
+            for words in tags {
                 tag(ui, words);
             }
         },
         |ui| {
-            let names = split_fight(&row.fight).unwrap_or_default();
+            let names = row.fighters.as_ref().map(pair_names).unwrap_or_default();
             let words = match (&row.health, &row.why) {
                 (Health::Fair { .. } | Health::Unchecked | Health::Checking, _) | (_, None) => {
-                    health::line(&row.health, [&names.0, &names.1])
+                    health::line(&row.health, [&names[0], &names[1]])
                 }
                 (_, Some(why)) => why.clone(),
             };
@@ -484,7 +512,7 @@ fn added_row(ui: &mut Ui, vm: &ViewModel, fighters: &[String; 2], at: usize, wid
         vm,
         rect.shrink2(vec2(14.0, 0.0)),
         (fighters, game),
-        &pair_title(fighters, None),
+        &wording::pair(fighters),
         out,
     );
     let mut c = ui.new_child(
@@ -494,7 +522,7 @@ fn added_row(ui: &mut Ui, vm: &ViewModel, fighters: &[String; 2], at: usize, wid
     );
     c.spacing_mut().item_spacing.x = 12.0;
     c.add_space(buttons::TICK_BOX);
-    let title = pair_title(fighters, None);
+    let title = wording::pair(fighters);
     c.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if buttons::boxed_named(ui, "Remove", &format!("Remove {title}")).clicked() {
             push(out, AutopilotAction::RemovePair(at));
@@ -683,10 +711,11 @@ fn dial(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
     wrapped(
         ui,
         RichText::new(format!(
-            "At most once a day, as your usual run: {} · {} · the top {} fair requests.",
+            "At most once a day, as your usual run: {} · {} · the top {} fair requests{}.",
             usual.trust.words(),
             usual.when.words(),
-            usual.count
+            usual.count,
+            usual.make_as.of_the_top()
         ))
         .font(small())
         .color(MUTED),
@@ -829,8 +858,8 @@ pub fn rules_line(vm: &ViewModel) -> String {
         Rule::Fixed(v) => format!("Arena always {}", venue_name(v)),
     };
     let mood = match &rules.mood {
-        Rule::Auto => "Main Event mood not used in the last 3".to_string(),
-        Rule::Fixed(m) => format!("Main Event mood always {}", mood_name(m)),
+        Rule::Auto => "mood not used in the last 3".to_string(),
+        Rule::Fixed(m) => format!("mood always {}", mood_name(m)),
     };
     let theme = match &rules.theme {
         Rule::Auto => "theme from the pair's recommended, not this week's".to_string(),
@@ -869,6 +898,8 @@ const COLUMNS: [f32; 7] = [0.22, 0.07, 0.17, 0.15, 0.15, 0.12, 0.12];
 fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
     let plan = &vm.autopilot.plan;
     let pairs = plan.pairs();
+    let [bar_fights, stage_dives] =
+        [Game::BarFight, Game::StageDive].map(|game| plan.shows.iter().any(|show| show.game == game));
     heading(
         ui,
         "Run plan",
@@ -899,6 +930,9 @@ fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
         if plan.editing_rules {
             ui.add_space(6.0);
             rules_table(ui, vm, out);
+            if bar_fights || stage_dives {
+                muted(ui, RULES_ARE_BOXINGS);
+            }
         }
     });
     if pairs.is_empty() {
@@ -920,11 +954,12 @@ fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
         let (head, _) = ui.allocate_exact_size(vec2(width - 2.0, 34.0), Sense::hover());
         divider(ui, head);
         let saves = [(3usize, CellKind::Arena), (4, CellKind::Mood), (5, CellKind::Theme)];
-        // (a Stage Dive has its kind of fight and its stage where boxing has its arena and mood)
-        let [arena, mood] = if plan.shows.iter().any(|show| show.game == Game::StageDive) {
-            ["Arena, fight", "Mood, stage"]
-        } else {
-            ["Arena", "Mood"]
+        // (two columns are a Bar Fight's team and page, or a Stage Dive's kind of fight and stage, once the plan has one)
+        let [arena, mood] = match (bar_fights, stage_dives) {
+            (false, false) => ["Arena", "Mood"],
+            (true, false) => ["Arena or team", "Mood or page"],
+            (false, true) => ["Arena or fight", "Mood or stage"],
+            (true, true) => ["Arena, team or fight", "Mood, page or stage"],
         };
         for (i, word) in ["Pair", "Title card", arena, mood, "Theme", "Tempo", "Intro"]
             .iter()
@@ -955,10 +990,6 @@ fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
             let Some(show) = plan.shows.get(i) else {
                 continue;
             };
-            let fight = pair
-                .request
-                .and_then(|r| vm.requests.rows.get(r))
-                .map(|r| r.fight.as_str());
             let kind = pair.request.and_then(|r| vm.requests.rows.get(r)).map(|r| r.kind);
             let (rect, _) = ui.allocate_exact_size(vec2(width - 2.0, PLAN_ROW_H), Sense::hover());
             if i + 1 < pairs.len() {
@@ -975,25 +1006,28 @@ fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
                         .layout(Layout::left_to_right(Align::Center)),
                 )
             };
-            plan_row(vm, i, &pair.fighters, fight, kind, show, &mut child, out);
+            plan_row(vm, i, &pair.fighters, kind, show, &mut child, out);
         }
     });
-    muted(ui, MENUS_NOTE);
+    let note = match (bar_fights, stage_dives) {
+        (true, _) => MENUS_NOTE_BAR,
+        (false, true) => MENUS_NOTE_DIVE,
+        (false, false) => MENUS_NOTE,
+    };
+    muted(ui, note);
 }
 
 /// One pair of the run plan, its cells drawn into the children `child(k)` makes for column `k`.
-#[expect(clippy::too_many_arguments, reason = "one row's parts, each read once")]
 fn plan_row(
     vm: &ViewModel,
     i: usize,
     fighters: &[String; 2],
-    fight: Option<&str>,
     kind: Option<RequestKind>,
     show: &PairShow,
     child: &mut dyn FnMut(usize) -> Ui,
     out: &mut Vec<Action>,
 ) {
-    let title = pair_title(fighters, fight);
+    let title = wording::pair(fighters);
     let mut c = child(0);
     let r = c.max_rect();
     let lines = Rect::from_min_size(egui::pos2(r.min.x, r.center().y - 24.0), vec2(r.width(), 48.0));
@@ -1027,14 +1061,15 @@ fn plan_row(
         CARD_THUMB,
         &format!("Title card of {title}"),
     );
-    // a Bar Fight has no arena or mood: a dash in each; a Stage Dive its kind of fight and its stage in their places
+    // a Bar Fight has its team and its page, and a Stage Dive its kind of fight and its stage, where boxing has these two
     match (show.game, &show.dive) {
+        (Game::Boxing, _) => arena_and_mood(i, &title, show, child, out),
+        (Game::BarFight, _) => team_and_page(i, &title, show, child, out),
         (Game::StageDive, Some(chip)) => {
             fight_kind(fighters, &title, chip, &mut child(2), out);
             fight_stage(vm, fighters, &title, chip, &mut child(3), out);
         }
-        (Game::Boxing, _) => arena_and_mood(i, &title, show, child, out),
-        _ => {
+        (Game::StageDive, None) => {
             for k in [2, 3] {
                 plain(&mut child(k), RichText::new("—").font(body()).color(MUTED));
             }
@@ -1064,11 +1099,16 @@ fn plan_row(
         );
     }
     let mut c = child(5);
-    // the row's own game's tempo (a Bar Fight's 25 bars are played at 26)
+    // the row's own game's tempo (a Bar Fight's 25 bars are played at 26), a Bar Fight's as the desk writes it
     let bpm = game_tempo(show.game, show.bars);
-    plain(&mut c, RichText::new(format!("{bpm:.2} bpm")).font(value()).color(TEXT));
+    let tempo = match show.game {
+        Game::Boxing | Game::StageDive => format!("{bpm:.2} bpm"),
+        Game::BarFight => format!("{bpm:.0} bpm"),
+    };
+    plain(&mut c, RichText::new(tempo).font(value()).color(TEXT));
     let mut c = child(6);
-    if show.rematch && vm.settings.rematch_text {
+    // (a Bar Fight's line-up card always says VS)
+    if show.game == Game::Boxing && show.rematch && vm.settings.rematch_text {
         tag(&mut c, "REMATCH");
     } else {
         plain(&mut c, RichText::new("Standard").font(body()).color(MUTED));
@@ -1146,8 +1186,8 @@ fn fight_stage(
 fn arena_and_mood(i: usize, title: &str, show: &PairShow, child: &mut dyn FnMut(usize) -> Ui, out: &mut Vec<Action>) {
     let mut c = child(2);
     let w = c.available_width().min(200.0);
-    let venues: Vec<String> = VENUE_NAMES.iter().map(|s| s.to_string()).collect();
-    let at = VENUES.iter().position(|v| *v == show.venue).unwrap_or(1);
+    let venues: Vec<String> = VENUES_SHOWN.iter().map(|i| VENUE_NAMES[*i].to_string()).collect();
+    let at = VENUES_SHOWN.iter().position(|i| VENUES[*i] == show.venue).unwrap_or(1);
     if let Some(k) = buttons::dropdown(&mut c, &format!("Arena for {title}"), &venues, at, w)
         && k != at
     {
@@ -1155,16 +1195,17 @@ fn arena_and_mood(i: usize, title: &str, show: &PairShow, child: &mut dyn FnMut(
             out,
             AutopilotAction::SetCell {
                 pair: i,
-                cell: Cell::Arena(VENUES[k].to_string()),
+                cell: Cell::Arena(VENUES[VENUES_SHOWN[k]].to_string()),
             },
         );
     }
     let mut c = child(3);
     let w = c.available_width().min(170.0);
     let name = format!("Mood for {title}");
-    if show.venue == VENUES[1] {
-        let moods: Vec<String> = MOOD_NAMES.iter().map(|s| s.to_string()).collect();
-        let at = VENUE_MOODS.iter().position(|m| *m == show.mood).unwrap_or(0);
+    let own = venue_moods(&show.venue);
+    if !own.is_empty() {
+        let moods: Vec<String> = own.iter().map(|m| mood_name(m)).collect();
+        let at = own.iter().position(|m| *m == show.mood).unwrap_or(0);
         if let Some(k) = buttons::dropdown(&mut c, &name, &moods, at, w)
             && k != at
         {
@@ -1172,12 +1213,46 @@ fn arena_and_mood(i: usize, title: &str, show: &PairShow, child: &mut dyn FnMut(
                 out,
                 AutopilotAction::SetCell {
                     pair: i,
-                    cell: Cell::Mood(VENUE_MOODS[k].to_string()),
+                    cell: Cell::Mood(own[k].to_string()),
                 },
             );
         }
     } else {
-        buttons::dropdown_disabled(&mut c, &name, &mood_name(&show.mood), w, ONLY_MAIN_EVENT);
+        buttons::dropdown_disabled(&mut c, &name, &mood_name(&show.mood), w, NO_MOODS);
+    }
+}
+
+/// A Bar Fight's Team and Cover menus, in the children `child(2)` and `child(3)`, where a boxing pair has its Arena and
+/// Mood: its balls a side, and its page's cover in quarters (and what it has, when that is none of them).
+fn team_and_page(i: usize, title: &str, show: &PairShow, child: &mut dyn FnMut(usize) -> Ui, out: &mut Vec<Action>) {
+    let mut c = child(2);
+    let w = c.available_width().min(200.0);
+    let teams: Vec<u8> = (BALLS.0..=BALLS.1).collect();
+    let words: Vec<String> = teams.iter().map(|n| format!("{n} a side")).collect();
+    let at = teams.iter().position(|&n| n == show.bar.balls).unwrap_or(0);
+    if let Some(k) = buttons::dropdown(&mut c, &format!("Team for {title}"), &words, at, w)
+        && k != at
+    {
+        let cell = Cell::Team(teams[k]);
+        push(out, AutopilotAction::SetCell { pair: i, cell });
+    }
+    let mut c = child(3);
+    let w = c.available_width().min(170.0);
+    let mut covers = COVERS.to_vec();
+    if !covers.contains(&show.bar.cover) {
+        covers.push(show.bar.cover);
+        covers.sort_by(f64::total_cmp);
+    }
+    let words: Vec<String> = covers
+        .iter()
+        .map(|&c| format!("Cover {}", wording::percent(c)))
+        .collect();
+    let at = covers.iter().position(|&c| c == show.bar.cover).unwrap_or(0);
+    if let Some(k) = buttons::dropdown(&mut c, &format!("Cover for {title}"), &words, at, w)
+        && k != at
+    {
+        let cell = Cell::Cover(covers[k]);
+        push(out, AutopilotAction::SetCell { pair: i, cell });
     }
 }
 
@@ -1202,10 +1277,10 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Arena", &mut |ui| {
         let mut options =
             vec!["Auto: one not used in your last 5 videos (Main Event when every arena was)".to_string()];
-        options.extend(VENUE_NAMES.iter().map(|s| s.to_string()));
+        options.extend(VENUES_SHOWN.iter().map(|i| VENUE_NAMES[*i].to_string()));
         let at = match &rules.arena {
             Rule::Auto => 0,
-            Rule::Fixed(v) => VENUES.iter().position(|w| w == v).map_or(0, |k| k + 1),
+            Rule::Fixed(v) => VENUES_SHOWN.iter().position(|i| VENUES[*i] == v).map_or(0, |k| k + 1),
         };
         if let Some(k) = buttons::dropdown(ui, "Arena rule", &options, at, menu_w)
             && k != at
@@ -1213,7 +1288,7 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             let rule = if k == 0 {
                 Rule::Auto
             } else {
-                Rule::Fixed(VENUES[k - 1].to_string())
+                Rule::Fixed(VENUES[VENUES_SHOWN[k - 1]].to_string())
             };
             push(
                 out,
@@ -1224,14 +1299,14 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             );
         }
     });
-    row(ui, "Main Event mood", &mut |ui| {
-        let mut options = vec!["Auto: one not used in your last 3 Main Event videos".to_string()];
+    row(ui, "Mood", &mut |ui| {
+        let mut options = vec!["Auto: one the arena has, not used in your last 3 videos with a mood".to_string()];
         options.extend(MOOD_NAMES.iter().map(|s| s.to_string()));
         let at = match &rules.mood {
             Rule::Auto => 0,
             Rule::Fixed(m) => VENUE_MOODS.iter().position(|w| w == m).map_or(0, |k| k + 1),
         };
-        if let Some(k) = buttons::dropdown(ui, "Main Event mood rule", &options, at, menu_w)
+        if let Some(k) = buttons::dropdown(ui, "Mood rule", &options, at, menu_w)
             && k != at
         {
             let rule = if k == 0 {
@@ -1430,8 +1505,7 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let w = ui.available_width();
         for (i, pair) in run.pairs.iter().enumerate() {
-            let fight = pair.request.as_ref().map(|r| r.fight.as_str());
-            let title = pair_title(&pair.fighters, fight);
+            let title = wording::pair(&pair.fighters);
             let (rect, response) = ui.allocate_exact_size(vec2(w, ROW_H + 8.0), Sense::hover());
             if i + 1 < run.pairs.len() {
                 divider(ui, rect);
@@ -1453,7 +1527,7 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
             {
                 said.push(s.clone());
             }
-            let mut name = format!("{title}: {}", said.join(" · "));
+            let mut name = format!("{}{title}: {}", game_prefix(pair.show.game), said.join(" · "));
             if steps.is_some()
                 && let Some(s) = &stage
             {
@@ -1469,6 +1543,12 @@ fn running(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
                     .layout(Layout::left_to_right(Align::Center)),
             );
             barred_title(&mut c, vm, &pair.fighters, &title, body());
+            if pair.show.game != Game::Boxing {
+                plain(
+                    &mut c,
+                    RichText::new(game_name(pair.show.game)).font(small()).color(MUTED),
+                );
+            }
             let step_w = ((inner.width() - first_w) / 5.0).floor();
             match &steps {
                 Some(steps) => {
@@ -1616,7 +1696,7 @@ fn summary(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
             );
             for &i in &failed {
                 let pair = &run.pairs[i];
-                let title = pair_title(&pair.fighters, pair.request.as_ref().map(|r| r.fight.as_str()));
+                let title = wording::pair(&pair.fighters);
                 ui.horizontal(|ui| {
                     plain(ui, RichText::new(&title).font(body()).color(TEXT));
                     let reason = stage_words(&pair.stage).unwrap_or_default();
@@ -1630,7 +1710,7 @@ fn summary(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
                     });
                 });
                 if let Some((side, share)) = pair.uneven {
-                    let names = pair_names(&pair.fighters, pair.request.as_ref().map(|r| r.fight.as_str()));
+                    let names = pair_names(&pair.fighters);
                     muted(
                         ui,
                         format!(
@@ -1643,7 +1723,7 @@ fn summary(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
             }
             for &i in &on_wall {
                 let pair = &run.pairs[i];
-                let title = pair_title(&pair.fighters, pair.request.as_ref().map(|r| r.fight.as_str()));
+                let title = wording::pair(&pair.fighters);
                 ui.horizontal(|ui| {
                     plain(ui, RichText::new("Still on the wall").font(body()).color(TEXT));
                     muted(ui, title);
@@ -1674,7 +1754,7 @@ fn summary(ui: &mut Ui, vm: &ViewModel, run: &Run, out: &mut Vec<Action>) {
                     let state = if posted { "Posted" } else { "Made" };
                     let words = format!(
                         "{} · {} · {state}",
-                        link.fight,
+                        wording::pair(&pair.fighters),
                         wording::plural(u64::from(link.people), "person", "people")
                     );
                     plain(ui, RichText::new(words).font(body()).color(TEXT));
@@ -1727,9 +1807,8 @@ fn waiting_line(waiting: usize) -> Option<String> {
 /// One video of the summary: its title card, title, story, what the checks fixed, Play and Show file, its day.
 fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, today: NaiveDate, out: &mut Vec<Action>) {
     let pair = &run.pairs[i];
-    let fight = pair.request.as_ref().map(|r| r.fight.as_str());
-    let title = pair_title(&pair.fighters, fight);
-    let names = pair_names(&pair.fighters, fight);
+    let title = wording::pair(&pair.fighters);
+    let names = pair_names(&pair.fighters);
     let record = video_of(vm, run, pair);
     boxed(ui, width, 14.0, |ui| {
         ui.horizontal_top(|ui| {
@@ -1748,14 +1827,22 @@ fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, toda
                 barred_title(ui, vm, &pair.fighters, &title, strong());
                 if let Some(r) = record {
                     // (in a Stage Dive somebody else than the pair can win)
-                    let winner = r.winner.as_ref().map(|w| {
-                        let of_pair = pair.fighters.iter().position(|f| f == w);
-                        of_pair.map_or_else(|| wording::display_name(w), |k| names[k].clone())
+                    let winner = r.winner.as_ref().and_then(|w| {
+                        let name = match pair.fighters.iter().position(|f| f == w) {
+                            Some(k) => names[k].clone(),
+                            None if r.game() == Game::StageDive => wording::display_name(w),
+                            None => return None,
+                        };
+                        Some(match r.balls() {
+                            1 => format!("{name} wins"),
+                            balls => format!("{} win", wording::team(&name, balls)),
+                        })
                     });
                     let hp = r.video.as_ref().and_then(|v| v.winner_hp);
-                    let mut story = r.seed.map(|s| format!("Seed {s}")).unwrap_or_default();
-                    if let (Some(w), Some(hp)) = (winner, hp) {
-                        story = format!("{story} · {w} wins by {} HP", hp.max(0.0).round());
+                    let seed = r.seed.map(|s| format!("Seed {s}")).unwrap_or_default();
+                    let mut story = format!("{}{seed}", game_prefix(r.game()));
+                    if let (Some(wins), Some(hp)) = (winner, hp) {
+                        story = format!("{story} · {wins} by {} HP", hp.max(0.0).round());
                     }
                     muted(ui, story);
                 }

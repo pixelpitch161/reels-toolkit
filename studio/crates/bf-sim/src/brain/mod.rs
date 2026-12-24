@@ -42,6 +42,7 @@ pub mod lab;
 pub mod marimba;
 pub mod ophi;
 pub mod pacing;
+pub mod piano;
 pub mod piccolo;
 pub mod recorder;
 pub mod sarrus;
@@ -245,6 +246,8 @@ pub struct State {
     pub cbclar: [cbclar::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
+    /// What a PIANO in its second form remembers, per fighter, with its specials.
+    pub piano: [piano::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
     /// What an ACCORDION in its second form remembers ([`accordion`]).
@@ -305,6 +308,7 @@ impl State {
             ophi: [ophi::State::default(), ophi::State::default()],
             cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
+            piano: [piano::State::default(), piano::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
             accordion: [accordion::State::default(), accordion::State::default()],
             electric: [electric::State::default(), electric::State::default()],

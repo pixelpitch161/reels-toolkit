@@ -244,6 +244,7 @@ impl AppState {
                 );
                 let facts = VideoFacts {
                     game: fight.details.game,
+                    page: fight.page,
                     venue: fight.venue.clone(),
                     mood: fight.mood.clone(),
                     folder: Some(folder.clone()),

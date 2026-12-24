@@ -125,6 +125,7 @@ pub fn write_dive_turns(
             seed,
             showy: ff.music.tuning.get(name).map_or(0, |t| t.showy),
             hits_db: 0.0,
+            bold: false,
         };
         let graces = guide.grace && personality(name).is_some_and(|p| p.ornament == Ornament::Grace);
         all.extend(perform(

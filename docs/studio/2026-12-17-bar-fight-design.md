@@ -23,7 +23,7 @@ Bar Fight is a second game in BALLFIGHT Studio, next to boxing: two teams of flo
 **What success looks like**
 
 - From the desk, a request becomes a checked 61 s Bar Fight video as easily as a boxing one, and autopilot can make Bar Fight videos for the rows switched to it.
-- Any of the 50 fighters can play, with its own attack and its own three specials, in teams of 1 to 4.
+- Any of the 50 fighters it has moves for can play, with its own attack and its own three specials, in teams of 1 to 4. (A new fighter goes to Boxing first; it gets its moves here when Aedan asks for them.)
 - Every hit lands on the beat grid; the K.O. lands between 0:49 and 0:53; the video loops cleanly.
 - Fight cards range from photo finishes to stomps, and the tags make either easy to find.
 - Boxing is untouched.
@@ -36,7 +36,7 @@ This build is the whole base game for every fighter, team size and theme; arenas
 
 **Goals**
 
-- The match rules of sections 5.1 to 5.6, for all 50 fighters, teams of 1 to 4, at all 62 themes.
+- The match rules of sections 5.1 to 5.6, for the 50 fighters it has moves for, teams of 1 to 4, at all 62 themes.
 - The video of section 6: the follow cam and everything on screen, on the paper and ink page.
 - The music of section 7, written by the app’s own composer and voices.
 - The desk, search, fight cards, timeline, autopilot plan and Episodes of section 8.

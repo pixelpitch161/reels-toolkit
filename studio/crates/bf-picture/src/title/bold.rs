@@ -425,6 +425,9 @@ impl TitleCard {
         if let Some(w) = &self.walk {
             return w.hides_fighters(t);
         }
+        if let Some(b) = &self.burst {
+            return b.hides_fighters(t);
+        }
         self.bold.as_ref().is_some_and(|b| b.landing.is_some()) && t < self.grid.bar
     }
 
@@ -596,9 +599,9 @@ impl TitleCard {
             let flare = py_min(1.0, (t - ts) / 0.06) * dmath::exp(-py_max(0.0, t - ts - 0.06) / 0.2);
             let glow = 0.25 + 0.5 * flare;
             let (glass, col) = (self.glass[side], self.colors[side]);
-            self.wear(side, 0, &mut layer, &mut alpha, (cx, cy, r));
+            self.wear(side, 0, t, &mut layer, &mut alpha, (cx, cy, r));
             panels::draw_big_ball(&mut layer, &mut alpha, &self.sprites[side], glass, cx, cy, r, glow, col);
-            self.wear(side, 1, &mut layer, &mut alpha, (cx, cy, r));
+            self.wear(side, 1, t, &mut layer, &mut alpha, (cx, cy, r));
         }
         if side == 0 {
             self.tag(&mut layer, &mut alpha);
@@ -628,7 +631,11 @@ impl TitleCard {
         let moving = (!frames.is_empty()).then(|| &frames[((t.max(0.0) * 15.0) as usize) % frames.len()]);
         let dd = layout::dd();
         let sgn = if side == 0 { 1.0 } else { -1.0 };
-        let drift = (t - g.bar / 2.0) * 36.0 * sgn;
+        let drift = if self.stays[side] {
+            0.0
+        } else {
+            (t - g.bar / 2.0) * 36.0 * sgn
+        };
         let (ox, oy) = (round_i32(dd[0] * drift), round_i32(dd[1] * drift));
         let side_of = layout::side();
         let ts = g.title[side * 2];
@@ -799,7 +806,7 @@ impl TitleCard {
         });
         let mut alpha: Img<f64> = Img::new(out.w, out.h, 1);
         if on > 0.0 {
-            self.wear(side, 0, out, &mut alpha, (cx, cy, r * on));
+            self.wear(side, 0, t, out, &mut alpha, (cx, cy, r * on));
         }
         panels::draw_big_ball(
             out,
@@ -813,7 +820,7 @@ impl TitleCard {
             self.colors[side],
         );
         if on > 0.0 {
-            self.wear(side, 1, out, &mut alpha, (cx, cy, r * on));
+            self.wear(side, 1, t, out, &mut alpha, (cx, cy, r * on));
         }
         let stuck =
             (self.stickers.iter().zip(&self.gone)).filter(|(st, gone)| st.ball == side && (on >= 1.0 || !**gone));
@@ -854,9 +861,20 @@ impl TitleCard {
     }
 
     /// What the ball of `side` wears behind it (`n` 0) or in front of it (1), if its look gives it something, for a ball
-    /// at `(cx, cy)` of radius `r`.
-    fn wear(&self, side: usize, n: usize, layer: &mut RgbF, alpha: &mut Img<f64>, (cx, cy, r): (f64, f64, f64)) {
-        let Some(worn) = &self.worn[side] else { return };
+    /// at `(cx, cy)` of radius `r` at `t`.
+    fn wear(
+        &self,
+        side: usize,
+        n: usize,
+        t: f64,
+        layer: &mut RgbF,
+        alpha: &mut Img<f64>,
+        (cx, cy, r): (f64, f64, f64),
+    ) {
+        let i = (t.max(0.0) * 15.0) as usize;
+        let Some(worn) = self.worn[side].get(i).or(self.worn[side].last()) else {
+            return;
+        };
         let pic = &worn[n];
         let k = r / self.layout.balls[side].r;
         let half = pic.w as f64 / 2.0;

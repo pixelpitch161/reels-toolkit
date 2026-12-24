@@ -4,12 +4,13 @@
 
 use bf_app::fixtures::{autopilot, drawers};
 use bf_app::model::View;
-use bf_app::model::autopilot::{PostRule, Rule, SelfStart, Stage, Trust, When, post_words};
+use bf_app::model::autopilot::{MakeAs, PostRule, Rule, SelfStart, Stage, Trust, When, post_words};
+use bf_app::model::requests::RequestKind;
 use bf_app::screens::{autopilot as screen, desk};
 use bf_app::state::autopilot::{AutopilotAction, Cell, CellKind};
 use bf_app::state::review::PairTakes;
 use bf_app::state::{Action, ViewModel};
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -115,12 +116,12 @@ fn the_plan_ticks_and_starts() {
     let _gpu = gpu();
     let mut harness = view(TALL, autopilot::plan());
     assert!(has(&harness, "Tonight's run"));
-    for fight in ["Alto Sax vs French Horn", "Euphonium vs French Horn", "Flute vs Tuba"] {
+    for fight in ["Alto sax vs French horn", "Euphonium vs French horn", "Flute vs Tuba"] {
         let name = format!("Tick {fight}");
         let tick = harness.get_by_role_and_label(Role::CheckBox, &name);
         assert_eq!(tick.accesskit_node().toggled(), Some(Toggled::True), "{fight}");
     }
-    let unticked = harness.get_by_role_and_label(Role::CheckBox, "Tick Alto Sax vs Clarinet");
+    let unticked = harness.get_by_role_and_label(Role::CheckBox, "Tick Alto sax vs Clarinet");
     assert_eq!(unticked.accesskit_node().toggled(), Some(Toggled::False));
     assert!(has(&harness, "3 asking"));
     unticked.click();
@@ -193,11 +194,11 @@ fn the_plan_ticks_and_starts() {
 fn an_uneven_request_says_why_and_a_cant_make_has_no_box() {
     let _gpu = gpu();
     let harness = view(WORK, autopilot::plan());
-    let uneven = harness.get_by_role_and_label(Role::CheckBox, "Tick Flute vs French Horn");
+    let uneven = harness.get_by_role_and_label(Role::CheckBox, "Tick Flute vs French horn");
     assert_eq!(uneven.accesskit_node().toggled(), Some(Toggled::False));
-    assert!(has(&harness, "Uneven · French Horn wins 63%"));
+    assert!(has(&harness, "Uneven · French horn wins 63%"));
     assert!(has_text(&harness, "Tick it to make it anyway"));
-    for fight in ["French Horn vs Trombone", "Marimba vs Xylophone"] {
+    for fight in ["French horn vs Trombone", "Marimba vs Xylophone"] {
         assert!(has(&harness, fight), "{fight} is listed");
         assert!(
             harness
@@ -219,8 +220,8 @@ fn the_run_plan_cells_are_menus() {
     let mut harness = view(TALL, autopilot::plan());
     assert!(has(&harness, "Run plan"));
     for pair in [
-        "Alto Sax vs French Horn",
-        "Euphonium vs French Horn",
+        "Alto sax vs French horn",
+        "Euphonium vs French horn",
         "Flute vs Tuba",
         "Piano vs Organ",
     ] {
@@ -240,16 +241,16 @@ fn the_run_plan_cells_are_menus() {
     assert_eq!(mood.accesskit_node().value().as_deref(), Some("Purple"));
     assert!(
         harness
-            .get_by_role_and_label(Role::ComboBox, "Mood for Alto Sax vs French Horn")
+            .get_by_role_and_label(Role::ComboBox, "Mood for Alto sax vs French horn")
             .accesskit_node()
             .is_disabled(),
-        "only the Main Event has moods"
+        "only two arenas have moods"
     );
     assert!(has(&harness, "REMATCH"), "a rematch's intro");
     assert!(has_text(&harness, "bpm"), "the tempo");
     // the Arena menu of the first pair, Concert Hall
     harness
-        .get_by_role_and_label(Role::ComboBox, "Arena for Alto Sax vs French Horn")
+        .get_by_role_and_label(Role::ComboBox, "Arena for Alto sax vs French horn")
         .click();
     harness.run();
     harness
@@ -271,6 +272,85 @@ fn the_run_plan_cells_are_menus() {
     assert_eq!(pushed(&harness), [AutopilotAction::SaveCell(CellKind::Arena)]);
 }
 
+/// "Make them as" above the rows makes the plan again as Bar Fights, and such a row's team and cover are menus where a
+/// boxing pair has its arena and mood: they start with Settings' (here a cover that is none of the quarters), and a
+/// pick is this pair's alone. Its tempo is a whole number. The words for both games stand only while the plan has a Bar
+/// Fight.
+#[test]
+fn a_bar_fights_cells_are_its_team_and_cover() {
+    let _gpu = gpu();
+    let mut vm = autopilot::plan();
+    vm.settings.bar = BarSettings {
+        balls: 2,
+        cover: 0.95,
+        mix: 0.5,
+    };
+    let mut harness = view(TALL, vm);
+    assert!(has(&harness, "Arena") && has(&harness, screen::MENUS_NOTE));
+    assert!(!has(&harness, "Arena or team") && !has(&harness, screen::MENUS_NOTE_BAR));
+    let make = |harness: &Harness<'_, Slot>, word: &str| {
+        let group = harness.get_by_role_and_label(Role::RadioGroup, screen::MAKE_THEM_AS);
+        let side = group.get_by_role_and_label(Role::RadioButton, word);
+        (side.rect().center(), side.accesskit_node().toggled())
+    };
+    let on = Some(Toggled::True);
+    assert_eq!(make(&harness, "Boxing").1, on, "it starts on Boxing");
+    let first = harness.get_by_label("Tick Flute vs Tuba").rect();
+    let at = make(&harness, "Bar Fight").0;
+    assert!(at.y < first.min.y, "above the rows");
+    press(&mut harness, at);
+    assert_eq!(make(&harness, "Bar Fight").1, on);
+    for words in ["Arena or team", "Mood or page", screen::MENUS_NOTE_BAR, "134 bpm"] {
+        assert!(has(&harness, words), "{words}");
+    }
+
+    let menu = |harness: &Harness<'_, Slot>, name: &str| {
+        let menu = harness.get_by_role_and_label(Role::ComboBox, name);
+        menu.accesskit_node().value().unwrap_or_default()
+    };
+    let (sax, piano) = ("Alto sax vs French horn", "Piano vs Organ");
+    for pair in [sax, piano] {
+        assert_eq!(menu(&harness, &format!("Team for {pair}")), "2 a side", "{pair}");
+        assert_eq!(menu(&harness, &format!("Cover for {pair}")), "Cover 95%", "{pair}");
+    }
+    for (name, option) in [("Team", "1 a side"), ("Cover", "Cover 25%")] {
+        let name = format!("{name} for {sax}");
+        harness.get_by_role_and_label(Role::ComboBox, &name).click();
+        harness.run();
+        harness.get_by_role_and_label(Role::ListBoxOption, option).click();
+        harness.run();
+        assert_eq!(menu(&harness, &name), option);
+    }
+    assert_eq!(menu(&harness, &format!("Team for {piano}")), "2 a side");
+    assert_eq!(menu(&harness, &format!("Cover for {piano}")), "Cover 95%");
+    let pairs = harness.state().state.vm.autopilot.plan.pairs();
+    let pair = pairs
+        .iter()
+        .position(|p| p.fighters == ["ALTO SAX", "HORN"])
+        .expect("its row is in the plan");
+    let cell = |cell| AutopilotAction::SetCell { pair, cell };
+    assert_eq!(
+        pushed(&harness),
+        [
+            AutopilotAction::MakeAs(MakeAs::BarFight),
+            cell(Cell::Team(1)),
+            cell(Cell::Cover(0.25))
+        ]
+    );
+}
+
+/// The line of the run that starts by itself says when the usual run makes Bar Fights.
+#[test]
+fn the_usual_runs_line_says_its_game() {
+    let _gpu = gpu();
+    let harness = view(TALL, autopilot::plan());
+    assert!(has_text(&harness, "fair requests.") && !has_text(&harness, "as Bar Fights"));
+    let mut vm = autopilot::plan();
+    vm.autopilot.book.usual.make_as = MakeAs::BarFight;
+    let harness = view(TALL, vm);
+    assert!(has_text(&harness, "fair requests, as Bar Fights."));
+}
+
 #[test]
 fn the_rules_editor_sets_rules() {
     let _gpu = gpu();
@@ -281,15 +361,7 @@ fn the_rules_editor_sets_rules() {
     let mut vm = autopilot::plan();
     vm.autopilot.plan.editing_rules = true;
     let mut harness = view(TALL, vm);
-    for row in [
-        "Arena",
-        "Main Event mood",
-        "Theme",
-        "Tempo",
-        "Intro",
-        "Captions",
-        "Posting day",
-    ] {
+    for row in ["Arena", "Mood", "Theme", "Tempo", "Intro", "Captions", "Posting day"] {
         assert!(has(&harness, row), "{row}");
     }
     harness.get_by_role_and_label(Role::ComboBox, "Arena rule").click();
@@ -333,14 +405,14 @@ fn the_rules_editor_sets_rules() {
     vm.autopilot.plan.editing_rules = true;
     vm.autopilot.book.rules.mood = Rule::Fixed("red_hot".to_string());
     let mut harness = view(TALL, vm);
-    let mood = harness.get_by_role_and_label(Role::ComboBox, "Main Event mood rule");
+    let mood = harness.get_by_role_and_label(Role::ComboBox, "Mood rule");
     assert_eq!(mood.accesskit_node().value().as_deref(), Some("Red hot"));
     mood.click();
     harness.run();
     harness
         .get_by_role_and_label(
             Role::ListBoxOption,
-            "Auto: one not used in your last 3 Main Event videos",
+            "Auto: one the arena has, not used in your last 3 videos with a mood",
         )
         .click();
     harness.run();
@@ -377,6 +449,22 @@ fn idle_is_disabled_when_the_pc_cannot_say() {
     assert!(enabled, "a PC that says can choose it");
 }
 
+/// A fighter can come into the app after the request list was written, and the list still says "Not in app yet". The
+/// plan says so only of a pair it cannot make: any other row has the two games' switch, and two long names leave no
+/// room for the words before it.
+#[test]
+fn a_fighter_that_has_come_into_the_app_is_not_called_missing() {
+    let _gpu = gpu();
+    let missing = |vm| view(TALL, vm).query_all_by_label("Not in the app yet").count();
+    let sample = missing(autopilot::plan());
+    assert!(sample > 0, "the sample has pairs that are not in the app");
+    let mut vm = autopilot::plan();
+    let rows = &mut vm.requests.rows;
+    let at = rows.iter().position(|r| r.fight == "Flute vs Tuba");
+    rows[at.expect("a pair in the app")].kind = RequestKind::NotInApp;
+    assert_eq!(missing(vm), sample);
+}
+
 /// A row's switch does not turn to a game that has no moves for its pair: that side is disabled and says who is Boxing
 /// only. The switch of every other row turns.
 #[test]
@@ -386,19 +474,18 @@ fn a_switch_does_not_turn_to_a_game_without_the_pairs_moves() {
     let roster = vm.roster.as_mut().expect("the sample roster");
     bf_app::seam::sample::boxing_only(roster, &["TUBA", "ORGAN"]);
     let mut harness = view(TALL, vm);
-    assert!(!has(&harness, "Bar Fight"), "not offered yet");
-    // the Stage Dive side of a pair's switch: where it is, and whether it can be chosen
-    let stage_dive = |harness: &Harness<'_, Slot>, pair: &str| {
+    // the side of a pair's switch that is not Boxing: where it is, and whether it can be chosen
+    let side_of = |harness: &Harness<'_, Slot>, pair: &str, game: &str| {
         let name = format!("Made as, {pair}");
         let switch = harness.get_by_role_and_label(Role::RadioGroup, &name);
-        let side = switch.get_by_role_and_label(Role::RadioButton, "Stage Dive");
+        let side = switch.get_by_role_and_label(Role::RadioButton, game);
         (side.rect().center(), !side.accesskit_node().is_disabled())
     };
-    for (pair, why) in [
-        ("Flute vs Tuba", "Tuba is Boxing only for now."),
-        ("Piano vs Organ", "Organ is Boxing only for now."),
+    for (pair, game, why) in [
+        ("Flute vs Tuba", "Bar Fight", "Tuba is Boxing only for now."),
+        ("Piano vs Organ", "Stage Dive", "Organ is Boxing only for now."),
     ] {
-        let (at, turns) = stage_dive(&harness, pair);
+        let (at, turns) = side_of(&harness, pair, game);
         assert!(!turns, "{pair}");
         assert!(!has(&harness, why), "{pair}: said when it is pointed at");
         harness.hover_at(at);
@@ -408,11 +495,11 @@ fn a_switch_does_not_turn_to_a_game_without_the_pairs_moves() {
         press(&mut harness, at);
     }
     assert!(pushed(&harness).is_empty(), "neither turned");
-    let (at, turns) = stage_dive(&harness, "Alto Sax vs French Horn");
+    let (at, turns) = side_of(&harness, "Alto sax vs French horn", "Bar Fight");
     assert!(turns);
     press(&mut harness, at);
     let fighters = ["ALTO SAX".to_string(), "HORN".to_string()];
-    let game = Game::StageDive;
+    let game = Game::BarFight;
     assert_eq!(pushed(&harness), [AutopilotAction::SetGame { fighters, game }]);
 }
 
@@ -463,14 +550,14 @@ fn running_shows_each_pairs_steps() {
         &harness,
         &format!(
             "{}Balance 18 of 29 · Search to do · Stories to do · Ready to watch to do",
-            row("Alto Sax vs French Horn")
+            row("Alto sax vs French horn")
         )
     ));
     assert!(has(
         &harness,
         &format!(
             "{}Balance to do · Search to do · Stories to do · Ready to watch to do",
-            row("Euphonium vs French Horn")
+            row("Euphonium vs French horn")
         )
     ));
     click(&mut harness, "Review 1");
@@ -488,7 +575,7 @@ fn running_shows_each_pairs_steps() {
     let harness = view(WORK, vm);
     assert!(has(
         &harness,
-        "Alto Sax vs French Horn: Balance done · Search 41 fit · Stories to do · Ready to watch to do"
+        "Alto sax vs French horn: Balance done · Search 41 fit · Stories to do · Ready to watch to do"
     ));
     assert!(has_text(&harness, "Euphonium left the roster."));
     assert!(has_text(&harness, "Rendering"));
@@ -500,7 +587,7 @@ fn the_summary_lists_videos_things_and_requests() {
     let (vm, _) = autopilot::summary();
     let mut harness = view(WORK, vm);
     assert!(has(&harness, "The run is done"));
-    for title in ["Flute vs Tuba", "Alto Sax vs French Horn", "Euphonium vs French Horn"] {
+    for title in ["Flute vs Tuba", "Alto sax vs French horn", "Euphonium vs French horn"] {
         assert!(has(&harness, title), "{title}");
     }
     assert!(has_text(&harness, "Lowered a sound peak at 0:49.9."));
@@ -524,7 +611,7 @@ fn the_summary_lists_videos_things_and_requests() {
     // requests answered
     assert!(has(&harness, "Requests answered"));
     assert!(has(&harness, "Flute vs Tuba · 3 people · Posted"));
-    assert!(has(&harness, "Alto Sax vs French Horn · 3 people · Made"));
+    assert!(has(&harness, "Alto sax vs French horn · 3 people · Made"));
     click(&mut harness, "Plan the next run");
     assert_eq!(
         pushed(&harness),

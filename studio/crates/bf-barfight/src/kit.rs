@@ -2,9 +2,11 @@
 //! it does where it lands, and its three specials, LV2, LV3 and the low special, each in one of 17 forms.
 //!
 //! The table is `table.rs`, which `studio/tools/bar_fight/make_table.py` writes from the design's tables
-//! (`docs/studio/bar-fight/attacks.csv` and `specials.csv`); [`KITS`] adds each fighter's tuned power from
-//! `data/power.json`. Damage numbers are shown HP at the reference, a K.O. on turn 13 with 3 balls a side; the match
-//! scales them for its tempo, team size and handicap, and by the kit's power.
+//! (`docs/studio/bar-fight/attacks.csv` and `specials.csv`); [`KITS`] adds each fighter's tuned powers from
+//! `data/power.json`: its attack's and its three specials'. Damage numbers are shown HP at the reference, a K.O. on turn
+//! 13 with 3 balls a side; the match scales them for its tempo, team size, handicap and loudness, and by the powers.
+//!
+//! What an attack strikes is a list of [`Beat`]s: which eighths of the hit bar, and how hard on each.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -39,7 +41,7 @@ pub enum Landing {
     Plain,
     /// A blast that hits everything inside its ring, full at the middle and half at the edge.
     Area {
-        /// The ring's radius: 64, or 44 for a small blast.
+        /// The ring's radius: 100, or 80 for a small blast.
         r: f64,
     },
     /// Through a ball and on, hitting what is behind it.
@@ -67,7 +69,7 @@ pub enum Form {
     ManyShots,
     /// Lands and rings out wide, like an area blast but much bigger.
     BigRing,
-    /// Straight across the whole page, through balls and cover.
+    /// Straight across the whole page, through balls and cover, as wide as a ball.
     Beam,
     /// Sweeps across the enemy side; cover in the way softens it.
     Wave,
@@ -77,7 +79,7 @@ pub enum Form {
     Crash,
     /// One huge shot that bites a big hole.
     Giant,
-    /// A spread of small notes over an area.
+    /// Sweeps over a sector: every enemy ball in it once, one after the other.
     Fan,
     /// Several small pieces that home in on different balls.
     Swarm,
@@ -85,11 +87,11 @@ pub enum Form {
     Chain,
     /// Lands now and goes off at the start of the enemy's next turn.
     Trap,
-    /// The ball it hits skips its next turn.
+    /// Ices the ball it hits: its side loses its next turn.
     Freeze,
-    /// A dome over each ball of the side.
+    /// A dome over each ball of the side for the enemy's next turn, which throws half of what it takes back.
     Shield,
-    /// Writes new cover onto the page.
+    /// Writes new cover onto the page, which only the other side's shots meet.
     Cover,
     /// Bends a rule: which one is the special's [`Trick`].
     Trick,
@@ -100,7 +102,7 @@ pub enum Form {
 pub enum Trick {
     /// Fires the enemy's last special back.
     Copy,
-    /// Undoes the damage its side took in the enemy's last turn.
+    /// Undoes the damage its side took in the enemy's last turn, a pop too, and half of it hits the ball that shot.
     Rewind,
     /// Shrinks the ball it hits: that ball's next shot is weaker.
     Shrink,
@@ -110,8 +112,34 @@ pub enum Trick {
     LightsOut,
 }
 
-/// Which of a fighter's three specials (design 5.6): LV2 unlocks at 0:12 and LV3 at 0:24, for both sides; the low
-/// special once its side's total falls under 250.
+/// What a special does differently from the other specials of its form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Manner {
+    /// Its second shot flies the first one's way mirrored.
+    Mirrored,
+    /// Its second shot splashes over the balls round the one it hits; a crash's own splash reaches as far as what falls is
+    /// wide.
+    Splashes,
+    /// It tears the cover out of its whole lane.
+    Ploughs,
+    /// Past its last ball it swings on to the nearest other enemy.
+    SwingsOn,
+    /// A wave that rolls back from the enemy's edge of the page.
+    FarEdge,
+    /// A wave that comes down from the page's upper edge.
+    Top,
+    /// A line through the ball aimed at, from the page's upper edge to its lower one, instead of a sector.
+    Across,
+    /// Every enemy ball, wherever it stands.
+    OverAll,
+    /// Its beats go round the balls it reaches, one each in turn.
+    DealtOut,
+    /// Each blow falls on the nearest other enemy that still stands, and the last one does not pop the last ball but one.
+    Walks,
+}
+
+/// Which of a fighter's three specials (design 5.6): LV2 unlocks at 0:08 and LV3 at 0:24, for both sides, each fired at
+/// most twice a match by a side; the low special once its side's total falls under 250, fired once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Level {
     /// The LV2 special.
@@ -122,6 +150,10 @@ pub enum Level {
     Low,
 }
 
+/// One blow of an attack: the eighth of the hit bar it strikes on, 0 (the one) to 7, and how hard: for a normal attack a
+/// share of what its landing does ([`base_damage`]), for a special a share of a plain hit.
+pub type Beat = (u8, f64);
+
 /// A fighter's normal attack (Appendix A).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attack {
@@ -131,9 +163,11 @@ pub struct Attack {
     pub flight: Flight,
     /// What it does where it lands.
     pub landing: Landing,
-    /// How many hits it lands, on consecutive eighths from the one: the count its note names ("three quick blasts"),
-    /// else 1. Each hit of a several-hit attack is `base_damage / hits * 1.15`.
-    pub hits: u8,
+    /// What it strikes, in order: one blow on the one, or for an attack of `n` hits `n` on consecutive eighths, each
+    /// `1.15 / n` of the landing's.
+    pub beats: &'static [Beat],
+    /// Whether it is thrown over notes and balls and touches only the ball it is aimed at.
+    pub lobs: bool,
 }
 
 /// One of a fighter's three specials (Appendix B).
@@ -145,22 +179,24 @@ pub struct Special {
     pub name: &'static str,
     /// Its form.
     pub form: Form,
-    /// How many shots, pieces, balls or hits. Many shots, a swarm, a crash, a big ring and a freeze take the number
-    /// their description names ("five cannon shots", "chase two balls", "two kicks"; for a crash, big ring or freeze
-    /// the form's damage is split into that many hits); every form keeps its own number otherwise (two shots 2, three
-    /// shots 3, many shots 8 for a run through the bar, a fan 5 whatever its words say, a swarm 4, one piece at each
-    /// enemy ball), else 1.
-    pub count: u8,
-    /// How hard it hits next to its form's numbers: 1.25 for the low special, 1.0 for LV2 and LV3.
+    /// What it strikes, in order. Shots of several land one on each beat; a wave, a swarm, a beam or a sweep that hits
+    /// one ball after the other goes on an eighth later for each; none for a trick that strikes no beats of its own.
+    pub beats: &'static [Beat],
+    /// How hard it hits next to its beats: 1.25 for the low special, 1.0 for LV2 and LV3, times its own number in
+    /// `data/power.json`, which makes a firing worth its level.
     pub power: f64,
-    /// Whether it goes over or through all cover, cover neither stopping nor softening it: its form always does (a
-    /// beam, every ball, a crash, the slip-through and lights-out tricks) or its description says so ("soars over all
-    /// cover").
+    /// Whether it goes over or through cover and leaves it whole: its form always does (a beam, which cuts its own line,
+    /// every ball, a crash, the slip-through and lights-out tricks) or its description says so ("soars over all cover").
+    /// Every other special goes through cover too, but tears a hole where it enters.
     pub ignore_cover: bool,
     /// Whether the balls it hits shoot weaker in their next turn ("its next shot is weaker").
     pub weaken: bool,
     /// The rule a [`Form::Trick`] special bends; `None` for every other form.
     pub trick: Option<Trick>,
+    /// The flight its shots fly, where it is not its fighter's.
+    pub flight: Option<Flight>,
+    /// What it does differently from its form, where it does.
+    pub how: Option<Manner>,
 }
 
 /// A fighter's kit: its normal attack and its three specials.
@@ -187,13 +223,24 @@ const POWER_JSON: &str = include_str!("../data/power.json");
 /// build).
 pub static KITS: LazyLock<[Kit; 50]> = LazyLock::new(|| powered(POWER_JSON));
 
-/// The table's kits, each with its fighter's power from `json` (roster key to power), 1.0 where it has none.
+/// The table's kits, each with its fighter's powers from `json` ([`kits_with`]), 1.0 where it has none.
 fn powered(json: &str) -> [Kit; 50] {
-    let powers: BTreeMap<String, f64> =
-        serde_json::from_str(json).unwrap_or_else(|e| panic!("data/power.json is not an object of numbers: {e}"));
-    TABLE.map(|k| Kit {
-        power: powers.get(k.fighter).copied().unwrap_or(1.0),
-        ..k
+    let powers: BTreeMap<String, [f64; 4]> = serde_json::from_str(json)
+        .unwrap_or_else(|e| panic!("data/power.json is not an object of four numbers a fighter: {e}"));
+    kits_with(|fighter| powers.get(fighter).copied().unwrap_or([1.0; 4]))
+}
+
+/// The table's kits, each with the four numbers `powers` has for its roster key, as `data/power.json` holds them: its
+/// [`Kit::power`], then what its LV2's, its LV3's and its low special's [`Special::power`] in the table are multiplied by.
+/// `examples/tune.rs` tries numbers with it.
+pub fn kits_with(powers: impl Fn(&str) -> [f64; 4]) -> [Kit; 50] {
+    TABLE.map(|k| {
+        let [power, own @ ..] = powers(k.fighter);
+        let mut specials = k.specials;
+        for (sp, own) in specials.iter_mut().zip(own) {
+            sp.power *= own;
+        }
+        Kit { power, specials, ..k }
     })
 }
 
@@ -286,8 +333,8 @@ mod tests {
     fn landing_of(word: &str) -> Landing {
         match word {
             "Plain hit" => Landing::Plain,
-            "Area" => Landing::Area { r: 64.0 },
-            "Area (small)" => Landing::Area { r: 44.0 },
+            "Area" => Landing::Area { r: 100.0 },
+            "Area (small)" => Landing::Area { r: 80.0 },
             "Pierce" => Landing::Pierce,
             "Chain" => Landing::Chain,
             "Split" => Landing::Split,
@@ -332,6 +379,36 @@ mod tests {
         }
     }
 
+    /// A `beats` cell read as beats: "0:0.6 2:1.2".
+    fn beats_in(cell: &str) -> Vec<Beat> {
+        (cell.split_whitespace())
+            .map(|b| {
+                let (slot, share) = b.split_once(':').expect("eighth:share");
+                (slot.parse().expect("an eighth"), share.parse().expect("a share"))
+            })
+            .collect()
+    }
+
+    /// What a special's `how` cell says it does differently: its manner, and a flight that is not its fighter's.
+    fn how_of(cell: &str) -> (Option<Manner>, Option<Flight>) {
+        let manner = match cell {
+            "" => return (None, None),
+            "flies straight" => return (None, Some(Flight::Straight)),
+            "mirrored" => Manner::Mirrored,
+            "splashes" => Manner::Splashes,
+            "ploughs" => Manner::Ploughs,
+            "swings on" => Manner::SwingsOn,
+            "from the far edge" => Manner::FarEdge,
+            "from the top" => Manner::Top,
+            "a line across" => Manner::Across,
+            "over every ball" => Manner::OverAll,
+            "dealt out" => Manner::DealtOut,
+            "walks" => Manner::Walks,
+            _ => panic!("no way {cell:?}"),
+        };
+        (Some(manner), None)
+    }
+
     /// Every special, kit by kit in order.
     fn specials() -> impl Iterator<Item = &'static Special> {
         KITS.iter().flat_map(|k| &k.specials)
@@ -349,15 +426,15 @@ mod tests {
         assert_eq!(fields(r#"a,"b, c","d ""e""",,f"#), ["a", "b, c", "d \"e\"", "", "f"]);
     }
 
-    /// The table is the design's: every fighter by its roster key, once, with its attack's name, flight and landing,
-    /// then each special's name, level and form, all in the tables' order. This crate cannot see the roster: that
-    /// each is a fighter of it is bf-content's `bar_kits` to test.
+    /// The table is the design's: every fighter by its roster key, once, with its attack's name, flight, landing and beats,
+    /// then each special's name, level, form, beats and way, all in the tables' order. This crate cannot see the roster:
+    /// that each is a fighter of it is bf-content's `bar_kits` to test.
     #[test]
     fn table_matches_csv() {
         let attacks = rows(ATTACKS_CSV);
         assert_eq!(attacks.len(), KITS.len());
         for (k, row) in KITS.iter().zip(&attacks) {
-            let [_family, fighter, attack, path, landing, _note] = &row[..] else {
+            let [_family, fighter, attack, path, landing, _note, beats, how] = &row[..] else {
                 panic!("{row:?}")
             };
             assert_eq!(k.fighter, key(fighter));
@@ -367,6 +444,7 @@ mod tests {
                 (attack.as_str(), flight_of(path), landing_of(landing)),
                 "{fighter}"
             );
+            assert_eq!((a.beats, a.lobs), (&beats_in(beats)[..], how == "lobbed"), "{fighter}");
         }
         let mut names: Vec<_> = KITS.iter().map(|k| k.fighter).collect();
         names.sort_unstable();
@@ -377,7 +455,7 @@ mod tests {
         assert_eq!(specials_csv.len(), 3 * KITS.len());
         let table = KITS.iter().flat_map(|k| k.specials.iter().map(move |s| (k.fighter, s)));
         for (row, (fighter_key, s)) in specials_csv.iter().zip(table) {
-            let [_family, fighter, level, name, form, _what] = &row[..] else {
+            let [_family, fighter, level, name, form, _what, beats, how] = &row[..] else {
                 panic!("{row:?}")
             };
             assert_eq!(fighter_key, key(fighter));
@@ -386,6 +464,11 @@ mod tests {
                 (level_of(level), name.as_str(), form_of(form)),
                 "{fighter}"
             );
+            assert_eq!(
+                (s.beats, (s.how, s.flight)),
+                (&beats_in(beats)[..], how_of(how)),
+                "{fighter} {name}"
+            );
         }
     }
 
@@ -393,23 +476,23 @@ mod tests {
     #[test]
     fn form_counts() {
         let want = [
-            (Form::TwoShots, 23),
-            (Form::Wave, 15),
-            (Form::Fan, 14),
-            (Form::ThreeShots, 13),
-            (Form::Crash, 11),
-            (Form::BigRing, 10),
+            (Form::TwoShots, 24),
+            (Form::Wave, 16),
+            (Form::Fan, 9),
+            (Form::ThreeShots, 15),
+            (Form::Crash, 12),
+            (Form::BigRing, 9),
             (Form::Trap, 10),
-            (Form::Shield, 9),
+            (Form::Shield, 7),
             (Form::Giant, 8),
-            (Form::Beam, 7),
-            (Form::Freeze, 6),
-            (Form::EveryBall, 6),
-            (Form::Swarm, 5),
+            (Form::Beam, 3),
+            (Form::Freeze, 11),
+            (Form::EveryBall, 11),
+            (Form::Swarm, 4),
             (Form::Trick, 5),
-            (Form::ManyShots, 4),
+            (Form::ManyShots, 3),
             (Form::Chain, 3),
-            (Form::Cover, 1),
+            (Form::Cover, 0),
         ];
         for (form, n) in want {
             assert_eq!(specials().filter(|s| s.form == form).count(), n, "{form:?}");
@@ -450,8 +533,7 @@ mod tests {
     fn base_damage_by_landing() {
         let want = [
             (Landing::Plain, 130.0),
-            (Landing::Area { r: 64.0 }, 110.0),
-            (Landing::Area { r: 44.0 }, 110.0),
+            (Landing::Area { r: 100.0 }, 110.0),
             (Landing::Pierce, 115.0),
             (Landing::Chain, 100.0),
             (Landing::Split, 70.0),
@@ -464,38 +546,60 @@ mod tests {
         }
     }
 
-    /// An attack's note sets its hits: Trumpet's "three quick blasts", Snare Drum's four, Acoustic's "six lines",
-    /// Timpani's "two at once" (the one hand-listed row). A special's words set its count only where its form uses one
-    /// (many shots, swarm, crash, big ring, freeze): 1812 OVERTURE's "five cannon shots", SNAKE DANCE's "chase two
-    /// balls", BUZZ ROLL's four ticks; MOUNTAIN KING's unnamed run is many shots' own 8. Every other form keeps its own
-    /// number whatever its words say. TAKE WING "soars over all cover", and the three specials whose hits shoot
-    /// weaker weaken.
+    /// Every list of beats starts on the one and goes on in order within the hit bar, each a share above 0. An attack's add
+    /// up to one blow, or 1.15 where it strikes several times; a special's to what its form does (a sweep's and a big ring's
+    /// a little more or less where they are many), whatever its rhythm is; and only the two tricks that strike nothing of
+    /// their own have none.
     #[test]
-    fn descriptions_set_counts_and_flags() {
-        assert_eq!(kit("TRUMPET").map(|k| k.attack.hits), Some(3));
-        assert_eq!(kit("ACOUSTIC").map(|k| k.attack.hits), Some(6));
-        assert_eq!(kit("SNARE DRUM").map(|k| k.attack.hits), Some(4));
-        assert_eq!(kit("TIMPANI").map(|k| k.attack.hits), Some(2));
-        let many: Vec<_> = KITS.iter().filter(|k| k.attack.hits > 1).map(|k| k.fighter).collect();
-        assert_eq!(many.len(), 4, "{many:?}");
-        assert_eq!(special("BASS DRUM", Level::Low).count, 5);
-        assert_eq!(special("FLUTE", Level::Lv3).count, 2);
-        assert_eq!(special("BASSOON", Level::Low).count, 8);
-        assert_eq!(special("BASS GUITAR", Level::Low).count, 1);
-        assert_eq!(special("TUBA", Level::Lv2).count, 2);
-        assert_eq!(special("SNARE DRUM", Level::Low).count, 4);
-        // Only the forms that use a count take one from the words: a fan stays 5, the rest 1.
-        assert_eq!(special("MARIMBA", Level::Low).count, 5);
-        assert_eq!(special("PIANO", Level::Low).count, 1);
-        assert_eq!(special("ELECTRIC", Level::Lv2).count, 1);
-        assert_eq!(special("BASS TRUMPET", Level::Low).count, 1);
-        assert!(special("FLUGELHORN", Level::Low).ignore_cover);
+    fn beats_keep_the_totals() {
+        let total = |beats: &[Beat]| beats.iter().map(|b| b.1).sum::<f64>();
+        let sound = |beats: &[Beat]| {
+            beats[0].0 == 0 && beats.windows(2).all(|w| w[0].0 < w[1].0) && beats.iter().all(|b| b.0 < 8 && b.1 > 0.0)
+        };
+        for k in KITS.iter() {
+            let a = &k.attack;
+            let want = if a.beats.len() > 1 { 1.15 } else { 1.0 };
+            assert!(sound(a.beats) && (total(a.beats) - want).abs() < 1e-3, "{}", k.fighter);
+        }
+        for s in specials() {
+            let want = match s.form {
+                Form::TwoShots => 1.8,
+                Form::ThreeShots | Form::Giant => 2.1,
+                Form::BigRing => 1.7,
+                Form::Beam => 1.3,
+                Form::Crash => 2.0,
+                Form::EveryBall | Form::Freeze => 0.9,
+                Form::Trap => 0.5,
+                Form::Swarm => 0.85 * s.beats.len() as f64,
+                Form::Wave | Form::Chain | Form::Shield | Form::Cover => 1.0,
+                // a run, a sweep and a trick have numbers of their own
+                Form::ManyShots | Form::Fan | Form::Trick => total(s.beats),
+            };
+            let strikes = !matches!(s.trick, Some(Trick::Copy | Trick::Rewind));
+            assert_eq!(!s.beats.is_empty(), strikes, "{}", s.name);
+            assert!(!strikes || sound(s.beats), "{}", s.name);
+            assert!(
+                (total(s.beats) / want.max(0.1) - 1.0).abs() < 0.16 || !strikes,
+                "{}",
+                s.name
+            );
+        }
+    }
+
+    /// Few specials do otherwise than their form, each one once but the runs over the strings, and four weaken what they
+    /// hit; only Euphonium's mortar and Timpani's saucer go over everything.
+    #[test]
+    fn the_few_that_do_otherwise() {
+        assert_eq!(special("BASS DRUM", Level::Low).how, Some(Manner::Walks));
         let weaker: Vec<_> = specials().filter(|s| s.weaken).map(|s| s.name).collect();
-        assert_eq!(weaker, ["SAD TROMBONE", "ILL WIND", "YOUR OWN SIZE"]);
+        assert_eq!(weaker, ["SAD TROMBONE", "QUICK CHANGE", "ILL WIND", "YOUR OWN SIZE"]);
+        let lobs: Vec<_> = KITS.iter().filter(|k| k.attack.lobs).map(|k| k.fighter).collect();
+        assert_eq!(lobs, ["EUPHONIUM", "TIMPANI"]);
     }
 
     /// Cover stops none of the forms that always pass it (a beam, every ball, a crash) nor the tricks that slip
-    /// through it or go dark, nor the two giants whose descriptions go over or through it; no other special ignores it.
+    /// through it or go dark, nor the three giants whose descriptions go over or through it, nor what Timpani's saucer flies
+    /// over, nor a toy hammer; no other special ignores it.
     #[test]
     fn ignore_cover_by_form_and_words() {
         let passing = |s: &&Special| matches!(s.form, Form::Beam | Form::EveryBall | Form::Crash);
@@ -504,46 +608,52 @@ mod tests {
             .filter(|s| s.ignore_cover && !passing(s))
             .map(|s| s.name)
             .collect();
-        assert_eq!(others, ["TAKE WING", "SHIELD CHARGE", "LIGHTS OUT", "33 CENTIMETRES"]);
+        assert_eq!(
+            others,
+            [
+                "SHIELD CHARGE",
+                "SHAPE NOTES",
+                "QUICK CHANGE",
+                "LIGHTS OUT",
+                "33 CENTIMETRES",
+                "HOLY COW",
+                "CROP CIRCLE"
+            ]
+        );
     }
 
-    /// The low special hits 1.25 times as hard as its form's numbers, LV2 and LV3 as they are; every kit has its
-    /// three in the order LV2, LV3, low.
-    #[test]
-    fn low_specials_hit_harder() {
-        for k in KITS.iter() {
-            let powers = k.specials.map(|s| (s.level, s.power));
-            assert_eq!(
-                powers,
-                [(Level::Lv2, 1.0), (Level::Lv3, 1.0), (Level::Low, 1.25)],
-                "{}",
-                k.fighter
-            );
-        }
-    }
-
-    /// `data/power.json` is one object of fighter to power, every key a fighter with a kit and every power finite and
-    /// above 0, and each kit has its fighter's power.
+    /// `data/power.json` is one object of fighter to four numbers, every key a fighter with a kit; each kit has its fighter's
+    /// four, the specials' times the table's: 1 for LV2 and LV3 and 1.25 for the low special, in that order. A fighter's
+    /// power stays between 0.8 and 1.25, a special's number between 0.6 and 1.8: what is uneven after that is character.
     #[test]
     fn power_json_is_sound() {
-        let powers: BTreeMap<String, f64> = serde_json::from_str(POWER_JSON).expect("power.json parses");
-        for (name, power) in &powers {
-            assert!(power.is_finite() && *power > 0.0, "{name}: {power}");
-            assert_eq!(kit(name).map(|k| k.power), Some(*power), "{name}");
+        let powers: BTreeMap<String, [f64; 4]> = serde_json::from_str(POWER_JSON).expect("power.json parses");
+        for (name, [power, two, three, low]) in &powers {
+            assert!((0.8..=1.25).contains(power), "{name}: {power}");
+            assert!([two, three, low].iter().all(|p| (0.6..=1.8).contains(*p)), "{name}");
+            let kit = kit(name).unwrap_or_else(|| panic!("no kit {name}"));
+            assert_eq!(kit.power, *power, "{name}");
+            let want = [
+                (Level::Lv2, 1.0 * two),
+                (Level::Lv3, 1.0 * three),
+                (Level::Low, 1.25 * low),
+            ];
+            assert_eq!(kit.specials.map(|s| (s.level, s.power)), want, "{name}");
         }
     }
 
-    /// Each kit takes its fighter's power from the JSON, 1.0 where it has none, and keeps the rest of the table.
+    /// Each kit takes its fighter's numbers from the JSON, 1.0 where it has none, and keeps the rest of the table.
     #[test]
     fn power_comes_from_the_json() {
-        let kits = powered(r#"{"HORN": 0.8, "TUBA": 1.5}"#);
+        let kits = powered(r#"{"HORN": [0.8, 1.0, 1.0, 1.0], "TUBA": [1.5, 2.0, 1.0, 1.0]}"#);
         for (k, t) in kits.iter().zip(&TABLE) {
-            let want = match k.fighter {
-                "HORN" => 0.8,
-                "TUBA" => 1.5,
-                _ => 1.0,
-            };
-            assert_eq!(*k, Kit { power: want, ..*t });
+            let mut want = *t;
+            match k.fighter {
+                "HORN" => want.power = 0.8,
+                "TUBA" => (want.power, want.specials[0].power) = (1.5, 2.0),
+                _ => {}
+            }
+            assert_eq!(*k, want);
         }
     }
 }

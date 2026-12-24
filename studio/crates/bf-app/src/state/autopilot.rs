@@ -7,9 +7,11 @@
 //! - Each pair of the run plan (`PlanView::pairs`) gets a `PairShow` from the house rules, earlier pairs counting as
 //!   used; a rematch keeps its last arena, mood and theme (US21); a cell the owner set by hand stands for this run.
 //!   While the Autopilot view is open, each pair's title card is asked for once (`Command::PlanCard`).
-//! - Every pair is made in boxing until the owner sets it to Bar Fight or Stage Dive with its row's switch (`SetGame`,
-//!   for this plan; the autopilot never sets a game itself, ruling 73). A Bar Fight pair is made at 3 a side with the
-//!   default cover and mix, has no arena or mood, and its health, its rematch and its finding are its Bar Fight ones.
+//! - "Make them as" (`MakeAs`, boxing until the owner says otherwise; the usual run keeps it) sets the game of every pair,
+//!   and a row's own switch wins over it, for this plan (`SetGame`). A Bar Fight pair starts with the balls a side and
+//!   the page that a new one starts with on the desk (`ViewModel::start_bar`: Settings', or a rematch's first video's),
+//!   which its menus change for this run; it has no arena or mood, and its health, its rematch and its finding are its
+//!   Bar Fight ones, on that page.
 //! - A Stage Dive pair has no arena or mood either, but a kind of fight and a stage (`PairShow::dive`): Teams until the
 //!   owner picks another kind (`SetMatchKind`), and any ready stage that fits until they pick one (`SetMatchStage`),
 //!   rolled for each video and never the one of the Stage Dive before (`ap::any_stage`). Everybody starts on the dice,
@@ -32,24 +34,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use bf_core::fightfile::{Game, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{BarSettings, Game, VENUE_MOODS, VENUES};
 use chrono::NaiveDate;
 
 use super::{AppState, Effect};
 use crate::model::autopilot::{
-    self as ap, AutopilotBook, FindLimits, MatchChip, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair,
+    self as ap, AutopilotBook, FindLimits, MakeAs, MatchChip, PairShow, Phase, PlanRow, PostRule, Rule, Run, RunPair,
     SelfStart, Stage, Trust, When,
 };
-use crate::model::draft::{DiveDraft, Draft, Kind, ShowChoices, Start};
+use crate::model::draft::{DiveDraft, Draft, Kind, ShowChoices, Start, mood_in};
 use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
 use crate::model::requests::{Pair, RequestRow};
-use crate::model::shortlist::{FilterSpec, SearchState};
+use crate::model::shortlist::{FilterSpec, SearchState, ko_window};
 use crate::model::stages::{StageBook, StageChoice};
 use crate::model::story::{self, StoryView};
 use crate::model::take::Frame;
-use crate::model::{JobId, Notice, View, balance::BalanceStats};
+use crate::model::{JobId, Notice, View, balance::BalanceStats, fit_bar};
 use crate::seam::{Command, Event, FindStep};
 
 /// What the Autopilot view draws from.
@@ -76,6 +78,8 @@ pub struct PlanView {
     pub added: Vec<[String; 2]>,
     pub trust: Trust,
     pub when: When,
+    /// "Make them as": the game of every pair whose row's switch was not turned.
+    pub make_as: MakeAs,
     /// Each pair's arena, mood, theme and tempo, in the run plan's order (ticked rows, then added pairs).
     pub shows: Vec<PairShow>,
     /// The run plan's columns changed by hand for this run.
@@ -92,6 +96,7 @@ impl Default for PlanView {
             added: Vec::new(),
             trust: Trust::FindIPick,
             when: When::TONIGHT,
+            make_as: MakeAs::Boxing,
             shows: Vec::new(),
             edited: BTreeSet::new(),
             editing_rules: false,
@@ -132,10 +137,14 @@ impl PlanView {
 pub enum Cell {
     /// A `picture.venue` word.
     Arena(String),
-    /// A Main Event mood word.
+    /// A mood word.
     Mood(String),
     /// A theme's id.
     Theme(String),
+    /// A Bar Fight's balls a side.
+    Team(u8),
+    /// A Bar Fight's cover, from 0 to 1.
+    Cover(f64),
 }
 
 /// Which of the run plan's columns (and house rules) a change is about.
@@ -160,13 +169,15 @@ pub enum AutopilotAction {
     RemovePair(usize),
     SetTrust(Trust),
     SetWhen(When),
-    /// Change one pair's arena, mood or theme for this run.
+    /// "Make them as": the game of every pair, but those whose row's switch was turned.
+    MakeAs(MakeAs),
+    /// Change one pair's arena, mood or theme, or a Bar Fight's team or cover, for this run.
     SetCell {
         pair: usize,
         cell: Cell,
     },
     /// Make the plan's pair `fighters` (a request row's or one added by hand) in `game`, for this plan: the row's
-    /// Boxing / Stage Dive switch.
+    /// Boxing / Bar Fight / Stage Dive switch.
     SetGame {
         fighters: [String; 2],
         game: Game,
@@ -190,7 +201,7 @@ pub enum AutopilotAction {
     SetPostRule(PostRule),
     /// Open or close the house rules table.
     EditRules(bool),
-    /// "Save as my usual run": the dial, When and the number ticked.
+    /// "Save as my usual run": the dial, When, the number ticked and "Make them as".
     SaveUsual,
     SetSelfStart(SelfStart),
     /// The "Finding" sliders: the threads and the seeds of each find.
@@ -223,6 +234,8 @@ struct HandCells {
     venue: Option<String>,
     mood: Option<String>,
     theme: Option<String>,
+    balls: Option<u8>,
+    cover: Option<f64>,
 }
 
 /// A Stage Dive pair's kind of fight and stage as the owner set them for this plan, if they did.
@@ -236,9 +249,13 @@ struct HandChip {
 #[derive(Debug, PartialEq)]
 struct Seen {
     rows: Vec<RequestRow>,
+    make_as: MakeAs,
     games: BTreeMap<[String; 2], Game>,
     chips: BTreeMap<[String; 2], HandChip>,
     stages: StageBook,
+    /// What a Bar Fight's page is made of, as its health is read on that page.
+    bar: BarSettings,
+    cells: BTreeMap<[String; 2], HandCells>,
     book: HealthBook,
     running: Option<[String; 2]>,
     running_game: Game,
@@ -259,7 +276,7 @@ pub(crate) struct Lane {
     hand_ticked: bool,
     /// Cells set by hand, by the pair's fighters.
     cells: BTreeMap<[String; 2], HandCells>,
-    /// The pairs set to Bar Fight or Stage Dive by hand (`SetGame`), by their fighters: every other pair is boxing.
+    /// The game of the pairs whose row's switch was turned away from "Make them as" (`SetGame`), by their fighters.
     games: BTreeMap<[String; 2], Game>,
     /// The Stage Dive pairs' kinds and stages set by hand, by their fighters.
     chips: BTreeMap<[String; 2], HandChip>,
@@ -324,15 +341,18 @@ fn fixed_of(job: &Job) -> Vec<String> {
 fn no_fit_words(stats: Option<&BalanceStats>, game: Game, checked: u64, one_lead_change: bool) -> String {
     let reason = match stats {
         Some(stats) if stats.fit_rate <= 0.0 || !stats.fit_rate.is_finite() => health::reason(stats, game),
-        _ => format!(
-            "none of {} ends between 49 and 53 s with {}.",
-            crate::wording::plural(checked, "fight checked", "fights checked"),
-            if one_lead_change {
-                "a lead change"
-            } else {
-                "2 lead changes"
-            }
-        ),
+        _ => {
+            let (from, to) = ko_window(game);
+            format!(
+                "none of {} ends between {from} and {to} s with {}.",
+                crate::wording::plural(checked, "fight checked", "fights checked"),
+                if one_lead_change {
+                    "a lead change"
+                } else {
+                    "2 lead changes"
+                }
+            )
+        }
     };
     format!("No fight fits: {reason}")
 }
@@ -412,6 +432,8 @@ impl AppState {
                     self.vm.autopilot.plan.when = when;
                 }
             }
+            // (the rows are read again in their new games, `refresh_plan`)
+            AutopilotAction::MakeAs(make_as) => self.vm.autopilot.plan.make_as = make_as,
             AutopilotAction::SetCell { pair, cell } => self.set_cell(pair, cell),
             AutopilotAction::SetGame { fighters, game } => self.set_pair_game(fighters, game),
             AutopilotAction::SetMatchKind { fighters, kind } => {
@@ -479,6 +501,7 @@ impl AppState {
                 usual.trust = plan.trust;
                 usual.when = plan.when;
                 usual.count = count;
+                usual.make_as = plan.make_as;
                 self.save_book(fx);
             }
             AutopilotAction::SetSelfStart(start) => {
@@ -536,7 +559,7 @@ impl AppState {
                     let plan = &mut self.vm.autopilot.plan;
                     plan.added.clear();
                     plan.edited.clear();
-                    // the ticks follow the usual run again
+                    // the ticks follow the usual run again ("Make them as" stays as it is)
                     self.autopilot.seen = None;
                     self.save_book(fx);
                 }
@@ -545,15 +568,29 @@ impl AppState {
     }
 
     /// `SetCell`: one pair's arena, mood or theme for this run (a value this version knows and, for a theme, one
-    /// the pair may be set in).
+    /// the pair may be set in), or a Bar Fight's balls a side or cover (kept in range).
     fn set_cell(&mut self, pair: usize, cell: Cell) {
         let Some(p) = self.vm.autopilot.plan.pairs().get(pair).cloned() else {
             return;
         };
-        let (kind, value) = match &cell {
+        let bar_fight = self.game_of(&p.fighters) == Game::BarFight;
+        let (kind, value) = match cell {
             Cell::Arena(v) => (CellKind::Arena, v),
             Cell::Mood(v) => (CellKind::Mood, v),
             Cell::Theme(v) => (CellKind::Theme, v),
+            Cell::Team(_) | Cell::Cover(_) => {
+                if bar_fight {
+                    let now = self.plan_bar(&p.fighters);
+                    let cells = self.autopilot.cells.entry(p.fighters).or_default();
+                    match cell {
+                        Cell::Team(balls) => cells.balls = Some(fit_bar(BarSettings { balls, ..now }).balls),
+                        Cell::Cover(cover) => cells.cover = Some(fit_bar(BarSettings { cover, ..now }).cover),
+                        _ => {}
+                    }
+                    self.autopilot.dirty = true;
+                }
+                return;
+            }
         };
         let known = match kind {
             CellKind::Arena => VENUES.contains(&value.as_str()),
@@ -562,7 +599,7 @@ impl AppState {
                 .vm
                 .roster
                 .as_ref()
-                .is_some_and(|r| r.themes_for(&p.fighters).iter().any(|t| &t.name == value)),
+                .is_some_and(|r| r.themes_for(&p.fighters).iter().any(|t| t.name == value)),
         };
         // a Bar Fight and a Stage Dive have no arena or mood
         if !known || (kind != CellKind::Theme && self.game_of(&p.fighters) != Game::Boxing) {
@@ -574,24 +611,51 @@ impl AppState {
             CellKind::Mood => cells.mood = Some(value.clone()),
             CellKind::Theme => cells.theme = Some(value.clone()),
         }
-        self.autopilot.last_cell.insert(kind, value.clone());
+        self.autopilot.last_cell.insert(kind, value);
         self.vm.autopilot.plan.edited.insert(kind);
         self.autopilot.dirty = true;
     }
 
-    /// The game the plan's pair `fighters` is made in: boxing unless the owner set it to Bar Fight or Stage Dive.
+    /// The game the plan's pair `fighters` is made in: its row's own switch, else "Make them as".
     pub(crate) fn game_of(&self, fighters: &[String; 2]) -> Game {
-        self.autopilot.games.get(fighters).copied().unwrap_or_default()
+        let own = self.autopilot.games.get(fighters).copied();
+        own.unwrap_or_else(|| self.made_as(self.vm.autopilot.plan.make_as, fighters))
     }
 
-    /// The pairs of the plan the owner set to `game`, in the plan's order (its request rows, then the pairs added by
-    /// hand), each once: the health lane checks those set to Bar Fight in Bar Fight (`health.rs`).
-    pub(crate) fn plan_pairs_in(&self, game: Game) -> Vec<[String; 2]> {
-        let plan = &self.vm.autopilot.plan;
-        let rows = plan.rows.iter().filter_map(|r| r.fighters.as_ref());
+    /// The game `make_as` gives the pair `fighters`. A pair added by hand, which has no health line to say so, stays in
+    /// boxing when the other game has no moves for it.
+    fn made_as(&self, make_as: MakeAs, fighters: &[String; 2]) -> Game {
+        let row = (self.vm.requests.rows.iter()).find(|r| matches!(&r.pair, Pair::Fighters(pair) if pair == fighters));
+        let game = make_as.game(row.map(RequestRow::asked_game));
+        if row.is_none() && self.vm.no_moves(fighters, game).is_some() {
+            return Game::Boxing;
+        }
+        game
+    }
+
+    /// The balls a side and the page the plan's pair `fighters` has as a Bar Fight: what a new one starts with
+    /// (`ViewModel::start_bar`), and the menus the owner changed for this run.
+    pub(crate) fn plan_bar(&self, fighters: &[String; 2]) -> BarSettings {
+        let start = self.vm.start_bar(fighters);
+        self.autopilot.cells.get(fighters).map_or(start, |cells| BarSettings {
+            balls: cells.balls.unwrap_or(start.balls),
+            cover: cells.cover.unwrap_or(start.cover),
+            ..start
+        })
+    }
+
+    /// The pairs the plan makes as Bar Fights, in its order (its request rows, then the pairs added by hand), then those
+    /// that the usual run will, when it starts by itself; each once: the health lane checks them in Bar Fight first
+    /// (`health.rs`).
+    pub(crate) fn bar_fight_pairs(&self) -> Vec<[String; 2]> {
+        let (plan, usual) = (&self.vm.autopilot.plan, &self.vm.autopilot.book.usual);
+        let rows = || plan.rows.iter().filter_map(|r| r.fighters.as_ref());
+        let now = rows().chain(&plan.added).filter(|f| self.game_of(f) == Game::BarFight);
+        let by_itself = usual.self_start != SelfStart::Off;
+        let later = rows().filter(|f| by_itself && self.made_as(usual.make_as, f) == Game::BarFight);
         let mut pairs: Vec<[String; 2]> = Vec::new();
-        for fighters in rows.chain(&plan.added) {
-            if self.game_of(fighters) == game && !pairs.contains(fighters) {
+        for fighters in now.chain(later) {
+            if !pairs.contains(fighters) {
                 pairs.push(fighters.clone());
             }
         }
@@ -619,20 +683,22 @@ impl AppState {
     }
 
     /// A plan row's health in `game`: a Stage Dive is made fair when its fights are found, or can't be made when Stage
-    /// Dive has no moves for someone.
+    /// A plan row's health in `game` (a Bar Fight's on the page the plan has for the pair, `plan_bar`): a Stage Dive is made
+    /// fair when its fights are found, or can't be made when Stage Dive has no moves for someone.
     fn row_health(&self, row: &RequestRow, game: Game) -> Health {
         match (&row.pair, game) {
             (Pair::Fighters(pair), Game::StageDive) => match self.vm.left_out(pair, game) {
                 Some(reason) => Health::CantMake { reason },
                 None => Health::MadeFair,
             },
-            _ => self.vm.health_in(row, game),
+            (Pair::Fighters(pair), _) => self.vm.health_on(row, game, self.plan_bar(pair)),
+            (Pair::Missing(_), _) => self.vm.health_in(row, game),
         }
     }
 
-    /// `SetGame`: the plan's pair `fighters` is made in `game` for this plan, its rows read again in that game. A
-    /// row set to Bar Fight or Stage Dive is ticked (`refresh_plan` unticks it again when it can't be made there
-    /// either). A game without moves for the pair is refused in words, and the pair stays as it is.
+    /// `SetGame`: the plan's pair `fighters` is made in `game` for this plan, whatever "Make them as" says, its rows read
+    /// again in that game. A row set to Bar Fight or Stage Dive is ticked (`refresh_plan` unticks it again when it can't
+    /// be made there either). A game without moves for the pair is refused in words, and the pair stays as it is.
     fn set_pair_game(&mut self, fighters: [String; 2], game: Game) {
         let plan = &self.vm.autopilot.plan;
         let fights: Vec<String> = (plan.rows.iter())
@@ -646,10 +712,12 @@ impl AppState {
             self.vm.notices.push(Notice { text });
             return;
         }
-        match game {
-            Game::Boxing => self.autopilot.games.remove(&fighters),
-            Game::BarFight | Game::StageDive => self.autopilot.games.insert(fighters, game),
-        };
+        // (a switch turned to what "Make them as" gives follows it again)
+        if self.made_as(self.vm.autopilot.plan.make_as, &fighters) == game {
+            self.autopilot.games.remove(&fighters);
+        } else {
+            self.autopilot.games.insert(fighters, game);
+        }
         if game != Game::Boxing && !fights.is_empty() {
             self.autopilot.hand_ticked = true;
             self.vm.autopilot.plan.ticked.extend(fights);
@@ -793,9 +861,12 @@ impl AppState {
     fn refresh_plan(&mut self) {
         let seen = Seen {
             rows: self.vm.requests.rows.clone(),
+            make_as: self.vm.autopilot.plan.make_as,
             games: self.autopilot.games.clone(),
             chips: self.autopilot.chips.clone(),
             stages: self.vm.stages.clone(),
+            bar: self.vm.settings.bar,
+            cells: self.autopilot.cells.clone(),
             book: self.vm.health.book.clone(),
             running: self.vm.health.running.clone(),
             running_game: self.vm.health.running_game,
@@ -869,11 +940,13 @@ impl AppState {
             let (mut venue, mut mood, mut theme) = match (rematch, game) {
                 (true, _) => (d.venue.clone(), d.venue_mood.clone(), d.theme.clone()),
                 (false, Game::BarFight | Game::StageDive) => (d.venue.clone(), d.venue_mood.clone(), picked_theme()),
-                (false, Game::Boxing) => (
-                    ap::pick_venue(&rules.arena, &venues),
-                    ap::pick_mood(&rules.mood, &moods),
-                    picked_theme(),
-                ),
+                (false, Game::Boxing) => {
+                    // the mood is one of the arena the pair is really shown in, chosen by hand or by the rule
+                    let hand = self.autopilot.cells.get(fighters).and_then(|c| c.venue.clone());
+                    let venue = hand.unwrap_or_else(|| ap::pick_venue(&rules.arena, &venues));
+                    let mood = ap::pick_mood(&rules.mood, &venue, &moods);
+                    (venue, mood, picked_theme())
+                }
             };
             if let Some(cells) = self.autopilot.cells.get(fighters) {
                 if !no_arena {
@@ -893,8 +966,9 @@ impl AppState {
             };
             if !no_arena {
                 venues.insert(0, venue.clone());
-                if venue == VENUES[1] {
-                    moods.insert(0, mood.clone());
+                if let Some(own) = mood_in(&venue, &mood) {
+                    moods.insert(0, own.clone());
+                    mood = own;
                 }
             }
             themes.insert(0, theme.clone());
@@ -906,6 +980,11 @@ impl AppState {
                 rematch,
                 game,
                 dive,
+                bar: if game == Game::BarFight {
+                    self.plan_bar(fighters)
+                } else {
+                    BarSettings::DEFAULT
+                },
             });
         }
         shows
@@ -1137,7 +1216,9 @@ impl AppState {
 
     /// Whether the desk's own work runs that finding gives way to: a balance, a measurement or a search.
     fn desk_busy(&self) -> bool {
-        self.vm.balance.running.is_some() || self.measuring || self.vm.shortlist.state == SearchState::Searching
+        self.vm.balance.running.is_some()
+            || self.vm.balance.measuring
+            || self.vm.shortlist.state == SearchState::Searching
     }
 
     /// `PauseFinding(true)` once when desk work starts while the run finds, `PauseFinding(false)` once it ends.
@@ -1236,8 +1317,8 @@ impl AppState {
 
     /// The usual run starts by itself, at most once a day: with no run going, Start by itself on, and the PC idle
     /// for 10 minutes (When the PC is idle) or the local time between 1:00 and 6:00 AM (Every night). It ticks the
-    /// plan's first rows with the usual count and runs with the usual dial and When; nothing to tick still marks
-    /// the day.
+    /// plan's first rows with the usual count, makes them as the usual run does and runs with the usual dial and When;
+    /// nothing to tick still marks the day.
     fn self_start(&mut self, fx: &mut Vec<Effect>) {
         let book = &self.vm.autopilot.book;
         let usual = book.usual.clone();
@@ -1276,6 +1357,7 @@ impl AppState {
         let plan = &mut self.vm.autopilot.plan;
         plan.added.clear();
         plan.edited.clear();
+        plan.make_as = usual.make_as;
         plan.trust = usual.trust;
         plan.when = if usual.when == When::Idle && !self.vm.autopilot.idle_known {
             When::Now
@@ -1345,8 +1427,9 @@ impl AppState {
         };
         let facts = VideoFacts {
             game: draft.game,
+            page: (draft.game == Game::BarFight).then_some(draft.bar),
             venue: draft.venue.clone(),
-            mood: (draft.venue == VENUES[1]).then(|| draft.venue_mood.clone()),
+            mood: mood_in(&draft.venue, &draft.venue_mood),
             folder: None,
             winner_hp: Some(story.winner_hp),
             t_ko: story.t_ko,
@@ -1434,7 +1517,7 @@ impl AppState {
     }
 
     /// The whole fight of a run's pair, fixed at Start: the draft starting the pair in its game makes
-    /// (`request_draft`: a rematch's look included, a Bar Fight at its default settings) with the pair's theme, tempo,
+    /// (`request_draft`: a rematch's look included) with a Bar Fight's balls a side and page, the pair's theme, tempo,
     /// the theme's first chord loop, arena and mood, the request's fields, and Settings' show choices as they stand
     /// now (REMATCH kept for a rematch). The pair's game is its plan row's, never a Stage Dive desk's (ruling 73): a Stage
     /// Dive row's match is its chip's (the kind, the stage, and everybody on the dice, as far apart as can be in a Free
@@ -1467,9 +1550,14 @@ impl AppState {
                 }
             }
         }
+        // a Bar Fight in the theme it starts in on the desk keeps the desk's loop: it is the desk's video
+        let desks_loop = (show.game == Game::BarFight && d.theme == show.theme).then_some(d.chord_loop);
+        if show.game == Game::BarFight {
+            d.bar = show.bar;
+        }
         d.theme = show.theme.clone();
         d.bars = show.bars;
-        d.chord_loop = 0;
+        d.chord_loop = desks_loop.unwrap_or(0);
         d.venue = show.venue.clone();
         d.venue_mood = show.mood.clone();
         if let Some(row) = request {
@@ -1532,6 +1620,8 @@ impl AppState {
                 .map(|(i, _)| (id, i))
                 .collect();
         }
+        // the plan starts as the usual run makes its fights
+        self.vm.autopilot.plan.make_as = book.usual.make_as;
         self.vm.autopilot.book = book;
         self.autopilot.seen = None;
     }

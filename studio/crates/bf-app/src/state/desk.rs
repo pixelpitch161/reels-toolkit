@@ -4,7 +4,7 @@
 //! Episodes or Settings opens on the desk. `Escape` closes the drawer, else leaves Theatre, else closes More (with
 //! Stage Dive's setup sheet open, it is the sheet's Done). The Match row opens the setup sheet (`match_sheet.rs`); a
 //! drawer closes it as Done.
-//! Stars and the tag filter are forgotten when the fighters change (`begin_generation`), and a row the new game does
+//! Stars and the tag filter are forgotten when the fighters change (`kept.rs`), and a row the new game does
 //! not show is closed when the game changes.
 
 use super::match_sheet::MatchAction;
@@ -72,14 +72,6 @@ impl AppState {
             }
             _ => {}
         }
-    }
-
-    /// The fighters changed: the stars and the tag filter were the other pair's.
-    pub(super) fn forget_stars(&mut self) {
-        let desk = &mut self.vm.desk;
-        desk.stars.clear();
-        desk.tag = None;
-        desk.starred_only = false;
     }
 
     /// A new match-up: the recipe's open row is closed when the draft's game does not show it (boxing's Show, a Bar

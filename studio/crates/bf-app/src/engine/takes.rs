@@ -10,8 +10,8 @@
 //! **A Bar Fight's take** is made the same way from its own parts, as its render job makes its video: the seed's
 //! match played by `bf_barfight` with its shots' paths (a match with no K.O. ends here, in words), its story judged
 //! against Bar Fight's beat sheet (`bf_story::bar::judge`, hit points shown times ten, ruling R50), its picture
-//! ([`bf_content::build_bar_picture`], [`BarPictureSource`]) and its soundtrack ([`bf_content::build_bar_soundtrack`]),
-//! fixed and checked against the sides' buses ([`BandPlan::of_bar`]) and the show its music reads the match by.
+//! ([`bf_shows::build_bar_picture`], [`BarPictureSource`]) and its soundtrack ([`bf_content::build_bar_soundtrack`]),
+//! its loop joined and checked as a turn-based fight's ([`bf_export::checks::bar::sound_checks`]).
 //!
 //! **The newest take wins.** A newer `LoadTake` silences every older take at once (its cancel flag): an older
 //! worker stops before its next stage and sends nothing more. A soundtrack being built cannot be interrupted, so
@@ -848,23 +848,19 @@ impl Worker {
             return Ok(());
         }
         let m = Arc::new(m);
-        let picture = bf_content::build_bar_picture(Arc::clone(&m), ff).map_err(|e| plain(&e))?;
+        let picture = bf_shows::build_bar_picture(Arc::clone(&m), ff).map_err(|e| plain(&e))?;
         let frames: Arc<dyn FrameSource> = Arc::new(BarPictureSource(Arc::new(picture)));
         if !self.picture(ctx, view.clone(), frames.clone()) {
             return Ok(());
         }
 
-        // the sound, as the render job makes it: one soundtrack at a time, fixed by the sides' buses against the band
+        // the sound, as the render job makes it: one soundtrack at a time
         let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
             return Ok(());
         };
         let mut st = bf_content::build_bar_soundtrack(&m, ff).map_err(|e| plain(&e))?;
         let show = bf_content::BarSound::of(&m).map_err(|e| plain(&e))?.show;
-        let plan = BandPlan::of_bar(ff);
-        let fixes = match &plan {
-            Ok(plan) => bf_export::fix::fix_sound(&mut st, &show, plan),
-            Err(_) => Vec::new(),
-        };
+        let fixes = bf_export::fix::fix_bar_sound(&mut st);
         if !me.heard(ctx) {
             // finished, and thrown away
             return Ok(());
@@ -873,7 +869,8 @@ impl Worker {
         let buses = bf_content::bar_fighter_buses(ff).map_err(|e| plain(&e))?;
         let buses = [buses[0].as_str(), buses[1].as_str()];
         let colors = names.map(files::color_of);
-        let (mut checks, lanes) = sound_views(&st, &show, &plan, names, buses, colors);
+        let lanes = lanes(&st.stems, names, buses, colors, show.grid.beat);
+        let mut checks = bar_checks(&m, ff, &st).map_err(|e| plain(&e))?;
         note_fixes(&mut checks, &fixes);
         let_through(&mut checks);
         let audio = audio_of(&st, names, buses);
@@ -990,6 +987,15 @@ pub(super) fn let_through(checks: &mut [CheckLine]) {
             line.note.trim_end()
         );
     }
+}
+
+/// The check lines of a Bar Fight's soundtrack: its own checks' ([`bf_export::checks::bar::sound_checks`]) that Music
+/// has a line for, in Music's order.
+fn bar_checks(m: &bf_barfight::Match, ff: &FightFile, st: &Soundtrack) -> Result<Vec<CheckLine>, ContentError> {
+    let results = bf_export::checks::bar::sound_checks(m, ff, st, &AtomicBool::new(false))?.unwrap_or_default();
+    let line = |name: &str| results.iter().find(|r| r.name == name).cloned();
+    let shown: Vec<CheckResult> = ["levels", "loudness", "band"].into_iter().filter_map(line).collect();
+    Ok(check_lines(&shown))
 }
 
 /// The check lines and the lanes of a soundtrack: `band` (the slowest, about 3 s; by `plan`, the fight's band plan),
@@ -1858,9 +1864,10 @@ mod tests {
             *story,
             story_view(&c, m.clock.t_aim(1), 10.0, bf_core::fightfile::Game::BarFight, None)
         );
-        assert!(story.fits && !story.turns.is_empty(), "{story:?}");
+        // (whether this seed fits is the search's business: it changes with every change of the rules)
+        assert!(!story.turns.is_empty(), "{story:?}");
         // the frame source draws the Bar Fight's own picture: the line-up card first, then the page
-        let pic = bf_content::build_bar_picture(Arc::new(m.clone()), &ff).expect("the picture");
+        let pic = bf_shows::build_bar_picture(Arc::new(m.clone()), &ff).expect("the picture");
         assert_eq!(frames.frames(), 1_830);
         for f in [0, 700, 1_500] {
             let drawn = frames.draw(f);

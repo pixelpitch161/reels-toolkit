@@ -167,6 +167,21 @@ pub fn over_still_band(
     Some(mean(&la) - mean(&lb))
 }
 
+/// [`over_band`] for a fight in which the band falls silent and leaves a fighter alone: only over the moments the band
+/// sounds in (within 30 dB of its loudest block), because over nothing at all everybody stands a hundred dB.
+pub fn over_a_band_that_rests(fighter: &[[f64; 2]], band: &[[f64; 2]], from: f64, to: f64) -> Option<f64> {
+    let (la, lb) = (heard(span(fighter, from, to)), heard(span(band, from, to)));
+    let top = |l: &[f64]| l.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (floor, rests) = ((top(&la) - 20.0).max(-65.0), top(&lb) - 30.0);
+    let on: Vec<f64> = la
+        .iter()
+        .zip(&lb)
+        .filter(|(a, b)| **a > floor && **b > rests)
+        .map(|(a, b)| a - b)
+        .collect();
+    (!on.is_empty()).then(|| on.iter().sum::<f64>() / on.len() as f64)
+}
+
 /// How much louder `x` is over full-range speakers than over small ones between `from` and `to` seconds, in dB:
 /// the mean of its [`blocks`] less the mean of its [`heard`] levels, over the blocks where it sounds (as
 /// [`over_band`] picks them). About 0 for a trumpet, 2 to 3 for a tuba. `None` when it never sounds there.
@@ -242,6 +257,24 @@ pub fn true_peak(x: &[[f64; 2]]) -> f64 {
         (channel(0), right.join().expect("the right channel's peak"))
     });
     left.max(right)
+}
+
+/// How high `x` stands around each of its frames, between the samples too: the highest absolute level of the two
+/// channels, each 4 times oversampled, from half a sample before the frame to half a sample after it. The highest of
+/// all is its [`true_peak`].
+pub fn tops(x: &[[f64; 2]]) -> Vec<f64> {
+    let channel = |c: usize| -> Vec<f64> {
+        let ch: Vec<f64> = x.iter().map(|f| f[c]).collect();
+        let fine = dsp::resample_poly(&ch, 4, 1);
+        let near = |i: usize| &fine[(4 * i).saturating_sub(2).min(fine.len())..(4 * i + 3).min(fine.len())];
+        let top = |(i, v): (usize, &f64)| near(i).iter().fold(v.abs(), |m, v| m.max(v.abs()));
+        ch.iter().enumerate().map(top).collect()
+    };
+    let (left, right) = std::thread::scope(|s| {
+        let right = s.spawn(|| channel(1));
+        (channel(0), right.join().expect("the right channel's tops"))
+    });
+    left.iter().zip(&right).map(|(l, r)| l.max(*r)).collect()
 }
 
 /// `20 log10(x)`, with a floor of -200 dB.

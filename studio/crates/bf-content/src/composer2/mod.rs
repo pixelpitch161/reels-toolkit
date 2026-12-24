@@ -17,6 +17,7 @@ pub mod guide;
 pub mod idiom;
 pub mod performer;
 pub mod plan;
+pub mod strikes;
 pub mod turns;
 pub mod writer;
 
@@ -34,6 +35,7 @@ use self::writer::{Brief, Kind, Line, Note};
 use crate::composed_parts;
 use crate::composer::PER_BAR;
 use crate::error::ContentError;
+use crate::fighters::piano;
 use crate::personality::personality;
 
 /// The longest victory solo the composer writes, bars.
@@ -48,6 +50,22 @@ fn solo_waits(name: &str, form: i64, show: &Show) -> usize {
         ("MARIMBA", 2) => crate::fighters::marimba::party_sound::solo_waits(show),
         _ => 0,
     }
+}
+
+/// PIANO's second form plays a tune everybody knows, over the chords that tune has
+/// (`fighters/piano/sound/form2.rs`): they go into the fight's, a bar at a time. No other fight has any.
+fn own_chords(ctx: &mut MusicCtx) -> Result<(), ContentError> {
+    for k in 0..2 {
+        if ctx.show.names[k] != "PIANO" {
+            continue;
+        }
+        for (bar, chord) in piano::sound::own_chords(ctx.rec, &ctx.harmony, &ctx.show.grid, k) {
+            ctx.harmony
+                .set_chords(bar, &[chord])
+                .map_err(|e| ContentError::Sound(format!("the PIANO's own chords: {e}")))?;
+        }
+    }
+    Ok(())
 }
 
 /// The idiom sheet fighter `name` is written from in a fight of `ff`: its instrument's, unless the fight file pins
@@ -105,7 +123,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
     let names = ctx.show.names.clone();
     let sheets: [Option<&'static Idiom>; 2] = [0, 1].map(|k| sheet_of(ff, &names[k]));
     if sheets.iter().all(Option::is_none) {
-        return Ok(());
+        return own_chords(ctx);
     }
     let grid = ctx.show.grid.clone();
     let reads: [Reads; 2] = [0, 1].map(|k| idiom::sheet(&names[k]).map_or(Reads::ANY, |s| s.reads));
@@ -118,12 +136,17 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
         (false, true) => 1,
         _ => map.first().unwrap_or(0),
     };
-    let plan = SongPlan::new(&map, &ctx.harmony, guide, first, both);
+    let mut plan = SongPlan::new(&map, &ctx.harmony, guide, first, both);
+    for k in (0..2).filter(|&k| names[k] == "PIANO" && both) {
+        // (where its second form plays its own tune, that is the tune, and the other one's part is under it)
+        plan.give(k, &piano::sound::own_bars(ctx.rec, &grid, k), guide.phrase_bars);
+    }
     if let Some(m) = &plan.middle {
         ctx.harmony
             .set_chords(m.bar, &m.chords)
             .map_err(|e| ContentError::Sound(format!("the middle section: {e}")))?;
     }
+    own_chords(ctx)?;
     let (win, t_solo) = (ctx.show.win, ctx.show.t_solo);
     // (each written fighter's side, its part and, for a pitched one, its line)
     type Made = Vec<(usize, WrittenPart, Option<ComposedPart>)>;
@@ -184,6 +207,7 @@ pub fn write_score(theme: &str, ctx: &mut MusicCtx, swung: &dyn Fn(f64) -> f64) 
                 seed: ff.music.music_seed,
                 showy: ff.music.tuning.get(&names[k]).map_or(0, |t| t.showy),
                 hits_db: ff.music.tuning.get(&names[k]).map_or(0.0, |t| t.hits),
+                bold: false,
             };
             let notes = performer::perform(&parts[k], k, &map, &plan, sheet, guide, &clock, take);
             // (the kit keeps its own victory solo)

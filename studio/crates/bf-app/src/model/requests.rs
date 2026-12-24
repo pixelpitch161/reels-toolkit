@@ -217,6 +217,41 @@ pub struct RequestRow {
     pub notes: String,
 }
 
+impl RequestRow {
+    /// The game the people ask for, the one their request starts in: Stage Dive for one that only it can make (teams, a
+    /// Free For All, a stage); else a Bar Fight, then a Stage Dive, where any ask, the example comment or the notes name it;
+    /// else Boxing (nobody asks for that by name).
+    pub fn asked_game(&self) -> Game {
+        if !self.extra.is_none() {
+            return Game::StageDive;
+        }
+        let texts = || {
+            [&self.example, &self.notes]
+                .into_iter()
+                .chain(self.asks.iter().map(|a| &a.said))
+        };
+        if texts().any(|text| names_game(text, "bar", "fight")) {
+            Game::BarFight
+        } else if texts().any(|text| names_game(text, "stage", "dive")) {
+            Game::StageDive
+        } else {
+            Game::Boxing
+        }
+    }
+}
+
+/// Whether `text` names the game of the two words `first` and `second`: side by side or written as one, in any case,
+/// however they are joined ("Bar Fight!", "bar-fight", "#barfight").
+fn names_game(text: &str, first: &str, second: &str) -> bool {
+    let text = text.to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let as_one = |w: &&str| w.strip_prefix(first).is_some_and(|rest| rest.starts_with(second));
+    words.iter().any(as_one) || words.windows(2).any(|w| w[0] == first && w[1].starts_with(second))
+}
+
 /// Whether a request has been answered (`state_of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
@@ -723,6 +758,43 @@ mod tests {
         );
     }
 
+    /// The game the comments name, in any case and however it is written, in an ask, the example or the notes; Boxing where
+    /// nobody names one.
+    #[test]
+    fn a_request_asks_for_the_game_its_comments_name() {
+        let row = |asks: &[&str], example: &str, notes: &str| {
+            let asks: Vec<_> = asks.iter().map(|said| serde_json::json!({ "said": said })).collect();
+            let row = serde_json::json!({ "fight": "Flute vs Tuba", "asks": asks, "example": example, "notes": notes });
+            let list = serde_json::json!({ "requests": [row] }).to_string();
+            let (mut rows, _) = parse_requests(&list, &sample::roster()).unwrap();
+            rows.remove(0).asked_game()
+        };
+        for said in [
+            "next Bar Fight: flute vs tuba!",
+            "bar-fight pls",
+            "#BARFIGHT",
+            "more barfights",
+            "a bar  fight",
+        ] {
+            assert_eq!(row(&["rematch", said], "", ""), Game::BarFight, "{said}");
+            assert_eq!(row(&["rematch"], said, ""), Game::BarFight, "{said}");
+            assert_eq!(row(&["rematch"], "", said), Game::BarFight, "{said}");
+        }
+        for said in ["stage dive flute vs tuba", "#StageDive", "one more stage-dive!"] {
+            assert_eq!(row(&["rematch", said], "", ""), Game::StageDive, "{said}");
+        }
+        for said in [
+            "flute vs tuba",
+            "guitar fight",
+            "a fight at the bar",
+            "raise the bar",
+            "dive off the stage",
+            "",
+        ] {
+            assert_eq!(row(&[said], said, said), Game::Boxing, "{said}");
+        }
+    }
+
     #[test]
     fn names_match_shown_or_roster_names_in_any_case() {
         let r = sample::roster();
@@ -769,6 +841,7 @@ mod tests {
             id,
             VideoFacts {
                 game: bf_core::fightfile::Game::Boxing,
+                page: None,
                 venue: "original".to_string(),
                 mood: None,
                 folder: None,
@@ -1183,6 +1256,7 @@ mod tests {
         );
         let facts = VideoFacts {
             game: bf_core::fightfile::Game::Boxing,
+            page: None,
             venue: "original".to_string(),
             mood: None,
             folder: None,
@@ -1228,6 +1302,7 @@ mod tests {
                 id,
                 VideoFacts {
                     game: bf_core::fightfile::Game::Boxing,
+                    page: None,
                     venue: "original".to_string(),
                     mood: None,
                     folder: None,

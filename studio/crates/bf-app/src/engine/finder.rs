@@ -377,18 +377,11 @@ impl Worker {
         };
 
         // the search, from where the cache got to
-        let Seeded {
-            fight,
-            key,
-            t_fight,
-            hp_x,
-            game,
-            told,
-        } = match seeded(&draft, filters) {
+        let Seeded { fight, key, shown } = match seeded(&draft, filters) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
         };
-        let filters = &applied(filters, game);
+        let filters = &applied(filters, shown.game);
         let dir = ctx.config.paths.shortlists();
         let mut candidates = Vec::new();
         let mut next_seed = 1;
@@ -405,8 +398,7 @@ impl Worker {
                 None => {}
             }
         }
-        let shown =
-            |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game, told.as_deref());
+        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, &shown).len();
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);
@@ -443,7 +435,7 @@ impl Worker {
                 // cut by a pause or a stop: `go_on` says which; nothing is said of a chunk cut short
                 SearchEnd::Stopped => {}
                 SearchEnd::Full | SearchEnd::OutOfSeeds => {
-                    let fits = shown(&candidates).len() as u64;
+                    let fits = fitting(&candidates) as u64;
                     self.progress(ctx, FindStep::Search, fits, next_seed - 1);
                 }
             }
@@ -452,7 +444,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let fits = shown(&candidates);
+        let fits = rows(&candidates, filters, &shown);
         Event::Found {
             run: self.run,
             pair: self.pair,
@@ -473,7 +465,7 @@ mod tests {
     use bf_sim::Setup;
 
     use super::*;
-    use crate::engine::search::searchable;
+    use crate::engine::search::{Shown, searchable};
     use crate::engine::tests::posted_draft;
     use crate::engine::{test_engine, wait_for};
     use crate::seam::EngineHandle;
@@ -573,14 +565,14 @@ mod tests {
             &|_| {},
             &AtomicBool::new(false),
         );
-        let desk = rows(
-            &all.candidates,
-            &FilterSpec::default(),
-            ff.grid().t_fight,
-            ff.hp_shown(),
-            ff.game,
-            None,
-        );
+        let shown = Shown {
+            t_fight: ff.grid().t_fight,
+            hp_x: ff.hp_shown(),
+            game: ff.game,
+            fighters: d.fighters.clone(),
+            told: None,
+        };
+        let desk = rows(&all.candidates, &FilterSpec::default(), &shown);
         let seeds = |rows: &[crate::model::story::StoryView]| rows.iter().map(|r| r.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&fits), seeds(&desk[..fits.len()]));
         assert!(fits.windows(2).all(|w| w[0].score >= w[1].score));
@@ -651,6 +643,33 @@ mod tests {
         // the captions are Bar Fight's
         let bar = bf_content::draft_captions_in("TRUMPET", "TUBA", bf_core::fightfile::Game::BarFight);
         assert_eq!(captions, convert::caption_texts(&bar));
+        // the desk, from the same draft: its balance finds the same handicap, and its search begins with the same fights
+        engine.send(Command::AutoBalance {
+            r#gen: 7,
+            draft: d.clone(),
+        });
+        let balanced = wait_for(&engine, 300.0, |e| {
+            matches!(e, Event::Balanced { .. } | Event::BalanceFailed { .. })
+        });
+        assert!(
+            matches!(balanced, Event::Balanced { handicap: desk, .. } if desk == handicap),
+            "{balanced:?} for {handicap:?}"
+        );
+        engine.send(Command::StartSearch {
+            r#gen: 7,
+            draft: Draft { handicap, ..d },
+            filters: FilterSpec::default(),
+        });
+        let list = wait_for(
+            &engine,
+            300.0,
+            |e| matches!(e, Event::Shortlist { list, .. } if list.checked >= TEST_SEEDS),
+        );
+        let Event::Shortlist { list, .. } = list else {
+            unreachable!()
+        };
+        assert_eq!(list.checked, TEST_SEEDS, "it goes on where the night stopped");
+        assert_eq!(list.rows, fits, "the same fights in the same order");
         close(engine, &root);
     }
 
@@ -811,7 +830,7 @@ mod tests {
         };
         let ff = convert::fight_file(&d).expect("a fight file");
         let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
-        let cover = bf_content::build_bar_picture(Arc::new(m), &ff)
+        let cover = bf_shows::build_bar_picture(Arc::new(m), &ff)
             .expect("the picture")
             .cover_frame();
         assert_eq!(&frame.expect("a card").rgb[..], &cover.data[..]);

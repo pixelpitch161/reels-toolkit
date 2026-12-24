@@ -37,12 +37,14 @@ use bf_sound::music::dive::{DiveScore, DiveTurn, Fall, Force, OtherVoice, score_
 use bf_sound::music::{MusicCtx, fighter_bus};
 use bf_sound::polish;
 
-use crate::bar_soundtrack::FIGHT_BAR;
 use crate::error::ContentError;
 use crate::registry::{name_status, roster};
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2, levels_table};
+
+/// The bar the match's music fights from: the first turn's. Bar 0 is the opening, under the line-up card.
+const FIGHT_BAR: usize = 1;
 
 /// How many turns before the last knock-out play the cool riffs, its own among them.
 pub const COOL: usize = 5;

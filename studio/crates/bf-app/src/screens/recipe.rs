@@ -8,8 +8,8 @@
 //! roster the Fighters section's find field filters is drawn in the right panel by [`roster`].
 //!
 //! The Mode row, first, switches the game (design 8.1); a Bar Fight's Fighters row adds Balls a side, and its Page
-//! row, where boxing has Show, holds the page preview and the Cover and Mix sliders (design 8.2). A Stage Dive's Match
-//! row stands there instead and sums the match up; its click opens the setup sheet over the desk
+//! row, where boxing has Show, holds the page preview and the Cover and Note heads sliders (design 8.2). A Stage Dive's
+//! Match row stands there instead and sums the match up; its click opens the setup sheet over the desk
 //! (`screens::match_sheet`).
 
 use egui::accesskit::Role;
@@ -22,7 +22,7 @@ use bf_core::fightfile::{BALLS, BarSettings, Game};
 
 use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
-use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, game_name, mood_name, offered, venue_name};
+use crate::model::draft::{ShowChoices, VENUE_NAMES, VENUES_SHOWN, game_name, mood_in, mood_name, offered, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry, Section};
@@ -51,6 +51,8 @@ const CHEVRON: f32 = 8.0;
 const GAP: f32 = 6.0;
 /// A field's label column in the Request section.
 const FIELD_LABEL_W: f32 = 96.0;
+/// The same in the Page row, whose longest label is "Damage numbers".
+const PAGE_LABEL_W: f32 = 108.0;
 /// The asks list's tallest.
 const ASKS_MAX_H: f32 = 150.0;
 /// The arena pictures: seven to a row, 4 apart, 9:16.
@@ -78,22 +80,27 @@ pub const ONE_LEAD_CHANGE: &str = "Also accept 1 lead change";
 pub const FIND: &str = "Find a fighter";
 /// The label over the pair's own rules in the Fighters section, shown only when the pair has some.
 pub const PAIR_RULES: &str = "Pair rules";
+/// What stands under this video's own size of the damage numbers and frame rate.
+pub const FOR_THIS_VIDEO: &str = "For this video. Settings keep the defaults.";
 /// The Mode row's switch between the games, and what it says under it.
 pub const GAME: &str = "Game";
-pub const MODE_LINE: &str = "Balance and Find fights run again for the game chosen.";
+pub const MODE_LINE: &str = "Each game keeps its own balance, fights and stars.";
 /// A Bar Fight's team size, in the Fighters section.
 pub const BALLS_A_SIDE: &str = "Balls a side";
-/// The Page section's sliders, and the words at their ends (design 8.2).
+/// The Page section's sliders, and the words at their ends (design 8.2): how much cover the page has, and how much of it
+/// is note heads (the fight file's `mix`).
 pub const COVER: &str = "Cover";
-pub const MIX: &str = "Mix";
+pub const MIX: &str = "Note heads";
 const COVER_ENDS: [&str; 2] = ["A few notes", "Lots"];
 const MIX_ENDS: [&str; 2] = ["All big notes", "All note heads"];
-/// The Cover and Mix sliders move in twentieths.
+/// The Page section's sliders move in twentieths.
 const SHARE_STEP: f64 = 0.05;
+/// The room of a slider's value at its right ("100%").
+const SHARE_VALUE_W: f32 = 44.0;
 /// The page preview's name, for a screen reader.
 pub const PAGE_PREVIEW: &str = "The page before the first turn";
-/// The page preview's height for its width: the page is 720 by 640.
-const PAGE_ASPECT: f32 = 640.0 / 720.0;
+/// The page preview's height for its width.
+const PAGE_ASPECT: f32 = (bf_barfight::page::PAGE_H / bf_barfight::page::PAGE_W) as f32;
 
 /// The recipe column: the draft's game's rows (`RecipeRow::rows`), one open at a time, and "Add to queue" at its foot.
 pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
@@ -183,9 +190,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Show => {
             let d = &vm.draft;
             let mut parts = vec![venue_name(&d.venue)];
-            if d.venue == bf_core::fightfile::VENUES[1] {
-                parts.push(mood_name(&d.venue_mood));
-            }
+            parts.extend(mood_in(&d.venue, &d.venue_mood).map(|m| mood_name(&m)));
             if vm.show_choices().rematch_text && vm.history.has_uploaded(&d.fighters, d.game, d.dive_kind()) {
                 parts.push("REMATCH".to_string());
             }
@@ -194,7 +199,7 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Page => {
             let bar = vm.draft.bar;
             format!(
-                "Cover {} · Mix {}",
+                "Cover {} · Note heads {}",
                 wording::percent(bar.cover),
                 wording::percent(bar.mix)
             )
@@ -204,11 +209,17 @@ pub fn summary(vm: &ViewModel, row: RecipeRow) -> String {
         RecipeRow::Balance => match vm.balance.running {
             Some((_, 0)) => "Balancing".to_string(),
             Some((done, total)) => format!("Balancing {done} of {total}"),
+            // (the open row says who the game leaves out)
+            None if vm.pair_has_no_moves() => "Can't make".to_string(),
             None => health_line(vm),
         },
         RecipeRow::Music => {
             let theme = vm.theme().map_or_else(|| vm.draft.theme.clone(), |t| t.display.clone());
-            format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm())
+            // (a Bar Fight counts its turns in bars: the whole number is what its rows and the plan say)
+            match vm.draft.game {
+                Game::Boxing | Game::StageDive => format!("{theme} · {:.2} bpm", vm.draft.tempo_bpm()),
+                Game::BarFight => format!("{theme} · {:.0} bpm", vm.draft.tempo_bpm()),
+            }
         }
         RecipeRow::Caption => {
             let c = &vm.draft.captions;
@@ -240,11 +251,18 @@ fn dive_sides(vm: &ViewModel) -> String {
     format!("{} vs {}{more}", name(0), name(1))
 }
 
+/// In the health's place while the pair was only checked with other balls a side or on another page.
+pub const NOT_THIS_PAGE: &str = "Not measured for this page yet";
+
 /// The pair's health in one line ("Fair · Flute 47% / Trombone 53%"); a Stage Dive's is the setup sheet's own
 /// ([`match_sheet::verdict`]).
 fn health_line(vm: &ViewModel) -> String {
+    let h = vm.pair_health();
+    if h == Health::Unchecked && vm.measured_elsewhere() {
+        return NOT_THIS_PAGE.to_string();
+    }
     let names = vm.names();
-    health::line(&vm.pair_health(), [names[0].as_str(), names[1].as_str()])
+    health::line(&h, [names[0].as_str(), names[1].as_str()])
 }
 
 /// A 1 px line across the column.
@@ -331,7 +349,9 @@ fn body_of(ui: &mut Ui, vm: &ViewModel, row: RecipeRow, pictures_w: f32, out: &m
         RecipeRow::Music => music(ui, vm, out),
         RecipeRow::Caption => captions(ui, vm, out),
     }
-    if has_more(row) && buttons::flat(ui, "More").clicked() {
+    // (there is nothing to balance for a pair that cannot fight)
+    let nothing = row == RecipeRow::Balance && vm.pair_has_no_moves();
+    if has_more(row) && !nothing && buttons::flat(ui, "More").clicked() {
         out.push(Action::More(row));
     }
 }
@@ -346,19 +366,20 @@ fn has_more(row: RecipeRow) -> bool {
 
 /// A row of a label (`FIELD_LABEL_W` wide) and what `add` lays out after it.
 fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
+    labelled(ui, (label, FIELD_LABEL_W), add);
+}
+
+/// A row of a label with its width and what `add` lays out after it.
+fn labelled(ui: &mut Ui, (label, label_w): (&str, f32), add: impl FnOnce(&mut Ui, f32)) {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), CONTROL_H),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            ui.allocate_ui_with_layout(
-                vec2(FIELD_LABEL_W, CONTROL_H),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_width(FIELD_LABEL_W);
-                    plain(ui, RichText::new(label).font(body()).color(MUTED));
-                },
-            );
+            ui.allocate_ui_with_layout(vec2(label_w, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_width(label_w);
+                plain(ui, RichText::new(label).font(body()).color(MUTED));
+            });
             let w = ui.available_width();
             add(ui, w);
         },
@@ -369,8 +390,8 @@ fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
 // Mode
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The game, a switch between the games the app offers (`offered`), and what a flip does: Balance and Find fights run
-/// again for the game chosen (design 8.1).
+/// The game, a switch between the games the app offers (`offered`), and what a flip does: each game keeps what was found
+/// in it for the pair (`AppState::set_game`); or who another game leaves out, as there is nothing to find there.
 fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let games = offered(vm.draft.game);
     let options: Vec<(&str, Option<&str>)> = games.iter().map(|&game| (game_name(game), None)).collect();
@@ -381,16 +402,25 @@ fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     {
         out.push(Action::SetGame(games[i]));
     }
-    wrapped(ui, RichText::new(MODE_LINE).font(small()).color(MUTED));
+    let left_out =
+        (games.iter().filter(|&&game| game != vm.draft.game)).find_map(|&game| vm.left_out(&vm.draft.fighters, game));
+    let words = left_out.unwrap_or_else(|| MODE_LINE.to_string());
+    wrapped(ui, RichText::new(words).font(small()).color(MUTED));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Request
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Who asked, each ask as "@handle (YT): words" (a click puts its words in the opening), then the request fields.
+/// Who asked, each ask as "@handle (YT): words" (a click puts its words in the opening), then the request fields. A Bar
+/// Fight that is a rematch says so first (boxing's says it in Show).
 fn request(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     let d = &vm.draft;
+    if d.game == Game::BarFight
+        && let Some(words) = vm.last_time()
+    {
+        wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    }
     let row = d
         .request
         .fight
@@ -572,10 +602,7 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 /// says so with the ways out (`ViewModel::no_moves`); nor for a Stage Dive its stage does not do for, which has a line
 /// of its own (`match_sheet::verdict`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
-    if vm
-        .no_moves(&vm.draft.everyone_in(vm.draft.game), vm.draft.game)
-        .is_some()
-    {
+    if vm.pair_has_no_moves() {
         return None;
     }
     let h = vm.pair_health();
@@ -828,11 +855,11 @@ fn chip_rows(
 // Show
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The arena as pictures of this pair, the Main Event's moods as pictures (their rows at most `pictures_w` wide), a
+/// The arena as pictures of this pair, the moods of the chosen one as pictures (their rows at most `pictures_w` wide), a
 /// rematch's last time, and this video's show choices: REMATCH, the intro switches, the damage numbers and the frame
 /// rate.
 fn show_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
-    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    use bf_core::fightfile::{VENUES, venue_moods};
     if vm.pictures.arenas.len() < crate::engine::frames::PREVIEWS {
         out.push(Action::PreviewsWanted);
     }
@@ -840,11 +867,8 @@ fn show_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
     let width = ui.available_width().min(pictures_w);
     let pic_w = ((width - PIC_GAP * (ARENAS_PER_ROW as f32 - 1.0)) / ARENAS_PER_ROW as f32).floor();
     let pic = vec2(pic_w, (pic_w * 16.0 / 9.0).round());
-    let main = VENUES[1];
     plain(ui, RichText::new("Arena").font(small()).color(MUTED));
-    let arenas: Vec<(usize, Option<String>)> = (0..VENUES.len())
-        .map(|i| (i, (VENUES[i] == main).then(|| d.venue_mood.clone())))
-        .collect();
+    let arenas = VENUES_SHOWN.map(|i| (i, mood_in(VENUES[i], &d.venue_mood)));
     for chunk in arenas.chunks(ARENAS_PER_ROW) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = PIC_GAP;
@@ -857,14 +881,15 @@ fn show_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
             }
         });
     }
-    if d.venue == main {
+    let moods = venue_moods(&d.venue);
+    if !moods.is_empty() {
         plain(ui, RichText::new("Mood").font(small()).color(MUTED));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = PIC_GAP;
-            for (i, mood) in VENUE_MOODS.iter().enumerate() {
-                let key = (main.to_string(), Some(mood.to_string()));
+            for mood in moods {
+                let key = (d.venue.clone(), Some(mood.to_string()));
                 let on = d.venue_mood == *mood;
-                if arena_button(ui, vm, &key, MOOD_NAMES[i], on, pic).clicked() && !on {
+                if arena_button(ui, vm, &key, &mood_name(mood), on, pic).clicked() && !on {
                     out.push(Action::SetVenueMood(mood.to_string()));
                 }
             }
@@ -942,7 +967,13 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             }
         }
     });
-    field_row(ui, "Damage numbers", |ui, w| {
+    video_settings(ui, FIELD_LABEL_W, now, &mut push);
+}
+
+/// This video's choices that both games have (the Show row's last two, and the Page row's): the size of the damage
+/// numbers and the frame rate, from `now`, each change given to `push`, and the line that says whose they are.
+fn video_settings(ui: &mut Ui, label_w: f32, now: ShowChoices, push: &mut impl FnMut(ShowChoices)) {
+    labelled(ui, ("Damage numbers", label_w), |ui, w| {
         let (lo, hi, step) = crate::model::NUMBER_SIZE_PCT;
         let range = (f64::from(lo), f64::from(hi));
         let field_w = 62.0;
@@ -974,7 +1005,7 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             });
         }
     });
-    field_row(ui, "Frame rate", |ui, w| {
+    labelled(ui, ("Frame rate", label_w), |ui, w| {
         use crate::model::FrameRate;
         let options: Vec<(&str, Option<&str>)> = FrameRate::ALL.iter().map(|c| (c.label(), None)).collect();
         let chosen = FrameRate::ALL.iter().position(|c| *c == now.frame_rate);
@@ -987,12 +1018,7 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             });
         }
     });
-    plain(
-        ui,
-        RichText::new("For this video. Settings keep the defaults.")
-            .font(small())
-            .color(MUTED),
-    );
+    plain(ui, RichText::new(FOR_THIS_VIDEO).font(small()).color(MUTED));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1000,10 +1026,10 @@ fn show_choices(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// A Bar Fight's page (design 8.2): the page the fight is fought on before its first turn, at most `pictures_w` wide (a
-/// grey box until the first comes), and under it the Cover and Mix sliders, each with its ends in words. The preview
+/// grey box until the first comes), and under it the two sliders, each with its value and its ends in words. The preview
 /// follows a drag: each step is a new fight whose page is drawn again, and the page on screen stays until a newer one
 /// comes. Balance and Find fights run again when a slider is let go. The page wanted is the chosen fight's, else the
-/// one asked for first (`AppState::page_wanted`).
+/// one asked for first (`AppState::page_wanted`). Under them what Boxing has in its Show row for this video.
 fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Action>) {
     if !vm.pictures.page_is_current(vm.draft.seed) {
         out.push(Action::PageWanted);
@@ -1030,10 +1056,16 @@ fn page_section(ui: &mut Ui, vm: &ViewModel, pictures_w: f32, out: &mut Vec<Acti
         out,
     );
     share_slider(ui, MIX, bar.mix, MIX_ENDS, |mix| BarSettings { mix, ..bar }, out);
+    let now = vm.show_choices();
+    video_settings(ui, PAGE_LABEL_W, now, &mut |c| {
+        if c != now {
+            out.push(Action::SetShow(c));
+        }
+    });
 }
 
-/// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths, with the words for its two
-/// `ends` under them. Each move pushes the settings `with` makes of it, held until the slider is let go.
+/// One of the Page section's sliders, named `name`: a share from 0 to 1 in twentieths with its value beside it, and the
+/// words for its two `ends` under the slider. Each move pushes the settings `with` makes of it, held until it is let go.
 fn share_slider(
     ui: &mut Ui,
     name: &str,
@@ -1042,20 +1074,30 @@ fn share_slider(
     with: impl Fn(f64) -> BarSettings,
     out: &mut Vec<Action>,
 ) {
-    field_row(ui, name, |ui, w| {
+    labelled(ui, (name, PAGE_LABEL_W), |ui, w| {
         let mut moved = share;
-        let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w);
+        let slider = bar_slider(ui, name, &mut moved, (0.0, 1.0), SHARE_STEP, w - SHARE_VALUE_W);
         if slider.changed || slider.released {
             out.push(Action::SetBarSettings {
                 bar: with(moved),
                 released: slider.released,
             });
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            plain(ui, RichText::new(wording::percent(share)).font(body()).color(TEXT));
+        });
     });
     ui.horizontal(|ui| {
-        ui.add_space(FIELD_LABEL_W);
+        ui.add_space(PAGE_LABEL_W);
+        // under the slider's two ends; in a narrow column the second goes on under the value rather than be cut
+        let width = |words: &str| {
+            let galley = ui.painter().layout_no_wrap(words.to_owned(), small(), MUTED);
+            galley.size().x
+        };
+        let spare = ui.available_width() - width(ends[0]) - width(ends[1]) - 2.0 * GAP;
         plain(ui, RichText::new(ends[0]).font(small()).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(SHARE_VALUE_W.min(spare).max(0.0));
             plain(ui, RichText::new(ends[1]).font(small()).color(MUTED));
         });
     });
@@ -1065,8 +1107,8 @@ fn share_slider(
 // Balance, Music and Caption
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The health line and the win split. A Stage Dive has no win split: its line says who wins how often, or what is wrong,
-/// with a stage where it works.
+/// The health line and the win split; for a pair that cannot fight in this game only the line, which says why. A Stage
+/// Dive has no win split: its line says who wins how often, or what is wrong, with a stage where it works.
 fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     if vm.draft.game == Game::StageDive {
         match_sheet::verdict_line(ui, vm, out);
@@ -1078,6 +1120,9 @@ fn balance_section(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         None => health_line(vm),
     };
     wrapped(ui, RichText::new(words).font(body()).color(TEXT));
+    if vm.pair_has_no_moves() {
+        return;
+    }
     let w = ui.available_width();
     ui.allocate_ui_with_layout(vec2(w, balance::SPLIT_BLOCK), Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
@@ -1331,7 +1376,7 @@ mod tests {
         };
         assert_eq!(summary(&vm, RecipeRow::Mode), "Bar Fight");
         assert_eq!(summary(&vm, RecipeRow::Fighters), "Flute vs Trombone · 2 a side");
-        assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Mix 80%");
+        assert_eq!(summary(&vm, RecipeRow::Page), "Cover 25% · Note heads 80%");
     }
 
     /// A Stage Dive's rows sum its match up in a line each: who fights whom, and the kind of fight, its stage and whom

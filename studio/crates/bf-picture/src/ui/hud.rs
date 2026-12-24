@@ -208,6 +208,8 @@ pub enum NameFace {
     Tall,
     /// The small ones drawn out to that height, for a name that has no room in the tall ones.
     Narrow,
+    /// The block letters on the scoreboard of the remastered Main Event, so many steps narrower than the widest.
+    Block(u8),
 }
 
 impl NameFace {
@@ -224,6 +226,7 @@ impl NameFace {
     pub fn step(self, ch: char) -> i32 {
         match self {
             NameFace::Small => ADV,
+            NameFace::Block(n) => crate::ring::block_size(n, ch).1,
             _ => crate::ring::name_step(self, ch),
         }
     }
@@ -232,6 +235,7 @@ impl NameFace {
     pub fn size(self, ch: char) -> (i32, i32) {
         match self {
             NameFace::Small => (ADV - 1, 7),
+            NameFace::Block(n) => (crate::ring::block_size(n, ch).0, crate::ring::BLOCK_H),
             _ => (crate::ring::name_letter_w(self, ch), 12),
         }
     }
@@ -249,6 +253,7 @@ impl NameFace {
                 let m = font::text_mask(&ch.to_string(), 1);
                 font::stamp(img, &m, at.0, at.1, col, Some(font::OUTLINE), true, 1.0);
             }
+            NameFace::Block(n) => crate::ring::block_letter(img, n, ch, at, col),
             _ => crate::ring::name_letter(img, self, ch, at, [col, foot, [6, 4, 12]]),
         }
     }
@@ -276,6 +281,8 @@ pub struct HudPlan {
     pub name_y: i32,
     /// How much room a name has in tall letters, where the arena has these.
     pub tall: Option<i32>,
+    /// The same where it has block letters.
+    pub block: Option<i32>,
 }
 
 impl Default for HudPlan {
@@ -286,6 +293,7 @@ impl Default for HudPlan {
             bars,
             name_y: bars[0].2 - ROW - 3,
             tall: None,
+            block: None,
         }
     }
 }
@@ -293,7 +301,11 @@ impl Default for HudPlan {
 impl HudPlan {
     /// The letters `name` is written in.
     pub fn face(&self, name: &str) -> NameFace {
-        self.tall.map_or(NameFace::Small, |room| NameFace::of(name, room))
+        match (self.block, self.tall) {
+            (Some(room), _) => crate::ring::block_face(name, room),
+            (_, Some(room)) => NameFace::of(name, room),
+            _ => NameFace::Small,
+        }
     }
 
     /// How many pixels lower than told here the bars stand at the picture's column `x`.
@@ -316,10 +328,9 @@ impl HudPlan {
 impl HudSide<'_> {
     /// How many pixels lower than `bar` says the bar stands at the picture's column `x`.
     pub fn lean(&self, x: i32) -> i32 {
-        if self.face == NameFace::Small {
-            0
-        } else {
-            crate::ring::sign_lean(x)
+        match self.face {
+            NameFace::Small | NameFace::Block(_) => 0,
+            _ => crate::ring::sign_lean(x),
         }
     }
 

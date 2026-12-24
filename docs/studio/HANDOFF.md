@@ -1,6 +1,6 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 22)
+# BALLFIGHT Studio: handoff brief (updated Dec 23)
 
-## Status (Dec 18, version 1.31.0 and the Voice): the packaged Studio, 50 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
+## Status (Dec 23, version 1.32.0 and the seven fighters of Dec 22): the packaged Studio, 57 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -19,7 +19,8 @@ Removal is a button in Settings; it keeps settings, the queue, logs and every vi
 
 **What it can make.** Any of the 3,540 pairings (60 fighters, each against each of the other 59, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
-sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
+sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`. That
+is Boxing: Bar Fight plays the fighters it has moves for (its section below, "Who it offers").
 
 **The roster** (counted from the registry: `bf_content::registry::PORTED` holds 60 names,
 `bf_content::themes::PORTED_THEMES` 62).
@@ -229,7 +230,7 @@ waiting on the wall), Episodes, Settings.
 
 - **The run** (`model/autopilot.rs` data and house rules, `state/autopilot.rs`): the plan lists the open requests
   (`plan_rows`), the first `usual.count` Fair ones ticked (`first_ticked`); each pair gets an arena not used in the
-  last 5 videos, a Main Event mood not used in the last 3 Main Event videos, the best recommended theme not used in
+  last 5 videos, a mood not used in the last 3 videos with one, the best recommended theme not used in
   7 days and the tempo nearest the theme's (`pick_venue`, `pick_mood`, `pick_theme`, `nearest_bars`), unless set by
   hand or fixed in the rules. Start fixes each pair's whole draft (`new_run_draft`) and finds one pair at a time; a
   pair the health check measured with the same feed skips the balance (`checked_start`). Found puts the pair on the
@@ -324,7 +325,7 @@ version on this PC; no download, no token in the app).
    renders a 3 s clip of the example episode, builds the app, tests it without a window (`-p bf-app --lib --bins
    --test compat`) and makes and checks the package (each step runs even when an earlier one failed, unless it needs
    that step's output); the second (`checks`) runs `cargo fmt --all --check`, `cargo clippy --release --workspace
-   --all-targets -- -D warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content and bf-export (all but
+   --all-targets -- -D warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content, bf-shows and bf-export (all but
    `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache). bf-cli's
    other tests, bf-app's `tests/guide.rs` and interface tests (which need a DirectX 12 adapter) and bf-harness
    (which needs git-ignored reference files) run only on this PC.
@@ -1879,6 +1880,49 @@ Marimba it always was (the mallets off the ropes), byte for byte.
   TIMPANI [1.27, 0.57], UKULELE [1.96, 0.48] (22% without a K.O.).
 - **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
 
+### The Piano, reworked (Dec 23, second batch of ten): THE NOTE IT DOES NOT DARE TO PLAY
+
+Design: `2026-12-23-piano-rework-design.md` (five designers, fifteen kits, two votes, no pick rounds). A crazy little grand piano wants to play *Für Elise* to its
+end, but the last key, the A, is red and wired to a bundle of dynamite. `latest_form("PIANO")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the
+old Piano (PIANO ROLL), the same byte for byte.
+
+- **What it is:** the piano itself round its ball: the lid is its hair, two candle flames are its eyes, its grin is keys on a lip of red felt, its pedals are its feet, its wax is its health. Its
+  teeth lie as two rows of giant keys along the back ropes; the red key stands behind the top corner. Blue is its own, red is the key's alone.
+- **It moves through the whole ring** (the owner, December 24, about the first version, which only ran up and down its two rows: "It's a little boring having the piano only stick to staying on its keys"). For every tune a row comes
+  off its rope and rolls out as a road (`road.rs`: `Round`, `Over`, `Snake`, `Orbit`, `Eight`; event `pn_road` with every key's place, `pn_rolled` when it goes back); it dances along it, over the enemy's head too (`pn_head`); it leaps across the ring and stamps in the
+  open (`pn_leap`, `pn_stamp`, any of sixteen directions); it struts round its enemy between tunes (`roam`); it walks on the chopsticks as on stilts and hops off (`pnc_off`). In the air its ball is `air`: nothing clashes with it.
+- **The engine** is `bf-sim/src/brain/piano.rs` (what it remembers, how it holds somebody: `take`, `Leg`, `Pin`; when a special's turn is: `due`, `turn_of`) and `brain/piano/`: `tune.rs`
+  WRONG NOTE (its rounds, four stages, six ways not to dare), `road.rs` the road it dances on, `hammer.rs`, `lid.rs` the keylid, `sticks.rs` CHOPSTICKS, `job.rs` INSIDE JOB, `right.rs` RIGHT NOTE; tests in `tests.rs`. Events: `pn_`,
+  `pnc_`, `pnj_`, `pnr_`, described at the head of each file. `pn_pose` comes 30 times a second. Everything is counted in the band's beats from the fight's first (`now`). `TUNE` scales
+  every damage number, `FRAIL` every hit on it; one die a tune, one a big blow.
+- **Who may take whom.** It takes nobody who is in the middle of a big move (`moving`), and `piano::special(f, o)` is true while a special of its own is under way: the fighters that pick somebody up
+  ask it. **A new fighter that carries its enemy off must ask it too**: the test `nobody_takes_it_out_of_a_special` fights every opponent in its newest form. In RIGHT NOTE it takes its enemy out of the ring, onto the red
+  key, for three and a half beats (`TAKES_OUT` in `tests/all_pairings.rs`).
+- **The song does not feed its fight** any more: with form 2 the same seed is the same fight in every theme. (`MUSIC_FEEDS_FIGHT` stays true for form 1.)
+- **The names.** The specials show as CHOPSTICKS (SUSTAIN), INSIDE JOB (GLISSANDO) and RIGHT NOTE (88 KEYS) from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/piano/form2/`: `read.rs` what the events say, `face.rs` which pose (a list of cues), `body.rs` how that is drawn, `rows.rs` the keys and the red key, `road.rs` the road, the piece of keyboard it stamps out of the floor and the red lane of a blow,
+  `hammers.rs`, `sticks.rs`, `grand.rs` the big piano, `boom.rs` the explosion and the keys that rain down, `cat.rs`, `finale.rs` the four endings, `panel.rs` the VS card, `mod.rs` who is in front of whom. All of it is drawn on
+  `board.rs`, a small pixel canvas. `piano/{keys,holes,ending}.rs` have the times that picture and sound share; the engine has them too: **change them together**.
+- **The red key** is a piece of keyboard (half a white key and a black one either side), so that it reads as a key. While the Piano does not dare, and while somebody sits on the key, the light goes down everywhere but there
+  (`Data::hush`, `after_grade`); the banner of RIGHT NOTE has the key in its middle (`bold_banner_parted`, `over_ui`).
+- **The six ways not to dare** come in any order after the first (it has not seen the key), none twice before all have been (`State::holes`).
+- **When the bomb is the K.O.** the explosion runs on through the fight's freeze and is caught up with afterwards (`clock` in `mod.rs`): with the fight's own clock its picture came a third of a second after its bang.
+- **In the Main Event** the great cloth with the question hangs where the red key is, so `Look::needs_the_back` has it rolled up seven beats before the ending's A, if the question has hung for three seconds by then, at the latest at `t_reassemble`. The bomb's one white frame
+  is left out there (`PictureCtx::no_white_flash`). The Main Event Remaster does the same with its question, and its ribbon has the red key in its middle too (test
+  `the_pianos_red_key_is_seen_in_the_remaster`).
+- **New hooks**, off by default: `Look::bold_banner_parted` (a side banner's words either side of something in the picture), `Look::title_worn_frames` and `title_worn_frame` (what it wears on the VS card can move), `Look::title_panel_stays` (its panel does not drift along the crack, because its keys lie on it).
+- **The four endings** (`ending::Kind`): won before it ever dared: a cat walks down the keys and plays the A (`Cat`); won after it: the red key comes down on its lid with a burning fuse, right where the video begins again (`Falls`); lost
+  before: its beaten ball rolls down the row, and now it dares (`Dares`); lost after: the red key comes down on the winner's head (`Hits`). All count back from one A, two beats after the big words are gone. A K.O. in the middle
+  of a move ends the move (`Data::of`, `BREAKS`).
+- **The sound** is `sound/form2.rs`, `sound/form2/ends.rs` and `sound/noises.rs`: *Für Elise*, *Chopsticks* and *The Entertainer* (all public domain), in the fight's key. The A of the tune is the band's home note, and nobody plays it before
+  the Piano does: the bars it plays in get its chords instead of the theme's (`chords`), the composer's own line rests, and where it does not dare everybody is silent (`Mix::ride`, new in `bf-sound/src/mix.rs`).
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only PIANO --dmg 0.45 --seeds 8`: 58% wins over all 59 opponents, 4% of the fights end without a K.O., median K.O. 40 s, no shut-outs (`TUNE` 3.3, `FRAIL` 1.3). Snare Drum and Sub-contrabass Sax
+  always beat it, 15 fighters never do. Oboe and Viola are the pairs that seldom end at even settings (94% without a K.O.). Auto-balance evens eight of the nine one-sided pairs tried (3,000 fights each): Snare Drum [0.75, 0.57], Sub-contrabass Sax [0.91, 0.69], Clarinet [0.97, 0.55], Contrabass [0.75, 0.55], Oboe [1.19, 1.06], Viola [0.95, 1.17], Glockenspiel [0.47, 0.71] and Sousaphone [0.73, 1.73] (6% without a K.O.); the Bass Drum stays at 61% [0.5, 0.75], 7% without a K.O.
+- **Checked.** `ballfight arenas`, 14 moments of the road, the leap, the stamp, the stilts, a step on the head, INSIDE JOB and RIGHT NOTE: none that fails to read in any of the 17 arenas or in any mood of the Main Event. `ballfight check` on the dev fight: its `levels` line fails, because the band is
+  silent on purpose where it does not dare; the loop is even since its hands tremble into it (`last_bar`).
+- **Dev fights:** `fights/dev/bold_piano2.toml` (v the ELECTRIC GUITAR's second form: every move, won by the bomb with 64 of its 1000 health left) and `bold_piano2_lost.toml` (v the HARP: RIGHT NOTE goes off early and it loses all the same).
+
 ### The Ophicleide, reworked (Dec 23, second batch of ten): THE MOST FAMOUS SNAKE IN THE WORLD
 
 Design: `2026-12-23-ophicleide-rework-design.md` (five designers, three rounds, no pick rounds). "Ophicleide" is Greek for snake with keys and form 1
@@ -1925,16 +1969,16 @@ was, byte for byte.
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn
-Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink (design
+Dance, Friday Night Lights, Colosseum, Warehouse Cage, Cathedral, Ice Rink; Main Event Remaster since Dec 24 (design
 `2026-12-09-arenas-design.md`, idea pages linked there). The fight file's `picture.venue` names the arena
 (`bf_core::fightfile::VENUES`; absent = `original`, today's arena, so every older fight draws as it did) and
-`picture.venue_mood` the Main Event's mood (`VENUE_MOODS`: purple, red_hot, ice_blue, black_gold,
-classic_boxing, winter_gala). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
-purple; the Match-up screen's "Arena" row (with "Mood" while the Main Event is chosen) changes it. Code:
+`picture.venue_mood` the mood of an arena that has some (`venue_moods(venue)`: purple, red_hot, ice_blue, black_gold and
+classic_boxing in both, winter_gala only in the Main Event, emerald only in the remaster). Only the picture reads them: they are not in the search key. New fights start in the Main Event,
+purple; the Match-up screen's "Arena" row (with "Mood" while an arena with moods is chosen) changes it. Code:
 `bf-picture/src/ring/venue.rs` (each arena's colours, lights, shapes, floor and canvas; `Kind`, `Mood`),
 `venue_draw.rs` (lights, stands, crowd, barrier, ropes, glows, air, front layer); hooks in
 `ring/{mod,arena,canvas,state,frame}.rs` run only when the file names an arena. The Main Event has a hall and a show of
-its own since Dec 23 (next section).
+its own since Dec 23, the remaster since Dec 24 (next two sections).
 
 ## The Main Event: "The entrance" (Dec 23)
 
@@ -1970,6 +2014,34 @@ the new look too. The original arena and the other eleven venues are untouched, 
   on every thread, the names' room on the signs, the desk's preview).
 - **At the next install on Windows** the stored UI pictures that show a Main Event card or the Mood row change (six moods
   now, `matchup` and `shell` above all): look at them and make them anew.
+
+## The Main Event Remaster (Dec 24)
+
+Aedan's second pick, ME1 of the same page: the old Main Event drawn anew in its own layout, as an arena beside "The
+entrance" (`picture.venue = "remaster"`, shown as Main Event Remaster; design `2026-12-24-main-event-remaster-design.md`, plan
+`...-plan.md`). The same camera, diamond ring, round bowl and round boards; a crowd of the fighters' two sides seen from
+the front above and from behind below; the health on a scoreboard under the ring. Six moods: canvas print, lamps, ropes'
+hem, clothes, what the crowd holds and what falls at the K.O. are a mood's own, not only its colours.
+
+- **Code:** `bf-picture/src/ring/remaster/`. `mood.rs` (every choice of a mood), `hall.rs` (the still hall and the `Kit`
+  of colours and cloths the rest is made from), `boards.rs`, `crowd.rs`, `air.rs` (lamps, fountains, what falls),
+  `score.rs` (the scoreboard), `letters.rs` (the enamel letters and the lamp letters), `panel.rs` (comment, WHO WINS?,
+  plates, CALLED IT), `words.rs` (the specials' ribbons, count, FIGHT!, K.O., winner, question), `card.rs`. `Remaster` in
+  `mod.rs` holds it all. `ring/still.rs` is what it shares with The entrance (still camera, shake, stirs, laughs), and
+  `PictureCtx::own_hall`, `own_banners` say that an arena draws those things itself.
+- **The card** is its own too: names slam in with the title hits, the VS lands last, and the card bursts like glass while the
+  balls leap from it into their corners; at the end its halves slide together again. `title/burst.rs` has the times
+  (`Burst`); `card.rs` draws. A ball stands before the names, what it wears or rides behind them.
+- **The scoreboard** (y 442 to 501) is drawn on the finished picture, so no dimming reaches it, and lies clear of the apps'
+  buttons. The looks' HUD hooks work in it through `ui::hud::HudPlan` (`block`: the names are lamp letters,
+  `NameFace::Block`). `ring::score_holds` says whether a name and a special have room; a new fighter's must.
+- **Moods in the app:** use `draft::mood_in(venue, mood)`: the mood that arena is drawn in, `None` for one without moods. A
+  mood of the other arena falls back to Purple. `draft::VENUES_SHOWN` puts it beside the Main Event in the lists;
+  `VENUES` keeps it last. The autopilot's Mood rule counts the last three videos of both arenas.
+- **Never in it:** the app's name, white flashes, a hint at the result.
+- Tests: `cargo test --release -p bf-picture --lib remaster`, `-p bf-picture --lib burst` and `-p bf-content --lib picture`.
+- **At the next install on Windows** the stored UI pictures with the arena list, the Mood row or the autopilot's rules change:
+  look at them and make them anew.
 
 ## Every arena: the rule for every addition (Dec 10)
 
@@ -2016,18 +2088,18 @@ Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B
 `docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 50 attacks and 150 specials), plan
 `docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
 a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
-lands on the one of the second. Each side has 1000 HP split over its balls; every fighter shoots its own attack and
-fires its own three specials (LV2 from 0:12, LV3 from 0:24, the low special once its side is under 250); the notes
-printed on the page are cover that shots bite away, and nobody moves. The last ball to pop loses: the search keeps the
-matches whose K.O. lands between 0:49 and 0:53 of the 61 s video. A follow cam glides with every shot, and Composer 2
+lands on the one of the second, its later hits on that bar's eighths. Each side has 1000 HP split over its balls; every
+fighter shoots its own attack and fires its own three specials (LV2 from 0:08, LV3 from 0:24, twice a match each; the
+low special once its side is under 250); the notes printed on the page are cover, and nobody moves. The last ball to pop
+loses: the search keeps the matches whose K.O. lands between 0:48.5 and 0:53.5 of the 61 s video. A follow cam glides with every shot, and Composer 2
 writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
 
-**The app does not offer Bar Fight yet.** Aedan wants it better first (Dec 23, of its pull request #124: "Don't merge.
-Finish what you're working on."). Its code came into the build branch with Stage Dive's (#126), which is built on it, so
-the switches leave it out: `OFFERED` in `bf-app/src/model/draft.rs` lists the games they show. A Bar Fight file still
-opens, and the command line still makes one. When Aedan says yes to Bar Fight, add it to `OFFERED`.
+**The switches show the games in `OFFERED`** (`bf-app/src/model/draft.rs`). A game that is in the code before it is ready
+is left out there and nowhere else: a file of it still opens, and the command line still makes one. Bar Fight was left
+out that way while the build branch had it only because Stage Dive (#126) is built on its code (Aedan, Dec 23, of Bar
+Fight's own pull request #124: "Don't merge. Finish what you're working on."). Bar Fight's own branch offers it.
 
-**Bar Fight is outside the every-arena rule** (the section above): it has one look, paper and ink, and no arenas
+**Bar Fight is outside the every-arena rule** (the section above): it has one look, the counter of a soda bar, and no arenas
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
 else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.
 
@@ -2043,24 +2115,40 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   for now."). A pair that has one is never changed: it stays, says why it cannot be played (`wording::no_moves`), and
   nothing is searched, balanced or rendered for it. A new game answers in the `match` of `has_moves` and with its words
   in the two `no_moves` (`moves.rs` and the app's `wording.rs`); nothing builds until it does.
+- **The rules since Dec 23** (the design's sections 5 to 9 but for these; the module notes of `bf-barfight` say each in
+  full). Nothing is swallowed: a note in a shot's way is torn and takes half of it, a dome throws half the blow back at
+  the shooter, what is left of a blow that popped a ball flies on to the nearest other one, and every special reaches
+  somebody. A side's shots in a row on one ball make a chord (the second rings after it by a quarter, the third by half
+  and closes it). Ice steals the enemy's next turn, so a side can shoot twice in a row. Shots hit harder from 0:34 and
+  again from 0:42. What a crash or a splash is drawn over it also hits, and SUDDEN DEATH's volley never pops the last ball
+  but one. Nobody shoots only to open cover any more (records that say so still read). An LV3 is worth at least a tenth
+  more than its fighter's LV2 (`tune` keeps to it). A match in which a dome threw the last blow back is won by the side that did not shoot. The sides aim
+  from the first bar on (no lead-in), and a bar count at which only one side could land the K.O. is played one bar
+  longer or shorter (`time.rs`, `fit_bars`). `cargo run --release -p bf-barfight --example tune -- --table` prints how
+  the rules play (empty turns, wasted specials, who wins) beside their aims: judge a change of the rules by it.
 - **Giving a fighter its moves here,** only when Aedan asks for it. The Voice's commit, `8ac7c0e4d`, is the example.
   1. Its rows: its attack at the end of `docs/studio/bar-fight/attacks.csv`, and its LV2, LV3 and LOW, in that order, at
-     the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms. Its name
+     the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms, with
+     when they hit in `beats` (`0:0.5 2:0.5`: the eighth of the hit bar, and what share of the attack's number lands on
+     it; an LV2's and LV3's shares add up to the form's worth) and what it does otherwise than its form in `how`. Its name
      there is its roster key in any capitals (only HORN goes by another, "French Horn"). The design's text and its
      Appendices A and B get the same rows and the new counts.
   2. The counts of kits: in `studio/tools/bar_fight/make_table.py` (50 in the table's heading, 50 and 150 in `main`),
      `bf-barfight/src/kit.rs` (`KITS`, `powered`, the test `form_counts`), the tests of `bf-barfight/examples/tune.rs`
      (350 is 7 times the kits) and `LOOKS` in `bf-picture/src/page/looks.rs`.
-  3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the hits, the
-     counts and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
+  3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the
+     tricks and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
      script's `HAND`.
-  4. Its power, from `studio/`: `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write` (about a
-     minute) writes its line in `bf-barfight/data/power.json`. The win share it prints last is to be between 0.47 and
-     0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without `--only` tunes
+  4. Its four numbers, from `studio/`: `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write`
+     (about a minute) writes its line in `bf-barfight/data/power.json`: the fighter's power, then what its LV2, LV3 and
+     low special are times the table's. The win share it prints last is to be about a half, unless its power stands at an
+     end of its range (0.8 to 1.25: what is left then is its character). Every other power stays as it is, so no other Bar Fight match changes; `--write` without `--only` tunes
      every fighter again, which changes them all.
   5. Its shots' look: a row in `LOOKS`, with a `Glyph` that says its attack (a new one if none does) and as many shots
      as the attack has hits. What a trap leaves on a ball and what a crash drops, where its words name a thing, are in
-     `trap_glyph` and `crash_glyph` beside it.
+     `trap_glyph` and `crash_glyph` beside it. And its show, which draws its four attacks in place of all that: a file in
+     `bf-shows/src/fighters/` and its row in `fighters.rs`, `Show::STUB` until it is drawn (guide:
+     `docs/studio/bar-fight/shows.md`).
   6. A match of its own in `EXTRA` of `bf-picture/src/page/tests.rs`, from a seed in which it fires all three specials
      and a K.O. comes (`ballfight story <file> --seed N` names both). Choose it after the power, which is part of the
      match. `PAIRED` stays as it is, so the matches that other tests name keep their places.
@@ -2075,8 +2163,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   search key adds its game and settings (`fightfile/key.rs`). The sample is `studio/fights/bar/trumpet_vs_tuba.toml`.
 - **Where the code lives.**
   - `bf-core`: the two keys (`fightfile/`) and `turns.rs`, the two-bar clock any turn game can share (`Clock`, the
-    K.O. window `KO_WINDOW`, and `fit_bars`, which moves a video of 25 bars, where no turn's hit lands in the
-    window, to 24 or 26; the desk plays 25 at 26, `model/draft.rs` `played_bars`).
+    K.O. window `KO_WINDOW` and `fit_bars` for a game that starts in the video's second bar; Bar Fight, which starts in
+    the first, has its own of both in `bf_barfight::time`; the desk shows the bars it plays, `model/draft.rs`
+    `played_bars`).
   - `bf-barfight`, the engine (like `bf-sim` it depends only on `bf-core`, and `bf-core/tests/no_std_maths.rs` scans
     it): `Setup::from_fight_file` (`setup.rs`; `BarError` says in plain words why a file cannot be a Bar Fight),
     `run` (`play.rs`: the match of a seed), `Match` (`record.rs`: the turn log the story, the picture and the music
@@ -2087,9 +2176,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `TurnMark`). The search, the statistics and the balance take a game's fight as a closure (`search_by`,
     `stats_by`, `auto_balance_by` with the game's `BalanceTarget`); boxing's `search`, `stats` and `auto_balance`
     wrap them and answer as before.
-  - `bf-picture`: `page/` (the paper, the follow cam, the shots, balls and specials, the top bar, beat dots and
-    numbers, the mini-map, the line-up and winner cards: a `BarPicture` from a `Match` and its `BarArt`;
-    `preview.rs` is the desk's empty page). How it all looks, and which file draws what, is "The look" below.
+  - `bf-picture`: `page/`, a `BarPicture` from a `Match` and its `BarArt`; the head of `page/mod.rs` says which file draws
+    what. `preview.rs` is the desk's empty page; `strike/` is what the fighters' shows are drawn with.
   - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
     beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
     beat's rest and glass on a pop, the low sting, the tape stop.
@@ -2097,64 +2185,92 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     special's fanfare by the whole side, the opening bar's turn order and VS, the two victory bars;
     `opening_times`), over `plan.rs`'s `SongPlan::of_turns`.
   - `bf-content`: `bar_soundtrack.rs` (`bar_match`, `build_bar_soundtrack`: always the theme's Composed band, then
-    boxing's master), `bar_picture.rs` (`build_bar_picture`, and `FighterBall`, the one drawing of a fighter's ball,
+    boxing's master), `bar_picture.rs` (`build_bar_picture_with`, and `FighterBall`, the one drawing of a fighter's ball,
     which the page's balls and the app's corner-card portraits share), `starter.rs` (`draft_captions_in`: "Trumpet
     vs Tuba BAR FIGHT", "comment the next bar fight", #barfight), `moves.rs` (who has moves in which game, above).
+  - `bf-shows`, over all of those: how each fighter's four attacks are drawn, a file each in `fighters/`, and the
+    picture everything draws a Bar Fight with (`build_bar_picture`); its bench `show`. A crate of its own so that a
+    change to a show is built and seen in seconds.
   - `bf-export`: `bar_job.rs` (`run_bar_job`: boxing's stages, folder, fixes and files around a Bar Fight's
     soundtrack and page, the soundtrack made beside the check frames as boxing's is) and `checks/bar.rs`
     (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks, then those two); `BandPlan::of_bar` in
     `checks/mod.rs`. What both games' jobs share is in `job.rs` (`in_new_folder`, `sound_beside`, `Making`).
   - `bf-cli`: every command reads the file's `game` (below; the helpers `bar_setup`, `bar_match` and `boxing_only`
     are in `main.rs`).
-  - `bf-app`: the recipe's Mode row, Balls a side under Fighters and the Page row (Cover, Mix and the page preview)
-    in place of Show (`screens/recipe.rs`; `Draft.game` and `Draft.bar`, saved only when not boxing's defaults;
-    `engine/convert.rs` writes the fight file). The desk's engine fights each game's own fight: `Fought`
-    (`engine/balance.rs`: the balance, measuring, the request health, the finder) and `Seeded` (`engine/search.rs`:
-    the search and the finder); `engine/takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make a Bar Fight's
-    preview, card frames and page preview, render and line-up card. The story tags (`model/story.rs`, `tags_for`:
-    boxing's four, and Bar Fight's five beside them), the turn strip in place of the lead ribbon
-    (`widgets/turn_strip.rs`: the fight cards, the review tiles, the timeline's Story lane), the request health in
-    the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
-    (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
-    autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
-- **The look** (Dec 18 to 22; plan `docs/studio/2026-12-18-bar-fight-look-plan.md`; the look spike whose stills Aedan
-  picked from, part by part: `docs/studio/bar-fight/look-spike2.md`). Aedan wanted Boxing's art style, visual quality
-  and instrument models adapted to Bar Fight's own page and view, "not literally a one for one copy" of Boxing's
-  arena or HUD. So the page is a lit sheet of music on a desk, seen straight from above: raised, glossy ink that
-  casts shadows (`page/relief.rs` and `lit.rs`), chipped bites with scorched paper round them (`bites.rs`), Boxing's
-  glass balls with the real instruments in them (`balls.rs`), shots and specials drawn in light, each fighter's in its
-  own shape (`shots.rs`, `looks.rs`, `specials.rs`), a popped ball's glass that lies on the page to the end
-  (`shatter.rs`), and the top bar, banner, mini-map and cards on ink panels with outlined words (`skin.rs`, `hud.rs`,
-  `minimap.rs`, `cards.rs`).
-  - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls, to be
-    drawn as Boxing's glass balls, and the page's own stages as the kit's `Hooks` (the lit page as the backdrop, the
-    shots and flying glass over the balls, the glows), seen through the kit's straight-down view of the follow cam; the
-    kit adds Boxing's glows, bloom and grade, and a vignette as strong as the mood's. The kit is every new mode's: do
-    not change `boxlook/` for Bar Fight, whose own drawing stays in `page/`. Boxing never calls the kit, so nothing
-    here can change a Boxing frame.
-  - **The mood is one line.** `page/mood.rs` holds every number of the light that differs between the two moods:
-    `MOOD_A`, the desk lamp Aedan picked on Dec 18, and `MOOD_B`, a stage light in a dark room. `pub const MOOD: Mood =
-    MOOD_A;` there is the one every Bar Fight is drawn in, and changing that line changes them all. Nothing else in the
-    picture asks which mood it is: a number that has to differ is a new field of `Mood`.
-  - **Shadows stay close** (Aedan, Dec 18: "the shadows should probably stay pretty close to the fighters"): on screen
-    a ball's shadow lies at most 0.3 of the ball's radius off its middle, at any zoom (`CLOSE` in `page/lit.rs`), and
-    a ball that breaks starts with the same shadow. A ball on the page is drawn with a radius of 14 pixels at the least
-    (`FLOOR_R` in `page/balls.rs`; only a weakened one sinks a little under it), so its instrument reads in a wide
-    view; the engine's ball stays 22 units.
+  - `bf-app`: "The app in this mode", below.
+- **The app in this mode** (Dec 24). Everything boxing has, for the second game; one desk, one autopilot, one list of videos.
+  - **The recipe** (`screens/recipe.rs`): Mode, the first row, turns the pair to the other game; Fighters has Balls a side;
+    Page stands in Show's place (Cover, Note heads, the page before the first turn, damage numbers, frame rate).
+    `Draft.game` and `Draft.bar` are saved only when not boxing's defaults; `engine/convert.rs` writes the fight file. A
+    pair the game has no moves for is said once, in the fights panel, with "Make it Boxing"
+    (`ViewModel::pair_has_no_moves`).
+  - **Nothing is lost** (`state/kept.rs`): each game of a pair keeps its balance, fights, stars, pick, captions and stopped
+    search, and so does each of the last four pages; "Undo" in the fights panel brings the last page that had fights back. A
+    new search setting goes on `Kept`'s one struct (`Found`), or it is lost on a Mode flip.
+  - **Where a page comes from** (`ViewModel::start_bar`): a rematch has the first video's balls and page, a new pair those in
+    Settings ("Bar Fight"). The desk and the autopilot ask the same function, so a video made at night is the one the desk
+    would make (`a_nights_bar_fight_is_the_desks`).
+  - **Health is of a page.** A check counts only for the balls, cover and note heads it was made with (`HealthRow::is_of`);
+    for any other page the desk says "Not measured for this page yet".
+  - **The autopilot** (`MakeAs`): "Make them as: As asked, Boxing, Bar Fight" sets every row, a row's own switch that one;
+    it starts on Boxing (Aedan's pick) until he saves another with "Save as my usual run", and the run that starts by itself
+    uses the saved one. A Bar Fight's row in the run plan has "3 a side" and "Cover 50%" where boxing has arena and mood.
+  - **Fights** are told by their turns (`model/story.rs`, `widgets/turn_strip.rs`): the strip stands on the cards, the
+    review wall and the Story lane, and a block says its turn in words. `TurnMark.pops` are balls that are out;
+    `TurnMark.glasses` are glasses that broke with the ball still in (one or two a side), which the words, the highlights
+    and a card's pictures count apart. Tags name what is rare among the pair's own fits.
+  - **Numbers are read, never typed:** the K.O. window of either game from `model/shortlist.rs` `ko_window`, move names from
+    the kits through `wording::move_name`, a pair's names through `wording::pair`. A retuned fighter needs nothing here.
+  - The engine's side: `Fought` (`engine/balance.rs`: balance, measuring, health, the finder) and `Seeded`
+    (`engine/search.rs`: the search and the finder); `takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make its preview,
+    card frames, render and line-up card.
+  - **Speed.** `bf_story`'s search hands out blocks of up to 32 seeds and wakes one worker a block; what it finds does not
+    depend on the workers (`a_bar_fights_search_is_one_match_after_another`). It has **not been measured on Aedan's PC**. To
+    do, once: `ballfight search studio/fights/bar/trumpet_vs_tuba.toml --stop 5000 --workers 1`, then with 4, 12 and 23, and
+    `ballfight balance` of the same file; write the five numbers here. Aim: with 23 at least 8 times one worker's speed.
+- **The look** (Dec 23; plan `docs/studio/2026-12-23-bar-fight-better-plan.md`, which replaced the desk of Dec 18). The page
+  lies on the counter of a soda bar at closing time, seen from straight above: bottles behind it, neon along its edge, one
+  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`). It
+  is a sheet torn out of a book, each half washed in its side's colour, so every match looks another (`lit.rs`).
+  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, a gauge at the
+  mat's foot says the same at a glance, and what it loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`).
+  Nobody speaks, no hands, nothing alcoholic.
+  - **Each fighter has a show** (guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its own file in
+    `bf-shows/src/fighters/`, with the verbs of `page/strike/`. A show gets the turn as it was played and can change nothing
+    about it. An attack left at `Act::OLD` is drawn by its form (`shots.rs`, `specials.rs`). The benches: `show NAME` for a
+    show, `film NAME NAME` for moments of a whole match as its video has them (`--at 44:48:0.25`, `--strip`, `--told`).
+  - **An ordinary attack ends in three ways,** so a fighter that shoots it eight times in a video is not seen doing one
+    thing eight times. Which one comes is `Match::nth` (`bf-barfight/src/read.rs`) by threes, for the show, its wind-up
+    (`cues/winds.rs`, the table `AGAIN`) and its notes (`bf-content/src/composer2/strikes/`) alike. What each of the 200
+    attacks shows is said in a line in `docs/studio/bar-fight/attacks.csv` (`note`) and `specials.csv` (`what_it_does`):
+    read them before a new attack is drawn, no two fighters have the same one.
+  - **The screen** (`cards.rs` has every time): the video opens on the fight bill, which the music plays and tears away in
+    its first bar, and ends on the next fight's empty one, so it loops (`bill.rs`). Over the page: the board with both
+    sides' HP and the turns (`rail.rs`), the slip with a special's name and NEXT (`slip.rs`), the ring (`ring.rs`), the
+    numbers and K.O.! (`hud.rs`), the winner's photo (`photo.rs`). A word is at least 14 pixels high, inside the phone's
+    safe zone, and over no ball that matters: a slip that would hide a blow is torn off before it.
+  - **The camera** (`camera.rs`): the aim, then the hit, each one picture found by one function (`solve`): what must be
+    whole in the free part of the screen (20 to 340 across, 176 to 500 down, clear of the phone's buttons), and how close
+    it may come (`AIM`, `HIT`, `Z_MIN` 0.75 to `Z_KO` 1.6). No blow lands out of that part, whatever its beat. It films a
+    turn by what it strikes; an attack that plays on somewhere else (at the shooter's, on the page's edge) has a row in
+    `camera/acts.rs`.
+  - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls and the
+    page's own stages as the kit's `Hooks`. The kit is every new mode's: do not change `boxlook/` for Bar Fight. Boxing never
+    calls it, so nothing here can change a Boxing frame.
   - **The frame budget:** in release and on one thread, a Bar Fight frame costs at most 2.0 times Boxing's mean frame on
     average and 3.0 times at its slowest, on the sample and on the same fight at cover 1.0 with 4 a side. Check it
     after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
-    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 22 the sample
-    cost 1.51 times Boxing's mean on average and 1.77 at its slowest, cover 1.0 with 4 a side 1.52 and 1.87.
-  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored`
-    draws the sample at five moments in both moods, at the video's size (`A_a.png` to `B_e.png`: an aim, a hit, the
-    K.O.'s close-up, the line-up card, the winner photo). Look at them after a change to the look, and before one of
-    the mood. Any other frame: `ballfight frame <fight file> --t <seconds> --up --out <file>`.
-  - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next. The quick tests draw the closest
+    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 24 the sample
+    cost 1.41 times Boxing's mean on average and 2.58 at its slowest, cover 1.0 with 4 a side 1.36 and 2.61.
+  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored` draws the
+    sample at five moments. Any other frame: `film` above, or `ballfight frame <fight file> --t <seconds> --up --out <file>`.
+  - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next (the last pop may have 18). The quick tests draw the closest
     moments; after a change to the K.O.'s light, a lights-out or the camera, run the whole sweeps by hand: `cargo test
-    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`.
+    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`. Those
+    draw without the fighters' shows; what flashes in a show is found by its bench's `--check`.
   - **Its tests** in bf-picture: `src/page/look_tests.rs` says how it looks, `src/page/tests.rs` what is drawn, when and
-    where, and several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
+    where, `src/page/screen_tests.rs` that the words can be read, `src/page/camera/tests.rs` what the camera must show, and
+    several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
     frame: they compare parts of a picture, so a change to the look that keeps its rules passes.
 - **The command line.** `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
   Bar Fight file and fight the match of its seed (`--seed N`, else the file's); `--rec`, which reads a boxing
@@ -2164,7 +2280,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line. A
   file of a fighter its game has no moves for is refused in one line too, by all of them (`check_moves`).
   `frame` takes `--t SECONDS` as well as `--frame N` (the frame showing then, in either game): `ballfight frame
-  fights/bar/trumpet_vs_tuba.toml --t 52.9 --out ko.png`.
+  fights/bar/trumpet_vs_tuba.toml --t 49.5 --out ko.png`.
 - **Tuning** (where the numbers live). Every one of them is part of every match: changing one changes the match a
   Bar Fight file and seed make.
   - The kits: `docs/studio/bar-fight/attacks.csv` and `specials.csv`, written into `bf-barfight/src/table.rs` by
@@ -2172,24 +2288,22 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `kit::base_damage`, `shot.rs` and `special.rs` (shares of a plain hit's 130). Each fighter's power is in
     `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
     numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
-    them, and its `--write` tunes every fighter's power again. `-- --only <FIGHTER>` plays that fighter's pairs
-    alone, and with `--write` tunes its power alone: no match without it changes.
+    them, and its `--write` tunes every fighter's four numbers again. `-- --only <FIGHTER>` plays that fighter's pairs
+    alone, and with `--write` tunes its four numbers alone: no match without it changes.
   - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
     pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
     to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
     bar of the mean of the K.O. turns' ones.
-  - The clock and the K.O. window: `bf_core::turns` (`KO_WINDOW`, 49 to 53 s; `Clock::ko_turns`; `fit_bars`) and
-    `bf_barfight::time` (`LV2_AT` 12 s, `LV3_AT` 24 s, `LOW_UNDER` 250, `HP_SIDE` 1000, the opening bar's timing,
-    the victory bars). The team brain's weights are the constants at the top of `brain.rs`.
+  - The clock and the K.O. window: `bf_barfight::time` (`KO_WINDOW` 48.5 to 53.5 s, `fit_bars`, `LV2_AT` 8 s, `LV3_AT`
+    24 s, `LOUDER_AT` 34 and 42 s, `LOW_UNDER` 250, `HP_SIDE` 1000, the opening bar's timing, the victory bars) over the
+    two-bar clock of `bf_core::turns`. How loud each step is, and how often a special can be fired: `LOUD` and `CHARGES`
+    (`play.rs`). The team brain's weights are the constants at the top of `brain.rs`.
   - The story tags: `bf-app/src/model/story.rs`. Photo finish is 12 shown HP or less in a Bar Fight
     (`BAR_PHOTO_FINISH`; boxing keeps 10) and Stomp 275 or more (`STOMP`), each set to mark about as many fits as
     boxing's Photo finish does (9.9 and 9.8 % of 1,261 fits over 12 balanced pairs, boxing's 9.0 %); the design's
     Stomp at 500 marked 0.2 % (ruling R49). The lead counts with `bf_story::bar::LEAD_HYST` (50 shown HP).
-  - The camera: `bf-picture/src/page/camera.rs` (`Z_MIN` 0.5, the whole page; `Z_MAX` 1.4; `Z_KO` 1.8, the K.O.'s
-    close-up; `PUSH` 0.15 as it follows a shot; `PUNCH` 0.12 on the hit; `MARGIN`; `FRAME`, the safe zone under the
-    top bar and the beat dots). The mini-map: `page/minimap.rs` (`MAP`, where it sits; `GONE` 0.6 and `WHOLE_AT`
-    0.65: gone at zoom 0.6 and below, whole from 0.65, eased with the glides, ruling R48; and it gives way where a
-    ball the camera frames, or a damage number's foot, would be under it, ruling R53).
+  - The camera's zooms and speeds are the constants at the top of `bf-picture/src/page/camera.rs`; the screen's times are in
+    `page/cards.rs`.
 - **Tests.** The main files: bf-core `src/turns.rs` (`ko_turns_match_design_table`) and `src/fightfile/tests.rs`
   (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the tests
   beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name); bf-story
@@ -2212,117 +2326,122 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `the_chord_balance_is_pythons`, 4 bf-export tests and 17 bf-app lib tests (Windows paths and the environment);
   `starters::the_crossovers_soundtracks_and_frames_are_the_kits` needs this PC's reference cache.
 
-## Stage Dive (Dec 17 to 23)
+## Stage Dive (Dec 17 to 24)
 
 Stage Dive is the Studio's third game: a full health fight on a festival stage of any shape. Everybody has 1000 health.
-One at a time a fighter walks up to three squares and hits on the big beat with an ability of its own; at zero health the
-last hit sends it into the crowd, and the last side standing wins. The search keeps the fights whose last knock-out lands
+One at a time a fighter walks up to three squares and plays a move of its own on the big beat; at zero health the last
+hit sends it into the crowd, and the last side standing wins. The search keeps the fights whose last knock-out lands
 between 0:49 and 0:53 of the 61 s video.
 
-Design: `docs/studio/2026-12-23-stage-dive-full-health-design.md` (approved by Aedan on Dec 23, 2026), with every
-fighter's ability and three specials in `docs/studio/stage-dive/moves.csv`. Plan:
-`docs/studio/2026-12-23-stage-dive-full-health-plan.md`. It replaced the first version (pushing each other off the edge,
-crate `bf-stagedive`, gone since f24e6cd7), whose mechanics Aedan did not like: "The visuals are very good, even better
-than Boxing now. But, the mechanics are very lackluster just being about moving the opponent to the edge." What he wants
-kept: walking before attacking, moves in time with the music, the visuals. The old design
-(`2026-12-17-stage-dive-design.md`) still holds for what the new one does not change: the desk's flow, the festival, the
-cards.
+Design: `docs/studio/2026-12-23-stage-dive-full-health-design.md` (approved by Aedan on Dec 23, 2026). Every fighter's
+ability and three specials, all 196 of them, stand in `docs/studio/stage-dive/moves.csv`: they are the second set, which
+Aedan asked for after the first videos ("I want to make sure each attack is unique and interesting ... Review every
+fighter and give them all unique attacks") and approved as a page. What he wants kept: walking before attacking, moves in
+time with the music, the visuals. The first version of the game (pushing each other off the edge) and its crate are gone;
+its design (`2026-12-17-stage-dive-design.md`) still holds for the desk's flow, the festival and the cards.
 
-**Stage Dive is outside the every-arena rule**, like Bar Fight: it has one look, the festival, and no arenas. It must
-not change a byte of boxing or of Bar Fight, in files, matches, frames, sound or searches.
+**Stage Dive is outside the every-arena rule**, like Bar Fight: it has one look, the festival, and no arenas. In its place
+every move has to work on every stage shape. It must not change a byte of Boxing or of Bar Fight, in files, matches,
+frames, sound or searches.
 
 - **The rules in short.** A turn is one bar at every tempo; turn n hits on video beat 4(n + 1) and starts three beats
   before (`bf-dive/src/clock.rs`). One on one, teams of 2 to 4 a side, or a Free For All of 3 to 6. Thirteen ready
   stages (the plain square goes by the number of fighters) and stages of the user's own: `#` floor, `=` bridge, `.` gap.
-  Nobody falls in: a push stops at the edge, a pull lifts over a gap. LV2 opens at 0:12, LV3 at 0:24, each back after
-  three own turns; LOW comes once, at 300 health or less. After a special the side's next turn is a normal hit. What
-  lands on the floor stays two rounds and hurts only the other side. Eight percent luck in a hit.
+  LV2 opens at 0:12, LV3 at 0:24, each back after three own turns; LOW comes once, at 300 health or less. After an LV2 or
+  LV3 the side's next turn is a normal hit. Eight percent luck in a hit.
+- **What makes a move here.** Every fighter has a small world of its own (a king, a plumber, a tugboat, a moth) and four
+  tricks nobody else has. A special is never its ability again, only bigger, and no move is another fighter's. Much of
+  what they do stays on the stage and acts in everybody's turns: a marcher, a cobra in its basket, fog, a brick on a head.
+- **Everything is on a note.** A move may say when its hits land; the record writes them down at the nearest thirty-second
+  note or note of a triplet (`in_time` in `bf-dive/src/tape.rs`), and the check `hits_on_beat` refuses a video that has a
+  step or a hit elsewhere. Give a run of quick hits even steps (0.25, 0.125, a third), in the rules and in the drawing.
 - **The three dials.** Even is each fighter's own strength over all stages, measured once (`bf-dive/data/tuning.json`,
-  written by `cargo run --release -p bf-dive --example tune`, ten to twenty minutes; it moves every fight). Pace and
-  Home are found for each match-up on its stage with a few hundred test fights in half a second
-  (`bf-dive/src/dial.rs`): Pace makes a normal fight end when the video needs it, Home lets a stage help a side up to 60
-  wins of 100 and no more. The fight file keeps both. With them about 70 of 100 one on ones end on time, and 20 to 30 of
-  100 team fights.
+  written by `cargo run --release -p bf-dive --example tune`, about an hour; `-- rough` in ten minutes after many
+  changes; it moves every fight). Pace and Home are found for each match-up on its stage with a few hundred test fights in
+  half a second (`bf-dive/src/dial.rs`): Pace makes a normal fight end when the video needs it, Home lets a stage help a
+  side up to 60 wins of 100 and no more. The fight file keeps both.
 - **The fight file.** `game = "stage_dive"` and a `[stage_dive]` table (`DiveSettings`,
   `bf-core/src/fightfile/dive.rs`): `kind` (`duel`, `teams`, `free_for_all`), `sides` (a list of roster names a side),
   `stage` (`plain`, a ready stage's key, or `own` with `name` and `map`), `start` (`line`, `wall`, `arrow`, `apart`,
   `dice` or `hand`), `squares` (one `[column, row]` a fighter), `pace` and `home`. Format 2, written only for a Stage
   Dive, refused in another game's file; `fighters` holds the first fighter of the first two sides. Samples:
-  `studio/fights/dive/`, each at a seed that fits: a change of the engine or of the tuning picks their seeds again.
+  `studio/fights/dive/`. After a change of the moves, the tuning or the record run `cargo run --release -p bf-dive
+  --example matches`: it picks their seeds and the six recorded fights of `bf-dive/tests/matches/` again.
 - **Where the code lives.**
-  - `bf-dive`, the engine (depends only on bf-core; under `no_std_maths` like the others): `kits.rs` (names and texts
-    of the 49 fighters' moves), `moves/` (what each move does, a function a move, by family), `state.rs` (a fight in
-    progress and the questions asked of it), `blows.rs`, `shoves.rs`, `floor.rs`, `turns.rs` (hits and signs, everything
-    that moves somebody, what lies on the floor, a turn's start and end), `brain.rs` (a fighter tries every move from
-    every square it can walk to and takes the best), `play.rs` (`run(&Setup) -> Match`), `record.rs` (`Match`, the log
-    that everything downstream reads), `judge.rs` (what Find fights asks), `stage.rs`, `lineup.rs`, `clock.rs`.
+  - `bf-dive`, the engine (depends only on bf-core; under `no_std_maths` like the others). `fighters/<name>.rs` holds all
+    of a fighter: its kit (names, texts, reach), what its four moves do, and what of it stays on the stage; `fighters/mod.rs`
+    lists the 49 (`KITS`, `MOVES`). `moves.rs` is what a move is (its aim, its walk, what goes along), `lasting.rs` what
+    stays and the questions it is asked (`Lasts`), `state.rs` a fight in progress, `blows.rs` hits, `shoves.rs` everything
+    that moves somebody, `turns.rs` the start, the walk and the end of a turn, `brain.rs` (a fighter tries every move from
+    every square it can walk to and takes the best), `tape.rs` luck, time and the log, `play.rs` (`run(&Setup) -> Match`,
+    and `staged` to order what is played), `record.rs` (`Match`, the log that everything downstream reads), `judge.rs`
+    (what Find fights asks), `stage.rs`, `lineup.rs`, `lights.rs`, `clock.rs`.
+  - `bf-dive-art`, the drawings: `fighters/<name>.rs` draws the four moves of the rules' file of the same name;
+    `shapes/` holds what more than one of them needs (little animals, pieces of the floor, things made of blocks, helpers
+    that walk by the beat). It lies over bf-content, so that a changed drawing is seen quickly: `build_dive_picture` is
+    here, and the app, the command line and the render job call this one.
   - `bf-story` `stage_dive.rs`: facts, timeline marks, tags, the story score.
   - `bf-picture` `boxlook/`: the drawing kit that gives another game's own place Boxing's quality (camera, lit surfaces
-    and solids, glass balls, light, effects, post chain, text). It holds no ring and no venue. Its module docs are its
-    manual.
-  - `bf-picture` `dive/`, the picture, drawn with that kit (below).
-  - `bf-content`: `dive_soundtrack.rs` (the match's sound), `composer2/dive.rs` (the tune: only the mover plays),
-    `dive_picture.rs` (the match's picture from its fight file), `starter.rs` (`draft_dive_captions`).
+    and solids, glass balls, light, effects, post chain, text). Its module docs are its manual.
+  - `bf-picture` `dive/`, the picture of a fight, drawn with that kit (below).
+  - `bf-content`: `dive_soundtrack.rs` (the match's sound), `composer2/dive.rs` (the tune: only the mover plays, and a low
+    note for what hits by itself), `dive_picture.rs`, `starter.rs` (`draft_dive_captions`).
   - `bf-export`: `dive_job.rs` (`run_dive_job`) and `checks/dive.rs` (steps and hits on the beat, the K.O. in its
-    window, loudness, levels, the loop).
+    window, the same ending, loudness, levels).
   - `bf-cli`: `cmd/dive.rs`. `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
-    Stage Dive; `levels`, `bench`, `moves`, `events` and `arenas` are boxing only.
+    Stage Dive; `levels`, `bench`, `moves`, `events` and `arenas` are Boxing only.
   - `bf-app`: `engine/dive/` (finder, takes, frames, balance, render job) and `engine/fill.rs` (Auto's opponents and
     partners); the setup sheet behind the recipe's Match row with the stage menu and the stage builder
     (`screens/match_sheet.rs`, `state/match_sheet.rs`, `widgets/stage_map.rs`); the user's own stages in
     `config/stages.toml` (`model/stages.rs`); requests with teams (`split_match`, `model/requests.rs`); the autopilot's
     kind and fill (`MatchChip`, `model/autopilot.rs`).
-- **The picture's files** (`bf-picture/src/dive/`; each module's docs say more):
-  - From fight to show: `director.rs` reads the match and writes the cue sheet (`cue.rs`, `Cues`): an act a turn (steps,
-    strikes, what happens to whom) and everything beside the acts. Nothing else in the picture reads the log except the
-    numbers. `Cues::shows` is when a hit is really seen (a wave gets to the far one later). `arts.rs` has a row a
-    fighter: which drawing its ability (`Shape`) and its three specials (`Form`) take.
-  - The frame: `mod.rs` (`DivePicture`), `geo.rs` (the stage in floor units: a square is 100, a ball's radius 42, y
-    toward the camera), `scene.rs`, `places.rs` (who is on which square when), `camera.rs` (the whole video's camera
-    plan, the hit stop, the shakes).
-  - The place: `festival.rs`, `sheet.rs` (the stage's top, painted flat, then lit), `squares.rs` (squares that light
-    up), `led.rs`, `show.rs` (the lights), `floor.rs` (cracks, holes, walls, wet squares), `pits.rs` (fog and lamps in
-    the gaps nobody can get to, `Geo::enclosed`: Aedan did not want a crowd there), `crowd.rs` (its `carry_off` clears
-    the winners' close-up), `people.rs`.
-  - The fighters: `fighters.rs`, `life.rs`, `signs.rs` (what a fighter is under, no words), `numbers.rs` (health bars and
-    damage numbers), `victory.rs`.
-  - The strikes: `powers.rs` (from an act to a `Strike`, and `look_of`, each fighter's motif and colours), `fx.rs` (`Fx`,
-    the engine all of them are written with), `air.rs`, `skin.rs`, `push.rs` (what every hit shows), `shapes.rs`,
-    `lines.rs`, `rounds.rs`, `props.rs` (what stands on the stage beside the fighters).
-  - The specials: `specials.rs` (which picture a form gets), `sweeps.rs`, `waves.rs` and `fans.rs` (each by its name),
-    `feats.rs`.
-  - The screen: `hud.rs` (the top bar), `banner.rs`, `cards.rs`, `neon.rs`, `runs.rs`, `pen.rs`.
+- **From the rules to a drawing.** The rules tell what happens in words of the fighter's own: `fight.tell(me,
+  say("bowl").at(square).whom(foes))` for the move being played, `fight.does(it, say("bite").on(foe))` for something that
+  stays. The record keeps them (`What::Does`, `Comes`, `Goes`), `dive/moves/script.rs` sorts them by move and by thing
+  (`Played`, `Stay`), and the drawing asks for them by name (`it.all("bite")`, each with its beat). A drawing is an `Art`
+  (`dive/moves/mod.rs`): one function draws a move, one what stays, and two say what becomes of the balls (`Body`). They
+  draw with `Fx` (`dive/fx.rs`) and with `dive/tricks/` (a health bar as a thing, a fighter as a card, what is in the glass,
+  the LED wall, a piece of the stage cut out and moved, the whole picture bent). Everything is a pure function of the beat.
+- **The picture's files** (`bf-picture/src/dive/`; each module's docs say more): `director.rs` reads the match and writes
+  the cue sheet (`cue.rs`, `Cues`), and only the numbers and the script read the log beside it; `mod.rs` (`DivePicture`),
+  `geo.rs` (a square is 100 units, a ball's radius 42, y toward the camera), `scene.rs`, `places.rs` (who is where when),
+  `camera.rs` (the whole video's camera plan, the hit stop, the shakes); the place: `festival.rs`, `sheet.rs`, `led.rs`,
+  `show.rs`, `floor.rs`, `pits.rs` (fog and lamps in the gaps nobody can get to: Aedan did not want a crowd there),
+  `crowd.rs`, `people.rs`; the fighters: `fighters.rs`, `life.rs`, `moments.rs`, `numbers.rs`, `victory.rs`; the screen:
+  `hud.rs`, `banner.rs`, `cards.rs`, `neon.rs`, `runs.rs`, `pen.rs`.
 - **Rules of the show, from Aedan:** no fighter speaks during a move (no bubbles, written lines or voices; the special's
   name on the LED wall stays), no words popping up over the stage, no crowd sounds, only the mover's own ring shows its
-  aim, the camera does not bounce to the beat, the end shows the winner on the stage and nothing else.
+  aim, the camera does not bounce to the beat, the end shows the winner on the stage and nothing else. A creature or a
+  thing has to be known at one glance: look at it enlarged, and beside Boxing's when Boxing has the same one.
 - **A fighter without moves.** New fighters come to Boxing first, and to Bar Fight and Stage Dive only when Aedan asks
   (Aedan, 2026-12-22). `bf_content::has_moves` (`bf-content/src/moves.rs`) is the one question everything asks: the
   desk's list, the setup sheet's places and auto fills, requests, the autopilot, an opened file and every `ballfight`
   command. The Mic (roster key VOICE) and the ten fighters of Dec 22 have no Stage Dive moves.
 - **To give a fighter its moves:**
-  1. Its four rows in `docs/studio/stage-dive/moves.csv`, its kit in `bf-dive/src/kits.rs` (a test compares the two) and
-     its four functions in `bf-dive/src/moves/<family>.rs`; then the counts in the tests (49 and 196).
-  2. Its picture: a row in `arts.rs`, a `Motif` and a line of `look_of` in `powers.rs`; a wave or a big fan wants an arm
-     of its name in `waves.rs` or `fans.rs`. Tests name what is missing (`every_wave_has_its_own_picture`,
-     `every_big_fan_is_a_thing_of_its_own`, `every_special_shows`, bf-content's `tests/dive_kits.rs`).
-  3. Its Even number: the tune example, which moves every fighter's.
-- **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-content --test
-  dive_look -- --ignored moves` draws all 196 moves at four moments each (`DIVE_LOOK="TUONELA,88 KEYS"` keeps some),
-  `stills` the samples' moments, `strip` frames in a row (`DIVE_LOOK_STRIP=0:0.33:183` is a whole fight),
-  `DIVE_LOOK_AT=12.5,ko+0.3` chooses times, `DIVE_LOOK_FIGHTS=<folder>` other fight files, `timings` a frame against
-  Boxing's. The file's head lists every variable.
-- **Tests, and what is pinned.** Rules: bf-dive's own; `as_the_test_game_plays_it` plays hundreds of turns as the test
-  game of the idea pages did (`tests/parity.json`), `play/random.rs` checks the rules over fights by the dice, and
-  `tests/matches/` holds six recorded fights. Picture: `dive::` in bf-picture, which measure rules on fights the real
-  engine plays (`fixtures.rs`), not hashes: a change of the engine can move their numbers. Sound: bf-content
-  `src/dive_soundtrack/tests.rs`. Render: bf-export `tests/dive_job.rs`. Command line: the `stage_dive_*` tests of
-  bf-cli `tests/e2e.rs` (`stage_dive_whole_render` is ignored). Desk: `engine::dive`, `engine::fill`, and `state`'s
-  `match_sheet`, `dive_balance` and `dive_request` tests. CI runs them except bf-cli's and bf-app's `tests/ui/`, which
-  run on this PC through `PC-Tests:` lines.
+  1. Its four rows in `docs/studio/stage-dive/moves.csv`; its file in `bf-dive/src/fighters/` (kit, moves, what stays, its
+     own tests: copy the build of a fighter with moves of the same kind) and its two lines in `fighters/mod.rs`; then the
+     counts in the tests (49 and 196; bf-content's `tests/dive_kits.rs` compares the table with the kits).
+  2. `a_long_look` in `play/random.rs` with `DIVE_KEYS=<ROSTER KEY> DIVE_FIGHTS=3000` (it is ignored: ask for it): it says
+     which fights break a rule of the game, and how. Most faults of a new move are found by it and by nothing else.
+  3. Its file in `bf-dive-art/src/fighters/`, a line in `fighters/mod.rs` there, and its scenes in `looks/<name>.txt`: each of
+     the four moves once with a `*`, and the odd cases (from the other side, in the back row, two enemies, a gap beside it).
+  4. Its Even number: the tune example, which moves every fighter's; then the matches example.
+- **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-dive-art --test look --
+  --ignored moves` draws the scenes of `looks/*.txt` as contact sheets (`DIVE_LOOK=flute,marching` keeps some), `clips` films
+  them with their sound, `stills` draws moments of the sample fights, `strip` the camera's way, `timings` a frame against
+  Boxing's. The head of `tests/look/main.rs` lists every variable, that of `stage.rs` how a scene is written.
+- **Tests, and what is pinned.** Rules: bf-dive's own, every fighter's in its file; `play/random.rs` checks the rules over
+  fights by the dice, and `tests/matches/` holds six recorded fights. Picture: `dive::` in bf-picture, which measure rules
+  on fights the real engine plays, not hashes: a change of the engine can move their numbers; bf-dive-art's `look` test
+  plays every scene of `looks/`. Sound: bf-content `src/dive_soundtrack/tests.rs`. Render: bf-export
+  `tests/dive_job.rs`. Command line: the `stage_dive_*` tests of bf-cli `tests/e2e.rs` (`stage_dive_whole_render` is
+  ignored). Desk: `engine::dive`, `engine::fill`, and `state`'s `match_sheet`, `dive_balance` and `dive_request` tests. CI
+  runs them except bf-cli's and bf-app's `tests/ui/`, which run on the PC through `PC-Tests:` lines.
 - **Known, and left:**
-  - A match-up can be so one-sided on a stage that no dials help (Bagpipes v Snare Drum one on one). Balance says so and
-    offers the stage where it goes best.
+  - A match-up can be so one-sided on a stage that no dials help. Balance says so and offers the stage where it goes best.
   - A match-up's fights are much alike from seed to seed: there are only eight percent of luck.
+  - Once in some two hundred fights somebody goes out by its own move's fault while that move is still going on; what is
+    left of the move is played without it.
   - Speaker towers (Aedan: "with potential for things like the Speakers Towers in the future") are not built; what stands
     on a square already blocks walking and lines, so they have their place.
 

@@ -20,10 +20,11 @@ gives the one line the owner may ask a session to add to it.
 | `bf-dive-art` | What Stage Dive's fighters look like and how their moves are drawn, one file a fighter | core, dive, picture, content |
 | `bf-sound` | Synthesis and mixing | core |
 | `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, dive, picture, sound |
-| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, dive, story, picture, dive-art, sound, content |
-| `bf-cli` | The `ballfight` command line | core, sim, barfight, dive, story, picture, dive-art, sound, content, export |
+| `bf-shows` | Bar Fight's shows: how each fighter's four attacks are drawn, a file each, and the bench to look at them, `show` (guide: `docs/studio/bar-fight/shows.md`) | core, barfight, picture, content |
+| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows |
+| `bf-cli` | The `ballfight` command line | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows, export |
 | `bf-pack` | Packaging: the pinned ffmpeg and its checked download, the package folder, the install and its shortcuts, removal, `update.toml` and version numbers; the `ballfight-pack` command | nothing |
-| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, dive, story, picture, dive-art, sound, content, export, pack |
+| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, dive, story, picture, dive-art, sound, content, shows, export, pack |
 
 ## Building and testing
 
@@ -69,8 +70,9 @@ cargo test --workspace
   they run fully).
   The second job checks the formatting (`cargo fmt --all --check`), runs clippy with warnings as errors
   (`cargo clippy --release --locked --workspace --all-targets -- -D warnings`) and tests `bf-story`, `bf-sound`,
-  `bf-picture`, `bf-content` and `bf-export`, all but `the_crossovers_soundtracks_and_frames_are_the_kits`, which
-  reads the git-ignored reference cache and runs on the owner's PC; each step runs even when an earlier one failed.
+  `bf-picture`, `bf-content`, `bf-shows` and `bf-export`, all but
+  `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache and runs on the
+  owner's PC; each step runs even when an earlier one failed.
 - Ignored tests, run by name on the owner's PC (each needs minutes, ffmpeg, a sound device or a quiet PC):
   `cargo test -p bf-app --release --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
   by clicks, on the real engine), `cargo test -p bf-app --release --lib preview:: -- --ignored` (the preview's
@@ -141,11 +143,12 @@ ballfight bench   fights/flute_vs_trombone.toml [--out <folder>] [--only fights,
 `bf-app` is BALLFIGHT Studio itself. `cargo build --release -p bf-app` makes `target/release/ballfight-studio.exe`;
 double-click it (or start it with no option) for the real app on the real engine: pick the match-up, balance it,
 search seeds, choose one with its picture and sound, then queue the video. Videos go to `Videos\BALLFIGHT` unless
-Settings says otherwise. Today (1.31.0 and the Voice) it offers 50 fighters and 62 themes, and every one of the 2,450
-pairings starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older fighters
-(ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are ported
-close enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home
-theme, and 20 fighters and 36 themes were made in the Studio itself (since Nov 16). A pair is
+Settings says otherwise. Today (1.32.0 and the seven fighters of Dec 22) it offers 57 fighters and 62 themes, and every
+one of the 3,192 pairings starts: the 20 kit fighters and 14 kit themes are exact against the Python kit, the 10 older
+fighters (ACCORDION, BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN) and 12 older themes are
+ported close enough for the eye and the ear (the owner's decision of Nov 14), each older fighter starting on its own home
+theme, and 27 fighters and 36 themes were made in the Studio itself (since Nov 16). That is Boxing, where every new
+fighter goes first: Bar Fight offers the fighters it has moves for. A pair is
 offered only the themes whose music has every hit its fighters' parts play (no Dark disco or Heist for a pair with
 the TROMBONE, ORGAN, TUBA, EUPHONIUM or HORN, which play a big drum hit those two lack). The seed finder balances an
 uneven pairing (Auto-balance). New pairings start on the Composed music (the story-driven arrangement with the

@@ -1,18 +1,21 @@
 //! The clock of the two-bar-turn games: a 61 s video's bars at its tempo, and when each turn aims and hits.
 //!
-//! The tempo snaps as every episode's does ([`Grid::new`]: a whole number of bars in 61 s). Counting bars from 1, the
-//! line-up is on bar 1, turn `n` (from 1) aims in bar `2n` and its first hit lands on the one of bar `2n + 1`, later
-//! hits on that bar's eighth notes; the turn ends where the next one aims. Times are seconds from frame 0, so turn `n`
-//! aims at `(2n - 1) * bar`, hits at `2n * bar` and ends at `(2n + 1) * bar`.
+//! The tempo snaps as every episode's does ([`Grid::new`]: a whole number of bars in 61 s). A game's turns start after
+//! its lead-in ([`Clock::lead`], in bars): one bar for the line-up, or none where turn 1 aims from the video's first
+//! frame. Each turn takes two bars: turn `n` (from 1) aims from `(lead + 2n - 2) * bar`, its first hit lands a bar later,
+//! on the one of its hit bar, later hits on that bar's eighth notes, and it ends another bar later, where the next one
+//! aims. Times are seconds from frame 0.
 //!
-//! A match is made to end in [`KO_WINDOW`], 0:49 to 0:53: [`Clock::ko_turns`] are the turns whose first hit lands
-//! there, one or two at every bar count from 24 to 44 but 25, which [`fit_bars`] moves to 24 or 26.
+//! A match is made to end in a window its game chooses: [`Clock::ko_turns`] are the turns whose first hit lands there.
+//! [`KO_WINDOW`], 0:49 to 0:53, is the one of a game with a lead-in of a bar: one or two turns at every bar count from
+//! 24 to 44 but 25, which [`fit_bars`] moves to 24 or 26.
 
 use serde::{Deserialize, Serialize};
 
 use crate::grid::Grid;
 
-/// When the K.O. must land, in seconds of the 61 s video: 0:49 to 0:53, both ends included.
+/// When the K.O. must land in a game whose turns start in the video's second bar, in seconds of the 61 s video: 0:49 to
+/// 0:53, both ends included.
 pub const KO_WINDOW: (f64, f64) = (49.0, 53.0);
 
 /// A video's bars at its snapped tempo, and when each two-bar turn aims and hits.
@@ -24,10 +27,20 @@ pub struct Clock {
     pub bpm: f64,
     /// A bar, in seconds ([`Grid::bar`]).
     pub bar: f64,
+    /// The bars before turn 1 aims: 1 for a line-up in the video's first bar, 0 where turn 1 aims from its first frame.
+    /// A record written before a game could choose reads as 1, which it was.
+    #[serde(default = "one_bar")]
+    pub lead: u32,
+}
+
+/// The lead-in of a clock that does not say: a bar.
+fn one_bar() -> u32 {
+    1
 }
 
 impl Clock {
-    /// The clock of a video at `tempo_bpm`, snapped as [`Grid::new`] snaps every episode's tempo.
+    /// The clock of a video at `tempo_bpm`, snapped as [`Grid::new`] snaps every episode's tempo, with a lead-in of one
+    /// bar.
     pub fn of_tempo(tempo_bpm: f64) -> Clock {
         let grid = Grid::new(tempo_bpm);
         Clock {
@@ -35,22 +48,33 @@ impl Clock {
             bars: u32::try_from(grid.n_bars).unwrap_or(u32::MAX),
             bpm: grid.bpm,
             bar: grid.bar,
+            lead: one_bar(),
         }
     }
 
-    /// When turn `n` (from 1) aims: the start of bar `2n`, `(2n - 1) * bar`.
+    /// The same clock with `lead` bars before turn 1 aims.
+    pub fn with_lead(self, lead: u32) -> Clock {
+        Clock { lead, ..self }
+    }
+
+    /// The first bar of turn `n` (from 1), counted from 0: the one it aims in, `lead + 2n - 2`.
+    pub fn aim_bar(&self, n: u32) -> u32 {
+        self.lead + 2 * n - 2
+    }
+
+    /// When turn `n` (from 1) aims: the start of its [`Clock::aim_bar`].
     pub fn t_aim(&self, n: u32) -> f64 {
-        (2.0 * f64::from(n) - 1.0) * self.bar
+        f64::from(self.aim_bar(n)) * self.bar
     }
 
-    /// When turn `n`'s first hit lands: the one of bar `2n + 1`, `2n * bar`.
+    /// When turn `n`'s first hit lands: the one of the bar after its aim bar.
     pub fn t_one(&self, n: u32) -> f64 {
-        2.0 * f64::from(n) * self.bar
+        f64::from(self.aim_bar(n) + 1) * self.bar
     }
 
-    /// When turn `n` ends: the end of bar `2n + 1`, `(2n + 1) * bar`, where turn `n + 1` aims.
+    /// When turn `n` ends: the end of its hit bar, where turn `n + 1` aims.
     pub fn t_end(&self, n: u32) -> f64 {
-        (2.0 * f64::from(n) + 1.0) * self.bar
+        f64::from(self.aim_bar(n) + 2) * self.bar
     }
 
     /// Eighth note `k` (0 to 7, 0 the one) of turn `n`'s hit bar, `t_one(n) + k * bar / 8`: when its later hits land.
@@ -59,23 +83,24 @@ impl Clock {
         self.t_one(n) + f64::from(k) * self.bar / 8.0
     }
 
-    /// How many turns the video holds after the line-up, `(bars - 1) / 2`: the last ends by the end of the video.
+    /// How many turns the video holds after the lead-in, `(bars - lead) / 2`: the last ends by the end of the video.
     pub fn max_turns(&self) -> u32 {
-        self.bars.saturating_sub(1) / 2
+        self.bars.saturating_sub(self.lead) / 2
     }
 
-    /// The turns (of the video's [`Clock::max_turns`]) whose first hit lands in [`KO_WINDOW`], in order.
-    pub fn ko_turns(&self) -> Vec<u32> {
-        let (from, to) = KO_WINDOW;
+    /// The turns (of the video's [`Clock::max_turns`]) whose first hit lands in `window` (seconds, both ends included),
+    /// in order.
+    pub fn ko_turns(&self, window: (f64, f64)) -> Vec<u32> {
+        let (from, to) = window;
         (1..=self.max_turns())
             .filter(|&n| (from..=to).contains(&self.t_one(n)))
             .collect()
     }
 
-    /// The mean of [`Clock::ko_turns`], or 10.5 when there is none (at 25 bars turns 10 and 11 hit either side of the
-    /// window).
-    pub fn ko_mean(&self) -> f64 {
-        let turns = self.ko_turns();
+    /// The mean of [`Clock::ko_turns`], or 10.5 when there is none (at 25 bars and [`KO_WINDOW`] turns 10 and 11 hit
+    /// either side of the window).
+    pub fn ko_mean(&self, window: (f64, f64)) -> f64 {
+        let turns = self.ko_turns(window);
         if turns.is_empty() {
             return 10.5;
         }
@@ -128,14 +153,14 @@ mod tests {
         ];
         for (bars, turns, mean) in table {
             let clock = at(bars);
-            assert_eq!(clock.ko_turns(), turns, "{bars} bars");
-            assert_eq!(clock.ko_mean(), mean, "{bars} bars");
+            assert_eq!(clock.ko_turns(KO_WINDOW), turns, "{bars} bars");
+            assert_eq!(clock.ko_mean(KO_WINDOW), mean, "{bars} bars");
         }
         // both ends of the window count: at 480 bpm (122 bars of exactly half a second) turn 49's first hit lands on
         // 0:49 and turn 53's on 0:53
         let fast = Clock::of_tempo(480.0);
         assert_eq!((fast.bars, fast.bar), (122, 0.5));
-        assert_eq!(fast.ko_turns(), [49, 50, 51, 52, 53]);
+        assert_eq!(fast.ko_turns(KO_WINDOW), [49, 50, 51, 52, 53]);
     }
 
     /// At 30 bars (a theme at 118 bpm) turn 12's first hit lands at 0:48.8, just before the K.O. window, and turn 13's
@@ -163,6 +188,21 @@ mod tests {
         close(clock.eighth(13, 1), 26.125 * bar);
         close(clock.eighth(13, 4), 26.5 * bar);
         close(clock.eighth(13, 7), 26.875 * bar);
+    }
+
+    /// Without a lead-in turn 1 aims from the first frame and its first hit lands a bar in; every turn comes a bar
+    /// earlier, and a video of an odd number of bars holds one turn fewer than one of the next even number.
+    #[test]
+    fn no_lead_in_starts_at_the_first_frame() {
+        let clock = at(31).with_lead(0);
+        assert_eq!((clock.t_aim(1), clock.t_one(1)), (0.0, clock.bar));
+        assert_eq!((clock.aim_bar(1), clock.aim_bar(14)), (0, 26));
+        for n in 1..=15 {
+            close(clock.t_one(n), at(31).t_one(n) - clock.bar);
+            assert_eq!(clock.t_end(n), clock.t_aim(n + 1), "turn {n}");
+        }
+        assert_eq!((clock.max_turns(), at(32).with_lead(0).max_turns()), (15, 16));
+        assert_eq!(clock.ko_turns((48.5, 53.5)), [13, 14]);
     }
 
     /// The turns that fit the video: the last ends by 61 s and one more would not. A video of one bar (the line-up
@@ -215,5 +255,9 @@ mod tests {
             serde_json::from_str::<Clock>(&json).expect("the clock reads back"),
             clock
         );
+        // one written before a game could choose its lead-in had a bar of it
+        let old = json.replace(",\"lead\":1", "");
+        assert_ne!(old, json);
+        assert_eq!(serde_json::from_str::<Clock>(&old).expect("an old clock reads"), clock);
     }
 }

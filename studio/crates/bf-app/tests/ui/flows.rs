@@ -82,6 +82,7 @@ impl Temp {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         }
     }
 }
@@ -320,10 +321,10 @@ fn a_whole_video_from_a_request_to_its_tick() {
     let temp = Temp::new("whole");
     let mut harness = sample_app_with(&temp, Some((REQUESTS.to_string(), 1_797_184_800)));
     wait_for(&mut harness, "the roster", |h| h.state().state.vm.roster.is_some());
-    // A request: the drawer, its row, "Make this video".
+    // A request: the drawer, its row, "Make this fight".
     press(&mut harness, "Requests 1");
     press(&mut harness, "Flute vs Trombone, 2 asked");
-    press(&mut harness, "Make this video");
+    press(&mut harness, "Make this fight");
     let vm = &harness.state().state.vm;
     assert_eq!(vm.draft.fighters, ["FLUTE".to_string(), "TROMBONE".to_string()]);
     // The drawer closes by itself over the fight cards.

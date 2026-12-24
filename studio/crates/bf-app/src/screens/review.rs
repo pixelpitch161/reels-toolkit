@@ -1,10 +1,12 @@
 //! The review wall (UR3, Task 8 of the autopilot plan; picture `AP_4` of the autopilot design): three fights of one
 //! pair of the run side by side, each looping its highlights, picked with 1, 2 or 3.
 //!
-//! Layout, inside the workspace: a header (the pair, which fights of how many, which pair of the run, its health or
-//! the share an uneven pair was made at, and the next pair's state on the right); three tiles side by side, each with
-//! its key, winner and HP left, its video at 9:16, its story tags, lead changes and K.O. (a Bar Fight's K.O. turn),
-//! its lead curve (a Bar Fight's turn strip) and "Pick n"; under them the key strip. The heard tile is marked by a
+//! Layout, inside the workspace: a header (the pair, "Bar Fight" where that is its game, which fights of how many, which
+//! pair of the run, its health or the share an uneven pair was made at, and the next pair's state on the right); three
+//! tiles side by side, each with its key, winner and HP left, its video at 9:16, its story tags (`story::telling`; each
+//! whole or not at all) with its lead changes and K.O. (a Bar Fight's K.O. turn) at the right, its lead curve (a Bar
+//! Fight's or a Stage Dive's turn strip, all three on one scale) as wide as the tile's inside, and "Pick n"; nothing of a
+//! tile is drawn outside it. Under them the key strip. The heard tile is marked by a
 //! 1.5 px `TEXT` outline, never by a colour; the pointer moving onto a tile pushes `Listen(i)` (only then, so Left
 //! and Right move the sound off a pointer that rests on a tile).
 //!
@@ -18,16 +20,19 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
-use super::autopilot::{pair_names, pair_title, tag};
-use super::cards::winner_words;
+use super::autopilot::pair_names;
+use super::cards::{named_line, result_parts, tags_line, winner_words};
 use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
+use crate::model::draft::game_prefix;
 use crate::model::health;
 use crate::model::story::{self, StoryView};
 use crate::state::review::{WallAction, WallSlot};
 use crate::state::{Action, ViewModel};
-use crate::theme::{GROUND, LINE, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, small, strong, title};
+use crate::theme::{
+    CONTROL_H, GROUND, LINE, MUTED, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, small, strong, title,
+};
 use crate::widgets::buttons;
 use crate::widgets::chips::fighter_bar;
 use crate::widgets::ribbon::{self, RibbonScale};
@@ -47,8 +52,12 @@ const HEADER_H: f32 = 64.0;
 const STRIP_H: f32 = 44.0;
 const TILE_GAP: f32 = 16.0;
 const TILE_PAD: f32 = 14.0;
-/// Under the video: the tags line, the curve, Pick.
-const BELOW_H: f32 = 24.0 + 28.0 + 30.0 + 3.0 * 8.0;
+/// Between a tile's lines.
+const LINE_GAP: f32 = 8.0;
+/// A tile's story: the tags line and the curve, with the gap under each.
+const STORY_H: f32 = CONTROL_H + LINE_GAP + turn_strip::SMALL_H + LINE_GAP;
+/// Under the video: its gap, the story, Pick.
+const BELOW_H: f32 = LINE_GAP + STORY_H + 28.0;
 /// Above the video: the key and the winner.
 const ABOVE_H: f32 = 30.0 + 10.0;
 
@@ -79,8 +88,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         }
         return;
     };
-    let fight = pair.request.as_ref().map(|r| r.fight.as_str());
-    let names = pair_names(&pair.fighters, fight);
+    let names = pair_names(&pair.fighters);
     let inner = Rect::from_min_max(
         pos2(full.min.x + PAD_X, full.min.y + PAD_TOP),
         pos2(full.max.x - PAD_X, full.max.y),
@@ -98,14 +106,13 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         ui.spacing_mut().item_spacing.x = 12.0;
         plain(
             ui,
-            RichText::new(pair_title(&pair.fighters, fight))
-                .font(title())
-                .color(TEXT),
+            RichText::new(wording::pair(&pair.fighters)).font(title()).color(TEXT),
         );
         let first = pair.shown + 1;
         let last = pair.shown + vm.review.slots.len().max(1);
+        let game = game_prefix(pair.show.game);
         let words = format!(
-            "Fights {first} to {last} of {} · pair {} of {}",
+            "{game}Fights {first} to {last} of {} · pair {} of {}",
             pair.order.len(),
             at + 1,
             run.pairs.len()
@@ -121,9 +128,14 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
             names[side.min(1)],
             (share * 100.0).round()
         ),
-        None => fight
-            .and_then(|f| vm.requests.rows.iter().find(|r| r.fight == f))
-            .map(|row| health::line(&vm.health_in(row, pair.show.game), [&names[0], &names[1]]))
+        None => (pair.request.as_ref())
+            .and_then(|link| vm.requests.rows.iter().find(|r| r.fight == link.fight))
+            .map(|row| {
+                health::line(
+                    &vm.health_on(row, pair.show.game, pair.show.bar),
+                    [&names[0], &names[1]],
+                )
+            })
             .unwrap_or_else(|| "Added by you, not checked".to_string()),
     };
     plain(&mut c, RichText::new(health_words).font(small()).color(MUTED));
@@ -138,6 +150,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
     });
     let stories: Vec<_> = vm.review.slots.iter().filter_map(|s| s.story.clone()).collect();
     let scale = RibbonScale::of(&stories);
+    let span = turn_strip::shared_span(stories.iter());
     let rects: Vec<Rect> = (0..vm.review.slots.len().min(3))
         .map(|i| {
             Rect::from_min_size(
@@ -159,7 +172,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, wall: [Option<&TextureHandle>; 3], out:
         push(out, WallAction::Listen(i));
     }
     for (i, (slot, rect)) in vm.review.slots.iter().zip(rects).enumerate() {
-        tile(ui, vm, &names, colours, scale, i, slot, rect, wall[i], out);
+        tile(ui, vm, &names, colours, (scale, span), i, slot, rect, wall[i], out);
     }
     // the key strip
     let strip = Rect::from_min_max(pos2(inner.min.x, inner.max.y - STRIP_H), inner.max);
@@ -211,7 +224,7 @@ fn next_words(run: &Run, at: usize) -> String {
         .enumerate()
         .skip(at + 1)
         .chain(run.pairs.iter().enumerate().take(at));
-    let title = |p: &RunPair| pair_title(&p.fighters, p.request.as_ref().map(|r| r.fight.as_str()));
+    let title = |p: &RunPair| wording::pair(&p.fighters);
     for (_, p) in later {
         match p.stage {
             Stage::OnWall | Stage::Skipped => return format!("Next: {} · ready", title(p)),
@@ -246,7 +259,7 @@ fn tile(
     vm: &ViewModel,
     names: &[String; 2],
     colours: [[u8; 3]; 2],
-    scale: RibbonScale,
+    (scale, span): (RibbonScale, Option<(f32, f32)>),
     i: usize,
     slot: &WallSlot,
     rect: Rect,
@@ -273,7 +286,8 @@ fn tile(
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
     );
-    c.spacing_mut().item_spacing = vec2(8.0, 8.0);
+    c.set_clip_rect(rect.intersect(ui.clip_rect()));
+    c.spacing_mut().item_spacing = vec2(8.0, LINE_GAP);
     let story = slot.story.as_ref();
     // the key and the winner
     c.horizontal(|ui| {
@@ -287,6 +301,12 @@ fn tile(
         // a Stage Dive's winners as its result words name them, in their side's colour
         let won = story.and_then(|s| Some((s.winner?, winner_words(s, names)?, s)));
         match won {
+            Some((w, _, s)) if s.game == Game::BarFight => {
+                fighter_bar(ui, colours[w.min(1)], 16.0);
+                let (who, facts) = result_parts(s, names);
+                let room = ui.available_width();
+                named_line(ui, (&who, &facts), room, (strong(), TEXT_STRONG));
+            }
             Some((w, words, s)) => {
                 let colour = turn_strip::side_color(s, w, colours, vm.roster.as_ref());
                 fighter_bar(ui, colour, 16.0);
@@ -331,30 +351,20 @@ fn tile(
     }
     // the tags, lead changes and K.O.
     if let Some(s) = story {
-        c.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for t in crate::model::story::tags(s) {
-                tag(ui, t.words());
-            }
-            let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
-            plain(
-                ui,
-                RichText::new(format!("{changes} · {}", ko_words(s)))
-                    .font(small())
-                    .color(MUTED),
-            );
-        });
+        let w = inner.width();
+        let changes = wording::plural(u64::from(s.lead_changes), "lead change", "lead changes");
+        let facts = format!("{changes} · {}", ko_words(s));
+        tags_line(&mut c, w, &story::telling(s, &[], 0), &facts);
         // the lead curve, or a Bar Fight's or a Stage Dive's turn strip
-        let w = c.available_width();
         match s.game {
             Game::Boxing => ribbon::small(&mut c, s, colours, w, scale),
             Game::BarFight | Game::StageDive => {
                 let colours = turn_strip::turn_colors(s, colours, vm.roster.as_ref());
-                turn_strip::small(&mut c, s, &colours, w)
+                turn_strip::small(&mut c, s, &colours, names, w, span)
             }
         };
     } else {
-        c.add_space(24.0 + 28.0 + 8.0);
+        c.add_space(STORY_H);
     }
     c.horizontal(|ui| {
         if story.is_some() {

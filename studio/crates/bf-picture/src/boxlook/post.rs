@@ -11,7 +11,7 @@ use crate::np;
 use crate::post;
 use crate::raster::{self, Frame};
 use crate::ring::FrameReport;
-use crate::ring::frame::{spot_beam, spot_can};
+use crate::ring::frame::spot_beam;
 
 /// The post chain's choices this frame. `Default` is Boxing's (no lens: the kit cannot know the subject; the
 /// beam's strength and tint; no tint).
@@ -21,7 +21,7 @@ pub struct PostNow {
     pub lens: Option<((f64, f64, f64), f64)>,
     /// The spot's beam from the can, with its strength and tint (Boxing: 0.10 + 0.04 wk, [255, 246, 230]); `None`:
     /// no beam. Boxing's own beam (`ring::frame::spot_beam`) from the rig's spot down to the pool round its aim, its
-    /// can (`spot_can`) glowing when it is near the top of the frame; drawn in a perspective view only (looking straight down
+    /// can glowing when it is near the top of the frame; drawn in a perspective view only (looking straight down
     /// there is no wedge of light to see).
     pub beam: Option<(f64, V3)>,
     /// A colour multiplier after the grade (Boxing's venues tint here; 1 is none).
@@ -98,7 +98,6 @@ pub(super) fn chain(
         let r = spot_beam(&mut img64, cam, spot.pos, spot.aim, spot.cos.0, beam_k, tint);
         report.hull_errors += r.hull_errors;
         report.hull_fallbacks += r.hull_fallbacks;
-        spot_can(&mut img64, cam, spot.pos);
     }
     lap("beam");
     hooks.air(&mut img64, view);

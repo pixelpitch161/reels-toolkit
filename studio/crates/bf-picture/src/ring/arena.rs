@@ -127,6 +127,10 @@ impl PictureCtx {
             fr.pil = e.back(self, cam, t, fs);
             return;
         }
+        if let Some(r) = &self.remaster {
+            fr.pil = r.back(self, cam, t, fs);
+            return;
+        }
         if self.venue.is_some() {
             return self.venue_arena(fr, cam, l, t, fs);
         }

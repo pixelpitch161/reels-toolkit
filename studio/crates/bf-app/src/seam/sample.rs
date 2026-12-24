@@ -205,7 +205,8 @@ pub fn roster() -> Roster {
         .map(|&(section, display, hex)| {
             let name = display.to_uppercase();
             RosterEntry {
-                display: display.to_string(),
+                // (as the real roster is shown: "French horn")
+                display: crate::wording::display_name(&name),
                 section,
                 color: rgb(hex),
                 available: true,
@@ -378,7 +379,7 @@ fn lead_changes(lead: &[(f32, f32)]) -> Vec<f32> {
 }
 
 /// `seed`'s [`story`] as a Bar Fight, for the screens' tests: 3 a side at 118 bpm (30 bars, a bar 61/30 s long), the
-/// winners' side shooting the odd turns of 13, the K.O. in turn 13 (0:52.9) with 412 shown HP left. A ball pops in
+/// winners' side shooting the odd turns of 13, the K.O. in turn 13 (0:50.8) with 412 shown HP left. A ball pops in
 /// turns 5, 8, 11 and 13, the specials come in turns 7 to 10 (LV2, then LV3) and 12 (the losers' low special), and
 /// turn 3's shot only hits cover.
 pub fn bar_story(seed: u64) -> StoryView {
@@ -398,22 +399,23 @@ pub fn bar_story(seed: u64) -> StoryView {
     };
     let turns = (1..=13u32)
         .map(|n| TurnMark {
-            t: 2.0 * f64::from(n) * bar,
+            t: f64::from(2 * n - 1) * bar,
             side: if n % 2 == 1 { winners } else { 1 - winners },
             ball: ((n - 1) / 2 % 3) as u8,
             damage: if n == 3 { 0.0 } else { 60.0 + 30.0 * f64::from(n % 4) },
             friendly: 0.0,
             pops: u8::from(matches!(n, 5 | 8 | 11 | 13)),
             own_pops: 0,
+            glasses: 0,
+            struck: (n != 3).then_some((if n % 2 == 1 { 1 - winners } else { winners }, ((n - 1) / 2 % 3) as u8)),
             special: special(n),
             ko: n == 13,
             cover_only: n == 3,
-            through_hole: false,
             lost: false,
         })
         .collect();
     StoryView {
-        t_ko: Some(26.0 * bar),
+        t_ko: Some(25.0 * bar),
         winner_hp: 412.0,
         hp_x: 10.0,
         game: Game::BarFight,
@@ -507,6 +509,8 @@ pub fn dive_story(seed: u64) -> StoryView {
             friendly: 0.0,
             pops: outs.len() as u8,
             own_pops: 0,
+            glasses: 0,
+            struck: None,
             special: special.map(|s| {
                 (
                     if s == Slot::Low { 0 } else { s as u8 + 1 },
@@ -515,7 +519,6 @@ pub fn dive_story(seed: u64) -> StoryView {
             }),
             ko,
             cover_only: false,
-            through_hole: false,
             lost: false,
         });
         marks.push(Mark {

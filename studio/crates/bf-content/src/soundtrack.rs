@@ -348,6 +348,13 @@ impl<'a> SoundBuild<'a> {
         }
     }
 
+    /// The master of a Bar Fight's `mix`, with what it lays on late (`bf_sound::polish::blows`). `None` under Classic,
+    /// which has no Bar Fight.
+    pub fn master_late(&self, mix: &Mix, late: &polish::Late) -> Option<Soundtrack> {
+        self.plan(None)
+            .map(|plan| polish::master_late(mix, &self.levels(), &plan, late).0)
+    }
+
     /// The Composed master with what it did (each fighter's trim, the loudness reached); `None` under Classic.
     pub fn master_report(&self, mix: &Mix) -> Option<(Soundtrack, polish::Report)> {
         self.plan(None)

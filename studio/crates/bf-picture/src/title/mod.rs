@@ -43,6 +43,7 @@
 //! (`tests/title_frames.rs`).
 
 pub mod bold;
+pub(crate) mod burst;
 pub mod fx;
 pub mod layout;
 pub mod panels;
@@ -140,8 +141,10 @@ pub struct TitleCard {
     crack: Vec<Vec<(f64, f64)>>,
     /// The looks' things across the divider on the bold card ([`Look::title_deco`]): whose, pictures and opacities.
     deco: Vec<(usize, (RgbF, Img<f64>))>,
-    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it.
-    worn: [Option<[Img<u8>; 2]>; 2],
+    /// What each big ball wears on the bold card ([`Look::title_worn`]): behind it, and in front of it; its pictures.
+    worn: [Vec<[Img<u8>; 2]>; 2],
+    /// Whether a panel stays where it is on the bold card ([`Look::title_panel_stays`]).
+    stays: [bool; 2],
     /// The looks' things on a ball of the bold card ([`Look::title_sticker`]).
     stickers: Vec<Sticker>,
     /// Whose worn things are gone, and which stickers, once the card is broken ([`Look::title_bare_fall`]).
@@ -152,6 +155,8 @@ pub struct TitleCard {
     bold: Option<Box<bold::Bold>>,
     /// When the Main Event's card opens and closes ([`TitleCard::into_walk`]); `None` is any other card.
     walk: Option<walk::Walk>,
+    /// When the remaster's card breaks and comes back ([`TitleCard::into_burst`]); `None` is any other card.
+    burst: Option<burst::Burst>,
     /// The opening's hooks on the bold card ([`TitleCard::with_opening`]): the blocks, the requester's bubble,
     /// and with `together` the order of the slams.
     opening: Option<Box<crate::bold::opening::OpeningFx>>,
@@ -446,7 +451,13 @@ impl TitleCard {
         let deco = (0..2)
             .filter_map(|k| Some((k, looks[k].look.title_deco(k, &layout)?)))
             .collect();
-        let worn = [0, 1].map(|k| looks[k].look.title_worn(k, layout.balls[k].r));
+        let worn = [0, 1].map(|k| {
+            let look = looks[k].look;
+            (0..look.title_worn_frames())
+                .map_while(|i| look.title_worn_frame(k, layout.balls[k].r, i))
+                .collect()
+        });
+        let stays = [0, 1].map(|k| looks[k].look.title_panel_stays());
         let bare_fall = [0, 1].map(|k| looks[k].look.title_bare_fall());
         let (gone, stickers) = (0..2)
             .filter_map(|k| Some((bare_fall[k], looks[k].look.title_sticker(k, &layout)?)))
@@ -465,11 +476,13 @@ impl TitleCard {
             crack: fx::crack_pts(),
             deco,
             worn,
+            stays,
             stickers,
             bare_fall,
             gone,
             bold: None,
             walk: None,
+            burst: None,
             opening: None,
         })
     }
@@ -517,6 +530,9 @@ impl TitleCard {
         if let Some(w) = &self.walk {
             return w.door_offset(t);
         }
+        if let Some(b) = &self.burst {
+            return b.door_offset(t);
+        }
         if self.bold.is_some() {
             return bold::door_offset(&self.grid, t);
         }
@@ -544,7 +560,7 @@ impl TitleCard {
     ///
     /// The bold card's is [`bold::cover_frame`]: the last frame before beat 4. So is the Main Event's.
     pub fn cover_frame(&self) -> usize {
-        if self.bold.is_some() || self.walk.is_some() {
+        if self.bold.is_some() || self.walk.is_some() || self.burst.is_some() {
             return bold::cover_frame(&self.grid);
         }
         cover_frame(&self.grid)
@@ -563,9 +579,10 @@ impl TitleCard {
     /// tag, the words and the crack opaque) at its place for `t`, shaken as one piece; over the shut card come
     /// the slam effects. The result is clipped to 0..255 and cut to bytes.
     ///
-    /// The Main Event's card ([`TitleCard::into_walk`]) is part of its hall, which draws it: nothing is drawn here.
+    /// The Main Event's card ([`TitleCard::into_walk`]) and the remaster's ([`TitleCard::into_burst`]) are part of their
+    /// halls, which draw them: nothing is drawn here.
     pub fn draw_logged(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
-        if self.walk.is_some() {
+        if self.walk.is_some() || self.burst.is_some() {
             return;
         }
         assert!(

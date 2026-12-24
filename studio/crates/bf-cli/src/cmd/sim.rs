@@ -250,7 +250,6 @@ fn turn_line(m: &Match, turn: &Turn) -> String {
     let played = match &turn.play {
         Play::Shot => attack.to_string(),
         Play::Special { name, .. } => name.clone(),
-        Play::Open => format!("{attack}, opening a way"),
         Play::Lost => "loses the turn (its balls were frozen)".to_string(),
         Play::Over => "never shoots: the damage left goes off".to_string(),
     };
@@ -268,10 +267,15 @@ fn turn_line(m: &Match, turn: &Turn) -> String {
             StatusKind::Frozen => effect_at(&mut effects, key).frozen = true,
             StatusKind::Weakened => effect_at(&mut effects, key).weakened = true,
             StatusKind::Shield => effect_at(&mut effects, key).domed = true,
-            StatusKind::Healed(hp) => effect_at(&mut effects, key).healed += hp,
+            StatusKind::Healed(hp) | StatusKind::Returned(hp) => effect_at(&mut effects, key).healed += hp,
             StatusKind::Pending => effect_at(&mut effects, key).pending = true,
-            // a thaw, a weakness spent and a dome breaking say nothing that the turn's words and its hits do not
-            StatusKind::Thawed | StatusKind::Recovered | StatusKind::ShieldBroken => {}
+            // a thaw, a weakness spent, a dome's end and a shell breaking say nothing that the turn's words and its hits
+            // do not
+            StatusKind::Thawed
+            | StatusKind::Recovered
+            | StatusKind::ShieldBroken
+            | StatusKind::ShieldGone
+            | StatusKind::Shell => {}
         }
     }
     let shown: Vec<String> = effects
@@ -347,14 +351,10 @@ mod tests {
         Hit {
             t: 30.0,
             ball,
-            by: 0,
             from_turn,
             damage,
-            friendly: false,
             popped,
-            shielded: false,
-            x: 0.0,
-            y: 0.0,
+            ..Hit::default()
         }
     }
 
@@ -426,14 +426,12 @@ mod tests {
     fn a_turn_line_with_no_hit() {
         let mut m = sample();
         let trace = m.turns.iter().flat_map(|t| &t.traces).next().cloned().expect("a trace");
-        let mut t = turn(&m, 2, Side::B, Some(5), Play::Open);
+        let mut t = turn(&m, 2, Side::B, Some(5), Play::Shot);
         t.traces = vec![Trace {
             contacts: vec![(0.5, 0)],
             ..trace
         }];
-        let open = format!("t2 B3 TUBA {}, opening a way -> cover", attack("TUBA"));
-        assert_eq!(turn_line(&m, &t), open);
-        t.play = Play::Shot;
+        assert_eq!(turn_line(&m, &t), format!("t2 B3 TUBA {} -> cover", attack("TUBA")));
         t.traces[0].contacts.clear();
         assert_eq!(turn_line(&m, &t), format!("t2 B3 TUBA {} -> nothing", attack("TUBA")));
         let t = turn(&m, 4, Side::A, None, Play::Lost);
@@ -452,23 +450,29 @@ mod tests {
     /// says where it went off (final review A, Minor 1).
     #[test]
     fn the_outcome_names_the_ko_turn_as_the_cards_do() {
-        let m = crate::bar_matches::cornet(171);
-        assert_eq!(m.ko_turn, Some(14), "the match has the K.O. in turn 14");
+        use crate::bar_matches::{first, sample, sticky, went_off};
+        let told = |m: &Match| {
+            let winner = m.names[m.winner.expect("a winner").index()].clone();
+            (winner, m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."))
+        };
+        let m = first(sticky, went_off);
+        let (winner, n, _) = told(&m);
         assert_eq!(
             outcome(&m),
             format!(
-                "CORNET wins by K.O. in turn 13, the damage it left popping the last ball at turn 14's aim ({})",
-                secs(m.clock.t_aim(14))
+                "{winner} wins by K.O. in turn {}, the damage it left popping the last ball at turn {n}'s aim ({})",
+                n - 1,
+                secs(m.clock.t_aim(n))
             )
         );
-        let m = crate::bar_matches::sample(1176);
-        assert_eq!(
-            outcome(&m),
-            format!(
-                "TUBA wins by K.O. in turn 13, the last ball popping at {}",
-                secs(m.t_ko.expect("a K.O."))
-            )
+        let m = first(sample, |m| m.winner.is_some() && !went_off(m));
+        let (winner, n, t) = told(&m);
+        let pops = format!(
+            "{winner} wins by K.O. in turn {n}, the last ball popping at {}",
+            secs(t)
         );
-        assert_eq!(outcome(&crate::bar_matches::sample(2)), "no K.O.: the turns run out");
+        assert_eq!(outcome(&m), pops);
+        let m = first(sample, |m| m.winner.is_none());
+        assert_eq!(outcome(&m), "no K.O.: the turns run out");
     }
 }

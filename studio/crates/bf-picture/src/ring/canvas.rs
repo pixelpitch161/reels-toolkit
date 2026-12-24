@@ -155,7 +155,7 @@ impl PictureCtx {
     pub(super) fn floor(&self, cam: &Cam, l: &Lights, arr: &mut Img<f32>, depth: &mut Img<f32>, t: f64) {
         let (xs, ys) = pixels();
         let (gx, gz, dd) = cam.ground_hit(xs, ys, FLOOR_Y);
-        if self.entrance.is_some() {
+        if self.own_hall() {
             // the hall is laid over the floor: only how far away it is counts
             for (d, v) in depth.data.iter_mut().zip(&dd) {
                 *d = *v as f32;
@@ -219,6 +219,9 @@ impl PictureCtx {
         };
         if let Some(e) = &self.entrance {
             return e.post(fr, cam, corner, shift);
+        }
+        if let Some(r) = &self.remaster {
+            return r.post(fr, cam, corner, shift);
         }
         for f in &self.scene.posts[corner] {
             let ctr = v3::mean(&f.q);
@@ -357,9 +360,10 @@ impl PictureCtx {
             ys: &ys,
             xs: &xs,
         };
-        let mut alb: Vec<V3> = match (&self.entrance, &self.venue) {
-            (Some(e), _) => (0..n).map(|j| e.canvas(sxp[j], szp[j])).collect(),
-            (_, Some(v)) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
+        let mut alb: Vec<V3> = match (&self.entrance, &self.remaster, &self.venue) {
+            (Some(e), ..) => (0..n).map(|j| e.canvas(sxp[j], szp[j])).collect(),
+            (_, Some(r), _) => (0..n).map(|j| r.canvas(sxp[j], szp[j])).collect(),
+            (.., Some(v)) => (0..n).map(|j| v.canvas(sxp[j], szp[j], t)).collect(),
             _ => (0..n).map(|j| canvas_albedo(sxp[j], szp[j])).collect(),
         };
         // (an arena) the floor the effects were made on, for their light: see `venue_fx` below

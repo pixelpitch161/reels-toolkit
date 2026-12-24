@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use bf_core::fightfile::{FightFile, VENUE_MOODS, VENUES};
+use bf_core::fightfile::{FightFile, VENUE_MOODS, VENUES, venue_moods};
 use bf_core::recording::Recording;
 use bf_picture::Rgb8;
 
@@ -36,12 +36,14 @@ pub const WEAK: f64 = 0.7;
 /// An arena as a fight file names it: `(venue, venue_mood)`.
 pub type Arena = (&'static str, &'static str);
 
-/// Every arena the check draws: the original first, then each venue, then each other mood of the Main Event (a
-/// mood changes the Main Event's canvas). Made from the fight file's own lists, so a new arena is checked as soon
+/// Every arena the check draws: the original first, then each venue, then each other mood of the arenas that
+/// have some (a mood changes the canvas). Made from the fight file's own lists, so a new arena is checked as soon
 /// as a fight file can name it.
 pub fn arenas() -> Vec<Arena> {
     let mut out: Vec<Arena> = VENUES.iter().map(|v| (*v, VENUE_MOODS[0])).collect();
-    out.extend(VENUE_MOODS[1..].iter().map(|m| ("main_event", *m)));
+    for v in VENUES {
+        out.extend(venue_moods(v).iter().skip(1).map(|m| (v, *m)));
+    }
     out
 }
 
@@ -243,10 +245,12 @@ mod tests {
         for v in VENUES {
             assert!(a.iter().any(|x| x.0 == v), "{v} is not checked");
         }
-        for m in VENUE_MOODS {
-            assert!(a.contains(&("main_event", m)), "the Main Event's {m} is not checked");
+        for v in ["main_event", "remaster"] {
+            for m in venue_moods(v) {
+                assert!(a.contains(&(v, *m)), "{v} in {m} is not checked");
+            }
         }
-        assert_eq!(a.len(), VENUES.len() + VENUE_MOODS.len() - 1);
+        assert_eq!(a.len(), VENUES.len() + 2 * 5);
     }
 
     #[test]

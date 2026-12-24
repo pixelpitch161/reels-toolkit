@@ -8,6 +8,7 @@ members = [
     "crates/bf-picture",
     "crates/bf-sound",
     "crates/bf-content",
+    "crates/bf-shows",
     "crates/bf-export",
     "crates/bf-cli",
     "crates/bf-testdata",
@@ -33,6 +34,7 @@ bf-story = { path = "crates/bf-story" }
 bf-picture = { path = "crates/bf-picture" }
 bf-sound = { path = "crates/bf-sound" }
 bf-content = { path = "crates/bf-content" }
+bf-shows = { path = "crates/bf-shows" }
 bf-export = { path = "crates/bf-export" }
 bf-app = { path = "crates/bf-app" }
 bf-pack = { path = "crates/bf-pack" }
@@ -70,6 +72,25 @@ opt-level = 3
 lto = "thin"
 codegen-units = 16
 debug = 1
+
+# Bar Fight's benches (`cargo run --profile show -p bf-shows --bin show`, `--bin film`) and quick tests: the release code,
+# but built for a short wait after a change to one show or to the page (seconds, where release takes minutes).
+[profile.show]
+inherits = "release"
+lto = "off"
+debug = 0
+incremental = true
+
+[profile.show.package.bf-shows]
+opt-level = 1
+codegen-units = 64
+
+[profile.show.package.bf-content]
+opt-level = 1
+codegen-units = 128
+
+[profile.show.package.bf-picture]
+codegen-units = 64
 
 [profile.dev]
 opt-level = 1

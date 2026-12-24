@@ -266,6 +266,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::timpani::busy(f, o)
         || super::acoustic::holds(f, o)
         || super::trombone::busy(f, o)
+        || super::piano::special(f, o)
         || super::marimba::busy(f, o)
         || special(f, o)
 }

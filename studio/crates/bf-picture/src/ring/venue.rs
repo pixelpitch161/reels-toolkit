@@ -39,6 +39,8 @@ pub enum Kind {
     Cathedral,
     /// AR12: ice rink.
     Rink,
+    /// The remaster (2026-12-24): the Main Event as it was before The entrance, drawn again.
+    Remaster,
 }
 
 impl Kind {
@@ -57,12 +59,14 @@ impl Kind {
             "warehouse_cage" => Kind::Cage,
             "cathedral" => Kind::Cathedral,
             "ice_rink" => Kind::Rink,
+            "remaster" => Kind::Remaster,
             _ => return None,
         })
     }
 }
 
-/// The Main Event's moods (`picture.venue_mood`).
+/// The moods of the Main Event and of the remaster (`picture.venue_mood`): the first five are the same, the sixth is each
+/// one's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
     Purple,
@@ -71,17 +75,19 @@ pub enum Mood {
     BlackGold,
     Classic,
     WinterGala,
+    Emerald,
 }
 
 impl Mood {
     /// Every mood, in the order of [`bf_core::fightfile::VENUE_MOODS`].
-    pub const ALL: [Mood; 6] = [
+    pub const ALL: [Mood; 7] = [
         Mood::Purple,
         Mood::RedHot,
         Mood::IceBlue,
         Mood::BlackGold,
         Mood::Classic,
         Mood::WinterGala,
+        Mood::Emerald,
     ];
 
     /// The mood a fight file's `picture.venue_mood` names; Purple for any other word.
@@ -92,6 +98,16 @@ impl Mood {
             "black_gold" => Mood::BlackGold,
             "classic_boxing" => Mood::Classic,
             "winter_gala" => Mood::WinterGala,
+            "emerald" => Mood::Emerald,
+            _ => Mood::Purple,
+        }
+    }
+
+    /// This mood in arena `kind`: Purple where the arena does not have it.
+    pub fn at(self, kind: Kind) -> Mood {
+        match (kind, self) {
+            (Kind::Main, Mood::Emerald) | (Kind::Remaster, Mood::WinterGala) => Mood::Purple,
+            (Kind::Main | Kind::Remaster, mood) => mood,
             _ => Mood::Purple,
         }
     }
@@ -213,6 +229,7 @@ pub fn wxz(sx: f64, sz: f64) -> (f64, f64) {
 
 impl Venue {
     pub fn new(kind: Kind, mood: Mood, col: [V3; 2]) -> Venue {
+        let mood = mood.at(kind);
         let dull = [
             [86.0, 70.0, 118.0],
             [118.0, 74.0, 104.0],
@@ -250,6 +267,19 @@ impl Venue {
                     spot: light.spot,
                     beam: light.beam,
                     beam_tint: light.beam_tint,
+                    ..base
+                }
+            }
+            Kind::Remaster => {
+                let light = super::remaster::light(mood);
+                Pal {
+                    amb: light.amb,
+                    sky: [0.08, 0.06, 0.12],
+                    spot: light.spot,
+                    beam: light.beam,
+                    beam_tint: light.beam_tint,
+                    tint: light.tint,
+                    lights_k: 0.7,
                     ..base
                 }
             }
@@ -524,7 +554,7 @@ impl Venue {
             pal,
             col,
             props,
-            mood: if kind == Kind::Main { mood } else { Mood::Purple },
+            mood,
             dark: 0.0,
             pale: false,
         };
@@ -565,6 +595,12 @@ impl Venue {
         self.kind == Kind::Main
     }
 
+    /// Whether this arena paints its own hall, posts, canvas, card and health: the Main Event (`ring::entrance`) and the
+    /// remaster (`ring::remaster`). Their camera stands still.
+    pub fn own_hall(&self) -> bool {
+        matches!(self.kind, Kind::Main | Kind::Remaster)
+    }
+
     /// Restyles the scene: the skirt, the posts, the stands and the crowd.
     pub fn restyle(&self, s: &mut Scene) {
         s.skirt_faces = self.skirt_faces();
@@ -595,7 +631,7 @@ impl Venue {
                     (0.08..0.92).contains(&u)
                 });
             }
-            Kind::Main | Kind::Lights | Kind::Hall => {
+            Kind::Main | Kind::Remaster | Kind::Lights | Kind::Hall => {
                 // aisles
                 let n = if self.kind == Kind::Hall { 6.0 } else { 8.0 };
                 s.crowd.retain(|q| {
@@ -614,7 +650,7 @@ impl Venue {
             u < 0.04 || u > 0.96
         };
         match self.kind {
-            Kind::Main => {
+            Kind::Main | Kind::Remaster => {
                 if top {
                     [54.0, 46.0, 74.0]
                 } else {
@@ -755,7 +791,7 @@ impl Venue {
         let odd = j % 2 == 1;
         let g = |a: V3, k: f64| if odd { sc(a, k) } else { a };
         match self.kind {
-            Kind::Main => [[34.0, 30.0, 58.0], [150.0, 140.0, 184.0], [34.0, 30.0, 58.0]][band],
+            Kind::Main | Kind::Remaster => [[34.0, 30.0, 58.0], [150.0, 140.0, 184.0], [34.0, 30.0, 58.0]][band],
             Kind::Hall => match band {
                 1 => [214.0, 170.0, 84.0],
                 _ => g([128.0, 22.0, 34.0], 0.7),
@@ -843,7 +879,7 @@ impl Venue {
             }
         };
         match self.kind {
-            Kind::Main => {
+            Kind::Main | Kind::Remaster => {
                 add(0.085, 0.0, POST_H, [190.0, 190.0, 204.0], 6);
                 pads(&mut add, 0.16, corner_col);
                 add(0.11, POST_H, POST_H + 0.06, [220.0, 220.0, 230.0], 6);
@@ -945,7 +981,7 @@ impl Venue {
         let r = (x * x + z * z).sqrt();
         let none = [0.0; 3];
         match self.kind {
-            Kind::Main => ([46.0, 40.0, 62.0], none),
+            Kind::Main | Kind::Remaster => ([46.0, 40.0, 62.0], none),
             Kind::Hall => {
                 // red carpet with a gold border near the pit wall
                 let mut c = sc([120.0, 22.0, 34.0], 0.9 + 0.1 * vnoise(x * 6.0, z * 6.0));
@@ -1065,6 +1101,7 @@ impl Venue {
         let edge = m > AP - 0.08;
         match self.kind {
             Kind::Main => super::entrance::print(self.mood, sx, sz),
+            Kind::Remaster => super::remaster::print(self.mood, sx, sz),
             Kind::Hall => {
                 if edge {
                     return [214.0, 170.0, 84.0];
@@ -1389,7 +1426,7 @@ impl Venue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bf_core::fightfile::{VENUE_MOODS, VENUES};
+    use bf_core::fightfile::{VENUE_MOODS, VENUES, venue_moods};
 
     /// Every arena word a fight file may hold names an arena here (`original` none), every mood word a mood.
     #[test]
@@ -1411,10 +1448,18 @@ mod tests {
                 Mood::IceBlue,
                 Mood::BlackGold,
                 Mood::Classic,
-                Mood::WinterGala
+                Mood::WinterGala,
+                Mood::Emerald
             ]
         );
-        // a mood only means something in the Main Event
+        // each arena has the moods that the fight file says it has
+        for (i, w) in VENUES.iter().enumerate().skip(1) {
+            let kind = Kind::from_word(w).expect("an arena");
+            for (m, word) in moods.iter().zip(VENUE_MOODS) {
+                let has = venue_moods(w).contains(&word) || word == VENUE_MOODS[0];
+                assert_eq!(m.at(kind) == *m, has, "{i} {w} {word}");
+            }
+        }
         let col = [[200.0, 80.0, 40.0], [40.0, 80.0, 200.0]];
         assert_eq!(Venue::new(Kind::Neon, Mood::RedHot, col).mood, Mood::Purple);
         assert_eq!(Venue::new(Kind::Main, Mood::RedHot, col).mood, Mood::RedHot);
@@ -1434,7 +1479,7 @@ mod tests {
                 _ => assert_eq!(d, 0.0, "{w}"),
             }
         }
-        for w in &VENUE_MOODS {
+        for w in venue_moods("main_event") {
             let d = dark(Kind::Main, Mood::from_word(w));
             match *w {
                 "black_gold" => assert_eq!(d, 1.0, "{w}"),
@@ -1454,7 +1499,7 @@ mod tests {
             let kind = Kind::from_word(w).expect("an arena");
             assert_eq!(pale(kind, Mood::Purple), bright.contains(w), "{w}");
         }
-        for w in &VENUE_MOODS {
+        for w in venue_moods("main_event") {
             assert_eq!(pale(Kind::Main, Mood::from_word(w)), *w == "classic_boxing", "{w}");
         }
     }

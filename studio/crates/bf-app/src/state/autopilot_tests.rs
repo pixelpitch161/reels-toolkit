@@ -10,7 +10,9 @@ use chrono::{NaiveDate, TimeZone as _};
 #[allow(unused_imports)]
 use super::tests::*;
 use super::*;
-use crate::model::autopilot::{AutopilotBook, PairShow, Phase, Rule, Run, SelfStart, Stage, Trust, When, card_key};
+use crate::model::autopilot::{
+    AutopilotBook, MakeAs, PairShow, Phase, Rule, Run, SelfStart, Stage, Trust, When, card_key,
+};
 use crate::model::balance::BalanceStats;
 use crate::model::health::{Health, HealthBook, HealthRow};
 use crate::model::history::{FightDetails, RequestLink, VideoFacts};
@@ -2162,7 +2164,7 @@ fn the_autopilots_own_picks_have_moves_in_their_game() {
 /// typed in is not added, each with the sentence. In a game that has moves for both, all is as ever.
 #[test]
 fn a_pair_is_not_planned_in_a_game_without_its_moves() {
-    let tuba = "Tuba has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
+    let tuba = "Tuba has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
                 Boxing.";
     let mut s = planning_on(moves_in(&["TUBA"], &[Game::Boxing]), None, "");
     let flute_tuba = pair_of("FLUTE", "TUBA");
@@ -2241,7 +2243,7 @@ fn a_saved_pair_without_moves_fails_and_the_next_is_found() {
     let (book, queue) = (s.vm.autopilot.book.clone(), s.vm.queue.clone());
     let (mut s, mut fx) = reopened_on(moves_in(&["TROMBONE"], &[Game::Boxing]), book, queue);
     fx.extend(s.dispatch(Action::Go(View::Autopilot)));
-    let reason = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
+    let reason = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set the \
                   Mode to Boxing.";
     assert_eq!(stage(&s, 0), Stage::Failed { reason: w(reason) });
     assert_eq!(found_pairs(&fx), [1], "the run goes on with the next pair");
@@ -2252,4 +2254,415 @@ fn a_saved_pair_without_moves_fails_and_the_next_is_found() {
         s.vm.autopilot.book.run,
         "saved so"
     );
+}
+
+/// Each plan row the app has the fighters of, with the game it is made in.
+fn games(s: &AppState) -> Vec<(String, Game)> {
+    let rows = s.vm.autopilot.plan.rows.iter().filter(|r| r.fighters.is_some());
+    rows.map(|r| (r.fight.clone(), r.game)).collect()
+}
+
+/// The row of `fight` in the request list asks for a Bar Fight.
+fn asks_for_a_bar_fight(s: &mut AppState, fight: &str) {
+    let row = (s.vm.requests.rows.iter_mut())
+        .find(|r| r.fight == fight)
+        .expect("the request");
+    row.asks.iter_mut().for_each(|ask| ask.said.push_str(" in a bar fight"));
+    assert_eq!(row.asked_game(), Game::BarFight, "{:?}", row.asks);
+}
+
+/// The run ends: every pair it still had to find or show is let go.
+fn end_run(s: &mut AppState) {
+    let run = s.vm.autopilot.book.run.as_mut().expect("a run");
+    run.pairs.iter_mut().for_each(|p| {
+        p.stage = Stage::Failed {
+            reason: STOPPED.to_string(),
+        }
+    });
+}
+
+/// "Make them as": every row at once, and a row's own switch wins over it. The ticks stay while the Bar Fights are
+/// checked, and follow what the checks say. The next plan keeps it, and lets the rows' own switches go.
+#[test]
+fn make_them_as_sets_every_row_but_those_switched_by_hand() {
+    let mut s = planning();
+    assert_eq!(s.vm.autopilot.plan.make_as, MakeAs::Boxing);
+    assert!(games(&s).iter().all(|(_, game)| *game == Game::Boxing));
+    let fx = act(&mut s, A::MakeAs(MakeAs::BarFight));
+    assert!(
+        games(&s).iter().all(|(_, game)| *game == Game::BarFight),
+        "{:?}",
+        games(&s)
+    );
+    let first: Vec<String> = games(&s).into_iter().take(3).map(|(fight, _)| fight).collect();
+    assert_eq!(fight_names(&s), first, "the first three, though none is checked yet");
+    // the first is checked at once; found uneven it is left out, and the next takes its place
+    let (pair, draft) = health_drafts(&fx).pop().expect("a check");
+    assert_eq!((&pair, draft.game), (&pair_of("HORN", "TROMBONE"), Game::BarFight));
+    s.apply(Event::Health {
+        pair,
+        handicap: [1.0, 1.0],
+        stats: BalanceStats {
+            win_share: 0.9,
+            fit_rate: 0.06,
+            ..sample::stats()
+        },
+    });
+    let next: Vec<String> = games(&s).into_iter().skip(1).take(3).map(|(fight, _)| fight).collect();
+    assert_eq!(fight_names(&s), next);
+
+    // one row's own switch, whatever the others are made as
+    let own = pair_of("FLUTE", "TUBA");
+    let turn = |game| A::SetGame {
+        fighters: pair_of("FLUTE", "TUBA"),
+        game,
+    };
+    act(&mut s, turn(Game::Boxing));
+    let boxing = |s: &AppState| -> Vec<String> {
+        let rows = games(s).into_iter().filter(|(_, game)| *game == Game::Boxing);
+        rows.map(|(fight, _)| fight).collect()
+    };
+    assert_eq!(boxing(&s), ["Flute vs Tuba"]);
+    act(&mut s, A::MakeAs(MakeAs::AsAsked));
+    asks_for_a_bar_fight(&mut s, "Flute vs Tuba");
+    asks_for_a_bar_fight(&mut s, "Alto Sax vs Clarinet");
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::TikTok));
+    assert_eq!(s.vm.autopilot.plan.make_as, MakeAs::AsAsked);
+    assert_eq!(s.game_of(&own), Game::Boxing, "its own switch wins");
+    let bar: Vec<(String, Game)> = games(&s).into_iter().filter(|(_, g)| *g == Game::BarFight).collect();
+    assert_eq!(bar, [(w("Alto Sax vs Clarinet"), Game::BarFight)], "as asked");
+    // turned to what "Make them as" gives, it follows it again
+    act(&mut s, turn(Game::BarFight));
+    act(&mut s, A::MakeAs(MakeAs::Boxing));
+    assert_eq!(boxing(&s).len(), games(&s).len());
+
+    // the next plan keeps "Make them as", not the rows' own switches
+    act(&mut s, A::MakeAs(MakeAs::BarFight));
+    act(&mut s, turn(Game::Boxing));
+    act(&mut s, A::Start);
+    end_run(&mut s);
+    act(&mut s, A::PlanNext);
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Shorts));
+    assert_eq!(s.vm.autopilot.plan.make_as, MakeAs::BarFight);
+    assert!(boxing(&s).is_empty(), "{:?}", games(&s));
+}
+
+/// The usual run keeps "Make them as": the run that starts by itself makes its pairs so (none of them checked as Bar
+/// Fights yet), its pairs are checked ahead, and the plan of the next start of the app begins with it. A file from
+/// before it makes boxing matches.
+#[test]
+fn the_usual_run_makes_them_as_it_was_saved() {
+    let mut s = planning();
+    act(&mut s, A::SetTrust(Trust::RenderBest));
+    act(&mut s, A::MakeAs(MakeAs::BarFight));
+    let fx = act(&mut s, A::SaveUsual);
+    let book = saves(&fx).last().expect("saved").clone();
+    assert_eq!((book.usual.make_as, book.usual.count), (MakeAs::BarFight, 3));
+    let text = toml::to_string(&book).unwrap();
+    assert_eq!(toml::from_str::<AutopilotBook>(&text).unwrap(), book);
+    let older: String = text
+        .lines()
+        .filter(|l| !l.starts_with("make_as"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(older, text);
+    assert_eq!(
+        toml::from_str::<AutopilotBook>(&older).unwrap().usual.make_as,
+        MakeAs::Boxing
+    );
+
+    // the plan turned back to boxing: the usual run's pairs are checked as Bar Fights once it starts by itself
+    act(&mut s, A::MakeAs(MakeAs::Boxing));
+    assert!(s.bar_fight_pairs().is_empty());
+    s.set_idle(Idle::fixed(Some(0)));
+    act(&mut s, A::SetSelfStart(SelfStart::WhenIdle));
+    assert_eq!(s.bar_fight_pairs().len(), games(&s).len());
+    s.set_idle(Idle::fixed(Some(600)));
+    s.dispatch(Action::SetCaptionTab(crate::model::Platform::Instagram));
+    let pairs = &run(&s).pairs;
+    assert_eq!(pairs.len(), 3, "{pairs:?}");
+    for p in pairs {
+        let draft = p.draft.as_ref().expect("its draft");
+        assert_eq!((p.show.game, draft.game), (Game::BarFight, Game::BarFight));
+    }
+
+    let (s, _) = reopened(book, crate::model::queue::Queue::new());
+    assert_eq!(s.vm.autopilot.plan.make_as, MakeAs::BarFight);
+}
+
+/// A Bar Fight's balls a side and cover are its row's menus, where a boxing pair has its arena and mood: they start as
+/// Settings say (a rematch: as the first video), and a change is that pair's, for this run, health and card included.
+#[test]
+fn a_bar_fights_team_and_cover_are_menus() {
+    let mut s = planning();
+    let mine = BarSettings {
+        balls: 4,
+        cover: 0.75,
+        mix: 0.2,
+    };
+    s.dispatch(Action::SetBarStart(mine));
+    act(&mut s, A::MakeAs(MakeAs::BarFight));
+    let show = |s: &AppState, i: usize| s.vm.autopilot.plan.shows[i].clone();
+    assert_eq!((show(&s, 0).bar, show(&s, 1).bar), (mine, mine));
+    let card = card_key(&s.vm.autopilot.plan.pairs()[0].fighters, &show(&s, 0));
+    // the pair is checked on its page
+    let pair = s.vm.autopilot.plan.pairs()[0].fighters.clone();
+    let fair = |s: &mut AppState, pair: &[String; 2]| {
+        s.apply(Event::Health {
+            pair: pair.clone(),
+            handicap: [1.0, 0.9],
+            stats: BalanceStats {
+                win_share: 0.5,
+                fit_rate: 0.06,
+                ..sample::stats()
+            },
+        })
+    };
+    let fx = fair(&mut s, &pair);
+    assert_eq!(s.vm.autopilot.plan.rows[0].health, Health::Fair { left_share: 0.5 });
+    let second = health_drafts(&fx).pop().expect("the next check").0;
+    fair(&mut s, &second);
+    // the menus: kept in range, that pair's only; its health and its card were another page's
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Team(2),
+        },
+    );
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Cover(0.25),
+        },
+    );
+    let changed = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        ..mine
+    };
+    assert_eq!((show(&s, 0).bar, show(&s, 1).bar), (changed, mine));
+    assert_eq!(
+        s.vm.autopilot.plan.rows[0].health,
+        Health::Unchecked,
+        "not on this page"
+    );
+    assert_ne!(card_key(&pair, &show(&s, 0)), card, "the card shows the balls");
+    assert!(s.vm.autopilot.plan.edited.is_empty(), "no house rule");
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Team(9),
+        },
+    );
+    assert_eq!(show(&s, 0).bar.balls, 4);
+    act(
+        &mut s,
+        A::SetCell {
+            pair: 0,
+            cell: Cell::Team(2),
+        },
+    );
+    // a boxing pair has neither
+    act(
+        &mut s,
+        A::SetGame {
+            fighters: pair_of("FLUTE", "TUBA"),
+            game: Game::Boxing,
+        },
+    );
+    act(
+        &mut s,
+        A::Tick {
+            fight: w("Flute vs Tuba"),
+            on: true,
+        },
+    );
+    let boxing =
+        s.vm.autopilot
+            .plan
+            .pairs()
+            .iter()
+            .position(|p| p.fighters == pair_of("FLUTE", "TUBA"));
+    let boxing = boxing.expect("ticked");
+    let before = show(&s, boxing);
+    act(
+        &mut s,
+        A::SetCell {
+            pair: boxing,
+            cell: Cell::Team(1),
+        },
+    );
+    act(
+        &mut s,
+        A::SetCell {
+            pair: boxing,
+            cell: Cell::Cover(1.0),
+        },
+    );
+    assert_eq!(show(&s, boxing), before);
+    // Start: the pair is found with them, and the run's file keeps them
+    act(&mut s, A::Start);
+    let p = &run(&s).pairs[0];
+    assert_eq!(
+        (p.show.bar, p.draft.as_ref().expect("its draft").bar),
+        (changed, changed)
+    );
+    let book = s.vm.autopilot.book.clone();
+    let text = toml::to_string(&book).unwrap();
+    assert_eq!(toml::from_str::<AutopilotBook>(&text).unwrap(), book);
+}
+
+/// A Bar Fight made at night is the one the desk makes from the same request: found from the same handicap on the same
+/// page, with the same music, its fight file is the same to the letter and the history says the same of it. For a new pair,
+/// a pair checked before, and a rematch. (The plan chooses the theme and the tempo, which the desk leaves to the owner, so
+/// the desk is given those.)
+#[test]
+fn a_nights_bar_fight_is_the_desks() {
+    let mine = BarSettings {
+        balls: 2,
+        cover: 0.25,
+        mix: 0.9,
+    };
+    let first = BarSettings {
+        balls: 4,
+        cover: 0.95,
+        mix: 0.1,
+    };
+    for (checked, rematch) in [(false, false), (true, false), (false, true), (true, true)] {
+        let what = format!("checked {checked}, a rematch {rematch}");
+        let bar = if rematch { first } else { mine };
+        let start = || {
+            let mut s = planning();
+            s.dispatch(Action::SetBarStart(mine));
+            if rematch {
+                let row = (s.vm.history.fights.iter_mut())
+                    .find(|f| f.fighters == pair_of("FLUTE", "TUBA"))
+                    .expect("made before");
+                row.details.as_mut().expect("its details").game = Game::BarFight;
+                let video = row.video.as_mut().expect("its video");
+                (video.game, video.page) = (Game::BarFight, Some(first));
+            }
+            if checked {
+                s.vm.health.book.put(HealthRow {
+                    pair: pair_of("FLUTE", "TUBA"),
+                    game: Game::BarFight,
+                    version: w(VERSION),
+                    handicap: [1.0, 0.7],
+                    stats: BalanceStats {
+                        win_share: 0.5,
+                        fit_rate: 0.06,
+                        ..sample::stats()
+                    },
+                    failed: None,
+                    checked: now(),
+                    fed: format!("{}, 33 bars", crate::model::health::page_words(bar)),
+                    dive: None,
+                    shares: Vec::new(),
+                });
+            }
+            s
+        };
+        let best = fits()[0].clone();
+        // at night
+        let mut night = start();
+        act(&mut night, A::SetTrust(Trust::RenderBest));
+        act(&mut night, A::SetWhen(When::Now));
+        act(&mut night, A::MakeAs(MakeAs::BarFight));
+        for fight in fight_names(&night) {
+            act(&mut night, A::Tick { fight, on: false });
+        }
+        act(
+            &mut night,
+            A::Tick {
+                fight: w("Flute vs Tuba"),
+                on: true,
+            },
+        );
+        assert_eq!(night.vm.autopilot.plan.shows.len(), 1, "{what}");
+        let show = night.vm.autopilot.plan.shows[0].clone();
+        assert_eq!((show.bar, show.rematch), (bar, rematch), "{what}");
+        let (_, _, sought, _, _) = finds(&act(&mut night, A::Start)).remove(0);
+        let at_night = enqueues(&night.apply(found(1, 0, fits()))).remove(0);
+        // on the desk
+        let mut desk = start();
+        let row = (desk.vm.requests.rows.iter()).position(|r| r.fight == "Flute vs Tuba");
+        desk.dispatch(Action::StartRequestIn(row.expect("the request"), Game::BarFight));
+        desk.dispatch(Action::SetTheme(show.theme.clone()));
+        let mut fx = desk.dispatch(Action::SetBars(show.bars));
+        fx.extend(described(&mut desk));
+        // (the plan may choose the tests' second theme, which the app does not have: the two are compared by name, and the
+        // files are made with the first)
+        assert_eq!(sought.theme, desk.vm.draft.theme, "{what}");
+        let file = |d: &Draft| {
+            let known = Draft {
+                theme: w("big_top"),
+                ..d.clone()
+            };
+            crate::engine::convert::fight_file(&known).expect("a fight file")
+        };
+        assert_eq!(
+            file(&Draft {
+                seed: Some(1),
+                captions: sample::captions(),
+                ..desk.vm.draft.clone()
+            })
+            .to_toml(),
+            file(&Draft {
+                seed: Some(1),
+                captions: sample::captions(),
+                ..sought.clone()
+            })
+            .to_toml(),
+            "{what}: both start from the same fight"
+        );
+        desk.apply(Event::Balanced {
+            r#gen: desk.generation(),
+            handicap: [1.2, 0.9],
+            stats: sample::stats(),
+        });
+        desk.dispatch(handicap(0, 1.2, true));
+        desk.dispatch(handicap(1, 0.9, true));
+        described(&mut desk);
+        desk.apply(Event::Measured {
+            r#gen: desk.generation(),
+            stats: sample::stats(),
+        });
+        desk.apply(Event::Shortlist {
+            r#gen: desk.generation(),
+            list: Shortlist {
+                rows: fits(),
+                fits_total: fits().len() as u32,
+                ..fit_list(1, 9.0)
+            },
+        });
+        let take = take_of(&desk.dispatch(Action::SelectSeed(best.seed)));
+        desk.apply(picture(take, best.clone()));
+        desk.apply(Event::TakeSound {
+            take,
+            audio: quiet(),
+            music: sample::music(),
+        });
+        desk.vm.folder = crate::model::library::FolderState::Ok { taken: false };
+        desk.vm.ffmpeg = Some(Ok(w("ffmpeg 9.0.2")));
+        assert_eq!(crate::state::queue_run::why_not_add(&desk.vm), None, "{what}");
+        let by_hand = enqueues(&desk.dispatch(Action::AddToQueue)).remove(0);
+
+        let made = |s: &AppState, (draft, facts, hold): (Draft, VideoFacts, Option<Hold>)| {
+            let job = JobSpec {
+                fight_toml: file(&draft).to_toml(),
+                ..spec_of((draft, facts, hold))
+            };
+            s.job_fight_toml(&job)
+        };
+        assert_eq!(made(&night, at_night.clone()), made(&desk, by_hand.clone()), "{what}");
+        assert_eq!((at_night.0.bar, at_night.2), (bar, by_hand.2), "{what}");
+        let facts = VideoFacts {
+            run: None,
+            ..at_night.1
+        };
+        assert_eq!(facts, by_hand.1, "{what}");
+    }
 }

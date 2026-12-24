@@ -4,6 +4,7 @@ pub mod common;
 
 mod autopilot;
 mod balance;
+mod bar_screens;
 mod buttons;
 mod cards;
 mod desk;

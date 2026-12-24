@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 bf-barfight.workspace = true
 bf-content.workspace = true
+bf-shows.workspace = true
 bf-core.workspace = true
 bf-dive.workspace = true
 bf-dive-art.workspace = true

@@ -14,6 +14,7 @@ bf-sound.workspace = true
 bf-content.workspace = true
 bf-dive.workspace = true
 bf-dive-art.workspace = true
+bf-shows.workspace = true
 bf-sim.workspace = true
 png.workspace = true
 

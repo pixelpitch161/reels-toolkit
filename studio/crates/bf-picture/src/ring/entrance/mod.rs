@@ -8,10 +8,10 @@ mod cloth;
 pub(super) mod front;
 mod gates;
 mod hall;
-mod letters;
+pub(super) mod letters;
 mod mood;
-mod people;
-mod px;
+pub(super) mod people;
+pub(super) mod px;
 mod show;
 mod signs;
 mod under;
@@ -20,20 +20,19 @@ mod words;
 
 use bf_core::dmath;
 
-use super::PictureCtx;
 use super::state::BallState;
 use super::venue::{Kind, Mood};
+use super::{PictureCtx, still};
 use crate::bold::shared::{BannerAt, banner_words};
 use crate::camera::{Cam, V3};
 use crate::config::{H, SAFE, W};
 use crate::img::{Img, Rgb8};
 use crate::raster::Frame;
-use crate::scene::{self, AP};
 use crate::title::TitleCard;
 use crate::ui::{AbilityRow, DrawLog, Fighter, Hud, HudPlan, Kind as NoteKind};
 use hall::{Hall, Held, Kit, Now};
 use mood::Look;
-use people::{Heat, Seat, Stir};
+use people::Heat;
 use px::{Px, Smoke, WI, light_of, ramp_of, tinted};
 use show::Jet;
 use signs::{Drop, Says};
@@ -186,7 +185,7 @@ impl Entrance {
         let v = p.venue.as_ref().filter(|v| v.kind == Kind::Main)?;
         let kit = kit(v.mood, card, &p.names, p.col, p.win);
         let hall = Hall::new(&kit);
-        let canvas = canvas_seen(&kit);
+        let canvas = still::canvas_seen(&kit.cam, |sx, sz| hall::canvas(&kit, sx, sz));
         let moves = p.status.iter().map(|(t, k, _)| Move { t: *t, k: *k }).collect();
         let drops = drops(p, &kit, card);
         // the first one who asked stands on the side of the fighter they back
@@ -310,7 +309,7 @@ impl Entrance {
             (1, down(q0))
         };
         // both are gone when the fighters go back (after a late K.O. the question has no time left)
-        let u = u.min(up(g.t_glide, 0.3));
+        let u = u.min(up(p.question_goes(), 0.3));
         let art = &self.great[i];
         show::hang_great(&self.kit, img, art, u, t);
         if u >= 1.0 {
@@ -430,21 +429,12 @@ impl Entrance {
 
     /// The canvas under `(sx, sz)`.
     pub(super) fn canvas(&self, sx: f64, sz: f64) -> V3 {
-        let s = self.kit.cam.wp(&[scene::to_world(sx, sz, 0.0)])[0];
-        let (x, y) = ((s.0 + 1e-6).round(), (s.1 + 1e-6).round());
-        if (0.0..W as f64).contains(&x) && (0.0..H as f64).contains(&y) {
-            let c = self.canvas[y as usize * W + x as usize];
-            if c[0] >= 0.0 {
-                return c.map(f64::from);
-            }
-        }
-        hall::canvas(&self.kit, sx, sz)
+        still::canvas(&self.kit.cam, &self.canvas, sx, sz).unwrap_or_else(|| hall::canvas(&self.kit, sx, sz))
     }
 
     /// How far the camera `cam` has shaken from its place, in whole pixels.
     fn shake(&self, cam: &Cam) -> (i32, i32) {
-        let home = &self.kit.cam;
-        ((cam.cx - home.cx).round() as i32, (cam.cy - home.cy).round() as i32)
+        still::shake(&self.kit.cam, cam)
     }
 
     /// How a fighter's own light has flared up by `t` for a special: 0 to 1.
@@ -460,13 +450,7 @@ impl Entrance {
         let g = &p.show.grid;
         let hp = [0, 1].map(|k| p.hp_at(k, t) / 100.0);
         let flare = [0, 1].map(|k| self.flare(k, t));
-        let mut hit = [0.0f64; 2];
-        for i in p.events_between(t - 0.25, t, &["hit"]) {
-            let e = p.event(i);
-            if let Ok(on @ 0..2) = usize::try_from(e.i(3)) {
-                hit[on] = hit[on].max(1.0 - (t - e.t) / 0.25);
-            }
-        }
+        let hit = still::hits(p, t);
         let ko = t - p.t_ko;
         let lead = hp[0] - hp[1];
         let mut now = Now {
@@ -484,10 +468,7 @@ impl Entrance {
             won: ko >= WON && t < g.t_glide,
         };
         now.power = [0, 1].map(|k| self.power(k, &now, hp[k]));
-        let laugh = (p.looks.iter().enumerate())
-            .filter(|(k, _)| !p.fx_muted[*k])
-            .filter_map(|(_, l)| l.crowd_laugh(p, t))
-            .fold(0.0, f64::max);
+        let laugh = still::laugh(p, t);
         let energy = if (0.0..6.0).contains(&ko) {
             1.0 - 0.08 * ko
         } else {
@@ -547,21 +528,12 @@ impl Entrance {
     /// Everything round the ring at `t`, as `cam` sees it.
     pub(super) fn back(&self, p: &PictureCtx, cam: &Cam, t: f64, fs: &[BallState; 2]) -> Rgb8 {
         let now = self.now(p, t);
-        let afx = &p.arena_fx;
-        let balls: [Option<[f64; 2]>; 2] = std::array::from_fn(|k| (afx.on && fs[k].vis).then_some(fs[k].p));
-        let stir = |s: &Seat| {
-            let (up, lamp) = p.crowd_wave(t, (f64::from(s.x), f64::from(s.y)));
-            Stir {
-                up,
-                lamp,
-                duck: if afx.on { afx.duck(s.row, s.at, &balls, t) } else { 0.0 },
-            }
-        };
+        let stir = still::stir(p, t, fs);
         let held: Vec<(&Held, f64)> = self.held.iter().map(|(k, h)| (h, self.sign_up(p, *k, t))).collect();
-        let still = self
+        let hall = self
             .hall
             .draw(&self.kit, &now, &stir, &held, &|img| self.fires(img, &now, p));
-        self.seen(p, cam, t, still)
+        still::seen(&self.kit.cam, p, cam, t, &hall)
     }
 
     /// How far up the boards with the requesters' names are on side `k`: from FIGHT! on, but not behind a cloth.
@@ -624,30 +596,6 @@ impl Entrance {
         }
     }
 
-    /// The still picture as the camera has it at this moment: shaken by whole pixels, or tipped over with the hall.
-    fn seen(&self, p: &PictureCtx, cam: &Cam, t: f64, still: Rgb8) -> Rgb8 {
-        if !p.tipped(t) {
-            return px::shifted(&still, self.shake(cam));
-        }
-        // the picture hangs upright in the hall, through the middle of the ring
-        let home = &self.kit.cam;
-        let (n, o) = (home.view(), home.target);
-        let mut out = Img::new(W, H, 3);
-        let xs: Vec<f64> = (0..W).map(|x| x as f64).collect();
-        for y in 0..H {
-            let rays = cam.pixel_rays(&xs, &vec![y as f64; W]);
-            for (x, d) in rays.iter().enumerate() {
-                let along = crate::v3::dot(*d, n);
-                let k = crate::v3::dot(crate::v3::sub(o, cam.pos), n) / if along == 0.0 { 1e-9 } else { along };
-                let s = home.wp(&[crate::v3::add(cam.pos, crate::v3::scale(*d, k))])[0];
-                let sx = s.0.round().clamp(0.0, (W - 1) as f64) as usize;
-                let sy = s.1.round().clamp(0.0, (H - 1) as f64) as usize;
-                out.px_mut(x, y).copy_from_slice(still.px(sx, sy));
-            }
-        }
-        out
-    }
-
     /// The beams over both halves, before the picture blooms.
     pub(super) fn beams(&self, p: &PictureCtx, img: &mut Img<f64>, cam: &Cam, t: f64) {
         let now = self.now(p, t);
@@ -656,26 +604,7 @@ impl Entrance {
 
     /// Draws the corner post `corner` with its cushion, moved in the hall by `shift`.
     pub(super) fn post(&self, fr: &mut Frame, cam: &Cam, corner: usize, shift: V3) {
-        let [sx, sz] = scene::CORNERS[corner];
-        let foot = scene::to_world(sx, sz, 0.0);
-        let at = |c: &Cam, by: V3| c.wp(&[crate::v3::add(foot, by)])[0];
-        let (to, from) = (at(cam, shift), at(&self.kit.cam, [0.0; 3]));
-        let l = &self.hall.posts[corner];
-        let (x0, y0) = (
-            l.x + (to.0 - from.0).round() as i32,
-            l.y + (to.1 - from.1).round() as i32,
-        );
-        let far = cam.depth(&[foot])[0] as f32;
-        for y in 0..l.art.h {
-            for x in 0..l.art.w {
-                let p = l.art.px(x, y);
-                let (i, j) = (x0 + x as i32, y0 + y as i32);
-                if p[3] > 0 && (0..W as i32).contains(&i) && (0..H as i32).contains(&j) {
-                    fr.pil.px_mut(i as usize, j as usize).copy_from_slice(&p[..3]);
-                    fr.dep.data[j as usize * W + i as usize] = far;
-                }
-            }
-        }
+        still::post(&self.kit.cam, &self.hall.posts[corner], fr, cam, corner, shift);
     }
 }
 
@@ -737,9 +666,31 @@ const KO_AT: (f64, f64) = (180.0, 372.0);
 const KO_BOX: (f64, f64, f64, f64) = (88.0, 270.0, 272.0, 380.0);
 
 impl PictureCtx {
+    /// Whether the fight is in an arena that paints its own hall, card and health.
+    pub(crate) fn own_hall(&self) -> bool {
+        self.entrance.is_some() || self.remaster.is_some()
+    }
+
     /// Whether the fight is in the Main Event.
     pub fn is_main_event(&self) -> bool {
         self.entrance.is_some()
+    }
+
+    /// Whether the picture never turns white for a frame: in the Main Event and in its remaster.
+    pub fn no_white_flash(&self) -> bool {
+        self.entrance.is_some() || self.remaster.is_some()
+    }
+
+    /// When the question's cloth goes in the Main Event and in its remaster: when the fighters go back; or, for an ending
+    /// that is played behind it ([`crate::look::Look::needs_the_back`]), when the question has had its time, at the latest
+    /// when its words are gone in the other arenas.
+    pub(super) fn question_goes(&self) -> f64 {
+        let glide = self.show.grid.t_glide;
+        let asked = self.show.cap_comment.last().filter(|c| c.t1 > c.t0 + 1.0);
+        let from = self.looks.iter().filter_map(|l| l.needs_the_back()).reduce(f64::min);
+        asked
+            .zip(from)
+            .map_or(glide, |(c, from)| from.max(c.t0 + 3.0).min(c.t1).min(glide))
     }
 
     /// The line between the two halves of the VS card: its left end, and its direction to the right.
@@ -762,8 +713,11 @@ impl PictureCtx {
         if who == 0 { 1.0 - left } else { left }
     }
 
-    /// The boxes of the Main Event's cloths that hang at `t`; `None` in every other arena.
-    pub(crate) fn entrance_cloths(&self, t: f64) -> Option<Vec<(f64, f64, f64, f64)>> {
+    /// The boxes of the specials' names at `t` in an arena with its own hall; `None` in every other one.
+    pub(crate) fn own_banners(&self, t: f64) -> Option<Vec<(f64, f64, f64, f64)>> {
+        if let Some(r) = &self.remaster {
+            return Some(r.ribbons(t));
+        }
         let e = self.entrance.as_ref()?;
         let one = |d: &Drop| {
             let (x, y, _) = d.at(t)?;
@@ -777,9 +731,10 @@ impl PictureCtx {
     /// Where letter `i` of the word K.O. stands and how many pixels a font pixel of it has: in the ring in the Main Event, at
     /// the top of the picture everywhere else.
     pub fn ko_letter(&self, i: usize) -> Option<((f64, f64), f64)> {
-        match &self.entrance {
-            Some(e) => e.words.ko_letter(i),
-            None => crate::ui::caption_letter(&self.show.cap_ko.first()?.lines, i),
+        match (&self.entrance, &self.remaster) {
+            (Some(e), _) => e.words.ko_letter(i),
+            (_, Some(r)) => r.ko_letter(i),
+            _ => crate::ui::caption_letter(&self.show.cap_ko.first()?.lines, i),
         }
     }
 
@@ -787,25 +742,20 @@ impl PictureCtx {
     pub(crate) fn entrance_ko(&self) -> Option<(f64, f64, f64, f64)> {
         self.entrance.as_ref().map(|_| KO_BOX)
     }
-}
 
-/// The canvas under every pixel of the camera at rest; below 0 where there is none.
-fn canvas_seen(kit: &Kit) -> Vec<[f32; 3]> {
-    let xs: Vec<f64> = (0..W).map(|x| x as f64).collect();
-    let mut out = Vec::with_capacity(W * H);
-    for y in 0..H {
-        let (gx, gz, _) = kit.cam.ground_hit(&xs, &vec![y as f64; W], 0.0);
-        for x in 0..W {
-            let (sx, sz) = scene::to_ring(gx[x], gz[x]);
-            let on = sx.abs() <= AP && sz.abs() <= AP;
-            out.push(if on {
-                hall::canvas(kit, sx, sz).map(|v| v as f32)
-            } else {
-                [-1.0; 3]
-            });
+    /// The box of the words K.O. over the ring, which the last number of the damage keeps clear of.
+    pub(crate) fn ko_over_ring(&self) -> Option<(f64, f64, f64, f64)> {
+        if let Some(r) = &self.remaster {
+            return Some(r.ko_box());
         }
+        let c = self
+            .show
+            .cap_ko
+            .iter()
+            .find(|c| self.entrance.is_none() && c.t1 > c.t0)?;
+        let (x0, y0, x1, y1) = crate::ui::settled_box(&c.lines)?;
+        Some((f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1) + 1.0))
     }
-    out
 }
 
 const _: () = assert!(WI as usize == W);

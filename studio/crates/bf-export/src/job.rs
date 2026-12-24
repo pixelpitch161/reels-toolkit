@@ -8,10 +8,10 @@
 //! file that fails its checks is made once more, and a check that still fails after that is only noted
 //! ([`crate::checks::never_stop`]).
 //!
-//! Cancel is looked at between the stages, before each frame is drawn (in the pre-render checks too), between the
-//! soundtrack's build, its fixes and each of its checks, every 50 ms while a frame is awaited, and while the
-//! finished file is decoded: it acts within about a second everywhere except inside the soundtrack's build (about
-//! 4 s), its fixes and its band check, which each run to their end.
+//! Cancel is looked at between the stages, before each frame is drawn (in the pre-render checks too), all through the
+//! soundtrack's fixes and its band check and before each of its other checks, every 50 ms while a frame is awaited, and
+//! while the finished file is decoded: it acts within about a second everywhere except inside the soundtrack's build,
+//! which runs to its end (about 4 s in the Classic arrangement, several times that in the Composed one).
 //!
 //! Frames are drawn on `workers` threads, at most `2 x workers` ahead of the encoder, and given to ffmpeg strictly
 //! in order, so memory stays bounded and the video does not depend on the number of workers. Raw frames are never
@@ -47,7 +47,7 @@ use crate::checks::{
     BandPlan, CheckResult, Checked, Kept, SoundChecks, never_stop, panic_text, pre_render_keeping, sound_checks,
 };
 use crate::encode::{ENCODING_NOTE, EncodeSpeed, Encoder, Ffmpeg, find_ffmpeg};
-use crate::fix::{Fixed, FlashGuard, fix_frames, fix_sound, with_notes};
+use crate::fix::{Fixed, FlashGuard, fix_frames, fix_sound_until, with_notes};
 use crate::output::{TempFolder, caption_text, clip_folder_name, folder_stem, png_bytes, prepare_root, taken};
 use crate::probe::verify_until;
 use crate::{ExportError, output};
@@ -281,11 +281,12 @@ pub(crate) fn in_new_folder(
 type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
 
 /// Runs the checks before a whole video's render, `check`, while its soundtrack is made, all of it beside the frames
-/// the checks draw: `build` builds it, the sound that would fail a check is fixed ([`fix_sound`]) and then checked
-/// ([`sound_checks`]), in the closure given to `check`. That closure gives `None` when the soundtrack could not be
-/// built or `cancel` was set, which stops the frames too ([`crate::checks::check_frames`]). Gives what `check` gave,
-/// the soundtrack and its fixes. Boxing's and Bar Fight's jobs make their soundtrack here; Stage Dive's, whose fix and
-/// checks of the sound are its own, in [`sound_beside_with`].
+/// the checks draw: `build` builds it, the sound that would fail a check is fixed ([`crate::fix::fix_sound`]) and then
+/// checked ([`sound_checks`]), in the closure given to `check`. That closure gives `None` when the soundtrack could not
+/// be built or `cancel` was set, which stops the frames too ([`crate::checks::check_frames`]): the build runs to its
+/// end, and from there on `cancel` is looked at all the way ([`fix_sound_until`]). Gives what `check` gave, the
+/// soundtrack and its fixes. A Bar Fight's and a Stage Dive's fix and checks of the sound are their own, in
+/// [`sound_beside_with`].
 ///
 /// # Errors
 /// Why the soundtrack could not be made (before anything `check` says of it), then `check`'s own error.
@@ -298,28 +299,32 @@ pub(crate) fn sound_beside<C>(
 ) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
     sound_beside_with(
         build,
-        &|st| fix_sound(st, show, plan),
+        &|st| fix_sound_until(st, show, plan, &|| cancel.load(Ordering::SeqCst)),
         &|st| sound_checks(st, show, plan, cancel),
-        cancel,
         check,
     )
 }
 
 /// [`sound_beside`] with the fix and the checks of the sound given: `fix` puts right what it can of the soundtrack
-/// `build` built and says what it changed (not once `cancel` is set), then `measure` checks it (`None`: cancelled).
+/// `build` built and says what it changed, then `measure` checks it (`None` from either: cancelled).
 ///
 /// # Errors
 /// As [`sound_beside`].
 pub(crate) fn sound_beside_with<S, C>(
     build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
-    fix: &(dyn Fn(&mut Soundtrack) -> Vec<Fixed> + Sync),
+    fix: &(dyn Fn(&mut Soundtrack) -> Option<Vec<Fixed>> + Sync),
     measure: &(dyn Fn(&Soundtrack) -> Option<S> + Sync),
-    cancel: &AtomicBool,
     check: impl FnOnce(&(dyn Fn() -> Option<S> + Sync)) -> Result<C, ExportError>,
 ) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
     let made: Mutex<Option<SoundMade>> = Mutex::new(None);
     let sound = || -> Option<S> {
-        let built = built_and_fixed(build, fix, cancel)?;
+        let built = match build() {
+            Ok(mut st) => {
+                let fixes = fix(&mut st)?;
+                Ok((st, fixes))
+            }
+            Err(e) => Err(e.into()),
+        };
         let results = match &built {
             Ok((st, _)) => measure(st),
             Err(_) => None,
@@ -335,23 +340,6 @@ pub(crate) fn sound_beside_with<S, C>(
     let checked = checked?;
     let (st, fixes) = built.and_then(Result::ok).ok_or_else(ExportError::cancelled)?;
     Ok((checked, st, fixes))
-}
-
-/// The soundtrack `build` builds, once `fix` has fixed it, with the fixes it took; or why it could not be built. The
-/// build always runs to its end, so `cancel` is looked at after it: once it is set nothing is fixed, and `None` given.
-fn built_and_fixed(
-    build: &dyn Fn() -> Result<Soundtrack, ContentError>,
-    fix: impl FnOnce(&mut Soundtrack) -> Vec<Fixed>,
-    cancel: &AtomicBool,
-) -> Option<SoundMade> {
-    Some(match build() {
-        Ok(_) if cancel.load(Ordering::SeqCst) => return None,
-        Ok(mut st) => {
-            let fixes = fix(&mut st);
-            Ok((st, fixes))
-        }
-        Err(e) => Err(e.into()),
-    })
 }
 
 /// One job's inputs.
@@ -856,33 +844,81 @@ mod tests {
 
     use super::*;
     use crate::checks::check_frames;
+    use crate::fix::fix_sound;
 
     fn tiny(f: usize) -> Rgb8 {
         Rgb8::from_vec(1, 1, 3, vec![(f % 256) as u8, (f / 256) as u8, 0])
     }
 
-    /// [`sound_beside`] for a whole video whose soundtrack `build` makes, beside a stand-in for its 400 check frames:
-    /// each takes 10 ms on one of two threads and is counted in `drawn` as it is started.
+    /// The FLUTE's fight with the TROMBONE under the Composed arrangement: its show and its band plan.
+    fn a_fight() -> (Show, BandPlan) {
+        let rec = Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).unwrap();
+        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
+        let mut ff = FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        ff.music.arrangement = bf_content::themes::COMPOSED.into();
+        (Show::new(&rec, &ff).unwrap(), BandPlan::of(&ff).unwrap())
+    }
+
+    /// `seconds` of a soundtrack for `plan`, tones in place of its parts: the first fighter well over the band and the
+    /// second at the level `second`, well over it at 0.2 and 20 dB under it at 0.01.
+    fn tones(plan: &BandPlan, seconds: usize, second: f64) -> Soundtrack {
+        let tone = |hz: f64, level: f64| -> Vec<[f64; 2]> {
+            let at = |i: usize| level * bf_core::dmath::sin(std::f64::consts::TAU * hz * i as f64 / 48_000.0);
+            (0..seconds * 48_000).map(|i| [at(i); 2]).collect()
+        };
+        let parts = [
+            (plan.sounds[0].0.as_str(), tone(1000.0, 0.2)),
+            (plan.sounds[1].0.as_str(), tone(400.0, second)),
+            (plan.bed()[0], tone(500.0, 0.1)),
+        ];
+        let master = (0..seconds * 48_000)
+            .map(|i| [parts.iter().map(|(_, stem)| stem[i][0]).sum::<f64>(); 2])
+            .collect();
+        Soundtrack {
+            master,
+            stems: parts.into_iter().map(|(bus, stem)| (bus.to_string(), stem)).collect(),
+        }
+    }
+
+    /// [`sound_beside`] for a whole video of [`a_fight`] whose soundtrack `build` makes, beside a stand-in for its 400
+    /// check frames: each takes 10 ms on one of two threads and is counted in `drawn` as it is started. Gives the
+    /// soundtrack and its fixes.
     fn sound_beside_frames(
+        (show, plan): &(Show, BandPlan),
         build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
         drawn: &AtomicUsize,
         cancel: &AtomicBool,
-    ) -> Result<Soundtrack, ExportError> {
-        let rec = Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).unwrap();
-        let path = bf_testdata::repo_root().join("studio/fights/flute_vs_trombone.toml");
-        let ff = FightFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let (show, plan) = (Show::new(&rec, &ff).unwrap(), BandPlan::of(&ff).unwrap());
+    ) -> SoundMade {
         let draw = |f: usize| {
             drawn.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(10));
             (tiny(f), DrawLog::new())
         };
-        let ((), st, _) = sound_beside(build, &show, &plan, cancel, |sound| {
+        sound_beside(build, show, plan, cancel, |sound| {
             check_frames(&draw, 1830, FPS, 2, cancel, sound)
                 .map(|_| ())
                 .ok_or_else(ExportError::cancelled)
-        })?;
-        Ok(st)
+        })
+        .map(|((), st, fixes)| (st, fixes))
+    }
+
+    /// How long `work` goes on once it is cancelled, `after` its start: the shortest of three tries, since a busy
+    /// machine can hold one of them up.
+    fn goes_on(after: Duration, work: &dyn Fn(&AtomicBool)) -> Duration {
+        let once = |_| {
+            let cancel = AtomicBool::new(false);
+            std::thread::scope(|s| {
+                let at = s.spawn(|| {
+                    std::thread::sleep(after);
+                    cancel.store(true, Ordering::SeqCst);
+                    Instant::now()
+                });
+                work(&cancel);
+                let ended = Instant::now();
+                ended.saturating_duration_since(at.join().unwrap())
+            })
+        };
+        (0..3).map(once).min().expect("three tries")
     }
 
     #[test]
@@ -899,7 +935,10 @@ mod tests {
                 assert!(!panics, "the tuba fell over");
                 Err(ContentError::Sound("the tuba has no breath left".into()))
             };
-            let told = catch_unwind(AssertUnwindSafe(|| sound_beside_frames(&build, &drawn, &cancel)));
+            let fight = a_fight();
+            let told = catch_unwind(AssertUnwindSafe(|| {
+                sound_beside_frames(&fight, &build, &drawn, &cancel)
+            }));
             let text = match told {
                 Ok(told) => told.unwrap_err().to_string(),
                 Err(panic) => panic_text(panic),
@@ -925,34 +964,78 @@ mod tests {
     }
 
     #[test]
-    fn a_cancel_during_the_build_is_seen_before_the_fixes() {
-        // the build runs to its end; cancelled meanwhile, its soundtrack is not fixed, and the job says that it was
-        // cancelled. Not cancelled, it is fixed. A build that fails tells its own error, cancelled or not
-        let silent = || Soundtrack {
-            master: Vec::new(),
-            stems: BTreeMap::new(),
-        };
-        let cancel = AtomicBool::new(false);
-        let cancelling = || {
-            cancel.store(true, Ordering::SeqCst);
-            Ok(silent())
-        };
-        let failing = || Err(ContentError::Sound("the tuba has no breath left".into()));
-        let made = |build: &dyn Fn() -> Result<Soundtrack, ContentError>| {
-            let mut fixed = false;
-            let fix = |_: &mut Soundtrack| {
-                fixed = true;
-                Vec::new()
-            };
-            (built_and_fixed(build, fix, &cancel), fixed)
-        };
-        assert_eq!(made(&|| Ok(silent())), (Some(Ok((silent(), Vec::new()))), true));
-        assert_eq!(made(&cancelling), (None, false), "fixed after a cancel");
-        assert!(matches!(made(&failing), (Some(Err(ExportError::Content(_))), false)));
+    fn a_cancel_stops_the_sounds_fixes() {
+        // 20 s of sound whose fixes take a while: band checks, a lift and the loudness. When nobody cancels, the job
+        // gives it fixed, with what was fixed. Cancelled while it is built (a build runs to its end), or once a tenth
+        // of the fixes' time has gone, it says that it was cancelled before another third of that time has gone. A
+        // build that fails tells its own error, cancelled or not
+        let fight = a_fight();
+        let (show, plan) = &fight;
+        let st = tones(plan, 20, 0.01);
+        let mut fixed = st.clone();
+        let t0 = Instant::now();
+        let fixes = fix_sound(&mut fixed, show, plan);
+        let whole = t0.elapsed();
+        assert!(
+            ["band", "loudness"]
+                .iter()
+                .all(|name| fixes.iter().any(|f| f.name == *name)),
+            "{fixes:?}"
+        );
 
-        cancel.store(false, Ordering::SeqCst);
-        let told = sound_beside_frames(&cancelling, &AtomicUsize::new(0), &cancel);
-        assert!(matches!(told, Err(ExportError::Cancelled(_))), "{told:?}");
+        let made = |build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync), cancel: &AtomicBool| {
+            sound_beside_frames(&fight, build, &AtomicUsize::new(0), cancel)
+        };
+        let told = made(&|| Ok(st.clone()), &AtomicBool::new(false));
+        assert!(told == Ok((fixed, fixes)), "not cancelled, it is not the fixed sound");
+        let until = |cancel: &AtomicBool| {
+            while !cancel.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        for (while_built, after) in [(true, Duration::from_millis(20)), (false, whole / 10)] {
+            let went_on = goes_on(after, &|cancel| {
+                let ready = st.clone();
+                let build = || {
+                    if while_built {
+                        until(cancel);
+                    }
+                    Ok(ready.clone())
+                };
+                let told = made(&build, cancel).map(|_| "a soundtrack");
+                assert!(matches!(told, Err(ExportError::Cancelled(_))), "{told:?}");
+            });
+            assert!(
+                went_on < whole / 3,
+                "cancelled {after:.2?} in (while it is built: {while_built}), it went on for {went_on:.2?}; all the \
+                 fixes take {whole:.2?}"
+            );
+        }
+        goes_on(Duration::from_millis(20), &|cancel| {
+            let build = || {
+                until(cancel);
+                Err(ContentError::Sound("the tuba has no breath left".into()))
+            };
+            let told = made(&build, cancel).map(|_| "a soundtrack");
+            assert!(matches!(told, Err(ExportError::Content(_))), "{told:?}");
+        });
+    }
+
+    #[test]
+    fn a_cancel_stops_the_band_check() {
+        // 44 s of sound with nothing to fix. The band check is most of its sound checks: cancelled a fifth of the way
+        // through them, they are given up before another quarter of their time has gone
+        let (show, plan) = a_fight();
+        let st = tones(&plan, 44, 0.2);
+        let checks = |cancel: &AtomicBool| sound_checks(&st, &show, &plan, cancel);
+        let t0 = Instant::now();
+        let results = checks(&AtomicBool::new(false)).expect("not cancelled");
+        let whole = t0.elapsed();
+        assert!(results[1].name == "band" && results[1].pass, "{results:?}");
+        let went_on = goes_on(whole / 5, &|cancel| {
+            assert!(checks(cancel).is_none(), "not cancelled in {whole:.2?}");
+        });
+        assert!(went_on < whole / 4, "it went on for {went_on:.2?} of {whole:.2?}");
     }
 
     #[test]

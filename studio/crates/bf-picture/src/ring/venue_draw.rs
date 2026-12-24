@@ -384,7 +384,7 @@ impl PictureCtx {
             let pts = self.rope_points(s, y, t, 15);
             let side = self.col[if s == 0 || s == 3 { 0 } else { 1 }];
             // MR1: the Main Event's ropes in each fighter's colour on their half, the middle one lighter
-            let base = if v.main() {
+            let base = if v.own_hall() {
                 if j == 1 {
                     mix(side, [255.0; 3], 0.3)
                 } else {
@@ -926,7 +926,7 @@ impl PictureCtx {
         };
         let k = |c: [f64; 3], k: f64| (c, k);
         match v.kind {
-            Kind::Main => SignLook::CARD,
+            Kind::Main | Kind::Remaster => SignLook::CARD,
             // a concert programme placard: cream card, gold rule, black type
             Kind::Hall => SignLook {
                 paper: k([246.0, 238.0, 220.0], 2.0),
@@ -1036,8 +1036,8 @@ impl PictureCtx {
         let k = (b.am / (2.0 * dmath::PI) * 64.0).floor() as i64;
         let g = &self.show.grid;
         match v.kind {
-            // (the Main Event's are painted with its hall)
-            Kind::Main => {}
+            // (painted with their halls)
+            Kind::Main | Kind::Remaster => {}
             Kind::Hall => {
                 let wood = sc([70.0, 40.0, 26.0], 0.9 + 0.2 * h2(k, 1));
                 fr.poly(cam, &b.q, wood, true);
@@ -1238,6 +1238,11 @@ impl PictureCtx {
                     e.beams(self, img, cam, t);
                 }
             }
+            Kind::Remaster => {
+                if let Some(r) = &self.remaster {
+                    r.beams(self, img, cam, t);
+                }
+            }
             Kind::Hall => {
                 self.motes(img, cam, t, [255.0, 230.0, 190.0], 50);
             }
@@ -1411,7 +1416,7 @@ impl PictureCtx {
                     true,
                 );
             }
-            Kind::Main => {}
+            Kind::Main | Kind::Remaster => {}
             Kind::Hall => {
                 self.confetti(
                     img,

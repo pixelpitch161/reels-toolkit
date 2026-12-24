@@ -655,7 +655,7 @@ pub fn new_venue() -> String {
 }
 
 /// The arenas' shown names, in [`bf_core::fightfile::VENUES`]' order.
-pub const VENUE_NAMES: [&str; 13] = [
+pub const VENUE_NAMES: [&str; 14] = [
     "Original",
     "Main Event",
     "Concert Hall",
@@ -669,16 +669,21 @@ pub const VENUE_NAMES: [&str; 13] = [
     "Warehouse Cage",
     "Cathedral",
     "Ice Rink",
+    "Main Event Remaster",
 ];
 
-/// The Main Event's moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
-pub const MOOD_NAMES: [&str; 6] = [
+/// The order the app shows the arenas in, as places in [`VENUE_NAMES`]: the remaster beside the Main Event it is made of.
+pub const VENUES_SHOWN: [usize; 14] = [0, 1, 13, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+/// The moods' shown names, in [`bf_core::fightfile::VENUE_MOODS`]' order.
+pub const MOOD_NAMES: [&str; 7] = [
     "Purple",
     "Red hot",
     "Ice blue",
     "Black and gold",
     "Classic boxing",
     "Winter gala",
+    "Emerald",
 ];
 
 /// An arena's shown name ("Main Event"); the word itself for one this version does not know.
@@ -689,12 +694,20 @@ pub fn venue_name(word: &str) -> String {
         .map_or_else(|| word.to_string(), |i| VENUE_NAMES[i].to_string())
 }
 
-/// A Main Event mood's shown name ("Purple"); the word itself for one this version does not know.
+/// A mood's shown name ("Purple"); the word itself for one this version does not know.
 pub fn mood_name(word: &str) -> String {
     bf_core::fightfile::VENUE_MOODS
         .iter()
         .position(|v| *v == word)
         .map_or_else(|| word.to_string(), |i| MOOD_NAMES[i].to_string())
+}
+
+/// The mood the arena `venue` is drawn in when `mood` is asked for: its usual one for a mood of another arena, none
+/// when it has no moods.
+pub fn mood_in(venue: &str, mood: &str) -> Option<String> {
+    let own = bf_core::fightfile::venue_moods(venue);
+    let usual = own.first()?;
+    Some(own.iter().find(|m| **m == mood).unwrap_or(usual).to_string())
 }
 
 /// The Main Event's usual mood.
@@ -706,14 +719,13 @@ pub fn new_venue_mood() -> String {
 /// each `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
 pub const GAMES: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
-/// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). Bar Fight is not
-/// among them yet: Aedan wants it better before it is in the app (Dec 23, 2026: "Don't merge", of its pull request
-/// #124). Its code came along with Stage Dive's, which is built on it. Once he says yes to Bar Fight, it is one more
-/// entry here and nothing else.
-pub const OFFERED: [Game; 2] = [Game::Boxing, Game::StageDive];
+/// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). A game that is in
+/// the code before it is ready is left out here and nowhere else, as Bar Fight was while only Stage Dive was in the
+/// build branch (Dec 23, 2026); on Bar Fight's own branch it is offered.
+pub const OFFERED: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
 /// What a switch shows while it stands at `current`: the games offered ([`OFFERED`]), and `current` itself if it is not
-/// one of them (a fight file made as a Bar Fight, opened on the desk), so the switch never stands at nothing.
+/// one of them (a fight file of a game left out, opened on the desk), so the switch never stands at nothing.
 pub fn offered(current: Game) -> Vec<Game> {
     let mut games = GAMES.to_vec();
     games.retain(|game| OFFERED.contains(game) || *game == current);
@@ -726,6 +738,15 @@ pub fn game_name(game: Game) -> &'static str {
         Game::Boxing => "Boxing",
         Game::BarFight => "Bar Fight",
         Game::StageDive => "Stage Dive",
+    }
+}
+
+/// What a line about a fight begins with, so that it says its game: "Bar Fight · ", and nothing for Boxing, whose lines
+/// stay as they were.
+pub fn game_prefix(game: Game) -> String {
+    match game {
+        Game::Boxing => String::new(),
+        other => format!("{} · ", game_name(other)),
     }
 }
 
@@ -762,20 +783,20 @@ impl Draft {
         bars_bpm(self.game_bars())
     }
 
-    /// The bar count the draft's game is played at: `bars`, but never 25 in a Bar Fight, whose two-bar turns put no hit
-    /// of 25 bars in the K.O. window; there 25 is played at 24 or 26 bars (`bf_core::turns::fit_bars` at the 25-bar
-    /// tempo), as the game plays a fight file of that tempo.
+    /// The bar count the draft's game is played at: `bars`, but in a Bar Fight a count at which only one side could land
+    /// the K.O. moves by a bar where that lets both (`bf_barfight::time::fit_bars` at the count's own tempo), as the game
+    /// plays a fight file of that tempo.
     pub fn game_bars(&self) -> u32 {
         played_bars(self.game, self.bars)
     }
 }
 
 /// The bar count `game` is played at when the desk asks for `bars` ([`Draft::game_bars`]): `bars`, but a Bar Fight's
-/// 25 is 26 (its two-bar turns have the 25-bar rule; a Stage Dive's turns are one bar long and need none).
+/// 30 is 31 (its two-bar turns ask for it; a Stage Dive's turns are one bar long and need nothing of the kind).
 pub fn played_bars(game: Game, bars: u32) -> u32 {
     match game {
         Game::Boxing | Game::StageDive => bars,
-        Game::BarFight => bf_core::turns::fit_bars(bars, bars_bpm(bars)),
+        Game::BarFight => bf_barfight::time::fit_bars(bars, bars_bpm(bars)),
     }
 }
 
@@ -784,21 +805,23 @@ pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
     game_tempo(draft.game, bars)
 }
 
-/// The tempo of `bars` bars in `game` (a Bar Fight's 25 bars are played at 26: [`played_bars`]).
+/// The tempo of `bars` bars in `game` (a Bar Fight's 30 bars are played at 31: [`played_bars`]).
 pub fn game_tempo(game: Game, bars: u32) -> f64 {
     bars_bpm(played_bars(game, bars))
 }
 
-/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is
-/// played at (a Bar Fight is never 25 bars: [`Draft::game_bars`]).
+/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie); in a Bar Fight the count a file of
+/// the tempo `bpm` is played at (`bf_barfight::time::fit_bars`), kept in `range`.
 pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
-    (range.0..=range.1)
-        .filter(|&bars| played_bars(draft.game, bars) == bars)
-        .min_by(|&a, &b| {
-            let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
-            da.total_cmp(&db)
-        })
-        .unwrap_or(draft.bars)
+    let near = (range.0..=range.1).min_by(|&a, &b| {
+        let (da, db) = ((bars_bpm(a) - bpm).abs(), (bars_bpm(b) - bpm).abs());
+        da.total_cmp(&db)
+    });
+    match (near, draft.game) {
+        (None, _) => draft.bars,
+        (Some(bars), Game::Boxing | Game::StageDive) => bars,
+        (Some(bars), Game::BarFight) => bf_barfight::time::fit_bars(bars, bpm).clamp(range.0, range.1),
+    }
 }
 
 #[cfg(test)]

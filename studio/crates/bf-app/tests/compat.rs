@@ -734,6 +734,7 @@ fn settings_from_0_1_0_read() {
                 rematch_text: true,
                 intro: Default::default(),
                 number_size: 100,
+                bar: Default::default(),
             },
             None
         )
@@ -1173,6 +1174,7 @@ fn make_this_versions_files() {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     });
     writer.queue(&queue);
     writer.flush();

@@ -79,7 +79,19 @@ pub(crate) fn sections(show: &Show) -> [(f64, f64); 5] {
 /// Numbers, per fighter and section (1 to 5): `<bus> section <n>` and `<bus> while it sounds <n>`, in dB; a
 /// section that was left out has none.
 pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_buses: &[&str]) -> CheckResult {
-    let fail = |text: String| CheckResult::failed(NAME, format!("{TITLE}: {text}"));
+    band_until(st, show, sounds, bed_buses, &|| false).expect("nobody asks it to stop")
+}
+
+/// [`band`] for a job that can be cancelled: it asks `stop` before each fighter and each section it measures, and
+/// gives `None` once that says yes.
+pub(crate) fn band_until(
+    st: &Soundtrack,
+    show: &Show,
+    sounds: [(&str, (f64, f64)); 2],
+    bed_buses: &[&str],
+    stop: &dyn Fn() -> bool,
+) -> Option<CheckResult> {
+    let fail = |text: String| Some(CheckResult::failed(NAME, format!("{TITLE}: {text}")));
     // what the kit's reads would raise on
     let n = st.master.len();
     if n == 0 {
@@ -129,6 +141,9 @@ pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_b
     let mut faults = Vec::new();
     let mut ranges = Vec::new();
     for (k, &(bus, (lo, hi))) in sounds.iter().enumerate() {
+        if stop() {
+            return None;
+        }
         let name = &show.names[k];
         // f = bp(x, sr, lo, hi); bedx = sum(bp(_stem(k)[1], sr, lo, hi) for k in bed_buses)
         let sos = dsp::butter_sos(FilterKind::Bp, &[lo, hi], 4, SRF);
@@ -141,6 +156,9 @@ pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_b
         }
         let (mut least, mut most): (Option<(f64, usize)>, f64) = (None, f64::NEG_INFINITY);
         for (i, &(a, b)) in spans.iter().enumerate() {
+            if stop() {
+                return None;
+            }
             // sl = slice(int(a * sr), int(b * sr))
             let (i0, i1) = (sample_at(a, n), sample_at(b, n));
             if i1 < i0 + w {
@@ -180,7 +198,7 @@ pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_b
     } else {
         format!("{TITLE}: {}.", faults.join("; and "))
     };
-    result
+    Some(result)
 }
 
 /// The band check of the Composed arrangement (sound upgrade): as [`band`], but each fighter is measured as the
@@ -192,7 +210,20 @@ pub fn band(st: &Soundtrack, show: &Show, sounds: [(&str, (f64, f64)); 2], bed_b
 /// it by as much as the Band slider brought the band up (`music.band_level`, [`super::BandPlan::floor`]), so the
 /// check never undoes a louder band the owner asked for.
 pub fn band_heard(st: &Soundtrack, show: &Show, buses: [&str; 2], bed_buses: &[&str], floor: f64) -> CheckResult {
-    let fail = |text: String| CheckResult::failed(NAME, format!("{TITLE}: {text}"));
+    band_heard_until(st, show, buses, bed_buses, floor, &|| false).expect("nobody asks it to stop")
+}
+
+/// [`band_heard`] for a job that can be cancelled: it asks `stop` before each section it measures a fighter in, and
+/// gives `None` once that says yes.
+pub(crate) fn band_heard_until(
+    st: &Soundtrack,
+    show: &Show,
+    buses: [&str; 2],
+    bed_buses: &[&str],
+    floor: f64,
+    stop: &dyn Fn() -> bool,
+) -> Option<CheckResult> {
+    let fail = |text: String| Some(CheckResult::failed(NAME, format!("{TITLE}: {text}")));
     let n = st.master.len();
     if n == 0 {
         return fail("the soundtrack is empty, so there is nothing to measure; build the soundtrack again.".into());
@@ -243,6 +274,9 @@ pub fn band_heard(st: &Soundtrack, show: &Show, buses: [&str; 2], bed_buses: &[&
         let x = &st.stems[*bus];
         let (mut least, mut most): (Option<(f64, usize)>, f64) = (None, f64::NEG_INFINITY);
         for (i, &(a, b)) in spans.iter().enumerate() {
+            if stop() {
+                return None;
+            }
             // a section shorter than one loudness block cannot be measured (a K.O. before 44 s)
             if (b - a) * SRF <= heard::BLOCK as f64 {
                 continue;
@@ -291,7 +325,7 @@ pub fn band_heard(st: &Soundtrack, show: &Show, buses: [&str; 2], bed_buses: &[&
     } else {
         format!("{TITLE}: {}.", faults.join("; and "))
     };
-    result
+    Some(result)
 }
 
 #[cfg(test)]

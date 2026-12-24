@@ -15,7 +15,7 @@ use bf_story::Candidate;
 use bf_story::stage_dive::{Sheet, judge};
 
 use crate::engine::convert;
-use crate::engine::search::{Seeded, search_key};
+use crate::engine::search::{Seeded, Shown, search_key};
 use crate::model::draft::Draft;
 use crate::model::story::Told;
 
@@ -77,11 +77,14 @@ pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
     let fights = told.clone();
     Ok(Seeded {
         key: search_key(&ff),
-        t_fight,
-        hp_x: 1.0,
-        game: Game::StageDive,
         fight: Box::new(move |seed| Ok(fights.judged(seed))),
-        told: Some(told),
+        shown: Shown {
+            t_fight,
+            hp_x: 1.0,
+            game: Game::StageDive,
+            fighters: draft.fighters.clone(),
+            told: Some(told),
+        },
     })
 }
 
@@ -209,9 +212,9 @@ mod tests {
         let desk = FilterSpec::default();
         let shown = |spec: &FilterSpec| {
             let list = std::slice::from_ref(&stomp);
-            rows(list, spec, s.t_fight, s.hp_x, s.game, s.told.as_deref()).len()
+            rows(list, spec, &s.shown).len()
         };
-        assert_eq!(shown(&applied(&desk, s.game)), 1);
+        assert_eq!(shown(&applied(&desk, s.shown.game)), 1);
         assert_eq!(shown(&applied(&desk, Game::Boxing)), 0);
     }
 
@@ -222,7 +225,8 @@ mod tests {
         let s = seeded(&d).expect("searchable");
         assert_eq!((s.fight)(11).expect("fought").seed, 11);
         let bar = 240.0 / d.tempo_bpm();
-        assert!((s.t_fight - 1.25 * bar).abs() < 1e-6, "{}", s.t_fight);
+        let t_fight = s.shown.t_fight;
+        assert!((t_fight - 1.25 * bar).abs() < 1e-6, "{t_fight}");
         d = dive(Kind::FreeForAll);
         d.dive.others.clear();
         let Err(words) = seeded(&d) else {

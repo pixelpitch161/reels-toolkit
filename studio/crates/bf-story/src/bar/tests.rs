@@ -3,17 +3,16 @@
 use bf_barfight::flight::Path;
 use bf_barfight::kit::{Flight, Form, kit};
 use bf_barfight::shot::Trace;
+use bf_barfight::time::clock_of;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{BallInfo, Hit, Status, Turn, run};
 use bf_core::fightfile::BarSettings;
 
 use super::*;
 
-/// The clock of exactly `bars` bars: at the tempo that fills 61 s with that many bars of four beats.
+/// Bar Fight's clock of exactly `bars` bars.
 fn clock(bars: u32) -> Clock {
-    let c = Clock::of_tempo(f64::from(bars) * 4.0 * 60.0 / 61.0);
-    assert_eq!(c.bars, bars, "the tempo of {bars} bars");
-    c
+    clock_of(bars)
 }
 
 /// A special of `level` called `name` (its form is no part of the story).
@@ -103,23 +102,9 @@ impl Script {
             );
         }
         let mut turn = Turn {
-            n,
-            side,
             ball,
-            t_aim: c.t_aim(n),
-            t_one: c.t_one(n),
-            t_end: c.t_end(n),
             play,
-            aim: None,
-            traces: Vec::new(),
-            hits: Vec::new(),
-            bites: Vec::new(),
-            writes: Vec::new(),
-            marks: Vec::new(),
-            status: Vec::new(),
-            hp: Vec::new(),
-            opened: false,
-            through_hole: false,
+            ..Turn::new(n, side, &c)
         };
         for &(target, by, damage) in off {
             self.land(&mut turn, c.t_aim(n), target, by, n - 1, damage);
@@ -140,6 +125,7 @@ impl Script {
                     back_from: None,
                 },
                 contacts,
+                from: None,
             });
         }
         turn.hp = self.hp.clone();
@@ -159,10 +145,11 @@ impl Script {
         turn.hp[ball] = self.hp[ball];
     }
 
-    /// `damage` from the ball `by`'s shot of turn `from_turn` lands on `ball` at `t`, in `turn`.
-    fn land(&mut self, turn: &mut Turn, t: f64, ball: usize, by: usize, from_turn: u32, damage: f64) {
+    /// `full` from the ball `by`'s shot of turn `from_turn` lands on `ball` at `t`, in `turn`: at most what the ball has
+    /// comes off it.
+    fn land(&mut self, turn: &mut Turn, t: f64, ball: usize, by: usize, from_turn: u32, full: f64) {
         assert!(self.m.winner.is_none(), "turn {}: a hit after the K.O.", turn.n);
-        let damage = damage.min(self.hp[ball]);
+        let damage = full.min(self.hp[ball]);
         self.hp[ball] -= damage;
         let side = self.m.balls[ball].side;
         turn.hits.push(Hit {
@@ -174,8 +161,8 @@ impl Script {
             friendly: self.m.balls[by].side == side,
             popped: self.hp[ball] <= 0.0,
             shielded: false,
-            x: 0.0,
-            y: 0.0,
+            full,
+            ..Hit::default()
         });
         let left = (self.m.balls.iter().zip(&self.hp)).any(|(b, &hp)| b.side == side && hp > 0.0);
         if !left {
@@ -226,8 +213,7 @@ fn base(bars: u32, change: Change) -> Match {
     s.turn(a1, special(Level::Lv2, "FANFARE"), &[]);
     let pop = [(0, a1, 400.0), (1, a2, hard(100.0, 40.0))];
     s.turn(b2, special(Level::Lv3, "BIG BRASS"), &pop);
-    s.turn(a2, special(Level::Low, "LAST CALL"), &[(0, b2, 150.0)])
-        .through_hole = true;
+    s.turn(a2, special(Level::Low, "LAST CALL"), &[(0, b2, 150.0)]);
     s.turn(b2, special(Level::Low, "UNDERTOW"), &[]).traces.clear();
     s.heal(b2, 150.0);
     s.turn(a2, Play::Shot, &[(0, b2, 100.0), (2, b2, 200.0)]);
@@ -235,8 +221,7 @@ fn base(bars: u32, change: Change) -> Match {
     s.m
 }
 
-/// The base match's whole story. The K.O. landed on turn 13's third eighth, past the window, and counts on the turn's
-/// one, in it. The lead changes four times (a lead within 50 HP stays where it was); the ribbon is the totals'
+/// The base match's whole story. The K.O. landed on turn 13's third eighth and counts on the turn's one. The lead changes four times (a lead within 50 HP stays where it was); the ribbon is the totals'
 /// difference over 10 after every hit, the damage going off at turn 7's aim included. TRUMPET ends on 200 of 1000.
 /// Each side's specials are listed at their first use, and the low specials by name. Each turn's mark counts what its
 /// shot did: turn 6's the 60 that went off on turn 7, turn 5's its friend's 50; turn 8 lost, turn 9 only hit cover.
@@ -253,10 +238,11 @@ fn story_of_a_scripted_match() {
         friendly: 0.0,
         pops: 0,
         own_pops: 0,
+        glasses: 0,
+        struck: None,
         special: None,
         ko: false,
         cover_only: false,
-        through_hole: false,
         lost: false,
     };
     let sp = |level: u8, name: &str| Some((level, name.to_string()));
@@ -274,7 +260,7 @@ fn story_of_a_scripted_match() {
         (e(5, 1), 8.0), (e(6, 0), 3.0), (c.t_aim(7), -3.0), (e(7, 0), 17.0), (e(10, 0), 3.0), (e(10, 1), -7.0),
         (e(11, 0), 8.0), (e(13, 0), 3.0), (e(13, 2), 20.0),
     ];
-    let want = Story {
+    let mut want = Story {
         seed: 7,
         winner: Some(0),
         t_ko: Some(c.t_one(13)),
@@ -321,7 +307,6 @@ fn story_of_a_scripted_match() {
             },
             TurnMark {
                 special: sp(0, "LAST CALL"),
-                through_hole: true,
                 ..mark(11, 0, 1, 150.0)
             },
             TurnMark {
@@ -335,35 +320,44 @@ fn story_of_a_scripted_match() {
             },
         ],
     };
+    // the ball each turn's hardest hit fell on: the first of two as hard (turn 4), and what goes off later counts (turn 6)
+    let (a1, a2, b1, b2) = (Some((0, 0)), Some((0, 1)), Some((1, 0)), Some((1, 1)));
+    let struck = [b1, a1, b2, a1, b1, a1, b2, None, None, a1, b2, None, b2];
+    for (mark, ball) in want.turns.iter_mut().zip(struck) {
+        mark.struck = ball;
+    }
+    assert!(
+        !struck.contains(&a2),
+        "TRUMPET's second ball takes the softer hit of every turn that hits it"
+    );
     assert_eq!(bar_story(&m), want);
-    let landed = m.t_ko.expect("a K.O.");
-    assert!(landed > 53.0 && c.t_one(13) < 53.0, "{landed}");
+    assert_eq!(m.t_ko, Some(e(13, 2)), "it landed later than it counts");
 }
 
 /// The base match fits, and each of the four rules alone keeps a match that breaks it out, with its own miss in plain
-/// words: the K.O. outside the window (the same match at 28 bars, where turn 13's one is at 56.6 s), fewer lead changes
+/// words: the K.O. outside the window (the same match at 28 bars, where turn 13's one is at 54.5 s), fewer lead changes
 /// than two, a ball that never shot, a side that never fired its LV3.
 #[test]
 fn fits_needs_all_four() {
     let sheet = BarSheet::new();
     let want = BarSheet {
-        t_ko: (49.0, 53.0),
+        t_ko: (48.5, 53.5),
         min_lead_changes: 2,
         hp_x: 10.0,
     };
     assert_eq!((&sheet, BarSheet::default()), (&want, want.clone()));
-    // 2 x min(4, 4 - 2) + 3 (a lead change after 40 s) + 1.5 x (7 special turns - 4) + 2 (both low specials)
-    // - 2 x |52.87 - 51|
+    // - 3 x 2 turns that hurt nobody - 3 x 2 specials that did not + 1.5 x 2 turns that hurt two balls + 3 (the HP lead
+    // changed at 42.7 s) + 200 / 40 (the last blow) - 0.5 x |50.83 - 51|; the winner was never behind in balls
     let c = judge(&base(30, Change::None), &sheet);
     assert_eq!(c.seed, 7);
     let fit = Verdict {
         fits: true,
-        score: 9.77,
+        score: -1.08,
         misses: vec![],
     };
     assert_eq!(c.verdict, fit);
     for (m, miss) in [
-        (base(28, Change::None), "K.O. at 56.6 s (needs 49 to 53 s)"),
+        (base(28, Change::None), "K.O. at 54.5 s (needs 48.5 to 53.5 s)"),
         (base(30, Change::Quiet), "0 lead changes (needs 2)"),
         (base(30, Change::Silent), "a TUBA ball never shot"),
         (base(30, Change::NoLv3), "TRUMPET never fired its LV3"),
@@ -374,24 +368,130 @@ fn fits_needs_all_four() {
     }
 }
 
-/// The score counts every special a side fires, each time it fires it, past the four a fit fires (ruling R38): the
-/// base match, whose TRUMPET fires its FANFARE twice, scores 1.5 more than the same match with its second FANFARE a
-/// plain shot. Both have the same specials' first uses, so the same captions, and both fit.
+/// The score picks the better story: what it counts of a match ([`Moments`]), one thing at a time on the same story. An
+/// empty turn costs, and one spent on a special twice as much; a shot that hurts or pops two balls, a winner who was
+/// behind, a lead in balls that changes sides, a big last blow and one by a special all count for a match, up to their
+/// limits; a special fired a third time costs.
 #[test]
-fn every_special_turn_counts_in_the_score() {
+fn the_score_counts_what_a_viewer_remembers() {
     let sheet = BarSheet::new();
-    let twice = base(30, Change::None);
-    let mut once = twice.clone();
-    assert_eq!(once.turns[8].play, special(Level::Lv2, "FANFARE"));
-    once.turns[8].play = Play::Shot;
-    let (twice, once) = (judge(&twice, &sheet), judge(&once, &sheet));
-    assert_eq!(
-        (&twice.story.firsts, &twice.story.caps),
-        (&once.story.firsts, &once.story.caps)
-    );
-    assert!(twice.verdict.fits && once.verdict.fits);
-    // 1.5 x (7 special turns - 4) against 1.5 x (6 - 4), the rest alike
-    assert_eq!((twice.verdict.score, once.verdict.score), (9.77, 8.27));
+    let m = base(30, Change::None);
+    let st = bar_story(&m);
+    let (names, plain) = (&m.names, Moments::default());
+    let shot = bf_barfight::moments::Shot {
+        turn: 0,
+        side: Side::A,
+        special: None,
+        dealt: 100.0,
+        balls: 1,
+        pops: 0,
+        standing: 3,
+        last_slot: 0,
+        stayed: None,
+    };
+    let nothing = bf_barfight::moments::Shot { dealt: 0.0, ..shot };
+    let special = Some(Level::Lv2);
+    let of = |moments: Moments| {
+        let p = Played {
+            names,
+            silent: [0, 0],
+            fired: [[1, 1, 0]; 2],
+            moments,
+        };
+        verdict(&st, &p, &sheet).score
+    };
+    let base = of(plain.clone());
+    let shots = |shots: Vec<bf_barfight::moments::Shot>| Moments { shots, ..plain.clone() };
+    for (what, moments, worth) in [
+        ("a shot that hits", shots(vec![shot]), 0.0),
+        ("a turn that does nothing", shots(vec![nothing]), -3.0),
+        (
+            "a wasted special",
+            shots(vec![bf_barfight::moments::Shot { special, ..nothing }]),
+            -6.0,
+        ),
+        (
+            "two balls hurt",
+            shots(vec![bf_barfight::moments::Shot { balls: 2, ..shot }]),
+            1.5,
+        ),
+        (
+            "... six times",
+            shots(vec![bf_barfight::moments::Shot { balls: 2, ..shot }; 6]),
+            6.0,
+        ),
+        (
+            "two pops in one shot",
+            shots(vec![bf_barfight::moments::Shot { pops: 2, ..shot }]),
+            4.0,
+        ),
+        (
+            "behind by a ball",
+            Moments {
+                behind: 1,
+                ..plain.clone()
+            },
+            3.0,
+        ),
+        (
+            "behind by three",
+            Moments {
+                behind: 3,
+                ..plain.clone()
+            },
+            6.0,
+        ),
+        (
+            "the lead in balls, five times",
+            Moments {
+                ball_leads: 5,
+                ..plain.clone()
+            },
+            6.0,
+        ),
+        (
+            "a last blow of 100",
+            Moments {
+                ko_number: 100.0,
+                ..plain.clone()
+            },
+            2.5,
+        ),
+        (
+            "... of 400",
+            Moments {
+                ko_number: 400.0,
+                ..plain.clone()
+            },
+            5.0,
+        ),
+        (
+            "a special ends it",
+            Moments {
+                ko_by_special: true,
+                ..plain.clone()
+            },
+            2.0,
+        ),
+        (
+            "a special fired twice",
+            Moments {
+                same_special: 2,
+                ..plain.clone()
+            },
+            0.0,
+        ),
+        (
+            "... four times",
+            Moments {
+                same_special: 4,
+                ..plain.clone()
+            },
+            -4.0,
+        ),
+    ] {
+        assert!((of(moments) - base - worth).abs() < 1e-9, "{what}");
+    }
 }
 
 /// Every rule a match breaks says so, in the order K.O., lead changes, balls, specials (side A's first, LV2 before
@@ -407,13 +507,14 @@ fn misses_come_in_order_in_plain_words() {
         names: &m.names,
         silent: [0, 2],
         fired: [[2, 0, 0], [0, 0, 1]],
+        moments: Moments::default(),
     };
     let v = verdict(&st, &p, &sheet);
     assert!(!v.fits);
     assert_eq!(
         v.misses,
         [
-            "K.O. at 47.3 s (needs 49 to 53 s)",
+            "K.O. at 47.3 s (needs 48.5 to 53.5 s)",
             "1 lead change (needs 2)",
             "2 TUBA balls never shot",
             "TRUMPET never fired its LV3",
@@ -421,24 +522,30 @@ fn misses_come_in_order_in_plain_words() {
             "TUBA never fired its LV3",
         ]
     );
-    for (t, shown) in [(48.97, "48.97"), (48.999, "48.999"), (53.04, "53.04"), (60.0, "60.0")] {
+    for (t, shown) in [(48.47, "48.47"), (48.499, "48.499"), (53.54, "53.54"), (60.0, "60.0")] {
         st.t_ko = Some(t);
         let v = verdict(&st, &p, &sheet);
-        assert_eq!(v.misses[0], format!("K.O. at {shown} s (needs 49 to 53 s)"));
+        assert_eq!(v.misses[0], format!("K.O. at {shown} s (needs 48.5 to 53.5 s)"));
     }
     (st.winner, st.t_ko) = (None, None);
     assert_eq!(verdict(&st, &p, &sheet).misses, ["no K.O."]);
 }
 
-/// A duel at 24 bars, whose K.O. turn is 10 (TUBA's): TRUMPET leads from turn 1, TUBA takes the lead on turn 6 and
-/// wins on turn 10, with 600 of its 1000 HP left in the `stomp`, 50 in the close one. Both fire their LV2 and LV3, and
-/// neither its low special. Either way the lead changes hands once, on turn 6: after it TRUMPET never gets 50 HP
-/// ahead.
+/// A duel at 28 bars, whose K.O. turn is 12 (TUBA's): TRUMPET leads from turn 1, TUBA takes the lead on turn 6 and
+/// wins on turn 12 with a blow of 100, with 600 of its 1000 HP left in the `stomp`, 50 in the close one. Both fire their
+/// LV2 and LV3, and neither its low special. Either way the lead changes hands once, on turn 6: after it TRUMPET never
+/// gets more than 50 HP ahead.
 fn comeback(stomp: bool) -> Match {
     let (a_hits, b_hits) = if stomp {
-        ([150.0, 100.0, 50.0, 50.0, 50.0], [100.0, 200.0, 250.0, 100.0, 350.0])
+        (
+            [150.0, 100.0, 50.0, 50.0, 25.0, 25.0],
+            [100.0, 200.0, 250.0, 100.0, 250.0, 100.0],
+        )
     } else {
-        ([150.0, 100.0, 100.0, 250.0, 350.0], [100.0, 200.0, 250.0, 350.0, 100.0])
+        (
+            [150.0, 100.0, 100.0, 250.0, 200.0, 150.0],
+            [100.0, 200.0, 250.0, 200.0, 150.0, 100.0],
+        )
     };
     let plays = [
         Play::Shot,
@@ -451,8 +558,10 @@ fn comeback(stomp: bool) -> Match {
         Play::Shot,
         Play::Shot,
         Play::Shot,
+        Play::Shot,
+        Play::Shot,
     ];
-    let mut s = Script::new(24, 1);
+    let mut s = Script::new(28, 1);
     for (k, play) in plays.into_iter().enumerate() {
         let (ball, target, damage) = if k % 2 == 0 {
             (0, 1, a_hits[k / 2])
@@ -461,13 +570,13 @@ fn comeback(stomp: bool) -> Match {
         };
         s.turn(ball, play, &[(0, target, damage)]);
     }
-    assert_eq!((s.m.winner, s.m.ko_turn), (Some(Side::B), Some(10)));
+    assert_eq!((s.m.winner, s.m.ko_turn), (Some(Side::B), Some(12)));
     s.m
 }
 
 /// The score has no close-finish term (design 8.3): a stomp ranks as a close finish does. TUBA wins the two duels on
-/// 600 and on 50 of its 1000 HP, otherwise alike (the same turns, lead change and K.O.): the same verdict. So do two
-/// stories alike but for the winner's HP.
+/// 600 and on 50 of its 1000 HP, otherwise alike (the same turns, lead change, last blow and K.O.): the same verdict. So
+/// do two stories alike but for the winner's HP.
 #[test]
 fn stomp_scores_like_a_close_one() {
     let sheet = BarSheet::new();
@@ -478,8 +587,8 @@ fn stomp_scores_like_a_close_one() {
         (close.story.lead_changes, &close.story.lc_t, close.story.t_ko)
     );
     assert_eq!(stomp.verdict, close.verdict);
-    // 2 x min(4, 1 - 2) + 1.5 x (4 special turns - 4) - 2 x |50.83 - 51|
-    assert_eq!(stomp.verdict.score, -2.33);
+    // 100 / 40 (the last blow) - 0.5 x |50.11 - 51|
+    assert_eq!(stomp.verdict.score, 2.05);
     let m = comeback(true);
     let (mut st, p) = (bar_story(&m), played(&m));
     for hp in [60.0, 5.0, 0.1, 100.0] {
@@ -519,28 +628,28 @@ fn sparring(bars: u32, turns: u32) -> Script {
 
 /// A late K.O. counts in its turn: one on a late eighth of the hit bar by the turn's one; one made by damage left to go
 /// off at the next turn's aim by when it lands there, a bar before that turn's one, and in the mark of the turn that
-/// left it. At 32 bars the K.O. turn is 13 (its one at 49.56 s): damage left on turn 13 that pops TUBA's last ball at
-/// turn 14's aim, 51.47 s, counts, though turn 14's one (53.38 s) is past the window; damage left on turn 12 that pops
-/// TRUMPET's at turn 13's aim, 47.66 s, does not, though turn 13's one is in the window.
+/// left it. At 30 bars, whose K.O. turn is 13, damage left on turn 13 that pops TUBA's last ball at turn 14's aim, 52.87
+/// s, counts, though turn 14's one (54.9 s) is past the window; at 31 bars, damage left on turn 12 that pops TRUMPET's at
+/// turn 13's aim, 47.23 s, does not, though turn 13's one is in the window.
 #[test]
 fn late_pending_ko_counts_in_its_turn() {
     let sheet = BarSheet::new();
-    let window = |t: f64| (49.0..=53.0).contains(&t);
+    let window = |t: f64| (48.5..=53.5).contains(&t);
     let ko_miss = |m: &Match| {
         let misses = judge(m, &sheet).verdict.misses;
         misses.into_iter().find(|w| w.starts_with("K.O.") || w == "no K.O.")
     };
 
-    // the third eighth of turn 13 at 30 bars, at 53.38 s, on the turn's one at 52.87 s
-    let mut s = sparring(30, 12);
-    s.turn(0, Play::Shot, &[(0, 1, 10.0), (2, 1, 1000.0)]);
+    // the sixth eighth of turn 13 at 29 bars, at 53.9 s, on the turn's one at 52.59 s
+    let mut s = sparring(29, 12);
+    s.turn(0, Play::Shot, &[(0, 1, 10.0), (5, 1, 1000.0)]);
     let c = s.m.clock;
     assert!(!window(s.m.t_ko.expect("a K.O.")));
     assert_eq!(bar_story(&s.m).t_ko, Some(c.t_one(13)));
     assert_eq!(ko_miss(&s.m), None);
 
-    // damage left on turn 13 at 32 bars goes off at turn 14's aim and pops TUBA's ball: the K.O. counts when it lands
-    let mut s = sparring(32, 12);
+    // damage left on turn 13 at 30 bars goes off at turn 14's aim and pops TUBA's ball: the K.O. counts when it lands
+    let mut s = sparring(30, 12);
     s.turn(0, Play::Shot, &[(0, 1, 10.0)]);
     s.turn_with(&[(1, 0, 2000.0)], None, Play::Over, &[]);
     let (m, c) = (&s.m, s.m.clock);
@@ -558,14 +667,14 @@ fn late_pending_ko_counts_in_its_turn() {
     assert_eq!((left.t, left.damage, left.pops, left.ko), (c.t_one(13), 940.0, 1, true));
     assert!(st.turns[..12].iter().all(|k| !k.ko && k.pops == 0));
 
-    // damage left on turn 12 goes off at turn 13's aim, 47.66 s, and pops TRUMPET's ball: too early
-    let mut s = sparring(32, 12);
+    // damage left on turn 12 at 31 bars goes off at turn 13's aim, 47.23 s, and pops TRUMPET's ball: too early
+    let mut s = sparring(31, 12);
     s.turn_with(&[(0, 1, 2000.0)], None, Play::Over, &[]);
     let (m, c) = (&s.m, s.m.clock);
     assert!(window(c.t_one(13)) && !window(c.t_aim(13)));
     let st = bar_story(m);
     assert_eq!((st.winner, st.t_ko), (Some(1), Some(c.t_aim(13))));
-    assert_eq!(ko_miss(m).as_deref(), Some("K.O. at 47.7 s (needs 49 to 53 s)"));
+    assert_eq!(ko_miss(m).as_deref(), Some("K.O. at 47.2 s (needs 48.5 to 53.5 s)"));
     assert_eq!(st.turns.len(), 12);
     assert_eq!((st.turns[11].damage, st.turns[11].ko), (950.0, true));
 }
@@ -596,15 +705,15 @@ fn a_shot_counts_its_pops_and_the_damage_it_left() {
 /// the story's full 100. A record with half a K.O. (which the engine never writes) has neither either.
 #[test]
 fn a_match_with_no_ko() {
-    let s = sparring(24, 11);
-    assert_eq!(s.m.clock.max_turns(), 11);
+    let s = sparring(24, 12);
+    assert_eq!(s.m.clock.max_turns(), 12);
     let c = judge(&s.m, &BarSheet::new());
     assert_eq!((c.story.winner, c.story.t_ko, c.story.winner_hp), (None, None, 100.0));
-    assert_eq!(c.story.turns.len(), 11);
-    // 2 x min(4, 0 - 2) + 1.5 x (0 special turns - 4) - 2 x |99 - 51|
+    assert_eq!(c.story.turns.len(), 12);
+    // - 0.5 x |99 - 51|
     let none = Verdict {
         fits: false,
-        score: -106.0,
+        score: -24.0,
         misses: vec!["no K.O.".to_string()],
     };
     assert_eq!(c.verdict, none);
@@ -638,7 +747,7 @@ fn setup(a: &str, b: &str, balls: u8, bars: u32, cover: f64, seed: u64) -> Setup
 #[test]
 fn the_engines_matches_tell_their_story_either_way() {
     let sheet = BarSheet::new();
-    let mut fits = 0;
+    let (mut fits, mut broken) = (0, 0);
     for (a, b, balls, bars, cover) in [
         ("TRUMPET", "TUBA", 3, 30, 0.5),
         ("FLUTE", "CLARINET", 1, 24, 0.0),
@@ -674,6 +783,12 @@ fn the_engines_matches_tell_their_story_either_way() {
             assert!((all - marked).abs() < 1e-6, "{what}: {all} against {marked}");
             let pops = st.turns.iter().map(|k| usize::from(k.pops)).sum::<usize>();
             assert_eq!(pops, hits.iter().filter(|h| h.popped).count(), "{what}");
+            // the glasses that broke with the ball still in: with one or two a side only, and each once
+            let broke = (m.turns.iter().flat_map(|t| &t.status)).filter(|s| s.what == StatusKind::Shell);
+            let glasses = st.turns.iter().map(|k| usize::from(k.glasses)).sum::<usize>();
+            assert_eq!(glasses, broke.count(), "{what}");
+            assert!(balls <= 2 || glasses == 0, "{what}: {glasses} glasses");
+            broken += glasses;
             let kos: Vec<usize> = (0..st.turns.len()).filter(|&i| st.turns[i].ko).collect();
             let last = st.turns.len().checked_sub(1);
             assert_eq!(kos, st.winner.and(last).into_iter().collect::<Vec<_>>(), "{what}");
@@ -689,7 +804,57 @@ fn the_engines_matches_tell_their_story_either_way() {
             assert_eq!(st.caps, st.firsts, "{what}");
         }
     }
+    assert!(broken > 0, "a duel breaks glasses");
     println!("{fits} of 60 matches fit");
+}
+
+/// The search is one match after another, whatever the workers and their blocks: the shortlist, the seeds checked and
+/// why it ended are those of a plain loop over the seeds, for 1, 2, 4 and 23 workers, whether it ends on a fit in the
+/// middle of a block, at the last of its seeds, or on its way over several blocks.
+#[test]
+fn a_bar_fights_search_is_one_match_after_another() {
+    use std::sync::atomic::AtomicBool;
+
+    use crate::{SearchEnd, SearchOpts, SearchResult, search_by, shortlist};
+
+    let sheet = BarSheet::new();
+    let base = setup("TRUMPET", "TUBA", 3, 33, 0.5, 0);
+    let fight = |seed: u64| fight_bar(&Setup { seed, ..base.clone() }, &sheet);
+    let plain = |from: u64, stop_fits: usize, max_seeds: u64| {
+        let (mut candidates, mut fits, mut checked) = (Vec::new(), 0, 0);
+        while fits < stop_fits && checked < max_seeds {
+            let c = fight(from + checked).expect("a Bar Fight");
+            fits += usize::from(c.verdict.fits);
+            checked += 1;
+            candidates.push(c);
+        }
+        shortlist(&mut candidates);
+        let end = if fits == stop_fits {
+            SearchEnd::Full
+        } else {
+            SearchEnd::OutOfSeeds
+        };
+        SearchResult {
+            candidates,
+            checked,
+            end,
+        }
+    };
+    for (from, stop_fits, max_seeds) in [(1, 1, 5000), (1, 12, 5000), (70, 200, 333), (513, 200, 512)] {
+        let want = plain(from, stop_fits, max_seeds);
+        for workers in [1, 2, 4, 23] {
+            let what = format!("from {from}, {stop_fits} fits, {max_seeds} seeds, {workers} workers");
+            let opts = SearchOpts {
+                from,
+                stop_fits,
+                max_seeds: Some(max_seeds),
+                workers,
+            };
+            let got = search_by(&fight, &opts, &|_| {}, &AtomicBool::new(false));
+            assert_eq!((got.checked, &got.end), (want.checked, &want.end), "{what}");
+            assert_eq!(got, want, "{what}");
+        }
+    }
 }
 
 /// A set-up whose handicap or damage scale is no finite number is refused in words, before any match.
@@ -712,14 +877,14 @@ fn fight_bar_refuses_what_is_no_number() {
 }
 
 /// Bar Fight's balance aims at half the wins and at a mean K.O. on the K.O. turns' ones (a match with no K.O. at the
-/// video's end), in the band at 40 to 60 % and a bar either way: at 30 bars turn 13's two bars round its one at
-/// 52.87 s; at 37 bars, which has two K.O. turns, from turn 15's one to turn 16's. Its search runs six rounds and
+/// video's end), in the band at 40 to 60 % and a bar either way: at 28 bars turn 12's two bars round its one at
+/// 50.11 s; at 31 bars, which has two K.O. turns, from turn 13's one to turn 14's. Its search runs six rounds and
 /// reports the measured handicap nearest the band's middle (ruling R44).
 #[test]
 fn the_balance_aims_at_the_ko_turns() {
-    let c = clock(30);
-    assert_eq!(c.ko_turns(), [13]);
-    let one = c.t_one(13);
+    let c = clock(28);
+    assert_eq!(ko_turns(&c), [12]);
+    let one = c.t_one(12);
     let want = BalanceTarget {
         win_share: 0.5,
         ko: one,
@@ -732,24 +897,24 @@ fn the_balance_aims_at_the_ko_turns() {
     };
     let t = bar_balance_target(&c);
     assert_eq!(t, want);
-    assert!((t.ko - 52.87).abs() < 0.005, "{}", t.ko);
-    assert!((t.band_ko.0 - c.t_aim(13)).abs() < 1e-9 && (t.band_ko.1 - c.t_end(13)).abs() < 1e-9);
+    assert!((t.ko - 50.11).abs() < 0.005, "{}", t.ko);
+    assert!((t.band_ko.0 - c.t_aim(12)).abs() < 1e-9 && (t.band_ko.1 - c.t_end(12)).abs() < 1e-9);
 
-    let c = clock(37);
-    assert_eq!(c.ko_turns(), [15, 16]);
+    let c = clock(31);
+    assert_eq!(ko_turns(&c), [13, 14]);
     let t = bar_balance_target(&c);
-    assert_eq!(t.ko, (c.t_one(15) + c.t_one(16)) / 2.0);
-    assert!((t.ko - 51.11).abs() < 0.005, "{}", t.ko);
-    assert!((t.band_ko.0 - c.t_one(15)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(16)).abs() < 1e-9);
+    assert_eq!(t.ko, (c.t_one(13) + c.t_one(14)) / 2.0);
+    assert!((t.ko - 51.16).abs() < 0.005, "{}", t.ko);
+    assert!((t.band_ko.0 - c.t_one(13)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(14)).abs() < 1e-9);
     assert_eq!(
         (t.win_share, t.ko_by, t.band_win, t.no_ko, t.rounds, t.pick),
         (0.5, KoBy::Mean, (0.40, 0.60), Some(61.0), 6, Pick::BestMeasured)
     );
 
-    // no Bar Fight is played at 25 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
-    let c = clock(25);
-    assert!(c.ko_turns().is_empty());
-    assert_eq!(bar_balance_target(&c).ko, 21.0 * c.bar);
+    // no Bar Fight is played at 19 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
+    let c = clock(19);
+    assert!(ko_turns(&c).is_empty());
+    assert_eq!(bar_balance_target(&c).ko, 20.0 * c.bar);
 }
 
 /// The sample's pairing balances (ruling R44): three TRUMPETs against three TUBAs with the sample's cover, mix and
@@ -777,7 +942,7 @@ fn bar_balance_lands_in_band() {
             base.bar.mix,
             base.clock.bars
         ),
-        (&["TRUMPET".to_string(), "TUBA".to_string()], 3, 0.5, 0.5, 30)
+        (&["TRUMPET".to_string(), "TUBA".to_string()], 3, 0.5, 0.5, 31)
     );
     let (target, sheet) = (bar_balance_target(&base.clock), BarSheet::new());
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get());

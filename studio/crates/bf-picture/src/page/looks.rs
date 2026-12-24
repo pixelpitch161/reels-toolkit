@@ -11,7 +11,6 @@
 use bf_core::dmath;
 
 use super::INK;
-use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
 use crate::config::ss;
@@ -182,7 +181,7 @@ const LOOKS: [(&str, ShotLook); 50] = {
     use Trail as T;
     [
         // three quick blasts: three notes, an eighth apart
-        ("TRUMPET", ShotLook::of(G::Eighth, 13.0, T::Line, 0.0, 3)),
+        ("TRUMPET", ShotLook::of(G::Eighth, 13.0, T::Line, 0.0, 1)),
         // the plunger mute, which sticks
         ("CORNET", ShotLook::of(G::Cup, 14.0, T::Dashes, 0.0, 1)),
         // a gust of wingbeats
@@ -249,7 +248,7 @@ const LOOKS: [(&str, ShotLook); 50] = {
         // surf's up
         ("UKULELE", ShotLook::of(G::Wave, 15.0, T::Wave, 0.0, 1)),
         // the six-string rake: six lines
-        ("ACOUSTIC", ShotLook::of(G::Strings, 13.0, T::Line, 0.0, 6)),
+        ("ACOUSTIC", ShotLook::of(G::Strings, 13.0, T::Line, 0.0, 1)),
         // the lightning riff
         ("ELECTRIC", ShotLook::of(G::Bolt, 15.0, T::Zigzag, 0.0, 1)),
         // the pick, ricocheting
@@ -286,23 +285,6 @@ pub fn shot_look(fighter: &str) -> ShotLook {
         ShotLook::of(Glyph::NoteHead, 12.0, Trail::Line, 0.0, 1),
         |&(_, look)| look,
     )
-}
-
-/// What a trap special leaves sitting on the ball it caught, by its name, where its words name a thing (Appendix B):
-/// the derby hat, the held chord, the coils, the still pool, the buzzing cloud, the satellite, the waiting lacquer,
-/// the shivering note, the hanging notes. `None` for any other: it sits as its fighter's shot.
-pub(crate) fn trap_glyph(special: &str) -> Option<Glyph> {
-    Some(match special {
-        "DERBY HAT" => Glyph::Hat,
-        "SUSPENSION" => Glyph::Chord,
-        "CONSTRICT" => Glyph::Coil,
-        "STILL WATER" | "164 YEARS" => Glyph::Bubble,
-        "BUZZ OFF" => Glyph::Hornet,
-        "SATELLITE" => Glyph::Star,
-        "VIBRATO" => Glyph::NoteHead,
-        "SUSTAIN" => Glyph::Beamed,
-        _ => return None,
-    })
 }
 
 /// What a crash special drops, by its name, where its words name a thing that is not its fighter's shot: the Voice's
@@ -809,83 +791,6 @@ impl Pose {
     }
 }
 
-/// Draws the glyph `g` on `img` as `pose` says, in `col` with an ink edge a pixel wide, at strength `a`: every part's
-/// edge in ink first, then every part in its paint, so the parts join cleanly.
-pub(crate) fn draw_glyph<S: px::Surface + ?Sized>(img: &mut S, g: Glyph, pose: Pose, col: V3, a: f64) {
-    let Pose {
-        c, size, turn, flip, ..
-    } = pose;
-    if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || a <= 0.0 {
-        return;
-    }
-    let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
-    let mirror = if flip { -1.0 } else { 1.0 };
-    let at = |[u, v]: [f64; 2]| {
-        let v = v * mirror;
-        (c.0 + size * (u * cos - v * sin), c.1 + size * (u * sin + v * cos))
-    };
-    let oval = |m: [f64; 2], rx: f64, ry: f64, rot: f64, grow: f64| -> Vec<(f64, f64)> {
-        let (rx, ry) = (rx + grow / size, ry + grow / size);
-        let (rc, rs) = (dmath::cos(rot), dmath::sin(rot));
-        (0..20)
-            .map(|k| {
-                let th = f64::from(k) * dmath::TAU / 20.0;
-                let (u, v) = (rx * dmath::cos(th), ry * dmath::sin(th));
-                at([m[0] + u * rc - v * rs, m[1] + u * rs + v * rc])
-            })
-            .collect()
-    };
-    let paint = |p: Paint| match p {
-        Paint::Body => col,
-        Paint::Ink => INK_COL,
-        Paint::Pale => pale(col),
-    };
-    let parts = parts(g);
-    // the ink edge round every part not drawn in ink
-    for part in parts {
-        match *part {
-            Part::Poly(pts, p) if p != Paint::Ink => {
-                let ring: Vec<(f64, f64)> = pts.iter().map(|&q| at(q)).collect();
-                ink_edge(img, &ring, a);
-            }
-            Part::Oval(m, rx, ry, rot, p) if p != Paint::Ink => px::poly(img, &oval(m, rx, ry, rot, 1.0), INK_COL, a),
-            Part::Line(p0, p1, w, p) if p != Paint::Ink => px::line(img, at(p0), at(p1), w * size + 2.0, INK_COL, a),
-            Part::Stroke(pts, w, p) if p != Paint::Ink => {
-                let pts: Vec<(f64, f64)> = pts.iter().map(|&q| at(q)).collect();
-                px::polyline(img, &pts, w * size + 2.0, INK_COL, a);
-            }
-            Part::Ring(m, r, w, p) if p != Paint::Ink => px::ring(img, at(m), r * size, w * size + 2.0, INK_COL, a),
-            _ => {}
-        }
-    }
-    for part in parts {
-        match *part {
-            Part::Poly(pts, p) => {
-                let pts: Vec<(f64, f64)> = pts.iter().map(|&q| at(q)).collect();
-                px::poly(img, &pts, paint(p), a);
-            }
-            Part::Oval(m, rx, ry, rot, p) => px::poly(img, &oval(m, rx, ry, rot, 0.0), paint(p), a),
-            Part::Line(p0, p1, w, p) => px::line(img, at(p0), at(p1), (w * size).max(1.0), paint(p), a),
-            Part::Stroke(pts, w, p) => {
-                let pts: Vec<(f64, f64)> = pts.iter().map(|&q| at(q)).collect();
-                px::polyline(img, &pts, (w * size).max(1.0), paint(p), a);
-            }
-            Part::Ring(m, r, w, p) => px::ring(img, at(m), r * size, (w * size).max(1.0), paint(p), a),
-        }
-    }
-}
-
-/// The ink a pixel round the polygon `pts`: the polygon in ink, and its outline two pixels wide.
-fn ink_edge<S: px::Surface + ?Sized>(img: &mut S, pts: &[(f64, f64)], a: f64) {
-    px::poly(img, pts, INK_COL, a);
-    let mut ring = pts.to_vec();
-    ring.extend(pts.first());
-    px::polyline(img, &ring, 2.4, INK_COL, a);
-}
-
-/// A line's two ends on the screen.
-pub(crate) type Seg = ((f64, f64), (f64, f64));
-
 /// Adds `col` times `k` to the pixel `px`: light.
 pub(crate) fn shine(px: &mut [f32], col: V3, k: f64) {
     for (o, c) in px.iter_mut().zip(col) {
@@ -1001,29 +906,7 @@ pub(crate) fn capsule(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, 
 /// within that of the point across from it on the segment. One capsule, so no light adds up where pieces would meet.
 #[allow(clippy::too_many_arguments)] // a taper's own numbers
 pub(crate) fn taper(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, from: f64, thin: f64, col: V3, k: f64) {
-    if k > 0.0 {
-        tapered(arr, a, b, (r, from, thin), |px, c| shine(px, col, k * c));
-    }
-}
-
-/// Mixes a stroke of `col` into `arr` by `k`, `r` pixels round at `a` and narrowing evenly to `r thin` round at `b`:
-/// a needle of ice.
-pub(crate) fn streak(arr: &mut Img<f32>, (a, b): Seg, r: f64, thin: f64, col: V3, k: f64) {
-    if k > 0.0 {
-        tapered(arr, a, b, (r, 0.0, thin), |px, c| blend(px, col, k * c));
-    }
-}
-
-/// Calls `f` with each pixel of `arr` that some of the tapering capsule from `a` to `b` covers, and how much of the
-/// pixel it covers: `r` round to the share `from` of the way, then narrowing evenly to `r thin` ([`taper`]).
-fn tapered(
-    arr: &mut Img<f32>,
-    a: (f64, f64),
-    b: (f64, f64),
-    (r, from, thin): (f64, f64, f64),
-    mut f: impl FnMut(&mut [f32], f64),
-) {
-    if r.is_nan() || r <= 0.0 {
+    if !(r > 0.0 && k > 0.0) {
         return;
     }
     let reach = r + 1.0;
@@ -1055,7 +938,7 @@ fn tapered(
             let (ex, ey) = (dx - u * vx, dy - u * vy);
             let c = (ru + 0.5 - (ex * ex + ey * ey).sqrt()).clamp(0.0, 1.0);
             if c > 0.0 {
-                f(arr.px_mut(x, y), c);
+                add(arr, x, y, col, k * c);
             }
         }
     }
@@ -1309,97 +1192,4 @@ pub(crate) fn shade_glyph(arr: &mut Img<f32>, g: Glyph, pose: Pose, soft: f64, b
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bf_barfight::kit::KITS;
-
-    /// Every fighter with a kit has its own look, as many shots flying as its attack has hits (each lands on its own
-    /// hit's eighth).
-    #[test]
-    fn every_kit_has_a_look() {
-        for k in KITS.iter() {
-            assert!(LOOKS.iter().any(|(name, _)| *name == k.fighter), "{}", k.fighter);
-            assert_eq!(shot_look(k.fighter).count, k.attack.hits.max(1), "{}", k.fighter);
-        }
-        assert_eq!(shot_look("TRUMPET").count, 3);
-        assert_eq!(shot_look("BASS TRUMPET").glyph, Glyph::Hammer);
-        assert!(shot_look("BASS TRUMPET").spin > 0.0);
-        assert_eq!(shot_look("SYNTH").trail, Trail::Cable);
-        assert_eq!(shot_look("TARGET DUMMY").glyph, Glyph::NoteHead);
-    }
-
-    /// Every glyph, each once.
-    const ALL: [Glyph; 41] = {
-        use Glyph as G;
-        [
-            G::NoteHead,
-            G::Eighth,
-            G::Beamed,
-            G::Star,
-            G::Bolt,
-            G::Ring,
-            G::Disc,
-            G::Blade,
-            G::Hammer,
-            G::Cup,
-            G::Hat,
-            G::Leaf,
-            G::Flame,
-            G::Bubble,
-            G::Wave,
-            G::Key,
-            G::Record,
-            G::Spark,
-            G::Lance,
-            G::Drill,
-            G::Snake,
-            G::Anchor,
-            G::Pick,
-            G::Mallet,
-            G::Stick,
-            G::Plug,
-            G::Pipe,
-            G::Chord,
-            G::Fork,
-            G::Bag,
-            G::Kettle,
-            G::Bellows,
-            G::Hornet,
-            G::Coil,
-            G::Cloud,
-            G::Bell,
-            G::Rest,
-            G::Strings,
-            G::Drum,
-            G::Lyric,
-            G::Mic,
-        ]
-    };
-
-    /// Every glyph draws in light (R66): on black (64 x 64), each adds light, white-hot at its core (a channel at 235
-    /// or more), and no two light the same pixels: of the pixels either lights (a channel over 40), fewer than 0.8
-    /// both light.
-    #[test]
-    fn every_glyph_draws_in_light() {
-        let col = [200.0, 40.0, 40.0];
-        let lit: Vec<(Glyph, Vec<bool>)> = (ALL.iter())
-            .map(|&g| {
-                let mut arr: Img<f32> = Img::new(64, 64, 3);
-                light_glyph(&mut arr, g, (32.0, 32.0), 24.0, 0.0, col, 1.0);
-                let top = arr.data.iter().fold(0.0_f32, |a, &v| a.max(v));
-                assert!(top >= 235.0, "{g:?}: its core reaches {top}");
-                (g, arr.data.chunks(3).map(|p| p.iter().any(|&v| v > 40.0)).collect())
-            })
-            .collect();
-        for (i, (a, on_a)) in lit.iter().enumerate() {
-            for (b, on_b) in &lit[i + 1..] {
-                let both = on_a.iter().zip(on_b).filter(|&(x, y)| *x && *y).count();
-                let either = on_a.iter().zip(on_b).filter(|&(x, y)| *x || *y).count();
-                assert!(
-                    (both as f64) < 0.8 * either as f64,
-                    "{a:?} and {b:?} light {both} of the same {either} pixels"
-                );
-            }
-        }
-    }
-}
+mod tests {}

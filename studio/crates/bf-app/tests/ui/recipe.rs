@@ -366,15 +366,19 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
     assert!(seed.is_some() && fights > 0);
     let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
     harness.run();
-    // (no switch offers Bar Fight yet, so it is turned to as an opened Bar Fight's file would)
-    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
+    harness.get_by_label("Bar Fight").click();
     harness.run();
-    let sentence = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set \
+    let sentence = "Trombone has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, or set \
                     the Mode to Boxing.";
     let at: Vec<Rect> = harness.query_all_by_label(sentence).map(|n| n.rect()).collect();
     assert!(
-        at.iter().any(|r| r.min.x < 330.0) && at.iter().any(|r| r.min.x >= 330.0),
-        "in the recipe and in the fights' place: {at:?}"
+        at.len() == 1 && at[0].min.x >= 330.0,
+        "once, in the fights' place: {at:?}"
+    );
+    assert!(has(&harness, "Not in Bar Fight yet."), "the foot is short");
+    assert!(
+        !has(&harness, "All 0") && !has(&harness, "Starred 0"),
+        "no chips without fights"
     );
     assert!(has(&harness, "Flute vs Trombone · 3 a side"));
     let add = harness
@@ -382,16 +386,24 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
         .find(|n| n.accesskit_node().role() == Role::Button)
         .expect("Add to queue");
     assert!(add.accesskit_node().is_disabled());
-    harness.get_by_label("Boxing").click();
+    // nothing to balance either: the Balance row says why and has no controls
+    open(&mut harness, RecipeRow::Balance);
+    assert!(!has(&harness, "More"), "no controls for a pair that cannot fight");
+    open(&mut harness, RecipeRow::Mode);
+    // the way out that keeps the pair
+    harness.get_by_label("Make it Boxing").click();
     harness.run();
+    assert_eq!(harness.state().state.vm.draft.game, Game::Boxing);
     assert!(!has(&harness, sentence));
+    // back in Boxing the Mode row says who the other game leaves out
+    assert!(has(&harness, "Trombone is Boxing only for now.") && !has(&harness, recipe_screen::MODE_LINE));
     let vm = &harness.state().state.vm;
     assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
 }
 
 /// The Mode row (design 8.1): a switch between the games the app offers. A flip sets the game, its rows take Show's
-/// place, and the Mode row stays open to flip back. Bar Fight is not offered yet (`model::draft::OFFERED`); on a desk
-/// that stands at it all the same, the switch shows it, the Page row is there, and the Fighters row has Balls a side.
+/// place (Match in a Stage Dive, Page in a Bar Fight, whose Fighters row gains Balls a side), and the Mode row stays open
+/// to flip back.
 #[test]
 fn the_mode_row_switches_the_game() {
     let _gpu = gpu();
@@ -399,16 +411,17 @@ fn the_mode_row_switches_the_game() {
     open(&mut harness, RecipeRow::Mode);
     assert!(has(&harness, recipe_screen::MODE_LINE));
     assert!(has(&harness, "Boxing") && has(&harness, "Show") && !has(&harness, "Page"));
-    assert!(!has(&harness, "Bar Fight"), "not offered yet");
     harness.get_by_label("Stage Dive").click();
     harness.run();
     assert!(harness.state().log.contains(&Action::SetGame(Game::StageDive)));
     assert_eq!(harness.state().state.vm.draft.game, Game::StageDive);
-    assert!(has(&harness, "Match") && !has(&harness, "Show") && !has(&harness, "Bar Fight"));
+    assert!(has(&harness, "Match") && !has(&harness, "Show"));
     assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
-    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
+    harness.get_by_label("Bar Fight").click();
     harness.run();
-    assert!(has(&harness, "Page") && has(&harness, "Bar Fight") && has(&harness, "Stage Dive"));
+    assert!(harness.state().log.contains(&Action::SetGame(Game::BarFight)));
+    assert!(has(&harness, "Page") && !has(&harness, "Match"));
+    assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
     open(&mut harness, RecipeRow::Fighters);
     assert!(
         has(&harness, "Flute vs Trombone · 3 a side"),
@@ -429,7 +442,7 @@ fn the_mode_row_switches_the_game() {
     assert!(!has(&harness, recipe_screen::BALLS_A_SIDE));
 }
 
-/// The Page row (design 8.2): the page before the first turn, and the Cover and Mix sliders with their ends in words.
+/// The Page row (design 8.2): the page before the first turn, and the Cover and Note heads sliders with their ends in words.
 /// A drag is held until it is let go of, and the page stays on screen while each step's is drawn; an arrow key steps
 /// and lets go.
 #[test]
@@ -447,8 +460,8 @@ fn the_page_row_holds_the_page_and_its_sliders() {
     let r#gen = harness.state().state.vm.pictures.r#gen;
     let frame = Frame {
         w: 360,
-        h: 320,
-        rgb: vec![200; 360 * 320 * 3].into(),
+        h: 196,
+        rgb: vec![200; 360 * 196 * 3].into(),
     };
     harness
         .state_mut()
@@ -468,11 +481,11 @@ fn the_page_row_holds_the_page_and_its_sliders() {
     assert_eq!(page.accesskit_node().role(), Role::Image);
     let shown = page.rect();
     assert!(
-        shown.left() < rect.left() && shown.right() <= rect.right() && shown.width() > rect.width(),
-        "the page over the sliders, wider than one: {shown:?} over {rect:?}"
+        shown.left() < rect.left() && shown.right() > rect.right(),
+        "the page over the sliders and their values, wider than a slider: {shown:?} over {rect:?}"
     );
     assert!(
-        (shown.height() / shown.width() - 640.0 / 720.0).abs() < 0.01,
+        (shown.height() / shown.width() - 392.0 / 720.0).abs() < 0.01,
         "the page's shape: {shown:?}"
     );
     // the last of the Bar Fight settings sent (the page is asked for again in the frames after them, as nothing
@@ -527,7 +540,31 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         "an arrow key lets go: {:?}",
         harness.state().log
     );
-    assert!(has(&harness, "Cover 100% · Mix 45%"), "the row's line");
+    assert!(has(&harness, "Cover 100% · Note heads 45%"), "the row's line");
+    // what Boxing's Show row has for this video stands under the page's own controls, and nothing starts over for it
+    assert!(has(&harness, recipe_screen::FOR_THIS_VIDEO));
+    let page = harness.state().state.vm.draft.bar;
+    harness.get_by_label("60 fps").click();
+    harness.run();
+    let numbers = harness
+        .query_all_by_label("Damage numbers")
+        .find(|n| n.accesskit_node().role() == Role::Slider)
+        .expect("the Damage numbers slider");
+    numbers.focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let vm = &harness.state().state.vm;
+    let show = vm.draft.show.expect("this video's own choices");
+    assert_eq!(
+        (show.frame_rate, show.number_size),
+        (bf_app::model::FrameRate::Fps60, 105)
+    );
+    assert_eq!(
+        (vm.settings.number_size, vm.draft.bar),
+        (100, page),
+        "Settings keep the defaults"
+    );
 }
 
 #[test]

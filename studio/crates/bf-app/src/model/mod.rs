@@ -6,6 +6,7 @@
 
 pub mod autopilot;
 pub mod balance;
+pub mod bar;
 pub mod desk;
 pub mod draft;
 pub mod episodes;
@@ -21,6 +22,7 @@ pub mod stages;
 pub mod story;
 pub mod take;
 
+use bf_core::fightfile::{BALLS, BarSettings};
 use serde::{Deserialize, Serialize};
 
 /// A generation of the fight. It rises by one whenever something that feeds the fight changes; every command about
@@ -100,6 +102,10 @@ pub struct Settings {
     /// starts and to the preview.
     #[serde(default = "full_size")]
     pub number_size: u32,
+    /// What a new Bar Fight starts with (Settings' "Bar Fight"): its balls a side and its page. A rematch takes the
+    /// first video's.
+    #[serde(default)]
+    pub bar: BarSettings,
 }
 
 /// The damage numbers' size range in Settings, in percent, and the slider's step.
@@ -107,6 +113,24 @@ pub const NUMBER_SIZE_PCT: (u32, u32, u32) = (50, 150, 5);
 
 fn full_size() -> u32 {
     100
+}
+
+/// The steps of a Bar Fight's Cover and Note heads: twentieths.
+const SHARE_STEPS: f64 = 20.0;
+
+/// A Bar Fight's settings kept in range: 1 to 4 balls a side, and a cover and a share of note heads from 0 to 1, each on
+/// the nearest twentieth, so a file says 0.3, not a slider's 0.30000000000000004, and it is the same fight as a file's
+/// 0.3 (ruling R45). A share that is no number is the game's own start.
+pub fn fit_bar(bar: BarSettings) -> BarSettings {
+    let share = |v: f64, own: f64| {
+        let v = if v.is_nan() { own } else { v };
+        (v.clamp(0.0, 1.0) * SHARE_STEPS).round() / SHARE_STEPS
+    };
+    BarSettings {
+        balls: bar.balls.clamp(BALLS.0, BALLS.1),
+        cover: share(bar.cover, BarSettings::DEFAULT.cover),
+        mix: share(bar.mix, BarSettings::DEFAULT.mix),
+    }
 }
 
 /// A "Damage numbers" percent kept inside the range and on a step of 5.

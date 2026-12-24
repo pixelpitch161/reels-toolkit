@@ -186,7 +186,7 @@ fn a_bar_fight_videos_check_list_is_its_own() {
         "Beat grid",
         grid,
         "K.O. window",
-        "The K.O. counts between 0:49 and 0:53",
+        "The K.O. counts between 0:48.5 and 0:53.5",
     ] {
         assert!(has(&harness, words), "{words}");
     }

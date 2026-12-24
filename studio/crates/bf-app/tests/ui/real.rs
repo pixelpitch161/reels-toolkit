@@ -201,6 +201,7 @@ fn real_app<'a>(temp: &Temp, workers: usize) -> (Harness<'a, BfApp>, Relay) {
         rematch_text: true,
         intro: Default::default(),
         number_size: 100,
+        bar: Default::default(),
     };
     let watched: Relay = Arc::default();
     let keep = watched.clone();

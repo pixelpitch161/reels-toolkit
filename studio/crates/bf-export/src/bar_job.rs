@@ -7,31 +7,33 @@
 //!
 //! What a Bar Fight has of its own is its soundtrack ([`build_bar_soundtrack`]), its picture, the page
 //! ([`build_bar_picture_at`], at the job's frames a second), and its checks before the render
-//! ([`checks::bar::pre_render`]): the page and the sound are checked as a boxing video's ring and sound are (the safe
-//! zone, the levels, the band, the loudness and the loop's picture and sound), then the beat grid and the K.O. window.
-//! As for boxing, a whole video's soundtrack is made beside the frames the checks draw ([`sound_beside`]), and what a
-//! check would fail is fixed first where it can be: the sound before its checks (the sides over the band, the loudness
-//! evened out and set, the loop point joined), then the frames the checks drew at the loop point ([`fix_frames`]);
-//! every frame goes to ffmpeg through a flash guard, and no check stops the render ([`checks::never_stop`]).
+//! ([`checks::bar::pre_render`]): the page is checked as a boxing video's ring is (the safe zone, the loop's picture),
+//! the sound by the checks of a turn-based fight, whose blows stand out, then the beat grid and the K.O. window.
+//! As for boxing, a whole video's soundtrack is made beside the frames the checks draw ([`sound_beside_with`]), and the
+//! loop point is joined before the checks, in the sound ([`fix_bar_sound`]) and in the frames they drew
+//! ([`fix_frames`]). Nothing evens the sound out, as boxing's fixes do. Every frame goes to ffmpeg through a flash guard,
+//! and no check stops the render ([`checks::never_stop`]).
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bf_barfight::Match;
-use bf_content::{BarSound, build_bar_picture_at, build_bar_soundtrack};
+use bf_content::{ContentError, build_bar_soundtrack};
 use bf_core::fightfile::FightFile;
 use bf_picture::config::DUR;
 use bf_picture::page::BarPicture;
+use bf_shows::build_bar_picture_at;
+use bf_sound::master::Soundtrack;
 
 use crate::ExportError;
-use crate::checks::{self, BandPlan, Kept, never_stop, panic_text};
+use crate::checks::{self, Kept, never_stop, panic_text};
 use crate::encode::{Ffmpeg, find_ffmpeg};
-use crate::fix::{fix_frames, with_notes};
+use crate::fix::{fix_bar_sound, fix_frames, with_notes};
 use crate::job::{
-    JobEvent, JobOpts, Making, frame_error, frames_to_make, in_new_folder, report, sound_beside, stage, stopped,
+    JobEvent, JobOpts, Making, frame_error, frames_to_make, in_new_folder, report, sound_beside_with, stage, stopped,
 };
 use crate::output::TempFolder;
 
@@ -86,8 +88,8 @@ fn bar_job_with(
     stop()?;
     // a new fighter is in Boxing before it has moves here
     bf_content::check_moves(ff)?;
-    // the sides' buses against the band: the plan also checks that the file is a Bar Fight this app can play
-    let plan = BandPlan::of_bar(ff)?;
+    // that the file is a Bar Fight this app can play
+    bf_content::bar_fighter_buses(ff)?;
     let saved = belongs(ff, &m)?;
     let names = [ff.fighters[0].as_str(), ff.fighters[1].as_str()];
     let frames = frames_to_make(opts, &|fps| (f64::from(fps) * DUR) as usize)?;
@@ -95,7 +97,6 @@ fn bar_job_with(
         let job = BarJob {
             ff: &saved,
             m: &m,
-            plan: &plan,
             out: Making::new(ffmpeg, opts, &frames, name, on, cancel),
         };
         job.make(tmp, &stop)
@@ -142,8 +143,6 @@ struct BarJob<'a> {
     /// The fight file, as saved beside the video.
     ff: &'a FightFile,
     m: &'a Arc<Match>,
-    /// The sides' buses against the band ([`BandPlan::of_bar`]).
-    plan: &'a BandPlan,
     out: Making<'a>,
 }
 
@@ -169,14 +168,26 @@ impl BarJob<'_> {
         let mut fixed = BTreeMap::new();
         if self.out.whole {
             on(JobEvent::Stage(stage::CHECKS));
-            // the show the music reads the match by: the fight from the first aim to the K.O.
-            let show = BarSound::of(m)?.show;
             let build = || build_bar_soundtrack(m, ff);
-            let ((mut results, drew), sound_made, mut fixes) =
-                sound_beside(&build, &show, self.plan, self.out.cancel, |sound| {
-                    checks::bar::pre_render_keeping(&pic, sound, self.out.workers, self.out.cancel)
-                        .ok_or_else(ExportError::cancelled)
-                })?;
+            let cancelled = || self.out.cancel.load(Ordering::SeqCst);
+            let fix = |st: &mut Soundtrack| (!cancelled()).then(|| fix_bar_sound(st));
+            // (what cannot be measured is said once the frames are drawn)
+            let unheard: Mutex<Option<ContentError>> = Mutex::new(None);
+            let measure = |st: &Soundtrack| match checks::bar::sound_checks(m, ff, st, self.out.cancel) {
+                Ok(results) => results,
+                Err(e) => {
+                    *unheard.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+                    None
+                }
+            };
+            let made = sound_beside_with(&build, &fix, &measure, |sound| {
+                checks::bar::pre_render_keeping(&pic, sound, self.out.workers, self.out.cancel)
+                    .ok_or_else(ExportError::cancelled)
+            });
+            if let Some(e) = unheard.into_inner().unwrap_or_else(|e| e.into_inner()) {
+                return Err(e.into());
+            }
+            let ((mut results, drew), sound_made, mut fixes) = made?;
             st = Some(sound_made);
             kept = drew;
             let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), pic.fps() as usize);

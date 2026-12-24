@@ -552,6 +552,20 @@ pub trait Bed: Send + Sync {
     /// `last_bars(mix)`: the build into the title slam on sample 0.
     fn last_bars(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played;
 
+    /// The band's own kick, then its snare, one stroke each, for the blows of a Bar Fight ([`crate::music::blow`]).
+    /// Default: none, a band without a drummer.
+    fn drummer(&self, ctx: &MusicCtx) -> Result<Vec<Vec<f64>>, MusicError> {
+        let _ = ctx;
+        Ok(Vec::new())
+    }
+
+    /// Three rising notes of the chord at `t` on the band's brightest layer, each `dur` seconds: what a Bar Fight
+    /// says with that a special is ready. Default: none.
+    fn rising(&self, ctx: &MusicCtx, t: f64, dur: f64) -> Result<Vec<Vec<f64>>, MusicError> {
+        let _ = (ctx, t, dur);
+        Ok(Vec::new())
+    }
+
     /// Bar Fight (design section 7, [`crate::music::bar`]): the band's part under the whole match `score`, from the
     /// opening to the end of the video. Default: refused in plain words; the layered beds of the Composed
     /// arrangement play it, written once in `LayeredBed`.

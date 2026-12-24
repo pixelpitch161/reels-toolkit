@@ -1,7 +1,8 @@
 //! From a Bar Fight match to its picture (`docs/studio/2026-12-17-bar-fight-design.md` section 6), as
-//! [`crate::build_picture`] is for a boxing fight: [`build_bar_picture_at`] checks the fight file against what this
+//! [`crate::build_picture`] is for a boxing fight: [`build_bar_picture_with`] checks the fight file against what this
 //! app has and against the match, gathers what `bf_picture::page` draws the match with ([`BarArt`] and the Boxing look
-//! kit's ball art) and builds the [`BarPicture`] at a number of frames a second ([`build_bar_picture`]: at 30):
+//! kit's ball art) and builds the [`BarPicture`] at a number of frames a second, the two fighters' attacks drawn by the
+//! shows it is given (`bf_shows::build_bar_picture` gives it each fighter's own, and is what every caller calls):
 //!
 //! - each side's name as the video writes it ([`names::drawn`]) and its roster colours;
 //! - each side's glass ball as the Boxing look kit draws it on the page ([`ball_art`]: the fighter's model, roster
@@ -28,10 +29,10 @@ use bf_barfight::Match;
 use bf_core::fightfile::{BarSettings, FightFile};
 use bf_core::roster::FighterCfg;
 use bf_picture::boxlook::KitError;
-use bf_picture::config::FPS;
 use bf_picture::img::Img;
 use bf_picture::look::Look;
 use bf_picture::names;
+use bf_picture::page::strike::Shows;
 use bf_picture::page::{BallSprites, BarArt, BarPicture, MOOD, RequestArt};
 use bf_picture::ring::PictureError;
 use bf_picture::sprite::{Mesh, render_sprite};
@@ -55,17 +56,8 @@ const TURNED: [(&str, f64, f64, u32); 1] = [("TROMBONE", 60.0, 45.0, 22)];
 const TURNED_BALL: u32 = 24;
 
 /// The picture of the Bar Fight match `m` (played with `run(.., true)`, so its shots keep their paths) under its
-/// fight file `ff`: every frame of its video at 30 fps ([`build_bar_picture_at`] at [`FPS`]).
-///
-/// # Errors
-/// As [`build_bar_picture_at`].
-pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, ContentError> {
-    build_bar_picture_at(m, ff, FPS)
-}
-
-/// The picture of the Bar Fight match `m` (played with `run(.., true)`, so its shots keep their paths) under its
-/// fight file `ff`: every frame of its video at `fps` frames a second, drawn on demand ([`BarPicture::frame`]). The
-/// picture is `Send + Sync` and a frame is a pure function of its number, so the preview and the render job draw
+/// fight file `ff`, its fighters' attacks drawn by `shows`: every frame of its video at `fps` frames a second, drawn on
+/// demand ([`BarPicture::frame`]). The picture is `Send + Sync` and a frame is a pure function of its number, so the preview and the render job draw
 /// frames in any order on any number of threads and get the same bytes on every PC.
 ///
 /// # Errors
@@ -76,7 +68,12 @@ pub fn build_bar_picture(m: Arc<Match>, ff: &FightFile) -> Result<BarPicture, Co
 ///   fighter's model or roster view cannot be read, the Boxing look kit refuses a fighter's ball art (a model with no
 ///   faces, [`PictureError::Mesh`]) or the balls ([`PictureError::Recording`]), or the picture code panicked (caught
 ///   here).
-pub fn build_bar_picture_at(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<BarPicture, ContentError> {
+pub fn build_bar_picture_with(
+    m: Arc<Match>,
+    ff: &FightFile,
+    fps: u32,
+    shows: Shows,
+) -> Result<BarPicture, ContentError> {
     let opening = bar_opening(&m, ff)?;
     if m.names[..] != ff.fighters[..] || m.settings != ff.bar {
         let what = |names: &[String], s: &BarSettings| {
@@ -117,6 +114,7 @@ pub fn build_bar_picture_at(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<B
             opening: Some(opening),
             fps,
             mood: MOOD,
+            shows,
         };
         BarPicture::new(m, art, balls)
     }));

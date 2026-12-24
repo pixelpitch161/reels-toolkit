@@ -188,7 +188,7 @@ fn driven(f: &Fight, o: usize) -> bool {
 
 /// Whether fighter `o` can be sat down now: nothing has it and nothing else drives it.
 fn free(f: &Fight, o: usize) -> bool {
-    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o)
+    !f.balls[o].held && !driven(f, o) && !super::accordion::busy(f, o) && !super::piano::special(f, o)
 }
 
 /// Whether something has taken the enemy of fighter `k` out of the chair that holds it: it is not held any more, a

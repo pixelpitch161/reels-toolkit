@@ -488,8 +488,8 @@ jobs:
 
       # One test reads the git-ignored reference cache (`studio/reference/.cache`, made on the owner's PC by the
       # Python export) and is left out here; it runs on the PC.
-      - name: Test bf-story, bf-sound, bf-picture, bf-content and bf-export
+      - name: Test bf-story, bf-sound, bf-picture, bf-content, bf-shows and bf-export
         if: ${{ !cancelled() }}
         run: |
-          cargo test --release --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-export \
-            -- --skip the_crossovers_soundtracks_and_frames_are_the_kits
+          cargo test --release --locked --no-fail-fast -p bf-story -p bf-sound -p bf-picture -p bf-content -p bf-shows \
+            -p bf-export -- --skip the_crossovers_soundtracks_and_frames_are_the_kits

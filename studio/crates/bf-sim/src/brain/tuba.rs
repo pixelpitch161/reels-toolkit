@@ -289,7 +289,8 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 f.balls[1 - k].p = to;
             }
         }
-        if dist < 2.0 * r + w.catch && !rolling && !super::accordion::busy(f, 1 - k) {
+        if dist < 2.0 * r + w.catch && !rolling && !super::accordion::busy(f, 1 - k) && !super::piano::special(f, 1 - k)
+        {
             let h = geom::add(bp, geom::scale(u, r));
             if f.balls[1 - k].shield > 0.0 {
                 let data = vec![

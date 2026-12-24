@@ -25,7 +25,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Read this recording instead of fighting the seed.
+    /// Read this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
 }
@@ -353,10 +353,11 @@ mod tests {
             friendly: 0.0,
             pops,
             own_pops: 0,
+            glasses: 0,
+            struck: None,
             special: None,
             ko: false,
             cover_only: false,
-            through_hole: false,
             lost: false,
         };
         let fired = || Some((2, "FANFARE".to_string()));
@@ -398,27 +399,24 @@ mod tests {
             let c = bf_story::bar::judge(m, &sheet);
             (bar_story_lines(&c.story, &c.verdict, m, &sheet), turn_strip(&c.story))
         };
-        // CORNET's damage left in turn 13 goes off at turn 14's aim, 51.47 s, and makes the K.O.: turn 13's
-        let m = crate::bar_matches::cornet(171);
-        assert_eq!(m.ko_turn, Some(14), "the match has the K.O. in turn 14");
-        let (said, strip) = lines(&m);
-        let aim = secs(m.clock.t_aim(14));
-        assert!(
-            said[1].starts_with(&format!("CORNET wins by K.O. in turn 13 at {aim} with ")),
-            "{}",
-            said[1]
-        );
+        use crate::bar_matches::{first, sample, sticky, went_off};
+        let told = |m: &Match| {
+            let winner = m.names[m.winner.expect("a winner").index()].clone();
+            (winner, m.ko_turn.expect("a K.O."))
+        };
+        // damage left in one turn goes off at the next one's aim and makes the K.O.: it is the turn's that left it
+        let m = first(sticky, went_off);
+        let ((said, strip), (winner, n)) = (lines(&m), told(&m));
+        let (left, aim) = (n - 1, secs(m.clock.t_aim(n)));
+        let ko = format!("{winner} wins by K.O. in turn {left} at {aim} with ");
+        assert!(said[1].starts_with(&ko), "{}", said[1]);
         let cells: Vec<&str> = strip.split(' ').collect();
-        assert_eq!(cells.len(), 13, "{strip}");
-        assert!(cells[12].ends_with('K'), "{strip}");
-        // the sample's K.O. is its own turn's shot, and counts on its one
-        let m = crate::bar_matches::sample(1176);
-        let (said, _) = lines(&m);
-        let one = secs(m.clock.t_one(13));
-        assert!(
-            said[1].starts_with(&format!("TUBA wins by K.O. in turn 13 at {one} with ")),
-            "{}",
-            said[1]
-        );
+        assert_eq!(cells.len(), left as usize, "{strip}");
+        assert!(cells[left as usize - 1].ends_with('K'), "{strip}");
+        // a K.O. by its own turn's shot counts on that turn's one
+        let m = first(sample, |m| m.winner.is_some() && !went_off(m));
+        let ((said, _), (winner, n)) = (lines(&m), told(&m));
+        let ko = format!("{winner} wins by K.O. in turn {n} at {} with ", secs(m.clock.t_one(n)));
+        assert!(said[1].starts_with(&ko), "{}", said[1]);
     }
 }

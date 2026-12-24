@@ -219,6 +219,7 @@ impl Pictures {
                 bars: draft.bars,
                 rematch: false,
                 game: draft.game,
+                bar: draft.bar,
                 dive: None,
             },
             uneven: None,

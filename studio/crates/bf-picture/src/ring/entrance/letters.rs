@@ -128,7 +128,7 @@ pub(super) fn tall_w(s: &str, sc: i32) -> i32 {
 
 /// Where a word stands: from its left end, round its middle, or up to its right end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Hang {
+pub(in crate::ring) enum Hang {
     Left,
     Mid,
     Right,
@@ -316,12 +316,20 @@ pub(super) fn level(_: f64) -> f64 {
 }
 
 /// The width of a line in the series' small letters.
-pub(super) fn small_w(s: &str, sc: i32) -> i32 {
+pub(in crate::ring) fn small_w(s: &str, sc: i32) -> i32 {
     (s.chars().count() as i32 * font::ADV - 1).max(0) * sc
 }
 
 /// Draws a line in the series' small letters (5 x 7, times `sc`), with an outline if `out` has a colour.
-pub(super) fn small(img: &mut Img<u8>, s: &str, (x, y): (i32, i32), hang: Hang, sc: i32, c: Px, out: Option<Px>) {
+pub(in crate::ring) fn small(
+    img: &mut Img<u8>,
+    s: &str,
+    (x, y): (i32, i32),
+    hang: Hang,
+    sc: i32,
+    c: Px,
+    out: Option<Px>,
+) {
     if s.is_empty() {
         return;
     }

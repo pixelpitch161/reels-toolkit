@@ -21,7 +21,7 @@ use bf_picture::boxlook::BallArt;
 use bf_picture::config::{H, W};
 use bf_picture::look::Look;
 use bf_picture::ring::venue::Kind;
-use bf_picture::ring::{Picture, PictureError, main_event_cover};
+use bf_picture::ring::{Picture, PictureError, own_cover};
 use bf_picture::sprite::Mesh;
 use bf_picture::title::layout::Layout;
 use bf_picture::title::walk::big_balls;
@@ -157,12 +157,13 @@ pub fn build_picture(rec: Arc<Recording>, ff: &FightFile) -> Result<Picture, Con
     }
 }
 
-/// The model of the fighter whose name the VS card shows, and the yaw and roll it is seen at; `None` if there is no such
-/// fighter in the roster.
+/// The model of the fighter whose name the VS card shows, in its newest colour design, and the yaw and roll it is seen
+/// at; `None` if there is no such fighter in the roster.
 pub(crate) fn portrait(name: &str) -> Option<(Mesh, f64, f64)> {
     let cfg = roster().iter().find(|f| f.name == name)?;
     let (yaw, roll) = view(cfg).ok()?;
-    Some((worn_mesh(name)?, yaw, roll))
+    let worn = crate::designs::painted(name, crate::designs::latest_design(name)).or_else(|| mesh(name))?;
+    Some((worn, yaw, roll))
 }
 
 /// The yaw and the roll of the fighter's view (`view[0]` and `view[2]` of its roster entry), as the picture reads
@@ -208,9 +209,9 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
     let drawn = catch_unwind(AssertUnwindSafe(|| {
         // the fight file's title opt-ins (two-line names, moved balls, a middle word), as the picture's card has
         let layout = Layout::new(&show.names[0], &show.names[1], &ff.picture)?;
-        // the Main Event has a card of its own, with bigger balls
-        let main = Kind::from_word(&ff.picture.venue) == Some(Kind::Main);
-        let layout = if main { big_balls(layout) } else { layout };
+        // the Main Event and its remaster have cards of their own, with bigger balls
+        let own = matches!(Kind::from_word(&ff.picture.venue), Some(Kind::Main | Kind::Remaster));
+        let layout = if own { big_balls(layout) } else { layout };
         let card = TitleCard::with_layout(
             &show,
             cfg.map(|c| c.color.map(f64::from)),
@@ -233,10 +234,11 @@ pub fn title_preview(ff: &FightFile) -> Result<Rgb8, ContentError> {
             }
             None => card,
         };
-        if main {
+        if own {
             let col = cfg.map(|c| c.color.map(f64::from));
             let names = [show.names[0].clone(), show.names[1].clone()];
-            return Ok(main_event_cover(&ff.picture.venue_mood, card, &names, col));
+            let cover = own_cover(&ff.picture.venue, &ff.picture.venue_mood, card, &names, col);
+            return Ok(cover.expect("an arena with its own card"));
         }
         // a fight with the bold effects has the bold card (no ring under a preview: no landing)
         let card = if ff.bold() {
@@ -299,10 +301,16 @@ mod tests {
     }
 
     #[test]
-    fn a_main_event_fights_preview_is_its_cover_frame() {
-        // with a requester's card, and as it is without one; in two moods
+    fn the_preview_of_an_arena_with_a_card_of_its_own_is_its_cover_frame() {
+        for venue in ["main_event", "remaster"] {
+            preview_is_cover(venue);
+        }
+    }
+
+    /// With a requester's card, and as it is without one; in two moods.
+    fn preview_is_cover(venue: &str) {
         let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the episode");
-        ff.picture.venue = "main_event".into();
+        ff.picture.venue = venue.into();
         let rec =
             Arc::new(Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392"));
         let mut seen = Vec::new();
@@ -320,41 +328,56 @@ mod tests {
             let pic = build_picture(rec.clone(), &ff).expect("the picture");
             let want = pic.frame(pic.card().cover_frame());
             let have = title_preview(&ff).expect("the preview");
-            assert_eq!(have.data, want.data, "{mood}");
+            assert_eq!(have.data, want.data, "{venue} {mood}");
             seen.push(have.data);
         }
         assert_ne!(seen[0], seen[1]);
     }
 
-    /// A fight in the Main Event: a trombone, whose moustache is painted on the other ball on the card.
-    fn main_event() -> (Arc<Recording>, FightFile) {
+    /// A fight in `venue`: a trombone, whose moustache is painted on the other ball on the card.
+    fn fight_in(venue: &str) -> (Arc<Recording>, FightFile) {
         let mut ff = FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the episode");
-        ff.picture.venue = "main_event".into();
+        ff.picture.venue = venue.into();
         ff.picture.effects = "bold".into();
         let rec = Recording::read(&bf_testdata::reference("fights/flute_vs_trombone/ep392.bfrec")).expect("ep392");
         (Arc::new(rec), ff)
     }
 
     #[test]
-    fn the_main_events_last_frame_leads_to_its_first() {
-        let (rec, ff) = main_event();
+    fn the_last_frame_leads_to_the_first() {
+        for venue in ["main_event", "remaster"] {
+            loops(venue);
+        }
+    }
+
+    fn loops(venue: &str) {
+        let (rec, ff) = fight_in(venue);
         let pic = build_picture(rec, &ff).expect("the picture");
         // how many pixels change clearly from one frame to another, but for the left name, which has just slammed in
         let changed = |a: &Rgb8, b: &Rgb8| {
             let far = |y: usize, x: usize| (0..3).any(|c| a.px(x, y)[c].abs_diff(b.px(x, y)[c]) > 40);
             (240..H).map(|y| (0..W).filter(|&x| far(y, x)).count()).sum::<usize>()
         };
-        let [last, first, next] = [pic.nf() - 1, 0, 1].map(|f| pic.frame(f));
-        let (seam, step) = (changed(&last, &first), changed(&first, &next));
+        let [before, last, first, next] = [pic.nf() - 2, pic.nf() - 1, 0, 1].map(|f| pic.frame(f));
+        let (seam, step) = (
+            changed(&last, &first),
+            changed(&before, &last).max(changed(&first, &next)),
+        );
         assert!(
             seam < 2 * step + 400,
-            "{seam} pixels change over the seam, {step} between the first two frames"
+            "{venue}: {seam} pixels change over the seam, {step} between the frames beside it"
         );
     }
 
     #[test]
-    fn a_main_event_frame_is_the_same_on_every_thread() {
-        let (rec, ff) = main_event();
+    fn a_frame_is_the_same_on_every_thread() {
+        for venue in ["main_event", "remaster"] {
+            same_on_threads(venue);
+        }
+    }
+
+    fn same_on_threads(venue: &str) {
+        let (rec, ff) = fight_in(venue);
         let pic = build_picture(rec.clone(), &ff).expect("the picture");
         // another picture of the fight, whose frames are drawn at the same time and in another order
         let other = build_picture(rec, &ff).expect("the picture again");
@@ -374,20 +397,26 @@ mod tests {
                 })
                 .collect();
             for (f, d) in drawn {
-                assert!(d.join().expect("a frame").data == pic.frame(f).data, "frame {f}");
+                assert!(
+                    d.join().expect("a frame").data == pic.frame(f).data,
+                    "{venue} frame {f}"
+                );
             }
         });
     }
 
     #[test]
-    fn every_name_has_room_on_the_main_events_signs() {
+    fn every_name_has_room_on_the_signs_and_on_the_scoreboard() {
         for f in roster() {
             let name = bf_core::roster::shown_name(&f.name);
-            assert!(bf_picture::ring::sign_holds(name, ""), "{name}");
+            let holds = |special: &str| {
+                bf_picture::ring::sign_holds(name, special) && bf_picture::ring::score_holds(name, special)
+            };
+            assert!(holds(""), "{name}");
             for form in 1..=3 {
                 for a in [&f.unlock1, &f.unlock2, &f.low] {
                     let special = bf_core::roster::shown_move(&f.name, form, &a.name);
-                    assert!(bf_picture::ring::sign_holds(name, special), "{special}");
+                    assert!(holds(special), "{name}: {special}");
                 }
             }
         }

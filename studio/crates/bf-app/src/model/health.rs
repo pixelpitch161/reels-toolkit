@@ -1,12 +1,13 @@
 //! Request health (UF24): whether a requested pair can make a good video, from a balance run of it in the
 //! background, kept per pair, per game and per app version.
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 use serde::{Deserialize, Serialize};
 
 use crate::model::balance::BalanceStats;
 use crate::model::draft::is_default;
 use crate::model::requests::{AskedKind, Extra, Pair, RequestRow};
+use crate::model::shortlist::ko_window;
 
 /// How a request's pair would do as a video, in the words the desk shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,10 +59,11 @@ pub fn judge(stats: &BalanceStats, game: Game) -> Health {
 
 /// Why no test fight in `game` fits, the first that applies: too many fights with no K.O. (a quarter or more), too
 /// few lead changes for the story (fewer than 2 on average), else the K.O.s fall outside the story's window. A Bar
-/// Fight whose K.O.s fall in the window (their median between 49 and 53 s) fails on its own rules instead: every ball
+/// Fight whose K.O.s fall in its own window (their median inside `ko_window`) fails on its own rules instead: every ball
 /// shoots before it pops, and each side fires its LV2 and its LV3 (`bf_story::bar`'s verdict).
 pub fn reason(stats: &BalanceStats, game: Game) -> String {
-    let (from, to) = bf_core::turns::KO_WINDOW;
+    let bar = game == Game::BarFight;
+    let (from, to) = ko_window(game);
     if stats.no_ko_share >= 0.25 {
         format!("{}% of test fights end with no K.O.", percent(stats.no_ko_share))
     } else if stats.lead_changes_mean < 2.0 {
@@ -69,10 +71,10 @@ pub fn reason(stats: &BalanceStats, game: Game) -> String {
             "Test fights average {:.1} lead changes; the story needs 2.",
             stats.lead_changes_mean
         )
-    } else if game == Game::BarFight && (from..=to).contains(&stats.ko_median) {
+    } else if bar && (from..=to).contains(&stats.ko_median) {
         "No test fight has every ball shoot and both sides fire their LV2 and LV3.".to_string()
     } else {
-        "No test fight ends between 49 and 53 s.".to_string()
+        format!("No test fight ends between {from} and {to} s.")
     }
 }
 
@@ -108,7 +110,7 @@ pub fn line(h: &Health, names: [&str; 2]) -> String {
 pub struct HealthRow {
     /// The two fighters' roster names, in the request's order.
     pub pair: [String; 2],
-    /// The game it was checked in (a Bar Fight at 3 a side and the default cover). Left out of a boxing row.
+    /// The game it was checked in (a Bar Fight on the page that `fed` names). Left out of a boxing row.
     #[serde(default, skip_serializing_if = "is_default")]
     pub game: Game,
     /// The app version that checked it.
@@ -134,6 +136,22 @@ pub struct HealthRow {
     /// fighter). Saved only when there are some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shares: Vec<f64>,
+}
+
+/// A Bar Fight's balls a side and page as [`HealthRow::fed`] names them, before the bars: "Bar Fight, 3 a side, cover 0.5,
+/// mix 0.5".
+pub fn page_words(bar: BarSettings) -> String {
+    let BarSettings { balls, cover, mix } = bar;
+    format!("Bar Fight, {balls} a side, cover {cover}, mix {mix}")
+}
+
+impl HealthRow {
+    /// Whether the check says how a fight on the page `bar` stands: a boxing one always, a Bar Fight's only when it was
+    /// made with these balls a side on this page. (Its tempo may differ: a page is what changes who wins.)
+    pub fn is_of(&self, bar: BarSettings) -> bool {
+        let rest = self.fed.strip_prefix(&page_words(bar));
+        self.game != Game::BarFight || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(','))
+    }
 }
 
 /// Every pair's last check: one row per pair and game, the newest.
@@ -248,14 +266,16 @@ fn judge_dive(row: &HealthRow) -> Health {
 /// A request's health in `game`: Not in the app for a name the roster lacks, Checking while its check runs
 /// (`running`: the pair, the game and the Stage Dive match, [`dive_key`], being checked), the judgement of its row
 /// in that game for `version` (Can't make with the words of a check that could not finish, or of a Stage Dive match
-/// that isn't fair), else Not checked yet. A Stage Dive request (two teams, many fighters) has its own row, its
-/// match's, whatever `game` is; a pair's request its pair's in `game`.
+/// that isn't fair), else Not checked yet: a Bar Fight checked with other balls a side or on another page than `bar`
+/// says nothing of this one. A Stage Dive request (two teams, many fighters) has its own row, its match's, whatever
+/// `game` is; a pair's request its pair's in `game`.
 pub fn health_in(
     row: &RequestRow,
     book: &HealthBook,
     running: Option<(&[String; 2], Game, Option<&str>)>,
     version: &str,
     game: Game,
+    bar: BarSettings,
 ) -> Health {
     let pair = match &row.pair {
         Pair::Fighters(pair) => pair,
@@ -267,7 +287,7 @@ pub fn health_in(
     if running == Some((pair, game, None)) {
         return Health::Checking;
     }
-    match book.get_in(pair, game, version) {
+    match book.get_in(pair, game, version).filter(|row| row.is_of(bar)) {
         Some(HealthRow {
             failed: Some(words), ..
         }) => Health::CantMake { reason: words.clone() },
@@ -375,8 +395,9 @@ mod tests {
                 reason: own.to_string()
             }
         );
-        // K.O.s outside the window: the window's words in both games.
-        for median in [47.2, 53.4, f64::NAN] {
+        // K.O.s outside its window: the window's words, with its own times.
+        let window = "No test fight ends between 48.5 and 53.5 s.";
+        for median in [47.2, 53.6, f64::NAN] {
             s.ko_median = median;
             assert_eq!(reason(&s, Game::BarFight), window, "{median}");
         }
@@ -407,14 +428,14 @@ mod tests {
             stats: stats(0.5, 0.0),
             failed: None,
             checked: 100,
-            fed: String::new(),
+            fed: page_words(BarSettings::DEFAULT),
             dive: None,
             shares: Vec::new(),
         };
         row.stats.lead_changes_mean = 3.4;
         book.put(row);
         assert_eq!(
-            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight, BarSettings::DEFAULT),
             Health::CantMake {
                 reason: own.to_string()
             }
@@ -468,6 +489,7 @@ mod tests {
                 running.map(|p| (p, Game::Boxing, None)),
                 version,
                 Game::Boxing,
+                BarSettings::DEFAULT,
             )
         };
         assert_eq!(health_of(&rows[0], &book, None, "1.25.0"), Health::Unchecked);
@@ -513,14 +535,14 @@ mod tests {
             stats: stats(win, 0.06),
             failed: None,
             checked: 100,
-            fed: "34".to_string(),
+            fed: format!("{}, 34 bars", page_words(BarSettings::DEFAULT)),
             dive: None,
             shares: Vec::new(),
         };
         let mut book = HealthBook::default();
         book.put(row(Game::Boxing, 0.47));
         assert_eq!(
-            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight, BarSettings::DEFAULT),
             Health::Unchecked
         );
         book.put(row(Game::BarFight, 0.7));
@@ -528,16 +550,16 @@ mod tests {
         assert_eq!(book.rows.len(), 2, "one row per pair and game");
         assert_eq!(book.get(&pair, "1.25.0").map(|r| r.stats.win_share), Some(0.47));
         assert_eq!(
-            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight),
+            health_in(&rows[0], &book, None, "1.25.0", Game::BarFight, BarSettings::DEFAULT),
             Health::Fair { left_share: 0.52 }
         );
         let running = Some((&pair, Game::BarFight, None));
         assert_eq!(
-            health_in(&rows[0], &book, running, "1.25.0", Game::BarFight),
+            health_in(&rows[0], &book, running, "1.25.0", Game::BarFight, BarSettings::DEFAULT),
             Health::Checking
         );
         assert_eq!(
-            health_in(&rows[0], &book, running, "1.25.0", Game::Boxing),
+            health_in(&rows[0], &book, running, "1.25.0", Game::Boxing, BarSettings::DEFAULT),
             Health::Fair { left_share: 0.47 },
             "a Bar Fight check leaves the boxing health as it was"
         );

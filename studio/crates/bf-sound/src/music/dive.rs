@@ -21,7 +21,6 @@
 //! the fighters' parts are Composer 2's written score ([`MusicCtx::written`]). [`score_dive`] puts them together.
 
 use crate::mix::{Mix, Sig};
-use crate::music::bar::{TAPE_STOP, fits_tape_stop, glass_of};
 use crate::music::{MusicCtx, MusicError, player, shape};
 use crate::score::MIX_ROOM;
 use crate::synth;
@@ -30,6 +29,9 @@ use crate::voice::engine2::play::Play;
 
 /// How many beats before its big beat a turn starts: its fighter walks on them.
 pub const WALK: f64 = 3.0;
+
+/// How long the music takes to sink into silence at the last knock-out, seconds: the tape stop of the classic beds.
+pub const TAPE_STOP: f64 = 0.42;
 
 /// What a turn brings on its big beat, from the softest to the hardest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -280,6 +282,23 @@ pub fn score_dive(
     }
     mix.settle();
     Ok(mix)
+}
+
+/// Whether a tape stop at `t` fits in the bus `x` ([`synth::tape_stop`] panics where it would run past the end).
+pub fn fits_tape_stop(x: &[[f64; 2]], t: f64) -> bool {
+    t >= 0.0 && (t + TAPE_STOP) * crate::SRF + 2.0 < x.len() as f64
+}
+
+/// The glass a fall rings on the effects bus where it ends, from the bed's [`Bed::pop`] chimes, and its gain:
+/// `A.chime(p_lo, 0.5) + A.chime(p_hi, 0.5) * 0.5`, as the loser's pop in boxing.
+fn glass_of(bed: &dyn Bed) -> (Vec<f64>, f64) {
+    let (lo, hi, gain) = bed.pop();
+    let glass = synth::chime(lo, 0.5)
+        .iter()
+        .zip(synth::chime(hi, 0.5))
+        .map(|(l, h)| l + h * 0.5)
+        .collect();
+    (glass, gain)
 }
 
 /// How far a falling note bends, semitones: down an octave.

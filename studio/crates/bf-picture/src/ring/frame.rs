@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{Picture, PictureCtx, SHARP, entrance};
+use super::{Picture, PictureCtx, SHARP, entrance, remaster};
 use crate::camera::{Cam, V3};
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -268,13 +268,7 @@ fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
 }
 
-/// The spot's beam: a soft wedge of light from its can (the spot on the screen) down to the pool round `aim` (the
-/// cone's edge, `cos0` its outer cosine, at 0.92 of its radius at the spot's height), the convex hull of the can and
-/// the pool's 32 points filled as a mask, the light `floor((mask x fall x beam_k) x 10 + bayer x 0.9) / 10` fading down
-/// the screen (`fall = clip(1 - (y - can) / 520, 0.25, 1)`) added in `tint x 0.55`. From `render`, lifted with
-/// [`spot_can`] so the Boxing look kit draws the same beam; Boxing calls it with its spot, its aim,
-/// `scene::spot_cos()`, `(0.10 + 0.04 wk)` x its venue's beam strength and its venue's tint. Reports a hull that scipy
-/// would refuse (the beam is then not drawn) or one drawn in the plain scan's order.
+/// The spot's beam ([`spot_cone`]) and its can ([`spot_can`]), as the Boxing look kit draws them.
 pub(crate) fn spot_beam(
     img64: &mut Img<f64>,
     cam: &Cam,
@@ -284,6 +278,19 @@ pub(crate) fn spot_beam(
     beam_k: f64,
     tint: V3,
 ) -> FrameReport {
+    let report = spot_cone(img64, cam, spot, aim, cos0, beam_k, tint);
+    spot_can(img64, cam, spot);
+    report
+}
+
+/// The spot's beam: a soft wedge of light from the can (the spot on the screen) down to the pool round
+/// `aim` (the cone's edge, `cos0` its outer cosine, at 0.92 of its radius at the spot's height), the convex hull of
+/// the can and the pool's 32 points filled as a mask, the light `floor((mask x fall x beam_k) x 10 + bayer x 0.9) /
+/// 10` fading down the screen (`fall = clip(1 - (y - can) / 520, 0.25, 1)`) added in `tint x 0.55`. From `render`
+/// (from `s0 = cam.wp(spot)`), lifted so the Boxing look kit draws the same beam; Boxing calls it with its spot, its
+/// aim, `scene::spot_cos()`, `(0.10 + 0.04 wk)` x its venue's beam strength and its venue's tint. Reports a hull
+/// that scipy would refuse (the beam is then not drawn) or one drawn in the plain scan's order.
+fn spot_cone(img64: &mut Img<f64>, cam: &Cam, spot: V3, aim: V3, cos0: f64, beam_k: f64, tint: V3) -> FrameReport {
     let mut report = FrameReport::default();
     let s0 = cam.wp(&[spot])[0];
     let pool_r = spot[1] * dmath::tan(dmath::acos(cos0)) * 0.92;
@@ -332,9 +339,8 @@ pub(crate) fn spot_beam(
     report
 }
 
-/// The can of the spot whose beam [`spot_beam`] draws, with its truss: two glows (30 px warm, 10 px white) while it is
-/// near the top of the frame.
-pub(crate) fn spot_can(img64: &mut Img<f64>, cam: &Cam, spot: V3) {
+/// The can of the spot and its truss, when they are near the top of the frame: two glows (30 px warm, 10 px white).
+fn spot_can(img64: &mut Img<f64>, cam: &Cam, spot: V3) {
     let s0 = cam.wp(&[spot])[0];
     if -30.0 < s0.1 && s0.1 < 60.0 {
         let can = |r: f64, col: V3, inten: f64| Glow {
@@ -383,12 +389,10 @@ impl Picture {
         }
         let mut report = FrameReport::default();
         let t = f as f64 / f64::from(g.fps);
-        if let (None, Some(e), Some(w)) = (stop, &p.entrance, self.card.walk())
-            && w.covers(t)
-        {
-            // the Main Event's card covers the hall: there is nothing else to draw
+        if stop.is_none() && self.card.covers(t) {
+            // the hall's own card covers it: there is nothing else to draw
             let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
-            e.walk(p, &self.card, &mut out, &mut log, t);
+            self.draw_card(&mut out, &mut log, t);
             p.over_title(&mut out, t);
             return Rendered::Frame(out, log, report);
         }
@@ -441,7 +445,7 @@ impl Picture {
             }
         }
         // ---------------- ring skirt (front sides only face the camera)
-        if p.entrance.is_none() {
+        if !p.own_hall() {
             p.skirt(&mut fr, &cam, &l);
         }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
@@ -683,11 +687,11 @@ impl Picture {
         let mut img64 = img.to_f64();
         drop(img);
         if away < 1.0 {
-            let beam = spot_beam(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
+            let beam = spot_cone(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
             report.hull_errors += beam.hull_errors;
             report.hull_fallbacks += beam.hull_fallbacks;
-            // (the Main Event's hall has its own lamps)
-            if p.entrance.is_none() {
+            // (a hall of its own has its own lamps)
+            if !p.own_hall() {
                 spot_can(&mut img64, &cam, spot);
             }
         }
@@ -701,11 +705,16 @@ impl Picture {
             *v = crate::np::clip(*v, 0.0, 255.0);
         }
         stage!(Stage::Beam, StagePic::F64(img64), None);
-        let main = p.entrance.is_some();
-        let (from, much) = if main { entrance::BLOOM } else { (225.0, 0.22) };
+        // (the arenas with their own halls have their own light)
+        let ((from, much), (contrast, sat), (edge, top)) = if p.entrance.is_some() {
+            (entrance::BLOOM, entrance::GRADE, (0.0, 0.0))
+        } else if p.remaster.is_some() {
+            (remaster::BLOOM, remaster::GRADE, remaster::EDGE)
+        } else {
+            ((225.0, 0.22), (0.18, 1.18), (0.45, 0.45))
+        };
         let img64 = post::bloom(&img64, from, much, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
-        let (contrast, sat) = if main { entrance::GRADE } else { (0.18, 1.18) };
         let mut img64 = post::grade(&img64, contrast, sat, 0.0, 1.0);
         if let Some(v) = &p.venue {
             for (i, c) in img64.data.iter_mut().enumerate() {
@@ -714,12 +723,7 @@ impl Picture {
         }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
-        // (the Main Event's hall has its own light)
-        let edge = if main { 0.0 } else { 0.45 };
-        let (vig, scrim) = (
-            post::vignette(edge, 0.55, 0.5, 0.47),
-            post::top_scrim(edge, 100.0, 90.0),
-        );
+        let (vig, scrim) = (post::vignette(edge, 0.55, 0.5, 0.47), post::top_scrim(top, 100.0, 90.0));
         for (i, c) in img64.data.iter_mut().enumerate() {
             let (v, s) = (vig.data[i / 3], scrim.data[i / 3]);
             let lit = if away > 0.0 {
@@ -804,13 +808,20 @@ impl Picture {
         }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
-        match &p.entrance {
-            Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
-            None => self.card.draw_logged(&mut out, &mut log, t),
-        }
+        self.draw_card(&mut out, &mut log, t);
         p.over_title(&mut out, t);
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
+    }
+
+    /// The VS card, or what of it is there at `t`: drawn by the hall that has its own.
+    fn draw_card(&self, out: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let p = &self.p;
+        match (&p.entrance, &p.remaster) {
+            (Some(e), _) => e.walk(p, &self.card, out, log, t),
+            (_, Some(r)) => r.card(p, &self.card, out, log, t),
+            _ => self.card.draw_logged(out, log, t),
+        }
     }
 
     /// The subject points of frame `f` with the circle of confusion of each, in pixels: the port of the focus

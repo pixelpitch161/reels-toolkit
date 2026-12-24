@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bf_content::{ContentError, DiveSound, build_dive_soundtrack, dive_levels};
@@ -165,21 +165,22 @@ impl DiveJob<'_> {
         if self.out.whole {
             on(JobEvent::Stage(stage::CHECKS));
             let build = || build_dive_soundtrack(self.m, ff);
-            // the end of the sound brought to the level of its start, so the loop does not step
-            let fix = |st: &mut Soundtrack| -> Vec<Fixed> {
+            // the end of the sound brought to the level of its start, so the loop does not step (not once cancelled)
+            let fix = |st: &mut Soundtrack| -> Option<Vec<Fixed>> {
+                if self.out.cancel.load(Ordering::SeqCst) {
+                    return None;
+                }
                 let note = join_loop_audio(&mut st.master);
-                note.map(|note| Fixed {
+                let fixed = note.map(|note| Fixed {
                     name: "loop_audio",
                     note,
-                })
-                .into_iter()
-                .collect()
+                });
+                Some(fixed.into_iter().collect())
             };
             let measure = |st: &Soundtrack| sound_and_match(ff, self.m, pic.cues(), st, self.out.cancel);
-            let ((results, drew), sound_made, fixes) =
-                sound_beside_with(&build, &fix, &measure, self.out.cancel, |sound| {
-                    dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
-                })?;
+            let ((results, drew), sound_made, fixes) = sound_beside_with(&build, &fix, &measure, |sound| {
+                dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
+            })?;
             st = Some(sound_made);
             kept = drew;
             let mut results = with_notes(results, &fixes);
@@ -218,12 +219,12 @@ fn sound_and_match(
     let master = as_wav16(&st.master);
     in_turn(
         &[
-            &|| dive_band_levels(&levels, &aims),
-            &|| dive_loudness(&levels),
-            &|| loop_audio(&master),
-            &|| hits_on_beat(m, cues, &score),
-            &|| ko_in_window(m),
-            &|| same_ending(m, cues),
+            &|| Some(dive_band_levels(&levels, &aims)),
+            &|| Some(dive_loudness(&levels)),
+            &|| Some(loop_audio(&master)),
+            &|| Some(hits_on_beat(m, cues, &score)),
+            &|| Some(ko_in_window(m)),
+            &|| Some(same_ending(m, cues)),
         ],
         cancel,
     )?
@@ -297,7 +298,7 @@ fn checks_beside(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -328,7 +329,7 @@ mod tests {
                 }
             };
             let measure = |_: &Soundtrack| Some(Err(ExportError::Content("no levels to read".into())));
-            let told = sound_beside_with(&build, &|_: &mut Soundtrack| Vec::new(), &measure, &cancel, |sound| {
+            let told = sound_beside_with(&build, &|_: &mut Soundtrack| Some(Vec::new()), &measure, |sound| {
                 checks_beside(&frame, 1830, 30, sound, 2, &cancel)
             });
             let text = told.map(|_| ()).unwrap_err().to_string();

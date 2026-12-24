@@ -2,13 +2,14 @@
 //! its filters and search, and a side panel for the selected fight.
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
-//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing" and "Stage Dive"
-//! ("Bar Fight" between them once there is such a video, `model::draft::OFFERED`), and at the right the note that the
-//! episodes from before the app are here too); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
-//! column names, the rows (48 tall: cover, pair,
-//! Mode (a Stage Dive's match under its name), winner and HP left, seed, arena · theme (a Bar Fight's theme only),
-//! made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
-//! the tick, Fight, Story, Show, Asked by, Video, and Reopen (Enter), Rematch, Post, Show file, Delete (asked once).
+//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", a divider, and the game chips "Any game",
+//! "Boxing {n}", "Bar Fight {n}" and "Stage Dive {n}"; one of each group is on, and each count is what a click on its
+//! chip lists); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one",
+//! "Teams", "Free For All"); the column names, the rows (48 tall: cover, pair, Mode (a Stage Dive's match under its
+//! name), winner and HP left, seed, arena · theme (a Bar Fight's theme only), made, asked, the Uploaded tick) and a line
+//! on how to reopen, with the note that the episodes from before the app are here too where it has the room; the side
+//! panel (360 wide) at the right: cover, title, seed and date, the tick, Fight, Story, a Bar Fight's Game, Page and K.O.,
+//! Show, Asked by, Video, and Reopen (Enter), Rematch, Post, Show file, Delete (asked once).
 //!
 //! Double-click or Enter reopens the selected fight (never while a text field has the keyboard, nor while another
 //! control has the focus, nor when it cannot be reopened); right-click gives Rematch, Post, Show file and Delete.
@@ -21,16 +22,17 @@ use egui::{
     Align, Key, Label, Layout, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 
-use bf_core::fightfile::Game;
+use bf_core::fightfile::{BarSettings, Game};
 
 use super::requests::{key_cap, now};
+use crate::model::bar;
 use crate::model::draft::{GAMES, Kind, OFFERED, game_name, kind_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
 use crate::state::{Action, ViewModel};
 use crate::store::library::local_date;
-use crate::theme::{HOVER, LINE_SOFT, MUTED, RADIUS_ROW, SELECTED, TEXT, TEXT_STRONG, body, section, small};
+use crate::theme::{HOVER, LINE, LINE_SOFT, MUTED, RADIUS_ROW, SELECTED, TEXT, TEXT_STRONG, body, section, small};
 use crate::widgets::buttons;
 use crate::widgets::chips::{fighter_bar, picture};
 use crate::widgets::fields::text_line;
@@ -39,7 +41,7 @@ use crate::wording;
 /// The search field's accessible name and hint.
 pub const SEARCH: &str = "Search episodes";
 pub const SEARCH_HINT: &str = "Find a fighter, seed or @handle";
-/// The bar's note, and the line under the list.
+/// The line under the list, and the note beside it.
 pub const OLD_ONES: &str = "The 27 episodes from before the app are here too";
 pub const HOW: &str =
     "Double-click a row to reopen it on the desk; right-click it to rematch, post, show its file or delete it.";
@@ -47,12 +49,21 @@ pub const HOW: &str =
 pub const PICK_ONE: &str = "Pick a fight to see its story, its show and who asked.";
 /// A filter or search with no rows.
 pub const NONE_HERE: &str = "No fights here.";
+/// The Bar Fight chip with no rows and nothing typed in the find field.
+pub const NO_BAR_FIGHT: &str = "No Bar Fight here yet.";
+/// The chip for the videos of both games.
+pub const ANY_GAME: &str = "Any game";
 /// What to do while the output folder is missing or cannot be read.
 pub const FOLDER_ADVICE: &str = "Choose another folder.";
 pub use crate::state::episodes::{NO_FIGHT_FILE, POST_NO_ROW, POST_NOT_ON_DISK, POST_UPLOADED, REOPEN_NOT_ON_DISK};
 
 const PAD: f32 = 16.0;
 const BAR_H: f32 = 48.0;
+/// The find field's width, and the narrowest it gets beside the chips of a small window.
+const SEARCH_W: (f32, f32) = (230.0, 120.0);
+/// Between two chips, and the room of the divider between their groups.
+const CHIP_GAP: f32 = 8.0;
+const DIVIDER_W: f32 = 9.0;
 /// The line under the bar while the output folder has a problem.
 const PROBLEM_H: f32 = 36.0;
 /// The line of Stage Dive's match chips under the bar, while its game chip is on.
@@ -149,6 +160,15 @@ fn show_words(vm: &ViewModel, row: &EpisodeRow, record: Option<&FightRecord>) ->
     }
 }
 
+/// A Bar Fight's page: "cover 95%, note heads 50%".
+fn page_words(page: BarSettings) -> String {
+    format!(
+        "cover {}, note heads {}",
+        wording::percent(page.cover),
+        wording::percent(page.mix)
+    )
+}
+
 /// A time of the video in minutes and seconds: "0:50.8".
 fn clock(t: f64) -> String {
     let t = t.max(0.0);
@@ -207,31 +227,39 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .max_rect(bar)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    top.spacing_mut().item_spacing.x = 8.0;
+    top.spacing_mut().item_spacing.x = CHIP_GAP;
+    // each group's counts stand under what the other group has on: a click on a chip lists as many as it says
+    let count = |filter: EpisodeFilter, game: Option<Game>| {
+        rows.iter()
+            .filter(|r| filter.keeps(r, now) && game.is_none_or(|g| r.game == g))
+            .count()
+    };
+    let filters = EpisodeFilter::ALL.map(|f| (f, format!("{} {}", f.words(), count(f, view.game))));
+    let mut games = vec![(None, ANY_GAME.to_string())];
+    // a game the app does not offer yet only when it has a video
+    let known = (GAMES.into_iter()).filter(|g| OFFERED.contains(g) || rows.iter().any(|r| r.game == *g));
+    games.extend(known.map(|g| (Some(g), format!("{} {}", game_name(g), count(view.filter, Some(g))))));
+    let chips_w: f32 = (filters.iter().map(|(_, words)| words))
+        .chain(games.iter().map(|(_, words)| words))
+        .map(|words| buttons::width(&top, words) + CHIP_GAP)
+        .sum();
+    let search_w = (bar.width() - chips_w - DIVIDER_W - CHIP_GAP).clamp(SEARCH_W.1, SEARCH_W.0);
     let mut search = view.search.clone();
-    if text_line(&mut top, SEARCH, &mut search, SEARCH_HINT, 230.0).changed() {
+    if text_line(&mut top, SEARCH, &mut search, SEARCH_HINT, search_w).changed() {
         out.push(Action::EpisodeSearch(search));
     }
-    for filter in EpisodeFilter::ALL {
-        let n = rows.iter().filter(|r| filter.keeps(r, now)).count();
-        let words = format!("{} {n}", filter.words());
+    for (filter, words) in filters {
         if buttons::toggle(&mut top, &words, view.filter == filter).clicked() && view.filter != filter {
             out.push(Action::FilterEpisodes(filter));
         }
     }
-    // the game chips: one game's videos, or (clicked again) every game's; a game the app does not offer yet only when it
-    // has a video. No counts, so the note at the right still fits the bar at 1440 wide.
-    top.add_space(8.0);
-    let chips = (GAMES.into_iter()).filter(|g| OFFERED.contains(g) || rows.iter().any(|r| r.game == *g));
-    for game in chips {
-        let on = view.game == Some(game);
-        if buttons::toggle(&mut top, game_name(game), on).clicked() {
-            out.push(Action::FilterEpisodeGame((!on).then_some(game)));
+    let (divider, _) = top.allocate_exact_size(vec2(DIVIDER_W, 20.0), Sense::hover());
+    painter.vline(divider.center().x, divider.y_range(), Stroke::new(1.0, LINE));
+    for (game, words) in games {
+        if buttons::toggle(&mut top, &words, view.game == game).clicked() && view.game != game {
+            out.push(Action::FilterEpisodeGame(game));
         }
     }
-    top.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        plain(ui, RichText::new(OLD_ONES).font(small()).color(MUTED));
-    });
     painter.hline(main.x_range(), main.min.y + BAR_H, Stroke::new(1.0, LINE_SOFT));
     let mut head_h = BAR_H;
 
@@ -313,7 +341,11 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     );
     if shown.is_empty() {
         list_ui.add_space(12.0);
-        plain(&mut list_ui, RichText::new(NONE_HERE).font(body()).color(MUTED));
+        let words = match view.game {
+            Some(Game::BarFight) if view.search.trim().is_empty() => NO_BAR_FIGHT,
+            _ => NONE_HERE,
+        };
+        plain(&mut list_ui, RichText::new(words).font(body()).color(MUTED));
     } else {
         list_ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical()
@@ -334,6 +366,16 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             .layout(Layout::left_to_right(Align::Center)),
     );
     plain(&mut how_ui, RichText::new(HOW).font(small()).color(MUTED));
+    let note_w = how_ui
+        .painter()
+        .layout_no_wrap(OLD_ONES.to_owned(), small(), MUTED)
+        .size()
+        .x;
+    if note_w + PAD <= how_ui.available_width() {
+        how_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            plain(ui, RichText::new(OLD_ONES).font(small()).color(MUTED));
+        });
+    }
 
     // the side panel
     let mut side_ui = ui.new_child(
@@ -560,15 +602,20 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
             });
         });
     });
-    // the story
+    // the story; a Bar Fight's winner is a team, and its K.O. has a line of its own
+    let page = record.and_then(FightRecord::page);
+    let balls = record.map_or(1, FightRecord::balls);
+    let t_ko = video.and_then(|v| v.t_ko);
     let mut story = Vec::new();
     if let Some(w) = &row.winner {
+        let team = wording::team(w, balls);
+        let win = if balls > 1 { "win" } else { "wins" };
         story.push(match row.winner_hp {
-            Some(hp) => format!("{} wins by {} HP", wording::display_name(w), hp.round() as i64),
-            None => format!("{} wins", wording::display_name(w)),
+            Some(hp) => format!("{team} {win} by {} HP", hp.round() as i64),
+            None => format!("{team} {win}"),
         });
     }
-    if let Some(t) = video.and_then(|v| v.t_ko) {
+    if let (Some(t), Game::Boxing) = (t_ko, row.game) {
         story.push(format!("K.O. {}", clock(t)));
     }
     if let Some(n) = video.and_then(|v| v.lead_changes) {
@@ -585,8 +632,29 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
     );
     let tags = video.map(|v| v.tags.join(", ")).filter(|t| !t.is_empty());
     fact(ui, "Story", tags.as_deref().unwrap_or("—"));
+    if row.game == Game::BarFight {
+        let name = game_name(row.game);
+        // (a folder the history has no row for says its game only)
+        fact(
+            ui,
+            "Game",
+            &record.map_or_else(|| name.to_string(), |_| format!("{name}, {balls} a side")),
+        );
+        if let Some(page) = page {
+            fact(ui, "Page", &page_words(page));
+        }
+        let tempo = record.and_then(|f| f.details.as_ref()).map(|d| d.tempo_bpm);
+        if let (Some(t), Some(bpm)) = (t_ko, tempo) {
+            fact(
+                ui,
+                "K.O.",
+                &format!("turn {}, at {}", bar::turn_of(bpm, t), bar::clock(t)),
+            );
+        }
+    }
     let mut show = show_words(vm, row, record);
-    if let (Some(seed), Some(_)) = (row.seed, row.id)
+    // (a Bar Fight's line-up card always says VS, so its rematch shows no REMATCH)
+    if let (Some(seed), Some(_), Game::Boxing) = (row.seed, row.id, row.game)
         && vm
             .history
             .is_rematch(&row.fighters, seed, record.and_then(|f| f.details.as_ref()))
@@ -738,30 +806,29 @@ mod tests {
 
     /// With Stage Dive's game chip on, its four match chips are drawn whole under the bar, inside the list's width,
     /// at the reference window (1440 wide) and the smallest (1280); the bar's own controls still fit it.
-    /// The clock is the fixtures' own, so "This week" counts the same on any day.
+    /// The state chips count the game's videos, and the fixtures have no Stage Dive.
     #[test]
     fn the_match_chips_fit_at_1440_and_1280() {
         let (mut vm, _) = drawers::episodes();
         vm.episodes.game = Some(Game::StageDive);
-        let mut with_bar = vm.clone();
-        let mut video = (with_bar.history.fights.iter_mut()).find_map(|f| f.video.as_mut());
-        video.as_mut().expect("a video").game = Game::BarFight;
-        let sizes = [(1440.0, 836.0), (1280.0, 736.0)];
-        for (vm, size) in [&vm, &with_bar].into_iter().flat_map(|vm| sizes.map(|size| (vm, size))) {
+        for size in [(1440.0, 836.0), (1280.0, 736.0)] {
             let right = size.0 - SIDE_W - PAD;
             let ctx = context();
             set_now(&ctx, drawers::NOW);
-            let nodes = drawn(&ctx, vm, size);
+            let nodes = drawn(&ctx, &vm, size);
             let find = |words: &str| {
                 (nodes.iter().find(|n| n.0 == words)).unwrap_or_else(|| panic!("{words:?} at {size:?}: {nodes:?}"))
             };
-            let mut bar = vec!["Search episodes", "All 31", "This week 4", "Boxing", "Stage Dive"];
-            // Bar Fight's chip is there only once there is a video of it (the app does not offer it yet)
-            let bar_fight = std::ptr::eq(vm, &with_bar);
-            assert_eq!(nodes.iter().any(|n| n.0 == "Bar Fight"), bar_fight, "at {size:?}");
-            if bar_fight {
-                bar.push("Bar Fight");
-            }
+            let bar: Vec<&str> = [
+                "Search episodes",
+                "All 0",
+                "This week 0",
+                "Any game",
+                "Boxing 31",
+                "Bar Fight 0",
+                "Stage Dive 0",
+            ]
+            .into();
             let chips = Kind::ALL.map(kind_name);
             for words in bar.into_iter().chain(chips).chain([MATCHES]) {
                 let (x0, x1) = (find(words).1, find(words).2);

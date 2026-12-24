@@ -8,8 +8,9 @@
 //! `bf_content::build_bar_soundtrack` does (always the theme's Composed band, so `--arrangement` changes nothing
 //! there) and reports its K.O. and its levels. The K.O.: the turn the fight cards name, when it counts (as the story
 //! and the render's K.O.-window check count it) and when its last pop landed, and whether it counts in the K.O.
-//! window. The levels: the loudness, how far each side stands over the band, and the loop join as the render's loop
-//! check hears it. `--rec` and `--played` are boxing's and are refused for a Bar Fight.
+//! window. The levels: the loudness, how far each side stands over the band in its groove, the loop join as the render's
+//! loop check hears it, and how the blows stand out ([`bf_content::bar_heard`]). `--rec` and `--played` are boxing's and
+//! are refused for a Bar Fight.
 //!
 //! A Stage Dive file (`game = "stage_dive"`) is the same: the match of the seed, scored as
 //! `bf_content::build_dive_soundtrack` does, and its K.O. and levels report, its K.O. counting when the last knock-out
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use bf_barfight::Match;
 use bf_barfight::time::KO_WINDOW;
+use bf_content::{BarHeard, TurnHeard};
 use bf_core::fightfile::{FightFile, Game};
 use bf_export::checks::as_wav16;
 use bf_export::checks::loopcheck::loop_audio;
@@ -45,7 +47,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Read this recording instead of fighting the seed (boxing only).
+    /// Read this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
     /// The arrangement to play: classic or composed (default: the fight file's).
@@ -180,7 +182,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     stopped(ctx, "the soundtrack")?;
     write_new(&a.out, &wav16_bytes(&st.master))?;
     let stems = save_stems(a.stems.as_deref(), &st)?;
-    let levels = bf_content::bar_levels(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
+    let heard = bf_content::bar_heard(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
     // the loop join as the render's loop check hears it: the master as its 16-bit file holds it
     let join = loop_audio(&as_wav16(&st.master));
     let number = |key: &str| join.numbers.get(key).copied().unwrap_or(f64::NAN);
@@ -191,8 +193,18 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             "frames": st.master.len(),
             "out": a.out.display().to_string(),
             "stems": stems,
-            "lufs": levels.lufs,
-            "over_band": levels.over_band,
+            "lufs": heard.lufs,
+            "over_band": heard.over_band,
+            "blows": heard.turns.iter().map(|t| json!({
+                "turn": t.n,
+                "special": t.special,
+                "breath": t.breath,
+                "blow": t.blow,
+                "lead": t.lead,
+            })).collect::<Vec<_>>(),
+            "ko_over": heard.ko_over,
+            "longest_silence": heard.silence,
+            "rise": heard.rise,
             "loop_join": {
                 "smooth": join.pass,
                 "step_db": number("step_db"),
@@ -214,7 +226,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     }
     say(&ko_line);
     let over: Vec<String> = (0..2)
-        .map(|k| match levels.over_band[k] {
+        .map(|k| match heard.over_band[k] {
             Some(db) => format!("{} {db:.1} dB", m.names[k]),
             None => format!("{} never heard", m.names[k]),
         })
@@ -222,14 +234,51 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     say(&format!(
         "levels: {:.1} LUFS (the aim {:.0}); over the band {} (the aim {OVER_BAND:.0} dB); the loop join {:.1} dB \
          apart, jump {:.3}: {}",
-        levels.lufs,
+        heard.lufs,
         loud::TARGET,
         over.join(", "),
         number("step_db"),
         number("jump"),
         if join.pass { "smooth" } else { "not smooth" }
     ));
+    say(&blows_line(&heard));
     Ok(())
+}
+
+/// How the blows of a finished Bar Fight stand out, in one line: how far they step out of the breath before them, how
+/// far the shooter leads them, and the K.O. against every other moment.
+fn blows_line(heard: &BarHeard) -> String {
+    let steps = |special: bool| -> String {
+        let steps: Vec<f64> = heard
+            .turns
+            .iter()
+            .filter(|t| t.special == special && !t.ko && !t.through)
+            .map(TurnHeard::step)
+            .collect();
+        match steps.iter().copied().reduce(f64::min) {
+            Some(least) => format!(
+                "{:.1} dB (the least {least:.1})",
+                steps.iter().sum::<f64>() / steps.len() as f64
+            ),
+            None => "none".to_string(),
+        }
+    };
+    let leads: Vec<f64> = heard.turns.iter().filter_map(|t| t.lead).collect();
+    let lead = match leads.iter().copied().reduce(f64::min) {
+        Some(least) => format!(
+            "the shooter leads by {:.1} dB (the least {least:.1})",
+            leads.iter().sum::<f64>() / leads.len() as f64
+        ),
+        None => "no shooter is heard".to_string(),
+    };
+    format!(
+        "blows: a shot steps {} out of its breath, a special {}; {lead}; the K.O. is {:+.1} dB over every other moment; \
+         the longest silence {:.2} s",
+        steps(false),
+        steps(true),
+        heard.ko_over,
+        heard.silence
+    )
 }
 
 /// `ballfight sound` of a Stage Dive file: the match of the seed, its soundtrack (and stems) and its levels report.
@@ -329,7 +378,7 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
 }
 
 /// A Bar Fight's K.O. as `sound` reports it, or None where the match `m` has none: its line ("the K.O. of turn 13
-/// counts at 52.87 s, landed at 53.37 s: inside the K.O. window (49 to 53 s)") and its keys of the JSON (`ko_turn`,
+/// counts at 52.87 s, landed at 53.37 s: inside the K.O. window (48.5 to 53.5 s)") and its keys of the JSON (`ko_turn`,
 /// `t_ko`, `t_ko_landed`, `ko_window` and `in_ko_window`). The turn is the one the fight cards name
 /// ([`crate::ko_turn`]); the K.O. counts when the story counts it ([`bf_story::bar_story`], as the render's
 /// K.O.-window check does: on the one of its turn, or at the aim where damage left earlier went off and made it), and
@@ -349,8 +398,8 @@ fn ko_report(m: &Match) -> Option<(String, Value)> {
         "after"
     };
     let line = format!(
-        "the K.O. of turn {turn} counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window ({from:.0} \
-         to {to:.0} s)"
+        "the K.O. of turn {turn} counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window ({from} to \
+         {to} s)"
     );
     let keys = json!({
         "ko_turn": turn,
@@ -404,72 +453,63 @@ fn empty_folder(dir: &Path) -> Done {
 
 #[cfg(test)]
 mod tests {
-    use bf_barfight::Play;
-
     use super::*;
-    use crate::bar_matches::{cornet, sample};
+    use crate::bar_matches::{first, sample, sticky, went_off};
 
     /// A Bar Fight's K.O. is judged by when it counts, as the story and the render's K.O.-window check count it, with
     /// when its last pop landed beside it, and named by its turn as the fight cards name it (final review A, Minor 1).
     #[test]
     fn a_bar_fights_ko_is_judged_by_when_it_counts() {
         let window = |counts: f64, landed: f64, place: &str| {
-            format!("counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window (49 to 53 s)")
+            format!("counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window (48.5 to 53.5 s)")
         };
-        // CORNET's damage left on a ball in turn 13 goes off at turn 14's aim, 51.47 s, and makes the K.O. there: it
-        // counts then, inside the window, and it is turn 13's, whose shot left the damage
-        let m = cornet(171);
-        let over = m.turns.last().expect("the turns");
-        assert_eq!(
-            (over.n, &over.play),
-            (14, &Play::Over),
-            "seed 171's K.O. goes off at turn 14's aim"
-        );
-        let aim = m.clock.t_aim(14);
-        assert!((49.0..=53.0).contains(&aim), "{aim}");
+        let in_window = |t: f64| (48.5..=53.5).contains(&t);
+        // damage left on a ball goes off at the next turn's aim and makes the K.O. there, inside the window: it counts
+        // then, and it is the turn's before, whose shot left the damage
+        let m = first(sticky, |m| went_off(m) && m.t_ko.is_some_and(in_window));
+        let (n, aim) = (m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."));
+        assert_eq!(aim, m.clock.t_aim(n));
         let (line, keys) = ko_report(&m).expect("a K.O.");
-        assert_eq!(line, format!("the K.O. of turn 13 {}", window(aim, aim, "inside")));
+        let left = n - 1;
+        assert_eq!(line, format!("the K.O. of turn {left} {}", window(aim, aim, "inside")));
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": aim, "t_ko_landed": aim, "ko_window": [49.0, 53.0], "in_ko_window": true})
+            json!({"ko_turn": left, "t_ko": aim, "t_ko_landed": aim, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
-        // the sample's seed 75: the K.O. counts on turn 13's one, inside the window, though its last pop lands two
-        // eighths later, after it
-        let m = sample(75);
-        let (one, landed) = (m.clock.t_one(13), m.t_ko.expect("a K.O."));
-        assert_eq!(m.ko_turn, Some(13));
-        assert!(
-            landed > 53.0 && (landed - m.clock.eighth(13, 2)).abs() < 1e-9,
-            "{landed}"
-        );
+        // a K.O. counts on its turn's one, though its last pop lands later in the bar
+        let one = |m: &Match| m.ko_turn.map_or(0.0, |n| m.clock.t_one(n));
+        let late = |m: &Match| !went_off(m) && m.t_ko.is_some_and(|t| t > one(m));
+        let m = first(sample, |m| late(m) && in_window(one(m)));
+        let (n, counts, landed) = (m.ko_turn, one(&m), m.t_ko.expect("a K.O."));
         let (line, keys) = ko_report(&m).expect("a K.O.");
-        assert_eq!(line, format!("the K.O. of turn 13 {}", window(one, landed, "inside")));
+        let turn = n.expect("a K.O.");
+        assert_eq!(
+            line,
+            format!("the K.O. of turn {turn} {}", window(counts, landed, "inside"))
+        );
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": one, "t_ko_landed": landed, "ko_window": [49.0, 53.0], "in_ko_window": true})
+            json!({"ko_turn": turn, "t_ko": counts, "t_ko_landed": landed, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
-        // seed 3's counts on turn 12's one, before the window, though its last pop lands inside it; seed 12's on turn
-        // 14's one, after it
-        for (seed, n, place) in [(3, 12, "before"), (12, 14, "after")] {
-            let m = sample(seed);
-            let (one, landed) = (m.clock.t_one(n), m.t_ko.expect("a K.O."));
-            assert_eq!(m.ko_turn, Some(n), "seed {seed}");
+        // before the window, though its last pop may land inside it, and after it
+        for place in ["before", "after"] {
+            let m = first(sample, |m| {
+                let out = if place == "before" {
+                    one(m) < 48.5
+                } else {
+                    one(m) > 53.5
+                };
+                m.winner.is_some() && !went_off(m) && out
+            });
+            let (n, counts, landed) = (m.ko_turn.expect("a K.O."), one(&m), m.t_ko.expect("a K.O."));
             let (line, keys) = ko_report(&m).expect("a K.O.");
-            assert_eq!(
-                line,
-                format!("the K.O. of turn {n} {}", window(one, landed, place)),
-                "seed {seed}"
-            );
+            assert_eq!(line, format!("the K.O. of turn {n} {}", window(counts, landed, place)));
             assert_eq!(
                 (keys["t_ko"].as_f64(), keys["in_ko_window"].as_bool()),
-                (Some(one), Some(false))
+                (Some(counts), Some(false))
             );
         }
-        assert!(
-            (49.0..=53.0).contains(&sample(3).t_ko.expect("a K.O.")),
-            "seed 3's pop lands in the window"
-        );
-        // a seed with no K.O. has no report
-        assert_eq!(ko_report(&sample(2)), None);
+        // a match with no K.O. has no report
+        assert_eq!(ko_report(&first(sample, |m| m.winner.is_none())), None);
     }
 }

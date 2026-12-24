@@ -159,8 +159,8 @@ pub enum StepKey {
     /// A Bar Fight's or a Stage Dive's beat grid: every hit (and a Stage Dive's every step) on its place on the music's
     /// grid (`bf_export`'s `hits_on_grid`, a Stage Dive's `hits_on_beat`).
     BeatGrid,
-    /// A Bar Fight's or a Stage Dive's K.O. window: the K.O. counts between 0:49 and 0:53 (`bf_export`'s
-    /// `ko_in_window`, each game's own).
+    /// A Bar Fight's or a Stage Dive's K.O. window: the K.O. counts between 0:48.5 and 0:53.5 in a Bar Fight, between
+    /// 0:49 and 0:53 in a Stage Dive (`bf_export`'s `ko_in_window`, each game's own).
     KoWindow,
 }
 

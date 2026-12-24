@@ -20,8 +20,10 @@ use egui::{
 
 use crate::model::JobId;
 use crate::model::desk::RecipeRow;
+use crate::model::draft::game_prefix;
 use crate::model::library::FolderState;
 use crate::model::queue::{FailHint, Job, JobState, StepKey, StepLine, StepState, step_order};
+use crate::model::shortlist::ko_window;
 use crate::state::{Action, QueueAction, ViewModel};
 use crate::theme::{
     CONTROL_H, FAINT, HAIRLINE, LINE_SOFT, MUTED, ON_LIGHT, RADIUS, RADIUS_ROW, RAISED, TEXT, TEXT_STRONG, body, rgb,
@@ -99,8 +101,13 @@ pub fn step_title(key: StepKey) -> &'static str {
 
 /// A check line's note when the job has none of its own, as before the check has run: what it looks for, never a
 /// result. `""` for none. "Drawing frames" has none here: its line reads the job's own frame count.
-pub fn step_note(key: StepKey) -> &'static str {
-    match key {
+pub fn step_note(key: StepKey) -> String {
+    let words = match key {
+        // (only a Bar Fight has this check)
+        StepKey::KoWindow => {
+            let (from, to) = ko_window(Game::BarFight);
+            return format!("The K.O. counts between 0:{from} and 0:{to}");
+        }
         StepKey::SafeZone => "Captions and HUD clear of the apps\u{2019} buttons",
         StepKey::Focus => "Both fighters sharp on every frame",
         StepKey::Loudness => "The opening about as loud as the ending",
@@ -108,9 +115,9 @@ pub fn step_note(key: StepKey) -> &'static str {
         StepKey::LoopPoint => "The last frame flows into the first",
         StepKey::Verify => "Length and loop again, on the mp4",
         StepKey::BeatGrid => "Every hit on its beat of the music",
-        StepKey::KoWindow => "The K.O. counts between 0:49 and 0:53",
         StepKey::Soundtrack | StepKey::Band | StepKey::Frames | StepKey::Encode => "",
-    }
+    };
+    words.to_string()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -133,12 +140,6 @@ fn child(ui: &mut Ui, rect: Rect, salt: &str, layout: Layout) -> Ui {
     let mut child = ui.new_child(UiBuilder::new().id_salt(salt).max_rect(rect).layout(layout));
     child.spacing_mut().item_spacing = vec2(GAP, 0.0);
     child
-}
-
-/// The width a button labelled `label` takes: the label and 10 at each side.
-fn button_w(ui: &Ui, label: &str) -> f32 {
-    let w = ui.painter().layout_no_wrap(label.to_owned(), body(), TEXT).size().x;
-    (w + 20.0).ceil()
 }
 
 /// The height of one line of `font`.
@@ -167,7 +168,7 @@ pub(crate) fn saves_to(c: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         "{}{MAIN_SEPARATOR}{stem}{MAIN_SEPARATOR}",
         vm.settings.output_folder.display()
     );
-    let change = button_w(c, "Change folder");
+    let change = buttons::width(c, "Change folder");
     let field_w = (c.available_width() - change - LABEL_GAP).max(0.0);
     fields::read_field(c, "Saves to", &folder, field_w);
     c.add_space(LABEL_GAP);
@@ -425,10 +426,7 @@ fn row_state(job: &Job) -> RowState {
         },
         JobState::Done { seconds, .. } => {
             let words = if seconds.is_finite() && *seconds >= 0.0 {
-                format!(
-                    "Done in {} s. All checks passed.",
-                    wording::thousands(seconds.round() as u64)
-                )
+                format!("Done in {}. All checks passed.", wording::took(seconds.round() as u64))
             } else {
                 "Done. All checks passed.".to_string()
             };
@@ -454,7 +452,11 @@ fn job_row(
     let width = ui.available_width();
     // The row's inside, as `object_row` pads it (10 at each side).
     let inside_w = (width - 20.0).max(0.0);
-    let offers_w: f32 = state.offers.iter().map(|(label, _)| button_w(ui, label)).sum::<f32>()
+    let offers_w: f32 = state
+        .offers
+        .iter()
+        .map(|(label, _)| buttons::width(ui, label))
+        .sum::<f32>()
         + GAP * state.offers.len().saturating_sub(1) as f32;
     let text_w = (inside_w - THUMB.0 - JOB_GAP - offers_w - JOB_GAP).max(0.0);
     let title_h = line_h(ui, &section());
@@ -467,9 +469,14 @@ fn job_row(
             .map(|t| wrapped_h(ui, t.text(), body(), text_w).max(body_h))
             .sum::<f32>(),
     };
-    // The title line: a fighter's bar (4 wide), the title, the other bar and the theme and seed, 6 apart. When it
-    // does not fit (a small window), the theme and seed go on a line of their own under the title.
-    let about = format!("{}, seed {}", job.spec.theme, job.spec.seed);
+    // The title line: a fighter's bar (4 wide), the title, the other bar and the theme and seed (a Bar Fight's after
+    // its game), 6 apart. When it does not fit (a small window), they go on a line of their own under the title.
+    let about = format!(
+        "{}{}, seed {}",
+        game_prefix(job.spec.game()),
+        job.spec.theme,
+        job.spec.seed
+    );
     let text_width = |text: &str, font: egui::FontId| ui.painter().layout_no_wrap(text.to_owned(), font, TEXT).size().x;
     let title_line_w = 2.0 * 4.0 + 3.0 * 6.0 + text_width(&job.spec.title, section()) + text_width(&about, small());
     let about_h = if title_line_w > text_w {
@@ -695,7 +702,7 @@ pub(crate) fn checks(ui: &mut Ui, vm: &ViewModel, column: Rect, wrap: bool) {
 }
 
 /// The note of `key`'s line: the frame count while the job renders (once it has frames to count), else the job's
-/// own, else `step_note` (a Stage Dive's beat grid: [`DIVE_GRID_NOTE`]).
+/// own, else `step_note` (a Stage Dive's beat grid and K.O. window: [`DIVE_GRID_NOTE`], [`DIVE_KO_NOTE`]).
 fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     if let (StepKey::Frames, JobState::Rendering { done, total }) = (key, &job.state)
         && *total > 0
@@ -709,13 +716,18 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     }
     match line.and_then(|l| l.note.clone()) {
         Some(note) => note,
-        None if key == StepKey::BeatGrid && job.spec.game() == Game::StageDive => DIVE_GRID_NOTE.to_string(),
-        None => step_note(key).to_string(),
+        None => match (key, job.spec.game()) {
+            (StepKey::BeatGrid, Game::StageDive) => DIVE_GRID_NOTE.to_string(),
+            (StepKey::KoWindow, Game::StageDive) => DIVE_KO_NOTE.to_string(),
+            _ => step_note(key),
+        },
     }
 }
 
 /// A Stage Dive's beat grid line's note before its check has run: what lands on the beat is not only its hits.
 pub const DIVE_GRID_NOTE: &str = "Every step and every hit on its beat of the music";
+/// A Stage Dive's K.O. window line's note before its check has run: its window is shorter than a Bar Fight's.
+pub const DIVE_KO_NOTE: &str = "The K.O. counts between 0:49 and 0:53";
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.

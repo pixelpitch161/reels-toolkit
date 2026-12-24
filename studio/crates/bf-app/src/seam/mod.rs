@@ -108,6 +108,14 @@ pub enum Command {
         filters: FilterSpec,
     },
     StopSearch,
+    /// The search of `draft` had checked seeds 1 to `checked` when its fight was left, and stood still; the fight is back
+    /// on the desk as generation `gen`: its list as it was, through `filters`, still at rest (`Event::Shortlist`, once).
+    KeepSearch {
+        r#gen: Gen,
+        draft: Draft,
+        filters: FilterSpec,
+        checked: u64,
+    },
     /// Show the search's results through other filters: `Event::Shortlist`.
     SetFilters {
         r#gen: Gen,
@@ -211,7 +219,7 @@ pub enum Command {
     },
     /// Draw the page a Bar Fight of `draft`'s settings and pair is fought on with `seed`, before its first turn (design
     /// 8.2): the page as printed, its cover in ink, each side's balls on their spots in its colour. One
-    /// `Event::PagePreview`, 360 x 320.
+    /// `Event::PagePreview`, 360 x 196.
     PagePreview {
         r#gen: Gen,
         draft: Draft,

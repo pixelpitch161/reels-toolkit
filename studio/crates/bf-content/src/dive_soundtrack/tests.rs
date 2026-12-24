@@ -1,18 +1,85 @@
+use std::sync::Arc;
+
 use bf_dive::clock::Clock;
 use bf_dive::lineup::Start;
 use bf_dive::setup::Pick;
 use bf_dive::stage::PLAIN;
 use bf_sound::mix::Mix;
+use bf_sound::music::Samples;
 use bf_sound::music::dive::bend_down;
-use bf_sound::music::layers::{HAT, KICK, LayeredBed, SNARE};
+use bf_sound::music::layers::{HAT, Instrument, KICK, LayeredBed, SNARE};
 use bf_sound::music::written::{NoteKind, WrittenNote};
 use bf_sound::traits::Bed;
 use bf_sound::voice::engine2::play::Technique;
 use bf_sound::voice::engine2::synth_drums::{DRAG_LEAD, FLAM_LEAD};
 
 use super::*;
-use crate::bar_soundtrack::tests::{big_top_by_layer, layers_push, loop_join, onsets};
 use crate::composer2::idiom::sheet;
+
+/// The loop join as the render's check measures it: the level step between the last and the first 20 ms, dB,
+/// and whether the sound jumps where the video loops (a click).
+fn loop_join(master: &[[f64; 2]]) -> (f64, bool) {
+    let x: Vec<f64> = master.iter().map(|f| (f[0] + f[1]) / 2.0).collect();
+    let n = (0.02 * bf_sound::SRF) as usize;
+    let level = |s: &[f64]| {
+        let ms = s.iter().map(|v| v * v).sum::<f64>() / s.len() as f64;
+        20.0 * bf_core::dmath::log10(ms.sqrt() + 1e-9)
+    };
+    let step = (level(&x[x.len() - n..]) - level(&x[..n])).abs();
+    let mut diffs: Vec<f64> = x[..bf_sound::SR].windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+    diffs.sort_by(f64::total_cmp);
+    let typical = diffs[diffs.len() / 2];
+    let jump = (x[x.len() - 1] - x[0]).abs();
+    (step, jump > 0.08f64.max(12.0 * typical))
+}
+
+/// An instrument whose every note is four samples of its MIDI note, whatever its length and strength: where
+/// notes start, a bus's sample is the sum of their notes.
+struct Midi;
+
+impl Instrument for Midi {
+    fn strike(&self, _: &MusicCtx, midi: i32, _: f64, _: f64) -> Samples {
+        Ok(vec![f64::from(midi); 4])
+    }
+}
+
+/// The big top's Composed band (its layers' kinds and ranges, its table, its groove's patterns and its 4 ms
+/// push) on its own instruments, or with `midi` on [`Midi`] notes at gain 1, centred. Every layer plays on a bus
+/// of its own name, so what each one plays is read off its bus.
+fn big_top_by_layer(midi: bool) -> LayeredBed {
+    use crate::themes::big_top::{BigTopClassic, layers};
+    let mut band = layers::layers();
+    for l in &mut band {
+        l.bus = l.name;
+        if midi {
+            (l.inst, l.gain, l.pan) = (Arc::new(Midi), 1.0, 0.0);
+        }
+    }
+    LayeredBed::new(Box::new(BigTopClassic::new()), band, layers::TABLE, Vec::new(), 1)
+        .and_then(|bed| bed.with_groove(&layers::GROOVE))
+        .expect("the big top's band")
+}
+
+/// The [`Midi`] notes that start on bus `bus` from `t0` up to `t1`: each start, seconds, and the sum of the
+/// notes that start there.
+fn onsets(mix: &Mix, bus: &str, t0: f64, t1: f64) -> Vec<(f64, i32)> {
+    let Some(x) = mix.bus(bus) else {
+        return Vec::new();
+    };
+    // a centred note's share in the left channel
+    let unit = bf_core::dmath::cos(bf_core::dmath::PI / 4.0);
+    let i0 = ((t0 * bf_sound::SRF).round() as usize).max(1);
+    let i1 = ((t1 * bf_sound::SRF).round() as usize).min(x.len());
+    (i0..i1)
+        .filter(|&i| x[i][0] != 0.0 && x[i - 1][0] == 0.0)
+        .map(|i| (i as f64 / bf_sound::SRF, (x[i][0] / unit).round() as i32))
+        .collect()
+}
+
+/// The most the big top's groove moves a note, seconds, and a millisecond more.
+fn layers_push() -> f64 {
+    crate::themes::big_top::layers::GROOVE.push_ms / 1000.0 + 1e-3
+}
 
 /// The Stage Dive sample `name` of `fights/dive`.
 fn sample(name: &str) -> FightFile {
@@ -213,38 +280,6 @@ fn strikes(n: &WrittenNote, t: f64) -> bool {
 fn ends(sound: &DiveSound, turn: &DiveTurn) -> f64 {
     turn.out
         .map_or(sound.score.ko + 1e-3, |o| (o - 1e-3).min(sound.score.ko + 1e-3))
-}
-
-/// The FNV-1a hash of `bytes`, from `h`.
-fn fnv(mut h: u64, bytes: impl Iterator<Item = u8>) -> u64 {
-    for b in bytes {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-/// Bar Fight's music is as it was before Stage Dive came (the hash of its sample match's master and stems). The hash is
-/// Bar Fight's own music at its ffaf2427 (after its seeded hit spread changed the sample match), taken there by the same
-/// bytes and the same FNV. There is one hash per platform: `bf_core::dmath` takes sin, cos, exp and pow from the Windows
-/// C runtime on Windows (the reference PC) and from libm elsewhere, so the last bits of the sound differ. The Windows
-/// hash was taken by GitHub's Windows CI at c78ae97a.
-#[test]
-fn bar_fight_music_unchanged() {
-    use crate::bar_soundtrack::tests::{bar_file, ko_match};
-    let ff = bar_file(3);
-    let m = ko_match(&ff, 1);
-    let st = crate::build_bar_soundtrack(&m, &ff).expect("the soundtrack");
-    let bytes = st
-        .master
-        .iter()
-        .chain(st.stems.values().flatten())
-        .flat_map(|f| f.iter().flat_map(|v| v.to_bits().to_le_bytes()));
-    #[cfg(windows)]
-    const PINNED: u64 = 0x1b2e_bc6b_5339_b1f4;
-    #[cfg(not(windows))]
-    const PINNED: u64 = 0xa8b4_6721_3787_44f5;
-    assert_eq!(fnv(0xcbf2_9ce4_8422_2325, bytes), PINNED);
 }
 
 /// The score has every turn that has a bar, on its big beat, with the fighter's steps as the record has them; none for a

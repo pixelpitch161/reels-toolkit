@@ -7,7 +7,7 @@ use bf_picture::config::{H, W};
 use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::look::DrawnBall;
-use bf_picture::ui::{HudPart, HudSide};
+use bf_picture::ui::{HudPart, HudSide, NameFace};
 
 use super::super::when::big as when;
 use super::fold::Fold;
@@ -256,12 +256,16 @@ impl Big {
         if part != HudPart::Name || t < burst {
             return false;
         }
-        let m = font::text_mask(&at.f.name, 1);
         // it was as thin as a thumb, and springs back until its letters touch; every letter is a pleat of its own, one
         // up, one down, one in the light, one in the shade
         let age = t - burst;
-        let wide = m.w as f64 * (1.0 - 0.7 * dmath::exp(-age / 0.2) * dmath::cos(TAU * 3.0 * age).abs());
-        let wide = (wide.round() as i64).max(8);
+        let open = 1.0 - 0.7 * dmath::exp(-age / 0.2) * dmath::cos(TAU * 3.0 * age).abs();
+        if at.face != NameFace::Small {
+            pleats(img, at, open);
+            return true;
+        }
+        let m = font::text_mask(&at.f.name, 1);
+        let wide = ((m.w as f64 * open).round() as i64).max(8);
         let x0 = if at.side == 0 {
             i64::from(at.bar.0)
         } else {
@@ -289,6 +293,30 @@ impl Big {
             }
         }
         true
+    }
+}
+
+/// The pleated name in the big letters an arena may have it in, `open` of its width.
+fn pleats(img: &mut Img<u8>, at: &HudSide<'_>, open: f64) {
+    let near = |x: i32| (f64::from(x) * open).round() as i32;
+    let mut x = 0;
+    let left = if at.side == 0 {
+        at.bar.0
+    } else {
+        at.bar.1 - near(at.face.width(&at.f.name))
+    };
+    for (i, ch) in at.f.name.chars().enumerate() {
+        let lit = i % 2 == 0;
+        let shade = |c: [u8; 3]| {
+            if lit {
+                c
+            } else {
+                dimmed(c.map(f64::from), 0.66).map(|v| v as u8)
+            }
+        };
+        let to = (left + near(x), at.y - i32::from(lit));
+        at.face.letter(img, ch, to, shade(at.col), shade(at.foot));
+        x += at.face.step(ch);
     }
 }
 

@@ -17,12 +17,12 @@ impl AppState {
     /// `Event::DiveBalanced` of generation `generation`: taken when it is the current generation's Balance or
     /// measurement of a Stage Dive (see the module's notes).
     pub(super) fn dive_balanced(&mut self, generation: Gen, balance: DiveBalance, fx: &mut Vec<Effect>) {
-        let asked = self.vm.balance.running.is_some() || self.measuring;
+        let asked = self.vm.balance.running.is_some() || self.vm.balance.measuring;
         if generation != self.generation || !asked || self.vm.draft.game != Game::StageDive {
             return;
         }
         self.vm.balance.running = None;
-        self.measuring = false;
+        self.vm.balance.measuring = false;
         self.balance_failed = balance.trouble.is_some();
         self.vm.balance.dive = Some(balance);
         self.settle(fx);

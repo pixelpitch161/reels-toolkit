@@ -8,12 +8,12 @@
 //! | [`band`] | `kit/checks.py band()` | each fighter is louder than the bed in its own band while it plays |
 //! | [`loudness`] | `kit/checks.py loudness()` | always (the kit measures it and sets no limit) |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
-//! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:49 and 0:53 |
+//! | [`bar`] | (Bar Fight's own) | every blow steps out of its breath and its shooter leads it; every hit on the beat grid; the K.O. in its window |
 //! | [`focus`] | `kit/checks.py focus()` | the subject's circle of confusion is 0 px on every frame |
 //! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //!
-//! **What a render runs.** A boxing video ([`pre_render`]): all but Bar Fight's own two and the last two. A Bar Fight
-//! video ([`bar::pre_render`]): the same checks on its page and its sound, then its own two. Focus and flashes are no
+//! **What a render runs.** A boxing video ([`pre_render`]): all but Bar Fight's own and the last two. A Bar Fight
+//! video ([`bar::pre_render`]): the picture's and the loop's, then its own. Focus and flashes are no
 //! longer run in either game (the owner, Dec 18, 2026: they are redundant): the lens blur is gone, so nothing is ever
 //! out of focus, and every frame given to ffmpeg passes through the flash guard (`crate::fix::FlashGuard`), so the
 //! flash rule holds by construction. They stay here for the tools and the Python comparisons. The loop checks stay: a
@@ -264,27 +264,13 @@ impl BandPlan {
         BandPlan::of_checked(ff, &ff.music.arrangement, bf_content::fighter_buses(ff)?)
     }
 
-    /// The plan of the Bar Fight `ff`: each side's bus beside the theme's Composed band, which always plays a Bar
-    /// Fight whatever the file's arrangement says ([`bf_content::bar_fighter_buses`]), and that band's buses. It is
-    /// measured by ear ([`BandPlan::composed`]), with the Band and Volume sliders' floor as boxing's.
-    ///
-    /// # Errors
-    /// The file is no Bar Fight this app can play (as [`bf_content::bar_fighter_buses`] says), or names a fighter it
-    /// has no sound for.
-    pub fn of_bar(ff: &FightFile) -> Result<BandPlan, ContentError> {
-        // bar_fighter_buses has checked the file and its theme
-        let buses = bf_content::bar_fighter_buses(ff)?;
-        BandPlan::of_checked(ff, bf_content::themes::COMPOSED, buses)
-    }
-
     /// The plan of the fight file `ff` once its game has checked the file: the fighters on `buses` (left corner
     /// first) with their parts' bands, beside the bed of the theme's `arrangement` (its buses, then `fx`), measured by
-    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set. Boxing and Bar Fight
-    /// both make their plan here, so the band and what counts as over it are worked out the same way for both games.
+    /// ear when that is the Composed arrangement, with the floor the Band and Volume sliders set.
     ///
     /// # Errors
     /// The theme or the arrangement is not in this app, the options do not fit the theme, or a fighter has no part in
-    /// the score: [`bf_content::validate`] rules all of these out, [`bf_content::bar_fighter_buses`] all but the last.
+    /// the score: [`bf_content::validate`] rules all of these out.
     fn of_checked(ff: &FightFile, arrangement: &str, buses: [String; 2]) -> Result<BandPlan, ContentError> {
         let [a, b] = buses;
         let missing = |what: &str| ContentError::Sound(format!("the fight file's {what} has no sound in this app"));
@@ -327,15 +313,30 @@ impl BandPlan {
 /// The band check `plan` calls for: [`band::band`] in each fighter's own band, or under the Composed arrangement
 /// [`band::band_heard`] by ear, against the bed's buses as [`BandPlan::bed`] gives them.
 pub fn band_of(st: &Soundtrack, show: &Show, plan: &BandPlan) -> CheckResult {
+    band_of_until(st, show, plan, &|| false).expect("nobody asks it to stop")
+}
+
+/// [`band_of`] for a job that can be cancelled: it asks `stop` before it starts and all through ([`band::band_until`],
+/// [`band::band_heard_until`]), since it is the longest of the checks, and gives `None` once that says yes.
+pub(crate) fn band_of_until(
+    st: &Soundtrack,
+    show: &Show,
+    plan: &BandPlan,
+    stop: &dyn Fn() -> bool,
+) -> Option<CheckResult> {
+    if stop() {
+        return None;
+    }
     let bed = plan.bed();
     if plan.composed {
-        band::band_heard(st, show, [&plan.sounds[0].0, &plan.sounds[1].0], &bed, plan.floor)
+        let buses = [plan.sounds[0].0.as_str(), plan.sounds[1].0.as_str()];
+        band::band_heard_until(st, show, buses, &bed, plan.floor, stop)
     } else {
         let sounds = [
             (plan.sounds[0].0.as_str(), plan.sounds[0].1),
             (plan.sounds[1].0.as_str(), plan.sounds[1].1),
         ];
-        band::band(st, show, sounds, &bed)
+        band::band_until(st, show, sounds, &bed, stop)
     }
 }
 
@@ -369,9 +370,9 @@ struct Drawn {
 ///
 /// A frame that cannot be drawn (a panic in a look) fails the checks that needed it, with the frame named.
 ///
-/// `cancel` is looked at before each frame is started and between the sound checks: once it is set no new
-/// frame is drawn and `None` is returned as soon as the frames being drawn and the sound check running are done
-/// (about a second at most on the reference PC, the band check's 3 s aside).
+/// `cancel` is looked at before each frame is started, between the sound checks and all through the band check, the
+/// longest of them ([`band_of_until`]): once it is set no new frame is drawn and `None` is returned as soon as the
+/// frames being drawn and the check running are done (about a second at most on the reference PC).
 pub fn pre_render(
     pic: &Picture,
     st: &Soundtrack,
@@ -385,15 +386,15 @@ pub fn pre_render(
 }
 
 /// The sound checks of [`pre_render`] on the soundtrack `st`, in the kit's order: `levels`, `band`, `loudness`,
-/// `loop_audio`; `None` once `cancel` is set (looked at between them).
+/// `loop_audio`; `None` once `cancel` is set (looked at between them and all through the band check).
 pub fn sound_checks(st: &Soundtrack, show: &Show, plan: &BandPlan, cancel: &AtomicBool) -> Option<[CheckResult; 4]> {
     let master = as_wav16(&st.master);
     in_turn(
         &[
-            &|| levels(&master),
-            &|| band_of(st, show, plan),
-            &|| loudness(&master, show),
-            &|| loop_audio(&master),
+            &|| Some(levels(&master)),
+            &|| band_of_until(st, show, plan, &|| cancel.load(Ordering::SeqCst)),
+            &|| Some(loudness(&master, show)),
+            &|| Some(loop_audio(&master)),
         ],
         cancel,
     )?
@@ -481,15 +482,15 @@ fn pre_render_with(
     ])
 }
 
-/// The checks `checks`, one after another on this thread, or `None` as soon as `cancel` is set (looked at before
-/// each).
-pub(crate) fn in_turn(checks: &[&dyn Fn() -> CheckResult], cancel: &AtomicBool) -> Option<Vec<CheckResult>> {
+/// The checks `checks`, one after another on this thread, or `None` as soon as `cancel` is set: it is looked at before
+/// each, and one that takes long looks at it itself and gives `None`.
+pub(crate) fn in_turn(checks: &[&dyn Fn() -> Option<CheckResult>], cancel: &AtomicBool) -> Option<Vec<CheckResult>> {
     let mut out = Vec::with_capacity(checks.len());
     for check in checks {
         if cancel.load(Ordering::SeqCst) {
             return None;
         }
-        out.push(check());
+        out.push(check()?);
     }
     Some(out)
 }
@@ -620,7 +621,7 @@ pub(crate) fn check_frames<T>(
             })
             .collect();
         let (tail, head) = pics.split_at(nt.min(pics.len()));
-        loopcheck::loop_picture_at(tail, head, fps as usize)
+        loopcheck::loop_picture_at(tail, head, fps as usize, loopcheck::LEAST_DRAWN)
     });
     let frames = FrameChecks {
         safezone: safe_r,

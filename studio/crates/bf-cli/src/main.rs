@@ -74,9 +74,9 @@ enum Command {
     Sim(cmd::sim::Args),
     /// Tell the story of one fight and whether it fits the series.
     Story(cmd::story::Args),
-    /// Search the seeds for fights that fit and list the best.
+    /// Search the seeds for fights that fit and list the best, in either game.
     Search(cmd::search::Args),
-    /// Find the damage handicap that makes the pairing even.
+    /// Find the damage handicap that makes the pairing even, in either game.
     Balance(cmd::balance::Args),
     /// Draw one frame of the video as a PNG.
     Frame(cmd::frame::Args),
@@ -644,7 +644,7 @@ pub fn stopped(ctx: &Ctx, what: &str) -> Done {
     Ok(())
 }
 
-/// Bar Fight matches for the tests: the sample's and a CORNET's.
+/// Bar Fight matches for the tests: the sample's, and one of a fighter whose damage goes off later.
 #[cfg(test)]
 pub(crate) mod bar_matches {
     use std::path::{Path, PathBuf};
@@ -664,16 +664,30 @@ pub(crate) mod bar_matches {
         crate::bar_match(&ff, &path, seed, true).expect("the sample is fought")
     }
 
-    /// The sample with CORNET in TRUMPET's corner, at 126 bpm (32 bars: the K.O. window holds turn 13's one, 49.56 s,
-    /// and turn 14's aim, 51.47 s) and even handicaps: the match of `seed`. CORNET's attack, the Plunger mute, sticks:
-    /// the damage it leaves on a ball goes off at the next turn's aim.
-    pub fn cornet(seed: u64) -> Match {
+    /// SUB-CONTRABASS SAX against FLUTE on the sample's page, at 126 bpm (31 bars: the K.O. window holds turn 13's one,
+    /// 49.19 s, and turn 14's aim, 51.16 s) and even handicaps: the match of `seed`. SUB-CONTRABASS SAX's attack sticks:
+    /// the damage it leaves on a ball goes off at the next turn's aim, and there it ends one match in six inside the window.
+    pub fn sticky(seed: u64) -> Match {
         let path = sample_path();
         let mut ff = crate::load_fight(&path).expect("the sample loads");
-        ff.fighters[0] = "CORNET".to_string();
+        ff.fighters = vec!["SUB-CONTRABASS SAX".to_string(), "FLUTE".to_string()];
         ff.tempo_bpm = 126.0;
         ff.handicap = vec![1.0, 1.0];
-        crate::bar_match(&ff, &path, seed, true).expect("CORNET against TUBA is fought")
+        crate::bar_match(&ff, &path, seed, true).expect("SUB-CONTRABASS SAX against FLUTE is fought")
+    }
+
+    /// The first of the matches `of` makes, seed by seed, that is as `wanted`. (No seeds are pinned: they would change
+    /// with every number of the rules.)
+    pub fn first(of: fn(u64) -> Match, wanted: impl Fn(&Match) -> bool) -> Match {
+        (1..3000)
+            .map(of)
+            .find(wanted)
+            .expect("one of 3000 matches is like that")
+    }
+
+    /// Whether the damage left on a ball ended the match `m`, going off at a turn's aim.
+    pub fn went_off(m: &Match) -> bool {
+        m.turns.last().is_some_and(|t| t.play == bf_barfight::Play::Over)
     }
 }
 

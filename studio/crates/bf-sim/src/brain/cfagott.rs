@@ -294,6 +294,7 @@ fn takeable(f: &Fight, o: usize) -> bool {
         || b.swan.is_some()
         || b.strut.is_some()
         || b.dive.is_some()
+        || super::piano::special(f, o)
         || rewinding(f, o))
 }
 

@@ -10,21 +10,28 @@
 use serde::{Deserialize, Serialize};
 
 pub mod brain;
+pub mod cues;
 pub mod flight;
 mod geom;
 pub mod kit;
+pub mod moments;
 pub mod page;
 pub mod play;
+pub mod read;
 pub mod record;
 pub mod setup;
 pub mod shot;
 pub mod special;
 mod table;
+#[cfg(test)]
+mod testing;
 pub mod time;
 pub mod world;
 
+pub use moments::Moments;
 pub use play::{TEAM, run, scale};
-pub use record::{Aim, BallInfo, Bite, Hit, Mark, Match, Play, Status, Turn, Unlock, Write};
+pub use read::{Blow, Fired, How};
+pub use record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Knock, Mark, Match, Play, Status, Turn, Unlock, Write};
 pub use setup::{BarError, Setup};
 
 /// A side of a Bar Fight: A is the left fighter (the fight file's first, `fighters[0]`), floating in the page's left

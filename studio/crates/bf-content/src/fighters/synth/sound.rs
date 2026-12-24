@@ -26,7 +26,7 @@ use bf_sound::music::player::brightness;
 use bf_sound::music::{MusicCtx, MusicError, OwnNote};
 use bf_sound::synth::{self, FILTER_O, THUD_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
-use bf_sound::voice::engine2::play::Play;
+use bf_sound::voice::engine2::play::{Play, Technique};
 
 /// The name the part's errors carry.
 const H: &str = "SYNTH";
@@ -195,6 +195,148 @@ pub fn wobble(m: f64, dur: f64, beat: f64) -> Vec<f64> {
     (0..n).map(|i| dmath::np_tanh(2.0 * out[i]) * env[i]).collect()
 }
 
+/// The pointer's click: its pitch, how long its tone and its tick last, seconds.
+const CLICK: (f64, f64, f64) = (2093.0, 0.007, 0.0015);
+/// How much slower, and so lower, the same click is when it is as big as a house: four octaves.
+const HUGE: f64 = 16.0;
+
+/// The pointer's click, `slow` times slower and as much lower.
+fn click(slow: f64) -> Vec<f64> {
+    let n = (0.04 * slow * SRF) as usize;
+    let (hz, tone, tick) = CLICK;
+    let hiss = synth::bp(&synth::noise(31, n), 2500.0 / slow, 9000.0 / slow, FILTER_O);
+    let x = synth::tt(n).into_iter().zip(hiss).map(|(t, h)| {
+        let t = t / slow;
+        0.6 * sign(dmath::sin(2.0 * dmath::PI * hz * t)) * dmath::exp(-t / tone) + h * dmath::exp(-t / tick)
+    });
+    x.collect()
+}
+
+/// The start and the end of a sound of `n` samples taken gently, so that neither clicks.
+fn eased(i: usize, n: usize) -> f64 {
+    let (from, to) = (i as f64 / (0.004 * SRF), (n - i) as f64 / (0.02 * SRF));
+    clip(from.min(to), 0.0, 1.0)
+}
+
+/// What a written note asks of the patch bay beyond its keys: the sounds of SYNTH's Bar Fight attacks, a computer that
+/// does everything with its pointer. (Boxing's tunes ask for none of them.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Patch {
+    /// The shortest, driest blip there is, always the same one: the pointer's click.
+    Click,
+    /// The same click as big as a house, and the floor under it.
+    Huge,
+    /// Something round that jumps out of the water.
+    Plop,
+    /// The mouse shaken to and fro: two notes in turn, three times.
+    Rattle,
+    /// An old screen's whistle, an octave over the note.
+    Whistle,
+    /// The fat saw, pulled along the note's bend.
+    Pulled,
+    /// The saw behind a filter that opens and shuts as often as the note's vibrato says.
+    Jelly,
+}
+
+impl Patch {
+    /// The patch a written note asks for by its way of playing.
+    fn written(play: &Play) -> Option<Patch> {
+        Some(match play.technique {
+            Technique::KeyClick => Patch::Click,
+            Technique::Slap => Patch::Huge,
+            Technique::Pop => Patch::Plop,
+            Technique::Shake => Patch::Rattle,
+            Technique::WhistleTone => Patch::Whistle,
+            _ if play.bend.is_some() => Patch::Pulled,
+            _ if play.vibrato.is_some() => Patch::Jelly,
+            _ => return None,
+        })
+    }
+
+    /// The sound of `play` out of this patch.
+    fn sound(self, play: &Play) -> Vec<f64> {
+        let hz = synth::mtof(play.midi);
+        let dur = play.dur.max(0.06);
+        let n = (dur * SRF) as usize;
+        // the phase of a tone that starts on `hz` and goes with the note's bend, turns; and its swell
+        let phase = |hz: f64| -> Vec<f64> {
+            let f: Vec<f64> = (0..n)
+                .map(|i| {
+                    let bent = play.bend.map_or(0.0, |b| {
+                        b.cents * clip((i as f64 / SRF - b.at) / b.over.max(1e-3), 0.0, 1.0)
+                    });
+                    hz * dmath::pow(2.0, bent / 1200.0) / SRF
+                })
+                .collect();
+            cumsum(&f)
+        };
+        let swell = |i: usize| {
+            let along = i as f64 / n as f64;
+            eased(i, n) * play.swell.map_or(1.0, |s| s.from + (s.to - s.from) * along)
+        };
+        match self {
+            Patch::Click => click(1.0),
+            Patch::Huge => {
+                let x = click(HUGE);
+                let t = synth::tt(x.len());
+                let floor =
+                    |t: f64| 0.8 * dmath::sin(2.0 * dmath::PI * (46.0 * t + 1.2 * (1.0 - dmath::exp(-t / 0.05))));
+                x.iter()
+                    .zip(t)
+                    .map(|(x, t)| x + floor(t) * dmath::exp(-t / 0.22))
+                    .collect()
+            }
+            Patch::Plop => {
+                let n = (0.12 * SRF) as usize;
+                let up = |t: f64| hz * (t + 7.0 * t * t);
+                let x = synth::tt(n).into_iter().enumerate();
+                x.map(|(i, t)| dmath::sin(2.0 * dmath::PI * up(t)) * dmath::exp(-t / 0.035) * eased(i, n))
+                    .collect()
+            }
+            Patch::Rattle => {
+                let swing = n / 6;
+                let x = synth::lp(
+                    &(0..n)
+                        .map(|i| {
+                            let (j, k) = (i / swing.max(1), i % swing.max(1));
+                            let f = if j % 2 == 0 { hz } else { hz * 1.5 };
+                            let t = k as f64 / SRF;
+                            sign(dmath::sin(2.0 * dmath::PI * f * t)) * dmath::exp(-3.0 * k as f64 / swing as f64)
+                        })
+                        .collect::<Vec<f64>>(),
+                    6000.0,
+                    FILTER_O,
+                );
+                x.iter().enumerate().map(|(i, x)| x * swell(i)).collect()
+            }
+            Patch::Whistle => {
+                let at = phase(2.0 * hz);
+                at.iter()
+                    .enumerate()
+                    .map(|(i, p)| dmath::sin(2.0 * dmath::PI * p) * swell(i))
+                    .collect()
+            }
+            Patch::Pulled => {
+                let at = phase(hz);
+                let fat = |p: f64| -> f64 {
+                    let of = |d: f64| 2.0 * fmod_py(p * (1.0 + d) + d * 3.0, 1.0) - 1.0;
+                    [-0.01, -0.004, 0.0, 0.004, 0.01].into_iter().map(of).sum::<f64>() / 5.0
+                };
+                let x: Vec<f64> = at.iter().map(|&p| fat(p)).collect();
+                let x = synth::lp(&x, 6000.0, FILTER_O);
+                x.iter().enumerate().map(|(i, x)| x * swell(i)).collect()
+            }
+            Patch::Jelly => {
+                // (the filter opens once in half a beat of its own)
+                let every = play.vibrato.map_or(0.25, |v| 1.0 / v.hz.max(0.5));
+                let x = wobble(play.midi, dur, 2.0 * every);
+                let n = x.len();
+                x.iter().enumerate().map(|(i, x)| x * eased(i, n)).collect()
+            }
+        }
+    }
+}
+
 /// SYNTH's part on side `k`.
 #[derive(Clone, Debug)]
 pub struct SynthSound {
@@ -307,8 +449,12 @@ impl Sound for SynthSound {
     }
 
     /// A written note carries the waveform of the cables' level at its time, as the arp's notes do: a sine early,
-    /// a square, then a saw, the waveform held for the note's length.
+    /// a square, then a saw, the waveform held for the note's length. One that asks for a patch of its own ([`Patch`])
+    /// is that.
     fn written_note(&self, ctx: &MusicCtx, play: &Play, cap: f64, t: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        if let Some(patch) = Patch::written(play) {
+            return Some(Ok(patch.sound(play).into()));
+        }
         let made = || -> Result<Arc<[f64]>, MusicError> {
             let lvl = self.level(ctx, t.min(ctx.show.t_ko))?;
             let x = ctx.own_note(self.own(), &ctx.cfg[self.k].pp, play.midi, play.dur, cap, play.vel)?;

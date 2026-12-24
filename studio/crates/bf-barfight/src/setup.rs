@@ -1,22 +1,16 @@
 //! A Bar Fight's set-up (design sections 5.1, 5.3 and 9): what a match is played from, read from its fight file by
 //! [`Setup::from_fight_file`], which says in plain words why a fight file cannot be a Bar Fight.
 //!
-//! The clock is the file's tempo snapped to a whole number of bars in 61 s, as every episode's is, but never 25 bars,
-//! where no turn's first hit lands in the K.O. window: [`fit_bars`] moves such a fight to 24 or 26 bars, at their own
-//! tempo. A tempo so slow that no turn's first hit lands in the window at all is refused.
+//! The clock is the file's tempo snapped to a whole number of bars in 61 s, as every episode's is, moved a bar where that
+//! lets either side land the K.O. ([`clock_at`]). A tempo at which no turn's first hit lands in the K.O. window is
+//! refused.
 
 use std::fmt;
 
 use bf_core::fightfile::{BarSettings, FightFile, Game};
-use bf_core::grid::loop_bpm;
 
 use crate::kit::{Kit, kit};
-use crate::time::{Clock, fit_bars};
-
-/// A video's length, in seconds: every episode's.
-const VIDEO: f64 = 61.0;
-/// Beats in a bar.
-const BEATS: u32 = 4;
+use crate::time::{Clock, clock_at, ko_turns};
 
 /// What a Bar Fight is played from ([`crate::play::run`]).
 #[derive(Clone, Debug)]
@@ -46,7 +40,7 @@ pub enum BarError {
     Fighters,
     /// The fighter with this roster key has no Bar Fight kit (TARGET DUMMY, or a fighter added since).
     NoKit(String),
-    /// The tempo is too slow: no turn's first hit lands in the K.O. window.
+    /// The tempo is too slow: no turn's first hit lands in the K.O. window (at 19 bars; every count from 20 up has one).
     Tempo,
 }
 
@@ -55,8 +49,8 @@ impl fmt::Display for BarError {
         match self {
             BarError::Boxing => write!(f, "This fight file is a boxing fight, not a Bar Fight"),
             BarError::Fighters => write!(f, "A Bar Fight needs exactly two fighters"),
-            BarError::NoKit(name) => write!(f, "{name} has no Bar Fight shots yet"),
-            BarError::Tempo => write!(f, "Bar Fight needs a faster tempo (at least 95 bpm)"),
+            BarError::NoKit(name) => write!(f, "{name} has no Bar Fight moves yet"),
+            BarError::Tempo => write!(f, "Bar Fight needs a faster tempo (at least 77 bpm)"),
         }
     }
 }
@@ -81,7 +75,7 @@ impl Setup {
         let kit_of = |name: &String| kit(name).ok_or_else(|| BarError::NoKit(name.clone()));
         let kits = [kit_of(a)?, kit_of(b)?];
         let clock = clock_at(ff.tempo_bpm);
-        if clock.ko_turns().is_empty() {
+        if ko_turns(&clock).is_empty() {
             return Err(BarError::Tempo);
         }
         let handicap = |side: usize| ff.handicap.get(side).copied().unwrap_or(1.0);
@@ -95,19 +89,6 @@ impl Setup {
             seed,
         })
     }
-}
-
-/// The clock of a Bar Fight at `tempo_bpm` (see the module's notes): the tempo's own, or where it snaps to 25 bars the
-/// clock of exactly the bar count [`fit_bars`] moves it to.
-fn clock_at(tempo_bpm: f64) -> Clock {
-    let clock = Clock::of_tempo(tempo_bpm);
-    let bars = fit_bars(clock.bars, tempo_bpm);
-    if bars == clock.bars {
-        return clock;
-    }
-    // the tempo of `bars` bars of four beats in the video, as the grid snaps it
-    let beats = f64::from(bars * BEATS);
-    Clock::of_tempo(loop_bpm(beats * 60.0 / VIDEO, VIDEO, BEATS))
 }
 
 #[cfg(test)]
@@ -133,7 +114,7 @@ mod tests {
     }
 
     /// The set-up reads the file: its fighters and their kits in order, its settings, its handicaps (1.0 for one it
-    /// leaves out), its damage scale and the seed; at 118 bpm the clock is the tempo's, 30 bars.
+    /// leaves out), its damage scale and the seed; at 118 bpm the clock is Bar Fight's, 31 bars.
     #[test]
     fn setup_reads_the_fight_file() {
         let mut ff = bar_file("TRUMPET", "TUBA", 118.0);
@@ -142,7 +123,7 @@ mod tests {
         assert_eq!(s.names, ["TRUMPET", "TUBA"]);
         assert_eq!(
             [s.kits[0].attack.name, s.kits[1].attack.name],
-            ["Valve combo", "The bell"]
+            ["Red carpet", "The bell"]
         );
         assert_eq!(s.kits.map(|k| k.fighter), ["TRUMPET", "TUBA"]);
         assert_eq!(
@@ -153,7 +134,7 @@ mod tests {
                 mix: 1.0
             }
         );
-        assert_eq!((s.clock.bars, s.clock), (30, Clock::of_tempo(118.0)));
+        assert_eq!((s.clock.bars, s.clock), (31, clock_at(118.0)));
         assert_eq!((s.handicap, s.dmg_scale, s.seed), ([5.3, 0.36], 0.75, 77));
         ff.handicap = vec![0.8];
         assert_eq!(Setup::from_fight_file(&ff, 77).map(|s| s.handicap), Ok([0.8, 1.0]));
@@ -167,7 +148,7 @@ mod tests {
         for (a, b) in [("TRUMPET", "TARGET DUMMY"), ("TARGET DUMMY", "TRUMPET")] {
             let e = Setup::from_fight_file(&bar_file(a, b, 118.0), 1).expect_err("TARGET DUMMY has no kit");
             assert_eq!(e, BarError::NoKit("TARGET DUMMY".to_string()));
-            assert_eq!(e.to_string(), "TARGET DUMMY has no Bar Fight shots yet");
+            assert_eq!(e.to_string(), "TARGET DUMMY has no Bar Fight moves yet");
         }
         // side A's is named where both have none
         let e = Setup::from_fight_file(&bar_file("NOBODY", "TARGET DUMMY", 118.0), 1);
@@ -193,61 +174,23 @@ mod tests {
             assert_eq!(e.to_string(), "A Bar Fight needs exactly two fighters");
         }
         let e: &dyn std::error::Error = &BarError::Tempo;
-        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 95 bpm)");
+        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 77 bpm)");
     }
 
-    /// At 25 bars no turn's first hit lands in the K.O. window, so a theme that snaps to 25 bars moves to the nearer of
-    /// 24 and 26 bars, landing on that count exactly at its own tempo (24 x 240 / 61 = 94.43 bpm, 26 x 240 / 61 =
-    /// 102.30 bpm), whose K.O. turn is 10 or 11. Every other count of the themes' tempos (96 to 172 bpm) keeps the
-    /// tempo's own clock.
-    #[test]
-    fn setup_moves_off_25_bars() {
-        for (tempo, bars, bpm, ko) in [(98.0, 24, 94.426, 10), (99.0, 26, 102.295, 11)] {
-            assert_eq!(Clock::of_tempo(tempo).bars, 25, "{tempo} bpm");
-            let clock = Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", tempo), 1)
-                .expect("a Bar Fight")
-                .clock;
-            assert_eq!(clock.bars, bars, "{tempo} bpm");
-            assert!((clock.bpm - bpm).abs() < 0.001, "{tempo} bpm: {}", clock.bpm);
-            assert!(
-                (clock.bar * f64::from(bars) - 61.0).abs() < 1e-12,
-                "{tempo} bpm: {}",
-                clock.bar
-            );
-            assert_eq!(clock.ko_turns(), [ko], "{tempo} bpm");
-            // the moved clock is a whole-bar clock: snapping its own tempo again changes nothing
-            assert_eq!(Clock::of_tempo(clock.bpm), clock, "{tempo} bpm");
-        }
-        for tempo in 96..=172 {
-            let tempo = f64::from(tempo);
-            let own = Clock::of_tempo(tempo);
-            let clock = Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", tempo), 1)
-                .expect("a Bar Fight")
-                .clock;
-            if own.bars == 25 {
-                assert!(clock.bars == 24 || clock.bars == 26, "{tempo} bpm");
-            } else {
-                assert_eq!(clock, own, "{tempo} bpm");
-            }
-        }
-    }
-
-    /// R13: a tempo with no K.O. turn is refused in plain words. At 90 bpm (23 bars) turn 9's first hit lands at 0:47.7
-    /// and turn 10's at 0:53.04, either side of the window; at 96 bpm (24 bars) turn 10's lands at 0:50.8.
+    /// R13: a tempo with no K.O. turn is refused in plain words. At 19 bars turn 8's first hit lands at 0:48.2 and turn
+    /// 9's at 0:54.6, either side of the window; at 77 bpm (20 bars) turn 9's lands at 0:51.9, and every faster tempo has
+    /// a K.O. turn.
     #[test]
     fn setup_refuses_a_tempo_with_no_ko_turn() {
-        let slow = Clock::of_tempo(90.0);
-        assert_eq!((slow.bars, slow.ko_turns()), (23, vec![]));
-        let e = Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", 90.0), 1).expect_err("too slow");
+        let clock = |tempo| Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", tempo), 1).map(|s| s.clock);
+        let slow = Clock::of_tempo(75.0).with_lead(0);
+        assert_eq!((slow.bars, ko_turns(&slow)), (19, vec![]));
+        let e = clock(75.0).expect_err("too slow");
         assert_eq!(e, BarError::Tempo);
-        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 95 bpm)");
-        for tempo in [30.0, 60.0, 92.0] {
-            let e = Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", tempo), 1).map(|s| s.clock);
-            assert_eq!(e, Err(BarError::Tempo), "{tempo} bpm");
+        assert_eq!(e.to_string(), "Bar Fight needs a faster tempo (at least 77 bpm)");
+        for tempo in 77..=300 {
+            let c = clock(f64::from(tempo)).expect("fast enough");
+            assert!(!ko_turns(&c).is_empty(), "{tempo} bpm: {} bars", c.bars);
         }
-        let clock = Setup::from_fight_file(&bar_file("TRUMPET", "TUBA", 96.0), 1)
-            .expect("fast enough")
-            .clock;
-        assert_eq!((clock.bars, clock.ko_turns()), (24, vec![10]));
     }
 }

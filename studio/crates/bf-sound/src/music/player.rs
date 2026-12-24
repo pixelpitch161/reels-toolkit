@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
+use super::bar::StrikeNote;
 use super::shape::slowed;
 use super::written::WrittenNote;
 use super::{ColourArgs, LineOverride, MusicCtx, MusicError};
@@ -308,6 +309,25 @@ pub fn play_solo_on(ctx: &MusicCtx, s: &dyn Sound, bus: &str, pan: f64, mix: &mu
         part.own_levels,
         mix,
     )
+}
+
+/// Plays what fighter `s` strikes at the blows of a Bar Fight onto `bus`, as written: no line override, no detuning
+/// and no thinning of a tired fighter reaches a strike.
+///
+/// # Errors
+/// As [`MusicCtx::note_played`].
+pub fn play_strikes(ctx: &MusicCtx, s: &dyn Sound, notes: &[StrikeNote], bus: &str, mix: &mut Mix) -> Played {
+    let own_levels = ctx
+        .written
+        .as_ref()
+        .and_then(|w| w.parts.get(s.name(ctx)))
+        .is_some_and(|p| p.own_levels);
+    for n in notes {
+        let pan = (s.written_pan() + n.pan).clamp(-1.0, 1.0);
+        let note = std::slice::from_ref(&n.note);
+        play_part(ctx, s, note, bus, pan, s.written_gain(), false, own_levels, mix)?;
+    }
+    Ok(())
 }
 
 /// Plays `notes` in the voice `pp` of the instrument `name` (a Stage Dive's instrument beyond the pair, which has no

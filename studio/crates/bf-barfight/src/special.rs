@@ -3,138 +3,125 @@
 //! turn's hit bar, changing nothing, for [`crate::world::apply`] to land. A team brain weighs many plans on copies of
 //! the world, so `fire_special` is pure and cheap.
 //!
-//! Every number is a share of D, a plain hit's 130, times the special's `power` (1.25 for the low special, 1.0 for
-//! LV2 and LV3) and the caller's `dmg`. A special's shots fly the fighter's own flight, in the caller's shape, toward
-//! the aim (a ball's middle or a point of cover), unless its form flies otherwise, and walk their way as a normal shot
-//! does: a shot touches a ball within [`BALL_R`] of its middle, never the shooter's nor a popped ball's, a friend
-//! like an enemy; cover stops it, and it bites 12 there, unless the special ignores cover: then its shots pass cover,
-//! biting nothing. By form:
+//! What a special strikes is its list of beats ([`crate::kit::Beat`]): the eighths, and on each a share of D, a plain
+//! hit's 130, times the special's `power` and the caller's `dmg`. Its shots fly the fighter's own flight, or the
+//! special's, in the caller's shape, toward the aim (a ball's middle), and walk their way as a normal shot does: a shot
+//! touches the first ball within [`BALL_R`] of its middle, never the shooter's nor a popped ball's, a friend like an
+//! enemy. A note never stops or weakens it: it tears a hole of radius 24 where it enters one, and flies on. A special
+//! that ignores cover tears none, and what its own side wrote no special meets. Only a dome stops it
+//! ([`crate::world::apply`]). By form:
 //!
-//! - Two shots: two shots of 0.9 D down one way, on beats one and two (the eighths 0 and 2).
-//! - Three shots: three of 0.7 D, one a beat (0, 2 and 4).
-//! - Many shots: `count` shots of 0.35 D, one a beat for four or fewer, one an eighth for more.
-//! - Big ring: a shot that goes off where it first touches something, around the middle of the ball it hit or the
-//!   point of cover it met: every ball but the shooter whose edge is within 100 takes 1.7 D at the middle, falling to
-//!   half at 100, and it bites 30 at the middle.
+//! - Two, three and many shots: one down the same way on each beat (0.9 D twice, 0.7 D three times, 0.35 D four or eight
+//!   times). A mirrored special's second shot flies the first one's way mirrored; a splashing one's second shot
+//!   splashes as a crash does.
+//! - Big ring: 1.7 D to the ball it hits, and an eighth later a ring round that ball's middle: every other ball but the
+//!   shooter whose edge is within 120 takes as much, falling to half at its edge. It tears holes of 30, one at the
+//!   middle too.
 //! - Beam: straight from the rim through the aim to the page's edge, through balls and cover: every ball on it takes
-//!   1.3 D on the one, and it bites 12 every 6 along its line.
-//! - Wave: every live enemy ball, the nearest the page's middle line (x 360) first, one an eighth: 1.0 D, but half
-//!   where cover lies on the level way from the middle line to the ball's middle.
+//!   1.3 D, and so does every enemy whose edge is within 26 of it: the first on the one, the others an eighth apart in
+//!   the order it reaches them. It bites 12 every 6 along its line. One that swings on goes from its last ball to the
+//!   nearest other enemy, for 0.7 D on beat two.
+//! - Wave: every live enemy ball, one an eighth in the order the wave reaches them: 1.0 D, but half where cover lies on
+//!   the wave's way to the ball's middle. It rolls out from the page's middle line (x 360), back from the enemy's edge of
+//!   the page, or down from its upper edge.
 //! - Every ball: from above, every live enemy ball, the nearest the shooter first, one an eighth: 0.9 D.
-//! - Crash: from above, on the ball at the aim (or on the aim, where no ball is): 2.0 D, and 0.5 D to every other ball
-//!   but the shooter whose edge is within 50.
-//! - Giant: one shot of 2.1 D, which bites 24 where cover stops it.
-//! - Fan: five straight shots from the rim, on the aim and 16 and 32 degrees to either side, each to the page's edge,
-//!   all on the one: 0.55 D each.
-//! - Swarm: a shot at each of up to `count` live enemy balls, the nearest the shooter first, one an eighth: 0.85 D.
+//! - Crash: from above, on the ball at the aim: 2.0 D, and an eighth later 0.5 D to every other ball but the shooter whose
+//!   edge is within 100, or within 117 of one that splashes: it is that wide itself. One that walks drops each blow on the
+//!   nearest other enemy that still stands, as far as it can tell from what it did itself, and on the same ball again where
+//!   there is none; and its last blow leaves the side's last ball but one a last sip.
+//! - Giant: one shot of 2.1 D. One that ploughs tears all the cover out of its lane, 24 to either side.
+//! - Fan: a sweep from the shooter: every enemy ball within 40 degrees to either side of the aim, straight and through
+//!   everything, 0.8 D: the aimed one on the one, the others an eighth apart, the nearest the aim's way first. One that
+//!   goes across reaches every enemy whose edge is within 60 of the upright line through the aim instead, one that goes
+//!   over all every enemy ball. One with several beats strikes them all on every ball, or deals them out one after the
+//!   other.
+//! - Swarm: a shot on each of its beats (0.85 D each), at the enemy balls in turn, the nearest the shooter first; where
+//!   they are fewer than its shots the spare ones go round again, and all of them add up to what one at each would do.
 //! - Chain: 1.0 D to the ball the shot hits, then jumps, straight and through cover, each to the nearest live enemy
-//!   ball within 220 of the last ball that the chain has not hit, 0.85 of the hit before, one an eighth, until none is
+//!   ball within 260 of the last ball that the chain has not hit, 0.85 of the hit before, one an eighth, until none is
 //!   in reach.
 //! - Trap: 0.5 D now, and 1.3 D left on the ball to go off at the next turn's aim.
-//! - Freeze: 0.9 D, and the ball skips its next turn.
+//! - Freeze: 0.9 D, and ice on the ball: its side loses its next turn.
 //! - Shield: a dome over every live ball of the side, then the fighter's normal attack.
 //! - Cover: a note head (size 0.7) written 60 in front of every live ball of the side, toward the enemy but never past
-//!   the middle line, then the normal attack, on the page as it was before the notes: the new wall never blocks its
-//!   own shot, and as landing bites before it writes, the shot never bites it.
-//! - Trick, by its kind: a copy fires the enemy's last special as the fighter's own; a rewind gives each live ball of
-//!   the side back what it lost in the enemy's last turn, but at most what it is short of its starting HP, so the plan
-//!   says what each ball gets; a shrink is a shot of 1.0 D; a slip-through flies straight through every ball but the
-//!   aimed one and through cover, for 1.4 D; lights-out flies the homing flight through cover, for 1.6 D.
+//!   the middle line, then the normal attack.
+//! - Trick, by its kind: a copy fires the enemy's last special as the fighter's own; a rewind gives each ball of the
+//!   side back what it lost in the enemy's last turn, a popped one too, but at most what it is short of its starting HP,
+//!   and half of all that hits the ball that shot; a shrink is a shot of 1.0 D; a slip-through flies straight through
+//!   every ball but the aimed one, for 1.4 D; lights-out flies the homing flight, for 1.6 D.
 //!
-//! A crash, big ring or freeze of `count` n above 1 lands its damage on its ball in n hits of the damage / n * 1.15,
-//! on the eighths from the one, and its splash, ring or freeze once, with the first. Where cover stops a shot, each
-//! of its hits there is a bite. Each ball a special that weakens hits shoots weaker in its next turn. A dome that
-//! takes a special's hit keeps the rest of what the special does against its ball off it ([`crate::world::apply`]):
-//! a freeze, a weaken, a trap's damage left for later. The shield and the cover fire the normal attack at `dmg` times
-//! the special's power. Every special leaves its mark where it struck (design 5.6, SV2): on each ball or point of
-//! cover it hit (radius 16), on a blast's middle (the blast's radius), every 40 along a beam (radius 10), on each
-//! ball a rewind heals.
-
-use bf_core::dmath;
+//! Each ball a special that weakens hits shoots weaker in its next turn. The shield and the cover fire the normal attack
+//! at `dmg` times the special's power. Every special leaves its mark where it struck (design 5.6, SV2): on each ball it
+//! hit (radius 16), on a blast's middle (the blast's radius), every 40 along a beam (radius 10), on each ball a rewind
+//! heals.
 
 use crate::Side;
 use crate::flight::{self, Path};
-use crate::geom::{add, dist, left_of, room, scale, sub, unit};
-use crate::kit::{Attack, Flight, Form, Kit, Special, Trick};
+use crate::geom::{add, dist, room, scale, sub, unit};
+use crate::kit::{Attack, Beat, Flight, Form, Kit, Manner, Special, Trick};
 use crate::page::{BALL_R, CELL, CoverPiece, PAGE_W, PieceKind};
+use crate::play::SPREAD;
+use crate::record::HitKind;
 use crate::shot::{
-    BITE_R, BLAST_EDGE, Contact, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, SEVERAL, Shot, Touch, Trace, facing,
-    fire, jump, lengths, share, spot, walk,
+    BLAST_EDGE, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, Shot, Trace, all_but, facing, fire, jump, lengths, share,
+    spot, walk,
 };
 use crate::world::{BallState, Pending, StatusKind, World};
 
-/// D: a plain hit's damage at the reference, which every form's numbers are shares of.
+/// D: a plain hit's damage at the reference, which every beat's number is a share of.
 const D: f64 = 130.0;
-/// Two shots: each shot's share of D.
-const TWO_SHOTS: f64 = 0.9;
-/// Three shots: each shot's share of D.
-const THREE_SHOTS: f64 = 0.7;
-/// Many shots: each shot's share of D.
-const MANY_SHOTS: f64 = 0.35;
-/// Many shots up to this many go one a beat; more go one an eighth.
-const ONE_A_BEAT: u8 = 4;
-/// A big ring: its share of D at its middle.
-const BIG_RING: f64 = 1.7;
+/// The hole a special tears where its way enters a note: its radius.
+const TEAR: f64 = 24.0;
+/// How far apart a special that ploughs tears its holes: near enough to leave a lane as wide as they are.
+const PLOUGH_EVERY: f64 = 12.0;
 /// A big ring's radius.
-const RING_R: f64 = 100.0;
-/// The hole a big ring bites at its middle: its radius.
+const RING_R: f64 = 120.0;
+/// How many eighths after its blow a big ring or a crash's splash reaches the other balls.
+const AFTER: u8 = 1;
+/// The holes a big ring tears: their radius.
 const RING_BITE: f64 = 30.0;
-/// A beam: its share of D.
-const BEAM: f64 = 1.3;
+/// How far beside a beam's line an enemy's edge is still hit.
+const BEAM_SIDE: f64 = 26.0;
+/// The holes a beam bites along its line, and a sweep where it enters a note: their radius.
+const LINE_BITE: f64 = 12.0;
 /// How far apart along its line a beam bites.
 const BEAM_BITES: f64 = 6.0;
 /// How far apart along its line a beam leaves its marks.
 const BEAM_MARKS: f64 = 40.0;
 /// A beam's marks: their radius.
 const BEAM_MARK_R: f64 = 10.0;
-/// A wave: its share of D.
-const WAVE: f64 = 1.0;
+/// What a beam that swings on does to the ball it ends on: this share of D.
+const SWING: f64 = 0.7;
 /// What a wave keeps of its damage on a ball behind cover.
 const SOFTENED: f64 = 0.5;
 /// The page's middle line, across: the line a wave sweeps out from, and that cover is never written past.
 const MIDDLE: f64 = PAGE_W / 2.0;
-/// Every ball: its share of D on each ball.
-const EVERY_BALL: f64 = 0.9;
-/// A crash: its share of D on its ball.
-const CRASH: f64 = 2.0;
 /// A crash's splash: its share of D on each ball it reaches.
 const SPLASH: f64 = 0.5;
 /// How far from a crash's middle its splash reaches a ball's edge.
-const SPLASH_R: f64 = 50.0;
-/// A giant: its share of D.
-const GIANT: f64 = 2.1;
-/// The hole a giant bites where cover stops it: its radius.
-const GIANT_BITE: f64 = 24.0;
-/// A fan: each shot's share of D.
-const FAN: f64 = 0.55;
-/// A fan's shots: each one's turn off the way to the aim, in degrees, to the left where positive (up, for a shot
-/// going right).
-const FAN_TURNS: [f64; 5] = [-32.0, -16.0, 0.0, 16.0, 32.0];
-/// A swarm: each shot's share of D.
-const SWARM: f64 = 0.85;
-/// A chain: its share of D on the ball its shot hits.
-const CHAIN: f64 = 1.0;
+const SPLASH_R: f64 = 100.0;
+/// The same of a crash that splashes: all that what falls lies on (BASS DROP's record is 5.3 balls from its middle to its
+/// edge).
+const WIDE_SPLASH_R: f64 = 5.3 * BALL_R;
+/// What the last blow of a crash that walks leaves the last ball but one, HP, however its blows' spread falls out.
+const SIP: f64 = 2.0;
+/// How far a sweep reaches to either side of the way to its aim: the cosine of 40 degrees.
+const SWEEP_COS: f64 = 0.766_044_443_118_978;
+/// How far from the line across an enemy's edge is still hit.
+const ACROSS: f64 = 60.0;
 /// How far a chain jumps, middle to middle.
-const CHAIN_REACH: f64 = 220.0;
+const CHAIN_REACH: f64 = 260.0;
 /// A chain's falloff: each jump takes this share of the hit before.
 const CHAIN_ON: f64 = 0.85;
-/// A trap: its share of D now.
-const TRAP_NOW: f64 = 0.5;
 /// A trap: its share of D left on the ball, to go off later.
 const TRAP_LATER: f64 = 1.3;
-/// A freeze: its share of D.
-const FREEZE: f64 = 0.9;
 /// The note heads a cover special writes: their size.
 const WALL_SIZE: f64 = 0.7;
 /// How far in front of each ball of its side a cover special writes its note, toward the enemy.
 const WALL_GAP: f64 = 60.0;
-/// A shrink: its share of D.
-const SHRINK: f64 = 1.0;
-/// A slip-through: its share of D.
-const SLIP_THROUGH: f64 = 1.4;
-/// Lights-out: its share of D.
-const LIGHTS_OUT: f64 = 1.6;
-/// The mark a special leaves on each ball or point of cover it hit: its radius.
+/// What a rewind throws at the ball that shot: this share of what it gives back.
+const REWOUND: f64 = 0.5;
+/// The mark a special leaves on each ball it hit: its radius.
 const MARK_R: f64 = 16.0;
 
 /// What a special may work on besides the world: what the enemy did last.
@@ -145,6 +132,8 @@ pub struct SpecialCtx {
     /// What the enemy's last turn took off balls: a ball (its index in [`World::balls`]) and the HP it lost, as often
     /// as it lost some. A rewind gives the shooter's side back what it lost.
     pub lost_last_enemy_turn: Vec<(usize, f64)>,
+    /// The ball that shot in the enemy's last turn, which a rewind hits.
+    pub enemy_shooter: Option<usize>,
 }
 
 /// Plans the special `sp` of the ball `shooter` (its index in [`World::balls`]), whose kit is `kit`, aimed at `aim` in
@@ -164,31 +153,26 @@ pub fn fire_special(
     ctx: &SpecialCtx,
 ) -> Option<Planned> {
     let mut s = Strike::new(world, shooter, kit, sp, dmg, variant);
-    let (own, n) = (kit.attack.flight, sp.count.max(1));
     match (sp.form, sp.trick) {
-        (Form::TwoShots, _) => s.shots(aim, TWO_SHOTS, [0, 2]),
-        (Form::ThreeShots, _) => s.shots(aim, THREE_SHOTS, [0, 2, 4]),
-        (Form::ManyShots, _) => {
-            let step = if n <= ONE_A_BEAT { 2 } else { 1 };
-            s.shots(aim, MANY_SHOTS, (0..n).map(|k| k.saturating_mul(step)));
-        }
-        (Form::BigRing, _) => s.big_ring(aim, n),
+        (Form::TwoShots | Form::ThreeShots | Form::ManyShots, _) => s.shots(aim),
+        (Form::BigRing, _) => s.big_ring(aim),
         (Form::Beam, _) => s.beam(aim),
         (Form::Wave, _) => s.wave(),
         (Form::EveryBall, _) => s.every_ball(),
-        (Form::Crash, _) => s.crash(aim, n),
-        (Form::Giant, _) => {
-            s.one(own, aim, GIANT, 1, GIANT_BITE);
+        (Form::Crash, _) if sp.how == Some(Manner::Walks) => s.walk_on(aim),
+        (Form::Crash, _) => s.crash(aim),
+        (Form::Giant, _) | (Form::Trick, Some(Trick::Shrink | Trick::LightsOut)) => {
+            s.one(aim);
         }
-        (Form::Fan, _) => s.fan(aim),
-        (Form::Swarm, _) => s.swarm(n),
+        (Form::Fan, _) => s.sweep(aim),
+        (Form::Swarm, _) => s.swarm(),
         (Form::Chain, _) => {
-            if let Some(b) = s.one(own, aim, CHAIN, 1, BITE_R) {
+            if let Some(b) = s.one(aim) {
                 s.jumps(b);
             }
         }
         (Form::Trap, _) => {
-            if let Some(b) = s.one(own, aim, TRAP_NOW, 1, BITE_R) {
+            if let Some(b) = s.one(aim) {
                 let later = Pending {
                     damage: TRAP_LATER * s.unit,
                     by: shooter,
@@ -198,7 +182,7 @@ pub fn fire_special(
             }
         }
         (Form::Freeze, _) => {
-            if let Some(b) = s.one(own, aim, FREEZE, n, BITE_R) {
+            if let Some(b) = s.one(aim) {
                 s.shot.plan.status.push((b, StatusKind::Frozen));
             }
         }
@@ -206,16 +190,10 @@ pub fn fire_special(
         (Form::Cover, _) => s.cover(&kit.attack, dmg * sp.power, aim),
         (Form::Trick, Some(Trick::Copy)) => {
             let copied = ctx.enemy_last.filter(|last| last.trick != Some(Trick::Copy))?;
-            return fire_special(world, shooter, kit, copied, dmg, variant, aim, ctx);
+            return fire_special(world, shooter, kit, copied, dmg * sp.power, variant, aim, ctx);
         }
-        (Form::Trick, Some(Trick::Rewind)) => s.rewind(&ctx.lost_last_enemy_turn)?,
-        (Form::Trick, Some(Trick::Shrink)) => {
-            s.one(own, aim, SHRINK, 1, BITE_R);
-        }
+        (Form::Trick, Some(Trick::Rewind)) => s.rewind(ctx)?,
         (Form::Trick, Some(Trick::SlipThrough)) => s.slip_through(aim),
-        (Form::Trick, Some(Trick::LightsOut)) => {
-            s.one(Flight::Homing, aim, LIGHTS_OUT, 1, BITE_R);
-        }
         // a trick of no kind bends no rule (every kit's trick has one)
         (Form::Trick, None) => return None,
     }
@@ -223,13 +201,13 @@ pub fn fire_special(
 }
 
 /// The flight the shots of the special `sp` fly for a fighter whose kit is `kit`, the flight whose shapes
-/// ([`flight::variants`]) a team brain tries: the fighter's own for the forms that fly it (two, three and many shots, a
-/// big ring, a giant, a swarm, a chain, a trap, a freeze, a shrink, and the normal attack a shield or a cover fires);
-/// straight for a beam, a fan and a slip-through; homing for lights-out. `None` for a form whose blows fly no path (a
-/// wave, every ball, a crash, a rewind) and for a copy, which flies the special it copies, fired as the fighter's own:
-/// ask for that one.
+/// ([`flight::variants`]) a team brain tries: the special's own where it has one, else the fighter's, for the forms that
+/// fly it (two, three and many shots, a big ring, a giant, a swarm, a chain, a trap, a freeze, a shrink, and the normal
+/// attack a shield or a cover fires); straight for a beam, a sweep and a slip-through; homing for lights-out. `None` for a
+/// form whose blows fly no path (a wave, every ball, a crash, a rewind) and for a copy, which flies the special it
+/// copies, fired as the fighter's own: ask for that one.
 pub fn flight_of(kit: &Kit, sp: &Special) -> Option<Flight> {
-    let own = Some(kit.attack.flight);
+    let own = Some(sp.flight.unwrap_or(kit.attack.flight));
     match sp.form {
         Form::TwoShots
         | Form::ThreeShots
@@ -253,64 +231,126 @@ pub fn flight_of(kit: &Kit, sp: &Special) -> Option<Flight> {
     }
 }
 
-/// A special being planned: the shot it builds its plan in, the fighter's own flight and the shape picked, whether
-/// its shots pass cover, and D times its power and the caller's `dmg`.
+/// A special being planned: the shot it builds its plan in, the special, the flight of its shots and the shape picked,
+/// whether they are thrown over everything as its fighter's are, and D times its power and the caller's `dmg`.
 struct Strike<'w> {
     shot: Shot<'w>,
+    sp: Special,
     flight: Flight,
     variant: u8,
-    passes_cover: bool,
+    lobs: bool,
     unit: f64,
+}
+
+/// A shot's way to what stops it, and the ball that did, with where the shot touched it.
+#[derive(Clone)]
+struct Way {
+    path: Path,
+    touch: Option<(usize, [f64; 2])>,
 }
 
 impl<'w> Strike<'w> {
     /// The special `sp` of the ball `shooter`, whose kit is `kit`, in the shape `variant`, its numbers multiplied by
     /// `dmg`, planning nothing yet.
     fn new(world: &'w World, shooter: usize, kit: &Kit, sp: &Special, dmg: f64, variant: u8) -> Strike<'w> {
+        let flight = flight_of(kit, sp).unwrap_or(kit.attack.flight);
         Strike {
             shot: Shot::new(world, shooter, dmg),
-            flight: kit.attack.flight,
+            sp: *sp,
+            flight,
             variant,
-            passes_cover: sp.ignore_cover,
+            lobs: kit.attack.lobs && flight == kit.attack.flight,
             unit: D * sp.power * dmg,
         }
     }
 
-    /// How its shots walk: on through balls where `through_balls`, else stopped by the first; on through cover where
-    /// it passes cover (a walk that digs goes on through cover, listing where a dig would bite, and a special bites
-    /// none of it), else stopped by it.
-    fn rule(&self, through_balls: bool) -> Rule {
-        Rule {
-            through_balls,
-            digs: self.passes_cover,
-        }
+    /// The special's beats.
+    fn beats(&self) -> &'static [Beat] {
+        self.sp.beats
     }
 
-    /// A shot's way: `flight` in the caller's shape from the shooter toward `to`, walked to what stops it (a ball, or
-    /// cover where it does not pass cover) and cut there; with what it touched first, and where.
-    fn fly(&self, flight: Flight, to: [f64; 2]) -> (Path, Option<(Touch, [f64; 2])>) {
-        let from = self.shot.spot(self.shot.shooter);
-        let mut path = flight::path(flight, self.variant, from, to);
-        let walk = walk(self.shot.world, &path.pts, &[self.shot.shooter], self.rule(false));
+    /// The special's first beat: the one, where it has none.
+    fn first(&self) -> Beat {
+        self.beats().first().copied().unwrap_or((0, 0.0))
+    }
+
+    /// A shot's way in the shape `variant` toward `to`, cut at the ball that stops it, which it reaches on `slot`; it
+    /// tears a hole of radius `tear` where it enters a note.
+    fn fly(&mut self, variant: u8, to: [f64; 2], slot: u8, tear: f64) -> Way {
+        let world = self.shot.world;
+        let shooter = self.shot.shooter;
+        let mut path = flight::path(self.flight, variant, self.shot.spot(shooter), to);
+        let past = if self.lobs { all_but(world, to) } else { vec![shooter] };
+        let rule = Rule {
+            through_balls: false,
+            digs: false,
+        };
+        let walk = walk(world, shooter, &path.pts, &past, rule);
         path.pts.truncate(walk.end + 1);
         path.back_from = path.back_from.filter(|&k| k <= walk.end);
-        let first = walk.contacts.first().map(|c| (c.what, path.pts[c.at]));
-        (path, first)
+        if self.sp.how == Some(Manner::Ploughs) {
+            self.plough(slot, &path.pts);
+        } else if !self.sp.ignore_cover && !self.lobs {
+            self.tear(slot, &path.pts, &walk.enters, tear);
+        }
+        let touch = walk.balls.first().map(|c| (c.ball, path.pts[c.at]));
+        Way { path, touch }
     }
 
-    /// Lands a shot on `slot` on what it touched: `damage` on a ball, or a bite of `bite` on cover; and its mark there.
-    fn land(&mut self, slot: u8, (what, at): (Touch, [f64; 2]), damage: f64, bite: f64) {
-        match what {
-            Touch::Ball(b) => self.shot.hit(slot, b, damage, at),
-            Touch::Cover => self.shot.bite(slot, at, bite),
+    /// Tears a hole of radius `r` at each of the points `enters` of the way `pts` to a ball reached on `slot`, but where
+    /// the hole before reaches it.
+    fn tear(&mut self, slot: u8, pts: &[[f64; 2]], enters: &[usize], r: f64) {
+        if enters.is_empty() {
+            return;
         }
+        let far = lengths(pts);
+        let mut last: Option<[f64; 2]> = None;
+        for &i in enters {
+            if last.is_none_or(|l| dist(l, pts[i]) > r) {
+                self.shot
+                    .bite_on_way(slot, pts[i], r, share(far[i], far[pts.len() - 1]));
+                last = Some(pts[i]);
+            }
+        }
+    }
+
+    /// Tears the cover out of the whole lane of the way `pts` to a ball reached on `slot`.
+    fn plough(&mut self, slot: u8, pts: &[[f64; 2]]) {
+        let far = lengths(pts);
+        let mut next = 0.0;
+        for (i, &p) in pts.iter().enumerate() {
+            if far[i] >= next - NEAR {
+                self.shot.bite_on_way(slot, p, TEAR, share(far[i], far[pts.len() - 1]));
+                next = far[i] + PLOUGH_EVERY;
+            }
+        }
+    }
+
+    /// Lands a blow of `share` D on `slot` where the way `way` touched a ball, with its mark there and the way's trace.
+    fn land(&mut self, slot: u8, way: &Way, share: f64) {
+        if let Some((b, at)) = way.touch {
+            self.strike(slot, b, share, at);
+        }
+        self.trace(way.path.clone(), way.touch.map(|_| slot));
+    }
+
+    /// A blow of `share` D on the ball `b` on `slot`, struck at `at`, and its mark there.
+    fn strike(&mut self, slot: u8, b: usize, share: f64, at: [f64; 2]) {
+        let slot = slot.min(LAST_SLOT);
+        self.shot.hit(HitKind::Own, slot, b, share * self.unit, at);
         self.mark(slot, at, MARK_R);
     }
 
-    /// A trace of `flight` along `path`, with a contact at its end on `slot` where the way touched something.
-    fn trace(&mut self, flight: Flight, path: Path, slot: Option<u8>) {
+    /// A trace of the special's flight along `path` from the shooter, with a contact at its end on `slot` where the way
+    /// touched something.
+    fn trace(&mut self, path: Path, slot: Option<u8>) {
         let contacts = slot.map(|slot| vec![(1.0, slot)]).unwrap_or_default();
-        self.shot.plan.traces.push(Trace { flight, path, contacts });
+        self.shot.plan.traces.push(Trace {
+            flight: self.flight,
+            path,
+            contacts,
+            from: None,
+        });
     }
 
     /// Leaves a mark of radius `r` at `at` on `slot`; where the same mark is left already, it keeps the earlier slot.
@@ -322,207 +362,309 @@ impl<'w> Strike<'w> {
         }
     }
 
-    /// Shots of `share` D down the one way of the fighter's own flight to the aim, one landing on each of `slots`,
-    /// each with its trace.
-    fn shots(&mut self, aim: [f64; 2], share: f64, slots: impl IntoIterator<Item = u8>) {
-        let (path, touch) = self.fly(self.flight, aim);
-        for slot in slots {
-            let slot = slot.min(LAST_SLOT);
-            if let Some(touch) = touch {
-                self.land(slot, touch, share * self.unit, BITE_R);
+    /// A shot on each beat, all down one way to the aim; every second one down that way mirrored, where the special is
+    /// mirrored, and with a splash round the ball it hits, where the special splashes.
+    fn shots(&mut self, aim: [f64; 2]) {
+        let beats = self.beats();
+        let way = self.fly(self.variant, aim, self.first().0, TEAR);
+        // the two shapes of a pair bend to either side
+        let other = (self.sp.how == Some(Manner::Mirrored)).then(|| self.fly(self.variant ^ 1, aim, beats[1].0, TEAR));
+        for (k, &(slot, share)) in beats.iter().enumerate() {
+            let second = k % 2 == 1;
+            let way = other.as_ref().filter(|_| second).unwrap_or(&way);
+            self.land(slot, way, share);
+            if let (true, Some(Manner::Splashes), Some((b, _))) = (second, self.sp.how, way.touch) {
+                self.splash(slot, b, SPLASH_R);
             }
-            self.trace(self.flight, path.clone(), touch.map(|_| slot));
         }
     }
 
-    /// One shot of `flight` at the aim: on the ball it meets, `share` D in `n` hits on the eighths from the one (each
-    /// share / n * 1.15 for n above 1); where cover stops it, a bite of `bite` on each of those eighths. Returns the
-    /// ball it hit.
-    fn one(&mut self, flight: Flight, aim: [f64; 2], share: f64, n: u8, bite: f64) -> Option<usize> {
-        let (path, touch) = self.fly(flight, aim);
-        if let Some(touch) = touch {
-            for slot in eighths(n) {
-                self.land(slot, touch, split(share * self.unit, n), bite);
+    /// One shot at the aim, every beat on the ball it meets. Returns that ball.
+    fn one(&mut self, aim: [f64; 2]) -> Option<usize> {
+        let way = self.fly(self.variant, aim, self.first().0, TEAR);
+        if let Some((b, at)) = way.touch {
+            for &(slot, share) in self.beats() {
+                self.strike(slot, b, share, at);
             }
         }
-        self.trace(flight, path, touch.map(|_| 0));
-        match touch? {
-            (Touch::Ball(b), _) => Some(b),
-            (Touch::Cover, _) => None,
-        }
+        let slot = way.touch.map(|_| self.first().0);
+        self.trace(way.path, slot);
+        way.touch.map(|(b, _)| b)
     }
 
-    /// A big ring: a shot at the aim that goes off where it first touches something, around the middle of the ball it
-    /// hit or the point of cover it met. The ball it hit takes the ring's full damage where the shot touched it (in `n`
-    /// hits); every other live ball but the shooter whose edge is within the ring takes it once on the one, falling
-    /// to half at the ring's edge, on its edge facing the middle. It bites at the middle and leaves the ring there.
-    fn big_ring(&mut self, aim: [f64; 2], n: u8) {
-        let (path, touch) = self.fly(self.flight, aim);
-        self.trace(self.flight, path, touch.map(|_| 0));
-        let Some((what, at)) = touch else {
+    /// A big ring: a shot at the aim whose beats land on the ball it meets; then, once, its ring round that ball's
+    /// middle, as hard there as all its beats, falling to half at the ring's edge. It bites at the middle and leaves the
+    /// ring there.
+    fn big_ring(&mut self, aim: [f64; 2]) {
+        let (slot, _) = self.first();
+        let way = self.fly(self.variant, aim, slot, RING_BITE);
+        self.trace(way.path, way.touch.map(|_| slot));
+        let Some((b, at)) = way.touch else {
             return;
         };
-        let full = BIG_RING * self.unit;
-        let (middle, struck) = match what {
-            Touch::Ball(b) => (self.shot.spot(b), Some(b)),
-            Touch::Cover => (at, None),
-        };
-        if let Some(b) = struck {
-            for slot in eighths(n) {
-                self.shot.hit(slot, b, split(full, n), at);
-            }
+        for &(slot, share) in self.beats() {
+            self.shot.hit(HitKind::Own, slot, b, share * self.unit, at);
         }
-        self.around(middle, RING_R, struck, |edge| full * (1.0 - BLAST_EDGE * edge / RING_R));
-        self.shot.bite(0, middle, RING_BITE);
-        self.mark(0, middle, RING_R);
+        let full = self.unit * self.beats().iter().map(|b| b.1).sum::<f64>();
+        self.around(HitKind::Ring, slot + AFTER, b, RING_R, |edge| {
+            full * (1.0 - BLAST_EDGE * edge / RING_R)
+        });
+        let middle = self.shot.spot(b);
+        self.shot.bite(slot, middle, RING_BITE);
+        self.mark(slot, middle, RING_R);
     }
 
-    /// Hits on the one every live ball but the shooter and `struck` whose edge is within `r` of `middle`, each for
-    /// `damage` of how far its edge is, on its edge facing the middle.
-    fn around(&mut self, middle: [f64; 2], r: f64, struck: Option<usize>, damage: impl Fn(f64) -> f64) {
+    /// Hits on `slot`, as `kind`, every live ball but the shooter and `struck` whose edge is within `r` of the middle of
+    /// the ball `struck`, each for `damage` of how far its edge is, on its edge facing the middle.
+    fn around(&mut self, kind: HitKind, slot: u8, struck: usize, r: f64, damage: impl Fn(f64) -> f64) {
         let world = self.shot.world;
+        let middle = self.shot.spot(struck);
         for (i, b) in world.balls.iter().enumerate() {
             let edge = (dist(middle, spot(b)) - BALL_R).max(0.0);
-            if i == self.shot.shooter || Some(i) == struck || !b.alive() || edge > r {
+            if i == self.shot.shooter || i == struck || !b.alive() || edge > r {
                 continue;
             }
-            self.shot.hit(0, i, damage(edge), facing(spot(b), middle));
+            (self.shot).hit(kind, slot.min(LAST_SLOT), i, damage(edge), facing(spot(b), middle));
         }
     }
 
-    /// A beam: straight from the rim through the aim to the page's edge (or to the cover that stops it, where it does
-    /// not pass cover), hitting every ball on its way on the one where it reaches it, biting every [`BEAM_BITES`]
-    /// along its line and leaving a mark every [`BEAM_MARKS`].
+    /// A splash on `slot` round the ball `struck`: [`SPLASH`] D to every other ball but the shooter whose edge is within `r`
+    /// of its middle.
+    fn splash(&mut self, slot: u8, struck: usize, r: f64) {
+        let splash = SPLASH * self.unit;
+        self.around(HitKind::Splash, slot, struck, r, |_| splash);
+    }
+
+    /// A beam: straight from the rim through the aim to the page's edge, through every ball on its line and every enemy
+    /// whose edge is within [`BEAM_SIDE`] of it: every beat on each of them, an eighth later from ball to ball in the
+    /// order it reaches them. It bites every [`BEAM_BITES`] along its line and leaves a mark every [`BEAM_MARKS`]. One
+    /// that swings on goes on from its last ball.
     fn beam(&mut self, aim: [f64; 2]) {
+        let world = self.shot.world;
         let from = self.shot.spot(self.shot.shooter);
         let way = unit(sub(aim, from)).unwrap_or([1.0, 0.0]);
-        let mut path = flight::path(Flight::Straight, 0, from, to_edge(from, way));
-        let walk = walk(self.shot.world, &path.pts, &[self.shot.shooter], self.rule(true));
-        path.pts.truncate(walk.end + 1);
-        let (along, length) = lengths(&path.pts, &walk.contacts);
-        let mut contacts = Vec::with_capacity(walk.contacts.len());
-        for (c, l) in walk.contacts.iter().zip(along) {
-            let at = path.pts[c.at];
-            match c.what {
-                Touch::Ball(b) => self.shot.hit(0, b, BEAM * self.unit, at),
-                Touch::Cover => self.shot.bite(0, at, BITE_R),
+        let path = flight::path(Flight::Straight, 0, from, to_edge(from, way));
+        // the balls it reaches: how far from the shooter's middle it touches each, and where
+        let mut reached: Vec<(f64, usize, [f64; 2])> = (world.balls.iter().enumerate())
+            .filter(|&(i, b)| i != self.shot.shooter && b.alive())
+            .filter_map(|(i, b)| {
+                let to = sub(spot(b), from);
+                let along = to[0] * way[0] + to[1] * way[1];
+                let beside = (to[0] * way[1] - to[1] * way[0]).abs();
+                let reach = if self.shot.enemy(i) { BALL_R + BEAM_SIDE } else { BALL_R };
+                if along <= 0.0 || beside > reach {
+                    return None;
+                }
+                let touch = along - (BALL_R * BALL_R - beside * beside).max(0.0).sqrt();
+                Some((touch, i, facing(spot(b), add(from, scale(way, touch)))))
+            })
+            .collect();
+        reached.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let far = lengths(&path.pts);
+        let length = far[path.pts.len() - 1];
+        let mut contacts = Vec::with_capacity(reached.len());
+        for (k, &(touch, b, at)) in reached.iter().enumerate() {
+            for &(slot, share) in self.beats() {
+                self.shot.hit(HitKind::Own, eighth(slot, k), b, share * self.unit, at);
             }
-            contacts.push((share(l, length), 0));
+            contacts.push((
+                share((touch - BALL_R).clamp(0.0, length), length),
+                eighth(self.first().0, k),
+            ));
         }
-        // how far the line has gone since its last bite and its last mark
-        let (mut since_bite, mut since_mark) = (f64::INFINITY, f64::INFINITY);
-        for (i, &p) in path.pts.iter().enumerate() {
-            if i > 0 {
-                let step = dist(path.pts[i - 1], p);
-                since_bite += step;
-                since_mark += step;
+        // where along the line it bites and marks next
+        let (mut bite, mut mark) = (0.0, 0.0);
+        for (&p, &l) in path.pts.iter().zip(&far) {
+            if l >= bite - NEAR {
+                self.shot.bite(0, p, LINE_BITE);
+                bite = l + BEAM_BITES;
             }
-            if since_bite >= BEAM_BITES - NEAR {
-                self.shot.bite(0, p, BITE_R);
-                since_bite = 0.0;
-            }
-            if since_mark >= BEAM_MARKS - NEAR {
+            if l >= mark - NEAR {
                 self.mark(0, p, BEAM_MARK_R);
-                since_mark = 0.0;
+                mark = l + BEAM_MARKS;
             }
         }
         self.shot.plan.traces.push(Trace {
             flight: Flight::Straight,
             path,
             contacts,
+            from: None,
         });
-    }
-
-    /// A wave: every live enemy ball, the nearest the middle line first, one an eighth, on its edge facing the middle
-    /// line; half where cover lies between the middle line and the ball, unless the special passes cover.
-    fn wave(&mut self) {
-        for (k, b) in self.enemies_by(|ball| (ball.x - MIDDLE).abs()).into_iter().enumerate() {
-            let middle = self.shot.spot(b);
-            let softened = !self.passes_cover && self.behind_cover(middle);
-            let damage = WAVE * if softened { SOFTENED } else { 1.0 } * self.unit;
-            let at = facing(middle, [MIDDLE, middle[1]]);
-            self.shot.hit(eighth(k), b, damage, at);
-            self.mark(eighth(k), at, MARK_R);
+        if self.sp.how == Some(Manner::SwingsOn) {
+            self.shot.glance(SWING * self.unit, f64::INFINITY);
         }
     }
 
-    /// Whether cover lies on the level way from the middle line to the point `[x, y]`: a point of the way, at most a
-    /// cell apart from end to end, on cover.
-    fn behind_cover(&self, [x, y]: [f64; 2]) -> bool {
-        let steps = ((x - MIDDLE).abs() / CELL).ceil().max(1.0);
+    /// A wave: every live enemy ball in the order the wave reaches them, one an eighth, on its edge facing where the wave
+    /// comes from; half where cover lies on the wave's way there, unless the special passes cover.
+    fn wave(&mut self) {
+        let how = self.sp.how;
+        // where the wave sets out toward a ball
+        let from = move |b: &BallState| match how {
+            Some(Manner::FarEdge) => [if b.x < MIDDLE { 0.0 } else { PAGE_W }, b.y],
+            Some(Manner::Top) => [b.x, 0.0],
+            _ => [MIDDLE, b.y],
+        };
+        for (k, b) in self.enemies_by(|b| dist(from(b), spot(b))).into_iter().enumerate() {
+            let middle = self.shot.spot(b);
+            let start = from(&self.shot.world.balls[b]);
+            let softened = !self.sp.ignore_cover && self.behind_cover(start, middle);
+            let left = if softened { SOFTENED } else { 1.0 };
+            for &(slot, share) in self.beats() {
+                self.strike(eighth(slot, k), b, share * left, facing(middle, start));
+            }
+        }
+    }
+
+    /// Whether cover the side meets lies on the straight way from `a` to `b`: a point of the way, at most a cell apart
+    /// from end to end, on it.
+    fn behind_cover(&self, a: [f64; 2], b: [f64; 2]) -> bool {
+        let side = self.shot.world.balls[self.shot.shooter].side;
         // a whole number from 1 to the page's width in cells
-        let steps = steps as u32;
+        let steps = (dist(a, b) / CELL).ceil().max(1.0) as u32;
         (0..=steps).any(|k| {
-            let across = MIDDLE + (x - MIDDLE) * f64::from(k) / f64::from(steps);
-            self.shot.world.cover.solid(across, y)
+            let u = f64::from(k) / f64::from(steps);
+            let [x, y] = add(a, scale(sub(b, a), u));
+            self.shot.world.cover.solid_for(side, x, y)
         })
     }
 
     /// Every ball: from above, every live enemy ball, the nearest the shooter first, one an eighth, on its top.
     fn every_ball(&mut self) {
         let from = self.shot.spot(self.shot.shooter);
-        for (k, b) in self.enemies_by(|ball| dist(from, spot(ball))).into_iter().enumerate() {
-            let [x, y] = self.shot.spot(b);
-            let top = [x, y - BALL_R];
-            self.shot.hit(eighth(k), b, EVERY_BALL * self.unit, top);
-            self.mark(eighth(k), top, MARK_R);
+        for (k, b) in (self.enemies_by(|b| dist(from, spot(b))).into_iter()).enumerate() {
+            for &(slot, share) in self.beats() {
+                self.strike(eighth(slot, k), b, share, self.top(b));
+            }
         }
     }
 
-    /// A crash: from above, on the live ball (not the shooter) whose middle is nearest the aim within a radius, its
-    /// damage on its top in `n` hits; then its splash, around that ball's middle, or around the aim where no ball is
-    /// there, on every other live ball but the shooter whose edge is within [`SPLASH_R`]. It leaves the splash as its
-    /// mark.
-    fn crash(&mut self, aim: [f64; 2], n: u8) {
-        let world = self.shot.world;
-        let struck = world
-            .balls
-            .iter()
-            .enumerate()
+    /// The top of the ball `b`, where what falls on it strikes.
+    fn top(&self, b: usize) -> [f64; 2] {
+        let [x, y] = self.shot.spot(b);
+        [x, y - BALL_R]
+    }
+
+    /// The live ball (not the shooter) whose middle is nearest the aim within a radius.
+    fn under(&self, aim: [f64; 2]) -> Option<usize> {
+        (self.shot.world.balls.iter().enumerate())
             .filter(|&(i, b)| i != self.shot.shooter && b.alive())
             .map(|(i, b)| (i, dist(aim, spot(b))))
             .filter(|&(_, d)| d <= BALL_R)
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i);
-        let middle = struck.map_or(aim, |b| self.shot.spot(b));
-        if let Some(b) = struck {
-            let top = [middle[0], middle[1] - BALL_R];
-            for slot in eighths(n) {
-                self.shot.hit(slot, b, split(CRASH * self.unit, n), top);
-            }
-        }
-        let splash = SPLASH * self.unit;
-        self.around(middle, SPLASH_R, struck, |_| splash);
-        self.mark(0, middle, SPLASH_R);
+            .map(|(i, _)| i)
     }
 
-    /// A fan: five straight shots from the rim, turned off the way to the aim by [`FAN_TURNS`], each to the page's
-    /// edge, all on the one.
-    fn fan(&mut self, aim: [f64; 2]) {
+    /// A crash: from above, its beats on the top of the ball at the aim; then, once, its splash round it, which it leaves
+    /// as its mark.
+    fn crash(&mut self, aim: [f64; 2]) {
+        let Some(b) = self.under(aim) else {
+            return;
+        };
+        for &(slot, share) in self.beats() {
+            self.shot.hit(HitKind::Own, slot, b, share * self.unit, self.top(b));
+        }
+        let r = if self.sp.how == Some(Manner::Splashes) {
+            WIDE_SPLASH_R
+        } else {
+            SPLASH_R
+        };
+        let (slot, _) = self.first();
+        self.splash(slot + AFTER, b, r);
+        self.mark(slot, self.shot.spot(b), r);
+    }
+
+    /// A crash that walks: from above, the first beat on the ball at the aim, each next one on the nearest other enemy
+    /// that still stands after what fell on it so far, and on the same ball again where there is none. Where its last blow
+    /// would pop the side's last ball but one, it leaves that a last [`SIP`]: the match goes on, and who is shot at the glass
+    /// of the screen has to be there still when it drops off.
+    fn walk_on(&mut self, aim: [f64; 2]) {
+        let world = self.shot.world;
+        let Some(mut b) = self.under(aim) else {
+            return;
+        };
+        let enemies = world.balls[self.shot.shooter].side.other();
+        let mut left: Vec<f64> = world.balls.iter().map(|b| b.hp).collect();
+        let last = self.beats().len() - 1;
+        for (k, &(slot, share)) in self.beats().iter().enumerate() {
+            let mut damage = share * self.unit;
+            let stand = (0..left.len()).filter(|&i| world.balls[i].side == enemies && left[i] > 0.0);
+            if k == last && stand.count() == 2 && left[b] > 0.0 {
+                // (what is planned may come out harder by the spread, what fell on it before too)
+                let before = world.balls[b].hp - left[b];
+                damage = damage.min((world.balls[b].hp - SIP) / (1.0 + SPREAD) - before);
+            }
+            if damage <= 0.0 {
+                break;
+            }
+            self.strike(slot, b, damage / self.unit, self.top(b));
+            left[b] -= damage;
+            let down: Vec<usize> = (0..left.len()).filter(|&i| left[i] <= 0.0).collect();
+            b = world.nearest(enemies, b, &down).map_or(b, |(next, _)| next);
+        }
+    }
+
+    /// A sweep: every enemy ball in its reach once, straight from the rim and through everything, the aimed one first,
+    /// the others an eighth apart in the order the sweep gets to them; it tears small holes where its ways enter notes.
+    /// Its several beats strike every ball, or go round them one by one where they are dealt out.
+    fn sweep(&mut self, aim: [f64; 2]) {
+        let world = self.shot.world;
         let from = self.shot.spot(self.shot.shooter);
         let way = unit(sub(aim, from)).unwrap_or([1.0, 0.0]);
-        for degrees in FAN_TURNS {
-            let turn = degrees * dmath::PI / 180.0;
-            let turned = add(scale(way, dmath::cos(turn)), scale(left_of(way), dmath::sin(turn)));
-            let (path, touch) = self.fly(Flight::Straight, to_edge(from, turned));
-            if let Some(touch) = touch {
-                self.land(0, touch, FAN * self.unit, BITE_R);
+        let how = self.sp.how;
+        // how much a ball's way turns away from the aim's: 1 less the cosine
+        let turned = move |b: &BallState| {
+            let to = unit(sub(spot(b), from)).unwrap_or(way);
+            1.0 - (to[0] * way[0] + to[1] * way[1])
+        };
+        let across = move |b: &BallState| ((b.x - aim[0]).abs() - BALL_R).max(0.0);
+        let mut balls = match how {
+            Some(Manner::Across) => self.enemies_by(|b| dist(aim, spot(b))),
+            _ => self.enemies_by(turned),
+        };
+        balls.retain(|&b| match how {
+            Some(Manner::Across) => across(&world.balls[b]) <= ACROSS,
+            Some(Manner::OverAll) => true,
+            _ => turned(&world.balls[b]) <= 1.0 - SWEEP_COS,
+        });
+        let beats = self.beats();
+        for (k, &b) in balls.iter().enumerate() {
+            let path = jump(from, self.shot.spot(b));
+            let at = path.pts[path.pts.len() - 1];
+            // which beats strike this ball, and on which eighths
+            let own: Vec<Beat> = match how {
+                Some(Manner::DealtOut) => beats.iter().copied().skip(k).step_by(balls.len()).collect(),
+                _ if beats.len() > 1 => beats.to_vec(),
+                _ => beats.iter().map(|&(slot, share)| (eighth(slot, k), share)).collect(),
+            };
+            let Some(&(slot, _)) = own.first() else {
+                break;
+            };
+            let shooter = self.shot.shooter;
+            let rule = Rule {
+                through_balls: true,
+                digs: false,
+            };
+            let entered = walk(world, shooter, &path.pts, &[shooter], rule).enters;
+            self.tear(slot, &path.pts, &entered, LINE_BITE);
+            for (slot, share) in own {
+                self.strike(slot, b, share, at);
             }
-            self.trace(Flight::Straight, path, touch.map(|_| 0));
+            self.trace(path, Some(slot));
         }
     }
 
-    /// A swarm: a shot of the fighter's own flight at each of up to `n` live enemy balls, the nearest the shooter
-    /// first, one an eighth.
-    fn swarm(&mut self, n: u8) {
+    /// A swarm: a shot on each beat at the live enemy balls in turn, the nearest the shooter first, round again where
+    /// they are fewer than the shots; all of them together do what one at each ball would.
+    fn swarm(&mut self) {
         let from = self.shot.spot(self.shot.shooter);
-        let targets = self.enemies_by(|ball| dist(from, spot(ball)));
-        for (k, b) in targets.into_iter().take(usize::from(n)).enumerate() {
-            let (path, touch) = self.fly(self.flight, self.shot.spot(b));
-            if let Some(touch) = touch {
-                self.land(eighth(k), touch, SWARM * self.unit, BITE_R);
-            }
-            self.trace(self.flight, path, touch.map(|_| eighth(k)));
+        let targets = self.enemies_by(|b| dist(from, spot(b)));
+        let shots = self.beats().len();
+        // counts of a few
+        let spread = targets.len().min(shots) as f64 / shots as f64;
+        for (&(slot, share), &b) in self.beats().iter().zip(targets.iter().cycle()) {
+            let way = self.fly(self.variant, self.shot.spot(b), slot, TEAR);
+            self.land(slot, &way, share * spread);
         }
     }
 
@@ -531,50 +673,35 @@ impl<'w> Strike<'w> {
     /// order where two are as near), [`CHAIN_ON`] of the hit before, on the next eighth, until none is in reach.
     fn jumps(&mut self, first: usize) {
         let world = self.shot.world;
-        let side = world.balls[self.shot.shooter].side;
-        let (mut chained, mut damage, mut slot) = (vec![first], CHAIN * self.unit, 0);
-        loop {
-            let from = self.shot.spot(chained[chained.len() - 1]);
-            let next = world
-                .balls
-                .iter()
-                .enumerate()
-                .filter(|&(i, b)| b.side != side && b.alive() && !chained.contains(&i))
-                .map(|(i, b)| (i, dist(from, spot(b))))
-                .filter(|&(_, d)| d <= CHAIN_REACH)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            let Some((next, _)) = next else {
+        let enemies = world.balls[self.shot.shooter].side.other();
+        let (mut slot, share) = self.first();
+        let (mut last, mut chained, mut damage) = (first, vec![first], share * self.unit);
+        while let Some((next, d)) = world.nearest(enemies, last, &chained) {
+            if d > CHAIN_REACH {
                 break;
-            };
-            let path = jump(from, self.shot.spot(next));
-            let at = path.pts[path.pts.len() - 1];
+            }
             damage *= CHAIN_ON;
+            let at = self.shot.jump_on(HitKind::Jump, (last, slot), slot + 1, next, damage);
             slot = (slot + 1).min(LAST_SLOT);
-            self.shot.hit(slot, next, damage, at);
             self.mark(slot, at, MARK_R);
-            self.trace(Flight::Straight, path, Some(slot));
             chained.push(next);
+            last = next;
         }
     }
 
     /// A shield: a dome over every live ball of the shooter's side, then the normal `attack` at `dmg`, with a mark
     /// where it struck.
     fn shield(&mut self, attack: &Attack, dmg: f64, aim: [f64; 2]) {
-        let world = self.shot.world;
-        self.shot.plan = fire(world, self.shot.shooter, attack, dmg, self.variant, aim);
+        self.shot.plan = fire(self.shot.world, self.shot.shooter, attack, dmg, self.variant, aim);
         self.shot.plan.status = self.side().into_iter().map(|i| (i, StatusKind::Shield)).collect();
         self.mark_struck();
     }
 
     /// Cover: a note head written [`WALL_GAP`] in front of every live ball of the shooter's side, toward the enemy but
-    /// never past the middle line; then the normal `attack` at `dmg`, planned on the page as it was before the notes,
-    /// with a mark where it struck. Landing bites before it writes, so the new wall is whole: it never blocks its own
-    /// shot and is never bitten by it.
+    /// never past the middle line; then the normal `attack` at `dmg`, with a mark where it struck.
     fn cover(&mut self, attack: &Attack, dmg: f64, aim: [f64; 2]) {
         let world = self.shot.world;
-        let wall: Vec<CoverPiece> = self
-            .side()
-            .into_iter()
+        let wall: Vec<CoverPiece> = (self.side().into_iter())
             .map(|i| {
                 let b = &world.balls[i];
                 let x = match b.side {
@@ -595,67 +722,68 @@ impl<'w> Strike<'w> {
         self.mark_struck();
     }
 
-    /// A rewind: each live ball of the shooter's side gets back all it lost in `lost` (a ball and the HP it lost, as
-    /// often as it lost some), but at most what it is short of its starting HP, with a mark on it; `None` where none of
-    /// them has any to get back.
-    fn rewind(&mut self, lost: &[(usize, f64)]) -> Option<()> {
+    /// A rewind: each ball of the shooter's side gets back all it lost in the enemy's last turn, but at most what it is
+    /// short of its starting HP, with a mark on it; one that popped then comes back into the match with it. Half of all
+    /// that hits the ball that shot, where it is still in. `None` where none of them has any to get back.
+    fn rewind(&mut self, ctx: &SpecialCtx) -> Option<()> {
         let world = self.shot.world;
-        for i in self.side() {
-            let taken: f64 = lost.iter().filter(|&&(j, _)| j == i).map(|&(_, hp)| hp).sum();
-            let back = taken.min(world.balls[i].hp0 - world.balls[i].hp);
-            if back > 0.0 {
-                self.shot.plan.status.push((i, StatusKind::Healed(back)));
-                self.mark(0, self.shot.spot(i), MARK_R);
+        let side = world.balls[self.shot.shooter].side;
+        let mut given = 0.0;
+        for (i, b) in world.balls.iter().enumerate().filter(|(_, b)| b.side == side) {
+            let lost = ctx.lost_last_enemy_turn.iter().filter(|&&(j, _)| j == i);
+            let back = lost.map(|&(_, hp)| hp).sum::<f64>().min(b.hp0 - b.hp);
+            if back <= 0.0 {
+                continue;
             }
+            let what = if b.alive() {
+                StatusKind::Healed(back)
+            } else {
+                StatusKind::Returned(back)
+            };
+            self.shot.plan.status.push((i, what));
+            self.mark(0, spot(b), MARK_R);
+            given += back;
         }
-        (!self.shot.plan.status.is_empty()).then_some(())
+        if let Some(b) = ctx.enemy_shooter.filter(|&b| given > 0.0 && world.balls[b].alive()) {
+            self.shot.hit(HitKind::Own, 0, b, REWOUND * given, self.shot.spot(b));
+        }
+        (given > 0.0).then_some(())
     }
 
-    /// A slip-through: straight from the rim through the aim, on through every ball (and through cover, where it
-    /// passes cover), landing on the aimed ball alone: the first it touches whose middle is within a radius of the aim.
+    /// A slip-through: straight from the rim to the ball at the aim, on through every other ball.
     fn slip_through(&mut self, aim: [f64; 2]) {
-        let world = self.shot.world;
+        let (slot, share) = self.first();
         let from = self.shot.spot(self.shot.shooter);
-        let mut path = flight::path(Flight::Straight, 0, from, aim);
-        let walk = walk(world, &path.pts, &[self.shot.shooter], self.rule(true));
-        let lands = |c: &&Contact| match c.what {
-            Touch::Ball(b) => dist(spot(&world.balls[b]), aim) <= BALL_R,
-            Touch::Cover => true,
-        };
-        let touch = walk.contacts.iter().find(lands).copied();
-        path.pts.truncate(touch.map_or(walk.end, |c| c.at) + 1);
-        if let Some(c) = touch {
-            self.land(0, (c.what, path.pts[c.at]), SLIP_THROUGH * self.unit, BITE_R);
+        let struck = self.under(aim);
+        let path = jump(from, struck.map_or(aim, |b| self.shot.spot(b)));
+        if let Some(b) = struck {
+            self.strike(slot, b, share, path.pts[path.pts.len() - 1]);
         }
-        self.trace(Flight::Straight, path, touch.map(|_| 0));
+        self.trace(path, struck.map(|_| slot));
     }
 
     /// The live balls of the shooter's side, its own among them, in order.
     fn side(&self) -> Vec<usize> {
         let balls = &self.shot.world.balls;
-        let side = balls[self.shot.shooter].side;
         (0..balls.len())
-            .filter(|&i| balls[i].side == side && balls[i].alive())
+            .filter(|&i| !self.shot.enemy(i) && balls[i].alive())
             .collect()
     }
 
     /// The live balls of the other side, in order of `key` (in their order where two are level).
     fn enemies_by(&self, key: impl Fn(&BallState) -> f64) -> Vec<usize> {
         let balls = &self.shot.world.balls;
-        let side = balls[self.shot.shooter].side;
         let mut enemies: Vec<(usize, f64)> = (0..balls.len())
-            .filter(|&i| balls[i].side != side && balls[i].alive())
+            .filter(|&i| self.shot.enemy(i) && balls[i].alive())
             .map(|i| (i, key(&balls[i])))
             .collect();
         enemies.sort_by(|a, b| a.1.total_cmp(&b.1));
         enemies.into_iter().map(|(i, _)| i).collect()
     }
 
-    /// Marks where the normal attack in the plan struck: at each of its hits and bites.
+    /// Marks where the normal attack in the plan struck: at each of its hits.
     fn mark_struck(&mut self) {
-        let plan = &self.shot.plan;
-        let hits = plan.hits.iter().map(|h| (h.slot, [h.x, h.y]));
-        let struck: Vec<_> = hits.chain(plan.bites.iter().map(|b| (b.slot, [b.x, b.y]))).collect();
+        let struck: Vec<_> = (self.shot.plan.hits.iter()).map(|h| (h.slot, [h.x, h.y])).collect();
         for (slot, at) in struck {
             self.mark(slot, at, MARK_R);
         }
@@ -679,19 +807,10 @@ impl<'w> Strike<'w> {
     }
 }
 
-/// `total` damage in `n` hits: each total / n * 1.15 for n above 1.
-fn split(total: f64, n: u8) -> f64 {
-    if n > 1 { total / f64::from(n) * SEVERAL } else { total }
-}
-
-/// The eighths of `n` hits on the eighths from the one, at most the last.
-fn eighths(n: u8) -> impl Iterator<Item = u8> {
-    (0..n.max(1)).map(|k| k.min(LAST_SLOT))
-}
-
-/// The eighth of the ball `k` places down the order (from 0) of a form that hits one ball an eighth: at most the last.
-fn eighth(k: usize) -> u8 {
-    u8::try_from(k).map_or(LAST_SLOT, |k| k.min(LAST_SLOT))
+/// The eighth of the ball `k` places down the order (from 0) of a special that goes from ball to ball, its beat on
+/// `slot`: an eighth later for each, at most the last.
+fn eighth(slot: u8, k: usize) -> u8 {
+    u8::try_from(k).map_or(LAST_SLOT, |k| slot.saturating_add(k).min(LAST_SLOT))
 }
 
 /// Where the way from `from` along the unit vector `way` leaves the page: its point on the page's edge.

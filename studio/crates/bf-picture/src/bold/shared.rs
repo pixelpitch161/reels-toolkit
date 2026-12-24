@@ -134,6 +134,34 @@ pub struct BannerPlay {
     pub more: Option<(usize, usize, Option<f64>)>,
 }
 
+/// A side banner whose words stand either side of something in the picture ([`Look::bold_banner_parted`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BannerParted {
+    /// The ribbon's top edge. In the other fighter's row (100 is the left one's, 140 the right one's) it only stands while that
+    /// one has no banner: otherwise it is a banner like every other.
+    pub y: f64,
+    /// How many of the name's characters are before it.
+    pub chars: usize,
+    /// The columns the first words end at and the others begin at.
+    pub until: i32,
+    pub from: i32,
+}
+
+/// Where a side banner stands: its letters' size, its top edge, its length; and how its words are parted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BannerShape {
+    pub(super) scale: u32,
+    pub(super) y: f64,
+    pub(super) wd: f64,
+    pub(crate) parted: Option<BannerParted>,
+}
+
+/// The words of a name before and after its first `chars` characters.
+pub(crate) fn parts(name: &str, chars: usize) -> (&str, &str) {
+    let at = name.char_indices().nth(chars).map_or(name.len(), |(i, _)| i);
+    (name[..at].trim(), name[at..].trim())
+}
+
 /// Where a side banner (N4) stands this frame, for a look that draws over its own ([`crate::look::Look::bold_banner_over`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BannerAt<'a> {
@@ -696,6 +724,35 @@ impl PictureCtx {
         }
     }
 
+    /// Where a banner stands (N4) and how big it is.
+    pub(crate) fn banner_shape(&self, b: &Banner) -> BannerShape {
+        let left = b.who == 0;
+        let scale: u32 = if b.low && b.name.chars().count() <= 14 { 3 } else { 2 };
+        let row = |who: usize| if who == 0 { 100.0 } else { 100.0 + 40.0 };
+        // one that is parted may stand in the other fighter's row while that one is free
+        let free = |q: &BannerParted| {
+            let meets = |o: &Banner| o.who != b.who && o.t_in < b.t1 && b.t_in < o.t1;
+            q.y == row(b.who) || !self.bold_fx.banners.iter().any(meets)
+        };
+        let parted = self
+            .looks
+            .get(b.who)
+            .and_then(|l| l.bold_banner_parted(self, &b.name))
+            .filter(free);
+        let long = |s: &str| font::text_mask(s, scale).w as f64;
+        let wd = match parted {
+            Some(q) if left => f64::from(q.from) + long(parts(&b.name, q.chars).1) + 30.0,
+            Some(q) => W as f64 - f64::from(q.until) + long(parts(&b.name, q.chars).0) + 30.0,
+            None => (long(&b.name) + 38.0 + 30.0).max(150.0),
+        };
+        BannerShape {
+            scale,
+            y: parted.map_or(row(b.who), |q| q.y),
+            wd,
+            parted,
+        }
+    }
+
     /// N4 and S7 on the finished bytes: each fighter's special move on a ribbon from its own side (the left
     /// fighter's higher, the right one's just under it, so two can show at once), bigger for a low-HP move.
     pub(crate) fn bold_banners(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
@@ -708,12 +765,10 @@ impl PictureCtx {
                 continue;
             }
             let left = b.who == 0;
-            let scale: u32 = if b.low && b.name.chars().count() <= 14 { 3 } else { 2 };
+            let BannerShape { scale, y, wd, parted } = self.banner_shape(b);
             let mask = font::text_mask(&b.name, scale);
-            let (tw, th) = (mask.w as f64, mask.h as f64);
+            let th = mask.h as f64;
             let hgt = th + 14.0;
-            let y = if left { 100.0 } else { 100.0 + 40.0 };
-            let wd = (tw + 38.0 + 30.0).max(150.0);
             let k = ease_out(u / 0.14) * (1.0 - super::ease_in((u - (hold - 0.2)) / 0.2));
             let off = (1.0 - k) * -wd;
             // the ribbon in "left" coordinates, mirrored for the right fighter
@@ -746,7 +801,19 @@ impl PictureCtx {
             if k > 0.85 {
                 let tx = words_x(left, mask.w as i32, shake);
                 let ty = (y + (hgt - th) / 2.0).round() as i32;
-                banner_words(img, log, &b.name, play, scale, (tx, ty));
+                let plain = play.as_ref().is_none_or(|q| q.more.is_none() && q.hide == 0);
+                if let Some(q) = parted.filter(|_| plain) {
+                    let mut say = |words: &str, mask: &Img<u8>, x: i32| {
+                        font::stamp(img, mask, x, ty, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+                        log.note(x, ty, x + mask.w as i32, ty + mask.h as i32, Kind::Caption, words);
+                    };
+                    let (one, two) = parts(&b.name, q.chars);
+                    let m = font::text_mask(one, scale);
+                    say(one, &m, q.until - m.w as i32);
+                    say(two, &font::text_mask(two, scale), q.from);
+                } else {
+                    banner_words(img, log, &b.name, play, scale, (tx, ty));
+                }
             }
             ribbon_flash(img, &body, u);
         }
@@ -809,7 +876,9 @@ pub(crate) fn banner_words(
     match play {
         Some(q) if q.more.is_some() => {
             let shown = banner_runs(img, name, &q, scale, tx, ty);
-            log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+            if !shown.trim().is_empty() {
+                log.note(tx, ty, tx + mask.w as i32, ty + mask.h as i32, Kind::Caption, &shown);
+            }
         }
         Some(q) if q.hide > 0 => {
             // the words that already stand, where they stand in the whole name

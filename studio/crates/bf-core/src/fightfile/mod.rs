@@ -78,9 +78,9 @@ pub const ARRANGEMENTS: [&str; 2] = ["classic", "composed"];
 pub const EFFECTS: [&str; 2] = ["classic", "bold"];
 
 /// The arenas a fight can be drawn in (the arenas of 2026-12-09, `docs/studio/2026-12-09-arenas-design.md`):
-/// `original` (the arena of every fight made before them, the default when a file gives none) and the twelve
-/// venues. Only the picture reads it; the fight is the same in every one.
-pub const VENUES: [&str; 13] = [
+/// `original` (the arena of every fight made before them, the default when a file gives none), the twelve venues and
+/// the remaster of the Main Event (2026-12-24). Only the picture reads it; the fight is the same in every one.
+pub const VENUES: [&str; 14] = [
     "original",
     "main_event",
     "concert_hall",
@@ -94,17 +94,45 @@ pub const VENUES: [&str; 13] = [
     "warehouse_cage",
     "cathedral",
     "ice_rink",
+    "remaster",
 ];
 
-/// The Main Event's moods (`purple` the default); the other arenas have none.
-pub const VENUE_MOODS: [&str; 6] = [
+/// The moods (`purple` the default) of the arenas that have some: see [`venue_moods`].
+pub const VENUE_MOODS: [&str; 7] = [
     "purple",
     "red_hot",
     "ice_blue",
     "black_gold",
     "classic_boxing",
     "winter_gala",
+    "emerald",
 ];
+
+/// The moods the arena `venue` can be drawn in, `purple` first; none for an arena without moods. The Main Event and its
+/// remaster share the first five, and each has a sixth of its own.
+pub fn venue_moods(venue: &str) -> &'static [&'static str] {
+    const MAIN: [&str; 6] = [
+        "purple",
+        "red_hot",
+        "ice_blue",
+        "black_gold",
+        "classic_boxing",
+        "winter_gala",
+    ];
+    const REMASTER: [&str; 6] = [
+        "purple",
+        "red_hot",
+        "ice_blue",
+        "black_gold",
+        "classic_boxing",
+        "emerald",
+    ];
+    match venue {
+        "main_event" => &MAIN,
+        "remaster" => &REMASTER,
+        _ => &[],
+    }
+}
 
 /// The newest edition of the fight rework's ground rules (`rework` in the pair rules): what a fight made today is
 /// fought under. An edition is frozen once it has shipped, so that every fight made under it replays as it was; what
@@ -499,7 +527,8 @@ pub struct PictureSeeds {
     /// The arena the fight is drawn in (format 2, `venue`; 2026-12-09): one of [`VENUES`], `original` when a file
     /// gives none, so every fight made before the arenas is drawn as it was.
     pub venue: String,
-    /// The Main Event's mood (format 2, `venue_mood`): one of [`VENUE_MOODS`], `purple` when a file gives none.
+    /// The arena's mood (format 2, `venue_mood`): one of [`VENUE_MOODS`], `purple` when a file gives none. An arena that
+    /// does not have it is drawn in `purple` ([`venue_moods`]).
     pub venue_mood: String,
     /// The size of the hit numbers (format 2, `number_size`; 2026-12-10): every damage number, combo count, CRIT!
     /// and ROPE SLAM but the K.O. blow's, as a share of their own size, from [`NUMBER_SIZE`]'s low to its high.

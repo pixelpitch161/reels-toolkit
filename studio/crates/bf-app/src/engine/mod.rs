@@ -8,7 +8,7 @@
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
 //! - a Stage Dive's work goes on from its handler to [`dive`];
-//! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
+//! - `StartSearch`, `StopSearch`, `KeepSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
 //! - `CheckHealth` and `StopHealth` go to [`health::handle`];
@@ -332,9 +332,10 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         c @ (Command::AutoBalance { .. } | Command::Measure { .. } | Command::StopBalance) => {
             balance::handle(&mut h.balance, ctx, c)
         }
-        c @ (Command::StartSearch { .. } | Command::StopSearch | Command::SetFilters { .. }) => {
-            search::handle(&mut h.search, ctx, c)
-        }
+        c @ (Command::StartSearch { .. }
+        | Command::StopSearch
+        | Command::KeepSearch { .. }
+        | Command::SetFilters { .. }) => search::handle(&mut h.search, ctx, c),
         c @ (Command::LoadTake { .. } | Command::WallTakes { .. }) => takes::handle(&mut h.takes, ctx, c),
         c @ (Command::CardFrames { .. }
         | Command::ArenaPreviews { .. }
@@ -493,6 +494,7 @@ pub(crate) mod tests {
             rematch_text: true,
             intro: Default::default(),
             number_size: 100,
+            bar: Default::default(),
         };
         let (mut s, _) = AppState::new(settings, Queue::new(), Vec::new(), 8);
         s.apply(Event::Roster(content::roster()));
@@ -511,8 +513,8 @@ pub(crate) mod tests {
         d
     }
 
-    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.14 and 1.09,
-    /// seed 1176 (a K.O. in the window).
+    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.27 and 1.02,
+    /// seed 24 (a K.O. in the window).
     pub(crate) const BAR_SAMPLE: &str = include_str!("../../../../fights/bar/trumpet_vs_tuba.toml");
 
     /// [`BAR_SAMPLE`] as the desk opens it.
@@ -690,6 +692,12 @@ pub(crate) mod tests {
                 filters: Default::default(),
             },
             Command::StopSearch,
+            Command::KeepSearch {
+                r#gen: 2,
+                draft: d.clone(),
+                filters: Default::default(),
+                checked: 1,
+            },
             Command::LoadTake {
                 rematch: false,
                 intro: crate::seam::IntroPlan::default(),
@@ -809,7 +817,7 @@ pub(crate) mod tests {
         // TARGET DUMMY, the developers' fighter, has no Bar Fight kit
         let mut d = bar_draft();
         d.fighters[1] = "TARGET DUMMY".to_string();
-        let sentence = "Target dummy has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, \
+        let sentence = "Target dummy has no Bar Fight moves yet, so it cannot play a Bar Fight. Pick another fighter, \
                         or set the Mode to Boxing.";
         let queued = BAR_SAMPLE
             .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
@@ -978,7 +986,7 @@ pub(crate) mod tests {
         engine.send(Command::CardFrames {
             r#gen: 3,
             draft: d.clone(),
-            seed: 1176,
+            seed: 24,
             times: [10.0, 20.0, 30.0],
         });
         wait_for(&engine, 20.0, |e| matches!(e, Event::CardFramesFailed { r#gen: 3, .. }));

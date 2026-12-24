@@ -28,7 +28,7 @@ pub struct Args {
     /// The seed to fight (default: the fight file's).
     #[arg(long, value_name = "N", conflicts_with = "rec")]
     seed: Option<u64>,
-    /// Read this recording instead of fighting the seed.
+    /// Read this recording instead of fighting the seed (Boxing only).
     #[arg(long, value_name = "FILE")]
     rec: Option<PathBuf>,
 }
@@ -87,11 +87,10 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let content = |e: bf_content::ContentError| Fail(format!("{}: {e}.", a.fight.display()));
     note("check: building the Bar Fight soundtrack");
     let st = bf_content::build_bar_soundtrack(&m, ff).map_err(content)?;
-    let show = bf_content::BarSound::of(&m).map_err(content)?.show;
-    let pic = bf_content::build_bar_picture(Arc::new(m), ff).map_err(content)?;
-    let plan = BandPlan::of_bar(ff).map_err(content)?;
+    let pic = bf_shows::build_bar_picture(Arc::new(m), ff).map_err(content)?;
     note(&format!("check: drawing and measuring on {} threads", ctx.workers));
-    let results = bf_export::checks::bar::pre_render(&pic, &st, &show, &plan, ctx.workers, ctx.cancel)
+    let results = bf_export::checks::bar::pre_render(&pic, ff, &st, ctx.workers, ctx.cancel)
+        .map_err(content)?
         .ok_or_else(|| Fail::new("the checks were stopped (Ctrl+C)."))?;
     told(ctx, seed, &results, Some(Game::BarFight))
 }

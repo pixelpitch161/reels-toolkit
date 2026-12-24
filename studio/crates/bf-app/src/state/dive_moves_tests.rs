@@ -37,7 +37,7 @@ fn a_stage_dive_without_moves_keeps_the_pair_and_starts_nothing() {
     // (the engine describes the pair, and the sample engine knows of no moves)
     fx.extend(described(&mut s));
     assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
-    assert_eq!(s.status(), SENTENCE, "the status bar says it too");
+    assert_eq!(s.status(), "Flute vs Trombone", "the fights panel says why, once");
     assert_nothing_starts(&mut s);
 
     s.dispatch(Action::Match(MatchAction::Open));
@@ -52,7 +52,8 @@ fn a_stage_dive_without_moves_keeps_the_pair_and_starts_nothing() {
         fx.extend(described(&mut s));
         assert_eq!(count(&fx, makes_work), 0, "{action:?}: {fx:?}");
     }
-    assert_eq!((&s.vm.draft.fighters, s.status()), (&pair, SENTENCE.to_string()));
+    assert_eq!(s.vm.draft.fighters, pair);
+    assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));
 
     let mut fx = s.dispatch(pick(1, "TUBA"));
     fx.extend(described(&mut s));
@@ -159,9 +160,9 @@ fn an_opened_stage_dive_is_asked_about_everybody() {
     }
 }
 
-/// On a Stage Dive desk a pair's request is made as one, so without moves for the two it can't be made there and N
-/// passes over it; its own check, which is boxing's (`checked_game`), is made as ever. Started by hand, the pair is on
-/// the desk with the sentence and nothing runs for it.
+/// A pair's request is made in the game it asks for, boxing here, so its check is boxing's on a Stage Dive desk too. As a
+/// Stage Dive it can't be made without moves for the two: started as one by its button, the pair is on the desk with the
+/// sentence and nothing runs for it.
 #[test]
 fn a_pairs_request_without_stage_dive_moves_cannot_be_made_there() {
     let (mut s, _) = checking_with(new_fighters(&["TROMBONE"]));
@@ -172,15 +173,14 @@ fn a_pairs_request_without_stage_dive_moves_cannot_be_made_there() {
     let why = Health::CantMake {
         reason: "Trombone is Boxing only for now.".to_string(),
     };
-    assert_eq!(s.vm.health_of(&row), why);
+    assert_eq!(s.vm.health_in(&row, Game::StageDive), why);
+    assert_eq!(s.vm.health_of(&row), Health::Checking, "the game it asks for");
     assert_eq!(
         (s.vm.health.done, s.vm.health.total),
         (0, 8),
         "each pair's boxing check"
     );
-    s.dispatch(Action::NextRequest);
-    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs French Horn"));
-    let mut fx = s.dispatch(Action::StartRequest(i));
+    let mut fx = s.dispatch(Action::StartRequestIn(i, Game::StageDive));
     fx.extend(described(&mut s));
     assert_eq!(
         (s.vm.draft.game, &s.vm.draft.fighters),

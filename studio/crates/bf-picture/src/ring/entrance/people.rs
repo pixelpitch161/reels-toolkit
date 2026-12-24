@@ -10,20 +10,21 @@ use serde::Deserialize;
 use super::px::{self, Px, rnd, u3};
 use crate::img::Img;
 
-/// The pictures of one way to dress, in the order of [`super::mood::Look::outfit`].
-static OUTFITS: [(&str, &[u8]); 6] = [
+/// The pictures of one way to dress, by the number a mood's look has for it.
+static OUTFITS: [(&str, &[u8]); 7] = [
     (include_str!("people/modern.json"), include_bytes!("people/modern.png")),
     (include_str!("people/street.json"), include_bytes!("people/street.png")),
     (include_str!("people/future.json"), include_bytes!("people/future.png")),
     (include_str!("people/formal.json"), include_bytes!("people/formal.png")),
     (include_str!("people/hats30.json"), include_bytes!("people/hats30.png")),
     (include_str!("people/winter.json"), include_bytes!("people/winter.png")),
+    (include_str!("people/summer.json"), include_bytes!("people/summer.png")),
 ];
 
 /// Where someone's pictures are used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Group {
+pub(in crate::ring) enum Group {
     /// The rows behind the ring, seen from the front.
     Far,
     /// The rows before it, seen from behind.
@@ -38,7 +39,7 @@ pub(super) enum Group {
 
 /// What someone does. The numbers are how far up the arms are, how the hands are, or how the scarf swings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pose {
+pub(in crate::ring) enum Pose {
     Idle,
     Clap(usize),
     Arms(usize),
@@ -87,7 +88,7 @@ struct Pic {
 
 /// One person at one size: what they wear and their pictures.
 #[derive(Debug)]
-pub(super) struct Person {
+pub(in crate::ring) struct Person {
     pub group: Group,
     pub r: i32,
     /// They wear their fighter's colour.
@@ -107,7 +108,7 @@ struct Entry {
 
 /// Everyone who comes dressed for one mood.
 #[derive(Debug)]
-pub(super) struct People {
+pub(in crate::ring) struct People {
     wide: usize,
     /// Per pixel: the material and 64 times the tone, and where its edge faces.
     stuff: Vec<u8>,
@@ -116,7 +117,7 @@ pub(super) struct People {
 }
 
 impl People {
-    pub(super) fn new(outfit: usize) -> People {
+    pub(in crate::ring) fn new(outfit: usize) -> People {
         let (list, page) = OUTFITS[outfit];
         // the json lists a picture as [name, numbers...]
         let raw: Vec<serde_json::Value> = serde_json::from_str(list).expect("the crowd's list");
@@ -164,7 +165,7 @@ impl People {
     }
 
     /// The people of a group, fans or not, `r` big (any size when `r` is 0): their numbers.
-    pub(super) fn pick(&self, group: Group, r: i32, fan: Option<bool>) -> Vec<usize> {
+    pub(in crate::ring) fn pick(&self, group: Group, r: i32, fan: Option<bool>) -> Vec<usize> {
         (0..self.folk.len())
             .filter(|&i| {
                 let p = &self.folk[i];
@@ -176,7 +177,7 @@ impl People {
 
 /// The light at a seat: all round, on the side that faces it, and its edge.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Lit {
+pub(in crate::ring) struct Lit {
     pub amb: [f64; 3],
     pub key: [f64; 3],
     pub rim: [f64; 3],
@@ -184,7 +185,7 @@ pub(super) struct Lit {
 
 /// Someone at their place.
 #[derive(Clone, Debug)]
-pub(super) struct Seat {
+pub(in crate::ring) struct Seat {
     /// The middle of the head on the picture.
     pub x: i32,
     pub y: i32,
@@ -207,7 +208,7 @@ pub(super) struct Seat {
 
 /// What the crowd is doing now: the beats gone by, how loud it is, how hard it laughs and how deep it bows.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Heat {
+pub(in crate::ring) struct Heat {
     pub beat: f64,
     pub energy: f64,
     pub laugh: f64,
@@ -216,7 +217,7 @@ pub(super) struct Heat {
 
 /// What a moment does to one seat: lifted by so many pixels, so much brighter, so far down behind the row in front.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Stir {
+pub(in crate::ring) struct Stir {
     pub up: f64,
     pub lamp: f64,
     pub duck: f64,
@@ -227,7 +228,7 @@ const RING: (f64, f64) = (180.0, 330.0);
 
 impl Seat {
     /// `who` sits at `(x, y)` in this light, in the colours of fighter `side`.
-    pub(super) fn new(
+    pub(in crate::ring) fn new(
         people: &People,
         (x, y): (f64, f64),
         who: usize,
@@ -269,18 +270,18 @@ impl Seat {
         }
     }
 
-    pub(super) fn posed(mut self, pose: Pose) -> Seat {
+    pub(in crate::ring) fn posed(mut self, pose: Pose) -> Seat {
         self.pose = Some(pose);
         self
     }
 
-    pub(super) fn sits(mut self, row: usize, at: [f64; 3]) -> Seat {
+    pub(in crate::ring) fn sits(mut self, row: usize, at: [f64; 3]) -> Seat {
         (self.row, self.at) = (row, at);
         self
     }
 
-    /// Draws them as they are at this beat.
-    pub(super) fn draw(&self, img: &mut Img<u8>, people: &People, heat: Heat, stir: Stir) {
+    /// What they do at this beat: the picture of it, how many pixels they are lifted, and how far they sway.
+    fn stand(&self, people: &People, heat: Heat, stir: Stir) -> Option<(Pose, Pic, i32, i32)> {
         let p = &people.folk[self.who];
         let (mut pose, mut hop, mut sway) = self.act(p, heat);
         let r = f64::from(p.r);
@@ -299,9 +300,33 @@ impl Seat {
             }
         }
         hop += stir.up.round() as i32;
-        let Some(pic) = p.pics[pose.index()].or(p.pics[0]) else {
+        let pic = p.pics[pose.index()].or(p.pics[0])?;
+        Some((pose, pic, hop, sway))
+    }
+
+    /// The highest pixel of the hand they hold up at this beat, if they do.
+    pub(in crate::ring) fn hand(&self, people: &People, heat: Heat, stir: Stir) -> Option<(i32, i32)> {
+        let (pose, pic, hop, sway) = self.stand(people, heat, stir)?;
+        if !matches!(pose, Pose::One(_)) {
+            return None;
+        }
+        let x = (0..pic.w).find(|&x| people.stuff[pic.y * people.wide + pic.x + x as usize] > 0)?;
+        let x = if self.mirror { pic.head.0 - x } else { x - pic.head.0 };
+        let whole = if people.folk[self.who].r < 8 {
+            (sway + 1).div_euclid(2)
+        } else {
+            0
+        };
+        Some((self.x + whole + x, self.y - hop - pic.head.1))
+    }
+
+    /// Draws them as they are at this beat.
+    pub(in crate::ring) fn draw(&self, img: &mut Img<u8>, people: &People, heat: Heat, stir: Stir) {
+        let p = &people.folk[self.who];
+        let Some((pose, pic, hop, sway)) = self.stand(people, heat, stir) else {
             return;
         };
+        let r = f64::from(p.r);
         let k = 1.0 + 0.9 * heat.bow + stir.lamp + 0.25 * heat.laugh;
         if let Some(l) = pic.lamp {
             let at = f64::from(self.x + if self.mirror { -l.0 } else { l.0 });
@@ -424,7 +449,7 @@ impl Seat {
 }
 
 /// Where the lower edge of a sign goes that is held up by a person of size `r`, from the middle of the head.
-pub(super) fn sign_foot(r: i32) -> i32 {
+pub(in crate::ring) fn sign_foot(r: i32) -> i32 {
     -(3 * r / 2) - (r / 4).max(1)
 }
 

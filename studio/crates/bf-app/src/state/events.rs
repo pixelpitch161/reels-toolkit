@@ -1,7 +1,7 @@
 //! What the engine's answers change. An answer for another generation, or for a take that is no longer wanted,
 //! is late: it changes nothing and asks for nothing (Review Focus 3).
 
-use bf_core::fightfile::{BarSettings, Game};
+use bf_core::fightfile::Game;
 
 use super::health::Checked;
 use super::{AppState, Effect};
@@ -97,7 +97,7 @@ impl AppState {
                     return;
                 }
                 self.vm.balance.running = None;
-                self.measuring = false;
+                self.vm.balance.measuring = false;
                 self.balance_stopped = true;
                 self.balance_failed = true;
                 self.vm.notices.push(Notice { text });
@@ -203,7 +203,7 @@ impl AppState {
         self.vm.draft = Draft {
             fighters: roster.start.clone(),
             game: Game::Boxing,
-            bar: BarSettings::DEFAULT,
+            bar: self.vm.settings.bar,
             dive: Default::default(),
             theme: theme.map(|t| t.name.clone()).unwrap_or_default(),
             bars,

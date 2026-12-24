@@ -3,16 +3,24 @@
 //! the fight cards, `cards.rs`.) And when a search has looked at so many fights without one that fits that the
 //! match-up is likely uneven ([`finds_no_fit`]).
 //!
+//! In a Bar Fight a line stands where Boxing sets the K.O.'s seconds, since the tempo decides them; its finishes are its
+//! cards' tags, and the moves are its own.
+//!
 //! Drawn from the view model alone, pushing what the owner does; the only thing remembered is egui's own: the text
 //! typed into the watch box.
 
+use bf_core::fightfile::Game;
+use bf_dive::kit::{Slot, kit};
 use egui::{Align, Key, Label, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
 
+use crate::model::bar;
 use crate::model::shortlist::{FilterSpec, Finish};
+use crate::model::story::{BAR_PHOTO_FINISH, COMEBACK, STOMP};
 use crate::state::{Action, ViewModel};
 use crate::theme::{LINE_SOFT, MUTED, TEXT, VALUE_W, body, section};
 use crate::widgets::buttons;
 use crate::widgets::fields::{self, Unit};
+use crate::wording;
 
 /// The filters column's width.
 pub const FILTERS_W: f32 = 230.0;
@@ -116,31 +124,15 @@ pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>)
     }
     ui.add_space(GROUP_GAP);
 
-    group_label(ui, "K.O. lands between");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let and = ui.painter().layout_no_wrap("and".to_owned(), body(), MUTED).size().x;
-        let field_w = ((width - and - 16.0) / 2.0).floor();
-        let unit = Unit {
-            prefix: "",
-            suffix: " s",
-            decimals: 1,
-        };
-        let (mut from, mut to) = filters.ko;
-        fields::value_field(ui, "Earliest K.O.", &mut from, KO_RANGE, unit, field_w);
-        plain(ui, RichText::new("and").font(body()).color(MUTED));
-        fields::value_field(ui, "Latest K.O.", &mut to, KO_RANGE, unit, field_w);
-        if (from, to) != filters.ko {
-            push_filters(
-                vm,
-                FilterSpec {
-                    ko: (from, to),
-                    ..filters.clone()
-                },
-                out,
-            );
-        }
-    });
+    let game = vm.draft.game;
+    if game == Game::Boxing {
+        ko_fields(ui, vm, width, out);
+    } else {
+        let line = RichText::new(bar::ko_line(vm.draft.tempo_bpm()))
+            .font(body())
+            .color(TEXT);
+        ui.add(Label::new(line).selectable(false).wrap());
+    }
     ui.add_space(GROUP_GAP);
 
     group_label(ui, "Lead changes");
@@ -169,14 +161,23 @@ pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>)
     ui.add_space(GROUP_GAP);
 
     group_label(ui, "Finish");
-    let finishes = [Finish::Any, Finish::Close, Finish::Comeback];
-    let options = [("Any", None), ("Close", None), ("Comeback", None)];
-    let chosen = finishes.iter().position(|f| *f == filters.finish);
-    if let Some(i) = buttons::segmented(ui, "Finish", &options, chosen, width) {
+    let finishes = finishes_of(game);
+    let options: Vec<(&str, Option<&str>)> = finishes.iter().map(|(_, word, _)| (*word, None)).collect();
+    let chosen = finishes.iter().position(|f| f.0 == filters.finish);
+    let hint = finishes
+        .iter()
+        .filter_map(|f| f.2.as_deref())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let picked = ui.scope(|ui| buttons::segmented(ui, "Finish", &options, chosen, width));
+    if !hint.is_empty() {
+        picked.response.on_hover_text(hint);
+    }
+    if let Some(i) = picked.inner {
         push_filters(
             vm,
             FilterSpec {
-                finish: finishes[i],
+                finish: finishes[i].0,
                 ..filters.clone()
             },
             out,
@@ -186,20 +187,16 @@ pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>)
 
     group_label(ui, "This ability lands");
     // "Any ability", then the left card's three abilities and the right card's.
-    let abilities: Vec<(&str, &str)> = [0, 1]
-        .iter()
-        .filter_map(|&side| vm.fighter(side)?.card.as_ref())
-        .flat_map(|card| card.abilities.iter().map(|a| (a.name.as_str(), a.key.as_str())))
-        .collect();
+    let abilities = moves(vm);
     let mut options = vec!["Any ability".to_string()];
-    options.extend(abilities.iter().map(|(name, _)| (*name).to_string()));
+    options.extend(abilities.iter().map(|(name, _)| name.clone()));
     let chosen = filters
         .ability
         .as_deref()
-        .and_then(|key| abilities.iter().position(|(_, k)| *k == key))
+        .and_then(|key| abilities.iter().position(|(_, k)| k == key))
         .map_or(0, |i| i + 1);
     if let Some(i) = buttons::dropdown(ui, "This ability lands", &options, chosen, width) {
-        let ability = i.checked_sub(1).map(|i| abilities[i].1.to_string());
+        let ability = i.checked_sub(1).map(|i| abilities[i].1.clone());
         push_filters(
             vm,
             FilterSpec {
@@ -216,6 +213,98 @@ pub(crate) fn filters_column(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>)
     show_outside(ui, vm, out);
 
     watch_box(ui, inner, out);
+}
+
+/// The finishes `game` can be searched for: the filter, its word on the switch, and what it means where the word alone does
+/// not say it. A Bar Fight's are the tags its cards show, with their numbers.
+fn finishes_of(game: Game) -> Vec<(Finish, &'static str, Option<String>)> {
+    match game {
+        Game::Boxing | Game::StageDive => vec![
+            (Finish::Any, "Any", None),
+            (Finish::Close, "Close", None),
+            (Finish::Comeback, "Comeback", None),
+        ],
+        Game::BarFight => vec![
+            (Finish::Any, "Any", None),
+            (
+                Finish::Close,
+                "Close",
+                Some(format!(
+                    "Close finish: the winners keep {BAR_PHOTO_FINISH:.0} HP or less."
+                )),
+            ),
+            (
+                Finish::Comeback,
+                "Comeback",
+                Some(format!("Comeback: the winners were {COMEBACK:.0} HP or more behind.")),
+            ),
+            (
+                Finish::Stomp,
+                "Stomp",
+                Some(format!("Stomp: the winners keep {STOMP:.0} HP or more.")),
+            ),
+        ],
+    }
+}
+
+/// The moves a fight of the desk's game can show, the left fighter's three and then the right one's (a Stage Dive's are
+/// everybody's in it): each as shown, and as the filter stores it (Boxing's by the roster's name, the other two's by the
+/// kit's).
+fn moves(vm: &ViewModel) -> Vec<(String, String)> {
+    let shown = |name: &str| (wording::move_name(name), name.to_string());
+    if vm.draft.game == Game::StageDive {
+        let mut everyone = vm.draft.everyone_in(Game::StageDive);
+        let mut seen = std::collections::BTreeSet::new();
+        everyone.retain(|name| seen.insert(name.clone()));
+        let of = |name: &String| {
+            let moves = kit(name)?;
+            Some([Slot::Lv2, Slot::Lv3, Slot::Low].map(|slot| shown(moves.mv(slot).name)))
+        };
+        return everyone.iter().filter_map(of).flatten().collect();
+    }
+    let of = |side: usize| -> Vec<(String, String)> {
+        match vm.draft.game {
+            Game::Boxing => vm
+                .fighter(side)
+                .and_then(|f| f.card.as_ref())
+                .map_or_else(Vec::new, |card| {
+                    card.abilities.iter().map(|a| (a.name.clone(), a.key.clone())).collect()
+                }),
+            Game::BarFight | Game::StageDive => bf_barfight::kit::kit(&vm.draft.fighters[side])
+                .map_or_else(Vec::new, |kit| kit.specials.iter().map(|s| shown(s.name)).collect()),
+        }
+    };
+    [0, 1].into_iter().flat_map(of).collect()
+}
+
+/// "K.O. lands between" and its two fields, in seconds.
+fn ko_fields(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
+    let filters = &vm.filters;
+    group_label(ui, "K.O. lands between");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let and = ui.painter().layout_no_wrap("and".to_owned(), body(), MUTED).size().x;
+        let field_w = ((width - and - 16.0) / 2.0).floor();
+        let unit = Unit {
+            prefix: "",
+            suffix: " s",
+            decimals: 1,
+        };
+        let (mut from, mut to) = filters.ko;
+        fields::value_field(ui, "Earliest K.O.", &mut from, KO_RANGE, unit, field_w);
+        plain(ui, RichText::new("and").font(body()).color(MUTED));
+        fields::value_field(ui, "Latest K.O.", &mut to, KO_RANGE, unit, field_w);
+        if (from, to) != filters.ko {
+            push_filters(
+                vm,
+                FilterSpec {
+                    ko: (from, to),
+                    ..filters.clone()
+                },
+                out,
+            );
+        }
+    });
 }
 
 /// The switch "Show fights outside the beat sheet". Its words take two lines in the column, so they wrap inside it;

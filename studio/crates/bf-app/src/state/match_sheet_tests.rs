@@ -506,9 +506,9 @@ fn the_offered_stage_is_taken_from_the_desk() {
 }
 
 /// The Mode row's third choice: Stage Dive describes its match-up and runs Balance, then Find fights, for it; flipping
-/// back finds the other game's fights again.
+/// back, the other game's numbers are kept and its search goes on.
 #[test]
-fn flipping_to_stage_dive_reruns() {
+fn flipping_to_stage_dive_runs_it_and_back_goes_on() {
     let mut s = ready();
     searching(&mut s);
     let fx = s.dispatch(Action::SetGame(Game::StageDive));
@@ -521,8 +521,12 @@ fn flipping_to_stage_dive_reruns() {
         balance: super::dive_balance_tests::answer(&[0.48, 0.52]),
     });
     assert_eq!(count(&fx, is_start_search), 1, "{fx:?}");
-    let fx = s.dispatch(Action::SetGame(Game::Boxing));
+    let mut fx = s.dispatch(Action::SetGame(Game::Boxing));
     assert_eq!(count(&fx, is_describe), 1);
-    let fx = described(&mut s);
-    assert_eq!(count(&fx, is_auto_balance), 1, "{fx:?}");
+    fx.extend(described(&mut s));
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (0, 1),
+        "{fx:?}"
+    );
 }

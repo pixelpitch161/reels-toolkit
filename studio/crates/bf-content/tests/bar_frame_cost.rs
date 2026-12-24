@@ -5,16 +5,20 @@
 //!
 //! Boxing's frame is `fights/altosax_vs_tenorsax.toml`'s, its picture built as `golden_frames.rs`'s `timings` builds
 //! one, measured in the same run; the Bar Fight frames are the sample's (`fights/bar/trumpet_vs_tuba.toml`) and the
-//! same fight at cover 1.0 with 4 a side. Every 61st frame of each: 0, 61, 122 and on.
+//! same fight at cover 1.0 with 4 a side. Every 61st frame of each: 0, 61, 122 and on. Beside each stands what the same
+//! frames cost without the fighters' shows, so what the shows cost can be read off.
 //!
 //! Ignored (it needs release): `cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture`.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use bf_content::{bar_match, build_bar_picture, build_picture, roster};
+use bf_content::{bar_match, build_bar_picture_with, build_picture, roster};
 use bf_core::fightfile::FightFile;
+use bf_picture::config::FPS;
 use bf_picture::img::Rgb8;
+use bf_picture::page::strike::Shows;
+use bf_shows::build_bar_picture;
 use bf_testdata::repo_root;
 
 /// Every this many-th frame is timed.
@@ -67,14 +71,20 @@ fn bar_frame_cost() {
     for (what, ff) in [("the sample", &sample), ("cover 1.0, 4 a side", &dense)] {
         let seed = ff.seed.expect("the sample's seed");
         let m = bar_match(ff, seed).unwrap_or_else(|e| panic!("{what}: {e}"));
-        let pic = build_bar_picture(Arc::new(m), ff).unwrap_or_else(|e| panic!("{what}: {e}"));
-        let (mean, slowest) = cost(pic.nf(), |f| pic.frame(f));
-        println!(
-            "Bar Fight ({what}): mean {mean:.1} ms ({:.2} of Boxing's), slowest {slowest:.1} ms ({:.2} of Boxing's \
-             mean)",
-            mean / box_mean,
-            slowest / box_mean
-        );
+        let m = Arc::new(m);
+        let bare = build_bar_picture_with(m.clone(), ff, FPS, Shows::NONE).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let pic = build_bar_picture(m, ff).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let say = |with: &str, (mean, slowest): (f64, f64)| {
+            println!(
+                "Bar Fight ({what}, {with}): mean {mean:.1} ms ({:.2} of Boxing's), slowest {slowest:.1} ms ({:.2} of \
+                 Boxing's mean)",
+                mean / box_mean,
+                slowest / box_mean
+            );
+            (mean, slowest)
+        };
+        say("without the shows", cost(bare.nf(), |f| bare.frame(f)));
+        let (mean, slowest) = say("with them", cost(pic.nf(), |f| pic.frame(f)));
         if mean > MEAN * box_mean || slowest > SLOWEST * box_mean {
             over.push(format!(
                 "{what}: mean {mean:.1} ms (at most {:.1}) and slowest {slowest:.1} ms (at most {:.1}), {MEAN} and \

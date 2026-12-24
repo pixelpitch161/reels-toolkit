@@ -33,11 +33,13 @@
 //! is re-exported here.
 
 pub mod bar;
+pub mod blow;
 pub mod dive;
 mod error;
 mod events;
 mod fx;
 pub mod groove;
+pub mod late;
 pub mod layers;
 mod num;
 mod played;
