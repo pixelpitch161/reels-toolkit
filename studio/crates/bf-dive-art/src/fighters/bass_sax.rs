@@ -651,14 +651,16 @@ fn red_lamp(fx: &mut Fx, p: &Played, b: f64) {
         )
         .disc((-0.2, 0.24), 0.2, WHITE, on * blink);
     let (c, sn) = (dmath::cos(way), dmath::sin(way));
-    for i in 0..6 {
-        // (three on either side of the lamp, and they run the way it goes)
-        let x = [-3.2, -2.35, -1.5, 1.5, 2.35, 3.2][i];
-        let run = (1.0 * b - f64::from(i as u32) / 3.0 * if c.abs() > 0.5 { c.signum() } else { 1.0 }).rem_euclid(1.0);
-        let lit = 0.35 + 0.65 * (1.0 - run);
+    // (one on either side of the lamp, beside the name there is no room for more; they run the way it goes)
+    let run = (2.0 * b).rem_euclid(1.0);
+    let (go, lit) = (0.34 * (run - 0.5), 1.0 - 0.6 * run);
+    for x in [-1.58, 1.58] {
         // (up the wall is away from us)
         let slim = if c.abs() > 0.5 { 1.0 } else { 0.62 };
-        let at = |u: f64, v: f64| (x + 0.44 * (u * c - slim * v * sn), -0.62 * (u * sn + v * c));
+        let at = |u: f64, v: f64| {
+            let u = u + go;
+            (x + 0.44 * (u * c - slim * v * sn), -0.7 * (u * sn + v * c))
+        };
         for v in [-1.0, 1.0] {
             wall.line(at(-0.5, 0.95 * v), at(0.6, 0.0), 0.3, [255.0, 226.0, 90.0], on * lit);
         }
