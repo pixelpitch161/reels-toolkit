@@ -10,10 +10,12 @@
 //!   the enemy, who stands there between its legs: was that all? But the rope loses a strand a beat. Then the last one
 //!   goes, for a moment nothing holds it, and the piano comes down: lid off, keys out, the ball in its belly.
 //! - LV3, GLISSANDO (fan): a keyboard that is a lady's folding fan: it fans itself, shuts it, and opens it once over the
-//!   whole other side, prrrt, a key under every ball; then it fans itself again.
+//!   whole other side, prrrt, a key under every ball; shuts it, and they stick in it like peas in a pod, tap, tap; flicks
+//!   them home, and fans itself again.
 //! - LOW, 88 KEYS (wave): all eighty-eight stand on end as dominoes, round the shooter and past every enemy, where a
 //!   slab of ebony waits. The first gets a push. The last one stays up, thinks about it, and falls too.
 
+use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
     seg, sin, smooth, turn,
@@ -208,7 +210,7 @@ fn roll(fx: &mut Fx, s: &Strike) {
         } else if last_leap {
             lerp(0.05, WIDE, eo(u * 2.2)) - (WIDE - ROUND) * ei(seg(u, 0.8, 1.0))
         } else {
-            0.62 * air.powf(0.7)
+            0.62 * pow(air, 0.7)
         };
         let jaws = Jaws {
             open,
@@ -835,7 +837,7 @@ fn berth(at: P, balls: &[P], page: P) -> Berth {
                 (across.abs() - WIDTH * HUNG).max(0.0),
                 (along.abs() - LENGTH * HUNG).max(0.0),
             );
-            (1.25 - x.hypot(y)).max(0.0)
+            (1.25 - dist((x, y), (0.0, 0.0))).max(0.0)
         };
         let covers: f64 = (balls.iter().map(|q| on(*q)).filter(|q| dist(*q, a) > 0.5))
             .map(|q| cover(&q))
@@ -1477,6 +1479,78 @@ fn arc_of(s: &Strike) -> (P, f64, f64, f64) {
     }
 }
 
+/// When the giant fan snaps shut with everybody in it, when it is flicked open again, and how long they fly home: beats.
+const SHUTS: P = (1.05, 1.45);
+const FLICKS: f64 = 1.9;
+const HOME: f64 = 0.45;
+
+/// It shuts, and sweeps up whom it has struck: they stick in it side by side like peas in a pod, are tapped on the page,
+/// and flicked home. `shut` is how far it is shut, `tap` how far it is turned as it taps.
+fn swept(fx: &mut Fx, s: &Strike, shut: f64, tap: f64) {
+    if s.b < SHUTS.0 {
+        return;
+    }
+    let (rivet, from, to, long) = arc_of(s);
+    // who is in it, each of them once, the farthest first
+    let mut peas: Vec<(usize, P, f64)> = Vec::new();
+    for b in &s.blows {
+        let gone = s.blows.iter().any(|o| o.ball == b.ball && (o.popped || o.shielded));
+        if b.landed() && !gone && !b.friendly && !peas.iter().any(|p| p.0 == b.ball) {
+            peas.push((b.ball, b.at, dist(rivet, b.at)));
+        }
+    }
+    peas.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let u = eio(s.on(SHUTS.0, SHUTS.1));
+    for (j, (ball, at, far)) in peas.into_iter().enumerate() {
+        let n = j as f64;
+        // (the edge of the fan takes it along as it gets there; both of them meet in the middle)
+        let lies = (turn(s.way, angle(rivet, at), 1.0) - from) / (to - from);
+        let edge = if s.b < FLICKS { 0.5 * shut.clamp(0.0, 1.0) } else { 0.5 };
+        let share = lies.max(edge).min(1.0 - edge);
+        let r = lerp(far, (long - 1.25 - 2.15 * n).max(1.4), u);
+        let caught = polar(rivet, lerp(from, to, share) + if s.b < FLICKS { tap } else { 0.0 }, r);
+        let lands = FLICKS + HOME + 0.12 * n;
+        let v = s.on(FLICKS + 0.12 * n, lands);
+        let p = along(caught, at, eo(v));
+        let squeezed = pop(s.on(SHUTS.1 - 0.1, SHUTS.1 + 0.1)) * (1.0 - s.on(FLICKS, FLICKS + 0.1));
+        fx.pose(
+            ball,
+            Pose {
+                off: (p.0 - at.0, p.1 - at.1),
+                lift: 0.4 * u * (1.0 - v) + 3.4 * bump(v),
+                squash: 0.26 * squeezed,
+                way: 0.5 * (from + to),
+                roll: 360.0 * eo(v) * s.dir(),
+                ..Pose::REST
+            },
+        );
+        let down = s.since(lands);
+        fx.pose(
+            ball,
+            Pose {
+                squash: -0.22 * fade(down, 0.2),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+        fx.dust((at.0, at.1 + 0.8), 1.2, seg(down, 0.0, 0.4), s.seed + 70 + j as u64);
+    }
+    // its outermost key lies over them
+    let held = s.on(SHUTS.1 - 0.12, SHUTS.1) * (1.0 - s.on(FLICKS, FLICKS + 0.08));
+    if held > 0.0 {
+        let a = 0.5 * (from + to) + tap;
+        let q = |r: f64, side: f64| off(rivet, a, r, side * (0.12 + 0.02 * r) * held);
+        let mut t = Tool::new(Place::page(MID + 0.6));
+        t.slab(&[q(0.3, -1.0), q(long, -1.0), q(long, 1.0), q(0.3, 1.0)], LACQUER);
+        t.slab(
+            &[q(0.5, -0.5), q(long - 0.3, -0.5), q(long - 0.3, 0.0), q(0.5, 0.0)],
+            hex(0x5a5a70),
+        )
+        .flat();
+        fx.tool(t);
+    }
+}
+
 fn glissando(fx: &mut Fx, s: &Strike) {
     let (rivet, from, to, long) = arc_of(s);
     let (dir, held) = (s.dir(), poised(s));
@@ -1484,11 +1558,11 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     // it fans itself before, and coolly after
     let fanning = |b0: f64, b1: f64| s.on(b0, b0 + 0.3) * (1.0 - s.on(b1 - 0.2, b1));
     let before = fanning(-3.4, -2.5);
-    let after = fanning(1.75, 3.2);
+    let after = fanning(2.95, 3.6);
     let wave = (before + after) * sin(s.since(-3.4) / s.beat * PI * 2.0);
     let polite = (held - dir * POLITE + 0.34 * wave, held + dir * POLITE + 0.34 * wave);
     // how much of the small fan and how much of the giant it is
-    let giant = eio(s.on(-1.9, -0.7)) * (1.0 - eio(s.on(1.05, 1.6)));
+    let giant = eio(s.on(-1.9, -0.7)) * (1.0 - eio(s.on(2.45, 2.85)));
     let slots: Vec<f64> = {
         let mut all: Vec<usize> = s.blows.iter().map(|b| b.slot).collect();
         all.sort_unstable();
@@ -1498,25 +1572,32 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     let snaps = if slots.is_empty() { vec![0.0] } else { slots };
     let big_open = {
         let first = snaps[0];
-        let mut v = s.on(first - 0.36, first).powf(1.4);
+        let u = s.on(first - 0.36, first);
+        let mut v = u * u.sqrt();
         for next in snaps.iter().skip(1) {
             v *= 1.0 - 0.5 * eio(s.on(next - 0.46, next - 0.2)) * (1.0 - eo(s.on(next - 0.2, next + 0.02)));
         }
-        v * (1.0 - eio(s.on(1.05, 1.45)))
+        v * (1.0 - eio(s.on(2.2, 2.5)))
     };
     let small_open =
-        eo(s.on(-3.6, -3.35)) * (1.0 - eo(s.on(-2.35, -2.15))) + eo(s.on(1.55, 1.75)) * (1.0 - eo(s.on(3.3, 3.5)));
+        eo(s.on(-3.6, -3.35)) * (1.0 - eo(s.on(-2.35, -2.15))) + eo(s.on(2.8, 2.95)) * (1.0 - eo(s.on(3.5, 3.65)));
+    // with everybody in it it shuts from both sides
+    let shut = eio(s.on(SHUTS.0, SHUTS.1)) * (1.0 - eo(s.on(FLICKS, FLICKS + 0.14)));
+    let mid = 0.5 * (from + to);
+    let (first, last) = (lerp(from, mid, shut), lerp(to, mid, shut));
     let half = dir * 0.02;
-    let folded = turn(held, from, eio(s.on(-1.9, -0.9)) * (1.0 - eio(s.on(1.2, 1.6))));
+    let folded = turn(held, from, eio(s.on(-1.9, -0.9)) * (1.0 - eio(s.on(2.45, 2.85))));
+    // tap, tap, with everybody in it
+    let tap = 0.12 * dir * (bump(s.on(1.50, 1.68)) + bump(s.on(1.70, 1.88)));
     let f = Fan {
         rivet: along(polar(s.me, held, 1.25), rivet, giant),
         from: if giant > 0.0 {
-            lerp(folded, from, giant)
+            lerp(folded, first, giant) + tap
         } else {
             lerp(folded - half, polite.0, small_open)
         },
         to: if giant > 0.0 {
-            lerp(folded + half, to, giant)
+            lerp(folded + half, last, giant) + tap
         } else {
             lerp(folded + half, polite.1, small_open)
         },
@@ -1537,6 +1618,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         };
         fx.pose(b.ball, hop);
     }
+    swept(fx, s, shut, tap);
     // it is a cool one: it leans back, and sways with its fan
     fx.pose(
         s.who,
