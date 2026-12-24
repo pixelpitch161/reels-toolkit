@@ -9,7 +9,7 @@ type P2 = (f64, f64);
 
 /// How far the field goes from its middle, and how high the wheat stands.
 const FIELD: f64 = 162.0;
-const HIGH: f64 = 38.0;
+const HIGH: f64 = 46.0;
 /// The grin: an arc round the middle, from one end to the other, and half as wide as the road that is pressed.
 const GRIN: f64 = 90.0;
 const ENDS: f64 = 0.24;
@@ -20,14 +20,33 @@ const PUPIL: P2 = (24.0, 32.0);
 /// When the mallets come down: first the left one, then the right one.
 const STAMPS: [f64; 2] = [-0.3, 0.0];
 
-const STUBBLE: V3 = [222.0, 156.0, 44.0];
+const EARTH: V3 = [56.0, 36.0, 24.0];
 const DARK: V3 = [46.0, 20.0, 24.0];
-const STEMS: V3 = [198.0, 130.0, 34.0];
-const EARS: V3 = [255.0, 220.0, 96.0];
+const LIES: V3 = [104.0, 66.0, 36.0];
+const DEEP: V3 = [132.0, 78.0, 26.0];
+const STEMS: V3 = [214.0, 150.0, 48.0];
+const EARS: [V3; 3] = [[250.0, 190.0, 62.0], [236.0, 168.0, 46.0], [255.0, 208.0, 88.0]];
+const TIPS: V3 = [255.0, 240.0, 164.0];
+
+/// How far apart the stalks stand in a row, and how many rows there are. (Two rows are one piece of the picture.)
+const STEP: f64 = 12.0;
+const ROWS: i32 = 16;
 
 /// When the pen is on the boards, and when it lifts off again.
 const DOWN: f64 = -2.4;
 const OFF: f64 = -0.8;
+
+/// One stalk of wheat.
+struct Stalk {
+    /// Which one of its row it is.
+    i: i32,
+    /// Where it stands, how high, and how far its ear hangs over to the right.
+    at: P2,
+    high: f64,
+    lean: f64,
+    /// Which gold it is.
+    kind: usize,
+}
 
 /// The drawing as the rules have it.
 pub struct Crop {
@@ -103,94 +122,164 @@ impl Crop {
         [(STAMPS[0], (x - EYE.0, y + EYE.1)), (STAMPS[1], (x + EYE.0, y + EYE.1))]
     }
 
-    /// Whether the wheat at floor point `q` is pressed flat at beat `b`.
-    fn pressed(&self, q: P2, b: f64) -> bool {
-        // (the wheat before a road would hide it: as much as that goes down, too)
-        let hides = |at: P2, rx: f64, ry: f64| {
-            let (x, y) = ((q.0 - at.0) / rx, q.1 - at.1);
-            let y = if y > 0.0 { (y - 0.86 * HIGH).max(0.0) } else { y } / ry;
-            x * x + y * y < 1.0
+    /// How high the wheat at floor point `q` may stand at beat `b`: not at all where it is pressed flat, and right before that
+    /// only so high that it doesn't hide it.
+    fn room(&self, q: P2, b: f64) -> f64 {
+        const FREE: f64 = 1.3 * HIGH;
+        // (over an oval round `at` that is pressed by `k`)
+        let over = |at: P2, rx: f64, ry: f64, k: f64| {
+            let x = (q.0 - at.0) / rx;
+            let deep = ry * (1.0 - x * x).max(0.0).sqrt();
+            let before = q.1 - at.1 - deep;
+            if deep <= 0.0 || before < -2.0 * deep {
+                FREE
+            } else {
+                lerp(FREE, (before.max(0.0) / 0.86).min(FREE), k)
+            }
         };
         let done = Crop::drawn(b);
-        let road = b >= DOWN
-            && (0..=26)
-                .map(|i| f64::from(i) / 26.0)
-                .take_while(|&u| u <= done)
-                .any(|u| hides(grin(self.mid, u), ROAD, ROAD));
-        let stamped = self
+        let road = (0..=26).map(|i| {
+            let u = f64::from(i) / 26.0;
+            let k = if b < DOWN { 0.0 } else { seg(done, u - 0.02, u + 0.03) };
+            over(grin(self.mid, u), ROAD, ROAD, k)
+        });
+        let eyes = self
             .eyes()
-            .iter()
-            .any(|&(at, eye)| b >= at && hides(eye, PUPIL.0, PUPIL.1));
-        road || stamped
+            .map(|(at, eye)| over(eye, PUPIL.0, PUPIL.1, seg(b, at - 0.03, at + 0.03)));
+        // (and whoever was the pen is seen, as the nose)
+        let nose = over(self.ends, 40.0, 18.0, seg(b, -0.03, 0.05));
+        road.chain(eyes).fold(nose, f64::min)
     }
 
-    /// The field at beat `b`: it shoots up from the middle, and sinks away at last.
+    /// The field at beat `b`: it shoots up from the middle, and sinks away at last, here and there.
     pub fn field(&self, fx: &mut Fx, b: f64, seed: u32) {
         let gone = seg(b, 1.7, 3.6);
-        let grown = |q: P2| {
-            let far = dist(q, self.mid) / FIELD;
-            spring(seg(b, -3.75 + 0.45 * far, -3.05 + 0.45 * far)) * (1.0 - ei(gone))
-        };
-        let r = FIELD * eo(seg(b, -3.8, -3.2));
-        let k = 1.0 - ei(gone);
-        if r > 1.0 && k > 0.0 {
-            let mut pen = fx.floor();
-            pen.disc(self.mid, r, STUBBLE, k);
-            // the pressed straw, darker than all the rest
-            let done = Crop::drawn(b);
-            if b >= DOWN {
-                for i in 0..=26 {
-                    let u = f64::from(i) / 26.0;
-                    if u <= done {
-                        pen.disc(grin(self.mid, u), ROAD + 5.0, DARK, k);
-                    }
-                }
-            }
-            for (at, eye) in self.eyes() {
-                if b >= at {
-                    pen.ellipse(eye, PUPIL.0 + 4.0, PUPIL.1 + 4.0, DARK, k);
-                }
-            }
-        }
-        if k <= 0.0 {
+        if gone >= 1.0 {
             return;
         }
-        const STEP: f64 = 13.0;
-        const ROWS: i32 = 13;
-        for row in 0..ROWS {
-            let y = self.mid.1 + FIELD * (2.0 * (f64::from(row) + 0.5) / f64::from(ROWS) - 1.0);
-            let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
-            let x = |i: i32| self.mid.0 + STEP * (f64::from(i) + shift);
-            let stands = |i: i32| {
-                let q = (x(i), y);
-                dist(q, self.mid) < FIELD && fx.over_boards(q) && !self.pressed(q, b)
+        self.ground(fx, b, 1.0 - ei(gone), seed);
+        for piece in 0..ROWS / 2 {
+            let rows = [2 * piece, 2 * piece + 1].map(|row| self.row(fx, row, b, gone, seed));
+            // (as near as its row at the back: it must not hide whoever stands before that one)
+            let page = Place::facing((self.mid.0, self.row_at(2 * piece) - 8.0, 40.0), 0.0);
+            let on = |q: P2, h: f64| {
+                let y = h - page.at.2 - q.1 + page.at.1;
+                (q.0 - page.at.0, y * std::f64::consts::FRAC_1_SQRT_2)
             };
-            let some: Vec<i32> = (-12..=12).filter(|&i| stands(i)).collect();
-            // (what stands side by side is one strip, its ears a jagged edge)
-            for strip in some.chunk_by(|a, b| b - a == 1) {
-                let high = |i: i32, k: f64| {
-                    let q = (x(i), y);
-                    HIGH * k * grown(q) * (0.82 + 0.36 * dice(seed + row as u32, (i + 40) as u64))
+            let mut wheat = Tool::new(page);
+            for row in &rows {
+                // the stems of all that stand side by side, dark between them
+                for strip in row.chunk_by(|a, b| b.i - a.i == 1) {
+                    let (Some(first), Some(last)) = (strip.first(), strip.last()) else {
+                        continue;
+                    };
+                    let half = 0.5 * STEP;
+                    let mut edge = vec![on((first.at.0 - half, first.at.1), 0.0)];
+                    edge.extend(strip.iter().map(|w| on((w.at.0 + 0.4 * w.lean, w.at.1), 0.62 * w.high)));
+                    edge.push(on((last.at.0 + half, last.at.1), 0.0));
+                    wheat.slab(&edge, DEEP).flat();
+                }
+                for w in row {
+                    // an ear hangs over to the side the wind blows
+                    let on = |lean: f64, k: f64| on((w.at.0 + lean * w.lean + 8.0 * k * k * k, w.at.1), k * w.high);
+                    wheat.rod(on(0.0, 0.0), on(0.4, 0.5), 1.0, STEMS).flat();
+                    wheat.taper(
+                        &[on(0.4, 0.5), on(0.65, 0.76), on(0.9, 0.92), on(1.0, 1.0)],
+                        4.8,
+                        2.2,
+                        EARS[w.kind],
+                    );
+                    wheat.dot(on(1.0, 1.0), 1.8, TIPS).flat();
+                }
+            }
+            fx.tool(wheat);
+        }
+    }
+
+    /// How far down the stage a row of the wheat stands.
+    fn row_at(&self, row: i32) -> f64 {
+        self.mid.1 + FIELD * (2.0 * (f64::from(row) + 0.5) / f64::from(ROWS) - 1.0)
+    }
+
+    /// The stalks of a row that stand in beat `b`, from left to right; `gone` says how much of the field has sunk away.
+    fn row(&self, fx: &Fx, row: i32, b: f64, gone: f64, seed: u32) -> Vec<Stalk> {
+        let pen = self.over(b);
+        let ploughs = there(b, DOWN, OFF, 0.2);
+        let stalk = |i: i32| {
+            let chance = |k: i32| dice(seed, (4 * (row * 64 + i + 32) + k) as u64);
+            let x = self.mid.0 + STEP * (f64::from(i) + if row % 2 == 0 { 0.0 } else { 0.5 });
+            let at = (x + 5.0 * (chance(0) - 0.5), self.row_at(row) + 8.0 * (chance(1) - 0.5));
+            let far = dist(at, self.mid);
+            if far > FIELD - 4.0 || !fx.over_boards(at) {
+                return None;
+            }
+            let late = 0.45 * far / FIELD;
+            let sinks = 0.55 * chance(2);
+            let high = HIGH
+                * (0.8 + 0.4 * chance(3))
+                * spring(seg(b, -3.75 + late, -3.05 + late))
+                * (1.0 - ei(seg(gone, sinks, sinks + 0.45)));
+            let high = high.min(self.room(at, b));
+            // the wind goes over it, and it bends away from the pen
+            let wind = 5.0 * wave(0.3 * b - 0.0075 * at.0 + 0.004 * at.1);
+            let near = ploughs * (1.0 - dist(at, pen) / 96.0).max(0.0);
+            let lean = wind + 26.0 * near * ((at.0 - pen.0) / 24.0).clamp(-1.0, 1.0);
+            (high > 12.0).then_some(Stalk {
+                i,
+                at,
+                high,
+                lean: lean * high / HIGH,
+                kind: (3.0 * chance(2)) as usize % 3,
+            })
+        };
+        (-14..=14).filter_map(stalk).collect()
+    }
+
+    /// The earth it grows from, `k` of it still there, and the pressed straw, darker than all the rest.
+    fn ground(&self, fx: &mut Fx, b: f64, k: f64, seed: u32) {
+        let r = (FIELD - 2.0) * seg(b, -3.7, -3.25);
+        if r < 1.0 || k <= 0.0 {
+            return;
+        }
+        let done = if b < DOWN { -1.0 } else { Crop::drawn(b) };
+        let mut pen = fx.floor();
+        pen.disc(self.mid, r, EARTH, k);
+        for i in 0..=26 {
+            let u = f64::from(i) / 26.0;
+            if u <= done {
+                pen.disc(grin(self.mid, u), ROAD + 5.0, DARK, k);
+            }
+        }
+        for i in 0..46_u32 {
+            let u = f64::from(i) / 45.0;
+            if u <= done {
+                // (the stalks lie the way the pen went)
+                let chance = |n: u32| dice(seed + 5, u64::from(3 * i + n)) - 0.5;
+                let (at, on) = (grin(self.mid, u), grin(self.mid, u + 0.02));
+                let way = angle(at, on) + 0.7 * chance(0);
+                let c = polar(at, way + 0.5 * dmath::PI, 1.7 * ROAD * chance(1));
+                pen.line(
+                    polar(c, way, -9.0),
+                    polar(c, way, 9.0),
+                    3.4,
+                    LIES,
+                    k * (0.75 + 0.5 * chance(2)),
+                );
+            }
+        }
+        for (n, (at, eye)) in self.eyes().into_iter().enumerate() {
+            if b < at {
+                continue;
+            }
+            pen.ellipse(eye, PUPIL.0 + 4.0, PUPIL.1 + 4.0, DARK, k);
+            for i in 0..9_u32 {
+                // (and round and round under a mallet)
+                let turns = dmath::TAU * f64::from(i) / 9.0 + dice(seed + n as u32, u64::from(i));
+                let on = |a: f64| {
+                    let r = 0.45 + 0.35 * dice(seed + 9, u64::from(i));
+                    (eye.0 + PUPIL.0 * r * dmath::cos(a), eye.1 + PUPIL.1 * r * dmath::sin(a))
                 };
-                let sways = |i: i32| 5.0 * wave(0.3 * b + 0.11 * f64::from(i) + 0.23 * f64::from(row));
-                let (first, last) = (strip[0], strip[strip.len() - 1]);
-                let edge = |k: f64, deep: f64| -> Vec<P3> {
-                    let mut pts = vec![(x(first) - 0.5 * STEP, y, 0.0)];
-                    for &i in strip {
-                        let (h, lean) = (high(i, k), sways(i) * k);
-                        pts.push((x(i) - 0.5 * STEP + lean, y, h * deep));
-                        pts.push((x(i) + lean, y, h));
-                    }
-                    pts.push((x(last) + 0.5 * STEP + sways(last) * k, y, high(last, k) * deep));
-                    pts.push((x(last) + 0.5 * STEP, y, 0.0));
-                    pts
-                };
-                let mut wheat = Tool::new(Place::facing(up((x(first), y), 40.0), 0.0));
-                let warm = 0.12 * f64::from(row % 3);
-                wheat
-                    .side(&edge(1.0, 0.6), mix(EARS, STEMS, warm))
-                    .side(&edge(0.62, 0.6), STEMS);
-                fx.tool(wheat);
+                pen.line(on(turns), on(turns + 0.8), 3.4, LIES, 0.75 * k);
             }
         }
     }
@@ -202,7 +291,7 @@ impl Crop {
             let (x, y) = grin(self.mid, Crop::drawn(t));
             let age = (b - t) * s.beat;
             if (0.0..0.5).contains(&age) {
-                fx.chips((x, y, 26.0), None, age, 0.5, 5, 230.0, EARS, u64::from(seed + i));
+                fx.chips((x, y, 26.0), None, age, 0.5, 5, 230.0, EARS[2], u64::from(seed + i));
             }
         }
     }
