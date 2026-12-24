@@ -149,6 +149,9 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         .show(&mut panel_ui, |ui| panel(ui, vm, row, out));
 }
 
+/// The height of a name's line in the list where a Bar Fight's row holds four lines beside its cover.
+const CLOSE_LINE: f32 = 18.0;
+
 /// A video's title: its fighters, and its game when it is not boxing ("Trumpet vs Tuba · Bar Fight").
 fn title(row: &FightRecord, names: [&str; 2]) -> String {
     let pair = format!("{} vs {}", names[0], names[1]);
@@ -189,8 +192,9 @@ fn item(ui: &mut Ui, vm: &ViewModel, row: &FightRecord, chosen: bool, out: &mut 
         let colour = if chosen { TEXT_STRONG } else { TEXT };
         let boxing = row.game() == Game::Boxing;
         if !boxing {
-            // (a Bar Fight says so on a line of its own, in the same room)
+            // (a Bar Fight says so on a line of its own, in the same room: its names stand closer)
             ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().interact_size.y = CLOSE_LINE;
         }
         for (c, n) in &names {
             ui.horizontal(|ui| {
