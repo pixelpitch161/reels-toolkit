@@ -538,6 +538,9 @@ impl Schedule {
                 if crate::brain::trumpet::on(fight, k) {
                     crate::brain::trumpet::beat(fight, k, self.kb);
                 }
+                if crate::brain::marimba::on(fight, k) {
+                    crate::brain::marimba::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -807,7 +810,13 @@ impl Schedule {
         self.counter(fight, plunger::is, |s| &mut s.n16p, plunger::tick);
         // MARIMBA's mallets (a Studio kind, after every kit kind)
         fight.socket("tick.mallets");
-        self.counter(fight, mallets::is, |s| &mut s.n16x, mallets::tick);
+        self.counter(
+            fight,
+            // (the second form has one mallet, and swings it itself: `brain::marimba`)
+            |f, k| mallets::is(f, k) && !crate::brain::marimba::on(f, k),
+            |s| &mut s.n16x,
+            mallets::tick,
+        );
         // PICCOLO's needles (a Studio kind, after every kit kind)
         fight.socket("tick.needle");
         self.counter(fight, needle::is, |s| &mut s.n16n, needle::tick);
@@ -900,6 +909,10 @@ impl Schedule {
                 && !crate::brain::trombone::step(fight, k, dt)
             {
                 blade::step(fight, k, dt);
+            }
+            // the second form's MARIMBA (`brain::marimba`), blindfolded, with one enormous mallet
+            if mallets::is(fight, k) {
+                crate::brain::marimba::step(fight, k, dt);
             }
             // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
             if needle::is(fight, k) {
@@ -1302,6 +1315,8 @@ impl Schedule {
         crate::brain::trumpet::hold(fight);
         // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
         crate::brain::flugel::hold(fight);
+        // and whoever a MARIMBA of the second form has in hand
+        crate::brain::marimba::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

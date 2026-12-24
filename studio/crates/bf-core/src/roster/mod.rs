@@ -576,6 +576,13 @@ pub const LOOSE_THREAD: &str = "LOOSE THREAD";
 pub const GLOW_UP: &str = "GLOW UP";
 pub const BIG_LAMP: &str = "BIG LAMP";
 
+/// The names the MARIMBA's three specials are shown by from its second form on (its rework, Dec 23, 2026: NO PEEKING, the
+/// blindfolded one at a piñata party): whose turn it is, in the places of TREMOLO, DEAD STROKE and FIVE OCTAVES, whose
+/// roster names stay form 1's.
+pub const YOUR_TURN: &str = "YOUR TURN";
+pub const GRANDMAS_TURN: &str = "GRANDMA'S TURN";
+pub const EVERYBODYS_TURN: &str = "EVERYBODY'S TURN";
+
 /// The names the ACCORDION's specials are shown by from its second form on (its rework, Dec 23, 2026: it hugs its enemy into an
 /// accordion), in the places of POLKA, SQUEEZEBOX and FULL BELLOWS.
 pub const PAPER_DOLLS: &str = "PAPER DOLLS";
@@ -645,6 +652,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("TRUMPET", "FANFARE") if form >= 2 => KNIGHTY_KNIGHT,
         ("TRUMPET", "DOUBLE TONGUE") if form >= 2 => GUARD_OF_HONOR,
         ("TRUMPET", "HIGH C") if form >= 2 => IF_THE_CROWN_FITS,
+        ("MARIMBA", "TREMOLO") if form >= 2 => YOUR_TURN,
+        ("MARIMBA", "DEAD STROKE") if form >= 2 => GRANDMAS_TURN,
+        ("MARIMBA", "FIVE OCTAVES") if form >= 2 => EVERYBODYS_TURN,
         _ => name,
     }
 }
