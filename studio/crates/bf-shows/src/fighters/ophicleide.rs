@@ -34,7 +34,11 @@ pub const SHOW: Show = Show {
     // (Medusa sits between the shooter and all it strikes, wakes, and sees herself in the mirror)
     low: Act::new(bad_hair_day)
         .marks(parlour_was)
-        .hit(Hit { dust: 0.3, ..Hit::FULL })
+        .hit(Hit {
+            dust: 0.3,
+            light: 0.55,
+            ..Hit::FULL
+        })
         .camera(Wants::Shooter((4.4, 0.0), 2.9), -4.0, 3.4),
     wears: Some(wears),
 };
@@ -2343,7 +2347,11 @@ fn bad_hair_day(fx: &mut Fx, s: &Strike) {
             let end = along(to, e, 0.75 / dist(to, e).max(1.0));
             fx.beam(up(e, MID + 0.3), up(end, MID + 0.3), 0.34 * k, GAZE, k);
         }
-        fx.lit(up(along(c, to, 0.6), MID), GAZE, 0.5 * k, 5.0);
+        // (its light comes out with it: no lamp is switched on)
+        let comes = eo(seg(s.now, 0.0, 0.14));
+        fx.lit(up(along(c, to, 0.6 * comes), MID), GAZE, lerp(LEAKS, 0.5, comes) * k, 5.0);
+    } else if b < 0.0 {
+        fx.lit(up(c, MID), GAZE, LEAKS * s.on(-0.5, -0.1), 5.0);
     }
     stones(fx, s);
     hairdresser(fx, s, c, dir);
@@ -2351,6 +2359,8 @@ fn bad_hair_day(fx: &mut Fx, s: &Strike) {
 
 /// When she falls to pieces, beats.
 const CRUMBLES: f64 = 3.3;
+/// How much of her look's light comes out from under a lid that twitches.
+const LEAKS: f64 = 0.2;
 
 /// What her look does: grey stone all round a ball, that cracks and falls off it in the end.
 fn stones(fx: &mut Fx, s: &Strike) {
