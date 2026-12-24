@@ -696,55 +696,56 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Piccolo (Woodwinds): Piercing note, its form 2 bank shot
+    // Piccolo (Woodwinds): Here comes the plane
     Kit {
         fighter: "PICCOLO",
         attack: Attack {
-            name: "Piercing note",
+            name: "Here comes the plane",
             flight: Flight::Bank,
             landing: Landing::Pierce,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // TRILL: three needles in a quick trill
+            // SHAPE NOTES: the round enemy goes through the toy with the shapes, blow by blow of a toy hammer: the
+            // triangle, no, the star, no, the square
             Special {
                 level: Level::Lv2,
-                name: "TRILL",
+                name: "SHAPE NOTES",
                 form: Form::ThreeShots,
-                beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
+                beats: &[(0, 0.5), (2, 0.5), (4, 1.1)],
                 power: 1.0,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
-                flight: None,
+                flight: Some(Flight::Straight),
                 how: None,
             },
-            // OVER THE BAND: one high note over everything, through all cover
+            // QUICK CHANGE: powder, three corners and a giant safety pin; its next shot it plays in a nappy
             Special {
                 level: Level::Lv3,
-                name: "OVER THE BAND",
-                form: Form::Beam,
-                beats: &[(0, 1.3)],
+                name: "QUICK CHANGE",
+                form: Form::Giant,
+                beats: &[(0, 2.1)],
                 power: 1.0,
+                ignore_cover: true,
+                weaken: true,
+                trick: None,
+                flight: Some(Flight::Straight),
+                how: None,
+            },
+            // GLASS SHATTER: every enemy ball sits in a big glass, and the baby screams
+            Special {
+                level: Level::Low,
+                name: "GLASS SHATTER",
+                form: Form::EveryBall,
+                beats: &[(0, 0.9)],
+                power: 1.25,
                 ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
                 how: None,
-            },
-            // GLASS SHATTER: glass shards burst over the enemy side
-            Special {
-                level: Level::Low,
-                name: "GLASS SHATTER",
-                form: Form::Fan,
-                beats: &[(0, 0.8)],
-                power: 1.25,
-                ignore_cover: false,
-                weaken: false,
-                trick: None,
-                flight: None,
-                how: Some(Manner::OverAll),
             },
         ],
         power: 1.0,

@@ -180,14 +180,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "PICCOLO",
         winds: [
-            // Piercing note
+            // Here comes the plane
             Wind::from(&[A1, A1N, A2], A2N),
-            // TRILL
-            Wind::by_path(&[A1, A2, A3]),
-            // OVER THE BAND
-            Wind::by_path(&[A1, A2, A3]),
+            // SHAPE NOTES
+            Wind::from(&[A1, A2, A2N, A4], A4N),
+            // QUICK CHANGE
+            Wind::from(&[A1, A2, A2N, A3, A3N, A4], A4N),
             // GLASS SHATTER
-            Wind::by_path(&[A1]),
+            Wind::from(&[A1N, A2, A2N, A3], A4N),
         ],
     },
     Row {
