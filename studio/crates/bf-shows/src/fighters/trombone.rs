@@ -3,9 +3,10 @@
 //! SAD TROMBONE, LOOK DOWN, JUST PAINT), told anew for a page that lies on a counter.
 //!
 //! - Ordinary, Hmm.: twirls the brush and paints one wet stroke right up to the enemy: SPLAT. It steps back,
-//!   hmm, and adds what was missing: a moustache, or a gold picture frame.
+//!   hmm, and adds what was missing: a moustache; the next time a gold picture frame; and then two eyes, which look at it.
 //! - LV2, SAD TROMBONE (big ring): paints a giant sad face on the page round the enemy; its ball is the nose. Honk, and wah,
-//!   wah, wah, waaah: the face gets sadder and cries the whole ring wet.
+//!   wah, wah, waaah: the face gets sadder and cries the whole ring wet. Who was hit has a small rain cloud of its own for as
+//!   long as it is weak.
 //! - LV3, LOOK DOWN (2 shots): paints a black hole under the enemy, and the hole is real. It looks down, falls in, and a
 //!   beat later it falls out of the sky, back onto the page.
 //! - LOW, JUST PAINT (crash): paints a tunnel and a railway. Nothing happens. Then a real steam train comes out of the
@@ -16,7 +17,8 @@ use bf_picture::page::strike::geom::{
     turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, blob, hex, mix, up,
+    Act, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, blob, hex,
+    mix, up,
 };
 
 /// The show.
@@ -43,7 +45,7 @@ pub const SHOW: Show = Show {
         jolt: 0.55,
         ..Hit::FULL
     }),
-    wears: None,
+    wears: Some(worn),
 };
 
 const PINK: Col = hex(0xff4fa3);
@@ -58,9 +60,16 @@ const BRISTLE: Col = hex(0x7a5236);
 const TAR: Col = hex(0x17131f);
 const GILT: Col = hex(0xe2a21c);
 
-/// Which of its three paints is on the brush this time.
+/// Which of its three paints is on the brush this time: never the one that is most like the ball it is meant for (yellow on
+/// a gold ball is nothing), and of the two others now the one and now the other.
 fn paint(s: &Strike) -> Col {
-    [PINK, SKY, SUN][(s.seed % 3) as usize]
+    let paints = [PINK, SKY, SUN];
+    let Some(b) = s.blows.first() else {
+        return paints[(s.seed % 3) as usize];
+    };
+    let like = |col: Col| -> f64 { (0..3).map(|i| (col[i] - b.glass[i]) * (col[i] - b.glass[i])).sum() };
+    let nearest = (0..3).fold(0, |a, i| if like(paints[i]) < like(paints[a]) { i } else { a });
+    paints[(nearest + 1 + s.nth % 2) % 3]
 }
 
 // ---- The artist and its brush
@@ -185,12 +194,15 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
     let rim = off(c, way, if hits { -1.0 } else { 0.0 }, 0.0);
     fx.splash(up(rim, MID), Some(way), s.age, 0.6, 9, 10.0, wet, s.seed + 1);
     fx.splash(up(rim, LOW), None, s.age, 0.5, 9, 6.0, wet, s.seed + 2);
-    let framed = rnd(s.seed, 5) < 0.5;
+    // what was missing: a moustache, a frame, or eyes
+    let missing = s.nth % 3;
+    let framed = missing == 1;
     let stays = s.blows.first().is_some_and(|b| b.landed() && !b.popped && !b.shielded);
     // back a step; it looks at it from the left and from the right; and what was missing
-    let steps = eo(s.on(0.2, 0.6));
+    let steps = eo(s.on(0.12, 0.42));
     let home = eio(s.on(2.5, 3.3));
-    let hmm = (bump(s.on(0.7, 1.0)) - bump(s.on(1.0, 1.35))) * 0.3;
+    let hmm = (bump(s.on(0.35, 0.55)) - bump(s.on(0.5, 0.75))) * 0.3 + 0.24 * bump(s.on(1.3, 1.8))
+        - 0.24 * bump(s.on(1.8, 2.3));
     let dab = |t: f64| ei(s.on(t - 0.14, t)) * (1.0 - eo(s.on(t + 0.04, t + 0.18)));
     let (left, right) = if framed || !stays {
         (0.0, 0.0)
@@ -199,7 +211,8 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
     };
     let stand = polar(c, way + PI, if hits { lerp(1.0, 3.0, steps) } else { 3.0 * steps });
     let dabs = left.max(right);
-    let spot = (c.0 + if left > right { -0.55 } else { 0.55 }, c.1 + 0.5);
+    let low = if missing == 2 { -0.2 } else { 0.5 };
+    let spot = (c.0 + if left > right { -0.55 } else { 0.55 }, c.1 + low);
     let tip = along(along(stand, spot, dabs), polar(s.me, s.way, 1.5), home);
     let k = REACHES * (1.0 - ei(seg(home, 0.75, 1.0)));
     let ang = way + hmm + 0.12 * sin(s.b * PI) * steps * (1.0 - dabs);
@@ -229,14 +242,12 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
         );
     } else {
         let gone = s.on(3.3, 3.8);
-        moustache(
-            fx,
-            c,
-            s.on(DABS.0 - 0.02, DABS.0 + 0.1),
-            s.on(DABS.1 - 0.02, DABS.1 + 0.1),
-            gone,
-            s.b,
-        );
+        let done = [DABS.0, DABS.1].map(|b| s.on(b - 0.02, b + 0.1));
+        if missing == 2 {
+            eyes(fx, c, done, gone, s.b, way + PI);
+        } else {
+            moustache(fx, c, done[0], done[1], gone, s.b);
+        }
         fx.pose(
             b.ball,
             Pose {
@@ -276,8 +287,8 @@ fn dab_of_paint(runs: f64, seed: u64) -> Vec<P> {
 /// When the brush leaves the fighter, in beats.
 const LEAVES: f64 = -2.0;
 /// When it dabs the two halves of the moustache on, and when the frame comes down.
-const DABS: (f64, f64) = (1.5, 1.75);
-const FRAMED: f64 = 2.0;
+const DABS: (f64, f64) = (0.75, 1.0);
+const FRAMED: f64 = 1.0;
 
 /// A curled moustache on the ball at `c`: how much of its left and of its right half there is; it drops off as it is `gone`.
 fn moustache(fx: &mut Fx, c: P, left: f64, right: f64, gone: f64, b: f64) {
@@ -306,6 +317,38 @@ fn moustache(fx: &mut Fx, c: P, left: f64, right: f64, gone: f64, b: f64) {
     fx.tool(t);
 }
 
+/// Two eyes on the ball at `c`, the second one too big: how much of each there is. They look at the painter (who stands the
+/// way `there`), then at each other; they blink; and they run off as they are `gone`.
+fn eyes(fx: &mut Fx, c: P, done: [f64; 2], gone: f64, b: f64, there: f64) {
+    if done[0] <= 0.0 || gone >= 1.0 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up((c.0, c.1 + 1.6 * ei(gone)), MID + 0.1), 0.0));
+    let crossed = eio(seg(b, 1.5, 1.65)) * (1.0 - eio(seg(b, 2.3, 2.45)));
+    let shut = [1.38, 2.38, 2.62, 3.2]
+        .map(|k| bump(seg(b, k - 0.1, k + 0.1)))
+        .into_iter()
+        .fold(0.0, f64::max);
+    let look = polar((0.0, 0.0), there, 0.2 * (1.0 - seg(b, 2.4, 2.6)));
+    for (i, (x, y, r)) in [(-0.46, 0.14, 0.42), (0.44, 0.24, 0.54)].into_iter().enumerate() {
+        let r = r * pop(done[i]) * (1.0 - 0.6 * gone);
+        if r < 0.05 {
+            continue;
+        }
+        let open = (1.0 - 0.94 * shut).max(0.08);
+        t.oval((x, y), r, 1.12 * r * open, WHITE);
+        if shut < 0.6 {
+            let q = (
+                lerp(look.0, if i == 0 { 0.2 } else { -0.26 }, crossed),
+                lerp(-look.1, -0.06, crossed),
+            );
+            t.dot((x + q.0, y + q.1), 0.46 * r, TAR).flat();
+            t.dot((x + q.0 + 0.08, y + q.1 + 0.1), 0.14 * r, WHITE).flat();
+        }
+    }
+    fx.tool(t);
+}
+
 /// A gold picture frame: it comes down round the ball at `c`, hangs a little crooked, is put straight, and falls off.
 fn frame(fx: &mut Fx, s: &Strike, c: P) {
     let falls = ei(s.on(FRAMED - 0.45, FRAMED));
@@ -314,7 +357,7 @@ fn frame(fx: &mut Fx, s: &Strike, c: P) {
         return;
     }
     let k = lerp(1.3, 1.0, falls) * (1.0 - 0.7 * gone);
-    let crooked = 0.16 * s.dir() * (1.0 - eio(s.on(2.7, 2.9))) * falls + 1.1 * gone * s.dir();
+    let crooked = 0.16 * s.dir() * (1.0 - eio(s.on(1.9, 2.1))) * falls + 1.1 * gone * s.dir();
     let at = (c.0, c.1 - 3.6 * (1.0 - falls) + 2.4 * gone);
     let mut t = Tool::new(Place::facing(up(at, MID + 0.3 + 0.6 * (1.0 - falls)), crooked).scaled(k, k));
     let (x, y, u, v) = (1.86, 1.7, 1.24, 1.14);
@@ -400,6 +443,88 @@ fn blot(pen: &mut Pen<'_>, c: P, r: f64, wet: Col, a: f64, seed: u64) {
 }
 
 // ---- SAD TROMBONE: a face, and whose nose it has
+
+/// What it leaves on a ball: whoever is weak has a small rain cloud of its own, a drop on every beat, till it has got over it.
+fn worn(fx: &mut Fx, w: &Worn) {
+    // (it comes up when the big face has cried itself out)
+    let comes = eo(seg(w.b, 2.6, 3.1));
+    let goes = w.ended.map_or(0.0, |gone| ei(seg(gone, 0.0, 0.6)));
+    if w.what != Wear::Weak || comes <= 0.0 || goes >= 1.0 {
+        return;
+    }
+    const RAIN: Col = hex(0x7fd0ff);
+    let at = (
+        w.at.0 - 0.2 - 2.6 * (1.0 - comes) + 0.12 * sin(1.3 * w.t),
+        w.at.1 - 1.32 + 0.06 * sin(2.3 * w.t) - 1.4 * goes,
+    );
+    let wet = seg(w.b, 3.1, 3.3) * (1.0 - goes);
+    if wet >= 1.0 {
+        // thin rain, and the one fat drop of the beat
+        for i in 0..4 {
+            let u = (2.3 * w.t + 0.27 * f64::from(i)).fract();
+            let p = (at.0 - 0.6 + 0.4 * f64::from(i), at.1 + 0.3 + 1.7 * u);
+            fx.band(
+                MID + 0.9,
+                [(p, 0.03), ((p.0 - 0.05, p.1 + 0.3), 0.045)],
+                RAIN,
+                0.0,
+                true,
+                bump(u),
+            );
+        }
+        let u = w.b.rem_euclid(1.0);
+        let top = w.at.1 - 0.55;
+        if u < 0.4 {
+            let y = lerp(at.1 + 0.3, top, ei(u / 0.4));
+            let mut drop = Tool::new(Place::facing(up((at.0 + 0.15, y), MID + 1.0), 0.0));
+            drop.slab(
+                &[
+                    (0.0, 0.42),
+                    (0.2, 0.05),
+                    (0.15, -0.16),
+                    (0.0, -0.22),
+                    (-0.15, -0.16),
+                    (-0.2, 0.05),
+                ],
+                RAIN,
+            );
+            fx.tool(drop);
+        }
+        let since = (u - 0.4) * w.beat;
+        fx.splash(
+            up((at.0 + 0.15, top), MID + 0.6),
+            None,
+            since,
+            0.4,
+            6,
+            3.6,
+            RAIN,
+            w.seed + 5,
+        );
+        fx.pose(
+            w.ball,
+            Pose {
+                squash: -0.07 * fade(since, 0.2),
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
+    }
+    let k = 1.0 - 0.8 * goes;
+    let mut t = Tool::new(Place::facing(up(at, MID + 1.3), 0.0).scaled(k, k));
+    let grey = hex(0x8d97ad);
+    for (x, y, r) in [
+        (-0.62, -0.02, 0.36),
+        (0.62, -0.04, 0.38),
+        (-0.2, 0.2, 0.48),
+        (0.3, 0.12, 0.42),
+    ] {
+        t.oval((x, y), 1.1 * r, r, if x > 0.5 { mix(grey, INK, 0.12) } else { grey });
+    }
+    t.bar(-0.7, -0.36, 0.7, 0.0, grey).flat();
+    t.oval((-0.3, 0.34), 0.24, 0.12, mix(grey, WHITE, 0.55)).flat();
+    fx.tool(t);
+}
 
 /// When each part of the face is painted, in beats: its round, its eyes, its mouth; and the nose, on the one.
 const ROUND: (f64, f64) = (-3.0, -2.0);
