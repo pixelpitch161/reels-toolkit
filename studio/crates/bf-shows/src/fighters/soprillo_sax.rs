@@ -1,9 +1,11 @@
 //! SOPRILLO SAX's show ([`Show`]): its four attacks as Bar Fight's page draws them. It is thirty-three centimetres long,
 //! afraid of nobody, and fights with a loose cable and what is in a school bag.
 //!
-//! - Ordinary, Live wire (straight, chain): a striped live wire that nobody holds thrashes about, winds itself round you,
-//!   and you light up like a light bulb, screw base and all. Then the next one, then the next: a string of coloured fairy
-//!   lights, until the fuse goes. (Boxing's live wire, and what it does to a glass ball.)
+//! - Ordinary, Live wire (straight, chain): a striped live wire that nobody holds thrashes about and goes from one of you
+//!   to the next, until the fuse goes. By turns: it winds itself round you, and you light up like a light bulb, screw base
+//!   and all: a string of coloured fairy lights; or your hair stands on end, in pink, turquoise and green (you never had
+//!   any); or, wound up in cable, you are a magnet, and all the cutlery of the bar flies at you, at last a frying pan with
+//!   the egg still in it. (Boxing's live wire, and what it does to a glass ball.)
 //! - LV2, YOUR OWN SIZE (weaker): a washing machine comes down over the enemy, whose glass door is just as big as that is.
 //!   One red sock flies in at the door, click; it is washed, it is spun, and the whole machine hops about as they do; and
 //!   out comes what everybody has done to a jumper once: tiny, and pink. So it stays until it has shot. (New; that it is
@@ -119,7 +121,10 @@ fn live_wire(fx: &mut Fx, s: &Strike) {
     let last = lit.last().map_or(0.0, |b| b.slot as f64 * 0.5);
     let fuse = last + FUSE;
     let home = ei(s.on(fuse + 0.5, fuse + 1.3));
-    fx.dim(0.3 * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(fuse, fuse + 0.8))));
+    let kind = s.nth % 3;
+    // (lamps want it dark; hair and cutlery want to be seen)
+    let dark = if kind == 0 { 0.3 } else { 0.1 };
+    fx.dim(dark * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(fuse, fuse + 0.8))));
     // where the cable lies: from its ball, thrashing, then after its head
     let side = if rnd(s.seed, 2) > 0.5 { 1.0 } else { -1.0 };
     if s.b < -2.0 {
@@ -196,8 +201,17 @@ fn live_wire(fx: &mut Fx, s: &Strike) {
         }
         from = hit.map_or(touch, |b| polar(b.at, way, COILS));
     }
-    for b in lit {
-        bulb(fx, s, b, fuse);
+    for (i, &b) in lit.iter().enumerate() {
+        match kind {
+            0 => bulb(fx, s, b, fuse),
+            1 => frizz(fx, s, b, i, fuse),
+            _ => magnet(fx, s, b, i + 1 == lit.len(), fuse),
+        }
+    }
+    // what is left in the cable runs home, and does it to its owner too
+    if kind == 1 && s.b > fuse + 0.1 {
+        let k = pop(s.on(fuse + 0.1, fuse + 0.35)) * (1.0 - ei(s.on(3.5, 3.9)));
+        tuft(fx, s.me, 0.8 * k, CANARY, 0, s.t, 0.0, s.seed + 9);
     }
 }
 
@@ -207,6 +221,9 @@ const COILS: f64 = 1.3;
 /// A ball that has come on: coils of cable round it, a screw base under it, coloured light all round; until the fuse goes.
 fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
     if !stands(s, b) {
+        if b.landed() && b.popped {
+            burnt_out(fx, s, b);
+        }
         return;
     }
     let col = lamp(s, b.i);
@@ -251,27 +268,10 @@ fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
     let base = pop(seg(b.age, 0.02, 0.2)) * (1.0 - gone);
     if base > 0.05 {
         let mut t = Tool::new(Place::facing(up((b.at.0, b.at.1 + 0.85), LOW), 0.0).scaled(base, base));
-        t.slab(&[(-0.78, 0.1), (0.78, 0.1), (0.55, -0.35), (-0.55, -0.35)], BRASS);
-        for i in 0..3 {
-            let y = -0.38 - 0.27 * f64::from(i);
-            t.slab(
-                &[(-0.6, y - 0.06), (0.6, y + 0.02), (0.6, y - 0.2), (-0.6, y - 0.28)],
-                if i % 2 == 0 { BRASS } else { BRASS_LO },
-            )
-            .metal();
-        }
-        t.slab(&[(-0.4, -1.22), (0.4, -1.22), (0.22, -1.45), (-0.22, -1.45)], SOOT);
+        screw(&mut t);
         fx.tool(t);
     }
-    // the coils
-    let wraps = eo(seg(b.age, 0.0, 0.16)) * (1.0 - gone);
-    if wraps > 0.05 {
-        let pts: Vec<P> = (0..=26)
-            .map(|i| f64::from(i) / 26.0)
-            .map(|u| polar(b.at, b.way + PI + wraps * 1.75 * TAU * u, COILS + 0.22 * u - 0.1))
-            .collect();
-        wire(fx, LOW + 0.1, &pts, 0.17);
-    }
+    coils(fx, b, gone);
     if dead >= 0.0 {
         fx.star(
             up((b.at.0, b.at.1 - 0.2), MID + 1.0),
@@ -302,6 +302,461 @@ fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
             ..Pose::REST
         },
     );
+}
+
+/// The cable wound round the ball `b` hit, until it is `gone`.
+fn coils(fx: &mut Fx, b: &Blow, gone: f64) {
+    let wraps = eo(seg(b.age, 0.0, 0.16)) * (1.0 - gone);
+    if wraps > 0.05 {
+        let pts: Vec<P> = (0..=26)
+            .map(|i| f64::from(i) / 26.0)
+            .map(|u| polar(b.at, b.way + PI + wraps * 1.75 * TAU * u, COILS + 0.22 * u - 0.1))
+            .collect();
+        wire(fx, LOW + 0.1, &pts, 0.17);
+    }
+}
+
+/// What a bulb that has burst leaves on its mat: its screw base, over on its side, a jag of glass in it, and a wisp of smoke.
+fn burnt_out(fx: &mut Fx, s: &Strike, b: &Blow) {
+    let k = pop(seg(b.age, 0.15, 0.4)) * (1.0 - ei(s.on(3.5, 3.9)));
+    if k < 0.05 {
+        return;
+    }
+    let rolls = 1.9 + 0.5 * ring(b.age - 0.4, 2.0, 0.7);
+    let mut t = Tool::new(Place::facing(up((b.at.0, b.at.1 + 0.3), LOW), rolls).scaled(1.25 * k, 1.25 * k));
+    let mut jag: Vec<P> = vec![(0.72, 0.0)];
+    jag.extend((0..=6).map(|i| {
+        let x = 0.72 - 0.24 * f64::from(i);
+        (x, if i % 2 == 0 { 0.95 } else { 0.35 })
+    }));
+    jag.push((-0.72, 0.0));
+    t.slab(&jag, lamp(s, b.i));
+    t.taper(&[(-0.3, 0.0), (-0.12, 0.6), (0.12, 0.3), (0.3, 0.75)], 0.05, 0.04, SOOT)
+        .flat();
+    screw(&mut t);
+    fx.tool(t);
+    for i in 0..3u64 {
+        let u = seg(b.age, 0.4 + 0.3 * i as f64, 1.2 + 0.3 * i as f64);
+        let x = 0.3 * sin(5.0 * u + i as f64);
+        fx.puff(
+            up((b.at.0 + x, b.at.1 - 0.4 - 1.8 * u), MID + 1.0),
+            0.5,
+            SMOKE,
+            u,
+            s.seed + i,
+        );
+    }
+}
+
+/// A lamp's screw base on the page of `t`, its rim at 0, its foot below.
+fn screw(t: &mut Tool) {
+    t.slab(&[(-0.78, 0.1), (0.78, 0.1), (0.55, -0.35), (-0.55, -0.35)], BRASS);
+    for i in 0..3 {
+        let y = -0.38 - 0.27 * f64::from(i);
+        t.slab(
+            &[(-0.6, y - 0.06), (0.6, y + 0.02), (0.6, y - 0.2), (-0.6, y - 0.28)],
+            if i % 2 == 0 { BRASS } else { BRASS_LO },
+        )
+        .metal();
+    }
+    t.slab(&[(-0.4, -1.22), (0.4, -1.22), (0.22, -1.45), (-0.22, -1.45)], SOOT);
+}
+
+// ---- Live wire, the second time: hair on end
+
+/// The hair nobody knew they had.
+const HAIR: [Col; 3] = [hex(0xff4f9e), hex(0x25cfe0), hex(0xa4e62c)];
+
+/// A head of hair behind the ball at `at`, `k` of its size: three cuts by `cut` (one tall flame, a cloud of curls, spikes all
+/// round). It trembles as long as there is current in it; `limp` (0 to 1) lets it hang.
+#[allow(clippy::too_many_arguments)]
+fn tuft(fx: &mut Fx, at: P, k: f64, col: Col, cut: usize, t: f64, limp: f64, seed: u64) {
+    if k < 0.05 {
+        return;
+    }
+    let live = 1.0 - limp;
+    // (a point of it by its angle from straight up and its way out)
+    let o = |a: f64, r: f64| polar((0.0, 0.0), PI / 2.0 - a, r);
+    let mut h = Tool::new(Place::facing(up(at, LOW), 0.0));
+    if cut % 3 == 1 {
+        // curls: a ring of them outside, a ring inside
+        for (n, r, big, round) in [(9, 2.25, 0.62, 1.95), (7, 1.45, 0.72, 1.7)] {
+            for i in 0..n {
+                let u = 2.0 * f64::from(i) / f64::from(n - 1) - 1.0;
+                let shakes = 0.05 * live * sin(83.0 * t + 1.9 * f64::from(i));
+                let r = lerp(1.0, lerp(r + shakes, 0.62 * r + 0.3, limp), k);
+                let a = round * u * (1.0 + 0.2 * limp);
+                let c = if i % 2 == 0 { col } else { mix(col, WHITE, 0.28) };
+                h.dot(o(a, r), big * (0.4 + 0.6 * k) * (1.0 - 0.2 * limp), c);
+            }
+        }
+    } else {
+        // locks: the longest in the middle, and in front of the others
+        let (n, mid, side, round, fat) = if cut % 3 == 0 {
+            (9, 4.3, 2.0, 0.95, 0.52)
+        } else {
+            (9, 3.1, 2.7, 1.75, 0.46)
+        };
+        let mut locks: Vec<i32> = (0..n).collect();
+        locks.sort_by_key(|i| -(2 * i - n + 1).abs());
+        for i in locks {
+            let u = 2.0 * f64::from(i) / f64::from(n - 1) - 1.0;
+            let j = f64::from(i);
+            let a = round * u + 0.07 * live * sin(88.0 * t + 2.1 * j) + 0.06 * rnd2(seed, i as u64);
+            let long = lerp(mid, side, u.abs()) * (1.0 + 0.05 * live * sin(71.0 * t + 1.3 * j));
+            let r = lerp(1.0, long, k);
+            // (what hangs falls outward and down)
+            let hang = |v: f64| {
+                let up_ = o(a, 0.6 + (r - 0.6) * v);
+                let down = o(a + (1.6 * u.signum() - 0.4 * a) * v.min(1.0), 1.05 + 0.55 * v);
+                along(up_, down, limp)
+            };
+            let c = if i % 2 == 0 { col } else { mix(col, WHITE, 0.3) };
+            h.taper(&[hang(0.0), hang(0.35), hang(0.7), hang(1.0)], fat, 0.05, c);
+        }
+    }
+    fx.tool(h);
+    // its fringe, over the ball's brow
+    let mut f = Tool::new(Place::facing(up(at, MID + 0.6), 0.0));
+    let low = 0.66 - 0.35 * limp;
+    f.slab(
+        &[
+            o(-0.95, 1.02),
+            o(-0.5, 1.2),
+            o(0.0, 1.28),
+            o(0.5, 1.2),
+            o(0.95, 1.02),
+            (0.5, low),
+            (0.3, low + 0.3),
+            (0.08, low - 0.06),
+            (-0.14, low + 0.3),
+            (-0.42, low + 0.02),
+        ],
+        col,
+    );
+    fx.tool(f);
+}
+
+/// A ball whose hair stands on end: up it shoots at the touch of the wire, and stands there and trembles; when the fuse goes it
+/// hangs. Of a ball that is gone its hair is left, and sinks on the empty mat.
+fn frizz(fx: &mut Fx, s: &Strike, b: &Blow, i: usize, fuse: f64) {
+    if !b.landed() {
+        return;
+    }
+    let here = stands(s, b);
+    let col = HAIR[(i + s.seed as usize) % HAIR.len()];
+    let cut = i + s.seed as usize / 3;
+    let dead = s.since(fuse);
+    let grows = 0.5 + 0.5 * pop(seg(b.now, 0.0, 0.14));
+    let off_ = 1.0 - ei(s.on(3.4, 3.8));
+    if !here {
+        // (it hangs in the air for a moment, looks for its head, and comes down)
+        let falls = ei(seg(b.age, 0.35, 0.75));
+        let at = (b.at.0, b.at.1 - 0.5 * (1.0 - falls) + 0.4 * falls);
+        tuft(fx, at, grows * off_, col, cut, s.t, falls, s.seed + i as u64);
+        fx.dust(at, 1.6, seg(b.age, 0.75, 1.2), s.seed);
+        return;
+    }
+    let on = if dead < 0.0 { 1.0 } else { 0.0 };
+    let limp = eio(seg(dead, 0.0, 0.3));
+    tuft(fx, b.at, grows * off_, col, cut, s.t, limp, s.seed + i as u64);
+    if on > 0.0 {
+        // static: it jumps from tip to tip
+        let tick = (s.t * 20.0) as u64;
+        for j in 0..3u64 {
+            let a = -PI / 2.0 + 1.5 * rnd2(s.seed + tick, 7 * j + i as u64);
+            let p = polar(b.at, a, 2.7);
+            let side = if j % 2 == 0 { 0.3 } else { -0.3 };
+            let line = [(0.0, 0.0, 0.1), (0.4, side, 0.1), (0.55, -side, 0.08), (1.0, 0.0, 0.02)];
+            let line = line.map(|(u, y, w)| (off(p, a, 1.3 * u, y), w));
+            fx.band(MID + 1.0, line, SPARK, 0.5, true, 1.0);
+        }
+        fx.lit(up(b.at, 3.0), SPARK, 0.8, 3.0);
+    }
+    if dead >= 0.0 {
+        for j in 0..3u64 {
+            let u = seg(dead, 0.05 + 0.16 * j as f64, 0.75 + 0.16 * j as f64);
+            let x = 0.35 * sin(5.0 * u + j as f64);
+            let p = up((b.at.0 + x, b.at.1 - 1.4 - 1.6 * u), MID + 1.0 + u);
+            fx.puff(p, 0.55, SMOKE, u, s.seed + 30 + j);
+        }
+    }
+    fx.pose(
+        b.ball,
+        Pose {
+            glow: 0.5 * on,
+            white: 0.3 * on * fade(b.age, 0.5),
+            off: (0.07 * sin(s.t * 80.0) * on, 0.05 * sin(s.t * 93.0) * on),
+            squash: -0.16 * bump(seg(dead, 0.0, 0.4)),
+            way: PI / 2.0,
+            ..Pose::REST
+        },
+    );
+}
+
+// ---- Live wire, the third time: a magnet
+
+/// Polished, and where it is not.
+const STEEL: Col = hex(0xe4ebf3);
+const STEEL_LO: Col = hex(0x8a96ab);
+const COPPER: Col = hex(0xe9833c);
+
+/// A thing out of the bar's drawer along the page of `t`, its working end at 0, its handle out to about 2.5.
+fn cutlery(t: &mut Tool, what: usize) {
+    match what % 5 {
+        0 => {
+            // a fork
+            for i in 0..3 {
+                let y = 0.3 * (f64::from(i) - 1.0);
+                t.taper(&[(0.0, y), (0.9, y)], 0.07, 0.1, STEEL).metal();
+            }
+            t.slab(
+                &[
+                    (0.75, -0.4),
+                    (1.05, -0.38),
+                    (1.35, -0.12),
+                    (1.35, 0.12),
+                    (1.05, 0.38),
+                    (0.75, 0.4),
+                ],
+                STEEL,
+            )
+            .metal();
+            t.taper(&[(1.3, 0.0), (1.9, 0.0), (2.6, 0.0)], 0.12, 0.24, STEEL)
+                .metal();
+        }
+        1 => {
+            // a knife
+            t.slab(
+                &[(0.0, 0.05), (0.25, 0.3), (1.35, 0.3), (1.35, -0.16), (0.1, -0.16)],
+                STEEL,
+            )
+            .metal();
+            t.bar(1.32, -0.24, 2.6, 0.26, hex(0xc4362f));
+            t.dot((1.65, 0.0), 0.07, STEEL)
+                .flat()
+                .dot((2.25, 0.0), 0.07, STEEL)
+                .flat();
+        }
+        2 => {
+            // a spoon
+            t.taper(&[(1.0, 0.0), (1.8, 0.0), (2.6, 0.0)], 0.1, 0.24, STEEL).metal();
+            t.oval((0.6, 0.0), 0.62, 0.45, STEEL).metal();
+            t.oval((0.6, 0.0), 0.4, 0.27, STEEL_LO).flat();
+        }
+        3 => {
+            // a corkscrew
+            let turns: Vec<P> = (0..=12)
+                .map(|i| f64::from(i) / 12.0)
+                .map(|u| (1.5 * u, 0.26 * sin(TAU * 2.5 * u) * (0.4 + 0.6 * u)))
+                .collect();
+            t.taper(&turns, 0.06, 0.1, STEEL).metal();
+            t.rod((1.45, 0.0), (2.0, 0.0), 0.1, STEEL).metal();
+            t.bar(1.9, -0.85, 2.4, 0.85, hex(0xd9a05a));
+        }
+        _ => {
+            // a spanner
+            t.taper(&[(0.7, 0.0), (2.5, 0.0)], 0.2, 0.2, STEEL).metal();
+            t.slab(
+                &[
+                    (0.0, 0.52),
+                    (0.55, 0.55),
+                    (0.95, 0.2),
+                    (0.95, -0.2),
+                    (0.55, -0.55),
+                    (0.0, -0.52),
+                    (0.05, -0.2),
+                    (0.42, -0.18),
+                    (0.42, 0.18),
+                    (0.05, 0.2),
+                ],
+                STEEL,
+            )
+            .metal();
+            t.dot((2.5, 0.0), 0.34, STEEL)
+                .metal()
+                .dot((2.5, 0.0), 0.15, SOOT)
+                .flat();
+        }
+    }
+}
+
+/// Where there is room round the ball at `c` for things that stick out of it: the best `n` ways of nine.
+fn room(s: &Strike, c: P, n: usize) -> Vec<f64> {
+    let mut ways: Vec<(f64, f64)> = (0..9)
+        .map(|i| 0.35 + TAU * f64::from(i) / 9.0)
+        .map(|a| {
+            let p = polar(c, a, 2.6);
+            let near = (s.foes.iter().chain(&s.mates))
+                .map(|f| dist(f.at, p))
+                .fold(3.2, f64::min);
+            // (at its upper right stands the number)
+            let number = if cos(a + PI / 4.0) > 0.85 { 1.6 } else { 0.0 };
+            (near - number, a)
+        })
+        .collect();
+    ways.sort_by(|x, y| y.0.total_cmp(&x.0));
+    ways.truncate(n);
+    ways.into_iter().map(|w| w.1).collect()
+}
+
+/// A ball wound up in live cable is a magnet: whatever is of steel in the bar flies at it and sticks, clink, clink, and at the
+/// `last` one a frying pan arrives with the egg still in it. The fuse goes, and all of it drops; but the egg.
+fn magnet(fx: &mut Fx, s: &Strike, b: &Blow, last: bool, fuse: f64) {
+    let gone = b.landed() && !stands(s, b);
+    let popped = s
+        .blows
+        .iter()
+        .find(|o| o.ball == b.ball && o.popped && o.landed())
+        .map(|o| o.age);
+    let drops = popped.map_or(s.since(fuse), |p| p.max(s.since(fuse)));
+    let on = b.landed() && !gone && drops < 0.0;
+    if !gone {
+        coils(fx, b, ei(s.on(fuse + 0.45, fuse + 0.8)));
+    }
+    if on {
+        // what it pulls with: rings that run in
+        for i in 0..3 {
+            let u = (2.2 * s.t + f64::from(i) / 3.0).fract();
+            fx.paper()
+                .ring(b.at, lerp(4.0, 1.6, u), 0.12 * u, hex(0x3b57d6), 0.8 * bump(u));
+        }
+    }
+    let away = 1.0 - ei(s.on(3.3, 3.75));
+    let falls = eo(seg(drops, 0.0, 0.3));
+    let ways = room(s, b.at, 5);
+    for (j, &a) in ways.iter().enumerate() {
+        let sticks = [0.0, 0.0, 0.09, 0.2, 0.32][j];
+        let since = b.age - sticks;
+        if since < -0.34 || away < 0.05 {
+            continue;
+        }
+        let u = seg(since, -0.34, 0.0);
+        let r = lerp(12.0, 1.06, ei(u)) + 0.55 * falls * (0.6 + rnd(s.seed, 60 + j as u64));
+        let spins = 10.0 * (1.0 - u) * if j % 2 == 0 { 1.0 } else { -1.0 };
+        let quiver = 0.3 * ring(since, 7.0, 0.3) * u;
+        let lies = 1.3 * rnd2(s.seed, 70 + j as u64) * falls;
+        let h = if u < 1.0 {
+            MID + 2.0
+        } else {
+            lerp(MID + 0.4, LOW - 0.3, falls)
+        };
+        // (it turns about its middle)
+        let mid = polar(b.at, a + 0.4 * lies, r + 1.25);
+        let way = a + spins + quiver + lies;
+        let mut t = Tool::new(Place::along(up(polar(mid, way, -1.25 * away), h), way).scaled(away, away));
+        cutlery(&mut t, j + b.i);
+        fx.tool(t);
+        if j < 2 && (0.0..0.2).contains(&since) && !gone {
+            fx.star(
+                up(polar(b.at, a, 1.15), MID + 1.0),
+                0.5,
+                WHITE,
+                since,
+                s.seed + j as u64,
+            );
+        }
+    }
+    let hit = s.since(fuse - 0.62);
+    if last {
+        let (bong, egg) = pan(fx, s, b, hit, drops, away);
+        if egg && !gone {
+            fried(fx, s, b.at, hit, away);
+        }
+        if !gone && b.landed() {
+            fx.pose(
+                b.ball,
+                Pose {
+                    squash: -0.3 * bong,
+                    way: 0.0,
+                    off: (0.45 * s.dir() * bong, 0.0),
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+    if on {
+        fx.pose(
+            b.ball,
+            Pose {
+                glow: 0.5,
+                off: (0.05 * sin(s.t * 80.0), 0.04 * sin(s.t * 93.0)),
+                ..Pose::REST
+            },
+        );
+    }
+}
+
+/// The frying pan, `hit` seconds after it struck the ball `b` hit: from behind the shooter end over end, BONG, and it hangs there
+/// until the fuse goes (`drops`). Says how hard the ball feels it now, and whether the egg has left it.
+fn pan(fx: &mut Fx, s: &Strike, b: &Blow, hit: f64, drops: f64, away: f64) -> (f64, bool) {
+    if hit < -0.5 || away < 0.05 {
+        return (0.0, false);
+    }
+    let d = s.dir();
+    let u = seg(hit, -0.5, 0.0);
+    let falls = eo(seg(drops.min(hit), 0.0, 0.35));
+    let at = (
+        b.at.0 - d * (lerp(13.0, 2.42, ei(u)) + 0.5 * falls),
+        b.at.1 + lerp(-3.0, 0.25, u) + 0.7 * falls,
+    );
+    let hum = 0.07 * ring(hit, 14.0, 0.5);
+    let way = PI / 2.0 - d * (PI / 2.0 + 0.25) + d * TAU * (1.0 - u) + hum + 0.5 * d * falls;
+    let h = if u < 1.0 {
+        MID + 3.0
+    } else {
+        lerp(MID + 0.5, LOW - 0.2, falls)
+    };
+    let mut t = Tool::new(Place::facing(up(at, h), way).scaled(away, away));
+    // (its handle points away from the ball)
+    t.taper(&[(0.0, 1.2), (0.0, 3.5)], 0.2, 0.27, SOOT);
+    t.dot((0.0, 3.4), 0.11, STEEL).flat();
+    t.dot((0.0, 0.0), 1.45, COPPER).metal();
+    t.dot((0.0, 0.0), 1.18, hex(0xf6efe2)).flat();
+    if hit < 0.0 {
+        egg(&mut t, (0.0, 0.0), 0.95);
+    }
+    fx.tool(t);
+    if hit >= 0.0 {
+        fx.star(up((b.at.0 - d, b.at.1), MID + 0.9), 1.5, WHITE, hit, s.seed + 44);
+        fx.shock(at, 3.6, seg(hit, 0.0, 0.5), COPPER);
+    }
+    (bump(seg(hit, 0.0, 0.2)), hit >= 0.0)
+}
+
+/// The egg it brought: it goes on by itself, turns over once, and flops on the head of the ball at `c`, where it stays.
+fn fried(fx: &mut Fx, s: &Strike, c: P, hit: f64, away: f64) {
+    let u = seg(hit, 0.0, 0.42);
+    let from = (c.0 - 2.4 * s.dir(), c.1 + 0.25);
+    let p = along(from, (c.0 - 0.1 * s.dir(), c.1 - 0.62), eio(u));
+    let flat = if u < 1.0 {
+        (1.0 - 1.6 * bump(u)).abs().max(0.2)
+    } else {
+        1.0 + 0.25 * ring(hit - 0.42, 5.0, 0.4)
+    };
+    let mut t = Tool::new(
+        Place::facing(up((p.0, p.1 - 1.6 * bump(u)), MID + 1.0 + 1.5 * bump(u)), 0.15).scaled(away, 0.8 * away * flat),
+    );
+    egg(&mut t, (0.0, 0.0), 0.98);
+    fx.tool(t);
+}
+
+/// A fried egg at `c`, `r` big.
+fn egg(t: &mut Tool, c: P, r: f64) {
+    let white: Vec<P> = (0..18)
+        .map(|i| (i, f64::from(i) * TAU / 18.0))
+        .map(|(i, a)| {
+            polar(
+                c,
+                a,
+                r * (0.98 + 0.13 * sin(3.0 * a + 0.7) + if i % 3 == 0 { 0.06 } else { 0.0 }),
+            )
+        })
+        .collect();
+    t.slab(&white, hex(0xfdfdf8));
+    t.dot((c.0 + 0.08 * r, c.1), 0.42 * r, hex(0xffb81c));
+    t.oval((c.0 - 0.06 * r, c.1 + 0.16 * r), 0.12 * r, 0.08 * r, WHITE)
+        .flat();
 }
 
 // ---- YOUR OWN SIZE
