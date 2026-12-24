@@ -3,15 +3,16 @@
 //! Every trick earns it a fish.
 //!
 //! - Ordinary, GLISSANDO (curve, makes cover): it slides over on its belly, the page freezing under it, and does a trick, by
-//!   turns: it tosses its ball up, whips round and slaps the enemy with its tail; or it is a curling stone, two brooms sweep
-//!   before it with nobody at them, and it knocks the enemy out of the rings and stops in their middle; or the ball comes
-//!   down on its own head, a salmon pops out of its mouth, and that slaps the enemy, left, right, left. For cover there
-//!   stays a ridge of ice, another stone, or three salmon that went into the page head first.
+//!   turns: it tosses its ball up, whips round and slaps the enemy with its tail, and the enemy goes round like a top with
+//!   the print of it on its cheek; or it is a curling stone, two brooms sweep before it with nobody at them, and it knocks
+//!   the enemy out of the rings and stops in their middle; or the ball comes down on its own head, a fat salmon pops out of
+//!   its mouth, and that slaps the enemy, left, right, left. For cover there stays a ridge of ice, another stone, or three
+//!   salmon that went into the page head first.
 //! - LV2, HARP SEAL (fan, dealt out): on its back, nose and tail in the air, strings in between, it is a harp and a hammock.
 //!   The enemy gets in by itself and is rocked to sleep; then round and round it goes, wound up in the strings, and the
 //!   seal's tail slaps the others in passing. All at once it unwinds, and the enemy falls out.
-//! - LV3, SEALED (shield): every ball of its side goes into an envelope, and the enemy into a bigger one: the flap is licked,
-//!   a drop of wax falls, and the seal that is pressed into it is the seal, on its belly. It posts the letter with its tail;
+//! - LV3, SEALED (shield): every ball of its side goes into an envelope, and the enemy into a bigger one: the flap is licked
+//!   (beside him: above him are the bars), a drop of wax falls, and the seal that is pressed into it is the seal, on its belly. It posts the letter with its tail;
 //!   the letter comes back, with snow on it and a corner bitten off.
 //! - LOW, ORCA-STRA (wave): it sits on an ice floe and a black fin goes round it. It throws its fish to the other side,
 //!   and a whole row of orcas swims after it. One comes back with an enemy turning on its nose, and throws it home.
@@ -407,7 +408,8 @@ fn paid(fx: &mut Fx, head: P, way: f64, u: f64) {
 /// What becomes of the trick, by turns.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Trick {
-    /// Its ball goes up, round it whips, its tail slaps you, and the ball comes down on its nose.
+    /// Its ball goes up, round it whips, its tail slaps you, and the ball comes down on its nose; you go round like a top, the
+    /// print of its tail on your cheek.
     Tail,
     /// It is a curling stone: its ball on its back it comes turning over the ice, two brooms sweep before it like mad, it
     /// knocks you out of the rings and stops in the very middle of them.
@@ -639,7 +641,44 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         bonked(fx, s, stops, half, touch, way, &z);
         return;
     }
+    if trick == Trick::Tail {
+        slapped(fx, s);
+    }
     paid(fx, polar(z.nose, z.way + PI, 0.45), z.way, s.on(1.15, 2.0));
+}
+
+/// What the slap does to him: round he goes like a top, slower and slower, and the print of its tail stands on his cheek, red
+/// hot, for as long as that takes.
+fn slapped(fx: &mut Fx, s: &Strike) {
+    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped && !b.shielded) else {
+        return;
+    };
+    let d = s.dir();
+    let left = 1.0 - s.on(0.0, 2.7);
+    let spin = d * TAU * 3.0 * left * left;
+    let reels = polar((0.0, 0.0), 0.5 * spin, 0.3 * left * s.on(0.0, 0.3));
+    fx.pose(
+        b.ball,
+        Pose {
+            off: reels,
+            roll: spin * 180.0 / PI,
+            ..Pose::REST
+        },
+    );
+    let stays = pop(s.on(0.08, 0.3)) * (1.0 - ei(s.on(3.1, 3.45)));
+    if stays < 0.05 {
+        return;
+    }
+    let throbs = 1.0 + 0.09 * bump((2.0 * s.b).rem_euclid(1.0));
+    let at = (b.at.0 + reels.0, b.at.1 + reels.1);
+    let mut t = Tool::new(Place::facing(up(at, MID + 0.6), spin - 0.3 * d).scaled(stays * throbs, stays * throbs));
+    let red = mix(hex(0xff4a52), WHITE, 0.7 * fade(s.since(0.1), 0.35));
+    for side in [-1.0, 1.0] {
+        t.slab(&leaf((0.0, -0.38), PI / 2.0 - 0.62 * side, 1.22, 0.62), red)
+            .flat();
+    }
+    t.slab(&leaf((0.0, 0.1), -PI / 2.0, 0.86, 0.4), red).flat();
+    fx.tool(t);
 }
 
 /// A curling stone at `at`, its handle toward `way`.

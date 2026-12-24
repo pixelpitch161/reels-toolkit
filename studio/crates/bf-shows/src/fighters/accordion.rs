@@ -538,7 +538,13 @@ fn swallows(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     // it licks its lips
     if b > 0.62 && b < 1.5 {
         let k = bump(s.on(0.62, 1.5));
-        tongue(fx, polar(p, creep.way, 0.75), creep.way, 0.5 * k, 1.3 * sin(TAU * 1.5 * b));
+        tongue(
+            fx,
+            polar(p, creep.way, 0.75),
+            creep.way,
+            0.5 * k,
+            1.3 * sin(TAU * 1.5 * b),
+        );
     }
     if b < GULPS.0 {
         fx.pose(
@@ -559,7 +565,11 @@ fn swallows(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
         fx.pose(
             blow.ball,
             Pose {
-                off: if gone < 1.0 { polar((0.0, 0.0), creep.way + PI, 0.5 * gone) } else { (q.0 - c.0, q.1 - c.1) },
+                off: if gone < 1.0 {
+                    polar((0.0, 0.0), creep.way + PI, 0.5 * gone)
+                } else {
+                    (q.0 - c.0, q.1 - c.1)
+                },
                 size: if gone < 1.0 { 1.0 - 0.25 * gone } else { 0.05 },
                 ..Pose::REST
             },
@@ -569,7 +579,16 @@ fn swallows(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
     // out of it: backwards out, over and over, and home round it in three hops
     let since = s.since(PLOPS);
     fx.puff(up(tail.0, MID + 0.6), 1.2, PEARL_HI, seg(since, 0.0, 0.45), s.seed + 3);
-    fx.splash(up(tail.0, MID), Some(tail.1 + PI), since, 0.6, 9, 6.5, PEARL_HI, s.seed + 4);
+    fx.splash(
+        up(tail.0, MID),
+        Some(tail.1 + PI),
+        since,
+        0.6,
+        9,
+        6.5,
+        PEARL_HI,
+        s.seed + 4,
+    );
     let outside = polar(tail.0, tail.1 + PI, 1.7);
     let v = s.on(PLOPS + 0.28, BACK);
     let round = [
