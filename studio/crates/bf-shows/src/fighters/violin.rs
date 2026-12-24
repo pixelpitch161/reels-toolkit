@@ -1118,7 +1118,7 @@ fn strands(fx: &mut Fx, s: &Strike, pan: P, end: P, u: f64, seed: u64) {
 }
 
 /// Sauce and cheese on the glass at `c`, `age` seconds after a slice struck it from `way`: a smear on the side it came from,
-/// and three drips that run down. `dry` of it is gone.
+/// and two drips that run down. `dry` of it is gone.
 fn streak(fx: &mut Fx, c: P, way: f64, age: f64, dry: f64, seed: u64) {
     let left = 1.0 - dry;
     if left <= 0.02 {
