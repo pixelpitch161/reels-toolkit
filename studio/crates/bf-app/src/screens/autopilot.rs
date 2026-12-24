@@ -23,7 +23,7 @@ use crate::model::autopilot::{
     FIND_SEEDS_RANGE, FindLimits, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust, When,
     card_key, clock_words, post_words,
 };
-use crate::model::draft::{MOOD_NAMES, VENUE_NAMES, mood_name, tempo_of, venue_name};
+use crate::model::draft::{MOOD_NAMES, VENUE_NAMES, VENUES_SHOWN, mood_name, tempo_of, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
@@ -41,7 +41,7 @@ use crate::widgets::fields::{Unit, text_line, value_field};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::slider::bar_slider;
 use crate::wording;
-use bf_core::fightfile::{VENUE_MOODS, VENUES};
+use bf_core::fightfile::{VENUE_MOODS, VENUES, venue_moods};
 
 /// Why When the PC is idle cannot be chosen.
 pub const NO_IDLE: &str = "This PC does not say when it is idle.";
@@ -50,8 +50,8 @@ pub const NOTHING_TICKED: &str = "Tick a request or add a pair first.";
 /// Under the run plan.
 pub const MENUS_NOTE: &str =
     "Every cell is a menu: a change is kept for this run only, unless you save it to the rules.";
-/// Why a pair's mood cannot be chosen outside the Main Event.
-pub const ONLY_MAIN_EVENT: &str = "Only the Main Event has moods.";
+/// Why a pair's mood cannot be chosen in the other arenas.
+pub const NO_MOODS: &str = "Only the Main Event and its remaster have moods.";
 /// Why Add pair waits.
 pub const TYPE_TWO: &str = "Type two different fighters the app has.";
 
@@ -751,8 +751,8 @@ pub fn rules_line(vm: &ViewModel) -> String {
         Rule::Fixed(v) => format!("Arena always {}", venue_name(v)),
     };
     let mood = match &rules.mood {
-        Rule::Auto => "Main Event mood not used in the last 3".to_string(),
-        Rule::Fixed(m) => format!("Main Event mood always {}", mood_name(m)),
+        Rule::Auto => "mood not used in the last 3".to_string(),
+        Rule::Fixed(m) => format!("mood always {}", mood_name(m)),
     };
     let theme = match &rules.theme {
         Rule::Auto => "theme from the pair's recommended, not this week's".to_string(),
@@ -941,8 +941,8 @@ fn plan_row(
     );
     let mut c = child(2);
     let w = c.available_width().min(200.0);
-    let venues: Vec<String> = VENUE_NAMES.iter().map(|s| s.to_string()).collect();
-    let at = VENUES.iter().position(|v| *v == show.venue).unwrap_or(1);
+    let venues: Vec<String> = VENUES_SHOWN.iter().map(|i| VENUE_NAMES[*i].to_string()).collect();
+    let at = VENUES_SHOWN.iter().position(|i| VENUES[*i] == show.venue).unwrap_or(1);
     if let Some(k) = buttons::dropdown(&mut c, &format!("Arena for {title}"), &venues, at, w)
         && k != at
     {
@@ -950,16 +950,17 @@ fn plan_row(
             out,
             AutopilotAction::SetCell {
                 pair: i,
-                cell: Cell::Arena(VENUES[k].to_string()),
+                cell: Cell::Arena(VENUES[VENUES_SHOWN[k]].to_string()),
             },
         );
     }
     let mut c = child(3);
     let w = c.available_width().min(170.0);
     let name = format!("Mood for {title}");
-    if show.venue == VENUES[1] {
-        let moods: Vec<String> = MOOD_NAMES.iter().map(|s| s.to_string()).collect();
-        let at = VENUE_MOODS.iter().position(|m| *m == show.mood).unwrap_or(0);
+    let own = venue_moods(&show.venue);
+    if !own.is_empty() {
+        let moods: Vec<String> = own.iter().map(|m| mood_name(m)).collect();
+        let at = own.iter().position(|m| *m == show.mood).unwrap_or(0);
         if let Some(k) = buttons::dropdown(&mut c, &name, &moods, at, w)
             && k != at
         {
@@ -967,12 +968,12 @@ fn plan_row(
                 out,
                 AutopilotAction::SetCell {
                     pair: i,
-                    cell: Cell::Mood(VENUE_MOODS[k].to_string()),
+                    cell: Cell::Mood(own[k].to_string()),
                 },
             );
         }
     } else {
-        buttons::dropdown_disabled(&mut c, &name, &mood_name(&show.mood), w, ONLY_MAIN_EVENT);
+        buttons::dropdown_disabled(&mut c, &name, &mood_name(&show.mood), w, NO_MOODS);
     }
     let mut c = child(4);
     let w = c.available_width().min(170.0);
@@ -1029,10 +1030,10 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
     row(ui, "Arena", &mut |ui| {
         let mut options =
             vec!["Auto: one not used in your last 5 videos (Main Event when every arena was)".to_string()];
-        options.extend(VENUE_NAMES.iter().map(|s| s.to_string()));
+        options.extend(VENUES_SHOWN.iter().map(|i| VENUE_NAMES[*i].to_string()));
         let at = match &rules.arena {
             Rule::Auto => 0,
-            Rule::Fixed(v) => VENUES.iter().position(|w| w == v).map_or(0, |k| k + 1),
+            Rule::Fixed(v) => VENUES_SHOWN.iter().position(|i| VENUES[*i] == v).map_or(0, |k| k + 1),
         };
         if let Some(k) = buttons::dropdown(ui, "Arena rule", &options, at, menu_w)
             && k != at
@@ -1040,7 +1041,7 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             let rule = if k == 0 {
                 Rule::Auto
             } else {
-                Rule::Fixed(VENUES[k - 1].to_string())
+                Rule::Fixed(VENUES[VENUES_SHOWN[k - 1]].to_string())
             };
             push(
                 out,
@@ -1051,14 +1052,14 @@ fn rules_table(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             );
         }
     });
-    row(ui, "Main Event mood", &mut |ui| {
-        let mut options = vec!["Auto: one not used in your last 3 Main Event videos".to_string()];
+    row(ui, "Mood", &mut |ui| {
+        let mut options = vec!["Auto: one the arena has, not used in your last 3 videos with a mood".to_string()];
         options.extend(MOOD_NAMES.iter().map(|s| s.to_string()));
         let at = match &rules.mood {
             Rule::Auto => 0,
             Rule::Fixed(m) => VENUE_MOODS.iter().position(|w| w == m).map_or(0, |k| k + 1),
         };
-        if let Some(k) = buttons::dropdown(ui, "Main Event mood rule", &options, at, menu_w)
+        if let Some(k) = buttons::dropdown(ui, "Mood rule", &options, at, menu_w)
             && k != at
         {
             let rule = if k == 0 {

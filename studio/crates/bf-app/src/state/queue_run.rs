@@ -92,7 +92,7 @@ pub fn video_facts(vm: &ViewModel) -> VideoFacts {
     });
     VideoFacts {
         venue: d.venue.clone(),
-        mood: (d.venue == bf_core::fightfile::VENUES[1]).then(|| d.venue_mood.clone()),
+        mood: crate::model::draft::mood_in(&d.venue, &d.venue_mood),
         folder: None,
         winner_hp: story.map(|s| s.winner_hp),
         t_ko: story.and_then(|s| s.t_ko),
