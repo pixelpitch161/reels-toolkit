@@ -16,6 +16,7 @@
 //! horn, shakes its head at, and bends again: a poodle. They jump at the enemies and pop, all but one, who lifts its leg.
 
 use super::horn::{drawing, flare, smoke};
+use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     smooth, turn,
@@ -310,7 +311,7 @@ fn flies(s: &Strike, shot: &Shot, gun: &Gun) -> (P3, f64, f64) {
     }
     let x = seg(s.b, THUMP, 0.0);
     let w = 2.0 * x - 1.0;
-    let u = 0.5 + 0.5 * w.signum() * w.abs().powf(1.6);
+    let u = 0.5 + 0.5 * w.signum() * pow(w.abs(), 1.6);
     let (p, way) = shot.at(u);
     let rises = seg(x, 0.0, 0.28);
     let head = 0.66 * STANDS * seg(x, 0.8, 1.0);
@@ -647,7 +648,7 @@ fn cherry(t: &mut Tool, c: P, r: f64) {
 fn cake_flies(fx: &mut Fx, s: &Strike, shot: &Shot, gun: &Gun) {
     let x = seg(s.b, THUMP, 0.0);
     let w = 2.0 * x - 1.0;
-    let u = 0.5 + 0.5 * w.signum() * w.abs().powf(1.6);
+    let u = 0.5 + 0.5 * w.signum() * pow(w.abs(), 1.6);
     let (p, way) = shot.at(u);
     let rises = seg(x, 0.0, 0.3);
     let p = off(along(gun.mouth(), p, rises), way, -1.3 * seg(x, 0.75, 1.0), 0.0);
@@ -1129,7 +1130,7 @@ fn marching_orders(fx: &mut Fx, s: &Strike) {
         let ahead = 3.7 - 1.75 * (bomb.i as f64 - left);
         let waits = off(s.me, s.way, ahead, 0.0);
         let waits = (waits.0, waits.1 + 1.02 * bomb.k);
-        let u = eio(seg(s.b, leaves, there)).powf(0.9);
+        let u = pow(eio(seg(s.b, leaves, there)), 0.9);
         let q = bomb.shot.at(u).0;
         let on_way = (q.0, q.1 + 1.02 * bomb.k);
         let p = along(
