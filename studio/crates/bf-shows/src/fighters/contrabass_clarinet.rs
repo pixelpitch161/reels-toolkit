@@ -2392,7 +2392,9 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
         tug.lid = 0.0;
     }
     // the ship leaves, and it was the one on the rope all along
-    let towed = ei(s.on(ASTERN + 0.2, ASTERN + 0.85));
+    // (slowly enough that it is seen to go: it is as bright as a lamp)
+    let towed = s.on(ASTERN + 0.05, ASTERN + 0.85);
+    let towed = lerp(towed, towed * towed, 0.4);
     let gone = s.b > ASTERN + 0.85;
     let back = s.on(ASTERN + 0.87, 4.35);
     if gone {
@@ -2411,7 +2413,7 @@ fn bigger_boat(fx: &mut Fx, s: &Strike) {
             },
         );
     } else {
-        tug.at = along(tug.at, (course.x - d * 3.0, -9.0), towed);
+        tug.at = along(tug.at, (course.x - d * 3.0, tug.at.1 - FROM - 3.0), towed);
         tug.tilt += 0.9 * bump(towed.min(0.5)) + 0.2 * towed * sin(30.0 * s.t);
     }
 
