@@ -195,9 +195,10 @@ fn worn_by(fight: &Fight, me: usize, foe: usize) -> Option<It> {
     worn.map(|(it, _)| it)
 }
 
-/// Whoever wears no guitar gets one. Whoever does goes round: tells of the `swing`.
+/// Whoever wears no guitar gets one. Whoever does goes round: tells of the `swing`, and so does the guitar.
 fn smash_hit(fight: &mut Fight, me: usize, foe: usize) {
     if let Some(it) = worn_by(fight, me, foe) {
+        fight.later(-ROUND, |fight| fight.does(it, say("swing").on(foe)));
         swing(fight, me, foe);
         fight.end(it);
         return;
