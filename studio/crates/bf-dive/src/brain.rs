@@ -387,7 +387,7 @@ impl Fight {
                 for aim in act.aims(&search.there, me) {
                     idle = false;
                     search.tried.think_again(&search.there);
-                    search.try_it(self, me, (slot, aim), path, base(q), &fear, moods.next());
+                    search.try_it(me, (slot, aim), path, base(q), &fear, moods.next());
                 }
             }
             if idle {
@@ -441,7 +441,7 @@ impl Fight {
                     let tried = &search.tried;
                     if tried.alive(me) && tried.can_still(me, Some((slot, aim))) {
                         let q = tried.at(me);
-                        search.try_it(self, me, (slot, aim), path, base(q), &fear, moods.next());
+                        search.try_it(me, (slot, aim), path, base(q), &fear, moods.next());
                     }
                 }
             }
@@ -509,17 +509,7 @@ impl Fight {
 impl Search {
     /// `me` plays `play` after walking along `path`, on the copy that is ready for it: the best so far if that leaves its side
     /// better off than everything before. `base` is what it minds about where it has walked to.
-    #[allow(clippy::too_many_arguments)]
-    fn try_it(
-        &mut self,
-        fight: &Fight,
-        me: usize,
-        play: (Slot, Aim),
-        path: Row,
-        base: f64,
-        fear: &impl Fn(At) -> f64,
-        mood: f64,
-    ) {
+    fn try_it(&mut self, me: usize, play: (Slot, Aim), path: Row, base: f64, fear: &impl Fn(At) -> f64, mood: f64) {
         let (slot, aim) = play;
         let tried = &mut self.tried;
         let q = tried.at(me);
@@ -534,9 +524,6 @@ impl Search {
         }
         if slot == Slot::Low {
             worth += KEEN;
-        }
-        if slot == Slot::Ability && fight.field.runs_on[me] > 0 {
-            worth += 0.15;
         }
         if worth > self.most {
             (self.best, self.most) = (Plan { path, play: Some(play) }, worth);

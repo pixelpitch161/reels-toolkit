@@ -60,8 +60,6 @@ pub(crate) struct Field {
     pub acts: [[Act; 4]; HEADS],
     /// The same for those who have their new moves: with how they walk before each, and more.
     pub moves: [Option<&'static Moves>; HEADS],
-    /// How many squares everyone may still walk after its ability.
-    pub runs_on: [u8; HEADS],
     /// How hard everyone hits, 1 the plain strength.
     pub strength: [f64; HEADS],
     /// The health an average hit takes: the numbers in the moves are shares of it.
@@ -93,7 +91,6 @@ impl Field {
                 fighters::moves(key).map_or_else(|| moves::acts(key), |m| m.acts)
             }),
             moves: std::array::from_fn(|i| fighters::moves(kits[everyone(i)].key)),
-            runs_on: std::array::from_fn(|i| moves::runs_on(kits[everyone(i)].key)),
             strength: std::array::from_fn(|i| strengths[everyone(i)]),
             average: 100.0 * setup.pace,
             slips: false,

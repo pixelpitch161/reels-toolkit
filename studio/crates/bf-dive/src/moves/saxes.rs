@@ -265,7 +265,6 @@ fn tilt(fight: &mut Fight, me: usize, dir: Dir) {
 
 // ---- Soprillo Sax
 
-/// (It may run on afterwards: [`super::runs_on`].)
 fn run_rings(fight: &mut Fight, me: usize) {
     for foe in fight.near(me, 1) {
         fight.hit(me, foe, 0.95);
