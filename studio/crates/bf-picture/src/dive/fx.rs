@@ -51,6 +51,7 @@ use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
+use super::tricks::{Pictures, Tricks};
 use crate::bold::px::rnd;
 use crate::boxlook::{Ball, DrawnBall, Rig, Solid, View, fx::Spray};
 use crate::camera::V3;
@@ -220,6 +221,19 @@ impl Place {
         Place { at, ..self }
     }
 
+    /// The same page turned by `ang` about its own upright: a card seen narrower and narrower, up to PI / 2, then from
+    /// behind.
+    pub fn turned(self, ang: f64) -> Place {
+        let ((ax, ay, ah), (bx, by, bh)) = (self.x, self.y);
+        // (its normal, toward whoever looks at it)
+        let n = (ay * bh - ah * by, ah * bx - ax * bh, ax * by - ay * bx);
+        let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+        Place {
+            x: (ax * c + n.0 * s, ay * c + n.1 * s, ah * c + n.2 * s),
+            ..self
+        }
+    }
+
     /// Lying level (a record, a drumhead), its page's right at angle `ang` over the floor.
     pub fn level(at: P3, ang: f64) -> Place {
         let (c, s) = (dmath::cos(ang), dmath::sin(ang));
@@ -328,6 +342,11 @@ impl Tool {
         self.finish(Finish::Flat)
     }
 
+    /// Its page's middle, and its parts.
+    pub(super) fn taken(self) -> (P3, Vec<Part>) {
+        (self.place.at, self.parts)
+    }
+
     /// All of it `k` of its size, round its page's middle.
     fn shrink(&mut self, k: f64) {
         let c = self.place.at;
@@ -398,6 +417,8 @@ pub struct Struck {
     pub balls: Vec<Ball>,
     /// Blocks and panels that stand in the world with the light and the shadows of the stage's own.
     pub solids: Vec<Solid>,
+    /// What is done to the picture as a whole ([`super::tricks`]).
+    pub tricks: Tricks,
 }
 
 impl Struck {
@@ -410,6 +431,7 @@ impl Struck {
         self.dark = self.dark.max(other.dark);
         self.balls.extend(other.balls);
         self.solids.extend(other.solids);
+        self.tricks.join(other.tricks);
     }
 
     /// The show's rig with the strikes' strongest lights in it.
@@ -507,6 +529,8 @@ pub struct Fx<'a> {
     pub solid: f64,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
+    /// What shows the fighters' pictures, for those who draw on the boards with them.
+    pub(super) pics: Option<Pictures<'a>>,
 }
 
 impl<'a> Fx<'a> {
@@ -521,6 +545,7 @@ impl<'a> Fx<'a> {
             solid: 1.0,
             sheet,
             clear,
+            pics: None,
         }
     }
 
@@ -528,6 +553,11 @@ impl<'a> Fx<'a> {
     pub fn done(self) -> Struck {
         shadows(&self.out.air, self.sheet);
         self.out
+    }
+
+    /// The stage's measures.
+    pub(super) fn geo(&self) -> &Geo {
+        &self.ground.geo
     }
 
     /// Whether there are boards at floor point `p`: no gap, and not past the stage's edge.

@@ -104,6 +104,13 @@ pub struct Body {
     pub hidden: bool,
     /// How much of its ring on the floor shows, 0 to 1.
     pub ring: f64,
+    /// Its ball is only the empty glass: the instrument is elsewhere ([`Card::instrument`](super::tricks::Card::instrument)),
+    /// or something else is in there ([`Fx::inside`]).
+    pub empty: bool,
+    /// How much of its health bar shows, 0 to 1. ([`Bar`](super::tricks::Bar) draws one anywhere.)
+    pub bar: f64,
+    /// How crooked its health bar hangs, clockwise, degrees.
+    pub hang: f64,
 }
 
 impl Body {
@@ -118,7 +125,19 @@ impl Body {
         glow: 0.0,
         hidden: false,
         ring: 1.0,
+        empty: false,
+        bar: 1.0,
+        hang: 0.0,
     };
+
+    /// Only its empty glass.
+    pub const EMPTY: Body = Body {
+        empty: true,
+        ..Body::SAME
+    };
+
+    /// Without its health bar.
+    pub const NO_BAR: Body = Body { bar: 0.0, ..Body::SAME };
 
     /// Not to be seen, with no ring.
     pub const HIDDEN: Body = Body {
@@ -147,6 +166,9 @@ impl Body {
             glow: self.glow.max(o.glow),
             hidden: self.hidden || o.hidden,
             ring: self.ring * o.ring,
+            empty: self.empty || o.empty,
+            bar: self.bar * o.bar,
+            hang: self.hang + o.hang,
         }
     }
 
@@ -163,6 +185,9 @@ impl Body {
             glow: of(0.0, self.glow),
             hidden: self.hidden && k > 0.0,
             ring: of(1.0, self.ring),
+            empty: self.empty && k > 0.0,
+            bar: of(1.0, self.bar),
+            hang: of(0.0, self.hang),
         }
     }
 }

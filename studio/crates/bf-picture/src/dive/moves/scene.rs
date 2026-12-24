@@ -5,8 +5,9 @@ use bf_dive::stage::Sq;
 
 use super::super::air::P3;
 use super::super::fighters::Fighters;
-use super::super::fx::{MID, dist};
+use super::super::fx::{MID, Place, dist};
 use super::super::geo::Geo;
+use super::super::numbers::{Health, bar_colour};
 use super::super::push;
 use crate::camera::V3;
 
@@ -21,6 +22,7 @@ pub struct Scene<'a> {
     pub(super) colors: &'a [V3],
     pub(super) rings: &'a [V3],
     pub(super) fighters: &'a Fighters,
+    pub(super) health: &'a Health,
     /// Whether everybody is where the rules have them, without what the drawings do to them ([`super::Art::body`] sees this:
     /// what it says cannot hang on what it says).
     pub(super) bare: bool,
@@ -40,6 +42,27 @@ impl Scene<'_> {
     /// The colour of fighter `f`'s ring: its side's.
     pub fn ring(&self, f: usize) -> V3 {
         self.rings.get(f).copied().unwrap_or([200.0; 3])
+    }
+
+    /// How full fighter `f`'s health bar is now, and up to where it is still white from what it just lost, both 0 to 1.
+    pub fn health(&self, f: usize) -> (f64, f64) {
+        self.health.shown(f, self.t)
+    }
+
+    /// The colour of fighter `f`'s health bar now: its ring's, or the red of one that is nearly out.
+    pub fn bar_color(&self, f: usize) -> V3 {
+        bar_colour(
+            self.ring(f),
+            self.health.low_since(f, self.t).is_some(),
+            self.t,
+            self.beat,
+        )
+    }
+
+    /// The page in fighter `f`'s glass, for what is in it instead of its instrument ([`super::Fx::inside`]): its middle is
+    /// the ball's, and it is as big as that ball is now: a thing up to about 26 from the middle of a usual one fits.
+    pub fn inside(&self, f: usize) -> Place {
+        Place::facing(self.mid(f), 0.0)
     }
 
     /// The middle of fighter `f`'s ball and its radius, as it is drawn now; none when the crowd has it.

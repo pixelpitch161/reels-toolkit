@@ -82,6 +82,8 @@ pub struct Ball {
     /// A soft contact shadow on the surface under it, fading as it rises (`KitOptions::contact_fade`).
     pub contact: bool,
     pub visible: bool,
+    /// Only its glass, with nothing in it.
+    pub empty: bool,
 }
 
 impl Ball {
@@ -101,6 +103,7 @@ impl Ball {
             shadow: true,
             contact: true,
             visible: true,
+            empty: false,
         }
     }
 }
@@ -119,6 +122,11 @@ pub struct BallOn {
     pub tint: Option<[f64; 3]>,
     /// How much of the ball shows over the picture: 1 all of it, 0 nothing (held to 0..1; not a number is 0).
     pub alpha: f64,
+    /// Only its glass, with nothing in it.
+    pub empty: bool,
+    /// Its instrument grows with it past [`KitOptions::sprite_max`](super::KitOptions::sprite_max), as far as a sprite can
+    /// be drawn.
+    pub big: bool,
 }
 
 impl Default for BallOn {
@@ -130,6 +138,8 @@ impl Default for BallOn {
             roll: 0.0,
             tint: None,
             alpha: 1.0,
+            empty: false,
+            big: false,
         }
     }
 }
@@ -142,6 +152,22 @@ struct KitGlass<'k> {
     yaw: f64,
     /// 2 when the ball is drawn at twice its size (supersampled), else 1.
     ss: u32,
+    held: Held,
+}
+
+/// What a ball holds: its instrument as big as the kit's options let it be, or nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Held {
+    #[default]
+    Instrument,
+    /// As big as a sprite can be.
+    Big,
+    Nothing,
+}
+
+/// A sprite of nothing.
+fn nothing() -> std::sync::Arc<Img<u8>> {
+    std::sync::Arc::new(Img::new(1, 1, 4))
 }
 
 impl<'k> GlassHooks<'k> for KitGlass<'k> {
@@ -154,7 +180,16 @@ impl<'k> GlassHooks<'k> for KitGlass<'k> {
     /// its cap.
     fn sprite(&mut self, rp: f64, roll: f64) -> BallSprite<'k> {
         let r1 = rp / f64::from(self.ss);
-        let key = self.kit.sprite_key(self.art, r1, self.yaw, roll, self.ss);
+        let key = match self.held {
+            Held::Instrument => self.kit.sprite_key(self.art, r1, self.yaw, roll, self.ss),
+            Held::Big => self.kit.big_key(self.art, r1, self.yaw, roll, self.ss),
+            Held::Nothing => {
+                return BallSprite {
+                    sprite: nothing(),
+                    tint: None,
+                };
+            }
+        };
         let sprite = self.kit.art_sprite(key);
         if self.ss == 2 && capped(&sprite, key.radius) {
             let key1 = self.kit.sprite_key(self.art, r1, self.yaw, roll, 1);
@@ -241,6 +276,29 @@ impl Kit {
         SpriteKey::new(art, r, yaw_step as i32, roll)
     }
 
+    /// [`Kit::sprite_key`], but the instrument may be as big as a sprite can be drawn.
+    fn big_key(&self, art: usize, rp: f64, yaw: f64, roll: f64, ss: u32) -> SpriteKey {
+        let r = py::round_half_even(rp * self.balls[art].look.sprite_k()).clamp(1.0, f64::from(sprite::MAX_RADIUS));
+        let yaw_step = py::round_half_even(yaw / f64::from(SpriteKey::YAW_STEP_DEG));
+        SpriteKey::new(art, (r as u32 * ss).min(sprite::MAX_RADIUS), yaw_step as i32, roll)
+    }
+
+    /// Art `art`'s instrument alone, as it stands in a ball `rp` pixels in radius, at `yaw` degrees and `roll` more than
+    /// its own (a square picture, its middle the ball's); `None` for an art that is not the kit's.
+    pub fn instrument(&self, art: usize, rp: f64, yaw: f64, roll: f64) -> Option<std::sync::Arc<Img<u8>>> {
+        let a = self.balls.get(art).filter(|_| rp.is_finite() && rp > 0.0)?;
+        Some(self.art_sprite(self.big_key(art, rp, yaw, a.view.2 + roll, 1)))
+    }
+
+    /// The yaw at which art `art`'s instrument stands in a ball whose middle is at `at`, degrees ([`Ball::yaw`]).
+    pub fn yaw_at(&self, art: usize, at: (f64, f64, f64)) -> f64 {
+        let Some(a) = self.balls.get(art) else { return 0.0 };
+        let (yc, sw, _) = a.view;
+        let w = self.floor().to_world(at.0, at.1, at.2);
+        let p = scene::to_ring(w[0], w[2]);
+        yc + sw * dmath::sin(1.25 * p.0 + 0.45 * p.1)
+    }
+
     /// Ball `k` of the shot drawn into the frame with the depth test, and where it was drawn; `None` when it is not
     /// drawn (not visible, its scale under 0.05 as Boxing's painter skips it, no such art, behind the camera, off
     /// the screen).
@@ -312,7 +370,8 @@ impl Kit {
             sink,
             air_bias: 0.0,
         };
-        self.paint_glass(fr, ball.art, &gb, yaw, sphere_r);
+        let held = if ball.empty { Held::Nothing } else { Held::Instrument };
+        self.paint_held(fr, ball.art, &gb, yaw, sphere_r, held);
         Some(DrawnBall { k, s, rp })
     }
 
@@ -359,7 +418,12 @@ impl Kit {
             dep: Img::filled(w, h, &[f32::INFINITY]),
             glows: Vec::new(),
         };
-        self.paint_glass(&mut fr, art, &gb, look.yaw.unwrap_or(a.view.0), 0.0);
+        let held = match (look.empty, look.big) {
+            (true, _) => Held::Nothing,
+            (_, true) => Held::Big,
+            _ => Held::Instrument,
+        };
+        self.paint_held(&mut fr, art, &gb, look.yaw.unwrap_or(a.view.0), 0.0, held);
         *img = fr.pil;
         // the ball mixed over what was there; a byte it left alone stays as it is
         if let Some(under) = under {
@@ -386,13 +450,20 @@ impl Kit {
     /// Only the pixels the ball can touch go to `float32` and back (`Frame::array` and `Frame::set_array` on that
     /// part of the frame): `paint` reads and writes no others, so the bytes are those of the whole frame's round
     /// trip, without its cost for every ball.
+    #[cfg(test)]
     pub(super) fn paint_glass(&self, fr: &mut Frame, art: usize, gb: &GlassBall, yaw: f64, sphere_r: f64) {
+        self.paint_held(fr, art, gb, yaw, sphere_r, Held::Instrument);
+    }
+
+    /// The same with something else in the ball, or nothing.
+    fn paint_held(&self, fr: &mut Frame, art: usize, gb: &GlassBall, yaw: f64, sphere_r: f64, held: Held) {
         let ss = if gb.rp < self.options().supersample_below { 2 } else { 1 };
         let mut hooks = KitGlass {
             kit: self,
             art,
             yaw,
             ss,
+            held,
         };
         let (w, h) = (fr.pil.w, fr.pil.h);
         let sn = if ss == 2 {

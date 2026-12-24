@@ -1,6 +1,8 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
-use super::air::{RingAt, What};
+use std::sync::{Mutex, OnceLock};
+
+use super::air::{P3, RingAt, What};
 use super::crowd::{Audience, sparkle};
 use super::festival::{self, Festival};
 use super::fx::Struck;
@@ -8,8 +10,10 @@ use super::hud::cut_out;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
+use super::tricks::Pictures;
+use super::tricks::whole::Kept;
 use super::victory::Glint;
-use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Kit, Rig, SurfaceOut, SurfacePx, View};
+use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
 use crate::camera::V3;
 use crate::img::Img;
 use crate::look::Pic;
@@ -42,8 +46,8 @@ impl Now {
 /// The picture's own parts of the kit's frame: the festival round the stage, the stage's top, and the crowd that
 /// catches the fallen.
 pub struct Scene<'a> {
-    /// The look kit, for the fighters' balls the strikes show.
-    pub kit: &'a Kit,
+    /// The fighters' pictures, for the balls the strikes show.
+    pub pics: Pictures<'a>,
     /// The place.
     pub place: &'a Festival,
     /// The stage's top this frame.
@@ -69,6 +73,22 @@ pub struct Scene<'a> {
     pub hold: Vec<(f64, V3)>,
     /// The sparkles in the air round the winners.
     pub glints: Vec<Glint>,
+    /// What keeps its colour while the picture turns grey (none: it does not).
+    pub(super) grey: Option<Keeps<'a>>,
+}
+
+/// What of a frame keeps its colour while the rest turns grey ([`super::fx::Fx::grey`]).
+pub(super) struct Keeps<'a> {
+    /// By ball on the stage: whether it does.
+    pub balls: Vec<bool>,
+    /// The points of the things in the air that do.
+    pub air: &'a [P3],
+    /// The rings that do.
+    pub rings: Vec<RingAt>,
+    /// Their pixels, while the frame is painted.
+    pub(super) noted: Mutex<Kept>,
+    /// Their pixels, once it is.
+    pub left: OnceLock<Vec<bool>>,
 }
 
 /// The keys of the strikes' shapes in the painter, from here up.
@@ -104,16 +124,25 @@ impl Hooks for Scene<'_> {
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
         if let Some(i) = item.key.checked_sub(AIR) {
             let air = &self.struck.air[i as usize];
+            let keeps = self.grey.as_ref().filter(|g| g.air.contains(&air.at));
+            let was = keeps.map(|_| fr.pil.clone());
             air.draw(fr, view, &self.rings);
+            air.draw_shown(fr, view, &self.rings, &self.pics, self.balls);
             if let What::Ghost(who, r, col, a) = air.what {
                 let (at, k) = (air.at, view.px_per_unit(air.at.0, air.at.1, air.at.2));
                 let look = BallOn {
                     glow: 0.5,
                     ..BallOn::default()
                 };
-                if let Some((x, y, ball)) = cut_out(self.kit, who, view.to_screen(at.0, at.1, at.2), r * k, &look) {
+                if let Some((x, y, ball)) = cut_out(self.pics.kit, who, view.to_screen(at.0, at.1, at.2), r * k, &look)
+                {
                     air.draw_ghost(fr, view, &self.rings, (x, y, &ball), (col, a));
                 }
+            }
+            if let (Some(keeps), Some(was)) = (keeps, was)
+                && let Ok(mut noted) = keeps.noted.lock()
+            {
+                noted.note(&was, &fr.pil, &fr.dep);
             }
             return;
         }
@@ -130,6 +159,9 @@ impl Hooks for Scene<'_> {
     }
 
     fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View, drawn: &[DrawnBall]) {
+        if let Some(keeps) = &self.grey {
+            keeps.settle(depth, view, self.balls);
+        }
         for (d, k) in self.hot(drawn) {
             hot_rim(arr, depth, view, &self.balls[d.k], d, k);
         }
@@ -173,6 +205,29 @@ impl Hooks for Scene<'_> {
 
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
         self.place.lift(img, self.open);
+    }
+}
+
+impl Keeps<'_> {
+    /// The world is painted, `depth` deep: which pixels show what keeps its colour.
+    fn settle(&self, depth: &Img<f32>, view: &View, balls: &[Ball]) {
+        let mut on = match self.noted.lock() {
+            Ok(noted) => noted.left(depth),
+            Err(_) => return,
+        };
+        let own: Vec<f32> = (balls.iter().zip(&self.balls))
+            .filter(|b| *b.1)
+            .map(|(b, _)| view.depth(b.at.0, b.at.1, b.at.2) as f32)
+            .collect();
+        for (on, z) in on.iter_mut().zip(&depth.data) {
+            *on |= own.contains(z);
+        }
+        for ring in &self.rings {
+            for (x, y) in ring.pixels(depth) {
+                on[y * depth.w + x] = true;
+            }
+        }
+        let _ = self.left.set(on);
     }
 }
 

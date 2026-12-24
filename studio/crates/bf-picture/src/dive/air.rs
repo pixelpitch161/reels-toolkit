@@ -15,9 +15,11 @@ use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::runs;
 use super::sheet::Sheet;
+use super::tricks::inside::Glazed;
+use super::tricks::{Bar, Card, Filling, Pictures, Sparks};
 use crate::bold::pale;
 use crate::bold::px::{self, Surface, rnd};
-use crate::boxlook::{Frame, View};
+use crate::boxlook::{Ball, Frame, View};
 use crate::camera::V3;
 use crate::img::Img;
 use crate::ring::bayer;
@@ -59,6 +61,14 @@ pub enum What {
     Ghost(usize, f64, V3, f64),
     /// A [`What::Body`] the rings behind it show through: a thing so wide that it passes everyone on the stage.
     Passing(Vec<Part>),
+    /// A flat picture of a fighter. The frame draws it, as all from here on.
+    Card(Box<Card>),
+    /// A fighter's instrument as a firework.
+    Sparks(Sparks),
+    /// Something in a fighter's glass.
+    Inside(Filling),
+    /// A health bar.
+    Bar(Bar),
 }
 
 /// A dome of glass ([`What::Dome`]).
@@ -122,6 +132,21 @@ pub struct Part {
     pub col: V3,
     /// How it takes the light.
     pub finish: Finish,
+}
+
+impl Part {
+    /// The same moved by `by`.
+    pub(super) fn moved(&self, by: P3) -> Part {
+        let to = |p: &P3| (p.0 + by.0, p.1 + by.1, p.2 + by.2);
+        Part {
+            form: match &self.form {
+                Form::Poly(pts) => Form::Poly(pts.iter().map(to).collect()),
+                Form::Rod(pts, r0, r1) => Form::Rod(pts.iter().map(to).collect(), *r0, *r1),
+                Form::Dot(p, r) => Form::Dot(to(p), *r),
+            },
+            ..self.clone()
+        }
+    }
 }
 
 /// A band of light or stuff along a line of points, each with the band's half width there.
@@ -228,7 +253,49 @@ impl Air {
             ),
             What::Dome(d) => dome(&mut img, view, d),
             What::Panes(p) => panes(&mut img, view, p),
-            What::Ghost(..) => {}
+            What::Bar(bar) => bar.draw(&mut img, view),
+            What::Ghost(..) | What::Card(_) | What::Sparks(_) | What::Inside(_) => {}
+        }
+    }
+
+    /// Draws what shows a fighter's picture, which `pics` has. `balls` are the balls of the frame.
+    pub(super) fn draw_shown(&self, fr: &mut Frame, view: &View, rings: &[RingAt], pics: &Pictures, balls: &[Ball]) {
+        let z = |at: P3| view.depth(at.0, at.1, at.2) as f32;
+        if let What::Inside(what) = &self.what {
+            // the glass it is in is the one nearest to it
+            let at = what.at();
+            let off = |b: &Ball| (b.at.0 - at.0, b.at.1 - at.1, b.at.2 - at.2);
+            let far = |b: &Ball| {
+                let d = off(b);
+                d.0 * d.0 + d.1 * d.1 + d.2 * d.2
+            };
+            let Some(ball) = balls.iter().min_by(|a, b| far(a).total_cmp(&far(b))) else {
+                return;
+            };
+            let mut img = Glazed {
+                pil: &mut fr.pil,
+                dep: &fr.dep,
+                z: z(ball.at),
+            };
+            match what.moved(off(ball)) {
+                Filling::Parts(_, parts) => body(&mut img, view, &parts),
+                Filling::Card(card) => card.draw(&mut img, view, pics),
+            }
+            return;
+        }
+        let mut img = Lay {
+            pil: &mut fr.pil,
+            dep: &mut fr.dep,
+            z: z(self.at),
+            rings: match self.what {
+                What::Card(_) => &[],
+                _ => rings,
+            },
+        };
+        match &self.what {
+            What::Card(card) => card.draw(&mut img, view, pics),
+            What::Sparks(sparks) => sparks.draw(&mut img, view, pics),
+            _ => {}
         }
     }
 
@@ -361,7 +428,7 @@ const LEAST_R: f64 = 1.0;
 
 /// A solid thing: its parts drawn one over the other into a map of numbers, then each pixel toned by how far it is
 /// from its part's upper and lower edge, inside one dark outline.
-fn body(img: &mut Lay, view: &View, parts: &[Part]) {
+fn body(img: &mut impl Surface, view: &View, parts: &[Part]) {
     /// A part on the screen: its points, its radii, how thick it is across (pixels).
     struct Flat {
         pts: Vec<(f64, f64)>,
@@ -543,7 +610,12 @@ impl Surface for Shade {
 /// Casts the shadows of the solid things of `air` straight down on the boards of `sheet`, so it is seen where over them
 /// a thing is: the lower, the darker and the sharper. What is hot casts none.
 pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
-    let solid = |a: &Air| matches!(a.what, What::Body(_) | What::Passing(_) | What::Pipe(..));
+    let solid = |a: &Air| {
+        matches!(
+            a.what,
+            What::Body(_) | What::Passing(_) | What::Pipe(..) | What::Card(_)
+        )
+    };
     if !air.iter().any(solid) {
         return;
     }
@@ -559,6 +631,11 @@ pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
                 .iter()
                 .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))
                 .for_each(|p| cast(&mut shade, &p.form));
+        }
+        if let What::Card(card) = &a.what {
+            card.outlines()
+                .into_iter()
+                .for_each(|line| cast(&mut shade, &Form::Poly(line)));
         }
         if let What::Pipe(b, i0, i1) = &a.what {
             let pts = &b.pts[*i0..=*i1];

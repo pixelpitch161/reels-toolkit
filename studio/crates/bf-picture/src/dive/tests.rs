@@ -284,7 +284,8 @@ pub(crate) fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) 
     }
     let scene = Scene {
         glints: Vec::new(),
-        kit: &pic.kit,
+        grey: None,
+        pics: pic.pictures(),
         place: &pic.place,
         sheet: &sheet,
         led: &led,
