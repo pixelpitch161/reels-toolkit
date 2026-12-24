@@ -1,0 +1,5 @@
+# Pad bumpers: ding, ding, ding, ding, out, and it runs into one again on its own turn
+* pad bumpers; BASS SAX:a>1,3 | TUBA:>3,2; plain 0,4 | 3,2; 1: -2.25..4.5 /0.25
+bumpers at once; BASS SAX:a | TUBA; plain 1,2 | 3,2; 1: -1.25..1.25 /0.125
+bumpers in the corner; BASS SAX:a | FLUTE; plain 1,1 | 0,0; 1: -1.25..1.5 /0.25
+bumpers in front and behind; BASS SAX:a,a | TUBA:-,-; twin 1,2 | 2,2; 1: -1.25..8 /0.5

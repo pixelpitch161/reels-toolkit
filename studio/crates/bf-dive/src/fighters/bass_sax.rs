@@ -110,7 +110,9 @@ impl Lasts for Own {
     }
 
     fn saves(&self, fight: &mut Fight, it: It, who: usize) -> Option<u16> {
-        let Own::Flippers { at, drained } = *self else { return None };
+        let Own::Flippers { at, drained } = *self else {
+            return None;
+        };
         if who != it.by {
             return None;
         }
@@ -151,7 +153,10 @@ impl Lasts for Own {
         let hit = fight.field.average * fight.field.strength[it.by];
         match *self {
             Own::Bumpers { at } => {
-                for q in at.flat_map(|b| STRAIGHT.map(|d| fight.field.stage.step(b, d))).flatten() {
+                for q in at
+                    .flat_map(|b| STRAIGHT.map(|d| fight.field.stage.step(b, d)))
+                    .flatten()
+                {
                     floor.cost[q] += BUMP * hit;
                     floor.stops.add(q);
                 }
@@ -194,21 +199,6 @@ impl Lasts for Own {
 
 /// The four directions of what stands right beside something.
 const STRAIGHT: [Dir; 4] = [Dir(0), Dir(2), Dir(4), Dir(6)];
-
-/// For how many beats from now `who` is still on its way to the square it was sent to last.
-fn on_its_way(fight: &Fight, who: usize) -> f64 {
-    let Some(tape) = &fight.tape else { return 0.0 };
-    let arrives = tape.written().iter().rev().find_map(|e| match e.what {
-        What::Move { who: w, how, way, .. } if w == who => Some(match (way, how) {
-            (Some(way), _) if way.lands => e.beat,
-            (Some(way), _) => e.beat + way.beats,
-            (None, How::Step) => e.beat,
-            (None, _) => e.beat + 0.4,
-        }),
-        _ => None,
-    });
-    arrives.map_or(0.0, |t| (t - tape.beat()).max(0.0))
-}
 
 // ---- Pad bumpers
 
@@ -260,7 +250,10 @@ fn bumper_at(fight: &Fight, at: Squares, q: At) -> Option<At> {
 /// Where the enemy on `q` shoots out: across the way it rattled, two squares far if it can, and not right beside a bumper.
 fn way_out(fight: &Fight, me: usize, q: At, at: Squares) -> Option<At> {
     let stage = &fight.field.stage;
-    let across = |d: Dir| at.map(|b| f64::from(stage.dir_to(q, b).apart(d) % 4)).fold(4.0, f64::min);
+    let across = |d: Dir| {
+        at.map(|b| f64::from(stage.dir_to(q, b).apart(d) % 4))
+            .fold(4.0, f64::min)
+    };
     let ways = Dir::ALL.into_iter().flat_map(|d| {
         let one = fight.step(q, d).filter(|&t| fight.free(t));
         let two = one.and_then(|t| fight.step(t, d)).filter(|&t| fight.free(t));
@@ -274,8 +267,8 @@ fn way_out(fight: &Fight, me: usize, q: At, at: Squares) -> Option<At> {
     best_of(ways.flatten(), good).map(|w| w.0)
 }
 
-/// They pop up on both sides of it, and it rattles between them. The `bumpers` stay: their squares, and whom they have between
-/// them. Tells how it `rattles`: from which square, and where it shoots out.
+/// They pop up on both sides of it, and it rattles between them. The `bumpers` stay: whom they have between them, its square
+/// and theirs. Tells how it `rattles`: from which square, and where it shoots out.
 fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
     let q = fight.at(foe);
     let mut at = List::new();
@@ -283,8 +276,10 @@ fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
         fight.end_all(|by, own| by == me && matches!(own, All::BassSax(Own::Bumpers { .. })));
         at = both_sides(fight, q);
         if !at.is_empty() {
-            let own = Own::Bumpers { at: at.into_iter().collect() };
-            fight.comes_to_stay(me, own, Span::Open, say("bumpers").all(at).on(foe));
+            let own = Own::Bumpers {
+                at: at.into_iter().collect(),
+            };
+            fight.comes_to_stay(me, own, Span::Open, say("bumpers").at(q).all(at).on(foe));
         }
     });
     let out = way_out(fight, me, q, at.into_iter().collect());
@@ -313,7 +308,7 @@ fn bumps(fight: &mut Fight, it: It, who: usize, b: At) {
         t.filter(|&t| fight.free(t))
     });
     fight.halt(who);
-    let wait = on_its_way(fight, who).max(fight.still_hit(who));
+    let wait = fight.still_comes(who).max(fight.still_hit(who));
     fight.later(wait, |fight| {
         fight.does(it, say("bump").at(b).at(q).all(out).on(who));
         fight.bites(it, who, BUMP);
@@ -361,7 +356,11 @@ fn next_square(fight: &Fight, me: usize, (at, way): (At, Dir)) -> (At, Dir) {
 /// The diagonal `way` after a bounce that leaves its part along `kept` as it is.
 fn mirrored(way: Dir, kept: Dir) -> Dir {
     // (the two diagonals beside `kept`)
-    if way == kept.turned(1) { kept.turned(-1) } else { kept.turned(1) }
+    if way == kept.turned(1) {
+        kept.turned(-1)
+    } else {
+        kept.turned(1)
+    }
 }
 
 /// Three of them, one straight on and one to either side. Each is a `ball` that stays (n: -1, 0 and 1 from the left to the
@@ -402,7 +401,7 @@ fn rolls_on(fight: &mut Fight, it: It, own: Own) {
 
 /// It has found somebody, and that was that. Tells of the `clonk`.
 fn clonk(fight: &mut Fight, it: It, foe: usize) {
-    let wait = on_its_way(fight, foe).max(fight.still_hit(foe));
+    let wait = fight.still_comes(foe).max(fight.still_hit(foe));
     fight.later(wait, |fight| {
         fight.does(it, say("clonk").at(fight.at(foe)).on(foe));
         fight.bites(it, foe, CLONK);
@@ -471,7 +470,14 @@ fn tilt(fight: &mut Fight, me: usize, aim: Aim) {
         let rolled = rolls_down(fight, me, dir);
         let whom: Heads = rolled.iter().map(|r| r.0).collect();
         fight.later(beat, |fight| {
-            fight.tell(me, say("tips").at(fight.at(me)).all(rolled.iter().map(|r| r.1)).whom(whom).n(dir.0.into()));
+            fight.tell(
+                me,
+                say("tips")
+                    .at(fight.at(me))
+                    .all(rolled.iter().map(|r| r.1))
+                    .whom(whom)
+                    .n(dir.0.into()),
+            );
             let go = |&(v, q): &(usize, At)| {
                 let squares = f64::from(fight.dist(fight.at(v), q));
                 let turns = f64::from(dir.dc()) * squares * 0.38;
@@ -526,7 +532,10 @@ fn extra_ball(fight: &mut Fight, me: usize) {
     let Some(foe) = fight.nearest(me) else { return };
     let (from, at) = (fight.at(foe), between_them(fight, foe));
     fight.end_all(|by, own| by == me && matches!(own, All::BassSax(Own::Flippers { .. })));
-    let own = Own::Flippers { at: at as u8, drained: false };
+    let own = Own::Flippers {
+        at: at as u8,
+        drained: false,
+    };
     fight.later(-2.75, |fight| {
         fight.comes_to_stay(me, own, Span::Open, say("flippers").at(at));
     });
@@ -631,7 +640,11 @@ mod tests {
         assert_eq!(balls(&fight), [(5, 0), (5, 5), (0, 5)]);
         walks(&mut fight, 1, &[]);
         assert_eq!(losses(&fight, 1).len(), 0);
-        assert_eq!(balls(&fight), [(5, 0), (5, 5), (0, 5)], "all of them turned round at the edge");
+        assert_eq!(
+            balls(&fight),
+            [(5, 0), (5, 5), (0, 5)],
+            "all of them turned round at the edge"
+        );
         walks(&mut fight, 0, &[]);
         assert!(fight.stays.is_empty(), "two rounds are over");
     }
@@ -644,7 +657,9 @@ mod tests {
         assert_eq!((losses(&fight, 1).len(), fight.stays.len()), (1, 2));
         // It walks into the next one by itself.
         let ball = fight.stays_of(0).next().and_then(|s| as_it_is(&fight, s.0));
-        let Some(Own::Ball { at, .. }) = ball else { panic!("two are left") };
+        let Some(Own::Ball { at, .. }) = ball else {
+            panic!("two are left")
+        };
         let s = fight.field.sq(at.into());
         assert_eq!((s.c, s.r), (3, 0));
     }
