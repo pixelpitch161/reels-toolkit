@@ -13,6 +13,7 @@
 //! metal and dip everybody in silver.
 
 use super::horn::{blaze, drawing, flare, is_gone, lick, smoke};
+use bf_core::dmath::pow;
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
     seg, sin, smooth, turn,
@@ -230,7 +231,7 @@ impl Swing {
         if b < LETS_GO {
             // two turns and a half overhead, faster and faster, and it points at its target as it is let go
             let u = seg(b, -3.55, LETS_GO);
-            let a = self.way - self.spin * TAU * 2.5 * (1.0 - u.powf(1.8));
+            let a = self.way - self.spin * TAU * 2.5 * (1.0 - pow(u, 1.8));
             return Sword {
                 mid: polar(self.me, a, 0.75 + TIP - 0.35 * (1.0 - u)),
                 points: a,
@@ -242,7 +243,7 @@ impl Swing {
             let far = dist(self.me, self.touch);
             let u = seg(b, LETS_GO, 0.0);
             let tip = if b < 0.0 {
-                lerp(let_go.min(far), far, u.powf(1.35))
+                lerp(let_go.min(far), far, pow(u, 1.35))
             } else {
                 lerp(far, self.keys[0].2 + TIP, eo(seg(b, 0.0, TAUT)))
             };
@@ -318,7 +319,7 @@ fn hammer_throw(fx: &mut Fx, s: &Strike) {
                     let b = s.b - back * (1.0 - u);
                     let q = w.at(b);
                     let x = if made == Made::Sword { 0.55 } else { w.ahead(b) };
-                    (off(q.mid, q.points, x, 0.0), 0.62 * fast * u.powf(0.7))
+                    (off(q.mid, q.points, x, 0.0), 0.62 * fast * pow(u, 0.7))
                 })
                 .collect();
             let col = if made == Made::Tongs { IRON_HI } else { HOT };
@@ -544,7 +545,7 @@ fn thrower(fx: &mut Fx, s: &Strike, w: &Swing) {
     };
     let hops = 0.8 * bump(s.on(wound + 0.06, wound + 0.4)) + 1.2 * bump(s.on(wound + 1.1, wound + 1.4));
     let drop = seg(s.b, LETS_GO, LETS_GO + 0.22);
-    let lift = 1.5 * whirl.powi(4) * (1.0 - ei(drop))
+    let lift = 1.5 * pow(whirl, 4.0) * (1.0 - ei(drop))
         + if s.b > LETS_GO {
             1.5 * (1.0 - ei(drop)) * (1.0 - whirl)
         } else {
@@ -1546,7 +1547,7 @@ fn folds(s: &Strike, front: f64) -> Vec<(Vec<P>, Col, Vec<Vec<P>>)> {
             let edge: Vec<P> = (0..=10u64)
                 .map(|i| {
                     let y = lerp(-2.75, 2.75, i as f64 / 10.0) * (0.55 + 0.45 * k);
-                    let bow = 1.0 - (y / 3.2).powi(2);
+                    let bow = 1.0 - pow(y / 3.2, 2.0);
                     (front * k * bow * (0.86 + 0.22 * rnd(s.seed + j as u64, 40 + i)), y)
                 })
                 .collect();
@@ -1582,7 +1583,7 @@ fn heap(fx: &mut Fx, s: &Strike, shot: &Shot, at: P, way: f64) {
             break;
         }
         let y = lerp(-1.9, 1.9, i as f64 / 4.0) + 0.3 * rnd2(s.seed, 50 + i);
-        let x = (0.55 + 0.4 * rnd(s.seed, 55 + i)) * lerp(0.8, HEAP, grown) * (1.0 - (y / 3.4).powi(2));
+        let x = (0.55 + 0.4 * rnd(s.seed, 55 + i)) * lerp(0.8, HEAP, grown) * (1.0 - pow(y / 3.4, 2.0));
         let a = 1.2 * rnd2(s.seed, 60 + i) + 0.25 * sin(s.t * 21.0 + i as f64);
         let c = |u: f64, v: f64| off((x, y), a, u, v);
         t.rod(c(0.36, 0.1), c(0.42, 1.55), 0.075, INK);
@@ -2176,7 +2177,7 @@ fn crack(s: &Strike, b: &Blow, foot: P) -> (Vec<P>, f64) {
             )
         })
         .collect();
-    (line, seg(s.b, SPLITS, lands(b)).powf(0.8))
+    (line, pow(seg(s.b, SPLITS, lands(b)), 0.8))
 }
 
 /// The cracks: black lips, and metal running in them that is white with heat; it cools to a silver vein, and stays.
