@@ -16,7 +16,10 @@
 //!   `DIVE_LOOK_AT=t,t` at those times (seconds; `ko+0.3`: after the K.O.) instead of the moments.
 //! - `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 //! - `timings` prints how long a frame takes on one thread beside Boxing's.
+//!
+//! And fights by the dice ([`any`]): whether there is a moment that can't be drawn.
 
+mod any;
 mod scenes;
 mod stage;
 

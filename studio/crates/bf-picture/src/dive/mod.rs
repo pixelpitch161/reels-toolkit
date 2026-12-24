@@ -90,6 +90,7 @@ use self::tricks::{Pictures, Tricks};
 use self::victory::Victory;
 use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot, View};
 use crate::camera::V3;
+use crate::config::{H, W};
 use crate::img::Rgb8;
 use crate::ui::DrawLog;
 
@@ -269,6 +270,17 @@ impl DivePicture {
 
     /// Frame `f` with its draw log: every label and panel box drawn on the screen, for the safe-zone check.
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
+        self.drawn(f, true)
+    }
+
+    /// Goes through frame `f` without filming the world, which takes nearly all of a frame's time: what is worked out for it,
+    /// and what is drawn on the boards, the wall and the screen. So a test soon sees whether whole fights can be drawn.
+    pub fn rehearse(&self, f: usize) {
+        self.drawn(f, false);
+    }
+
+    /// Frame `f`, on black when the world isn't `filmed`.
+    fn drawn(&self, f: usize, filmed: bool) -> (Rgb8, DrawLog) {
         let t = f.min(self.nf() - 1) as f64 / f64::from(self.fps());
         let mut led = self.led(t);
         let mut now = self.now(t, led.mean());
@@ -291,7 +303,7 @@ impl DivePicture {
             .page(&mut led, &now.view, &self.geo, &self.pictures(), name);
         let shown = shown.as_ref().unwrap_or(&now);
         let mut parts = Parts::new(&tricks, &self.geo, &now.view);
-        let (mut img, kept) = self.world(shown, &led, &top, &tricks, parts.as_mut());
+        let (mut img, kept) = self.world(shown, &led, &top, &tricks, parts.as_mut(), filmed);
         tricks.over(
             &mut img,
             &Shown {
@@ -416,7 +428,7 @@ impl DivePicture {
 
     /// The world through the camera: the place, the stage with the top `(sheet, struck)`, the crowd and the balls;
     /// and which of its pixels keep their colour while `tricks` turn it grey. `parts` are the cameras of a stage that has
-    /// moved.
+    /// moved. Black when it isn't `filmed`.
     fn world(
         &self,
         now: &Now,
@@ -424,6 +436,7 @@ impl DivePicture {
         (sheet, struck): &(Sheet, Struck),
         tricks: &Tricks,
         mut parts: Option<&mut Parts>,
+        filmed: bool,
     ) -> (Rgb8, Vec<bool>) {
         let mut surfaces = self.place.surfaces();
         let solids = match &mut parts {
@@ -488,6 +501,10 @@ impl DivePicture {
             grey,
             parts,
         };
+        if !filmed {
+            let kept = scene.grey.map_or(Vec::new(), |_| vec![false; W * H]);
+            return (Rgb8::new(W, H, 3), kept);
+        }
         let shot = Shot {
             t: now.t,
             view: now.view.clone(),

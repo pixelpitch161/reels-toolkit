@@ -228,7 +228,7 @@ fn empty_shot(now: &Now) -> Shot<'_> {
 
 /// The world of `pic` at the moment `now`, with nothing done to the picture as a whole.
 fn painted(pic: &DivePicture, now: &Now, led: &Led) -> Rgb8 {
-    pic.world(now, led, &pic.sheet(now), &Tricks::default(), None).0
+    pic.world(now, led, &pic.sheet(now), &Tricks::default(), None, true).0
 }
 
 /// The stage's top of `pic` as a frame at rest shows it, with `rings` under the fighters or with nothing on it: no ball,

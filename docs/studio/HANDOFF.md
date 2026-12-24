@@ -2424,6 +2424,9 @@ frames, sound or searches.
      which fights break a rule of the game, and how. Most faults of a new move are found by it and by nothing else.
   3. Its file in `bf-dive-art/src/fighters/`, a line in `fighters/mod.rs` there, and its scenes in `looks/<name>.txt`: each of
      the four moves once with a `*`, and the odd cases (from the other side, in the back row, two enemies, a gap beside it).
+     Then `any_fight_can_be_drawn` in `tests/look/any.rs` with `DIVE_LOOK_ANY=1000..3000`: it goes through fights by the dice
+     and names every moment that can't be drawn. What a move meets in a fight (its own thing taken away by an enemy, nobody
+     left to hit) is in no scene.
   4. Its Even number: the tune example, which moves every fighter's; then the matches example.
 - **To look at the picture**, from `studio/`: `DIVE_LOOK_OUT=<folder> cargo test --release -p bf-dive-art --test look --
   --ignored moves` draws the scenes of `looks/*.txt` as contact sheets (`DIVE_LOOK=flute,marching` keeps some), `clips` films
@@ -2431,8 +2434,8 @@ frames, sound or searches.
   Boxing's. The head of `tests/look/main.rs` lists every variable, that of `stage.rs` how a scene is written.
 - **Tests, and what is pinned.** Rules: bf-dive's own, every fighter's in its file; `play/random.rs` checks the rules over
   fights by the dice, and `tests/matches/` holds six recorded fights. Picture: `dive::` in bf-picture, which measure rules
-  on fights the real engine plays, not hashes: a change of the engine can move their numbers; bf-dive-art's `look` test
-  plays every scene of `looks/`. Sound: bf-content `src/dive_soundtrack/tests.rs`. Render: bf-export
+  on fights the real engine plays, not hashes: a change of the engine can move their numbers; bf-dive-art's `look` tests
+  go through every scene of `looks/` and a few fights by the dice. Sound: bf-content `src/dive_soundtrack/tests.rs`. Render: bf-export
   `tests/dive_job.rs`. Command line: the `stage_dive_*` tests of bf-cli `tests/e2e.rs` (`stage_dive_whole_render` is
   ignored). Desk: `engine::dive`, `engine::fill`, and `state`'s `match_sheet`, `dive_balance` and `dive_request` tests. CI
   runs them except bf-cli's and bf-app's `tests/ui/`, which run on the PC through `PC-Tests:` lines.

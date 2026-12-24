@@ -599,9 +599,9 @@ fn old_game(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         .unwrap_or(last.saturating_sub(1));
     let head = if b < 0.0 { now } else { rests };
     // where every block lies: what it has raced over, and what was its body before
-    let was = p.told("was").map_or(&[][..], |t| &t.sq[1..]);
+    let was = p.told("was").map_or(&[][..], |t| &t.sq);
     let bites = p.all("bite").filter(|t| t.b <= b).count();
-    let long = was.len().max(2) + 1 + bites;
+    let long = was.len().max(3) + bites;
     let raced = ticks[..head].iter().rev().map(|t| t.at);
     let chain: Vec<(f64, f64)> = raced.chain(was.iter().map(|q| s.at(*q))).take(long).collect();
     let all = [ticks[head].at].into_iter().chain(chain.iter().copied());

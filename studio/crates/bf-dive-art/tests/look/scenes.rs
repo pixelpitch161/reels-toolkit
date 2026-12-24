@@ -1,6 +1,7 @@
 //! The scenes of [`super::stage`], drawn and filmed.
 
 use std::io::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -158,10 +159,22 @@ fn encode(fight: &Fight, which: std::ops::Range<usize>, wav: &Path, video: &Path
     assert!(ffmpeg.wait().expect("ffmpeg").success(), "{}", video.display());
 }
 
-/// Every scene of every file can be played.
+/// Every scene of every file can be played, and drawn on each of its beats.
 #[test]
-fn every_scene_can_be_played() {
-    if std::env::var_os("DIVE_LOOK_FILE").is_none() {
-        assert!(scenes().iter().all(|shown| shown.fights().0.turns.len() > 1));
-    }
+fn every_scene_can_be_drawn() {
+    let all = scenes();
+    let faults = on_all_cores(all.len(), |i| {
+        let (shown, (m, _)) = (&all[i], all[i].fights());
+        assert!(m.turns.len() > 1, "{}", shown.name);
+        let fight = Fight::new(shown.name.clone(), &shown.file(), m);
+        let (from, to) = shown.times(&fight.m);
+        let beats = ((to - from) / fight.m.clock.beat() + 1e-6).floor() as usize;
+        (0..=beats)
+            .map(|b| ((from + b as f64 * fight.m.clock.beat()) * 30.0).round() as usize + 1)
+            .filter(|&f| catch_unwind(AssertUnwindSafe(|| fight.pic.rehearse(f))).is_err())
+            .map(|f| format!("{}, frame {f}", shown.name))
+            .collect::<Vec<_>>()
+    });
+    let faults = faults.concat();
+    assert!(faults.is_empty(), "can't be drawn:\n{}", faults.join("\n"));
 }
