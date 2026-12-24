@@ -411,7 +411,7 @@ const THERE: f64 = 0.36;
 
 /// On its way over the page to where its feet `lands`, wings beating; what it brings is drawn at its claws. Whether it is
 /// still on its way.
-#[allow(clippy::too_many_arguments)] // a flight's own numbers
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // a flight's own numbers
 fn flies_over(
     fx: &mut Fx,
     s: &Strike,

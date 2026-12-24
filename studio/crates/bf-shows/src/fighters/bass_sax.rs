@@ -582,7 +582,7 @@ fn steamrolls(fx: &mut Fx, s: &Strike, shot: &Shot) {
             -PI,
         )
     };
-    let sticks = b >= FLAT && b < PEELS && !first.popped;
+    let sticks = (FLAT..PEELS).contains(&b) && !first.popped;
     let h = if sticks { UNDER } else { OVER };
     // where it was rolled on to the paper, it left its print
     if !first.popped && b > turns_at {

@@ -382,10 +382,10 @@ fn tower(fx: &mut Fx, place: Place, d: f64, press: f64, lit: impl Fn(usize) -> f
         t.dot((side * 1.2, TALL + 0.98), 0.2, BRASS_HI);
     }
     t.slab(&[(-0.86, 0.15), (0.86, 0.15), (0.5, TALL), (-0.5, TALL)], hex(0xfff4da));
-    for i in 0..RUNGS {
+    for (i, wood) in TOWER.into_iter().enumerate() {
         let (y, u) = (rung(i), i as f64 / (RUNGS - 1) as f64);
         let (l, lit) = (lerp(1.42, 0.82, u), lit(i).clamp(0.0, 1.0));
-        let c = mix(TOWER[i], hex(0xfffbe0), 0.85 * lit);
+        let c = mix(wood, hex(0xfffbe0), 0.85 * lit);
         let h = 0.215 + 0.05 * lit;
         t.bar(-l, y - h, l, y + h, c);
         t.bar(-l + 0.12, y + 0.02, l - 0.12, y + 0.12, mix(c, WHITE, 0.45))
@@ -481,7 +481,7 @@ fn tin_cans(fx: &mut Fx, s: &Strike, shot: &Shot) {
             }
             let shakes = 0.1 * ring(s.since(lands), 5.0, 0.3) + 0.03 * sin(s.t * 40.0 + x) * s.on(-0.8, 0.0);
             let h = LOW + 6.5 * (1.0 - ei(u));
-            tin(fx, up(stands, h), shakes, left * u.min(1.0).max(0.3), col);
+            tin(fx, up(stands, h), shakes, left * u.clamp(0.3, 1.0), col);
             continue;
         }
         let spin = if x == 0.0 { d } else { x.signum() };

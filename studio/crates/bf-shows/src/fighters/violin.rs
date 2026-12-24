@@ -1698,7 +1698,7 @@ impl Great {
         let rows = |i: &dyn Fn(f64, f64) -> f64, from: f64| {
             (s.blows.iter().map(|b| b.at.1))
                 .chain(s.foes.iter().map(|f| f.at.1))
-                .fold(from, |a, y| i(a, y))
+                .fold(from, i)
         };
         let (first, last) = (rows(&|a, y| a.min(y), s.to.1), rows(&|a, y| a.max(y), s.to.1));
         let spare = (3.6 - 0.5 * (last - first)).max(0.0);

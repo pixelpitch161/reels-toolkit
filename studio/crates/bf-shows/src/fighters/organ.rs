@@ -1765,20 +1765,21 @@ fn toccata(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-    if !gone && s.age < 0.0 {
-        if let Some(b) = first {
-            // it feels that somebody is standing behind it
-            let afraid = s.on(ONE, ONE + 0.2);
-            fx.pose(
-                b.ball,
-                Pose {
-                    off: (0.07 * afraid * sin(s.t * 72.0), 0.0),
-                    squash: -0.1 * afraid,
-                    way: PI / 2.0,
-                    ..Pose::REST
-                },
-            );
-        }
+    if let Some(b) = first
+        && !gone
+        && s.age < 0.0
+    {
+        // it feels that somebody is standing behind it
+        let afraid = s.on(ONE, ONE + 0.2);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.07 * afraid * sin(s.t * 72.0), 0.0),
+                squash: -0.1 * afraid,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
+        );
     }
     // whoever stands too near is bitten by a small one
     let start = polar(c, below, 2.4);
@@ -2014,7 +2015,7 @@ fn vampire(fx: &mut Fx, s: &Strike, c: P, lean: f64, drink: Col, gone: bool) {
                 (0.45 * w, -3.05),
                 (0.0, -2.6),
                 (-0.45 * w, -3.05),
-                (-1.0 * w, -2.55),
+                (-w, -2.55),
                 (-1.75 * w, -2.9),
             ],
             CAPE,

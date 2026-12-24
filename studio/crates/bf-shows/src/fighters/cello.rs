@@ -1014,7 +1014,7 @@ fn parasol(fx: &mut Fx, at: P3, roll: f64, k: f64, open: f64) {
     // (its hem hangs in six bows)
     for i in 0..6 {
         let (x0, x1) = (-1.0 + f64::from(i) / 3.0, -1.0 + f64::from(i + 1) / 3.0);
-        let hem = |x: f64| base + 0.2 * (1.0 - x * x) * -1.0 + 0.12;
+        let hem = |x: f64| base - 0.2 * (1.0 - x * x) + 0.12;
         t.slab(
             &[
                 (0.0, base + high),

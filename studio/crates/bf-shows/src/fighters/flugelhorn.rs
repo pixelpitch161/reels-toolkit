@@ -572,6 +572,7 @@ fn lantern(fx: &mut Fx, c: P, h: f64, tilt: f64, lit: f64, t: f64) {
 
 /// One of the others: a small moth with its head at `at` toward `way`, `k` its size, its fur `col`, its wings open by
 /// `open` (0 to 1); it looks `look` far to the side (-1 to 1).
+#[allow(clippy::too_many_arguments)] // a moth's own numbers
 fn other(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, col: Col, open: f64, look: f64) {
     let mut m = Tool::new(Place::facing(up(at, h), way + PI / 2.0).scaled(k, k));
     let f = lerp(0.35, 1.0, open);

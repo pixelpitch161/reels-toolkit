@@ -552,7 +552,7 @@ fn swallows(fx: &mut Fx, s: &Strike, creep: &Creep, nose: f64) {
         fat: (1.6 * bump(s.on(GULPS.0 + 0.1, 0.8)), 0.0),
         way: creep.way + aside * 2.1 * looks,
         sick: 0.0,
-        lump: Some((far, blow.glass)).filter(|_| inside),
+        lump: inside.then_some((far, blow.glass)),
     }
     .draw(fx, creep);
     // it licks its lips

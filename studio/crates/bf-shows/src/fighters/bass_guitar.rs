@@ -673,8 +673,9 @@ fn cups(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let b0 = -3.6 + 0.14 * i as f64;
         pop(s.on(b0, b0 + 0.35)) * (1.0 - ei(s.on(3.2, 3.7)))
     };
-    let shiver =
-        |i: usize| 0.05 * ring(s.since(PLOPS + 0.05 * i as f64), 6.0, 0.4) * if i % 2 == 0 { 1.0 } else { -1.0 };
+    let shiver = |i: usize| {
+        0.05 * ring(s.since(PLOPS + 0.05 * i as f64), 6.0, 0.4) * if i.is_multiple_of(2) { 1.0 } else { -1.0 }
+    };
     let mut rest: Vec<(usize, P)> = [(-0.5, 1.0), (0.5, 1.0), (-1.0, 2.0), (0.0, 2.0), (1.0, 2.0)]
         .into_iter()
         .enumerate()

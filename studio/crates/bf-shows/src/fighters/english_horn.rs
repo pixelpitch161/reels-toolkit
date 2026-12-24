@@ -912,7 +912,7 @@ fn bottom(fx: &mut Fx, p: P, k: f64, up_: f64, d: f64, kicks: Option<(&Strike, P
                 // on the ball at its own kicks, high in the air between them
                 let hit = angle(hip, polar(ball, angle(ball, hip) - 0.35 * d, 0.95));
                 let far = (dist(hip, ball) - 0.95).max(0.8);
-                let mine = |i: usize| (i % 2 == 0) == near;
+                let mine = |i: usize| i.is_multiple_of(2) == near;
                 let mut lifted = eio(s.on(DIPS + 0.35, -0.3));
                 for (_, b) in KICKS.into_iter().enumerate().filter(|(i, _)| mine(*i)) {
                     lifted *= 1.0 - ei(s.on(b - 0.2, b)) * (1.0 - eio(s.on(b + 0.16, b + 0.5)));

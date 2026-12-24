@@ -1120,7 +1120,7 @@ fn besieged(fx: &mut Fx, s: &Strike, b: &Blow) {
 /// The wave falls on the ball it hit: a crown of water, foam round its mat, and a line of foam running out as far as
 /// the blast does. Before a castle it is all sand.
 fn breaks(fx: &mut Fx, s: &Strike, b: &Blow) {
-    let left = Some(left_by(s)).filter(|_| !b.shielded);
+    let left = (!b.shielded).then(|| left_by(s));
     let of = if left == Some(Left::Castle) { CASTLE } else { WATER };
     // (a thief is up and away before the water has settled)
     let lasts = if left == Some(Left::Thief) { 0.34 } else { 0.75 };

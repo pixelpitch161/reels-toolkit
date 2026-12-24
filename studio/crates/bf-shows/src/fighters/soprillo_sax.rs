@@ -392,7 +392,7 @@ fn tuft(fx: &mut Fx, at: P, k: f64, col: Col, cut: usize, t: f64, limp: f64, see
         }
     } else {
         // locks: the longest in the middle, and in front of the others
-        let (n, mid, side, round, fat) = if cut % 3 == 0 {
+        let (n, mid, side, round, fat) = if cut.is_multiple_of(3) {
             (9, 4.3, 2.0, 0.95, 0.52)
         } else {
             (9, 3.1, 2.7, 1.75, 0.46)
