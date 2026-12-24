@@ -465,7 +465,9 @@ impl Second {
     fn painted(&self, p: &PictureCtx, f: &FrameCtx<'_>, set: &Set) -> Option<(Painted, Canvas)> {
         let st = &f.fs[self.k];
         let body = self.play.at(if f.t < p.t_hs { f.t.min(p.t_ko) } else { f.t });
-        if !st.vis && !body.aloft || st.shattered || st.scale < 0.6 || body.hidden {
+        // (a ball folded up by the Accordion is hardly there, and the snake is folded with it; but not round the tree)
+        let folded = st.scale < 0.6 && set.tall.is_none();
+        if !st.vis && !body.aloft || st.shattered || folded || body.hidden {
             return None;
         }
         let path = self.nodes(p, f, body);
